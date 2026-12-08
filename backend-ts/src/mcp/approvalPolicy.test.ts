@@ -3,13 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../db/database.ts";
-import { createPiAction, getPiAction, listPiActionEvents, listPiMcpApprovalGrants } from "../db/repositories/pi.ts";
+import { listPiMcpApprovalGrants } from "../db/repositories/pi.ts";
 import { upsertPiMcpCapability } from "../db/repositories/piMcpCapabilities.ts";
 import { patchPiMcpServer, upsertPiMcpServer, type PiMcpApprovalMode } from "../db/repositories/piMcpServers.ts";
 import { getProject } from "../db/repositories/projects.ts";
 import { resolvePiActionDecision } from "../http/pi/piActionDecision.ts";
 import { createPiRunnerActions } from "../pi/runnerTools/runnerActions.ts";
-import { expirePendingMcpApprovals } from "../pi/mcp/mcpApprovalExpiry.ts";
 import { useDatabaseCleanup } from "../testing/harness.ts";
 
 const trackDatabase = useDatabaseCleanup();
@@ -83,21 +82,6 @@ describe("MCP approval policy", () => {
     expect(latest(db)).toMatchObject({ gate_decision: "execute", status: "completed" });
   });
 
-  test("expires stale pending MCP approvals and records the reason", async () => {
-    const { db } = await fixture("high");
-    createPiAction(db, {
-      action_type: "mcp.tool.call",
-      gate_decision: "ask",
-      id: "expired-mcp-approval",
-      lease_expires_at: "2026-01-02T00:00:00.000Z",
-      project_id: "demo",
-      status: "pending"
-    });
-    expect(expirePendingMcpApprovals(db, new Date("2026-01-03T00:00:00.000Z"))).toBe(1);
-    expect(getPiAction(db, "expired-mcp-approval")).toMatchObject({ decided_by: "system:approval_ttl", status: "rejected" });
-    expect(listPiActionEvents(db, { actionId: "expired-mcp-approval" }).map((event) => event.event_type))
-      .toContain("approval_expired");
-  });
 });
 
 async function fixture(risk: "medium" | "high", mode: PiMcpApprovalMode = "dangerous_only") {

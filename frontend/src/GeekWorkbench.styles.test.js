@@ -39,7 +39,7 @@ test('runtime imports the canonical design tokens for both themes', () => {
   assert.match(designTokensCss, /--composer-max-width:\s*780px/);
   assert.match(designTokensCss, /--page-gutter:\s*clamp\(18px,\s*3vw,\s*24px\)/);
   assert.match(designTokensCss, /--sessions-transcript-max-width:\s*var\(--sessions-message-max-width\)/);
-  assert.match(foundationCss, /\.status-badge,[^{]*\{[^}]*border-radius:\s*var\(--radius-xs\)/);
+  assert.match(foundationCss, /\.status-badge\b[^{]*\{[^}]*border-radius:\s*var\(--radius-xs\)/);
 });
 
 test('primary colors in light and dark themes belong to the Xuanwu teal family and contrast with info and warning colors', () => {
@@ -158,8 +158,8 @@ test('low-frequency global panels use the same visual system without owning Sess
   }
   assert.match(pagesCss, /\.proposal-action-row\s*\{\s*border-radius:\s*var\(--radius-md\)/);
   const metadataCss = readFileSync(new URL('./components/Metadata.css', import.meta.url), 'utf8');
-  assert.match(metadataCss, /\.settings-eyebrow,[\s\S]*\.eyebrow,[\s\S]*font-family:\s*var\(--font-mono\)/);
-  assert.match(pagesCss, /\.settings-eyebrow,[^{]*\.eyebrow\s*\{[^}]*font-size:\s*var\(--text-2xs\)/);
+  assert.match(metadataCss, /\.eyebrow,[\s\S]*font-family:\s*var\(--font-mono\)/);
+  assert.match(pagesCss, /\.eyebrow\s*\{[^}]*font-size:\s*var\(--text-2xs\)/);
   assert.doesNotMatch(piChatCss, /\.pi-chat-runtime-pill[^}]*border-radius:\s*999px/);
   assert.doesNotMatch(pagesCss, /\.(?:sessions-client|client-chat|new-session|session-list-filter|session-info)/);
 });
@@ -173,5 +173,4 @@ test('active navigation and tabs use a thin primary indicator instead of brand f
   assert.doesNotMatch(foundationCss, /\.btn-primary[^{]*\{[^}]*box-shadow:\s*0 0 \d+px/);
   assert.match(workDetailCss, /\.work-detail-tabs button\[aria-selected='true'\]::after\s*\{[^}]*background:\s*var\(--primary\)/);
   assert.doesNotMatch(workDetailCss, /\.work-detail-tabs button\[aria-selected='true'\]\s*\{[^}]*--button-primary-bg/);
-  assert.match(workBoardCss, /\.work-ledger-kicker\s*\{[^}]*color:\s*var\(--text-muted\)/);
 });

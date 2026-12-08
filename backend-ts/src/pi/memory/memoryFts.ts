@@ -169,21 +169,3 @@ export function queryMemoryFts(
     return [];
   }
 }
-
-/** 回滚 150 迁移的记忆减法（把 agent_memory_import 的 memory_type 还原到迁移前的值）。 */
-export function rollbackAgentMemorySubtraction(db: RunnerDatabase): number {
-  const rows = db.sqlite.query<{ memory_id: string; prev_memory_type: string }, []>(
-    "select memory_id, prev_memory_type from pi_memory_migration_backup_150"
-  ).all();
-  if (rows.length === 0) return 0;
-  let restored = 0;
-  db.sqlite.transaction(() => {
-    for (const row of rows) {
-      restored += db.sqlite.run(
-        "update pi_memory_items set memory_type = ? where id = ?",
-        [row.prev_memory_type, row.memory_id]
-      ).changes;
-    }
-  })();
-  return restored;
-}

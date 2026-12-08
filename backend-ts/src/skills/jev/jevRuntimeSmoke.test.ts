@@ -18,7 +18,7 @@ import { runPiSupervisorDecision } from "../../pi/supervisor/issueSupervisorDeci
 import { authContext } from "../../pi/supervisor/issueSupervisorDecisionTestSupport.ts";
 import type { CompletionCard } from "../../domain/acceptance/completionCard.ts";
 import { JEV_CAPABILITY_ID, JEV_SKILL_ID, JEV_TOOL_NAME, type JevScope } from "./config.ts";
-import { managerJevAuthorization, withOptionalJevTool } from "./policy.ts";
+import { withOptionalJevTool } from "./policy.ts";
 
 const FAUX_API = "pi-jev-sdk-smoke-api";
 const FAUX_PROVIDER = "pi-jev-sdk-smoke";
@@ -245,7 +245,6 @@ test("the actual GitHub acceptance entrypoint keeps its optional tool and comple
   expect(faux.state.callCount).toBe(2);
   expect(optionalCalls(f.db)).toMatchObject([{ source: "github", reason: "advisory" }]);
 });
-
 
 async function writeFakePackage(packageRoot: string, outcome: "advisory" | "timeout") {
   const skillRoot = join(packageRoot, "skills", JEV_SKILL_ID);

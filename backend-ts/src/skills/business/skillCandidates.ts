@@ -119,10 +119,6 @@ export function getSkillCandidate(db: RunnerDatabase, id: string): SkillCandidat
   return db.sqlite.query<SkillCandidateRecord, [string]>("select * from pi_skill_candidates where id=?").get(id) ?? null;
 }
 
-export function candidateByProposal(db: RunnerDatabase, proposalId: string): SkillCandidateRecord | null {
-  return db.sqlite.query<SkillCandidateRecord, [string]>("select * from pi_skill_candidates where proposal_id=? order by created_at desc limit 1").get(proposalId) ?? null;
-}
-
 /** 候选状态跟随提案：批准 → kept，驳回 → deleted；已归档的不动。 */
 export function refreshSkillCandidates(db: RunnerDatabase, now = new Date()): void {
   const rows = db.sqlite.query<{ id: string; proposal_id: string; status: string }, []>("select id, proposal_id, status from pi_skill_candidates where status='draft'").all();

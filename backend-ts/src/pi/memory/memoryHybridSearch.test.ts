@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createPiMemoryItem, deletePiMemoryItem, getPiMemoryItem, updatePiMemoryItem } from "../../db/repositories/pi/memoryItems.ts";
-import { memorySubtractionAndFtsMigration } from "../../db/schema/150_memory_subtraction_and_fts.ts";
+import { createPiMemoryItem, deletePiMemoryItem, updatePiMemoryItem } from "../../db/repositories/pi/memoryItems.ts";
 import { insertProject, useTestDatabase } from "../../testing/harness.ts";
 import { knowLookup } from "../brain/knowLookup.ts";
 import { AGENT_IMPORT_KIND, AGENT_IMPORT_SOURCE } from "./memoryPolicy.ts";
-import { ensureMemoryFtsSynced, queryMemoryFts, rollbackAgentMemorySubtraction } from "./memoryFts.ts";
+import { ensureMemoryFtsSynced, queryMemoryFts } from "./memoryFts.ts";
 import { setMemorySemanticScorer } from "./memoryHybridSearch.ts";
 import { MEMORY_SCAN_LIMIT, rankMemoryCandidates } from "./memoryRetrieval.ts";
 
@@ -15,32 +14,6 @@ afterEach(() => {
 });
 
 describe("M2.3 记忆减法迁移与混合检索", () => {
-  test("150 迁移把导入编码笔记无损迁到 project，并可通过备份表完整回滚", async () => {
-    const db = await openDb();
-    const at = new Date().toISOString();
-    // 模拟迁移前状态：导入编码笔记落在 memory_type='user'
-    db.sqlite.run(
-      `insert into pi_memory_items(id,scope,scope_id,kind,content,source_type,source_id,confidence,pinned,disabled,memory_type,layer,authority,memory_key,created_at,updated_at)
-       values(?,?,?,?,?,?,?,?,0,0,'user','long_term','source_inferred',?,?,?)`,
-      ["imp-old-1", "global", "", AGENT_IMPORT_KIND, "Codex 排障笔记：Bun sqlite WAL 模式", AGENT_IMPORT_SOURCE, "1", "medium", `agent.${"a".repeat(64)}`, at, at]
-    );
-    db.sqlite.run(
-      `insert into pi_memory_items(id,scope,scope_id,kind,content,source_type,source_id,confidence,pinned,disabled,memory_type,layer,authority,memory_key,created_at,updated_at)
-       values(?,?,?,?,?,?,?,?,0,0,'user','long_term','user_explicit',?,?,?)`,
-      ["user-pref-1", "global", "runner", "user_preference", "喜欢简洁结论先行", "onboarding", "", "high", "pref.concise", at, at]
-    );
-
-    // 重跑 150 迁移 SQL（幂等）
-    db.sqlite.exec(memorySubtractionAndFtsMigration.sql);
-    expect(getPiMemoryItem(db, "imp-old-1")?.memory_type).toBe("project");
-    expect(getPiMemoryItem(db, "imp-old-1")?.disabled).toBe(0);
-    expect(getPiMemoryItem(db, "user-pref-1")?.memory_type).toBe("user");
-
-    // 回滚验证：一条不删，原样还原
-    const restored = rollbackAgentMemorySubtraction(db);
-    expect(restored).toBe(1);
-    expect(getPiMemoryItem(db, "imp-old-1")?.memory_type).toBe("user");
-  });
 
   test("新导入的编码笔记默认落为 memory_type='project'；自动上下文隔离编码笔记，按需检索可查", async () => {
     const db = await openDb();

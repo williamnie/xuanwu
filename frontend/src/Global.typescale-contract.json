@@ -521,12 +521,6 @@
     },
     {
       "file": "pages/runs/Runs.css",
-      "selector": ".run-attempt-summary-card, .run-cost-card",
-      "property": "padding",
-      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
-    },
-    {
-      "file": "pages/runs/Runs.css",
       "selector": ".run-attention-card",
       "property": "padding",
       "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
@@ -1180,20 +1174,6 @@
     },
     {
       "file": "pages/runs/Runs.css",
-      "selector": ".run-cost-total",
-      "property": "gap",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
-    },
-    {
-      "file": "pages/runs/Runs.css",
-      "selector": ".run-provider-fact",
-      "property": "gap",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
-    },
-    {
-      "file": "pages/runs/Runs.css",
       "selector": ".run-surface-notice",
       "property": "gap",
       "context": "stacked-text",
@@ -1320,7 +1300,7 @@
     },
     {
       "file": "pages/settings-styles/more-disclosure.css",
-      "selector": ".settings-more-disclosure > summary span, .prompt-debug-disclosure > summary span",
+      "selector": ".settings-more-disclosure > summary span",
       "property": "gap",
       "context": "stacked-text",
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."

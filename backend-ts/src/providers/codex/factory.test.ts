@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createProviderRegistry } from "../core/registry.ts";
 import { catalogEntryFromRegistry } from "../core/catalog.ts";
-import { executionRefFromSessionRef, sessionRefFromExecutionRef, type ProviderExecutionRef } from "../types.ts";
 import { codexFactory, codexManifest } from "./factory.ts";
 
 describe("P7: Codex manifest 全能力", () => {
@@ -19,16 +18,6 @@ describe("P7: Codex manifest 全能力", () => {
     expect(manifest.sessionPresentation?.nativeActions?.[0]).toMatchObject({ id: "open-in-codex-app", kind: "open-in-app" });
   });
 
-  test("thread/turn 映射为 session/message refs（legacyProjection 单一来源）", () => {
-    const ref: ProviderExecutionRef = executionRefFromSessionRef(
-      { provider: "codex", sessionId: "thread-abc", turnId: "turn-42" },
-      "inv-1"
-    );
-    expect(ref).toMatchObject({ sessionRef: "thread-abc", messageRef: "turn-42", invocationRef: "inv-1" });
-    // 回程
-    const legacy = sessionRefFromExecutionRef(ref);
-    expect(legacy).toEqual({ provider: "codex", sessionId: "thread-abc", turnId: "turn-42" });
-  });
 });
 
 describe("P7: Codex factory 经 registry 装配", () => {

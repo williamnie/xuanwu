@@ -6,12 +6,7 @@ import {
   createImReplyDraft,
   getSyncOutbox
 } from "../../db/repositories/imReplyOutbox.ts";
-import {
-  backfillImReplyProviderRequestRef,
-  countImReplyLegacyOnlyReceipts,
-  claimSyncOutboxSending,
-  markSyncOutboxSent
-} from "../../db/repositories/imReplyOutboxDispatch.ts";
+import { claimSyncOutboxSending, markSyncOutboxSent } from "../../db/repositories/imReplyOutboxDispatch.ts";
 import { createPiAction, createPiApprovalRequest } from "../../db/repositories/pi.ts";
 import { createExternalEvent } from "../../db/repositories/externalEvents.ts";
 import { dispatchImOutbox } from "./imReplyOutboxDispatcher.ts";
@@ -164,16 +159,6 @@ describe("im outbox dispatcher (generic authority)", () => {
     });
     expect(sent.provider_request_ref).toBe("tg_ref_1");
     expect(sent.feishu_message_id).toBe("");
-  });
-
-  test("legacy feishu_message_id backfill is idempotent and countable", async () => {
-    const outbox = queueOutbox(db);
-    db.sqlite.run(`update sync_outbox set status='sent', feishu_message_id='om_legacy_1', provider_request_ref='' where id=?`, [outbox.id]);
-    expect(countImReplyLegacyOnlyReceipts(db)).toBe(1);
-    expect(backfillImReplyProviderRequestRef(db)).toBe(1);
-    expect(getSyncOutbox(db, outbox.id)!.provider_request_ref).toBe("om_legacy_1");
-    expect(countImReplyLegacyOnlyReceipts(db)).toBe(0);
-    expect(backfillImReplyProviderRequestRef(db)).toBe(0);
   });
 
   test("actionable outbox emits a canonical interaction and server-side opaque binding", async () => {

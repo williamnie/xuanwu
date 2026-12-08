@@ -82,7 +82,6 @@
   margin-bottom: var(--space-1-5);
 }
 
-.issue-supervisor-field .mono,
 .issue-supervisor-retry code {
   font-family: var(--font-mono);
   user-select: text;

@@ -15,7 +15,7 @@ import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
 import { getSyncOutbox, listSyncOutbox } from "../../db/repositories/imReplyOutbox.ts";
 import { createImInteractionBinding } from "../../db/repositories/imInteractionBindings.ts";
 import { flushAgentCommunicationTestMessages } from "../../notifications/agentCommunicationGateway.testSupport.ts";
-import { queueFeishuPiActionPendingNotification, queuePendingPiActionNotifications } from "./feishuNotifications.ts";
+import { queueFeishuPiActionPendingNotification } from "./feishuNotifications.ts";
 
 function createTestFixture() {
   const trackDatabase = useDatabaseCleanup();
@@ -218,70 +218,6 @@ describe("Feishu PI action cards", () => {
       });
       expect(sender.cardCalls).toEqual([]);
       expect(sender.calls[0]?.text).toContain("mcp-push");
-    });
-
-  test("sweeps pending Actions created without an in-process event observer into Feishu", async () => {
-      const db = await fixtureDatabase();
-      createPiAction(db, {
-        action_type: "assistant.tool.call",
-        gate_decision: "ask",
-        id: "skill-write-action",
-        payload_json: JSON.stringify({
-          input: { path: "notes/output.txt" },
-          permission: "write",
-          provider_id: "fixture-cli",
-          tool_name: "write-file"
-        }),
-        project_id: "demo",
-        source: "skill_runtime:fixture",
-        status: "pending"
-      });
-      const result = queuePendingPiActionNotifications(
-        db,
-        buildConfig({ feishuDefaultChatId: "oc_default" }).integrations.feishu
-      );
-      await flushAgentCommunicationTestMessages(db);
-
-      expect(result).toMatchObject({ queued: 1, scanned: 1 });
-      expect(listSyncOutbox(db, { source: "feishu" })).toEqual([
-        expect.objectContaining({
-          approval_action_id: "pi_action:skill-write-action",
-          content: expect.stringContaining("目标 fixture-cli:write-file；权限 write；输入"),
-          target_chat_id: "oc_default"
-        })
-      ]);
-    });
-
-  test("does not backfill historical or unrelated pending Actions after restart", async () => {
-      const db = await fixtureDatabase();
-      createPiAction(db, {
-        action_type: "agent.workflow_request",
-        gate_decision: "ask",
-        id: "historical-workflow-action",
-        project_id: "demo",
-        status: "pending"
-      });
-      createPiAction(db, {
-        action_type: "assistant.tool.call",
-        gate_decision: "ask",
-        id: "historical-skill-action",
-        project_id: "demo",
-        status: "pending"
-      });
-      db.sqlite.run(
-        "update pi_actions set created_at='2026-07-20T00:00:00.000Z' where id=?",
-        ["historical-skill-action"]
-      );
-
-      const result = queuePendingPiActionNotifications(
-        db,
-        buildConfig({ feishuDefaultChatId: "oc_default" }).integrations.feishu,
-        { now: new Date("2026-07-27T07:00:00.000Z") }
-      );
-
-      expect(result).toEqual({ failed: 0, queued: 0, scanned: 2, skipped: 2 });
-      expect(listPiNotificationIntents(db, { kind: "pi_action_pending" })).toEqual([]);
-      expect(listSyncOutbox(db, { source: "feishu" })).toEqual([]);
     });
 
   test("resolves approve PI action callbacks through the action dispatcher", async () => {

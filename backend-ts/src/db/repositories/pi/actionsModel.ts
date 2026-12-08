@@ -157,10 +157,6 @@ export function eventInsertColumns(): string {
     reason, payload_json, result_json, error, delegation_id, heartbeat_id, created_at`;
 }
 
-export function validJson(column: "payload_json" | "result_json"): string {
-  return `case when json_valid(${column}) then ${column} else '{}' end`;
-}
-
 export function positiveIssueID(value: number): number {
   if (!Number.isSafeInteger(value) || value <= 0) throw new Error("issue id must be a positive integer");
   return value;

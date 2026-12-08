@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CirclePeopleView } from '../circle/CirclePeoplePanel.jsx';
 import { CircleProjectsView } from '../circle/CircleProjectsPanel.jsx';
 import { batchLine, introOf, personLine } from '../circle/circleModel.js';
-import { fieldStatus, inputToValue, valueLines, valueToInput } from './projectProfileModel.js';
 import { ASSISTANT_SECTIONS } from './assistantNavigation.js';
 
 // TD-10 名片与圈子（personal-agent-experience 5.3）。全部为构造数据。
@@ -45,15 +44,4 @@ test('circle people: what Pi remembers, guesses can be confirmed', () => {
   for (const text of ['本周常找你 · 1', '跨部门 · 1', '甲', '前端开发 · Web 组 · 汇报给你', '1 件', '本周消息', '工具页推正式', '打开单聊',
     'dingtalk · 2 个会话 · 5 条消息', '在 web（落地页）', '你定的规则：只当背景看', '甲负责落地页', '对', '不对']) expect(html).toContain(text);
   expect(personLine({ source: 'feishu', chats: 0, messages: 0 })).toBe('feishu');
-});
-
-test('edit text round-trips for each field kind', () => {
-  expect(inputToValue('environments', 'dev | https://d | ./deploy.sh dev\nprod')).toEqual([
-    { name: 'dev', url: 'https://d', deploy: './deploy.sh dev' }, { name: 'prod', url: '', deploy: '' },
-  ]);
-  expect(inputToValue('people', '甲 | 前端\n\n乙')).toEqual([{ name: '甲', role: '前端' }, { name: '乙', role: '' }]);
-  expect(inputToValue('list', ' a \n\nb')).toEqual(['a', 'b']);
-  expect(valueToInput('people', [{ name: '甲', role: '前端' }])).toBe('甲 | 前端');
-  expect(valueLines('text', '')).toEqual([]);
-  expect(fieldStatus(field([]))).toEqual({ label: '空', tone: 'muted' });
 });

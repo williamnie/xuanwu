@@ -1,12 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type RunnerDatabase } from "../database.ts";
-import { backfillImConversationState } from "../schema/070_im_conversation_state.ts";
-import {
-  adoptImConversationState,
-  auditImConversationBackfill,
-  bumpImConversationEpoch,
-  getImConversationState
-} from "./imConversationState.ts";
+import { adoptImConversationState, bumpImConversationEpoch, getImConversationState } from "./imConversationState.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 
 const openFixtureDatabase = useTestDatabase();
@@ -125,56 +118,5 @@ describe("IM conversation state repository", () => {
 });
 
 describe("IM conversation state backfill", () => {
-  test("backfills legacy Feishu rows idempotently and audits parity", async () => {
-    const db = await openFixtureDatabase();
-    seedLegacyRow(db, "feishu-chat-oc_a", "feishu-chat-oc_a-n2", 2);
-    seedLegacyRow(db, "feishu-thread-omt_b", "feishu-thread-omt_b", 0);
 
-    expect(backfillImConversationState(db.sqlite)).toBe(2);
-    expect(backfillImConversationState(db.sqlite)).toBe(0);
-
-    expect(getImConversationState(db, "feishu", "feishu-chat-oc_a")).toMatchObject({
-      active_conversation_id: "feishu-chat-oc_a-n2",
-      base_conversation_id: "feishu-chat-oc_a",
-      connector_id: "feishu",
-      epoch: 2,
-      started_at: "2026-07-20T09:00:00.000Z"
-    });
-    expect(auditImConversationBackfill(db)).toEqual({
-      feishu_rows: 2,
-      im_feishu_rows: 2,
-      missing_scopes: [],
-      mismatched_scopes: []
-    });
-  });
-
-  test("audit reports missing and diverged rows", async () => {
-    const db = await openFixtureDatabase();
-    seedLegacyRow(db, "feishu-chat-oc_missing", "feishu-chat-oc_missing", 0);
-    seedLegacyRow(db, "feishu-chat-oc_diverged", "feishu-chat-oc_diverged-n1", 1);
-    adoptImConversationState(db, {
-      activeConversationId: "feishu-chat-oc_diverged-n7",
-      baseConversationId: "feishu-chat-oc_diverged",
-      connectorId: "feishu",
-      epoch: 7,
-      scopeKey: "feishu-chat-oc_diverged"
-    });
-
-    expect(auditImConversationBackfill(db)).toEqual({
-      feishu_rows: 2,
-      im_feishu_rows: 1,
-      missing_scopes: ["feishu-chat-oc_missing"],
-      mismatched_scopes: ["feishu-chat-oc_diverged"]
-    });
-  });
 });
-
-function seedLegacyRow(db: RunnerDatabase, scopeKey: string, activeConversationId: string, epoch: number): void {
-  db.sqlite.run(
-    `insert into feishu_conversation_state
-       (scope_key, active_conversation_id, active_project_id, active_project_source, epoch, started_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?)`,
-    [scopeKey, activeConversationId, "legacy-project", "card_select", epoch,
-      "2026-07-20T09:00:00.000Z", "2026-07-20T09:00:00.000Z"]
-  );
-}

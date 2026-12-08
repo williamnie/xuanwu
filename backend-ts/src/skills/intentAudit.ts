@@ -19,7 +19,6 @@ type SkillIntentAudit = {
 };
 
 type SkillIntentAuditInput = { issueRunID?: string; usedSkillIntents?: string[] };
-type SkillIntentAuditFilter = { issueID?: number; issueRunID?: string };
 
 type AuditRow = Record<keyof SkillIntentAudit, unknown>;
 const COLUMNS = `id, issue_id, issue_run_id, expected_skill_intents_json, used_skill_intents_json,
@@ -50,14 +49,6 @@ export function auditIssueSkillIntents(
   const audit = mustGetAudit(db, lastInsertID(db));
   persistIssueRunAudit(db, issueID, issueRunID, audit);
   return audit;
-}
-
-export function listSkillIntentAudits(db: RunnerDatabase, filter: SkillIntentAuditFilter = {}): SkillIntentAudit[] {
-  const where = filter.issueID ? " where issue_id=?" : filter.issueRunID ? " where issue_run_id=?" : "";
-  const args = filter.issueID ? [filter.issueID] : filter.issueRunID ? [filter.issueRunID] : [];
-  return db.sqlite.query<AuditRow, Array<number | string>>(
-    `select ${COLUMNS} from pi_skill_intent_audits${where} order by id asc`
-  ).all(...args).map(mapAudit);
 }
 
 function persistIssueRunAudit(db: RunnerDatabase, issueID: number, issueRunID: string, audit: SkillIntentAudit): void {

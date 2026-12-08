@@ -137,7 +137,3 @@ function requiredString(value: unknown, label: string): string {
   if (clean === "") throw new HttpError(400, `${label} is required`);
   return clean;
 }
-
-function positiveInteger(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? Math.min(value, 100) : fallback;
-}

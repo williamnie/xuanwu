@@ -48,7 +48,6 @@ export default Object.freeze({
   'schedules.confirmCancel': '确认取消这个定时任务？已经创建的 Issue 不受影响。',
   'schedules.confirm': '确认取消',
   'schedules.keep': '保留',
-  'schedules.fact.kind': '类型',
   'schedules.fact.status': '状态',
   'schedules.fact.nextRun': '下次执行',
   'schedules.fact.frequency': '频率',

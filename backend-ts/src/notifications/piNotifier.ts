@@ -1,7 +1,6 @@
 import type { AppEvent, EventBus } from "../events/bus.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { createNotification } from "../db/repositories/notifications.ts";
-import type { ProjectFinding } from "../pi/reports/projectFindings.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../xuanwu/userFacingTerminology.ts";
 import { redactedUserVisibleText } from "../util/redact.ts";
 import { parsePayload } from "../util/json.ts";
@@ -39,15 +38,6 @@ type PublishPiNeedsUserNotificationInput = {
   userFacingMessage?: string;
 };
 
-type PublishNeedsUserFindingNotificationsInput = {
-  bus?: EventBus;
-  database?: RunnerDatabase;
-  findings: ProjectFinding[];
-  notifyOnNeedsUser: boolean;
-  now?: Date;
-  project: { id: string; name: string };
-};
-
 const NEEDS_USER_EVENT = "pi.needs_user";
 
 export function publishPiNeedsUserNotification(
@@ -60,21 +50,6 @@ export function publishPiNeedsUserNotification(
   if (!recordNotification(input.database, payload, now, 0)) return null;
   input.bus?.publish(notificationEvent(payload));
   return payload;
-}
-
-export function publishNeedsUserFindingNotifications(
-  input: PublishNeedsUserFindingNotificationsInput
-): PiNeedsUserNotificationPayload[] {
-  if (!input.notifyOnNeedsUser) return [];
-  const now = input.now ?? new Date();
-  const payloads: PiNeedsUserNotificationPayload[] = [];
-  for (const finding of input.findings.filter(isNeedsUserFinding)) {
-    const payload = notificationPayload(input.project, finding, now.toISOString());
-    if (!recordNotification(input.database, payload, now)) continue;
-    payloads.push(payload);
-    input.bus?.publish(notificationEvent(payload));
-  }
-  return payloads;
 }
 
 function actionNotificationPayload(
@@ -118,28 +93,6 @@ function actionMessage(
     bt("b.notifications.piNotifier.5", { redactNotificationText: redactNotificationText(message ?? bt("b.notifications.piNotifier.3")), diagnosis, value: provider ? bt("b.notifications.piNotifier.4", { provider }) : "" }),
     bt("b.notifications.piNotifier.6", { nextStep })
   ].filter(Boolean).join("\n");
-}
-
-function isNeedsUserFinding(finding: ProjectFinding): boolean {
-  return finding.notification?.type === NEEDS_USER_EVENT || finding.category === "needs_user";
-}
-
-function notificationPayload(
-  project: PublishNeedsUserFindingNotificationsInput["project"],
-  finding: ProjectFinding,
-  occurredAt: string
-): PiNeedsUserNotificationPayload {
-  return {
-    event: NEEDS_USER_EVENT,
-    issue_id: finding.issue_id,
-    message: redactNotificationText(finding.notification?.message || finding.message),
-    occurred_at: occurredAt,
-    project_id: redactNotificationText(project.id),
-    project_name: redactNotificationText(project.name),
-    reason: redactNotificationText(finding.reason),
-    status: redactNotificationText(finding.status),
-    title: redactNotificationText(finding.title)
-  };
 }
 
 function notificationEvent(payload: PiNeedsUserNotificationPayload): AppEvent {

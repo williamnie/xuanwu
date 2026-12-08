@@ -1,12 +1,6 @@
-import type { RunnerDatabase } from "../../db/database.ts";
-import type { PiDelegation } from "../../db/repositories/pi.ts";
-import type { PiActionEnvelope } from "../actions/actionGate.ts";
-import type { PiGatePolicy } from "../actions/actionGate.ts";
 import type { PiMemoryContextItem } from "../memory/memoryContext.ts";
 import type { ProjectStatusSnapshot } from "../reports/projectSnapshot.ts";
 
-type HeartbeatKind = "project" | "delegation" | "session_watchdog" | "cron" | "provider_health" | "daily_summary";
-export type HeartbeatActionCandidate = PiActionEnvelope;
 export type HeartbeatIssueRunSignal = {
   attempt: number;
   ended_at: string;
@@ -144,55 +138,4 @@ export type HeartbeatSignals = {
   provider_health: { provider: string; status: string };
   supervisor: HeartbeatSupervisorSignals;
   usage_cost: { status: string; total_tokens: number };
-};
-export type HeartbeatPolicy = {
-  authorization?: PiGatePolicy;
-  authorization_summary?: Record<string, unknown>;
-  executor_busy: boolean;
-  paused: boolean;
-  propose_only: boolean;
-};
-export type HeartbeatActionSummary = {
-  action_id: string;
-  action_type: string;
-  decision?: string;
-  issue_id?: number;
-  requires_confirmation?: boolean;
-  risk_level?: string;
-  status: string;
-};
-export type HeartbeatResult = {
-  action_candidates: HeartbeatActionCandidate[];
-  action_results?: HeartbeatActionSummary[];
-  actions_proposed: number;
-  delegation_id: string;
-  error: string;
-  executed_actions: string[];
-  heartbeat_id: string;
-  kind: HeartbeatKind;
-  next_tick_at: string;
-  policy: HeartbeatPolicy;
-  project_id: string;
-  signals: HeartbeatSignals;
-  skip_reason?: string;
-  status: "completed" | "failed" | "skipped";
-};
-export type HeartbeatInput = {
-  collectSignals?: (input: { database: RunnerDatabase; now: Date; projectID: string }) => HeartbeatSignals | Promise<HeartbeatSignals>;
-  database: RunnerDatabase;
-  delegation?: PiDelegation;
-  kind?: HeartbeatKind;
-  now?: Date;
-  projectID: string;
-  trigger?: string;
-};
-export type DelegationHeartbeatResult = {
-  runs: HeartbeatResult[];
-  scanned: number;
-  skipped: number;
-  started: number;
-};
-export type DelegationHeartbeatInput = {
-  database: RunnerDatabase;
-  now?: Date;
 };

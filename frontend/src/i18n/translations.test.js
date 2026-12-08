@@ -11,7 +11,7 @@ describe('frontend i18n resources', () => {
   test('translates navigation and interpolated Work labels', () => {
     expect(translate('zh-CN', 'nav.commandCenter')).toBe('待我处理');
     expect(translate('en-US', 'nav.commandCenter')).toBe('Inbox');
-    expect(translate('zh-CN', 'work.runsCount', { count: 3 })).toBe('3 次执行');
+    expect(translate('zh-CN', 'delivery.files', { count: 3 })).toBe('3 个文件');
   });
 
   test('keeps Chinese and English resource keys in parity', () => {

@@ -1,10 +1,8 @@
 import type { RunnerDatabase } from "../database.ts";
 import {
   adoptImConversationState,
-  bumpImConversationEpoch,
   getImConversationState
 } from "./imConversationState.ts";
-import { cleanString } from "../../util/values.ts";
 
 /**
  * W1 compatibility shim over the provider-neutral `im_conversation_state`
@@ -34,21 +32,6 @@ export type FeishuConversationState = {
   updated_at: string;
 };
 
-type FeishuActiveProjectSource =
-  "explicit_project" | "issue_ref" | "user_switch" | "card_select" | "mapping_default";
-
-type FeishuConversationEpochInput = {
-  baseConversationId: string;
-  scopeKey: string;
-};
-
-type FeishuConversationActiveProjectInput = {
-  activeConversationId?: string;
-  activeProjectId: string;
-  scopeKey: string;
-  source: FeishuActiveProjectSource;
-};
-
 type FeishuConversationAdoptionInput = {
   activeConversationId: string;
   /** @deprecated Ignored — active project is never persisted. */
@@ -59,26 +42,6 @@ type FeishuConversationAdoptionInput = {
   scopeKey: string;
   startedAt?: string;
 };
-
-export function getFeishuConversationState(
-  db: RunnerDatabase,
-  scopeKey: string
-): FeishuConversationState | null {
-  const state = getImConversationState(db, FEISHU_IM_CONNECTOR_ID, scopeKey);
-  return state ? legacyView(state) : null;
-}
-
-export function bumpFeishuConversationEpoch(
-  db: RunnerDatabase,
-  input: FeishuConversationEpochInput,
-  timestamp = new Date()
-): FeishuConversationState {
-  return legacyView(bumpImConversationEpoch(db, {
-    baseConversationId: input.baseConversationId,
-    connectorId: FEISHU_IM_CONNECTOR_ID,
-    scopeKey: input.scopeKey
-  }, timestamp));
-}
 
 export function adoptFeishuConversationState(
   db: RunnerDatabase,
@@ -97,29 +60,6 @@ export function adoptFeishuConversationState(
     scopeKey: input.scopeKey,
     startedAt: input.startedAt
   }, timestamp));
-}
-
-/**
- * @deprecated No-op: IM conversation state intentionally no longer persists an
- * active project (one-shot project resolution only). Returns the current
- * epoch view so legacy callers keep a stable shape.
- */
-export function setFeishuConversationActiveProject(
-  db: RunnerDatabase,
-  input: FeishuConversationActiveProjectInput,
-  _timestamp = new Date()
-): FeishuConversationState {
-  const scopeKey = cleanString(input.scopeKey);
-  const current = getImConversationState(db, FEISHU_IM_CONNECTOR_ID, scopeKey);
-  return legacyView(current ?? {
-    active_conversation_id: cleanString(input.activeConversationId) || scopeKey,
-    base_conversation_id: scopeKey,
-    connector_id: FEISHU_IM_CONNECTOR_ID,
-    epoch: 0,
-    scope_key: scopeKey,
-    started_at: "",
-    updated_at: ""
-  });
 }
 
 type NeutralState = {

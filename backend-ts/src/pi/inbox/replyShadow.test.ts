@@ -5,14 +5,11 @@ import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { markExternalEventXuanwuSent } from "../../db/repositories/inbox/inboxEvents.ts";
-import { getReplyShadowByRun, listReplyShadows, setReplyShadowHandling } from "../../db/repositories/inbox/inboxReplyShadow.ts";
+import { getReplyShadowByRun, setReplyShadowHandling } from "../../db/repositories/inbox/inboxReplyShadow.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 import { ingestInboxEvent } from "./inboxIngest.ts";
 import { buildTriageJob } from "./inboxScheduler.ts";
-import {
-  classifyDraftEdit, compareShouldReply, createModelReplyShadowJudge, REPLY_SHADOW_WINDOW_SEC, scanReplyShadows,
-  summarizeReplyShadows, textSimilarity, type ReplyShadowJudge, type ReplyShadowJudgeInput
-} from "./replyShadow.ts";
+import { classifyDraftEdit, compareShouldReply, createModelReplyShadowJudge, REPLY_SHADOW_WINDOW_SEC, scanReplyShadows, textSimilarity, type ReplyShadowJudge, type ReplyShadowJudgeInput } from "./replyShadow.ts";
 import { runInboxTriage, type TriageModel, type TriageModelRequest } from "./triageRunner.ts";
 import type { SourceEventLine } from "./sourceEvent.ts";
 
@@ -173,23 +170,6 @@ describe("TD-1 10.4 代回复影子评测", () => {
       expect(setReplyShadowHandling(db, { decisionId: row.decision_id }, "minor_edit")).toBe(1);
       expect(getReplyShadowByRun(db, runId)!.user_handling).toBe("minor_edit");
       expect(() => setReplyShadowHandling(db, { decisionId: row.decision_id }, "bogus" as never)).toThrow();
-    });
-  });
-
-  test("按来源 + 会话 / 人 + 结论汇总", async () => {
-    await withDb(async (db) => {
-      await triagedSegment(db, "reply_draft", "chat-a", "u-alice");
-      await triagedSegment(db, "ignore", "chat-b", "u-bob");
-      ingest(db, line("self-a", 120, SELF, "周五前给你", true, "chat-a"));
-      await scanReplyShadows(db, { now: at(30 + REPLY_SHADOW_WINDOW_SEC + 1), judge: fakeJudge({ intent: "partial", fact_conflict: false }) });
-      const summary = summarizeReplyShadows(db, { source: SOURCE });
-      expect(summary).toHaveLength(2);
-      const draft = summary.find((row) => row.conclusion === "reply_draft")!;
-      expect(draft).toMatchObject({ person_key: "u-alice", total: 1, both_replied: 1, intent_partial: 1, should_reply_agreement: 1, handling: { unhandled: 1 } });
-      const ignore = summary.find((row) => row.conclusion === "ignore")!;
-      expect(ignore).toMatchObject({ person_key: "u-bob", total: 1, both_silent: 1, should_reply_agreement: 1, handling: {} });
-      expect(listReplyShadows(db, { inboxChatId: draft.inbox_chat_id })).toHaveLength(1);
-      expect(summarizeReplyShadows(db, { source: "other-im" })).toEqual([]);
     });
   });
 

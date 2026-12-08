@@ -30,30 +30,6 @@ export type ProviderExecutionRef = {
   cursorRef?: string;
 };
 
-/**
- * P1：legacy SessionRef（codex thread/turn 术语）→ ProviderExecutionRef 映射 adapter。
- * invocationRef 由调用方提供（如 `run_attempts.provider_invocation_ref`）；
- * 无原生 invocation 时使用持久化 intent 派生的本地 ref（计划 §6.2）。
- */
-export function executionRefFromSessionRef(session: SessionRef, invocationRef: string): ProviderExecutionRef {
-  return {
-    providerId: asProviderId(session.provider),
-    invocationRef,
-    sessionRef: session.sessionId,
-    ...(session.turnId === undefined ? {} : { messageRef: session.turnId })
-  };
-}
-
-/** P1：ProviderExecutionRef → legacy SessionRef（兼容消费者用；仅当有 sessionRef 时返回）。 */
-export function sessionRefFromExecutionRef(ref: ProviderExecutionRef): SessionRef | undefined {
-  if (ref.sessionRef === undefined) return undefined;
-  return {
-    provider: ref.providerId,
-    sessionId: ref.sessionRef,
-    ...(ref.messageRef === undefined ? {} : { turnId: ref.messageRef })
-  };
-}
-
 export const EXECUTOR_PROVIDER_IDS = ["codex", "claude", "fake-execution-only", "fake-resumable", "fake-full-session", "pi-coding-agent", "qoder", "antigravity"] as const;
 
 type BuiltinExecutorProviderId = (typeof EXECUTOR_PROVIDER_IDS)[number];

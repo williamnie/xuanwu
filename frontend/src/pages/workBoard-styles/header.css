@@ -29,15 +29,6 @@
 
 .work-ledger-note { color: var(--text-muted); font-size: var(--text-sm); margin: var(--space-2) 0 0; }
 
-.work-ledger-kicker {
-  align-items: center;
-  color: var(--text-muted);
-  display: flex;
-  font-size: var(--text-2xs);
-  font-weight: 800;
-  gap: var(--space-1-5);
-}
-
 .work-ledger-heading-row {
   align-items: baseline;
   display: flex;

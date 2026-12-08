@@ -1,7 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiGuardianEvent } from "../../db/repositories/pi.ts";
 import { ingestPiGuardianEvent } from "./guardianEventIngest.ts";
-import type { HeartbeatActionCandidate, HeartbeatSupervisorCandidateSignal } from "../heartbeat/heartbeatTypes.ts";
+import type { HeartbeatSupervisorCandidateSignal } from "../heartbeat/heartbeatTypes.ts";
 import {
   classifyGuardianFailure,
   type GuardianFailureClassification,
@@ -33,13 +33,6 @@ type GuardianSignalWriteSummary = {
 };
 type GuardianSignalContext = { heartbeatID?: string; now: Date; projectID: string };
 
-export function guardianSignalsFromHeartbeatActions(
-  actions: HeartbeatActionCandidate[],
-  context: GuardianSignalContext
-): GuardianSignal[] {
-  return actions.map((action) => heartbeatActionSignal(action, context));
-}
-
 export function guardianSignalsFromSupervisorCandidates(
   candidates: HeartbeatSupervisorCandidateSignal[],
   context: GuardianSignalContext
@@ -63,37 +56,6 @@ function writeGuardianSignal(db: RunnerDatabase, signal: GuardianSignal): PiGuar
     sourceEventID: signal.source_event_id,
     status: "pending"
   });
-}
-
-function heartbeatActionSignal(action: HeartbeatActionCandidate, context: GuardianSignalContext): GuardianSignal {
-  const projectID = cleanString(action.project_id) || context.projectID;
-  const issueID = positiveInteger(action.issue_id) || positiveInteger(action.payload.issue_id);
-  const classification = classifyGuardianFailure({
-    diagnosisCode: cleanString(action.payload.diagnosis_code),
-    message: `${action.rationale} ${cleanString(action.payload.reason)}`,
-    status: cleanString(action.payload.status)
-  });
-  const severity = heartbeatActionSeverity(action.action_type, classification.severity);
-  return {
-    action_type: "heartbeat.action_candidate",
-    classification: { ...classification, severity },
-    diagnosis_code: cleanString(action.payload.diagnosis_code) || action.action_type,
-    event_type: "guardian.heartbeat.action_candidate",
-    idempotency_key: ["guardian.heartbeat.action_candidate", projectID, issueID, action.action_type, sourceID(context)].join(":"),
-    issue_id: issueID,
-    payload: {
-      action_type: action.action_type,
-      diagnosis_code: cleanString(action.payload.diagnosis_code) || action.action_type,
-      original_payload: action.payload,
-      rationale: action.rationale,
-      risk_level: action.risk_level,
-      signal_type: "heartbeat.action_candidate"
-    },
-    project_id: projectID,
-    severity,
-    source: "heartbeat",
-    source_event_id: sourceID(context)
-  };
 }
 
 function supervisorCandidateSignal(
@@ -146,12 +108,6 @@ function summaryFromEvent(signal: GuardianSignal, event: PiGuardianEvent): Guard
     signal_id: event.id,
     status: "signaled"
   };
-}
-
-function heartbeatActionSeverity(actionType: string, fallback: GuardianSignalSeverity): GuardianSignalSeverity {
-  if (actionType === "needs_user.escalate") return "actionable";
-  if (actionType === "issue.enqueue" || actionType === "issue.retry_proposal") return "watch";
-  return fallback === "info" ? "watch" : fallback;
 }
 
 function sourceID(context: GuardianSignalContext): string {

@@ -74,30 +74,6 @@ export function getPiIssueCompletionWatch(db: RunnerDatabase, id: string): PiIss
   return row ? withItems(db, mapWatch(row)) : getIssueCompletionAutomation(db, key);
 }
 
-export function listActivePiIssueCompletionWatches(db: RunnerDatabase): PiIssueCompletionWatch[] {
-  return db.sqlite.query<Record<string, unknown>, []>(
-    `select ${WATCH_COLUMNS} from ${WATCH_TABLE} where status='active' order by created_at asc, id asc`
-  ).all().map(mapWatch).map((watch) => withItems(db, watch));
-}
-
-export function updatePiIssueCompletionWatchItemStatus(
-  db: RunnerDatabase,
-  watchID: string,
-  issueID: number,
-  lastStatus: string
-): PiIssueCompletionWatchItem {
-  const timestamp = now();
-  const key = cleanString(watchID);
-  const status = requiredString(lastStatus, "last_status");
-  const current = requireWatchItem(db, key, issueID);
-  const watch = requirePiIssueCompletionWatch(db, key);
-  const terminalAt = terminalStatus(status, watch.condition) ? current.terminal_at || timestamp : "";
-  db.sqlite.run(`update ${ITEM_TABLE} set last_status=?, terminal_at=?, updated_at=?
-    where watch_id=? and issue_id=?`, [status, terminalAt, timestamp, key, current.issue_id]);
-  refreshWatchIfSatisfied(db, key, timestamp);
-  return requireWatchItem(db, key, current.issue_id);
-}
-
 export function markPiIssueCompletionWatchSatisfied(
   db: RunnerDatabase,
   id: string,
@@ -109,17 +85,6 @@ export function markPiIssueCompletionWatchSatisfied(
   db.sqlite.run(`update ${WATCH_TABLE} set status='satisfied',
     completed_at=case when completed_at='' then ? else completed_at end,
     error=?, updated_at=? where id=?`, [timestamp, cleanString(error), timestamp, watch.id]);
-  return requirePiIssueCompletionWatch(db, watch.id);
-}
-
-export function markPiIssueCompletionWatchNotified(db: RunnerDatabase, id: string): PiIssueCompletionWatch {
-  const watch = requirePiIssueCompletionWatch(db, id);
-  if (watch.status === "notified") return watch;
-  const timestamp = now();
-  db.sqlite.run(`update ${WATCH_TABLE} set status='notified',
-    completed_at=case when completed_at='' then ? else completed_at end,
-    notified_at=case when notified_at='' then ? else notified_at end,
-    updated_at=? where id=?`, [timestamp, timestamp, timestamp, watch.id]);
   return requirePiIssueCompletionWatch(db, watch.id);
 }
 
@@ -226,14 +191,6 @@ function requirePiIssueCompletionWatch(db: RunnerDatabase, id: string): PiIssueC
   const watch = getPiIssueCompletionWatch(db, id);
   if (!watch) throw new Error(`PI issue completion watch ${cleanString(id)} not found`);
   return watch;
-}
-
-function requireWatchItem(db: RunnerDatabase, watchID: string, issueID: number): PiIssueCompletionWatchItem {
-  const row = db.sqlite.query<Record<string, unknown>, [string, number]>(
-    `select ${ITEM_COLUMNS} from ${ITEM_TABLE} where watch_id=? and issue_id=?`
-  ).get(watchID, issueID);
-  if (!row) throw new Error(`PI issue completion watch item ${watchID}:${issueID} not found`);
-  return mapItem(row);
 }
 
 function mapWatch(row: Record<string, unknown>): Omit<PiIssueCompletionWatch, "items"> {

@@ -2,7 +2,6 @@ import {
   type WorkflowVerificationPolicy
 } from "../domain/evidence/policy.ts";
 import {
-  workflowManifestRef,
   type WorkflowManifest
 } from "./manifest.ts";
 import type { WorkflowManifestRegistration } from "./registry.ts";
@@ -188,10 +187,6 @@ export const MIGRATE_WORKFLOW_MANIFEST: WorkflowManifest = {
     readStage("handoff", "Deliver target revision and rollback", "reporter", MIGRATE_VERIFICATION_POLICY.id, "branch_commit")
   ]
 };
-
-export const RELEASE_WORKFLOW_REF = workflowManifestRef(RELEASE_WORKFLOW_MANIFEST);
-export const RESEARCH_WORKFLOW_REF = workflowManifestRef(RESEARCH_WORKFLOW_MANIFEST);
-export const MIGRATE_WORKFLOW_REF = workflowManifestRef(MIGRATE_WORKFLOW_MANIFEST);
 
 export function longRunningWorkflowRegistryContributions(): {
   manifests: WorkflowManifestRegistration[];

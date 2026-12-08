@@ -103,14 +103,6 @@ export function backfillImReplyProviderRequestRef(db: RunnerDatabase): number {
   return Number(result.changes ?? 0);
 }
 
-/** Rows still carrying a receipt only in the legacy column (should trend to 0 after backfill). */
-export function countImReplyLegacyOnlyReceipts(db: RunnerDatabase): number {
-  return db.sqlite.query<{ count: number }, []>(
-    `select count(*) as count from sync_outbox
-     where operation_kind='im_reply' and provider_request_ref='' and feishu_message_id<>''`
-  ).get()?.count ?? 0;
-}
-
 export function markSyncOutboxFailed(
   db: RunnerDatabase,
   id: number,

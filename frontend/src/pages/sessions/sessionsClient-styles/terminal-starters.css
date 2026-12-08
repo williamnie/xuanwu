@@ -66,7 +66,6 @@
   font-size: var(--text-xs);
 }
 
-.client-chat-area .live-activity-banner,
 .client-chat-area .live-reasoning-card {
   margin-left: 0;
 }

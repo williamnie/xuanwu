@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  buildTimeline, chatBadge, chatPreview, chatUpdateFromEvent, conclusionView, decisionActions, detailFacts, filterChats,
-  chatTitle, chatCounts, isSystemChat, paneMode, replaceChat, resolveSelection, sourceOptions, stateView, tierChangeNotice,
-  triageProgress, triageResultText,
-} from './messagesModel.js';
+import { buildTimeline, chatBadge, chatPreview, chatUpdateFromEvent, conclusionView, decisionActions, detailFacts, chatTitle, paneMode, replaceChat, resolveSelection, stateView, tierChangeNotice, triageProgress, triageResultText } from './messagesModel.js';
 
 // TD-5 第 2 节：消息页模型。全部为构造数据，不含任何真实会话。
 const tier = (effective, from = 'system', override = '') => ({ effective, from, override });
@@ -30,16 +26,6 @@ test('selection: desktop picks the first chat, narrow never auto-opens detail, s
   assert.equal(resolveSelection({ chats: CHATS, selectedId: 99, narrow: true }), 0);
   assert.equal(resolveSelection({ chats: CHATS, selectedId: 99, narrow: false }), 1);
   assert.equal(resolveSelection({ chats: [], selectedId: 0, narrow: false }), 0);
-});
-
-test('tabs: needs-you counts real open items, system accounts live in their own tab', () => {
-  assert.deepEqual(sourceOptions(CHATS), ['alpha', 'beta']);
-  const chats = [{ ...CHATS[0], open_items: 2 }, CHATS[1], { ...CHATS[2], tier: tier('excluded', 'system_account') }];
-  assert.deepEqual(filterChats(chats, { view: 'needs' }).map(chat => chat.id), [1]);
-  assert.deepEqual(filterChats(chats, { view: 'all' }).map(chat => chat.id), [1, 2]);
-  assert.deepEqual(filterChats(chats, { view: 'system' }).map(chat => chat.id), [3]);
-  assert.deepEqual(chatCounts(chats), { needs: 1, all: 2, system: 1 });
-  assert.equal(isSystemChat(chats[2]), true);
 });
 
 test('list item: open items win over the attitude label; untriaged counts are not a badge; preview names the sender', () => {

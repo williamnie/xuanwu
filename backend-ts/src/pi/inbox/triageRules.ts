@@ -6,7 +6,7 @@
  * 编译去掉 HTML 注释与标题行；原文上限 10k 字，超出拒绝保存。HTTP 编辑与审计在 S7。
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { neutralize } from "./triageContext.ts";
 import { bt } from "../../i18n/text.ts";
@@ -71,10 +71,6 @@ export function saveTriageRules(dataDir: string, content: string): { before: Tri
   writeFileSync(tmp, content.endsWith("\n") ? content : `${content}\n`, { mode: 0o600 });
   renameSync(tmp, path);
   return { before, after: readTriageRules(dataDir) };
-}
-
-export function resetTriageRules(dataDir: string): void {
-  rmSync(triageRulesPath(dataDir), { force: true });
 }
 
 export type ChitchatRuleTarget = {

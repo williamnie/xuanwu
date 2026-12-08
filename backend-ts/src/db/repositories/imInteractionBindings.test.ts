@@ -4,12 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../database.ts";
 import { backfillImProjectSelections } from "../schema/071_im_interaction_bindings.ts";
-import {
-  consumeImInteractionBinding,
-  createImInteractionBinding,
-  getImInteractionBinding,
-  newImInteractionToken
-} from "./imInteractionBindings.ts";
+import { createImInteractionBinding, getImInteractionBinding, newImInteractionToken } from "./imInteractionBindings.ts";
 import {
   consumeImProjectSelection,
   createImProjectSelection,
@@ -62,77 +57,6 @@ describe("IM interaction bindings", () => {
     expect(getImInteractionBinding(db, token)?.action_ref).toBe("pi_actions:act-1");
   });
 
-  test("consume is once-only and gated by connector, scope and expiry", async () => {
-    const db = await openFixtureDatabase();
-    const binding = createImInteractionBinding(db, {
-      actionKind: "approval",
-      actionRef: "pi_approval_requests:apr-1",
-      actions: [{ action_id: "approve", value: "approve" }],
-      actor: { id: "u_1", openId: "ou_1" },
-      connectorId: "feishu",
-      expiresAt: "2026-08-08T00:00:00.000Z",
-      scopeKey: "feishu-chat-oc_1"
-    }, new Date("2026-08-07T00:00:00.000Z"));
-    const now = new Date("2026-08-07T12:00:00.000Z");
-
-    expect(consumeImInteractionBinding(db, {
-      actionId: "approve", actor: { id: "u_1", openId: "ou_1" }, revision: 1,
-      connectorId: "telegram",
-      interactionId: binding.interaction_id,
-      now,
-      scopeKey: "feishu-chat-oc_1"
-    }).status).toBe("source_mismatch");
-    expect(consumeImInteractionBinding(db, {
-      actionId: "approve", actor: { id: "u_1", openId: "ou_1" }, revision: 1,
-      connectorId: "feishu",
-      interactionId: binding.interaction_id,
-      now,
-      scopeKey: "feishu-chat-oc_other"
-    }).status).toBe("source_mismatch");
-
-    const consumed = consumeImInteractionBinding(db, {
-      actionId: "approve", actor: { id: "u_1", openId: "ou_1" }, revision: 1,
-      connectorId: "feishu",
-      interactionId: binding.interaction_id,
-      now,
-      scopeKey: "feishu-chat-oc_1"
-    });
-    expect(consumed.status).toBe("consumed");
-    expect(consumed.binding?.consumed_at).toBe(now.toISOString());
-
-    // Replay / double-click / restart replay: never consumed twice.
-    expect(consumeImInteractionBinding(db, {
-      actionId: "approve", actor: { id: "u_1", openId: "ou_1" }, revision: 1,
-      connectorId: "feishu",
-      interactionId: binding.interaction_id,
-      now,
-      scopeKey: "feishu-chat-oc_1"
-    }).status).toBe("already_consumed");
-    expect(consumeImInteractionBinding(db, {
-      actionId: "approve", actor: { id: "u_1", openId: "ou_1" }, revision: 1,
-      connectorId: "feishu",
-      interactionId: "i1.does-not-exist",
-      now,
-      scopeKey: "feishu-chat-oc_1"
-    }).status).toBe("missing");
-
-    const expired = createImInteractionBinding(db, {
-      actionKind: "approval",
-      actionRef: "pi_approval_requests:apr-2",
-      actions: [{ action_id: "approve", value: "approve" }],
-      actor: { id: "u_1", openId: "ou_1" },
-      connectorId: "feishu",
-      expiresAt: "2026-08-07T01:00:00.000Z",
-      scopeKey: "feishu-chat-oc_1"
-    }, new Date("2026-08-07T00:00:00.000Z"));
-    expect(consumeImInteractionBinding(db, {
-      actionId: "approve", actor: { id: "u_1", openId: "ou_1" }, revision: 1,
-      connectorId: "feishu",
-      interactionId: expired.interaction_id,
-      now,
-      scopeKey: "feishu-chat-oc_1"
-    }).status).toBe("expired");
-  });
 });
 
 describe("IM project selections", () => {

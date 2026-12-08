@@ -187,7 +187,6 @@ export default Object.freeze({
   "s.work.WorkRunList.7": "",
   "s.work.WorkRunList.8": "Run list",
   "s.work.WorkRunList.9": "attempts ·",
-  "s.work.WorkRunList.10": "View this run",
   "s.work.WorkRunList.11": "Loading…",
   "s.work.WorkRunList.12": "{value} earlier",
   "s.work.WorkRunList.13": "Run {value}",

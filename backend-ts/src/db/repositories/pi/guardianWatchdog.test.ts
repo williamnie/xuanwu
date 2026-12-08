@@ -1,14 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ackPiGuardianAlert,
-  getPiGuardianWatchdogStatus,
-  listPiGuardianAlerts,
-  markPiGuardianAlertRetry,
-  resolvePiGuardianAlert,
-  updatePiGuardianAlert,
-  upsertPiGuardianAlert,
-  upsertPiGuardianWatchdogStatus
-} from "../pi.ts";
+import { getPiGuardianWatchdogStatus, listPiGuardianAlerts, resolvePiGuardianAlert, upsertPiGuardianAlert, upsertPiGuardianWatchdogStatus } from "../pi.ts";
 import { useTestDatabase } from "../../../testing/harness.ts";
 
 const openFixtureDatabase = useTestDatabase();
@@ -48,38 +39,6 @@ describe("PI guardian watchdog repositories", () => {
     expect(refreshed.evidence_json).not.toContain("/tmp/private");
     expect(refreshed.evidence_json).toContain("[redacted]");
     expect(refreshed.evidence_json).toContain("[redacted-path]");
-  });
-
-  test("updates alert lifecycle through retry ack and resolve", async () => {
-    const db = await openFixtureDatabase();
-    upsertPiGuardianAlert(db, {
-      alert_type: "pi_runtime_down",
-      id: "alert-lifecycle",
-      message: "PI runtime unavailable",
-      project_id: "demo"
-    });
-    const updated = updatePiGuardianAlert(db, "alert-lifecycle", {
-      message: "PI runtime unavailable after retry",
-      severity: "critical"
-    });
-    const retry = markPiGuardianAlertRetry(db, "alert-lifecycle", {
-      direct_feishu_error: "POST failed with Bearer fixture-token",
-      next_retry_at: "2026-06-19T00:15:00Z"
-    });
-    const acked = ackPiGuardianAlert(db, "alert-lifecycle");
-    const resolved = resolvePiGuardianAlert(db, "alert-lifecycle", {
-      message: "PI runtime recovered"
-    });
-
-    expect(updated).toMatchObject({ message: "PI runtime unavailable after retry", severity: "critical" });
-    expect(retry).toMatchObject({
-      direct_feishu_state: "retry",
-      next_retry_at: "2026-06-19T00:15:00Z",
-      retry_count: 1
-    });
-    expect(retry.direct_feishu_error).not.toContain("fixture-token");
-    expect(acked.status).toBe("acked");
-    expect(resolved).toMatchObject({ message: "PI runtime recovered", status: "resolved" });
   });
 
   test("preserves resolved history and gives a deterministic-id recurrence a fresh incident id", async () => {

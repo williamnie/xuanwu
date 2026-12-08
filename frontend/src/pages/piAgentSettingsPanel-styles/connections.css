@@ -227,7 +227,6 @@
 }
 
 .supervisor-oauth-controls { display: grid; gap: var(--space-2); min-width: 0; }
-.supervisor-oauth-more code { color: var(--text-muted); display: block; font-size: var(--text-xs); overflow-wrap: anywhere; }
 
 .provider-flow-section {
   padding: var(--space-5) 0 0;
@@ -237,7 +236,6 @@
 .provider-model-heading,
 .supervisor-oauth-heading,
 .provider-connection-actions,
-.prompt-debug-heading,
 .supervisor-applied-model,
 .supervisor-save-row {
   align-items: center;

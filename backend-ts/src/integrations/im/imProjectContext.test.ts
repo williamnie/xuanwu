@@ -1,17 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { type RunnerDatabase } from "../../db/database.ts";
-import { setFeishuConversationActiveProject } from "../../db/repositories/feishuConversationState.ts";
 import {
-  resolveImProjectContext,
-  resolveImProjectContextFromDatabase
+  resolveImProjectContext
 } from "./imProjectContext.ts";
-import { useTestDatabase } from "../../testing/harness.ts";
 
 const PROJECTS = [
   { id: "xuanwu", name: "Xuanwu" },
   { id: "demo", name: "Demo Project" }
 ];
-const openFixtureDatabase = useTestDatabase();
 
 describe("Feishu PI project context resolver", () => {
   test("resolves a project from an explicit issue reference", () => {
@@ -174,53 +169,4 @@ describe("Feishu PI project context resolver", () => {
     expect(result.candidates).toEqual(["runner-api", "runner-web"]);
   });
 
-  test("loads issues, projects, active state, and fallback mapping from database inputs", async () => {
-    const db = await openFixtureDatabase();
-    insertProject(db, "xuanwu", "Xuanwu");
-    insertProject(db, "demo", "Demo Project");
-    insertIssue(db, 386, "xuanwu");
-    setFeishuConversationActiveProject(db, {
-      activeConversationId: "feishu-chat-oc_group-20260613",
-      activeProjectId: "demo",
-      scopeKey: "feishu-chat-oc_group-20260613",
-      source: "user_switch"
-    }, new Date("2026-06-13T03:00:00Z"));
-
-    expect(resolveImProjectContextFromDatabase(db, {
-      mappings: [{ chatId: "oc_group", projectId: "demo" }],
-      message: { chatId: "oc_group" },
-      scopeKey: "feishu-chat-oc_group-20260613",
-      text: "开始 #386"
-    })).toMatchObject({
-      projectId: "xuanwu",
-      reason: "issue_ref_project",
-      source: "issue_ref",
-      status: "resolved"
-    });
-    expect(resolveImProjectContextFromDatabase(db, {
-      mappings: [{ chatId: "oc_group", projectId: "demo" }],
-      message: { chatId: "oc_group" },
-      scopeKey: "feishu-chat-oc_group-20260613",
-      text: "开始做吧"
-    })).toMatchObject({
-      projectId: "demo",
-      reason: "source_mapping_project",
-      source: "mapping_default",
-      status: "resolved"
-    });
-  });
 });
-
-function insertProject(db: RunnerDatabase, id: string, name: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, created_at, updated_at) values (?, ?, ?, ?, ?)`,
-    [id, name, `/tmp/${id}`, "2026-06-13T00:00:00Z", "2026-06-13T00:00:00Z"]
-  );
-}
-
-function insertIssue(db: RunnerDatabase, id: number, projectID: string): void {
-  db.sqlite.run(
-    `insert into issues (id, project_id, title, status, created_at, updated_at) values (?, ?, ?, ?, ?, ?)`,
-    [id, projectID, `Issue ${id}`, "todo", "2026-06-13T00:00:00Z", "2026-06-13T00:00:00Z"]
-  );
-}

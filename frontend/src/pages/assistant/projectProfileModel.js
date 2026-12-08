@@ -10,12 +10,6 @@ export const PROFILE_FIELDS = [
   { id: 'notes', label: tx('s.assistant.projectProfileModel.13'), kind: 'text', hint: tx('s.assistant.projectProfileModel.14') },
 ];
 
-export function fieldStatus(state) {
-  if (!state || isEmpty(state.value)) return { label: tx('s.assistant.projectProfileModel.15'), tone: 'muted' };
-  if (state.confirmed) return { label: state.origin === 'user' ? tx('s.assistant.projectProfileModel.16') : tx('s.assistant.projectProfileModel.17'), tone: 'success' };
-  return { label: tx('s.assistant.projectProfileModel.18'), tone: 'warning' };
-}
-
 export function isEmpty(value) {
   return Array.isArray(value) ? value.length === 0 : !String(value || '').trim();
 }

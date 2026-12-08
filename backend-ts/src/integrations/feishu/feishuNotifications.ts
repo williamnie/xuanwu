@@ -10,7 +10,7 @@ import { dispatchFeishuOutbox, type FeishuMessageSender } from "./feishuOutboxDi
 import { createFeishuMessageClient } from "./feishuClient.ts";
 import { type FeishuConnectorConfig, feishuConnectorStatus } from "./feishu.ts";
 import type { AppEvent, EventBus } from "../../events/bus.ts";
-import { getPiAction, createPiNotificationIntent, listPiActions, listPiNotificationIntents, markPiApprovalDelivered, upsertPiApprovalRequest } from "../../db/repositories/pi.ts";
+import { getPiAction, createPiNotificationIntent, markPiApprovalDelivered, upsertPiApprovalRequest } from "../../db/repositories/pi.ts";
 import { latestCompletedEnqueueAction } from "../../db/repositories/pi/actions.ts";
 import { getIssue, type Issue } from "../../db/repositories/issues.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -446,52 +446,6 @@ export function attachFeishuNotificationObservers(input: {
       // Notification writes are best-effort; the source runtime event should not fail.
     }
   });
-}
-
-export function queuePendingPiActionNotifications(
-  db: RunnerDatabase,
-  config?: FeishuConnectorConfig,
-  options: { lookbackMs?: number; maxPerSweep?: number; now?: Date } = {}
-): { failed: number; queued: number; scanned: number; skipped: number } {
-  const intents = new Map(listPiNotificationIntents(db, { kind: "pi_action_pending" })
-    .map((intent) => [intent.source_event_id, intent]));
-  const summary = { failed: 0, queued: 0, scanned: 0, skipped: 0 };
-  const cutoff = (options.now ?? new Date()).getTime() - (options.lookbackMs ?? 10 * 60_000);
-  const maxPerSweep = Math.max(1, Math.min(20, Math.trunc(options.maxPerSweep ?? 5)));
-  for (const action of listPiActions(db, { status: "pending" })) {
-    summary.scanned += 1;
-    if (!MISSED_ACTION_NOTIFICATION_TYPES.has(action.action_type) || !isRecentAction(action.created_at, cutoff)) {
-      summary.skipped += 1;
-      continue;
-    }
-    const existing = intents.get(action.id);
-    if (existing && existing.state !== "failed") {
-      summary.skipped += 1;
-      continue;
-    }
-    if (summary.queued >= maxPerSweep) {
-      summary.skipped += 1;
-      continue;
-    }
-    const result = queueFeishuPiActionPendingNotification(db, {
-      conversationId: action.conversation_id,
-      issueId: action.issue_id || undefined,
-      payload: JSON.stringify({ action_id: action.id, action_type: action.action_type, status: action.status }),
-      projectId: action.project_id,
-      type: "pi.action_pending"
-    }, { config });
-    if (result.queued) summary.queued += 1;
-    else if (result.reason === "missing_feishu_target") summary.failed += 1;
-    else summary.skipped += 1;
-  }
-  return summary;
-}
-
-export const MISSED_ACTION_NOTIFICATION_TYPES = new Set(["assistant.tool.call", "mcp.tool.call"]);
-
-export function isRecentAction(createdAt: string, cutoff: number): boolean {
-  const timestamp = Date.parse(createdAt);
-  return Number.isFinite(timestamp) && timestamp >= cutoff;
 }
 
 export function queueFeishuApprovalNotification(

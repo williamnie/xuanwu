@@ -1,14 +1,12 @@
 .provider-saved-connections,
-.settings-more-disclosure,
-.prompt-debug-disclosure {
+.settings-more-disclosure {
   border-bottom: 1px solid var(--border-color);
   border-top: 1px solid var(--border-color);
   margin-top: var(--space-1);
 }
 
 .provider-saved-connections > summary,
-.settings-more-disclosure > summary,
-.prompt-debug-disclosure > summary {
+.settings-more-disclosure > summary {
   align-items: center;
   color: var(--text-secondary);
   cursor: pointer;
@@ -21,8 +19,7 @@
 }
 
 .provider-saved-connections > summary::after,
-.settings-more-disclosure > summary::after,
-.prompt-debug-disclosure > summary::after {
+.settings-more-disclosure > summary::after {
   color: var(--text-muted);
   content: '+';
   font-family: var(--font-mono);
@@ -30,26 +27,21 @@
 }
 
 .provider-saved-connections[open] > summary::after,
-.settings-more-disclosure[open] > summary::after,
-.prompt-debug-disclosure[open] > summary::after {
+.settings-more-disclosure[open] > summary::after {
   content: '−';
 }
 
-.settings-more-disclosure > summary span,
-.prompt-debug-disclosure > summary span {
+.settings-more-disclosure > summary span {
   display: grid;
   gap: var(--space-0-5);
 }
 
-.settings-more-disclosure > summary strong,
-.prompt-debug-disclosure > summary strong,
-.prompt-debug-heading strong {
+.settings-more-disclosure > summary strong {
   color: var(--text-primary);
   font-size: var(--text-sm);
 }
 
-.settings-more-disclosure > summary small,
-.prompt-debug-disclosure > summary small {
+.settings-more-disclosure > summary small {
   color: var(--text-muted);
   font-size: var(--text-2xs);
 }

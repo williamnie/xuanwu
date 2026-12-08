@@ -247,7 +247,6 @@
  "b.skills.localImport.12": "Can't import: {value}",
  "b.skills.localImport.13": "A skill with the same name already exists in this scope and wasn't imported from this directory; uninstall or rename it first",
  "b.skills.localImport.14": "The name in SKILL.md must be at most 64 lowercase letters, digits and hyphens",
- "b.skills.localImport.15": "A skill with the same name already exists in this scope and wasn't imported from this directory",
  "b.skills.localImport.16": "Number of files exceeds {MAX_ENTRIES}",
  "b.skills.localImport.17": "hidden file",
  "b.skills.localImport.18": "symlink",
@@ -262,6 +261,5 @@
  "b.skills.localImport.27": "non-text file",
  "b.skills.localImport.28": "over 256KB",
  "b.skills.localImport.29": "credential file",
- "b.skills.localImport.30": "Line {value} looks like it contains a secret",
  "b.skills.intents.1": "Invalid skill id: {id}"
 }

@@ -29,7 +29,7 @@
   padding: var(--space-5);
 }
 .codex-usage-header h3, .activity-head h2 { font-family: var(--font-display); letter-spacing: -0.025em; }
-.codex-limit-card, .codex-token-stat, .codex-detail-panel {
+.codex-token-stat {
   background: var(--surface-tint);
   border-color: var(--border-color);
   border-radius: var(--radius-xs);
@@ -41,7 +41,7 @@
 .runtime-health-alert { background: var(--panel-gradient); border-color: var(--border-color); border-radius: var(--radius-xs); box-shadow: var(--shadow-sm); }
 
 /* Issues and operational surfaces */
-.kanban-card-action-btn, .kanban-card-more-trigger { border-radius: var(--radius-xs); }
+.kanban-card-action-btn { border-radius: var(--radius-xs); }
 .issue-detail-grid { gap: var(--space-3); }
 .issue-supervisor-panel {
   background: var(--panel-gradient);
@@ -64,7 +64,7 @@
 /* Settings and Dashboard Attention */
 .proposal-action-row { border-radius: var(--radius-md); }
 .settings-title-row h1 { font-size: var(--text-page); }
-.settings-eyebrow, .activity-eyebrow, .eyebrow {
+.activity-eyebrow, .eyebrow {
   font-size: var(--text-2xs);
   font-weight: 800;
 }
@@ -187,7 +187,7 @@ button:hover:not(.composer-circle-submit):not(.session-composer-circle) { transf
 @media (max-width: 980px) {
   .pi-chat-page { padding-top: var(--space-3-5); }
   .pi-chat-shell { grid-template-columns: minmax(0, 1fr); }
-  .pi-chat-sidebar.glass-card, .pi-chat-main.glass-card { border-radius: var(--radius-md); }
+  .pi-chat-main.glass-card { border-radius: var(--radius-md); }
 }
 
 @media (max-width: 760px) {

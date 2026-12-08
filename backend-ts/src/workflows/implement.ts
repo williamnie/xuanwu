@@ -1,21 +1,12 @@
-import { Type } from "@sinclair/typebox";
 import {
   type WorkflowVerificationPolicy
 } from "../domain/evidence/policy.ts";
 import {
-  workflowManifestRef,
   type WorkflowManifest
 } from "./manifest.ts";
 import type { WorkflowManifestRegistration } from "./registry.ts";
 
 const IMPLEMENT_WORKFLOW_SOURCE_PATH = "builtin:workflows/implement@1" as const;
-export const IMPLEMENT_STAGE_IDS = [
-  "confirm-target",
-  "modify",
-  "focused-verify",
-  "regression",
-  "handoff"
-] as const;
 
 export const IMPLEMENT_TARGET_CONFIRMATION_POLICY: WorkflowVerificationPolicy = {
   schema_version: 1,
@@ -165,10 +156,6 @@ export const IMPLEMENT_WORKFLOW_MANIFEST: WorkflowManifest = {
     }
   ]
 };
-
-export const IMPLEMENT_WORKFLOW_REF = workflowManifestRef(IMPLEMENT_WORKFLOW_MANIFEST);
-const stageID = Type.Union(IMPLEMENT_STAGE_IDS.map((id) => Type.Literal(id)));
-const stageTarget = Type.Union([...IMPLEMENT_STAGE_IDS.map((id) => Type.Literal(id)), Type.Literal("completed")]);
 
 export function implementWorkflowRegistryContributions(): {
   manifests: WorkflowManifestRegistration[];

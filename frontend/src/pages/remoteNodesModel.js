@@ -40,11 +40,6 @@ export function nodeStartCommand({ hubUrl, token }) {
   return tx('s.remoteNodesModel.7', { token, hubUrl });
 }
 
-export function compactNodePath(path = '') {
-  const parts = String(path).split(/[\\/]+/).filter(Boolean);
-  return parts.length <= 3 ? path : `…/${parts.slice(-2).join('/')}`;
-}
-
 const BUILTIN_AGENT_LABELS = Object.freeze({ codex: 'Codex', claude: 'Claude Code', 'pi-coding-agent': 'Pi', qoder: 'Qoder', antigravity: 'Antigravity' });
 const REMOTE_CAPABILITY_LABELS = Object.freeze({ sessions: tx('s.remoteNodesModel.8'), resume_session: tx('s.remoteNodesModel.9'), model_list: tx('s.remoteNodesModel.10'), approvals: tx('s.remoteNodesModel.11'), interrupt: tx('s.remoteNodesModel.12') });
 

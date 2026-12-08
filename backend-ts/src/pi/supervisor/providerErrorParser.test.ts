@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  parseIssueEventProviderError,
-  parseProviderErrorSignal,
-  parseProviderEventError,
-  parseProviderHealthSignal
-} from "./providerErrorParser.ts";
+import { parseIssueEventProviderError, parseProviderErrorSignal, parseProviderEventError } from "./providerErrorParser.ts";
 
 const NOW = new Date("2026-06-10T02:00:00Z");
 
@@ -110,25 +105,6 @@ describe("provider error parser", () => {
       type: "error",
       error: "HTTP 429: too many requests"
     }, { now: NOW }).retry_after_at).toBeUndefined();
-  });
-
-  test("parses provider health rate limit reset snapshot", () => {
-    expect(parseProviderHealthSignal({
-      provider: "codex",
-      rate_limited: true,
-      rate_limits: {
-        primary: {
-          limit_id: "primary",
-          reset_at: "2026-06-10T02:15:00Z"
-        }
-      }
-    }, { now: NOW })).toMatchObject({
-      category: "rate_limit",
-      limit_id: "primary",
-      provider: "codex",
-      rate_limit_reset_at: "2026-06-10T02:15:00Z",
-      retry_after_at: "2026-06-10T02:15:00Z"
-    });
   });
 
   test("ignores ordinary completed issue log output even when it contains provider-looking words", () => {

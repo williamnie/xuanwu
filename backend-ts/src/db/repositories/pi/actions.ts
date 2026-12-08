@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../database.ts";
-import { buildFilter, deleteByID, getByID, listRows, now, requireCreateFields, updateByID } from "./common.ts";
+import { buildFilter, getByID, listRows, now, requireCreateFields, updateByID } from "./common.ts";
 import { placeholders } from "../../sql.ts";
 import {
   type PiActionInput,
@@ -66,10 +66,6 @@ export function getPiActionByIdempotencyKey(db: RunnerDatabase, idempotencyKey: 
     `select ${COLUMNS} from ${TABLE} where idempotency_key=? and idempotency_key<>'' order by created_at asc, id asc limit 1`
   ).get(key);
   return row ? mapPiAction(row) : null;
-}
-
-export function deletePiAction(db: RunnerDatabase, id: string): boolean {
-  return deleteByID(db, TABLE, id);
 }
 
 export function createPiActionEvent(db: RunnerDatabase, input: PiActionEventInput): PiActionEvent {

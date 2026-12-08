@@ -18,7 +18,7 @@ import { loadSmokeRuntime, resolveDefaultRepoRoot } from "../../spikes/piSmokeSu
 import { createPiRuntimeResourceLoader } from "../../http/pi/piRuntimeResources.ts";
 import { JEV_CAPABILITY_ID, JEV_SKILL_ID, JEV_TOOL_NAME, jevConfigFromSettings, jevPackage, readJevConfig } from "./config.ts";
 import { invokeJevSkill, jevCooldownUntil } from "./invoke.ts";
-import { jevAllowed, jevScope, managerJevAuthorization } from "./policy.ts";
+import { jevAllowed, jevScope } from "./policy.ts";
 import { runStdioProcess } from "../../mcp/stdioProcess.ts";
 import type { PiGatePolicy } from "../../pi/actions/actionGate.ts";
 import type { McpTransportInvokeRequest, McpTransportInvokeResult } from "../../pi/mcp/mcpTransport.ts";
@@ -143,7 +143,6 @@ test("existing Action Gate denies expired, forbidden, MCP-restricted and cross-p
   db.sqlite.run("update projects set default_mcp_policy_json=? where id='demo'", [JSON.stringify({ allowed: ["docs:tool:search"] })]);
   expect(jevAllowed(db, { projectID: "demo", authorization: base })).toBe(false);
 });
-
 
 test("a queued Jev call is cancelled before spawning when the skill is disabled", async () => {
   const { db, root } = await fixture(); await enable(db);

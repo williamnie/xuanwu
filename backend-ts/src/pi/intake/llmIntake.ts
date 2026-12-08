@@ -108,15 +108,6 @@ const LLM_INTAKE_OUTPUT_SCHEMA = Type.Object({
 
 type LlmIntakeOutput = Static<typeof LLM_INTAKE_OUTPUT_SCHEMA>;
 
-export async function runLlmIntake(
-  db: RunnerDatabase,
-  bundle: ContextBundleRecord,
-  model: LlmIntakeModel,
-  options: LlmIntakeOptions = {}
-): Promise<LlmIntakeResult> {
-  return runIntakeSkill(db, bundle, model, options);
-}
-
 export async function runIntakeSkill(
   db: RunnerDatabase,
   bundle: ContextBundleRecord,

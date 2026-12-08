@@ -6,7 +6,6 @@ export type ZonedParts = {
 };
 
 const DEFAULT_TIMEZONE = "UTC";
-const WEEKDAY_POLICY = JSON.stringify({ after_hours_mode: "delegated", attended_hours: { end: "18:00", start: "09:00" }, weekdays: [1, 2, 3, 4, 5] });
 
 export function quietHoursResumeAt(task: CronLikeSchedule, now: Date): string {
   const timezone = cleanTimezone(task.timezone);

@@ -61,12 +61,6 @@ export type BehaviorFeedbackRecord = {
   created_at: string;
 };
 
-export type BehaviorFeedbackSummary = {
-  handled_elsewhere: { count: number; xuanwu_slow_count: number; avg_lag_ms: number | null };
-  silent_ignore: { count: number; total_weight: number };
-  explicit_preference: { count: number; memory_written_count: number; total_weight: number };
-};
-
 export type SelfReplyMatch = { event_id: number; content: string; occurred_at: string };
 
 /** 写入一条幂等行为反馈记录；dedupe_key 冲突时静默跳过并返回 null。 */
@@ -287,58 +281,6 @@ export function recordSilentIgnoreFeedback(db: RunnerDatabase, now = new Date())
   }
 
   return recorded;
-}
-
-/** 只读汇总三类行为反馈，按权重区分强偏好 / 弱参考 / 玄武慢了。 */
-export function summarizeBehaviorFeedback(
-  db: RunnerDatabase,
-  filter: { inboxChatId?: number; projectId?: string; days?: number; now?: Date } = {}
-): BehaviorFeedbackSummary {
-  const now = filter.now ?? new Date();
-  const days = Math.max(1, Math.min(365, Math.floor(filter.days ?? 30)));
-  const since = new Date(now.getTime() - days * 86_400_000).toISOString();
-  const clauses = ["julianday(created_at) >= julianday(?)"];
-  const args: Array<string | number> = [since];
-  if (filter.inboxChatId && filter.inboxChatId > 0) {
-    clauses.push("inbox_chat_id = ?");
-    args.push(filter.inboxChatId);
-  }
-  if (filter.projectId?.trim()) {
-    clauses.push("project_id = ?");
-    args.push(filter.projectId.trim());
-  }
-  const rows = db.sqlite.query<{
-    category: BehaviorFeedbackCategory;
-    cnt: number;
-    slow_cnt: number;
-    avg_lag: number | null;
-    total_weight: number;
-    mem_cnt: number;
-  }, Array<string | number>>(
-    `select category, count(*) as cnt,
-       sum(case when xuanwu_slow = 1 then 1 else 0 end) as slow_cnt,
-       avg(case when lag_ms is not null then lag_ms end) as avg_lag,
-       sum(weight) as total_weight,
-       sum(case when memory_id <> '' then 1 else 0 end) as mem_cnt
-     from pi_behavior_feedback where ${clauses.join(" and ")} group by category`
-  ).all(...args);
-  const byCategory = new Map(rows.map((row) => [row.category, row]));
-  const handled = byCategory.get("handled_elsewhere");
-  const ignored = byCategory.get("silent_ignore");
-  const explicit = byCategory.get("explicit_preference");
-  return {
-    handled_elsewhere: {
-      count: handled?.cnt ?? 0,
-      xuanwu_slow_count: handled?.slow_cnt ?? 0,
-      avg_lag_ms: handled?.avg_lag !== null && handled?.avg_lag !== undefined ? Math.round(handled.avg_lag) : null
-    },
-    silent_ignore: { count: ignored?.cnt ?? 0, total_weight: Number((ignored?.total_weight ?? 0).toFixed(2)) },
-    explicit_preference: {
-      count: explicit?.cnt ?? 0,
-      memory_written_count: explicit?.mem_cnt ?? 0,
-      total_weight: Number((explicit?.total_weight ?? 0).toFixed(2))
-    }
-  };
 }
 
 export function proposalChatId(proposal: ActionProposalRecord): number {

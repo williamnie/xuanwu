@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseProviderEventError } from "../supervisor/providerErrorParser.ts";
-import {
-  classifyGuardianFailure,
-  resolveDeterministicSeverity
-} from "./guardianFailureClassifier.ts";
+import { classifyGuardianFailure } from "./guardianFailureClassifier.ts";
 
 const NOW = new Date("2026-06-18T02:00:00Z");
 
@@ -38,14 +35,6 @@ describe("Guardian failure classifier", () => {
         severity: "actionable"
       });
     }
-  });
-
-  test("does not allow PI severity suggestions to downgrade deterministic severity", () => {
-    const deterministic = classifyGuardianFailure({ diagnosisCode: "requires_human_decision", providerErrorCategory: "auth" });
-
-    expect(resolveDeterministicSeverity(deterministic.severity, "info")).toBe("actionable");
-    expect(resolveDeterministicSeverity(deterministic.severity, "watch")).toBe("actionable");
-    expect(resolveDeterministicSeverity(deterministic.severity, "urgent")).toBe("urgent");
   });
 
   test("does not let injected text downgrade deterministic or unknown diagnoses", () => {

@@ -1,38 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../database.ts";
 import { getIssue, listIssues } from "./issues.ts";
-import {
-  createPiAction,
-  createPiActionEvent,
-  createPiConversation,
-  createPiDelegation,
-  createPiMemoryItem,
-  createProjectPiSettings,
-  deletePiAction,
-  deletePiConversation,
-  deletePiMemoryItem,
-  deleteProjectPiSettings,
-  expirePiDelegation,
-  getPiAction,
-  getPiAgent,
-  getPiConversation,
-  getPiDelegation,
-  getPiMemoryItem,
-  getProjectPiSettings,
-  listPiActionEvents,
-  listPiActions,
-  listPiConversations,
-  listPiDelegations,
-  listPiMemoryItems,
-  listProjectPiSettings,
-  pausePiDelegation,
-  resumePiDelegation,
-  updatePiAction,
-  updatePiSupervisor,
-  updatePiConversation,
-  updatePiDelegation,
-  updatePiMemoryItem
-} from "./pi.ts";
+import { createPiActionEvent, createPiDelegation, createProjectPiSettings, deleteProjectPiSettings, getPiAgent, getPiDelegation, getProjectPiSettings, listPiActionEvents, listPiDelegations, listProjectPiSettings, updatePiSupervisor, updatePiDelegation } from "./pi.ts";
 import { listProjects } from "./projects.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { insertProject } from "../../runner/interruptTestFixtures.ts";
@@ -56,121 +25,6 @@ describe("PI runtime repositories", () => {
     expect(deleteProjectPiSettings(db, "demo")).toBe(true);
     expect(getProjectPiSettings(db, "demo")).toBeNull();
     expect(getPiAgent(db, "runner-default")).not.toBeNull();
-  });
-
-  test("performs CRUD for PI conversations, actions, and memory items", async () => {
-    const db = await openFixtureDatabase();
-    const conversation = createPiConversation(db, {
-      id: "conv-1",
-      project_id: "demo",
-      pi_agent_id: "runner-default",
-      title: "Plan"
-    });
-    expect(conversation).toMatchObject({ id: "conv-1", status: "active", title: "Plan" });
-    expect(updatePiConversation(db, "conv-1", {
-      pi_session_id: "pi-session-1",
-      status: "archived"
-    })).toMatchObject({ pi_session_id: "pi-session-1", status: "archived" });
-    createPiConversation(db, {
-      id: "manager-cycle-1",
-      project_id: "demo",
-      pi_agent_id: "runner-default",
-      title: "Supervisor manager cycle"
-    });
-    expect(listPiConversations(db, { projectId: "demo" }).map((item) => item.id)).toEqual(["conv-1"]);
-    expect(listPiConversations(db, { includeInternal: true, projectId: "demo" }).map((item) => item.id).sort())
-      .toEqual(["conv-1", "manager-cycle-1"]);
-
-    const action = createPiAction(db, {
-      id: "action-1",
-      project_id: "demo",
-      issue_id: 1,
-      conversation_id: "conv-1",
-      action_type: "issue_create",
-      status: "proposed",
-      payload_json: "{\"title\":\"x\"}"
-    });
-    expect(action).toMatchObject({
-      risk_level: "low",
-      requires_confirmation: 0,
-      result_json: "{}",
-      source: "",
-      gate_decision: "",
-      guardian_decision_id: "",
-      idempotency_key: "",
-      legacy_bypass_reason: "legacy_direct_action"
-    });
-    const guardianAction = createPiAction(db, {
-      id: "action-guardian",
-      action_type: "issue.enqueue",
-      guardian_decision_id: "decision-1",
-      idempotency_key: "decision-1:issue.enqueue:1",
-      issue_id: 1,
-      payload_json: "{\"issue_id\":1}",
-      project_id: "demo",
-      status: "approved"
-    });
-    const duplicateGuardianAction = createPiAction(db, {
-      id: "action-guardian-duplicate",
-      action_type: "issue.enqueue",
-      guardian_decision_id: "decision-1",
-      idempotency_key: "decision-1:issue.enqueue:1",
-      issue_id: 1,
-      payload_json: "{\"issue_id\":1}",
-      project_id: "demo",
-      status: "approved"
-    });
-    expect(guardianAction).toMatchObject({
-      guardian_decision_id: "decision-1",
-      idempotency_key: "decision-1:issue.enqueue:1",
-      legacy_bypass_reason: ""
-    });
-    expect(duplicateGuardianAction.id).toBe(guardianAction.id);
-    const auditEvent = createPiActionEvent(db, {
-      action_id: action.id,
-      actor: "pi",
-      decision: "ask",
-      event_type: "gate_decision",
-      project_id: "demo",
-      reason: "requires confirmation"
-    });
-    expect(auditEvent).toMatchObject({
-      action_id: "action-1",
-      actor: "pi",
-      decision: "ask",
-      event_type: "gate_decision",
-      project_id: "demo",
-      reason: "requires confirmation"
-    });
-    expect(listPiActionEvents(db, { actionId: "action-1" }).map((event) => event.event_type)).toEqual([
-      "gate_decision"
-    ]);
-    expect(updatePiAction(db, "action-1", {
-      result_json: "{\"ok\":true}",
-      status: "done"
-    })).toMatchObject({ result_json: "{\"ok\":true}", status: "done" });
-    expect(listPiActions(db, { projectId: "demo" }).map((item) => item.id))
-      .toEqual(["action-1", "action-guardian"]);
-
-    const memory = createPiMemoryItem(db, {
-      id: "mem-1",
-      scope: "project",
-      scope_id: "demo",
-      kind: "preference",
-      content: "Prefer small patches"
-    });
-    expect(memory).toMatchObject({ confidence: "medium", pinned: 0, disabled: 0 });
-    expect(updatePiMemoryItem(db, "mem-1", { pinned: 1, disabled: 1 }))
-      .toMatchObject({ pinned: 1, disabled: 1 });
-    expect(listPiMemoryItems(db, { scope: "project", scopeId: "demo" }).map((item) => item.id)).toEqual(["mem-1"]);
-
-    expect(deletePiAction(db, "action-1")).toBe(true);
-    expect(getPiAction(db, "action-1")).toBeNull();
-    expect(deletePiAction(db, "action-guardian")).toBe(true);
-    expect(deletePiMemoryItem(db, "mem-1")).toBe(true);
-    expect(getPiMemoryItem(db, "mem-1")).toBeNull();
-    expect(deletePiConversation(db, "conv-1")).toBe(true);
-    expect(getPiConversation(db, "conv-1")).toBeNull();
   });
 
   test("filters PI action events by delegation with stable redacted timeline rows", async () => {
@@ -274,25 +128,6 @@ describe("PI runtime repositories", () => {
       scope_json: "{\"issue_id\":224}",
       status: "paused"
     });
-  });
-
-  test("enforces delegation pause resume expire lifecycle transitions", async () => {
-    const db = await openFixtureDatabase();
-    createPiDelegation(db, { id: "delegation-life", project_id: "demo", status: "active" });
-    expect(pausePiDelegation(db, "delegation-life")).toMatchObject({ status: "paused" });
-    expect(resumePiDelegation(db, "delegation-life")).toMatchObject({ status: "active" });
-    expect(pausePiDelegation(db, "delegation-life")).toMatchObject({ status: "paused" });
-    expect(expirePiDelegation(db, "delegation-life")).toMatchObject({ status: "expired" });
-    expect(listPiDelegations(db, { status: "expired" }).map((item) => item.id)).toEqual(["delegation-life"]);
-
-    createPiDelegation(db, { id: "delegation-active-expire", project_id: "demo" });
-    expect(expirePiDelegation(db, "delegation-active-expire")).toMatchObject({ status: "expired" });
-    expect(() => resumePiDelegation(db, "delegation-life"))
-      .toThrow("cannot transition PI delegation delegation-life from expired to active");
-    expect(() => pausePiDelegation(db, "delegation-life"))
-      .toThrow("cannot transition PI delegation delegation-life from expired to paused");
-    expect(() => updatePiDelegation(db, "delegation-life", { status: "archived" }))
-      .toThrow("unsupported PI delegation status: archived");
   });
 
   test("keeps legacy projects and issues readable after PI migration", async () => {

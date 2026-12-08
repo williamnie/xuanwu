@@ -32,7 +32,6 @@
  "b.notifications.agentCommunicationGateway.2": "this batch of items",
  "b.notifications.agentCommunicationGateway.3": "{display_name} responded, but in an incompatible automatic notification format. I've paused this batch of notifications to avoid flooding you; regular chat isn't affected.",
  "b.notifications.agentCommunicationGateway.4": "{display_name} is unavailable right now, so I've paused automatic notifications for {subject}. Check the agent/provider status; later messages are handled once it recovers.",
- "b.notifications.agentCommunicationGateway.5": "- Bad: 'Issue #991 has paused automatic continuation and needs you to decide how to proceed. The specified full backend verification failed due to a Bun crash; the 113 completed split checks did not cover node session reading, creation and continuation. Please reply: accept / request changes / reject.' Good: 'The \"remote node sessions\" task (#991) is stuck: the full backend test run crashes Bun, so reading, creating and continuing node sessions hasn't been tested yet. I suggest keeping the code and looking into the crash before re-testing. Just reply \"go with the suggestion\", or tell me another approach.' These show the register only; never reuse their facts.",
  "b.notifications.piNeedsUserAction.1": "{body}\nAction: {redactActionID}",
  "b.notifications.piNeedsUserAction.2": "The Supervisor judged that automatic recovery can't continue.",
  "b.notifications.piNeedsUserAction.3": "Check the Runner issue and provide authorization, credentials or the next step.",

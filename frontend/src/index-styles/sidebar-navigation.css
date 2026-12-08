@@ -105,9 +105,7 @@
 
 /* Sub-items list (FOCUS & PROJECT) */
 
-.dashboard-page,
-.projects-page,
-.issues-page {
+.dashboard-page {
   margin: 0 auto;
   max-width: 1680px;
   width: 100%;

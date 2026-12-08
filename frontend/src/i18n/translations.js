@@ -13,7 +13,6 @@ import EN_US_matters from './en-US/matters.js';
 import { EN_STRINGS, ZH_STRINGS } from './strings.js';
 
 export const DEFAULT_LANGUAGE = 'zh-CN';
-export const SUPPORTED_LANGUAGES = Object.freeze(['zh-CN', 'en-US']);
 export const LANGUAGE_STORAGE_KEY = 'xuanwu-language';
 
 const ZH_CN = Object.freeze({ ...ZH_CN_work, ...ZH_CN_interface, ...ZH_CN_chat, ...ZH_CN_automations, ...ZH_STRINGS, ...ZH_CN_onboarding, ...ZH_CN_matters });
@@ -59,13 +58,4 @@ export function browserLanguage() {
     if (text === 'zh' || text.startsWith('zh-')) return 'zh-CN';
   }
   return '';
-}
-
-/** 本机是否明确记过语言（没记过时 storedLanguage 是按浏览器猜的）。 */
-export function hasStoredLanguage() {
-  try {
-    return Boolean(globalThis.localStorage?.getItem(LANGUAGE_STORAGE_KEY));
-  } catch {
-    return false;
-  }
 }

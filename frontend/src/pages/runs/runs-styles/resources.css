@@ -1,18 +1,4 @@
-.run-cost-total {
-  align-items: baseline;
-  border-top: 1px solid var(--border-color);
-  display: grid;
-  gap: var(--space-0-5) var(--space-2);
-  grid-template-columns: 1fr auto;
-  padding: var(--space-3) 0 var(--space-2);
-}
 
-.run-cost-total span { color: var(--text-muted); font-size: var(--text-2xs); }
-.run-cost-total strong { font-size: var(--text-2xl); font-variant-numeric: tabular-nums; }
-.run-cost-total small { color: var(--text-muted); font-size: var(--text-2xs); grid-column: 1 / -1; }
-.run-cost-card details { color: var(--text-muted); font-size: var(--text-2xs); margin-top: var(--space-2); }
-.run-cost-card summary { cursor: pointer; }
-.run-cost-card pre { font-size: var(--text-2xs); overflow-wrap: anywhere; white-space: pre-wrap; }
 
 .run-attention-card {
   background: color-mix(in srgb, var(--warning) 8%, var(--bg-card));
@@ -140,40 +126,7 @@
   padding: var(--space-1);
 }
 .run-provider-drilldown > header span { color: var(--text-muted); font-size: var(--text-xs); }
-.run-provider-attempt-facts {
-  background: color-mix(in srgb, var(--bg-secondary) 55%, transparent);
-  border-bottom: 1px solid var(--border-light);
-  display: flex;
-  flex-wrap: wrap;
-}
-.run-provider-fact {
-  border-right: 1px solid var(--border-light);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-0-5);
-  padding: var(--space-2) var(--space-4);
-}
-.run-provider-fact:last-child { border-right: 0; }
-.run-provider-fact small {
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.run-provider-fact strong {
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-md);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-.run-provider-fact strong[data-status='running'],
-.run-provider-fact strong[data-status='created'] { color: var(--info); }
-.run-provider-fact strong[data-status='succeeded'] { color: var(--success); }
-.run-provider-fact strong[data-status='failed'] { color: var(--error); }
-.run-provider-fact strong[data-status='interrupted'] { color: var(--warning); }
+
 .run-provider-drilldown > .sessions-client-container { flex: 1; min-height: 0; }
 
 .run-raw-object { color: var(--text-muted); font-size: var(--text-xs); margin-top: var(--space-3); }

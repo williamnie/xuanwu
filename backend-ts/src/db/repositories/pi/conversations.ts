@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../database.ts";
-import { buildFilter, deleteByID, getByID, listRows, now, requiredString, requireCreateFields, updateByID, type PatchInput } from "./common.ts";
+import { buildFilter, getByID, listRows, now, requiredString, requireCreateFields, updateByID, type PatchInput } from "./common.ts";
 import { optionalString, cleanString } from "../../../util/values.ts";
 
 export type PiConversation = {
@@ -53,10 +53,6 @@ export function listPiConversations(
 
 export function getPiConversation(db: RunnerDatabase, id: string): PiConversation | null {
   return getByID(db, TABLE, COLUMNS, id, mapPiConversation);
-}
-
-export function deletePiConversation(db: RunnerDatabase, id: string): boolean {
-  return deleteByID(db, TABLE, id);
 }
 
 function mustGetPiConversation(db: RunnerDatabase, id: string): PiConversation {

@@ -120,13 +120,6 @@
   font-size: var(--text-xs);
 }
 
-.prompt-debug-content {
-  border-top: 1px solid var(--border-color);
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-}
-
 .supervisor-enable-field {
   align-items: center;
   color: var(--text-secondary);

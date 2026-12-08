@@ -66,14 +66,3 @@ export function jevAvailableForContext(db: RunnerDatabase, context: JevContext):
 export function withOptionalJevTool(db: RunnerDatabase, context: JevContext, tools: readonly string[]): string[] {
   return [...tools, ...(jevAvailableForContext(db, context) ? [JEV_TOOL_NAME] : [])];
 }
-
-/** 后台管理原先默认不授予 MCP。显式启用技能仅授予这一项，显式项目 allowlist 仍优先。 */
-export function managerJevAuthorization(db: RunnerDatabase, projectID: string, authorization: PiGatePolicy): PiGatePolicy {
-  try {
-    const project = getProject(db, projectID);
-    const policy = record(JSON.parse(project?.default_mcp_policy || "{}"));
-    if (policy.allowed !== undefined || policy.allowed_mcp_capabilities !== undefined ||
-      !jevAvailableForContext(db, { projectID, source: "pi_manager_cycle" })) return authorization;
-    return { ...authorization, allowedMcpCapabilities: [...new Set([...(authorization.allowedMcpCapabilities ?? []), JEV_CAPABILITY_ID])] };
-  } catch { return authorization; }
-}

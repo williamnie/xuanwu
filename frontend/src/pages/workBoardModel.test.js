@@ -3,7 +3,6 @@ import { readLocalizedSource as readFileSync } from '../../test-support/localize
 import test from 'node:test';
 
 import {
-  filterWorkBoardItems,
   issueIdFromWorkId,
   laneScrollDecision,
   workDeliveryStage,
@@ -63,38 +62,6 @@ test('lane scroll loads once until the user leaves the end threshold', () => {
     laneScrollDecision({ armed: true, clientHeight: 600, scrollHeight: 600, scrollTop: 0 }),
     { armed: true, load: false },
   );
-});
-
-test('board filters combine type, status, project, Attention and delivery', () => {
-  assert.deepEqual(
-    filterWorkBoardItems(works, { attention: 'required', delivery: 'outstanding', project: 'alpha', query: '', status: '', type: '' })
-      .map(item => item.id),
-    ['xw:work:issues:11'],
-  );
-  assert.deepEqual(
-    filterWorkBoardItems(works, { attention: '', delivery: 'delivered', project: '', query: 'issues:12', status: 'done', type: 'engineering_task' })
-      .map(item => item.id),
-    ['xw:work:issues:12'],
-  );
-});
-
-test('large Work lists preserve deterministic combined filtering', () => {
-  const large = Array.from({ length: 1200 }, (_, index) => work(
-    `xw:work:issues:${index + 1}`,
-    index % 3 === 0 ? 'done' : 'triage',
-    index % 2 === 0 ? 'alpha' : 'beta',
-    'engineering_task',
-  ));
-  const result = filterWorkBoardItems(large, {
-    attention: '',
-    delivery: 'delivered',
-    project: 'alpha',
-    query: '',
-    status: 'done',
-    type: '',
-  });
-  assert.equal(result.length, 200);
-  assert.equal(result.every(item => item.owner.project_id === 'alpha' && item.status === 'done'), true);
 });
 
 test('Work stays primary while Issues route redirects and compatibility APIs keep the domain client', () => {

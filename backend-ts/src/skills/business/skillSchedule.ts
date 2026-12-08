@@ -5,7 +5,6 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { readUserTimeZone } from "../../pi/contact/userSchedule.ts";
-import { SKILL_SCHEDULE_DAYS } from "./skillActions.ts";
 import { authorizedBusinessSkills } from "./skillGrants.ts";
 import { runAdoptedSkill } from "./skillOwnerRun.ts";
 

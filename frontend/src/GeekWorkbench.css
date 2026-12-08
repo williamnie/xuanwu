@@ -28,7 +28,7 @@ h1, h2, h3, h4 {
   letter-spacing: -0.022em;
   text-wrap: balance;
 }
-code, pre, kbd, .mono { font-family: var(--font-mono); }
+code, pre, kbd { font-family: var(--font-mono); }
 button, input, textarea, select { font-family: var(--font-sans); letter-spacing: -0.005em; }
 /* Spec 5.1 / 7: button icons share the compact 14px tier. */
 button .lucide, .btn .lucide { height: 14px; width: 14px; }
@@ -94,7 +94,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .sidebar-footer { border-top-color: var(--border-light); }
 .sidebar-footer-actions { gap: var(--space-1); }
 .sidebar-footer-actions .nav-item { border-color: transparent; }
-.page-intro h1, .settings-title-row h1 {
+.settings-title-row h1 {
   font-family: var(--font-display);
   font-weight: 600;
   letter-spacing: -0.018em;
@@ -161,7 +161,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .form-control:focus { background: var(--surface-raised); }
 .modal-overlay { background: color-mix(in srgb, var(--bg-primary) 48%, transparent); backdrop-filter: blur(8px); }
 .modal-content { border-radius: var(--radius-md); }
-.status-badge, .triage-readiness-badge { border-radius: var(--radius-xs); }
+.status-badge { border-radius: var(--radius-xs); }
 
 /* E2B 沙盒控制台视窗 (Sandbox Console Windows) */
 .e2b-terminal-window {
@@ -240,5 +240,5 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
     padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
     padding-top: max(var(--space-4), env(safe-area-inset-top));
   }
-  .grid-cols-2, .grid-cols-3 { grid-template-columns: 1fr; }
+  .grid-cols-3 { grid-template-columns: 1fr; }
 }

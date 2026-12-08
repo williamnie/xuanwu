@@ -100,14 +100,6 @@ export function listActivePiNotificationPreferences(
   return historical ? latestEffectivePreferences(preferences) : preferences;
 }
 
-export function expirePiNotificationPreferences(db: RunnerDatabase, referenceTime = now()): number {
-  const result = db.sqlite.run(
-    `update ${TABLE} set status='expired', updated_at=? where status='active' and expires_at!='' and expires_at<=?`,
-    [now(), cleanString(referenceTime)]
-  );
-  return result.changes;
-}
-
 export function disablePiNotificationPreference(
   db: RunnerDatabase,
   id: string

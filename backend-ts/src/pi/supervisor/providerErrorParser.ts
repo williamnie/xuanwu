@@ -96,13 +96,6 @@ export function parseProviderEventError(
   return parseProviderErrorSignal({ providerEvent: event }, options);
 }
 
-export function parseProviderHealthSignal(
-  snapshot: unknown,
-  options: ProviderErrorParserOptions = {}
-): ProviderErrorSignal {
-  return parseProviderErrorSignal({ providerHealth: snapshot }, options);
-}
-
 export function collectInput(input: ProviderErrorParserInput, state: ParseState): void {
   collectValue({ value: input.headers, state, key: "headers" });
   collectValue({ value: input.rawPayload, state, key: "raw_payload" });

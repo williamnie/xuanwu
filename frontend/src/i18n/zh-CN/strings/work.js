@@ -187,7 +187,6 @@ export default Object.freeze({
   "s.work.WorkRunList.7": "次执行",
   "s.work.WorkRunList.8": "执行列表",
   "s.work.WorkRunList.9": "次尝试 ·",
-  "s.work.WorkRunList.10": "看这次过程",
   "s.work.WorkRunList.11": "加载中…",
   "s.work.WorkRunList.12": "更早的 {value} 次",
   "s.work.WorkRunList.13": "第 {value} 次",

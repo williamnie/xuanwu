@@ -92,8 +92,6 @@ export type ToolResultError = {
   details?: unknown;
 };
 
-type ToolEnvelopeValidationIssue = { path: string; message: string };
-
 export function isToolProviderKind(value: unknown): value is ToolProviderKind {
   return typeof value === "string" && (TOOL_PROVIDER_KINDS as readonly string[]).includes(value);
 }
@@ -104,71 +102,6 @@ export function isToolPermission(value: unknown): value is ToolPermission {
 
 export function assistantToolKey(tool: Pick<AssistantTool, "provider_id" | "name">): string {
   return `${tool.provider_id}:${tool.name}`;
-}
-
-export function validateToolProvider(provider: unknown): ToolEnvelopeValidationIssue[] {
-  if (!isRecord(provider)) return [{ path: "provider", message: "provider must be an object" }];
-  const issues: ToolEnvelopeValidationIssue[] = [];
-  requireNonEmptyString(issues, provider.id, "id");
-  requireNonEmptyString(issues, provider.name, "name");
-  if (!isToolProviderKind(provider.kind)) issues.push({ path: "kind", message: "kind must be a supported provider kind" });
-  if (provider.default_timeout_ms !== undefined) requirePositiveInteger(issues, provider.default_timeout_ms, "default_timeout_ms");
-  if (provider.audit !== undefined) issues.push(...validateAuditMetadata(provider.audit, "audit"));
-  return issues;
-}
-
-export function validateAssistantTool(tool: unknown): ToolEnvelopeValidationIssue[] {
-  if (!isRecord(tool)) return [{ path: "tool", message: "tool must be an object" }];
-  const issues: ToolEnvelopeValidationIssue[] = [];
-  requireNonEmptyString(issues, tool.name, "name");
-  requireNonEmptyString(issues, tool.provider_id, "provider_id");
-  requireNonEmptyString(issues, tool.description, "description");
-  if (!isRecord(tool.input_schema)) issues.push({ path: "input_schema", message: "input_schema must be an object" });
-  if (tool.output_schema !== undefined && !isRecord(tool.output_schema)) {
-    issues.push({ path: "output_schema", message: "output_schema must be an object" });
-  }
-  if (!isToolPermission(tool.permission)) issues.push({ path: "permission", message: "permission must be read, write, or dangerous" });
-  if (tool.timeout_ms !== undefined) requirePositiveInteger(issues, tool.timeout_ms, "timeout_ms");
-  issues.push(...validateAuditMetadata(tool.audit, "audit"));
-  if (isRecord(tool.metadata) && tool.metadata.xuanwu_runtime !== undefined) {
-    issues.push(...validateRuntimeToolPolicy(tool.metadata.xuanwu_runtime));
-  }
-  return issues;
-}
-
-function validateAuditMetadata(value: unknown, path: string): ToolEnvelopeValidationIssue[] {
-  if (!isRecord(value)) return [{ path, message: "audit metadata must be an object" }];
-  if (!Array.isArray(value.redact) || value.redact.some((item) => typeof item !== "string")) {
-    return [{ path: `${path}.redact`, message: "redact must be a string array" }];
-  }
-  return [];
-}
-
-function validateRuntimeToolPolicy(value: unknown): ToolEnvelopeValidationIssue[] {
-  const path = "metadata.xuanwu_runtime";
-  if (!isRecord(value)) return [{ path, message: "runtime tool policy must be an object" }];
-  const issues: ToolEnvelopeValidationIssue[] = [];
-  requireNonEmptyString(issues, value.family, `${path}.family`);
-  if (!Array.isArray(value.aliases) || value.aliases.some((alias) => typeof alias !== "string" || alias.trim() === "")) {
-    issues.push({ path: `${path}.aliases`, message: "aliases must be an array of non-empty strings" });
-  }
-  if (!Array.isArray(value.profiles) || value.profiles.some((profile) => (
-    typeof profile !== "string" || !(PI_RUNTIME_TOOL_PROFILES as readonly string[]).includes(profile)
-  ))) {
-    issues.push({ path: `${path}.profiles`, message: "profiles must contain only supported runtime profiles" });
-  }
-  if (value.risk_level !== "low" && value.risk_level !== "medium" && value.risk_level !== "high") {
-    issues.push({ path: `${path}.risk_level`, message: "risk_level must be low, medium, or high" });
-  }
-  return issues;
-}
-
-function requireNonEmptyString(issues: ToolEnvelopeValidationIssue[], value: unknown, path: string): void {
-  if (typeof value !== "string" || value.trim() === "") issues.push({ path, message: "must be a non-empty string" });
-}
-
-function requirePositiveInteger(issues: ToolEnvelopeValidationIssue[], value: unknown, path: string): void {
-  if (!Number.isInteger(value) || Number(value) <= 0) issues.push({ path, message: "must be a positive integer" });
 }
 
 function stringList(value: unknown): string[] {

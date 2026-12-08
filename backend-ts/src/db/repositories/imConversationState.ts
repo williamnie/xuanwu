@@ -118,47 +118,6 @@ export function adoptImConversationState(
   return requireSavedState(db, record.connector_id, record.scope_key);
 }
 
-/**
- * Backfill parity audit (design §7.2 step 3): every legacy Feishu row must
- * have exactly one neutral row with identical scope/epoch/active conversation.
- * Returns the offending scope keys so release evidence can assert empty lists.
- */
-export function auditImConversationBackfill(db: RunnerDatabase): {
-  feishu_rows: number;
-  im_feishu_rows: number;
-  missing_scopes: string[];
-  mismatched_scopes: string[];
-} {
-  const legacyRows = db.sqlite.query<Record<string, unknown>, []>(
-    `select scope_key, active_conversation_id, epoch from feishu_conversation_state`
-  ).all();
-  const missing: string[] = [];
-  const mismatched: string[] = [];
-  for (const row of legacyRows) {
-    const scopeKey = cleanString(row.scope_key);
-    const current = getImConversationState(db, "feishu", scopeKey);
-    if (!current) {
-      missing.push(scopeKey);
-      continue;
-    }
-    if (
-      current.active_conversation_id !== cleanString(row.active_conversation_id) ||
-      current.epoch !== integerValue(row.epoch, "epoch")
-    ) {
-      mismatched.push(scopeKey);
-    }
-  }
-  const imFeishuRows = db.sqlite.query<{ count: number }, []>(
-    `select count(*) as count from im_conversation_state where connector_id='feishu'`
-  ).get()?.count ?? 0;
-  return {
-    feishu_rows: legacyRows.length,
-    im_feishu_rows: imFeishuRows,
-    missing_scopes: missing.sort(),
-    mismatched_scopes: mismatched.sort()
-  };
-}
-
 function epochStateRecord(
   input: ImConversationEpochInput,
   current: ImConversationState | null,

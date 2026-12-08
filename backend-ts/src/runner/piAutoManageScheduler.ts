@@ -36,7 +36,6 @@ import { refreshMemoryDigestIfDue } from "../pi/memory/memoryDigest.ts";
 import { runIssueDispatchReviewOnce } from "./issueDispatchReviewCoordinator.ts";
 import { startProjectNotes } from "../pi/memory/projectNotes.ts";
 import { runMemoryExtractOnce } from "../pi/memory/memoryExtract.ts";
-import { isPiHeartbeatPaused } from "../db/repositories/pi.ts";
 
 
 export type PiAutoManageCycleResult = { projects: number; skipped: number; started: number };

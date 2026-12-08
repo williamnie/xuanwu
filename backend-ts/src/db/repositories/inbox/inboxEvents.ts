@@ -38,11 +38,6 @@ export function markExternalEventXuanwuSent(db: RunnerDatabase, source: string, 
   ).changes ?? 0);
 }
 
-export function externalEventOrigin(db: RunnerDatabase, eventId: number): InboxEventOrigin {
-  const origin = db.sqlite.query<{ origin: string }, [number]>("select origin from external_events where id=?").get(eventId)?.origin ?? "";
-  return origin === "history" || origin === "xuanwu_sent" ? origin : "";
-}
-
 export function listInboxChatEvents(
   db: RunnerDatabase, inboxChatId: number, filter: { status?: InboxEventStatus; afterId?: number } = {}
 ): InboxEventRow[] {

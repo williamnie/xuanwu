@@ -1,43 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { listPiGuardianEvents } from "../../db/repositories/pi.ts";
-import {
-  guardianSignalsFromHeartbeatActions,
-  guardianSignalsFromSupervisorCandidates,
-  writeGuardianSignals
-} from "./guardianSignals.ts";
+import { guardianSignalsFromSupervisorCandidates, writeGuardianSignals } from "./guardianSignals.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
-import { rowCount } from "../../../test-support/sharedFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 const NOW = new Date("2026-06-18T02:00:00Z");
 
 describe("Guardian signals", () => {
-  test("writes heartbeat action candidates to guardian inbox without creating PI actions", async () => {
-    const db = await openFixtureDatabase();
-    const signals = guardianSignalsFromHeartbeatActions([{
-      action_type: "issue.enqueue",
-      issue_id: 41,
-      payload: { issue_id: 41, suggested_operation: "enqueue" },
-      project_id: "demo",
-      rationale: "todo issue has no active session",
-      requires_confirmation: true,
-      risk_level: "medium",
-      source: "pi_heartbeat"
-    }], { heartbeatID: "hb-1", now: NOW, projectID: "demo" });
-    const written = writeGuardianSignals(db, signals);
-
-    expect(written).toEqual([expect.objectContaining({ action_type: "heartbeat.action_candidate", status: "signaled" })]);
-    expect(listPiGuardianEvents(db, { projectId: "demo" })).toEqual([
-      expect.objectContaining({
-        event_type: "guardian.heartbeat.action_candidate",
-        issue_id: 41,
-        severity: "watch",
-        source: "heartbeat",
-        status: "pending"
-      })
-    ]);
-    expect(rowCount(db, "pi_actions")).toBe(0);
-  });
 
   test("writes supervisor candidates with deterministic classification", async () => {
     const db = await openFixtureDatabase();

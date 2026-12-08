@@ -34,22 +34,19 @@
 
 @media (max-width: 640px) {
   .supervisor-settings-header,
-  .supervisor-scope-note,
-  .provider-flow-heading,
-  .provider-model-heading,
-  .supervisor-oauth-heading,
-  .provider-connection-actions,
-  .prompt-debug-heading,
-  .supervisor-applied-model,
-  .supervisor-save-row {
+.provider-flow-heading,
+.provider-model-heading,
+.supervisor-oauth-heading,
+.provider-connection-actions,
+.supervisor-applied-model,
+.supervisor-save-row {
     align-items: stretch;
     flex-direction: column;
   }
 
   .supervisor-readiness,
-  .provider-credential-grid,
-  .supervisor-behavior-grid,
-  .provider-progress-list {
+.provider-credential-grid,
+.provider-progress-list {
     grid-template-columns: 1fr;
   }
 
@@ -91,8 +88,7 @@
     grid-template-columns: 1fr;
   }
 
-  .provider-connection-actions > div,
-  .supervisor-oauth-actions {
+  .provider-connection-actions > div {
     display: grid;
     grid-template-columns: 1fr;
   }

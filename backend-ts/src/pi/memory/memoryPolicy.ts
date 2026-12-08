@@ -39,7 +39,6 @@ export const USER_TELL_SOURCE = "user_tell";
 export const BEHAVIOR_FEEDBACK_SOURCE = "behavior_feedback";
 // TD-4 第 9 节：受管记忆是放权规则（TD-3）的视图，只有规则同步能改。
 export const MANAGED_MEMORY_OWNERS = ["autonomy_rule"] as const;
-export type ManagedMemoryOwner = (typeof MANAGED_MEMORY_OWNERS)[number];
 
 // TD-4 4.2：三层展示由 kind 推导，不加列；未列出的旧 kind 返回 ''。
 export type MemoryCategory = "fact" | "episode" | "procedure" | "project_note" | "imported" | "";

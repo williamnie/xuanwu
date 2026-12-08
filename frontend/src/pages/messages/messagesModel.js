@@ -118,10 +118,6 @@ export function chatPreview(chat) {
 export const CHAT_VIEWS = [['needs', tx('s.messages.messagesModel.36')], ['all', tx('s.messages.messagesModel.37')], ['system', tx('s.messages.messagesModel.38')]];
 export const DEFAULT_FILTERS = Object.freeze({ view: 'all' });
 
-export function sourceOptions(chats) {
-  return [...new Set((chats || []).map(chat => chat.source).filter(Boolean))].sort();
-}
-
 export function filterChats(chats, filters = DEFAULT_FILTERS) {
   const view = filters?.view || 'all';
   return (chats || []).filter(chat => {

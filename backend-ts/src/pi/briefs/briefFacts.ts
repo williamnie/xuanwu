@@ -31,7 +31,6 @@ import { parseObject as parse } from "../../util/json.ts";
 import { bt } from "../../i18n/text.ts";
 
 export type BriefKind = "morning" | "evening" | "manual";
-export const BRIEF_KINDS: readonly BriefKind[] = ["morning", "evening", "manual"];
 const FIRST_WINDOW_MS = 24 * 60 * 60_000;
 const LIST_MAX = 20;
 

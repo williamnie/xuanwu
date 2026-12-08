@@ -3,7 +3,7 @@
  * 每个文件回一行 `{"type":"file","path":"<相对 out_dir 的路径>"}`。宿主只认 out_dir 里真实存在的普通文件。
  */
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 import type { PluginHost } from "./localPluginHost.ts";
 import { runOneShot, type ActionCommand } from "./pluginActions.ts";
 import { bt } from "../../i18n/text.ts";
@@ -39,8 +39,4 @@ export function insideDir(outDir: string, path: string): string | null {
   const rel = relative(root, real);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel) || !statSync(real).isFile()) return null;
   return rel;
-}
-
-export function mediaFilePath(outDir: string, rel: string): string {
-  return join(outDir, rel);
 }

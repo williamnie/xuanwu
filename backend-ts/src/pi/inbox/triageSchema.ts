@@ -10,7 +10,6 @@ import { Value } from "@sinclair/typebox/value";
 export const TRIAGE_SCHEMA_ID = "inbox.triage.v1";
 
 export const TRIAGE_MODEL_CONCLUSIONS = ["ignore", "remember", "reply_draft", "todo", "reminder", "triage_issue", "run_skill"] as const;
-export type TriageModelConclusion = typeof TRIAGE_MODEL_CONCLUSIONS[number];
 export const TRIAGE_MEMORY_KINDS = ["person_fact", "project_fact", "commitment", "episode"] as const;
 
 const literals = <const T extends readonly string[]>(values: T) => Type.Union(values.map((value) => Type.Literal(value)));
@@ -69,7 +68,6 @@ export function parseTriageOutput(raw: unknown): TriageParseResult {
   const details = [...Value.Errors(TRIAGE_OUTPUT_SCHEMA, value)].slice(0, 6).map((error) => `${error.path || "/"}: ${error.message}`);
   return { ok: false, error: `triage output failed ${TRIAGE_SCHEMA_ID} validation: ${details.join("; ")}` };
 }
-
 
 /**
  * 记忆只是结论的附带品：模型把 `text` 写成 `content` 这类小偏差，不能让整段对话的结论作废。

@@ -42,20 +42,6 @@ export function workDeliveryStage(work) {
   return 'outstanding';
 }
 
-export function filterWorkBoardItems(works, filters) {
-  const query = String(filters.query || '').trim().toLowerCase();
-  return works.filter((work) => {
-    if (filters.type && work.type !== filters.type) return false;
-    if (filters.status && work.status !== filters.status) return false;
-    if (filters.project && work.owner?.project_id !== filters.project) return false;
-    if (filters.attention === 'required' && !workNeedsAttention(work)) return false;
-    if (filters.attention === 'clear' && workNeedsAttention(work)) return false;
-    if (filters.delivery && workDeliveryStage(work) !== filters.delivery) return false;
-    if (query && !`${work.title || ''}\n${work.goal || ''}\n${work.id || ''}`.toLowerCase().includes(query)) return false;
-    return true;
-  });
-}
-
 export function groupWorksByStatus(works) {
   const groups = new Map(WORK_BOARD_STATUSES.map(status => [status, []]));
   works.forEach((work) => {

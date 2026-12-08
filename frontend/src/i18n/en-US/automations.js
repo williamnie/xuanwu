@@ -48,7 +48,6 @@ export default Object.freeze({
   'schedules.confirmCancel': 'Cancel this schedule? Issues already created are not affected.',
   'schedules.confirm': 'Cancel schedule',
   'schedules.keep': 'Keep',
-  'schedules.fact.kind': 'Type',
   'schedules.fact.status': 'Status',
   'schedules.fact.nextRun': 'Next run',
   'schedules.fact.frequency': 'Frequency',

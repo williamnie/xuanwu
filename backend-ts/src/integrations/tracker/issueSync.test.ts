@@ -4,8 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
-import { createFakeTrackerIssueAdapter } from "../../../test-support/fakeIssueAdapter.ts";
-import { pollTrackerIssues, syncTrackerIssueEvent } from "./issueSync.ts";
+import { syncTrackerIssueEvent } from "./issueSync.ts";
 import { createDefaultRouter, createRequestHandler } from "../../http/server.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 
@@ -28,20 +27,6 @@ describe("Issue Tracker bidirectional sync", () => {
     expect(syncTrackerIssueEvent(database, opened)).toMatchObject({ replayed: true, issue_id: first.issue_id });
     expect(getIssue(database, first.issue_id!)?.status).toBe("triage");
     expect(database.sqlite.query("select external_id from external_links where issue_id=? order by id limit 1").get(first.issue_id!)).toEqual({ external_id: opened.external_id });
-  });
-  test("fake tracker poll creates one intake, persists a cursor, and replays without another write", async () => {
-    const database = await fixture();
-    database.sqlite.run("insert into tracker_project_mappings (provider, scope, project_id, created_at, updated_at) values ('fake', 'demo', 'demo', '2026-07-18T00:00:00.000Z', '2026-07-18T00:00:00.000Z')");
-    const event = fakeEvent("todo", "2026-07-18T01:00:00.000Z");
-    const adapter = createFakeTrackerIssueAdapter([event], { position: "42", scope: "demo" });
-    const first = await pollTrackerIssues(database, adapter);
-    const replay = await pollTrackerIssues(database, adapter);
-    expect(first.summary).toEqual({ conflicts: 0, replayed: 0, synced: 1 });
-    expect(replay.summary).toEqual({ conflicts: 0, replayed: 1, synced: 1 });
-    expect(database.sqlite.query("select count(*) as count from issues").get()).toEqual({ count: 1 });
-    expect(database.sqlite.query("select position from tracker_sync_cursors where provider='fake' and scope='demo'").get()).toEqual({ position: "42" });
-    expect(database.sqlite.query("select count(*) as count from external_links where source='fake' and external_type='tracker_issue'").get()).toEqual({ count: 1 });
-    expect(database.sqlite.query("select count(*) as count from tracker_sync_events where action='intake_created'").get()).toEqual({ count: 1 });
   });
 
   test("external status never overwrites a newer user change and records the conflict", async () => {

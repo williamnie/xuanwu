@@ -28,11 +28,6 @@ export { SKILL_RUN_COMPLETED_EVENT, skillRunsToday } from "../../pi/actions/inbo
 import { SKILL_RUN_COMPLETED_EVENT } from "../../pi/actions/inboxAutonomySkill.ts";
 import { bt } from "../../i18n/text.ts";
 
-/** 放权规则里的类别：每个技能单独一类，规则范围仍是会话 / 人 / 来源。 */
-export function skillRunAutonomyType(skillId: string): string {
-  return `${SKILL_RUN_ACTION}:${skillId}`;
-}
-
 export type SkillRunRequest = {
   skill_id: string; params: unknown; chat: { id: number; source: string }; sender_keys: string[];
   triage_run_id: number; evidence_refs: string[]; external_event_id: number;

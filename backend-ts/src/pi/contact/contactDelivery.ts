@@ -15,10 +15,9 @@ import { createPiNotificationIntent, getPiNotificationIntent, updatePiNotificati
 import { queueNotificationOutbox } from "../../notifications/notificationOutbox.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
-import { ownerNotificationCount, ownerNotificationHold } from "../../notifications/ownerNotificationPolicy.ts";
+import { ownerNotificationHold } from "../../notifications/ownerNotificationPolicy.ts";
 import { notificationPayload } from "../../notifications/notificationSubjects.ts";
-import { contactRoute, readContactSettings, type ContactSettings } from "./contactSettings.ts";
-import { type UserSchedule } from "./userSchedule.ts";
+import { contactRoute, readContactSettings } from "./contactSettings.ts";
 import { markHeldAsInformed } from "./contactHeld.ts";
 import { hasAppPushRecipient } from "../../app/appPushRecipients.ts";
 import { deliverAppContactMessage } from "./appContactDelivery.ts";
@@ -146,11 +145,6 @@ export function deliverVerbatimIntent(db: RunnerDatabase, supplied: PiNotificati
     });
     return { status: "queued" as const, intent: pending, outboxID: queued.outboxID };
   }).immediate();
-}
-
-/** 兼容调用名；预算包含普通主动通知在途预留，绝不代表这些消息已送达。 */
-export function contactSentToday(db: RunnerDatabase, _settings: ContactSettings, _schedule: UserSchedule, now: Date): number {
-  return ownerNotificationCount(db, now);
 }
 
 /** 失败必须有明确无回执的 outbox 证据；未知、在途和已送达均复用原责任。 */

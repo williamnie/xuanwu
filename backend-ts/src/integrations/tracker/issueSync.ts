@@ -35,10 +35,6 @@ export type TrackerIssueEvent = {
 };
 
 export type TrackerIssuePollResult = { cursor?: { position: string; scope: string }; events: TrackerIssueEvent[] };
-export interface TrackerIssueAdapter {
-  readonly provider_id: TrackerIssueProvider;
-  poll(cursor?: { position: string; scope: string }): Promise<TrackerIssuePollResult>;
-}
 
 export function trackerIssueConnectorManifest(provider: TrackerIssueProvider): ConnectorManifest {
   return {
@@ -104,13 +100,6 @@ export function syncTrackerIssueEvent(db: RunnerDatabase, input: TrackerIssueEve
   const result = write.immediate();
   if (event.cursor) saveTrackerCursor(db, { provider: event.provider, scope: event.cursor.scope, position: event.cursor.position });
   return { ...result, replayed: false };
-}
-
-export async function pollTrackerIssues(db: RunnerDatabase, adapter: TrackerIssueAdapter, cursor?: { position: string; scope: string }) {
-  const polled = await adapter.poll(cursor);
-  const results = polled.events.map((event) => syncTrackerIssueEvent(db, event, "poll"));
-  if (polled.cursor) saveTrackerCursor(db, { provider: adapter.provider_id, scope: polled.cursor.scope, position: polled.cursor.position });
-  return { results, summary: { conflicts: results.filter((item) => item.conflict).length, replayed: results.filter((item) => item.replayed).length, synced: results.length } };
 }
 
 function applyMappedStatus(db: RunnerDatabase, link: ReturnType<typeof getTrackerIssueLink> & {}, event: TrackerIssueEvent, correlationID: string): { action: string; conflict: boolean } {

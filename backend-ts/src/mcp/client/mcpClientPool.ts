@@ -98,10 +98,6 @@ export function liveMcpClients(): { inflight: number; last_used_at: string; serv
   return [...live.values()].map((entry) => ({ inflight: entry.inflight, last_used_at: new Date(entry.lastUsed).toISOString(), server_id: entry.serverID }));
 }
 
-export function mcpClientStderr(serverID: string): string {
-  return live.get(serverID)?.stderr ?? "";
-}
-
 async function withClient<T>(config: McpConnectionConfig, timeoutMs: number, run: (client: Client) => Promise<T>): Promise<T> {
   const entry = await acquire(config, timeoutMs);
   entry.inflight += 1;

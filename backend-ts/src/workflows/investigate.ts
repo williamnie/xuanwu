@@ -1,4 +1,3 @@
-import { Type } from "@sinclair/typebox";
 import type { WorkflowVerificationPolicy } from "../domain/evidence/policy.ts";
 import {
   workflowManifestRef,
@@ -7,8 +6,6 @@ import {
 import type { WorkflowManifestRegistration } from "./registry.ts";
 
 const INVESTIGATE_WORKFLOW_SOURCE_PATH = "builtin:workflows/investigate@1" as const;
-const INVESTIGATE_READ_ONLY_POLICY_REF = "workflow-policy:investigate-read-only@1" as const;
-const INVESTIGATE_HANDOFF_REPORT_SCHEMA_VERSION = "xw.investigate-handoff-report.v1" as const;
 export const INVESTIGATE_STAGE_IDS = ["scope", "reproduce", "root-cause", "report"] as const;
 type InvestigateStageID = typeof INVESTIGATE_STAGE_IDS[number];
 
@@ -81,71 +78,6 @@ export const INVESTIGATE_WORKFLOW_MANIFEST: WorkflowManifest = {
 };
 
 export const INVESTIGATE_WORKFLOW_REF = workflowManifestRef(INVESTIGATE_WORKFLOW_MANIFEST);
-
-const requiredText = Type.String({ minLength: 1, maxLength: 4096 });
-const reference = Type.String({ minLength: 1, maxLength: 8192 });
-const evidenceID = Type.String({
-  pattern: "^xw:evidence:(issue_events|pi_action_events|issue_supervisor_events|git):[A-Za-z0-9._~%-]+$"
-});
-const workID = Type.String({ pattern: "^xw:work:issues:[A-Za-z0-9._~%-]+$" });
-const stageID = Type.Union(INVESTIGATE_STAGE_IDS.map((id) => Type.Literal(id)));
-const emptyOperationList = () => Type.Array(reference, { maxItems: 0 });
-
-const INVESTIGATE_HANDOFF_REPORT_SCHEMA = Type.Object({
-  schema_version: Type.Literal(INVESTIGATE_HANDOFF_REPORT_SCHEMA_VERSION),
-  workflow_ref: Type.Literal(INVESTIGATE_WORKFLOW_REF),
-  work_id: workID,
-  outcome: Type.Union([
-    Type.Literal("confirmed"),
-    Type.Literal("not_reproduced"),
-    Type.Literal("insufficient_information")
-  ]),
-  summary: requiredText,
-  stages: Type.Array(Type.Object({
-    id: stageID,
-    status: Type.Union([
-      Type.Literal("completed"),
-      Type.Literal("inconclusive"),
-      Type.Literal("blocked")
-    ]),
-    finding: requiredText,
-    evidence_ids: Type.Array(evidenceID, { maxItems: 64 })
-  }, { additionalProperties: false }), { minItems: INVESTIGATE_STAGE_IDS.length, maxItems: INVESTIGATE_STAGE_IDS.length }),
-  evidence_ids: Type.Array(evidenceID, { minItems: 1, maxItems: 256 }),
-  reproduction: Type.Object({
-    status: Type.Union([
-      Type.Literal("reproduced"),
-      Type.Literal("not_reproduced"),
-      Type.Literal("insufficient_information")
-    ]),
-    steps: Type.Array(requiredText, { maxItems: 32 }),
-    expected: requiredText,
-    observed: requiredText
-  }, { additionalProperties: false }),
-  root_cause: Type.Object({
-    status: Type.Union([
-      Type.Literal("confirmed"),
-      Type.Literal("hypothesis"),
-      Type.Literal("unknown")
-    ]),
-    summary: requiredText
-  }, { additionalProperties: false }),
-  handoff: Type.Object({
-    report_ref: reference,
-    recommended_next_steps: Type.Array(requiredText, { maxItems: 32 }),
-    unresolved_questions: Type.Array(requiredText, { maxItems: 32 })
-  }, { additionalProperties: false }),
-  read_only_audit: Type.Object({
-    policy_ref: Type.Literal(INVESTIGATE_READ_ONLY_POLICY_REF),
-    confirmation: Type.Literal("no_write_operations_observed"),
-    tool_audit_refs: Type.Array(reference, { minItems: 1, maxItems: 256 }),
-    allowed_actions: emptyOperationList(),
-    changed_files: emptyOperationList(),
-    state_mutations: emptyOperationList(),
-    external_writes: emptyOperationList(),
-    destructive_operations: emptyOperationList()
-  }, { additionalProperties: false })
-}, { additionalProperties: false });
 
 export function investigateWorkflowRegistryContributions(): {
   manifests: WorkflowManifestRegistration[];

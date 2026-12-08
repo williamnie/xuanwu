@@ -6,12 +6,10 @@ import { listExternalLinksByIssue } from "../../db/repositories/externalLinks.ts
 import {
   getPiRunGroup,
   listPiActions,
-  listPiNotificationIntents,
-  type PiNotificationIntent
+  listPiNotificationIntents
 } from "../../db/repositories/pi.ts";
 import { issueCompletionAutomationOwnsTargetForIssue } from "../../pi/issues/issueCompletionAutomation.ts";
 import type { FeishuConnectorConfig } from "./feishu.ts";
-import { queueReadyDigestNotifications, type DigestNotificationQueueOptions } from "../../pi/notifications/digestNotifications.ts";
 import { ingestIssueLifecycleEvent } from "../../pi/guardian/guardianEventIngest.ts";
 import {
   coordinateIssueLifecycleNotification,
@@ -33,10 +31,8 @@ import {
 import { cleanString } from "../../util/values.ts";
 
 export type QueueResult = { queued: boolean; reason: string };
-type DigestQueueResult = { failed: number; queued: number; scanned: number; skipped: number };
 
 const ISSUE_STATUS_NOTIFY_TYPE = "feishu_issue_status_notification";
-const DIGEST_NOTIFY_TYPE = "feishu_run_group_digest_notification";
 
 type LifecycleTarget = {
   connectorID: string;
@@ -96,21 +92,6 @@ export function queueFeishuIssueStatusNotification(
     return { queued: false, reason: "missing_feishu_link" };
   }
   return queueLifecycleIntent(db, issue, target, intentResult);
-}
-
-export function queueReadyFeishuDigestNotifications(
-  db: RunnerDatabase,
-  options: DigestNotificationQueueOptions = {}
-): DigestQueueResult {
-  return queueReadyDigestNotifications(db, {
-    channel: "feishu",
-    missingRouteReason: () => "missing_feishu_target",
-    notificationType: DIGEST_NOTIFY_TYPE,
-    resolveRoute: (database, intent) => {
-      const target = digestTarget(database, intent);
-      return target ? { channel: "feishu", ...target } : null;
-    }
-  }, options);
 }
 
 function isLifecycleStatus(status: string): boolean {
@@ -276,19 +257,6 @@ function genericLifecycleTarget(
     messageID: target.reply_to_message_id ?? "",
     threadID: target.thread_id ?? ""
   } : null;
-}
-
-function digestTarget(db: RunnerDatabase, intent: PiNotificationIntent) {
-  if (intent.target_chat_id !== "" || intent.target_message_id !== "") {
-    return {
-      chatID: intent.target_chat_id,
-      eventID: 0,
-      messageID: intent.target_message_id,
-      threadID: intent.target_thread_id
-    };
-  }
-  return feishuTargetForConversation(db, intent.conversation_id) ??
-    feishuTargetForConversation(db, getPiRunGroup(db, intent.run_group_id)?.origin_conversation_id ?? "");
 }
 
 function issueNotificationID(issue: Issue): string {

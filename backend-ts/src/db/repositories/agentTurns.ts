@@ -46,13 +46,3 @@ export function listAgentTurnsByRun(db: RunnerDatabase, runId: string): AgentTur
   return db.sqlite.query<AgentTurn, [string]>(`select ${columnList} from agent_turns
     where run_id=? order by ${timeOrder}, id`).all(runId);
 }
-
-export function listAgentTurnsBySession(db: RunnerDatabase, provider: string, sessionId: string): AgentTurn[] {
-  return db.sqlite.query<AgentTurn, [string, string]>(`select ${columnList} from agent_turns
-    where provider=? and session_id=? order by ${timeOrder}, id`).all(provider, sessionId);
-}
-
-export function getLastAgentTurnBySession(db: RunnerDatabase, provider: string, sessionId: string): AgentTurn | null {
-  return db.sqlite.query<AgentTurn, [string, string]>(`select ${columnList} from agent_turns
-    where provider=? and session_id=? order by ${timeOrder} desc, id desc limit 1`).get(provider, sessionId);
-}

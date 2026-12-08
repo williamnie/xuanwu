@@ -1,4 +1,4 @@
-import { freshness, batchAttentionDetails, attentionSummaryFromDetails, attentionDetails, boundedText, requestInput, readInboxAttention, commandCenterResponse, attentionSummary, type COMMAND_CENTER_SECTIONS, COMMAND_CENTER_COMPATIBILITY_POLICY, COMMAND_CENTER_SUMMARY_CONTRACT, attentionIsVisible, ACTIVE_WORK_STATUSES, RECENT_HANDOFF_STATUSES, DEFAULT_LIMIT, MAX_LIMIT } from "./commandCenterAttentionDetails.ts";
+import { freshness, batchAttentionDetails, attentionSummaryFromDetails, boundedText, requestInput, readInboxAttention, commandCenterResponse, attentionSummary, type COMMAND_CENTER_SECTIONS, COMMAND_CENTER_COMPATIBILITY_POLICY, COMMAND_CENTER_SUMMARY_CONTRACT, attentionIsVisible, ACTIVE_WORK_STATUSES, RECENT_HANDOFF_STATUSES, DEFAULT_LIMIT, MAX_LIMIT } from "./commandCenterAttentionDetails.ts";
 import { type InboxReaders, buildCommandCenterInbox, commandCenterInboxReaders } from "./commandCenterInbox.ts";
 import { guardianOperationsSnapshot, latestGuardianOperationsReport } from "../../pi/guardian/guardianOperationsDailyReport.ts";
 import { handoffHref } from "../../notifications/handoffNotifier.ts";
@@ -152,14 +152,6 @@ export function recentDeliveriesSection(db: RunnerDatabase, input: SectionInput)
     items: page.items.map((record) => handoffSummary(db, record)),
     links: { collection: "/api/handoffs" }
   };
-}
-
-export function historicalAttentionSummary(
-  db: RunnerDatabase,
-  item: AttentionRecord,
-  now: Date
-): Record<string, unknown> {
-  return historicalAttentionFromDetails(item, attentionDetails(db, item, now));
 }
 
 function historicalAttentionFromDetails(item: AttentionRecord, details: Record<string, unknown>): Record<string, unknown> {

@@ -1,28 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-  buildFeishuProjectSelectionCard,
-  normalizeFeishuProjectSelectionAction
-} from "./feishuProjectSelection.ts";
+import { normalizeFeishuProjectSelectionAction } from "./feishuProjectSelection.ts";
 
 describe("Feishu project selection card", () => {
-  test("builds a safe interactive card with project choices", () => {
-    const card = buildFeishuProjectSelectionCard({
-      candidates: [
-        { id: "xuanwu", name: "Xuanwu" },
-        { id: "demo", name: "Demo Project" }
-      ],
-      originalPrompt: "开始做吧 CODEX_API_KEY=secret /Users/xiaobei/private",
-      selectionId: "fps_card_1"
-    });
-    const text = JSON.stringify(card);
-
-    expect(text).toContain("请选择 Runner 项目");
-    expect(text).toContain("xuanwu");
-    expect(text).toContain("fps_card_1");
-    expect(text).toContain("feishu_project_select");
-    expect(text).not.toContain("secret");
-    expect(text).not.toContain("/Users/xiaobei/private");
-  });
 
   test("normalizes Feishu card action callback values without leaking raw payload", () => {
     const action = normalizeFeishuProjectSelectionAction({

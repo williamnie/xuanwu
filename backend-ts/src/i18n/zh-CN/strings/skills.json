@@ -247,7 +247,6 @@
  "b.skills.localImport.12": "不能导入：{value}",
  "b.skills.localImport.13": "同一范围内已有同名技能，且不是从这个目录导入的；请先卸载或改名",
  "b.skills.localImport.14": "SKILL.md 的 name 须为不超过 64 位的小写字母、数字和连字符",
- "b.skills.localImport.15": "同一范围内已有同名技能，且不是从这个目录导入的",
  "b.skills.localImport.16": "文件数量超过 {MAX_ENTRIES}",
  "b.skills.localImport.17": "隐藏文件",
  "b.skills.localImport.18": "符号链接",
@@ -262,6 +261,5 @@
  "b.skills.localImport.27": "非文字文件",
  "b.skills.localImport.28": "超过 256KB",
  "b.skills.localImport.29": "凭据文件",
- "b.skills.localImport.30": "第 {value} 行疑似含有秘密",
  "b.skills.intents.1": "skill id 不合法: {id}"
 }

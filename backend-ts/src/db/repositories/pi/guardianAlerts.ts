@@ -20,9 +20,6 @@ export type PiGuardianAlertStatus = "acked" | "open" | "resolved" | "suppressed"
 export type PiGuardianAlertFilter = {
   alertType?: string; projectId?: string; status?: string;
 };
-type PiGuardianAlertRetryInput = {
-  direct_feishu_error?: string; max_retry_count?: number; next_retry_at?: string;
-};
 
 type SQLValue = string | number;
 export const DEFAULT_GUARDIAN_ALERT_MAX_RETRY_COUNT = 3;
@@ -111,21 +108,6 @@ export function resolvePiGuardianAlert(
   input: PiGuardianAlertInput = {}
 ): PiGuardianAlert {
   return updatePiGuardianAlert(db, id, { ...input, status: "resolved" });
-}
-
-export function markPiGuardianAlertRetry(
-  db: RunnerDatabase,
-  id: string,
-  input: PiGuardianAlertRetryInput
-): PiGuardianAlert {
-  const current = requirePiGuardianAlert(db, id);
-  return updatePiGuardianAlert(db, id, {
-    direct_feishu_error: cleanString(input.direct_feishu_error),
-    direct_feishu_state: "retry",
-    max_retry_count: input.max_retry_count,
-    next_retry_at: cleanString(input.next_retry_at),
-    retry_count: current.retry_count + 1
-  });
 }
 
 function refreshPiGuardianAlert(

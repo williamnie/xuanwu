@@ -159,7 +159,6 @@
 .messages-btn-sm { font-size: var(--text-xs); min-height: 28px; padding: 0 var(--space-2-5); }
 
 .messages-timeline { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-4); }
-.messages-results-title { color: var(--text-primary); font-size: var(--text-xl); margin: 0 0 var(--space-2); }
 .messages-load-earlier {
   align-self: center;
   background: transparent;

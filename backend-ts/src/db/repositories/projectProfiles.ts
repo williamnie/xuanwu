@@ -18,10 +18,6 @@ export function getProjectProfile(db: RunnerDatabase, projectId: string): Projec
   return row ? mapRow(row) : null;
 }
 
-export function listProjectProfiles(db: RunnerDatabase): ProjectProfileRecord[] {
-  return db.sqlite.query<Record<string, unknown>, []>("select * from project_profiles order by project_id").all().map(mapRow);
-}
-
 /** 没有名片时返回一张空名片（revision 0，不落库）。 */
 export function getOrEmptyProjectProfile(db: RunnerDatabase, projectId: string): ProjectProfileRecord {
   return getProjectProfile(db, projectId) ?? {
@@ -44,10 +40,6 @@ export function saveProjectProfile(
       JSON.stringify(patch.draft_notes ?? current?.draft_notes ?? []), now, now]
   );
   return getProjectProfile(db, projectId)!;
-}
-
-export function deleteProjectProfile(db: RunnerDatabase, projectId: string): void {
-  db.sqlite.run("delete from project_profiles where project_id=?", [projectId]);
 }
 
 function mapRow(row: Record<string, unknown>): ProjectProfileRecord {

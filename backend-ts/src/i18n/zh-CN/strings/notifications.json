@@ -32,7 +32,6 @@
  "b.notifications.agentCommunicationGateway.2": "这批事项",
  "b.notifications.agentCommunicationGateway.3": "{display_name} 已响应，但自动通知格式不兼容。我已暂停这批通知，避免继续刷屏；普通聊天不受影响。",
  "b.notifications.agentCommunicationGateway.4": "{display_name} 暂时不可用，我已暂停 {subject} 的自动通知。请检查 Agent/provider 运行状态；恢复后会继续处理后续消息。",
- "b.notifications.agentCommunicationGateway.5": "- Bad: 'Issue #991 已暂停自动续跑，需要你决定如何处理。指定的完整后端验证因 Bun 崩溃未通过；已完成的 113 项拆分验证未覆盖节点会话读取、创建和续写。请回复：接受 / 要求调整 / 拒绝。' Good: '「远程节点会话」这个任务（#991）卡住了：后端完整测试一跑 Bun 就崩，节点会话的读取、创建、续写还没测到。我建议代码先留着，我去查崩溃原因再补测。回“按建议排查”就行，或者告诉我别的做法。' These show the register only; never reuse their facts.",
  "b.notifications.piNeedsUserAction.1": "{body}\nAction：{redactActionID}",
  "b.notifications.piNeedsUserAction.2": "Supervisor 判断当前无法继续自动恢复。",
  "b.notifications.piNeedsUserAction.3": "请查看 Runner issue 并补充授权、凭证或下一步处理方式。",

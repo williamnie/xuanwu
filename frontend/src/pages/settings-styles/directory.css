@@ -31,12 +31,6 @@
   margin: 0;
 }
 
-.settings-page .settings-eyebrow {
-  color: var(--text-muted);
-  font-size: var(--text-2xs);
-  font-weight: 800;
-}
-
 .settings-workspace {
   display: grid;
   flex: 1;
@@ -148,7 +142,6 @@
 }
 
 .settings-tab-content > .glass-card,
-.settings-supervisor-page > .glass-card,
 .settings-integrations-page > .glass-card {
   background: transparent;
   border: 0;
@@ -160,7 +153,6 @@
   border-radius: var(--radius-md);
 }
 
-.settings-supervisor-page,
 .settings-integrations-page {
   display: grid;
   gap: var(--space-5);
@@ -194,7 +186,6 @@
   .settings-connection-drawer-header,
   .settings-connection-drawer-body { padding: var(--space-3); }
 }
-
 
 /* 圈子页目录下的一句说明：底层数据在设置里（personal-agent-experience 第 3 节） */
 .settings-directory-note { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; margin: var(--space-3) 0 0; padding: 0 var(--space-2); }

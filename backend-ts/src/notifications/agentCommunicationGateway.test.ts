@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { fauxAssistantMessage, fauxThinking } from "@earendil-works/pi-ai/compat";
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,14 +6,9 @@ import { openDatabase, type RunnerDatabase } from "../db/database.ts";
 import { listExternalLinksByExternal } from "../db/repositories/externalLinks.ts";
 import { createIssue } from "../db/repositories/issueCreate.ts";
 import { listSyncOutbox } from "../db/repositories/imReplyOutbox.ts";
-import { listPiActionEvents, listPiNotificationIntents, savePiSoul } from "../db/repositories/pi.ts";
+import { listPiActionEvents, listPiNotificationIntents } from "../db/repositories/pi.ts";
 import { decideAgentCommunication, runAgentCommunicationGatewayOnce } from "./agentCommunicationGateway.ts";
 import { routeNotification } from "./unifiedNotificationPipeline.ts";
-import {
-  applyNotificationSpeaker,
-  notificationPresentation,
-  notificationPresentationPrompt
-} from "./notificationPresentation.ts";
 import { useDatabaseCleanup } from "../testing/harness.ts";
 
 const trackDatabase = useDatabaseCleanup();
@@ -65,23 +58,6 @@ describe("Agent-first notification communication", () => {
     stage(db, issue.id, "issue_progress", "progress", "target-b-fails", false, "chat-b");
     expect((await runAgentCommunicationGatewayOnce(db, { decide: fail })).fallback).toBe(1);
   });
-
-  test("scopes the authenticated Supervisor presentation to notification wording", async () => {
-    const db = await fixture();
-    // TD-7：名字只来自 Soul；pi_agents.name 是内部标识，不再影响显示名。
-    db.sqlite.run("update pi_agents set name='石头' where id='runner-default'");
-    // TD-7：措辞偏好来自 Soul；presentation 只保留确定性的显示名与语言。
-    const presentation = notificationPresentation(db);
-    const prompt = notificationPresentationPrompt(presentation);
-    expect(presentation).toMatchObject({ display_name: "玄武 Supervisor", language: "zh-CN", verbosity: "adaptive" });
-    expect(prompt).toContain("only to the wording of the JSON message field");
-
-    savePiSoul(db, { content: "## 它是谁\n- 名字：阿青\n", expected_revision: 0 }, { actor: "test" });
-    const renamed = notificationPresentation(db);
-    expect(renamed.display_name).toBe("阿青");
-    expect(applyNotificationSpeaker("玄武 Supervisor：任务已结束。", renamed)).toBe("阿青：任务已结束。");
-  });
-
 
   test("without an injected decider, routine progress is suppressed and owner decisions go out verbatim", async () => {
     const db = await fixture();

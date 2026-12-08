@@ -14,10 +14,6 @@ export function expirePendingPiActionApprovals(db: RunnerDatabase, now = new Dat
   return expirePendingApprovals(db, now);
 }
 
-export function expirePendingMcpApprovals(db: RunnerDatabase, now = new Date()): number {
-  return expirePendingApprovals(db, now, "mcp.tool.call");
-}
-
 function expirePendingApprovals(
   db: RunnerDatabase,
   now: Date,

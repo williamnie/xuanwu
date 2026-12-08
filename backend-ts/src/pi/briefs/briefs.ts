@@ -271,14 +271,6 @@ export function listBriefs(db: RunnerDatabase, limit = 20): BriefRecord[] {
     .all().map(mapBrief);
 }
 
-/** 本地日期今天是否已发出早报（上班补发判断用）。 */
-export function morningBriefSentOn(db: RunnerDatabase, schedule: UserSchedule, now: Date): boolean {
-  reconcileContactDeliveries(db, now);
-  const today = localDateKey(now, schedule.timezone);
-  return listBriefs(db, 10).some((brief) => brief.kind === "morning" && ["sent", "app_delivered"].includes(brief.delivery_status) &&
-    localDateKey(new Date(brief.created_at), schedule.timezone) === today);
-}
-
 function mapBrief(row: Record<string, unknown>): BriefRecord {
   let facts = {} as BriefFacts;
   try { facts = JSON.parse(String(row.facts_json ?? "{}")) as BriefFacts; } catch { /* 坏数据按空事实返回 */ }

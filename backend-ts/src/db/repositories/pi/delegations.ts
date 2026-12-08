@@ -55,18 +55,6 @@ export function updatePiDelegation(db: RunnerDatabase, id: string, input: PiDele
   return mustGetPiDelegation(db, id);
 }
 
-export function pausePiDelegation(db: RunnerDatabase, id: string): PiDelegation {
-  return updatePiDelegation(db, id, { status: "paused" });
-}
-
-export function resumePiDelegation(db: RunnerDatabase, id: string): PiDelegation {
-  return updatePiDelegation(db, id, { status: "active" });
-}
-
-export function expirePiDelegation(db: RunnerDatabase, id: string): PiDelegation {
-  return updatePiDelegation(db, id, { status: "expired" });
-}
-
 function normalizeDelegationCreate(input: PiDelegationInput): PiDelegation {
   const timestamp = now();
   const authorization = jsonText(input.authorization_json, "{}");

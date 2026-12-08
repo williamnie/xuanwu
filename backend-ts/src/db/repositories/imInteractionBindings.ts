@@ -9,8 +9,6 @@ import {
   positiveRevision,
   COLUMNS,
   mapBinding,
-  type ImInteractionConsumeResult,
-  actorMatches,
   type ImInteractionClaimResult,
   boundedLeaseMs,
   interactionConstraintFailure,
@@ -103,57 +101,6 @@ export function getImInteractionBinding(
     `select ${COLUMNS} from im_interaction_bindings where interaction_id=?`
   ).get(id);
   return row ? mapBinding(row) : null;
-}
-
-/**
- * Consume-once with connector/scope/expiry gating. The caller still must
- * verify actor and revision against the authoritative business record; this
- * transition only guarantees a single transport consume.
- */
-export function consumeImInteractionBinding(
-  db: RunnerDatabase,
-  input: {
-    actionId: string;
-    actor: { id?: string; openId?: string };
-    connectorId: string;
-    interactionId: string;
-    now?: Date;
-    revision: number;
-    scopeKey: string;
-  }
-): ImInteractionConsumeResult {
-  const now = input.now ?? new Date();
-  const write = db.transaction(() => {
-    const current = getImInteractionBinding(db, input.interactionId);
-    if (!current) return { binding: null, status: "missing" as const };
-    if (current.connector_id !== cleanString(input.connectorId)) {
-      return { binding: current, status: "source_mismatch" as const };
-    }
-    const scopeKey = cleanString(input.scopeKey);
-    if (scopeKey === "" || current.scope_key !== scopeKey) {
-      return { binding: current, status: "source_mismatch" as const };
-    }
-    if (!actorMatches(current, input.actor)) return { binding: current, status: "actor_mismatch" as const };
-    if (current.revision !== input.revision) return { binding: current, status: "revision_mismatch" as const };
-    if (!current.actions.some((action) => action.action_id === cleanString(input.actionId))) {
-      return { binding: current, status: "action_mismatch" as const };
-    }
-    if (current.status === "consumed") return { binding: current, status: "already_consumed" as const };
-    if (Date.parse(current.expires_at) <= now.getTime()) {
-      return { binding: current, status: "expired" as const };
-    }
-    const iso = now.toISOString();
-    const updated = db.sqlite.run(
-      `update im_interaction_bindings set status='consumed', consumed_at=?, updated_at=?
-       where interaction_id=? and status='pending'`,
-      [iso, iso, current.interaction_id]
-    );
-    if (Number(updated.changes ?? 0) !== 1) {
-      return { binding: getImInteractionBinding(db, current.interaction_id), status: "already_consumed" as const };
-    }
-    return { binding: getImInteractionBinding(db, current.interaction_id), status: "consumed" as const };
-  });
-  return write.immediate();
 }
 
 /**

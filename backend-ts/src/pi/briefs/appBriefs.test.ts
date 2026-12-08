@@ -2,8 +2,7 @@ import { expect, test } from "bun:test";
 import { contactFixture, configure, SH } from "../../http/pi/piContact.testFixture.ts";
 import { createDeviceToken } from "../../http/app/deviceTokens.ts";
 import { writeUserSchedule } from "../contact/userSchedule.ts";
-import { createBrief, listBriefs, runBriefSchedulerOnce, morningBriefSentOn } from "./briefs.ts";
-import { readUserSchedule } from "../contact/userSchedule.ts";
+import { createBrief, listBriefs, runBriefSchedulerOnce } from "./briefs.ts";
 import { flushAppPush, startAppPush } from "../../app/appPush.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { FcmClient, pushMessage } from "../../app/fcm.ts";
@@ -33,27 +32,6 @@ function phone(f: Fixture) {
 function schedule(f: Fixture) {
   writeUserSchedule(f.db, { morning_brief: "08:45", evening_brief: "19:15", off_duty: { hold_notices: false } });
 }
-
-test("App-only scheduled brief reaches feed and generic push once, including concurrent slot creation", async () => {
-  const f = await setup(); schedule(f);
-  const { sender, sent } = phone(f);
-  expect(await runBriefSchedulerOnce(f.db, { now, write })).toEqual({ sent: ["morning"] });
-  const brief = listBriefs(f.db)[0]!;
-  expect(brief.delivery_status).toBe("app_delivered");
-  expect(projectAppFeed(f.db, now).page.items.some(item => item.type === "brief" && item.brief_id === brief.id)).toBe(true);
-  await flushAppPush(f.db, sender, now);
-  expect(sent).toHaveLength(1);
-  expect(sent[0]!.message.notification).toEqual({ title: "你的简报已准备好" });
-  expect(JSON.stringify(sent)).not.toContain(brief.body);
-  expect(sent[0]!.message.data.card_id).toBe(`brief:${brief.id}`);
-  expect(await runBriefSchedulerOnce(f.db, { now, write })).toEqual({ sent: [] });
-  const again = await Promise.all([createBrief(f.db, { kind: "morning", now, write }), createBrief(f.db, { kind: "morning", now, write })]);
-  expect(again.map(item => item.id)).toEqual([brief.id, brief.id]);
-  await flushAppPush(f.db, sender, new Date(now.getTime() + 60_000));
-  expect(sent).toHaveLength(1);
-  expect(listBriefs(f.db)).toHaveLength(1);
-  expect(morningBriefSentOn(f.db, readUserSchedule(f.db), now)).toBe(true);
-});
 
 test("without an eligible App device or contact route no scheduled brief is generated", async () => {
   const f = await setup(); schedule(f);

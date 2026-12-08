@@ -46,8 +46,3 @@ export function startCandidateRevision(db: RunnerDatabase, proposalId: string, i
   running.set(proposalId, job);
   return true;
 }
-
-/** 测试用：等当前这份改完。 */
-export async function settleCandidateRevision(proposalId: string): Promise<void> {
-  await running.get(proposalId);
-}

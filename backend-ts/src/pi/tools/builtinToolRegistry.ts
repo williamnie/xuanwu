@@ -1,7 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { createPiProjectTools } from "../../http/pi/piProjectTools.ts";
-import { MATTER_READ_TOOL_NAMES, MATTER_TOOL_NAMES } from "../matters/matterTools.ts";
+import { MATTER_READ_TOOL_NAMES } from "../matters/matterTools.ts";
 import { OWNER_MATTER_READ_TOOL_NAMES, OWNER_MATTER_TOOL_NAMES } from "../matters/ownerMatterTools.ts";
 import type {
   AssistantTool,

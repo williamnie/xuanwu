@@ -1,8 +1,4 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import {
-  findRunRevisionIssueScopeMismatches,
-  type RunRevisionIssueScopeMismatch
-} from "../../db/runRevisionScopeAudit.ts";
 import { issueTimestamp } from "../../db/repositories/issueCreate.ts";
 import { assertWorkspaceWaitSessionControl } from "../../db/repositories/workspaceWaits.ts";
 import { emptyRunCost, makeRunAttemptID } from "./contracts.ts";
@@ -14,14 +10,6 @@ import { attemptPreparationViolations } from "./serviceValidation.ts";
 import { closeAttempt } from "./serviceState.ts";
 import { agentSessionKey } from "./serviceRequests.ts";
 import { jsonObject as parsedJsonObject } from "../../util/json.ts";
-
-/** Deployment preflight for the historical invariant required by Issue-scoped revision reads. */
-export function auditRunRevisionIssueScope(
-  db: RunnerDatabase,
-  limit = 20
-): RunRevisionIssueScopeMismatch[] {
-  return findRunRevisionIssueScopeMismatches(db.sqlite, limit);
-}
 
 export function prepareRunAttempt(
   db: RunnerDatabase,
