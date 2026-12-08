@@ -886,5 +886,9 @@
   "b.pi.actions.inboxSelfStart.risk": "This high-risk action needs confirmation",
   "b.pi.actions.inboxSelfStart.history": "{count} recent cases followed the same approach",
   "b.pi.actions.inboxSelfStart.scope": "Limited to development or read-only work",
-  "b.pi.actions.inboxSelfStart.noHistory": "There is little history for this type of action"
+  "b.pi.actions.inboxSelfStart.noHistory": "There is little history for this type of action",
+  "b.pi.issues.devDeploymentFollowup.label": "Deploy to DEV and draft a regression note for {recipient}",
+  "b.pi.issues.devDeploymentFollowup.regression": "Draft a regression note for {recipient}",
+  "b.pi.issues.devDeploymentFollowup.draft": "This change is now on DEV. Could you run a regression check?",
+  "b.pi.issues.devDeploymentFollowup.pending": "Changes awaiting deployment"
 }

@@ -518,6 +518,9 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
       expanded: widget.expanded.contains(card.id),
       now: model.now(),
       onFollowup: () => _run(() => ref.read(feedControllerProvider.notifier).followup(card)),
+      onDeployment: model.online && !model.locked && card.kind == CardKind.delivered && card.primary?.decision == Decision.approve
+          ? () => _run(() => ref.read(feedControllerProvider.notifier).decide(card, Decision.approve))
+          : null,
       onToggle: () => widget.onToggle?.call(card.id),
       onDismiss: model.mayDismiss(item) && model.online && !model.locked ? () => model.dismiss(item) : null,
     );
@@ -597,13 +600,14 @@ String streamTitle(AppCard card) {
 class _WorkRow extends StatelessWidget {
   const _WorkRow({
     required this.card,
-    required this.expanded, required this.now, required this.onFollowup,
+    required this.expanded, required this.now, required this.onFollowup, this.onDeployment,
     required this.onToggle,
     this.onDismiss,
   });
   final AppCard card;
   final DateTime now;
   final VoidCallback onFollowup;
+  final VoidCallback? onDeployment;
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback? onDismiss;
@@ -802,6 +806,14 @@ class _WorkRow extends StatelessWidget {
               Text('${e.label} · ${e.text}', style: xwText(XwText.sub, color: p.tx2)),
             for (final f in card.facts ?? const <Fact>[])
               FactValue(label: f.label, value: f.value, style: xwText(XwText.sub, color: p.tx2)),
+            if (card.primary case final primary? when card.kind == CardKind.delivered && primary.decision == Decision.approve)
+              Padding(
+                padding: const EdgeInsets.only(top: XwSpace.gap),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: XwButton(label: primary.label, expand: false, onPressed: onDeployment),
+                ),
+              ),
             if (card.followupAvailable == true)
               Padding(
                 padding: const EdgeInsets.only(top: XwSpace.gap),

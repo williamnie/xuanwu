@@ -55,6 +55,7 @@ export default function HomeProgress({ backendOnline, children = null, navigateT
   const sections = summary?.sections || {};
   const rows = progressRows(sections.active_work);
   const deliveries = deliveryRows(sections.recent_deliveries);
+  const awaitingDeployment = sections.recent_deliveries?.awaiting_deployment ?? [];
   const status = systemLine({ backendOnline, health: sections.system_health, error });
   // 执行过程在任务详情里看（2026-12-07）；没有所属任务的执行才去执行记录路由。
   const open = row => (row.workId ? navigateTo('tasks', row.workId, '', '', row.runId ? { runId: row.runId } : {}) : row.runId ? navigateTo('runs', null, row.runId) : null);
@@ -81,6 +82,21 @@ export default function HomeProgress({ backendOnline, children = null, navigateT
               {item.result ? <p className="home-progress-result">{item.result}</p> : null}
             </div>
           </div>
+        ))}
+      </section>
+    ) : null}
+
+    {awaitingDeployment.length ? (
+      <section className="home-progress" aria-label={tx('s.command-center.HomeProgress.awaitingDeployment')}>
+        <header className="home-progress-head">
+          <span className="ds-mono-label">{tx('s.command-center.HomeProgress.awaitingDeployment')}</span>
+        </header>
+        {awaitingDeployment.map(item => (
+          <button className="home-progress-row" key={item.id} onClick={() => navigateTo('tasks', `xw:work:issues:${item.id}`)} type="button">
+            <span className="status-dot idle" aria-hidden="true" />
+            <span className="home-progress-title">{item.title}</span>
+            <span className="home-progress-meta">{item.project_id}</span>
+          </button>
         ))}
       </section>
     ) : null}

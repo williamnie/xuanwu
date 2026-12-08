@@ -281,4 +281,5 @@ export default Object.freeze({
   "s.command-center.engineeringCardModel.14": "Started; added to the execution queue",
   "s.command-center.engineeringCardModel.15": "OK, dropping this one",
   "s.command-center.InboxItemCard.selfStart": "Xuanwu assessment · {score}/100",
+  "s.command-center.HomeProgress.awaitingDeployment": "Changes awaiting deployment",
 });

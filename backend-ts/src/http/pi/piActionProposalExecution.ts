@@ -1,3 +1,4 @@
+import { recordDevDeploymentSuccess } from "../../pi/issues/devDeploymentFollowup.ts";
 import { createProposalPiAction, retryableProposal } from "./piActionProposalRetry.ts";
 import { withIssueSourceText } from "../../pi/inbox/issueSourceText.ts";
 import { withIssueAttachmentList } from "../../pi/inbox/attachments.ts";
@@ -69,6 +70,7 @@ export async function approveAndExecuteActionProposal(
   }
   const updated = updateActionProposalActions(context.database, approved.id, withExecution(approved.actions, executions));
   markSourceItems(context.database, updated, executions);
+  recordDevDeploymentSuccess(context.database, updated);
   return { ...updated, executions };
 }
 

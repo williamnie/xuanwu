@@ -886,5 +886,9 @@
   "b.pi.actions.inboxSelfStart.risk": "涉及高风险操作，需要确认",
   "b.pi.actions.inboxSelfStart.history": "近来有 {count} 次一致的做法",
   "b.pi.actions.inboxSelfStart.scope": "限于开发环境或只读查询",
-  "b.pi.actions.inboxSelfStart.noHistory": "同类做法还缺少记录"
+  "b.pi.actions.inboxSelfStart.noHistory": "同类做法还缺少记录",
+  "b.pi.issues.devDeploymentFollowup.label": "部署到 DEV 并起草给 {recipient} 的回归通知",
+  "b.pi.issues.devDeploymentFollowup.regression": "起草给 {recipient} 的回归通知",
+  "b.pi.issues.devDeploymentFollowup.draft": "这次改动已部署到 DEV，麻烦帮忙回归一下。",
+  "b.pi.issues.devDeploymentFollowup.pending": "已改完待发布"
 }

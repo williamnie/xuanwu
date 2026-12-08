@@ -20,7 +20,7 @@ export function factsAreEmpty(facts: BriefFacts): boolean {
   const { engineering: work } = facts;
   return [facts.pending, facts.notices, facts.todos, facts.forgotten, facts.stalled, facts.inbox.due_today, facts.people, facts.matter_updates ?? [], facts.auto_done, facts.failed,
     work.completed, work.running, work.stuck, work.held_project_summaries ?? [], facts.own_sessions,
-    facts.owner_matters ?? [], facts.waiting_on_others ?? [], facts.fact_notices ?? []].every((list) => list.length === 0)
+    facts.owner_matters ?? [], facts.waiting_on_others ?? [], facts.fact_notices ?? [], facts.awaiting_deployment ?? []].every((list) => list.length === 0)
     && !healthNews(facts);
 }
 
@@ -116,6 +116,7 @@ export function formatFacts(facts: BriefFacts, options: BriefFormatOptions = {})
       ...(facts.waiting_on_others ?? []).map((item) => bt("b.pi.briefs.briefFormat.54", { title: item.title, when: when(item.since, true) }))
     ]),
     section(bt("b.pi.briefs.briefFormat.51", { name }), doing),
+    section(bt("b.pi.issues.devDeploymentFollowup.pending"), (facts.awaiting_deployment ?? []).map((item) => `#${item.id} ${item.title}`)),
     section(bt("b.pi.briefs.briefFormat.55", { name }), (facts.fact_notices ?? []).map((item) => bt("b.pi.briefs.briefFormat.56", { to: item.to || "?", text: item.text }))),
     section(bt("b.pi.briefs.briefFormat.52"), attention)
   ].filter(Boolean).join("\n\n");

@@ -281,4 +281,5 @@ export default Object.freeze({
   "s.command-center.engineeringCardModel.14": "已开始，进入执行队列",
   "s.command-center.engineeringCardModel.15": "好的，这件不做了",
   "s.command-center.InboxItemCard.selfStart": "玄武自评 · {score} 分",
+  "s.command-center.HomeProgress.awaitingDeployment": "已改完待发布",
 });

@@ -1,3 +1,4 @@
+import { listAwaitingDevDeployment } from "../issues/devDeploymentFollowup.ts";
 /**
  * TD-6 5.1：早晚报的事实。由引擎从数据库确定性地取，玄武只负责把它写成几段话（第 8 节第 4 条）。
  * 时间窗为上一份简报到现在（首份为过去 24 小时）。所有外部来的文本都经 `redactSensitiveText` 并截断。
@@ -56,6 +57,7 @@ export type BriefFacts = {
   /** 主人在对话里交代、还没结束的事（v0.4.0 M2.1 的 owner_chat 事项） */
   owner_matters?: Array<{ matter_id: number; title: string; status: string; asked: string }>;
   /** 别人答应、两天以上没动静的事；同一件 3 天内只提一次 */
+  awaiting_deployment?: ReturnType<typeof listAwaitingDevDeployment>;
   waiting_on_others?: Array<{ matter_id: number; title: string; since: string }>;
   /** 以主人身份自动代发的事实告知（v0.4.0 M3.4），原文照抄 */
   fact_notices?: Array<{ to: string; text: string; at: string }>;
@@ -114,6 +116,7 @@ export function collectBriefFacts(db: RunnerDatabase, input: { kind: BriefKind; 
     ...matterFacts(db, windowStart, windowEnd),
     owner_matters: ownerMatterFacts(db),
     waiting_on_others: waitingOnOthersFacts(db, input.now),
+    awaiting_deployment: listAwaitingDevDeployment(db),
     fact_notices: factNoticeFacts(db, windowStart, windowEnd),
     own_sessions: ownSessionFacts(db, input.now),
     health: healthFacts(db, windowEnd)

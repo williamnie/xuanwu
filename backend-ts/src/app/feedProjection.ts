@@ -1,3 +1,4 @@
+import { devDeploymentProposal } from "../pi/issues/devDeploymentFollowup.ts";
 import { selfStartFromPayload } from "../pi/actions/inboxSelfStart.ts";
 import { precedentAskCard } from "../pi/precedents/precedentAskItem.ts";
 import { listAppMessageTools } from "./appMessageTools.ts";
@@ -145,7 +146,10 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const todoId = Number(item.attention_item_id);
     const todo = !proposal ? getAttentionInboxItem(db, todoId) : null;
     if (!proposal && !todo) continue;
-    if (proposal) seen.add(proposal.id);
+    if (proposal) {
+      seen.add(proposal.id);
+      if (proposal.actions[0]?.payload.dev_delivery_followup === true) continue;
+    }
     const id = decision ? `inbox:${decision.id}` : proposal ? `proposal:${proposal.id}` : `todo:${todoId}`;
     const chat = object(item.chat);
     const reply = item.kind === "reply_draft";
@@ -249,12 +253,14 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const issue = object(item.issue);
     const id = workCardId(str(item.work_id));
     const latest = latestByWork.get(str(item.work_id));
+    const deploy = devDeploymentProposal(db, str(item.id));
     if (cards.has(id)) continue;
     add({ schema: "app.card.v1", id, kind: "delivered", tone: "done", label: bt("b.app.feedProjection.35"),
       subject_ref: { type: "handoff", id: str(item.id) }, headline: str(issue.title) || str(item.summary) || bt("b.app.feedProjection.36"),
       body: deliveryBody(str(item.summary)) || undefined, source: str(item.project_id) || undefined,
       facts: Number(item.risk_count) > 0 ? [{ label: bt("b.app.feedProjection.37"), value: bt("b.app.feedProjection.38", { Number: Number(item.risk_count) }) }] : undefined,
-      risk: "low", secondary: [], hide_delivery_revision: Number(item.revision), updated_at: str(item.updated_at),
+      risk: "low", secondary: [], ...(deploy ? { primary: { label: deploy.summary, decision: "approve" as const } } : {}),
+      hide_delivery_revision: Number(item.revision), updated_at: str(deploy?.updated_at ?? item.updated_at),
       run_ref: latest ? {run_id:latest.id,agent:latest.provider} : undefined, followup_available: issue.status === "done"
     }, { kind: "handoff", id: str(item.id) });
   }

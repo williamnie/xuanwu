@@ -1,3 +1,4 @@
+import { devDeploymentProposal } from "../../pi/issues/devDeploymentFollowup.ts";
 import { respondRuleSuggestion } from "../pi/piRuleSuggestions.ts";
 import { decidePrecedentAsk } from "../pi/precedentAskApi.ts";
 import { decideOwnSessionDone, decideOwnSessionLink } from "../pi/ownSessionLinkApi.ts";
@@ -107,6 +108,11 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
           review_request_id: target.id, review_revision: target.revision, comment: body.instruction?.trim() ?? ""
         }, context);
       } catch (error) { throw new HttpError(409, error instanceof Error ? error.message : bt("b.http.app.appDecisions.10")); }
+    } else if (target.kind === "handoff" && body.decision === "approve") {
+      const deploy = devDeploymentProposal(db, target.id);
+      if (!deploy) throw new HttpError(409, "deployment proposal is no longer pending");
+      const result = await resolveProposalDecision(context, deploy.id, "approve", { actor });
+      for (const action of result.executions ?? []) assertActionExecution(action.execution_status, action.error);
     } else if (target.kind === "todo") {
       const router = createRouter(); registerPiInboxItemRoutes(router, context);
       const response = await router.handle(internal(`/api/pi/inbox/todos/${target.id}/${body.decision === "approve" ? "complete" : "dismiss"}`, {}));

@@ -1,3 +1,4 @@
+import { listAwaitingDevDeployment } from "../../pi/issues/devDeploymentFollowup.ts";
 import { freshness, batchAttentionDetails, attentionSummaryFromDetails, boundedText, requestInput, readInboxAttention, commandCenterResponse, attentionSummary, type COMMAND_CENTER_SECTIONS, COMMAND_CENTER_COMPATIBILITY_POLICY, COMMAND_CENTER_SUMMARY_CONTRACT, attentionIsVisible, ACTIVE_WORK_STATUSES, RECENT_HANDOFF_STATUSES, DEFAULT_LIMIT, MAX_LIMIT } from "./commandCenterAttentionDetails.ts";
 import { type InboxReaders, buildCommandCenterInbox, commandCenterInboxReaders } from "./commandCenterInbox.ts";
 import { guardianOperationsSnapshot, latestGuardianOperationsReport } from "../../pi/guardian/guardianOperationsDailyReport.ts";
@@ -37,6 +38,7 @@ export type CommandCenterFreshness = {
 };
 
 export type CommandCenterSectionPayload = {
+  awaiting_deployment?: ReturnType<typeof listAwaitingDevDeployment>;
   counts: Record<string, number>;
   freshness: CommandCenterFreshness;
   operations?: Record<string, unknown>;
@@ -150,6 +152,7 @@ export function recentDeliveriesSection(db: RunnerDatabase, input: SectionInput)
     },
     freshness: freshness(input.now, page.items.map((record) => record.handoff.updated_at), 5 * 60),
     items: page.items.map((record) => handoffSummary(db, record)),
+    awaiting_deployment: listAwaitingDevDeployment(db, input.limit),
     links: { collection: "/api/handoffs" }
   };
 }
