@@ -3,7 +3,7 @@ import { pruneEvents, type PruneReport } from "./prune.ts";
 
 /**
  * 每天低峰自动执行一次 `events prune --apply`，让数据库稳定在一个上限内。
- * 不做 VACUUM（需要停服务）：删除释放的页会被后续写入复用，文件不再持续增长。
+ * 清理后截断 WAL，已转换为增量回收的数据库同步回收空闲页。
  * 有任务在运行时推迟，避免与执行中的 Run 争写锁。`XUANWU_EVENT_PRUNE=off` 关闭。
  */
 export const EVENT_PRUNE_HOUR = 4;
@@ -42,7 +42,8 @@ export async function runScheduledEventPrune(database: RunnerDatabase, options: 
   log({
     event: "events.prune_completed",
     rules: report.rules.map(({ rule, modified_rows, bytes }) => ({ rule, modified_rows, bytes })),
-    orphan_files: report.orphan_files
+    orphan_files: report.orphan_files,
+    ...(report.reclaim ? { reclaim: report.reclaim } : {})
   });
   return true;
 }

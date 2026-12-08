@@ -26,10 +26,10 @@ function fixture() {
     create table event_summary_projection_compat_modes(source_event_id integer primary key);
     create table event_summary_projection(source text, source_event_id integer);
     create table event_summary_projection_payloads(payload_ref integer primary key, summary_payload blob);
-    create table pi_actions(id text primary key, action_type text, result_json text, updated_at text);
+    create table pi_actions(id text primary key, action_type text, result_json text, updated_at text, payload_json text default '{}', status text default 'pending', idempotency_key text default '');
     create table pi_action_events(id integer primary key, action_id text, conversation_id text, event_type text,
       payload_json text default '{}', result_json text default '{}', created_at text);
-    create table pi_guardian_event_inbox(id integer primary key, status text, consumed_at text, normalized_payload_json text);
+    create table pi_guardian_event_inbox(sequence_id integer primary key, status text, consumed_at text, normalized_payload_json text);
     insert into issues values(1,'done'),(2,'in_progress'),(3,'cancelled'),(4,'failed');`);
   return { root, dbPath, db };
 }
@@ -62,7 +62,7 @@ function populate(db: Database) {
   db.run("insert into event_summary_projection_payloads values(1,x'6162'),(2,x'63')");
   for (const [id, type, result, date] of [["read", "session.list", BIG, OLD], ["write", "issue.create", BIG, OLD],
     ["small", "session.list", "{}", OLD], ["recent", "session.list", BIG, RECENT]]) {
-    db.run("insert into pi_actions values(?,?,?,?)", [id!, type!, result!, date!]);
+    db.run("insert into pi_actions(id,action_type,result_json,updated_at) values(?,?,?,?)", [id!, type!, result!, date!]);
   }
   event(db, 1, "execution_result"); event(db, 2, "execution_result", OLD, "c", "write");
   event(db, 3, "execution_result", RECENT); event(db, 4, "execution_result", OLD, "c", "small", "{}");
@@ -80,7 +80,7 @@ test("dry-run reports matches/bytes and leaves all database content and file byt
     const before = snapshot(db), bytes = readFileSync(dbPath);
     const report = await pruneEvents({ dbPath, now: NOW, batchSize: 1 });
     expect(report.dry_run).toBe(true);
-    expect(report.rules.map((r) => r.matched_rows)).toEqual([4, 1, 1, 3, 1, 3, 1, 0, 1, 0]);
+    expect(report.rules.map((r) => r.matched_rows)).toEqual([4, 1, 1, 3, 1, 3, 1, 1, 0, 0, 0, 1, 0]);
     expect(report.rules[0]!.bytes).toBe(db.query<{ bytes: number }, []>(
       "select sum(length(cast(payload as blob))) bytes from issue_events where id in (1,2,5,8)").get()!.bytes);
     expect(report.rules[1]!.bytes).toBe(Buffer.byteLength(BIG));
@@ -93,7 +93,7 @@ test("apply cleans eligible data, projections and files, preserving protected da
   try {
     populate(db); const a = artifact(root); log(db, 8, "item/completed", { extra: { issue_log_artifact: a.marker, payload: { item_type: "commandExecution" } } });
     const report = await pruneEvents({ dbPath, now: NOW, apply: true, batchSize: 1 });
-    expect(report.rules.map((r) => r.modified_rows)).toEqual([4, 1, 1, 3, 1, 3, 1, 0, 1, 0]);
+    expect(report.rules.map((r) => r.modified_rows)).toEqual([4, 1, 1, 3, 1, 3, 1, 1, 0, 0, 0, 1, 0]);
     expect(db.query("select id from issue_events order by id").all()).toEqual([3,4,6,7].map((id) => ({ id })));
     expect(db.query("select source_event_id,payload_ref from event_summary_projection_compact").all()).toEqual([{ source_event_id: 3, payload_ref: 2 }]);
     expect(db.query("select * from event_summary_projection_compat_modes").all()).toEqual([{ source_event_id: 3 }]);
@@ -106,8 +106,8 @@ test("apply cleans eligible data, projections and files, preserving protected da
     expect(db.query("select result_json from pi_actions where id<>'read' order by id").all())
       .toEqual([{ result_json: BIG }, { result_json: "{}" }, { result_json: BIG }]);
     expect(db.query("select id from pi_action_events order by id").all()).toEqual([3,8,10,11,12].map((id) => ({ id })));
-    expect(db.query("select normalized_payload_json from pi_guardian_event_inbox order by id").all())
-      .toEqual(["{}", '{"x":1}', '{"x":1}', '{"x":1}'].map((normalized_payload_json) => ({ normalized_payload_json })));
+    expect(db.query("select normalized_payload_json from pi_guardian_event_inbox order by sequence_id").all())
+      .toEqual(['{"x":1}', '{"x":1}', '{"x":1}'].map((normalized_payload_json) => ({ normalized_payload_json })));
     const second = await pruneEvents({ dbPath, now: NOW, apply: true });
     expect(second.rules.every((r) => r.modified_rows === 0)).toBe(true);
   } finally { db.close(); }
@@ -125,13 +125,14 @@ test("R1 keeps only transcript replies and terminal skeleton while protecting re
     log(db, 15, "unknown"); log(db, 16, "resultXsuccess");
     log(db, 17, "item/completed", { extra: { item_type: "agentMessage" } });
     log(db, 18, null, { date: RECENT }); log(db, 19, null, { issue: 2 });
+    log(db, 25, null, { type: "handoff.delivery_completed.v1" });
     log(db, 20, null, { type: "issue.other" }); log(db, 21, null, { date: "2026-10-08T00:00:00Z" });
     log(db, 22, null, { issue: 3 }); log(db, 23, null, { issue: 4 });
     db.run("insert into issue_events values(24,1,'issue.log','invalid',?)", [OLD]);
     const report = await pruneEvents({ dbPath, now: NOW, apply: true });
     expect(report.rules[0]).toMatchObject({ rule: "issue_log_history", modified_rows: 12 });
     expect(db.query("select id from issue_events order by id").all())
-      .toEqual([1,2,3,4,5,6,7,8,18,19,20,21].map((id) => ({ id })));
+      .toEqual([1,2,3,4,5,6,7,8,18,19,21,25].map((id) => ({ id })));
   } finally { db.close(); }
 });
 test("R5 deletes seven old audit types, preserves functional events and recent rows, and is idempotent", async () => {
@@ -169,7 +170,7 @@ test("artifact cleanup skips unsafe/symlink paths, missing files and retained sh
     expect(readFileSync(outside, "utf8")).toBe("safe"); expect(existsSync(shared.file)).toBe(true);
   } finally { db.close(); }
 });
-test("completed read action replays its retention placeholder through public action engine", async () => {
+test("expired completed read action can be queried again through the public action engine", async () => {
   const root = mkdtempSync(join(tmpdir(), "prune-replay-")); roots.push(root);
   const database = await openDatabase({ stateDir: root });
   try {
@@ -177,11 +178,11 @@ test("completed read action replays its retention placeholder through public act
       status: "completed", result_json: BIG, created_at: OLD, updated_at: OLD });
     database.sqlite.run("update pi_actions set created_at=?, updated_at=? where id=?", [OLD, OLD, action.id]);
     await pruneEvents({ dbPath: database.path, now: NOW, apply: true });
-    const result = await executeSafePiAction(database, {}, { actionType: "session.list", idempotencyKey: "prune-replay",
-      payload: {}, execute: () => { throw new Error("replay must not execute again"); } });
-    expect(result).toMatchObject({ action_id: action.id, result: {
-      omitted: "retention", bytes: Buffer.byteLength(BIG), note: "只读结果已超过保留期，需要时请重新查询"
-    } });
+    expect(database.sqlite.query("select id from pi_actions where id = ?").get(action.id)).toBeNull();
+    let executed = false;
+    await executeSafePiAction(database, {}, { actionType: "session.list", idempotencyKey: "prune-replay",
+      payload: {}, execute: () => { executed = true; return { refreshed: true }; } });
+    expect(executed).toBe(true);
   } finally { database.close(); }
 });
 test("CLI parses retention flags and emits JSON or readable per-rule statistics", async () => {
@@ -242,5 +243,29 @@ test("unmigrated databases fail with an upgrade hint and no mutations", async ()
       await expect(pruneEvents({ dbPath, now: NOW, apply })).rejects.toThrow("请先用新版本启动一次 Core 完成迁移");
       expect(readFileSync(dbPath)).toEqual(before);
     }
+  } finally { db.close(); }
+});
+
+test("tracker TTL and action history apply the same eligibility as dry-run", async () => {
+  const { dbPath, db } = fixture();
+  try {
+    db.run(`create table tracker_sync_events(id integer primary key, detail_json text, created_at text);
+      insert into tracker_sync_events values (1, '{}', '${OLD}'), (2, '{}', '${RECENT}');
+      insert into pi_actions(id,action_type,result_json,updated_at,status,idempotency_key) values
+        ('read','session.list','{}','${OLD}','completed','read-key'),
+        ('write','issue.create','{}','${OLD}','completed',''),
+        ('protected','issue.create','{}','${OLD}','completed','write-key'),
+        ('pending','session.list','{}','${OLD}','pending','');`);
+    event(db, 1, "functional", OLD, "c", "read");
+    event(db, 2, "functional", OLD, "c", "write");
+    event(db, 3, "functional", OLD, "c", "protected");
+    const dry = await pruneEvents({ dbPath, now: NOW });
+    const applied = await pruneEvents({ dbPath, now: NOW, apply: true });
+    for (const [rule, count] of [["tracker_sync_history", 1], ["pi_terminal_actions", 2]] as const) {
+      expect(dry.rules.find((row) => row.rule === rule)?.matched_rows).toBe(count);
+      expect(applied.rules.find((row) => row.rule === rule)?.modified_rows).toBe(count);
+    }
+    expect(db.query("select id from pi_action_events").all()).toEqual([{ id: 3 }]);
+    expect(db.query("select id from tracker_sync_events").all()).toEqual([{ id: 2 }]);
   } finally { db.close(); }
 });
