@@ -890,5 +890,6 @@
   "b.pi.issues.devDeploymentFollowup.label": "部署到 DEV 并起草给 {recipient} 的回归通知",
   "b.pi.issues.devDeploymentFollowup.regression": "起草给 {recipient} 的回归通知",
   "b.pi.issues.devDeploymentFollowup.draft": "这次改动已部署到 DEV，麻烦帮忙回归一下。",
-  "b.pi.issues.devDeploymentFollowup.pending": "已改完待发布"
+  "b.pi.issues.devDeploymentFollowup.pending": "已改完待发布",
+  "b.pi.matters.directTask.incomplete": "只读回合未能查完，已把现有线索带进待确认任务。"
 }

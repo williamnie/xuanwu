@@ -25,7 +25,7 @@ export type TriageEvalCase = {
 export type TriageEvalVerdict = { ok: boolean; kind: TriageOutcomeKind | "invalid"; false_act: boolean; problem: string; summary: string };
 
 const KIND: Record<string, TriageOutcomeKind> = {
-  triage_issue: "act", run_skill: "act", todo: "act", reminder: "act", reply_draft: "reply", ignore: "none", remember: "none"
+  triage_issue: "act", direct_task: "act", run_skill: "act", todo: "act", reminder: "act", reply_draft: "reply", ignore: "none", remember: "none"
 };
 const RANK: Record<TriageOutcomeKind, number> = { act: 2, reply: 1, none: 0 };
 
@@ -38,7 +38,7 @@ export function scoreTriageOutput(item: TriageEvalCase, raw: unknown): TriageEva
   const kind = decisions.map((decision) => KIND[decision.conclusion] ?? "none").sort((a, b) => RANK[b] - RANK[a])[0]!;
   const acts = decisions.filter((decision) => KIND[decision.conclusion] === kind);
   // 只看这件事叫什么：正文里写「不据此合并或部署」也会出现「部署」，不能算对。
-  const text = acts.map((decision) => [decision.issue?.title, decision.todo?.title, decision.reminder?.text, decision.skill?.id].filter(Boolean).join(" ")).join("\n");
+  const text = acts.map((decision) => [decision.issue?.title, decision.todo?.title, decision.reminder?.text, decision.skill?.id, decision.conclusion === "direct_task" ? decision.purpose : ""].filter(Boolean).join(" ")).join("\n");
   const summary = acts.map((decision) => `${decision.conclusion}: ${decision.purpose ?? decision.reason}`).join(" / ").slice(0, 200);
   const falseAct = kind === "act" && !item.kinds.includes("act");
   const result = (problem: string): TriageEvalVerdict => ({ ok: problem === "", kind, false_act: falseAct, problem, summary });

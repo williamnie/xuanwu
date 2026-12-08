@@ -9,7 +9,7 @@ import { Value } from "@sinclair/typebox/value";
 
 export const TRIAGE_SCHEMA_ID = "inbox.triage.v1";
 
-export const TRIAGE_MODEL_CONCLUSIONS = ["ignore", "remember", "reply_draft", "todo", "reminder", "triage_issue", "run_skill"] as const;
+export const TRIAGE_MODEL_CONCLUSIONS = ["ignore", "remember", "reply_draft", "todo", "reminder", "triage_issue", "run_skill", "direct_task"] as const;
 export const TRIAGE_MEMORY_KINDS = ["person_fact", "project_fact", "commitment", "episode"] as const;
 
 const literals = <const T extends readonly string[]>(values: T) => Type.Union(values.map((value) => Type.Literal(value)));

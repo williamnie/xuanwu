@@ -1,3 +1,4 @@
+import { entrustDirectTask, isDirectTaskReadOnly } from "../matters/directTask.ts";
 import { matchWaitingMatter } from "../matters/matterWaiting.ts";
 import { actionFamily } from "../precedents/actionFamily.ts";
 import { decisionFamily } from "../precedents/precedentCheck.ts";
@@ -267,7 +268,14 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         skill_id: planned.skill?.id ?? "", params: planned.skill?.params ?? {}, chat, sender_keys: segmentSenders,
         triage_run_id: input.runId, evidence_refs: evidence, external_event_id: Math.max(0, ...planned.event_ids)
       }) : null;
-      const decision: PlannedDecision = skillPlan && !skillPlan.ok ? skillFallback(db, planned) : { ...planned };
+      let decision: PlannedDecision = skillPlan && !skillPlan.ok ? skillFallback(db, planned) : { ...planned };
+      if (decision.conclusion === "direct_task") {
+        const raw = input.context.segment.filter((item) => decision.refs.includes(item.ref)).map((item) => item.text).join("\n");
+        if (decision.risk === "high" || !decision.purpose || !isDirectTaskReadOnly(raw)) {
+          decision = { ...decision, conclusion: "triage_issue", risk: "high",
+            issue: { title: (decision.purpose || decision.reason || raw).slice(0, 120), body: raw, project_id: chat.project_id, project_confidence: 0 } };
+        }
+      }
       const family = decisionFamily(decision);
       decision.self_start_precedents = family === "none" || family === "other" ? 0 : Math.max(0, ...(input.context.precedents ?? [])
         .filter((group) => group.refs.some((ref) => decision.refs.includes(ref)))
@@ -276,7 +284,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       const waitedFor = new Set(input.context.segment.filter((message) => decision.refs.includes(message.ref))
         .map((message) => matchWaitingMatter(db, chat.source, message.sender_key, message.text)).filter((id) => id !== null));
       const fallbackMatter = waitedFor.size === 1 ? [...waitedFor][0] : undefined;
-      const matterId = decision.matter_id ?? fallbackMatter
+      let matterId = decision.matter_id ?? fallbackMatter
         ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
       let proposalId = "";
       let attentionId = 0;
@@ -302,6 +310,10 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
           bundleId: input.bundleId, intakeRunId: attentionIntakeRun()
         });
       } else switch (decision.conclusion) {
+        case "direct_task":
+          matterId = entrustDirectTask(db, { title: decision.purpose.slice(0, 120), source: chat.source,
+            chatId: chat.id, projectId: chat.project_id, eventIds: decision.event_ids, now });
+          break;
         case "reply_draft":
         case "run_skill":
         case "triage_issue": {
@@ -359,7 +371,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         project_id: projectId?.project_id ?? "", proposal_id: proposalId, attention_item_id: attentionId, memory_ids: writtenMemories
       }, now);
       markCovered(db, chat.id, record.id, decision.event_ids);
-      if (matterId) attachToMatter(db, { ...decision, matter_id: matterId }, input.context.segment, now);
+      if (matterId && decision.conclusion !== "direct_task") attachToMatter(db, { ...decision, matter_id: matterId }, input.context.segment, now);
       if (decision.conclusion === "triage_issue" || decision.conclusion === "run_skill" || decision.conclusion === "reminder") {
         if (decision.conclusion !== "reminder") {
           supersedeTodosOnTriageUpgrade(db, {

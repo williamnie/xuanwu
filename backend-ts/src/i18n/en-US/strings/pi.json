@@ -890,5 +890,6 @@
   "b.pi.issues.devDeploymentFollowup.label": "Deploy to DEV and draft a regression note for {recipient}",
   "b.pi.issues.devDeploymentFollowup.regression": "Draft a regression note for {recipient}",
   "b.pi.issues.devDeploymentFollowup.draft": "This change is now on DEV. Could you run a regression check?",
-  "b.pi.issues.devDeploymentFollowup.pending": "Changes awaiting deployment"
+  "b.pi.issues.devDeploymentFollowup.pending": "Changes awaiting deployment",
+  "b.pi.matters.directTask.incomplete": "The read-only turn could not finish. Its findings are in a task proposal."
 }

@@ -1,3 +1,4 @@
+import { DIRECT_TASK_EVENT, runEntrustedDirectTask } from "./directTask.ts";
 /**
  * v0.4.0 M1 T4（docs/v0.4.0-m1-design.md D3）：主 Pi 管事的后台回合。
  *
@@ -66,7 +67,17 @@ async function runMainPiTurn(db: RunnerDatabase, options: { now?: Date; immediat
   if (pending.length === 0) return skipped("idle");
   const oldest = Date.parse(pending[0].created_at);
   if (!options.immediate && now.getTime() - oldest < MAIN_PI_DEBOUNCE_MS) return skipped("debounce");
-  const byMatter = groupByMatter(pending).slice(0, MAIN_PI_MATTERS_PER_TURN);
+  const direct = pending[0]?.kind === DIRECT_TASK_EVENT ? pending[0] : null;
+  if (direct) {
+    running = true;
+    try {
+      const outcome = await runEntrustedDirectTask(db, direct, now);
+      return { status: "ran", reason: "", decided: outcome === "decided" ? 1 : 0, fallback: outcome === "fallback" ? 1 : 0 };
+    } finally {
+      running = false;
+    }
+  }
+  const byMatter = groupByMatter(pending.filter((event) => event.kind !== DIRECT_TASK_EVENT)).slice(0, MAIN_PI_MATTERS_PER_TURN);
   const views = byMatter.map(({ matterId }) => readMatterView(db, matterId)).filter((view): view is MatterView => view !== null);
   running = true;
   const turnStart = new Date(now.getTime() - 1).toISOString();

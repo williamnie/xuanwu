@@ -24,6 +24,10 @@ export const BRAIN_BACKGROUND_SOURCE = "pi_main";
 export const BRAIN_BACKGROUND_CONVERSATION_PREFIX = "xuanwu-main-";
 export const BRAIN_TURN_TIMEOUT_MS = 300_000;
 const MEMORY_QUERY_MAX = 2000;
+const DIRECT_TASK_ACTIONS = ["issue.read", "issue.list", "issue.execution_status", "issue.status_summary", "project.list", "project.status",
+  "repo.read_excerpt", "repo.search", "repo.tree", "session.read_summary"] as const;
+const DIRECT_TASK_TOOLS = ["issue_read", "issue_list", "issue_execution_status", "issue_status_summary", "project_list", "project_status",
+  "repo_read_excerpt", "repo_search", "repo_tree", "session_read_summary", "feed_read", "inbox_chat_read", "know_lookup"];
 
 export type BrainTurnInput = {
   /** 这一回合的输入（程序组装的事实），作为用户消息发给大脑。 */
@@ -31,12 +35,13 @@ export type BrainTurnInput = {
   /** 这个回合为什么跑：matters / brief / take_on，进会话 id 方便排查。 */
   purpose: string;
   timeoutMs?: number;
+  readOnly?: boolean;
   signal?: AbortSignal;
   onIssueEnqueued?: (projectId: string) => void;
   /** 同一套已注册工具里，这一回合要常驻的额外工具（比如管事回合的 Matter 工具）；对话里它们经 capability_search 找到。 */
   preloadTools?: readonly string[];
 };
-export type BrainTurnResult = { text: string };
+export type BrainTurnResult = { text: string; toolEvidence?: string[] };
 /** 跑一次后台回合。可在测试里替换。 */
 export type BrainTurn = (db: RunnerDatabase, input: BrainTurnInput) => Promise<BrainTurnResult>;
 
@@ -47,7 +52,10 @@ export const runBrainBackgroundTurn: BrainTurn = async (db, input) => {
   const { conversationAuthorization } = await import("../../http/pi/piConversationAuthorization.ts");
   const runtime = await createPiRuntimeSession(db, {
     agent,
-    authorization: backgroundAuthorization(conversationAuthorization(false, undefined, PI_RUNNER_CHAT_ACTIONS)),
+    authorization: input.readOnly ? {
+      mode: "manual", allowedActions: [...DIRECT_TASK_ACTIONS], allowedMcpCapabilities: [], askOnMissingAuthorization: false,
+      scopes: [{ runner_resource: "issues" }, { runner_resource: "projects" }, { runner_resource: "own_sessions" }]
+    } : backgroundAuthorization(conversationAuthorization(false, undefined, PI_RUNNER_CHAT_ACTIONS)),
     channelContext: brainSharedContext(db),
     chatToolMode: "full",
     conversationID: `${BRAIN_BACKGROUND_CONVERSATION_PREFIX}${cleanString(input.purpose) || "turn"}-${crypto.randomUUID()}`,
@@ -58,14 +66,20 @@ export const runBrainBackgroundTurn: BrainTurn = async (db, input) => {
     source: BRAIN_BACKGROUND_SOURCE
   });
   try {
-    if (input.preloadTools?.length) {
+    if (input.readOnly) runtime.session.setActiveToolsByName(DIRECT_TASK_TOOLS);
+    else if (input.preloadTools?.length) {
       runtime.session.setActiveToolsByName([...new Set([...runtime.session.getActiveToolNames(), ...input.preloadTools])]);
     }
     await promptWithTimeout(runtime.session, input.prompt, input.timeoutMs ?? BRAIN_TURN_TIMEOUT_MS, input.signal);
     const providerError = structuredAssistantProviderError(runtime.session);
     if (providerError !== "") throw new Error(`brain turn provider failed: ${providerError}`);
     // 只取公开正文，不用 thinking 兜底（推理过程不能当成说给主人的话）。
-    return { text: cleanString(runtime.session.getLastAssistantText()) };
+    return {
+      text: cleanString(runtime.session.getLastAssistantText()),
+      ...(input.readOnly ? { toolEvidence: runtime.session.state.messages.flatMap((message) =>
+        message.role === "toolResult" && "content" in message && !message.isError
+          ? [JSON.stringify(message.content).slice(0, 12000)] : []) } : {})
+    };
   } finally {
     runtime.dispose();
   }

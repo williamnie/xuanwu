@@ -34,6 +34,8 @@ export function normalizeDecision(planned: PlannedDecision, source: TriageOutput
       if (!text || !due) return downgrade(planned, "missing_reminder", index, notes);
       return { ...planned, reminder: { text, due_at: due } };
     }
+    case "direct_task":
+      return { ...planned, purpose: clean(source.purpose) || planned.reason };
     case "triage_issue": {
       const title = clean(source.issue?.title);
       if (!title) return downgrade(planned, "missing_issue", index, notes);
