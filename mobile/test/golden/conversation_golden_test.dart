@@ -152,6 +152,17 @@ void main() {
       await _pumpConversation(tester, brightness, DemoFeedRepository(page: _fixture()));
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/01-conversation-$name.png'));
     }, skip: cjk == null);
+    testWidgets('self-start assessment card ($name)', (tester) async {
+      final card = jsonDecode(File('contract/fixtures/self_start_card.json').readAsStringSync()) as Json;
+      final page = FeedPage.fromJson({
+        'contract': 'app.v1',
+        'status': {'waiting': 1, 'running': 0, 'state_text': ''},
+        'items': [{'id': card['id'], 'type': 'card', 'card': card, 'at': card['updated_at']}],
+      });
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: page));
+      expect(find.textContaining('82'), findsOneWidget);
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/self-start-card-$name.png'));
+    }, skip: cjk == null);
     testWidgets('19 folded and expanded handoffs ($name)', (tester) async {
       final page = FeedPage.fromJson(jsonDecode(File('contract/fixtures/delivered_group_page.json').readAsStringSync()) as Json);
       await _pumpConversation(tester, brightness, DemoFeedRepository(page: page));

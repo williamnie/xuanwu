@@ -94,6 +94,10 @@ export default function InboxItemCard({ inbox, onCreateIssue, onHandled, failure
             {editing && draftError ? <small className="inbox-item-error">{draftError}</small> : null}
           </label>
         ) : null}
+        {inbox?.self_start ? <div className="detail">
+          <span className="ds-mono-label">{tx('s.command-center.InboxItemCard.selfStart', { score: inbox.self_start.score })}</span>
+          {' · '}{inbox.self_start.reason}
+        </div> : null}
         {view.detail ? <div className="detail">{view.detail}</div> : null}
         {inbox?.working ? <div className="detail">{inbox.working}</div> : null}
         {inbox?.session ? <div className="detail">{tx('s.command-center.InboxItemCard.3', { session: inbox.session })}</div> : null}

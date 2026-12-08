@@ -42,4 +42,5 @@ export default Object.freeze({
   "s.autonomy.standing.unused": "还没用到过",
   "s.autonomy.standing.mode": "{who} 处理方式",
   "s.autonomy.standing.revoke": "撤销",
+  "s.autonomy.AutonomyRulesPanel.calibration": "近次评分 {scores} · 原样批准 {rate}%",
 });

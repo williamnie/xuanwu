@@ -1,3 +1,5 @@
+import { actionFamily } from "../precedents/actionFamily.ts";
+import { decisionFamily } from "../precedents/precedentCheck.ts";
 import { appendInboxIssueFollowup } from "./triageIssueFollowup.ts";
 /**
  * TD-1 7.2 引擎校验与 7.3 结论落地。
@@ -72,6 +74,8 @@ export type PlannedDecision = {
   reason: string;
   purpose: string;
   risk: "low" | "high";
+  self_start?: { score: number; reason: string };
+  self_start_precedents?: number;
   confidence: number;
   draft?: string;
   todo?: { title: string; due_at: string };
@@ -262,7 +266,11 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         skill_id: planned.skill?.id ?? "", params: planned.skill?.params ?? {}, chat, sender_keys: segmentSenders,
         triage_run_id: input.runId, evidence_refs: evidence, external_event_id: Math.max(0, ...planned.event_ids)
       }) : null;
-      const decision: PlannedDecision = skillPlan && !skillPlan.ok ? skillFallback(db, planned) : planned;
+      const decision: PlannedDecision = skillPlan && !skillPlan.ok ? skillFallback(db, planned) : { ...planned };
+      const family = decisionFamily(decision);
+      decision.self_start_precedents = family === "none" || family === "other" ? 0 : Math.max(0, ...(input.context.precedents ?? [])
+        .filter((group) => group.refs.some((ref) => decision.refs.includes(ref)))
+        .flatMap((group) => group.precedents.actions.filter((action) => actionFamily(action.label) === family).map((action) => action.count)));
       const projectId = decision.conclusion === "triage_issue" ? resolveProject(decision, input.context.project, requiring) : null;
       const matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
       let proposalId = "";

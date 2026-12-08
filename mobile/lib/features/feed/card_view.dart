@@ -9,6 +9,7 @@ import '../../design/widgets.dart';
 import '../../design/markdown.dart';
 import 'session_card.dart';
 import '../../l10n/l10n.dart';
+import '../../state/assistant_name.dart';
 
 typedef CardDecisionCallback = void Function(AppCard card, CardAction action, {String? choiceId});
 
@@ -77,6 +78,7 @@ class _CardViewState extends State<CardView> {
     }
     final children = <Widget>[
       Text(card.headline, style: xwText(widget.large ? XwText.hQueue : XwText.h, weight: widget.large ? FontWeight.w800 : FontWeight.w700, color: p.tx, height: 1.4)),
+      if (card.selfStart case final assessment?) SelfStartLine(assessment: assessment),
       if (card.previousBody != null)
         Text(card.previousBody!, style: xwText(XwText.sub, color: p.tx3, decoration: TextDecoration.lineThrough)),
       if (card.body != null) _Draft(text: card.body!, mono: card.isAgentPermission),
@@ -291,4 +293,22 @@ Future<void> showEvidenceSheet(BuildContext context, AppCard card) {
       ),
     ),
   );
+}
+
+class SelfStartLine extends StatelessWidget {
+  const SelfStartLine({super.key, required this.assessment});
+
+  final SelfStartAssessment assessment;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      tr('m.features.feed.card_view.self_start', {
+        'name': assistantNameOf(context),
+        'score': assessment.score.round(),
+        'reason': assessment.reason,
+      }),
+      style: xwText(XwText.sub, color: context.xw.tx2),
+    );
+  }
 }

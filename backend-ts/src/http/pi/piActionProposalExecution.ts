@@ -82,7 +82,11 @@ function requireProposal(db: RunnerDatabase, id: string): ActionProposalRecord {
 function editedActions(proposal: ActionProposalRecord, edits: ActionEditMap = {}): ActionProposalAction[] {
   return proposal.actions.map((action) => {
     const patch = edits[action.id]?.payload;
-    return patch ? { ...action, payload: { ...action.payload, ...patch } } : action;
+    if (!patch) return action;
+    const changed = Object.entries(patch).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(action.payload[key]));
+    return { ...action, payload: { ...action.payload, ...patch,
+      ...(action.payload.self_start ? { self_start: action.payload.self_start, self_start_edited: changed || action.payload.self_start_edited === true } : {})
+    } };
   });
 }
 

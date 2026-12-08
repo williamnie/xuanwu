@@ -1227,6 +1227,42 @@
                   }
                 ]
               },
+              "self_start": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "score",
+                  "reason",
+                  "source"
+                ],
+                "properties": {
+                  "score": {
+                    "minimum": 0,
+                    "maximum": 100,
+                    "type": "number"
+                  },
+                  "reason": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "source": {
+                    "anyOf": [
+                      {
+                        "const": "model",
+                        "type": "string"
+                      },
+                      {
+                        "const": "rule",
+                        "type": "string"
+                      },
+                      {
+                        "const": "blend",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                }
+              },
               "primary": {
                 "additionalProperties": false,
                 "type": "object",
@@ -2389,6 +2425,42 @@
                       }
                     ]
                   },
+                  "self_start": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "score",
+                      "reason",
+                      "source"
+                    ],
+                    "properties": {
+                      "score": {
+                        "minimum": 0,
+                        "maximum": 100,
+                        "type": "number"
+                      },
+                      "reason": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "source": {
+                        "anyOf": [
+                          {
+                            "const": "model",
+                            "type": "string"
+                          },
+                          {
+                            "const": "rule",
+                            "type": "string"
+                          },
+                          {
+                            "const": "blend",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    }
+                  },
                   "primary": {
                     "additionalProperties": false,
                     "type": "object",
@@ -2939,6 +3011,42 @@
               "type": "string"
             }
           ]
+        },
+        "self_start": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "score",
+            "reason",
+            "source"
+          ],
+          "properties": {
+            "score": {
+              "minimum": 0,
+              "maximum": 100,
+              "type": "number"
+            },
+            "reason": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "const": "model",
+                  "type": "string"
+                },
+                {
+                  "const": "rule",
+                  "type": "string"
+                },
+                {
+                  "const": "blend",
+                  "type": "string"
+                }
+              ]
+            }
+          }
         },
         "primary": {
           "additionalProperties": false,
@@ -3673,6 +3781,42 @@
                       "type": "string"
                     }
                   ]
+                },
+                "self_start": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "score",
+                    "reason",
+                    "source"
+                  ],
+                  "properties": {
+                    "score": {
+                      "minimum": 0,
+                      "maximum": 100,
+                      "type": "number"
+                    },
+                    "reason": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "const": "model",
+                          "type": "string"
+                        },
+                        {
+                          "const": "rule",
+                          "type": "string"
+                        },
+                        {
+                          "const": "blend",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
                 },
                 "primary": {
                   "additionalProperties": false,
@@ -4524,6 +4668,42 @@
                             "type": "string"
                           }
                         ]
+                      },
+                      "self_start": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "score",
+                          "reason",
+                          "source"
+                        ],
+                        "properties": {
+                          "score": {
+                            "minimum": 0,
+                            "maximum": 100,
+                            "type": "number"
+                          },
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "source": {
+                            "anyOf": [
+                              {
+                                "const": "model",
+                                "type": "string"
+                              },
+                              {
+                                "const": "rule",
+                                "type": "string"
+                              },
+                              {
+                                "const": "blend",
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        }
                       },
                       "primary": {
                         "additionalProperties": false,
@@ -5380,6 +5560,42 @@
                               "type": "string"
                             }
                           ]
+                        },
+                        "self_start": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "score",
+                            "reason",
+                            "source"
+                          ],
+                          "properties": {
+                            "score": {
+                              "minimum": 0,
+                              "maximum": 100,
+                              "type": "number"
+                            },
+                            "reason": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "source": {
+                              "anyOf": [
+                                {
+                                  "const": "model",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "rule",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "blend",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
                         },
                         "primary": {
                           "additionalProperties": false,

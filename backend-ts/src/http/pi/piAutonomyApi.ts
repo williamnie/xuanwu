@@ -1,3 +1,4 @@
+import { readSelfStartCalibration } from "../../pi/actions/inboxSelfStartCalibration.ts";
 /**
  * TD-3 第 11 节：放权规则接口（供 TD-5 授权页面与 TD-9 记忆页）。
  *
@@ -61,7 +62,10 @@ function ruleList(db: RunnerDatabase, request: Request): JsonObject[] {
   const source = cleanString(params.get("source"));
   const rules = listAutonomyRules(db, { mode: isAutonomyMode(mode) ? mode : undefined, source: source || undefined });
   const lastAuto = lastAutoRuns(db);
-  return rules.map((rule) => ruleView(rule, lastAuto.get(rule.id) ?? ""));
+  return rules.map((rule) => ({
+    ...ruleView(rule, lastAuto.get(rule.id) ?? ""),
+    ...(rule.scope_kind === "chat" ? { self_start_calibration: readSelfStartCalibration(db, rule.source, Number(rule.scope_key), rule.action_type) } : {})
+  }));
 }
 
 function ruleView(rule: AutonomyRuleRecord, lastAutoAt = ""): JsonObject {

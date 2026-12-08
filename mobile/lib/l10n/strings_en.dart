@@ -632,4 +632,5 @@ const Map<String, String> stringsEn = {
   'm.v04.sessions.asking_tag': 'Asking',
   'm.v04.sessions.count': '{n} sessions',
   'm.v04.sessions.load_failed': 'Couldn\'t load sessions: {v}',
+  'm.features.feed.card_view.self_start': '{name} assessment {score}/100 · {reason}',
 };

@@ -215,6 +215,21 @@ class UndoRef {
   Json toJson() => {'token': token, 'expires_at': expiresAt};
 }
 
+class SelfStartAssessment {
+  const SelfStartAssessment({required this.score, required this.reason, required this.source});
+
+  factory SelfStartAssessment.fromJson(Json json) => SelfStartAssessment(
+        score: json['score'] as num,
+        reason: _str(json, 'reason'),
+        source: _str(json, 'source'),
+      );
+
+  final num score;
+  final String reason;
+  final String source;
+  Json toJson() => {'score': score, 'reason': reason, 'source': source};
+}
+
 class AppCard {
   const AppCard({
     required this.id,
@@ -231,6 +246,7 @@ class AppCard {
     this.body,
     this.previousBody,
     this.soulChange,
+    this.selfStart,
     this.evidence,
     this.facts,
     this.choices,
@@ -267,6 +283,7 @@ class AppCard {
       choices: _optList(json['choices'], CardChoice.fromJson),
       defaultChoice: _optStr(json, 'default_choice'),
       risk: _enum(Risk.values, json['risk']),
+      selfStart: json['self_start'] == null ? null : SelfStartAssessment.fromJson(_map(json['self_start'])),
       primary: json['primary'] == null ? null : CardAction.fromJson(_map(json['primary'])),
       primaryNavigation: json['primary_navigation'] == null ? null : CardNavigation.fromJson(_map(json['primary_navigation'])),
       secondary: _list(json['secondary'], CardAction.fromJson),
@@ -294,6 +311,7 @@ class AppCard {
   final String? body;
   final String? previousBody;
   final SoulChange? soulChange;
+  final SelfStartAssessment? selfStart;
   final List<Evidence>? evidence;
   final List<Fact>? facts;
   final List<CardChoice>? choices;
@@ -362,6 +380,7 @@ class AppCard {
         'choices': choices?.map((e) => e.toJson()).toList(),
         'default_choice': defaultChoice,
         'risk': wireName(risk),
+        'self_start': selfStart?.toJson(),
         'primary': primary?.toJson(),
         'primary_navigation': primaryNavigation?.toJson(),
         'secondary': secondary.map((e) => e.toJson()).toList(),

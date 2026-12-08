@@ -42,4 +42,5 @@ export default Object.freeze({
   "s.autonomy.standing.unused": "Not used yet",
   "s.autonomy.standing.mode": "How to handle {who}",
   "s.autonomy.standing.revoke": "Remove",
+  "s.autonomy.AutonomyRulesPanel.calibration": "Recent scores {scores} · {rate}% approved as proposed",
 });

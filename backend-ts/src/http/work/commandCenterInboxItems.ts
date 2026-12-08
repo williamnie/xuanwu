@@ -1,3 +1,4 @@
+import { selfStartFromPayload } from "../../pi/actions/inboxSelfStart.ts";
 /**
  * TD-5 第 3 节：待我处理里的 Inbox 事项（来源 `inbox`）。
  *
@@ -101,6 +102,7 @@ function proposalItems(db: RunnerDatabase): InboxItem[] {
         title: cleanString(payload.title) || proposal.summary,
         summary: proposal.summary,
         reason: action.rationale,
+        ...(payload.self_start ? { self_start: selfStartFromPayload(payload.self_start) } : {}),
         purpose: cleanString(payload.purpose),
         draft: cleanString(payload.draft),
         // triage issue 的正文，用户"编辑"时预填到新建任务的目标里。

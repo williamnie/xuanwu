@@ -23,6 +23,10 @@ const memorySchema = Type.Object({
   valid_until: optionalText
 });
 
+const selfStartSchema = Type.Object({
+  score: Type.Number({ minimum: 0, maximum: 100 }),
+  reason: Type.String({ minLength: 1, maxLength: 160 })
+});
 const decisionSchema = Type.Object({
   event_refs: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
   conclusion: literals(TRIAGE_MODEL_CONCLUSIONS),
@@ -40,6 +44,7 @@ const decisionSchema = Type.Object({
   /** ADR-XW-0102：这件事和「你最近自己在做的」里某个会话有关。 */
   related_session: Type.Optional(Type.Object({ ref: Type.String({ minLength: 1 }), done: Type.Boolean(), note: Type.String() })),
   /** v0.4.0 T3：这条消息是「还没办完的事」里某件事的后续。 */
+  self_start: Type.Optional(selfStartSchema),
   matter: Type.Optional(Type.Object({ ref: Type.String({ minLength: 1 }) })),
   risk: literals(["low", "high"] as const),
   confidence: Type.Number({ minimum: 0, maximum: 1 })
@@ -79,6 +84,10 @@ function repairMemories(value: Record<string, unknown>): string[] {
   decisions.forEach((decision, index) => {
     if (!decision || typeof decision !== "object") return;
     const record = decision as Record<string, unknown>;
+    if ("self_start" in record && !Value.Check(selfStartSchema, record.self_start)) {
+      delete record.self_start;
+      repairs.push(`decisions/${index}/self_start: invalid score dropped`);
+    }
     if (!("memories" in record)) return;
     if (!Array.isArray(record.memories)) {
       delete record.memories;

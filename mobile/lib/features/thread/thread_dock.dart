@@ -1,3 +1,4 @@
+import '../feed/card_view.dart' show SelfStartLine;
 import 'soul_change_view.dart';
 import 'skill_candidate_view.dart';
 import 'package:flutter/material.dart';
@@ -262,6 +263,10 @@ class _ThreadDockState extends State<ThreadDock> {
           style: xwText(XwText.h, color: p.tx, weight: FontWeight.w800),
         ),
         const SizedBox(height: 8),
+        if (card.selfStart case final assessment?) ...[
+          SelfStartLine(assessment: assessment),
+          const SizedBox(height: XwSpace.gap),
+        ],
         if (widget.staleDraft) ...[
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

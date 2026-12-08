@@ -1,3 +1,4 @@
+import { readSelfStartCalibration } from "./inboxSelfStartCalibration.ts";
 /**
  * TD-3 第 7 节计数与第 6 节"连续批准达到阈值后的提示"。这些都是系统行为：只写计数字段、
  * `suggested_at` 与 Attention 条目，**不改 mode**（mode 只能由用户经 HTTP 处理器改）。
@@ -74,6 +75,8 @@ export function maybeSuggestInboxAutonomy(
   if (!settings.enabled || !isReleasableInboxAction(rule.action_type) || rule.scope_kind !== "chat") return 0;
   const threshold = rule.action_type.startsWith("skill.run:") ? settings.skill_suggest_streak : settings.suggest_streak;
   if (rule.streak < threshold) return 0;
+  const calibration = readSelfStartCalibration(db, category.source, category.chat_id, category.action_type);
+  if (calibration.scores.length && !calibration.eligible) return 0;
   if (rule.suggested_at && now.getTime() - Date.parse(rule.suggested_at) < AUTONOMY_SUGGEST_COOLDOWN_MS) return 0;
   const rules = inboxAutonomyRules(db, category);
   const ordered = [rules.chat, rules.person, rules.source].filter((item): item is AutonomyRuleRecord => item !== null);

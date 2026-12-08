@@ -882,5 +882,9 @@
  "b.pi.inbox.issueGoal.chosen": "the user chose this on a confirmation card",
  "b.pi.inbox.issueGoal.standing": "the user's standing instruction for when {who} delivers branches or commits",
   "b.pi.inbox.triageIssueFollowup.heading": "Inbox follow-up messages (external context)",
-  "b.domain.handoff.inboxFollowupRefs": "Follow-up messages received during the run: {refs}"
+  "b.domain.handoff.inboxFollowupRefs": "Follow-up messages received during the run: {refs}",
+  "b.pi.actions.inboxSelfStart.risk": "This high-risk action needs confirmation",
+  "b.pi.actions.inboxSelfStart.history": "{count} recent cases followed the same approach",
+  "b.pi.actions.inboxSelfStart.scope": "Limited to development or read-only work",
+  "b.pi.actions.inboxSelfStart.noHistory": "There is little history for this type of action"
 }
