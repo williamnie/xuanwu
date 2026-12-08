@@ -1,4 +1,4 @@
-import { createDevDeploymentFollowup } from "../pi/issues/devDeploymentFollowup.ts";
+import { createDevDeploymentFollowup, recordDevDeploymentIssueSuccess } from "../pi/issues/devDeploymentFollowup.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts";
 import { recordIssueAccepted, recordIssueFailed, recordIssueNeedsOwner } from "../pi/matters/matterIssueEvents.ts";
 import { heldFingerprint, PI_ACCEPTANCE_HELD_EVENT } from "../pi/matters/matterHeldAcceptance.ts";
@@ -140,13 +140,16 @@ export async function acceptIssue(
   // v0.4.0 T5 / M2.8：验收只取证。结果交给这件事的大脑决定怎么告诉主人（推送 / 进简报 / 不说）、结不结案；
   // 每个 issue 都在某件事里，不再有单推「做完了」的老路径。先写事件再起草，新草稿不会被标过期。
   const matterId = recordMatterOutcome(db, write, () => recordIssueAccepted(db, write, { resultSummary: decision.result_summary ?? "", fingerprint: card.fingerprint }));
-  if (matterId !== null && delivery.handoff.changed_files.length && delivery.handoff.status !== "draft") {
-    try {
+  let didDeploy = false;
+  try {
+    didDeploy = recordDevDeploymentIssueSuccess(db, write.id);
+    if (!didDeploy && matterId !== null && delivery.handoff.changed_files.length && delivery.handoff.status !== "draft") {
       db.transaction(() => createDevDeploymentFollowup(db, write, matterId, delivery.handoff.id, card.git.final_revision)).immediate();
-    } catch {
-      console.warn("[handoff] could not prepare DEV deployment follow-up");
     }
+  } catch {
+    console.warn("[handoff] could not prepare DEV deployment follow-up");
   }
+  if (didDeploy) return write;
   // done 已提交，先推送状态和交付通知再起草：模型最长等 30 秒；起草失败仍抛出，由重复验收经 resume 补齐。
   const reply = await draftCompletionReply(db, write, delivery.handoff, { finalMessage: card.final_message });
   if (matterId !== null) linkNewDrafts(db, matterId, reply?.id ?? "");

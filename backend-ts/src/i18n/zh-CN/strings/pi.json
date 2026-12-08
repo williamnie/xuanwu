@@ -891,5 +891,7 @@
   "b.pi.issues.devDeploymentFollowup.regression": "起草给 {recipient} 的回归通知",
   "b.pi.issues.devDeploymentFollowup.draft": "这次改动已部署到 DEV，麻烦帮忙回归一下。",
   "b.pi.issues.devDeploymentFollowup.pending": "已改完待发布",
-  "b.pi.matters.directTask.incomplete": "只读回合未能查完，已把现有线索带进待确认任务。"
+  "b.pi.matters.directTask.incomplete": "只读回合未能查完，已把现有线索带进待确认任务。",
+  "b.pi.issues.devDeploymentFollowup.issueTitle": "把 #{id} 的改动合并并部署到 DEV",
+  "b.pi.issues.devDeploymentFollowup.issueBody": "仅部署到 DEV，不发布到正式环境。源 Issue #{id}（#/tasks?workId=xw:work:issues:{id}），验收提交 {commit}{branch}。部署后核对 DEV 接口或页面，记录部署证据。"
 }

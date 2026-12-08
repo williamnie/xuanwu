@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { useTestDatabase } from "../../testing/harness.ts";
 import type { BusinessSkill } from "../../skills/business/skillGrants.ts";
-import { createActionProposal } from "../../db/repositories/pi/actionProposals.ts";
-import { devDeploymentPlanMatches, isDevDeploymentSkill, listAwaitingDevDeployment } from "./devDeploymentFollowup.ts";
+import { approveActionProposal, createActionProposal, getActionProposal, updateActionProposalActions } from "../../db/repositories/pi/actionProposals.ts";
+import { getIssue } from "../../db/repositories/issues.ts";
+import { addMatterIntent, createMatter } from "../matters/matterStore.ts";
+import { createDevDeploymentFollowup, devDeploymentPlanMatches, isDevDeploymentSkill, listAwaitingDevDeployment, recordDevDeploymentIssueSuccess } from "./devDeploymentFollowup.ts";
 
 const open = useTestDatabase("dev-delivery-followup-");
 
@@ -38,7 +40,39 @@ test("changing a DEV proposal's environment after it was recorded fails the appr
   const proposal = createActionProposal(db, { id: "handoff-dev-deploy:test", origin: "inbox", skill_run_id: "test",
     source_item_ids: ["inbox_chat:7"], summary: "DEV", actions: [{ type: "skill.run", payload }] });
   db.sqlite.run("insert into issue_events(issue_id,type,payload,created_at) values(51,'issue.dev_delivery_followup_proposed.v1',?,'')",
-    [JSON.stringify({ proposal_id: proposal.id, plan: JSON.stringify(["demo/deploy", "r1", "digest", "demo", 51, 19, 7, [["environment", "dev"]]]) })]);
+    [JSON.stringify({ proposal_id: proposal.id, plan: JSON.stringify(["skill.run", "demo/deploy", "r1", "digest", "demo", 51, 19, 7, [["environment", "dev"]]]) })]);
   expect(devDeploymentPlanMatches(db, proposal)).toBe(true);
   expect(devDeploymentPlanMatches(db, { ...proposal, actions: [{ ...proposal.actions[0]!, payload: { ...payload, params: { environment: "prod" } } }] })).toBe(false);
+});
+
+test("authorized DEV history gives a high-risk fallback task and a draft only after it is done", async () => {
+  const db = await open();
+  const now = new Date().toISOString();
+  db.sqlite.run("insert into projects(id,name,cwd,provider,sort_order,created_at,updated_at) values('demo','Demo','/var/tmp/demo','codex',0,?,?)", [now, now]);
+  for (const [id, title, status] of [[51, "Fix homepage", "done"], [52, "Deploy to DEV", "done"], [53, "Follow-up", "todo"]] as const) {
+    db.sqlite.run("insert into issues(id,project_id,title,status,created_at,updated_at) values(?,'demo',?,?,?,?)", [id, title, status, now, now]);
+  }
+  db.sqlite.run("insert into inbox_chats(id,source,chat_key,label) values(7,'demo','chat','Alice')");
+  db.sqlite.run(`insert into external_events (id,source,external_id,dedupe_key,event_type,content,inbox_chat_id,sender_key,is_self,occurred_at)
+    values(19,'demo','e19','e19','message','修复首页',7,'alice',0,?)`, [now]);
+  const matter = createMatter(db, { title: "首页问题", originKind: "issue" });
+  addMatterIntent(db, { matterId: matter.id, kind: "original", requester: "demo:alice", rawQuote: "修复首页",
+    sourceText: "修复首页", sourceRef: "external_event:19" });
+  const id = createDevDeploymentFollowup(db, getIssue(db, 51)!, matter.id, "fixture-handoff", "1234cafe");
+  const proposal = getActionProposal(db, id)!;
+  expect(proposal).toMatchObject({ status: "proposed", actions: [
+    { type: "issue.create", risk: "high", requires_approval: true,
+      payload: { project_id: "demo", body: expect.stringContaining("1234cafe") } }
+  ] });
+  const approved = approveActionProposal(db, id, "operator");
+  updateActionProposalActions(db, id, [{ ...approved.actions[0]!, execution_status: "completed", result: { id: 53 } }]);
+  expect(recordDevDeploymentIssueSuccess(db, 53)).toBe(true);
+  expect(getActionProposal(db, `handoff-dev-regression:${id}`)).toBeNull();
+  db.sqlite.run("update issues set status='done' where id=53");
+  expect(devDeploymentPlanMatches(db, getActionProposal(db, id)!)).toBe(true);
+  expect(getIssue(db, 53)?.status).toBe("done");
+  expect(recordDevDeploymentIssueSuccess(db, 53)).toBe(true);
+  expect(getActionProposal(db, `handoff-dev-regression:${id}`)).toMatchObject({
+    status: "proposed", actions: [{ type: "message.reply_draft", requires_approval: true }]
+  });
 });
