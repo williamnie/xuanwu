@@ -1,3 +1,4 @@
+import { memoryReflectionRolloutCursorMigration } from "./153_memory_reflection_rollout_cursor.ts";
 import { memoryReviewSourcesMigration } from "./152_memory_review_sources.ts";
 import { piMemoryCandidatesMigration } from "./134_pi_memory_candidates.ts";
 import { scheduleKindsMigration } from "./135_schedule_kinds.ts";
@@ -308,4 +309,5 @@ export const migrations = [
   memorySubtractionAndFtsMigration,
   behaviorFeedbackMigration,
   memoryReviewSourcesMigration,
+  memoryReflectionRolloutCursorMigration,
 ];

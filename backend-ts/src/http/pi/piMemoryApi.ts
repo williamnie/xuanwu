@@ -1,6 +1,5 @@
 import { noteSourceRows } from "../../pi/memory/projectNotes.ts";
 import { getProject } from "../../db/repositories/projects.ts";
-import { memoryReflectionEnabled } from "../../pi/memory/memoryReflectionQueue.ts";
 import {
   confirmInferredMemory,
   deletePiMemoryItem,
@@ -29,7 +28,7 @@ export function registerPiMemoryRoutes(router: Router, context: PiMemoryContext)
     json(readMemoryDiagnostics(context.database, request, reflectionProjectID(context, request))));
   router.get("/api/projects/:id/pi/memory-reflection", request => {
     const projectID = reflectionProjectID(context, request);
-    return json({ project_id: projectID, enabled: memoryReflectionEnabled(context.database, projectID) });
+    return json({ project_id: projectID, enabled: true });
   });
   router.put("/api/projects/:id/pi/memory-reflection", async request => {
     const projectID = reflectionProjectID(context, request);

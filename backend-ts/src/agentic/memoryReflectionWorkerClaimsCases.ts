@@ -8,7 +8,6 @@ import { createMemoryReflectionTools } from "../pi/memory/memoryReflectionTools.
 import {
   claimMemoryReflection,
   getMemoryReflection,
-  memoryReflectionEnabled,
   reconcileMemoryReflectionEvents,
   requestMemoryReflection,
 
@@ -20,7 +19,6 @@ import { databases, fixture, rows, invoke, skip, claimTools } from "./memoryRefl
 export function registerMemoryReflectionWorkerClaimsCases() {
   test("enabled without project settings; needs_user is not a terminal reflection source", async () => {
   const { db } = await fixture(false);
-  expect(memoryReflectionEnabled(db, "demo")).toBe(true);
   reconcileMemoryReflectionEvents(db);
   expect(rows(db)).toHaveLength(1);
   const other = await fixture(true, "needs_user");
@@ -196,3 +194,14 @@ export function registerMemoryReflectionWorkerClaimsCases() {
   }
 });
 }
+
+test("rollout starts at the current event high-water mark", async () => {
+  const { db, event } = await fixture(false);
+  const { memoryReflectionRolloutCursorMigration } = await import("../db/schema/153_memory_reflection_rollout_cursor.ts");
+  db.sqlite.run(memoryReflectionRolloutCursorMigration.sql);
+  reconcileMemoryReflectionEvents(db);
+  expect(rows(db)).toHaveLength(0);
+  event();
+  reconcileMemoryReflectionEvents(db);
+  expect(rows(db)).toHaveLength(1);
+});

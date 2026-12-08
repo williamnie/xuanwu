@@ -1,6 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getProject } from "../../db/repositories/projects.ts";
-import { memoryReflectionEnabled, REFLECTION_LIMITS } from "../../pi/memory/memoryReflectionQueue.ts";
+import { REFLECTION_LIMITS } from "../../pi/memory/memoryReflectionQueue.ts";
 import { reflectionReasonCode } from "../../pi/memory/memoryReflectionTelemetry.ts";
 import { containsSensitiveMemoryContent } from "../../pi/memory/memoryPolicy.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -34,7 +34,7 @@ export function readMemoryDiagnostics(db: RunnerDatabase, request: Request, proj
     items: page.map(row => query.source === "reflections" ? reflectionView(row)
       : query.source === "events" ? eventView(row) : actionView(row)),
     automatic_reflection: {
-      enabled: memoryReflectionEnabled(db, projectID), scope: "current_setting_only",
+      enabled: true, scope: "current_setting_only",
       disabled_effect: "stops_new_reflections_and_revokes_pending_or_running_writes",
       existing_memory: "preserved_and_still_retrievable", reenable: "future_acceptance_only_no_backfill",
       limits: REFLECTION_LIMITS

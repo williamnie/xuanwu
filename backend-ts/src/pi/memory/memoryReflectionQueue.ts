@@ -23,10 +23,6 @@ export type MemoryReflection = {
 };
 export type ReflectionLease = { id: string; token: string };
 
-export function memoryReflectionEnabled(_db: RunnerDatabase, _projectID: string): boolean {
-  return true;
-}
-
 // 同一来源的已遗忘经验不能通过下一次证据指纹、更换 key 自动复活。
 export function reflectionSourceSuppressed(db: RunnerDatabase, projectID: string, runID: string): boolean {
   return Boolean(db.sqlite.query<{ id: string }, [string, string]>(`
