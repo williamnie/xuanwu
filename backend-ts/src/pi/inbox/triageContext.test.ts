@@ -254,3 +254,20 @@ test("emoji-only prefilter preserves a message with an attachment", async () => 
     expect(isTrivialChitchatSegment(segment.map((message) => ({ ...message, has_attachments: false })))).toBe(true);
   });
 });
+
+test("the production-scale rule blocks fit without using the prior-message budget", async () => {
+  await withDb((db) => {
+    const { chatA } = seedInterleaved(db);
+    for (let index = 0; index < 14; index++) {
+      createPiMemoryItem(db, { id: `user-rule-${index}`, scope: "global", kind: "workflow",
+        content: `规则 ${index}：同事明确要求部署开发环境时，先核对项目和分支，再读取此前的验收结论与负责人。`,
+        authority: "user_explicit", source_type: "manual_settings" });
+    }
+    const rules = "- 需要发布时先匹配项目与分支\n- 已有明确答复时不重复起草\n- 处理人主动接手后只保留进度";
+    const context = buildTriageContext(db, buildTriageJob(db, getInboxChat(db, chatA)!, NOW), { now: NOW, rules });
+    expect(context.tokens.user_rules).toBeGreaterThan(500);
+    expect(context.trimmed.truncated_blocks).not.toContain("user_rules");
+    expect(context.trimmed.truncated_blocks).not.toContain("rules");
+    expect(context.blocks.rules).toContain("处理人主动接手后只保留进度");
+  });
+});
