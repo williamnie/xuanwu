@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { enqueueIssue } from "../../db/repositories/issueActions.ts";
 import { getIssue, type Issue } from "../../db/repositories/issues.ts";
+import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { updateIssue } from "../../db/repositories/issueUpdate.ts";
 import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
 import { requestIssuePiAcceptance } from "../../runner/piAcceptanceRequest.ts";
@@ -96,6 +97,20 @@ async function updateOneIssueStatus(
     return statusResult(issue, await cancelIssueWithInterrupt(db, issue.id, runtime), input.status, false);
   }
   if (input.status === "done") {
+    if (issue.status === "failed") {
+      // 用户明确表示已手动完成失败任务时，允许直接覆写为 done 并记录审计事件，不再机械拒绝。
+      const updated = db.transaction(() => {
+        const next = updateIssue(db, issue.id, { error: "", status: "done" });
+        recordIssueEvent(db, issue.id, "issue.manual_done_override.v1", {
+          actor: "user",
+          from_status: issue.status,
+          reason: input.reason,
+          status: "done"
+        });
+        return next;
+      }).immediate();
+      return statusResult(issue, updated, input.status, false);
+    }
     const pending = requestIssuePiAcceptance(db, issue.id, {
       reason: input.reason,
       source: "pi-issue-status-update"

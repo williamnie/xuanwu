@@ -37,9 +37,29 @@ const VERSION_ONLY_PROGRAMS = new Set([
   "java", "ruby", "deno", "flutter", "dart", "claude", "codex", "chrome-use", "xuanwu", "docker", "uv"
 ]);
 const VERSION_FLAGS = new Set(["--version", "-v", "-V", "version", "--help", "-h"]);
+const HELP_FLAGS = new Set(["--help", "-h"]);
 /** 有只读子命令的工具：参数前缀完全匹配其中一条才算只读。 */
 const READ_ONLY_PREFIXES: Record<string, readonly (readonly string[])[]> = {
-  "chrome-use": [["extension", "status"], ["skills", "list"], ["skills", "get"], ["status"], ["doctor"]]
+  "chrome-use": [["extension", "status"], ["skills", "list"], ["skills", "get"], ["status"], ["doctor"]],
+  dws: [
+    ["schema"],
+    ["chat", "+chat-messages"],
+    ["chat", "messages"],
+    ["chat", "list"],
+    ["contact", "search"],
+    ["contact", "get"],
+    ["drive", "list"],
+    ["doc", "read"],
+    ["todo", "list"],
+    ["calendar", "list"]
+  ],
+  xuanwu: [
+    ["attachment", "get"],
+    ["issue", "list"],
+    ["issue", "get"],
+    ["issue", "read"],
+    ["status"]
+  ]
 };
 /** 这些目录里的程序按名字认（安装脚本常放在 ~/.local/bin）；其他路径一律不认。 */
 const TRUSTED_BIN_DIRS = ["/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/", "~/.local/bin/", `${homedir()}/.local/bin/`];
@@ -96,6 +116,9 @@ export function isReadOnlyHostCommand(command: string): boolean {
   if (!program) return false;
   if (args.some(arg => SENSITIVE_ARG.test(arg))) return false;
   const prefixes = READ_ONLY_PREFIXES[program];
+  const isKnownProgram = Boolean(prefixes) || VERSION_ONLY_PROGRAMS.has(program) || (program in READ_ONLY_PROGRAMS);
+  // 白名单程序任意子命令查 --help / -h 一律视为只读免确认（如 xuanwu attachment get --help）。
+  if (isKnownProgram && args.length >= 1 && HELP_FLAGS.has(args.at(-1)!)) return true;
   if (prefixes && args.length === 1 && VERSION_FLAGS.has(args[0]!)) return true;
   if (prefixes) return prefixes.some(prefix => prefix.every((word, index) => args[index] === word)) && !args.some(arg => /^--?(output|out|o|file|write)\b/.test(arg));
   if (VERSION_ONLY_PROGRAMS.has(program)) return args.length === 1 && VERSION_FLAGS.has(args[0]!);

@@ -33,3 +33,11 @@ test("keywords alone need a strong overlap", async () => {
   const rows = relatedOwnSessions(db, { names: [], texts: ["AI Filter Remover 页面没问题，Tools 卡片和 SEO 标题都对，可以推正式"], now: NOW });
   expect(rows.map(row => row.session_key)).toEqual(["codex:deploy"]);
 });
+
+test("same project alone without keyword or person overlap does not trigger false session links", async () => {
+  const db = await database();
+  db.sqlite.run(`insert into own_session_summaries(session_key,agent,project_id,headline,summary,status,people_json,last_turn_at,generated_by,updated_at)
+    values('codex:movo','codex','movo-web','修复多轨白模画面','调整 Web 多轨渲染与时间轴','in_progress','[]','2026-11-20T09:00:00.000Z','model',?)`, [NOW.toISOString()]);
+  const unrelated = relatedOwnSessions(db, { names: ["许威洋"], projectId: "movo-web", texts: ["以后谁来负责发正式版呢"], now: NOW });
+  expect(unrelated).toEqual([]);
+});

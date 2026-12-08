@@ -11,7 +11,9 @@ export const DISPATCH_REVIEW_FAILED_EVENT = "issue.pi_dispatch_review_failed.v1"
 export const DISPATCH_REVIEW_MAX_FAILURES = 2;
 // 审查者在本进程的 agentic 周期里运行；它停了就不拦派发，避免为了少卡住反而新增卡住。
 const REVIEWER_ACTIVE_WINDOW_MS = 15 * 60_000;
-const MAX_NOTE_CHARS = 6_000;
+// 限制派发前审查注入长度，避免把简单任务的执行 prompt 撑爆。
+const MAX_NOTE_CHARS = 1_200;
+const MAX_INJECTED_NOTES = 4;
 
 export type DispatchReviewVerdict = "ready" | "hold";
 
@@ -74,9 +76,9 @@ function readReviewState(db: RunnerDatabase, issue: Issue, fingerprint: string):
   return { review, failures, enqueuedAfterHold };
 }
 
-/** 是否已允许第一次 Run：审查通过、人看过暂缓理由后重新入队、或审查连续失败（放行）。 */
+/** 是否已允许第一次 Run：审查通过、人看过暂缓理由后重新入队、轻量聊天分拣单（无上游依赖）、或审查连续失败（放行）。 */
 export function dispatchReviewSatisfied(db: RunnerDatabase, issue: Issue): boolean {
-  if (issue.attempt_count > 0 || createdByRecurringSchedule(db, issue.id)) return true;
+  if (issue.attempt_count > 0 || createdByRecurringSchedule(db, issue.id) || isLightweightInboxIssue(db, issue)) return true;
   const state = readReviewState(db, issue, dispatchReviewFingerprint(issue));
   if (state.failures >= DISPATCH_REVIEW_MAX_FAILURES) return true;
   if (!state.review) return false;
@@ -98,9 +100,8 @@ export function dispatchReviewPromptSection(db: RunnerDatabase, issue: Issue): s
   const humanNotes = review.verdict === "hold" ? humanCommentsAfter(db, issue.id, review.event_id) : [];
   if (review.notes.length === 0 && humanNotes.length === 0) return "";
   const lines = [
-    "## PI pre-dispatch review (verified against the current branch before this Run)",
-    "PI read the code before dispatch. Treat these as verified facts and PI deviation decisions; they refine, not replace, the Issue goal. If the workspace contradicts one, follow the code and report it.",
-    ...review.notes.map((note) => `- ${note}`)
+    "## PI pre-dispatch review",
+    ...review.notes.slice(0, MAX_INJECTED_NOTES).map((note) => `- ${note}`)
   ];
   if (humanNotes.length > 0) {
     lines.push("", "PI held this Issue for a human decision; the human re-enqueued it with these comments (authoritative for that decision):");
@@ -114,6 +115,16 @@ function createdByRecurringSchedule(db: RunnerDatabase, issueID: number): boolea
   return db.sqlite.query<{ found: number }, [number]>(`select 1 as found from issue_events
     where issue_id=? and type='issue.created' and json_valid(payload)
       and json_extract(payload, '$.automation_id') is not null limit 1`).get(issueID) !== null;
+}
+
+// 聊天分拣出来的单步日常任务（无上游依赖）直接开工，避免建单后干等 1–2 分钟派发前代码审查。
+function isLightweightInboxIssue(db: RunnerDatabase, issue: Issue): boolean {
+  if (!issue.source_turn_id.startsWith("inbox_chat:")) return false;
+  if ((issue.dependency_issue_ids?.length ?? 0) > 0) return false;
+  const depRow = db.sqlite.query<{ found: number }, [string]>(
+    "select 1 as found from work_relations where source_work_id=? and kind='depends_on' limit 1"
+  ).get(`xw:work:issues:${issue.id}`);
+  return depRow === null;
 }
 
 function humanCommentsAfter(db: RunnerDatabase, issueID: number, eventID: number): string[] {

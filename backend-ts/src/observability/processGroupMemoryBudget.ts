@@ -308,7 +308,20 @@ refresh(rows: ObservedProcess[], now: Date): void {
   }
 }
 
+const memoryAlertLastLogged = new WeakMap<RunnerDatabase, Map<string, number>>();
+const MEMORY_ALERT_LOG_COOLDOWN_MS = 10 * 60_000;
+
 export function writeProcessGroupMemoryAlert(database: RunnerDatabase, alert: ProcessMemoryBudgetAlert): void {
+  const key = `${alert.level}:${alert.phase}`;
+  const nowMs = Date.now();
+  let cache = memoryAlertLastLogged.get(database);
+  if (!cache) {
+    cache = new Map();
+    memoryAlertLastLogged.set(database, cache);
+  }
+  const prev = cache.get(key);
+  if (prev !== undefined && nowMs - prev < MEMORY_ALERT_LOG_COOLDOWN_MS) return;
+  cache.set(key, nowMs);
   const event = {
     event: "runner.process_group_memory_budget_exceeded",
     level: alert.level,

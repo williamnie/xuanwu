@@ -15,7 +15,43 @@ import { prepareReservedIssueRun } from "../domain/run/runPreparation.ts";
 import { insertIssueRunRecord } from "../db/repositories/issueRuns.ts";
 import { recordIssueEvent, listIssueEvents } from "../db/repositories/issueEvents.ts";
 import type { RunnerDatabase } from "../db/database.ts";
+import { codexHeldReason, codexWriterHolder } from "../providers/codex/writerLockHolder.ts";
 import { bt } from "../i18n/text.ts";
+
+export const PI_ACCEPTANCE_DESKTOP_TAKEOVER_EVENT = "issue.pi_acceptance_desktop_takeover.v1";
+const ACTIVE_WRITER_ERROR = /already has an active writer/i;
+
+/** 检测该 Provider 会话是否已被用户在桌面端/终端接管（已有更新的 desktop_hook 对话，或 Codex 写锁正被外部进程持有）。 */
+export async function desktopTakeoverReason(
+  db: RunnerDatabase,
+  providerID: string,
+  sessionId: string,
+  sinceIso?: string
+): Promise<string | null> {
+  const trimmedSession = sessionId.trim();
+  if (!trimmedSession) return null;
+  const newerDesktopTurn = sinceIso?.trim()
+    ? db.sqlite.query<{ started_at: string }, [string, string]>(
+      `select started_at from agent_turns
+       where origin='desktop_hook' and session_id=? and started_at<>'' and julianday(started_at)>julianday(?)
+       order by started_at desc limit 1`
+    ).get(trimmedSession, sinceIso)
+    : db.sqlite.query<{ started_at: string }, [string]>(
+      `select started_at from agent_turns
+       where origin='desktop_hook' and session_id=? and started_at<>''
+       order by started_at desc limit 1`
+    ).get(trimmedSession);
+  if (newerDesktopTurn) {
+    return `原会话（${trimmedSession.slice(-12)}）已在桌面端由你接管继续对话，暂停自动续跑或重试，避免冲突或重复开启新会话。`;
+  }
+  if (providerID === "codex") {
+    const holder = await codexWriterHolder(trimmedSession);
+    if (holder) {
+      return `${codexHeldReason(holder)} 已暂停自动续跑，避免撞锁或另开新会话。`;
+    }
+  }
+  return null;
+}
 
 export async function continueSameSession(
   runtime: PiAcceptanceApplicationRuntime,
@@ -45,6 +81,20 @@ export async function continueSameSession(
   }
   const project = getProject(db, issue.project_id);
   if (!project) throw new Error(`Project ${issue.project_id} not found`);
+  const takeover = await desktopTakeoverReason(db, providerID, previousRun.provider_session_id, previousRun.finished_at || previousRun.started_at);
+  if (takeover) {
+    recordIssueEvent(db, issue.id, PI_ACCEPTANCE_DESKTOP_TAKEOVER_EVENT, {
+      action: "continue_same_session",
+      card_fingerprint: card.fingerprint,
+      provider_session_id: previousRun.provider_session_id,
+      reason: takeover
+    });
+    return requestUser(runtime, card, {
+      ...decision,
+      decision: "needs_user",
+      rationale: `${takeover}（原续跑原因：${decision.rationale}）`
+    });
+  }
   const reservation = db.transaction(() => {
     assertCurrentCard(db, card);
     const created = insertIssueRunRecord(db, issue.id);
@@ -107,6 +157,13 @@ export async function continueSameSession(
       error: message,
       run_id: newRun.id
     });
+    if (ACTIVE_WRITER_ERROR.test(message)) {
+      return requestUser(runtime, card, {
+        ...decision,
+        decision: "needs_user",
+        rationale: `原会话正被桌面端或终端占用（already has an active writer），已停止自动续跑与重试，避免另开新会话。（原续跑原因：${decision.rationale}）`
+      });
+    }
     await reconcileProviderOutcome({
       bus: runtime.bus,
       database: db,
@@ -240,6 +297,22 @@ export async function retryInNewSession(
   const previousRun = listIssueRuns(db, issue.id).find((run) => run.id === card.run.id);
   const providerID = previousRun?.provider || project.provider;
   if (!isExecutorProviderId(providerID)) throw new Error(`unsupported provider for retry: ${providerID}`);
+  if (previousRun?.provider_session_id) {
+    const takeover = await desktopTakeoverReason(db, providerID, previousRun.provider_session_id, previousRun.finished_at || previousRun.started_at);
+    if (takeover) {
+      recordIssueEvent(db, issue.id, PI_ACCEPTANCE_DESKTOP_TAKEOVER_EVENT, {
+        action: "retry",
+        card_fingerprint: card.fingerprint,
+        provider_session_id: previousRun.provider_session_id,
+        reason: takeover
+      });
+      return requestUser(runtime, card, {
+        ...decision,
+        decision: "needs_user",
+        rationale: `${takeover}（原重试原因：${decision.rationale}）`
+      });
+    }
+  }
   // 远程项目的重试同样派回其节点。
   const provider = providersForProjectID(db, runtime.providers, issue.project_id)?.[providerID];
   if (!provider?.capabilities.includes("issue_execution")) {

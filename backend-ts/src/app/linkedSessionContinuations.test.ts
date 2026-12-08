@@ -5,8 +5,10 @@ import { createContextBundle } from "../db/repositories/contextBundles.ts";
 import { createAttentionInboxItem, createIntakeRun } from "../db/repositories/intakeRuns.ts";
 import { projectAppFeed } from "./feedProjection.ts";
 import { markAgentSessionSeen } from "./externalAgentSessions.ts";
+import { flushAppPush } from "./appPush.ts";
+import { saveSessionNotifyMode } from "./sessionNotifyMode.ts";
 import { applyContinuationUpdate } from "./sessionContinuationStore.ts";
-import { homeAgentSessionCards, linkedContinuationCards, OWN_SESSION_LINK_MESSAGE_PREFIX } from "./linkedSessionContinuations.ts";
+import { homeAgentSessionCards, LINKED_CONTINUATION_INTENT, linkedContinuationCards, OWN_SESSION_LINK_MESSAGE_PREFIX } from "./linkedSessionContinuations.ts";
 
 // 全部为构造数据。
 const database = useTestDatabase("linked-session-continuations-");
@@ -77,4 +79,26 @@ test("之后从手机或电脑接着聊，就回到桌面会话卡的规则", as
   db.sqlite.run(`insert into external_agent_messages(id,session_key,client_message_id,device_id,cwd,text,status,created_at,updated_at)
     values(?,?,?,?,?,?,?,?,?)`, [crypto.randomUUID(), KEY, "app-1", "session-hook:local:test", "/repo/web", "再看看", "running", at(3).toISOString(), at(3).toISOString()]);
   expect(linkedContinuationCards(db, at(4))).toEqual([]);
+});
+
+test("玄武转入的续聊跑完后即使关闭普通桌面会话推送，仍会推送提醒", async () => {
+  const db = await database();
+  saveSessionNotifyMode(db, "off");
+  db.sqlite.run("insert into app_devices(id,name,token_hash,scope,push_token,created_at) values('dev-1','phone','h','app','fcm-token',?)", [T0.toISOString()]);
+  const message = seed(db);
+  const pushed: Array<{ cardId: string; headline?: string; question?: boolean }> = [];
+  const sender = {
+    send: async (_token: string, cardId: string, _count: number, _group: string, _body?: string, notice?: { headline: string; question: boolean }) => {
+      pushed.push({ cardId, headline: notice?.headline, question: notice?.question });
+      return "OK" as const;
+    }
+  };
+  applyContinuationUpdate(db, { message_id: message, status: "running", turn_id: "t1" }, at(0));
+  await flushAppPush(db, sender, at(1));
+  expect(pushed).toEqual([]);
+
+  applyContinuationUpdate(db, { message_id: message, status: "completed", text: "复查了 MR !246，两个 P1 都修好了。", turn_id: "t1" }, at(4));
+  expect(feedCard(db, at(4))).toMatchObject({ card: { kind: "delivered", intent: LINKED_CONTINUATION_INTENT } });
+  await flushAppPush(db, sender, at(4));
+  expect(pushed).toEqual([{ cardId: `agent_session:${KEY}`, headline: "复查修复后的 MR", question: false }]);
 });

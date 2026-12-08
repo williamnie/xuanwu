@@ -29,6 +29,7 @@ import { prepareReservedIssueRun } from "../domain/run/runPreparation.ts";
 import { reconcileProviderOutcome } from "./providerOutcome.ts";
 import { logIssueRunError } from "../observability/issueRunDiagnostics.ts";
 import { issuePromptImages } from "./issuePromptImages.ts";
+import { stageCachedIssueAttachmentsToWorkspace } from "../pi/inbox/attachmentPrefetch.ts";
 import { runIssueWithProvider } from "./providerRuntime.ts";
 import { reserveNextIssue, peekNextReadyIssue, peekNextTodoIssue } from "../db/repositories/issueQueue.ts";
 
@@ -366,6 +367,10 @@ async function runReservedIssue(
     const selection = resolveExecutorSelection(input.database, project, issue);
     const provider = selectedProvider(project, selection, input.providers);
     providerID = provider.id;
+    // 开工前将中心已缓存的勾选附件直接落盘到工作区 .xuanwu/attachments/，避免 agent 因 CLI 鉴权或版本问题拿不到图。
+    if (input.database.stateDir) {
+      try { stageCachedIssueAttachmentsToWorkspace(input.database, input.database.stateDir, issue.description, project.cwd); } catch { /* 不挡开工 */ }
+    }
     const prompt = buildIssuePrompt(project, issue, input.database);
     const serviceTier = resolveServiceTier(issue, selection, project);
     const providerInput = {

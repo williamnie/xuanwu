@@ -1,11 +1,12 @@
 import { createSign } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { agentSessionHeadline, agentSessionProject } from "./agentSessionSummary.ts";
+import type { ExternalAgent } from "./sessionContinuationTypes.ts";
 import { bt } from "../i18n/text.ts";
 
 export type PushResult = "OK" | "UNREGISTERED" | "INVALID_ARGUMENT" | "UNAVAILABLE" | "AUTH_ERROR" | "UNKNOWN";
 /** Explicit privacy exception: only the user's redacted session title, never an assistant reply. */
-export type SessionPushNotice = { agent: "claude" | "codex"; project: string; headline: string; question: boolean };
+export type SessionPushNotice = { agent: ExternalAgent; project: string; headline: string; question: boolean };
 export function pushMessage(token: string, cardId: string, count: number, group: string, body?: string, session?: SessionPushNotice) {
   const notice = cardId.startsWith("agent_session:") ? session : undefined;
   const project = notice ? agentSessionProject(notice.project) : "";

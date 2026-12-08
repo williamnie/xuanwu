@@ -5,8 +5,59 @@ import { dirname, join } from "node:path";
 
 const MARKER = "xuanwu-session-hook";
 const EVENTS = { claude: ["UserPromptSubmit", "Stop", "SessionEnd"], codex: ["UserPromptSubmit", "Stop"] };
+const AGY_EVENTS = ["PreInvocation", "Stop"];
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 const own = hook => typeof hook?.command === "string" && hook.command.trimEnd().endsWith(`# ${MARKER}`);
+
+function piExtensionSource(node, hook) {
+  return [
+    `// Installed by xuanwu (${MARKER}). Reports standalone Pi TUI sessions to Xuanwu.`,
+    `import { spawn } from "node:child_process";`,
+    `const NODE = ${JSON.stringify(node)};`,
+    `const HOOK = ${JSON.stringify(hook)};`,
+    `function emit(payload: Record<string, unknown>) {`,
+    `  if (process.env.XUANWU_MANAGED_EXECUTION === "1") return;`,
+    `  try {`,
+    `    const child = spawn(NODE, [HOOK, "pi-coding-agent"], { stdio: ["pipe", "ignore", "ignore"], detached: true });`,
+    `    child.stdin?.end(JSON.stringify(payload));`,
+    `    child.unref();`,
+    `  } catch {}`,
+    `}`,
+    `function extractAssistant(messages: unknown): string {`,
+    `  if (!Array.isArray(messages)) return "";`,
+    `  for (let i = messages.length - 1; i >= 0; i--) {`,
+    `    const msg = messages[i] as { role?: string; content?: unknown } | null;`,
+    `    if (msg?.role !== "assistant") continue;`,
+    `    if (typeof msg.content === "string" && msg.content.trim()) return msg.content.trim();`,
+    `    if (Array.isArray(msg.content)) {`,
+    `      const text = msg.content.filter((c: any) => c?.type === "text" && typeof c.text === "string").map((c: any) => c.text).join("\\n").trim();`,
+    `      if (text) return text;`,
+    `    }`,
+    `  }`,
+    `  return "";`,
+    `}`,
+    `export default function xuanwuSessionHookExtension(pi: any) {`,
+    `  const common = (ctx: any) => ({`,
+    `    session_id: String(ctx?.sessionManager?.getSessionId?.() ?? ""),`,
+    `    cwd: typeof ctx?.cwd === "string" ? ctx.cwd : process.cwd(),`,
+    `    session_title: typeof pi?.getSessionName === "function" ? String(pi.getSessionName() ?? "") : ""`,
+    `  });`,
+    `  pi.on("before_agent_start", (event: any, ctx: any) => {`,
+    `    if (ctx?.mode !== "tui") return;`,
+    `    emit({ hook_event_name: "UserPromptSubmit", ...common(ctx), prompt: String(event?.prompt ?? "") });`,
+    `  });`,
+    `  pi.on("agent_end", (event: any, ctx: any) => {`,
+    `    if (ctx?.mode !== "tui") return;`,
+    `    emit({ hook_event_name: "Stop", ...common(ctx), last_assistant_message: extractAssistant(event?.messages) });`,
+    `  });`,
+    `  pi.on("session_shutdown", (_event: any, ctx: any) => {`,
+    `    if (ctx?.mode !== "tui") return;`,
+    `    emit({ hook_event_name: "SessionEnd", ...common(ctx) });`,
+    `  });`,
+    `}`,
+    ""
+  ].join("\n");
+}
 
 function read(path) {
   try { return readFileSync(path, "utf8"); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
@@ -50,10 +101,26 @@ function strip(value) {
 function layout(home) {
   const dir = join(home, ".xuanwu", "agent-hooks");
   return { dir, hook: join(dir, "session-hook.mjs"), config: join(dir, "config.json"),
-    paths: { claude: join(home, ".claude", "settings.json"), codex: join(home, ".codex", "hooks.json") } };
+    paths: {
+      claude: join(home, ".claude", "settings.json"),
+      codex: join(home, ".codex", "hooks.json"),
+      antigravity: join(home, ".gemini", "config", "hooks.json"),
+      "pi-coding-agent": join(home, ".pi", "agent", "extensions", `${MARKER}.ts`)
+    } };
 }
 function targets(paths) {
-  return existsSync(dirname(paths.codex)) ? ["claude", "codex"] : ["claude"];
+  const list = ["claude"];
+  if (existsSync(dirname(paths.codex))) list.push("codex");
+  if (existsSync(dirname(paths.antigravity))) list.push("antigravity");
+  if (existsSync(dirname(dirname(paths["pi-coding-agent"])))) list.push("pi-coding-agent");
+  return list;
+}
+function agySettings(path) {
+  try {
+    const value = JSON.parse(read(path) ?? "{}");
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
+    return value;
+  } catch { throw new Error(`无法读取 ${path}；请先检查权限和 JSON 格式`); }
 }
 const command = (node, hook, agent) => `${quote(node)} ${quote(hook)} ${agent} # ${MARKER}`;
 function config(path) {
@@ -65,6 +132,14 @@ export function inspectHooks({ home, node, hub, source }) {
   const cfg = config(file);
   const agents = targets(paths);
   const complete = agents.every(agent => {
+    if (agent === "antigravity") {
+      const spec = agySettings(paths.antigravity)[MARKER];
+      return Boolean(spec && typeof spec === "object" && AGY_EVENTS.every(event =>
+        Array.isArray(spec[event]) && spec[event].some(h => h?.type === "command" && h?.command === command(node, hook, "antigravity"))));
+    }
+    if (agent === "pi-coding-agent") {
+      return read(paths["pi-coding-agent"]) === piExtensionSource(node, hook);
+    }
     const groups = settings(paths[agent]).hooks ?? {};
     return EVENTS[agent].every(event => groups[event]?.some(group =>
       !group.matcher && group.hooks?.some(h => h.type === "command" && h.command === command(node, hook, agent))));
@@ -83,22 +158,41 @@ export function installHooks({ home, node, hub, token, source }) {
     throw new Error("还有会话等待上报到旧 hub，请先恢复旧连接并完成上报");
   }
   if (!effective) throw new Error("缺少会话上报令牌");
-  // 两份配置均解析成功后才开始写。失败可重试；令牌最后切换。
-  const plans = targets(paths).map(agent => {
+  // 所有配置均解析成功后才开始写。失败可重试；令牌最后切换。
+  const jsonPlans = [];
+  let writePiExtension = false;
+  for (const agent of targets(paths)) {
+    if (agent === "antigravity") {
+      const value = agySettings(paths.antigravity);
+      value[MARKER] = Object.fromEntries(AGY_EVENTS.map(event => [event, [{ type: "command", command: command(node, hook, "antigravity"), timeout: 5 }]]));
+      jsonPlans.push([paths.antigravity, value]);
+      continue;
+    }
+    if (agent === "pi-coding-agent") {
+      writePiExtension = true;
+      continue;
+    }
     const value = strip(settings(paths[agent]));
     value.hooks ??= {};
     for (const event of EVENTS[agent]) {
       (value.hooks[event] ??= []).push({ hooks: [{ type: "command", command: command(node, hook, agent), timeout: 5 }] });
     }
-    return [paths[agent], value];
-  });
+    jsonPlans.push([paths[agent], value]);
+  }
   atomicWrite(hook, source, 0o600);
-  for (const [path, value] of plans) saveSettings(path, value);
+  for (const [path, value] of jsonPlans) saveSettings(path, value);
+  if (writePiExtension) atomicWrite(paths["pi-coding-agent"], piExtensionSource(node, hook), 0o600);
   atomicWrite(file, JSON.stringify({ hub, token: effective }, null, 2) + "\n", 0o600);
 }
 
 export function uninstallHooks(home) {
   const { dir, paths } = layout(home);
-  for (const path of Object.values(paths)) if (existsSync(path)) saveSettings(path, strip(settings(path)));
+  for (const agent of ["claude", "codex"]) if (existsSync(paths[agent])) saveSettings(paths[agent], strip(settings(paths[agent])));
+  if (existsSync(paths.antigravity)) {
+    const value = agySettings(paths.antigravity);
+    delete value[MARKER];
+    saveSettings(paths.antigravity, value);
+  }
+  if (existsSync(paths["pi-coding-agent"])) rmSync(paths["pi-coding-agent"], { force: true });
   rmSync(dir, { recursive: true, force: true });
 }

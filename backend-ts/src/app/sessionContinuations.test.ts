@@ -192,3 +192,36 @@ test("a session held open on the computer is not sent: the text and who holds it
   expect(sends).toBe(0);
   expect(await service.capability(key)).toMatchObject({ can_reply: false, held_by: "terminal" });
 });
+
+test("pi-coding-agent and antigravity sessions can be inspected and continued via native sendSessionMessage", async () => {
+  const cwd = await realpath(await directory());
+  for (const agent of ["pi-coding-agent", "antigravity"] as const) {
+    const id = crypto.randomUUID();
+    const sent: string[] = [];
+    const updates: ContinuationUpdate[] = [];
+    const executor = new NativeSessionContinuationExecutor({
+      stateDir: join(cwd, `state-${agent}`),
+      resolveAllowedPath: async path => path,
+      providers: () => ({
+        [agent]: {
+          id: agent as any,
+          capabilities: ["sessions", "resume_session"],
+          runtimeStatus: () => ({ ready: true } as any),
+          readSession: async () => ({ cwd, isRunning: false }),
+          sendSessionMessage: async (input: any) => {
+            sent.push(input.prompt);
+            input.onEvent?.({ provider: agent, type: "text", text: `${agent} 复核完成`, session: { provider: agent, sessionId: id, turnId: "t-1" } });
+            input.onEvent?.({ provider: agent, type: "done", session: { provider: agent, sessionId: id, turnId: "t-1" } });
+            return { provider: agent, provider_session_id: id, sessionId: id, turn_id: "t-1" };
+          }
+        } as any
+      })
+    });
+    expect(await executor.inspect({ agent, session_id: id, cwd })).toMatchObject({ can_reply: true, busy: false, delivery: "resume" });
+    const result = await executor.send({ agent, session_id: id, cwd, message_id: crypto.randomUUID(), text: "继续排查" }, update => updates.push(update));
+    expect(sent).toEqual(["继续排查"]);
+    expect(result).toMatchObject({ status: "completed", text: `${agent} 复核完成` });
+    expect(updates.map(u => u.status)).toContain("running");
+    expect(updates.at(-1)).toMatchObject({ status: "completed", text: `${agent} 复核完成` });
+  }
+});

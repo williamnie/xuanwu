@@ -10,6 +10,8 @@ import type { AppPushTestResult } from "./appPushContract.ts";
 import { appIsOnline, appOfflineGraceUntil, subscribeAppPresence } from "./appPresence.ts";
 import { FcmClient, type PushResult, type PushHealth, type SessionPushNotice } from "./fcm.ts";
 import { agentSessionPromptTitle } from "./externalAgentSessions.ts";
+import { LINKED_CONTINUATION_INTENT } from "./linkedSessionContinuations.ts";
+import { EXTERNAL_AGENTS, type ExternalAgent } from "./sessionContinuationTypes.ts";
 import { sessionNotifyMode, type SessionNotifyMode } from "./sessionNotifyMode.ts";
 import { appContactCardTarget, isAppContactMessage, isUrgentAppContactMessage } from "../pi/contact/appContactDelivery.ts";
 import { bt } from "../i18n/text.ts";
@@ -33,18 +35,28 @@ export function pushOrigin(db: RunnerDatabase, card: AppCard) {
   });
   return { group, urgent };
 }
-/** 会话提醒只推「在问你（decide）」，普通跑完不再推送；选「不推送」时连同在问你也静默。 */
-const pushes = (card: AppCard, mode: SessionNotifyMode) =>
-  card.subject_ref.type === "agent_session"
-    ? mode !== "off" && card.kind === "decide"
-    : card.kind === "decide" && card.subject_ref.type !== "skill_candidate";
+/**
+ * 普通桌面会话只推「在问你（decide）」，选「不推送」时静默；
+ * 玄武主动转入的续聊（linked_continuation）跑完 / 提问 / 失败都需要回流通知，不受桌面会话静默开关影响。
+ */
+const isLinkedContinuationCard = (card: AppCard | undefined) =>
+  card?.subject_ref.type === "agent_session" && card.intent === LINKED_CONTINUATION_INTENT;
+
+const pushes = (card: AppCard, mode: SessionNotifyMode) => {
+  if (card.subject_ref.type === "agent_session") {
+    if (isLinkedContinuationCard(card)) return card.kind === "decide" || card.kind === "delivered";
+    return mode !== "off" && card.kind === "decide";
+  }
+  return card.kind === "decide" && card.subject_ref.type !== "skill_candidate";
+};
 /** Session title only: never pass body/source (reply, branch, machine) to FCM. */
 function pushText(db: RunnerDatabase, card: AppCard): SessionPushNotice | undefined {
   if (card.subject_ref.type !== "agent_session") return;
-  const agent = card.subject_ref.id.split(":")[0];
-  if (agent !== "codex" && agent !== "claude") return;
+  const agent = card.subject_ref.id.split(":")[0] as ExternalAgent;
+  if (!EXTERNAL_AGENTS.includes(agent)) return;
   const project = card.facts?.find(fact => fact.key === "project" || fact.label === "项目")?.value ?? "";
-  return { agent, project, headline: agentSessionPromptTitle(db, card.subject_ref.id), question: card.kind === "decide" };
+  const headline = isLinkedContinuationCard(card) && card.headline ? card.headline : agentSessionPromptTitle(db, card.subject_ref.id);
+  return { agent, project, headline, question: card.kind === "decide" };
 }
 type StoredCard = Pending & { kind: string; revision: string; pending: number };
 /** 同一张非紧急卡在冷却窗口内已成功推送过时，不因 running→decide 反复重弹推送。 */
@@ -58,11 +70,30 @@ function recentlyPushedCard(db: RunnerDatabase, cardId: string, now: Date): bool
 }
 
 /** Reconcile only changed rows; cache refreshes with identical cards need no write transaction. */
+const REPLY_DRAFT_PUSH_DELAY_MS = 15 * 60_000;
+
+function replyDraftStillInQuietDelay(db: RunnerDatabase, card: AppCard, now: Date): boolean {
+  const decision = card.subject_ref.type === "inbox_decision"
+    ? getInboxDecision(db, Number(card.subject_ref.id))
+    : card.subject_ref.type === "action_proposal"
+      ? getInboxDecisionByProposal(db, card.subject_ref.id)
+      : null;
+  if (!decision || decision.conclusion !== "reply_draft") return false;
+  const createdMs = Date.parse(decision.created_at);
+  return Number.isFinite(createdMs) && now.getTime() - createdMs < REPLY_DRAFT_PUSH_DELAY_MS;
+}
+
 function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedPage, now = new Date()): void {
   const stored = db.sqlite.query<StoredCard, []>("select id,kind,revision,pending,group_key,urgent from app_push_cards").all();
   const byId = new Map(stored.map(row => [row.id, row]));
   const mode = sessionNotifyMode(db);
-  const candidates = cards.map(card => ({ id: card.id, kind: card.kind as string, revision: card.updated_at, push: pushes(card, mode), origin: pushOrigin(db, card) }));
+  const candidates = cards.map(card => ({
+    id: card.id,
+    kind: card.kind as string,
+    revision: card.updated_at,
+    push: pushes(card, mode) && !replyDraftStillInQuietDelay(db, card, now),
+    origin: pushOrigin(db, card)
+  }));
   for (const item of page.items) {
     if (item.type !== "brief" || !db.sqlite.query("select 1 from pi_briefs where id=? and delivery_status='app_delivered' and read_at=''").get(item.brief_id)) continue;
     candidates.push({ id: item.id, kind: "brief", revision: item.at, push: true, origin: { group: "briefs", urgent: false } });
@@ -107,17 +138,21 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
   if (!pending.length) return;
   const cards = updatedCards ?? page.items.flatMap(item => item.type === "card" ? [item.card] : []);
   if (appIsOnline(db, now.getTime())) return;
-  // 「立即」提醒的会话卡不等刚离开 App 的宽限期；其它卡仍等。
+  // 「立即」提醒的会话卡和玄武主动转入的续聊卡不等刚离开 App 的宽限期；其它卡仍等。
   const graceUntil = () => appOfflineGraceUntil(db, currentTime());
   const skipsGrace = sessionNotifyMode(db) === "immediate";
   const isSession = (id: string) => cards.find(card => card.id === id)?.subject_ref.type === "agent_session";
+  const bypassesGrace = (id: string) => {
+    const card = cards.find(item => item.id === id);
+    return isLinkedContinuationCard(card) || (skipsGrace && card?.subject_ref.type === "agent_session");
+  };
   const inGrace = graceUntil() > currentTime();
-  if (inGrace && !(skipsGrace && pending.some(row => isSession(row.id)))) return;
+  if (inGrace && !pending.some(row => bypassesGrace(row.id))) return;
   const schedule = readUserSchedule(db);
   const quiet = schedule.off_duty.hold_notices && !isOnDuty(schedule, now);
   const groups = new Map<string, Pending[]>();
   for (const row of pending) {
-    if (inGrace && !(skipsGrace && isSession(row.id))) continue;
+    if (inGrace && !bypassesGrace(row.id)) continue;
     if (quiet && !row.urgent && !isSession(row.id)) continue;
     groups.set(row.group_key, [...groups.get(row.group_key) ?? [], row]);
   }
@@ -132,7 +167,7 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
     let attempted = false;
     for (const device of devices) {
       // Foregrounding, revocation and an already handled card win over queued work.
-      if (appIsOnline(db, currentTime()) || (graceUntil() > currentTime() && !(skipsGrace && rows.every(row => isSession(row.id)))) || !db.sqlite.query("select 1 from app_devices where id=? and push_token=? and revoked_at=''").get(device.id, device.push_token)) continue;
+      if (appIsOnline(db, currentTime()) || (graceUntil() > currentTime() && !rows.every(row => bypassesGrace(row.id))) || !db.sqlite.query("select 1 from app_devices where id=? and push_token=? and revoked_at=''").get(device.id, device.push_token)) continue;
       const activeRows = rows.filter(row => db.sqlite.query("select 1 from app_push_cards where id=? and pending=1").get(row.id));
       if (!activeRows.length) continue;
       if (activeRows.every(row => db.sqlite.query("select 1 from app_push_deliveries where card_id=? and device_id=?").get(row.id, device.id))) continue;

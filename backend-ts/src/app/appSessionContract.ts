@@ -1,5 +1,6 @@
-/** app.v1 里桌面会话（Claude / Codex）的只读视图与续聊消息（ADR 2.11），由 appContract.ts 汇总导出。 */
+/** app.v1 里桌面会话（Claude / Codex / Pi / Antigravity）的只读视图与续聊消息（ADR 2.11），由 appContract.ts 汇总导出。 */
 import { Type, type Static } from "@sinclair/typebox";
+import { EXTERNAL_AGENTS } from "./sessionContinuationTypes.ts";
 
 const literals = <const T extends readonly string[]>(values: T) => Type.Union(values.map((value) => Type.Literal(value)));
 const text = Type.String({ minLength: 1 });
@@ -20,7 +21,7 @@ export const AppSessionSaySchema = Type.Object({
 export const AppAgentSessionSchema = Type.Object({
   contract: Type.Literal("app.agent_session.v1"),
   id: text,
-  agent: literals(["claude", "codex"] as const),
+  agent: literals(EXTERNAL_AGENTS),
   /** 工作目录最后一段。 */
   project: Type.String(),
   branch: Type.String(),
@@ -50,7 +51,7 @@ export type AppAgentSession = Static<typeof AppAgentSessionSchema>;
 /** `GET /api/app/agent-sessions` 列表项：独立会话页按需拉取，不依赖主信息流。 */
 export const AppAgentSessionSummarySchema = Type.Object({
   id: text,
-  agent: literals(["claude", "codex"] as const),
+  agent: literals(EXTERNAL_AGENTS),
   project: Type.String(),
   branch: Type.String(),
   machine: Type.String(),

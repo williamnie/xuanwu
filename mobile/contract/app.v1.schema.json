@@ -1575,6 +1575,14 @@
             {
               "const": "codex",
               "type": "string"
+            },
+            {
+              "const": "pi-coding-agent",
+              "type": "string"
+            },
+            {
+              "const": "antigravity",
+              "type": "string"
             }
           ]
         },
@@ -1790,6 +1798,14 @@
                   },
                   {
                     "const": "codex",
+                    "type": "string"
+                  },
+                  {
+                    "const": "pi-coding-agent",
+                    "type": "string"
+                  },
+                  {
+                    "const": "antigravity",
                     "type": "string"
                   }
                 ]

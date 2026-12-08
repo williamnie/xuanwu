@@ -15,6 +15,7 @@ const DIR = process.env.XUANWU_AGENT_HOOK_DIR || join(homedir(), ".xuanwu", "age
 const SPOOL = join(DIR, "spool.jsonl");
 const MAX_AGE_MS = 24 * 3600_000;
 const MAX_TEXT = 200_000;
+const AGENTS = new Set(["claude", "codex", "pi-coding-agent", "antigravity"]);
 
 function config() {
   try {
@@ -53,6 +54,10 @@ function lastReplyFromTranscript(path) {
       if (row.type === "response_item" && p?.type === "message" && p.role === "assistant" && Array.isArray(p.content)) {
         const out = p.content.map(c => c.text ?? "").join("\n").trim();
         if (out) return out;
+      }
+      // antigravity: {type:"PLANNER_RESPONSE", content:"..."}
+      if (row.type === "PLANNER_RESPONSE" && typeof row.content === "string" && row.content.trim()) {
+        return row.content.trim();
       }
     }
   } catch { /* unreadable transcript */ }
@@ -94,13 +99,16 @@ function sessionTitle(agent, input, sessionId) {
 }
 
 function toReport(agent, input) {
-  const name = input.hook_event_name;
-  const event = name === "UserPromptSubmit" ? "prompt" : name === "Stop" ? "stop" : name === "SessionEnd" ? "end" : null;
-  const sessionId = String(input.session_id ?? input.thread_id ?? "");
+  const name = input.hook_event_name ?? input.hookEventName;
+  const event = name === "UserPromptSubmit" || name === "PreInvocation" ? "prompt" : name === "Stop" ? "stop" : name === "SessionEnd" ? "end" : null;
+  const sessionId = String(input.session_id ?? input.thread_id ?? input.conversationId ?? "");
   if (!event || !/^[A-Za-z0-9._:-]{1,200}$/.test(sessionId)) return null;
+  if (agent === "antigravity" && event === "stop" && input.continuationActive === true) return null;
   const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
-  const text = event === "prompt" ? String(input.prompt ?? "")
-    : event === "stop" ? String(input.last_assistant_message ?? "") || lastReplyFromTranscript(input.transcript_path) : undefined;
+  const transcriptPath = input.transcript_path ?? input.transcriptPath;
+  const text = event === "prompt" ? String(input.prompt ?? input.lastUserInput ?? "")
+    : event === "stop" ? String(input.last_assistant_message ?? "") || lastReplyFromTranscript(transcriptPath) : undefined;
+  if (agent === "antigravity" && event === "prompt" && !text.trim()) return null;
   const title = sessionTitle(agent, input, sessionId).trim().slice(0, 500);
   return {
     ...(title ? { session_title: title } : {}),
@@ -112,19 +120,29 @@ function toReport(agent, input) {
 }
 
 function hookEntry(agent) {
-  if (process.env.XUANWU_MANAGED_EXECUTION === "1") return; // 玄武's own runs already have a run view.
-  if (!config()) return;
-  let input; try { input = JSON.parse(readStdin() || "{}"); } catch { return; }
+  const finish = () => { if (agent === "antigravity") process.stdout.write("{}\n"); };
+  if (process.env.XUANWU_MANAGED_EXECUTION === "1") return finish(); // 玄武's own runs already have a run view.
+  if (!config()) return finish();
+  let input; try { input = JSON.parse(readStdin() || "{}"); } catch { return finish(); }
   const report = toReport(agent, input);
-  if (!report) return;
+  if (!report) return finish();
   mkdirSync(DIR, { recursive: true, mode: 0o700 });
+  const stateFile = join(DIR, `state-${agent}-${report.session_id}.json`);
+  let previous = {};
+  try { previous = JSON.parse(readFileSync(stateFile, "utf8")); } catch {}
+  // Antigravity PreInvocation 在一轮多工具调用中会重复触发，同一用户输入在 Stop 前只报一次 prompt。
+  if (agent === "antigravity" && report.event === "prompt" && previous.last_prompt === report.text && !previous.stopped_since_prompt) {
+    return finish();
+  }
   // Local Stop evidence for safe herdr continuation; contains no prompt or reply.
   try { if (report.event === "prompt" || report.event === "stop") {
-    const stateFile = join(DIR, `state-${agent}-${report.session_id}.json`);
-    let previous = {};
-    try { previous = JSON.parse(readFileSync(stateFile, "utf8")); } catch {}
-    const state = { ...previous, session_id: report.session_id, cwd: report.cwd,
-      [report.event === "prompt" ? "prompt_at" : "stop_at"]: report.at };
+    const state = {
+      ...previous, session_id: report.session_id, cwd: report.cwd,
+      [report.event === "prompt" ? "prompt_at" : "stop_at"]: report.at,
+      ...(agent === "antigravity"
+        ? (report.event === "prompt" ? { last_prompt: report.text, stopped_since_prompt: false } : { stopped_since_prompt: true })
+        : {})
+    };
     const pending = `${stateFile}.${process.pid}.tmp`;
     // Keep the hook entry synchronous and short, like the report spool write.
     writeFileSync(pending, JSON.stringify(state), { mode: 0o600 });
@@ -133,6 +151,7 @@ function hookEntry(agent) {
   appendFileSync(SPOOL, `${JSON.stringify(report)}\n`, { mode: 0o600 });
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--flush"], { detached: true, stdio: "ignore" });
   child.unref();
+  finish();
 }
 
 function parseLines(text) {
@@ -178,6 +197,6 @@ async function flush() {
 const arg = process.argv[2];
 try {
   if (arg === "--flush") await flush();
-  else if (arg === "claude" || arg === "codex") hookEntry(arg);
+  else if (AGENTS.has(arg)) hookEntry(arg);
 } catch { /* never surface errors to the agent */ }
 process.exit(0);

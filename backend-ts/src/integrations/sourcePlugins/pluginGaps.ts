@@ -47,10 +47,22 @@ export function parseGaps(value: unknown[]): PluginGap[] {
   return gaps;
 }
 
-/** 开一个断档；已有未闭合的区间时不动（断开时间以最早那次为准）。 */
+/** 开一个断档；已有未闭合的区间时不动（断开时间以最早那次为准）。同时自动淘汰超过 7 天的已放弃历史断档。 */
 export function openGap(gaps: PluginGap[], at: string): PluginGap[] {
-  if (gaps.some((gap) => gap.end === "")) return gaps;
-  return [...gaps, { start: at, end: "" }].slice(-MAX_GAPS);
+  const pruned = pruneStaleAbandonedGaps(gaps, Date.parse(at));
+  if (pruned.some((gap) => gap.end === "")) return pruned;
+  return [...pruned, { start: at, end: "" }].slice(-MAX_GAPS);
+}
+
+/** 清理超过回看期（默认 7 天）的 abandoned 历史断档，避免陈年无权限群断档无限堆积并反复在早报刷告警。 */
+export function pruneStaleAbandonedGaps(gaps: PluginGap[], nowMs = Date.now(), maxAgeMs = CATCH_UP_LOOKBACK_MS): PluginGap[] {
+  if (!Number.isFinite(nowMs)) return gaps;
+  const cutoff = nowMs - maxAgeMs;
+  return gaps.filter((gap) => {
+    if (!gap.abandoned) return true;
+    const endMs = Date.parse(gap.end || gap.start);
+    return !Number.isFinite(endMs) || endMs >= cutoff;
+  });
 }
 
 /** 闭合未闭合的断档；返回是否有区间被闭合。 */
@@ -161,13 +173,14 @@ export async function catchUpGaps(input: {
 export function applyGapOutcomes(current: PluginGap[], outcomes: GapOutcome[], maxAttempts = CATCH_UP_MAX_ATTEMPTS): PluginGap[] {
   const key = (gap: PluginGap) => `${gap.start}|${gap.end}`;
   const byKey = new Map(outcomes.map((outcome) => [key(outcome.gap), outcome.error]));
-  return current.flatMap((gap) => {
+  const updated = current.flatMap((gap) => {
     const error = byKey.get(key(gap));
     if (error === undefined) return [gap];
     if (error === "") return [];
     const attempts = (gap.attempts ?? 0) + 1;
     return [{ ...gap, attempts, error: error.slice(0, 500), ...(attempts >= maxAttempts ? { abandoned: true } : {}) }];
   });
+  return pruneStaleAbandonedGaps(updated);
 }
 
 function objectOrNull(text: string): Record<string, unknown> | null {

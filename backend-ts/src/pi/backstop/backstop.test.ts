@@ -67,7 +67,12 @@ test("stays quiet when the user replied, is working on it, is off duty, or it is
   expect(remindUntouchedMatters(old, NOW)).toBe(0);
 });
 
-test("reminds right away when they ask again", async () => {
+test("reminds right away when they ask again after cooldown, not within 15 minutes", async () => {
+  const tooEarly = await setup();
+  proposal(tooEarly, 4);
+  tooEarly.sqlite.run("insert into inbox_decisions (triage_run_id, inbox_chat_id, conclusion, reason, event_ids_json, created_at) values (2, 1, 'ignore', 'self_handled', '[]', ?)", [ago(1)]);
+  expect(remindUntouchedMatters(tooEarly, NOW)).toBe(0);
+
   const db = await setup();
   proposal(db, 20);
   db.sqlite.run("insert into inbox_decisions (triage_run_id, inbox_chat_id, conclusion, reason, event_ids_json, created_at) values (2, 1, 'ignore', 'self_handled', '[]', ?)", [ago(5)]);

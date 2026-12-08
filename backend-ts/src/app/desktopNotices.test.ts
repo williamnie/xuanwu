@@ -64,6 +64,10 @@ test("会话在问你要弹并直达会话，跑完了不弹；处理后再次�
   saveSessionNotifyMode(f.db, "off");
   await f.notices.handle(page(session("codex:3")));
   expect(f.shown).toHaveLength(2);
+  // 玄武主动转入的续聊不受桌面会话静默开关影响，跑完也弹通知。
+  await f.notices.handle(page(session("codex:4", { kind: "delivered", intent: "linked_continuation", label: "codex · 跑完了", headline: "复核 !280", body: "复核完了，还有一个 P2。" })));
+  expect(f.shown).toHaveLength(3);
+  expect(f.shown[2]).toEqual({ title: "codex · 跑完了", body: "复核 !280\n复核完了，还有一个 P2。", path: "/#/runs?externalSessionId=codex%3A4", action: "打开" });
 });
 
 test("同时冒出几件合成一条；待办写成新记了一条待办", async () => {

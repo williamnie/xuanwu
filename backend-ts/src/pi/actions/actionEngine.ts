@@ -55,13 +55,85 @@ export type PiActionContext = {
 
 type SafeActionInput = PiActionRequest & { execute: () => unknown; resultForAudit?: (result: unknown) => unknown };
 
+const LIGHTWEIGHT_READ_ACTIONS = new Set([
+  "repo.read_excerpt",
+  "repo.search",
+  "repo.tree",
+  "sdk.read",
+  "sdk.grep",
+  "sdk.find",
+  "sdk.ls"
+]);
+
 export function executeSafePiAction(db: RunnerDatabase, context: PiActionContext, input: SafeActionInput) {
+  if (LIGHTWEIGHT_READ_ACTIONS.has(input.actionType)) {
+    return executeLightweightReadAction(db, context, input);
+  }
   const gated = createGatedPiAction(db, context, input);
   if ("result" in gated) return gated.result;
   if (gated.decision.decision !== "execute" || gated.action.status !== "approved") {
     return actionResultFromRecord(gated.action);
   }
   return executePiActionWithAudit(db, context, gated.action, input.execute, input.resultForAudit);
+}
+
+/** 高频纯只读代码浏览工具：门禁通过时直接执行并单次落库，将 8 次 SQLite 写事务降为 1 次，缓解双进程写锁竞争。 */
+function executeLightweightReadAction(db: RunnerDatabase, context: PiActionContext, input: SafeActionInput) {
+  const envelope = actionEnvelope(input, context);
+  const key = actionRecordMetadata(input, context, envelope).idempotency_key;
+  const replay = key ? getPiActionByIdempotencyKey(db, key) : null;
+  if (replay && isReplay(replay)) return replayGateResult(replay).result;
+  const preconditionFailure = cleanString(input.preconditionFailure);
+  const decision = preconditionFailure === ""
+    ? gatePiActionEnvelope(envelope, input.authorization ?? context.authorization)
+    : { decision: "deny" as const, reason: `action precondition failed: ${preconditionFailure}` };
+  if (decision.decision !== "execute") {
+    const gated = createGatedPiAction(db, context, input);
+    return "result" in gated ? gated.result : actionResultFromRecord(gated.action);
+  }
+  const resultForAudit = input.resultForAudit ?? identity;
+  const recordOutcome = (status: "completed" | "failed", payload: unknown) => {
+    const metadata = actionRecordMetadata(input, context, envelope);
+    createPiAction(db, {
+      id: crypto.randomUUID(),
+      action_type: envelope.action_type,
+      conversation_id: cleanString(input.conversationID) || cleanString(context.conversationID),
+      delegation_id: cleanString(envelope.delegation_id),
+      before_snapshot_json: metadata.before_snapshot_json,
+      expected_state_json: metadata.expected_state_json,
+      gate_decision: "execute",
+      gate_reason: decision.reason,
+      guardian_decision_id: cleanString(envelope.guardian_decision_id),
+      heartbeat_id: cleanString(envelope.heartbeat_id),
+      idempotency_key: metadata.idempotency_key,
+      issue_id: envelope.issue_id ?? 0,
+      lease_expires_at: cleanString(input.payload.lease_expires_at) || metadata.lease_expires_at,
+      lease_key: metadata.lease_key,
+      legacy_bypass_reason: metadata.legacy_bypass_reason,
+      payload_json: JSON.stringify(envelope.payload),
+      project_id: cleanString(envelope.project_id),
+      rationale: cleanString(envelope.rationale),
+      requires_confirmation: 0,
+      result_json: JSON.stringify(payload ?? null),
+      risk_level: envelope.risk_level,
+      source: envelope.source,
+      status
+    });
+  };
+  try {
+    const result = input.execute();
+    if (isPromiseLike(result)) {
+      return Promise.resolve(result).then(
+        (resolved) => { recordOutcome("completed", resultForAudit(resolved)); return resolved; },
+        (error) => { recordOutcome("failed", { error: safeError(error) }); throw error; }
+      );
+    }
+    recordOutcome("completed", resultForAudit(result));
+    return result;
+  } catch (error) {
+    recordOutcome("failed", { error: safeError(error) });
+    throw error;
+  }
 }
 
 export function createPendingPiAction(

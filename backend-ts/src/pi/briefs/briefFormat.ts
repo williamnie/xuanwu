@@ -58,8 +58,12 @@ export function formatFacts(facts: BriefFacts, options: BriefFormatOptions = {})
   const waiting: string[] = [];
   const pending = decisions(facts);
   if (pending.length > 0) {
-    waiting.push(bt("b.pi.briefs.briefFormat.20", { pendingLength: pending.length }), ...pending.map((item) => `#${item.short_no} ${item.summary}`),
-      facts.commands_enabled === false ? bt("b.pi.briefs.briefFormat.21", { name }) : bt("b.pi.briefs.briefFormat.22"));
+    const showShortNo = facts.commands_enabled !== false;
+    waiting.push(
+      bt("b.pi.briefs.briefFormat.20", { pendingLength: pending.length }),
+      ...pending.map((item) => showShortNo ? `#${item.short_no} ${item.summary}` : `- ${item.summary}`),
+      facts.commands_enabled === false ? bt("b.pi.briefs.briefFormat.21", { name }) : bt("b.pi.briefs.briefFormat.22")
+    );
   }
   const learning = facts.pending.filter((item) => item.skill_candidate);
   if (learning.length > 0) {
@@ -97,7 +101,12 @@ export function formatFacts(facts: BriefFacts, options: BriefFormatOptions = {})
       ? bt("b.pi.briefs.briefFormat.42", { id: item.id, state, value: item.reason ? bt("b.pi.briefs.briefFormat.41", { reason: item.reason }) : "" })
       : bt("b.pi.briefs.briefFormat.43", { id: item.id, when: when(item.since, true), state });
   });
-  if (facts.health.gaps_new) attention.push(bt("b.pi.briefs.briefFormat.44", { open_gaps: facts.health.open_gaps }));
+  if (facts.health.gaps_new) {
+    const detail = facts.health.gap_plugins?.length
+      ? `（${facts.health.gap_plugins.map((p) => `${p.id} ${p.count} 段`).join("、")}，可在「消息源」里重试补拉）`
+      : "";
+    attention.push(`${bt("b.pi.briefs.briefFormat.44", { open_gaps: facts.health.open_gaps })}${detail}`);
+  }
 
   return [
     bt("b.pi.briefs.briefFormat.45", { title, headline: headline(facts) }),

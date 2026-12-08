@@ -60,7 +60,7 @@ export function deduplicateInboxProposals(
     chatId: number;
     eventIds: number[];
     matterId: number | null;
-    newConclusion: "triage_issue" | "run_skill";
+    newConclusion: "triage_issue" | "run_skill" | "reminder";
     newProposalId: string;
     projectId?: string;
     title?: string;
@@ -212,6 +212,76 @@ export function deduplicateInboxProposals(
       }, now);
       result.supersededCrossChatTodoIds.push(todo.id);
     }
+  }
+
+  return result;
+}
+
+/**
+ * 同会话未处理的 attention 卡片（todo / own_session_link）去重：
+ * - 同一会话 30 分钟内针对同一主题连出多张 new 状态的 attention 卡片时，自动将旧卡标记为 ignored，只保留最新一张；
+ * - 同一会话 2 小时内若已有主题相似且未确认的 reply_draft / reminder 提案，升级为 todo 时一并作废旧提案。
+ */
+export function deduplicateSameChatAttentionItems(
+  db: RunnerDatabase,
+  input: {
+    chatId: number;
+    newAttentionId: number;
+    title: string;
+    now?: Date;
+  }
+): { supersededAttentionIds: number[]; supersededProposalIds: string[] } {
+  const result = { supersededAttentionIds: [] as number[], supersededProposalIds: [] as string[] };
+  const newTitle = input.title.trim();
+  if (!input.newAttentionId || !input.chatId || !newTitle) return result;
+  const now = input.now ?? new Date();
+  const attentionSince = new Date(now.getTime() - SAME_CHAT_CONTINUATION_MS).toISOString();
+  const proposalSince = new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString();
+
+  const olderItems = db.sqlite.query<{ id: number; title: string; summary: string }, [number, number, string]>(`
+    select id, title, summary
+    from attention_inbox_items
+    where id != ?
+      and status = 'new'
+      and primary_intent in ('todo', 'own_session_link')
+      and json_valid(schema_item_json)
+      and cast(json_extract(schema_item_json, '$.inbox_chat_id') as integer) = ?
+      and created_at >= ?
+    order by id desc
+    limit 20
+  `).all(input.newAttentionId, input.chatId, attentionSince);
+
+  for (const old of olderItems) {
+    const sim = Math.max(topicSimilarity(newTitle, old.title), topicSimilarity(newTitle, old.summary));
+    if (sim < 0.25) continue;
+    updateAttentionInboxItemStatus(db, old.id, "ignored", now);
+    recordDedupAudit(db, `attention:${old.id}`, "inbox.attention_superseded_same_chat", {
+      old_attention_id: old.id,
+      new_attention_id: input.newAttentionId,
+      chat_id: input.chatId,
+      similarity: Number(sim.toFixed(3))
+    }, now);
+    result.supersededAttentionIds.push(old.id);
+  }
+
+  for (const old of listActionProposals(db, { status: "proposed" })) {
+    if (!isInboxProposal(old) || old.actions.length !== 1) continue;
+    if (old.created_at < proposalSince) continue;
+    const oldAction = old.actions[0]!;
+    if (oldAction.type !== "message.reply_draft" && oldAction.type !== "reminder.create") continue;
+    const oldChatId = Number(oldAction.payload?.inbox_chat_id ?? 0);
+    if (oldChatId !== input.chatId) continue;
+    const oldTitle = String(oldAction.payload?.title || old.summary || "").trim();
+    const sim = topicSimilarity(newTitle, oldTitle);
+    if (sim < 0.25) continue;
+    rejectActionProposal(db, old.id, DEDUP_ACTOR, "superseded_by_attention_card", now);
+    recordDedupAudit(db, `proposal:${old.id}`, "inbox.proposal_superseded_by_attention", {
+      old_proposal_id: old.id,
+      new_attention_id: input.newAttentionId,
+      chat_id: input.chatId,
+      similarity: Number(sim.toFixed(3))
+    }, now);
+    result.supersededProposalIds.push(old.id);
   }
 
   return result;

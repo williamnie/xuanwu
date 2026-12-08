@@ -18,6 +18,7 @@ import { redactSensitiveText } from "../util/redact.ts";
 import type { AppFeedPage } from "./appContract.ts";
 import type { AppFeedUpdates } from "./appFeedUpdates.ts";
 import { sessionNotifyMode } from "./sessionNotifyMode.ts";
+import { LINKED_CONTINUATION_INTENT } from "./linkedSessionContinuations.ts";
 
 export const DESKTOP_NOTICE_PREFERENCE_KEY = "desktop.notices.targets";
 const WEB_ORIGIN_PREFERENCE_KEY = "desktop.notices.web_origin";
@@ -78,9 +79,11 @@ export function desktopNoticeCandidates(db: RunnerDatabase, page: AppFeedPage, n
     }
     if (item.type !== "card") return [];
     const card = item.card;
-    if (card.kind !== "decide" || card.subject_ref.type === "skill_candidate") return [];
+    if (card.subject_ref.type === "skill_candidate") return [];
     const session = card.subject_ref.type === "agent_session";
-    if (session && !sessions) return [];
+    const linked = session && card.intent === LINKED_CONTINUATION_INTENT;
+    if (linked ? (card.kind !== "decide" && card.kind !== "delivered") : card.kind !== "decide") return [];
+    if (session && !linked && !sessions) return [];
     const detail = session ? line(card.body, 160) : line(card.source, 80);
     return [{
       id: card.id, title: card.intent === "todo" ? bt("b.app.fcm.6") : line(card.label, 60),

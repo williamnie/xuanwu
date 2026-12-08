@@ -11,6 +11,8 @@ import { askedAgainSince, listOpenMatters, ownWorkOn, repliedSince, type OpenMat
 
 export const BACKSTOP_REMINDED_EVENT = "backstop.reminded";
 export const REMIND_AFTER_MS = 2 * 3_600_000;
+/** 刚出卡 15 分钟内同一段聊天延续不算「又来催了」，避免 4 分钟就弹催促噪音。 */
+export const ASKED_AGAIN_MIN_AGE_MS = 15 * 60_000;
 /** 更早的交给简报，不在上线或重启后翻旧账。 */
 const REMIND_WITHIN_MS = 24 * 3_600_000;
 const LINES_MAX = 5;
@@ -26,7 +28,7 @@ export function remindUntouchedMatters(db: RunnerDatabase, now = new Date()): nu
   const due = untouchedMatters(db, now, 1).flatMap((item) => {
     const age = now.getTime() - Date.parse(item.created_at);
     if (age > REMIND_WITHIN_MS || reminded(db, item.ref)) return [];
-    if (askedAgainSince(db, item)) return [{ item, again: true }];
+    if (age >= ASKED_AGAIN_MIN_AGE_MS && askedAgainSince(db, item)) return [{ item, again: true }];
     // 简报里刚说过的，不再单独说。
     return age >= REMIND_AFTER_MS && !(lastBrief && Date.parse(lastBrief) > Date.parse(item.created_at)) ? [{ item, again: false }] : [];
   });

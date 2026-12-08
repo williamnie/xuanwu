@@ -48,10 +48,10 @@ export const STATE_TRANSITIONS = {
   work: {
     triage: ["todo", "cancelled"],
     todo: ["triage", "in_progress", "cancelled"],
-    in_progress: ["todo", "needs_user", "done", "failed", "cancelled"],
+    in_progress: ["triage", "todo", "needs_user", "done", "failed", "cancelled"],
     needs_user: ["in_progress", "done", "failed", "cancelled"],
     done: [],
-    failed: ["triage", "todo", "cancelled"],
+    failed: ["triage", "todo", "done", "cancelled"],
     cancelled: []
   },
   run: {

@@ -108,6 +108,21 @@ describe("PI pre-dispatch review", () => {
     expect(listIssueEvents(db, issue.id, { types: [DISPATCH_REVIEW_EVENT] })).toHaveLength(0);
   });
 
+  test("lightweight inbox-triaged Issues without dependencies skip pre-dispatch review", async () => {
+    const db = await fixtureDatabase();
+    seedProject(db, "demo");
+    const issue = createIssue(db, {
+      project_id: "demo",
+      source_turn_id: "inbox_chat:39",
+      status: "todo",
+      title: "部署 AI Ad Maker 落地页到 DEV"
+    });
+    markDispatchReviewerActive();
+    expect(dispatchReviewPending(db, issue)).toBe(false);
+    expect(dispatchReviewCandidates(db)).toEqual([]);
+    expect(peekNextReadyIssue(db, "demo")?.id).toBe(issue.id);
+  });
+
   test("recurring schedule Issues skip the review", async () => {
     const db = await fixtureDatabase();
     seedProject(db, "demo");

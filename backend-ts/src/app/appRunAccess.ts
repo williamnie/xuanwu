@@ -5,12 +5,33 @@ import type { RunID } from "../domain/run/contracts.ts";
 import { listPiApprovalRequests, type PiApprovalRequest } from "../db/repositories/pi/approvalRequests.ts";
 import type { AppCard } from "./appContract.ts";
 import { bt } from "../i18n/text.ts";
+const runAccessLastWritten = new WeakMap<RunnerDatabase, Map<string, number>>();
+const RUN_ACCESS_THROTTLE_MS = 60_000;
+
 export function rememberAppRun(db: RunnerDatabase, id: string, now = new Date()): void {
-  db.sqlite.run(
-    `insert into app_run_access values(?,?) on conflict(run_id) do update set last_seen_at=excluded.last_seen_at
-    where last_seen_at < ?`,
-    [id, now.toISOString(), new Date(now.getTime() - 60_000).toISOString()],
-  );
+  const nowMs = now.getTime();
+  let cache = runAccessLastWritten.get(db);
+  if (!cache) {
+    cache = new Map();
+    runAccessLastWritten.set(db, cache);
+  }
+  const prev = cache.get(id);
+  if (prev !== undefined && nowMs - prev < RUN_ACCESS_THROTTLE_MS) return;
+  cache.set(id, nowMs);
+  if (cache.size > 500) {
+    const cutoff = nowMs - RUN_ACCESS_THROTTLE_MS;
+    for (const [key, ts] of cache) if (ts < cutoff) cache.delete(key);
+  }
+  try {
+    db.sqlite.run(
+      `insert into app_run_access values(?,?) on conflict(run_id) do update set last_seen_at=excluded.last_seen_at
+      where last_seen_at < ?`,
+      [id, now.toISOString(), new Date(nowMs - RUN_ACCESS_THROTTLE_MS).toISOString()],
+    );
+  } catch {
+    // 只读刷新 feed 期间偶发写锁竞争时，清掉缓存下次补记，不打断读请求。
+    cache.delete(id);
+  }
 }
 export function requireAppRun(db: RunnerDatabase, id: string): RunDetail {
   const access = db.sqlite

@@ -102,7 +102,19 @@ export function recordRemoteNodeHello(
   return mustGetRemoteNode(db, id);
 }
 
+const remoteNodeLastTouched = new WeakMap<RunnerDatabase, Map<string, number>>();
+const REMOTE_NODE_TOUCH_THROTTLE_MS = 15_000;
+
 export function touchRemoteNode(db: RunnerDatabase, id: string, timestamp = new Date()): void {
+  const nowMs = timestamp.getTime();
+  let cache = remoteNodeLastTouched.get(db);
+  if (!cache) {
+    cache = new Map();
+    remoteNodeLastTouched.set(db, cache);
+  }
+  const prev = cache.get(id);
+  if (prev !== undefined && nowMs - prev < REMOTE_NODE_TOUCH_THROTTLE_MS) return;
+  cache.set(id, nowMs);
   db.sqlite.run("update nodes set last_seen_at=? where id=?", [timestamp.toISOString(), id]);
 }
 

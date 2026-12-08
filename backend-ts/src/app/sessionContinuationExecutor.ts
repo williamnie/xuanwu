@@ -10,7 +10,7 @@ import { codexQueue, codexQueueSupported, CodexQueueError, type CodexCli } from 
 import { prepareDesktopTurnMonitor, type DesktopTurnMonitor } from "../providers/codex/desktopContinuationMonitor.ts";
 import { CodexThreadLifecycleError } from "../providers/codex/threadLifecycle.ts";
 import { verifyNativeCodex } from "./nativeSessionPaths.ts";
-import type { ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "./sessionContinuationTypes.ts";
+import { EXTERNAL_AGENTS, type ContinuationCapability, type ContinuationInput, type ContinuationUpdate, type SessionContinuationExecutor, type SessionTarget } from "./sessionContinuationTypes.ts";
 import { bt } from "../i18n/text.ts";
 
 export type ExternalSessionProvider = ExecutorProvider & {
@@ -107,6 +107,11 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       if (target.agent === "claude") {
         if (!provider.inspectExternalSession || !provider.sendExternalSessionMessage) return { can_reply: false, reason: bt("b.app.sessionContinuationExecutor.15") };
         return { ...await provider.inspectExternalSession({ ...target, cwd: nativeCwd }), nativeCwd };
+      }
+      if (target.agent !== "codex") {
+        // Pi / Antigravity 通过各自原生 RPC/ACP 按 sessionId 续聊，检查是否正在运行即可。
+        const busy = detail.isRunning === true;
+        return { can_reply: true, busy, delivery: "resume", ...(busy ? { reason: bt("b.app.sessionContinuations.busy") } : {}), nativeCwd };
       }
       const busy = detail.isRunning === true || await (this.options.verifyCodex ?? verifyNativeCodex)(target, detail, provider.codexCredentialHome);
       if (busy) return { can_reply: true, busy, reason: bt("b.app.sessionContinuations.busy") };
@@ -238,7 +243,14 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         else if (event.type === "done" || event.runEvent?.terminal) publish({ status: "completed", text: redactSensitiveText(reply).slice(-16_000), turn_id: event.session?.turnId });
       };
       const send = input.agent === "claude" ? provider.sendExternalSessionMessage!.bind(provider) : provider.sendSessionMessage.bind(provider);
+      // Pi / Antigravity 的 sendSessionMessage 会 await 到整轮结束，先标 running 让界面即时可见。
+      if (input.agent !== "claude" && input.agent !== "codex") publish({ status: "running" });
       const result = await send({ sessionId: input.session_id, cwd, prompt: input.text, onEvent }) as { turn_id?: string };
+      if (finished && latest) {
+        await updates;
+        this.writerLocked.delete(key);
+        return latest;
+      }
       const accepted: ContinuationUpdate = { message_id: input.message_id, status: awaitingApproval ? "waiting_approval" : "running", turn_id: result?.turn_id, ...(awaitingApproval ? { reason: bt("b.app.sessionContinuationExecutor.26") } : {}) };
       if (!awaitingApproval) { publish({ status: "delivered", turn_id: result?.turn_id }); publish({ status: "running", turn_id: result?.turn_id }); }
       this.writerLocked.delete(key);
@@ -263,7 +275,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
   }
 
   private async validate(target: SessionTarget) {
-    if (!["claude", "codex"].includes(target.agent) || !/^[0-9a-f-]{36}$/i.test(target.session_id) || !isAbsolute(target.cwd)) throw new Error("invalid native session");
+    if (!EXTERNAL_AGENTS.includes(target.agent) || !/^[0-9a-f-]{36}$/i.test(target.session_id) || !isAbsolute(target.cwd)) throw new Error("invalid native session");
     const allowed = await this.options.resolveAllowedPath(target.cwd).catch(error => { throw new Error(this.options.pathFailureReason || (error instanceof Error ? error.message : bt("b.app.sessionContinuationExecutor.16"))); });
     if (allowed !== await realpath(target.cwd)) throw new Error(bt("b.app.sessionContinuationExecutor.16"));
   }

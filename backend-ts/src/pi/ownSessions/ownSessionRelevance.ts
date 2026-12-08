@@ -60,8 +60,12 @@ function score(row: OwnSessionSummary, names: string[], projectId: string, words
   const project = Boolean(projectId) && row.project_id === projectId;
   let shared = 0;
   for (const token of keywordTokens(text)) if (words.has(token)) shared++;
-  // 只靠关键词时要重合得足够多（至少 8 个词）才算相关：常见的"部署""账号"会把不相干的会话凑进来。
-  return (person ? 3 : 0) + (project ? 2 : 0) + (shared >= 3 ? Math.min(shared, 12) * 0.25 : 0);
+  // 同项目单靠项目名只给 1.5 分，必须同时有关键词重合（>=2）或提到同人，避免同项目无关聊天被误贴成 own_session_link；
+  // 同人匹配也要求有至少 1 个关键词重合或同项目，避免普通寒暄/分工讨论误关联旧编码会话。
+  const personScore = person ? (shared >= 1 || project ? 3 : 1.5) : 0;
+  const projectScore = project ? 1.5 : 0;
+  const keywordScore = shared >= 2 ? Math.min(shared, 12) * 0.25 : 0;
+  return personScore + projectScore + keywordScore;
 }
 
 export function ownSessionLines(rows: OwnSessionSummary[], timeZone: string, neutralize: (text: string) => string): { lines: string[]; refs: OwnSessionContextRef[] } {

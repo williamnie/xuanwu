@@ -4,7 +4,8 @@ import type { InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts"
 export const DEFAULT_QUIET_SEC = 120;
 export const DEFAULT_MAX_WAIT_SEC = 600;
 export const FAST_QUIET_SEC = 90;
-export const FAST_MAX_WAIT_SEC = 120;
+// 连续发消息/截图时最多聚合 4 分钟，避免 2 分钟硬切段漏掉后半段补充信息。
+export const FAST_MAX_WAIT_SEC = 240;
 export type QuietWindow = { quietSec: number; maxWaitSec: number };
 
 /** 只看当前 pending 的 @ 信号，已分拣或仅作上下文的消息不影响下一段。 */

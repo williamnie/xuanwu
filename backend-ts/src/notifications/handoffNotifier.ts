@@ -93,6 +93,13 @@ export function buildHandoffNotificationSummary(handoff: HandoffRecord): Handoff
   const nextStep = handoffNextStep(handoff);
   const deployed = handoff.delivery_actions.some(action => action.action === "deploy" && action.outcome === "succeeded")
     && !handoff.delivery_actions.some(action => action.action === "deploy" && action.outcome !== "succeeded");
+  const humanSummary = handoff.summary.replace(/\s+/g, " ").trim().slice(0, 240);
+  const detailLines = [
+    bt("b.notifications.handoffNotifier.1", { titleCase: titleCase(handoff.status), mode: handoff.delivery.mode, changed_filesLength: handoff.changed_files.length }),
+    bt("b.notifications.handoffNotifier.2", { evidence_idsLength: handoff.evidence_ids.length, risksLength: handoff.risks.length }),
+    bt("b.notifications.handoffNotifier.5", { value: deployed ? bt("b.notifications.handoffNotifier.3") : bt("b.notifications.handoffNotifier.4") }),
+    bt("b.notifications.handoffNotifier.6", { nextStep })
+  ];
   return {
     ...refs,
     changed_file_count: handoff.changed_files.length,
@@ -104,12 +111,7 @@ export function buildHandoffNotificationSummary(handoff: HandoffRecord): Handoff
     revision: handoff.revision,
     risk_count: handoff.risks.length,
     status: handoff.status,
-    summary: [
-      bt("b.notifications.handoffNotifier.1", { titleCase: titleCase(handoff.status), mode: handoff.delivery.mode, changed_filesLength: handoff.changed_files.length }),
-      bt("b.notifications.handoffNotifier.2", { evidence_idsLength: handoff.evidence_ids.length, risksLength: handoff.risks.length }),
-      bt("b.notifications.handoffNotifier.5", { value: deployed ? bt("b.notifications.handoffNotifier.3") : bt("b.notifications.handoffNotifier.4") }),
-      bt("b.notifications.handoffNotifier.6", { nextStep })
-    ].join("\n"),
+    summary: humanSummary ? [humanSummary, ...detailLines].join("\n") : detailLines.join("\n"),
     work_id: handoff.work_id
   };
 }

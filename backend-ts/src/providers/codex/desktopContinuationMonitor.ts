@@ -115,10 +115,22 @@ class DesktopTurnReader {
     let row;
     try { row = JSON.parse(line); } catch { return; }
     const event = objectValue(row?.payload);
-    if (row?.type === "response_item" && this.currentTurn === this.turnId && (!event.turn_id || event.turn_id === this.turnId)) {
-      if (event.type === "message" && event.role === "assistant" && event.phase === "final_answer" && Array.isArray(event.content)) {
-        this.answer = event.content.filter(item => item?.type === "output_text" && typeof item.text === "string")
-          .map(item => item.text).join("\n").slice(-16_000);
+    if (row?.type === "response_item") {
+      // 新版 Codex rollout 将用户输入写成 response_item(role=user, content[].input_text)，不再写 event_msg.user_message。
+      if (!this.turnId && event.type === "message" && event.role === "user") {
+        const text = extractUserText(event.content);
+        const turn = resolveUserTurnId(event, this.currentTurn);
+        if (text && text.trim() === this.prompt.trim() && turn) {
+          this.turnId = turn;
+          this.onTurn?.(turn);
+        }
+        return;
+      }
+      if (this.currentTurn === this.turnId && (!event.turn_id || event.turn_id === this.turnId)) {
+        if (event.type === "message" && event.role === "assistant" && event.phase === "final_answer" && Array.isArray(event.content)) {
+          this.answer = event.content.filter(item => item?.type === "output_text" && typeof item.text === "string")
+            .map(item => item.text).join("\n").slice(-16_000);
+        }
       }
       return;
     }
@@ -154,6 +166,21 @@ class DesktopTurnReader {
         break;
     }
   }
+}
+
+function extractUserText(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter(item => (item?.type === "input_text" || item?.type === "text") && typeof item.text === "string")
+    .map(item => item.text)
+    .join("\n");
+}
+
+function resolveUserTurnId(event: Record<string, unknown>, currentTurn: string): string {
+  if (typeof event.turn_id === "string" && event.turn_id) return event.turn_id;
+  const passthrough = objectValue(event.internal_chat_message_metadata_passthrough);
+  if (typeof passthrough.turn_id === "string" && passthrough.turn_id) return passthrough.turn_id;
+  return currentTurn;
 }
 
 function desktopErrorReason(event: Record<string, unknown>): string {

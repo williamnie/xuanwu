@@ -191,7 +191,20 @@ export class PluginRegistry {
     updateSourcePlugin(this.db, id, { cursor });
   }
 
+  private readonly healthCache = new Map<string, { fingerprint: string; writtenAt: number }>();
+
   saveHealth(id: string, health: Record<string, unknown>): void {
+    const fingerprint = JSON.stringify({
+      state: health.state ?? "",
+      running: health.running ?? false,
+      pid: health.pid ?? 0,
+      last_error: health.last_error ?? "",
+      reason: health.reason ?? ""
+    });
+    const now = Date.now();
+    const prev = this.healthCache.get(id);
+    if (prev && prev.fingerprint === fingerprint && now - prev.writtenAt < 60_000) return;
+    this.healthCache.set(id, { fingerprint, writtenAt: now });
     updateSourcePlugin(this.db, id, { health });
   }
 

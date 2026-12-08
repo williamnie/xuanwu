@@ -91,7 +91,7 @@ export function issueActionTools(actions: PiRunnerActionLayer): ToolDefinition[]
         reason: requiredText
       }, objectOptions), actions.deleteIssues),
     actionTool("issue_status_update", "Issue Status Update",
-      "Move one or more explicit issues through the canonical Runner status contract. Supports every Issue status, validates the current transition, interrupts active providers when required, queues execution for in_progress, and routes done claims to Completion Card plus issue-scoped PI semantic acceptance.",
+      "Move one or more explicit issues through the canonical Runner status contract. Supports every Issue status, validates the current transition, interrupts active providers when required, queues execution for in_progress, and routes done claims to Completion Card plus issue-scoped PI semantic acceptance (except explicit human completion overrides from failed -> done). When the user asks to pause or stop running an in_progress issue without cancelling it, move it to triage (never todo, because todo re-enqueues execution immediately).",
       Type.Object({
         error: optionalString,
         issue_ids: Type.Array(positiveID, { minItems: 1, maxItems: 40 }),

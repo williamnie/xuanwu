@@ -36,8 +36,8 @@ function apply(db: RunnerDatabase, job: InboxTriageJob) {
 }
 
 for (const [name, type, mention, quiet, maxWait] of [
-  ["direct", "direct", false, 90, 120],
-  ["group mention", "group", true, 90, 120],
+  ["direct", "direct", false, 90, 240],
+  ["group mention", "group", true, 90, 240],
   ["ordinary group", "group", false, 120, 600]
 ] as const) {
   for (const continuous of [false, true]) test(`${name}: ${continuous ? "max wait" : "quiet window"}`, () => fixture(async (db) => {

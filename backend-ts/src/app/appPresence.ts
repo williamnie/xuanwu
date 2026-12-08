@@ -13,6 +13,8 @@ export function markAppPresence(db: RunnerDatabase, request: Request, online: bo
   const hash = hashDeviceToken(token);
   const before = db.sqlite.query<{ online_until: number }, [string]>("select online_until from app_devices where token_hash=? and revoked_at='' and scope='app'").get(hash);
   if (!before) return;
+  // 距离在线租约过期还有 60 秒以上时无需重复写库，避免高频只读请求反复抢占 SQLite 写锁。
+  if (online && before.online_until > now + 60_000) return;
   db.sqlite.run(`update app_devices set offline_since=case
     when ? then 0 when online_until>0 then min(online_until,?) else offline_since end,
     online_until=? where token_hash=? and revoked_at='' and scope='app'`, [online ? 1 : 0, now, online ? now + 90_000 : 0, hash]);

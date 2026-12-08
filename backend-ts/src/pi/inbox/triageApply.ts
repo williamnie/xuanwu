@@ -17,7 +17,7 @@
  * 不会进入 payload；回复目标由引擎从会话取；Inbox 来源的 action_mode 固定为 draft_only。
  */
 import { attachTriageMessages, quotedOpenMatter } from "../matters/matterTriage.ts";
-import { deduplicateInboxProposals } from "./proposalDedup.ts";
+import { deduplicateInboxProposals, deduplicateSameChatAttentionItems } from "./proposalDedup.ts";
 import { supersedeTodosOnTriageUpgrade } from "./todoSupersede.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
@@ -337,15 +337,17 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       markCovered(db, chat.id, record.id, decision.event_ids);
       const matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
       if (matterId) attachToMatter(db, { ...decision, matter_id: matterId }, input.context.segment, now);
-      if (decision.conclusion === "triage_issue" || decision.conclusion === "run_skill") {
-        supersedeTodosOnTriageUpgrade(db, {
-          chatId: chat.id,
-          eventIds: decision.event_ids,
-          matterId,
-          newConclusion: decision.conclusion,
-          proposalId,
-          now
-        });
+      if (decision.conclusion === "triage_issue" || decision.conclusion === "run_skill" || decision.conclusion === "reminder") {
+        if (decision.conclusion !== "reminder") {
+          supersedeTodosOnTriageUpgrade(db, {
+            chatId: chat.id,
+            eventIds: decision.event_ids,
+            matterId,
+            newConclusion: decision.conclusion,
+            proposalId,
+            now
+          });
+        }
         if (proposalId) {
           deduplicateInboxProposals(db, {
             chatId: chat.id,
@@ -354,10 +356,18 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
             newConclusion: decision.conclusion,
             newProposalId: proposalId,
             projectId: projectId?.project_id ?? "",
-            title: decision.issue?.title || decision.reason,
+            title: decision.issue?.title || decision.reminder?.text || decision.reason,
             now
           });
         }
+      }
+      if (attentionId > 0) {
+        deduplicateSameChatAttentionItems(db, {
+          chatId: chat.id,
+          newAttentionId: attentionId,
+          title: decision.todo?.title || decision.issue?.title || decision.reason || "",
+          now
+        });
       }
       records.push(record);
     });

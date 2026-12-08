@@ -10,18 +10,21 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import type { AppCard } from "./appContract.ts";
 import { latestDesktopTurn } from "./desktopTurnStore.ts";
-import { agentSessionCardId, agentSessionLabel, unseenAgentSessionCards } from "./externalAgentSessions.ts";
+import { agentSessionCardId, agentSessionLabel, resumeCommandFor, unseenAgentSessionCards } from "./externalAgentSessions.ts";
+import type { ExternalAgent } from "./sessionContinuationTypes.ts";
 import { agentReplyAsksUser, summarizeAgentReply } from "./agentSessionSummary.ts";
 import { terminalContinuation } from "./sessionContinuationStore.ts";
 import { bt } from "../i18n/text.ts";
 
 /** 会话关联卡发续聊时用的 client_message_id 前缀（后接关联卡的 attention item id）。 */
 export const OWN_SESSION_LINK_MESSAGE_PREFIX = "own-session-link-";
+/** 标记由玄武转入的续聊结果卡（跑完 / 在问你 / 没送进），用于通知回流，不受普通桌面会话静默开关影响。 */
+export const LINKED_CONTINUATION_INTENT = "linked_continuation";
 const KEEP_DAYS = 3;
 
 type Row = {
   session_key: string; client_message_id: string; status: string; reason: string; turn_seq: number; updated_at: string;
-  agent: "claude" | "codex"; session_id: string; last_turn_at: string; seen_at: string;
+  agent: ExternalAgent; session_id: string; last_turn_at: string; seen_at: string;
 };
 
 export function linkedContinuationCards(db: RunnerDatabase, now = new Date()): Array<{ key: string; card: AppCard }> {
@@ -55,7 +58,7 @@ function cardFor(db: RunnerDatabase, row: Row): AppCard | null {
     headline: link.title || session?.title || bt("b.app.linkedSessionContinuations.3", { agent: row.agent }),
     ...(session ? { source: session.line } : {}),
     risk: "low" as const, primary_navigation: { label: bt("b.app.linkedSessionContinuations.4"), action: "open_session" as const },
-    resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`
+    resume_command: resumeCommandFor(row.agent, row.session_id)
   };
   const seen = [{ label: bt("b.app.linkedSessionContinuations.5"), decision: "approve" as const }];
   if (!terminalContinuation(row.status)) {
@@ -72,14 +75,14 @@ function cardFor(db: RunnerDatabase, row: Row): AppCard | null {
   if (row.status === "failed") {
     // 发送当场失败时关联卡已经退回另开任务 / 起草，任务那边看得到，不再重复提示。
     if (link.fallback || row.updated_at <= row.seen_at) return null;
-    return { ...base, kind: "decide", tone: "problem", label: bt("b.app.linkedSessionContinuations.11", { agent: row.agent }),
+    return { ...base, kind: "decide", tone: "problem", intent: LINKED_CONTINUATION_INTENT, label: bt("b.app.linkedSessionContinuations.11", { agent: row.agent }),
       body: row.reason || bt("b.app.linkedSessionContinuations.12"), secondary: seen, updated_at: row.updated_at };
   }
   const turn = latestDesktopTurn(db, row.session_key);
   if (!turn || turn.seq !== row.turn_seq || !turn.finished_at || row.last_turn_at <= row.seen_at) return null;
   const question = agentReplyAsksUser(turn.assistant_text);
   const summary = summarizeAgentReply(turn.assistant_text);
-  return { ...base, kind: question ? "decide" : "delivered", tone: question ? "wait" : "done",
+  return { ...base, kind: question ? "decide" : "delivered", tone: question ? "wait" : "done", intent: LINKED_CONTINUATION_INTENT,
     label: `${row.agent} · ${question ? bt("b.app.linkedSessionContinuations.13") : bt("b.app.linkedSessionContinuations.14")}`, ...(summary ? { body: summary } : {}),
     secondary: seen, updated_at: row.last_turn_at };
 }

@@ -8,7 +8,7 @@ import { createActionProposal, getActionProposal } from "../../db/repositories/p
 import { createAttentionInboxItem, createIntakeRun, getAttentionInboxItem } from "../../db/repositories/intakeRuns.ts";
 import { createContextBundle } from "../../db/repositories/contextBundles.ts";
 import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.ts";
-import { deduplicateInboxProposals, topicSimilarity } from "./proposalDedup.ts";
+import { deduplicateInboxProposals, deduplicateSameChatAttentionItems, topicSimilarity } from "./proposalDedup.ts";
 import { openItemParts } from "./triageContextParts.ts";
 
 const tempDirs: string[] = [];
@@ -241,6 +241,54 @@ describe("proposalDedup", () => {
     expect(getActionProposal(db, "group-prop")?.status).toBe("rejected");
     expect(res.supersededCrossChatTodoIds).toEqual([crossTodoId]);
     expect(getAttentionInboxItem(db, crossTodoId)?.status).toBe("ignored");
+  });
+
+  test("deduplicates same-chat attention items and supersedes older reminder/reply_draft proposals", async () => {
+    const db = await createTestDb();
+    const chat = upsertInboxChat(db, { source: "dingtalk", chat_key: "cid-zh", chat_type: "dm", label: "张皓" });
+    const e1 = insertEvent(db, chat.id, {
+      externalId: "zh-att-1", actor: "张皓", senderKey: "zhanghao",
+      content: "支付宝代扣授权页截图发我一下", occurredAt: "2026-12-08T10:09:00Z"
+    });
+    const bundle = createContextBundle(db, { source: "dingtalk", title: "test", event_refs: [e1] }, new Date("2026-12-08T10:09:00Z"));
+    const run = createIntakeRun(db, { bundle_id: bundle.id, skill_id: "test", status: "succeeded" }, new Date("2026-12-08T10:09:00Z"));
+    const oldAttention = createAttentionInboxItem(db, {
+      kind: "attention", source: "dingtalk", bundle_id: bundle.id, intake_run_id: run.id,
+      title: "给张皓补发支付宝代扣授权页和协议页的截图", summary: "补发支付宝代扣授权页截图",
+      primary_intent: "own_session_link", suggested_actions: ["open_session"],
+      evidence_refs: [`external_event:${e1}`],
+      schema_item: { inbox_chat_id: chat.id }
+    }, new Date("2026-12-08T10:09:27Z")).id;
+
+    createActionProposal(db, {
+      id: "rem-1", origin: "inbox", skill_run_id: "inbox_triage_run:1",
+      source_item_ids: [`inbox_chat:${chat.id}`],
+      summary: "补发支付宝代扣授权页截图",
+      evidence_refs: [`external_event:${e1}`],
+      status: "proposed", confidence: 0.9,
+      actions: [{ id: "a1", type: "reminder.create", payload: { inbox_chat_id: chat.id, title: "补发支付宝代扣授权页截图" }, risk: "low", requires_approval: true }]
+    }, new Date("2026-12-08T10:10:00Z"));
+
+    const newAttention = createAttentionInboxItem(db, {
+      kind: "attention", source: "dingtalk", bundle_id: bundle.id, intake_run_id: run.id,
+      title: "将支付宝代扣授权页截图金额改为每月 49 美元", summary: "修改支付宝代扣授权页截图金额",
+      primary_intent: "own_session_link", suggested_actions: ["open_session"],
+      evidence_refs: [`external_event:${e1}`],
+      schema_item: { inbox_chat_id: chat.id }
+    }, new Date("2026-12-08T10:13:47Z")).id;
+
+    const dedup = deduplicateSameChatAttentionItems(db, {
+      chatId: chat.id,
+      newAttentionId: newAttention,
+      title: "将支付宝代扣授权页截图金额改为每月 49 美元",
+      now: new Date("2026-12-08T10:13:47Z")
+    });
+
+    expect(dedup.supersededAttentionIds).toEqual([oldAttention]);
+    expect(getAttentionInboxItem(db, oldAttention)?.status).toBe("ignored");
+    expect(getAttentionInboxItem(db, newAttention)?.status).toBe("new");
+    expect(dedup.supersededProposalIds).toEqual(["rem-1"]);
+    expect(getActionProposal(db, "rem-1")?.status).toBe("rejected");
   });
 
   test("openItemParts surfaces recent cross-chat open items from the same sender", async () => {

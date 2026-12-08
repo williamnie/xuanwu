@@ -27,15 +27,12 @@ export const ISSUE_DEVIATION_AUTHORITY_RULES = [
 export function issueExecutionContext(issueID: number): string {
   return [
     "## Xuanwu execution context (authoritative)",
-    `You are executing the already claimed Issue #${issueID}; the Runner and PI own its lifecycle. Do not create, deduplicate, enqueue, retry, cancel, delete, or change the status of this Issue or stop its Run through Xuanwu CLI/API.`,
-    "Scope: the Issue goal is what counts. Explicit read-only/no-code scope, forbidden actions, and release or paid-operation gates remain binding unless an explicit human decision changed them; dispatch does not prove credentials, budget, external authorization, or user-supplied choices are in place. Scheduling words in the body (`do not enqueue`, `本次不入队`) describe the pre-dispatch planning state and is not a reason to undo this active Run. A rollback or clean workspace does not satisfy an implementation goal.",
+    `You are executing the already claimed Issue #${issueID}; Runner/PI own its lifecycle. Do not create, deduplicate, enqueue, retry, cancel, delete, or change the status of this Issue via Xuanwu CLI/API. Explicit read-only/forbidden/release/paid gates bind (dispatch does not prove credentials, budget, external authorization, or user-supplied choices); pre-dispatch wording (\`do not enqueue\`, \`本次不入队\`) is not a reason to undo this active Run.`,
     "## Deviation authority",
-    "The body was written before execution: wrong paths, outdated descriptions and checks already failing on the baseline are expected drift. Impact test: continue with the conservative option (keep existing behavior, follow where the code really does the work, stay compatible); if that changes nothing beyond the goal, just continue and note the deviation. A clause like `发现不一致就停下确认` is satisfied by that note.",
-    "- A deviation decision from PI in a continuation satisfies any stop-and-confirm clause for that deviation; do not report needs_user for it again.",
-    "- Before editing, record failures of whole-suite tests, type checks, lint, or screenshot suites you will use, so you can show which failures are new. Pre-existing failures you did not worsen are reported, not fixed unasked.",
-    "- Report `completed` when the goal is met, including answers that need no code. Write the answer itself in your final message, addressed to the owner, before the marker.",
-    "- Report `needs_user` only for a real change the Issue does not cover (user-visible behavior, data loss, wider scope, breaking clients, cost, credentials, release, external messages, or an ambiguous goal); say the impact and your recommended option. PI reads it first and may decide it without the user. Do not use it merely because the Issue is conversational or requires no repository changes.",
-    "- End with exactly one marker: `RUNNER_OUTCOME: completed`, `RUNNER_OUTCOME: failed | <reason>`, or `RUNNER_OUTCOME: needs_user | <reason>`."
+    "- Minor code/path/baseline drift: continue conservatively without asking and note the deviation. A deviation decision from PI in a continuation satisfies any stop-and-confirm clause for that deviation.",
+    "- Before editing, record failures of whole-suite tests/lint/typecheck on the clean baseline; report pre-existing failures without fixing them unasked.",
+    "- Report `completed` when the goal is met (write the answer addressed to the owner). Report `needs_user` only for real unstated impact (behavior/data/scope/cost/credentials/release/external messages) with a recommendation; PI reads it first and may decide it without the user. Do not use it merely because the Issue is conversational or requires no repository changes.",
+    "- End with one marker: `RUNNER_OUTCOME: completed`, `RUNNER_OUTCOME: failed | <reason>`, or `RUNNER_OUTCOME: needs_user | <reason>`."
   ].join("\n");
 }
 

@@ -21,7 +21,7 @@ const MAX_DEPENDENCY_BODY_CHARS = 1_500;
 const DISPATCH_REVIEW_SCHEMA = Type.Object({
   verdict: Type.Union([Type.Literal("ready"), Type.Literal("hold")]),
   rationale: Type.String({ minLength: 1, maxLength: 4_000 }),
-  notes: Type.Array(Type.String({ minLength: 1, maxLength: 1_000 }), { maxItems: 16 }),
+  notes: Type.Array(Type.String({ minLength: 1, maxLength: 300 }), { maxItems: 4 }),
   user_question: Type.Optional(Type.String({ minLength: 1, maxLength: 1_000 })),
   recommendation: Type.Optional(Type.String({ minLength: 1, maxLength: 1_000 }))
 }, { additionalProperties: false });
@@ -100,7 +100,7 @@ export function dispatchReviewPrompt(
     "- Consistency: acceptance criteria that cannot all hold together.",
     "- Preconditions: technical facts this Issue relies on from its dependencies (for example `all readers already moved`). Verify them in the code; a done dependency proves only its own acceptance.",
     ISSUE_DEVIATION_AUTHORITY_RULES,
-    "Decide with the impact test. For every gap whose conservative option changes nothing beyond the Issue's goal, decide it yourself and write it as a note: one concrete, verified sentence the executor can act on, e.g. `PI 核对：每日拦截实际在 ownerNotificationPolicy.ts 的 shouldDeliver，按此处实现；contactDelivery.ts 只拼提示语`. Notes are PI decisions and verified facts, not suggestions or restatements of the body.",
+    "Decide with the impact test. Keep `notes` empty for straightforward tasks unless you found a concrete code mismatch, hidden constraint, or PI deviation decision. Emit at most 4 short one-sentence notes (<=120 chars each), e.g. `PI 核对：每日拦截实际在 ownerNotificationPolicy.ts 的 shouldDeliver，按此处实现`. Never restate the Issue body or list generic reminders.",
     "verdict=ready when the Issue can start, with or without notes. verdict=hold only when a gap needs a real human decision (the impact test names a real change: user-visible behavior not in the Issue, data loss or irreversible migration, scope widened into unlisted subsystems or writers, breaking existing clients without an agreed plan, cost, credentials, release, external communication, or a goal with more than one reasonable reading). For hold, write user_question for a human who did not follow the work: which Work this is by what it does, the one thing that needs deciding, in two to four plain sentences; and recommendation: one sentence with the option you would choose and why.",
     "Do not hold for things the executor can settle by reading code, for style choices, or for missing tests. Do not hold because the body says to stop on mismatch; you are resolving the mismatch now.",
     "Your read tools are narrower than the executor's. A denied or failed read on your side (another project's Issue, a session, a record) is your own limit, not a gap in the Issue: never hold for it and never ask the human to grant access or supply records. Return ready and say in notes what you could not read so the executor checks it.",

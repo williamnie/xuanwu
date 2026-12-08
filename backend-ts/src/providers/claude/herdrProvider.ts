@@ -112,11 +112,18 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
   }
   private async observeExternal(input: SessionMessageInput, pane: ExternalHerdrPane, previousStop: string) {
     const deadline = Date.now() + this.config.timeoutMs;
+    let blocked = false;
     try {
       while (!this.stopped && Date.now() < deadline) {
         const agent = (await this.externalRpc(pane.socket)("agent.get", { target: pane.pane })).agent;
         if (agent?.agent_session?.value !== input.sessionId) throw new Error(bt("b.providers.claude.herdrProvider.5"));
-        if (agent.agent_status === "blocked") input.onEvent?.({ provider: this.id, type: "text", session: { provider: this.id, sessionId: input.sessionId }, raw: { method: "herdr/permission_request" }, text: bt("b.providers.claude.herdrProvider.6") });
+        if (agent.agent_status === "blocked" && !blocked) {
+          blocked = true;
+          input.onEvent?.({ provider: this.id, type: "text", session: { provider: this.id, sessionId: input.sessionId }, raw: { method: "herdr/permission_request" }, text: bt("b.providers.claude.herdrProvider.6") });
+        } else if (agent.agent_status !== "blocked" && blocked) {
+          blocked = false;
+          input.onEvent?.({ provider: this.id, type: "status", session: { provider: this.id, sessionId: input.sessionId }, raw: { method: "approval/resolved" } });
+        }
         const stop = await (this.options.external?.stop ?? nativeClaudeStop)(input.sessionId);
         if (stop.stop_at && stop.stop_at > previousStop && (!stop.prompt_at || stop.stop_at >= stop.prompt_at) && ["idle", "done"].includes(agent.agent_status)) {
           const detail = await this.readSession(input.sessionId);

@@ -26,6 +26,8 @@ export const BRAIN_PURPOSES = {
   project_note_pick: "triage",
   // ADR-XW-0102：用户自开会话的"这件事干了啥"，会话停下来后整理一次。
   own_session_summary: "triage",
+  // ADR-XW-0102：把外部消息转进已有会话续聊前，先读该会话上下文再合成贴合语境的续聊提示词。
+  own_session_continuation: "triage",
   // ADR-XW-0103：消息处理完以后，归纳用户最后做了什么，记成先例。
   handling_case: "triage",
   // ADR-XW-0101：每 2 天把反复处理的事总结成候选技能（要写可执行的清单，用对话模型）。

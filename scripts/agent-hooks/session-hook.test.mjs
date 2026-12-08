@@ -172,3 +172,55 @@ test("a hub rejecting title metadata still receives the original report", async 
   assert.equal(session_title, "我的会话");
   assert.deepEqual(hub.received[1].body, [legacy]);
 });
+
+test("antigravity hooks report prompt once per turn, parse PLANNER_RESPONSE, and emit valid JSON stdout", async t => {
+  const hub = await fakeHub();
+  t.after(hub.close);
+  const dir = hookDir(hub.url);
+  const transcript = join(dir, "agy-transcript.jsonl");
+  writeFileSync(transcript, [
+    { type: "USER_INPUT", content: "排查问题" },
+    { type: "PLANNER_RESPONSE", content: "已定位并修复。" }
+  ].map(r => JSON.stringify(r)).join("\n"));
+  const p1 = run(dir, "antigravity", { hookEventName: "PreInvocation", conversationId: "conv-1", cwd: here, lastUserInput: "排查问题", transcriptPath: transcript });
+  assert.equal(p1.status, 0);
+  assert.equal(p1.stdout.trim(), "{}");
+  await until(() => hub.received.length === 1);
+  // 同一轮工具调用再次触发 PreInvocation 不重复上报 prompt。
+  const p2 = run(dir, "antigravity", { hookEventName: "PreInvocation", conversationId: "conv-1", cwd: here, lastUserInput: "排查问题", transcriptPath: transcript });
+  assert.equal(p2.stdout.trim(), "{}");
+  // continuationActive=true 的 Stop 不算真正结束。
+  run(dir, "antigravity", { hookEventName: "Stop", conversationId: "conv-1", cwd: here, transcriptPath: transcript, continuationActive: true });
+  // 真正 Stop。
+  const stop = run(dir, "antigravity", { hookEventName: "Stop", conversationId: "conv-1", cwd: here, transcriptPath: transcript, continuationActive: false });
+  assert.equal(stop.stdout.trim(), "{}");
+  await until(() => hub.received.length === 2);
+  assert.deepEqual(hub.received.map(r => [r.body[0].agent, r.body[0].event, r.body[0].text]), [
+    ["antigravity", "prompt", "排查问题"],
+    ["antigravity", "stop", "已定位并修复。"]
+  ]);
+});
+
+test("installer configures and uninstalls antigravity hooks.json and standalone pi extension without touching user files", () => {
+  const home = mkdtempSync(join(tmpdir(), "xw-home-all-"));
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+  mkdirSync(join(home, ".pi", "agent", "extensions"), { recursive: true });
+  writeFileSync(join(home, ".gemini", "config", "hooks.json"), JSON.stringify({ other: { Stop: [{ type: "command", command: "echo hi" }] } }));
+  writeFileSync(join(home, ".pi", "agent", "extensions", "ocs.ts"), "// user ext\n");
+  const env = { ...process.env, XUANWU_INSTALL_HOME: home };
+  const r = spawnSync(process.execPath, [INSTALL, "--hub", "http://127.0.0.1:9", "--token", "xw_device_t"], { env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const agyHooks = JSON.parse(readFileSync(join(home, ".gemini", "config", "hooks.json"), "utf8"));
+  assert.ok(agyHooks.other, "preserves existing AGY hooks");
+  assert.deepEqual(Object.keys(agyHooks["xuanwu-session-hook"]).sort(), ["PreInvocation", "Stop"]);
+  const piExtPath = join(home, ".pi", "agent", "extensions", "xuanwu-session-hook.ts");
+  assert.equal(existsSync(piExtPath), true);
+  assert.match(readFileSync(piExtPath, "utf8"), /pi-coding-agent/);
+  assert.equal(spawnSync(process.execPath, [INSTALL, "--uninstall"], { env }).status, 0);
+  const afterAgy = JSON.parse(readFileSync(join(home, ".gemini", "config", "hooks.json"), "utf8"));
+  assert.equal(afterAgy["xuanwu-session-hook"], undefined);
+  assert.ok(afterAgy.other);
+  assert.equal(existsSync(piExtPath), false);
+  assert.equal(existsSync(join(home, ".pi", "agent", "extensions", "ocs.ts")), true);
+});

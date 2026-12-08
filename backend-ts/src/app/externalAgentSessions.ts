@@ -7,7 +7,7 @@ import { desktopTurns, latestDesktopTurn, insertDesktopTurn, finishDesktopTurn, 
  */
 import { posix, win32 } from "node:path";
 import { projectLocation } from "../nodes/projectLocation.ts";
-import { sessionOwner } from "./sessionContinuationTypes.ts";
+import { EXTERNAL_AGENTS, sessionOwner, type ExternalAgent } from "./sessionContinuationTypes.ts";
 import { createHash } from "node:crypto";
 import { reconcileContinuationReport } from "./sessionContinuationStore.ts";
 import { Type, type Static } from "@sinclair/typebox";
@@ -28,7 +28,7 @@ const MAX_REPLY = 16_000;
 
 const short = (max: number) => Type.String({ maxLength: max });
 export const AgentSessionReportSchema = Type.Object({
-  agent: Type.Union([Type.Literal("claude"), Type.Literal("codex")]),
+  agent: Type.Union(EXTERNAL_AGENTS.map(agent => Type.Literal(agent))),
   event: Type.Union([Type.Literal("prompt"), Type.Literal("stop"), Type.Literal("end")]),
   session_id: Type.String({ minLength: 1, maxLength: 200, pattern: "^[A-Za-z0-9._:-]+$" }),
   turn_id: Type.Optional(short(200)),
@@ -43,9 +43,18 @@ export const AgentSessionReportSchema = Type.Object({
 export type AgentSessionReport = Static<typeof AgentSessionReportSchema>;
 
 type SessionRow = {
-  id: string; device_id: string; agent: "claude" | "codex"; session_id: string; machine: string; cwd: string; branch: string; title: string;
+  id: string; device_id: string; agent: ExternalAgent; session_id: string; machine: string; cwd: string; branch: string; title: string;
   last_prompt_at: string; last_turn_at: string; seen_at: string; ended_at: string; updated_at: string;
 };
+
+export function resumeCommandFor(agent: ExternalAgent, sessionId: string): string {
+  switch (agent) {
+    case "claude": return `claude --resume ${sessionId}`;
+    case "codex": return `codex resume ${sessionId}`;
+    case "pi-coding-agent": return `pi --session ${sessionId}`;
+    case "antigravity": return `agy --resume ${sessionId}`;
+  }
+}
 
 const clip = (value: string, max: number) => value.length > max ? `${value.slice(0, max)}…` : value;
 const clean = (value: string | undefined, max: number) => clip(redactSensitiveText((value ?? "").trim()), max);
@@ -155,7 +164,7 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
       ...(name ? { facts: [{ key: "project", label: bt("b.app.feedProjection.project"), value: name }] } : {}),
       source: [name, row.branch, row.machine].filter(Boolean).join(" · ") || undefined,
       risk: "low", primary_navigation: { label: bt("b.app.externalAgentSessions.4"), action: "open_session" }, secondary: [{ label: bt("b.app.externalAgentSessions.5"), decision: "approve" }],
-      resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
+      resume_command: resumeCommandFor(row.agent, row.session_id),
       updated_at: row.last_turn_at
     };
     return [{ key: row.id, card }];
@@ -229,7 +238,7 @@ export function readAgentSession(db: RunnerDatabase, key: string): AppAgentSessi
     contract: "app.agent_session.v1", id: row.id, agent: row.agent, project: project(row, projectRoots(db)), branch: row.branch,
     machine: row.machine, title: sessionDisplayTitle(db, row), open: !row.ended_at,
     last_active_at: [row.last_turn_at, row.last_prompt_at, row.updated_at].filter(Boolean).sort().at(-1)!,
-    resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
+    resume_command: resumeCommandFor(row.agent, row.session_id),
     turns: turns.map(turn => ({
       seq: turn.seq,
       ...(messageIds.has(turn.seq) ? { message_id: messageIds.get(turn.seq)! } : {}),

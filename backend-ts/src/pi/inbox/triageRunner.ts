@@ -17,7 +17,7 @@ import { getPiSoul } from "../../db/repositories/pi/soul.ts";
 import { soulTriageSummary } from "../soul/soul.ts";
 import { buildTriageContext, saveTriageContextSnapshot, type TriageContextOptions, type TriageSelfProfile } from "./triageContext.ts";
 import { triagePromptVersion, triageSystemPrompt } from "./triagePrompt.ts";
-import { PREFILTER_SKIP_REASON, runTriagePrefilter, type InboxPrefilterOptions, type InboxPrefilterResult } from "./triagePrefilter.ts";
+import { isTrivialChitchatSegment, PREFILTER_SKIP_REASON, runTriagePrefilter, type InboxPrefilterOptions, type InboxPrefilterResult } from "./triagePrefilter.ts";
 import { readTriageRules } from "./triageRules.ts";
 import { parseTriageOutput, TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID, type TriageOutput } from "./triageSchema.ts";
 
@@ -105,6 +105,9 @@ export async function runInboxTriage(
   }
   if (prefilter.mode !== "off") {
     updateInboxTriageRun(db, run.id, { prefilter_json: JSON.stringify(prefilter) }, clock());
+  }
+  if (!prefilter.skip && options.prefilter?.mode !== "shadow" && isTrivialChitchatSegment(context.segment)) {
+    prefilter = { mode: "skip", status: "observed", skip: true, threshold: 1, model: "local_trivial_rule", kind: "chitchat", chitchat: 1, message_count: job.pendingEventIds.length };
   }
   if (prefilter.skip) {
     const plan = planPrefilterSkip(context, {

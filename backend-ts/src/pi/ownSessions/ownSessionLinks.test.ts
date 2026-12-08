@@ -13,6 +13,7 @@ import { readInboxPersonalItems } from "../../http/work/commandCenterInboxItems.
 import { readInboxAttention } from "../../http/work/commandCenterAttentionDetails.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { listTodos } from "../inbox/todos.ts";
+import { insertDesktopTurn, finishDesktopTurn } from "../../app/desktopTurnStore.ts";
 import { ownSessionLinkCard, respondOwnSessionLink, type OwnSessionLinkDeps } from "./ownSessionLinks.ts";
 
 // 全部为构造数据。
@@ -129,6 +130,41 @@ test("continue sends the original message into the session and creates nothing e
   expect(listActionProposals(db)).toHaveLength(0);
   expect(getAttentionInboxItem(db, id)!.status).toBe("actioned");
   await expect(respondOwnSessionLink(db, d.value, id, "continue", "user:test", NOW)).rejects.toThrow("已经处理过了");
+});
+
+test("continue reads target session turns to synthesize a context-aware prompt, and falls back on model failure", async () => {
+  const { db, chatId } = await setup();
+  insertDesktopTurn(db, "codex:s1", 1, "先 review !276 和 !274", "2026-11-20T08:30:00.000Z");
+  finishDesktopTurn(db, "codex:s1", 1, "!276 还有一个 P2 待修复，修完再合并。", "2026-11-20T08:35:00.000Z", "t1");
+  const d = deps();
+  const requests: TriageModelRequest[] = [];
+  d.value.composePromptModel = async request => {
+    requests.push(request);
+    return { output: "赵艺博刚在钉钉询问安卓包进度；请结合当前会话里刚打好的 1.0.3 签名 AAB，直接检查并继续上传到 Play 内测。", model: "fake-compose" };
+  };
+  const id = linkId(db, chatId);
+  await respondOwnSessionLink(db, d.value, id, "continue", "user:test", NOW);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]!.userPrompt).toContain("!276 还有一个 P2 待修复");
+  expect(requests[0]!.userPrompt).toContain("安卓包什么时候能传 Play 内测？");
+  expect(d.sent[0]!.text).toContain("结合当前会话里刚打好的 1.0.3 签名 AAB");
+
+  // 改选别的会话时，读取的是目标新会话的上下文；若模型报错则平滑退回默认模板。
+  const second = await setup();
+  seedSession(second.db, "codex:s2");
+  insertDesktopTurn(second.db, "codex:s2", 1, "另一个会话的专属上下文", "2026-11-20T08:40:00.000Z");
+  finishDesktopTurn(second.db, "codex:s2", 1, "这是 s2 的上一轮回复", "2026-11-20T08:45:00.000Z", "t2");
+  const d2 = deps();
+  const switchedRequests: TriageModelRequest[] = [];
+  d2.value.composePromptModel = async request => {
+    switchedRequests.push(request);
+    throw new Error("timeout");
+  };
+  await respondOwnSessionLink(second.db, d2.value, linkId(second.db, second.chatId), "continue:codex:s2", "user:test", NOW);
+  expect(switchedRequests).toHaveLength(1);
+  expect(switchedRequests[0]!.userPrompt).toContain("这是 s2 的上一轮回复");
+  expect(d2.sent[0]!.key).toBe("codex:s2");
+  expect(d2.sent[0]!.text).toContain("> 安卓包什么时候能传 Play 内测？");
 });
 
 test("continue falls back to the original issue when the session cannot be reached", async () => {

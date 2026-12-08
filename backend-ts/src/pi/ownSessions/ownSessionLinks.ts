@@ -16,7 +16,9 @@ import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { createAttentionInboxItem, getAttentionInboxItem } from "../../db/repositories/intakeRuns.ts";
 import { recordBrainEvent } from "../brain/brainLedger.ts";
 import { createDecisionProposal } from "../inbox/triageApplyWrites.ts";
-import { choicesFor, continuationText, ownSessionDisplay, readOwnSessionLink, requestTitle, SWITCH_SESSION_PREFIX, type OwnSessionLink, type OwnSessionLinkChoice } from "./ownSessionLinkItem.ts";
+import type { TriageModel } from "../inbox/triageRunner.ts";
+import { choicesFor, ownSessionDisplay, readOwnSessionLink, requestTitle, SWITCH_SESSION_PREFIX, type OwnSessionLink, type OwnSessionLinkChoice } from "./ownSessionLinkItem.ts";
+import { composeOwnSessionContinuationPrompt } from "./ownSessionContinuationPrompt.ts";
 import { agentSessionLabel } from "../../app/externalAgentSessions.ts";
 import { OWN_SESSION_LINK_MESSAGE_PREFIX } from "../../app/linkedSessionContinuations.ts";
 import { bt } from "../../i18n/text.ts";
@@ -27,6 +29,8 @@ export type OwnSessionLinkDeps = {
   send: (sessionKey: string, text: string, clientMessageId: string) => Promise<unknown>;
   /** 批准并执行一个提案（建 issue 用）。 */
   approveProposal: (proposalId: string, actor: string) => Promise<void>;
+  /** 可选：测试或调用方注入的续聊提示词合成模型；未传时按脑模型配置自动选择并平滑回退。 */
+  composePromptModel?: TriageModel;
 };
 
 export type OwnSessionLinkResult = { id: number; choice: OwnSessionLinkChoice; proposal_id: string; fallback_reason: string; session_key: string; todo_id: number };
@@ -49,7 +53,8 @@ export async function respondOwnSessionLink(
   let fallback = "";
   if (picked === "continue") {
     try {
-      await deps.send(sessionKey, continuationText(db, link), `${OWN_SESSION_LINK_MESSAGE_PREFIX}${id}`);
+      const prompt = await composeOwnSessionContinuationPrompt(db, link, sessionKey, { model: deps.composePromptModel });
+      await deps.send(sessionKey, prompt, `${OWN_SESSION_LINK_MESSAGE_PREFIX}${id}`);
     } catch (error) {
       fallback = error instanceof Error ? error.message : String(error);
     }

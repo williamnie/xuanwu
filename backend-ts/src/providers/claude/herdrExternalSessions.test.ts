@@ -45,8 +45,13 @@ test("finds the external user's session over a Unix socket; waits for a new Stop
   state = "working"; stopped = new Date().toISOString();
   await Bun.sleep(20);
   expect(events.some(event => event.type === "done")).toBe(false);
+  state = "blocked";
+  await until(() => events.some(event => event.raw?.method === "herdr/permission_request"));
+  state = "working";
+  await until(() => events.some(event => event.raw?.method === "approval/resolved"));
   state = "idle";
   await until(() => events.some(event => event.type === "done"));
+  expect(events.filter(event => event.raw?.method === "herdr/permission_request")).toHaveLength(1);
   expect(events.filter(event => event.type === "text").at(-1)?.text).toBe("native reply");
   expect(inputs).toBe(1);
   await expect(provider.sendExternalSessionMessage({ sessionId: id, cwd, prompt: "/exit" })).rejects.toThrow("普通文字");

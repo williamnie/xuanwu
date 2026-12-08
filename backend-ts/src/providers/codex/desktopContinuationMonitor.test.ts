@@ -55,6 +55,39 @@ test("interrupted, failed, and unconfirmed outcomes explain the next action", as
   expect(await monitor.wait("missing", { pollMs: 1, timeoutMs: 15 })).toMatchObject({ status: "failed", reason: expect.stringContaining("已送达") });
 });
 
+test("waitForPrompt matches both event_msg user_message and response_item user input_text", async () => {
+  const fixture = await setup();
+  const monitorA = await fixture.prepare();
+  const seenA: string[] = [];
+  await appendFile(fixture.path,
+    event("task_started", "other-turn") +
+    row("response_item", { type: "message", role: "user", content: [{ type: "input_text", text: "别的消息" }] }) +
+    event("task_complete", "other-turn", { last_agent_message: "无关回复" }) +
+    event("task_started", "queued-turn") +
+    row("response_item", {
+      type: "message", role: "user",
+      content: [{ type: "input_text", text: "（玄武转来）请复核 !280" }],
+      internal_chat_message_metadata_passthrough: { turn_id: "queued-turn" }
+    }) +
+    row("response_item", { type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text: "!280 复核完成" }] }) +
+    event("task_complete", "queued-turn")
+  );
+  expect(await monitorA.waitForPrompt("（玄武转来）请复核 !280", { onTurn: id => seenA.push(id) }))
+    .toEqual({ status: "completed", text: "!280 复核完成", turn_id: "queued-turn" });
+  expect(seenA).toEqual(["queued-turn"]);
+
+  const monitorB = await fixture.prepare();
+  const seenB: string[] = [];
+  await appendFile(fixture.path,
+    event("task_started", "legacy-turn") +
+    event("user_message", "legacy-turn", { message: "旧版排队消息" }) +
+    event("task_complete", "legacy-turn", { last_agent_message: "旧版回复" })
+  );
+  expect(await monitorB.waitForPrompt("旧版排队消息", { onTurn: id => seenB.push(id) }))
+    .toEqual({ status: "completed", text: "旧版回复", turn_id: "legacy-turn" });
+  expect(seenB).toEqual(["legacy-turn"]);
+});
+
 test("refuses a symlink outside the root, wrong thread, and replacement file with matching metadata", async () => {
   const fixture = await setup();
   const monitor = await fixture.prepare();

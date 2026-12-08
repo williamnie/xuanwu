@@ -81,6 +81,8 @@ export type BriefFacts = {
     open_gaps: number;
     /** 断档比上一份简报多了 */
     gaps_new: boolean;
+    /** 各插件未补齐的断档计数，便于在简报里指明具体来源与重试入口 */
+    gap_plugins?: Array<{ id: string; count: number }>;
   };
 };
 
@@ -169,7 +171,7 @@ function forgottenFacts(db: RunnerDatabase, now: Date): BriefFacts["forgotten"] 
 
 const OWN_SESSION_WINDOW_MS = 48 * 60 * 60_000;
 
-const agentName = (agent: string) => agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent;
+const agentName = (agent: string) => agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent === "pi-coding-agent" ? "Pi" : agent === "antigravity" ? "Antigravity" : agent;
 const projectName = (db: RunnerDatabase, id: string) => id && db.sqlite.query<{ name: string }, [string]>("select name from projects where id=?").get(id)?.name || "";
 
 function stalledFacts(db: RunnerDatabase, now: Date, confirmed: ReadonlySet<string>): BriefFacts["stalled"] {
@@ -324,6 +326,7 @@ function healthFacts(db: RunnerDatabase, now: string): BriefFacts["health"] {
     "select id, health_json, gap_json from source_plugins where enabled=1 order by id"
   ).all();
   const unhealthy: BriefFacts["health"]["unhealthy_plugins"] = [];
+  const gapPlugins: Array<{ id: string; count: number }> = [];
   let gaps = 0;
   for (const plugin of plugins) {
     const health = parse(plugin.health_json);
@@ -337,11 +340,22 @@ function healthFacts(db: RunnerDatabase, now: string): BriefFacts["health"] {
     }
     try {
       const list = JSON.parse(plugin.gap_json || "[]") as unknown;
-      if (Array.isArray(list)) gaps += list.filter((gap) => gap && typeof gap === "object" && ((gap as Record<string, unknown>).end === "" || (gap as Record<string, unknown>).abandoned === true)).length;
+      if (Array.isArray(list)) {
+        const pluginGaps = list.filter((gap) => gap && typeof gap === "object" && ((gap as Record<string, unknown>).end === "" || (gap as Record<string, unknown>).abandoned === true)).length;
+        if (pluginGaps > 0) {
+          gaps += pluginGaps;
+          gapPlugins.push({ id: plugin.id, count: pluginGaps });
+        }
+      }
     } catch { /* 坏数据不算断档 */ }
   }
   const priorGaps = previous?.facts.health?.open_gaps;
-  return { unhealthy_plugins: unhealthy, open_gaps: gaps, gaps_new: gaps > 0 && (typeof priorGaps !== "number" || gaps > priorGaps) };
+  return {
+    unhealthy_plugins: unhealthy,
+    open_gaps: gaps,
+    gaps_new: gaps > 0 && (typeof priorGaps !== "number" || gaps > priorGaps),
+    ...(gapPlugins.length > 0 ? { gap_plugins: gapPlugins } : {})
+  };
 }
 
 /** 上一份早报 / 晚报的事实（判断异常是新出现还是一直在）。 */

@@ -153,7 +153,7 @@ export class PiExecutorProvider implements ExecutorProvider {
     const transport = await this.beginOperation(input.cwd, input.sessionId, native.tools, native.extensions);
     try {
       await applyExecutionSettings(transport, input.model, input.reasoningEffort);
-      const outcome = await this.promptAndWait(transport, input.prompt ?? "", undefined, input);
+      const outcome = await this.promptAndWait(transport, input.prompt ?? "", input.onEvent, input);
       const sessionRef = outcome.sessionRef || input.sessionId;
       this.lastSessionRef = sessionRef;
       return { provider: this.id, provider_session_id: sessionRef, sessionId: sessionRef, turn_id: "" };

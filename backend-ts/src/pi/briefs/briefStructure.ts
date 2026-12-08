@@ -22,6 +22,7 @@ export function briefStructureRules(kind: string, assistantName = bt("b.pi.brief
     bt("b.pi.briefs.briefStructure.16", { assistantName }),
     bt("b.pi.briefs.briefStructure.11"),
     bt("b.pi.briefs.briefStructure.12"),
-    bt("b.pi.briefs.briefStructure.13")
+    bt("b.pi.briefs.briefStructure.13"),
+    "写给主人的简报正文统一使用第二人称「你」指代主人，不要在同事动态里直呼主人姓名；App 简报中不要输出 #9 这类内部指令序号。"
   ];
 }
