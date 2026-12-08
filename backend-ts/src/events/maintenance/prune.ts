@@ -167,8 +167,10 @@ async function applyRule(db: Database, rule: PruneRule, stats: RuleReport, size:
           db.run(`delete from ${table} where automation_id in (${marks})`, eligible);
         }
       }
+      // 单次自动化的子表已在当前写事务内清空，规则的 exists 此时不再成立。
+      const condition = rule.name === "completed_one_shot_automation" ? "" : ` and (${rule.where})`;
       const result = db.run(`${rule.update ? `update ${rule.table} set ${rule.update}` : `delete from ${rule.table}`}
-        where ${rule.key} in (${marks})`, eligible);
+        where ${rule.key} in (${marks})${condition}`, eligible);
       return { changed: Number(result.changes), payloads: rule.table === "issue_events" ? rows.map((row) => row.payload) : [] };
     });
     beforeBatch?.(rule.name);
