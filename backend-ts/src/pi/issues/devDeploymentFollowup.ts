@@ -102,8 +102,12 @@ export function createDevDeploymentFollowup(db: RunnerDatabase, issue: Issue, ma
 }
 
 function devPlanIdentity(type: string, payload: Record<string, unknown>): string {
-  if (type === "issue.create") return JSON.stringify([type, payload.title, payload.body, payload.status,
-    payload.project_id, payload.delivery_issue_id, payload.external_event_id, payload.inbox_chat_id]);
+  if (type === "issue.create") {
+    // 执行器优先读取 description，其次才是 body。计划比对应使用相同优先级。
+    const description = typeof payload.description === "string" ? payload.description.trim() : "";
+    return JSON.stringify([type, payload.title, description || payload.body, payload.status,
+      payload.project_id, payload.delivery_issue_id, payload.external_event_id, payload.inbox_chat_id]);
+  }
   const params = payload.params && typeof payload.params === "object" && !Array.isArray(payload.params)
     ? Object.entries(payload.params).sort(([left], [right]) => left.localeCompare(right)) : [];
   return JSON.stringify([type, payload.skill_key, payload.revision, payload.actions_digest, payload.project_id,

@@ -64,6 +64,11 @@ test("authorized DEV history gives a high-risk fallback task and a draft only af
     { type: "issue.create", risk: "high", requires_approval: true,
       payload: { project_id: "demo", body: expect.stringContaining("1234cafe") } }
   ] });
+  const original = getActionProposal(db, id)!;
+  const action = original.actions[0]!;
+  expect(devDeploymentPlanMatches(db, { ...original, actions: [
+    { ...action, payload: { ...action.payload, description: "发布到正式环境" } }
+  ] })).toBe(false);
   const approved = approveActionProposal(db, id, "operator");
   updateActionProposalActions(db, id, [{ ...approved.actions[0]!, execution_status: "completed", result: { id: 53 } }]);
   expect(recordDevDeploymentIssueSuccess(db, 53)).toBe(true);
