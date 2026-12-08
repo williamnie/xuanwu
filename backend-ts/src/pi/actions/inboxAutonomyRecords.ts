@@ -28,10 +28,10 @@ export type InboxApprovalCountResult = { rule: AutonomyRuleRecord; suggestion_at
  * 用户批准一个 Inbox 动作：只累计到会话级（streak+1、approved_count+1），避免一次批准同时推高三级。
  * `message.reply_send` 等锁定动作也计数，但不提示放开。
  */
-export function recordInboxApproval(db: RunnerDatabase, category: InboxAutonomyCategory, now = new Date()): InboxApprovalCountResult {
+export function recordInboxApproval(db: RunnerDatabase, category: InboxAutonomyCategory, now = new Date(), approvingProposalId = ""): InboxApprovalCountResult {
   const chatRule = ensureChatAutonomyRule(db, category, now);
   const rule = recordAutonomyApproval(db, chatRule.id);
-  return { rule, suggestion_attention_id: maybeSuggestInboxAutonomy(db, rule, category, now) };
+  return { rule, suggestion_attention_id: maybeSuggestInboxAutonomy(db, rule, category, now, approvingProposalId) };
 }
 
 /** 用户驳回：会话级 streak 清零、rejected_count+1。mode 的回退由调用方（HTTP 用户操作）负责。 */
@@ -69,14 +69,15 @@ export function recordInboxAutoRun(
  * 已经放开（或被禁止）的类别、锁定动作不提示。返回新建的 Attention 条目 id，未提示时为 0。
  */
 export function maybeSuggestInboxAutonomy(
-  db: RunnerDatabase, rule: AutonomyRuleRecord, category: InboxAutonomyCategory, now = new Date()
+  db: RunnerDatabase, rule: AutonomyRuleRecord, category: InboxAutonomyCategory, now = new Date(), approvingProposalId = ""
 ): number {
   const settings = readInboxAutonomySettings(db);
   if (!settings.enabled || !isReleasableInboxAction(rule.action_type) || rule.scope_kind !== "chat") return 0;
-  const threshold = rule.action_type.startsWith("skill.run:") ? settings.skill_suggest_streak : settings.suggest_streak;
+  const threshold = rule.action_type === "issue.create" ? settings.suggest_streak
+    : rule.action_type.startsWith("skill.run:") ? settings.skill_suggest_streak : 5;
   if (rule.streak < threshold) return 0;
-  const calibration = readSelfStartCalibration(db, category.source, category.chat_id, category.action_type);
-  if (calibration.scores.length && !calibration.eligible) return 0;
+  const calibration = readSelfStartCalibration(db, category.source, category.chat_id, category.action_type, threshold, approvingProposalId);
+  if (calibration.scores.length >= threshold && !calibration.eligible) return 0;
   if (rule.suggested_at && now.getTime() - Date.parse(rule.suggested_at) < AUTONOMY_SUGGEST_COOLDOWN_MS) return 0;
   const rules = inboxAutonomyRules(db, category);
   const ordered = [rules.chat, rules.person, rules.source].filter((item): item is AutonomyRuleRecord => item !== null);

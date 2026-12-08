@@ -22,7 +22,7 @@ export function scoreInboxSelfStart(db: RunnerDatabase, input: {
   const highRisk = input.risk === "high" || family === "deploy_prod" || input.type === "message.reply_send"
     || isInboxAutonomySensitive(...input.texts);
   const safeScope = family === "deploy_dev" || /(?:\.read|\.list|\.lookup|\.status_lookup)$/.test(input.type);
-  const ruleScore = highRisk ? 25 : Math.min(95, (safeScope ? 70 : 45) + Math.min(priorCount, 10) * 5);
+  const ruleScore = highRisk ? 25 : Math.min(95, (safeScope ? 70 : 50) + Math.min(priorCount, 10) * 10);
   const reason = highRisk ? bt("b.pi.actions.inboxSelfStart.risk")
     : priorCount ? bt("b.pi.actions.inboxSelfStart.history", { count: priorCount })
     : safeScope ? bt("b.pi.actions.inboxSelfStart.scope") : bt("b.pi.actions.inboxSelfStart.noHistory");

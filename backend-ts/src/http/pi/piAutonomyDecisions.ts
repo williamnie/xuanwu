@@ -62,7 +62,7 @@ export function inboxActionLink(db: RunnerDatabase, action: PiAction | null): In
 
 /** 用户批准：会话级计数，可能触发放开提示。 */
 export function applyInboxApproval(db: RunnerDatabase, link: InboxActionLink): void {
-  if (link.category) recordInboxApproval(db, link.category);
+  if (link.category) recordInboxApproval(db, link.category, undefined, link.proposal.id);
 }
 
 /**
