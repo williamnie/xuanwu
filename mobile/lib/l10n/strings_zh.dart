@@ -633,4 +633,6 @@ const Map<String, String> stringsZh = {
   'm.v04.sessions.count': '{n} 个会话',
   'm.v04.sessions.load_failed': '会话列表加载失败：{v}',
   'm.features.feed.card_view.self_start': '{name}自评 {score} 分 · {reason}',
+  'm.v04.matter.owner_progress': '你在电脑上推进 · {text}',
+  'm.v04.matter.owner_replied': '你已回复 · {text}',
 };

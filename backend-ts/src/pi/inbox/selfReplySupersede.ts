@@ -1,3 +1,4 @@
+import { recordMatterOwnerReply } from "../matters/matterOwnerProgress.ts";
 /**
  * 你自己回过了，草稿就作废（docs/design/personal-agent-experience.md 5.1"我替你处理了"）。
  *
@@ -26,6 +27,7 @@ export function supersedeDraftsOnSelfReply(db: RunnerDatabase, chatId: number, r
     const chat = proposalChat(db, proposal);
     if (chat?.id !== chatId || answeredAt(db, proposal.evidence_refs, proposal.created_at) >= replied) continue;
     if (reply && chat.chat_type === "group" && repliesToSomeoneElse(reply, senderNames(db, proposal.evidence_refs))) continue;
+    if (reply) recordMatterOwnerReply(db, proposal.id, reply.content, repliedAt);
     rejectActionProposal(db, proposal.id, SELF_REPLY_ACTOR, SELF_REPLY_REASON);
     createPiActionEvent(db, {
       action_id: `proposal:${proposal.id}`, actor: SELF_REPLY_ACTOR, event_type: "inbox.draft_superseded_by_self_reply",

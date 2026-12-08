@@ -648,6 +648,13 @@ class _MatterWhyBodyState extends ConsumerState<_MatterWhyBody> {
             ),
             const SizedBox(height: XwSpace.gap),
           ],
+          for (final ev in (_detail?.events ?? const <AppMatterEvent>[]).where((e) => e.isOwnerProgress && e.ownerProgressText.isNotEmpty)) ...[
+            Text(
+              tr(ev.kind == 'owner_replied' ? 'm.v04.matter.owner_replied' : 'm.v04.matter.owner_progress', {'text': ev.ownerProgressText}),
+              style: xwText(XwText.sub, color: p.tx2),
+            ),
+            const SizedBox(height: XwSpace.gap),
+          ],
           for (final ev in (_detail?.events ?? const <AppMatterEvent>[]).where((e) => e.isFactNoticeSent && e.factNoticeText.isNotEmpty)) ...[
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

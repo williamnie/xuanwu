@@ -92,4 +92,6 @@ export default {
   'matters.page.openCount': '{count} open',
   'matters.page.scopeLabel': 'Scope',
   'matters.page.originLabel': 'Origin',
+  "matters.event.owner_progress": "Updated on your computer",
+  "matters.event.owner_replied": "You replied",
 };

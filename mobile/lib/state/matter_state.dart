@@ -124,6 +124,8 @@ class AppMatterEvent {
   final String createdAt;
   final Map<String, Object?> payload;
 
+  bool get isOwnerProgress => kind == 'owner_progress' || kind == 'owner_replied';
+  String get ownerProgressText => (payload['text'] as String? ?? '').trim();
   bool get isFactNoticeSent => kind == 'fact_notice_sent';
   bool get isFactNoticeCorrected => kind == 'fact_notice_corrected';
   String get factNoticeText => (payload['text'] as String? ?? '').trim();

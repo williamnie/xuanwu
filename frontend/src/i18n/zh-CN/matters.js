@@ -92,4 +92,6 @@ export default {
   'matters.page.openCount': '没结的 {count} 件',
   'matters.page.scopeLabel': '范围',
   'matters.page.originLabel': '来源',
+  "matters.event.owner_progress": "你在电脑上推进",
+  "matters.event.owner_replied": "你已回复",
 };

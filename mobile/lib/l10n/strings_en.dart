@@ -633,4 +633,6 @@ const Map<String, String> stringsEn = {
   'm.v04.sessions.count': '{n} sessions',
   'm.v04.sessions.load_failed': 'Couldn\'t load sessions: {v}',
   'm.features.feed.card_view.self_start': '{name} assessment {score}/100 · {reason}',
+  'm.v04.matter.owner_progress': 'Updated on your computer · {text}',
+  'm.v04.matter.owner_replied': 'You replied · {text}',
 };

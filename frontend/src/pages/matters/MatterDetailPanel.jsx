@@ -245,8 +245,10 @@ export function MatterDetailPanel({
             <ul className="matter-event-list">
               {events.map((ev) => (
                 <li className="matter-event-row" key={ev.id}>
-                  <span className="ds-mono-label">{String(ev.kind || '').toUpperCase()}</span>
+                  <span className="ds-mono-label">{['owner_progress', 'owner_replied'].includes(ev.kind) ? tx(`matters.event.${ev.kind}`) : String(ev.kind || '').toUpperCase()}</span>
                   <span className="ds-mono-label">{String(ev.decision_outcome || '').toUpperCase()}</span>
+                  {['owner_progress', 'owner_replied'].includes(ev.kind) && typeof ev.payload?.text === 'string'
+                    ? <span>{ev.payload.text}</span> : null}
                   <time>{formatMatterTime(ev.created_at)}</time>
                 </li>
               ))}

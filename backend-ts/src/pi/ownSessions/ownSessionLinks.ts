@@ -1,3 +1,4 @@
+import { linkEntity, matterForEntity } from "../matters/matterStore.ts";
 /**
  * ADR-XW-0102 §4.3：分拣发现这件事和你自己在做的某个会话有关时，不直接建单或起草，先问你。
  *
@@ -62,6 +63,10 @@ export async function respondOwnSessionLink(
   if (picked === "new_issue" || picked === "not_related" || fallback) {
     proposalId = materialize(db, id, link, now);
     if (proposalId && link.decision.conclusion === "triage_issue") await deps.approveProposal(proposalId, actor);
+  }
+  if (picked === "continue" && !fallback && link.decision.matter_id
+      && matterForEntity(db, "own_session", sessionKey) === null) {
+    linkEntity(db, { matterId: link.decision.matter_id, entityType: "own_session", entityId: sessionKey, role: "execution", now });
   }
   const todoId = picked === "later" ? createLaterTodo(db, id, link, now) : 0;
   const resolution = { choice: picked, proposal_id: proposalId, fallback_reason: fallback, actor, at: now.toISOString(), session_key: sessionKey, ...(todoId ? { todo_id: todoId } : {}) };

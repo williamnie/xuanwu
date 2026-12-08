@@ -1,3 +1,4 @@
+import { recordMatterOwnerProgress } from "../pi/matters/matterOwnerProgress.ts";
 import { desktopTurns, latestDesktopTurn, insertDesktopTurn, finishDesktopTurn, pruneDesktopTurns } from "./desktopTurnStore.ts";
 /**
  * ADR-XW-0099 2.11: claude / codex sessions the user starts directly on a dev machine.
@@ -123,6 +124,7 @@ export function recordAgentSessionReport(db: RunnerDatabase, deviceId: string, r
         insertDesktopTurn(db, key, nextSeq, "", "", text, at, report.turn_id ?? "");
       }
       db.sqlite.run("update external_agent_sessions set last_turn_at=max(last_turn_at,?) where id=?", [at, key]);
+      recordMatterOwnerProgress(db, key, report.turn_id || String(last && !last.finished_at ? last.seq : nextSeq), text, at);
     } else {
       db.sqlite.run("update external_agent_sessions set ended_at=? where id=?", [at, key]);
     }
