@@ -892,6 +892,7 @@
   "b.pi.issues.devDeploymentFollowup.draft": "This change is now on DEV. Could you run a regression check?",
   "b.pi.issues.devDeploymentFollowup.pending": "Changes awaiting deployment",
   "b.pi.matters.directTask.incomplete": "The read-only turn could not finish. Its findings are in a task proposal.",
+  "b.pi.matters.directTask.reply": "Reply with the verification result",
   "b.pi.issues.devDeploymentFollowup.issueTitle": "Merge and deploy #{id} to DEV",
   "b.pi.issues.devDeploymentFollowup.issueBody": "Deploy only to DEV. Source issue #{id} (#/tasks?workId=xw:work:issues:{id}), accepted commit {commit}{branch}. Verify the DEV endpoint or page and record deployment evidence."
 }

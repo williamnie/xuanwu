@@ -1,3 +1,4 @@
+import { draftDirectTaskReply } from "./directTaskReply.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createActionProposal, getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
@@ -77,6 +78,7 @@ export async function runEntrustedDirectTask(db: RunnerDatabase, event: MatterEv
     if (current?.outcome !== "pending") return null;
     if (completed) {
       deliverMatter(db, { matterId: matter.id, mode: "brief", text: `${summary}\n${evidence.join(" · ")}`, actor: "direct_task", now });
+      draftDirectTaskReply(db, event, summary, evidence, now);
       setMatterStatus(db, matter.id, "done", now);
     } else {
       const proposalId = `direct-task-followup:${event.id}`;
