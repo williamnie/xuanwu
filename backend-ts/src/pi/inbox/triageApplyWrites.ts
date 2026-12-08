@@ -1,3 +1,4 @@
+import { scoreInboxSelfStart } from "../actions/inboxSelfStart.ts";
 /**
  * 分拣结论落库用的辅助（从 triageApply.ts 拆出）：标记消息、写记忆、拼提案载荷、解析项目。
  */
@@ -100,6 +101,13 @@ export function proposal(
   db: RunnerDatabase, runId: number, index: number, chat: InboxChatRecord, decision: PlannedDecision, evidence: string[],
   type: string, payload: Record<string, unknown>, summary: string, now: Date, targetHints: Record<string, unknown>[] = []
 ): string {
+  const skillId = type === "skill.run" && typeof payload.skill_id === "string" ? payload.skill_id : "";
+  const actionType = skillId ? `skill.run:${skillId}` : type;
+  const selfStart = scoreInboxSelfStart(db, {
+    type: actionType, source: chat.source, chatId: chat.id, risk: decision.risk,
+    texts: [summary, decision.reason, decision.issue?.title ?? "", decision.issue?.body ?? "", skillId],
+    precedentCount: decision.self_start_precedents, model: decision.self_start
+  });
   const record = createActionProposal(db, {
     id: `inbox-triage-${runId}-${index + 1}`,
     origin: "inbox",
@@ -112,7 +120,7 @@ export function proposal(
     status: "proposed",
     actions: [{
       id: `action-1-${type.replace(/[^a-z0-9]+/gi, "-")}`,
-      type, payload, risk: decision.risk, requires_approval: true, confidence: decision.confidence,
+      type, payload: { ...payload, self_start: { ...selfStart, action_type: actionType } }, risk: decision.risk, requires_approval: true, confidence: decision.confidence,
       rationale: redactSensitiveText(decision.reason), summary: summary || decision.reason, evidence_refs: evidence, target_hints: targetHints
     }]
   }, now);

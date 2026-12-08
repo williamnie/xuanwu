@@ -23,7 +23,7 @@ export type InboxAutonomySettings = {
 };
 
 export const DEFAULT_INBOX_AUTONOMY_SETTINGS: InboxAutonomySettings = {
-  enabled: true, daily_cap: null, suggest_streak: 5, skill_suggest_streak: 3, get time_zone() { return systemTimeZone(); }, default_auto_triage_issue: true
+  enabled: true, daily_cap: null, suggest_streak: 3, skill_suggest_streak: 3, get time_zone() { return systemTimeZone(); }, default_auto_triage_issue: true
 };
 
 /** 同一规则放开提示的冷却期（第 6 节：7 天内不重复提示）。 */

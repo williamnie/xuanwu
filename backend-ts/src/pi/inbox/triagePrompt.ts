@@ -22,7 +22,7 @@ import { MEMORY_WRITING_RULES } from "../memory/memoryWriting.ts";
 import { TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v15";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v16";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，用中文判断这一段会话。系统已备好上文、项目、规则、纠正、记忆、未完成事项和用户自己的会话。无需查询。
 
@@ -56,7 +56,7 @@ ${MEMORY_WRITING_RULES}
 除 ignore 的 reason 外，reason、purpose、todo.title、reminder.text、issue.title、summary 都给用户读。写一句自然的话，说清谁、要什么或说了什么、打算怎么处理，最多 40 字。不写模型判断过程、系统术语或英文字段。issue.body 给执行者，写清来源与细节。
 只输出符合 ${TRIAGE_SCHEMA_ID} 的一个 JSON 对象，如：
 {"decisions":[{"event_refs":["e1"],"conclusion":"ignore","reason":"chitchat","risk":"low","confidence":0.9}],"summary":"一句话概括"}
-每个结论必填 event_refs、conclusion、reason、risk（low/high）、confidence（0~1）。按需填 purpose、draft、todo、reminder、issue、skill、memories、related_session、matter。todo 为 {title,due_at?}，reminder 为 {text,due_at}，issue 为 {title,body,project_id?,project_confidence?}，skill 为 {id,params?}，params 的值是字符串。每条记忆为 {kind,text,about?,valid_until?}。不要输出额外字段及 JSON 之外的内容。`;
+每个结论必填 event_refs、conclusion、reason、risk（low/high）、confidence（0~1）。按需填 purpose、draft、todo、reminder、issue、skill、memories、related_session、matter。todo 为 {title,due_at?}，reminder 为 {text,due_at}，issue 为 {title,body,project_id?,project_confidence?}，skill 为 {id,params?}，params 的值是字符串。每条记忆为 {kind,text,about?,valid_until?}。需要主人决定的结论，可加 self_start：{score,reason}，score 为 0–100，reason 一句话说明是否适合直接开工。正式环境、资金、对外发送和不明确的任务应给低分。不要输出额外字段及 JSON 之外的内容。`;
 
 /** prompt_version：正文版本 + 规则哈希（无规则时不带）。回放按版本对比。 */
 export function triagePromptVersion(rulesHash: string): string {

@@ -53,7 +53,7 @@ export default function AutonomyRulesPanel() {
   };
   const changeMode = (rule, mode) => busyWith(`rule:${rule.id}`, async () => {
     const result = await autonomyRulesApi.setMode(rule.id, mode);
-    setRules(current => replaceRule(current, result?.rule));
+    setRules(current => replaceRule(current, result?.rule ? { ...rule, ...result.rule } : result?.rule));
     message.success(tx('s.autonomy.AutonomyRulesPanel.4', { ruleTitle: ruleTitle(rule), value: RULE_MODE_OPTIONS.find(([value]) => value === mode)?.[1] || mode }));
   });
   const changeStanding = (item, mode) => busyWith(`standing:${item.id}`, async () => {
@@ -175,6 +175,12 @@ export function AutonomyRulesTable({ rules = [], loading = false, busy = '', onM
           <span className="autonomy-rules-scope" role="cell">
             <span>{ruleTitle(rule)}</span>
             <small className="ds-mono-label">{ruleScopeText(rule)}</small>
+            {rule.self_start_calibration?.scores?.length ? <small className="ds-mono-label">
+              {tx('s.autonomy.AutonomyRulesPanel.calibration', {
+                scores: rule.self_start_calibration.scores.join(' / '),
+                rate: Math.round(rule.self_start_calibration.approved_rate * 100),
+              })}
+            </small> : null}
           </span>
           <span role="cell">
             <select aria-label={tx('s.autonomy.AutonomyRulesPanel.29', { ruleTitle: ruleTitle(rule), actionLabel: actionLabel(rule.action_type) })} className="form-control" disabled={Boolean(busy)} onChange={event => onModeChange(rule, event.target.value)} value={rule.mode}>

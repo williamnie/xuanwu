@@ -10,6 +10,7 @@ import { TRIAGE_DRAFT_MAX_CHARS, TRIAGE_MEMORY_LIMIT, isSensitiveText } from "./
 import { bt } from "../../i18n/text.ts";
 
 export function normalizeDecision(planned: PlannedDecision, source: TriageOutputDecision, index: number, notes: string[]): PlannedDecision {
+  planned.self_start = source.self_start;
   planned.memories = [...(source.memories ?? [])];
   switch (planned.conclusion) {
     case "reply_draft": {

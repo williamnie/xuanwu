@@ -1,0 +1,52 @@
+{
+  "schema": "app.card.v1",
+  "id": "card-inbox-1201",
+  "kind": "decide",
+  "tone": "wait",
+  "label": "要你定 · 任务",
+  "intent": "task",
+  "subject_ref": {
+    "type": "inbox_decision",
+    "id": "1201"
+  },
+  "headline": "把已验收的改动部署到 DEV",
+  "source": "孟浩 · 钉钉",
+  "body": "分支与目标环境已确认，部署后检查首页是否正常。",
+  "evidence": [
+    {
+      "label": "原消息",
+      "text": "周三下午有空一起过一下吗？",
+      "source_ref": "event:88231"
+    },
+    {
+      "label": "我参考了",
+      "text": "你最近 4 次评审都约在下午三点左右"
+    }
+  ],
+  "risk": "low",
+  "self_start": {
+    "score": 82,
+    "reason": "仅部署到开发环境",
+    "source": "blend"
+  },
+  "primary": {
+    "label": "创建任务",
+    "decision": "approve"
+  },
+  "secondary": [
+    {
+      "label": "改一下",
+      "decision": "request_changes"
+    },
+    {
+      "label": "不用",
+      "decision": "reject"
+    }
+  ],
+  "person": {
+    "key": "dingtalk:menghao",
+    "name": "孟浩",
+    "note": "落地页负责人"
+  },
+  "updated_at": "2026-11-06T08:45:01+08:00"
+}

@@ -92,6 +92,9 @@ export const AppCardSchema = Type.Object({
   choices: Type.Optional(Type.Array(AppCardChoiceSchema)),
   default_choice: Type.Optional(Type.String()),
   risk: literals(["low", "high"] as const),
+  self_start: Type.Optional(Type.Object({
+    score: Type.Number({ minimum: 0, maximum: 100 }), reason: text, source: literals(["model", "rule", "blend"] as const)
+  }, { additionalProperties: false })),
   primary: Type.Optional(AppCardActionSchema),
   /** Navigation primary action; distinct from decisions so old clients can keep their session link. */
   primary_navigation: Type.Optional(AppCardNavigationSchema),

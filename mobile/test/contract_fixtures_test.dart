@@ -12,6 +12,11 @@ import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
 Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync());
 
 void main() {
+  test('the optional self-start card assessment round trips', () {
+    final json = fixture('self_start_card.json')! as Json;
+    expect(AppCard.fromJson(json).selfStart?.score, 82);
+    expect(AppCard.fromJson(json).toJson(), json);
+  });
   test('native turn detail round trips full items', () {
     final json = fixture('run_turn_detail.json')! as Json;
     expect(RunTurnDetail.fromJson(json).toJson(), json);

@@ -1,3 +1,4 @@
+import { selfStartFromPayload } from "../pi/actions/inboxSelfStart.ts";
 import { precedentAskCard } from "../pi/precedents/precedentAskItem.ts";
 import { listAppMessageTools } from "./appMessageTools.ts";
 import { handoffResultText } from "../domain/handoff/acceptedDelivery.ts";
@@ -163,6 +164,8 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
         ...(str(item.reason) ? [{ label: bt("b.app.feedProjection.8"), text: str(item.reason) }] : [])
       ],
       risk: reply || item.risk !== "low" ? "high" : "low",
+      ...(proposal?.actions[0]?.payload.self_start
+        ? { self_start: selfStartFromPayload(proposal.actions[0].payload.self_start) } : {}),
       primary: { label: reply ? bt("b.app.feedProjection.16") : todo ? bt("b.app.feedProjection.17") : item.kind === "skill_run" ? bt("b.app.feedProjection.run") : bt("b.app.feedProjection.18"), decision: "approve" },
       secondary: todo ? secondary().filter(action => action.decision !== "request_changes") : secondary(),
       updated_at: proposal?.updated_at ?? todo!.updated_at

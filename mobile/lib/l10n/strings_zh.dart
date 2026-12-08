@@ -632,4 +632,5 @@ const Map<String, String> stringsZh = {
   'm.v04.sessions.asking_tag': '在问你',
   'm.v04.sessions.count': '{n} 个会话',
   'm.v04.sessions.load_failed': '会话列表加载失败：{v}',
+  'm.features.feed.card_view.self_start': '{name}自评 {score} 分 · {reason}',
 };

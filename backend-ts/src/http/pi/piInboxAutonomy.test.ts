@@ -288,12 +288,12 @@ describe("TD-3 第 6 节 mode 的写入途径", () => {
   test("streak reaching the threshold suggests once in Attention, not again within 7 days; accepting writes auto", async () => {
     const f = await setup();
     const suggestions = () => listAttentionInboxItems(f.db, {}).filter((item) => item.primary_intent === INBOX_AUTONOMY_SUGGESTION_INTENT);
-    for (let i = 0; i < 4; i++) await approveProposal(f, f.inboxProposal().id);
+    for (let i = 0; i < 2; i++) await approveProposal(f, f.inboxProposal().id);
     expect(suggestions()).toHaveLength(0);
     await approveProposal(f, f.inboxProposal().id);
     expect(suggestions()).toHaveLength(1);
     const rule = chatRule(f)!;
-    expect(rule.streak).toBe(5);
+    expect(rule.streak).toBe(3);
     expect(rule.mode).toBe("ask"); // 提示不会自己放开
     expect(rule.suggested_at).not.toBe("");
     await approveProposal(f, f.inboxProposal().id);
@@ -330,7 +330,7 @@ describe("TD-3 第 6 节 mode 的写入途径", () => {
 describe("TD-3 第 11 节接口", () => {
   test("settings GET/PUT validates values and audits changes; managed executors cannot write", async () => {
     const f = await setup();
-    expect((await f.call("/api/pi/autonomy/settings")).body).toEqual({ enabled: true, daily_cap: null, suggest_streak: 5, skill_suggest_streak: 3, time_zone: "Asia/Shanghai", default_auto_triage_issue: true });
+    expect((await f.call("/api/pi/autonomy/settings")).body).toEqual({ enabled: true, daily_cap: null, suggest_streak: 3, skill_suggest_streak: 3, time_zone: "Asia/Shanghai", default_auto_triage_issue: true });
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { daily_cap: -1 } })).status).toBe(400);
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { enabled: "no" } })).status).toBe(400);
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { default_auto_triage_issue: "yes" } })).status).toBe(400);
