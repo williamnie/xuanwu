@@ -258,14 +258,18 @@ test("emoji-only prefilter preserves a message with an attachment", async () => 
 test("the production-scale rule blocks fit without using the prior-message budget", async () => {
   await withDb((db) => {
     const { chatA } = seedInterleaved(db);
-    for (let index = 0; index < 14; index++) {
+    for (let index = 0; index < 9; index++) {
       createPiMemoryItem(db, { id: `user-rule-${index}`, scope: "global", kind: "workflow",
         content: `规则 ${index}：同事明确要求部署开发环境时，先核对项目和分支，再读取此前的验收结论与负责人。`,
         authority: "user_explicit", source_type: "manual_settings" });
     }
+    const projectIds = Array.from({ length: 20 }, (_, index) => `example-project-${index}`);
+    for (const id of projectIds) createProject(db, { id, name: `项目 ${id}`, cwd: "/var/tmp", provider: "codex" });
     const rules = "- 需要发布时先匹配项目与分支\n- 已有明确答复时不重复起草\n- 处理人主动接手后只保留进度";
     const context = buildTriageContext(db, buildTriageJob(db, getInboxChat(db, chatA)!, NOW), { now: NOW, rules });
-    expect(context.tokens.user_rules).toBeGreaterThan(500);
+    expect(context.tokens.user_rules).toBeGreaterThan(243);
+    expect(DEFAULT_TRIAGE_BUDGETS.projects).toBeGreaterThanOrEqual(1386);
+    for (const id of projectIds) expect(context.blocks.projects).toContain(`${id}：`);
     expect(context.trimmed.truncated_blocks).not.toContain("user_rules");
     expect(context.trimmed.truncated_blocks).not.toContain("rules");
     expect(context.blocks.rules).toContain("处理人主动接手后只保留进度");
