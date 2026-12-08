@@ -172,8 +172,8 @@ function commitmentEvidence(db: RunnerDatabase, row: Commitment) {
 }
 
 function sameCommitment(a: string, b: string): boolean {
-  const dates = a.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
-  if (!dates.some((date) => b.includes(date))) return false;
+  const primaryDate = a.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+  if (!primaryDate || primaryDate !== b.match(/\d{4}-\d{2}-\d{2}/)?.[0]) return false;
   const words = (text: string) => new Set(
     text.toLowerCase().replace(/\d{4}-\d{2}-\d{2}/g, " ").match(/[a-z][a-z0-9-]{2,}|[\p{Script=Han}]{2}/gu) ?? []
   );
@@ -203,8 +203,7 @@ function linkCommitments(db: RunnerDatabase, since: string, now: Date, summary: 
       matterId = mergeMatters(db, matterId, duplicate.matterId, now).id;
     }
     if (matterId === null) {
-      matterId = duplicate?.matterId ?? evidence.map((event) => matterForEntity(db, "external_event", event.id))
-        .find((id) => id !== null && getMatter(db, id)?.status === "waiting_others") ?? null;
+      matterId = duplicate?.matterId ?? null;
       if (matterId === null) {
         matterId = createMatter(db, { title: row.content.slice(0, 120), originKind: "commitment",
           originRef: row.id, status: "waiting_others", now }).id;

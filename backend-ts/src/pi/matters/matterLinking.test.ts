@@ -154,3 +154,19 @@ test("a handled proposal does not close a matter waiting for someone else", asyn
   repairExistingMatters(db, NOW);
   expect(readMatterView(db, matterId)?.status).toBe("done");
 });
+
+test("secondary dates and shared messages do not merge separate commitments", async () => {
+  const db = await open();
+  event(db, 10, "安排两次检查");
+  for (const [id, content] of [
+    ["a", "2026-12-08 检查 MOVO 安卓各会员档位权限"],
+    ["b", "2026-12-09 回归 2026-12-08 发现的 MOVO 安卓缺陷"],
+    ["c", "2026-12-09 集中回归 MOVO 安卓缺陷"]
+  ]) {
+    db.sqlite.run(`insert into pi_memory_items (id, scope, scope_id, kind, content, citation_type, citation_id, confidence, created_at, updated_at)
+      values (?, 'inbox_chat', '2', 'commitment', ?, 'inbox_chat', '2#e10', 'high', ?, ?)`, [id, content, ago(2), ago(2)]);
+  }
+  syncMatterLinks(db, { now: NOW });
+  expect(matterForEntity(db, "pi_memory_item", "b")).toBe(matterForEntity(db, "pi_memory_item", "c"));
+  expect(matterForEntity(db, "pi_memory_item", "a")).not.toBe(matterForEntity(db, "pi_memory_item", "b"));
+});
