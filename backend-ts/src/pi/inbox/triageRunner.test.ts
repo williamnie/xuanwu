@@ -120,7 +120,7 @@ describe("TD-1 S5 triage runner and apply", () => {
       expect(result.status).toBe("applied");
       expect(model.calls).toHaveLength(1);
       expect(model.calls[0]!.userPrompt).toContain(e(ids.m1!));
-      expect(model.calls[0]!.systemPrompt).toContain("被且只被一个结论覆盖");
+      expect(model.calls[0]!.systemPrompt).toContain("每条 e 消息有且只有一个结论");
       const decisions = listInboxDecisions(db, chatId).reverse();
       expect(decisions.map((decision) => decision.conclusion)).toEqual(["reply_draft", "triage_issue"]);
       for (const id of job.pendingEventIds) expect(eventStatus(db, id).inbox_status).toBe("covered");
