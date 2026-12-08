@@ -27,7 +27,9 @@ export function syncMatterStatus(db: RunnerDatabase, matterId: number, now = new
     const handled = db.sqlite.query<{ id: number; created_at: string }, [number]>(
       "select id, created_at from matter_events where matter_id = ? and kind = 'handled_elsewhere' order by id desc limit 1"
     ).get(matterId);
-    const completed = entities.find((entity) => entity.status === "done" || entity.resolution === "handled_by_user");
+    const completed = entities.find((entity) => entity.status === "done"
+      || (matter.status !== "waiting_others" && entity.resolution === "handled_by_user"));
+    if (matter.status === "waiting_others" && !completed && !handled) return;
     const abandoned = entities.find((entity) => ["cancelled", "rejected"].includes(entity.status));
     const source = completed ?? (handled
       ? { entity_type: "matter_event", entity_id: String(handled.id), updated_at: handled.created_at }

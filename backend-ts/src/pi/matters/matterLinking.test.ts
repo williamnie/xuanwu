@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { repairExistingMatters, syncMatterLinks } from "./matterLinking.ts";
-import { draftStaleness, appendMatterEvent, listMatters, matterForEntity, readMatterView } from "./matterStore.ts";
+import { draftStaleness, appendMatterEvent, listMatters, matterForEntity, readMatterView, setMatterStatus } from "./matterStore.ts";
 
 const open = useTestDatabase("matter-linking-");
 const NOW = new Date("2026-12-05T12:00:00Z");
@@ -138,4 +138,19 @@ test("owner-handled proposals with a newer incoming message leave the matter ope
   repairExistingMatters(db, NOW);
   expect(readMatterView(db, matterId)?.status).toBe("open");
   expect(readMatterView(db, matterId)?.events.filter((event) => event.kind === "status_synced")).toHaveLength(1);
+});
+
+test("a handled proposal does not close a matter waiting for someone else", async () => {
+  const db = await open();
+  event(db, 4749, MESSAGE);
+  proposal(db, "handled", "proposed", []);
+  syncMatterLinks(db, { now: NOW });
+  const matterId = matterForEntity(db, "pi_action_proposal", "handled")!;
+  setMatterStatus(db, matterId, "waiting_others", NOW);
+  db.sqlite.run("update pi_action_proposals set status = 'rejected', resolution = 'handled_by_user' where id = 'handled'");
+  repairExistingMatters(db, NOW);
+  expect(readMatterView(db, matterId)?.status).toBe("waiting_others");
+  appendMatterEvent(db, { matterId, kind: "handled_elsewhere", dedupeKey: "actual-resolution", now: NOW });
+  repairExistingMatters(db, NOW);
+  expect(readMatterView(db, matterId)?.status).toBe("done");
 });
