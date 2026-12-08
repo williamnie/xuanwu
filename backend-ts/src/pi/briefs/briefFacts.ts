@@ -215,11 +215,12 @@ function waitingOnOthersFacts(db: RunnerDatabase, now: Date): NonNullable<BriefF
     const list = parse(row.facts_json).waiting_on_others;
     if (Array.isArray(list)) for (const item of list) recent.add(Number((item as { matter_id?: unknown }).matter_id));
   }
-  return db.sqlite.query<{ id: number; title: string; updated_at: string }, [string]>(`
+  return db.sqlite.query<{ id: number; title: string; updated_at: string }, [string, string]>(`
     select id, title, updated_at from matters
-    where status = 'waiting_others' and merged_into = 0 and updated_at <= ?
+    where status = 'waiting_others' and merged_into = 0
+      and ((follow_up_after = '' and updated_at <= ?) or (follow_up_after <> '' and follow_up_after <= ?))
     order by updated_at asc limit 50
-  `).all(quietBefore).filter((row) => !recent.has(row.id)).slice(0, WAITING_MAX)
+  `).all(quietBefore, now.toISOString()).filter((row) => !recent.has(row.id)).slice(0, WAITING_MAX)
     .map((row) => ({ matter_id: row.id, title: text(row.title, 120), since: row.updated_at }));
 }
 

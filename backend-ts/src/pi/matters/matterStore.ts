@@ -13,6 +13,7 @@ export const STALING_EVENT_KINDS = ["issue_accepted", "issue_failed", "fact_chan
 
 export type Matter = {
   id: number; title: string; project_id: string; status: MatterStatus; origin_kind: string; origin_ref: string;
+  waiting_person_key: string; waiting_topic: string; follow_up_after: string;
   redispatch_count: number; merged_into: number; created_at: string; updated_at: string; closed_at: string;
 };
 export type MatterIntent = {

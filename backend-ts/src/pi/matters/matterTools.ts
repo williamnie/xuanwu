@@ -1,3 +1,4 @@
+import { resolveWaitingPerson } from "./matterWaiting.ts";
 /**
  * v0.4.0 M1 T4（docs/v0.4.0-m1-design.md D3）：主 Pi 管事的工具。
  *
@@ -17,7 +18,7 @@ import { updateMatterDraft, voidMatterDraft } from "./matterDrafts.ts";
 import { FACT_NOTICE_SENT_EVENT, sendFactNotice } from "./factNotice.ts";
 import { heldIssuesOfMatter } from "./matterHeldAcceptance.ts";
 import {
-  appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, mergeMatters,
+  appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, MatterError, mergeMatters,
   readMatterView, resolveMatterId, setMatterStatus, type MatterStatus, type MatterView
 } from "./matterStore.ts";
 
@@ -77,9 +78,12 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
       Type.Object({
         matter_id: matterId,
         status: Type.Union([Type.Literal("in_progress"), Type.Literal("waiting_others"), Type.Literal("dropped")]),
+        person: Type.Optional(Type.String({ maxLength: 160, description: "For waiting_others, name or sender key of the person asked to act." })),
+        topic: Type.Optional(Type.String({ maxLength: 300 })),
+        follow_up_after: Type.Optional(Type.String({ description: "ISO timestamp with time zone." })),
         reason: Type.String({ minLength: 1, maxLength: 300 })
       }, { additionalProperties: false }),
-      (input) => setStatus(db, { matterId: input.matter_id, status: input.status, reason: input.reason, actor, now: now() })),
+      (input) => setStatus(db, { matterId: input.matter_id, status: input.status, reason: input.reason, person: input.person, topic: input.topic, followUpAfter: input.follow_up_after, actor, now: now() })),
     tool("matter_merge", "Two matters are the same thing (for example a duplicate issue). Moves everything from `from` into `into`.",
       Type.Object({ from: matterId, into: matterId, reason: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }),
       (input) => mergeAndRecord(db, { from: input.from, into: input.into, reason: input.reason, actor, now: now() })),
@@ -245,13 +249,25 @@ function askUser(db: RunnerDatabase, input: { matterId: number; question: string
   return { matter_id: matter.id, status: matter.status, delivery };
 }
 
-function setStatus(db: RunnerDatabase, input: { matterId: number; status: MatterStatus; reason: string; actor: string; now: Date }) {
-  const matter = setMatterStatus(db, input.matterId, input.status, input.now);
-  appendMatterEvent(db, {
-    matterId: matter.id, kind: "status_set", dedupeKey: `status_set:${matter.id}:${input.status}:${input.now.toISOString()}`,
-    payload: { status: input.status, reason: input.reason, actor: input.actor }, now: input.now
-  });
-  return { matter_id: matter.id, status: matter.status };
+function setStatus(db: RunnerDatabase, input: { matterId: number; status: MatterStatus; reason: string; actor: string; now: Date; person?: string; topic?: string; followUpAfter?: string }) {
+  const person = input.status === "waiting_others" && input.person ? resolveWaitingPerson(db, input.person) : undefined;
+  if (person === null) throw new MatterError("waiting person must match one known contact");
+  const due = input.followUpAfter ? Date.parse(input.followUpAfter) : null;
+  if (due !== null && (!Number.isFinite(due) || !/(?:Z|[+-]\d{2}:\d{2})$/.test(input.followUpAfter!))) {
+    throw new MatterError("follow_up_after must be an ISO time with a time zone");
+  }
+  return db.transaction(() => {
+    const matter = setMatterStatus(db, input.matterId, input.status, input.now);
+    if (matter.status === "waiting_others") db.sqlite.run(`
+      update matters set waiting_person_key = coalesce(?, waiting_person_key),
+        waiting_topic = coalesce(?, waiting_topic), follow_up_after = coalesce(?, follow_up_after) where id = ?
+    `, [person ?? null, input.topic?.trim() ?? null, due === null ? null : new Date(due).toISOString(), matter.id]);
+    appendMatterEvent(db, {
+      matterId: matter.id, kind: "status_set", dedupeKey: `status_set:${matter.id}:${input.status}:${input.now.toISOString()}`,
+      payload: { status: input.status, reason: input.reason, actor: input.actor }, now: input.now
+    });
+    return { matter_id: matter.id, status: matter.status };
+  }).immediate();
 }
 
 function mergeAndRecord(db: RunnerDatabase, input: { from: number; into: number; reason: string; actor: string; now: Date }) {

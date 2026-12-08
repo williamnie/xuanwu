@@ -219,6 +219,8 @@ function linkCommitments(db: RunnerDatabase, since: string, now: Date, summary: 
       recordOriginalIntent(db, matterId, eventIds);
     }
     if (sender && getMatter(db, matterId)?.status === "waiting_others") {
+      db.sqlite.run("update matters set waiting_person_key = ?, waiting_topic = ? where id = ? and waiting_person_key = ''",
+        [sender, row.content.slice(0, 300), matterId]);
       candidates.push({ text: row.content, matterId });
       waiting.set(sender, candidates);
     }

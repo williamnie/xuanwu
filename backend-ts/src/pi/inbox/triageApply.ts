@@ -1,3 +1,4 @@
+import { matchWaitingMatter } from "../matters/matterWaiting.ts";
 import { actionFamily } from "../precedents/actionFamily.ts";
 import { decisionFamily } from "../precedents/precedentCheck.ts";
 import { appendInboxIssueFollowup } from "./triageIssueFollowup.ts";
@@ -272,7 +273,11 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         .filter((group) => group.refs.some((ref) => decision.refs.includes(ref)))
         .flatMap((group) => group.precedents.actions.filter((action) => actionFamily(action.label) === family).map((action) => action.count)));
       const projectId = decision.conclusion === "triage_issue" ? resolveProject(decision, input.context.project, requiring) : null;
-      const matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
+      const waitedFor = new Set(input.context.segment.filter((message) => decision.refs.includes(message.ref))
+        .map((message) => matchWaitingMatter(db, chat.source, message.sender_key, message.text)).filter((id) => id !== null));
+      const fallbackMatter = waitedFor.size === 1 ? [...waitedFor][0] : undefined;
+      const matterId = decision.matter_id ?? fallbackMatter
+        ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
       let proposalId = "";
       let attentionId = 0;
       const writtenMemories = writeMemories(db, chat, decision, segmentSenders, projectId?.project_id ?? "", now);
