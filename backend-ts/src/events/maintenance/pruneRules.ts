@@ -80,7 +80,7 @@ export function pruneRules(cutoff: string, debugCutoff: string, guardianCutoff: 
       // 保留创建、状态和用户评论供事项时间线使用。验收、证据、交付、最终产物和运行结果支持重放与审计。
       where: `type not in ('issue.log','issue.created','issue.status_changed','issue.comment','issue.runner_outcome',
         'issue.manual_done_override.v1','issue.pi_acceptance_applied.v1','issue.pi_human_acceptance_honored.v1',
-        'issue.verification_human_evidence.v1','issue.execution_evidence_context.v1','issue.inbox_followup.v1','issue.dev_delivery_followup_completed.v1')
+        'issue.verification_human_evidence.v1','issue.execution_evidence_context.v1','issue.inbox_followup.v1','issue.dev_delivery_followup_proposed.v1','issue.dev_delivery_followup_completed.v1')
         and type not like 'handoff.%' and type not like 'evidence.%' and type not like 'artifact.%'
         and ${older("created_at", retention.quarter)}
         and exists (select 1 from issues where issues.id=issue_events.issue_id and status in ('done','cancelled','failed'))`

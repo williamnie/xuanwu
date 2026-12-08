@@ -1,4 +1,4 @@
-import { recordDevDeploymentSuccess } from "../../pi/issues/devDeploymentFollowup.ts";
+import { devDeploymentPlanMatches, recordDevDeploymentSuccess } from "../../pi/issues/devDeploymentFollowup.ts";
 import { createProposalPiAction, retryableProposal } from "./piActionProposalRetry.ts";
 import { withIssueSourceText } from "../../pi/inbox/issueSourceText.ts";
 import { withIssueAttachmentList } from "../../pi/inbox/attachments.ts";
@@ -54,8 +54,12 @@ export async function approveAndExecuteActionProposal(
   input: ExecuteProposalInput
 ): Promise<ActionProposalRecord & { executions: ExecutionSummary[] }> {
   const existing = requireProposal(context.database, input.proposalID);
+  const edited = existing.status === "proposed" ? editedActions(existing, input.actionEdits) : existing.actions;
+  if (!devDeploymentPlanMatches(context.database, { ...existing, actions: edited })) {
+    throw new HttpError(409, "DEV deployment no longer matches the recorded plan");
+  }
   const editable = existing.status === "proposed"
-    ? updateActionProposalActions(context.database, existing.id, editedActions(existing, input.actionEdits))
+    ? updateActionProposalActions(context.database, existing.id, edited)
     : existing;
   const deferApproval = !!input.autonomy || !!input.factNotice || (editable.status === "proposed" && retryableProposal(editable));
   const approved = deferApproval || editable.status === "approved"

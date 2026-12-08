@@ -58,8 +58,30 @@ export function createDevDeploymentFollowup(db: RunnerDatabase, issue: Issue, ma
       payload: { ...basePayload(chat, 0, refs), ...plan.payload, project_id: issue.project_id,
         dev_delivery_followup: true, delivery_issue_id: issue.id, delivery_recipient: recipient } }]
   });
-  recordIssueEvent(db, issue.id, PROPOSED_EVENT, { proposal_id: proposalId, handoff_id: handoffId, skill_key: chosen.skill.key });
+  recordIssueEvent(db, issue.id, PROPOSED_EVENT, {
+    proposal_id: proposalId, handoff_id: handoffId,
+    plan: devPlanIdentity(getActionProposal(db, proposalId)?.actions[0]?.payload ?? {})
+  });
   return proposalId;
+}
+
+function devPlanIdentity(payload: Record<string, unknown>): string {
+  const params = payload.params && typeof payload.params === "object" && !Array.isArray(payload.params)
+    ? Object.entries(payload.params).sort(([left], [right]) => left.localeCompare(right)) : [];
+  return JSON.stringify([payload.skill_key, payload.revision, payload.actions_digest, payload.project_id,
+    payload.delivery_issue_id, payload.external_event_id, payload.inbox_chat_id, params]);
+}
+
+export function devDeploymentPlanMatches(db: RunnerDatabase, proposal: ActionProposalRecord): boolean {
+  if (!proposal.id.startsWith("handoff-dev-deploy:")) return true;
+  const action = proposal.actions[0];
+  if (proposal.actions.length !== 1 || action?.type !== "skill.run" || action.payload.dev_delivery_followup !== true
+      || typeof action.payload.delivery_issue_id !== "number") return false;
+  const row = db.sqlite.query<{ plan: string }, [number, string, string]>(`
+    select json_extract(payload, '$.plan') plan from issue_events where issue_id = ? and type = ?
+      and json_valid(payload) and json_extract(payload, '$.proposal_id') = ? order by id desc limit 1
+  `).get(action.payload.delivery_issue_id, PROPOSED_EVENT, proposal.id);
+  return row?.plan === devPlanIdentity(action.payload);
 }
 
 export function devDeploymentProposal(db: RunnerDatabase, handoffId: string): ActionProposalRecord | null {
