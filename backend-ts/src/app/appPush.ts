@@ -94,7 +94,7 @@ function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedP
   for (const item of page.items) {
     if (item.type !== "message" || item.role !== "xuanwu" || Date.parse(item.at) < contactSince || !isAppContactMessage(db, item.id)) continue;
     const urgent = isUrgentAppContactMessage(db, item.id);
-    candidates.push({ id: item.id, kind: "contact", revision: item.at, push: urgent, suppressed: !urgent, origin: { group: "contact", urgent } });
+    candidates.push({ id: item.id, kind: "contact", revision: item.at, push: true, suppressed: false, origin: { group: urgent ? "contact" : "ordinary:contact", urgent } });
   }
   const ids = new Set(candidates.map(card => card.id));
   const absent = stored.filter(row => !ids.has(row.id) && (row.kind !== "absent" || row.pending !== 0));

@@ -124,7 +124,7 @@ export function deliverMatter(db: RunnerDatabase, input: { matterId: number; mod
   let delivery = "";
   if (input.mode === "push") {
     delivery = sendContactMessage(db, {
-      kind: "pi_user_notice", text, idempotencyKey: `matter:${key}`, summary: text.slice(0, 200),
+      kind: "pi_user_notice", text, urgent: matter.origin_kind === "owner_chat", idempotencyKey: `matter:${key}`, summary: text.slice(0, 200),
       projectID: matter.project_id, payload: { matter_id: id, source: "pi_main" }, now: input.now
     }).status;
   }
