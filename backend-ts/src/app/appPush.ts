@@ -76,7 +76,7 @@ function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedP
   const mode = sessionNotifyMode(db);
   const candidates = cards.map(card => {
     const origin = pushOrigin(db, card);
-    const priority = isLinkedContinuationCard(card) && card.kind === "delivered" ? "interrupt" : appCardPushPriority(card, origin.urgent);
+    const priority = isLinkedContinuationCard(card) && card.kind === "delivered" ? "ordinary" : appCardPushPriority(card, origin.urgent);
     const enabled = pushes(card, mode);
     return {
       id: card.id, kind: card.kind as string, revision: card.updated_at,
@@ -135,10 +135,10 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
   // 「立即」提醒的会话卡和玄武主动转入的续聊卡不等刚离开 App 的宽限期；其它卡仍等。
   const graceUntil = () => appOfflineGraceUntil(db, currentTime());
   const skipsGrace = sessionNotifyMode(db) === "immediate";
-  const isSession = (id: string) => cards.find(card => card.id === id)?.subject_ref.type === "agent_session";
+  const isSession = (id: string) => cards.some(card => card.id === id && card.subject_ref.type === "agent_session" && card.kind === "decide");
   const bypassesGrace = (id: string) => {
     const card = cards.find(item => item.id === id);
-    return isLinkedContinuationCard(card) || (skipsGrace && card?.subject_ref.type === "agent_session");
+    return card?.kind === "decide" && (isLinkedContinuationCard(card) || (skipsGrace && card.subject_ref.type === "agent_session"));
   };
   const inGrace = graceUntil() > currentTime();
   if (inGrace && !pending.some(row => bypassesGrace(row.id))) return;
