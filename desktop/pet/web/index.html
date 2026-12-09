@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>玄武</title>
+  <link rel="stylesheet" href="pet.css">
+</head>
+<body>
+  <div id="stage">
+    <!-- 临时提示：办完了、玄武回你的话；几秒后自己收起 -->
+    <div id="toast" class="card hidden" role="status"></div>
+
+    <!-- 有事要你定：一次一件 -->
+    <section id="bubble" class="card hidden" aria-live="polite">
+      <header class="meta">
+        <span id="b-label"></span>
+        <span id="b-source"></span>
+        <span class="spacer"></span>
+        <span id="b-pos"></span>
+        <button id="b-next" class="icon" title="下一件" aria-label="下一件">›</button>
+        <button id="b-close" class="icon" title="先收起" aria-label="先收起">×</button>
+      </header>
+      <h2 id="b-headline"></h2>
+      <p id="b-body"></p>
+      <blockquote id="b-draft" class="hidden"></blockquote>
+      <p id="b-error" class="error hidden"></p>
+      <div class="actions">
+        <button id="b-primary" class="primary"></button>
+        <button id="b-handled" class="ghost">我处理了</button>
+        <button id="b-later" class="ghost">稍后</button>
+        <button id="b-web" class="ghost">网页看</button>
+      </div>
+      <form id="b-form" class="composer">
+        <input id="b-input" autocomplete="off" placeholder="说点什么：好 / 你去查下 / 先别动">
+        <button type="submit" class="send" aria-label="发送">↵</button>
+      </form>
+    </section>
+
+    <!-- 点宠物展开：待你定的事、在跑的事、直接跟玄武说话 -->
+    <section id="panel" class="card hidden">
+      <header class="meta">
+        <span id="p-name">玄武</span>
+        <span id="p-conn" class="conn"></span>
+        <span class="spacer"></span>
+        <button id="p-close" class="icon" title="收起" aria-label="收起">×</button>
+      </header>
+      <p id="p-error" class="error hidden"></p>
+      <div id="p-summary" class="summary"></div>
+      <ul id="p-list"></ul>
+      <form id="p-form" class="composer">
+        <input id="p-input" autocomplete="off" placeholder="交代一件事，或者问点什么">
+        <button type="submit" class="send" aria-label="发送">↵</button>
+      </form>
+    </section>
+
+    <div id="pet" class="idle" title="拖我到任何地方；点我看待办">
+      <span id="badge" class="hidden"></span>
+      <span id="zzz" aria-hidden="true">z<i>z</i><b>z</b></span>
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <defs>
+          <radialGradient id="shellFill" cx="45%" cy="35%" r="70%">
+            <stop offset="0" stop-color="#2dd4bf"/>
+            <stop offset="0.55" stop-color="#0f766e"/>
+            <stop offset="1" stop-color="#0b4f4a"/>
+          </radialGradient>
+          <linearGradient id="snakeFill" x1="0" x2="1">
+            <stop offset="0" stop-color="#5eead4"/>
+            <stop offset="1" stop-color="#14b8a6"/>
+          </linearGradient>
+        </defs>
+        <ellipse class="shadow" cx="60" cy="111" rx="36" ry="5"/>
+        <!-- 四只脚 -->
+        <g class="legs" fill="#a7d8c9" stroke="#0b4f4a" stroke-width="2">
+          <ellipse cx="32" cy="101" rx="8" ry="7"/>
+          <ellipse cx="50" cy="104" rx="7" ry="6"/>
+          <ellipse cx="72" cy="104" rx="7" ry="6"/>
+          <ellipse cx="88" cy="101" rx="8" ry="7"/>
+        </g>
+        <!-- 蛇身：绕在壳后面的一圈 -->
+        <path class="snake-back" d="M22 78 C 8 60, 20 30, 52 26 C 80 22, 104 40, 100 66" fill="none" stroke="url(#snakeFill)" stroke-width="7" stroke-linecap="round"/>
+        <!-- 龟壳 -->
+        <g class="shell">
+          <ellipse cx="60" cy="72" rx="40" ry="28" fill="url(#shellFill)" stroke="#0b4f4a" stroke-width="2.5"/>
+          <g fill="none" stroke="#99f6e4" stroke-opacity="0.55" stroke-width="2" stroke-linejoin="round">
+            <path d="M52 58 L68 58 L74 70 L68 82 L52 82 L46 70 Z"/>
+            <path d="M46 70 L30 66 M74 70 L90 66 M52 82 L44 94 M68 82 L76 94 M52 58 L46 48 M68 58 L74 48"/>
+          </g>
+          <path d="M30 92 Q60 104 90 92" fill="#d9f2ea" stroke="#0b4f4a" stroke-width="2" stroke-linejoin="round"/>
+        </g>
+        <!-- 蛇身：从壳前面绕出来，蛇头在右上 -->
+        <path class="snake-front" d="M100 66 C 98 84, 80 92, 70 90" fill="none" stroke="url(#snakeFill)" stroke-width="7" stroke-linecap="round"/>
+        <g class="snake-head">
+          <path d="M22 78 C 18 86, 26 92, 32 88" fill="none" stroke="url(#snakeFill)" stroke-width="7" stroke-linecap="round"/>
+          <ellipse cx="96" cy="24" rx="10" ry="8" fill="#5eead4" stroke="#0b4f4a" stroke-width="2"/>
+          <path d="M100 66 C 108 50, 104 34, 96 30" fill="none" stroke="url(#snakeFill)" stroke-width="7" stroke-linecap="round"/>
+          <circle class="eye" cx="99" cy="22" r="1.8" fill="#0b2b28"/>
+          <path class="tongue" d="M106 25 l6 -1 m-6 1 l6 2" stroke="#ef4444" stroke-width="1.5" stroke-linecap="round"/>
+        </g>
+        <!-- 龟头 -->
+        <g class="head">
+          <ellipse cx="18" cy="62" rx="14" ry="12" fill="#a7d8c9" stroke="#0b4f4a" stroke-width="2.5"/>
+          <g class="eyes">
+            <ellipse class="eye" cx="13" cy="58" rx="2.6" ry="3.2" fill="#0b2b28"/>
+            <ellipse class="eye" cx="22" cy="58" rx="2.6" ry="3.2" fill="#0b2b28"/>
+            <circle cx="12.2" cy="56.8" r="0.9" fill="#fff"/>
+            <circle cx="21.2" cy="56.8" r="0.9" fill="#fff"/>
+          </g>
+          <path class="sleep-eyes" d="M10 59 q3 2 6 0 M19 59 q3 2 6 0" fill="none" stroke="#0b2b28" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M14 66 q4 3 8 0" fill="none" stroke="#0b2b28" stroke-width="1.6" stroke-linecap="round"/>
+          <circle cx="9" cy="64" r="2.2" fill="#f9a8d4" opacity="0.6"/>
+          <circle cx="27" cy="64" r="2.2" fill="#f9a8d4" opacity="0.6"/>
+        </g>
+        <!-- 干活中：壳上转的小点 -->
+        <g class="work-dots" fill="#99f6e4">
+          <circle cx="60" cy="44" r="3"/><circle cx="72" cy="47" r="2.4"/><circle cx="48" cy="47" r="2"/>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <script src="pet.js"></script>
+</body>
+</html>

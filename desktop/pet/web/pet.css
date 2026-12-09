@@ -1,0 +1,142 @@
+/* 颜色、字体、圆角取自 docs/design-system/tokens.css（玄武墨青单点强调），不另起一套。 */
+:root {
+  color-scheme: light dark;
+  --font: 'Inter', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --card: #ffffff;
+  --text: #1c1917;
+  --text-2: #44403c;
+  --muted: #78716c;
+  --border: #e3ded5;
+  --primary: #0f766e;
+  --primary-hover: #115e59;
+  --primary-fg: #ffffff;
+  --primary-glow: rgba(15, 118, 110, 0.12);
+  --error: #b91c1c;
+  --success: #15803d;
+  --radius-sm: 4px;
+  --radius-lg: 10px;
+  --shadow: 0 8px 28px rgba(28, 25, 23, 0.18), 0 1px 3px rgba(28, 25, 23, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --card: #0d0e12;
+    --text: #ffffff;
+    --text-2: #d4d4d8;
+    --muted: #8b8b94;
+    --border: rgba(255, 255, 255, 0.12);
+    --primary: #2dd4bf;
+    --primary-hover: #5eead4;
+    --primary-fg: #070709;
+    --primary-glow: rgba(45, 212, 191, 0.14);
+    --error: #ef4444;
+    --success: #10b981;
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { font: 13px/1.5 var(--font); color: var(--text); user-select: none; -webkit-user-select: none; }
+.hidden { display: none !important; }
+
+#stage { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; padding: 8px 10px 6px; gap: 8px; }
+
+/* ---------- 卡片：气泡 / 面板 / 提示 ---------- */
+.card {
+  width: 340px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow); padding: 12px 14px; position: relative; margin-right: 36px;
+}
+#bubble::after, #panel::after {
+  /* 指向宠物的小尾巴 */
+  content: ""; position: absolute; right: 28px; bottom: -7px; width: 12px; height: 12px;
+  background: var(--card); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); transform: rotate(45deg);
+}
+.meta { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11.5px; min-height: 20px; }
+.meta .spacer { flex: 1; }
+#b-label { color: var(--primary); font-weight: 600; }
+#b-pos { font-variant-numeric: tabular-nums; }
+h2 { margin: 6px 0 4px; font-size: 14px; line-height: 1.45; font-weight: 600; color: var(--text); }
+#b-body { margin: 0 0 6px; color: var(--text-2); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+blockquote { margin: 6px 0 8px; padding: 8px 10px; border-left: 2px solid var(--primary); background: var(--primary-glow);
+  border-radius: var(--radius-sm); color: var(--text); white-space: pre-wrap; max-height: 150px; overflow: auto; user-select: text; -webkit-user-select: text; }
+.error { color: var(--error); margin: 4px 0; font-size: 12px; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 8px; }
+button { font: inherit; cursor: pointer; border-radius: var(--radius-sm); }
+button.primary { background: var(--primary); color: var(--primary-fg); border: 1px solid var(--primary); padding: 4px 14px; font-weight: 600; }
+button.primary:hover { background: var(--primary-hover); }
+button.ghost { background: transparent; color: var(--text-2); border: 1px solid var(--border); padding: 4px 10px; }
+button.ghost:hover { border-color: var(--primary); color: var(--primary); }
+button.icon { background: none; border: 0; color: var(--muted); width: 22px; height: 22px; font-size: 16px; line-height: 1; padding: 0; }
+button.icon:hover { color: var(--text); }
+button:disabled { opacity: 0.5; cursor: default; }
+
+.composer { display: flex; gap: 6px; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 3px 4px 3px 10px; }
+.composer:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); }
+.composer input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; min-width: 0; user-select: text; -webkit-user-select: text; }
+.composer input::placeholder { color: var(--muted); }
+.send { background: var(--primary); color: var(--primary-fg); border: 0; width: 26px; height: 24px; font-weight: 700; }
+
+#p-name { color: var(--text); font-weight: 600; font-size: 13px; }
+.conn::before { content: "●"; margin-right: 3px; font-size: 9px; vertical-align: 1px; }
+.conn.online { color: var(--success); }
+.conn.away, .conn.connecting { color: var(--muted); }
+.conn.error { color: var(--error); }
+.summary { color: var(--muted); font-size: 12px; margin: 6px 0; }
+#p-list { list-style: none; margin: 0 0 10px; padding: 0; max-height: 260px; overflow: auto; }
+#p-list li { padding: 7px 8px; border-radius: var(--radius-sm); cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
+#p-list li:hover { background: var(--primary-glow); }
+#p-list .t { color: var(--text); font-weight: 500; }
+#p-list .s { color: var(--muted); font-size: 11.5px; }
+#p-list .empty { color: var(--muted); cursor: default; }
+#p-list .empty:hover { background: none; }
+
+#toast { padding: 10px 14px; cursor: pointer; animation: rise .22s ease-out; }
+#toast .who { color: var(--primary); font-weight: 600; font-size: 11.5px; margin-bottom: 2px; }
+#toast .txt { color: var(--text); white-space: pre-wrap; max-height: 180px; overflow: auto; }
+#toast.done .who { color: var(--success); }
+#bubble, #panel { animation: rise .22s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+
+/* ---------- 宠物 ---------- */
+#pet { position: relative; width: 108px; height: 108px; cursor: grab; flex: none; }
+#pet.dragging { cursor: grabbing; }
+#pet svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 3px 6px rgba(0,0,0,.18)); }
+#pet .shadow { fill: rgba(0,0,0,.18); }
+#pet .shell, #pet .head, #pet .snake-head { transform-box: fill-box; transform-origin: center bottom; }
+#pet .shell { animation: breathe 3.6s ease-in-out infinite; }
+#pet .eyes { animation: blink 5.5s infinite; transform-box: fill-box; transform-origin: center; }
+#pet .sleep-eyes, #pet .work-dots, #pet .tongue { display: none; }
+#badge { position: absolute; top: 2px; right: 4px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+  background: #ef4444; color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; z-index: 2;
+  box-shadow: 0 0 0 2px var(--card); }
+#zzz { position: absolute; left: 0; top: 10px; color: var(--primary); font-weight: 700; display: none; font-size: 13px; }
+#zzz i, #zzz b { font-style: normal; display: inline-block; }
+#zzz i { font-size: 16px; transform: translate(4px, -8px); } #zzz b { font-size: 19px; transform: translate(8px, -18px); }
+
+/* 有事：探头 + 蛇吐信 */
+#pet.news .head { animation: peek 1.4s ease-in-out infinite; }
+#pet.news .snake-head { animation: sway 1.8s ease-in-out infinite; }
+#pet.news .tongue { display: inline; animation: flick .9s steps(2) infinite; }
+/* 干活中：壳上小点转圈 */
+#pet.working .work-dots { display: inline; animation: orbit 1.2s linear infinite; transform-box: view-box; transform-origin: 60px 52px; }
+/* 办完：点头 */
+#pet.nod .head { animation: nod .5s ease-in-out 3; }
+/* 离开电脑：睡觉 */
+#pet.away .eyes { display: none; }
+#pet.away .sleep-eyes { display: inline; }
+#pet.away #zzz { display: block; animation: drift 2.4s ease-in-out infinite; }
+#pet.away .shell { animation-duration: 5.5s; }
+/* 连不上中心：变灰 */
+#pet.error svg { filter: grayscale(.85) drop-shadow(0 3px 6px rgba(0,0,0,.18)); }
+#pet.connecting svg { opacity: .75; }
+
+@keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.025, .975); } }
+@keyframes blink { 0%,92%,100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes peek { 0%,100% { transform: translate(0,0) rotate(0); } 50% { transform: translate(-3px,-4px) rotate(-6deg); } }
+@keyframes sway { 0%,100% { transform: rotate(0); } 50% { transform: rotate(8deg); } }
+@keyframes flick { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes orbit { to { transform: rotate(360deg); } }
+@keyframes nod { 0%,100% { transform: rotate(0); } 50% { transform: translateY(3px) rotate(8deg); } }
+@keyframes drift { 0%,100% { transform: translateY(0); opacity: .9; } 50% { transform: translateY(-5px); opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { #pet *, .card { animation: none !important; } }
