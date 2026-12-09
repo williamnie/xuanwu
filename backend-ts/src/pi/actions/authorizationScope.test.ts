@@ -13,6 +13,14 @@ const BASE: PiActionEnvelope = {
 };
 
 describe("PI authorization scope matcher", () => {
+  test("direct-task read scopes allow repo reads only inside the chat's project", () => {
+    const base = [{ runner_resource: "issues" }, { runner_resource: "projects" }, { runner_resource: "own_sessions" }];
+    const repo = { ...BASE, action_type: "repo.search", issue_id: 0 };
+    expect(matchPiAuthorizationScope(repo, base).matched).toBe(false);
+    expect(matchPiAuthorizationScope(repo, [...base, { project_id: "demo" }]).matched).toBe(true);
+    expect(matchPiAuthorizationScope({ ...repo, project_id: "other" }, [...base, { project_id: "demo" }]).matched).toBe(false);
+  });
+
   test("matches issue_ids and project_id scopes with reasons", () => {
     expect(matchPiAuthorizationScope(BASE, { issue_ids: [7, 8], project_id: "demo" }))
       .toEqual({ matched: true, reason: "scope matched issue 7 in project demo" });

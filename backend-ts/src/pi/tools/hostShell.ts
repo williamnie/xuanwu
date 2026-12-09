@@ -116,7 +116,9 @@ export function isReadOnlyHostCommand(command: string): boolean {
   if (!program) return false;
   if (args.some(arg => SENSITIVE_ARG.test(arg))) return false;
   const prefixes = READ_ONLY_PREFIXES[program];
-  if (prefixes && args.length >= 1 && HELP_FLAGS.has(args.at(-1)!) && args.slice(0, -1).every(arg => !arg.startsWith("-"))) return true;
+  // 查子命令帮助（如 xuanwu attachment get --help）算只读：帮助前只能是一到两个子命令词，不能带选项或参数值。
+  if (prefixes && args.length >= 2 && args.length <= 3 && HELP_FLAGS.has(args.at(-1)!)
+    && args.slice(0, -1).every(arg => /^[a-z][a-z0-9_+-]*$/i.test(arg))) return true;
   if (prefixes && args.length === 1 && VERSION_FLAGS.has(args[0]!)) return true;
   if (prefixes) return prefixes.some(prefix => prefix.every((word, index) => args[index] === word)) && !args.some(arg => /^--?(output|out|o|file|write)\b/.test(arg));
   if (VERSION_ONLY_PROGRAMS.has(program)) return args.length === 1 && VERSION_FLAGS.has(args[0]!);

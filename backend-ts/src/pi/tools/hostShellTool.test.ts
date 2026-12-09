@@ -35,7 +35,9 @@ describe("host shell classifier", () => {
       "npm install -g chrome-use", "brew install jq", "find . -delete", "find . -exec rm {} ;", "cat ~/.xuanwu/hub_auth_token",
       "cat ~/.ssh/id_ed25519", "git push", "git -c core.pager=sh log", "node -e 1", "tree -o out.txt", "date -s 2020", "hostname evil",
       "echo $HOME", "ls `pwd`", "git remote add x y", "git branch -D main", "chrome-use extension install",
-      "/tmp/evil/ls", "~/.local/bin/chrome-use --version; rm -rf ~"
+      "/tmp/evil/ls", "~/.local/bin/chrome-use --version; rm -rf ~",
+      "python3 -c print(1) -h", "docker run -v /:/h alpine sh -h", "npx some-pkg -h", "uv run x.py -h", "node -e 1 --help",
+      "find . -delete -h", "git push --help", "xuanwu issue create --title x -h", "dws chat send hello -h"
     ]) expect([command, isReadOnlyHostCommand(command)]).toEqual([command, false]);
   });
 
