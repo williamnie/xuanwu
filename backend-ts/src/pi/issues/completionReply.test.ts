@@ -172,25 +172,21 @@ test("v0.4.0 M2.8: the draft no longer pings the owner directly; the brain decid
   expect(listActionProposals(f.db).filter(proposal => proposal.id.startsWith("inbox-completion-reply:"))).toHaveLength(1);
 });
 
-test("App-only group draft purpose survives database reopening without a direct message", async () => {
+test("group chats get no completion reply draft, only a skipped note for the main Pi", async () => {
   const f = await fixture();
   enablePhone(f.db);
   f.db.sqlite.run("update inbox_chats set chat_type='group',label='研发群' where id=?", [f.chatId]);
   const draft = await f.run(async () => ({ output: "已完成" }));
-  const page = projectAppFeed(f.db).page;
-  expect(page.items.filter(item => item.type === "message")).toEqual([]);
-  expect(page.items.find(item => item.type === "card" && item.card.id === `proposal:${draft!.id}`)).toMatchObject({
-    card: { headline: `告诉对方 #${f.issue.id} 已经做完` }
-  });
-  expect(readInboxPersonalItems(f.db).find(item => item.inbox?.proposal_id === draft!.id)?.inbox?.purpose)
-    .toBe(`告诉对方 #${f.issue.id} 已经做完`);
-  const reopened = await openDatabase({ stateDir: dirname(f.db.path) });
-  try {
-    enablePhone(reopened);
-    const { draftCompletionReply } = await import("./completionReply.ts");
-    await draftCompletionReply(reopened, f.issue, { summary: "完成" });
-    expect(notices(reopened)).toHaveLength(0);
-  } finally { reopened.close(); }
+  expect(draft).toBeNull();
+  expect(f.db.sqlite.query("select count(*) n from pi_action_proposals where id like 'inbox-completion-reply:%'").get()).toEqual({ n: 0 });
+  expect(projectAppFeed(f.db).page.items.filter(item => item.type === "card" && item.card.id.startsWith("proposal:inbox-completion-reply"))).toEqual([]);
+  expect(notices(f.db)).toHaveLength(0);
+  const skipped = f.db.sqlite.query<{ title: string; detail_json: string }, []>(
+    "select title, detail_json from pi_brain_events where kind='completion_reply_skipped'"
+  ).all();
+  expect(skipped).toHaveLength(1);
+  expect(skipped[0]!.title).toContain(`#${f.issue.id}`);
+  expect(JSON.parse(skipped[0]!.detail_json)).toMatchObject({ issue_id: f.issue.id, reason: "group_chat" });
 });
 
 test("failed draft persistence leaves no notice", async () => {

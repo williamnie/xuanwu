@@ -701,6 +701,7 @@
  "b.pi.matters.mainPi.takeOnFallback": "「{title}」这次没能在后台做完，需要的话再跟我说一次。",
  "b.pi.issues.completionReply.5": "#{id} 做完后你已经在会话里说过了，不再起草回复",
  "b.pi.issues.completionReply.6": "关于「{title}」，我这边已经有结果了。",
+ "b.pi.issues.completionReply.7": "#{id} 是群里交代的，按你的规则不替你在群里回复",
  "b.pi.issues.issuePlanningBody.1": "正文依赖章节必须与结构化依赖一致",
  "b.pi.issues.issuePlanningBody.2": "Issue 正文不能包含多个依赖章节",
  "b.pi.issues.issuePlanningBody.3": "- 无",

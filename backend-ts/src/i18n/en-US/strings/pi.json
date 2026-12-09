@@ -701,6 +701,7 @@
  "b.pi.matters.mainPi.takeOnFallback": "I couldn't finish “{title}” in the background this time; ask me again if you still need it.",
  "b.pi.issues.completionReply.5": "You already said so in the chat after #{id} finished, so no reply is drafted",
  "b.pi.issues.completionReply.6": "About \"{title}\", I have a result now.",
+ "b.pi.issues.completionReply.7": "#{id} came from a group chat; per your rule no reply is posted in groups",
  "b.pi.issues.issuePlanningBody.1": "The dependency section in the body must match the structured dependencies",
  "b.pi.issues.issuePlanningBody.2": "The issue body can't contain more than one dependency section",
  "b.pi.issues.issuePlanningBody.3": "- none",

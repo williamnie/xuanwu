@@ -142,7 +142,7 @@ test("messages use the shared supervisor conversation and become feed messages",
 });
 
 
-test("a created issue stays on the same card until explicitly started, and snooze is shared with desktop", async () => {
+test("approving an inbox issue card starts the issue on the same card, and snooze is shared with desktop", async () => {
   const f = await setup(); const proposal = f.inboxProposal({ type: "issue.create" });
   const run = createInboxTriageRun(f.db, { inbox_chat_id: f.chats["chat-a"]!, first_event_id: f.ids.a1!, last_event_id: f.ids.a1!, trigger: "manual", prompt_version: "fixture" });
   createInboxDecision(f.db, { triage_run_id: run.id, inbox_chat_id: f.chats["chat-a"]!, conclusion: "triage_issue", event_ids: [f.ids.a1!], proposal_id: proposal.id });
@@ -159,12 +159,8 @@ test("a created issue stays on the same card until explicitly started, and snooz
   expect((await f.call("/api/command-center/inbox")).body.counts.inbox).toBe(0);
   f.db.sqlite.run("update app_card_state set snoozed_until=''");
   await decideAppCard(f.context, before.id, { decision: "approve", expected_updated_at: card().updated_at });
-  const created = card();
-  expect(created.id).toBe(before.id);
-  expect(created.primary?.label).toBe("开始");
-  expect(f.db.sqlite.query("select status from issues").get()).toEqual({ status: "triage" });
-  expect(f.db.sqlite.query("select count(*) as n from inbox_triage_annotations").get()).toEqual({ n: 1 });
-  await decideAppCard(f.context, created.id, { decision: "approve", expected_updated_at: created.updated_at });
+  // 小北 2026-12-09：点一次「好」就开工，不再停在 triage 等第二次点「开始」。
   expect(f.db.sqlite.query("select status from issues").get()).toEqual({ status: "todo" });
+  expect(f.db.sqlite.query("select count(*) as n from inbox_triage_annotations").get()).toEqual({ n: 1 });
   expect(card()).toMatchObject({ id: before.id, kind: "running", progress: { stage: "已排队，等待执行" } });
 });

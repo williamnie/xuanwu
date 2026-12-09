@@ -4,7 +4,7 @@ import { projectAppFeed } from "../../app/feedProjection.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { getInboxTriageAnnotation } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
 import { listBrainEvents } from "../../pi/brain/brainLedger.ts";
-import { issueProposal } from "../pi/inboxIssueProposal.testFixture.ts";
+import { approveAsUser, issueProposal } from "../pi/inboxIssueProposal.testFixture.ts";
 import { autonomyFixture, SOURCE } from "../pi/piInboxAutonomy.testFixture.ts";
 import { decideAppCard } from "./appDecisions.ts";
 import { createSkillCandidate, listSkillCandidates } from "../../skills/business/skillCandidates.ts";
@@ -94,4 +94,16 @@ test("手机删除候选技能不要求分拣原因", async () => {
   });
   expect(response.status).toBe(200);
   expect(listSkillCandidates(f.db)[0]).toMatchObject({ status: "deleted" });
+});
+
+test("网页上批准收件箱建单提案即入队开工，不停在 triage", async () => {
+  const f = await setup();
+  const proposal = issueProposal(f);
+  await approveAsUser(f, proposal.id);
+  const issueId = getActionProposal(f.db, proposal.id)!.actions[0]!.result!.id;
+  expect(f.db.sqlite.query("select status from issues where id=?").get(issueId as number)).toEqual({ status: "todo" });
+  const control = f.db.sqlite.query<{ payload: string }, [number]>(
+    "select payload from issue_events where issue_id=? and type='issue.lifecycle_control.v1'"
+  ).get(issueId as number);
+  expect(JSON.parse(control!.payload)).toMatchObject({ before_status: "triage", after_status: "todo", operation: "enqueue" });
 });

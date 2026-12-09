@@ -38,6 +38,15 @@ export async function draftCompletionReply(
   if (issue.status !== "done" || !chatId) return null;
   const chat = getInboxChat(db, chatId);
   if (!chat || effectiveTier(db, chat) === "excluded") return null;
+  // 小北 2026-12-09：群里不替他回（线上群聊的完成回复 3 张全部没用上），只让主 Pi 在结果里说一句「群里没回」。
+  if (chat.chat_type !== "direct") {
+    recordBrainEvent(db, {
+      origin: "handoff", kind: "completion_reply_skipped", subjectRef: `issue:${issue.id}`, projectId: issue.project_id,
+      title: bt("b.pi.issues.completionReply.7", { id: issue.id }), importance: "info",
+      detail: { issue_id: issue.id, inbox_chat_id: chatId, reason: "group_chat" }
+    });
+    return null;
+  }
   const id = `inbox-completion-reply:issue:${issue.id}`;
   const existing = getActionProposal(db, id);
   if (existing) return existing;

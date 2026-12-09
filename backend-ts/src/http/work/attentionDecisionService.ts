@@ -28,6 +28,8 @@ import type { ProjectLoopStarter } from "../pi/piActionDispatch.ts";
 import { HttpError } from "../errors.ts";
 import { cleanString } from "../../util/values.ts";
 import { bt } from "../../i18n/text.ts";
+import { getIssue } from "../../db/repositories/issues.ts";
+import { createReadApiDomainHandlers } from "../readApiDomain.ts";
 
 type AttentionDecisionContext = {
   bus?: EventBus;
@@ -84,6 +86,7 @@ export async function resolveProposalDecision(
       approveAlways: always ? { scopeKind: cleanString(body.scope_kind ?? body.scopeKind) || "chat", reason: cleanString(body.reason) } : undefined
     });
     recordProposalAudit(context.database, result, "action_proposal.approved", actor, cleanString(body.reason));
+    await startApprovedInboxIssues(context, result, actor);
     if (actor !== MOBILE_ACTOR) recordOwnerDecisionLedger(context.database, { subjectRef: `proposal:${result.id}`, decision: action, title: result.summary, channel: "web" });
     for (const [index, execution] of result.executions.entries()) {
       const child = getPiAction(context.database, execution.pi_action_id);
@@ -315,4 +318,25 @@ function inboxItemID(value: string): number {
 
 function objectValue(value: unknown): DecisionBody {
   return value && typeof value === "object" && !Array.isArray(value) ? value as DecisionBody : {};
+}
+
+/**
+ * 小北 2026-12-09 定：收件箱提案经人批准（点「好」、网页同意、IM 回复同意）就是让玄武开工，
+ * 建出来的任务直接入队，不再停在 triage 等第二次点开工。自动放权（inbox_autonomy）建的任务不走这里，仍停在 triage。
+ * 入队失败不影响批准本身，任务留在 triage，由原有卡片和看板兜底。
+ */
+async function startApprovedInboxIssues(
+  context: AttentionDecisionContext, proposal: ActionProposalRecord & { executions?: ExecutionSummary[] }, actor: string
+): Promise<void> {
+  if (!isInboxProposal(proposal)) return;
+  const issues = createReadApiDomainHandlers(context).issues;
+  for (const action of proposal.actions) {
+    if (action.type !== "issue.create" || action.execution_status !== "completed" || typeof action.result?.id !== "number") continue;
+    if (getIssue(context.database, action.result.id)?.status !== "triage") continue;
+    try {
+      await issues.enqueue(action.result.id, {}, { kind: "operator", source: actor, threadID: "" });
+    } catch (error) {
+      console.warn(`[inbox] approved issue #${action.result.id} stays in triage: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }
