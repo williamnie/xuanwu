@@ -42,7 +42,7 @@ export function entrustDirectTask(db: RunnerDatabase, input: {
       rawQuote: quote, sourceText: event.content, sourceRef: ref, now: input.now });
   }
   appendMatterEvent(db, { matterId: id, kind: DIRECT_TASK_EVENT, dedupeKey: `direct_task:${refs.join(",")}`, needsDecision: true, now: input.now,
-    payload: { title: input.title, source: input.source, chat_id: input.chatId, evidence_refs: refs, request: quotes.join("\n") } });
+    payload: { created_matter: !matter, title: input.title, source: input.source, chat_id: input.chatId, evidence_refs: refs, request: quotes.join("\n") } });
   return id;
 }
 
@@ -79,7 +79,7 @@ export async function runEntrustedDirectTask(db: RunnerDatabase, event: MatterEv
     if (completed) {
       deliverMatter(db, { matterId: matter.id, mode: "brief", text: `${summary}\n${evidence.join(" · ")}`, actor: "direct_task", now });
       draftDirectTaskReply(db, event, summary, evidence, now);
-      setMatterStatus(db, matter.id, "done", now);
+      if (event.payload.created_matter === true) setMatterStatus(db, matter.id, "done", now);
     } else {
       const proposalId = `direct-task-followup:${event.id}`;
       if (!getActionProposal(db, proposalId)) {
