@@ -109,7 +109,7 @@ export async function composeOwnSessionContinuationPrompt(
     });
     const text = typeof response.output === "string" ? response.output.trim() : "";
     if (!text) return fallback;
-    return redactSensitiveText(text).slice(0, PROMPT_MAX);
+    return `${fallback}\n\n玄武建议本会话：${redactSensitiveText(text).slice(0, PROMPT_MAX)}`;
   } catch {
     return fallback;
   }
