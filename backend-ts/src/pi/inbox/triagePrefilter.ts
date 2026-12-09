@@ -87,15 +87,16 @@ export function prefilterInput(chat: { source: string; chat_type: string }, segm
   };
 }
 
-const TRIVIAL_CHITCHAT_RE = /^(?:好|好的|好哒|好滴|行|行的|中|可以|没问题|ok+|okay|roger|收到|收到啦|明白了?|了解了?|知道了?|谢谢|多谢|感谢|辛苦了?|客气了?|不客气|嗯+|哦+|噢+|啊+|哈哈+|呵呵+|嘿嘿+|666+|👍+|👌+|🙏+|👏+|🤝+|❤️+|\[(?:表情|动画表情|点赞|微笑|捂脸|玫瑰|抱拳|握手|大笑|偷笑|愉快|OK|好的)\])[！!。.~～,，\s]*$/i;
+const TRIVIAL_CHITCHAT_RE = /^(?:收到啦?|谢谢|多谢|感谢|辛苦了?|不客气|\[(?:表情|动画表情|点赞|微笑|捂脸|玫瑰|抱拳|握手|大笑|偷笑|愉快)\])[！!。.~～,，\s]*$/i;
 
 const PURE_EMOJI_RE = /^(?:(?:\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?)*)[！!。.~～,，\s]*)+$/u;
 
 /**
- * 本地零成本极简闲聊预筛：仅当整段待分拣消息全部是不含附件、长度 <= 16 且为纯应答/表情（如「好的」「收到」「ok」「👍」）时跳过大模型。
+ * 本地零成本极简闲聊预筛：仅当整段待分拣消息全部是不含附件、长度 <= 16 且为纯应答/表情（如「收到」「谢谢」「👍」）时跳过大模型。
  * 只要出现任意业务词、问句、链接或附件一律放行，避免误杀。
  */
-export function isTrivialChitchatSegment(segment: TriageContextMessage[]): boolean {
+export function isTrivialChitchatSegment(segment: TriageContextMessage[], lastSelfAt = "", now = new Date()): boolean {
+  if (Date.parse(lastSelfAt) >= now.getTime() - 30 * 60_000) return false;
   const pending = segment.filter((item) => item.to_triage);
   if (pending.length === 0) return false;
   return pending.every((item) => {

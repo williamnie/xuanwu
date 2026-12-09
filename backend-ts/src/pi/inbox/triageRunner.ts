@@ -106,7 +106,7 @@ export async function runInboxTriage(
   if (prefilter.mode !== "off") {
     updateInboxTriageRun(db, run.id, { prefilter_json: JSON.stringify(prefilter) }, clock());
   }
-  if (!prefilter.skip && options.prefilter?.mode !== "shadow" && isTrivialChitchatSegment(context.segment)) {
+  if (!prefilter.skip && options.prefilter?.mode !== "shadow" && isTrivialChitchatSegment(context.segment, job.chat.last_self_at, clock())) {
     prefilter = { mode: "skip", status: "observed", skip: true, threshold: 1, model: "local_trivial_rule", kind: "chitchat", chitchat: 1, message_count: job.pendingEventIds.length };
   }
   if (prefilter.skip) {
