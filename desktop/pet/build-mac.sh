@@ -35,7 +35,10 @@ codesign --force --deep --sign - "$APP" >/dev/null
 echo "built $(pwd)/$APP"
 
 if [[ "${1:-}" == "--run" ]]; then
+  # 旧进程不一定理会 SIGTERM；不等它退出，open 只会把旧的那只唤到前台。
   pkill -x "$BIN" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x "$BIN" >/dev/null || break; sleep 0.3; done
+  pkill -9 -x "$BIN" 2>/dev/null || true
   open "$APP"
   echo "started"
 fi
