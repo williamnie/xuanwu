@@ -26,3 +26,10 @@ test("common build / test / check commands run without approval; destructive and
     "bun test; rm -rf ~", "bun run build && ./deploy.sh", "bunx vercel deploy", "./deploy.sh", "/tmp/x/bun test", "bun test ~/.ssh"
   ]) expect([command, isSafeDevCommand(command)]).toEqual([command, false]);
 });
+
+test("trailing help does not authorize executable arguments", () => {
+  for (const command of ['python3 -c "pass" -h', "docker run image -h", "npx pkg -h", "uv run x.py -h"]) {
+    expect(isReadOnlyHostCommand(command)).toBe(false);
+  }
+  expect(isReadOnlyHostCommand("xuanwu attachment get --help")).toBe(true);
+});

@@ -22,7 +22,7 @@ afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { rec
 describe("host shell classifier", () => {
   test("simple read-only commands run without approval", () => {
     for (const command of ["ls -la ~/Downloads", "which chrome-use", "~/.local/bin/chrome-use --version", "chrome-use extension status",
-      "chrome-use skills get core", "flutter --help", "git status", "git log --oneline -5", "node --version", "cat README.md", "brew list", "date +%F",
+      "chrome-use skills get core", "flutter --version", "git status", "git log --oneline -5", "node --version", "cat README.md", "brew list", "date +%F",
       "xuanwu attachment get --help", "xuanwu attachment get 5404:0", "dws schema --cli-path 'chat +chat-messages' --compact",
       "dws chat +chat-messages --user-query '王琳'"]) {
       expect([command, isReadOnlyHostCommand(command)]).toEqual([command, true]);
