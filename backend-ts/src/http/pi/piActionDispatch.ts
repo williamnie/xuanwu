@@ -12,7 +12,7 @@ import { registerWorkRoutes } from "../work/workApi.ts";
 import { registerRunRoutes } from "../work/runApi.ts";
 import type { ToolPermission } from "../../pi/tools/toolProviderEnvelope.ts";
 import type { PiAction } from "../../db/repositories/pi.ts";
-import { appendRunMemoryPrompt } from "../../pi/memory/runMemoryContext.ts";
+import { captureRunMemory } from "../../pi/memory/runMemoryContext.ts";
 import { getIssue, listIssueRuns } from "../../db/repositories/issues.ts";
 import { assertWorkspaceWaitSessionControl } from "../../db/repositories/workspaceWaits.ts";
 import { getAgentSession } from "../../db/repositories/agentSessions.ts";
@@ -180,11 +180,12 @@ export async function steerSession(
   if (!provider?.sendSessionMessage) throw new Error(bt("b.http.pi.piActionDispatch.1", { providerID }));
   assertWorkspaceWaitSessionControl(context.database, providerID, sessionID);
   const run = session?.issue_id ? listIssueRuns(context.database, session.issue_id).at(-1) : undefined;
-  const memoryPrompt = run?.ended_at === "" && run.provider === providerID && run.provider_session_id === sessionID
-    ? appendRunMemoryPrompt(context.database, session!.issue_id, run.id, prompt, "recovery") : prompt;
+  if (run?.ended_at === "" && run.provider === providerID && run.provider_session_id === sessionID) {
+    captureRunMemory(context.database, session!.issue_id, run.id, "recovery");
+  }
   const result = await provider.sendSessionMessage({
     mode: "steer",
-    prompt: memoryPrompt,
+    prompt,
     sessionId: sessionID,
     turnId: latestSessionTurnID(context.database, providerID, sessionID, payload)
   });

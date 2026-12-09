@@ -6,7 +6,7 @@ import { isProjectLoopActive, startProjectLoop } from "./projectLoopManager.ts";
 import { reconcileProviderOutcome } from "./providerOutcome.ts";
 import { addIssue, addProject, insertOpenRun, listEventTypes, openFixtureDatabase, ScriptedProvider, settle } from "./projectLoopTestFixtures.ts";
 
-test("a write lock between memory capture and dispatch is diagnosed and the failed Run closes after release", async () => {
+test("a write lock at memory snapshot capture is diagnosed and the failed Run closes after release", async () => {
   const db = await openFixtureDatabase();
   const provider = new ScriptedProvider();
   addProject(db, "demo", provider.id, { auto_run: 1 });
@@ -17,11 +17,13 @@ test("a write lock between memory capture and dispatch is diagnosed and the fail
   sqlite.run("pragma busy_timeout=5");
   db.sqlite = new Proxy(sqlite, {
     get(target, key) {
+      // 记忆不再注入执行者（2026-12-08），开工写完运行信息后紧接着就是冻结记忆快照：锁卡在这一步。
       if (key === "run") return (sql: string, bindings: SQLQueryBindings[] = []) => {
-        if (bindings[1] === "issue.run_memory_injected.v1") {
+        const result = target.run(sql, bindings);
+        if (sql.startsWith("update issue_runs set provider=") && bindings.some(value => String(value).includes('"provider_start"'))) {
           otherWriter.run("begin immediate");
         }
-        return target.run(sql, bindings);
+        return result;
       };
       return Reflect.get(target, key);
     }
@@ -33,8 +35,7 @@ test("a write lock between memory capture and dispatch is diagnosed and the fail
     otherWriter.run("rollback");
     await settle(() => !isProjectLoopActive("demo", db));
     const run = listIssueRuns(db, issueID).at(-1)!;
-    expect(listEventTypes(db, issueID)).toContain("issue.run_memory_snapshot.v1");
-    expect(listEventTypes(db, issueID)).not.toContain("issue.run_memory_injected.v1");
+    expect(listEventTypes(db, issueID)).not.toContain("issue.run_memory_snapshot.v1");
     expect(provider.inputs).toHaveLength(0);
     expect(run.ended_at).not.toBe("");
     expect(run.status).toBe("failed");
@@ -43,7 +44,7 @@ test("a write lock between memory capture and dispatch is diagnosed and the fail
     const stages = lines.map(line => JSON.parse(line)).filter(entry =>
       entry.issue_id === issueID && entry.issue_run_id === run.id && entry.error_code === "SQLITE_BUSY"
     ).map(entry => entry.stage);
-    expect(stages).toEqual(["record_memory_injection", "startup_failure_close_busy"]);
+    expect(stages).toEqual(["capture_memory_snapshot", "startup_failure_close_busy"]);
     expect(lines.join("\n")).not.toContain("private fixture");
   } finally {
     log.mockRestore();

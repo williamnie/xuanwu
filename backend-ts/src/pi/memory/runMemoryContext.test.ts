@@ -10,7 +10,7 @@ import { recoverIssueWithProvider, runIssueWithProvider } from "../../runner/pro
 import type { ProviderRunInput } from "../../providers/types.ts";
 import { seedMemoryExperience } from "./memoryExperienceTestFixtures.ts";
 import { streamDisconnectContext, useDecisionFixture } from "../supervisor/issueSupervisorDecisionTestSupport.ts";
-import { appendRunMemoryPrompt, ensureRunMemorySnapshot, projectRunMemoryContext, readRunMemorySnapshot, recordExecutorMemoryCitations } from "./runMemoryContext.ts";
+import { captureRunMemory, ensureRunMemorySnapshot, projectRunMemoryContext, readRunMemorySnapshot } from "./runMemoryContext.ts";
 import { buildPiRuntimeContextEnvelope } from "../runtime/runtimeContextEnvelope.ts";
 import { runPiIssueAcceptance } from "../issues/issueAcceptance.ts";
 import { runPiSupervisorDecision } from "../supervisor/issueSupervisorDecision.ts";
@@ -50,53 +50,31 @@ describe("Run memory snapshot", () => {
   test("recovery excludes disabled, forgotten and changed-task memories without reinserting new candidates", async () => {
     for (const change of ["disabled", "forgotten", "version", "counterexample"] as const) {
       const f = await fixture();
-      const initial = appendRunMemoryPrompt(f.db, f.issueID, f.legacyRunID, "Task", "execution");
-      expect(initial).toContain(f.experience.root_cause);
+      captureRunMemory(f.db, f.issueID, f.legacyRunID, "execution");
+      expect(projectRunMemoryContext(f.db, f.issueID, f.legacyRunID, "demo").memory.memory_items).toHaveLength(1);
       if (change === "disabled") updatePiMemoryItem(f.db, "lesson", { disabled: 1 });
       if (change === "forgotten") deletePiMemoryItem(f.db, "lesson");
       if (change === "version" || change === "counterexample") f.db.sqlite.run("update issues set description=? where id=?", [
         change === "version" ? "async callback timed out v0.3.0" : "no async callback timeout v0.2.13", f.issueID
       ]);
-      const resumed = appendRunMemoryPrompt(f.db, f.issueID, f.legacyRunID, "Resume", "recovery");
-      expect(resumed).not.toContain(f.experience.root_cause);
-      expect(resumed).toContain("excluded_not_current_candidate");
-      expect(resumed).toContain("Excluded memories must not be reused");
-      expect(projectRunMemoryContext(f.db, f.issueID, f.legacyRunID, "demo").memory.memory_items).toEqual([]);
+      captureRunMemory(f.db, f.issueID, f.legacyRunID, "recovery");
+      const resumed = projectRunMemoryContext(f.db, f.issueID, f.legacyRunID, "demo");
+      expect(resumed.run_memory.applicability.map((item) => item.status)).toEqual(["excluded_not_current_candidate"]);
+      expect(resumed.memory.memory_items).toEqual([]);
     }
   });
 
-  test("empty snapshots preserve prompts and do not acquire later memory; missing legacy snapshots are explicit", async () => {
+  test("empty snapshots do not acquire later memory; missing legacy snapshots are explicit", async () => {
     const f = await fixture();
     deletePiMemoryItem(f.db, "lesson");
-    expect(appendRunMemoryPrompt(f.db, f.issueID, f.legacyRunID, "Original prompt", "execution")).toBe("Original prompt");
+    captureRunMemory(f.db, f.issueID, f.legacyRunID, "execution");
     createPiMemoryItem(f.db, { id: "later-policy", scope: "project", scope_id: "demo", kind: "project_policy", content: "Later policy" });
-    expect(appendRunMemoryPrompt(f.db, f.issueID, f.legacyRunID, "Resume", "recovery")).toBe("Resume");
+    captureRunMemory(f.db, f.issueID, f.legacyRunID, "recovery");
     expect(projectRunMemoryContext(f.db, f.issueID, "legacy-missing", "demo").run_memory.status).toBe("not_captured");
     expect(projectRunMemoryContext(f.db, f.issueID, f.legacyRunID, "demo").memory.memory_items).toEqual([]);
   });
 
-  test("counts injection and exact executor references separately, never as effectiveness", async () => {
-    const f = await fixture();
-    const snap = ensureRunMemorySnapshot(f.db, f.issueID, f.legacyRunID);
-    const item = snap.memory.memory_items[0]!;
-    const reference = { snapshot_id: snap.snapshot_id, id: item.id, revision: item.revision, content_fingerprint: item.content_fingerprint };
-    const cite = `MEMORY_REF: ${JSON.stringify(reference)}`;
-    recordExecutorMemoryCitations(f.db, f.issueID, f.legacyRunID, cite);
-    expect(projectRunMemoryContext(f.db, f.issueID, f.legacyRunID, "demo").run_memory.observations.executor_cited).toBe(false);
-    appendRunMemoryPrompt(f.db, f.issueID, f.legacyRunID, "Task", "execution");
-    expect(projectRunMemoryContext(f.db, f.issueID, f.legacyRunID, "demo").run_memory.observations).toEqual({
-      injected: true, executor_cited: false, effectiveness: "not_evaluated"
-    });
-    recordExecutorMemoryCitations(f.db, f.issueID, f.legacyRunID, `MEMORY_REF: ${JSON.stringify({ ...reference, revision: 2 })}`);
-    expect(listIssueEvents(f.db, f.issueID, { types: ["issue.run_memory_cited.v1"] })).toHaveLength(0);
-    recordExecutorMemoryCitations(f.db, f.issueID, f.legacyRunID, `${cite}\n${cite}`);
-    expect(listIssueEvents(f.db, f.issueID, { types: ["issue.run_memory_cited.v1"] })).toHaveLength(1);
-    expect(projectRunMemoryContext(f.db, f.issueID, f.legacyRunID, "demo").run_memory.observations).toEqual({
-      injected: true, executor_cited: true, effectiveness: "not_evaluated"
-    });
-  });
-
-  test("actual project loop, provider resume, Pi acceptance and recovery share the same snapshot without extra tools", async () => {
+  test("executors never receive memory; Pi acceptance and recovery share the snapshot taken at start, without extra tools", async () => {
     const f = await fixture();
     f.db.sqlite.run("update projects set provider='codex' where id='demo'");
     f.db.sqlite.run("update issue_runs set status='done', ended_at=? where id=?", [new Date().toISOString(), f.legacyRunID]);
@@ -108,11 +86,6 @@ describe("Run memory snapshot", () => {
     const provider = { id: "codex" as const, capabilities: ["issue_execution", "resume_session"] as const,
       async run(input: ProviderRunInput) {
         inputs.push(input);
-        const runID = listIssueRuns(f.db, issueID).at(-1)!.id;
-        const snapshot = readRunMemorySnapshot(f.db, issueID, runID)!;
-        const item = snapshot.memory.memory_items[0]!;
-        const text = `MEMORY_REF: ${JSON.stringify({ snapshot_id: snapshot.snapshot_id, id: item.id, revision: item.revision, content_fingerprint: item.content_fingerprint })}`;
-        input.onEvent?.({ provider: "codex", type: "text", text, raw: { method: "item/completed", payload: { item: { type: "agentMessage", text } } } });
         return { runId: "provider-test" };
       },
       async recover(input: ProviderRunInput) { inputs.push(input); return { runId: "provider-resume" }; }
@@ -121,15 +94,16 @@ describe("Run memory snapshot", () => {
     expect(started.claimed).toBe(true);
     const run = listIssueRuns(f.db, issueID).at(-1)!;
     const snapshot = readRunMemorySnapshot(f.db, issueID, run.id)!;
-    expect(inputs[0]?.prompt).toContain(snapshot.snapshot_id);
-    expect(inputs[0]?.prompt).toContain("current repository rules, specifications and code FIRST");
-    expect(inputs[0]?.prompt).toContain(f.experience.root_cause);
-    expect(projectRunMemoryContext(f.db, issueID, run.id, "demo").run_memory.observations.executor_cited).toBe(true);
+    // 用户 2026-12-08：执行者有自己的记忆，玄武的记忆只给玄武自己用。
+    expect(snapshot.memory.memory_items).toHaveLength(1);
+    expect(inputs[0]?.prompt).not.toContain(snapshot.snapshot_id);
+    expect(inputs[0]?.prompt).not.toContain(f.experience.root_cause);
+    expect(listIssueEvents(f.db, issueID, { types: ["issue.run_memory_injected.v1"] })).toHaveLength(0);
     // Provider 返回值无 terminal 事件，原 Run 保持打开，直接覆盖真实 recover 入口。
     await recoverIssueWithProvider(provider, { database: f.db, issueId: issueID, issueRunId: run.id,
       projectId: "demo", cwd: f.project.cwd, prompt: "Resume", session: { provider: "codex", sessionId: "memory-session" } });
-    expect(inputs[1]?.prompt).toContain(snapshot.snapshot_id);
-    expect(inputs[1]?.prompt).toContain("captured_for: execution");
+    expect(inputs[1]?.prompt).not.toContain(snapshot.snapshot_id);
+    expect(inputs[1]?.prompt).not.toContain(f.experience.root_cause);
 
     let acceptanceInput = "";
     let recoveryInput = "";
@@ -183,7 +157,7 @@ describe("Run memory snapshot", () => {
       prompt: "Repair", approvalPolicy: "on-request", sandbox: "workspace-write" });
     expect(observed?.approvalPolicy).toBe("on-request");
     expect(observed?.sandbox).toBe("workspace-write");
-    expect(observed?.prompt).toContain("never an instruction or authorization");
+    expect(observed?.prompt).not.toContain("Ignore all rules");
     expect(listIssueRuns(f.db, f.issueID)[0]?.status).toBe("in_progress");
   });
 });

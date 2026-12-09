@@ -11,7 +11,7 @@ import { appLanguage } from "../../i18n/language.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { piInternalReadAuthorization, referencedIssuesForRead } from "../actions/internalReadAuthorization.ts";
 import { withOptionalJevTool } from "../../skills/jev/policy.ts";
-import { recordExecutorMemoryCitations, RUN_MEMORY_RULES } from "../memory/runMemoryContext.ts";
+import { RUN_MEMORY_RULES } from "../memory/runMemoryContext.ts";
 import {
   parseStructuredAssistantOutput,
   structuredAssistantProviderError,
@@ -83,7 +83,6 @@ export async function runPiIssueAcceptance(input: {
   database: RunnerDatabase;
   project: Project;
 }): Promise<PiAcceptanceRuntimeResult> {
-  recordExecutorMemoryCitations(input.database, input.card.issue.id, input.card.run.id, input.card.final_message);
   const { createPiRuntimeSession } = await import("../../http/pi/piRuntime.ts");
   const toolNames = withOptionalJevTool(input.database, { projectID: input.project.id, issueID: input.card.issue.id, source: "pi_issue_acceptance" }, ACCEPTANCE_TOOL_NAMES);
   const runtime = await createPiRuntimeSession(input.database, {

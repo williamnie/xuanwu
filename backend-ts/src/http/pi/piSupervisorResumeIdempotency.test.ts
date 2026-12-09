@@ -4,7 +4,7 @@ import { getAgentSession } from "../../db/repositories/agentSessions.ts";
 import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
 import { listIssueRuns } from "../../db/repositories/issues.ts";
 import { createPiAction, createPiMemoryItem, updatePiMemoryItem } from "../../db/repositories/pi.ts";
-import { appendRunMemoryPrompt, readRunMemorySnapshot } from "../../pi/memory/runMemoryContext.ts";
+import { captureRunMemory, readRunMemorySnapshot } from "../../pi/memory/runMemoryContext.ts";
 import { listPiRecoveryAttempts, recordPiRecoveryAttempt } from "../../db/repositories/pi/recoveryAttempts.ts";
 import type { ExecutorProvider, ProviderRunInput, SessionMessageInput } from "../../providers/types.ts";
 import { dispatchPiAction } from "./piActionDispatch.ts";
@@ -22,7 +22,7 @@ describe("PI supervisor resume follow-up idempotency", () => {
       insertIssueRunSession(db, 325);
       createPiMemoryItem(db, { id: "dispatch-policy", scope: "project", scope_id: "demo", kind: "project_policy",
         content: "Retired dispatch lesson body" });
-      appendRunMemoryPrompt(db, 325, "issue-325-attempt-1", "Task", "execution");
+      captureRunMemory(db, 325, "issue-325-attempt-1", "execution");
       const snapshot = readRunMemorySnapshot(db, 325, "issue-325-attempt-1")!;
       updatePiMemoryItem(db, "dispatch-policy", { disabled: 1 });
       const action = actionType === "session.resume_followup" ? resumeAction(db, 325) : createPiAction(db, {
@@ -31,8 +31,9 @@ describe("PI supervisor resume follow-up idempotency", () => {
       });
       await dispatchPiAction({ database: db, providers: { codex: provider } }, action);
       expect(provider.calls).toHaveLength(1);
-      expect(provider.calls[0]!.prompt).toContain(snapshot.snapshot_id);
-      expect(provider.calls[0]!.prompt).toContain("excluded_not_current_candidate");
+      // 执行者不再收到玄武的记忆；快照仍在，留给玄武自己验收。
+      expect(snapshot.memory.memory_items).toHaveLength(1);
+      expect(provider.calls[0]!.prompt).not.toContain(snapshot.snapshot_id);
       expect(provider.calls[0]!.prompt).not.toContain("Retired dispatch lesson body");
     }
   });

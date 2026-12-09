@@ -76,8 +76,10 @@ describe("business skills dispatch issues to coding agents", () => {
     const detail = await f.call(`/api/issues/${issue!.id}`);
     expect(detail.body.dependency.direct_dependencies).toEqual([]);
     expect(issue!.description).toContain("把 codex/new-landing 上已确认的提交 ecf29ce 合并到 app-dev");
-    expect(issue!.description).toContain("只合并已确认的提交到 app-dev。");
-    expect(issue!.description).toContain("验收：Dev 上能看到 ecf29ce 的改动");
+    // 用户 2026-12-08：SKILL.md 教玄武认出请求、写出正文，不进执行者的任务正文；只留一行来源。
+    expect(issue!.description).not.toContain("只合并已确认的提交到 app-dev。");
+    expect(issue!.description).toMatch(/## 来源\n业务技能「deploy-pages」（版本 [^）]+）；收件箱会话 \d+，消息 external_event:\d+。$/);
+    expect(issue!.description).toContain("## 验收\nDev 上能看到 ecf29ce 的改动");
     expect(issue!.description).not.toContain("明早九点提醒我交周报");
     // 用户 2026-11-23：派活时只是开工，「已建任务 #N」对方看不懂；等做完再起草。
     expect(drafts(f)).toEqual([]);
@@ -92,6 +94,16 @@ describe("business skills dispatch issues to coding agents", () => {
     const listed = await f.call("/api/pi/business-skills");
     expect(listed.body.skills[0]).toMatchObject({ id: "deploy-pages", issues: [{ id: "dev", project: "demo-project" }] });
     expect(listed.body.skills[0].rules).toContainEqual(expect.objectContaining({ scope_kind: "person", mode: "auto", auto_runs: 1 }));
+  });
+
+  test("a body that already has an acceptance section is not followed by the same acceptance again", async () => {
+    // #1257：模板正文写了「## 验收标准」，验收字段又在末尾复述一遍。
+    const f = await setup();
+    await adopt(f, actionsJson("demo-project", { body: "合并 {commit} 到 app-dev 并部署 Dev。\n\n## 验收标准\n- Dev 上能看到 {commit} 的改动" }));
+    expect(await runInboxProposalAutonomy(f.context, runCard(f).id)).toMatchObject({ status: "auto_executed" });
+    const [issue] = listIssues(f.db, { projectId: "demo-project" });
+    expect(issue!.description).toContain("## 验收标准\n- Dev 上能看到 ecf29ce 的改动");
+    expect(issue!.description).not.toMatch(/^## 验收$/m);
   });
 
   test("after the user turns the rule back to ask, the run is a card and the user's tap in the App starts it", async () => {

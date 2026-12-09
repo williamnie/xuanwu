@@ -10,7 +10,6 @@ import { projectNormalizedRunEvent } from "../db/repositories/runAttemptEvents.t
 import { updateIssueRuntime } from "../db/repositories/issueRuns.ts";
 import { recordIssueLogEventAsync, RUNTIME_EVIDENCE_CORRELATION_CONTRACT, type RuntimeEvidenceCorrelation } from "../db/repositories/issueEvents.ts";
 import { getAgentSession, upsertAgentSession } from "../db/repositories/agentSessions.ts";
-import { recordExecutorMemoryCitations } from "../pi/memory/runMemoryContext.ts";
 import { createBoundedPersistenceQueue } from "./boundedPersistenceQueue.ts";
 import { createIssueLogPersistence } from "./issueLogPersistence.ts";
 import { redactSensitiveText } from "../util/redact.ts";
@@ -292,7 +291,7 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
     `).get(input.issueId);
     return current?.status === "in_progress" && current.id === activeRunID && current.sequence === activeAttempt;
   };
-  const queue = createBoundedPersistenceQueue<{ kind: "log" | "terminal" | "marker" | "turn" | "progress" | "citation"; serialized: string }>(async (task) => {
+  const queue = createBoundedPersistenceQueue<{ kind: "log" | "terminal" | "marker" | "turn" | "progress"; serialized: string }>(async (task) => {
     if (!currentAttempt()) return;
     if (task.kind === "progress") {
       if (!input.database) return;
@@ -316,12 +315,6 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
       return;
     }
     const event = JSON.parse(task.serialized) as ProviderEvent;
-    // agy 的整条消息是 raw 事件，引用标记要从整条里认，不能从增量里认。
-    const agyMessage = event.provider === "antigravity" && event.type === "raw";
-    if ((event.type === "provider.message" || event.type === "text" || agyMessage) && !event.command && event.text && input.database) {
-      recordExecutorMemoryCitations(input.database, input.issueId, activeRunID, event.text);
-    }
-    if (task.kind === "citation") return;
     if (task.kind === "log") {
       await persistRuntimeEvent(input, event, activeRunID, activeAttempt);
     } else if (task.kind === "marker") {
@@ -330,7 +323,7 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
       await reconcileTerminalEvent(input, event, activeRunID);
     }
   });
-  const enqueue = (kind: "log" | "terminal" | "marker" | "citation", event: ProviderEvent) => {
+  const enqueue = (kind: "log" | "terminal" | "marker", event: ProviderEvent) => {
     try {
       const serialized = JSON.stringify(event);
       queue.push({ kind, serialized }, Buffer.byteLength(serialized));
@@ -352,8 +345,6 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
       if (!currentAttempt()) return;
       progress.observe(event);
       if (input.database) observeLiveRunEntries(input.database, activeRunID, activeAttempt, event);
-      if (event.provider === "codex" && !event.command && event.text?.includes("MEMORY_REF:") &&
-          (event.type === "provider.message" || event.type === "text")) enqueue("citation", event);
     }
   });
   const accumulateTurn = createCodexAgentTurns(input, activeRunID, activeAttempt, row => {

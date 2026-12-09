@@ -3,7 +3,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { getPiMemoryItem, updatePiMemoryItem } from "../../db/repositories/pi.ts";
 import { retrievePiMemoryContext } from "./memoryContext.ts";
-import { appendRunMemoryPrompt } from "./runMemoryContext.ts";
+import { ensureRunMemorySnapshot } from "./runMemoryContext.ts";
 import { pickProjectNotes } from "./projectNotePick.ts";
 import { checkDrafts } from "./projectNotePrompt.ts";
 import { noteSourceRows, projectNotes, runProjectNotes } from "./projectNotes.ts";
@@ -102,7 +102,7 @@ test("drafts without real sources, a use case, or with secrets are dropped", () 
   expect(checkDrafts("```json\n" + JSON.stringify(output) + "\n```", new Set([1]))).toMatchObject([{ text: "好的", sources: [1] }]);
 });
 
-test("a task carries only the notes picked for it, at most eight, and a failed pick never blocks it", async () => {
+test("a task's memory snapshot carries only the notes picked for it, at most eight, and a failed pick never blocks it", async () => {
   const db = await fixture(Array.from({ length: 12 }, (_, i) => `笔记 ${i}`));
   const many = Array.from({ length: 12 }, (_, i) => draft(`须知${i + 1}号`, [i + 1]));
   await runProjectNotes(db, { now: NOW, model: scripted(many, many).model });
@@ -115,12 +115,14 @@ test("a task carries only the notes picked for it, at most eight, and a failed p
   await pickProjectNotes(db, issue(1), { model: script.model });
   await pickProjectNotes(db, 1, { model: script.model });
   expect(script.prompts).toHaveLength(1);
-  const prompt = appendRunMemoryPrompt(db, 1, "run1", "Task", "execution");
-  expect(prompt).toContain("须知3号");
-  expect(prompt).toContain("须知12号");
-  expect(prompt).not.toContain("须知1号");
+  // 挑出的须知进本次 Run 的记忆快照，供玄武验收时用；不再拼进执行者 Prompt。
+  const notesOf = (id: number) => ensureRunMemorySnapshot(db, id, `run${id}`).memory.memory_items.map(item => item.content).join("\n");
+  const picked = notesOf(1);
+  expect(picked).toContain("须知3号");
+  expect(picked).toContain("须知12号");
+  expect(picked).not.toContain("须知1号");
   await pickProjectNotes(db, issue(2), { model: scripted("[1,2,3,4,5,6,7,8,9,10]").model });
-  expect(appendRunMemoryPrompt(db, 2, "run2", "Task", "execution").match(/须知\d+号/g)).toHaveLength(8);
+  expect(notesOf(2).match(/须知\d+号/g)).toHaveLength(8);
   await pickProjectNotes(db, issue(3), { model: async () => { throw new Error("timeout"); } });
-  expect(appendRunMemoryPrompt(db, 3, "run3", "Task", "execution")).toBe("Task");
+  expect(notesOf(3)).not.toMatch(/须知\d+号/);
 });

@@ -20,7 +20,7 @@ import { appendRunPromptMarker } from "../domain/run/runPromptMarker.ts";
 import { buildIssuePrompt } from "./projectLoop.ts";
 import { getProject } from "../db/repositories/projects.ts";
 import { cleanString } from "../util/values.ts";
-import { appendRunMemoryPrompt } from "../pi/memory/runMemoryContext.ts";
+import { captureRunMemory } from "../pi/memory/runMemoryContext.ts";
 import { pickProjectNotes } from "../pi/memory/projectNotePick.ts";
 export { reattachProviderEventSink } from "./providerRuntimeEvents.ts";
 
@@ -329,9 +329,8 @@ export async function runIssueWithProvider(
   const eventSink = providerEventSink(resolvedInput, activeRunID, attempt);
   let result: ProviderRunResult;
   try {
-    const prompt = appendRunPromptMarker(resolvedInput.database ? appendRunMemoryPrompt(
-      resolvedInput.database, input.issueId, activeRunID, input.prompt, "execution"
-    ) : input.prompt, activeRunID);
+    if (resolvedInput.database) captureRunMemory(resolvedInput.database, input.issueId, activeRunID, "execution");
+    const prompt = appendRunPromptMarker(input.prompt, activeRunID);
     result = await provider.run(providerInput({ ...resolvedInput, prompt }, eventSink.push));
   } catch (error) {
     if (!isProviderInterruptedError(error) && !eventSink.hasFailure()) {
@@ -391,9 +390,8 @@ export async function recoverIssueWithProvider(
   const eventSink = providerEventSink(resolvedInput, activeRunID, attempt);
   let result: ProviderRunResult;
   try {
-    const prompt = appendRunPromptMarker(resolvedInput.database ? appendRunMemoryPrompt(
-      resolvedInput.database, input.issueId, activeRunID, input.prompt, "recovery"
-    ) : input.prompt, activeRunID);
+    if (resolvedInput.database) captureRunMemory(resolvedInput.database, input.issueId, activeRunID, "recovery");
+    const prompt = appendRunPromptMarker(input.prompt, activeRunID);
     const fallbackPrompt = resolvedInput.freshSessionPrompt
       ?? (resolvedInput.database ? recoveryFreshSessionPrompt(resolvedInput.database, input.issueId, prompt) : undefined);
     const freshSessionPrompt = fallbackPrompt === undefined ? undefined : appendRunPromptMarker(fallbackPrompt, activeRunID);

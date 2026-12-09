@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { createPiMemoryItem, listPiMemoryItems } from "../../db/repositories/pi.ts";
 import { createDefaultRouter, createRequestHandler } from "../server.ts";
 import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
-import { appendRunMemoryPrompt, readRunMemorySnapshot, recordExecutorMemoryCitations } from "../../pi/memory/runMemoryContext.ts";
+import { captureRunMemory, readRunMemorySnapshot } from "../../pi/memory/runMemoryContext.ts";
 import { createPiMemoryTools } from "../../pi/memory/memoryTools.ts";
 import { createMemoryReflectionTools } from "../../pi/memory/memoryReflectionTools.ts";
 import { requestMemoryReflection } from "../../pi/memory/memoryReflectionQueue.ts";
@@ -43,11 +43,16 @@ export function registerDiagnosticsRequireHttpAuthenticationAndCases(testScope: 
       db.sqlite.run("update issues set description=? where id=?", ["async callback timed out v0.2.13", seed.issueID]);
       createPiMemoryItem(db, { id: "lesson", scope: "project", scope_id: "demo", kind: "resolution", authority: "evidence_backed",
         content: JSON.stringify(seed.experience), source_type: "pi.memory_reflection", source_id: seed.runID });
-      appendRunMemoryPrompt(db, seed.issueID, seed.legacyRunID, "Task", "execution");
+      captureRunMemory(db, seed.issueID, seed.legacyRunID, "execution");
       const snap = readRunMemorySnapshot(db, seed.issueID, seed.legacyRunID)!;
       const item = snap.memory.memory_items[0]!;
-      recordExecutorMemoryCitations(db, seed.issueID, seed.legacyRunID,
-        `MEMORY_REF: ${JSON.stringify({ snapshot_id: snap.snapshot_id, id: item.id, revision: item.revision, content_fingerprint: item.content_fingerprint })}`);
+      // 2026-12-08 起不再注入执行者、也不再收引用；诊断仍要读得出历史上的这两类事件。
+      const ref = { id: item.id, revision: item.revision, content_fingerprint: item.content_fingerprint, version: item.version, provenance: item.provenance };
+      recordIssueEvent(db, seed.issueID, "issue.run_memory_injected.v1", { issue_run_id: seed.legacyRunID, snapshot_id: snap.snapshot_id,
+        phase: "execution", memory_refs: [ref], applicability: [], prompt_section_sha256: "legacy", prompt_section_bytes: 4096,
+        prompt_section_token_estimate: snap.memory.limits.token_estimate + 200, delivery: "provider_input_prepared", effectiveness: "not_evaluated" });
+      recordIssueEvent(db, seed.issueID, "issue.run_memory_cited.v1", { issue_run_id: seed.legacyRunID, snapshot_id: snap.snapshot_id,
+        ...ref, attribution: "executor_explicit_reference", effectiveness: "not_evaluated" });
       recordIssueEvent(db, seed.issueID, "issue.log", { text: "RAW_PRIVATE_TRANSCRIPT" });
       const router = createDefaultRouter({ database: db });
       const params = new URLSearchParams({ source: "events", issue_id: String(seed.issueID), run_id: seed.legacyRunID, limit: "1" });
