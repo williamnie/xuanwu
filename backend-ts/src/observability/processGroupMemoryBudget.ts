@@ -319,9 +319,6 @@ export function writeProcessGroupMemoryAlert(database: RunnerDatabase, alert: Pr
     cache = new Map();
     memoryAlertLastLogged.set(database, cache);
   }
-  const prev = cache.get(key);
-  if (prev !== undefined && nowMs - prev < MEMORY_ALERT_LOG_COOLDOWN_MS) return;
-  cache.set(key, nowMs);
   const event = {
     event: "runner.process_group_memory_budget_exceeded",
     level: alert.level,
@@ -329,7 +326,14 @@ export function writeProcessGroupMemoryAlert(database: RunnerDatabase, alert: Pr
     budget: alert.budget,
     sample: alert.sample
   };
-  console.warn(JSON.stringify(event));
+  // The cooldown only throttles the log line. The Guardian alert is always
+  // written, so an incident that recovered and re-fires within the cooldown
+  // is reopened instead of staying resolved while memory is over budget.
+  const prev = cache.get(key);
+  if (prev === undefined || nowMs - prev >= MEMORY_ALERT_LOG_COOLDOWN_MS) {
+    cache.set(key, nowMs);
+    console.warn(JSON.stringify(event));
+  }
   upsertCanonicalProcessGroupMemoryAlert(database, alert, event);
 }
 

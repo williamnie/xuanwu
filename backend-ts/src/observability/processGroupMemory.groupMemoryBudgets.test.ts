@@ -223,7 +223,17 @@ describe("runner process-group memory observer", () => {
         ui_visible: 1
       });
       expect(stored[0]?.evidence_json).toContain('"pid":50');
-      expect(warn).toHaveBeenCalledTimes(2);
+      // The repeat inside the log cooldown is persisted but not logged again.
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      // Recovered and over budget again within the cooldown: the incident reopens.
+      expect(resolveRecoveredProcessGroupMemoryAlerts(database, {
+        budget: { status: "within_budget" }, phase: "idle", sampled_at: "2026-12-09T05:00:00.000Z"
+      })).toBe(1);
+      expect(listPiGuardianAlerts(database, { alertType: "runner_process_group_memory_budget", status: "open" })).toHaveLength(0);
+      writeProcessGroupMemoryAlert(database, alert);
+      expect(listPiGuardianAlerts(database, { alertType: "runner_process_group_memory_budget", status: "open" })).toHaveLength(1);
+      expect(warn).toHaveBeenCalledTimes(1);
     } finally {
       warn.mockRestore();
       database.close();
