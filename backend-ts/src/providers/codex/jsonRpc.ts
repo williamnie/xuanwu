@@ -95,8 +95,18 @@ export class CodexStdioJsonRpcTransport {
     if (!current) return;
     this.processGeneration += 1;
     this.failPending(new Error("codex app-server transport stopped"));
-    current.stdin.end?.();
-    await this.processLifecycle.stop(current);
+    // watchExit ignores this process from here on (this.process is cleared),
+    // so ownership must be released here even if closing stdin or the
+    // lifecycle stop fails; otherwise the exited process stays in the snapshot.
+    try { current.stdin.end?.(); } catch { /* stdin already closed by the exiting process */ }
+    try {
+      await this.processLifecycle.stop(current);
+    } catch (error) {
+      void current.exited.then(() => this.processLifecycle.processExited(current)).catch((cleanupError) => {
+        this.emitDiagnostic("process/exit_cleanup_failed", asError(cleanupError).message, asError(cleanupError).message);
+      });
+      throw error;
+    }
   }
 
   generation(): number {

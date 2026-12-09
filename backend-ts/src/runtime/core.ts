@@ -9,6 +9,7 @@ import { reconcileStaleCodexProcessOwnership } from "../providers/codex/processL
 import { type ProviderProcessLease, type ProviderRegistry, type RegisteredProvider, createProviderRegistry } from "../providers/core/registry.ts";
 import type { CodexExecutorProvider } from "../providers/codex/provider.ts";
 import { logProjectLoopError } from "../observability/issueRunDiagnostics.ts";
+import { type ProcessResidentProbe, readProcessResidentBytes } from "../observability/darwinProcessMemory.ts";
 import { ProcessGroupMemoryObserver, resolveRecoveredProcessGroupMemoryAlerts, writeProcessGroupMemoryAlert } from "../observability/processGroupMemory.ts";
 import { type ImReceiverRuntime, createImReceiverRuntime } from "../integrations/im/imChannelContracts.ts";
 import { createBuiltinImChannelRegistry, createFeishuChannelModule } from "../integrations/feishu/feishuChannelModule.ts";
@@ -55,7 +56,8 @@ export function runtimeMemoryRows(
   runtimeStartedAt: string,
   runtime: ReturnType<CodexExecutorProvider["runtimeSnapshot"]>,
   agentic: ReturnType<AgenticWorkerClient["activity"]>,
-  leases: readonly ProviderProcessLease[] = []
+  leases: readonly ProviderProcessLease[] = [],
+  resident: ProcessResidentProbe = readProcessResidentBytes
 ) {
   const root = {
     command: `${runtimeStartedAt}\txuanwu-core`,
@@ -65,19 +67,28 @@ export function runtimeMemoryRows(
     rss_bytes: process.memoryUsage.rss()
   };
   const rows = [root];
+  // Agentic RSS and the Codex ownership rows are cached snapshots: re-read the
+  // live size and drop processes that have already exited, so a stale snapshot
+  // cannot keep counting memory that no longer exists.
+  const live = <T extends { pid: number; rss_bytes: number }>(row: T): T | undefined => {
+    const bytes = resident(row.pid);
+    if (bytes === null) return undefined;
+    return bytes === undefined ? row : { ...row, rss_bytes: bytes };
+  };
   if (Number.isSafeInteger(agentic.worker_pid) && agentic.worker_pid! > 0 && agentic.worker_pid !== process.pid) {
-    rows.push({
+    const worker = live({
       command: `${agentic.worker_started_at || "unknown"}\txuanwu-agentic`,
       pgid: agentic.worker_pid!,
       pid: agentic.worker_pid!,
       ppid: process.pid,
       rss_bytes: Math.max(0, agentic.worker_rss_bytes ?? 0)
     });
+    if (worker) rows.push(worker);
   }
-  const ownershipRows = runtime?.process?.processes.map((row) => ({
-    ...row,
-    command: `${runtime?.process?.started_at}\t${rawProcessCommand(row.command)}`
-  })) ?? [];
+  const ownershipRows = (runtime?.process?.processes ?? []).flatMap((row) => {
+    const current = live({ ...row, command: `${runtime?.process?.started_at}\t${rawProcessCommand(row.command)}` });
+    return current ? [current] : [];
+  });
   const known = new Set([root.pid, ...ownershipRows.map((row) => row.pid)]);
   const leaseRows = leases.filter((lease) => !known.has(lease.pid)).map((lease) => ({
     command: `${lease.startedAt}\t${lease.commandLabel}`,

@@ -1,5 +1,6 @@
 const RUSAGE_INFO_V4 = 4;
 const RUSAGE_INFO_V4_BYTES = 256;
+const RESIDENT_SIZE_OFFSET = 64;
 const PHYS_FOOTPRINT_OFFSET = 72;
 
 type ProcPidRusage = (pid: number, flavor: number, buffer: unknown) => number;
@@ -10,6 +11,39 @@ type DarwinRusageBinding = {
 };
 
 let bindingPromise: Promise<DarwinRusageBinding | undefined> | undefined;
+let loadedBinding: DarwinRusageBinding | undefined;
+
+/** Current resident bytes of `pid`; `null` when the process no longer exists, `undefined` when unknown. */
+export type ProcessResidentProbe = (pid: number) => number | null | undefined;
+
+/**
+ * Synchronous, non-suspending resident-size read for the memory observer's
+ * cached process rows. Uses the rusage binding once the footprint probe has
+ * loaded it; before that (and off macOS) it only answers whether the PID is
+ * still alive, so callers keep their cached size for live processes and drop
+ * rows whose process has exited.
+ */
+export const readProcessResidentBytes: ProcessResidentProbe = (pid) => {
+  if (!positivePID(pid)) return null;
+  const binding = loadedBinding;
+  if (binding) {
+    const buffer = new Uint8Array(RUSAGE_INFO_V4_BYTES);
+    if (binding.procPidRusage(pid, RUSAGE_INFO_V4, binding.pointer(buffer)) === 0) {
+      const bytes = Number(new DataView(buffer.buffer).getBigUint64(RESIDENT_SIZE_OFFSET, true));
+      if (Number.isSafeInteger(bytes) && bytes >= 0) return bytes;
+    }
+  }
+  return processExists(pid) ? undefined : null;
+};
+
+function processExists(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === "EPERM";
+  }
+}
 
 /**
  * Reads macOS `phys_footprint` without spawning `/usr/bin/footprint`.
@@ -34,7 +68,7 @@ export async function collectDarwinPhysicalFootprints(pids: number[]): Promise<M
 }
 
 async function darwinRusageBinding(): Promise<DarwinRusageBinding | undefined> {
-  bindingPromise ??= loadDarwinRusageBinding();
+  bindingPromise ??= loadDarwinRusageBinding().then((binding) => (loadedBinding = binding));
   return await bindingPromise;
 }
 

@@ -511,4 +511,27 @@ describe("Codex stdio JSON-RPC transport", () => {
         await transport.stop();
       }
     });
+  test("still stops the app-server and releases ownership when closing stdin throws", async () => {
+      let fake!: FakeCodexProcess;
+      const rows: ProcessTreeEntry[] = [
+        { command: "/opt/codex app-server --listen stdio://", pgid: 100, pid: 100, ppid: 50, rss_bytes: 480_000_000 }
+      ];
+      const lifecycle = new CodexProcessGroupLifecycle("", ["codex", "app-server"], {
+        inspect: () => rows, runnerPid: 50, signalGroup: () => {}, sleep: async () => {}, stopGraceMs: 1
+      });
+      const transport = new CodexStdioJsonRpcTransport(config, {
+        processFactory: () => {
+          fake = new FakeCodexProcess(() => {});
+          fake.pid = 100;
+          return fake;
+        },
+        processLifecycle: lifecycle
+      });
+      await transport.start();
+      expect(transport.runtimeSnapshot().process?.root_pid).toBe(100);
+      fake.stdin.end = () => { throw new Error("EPIPE: broken pipe"); };
+      await transport.stop();
+      await waitFor(() => transport.runtimeSnapshot().process === undefined);
+      expect(transport.runtimeSnapshot().process).toBeUndefined();
+    });
 });

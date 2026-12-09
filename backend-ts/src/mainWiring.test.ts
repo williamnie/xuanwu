@@ -52,7 +52,8 @@ describe("server entrypoint wiring", () => {
     expect(core).toContain("agenticActivity: agenticClient.activity");
     expect(core).toContain("reclaimMemory: () => Bun.gc(true)");
     expect(core).toContain("runWithinActivity: (operation) => processGroupMemory.runMaintenance(operation)");
-    expect(core).toContain("runtime?.process?.processes.map");
+    expect(core).toContain("(runtime?.process?.processes ?? []).flatMap");
+    expect(core).toContain("resident: ProcessResidentProbe = readProcessResidentBytes");
     expect(core).toContain("providersRegistry.collectProcessLeases()");
     expect(core).toContain("xuanwu-agentic");
     expect(core).not.toContain("Bun.spawnSync");
