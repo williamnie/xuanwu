@@ -1,3 +1,4 @@
+import { ownerWords } from "../matters/ownerMatterTools.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { enqueueIssue } from "../../db/repositories/issueActions.ts";
 import { createPendingPiAction, executeSafePiAction } from "../actions/actionEngine.ts";
@@ -10,6 +11,7 @@ import { cleanObjectPayload } from "./runnerActionValues.ts";
 
 export function issueStatusRuntime(context: PiRunnerActionContext) {
   return {
+    ownerSource: ownerWords(context) || (context.source === "session.steer" && context.sourceTurn?.id && context.sourceTurn.userPrompt) ? context.source : undefined,
     bus: context.bus,
     onExecutionRequested: context.onIssueEnqueued,
     providers: context.providers

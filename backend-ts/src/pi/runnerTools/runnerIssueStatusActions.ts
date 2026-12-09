@@ -21,6 +21,7 @@ export type IssueStatusUpdateInput = {
 };
 
 type IssueStatusUpdateRuntime = {
+  ownerSource?: string;
   bus?: Pick<EventBus, "publish">;
   onExecutionRequested?: (projectID: string) => void;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
@@ -98,11 +99,14 @@ async function updateOneIssueStatus(
   }
   if (input.status === "done") {
     if (issue.status === "failed") {
+      if (!runtime.ownerSource || !["runner_chat", "session.steer"].includes(runtime.ownerSource)) {
+        throw new Error("Failed-to-done override requires an owner conversation.");
+      }
       // 用户明确表示已手动完成失败任务时，允许直接覆写为 done 并记录审计事件，不再机械拒绝。
       const updated = db.transaction(() => {
         const next = updateIssue(db, issue.id, { error: "", status: "done" });
         recordIssueEvent(db, issue.id, "issue.manual_done_override.v1", {
-          actor: "user",
+          actor: runtime.ownerSource,
           from_status: issue.status,
           reason: input.reason,
           status: "done"
