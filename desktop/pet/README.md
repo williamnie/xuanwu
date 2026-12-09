@@ -23,4 +23,11 @@ desktop/pet/build-mac.sh --run     # 编译、打包成 build/玄武.app 并启�
 
 ## Linux
 
-GNOME Wayland 下窗口不能置顶、不能由程序定位置；用 `GDK_BACKEND=x11` 走 XWayland 时 GNOME 会保持置顶。还没在 Linux 上验证。
+```sh
+cd desktop/pet && GOTOOLCHAIN=auto go build -o ~/.local/bin/xuanwu-pet .
+GDK_BACKEND=x11 XUANWU_HUB=http://<中心地址>:3008 ~/.local/bin/xuanwu-pet
+```
+
+运行时需要 WebKitGTK（`libwebkitgtk-6.0`，Ubuntu 默认装了）。GNOME Wayland 下必须走 XWayland（`GDK_BACKEND=x11`），
+否则窗口不能置顶、不能由程序定位置。2026-12-09 在 Ubuntu 26.04 GNOME 上验证：配对、连接、透明窗口、贴上沿翻转可用；
+全局快捷键要装 desktop entry 才能注册（还没做）；模拟点击（xdotool）在 XWayland 下送不进去，拖动和点击要人手试。
