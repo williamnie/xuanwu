@@ -11,8 +11,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -54,6 +52,8 @@ type petApp struct {
 	conn     ConnState
 	quiet    bool
 	streamOn bool
+	layout   Layout
+	pet      mygo.Point // 宠物左上角的屏幕坐标
 }
 
 var app = &petApp{hub: newHub()}
@@ -92,8 +92,7 @@ func (Pet) Say(ctx context.Context, text, cardID, updatedAt string) error {
 	if cardID != "" && updatedAt != "" {
 		body["card_ref"] = map[string]string{"id": cardID, "updated_at": updatedAt}
 	}
-	_, err := app.hub.call(ctx, http.MethodPost, "/api/app/messages", body)
-	return err
+	return app.hub.say(ctx, body)
 }
 
 // Connection 页面加载时取一次当前连接状态。
@@ -108,21 +107,6 @@ func (Pet) IsQuiet() bool {
 	app.mu.Lock()
 	defer app.mu.Unlock()
 	return app.quiet
-}
-
-// WindowPosition 窗口左上角的屏幕坐标，拖动开始时取。
-func (Pet) WindowPosition() mygo.Point {
-	x, y := app.win.Position()
-	return mygo.Point{X: x, Y: y}
-}
-
-// MoveTo 拖动中移动窗口（屏幕坐标），可以拖到任意显示器。
-func (Pet) MoveTo(x, y int) { app.win.SetPosition(x, y) }
-
-// SavePosition 拖动结束后记住位置。
-func (Pet) SavePosition() {
-	x, y := app.win.Position()
-	savePosition(mygo.Point{X: x, Y: y})
 }
 
 // SetRegions 只有宠物、气泡、面板这几块接鼠标，其余地方点击穿透到后面的窗口。
@@ -148,7 +132,7 @@ func main() {
 }
 
 func start() {
-	pos, ok := loadPosition()
+	pet, ok := loadPetPosition()
 	opts := mygo.WindowOptions{
 		Title:             "玄武",
 		URL:               "/",
@@ -163,13 +147,11 @@ func start() {
 		DisableFullScreen: true,
 		DisableShadow:     true,
 	}
-	if ok {
-		opts.Position = &pos
-	} else if d := mygo.Screen.PrimaryDisplay(); d.WorkArea.Width > 0 {
-		p := mygo.Point{X: d.WorkArea.X + d.WorkArea.Width - winWidth - 24, Y: d.WorkArea.Y + d.WorkArea.Height - winHeight - 24}
-		opts.Position = &p
-	}
 	app.win = mygo.NewWindow(opts)
+	if !ok {
+		pet = cornerPet()
+	}
+	placePet(pet.X, pet.Y)
 	app.win.SetVisibleOnAllWorkspaces(true)
 	app.win.OnClose(func(e *mygo.CloseEvent) {
 		// 关窗口只是藏起来，退出走菜单栏。
@@ -302,8 +284,8 @@ func setupTray() {
 			_ = Quiet.Emit(app.win, item.Checked)
 		}},
 		{Label: "回到屏幕右下角", Click: func(*mygo.MenuItem, *mygo.Window) {
-			d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
-			app.win.SetPosition(d.WorkArea.X+d.WorkArea.Width-winWidth-24, d.WorkArea.Y+d.WorkArea.Height-winHeight-24)
+			p := cornerPet()
+			placePet(p.X, p.Y)
 			app.win.Show()
 			Pet{}.SavePosition()
 		}},
@@ -319,31 +301,4 @@ func setupTray() {
 	if _, err := mygo.NewTray(mygo.TrayOptions{ID: "xuanwu-pet", Icon: trayIcon(), IconIsTemplate: true, ToolTip: "玄武", Menu: menu}); err != nil {
 		log.Printf("菜单栏图标创建失败：%v", err)
 	}
-}
-
-func positionPath() string { return filepath.Join(configDir(), "position.json") }
-
-func loadPosition() (mygo.Point, bool) {
-	data, err := os.ReadFile(positionPath())
-	if err != nil {
-		return mygo.Point{}, false
-	}
-	var p mygo.Point
-	if json.Unmarshal(data, &p) != nil {
-		return mygo.Point{}, false
-	}
-	// 记下的位置所在的显示器已经拔掉了，就不用它。
-	for _, d := range mygo.Screen.Displays() {
-		b := d.Bounds
-		if p.X+winWidth/2 >= b.X && p.X+winWidth/2 < b.X+b.Width && p.Y+winHeight/2 >= b.Y && p.Y+winHeight/2 < b.Y+b.Height {
-			return p, true
-		}
-	}
-	return mygo.Point{}, false
-}
-
-func savePosition(p mygo.Point) {
-	_ = os.MkdirAll(configDir(), 0o700)
-	data, _ := json.Marshal(p)
-	_ = os.WriteFile(positionPath(), data, 0o600)
 }

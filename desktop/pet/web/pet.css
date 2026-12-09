@@ -151,3 +151,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 4px 0 6px; font-size: 12px; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; color: var(--text-2); white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+
+/* 宠物在屏幕上沿：宠物在上、卡片在下，尾巴朝上 */
+body.below #stage { flex-direction: column-reverse; justify-content: flex-end; }
+body.below #bubble::after, body.below #panel::after { bottom: auto; top: -7px; transform: rotate(225deg); }
+body.below #bubble, body.below #panel { animation-name: drop; }
+@keyframes drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+/* 宠物在屏幕左沿：宠物在左、卡片在右 */
+body.right #stage { align-items: flex-start; }
+body.right .card { margin-right: 0; margin-left: 36px; }
+body.right #bubble::after, body.right #panel::after { right: auto; left: 28px; }

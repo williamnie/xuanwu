@@ -1,3 +1,5 @@
+import { isPiConversationBusyError } from "../../pi/runtime/piConversationBusy.ts";
+import { waitForPiConversationIdle } from "../pi/piConversationSteer.ts";
 import { registerAppSettingsRoutes } from "./appSettingsApi.ts";
 import { registerAppTodoRoutes } from "./appTodosApi.ts";
 import { registerAppVoiceRoutes } from "./appVoiceApi.ts";
@@ -47,6 +49,8 @@ export type AppContext = PiConversationContext & {
   now?: () => Date;
   revisionModel?: TriageModel;
   conversationPrompt?: typeof runPiConversationPrompt;
+  /** 测试用：等对话空闲。 */
+  waitForIdle?: (conversationId: string) => Promise<boolean>;
   /** 手机、网页 Pi 对话与会话关联卡共享这个续聊服务。 */
   continuations?: SessionContinuations;
 };
@@ -200,7 +204,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
       let timer: ReturnType<typeof setTimeout> | undefined;
       const schedule = () => { if (!timer) timer = setTimeout(() => { timer = undefined; publishReply(partial); }, 100); };
       try {
-        const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
+        const prompt = () => (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
           conversationId: MOBILE_CONVERSATION_ID, title: bt("b.http.app.appApi.8"), prompt: appPromptWithAttachments(text, attachments), channelContext
         }, event => {
           if (event.type === "tool") {
@@ -214,6 +218,14 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
           onDelta?.(event.delta);
           schedule();
         });
+        // 玄武还在回上一句（手机、桌宠、网页共用一条对话）：等它说完再接着回这句，不报「回复中断」。
+        let result: Awaited<ReturnType<typeof prompt>> | undefined;
+        for (let attempt = 0; !result; attempt += 1) {
+          try { result = await prompt(); }
+          catch (error) {
+            if (attempt >= 3 || !isPiConversationBusyError(error) || !await (active.waitForIdle ?? waitForPiConversationIdle)(MOBILE_CONVERSATION_ID)) throw error;
+          }
+        }
         publishReply(result.text);
         return result;
       } catch (error) {

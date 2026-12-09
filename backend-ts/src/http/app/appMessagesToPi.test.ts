@@ -174,3 +174,20 @@ test("回复调用过的工具随消息进信息流，流式响应逐条推 tool
     { id: "c2", name: "host_shell", label: "git status", state: "error" }
   ] });
 });
+
+test("玄武还在回上一句时，新的一句等它说完再回，不报回复中断", async () => {
+  const { PI_CONVERSATION_BUSY_MESSAGE } = await import("../../pi/runtime/piConversationBusy.ts");
+  const f = await setup();
+  const router = createRouter();
+  let calls = 0, waits = 0;
+  registerAppRoutes(router, { ...f.context, waitForIdle: async () => { waits += 1; return true; }, conversationPrompt: async (_, input) => {
+    calls += 1;
+    if (calls === 1) throw new Error(PI_CONVERSATION_BUSY_MESSAGE);
+    return { conversation_id: input.conversationId!, message_count: 2, pi_session_id: "fixture", session_file: "", status: "completed", text: "好，后端那边不管了。", title: "玄武", turn_id: "turn" };
+  } });
+  const response = await router.handle(new Request("http://localhost/api/app/messages", { method: "POST", body: JSON.stringify({ text: "不用管这个了" }) }));
+  expect(response.status).toBe(200);
+  expect({ calls, waits }).toEqual({ calls: 2, waits: 1 });
+  const replies = projectAppFeed(f.db).page.items.flatMap(item => item.type === "message" && item.role === "xuanwu" ? [item.text] : []);
+  expect(replies).toEqual(["好，后端那边不管了。"]);
+});

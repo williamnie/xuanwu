@@ -326,7 +326,7 @@ $("pet").addEventListener("mousedown", async (e) => {
   e.preventDefault();
   const start = { sx: e.screenX, sy: e.screenY, moved: false, win: null, pending: false, next: null };
   drag = start;
-  try { start.win = await go.call("WindowPosition"); } catch { start.win = { X: 0, Y: 0 }; }
+  try { start.win = await go.call("PetPosition"); } catch { start.win = { X: 0, Y: 0 }; }
 });
 window.addEventListener("mousemove", (e) => {
   if (!drag) return;
@@ -342,7 +342,7 @@ function pump(d) {
   const [x, y] = d.next;
   d.next = null;
   d.pending = true;
-  go.call("MoveTo", Math.round(x), Math.round(y)).finally(() => { d.pending = false; pump(d); });
+  go.call("MovePet", Math.round(x), Math.round(y)).then(applyLayout, () => {}).finally(() => { d.pending = false; pump(d); });
 }
 window.addEventListener("mouseup", () => {
   if (!drag) return;
@@ -354,6 +354,16 @@ window.addEventListener("mouseup", () => {
   render();
   if (state.panelOpen) setTimeout(() => $("p-input").focus(), 30);
 });
+
+// 拖到屏幕上沿：卡片放到宠物下方；拖到左沿：卡片放到右边。
+function applyLayout(l) {
+  if (!l) return;
+  document.body.classList.toggle("below", !!l.below);
+  document.body.classList.toggle("right", !!l.right);
+  queueRegions();
+}
+go.on("layout", applyLayout);
+go.call("CurrentLayout").then(applyLayout, () => {});
 
 // ---------- 点击穿透：只有看得见的部分接鼠标 ----------
 let regionFrame = 0;
@@ -433,7 +443,8 @@ function demoBackend() {
       if (method === "Meta") return JSON.stringify({ assistant_name: "玄武" });
       if (method === "Connection") return { state: "online", message: "" };
       if (method === "IsQuiet") return false;
-      if (method === "WindowPosition") return { X: 0, Y: 0 };
+      if (method === "PetPosition") return { X: 0, Y: 0 };
+      if (method === "MovePet" || method === "CurrentLayout") return { below: false, right: false };
       if (method === "Decide") { feed.items = feed.items.filter((it) => it.card?.id !== args[0]); listeners.hub?.(JSON.stringify({ type: "feed.remove", id: args[0] })); return null; }
       return null;
     },

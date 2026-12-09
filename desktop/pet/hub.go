@@ -218,21 +218,64 @@ func (h *Hub) call(ctx context.Context, method, path string, payload any) ([]byt
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if res.StatusCode >= 300 {
-		var detail struct {
-			Message string `json:"message"`
-			Error   string `json:"error"`
-		}
-		_ = json.Unmarshal(data, &detail)
-		msg := strings.TrimSpace(detail.Message)
-		if msg == "" {
-			msg = strings.TrimSpace(detail.Error)
-		}
-		if msg == "" {
-			msg = fmt.Sprintf("中心返回 HTTP %d", res.StatusCode)
-		}
-		return nil, &HubError{Status: res.StatusCode, Message: msg}
+		return nil, hubError(res.StatusCode, data)
 	}
 	return data, nil
+}
+
+func hubError(status int, data []byte) error {
+	var detail struct {
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	_ = json.Unmarshal(data, &detail)
+	msg := strings.TrimSpace(detail.Message)
+	if msg == "" {
+		msg = strings.TrimSpace(detail.Error)
+	}
+	if msg == "" {
+		msg = fmt.Sprintf("中心返回 HTTP %d", status)
+	}
+	return &HubError{Status: status, Message: msg}
+}
+
+// say 发一句话给玄武：中心收下（accepted）就返回，回话从信息流里来。
+// 不等整个回合跑完，玄武想得久也不会超时报错。
+func (h *Hub) say(ctx context.Context, payload any) error {
+	hub, token := h.base()
+	if token == "" {
+		return errors.New("还没连上玄武中心")
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hub+"/api/app/messages", bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("authorization", "Bearer "+token)
+	req.Header.Set("x-runner-actor", "user:desktop-pet")
+	req.Header.Set("content-type", "application/json")
+	req.Header.Set("accept", "text/event-stream")
+	res, err := h.stream.Do(req)
+	if err != nil {
+		return fmt.Errorf("连不上玄武中心：%w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		return hubError(res.StatusCode, body)
+	}
+	scanner := bufio.NewScanner(res.Body)
+	for scanner.Scan() {
+		if strings.HasPrefix(scanner.Text(), "event: accepted") {
+			return nil
+		}
+	}
+	return errors.New("中心没有收下这句话，请再发一次")
 }
 
 // streamEvents 连上 /api/app/events，把每条 data 交给 onEvent，直到 ctx 取消或连接断开。
