@@ -35,8 +35,9 @@ export function matterCandidates(db: RunnerDatabase, chatId: number, neutralize:
           and e.sender_key in (${senderKeys.map(() => "?").join(",")}) and e.occurred_at >= ?)` : ""}
       )
       ${waitingKeys.length ? `union all
-      select id, 0, '', 0 from matters
-      where status = 'waiting_others' and waiting_person_key in (${waitingKeys.map(() => "?").join(",")})` : ""}
+      select id, 0, '', 0 from (select id from matters
+      where status = 'waiting_others' and merged_into = 0 and waiting_person_key in (${waitingKeys.map(() => "?").join(",")})
+      order by updated_at desc, id desc limit 2)` : ""}
     ), ranked as (
       select matter_id, inbox_chat_id, label,
         row_number() over (partition by matter_id order by (inbox_chat_id = ?) desc, id desc) as rank
