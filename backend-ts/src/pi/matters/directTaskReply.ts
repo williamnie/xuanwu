@@ -33,7 +33,7 @@ export function draftDirectTaskReply(db: RunnerDatabase, event: MatterEvent, sum
     id, origin: "inbox", skill_run_id: `matter:${event.matter_id}`, source_item_ids: [`inbox_chat:${chat.id}`],
     status: "proposed", summary: purpose, evidence_refs: [intent.source_ref],
     actions: [{ type: "message.reply_draft", risk: "high", requires_approval: true, payload: {
-      ...basePayload(chat, 0, [intent.source_ref]), purpose, draft: `${summary}\n${evidence.join(" · ")}`.slice(0, 1200),
+      ...basePayload(chat, 0, [intent.source_ref]), purpose, draft: summary.slice(0, 1200), verification_refs: evidence,
       reply_target: replyTarget(chat), external_event_id: externalId, target_chat_key: chat.chat_key, target_thread_key: chat.thread_key
     } }]
   }, now);

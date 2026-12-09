@@ -164,6 +164,9 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
       source: str(chat.label) ? `${chat.label} · ${str(chat.source)}` : undefined,
       evidence: [
         ...working,
+        ...(Array.isArray(proposal?.actions[0]?.payload.verification_refs)
+          ? proposal.actions[0].payload.verification_refs.filter((ref): ref is string => typeof ref === "string")
+            .map((ref) => ({ label: bt("b.app.feedProjection.8"), text: ref, source_ref: ref })) : []),
         ...(str(item.quote) ? [{ label: bt("b.app.feedProjection.7"), text: str(item.quote) }] : []),
         ...(str(item.reason) ? [{ label: bt("b.app.feedProjection.8"), text: str(item.reason) }] : [])
       ],

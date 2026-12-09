@@ -33,7 +33,7 @@ test("entrusted query uses a read-only background turn and records an evidence-b
   expect(getActionProposal(db, `direct-task-reply:${event.id}`)).toMatchObject({
     status: "proposed", source_item_ids: ["inbox_chat:7"],
     actions: [{ type: "message.reply_draft", requires_approval: true,
-      payload: { action_mode: "draft_only", draft: expect.stringContaining("issue:51") } }]
+      payload: { action_mode: "draft_only", draft: "任务已完成", verification_refs: ["issue:51"] } }]
   });
   expect(view.links).toContainEqual(expect.objectContaining({ entity_type: "pi_action_proposal", role: "draft" }));
 });
