@@ -144,10 +144,14 @@ function sessionDisplayTitle(db: RunnerDatabase, row: SessionRow): string {
 }
 
 /** Finished turns nobody answered on the desktop for the session-notify delay (default {@link UNSEEN_AFTER_MS}) and not yet dismissed on the phone. */
+/** 会话停在问你、一天都没再动：你已经走开了，不再挂在首页（会话页里照样看得到）。 */
+export const SESSION_CARD_MAX_AGE_MS = 24 * 60 * 60_000;
+
 export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): Array<{ key: string; card: AppCard }> {
   const due = new Date(now.getTime() - sessionUnseenDelayMs(sessionNotifyMode(db))).toISOString();
-  const rows = db.sqlite.query<SessionRow, [string]>(`select * from external_agent_sessions
-    where last_turn_at<>'' and last_turn_at<=? and last_turn_at>last_prompt_at and last_turn_at>seen_at`).all(due);
+  const oldest = new Date(now.getTime() - SESSION_CARD_MAX_AGE_MS).toISOString();
+  const rows = db.sqlite.query<SessionRow, [string, string]>(`select * from external_agent_sessions
+    where last_turn_at<>'' and last_turn_at<=? and last_turn_at>=? and last_turn_at>last_prompt_at and last_turn_at>seen_at`).all(due, oldest);
   const roots = rows.length ? projectRoots(db) : [];
   return rows.flatMap(row => {
     const turn = desktopTurns(db, row.id).filter(turn => turn.finished_at).at(-1);

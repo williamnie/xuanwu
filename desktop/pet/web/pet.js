@@ -18,6 +18,7 @@ const state = {
   cursor: null, // 当前气泡显示的卡片 id
   dismissed: new Set(), // 收起过的卡片（id@updated_at），有新的再冒
   panelOpen: false,
+  fromList: false, // 从列表点进来的：气泡上给一个回列表的箭头
   booted: false, // 首屏之后出现的新东西才提示
   busy: false,
 };
@@ -72,6 +73,17 @@ function renderBubble(card, cards) {
   $("b-source").textContent = card.source ? "· " + card.source : "";
   $("b-pos").textContent = cards.length > 1 ? `${index + 1}/${cards.length}` : "";
   $("b-next").classList.toggle("hidden", cards.length < 2);
+  $("b-prev").classList.toggle("hidden", cards.length < 2);
+  $("b-back").classList.toggle("hidden", !state.fromList);
+  const facts = (card.facts || []).filter((f) => f.key !== "you_replied" && f.value);
+  const dl = $("b-facts");
+  dl.replaceChildren(...facts.flatMap((f) => {
+    const dt = document.createElement("dt"); dt.textContent = f.label;
+    const dd = document.createElement("dd"); dd.textContent = f.value;
+    return [dt, dd];
+  }));
+  dl.classList.toggle("hidden", facts.length === 0);
+  if (state.cursor !== state.scrolledFor) { state.scrolledFor = state.cursor; document.querySelector("#bubble .content").scrollTop = 0; }
   $("b-headline").textContent = card.headline;
   const isReply = card.intent === "reply";
   const body = (card.body || "").trim();
@@ -127,6 +139,7 @@ function renderPanel(cards) {
     li.append(t, s);
     li.onclick = () => {
       state.panelOpen = false;
+      state.fromList = true;
       state.cursor = card.id;
       state.dismissed.delete(dismissKey(card));
       render();
@@ -239,21 +252,35 @@ $("b-later").onclick = () => {
   const card = current();
   if (card) act(card, () => go.call("Decide", card.id, "snooze", card.updated_at, "", ""), "好，过会儿再提醒你。");
 };
-$("b-web").onclick = () => go.call("OpenWeb", "").catch(() => {});
+$("b-web").onclick = () => go.call("OpenWeb", webFragment(current())).catch(() => {});
 $("b-close").onclick = () => {
+  state.fromList = false;
   const card = current();
   if (card) state.dismissed.add(dismissKey(card));
   state.cursor = null;
   render();
 };
-$("b-next").onclick = () => {
+function step(delta) {
   const cards = pendingCards();
-  const i = cards.findIndex((c) => c.id === state.cursor);
-  const next = cards[(i + 1) % cards.length];
+  if (!cards.length) return;
+  const i = Math.max(0, cards.findIndex((c) => c.id === state.cursor));
+  const next = cards[(i + delta + cards.length) % cards.length];
   state.dismissed.delete(dismissKey(next));
   state.cursor = next.id;
   render();
+}
+$("b-next").onclick = () => step(1);
+$("b-prev").onclick = () => step(-1);
+$("b-back").onclick = () => {
+  state.fromList = false;
+  state.panelOpen = true;
+  render();
 };
+// 网页看：会话卡直达那条会话，其余到收件箱。
+function webFragment(card) {
+  if (card?.subject_ref?.type === "agent_session") return "#/runs?externalSessionId=" + encodeURIComponent(card.subject_ref.id);
+  return "#/inbox";
+}
 $("b-form").onsubmit = (e) => {
   e.preventDefault();
   const card = current();

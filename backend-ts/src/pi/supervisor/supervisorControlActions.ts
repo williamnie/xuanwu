@@ -1,3 +1,4 @@
+import { getIssue } from "../../db/repositories/issues.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { Project } from "../../db/repositories/projects.ts";
 import { workIDToIssueID } from "../../domain/work/issueAdapter.ts";
@@ -97,6 +98,8 @@ export function workUpdateAction(
     payload,
     projectID: targetProject,
     reason: input.reason,
+    // 还没开工的任务只是草稿：把同事的补充写进描述不再弹确认（小北 2026-12-09：老弹 work.update 授权）。
+    ...(issueID && getIssue(db, issueID)?.status === "triage" ? { riskOverride: { requiresConfirmation: false, riskLevel: "low" as const } } : {}),
     target: input.work_id,
     execute: async (eventID) => compactWorkMutation(await callDomain(router, `/api/works/${encodeURIComponent(input.work_id)}`, {
       audit: domainAudit(context, eventID, input.reason),

@@ -239,6 +239,20 @@ describe("Supervisor Work/Run control tools", () => {
       ]);
     });
 
+  test("给还没开工的任务补充描述直接执行，不弹确认；已开工的照旧要确认", async () => {
+      const fixture = await openFixture();
+      const draft = createIssue(fixture.db, { project_id: fixture.project.id, status: "triage", title: "排查 403" });
+      const started = createIssue(fixture.db, { project_id: fixture.project.id, status: "todo", title: "已排队" });
+      const tools = createPiSupervisorControlTools(fixture.db, fixture.project, { conversationID: "conv-matters" });
+      const update = (issueID: number, key: string) => {
+        const work = getIssueAsWork(fixture.db, issueID)!;
+        return runTool(tools, "work_update", { expected_revision: work.revision, goal: "最新补充：项目 12901 返回 403", idempotency_key: key, reason: "合入同事补充", work_id: work.id });
+      };
+      expect((await update(draft.id, "draft-1")).details).toMatchObject({ action_type: "work.update", status: "completed" });
+      expect(getIssue(fixture.db, draft.id)?.description).toContain("项目 12901");
+      expect((await update(started.id, "started-1")).details).toMatchObject({ action_type: "work.update", decision: "ask" });
+    });
+
   test("authorizes the exact PI-selected medium-risk action in Runner chat without phrase routing", async () => {
       const fixture = await openFixture();
       const issue = createIssue(fixture.db, {

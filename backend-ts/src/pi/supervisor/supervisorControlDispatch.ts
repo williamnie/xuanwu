@@ -40,6 +40,7 @@ export async function mutationAction(
     preconditionFailure?: string;
     projectID: string;
     reason: string;
+    riskOverride?: { requiresConfirmation?: boolean; riskLevel?: "low" | "medium" | "high" };
     target: string;
   }
 ) {
@@ -56,6 +57,7 @@ export async function mutationAction(
     payload: input.payload,
     projectID: input.projectID,
     rationale: input.reason,
+    riskOverride: input.riskOverride,
     preconditionFailure: input.preconditionFailure,
     execute: () => input.execute(key)
   });

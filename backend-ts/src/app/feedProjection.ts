@@ -17,6 +17,7 @@ import type { RunID, WorkID } from "../domain/run/contracts.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import type { ActionProposalRecord } from "../db/repositories/pi/actionProposals.ts";
 import { findSelfReplyForProposal } from "../pi/feedback/behaviorFeedback.ts";
+import { getMatter, matterForEntity } from "../pi/matters/matterStore.ts";
 import { getActionProposal, listActionProposals } from "../db/repositories/pi/actionProposals.ts";
 import { getAttentionInboxItem } from "../db/repositories/intakeRuns.ts";
 import { getInboxDecisionByProposal } from "../db/repositories/inbox/inboxDecisions.ts";
@@ -131,6 +132,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     if (item?.kind === "engineering") {
       const issue = getIssue(db, Number(item.issue_id));
       if (!issue || !row.work_id) continue;
+      if (issue.status === "triage" && waitingOnOthers(db, "issue", issue.id)) continue;
       const source = [str(item.project_name) || issue.project_id, `#${issue.id}`].filter(Boolean).join(" · ");
       add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "run", label: bt("b.app.feedProjection.5"),
         subject_ref: { type: "work", id: row.work_id }, headline: issue.title,
@@ -151,6 +153,8 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     if (proposal) {
       seen.add(proposal.id);
       if (proposal.actions[0]?.payload.dev_delivery_followup === true) continue;
+      // 玄武已判断这件在等别人（如同事说「我给春博看看」）：先不问你开不开工，等对方有回音、事情重新打开再出现。
+      if (item.kind === "triage_issue" && waitingOnOthers(db, "pi_action_proposal", proposal.id)) continue;
     }
     const id = decision ? `inbox:${decision.id}` : proposal ? `proposal:${proposal.id}` : `todo:${todoId}`;
     const chat = object(item.chat);
@@ -358,4 +362,9 @@ export function selfReplyFacts(db: RunnerDatabase, proposal: ActionProposalRecor
   if (!reply) return undefined;
   const text = reply.content.replace(/\s+/g, " ").trim();
   return [{ key: "you_replied", label: bt("b.app.feedProjection.youRepliedLabel"), value: Array.from(text).length > 80 ? `${Array.from(text).slice(0, 79).join("")}…` : text }];
+}
+
+function waitingOnOthers(db: RunnerDatabase, entityType: string, entityId: string | number): boolean {
+  const matterId = matterForEntity(db, entityType, entityId);
+  return matterId !== null && getMatter(db, matterId)?.status === "waiting_others";
 }

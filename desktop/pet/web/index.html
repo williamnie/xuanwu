@@ -13,17 +13,22 @@
     <!-- 有事要你定：一次一件 -->
     <section id="bubble" class="card hidden" aria-live="polite">
       <header class="meta">
+        <button id="b-back" class="link hidden" title="回到列表">‹ 列表</button>
         <span id="b-label"></span>
         <span id="b-source"></span>
         <span class="spacer"></span>
+        <button id="b-prev" class="icon" title="上一件" aria-label="上一件">‹</button>
         <span id="b-pos"></span>
         <button id="b-next" class="icon" title="下一件" aria-label="下一件">›</button>
         <button id="b-close" class="icon" title="先收起" aria-label="先收起">×</button>
       </header>
-      <h2 id="b-headline"></h2>
+      <div class="content">
+        <h2 id="b-headline"></h2>
         <div id="b-note" class="note hidden"></div>
-      <p id="b-body"></p>
-      <blockquote id="b-draft" class="hidden"></blockquote>
+        <p id="b-body"></p>
+        <blockquote id="b-draft" class="hidden"></blockquote>
+        <dl id="b-facts" class="facts hidden"></dl>
+      </div>
       <p id="b-error" class="error hidden"></p>
       <div class="actions">
         <button id="b-primary" class="primary"></button>

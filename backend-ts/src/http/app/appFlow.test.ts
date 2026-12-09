@@ -164,3 +164,18 @@ test("approving an inbox issue card starts the issue on the same card, and snooz
   expect(f.db.sqlite.query("select count(*) as n from inbox_triage_annotations").get()).toEqual({ n: 1 });
   expect(card()).toMatchObject({ id: before.id, kind: "running", progress: { stage: "已排队，等待执行" } });
 });
+
+test("玄武判断这件在等别人（matter 等对方）时，开工卡先撤下；事情重新打开再出现", async () => {
+  const { createMatter, linkEntity, setMatterStatus } = await import("../../pi/matters/matterStore.ts");
+  const f = await setup(); const proposal = f.inboxProposal({ type: "issue.create" });
+  const run = createInboxTriageRun(f.db, { inbox_chat_id: f.chats["chat-a"]!, first_event_id: f.ids.a1!, last_event_id: f.ids.a1!, trigger: "manual", prompt_version: "fixture" });
+  createInboxDecision(f.db, { triage_run_id: run.id, inbox_chat_id: f.chats["chat-a"]!, conclusion: "triage_issue", event_ids: [f.ids.a1!], proposal_id: proposal.id });
+  const decide = () => projectAppFeed(f.db).page.items.filter(item => item.type === "card" && item.card.kind === "decide").length;
+  expect(decide()).toBe(1);
+  const matter = createMatter(f.db, { title: "排查 403", originKind: "inbox_proposal", originRef: proposal.id });
+  linkEntity(f.db, { matterId: matter.id, entityType: "pi_action_proposal", entityId: proposal.id, role: "draft" });
+  setMatterStatus(f.db, matter.id, "waiting_others");
+  expect(decide()).toBe(0);
+  setMatterStatus(f.db, matter.id, "open");
+  expect(decide()).toBe(1);
+});
