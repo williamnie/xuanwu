@@ -1,9 +1,10 @@
+import { ensureWorkspaceAttachmentIgnore } from "./workspaceAttachmentIgnore.ts";
 /**
  * 开工时预取附件（docs/design/personal-agent-experience.md 10.4）：issue 进入执行队列或开始执行时，
  * 把描述里附件清单勾选的那几个先由中心取进缓存，agent 用 `xuanwu attachment get` 取时就不用再等来源平台。
  * 取不到不影响开工；agent 用到时会再取一次。
  */
-import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { normalizeAttachments } from "../../db/repositories/externalEventAttachments.ts";
@@ -97,7 +98,7 @@ export function stageCachedIssueAttachmentsToWorkspace(
 
 function copyAttachmentToWorkspace(srcPath: string, name: string, eventId: number, index: number, workspaceCwd: string): void {
   const dir = join(workspaceCwd, WORKSPACE_ATTACHMENT_DIR);
-  mkdirSync(dir, { recursive: true });
+  ensureWorkspaceAttachmentIgnore(dir);
   const safe = basename(name.replace(/\\/g, "/")).replace(/[\u0000-\u001f]/g, "").slice(0, 120) || "attachment";
   const dest = join(dir, `${eventId}-${index}-${safe}`);
   if (!existsSync(dest)) copyFileSync(srcPath, dest);

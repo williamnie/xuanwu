@@ -1,3 +1,4 @@
+import { ensureWorkspaceAttachmentIgnore } from "../pi/inbox/workspaceAttachmentIgnore.ts";
 /**
  * `xuanwu attachment get <事件 id>:<序号> [--out <目录>]`（docs/design/personal-agent-experience.md 10.4）。
  * 从中心取消息附件，存进当前目录的 `.xuanwu/attachments/`（或 --out）。中心没有缓存时会先经来源插件取，
@@ -29,7 +30,8 @@ export async function runAttachment(args: string[], env: EnvReader, fetcher: Fet
     throw new Error(bt("b.cli.attachment.2", { ref, status: response.status, message }).trim());
   }
   const dir = resolve(cwd, values.out || DEFAULT_DIR);
-  mkdirSync(dir, { recursive: true });
+  if (dir === resolve(cwd, DEFAULT_DIR)) ensureWorkspaceAttachmentIgnore(dir);
+  else mkdirSync(dir, { recursive: true });
   const name = safeName(fileName(response.headers.get("content-disposition")) || `attachment-${ref.replace(":", "-")}`);
   const path = join(dir, `${ref.replace(":", "-")}-${name}`);
   writeFileSync(path, new Uint8Array(await response.arrayBuffer()));
