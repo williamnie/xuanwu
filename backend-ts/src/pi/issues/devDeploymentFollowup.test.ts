@@ -22,6 +22,10 @@ test("a shipped changeset leaves the waiting list and a later handoff returns it
   const db = await open();
   db.sqlite.run("insert into projects(id,name,cwd,provider,sort_order,created_at,updated_at) values('demo','Demo','/var/tmp/demo','codex',0,'','')");
   db.sqlite.run("insert into issues(id,project_id,title,status,created_at,updated_at) values(51,'demo','Homepage','done','','')");
+  const recent = new Date().toISOString();
+  db.sqlite.run("update issues set updated_at=?", [recent]);
+  db.sqlite.run("insert into issues(id,project_id,title,status,created_at,updated_at) values(60,'demo','部署到 DEV','done',?,?)", [recent,recent]);
+
   const handoff = JSON.stringify({ handoff: { changed_files: ["home.ts"] } });
   db.sqlite.run("insert into issue_events(issue_id,type,payload,created_at) values(51,'handoff.prepared.v1',?,'')", [handoff]);
   expect(listAwaitingDevDeployment(db).map((issue) => issue.id)).toEqual([51]);
@@ -95,6 +99,10 @@ test("deployment work is not itself counted as awaiting deployment", async () =>
     db.sqlite.run("insert into issue_events(issue_id,type,payload,created_at) values(?,'handoff.prepared.v1',?,'')",
       [id, JSON.stringify({ handoff: { changed_files: ["home.ts"] } })]);
   }
+  const recent = new Date().toISOString();
+  db.sqlite.run("update issues set updated_at=?", [recent]);
+  db.sqlite.run("insert into issues(id,project_id,title,status,created_at,updated_at) values(60,'demo','部署到 DEV','done',?,?)", [recent,recent]);
+
   const proposal = createActionProposal(db, { id: "handoff-dev-deploy:test", origin: "inbox", skill_run_id: "test",
     source_item_ids: ["inbox_chat:7"], summary: "DEV", actions: [{ type: "issue.create", payload: { title: "Follow-up" } }] });
   const approved = approveActionProposal(db, proposal.id, "operator");

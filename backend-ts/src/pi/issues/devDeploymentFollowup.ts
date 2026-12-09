@@ -183,7 +183,7 @@ function finishDevDeployment(db: RunnerDatabase, proposal: ActionProposalRecord)
 }
 
 export function listAwaitingDevDeployment(db: RunnerDatabase, limit = 8): Array<{ id: number; title: string; project_id: string }> {
-  const candidates = db.sqlite.query<{ id: number; title: string; description: string; project_id: string }, []>(`
+  const candidates = db.sqlite.query<{ id: number; title: string; description: string; project_id: string; updated_at: string; pending: number }, []>(`
     with actions as (
       select a.value from pi_action_proposals p,
         json_each(case when json_valid(p.actions_json) then p.actions_json else '[]' end) a
@@ -195,13 +195,30 @@ export function listAwaitingDevDeployment(db: RunnerDatabase, limit = 8): Array<
       select json_extract(j.value, '$.issue_id') from actions a, json_each(a.value, '$.result.issues') j
       where json_extract(a.value, '$.type') = 'skill.run'
     )
-    select i.id, i.title, i.description, i.project_id from issues i
+    select i.id, i.title, i.description, i.project_id, i.updated_at,
+      exists (select 1 from pi_action_proposals p,
+        json_each(case when json_valid(p.actions_json) then p.actions_json else '[]' end) a
+        where p.id like 'handoff-dev-deploy:%' and p.status = 'proposed'
+          and json_extract(a.value, '$.payload.delivery_issue_id') = i.id) pending
+    from issues i
     where i.status = 'done' and not exists (select 1 from deployed_issues d where d.id = i.id)
       and (select coalesce(max(e.id),0) from issue_events e where e.issue_id = i.id and e.type = 'handoff.prepared.v1'
         and json_array_length(json_extract(case when json_valid(e.payload) then e.payload else '{}' end, '$.handoff.changed_files')) > 0)
           > (select coalesce(max(d.id),0) from issue_events d where d.issue_id = i.id and d.type = '${DEPLOYED_EVENT}')
     order by i.updated_at desc, i.id desc
   `).all();
-  return candidates.filter((item) => !DEV_DEPLOYMENT_WORDS.test(item.title) && !DEV_DEPLOYMENT_WORDS.test(item.description))
+  const cutoff = Date.now() - 14 * 86_400_000;
+  let skills: BusinessSkill[] | undefined;
+  const eligibleProjects = new Map<string, boolean>();
+  return candidates.filter((item) => {
+    if (DEV_DEPLOYMENT_WORDS.test(item.title) || DEV_DEPLOYMENT_WORDS.test(item.description)) return false;
+    if (item.pending) return true;
+    if (!(Date.parse(item.updated_at) >= cutoff)) return false;
+    if (!eligibleProjects.has(item.project_id)) {
+      eligibleProjects.set(item.project_id, hasRecentDevDeployment(db, item.project_id)
+        || (skills ??= authorizedBusinessSkills(db)).some(skill => isDevDeploymentSkill(skill, item.project_id)));
+    }
+    return eligibleProjects.get(item.project_id);
+  })
     .slice(0, limit).map(({ id, title, project_id }) => ({ id, title, project_id }));
 }
