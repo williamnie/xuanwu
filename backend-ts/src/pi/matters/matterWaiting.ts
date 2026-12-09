@@ -25,7 +25,7 @@ export function matchWaitingMatter(db: RunnerDatabase, source: string, sender: s
     select id, waiting_topic from matters
     where status = 'waiting_others' and merged_into = 0 and waiting_person_key = ? and waiting_topic <> ''
     order by updated_at desc limit 30
-  `).all(`${source}:${sender}`).filter((row) => [...keywords(row.waiting_topic)].filter((token) => tokens.has(token)).length >= 2);
+  `).all(`${source}:${sender}`).filter((row) => [...keywords(row.waiting_topic)].filter((token) => tokens.has(token)).length >= 3);
   return candidates.length === 1 ? candidates[0]!.id : null;
 }
 

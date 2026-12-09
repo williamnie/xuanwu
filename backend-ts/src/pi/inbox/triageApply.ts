@@ -283,7 +283,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       const projectId = decision.conclusion === "triage_issue" ? resolveProject(decision, input.context.project, requiring) : null;
       const waitedFor = new Set(input.context.segment.filter((message) => decision.refs.includes(message.ref))
         .map((message) => matchWaitingMatter(db, chat.source, message.sender_key, message.text)).filter((id) => id !== null));
-      const fallbackMatter = waitedFor.size === 1 ? [...waitedFor][0] : undefined;
+      const fallbackMatter = decision.conclusion !== "ignore" && waitedFor.size === 1 ? [...waitedFor][0] : undefined;
       let matterId = decision.matter_id ?? fallbackMatter
         ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
       let proposalId = "";
