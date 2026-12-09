@@ -1,3 +1,4 @@
+import { writeUserSchedule } from "../pi/contact/userSchedule.ts";
 import { expect, test } from "bun:test";
 import { useTestDatabase } from "../testing/harness.ts";
 import type { RunnerDatabase } from "../db/database.ts";
@@ -84,6 +85,8 @@ test("之后从手机或电脑接着聊，就回到桌面会话卡的规则", as
 test("玄武转入的续聊跑完后即使关闭普通桌面会话推送，仍会推送提醒", async () => {
   const db = await database();
   saveSessionNotifyMode(db, "off");
+  // T0 是上海时间周二上午，上班时间。
+  writeUserSchedule(db, { timezone: "Asia/Shanghai" });
   db.sqlite.run("insert into app_devices(id,name,token_hash,scope,push_token,created_at) values('dev-1','phone','h','app','fcm-token',?)", [T0.toISOString()]);
   const message = seed(db);
   const pushed: Array<{ cardId: string; headline?: string; question?: boolean }> = [];
@@ -101,4 +104,17 @@ test("玄武转入的续聊跑完后即使关闭普通桌面会话推送，仍�
   expect(feedCard(db, at(4))).toMatchObject({ card: { kind: "delivered", intent: LINKED_CONTINUATION_INTENT } });
   await flushAppPush(db, sender, at(4));
   expect(pushed).toEqual([{ cardId: `agent_session:${KEY}`, headline: "复查修复后的 MR", question: false }]);
+});
+
+test("玄武转入的续聊跑完是普通进展：下班时间不打扰", async () => {
+  const db = await database();
+  // T0 是伦敦时间周二凌晨，下班时间。
+  writeUserSchedule(db, { timezone: "Europe/London" });
+  db.sqlite.run("insert into app_devices(id,name,token_hash,scope,push_token,created_at) values('dev-1','phone','h','app','fcm-token',?)", [T0.toISOString()]);
+  const message = seed(db);
+  const pushed: string[] = [];
+  const sender = { send: async (_token: string, cardId: string) => { pushed.push(cardId); return "OK" as const; } };
+  applyContinuationUpdate(db, { message_id: message, status: "completed", text: "复查了 MR !246，两个 P1 都修好了。", turn_id: "t1" }, at(4));
+  await flushAppPush(db, sender, at(4));
+  expect(pushed).toEqual([]);
 });
