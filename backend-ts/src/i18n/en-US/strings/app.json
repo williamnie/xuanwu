@@ -109,6 +109,8 @@
  "b.app.feedProjection.36": "Task delivered",
  "b.app.feedProjection.37": "To verify",
  "b.app.feedProjection.38": "{Number} risks; check the delivery record on your computer",
+ "b.app.feedProjection.groupReplyLabel": "Reply",
+ "b.app.feedProjection.groupReplyValue": "I didn't reply in the group; say so if you want one",
  "b.app.feedProjection.39": "Task · review",
  "b.app.feedProjection.reviewConfirm": "Task · needs you",
  "b.app.feedProjection.reviewRecommendation": "Recommendation: {text}",

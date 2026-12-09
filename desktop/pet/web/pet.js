@@ -190,7 +190,8 @@ function announce(item) {
     toast(state.name, item.text, { ms: Math.min(20000, 6000 + item.text.length * 60) });
   } else if (item.type === "card" && item.card.kind === "delivered") {
     nod();
-    toast(state.name + " · 办完了", [item.card.headline, item.card.body].filter(Boolean).join("\n").slice(0, 400), { done: true });
+    const facts = (item.card.facts || []).map((f) => f.value);
+    toast(state.name + " · 办完了", [item.card.headline, item.card.body, ...facts].filter(Boolean).join("\n").slice(0, 400), { done: true, ms: facts.length ? 10000 : 7000 });
   } else if (item.type === "brief") {
     toast(state.name + " · 简报", (item.title || "") + (item.summary ? "\n" + item.summary : ""), { ms: 12000 });
   }

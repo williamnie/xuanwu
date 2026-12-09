@@ -187,6 +187,9 @@ test("group chats get no completion reply draft, only a skipped note for the mai
   expect(skipped).toHaveLength(1);
   expect(skipped[0]!.title).toContain(`#${f.issue.id}`);
   expect(JSON.parse(skipped[0]!.detail_json)).toMatchObject({ issue_id: f.issue.id, reason: "group_chat" });
+  const { deliveryFacts } = await import("../../app/feedProjection.ts");
+  expect(deliveryFacts(f.db, 0, f.issue.id)).toEqual([{ key: "group_reply", label: "回复", value: "群里我没替你回，需要的话你说一声" }]);
+  expect(deliveryFacts(f.db, 0, f.issue.id + 1)).toBeUndefined();
 });
 
 test("failed draft persistence leaves no notice", async () => {

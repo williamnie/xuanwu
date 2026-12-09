@@ -261,7 +261,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     add({ schema: "app.card.v1", id, kind: "delivered", tone: "done", label: bt("b.app.feedProjection.35"),
       subject_ref: { type: "handoff", id: str(item.id) }, headline: str(issue.title) || str(item.summary) || bt("b.app.feedProjection.36"),
       body: deliveryBody(str(item.summary)) || undefined, source: str(item.project_id) || undefined,
-      facts: Number(item.risk_count) > 0 ? [{ label: bt("b.app.feedProjection.37"), value: bt("b.app.feedProjection.38", { Number: Number(item.risk_count) }) }] : undefined,
+      facts: deliveryFacts(db, Number(item.risk_count), Number(issue.id)),
       risk: "low", secondary: [], ...(deploy ? { primary: { label: deploy.summary, decision: "approve" as const } } : {}),
       hide_delivery_revision: Number(item.revision), updated_at: str(deploy?.updated_at ?? item.updated_at),
       run_ref: latest ? {run_id:latest.id,agent:latest.provider} : undefined, followup_available: issue.status === "done"
@@ -335,4 +335,16 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     ...activeWorkCounts(cards.values()),
     state_text: bt("b.app.feedProjection.44")
   } }, targets, timings };
+}
+
+/** 交付卡的要点：风险条数；群里交代的事说明没替你在群里回（小北 2026-12-09：群里不回）。 */
+export function deliveryFacts(db: RunnerDatabase, risks: number, issueId: number) {
+  const facts: { label: string; value: string; key?: string }[] = [];
+  if (risks > 0) facts.push({ label: bt("b.app.feedProjection.37"), value: bt("b.app.feedProjection.38", { Number: risks }) });
+  if (Number.isSafeInteger(issueId) && issueId > 0 && db.sqlite.query(
+    "select 1 from pi_brain_events where kind='completion_reply_skipped' and subject_ref=? and json_extract(detail_json,'$.reason')='group_chat' limit 1"
+  ).get(`issue:${issueId}`)) {
+    facts.push({ key: "group_reply", label: bt("b.app.feedProjection.groupReplyLabel"), value: bt("b.app.feedProjection.groupReplyValue") });
+  }
+  return facts.length ? facts : undefined;
 }
