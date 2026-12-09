@@ -1,3 +1,4 @@
+import { getProject } from "../../db/repositories/projects.ts";
 /**
  * v0.4.0 M2.8：玄武只有一个大脑（大纲 §3：投递、核验、草稿、通用事务都由同一个主 Pi 做，共享同一套 Soul、上下文和
  * Matter 视图，不再为每个环节新建隔离的 prompt profile）。
@@ -27,7 +28,7 @@ const MEMORY_QUERY_MAX = 2000;
 const DIRECT_TASK_ACTIONS = ["issue.read", "issue.list", "issue.execution_status", "issue.status_summary", "project.list", "project.status",
   "repo.read_excerpt", "repo.search", "repo.tree", "session.read_summary"] as const;
 const DIRECT_TASK_TOOLS = ["issue_read", "issue_list", "issue_execution_status", "issue_status_summary", "project_list", "project_status",
-  "repo_read_excerpt", "repo_search", "repo_tree", "session_read_summary", "feed_read", "inbox_chat_read", "know_lookup"];
+  "repo_read_excerpt", "repo_search", "repo_tree", "session_read_summary"];
 
 export type BrainTurnInput = {
   /** 这一回合的输入（程序组装的事实），作为用户消息发给大脑。 */
@@ -36,6 +37,7 @@ export type BrainTurnInput = {
   purpose: string;
   timeoutMs?: number;
   readOnly?: boolean;
+  readOnlyProjectId?: string;
   signal?: AbortSignal;
   onIssueEnqueued?: (projectId: string) => void;
   /** 同一套已注册工具里，这一回合要常驻的额外工具（比如管事回合的 Matter 工具）；对话里它们经 capability_search 找到。 */
@@ -50,23 +52,25 @@ export const runBrainBackgroundTurn: BrainTurn = async (db, input) => {
   if (!agent || agent.enabled !== 1) throw new Error("supervisor unavailable");
   const { createPiRuntimeSession, PI_RUNNER_CHAT_ACTIONS } = await import("../../http/pi/piRuntime.ts");
   const { conversationAuthorization } = await import("../../http/pi/piConversationAuthorization.ts");
+  const project = input.readOnly && input.readOnlyProjectId ? getProject(db, input.readOnlyProjectId) ?? undefined : undefined;
   const runtime = await createPiRuntimeSession(db, {
     agent,
     authorization: input.readOnly ? {
-      mode: "manual", allowedActions: [...DIRECT_TASK_ACTIONS], allowedMcpCapabilities: [], askOnMissingAuthorization: false,
-      scopes: [{ runner_resource: "issues" }, { runner_resource: "projects" }, { runner_resource: "own_sessions" }]
+      mode: "manual", allowedActions: DIRECT_TASK_ACTIONS.filter(action => project || !action.startsWith("repo.")), allowedMcpCapabilities: [], askOnMissingAuthorization: false,
+      scopes: [{ runner_resource: "issues" }, { runner_resource: "projects" }, { runner_resource: "own_sessions" }, ...(project ? [{ project_id: project.id }] : [])]
     } : backgroundAuthorization(conversationAuthorization(false, undefined, PI_RUNNER_CHAT_ACTIONS)),
-    channelContext: brainSharedContext(db),
+    toolProject: project,
+    channelContext: input.readOnly ? "" : brainSharedContext(db),
     chatToolMode: "full",
     conversationID: `${BRAIN_BACKGROUND_CONVERSATION_PREFIX}${cleanString(input.purpose) || "turn"}-${crypto.randomUUID()}`,
-    memoryQuery: neutralize(input.prompt).slice(0, MEMORY_QUERY_MAX),
+    memoryQuery: input.readOnly ? undefined : neutralize(input.prompt).slice(0, MEMORY_QUERY_MAX),
     onIssueEnqueued: input.onIssueEnqueued,
     promptProfile: "chat",
     retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
     source: BRAIN_BACKGROUND_SOURCE
   });
   try {
-    if (input.readOnly) runtime.session.setActiveToolsByName(DIRECT_TASK_TOOLS);
+    if (input.readOnly) runtime.session.setActiveToolsByName(DIRECT_TASK_TOOLS.filter(tool => project || !tool.startsWith("repo_")));
     else if (input.preloadTools?.length) {
       runtime.session.setActiveToolsByName([...new Set([...runtime.session.getActiveToolNames(), ...input.preloadTools])]);
     }

@@ -42,7 +42,7 @@ export function entrustDirectTask(db: RunnerDatabase, input: {
       rawQuote: quote, sourceText: event.content, sourceRef: ref, now: input.now });
   }
   appendMatterEvent(db, { matterId: id, kind: DIRECT_TASK_EVENT, dedupeKey: `direct_task:${refs.join(",")}`, needsDecision: true, now: input.now,
-    payload: { created_matter: !matter, title: input.title, source: input.source, chat_id: input.chatId, evidence_refs: refs, request: quotes.join("\n") } });
+    payload: { created_matter: !matter, project_id: input.projectId, title: input.title, source: input.source, chat_id: input.chatId, evidence_refs: refs, request: quotes.join("\n") } });
   return id;
 }
 
@@ -56,7 +56,7 @@ export async function runEntrustedDirectTask(db: RunnerDatabase, event: MatterEv
   let completed = false;
   if (request) {
     try {
-      const result = await turn(db, { purpose: "direct_task", readOnly: true, timeoutMs: 60_000, prompt: [
+      const result = await turn(db, { purpose: "direct_task", readOnly: true, readOnlyProjectId: String(event.payload.project_id ?? ""), timeoutMs: 60_000, prompt: [
         "只读核对。不运行命令、不改代码、不发消息、不改变任何外部状态。只输出 JSON {status,summary,evidence_refs}。status 只能是 done 或 needs_issue。summary 先说实际查到的结论，evidence_refs 只写确实查到的来源。无法只读办完就用 needs_issue。",
         formatUntrustedContent({ ref: `matter:${matter.id}`, text: request }, "external_message")
       ].join("\n") });
