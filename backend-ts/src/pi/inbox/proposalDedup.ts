@@ -220,7 +220,7 @@ export function deduplicateInboxProposals(
 /**
  * 同会话未处理的 attention 卡片（todo / own_session_link）去重：
  * - 同一会话 30 分钟内针对同一主题连出多张 new 状态的 attention 卡片时，自动将旧卡标记为 ignored，只保留最新一张；
- * - 同一会话 2 小时内若已有主题相似且未确认的 reply_draft / reminder 提案，升级为 todo 时一并作废旧提案。
+ * - 同一会话 2 小时内若已有主题相似且未确认的 reminder 提案，升级为 todo 时一并作废旧提案。
  */
 export function deduplicateSameChatAttentionItems(
   db: RunnerDatabase,
@@ -253,7 +253,7 @@ export function deduplicateSameChatAttentionItems(
 
   for (const old of olderItems) {
     const sim = Math.max(topicSimilarity(newTitle, old.title), topicSimilarity(newTitle, old.summary));
-    if (sim < 0.25) continue;
+    if (sim < 0.5) continue;
     updateAttentionInboxItemStatus(db, old.id, "ignored", now);
     recordDedupAudit(db, `attention:${old.id}`, "inbox.attention_superseded_same_chat", {
       old_attention_id: old.id,
@@ -268,12 +268,12 @@ export function deduplicateSameChatAttentionItems(
     if (!isInboxProposal(old) || old.actions.length !== 1) continue;
     if (old.created_at < proposalSince) continue;
     const oldAction = old.actions[0]!;
-    if (oldAction.type !== "message.reply_draft" && oldAction.type !== "reminder.create") continue;
+    if (oldAction.type !== "reminder.create") continue;
     const oldChatId = Number(oldAction.payload?.inbox_chat_id ?? 0);
     if (oldChatId !== input.chatId) continue;
     const oldTitle = String(oldAction.payload?.title || old.summary || "").trim();
     const sim = topicSimilarity(newTitle, oldTitle);
-    if (sim < 0.25) continue;
+    if (sim < 0.5) continue;
     rejectActionProposal(db, old.id, DEDUP_ACTOR, "superseded_by_attention_card", now);
     recordDedupAudit(db, `proposal:${old.id}`, "inbox.proposal_superseded_by_attention", {
       old_proposal_id: old.id,
