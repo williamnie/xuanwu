@@ -19,6 +19,7 @@ import type { AppFeedPage } from "./appContract.ts";
 import type { AppFeedUpdates } from "./appFeedUpdates.ts";
 import { sessionNotifyMode } from "./sessionNotifyMode.ts";
 import { LINKED_CONTINUATION_INTENT } from "./linkedSessionContinuations.ts";
+import { desktopPetOnline } from "../http/app/deviceTokens.ts";
 
 export const DESKTOP_NOTICE_PREFERENCE_KEY = "desktop.notices.targets";
 const WEB_ORIGIN_PREFERENCE_KEY = "desktop.notices.web_origin";
@@ -109,6 +110,8 @@ export class DesktopNotices {
 
   constructor(private readonly options: {
     database: RunnerDatabase; updates: Pick<AppFeedUpdates, "subscribe">; hub?: NodeHub; localUrl: string; local?: DesktopNoticeLocal; now?: () => Date;
+    /** 中心本机的主机名，测试用；默认 os.hostname()。 */
+    localHost?: string;
   }) {
     this.local = options.local ?? { status: desktopNoticeSupport, show: (notice, webUrl) => showDesktopNotice(webUrl, notice) };
     const close = options.database.close.bind(options.database);
@@ -150,10 +153,17 @@ export class DesktopNotices {
     })));
   }
 
-  private async send(id: string, notice: DesktopNotice): Promise<DesktopNoticeOutcome | null> {
-    if (id === LOCAL_TARGET) return await this.local.show(notice, readPreference(this.options.database, WEB_ORIGIN_PREFERENCE_KEY) || this.options.localUrl);
+  private async send(id: string, notice: DesktopNotice, test = false): Promise<DesktopNoticeOutcome | null> {
     const { hub, database } = this.options;
-    if (!hub?.isOnline(id) || !listRemoteNodes(database).some(node => node.id === id)) return null;
+    const now = this.options.now?.().getTime() ?? Date.now();
+    if (id === LOCAL_TARGET) {
+      // 这台电脑上的桌宠在线时由它冒泡，不再弹系统横幅（试发除外）。
+      if (!test && desktopPetOnline(database, this.options.localHost ?? hostname(), now)) return null;
+      return await this.local.show(notice, readPreference(database, WEB_ORIGIN_PREFERENCE_KEY) || this.options.localUrl);
+    }
+    const node = listRemoteNodes(database).find(item => item.id === id);
+    if (!hub?.isOnline(id) || !node) return null;
+    if (!test && desktopPetOnline(database, node.info.hostname, now)) return null;
     const result = await hub.request(id, "desktop.notify", notice, SEND_TIMEOUT_MS) as { outcome?: DesktopNoticeOutcome } | null;
     return result?.outcome ?? "shown";
   }
@@ -196,7 +206,7 @@ export class DesktopNotices {
   /** 试发：不看开关；没弹出来（失败、等授权、没权限）都报给设置页。 */
   async test(id: string): Promise<void> {
     if (id !== LOCAL_TARGET && !this.options.hub?.isOnline(id)) throw new Error(bt("b.app.desktopNotices.offline"));
-    const outcome = await this.send(id, { title: bt("b.app.appPush.2"), body: bt("b.app.desktopNotices.testBody"), path: "/#/inbox", action: bt("b.app.desktopNotices.open") });
+    const outcome = await this.send(id, { title: bt("b.app.appPush.2"), body: bt("b.app.desktopNotices.testBody"), path: "/#/inbox", action: bt("b.app.desktopNotices.open") }, true);
     if (outcome === "asking") throw new Error(bt("b.app.desktopNotices.asking"));
     if (outcome === "denied") throw new Error(bt("b.app.desktopNotices.denied"));
   }

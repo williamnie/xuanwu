@@ -26,7 +26,11 @@ type deviceConfig struct {
 	Hub      string `json:"hub"`
 	Token    string `json:"token"`
 	DeviceID string `json:"device_id"`
+	// Client 为 desktop_pet 的设备，中心才知道它是桌宠、在哪台电脑（同一台电脑不再弹系统横幅）。
+	Client string `json:"client"`
 }
+
+const petClient = "desktop_pet"
 
 type Hub struct {
 	mu     sync.Mutex
@@ -62,8 +66,12 @@ func (h *Hub) ensurePaired() error {
 			if env := strings.TrimSpace(os.Getenv("XUANWU_HUB")); env != "" {
 				cfg.Hub = strings.TrimRight(env, "/")
 			}
-			h.cfg = cfg
-			return nil
+			if cfg.Client == petClient {
+				h.cfg = cfg
+				return nil
+			}
+			// 第一版配对时没告诉中心自己是桌宠：重新配对，并吊销旧设备。
+			defer h.revoke(cfg)
 		}
 	}
 	hub := strings.TrimRight(strings.TrimSpace(os.Getenv("XUANWU_HUB")), "/")
@@ -79,7 +87,7 @@ func (h *Hub) ensurePaired() error {
 	if len([]rune(name)) > 60 {
 		name = string([]rune(name)[:60])
 	}
-	body, _ := json.Marshal(map[string]string{"name": name, "hub": hub + "/"})
+	body, _ := json.Marshal(map[string]string{"name": name, "hub": hub + "/", "client": petClient, "host": host})
 	req, _ := http.NewRequest(http.MethodPost, hub+"/api/auth/devices", bytes.NewReader(body))
 	req.Header.Set("authorization", "Bearer "+admin)
 	req.Header.Set("content-type", "application/json")
@@ -102,7 +110,7 @@ func (h *Hub) ensurePaired() error {
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil || out.Token == "" {
 		return errors.New("配对失败：中心没有返回设备令牌")
 	}
-	cfg := deviceConfig{Hub: hub, Token: out.Token, DeviceID: out.Device.ID}
+	cfg := deviceConfig{Hub: hub, Token: out.Token, DeviceID: out.Device.ID, Client: petClient}
 	if err := os.MkdirAll(configDir(), 0o700); err != nil {
 		return err
 	}
@@ -112,6 +120,23 @@ func (h *Hub) ensurePaired() error {
 	}
 	h.cfg = cfg
 	return nil
+}
+
+// revoke 吊销旧设备（尽力而为，失败不影响新配对）。
+func (h *Hub) revoke(old deviceConfig) {
+	admin := findAdminToken()
+	if admin == "" || old.DeviceID == "" || h.cfg.DeviceID == "" || old.DeviceID == h.cfg.DeviceID {
+		return
+	}
+	req, err := http.NewRequest(http.MethodDelete, old.Hub+"/api/auth/devices/"+url.PathEscape(old.DeviceID), nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("authorization", "Bearer "+admin)
+	req.Header.Set("x-runner-actor", "user:desktop-pet")
+	if res, err := h.client.Do(req); err == nil {
+		res.Body.Close()
+	}
 }
 
 // forgetDevice 设备令牌被吊销时清掉，下次启动重新配对。

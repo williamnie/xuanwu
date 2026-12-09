@@ -24,12 +24,24 @@ export function scopedDevice(db: RunnerDatabase, token: string): { id: string; s
   ).get(hashDeviceToken(token));
 }
 
-export function createDeviceToken(db: RunnerDatabase, name: string, scope: DeviceScope = "app", id: string = randomUUID()) {
+/** 设备是什么客户端：手机 App 不填；桌宠填 `desktop_pet` 和所在电脑的主机名（同一台电脑不再弹系统横幅）。 */
+export const DESKTOP_PET_CLIENT = "desktop_pet";
+export type DeviceClient = { client?: string; host?: string };
+
+export function createDeviceToken(db: RunnerDatabase, name: string, scope: DeviceScope = "app", id: string = randomUUID(), client: DeviceClient = {}) {
   const token = `${PREFIX}${randomBytes(32).toString("base64url")}`;
   const device = { id, name, created_at: new Date().toISOString(), revoked_at: "" };
-  db.sqlite.run("insert into app_devices(id,name,token_hash,created_at,scope) values(?,?,?,?,?)",
-    [device.id, device.name, hashDeviceToken(token), device.created_at, scope]);
+  db.sqlite.run("insert into app_devices(id,name,token_hash,created_at,scope,client,host) values(?,?,?,?,?,?,?)",
+    [device.id, device.name, hashDeviceToken(token), device.created_at, scope, client.client ?? "", client.host ?? ""]);
   return { device, token };
+}
+
+/** 这台电脑（按主机名）上有没有在线的桌宠。 */
+export function desktopPetOnline(db: RunnerDatabase, host: string, now = Date.now()): boolean {
+  const name = host.trim().toLowerCase();
+  if (!name) return false;
+  return !!db.sqlite.query("select 1 from app_devices where client=? and revoked_at='' and online_until>? and lower(host)=? limit 1")
+    .get(DESKTOP_PET_CLIENT, now, name);
 }
 
 export function registerDeviceTokenRoutes(router: Router, db: RunnerDatabase): void {
@@ -46,7 +58,9 @@ export function registerDeviceTokenRoutes(router: Router, db: RunnerDatabase): v
     if (!["https:", "http:"].includes(hub.protocol) || hub.username || hub.password || hub.search || hub.hash || hub.pathname !== "/") {
       throw new HttpError(400, "hub must be an HTTP(S) origin");
     }
-    const result = createDeviceToken(db, body.name.trim());
+    const client = body.client === DESKTOP_PET_CLIENT ? DESKTOP_PET_CLIENT : "";
+    const host = client && typeof body.host === "string" ? body.host.trim().slice(0, 120) : "";
+    const result = createDeviceToken(db, body.name.trim(), "app", randomUUID(), { client, host });
     const query = new URLSearchParams({ hub: hub.origin, token: result.token });
     return noStore({ ...result, pairing_uri: `xuanwu://pair?${query}`, shown_once: true });
   });

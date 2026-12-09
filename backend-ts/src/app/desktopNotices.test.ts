@@ -146,3 +146,27 @@ test("点通知打开用户平时用的网址，没记过才用默认地址", as
   await tryIt("null");
   expect(f.opened).toEqual(["http://127.0.0.1:3008", "http://192.168.1.2:3008", "http://192.168.1.2:3008"]);
 });
+
+test("同一台电脑上的桌宠在线时不弹系统横幅，桌宠离线后照常弹；试发不受影响", async () => {
+  const { createDeviceToken, DESKTOP_PET_CLIENT } = await import("../http/app/deviceTokens.ts");
+  const db = await database(), shown: DesktopNotice[] = [];
+  writeUserSchedule(db, { timezone: "Asia/Shanghai", workdays: [1, 2, 3, 4, 5], work_start: "09:00", work_end: "18:00" });
+  const notices = new DesktopNotices({
+    database: db, hub: new NodeHub(), localUrl: "http://127.0.0.1:3008", now: () => NOON, localHost: "Mac-mini.local",
+    updates: { subscribe: () => () => {} },
+    local: { status: async () => ({ supported: true, reason: "" }), show: async notice => { shown.push(notice); return "shown"; } }
+  });
+  notices.setEnabled("local", true);
+  const pet = createDeviceToken(db, "桌宠 · mac-mini.local", "app", "pet-1", { client: DESKTOP_PET_CLIENT, host: "mac-mini.local" });
+  const phone = createDeviceToken(db, "手机", "app", "phone-1");
+  db.sqlite.run("update app_devices set online_until=? where id in (?,?)", [NOON.getTime() + 60_000, pet.device.id, phone.device.id]);
+  await notices.handle(page(card("a")));
+  await notices.handle(page(card("a"), card("b")));
+  expect(shown).toEqual([]);
+  await notices.test("local");
+  expect(shown).toHaveLength(1);
+  // 桌宠离开（租约过期），只剩手机在线：照常弹。
+  db.sqlite.run("update app_devices set online_until=0 where id=?", [pet.device.id]);
+  await notices.handle(page(card("a"), card("b"), card("c")));
+  expect(shown.map(item => item.body)).toContain("事项 c");
+});
