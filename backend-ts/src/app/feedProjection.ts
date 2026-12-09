@@ -15,6 +15,8 @@ import { pendingProviderApprovals, rememberAppRun } from "./appRunAccess.ts";
 import { getRun, listLatestRunsForWorkIDs } from "../db/repositories/runs.ts";
 import type { RunID, WorkID } from "../domain/run/contracts.ts";
 import type { RunnerDatabase } from "../db/database.ts";
+import type { ActionProposalRecord } from "../db/repositories/pi/actionProposals.ts";
+import { findSelfReplyForProposal } from "../pi/feedback/behaviorFeedback.ts";
 import { getActionProposal, listActionProposals } from "../db/repositories/pi/actionProposals.ts";
 import { getAttentionInboxItem } from "../db/repositories/intakeRuns.ts";
 import { getInboxDecisionByProposal } from "../db/repositories/inbox/inboxDecisions.ts";
@@ -171,6 +173,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
         ...(str(item.reason) ? [{ label: bt("b.app.feedProjection.8"), text: str(item.reason) }] : [])
       ],
       risk: reply || item.risk !== "low" ? "high" : "low",
+      facts: proposal ? selfReplyFacts(db, proposal) : undefined,
       ...(proposal?.actions[0]?.payload.self_start
         ? { self_start: selfStartFromPayload(proposal.actions[0].payload.self_start) } : {}),
       primary: { label: reply ? bt("b.app.feedProjection.16") : todo ? bt("b.app.feedProjection.17") : item.kind === "skill_run" ? bt("b.app.feedProjection.run") : bt("b.app.feedProjection.18"), decision: "approve" },
@@ -347,4 +350,12 @@ export function deliveryFacts(db: RunnerDatabase, risks: number, issueId: number
     facts.push({ key: "group_reply", label: bt("b.app.feedProjection.groupReplyLabel"), value: bt("b.app.feedProjection.groupReplyValue") });
   }
   return facts.length ? facts : undefined;
+}
+
+/** 卡片冒出来之前你已经在原会话里回过了：标出来，桌宠据此问「还要办吗」而不是照常推一件过时的事。 */
+export function selfReplyFacts(db: RunnerDatabase, proposal: ActionProposalRecord) {
+  const reply = findSelfReplyForProposal(db, proposal).reply;
+  if (!reply) return undefined;
+  const text = reply.content.replace(/\s+/g, " ").trim();
+  return [{ key: "you_replied", label: bt("b.app.feedProjection.youRepliedLabel"), value: Array.from(text).length > 80 ? `${Array.from(text).slice(0, 79).join("")}…` : text }];
 }

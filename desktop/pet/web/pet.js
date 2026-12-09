@@ -79,11 +79,17 @@ function renderBubble(card, cards) {
   $("b-draft").textContent = isReply ? body : "";
   $("b-body").classList.toggle("hidden", isReply || !body);
   $("b-body").textContent = isReply ? "" : body;
+  // 卡片冒出来前你已经在原会话回过了：先问还要不要办，「我处理了」成为默认按钮。
+  const replied = (card.facts || []).find((f) => f.key === "you_replied");
+  $("b-note").classList.toggle("hidden", !replied);
+  $("b-note").textContent = replied ? `你已经回过：「${replied.value}」。这件还要我办吗？` : "";
   const primary = card.primary;
   $("b-primary").classList.toggle("hidden", !primary);
-  $("b-primary").textContent = primary ? primary.label : "";
+  $("b-primary").textContent = primary ? (replied ? "还要办" : primary.label) : "";
+  $("b-primary").classList.toggle("primary", !replied);
   const decisions = new Set((card.secondary || []).map((a) => a.decision));
   $("b-handled").classList.toggle("hidden", !decisions.has("reject"));
+  $("b-handled").classList.toggle("primary", !!replied);
   $("b-later").classList.toggle("hidden", card.subject_ref?.type === "agent_session");
   $("b-input").placeholder = isReply ? "改成这样回：…（或「好」直接发）" : "说点什么：好 / 你去查下 / 先别动";
   for (const id of ["b-primary", "b-handled", "b-later"]) $(id).disabled = state.busy;

@@ -93,3 +93,18 @@ describe("M2.4 行为反馈三分法", () => {
   });
 
 });
+
+test("卡片冒出来前本人已在原会话回过：交给桌宠的卡片标出「你已回过」", async () => {
+  const { selfReplyFacts } = await import("../../app/feedProjection.ts");
+  const db = await openDb();
+  const msgAt = "2026-12-05T10:00:00.000Z";
+  const { chat, eventId } = seedChatAndMessage(db, msgAt);
+  const proposal = createDraftProposal(db, { id: "prop-facts-1", chatId: chat.id, eventId, draft: "我去查下", createdAt: "2026-12-05T10:02:00.000Z" });
+  expect(selfReplyFacts(db, proposal)).toBeUndefined();
+  db.sqlite.run(
+    `insert into external_events (source, external_id, dedupe_key, event_type, actor, content, inbox_chat_id, sender_key, is_self, inbox_status, occurred_at, received_at)
+     values ('dingtalk', 'ext-self-facts', 'dedupe-self-facts', 'message', '小北', '好的  我看看', ?, 'u_me', 1, 'triaged', ?, ?)`,
+    [chat.id, "2026-12-05T10:01:00.000Z", "2026-12-05T10:01:00.000Z"]
+  );
+  expect(selfReplyFacts(db, proposal)).toEqual([{ key: "you_replied", label: "你已回过", value: "好的 我看看" }]);
+});

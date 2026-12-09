@@ -140,3 +140,5 @@ button:disabled { opacity: 0.5; cursor: default; }
 @keyframes nod { 0%,100% { transform: rotate(0); } 50% { transform: translateY(3px) rotate(8deg); } }
 @keyframes drift { 0%,100% { transform: translateY(0); opacity: .9; } 50% { transform: translateY(-5px); opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { #pet *, .card { animation: none !important; } }
+
+.note { margin: 6px 0 0; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--primary-glow); color: var(--text-2); font-size: 12px; line-height: 1.5; }
