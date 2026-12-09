@@ -1,7 +1,7 @@
 import { summarizeAgentReply } from "../../app/agentSessionSummary.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { appendMatterEvent, getMatter, matterForEntity } from "./matterStore.ts";
+import { appendMatterEvent, findLink, getMatter, matterForEntity } from "./matterStore.ts";
 
 export function recordMatterOwnerProgress(db: RunnerDatabase, sessionKey: string, turnKey: string, reply: string, finishedAt: string): void {
   const time = new Date(finishedAt);
@@ -12,6 +12,11 @@ export function recordMatterOwnerProgress(db: RunnerDatabase, sessionKey: string
   if (split < 1) return;
   const provider = sessionKey.slice(0, split);
   const nativeId = sessionKey.slice(split + 1);
+  const directLink = findLink(db, "own_session", sessionKey) ?? findLink(db, "agent_session", sessionKey);
+  if (directLink) {
+    const age = time.getTime() - Date.parse(directLink.created_at);
+    if (!(age >= 0 && age <= 86_400_000)) return;
+  }
   const direct = matterForEntity(db, "own_session", sessionKey) ?? matterForEntity(db, "agent_session", sessionKey);
   const linked = db.sqlite.query<{ matter_id: number }, [string, string, string, string]>(`
     select distinct l.matter_id from matter_links l
