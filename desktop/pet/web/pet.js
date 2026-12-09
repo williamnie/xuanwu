@@ -38,6 +38,39 @@ function pendingCards() {
 }
 const dismissKey = (card) => card.id + "@" + card.updated_at;
 
+// 内容还没看完：底部淡出提示可以往下滚。
+function markOverflow() {
+  const c = document.querySelector("#bubble .content");
+  c.classList.toggle("more", c.scrollHeight - c.scrollTop - c.clientHeight > 2);
+}
+document.querySelector("#bubble .content").addEventListener("scroll", markOverflow);
+
+const isSkill = (card) => card.subject_ref?.type === "skill_candidate";
+
+// 正文里的 Markdown（技能说明、任务描述）：先转义再认几种常见写法，不认识的照原样显示。
+function markdown(text) {
+  const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const inline = (t) => esc(t)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  const out = [];
+  let list = null;
+  const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd();
+    let m;
+    if ((m = line.match(/^#{1,6}\s+(.*)$/))) { close(); out.push(`<h4>${inline(m[1])}</h4>`); }
+    else if ((m = line.match(/^\s*(?:[-*]|\d+[.)])\s+(.*)$/))) {
+      const tag = /^\s*\d/.test(line) ? "ol" : "ul";
+      if (list !== tag) { close(); out.push(`<${tag}>`); list = tag; }
+      out.push(`<li>${inline(m[1].replace(/^\[[ x]\]\s*/, ""))}</li>`);
+    } else if (line === "") { close(); }
+    else { close(); out.push(`<p>${inline(line)}</p>`); }
+  }
+  close();
+  return out.join("");
+}
+
 // ---------- 渲染 ----------
 function render() {
   const cards = pendingCards();
@@ -83,6 +116,7 @@ function renderBubble(card, cards) {
     return [dt, dd];
   }));
   dl.classList.toggle("hidden", facts.length === 0);
+  requestAnimationFrame(markOverflow);
   if (state.cursor !== state.scrolledFor) { state.scrolledFor = state.cursor; document.querySelector("#bubble .content").scrollTop = 0; }
   $("b-headline").textContent = card.headline;
   const isReply = card.intent === "reply";
@@ -90,7 +124,7 @@ function renderBubble(card, cards) {
   $("b-draft").classList.toggle("hidden", !isReply || !body);
   $("b-draft").textContent = isReply ? body : "";
   $("b-body").classList.toggle("hidden", isReply || !body);
-  $("b-body").textContent = isReply ? "" : body;
+  $("b-body").innerHTML = isReply ? "" : markdown(body);
   // 卡片冒出来前你已经在原会话回过了：先问还要不要办，「我处理了」成为默认按钮。
   const replied = (card.facts || []).find((f) => f.key === "you_replied");
   $("b-note").classList.toggle("hidden", !replied);
@@ -101,9 +135,11 @@ function renderBubble(card, cards) {
   $("b-primary").classList.toggle("primary", !replied);
   const decisions = new Set((card.secondary || []).map((a) => a.decision));
   $("b-handled").classList.toggle("hidden", !decisions.has("reject"));
+  // 按钮文字跟卡片走：技能卡是「不要了」，收件箱的事是「我处理了」。
+  $("b-handled").textContent = isSkill(card) ? "不要了" : "我处理了";
   $("b-handled").classList.toggle("primary", !!replied);
   $("b-later").classList.toggle("hidden", card.subject_ref?.type === "agent_session");
-  $("b-input").placeholder = isReply ? "改成这样回：…（或「好」直接发）" : "说点什么：好 / 你去查下 / 先别动";
+  $("b-input").placeholder = isReply ? "改成这样回：…（或「好」直接发）" : isSkill(card) ? "哪里要改？（或「好」直接留下）" : "说点什么：好 / 你去查下 / 先别动";
   for (const id of ["b-primary", "b-handled", "b-later"]) $(id).disabled = state.busy;
 }
 
@@ -246,7 +282,9 @@ $("b-primary").onclick = () => {
 };
 $("b-handled").onclick = () => {
   const card = current();
-  if (card) act(card, () => go.call("Decide", card.id, "reject", card.updated_at, "handled", ""), "知道了，你处理过了。");
+  if (!card) return;
+  if (isSkill(card)) act(card, () => go.call("Decide", card.id, "reject", card.updated_at, "", ""), "好，这个技能不学了。");
+  else act(card, () => go.call("Decide", card.id, "reject", card.updated_at, "handled", ""), "知道了，你处理过了。");
 };
 $("b-later").onclick = () => {
   const card = current();
@@ -288,7 +326,7 @@ $("b-form").onsubmit = (e) => {
   if (!card || !text) return;
   if (APPROVE_WORDS.test(text) && card.primary?.decision === "approve") {
     act(card, () => go.call("Decide", card.id, "approve", card.updated_at, "", ""), "好，交给我了。");
-  } else if (card.intent === "reply" && (card.secondary || []).some((a) => a.decision === "request_changes")) {
+  } else if ((card.intent === "reply" || isSkill(card)) && (card.secondary || []).some((a) => a.decision === "request_changes")) {
     act(card, () => go.call("Decide", card.id, "request_changes", card.updated_at, "", text), "我照这个改一下。");
   } else {
     act(card, () => go.call("Say", text, card.id, card.updated_at), "收到，我去办。");

@@ -1,7 +1,7 @@
 /* 颜色、字体、圆角取自 docs/design-system/tokens.css（玄武墨青单点强调），不另起一套。 */
 :root {
   color-scheme: light dark;
-  --font: 'Inter', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font: 'Inter', -apple-system, 'PingFang SC', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
   --card: #ffffff;
   --text: #1c1917;
   --text-2: #44403c;
@@ -56,7 +56,13 @@ body { font: 13px/1.5 var(--font); color: var(--text); user-select: none; -webki
 #b-label { color: var(--primary); font-weight: 600; }
 #b-pos { font-variant-numeric: tabular-nums; }
 h2 { margin: 6px 0 4px; font-size: 14px; line-height: 1.45; font-weight: 600; color: var(--text); }
-#b-body { margin: 0 0 6px; color: var(--text-2); white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+#b-body { margin: 0 0 6px; color: var(--text-2); user-select: text; -webkit-user-select: text; font-size: 12.5px; line-height: 1.6; }
+#b-body p { margin: 0 0 6px; }
+#b-body h4 { margin: 10px 0 4px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+#b-body ul, #b-body ol { margin: 0 0 6px; padding-left: 18px; }
+#b-body li { margin: 2px 0; }
+#b-body strong { color: var(--text); font-weight: 600; }
+#b-body code { font: 11.5px ui-monospace, 'SF Mono', 'JetBrains Mono', monospace; background: var(--primary-glow); padding: 0 4px; border-radius: var(--radius-sm); }
 blockquote { margin: 6px 0 8px; padding: 8px 10px; border-left: 2px solid var(--primary); background: var(--primary-glow);
   border-radius: var(--radius-sm); color: var(--text); white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
 .error { color: var(--error); margin: 4px 0; font-size: 12px; }
@@ -163,3 +169,4 @@ body.right .card { margin-right: 0; margin-left: 36px; }
 body.right #bubble::after, body.right #panel::after { right: auto; left: 28px; }
 
 #pet.native-drag { --app-region: drag; }
+#bubble .content.more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
