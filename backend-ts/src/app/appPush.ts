@@ -75,9 +75,9 @@ function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedP
   const byId = new Map(stored.map(row => [row.id, row]));
   const mode = sessionNotifyMode(db);
   const candidates = cards.map(card => {
-    const priority = isLinkedContinuationCard(card) && card.kind === "delivered" ? "interrupt" : appCardPushPriority(card);
-    const enabled = pushes(card, mode);
     const origin = pushOrigin(db, card);
+    const priority = isLinkedContinuationCard(card) && card.kind === "delivered" ? "interrupt" : appCardPushPriority(card, origin.urgent);
+    const enabled = pushes(card, mode);
     return {
       id: card.id, kind: card.kind as string, revision: card.updated_at,
       push: enabled && priority !== "silent",

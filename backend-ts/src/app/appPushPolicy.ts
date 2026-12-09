@@ -7,8 +7,9 @@ const MAX_ORDINARY_PUSHES = 6;
 const RESERVED = "POLICY_ORDINARY_RESERVED";
 const POLICY_DEVICE = "";
 
-export function appCardPushPriority(card: AppCard): AppPushPriority {
-  if (card.intent === "reply" || card.intent === "todo" || card.intent === "own_session_link"
+export function appCardPushPriority(card: AppCard, urgent = false): AppPushPriority {
+  if (card.intent === "reply" || card.intent === "todo") return urgent ? "ordinary" : "silent";
+  if (card.intent === "own_session_link"
     || card.id.startsWith("proposal:inbox-completion-reply") || card.id.startsWith("own-session-link:")) return "silent";
   if (card.kind !== "decide") return "silent";
   if (["run", "work", "agent_session"].includes(card.subject_ref.type) || (card.risk === "high" && card.intent === "action")) return "interrupt";

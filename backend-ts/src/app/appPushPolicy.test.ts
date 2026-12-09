@@ -15,6 +15,8 @@ const base: AppCard = {
 test("drafts, to-dos and session links stay silent while blocked work bypasses the budget", () => {
   for (const intent of ["reply", "todo", "own_session_link"]) expect(appCardPushPriority({ ...base, intent })).toBe("silent");
   expect(appCardPushPriority({ ...base, id: "proposal:inbox-completion-reply:issue:8" })).toBe("silent");
+  expect(appCardPushPriority({ ...base, intent: "reply" }, true)).toBe("ordinary");
+  expect(appCardPushPriority({ ...base, intent: "todo" }, true)).toBe("ordinary");
   expect(appCardPushPriority({ ...base, intent: "task" })).toBe("ordinary");
   expect(appCardPushPriority({ ...base, intent: "action", risk: "high" })).toBe("interrupt");
   expect(appCardPushPriority({ ...base, subject_ref: { type: "work", id: "8" }, tone: "problem" })).toBe("interrupt");
