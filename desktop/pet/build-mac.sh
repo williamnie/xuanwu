@@ -39,6 +39,8 @@ if [[ "${1:-}" == "--run" ]]; then
   pkill -x "$BIN" 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x "$BIN" >/dev/null || break; sleep 0.3; done
   pkill -9 -x "$BIN" 2>/dev/null || true
-  open "$APP"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x "$BIN" >/dev/null || break; sleep 0.3; done
+  # 旧进程刚退出时 LaunchServices 偶尔返回 -600，稍等重试一次。
+  open "$APP" || { sleep 1; open "$APP"; }
   echo "started"
 fi
