@@ -52,11 +52,16 @@ describe("desktop takeover detection & human status overrides", () => {
     const created = createIssue(db, { project_id: "demo", title: "手动跑完的任务", status: "todo" });
     updateIssue(db, created.id, { status: "failed", error: "old error" });
 
+    // 后台回合（没有主人对话来源）不能把失败工单改成完成，只能走验收。
+    const background = await executeIssueStatusUpdate(db, { issue_ids: [created.id], reason: "自行判断已完成", status: "done" });
+    expect(background.status).toBe("failed");
+    expect(getIssue(db, created.id)!.status).toBe("failed");
+
     const result = await executeIssueStatusUpdate(db, {
       issue_ids: [created.id],
       reason: "用户已手动跑完，要求改为完成",
       status: "done"
-    });
+    }, { ownerSource: "runner_chat" });
 
     expect(result.status).toBe("completed");
     expect(result.items[0]?.reached_target).toBe(true);
@@ -65,5 +70,6 @@ describe("desktop takeover detection & human status overrides", () => {
     expect(updated.error).toBe("");
     const overrideEvents = listIssueEvents(db, created.id, { types: ["issue.manual_done_override.v1"] });
     expect(overrideEvents).toHaveLength(1);
+    expect(JSON.parse(overrideEvents[0]!.payload).actor).toBe("runner_chat");
   });
 });

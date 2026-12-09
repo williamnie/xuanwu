@@ -108,16 +108,21 @@ describe("PI pre-dispatch review", () => {
     expect(listIssueEvents(db, issue.id, { types: [DISPATCH_REVIEW_EVENT] })).toHaveLength(0);
   });
 
-  test("lightweight inbox-triaged Issues without dependencies skip pre-dispatch review", async () => {
+  test("only skill-run deploy Issues from chat skip pre-dispatch review", async () => {
     const db = await fixtureDatabase();
     seedProject(db, "demo");
+    markDispatchReviewerActive();
+    // 同事口头提的普通需求照常审查。
+    const request = createIssue(db, { project_id: "demo", source_turn_id: "inbox_chat:39", status: "todo", title: "修复导出按钮" });
+    expect(dispatchReviewPending(db, request)).toBe(true);
+    db.sqlite.run("update issues set status='cancelled' where id=?", [request.id]);
     const issue = createIssue(db, {
       project_id: "demo",
       source_turn_id: "inbox_chat:39",
+      source_excerpt: "skill_run:action-1\nexternal_event:5",
       status: "todo",
       title: "部署 AI Ad Maker 落地页到 DEV"
     });
-    markDispatchReviewerActive();
     expect(dispatchReviewPending(db, issue)).toBe(false);
     expect(dispatchReviewCandidates(db)).toEqual([]);
     expect(peekNextReadyIssue(db, "demo")?.id).toBe(issue.id);
