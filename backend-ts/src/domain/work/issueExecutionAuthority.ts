@@ -32,6 +32,7 @@ export function issueExecutionContext(issueID: number): string {
     "- Minor code/path/baseline drift: continue conservatively without asking and note the deviation. A deviation decision from PI in a continuation satisfies any stop-and-confirm clause for that deviation.",
     "- Before editing, record failures of whole-suite tests/lint/typecheck on the clean baseline; report pre-existing failures without fixing them unasked.",
     "- Report `completed` when the goal is met (write the answer addressed to the owner). Report `needs_user` only for real unstated impact (behavior/data/scope/cost/credentials/release/external messages) with a recommendation; PI reads it first and may decide it without the user. Do not use it merely because the Issue is conversational or requires no repository changes.",
+    "- Do not stop this Run. Rolling back or leaving a clean workspace does not complete an implementation goal. Write your conclusion before the RUNNER_OUTCOME marker.",
     "- End with one marker: `RUNNER_OUTCOME: completed`, `RUNNER_OUTCOME: failed | <reason>`, or `RUNNER_OUTCOME: needs_user | <reason>`."
   ].join("\n");
 }
