@@ -161,3 +161,5 @@ body.below #bubble, body.below #panel { animation-name: drop; }
 body.right #stage { align-items: flex-start; }
 body.right .card { margin-right: 0; margin-left: 36px; }
 body.right #bubble::after, body.right #panel::after { right: auto; left: 28px; }
+
+#pet.native-drag { --app-region: drag; }

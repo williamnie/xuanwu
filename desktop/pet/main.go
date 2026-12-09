@@ -152,6 +152,7 @@ func start() {
 		pet = cornerPet()
 	}
 	placePet(pet.X, pet.Y)
+	watchNativeDrag()
 	app.win.SetVisibleOnAllWorkspaces(true)
 	app.win.OnClose(func(e *mygo.CloseEvent) {
 		// 关窗口只是藏起来，退出走菜单栏。

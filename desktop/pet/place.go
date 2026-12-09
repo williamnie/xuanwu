@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -49,6 +52,9 @@ func placePet(px, py int) Layout {
 	l := Layout{Below: py-ny < a.Y, Right: px-nx < a.X}
 	ox, oy := petOffset(l)
 	app.win.SetPosition(px-ox, py-oy)
+	settle.mu.Lock()
+	settle.placed = mygo.Point{X: px - ox, Y: py - oy}
+	settle.mu.Unlock()
 	app.mu.Lock()
 	changed := app.layout != l
 	app.layout = l
@@ -141,4 +147,44 @@ func cornerPet() mygo.Point {
 	d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 	a := d.WorkArea
 	return mygo.Point{X: a.X + a.Width - petSize - 34, Y: a.Y + a.Height - petSize - 30}
+}
+
+// NativeDrag Linux 上由窗口管理器拖窗口（自己一下下摆窗口在 X11 上会闪、跟不上鼠标）；
+// 松手后按宠物停下的位置重新摆窗口、定卡片朝向。macOS 的原生拖动会吞掉点击，仍由页面自己拖。
+func (Pet) NativeDrag() bool { return runtime.GOOS == "linux" }
+
+var settle struct {
+	mu     sync.Mutex
+	placed mygo.Point // 最近一次自己摆的窗口位置：它引起的移动不算拖动
+	timer  *time.Timer
+}
+
+// watchNativeDrag 窗口被系统拖动后，停稳 400ms 再收尾。
+func watchNativeDrag() {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	app.win.OnMove(func() {
+		settle.mu.Lock()
+		defer settle.mu.Unlock()
+		if settle.timer != nil {
+			settle.timer.Stop()
+		}
+		settle.timer = time.AfterFunc(400*time.Millisecond, settleNativeDrag)
+	})
+}
+
+func settleNativeDrag() {
+	x, y := app.win.Position()
+	settle.mu.Lock()
+	ours := settle.placed == mygo.Point{X: x, Y: y}
+	settle.mu.Unlock()
+	if ours {
+		return
+	}
+	app.mu.Lock()
+	ox, oy := petOffset(app.layout)
+	app.mu.Unlock()
+	placePet(x+ox, y+oy)
+	Pet{}.SavePosition()
 }

@@ -328,11 +328,15 @@ $("pet").addEventListener("mousedown", async (e) => {
   drag = start;
   try { start.win = await go.call("PetPosition"); } catch { start.win = { X: 0, Y: 0 }; }
 });
+// Linux：交给窗口管理器拖（宠物带 --app-region: drag），页面只分辨是点击还是拖动。
+let nativeDrag = false;
+go.call("NativeDrag").then((v) => { nativeDrag = !!v; $("pet").classList.toggle("native-drag", nativeDrag); }, () => {});
 window.addEventListener("mousemove", (e) => {
   if (!drag) return;
   const dx = e.screenX - drag.sx, dy = e.screenY - drag.sy;
   if (!drag.moved && Math.hypot(dx, dy) < 4) return;
   if (!drag.moved) { drag.moved = true; $("pet").classList.add("dragging"); }
+  if (nativeDrag) return;
   if (!drag.win) return;
   drag.next = [drag.win.X + dx, drag.win.Y + dy];
   pump(drag);
@@ -349,7 +353,7 @@ window.addEventListener("mouseup", () => {
   const d = drag;
   drag = null;
   $("pet").classList.remove("dragging");
-  if (d.moved) { go.call("SavePosition").catch(() => {}); return; }
+  if (d.moved) { if (!nativeDrag) go.call("SavePosition").catch(() => {}); return; }
   state.panelOpen = !state.panelOpen;
   render();
   if (state.panelOpen) setTimeout(() => $("p-input").focus(), 30);
@@ -444,6 +448,7 @@ function demoBackend() {
       if (method === "Connection") return { state: "online", message: "" };
       if (method === "IsQuiet") return false;
       if (method === "PetPosition") return { X: 0, Y: 0 };
+      if (method === "NativeDrag") return false;
       if (method === "MovePet" || method === "CurrentLayout") return { below: false, right: false };
       if (method === "Decide") { feed.items = feed.items.filter((it) => it.card?.id !== args[0]); listeners.hub?.(JSON.stringify({ type: "feed.remove", id: args[0] })); return null; }
       return null;
