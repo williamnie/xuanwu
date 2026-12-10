@@ -166,7 +166,7 @@
  "b.app.sessionContinuationExecutor.15": "此机器未安装 herdr 0.9.5+ 或需要升级玄武",
  "b.app.sessionContinuationExecutor.16": "目录不在允许范围",
  "b.app.sessionContinuationExecutor.17": "目录不在本机用户 HOME 允许范围",
- "b.app.sessionContinuationExecutor.18": "该目录不在节点允许范围，可在节点配置 allowed roots",
+ "b.app.sessionContinuationExecutor.18": "该目录不在节点允许范围（节点用户的主目录或节点配置的 allowed roots）",
  "b.app.sessionContinuationExecutor.19": "无法核验原生 Codex 会话",
  "b.app.sessionContinuationExecutor.20": "无法确认电脑会话空闲",
  "b.app.sessionContinuationExecutor.21": "无法核验此机器上的原会话，请检查 agent 与目录",

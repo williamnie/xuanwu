@@ -69,7 +69,7 @@ test("pre-input capability/owner/timeout errors preserve causes; only possible i
 
 test("node cwd denial is explicit, and busy recheck never consumes the message id",async()=>{
   const cwd=await directory(),stateDir=await directory(),id=crypto.randomUUID();
-  const denied=new NativeSessionContinuationExecutor({providers:()=>({}),stateDir,resolveAllowedPath:async()=>{throw new Error("outside");},pathFailureReason:"该目录不在节点允许范围，可在节点配置 allowed roots"});
+  const denied=new NativeSessionContinuationExecutor({providers:()=>({}),stateDir,resolveAllowedPath:async()=>{throw new Error("outside");},pathFailureReason:"该目录不在节点允许范围（节点用户的主目录或节点配置的 allowed roots）"});
   const input={agent:"codex" as const,session_id:id,cwd,message_id:crypto.randomUUID(),text:"hello"};
   expect((await denied.inspect(input)).reason).toContain("allowed roots");
   const result=await denied.send(input,()=>{});

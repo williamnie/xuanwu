@@ -2,6 +2,7 @@ import { readNativeTurnDetail, TURN_DETAIL_VERSION } from "../providers/codex/na
 import { nodeMemoryScanHandler } from "./nodeMemories.ts";
 import type { MemoryImportSourceOptions } from "../pi/memory/memoryImportSources.ts";
 import { NativeSessionContinuationExecutor } from "../app/sessionContinuationExecutor.ts";
+import { resolveContinuationPath } from "../app/nativeSessionPaths.ts";
 import { SESSION_CONTINUATION_VERSION, type ContinuationInput, type SessionTarget } from "../app/sessionContinuationTypes.ts";
 import { NODE_PROVIDER_READ_METHODS, NODE_PROVIDER_SESSION_METHODS, type NodeProviderInfo } from "../db/repositories/nodes.ts";
 import {
@@ -11,7 +12,7 @@ import {
   type SessionCreateInput,
   type SessionMessageInput
 } from "../providers/types.ts";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { NodeCommandHandler } from "./agent.ts";
 import { materializeRunAttachments } from "./runAttachments.ts";
@@ -30,6 +31,20 @@ type ReadMethod = (typeof NODE_PROVIDER_READ_METHODS)[number];
 
 type ProviderSource = () => Record<string, ExecutorProvider>;
 
+/**
+ * 续聊你自己开的会话（hooks 报给中心的那些）：在节点 allowed roots 里直接放行；不在也行，只要在节点用户的 HOME 下
+ * （不能是 /，符号链接逃出 HOME 的拒绝）——和中心本机续聊同一条规则。allowed roots 仍只管玄武派活能碰的目录。
+ * 是不是你的会话由执行器再核：原生会话文件得在这台机器上、启动目录对得上，中心那边还要求会话是 hooks 报上来的。
+ */
+export async function resolveNodeContinuationPath(path: string, inRoots: (path: string) => Promise<string>, home = homedir()): Promise<string> {
+  try {
+    return await inRoots(path);
+  } catch {
+    if (home === "/" || path === "/") throw new Error("outside home");
+    return resolveContinuationPath(path, [home]);
+  }
+}
+
 /** 节点上真实执行 provider 的命令处理器：run.start / run.interrupt / approval.resolve。 */
 /** workDir：节点缓存托管 Skill、存放运行附件的目录。 */
 export function nodeExecutionHandlers(
@@ -39,7 +54,7 @@ export function nodeExecutionHandlers(
   const workDir = options.workDir ?? join(tmpdir(), "xuanwu-node");
   const activeRuns = new Set<string>();
   let continuations: NativeSessionContinuationExecutor | undefined;
-  const continuation = (agent: Parameters<NodeCommandHandler>[1]) => continuations ??= new NativeSessionContinuationExecutor({ providers, stateDir: join(workDir, "session-continuations"), pathFailureReason: bt("b.nodes.nodeExecutor.1"), resolveAllowedPath: path => agent.resolveAllowedPath(path) });
+  const continuation = (agent: Parameters<NodeCommandHandler>[1]) => continuations ??= new NativeSessionContinuationExecutor({ providers, stateDir: join(workDir, "session-continuations"), pathFailureReason: bt("b.nodes.nodeExecutor.1"), resolveAllowedPath: path => resolveNodeContinuationPath(path, root => agent.resolveAllowedPath(root)) });
   const version = (params: unknown) => {
     if (!params || (params as { version?: unknown }).version !== SESSION_CONTINUATION_VERSION) throw new Error(bt("b.nodes.nodeExecutor.2"));
   };

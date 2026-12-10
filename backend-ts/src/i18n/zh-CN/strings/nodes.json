@@ -5,7 +5,7 @@
  "b.nodes.remoteProjects.2": "节点不存在",
  "b.nodes.remoteProjects.3": "请输入节点上文件夹的绝对路径",
  "b.nodes.remoteProjects.4": "节点离线，无法检查路径",
- "b.nodes.nodeExecutor.1": "该目录不在节点允许范围，可在节点配置 allowed roots",
+ "b.nodes.nodeExecutor.1": "该目录不在节点允许范围（节点用户的主目录或节点配置的 allowed roots）",
  "b.nodes.nodeExecutor.2": "需升级节点后才能续聊",
  "b.nodes.cli.1": "usage: xuanwu node [--hub <url>] [--token <key>] [--root <dir>]... [--config <file>]\n       xuanwu node install [--hub <url>] [--token <key>] [--root <dir>]... [--start]\n       xuanwu node uninstall [--stop]\n\n  install    写入 ~/.xuanwu/node.json（0600）并生成 systemd 用户服务 / launchd 服务，开机自启、退出后自动拉起\n  uninstall  删除服务定义（保留 node.json）\n\n  --hub      中心地址，例如 http://100.64.0.1:8787\n  --token    添加节点时中心给出的密钥（也可用环境变量 XUANWU_NODE_TOKEN，避免出现在进程列表中）\n  --root     允许中心在其中运行 agent 的目录，可重复；未配置时拒绝所有项目\n  --max-parallel  本节点同时执行的任务上限，默认 1\n  --config   配置文件，默认 ~/.xuanwu/node.json：{\"hub\": \"...\", \"token\": \"...\", \"roots\": [\"...\"]}\n",
  "b.nodes.cli.2": "启动",

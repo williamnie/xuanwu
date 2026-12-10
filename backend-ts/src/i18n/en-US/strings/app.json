@@ -166,7 +166,7 @@
  "b.app.sessionContinuationExecutor.15": "This machine doesn't have herdr 0.9.5+ installed, or Xuanwu needs an upgrade",
  "b.app.sessionContinuationExecutor.16": "Directory is outside the allowed scope",
  "b.app.sessionContinuationExecutor.17": "Directory is outside the allowed scope of this machine's user HOME",
- "b.app.sessionContinuationExecutor.18": "This directory is outside the node's allowed scope; configure allowed roots on the node",
+ "b.app.sessionContinuationExecutor.18": "This directory is outside the node's allowed scope (the node user's HOME or the node's allowed roots)",
  "b.app.sessionContinuationExecutor.19": "Can't verify the native Codex session",
  "b.app.sessionContinuationExecutor.20": "Can't confirm the computer session is idle",
  "b.app.sessionContinuationExecutor.21": "Can't verify the original session on this machine; check the agent and directory",
