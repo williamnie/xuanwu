@@ -14,14 +14,13 @@ import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
 import { remindUntouchedMatters } from "../pi/backstop/remind.ts";
 import { recordSilentIgnoreFeedback } from "../pi/feedback/behaviorFeedback.ts";
 import { requeueNewKinds, settleHandlingCases } from "../pi/precedents/handlingCaseSettle.ts";
-import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
 import { refreshPersonTopics } from "../pi/circle/personTopics.ts";
 import { startReplyShadowRuntime } from "./replyShadow.startup.ts";
 import { startSkillDiscoveryRuntime } from "./skillDiscovery.startup.ts";
 import { startMainPiWake } from "../pi/matters/mainPi.ts";
 
 const SELF_REPLY_REVIEW_INTERVAL_MS = 30_000;
-const PROFILE_REFRESH_INTERVAL_MS = 3 * 60 * 60_000;
+const PERSON_TOPICS_INTERVAL_MS = 3 * 60 * 60_000;
 const BACKSTOP_INTERVAL_MS = 2 * 60_000;
 const HANDLING_CASE_INTERVAL_MS = 30 * 60_000;
 /** 启动后先把分拣用得上的先例（交付分支、提交）补齐，不和别的消息排队。 */
@@ -57,16 +56,16 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
       .catch((error) => console.warn("[inbox] self-reply review failed:", error instanceof Error ? error.message : error))
       .finally(() => { reviewing = null; });
   }, SELF_REPLY_REVIEW_INTERVAL_MS);
-  // 项目介绍跟着仓库和消息变（personal-agent-experience 5.3）：仓库有新提交、多了记忆或结论时重新起草。
+  // 项目名片不再定时重新起草（2026-12-10）：名片内容（叫法、域名、负责人）几个月不变，按 git 提交刷新每天白花几十万 token。
+  // 新项目由 onboarding 起草一次，主人在圈子页面点「重新整理」时再起草（http/projectProfileApi.ts）。
+  // 给常联系的人写"最近在聊"（personal-agent-experience 10.5）。
   let refreshing: Promise<unknown> | null = null;
   const refreshTimer = setInterval(() => {
     if (refreshing || !available()) return;
-    // 顺带给常联系的人写"最近在聊"（personal-agent-experience 10.5）。
-    refreshing = refreshStaleProfiles(db, { model: model("project_profile"), signal: reviewAbort.signal })
-      .then(() => refreshPersonTopics(db, model("person_topics"), new Date(), reviewAbort.signal))
-      .catch((error) => console.warn("[profiles] background refresh failed:", error instanceof Error ? error.message : error))
+    refreshing = refreshPersonTopics(db, model("person_topics"), new Date(), reviewAbort.signal)
+      .catch((error) => console.warn("[circle] person topics refresh failed:", error instanceof Error ? error.message : error))
       .finally(() => { refreshing = null; });
-  }, PROFILE_REFRESH_INTERVAL_MS);
+  }, PERSON_TOPICS_INTERVAL_MS);
   // 消息处理完以后，看用户最后做了什么，记成先例，分拣时用（ADR-XW-0103 §5）。
   // 卡片没人理、用户也没动手的事，替用户记着（ADR-XW-0103 §6）。不调模型。
   const backstopTimer = setInterval(() => {

@@ -46,7 +46,7 @@
 | 8 | `pi/runtime/sessionTitleGenerator.ts:51` | **自己调 `completeSimple`**，用 Supervisor 的对话模型 | Codex 线程需要标题时：`runtime/core.ts:84` | 无 | 否（Codex 会话内容，用户自己的） | 会话标题 | 无关 |
 | 9 | `pi/inbox/triageRunner.ts:129` | `runtime/inboxTriage.startup.ts:23` 注入 `createPiTriageModel(db)` | 收件箱调度器（会话静默后） | 无 | **是** | `inbox_decisions`、提案、Attention、推断记忆 | 否 |
 | 10 | `pi/inbox/selfReplyReview.ts:69` | `runtime/inboxTriage.startup.ts:31` 的同一个 `model` | 定时 30 秒 | 无 | **是** | 关闭待办 / 工程活 | 否 |
-| 11 | `pi/projectProfile/profileDraft.ts:118`（后台刷新入口 `profileRefresh.ts`） | 同上 | 定时 3 小时 | 无 | 间接（会话里的分拣结论数、记忆） | 项目名片 | 否 |
+| 11 | `pi/projectProfile/profileDraft.ts:118`（2026-12-10 起无后台刷新） | 同上 | 新项目 / 手动重新整理 | 无 | 间接（会话里的分拣结论数、记忆） | 项目名片 | 否 |
 | 12 | `pi/circle/personTopics.ts:44` | 同上 | 定时 3 小时（跟在项目名片刷新后） | 无 | **是** | 联系人"最近在聊" | 否 |
 | 13 | `app/reviseProposal.ts:20` | `createPiTriageModel(db)`，测试可注入 `context.revisionModel` | 手机卡片"改一下"（`http/app/appDecisions.ts:95`） | 无 | **是**（已用 `formatUntrustedContent` 包起来） | 改写提案 payload | 否 |
 | 14 | `app/appPlans.ts:76`（`planMobileMessage`） | `createPiTriageModel(db)`，测试可注入 `context.planModel` | 手机发消息，**先过第 70-73 行正则** | 无 | 否（用户本人的话） | 计划提案 + `app_plans` | 否 |
