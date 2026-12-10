@@ -227,6 +227,8 @@ test("pending permission requests of live runs surface as feed cards and resolve
     body: "git push origin main", source: "修导出按钮", facts: [{ label: "原因", value: "需要推送分支" }],
     primary: { decision: "approve" }, secondary: [{ decision: "reject" }],
   });
+  // Codex waits forever, so no countdown; Claude denies on its own after 5 minutes.
+  expect(card.expires_at).toBeUndefined();
   expect(page.status.waiting).toBeGreaterThanOrEqual(1);
   expect(pushOrigin(f.db, card)).toEqual({ group: `run:${card.subject_ref.id}`, urgent: false });
   const decide = (decision: string) =>
@@ -240,6 +242,14 @@ test("pending permission requests of live runs surface as feed cards and resolve
   // The run view no longer offers it either: one card, two surfaces.
   const timeline = (await (await f.request(`/api/app/runs/${encodeURIComponent(card.subject_ref.id)}`)).json()) as { approvals: unknown[] };
   expect(timeline.approvals).toEqual([]);
+  createPiApprovalRequest(f.db, {
+    approval_id: "timed", issue_id: f.issue, run_id: f.id, provider: "claude", status: "pending", request_type: "command",
+  });
+  const timedPage = (await (await f.request("/api/app/feed")).json()) as import("../../app/appContract.ts").AppFeedPage;
+  expect(checkAppContract("app.feed_page.v1", timedPage)).toEqual([]);
+  const timed = timedPage.items.flatMap((item) => (item.type === "card" && item.card.id === "approval:timed" ? [item.card] : []))[0];
+  const row = f.db.sqlite.query<{ created_at: string }, []>("select created_at from pi_approval_requests where approval_id='timed'").get()!;
+  expect(Date.parse(timed.expires_at!) - Date.parse(row.created_at)).toBe(5 * 60_000);
 });
 test("closed run only creates a new high-risk plan with parent facts, never resumes or retries", async () => {
   const f = await setup();

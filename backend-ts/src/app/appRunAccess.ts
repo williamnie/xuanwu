@@ -73,6 +73,21 @@ function approvalDetail(a: PiApprovalRequest, agent: string) {
   return { headline, body: body ? clip(body) : undefined, reason: reason ? clip(reason, 200) : undefined };
 }
 
+/** How long each agent waits for an answer before denying on its own (see each provider's broker); Codex waits forever. */
+const APPROVAL_TIMEOUT_MS: Record<string, number> = {
+  claude: 5 * 60_000,
+  qoder: 5 * 60_000,
+  antigravity: 4 * 60_000 + 50_000,
+  agy: 4 * 60_000 + 50_000,
+  "pi-coding-agent": 4 * 60_000 + 50_000,
+};
+
+function approvalExpiresAt(a: PiApprovalRequest, provider: string): string | undefined {
+  const timeout = APPROVAL_TIMEOUT_MS[provider];
+  const created = Date.parse(a.created_at);
+  return timeout && Number.isFinite(created) ? new Date(created + timeout).toISOString() : undefined;
+}
+
 /**
  * A coding agent's pending permission request as a decide card (ADR-XW-0099 2.8, 2.10).
  * The same card id is shown in the feed (and pops the approval sheet) and at the top of the run view.
@@ -81,6 +96,7 @@ function approvalDetail(a: PiApprovalRequest, agent: string) {
 export function providerApprovalCard(a: PiApprovalRequest, run: RunDetail): AppCard {
   const agent = run.provider || a.provider || "agent";
   const detail = approvalDetail(a, agent);
+  const expiresAt = approvalExpiresAt(a, a.provider || run.provider || "");
   return {
     schema: "app.card.v1",
     id: `approval:${a.approval_id}`,
@@ -96,6 +112,7 @@ export function providerApprovalCard(a: PiApprovalRequest, run: RunDetail): AppC
     primary: { label: bt("b.app.appRunAccess.8"), decision: "approve" },
     secondary: [{ label: bt("b.app.appRunAccess.9"), decision: "reject" }],
     run_ref: { run_id: run.id, agent },
+    ...(expiresAt ? { expires_at: expiresAt } : {}),
     updated_at: a.updated_at,
   };
 }

@@ -230,6 +230,7 @@ func start() {
 		app.win.Hide()
 	})
 	app.roam = loadRoamEnabled()
+	loadQuiet()
 	setupTray()
 	if err := mygo.GlobalShortcut.Register("CmdOrCtrl+Alt+Space", summon); err != nil {
 		log.Printf("快捷键注册失败：%v", err)
@@ -350,8 +351,16 @@ func setupTray() {
 			Pet{}.SetRoaming(item.Checked)
 		},
 	}
+	quietMenu := &mygo.MenuItem{Label: "暂停打扰（只显示角标）", Type: mygo.MenuItemCheckbox, Checked: Pet{}.IsQuiet(), Click: func(item *mygo.MenuItem, _ *mygo.Window) {
+		if item.Checked {
+			setQuiet(-1)
+		} else {
+			setQuiet(0)
+		}
+	}}
 	app.mu.Lock()
 	app.roamItem = roamItem
+	quietItem = quietMenu
 	app.mu.Unlock()
 
 	menu := mygo.NewMenu([]*mygo.MenuItem{
@@ -364,12 +373,7 @@ func setupTray() {
 		}},
 		{Label: "选择桌宠", Submenu: buildSkinSubmenu()},
 		roamItem,
-		{Label: "暂停打扰（只显示角标）", Type: mygo.MenuItemCheckbox, Click: func(item *mygo.MenuItem, _ *mygo.Window) {
-			app.mu.Lock()
-			app.quiet = item.Checked
-			app.mu.Unlock()
-			_ = Quiet.Emit(app.win, item.Checked)
-		}},
+		quietMenu,
 		{Label: "回到屏幕右下角", Click: func(*mygo.MenuItem, *mygo.Window) {
 			p := cornerPet()
 			placePet(p.X, p.Y)

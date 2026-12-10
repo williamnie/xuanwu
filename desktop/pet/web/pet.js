@@ -45,7 +45,16 @@ const state = {
   sessions: new Map(),   // 会话卡对应的会话详情（原文、能否直接续聊）：id → { key, loading, data, error }
   rawOpenFor: null,      // 哪张会话卡展开了原文
   askXuanwuFor: null,    // 哪张会话卡改成「问玄武」（默认直接回原会话）
-  dismissed: new Set(),  // 手动收起过的卡片（id@updated_at）
+  dismissed: new Set(),  // 手动收起过的卡片（id@updated_at），存盘，重启后不再弹
+  collapsed: false,      // 点宠物/Esc/久不理会时把待定卡缩成角标；来新卡或再点宠物时展开
+  urgentCursor: null,    // 加急授权当前看的是哪张
+  moreOpenFor: null,     // 哪张卡展开了「更多」
+  quietOpen: false,      // 免打扰选项条
+  quietUntil: "",        // 免打扰到几点（空 = 一直或没开）
+  lastAttention: 0,      // 你最近一次跟桌宠打交道的时间（点它、打字、点气泡）
+  doneNote: null,        // 连续处理时顶在下一张卡上的「✓ 刚办的」
+  noticeLog: [],         // 本次运行里弹过的提示，进「记录」，免得没看到就消失了
+  unseenNotices: false,  // 有提示没被你看到就自动收了
 
   // 仅限本次会话里主动触发的回复 / 通知，不回显启动前的陈旧聊天
   lastPrompt: "",
@@ -60,6 +69,9 @@ const state = {
 };
 
 let noticeTimer = 0;
+let thinkingTimer = 0;
+// 这么久没收到回复的第一个字就不再干等；回复晚到了照样会弹出来。
+const THINKING_TIMEOUT_MS = 90_000;
 
 const isSkill = (card) => card.subject_ref?.type === "skill_candidate";
 // 后端对收件箱提案（inbox:/proposal:）、动作（action:）、待办（todo:）和工程卡（work:，非审核）的 reject 要求传 reason。
@@ -74,6 +86,26 @@ const sessionIdOf = (card) => (card?.subject_ref?.type === "agent_session" ? Str
 const agentOf = (card) => sessionIdOf(card).split(":")[0] || "会话";
 const isSwitchChoice = (c) => typeof c?.id === "string" && c.id.startsWith("continue:");
 const dismissKey = (card) => card.id + "@" + card.updated_at;
+
+let dismissSaveTimer = 0;
+function dismiss(card) {
+  state.dismissed.add(dismissKey(card));
+  clearTimeout(dismissSaveTimer);
+  dismissSaveTimer = setTimeout(saveDismissed, 800);
+}
+function undismiss(card) {
+  if (state.dismissed.delete(dismissKey(card))) {
+    clearTimeout(dismissSaveTimer);
+    dismissSaveTimer = setTimeout(saveDismissed, 800);
+  }
+}
+// 只留还在信息流里的卡，文件不会越攒越大。
+function saveDismissed() {
+  const live = new Set([...state.items.values()].filter((it) => it.type === "card").map((it) => it.card.id));
+  const keys = [...state.dismissed].filter((k) => live.has(k.slice(0, k.lastIndexOf("@"))));
+  state.dismissed = new Set(keys);
+  go.call("SaveDismissed", keys).catch(() => {});
+}
 
 function normalizeHost(name) {
   return String(name || "").trim().toLowerCase().replace(/\.local\.?$/, "");
@@ -112,10 +144,13 @@ function bubbleWorthy(card) {
   return true;
 }
 
+const urgency = (card) => (card.tone === "problem" ? 0 : card.risk === "high" ? 1 : 2);
+
 function pendingCards() {
   return [...state.items.values()]
     .filter((it) => it.type === "card" && bubbleWorthy(it.card))
-    .sort((a, b) => a.at.localeCompare(b.at))
+    // 卡住、要紧的在前；同一档里最新的在前，老卡慢慢沉下去。
+    .sort((a, b) => urgency(a.card) - urgency(b.card) || b.at.localeCompare(a.at))
     .map((it) => it.card);
 }
 
@@ -221,10 +256,19 @@ function updatePose() {
   }
   pet.dataset.activity = activity;
   const hasRest = skin.id.startsWith("turtle-") || skin.id === "terminal-bot";
+  pet.dataset.restArt = hasRest ? "own" : "none";
   const src = resting && hasRest ? skin.src.replace(".png", "-rest.png") : skin.src;
   const img = $("pet-img");
   if (img.getAttribute("src") !== src) img.src = src;
   img.alt = skin.name;
+}
+
+// 你一直在跟它打交道（10 分钟内）就不用再跑过来，就地冒泡。
+const ATTENTION_FRESH_MS = 10 * 60_000;
+function noteAttention() { state.lastAttention = Date.now(); }
+function maybeApproach() {
+  if (Date.now() - state.lastAttention < ATTENTION_FRESH_MS) return;
+  void approachForMessage();
 }
 
 function canApproach() {
@@ -235,6 +279,7 @@ function canApproach() {
 async function approachForMessage() {
   if (state.approaching || !canApproach() || !$("bubble").classList.contains("hidden")) return;
   state.approaching = true;
+  noteAttention(); // 走过来一次就算打过招呼，接下来 10 分钟就地冒泡
   const pet = $("pet");
   try {
     state.roamPausedSent = true;
@@ -258,26 +303,46 @@ async function approachForMessage() {
 }
 
 function syncRoamPause() {
-  const bubbleVisible = !$("bubble").classList.contains("hidden");
-  const paused = state.approaching || state.dockOpen || bubbleVisible || !$("error-bar").classList.contains("hidden") || state.skinOpen || !!drag || state.hovering;
+  const bubbleVisible = !$("bubble").classList.contains("hidden") || !$("urgent").classList.contains("hidden");
+  const paused = state.approaching || state.dockOpen || bubbleVisible || !$("error-bar").classList.contains("hidden") || state.skinOpen || state.quietOpen || !!drag || state.hovering;
   if (state.roamPausedSent === paused) return;
   state.roamPausedSent = paused;
   go.call("SetRoamPaused", paused).catch(() => {});
 }
 
 // ---------- Markdown ----------
+// 只认回复里常见的几种：标题、列表、引用、粗体、行内代码、``` 代码块和链接；其余原样当文字。
+const LINK_RE = /`([^`]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'，。；）)\]]+)/g;
 function markdown(text) {
   const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const inline = (t) => esc(t)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  const plain = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  const link = (href, label) => `<a href="#" data-href="${esc(href)}" title="${esc(href)}">${label}</a>`;
+  const inline = (t) => {
+    let out = "", last = 0;
+    for (const m of t.matchAll(LINK_RE)) {
+      out += plain(t.slice(last, m.index));
+      if (m[1] !== undefined) out += `<code>${esc(m[1])}</code>`;
+      else if (m[3]) out += link(m[3], plain(m[2]));
+      else out += link(m[4], esc(m[4]));
+      last = m.index + m[0].length;
+    }
+    return out + plain(t.slice(last));
+  };
   const out = [];
   let list = null;
+  let fence = null;
   const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
   for (const raw of String(text || "").split("\n")) {
     const line = raw.trimEnd();
+    if (fence) {
+      if (/^\s*```/.test(line)) { out.push(`<pre class="md-pre"><code>${esc(fence.join("\n"))}</code></pre>`); fence = null; }
+      else fence.push(raw);
+      continue;
+    }
     let m;
-    if ((m = line.match(/^#{1,6}\s+(.*)$/))) { close(); out.push(`<h4>${inline(m[1])}</h4>`); }
+    if (/^\s*```/.test(line)) { close(); fence = []; }
+    else if ((m = line.match(/^#{1,6}\s+(.*)$/))) { close(); out.push(`<h4>${inline(m[1])}</h4>`); }
+    else if ((m = line.match(/^\s*>\s?(.*)$/))) { close(); out.push(`<blockquote>${inline(m[1])}</blockquote>`); }
     else if ((m = line.match(/^\s*(?:[-*]|\d+[.)])\s+(.*)$/))) {
       const tag = /^\s*\d/.test(line) ? "ol" : "ul";
       if (list !== tag) { close(); out.push(`<${tag}>`); list = tag; }
@@ -286,22 +351,36 @@ function markdown(text) {
     else { close(); out.push(`<p>${inline(line)}</p>`); }
   }
   close();
+  // 没写完的代码块（流式回复还在路上）也照样显示出来。
+  if (fence) out.push(`<pre class="md-pre"><code>${esc(fence.join("\n"))}</code></pre>`);
   return out.join("");
 }
+
+// 回复里的链接用系统浏览器打开，不在桌宠窗口里跳走。
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.("a[data-href]");
+  if (!a) return;
+  e.preventDefault();
+  panelAction("open", "打开链接失败", () => go.call("OpenURL", a.dataset.href));
+});
 
 // ---------- 渲染 ----------
 function render() {
   const cards = pendingCards();
+  const urgent = urgentCards();
   const pet = $("pet");
-  pet.classList.toggle("news", (cards.length > 0 || urgentCards().length > 0) && state.conn.state === "online");
+  // 缩成角标后不再蹦跶，宠物照常睡觉、巡游；加急授权一直蹦。
+  pet.classList.toggle("news", (urgent.length > 0 || (cards.length > 0 && !state.collapsed && !state.quiet)) && state.conn.state === "online");
   pet.classList.toggle("working", (state.status.running || 0) > 0 || state.waitingReply);
   for (const s of ["away", "error", "connecting"]) pet.classList.toggle(s, state.conn.state === s);
 
   const badge = $("badge");
-  badge.textContent = cards.length > 9 ? "9+" : String(cards.length);
-  badge.classList.toggle("hidden", cards.length === 0);
+  const count = cards.length + urgent.length;
+  badge.textContent = count > 9 ? "9+" : String(count);
+  badge.classList.toggle("hidden", count === 0);
+  badge.classList.toggle("hot", urgent.length > 0);
 
-  const pending = state.quiet ? null : visiblePendingCard(cards);
+  const pending = state.quiet || state.collapsed ? null : visiblePendingCard(cards);
   if (pending && state.cursor !== pending.id) {
     state.cursor = pending.id;
     state.switchOpenFor = null;
@@ -322,7 +401,6 @@ function render() {
   else if (pending) mode = "card";
 
   // 加急授权单独弹出并占住气泡的位置（窗口装不下两块）；答完气泡再回来。
-  const urgent = urgentCards();
   renderUrgent(urgent);
   if (urgent.length && mode !== "thinking") mode = "none";
 
@@ -337,18 +415,23 @@ function render() {
   const showDock = state.dockOpen || mode === "card" || mode === "thinking" || mode === "reply" || mode === "history";
   $("dock").classList.toggle("hidden", !showDock);
   $("tools-bar").classList.toggle("hidden", !showDock || !state.toolsOpen);
-  $("i-menu").classList.toggle("active", state.toolsOpen || state.skinOpen);
+  $("i-menu").classList.toggle("active", state.toolsOpen || state.skinOpen || state.quietOpen);
+  if (!showDock || !state.toolsOpen) state.quietOpen = false;
 
   // 轻量状态文字
   const connLabel = { online: "在线", away: "离开了", connecting: "连接中", error: "没连上" }[state.conn.state] || "";
   const statusParts = [state.name + " · " + connLabel];
+  if (state.quiet) statusParts.push(quietLabel());
   if (cards.length) statusParts.push(`${cards.length} 待定`);
   if (state.status.running) statusParts.push(`${state.status.running} 在跑`);
   $("t-status").textContent = statusParts.join(" · ");
   $("t-history").classList.toggle("active", state.historyOpen);
+  $("t-history").textContent = state.unseenNotices && !state.historyOpen ? "记录 •" : "记录";
   $("t-roam").textContent = state.roaming ? "巡游中" : "巡游";
   $("t-roam").classList.toggle("active", state.roaming);
   $("t-skin").classList.toggle("active", state.skinOpen);
+  $("t-quiet").classList.toggle("active", state.quiet || state.quietOpen);
+  $("t-quiet").textContent = state.quiet ? "免打扰中" : "免打扰";
 
   // 输入框提示贴合当前语境
   const input = $("i-text");
@@ -365,10 +448,36 @@ function render() {
   $("i-send").disabled = state.busy || (!input.value.trim() && !state.attachments.length);
   renderAttachments();
 
+  scheduleCollapse(mode === "card" ? pending : null);
+  renderQuietPop();
   updatePose();
   renderSkinPop();
   syncRoamPause();
   queueRegions();
+}
+
+const CARD_IDLE_MS = 3 * 60_000;
+let collapseTimer = 0;
+let collapseFor = "";
+function scheduleCollapse(card) {
+  if (!card) { clearTimeout(collapseTimer); collapseTimer = 0; collapseFor = ""; return; }
+  if (collapseTimer && collapseFor === card.id) return;
+  clearTimeout(collapseTimer);
+  collapseFor = card.id;
+  const shownAt = Date.now();
+  collapseTimer = setTimeout(function check() {
+    const idleFor = Date.now() - Math.max(state.lastAttention, shownAt);
+    if (idleFor < CARD_IDLE_MS || bubbleHover || state.hovering || $("i-text").value.trim() || state.busy) {
+      collapseTimer = setTimeout(check, Math.max(5000, CARD_IDLE_MS - idleFor));
+      return;
+    }
+    collapseTimer = 0;
+    collapseFor = "";
+    state.collapsed = true;
+    state.dockOpen = false;
+    state.toolsOpen = false;
+    render();
+  }, CARD_IDLE_MS);
 }
 
 function renderBubble(mode, { pending, cards, activeReply }) {
@@ -418,11 +527,13 @@ function renderBubble(mode, { pending, cards, activeReply }) {
     nodes.push(makeTopBar("ok", "最近对话", "", {
       onClose: () => { state.historyOpen = false; render(); },
     }));
-    const msgs = recentMessages(10);
+    const msgs = [...recentMessages(10), ...state.noticeLog.map((n) => ({ ...n, role: "notice" }))]
+      .sort((a, b) => (a.at || "").localeCompare(b.at || ""))
+      .slice(-14);
     if (!msgs.length) {
       const empty = document.createElement("div");
       empty.className = "b-meta";
-      empty.textContent = "还没有对话记录。";
+      empty.textContent = "还没有对话和提示。";
       nodes.push(empty);
     } else {
       const list = document.createElement("div");
@@ -431,7 +542,13 @@ function renderBubble(mode, { pending, cards, activeReply }) {
         const m = msgs[i];
         const item = document.createElement("div");
         item.className = "hist-item";
-        if (m.role === "user") {
+        if (m.role === "notice") {
+          m.seen = true;
+          const n = document.createElement("div");
+          n.className = "hist-n" + (m.ok === false ? " err" : "");
+          n.textContent = m.title + (m.body ? " — " + m.body.split("\n")[0].slice(0, 80) : "");
+          item.append(n);
+        } else if (m.role === "user") {
           const q = document.createElement("div");
           q.className = "hist-q";
           q.textContent = m.text;
@@ -476,7 +593,7 @@ function renderBubble(mode, { pending, cards, activeReply }) {
   nodes.push(makeTopBar("ask", pending.label || "要你定", pending.source || "", {
     nav: cards.length > 1 ? { index: idx, total: cards.length } : null,
     onClose: () => {
-      state.dismissed.add(dismissKey(pending));
+      dismiss(pending);
       state.cursor = null;
       state.dockOpen = false;
       state.toolsOpen = false;
@@ -484,6 +601,7 @@ function renderBubble(mode, { pending, cards, activeReply }) {
       render();
     },
   }));
+  if (state.doneNote) nodes.push(doneNoteEl());
 
   const title = document.createElement("h3");
   title.className = "b-title";
@@ -621,28 +739,32 @@ function renderBubble(mode, { pending, cards, activeReply }) {
         chips.append(btn);
       }
     }
+    const extras = [];
     if (session) {
       if (lastAgentText(session)) {
         const open = state.rawOpenFor === pending.id;
         const btn = makeChip(open ? "收起原文" : "看原文");
         btn.onclick = () => { state.rawOpenFor = open ? null : pending.id; render(); };
-        chips.append(btn);
+        extras.push(btn);
       }
       if (session.data?.continuation?.can_reply !== false) {
         const asking = state.askXuanwuFor === pending.id;
         const btn = makeChip(asking ? `改回直接回 ${agentOf(pending)}` : `改问${state.name}`);
         btn.onclick = () => { state.askXuanwuFor = asking ? null : pending.id; render(); setTimeout(() => $("i-text").focus(), 20); };
-        chips.append(btn);
+        extras.push(btn);
       }
     }
+    // 一行放得下（≤3 个）就平铺；多了把看原文 / 改问玄武收进「更多」。
+    const folded = chips.childElementCount + extras.length > 3 && state.rawOpenFor !== pending.id && state.askXuanwuFor !== pending.id;
+    if (!folded) chips.append(...extras);
+    else {
+      const open = state.moreOpenFor === pending.id;
+      const more = makeChip(open ? "收起 ▴" : "更多 ▾");
+      more.onclick = () => { state.moreOpenFor = open ? null : pending.id; render(); };
+      chips.append(more);
+      if (open) chips.append(...extras);
+    }
     if (chips.childElementCount) nodes.push(chips);
-  }
-
-  if (chips.childElementCount) {
-    const hint = document.createElement("div");
-    hint.className = "b-meta";
-    hint.textContent = "也可在下方直接回复";
-    nodes.push(hint);
   }
   el.replaceChildren(...nodes);
 }
@@ -658,11 +780,18 @@ function renderUrgent(cards) {
   const el = $("urgent");
   clearInterval(urgentTimer);
   urgentTimer = 0;
-  const card = cards[0];
+  const card = cards.find((c) => c.id === state.urgentCursor) || cards[0];
   el.classList.toggle("hidden", !card);
   if (!card) return;
+  state.urgentCursor = card.id;
   const nodes = [];
-  const top = makeTopBar("err", card.label || "要你授权", cards.length > 1 ? `还有 ${cards.length - 1} 条` : "");
+  const index = cards.indexOf(card);
+  const top = makeTopBar("err", card.label || "要你授权", "", {
+    nav: cards.length > 1 ? {
+      index, total: cards.length,
+      onStep: (d) => { state.urgentCursor = cards[(index + d + cards.length) % cards.length].id; render(); },
+    } : null,
+  });
   if (card.expires_at) {
     const left = document.createElement("span");
     left.className = "u-left";
@@ -677,6 +806,7 @@ function renderUrgent(cards) {
     top.append(left);
   }
   nodes.push(top);
+  if (state.doneNote) nodes.push(doneNoteEl());
   const title = document.createElement("h3");
   title.className = "b-title";
   title.textContent = card.headline;
@@ -742,11 +872,12 @@ function makeTopBar(tone, tag, src, { nav = null, onClose = null } = {}) {
     const n = document.createElement("span");
     n.className = "b-nav";
     const prev = document.createElement("button");
-    prev.type = "button"; prev.className = "b-icon"; prev.textContent = "‹"; prev.onclick = () => step(-1);
+    const move = nav.onStep || step;
+    prev.type = "button"; prev.className = "b-icon"; prev.textContent = "‹"; prev.onclick = () => move(-1);
     const pos = document.createElement("span");
     pos.textContent = `${nav.index + 1}/${nav.total}`;
     const next = document.createElement("button");
-    next.type = "button"; next.className = "b-icon"; next.textContent = "›"; next.onclick = () => step(1);
+    next.type = "button"; next.className = "b-icon"; next.textContent = "›"; next.onclick = () => move(1);
     n.append(prev, pos, next);
     top.append(n);
   }
@@ -773,14 +904,36 @@ function makeChip(label, { primary = false, detail = "" } = {}) {
   return btn;
 }
 
-function flashNotice(title, body = "", { ok = true, ms = 5000, completed = false } = {}) {
+function flashNotice(title, body = "", { ok = true, ms = 5000, completed = false, log = false } = {}) {
   clearTimeout(noticeTimer);
-  state.notice = { title, body, ok, completed };
+  const notice = { title, body, ok, completed, at: new Date().toISOString(), seen: false };
+  state.notice = notice;
+  if (log) {
+    state.noticeLog.push(notice);
+    if (state.noticeLog.length > 20) state.noticeLog.shift();
+  }
   render();
-  noticeTimer = setTimeout(() => {
+  const expire = () => {
+    if (state.notice !== notice) return;
+    if (bubbleHover) { noticeTimer = setTimeout(expire, 1500); return; }
+    if (log && !notice.seen) state.unseenNotices = true;
     state.notice = null;
     render();
-  }, ms);
+  };
+  noticeTimer = setTimeout(expire, ms);
+}
+
+let doneNoteTimer = 0;
+function showDoneNote(text) {
+  clearTimeout(doneNoteTimer);
+  state.doneNote = text;
+  doneNoteTimer = setTimeout(() => { state.doneNote = null; render(); }, 2600);
+}
+function doneNoteEl() {
+  const note = document.createElement("div");
+  note.className = "b-note b-done";
+  note.textContent = `✓ ${state.doneNote} · 下一条`;
+  return note;
 }
 
 function nod() {
@@ -820,8 +973,9 @@ function onHubEvent(raw) {
     const prevText = before?.type === "message" ? (before.text || "") : "";
     const nextText = item.text || "";
     // 只有真正新到达或正在流式更新的回复才展示，不把历史旧消息顶出来
-    if (nextText && nextText !== prevText && (state.waitingReply || state.activeReplyId === item.id || !before)) {
-      if (!before || !prevText) void approachForMessage();
+    if (nextText && nextText !== prevText && (state.waitingReply || state.activeReplyId === item.id || !before || !prevText)) {
+      if (!before || !prevText) maybeApproach();
+      clearTimeout(thinkingTimer);
       state.waitingReply = false;
       state.activeReplyId = item.id;
       state.notice = null;
@@ -830,15 +984,15 @@ function onHubEvent(raw) {
     }
   } else if (state.booted && item.type === "card" && item.card.kind === "delivered" && (!before || before.card?.kind !== "delivered")) {
     if (state.quiet) { render(); return; }
-    void approachForMessage();
+    maybeApproach();
     nod();
     const facts = (item.card.facts || []).map((f) => f.value);
-    flashNotice("办完了 · " + (item.card.headline || ""), [item.card.body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000, completed: true });
+    flashNotice("办完了 · " + (item.card.headline || ""), [item.card.body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000, completed: true, log: true });
     return;
   } else if (state.booted && !before && item.type === "brief") {
     if (state.quiet) { render(); return; }
-    void approachForMessage();
-    flashNotice(item.title || "简报", item.summary || "", { ok: true, ms: 10000 });
+    maybeApproach();
+    flashNotice(item.title || "简报", item.summary || "", { ok: true, ms: 10000, log: true });
     return;
   }
 
@@ -848,7 +1002,12 @@ function onHubEvent(raw) {
     nod();
     go.call("Alert", item.card.label || "要你授权", [item.card.headline, item.card.body].filter(Boolean).join("\n").slice(0, 240)).catch(() => {});
   }
-  if (state.booted && item.type === "card" && bubbleWorthy(item.card) && (!before?.card || !bubbleWorthy(before.card))) void approachForMessage();
+  if (state.booted && item.type === "card" && bubbleWorthy(item.card) && (!before?.card || !bubbleWorthy(before.card))) {
+    // 新来的待定卡：缩着的气泡重新展开，让你看到这张新的。
+    state.collapsed = false;
+    if (!$("i-text").value.trim()) state.cursor = item.card.id;
+    maybeApproach();
+  }
   render();
 }
 
@@ -913,11 +1072,16 @@ async function decideCard(card, decision, { reason = "", instruction = "", choic
   try {
     await go.call("Decide", card.id, decision, card.updated_at, reason, instruction, choiceId);
     state.errors.delete("card:" + card.id);
-    state.dismissed.add(dismissKey(card));
+    dismiss(card);
     state.switchOpenFor = null;
+    state.moreOpenFor = null;
     state.cursor = null;
+    if (state.urgentCursor === card.id) state.urgentCursor = null;
     nod();
-    flashNotice(okTitle, card.headline, { ok: true, ms: 3000 });
+    const rest = (isUrgentApproval(card) ? urgentCards() : pendingCards())
+      .filter((c) => c.id !== card.id && !state.dismissed.has(dismissKey(c)));
+    if (rest.length && (isUrgentApproval(card) || !state.collapsed)) showDoneNote(okTitle);
+    else flashNotice(okTitle, card.headline, { ok: true, ms: 3000 });
     return true;
   } catch (err) {
     reportError("card:" + card.id, "处理失败", err);
@@ -979,7 +1143,7 @@ async function replySession(card, sessionId, text) {
     if (msg?.status === "failed") throw new Error(msg.reason || "会话没接住这句话");
     if (input.value.trim() === text) input.value = "";
     state.errors.delete("card:" + card.id);
-    state.dismissed.add(dismissKey(card));
+    dismiss(card);
     state.cursor = null;
     state.rawOpenFor = null;
     state.dockOpen = false;
@@ -999,7 +1163,8 @@ function step(delta) {
   if (!cards.length) return;
   const i = Math.max(0, cards.findIndex((c) => c.id === state.cursor));
   const next = cards[(i + delta + cards.length) % cards.length];
-  state.dismissed.delete(dismissKey(next));
+  undismiss(next);
+  state.collapsed = false;
   state.cursor = next.id;
   state.switchOpenFor = null;
   render();
@@ -1011,19 +1176,33 @@ function webFragment(card) {
 }
 
 function collapseAll() {
-  const pending = visiblePendingCard();
-  if (pending) state.dismissed.add(dismissKey(pending));
+  if (visiblePendingCard()) state.collapsed = true;
   state.dockOpen = false;
+  state.quietOpen = false;
+  state.moreOpenFor = null;
   state.toolsOpen = false;
   state.skinOpen = false;
   state.historyOpen = false;
   state.activeReplyId = null;
   state.waitingReply = false;
+  clearTimeout(thinkingTimer);
   state.notice = null;
   render();
 }
 
+let bubbleHover = false;
+for (const id of ["bubble", "urgent", "dock"]) {
+  $(id).addEventListener("mouseenter", () => {
+    bubbleHover = true;
+    noteAttention();
+    if (state.notice) state.notice.seen = true;
+  });
+  $(id).addEventListener("mouseleave", () => { bubbleHover = false; noteAttention(); });
+  $(id).addEventListener("pointerdown", noteAttention);
+}
+
 $("i-text").addEventListener("input", () => {
+  noteAttention();
   $("i-send").disabled = state.busy || (!$("i-text").value.trim() && !state.attachments.length);
 });
 
@@ -1147,6 +1326,12 @@ $("input-pill").onsubmit = async (e) => {
       state.attachments = [];
     } else await go.call("Say", text, card ? card.id : "", card ? card.updated_at : "");
     if (input.value.trim() === text) input.value = "";
+    clearTimeout(thinkingTimer);
+    thinkingTimer = setTimeout(() => {
+      if (!state.waitingReply) return;
+      state.waitingReply = false;
+      flashNotice(`${state.name}还没回音`, "回复到了会自己弹出来，也可以点「记录」看。", { ok: false, ms: 8000, log: true });
+    }, THINKING_TIMEOUT_MS);
     state.errors.delete("send");
   } catch (err) {
     state.waitingReply = false;
@@ -1160,11 +1345,12 @@ $("input-pill").onsubmit = async (e) => {
 
 $("i-menu").onclick = () => {
   state.toolsOpen = !state.toolsOpen;
-  if (!state.toolsOpen) state.skinOpen = false;
+  if (!state.toolsOpen) { state.skinOpen = false; state.quietOpen = false; }
   render();
 };
 $("t-history").onclick = () => {
   state.historyOpen = !state.historyOpen;
+  if (state.historyOpen) state.unseenNotices = false;
   state.activeReplyId = null;
   state.notice = null;
   render();
@@ -1176,8 +1362,58 @@ $("t-roam").onclick = async () => {
 };
 $("t-skin").onclick = () => {
   state.skinOpen = !state.skinOpen;
+  state.quietOpen = false;
   render();
 };
+$("t-quiet").onclick = () => {
+  state.quietOpen = !state.quietOpen;
+  state.skinOpen = false;
+  render();
+};
+
+function minutesUntilMorning() {
+  const now = new Date();
+  const at = new Date(now);
+  at.setHours(9, 0, 0, 0);
+  if (at <= now) at.setDate(at.getDate() + 1);
+  return Math.ceil((at - now) / 60000);
+}
+
+function applyQuiet(q) {
+  state.quiet = !!q?.on;
+  state.quietUntil = q?.on ? (q.until || "") : "";
+}
+
+const hhmm = (iso) => new Date(iso).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+function quietLabel() {
+  if (!state.quiet) return "";
+  if (!state.quietUntil) return "免打扰中";
+  const until = new Date(state.quietUntil);
+  const sameDay = until.toDateString() === new Date().toDateString();
+  return `免打扰到${sameDay ? "" : "明天"} ${hhmm(state.quietUntil)}`;
+}
+
+function renderQuietPop() {
+  const box = $("quiet-pop");
+  box.classList.toggle("hidden", !state.quietOpen);
+  if (!state.quietOpen) return;
+  const head = document.createElement("div");
+  head.className = "b-meta";
+  head.textContent = state.quiet ? `${quietLabel()}。只亮角标，不冒泡；要你授权的照样弹。` : "只亮角标，不冒泡；要你授权的照样弹。";
+  const chips = document.createElement("div");
+  chips.className = "chips";
+  const opts = [["1 小时", 60], ["到明早 9 点", minutesUntilMorning()], ["一直", -1]];
+  if (state.quiet) opts.push(["恢复打扰", 0]);
+  for (const [label, minutes] of opts) {
+    const btn = makeChip(label, { primary: minutes === 0 });
+    btn.onclick = () => panelAction("quiet", "设置免打扰失败", async () => {
+      applyQuiet(await go.call("SetQuiet", minutes));
+      state.quietOpen = false;
+    });
+    chips.append(btn);
+  }
+  box.replaceChildren(head, chips);
+}
 $("t-web").onclick = () => {
   state.toolsOpen = false;
   render();
@@ -1241,10 +1477,12 @@ function finishDrag({ allowClick = false } = {}) {
   } else {
     // 点宠物：有待定卡就唤出待定卡+输入框；没待定卡就只弹出干净输入框（不弹任何假问候/旧回复）
     state.dockOpen = true;
+    state.collapsed = false;
+    noteAttention();
     const cards = pendingCards();
     if (cards.length) {
       state.cursor = cards[0].id;
-      state.dismissed.delete(dismissKey(cards[0]));
+      undismiss(cards[0]);
     }
     render();
     setTimeout(() => $("i-text").focus(), 20);
@@ -1263,7 +1501,7 @@ go.on("layout", applyLayout);
 go.call("CurrentLayout").then(applyLayout, () => {});
 
 // ---------- 点击穿透：只有悬浮元素接鼠标 ----------
-const REGION_IDS = ["pet", "error-bar", "urgent", "bubble", "input-pill", "attachments", "tools-bar", "skin-pop"];
+const REGION_IDS = ["pet", "error-bar", "urgent", "bubble", "input-pill", "attachments", "tools-bar", "skin-pop", "quiet-pop"];
 let regionFrame = 0;
 let regionSettleTimer = 0;
 function syncRegionsNow() {
@@ -1300,7 +1538,8 @@ go.on("conn", (c) => {
   if (c.state === "online" && was !== "online") loadFeed();
   else render();
 });
-go.on("quiet", (q) => { state.quiet = q; render(); });
+go.on("quiet", (q) => { state.quiet = q; if (!q) state.quietUntil = ""; render(); });
+go.on("quietState", (q) => { applyQuiet(q); render(); });
 go.on("skin", (id) => { applySkin(id, { bounce: true }); });
 go.on("roam", (v) => { state.roaming = !!v; render(); });
 go.on("walk", (w) => {
@@ -1326,7 +1565,8 @@ go.on("focusInput", () => {
   try { applySkin(await go.call("Skin")); } catch { applySkin(state.skin); }
   try { state.roaming = !!(await go.call("IsRoaming")); } catch {}
   try { updateConnection(await go.call("Connection")); } catch (err) { reportError("connection", "读取连接状态失败", err); }
-  try { state.quiet = await go.call("IsQuiet"); } catch {}
+  try { applyQuiet(await go.call("QuietState")); } catch {}
+  try { state.dismissed = new Set(await go.call("Dismissed") || []); } catch {}
   try {
     const meta = JSON.parse(await go.call("Meta"));
     if (meta.assistant_name) state.name = meta.assistant_name;
@@ -1351,6 +1591,20 @@ function demoBackend() {
       default_choice: "allow_once", primary: { label: "允许", decision: "approve" }, secondary: [{ label: "拒绝", decision: "reject" }],
       expires_at: new Date(now + 4 * 60000 + 37000).toISOString(), updated_at: iso(0) } });
   }
+  if (location.search.includes("cards") || location.search.includes("session")) {
+    feed.items.push(
+      { type: "card", id: "c:session", at: iso(3), card: {
+        schema: "app.card.v1", id: "session:demo", kind: "decide", tone: "attention", intent: "decide", label: "claude 在等你",
+        subject_ref: { type: "agent_session", id: "claude:demo" }, headline: "要不要把 jiraCalendar 加进节点目录？",
+        body: "节点只允许玄武仓库：\n\n```\nroots: [~/Documents/xiaobei/xuanwu]\n```\n见 https://example.com/docs/node-roots", source: "claude · xuanwu", risk: "low",
+        primary: { label: "加吧", decision: "approve" }, secondary: [{ label: "不用", decision: "reject" }], updated_at: iso(3) } },
+      { type: "card", id: "c:problem", at: iso(9), card: {
+        schema: "app.card.v1", id: "work:demo", kind: "decide", tone: "problem", label: "卡住了", subject_ref: { type: "work", id: "w1" },
+        headline: "跑了两次都在同一个测试上失败", body: "`database.test` 里 base schema 多了两张表。", source: "xuanwu #412", risk: "high",
+        primary: { label: "重跑", decision: "approve" }, secondary: [{ label: "不用", decision: "reject" }, { label: "稍后", decision: "snooze" }], updated_at: iso(9) } },
+    );
+    if (location.search.includes("session")) feed.items.pop();
+  }
   const listeners = {};
   return {
     on: (name, fn) => { listeners[name] = fn; },
@@ -1359,6 +1613,9 @@ function demoBackend() {
       if (method === "Meta") return JSON.stringify({ assistant_name: "玄武" });
       if (method === "Connection") return { state: "online", message: "" };
       if (method === "IsQuiet") return false;
+      if (method === "QuietState") return { on: false };
+      if (method === "SetQuiet") return args[0] === 0 ? { on: false } : args[0] < 0 ? { on: true } : { on: true, until: new Date(Date.now() + args[0] * 60000).toISOString() };
+      if (method === "Dismissed") return [];
       if (method === "Skin") return SKINS[1].id;
       if (method === "IsRoaming") return true;
       if (method === "SetRoaming") return !!args[0];
