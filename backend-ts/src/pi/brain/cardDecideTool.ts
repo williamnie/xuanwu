@@ -1,14 +1,17 @@
 /**
  * 允许主 Pi 在直接对话里按用户明确指令处理/关闭待定卡片（如用户说「这个我做了，不用管了」「先记成待办」）。
- * 复用 /api/app/cards/:id/decision 的 decideAppCard 逻辑与校验；分拣和后台会话不可用。
+ * 复用 /api/app/cards/:id/decision 的 decideAppCard 逻辑与校验。
+ * 只在用户本人在场的对话（runner_chat / *_runner_chat）里执行；分拣不注册，后台巡检等其他来源调用时直接拒绝，
+ * 避免批准回复草稿等动作在没有用户表态时被代办。
  */
 import { Type } from "typebox";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
-import type { EventBus } from "../../events/eventBus.ts";
+import type { EventBus } from "../../events/bus.ts";
 import type { SessionContinuationSender, SessionContinuations } from "../../app/sessionContinuations.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { isTriageSource } from "../contact/notifyUserTool.ts";
+import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
 import { PI_CARD_DECIDE_TOOL_NAMES } from "./brainToolNames.ts";
 
 export { PI_CARD_DECIDE_TOOL_NAMES };
@@ -66,6 +69,10 @@ export function createPiCardDecideTools(db: RunnerDatabase, context: CardDecideT
         instruction?: string;
       };
       let details: Record<string, unknown>;
+      if (!isRunnerChatSource(context.source)) {
+        details = { ok: false, message: "card_decide 只能在用户本人的对话里使用：后台会话不能替用户处理卡片" };
+        return { content: [{ type: "text", text: formatModelVisibleToolOutput(details) }], details } satisfies AgentToolResult<unknown>;
+      }
       try {
         const cardId = String(input.card_id ?? "").trim();
         const [{ projectAppFeed }, { decideAppCard }] = await Promise.all([

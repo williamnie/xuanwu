@@ -106,8 +106,10 @@ export function resolveToolSession(db: RunnerDatabase, reference: string, source
 
 export function readSessionSummary(db: RunnerDatabase, session: AgentSession) {
   const active = ["running", "inprogress", "active"].includes(session.status.toLowerCase());
+  // 只采信「已中断」：一次运行可能分几轮，上一轮 task_complete 到下一轮开始之间日志也是「已完成」，不能当成做完了。
   const nativeTerminal = active && session.provider.toLowerCase() === "codex"
-    ? readCodexRolloutTerminalStatus(session.provider_session_id)
+    && readCodexRolloutTerminalStatus(session.provider_session_id) === "interrupted"
+    ? "interrupted" as const
     : null;
   return {
     agent_role: session.agent_role,

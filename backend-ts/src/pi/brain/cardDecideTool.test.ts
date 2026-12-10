@@ -57,6 +57,15 @@ test("card_decide 在分拣会话中不可用，不存在的卡片返回明确�
   expect((res.details as { ok: boolean; message: string }).ok).toBe(false);
 });
 
+test("card_decide 在后台会话（如巡检）里拒绝执行，卡片保持待定", async () => {
+  const f = await setup();
+  for (const source of ["pi_manager_cycle", "supervisor", undefined]) {
+    const tool = createPiCardDecideTools(f.db, { source })[0]!;
+    const res = await tool.execute("t-bg", { card_id: "own-session-link:1", decision: "approve", choice_id: "done" } as never, undefined, undefined, {} as never);
+    expect((res.details as { ok: boolean }).ok).toBe(false);
+  }
+});
+
 test("card_decide 收到对 own-session-link 的 reject 时自动映射为 ignore/done 关闭卡片", async () => {
   const f = await setup();
   const now = new Date("2026-12-10T02:45:00.000Z");

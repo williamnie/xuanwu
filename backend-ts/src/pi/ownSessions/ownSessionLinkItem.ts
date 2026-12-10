@@ -69,7 +69,7 @@ export function choicesFor(link: Pick<OwnSessionLink, "done" | "decision">): { i
     : [{ id: "continue", label: bt("b.pi.ownSessions.ownSessionLinkItem.5") }, { id: "new_issue", label: other }, { id: "done", label: bt("b.pi.ownSessions.ownSessionLinkItem.4") }, later, ignore, { id: "not_related", label: bt("b.pi.ownSessions.ownSessionLinkItem.6") }];
 }
 
-/** 给卡片的全部选项：固定四项之后，列几个最近的别的会话，玄武挑错会话时直接改到对的那个里接着做。 */
+/** 给卡片的全部选项：固定几项之后，列几个最近的别的会话，玄武挑错会话时直接改到对的那个里接着做。 */
 export function linkChoices(db: RunnerDatabase, link: OwnSessionLink): { id: string; label: string }[] {
   return [...choicesFor(link), ...switchOptions(db, link).map(option => ({
     id: `${SWITCH_SESSION_PREFIX}${option.key}`, label: bt("b.pi.ownSessions.ownSessionLinkItem.7", { value: option.title.slice(0, 40) })
