@@ -288,7 +288,7 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
 
   test("M1.4 兜底恢复闭环：主 Pi 首次回合失败走 fallback 后，用户点发送仍能重新唤醒主 Pi 作废草稿", async () => {
     const db = await database();
-    const { runMainPiOnce, startMainPiWake } = await import("./mainPi.ts");
+    const { MAIN_PI_DEBOUNCE_MS, runMainPiOnce, startMainPiWake } = await import("./mainPi.ts");
     const { createMatterTools } = await import("./matterTools.ts");
     const { proposal } = seedReplyProposal(db, "draft-e2e-fallback", "过时的回复草稿");
     const matter = createMatter(db, { title: "兜底后二次唤醒", originKind: "inbox" });
@@ -300,7 +300,7 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
       dedupeKey: "e2e:fallback:msg1",
       payload: { summary: "用户已在钉钉亲自回复" },
       needsDecision: true,
-      now: new Date(Date.now() - 60_000)
+      now: new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000)
     });
 
     // 1) 第一次主 Pi 回合报错走兜底：事件已 settle 为 fallback，但草稿保持 stale

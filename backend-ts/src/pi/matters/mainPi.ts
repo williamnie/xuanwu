@@ -24,7 +24,12 @@ import { MATTER_TAKE_ON_EVENT } from "./ownerMatterTools.ts";
 import { bt } from "../../i18n/text.ts";
 import { pendingMatterEvents, readMatterView, settleMatterEvent, type MatterEvent, type MatterView } from "./matterStore.ts";
 
-export const MAIN_PI_DEBOUNCE_MS = 10_000;
+/**
+ * 最早一条待处理事件放满这么久才开回合，窗口里的事件并进同一回合。
+ * 原来 10 秒，一天要跑约 30 个回合、每个回合约 6 次带全套工具的模型调用（2026-12 实测）；
+ * 草稿被拦这类要马上处理的走 immediate，不受影响。
+ */
+export const MAIN_PI_DEBOUNCE_MS = 180_000;
 export const MAIN_PI_MATTERS_PER_TURN = 10;
 export const MAIN_PI_TIMEOUT_MS = 300_000;
 

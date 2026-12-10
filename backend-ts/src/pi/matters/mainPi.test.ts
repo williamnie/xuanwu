@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
-import { runMainPiOnce, type MainPiDecide } from "./mainPi.ts";
+import { MAIN_PI_DEBOUNCE_MS, runMainPiOnce, type MainPiDecide } from "./mainPi.ts";
 import { addMatterIntent, appendMatterEvent, createMatter, linkEntity, readMatterView } from "./matterStore.ts";
 import { createMatterTools } from "./matterTools.ts";
 
@@ -33,7 +33,7 @@ describe("main pi turn", () => {
 
   test("a tool decision settles the event; the prompt carries the requester's words and the stale draft", async () => {
     const db = await open();
-    const at = new Date(Date.now() - 60_000);
+    const at = new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000);
     const matter = setup(db, at);
     let seen = "";
     const decide: MainPiDecide = async (_db, prompt) => {
@@ -50,7 +50,7 @@ describe("main pi turn", () => {
   test("no decision or a failed turn falls back to the brief without closing", async () => {
     for (const decide of [async () => undefined, async () => { throw new Error("model down"); }] as MainPiDecide[]) {
       const db = await open();
-      const matter = setup(db, new Date(Date.now() - 60_000));
+      const matter = setup(db, new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000));
       const result = await runMainPiOnce(db, { decide });
       expect(result).toMatchObject({ decided: 0, fallback: 1 });
       const view = readMatterView(db, matter.id)!;
@@ -63,7 +63,7 @@ describe("main pi turn", () => {
 
   test("close needs evidence and marks the matter done", async () => {
     const db = await open();
-    const matter = setup(db, new Date(Date.now() - 60_000));
+    const matter = setup(db, new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000));
     await runMainPiOnce(db, {
       decide: async () => {
         await call(db, "matter_close", { matter_id: matter.id, summary: "三个提交已合入 app-dev 并部署 Dev", evidence_refs: ["issue:1217"], requirements: [{ asked: "合到 app-dev", evidence: "issue:1217 合并记录", met: true }, { asked: "部署 dev", evidence: "Dev 部署成功", met: true }] });
@@ -78,7 +78,7 @@ describe("main pi turn", () => {
     const { insertIssue, insertProject } = await import("../../testing/harness.ts");
     const { createAgentProfile } = await import("../../db/repositories/agentProfiles.ts");
     const { getIssue } = await import("../../db/repositories/issues.ts");
-    const at = new Date(Date.now() - 120_000);
+    const at = new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 120_000);
     insertProject(db, "movo-mobile");
     createAgentProfile(db, { id: "prof-codex-1", name: "Codex 执行者", provider: "codex", model: "gpt-5" });
     const origIssueId = insertIssue(db, {
@@ -131,7 +131,7 @@ describe("main pi turn", () => {
     // 第 2 轮：补派任务结束后依然未部署成功 → 再调 matter_redispatch 被上限拒绝，只能改用 matter_ask_user 问小北
     appendMatterEvent(db, {
       matterId: matter.id, kind: "issue_accepted", dedupeKey: "1216:run2:accepted", needsDecision: true,
-      now: new Date(Date.now() - 30_000),
+      now: new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 30_000),
       payload: { issue_id: redispatchedIssueId, result_summary: "已合并到 app-dev，但 Dev 部署权限不足未能部署。" }
     });
     let limitError = "";
@@ -163,7 +163,7 @@ describe("main pi turn", () => {
 
   test("宁不结案不乱判、宁进简报不乱推：有一条没做到就拒绝结案；推送不说主人要做什么就进简报", async () => {
     const db = await open();
-    const matter = setup(db, new Date(Date.now() - 60_000));
+    const matter = setup(db, new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000));
     await expect(call(db, "matter_close", { matter_id: matter.id, summary: "收到了", evidence_refs: ["issue:1216"], requirements: [
       { asked: "确认三个分支收到", evidence: "远端都有", met: true }, { asked: "合到 app-dev 部署 dev", evidence: "", met: false }
     ] })).rejects.toThrow("合到 app-dev 部署 dev");
