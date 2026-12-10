@@ -53,9 +53,9 @@ export function createBrainModel(db: RunnerDatabase, purpose: BrainPurpose, opti
     const triage: TriageCallLog | undefined = purpose === "inbox_triage" && request.triageRunId !== undefined
       ? { triage_run_id: request.triageRunId, attempt: request.attempt, http_responses: [] } : undefined;
     try {
-      const result = await callModel(db, target, request, options, triage);
+      const result = await callModel(db, purpose, target, request, options, triage);
       recordBrainCall(db, { purpose, triage, model: modelName, status: "ok", durationMs: Date.now() - started,
-        inputTokens: result.inputTokens, outputTokens: result.outputTokens });
+        inputTokens: result.inputTokens, outputTokens: result.outputTokens, usage: result.usage });
       return result;
     } catch (error) {
       recordBrainCall(db, { purpose, triage, model: modelName, status: "failed", durationMs: Date.now() - started,
@@ -67,7 +67,7 @@ export function createBrainModel(db: RunnerDatabase, purpose: BrainPurpose, opti
 
 type Target = { model_provider: string; model_id: string } | null;
 
-async function callModel(db: RunnerDatabase, target: Target, request: Parameters<TriageModel>[0], options: BrainModelOptions, triage?: TriageCallLog) {
+async function callModel(db: RunnerDatabase, purpose: BrainPurpose, target: Target, request: Parameters<TriageModel>[0], options: BrainModelOptions, triage?: TriageCallLog) {
   const agent = getPiSupervisor(db);
   if (!agent || !target?.model_provider || !target.model_id) throw new TriageModelUnavailableError("no PI model configured for inbox triage");
   const sdk = await loadSmokeRuntime(resolveDefaultRepoRoot(options.cwd));
@@ -90,6 +90,8 @@ async function callModel(db: RunnerDatabase, target: Target, request: Parameters
     systemPrompt: request.systemPrompt,
     messages: [{ role: "user", content: request.userPrompt, timestamp: Date.now() }]
   }, {
+    // 同一用途共用一个缓存键，固定的系统提示词才能跨调用命中缓存（pi/runtime/costRouting.ts）。
+    sessionId: `xuanwu-brain-${purpose}`,
     signal: request.signal, maxTokens: options.maxTokens ?? 8192, reasoning: options.reasoning ?? "low", toolChoice: "none",
     maxRetries: options.maxRetries ?? 1, timeoutMs: options.timeoutMs ?? 120_000,
     onResponse: triage && (response => { triage.http_responses.push(httpResponseLog(response)); })
@@ -104,7 +106,11 @@ async function callModel(db: RunnerDatabase, target: Target, request: Parameters
     output: response.content.filter((part) => part.type === "text").map((part) => part.text).join(""),
     model: `${target.model_provider}/${target.model_id}`,
     inputTokens: usage ? positiveInteger(usage.input) + positiveInteger(usage.cacheRead) + positiveInteger(usage.cacheWrite) : undefined,
-    outputTokens: usage?.output
+    outputTokens: usage?.output,
+    usage: usage ? {
+      cache_read_tokens: positiveInteger(usage.cacheRead), cache_write_tokens: positiveInteger(usage.cacheWrite),
+      cost_usd: typeof usage.cost?.total === "number" && Number.isFinite(usage.cost.total) ? usage.cost.total : 0
+    } : undefined
   };
 }
 

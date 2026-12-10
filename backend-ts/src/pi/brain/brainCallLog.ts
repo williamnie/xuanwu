@@ -66,6 +66,8 @@ export type BrainCallRecord = {
   durationMs: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** 缓存读写和估算花费（服务商有报价时）；用来看哪种用途没吃到缓存。 */
+  usage?: { cache_read_tokens: number; cache_write_tokens: number; cost_usd: number };
   error?: string;
   triage?: TriageCallLog;
 };
@@ -85,6 +87,7 @@ export function recordBrainCall(db: RunnerDatabase, record: BrainCallRecord): vo
         duration_ms: record.durationMs,
         input_tokens: record.inputTokens ?? 0,
         output_tokens: record.outputTokens ?? 0,
+        ...record.usage,
         ...record.triage
       }),
       error: record.error ? redactSensitiveText(record.error).slice(0, 200) : ""

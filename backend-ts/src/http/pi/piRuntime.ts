@@ -26,6 +26,7 @@ import { buildPiRuntimeSystemPrompt } from "./piRuntimePrompt.ts";
 import { createPiRuntimeResourceLoader } from "./piRuntimeResources.ts";
 import { installPiContextBudgetObservation } from "./piContextBudgetObservation.ts";
 import { installPiSdkToolAudit } from "./piSdkToolAudit.ts";
+import { installStableCacheKey, runtimeAgentFor, runtimeCacheKey } from "../../pi/runtime/costRouting.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
@@ -286,7 +287,9 @@ export async function createOrRestorePiRuntime(
   }
 }
 
-export async function createPiRuntimeSession(db: RunnerDatabase, input: RuntimeSessionInput) {
+export async function createPiRuntimeSession(db: RunnerDatabase, sessionInput: RuntimeSessionInput) {
+  // 后台会话换便宜档模型、封顶思考档；主人对话原样（pi/runtime/costRouting.ts）。
+  const input: RuntimeSessionInput = { ...sessionInput, agent: runtimeAgentFor(db, sessionInput) };
   const context = runtimeContext(db, input.project);
   const toolProject = input.toolProject ?? input.project;
   const runtimeRoot = resolveDefaultRepoRoot(context.cwd);
@@ -301,6 +304,7 @@ export async function createPiRuntimeSession(db: RunnerDatabase, input: RuntimeS
     modelsPath: paths.modelsPath,
     refreshOnCreate: false
   });
+  installStableCacheKey(modelRuntime, runtimeCacheKey(input));
   const cleanupRuntimeProvider = ensureRuntimeProvider(sdk, modelRuntime, input.agent);
   if (selectedCredentialSource(db) !== "codex_login" || input.agent.model_provider !== "openai-codex") {
     await installPiProviderSecretOverride(modelRuntime, paths.modelsPath, dirname(db.path), input.agent.model_provider);

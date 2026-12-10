@@ -20,8 +20,10 @@ import { structuredAssistantProviderError } from "../runtime/structuredAssistant
 import type { PiGatePolicy } from "../actions/actionGate.ts";
 import { worldDigestEnabled } from "./brainSettings.ts";
 import { buildWorldDigest } from "./worldDigest.ts";
+import { BRAIN_BACKGROUND_SOURCE } from "../runtime/costRouting.ts";
 
-export const BRAIN_BACKGROUND_SOURCE = "pi_main";
+export { BRAIN_BACKGROUND_SOURCE };
+
 export const BRAIN_BACKGROUND_CONVERSATION_PREFIX = "xuanwu-main-";
 export const BRAIN_TURN_TIMEOUT_MS = 300_000;
 const MEMORY_QUERY_MAX = 2000;
