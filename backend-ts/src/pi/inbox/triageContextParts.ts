@@ -73,7 +73,7 @@ export function skillsBlockText(skills: Array<{ id: string; params: BusinessSkil
     }),
     // 只有用得上技能的会话才需要这两条，所以不放系统提示词：不相关的会话一个字都不变。
     "- 技能要的参数在原文里找不全，就当作没有这个技能，照常判断；不要为了补参数去问对方，也不要因此只核对不办。",
-    "- 一条消息里有几件同样的事（例如两个分支），每件各给一个 run_skill，event_refs 可以相同，参数各填各的。"].join("\n");
+    "- 一条消息里若包含多个要一起合并到同一分支/环境的改动（例如两个分支都合并进 app-dev 部署 Dev），且可用技能只支持单分支单提交，不要拆成多个 run_skill 分别建单，改用一条 triage_issue 合并成一个任务一次性合并、部署和验证；只有互相独立、无需合并的多次调用才分别给 run_skill。"].join("\n");
 }
 
 function neutralizeLine(text: string): string {
