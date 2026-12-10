@@ -214,6 +214,7 @@ export const TERMINAL_SESSION_STATUSES = new Set([
   "done",
   "error",
   "failed",
+  "interrupted",
   "stopped"
 ]);
 

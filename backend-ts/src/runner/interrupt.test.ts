@@ -144,6 +144,23 @@ describe("Bun issue interrupt runtime", () => {
     expect(new Set(lifecycleIDs).size).toBe(2);
   });
 
+  test("retry skips provider interrupt when stored agent session is already interrupted", async () => {
+    const db = await openFixtureDatabase();
+    const provider = new InterruptCaptureProvider({ reject: new Error("should not call interrupt") });
+    insertProject(db, "demo");
+    const issueId = insertIssue(db, "demo", "in_progress", "thread-already-interrupted", "turn-1");
+    insertOpenRun(db, issueId);
+    db.sqlite.run(`
+      insert into agent_sessions (session_key, provider, provider_session_id, project_id, issue_id, status, created_at, updated_at)
+      values (?, 'codex', ?, 'demo', ?, 'interrupted', '2026-12-10T03:00:00Z', '2026-12-10T03:32:00Z')
+    `, ["codex:thread-already-interrupted", "thread-already-interrupted", issueId]);
+
+    const retried = await retryIssueWithInterrupt(db, issueId, {}, { providers: { codex: provider } });
+    expect(retried.status).toBe("todo");
+    expect(provider.interrupts).toHaveLength(0);
+    expect(eventWithType(db, "issue.interrupt_skipped_terminal")).toBeDefined();
+  });
+
   test("a late failure from the interrupted run cannot fail the newly queued attempt", async () => {
     const db = await openFixtureDatabase();
     const provider = new RestartableExecutionProvider();
