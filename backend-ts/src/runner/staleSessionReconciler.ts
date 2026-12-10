@@ -3,6 +3,7 @@ import { recordMaintenanceAudit } from "../db/repositories/eventMaintenance.ts";
 import { recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { PI_MANAGER_CYCLE_TITLE } from "../db/repositories/pi.ts";
 import type { StaleProcessReconciliation } from "../providers/codex/processLifecycle.ts";
+import { readCodexRolloutTerminalStatus, type CodexRolloutTerminalStatus } from "../providers/codex/rolloutTerminalStatus.ts";
 
 export const STALE_SESSION_RECONCILIATION_EVENT = "agent_session.stale_reconciled.v1";
 
@@ -23,7 +24,7 @@ type StaleSessionReconciliationResult = {
   stale_manager_conversations_closed: number;
   stale_sessions_closed: number;
 };
-type StaleSessionReconciliationOptions = { reconcileManagerConversations?: boolean };
+type StaleSessionReconciliationOptions = { reconcileManagerConversations?: boolean; codexHome?: string };
 type StaleManagerCycleReconciliationResult = {
   audit_action_id: string;
   stale_manager_conversations_closed: number;
@@ -37,15 +38,28 @@ export function reconcileStaleAgentSessions(
 ): StaleSessionReconciliationResult {
   const timestamp = now.toISOString().replace(/\.\d{3}Z$/, "Z");
   const rows = activeSessions(db);
-  const stale = rows.filter((row) => !hasOpenRunOwner(db, row));
+  const staleTargets: Array<{ row: ActiveSessionRow; targetStatus: CodexRolloutTerminalStatus; reason: string }> = [];
+  for (const row of rows) {
+    if (!hasOpenRunOwner(db, row)) {
+      staleTargets.push({ row, targetStatus: "interrupted", reason: "runner_startup_without_live_provider_owner" });
+      continue;
+    }
+    if (row.provider.toLowerCase() === "codex") {
+      const terminal = readCodexRolloutTerminalStatus(row.provider_session_id, { codexHome: options.codexHome, now });
+      if (terminal) {
+        staleTargets.push({ row, targetStatus: terminal, reason: `codex_rollout_${terminal}` });
+      }
+    }
+  }
+  const stale = staleTargets.map((entry) => entry.row);
   const staleManagerConversations = options.reconcileManagerConversations === false
     ? { count: 0, ids: [] }
     : activeManagerConversations(db);
   const actionID = `runner-startup-session-reconciliation:${timestamp}:${process.pid}`;
-  const apply = db.transaction((items: ActiveSessionRow[], conversations: ActiveManagerConversationSummary) => {
-    for (const row of items) closeStaleSession(db, row, timestamp);
+  const apply = db.transaction((items: typeof staleTargets, conversations: ActiveManagerConversationSummary) => {
+    for (const item of items) closeStaleSession(db, item.row, timestamp, item.targetStatus, item.reason);
     if (conversations.count > 0) closeStaleManagerConversations(db, timestamp);
-    for (const [issueID, sessions] of sessionsByIssue(db, items)) {
+    for (const [issueID, sessions] of sessionsByIssue(db, items.map((entry) => entry.row))) {
       recordIssueEvent(db, issueID, STALE_SESSION_RECONCILIATION_EVENT, {
         action_id: actionID,
         previous_statuses: [...new Set(sessions.map((session) => session.status))],
@@ -66,12 +80,12 @@ export function reconcileStaleAgentSessions(
         stale_manager_conversation_ids: conversations.ids,
         stale_manager_conversation_ids_truncated: conversations.count > conversations.ids.length,
         stale_manager_conversations_closed: conversations.count,
-        stale_session_keys: items.map((row) => row.session_key),
+        stale_session_keys: items.map((entry) => entry.row.session_key),
         stale_sessions_closed: items.length
       }
     });
   });
-  apply.immediate(stale, staleManagerConversations);
+  apply.immediate(staleTargets, staleManagerConversations);
   return {
     active_owner_sessions: rows.length - stale.length,
     audit_action_id: actionID,
@@ -151,15 +165,21 @@ function hasOpenRunOwner(db: RunnerDatabase, session: ActiveSessionRow): boolean
   `).get(session.issue_id, session.provider, session.provider_session_id)?.owned ?? 0) === 1;
 }
 
-function closeStaleSession(db: RunnerDatabase, session: ActiveSessionRow, timestamp: string): void {
+function closeStaleSession(
+  db: RunnerDatabase,
+  session: ActiveSessionRow,
+  timestamp: string,
+  targetStatus: CodexRolloutTerminalStatus = "interrupted",
+  reason = "runner_startup_without_live_provider_owner"
+): void {
   db.sqlite.run(`
     update agent_sessions
-    set status='interrupted',
+    set status=?,
       raw_ref=json_set(case when json_valid(raw_ref) then raw_ref else '{}' end,
         '$.lifecycle_reconciliation', json(?)),
       updated_at=?
     where session_key=? and lower(status) in ('running', 'inprogress', 'active')
-  `, [JSON.stringify({ at: timestamp, reason: "runner_startup_without_live_provider_owner" }), timestamp, session.session_key]);
+  `, [targetStatus, JSON.stringify({ at: timestamp, reason }), timestamp, session.session_key]);
 }
 
 function sessionsByIssue(db: RunnerDatabase, sessions: ActiveSessionRow[]): Map<number, ActiveSessionRow[]> {

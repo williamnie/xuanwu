@@ -4,6 +4,7 @@ import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
 import { readOwnSessionSummary } from "../ownSessions/ownSessionStore.ts";
 import { type AgentSession, getAgentSessionByReference } from "../../db/repositories/agentSessions.ts";
 import { observeSessionProgress } from "./sessionObserver.ts";
+import { readCodexRolloutTerminalStatus } from "../../providers/codex/rolloutTerminalStatus.ts";
 import { cleanString } from "../../util/values.ts";
 import { IssueListInput, PiRunnerActionContext, IssueQueryScope, SessionListInput } from "./runnerActionInputs.ts";
 import { bt } from "../../i18n/text.ts";
@@ -104,16 +105,21 @@ export function resolveToolSession(db: RunnerDatabase, reference: string, source
 }
 
 export function readSessionSummary(db: RunnerDatabase, session: AgentSession) {
+  const active = ["running", "inprogress", "active"].includes(session.status.toLowerCase());
+  const nativeTerminal = active && session.provider.toLowerCase() === "codex"
+    ? readCodexRolloutTerminalStatus(session.provider_session_id)
+    : null;
   return {
     agent_role: session.agent_role,
     issue_id: session.issue_id,
+    ...(nativeTerminal ? { native_terminal_status: nativeTerminal } : {}),
     preview: session.preview,
     progress: observeSessionProgress(db, session.session_key),
     project_id: session.project_id,
     provider: session.provider,
     provider_session_id: session.provider_session_id,
     session_key: session.session_key,
-    status: session.status,
+    status: nativeTerminal ?? session.status,
     title: session.title,
     updated_at: session.updated_at
   };
