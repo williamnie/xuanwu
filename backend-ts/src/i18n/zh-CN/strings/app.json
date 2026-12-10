@@ -62,8 +62,8 @@
  "b.app.linkedSessionContinuations.3": "{agent} 会话",
  "b.app.linkedSessionContinuations.4": "看会话",
  "b.app.linkedSessionContinuations.5": "先不看",
- "b.app.linkedSessionContinuations.6": "{agent} · 待电脑授权",
- "b.app.linkedSessionContinuations.7": "玄武转进了{sessionTitle}，{agent} 在等你在电脑上授权。",
+ "b.app.linkedSessionContinuations.6": "{agent} · 等你授权",
+ "b.app.linkedSessionContinuations.7": "玄武转进了{sessionTitle}，{agent} 在等你授权。",
  "b.app.linkedSessionContinuations.8": "在跑",
  "b.app.linkedSessionContinuations.9": "玄武转进了{sessionTitle}，{agent} 正在做。",
  "b.app.linkedSessionContinuations.10": "在你的会话里做",
@@ -211,5 +211,11 @@
  "b.app.desktopNotices.offline": "这台电脑不在线",
  "b.app.desktopNotices.asking": "Mac 右上角在问是否允许玄武发通知，点「允许」后这条会自动弹出来",
  "b.app.desktopNotices.denied": "这台 Mac 没允许玄武弹横幅。到 系统设置 → 通知 → 玄武，打开通知，样式选「横幅」或「提醒」",
- "b.app.desktopNotices.testBody": "以后有要你定的事，会在这里提醒你"
+ "b.app.desktopNotices.testBody": "以后有要你定的事，会在这里提醒你",
+ "b.app.continuationApprovals.label": "{agent} · 要你授权",
+ "b.app.continuationApprovals.allow": "允许",
+ "b.app.continuationApprovals.session": "这个会话里都允许",
+ "b.app.continuationApprovals.always": "以后都允许这类操作",
+ "b.app.sessionContinuationExecutor.approvalGone": "这条授权已经处理过或已过期",
+ "b.app.sessionContinuationExecutor.waitingYou": "等你授权"
 }

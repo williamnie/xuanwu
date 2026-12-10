@@ -337,7 +337,9 @@ class AppCard {
   DateTime get updatedAtTime => DateTime.parse(updatedAt);
 
   /// coding agent 卡在权限请求上（ADR 2.10）：`subject_ref.type = run` 只用于这种卡，App 主动弹出授权面板。
-  bool get isAgentPermission => kind == CardKind.decide && subject.type == SubjectType.run;
+  /// code agent 的权限请求：玄武任务里的（subject=run），或续聊进你自己会话后 agent 弹的原生授权（intent=session_approval）。
+  /// 两种都到点自动拒绝，都要主动弹出授权面板。
+  bool get isAgentPermission => kind == CardKind.decide && (subject.type == SubjectType.run || intent == 'session_approval');
 
   /// 放权建议卡：「不用了」就是不采纳，不问 Inbox 分拣原因。
   bool get isSuggestion => subject.type == SubjectType.autonomySuggestion || subject.type == SubjectType.ruleSuggestion;

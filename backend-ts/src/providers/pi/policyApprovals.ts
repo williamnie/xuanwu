@@ -3,6 +3,8 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { PiRpcTransport, type PiRpcEvent } from "./rpcTransport.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
 import { objectValue, stringValue } from "../../util/values.ts";
+import { approvalPrompt } from "../core/approvalPrompt.ts";
+import { redactSensitiveText } from "../../util/redact.ts";
 
 export type PiPolicyToolCall = { toolCallId: string; toolName: string; input: Record<string, unknown> };
 
@@ -120,7 +122,7 @@ export class PiPolicyApprovals {
 async resolveApproval(requestId: string, decision: ApprovalDecision): Promise<void> {
     const pending = this.pendingApprovals.get(requestId.trim());
     if (!pending) throw new Error(`Pi approval request is not pending: ${requestId.trim()}`);
-    const approved = ["approve", "allow"].includes(String(decision.decision ?? "").trim().toLowerCase());
+    const approved = decision.option ? decision.option === "allow_once" : ["approve", "allow"].includes(String(decision.decision ?? "").trim().toLowerCase());
     await this.finishApproval(pending, approved, approved ? "approve" : "deny");
   }
 
@@ -161,11 +163,17 @@ async handlePolicyApprovalRequest(
       cleanup: () => { if (timer) clearTimeout(timer); }
     };
     this.pendingApprovals.set(id, pending);
+    const timeoutMs = 4 * 60_000 + 50_000;
     timer = setTimeout(() => {
       if (this.pendingApprovals.get(id) === pending) void this.finishApproval(pending, false, "timeout");
-    }, 4 * 60_000 + 50_000);
+    }, timeoutMs);
     timer.unref?.();
-    sink?.(piApprovalEvent(pending, "approval/requested", "pending"));
+    // Pi 的玄武策略确认只有允许 / 拒绝两种。
+    const command = stringValue(call.input.command ?? call.input.cmd);
+    const path = stringValue(call.input.path ?? call.input.file_path);
+    const prompt = approvalPrompt({ id, tool: call.toolName, detail: redactSensitiveText(command || path), timeoutMs,
+      options: [{ id: "allow_once", kind: "allow_once" }, { id: "deny", kind: "deny" }] });
+    sink?.({ ...piApprovalEvent(pending, "approval/requested", "pending"), approvalPrompt: prompt });
   }
 
 private async finishApproval(pending: PiPendingApproval, approved: boolean, decision: string): Promise<void> {

@@ -62,8 +62,8 @@
  "b.app.linkedSessionContinuations.3": "{agent} session",
  "b.app.linkedSessionContinuations.4": "View session",
  "b.app.linkedSessionContinuations.5": "Not now",
- "b.app.linkedSessionContinuations.6": "{agent} · waiting for approval on the computer",
- "b.app.linkedSessionContinuations.7": "Xuanwu passed it to {sessionTitle}; {agent} is waiting for your approval on the computer.",
+ "b.app.linkedSessionContinuations.6": "{agent} · waiting for your approval",
+ "b.app.linkedSessionContinuations.7": "Xuanwu passed it to {sessionTitle}; {agent} is waiting for your approval.",
  "b.app.linkedSessionContinuations.8": "Running",
  "b.app.linkedSessionContinuations.9": "Xuanwu passed it to {sessionTitle}; {agent} is working on it.",
  "b.app.linkedSessionContinuations.10": "Working in your session",
@@ -211,5 +211,11 @@
  "b.app.desktopNotices.offline": "This computer is offline",
  "b.app.desktopNotices.asking": "Your Mac is asking whether Xuanwu may send notifications. Choose Allow and this one will appear",
  "b.app.desktopNotices.denied": "This Mac does not let Xuanwu show banners. In System Settings → Notifications → Xuanwu, allow notifications and choose Banners or Alerts",
- "b.app.desktopNotices.testBody": "You'll be notified here when something needs you"
+ "b.app.desktopNotices.testBody": "You'll be notified here when something needs you",
+ "b.app.continuationApprovals.label": "{agent} · needs your approval",
+ "b.app.continuationApprovals.allow": "Allow",
+ "b.app.continuationApprovals.session": "Allow for this session",
+ "b.app.continuationApprovals.always": "Always allow this kind",
+ "b.app.sessionContinuationExecutor.approvalGone": "This approval was already handled or has expired",
+ "b.app.sessionContinuationExecutor.waitingYou": "Waiting for your approval"
 }

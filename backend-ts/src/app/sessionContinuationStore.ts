@@ -1,3 +1,4 @@
+import { isApprovalPrompt, type ApprovalPrompt } from "../providers/core/approvalPrompt.ts";
 import { desktopTurns, latestDesktopTurn, insertDesktopTurn, finishDesktopTurn } from "./desktopTurnStore.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { redactSensitiveText } from "../util/redact.ts";
@@ -9,12 +10,14 @@ export type ContinuationRow = {
   id: string; session_key: string; client_message_id: string; device_id: string; cwd: string; text: string;
   status: ContinuationStatus; reason: string; turn_seq: number; native_turn_id: string;
   native_prompt_seen: number; native_stop_seen: number; created_at: string; updated_at: string;
+  /** 在等的那条 agent 原生授权（ApprovalPrompt JSON）；不在等时为空串。 */
+  approval_json: string;
 };
 export const terminalContinuation = (status: string) => status === "completed" || status === "failed";
 /** Core startup only, before serving requests; constructing a router/service never recovers work. */
 export function recoverInterruptedSessionContinuations(db: RunnerDatabase, now = new Date()): number {
   return db.sqlite.run(
-    "update external_agent_messages set status='failed',reason=?,updated_at=? where status not in ('completed','failed')",
+    "update external_agent_messages set status='failed',reason=?,approval_json='',updated_at=? where status not in ('completed','failed')",
     [bt("b.app.sessionContinuationStore.1"), now.toISOString()]
   ).changes;
 }
@@ -43,7 +46,8 @@ export function applyContinuationUpdate(db: RunnerDatabase, update: Continuation
   db.transaction(() => {
     const row = continuationRow(db, update.message_id);
     if (!row || terminalContinuation(row.status)) return;
-    if (update.status === row.status && !update.text && (!update.reason || update.reason === row.reason) && (!update.turn_id || update.turn_id === row.native_turn_id)) return;
+    const approval = update.status !== "waiting_approval" ? "" : update.approval ? JSON.stringify(update.approval) : row.approval_json;
+    if (update.status === row.status && !update.text && (!update.reason || update.reason === row.reason) && (!update.turn_id || update.turn_id === row.native_turn_id) && approval === row.approval_json) return;
     if (["delivered", "sending"].includes(update.status) && ["running", "waiting_approval"].includes(row.status)) return;
     if (update.status !== "sending" && update.status !== "failed") ensureTurn(db, row);
     if (update.status === "completed") {
@@ -52,8 +56,8 @@ export function applyContinuationUpdate(db: RunnerDatabase, update: Continuation
       finishDesktopTurn(db, row.session_key, row.turn_seq, text, at, update.turn_id || row.native_turn_id);
       db.sqlite.run("update external_agent_sessions set last_turn_at=?,updated_at=max(updated_at,?) where id=?", [at, at, row.session_key]);
     }
-    db.sqlite.run("update external_agent_messages set status=?,reason=?,native_turn_id=coalesce(nullif(?,''),native_turn_id),updated_at=? where id=?",
-      [update.status, update.reason ?? "", update.turn_id ?? "", at, row.id]);
+    db.sqlite.run("update external_agent_messages set status=?,reason=?,native_turn_id=coalesce(nullif(?,''),native_turn_id),approval_json=?,updated_at=? where id=?",
+      [update.status, update.reason ?? "", update.turn_id ?? "", approval, at, row.id]);
   }).immediate();
 }
 
@@ -87,4 +91,15 @@ export function reconcileContinuationReport(db: RunnerDatabase, deviceId: string
     return true;
   }
   return false;
+}
+
+/** 续聊眼下在等的那条授权；已过期（agent 端到点会自动拒绝）的不再拿出来。 */
+export function pendingContinuationApproval(row: Pick<ContinuationRow, "status" | "approval_json">, now = new Date()): ApprovalPrompt | null {
+  if (row.status !== "waiting_approval" || !row.approval_json) return null;
+  try {
+    const value = JSON.parse(row.approval_json);
+    if (!isApprovalPrompt(value)) return null;
+    if (value.expires_at && Date.parse(value.expires_at) <= now.getTime()) return null;
+    return value;
+  } catch { return null; }
 }

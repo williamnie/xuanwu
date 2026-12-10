@@ -4,14 +4,17 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
 	"encoding/json"
 	"errors"
+	"html"
 	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -152,6 +155,25 @@ func (Pet) OpenCodexSession(threadID string) error {
 		return errors.New("缺少 Codex 会话 ID")
 	}
 	return mygo.Shell.OpenExternal("codex://threads/" + url.PathEscape(id))
+}
+
+// Alert 加急授权到了时发一条系统通知（窗口被挡住也不错过）；点它不跳转，回桌宠作答。
+func (Pet) Alert(title, body string) error {
+	if s := noticeStatus(); s == "denied" || s == "unavailable" {
+		return nil
+	}
+	if runtime.GOOS == "linux" {
+		body = html.EscapeString(body)
+	}
+	n := mygo.NewNotification(mygo.NotificationOptions{ID: "xuanwu-alert-" + rand.Text(), Title: title, Body: body})
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := n.ShowContext(ctx); err != nil {
+			log.Print(err)
+		}
+	}()
+	return nil
 }
 
 func main() {

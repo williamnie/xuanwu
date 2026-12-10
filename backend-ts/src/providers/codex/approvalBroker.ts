@@ -4,6 +4,7 @@ import { constrainApprovalGrantScope, type ScopedApprovalDecision } from "../../
 import { parseCodexApprovalRequest } from "../../pi/actions/approvalRequestParser.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
 import type { ApprovalDecision, ProviderEvent } from "../types.ts";
+import { approvalPrompt, chosenOption, type ApprovalOption, type ApprovalPrompt } from "../core/approvalPrompt.ts";
 import { objectValue, asError } from "../../util/values.ts";
 import { stringField, sensitiveKey } from "../claude/streamValues.ts";
 
@@ -51,7 +52,7 @@ export class CodexApprovalBroker {
     return await new Promise((resolve, reject) => {
       this.pending.set(request.id, { ...request, resolve, reject });
       try {
-        this.publish("approval/requested", request, "pending");
+        this.publish("approval/requested", request, "pending", codexApprovalPrompt(request));
       } catch (error) {
         this.pending.delete(request.id);
         reject(asError(error));
@@ -65,6 +66,14 @@ export class CodexApprovalBroker {
     if (!pending) throw new Error(`approval request is not pending: ${id}`);
     this.pending.delete(id);
     const parsed = parseCodexApprovalRequest({ method: pending.method, params: pending.params });
+    if (decision.option) {
+      // 用户在 App / 桌宠上明确挑了 Codex 自己给的选项（本会话都允许、以后都允许这类命令）：原样交回。
+      const option = chosenOption(codexApprovalPrompt(pending), decision);
+      if (!option) { this.pending.set(id, pending); throw new Error(`unknown approval option: ${decision.option}`); }
+      pending.resolve(nativeOptionResponse(pending, option));
+      this.publish("approval/resolved", { id, method: pending.method, params: approvalAuditParams(pending.params), decision: option.kind, option: option.id, request_summary: parsed.summary }, option.kind === "deny" ? "deny" : "approve");
+      return;
+    }
     const scoped = constrainApprovalGrantScope(decision, {
       provider: "codex",
       requestType: parsed.request_type,
@@ -79,8 +88,9 @@ export class CodexApprovalBroker {
     this.pending.clear();
   }
 
-  private publish(method: string, payload: Record<string, unknown>, status: string): void {
-    this.options.onEvent?.(approvalEvent(method, payload, status));
+  private publish(method: string, payload: Record<string, unknown>, status: string, prompt?: ApprovalPrompt): void {
+    const event = approvalEvent(method, payload, status);
+    this.options.onEvent?.(prompt ? { ...event, approvalPrompt: prompt } : event);
   }
 
   private publishDeferred(event: ProviderEvent | undefined): void {
@@ -93,6 +103,40 @@ export class CodexApprovalBroker {
       }
     }, 0);
   }
+}
+
+/** Codex 这类请求原生能给的选项；execpolicy 修订只有 Codex 提议了才给「以后都允许」。 */
+export function codexApprovalPrompt(request: Pick<PendingApproval, "id" | "method" | "params">): ApprovalPrompt {
+  const parsed = parseCodexApprovalRequest({ method: request.method, params: request.params });
+  const options: ApprovalOption[] = [{ id: "allow_once", kind: "allow_once" }, { id: "allow_session", kind: "allow_session" }];
+  const amendment = execpolicyAmendment(request.params);
+  if (request.method === "item/commandExecution/requestApproval" && amendment.length) {
+    options.push({ id: "allow_always", kind: "allow_always", rule: redactSensitiveText(amendment.join(" ")) });
+  }
+  options.push({ id: "deny", kind: "deny" });
+  const command = stringField(request.params, "command") || (Array.isArray(request.params.command) ? (request.params.command as unknown[]).map(String).join(" ") : "");
+  return approvalPrompt({ id: request.id, tool: parsed.request_type || request.method, detail: redactSensitiveText(command || parsed.summary || ""), options });
+}
+
+function execpolicyAmendment(params: Record<string, unknown>): string[] {
+  const value = params.proposedExecpolicyAmendment;
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item !== "") : [];
+}
+
+function nativeOptionResponse(pending: PendingApproval, option: ApprovalOption): Record<string, unknown> {
+  const allow = option.kind !== "deny";
+  const session = option.kind === "allow_session" || option.kind === "allow_always";
+  if (pending.method === "item/permissions/requestApproval") {
+    return { permissions: allow ? objectValue(pending.params.permissions) : {}, scope: session ? "session" : "turn" };
+  }
+  if (pending.method === "execCommandApproval" || pending.method === "applyPatchApproval") {
+    return { decision: !allow ? "denied" : session ? "approved_for_session" : "approved" };
+  }
+  if (!allow) return { decision: "decline" };
+  if (option.kind === "allow_always" && pending.method === "item/commandExecution/requestApproval") {
+    return { decision: { acceptWithExecpolicyAmendment: { execpolicy_amendment: execpolicyAmendment(pending.params) } } };
+  }
+  return { decision: session ? "acceptForSession" : "accept" };
 }
 
 export function codexProviderApprovalDecision(decision: ApprovalDecision): ApprovalDecision {

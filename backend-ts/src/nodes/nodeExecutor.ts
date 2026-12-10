@@ -3,7 +3,7 @@ import { nodeMemoryScanHandler } from "./nodeMemories.ts";
 import type { MemoryImportSourceOptions } from "../pi/memory/memoryImportSources.ts";
 import { NativeSessionContinuationExecutor } from "../app/sessionContinuationExecutor.ts";
 import { resolveContinuationPath } from "../app/nativeSessionPaths.ts";
-import { SESSION_CONTINUATION_VERSION, type ContinuationInput, type SessionTarget } from "../app/sessionContinuationTypes.ts";
+import { SESSION_CONTINUATION_VERSION, isContinuationApprovalAnswer, type ContinuationInput, type SessionTarget } from "../app/sessionContinuationTypes.ts";
 import { NODE_PROVIDER_READ_METHODS, NODE_PROVIDER_SESSION_METHODS, type NodeProviderInfo } from "../db/repositories/nodes.ts";
 import {
   isProviderInterruptedError,
@@ -80,6 +80,14 @@ export function nodeExecutionHandlers(
       const { input } = params as { input: ContinuationInput };
       const update = await continuation(agent).send(input, update => agent.emitAppEvent({ type: "session.continuation", update }));
       return { version: SESSION_CONTINUATION_VERSION, update };
+    },
+    // 对续聊里 agent 原生授权的回答；只认这条续聊眼下在等的那条授权。
+    "sessions.approve": async (params, agent) => {
+      version(params);
+      const { answer } = params as { answer: unknown };
+      if (!isContinuationApprovalAnswer(answer)) throw new Error("invalid approval answer");
+      await continuation(agent).approve(answer);
+      return { version: SESSION_CONTINUATION_VERSION, ok: true };
     },
     "run.start": async (params, agent) => {
       const { images, input, mode, providerId, runRef, session, skillPackages } = parseRunStart(params);

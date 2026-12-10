@@ -92,8 +92,22 @@ function localCodexThreadId(card) {
   return threadId;
 }
 
+// 加急授权卡：续聊进你会话后 agent 弹的原生授权，或玄武任务里 agent 的权限请求。到点 agent 自动拒绝。
+const isUrgentApproval = (card) => card?.kind === "decide" && (card.intent === "session_approval" || card.subject_ref?.type === "run");
+
+function urgentCards() {
+  const now = Date.now();
+  return [...state.items.values()]
+    .filter((it) => it.type === "card" && isUrgentApproval(it.card) && !state.dismissed.has(dismissKey(it.card)))
+    .map((it) => it.card)
+    .filter((card) => !card.expires_at || Date.parse(card.expires_at) > now)
+    // 最快作废的排最前；没有期限的排后面。
+    .sort((a, b) => (a.expires_at || "9").localeCompare(b.expires_at || "9"));
+}
+
 function bubbleWorthy(card) {
   if (card.kind !== "decide") return false;
+  if (isUrgentApproval(card)) return false;
   if (card.intent === "reply" && !card.id.startsWith("proposal:inbox-completion-reply")) return false;
   return true;
 }
@@ -194,13 +208,13 @@ function updatePose() {
   const skin = SKINS.find(s => s.id === state.skin) || SKINS[0];
   const working = (state.status.running || 0) > 0 || state.waitingReply;
   const resting = !working && !state.approaching && !pet.classList.contains("walking")
-    && !state.dockOpen && !state.hovering && $("bubble").classList.contains("hidden");
+    && !state.dockOpen && !state.hovering && $("bubble").classList.contains("hidden") && $("urgent").classList.contains("hidden");
   pet.dataset.pose = resting ? "rest" : working ? "work" : "awake";
   // 道具只随真实任务状态出现；走路和免打扰时给宠物本体留出空间。
   let activity = "";
   if (state.conn.state === "online" && !state.quiet && !state.approaching && !pet.classList.contains("walking")) {
     const mode = $("bubble").dataset.mode;
-    if (mode === "card") activity = "decision";
+    if (mode === "card" || !$("urgent").classList.contains("hidden")) activity = "decision";
     else if (mode === "notice" && state.notice?.completed) activity = "finished";
     else if (state.status.running >= 3) activity = "rush";
     else if (working) activity = "reading";
@@ -279,7 +293,7 @@ function markdown(text) {
 function render() {
   const cards = pendingCards();
   const pet = $("pet");
-  pet.classList.toggle("news", cards.length > 0 && state.conn.state === "online");
+  pet.classList.toggle("news", (cards.length > 0 || urgentCards().length > 0) && state.conn.state === "online");
   pet.classList.toggle("working", (state.status.running || 0) > 0 || state.waitingReply);
   for (const s of ["away", "error", "connecting"]) pet.classList.toggle(s, state.conn.state === s);
 
@@ -306,6 +320,11 @@ function render() {
   else if (activeReply?.type === "message" && activeReply.text) mode = "reply";
   else if (state.notice) mode = "notice";
   else if (pending) mode = "card";
+
+  // 加急授权单独弹出并占住气泡的位置（窗口装不下两块）；答完气泡再回来。
+  const urgent = urgentCards();
+  renderUrgent(urgent);
+  if (urgent.length && mode !== "thinking") mode = "none";
 
   if (state.approaching && canApproach()) mode = "none";
   const bubble = $("bubble");
@@ -628,6 +647,79 @@ function renderBubble(mode, { pending, cards, activeReply }) {
   el.replaceChildren(...nodes);
 }
 
+// ---------- 加急授权 ----------
+let urgentTimer = 0;
+const countdown = (ms) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+function renderUrgent(cards) {
+  const el = $("urgent");
+  clearInterval(urgentTimer);
+  urgentTimer = 0;
+  const card = cards[0];
+  el.classList.toggle("hidden", !card);
+  if (!card) return;
+  const nodes = [];
+  const top = makeTopBar("err", card.label || "要你授权", cards.length > 1 ? `还有 ${cards.length - 1} 条` : "");
+  if (card.expires_at) {
+    const left = document.createElement("span");
+    left.className = "u-left";
+    const tick = () => {
+      const ms = Date.parse(card.expires_at) - Date.now();
+      left.textContent = ms > 0 ? `${countdown(ms)} 后自动拒绝` : "已过期";
+      left.classList.toggle("soon", ms < 60_000);
+      if (ms <= 0) { clearInterval(urgentTimer); urgentTimer = 0; render(); }
+    };
+    tick();
+    urgentTimer = setInterval(tick, 1000);
+    top.append(left);
+  }
+  nodes.push(top);
+  const title = document.createElement("h3");
+  title.className = "b-title";
+  title.textContent = card.headline;
+  nodes.push(title);
+  if (card.body) {
+    const what = document.createElement("pre");
+    what.className = "u-what";
+    what.textContent = card.body;
+    nodes.push(what);
+  }
+  if (card.source) {
+    const src = document.createElement("div");
+    src.className = "b-meta";
+    src.textContent = card.source;
+    nodes.push(src);
+  }
+  const chips = document.createElement("div");
+  chips.className = "chips u-actions";
+  const choices = Array.isArray(card.choices) ? card.choices : [];
+  if (choices.length) {
+    const defId = card.default_choice || choices[0]?.id;
+    for (const c of choices) {
+      const btn = makeChip(c.label, { primary: c.id === defId, detail: c.detail });
+      if (c.risk === "high") btn.classList.add("risky");
+      btn.onclick = () => decideCard(card, card.primary?.decision || "approve", { choiceId: c.id, okTitle: c.label });
+      chips.append(btn);
+    }
+  } else if (card.primary) {
+    const btn = makeChip(card.primary.label, { primary: true });
+    btn.onclick = () => decideCard(card, card.primary.decision, { okTitle: card.primary.label });
+    chips.append(btn);
+  }
+  for (const action of (card.secondary || [])) {
+    if (action.decision !== "reject") continue;
+    const btn = makeChip(action.label || "拒绝");
+    btn.classList.add("deny");
+    btn.onclick = () => decideCard(card, "reject", { okTitle: action.label || "已拒绝" });
+    chips.append(btn);
+  }
+  nodes.push(chips);
+  el.replaceChildren(...nodes);
+}
+
 function makeTopBar(tone, tag, src, { nav = null, onClose = null } = {}) {
   const top = document.createElement("div");
   top.className = "b-top";
@@ -750,6 +842,12 @@ function onHubEvent(raw) {
     return;
   }
 
+  if (state.booted && item.type === "card" && isUrgentApproval(item.card) && before?.card?.id !== item.card.id) {
+    // 新的授权请求：走到你跟前、点头，再发一条系统通知，免得窗口被挡住时错过。
+    void approachForMessage();
+    nod();
+    go.call("Alert", item.card.label || "要你授权", [item.card.headline, item.card.body].filter(Boolean).join("\n").slice(0, 240)).catch(() => {});
+  }
   if (state.booted && item.type === "card" && bubbleWorthy(item.card) && (!before?.card || !bubbleWorthy(before.card))) void approachForMessage();
   render();
 }
@@ -1165,7 +1263,7 @@ go.on("layout", applyLayout);
 go.call("CurrentLayout").then(applyLayout, () => {});
 
 // ---------- 点击穿透：只有悬浮元素接鼠标 ----------
-const REGION_IDS = ["pet", "error-bar", "bubble", "input-pill", "attachments", "tools-bar", "skin-pop"];
+const REGION_IDS = ["pet", "error-bar", "urgent", "bubble", "input-pill", "attachments", "tools-bar", "skin-pop"];
 let regionFrame = 0;
 let regionSettleTimer = 0;
 function syncRegionsNow() {
@@ -1243,6 +1341,16 @@ function demoBackend() {
   const now = Date.now();
   const iso = (m) => new Date(now - m * 60000).toISOString();
   const feed = { contract: "app.v1", status: { waiting: 0, running: 0 }, items: [] };
+  // index.html?approval：看加急授权弹窗的样子。
+  if (location.search.includes("approval")) {
+    feed.items.push({ type: "card", id: "c:approval", at: iso(0), card: {
+      schema: "app.card.v1", id: "approval:session:demo", kind: "decide", tone: "problem", intent: "session_approval", label: "claude · 要你授权",
+      subject_ref: { type: "agent_session", id: "claude:demo" }, headline: "claude 想执行一条命令", body: "git push origin feat/v0.4.0",
+      source: "claude · 桌宠续聊授权 · xuanwu @ feat/v0.4.0 · 8cdd47f0", risk: "high",
+      choices: [{ id: "allow_once", label: "仅这一次允许", risk: "low" }, { id: "allow_always", label: "以后都允许这类操作", detail: "Bash(git push:*)", risk: "high" }],
+      default_choice: "allow_once", primary: { label: "允许", decision: "approve" }, secondary: [{ label: "拒绝", decision: "reject" }],
+      expires_at: new Date(now + 4 * 60000 + 37000).toISOString(), updated_at: iso(0) } });
+  }
   const listeners = {};
   return {
     on: (name, fn) => { listeners[name] = fn; },

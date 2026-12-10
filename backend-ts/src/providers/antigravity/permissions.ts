@@ -4,6 +4,7 @@ import type { ApprovalDecision, ProviderEvent, ProviderRunInput } from "../types
 import { cleanString, objectValue } from "../../util/values.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { bt } from "../../i18n/text.ts";
+import { approvalPrompt, chosenOption, type ApprovalOption, type ApprovalPrompt } from "../core/approvalPrompt.ts";
 
 export const PROVIDER = "antigravity" as const;
 
@@ -151,7 +152,8 @@ type PendingApproval = {
   id: string;
   invocationRef: string;
   locations?: unknown;
-  resolve: (allow: boolean, decision: string) => void;
+  options: AgyPermissionOption[];
+  resolve: (allow: boolean, decision: string, optionId?: string) => void;
   sessionRef: string;
   sink: ProviderRunInput["onEvent"];
   timer: ReturnType<typeof setTimeout>;
@@ -200,6 +202,19 @@ export function agyApprovalEvent(
   };
 }
 
+/** agy 给的 ACP 选项映射成统一选项；id 就是 ACP optionId，原样交回。 */
+export function agyApprovalPrompt(pending: Pick<PendingApproval, "call" | "id" | "locations" | "options">, timeoutMs: number): ApprovalPrompt {
+  const kinds: Record<string, ApprovalOption["kind"]> = { allow_once: "allow_once", allow_always: "allow_always", reject_once: "deny" };
+  const options = pending.options.flatMap((option): ApprovalOption[] => kinds[option.kind] ? [{ id: option.optionId, kind: kinds[option.kind]! }] : []);
+  if (!options.some((option) => option.kind === "allow_once")) options.unshift({ id: "allow", kind: "allow_once" });
+  if (!options.some((option) => option.kind === "deny")) options.push({ id: "deny", kind: "deny" });
+  const command = agyToolCommand(pending.call);
+  const path = agyToolPaths(pending.call, pending.locations)[0] ?? "";
+  return approvalPrompt({ id: pending.id, tool: pending.call.name || pending.call.kind, detail: redactSensitiveText(command || path || pending.call.title), options, timeoutMs });
+}
+
+export type AgyApprovalOutcome = { allow: boolean; optionId?: string };
+
 /** 把 ask 决定转成玄武审批；超时或中断按拒绝收口。 */
 export class AgyApprovalBroker {
   private readonly pending = new Map<string, PendingApproval>();
@@ -216,33 +231,44 @@ export class AgyApprovalBroker {
     locations?: unknown;
     sessionRef: string;
     sink: ProviderRunInput["onEvent"];
-  }): Promise<boolean> {
+    options?: AgyPermissionOption[];
+  }): Promise<AgyApprovalOutcome> {
     const id = `${input.invocationRef}:${input.call.toolCallId || crypto.randomUUID()}`;
     const existing = this.pending.get(id);
     if (existing) existing.resolve(false, "superseded");
-    return new Promise<boolean>((resolvePromise) => {
+    return new Promise<AgyApprovalOutcome>((resolvePromise) => {
       const timer = setTimeout(() => entry.resolve(false, "timeout"), this.timeoutMs);
       timer.unref?.();
       const entry: PendingApproval = {
         ...input,
+        options: input.options ?? [],
         id,
         timer,
-        resolve: (allow, decision) => {
+        resolve: (allow, decision, optionId) => {
           if (this.pending.get(id) !== entry) return;
           this.pending.delete(id);
           clearTimeout(timer);
           entry.sink?.(agyApprovalEvent(entry, "approval/resolved", decision));
-          resolvePromise(allow);
+          resolvePromise({ allow, ...(optionId ? { optionId } : {}) });
         }
       };
       this.pending.set(id, entry);
-      input.sink?.(agyApprovalEvent(entry, "approval/requested", "pending"));
+      input.sink?.({ ...agyApprovalEvent(entry, "approval/requested", "pending"), approvalPrompt: agyApprovalPrompt(entry, this.timeoutMs) });
     });
   }
 
   async resolveApproval(requestId: string, decision: ApprovalDecision): Promise<void> {
     const entry = this.pending.get(requestId.trim());
     if (!entry) throw new Error(`Antigravity approval request is not pending: ${requestId.trim()}`);
+    if (decision.option) {
+      const option = chosenOption(agyApprovalPrompt(entry, this.timeoutMs), decision);
+      if (!option) throw new Error(`unknown approval option: ${decision.option}`);
+      const allow = option.kind !== "deny";
+      // 只有 agy 自己给的 optionId 才原样交回；补出来的「允许 / 拒绝」走默认映射。
+      const native = entry.options.some((entryOption) => entryOption.optionId === option.id);
+      entry.resolve(allow, allow ? "approve" : "deny", native ? option.id : undefined);
+      return;
+    }
     const approved = ["approve", "approved", "allow", "accept", "yes"].includes(cleanString(decision.decision).toLowerCase());
     entry.resolve(approved, approved ? "approve" : "deny");
   }

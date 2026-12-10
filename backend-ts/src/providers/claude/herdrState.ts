@@ -10,6 +10,8 @@ export type HerdrTerminalRecord = {
   model: string;
   policy: NonNullable<SessionCreateInput["policy"]>;
   startedAt: string;
+  /** 续聊进用户自己会话的终端：保留原生权限模式。 */
+  native?: boolean;
 };
 
 const SESSION_ID = /^[0-9a-f-]{36}$/i;

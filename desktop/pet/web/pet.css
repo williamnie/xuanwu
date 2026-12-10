@@ -128,6 +128,24 @@ button:disabled { opacity: .45; cursor: default; }
   font-size: 11.5px; color: var(--muted); line-height: 1.45;
   word-break: break-word; user-select: text; -webkit-user-select: text;
 }
+/* ---------- 加急授权（单独弹出，红边 + 倒计时） ---------- */
+.urgent {
+  width: 344px; border-radius: 20px; padding: 13px 15px;
+  max-height: 330px; overflow-y: auto; flex: none;
+  display: flex; flex-direction: column; gap: 7px;
+  border-color: var(--error);
+}
+.u-left { font-size: 11.5px; color: var(--warn); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.u-left.soon { color: var(--error); font-weight: 600; }
+.u-what {
+  margin: 0; max-height: 120px; overflow: auto;
+  padding: 8px 10px; border-radius: 12px; background: var(--chip-bg);
+  font: 11.5px/1.5 ui-monospace, 'SF Mono', monospace; color: var(--text);
+  white-space: pre-wrap; word-break: break-all;
+  user-select: text; -webkit-user-select: text;
+}
+.u-actions .chip.risky:not(.primary) { box-shadow: inset 0 0 0 1px var(--warn); }
+.u-actions .chip.deny { color: var(--error); }
 .error-bar {
   width: min(344px, 100%); flex: none; display: flex; align-items: center;
   gap: 8px; padding: 7px 10px; border-radius: 12px; border-color: var(--error);

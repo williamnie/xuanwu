@@ -5,6 +5,7 @@ import { providerSessionStartedEvent } from "../core/sessionLifecycle.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
 import { ProviderInterruptedError, type ProviderEvent, type SessionCreateInput } from "../types.ts";
 import { ClaudePermissionBroker } from "./permissionBroker.ts";
+import { HerdrNativeApprovals } from "./herdrNativeApprovals.ts";
 import { claudeHookCommandObservation } from "./commandObservation.ts";
 import { HerdrHooks, type HookBody } from "./herdrHooks.ts";
 import { HerdrTerminalStore } from "./herdrState.ts";
@@ -27,6 +28,8 @@ export type Terminal = {
   policy: NonNullable<SessionCreateInput["policy"]>; model: string;
   turn?: Turn; controller: AbortController; monitor?: ReturnType<typeof setTimeout>;
   closing?: Promise<void>; adopted?: boolean;
+  /** 续聊进用户自己的会话：保留 Claude 原本的权限模式，不加 PreToolUse 闸门，原生授权交给 App / 桌宠作答。 */
+  native?: boolean;
   /** Claude hooks 报告的会话 transcript 路径。 */
   transcript?: string;
   /** herdr 终端实例 ID；pane ID 在 herdr 重启后会复用，关闭裸 shell 前用它确认仍是同一个终端。 */
@@ -67,6 +70,7 @@ export abstract class HerdrTerminalRuntime {
   readonly id = "claude" as const;
   protected readonly terminals = new Map<string, Terminal>();
   protected readonly broker = new ClaudePermissionBroker();
+  protected readonly nativeApprovals = new HerdrNativeApprovals();
   protected probe: HerdrProbe;
   protected readonly rpc: HerdrRpc;
   protected stopped = false;
@@ -102,7 +106,7 @@ export abstract class HerdrTerminalRuntime {
         if (!agent || agent.agent_session?.value !== record.id) throw new Error("owner changed");
         const hooks = new HerdrHooks(this.probe.curl, record.id, (body) => terminal ? this.hook(terminal, body) : Promise.resolve({}), store.hooksDir(record.id));
         const terminalId = await this.paneTerminalId(record.pane);
-        terminal = { id: record.id, pane: record.pane, cwd: record.cwd, hooks, ready: true, policy: record.policy, model: record.model, controller: new AbortController(), adopted: true, terminalId };
+        terminal = { id: record.id, pane: record.pane, cwd: record.cwd, hooks, ready: true, policy: record.policy, model: record.model, controller: new AbortController(), adopted: true, terminalId, ...(record.native ? { native: true } : {}) };
         this.terminals.set(record.id, terminal);
         if (!["idle", "done"].includes(agent.agent_status)) {
           const turn = this.newTurn(terminal);
@@ -152,6 +156,11 @@ export abstract class HerdrTerminalRuntime {
       if (terminal.turn) terminal.turn.stopSeen = false;
       // 提问本身没有文件/命令副作用，交给真实 TUI 展示选项并接受用户回答。
       if (body.tool_name === "AskUserQuestion") return {};
+      if (terminal.native) {
+        // 原生权限模式：放行与否由 Claude 自己的设置决定，要问时走下面的 PermissionRequest。
+        this.emit(terminal, { provider: this.id, type: "tool", session: this.ref(terminal), text: cleanString(body.tool_name) });
+        return {};
+      }
       const result = await this.broker.callback({ cwd: terminal.cwd, invocationRef: terminal.id, policy: terminal.policy, session: () => this.ref(terminal), onEvent: (e) => this.emit(terminal, e) })(
         cleanString(body.tool_name), body.tool_input || {}, { signal: terminal.controller.signal, toolUseID: cleanString(body.tool_use_id), requestId: crypto.randomUUID() }
       );
@@ -166,6 +175,8 @@ export abstract class HerdrTerminalRuntime {
       } else {
         this.emit(terminal, { provider: this.id, type: "tool_result", session: this.ref(terminal), text: redactSensitiveText(JSON.stringify(body.tool_response ?? body.error ?? "")).slice(0, 64 * 1024) });
       }
+    } else if (event === "PermissionRequest" && terminal.native) {
+      return await this.nativeApprovals.request(terminal.id, body, (e) => this.emit(terminal, e), () => this.ref(terminal));
     } else if (event === "PermissionRequest") {
       this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), raw: { method: "herdr/permission_request" }, text: bt("b.providers.claude.herdrTerminals.3") });
     } else if (event === "Stop" && terminal.turn?.started) {
@@ -213,6 +224,7 @@ export abstract class HerdrTerminalRuntime {
     if (terminal.monitor) clearTimeout(terminal.monitor);
     terminal.monitor = undefined;
     this.broker.rejectInvocation(terminal.id, "Claude turn ended");
+    this.nativeApprovals.rejectInvocation(terminal.id, "Claude turn ended");
     if (turn.lastMessage) this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: redactSensitiveText(turn.lastMessage) });
     const outcome = error ? error instanceof ProviderInterruptedError ? "interrupted" : "failed" : "succeeded";
     const cost = turn.transcriptOffset === undefined ? undefined : transcriptTurnCost(terminal.transcript, turn.transcriptOffset, this.ref(terminal));

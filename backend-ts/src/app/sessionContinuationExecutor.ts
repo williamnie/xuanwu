@@ -10,7 +10,7 @@ import { codexQueue, codexQueueSupported, CodexQueueError, type CodexCli } from 
 import { prepareDesktopTurnMonitor, type DesktopTurnMonitor } from "../providers/codex/desktopContinuationMonitor.ts";
 import { CodexThreadLifecycleError } from "../providers/codex/threadLifecycle.ts";
 import { verifyNativeCodex } from "./nativeSessionPaths.ts";
-import { EXTERNAL_AGENTS, type ContinuationCapability, type ContinuationInput, type ContinuationUpdate, type SessionContinuationExecutor, type SessionTarget } from "./sessionContinuationTypes.ts";
+import { EXTERNAL_AGENTS, type ContinuationApprovalAnswer, type ContinuationCapability, type ContinuationInput, type ContinuationUpdate, type SessionContinuationExecutor, type SessionTarget } from "./sessionContinuationTypes.ts";
 import { bt } from "../i18n/text.ts";
 
 export type ExternalSessionProvider = ExecutorProvider & {
@@ -67,6 +67,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
   private readonly admitted = new Map<string, string>();
   /** 上次因电脑上另有 Codex 占着而没发进去的会话：仍可重发，但先把原因和命令摆出来。 */
   private readonly writerLocked = new Map<string, number>();
+  /** 每条续聊眼下在等的那条授权：只认这条 id，过期、处理过或别的会话的一律不交给 agent。 */
+  private readonly approvals = new Map<string, { agent: string; id: string; options: string[] }>();
   constructor(private readonly options: Options) {}
 
   async status(messageId: string): Promise<ContinuationUpdate | null> {
@@ -75,6 +77,14 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
     if (!saved?.update) return null;
     if (!this.admitted.has(messageId) && !["completed", "failed"].includes(saved.update.status)) return { message_id: messageId, status: "failed", reason: bt("b.app.sessionContinuationExecutor.9") };
     return saved.update;
+  }
+
+  async approve(answer: ContinuationApprovalAnswer): Promise<void> {
+    const pending = this.approvals.get(answer.message_id);
+    if (!pending || pending.id !== answer.approval_id || !pending.options.includes(answer.option)) throw new Error(bt("b.app.sessionContinuationExecutor.approvalGone"));
+    const provider = this.options.providers()[pending.agent];
+    if (!provider?.resolveApproval) throw new Error(bt("b.app.sessionContinuationExecutor.approvalGone"));
+    await provider.resolveApproval(answer.approval_id, { decision: answer.option === "deny" ? "deny" : "approve", option: answer.option });
   }
 
   async inspect(target: SessionTarget): Promise<ContinuationCapability> {
@@ -170,7 +180,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
     let reply = "";
     const publish = (value: Omit<ContinuationUpdate, "message_id">) => {
       if (finished) return;
-      if (value.status === "completed" || value.status === "failed") finished = true;
+      if (value.status === "completed" || value.status === "failed") { finished = true; this.approvals.delete(input.message_id); }
       const update = { ...value, message_id: input.message_id };
       if (JSON.stringify(latest) === JSON.stringify(update)) return;
       latest = update;
@@ -237,8 +247,13 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       const onEvent = (event: ProviderEvent) => {
         if (event.session?.sessionId && event.session.sessionId !== input.session_id) return;
         if (event.type === "text" && event.text) reply = (reply + event.text).slice(-16_000);
-        if (event.runEvent?.kind === "approval_requested" || event.raw?.method === "approval/requested" || event.raw?.method === "herdr/permission_request") { awaitingApproval = true; publish({ status: "waiting_approval", reason: bt("b.app.sessionContinuationExecutor.26"), turn_id: event.session?.turnId }); }
-        if (event.runEvent?.kind === "approval_resolved" || event.raw?.method === "approval/resolved") { awaitingApproval = false; publish({ status: "running", turn_id: event.session?.turnId }); }
+        if (event.runEvent?.kind === "approval_requested" || event.raw?.method === "approval/requested" || event.raw?.method === "herdr/permission_request") {
+          awaitingApproval = true;
+          const approval = event.approvalPrompt;
+          if (approval) this.approvals.set(input.message_id, { agent: input.agent, id: approval.id, options: approval.options.map(option => option.id) });
+          publish({ status: "waiting_approval", reason: bt(approval ? "b.app.sessionContinuationExecutor.waitingYou" : "b.app.sessionContinuationExecutor.26"), turn_id: event.session?.turnId, ...(approval ? { approval } : {}) });
+        }
+        if (event.runEvent?.kind === "approval_resolved" || event.raw?.method === "approval/resolved") { awaitingApproval = false; this.approvals.delete(input.message_id); publish({ status: "running", turn_id: event.session?.turnId }); }
         if (event.type === "error" || event.runEvent?.terminal && ["failed", "cancelled", "interrupted"].includes(event.runEvent.outcome)) publish({ status: "failed", reason: nativeExecutionFailure(input.agent, event), turn_id: event.session?.turnId });
         else if (event.type === "done" || event.runEvent?.terminal) publish({ status: "completed", text: redactSensitiveText(reply).slice(-16_000), turn_id: event.session?.turnId });
       };
@@ -251,7 +266,9 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         this.writerLocked.delete(key);
         return latest;
       }
-      const accepted: ContinuationUpdate = { message_id: input.message_id, status: awaitingApproval ? "waiting_approval" : "running", turn_id: result?.turn_id, ...(awaitingApproval ? { reason: bt("b.app.sessionContinuationExecutor.26") } : {}) };
+      // 送进去时已经在等授权：回执带上那条授权（latest 就是它），中心才能马上弹出来。
+      const accepted: ContinuationUpdate = awaitingApproval && latest?.status === "waiting_approval" ? { ...latest, turn_id: latest.turn_id ?? result?.turn_id }
+        : { message_id: input.message_id, status: awaitingApproval ? "waiting_approval" : "running", turn_id: result?.turn_id, ...(awaitingApproval ? { reason: bt("b.app.sessionContinuationExecutor.26") } : {}) };
       if (!awaitingApproval) { publish({ status: "delivered", turn_id: result?.turn_id }); publish({ status: "running", turn_id: result?.turn_id }); }
       this.writerLocked.delete(key);
       return accepted;

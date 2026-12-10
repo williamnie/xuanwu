@@ -59,13 +59,14 @@ test("finds the external user's session over a Unix socket; waits for a new Stop
   expect(inputs).toBe(1);
 });
 
-test("absent external pane resumes the exact history in xuanwu, with no fresh fallback or permission bypass", async () => {
+test("absent external pane resumes the exact history in xuanwu, with no fresh fallback or permission bypass, keeping native permissions", async () => {
   const cwd = await directory(), id = crypto.randomUUID();
   let url = "", token = "", settings = "", command = "", state = "idle";
   const events: ProviderEvent[] = [];
   const hook = async (name: string, extra = {}) => {
     const response = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ session_id: id, hook_event_name: name, ...extra }) });
     expect(response.status).toBe(200);
+    return await response.json() as Record<string, any>;
   };
   const provider = new ClaudeHerdrProvider({ command: "claude", cwd, env: {}, timeoutMs: 2000 }, {
     probe: () => ({ ready: true, socket: "/xuanwu-test", version: "0.9.5", claude: "claude", curl: Bun.which("curl")! }),
@@ -93,6 +94,14 @@ test("absent external pane resumes the exact history in xuanwu, with no fresh fa
   expect(result.provider_session_id).toBe(id);
   expect(command).toContain(`'--resume' '${id}'`);
   expect(command).not.toMatch(/--session-id|bypass|acceptEdits|danger/);
+  // 你自己的会话保留原生权限：玄武不拦工具调用，Claude 自己要问时交给 App / 桌宠作答。
+  expect(await hook("PreToolUse", { tool_name: "Bash", tool_use_id: "toolu_1", tool_input: { command: "rm -rf build" } })).toEqual({});
+  const asked = hook("PermissionRequest", { tool_name: "Bash", tool_use_id: "toolu_1", tool_input: { command: "rm -rf build" } });
+  await until(() => events.some(event => event.approvalPrompt));
+  const prompt = events.find(event => event.approvalPrompt)!.approvalPrompt!;
+  expect(prompt.detail).toBe("rm -rf build");
+  await provider.resolveApproval(prompt.id, { decision: "approve", option: "allow_once" });
+  expect((await asked).hookSpecificOutput).toEqual({ hookEventName: "PermissionRequest", decision: { behavior: "allow" } });
   await hook("Stop", { last_assistant_message: "resumed reply" });
   await Bun.sleep(20);
   expect(events.some(event => event.type === "done")).toBe(false);

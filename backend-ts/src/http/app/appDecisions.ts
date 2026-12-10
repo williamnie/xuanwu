@@ -27,6 +27,8 @@ import type { AppContext } from "./appApi.ts";
 import { reviewHumanIssue } from "../../domain/review/humanReview.ts";
 import { resolveInternalActionDecision, resolveProviderApprovalDecision } from "../work/attentionDecisionService.ts";
 import { markAgentSessionSeen } from "../../app/externalAgentSessions.ts";
+import { continuationApprovalOption } from "../../app/continuationApprovals.ts";
+import { continuationRow, pendingContinuationApproval } from "../../app/sessionContinuationStore.ts";
 import { bt } from "../../i18n/text.ts";
 
 const inFlight = new WeakMap<object, Set<string>>();
@@ -53,10 +55,10 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
         throw new HttpError(400, bt("b.http.app.appDecisions.4"));
       }
     }
-    if (target.kind === "approval" && !["approve", "reject"].includes(body.decision)) throw new HttpError(400, "unsupported approval decision");
+    if ((target.kind === "approval" || target.kind === "session_approval") && !["approve", "reject"].includes(body.decision)) throw new HttpError(400, "unsupported approval decision");
     if (target.kind === "agent_session" && body.decision !== "approve") throw new HttpError(400, "unsupported session decision");
     // 候选技能（ADR-XW-0101）的「删除」就是不要，不问 Inbox 分拣原因；App 也不会带。
-    const rejectsWithoutReason = ["review", "approval", "rule_suggestion", "own_session_link", "own_session_done", "precedent_ask"].includes(target.kind)
+    const rejectsWithoutReason = ["review", "approval", "session_approval", "rule_suggestion", "own_session_link", "own_session_done", "precedent_ask"].includes(target.kind)
       || card.subject_ref.type === "skill_candidate";
     if (!rejectsWithoutReason && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, bt("b.http.app.appDecisions.5"));
     if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, bt("b.http.app.appDecisions.6"));
@@ -80,6 +82,14 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       // 「先不看」 only marks the finished turn as seen; the session itself lives on the desktop.
       markAgentSessionSeen(db, target.id, context.now?.());
       context.bus?.publish({ type: "agent_session.changed" });
+    } else if (target.kind === "session_approval") {
+      // agent 原生的选项原样交回跑这段会话的那台电脑；选项不在这条授权里的一律不收。
+      const row = continuationRow(db, target.id);
+      const approval = row && pendingContinuationApproval(row, context.now?.());
+      const option = approval && continuationApprovalOption(approval, body.decision, body.choice_id);
+      if (!approval || !option) throw new HttpError(409, bt("b.app.sessionContinuationExecutor.approvalGone"));
+      if (!context.continuations) throw new HttpError(503, bt("b.app.sessionContinuationExecutor.approvalGone"));
+      await context.continuations.approve(target.id, approval.id, option.id);
     } else if (target.kind === "approval") {
       // Same resolver as the run view: one turn only, the agent's own sandbox policy stays in force.
       await resolveProviderApprovalDecision(context, target.id, body.decision, { scope: "turn" });

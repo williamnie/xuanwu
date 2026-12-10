@@ -99,7 +99,8 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
       cwd: input.cwd!, invocationRef: `external:${input.sessionId}`, projectId: "", providerId: asProviderId("claude"), providerVersion: this.probe.version, source: "local-user", transport: "herdr"
     });
     // Original native settings/mode remain in force; the temporary gate only adds checks.
-    const { terminal, turn } = owned ? await this.submit({ ...input, policy }, input.onEvent) : await this.launch({ ...input, cwd: input.cwd!, policy }, input.sessionId, input.onEvent);
+    // 你自己在会话里接着说话：保留 Claude 原本的权限模式，要授权时由 App / 桌宠作答（PermissionRequest hook）。
+    const { terminal, turn } = owned ? await this.submit({ ...input, policy }, input.onEvent) : await this.launch({ ...input, cwd: input.cwd!, policy }, input.sessionId, input.onEvent, "", true);
     return { provider: this.id, provider_session_id: terminal.id, turn_id: turn.id };
   }
 
@@ -170,12 +171,16 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     await this.close(terminal);
   }
 
-  resolveApproval(id: string, decision: ApprovalDecision) { return this.broker.resolveApproval(id, decision); }
+  resolveApproval(id: string, decision: ApprovalDecision) {
+    if (this.nativeApprovals.has(id)) { this.nativeApprovals.resolve(id, decision); return Promise.resolve(); }
+    return this.broker.resolveApproval(id, decision);
+  }
 
   async stop(): Promise<void> {
     this.stopped = true;
     await this.adopting;
     this.broker.rejectAll("Claude herdr provider stopped");
+    this.nativeApprovals.rejectAll("Claude herdr provider stopped");
     await Promise.all([...this.terminals.values()].map(async (terminal) => {
       this.clearIdle(terminal);
       // 已就绪且有台账的终端只断开：Claude 继续运行，停机期间工具调用因 hooks 不可达被拒，重启后接回。
@@ -200,7 +205,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     if (Buffer.byteLength(prompt) > 128 * 1024) throw new Error("Claude terminal prompt exceeds 128 KiB");
   }
 
-  private async launch(input: SessionCreateInput, resume = "", onEvent?: (event: ProviderEvent) => void, freshId = "") {
+  private async launch(input: SessionCreateInput, resume = "", onEvent?: (event: ProviderEvent) => void, freshId = "", native = false) {
     this.validate(input);
     const id = resume || freshId || crypto.randomUUID();
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid Claude session ID");
@@ -221,15 +226,15 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
       const pane = created.root_pane?.pane_id;
       if (typeof pane !== "string" || !pane) throw new Error("herdr did not return a root pane");
       terminal = { id, pane, cwd: input.cwd, hooks, ready: false, policy: input.policy!, model: cleanString(input.model) || cleanString(this.config.model), controller: new AbortController(),
-        terminalId: cleanString(created.root_pane?.terminal_id) || undefined };
+        terminalId: cleanString(created.root_pane?.terminal_id) || undefined, ...(native ? { native: true } : {}) };
       this.terminals.set(id, terminal);
-      this.store?.put({ id, pane, cwd: input.cwd, model: terminal.model, policy: terminal.policy, startedAt: new Date().toISOString() });
+      this.store?.put({ id, pane, cwd: input.cwd, model: terminal.model, policy: terminal.policy, startedAt: new Date().toISOString(), ...(native ? { native: true } : {}) });
       if (this.stopped) throw new Error("Claude startup cancelled");
       const turn = this.newTurn(terminal, onEvent);
       const args = [this.probe.claude, resume ? "--resume" : "--session-id", id, "--settings", hooks.settings];
       if (terminal.model) args.push("--model", terminal.model);
       if (input.reasoningEffort) args.push("--effort", input.reasoningEffort);
-      // 不启用 bypass、不改变用户的 skills/MCP/settings；工具调用仍经过本次临时 PreToolUse gate。
+      // 不启用 bypass、不改变用户的 skills/MCP/settings；玄武任务的工具调用经过本次临时 PreToolUse gate，续聊（native）只接原生授权。
       const configDir = Bun.env.CLAUDE_CONFIG_DIR ? `CLAUDE_CONFIG_DIR=${shellQuote(Bun.env.CLAUDE_CONFIG_DIR)} ` : "";
       await this.rpc("pane.send_input", { pane_id: pane, text: "env -u CLAUDECODE -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN -u CLAUDE_CONFIG_DIR " + configDir + args.map(shellQuote).join(" "), keys: ["Enter"] });
       const deadline = Date.now() + Math.min(30_000, this.config.timeoutMs);

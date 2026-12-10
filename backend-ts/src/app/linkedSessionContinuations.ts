@@ -63,7 +63,7 @@ function cardFor(db: RunnerDatabase, row: Row): AppCard | null {
   const seen = [{ label: bt("b.app.linkedSessionContinuations.5"), decision: "approve" as const }];
   if (!terminalContinuation(row.status)) {
     if (row.status === "waiting_approval") {
-      // 仍算在跑；授权只能在电脑上点，不给「回复」。
+      // 仍算在跑，不给「回复」；授权本身另有一张加急卡（continuationApprovals.ts）。
       return { ...base, kind: "running", tone: "wait", label: bt("b.app.linkedSessionContinuations.6", { agent: row.agent }),
         body: bt("b.app.linkedSessionContinuations.7", { sessionTitle, agent: row.agent }), secondary: [], updated_at: row.updated_at };
     }

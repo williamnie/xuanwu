@@ -137,3 +137,22 @@ describe("Codex approval broker fast policy", () => {
     })).toEqual({ decision: "approve", scope: "turn" });
   });
 });
+
+describe("Codex native approval options", () => {
+  test("offers session and execpolicy options and returns the one the user picked", async () => {
+    const events: Array<{ approvalPrompt?: { id: string; options: Array<{ id: string; rule?: string }> } }> = [];
+    const broker = new CodexApprovalBroker({ onEvent: (event) => events.push(event as never) });
+    const params = { command: "npm publish", cwd: "/workspace/demo", itemId: "approval-native", threadId: "thread-1", turnId: "turn-1", proposedExecpolicyAmendment: ["npm", "publish"] };
+    const always = broker.request(1, "item/commandExecution/requestApproval", params);
+    const prompt = events.find((event) => event.approvalPrompt)!.approvalPrompt!;
+    expect(prompt.options.map((option) => option.id)).toEqual(["allow_once", "allow_session", "allow_always", "deny"]);
+    expect(prompt.options[2]!.rule).toBe("npm publish");
+    await broker.resolveApproval(prompt.id, { decision: "approve", option: "allow_always" });
+    expect(await always).toEqual({ decision: { acceptWithExecpolicyAmendment: { execpolicy_amendment: ["npm", "publish"] } } });
+
+    const session = broker.request(2, "item/commandExecution/requestApproval", { ...params, itemId: "approval-session", proposedExecpolicyAmendment: null });
+    await broker.resolveApproval("approval-session", { decision: "approve", option: "allow_session" });
+    expect(await session).toEqual({ decision: "acceptForSession" });
+    await expect(broker.resolveApproval("approval-session", { decision: "approve", option: "allow_session" })).rejects.toThrow();
+  });
+});

@@ -32,6 +32,7 @@ import { getIssue } from "../db/repositories/issues.ts";
 import { proposalCardId } from "./cardIdentity.ts";
 import { unseenAgentSessionCards } from "./externalAgentSessions.ts";
 import { linkedContinuationCards } from "./linkedSessionContinuations.ts";
+import { continuationApprovalCards } from "./continuationApprovals.ts";
 import { listAppMessageAttachments } from "./appMessageAttachments.ts";
 import { listAppMessageCardRefs } from "./appMessageCardRefs.ts";
 import { bt } from "../i18n/text.ts";
@@ -48,7 +49,7 @@ export function deliveryBody(summary: string): string {
     .trim();
 }
 
-export type CardTarget = { kind: "rule_suggestion" | "own_session_link" | "own_session_done" | "precedent_ask" | "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
+export type CardTarget = { kind: "rule_suggestion" | "own_session_link" | "own_session_done" | "precedent_ask" | "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "session_approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
 export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget>; timings: Array<[string, number]> };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === "string" ? value : "";
@@ -304,6 +305,8 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   // Coding agents blocked on a permission prompt (ADR 2.10): every live run, not only runs opened on the phone.
   mark("human_review");
   for (const { approval, card } of pendingProviderApprovals(db)) add(card, { kind: "approval", id: approval.approval_id });
+  // 续聊进你自己会话后 agent 弹的原生授权：几分钟内不答就被拒，和 run 授权一样排在最前。
+  for (const { messageId, card } of continuationApprovalCards(db, now)) add(card, { kind: "session_approval", id: messageId });
   // 桌面 claude / codex 会话：主信息流只保留「在问你（decide）」，普通跑完收进独立会话页，不再刷屏与推送。
   mark("approvals");
   for (const { key, card } of unseenAgentSessionCards(db, now)) {

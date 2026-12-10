@@ -12,7 +12,7 @@ import { redactSensitiveText } from "../util/redact.ts";
 import { HttpError } from "../http/errors.ts";
 import { NativeSessionContinuationExecutor } from "./sessionContinuationExecutor.ts";
 import { resolveContinuationPath } from "./nativeSessionPaths.ts";
-import { applyContinuationUpdate, continuationRow, publicContinuation, terminalContinuation, type ContinuationRow } from "./sessionContinuationStore.ts";
+import { applyContinuationUpdate, continuationRow, pendingContinuationApproval, publicContinuation, terminalContinuation, type ContinuationRow } from "./sessionContinuationStore.ts";
 import { SESSION_CONTINUATION_VERSION, isContinuationUpdate, type ContinuationCapability, type ContinuationInput, type ContinuationUpdate, type SessionContinuationExecutor, type SessionTarget } from "./sessionContinuationTypes.ts";
 import { bt, translateText } from "../i18n/text.ts";
 
@@ -47,6 +47,29 @@ export class SessionContinuations {
       const row = continuationRow(context.database, value.update.message_id);
       if (row && resolveSessionHookDevice(context.database, row.device_id).owner === nodeId) this.update(value.update);
     });
+  }
+
+  /**
+   * 回答续聊里 agent 原生的授权：只认这条续聊眼下在等的那条，交给跑着它的那台电脑。
+   * 交回去以后 agent 会发 approval/resolved，状态由那条事件改回「在跑」。
+   */
+  async approve(messageId: string, approvalId: string, option: string): Promise<void> {
+    const row = continuationRow(this.context.database, messageId);
+    const approval = row && pendingContinuationApproval(row);
+    if (!row || !approval || approval.id !== approvalId || !approval.options.some(item => item.id === option)) throw new HttpError(409, bt("b.app.sessionContinuationExecutor.approvalGone"));
+    const owner = resolveSessionHookDevice(this.context.database, row.device_id).owner;
+    const answer = { message_id: messageId, approval_id: approvalId, option };
+    if (owner === "local") {
+      if (!this.local.approve) throw new HttpError(409, bt("b.app.sessionContinuationExecutor.approvalGone"));
+      await this.local.approve(answer);
+    } else {
+      if (!owner || !this.context.nodeHub?.isOnline(owner)) throw new HttpError(409, bt("b.app.sessionContinuations.6"));
+      try {
+        await this.context.nodeHub.request(owner, "sessions.approve", { version: SESSION_CONTINUATION_VERSION, answer }, 10_000);
+      } catch (error) {
+        throw new HttpError(409, error instanceof Error && error.message.includes("unknown method") ? bt("b.app.sessionContinuations.7") : error instanceof Error ? error.message : bt("b.app.sessionContinuationExecutor.approvalGone"));
+      }
+    }
   }
 
   async capability(key: string): Promise<ContinuationCapability> {
@@ -185,7 +208,7 @@ export class SessionContinuations {
     const row = continuationRow(this.context.database, update.message_id);
     if (!row || terminalContinuation(row.status)) return;
     const reason = update.reason ? redactSensitiveText(update.reason).slice(0, 200) : "";
-    if (row.status === update.status && row.reason === reason && !update.text && (!update.turn_id || update.turn_id === row.native_turn_id)) return;
+    if (row.status === update.status && row.reason === reason && !update.text && (!update.turn_id || update.turn_id === row.native_turn_id) && !update.approval) return;
     applyContinuationUpdate(this.context.database, { ...update, reason: reason || undefined });
     this.context.bus.publish({ type: "app.feed_changed" });
     // 网页「待我处理」里玄武转进会话的续聊卡随状态刷新。

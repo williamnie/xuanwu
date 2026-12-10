@@ -1,6 +1,7 @@
 import type { RunCost } from "../domain/run/contracts.ts";
 import type { ExecutionPolicyRequest, ProviderPolicyAdapter, ResolvedExecutionPolicy } from "./core/policyContracts.ts";
 import type { ExecutorProviderManifest } from "./core/manifest.ts";
+import type { ApprovalPrompt } from "./core/approvalPrompt.ts";
 
 // --- P1：ProviderId（branded string，替代闭合联合）---
 // 格式：^[a-z0-9][a-z0-9._-]{0,63}$；禁止 ":"（外部 Session key 为 `<provider>:<session_ref>`）。
@@ -100,6 +101,8 @@ export type ProviderEvent = {
   payload?: unknown;
   raw?: { method?: string; payload?: unknown };
   runEvent?: NormalizedRunEvent;
+  /** approval/requested 时给出：agent 原生的授权选项，供 App / 桌宠直接作答。 */
+  approvalPrompt?: ApprovalPrompt;
 };
 
 export type ProviderPromptImage = {
@@ -234,7 +237,8 @@ export function isProviderInterruptedError(value: unknown): value is ProviderInt
     (value instanceof Error && value.name === "ProviderInterruptedError");
 }
 
-export type ApprovalDecision = { decision: string; scope?: string };
+/** option：用户从 ApprovalPrompt.options 里挑的那一项；没有时按 decision 的 approve / deny 处理。 */
+export type ApprovalDecision = { decision: string; scope?: string; option?: string };
 
 export interface ExecutorProvider {
   id: ExecutorProviderId;

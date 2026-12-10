@@ -202,13 +202,16 @@ export async function answerAgyPermission(
   const call = agyToolCall(toolCall);
   const decision = agyPolicyDecision(invocation.requested, call, invocation.cwd, toolCall.locations);
   if (decision !== "ask") return agyPermissionOutcome(options, decision === "allow");
-  const allowed = await approvals.request({
+  const outcome = await approvals.request({
     call,
     invocationRef: invocation.invocationRef,
     locations: toolCall.locations,
     sessionRef: invocation.sessionId,
-    sink: invocation.sink
+    sink: invocation.sink,
+    options
   });
   invocation.touch();
-  return agyPermissionOutcome(options, allowed && !invocation.interrupted);
+  if (outcome.optionId && outcome.allow && !invocation.interrupted) return { outcome: { outcome: "selected", optionId: outcome.optionId } };
+  if (outcome.optionId && !outcome.allow) return { outcome: { outcome: "selected", optionId: outcome.optionId } };
+  return agyPermissionOutcome(options, outcome.allow && !invocation.interrupted);
 }

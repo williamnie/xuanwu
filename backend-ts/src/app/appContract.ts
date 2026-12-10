@@ -118,6 +118,8 @@ export const AppCardSchema = Type.Object({
   hide_delivery_revision: Type.Optional(Type.Integer({ minimum: 0 })),
   review_kind: Type.Optional(literals(["acceptance", "decision", "risk_acceptance"] as const)),
   undo: Type.Optional(Type.Object({ token: text, expires_at: isoTime }, { additionalProperties: false })),
+  /** 到点 agent 会自动拒绝的授权卡（intent=session_approval）：客户端单独加急弹出并倒计时。旧 hub 没有。 */
+  expires_at: Type.Optional(isoTime),
   updated_at: isoTime
 }, { $id: "app.card.v1", additionalProperties: false });
 
