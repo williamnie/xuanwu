@@ -171,7 +171,7 @@ export async function createOAuthRuntime(db: RunnerDatabase, signal?: AbortSigna
   ]);
   registerBunOAuthFlows();
   return await createPiModelRuntime(sdk, {
-    database: db, source, mode,
+    database: db, source, mode, usageSource: "oauth",
     authPath: piAuthPath(db),
     modelsPath: piModelsPath(db),
     refreshOnCreate: false,

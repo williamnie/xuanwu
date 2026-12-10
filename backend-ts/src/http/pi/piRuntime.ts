@@ -141,6 +141,9 @@ export function defaultIssueQueryScope(input: RuntimeSessionInput): "global" | "
   return binding === "explicit" || binding === "one_shot" ? "project" : "global";
 }
 
+/** 压缩触发的上下文上限（token）。固定提示词和工具约 3 万，留约 5 万给对话历史。 */
+export const COMPACTION_TRIGGER_MAX_TOKENS = 80_000;
+
 export function piRuntimeCompactionSettings(model: { contextWindow: number } | undefined): {
   enabled: true;
   keepRecentTokens: number;
@@ -148,9 +151,14 @@ export function piRuntimeCompactionSettings(model: { contextWindow: number } | u
 } {
   const contextWindow = positiveContextWindow(model?.contextWindow);
   if (contextWindow === 0) return { enabled: true, keepRecentTokens: 20_000, reserveTokens: 16_384 };
-  const reserveTokens = Math.min(
-    Math.max(4_096, Math.floor(contextWindow * 0.4)),
-    Math.max(1_024, contextWindow - 1_024)
+  // 上下文超过 COMPACTION_TRIGGER_MAX_TOKENS 就压缩，不管模型窗口多大：大窗口模型按比例要涨到几十万 token 才压缩，
+  // 每次请求都带着整段旧历史（2026-12 主对话平均 7 万、最长 17.6 万 token）。
+  const reserveTokens = Math.max(
+    Math.min(
+      Math.max(4_096, Math.floor(contextWindow * 0.4)),
+      Math.max(1_024, contextWindow - 1_024)
+    ),
+    contextWindow - COMPACTION_TRIGGER_MAX_TOKENS
   );
   const available = Math.max(1_024, contextWindow - reserveTokens);
   return {
@@ -300,6 +308,7 @@ export async function createPiRuntimeSession(db: RunnerDatabase, sessionInput: R
 
   const modelRuntime = await createPiModelRuntime(sdk.pi, {
     database: db,
+    usageSource: runtimeCacheKey(input),
     authPath: paths.authPath,
     modelsPath: paths.modelsPath,
     refreshOnCreate: false

@@ -48,6 +48,7 @@ import { appLanguage } from "../../i18n/language.ts";
 import { cleanString } from "../../util/values.ts";
 import { syncModelPolicyChat } from "../../pi/runtime/modelPolicy.ts";
 import { registerPiModelPolicyRoutes } from "./piModelPolicyApi.ts";
+import { registerPiBudgetRoutes } from "./piBudgetApi.ts";
 import { registerPiLocalImportRoutes } from "./piLocalPiImportApi.ts";
 import { bt } from "../../i18n/text.ts";
 
@@ -87,6 +88,7 @@ export function registerPiRoutes(router: Router, context: PiApiContext): void {
   registerPiMcpRegistryRoutes(router, context);
   registerPiLocalImportRoutes(router, context);
   registerPiModelPolicyRoutes(router, context);
+  registerPiBudgetRoutes(router, context);
   registerPiOAuthRoutes(router, context);
   registerPiProjectPolicyRoutes(router, context);
   registerPiProviderSettingsRoutes(router, context);

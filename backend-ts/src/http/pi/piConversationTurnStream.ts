@@ -1,3 +1,4 @@
+import { compactIfNewDay } from "../../pi/runtime/dailyCompaction.ts";
 import { recordOwnerMemoryTurn } from "../../pi/memory/memoryExtractSources.ts";
 import { objectBody as parseObjectBody } from "./piReportsApi.ts";
 import { writeResponse, pathPart } from "./piApi.ts";
@@ -112,6 +113,8 @@ export async function executePiConversationTurn(
       publishPiSessionEvent(context.bus, conversation, event, turn.turnID);
       if (streamEvent) onEvent?.(streamEvent);
     });
+    // 新的一天第一次说话：先把之前的对话压成摘要（pi/runtime/dailyCompaction.ts）。
+    await compactIfNewDay(runtime.session);
     await runtime.session.prompt(piConversationPromptWithFiles(context.database, prompt), {
       expandPromptTemplates: false,
       images: piConversationPromptImages(context.database, prompt),

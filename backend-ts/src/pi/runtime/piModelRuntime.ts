@@ -1,6 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import type { CredentialStore } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { installModelBudget } from "./modelBudget.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiSupervisor } from "../../db/repositories/pi.ts";
 import { effectiveCodexHome } from "../../config/codexServer.ts";
@@ -41,10 +42,12 @@ type Options = Parameters<typeof ModelRuntime.create>[0] & {
   database?: RunnerDatabase;
   source?: CredentialSource;
   replayCredentials?: CredentialStore;
+  /** 记账用：这个运行时的调用算谁的（xuanwu-chat、brain:inbox_triage……），见 modelBudget.ts。 */
+  usageSource?: string;
 };
 /** The only non-test ModelRuntime.create call: identity selection is explicit at every entry. */
 export async function createPiModelRuntime(sdk: Sdk, options: Options) {
-  const { database, source, mode = "assistant", replayCredentials, ...runtime } = options;
+  const { database, source, mode = "assistant", replayCredentials, usageSource, ...runtime } = options;
   let credentials: CredentialStore | undefined;
   if (mode === "replay") {
     credentials = database && selectedCredentialSource(database, source) === "codex_login"
@@ -54,5 +57,8 @@ export async function createPiModelRuntime(sdk: Sdk, options: Options) {
     if (!database) throw new Error("assistant runtime requires database");
     if (selectedCredentialSource(database, source) === "codex_login") credentials = codexLoginService(database).credentials;
   }
-  return sdk.ModelRuntime.create({ ...runtime, ...(credentials ? { credentials } : {}) });
+  const created = await sdk.ModelRuntime.create({ ...runtime, ...(credentials ? { credentials } : {}) });
+  // 每日预算闸门：有数据库的运行时都装上，所有模型调用先过预算再发（modelBudget.ts）。
+  if (database && mode !== "smoke") installModelBudget(created, database, usageSource || "unknown");
+  return created;
 }

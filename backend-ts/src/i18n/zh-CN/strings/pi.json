@@ -900,5 +900,7 @@
   "b.pi.matters.directTask.incomplete": "只读回合未能查完，已把现有线索带进待确认任务。",
   "b.pi.matters.directTask.reply": "回复刚核对的结果",
   "b.pi.issues.devDeploymentFollowup.issueTitle": "把 #{id} 的改动合并并部署到 DEV",
-  "b.pi.issues.devDeploymentFollowup.issueBody": "仅部署到 DEV，不发布到正式环境。源 Issue #{id}（#/tasks?workId=xw:work:issues:{id}），验收提交 {commit}{branch}。部署后核对 DEV 接口或页面，记录部署证据。"
+  "b.pi.issues.devDeploymentFollowup.issueBody": "仅部署到 DEV，不发布到正式环境。源 Issue #{id}（#/tasks?workId=xw:work:issues:{id}），验收提交 {commit}{branch}。部署后核对 DEV 接口或页面，记录部署证据。",
+  "b.pi.runtime.modelBudget.exceeded": "今天的模型预算已用完（估算已花 ${spent} / 每日 ${daily}），玄武已暂停所有模型调用，明天 0 点自动恢复；要继续用请在设置里调高每日预算。",
+  "b.pi.runtime.modelBudget.notice": "⚠️ 今天的模型预算用完了：估算已花 ${spent}，每日上限 ${daily}。\n玄武已停止所有模型调用（对话、分拣、后台任务都暂停），明天 0 点自动恢复。\n要现在恢复，请在网页「设置 → AI 连接 → 每日预算」里调高上限。"
 }

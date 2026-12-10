@@ -10,7 +10,8 @@
  * - 后台管事回合：还是对话模型（玄武只有一个大脑），思考档最多 medium。
  * - 内部结构化任务（acceptance / recovery / memory_reflection）：用便宜档（`pi.model_policy.triage`，没设时回落到对话模型），
  *   思考档按任务封顶。
- * - 缓存键：同一类会话共用一个固定的 prompt_cache_key，让跨会话的固定前缀（工具 + 规则）能命中缓存。
+ * - 缓存键：同一类会话共用一个固定的 prompt_cache_key，让跨会话的固定前缀（工具 + 规则）能命中缓存；
+ *   OpenAI 系接口要 24 小时缓存，隔一阵再说话不用全价重写整段上下文。
  */
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -59,7 +60,16 @@ export function capThinking(agent: PiAgent, cap: ThinkingLevel): PiAgent {
 }
 
 type PayloadHook = (params: unknown, model: unknown) => unknown | Promise<unknown>;
-type StreamOptions = { onPayload?: PayloadHook } & Record<string, unknown>;
+type StreamOptions = { onPayload?: PayloadHook; cacheRetention?: string } & Record<string, unknown>;
+
+/**
+ * OpenAI 系接口默认的提示词缓存只保留几分钟：主人隔一阵再说话、后台隔一阵再跑，整段上下文就得全价重写。
+ * 这些接口改要 24 小时缓存（服务商不支持时 SDK 不发这个字段）；Anthropic 的长缓存写入要加价，不改。
+ */
+export function preferredCacheRetention(model: unknown): "long" | undefined {
+  const api = model && typeof model === "object" ? String((model as { api?: unknown }).api ?? "") : "";
+  return api.startsWith("openai-") || api.startsWith("azure-openai-") ? "long" : undefined;
+}
 type StreamingRuntime = { streamSimple: (model: never, context: never, options?: never) => unknown };
 
 /**
@@ -72,6 +82,7 @@ export function installStableCacheKey(runtime: StreamingRuntime, key: string): v
     const upstream = options?.onPayload;
     return original(model, context, {
       ...options,
+      cacheRetention: options?.cacheRetention ?? preferredCacheRetention(model),
       onPayload: async (params: unknown, payloadModel: unknown) => {
         const next = upstream ? await upstream(params, payloadModel) : undefined;
         return withCacheKey(next === undefined ? params : next, key);

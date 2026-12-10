@@ -19,6 +19,7 @@ import { resolveModelFor } from "../runtime/modelPolicy.ts";
 import { TriageModelUnavailableError, type TriageModel } from "../inbox/triageRunner.ts";
 import { httpResponseLog, providerErrorFields, recordBrainCall, type TriageCallLog } from "./brainCallLog.ts";
 import { BRAIN_PURPOSES, type BrainPurpose } from "./brainPurposes.ts";
+import { preferredCacheRetention } from "../runtime/costRouting.ts";
 
 export { BRAIN_MODEL_CALL_EVENT } from "./brainCallLog.ts";
 export type { BrainPurpose } from "./brainPurposes.ts";
@@ -75,7 +76,7 @@ async function callModel(db: RunnerDatabase, purpose: BrainPurpose, target: Targ
   request.signal.throwIfAborted();
   const paths = piRuntimePaths(db);
   const runtime = await createPiModelRuntime(sdk.pi, {
-    database: db, authPath: paths.authPath, modelsPath: paths.modelsPath, refreshOnCreate: false, signal: request.signal
+    database: db, authPath: paths.authPath, modelsPath: paths.modelsPath, refreshOnCreate: false, signal: request.signal, usageSource: `brain:${purpose}`
   });
   if (selectedCredentialSource(db) !== "codex_login" || target.model_provider !== "openai-codex") {
     await installPiProviderSecretOverride(runtime, paths.modelsPath, dirname(db.path), target.model_provider);
@@ -92,6 +93,7 @@ async function callModel(db: RunnerDatabase, purpose: BrainPurpose, target: Targ
   }, {
     // 同一用途共用一个缓存键，固定的系统提示词才能跨调用命中缓存（pi/runtime/costRouting.ts）。
     sessionId: `xuanwu-brain-${purpose}`,
+    cacheRetention: preferredCacheRetention(model),
     signal: request.signal, maxTokens: options.maxTokens ?? 8192, reasoning: options.reasoning ?? "low", toolChoice: "none",
     maxRetries: options.maxRetries ?? 1, timeoutMs: options.timeoutMs ?? 120_000,
     onResponse: triage && (response => { triage.http_responses.push(httpResponseLog(response)); })

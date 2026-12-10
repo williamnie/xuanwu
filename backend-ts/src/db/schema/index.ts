@@ -1,5 +1,6 @@
 import { matterWaitingPersonMigration } from "./154_matter_waiting_person.ts";
 import { appDeviceClientMigration } from "./155_app_device_client.ts";
+import { piModelUsageMigration } from "./156_pi_model_usage.ts";
 import { memoryReflectionRolloutCursorMigration } from "./153_memory_reflection_rollout_cursor.ts";
 import { memoryReviewSourcesMigration } from "./152_memory_review_sources.ts";
 import { piMemoryCandidatesMigration } from "./134_pi_memory_candidates.ts";
@@ -314,4 +315,5 @@ export const migrations = [
   memoryReflectionRolloutCursorMigration,
   matterWaitingPersonMigration,
   appDeviceClientMigration,
+  piModelUsageMigration,
 ];

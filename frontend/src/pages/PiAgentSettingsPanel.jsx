@@ -8,6 +8,7 @@ import { ProviderConnectionSettings } from './PiProviderConnectionSettings.jsx';
 import { connectionApiLabel } from './piProviderConnectionLabels.js';
 import { SupervisorBehaviorSettings } from './PiSupervisorBehaviorSettings.jsx';
 import { ModelPolicySettings } from './PiModelPolicySettings.jsx';
+import { BudgetSettings } from './PiBudgetSettings.jsx';
 import './PiAgentSettingsPanel.css';
 export { CodexLoginReuse } from './PiCodexOAuthPanel.jsx';
 import './settings-styles/more-disclosure.css';
@@ -42,8 +43,15 @@ function SupervisorSettingsForm({ state }) {
         <ModelPolicySettings state={state} />
       </ConfigurationStage>
       <ConfigurationStage
-        description={tx('s.PiAgentSettingsPanel.6')}
+        description={tx('s.PiBudgetSettings.stageDescription')}
         index="03"
+        title={tx('s.PiBudgetSettings.stageTitle')}
+      >
+        <BudgetSettings state={state} />
+      </ConfigurationStage>
+      <ConfigurationStage
+        description={tx('s.PiAgentSettingsPanel.6')}
+        index="04"
         title={tx('s.PiAgentSettingsPanel.7')}
       >
         <SupervisorBehaviorSettings state={state} />

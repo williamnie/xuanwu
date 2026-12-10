@@ -93,3 +93,19 @@ describe("缓存键", () => {
     expect(seen).toEqual({ prompt_cache_key: "xuanwu-main", tag: "extension" });
   });
 });
+
+describe("长缓存", () => {
+  test("OpenAI 系接口要 24 小时缓存，其他不改；调用方指定的优先", async () => {
+    const { preferredCacheRetention } = await import("./costRouting.ts");
+    expect(preferredCacheRetention({ api: "openai-responses" })).toBe("long");
+    expect(preferredCacheRetention({ api: "openai-codex-responses" })).toBe("long");
+    expect(preferredCacheRetention({ api: "anthropic-messages" })).toBeUndefined();
+    let seen: Record<string, unknown> | undefined;
+    const runtime = { streamSimple: (_m: unknown, _c: unknown, options?: Record<string, unknown>) => { seen = options; } };
+    installStableCacheKey(runtime as never, "xuanwu-chat");
+    (runtime.streamSimple as (m: unknown, c: unknown, o?: unknown) => void)({ api: "openai-responses" }, {});
+    expect(seen?.cacheRetention).toBe("long");
+    (runtime.streamSimple as (m: unknown, c: unknown, o?: unknown) => void)({ api: "openai-responses" }, {}, { cacheRetention: "none" });
+    expect(seen?.cacheRetention).toBe("none");
+  });
+});

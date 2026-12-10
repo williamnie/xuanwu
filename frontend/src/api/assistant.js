@@ -142,6 +142,13 @@ export const assistantApi = {
 
   getPiModelPolicy: () => request('/api/pi/model-policy'),
 
+  getPiBudget: () => request('/api/pi/budget'),
+
+  updatePiBudget: (budget) => request('/api/pi/budget', {
+    method: 'PUT',
+    body: JSON.stringify(budget),
+  }),
+
   updatePiModelPolicy: (policy) => request('/api/pi/model-policy', {
     method: 'PUT',
     body: JSON.stringify(policy),

@@ -15,6 +15,14 @@ describe("PI runtime compaction policy", () => {
     });
   });
 
+  test("大窗口模型也在 8 万 token 时压缩，只留最近 2 万", () => {
+    expect(piRuntimeCompactionSettings({ contextWindow: 922_000 })).toEqual({
+      enabled: true,
+      keepRecentTokens: 20_000,
+      reserveTokens: 842_000
+    });
+  });
+
   test("falls back to PI SDK defaults when model metadata has no context window", () => {
     expect(piRuntimeCompactionSettings(undefined)).toEqual({
       enabled: true,
