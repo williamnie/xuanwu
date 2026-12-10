@@ -18,10 +18,11 @@ export const inboxApi = {
     const query = params.toString();
     return request(`/api/pi/inbox/chats${query ? `?${query}` : ''}`);
   },
-  getChat: (id, { before = 0, limit = 0, signal } = {}) => {
+  getChat: (id, { before = 0, limit = 0, reviewId = 0, signal } = {}) => {
     const params = new URLSearchParams();
     if (before) params.set('before', String(before));
     if (limit) params.set('limit', String(limit));
+    if (reviewId) params.set('review', String(reviewId));
     const query = params.toString();
     return request(`${chatPath(id)}${query ? `?${query}` : ''}`, { signal });
   },

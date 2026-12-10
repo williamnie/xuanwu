@@ -14,10 +14,13 @@ export function useMessagesState(narrow) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  // 从记忆页的来源跳过来时预选那个会话（一次性意图，挂载后清掉）。
-  const [selectedId, setSelectedId] = useState(() => Number(peekNavigationIntent(MESSAGES_CHAT_INTENT)) || 0);
+  // 从来源页跳过来时预选会话，分拣复核还带上需要查看的事项。
+  const [entry] = useState(() => peekNavigationIntent(MESSAGES_CHAT_INTENT));
+  const [selectedId, setSelectedId] = useState(() => Number(entry?.chatId ?? entry) || 0);
+  const [reviewId, setReviewId] = useState(() => entry?.reviewId || 0);
   useEffect(() => { clearNavigationIntent(MESSAGES_CHAT_INTENT); }, []);
   const [detail, setDetail] = useState(null);
+  const [detailError, setDetailError] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState(null);
   const [autoEnabled, setAutoEnabled] = useState(null);
@@ -82,12 +85,15 @@ export function useMessagesState(narrow) {
     const request = new AbortController();
     detailRequest.current = request;
     try {
-      const data = await inboxApi.getChat(id, { signal: request.signal });
-      if (!request.signal.aborted && selectedRef.current === id) setDetail(data);
+      const data = await inboxApi.getChat(id, { reviewId, signal: request.signal });
+      if (!request.signal.aborted && selectedRef.current === id) {
+        setDetail(data);
+        setDetailError('');
+      }
     } catch (err) {
-      if (!request.signal.aborted && selectedRef.current === id) toast.error(err.message || tx('s.messages.useMessagesState.6'));
+      if (!request.signal.aborted && selectedRef.current === id) setDetailError(err.message || tx('s.messages.useMessagesState.6'));
     }
-  }, []);
+  }, [reviewId]);
 
   useEffect(() => { void loadChats(); void loadAuto(); }, [loadChats, loadAuto]);
 
@@ -95,13 +101,15 @@ export function useMessagesState(narrow) {
   // 选中的会话跟着当前页签：切到"需要你"或"系统通知"时，选中不在这一组里就换成这一组的第一条。
   const visibleChats = useMemo(() => filterChats(chats, filters), [chats, filters]);
   useEffect(() => {
-    if (!chats) return;
+    // 复核可能关联到超出会话列表返回上限的旧会话。
+    if (!chats || selectedId === entry?.chatId) return;
     const next = resolveSelection({ chats: visibleChats, selectedId, narrow });
     if (next !== selectedId) setSelectedId(next);
-  }, [chats, narrow, selectedId, visibleChats]);
+  }, [chats, entry, narrow, selectedId, visibleChats]);
 
   useEffect(() => {
     setNotice(null);
+    setDetailError('');
     if (selectedId) void loadDetail(selectedId);
     else setDetail(null);
     return () => detailRequest.current?.abort();
@@ -138,9 +146,10 @@ export function useMessagesState(narrow) {
   }, [loadAuto, loadChats, loadDetail]);
 
   const select = useCallback((id) => {
-    setDetail(current => (current?.chat?.id === id ? current : null));
+    setDetail(current => (!reviewId && current?.chat?.id === id ? current : null));
+    setReviewId(0);
     setSelectedId(id);
-  }, []);
+  }, [reviewId]);
 
   const patchChat = async (kind, patch) => {
     if (!selectedId || busy) return;
@@ -211,7 +220,7 @@ export function useMessagesState(narrow) {
   const counts = useMemo(() => chatCounts(chats), [chats]);
 
   return {
-    appendChitchat, autoEnabled, busy, chats, detail, error, filters, loadAuto, loadChats, loadEarlier, loading, notice, patchChat,
+    appendChitchat, autoEnabled, busy, chats, detail, detailError, error, filters, loadAuto, loadChats, loadDetail, loadEarlier, loading, notice, patchChat, reviewId,
     saveAuto, savingAuto, settingsError,
     counts, select, selectedId, setFilters, triageNow, visibleChats,
   };

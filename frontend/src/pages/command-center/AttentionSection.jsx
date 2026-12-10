@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowUpRight, Bot, Check, CheckCircle2, Clock3, History,
 import { commandCenterApi } from '../../api/commandCenter.js';
 import { eventsApi, isStreamingEvent } from '../../api/events.js';
 import { useI18n } from '../../i18n/context.js';
+import { MESSAGES_CHAT_INTENT, setNavigationIntent } from '../navigationIntent.js';
 import { attentionView } from './attentionModel.js';
 import './AttentionSection.css';
 import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
@@ -81,33 +82,39 @@ export default function AttentionSection() {
   </section>;
 }
 
-export function AttentionCard({ item, onReviewApproval, onSubmit, submitting }) {
+export function AttentionCard({ item, navigateTo, onReviewApproval, onSubmit, submitting }) {
   const { t } = useI18n();
   const view = attentionView(item);
   const details = item.details || {};
+  const review = details.inbox_review;
   const pending = (action) => submitting === `${item.id}:${action}`;
+  const openReview = () => {
+    setNavigationIntent(MESSAGES_CHAT_INTENT, { chatId: review.chat_id, reviewId: review.attention_item_id });
+    navigateTo('messages');
+  };
   return <article className="ds-request-card" data-tone={item.type === 'failure' ? 'error' : 'warning'}>
     <span className="dot" />
     <div className="attention-request-content">
       <div className="kind">{view.typeLabel} · {details.state_label || view.statusLabel}</div>
-      <div className="title">{details.title || item.summary}</div>
-      <div className="detail">{details.description || view.actionLabel}</div>
+      <div className="title">{review ? t('inbox.reviewTitle', { chat: review.chat_label, count: review.message_count }) : details.title || item.summary}</div>
+      <div className="detail">{review ? t('inbox.reviewInstructions') : details.description || view.actionLabel}</div>
       <SoulChange change={details.soul_change} />
       {details.notification?.delivery === 'sent' ? <div className="detail">{t('inbox.sent')}</div> : null}
       <details className="attention-request-facts"><summary>{t('inbox.details')}</summary>
         <div className="attention-request-facts-body">
           {details.diagnostic && details.diagnostic !== details.title ? <code className="attention-card-diagnostic">{details.diagnostic}</code> : null}
           <div className="attention-card-facts"><span><MapPin size={13} />{details.location || 'Runner'}</span><span><Clock3 size={13} />{formatTime(details.first_seen_at || item.created_at)}</span><span><Wrench size={13} />{details.component || details.source || 'Attention'}</span></div>
-          <div className="detail">{t('inbox.nextAction')}{tx('s.command-center.AttentionSection.3')}{details.user_action || view.actionLabel}</div>
+          {!review ? <div className="detail">{t('inbox.nextAction')}{tx('s.command-center.AttentionSection.3')}{details.user_action || view.actionLabel}</div> : null}
           {details.pi_action ? <div className="detail">{t('inbox.assistantAction')}{tx('s.command-center.AttentionSection.3')}{details.pi_action}</div> : null}
         </div>
       </details>
     </div>
     <div className="actions">
-      {view.canAcknowledge ? <button className="btn btn-secondary" disabled={Boolean(submitting)} onClick={() => onSubmit(item, 'acknowledge')} type="button"><Check size={13} />{pending('acknowledge') ? t('inbox.submitting') : t('inbox.acknowledge')}</button> : null}
+      {review && navigateTo ? <button className="btn btn-secondary" onClick={openReview} type="button">{t('inbox.openReview')} <ArrowUpRight size={13} /></button> : null}
+      {view.canAcknowledge ? <button className="btn btn-secondary" disabled={Boolean(submitting)} onClick={() => onSubmit(item, 'acknowledge')} type="button"><Check size={13} />{pending('acknowledge') ? t('inbox.submitting') : t(review ? 'inbox.markReviewed' : 'inbox.acknowledge')}</button> : null}
       {view.canSnooze ? <button className="btn btn-secondary" disabled={Boolean(submitting)} onClick={() => onSubmit(item, 'snooze')} type="button"><TimerReset size={13} />{pending('snooze') ? t('inbox.submitting') : t('inbox.snooze')}</button> : null}
       {item.type === 'approval_required' ? <button className="btn btn-secondary" onClick={() => onReviewApproval(item)} type="button">{t('inbox.reviewApproval')} <ShieldCheck size={13} /></button>
-        : <a className="btn btn-secondary" href={item.links?.self} rel="noreferrer noopener" target="_blank">{t('inbox.sourceFacts')} <ArrowUpRight size={13} /></a>}
+        : !review ? <a className="btn btn-secondary" href={item.links?.self} rel="noreferrer noopener" target="_blank">{t('inbox.sourceFacts')} <ArrowUpRight size={13} /></a> : null}
     </div>
   </article>;
 }

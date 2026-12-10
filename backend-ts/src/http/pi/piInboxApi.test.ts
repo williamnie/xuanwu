@@ -7,6 +7,8 @@ import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.
 import { createInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { listPiActionEvents } from "../../db/repositories/pi/actions.ts";
 import { createProject } from "../../db/repositories/projects.ts";
+import { createContextBundle } from "../../db/repositories/contextBundles.ts";
+import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
 import { startInboxTriageRuntime } from "../../runtime/inboxTriage.startup.ts";
 import { ingestInboxEvent } from "../../pi/inbox/inboxIngest.ts";
 import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
@@ -86,6 +88,35 @@ async function call(fixture: Fixture, path: string, init: RequestInit = {}) {
 const MANAGED = { "x-xuanwu-managed-execution": "1" };
 
 describe("Inbox HTTP API (TD-1 11.3)", () => {
+  test("an existing review card opens only its evidence messages in the matching conversation", async () => {
+    const f = await setup();
+    const chatId = f.chats["chat-a"]!;
+    const bundle = createContextBundle(f.db, {
+      source: SOURCE, trigger: "manual", reason: "review test", created_by: "system",
+      event_refs: [f.ids.a3!], window: { from: NOW.toISOString(), to: NOW.toISOString() }
+    }, NOW);
+    const intake = createIntakeRun(f.db, { bundle_id: bundle.id, skill_id: "fixture", status: "succeeded" }, NOW);
+    const item = createAttentionInboxItem(f.db, {
+      bundle_id: bundle.id, intake_run_id: intake.id, source: SOURCE,
+      title: "分拣需人工查看", summary: "not_covered", primary_intent: "inbox_needs_review",
+      evidence_refs: [`external_event:${f.ids.a3}`, `external_event:${f.ids.a1}`], schema_item: { inbox_chat_id: chatId }
+    }, NOW);
+
+    const inbox = await call(f, "/api/command-center/inbox");
+    expect(inbox.body.items.find((entry: { attention_id: string }) =>
+      entry.attention_id === `xw:attention:attention_inbox_items:${item.id}`)?.attention.details.inbox_review)
+      .toEqual({ attention_item_id: item.id, chat_id: chatId, chat_label: "chat-a-label", message_count: 2 });
+
+    const chatPath = `/api/pi/inbox/chats/${chatId}`;
+    const review = await call(f, `${chatPath}?review=${item.id}&limit=1&before=${f.ids.a1}`);
+    expect(review.status).toBe(200);
+    expect(review.body.messages.map((message: { id: number }) => message.id)).toEqual([f.ids.a1, f.ids.a3]);
+    expect(review.body).toMatchObject({ has_more: false, next_before: null });
+    expect((await call(f, `/api/pi/inbox/chats/${f.chats["group-x"]}?review=${item.id}`)).status).toBe(404);
+    expect((await call(f, chatPath)).body.messages.map((message: { id: number }) => message.id))
+      .toEqual([f.ids.a1, f.ids.a2, f.ids.a3]);
+  });
+
   test("manual request runs with auto off, publishes progress and exposes the saved decision", async () => {
     const fixture = await setup();
     const chat = fixture.chats["chat-a"]!;

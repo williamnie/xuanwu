@@ -110,6 +110,7 @@
  "b.http.pi.piMcpRegistryApi.1": "MCP capability not found: {id}",
  "b.http.pi.piMcpRegistryApi.2": "MCP capability id can't be empty",
  "b.http.pi.piInboxApi.1": "Invalid state",
+ "b.http.pi.piInboxApi.reviewNotFound": "The review item could not be found in this conversation",
  "b.http.pi.piInboxApi.2": "tier is required",
  "b.http.pi.piInboxApi.3": "enabled must be a boolean",
  "b.http.pi.piInboxApi.4": "The chat is being triaged; try again shortly",

@@ -13,6 +13,8 @@ import { listPersistedAttention } from "../../domain/attention/persistence.ts";
 import { loadAttentionDetailSources, type AttentionDetailSources } from "./attentionDetailSources.ts";
 import { soulChangeFields } from "../../app/soulChangeProjection.ts";
 import { bt } from "../../i18n/text.ts";
+import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
+import { getInboxReviewTarget } from "../../pi/inbox/reviewTarget.ts";
 
 export const COMMAND_CENTER_SUMMARY_CONTRACT = "xw.command-center.summary.v1" as const;
 
@@ -296,6 +298,11 @@ function attentionDetailsFromSources(db: RunnerDatabase, item: AttentionRecord, 
     ? piActionAttentionDetailsFromSources(action, item, now, sources.targets.get(action.id)!, sources.notifications.get(action.id)!)
     : piActionAttentionDetails(db, action, item, now)) };
   const projectID = item.owner.kind === "project" ? item.owner.project_id : "";
+  const reviewRef = item.reason_code === "inbox_needs_review"
+    ? item.source_refs.find(ref => ref.authority === "attention_inbox_items") : undefined;
+  const reviewId = positiveID(reviewRef?.local_id);
+  const review = reviewId ? getInboxReviewTarget(db, reviewId) : null;
+  const reviewChat = review ? getInboxChat(db, review.chatId) : null;
   return {
     active: item.status !== "resolved" && item.status !== "dismissed",
     component: attentionComponent(item.type),
@@ -313,12 +320,16 @@ function attentionDetailsFromSources(db: RunnerDatabase, item: AttentionRecord, 
     title: attentionTitle(item.type, item.summary),
     user_action: attentionUserAction(item.type),
     source: item.source_refs[0]?.authority ?? "Attention",
-    ...(item.reason_code === "inbox_needs_review" && item.source_refs.some(ref => ref.authority === "attention_inbox_items") ? {
+    ...(reviewRef ? {
       component: bt("b.http.work.commandCenterAttentionDetails.32"),
       title: bt("b.http.work.commandCenterAttentionDetails.33"),
       description: item.summary === "invalid_output" ? bt("b.http.work.commandCenterAttentionDetails.34") : bt("b.http.work.commandCenterAttentionDetails.35"),
       user_action: bt("b.http.work.commandCenterAttentionDetails.36"),
-      pi_action: bt("b.http.work.commandCenterAttentionDetails.37")
+      pi_action: bt("b.http.work.commandCenterAttentionDetails.37"),
+      ...(reviewChat && review ? { inbox_review: {
+        attention_item_id: reviewId, chat_id: reviewChat.id,
+        chat_label: reviewChat.label || reviewChat.chat_key, message_count: review.eventIds.length
+      } } : {})
     } : {})
   };
 }

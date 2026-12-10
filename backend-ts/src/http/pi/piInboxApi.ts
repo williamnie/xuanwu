@@ -13,7 +13,7 @@ import type { EventBus } from "../../events/bus.ts";
 import { requestInboxTriageNow } from "../../db/repositories/inbox/inboxChatSchedule.ts";
 import { getInboxChatSummary, listInboxChatSummaries, setInboxChatTier } from "../../db/repositories/inbox/inboxChats.ts";
 import { getInboxDecision, listInboxDecisions } from "../../db/repositories/inbox/inboxDecisions.ts";
-import { listInboxChatMessages, listInboxChatSenderKeys, reopenRecentInboxContextEvents } from "../../db/repositories/inbox/inboxEvents.ts";
+import { getInboxChatMessagesByIds, listInboxChatMessages, listInboxChatSenderKeys, reopenRecentInboxContextEvents } from "../../db/repositories/inbox/inboxEvents.ts";
 import { findInboxPerson, getInboxPerson, listInboxPeople, listInboxPeopleByKeys, setInboxPersonTier } from "../../db/repositories/inbox/inboxPeople.ts";
 import { listInboxTriageRuns } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { INBOX_CHAT_STATES, type InboxChatState } from "../../db/repositories/inbox/inboxTypes.ts";
@@ -33,6 +33,7 @@ import { rulesView, rulesAudit, requireUser, audit, decisionSender, tierValue, r
 import { cleanParam } from "../readApiRoutes.ts";
 import { objectBody } from "./piInboxTriageDebugValues.ts";
 import { bt } from "../../i18n/text.ts";
+import { getInboxReviewTarget } from "../../pi/inbox/reviewTarget.ts";
 
 export type PiInboxApiContext = {
   database: RunnerDatabase;
@@ -87,8 +88,13 @@ function chatDetail(context: PiInboxApiContext, request: Request): JsonObject {
   const params = new URL(request.url).searchParams;
   const limit = Math.min(positiveInt(params.get("limit")) ?? DEFAULT_MESSAGE_LIMIT, MAX_MESSAGE_LIMIT);
   const before = positiveInt(params.get("before"));
-  const messages = listInboxChatMessages(context.database, chat.id, { beforeId: before, limit: limit + 1, newestFirst: true });
-  const hasMore = messages.length > limit;
+  const reviewId = params.get("review");
+  const review = reviewId === null ? null : getInboxReviewTarget(context.database, Number(reviewId));
+  if (reviewId !== null && review?.chatId !== chat.id) throw new HttpError(404, bt("b.http.pi.piInboxApi.reviewNotFound"));
+  const messages = review
+    ? getInboxChatMessagesByIds(context.database, chat.id, review.eventIds)
+    : listInboxChatMessages(context.database, chat.id, { beforeId: before, limit: limit + 1, newestFirst: true });
+  const hasMore = !review && messages.length > limit;
   const page = hasMore ? messages.slice(1) : messages;
   const decisions = listInboxDecisions(context.database, chat.id, 200);
   const byId = new Map(decisions.map((decision) => [decision.id, decision]));

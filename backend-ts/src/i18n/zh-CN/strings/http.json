@@ -110,6 +110,7 @@
  "b.http.pi.piMcpRegistryApi.1": "MCP capability 不存在: {id}",
  "b.http.pi.piMcpRegistryApi.2": "MCP capability id 不能为空",
  "b.http.pi.piInboxApi.1": "state 不合法",
+ "b.http.pi.piInboxApi.reviewNotFound": "在这个会话中找不到待复核事项",
  "b.http.pi.piInboxApi.2": "需要 tier",
  "b.http.pi.piInboxApi.3": "enabled 必须是布尔值",
  "b.http.pi.piInboxApi.4": "会话正在分拣，稍后再试",

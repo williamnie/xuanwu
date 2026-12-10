@@ -37,7 +37,7 @@ export default function Messages({ navigateTo }) {
       )}
     </div>
   );
-  if (state.chats.length === 0) return <div className="messages-page">{autoControl}<MessagesEmptyState onOpenPlugins={() => navigateTo('settings', null, '', '', { settingsSection: 'plugins' })} /></div>;
+  if (state.chats.length === 0 && !state.selectedId) return <div className="messages-page">{autoControl}<MessagesEmptyState onOpenPlugins={() => navigateTo('settings', null, '', '', { settingsSection: 'plugins' })} /></div>;
 
   const onDecisionAction = (decision, kind) => {
     if (kind === 'chitchat') void state.appendChitchat(decision);
@@ -45,24 +45,34 @@ export default function Messages({ navigateTo }) {
     else if (kind === 'open-memory') navigateTo('settings', null, '', '', { settingsSection: 'advanced:memory' });
   };
 
+  const openFullChat = () => state.select(state.selectedId);
+  const reviewNotice = state.reviewId ? {
+    text: state.detail?.messages?.length ? tx('inbox.reviewInstructions') : tx('inbox.reviewMessagesMissing'),
+    action: tx('inbox.showFullChat'),
+  } : null;
   return (
     <MessagesLayout
       autoControl={autoControl}
       detail={state.detail && state.detail.chat.id === state.selectedId ? (
         <MessagesChatDetail
-          key={state.selectedId}
+          key={`${state.selectedId}:${state.reviewId}`}
           autoEnabled={state.autoEnabled}
           busy={state.busy}
           detail={state.detail}
-          notice={state.notice}
+          notice={reviewNotice || state.notice}
           onBack={mode === 'detail' ? () => state.select(0) : null}
           onDecisionAction={onDecisionAction}
           onLoadEarlier={state.loadEarlier}
-          onNoticeAction={() => state.triageNow(RECENT_TRIAGE_COUNT)}
+          onNoticeAction={reviewNotice ? openFullChat : () => state.triageNow(RECENT_TRIAGE_COUNT)}
           onTierChange={value => state.patchChat('tier', { tier: value || null })}
           onTriageNow={() => state.triageNow(0)}
+          reviewOnly={Boolean(state.reviewId)}
         />
-      ) : state.selectedId ? <PanelLoader label={tx('s.messages.Messages.1')} /> : <p className="messages-list-empty">{tx('s.messages.Messages.7')}</p>}
+      ) : state.detailError ? <div className="messages-page-error" role="alert">
+        <span>{state.detailError}</span>
+        <button className="btn btn-secondary" onClick={() => state.loadDetail(state.selectedId)} type="button">{tx('s.messages.Messages.3')}</button>
+        {state.reviewId ? <button className="btn btn-secondary" onClick={openFullChat} type="button">{tx('inbox.showFullChat')}</button> : null}
+      </div> : state.selectedId ? <PanelLoader label={tx('s.messages.Messages.1')} /> : <p className="messages-list-empty">{tx('s.messages.Messages.7')}</p>}
       list={(
         <MessagesChatList
           chats={state.visibleChats}

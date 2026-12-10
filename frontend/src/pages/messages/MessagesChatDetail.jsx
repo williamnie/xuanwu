@@ -15,7 +15,7 @@ import { tx } from '../../i18n/tx.js';
 const BOTTOM_SLACK_PX = 24;
 
 // 打开会话先看最新的消息；人停在底部时新消息跟着走，往上翻历史或加载更早的消息时保持当前位置不跳。
-function useTimelineScroll(detail) {
+function useTimelineScroll(detail, reviewOnly) {
   const timelineRef = useRef(null);
   const anchor = useRef(null);
   const firstId = detail.messages?.[0]?.id ?? 0;
@@ -23,10 +23,11 @@ function useTimelineScroll(detail) {
     const el = timelineRef.current;
     if (!el) return;
     const previous = anchor.current;
-    if (!previous || previous.atBottom) el.scrollTop = el.scrollHeight;
+    if (!previous) el.scrollTop = reviewOnly ? 0 : el.scrollHeight;
+    else if (previous.atBottom) el.scrollTop = el.scrollHeight;
     else if (previous.firstId !== firstId) el.scrollTop += el.scrollHeight - previous.height;
-    anchor.current = { atBottom: !previous || previous.atBottom, firstId, height: el.scrollHeight };
-  }, [detail.messages, detail.decisions, firstId]);
+    anchor.current = { atBottom: el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK_PX, firstId, height: el.scrollHeight };
+  }, [detail.messages, detail.decisions, firstId, reviewOnly]);
   const onTimelineScroll = (event) => {
     const el = event.currentTarget;
     if (!anchor.current) return;
@@ -41,7 +42,7 @@ function useTimelineScroll(detail) {
 // 本页不放主色实底按钮（spec 0.3）：所有操作 secondary。
 export function MessagesChatDetail({
   autoEnabled = false, busy = '', detail, notice = null, onBack, onDecisionAction, onLoadEarlier, onNoticeAction,
-  onTierChange, onTriageNow,
+  onTierChange, onTriageNow, reviewOnly = false,
 }) {
   const chat = detail.chat;
   const projects = useDataStore(selectProjects);
@@ -51,7 +52,7 @@ export function MessagesChatDetail({
   const timeline = buildTimeline(detail.messages, detail.decisions);
   const state = stateView(chat.state);
   const type = chatTypeLabel(chat);
-  const { onTimelineScroll, timelineRef } = useTimelineScroll(detail);
+  const { onTimelineScroll, timelineRef } = useTimelineScroll(detail, reviewOnly);
   return (
     <div className="messages-detail">
       <header className="messages-detail-header">
