@@ -1,7 +1,12 @@
 const RUSAGE_INFO_V4 = 4;
-const RUSAGE_INFO_V4_BYTES = 256;
+// macOS <sys/resource.h> 中 sizeof(struct rusage_info_v4) = 296 字节。
+// 此前写死 256 字节会导致 proc_pid_rusage 内核越界踩写后 40 字节，破坏相邻 JSC 堆对象并在 GC 线程触发 SIGSEGV。
+// 预留 512 字节并复用静态缓冲区，避免越界与高频小 buffer 分配。
+export const RUSAGE_INFO_V4_BYTES = 512;
 const RESIDENT_SIZE_OFFSET = 64;
 const PHYS_FOOTPRINT_OFFSET = 72;
+const rusageBuffer = new Uint8Array(RUSAGE_INFO_V4_BYTES);
+const rusageView = new DataView(rusageBuffer.buffer);
 
 type ProcPidRusage = (pid: number, flavor: number, buffer: unknown) => number;
 type DarwinRusageBinding = {
@@ -27,9 +32,9 @@ export const readProcessResidentBytes: ProcessResidentProbe = (pid) => {
   if (!positivePID(pid)) return null;
   const binding = loadedBinding;
   if (binding) {
-    const buffer = new Uint8Array(RUSAGE_INFO_V4_BYTES);
-    if (binding.procPidRusage(pid, RUSAGE_INFO_V4, binding.pointer(buffer)) === 0) {
-      const bytes = Number(new DataView(buffer.buffer).getBigUint64(RESIDENT_SIZE_OFFSET, true));
+    rusageBuffer.fill(0);
+    if (binding.procPidRusage(pid, RUSAGE_INFO_V4, binding.pointer(rusageBuffer)) === 0) {
+      const bytes = Number(rusageView.getBigUint64(RESIDENT_SIZE_OFFSET, true));
       if (Number.isSafeInteger(bytes) && bytes >= 0) return bytes;
     }
   }
@@ -58,10 +63,10 @@ export async function collectDarwinPhysicalFootprints(pids: number[]): Promise<M
   if (!binding) return new Map();
   const values = new Map<number, number>();
   for (const pid of new Set(pids.filter(positivePID))) {
-    const buffer = new Uint8Array(RUSAGE_INFO_V4_BYTES);
-    const result = binding.procPidRusage(pid, RUSAGE_INFO_V4, binding.pointer(buffer));
+    rusageBuffer.fill(0);
+    const result = binding.procPidRusage(pid, RUSAGE_INFO_V4, binding.pointer(rusageBuffer));
     if (result !== 0) continue;
-    const bytes = Number(new DataView(buffer.buffer).getBigUint64(PHYS_FOOTPRINT_OFFSET, true));
+    const bytes = Number(rusageView.getBigUint64(PHYS_FOOTPRINT_OFFSET, true));
     if (Number.isSafeInteger(bytes) && bytes > 0) values.set(pid, bytes);
   }
   return values;
