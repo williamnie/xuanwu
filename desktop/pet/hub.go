@@ -333,6 +333,7 @@ func (h *Hub) setPresence(ctx context.Context, online bool) {
 }
 
 // webURL 网页端地址，用于「在网页里看」。
+// fragment 由调用方按需编码，直接拼接避免 url.URL.Fragment 对 %3A 二次编码导致 session not found。
 func (h *Hub) webURL(fragment string) string {
 	hub, _ := h.base()
 	if hub == "" {
@@ -343,6 +344,10 @@ func (h *Hub) webURL(fragment string) string {
 		return hub
 	}
 	u.Path = "/"
-	u.Fragment = strings.TrimPrefix(fragment, "#")
-	return u.String()
+	u.Fragment = ""
+	frag := strings.TrimPrefix(fragment, "#")
+	if frag == "" {
+		return u.String()
+	}
+	return u.String() + "#" + frag
 }

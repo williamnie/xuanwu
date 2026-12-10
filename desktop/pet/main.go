@@ -11,6 +11,8 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,10 +52,16 @@ type petApp struct {
 	mu       sync.Mutex
 	cancel   context.CancelFunc
 	conn     ConnState
-	quiet    bool
-	streamOn bool
-	layout   Layout
-	pet      mygo.Point // 宠物左上角的屏幕坐标
+	quiet      bool
+	streamOn   bool
+	layout     Layout
+	pet        mygo.Point // 宠物左上角的屏幕坐标
+	skin       string
+	skinItems  map[string]*mygo.MenuItem
+	roam       bool
+	roamPaused bool
+	walk       WalkState
+	roamItem   *mygo.MenuItem
 }
 
 var app = &petApp{hub: newHub()}
@@ -73,14 +81,17 @@ func (Pet) Meta(ctx context.Context) (string, error) {
 	return string(data), err
 }
 
-// Decide 对卡片做决定：approve / reject（带 reason）/ snooze / request_changes（带 instruction）。
-func (Pet) Decide(ctx context.Context, cardID, decision, updatedAt, reason, instruction string) error {
+// Decide 对卡片做决定：approve（可带 choiceID）/ reject（可带 reason）/ snooze / request_changes（带 instruction）。
+func (Pet) Decide(ctx context.Context, cardID, decision, updatedAt, reason, instruction, choiceID string) error {
 	body := map[string]string{"decision": decision, "expected_updated_at": updatedAt}
 	if reason != "" {
 		body["reason"] = reason
 	}
 	if instruction != "" {
 		body["instruction"] = instruction
+	}
+	if choiceID != "" {
+		body["choice_id"] = choiceID
 	}
 	_, err := app.hub.call(ctx, http.MethodPost, "/api/app/cards/"+url.PathEscape(cardID)+"/decision", body)
 	return err
@@ -115,6 +126,21 @@ func (Pet) SetRegions(rects []mygo.Rectangle) { app.win.SetInputRegion(rects) }
 // OpenWeb 在浏览器里打开网页端（例如看卡片详情）。
 func (Pet) OpenWeb(fragment string) error { return mygo.Shell.OpenExternal(app.hub.webURL(fragment)) }
 
+// HostName 返回本机主机名，用于判断外部 Codex 会话是否就在本机上。
+func (Pet) HostName() string {
+	host, _ := os.Hostname()
+	return strings.TrimSpace(host)
+}
+
+// OpenCodexSession 用 codex:// 协议直接在本机 Codex App 中打开指定会话。
+func (Pet) OpenCodexSession(threadID string) error {
+	id := strings.TrimSpace(threadID)
+	if id == "" {
+		return errors.New("缺少 Codex 会话 ID")
+	}
+	return mygo.Shell.OpenExternal("codex://threads/" + url.PathEscape(id))
+}
+
 func main() {
 	log.SetPrefix("[xuanwu-pet] ")
 	mygo.Bind(Pet{})
@@ -141,6 +167,7 @@ func start() {
 		Frameless:         true,
 		Transparent:       true,
 		AlwaysOnTop:       true,
+		Panel:             true,
 		SkipTaskbar:       true,
 		DisableResize:     true,
 		DisableMaximize:   true,
@@ -159,11 +186,13 @@ func start() {
 		e.PreventDefault()
 		app.win.Hide()
 	})
+	app.roam = loadRoamEnabled()
 	setupTray()
 	if err := mygo.GlobalShortcut.Register("CmdOrCtrl+Alt+Space", summon); err != nil {
 		log.Printf("快捷键注册失败：%v", err)
 	}
 	go connectLoop()
+	go roamLoop()
 }
 
 // summon 快捷键：显示宠物并聚焦输入框；已经在前面就藏起来。
@@ -270,6 +299,18 @@ func waitUntilActive() {
 }
 
 func setupTray() {
+	roamItem := &mygo.MenuItem{
+		Label:   "自由巡游（满屏幕跑）",
+		Type:    mygo.MenuItemCheckbox,
+		Checked: Pet{}.IsRoaming(),
+		Click: func(item *mygo.MenuItem, _ *mygo.Window) {
+			Pet{}.SetRoaming(item.Checked)
+		},
+	}
+	app.mu.Lock()
+	app.roamItem = roamItem
+	app.mu.Unlock()
+
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "显示 / 隐藏", Accelerator: "CmdOrCtrl+Alt+Space", Click: func(*mygo.MenuItem, *mygo.Window) {
 			if app.win.IsVisible() {
@@ -278,6 +319,8 @@ func setupTray() {
 				app.win.Show()
 			}
 		}},
+		{Label: "选择桌宠", Submenu: buildSkinSubmenu()},
+		roamItem,
 		{Label: "暂停打扰（只显示角标）", Type: mygo.MenuItemCheckbox, Click: func(item *mygo.MenuItem, _ *mygo.Window) {
 			app.mu.Lock()
 			app.quiet = item.Checked
