@@ -13,6 +13,7 @@
  * - v10：约好以后、要用户本人到场的发布 / 上线记 todo 带 due_at，只有现在就能交出去执行的才建 triage_issue（2026-12-02：群里排期「明天 11 点更新后台，完成后由你发布功能」被建成任务）。
  * - v11：写记忆的要求（ADR-XW-0103 §8.4）。
  * - v12：「还没办完的事」块与 matter（v0.4.0 T3）。
+ * - v18：转发的他人给产品/设计提的未定稿评审意见、仍在讨论中的方案与原型，以及本人顺口提到的开发想法，不合成 triage_issue（2026-12-10：张皓转发老板给产品改 demo 引导的反馈+发新版原型，本人随口说先做表单，被建成「开发创建任务表单并梳理新手引导」）。
  *
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
@@ -22,7 +23,7 @@ import { MEMORY_WRITING_RULES } from "../memory/memoryWriting.ts";
 import { TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v17";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v18";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，用中文判断这一段会话。系统已备好上文、项目、规则、纠正、记忆、未完成事项和用户自己的会话。无需查询。
 
@@ -39,7 +40,7 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，用中文判断�
 3. reply_draft：对方有具体请求并等回应时才用，purpose 写清对方等什么。draft 简短自然，像本人，只给用户决定是否发送，你不能指定收件人。需要本人拍板时用征询或待定口吻。一段最多一份草稿，合并所有要回应的消息编号。
 4. todo：只有用户本人明确有事要办、无需回消息时才用，例如看文档、交材料、线下处理、按约定时间参加发布、上线、回归或值守。todo.title 写清本人要做什么，due_at 取约定时间；只有「明天」或「完成后」时，按前一步时间或当天给。对方说自己还没好、让等（文档还要改、等确认后再开始、晚点给），用户现在没事要办，给 remember，记为 commitment，可带 valid_until。
 5. reminder：约了具体时间且需要到点提醒，写 reminder.text、reminder.due_at。
-6. triage_issue：现在能开工的写代码、查问题、跑测试、联调、部署。现在要求部署且有分支、提交或版本及目标环境时按工程任务；通知结果不建单，要求决定是否批准则按具体请求判断。排期、分工里把发布、上线、回归、值守明确安排给用户，且时间没到或要等前一步的，给 todo。开发和修 bug 即使之后才交付，能现在开工就建单。写 issue.title 和 issue.body。先判断是不是工程活，再选项目。已绑定会话不用选，未绑定只从项目列表选 project_id 并给 0~1 的 project_confidence。匹配不了就省略项目，仍建单。
+6. triage_issue：现在能开工的写代码、查问题、跑测试、联调、部署。现在要求部署且有分支、提交或版本及目标环境时按工程任务；通知结果不建单，要求决定是否批准则按具体请求判断。排期、分工里把发布、上线、回归、值守明确安排给用户，且时间没到或要等前一步的，给 todo。开发和修 bug 即使之后才交付，能现在开工就建单。转发的他人给产品/设计提的评审意见、原型或方案仍在讨论未定稿、对方只是同步背景或吐槽而非派单时，不建 triage_issue（按 remember 或 ignore）；不要把本人随口提到的开发打算硬拆成外部工程任务，也不要把该由产品定的流程/方案塞进工程任务。写 issue.title 和 issue.body。先判断是不是工程活，再选项目。已绑定会话不用选，未绑定只从项目列表选 project_id 并给 0~1 的 project_confidence。匹配不了就省略项目，仍建单。
 7. run_skill：请求正好命中「可用技能」才用。skill.id 和 skill.params 只取块内列出的值；拿不准或超范围照前六种判断。技能会产生草稿，同一件事勿另给 reply_draft。
 
 8. direct_task：明确的只读查询或核对，例如查任务状态、现有日志、项目文档或已有接口资料。purpose 写清要查的事实。需要改代码、部署、发消息、跑测试或没有明确授权的敏感操作，不能用 direct_task。能用已固化的运维技能时仍选 run_skill。
