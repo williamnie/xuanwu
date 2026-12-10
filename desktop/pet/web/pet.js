@@ -41,6 +41,9 @@ const state = {
 
   cursor: null,          // 当前聚焦的待定卡片 id
   switchOpenFor: null,   // 哪个待定卡展开了「换个会话」
+  sessions: new Map(),   // 会话卡对应的会话详情（原文、能否直接续聊）：id → { key, loading, data, error }
+  rawOpenFor: null,      // 哪张会话卡展开了原文
+  askXuanwuFor: null,    // 哪张会话卡改成「问玄武」（默认直接回原会话）
   dismissed: new Set(),  // 手动收起过的卡片（id@updated_at）
 
   // 仅限本次会话里主动触发的回复 / 通知，不回显启动前的陈旧聊天
@@ -64,6 +67,8 @@ const rejectNeedsReason = (card) => !isSkill(card) && !card.review_kind && (
   || card.id.startsWith("todo:")
   || card.id.startsWith("work:")
 );
+const sessionIdOf = (card) => (card?.subject_ref?.type === "agent_session" ? String(card.subject_ref.id || "") : "");
+const agentOf = (card) => sessionIdOf(card).split(":")[0] || "会话";
 const isSwitchChoice = (c) => typeof c?.id === "string" && c.id.startsWith("continue:");
 const dismissKey = (card) => card.id + "@" + card.updated_at;
 
@@ -274,9 +279,11 @@ function render() {
   // 输入框提示贴合当前语境
   const input = $("i-text");
   if (mode === "card" && pending) {
-    input.placeholder = pending.intent === "reply"
-      ? "改草稿，或说「好」直接发…"
-      : "直接回一句，或点上面选项…";
+    input.placeholder = directReplyTarget(pending)
+      ? `直接回 ${agentOf(pending)}，它接着干…`
+      : pending.intent === "reply"
+        ? "改草稿，或说「好」直接发…"
+        : sessionIdOf(pending) ? `跟${state.name}说这件事…` : "直接回一句，或点上面选项…";
   } else {
     input.placeholder = `跟${state.name}说点什么…`;
   }
@@ -441,6 +448,24 @@ function renderBubble(mode, { pending, cards, activeReply }) {
     }
   }
 
+  const session = sessionIdOf(pending) ? sessionInfo(pending) : null;
+  if (session) {
+    const raw = lastAgentText(session);
+    if (raw && state.rawOpenFor === pending.id) {
+      const box = document.createElement("div");
+      box.className = "b-body b-raw";
+      box.innerHTML = markdown(raw);
+      nodes.push(box);
+    }
+    const cont = session.data?.continuation;
+    if (cont?.can_reply === false) {
+      const note = document.createElement("div");
+      note.className = "b-meta";
+      note.textContent = `没法直接回${agentOf(pending)}：${cont.reason || "中心没说原因"}。下面说的话交给${state.name}。`;
+      nodes.push(note);
+    }
+  }
+
   const metaParts = [
     ...(pending.evidence || []).filter((e) => e?.text).map((e) => `${e.label ? e.label + "：" : ""}${e.text}`),
     ...(pending.facts || []).filter((f) => f.key !== "you_replied" && f.value).map((f) => `${f.label}：${f.value}`),
@@ -534,6 +559,20 @@ function renderBubble(mode, { pending, cards, activeReply }) {
         const label = action.label || "知道了";
         const btn = makeChip(label);
         btn.onclick = () => decideCard(pending, action.decision, { okTitle: label });
+        chips.append(btn);
+      }
+    }
+    if (session) {
+      if (lastAgentText(session)) {
+        const open = state.rawOpenFor === pending.id;
+        const btn = makeChip(open ? "收起原文" : "看原文");
+        btn.onclick = () => { state.rawOpenFor = open ? null : pending.id; render(); };
+        chips.append(btn);
+      }
+      if (session.data?.continuation?.can_reply !== false) {
+        const asking = state.askXuanwuFor === pending.id;
+        const btn = makeChip(asking ? `改回直接回 ${agentOf(pending)}` : `改问${state.name}`);
+        btn.onclick = () => { state.askXuanwuFor = asking ? null : pending.id; render(); setTimeout(() => $("i-text").focus(), 20); };
         chips.append(btn);
       }
     }
@@ -686,6 +725,72 @@ async function decideCard(card, decision, { reason = "", instruction = "", choic
   }
 }
 
+// ---------- 你自己开的会话：直接续聊，不经过玄武 ----------
+// 会话卡对应的会话详情；卡片更新（updated_at 变了）就重新取一次。
+function sessionInfo(card) {
+  const id = sessionIdOf(card);
+  if (!id) return null;
+  const key = card.updated_at || "";
+  const cur = state.sessions.get(id);
+  if (cur && cur.key === key) return cur;
+  const entry = { key, loading: true, data: cur?.data || null, error: "" };
+  state.sessions.set(id, entry);
+  go.call("Session", id).then((raw) => {
+    entry.data = JSON.parse(raw);
+  }).catch((err) => {
+    entry.error = errorText(err);
+  }).finally(() => {
+    entry.loading = false;
+    if (state.sessions.get(id) === entry) render();
+  });
+  return entry;
+}
+
+// 输入框这句话是不是直接回原会话：会话卡、能续聊（还没取到也先试，中心会说明原因）、没改成问玄武。
+function directReplyTarget(card) {
+  const id = sessionIdOf(card);
+  if (!id || state.askXuanwuFor === card.id) return "";
+  const info = state.sessions.get(id);
+  if (info?.data?.continuation && info.data.continuation.can_reply === false) return "";
+  return id;
+}
+
+function lastAgentText(info) {
+  const turns = Array.isArray(info?.data?.turns) ? info.data.turns : [];
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const text = String(turns[i]?.assistant || "").trim();
+    if (text) return text;
+  }
+  return "";
+}
+
+const newMessageId = () => "pet-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+async function replySession(card, sessionId, text) {
+  const input = $("i-text");
+  state.busy = true;
+  state.error = "";
+  input.value = "";
+  render();
+  try {
+    const msg = JSON.parse(await go.call("ReplySession", sessionId, text, newMessageId()));
+    if (msg?.status === "failed") throw new Error(msg.reason || "会话没接住这句话");
+    state.dismissed.add(dismissKey(card));
+    state.cursor = null;
+    state.rawOpenFor = null;
+    state.dockOpen = false;
+    nod();
+    const queued = msg?.status === "sending" && msg.reason;
+    flashNotice(queued ? `排上了 · ${agentOf(card)}` : `已交给 ${agentOf(card)}，它接着干`, queued ? msg.reason : card.headline, { ok: true, ms: 4000 });
+  } catch (err) {
+    input.value = text;
+    state.error = "没发进会话：" + errorText(err);
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
 function step(delta) {
   const cards = pendingCards();
   if (!cards.length) return;
@@ -727,6 +832,12 @@ $("input-pill").onsubmit = async (e) => {
   const text = input.value.trim();
   if (!text || state.busy) return;
   const card = visiblePendingCard();
+
+  const sessionTarget = card ? directReplyTarget(card) : "";
+  if (sessionTarget) {
+    await replySession(card, sessionTarget, text);
+    return;
+  }
 
   if (card && APPROVE_WORDS.test(text) && card.primary?.decision === "approve") {
     const choiceId = Array.isArray(card.choices) && card.choices.length
@@ -958,6 +1069,8 @@ function demoBackend() {
       if (method === "Skin") return SKINS[1].id;
       if (method === "IsRoaming") return true;
       if (method === "SetRoaming") return !!args[0];
+      if (method === "Session") return JSON.stringify({ id: args[0], agent: "claude", turns: [{ seq: "1", user: "检查下续聊", assistant: "找到原因了：节点只允许玄武仓库这一个目录。\n\n**修法**\n- 把 jiraCalendar 加进 roots\n- 重启 xuanwu-node\n\n要我加吗？", at: iso(1) }], continuation: { can_reply: true, delivery: "resume" }, messages: [] });
+      if (method === "ReplySession") return JSON.stringify({ message_id: args[2], status: "running" });
       if (method === "Say") {
         const id = "m:" + Date.now();
         listeners.hub?.(JSON.stringify({ type: "feed.upsert", item: { type: "message", id: id + ":0", role: "user", text: args[0], at: iso(0) } }));

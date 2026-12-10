@@ -106,6 +106,19 @@ func (Pet) Say(ctx context.Context, text, cardID, updatedAt string) error {
 	return app.hub.say(ctx, body)
 }
 
+// Session 读一个你自己开的 codex / claude 会话（原文、能不能直接续聊），原样 JSON。
+func (Pet) Session(ctx context.Context, sessionID string) (string, error) {
+	data, err := app.hub.call(ctx, http.MethodGet, "/api/app/agent-sessions/"+url.PathEscape(sessionID), nil)
+	return string(data), err
+}
+
+// ReplySession 直接回那个会话，让它接着干；不经过玄武（和手机 App 会话页同一个接口）。
+func (Pet) ReplySession(ctx context.Context, sessionID, text, clientMessageID string) (string, error) {
+	body := map[string]string{"text": text, "client_message_id": clientMessageID}
+	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/agent-sessions/"+url.PathEscape(sessionID)+"/messages", body)
+	return string(data), err
+}
+
 // Connection 页面加载时取一次当前连接状态。
 func (Pet) Connection() ConnState {
 	app.mu.Lock()
