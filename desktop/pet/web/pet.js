@@ -28,6 +28,7 @@ const state = {
   roaming: true,
   hovering: false,
   roamPausedSent: null,
+  approaching: false,
   items: new Map(),
   status: { waiting: 0, running: 0 },
   conn: { state: "connecting", message: "" },
@@ -51,9 +52,11 @@ const state = {
   waitingReply: false,
   activeReplyId: null,   // 本次新收到的玄武回复 id
   notice: null,          // 临时提示（办完了 / 已执行）
-  error: "",
+  errors: new Map(),
   booted: false,
   busy: false,
+  attachments: [],
+  attachmentMessage: "",
 };
 
 let noticeTimer = 0;
@@ -122,11 +125,7 @@ function applySkin(id, { bounce = false } = {}) {
   const skin = SKINS.find((s) => s.id === id) || SKINS[0];
   state.skin = skin.id;
   $("pet").dataset.skin = skin.id;
-  const img = $("pet-img");
-  if (img && img.getAttribute("src") !== skin.src) {
-    img.src = skin.src;
-    img.alt = skin.name;
-  }
+  updatePose();
   renderSkinPop();
   if (bounce) nod();
 }
@@ -181,7 +180,7 @@ function renderSkinPop() {
     b.onmouseenter = () => { state.previewSkin = s.id; updatePreviewCard(); };
     b.onclick = async () => {
       applySkin(s.id, { bounce: true });
-      try { await go.call("SetSkin", s.id); } catch {}
+      await panelAction("skin", "切换形象失败", () => go.call("SetSkin", s.id));
     };
     return b;
   }));
@@ -190,9 +189,63 @@ function renderSkinPop() {
   updatePreviewCard();
 }
 
+function updatePose() {
+  const pet = $("pet");
+  const skin = SKINS.find(s => s.id === state.skin) || SKINS[0];
+  const working = (state.status.running || 0) > 0 || state.waitingReply;
+  const resting = !working && !state.approaching && !pet.classList.contains("walking")
+    && !state.dockOpen && !state.hovering && $("bubble").classList.contains("hidden");
+  pet.dataset.pose = resting ? "rest" : working ? "work" : "awake";
+  // 道具只随真实任务状态出现；走路和免打扰时给宠物本体留出空间。
+  let activity = "";
+  if (state.conn.state === "online" && !state.quiet && !state.approaching && !pet.classList.contains("walking")) {
+    const mode = $("bubble").dataset.mode;
+    if (mode === "card") activity = "decision";
+    else if (mode === "notice" && state.notice?.completed) activity = "finished";
+    else if (state.status.running >= 3) activity = "rush";
+    else if (working) activity = "reading";
+  }
+  pet.dataset.activity = activity;
+  const hasRest = skin.id.startsWith("turtle-") || skin.id === "terminal-bot";
+  const src = resting && hasRest ? skin.src.replace(".png", "-rest.png") : skin.src;
+  const img = $("pet-img");
+  if (img.getAttribute("src") !== src) img.src = src;
+  img.alt = skin.name;
+}
+
+function canApproach() {
+  return !demo && !state.quiet && !state.dockOpen && !state.skinOpen && !drag && !state.hovering
+    && state.conn.state === "online";
+}
+
+async function approachForMessage() {
+  if (state.approaching || !canApproach() || !$("bubble").classList.contains("hidden")) return;
+  state.approaching = true;
+  const pet = $("pet");
+  try {
+    state.roamPausedSent = true;
+    await go.call("SetRoamPaused", true);
+    const start = performance.now();
+    while (canApproach() && performance.now() - start < 4800) {
+      const secondsLeft = 2.8 - (performance.now() - start) / 1000;
+      const step = await go.call("StepTowardCursor", secondsLeft);
+      if (step.arrived) break;
+      pet.classList.add("approaching");
+      pet.classList.toggle("approach-left", step.left);
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+  } catch {
+    // 桌面环境无法定位鼠标时，仍在原处显示消息。
+  } finally {
+    state.approaching = false;
+    pet.classList.remove("approaching", "approach-left");
+    render();
+  }
+}
+
 function syncRoamPause() {
   const bubbleVisible = !$("bubble").classList.contains("hidden");
-  const paused = state.dockOpen || bubbleVisible || state.skinOpen || !!drag || state.hovering;
+  const paused = state.approaching || state.dockOpen || bubbleVisible || !$("error-bar").classList.contains("hidden") || state.skinOpen || !!drag || state.hovering;
   if (state.roamPausedSent === paused) return;
   state.roamPausedSent = paused;
   go.call("SetRoamPaused", paused).catch(() => {});
@@ -253,11 +306,13 @@ function render() {
   else if (activeReply?.type === "message" && activeReply.text) mode = "reply";
   else if (state.notice) mode = "notice";
   else if (pending) mode = "card";
-  else if (state.error) mode = "error";
 
+  if (state.approaching && canApproach()) mode = "none";
   const bubble = $("bubble");
+  bubble.dataset.mode = mode;
   bubble.classList.toggle("hidden", mode === "none");
   if (mode !== "none") renderBubble(mode, { pending, cards, activeReply });
+  renderErrorBar(cards);
 
   // 有待定卡冒泡或刚展开对话时，输入胶囊同步就绪（不需要再多点一次编辑按钮）
   const showDock = state.dockOpen || mode === "card" || mode === "thinking" || mode === "reply" || mode === "history";
@@ -278,7 +333,8 @@ function render() {
 
   // 输入框提示贴合当前语境
   const input = $("i-text");
-  if (mode === "card" && pending) {
+  if (state.attachments.length) input.placeholder = "让玄武怎么处理附件？";
+  else if (mode === "card" && pending) {
     input.placeholder = directReplyTarget(pending)
       ? `直接回 ${agentOf(pending)}，它接着干…`
       : pending.intent === "reply"
@@ -287,8 +343,10 @@ function render() {
   } else {
     input.placeholder = `跟${state.name}说点什么…`;
   }
-  $("i-send").disabled = state.busy || !input.value.trim();
+  $("i-send").disabled = state.busy || (!input.value.trim() && !state.attachments.length);
+  renderAttachments();
 
+  updatePose();
   renderSkinPop();
   syncRoamPause();
   queueRegions();
@@ -394,18 +452,6 @@ function renderBubble(mode, { pending, cards, activeReply }) {
     return;
   }
 
-  if (mode === "error") {
-    nodes.push(makeTopBar("err", "没发出去", "", {
-      onClose: () => { state.error = ""; render(); },
-    }));
-    const err = document.createElement("div");
-    err.className = "b-err";
-    err.textContent = state.error;
-    nodes.push(err);
-    el.replaceChildren(...nodes);
-    return;
-  }
-
   // mode === "card"：待你拍板的事（一键快捷回复）
   const idx = cards.findIndex((c) => c.id === pending.id);
   nodes.push(makeTopBar("ask", pending.label || "要你定", pending.source || "", {
@@ -477,13 +523,6 @@ function renderBubble(mode, { pending, cards, activeReply }) {
     nodes.push(meta);
   }
 
-  if (state.error) {
-    const err = document.createElement("div");
-    err.className = "b-err";
-    err.textContent = state.error;
-    nodes.push(err);
-  }
-
   const chips = document.createElement("div");
   chips.className = "chips";
   const choices = Array.isArray(pending.choices) ? pending.choices : [];
@@ -521,16 +560,17 @@ function renderBubble(mode, { pending, cards, activeReply }) {
     const localCodexId = localCodexThreadId(pending);
     if (localCodexId) {
       const btn = makeChip("在 Codex 中打开", { primary: true });
-      btn.onclick = () => go.call("OpenCodexSession", localCodexId).catch(() => go.call("OpenWeb", webFragment(pending)).catch(() => {}));
+      btn.onclick = () => panelAction("open", "打开会话失败", () =>
+        go.call("OpenCodexSession", localCodexId).catch(() => go.call("OpenWeb", webFragment(pending))));
       chips.append(btn);
       if (pending.primary_navigation) {
         const webBtn = makeChip("网页看");
-        webBtn.onclick = () => go.call("OpenWeb", webFragment(pending)).catch(() => {});
+        webBtn.onclick = () => openWeb(pending);
         chips.append(webBtn);
       }
     } else if (pending.primary_navigation) {
       const btn = makeChip(pending.primary_navigation.label || "进去看看", { primary: true });
-      btn.onclick = () => go.call("OpenWeb", webFragment(pending)).catch(() => {});
+      btn.onclick = () => openWeb(pending);
       chips.append(btn);
     }
     if (pending.primary) {
@@ -579,6 +619,12 @@ function renderBubble(mode, { pending, cards, activeReply }) {
     if (chips.childElementCount) nodes.push(chips);
   }
 
+  if (chips.childElementCount) {
+    const hint = document.createElement("div");
+    hint.className = "b-meta";
+    hint.textContent = "也可在下方直接回复";
+    nodes.push(hint);
+  }
   el.replaceChildren(...nodes);
 }
 
@@ -635,9 +681,9 @@ function makeChip(label, { primary = false, detail = "" } = {}) {
   return btn;
 }
 
-function flashNotice(title, body = "", { ok = true, ms = 5000 } = {}) {
+function flashNotice(title, body = "", { ok = true, ms = 5000, completed = false } = {}) {
   clearTimeout(noticeTimer);
-  state.notice = { title, body, ok };
+  state.notice = { title, body, ok, completed };
   render();
   noticeTimer = setTimeout(() => {
     state.notice = null;
@@ -659,8 +705,9 @@ async function loadFeed() {
     const page = JSON.parse(await go.call("Feed"));
     state.items = new Map(page.items.map((it) => [it.id, it]));
     state.status = page.status || state.status;
+    state.errors.delete("feed");
   } catch (err) {
-    state.conn = { state: "error", message: errorText(err) };
+    reportError("feed", "加载待办失败", err, true);
   }
   render();
 }
@@ -682,6 +729,7 @@ function onHubEvent(raw) {
     const nextText = item.text || "";
     // 只有真正新到达或正在流式更新的回复才展示，不把历史旧消息顶出来
     if (nextText && nextText !== prevText && (state.waitingReply || state.activeReplyId === item.id || !before)) {
+      if (!before || !prevText) void approachForMessage();
       state.waitingReply = false;
       state.activeReplyId = item.id;
       state.notice = null;
@@ -689,36 +737,93 @@ function onHubEvent(raw) {
       return;
     }
   } else if (state.booted && item.type === "card" && item.card.kind === "delivered" && (!before || before.card?.kind !== "delivered")) {
+    if (state.quiet) { render(); return; }
+    void approachForMessage();
     nod();
     const facts = (item.card.facts || []).map((f) => f.value);
-    flashNotice("办完了 · " + (item.card.headline || ""), [item.card.body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000 });
+    flashNotice("办完了 · " + (item.card.headline || ""), [item.card.body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000, completed: true });
     return;
   } else if (state.booted && !before && item.type === "brief") {
+    if (state.quiet) { render(); return; }
+    void approachForMessage();
     flashNotice(item.title || "简报", item.summary || "", { ok: true, ms: 10000 });
     return;
   }
 
+  if (state.booted && item.type === "card" && bubbleWorthy(item.card) && (!before?.card || !bubbleWorthy(before.card))) void approachForMessage();
   render();
 }
 
 const errorText = (err) => (err && (err.message || String(err))) || "出错了";
+
+// 同类错误保留最新原因；后台重连重复报错时，尊重用户已关闭的提示。
+function reportError(key, label, err, background = false) {
+  const detail = errorText(err);
+  if (background && state.errors.get(key)?.detail === detail) return;
+  let reason = detail;
+  if (/^(连不上玄武中心|还没连上玄武中心)/.test(detail)) reason = "连不上玄武中心";
+  else if (detail === "中心返回 HTTP 403") reason = "没有操作权限";
+  state.errors.delete(key);
+  state.errors.set(key, { detail, message: label ? label + "：" + reason : reason });
+}
+
+function renderErrorBar(cards) {
+  const bar = $("error-bar");
+  const text = $("error-text");
+  // 待定事项也可能在手机或网页上办完，同时收起它的旧错误。
+  for (const key of state.errors.keys()) {
+    if (key.startsWith("card:") && !cards.some(card => card.id === key.slice(5))) state.errors.delete(key);
+    if (key.startsWith("session:") && !cards.some(card => sessionIdOf(card) === key.slice(8))) state.errors.delete(key);
+  }
+  const current = [...state.errors.values()].reverse().find(error => !error.dismissed);
+  bar.classList.toggle("hidden", !current);
+  if (!current) return;
+  if (text.textContent !== current.message) text.textContent = current.message;
+  text.title = current.detail;
+  $("error-close").onclick = () => {
+    current.dismissed = true;
+    render();
+  };
+}
+
+async function panelAction(key, label, act) {
+  try {
+    await act();
+    state.errors.delete(key);
+  } catch (err) {
+    reportError(key, label, err);
+  }
+  render();
+}
+
+function openWeb(card) {
+  return panelAction("open", "打开网页失败", () => go.call("OpenWeb", webFragment(card)));
+}
+
+function updateConnection(c) {
+  state.conn = c;
+  if (c.state === "error") reportError("connection", "", c.message || "连不上玄武中心", true);
+  else if (c.state === "online") state.errors.delete("connection");
+}
 
 // ---------- 交互动作 ----------
 const APPROVE_WORDS = /^(好|好的|好啊|行|可以|ok|okay|嗯|同意|去吧|干吧|发吧|就这样)[。.!！~～]*$/i;
 
 async function decideCard(card, decision, { reason = "", instruction = "", choiceId = "", okTitle = "已处理" } = {}) {
   state.busy = true;
-  state.error = "";
   render();
   try {
     await go.call("Decide", card.id, decision, card.updated_at, reason, instruction, choiceId);
+    state.errors.delete("card:" + card.id);
     state.dismissed.add(dismissKey(card));
     state.switchOpenFor = null;
     state.cursor = null;
     nod();
     flashNotice(okTitle, card.headline, { ok: true, ms: 3000 });
+    return true;
   } catch (err) {
-    state.error = errorText(err);
+    reportError("card:" + card.id, "处理失败", err);
+    return false;
   } finally {
     state.busy = false;
     render();
@@ -733,12 +838,13 @@ function sessionInfo(card) {
   const key = card.updated_at || "";
   const cur = state.sessions.get(id);
   if (cur && cur.key === key) return cur;
-  const entry = { key, loading: true, data: cur?.data || null, error: "" };
+  const entry = { key, loading: true, data: cur?.data || null };
   state.sessions.set(id, entry);
   go.call("Session", id).then((raw) => {
     entry.data = JSON.parse(raw);
+    if (state.sessions.get(id) === entry) state.errors.delete("session:" + id);
   }).catch((err) => {
-    entry.error = errorText(err);
+    if (state.sessions.get(id) === entry) reportError("session:" + id, "加载会话失败", err, true);
   }).finally(() => {
     entry.loading = false;
     if (state.sessions.get(id) === entry) render();
@@ -769,12 +875,12 @@ const newMessageId = () => "pet-" + Array.from(crypto.getRandomValues(new Uint8A
 async function replySession(card, sessionId, text) {
   const input = $("i-text");
   state.busy = true;
-  state.error = "";
-  input.value = "";
   render();
   try {
     const msg = JSON.parse(await go.call("ReplySession", sessionId, text, newMessageId()));
     if (msg?.status === "failed") throw new Error(msg.reason || "会话没接住这句话");
+    if (input.value.trim() === text) input.value = "";
+    state.errors.delete("card:" + card.id);
     state.dismissed.add(dismissKey(card));
     state.cursor = null;
     state.rawOpenFor = null;
@@ -783,8 +889,7 @@ async function replySession(card, sessionId, text) {
     const queued = msg?.status === "sending" && msg.reason;
     flashNotice(queued ? `排上了 · ${agentOf(card)}` : `已交给 ${agentOf(card)}，它接着干`, queued ? msg.reason : card.headline, { ok: true, ms: 4000 });
   } catch (err) {
-    input.value = text;
-    state.error = "没发进会话：" + errorText(err);
+    reportError("card:" + card.id, "没发进会话", err);
   } finally {
     state.busy = false;
     render();
@@ -799,7 +904,6 @@ function step(delta) {
   state.dismissed.delete(dismissKey(next));
   state.cursor = next.id;
   state.switchOpenFor = null;
-  state.error = "";
   render();
 }
 
@@ -818,20 +922,88 @@ function collapseAll() {
   state.activeReplyId = null;
   state.waitingReply = false;
   state.notice = null;
-  state.error = "";
   render();
 }
 
 $("i-text").addEventListener("input", () => {
-  $("i-send").disabled = state.busy || !$("i-text").value.trim();
+  $("i-send").disabled = state.busy || (!$("i-text").value.trim() && !state.attachments.length);
 });
+
+const imageFile = /\.(png|jpe?g|gif|webp)$/i;
+const textFile = /\.(txt|md|markdown|csv|tsv|log|json|jsonl|ya?ml|toml|ini|xml|html?|css|scss|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|kts|swift|dart|c|h|cc|cpp|hpp|sh|bash|zsh|sql|graphql|proto|gradle|properties|conf|cfg)$/i;
+
+function renderAttachments() {
+  const box = $("attachments");
+  box.replaceChildren();
+  box.classList.toggle("hidden", !state.attachments.length && !state.attachmentMessage);
+  for (const entry of state.attachments) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = entry.file.name + " ×";
+    button.title = "移除 " + entry.file.name;
+    button.disabled = state.busy;
+    button.onclick = () => {
+      state.attachments = state.attachments.filter(e => e !== entry);
+      state.attachmentMessage = "";
+      render();
+    };
+    box.append(button);
+  }
+  if (state.attachmentMessage) box.append(document.createTextNode(state.attachmentMessage));
+}
+
+document.addEventListener("dragover", e => {
+  if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+});
+document.addEventListener("drop", e => {
+  if (!e.dataTransfer.files.length) return;
+  e.preventDefault();
+  if (state.busy) return;
+  state.dockOpen = true;
+  const rejected = [];
+  let total = state.attachments.reduce((n, a) => n + (textFile.test(a.file.name) ? a.file.size : 0), 0);
+  for (const file of e.dataTransfer.files) {
+    const image = imageFile.test(file.name);
+    let error = "";
+    if (!image && !textFile.test(file.name)) error = "暂不支持这种文件";
+    else if (!file.size) error = "文件为空";
+    else if (state.attachments.length >= 10) error = "每条消息最多 10 个附件";
+    else if (file.size > (image ? 10 * 1024 * 1024 : 100 * 1024)) error = image ? "图片上限 10 MiB" : "文本上限 100 KiB";
+    else if (!image && total + file.size > 400 * 1024) error = "文本合计上限 400 KiB";
+    if (error) { rejected.push(file.name + "：" + error); continue; }
+    if (!image) total += file.size;
+    state.attachments.push({file, id: ""});
+  }
+  if (rejected.length) reportError("drop", "", rejected.join("；"));
+  else state.errors.delete("drop");
+  render();
+  $("i-text").focus();
+});
+
+async function uploadDraft(entry) {
+  if (entry.id) return entry.id;
+  const source = window.mygo.source();
+  const uploaded = go.call("UploadAttachment", entry.file.name, entry.file.size, source);
+  // 上传端可能先返回错误，同时观察读文件和中心响应。
+  const send = async () => {
+    try {
+      for (let offset = 0; offset < entry.file.size; offset += 32768) {
+        const bytes = new Uint8Array(await entry.file.slice(offset, offset + 32768).arrayBuffer());
+        await source.send(btoa(String.fromCharCode(...bytes)));
+      }
+    } finally { source.close(); }
+  };
+  [entry.id] = await Promise.all([uploaded, send()]);
+  return entry.id;
+}
 
 $("input-pill").onsubmit = async (e) => {
   e.preventDefault();
   const input = $("i-text");
   const text = input.value.trim();
-  if (!text || state.busy) return;
-  const card = visiblePendingCard();
+  const attached = state.attachments.length > 0;
+  if ((!text && !attached) || state.busy) return;
+  const card = attached ? null : visiblePendingCard();
 
   const sessionTarget = card ? directReplyTarget(card) : "";
   if (sessionTarget) {
@@ -843,17 +1015,22 @@ $("input-pill").onsubmit = async (e) => {
     const choiceId = Array.isArray(card.choices) && card.choices.length
       ? (card.default_choice || card.choices[0].id)
       : "";
-    input.value = "";
-    await decideCard(card, "approve", { choiceId, okTitle: "好，交给我了" });
+    if (await decideCard(card, "approve", { choiceId, okTitle: "好，交给我了" }) && input.value.trim() === text) {
+      input.value = "";
+      render();
+    }
     return;
   }
   if (card && (card.intent === "reply" || isSkill(card)) && (card.secondary || []).some((a) => a.decision === "request_changes")) {
-    input.value = "";
-    await decideCard(card, "request_changes", { instruction: text, okTitle: "我照这个改一下" });
+    if (await decideCard(card, "request_changes", { instruction: text, okTitle: "我照这个改一下" }) && input.value.trim() === text) {
+      input.value = "";
+      render();
+    }
     return;
   }
 
-  input.value = "";
+  state.busy = true;
+  if (attached) { state.attachmentMessage = "正在发送附件…"; input.disabled = true; }
   state.lastPrompt = text;
   state.waitingReply = true;
   state.activeReplyId = null;
@@ -861,16 +1038,24 @@ $("input-pill").onsubmit = async (e) => {
   state.toolsOpen = false;
   state.skinOpen = false;
   state.notice = null;
-  state.error = "";
   state.dockOpen = true;
   render();
 
   try {
-    await go.call("Say", text, card ? card.id : "", card ? card.updated_at : "");
+    if (attached) {
+      const ids = [];
+      for (const entry of state.attachments) ids.push(await uploadDraft(entry));
+      await go.call("SayWithAttachments", text, ids);
+      state.attachments = [];
+    } else await go.call("Say", text, card ? card.id : "", card ? card.updated_at : "");
+    if (input.value.trim() === text) input.value = "";
+    state.errors.delete("send");
   } catch (err) {
     state.waitingReply = false;
-    input.value = text;
-    state.error = "没发出去：" + errorText(err);
+    reportError("send", "没发出去", err);
+  } finally {
+    state.busy = false;
+    if (attached) { input.disabled = false; state.attachmentMessage = ""; }
     render();
   }
 };
@@ -887,10 +1072,9 @@ $("t-history").onclick = () => {
   render();
 };
 $("t-roam").onclick = async () => {
-  state.roaming = !state.roaming;
-  render();
-  try { state.roaming = await go.call("SetRoaming", state.roaming); } catch {}
-  render();
+  await panelAction("roam", "切换巡游失败", async () => {
+    state.roaming = await go.call("SetRoaming", !state.roaming);
+  });
 };
 $("t-skin").onclick = () => {
   state.skinOpen = !state.skinOpen;
@@ -899,7 +1083,7 @@ $("t-skin").onclick = () => {
 $("t-web").onclick = () => {
   state.toolsOpen = false;
   render();
-  go.call("OpenWeb", webFragment(visiblePendingCard())).catch(() => {});
+  openWeb(visiblePendingCard());
 };
 
 document.addEventListener("keydown", (e) => {
@@ -908,8 +1092,8 @@ document.addEventListener("keydown", (e) => {
 
 // ---------- 拖动与点击 ----------
 let drag = null;
-$("pet").addEventListener("mouseenter", () => { state.hovering = true; syncRoamPause(); });
-$("pet").addEventListener("mouseleave", () => { state.hovering = false; syncRoamPause(); });
+$("pet").addEventListener("mouseenter", () => { state.hovering = true; syncRoamPause(); updatePose(); });
+$("pet").addEventListener("mouseleave", () => { state.hovering = false; syncRoamPause(); updatePose(); });
 $("pet").addEventListener("mousedown", async (e) => {
   if (e.button !== 0) return;
   e.preventDefault();
@@ -981,7 +1165,7 @@ go.on("layout", applyLayout);
 go.call("CurrentLayout").then(applyLayout, () => {});
 
 // ---------- 点击穿透：只有悬浮元素接鼠标 ----------
-const REGION_IDS = ["pet", "bubble", "input-pill", "tools-bar", "skin-pop"];
+const REGION_IDS = ["pet", "error-bar", "bubble", "input-pill", "attachments", "tools-bar", "skin-pop"];
 let regionFrame = 0;
 let regionSettleTimer = 0;
 function syncRegionsNow() {
@@ -1014,7 +1198,7 @@ queueRegions();
 go.on("hub", onHubEvent);
 go.on("conn", (c) => {
   const was = state.conn.state;
-  state.conn = c;
+  updateConnection(c);
   if (c.state === "online" && was !== "online") loadFeed();
   else render();
 });
@@ -1025,6 +1209,7 @@ go.on("walk", (w) => {
   const pet = $("pet");
   pet.classList.toggle("walking", !!w?.walking);
   pet.classList.toggle("face-left", !!w?.facingLeft);
+  updatePose();
 });
 go.on("openSkinPicker", () => {
   state.dockOpen = true;
@@ -1042,7 +1227,7 @@ go.on("focusInput", () => {
   try { state.host = await go.call("HostName"); } catch {}
   try { applySkin(await go.call("Skin")); } catch { applySkin(state.skin); }
   try { state.roaming = !!(await go.call("IsRoaming")); } catch {}
-  try { state.conn = await go.call("Connection"); } catch {}
+  try { updateConnection(await go.call("Connection")); } catch (err) { reportError("connection", "读取连接状态失败", err); }
   try { state.quiet = await go.call("IsQuiet"); } catch {}
   try {
     const meta = JSON.parse(await go.call("Meta"));

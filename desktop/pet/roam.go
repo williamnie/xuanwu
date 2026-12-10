@@ -215,3 +215,36 @@ func pickRoamTarget(cur mygo.Point) (mygo.Point, bool) {
 		Y: minY + rand.IntN(maxY-minY+1),
 	}, true
 }
+
+// CursorStep 供消息提醒使用。每步重新读取光标，给点击目标留出空隙。
+type CursorStep struct {
+	Arrived bool `json:"arrived"`
+	Left    bool `json:"left"`
+}
+
+func (Pet) StepTowardCursor(secondsLeft float64) CursorStep {
+	if !app.win.IsVisible() || (Pet{}).IsQuiet() {
+		return CursorStep{Arrived: true}
+	}
+	p := mygo.Screen.CursorScreenPoint()
+	a := mygo.Screen.DisplayNearestPoint(p).WorkArea
+	if a.Width < petSize || a.Height < petSize {
+		return CursorStep{Arrived: true}
+	}
+	x := p.X + 36
+	if x+petSize > a.X+a.Width {
+		x = p.X - petSize - 36
+	}
+	x = clamp(x, a.X, a.X+a.Width-petSize)
+	y := clamp(p.Y-petSize/2, a.Y, a.Y+a.Height-petSize)
+	cur := (Pet{}).PetPosition()
+	dx, dy := float64(x-cur.X), float64(y-cur.Y)
+	dist := math.Hypot(dx, dy)
+	if dist < 2 {
+		return CursorStep{Arrived: true}
+	}
+	// 短距离慢走，跨屏时适当加速。限制单步位移，避免光标突然跳动时瞬移。
+	step := math.Min(dist, math.Min(36, math.Max(5, dist*0.04/math.Max(secondsLeft, 0.04))))
+	placePet(cur.X+int(math.Round(dx*step/dist)), cur.Y+int(math.Round(dy*step/dist)))
+	return CursorStep{Arrived: step == dist, Left: dx < 0}
+}

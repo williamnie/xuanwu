@@ -7,6 +7,11 @@
 </head>
 <body>
   <div id="stage">
+    <div id="error-bar" class="glass error-bar hidden">
+      <span class="b-dot err" aria-hidden="true"></span>
+      <span id="error-text" role="alert"></span>
+      <button id="error-close" class="b-icon" type="button" aria-label="关闭错误提示" title="关闭错误提示">×</button>
+    </div>
     <!-- 换宠浮层（按需展开） -->
     <div id="skin-pop" class="glass pop hidden" aria-label="选择桌宠形象"></div>
 
@@ -23,6 +28,7 @@
         <button id="t-skin" type="button" class="t-btn">换宠</button>
         <button id="t-web" type="button" class="t-btn">网页</button>
       </div>
+      <div id="attachments" class="glass hidden" aria-live="polite"></div>
       <form id="input-pill" class="glass input-pill">
         <button id="i-menu" type="button" class="i-circle" title="状态与设置" aria-label="状态与设置">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.2" fill="currentColor" stroke="none"/></svg>
@@ -43,7 +49,11 @@
         <span class="pet-shadow" aria-hidden="true"></span>
         <div class="pet-turn">
           <img id="pet-img" class="pet-sprite" src="pets/turtle-cyber.png" alt="玄武" draggable="false">
+          <span class="pet-book" aria-hidden="true"><i></i></span>
+          <span class="pet-sweat" aria-hidden="true"><i></i><i></i></span>
         </div>
+        <span class="pet-clipboard" aria-hidden="true">?</span>
+        <span class="pet-sparks" aria-hidden="true">✦</span>
       </div>
     </div>
   </div>

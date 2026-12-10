@@ -128,7 +128,16 @@ button:disabled { opacity: .45; cursor: default; }
   font-size: 11.5px; color: var(--muted); line-height: 1.45;
   word-break: break-word; user-select: text; -webkit-user-select: text;
 }
-.b-err { font-size: 12px; color: var(--error); }
+.error-bar {
+  width: min(344px, 100%); flex: none; display: flex; align-items: center;
+  gap: 8px; padding: 7px 10px; border-radius: 12px; border-color: var(--error);
+  color: var(--text); font-size: 12px;
+}
+#error-text {
+  flex: 1; min-width: 0; max-height: 4.5em; overflow-y: auto;
+  overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+}
+#error-close { flex: none; }
 
 .b-thinking {
   font-size: 13px; color: var(--muted);
@@ -313,6 +322,68 @@ body.right .dock { align-items: flex-start; }
 @keyframes drift { 0%,100% { transform: translateY(0); opacity: .95; } 50% { transform: translateY(-5px); opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { #pet *, .glass, .b-thinking { animation: none !important; } }
 
-body.below #stage { flex-direction: column-reverse; justify-content: flex-end; }
+body.below #stage { justify-content: flex-start; }
+body.below #pet { order: -1; }
 body.right #stage { align-items: flex-start; }
 #pet.native-drag { --app-region: drag; }
+
+#pet[data-pose="rest"] #zzz { display: block; animation: drift 2.4s ease-in-out infinite; }
+#pet.approaching .pet-sprite { animation: walkBob .46s ease-in-out infinite; }
+#pet.approaching .pet-turn { transform: none; }
+#pet.approaching.approach-left .pet-turn { transform: scaleX(-1); }
+#pet[data-skin="terminal-bot"][data-pose="work"] .pet-turn::after {
+  content: ">_"; position: absolute; left: 28%; top: 33%; width: 37%; height: 26%;
+  display: grid; place-items: center; background: #16292f; color: #75ffde;
+  border-radius: 24%; font: bold 17px monospace; transform: rotate(3deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  #pet.approaching .pet-sprite, #pet[data-pose="rest"] #zzz { animation: none; }
+}
+
+/* 道具在宠物的点击范围内，换肤时沿用同一套动作。 */
+.pet-book, .pet-sweat, .pet-clipboard, .pet-sparks {
+  position: absolute; display: none; pointer-events: none;
+}
+#pet:is([data-activity="reading"], [data-activity="rush"]) .pet-book,
+#pet[data-activity="rush"] .pet-sweat,
+#pet[data-activity="decision"] .pet-clipboard,
+#pet[data-activity="finished"] .pet-sparks { display: block; }
+#pet[data-activity]:not([data-activity=""]) .work-ring { display: none; }
+.pet-book {
+  --turn-time: 1.85s;
+  width: 48px; height: 24px; left: 33%; bottom: 9%;
+  transform: rotate(-7deg); perspective: 100px;
+  filter: drop-shadow(0 2px 1px #20333d99);
+}
+.pet-book::before, .pet-book::after, .pet-book i {
+  content: ""; position: absolute; top: 0; width: 50%; height: 100%;
+  box-sizing: border-box; border: 2px solid #456869; border-bottom: 4px solid #287e78;
+  background: repeating-linear-gradient(to bottom, transparent 0 3px, #abb7a6 3px 4px) center / 63% 54% no-repeat, #fff2cb;
+}
+.pet-book::before { left: 0; border-radius: 3px 6px 0 3px; transform: skewY(10deg); }
+.pet-book::after, .pet-book i { right: 0; border-radius: 6px 3px 3px 0; transform: skewY(-10deg); }
+.pet-book i { z-index: 1; transform-origin: left center; animation: turnPetPage var(--turn-time) ease-in-out infinite; }
+@keyframes turnPetPage {
+  0%, 30% { transform: skewY(-10deg) rotateY(0); }
+  78%, 100% { transform: skewY(-10deg) rotateY(-174deg); }
+}
+#pet[data-activity="rush"] .pet-book { --turn-time: .68s; }
+.pet-sweat { left: 13%; top: 15%; width: 22px; height: 24px; }
+.pet-sweat i {
+  position: absolute; width: 7px; height: 11px; border: 1px solid #266079;
+  border-radius: 80% 10% 65% 65%; background: #8ce9fb;
+  animation: petSweat 1.15s ease-in infinite;
+}
+.pet-sweat i + i { left: 11px; top: -6px; animation-delay: -.55s; }
+@keyframes petSweat { 0% { opacity: 0; transform: translate(3px,-3px); } 24% { opacity: 1; } 100% { opacity: 0; transform: translate(-4px,11px); } }
+.pet-clipboard {
+  right: 8px; bottom: 8px; width: 24px; height: 28px; border: 2px solid #495957;
+  border-radius: 4px; background: #fff1c4; color: #475957;
+  text-align: center; font: bold 21px/30px system-ui; transform: rotate(10deg);
+}
+.pet-clipboard::before { content: ""; position: absolute; top: -4px; left: 6px; width: 12px; height: 6px; background: #539f93; border-radius: 2px; }
+.pet-sparks { left: 7px; top: 6px; color: #ffe397; font: 28px/1 system-ui; text-shadow: 0 1px 2px #764d25; animation: drift 1.4s ease-in-out infinite; }
+.pet-sparks::after { content: "✦"; position: absolute; top: 16px; left: -3px; font-size: 13px; }
+
+#attachments { display: flex; flex-wrap: wrap; gap: 4px; max-height: 86px; overflow: auto; padding: 6px 8px; font-size: 12px; pointer-events: auto; }
+#attachments button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: 8px; padding: 3px 6px; cursor: pointer; }
