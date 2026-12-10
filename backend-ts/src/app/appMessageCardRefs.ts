@@ -9,10 +9,15 @@ const RECENT_USER_MESSAGES = 20;
 
 export type AppMessageCardRef = { card_id: string; title: string };
 
-/** 卡片的模型可见快照：只放事实字段，按不可信内容包裹。 */
+/** 卡片的模型可见快照：只放事实与可用动作，按不可信内容包裹。 */
 export function appCardContext(card: AppCard): string {
-  const { id, label, headline, body, facts, evidence, source } = card;
-  return formatModelVisibleToolOutput({ id, label, headline, body, source, evidence, facts });
+  const { id, label, headline, body, facts, evidence, source, choices, primary, secondary } = card;
+  return formatModelVisibleToolOutput({
+    id, label, headline, body, source, evidence, facts,
+    ...(choices?.length ? { choices: choices.map((c) => ({ id: c.id, label: c.label })) } : {}),
+    ...(primary ? { primary } : {}),
+    ...(secondary.length ? { secondary } : {})
+  });
 }
 
 export function appCardTitle(card: AppCard): string {

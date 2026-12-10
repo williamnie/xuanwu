@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { MATTER_TOOL_NAMES } from "../matters/matterTools.ts";
 import { OWNER_MATTER_TOOL_NAMES } from "../matters/ownerMatterTools.ts";
-import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES, PI_SKILL_CANDIDATE_TOOL_NAMES } from "../brain/brainToolNames.ts";
+import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES, PI_CARD_DECIDE_TOOL_NAMES, PI_SKILL_CANDIDATE_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { insertProject, useTestDatabase } from "../../testing/harness.ts";
 import { conversationAuthorization } from "../../http/pi/piConversationAuthorization.ts";
@@ -61,7 +61,7 @@ test("all builtin action-gated tools have explicit mappings, including aliases a
   // playbook_read 只返回固定的手册正文。
   // standing_instruction 只认用户这一轮的原话，自带校验（standing.test.ts）。
   // v0.4.0 主 Pi 的 Matter 工具只改玄武自己的事项状态与草稿（不代发），推送走 notify_user 同一条联系我通道。
-  const exempt = new Set([...MATTER_TOOL_NAMES, ...OWNER_MATTER_TOOL_NAMES, "standing_instruction", "web_search", "playbook_read", "manual_context_intake", "notify_user", ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES, ...PI_SKILL_CANDIDATE_TOOL_NAMES]);
+  const exempt = new Set([...MATTER_TOOL_NAMES, ...OWNER_MATTER_TOOL_NAMES, "standing_instruction", "web_search", "playbook_read", "manual_context_intake", "notify_user", ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES, ...PI_CARD_DECIDE_TOOL_NAMES, ...PI_SKILL_CANDIDATE_TOOL_NAMES]);
   expect(listBuiltinAssistantTools().filter(tool => !ACTION_TOOL_TYPES[tool.name] && !exempt.has(tool.name)).map(tool => tool.name)).toEqual([]);
   expect(ACTION_TOOL_TYPES.executor_issue_create_proposal).toEqual(["agent.workflow_request"]);
   expect(ACTION_TOOL_TYPES.skill_template_draft).toEqual(["skill.inspect_source"]);

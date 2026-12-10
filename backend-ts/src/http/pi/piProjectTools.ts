@@ -4,6 +4,7 @@ import { createOwnerMatterTools } from "../../pi/matters/ownerMatterTools.ts";
 import { createSkillOwnerRunTools } from "../../skills/business/skillOwnerRun.ts";
 import { createPiBrainReadTools, PI_BRAIN_READ_TOOL_NAMES } from "../../pi/brain/brainReadTools.ts";
 import { createPiDispatchPlanTools, PI_BRAIN_WRITE_TOOL_NAMES } from "../../pi/brain/dispatchPlanTool.ts";
+import { createPiCardDecideTools, PI_CARD_DECIDE_TOOL_NAMES } from "../../pi/brain/cardDecideTool.ts";
 import { createSkillCandidateTools, PI_SKILL_CANDIDATE_TOOL_NAMES } from "../../pi/brain/skillCandidateTool.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { Project } from "../../db/repositories/projects.ts";
@@ -44,6 +45,7 @@ export const PI_ALLOWED_TOOLS = [
   ...PI_CONTACT_TOOL_NAMES,
   ...PI_BRAIN_READ_TOOL_NAMES,
   ...PI_BRAIN_WRITE_TOOL_NAMES,
+  ...PI_CARD_DECIDE_TOOL_NAMES,
   ...PI_SKILL_CANDIDATE_TOOL_NAMES,
   ...PI_MCP_TOOL_NAMES,
   "soul_propose",
@@ -88,6 +90,13 @@ export function createPiProjectTools(
     }),
     ...createPiBrainReadTools(db, { source: context.source }),
     ...createPiDispatchPlanTools(db, { source: context.source, sourceTurn: context.sourceTurn, onIssueEnqueued: context.onIssueEnqueued }),
+    ...createPiCardDecideTools(db, {
+      source: context.source,
+      bus: context.bus,
+      continuations: context.continuations,
+      config: context.config,
+      providers: context.providers
+    }),
     ...createSkillCandidateTools(db, { source: context.source, conversationID: context.conversationID }),
     ...createMatterTools(db, { source: context.source }),
     ...createOwnerMatterTools(db, { source: context.source, sourceTurn: context.sourceTurn }),

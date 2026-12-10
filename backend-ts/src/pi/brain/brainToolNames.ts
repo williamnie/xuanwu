@@ -9,3 +9,6 @@ export const PI_BRAIN_WRITE_TOOL_NAMES = ["dispatch_start", "proposal_revise"] a
 
 /** ADR-XW-0101：出候选技能卡（只出卡，留下 / 删除由用户点）。 */
 export const PI_SKILL_CANDIDATE_TOOL_NAMES = ["skill_candidate_propose"] as const;
+
+/** 对话里替用户直接处理/关闭待定卡片（例如用户口头说「这个我做了，不用管了」「先记成待办」）。 */
+export const PI_CARD_DECIDE_TOOL_NAMES = ["card_decide"] as const;

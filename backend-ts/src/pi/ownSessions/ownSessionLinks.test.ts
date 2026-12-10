@@ -103,7 +103,7 @@ test("a related decision asks first instead of creating the issue proposal", asy
   // 同一件事在「待我处理」只出这一张卡，不再被当成「阻塞」告警重复列出。
   expect(readInboxAttention(db, new Date()).some(row => row.attention?.source_refs && (row.attention.source_refs as { local_id: string }[]).some(ref => ref.local_id === String(decision.attention_item_id)))).toBe(false);
   const card = ownSessionLinkCard(db, decision.attention_item_id)!;
-  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "done", "later", "not_related"]);
+  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "done", "later", "ignore", "not_related"]);
   expect(card.default_choice).toBe("continue");
   expect(card.subject_ref.type).toBe("inbox_decision");
   const feed = projectAppFeed(db).page.items.find(entry => entry.type === "card" && entry.card.id === card.id);
@@ -240,7 +240,7 @@ test("a wrongly linked session can be switched: the message goes to the picked s
   db.sqlite.run("update external_agent_sessions set title=? where id=?", ["首页改版", "codex:s2"]);
   const id = linkId(db, chatId);
   const card = ownSessionLinkCard(db, id)!;
-  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "done", "later", "not_related", "continue:codex:s2"]);
+  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "done", "later", "ignore", "not_related", "continue:codex:s2"]);
   expect(card.choices?.at(-1)?.label).toBe("不是这个，改到「首页改版」里接着做");
   const web = readInboxPersonalItems(db).find(row => row.inbox?.kind === "own_session_link");
   expect((web?.inbox?.choices as { id: string }[]).map(choice => choice.id)).toContain("continue:codex:s2");
@@ -256,4 +256,19 @@ test("a wrongly linked session can be switched: the message goes to the picked s
   expect(getAttentionInboxItem(db, id)!.status).toBe("actioned");
   const lines = correctionParts(db, chatId, "Asia/Shanghai").lines.join("\n");
   expect(lines).toContain("用户说关联错了，应该是会话「打 Android 1.0.3 签名 AAB」");
+});
+
+test("ignore dismisses the card without creating issue/todo and records an ignore triage annotation", async () => {
+  const { db, chatId } = await setup();
+  const d = deps();
+  const id = linkId(db, chatId);
+  const result = await respondOwnSessionLink(db, d.value, id, "ignore", "user:test", NOW);
+  expect(result).toMatchObject({ choice: "ignore", proposal_id: "", todo_id: 0 });
+  expect(d.sent).toHaveLength(0);
+  expect(listActionProposals(db)).toHaveLength(0);
+  expect(getAttentionInboxItem(db, id)!.status).toBe("ignored");
+  const ann = db.sqlite.query<{ expected_conclusion: string; predicted_conclusion: string }, [number]>(
+    "select expected_conclusion, predicted_conclusion from inbox_triage_annotations where inbox_chat_id=?"
+  ).get(chatId);
+  expect(ann).toEqual({ expected_conclusion: "ignore", predicted_conclusion: "triage_issue" });
 });

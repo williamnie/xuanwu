@@ -15,7 +15,7 @@ import { agentSessionLabel, recentAgentSessionOptions } from "../../app/external
 import { bt } from "../../i18n/text.ts";
 
 export const OWN_SESSION_LINK_INTENT = "own_session_link";
-export const OWN_SESSION_LINK_CHOICES = ["continue", "new_issue", "done", "later", "not_related"] as const;
+export const OWN_SESSION_LINK_CHOICES = ["continue", "new_issue", "done", "later", "ignore", "not_related"] as const;
 export type OwnSessionLinkChoice = typeof OWN_SESSION_LINK_CHOICES[number];
 /** 关联错了会话时改选：`continue:<会话 key>`，把话发进用户选的那个会话。 */
 export const SWITCH_SESSION_PREFIX = "continue:";
@@ -63,9 +63,10 @@ export function requestTitle(link: OwnSessionLink): string {
 export function choicesFor(link: Pick<OwnSessionLink, "done" | "decision">): { id: OwnSessionLinkChoice; label: string }[] {
   const other = link.decision.conclusion === "reply_draft" ? bt("b.pi.ownSessions.ownSessionLinkItem.1") : bt("b.pi.ownSessions.ownSessionLinkItem.2");
   const later = { id: "later", label: bt("b.pi.ownSessions.ownSessionLinkItem.3") } as const;
+  const ignore = { id: "ignore", label: bt("b.pi.ownSessions.ownSessionLinkItem.ignore") } as const;
   return link.done
-    ? [{ id: "done", label: bt("b.pi.ownSessions.ownSessionLinkItem.4") }, { id: "continue", label: bt("b.pi.ownSessions.ownSessionLinkItem.5") }, { id: "new_issue", label: other }, later, { id: "not_related", label: bt("b.pi.ownSessions.ownSessionLinkItem.6") }]
-    : [{ id: "continue", label: bt("b.pi.ownSessions.ownSessionLinkItem.5") }, { id: "new_issue", label: other }, { id: "done", label: bt("b.pi.ownSessions.ownSessionLinkItem.4") }, later, { id: "not_related", label: bt("b.pi.ownSessions.ownSessionLinkItem.6") }];
+    ? [{ id: "done", label: bt("b.pi.ownSessions.ownSessionLinkItem.4") }, { id: "continue", label: bt("b.pi.ownSessions.ownSessionLinkItem.5") }, { id: "new_issue", label: other }, later, ignore, { id: "not_related", label: bt("b.pi.ownSessions.ownSessionLinkItem.6") }]
+    : [{ id: "continue", label: bt("b.pi.ownSessions.ownSessionLinkItem.5") }, { id: "new_issue", label: other }, { id: "done", label: bt("b.pi.ownSessions.ownSessionLinkItem.4") }, later, ignore, { id: "not_related", label: bt("b.pi.ownSessions.ownSessionLinkItem.6") }];
 }
 
 /** 给卡片的全部选项：固定四项之后，列几个最近的别的会话，玄武挑错会话时直接改到对的那个里接着做。 */

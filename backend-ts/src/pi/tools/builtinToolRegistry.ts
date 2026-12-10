@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "../brain/brainToolNames.ts";
+import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES, PI_CARD_DECIDE_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { createPiProjectTools } from "../../http/pi/piProjectTools.ts";
 import { MATTER_READ_TOOL_NAMES } from "../matters/matterTools.ts";
 import { OWNER_MATTER_READ_TOOL_NAMES, OWNER_MATTER_TOOL_NAMES } from "../matters/ownerMatterTools.ts";
@@ -24,41 +24,46 @@ import { createWebSearchTool } from "./webSearch/tool.ts";
 
 export const RUNNER_BUILTIN_PROVIDER_ID = "runner-builtin";
 const PRIMITIVE_READ_TOOL_NAMES = ["read", "grep", "find", "ls"] as const;
-const READ_TOOL_NAMES = new Set<string>([
-  "web_search",
-  "playbook_read",
-  ...SKILL_LIBRARY_READ_TOOLS,
-  ...PRIMITIVE_READ_TOOL_NAMES,
-  "agent_catalog_list",
-  "issue_list",
-  "issue_status_summary",
-  "issue_execution_status",
-  "issue_read",
-  "issue_state_diagnose",
-  "issue_completion_watch_list",
-  "schedule_list",
-  "repo_search",
-  "repo_read_excerpt",
-  "repo_tree",
-  "project_status",
-  "project_list",
-  "runner_settings_read",
-  "session_list",
-  "session_read_summary",
-  "skill_list",
-  "skill_read",
-  "skill_recommend",
-  "mcp_registry_list",
-  "mcp_capability_read",
-  "mcp_requirement_recommend",
-  "mcp_resource_list",
-  "mcp_resource_read",
-  "memory_search",
-  "notification_preference_read",
-  ...PI_BRAIN_READ_TOOL_NAMES,
-  ...MATTER_READ_TOOL_NAMES, ...OWNER_MATTER_READ_TOOL_NAMES,
-  ...SUPERVISOR_CONTROL_READ_TOOL_NAMES
-]);
+let cachedReadToolNames: Set<string> | null = null;
+function readToolNames(): Set<string> {
+  if (cachedReadToolNames) return cachedReadToolNames;
+  cachedReadToolNames = new Set<string>([
+    "web_search",
+    "playbook_read",
+    ...SKILL_LIBRARY_READ_TOOLS,
+    ...PRIMITIVE_READ_TOOL_NAMES,
+    "agent_catalog_list",
+    "issue_list",
+    "issue_status_summary",
+    "issue_execution_status",
+    "issue_read",
+    "issue_state_diagnose",
+    "issue_completion_watch_list",
+    "schedule_list",
+    "repo_search",
+    "repo_read_excerpt",
+    "repo_tree",
+    "project_status",
+    "project_list",
+    "runner_settings_read",
+    "session_list",
+    "session_read_summary",
+    "skill_list",
+    "skill_read",
+    "skill_recommend",
+    "mcp_registry_list",
+    "mcp_capability_read",
+    "mcp_requirement_recommend",
+    "mcp_resource_list",
+    "mcp_resource_read",
+    "memory_search",
+    "notification_preference_read",
+    ...PI_BRAIN_READ_TOOL_NAMES,
+    ...MATTER_READ_TOOL_NAMES, ...OWNER_MATTER_READ_TOOL_NAMES,
+    ...SUPERVISOR_CONTROL_READ_TOOL_NAMES
+  ]);
+  return cachedReadToolNames;
+}
 const DANGEROUS_TOOL_NAMES = new Set<string>([
   "issue_delete",
   "runner_settings_update",
@@ -72,19 +77,24 @@ const LOCAL_WORKSPACE_TOOLS = new Set<string>(PI_LOCAL_WORKSPACE_TOOL_NAMES);
  * 通知偏好、记忆修改、Soul / 技能候选提案等）照常注册、照常授权，用 capability_search 找到后经
  * capability_invoke 调用。常驻工具的定义每次请求都会发给模型，名单变长会挤占上下文。
  */
-const CHAT_BOOTSTRAP_TOOLS = new Set([
-  "web_search",
-  "skill_use",
-  "project_status", "project_list",
-  "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
-  "issue_create_proposal", "issue_enqueue_proposal", "schedule_create", "issue_status_update",
-  "session_read_summary", "work_read",
-  "repo_search", "repo_read_excerpt", "repo_tree",
-  "memory_search", "memory_remember",
-  "host_shell", "playbook_read",
-  ...OWNER_MATTER_TOOL_NAMES, "skill_run",
-  ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES
-]);
+let cachedChatBootstrapTools: Set<string> | null = null;
+function chatBootstrapTools(): Set<string> {
+  if (cachedChatBootstrapTools) return cachedChatBootstrapTools;
+  cachedChatBootstrapTools = new Set([
+    "web_search",
+    "skill_use",
+    "project_status", "project_list",
+    "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
+    "issue_create_proposal", "issue_enqueue_proposal", "schedule_create", "issue_status_update",
+    "session_read_summary", "work_read",
+    "repo_search", "repo_read_excerpt", "repo_tree",
+    "memory_search", "memory_remember",
+    "host_shell", "playbook_read",
+    ...OWNER_MATTER_TOOL_NAMES, "skill_run",
+    ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES, ...PI_CARD_DECIDE_TOOL_NAMES
+  ]);
+  return cachedChatBootstrapTools;
+}
 /** 对话常驻的 SDK 基础工具：只留 read（读技能文件）；grep / find / ls 用 host_shell 或按需搜索。 */
 const CHAT_PRIMITIVE_TOOL_NAMES = new Set<string>(["read"]);
 const REVIEW_TOOLS = new Set([
@@ -196,7 +206,7 @@ function primitiveReadTools(): AssistantTool[] {
 
 function builtinToolPermission(name: string): ToolPermission {
   if (DANGEROUS_TOOL_NAMES.has(name)) return "dangerous";
-  return READ_TOOL_NAMES.has(name) ? "read" : "write";
+  return readToolNames().has(name) ? "read" : "write";
 }
 
 function toolRiskLevel(permission: ToolPermission): "high" | "low" | "medium" {
@@ -207,7 +217,7 @@ function toolRiskLevel(permission: ToolPermission): "high" | "low" | "medium" {
 
 function runtimePolicy(name: string, permission: ToolPermission): PiRuntimeToolPolicy {
   const profiles: PiRuntimeToolProfile[] = [];
-  if (CHAT_BOOTSTRAP_TOOLS.has(name) || CHAT_PRIMITIVE_TOOL_NAMES.has(name)) profiles.push("chat");
+  if (chatBootstrapTools().has(name) || CHAT_PRIMITIVE_TOOL_NAMES.has(name)) profiles.push("chat");
   if (REVIEW_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("review");
   if (ACCEPTANCE_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("acceptance");
   if (RECOVERY_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("recovery");
