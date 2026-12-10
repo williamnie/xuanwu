@@ -246,6 +246,7 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
   const body = messageText(cleanDownloadHints(cleanMediaPlaceholders(content)), event);
   const attachments = extractAttachments(content, id, conversationId);
   const hints: Json = { mentions_self: subscription.mentionsSelf };
+  if (!str(event.message_id)) hints.event_id_only = true;
   if (body.quoted) hints.quoted = true;
   if (body.quotedId) hints.quoted_message_id = body.quotedId;
   if (body.forwarded > 0) hints.forwarded_count = body.forwarded;
@@ -379,7 +380,7 @@ export function mapHistory(output: unknown, request: HistoryRequest, selfIds: re
 }
 
 /** TD-2 6.2 的 send 请求（宿主从 OutboundEnvelope 生成）。 */
-export type SendRequest = { idempotency_key: string; reply_target: unknown; text: string; quote_ref?: string };
+export type SendRequest = { idempotency_key: string; reply_target: unknown; text: string; quote_ref?: string; reaction?: "OK" };
 
 /**
  * send 请求 → `dws chat message send` 参数。群发回原群，单聊发给对方 openDingtalkId。
@@ -390,6 +391,12 @@ export function sendArgs(request: SendRequest): string[] {
   const key = str(request.idempotency_key);
   if (key === "") throw new Error("missing idempotency_key");
   const text = typeof request.text === "string" ? request.text : "";
+  if (request.reaction !== undefined) {
+    if (request.reaction !== "OK" || text !== "") throw new Error("invalid start reaction");
+    const target = obj(request.reply_target);
+    return ["chat", "+messages-add-emoji", `--conversation-id=${safe(str(target.conversationId), "conversationId")}`,
+      `--msg-id=${safe(str(target.messageId), "messageId")}`, "--emoji=OK", "--yes", "--format=json"];
+  }
   if (text.trim() === "") throw new Error("message is empty");
   if ([...text].length > SEND_TEXT_MAX) throw new Error(`message exceeds ${SEND_TEXT_MAX} characters`);
   const target = obj(request.reply_target);

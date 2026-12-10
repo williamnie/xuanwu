@@ -3,7 +3,7 @@
  *
  * - 入队只接受 ADR-0064 OutboundEnvelope：带 action_id、idempotency_key、action_gate_ref，
  *   authority 是 `human_approval`；唯一例外是 v0.4.0 M3 的事实类告知：`deterministic_policy`，且 action_gate_ref 必须是
- *   `fact_notice:` 开头（只由 factNotice 的确定性检查放行，见 pi/matters/factNotice.ts）。
+ *   `fact_notice:` 开头。另支持已开工的分拣任务向钉钉原消息贴固定 OK 表情。
  * - 投递：认领（CAS）→ 再校验信封 → 调插件 send：
  *   - 已发出：标 sent，回执 provider_message_ref 存 provider_request_ref，并给已入库的回声补标 xuanwu_sent；
  *   - 没发出去：按 outbox 现有重试（首次 + 最多 2 次），幂等键不变；
@@ -18,6 +18,7 @@ import {
   enqueueSourcePluginSendRow, getSourcePluginSend, listDispatchableSourcePluginSends, listSourcePluginSendsByStatus, markSourcePluginSendUnknown,
   resolveSourcePluginSendUnknown
 } from "../../db/repositories/sourcePluginOutbox.ts";
+import { parseObject } from "../../util/json.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { validateOutboundEnvelope, type OutboundEnvelope } from "../channelConnectorContracts.ts";
 import { SendNotStarted, sendRequestError, type SendOutcome, type SendRequest } from "./pluginActions.ts";
@@ -30,7 +31,7 @@ export const FACT_NOTICE_GATE_PREFIX = "fact_notice:";
 export type SourcePluginSender = (source: string, request: SendRequest) => Promise<SendOutcome>;
 
 /** 构造一条代发信封；调用方（Action Gate 批准后）提供批准引用与幂等键。 */
-export function buildSourcePluginSendEnvelope(input: {
+type SendEnvelopeInput = {
   source: string;
   replyTarget: Record<string, unknown>;
   text: string;
@@ -42,7 +43,29 @@ export function buildSourcePluginSendEnvelope(input: {
   occurredAt?: string;
   /** 事实类告知代发：由确定性检查放行，不是主人点的发送 */
   factNotice?: boolean;
-}): OutboundEnvelope {
+};
+
+export function buildSourcePluginSendEnvelope(input: SendEnvelopeInput): OutboundEnvelope {
+  const authorization: OutboundEnvelope["authorization"] = input.factNotice
+    ? { action_gate_ref: `${FACT_NOTICE_GATE_PREFIX}${input.actionGateRef}`, authority: "deterministic_policy", decision: "allow" }
+    : { action_gate_ref: input.actionGateRef, authority: "human_approval", decision: "allow" };
+  return pluginEnvelope(input, SOURCE_PLUGIN_SEND_OPERATION, authorization, {
+    reply_target: input.replyTarget, text: input.text, ...(input.quoteRef ? { quote_ref: input.quoteRef } : {})
+  });
+}
+
+const START_REACTION = "message.reaction.add";
+export function buildIssueStartReactionEnvelope(issueId: number, eventId: number, conversationId: string, messageId: string): OutboundEnvelope {
+  const actionId = `issue_start:${issueId}`;
+  return pluginEnvelope({ source: "dingtalk", actionId, idempotencyKey: `issue-start-ok:${eventId}` }, START_REACTION,
+    { action_gate_ref: actionId, authority: "deterministic_policy", decision: "allow" },
+    { reply_target: { conversationId, messageId }, emoji: "OK" });
+}
+
+function pluginEnvelope(
+  input: Pick<SendEnvelopeInput, "source" | "actionId" | "idempotencyKey" | "correlationId" | "occurredAt">,
+  operation: string, authorization: OutboundEnvelope["authorization"], payload: OutboundEnvelope["payload"]
+): OutboundEnvelope {
   return {
     audit: {
       action_id: input.actionId,
@@ -51,13 +74,11 @@ export function buildSourcePluginSendEnvelope(input: {
       idempotency_key: input.idempotencyKey,
       occurred_at: input.occurredAt ?? new Date().toISOString()
     },
-    authorization: input.factNotice
-      ? { action_gate_ref: `${FACT_NOTICE_GATE_PREFIX}${input.actionGateRef}`, authority: "deterministic_policy", decision: "allow" }
-      : { action_gate_ref: input.actionGateRef, authority: "human_approval", decision: "allow" },
+    authorization,
     connector_id: input.source,
     idempotency_key: input.idempotencyKey,
-    operation: SOURCE_PLUGIN_SEND_OPERATION,
-    payload: { reply_target: input.replyTarget, text: input.text, ...(input.quoteRef ? { quote_ref: input.quoteRef } : {}) },
+    operation,
+    payload,
     target: `source-plugin:${input.source}`
   };
 }
@@ -69,14 +90,22 @@ export function sendRequestFromEnvelope(value: unknown, source?: string): { ok: 
   const envelope = value as OutboundEnvelope;
   const errors: string[] = [];
   const factNotice = envelope.authorization.authority === "deterministic_policy" && envelope.authorization.action_gate_ref.startsWith(FACT_NOTICE_GATE_PREFIX);
-  if (envelope.authorization.authority !== "human_approval" && !factNotice) errors.push("source plugin send requires human_approval authority");
-  if (envelope.operation !== SOURCE_PLUGIN_SEND_OPERATION) errors.push(`operation must be ${SOURCE_PLUGIN_SEND_OPERATION}`);
+  const reaction = envelope.operation === START_REACTION;
+  if (reaction) {
+    if (envelope.connector_id !== "dingtalk" || envelope.payload.emoji !== "OK"
+        || envelope.authorization.authority !== "deterministic_policy"
+        || !/^issue_start:[1-9]\d*$/.test(envelope.authorization.action_gate_ref)) errors.push("invalid issue start reaction");
+  } else {
+    if (envelope.authorization.authority !== "human_approval" && !factNotice) errors.push("source plugin send requires human_approval authority");
+    if (envelope.operation !== SOURCE_PLUGIN_SEND_OPERATION) errors.push(`operation must be ${SOURCE_PLUGIN_SEND_OPERATION}`);
+  }
   if (envelope.idempotency_key !== envelope.audit.idempotency_key) errors.push("idempotency_key must match audit.idempotency_key");
   if (source !== undefined && envelope.connector_id !== source) errors.push("connector_id does not match outbox source");
   const payload = envelope.payload;
   const request: SendRequest = {
     idempotency_key: envelope.idempotency_key,
     reply_target: payload.reply_target as Record<string, unknown>,
+    ...(reaction ? { reaction: "OK" as const } : {}),
     text: typeof payload.text === "string" ? payload.text : "",
     quote_ref: typeof payload.quote_ref === "string" ? payload.quote_ref : undefined
   };
@@ -100,7 +129,7 @@ export function enqueueSourcePluginSend(db: RunnerDatabase, envelope: OutboundEn
   return enqueueSourcePluginSendRow(db, {
     source: envelope.connector_id,
     dedupeKey: envelope.idempotency_key,
-    content: checked.request.text,
+    content: checked.request.reaction || checked.request.text,
     payloadJson: JSON.stringify(envelope),
     correlationId: envelope.audit.correlation_id,
     approvalRef: envelope.authorization.action_gate_ref,
@@ -155,8 +184,9 @@ async function deliverOne(
   const at = now();
   switch (outcome.kind) {
     case "sent": {
-      markSyncOutboxSent(db, row.id, { providerRequestRef: outcome.providerMessageRef, resultJson: JSON.stringify({ provider_message_ref: outcome.providerMessageRef }), timestamp: at });
-      markExternalEventXuanwuSent(db, row.source, outcome.providerMessageRef);
+      const ref = checked.request.reaction ? "" : outcome.providerMessageRef;
+      markSyncOutboxSent(db, row.id, { providerRequestRef: ref, resultJson: JSON.stringify({ provider_message_ref: ref }), timestamp: at });
+      if (ref) markExternalEventXuanwuSent(db, row.source, ref);
       result.sent += 1;
       return;
     }
@@ -203,6 +233,8 @@ export function confirmSourcePluginSend(
 ): boolean {
   const row = getSourcePluginSend(db, outboxId);
   if (!row || row.status !== "unknown") return false;
+  // 表情没有新消息 ID；即便人工补确认，也不能把对方原消息标为玄武发送。
+  if (input.providerRef && parseObject(row.payload_json).operation === START_REACTION) input = { ...input, providerRef: "" };
   const changed = resolveSourcePluginSendUnknown(db, outboxId, outcome, input);
   if (!changed) return false;
   if (outcome === "sent" && input.providerRef) markExternalEventXuanwuSent(db, row.source, input.providerRef);

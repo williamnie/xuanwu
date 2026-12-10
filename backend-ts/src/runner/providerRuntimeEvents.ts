@@ -1,4 +1,5 @@
 import { type RunnerIssueExecutionInput, LIVE_PROVIDER_PAYLOAD_MAX_BYTES, issueLogMode, persistRunnerOutcomeMarker, processRuntimeEvent } from "./providerRuntime.ts";
+import { enqueueIssueStartReaction } from "../pi/issues/issueStartReaction.ts";
 import { cleanString } from "../util/values.ts";
 import type { ProviderEvent, ProviderRunResult, SessionRef } from "../providers/types.ts";
 import type { AppEvent, EventBus } from "../events/bus.ts";
@@ -354,6 +355,7 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
   });
   let failure = false;
   let sessionObserved = false;
+  let startObserved = false;
   return {
     async flush() {
       try {
@@ -368,6 +370,14 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
       if (!currentAttempt()) return;
       queue.throwIfFailed();
       if (event.runEvent?.kind === "error") failure = true;
+      if (!startObserved && input.database && (event.runEvent?.kind === "started" || event.type === "turn_started" || event.type === "provider.session_started")) {
+        try {
+          enqueueIssueStartReaction(input.database, input.issueId);
+          startObserved = true;
+        } catch (error) {
+          console.warn(`issue #${input.issueId} start reaction: ${redactSensitiveText(String(error))}`);
+        }
+      }
       input.onLog?.(event);
       publishLiveProviderEvent(input, event);
       const persistSession = Boolean(event.session) &&

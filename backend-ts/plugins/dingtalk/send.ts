@@ -24,8 +24,17 @@ try {
 }
 const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
 process.stderr.write(stderr);
+const reaction = args[1] === "+messages-add-emoji";
 if (code === 0) {
-  process.stdout.write(`${JSON.stringify({ type: "receipt", provider_message_ref: sendReceiptRef(stdout) })}\n`);
+  if (reaction) {
+    let success = false;
+    try { success = JSON.parse(stdout).success === true; } catch { /* 回执不明确 */ }
+    if (!success) {
+      process.stderr.write("dingtalk: 表情回应没有成功回执\n");
+      process.exit(3);
+    }
+  }
+  process.stdout.write(`${JSON.stringify({ type: "receipt", provider_message_ref: reaction ? "" : sendReceiptRef(stdout) })}\n`);
   process.exit(0);
 }
 if (proc.signalCode !== null) {
@@ -33,4 +42,5 @@ if (proc.signalCode !== null) {
   process.exit(3);
 }
 process.stderr.write(stdout);
-process.exit(1);
+// reaction 没有服务端幂等键；网络错误也可能发生在写入之后。
+process.exit(reaction ? 3 : 1);

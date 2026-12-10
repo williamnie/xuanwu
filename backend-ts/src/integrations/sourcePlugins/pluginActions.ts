@@ -37,7 +37,7 @@ export type HistoryRequest = {
 export type HistoryCounts = { stored: number; pending: number; duplicates: number; excluded: number; invalid: number; errors: number };
 export type HistoryResult = ({ ok: true } | { ok: false; error: string }) & HistoryCounts;
 
-export type SendRequest = { idempotency_key: string; reply_target: Record<string, unknown>; text: string; quote_ref?: string };
+export type SendRequest = { idempotency_key: string; reply_target: Record<string, unknown>; text: string; quote_ref?: string; reaction?: "OK" };
 export type SendOutcome =
   | { kind: "sent"; providerMessageRef: string }
   | { kind: "unknown"; reason: string }
@@ -114,6 +114,11 @@ export async function runHistory(
 export function sendRequestError(request: SendRequest): string {
   if (request.idempotency_key.trim() === "") return "send requires idempotency_key";
   if (!request.reply_target || typeof request.reply_target !== "object" || Array.isArray(request.reply_target)) return "send requires reply_target";
+  if (request.reaction !== undefined) {
+    const { conversationId, messageId } = request.reply_target;
+    return request.reaction === "OK" && !request.text && typeof conversationId === "string" && conversationId.trim()
+      && typeof messageId === "string" && messageId.trim() ? "" : "invalid reaction target or content";
+  }
   if (request.text.trim() === "") return "send text is empty";
   if ([...request.text].length > SEND_TEXT_MAX) return `send text exceeds ${SEND_TEXT_MAX} characters`;
   return "";
@@ -123,7 +128,7 @@ export async function runSend(host: PluginHost, spec: ActionCommand, request: Se
   const invalid = sendRequestError(request);
   if (invalid !== "") return { kind: "failed", reason: invalid };
   let receipt = "";
-  const stdin = { idempotency_key: request.idempotency_key, reply_target: request.reply_target, text: request.text, quote_ref: request.quote_ref ?? "" };
+  const stdin = { ...request, quote_ref: request.quote_ref ?? "" };
   const result = await runOneShot(host, spec, `${JSON.stringify(stdin)}\n`, (text) => {
     const ref = receiptRef(text);
     if (ref !== null) receipt = ref;

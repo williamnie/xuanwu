@@ -67,6 +67,13 @@ ${listenCases}
       *) printf '%s' '${JSON.stringify(HISTORY_OUTPUT)}' ;;
     esac
     ;;
+  "chat +messages-add-emoji")
+    printf '%s\\n' "$@" > "${marks}/reaction-args"
+    case "$4" in
+      --msg-id=missing-receipt) printf '{}' ;;
+      *) printf '{"success":true,"result":{"messageId":"original"}}' ;;
+    esac
+    ;;
   "chat message")
     printf '%s\\n' "$@" > "${marks}/send-args"
     case "$5" in
@@ -226,6 +233,16 @@ describe("dingtalk send.ts", () => {
       "chat", "message", "send", "--open-dingtalk-id=od-zhang", "--content=-周五可以", "--idempotency-key=act-7:send"
     ]);
   }, 20_000);
+
+  test("开工只贴原生 OK，原消息 ID 不作为代发回执", async () => {
+    const request = { reaction: "OK" as const, idempotency_key: "issue-start-ok:7", text: "", reply_target: { conversationId: "cid", messageId: "original" } };
+    expect(await runSend(new LocalPluginHost(), spec(), request)).toEqual({ kind: "sent", providerMessageRef: "" });
+    expect(lines(join(marks, "reaction-args"))).toEqual([
+      "chat", "+messages-add-emoji", "--conversation-id=cid", "--msg-id=original", "--emoji=OK", "--yes", "--format=json"
+    ]);
+    request.reply_target.messageId = "missing-receipt";
+    expect((await runSend(new LocalPluginHost(), spec(), request)).kind).toBe("unknown");
+  });
 
   test("dws failure is not-sent; dws killed by a signal is unknown; bad requests never reach dws", async () => {
     const host = new LocalPluginHost();

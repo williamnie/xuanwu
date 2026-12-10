@@ -30,7 +30,7 @@ function line(id: string, sec: number, sender: string, text: string, chat: strin
   };
 }
 
-export function autonomyFixture(prefix = "xuanwu-autonomy-") {
+export function autonomyFixture(prefix = "xuanwu-autonomy-", source = SOURCE) {
   const openDatabase = useTestDatabase(prefix);
   return async () => {
     const db = await openDatabase();
@@ -43,7 +43,7 @@ export function autonomyFixture(prefix = "xuanwu-autonomy-") {
       line("b1", 0, "u-alice", "下午三点开会", "chat-b", "direct"),
       line("g1", 5, "u-bob", "周会改到三点，记得提醒", "group-x", "group")
     ]) {
-      const result = ingestInboxEvent(db, event, { source: SOURCE, selfIds: [SELF], now: new Date(BASE + 3600_000) });
+      const result = ingestInboxEvent(db, event, { source, selfIds: [SELF], now: new Date(BASE + 3600_000) });
       if (result.status !== "stored") throw new Error(`expected stored, got ${result.status}`);
       ids[event.id] = result.eventId;
       chats[event.chat.key] = result.inboxChatId;
@@ -87,7 +87,7 @@ export function autonomyFixture(prefix = "xuanwu-autonomy-") {
 
     function defaultPayload(type: string, chatId: number): Record<string, unknown> {
       const base = {
-        source: SOURCE, source_kind: "inbox", origin: "external", inbox_chat_id: chatId,
+        source, source_kind: "inbox", origin: "external", inbox_chat_id: chatId,
         action_mode: "draft_only", source_policy: structuredClone(INBOX_SOURCE_POLICY)
       };
       if (type === "reminder.create") return { ...base, title: "交周报", summary: "交周报", due_at: "2026-11-02T01:00:00.000Z" };
