@@ -8,7 +8,7 @@ const desktop = { DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus", WAYL
 function deps(tools: string[], input: Partial<DesktopNoticeDeps> = {}) {
   const commands: string[][] = [], clicks: Array<[number, string]> = [];
   return { commands, clicks, deps: {
-    env: desktop, platform: "linux" as const, which: (name: string) => tools.includes(name) ? `/usr/bin/${name}` : null,
+    pet: async () => null, env: desktop, platform: "linux" as const, which: (name: string) => tools.includes(name) ? `/usr/bin/${name}` : null,
     run: async (command: string[]) => { commands.push(command); return { code: 0, stdout: "(uint32 7,)\n", stderr: "" }; },
     watchClick: (id: number, url: string) => { clicks.push([id, url]); }, ...input
   } satisfies DesktopNoticeDeps };
@@ -53,7 +53,7 @@ test("只认点击信号", () => {
 function mac(result: Record<string, string>, code = 0) {
   const calls: Array<{ command: string[]; request: unknown }> = [];
   return { calls, deps: {
-    platform: "darwin" as const, macApp: () => "/opt/xuanwu.notifier/Xuanwu.app",
+    pet: async () => null, platform: "darwin" as const, macApp: () => "/opt/xuanwu.notifier/Xuanwu.app",
     run: async (command: string[]) => {
       const directory = command.at(-1)!;
       calls.push({ command, request: await Bun.file(join(directory, "request.json")).json() });
@@ -80,5 +80,20 @@ test("macOS 等授权、没权限、出错都不算弹成功", async () => {
   expect(await desktopNoticeSupport(mac({ state: "undetermined" }).deps)).toEqual({ supported: true, reason: "" });
   expect(await desktopNoticeSupport(mac({ state: "denied" }).deps)).toEqual({ supported: false, reason: "denied" });
   expect(await desktopNoticeSupport(mac({}, 1).deps)).toEqual({ supported: false, reason: "no_desktop" });
-  expect(await desktopNoticeSupport({ platform: "darwin", macApp: () => null })).toEqual({ supported: false, reason: "no_app" });
+  expect(await desktopNoticeSupport({ pet: async () => null, platform: "darwin", macApp: () => null })).toEqual({ supported: false, reason: "no_app" });
 });
+
+for (const platform of ["linux", "darwin"] as const) {
+  test(`${platform} 桌宠可用时只交给桌宠，保留授权结果`, async () => {
+    for (const outcome of ["shown", "asking", "denied"] as const) {
+      const f = deps([], { platform, pet: async (_, request) => {
+        if (!request) return "ok";
+        expect(request.url).toBe("http://hub.test/#/inbox");
+        return outcome;
+      } });
+      expect((await desktopNoticeSupport(f.deps)).supported).toBe(true);
+      expect(await showDesktopNotice("http://hub.test", notice, f.deps)).toBe(outcome);
+      expect(f.commands).toHaveLength(0);
+    }
+  });
+}

@@ -1,12 +1,14 @@
 /**
  * 在这台电脑上弹系统通知。中心本机和节点共用：网页走局域网 http，浏览器不给系统通知权限，所以由常驻进程来弹。
  *
+ * 优先交给同一用户的桌宠；没有桌宠时使用以下节点通道。
  * - Linux：直接调桌面通知的 D-Bus 接口（gdbus），点通知打开对应页面；没有 gdbus 时退回 notify-send（不能点）。
  *   不用 notify-send --action：libnotify 0.8.8 会把支持动作的 GNOME 误判成不支持。
  * - macOS：玄武自己的通知程序（macNotifier.ts），用自己的名字申请权限，点通知打开对应页面。
  *
  * 文字全部走参数，不拼进脚本或 shell；能打开的只有本中心的页面（中心只下发 `/#/…` 路径，地址用本机已配置的）。
  */
+import { callPetNotifier } from "./petNotifier.ts";
 import type { NodeCommandHandler } from "./agent.ts";
 import { cleanString, isRecord } from "../util/values.ts";
 import { callMacNotifier, macNotifierApp, MacNotifierLaunchError } from "./macNotifier.ts";
@@ -16,6 +18,7 @@ export type DesktopNoticeSupport = { supported: boolean; reason: "" | "no_deskto
 /** shown 已弹；asking 系统正在问用户，允许后自动弹这条；denied 系统设置里没开。 */
 export type DesktopNoticeOutcome = "shown" | "asking" | "denied";
 export type DesktopNoticeDeps = {
+  pet?: typeof callPetNotifier;
   env?: Record<string, string | undefined>;
   platform?: NodeJS.Platform;
   run?: (command: string[]) => Promise<{ code: number; stdout: string; stderr: string }>;
@@ -34,6 +37,14 @@ const NOTIFICATIONS = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH = "/org/freedesktop/Notifications";
 
 export async function desktopNoticeSupport(deps: DesktopNoticeDeps = {}): Promise<DesktopNoticeSupport> {
+  const platform = deps.platform ?? process.platform;
+  const state = await (deps.pet ?? callPetNotifier)(platform);
+  if (state === "denied") return { supported: false, reason: "denied" };
+  if (state === "ok" || state === "undetermined") return { supported: true, reason: "" };
+  return nativeSupport(deps);
+}
+
+async function nativeSupport(deps: DesktopNoticeDeps): Promise<DesktopNoticeSupport> {
   const { env = process.env, platform = process.platform, which = Bun.which } = deps;
   if (platform === "darwin") return await macSupport(deps);
   if (platform !== "linux") return { supported: false, reason: "platform" };
@@ -44,13 +55,15 @@ export async function desktopNoticeSupport(deps: DesktopNoticeDeps = {}): Promis
 export async function showDesktopNotice(hubUrl: string, notice: DesktopNotice, deps: DesktopNoticeDeps = {}): Promise<DesktopNoticeOutcome> {
   const { platform = process.platform, which = Bun.which, run = runCommand, watchClick = openOnClick, macApp = macNotifierApp } = deps;
   const url = `${hubUrl.replace(/\/+$/, "")}${notice.path}`;
+  const state = await (deps.pet ?? callPetNotifier)(platform, { title: notice.title, body: notice.body, url });
+  if (state === "shown" || state === "asking" || state === "denied") return state;
   if (platform === "darwin") {
     const app = macApp();
     if (!app) throw new Error("desktop notifications unavailable: no_app");
     const state = await callMacNotifier(app, { command: "notify", title: notice.title, body: notice.body, url }, run, RUN_TIMEOUT_MS);
     return state === "ok" ? "shown" : state === "denied" ? "denied" : "asking";
   }
-  const support = await desktopNoticeSupport(deps);
+  const support = await nativeSupport(deps);
   if (!support.supported) throw new Error(`desktop notifications unavailable: ${support.reason}`);
   const must = async (command: string[]) => {
     const result = await run(command);

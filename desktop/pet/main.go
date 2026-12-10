@@ -49,9 +49,9 @@ type petApp struct {
 	hub *Hub
 	win *mygo.Window
 
-	mu       sync.Mutex
-	cancel   context.CancelFunc
-	conn     ConnState
+	mu         sync.Mutex
+	cancel     context.CancelFunc
+	conn       ConnState
 	quiet      bool
 	streamOn   bool
 	layout     Layout
@@ -156,6 +156,7 @@ func (Pet) OpenCodexSession(threadID string) error {
 
 func main() {
 	log.SetPrefix("[xuanwu-pet] ")
+	mygo.App.SetName("玄武")
 	mygo.Bind(Pet{})
 	web, err := fs.Sub(webFiles, "web")
 	if err != nil {
@@ -164,6 +165,7 @@ func main() {
 	mygo.SetFrontend(web)
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory) // 不占 Dock，只在菜单栏有图标
 	mygo.App.OnWindowAllClosed(func() {})
+	mygo.App.OnNotificationClick(clickedNotice)
 	mygo.App.WhenReady(start)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
@@ -171,8 +173,14 @@ func main() {
 }
 
 func start() {
+	go func() {
+		if err := serveNotices(); err != nil {
+			log.Printf("系统通知接收失败：%v", err)
+		}
+	}()
 	pet, ok := loadPetPosition()
 	opts := mygo.WindowOptions{
+		Hidden:            len(os.Args) == 2 && os.Args[1] == "--notification-background",
 		Title:             "玄武",
 		URL:               "/",
 		Width:             winWidth,

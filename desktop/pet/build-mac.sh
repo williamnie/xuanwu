@@ -31,6 +31,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+touch "$APP/Contents/Resources/notices-v1"
 codesign --force --deep --sign - "$APP" >/dev/null
 echo "built $(pwd)/$APP"
 
