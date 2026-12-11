@@ -27,7 +27,21 @@ function originalEvidence(db: RunnerDatabase, issue: Issue): string[] {
     return action.type === "skill.run" && action.pi_action_id === skillId && Array.isArray(issues)
       && issues.some(item => objectValue(item).issue_id === issue.id);
   });
-  return action?.evidence_refs ?? [];
+  if (action) return action.evidence_refs;
+  if (!skillId && proposal.resolution === "edited" && hasEditedIssueCloseEvent(db, proposal.id, issue.id)) {
+    return proposal.actions.find(item => item.type === "issue.create")?.evidence_refs ?? proposal.evidence_refs;
+  }
+  return [];
+}
+
+function hasEditedIssueCloseEvent(db: RunnerDatabase, proposalId: string, issueId: number): boolean {
+  const rows = db.sqlite.query<{ payload_json: string }, [string]>(
+    "select payload_json from pi_action_events where action_id=? and event_type='inbox.proposal_closed' and reason='edited'"
+  ).all(`proposal:${proposalId}`);
+  return rows.some(row => {
+    const workId = cleanString(parseObject(row.payload_json).work_id);
+    return workId === String(issueId) || workId === `xw:work:issues:${issueId}`;
+  });
 }
 
 export function enqueueIssueStartReaction(db: RunnerDatabase, issueId: number) {

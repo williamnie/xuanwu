@@ -8,16 +8,46 @@ type CleanText = (text: string) => string;
 const HOUR = 3_600_000;
 const cleanLine = (value: string) => redactSensitiveText(value).replace(/\s+/g, " ").trim();
 
-export function relatedProjectIssues(db: RunnerDatabase, projectId: string, now: Date, neutralize: CleanText): string[] {
-  if (!projectId) return [];
+export function relatedProjectIssues(
+  db: RunnerDatabase, projectId: string, now: Date, neutralize: CleanText, chatId = 0
+): string[] {
   const since = new Date(now.getTime() - 24 * HOUR).toISOString();
-  const issues = db.sqlite.query<{ id: number; title: string; status: string }, [string, string, string]>(`
-    select id, title, status from issues
-    where project_id = ? and status in ('done', 'in_progress') and updated_at between ? and ?
-    order by updated_at desc, id desc limit 5
-  `).all(projectId, since, now.toISOString());
+  const seen = new Set<number>();
+  const issues: Array<{ id: number; title: string; status: string }> = [];
+  if (chatId > 0) {
+    // 本会话近 24h 通过分拣/matter 关联出的活跃工单（不依赖会话是否绑定 project_id），方便后续补充归到同一工单。
+    const chatIssues = db.sqlite.query<{ id: number; title: string; status: string }, [number, string, string]>(`
+      select distinct i.id, i.title, i.status
+      from inbox_decisions d
+      join matter_links lp on lp.entity_type = 'pi_action_proposal' and lp.entity_id = d.proposal_id
+      join matter_links li on li.matter_id = lp.matter_id and li.entity_type = 'issue'
+      join issues i on cast(i.id as text) = li.entity_id
+      where d.inbox_chat_id = ? and d.proposal_id <> ''
+        and i.status in ('triage', 'todo', 'in_progress')
+        and i.updated_at between ? and ?
+      order by i.updated_at desc, i.id desc limit 5
+    `).all(chatId, since, now.toISOString());
+    for (const issue of chatIssues) {
+      if (seen.has(issue.id)) continue;
+      seen.add(issue.id);
+      issues.push(issue);
+    }
+  }
+  if (projectId) {
+    const projectIssues = db.sqlite.query<{ id: number; title: string; status: string }, [string, string, string]>(`
+      select id, title, status from issues
+      where project_id = ? and status in ('done', 'in_progress') and updated_at between ? and ?
+      order by updated_at desc, id desc limit 5
+    `).all(projectId, since, now.toISOString());
+    for (const issue of projectIssues) {
+      if (seen.has(issue.id)) continue;
+      seen.add(issue.id);
+      issues.push(issue);
+    }
+  }
+  if (issues.length === 0) return [];
   let remaining = 300;
-  return issues.flatMap((issue) => {
+  return issues.slice(0, 6).flatMap((issue) => {
     const delivery = listStoredHandoffs(db, { work_id: `xw:work:issues:${issue.id}`, limit: 1 }).items[0]?.handoff.delivery;
     const refs = delivery && "branch_ref" in delivery ? [delivery.branch_ref, "commit_ref" in delivery ? delivery.commit_ref : ""].filter(Boolean) : [];
     const line = neutralize(`- #${issue.id} [${issue.status}] ${cleanLine(issue.title).slice(0, 76)} ${refs.join(" ")}`.trim());

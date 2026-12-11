@@ -3,6 +3,7 @@ import { createPiAction } from "../../db/repositories/pi/actions.ts";
 import { getActionProposal, updateActionProposalActions } from "../../db/repositories/pi/actionProposals.ts";
 import { insertSourcePlugin, updateSourcePlugin } from "../../db/repositories/sourcePlugins.ts";
 import { listSourcePluginSendsByStatus } from "../../db/repositories/sourcePluginOutbox.ts";
+import { resolveProposalDecision } from "../../http/work/attentionDecisionService.ts";
 import { autonomyFixture } from "../../http/pi/piInboxAutonomy.testFixture.ts";
 import { approveAsUser, issueProposal } from "../../http/pi/inboxIssueProposal.testFixture.ts";
 import { providerEventSink } from "../../runner/providerRuntimeEvents.ts";
@@ -79,4 +80,23 @@ test("按分拣技能派活也核对执行回执；多个发言人时跳过", as
   f.db.sqlite.run("update external_events set is_self=1 where id=?", [f.ids.a2!]);
   const row = enqueueIssueStartReaction(f.db, f.issueId)!.record;
   expect(JSON.parse(row.payload_json).payload.reply_target).toEqual({ conversationId: "chat-a", messageId: "a1" });
+});
+
+test("网页选项目并创建（改了再建）后补挂来源，开工同样贴钉钉 OK 表情", async () => {
+  const f = await setup();
+  insertSourcePlugin(f.db, { id: "dingtalk", plugin_id: "dingtalk", origin: "catalog", settings: {}, version: "0.5.8" });
+  updateSourcePlugin(f.db, "dingtalk", { enabled: true });
+  const proposal = issueProposal(f, "", "chat-a");
+  const now = new Date().toISOString();
+  const manualId = Number(f.db.sqlite.run(
+    "insert into issues(project_id,title,description,status,created_at,updated_at) values(?,?,?,?,?,?)",
+    ["demo-project", "手动选项目创建的任务", "desc", "todo", now, now]
+  ).lastInsertRowid);
+  await resolveProposalDecision(f.context, proposal.id, "reject", {
+    actor: "user", reason_code: "edited", project_id: "demo-project", work_id: `xw:work:issues:${manualId}`
+  });
+  f.db.sqlite.run("update issues set status='in_progress' where id=?", [manualId]);
+  const queued = enqueueIssueStartReaction(f.db, manualId);
+  expect(queued?.created).toBe(true);
+  expect(JSON.parse(queued!.record.payload_json).payload.reply_target).toEqual({ conversationId: "chat-a", messageId: "a2" });
 });

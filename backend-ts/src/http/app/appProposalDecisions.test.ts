@@ -6,6 +6,7 @@ import { getInboxTriageAnnotation } from "../../db/repositories/inbox/inboxTriag
 import { listBrainEvents } from "../../pi/brain/brainLedger.ts";
 import { approveAsUser, issueProposal } from "../pi/inboxIssueProposal.testFixture.ts";
 import { autonomyFixture, SOURCE } from "../pi/piInboxAutonomy.testFixture.ts";
+import { listProjects } from "../../db/repositories/projects.ts";
 import { decideAppCard } from "./appDecisions.ts";
 import { createSkillCandidate, listSkillCandidates } from "../../skills/business/skillCandidates.ts";
 
@@ -106,4 +107,35 @@ test("网页上批准收件箱建单提案即入队开工，不停在 triage", a
     "select payload from issue_events where issue_id=? and type='issue.lifecycle_control.v1'"
   ).get(issueId as number);
   expect(JSON.parse(control!.payload)).toMatchObject({ before_status: "triage", after_status: "todo", operation: "enqueue" });
+});
+
+test("项目待定的建单提案在 App/桌宠上提供项目选项，选定后成功建单并入队", async () => {
+  const f = await setup();
+  const projectId = listProjects(f.db)[0]!.id;
+  const proposal = issueProposal(f, "");
+  f.db.sqlite.run("update inbox_decisions set project_id='' where proposal_id=?", [proposal.id]);
+  const card = inboxCard(f);
+  expect(card.choices?.some(choice => choice.id === `project:${projectId}`)).toBe(true);
+
+  const missingChoice = await f.call(`/api/app/cards/${encodeURIComponent(card.id)}/decision`, {
+    method: "POST", json: { decision: "approve", expected_updated_at: card.updated_at }
+  });
+  expect(missingChoice.status).toBe(400);
+  expect(missingChoice.body.message).toContain("请先选择项目");
+  expect(getActionProposal(f.db, proposal.id)?.status).toBe("proposed");
+
+  const picked = await f.call(`/api/app/cards/${encodeURIComponent(card.id)}/decision`, {
+    method: "POST", json: { decision: "approve", choice_id: `project:${projectId}`, expected_updated_at: card.updated_at }
+  });
+  expect(picked.status).toBe(200);
+  const approved = getActionProposal(f.db, proposal.id)!;
+  expect(approved.status).toBe("approved");
+  expect(approved.actions[0]?.payload.project_id).toBe(projectId);
+  const issueId = approved.actions[0]?.result?.id as number;
+  expect(f.db.sqlite.query("select project_id, status from issues where id=?").get(issueId)).toEqual({
+    project_id: projectId, status: "todo"
+  });
+  expect(f.db.sqlite.query("select project_id from inbox_decisions where proposal_id=?").get(proposal.id)).toEqual({
+    project_id: projectId
+  });
 });

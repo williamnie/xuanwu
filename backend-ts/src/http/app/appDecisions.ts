@@ -12,6 +12,7 @@ import { isSkillCandidateProposal, startCandidateRevision } from "../../skills/b
 import { reviseProposal } from "../../app/reviseProposal.ts";
 import type { AppCardDecisionRequest } from "../../app/appContract.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
+import { getProject } from "../../db/repositories/projects.ts";
 import { getInboxDecisionByProposal } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { upsertInboxTriageAnnotation, ANNOTATION_CONCLUSIONS, type AnnotationConclusion } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
@@ -154,8 +155,27 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
           throw new HttpError(response.status, detail?.message?.trim() || detail?.error?.trim() || bt("b.http.app.appDecisions.12"));
         }
       } else {
-        const result = await resolveProposalDecision(context, target.id, body.decision, { actor, reason: body.reason, reason_code: body.reason });
+        const issueAction = body.decision === "approve" ? proposal.actions.find(action => action.type === "issue.create") : undefined;
+        const currentProject = typeof issueAction?.payload.project_id === "string" ? issueAction.payload.project_id.trim() : "";
+        const needsProject = Boolean(issueAction && (currentProject === "" || issueAction.payload.project_confirmation_required === true));
+        let actionEdits: Record<string, { payload: Record<string, unknown> }> | undefined;
+        let pickedProjectId = "";
+        if (issueAction && needsProject) {
+          pickedProjectId = body.choice_id?.startsWith("project:") ? body.choice_id.slice("project:".length).trim() : "";
+          if (!pickedProjectId || !getProject(db, pickedProjectId)) throw new HttpError(400, bt("b.http.app.appDecisions.pickProject"));
+          actionEdits = {
+            [issueAction.id]: {
+              payload: { project_id: pickedProjectId, project_confirmation_required: false, project_confirmed: true }
+            }
+          };
+        }
+        const result = await resolveProposalDecision(context, target.id, body.decision, {
+          actor, reason: body.reason, reason_code: body.reason, ...(actionEdits ? { action_edits: actionEdits } : {})
+        });
         for (const action of result.executions ?? []) assertActionExecution(action.execution_status, action.error);
+        if (pickedProjectId) {
+          db.sqlite.run("update inbox_decisions set project_id=? where proposal_id=? and project_id=''", [pickedProjectId, target.id]);
+        }
       }
       if(body.decision === "approve" && db.sqlite.query("select 1 from app_plans where proposal_id=?").get(target.id)) {
         const approved=getActionProposal(db,target.id);

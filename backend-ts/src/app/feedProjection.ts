@@ -29,6 +29,7 @@ import { commandCenterInboxReaders } from "../http/work/commandCenterInbox.ts";
 import { listBriefs } from "../pi/briefs/briefs.ts";
 import type { AppCard, AppFeedItem, AppFeedPage } from "./appContract.ts";
 import { getIssue } from "../db/repositories/issues.ts";
+import { listProjects } from "../db/repositories/projects.ts";
 import { proposalCardId } from "./cardIdentity.ts";
 import { unseenAgentSessionCards } from "./externalAgentSessions.ts";
 import { linkedContinuationCards } from "./linkedSessionContinuations.ts";
@@ -160,6 +161,10 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const id = decision ? `inbox:${decision.id}` : proposal ? `proposal:${proposal.id}` : `todo:${todoId}`;
     const chat = object(item.chat);
     const reply = item.kind === "reply_draft";
+    const projectSelection = item.kind === "triage_issue" ? issueProjectSelection(db, proposal) : { needsProject: false };
+    const primary = projectSelection.needsProject
+      ? (projectSelection.choices?.length ? { label: bt("b.app.feedProjection.pickProject"), decision: "approve" as const } : undefined)
+      : { label: reply ? bt("b.app.feedProjection.16") : todo ? bt("b.app.feedProjection.17") : item.kind === "skill_run" ? bt("b.app.feedProjection.run") : bt("b.app.feedProjection.18"), decision: "approve" as const };
     add({
       schema: "app.card.v1", id, kind: "decide", tone: "wait",
       intent: ({ reply_draft: "reply", reminder: "reminder", triage_issue: "task", todo: "todo", skill_run: "skill_run" } as Record<string, string>)[str(item.kind)],
@@ -181,7 +186,8 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
       facts: proposal ? selfReplyFacts(db, proposal) : undefined,
       ...(proposal?.actions[0]?.payload.self_start
         ? { self_start: selfStartFromPayload(proposal.actions[0].payload.self_start) } : {}),
-      primary: { label: reply ? bt("b.app.feedProjection.16") : todo ? bt("b.app.feedProjection.17") : item.kind === "skill_run" ? bt("b.app.feedProjection.run") : bt("b.app.feedProjection.18"), decision: "approve" },
+      ...(projectSelection.choices?.length ? { choices: projectSelection.choices, default_choice: projectSelection.defaultChoice } : {}),
+      primary,
       secondary: todo ? secondary().filter(action => action.decision !== "request_changes") : secondary(),
       updated_at: proposal?.updated_at ?? todo!.updated_at
     }, { kind: proposal ? "proposal" : "todo", id: proposal?.id ?? String(todoId) });
@@ -192,11 +198,15 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     if (proposal.actions[0]?.type === SKILL_CANDIDATE_ACTION) { add(skillCandidateCard(proposal, proposalCardId(db, proposal.id)), { kind: "proposal", id: proposal.id }); continue; }
     const plan=db.sqlite.query<{provider:string;acceptance:string;parent_run_id:string;parent_summary:string},[string]>("select provider,acceptance,parent_run_id,parent_summary from app_plans where proposal_id=?").get(proposal.id);
     const payload=proposal.actions[0]?.payload;
+    const projectSelection = plan ? { needsProject: false } : issueProjectSelection(db, proposal);
 
     add({ schema: "app.card.v1", id: proposalCardId(db, proposal.id), kind: "decide", tone: "wait", intent: "plan", label: bt("b.app.feedProjection.19"),
       subject_ref: { type: "action_proposal", id: proposal.id }, headline: proposal.summary || bt("b.app.feedProjection.20"),
       risk: proposal.actions.every(action => action.risk === "low") ? "low" : "high",
-      primary: { label: plan ? bt("b.app.feedProjection.6") : bt("b.app.feedProjection.18"), decision: "approve" },
+      ...(projectSelection.choices?.length ? { choices: projectSelection.choices, default_choice: projectSelection.defaultChoice } : {}),
+      primary: projectSelection.needsProject
+        ? (projectSelection.choices?.length ? { label: bt("b.app.feedProjection.pickProject"), decision: "approve" } : undefined)
+        : { label: plan ? bt("b.app.feedProjection.6") : bt("b.app.feedProjection.18"), decision: "approve" },
       facts: plan ? [{key:"project",label:bt("b.app.feedProjection.project"),value:String(payload?.project_id)},{key:"what",label:bt("b.app.feedProjection.what"),value:String(payload?.body).split("\n\n验收：")[0]!.split("\n\n上次 Run：")[0]!},{key:"acceptance",label:bt("b.app.feedProjection.21"),value:plan.acceptance},{key:"provider",label:bt("b.app.feedProjection.22"),value:plan.provider},...(plan.parent_run_id ? [{label:bt("b.app.feedProjection.23"),value:plan.parent_run_id},{label:bt("b.app.feedProjection.24"),value:plan.parent_summary.slice(0,400)}] : [])] : undefined,
       secondary: plan ? secondary() : secondary().filter(action => action.decision !== "request_changes"),
       evidence: proposal.actions.map(action => ({ label: action.type, text: action.summary || action.rationale || action.type })),
@@ -370,4 +380,26 @@ export function selfReplyFacts(db: RunnerDatabase, proposal: ActionProposalRecor
 function waitingOnOthers(db: RunnerDatabase, entityType: string, entityId: string | number): boolean {
   const matterId = matterForEntity(db, entityType, entityId);
   return matterId !== null && getMatter(db, matterId)?.status === "waiting_others";
+}
+
+/** 项目待定的建单提案：直接把可选项目投影成 choices，避免手机/桌宠点「同意」后因空 project_id 报资源不存在。 */
+function issueProjectSelection(db: RunnerDatabase, proposal: ActionProposalRecord | null): {
+  needsProject: boolean;
+  choices?: Array<{ id: string; label: string; detail?: string }>;
+  defaultChoice?: string;
+} {
+  const action = proposal?.actions.find((item) => item.type === "issue.create");
+  if (!action) return { needsProject: false };
+  const currentProject = str(action.payload.project_id);
+  const needsProject = currentProject === "" || action.payload.project_confirmation_required === true;
+  if (!needsProject) return { needsProject: false };
+  const projects = listProjects(db);
+  const choices = projects.map((project) => ({
+    id: `project:${project.id}`,
+    label: project.name?.trim() || project.id,
+    ...(project.name?.trim() && project.name.trim() !== project.id ? { detail: project.id } : {})
+  }));
+  const defaultChoice = currentProject && projects.some((project) => project.id === currentProject)
+    ? `project:${currentProject}` : undefined;
+  return { needsProject: true, choices, defaultChoice };
 }

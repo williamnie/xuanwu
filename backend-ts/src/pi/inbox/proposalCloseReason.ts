@@ -17,6 +17,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
 import { bt } from "../../i18n/text.ts";
 import { recordProposalCorrectionPreference } from "../feedback/behaviorFeedback.ts";
+import { enqueueIssueStartReaction } from "../issues/issueStartReaction.ts";
 
 export const PROPOSAL_CLOSE_REASONS = ["handled", "edited", "ignore", "todo", "other"] as const;
 export type ProposalCloseReason = typeof PROPOSAL_CLOSE_REASONS[number];
@@ -63,6 +64,9 @@ export function recordProposalClose(db: RunnerDatabase, proposal: ActionProposal
   if (close.code !== "handled") {
     recordProposalCorrectionPreference(db, { proposal, close, decision, actor, now });
   }
+  if (close.code === "edited") {
+    linkEditedIssueOrigin(db, proposal, close.work_id);
+  }
   const expected = EXPECTED[close.code];
   if (!decision || !expected) return false;
   if (close.code === "edited" && (close.project_id === "" || close.project_id === decision.project_id)) return false;
@@ -73,4 +77,24 @@ export function recordProposalClose(db: RunnerDatabase, proposal: ActionProposal
     event_ids: decision.event_ids, actor
   }, now);
   return true;
+}
+
+/** 网页「选项目并创建 / 编辑再建」走 Work Board 建单，这里把原分拣来源补挂回新 issue，确保开工贴表情等链路不断。 */
+function linkEditedIssueOrigin(db: RunnerDatabase, proposal: ActionProposalRecord, workId: string): void {
+  const issueId = parseEditedIssueId(workId);
+  const chatRef = proposal.source_item_ids.find((item) => /^inbox_chat:\d+$/.test(item));
+  if (!issueId || !chatRef) return;
+  const excerpt = [`proposal:${proposal.id}`, ...proposal.evidence_refs].join("\n");
+  db.sqlite.run(
+    "update issues set source_turn_id=?, source_excerpt=? where id=? and source_turn_id='' and source_excerpt=''",
+    [chatRef, excerpt, issueId]
+  );
+  // 网页建单默认入队，若在关提案前已抢先开工，这里补发一次（内部幂等去重）。
+  enqueueIssueStartReaction(db, issueId);
+}
+
+function parseEditedIssueId(workId: string): number {
+  const matched = /^(?:xw:work:issues:)?(\d+)$/.exec(workId.trim());
+  const id = matched ? Number(matched[1]) : 0;
+  return Number.isSafeInteger(id) && id > 0 ? id : 0;
 }

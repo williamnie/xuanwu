@@ -9,6 +9,8 @@ import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { createInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { createPiMemoryItem } from "../../db/repositories/pi.ts";
+import { createActionProposal, rejectActionProposal } from "../../db/repositories/pi/actionProposals.ts";
+import { createMatter, linkEntity } from "../matters/matterStore.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 import { createProject } from "../../db/repositories/projects.ts";
 import { saveProjectProfile } from "../../db/repositories/projectProfiles.ts";
@@ -303,5 +305,64 @@ test("same-project recent work and cross-group replies stay bounded and preserve
     expect(tight.blocks.recent_project_issues).toBe("");
     expect(tight.blocks.projects).toBe(result.blocks.projects);
     expect(tight.blocks.segment).toBe(result.blocks.segment);
+  });
+});
+
+test("prior decisions surface user-handled, user-ignored, and active linked issues even without project binding", async () => {
+  await withDb((db) => {
+    createProject(db, { id: "demo", name: "Demo", cwd: "/var/tmp", provider: "codex" });
+    const first = ingest(db, line("w1", 0, "chat-dm", "alice", "视频充值后仍有水印"));
+    db.sqlite.run("update external_events set inbox_status='covered' where id=?", [first.eventId]);
+    ingest(db, line("w2", 60, "chat-dm", "alice", "会员撤销后也没有水印"));
+    const chatId = first.inboxChatId;
+    const run = createInboxTriageRun(db, {
+      inbox_chat_id: chatId, first_event_id: first.eventId, last_event_id: first.eventId,
+      trigger: "quiet_window", prompt_version: "test"
+    }, NOW);
+
+    const pHandled = createActionProposal(db, {
+      id: "p-handled", skill_run_id: `inbox-triage:${run.id}`, origin: "inbox", source_item_ids: [`inbox_chat:${chatId}`],
+      summary: "排查水印", actions: [{ type: "issue.create", payload: { title: "排查水印" } }]
+    }, NOW);
+    rejectActionProposal(db, pHandled.id, "user:mobile", "user_handled");
+    createInboxDecision(db, {
+      triage_run_id: run.id, inbox_chat_id: chatId, conclusion: "triage_issue",
+      reason: "排查充值后水印问题", event_ids: [first.eventId], proposal_id: pHandled.id
+    }, NOW);
+
+    const pIgnored = createActionProposal(db, {
+      id: "p-ignored", skill_run_id: `inbox-triage:${run.id}`, origin: "inbox", source_item_ids: [`inbox_chat:${chatId}`],
+      summary: "忽略测试", actions: [{ type: "issue.create", payload: { title: "忽略测试" } }]
+    }, NOW);
+    rejectActionProposal(db, pIgnored.id, "user:mobile", "user_ignore");
+    createInboxDecision(db, {
+      triage_run_id: run.id, inbox_chat_id: chatId, conclusion: "triage_issue",
+      reason: "忽略的旧问题", event_ids: [first.eventId], proposal_id: pIgnored.id
+    }, NOW);
+
+    const pApproved = createActionProposal(db, {
+      id: "p-approved", skill_run_id: `inbox-triage:${run.id}`, origin: "inbox", source_item_ids: [`inbox_chat:${chatId}`],
+      summary: "排查会员水印异常", status: "approved", actions: [{ type: "issue.create", payload: { title: "排查会员水印异常" } }]
+    }, NOW);
+    db.sqlite.run(
+      "insert into issues(project_id,title,description,status,created_at,updated_at) values('demo','排查会员水印异常','原文','triage',?,?)",
+      [NOW.toISOString(), NOW.toISOString()]
+    );
+    const issueId = db.sqlite.query<{ id: number }, []>("select max(id) id from issues").get()!.id;
+    const matter = createMatter(db, { title: "排查会员水印异常", originKind: "inbox_proposal", status: "open", now: NOW });
+    linkEntity(db, { matterId: matter.id, entityType: "pi_action_proposal", entityId: pApproved.id, role: "origin", now: NOW });
+    linkEntity(db, { matterId: matter.id, entityType: "issue", entityId: issueId, role: "execution", now: NOW });
+    linkEntity(db, { matterId: matter.id, entityType: "external_event", entityId: first.eventId, role: "context", now: NOW });
+    createInboxDecision(db, {
+      triage_run_id: run.id, inbox_chat_id: chatId, conclusion: "triage_issue",
+      reason: "排查会员水印异常", event_ids: [first.eventId], proposal_id: pApproved.id
+    }, NOW);
+
+    const context = buildTriageContext(db, buildTriageJob(db, getInboxChat(db, chatId)!, NOW), { now: NOW });
+    expect(context.blocks.decisions).toContain("当前：用户已自行处理");
+    expect(context.blocks.decisions).toContain("当前：用户已点不用管");
+    expect(context.blocks.decisions).toContain(`当前：已建工单 #${issueId}（triage）`);
+    expect(context.blocks.recent_project_issues).toContain(`#${issueId} [triage] 排查会员水印异常`);
+    expect(context.text).toContain(`已有工单 #${issueId} triage`);
   });
 });

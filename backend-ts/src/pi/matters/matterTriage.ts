@@ -11,7 +11,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { addMatterIntent, appendMatterEvent, linkEntity, matterForEntity, resolveMatterId } from "./matterStore.ts";
 
 export type MatterContextRef = { ref: string; matter_id: number };
-type CandidateRow = { id: number; title: string; status: string; updated_at: string; quote: string | null; cross_chat: string; wait_label: string };
+type CandidateRow = { id: number; title: string; status: string; updated_at: string; quote: string | null; cross_chat: string; wait_label: string; issue_id: number | null; issue_status: string | null };
 
 const CANDIDATE_LIMIT = 5;
 const STATUS_TEXT: Record<string, string> = {
@@ -48,7 +48,13 @@ export function matterCandidates(db: RunnerDatabase, chatId: number, neutralize:
       case when m.status = 'waiting_others' and m.waiting_person_key <> '' then
         coalesce((select display_name from inbox_people p where p.source || ':' || p.person_key = m.waiting_person_key limit 1), m.waiting_person_key)
         else '' end as wait_label,
-      (select raw_quote from matter_intents i where i.matter_id = m.id order by i.id desc limit 1) as quote
+      (select raw_quote from matter_intents i where i.matter_id = m.id order by i.id desc limit 1) as quote,
+      (select i.id from matter_links li join issues i on cast(i.id as text) = li.entity_id
+        where li.matter_id = m.id and li.entity_type = 'issue' and i.status in ('triage', 'todo', 'in_progress')
+        order by case i.status when 'todo' then 0 when 'triage' then 1 else 2 end, i.updated_at desc, i.id desc limit 1) as issue_id,
+      (select i.status from matter_links li join issues i on cast(i.id as text) = li.entity_id
+        where li.matter_id = m.id and li.entity_type = 'issue' and i.status in ('triage', 'todo', 'in_progress')
+        order by case i.status when 'todo' then 0 when 'triage' then 1 else 2 end, i.updated_at desc, i.id desc limit 1) as issue_status
     from ranked x join matters m on m.id = x.matter_id
     where x.rank = 1 and m.status not in ('done', 'dropped') and m.merged_into = 0
     order by (x.inbox_chat_id = 0) desc, (x.inbox_chat_id = ?) desc, m.updated_at desc, m.id desc limit ${CANDIDATE_LIMIT}
@@ -58,7 +64,8 @@ export function matterCandidates(db: RunnerDatabase, chatId: number, neutralize:
     const quote = (row.quote ?? "").replace(/\s+/g, " ").slice(0, 120);
     const source = row.cross_chat ? `｜来源：${neutralize(row.cross_chat.slice(0, 40))}` : "";
     const status = row.wait_label ? `等${neutralize(row.wait_label.slice(0, 50))}回` : (STATUS_TEXT[row.status] ?? row.status);
-    return `- m${index + 1}（${status}）${neutralize(row.title.slice(0, 80))}${source}${quote ? `｜原话：${neutralize(quote)}` : ""}`;
+    const issueTag = row.issue_id ? `｜已有工单 #${row.issue_id} ${row.issue_status ?? ""}`.trimEnd() : "";
+    return `- m${index + 1}（${status}${issueTag}）${neutralize(row.title.slice(0, 80))}${source}${quote ? `｜原话：${neutralize(quote)}` : ""}`;
   });
   return { lines, refs };
 }

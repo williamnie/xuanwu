@@ -80,4 +80,34 @@ describe("TD-1 7.1 schema", () => {
       "decisions/1/memories: not an array, dropped"
     ]);
   });
+
+  test("moves top-level project_id and project_confidence into issue without overwriting explicit issue fields", () => {
+    const parsed = parseTriageOutput({
+      decisions: [
+        {
+          event_refs: ["e1"], conclusion: "triage_issue", reason: "部署官网", risk: "high", confidence: 0.99,
+          issue: { title: "部署页面", body: "合并到 app-dev" },
+          project_id: "movo-website", project_confidence: 0.98
+        },
+        {
+          event_refs: ["e2"], conclusion: "triage_issue", reason: "保留已有项目", risk: "low", confidence: 0.9,
+          issue: { title: "修 bug", body: "处理", project_id: "movo-mobile", project_confidence: 0.92 },
+          project_id: "movo-website", project_confidence: 0.5
+        }
+      ],
+      summary: "测试项目字段迁移"
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.output.decisions[0]?.issue).toEqual({
+      title: "部署页面", body: "合并到 app-dev", project_id: "movo-website", project_confidence: 0.98
+    });
+    expect(parsed.output.decisions[1]?.issue).toEqual({
+      title: "修 bug", body: "处理", project_id: "movo-mobile", project_confidence: 0.92
+    });
+    expect(parsed.repairs).toEqual([
+      "decisions/0/issue/project_id: moved from decision top-level",
+      "decisions/0/issue/project_confidence: moved from decision top-level"
+    ]);
+  });
 });

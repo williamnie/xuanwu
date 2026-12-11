@@ -2,7 +2,7 @@ import { entrustDirectTask, isDirectTaskReadOnly } from "../matters/directTask.t
 import { matchWaitingMatter } from "../matters/matterWaiting.ts";
 import { actionFamily } from "../precedents/actionFamily.ts";
 import { decisionFamily } from "../precedents/precedentCheck.ts";
-import { appendInboxIssueFollowup } from "./triageIssueFollowup.ts";
+import { appendInboxIssueFollowup, findChatActiveIssueMatter } from "./triageIssueFollowup.ts";
 /**
  * TD-1 7.2 引擎校验与 7.3 结论落地。
  *
@@ -325,6 +325,14 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
           // ADR-XW-0102：和你自己在做的某个会话有关时先问你，不直接出提案。
           if (decision.related_session) attentionId = createOwnSessionLinkItem(db, { ...deferred, bundleId: input.bundleId, intakeRunId: attentionIntakeRun() });
           else {
+            if (!matterId && decision.conclusion === "triage_issue") {
+              matterId = findChatActiveIssueMatter(db, {
+                chatId: chat.id,
+                projectId: projectId?.project_id ?? "",
+                title: decision.issue?.title || decision.reason,
+                now
+              });
+            }
             const addedTo = matterId && decision.conclusion === "triage_issue"
               ? appendInboxIssueFollowup(db, matterId, projectId?.project_id ?? "", decision.event_ids, input.context.segment)
               : null;

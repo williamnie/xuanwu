@@ -179,10 +179,10 @@ export function buildTriageContext(
 
   const quoted = quotedContext(db, segmentEvents, prior, timeZone);
   const header = headerText(chat, now, timeZone);
-  const relatedIssues = relatedProjectIssues(db, chat.project_id, now, neutralize);
+  const relatedIssues = relatedProjectIssues(db, chat.project_id, now, neutralize, chat.id);
   const crossReplies = relatedCrossChatReplies(db, chat, segment, now, neutralize);
   let relatedIssuesBlock = relatedIssues.length ? fitBlock({
-    heading: "## 同项目近 24 小时的工单（只作参考）", lines: relatedIssues, empty: ""
+    heading: "## 本会话及同项目近 24 小时的工单（只作参考；同一件事已有活跃工单时优先补充而非另建）", lines: relatedIssues, empty: ""
   }, 300, "recent_project_issues", truncatedBlocks) : "";
   let crossRepliesBlock = crossReplies.length
     ? `## 其他群最近可能答过的问题

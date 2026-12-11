@@ -84,6 +84,25 @@ function repairMemories(value: Record<string, unknown>): string[] {
   decisions.forEach((decision, index) => {
     if (!decision || typeof decision !== "object") return;
     const record = decision as Record<string, unknown>;
+    if (record.conclusion === "triage_issue" && record.issue && typeof record.issue === "object" && !Array.isArray(record.issue)) {
+      const issue = record.issue as Record<string, unknown>;
+      const issueProject = typeof issue.project_id === "string" ? issue.project_id.trim() : "";
+      const topProject = typeof record.project_id === "string" ? record.project_id.trim() : "";
+      if (!issueProject && topProject) {
+        issue.project_id = topProject;
+        delete record.project_id;
+        repairs.push(`decisions/${index}/issue/project_id: moved from decision top-level`);
+      }
+      const hasIssueConfidence = typeof issue.project_confidence === "number" && Number.isFinite(issue.project_confidence);
+      const topConfidence = typeof record.project_confidence === "number" && Number.isFinite(record.project_confidence)
+        && record.project_confidence >= 0 && record.project_confidence <= 1
+        ? record.project_confidence : undefined;
+      if (!hasIssueConfidence && topConfidence !== undefined) {
+        issue.project_confidence = topConfidence;
+        delete record.project_confidence;
+        repairs.push(`decisions/${index}/issue/project_confidence: moved from decision top-level`);
+      }
+    }
     if ("self_start" in record && !Value.Check(selfStartSchema, record.self_start)) {
       delete record.self_start;
       repairs.push(`decisions/${index}/self_start: invalid score dropped`);

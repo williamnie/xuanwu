@@ -46,6 +46,7 @@
  "b.http.app.appDecisions.5": "请选择不用的原因",
  "b.http.app.appDecisions.6": "请说一句哪里要改",
  "b.http.app.appDecisions.7": "请选一个处理方式",
+ "b.http.app.appDecisions.pickProject": "请先选择项目",
  "b.http.app.appDecisions.8": "请选择如何继续",
  "b.http.app.appDecisions.9": "继续当前任务，保留用户已有要求。",
  "b.http.app.appDecisions.10": "验收失败",

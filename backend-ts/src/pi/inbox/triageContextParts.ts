@@ -161,9 +161,33 @@ export function openItemParts(
 }
 
 export function followUpStatus(db: RunnerDatabase, decision: InboxDecisionRecord): string {
-  if (decision.proposal_id) return proposalStatus(db, decision.proposal_id);
+  if (decision.proposal_id) return proposalFollowUpLabel(db, decision.proposal_id);
   if (decision.attention_item_id > 0) return attentionStatus(db, decision.attention_item_id);
   return "";
+}
+
+/** 渲染给模型看的提案结果：明确区分「用户已自行处理」「用户已点不用管」「已建工单 #id」，避免全显示成模糊的 rejected。 */
+function proposalFollowUpLabel(db: RunnerDatabase, id: string): string {
+  const row = db.sqlite.query<{ status: string; resolution: string; decision_reason: string }, [string]>(
+    "select status, resolution, decision_reason from pi_action_proposals where id=?"
+  ).get(id);
+  if (!row) return "";
+  const reason = row.decision_reason.trim();
+  if (row.resolution === "handled_by_user" || /^user_(?:handled|replied)\b/.test(reason)) return "用户已自行处理";
+  if (/^user_ignore\b/.test(reason)) return "用户已点不用管";
+  if (row.status === "approved") {
+    const issue = db.sqlite.query<{ id: number; status: string }, [string]>(`
+      select i.id, i.status
+      from matter_links lp
+      join matter_links li on li.matter_id = lp.matter_id and li.entity_type = 'issue'
+      join issues i on cast(i.id as text) = li.entity_id
+      where lp.entity_type = 'pi_action_proposal' and lp.entity_id = ?
+      order by case i.status when 'in_progress' then 0 when 'todo' then 1 when 'triage' then 2 else 3 end, i.updated_at desc, i.id desc
+      limit 1
+    `).get(id);
+    if (issue) return `已建工单 #${issue.id}（${issue.status}）`;
+  }
+  return row.status;
 }
 
 export function isOpen(db: RunnerDatabase, decision: InboxDecisionRecord): boolean {

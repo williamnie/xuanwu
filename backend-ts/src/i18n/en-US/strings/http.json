@@ -46,6 +46,7 @@
  "b.http.app.appDecisions.5": "Choose why it's not needed",
  "b.http.app.appDecisions.6": "Say what needs changing",
  "b.http.app.appDecisions.7": "Choose how to handle it",
+ "b.http.app.appDecisions.pickProject": "Please choose a project first",
  "b.http.app.appDecisions.8": "Choose how to continue",
  "b.http.app.appDecisions.9": "Continue the current task, keeping the user's existing requirements.",
  "b.http.app.appDecisions.10": "Acceptance failed",
