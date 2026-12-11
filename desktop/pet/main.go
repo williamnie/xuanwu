@@ -65,6 +65,7 @@ type petApp struct {
 	roamPaused bool
 	walk       WalkState
 	roamItem   *mygo.MenuItem
+	returnHome *mygo.Point // 主动走向光标前记录的原位，处理完后走回这里
 }
 
 var app = &petApp{hub: newHub()}

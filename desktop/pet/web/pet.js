@@ -29,6 +29,8 @@ const state = {
   hovering: false,
   roamPausedSent: null,
   approaching: false,
+  returning: false,
+  shouldReturn: false,
   items: new Map(),
   status: { waiting: 0, running: 0 },
   conn: { state: "connecting", message: "" },
@@ -242,12 +244,12 @@ function updatePose() {
   const pet = $("pet");
   const skin = SKINS.find(s => s.id === state.skin) || SKINS[0];
   const working = (state.status.running || 0) > 0 || state.waitingReply;
-  const resting = !working && !state.approaching && !pet.classList.contains("walking")
+  const resting = !working && !state.approaching && !state.returning && !pet.classList.contains("walking")
     && !state.dockOpen && !state.hovering && $("bubble").classList.contains("hidden") && $("urgent").classList.contains("hidden");
   pet.dataset.pose = resting ? "rest" : working ? "work" : "awake";
   // 道具只随真实任务状态出现；走路和免打扰时给宠物本体留出空间。
   let activity = "";
-  if (state.conn.state === "online" && !state.quiet && !state.approaching && !pet.classList.contains("walking")) {
+  if (state.conn.state === "online" && !state.quiet && !state.approaching && !state.returning && !pet.classList.contains("walking")) {
     const mode = $("bubble").dataset.mode;
     if (mode === "card" || !$("urgent").classList.contains("hidden")) activity = "decision";
     else if (mode === "notice" && state.notice?.completed) activity = "finished";
@@ -281,30 +283,92 @@ async function approachForMessage() {
   state.approaching = true;
   noteAttention(); // 走过来一次就算打过招呼，接下来 10 分钟就地冒泡
   const pet = $("pet");
+  const hadReturn = state.shouldReturn;
+  let moved = false;
   try {
     state.roamPausedSent = true;
     await go.call("SetRoamPaused", true);
+    await go.call("RememberReturnHome");
     const start = performance.now();
     while (canApproach() && performance.now() - start < 4800) {
       const secondsLeft = 2.8 - (performance.now() - start) / 1000;
       const step = await go.call("StepTowardCursor", secondsLeft);
       if (step.arrived) break;
+      moved = true;
       pet.classList.add("approaching");
       pet.classList.toggle("approach-left", step.left);
       await new Promise(resolve => setTimeout(resolve, 40));
     }
+    if (moved) state.shouldReturn = true;
+    else if (!hadReturn) go.call("ClearReturnHome").catch(() => {});
   } catch {
     // 桌面环境无法定位鼠标时，仍在原处显示消息。
   } finally {
     state.approaching = false;
-    pet.classList.remove("approaching", "approach-left");
+    if (!state.returning) pet.classList.remove("approaching", "approach-left");
     render();
+  }
+}
+
+function isUiQuiet() {
+  return $("bubble").classList.contains("hidden")
+    && $("urgent").classList.contains("hidden")
+    && $("error-bar").classList.contains("hidden")
+    && !state.dockOpen
+    && !state.skinOpen
+    && !state.quietOpen
+    && !state.waitingReply
+    && !state.notice;
+}
+
+function canReturn() {
+  return !demo
+    && state.shouldReturn
+    && !state.approaching
+    && !drag
+    && !state.hovering
+    && isUiQuiet();
+}
+
+// 主动走到鼠标旁边提示完、用户处理或收起后，自动跑回出发前的位置，避免挡住工作区。
+async function returnFromMessage() {
+  if (state.returning || !canReturn()) return;
+  state.returning = true;
+  const pet = $("pet");
+  updatePose();
+  try {
+    state.roamPausedSent = true;
+    await go.call("SetRoamPaused", true);
+    const start = performance.now();
+    let arrived = false;
+    while (canReturn() && performance.now() - start < 4800) {
+      const secondsLeft = 1.6 - (performance.now() - start) / 1000;
+      const step = await go.call("StepTowardHome", secondsLeft);
+      if (step.arrived) {
+        arrived = true;
+        break;
+      }
+      pet.classList.add("approaching");
+      pet.classList.toggle("approach-left", step.left);
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    if (arrived || performance.now() - start >= 4800) {
+      state.shouldReturn = false;
+      go.call("ClearReturnHome").catch(() => {});
+    }
+  } catch {
+    state.shouldReturn = false;
+  } finally {
+    state.returning = false;
+    if (!state.approaching) pet.classList.remove("approaching", "approach-left");
+    updatePose();
+    syncRoamPause();
   }
 }
 
 function syncRoamPause() {
   const bubbleVisible = !$("bubble").classList.contains("hidden") || !$("urgent").classList.contains("hidden");
-  const paused = state.approaching || state.dockOpen || bubbleVisible || !$("error-bar").classList.contains("hidden") || state.skinOpen || state.quietOpen || !!drag || state.hovering;
+  const paused = state.approaching || state.returning || state.dockOpen || bubbleVisible || !$("error-bar").classList.contains("hidden") || state.skinOpen || state.quietOpen || !!drag || state.hovering;
   if (state.roamPausedSent === paused) return;
   state.roamPausedSent = paused;
   go.call("SetRoamPaused", paused).catch(() => {});
@@ -449,11 +513,15 @@ function render() {
   renderAttachments();
 
   scheduleCollapse(mode === "card" ? pending : null);
+  if ($("bubble").classList.contains("hidden") && $("urgent").classList.contains("hidden") && !showDock) {
+    bubbleHover = false;
+  }
   renderQuietPop();
   updatePose();
   renderSkinPop();
   syncRoamPause();
   queueRegions();
+  if (canReturn() && !state.returning) void returnFromMessage();
 }
 
 const CARD_IDLE_MS = 3 * 60_000;
@@ -681,6 +749,22 @@ function renderBubble(mode, { pending, cards, activeReply }) {
       };
       chips.append(toggle);
     }
+    for (const action of (pending.secondary || [])) {
+      if (action.decision === "reject") {
+        const label = isSkill(pending) ? "不要了" : (action.label || "不用");
+        const btn = makeChip(label);
+        btn.onclick = () => {
+          const reason = rejectNeedsReason(pending) ? (replied ? "handled" : "ignore") : "";
+          decideCard(pending, "reject", { reason, okTitle: label });
+        };
+        chips.append(btn);
+      } else if (action.decision === "snooze") {
+        const label = action.label || "稍后";
+        const btn = makeChip(label);
+        btn.onclick = () => decideCard(pending, "snooze", { okTitle: "稍后再提醒你" });
+        chips.append(btn);
+      }
+    }
     nodes.push(chips);
 
     if (switchChoices.length && state.switchOpenFor === pending.id) {
@@ -904,7 +988,7 @@ function makeChip(label, { primary = false, detail = "" } = {}) {
   return btn;
 }
 
-function flashNotice(title, body = "", { ok = true, ms = 5000, completed = false, log = false } = {}) {
+function flashNotice(title, body = "", { ok = true, ms = 5000, completed = false, log = false, ignoreHover = false } = {}) {
   clearTimeout(noticeTimer);
   const notice = { title, body, ok, completed, at: new Date().toISOString(), seen: false };
   state.notice = notice;
@@ -915,7 +999,7 @@ function flashNotice(title, body = "", { ok = true, ms = 5000, completed = false
   render();
   const expire = () => {
     if (state.notice !== notice) return;
-    if (bubbleHover) { noticeTimer = setTimeout(expire, 1500); return; }
+    if (!ignoreHover && bubbleHover) { noticeTimer = setTimeout(expire, 1500); return; }
     if (log && !notice.seen) state.unseenNotices = true;
     state.notice = null;
     render();
@@ -1081,7 +1165,13 @@ async function decideCard(card, decision, { reason = "", instruction = "", choic
     const rest = (isUrgentApproval(card) ? urgentCards() : pendingCards())
       .filter((c) => c.id !== card.id && !state.dismissed.has(dismissKey(c)));
     if (rest.length && (isUrgentApproval(card) || !state.collapsed)) showDoneNote(okTitle);
-    else flashNotice(okTitle, card.headline, { ok: true, ms: 3000 });
+    else {
+      if (!$("i-text").value.trim()) {
+        state.dockOpen = false;
+        state.toolsOpen = false;
+      }
+      flashNotice(okTitle, card.headline, { ok: true, ms: state.shouldReturn ? 1200 : 3000, ignoreHover: true });
+    }
     return true;
   } catch (err) {
     reportError("card:" + card.id, "处理失败", err);
@@ -1149,7 +1239,7 @@ async function replySession(card, sessionId, text) {
     state.dockOpen = false;
     nod();
     const queued = msg?.status === "sending" && msg.reason;
-    flashNotice(queued ? `排上了 · ${agentOf(card)}` : `已交给 ${agentOf(card)}，它接着干`, queued ? msg.reason : card.headline, { ok: true, ms: 4000 });
+    flashNotice(queued ? `排上了 · ${agentOf(card)}` : `已交给 ${agentOf(card)}，它接着干`, queued ? msg.reason : card.headline, { ok: true, ms: state.shouldReturn ? 1600 : 4000, ignoreHover: state.shouldReturn });
   } catch (err) {
     reportError("card:" + card.id, "没发进会话", err);
   } finally {
@@ -1427,7 +1517,12 @@ document.addEventListener("keydown", (e) => {
 // ---------- 拖动与点击 ----------
 let drag = null;
 $("pet").addEventListener("mouseenter", () => { state.hovering = true; syncRoamPause(); updatePose(); });
-$("pet").addEventListener("mouseleave", () => { state.hovering = false; syncRoamPause(); updatePose(); });
+$("pet").addEventListener("mouseleave", () => {
+  state.hovering = false;
+  syncRoamPause();
+  updatePose();
+  if (canReturn() && !state.returning) void returnFromMessage();
+});
 $("pet").addEventListener("mousedown", async (e) => {
   if (e.button !== 0) return;
   e.preventDefault();
@@ -1466,6 +1561,7 @@ function finishDrag({ allowClick = false } = {}) {
   $("pet").classList.remove("dragging");
   syncRoamPause();
   if (d.moved) {
+    state.shouldReturn = false;
     if (!nativeDrag) go.call("SavePosition").catch(() => {});
     return;
   }

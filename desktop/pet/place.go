@@ -100,6 +100,7 @@ func (Pet) CurrentLayout() Layout {
 func (Pet) SavePosition() {
 	app.mu.Lock()
 	p := app.pet
+	app.returnHome = nil
 	app.mu.Unlock()
 	_ = os.MkdirAll(configDir(), 0o700)
 	data, _ := json.Marshal(savedPosition{Pet: &p})

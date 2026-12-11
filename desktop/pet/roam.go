@@ -222,6 +222,36 @@ type CursorStep struct {
 	Left    bool `json:"left"`
 }
 
+// RememberReturnHome 记录宠物主动走向光标前的位置；若已有记录（如连续提醒）则保留最初的原位。
+func (Pet) RememberReturnHome() {
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	if app.returnHome == nil {
+		p := app.pet
+		app.returnHome = &p
+	}
+}
+
+// ClearReturnHome 清除已记录的原位。
+func (Pet) ClearReturnHome() {
+	app.mu.Lock()
+	app.returnHome = nil
+	app.mu.Unlock()
+}
+
+func stepToward(target mygo.Point, secondsLeft float64) CursorStep {
+	cur := (Pet{}).PetPosition()
+	dx, dy := float64(target.X-cur.X), float64(target.Y-cur.Y)
+	dist := math.Hypot(dx, dy)
+	if dist < 2 {
+		return CursorStep{Arrived: true}
+	}
+	// 短距离慢走，跨屏时适当加速。限制单步位移，避免光标突然跳动时瞬移。
+	step := math.Min(dist, math.Min(36, math.Max(5, dist*0.04/math.Max(secondsLeft, 0.04))))
+	placePet(cur.X+int(math.Round(dx*step/dist)), cur.Y+int(math.Round(dy*step/dist)))
+	return CursorStep{Arrived: step == dist, Left: dx < 0}
+}
+
 func (Pet) StepTowardCursor(secondsLeft float64) CursorStep {
 	if !app.win.IsVisible() || (Pet{}).IsQuiet() {
 		return CursorStep{Arrived: true}
@@ -237,14 +267,31 @@ func (Pet) StepTowardCursor(secondsLeft float64) CursorStep {
 	}
 	x = clamp(x, a.X, a.X+a.Width-petSize)
 	y := clamp(p.Y-petSize/2, a.Y, a.Y+a.Height-petSize)
-	cur := (Pet{}).PetPosition()
-	dx, dy := float64(x-cur.X), float64(y-cur.Y)
-	dist := math.Hypot(dx, dy)
-	if dist < 2 {
+	return stepToward(mygo.Point{X: x, Y: y}, secondsLeft)
+}
+
+// StepTowardHome 让宠物走回 RememberReturnHome 记录的原位，到达后清除记录。
+func (Pet) StepTowardHome(secondsLeft float64) CursorStep {
+	if app.win == nil || !app.win.IsVisible() {
 		return CursorStep{Arrived: true}
 	}
-	// 短距离慢走，跨屏时适当加速。限制单步位移，避免光标突然跳动时瞬移。
-	step := math.Min(dist, math.Min(36, math.Max(5, dist*0.04/math.Max(secondsLeft, 0.04))))
-	placePet(cur.X+int(math.Round(dx*step/dist)), cur.Y+int(math.Round(dy*step/dist)))
-	return CursorStep{Arrived: step == dist, Left: dx < 0}
+	app.mu.Lock()
+	home := app.returnHome
+	app.mu.Unlock()
+	if home == nil {
+		return CursorStep{Arrived: true}
+	}
+	target := *home
+	a := mygo.Screen.DisplayNearestPoint(mygo.Point{X: target.X + petSize/2, Y: target.Y + petSize/2}).WorkArea
+	if a.Width >= petSize && a.Height >= petSize {
+		target.X = clamp(target.X, a.X, a.X+a.Width-petSize)
+		target.Y = clamp(target.Y, a.Y, a.Y+a.Height-petSize)
+	}
+	res := stepToward(target, secondsLeft)
+	if res.Arrived {
+		app.mu.Lock()
+		app.returnHome = nil
+		app.mu.Unlock()
+	}
+	return res
 }
