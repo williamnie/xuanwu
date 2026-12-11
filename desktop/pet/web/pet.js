@@ -60,6 +60,8 @@ const state = {
 
   // 仅限本次会话里主动触发的回复 / 通知，不回显启动前的陈旧聊天
   lastPrompt: "",
+  replyPromptFor: null,  // 与 lastPrompt 绑定的回复 id，避免石头主动推送的新消息错贴旧标题
+  replySeen: false,
   waitingReply: false,
   activeReplyId: null,   // 本次新收到的玄武回复 id
   notice: null,          // 临时提示（办完了 / 已执行）
@@ -513,6 +515,7 @@ function render() {
   renderAttachments();
 
   scheduleCollapse(mode === "card" ? pending : null);
+  scheduleReplyAutoClose(mode === "reply" ? activeReply : null);
   if ($("bubble").classList.contains("hidden") && $("urgent").classList.contains("hidden") && !showDock) {
     bubbleHover = false;
   }
@@ -548,6 +551,51 @@ function scheduleCollapse(card) {
   }, CARD_IDLE_MS);
 }
 
+const REPLY_AUTO_CLOSE_MS = 15_000;
+const REPLY_LONG_CLOSE_MS = 22_000;
+let replyCloseTimer = 0;
+let replyCloseKey = "";
+function scheduleReplyAutoClose(reply) {
+  if (!reply) {
+    clearTimeout(replyCloseTimer);
+    replyCloseTimer = 0;
+    replyCloseKey = "";
+    return;
+  }
+  const text = String(reply.text || "");
+  const key = `${reply.id}:${text.length}`;
+  if (replyCloseTimer && replyCloseKey === key) return;
+  clearTimeout(replyCloseTimer);
+  replyCloseKey = key;
+  const waitMs = text.length > 120 ? REPLY_LONG_CLOSE_MS : REPLY_AUTO_CLOSE_MS;
+  const updatedAt = Date.now();
+  replyCloseTimer = setTimeout(function check() {
+    if (state.activeReplyId !== reply.id) {
+      replyCloseTimer = 0;
+      replyCloseKey = "";
+      return;
+    }
+    const inputFocused = document.activeElement === $("i-text");
+    const idleFor = Date.now() - Math.max(state.lastAttention, updatedAt);
+    if (idleFor < waitMs || bubbleHover || state.hovering || inputFocused || $("i-text").value.trim() || state.busy) {
+      replyCloseTimer = setTimeout(check, Math.max(2000, waitMs - idleFor));
+      return;
+    }
+    replyCloseTimer = 0;
+    replyCloseKey = "";
+    if (!state.replySeen) state.unseenNotices = true;
+    state.activeReplyId = null;
+    state.lastPrompt = "";
+    state.replyPromptFor = null;
+    if (!visiblePendingCard() && !$("i-text").value.trim()) {
+      state.dockOpen = false;
+      state.toolsOpen = false;
+      state.quietOpen = false;
+    }
+    render();
+  }, waitMs);
+}
+
 function renderBubble(mode, { pending, cards, activeReply }) {
   const el = $("bubble");
   const nodes = [];
@@ -572,11 +620,13 @@ function renderBubble(mode, { pending, cards, activeReply }) {
     nodes.push(makeTopBar("ok", state.name, "", {
       onClose: () => {
         state.activeReplyId = null;
+        state.lastPrompt = "";
+        state.replyPromptFor = null;
         if (!visiblePendingCard()) state.dockOpen = false;
         render();
       },
     }));
-    if (state.lastPrompt) {
+    if (state.lastPrompt && state.replyPromptFor === activeReply.id) {
       const q = document.createElement("h3");
       q.className = "b-title";
       q.textContent = state.lastPrompt;
@@ -1058,8 +1108,21 @@ function onHubEvent(raw) {
     const nextText = item.text || "";
     // 只有真正新到达或正在流式更新的回复才展示，不把历史旧消息顶出来
     if (nextText && nextText !== prevText && (state.waitingReply || state.activeReplyId === item.id || !before || !prevText)) {
+      const isProactive = !state.waitingReply && state.activeReplyId !== item.id;
+      if (isProactive && state.quiet) {
+        state.unseenNotices = true;
+        render();
+        return;
+      }
       if (!before || !prevText) maybeApproach();
       clearTimeout(thinkingTimer);
+      if (state.waitingReply) {
+        state.replyPromptFor = item.id;
+      } else if (isProactive) {
+        state.lastPrompt = "";
+        state.replyPromptFor = null;
+      }
+      if (state.activeReplyId !== item.id) state.replySeen = false;
       state.waitingReply = false;
       state.activeReplyId = item.id;
       state.notice = null;
@@ -1274,6 +1337,8 @@ function collapseAll() {
   state.skinOpen = false;
   state.historyOpen = false;
   state.activeReplyId = null;
+  state.lastPrompt = "";
+  state.replyPromptFor = null;
   state.waitingReply = false;
   clearTimeout(thinkingTimer);
   state.notice = null;
@@ -1286,6 +1351,7 @@ for (const id of ["bubble", "urgent", "dock"]) {
     bubbleHover = true;
     noteAttention();
     if (state.notice) state.notice.seen = true;
+    if (state.activeReplyId) state.replySeen = true;
   });
   $(id).addEventListener("mouseleave", () => { bubbleHover = false; noteAttention(); });
   $(id).addEventListener("pointerdown", noteAttention);
@@ -1399,6 +1465,8 @@ $("input-pill").onsubmit = async (e) => {
   state.busy = true;
   if (attached) { state.attachmentMessage = "正在发送附件…"; input.disabled = true; }
   state.lastPrompt = text;
+  state.replyPromptFor = null;
+  state.replySeen = true;
   state.waitingReply = true;
   state.activeReplyId = null;
   state.historyOpen = false;
