@@ -19,7 +19,10 @@ test('fresh install, update check, upgrade, and release-owned rollback preserve 
     const releaseMissingQoder = await createRelease(temp, 'missing-qoder', 'v0.9.0', { includeQoder: false });
     const releaseV1 = await createRelease(temp, 'v1', 'v1.0.0');
     const releaseV2 = await createRelease(temp, 'v2', 'v1.1.0', { qoderCliVersion: '1.1.40' });
-    const releaseWithoutSkill = await createRelease(temp, 'without-skill', 'v0.8.0', { includeAgentSkill: false });
+    // 模拟 v0.2.x：既不带 Skill 也不带来源插件。
+    const releaseWithoutSkill = await createRelease(temp, 'without-skill', 'v0.8.0', {
+      includeAgentSkill: false, includeSourcePlugins: false
+    });
     const releaseWrongQoder = await createRelease(temp, 'wrong-qoder', 'v1.1.0', {
       qoderCliVersion: '1.1.40', bundledQoderCliVersion: '1.1.23'
     });
@@ -81,6 +84,9 @@ test('fresh install, update check, upgrade, and release-owned rollback preserve 
     });
     assert.equal(compatibleOldRelease.status, 0, `${compatibleOldRelease.stdout}\n${compatibleOldRelease.stderr}`);
     assert.match(compatibleOldRelease.stdout, /does not include the bundled Xuanwu agent Skill; continuing for compatibility/);
+    assert.match(compatibleOldRelease.stdout, /does not include source plugins; continuing for compatibility/);
+    await assert.rejects(stat(join(temp, 'legacy-install', 'xuanwu.source-plugins')));
+    assert.match(compatibleOldRelease.stdout, /\[install\] RESULT status=ok version=v0\.8\.0 .* skill=none /);
 
     const fresh = spawnSync('bash', [join(root, 'scripts', 'install-release.sh')], { env, encoding: 'utf8' });
     assert.equal(fresh.status, 0, `${fresh.stdout}\n${fresh.stderr}`);
@@ -102,6 +108,11 @@ test('fresh install, update check, upgrade, and release-owned rollback preserve 
     assert.match(fresh.stdout, /remote access token generated; value hidden because output is not an interactive terminal/);
     assert.match(fresh.stdout, /remote access token file:/);
     assert.doesNotMatch(fresh.stdout, new RegExp(authToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    const result = fresh.stdout.match(/^\[install\] RESULT (.*)$/m);
+    assert.ok(result, fresh.stdout);
+    assert.match(result[1], /^status=ok version=v1\.0\.0 url=http:\/\/127\.0\.0\.1:3999\/ /);
+    assert.match(result[1], new RegExp(`skill=${escapeRegExp(join(home, '.codex', 'skills', 'xuanwu'))} `));
+    assert.match(fresh.stdout, /next: sign in by running '.*open --addr http:\/\/127\.0\.0\.1:3999'/);
     const unsignedAuto = spawnSync('bash', [join(root, 'scripts', 'install-release.sh')], {
       env: { ...env, XUANWU_VERIFY_ATTESTATION: 'auto', XUANWU_AGENT_SKILL_TARGET: 'all', GH_ATTESTATION_FAIL: '1' }, encoding: 'utf8'
     });
@@ -174,6 +185,57 @@ test('fresh install, update check, upgrade, and release-owned rollback preserve 
     assert.match(audit, /action=rollback outcome=applied from=v1\.1\.0 to=v1\.0\.0/);
     const callLog = await readFile(calls, 'utf8');
     assert.match(callLog, /gh attestation verify .* --repo williamnie\/xuanwu --signer-workflow williamnie\/xuanwu\/\.github\/workflows\/release\.yml/);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test('fresh Linux install finishes without node or user linger', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'xuanwu-nonode-'));
+  try {
+    const home = join(temp, 'home');
+    const fakeBin = join(temp, 'fake-bin');
+    const toolBin = join(temp, 'tool-bin');
+    const install = join(temp, 'install');
+    const state = join(temp, 'state');
+    const release = await createRelease(temp, 'linux', 'v1.0.0', {
+      asset: 'xuanwu_linux_amd64.tar.gz', qoderNeedsNode: true
+    });
+    await mkdir(home, { recursive: true });
+    await mkdir(fakeBin, { recursive: true });
+    // 只放安装器需要的系统命令，确保 PATH 上没有 node（node 常和 bash 同在 /usr/bin，不能只删目录）。
+    await mkdir(toolBin, { recursive: true });
+    for (const tool of ['bash', 'sh', 'env', 'tar', 'gzip', 'awk', 'sed', 'grep', 'tr', 'cat', 'cp', 'mv', 'rm',
+      'mkdir', 'mktemp', 'chmod', 'install', 'date', 'dirname', 'basename', 'head', 'od', 'openssl',
+      'sha256sum', 'shasum', 'sleep', 'ln']) {
+      const found = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+      if (found) spawnSync('ln', ['-s', found, join(toolBin, tool)]);
+    }
+    await writeExecutable(join(fakeBin, 'uname'), '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac\n');
+    await writeExecutable(join(fakeBin, 'curl'), '#!/bin/sh\nout=""; url=""; previous=""\nfor arg in "$@"; do if [ "$previous" = "-o" ]; then out="$arg"; fi; case "$arg" in http*) url="$arg" ;; esac; previous="$arg"; done\nif [ -n "$out" ]; then cp "$FIXTURE_RELEASE_DIR/${url##*/}" "$out"; fi\nexit 0\n');
+    await writeExecutable(join(fakeBin, 'systemctl'), '#!/bin/sh\nexit 0\n');
+    await writeExecutable(join(fakeBin, 'loginctl'), '#!/bin/sh\ncase "$1" in show-user) echo no ;; *) exit 1 ;; esac\n');
+    const env = {
+      HOME: home,
+      USER: 'tester',
+      ...isolatedSkillDirs(home),
+      PATH: `${fakeBin}:${toolBin}`,
+      XUANWU_ADDR: '127.0.0.1:3008',
+      XUANWU_INSTALL_DIR: install,
+      XUANWU_STATE_DIR: state,
+      XUANWU_AUTH_TOKEN_FILE: join(home, '.local', 'state', 'xuanwu', 'auth_token'),
+      XUANWU_VERIFY_ATTESTATION: 'skip',
+      FIXTURE_RELEASE_DIR: release,
+    };
+    for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
+    assert.equal(spawnSync('bash', ['-c', 'command -v node'], { env }).status, 1, 'node must not be on PATH');
+    const fresh = spawnSync(join(toolBin, 'bash'), [join(root, 'scripts', 'install-release.sh')], { env, encoding: 'utf8' });
+    assert.equal(fresh.status, 0, `${fresh.stdout}\n${fresh.stderr}`);
+    assert.match(fresh.stdout, /node not found; skipped Qoder CLI version check/);
+    assert.match(fresh.stderr, /sudo loginctl enable-linger tester/);
+    assert.match(fresh.stdout, /RESULT status=ok version=v1\.0\.0 url=http:\/\/127\.0\.0\.1:3008\/ .* path_ok=no linger=no /);
+    assert.match(fresh.stdout, new RegExp(`next: sign in by running '${escapeRegExp(join(install, 'xuanwu'))} open'`));
+    assert.match(await readFile(join(home, '.config', 'systemd', 'user', 'xuanwu-core.service'), 'utf8'), /serve --role core/);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
@@ -355,11 +417,16 @@ exit 0
   if (options.includeQoder !== false) {
     await mkdir(join(fixture, 'xuanwu.qodercli', 'policies'), { recursive: true });
     const qoderCliVersion = options.bundledQoderCliVersion ?? options.qoderCliVersion ?? '1.1.23';
-    await writeExecutable(join(fixture, 'xuanwu.qodercli', 'qodercli.mjs'), `#!/bin/sh\n# release-${name}\necho ${qoderCliVersion}\n`);
+    // qoderNeedsNode 时和真实包一样靠 node 运行，用来验证没装 node 也能装完。
+    const shebang = options.qoderNeedsNode ? '#!/usr/bin/env node' : '#!/bin/sh';
+    const body = options.qoderNeedsNode ? `// release-${name}\nconsole.log('${qoderCliVersion}');\n` : `# release-${name}\necho ${qoderCliVersion}\n`;
+    await writeExecutable(join(fixture, 'xuanwu.qodercli', 'qodercli.mjs'), `${shebang}\n${body}`);
     await writeFile(join(fixture, 'xuanwu.qodercli', 'policies', 'sandbox-default.toml'), 'fixture-policy\n');
   }
-  await mkdir(join(fixture, 'xuanwu.source-plugins'), { recursive: true });
-  await writeFile(join(fixture, 'xuanwu.source-plugins', 'fixture-version'), name);
+  if (options.includeSourcePlugins !== false) {
+    await mkdir(join(fixture, 'xuanwu.source-plugins'), { recursive: true });
+    await writeFile(join(fixture, 'xuanwu.source-plugins', 'fixture-version'), name);
+  }
   await mkdir(join(fixture, 'xuanwu.notifier'), { recursive: true });
   await writeFile(join(fixture, 'xuanwu.notifier', 'fixture-version'), name);
   await writeFile(join(fixture, 'xuanwu.pi-policy-extension.ts'), `// release-${name}\nexport default function extension() {}\n`);
@@ -374,7 +441,8 @@ exit 0
     await writeFile(join(fixture, script), await readFile(join(root, 'scripts', script)));
     await chmod(join(fixture, script), 0o755);
   }
-  const archive = join(release, 'xuanwu_darwin_arm64.tar.gz');
+  const assetName = options.asset ?? 'xuanwu_darwin_arm64.tar.gz';
+  const archive = join(release, assetName);
   assert.equal(spawnSync('tar', ['-czf', archive, '-C', fixture, '.']).status, 0);
   const metadata = join(release, 'release.json');
   await writeFile(metadata, `${JSON.stringify({
@@ -382,7 +450,7 @@ exit 0
     ...('qoderCliVersion' in options ? { qoder_cli_version: options.qoderCliVersion } : {})
   }, null, 2)}\n`);
   await writeFile(join(release, 'checksums.txt'), [
-    `${await sha256(archive)}  xuanwu_darwin_arm64.tar.gz`,
+    `${await sha256(archive)}  ${assetName}`,
     `${await sha256(metadata)}  release.json`,
     ''
   ].join('\n'));

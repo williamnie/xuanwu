@@ -158,14 +158,17 @@ you. Xuanwu then dispatches each issue to the configured coding-agent provider.
 
 ### Let your agent install everything (recommended)
 
-Send this short request directly to Codex or Claude Code:
+Send this one line to Codex or Claude Code:
 
 ```text
-Install Xuanwu and its xuanwu Skill from https://github.com/williamnie/xuanwu
-Use the latest Release, install the Skill for the coding agent you are running in, run
-xuanwu-daemon doctor, and tell me the Skill path. For a fresh install, also tell me where the
-one-time browser token is stored; never copy it elsewhere. Do not change unrelated configuration.
+Install Xuanwu by following https://github.com/williamnie/xuanwu/blob/main/docs/agent-install.md
 ```
+
+[That guide](docs/agent-install.md) is written for the agent. It covers the pre-install checks, the
+install command, how to tell whether it worked, signing you in to the browser, and what to do with
+common errors. The agent installs the Xuanwu Skill for itself and never reads or repeats your
+access token. Expect it to ask once for permission to run the installer outside its sandbox: the
+installer downloads the release and registers user-level background services.
 
 ### Install only the Skill from a cloned repository
 
@@ -197,7 +200,9 @@ You can then speak normally: `I put 10 issues in Xuanwu. Start those ten now and
 ### Prerequisites
 
 - macOS or Linux on ARM64 or x86_64;
-- `curl`, `tar`, and a user-level `launchd` or `systemd` session.
+- `curl`, `tar`, and a user-level `launchd` or `systemd` session. On Linux the installer enables
+  user linger so Xuanwu keeps running after you log out; where that needs root, it prints
+  `sudo loginctl enable-linger $USER` for you to run once and finishes the install anyway.
 
 Optional: the [Codex CLI](https://developers.openai.com/codex/cli/) (signed in). With it, the assistant
 reuses your ChatGPT login and you can run Codex sessions; without it, sign in with a ChatGPT / Claude

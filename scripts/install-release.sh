@@ -27,6 +27,7 @@ DB_PATH="${XUANWU_DB:-${XUANWU_DEPLOY_DB:-$STATE_DIR/runner.db}}"
 AUTH_TOKEN_FILE="${XUANWU_AUTH_TOKEN_FILE:-$STATE_DIR/auth_token}"
 AUTH_TOKEN="${XUANWU_AUTH_TOKEN:-}"
 AUTH_TOKEN_CREATED=0
+LINGER_MISSING=0
 BIN_PATH="$INSTALL_DIR/xuanwu"
 CLAUDE_SDK_EXECUTABLE_PATH="$BIN_PATH.claude-agent-sdk"
 QODERCLI_RUNTIME_PATH="$BIN_PATH.qodercli"
@@ -317,14 +318,22 @@ download_binary() {
     || fail "release asset does not contain Qoder CLI runtime policies"
   [ -f "$tmp/xuanwu.pi-policy-extension.ts" ] \
     || fail "release asset does not contain Pi policy extension"
-  [ -d "$tmp/xuanwu.source-plugins" ] || fail "release asset does not contain source plugins"
+  # 来源插件从 v0.3 起随包发布；装更早的版本时不带它，照常安装。
+  if [ ! -d "$tmp/xuanwu.source-plugins" ]; then
+    log "warning: release $RESOLVED_VERSION does not include source plugins; continuing for compatibility"
+  fi
   binary_version="$("$tmp/xuanwu" --version | awk 'NR == 1 { print $2 }')"
   [ "$binary_version" = "$RESOLVED_VERSION" ] \
     || fail "binary version $binary_version does not match release metadata $RESOLVED_VERSION"
-  qoder_version="$("$tmp/xuanwu.qodercli/qodercli.mjs" --version | awk 'NR == 1 { print $1 }')"
   expected_qoder_version="$(release_qoder_cli_version "$metadata")"
-  [ "$qoder_version" = "$expected_qoder_version" ] \
-    || fail "Qoder CLI version $qoder_version does not match required $expected_qoder_version"
+  # qodercli.mjs 要用 node 跑；没装 node 时 Qoder 本来就用不了，跳过校验而不是让整个安装失败。
+  if command -v node >/dev/null 2>&1; then
+    qoder_version="$("$tmp/xuanwu.qodercli/qodercli.mjs" --version | awk 'NR == 1 { print $1 }')"
+    [ "$qoder_version" = "$expected_qoder_version" ] \
+      || fail "Qoder CLI version $qoder_version does not match required $expected_qoder_version"
+  else
+    log "warning: node not found; skipped Qoder CLI version check (the optional Qoder agent needs node)"
+  fi
   install_bundled_agent_skill "$tmp"
   mkdir -p "$INSTALL_DIR" "$STATE_DIR" "$LOG_DIR" "$(dirname "$AUTH_TOKEN_FILE")"
   sdk_staged="$INSTALL_DIR/.xuanwu.claude-agent-sdk.stage.$$"
@@ -344,15 +353,20 @@ download_binary() {
   install -m 0644 "$tmp/xuanwu.pi-policy-extension.ts" "$pi_policy_staged"
   mv -f "$pi_policy_staged" "$PI_POLICY_EXTENSION_PATH"
   local plugins_staged plugins_previous
-  plugins_staged="$INSTALL_DIR/.xuanwu.source-plugins.stage.$$"
-  plugins_previous="$INSTALL_DIR/.xuanwu.source-plugins.previous.$$"
-  cp -R "$tmp/xuanwu.source-plugins" "$plugins_staged"
-  if [ -e "$BIN_PATH.source-plugins" ]; then mv "$BIN_PATH.source-plugins" "$plugins_previous"; fi
-  if ! mv "$plugins_staged" "$BIN_PATH.source-plugins"; then
-    [ -e "$plugins_previous" ] && mv "$plugins_previous" "$BIN_PATH.source-plugins"
-    fail "could not install source plugins"
+  if [ -d "$tmp/xuanwu.source-plugins" ]; then
+    plugins_staged="$INSTALL_DIR/.xuanwu.source-plugins.stage.$$"
+    plugins_previous="$INSTALL_DIR/.xuanwu.source-plugins.previous.$$"
+    cp -R "$tmp/xuanwu.source-plugins" "$plugins_staged"
+    if [ -e "$BIN_PATH.source-plugins" ]; then mv "$BIN_PATH.source-plugins" "$plugins_previous"; fi
+    if ! mv "$plugins_staged" "$BIN_PATH.source-plugins"; then
+      [ -e "$plugins_previous" ] && mv "$plugins_previous" "$BIN_PATH.source-plugins"
+      fail "could not install source plugins"
+    fi
+    if [ -e "$plugins_previous" ]; then rm -rf "$plugins_previous"; fi
+  else
+    # 装回不带来源插件的旧版本时一并去掉，免得旧二进制旁边留着新版本的插件。
+    rm -rf "$BIN_PATH.source-plugins"
   fi
-  if [ -e "$plugins_previous" ]; then rm -rf "$plugins_previous"; fi
   # 只有 macOS 包带通知程序；装回没有它的旧版本时一并去掉。
   rm -rf "$BIN_PATH.notifier"
   if [ -d "$tmp/xuanwu.notifier" ]; then cp -R "$tmp/xuanwu.notifier" "$BIN_PATH.notifier"; fi
@@ -689,15 +703,53 @@ print_auth_token_guidance() {
 }
 
 # 一键登录：链接的 hash 里带 token（不会发到服务端），页面收下后立即从地址栏抹掉。
-open_browser_hint() {
-  local open_cmd="$BIN_PATH open"
+open_command() {
+  local cmd="$BIN_PATH open"
   case ":$PATH:" in
-    *":$INSTALL_DIR:"*) open_cmd="xuanwu open" ;;
+    *":$INSTALL_DIR:"*) cmd="xuanwu open" ;;
+  esac
+  [ "$(service_url "$ADDR")" = "http://127.0.0.1:3008" ] || cmd="$cmd --addr $(service_url "$ADDR")"
+  [ "$AUTH_TOKEN_FILE" = "$HOME/.local/state/xuanwu/auth_token" ] || cmd="XUANWU_AUTH_TOKEN_FILE=$(printf '%q' "$AUTH_TOKEN_FILE") $cmd"
+  printf '%s' "$cmd"
+}
+
+open_browser_hint() {
+  case ":$PATH:" in
+    *":$INSTALL_DIR:"*) ;;
     *) warn "$INSTALL_DIR is not in PATH; add it to use the short 'xuanwu' command" ;;
   esac
-  log "open Xuanwu in your browser any time (logs in automatically): $open_cmd"
+  log "open Xuanwu in your browser any time (logs in automatically): $(open_command)"
   if [ -t 1 ] && [ "${XUANWU_NO_BROWSER:-0}" != "1" ]; then
     XUANWU_ADDR="$(service_url "$ADDR")" XUANWU_AUTH_TOKEN_FILE="$AUTH_TOKEN_FILE" "$BIN_PATH" open || true
+  fi
+}
+
+installed_skill_dirs() {
+  local codex_dir="${XUANWU_CODEX_SKILLS_DIR:-${CODEX_HOME:-$HOME/.codex}/skills}/xuanwu"
+  local claude_dir="${XUANWU_CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}/xuanwu"
+  local dirs=()
+  case "$AGENT_SKILL_TARGET" in
+    codex) dirs=("$codex_dir") ;;
+    claude) dirs=("$claude_dir") ;;
+    all) dirs=("$codex_dir" "$claude_dir") ;;
+  esac
+  local found=() dir
+  for dir in "${dirs[@]+"${dirs[@]}"}"; do
+    [ -f "$dir/SKILL.md" ] && found+=("$dir")
+  done
+  if [ "${#found[@]}" -eq 0 ]; then printf 'none'; return; fi
+  (IFS=,; printf '%s' "${found[*]}")
+}
+
+# 给代装的 agent 一行固定格式的结果（docs/agent-install.md 按它判断成败），不含 token。
+print_install_result() {
+  local path_ok=yes linger=yes
+  case ":$PATH:" in *":$INSTALL_DIR:"*) ;; *) path_ok=no ;; esac
+  [ "$LINGER_MISSING" = "1" ] && linger=no
+  printf '[install] RESULT status=ok version=%s url=%s/ bin=%s path_ok=%s linger=%s skill=%s token_file=%s\n' \
+    "$RESOLVED_VERSION" "$(service_url "$ADDR")" "$BIN_PATH" "$path_ok" "$linger" "$(installed_skill_dirs)" "$AUTH_TOKEN_FILE"
+  if [ ! -t 1 ]; then
+    log "next: sign in by running '$(open_command)' on this machine, then follow the setup steps in the browser"
   fi
 }
 
@@ -754,11 +806,24 @@ install_macos_launchd() {
   log "launchd services installed: $web_plist $core_plist $agentic_plist $updater_plist"
 }
 
+# 没有 linger 时服务照样能装能用，只是退出登录后会停；有的发行版要 sudo 才能开，这时提示命令而不是让安装失败。
+ensure_user_linger() {
+  if [ "$(loginctl show-user "$USER" --property=Linger --value 2>/dev/null || true)" = "yes" ]; then
+    return 0
+  fi
+  if loginctl enable-linger "$USER" >/dev/null 2>&1; then
+    return 0
+  fi
+  LINGER_MISSING=1
+  warn "could not enable user linger; Xuanwu keeps running while you are logged in but stops after logout"
+  warn "to keep it running after logout, run once: sudo loginctl enable-linger $USER"
+}
+
 install_linux_systemd() {
   local codex_cmd unit_dir web_unit core_unit agentic_unit updater_unit web_url core_url agentic_url
   require_cmd systemctl
   require_cmd loginctl
-  loginctl enable-linger "$USER" || fail "failed to enable user linger; systemd user service would stop after logout"
+  ensure_user_linger
   codex_cmd="$(resolve_codex_cmd)"
   unit_dir="$HOME/.config/systemd/user"
   web_unit="$unit_dir/$SERVICE_NAME-web.service"
@@ -934,6 +999,7 @@ main() {
   log "data: $STATE_DIR"
   print_auth_token_guidance
   open_browser_hint
+  print_install_result
 }
 
 main "$@"

@@ -130,14 +130,15 @@ GitHub 仓库、Release 资产、二进制、CLI、Skill、环境变量、服务
 
 ### 让 Agent 安装全部内容（推荐）
 
-把下面这句话直接发送给 Codex 或 Claude Code：
+把下面这一句发给 Codex 或 Claude Code：
 
 ```text
-请从 https://github.com/williamnie/xuanwu 安装最新 Release 和 xuanwu Skill。
-把 Skill 安装到你当前使用的 Coding Agent 个人 Skills 目录，然后运行 xuanwu-daemon doctor，
-确认服务健康并告诉我 Skill 的安装路径。全新安装时，再告诉我一次性浏览器 Token 的保存位置，
-不要把 Token 复制到其他地方，也不要修改其他配置。
+按 https://github.com/williamnie/xuanwu/blob/main/docs/agent-install.md 安装玄武
 ```
+
+[这份说明](docs/agent-install.md)是写给 Agent 看的：装前检查、安装命令、怎么判断装好、
+帮你在浏览器里登录，以及常见报错怎么处理。Agent 会顺带给自己装好 xuanwu Skill，全程不读取、
+不转述你的访问 Token。安装器要下载 Release 并注册用户级后台服务，Agent 会请你批准一次在沙箱外运行。
 
 ### 已克隆仓库，只安装 Skill
 
@@ -180,7 +181,9 @@ export XUANWU_AGENT_SKILL_TARGET=claude  # 或 all、none；默认 codex
 ### 前置条件
 
 - ARM64 或 x86_64 的 macOS / Linux；
-- `curl`、`tar`，以及用户级 `launchd` 或 `systemd` 会话。
+- `curl`、`tar`，以及用户级 `launchd` 或 `systemd` 会话。Linux 上安装器会开启用户 linger，
+  让玄武在退出登录后继续运行；需要 root 才能开启时，安装照常完成，并提示你自己运行一次
+  `sudo loginctl enable-linger $USER`。
 
 可选：已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)。装了的话，玄武助手直接复用你的 ChatGPT
 登录，也能跑 Codex 会话；没装也行，上手时用 ChatGPT / Claude 订阅账号或 API Key 登录。Node.js 只有可选的
