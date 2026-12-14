@@ -128,16 +128,18 @@ export function deduplicateInboxProposals(
 
     // 2. 同会话或跨会话：未确认的 issue.create 连续追报 / 重复提同一件事 → 合并进最新任务卡
     if (input.newConclusion === "triage_issue" && oldAction.type === "issue.create") {
+      // 模型已指认是同一件事（matter）或引用链连着时，以它为准：同一件事两次分拣猜的项目可能不同
+      // （12-14 许威洋定价页：movo-website 0.8 / movo-web 0.94），不能因此留下两张卡。
+      const sameMatter = sameChat && targetMatter !== null && hasSameMatter(db, oldEventIds, targetMatter);
+      const quoteLinked = sameChat && oldEventIds.some((eid) => reachableEventIds.has(eid));
       const oldProject = extractProjectId(old);
-      if (newProject && oldProject && newProject !== oldProject) continue;
+      if (!sameMatter && !quoteLinked && newProject && oldProject && newProject !== oldProject) continue;
 
       const oldTitle = String(oldAction.payload?.title || old.summary || "").trim();
       const sim = topicSimilarity(newTitle, oldTitle);
       let matchedBy = "";
 
       if (sameChat) {
-        const sameMatter = targetMatter !== null && hasSameMatter(db, oldEventIds, targetMatter);
-        const quoteLinked = oldEventIds.some((eid) => reachableEventIds.has(eid));
         const sameSenderContinuation =
           sameSender &&
           now.getTime() - oldCreatedMs <= SAME_CHAT_CONTINUATION_MS &&

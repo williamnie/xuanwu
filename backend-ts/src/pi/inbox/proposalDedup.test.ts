@@ -10,6 +10,7 @@ import { createContextBundle } from "../../db/repositories/contextBundles.ts";
 import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { deduplicateInboxProposals, deduplicateSameChatAttentionItems, topicSimilarity } from "./proposalDedup.ts";
 import { openItemParts } from "./triageContextParts.ts";
+import { createMatter, linkEntity } from "../matters/matterStore.ts";
 
 const tempDirs: string[] = [];
 const openDbs: RunnerDatabase[] = [];
@@ -151,6 +152,34 @@ describe("proposalDedup", () => {
     const mergedBody = String(getActionProposal(db, "prop-2")?.actions[0]?.payload?.body ?? "");
     expect(mergedBody).toContain("合并同主题待确认事项");
     expect(mergedBody).toContain("排查 MOVO iOS 回放画面频闪");
+  });
+
+  test("a follow-up the model linked to the same matter merges even when the project guess differs", async () => {
+    const db = await createTestDb();
+    const chat = upsertInboxChat(db, { source: "dingtalk", chat_key: "cid-xu", chat_type: "direct", label: "许威洋" });
+    const e1 = insertEvent(db, chat.id, {
+      externalId: "xu-1", actor: "许威洋", senderKey: "xu",
+      content: "pricing 页面样式改完了，提了 mr 到 app-dev，你抽个时间上到 prod", occurredAt: "2026-12-14T09:35:32Z"
+    });
+    createIssueProposal(db, {
+      id: "prop-a", chatId: chat.id, eventId: e1, projectId: "movo-website",
+      title: "检查定价页套餐样式 MR，确认后安排正式发布", body: "检查 MR 后正式发布", createdAt: new Date("2026-12-14T09:35:44Z")
+    });
+    const matter = createMatter(db, { title: "检查定价页套餐样式 MR", originKind: "inbox", status: "open" });
+    linkEntity(db, { matterId: matter.id, entityType: "external_event", entityId: e1, role: "origin" });
+    const e2 = insertEvent(db, chat.id, {
+      externalId: "xu-2", actor: "许威洋", senderKey: "xu", content: "OK OK 那就明天上", occurredAt: "2026-12-14T09:37:16Z"
+    });
+    createIssueProposal(db, {
+      id: "prop-b", chatId: chat.id, eventId: e2, projectId: "movo-web",
+      title: "检查定价页套餐样式 MR 并安排明天正式发布", body: "明天上线", createdAt: new Date("2026-12-14T09:38:49Z")
+    });
+    const input = { chatId: chat.id, eventIds: [e2], newConclusion: "triage_issue" as const, newProposalId: "prop-b",
+      projectId: "movo-web", title: "检查定价页套餐样式 MR 并安排明天正式发布", now: new Date("2026-12-14T09:38:49Z") };
+    // 没指认事项、项目又不同：照旧不合并。
+    expect(deduplicateInboxProposals(db, { ...input, matterId: null }).mergedProposalIds).toEqual([]);
+    expect(deduplicateInboxProposals(db, { ...input, matterId: matter.id }).mergedProposalIds).toEqual(["prop-a"]);
+    expect(getActionProposal(db, "prop-a")?.status).toBe("rejected");
   });
 
   test("supersedes pending reply_draft in same chat when upgraded to triage_issue", async () => {
