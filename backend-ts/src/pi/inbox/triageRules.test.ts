@@ -61,6 +61,18 @@ describe("TD-1 7.1 schema", () => {
     expect(parseTriageOutput({ decisions: [{ event_refs: [], conclusion: "ignore", reason: "", risk: "low", confidence: 1 }], summary: "" }).ok).toBe(false);
   });
 
+  test("fills a missing reason from purpose instead of failing the run (gpt-6-luna, 12-14 程晓菲)", () => {
+    const raw = "{\"decisions\":[{\"event_refs\":[\"e7497\",\"e7498\",\"e7499\"],\"conclusion\":\"reply_draft\",\"purpose\":\"程晓菲在确认是否需要先埋点并把数据传到后端。\",\"draft\":\"对，前端需要在导出视频时上报埋点。\",\"risk\":\"low\",\"confidence\":0.88}],\"summary\":\"程晓菲确认导出记录需要前端埋点并传给后端。\"}";
+    const parsed = parseTriageOutput(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.output.decisions[0]?.reason).toBe("程晓菲在确认是否需要先埋点并把数据传到后端。");
+    expect(parsed.repairs).toEqual(["decisions/0/reason: filled from purpose"]);
+    // ignore 的 reason 是固定取值，不能拿 purpose 补；没有 purpose 时照旧判无效。
+    expect(parseTriageOutput({ decisions: [{ event_refs: ["e1"], conclusion: "ignore", purpose: "x", risk: "low", confidence: 1 }], summary: "" }).ok).toBe(false);
+    expect(parseTriageOutput({ decisions: [{ event_refs: ["e1"], conclusion: "direct_task", risk: "low", confidence: 1 }], summary: "" }).ok).toBe(false);
+  });
+
   test("repairs memory `content` alias and drops invalid memories without failing the run", () => {
     const parsed = parseTriageOutput({
       decisions: [

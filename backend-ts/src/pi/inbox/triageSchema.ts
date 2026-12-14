@@ -84,6 +84,13 @@ function repairMemories(value: Record<string, unknown>): string[] {
   decisions.forEach((decision, index) => {
     if (!decision || typeof decision !== "object") return;
     const record = decision as Record<string, unknown>;
+    // gpt-6-luna（2026-12-10 起）给 reply_draft / direct_task 常只写 purpose 不写 reason，重试也一样，
+    // 整段结论作废后同事的请求就丢了（12-14 程晓菲）。purpose 本来就是给用户看的一句话，拿来补 reason。
+    const purpose = typeof record.purpose === "string" ? record.purpose.trim() : "";
+    if (typeof record.reason !== "string" && record.conclusion !== "ignore" && purpose) {
+      record.reason = purpose;
+      repairs.push(`decisions/${index}/reason: filled from purpose`);
+    }
     if (record.conclusion === "triage_issue" && record.issue && typeof record.issue === "object" && !Array.isArray(record.issue)) {
       const issue = record.issue as Record<string, unknown>;
       const issueProject = typeof issue.project_id === "string" ? issue.project_id.trim() : "";
