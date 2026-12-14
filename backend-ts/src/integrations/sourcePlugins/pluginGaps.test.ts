@@ -26,7 +26,7 @@ test("applyGapOutcomes removes caught-up gaps, counts failures, keeps gaps opene
   const a = { start: iso(NOW - 3000), end: iso(NOW - 2000) };
   const b = { start: iso(NOW - 1000), end: iso(NOW - 500), attempts: 2 };
   const meanwhile = { start: iso(NOW), end: "" };
-  expect(applyGapOutcomes([a, b, meanwhile], [{ gap: a, error: "" }, { gap: b, error: "boom" }], 3)).toEqual([
+  expect(applyGapOutcomes([a, b, meanwhile], [{ gap: a, error: "" }, { gap: b, error: "boom" }], 3, NOW)).toEqual([
     { ...b, attempts: 3, error: "boom", abandoned: true }, meanwhile
   ]);
 });

@@ -58,11 +58,13 @@ export function openGap(gaps: PluginGap[], at: string): PluginGap[] {
 export function pruneStaleAbandonedGaps(gaps: PluginGap[], nowMs = Date.now(), maxAgeMs = CATCH_UP_LOOKBACK_MS): PluginGap[] {
   if (!Number.isFinite(nowMs)) return gaps;
   const cutoff = nowMs - maxAgeMs;
-  return gaps.filter((gap) => {
+  const kept = gaps.filter((gap) => {
     if (!gap.abandoned) return true;
     const endMs = Date.parse(gap.end || gap.start);
     return !Number.isFinite(endMs) || endMs >= cutoff;
   });
+  // 没有可淘汰的就原样返回，调用方据此判断没有变化。
+  return kept.length === gaps.length ? gaps : kept;
 }
 
 /** 闭合未闭合的断档；返回是否有区间被闭合。 */
@@ -170,7 +172,7 @@ export async function catchUpGaps(input: {
 }
 
 /** 成功的区间删除；失败的累计次数，达到上限标 abandoned。按 (start, end) 匹配。 */
-export function applyGapOutcomes(current: PluginGap[], outcomes: GapOutcome[], maxAttempts = CATCH_UP_MAX_ATTEMPTS): PluginGap[] {
+export function applyGapOutcomes(current: PluginGap[], outcomes: GapOutcome[], maxAttempts = CATCH_UP_MAX_ATTEMPTS, nowMs = Date.now()): PluginGap[] {
   const key = (gap: PluginGap) => `${gap.start}|${gap.end}`;
   const byKey = new Map(outcomes.map((outcome) => [key(outcome.gap), outcome.error]));
   const updated = current.flatMap((gap) => {
@@ -180,7 +182,7 @@ export function applyGapOutcomes(current: PluginGap[], outcomes: GapOutcome[], m
     const attempts = (gap.attempts ?? 0) + 1;
     return [{ ...gap, attempts, error: error.slice(0, 500), ...(attempts >= maxAttempts ? { abandoned: true } : {}) }];
   });
-  return pruneStaleAbandonedGaps(updated);
+  return pruneStaleAbandonedGaps(updated, nowMs);
 }
 
 function objectOrNull(text: string): Record<string, unknown> | null {

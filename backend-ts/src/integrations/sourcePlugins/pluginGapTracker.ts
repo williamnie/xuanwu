@@ -96,7 +96,7 @@ export class PluginGapTracker {
         ? Promise.resolve(failedHistory)
         : this.deps.history(request, { allowPending: true, pendingWindow: window })
     });
-    const next = applyGapOutcomes(this.gaps(), outcomes, this.deps.catchUp?.maxAttempts);
+    const next = applyGapOutcomes(this.gaps(), outcomes, this.deps.catchUp?.maxAttempts, this.deps.clock());
     if (requiredChatId !== undefined) this.deps.registry.saveGaps(this.deps.instanceId, next);
     else this.save(next);
     if (report.failures > 0) this.deps.onIssue(report.errors[0] ?? "");
