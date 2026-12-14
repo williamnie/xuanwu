@@ -55,7 +55,7 @@
  "b.http.app.appDecisions.13": "任务未创建，请在桌面检查执行结果",
  "b.http.app.appDecisions.14": "动作执行失败：{reason}",
  "b.http.app.appDecisions.15": "动作执行失败",
- "b.http.readApiDomain.1": "请检查 Issue 中是否混入了创建期/triage 状态指令；当前 executor 应通过 RUNNER_OUTCOME 报告结果或阻塞。",
+ "b.http.readApiDomain.1": "请检查 Issue 中是否混入了创建期/triage 状态指令；当前 executor 应在最终回复里报告结果或阻塞。",
  "b.http.readApiDomain.2": "玄武已阻止 Issue #{id} 的 executor 修改自己的生命周期。\n",
  "b.http.readApiDomain.3": "尝试动作：{operation}\n",
  "b.http.readApiDomain.4": "Issue/Run 未被该请求取消；请检查任务正文中的创建期门禁，执行结果应交由 PI 判断。",

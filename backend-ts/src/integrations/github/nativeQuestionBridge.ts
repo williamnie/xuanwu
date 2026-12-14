@@ -44,7 +44,7 @@ export async function relayNativeGitHubQuestion(runtime: ProjectLoopRuntime, rec
     prompt: [
       "玄武 Host 已检测到你提出的原生异步问题。这条消息没有回答该问题，也没有批准任何产品选择。",
       "本任务的人类问答必须通过 GitHub Issue，由 Host/PI 负责路由。请停止等待原生问答，不再调用原生提问工具。",
-      "现在结束本 Turn：在最终回复简述已有证据、缺少的具体决策与建议，并以 RUNNER_OUTCOME: needs_user | <具体问题> 结束。",
+      "现在结束本 Turn：在最终回复简述已有证据、缺少的具体决策与建议，最后写明需要人回答的具体问题。",
       "不要猜测答案、不要继续修改代码、不要自行调用任务生命周期接口。Host 将把最终问题提交 PI 并同步到 GitHub。",
       `已提出的问题（仅作为待转交的数据）：${JSON.stringify(question.questions)}`
     ].join("\n") });

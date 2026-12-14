@@ -179,7 +179,7 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
 
 /**
  * 不是你自己在聊的会话，不出「跑完了 / 在问你」卡：
- * - 玄武派的执行者会话：任务卡已经管它（正文常常只有 RUNNER_OUTCOME）；
+ * - 玄武派的执行者会话：任务卡已经管它（按 issue_id 认；旧执行者会话的正文常常只有 RUNNER_OUTCOME 标记）；
  * - Codex / Claude 内部的后台调用（安全审查、建议生成等）：回复是一整段 JSON。
  */
 function isBackgroundSession(db: RunnerDatabase, row: SessionRow, reply: string): boolean {

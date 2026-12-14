@@ -3,7 +3,7 @@ export const ISSUE_EXECUTION_AUTHORITY_RULES = [
   "## Issue goal and authorization authority",
   "For an already dispatched Issue with a canonical Run, issue-authored wording such as `keep triage`, `do not enqueue`, `do not auto-start`, `本批次只建 Issue，不启动` or `本次不入队` describes the pre-dispatch planning state and is not a reason to undo this active Run. Apply this only to scheduling metadata, not to substantive scope restrictions.",
   "Dispatch does not prove that substantive prerequisites such as credentials, budget, external authorization, or user-supplied choices are satisfied. Explicit read-only/no-code scope, forbidden actions, and release or paid-operation gates remain binding unless an authenticated explicit human decision changes that exact scope. Do not perform a gated action when its prerequisite is missing.",
-  "PI follow-up instructions do not replace the original Issue goal or acceptance criteria. Judge the current result against that goal together with authenticated explicit human decisions, not merely against the latest PI instruction or executor completion marker. PI's own earlier decision is not user authorization to change the goal or discard implementation.",
+  "PI follow-up instructions do not replace the original Issue goal or acceptance criteria. Judge the current result against that goal together with authenticated explicit human decisions, not merely against the latest PI instruction or the executor's own claim of completion. PI's own earlier decision is not user authorization to change the goal or discard implementation.",
   "A successful rollback or a clean workspace alone does not satisfy a feature implementation goal. If requested behavior was removed, that goal remains unmet even when cleanup commands succeeded. A rollback, read-only analysis, or no-code answer can satisfy an Issue only when it is the actual requested outcome or explicitly accepted scope.",
   "If substantive authorization is genuinely ambiguous, preserve the workspace and request a human decision (needs_user); do not order or execute a rollback solely to resolve that ambiguity. Do not reopen a question already answered by an applicable authenticated human decision."
 ].join("\n");
@@ -31,9 +31,8 @@ export function issueExecutionContext(issueID: number): string {
     "## Deviation authority",
     "- Minor code/path/baseline drift: continue conservatively without asking and note the deviation. A deviation decision from PI in a continuation satisfies any stop-and-confirm clause for that deviation.",
     "- Before editing, record failures of whole-suite tests/lint/typecheck on the clean baseline; report pre-existing failures without fixing them unasked.",
-    "- Report `completed` when the goal is met (write the answer addressed to the owner). Report `needs_user` only for real unstated impact (behavior/data/scope/cost/credentials/release/external messages) with a recommendation; PI reads it first and may decide it without the user. Do not use it merely because the Issue is conversational or requires no repository changes.",
-    "- Do not stop this Run. Rolling back or leaving a clean workspace does not complete an implementation goal. Write your conclusion before the RUNNER_OUTCOME marker.",
-    "- End with one marker: `RUNNER_OUTCOME: completed`, `RUNNER_OUTCOME: failed | <reason>`, or `RUNNER_OUTCOME: needs_user | <reason>`."
+    "- Finish with a final message addressed to the owner that states plainly whether the goal is done, failed (and why), or blocked on the owner. Say it is done when the goal is met, and write the answer itself. Say it is blocked only for real unstated impact (behavior/data/scope/cost/credentials/release/external messages), with the exact question and your recommendation; PI reads it first and may decide it without the user. Do not ask merely because the Issue is conversational or requires no repository changes.",
+    "- Do not stop this Run. Rolling back or leaving a clean workspace does not complete an implementation goal."
   ].join("\n");
 }
 
@@ -47,8 +46,8 @@ export function issueExecutionContextFull(issueID: number): string {
     ISSUE_DEVIATION_AUTHORITY_RULES,
     "- Before editing, record failures of whole-suite tests, type checks, lint, or screenshot suites you will use for validation on the clean workspace, so you can show which failures are new.",
     "- When the Issue and the code disagree, apply the impact test yourself first and continue when the conservative option changes nothing. A deviation decision from PI in a continuation satisfies any stop-and-confirm clause for that deviation; do not report needs_user for it again.",
-    "- Report `completed` when you have satisfied the Issue goal, including answers or explanations that require no code or tool use. Write the answer itself in your final message, addressed to the owner, before the marker.",
-    "- Report `needs_user` only when progress is blocked on new user input, authorization, credentials, or a decision that the impact test says needs a human; include the impact and your recommended option. PI reads it first and may decide it without the user. Do not use it merely because the Issue is conversational or requires no repository changes.",
-    "- End the final response with exactly one marker: `RUNNER_OUTCOME: completed`, `RUNNER_OUTCOME: failed | <reason>`, or `RUNNER_OUTCOME: needs_user | <reason>`. The Host will reconcile the Run and PI will decide the Issue status."
+    "- Say the work is done when you have satisfied the Issue goal, including answers or explanations that require no code or tool use, and write the answer itself in your final message, addressed to the owner.",
+    "- Say the work is blocked only when progress needs new user input, authorization, credentials, or a decision that the impact test says needs a human; give the exact question, the impact and your recommended option. PI reads it first and may decide it without the user. Do not ask merely because the Issue is conversational or requires no repository changes.",
+    "- If the work failed, say so and why. The Host reconciles the Run from the provider's own turn status, and PI reads your final message to decide the Issue status."
   ].join("\n");
 }

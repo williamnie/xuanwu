@@ -55,7 +55,7 @@
  "b.http.app.appDecisions.13": "The task wasn't created; check the result on the desktop",
  "b.http.app.appDecisions.14": "Action failed: {reason}",
  "b.http.app.appDecisions.15": "Action failed",
- "b.http.readApiDomain.1": "Check whether creation-time/triage status instructions got mixed into the issue; the executor should report results or blockers through RUNNER_OUTCOME.",
+ "b.http.readApiDomain.1": "Check whether creation-time/triage status instructions got mixed into the issue; the executor should report results or blockers in its final message.",
  "b.http.readApiDomain.2": "Xuanwu blocked the executor of issue #{id} from changing its own lifecycle.\n",
  "b.http.readApiDomain.3": "Attempted action: {operation}\n",
  "b.http.readApiDomain.4": "The issue/run wasn't canceled by this request; check the creation-time gates in the task body. Execution results are for PI to judge.",

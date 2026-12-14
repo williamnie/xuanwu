@@ -212,6 +212,10 @@ export function providerReportedOutcome(
   return { outcome: "unknown", reason: "" };
 }
 
+/**
+ * 执行者提示词已不再要求 RUNNER_OUTCOME（2026-12-14）：Run 按 provider 回合终态收口，结论由 PI 读最终回复判断。
+ * 这里继续解析，兼容旧会话续跑或执行者习惯性写出的标记。
+ */
 export function parseProviderOutcomeMarker(value: unknown): ProviderReportedOutcome | null {
   const text = cleanString(value);
   for (const rawLine of text.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n")) {

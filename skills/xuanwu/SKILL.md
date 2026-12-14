@@ -223,15 +223,7 @@ xuanwu issue delete --addr "${XUANWU_ADDR:-127.0.0.1:3008}" --id <issue-id> --js
 
 ## Report Results and Confirm PI Acceptance
 
-For a Xuanwu-managed executor working on its own Issue, report the verification evidence or blocker in the final response and end with exactly one matching marker:
-
-```text
-RUNNER_OUTCOME: completed
-RUNNER_OUTCOME: failed | <actual execution failure>
-RUNNER_OUTCOME: needs_user | <required human action and why>
-```
-
-Choose one marker, not all three. Use `completed` only after the scoped direct verification passes. The Host reconciles the Run and PI decides the Issue status. The executor must not update, retry, cancel, or otherwise control its own Issue lifecycle, or remove its managed-executor identity to bypass that boundary.
+For a Xuanwu-managed executor working on its own Issue, write the result in the final response, addressed to the owner: done (with the verification evidence), failed (with the actual execution failure), or blocked (with the exact human action needed and why). Say it is done only after the scoped direct verification passes. No outcome marker is needed: the Host reconciles the Run from the provider turn status and PI reads the final response to decide the Issue status. The executor must not update, retry, cancel, or otherwise control its own Issue lifecycle, or remove its managed-executor identity to bypass that boundary.
 
 An external operator can request PI acceptance after inspecting the current Run and its evidence:
 

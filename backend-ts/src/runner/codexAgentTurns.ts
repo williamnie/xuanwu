@@ -121,7 +121,7 @@ function accumulateItem(row: AgentTurn, item: Record<string, unknown>): void {
   }
 }
 
-/** 汇报的结论、测试结果和 RUNNER_OUTCOME 在末尾：超长时保留开头与结尾 1000 字，总长仍为 4000 字。 */
+/** 汇报的结论和测试结果在末尾：超长时保留开头与结尾 1000 字，总长仍为 4000 字。 */
 export function boundedFinalMessage(value: string): string {
   const chars = Array.from(redactSensitiveText(value));
   if (chars.length <= 4000) return chars.join("");

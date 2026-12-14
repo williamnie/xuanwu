@@ -66,10 +66,10 @@ describe("Issue execution authority reaches PI acceptance", () => {
       }
       // 首次派发用精简版：同样的约束，不带写给 PI 的判断细则。
       for (const rule of [
-        "pre-dispatch planning state and is not a reason to undo this active Run",
+        "is not a reason to undo this active Run",
         "credentials, budget, external authorization, or user-supplied choices",
-        "release or paid-operation gates remain binding",
-        "A rollback or clean workspace does not satisfy an implementation goal"
+        "Explicit read-only/forbidden/release/paid gates bind",
+        "Rolling back or leaving a clean workspace does not complete an implementation goal"
       ]) {
         expect(executionInput).toContain(rule);
       }

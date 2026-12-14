@@ -140,7 +140,7 @@ export function assertExecutorDoesNotOwnLifecycle(
       bt("b.http.readApiDomain.4")
   });
   throw new ManagedExecutorLifecycleMutationError(
-    `managed executor cannot ${operation} its own Issue #${issue.id}; report RUNNER_OUTCOME and let the Host/PI reconcile lifecycle`
+    `managed executor cannot ${operation} its own Issue #${issue.id}; state the result in your final message and let the Host/PI reconcile lifecycle`
   );
 }
 

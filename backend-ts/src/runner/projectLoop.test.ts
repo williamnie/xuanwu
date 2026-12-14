@@ -51,10 +51,10 @@ describe("Bun project loop claim execution", () => {
       "## Xuanwu execution context (authoritative)",
       "already claimed Issue #1",
       "Do not create, deduplicate, enqueue, retry, cancel, delete, or change the status of this Issue",
-      "Report `completed` when the goal is met",
-      "Do not use it merely because the Issue is conversational or requires no repository changes",
-      "RUNNER_OUTCOME: needs_user | <reason>"
+      "states plainly whether the goal is done, failed (and why), or blocked on the owner",
+      "Do not ask merely because the Issue is conversational or requires no repository changes"
     ]) expect(prompt).toContain(fragment);
+    expect(prompt).not.toContain("RUNNER_OUTCOME");
   });
 
   test("injects the latest governed Supervisor retry resolution into the new attempt prompt", async () => {
@@ -105,7 +105,7 @@ describe("Bun project loop claim execution", () => {
     expect(prompt).toContain("already claimed Issue #1");
     expect(prompt).toContain("is not a reason to undo this active Run");
     expect(prompt).toContain("credentials, budget, external authorization, or user-supplied choices");
-    expect(prompt).toContain("RUNNER_OUTCOME: needs_user | <reason>");
+    expect(prompt).toContain("with the exact question and your recommendation");
   });
 
   test("idles safely when there are no todo issues", async () => {

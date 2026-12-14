@@ -299,7 +299,8 @@ describe("Bun projects/issues read API", () => {
       const prompt = provider.inputs[0]?.prompt ?? "";
       expect(prompt).toContain("# 直接执行\n\n直接发给 runner");
       expect(prompt).toContain("## Xuanwu execution context (authoritative)");
-      expect(prompt).toContain("RUNNER_OUTCOME: needs_user | <reason>");
+      expect(prompt).toContain("states plainly whether the goal is done, failed (and why), or blocked on the owner");
+      expect(prompt).not.toContain("RUNNER_OUTCOME");
     });
 
   test("auto-run enqueue immediately claims and starts provider session", async () => {
