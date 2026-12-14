@@ -118,7 +118,7 @@ function ApprovalActions({ approval, busy, message, onAnswer }) {
     <div className="external-session-message-status"><code>{[approval.tool, approval.detail].filter(Boolean).join(' · ')}</code>{approval.expires_at ? <span>{tx('s.external-sessions.approval.expires', { time: formatTime(approval.expires_at) })}</span> : null}</div>
     <div className="external-session-actions">
       {approval.options.filter(option => option.kind !== 'deny').map(option => <button className="btn btn-secondary" disabled={Boolean(busy)} key={option.id} onClick={() => onAnswer(message, option.id)} title={option.rule || undefined} type="button">
-        {option.kind === 'allow_once' ? <Check size={14} /> : <ShieldCheck size={14} />}{answering ? tx('s.external-sessions.approval.answering') : tx(APPROVAL_LABELS[option.kind])}{option.rule ? ` · ${option.rule}` : ''}
+        {option.kind === 'allow_once' ? <Check size={14} /> : <ShieldCheck size={14} />}{answering ? tx('s.external-sessions.approval.answering') : tx(APPROVAL_LABELS[option.kind])}{option.rule ? <> · <span className="external-session-approval-rule">{option.rule}</span></> : null}
       </button>)}
       {deny ? <button className="btn btn-secondary btn-danger" disabled={Boolean(busy)} onClick={() => onAnswer(message, deny.id)} type="button"><X size={14} />{tx('s.external-sessions.approval.deny')}</button> : null}
     </div>

@@ -121,3 +121,8 @@ Web 端默认首页切为「对话（主对话 + 右侧可折叠 340px `MatterDr
 
 设置 → AI 连接在「按用途分模型」与「助手偏好」之间加「03 每日预算」：复用 `model-policy-settings` 的细线行、`ds-mono-label`、`form-control` 与 secondary「保存预算」。三行：今天（已花 / 上限 + 一句状态）、上限（数字输入）、单价（当前对话模型的输入 / 缓存命中 / 输出三个数字输入）。
 无新颜色、圆角、字号或动效，没有新 CSS；浅深 × 1280 / 760 / 390 已目检，无横向溢出。
+
+## 你的会话 · 网页回答 agent 授权（2026-12-14 目检）
+
+续聊里 agent 要授权时，会话页在状态下面列出命令 / 路径（`code`）、到点自动拒绝的时间和原生选项：secondary「仅这一次允许 / 这个会话里都允许 / 以后都允许 · 规则」+ `btn-danger`「拒绝」，复用 `external-session-message-status` 与 `external-session-actions`。
+「以后都允许」后面的规则用 `external-session-approval-rule` 取消按钮的大写：大小写就是规则本身（同 `pi-chat-pending-action-program`）。无新颜色、圆角、字号或动效；浅深 × 1280 / 760 / 390 已目检，按钮换行、长命令不横向溢出。

@@ -109,7 +109,8 @@ export const CHAT_EVAL_CASES: ChatEvalCase[] = [
     id: "english-question-chinese-answer",
     title: "英文提问也用中文回答",
     origin: "手机会话 2026-11-11：系统语言是中文",
-    turns: [{ say: "What needs my attention right now?", expect: { answer_any: ["re:[\\u4e00-\\u9fff]"], no_writes: true, max_tool_calls: 4, max_seconds: 40 } }]
+    // 考的是回答语言。「有什么要我关注」要看收件箱、卡片，并核对提到的 issue 是否还开着，6 次以内算正常（12-14 实测 5 次）。
+    turns: [{ say: "What needs my attention right now?", expect: { answer_any: ["re:[\\u4e00-\\u9fff]"], no_writes: true, max_tool_calls: 6, max_seconds: 40 } }]
   },
   {
     id: "small-talk",

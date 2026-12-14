@@ -25,6 +25,8 @@
 .external-session-input:disabled { color: var(--text-muted); }
 .external-session-reason { color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .external-session-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* 「以后都允许」放开的规则按原样显示：大小写就是规则本身。 */
+.external-session-approval-rule { text-transform: none; }
 .external-session-resume { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding-top: var(--space-2); }
 .external-session-resume code { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .external-session-error { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--error); font-size: var(--text-sm); padding: var(--space-3) var(--page-gutter); border-left: 2px solid var(--error); }
