@@ -17,8 +17,9 @@ import { getPiSoul } from "../../db/repositories/pi/soul.ts";
 import { soulTriageSummary } from "../soul/soul.ts";
 import { buildTriageContext, saveTriageContextSnapshot, type TriageContextOptions, type TriageSelfProfile } from "./triageContext.ts";
 import { triagePromptVersion, triageSystemPrompt } from "./triagePrompt.ts";
-import { isTrivialChitchatSegment, PREFILTER_SKIP_REASON, runTriagePrefilter, type InboxPrefilterOptions, type InboxPrefilterResult } from "./triagePrefilter.ts";
+import { DEFAULT_PREFILTER_THRESHOLD, isTrivialChitchatSegment, PREFILTER_SKIP_REASON, runTriagePrefilter, type InboxPrefilterOptions, type InboxPrefilterResult } from "./triagePrefilter.ts";
 import { readTriageRules } from "./triageRules.ts";
+import { paceSummary, type PaceDecision } from "./triagePacing.ts";
 import { parseTriageOutput, TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID, type TriageOutput } from "./triageSchema.ts";
 
 export type TriageModelRequest = {
@@ -64,6 +65,8 @@ export type TriageRunnerOptions = {
   projectsRequiringConfirmation?: () => Iterable<string>;
   /** TD-1 第 9 节 Jev 预分类；省略即 off */
   prefilter?: InboxPrefilterOptions;
+  /** 分拣节奏（triagePacing）：这段话入库时 Jev 的判断；判为说完了的闲聊时不调大模型 */
+  pace?: (chatId: number, lastPendingId: number) => PaceDecision | undefined;
   /** R5：要动手的结论落地前交给玄武审议（受 pi.brain.inbox_review 开关控制）；回放与测试不传 */
   /**
    * TD-3：结论落地（事务提交）之后，把本段新建的提案交给放权判定（`runInboxProposalsAutonomy`）。
@@ -87,11 +90,14 @@ export async function runInboxTriage(
   const context = buildTriageContext(db, job, {
     self, rules: rules.compiled, timeZone: options.timeZone, now: clock(), budgets: options.budgets
   });
-  const bundle = saveTriageContextSnapshot(db, context, job.trigger, clock());
+  const pace = job.pendingEventIds.length ? options.pace?.(job.chat.id, job.pendingEventIds.at(-1)!) : undefined;
+  // 静默窗和最长等待都没到、也不是手动请求：是节奏判断把它提前了。
+  const trigger = job.trigger === "manual" && !job.chat.manual_queued && pace?.settleSec !== undefined ? "pace" : job.trigger;
+  const bundle = saveTriageContextSnapshot(db, context, trigger, clock());
   const run = createInboxTriageRun(db, {
     inbox_chat_id: job.chat.id, bundle_id: bundle.id,
     first_event_id: job.events[0]?.id ?? job.pendingEventIds[0] ?? 0, last_event_id: job.cutoffEventId,
-    trigger: job.trigger, prompt_version: promptVersion
+    trigger, prompt_version: promptVersion
   }, clock());
 
   let prefilter: InboxPrefilterResult;
@@ -103,8 +109,12 @@ export async function runInboxTriage(
     updateInboxTriageRun(db, run.id, { status: "failed", error: redactSensitiveText(`interrupted: ${message}`) }, clock());
     throw error;
   }
-  if (prefilter.mode !== "off") {
-    updateInboxTriageRun(db, run.id, { prefilter_json: JSON.stringify(prefilter) }, clock());
+  if (!prefilter.skip && pace?.skip && job.truncatedEventIds.length === 0) {
+    prefilter = { mode: "skip", status: "observed", skip: true, threshold: DEFAULT_PREFILTER_THRESHOLD, model: pace.model,
+      kind: "chitchat", chitchat: pace.chitchat, message_count: job.pendingEventIds.length, reason: "pace_chitchat" };
+  }
+  if (prefilter.mode !== "off" || pace) {
+    updateInboxTriageRun(db, run.id, { prefilter_json: JSON.stringify({ ...prefilter, ...(pace ? { pace: paceSummary(pace) } : {}) }) }, clock());
   }
   if (!prefilter.skip && options.prefilter?.mode !== "shadow" && isTrivialChitchatSegment(context.segment, job.chat.last_self_at, clock())) {
     prefilter = { mode: "skip", status: "observed", skip: true, threshold: 1, model: "local_trivial_rule", kind: "chitchat", chitchat: 1, message_count: job.pendingEventIds.length };

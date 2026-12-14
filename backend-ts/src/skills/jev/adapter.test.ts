@@ -77,7 +77,7 @@ test("host-only chat classifier returns the validated chitchat distribution rega
   const bad = structuredClone(chat); bad.answers.chat_kind.choice = "spam";
   expect(await classifyChat({ title: "t", body: "b" }, { ...base, fetch: async () => Response.json(bad) })).toMatchObject({ status: "unavailable", reason: "invalid_response" });
   const listed = await handleRpc({ id: 3, method: "tools/list" }, base);
-  expect(listed.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["jev_classify_report", "jev_classify_chat"]);
+  expect(listed.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["jev_classify_report", "jev_classify_chat", "jev_pace_chat"]);
   const called = await handleRpc({ id: 4, method: "tools/call", params: { name: "jev_classify_chat", arguments: { title: "t", body: "b" } } }, { ...base, fetch: async () => Response.json(chat) });
   expect(called.result.structuredContent).toMatchObject({ status: "observed", chat_kind: { choice: "chitchat" } });
 });

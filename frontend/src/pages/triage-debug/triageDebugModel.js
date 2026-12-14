@@ -33,7 +33,7 @@ const RUN_STATUS_VIEWS = {
   skipped: { label: 'SKIPPED', tone: 'muted' },
   failed: { label: 'FAILED', tone: 'error' },
 };
-const TRIGGER_LABELS = { quiet_window: 'QUIET WINDOW', max_wait: 'MAX WAIT', manual: 'MANUAL', replay: 'REPLAY' };
+const TRIGGER_LABELS = { quiet_window: 'QUIET WINDOW', max_wait: 'MAX WAIT', manual: 'MANUAL', pace: 'JEV PACE', replay: 'REPLAY' };
 const VALIDATION_VIEWS = {
   passed: { label: 'PASSED', text: tx('s.triage-debug.triageDebugModel.10'), tone: 'success' },
   invalid: { label: 'INVALID', text: tx('s.triage-debug.triageDebugModel.11'), tone: 'error' },

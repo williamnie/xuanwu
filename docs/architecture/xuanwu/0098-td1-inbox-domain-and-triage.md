@@ -258,7 +258,7 @@ create index if not exists idx_inbox_decisions_chat on inbox_decisions(inbox_cha
 
 - 调度器不调用模型，分拣由注入的处理器完成（S5 的 runner + apply）；处理器返回 `applied` 时应已在同一事务里写完结论、事件 `inbox_status` 与 cursor。Core（含 all 模式）启动调度器；自动领取受 `inbox.enabled` 控制，手动请求独立领取。
 - 段：截止点取领取时会话内最大事件 id；从第一条被分拣的他人消息到截止点之间的本人 / context 消息一并给出，作为段内上下文（5.5）。超过 40 条时只分拣最近 40 条，更早的作为 `truncatedEventIds` 交给 apply 标 `context`。
-- 优先按持久化的手动请求标记记录为 `manual`。其余触发类型由时间推断：静默窗已到为 `quiet_window`；否则 max_wait 已到为 `max_wait`；都没到（手动把 `due_at` 提前）为 `manual`。
+- 优先按持久化的手动请求标记记录为 `manual`。其余触发类型由时间推断：静默窗已到为 `quiet_window`；否则 max_wait 已到为 `max_wait`；都没到为 `manual`，其中由第 9.1 节节奏判断提前的，runner 记为 `pace`。
 - 退避按第 n 次失败取 30s、2min；默认上限 3 次，第 3 次失败即进 `failed`，所以 10min 一档只在调高上限时使用。手动"立即分拣"会让 `failed` 会话清零重来。
 - `failed` 慢速重试（2026-12-02）：自动分拣开启时，进入 `failed` 10 分钟后重试，仍失败则每 30 分钟一次，直到成功。`attempts` 在成功前不清零，重试只用正常会话剩下的并发名额。此前 `failed` 是终态，模型额度用完再恢复后，会话会一直停在旧消息上。旧版本留下的 `due_at` 为空的 `failed` 行视为已到期。
 - `waiting_model`：领取前模型不可用，或处理器报告模型不可用时进入，不消耗重试次数，60 秒后复查。
@@ -460,6 +460,20 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 - `prefilter_json` 字段：`mode`、`status`（off / observed / unavailable / error）、`skip`、`threshold`、`kind`、`chitchat`、`reason`、`model`、`input_sha256`、`message_count`、`duration_ms`；不含原文。模式为 `off` 时保持 `{}`。
 - 模式与阈值通过 `TriageRunnerOptions.prefilter` 传入；`parseInboxPrefilterConfig` 解析设置值（非法值回落 `off`）。运行时预分类保持默认关闭。
 
+### 9.1 分拣节奏（2026-12-13）
+
+线上 12-02～12-09 的 401 次分拣：模型中位 4 秒，但最后一条消息后固定等约 90 秒；7 条"推送了，麻烦上下 dev"之类一条说完的请求每条都白等 90 秒，用户常在卡片到之前已经动手。另有 47% 的分拣结论全是 `ignore`。
+
+所以把 Jev 从"分拣前要不要跳过"挪到"要不要等"：`pi/inbox/triagePacing.ts` 每 2 秒扫一遍在等的会话（`collecting`、未在退避、非手动、`due_at` 未到），对还没看过的新段（以最后一条他人待分拣消息 id 为准）调一次宿主专用工具 `jev_pace_chat`。它一次问三题：`chat_kind`（同上）、`completeness`（complete / more_coming / unclear）、`urgency`（urgent / normal），返回完整分布。
+
+- 非闲聊且 urgent ≥ 0.8：`due_at` = 现在。
+- complete ≥ 0.8 的请求 / 通知：`due_at` = 最后一条消息 + 10 秒（追加消息 18% 在 10 秒内到）。
+- complete ≥ 0.8 且 chitchat ≥ 0.9：同样提前；分拣时不调大模型，整段 `ignore`（`prefilter_json.reason=pace_chitchat`）。你 30 分钟内在该会话说过话时照常分拣（"好的"可能是在答你）。
+- 其余（还有下文、说不清、Jev 未启用 / 无凭据 / 超时 / 出错）：不改，照旧等静默窗。
+- 只提前不推后，用条件更新（`last_event_at` 未变、`attempts=0`、`manual_queued=0`、`due_at` 更晚）；判断期间来了新消息或你回了话就不生效，新段下一轮再判断。
+- 判断只存在内存，分拣时按最后一条待分拣消息 id 取用，写进 `prefilter_json.pace`（不含原文）；重启丢失等于按老规矩等。
+- 外发内容、凭据和审计同第 9 节（审计 `source=inbox_pace`）；Jev 设置里关闭即不调用。不另设开关。
+
 ## 10. 评测
 
 ### 10.1 回放数据
@@ -575,7 +589,8 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | `pi/intake/contextBundleBuilder.ts` | 6.2 修复 |
 | `pi/intake/eventRouter.ts` | Inbox 来源不走 `routeRawEventToIntake`；`resolveSourcePolicy` 对 Inbox 来源强制 `draft_only` |
 | `db/schema/` | 新迁移：`inbox_chats`、`inbox_people`、`inbox_triage_runs`、`inbox_decisions`、`inbox_reply_shadow`；`external_events` 加列 |
-| `skills/jev-assist/scripts/server.mjs` | 增加宿主专用工具 `jev_classify_chat`（第 9 节实现补充） |
+| `skills/jev-assist/scripts/server.mjs` | 增加宿主专用工具 `jev_classify_chat`（第 9 节实现补充）、`jev_pace_chat`（9.1） |
+| `pi/inbox/triagePacing.ts` | 分拣节奏：Jev 判断说完了 / 紧急就提前 `due_at`（9.1） |
 | `pi/memory/inferredMemory.ts`（TD-4 新建） | 分拣的记忆写入入口；不经 `createMemoryFromAction` |
 | `attention_inbox_items` 的读写方 | 支持 `kind='todo'` 的状态流转 |
 

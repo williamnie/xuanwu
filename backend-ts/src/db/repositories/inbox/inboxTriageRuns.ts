@@ -2,7 +2,8 @@ import type { RunnerDatabase } from "../../database.ts";
 import { lastInsertID } from "../../sql.ts";
 
 /** TD-1 4.4。S3 只提供建档与读取，调度与分拣（S4/S5）在此之上实现。 */
-export type InboxTriageTrigger = "quiet_window" | "max_wait" | "manual" | "replay";
+/** pace：Jev 判断这段话已说完 / 紧急，提前分拣（triagePacing） */
+export type InboxTriageTrigger = "quiet_window" | "max_wait" | "manual" | "pace" | "replay";
 export type InboxTriageRunStatus = "running" | "applied" | "invalid" | "failed" | "skipped";
 
 export type InboxTriageRunRecord = {

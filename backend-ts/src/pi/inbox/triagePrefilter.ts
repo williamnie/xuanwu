@@ -33,7 +33,7 @@ export const JEV_CHAT_KINDS = ["chitchat", "notification", "request", "other"] a
 export type JevChatKind = typeof JEV_CHAT_KINDS[number];
 
 /** Jev skill 的输入上限（与 `skills/jev-assist/scripts/server.mjs` 的 INPUT_SCHEMA 一致）。 */
-const INPUT_LIMITS = { title: 500, body: 12000, latest_message: 4000 } as const;
+export const INPUT_LIMITS = { title: 500, body: 12000, latest_message: 4000 } as const;
 
 export type InboxPrefilterInput = { title: string; body: string; latest_message?: string };
 
@@ -138,59 +138,88 @@ export async function runTriagePrefilter(
   return { ...base, status: "observed", skip, model: verdict.model, kind: verdict.kind, chitchat, duration_ms: elapsed() };
 }
 
-type JevChatDependencies = { transport?: (input: McpTransportInvokeRequest) => Promise<McpTransportInvokeResult> };
+export type JevHostDependencies = { transport?: (input: McpTransportInvokeRequest) => Promise<McpTransportInvokeResult> };
+type JevChatDependencies = JevHostDependencies;
+
+export type JevHostCall = {
+  /** 宿主专用工具名（`skills/jev-assist/scripts/server.mjs` 里注册的） */
+  tool: string;
+  description: string;
+  /** 审计里的调用来源 */
+  source: string;
+  input: InboxPrefilterInput;
+  signal: AbortSignal;
+};
+
+export type JevHostResult = { status: "succeeded"; output: unknown; model: string } | { status: "unavailable"; reason: string; model: string };
 
 /**
- * 运行时分类器：复用 Jev skill 的启用开关、凭据（`apiKeyRef` / `apiKeyEnvFile`）、模型和超时配置，调用同一 MCP 脚本的
- * `jev_classify_chat`。不检查 Agent 的 scope：是否外发由 Inbox 的预分类模式（默认 off）单独决定。
- * 每次调用写一条 `optional_skill.called` 审计，只记哈希，不记原文。
+ * 调 Jev 包里的宿主专用工具：复用 Jev skill 的启用开关、凭据（`apiKeyRef` / `apiKeyEnvFile`）、模型和超时配置。
+ * 不检查 Agent 的 scope。每次调用写一条 `optional_skill.called` 审计，只记哈希，不记原文。
+ * `finish` 让调用方按自己的解析结果补全审计状态。
  */
+export async function callJevHostTool(
+  db: RunnerDatabase, call: JevHostCall, dependencies: JevHostDependencies,
+  parse: (output: unknown, model: string) => { status: "observed" | "unavailable"; reason?: string; model?: string }
+): Promise<JevHostResult> {
+  const started = performance.now();
+  const { config, diagnostic } = readJevConfig(db);
+  let inputHash = "";
+  const audit = (status: string, reason: string, model: string) => {
+    try {
+      createPiActionEvent(db, {
+        actor: "optional_skill", event_type: "optional_skill.called", action_id: `jev:${crypto.randomUUID()}`,
+        payload_json: JSON.stringify({ skill_id: JEV_SKILL_ID, source: call.source, status, reason,
+          duration_ms: Math.round(performance.now() - started), model, input_sha256: inputHash }),
+        reason
+      });
+    } catch { /* 审计失败不影响分拣 */ }
+  };
+  const unavailable = (reason: string): JevHostResult => {
+    audit("unavailable", reason, config.model);
+    return { status: "unavailable", reason, model: config.model };
+  };
+  if (diagnostic) return unavailable(diagnostic);
+  if (!config.enabled) return unavailable("disabled");
+  const server = jevMcpServer(config);
+  const reportTool = server?.tools[0];
+  if (!server || !reportTool) return unavailable("skill_package_missing");
+  const key = await resolveJevCredential(db, config).catch(() => "");
+  if (!key) return unavailable("credential_missing");
+  registerSecretForRedaction(key);
+  const payload = Object.fromEntries(Object.entries(call.input).filter(([, value]) => value !== undefined)
+    .map(([name, value]) => [name, redactSensitiveText(String(value)).split(key).join("[redacted]")]));
+  if (!assessDataEgress(payload).allowed) return unavailable("sensitive_input");
+  inputHash = sha256(JSON.stringify(payload));
+  call.signal.throwIfAborted();
+  const capability: McpCapability = { ...reportTool, id: `${JEV_SKILL_ID}:tool:${call.tool}`, name: call.tool, description: call.description };
+  server.tools = [capability];
+  server.capabilities = [capability];
+  if (server.transport?.type === "stdio") server.transport.env = { TYPESAFE_API_KEY: key, JEV_MODE: "shadow", JEV_MODEL: config.model,
+    JEV_TIMEOUT_MS: String(config.timeoutMs), JEV_MIN_CONFIDENCE: String(config.minConfidence) };
+  let result: McpTransportInvokeResult;
+  try {
+    result = await (dependencies.transport ?? invokeMcpTransportOneShot)({ capability, server, input: payload, operation: "tool.call",
+      timeoutMs: config.timeoutMs + 1500, beforeStart: () => !call.signal.aborted });
+  } catch {
+    return unavailable("credential_or_service_unavailable");
+  }
+  if (result.status !== "succeeded") return unavailable(result.status === "timeout" ? "timeout" : "invalid_response");
+  const parsed = parse(result.output, config.model);
+  audit(parsed.status, parsed.status === "observed" ? "observed" : parsed.reason ?? "invalid_response", parsed.model || config.model);
+  return parsed.status === "observed"
+    ? { status: "succeeded", output: result.output, model: parsed.model || config.model }
+    : { status: "unavailable", reason: parsed.reason ?? "invalid_response", model: parsed.model || config.model };
+}
+
+/** 运行时闲聊分类器：调同一 MCP 脚本的 `jev_classify_chat`。是否外发由 Inbox 的预分类模式（默认 off）单独决定。 */
 export function createJevChatClassifier(db: RunnerDatabase, dependencies: JevChatDependencies = {}): InboxPrefilterClassifier {
   return async (input, signal) => {
-    const started = performance.now();
-    const { config, diagnostic } = readJevConfig(db);
-    let inputHash = "";
-    const finish = (verdict: InboxPrefilterVerdict): InboxPrefilterVerdict => {
-      try {
-        createPiActionEvent(db, {
-          actor: "optional_skill", event_type: "optional_skill.called", action_id: `jev:${crypto.randomUUID()}`,
-          payload_json: JSON.stringify({ skill_id: JEV_SKILL_ID, source: "inbox_prefilter", status: verdict.status,
-            reason: verdict.status === "observed" ? "observed" : verdict.reason, duration_ms: Math.round(performance.now() - started),
-            model: verdict.model ?? config.model, input_sha256: inputHash }),
-          reason: verdict.status === "observed" ? "observed" : verdict.reason
-        });
-      } catch { /* 审计失败不影响分拣 */ }
-      return verdict;
-    };
-    const unavailable = (reason: string) => finish({ status: "unavailable", reason, model: config.model });
-    if (diagnostic) return unavailable(diagnostic);
-    if (!config.enabled) return unavailable("disabled");
-    const server = jevMcpServer(config);
-    const reportTool = server?.tools[0];
-    if (!server || !reportTool) return unavailable("skill_package_missing");
-    const key = await resolveJevCredential(db, config).catch(() => "");
-    if (!key) return unavailable("credential_missing");
-    registerSecretForRedaction(key);
-    const payload = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)
-      .map(([name, value]) => [name, redactSensitiveText(String(value)).split(key).join("[redacted]")]));
-    if (!assessDataEgress(payload).allowed) return unavailable("sensitive_input");
-    inputHash = sha256(JSON.stringify(payload));
-    signal.throwIfAborted();
-    const capability: McpCapability = { ...reportTool, id: `${JEV_SKILL_ID}:tool:${JEV_CHAT_TOOL_NAME}`, name: JEV_CHAT_TOOL_NAME,
-      description: "Host-only Inbox prefilter: whether a chat segment is chitchat." };
-    server.tools = [capability];
-    server.capabilities = [capability];
-    if (server.transport?.type === "stdio") server.transport.env = { TYPESAFE_API_KEY: key, JEV_MODE: "shadow", JEV_MODEL: config.model,
-      JEV_TIMEOUT_MS: String(config.timeoutMs), JEV_MIN_CONFIDENCE: String(config.minConfidence) };
-    let result: McpTransportInvokeResult;
-    try {
-      result = await (dependencies.transport ?? invokeMcpTransportOneShot)({ capability, server, input: payload, operation: "tool.call",
-        timeoutMs: config.timeoutMs + 1500, beforeStart: () => !signal.aborted });
-    } catch {
-      return unavailable("credential_or_service_unavailable");
-    }
-    if (result.status !== "succeeded") return unavailable(result.status === "timeout" ? "timeout" : "invalid_response");
-    return finish(parseJevChatOutput(result.output, config.model));
+    let verdict: InboxPrefilterVerdict | undefined;
+    const result = await callJevHostTool(db, { tool: JEV_CHAT_TOOL_NAME, description: "Host-only Inbox prefilter: whether a chat segment is chitchat.",
+      source: "inbox_prefilter", input, signal }, dependencies, (output, model) => (verdict = parseJevChatOutput(output, model)));
+    if (result.status === "unavailable") return { status: "unavailable", reason: result.reason, model: result.model };
+    return verdict!;
   };
 }
 
@@ -217,11 +246,11 @@ function normalizeThreshold(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0.5 && value <= 1 ? value : DEFAULT_PREFILTER_THRESHOLD;
 }
 
-function probability(value: unknown): number | null {
+export function probability(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1 ? value : null;
 }
 
-function safeReason(value: unknown): string {
+export function safeReason(value: unknown): string {
   return typeof value === "string" && /^[a-z0-9_]{1,64}$/.test(value) ? value : "unavailable";
 }
 

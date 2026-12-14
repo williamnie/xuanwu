@@ -10,6 +10,7 @@ import { createPiTriageModel, piTriageModelConfigured } from "../pi/inbox/triage
 import { createBrainModel, type BrainPurpose } from "../pi/brain/brainModel.ts";
 import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRunner.ts";
 import { autoTriageEnabled, initializeAutoTriage } from "../pi/inbox/triageSettings.ts";
+import { createInboxPacer, createJevPaceClassifier, type PaceClassifier } from "../pi/inbox/triagePacing.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
 import { remindUntouchedMatters } from "../pi/backstop/remind.ts";
 import { recordSilentIgnoreFeedback } from "../pi/feedback/behaviorFeedback.ts";
@@ -29,11 +30,18 @@ const HANDLING_CASE_QUICK_MAX = 60;
 
 export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, options: {
   actionContext?: Omit<PiActionDecisionContext, "database" | "bus">;
-  model?: TriageModel; modelAvailable?: () => boolean; intervalMs?: number
+  model?: TriageModel; modelAvailable?: () => boolean; intervalMs?: number; paceClassifier?: PaceClassifier
 } = {}) {
   initializeAutoTriage(db);
+  // 分拣节奏：Jev 判断说完了 / 紧急就提前分拣，判断不了照旧等静默窗（triagePacing）。
+  const pacer = createInboxPacer(db, {
+    classifier: options.paceClassifier ?? createJevPaceClassifier(db),
+    enabled: () => autoTriageEnabled(db),
+    onChatChanged: id => publishInboxChatUpdated(bus, id, "triage_state")
+  });
   const scheduler = createInboxScheduler(db, {
     triage: createInboxTriageHandler(db, { model: options.model ?? createPiTriageModel(db), dataDir: dirname(db.path),
+      pace: (chatId, lastPendingId) => pacer.decisionFor(chatId, lastPendingId),
       onProposalsCreated: ids => runInboxProposalsAutonomy({ ...options.actionContext, database: db, bus }, ids),
       onStandingAsks: ids => runStandingAsks({ ...options.actionContext, database: db, bus }, ids) }),
     modelAvailable: options.modelAvailable ?? (() => piTriageModelConfigured(db)),
@@ -41,6 +49,7 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
     onChatChanged: id => publishInboxChatUpdated(bus, id, "triage_state")
   });
   scheduler.start(options.intervalMs);
+  pacer.start();
   const stopReplyShadow = startReplyShadowRuntime(db);
   const stopSkillDiscovery = startSkillDiscoveryRuntime(db);
   const stopMainPiWake = startMainPiWake(db, bus);
@@ -93,7 +102,9 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
     const shadowStopped = stopReplyShadow();
     stopMainPiWake();
     const discoveryStopped = stopSkillDiscovery();
+    pacer.stop();
     scheduler.stop();
+    await pacer.idle();
     await scheduler.idle();
     await reviewing;
     await refreshing;
