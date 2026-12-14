@@ -71,6 +71,8 @@ ${listenCases}
     printf '%s\\n' "$@" > "${marks}/reaction-args"
     case "$4" in
       --msg-id=missing-receipt) printf '{}' ;;
+      --msg-id=rejected) printf '{"success":false,"code":"InvalidParameter","message":"msg not found"}'; exit 1 ;;
+      --msg-id=network) printf 'dial tcp: i/o timeout' >&2; exit 1 ;;
       *) printf '{"success":true,"result":{"messageId":"original"}}' ;;
     esac
     ;;
@@ -241,6 +243,12 @@ describe("dingtalk send.ts", () => {
       "chat", "+messages-add-emoji", "--conversation-id=cid", "--msg-id=original", "--emoji=OK", "--yes", "--format=json"
     ]);
     request.reply_target.messageId = "missing-receipt";
+    expect((await runSend(new LocalPluginHost(), spec(), request)).kind).toBe("unknown");
+    // 钉钉明确拒绝（消息不存在、参数不对）：没贴上，可以重试，不当成「结果未知」去打扰主人。
+    request.reply_target.messageId = "rejected";
+    expect((await runSend(new LocalPluginHost(), spec(), request)).kind).toBe("failed");
+    // 没拿到钉钉答复（网络超时）：可能已经贴上，仍是结果未知。
+    request.reply_target.messageId = "network";
     expect((await runSend(new LocalPluginHost(), spec(), request)).kind).toBe("unknown");
   });
 

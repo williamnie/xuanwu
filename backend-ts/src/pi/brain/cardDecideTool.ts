@@ -53,6 +53,9 @@ const cardDecideParams = () => Type.Object({
   }))
 }, { additionalProperties: false });
 
+/** 只能由用户本人批准的卡片：agent 原生权限请求（含「以后都允许」「本会话都允许」）。 */
+const PERMISSION_CARD_KINDS = new Set(["approval", "session_approval"]);
+
 export function createPiCardDecideTools(db: RunnerDatabase, context: CardDecideToolContext = {}): ToolDefinition[] {
   if (isTriageSource(context.source)) return [];
   return [{
@@ -81,8 +84,12 @@ export function createPiCardDecideTools(db: RunnerDatabase, context: CardDecideT
         ]);
         const projected = projectAppFeed(db);
         const item = projected.page.items.find((entry) => entry.type === "card" && entry.card.id === cardId);
+        const targetKind = projected.targets.get(cardId)?.kind;
         if (!item || item.type !== "card") {
           details = { ok: false, message: `找不到待定卡片 ${cardId}（可能已经处理过了）` };
+        } else if (input.decision === "approve" && targetKind && PERMISSION_CARD_KINDS.has(targetKind)) {
+          // 授权卡（agent 的原生权限请求）只能由用户本人在卡片上点：卡片正文带外部文本，模型批准可能永久放行一类命令。
+          details = { ok: false, message: "agent 的授权请求只能由用户本人在卡片上点选允许，card_decide 不能代为批准；可以拒绝，或请用户在卡片上点" };
         } else {
           // own-session-link 卡片只接受 approve + choice_id；如果模型传了 reject，自动映射成对应的关闭选项。
           const isOwnSessionLink = cardId.startsWith("own-session-link:");

@@ -6,7 +6,7 @@
  *
  * 花费是估算：按 `pi.budget.prices` 里每个模型的单价（美元 / 百万 token）算；没配价格的模型按 FALLBACK_PRICE。
  * FALLBACK_PRICE 是按 2026-12-04..09 账单倒推的 gpt-6.x-sol 价格，偏贵，宁可早停也不超支。
- * Codex 执行任务走订阅额度，不经这里，也不计入。
+ * Codex 执行任务走订阅额度，不经这里，也不计入；主对话用 ChatGPT 登录（codex_login）时同理，只记 token、不记钱、不拦。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { bt } from "../../i18n/text.ts";
@@ -85,9 +85,9 @@ export function assertWithinBudget(db: RunnerDatabase, now = new Date()): void {
   throw new ModelBudgetExceededError(spent, daily);
 }
 
-export function recordModelUsage(db: RunnerDatabase, input: { source: string; provider: string; model: string; usage: ModelUsage | undefined }, now = new Date()): number {
+export function recordModelUsage(db: RunnerDatabase, input: { source: string; provider: string; model: string; usage: ModelUsage | undefined; free?: boolean }, now = new Date()): number {
   const usage = input.usage ?? {};
-  const cost = estimateCostUsd(priceFor(readBudgetSettings(db), input.provider, input.model), usage);
+  const cost = input.free ? 0 : estimateCostUsd(priceFor(readBudgetSettings(db), input.provider, input.model), usage);
   db.sqlite.run(`insert into pi_model_usage (day, source, provider, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, cost_usd, created_at)
     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [dayKey(now), input.source, input.provider, input.model, count(usage.input), count(usage.cacheRead),
     count(usage.cacheWrite), count(usage.output), cost, now.toISOString()]);
@@ -101,19 +101,31 @@ export function recordModelUsage(db: RunnerDatabase, input: { source: string; pr
 type StreamResult = { result?: () => Promise<{ usage?: ModelUsage; provider?: string; model?: string }> };
 type StreamingRuntime = { streamSimple: (model: never, context: never, options?: never) => unknown };
 
+/** SDK 的虚拟模型：先路由到真实模型，再对它重新调一次 streamSimple。 */
+const VIRTUAL_MODEL_API = "pi-virtual";
+
+type BudgetOptions = {
+  /** 走订阅额度、不按次花钱的 provider（如 ChatGPT 登录的 openai-codex）：不受闸门拦，记 token 不记钱。 */
+  subscriptionProviders?: readonly string[];
+};
+
 /**
  * 给一个模型运行时装上闸门：每次 streamSimple（completeSimple 也走它）先查预算，结束后记账。
  * 记账失败不影响调用本身。
  */
-export function installModelBudget(runtime: StreamingRuntime, db: RunnerDatabase, source: string): void {
+export function installModelBudget(runtime: StreamingRuntime, db: RunnerDatabase, source: string, options: BudgetOptions = {}): void {
   // 只登录 / 列模型、不发模型请求的运行时（以及测试替身）没有 streamSimple，不用装。
   if (typeof (runtime as { streamSimple?: unknown })?.streamSimple !== "function") return;
   const original = runtime.streamSimple.bind(runtime) as (model: unknown, context: unknown, options?: unknown) => StreamResult;
-  (runtime as { streamSimple: unknown }).streamSimple = (model: { provider?: string; id?: string }, context: unknown, options?: unknown) => {
-    assertWithinBudget(db);
+  const subscription = new Set(options.subscriptionProviders ?? []);
+  (runtime as { streamSimple: unknown }).streamSimple = (model: { provider?: string; id?: string; api?: string }, context: unknown, options?: unknown) => {
+    // 虚拟模型路由后会以真实模型再进这里一次，查预算和记账都留给那一次，免得一次调用记两遍。
+    if (model?.api === VIRTUAL_MODEL_API) return original(model, context, options);
+    const free = subscription.has(model?.provider ?? "");
+    if (!free) assertWithinBudget(db);
     const stream = original(model, context, options);
     void stream.result?.().then((message) => {
-      recordModelUsage(db, { source, provider: message?.provider || model?.provider || "", model: message?.model || model?.id || "", usage: message?.usage });
+      recordModelUsage(db, { source, provider: message?.provider || model?.provider || "", model: message?.model || model?.id || "", usage: message?.usage, free });
     }).catch((error: unknown) => {
       console.warn("[budget] failed to record model usage:", error instanceof Error ? error.message : error);
     });

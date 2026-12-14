@@ -103,6 +103,35 @@ describe("闸门", () => {
     expect(sent).toBe(1);
   });
 
+  test("虚拟模型路由后只按真实模型记一次账", async () => {
+    const db = await database();
+    saveBudgetSettings(db, { daily_usd: 1, prices: { "openai/luna": cheap } });
+    const runtime: { streamSimple: (model: Record<string, string>) => { result: () => Promise<unknown> } } = {
+      // 和 SDK 一样：虚拟模型路由到真实模型后，对实例重新调一次 streamSimple。
+      streamSimple(model) {
+        if (model.api === "pi-virtual") return runtime.streamSimple({ provider: "openai", id: "luna", api: "openai-responses" });
+        return { result: async () => ({ provider: "openai", model: "luna", usage: { input: 1_000_000 } }) };
+      }
+    };
+    installModelBudget(runtime as never, db, "xuanwu-chat");
+    await runtime.streamSimple({ provider: "router", id: "auto", api: "pi-virtual" }).result();
+    await Bun.sleep(5);
+    expect(modelUsageReport(db, 1).rows).toEqual([expect.objectContaining({ model: "openai/luna", calls: 1, cost_usd: 0.1 })]);
+  });
+
+  test("订阅登录的 provider 不受闸门拦，只记 token 不记钱", async () => {
+    const db = await database();
+    saveBudgetSettings(db, { daily_usd: 1 });
+    recordModelUsage(db, { source: "xuanwu-chat", provider: "openai", model: "sol", usage: { output: 100_000 } });
+    const runtime = { streamSimple: (_model: unknown) => ({ result: async () => ({ provider: "openai-codex", model: "gpt", usage: { input: 5_000_000, output: 100_000 } }) }) };
+    installModelBudget(runtime as never, db, "xuanwu-chat", { subscriptionProviders: ["openai-codex"] });
+    await runtime.streamSimple({ provider: "openai-codex", id: "gpt" }).result();
+    await Bun.sleep(5);
+    const row = modelUsageReport(db, 1).rows.find((r) => r.model === "openai-codex/gpt");
+    expect(row).toMatchObject({ calls: 1, cost_usd: 0 });
+    expect(() => runtime.streamSimple({ provider: "openai", id: "sol" })).toThrow(ModelBudgetExceededError);
+  });
+
   test("设置校验", async () => {
     const db = await database();
     expect(() => saveBudgetSettings(db, { daily_usd: 0 })).toThrow(ModelBudgetValidationError);

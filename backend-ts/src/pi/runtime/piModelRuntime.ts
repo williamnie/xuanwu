@@ -59,6 +59,9 @@ export async function createPiModelRuntime(sdk: Sdk, options: Options) {
   }
   const created = await sdk.ModelRuntime.create({ ...runtime, ...(credentials ? { credentials } : {}) });
   // 每日预算闸门：有数据库的运行时都装上，所有模型调用先过预算再发（modelBudget.ts）。
-  if (database && mode !== "smoke") installModelBudget(created, database, usageSource || "unknown");
+  if (database && mode !== "smoke") {
+    const subscription = selectedCredentialSource(database, source) === "codex_login" ? ["openai-codex"] : [];
+    installModelBudget(created, database, usageSource || "unknown", { subscriptionProviders: subscription });
+  }
   return created;
 }

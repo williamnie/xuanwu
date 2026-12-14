@@ -785,7 +785,7 @@ function renderBubble(mode, { pending, cards, activeReply }) {
   if (choices.length) {
     const mainChoices = choices.filter((c) => !isSwitchChoice(c));
     const switchChoices = choices.filter((c) => isSwitchChoice(c));
-    const defId = pending.default_choice || mainChoices[0]?.id;
+    const defId = pending.default_choice || (defaultChoiceId(pending) ? mainChoices[0]?.id : "");
     for (const c of mainChoices) {
       const btn = makeChip(c.label, { primary: c.id === defId, detail: c.detail });
       btn.onclick = () => decideCard(pending, pending.primary?.decision || "approve", { choiceId: c.id, okTitle: c.label });
@@ -961,7 +961,7 @@ function renderUrgent(cards) {
   chips.className = "chips u-actions";
   const choices = Array.isArray(card.choices) ? card.choices : [];
   if (choices.length) {
-    const defId = card.default_choice || choices[0]?.id;
+    const defId = defaultChoiceId(card);
     for (const c of choices) {
       const btn = makeChip(c.label, { primary: c.id === defId, detail: c.detail });
       if (c.risk === "high") btn.classList.add("risky");
@@ -1091,6 +1091,16 @@ async function loadFeed() {
   render();
 }
 
+/**
+ * 这条玄武消息是不是在回你刚问的那句：中心按回合给 id，你那句是 `<回合>:0`，回复是 `<回合>:1`。
+ * 只认这一对，别的消息（主动提醒、完成通知）即便正好在等回复时到达，也不当成回复。
+ */
+function isPendingReply(item) {
+  if (!state.waitingReply || typeof item.id !== "string" || !item.id.endsWith(":1")) return false;
+  const asked = state.items.get(item.id.slice(0, -2) + ":0");
+  return asked?.type === "message" && asked.role === "user" && (asked.text || "") === state.lastPrompt;
+}
+
 function onHubEvent(raw) {
   let ev;
   try { ev = JSON.parse(raw); } catch { return; }
@@ -1107,16 +1117,18 @@ function onHubEvent(raw) {
     const prevText = before?.type === "message" ? (before.text || "") : "";
     const nextText = item.text || "";
     // 只有真正新到达或正在流式更新的回复才展示，不把历史旧消息顶出来
-    if (nextText && nextText !== prevText && (state.waitingReply || state.activeReplyId === item.id || !before || !prevText)) {
-      const isProactive = !state.waitingReply && state.activeReplyId !== item.id;
-      if (isProactive && state.quiet) {
+    const isReply = isPendingReply(item);
+    if (nextText && nextText !== prevText && (isReply || state.activeReplyId === item.id || !before || !prevText)) {
+      const isProactive = !isReply && state.activeReplyId !== item.id;
+      // 正等着回答时来的别的消息（主动提醒、完成通知）不抢气泡、不顶掉提问标题，记成没看的提醒；免打扰时同样。
+      if (isProactive && (state.quiet || state.waitingReply)) {
         state.unseenNotices = true;
         render();
         return;
       }
       if (!before || !prevText) maybeApproach();
       clearTimeout(thinkingTimer);
-      if (state.waitingReply) {
+      if (isReply) {
         state.replyPromptFor = item.id;
       } else if (isProactive) {
         state.lastPrompt = "";
@@ -1212,6 +1224,17 @@ function updateConnection(c) {
 
 // ---------- 交互动作 ----------
 const APPROVE_WORDS = /^(好|好的|好啊|行|可以|ok|okay|嗯|同意|去吧|干吧|发吧|就这样)[。.!！~～]*$/i;
+
+/**
+ * 卡片的默认选项。没有 default_choice 时一般取第一个；但「选项目」卡没给建议项目就不能替人选，
+ * 否则回一句「好」会把任务建进列表里排第一的、不相干的项目。
+ */
+function defaultChoiceId(card) {
+  const choices = Array.isArray(card?.choices) ? card.choices : [];
+  if (card?.default_choice) return card.default_choice;
+  if (choices.length && choices.every((c) => String(c.id || "").startsWith("project:"))) return "";
+  return choices[0]?.id || "";
+}
 
 async function decideCard(card, decision, { reason = "", instruction = "", choiceId = "", okTitle = "已处理" } = {}) {
   state.busy = true;
@@ -1445,9 +1468,12 @@ $("input-pill").onsubmit = async (e) => {
   }
 
   if (card && APPROVE_WORDS.test(text) && card.primary?.decision === "approve") {
-    const choiceId = Array.isArray(card.choices) && card.choices.length
-      ? (card.default_choice || card.choices[0].id)
-      : "";
+    const hasChoices = Array.isArray(card.choices) && card.choices.length > 0;
+    const choiceId = hasChoices ? defaultChoiceId(card) : "";
+    if (hasChoices && !choiceId) {
+      flashNotice("先选一个项目", "点下面的项目按钮，告诉我建在哪个项目里", { ok: false, ms: 4000 });
+      return;
+    }
     if (await decideCard(card, "approve", { choiceId, okTitle: "好，交给我了" }) && input.value.trim() === text) {
       input.value = "";
       render();

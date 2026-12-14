@@ -46,7 +46,9 @@ export function reconcileStaleAgentSessions(
     }
     if (row.provider.toLowerCase() === "codex") {
       const terminal = readCodexRolloutTerminalStatus(row.provider_session_id, { codexHome: options.codexHome, now });
-      if (terminal) {
+      // 运行还开着时只采信「已中断」：多轮运行在两轮之间日志末尾也是 task_complete，不能当成做完了
+      // （与 runnerActionValues.readSessionSummary 同一规则）。
+      if (terminal === "interrupted") {
         staleTargets.push({ row, targetStatus: terminal, reason: `codex_rollout_${terminal}` });
       }
     }

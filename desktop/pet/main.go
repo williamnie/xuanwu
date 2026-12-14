@@ -51,6 +51,8 @@ type ConnState struct {
 type petApp struct {
 	hub *Hub
 	win *mygo.Window
+	// backgroundLaunch 只为转发系统通知被后台拉起（窗口先藏着），见 connectLoop。
+	backgroundLaunch bool
 
 	mu         sync.Mutex
 	cancel     context.CancelFunc
@@ -202,8 +204,9 @@ func start() {
 		}
 	}()
 	pet, ok := loadPetPosition()
+	app.backgroundLaunch = len(os.Args) == 2 && os.Args[1] == "--notification-background"
 	opts := mygo.WindowOptions{
-		Hidden:            len(os.Args) == 2 && os.Args[1] == "--notification-background",
+		Hidden:            app.backgroundLaunch,
 		Title:             "玄武",
 		URL:               "/",
 		Width:             winWidth,
@@ -262,6 +265,13 @@ func setConn(state, message string) {
 
 // connectLoop 配对、连事件流；离开电脑时断开（手机照常推送），回来再连上。
 func connectLoop() {
+	// 只为转发系统通知被后台拉起、窗口藏着时不连事件流：连上就算「桌宠在线」，
+	// 中心会因此不推手机、不弹横幅，而藏着的桌宠又不出气泡，新卡片就哪儿都看不到了。
+	// 等用户把它叫出来（快捷键 / 菜单栏）再连。
+	for app.backgroundLaunch && !app.win.IsVisible() {
+		setConn("away", "")
+		time.Sleep(2 * time.Second)
+	}
 	backoff := 2 * time.Second
 	for {
 		setConn("connecting", "")

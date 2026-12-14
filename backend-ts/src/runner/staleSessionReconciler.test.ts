@@ -116,6 +116,36 @@ describe("startup stale agent session reconciliation", () => {
       rmSync(codexHome, { recursive: true, force: true });
     }
   });
+
+  test("keeps an open-run Codex session active when its rollout only shows task_complete between turns", async () => {
+    const db = await fixtureDatabase();
+    createProject(db, { cwd: "/tmp", id: "demo", name: "Demo", provider: "codex" });
+    const issue = createIssue(db, { project_id: "demo", status: "in_progress", title: "between turns during restart" });
+    const threadID = "01a25ddd-7b51-7210-af0c-e4b5f5712144";
+    createIssueRun(db, issue.id);
+    updateIssueRuntime(db, issue.id, { provider: "codex", provider_session_id: threadID });
+    upsertAgentSession(db, { issue_id: issue.id, project_id: "demo", provider: "codex", provider_session_id: threadID, status: "inProgress" });
+    const codexHome = mkdtempSync(join(tmpdir(), "xuanwu-stale-rollout-"));
+    try {
+      const dir = join(codexHome, "sessions", "2026", "12", "10");
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, `rollout-2026-12-10T10-52-05-${threadID}.jsonl`);
+      writeFileSync(file, [
+        JSON.stringify({ type: "event_msg", payload: { type: "turn_started" } }),
+        JSON.stringify({ type: "event_msg", payload: { type: "task_complete" } })
+      ].join("\n") + "\n", "utf8");
+      const now = new Date("2026-12-10T03:16:30Z");
+      const mtime = new Date(now.getTime() - 10_000);
+      utimesSync(file, mtime, mtime);
+      const processResult = { action: "none" as const, killed_process_groups: [], ownership_file: "/state/ownership.json", stale_root_pid: 0 };
+
+      const result = reconcileStaleAgentSessions(db, processResult, now, { codexHome });
+      expect(result.stale_sessions_closed).toBe(0);
+      expect(sessionStatus(db, `codex:${threadID}`)).toBe("inProgress");
+    } finally {
+      rmSync(codexHome, { recursive: true, force: true });
+    }
+  });
 });
 
 function sessionStatus(db: RunnerDatabase, key: string): string {
