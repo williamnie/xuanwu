@@ -46,6 +46,8 @@ const decisionSchema = Type.Object({
   /** v0.4.0 T3：这条消息是「还没办完的事」里某件事的后续。 */
   self_start: Type.Optional(selfStartSchema),
   matter: Type.Optional(Type.Object({ ref: Type.String({ minLength: 1 }) })),
+  /** 模型读完上下文判断：对方已经不需要之前的某件事（o / m 编号）。程序只撤还没开跑的任务和没处理的卡。 */
+  withdraw: Type.Optional(Type.Array(Type.Object({ ref: Type.String({ minLength: 1 }), reason: Type.String({ minLength: 1 }) }))),
   risk: literals(["low", "high"] as const),
   confidence: Type.Number({ minimum: 0, maximum: 1 })
 });

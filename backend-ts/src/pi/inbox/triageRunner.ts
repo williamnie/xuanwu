@@ -7,6 +7,7 @@
  *
  * 返回值是调度器（inboxScheduler）的 `InboxTriageOutcome`，可直接作为调度器的 `triage` 处理器。
  */
+import type { WithdrawNotice } from "./inboxWithdraw.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createInboxTriageRun, updateInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -75,6 +76,8 @@ export type TriageRunnerOptions = {
   onProposalsCreated?: (proposalIds: string[]) => Promise<unknown> | unknown;
   /** ADR-XW-0103 §7.4：命中用户强设定的确认卡，落地后直接照做；失败时卡片留着。 */
   onStandingAsks?: (askIds: number[]) => Promise<unknown> | unknown;
+  /** 模型判断对方已不需要、已撤掉的事：告诉用户撤了什么。分拣代码自己不联系用户。 */
+  onWithdrawNotices?: (notices: WithdrawNotice[]) => Promise<unknown> | unknown;
 };
 
 export type TriageRunResult = InboxTriageOutcome & { runId?: number; plan?: TriagePlan };
@@ -197,6 +200,9 @@ export async function runInboxTriage(
   }
   if (applied.standingAskIds.length > 0 && options.onStandingAsks) {
     try { await options.onStandingAsks(applied.standingAskIds); } catch { /* 没做成时确认卡仍在 */ }
+  }
+  if (applied.withdrawNotices.length > 0 && options.onWithdrawNotices) {
+    try { await options.onWithdrawNotices(applied.withdrawNotices); } catch { /* 撤销已落库，通知失败不回滚 */ }
   }
   return { status: "applied", runId: run.id, plan };
 }

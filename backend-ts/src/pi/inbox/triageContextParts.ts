@@ -117,13 +117,20 @@ export const TERMINAL_PROPOSAL_STATUSES = new Set([
   "executed", "applied", "completed", "rejected", "cancelled", "canceled", "expired", "failed", "dismissed", "superseded", "done"
 ]);
 
+/** 本会话未完成事项的 o 编号；模型判断对方已不需要某件事时，用它指认（withdraw）。 */
+export type OpenItemRef = { ref: string; decision_id: number };
+
 export function openItemParts(
   db: RunnerDatabase,
   decisions: InboxDecisionRecord[],
   crossChat?: { chatId: number; senderKeys: string[]; now?: Date }
-): BlockParts {
-  const lines = decisions.filter((decision) => OPEN_CONCLUSIONS.has(decision.conclusion) && isOpen(db, decision)).map((decision) =>
-    `- ${decision.conclusion}：${neutralize(decision.purpose || decision.reason || "(无说明)")}`);
+): BlockParts & { refs: OpenItemRef[] } {
+  const own = decisions.filter((decision) => OPEN_CONCLUSIONS.has(decision.conclusion) && isOpen(db, decision));
+  const refs = own.map((decision, index) => ({ ref: `o${index + 1}`, decision_id: decision.id }));
+  const lines = own.map((decision, index) => {
+    const state = openItemState(db, decision);
+    return `- o${index + 1} ${decision.conclusion}${state ? `（${state}）` : ""}：${neutralize(decision.purpose || decision.reason || "(无说明)")}`;
+  });
   if (crossChat && crossChat.senderKeys.length > 0) {
     const since = new Date((crossChat.now ?? new Date()).getTime() - 24 * 60 * 60 * 1000).toISOString();
     const senderPlaceholders = crossChat.senderKeys.map(() => "?").join(",");
@@ -157,7 +164,28 @@ export function openItemParts(
       lines.push(`- [来自其他会话：${neutralize(row.chat_label)}] ${row.conclusion}：${neutralize(row.purpose || row.reason || "(无说明)")}`);
     }
   }
-  return { heading: "## 本会话及同人近期未完成事项（仍待用户处理；同一件事不要重复建卡）", lines, empty: "- 无" };
+  return { heading: "## 本会话及同人近期未完成事项（仍待用户处理；同一件事不要重复建卡；o 开头编号）", lines, empty: "- 无", refs };
+}
+
+/** 提案批准后建出的任务号和状态；没有 matter 关联时也能看到（#1286 就没有）。 */
+function openItemState(db: RunnerDatabase, decision: InboxDecisionRecord): string {
+  if (!decision.proposal_id) return "待用户处理";
+  const issue = proposalIssue(db, decision.proposal_id);
+  return issue ? `已建工单 #${issue.id} ${issue.status}` : "待用户确认";
+}
+
+export function proposalIssue(db: RunnerDatabase, proposalId: string): { id: number; status: string; attempt_count: number } | null {
+  // 直接读 actions_json：拼上下文时不能因为一条格式不对的旧提案整段失败。
+  const raw = db.sqlite.query<{ actions_json: string }, [string]>("select actions_json from pi_action_proposals where id = ?").get(proposalId)?.actions_json ?? "";
+  let actions: unknown = [];
+  try { actions = JSON.parse(raw || "[]"); } catch { return null; }
+  const created = Array.isArray(actions)
+    ? actions.find((action) => action && typeof action === "object" && (action as { type?: unknown }).type === "issue.create") as { result?: { id?: unknown } } | undefined
+    : undefined;
+  const id = Number(created?.result?.id ?? 0);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return db.sqlite.query<{ id: number; status: string; attempt_count: number }, [number]>(
+    "select id, status, attempt_count from issues where id = ?").get(id) ?? null;
 }
 
 export function followUpStatus(db: RunnerDatabase, decision: InboxDecisionRecord): string {

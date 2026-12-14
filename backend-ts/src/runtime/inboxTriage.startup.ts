@@ -1,3 +1,4 @@
+import { sendContactMessage } from "../pi/contact/contactDelivery.ts";
 import { runInboxProposalsAutonomy } from "../http/pi/piInboxAutonomyExecution.ts";
 import { runStandingAsks } from "../http/pi/standingApi.ts";
 import type { PiActionDecisionContext } from "../http/pi/piActionDecision.ts";
@@ -43,7 +44,10 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
     triage: createInboxTriageHandler(db, { model: options.model ?? createPiTriageModel(db), dataDir: dirname(db.path),
       pace: (chatId, lastPendingId) => pacer.decisionFor(chatId, lastPendingId),
       onProposalsCreated: ids => runInboxProposalsAutonomy({ ...options.actionContext, database: db, bus }, ids),
-      onStandingAsks: ids => runStandingAsks({ ...options.actionContext, database: db, bus }, ids) }),
+      onStandingAsks: ids => runStandingAsks({ ...options.actionContext, database: db, bus }, ids),
+      onWithdrawNotices: notices => { for (const notice of notices) sendContactMessage(db, {
+        kind: "pi_user_notice", idempotencyKey: notice.key, issueID: notice.issue_id, text: notice.text
+      }); } }),
     modelAvailable: options.modelAvailable ?? (() => piTriageModelConfigured(db)),
     autoEnabled: () => autoTriageEnabled(db),
     onChatChanged: id => publishInboxChatUpdated(bus, id, "triage_state")

@@ -18,6 +18,7 @@ import type { InboxTriageJob } from "./inboxScheduler.ts";
 import { autoReleasedInboxActions } from "../actions/inboxAutonomy.ts";
 import { readUserTimeZone } from "../contact/userSchedule.ts";
 import { correctionsText } from "./triageCorrections.ts";
+import type { OpenItemRef } from "./triageContextParts.ts";
 import { message, headerText, selfParts, autonomyText, skillsText, rulesParts, projectParts, decisionParts, openItemParts, memoryFor, memoryText, priorText, segmentText, fitBlock } from "./triageContextParts.ts";
 
 import { userRuleParts } from "./triageUserRules.ts";
@@ -102,6 +103,8 @@ export type TriageContext = {
   own_sessions: OwnSessionContextRef[];
   /** v0.4.0 T3：「还没办完的事」里给出的事项，`m1` → matter_id */
   matters: MatterContextRef[];
+  /** 本会话未完成事项的 o 编号，模型用 withdraw 指认对方已不需要的事。 */
+  open_items: OpenItemRef[];
   /** ADR-XW-0103：段里的消息对应的先例 */
   precedents: SegmentPrecedent[];
   /** 所有出现在上下文里的事件 id（上文 + 段），用于快照与审计 */
@@ -149,7 +152,8 @@ export function buildTriageContext(
   const decisionsBlock = fitBlock(decisionParts(db, decisions.slice(0, DECISION_LIMIT), timeZone), budgets.decisions, "decisions", truncatedBlocks);
   const correctionsBlock = correctionsText(db, chat.id, timeZone, budgets.corrections, truncatedBlocks);
   const segmentSenders = [...new Set(segment.filter((item) => item.to_triage && item.sender_key).map((item) => item.sender_key))];
-  const openBlock = fitBlock(openItemParts(db, decisions, { chatId: chat.id, senderKeys: segmentSenders, now }), budgets.openItems, "open_items", truncatedBlocks);
+  const openItems = openItemParts(db, decisions, { chatId: chat.id, senderKeys: segmentSenders, now });
+  const openBlock = fitBlock(openItems, budgets.openItems, "open_items", truncatedBlocks);
   const ownSessions = ownSessionLines(relatedOwnSessions(db, {
     names: [chat.label, ...segment.filter((item) => !item.is_self).map((item) => item.sender_name)].filter(Boolean),
     projectId: chat.project_id, texts: segment.map((item) => item.text), now
@@ -241,6 +245,7 @@ ${fitBlock({
     autonomy_auto_actions: autonomyActions,
     own_sessions: ownSessions.refs,
     matters: matterInfo.refs,
+    open_items: openItems.refs,
     precedents,
     event_ids: [...new Set([...prior, ...quoted.messages, ...segment].map((item) => item.event_id))],
     blocks,

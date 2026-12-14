@@ -1,3 +1,4 @@
+import { applyWithdrawals, type WithdrawNotice, type WithdrawTarget } from "./inboxWithdraw.ts";
 import { entrustDirectTask, isDirectTaskReadOnly } from "../matters/directTask.ts";
 import { matchWaitingMatter } from "../matters/matterWaiting.ts";
 import { actionFamily } from "../precedents/actionFamily.ts";
@@ -90,6 +91,8 @@ export type PlannedDecision = {
   related_session?: { session_key: string; done: boolean; note: string };
   /** v0.4.0 T3：已核对过 ref 的事项；这条消息挂到那件事上，交给主 Pi。 */
   matter_id?: number;
+  /** 模型判断对方已不需要的事，已核对过 o / m 编号。 */
+  withdraw?: WithdrawTarget[];
 };
 
 export type TriagePlan = {
@@ -100,7 +103,7 @@ export type TriagePlan = {
   status: "applied" | "invalid" | "skipped";
 };
 
-type PlanContext = Pick<TriageContext, "triage_refs" | "segment"> & Partial<Pick<TriageContext, "own_sessions" | "matters" | "blocks">>;
+type PlanContext = Pick<TriageContext, "triage_refs" | "segment"> & Partial<Pick<TriageContext, "own_sessions" | "matters" | "open_items" | "blocks">>;
 
 /** 7.2 第 1–6 条的确定性校验。`output=null` 表示 schema 两次校验都失败。 */
 export function planTriageDecisions(
@@ -150,7 +153,8 @@ export function planTriageDecisions(
       return;
     }
     const normalized = normalizeDecision(make(decision.conclusion as InboxConclusion, fresh, clean(decision.reason), decision), decision, index, notes);
-    planned.push(withMatter(withRelatedSession(normalized, decision, context.own_sessions ?? [], index, notes), decision, context.matters ?? [], index, notes));
+    planned.push(withWithdraw(withMatter(withRelatedSession(normalized, decision, context.own_sessions ?? [], index, notes), decision, context.matters ?? [], index, notes),
+      decision, context, index, notes));
   });
 
   const missing = triageRefs.filter((ref) => !covered.has(ref));
@@ -197,6 +201,22 @@ function withMatter(planned: PlannedDecision, source: TriageOutputDecision, refs
   return { ...planned, matter_id: match.matter_id };
 }
 
+/** 只接受本次上下文里给出过的 o / m 编号；同一件事不重复。 */
+function withWithdraw(planned: PlannedDecision, source: TriageOutputDecision, context: PlanContext, index: number, notes: string[]): PlannedDecision {
+  const targets: WithdrawTarget[] = [];
+  for (const item of source.withdraw ?? []) {
+    const ref = item.ref.trim();
+    const open = context.open_items?.find((entry) => entry.ref === ref);
+    const matter = context.matters?.find((entry) => entry.ref === ref);
+    if (!open && !matter) { notes.push(`decision ${index}: withdraw ${ref} not in context; dropped`); continue; }
+    const reason = clean(item.reason).slice(0, 200);
+    if (!targets.some((entry) => entry.ref === ref)) {
+      targets.push(open ? { ref, reason, decision_id: open.decision_id } : { ref, reason, matter_id: matter!.matter_id });
+    }
+  }
+  return targets.length ? { ...planned, withdraw: targets } : planned;
+}
+
 /** TD-1 第 9 节 skip 模式：整段一个 ignore 结论，reason=prefilter_chitchat。 */
 export function planPrefilterSkip(
   context: PlanContext, options: { chitchat: number; reason: string; truncatedCount?: number }
@@ -228,6 +248,8 @@ export type TriageApplyResult = {
   decisions: InboxDecisionRecord[]; memoryIds: string[];
   /** 命中用户强设定、可以直接做的确认卡（ADR-XW-0103 §7.4） */
   standingAskIds: number[];
+  /** 模型判断对方不需要了、已撤掉的事，要告诉用户的话（由运行时发出） */
+  withdrawNotices: WithdrawNotice[];
 };
 
 export class TriageSegmentChangedError extends Error {
@@ -258,6 +280,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       source: chat.source, chatId: chat.id, chatProjectId: chat.project_id, segment: input.context.segment, decisions: input.plan.decisions, now
     });
     const standingAskIds: number[] = [];
+    const withdrawNotices: WithdrawNotice[] = [];
     input.plan.decisions.forEach((original, index) => {
       const match = standing.find((item) => item.index === index || item.merged.includes(index));
       const dropped = match && (match.index !== index || match.instruction.mode === "ignore");
@@ -379,6 +402,10 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         project_id: projectId?.project_id ?? "", proposal_id: proposalId, attention_item_id: attentionId, memory_ids: writtenMemories
       }, now);
       markCovered(db, chat.id, record.id, decision.event_ids);
+      if (decision.withdraw?.length) {
+        const who = input.context.segment.find((message) => decision.refs.includes(message.ref) && !message.is_self)?.sender_name ?? "";
+        withdrawNotices.push(...applyWithdrawals(db, { chatId: chat.id, targets: decision.withdraw, who, eventIds: decision.event_ids, triageRunId: input.runId, now }));
+      }
       if (matterId && decision.conclusion !== "direct_task") attachToMatter(db, { ...decision, matter_id: matterId }, input.context.segment, now);
       if (decision.conclusion === "triage_issue" || decision.conclusion === "run_skill" || decision.conclusion === "reminder") {
         if (decision.conclusion !== "reminder") {
@@ -418,7 +445,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
     const cursor = Math.max(0, ...input.job.pendingEventIds, ...input.job.truncatedEventIds);
     db.sqlite.run("update inbox_chats set cursor_event_id=max(cursor_event_id, ?), updated_at=? where id=?", [cursor, now.toISOString(), chat.id]);
     updateInboxTriageRun(db, input.runId, { ...input.runPatch, status: input.plan.status, bundle_id: input.bundleId }, now);
-    return { decisions: records, memoryIds, standingAskIds };
+    return { decisions: records, memoryIds, standingAskIds, withdrawNotices };
   }).immediate();
 }
 
