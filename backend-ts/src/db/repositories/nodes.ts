@@ -102,19 +102,11 @@ export function recordRemoteNodeHello(
   return mustGetRemoteNode(db, id);
 }
 
-const remoteNodeLastTouched = new WeakMap<RunnerDatabase, Map<string, number>>();
-const REMOTE_NODE_TOUCH_THROTTLE_MS = 15_000;
-
+/**
+ * 只由节点心跳调用（每 15 秒一次），不另做节流：节流窗口和心跳等长时计时抖动会隔一次丢一次，
+ * 而且先记节流再写库，遇锁失败后下一次心跳也被跳过，存储故障也查不出来。
+ */
 export function touchRemoteNode(db: RunnerDatabase, id: string, timestamp = new Date()): void {
-  const nowMs = timestamp.getTime();
-  let cache = remoteNodeLastTouched.get(db);
-  if (!cache) {
-    cache = new Map();
-    remoteNodeLastTouched.set(db, cache);
-  }
-  const prev = cache.get(id);
-  if (prev !== undefined && nowMs - prev < REMOTE_NODE_TOUCH_THROTTLE_MS) return;
-  cache.set(id, nowMs);
   db.sqlite.run("update nodes set last_seen_at=? where id=?", [timestamp.toISOString(), id]);
 }
 
