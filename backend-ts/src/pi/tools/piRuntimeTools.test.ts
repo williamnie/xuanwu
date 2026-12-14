@@ -48,7 +48,8 @@ describe("PI runtime tool registry adapter", () => {
       "notify_user", "memory_update", "memory_forget", "schedule_list", "workspace_write_file", "grep"]) {
       expect(kit.tools).not.toContain(name);
     }
-    expect(kit.tools.length).toBeLessThanOrEqual(34);
+    // 35：card_decide 常驻（3761adb7，主人在对话里说「关掉」时不能先去搜能力）。
+    expect(kit.tools.length).toBeLessThanOrEqual(35);
     expect(kit.tools).not.toContain("issue_delete");
     const customToolNames = kit.customTools.map((tool) => tool.name).sort();
     expect(customToolNames).toEqual(expect.arrayContaining([

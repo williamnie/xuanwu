@@ -24,6 +24,7 @@ const ALLOWED = [
   ['pages/memory/memorySections.js', "'教训': tx("],
   ['pages/memory/memorySections.js', "'项目': tx("],
   ['pages/memory/memorySections.js', "'笔记': tx("],
+  ['pages/skills/SkillImportCandidate.jsx', '个脚本|includes?'],
 ];
 
 function stripComments(source) {

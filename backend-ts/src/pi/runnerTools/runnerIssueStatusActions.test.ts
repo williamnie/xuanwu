@@ -19,9 +19,9 @@ describe("PI issue status actions", () => {
   test("exposes every canonical status edge and keeps terminal states closed", () => {
     expect(allowedIssueStatusTargets("triage")).toEqual(["todo", "cancelled"]);
     expect(allowedIssueStatusTargets("todo")).toEqual(["triage", "in_progress", "cancelled"]);
-    expect(allowedIssueStatusTargets("in_progress")).toEqual(["todo", "needs_user", "done", "failed", "cancelled"]);
+    expect(allowedIssueStatusTargets("in_progress")).toEqual(["triage", "todo", "needs_user", "done", "failed", "cancelled"]);
     expect(allowedIssueStatusTargets("needs_user")).toEqual(["in_progress", "done", "failed", "cancelled"]);
-    expect(allowedIssueStatusTargets("failed")).toEqual(["triage", "todo", "cancelled"]);
+    expect(allowedIssueStatusTargets("failed")).toEqual(["triage", "todo", "done", "cancelled"]);
     expect(allowedIssueStatusTargets("done")).toEqual([]);
     expect(allowedIssueStatusTargets("cancelled")).toEqual([]);
   });

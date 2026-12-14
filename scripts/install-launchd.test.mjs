@@ -146,7 +146,7 @@ test('launchd deployment defaults to split Web/Core/Agentic roles from one artif
 });
 
 test('launchd deployment gives Core a configurable cold-start window and reports actionable timeouts', () => {
-  assert.match(source, /HEALTH_TIMEOUT_SECONDS="\$\{XUANWU_HEALTH_TIMEOUT_SECONDS:-60\}"/);
+  assert.match(source, /HEALTH_TIMEOUT_SECONDS="\$\{XUANWU_HEALTH_TIMEOUT_SECONDS:-120\}"/);
   assert.match(source, /CORE_HEALTH_TIMEOUT_SECONDS="\$\{XUANWU_CORE_HEALTH_TIMEOUT_SECONDS:-180\}"/);
   assert.match(source, /validate_positive_integer "XUANWU_HEALTH_TIMEOUT_SECONDS" "\$HEALTH_TIMEOUT_SECONDS"/);
   assert.match(source, /validate_positive_integer "XUANWU_CORE_HEALTH_TIMEOUT_SECONDS" "\$CORE_HEALTH_TIMEOUT_SECONDS"/);
