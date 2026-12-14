@@ -91,8 +91,11 @@ export function registerWorkspaceWaitReleaseCases() {
   test("release survives reopening the DB and only one connection can claim the cwd", async () => {
   const f = await fixture();
   await refreshSafeWorkspaceWaits(f.db);
+  await drain(f.db);
   const path = f.db.path;
   f.db.close();
+  // 关闭后还没回收的语句让连接留着读锁，而同步的忙等会挡住 GC；先回收再重开。这条测的是重开后状态还在，不是锁超时。
+  Bun.gc(true);
   const db = await openDatabase({ dbPath: path });
   const peer = await openDatabase({ dbPath: path });
   try {

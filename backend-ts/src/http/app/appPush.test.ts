@@ -80,7 +80,8 @@ for (const expired of [false, true]) test(`worker flushes presence and heartbeat
     await Bun.sleep(0);
     expect(calls).toBe(0);
     expect(changes()).toBe(beforeGrace);
-    setSystemTime(offline+59_999);
+    // flushAppPush 在设定时间上叠加真实流逝（currentTime），离宽限边界留 1 秒，机器忙时不越界。
+    setSystemTime(offline+59_000);
     listener(readPage,{changed:false,heartbeat:true}); await Bun.sleep(0);
     expect(calls).toBe(0);
     expect(changes()).toBe(beforeGrace);
