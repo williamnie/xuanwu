@@ -11,6 +11,14 @@ export const AppSessionMessageSchema = Type.Object({
   status: literals(["sending", "delivered", "running", "completed", "failed", "waiting_approval"] as const),
   reason: Type.Optional(Type.String()), turn_seq: Type.Optional(Type.Integer({ minimum: 1 })),
   text: Type.Optional(Type.String({ maxLength: 4000 })),
+  /** 在等你授权时 agent 给的原生选项（网页会话页直接点；App / 桌宠走加急卡）。 */
+  approval: Type.Optional(Type.Object({
+    id: text, tool: Type.String(), detail: Type.String(),
+    options: Type.Array(Type.Object({
+      id: text, kind: literals(["allow_once", "allow_session", "allow_always", "deny"] as const), rule: Type.Optional(Type.String())
+    }, { additionalProperties: false })),
+    expires_at: Type.Optional(isoTime)
+  }, { additionalProperties: false })),
   created_at: isoTime, updated_at: isoTime
 }, { $id: "app.session_message.v1", additionalProperties: false });
 export const AppSessionSaySchema = Type.Object({

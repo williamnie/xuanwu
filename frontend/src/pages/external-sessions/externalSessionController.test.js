@@ -82,3 +82,26 @@ test('desktop credential change clears the shared private draft memory', async (
 test('state labels cover all App continuation statuses', () => {
   expect(['sending', 'delivered', 'running', 'waiting_approval', 'completed', 'failed'].map(status => sessionMessageLabel({ status }))).toEqual(['发送中', '已送达', '运行中', '待电脑授权', '完成', '失败']);
 });
+test('answers an agent approval with the option it offered, then rereads; a failed answer is shown', async () => {
+  const answers = [];
+  let fail = false;
+  const f = fixture({ api: undefined });
+  const approval = { id: 'claude:x:toolu_1', tool: 'Bash', detail: 'git push', options: [{ id: 'allow_once', kind: 'allow_once' }, { id: 'deny', kind: 'deny' }] };
+  let reads = 0;
+  const api = {
+    get: async () => { reads++; return session({ messages: [receipt('waiting_approval', { approval })] }); },
+    approve: async (id, body) => { if (fail) throw new Error('那条授权已经不在等了'); answers.push({ id, ...body }); },
+  };
+  const controller = createExternalSessionController({ id: 'codex:test', api, onChange() {}, drafts: new Map(), setTimer: () => 0, clearTimer: () => {} });
+  await controller.refresh();
+  const message = controller.getState().session.messages[0];
+  await controller.approve(message, 'allow_once');
+  expect(answers).toEqual([{ id: 'codex:test', message_id: 'message-1', approval_id: 'claude:x:toolu_1', option: 'allow_once' }]);
+  await Promise.resolve();
+  expect(reads).toBeGreaterThanOrEqual(2);
+  fail = true;
+  await controller.approve(message, 'deny');
+  expect(controller.getState()).toMatchObject({ approving: '' });
+  expect(controller.getState().error).toContain('那条授权已经不在等了');
+  controller.dispose(); f.controller.dispose();
+});

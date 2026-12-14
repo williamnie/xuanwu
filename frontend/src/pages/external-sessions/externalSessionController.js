@@ -73,8 +73,23 @@ export function createExternalSessionController({ id, onChange, api = agentSessi
       publish({ local: state.local.map(value => value.client_message_id === client_message_id && !value.receipt ? { ...value, error: errorText(error) } : value), sending: false });
     } finally { clearTimer(timeout); }
   };
+  // 回答 agent 在续聊里弹的原生授权：只交 agent 给的那几个选项，交完立刻重读，状态以中心为准。
+  const approve = async (message, option) => {
+    if (disposed || state.approving || !message?.approval) return;
+    publish({ approving: message.message_id, error: '' });
+    try {
+      await api.approve(id, { message_id: message.message_id, approval_id: message.approval.id, option });
+      publish({ approving: '' });
+      if (!disposed) void refresh();
+    } catch (error) {
+      // 先重读（那条授权可能已被别处答掉或过期），再把原因留在页面上，免得被重读清掉。
+      if (!disposed) await refresh();
+      publish({ approving: '', error: tx('s.external-sessions.approval.failed', { reason: errorText(error) }) });
+    }
+  };
   return {
     getState: () => state,
+    approve,
     start: () => { void refresh(); schedule(); },
     refresh,
     draft: draft => publish({ draft }),

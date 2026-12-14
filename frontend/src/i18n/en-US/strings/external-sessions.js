@@ -39,4 +39,11 @@ export default Object.freeze({
   "s.external-sessions.ExternalSessionMarkdown.1": "Image",
   "s.external-sessions.ExternalSessionMarkdown.2": "Collapse",
   "s.external-sessions.ExternalSessionMarkdown.3": "Show full text",
+  "s.external-sessions.approval.once": "Allow once",
+  "s.external-sessions.approval.session": "Allow in this session",
+  "s.external-sessions.approval.always": "Always allow",
+  "s.external-sessions.approval.deny": "Deny",
+  "s.external-sessions.approval.answering": "Answering…",
+  "s.external-sessions.approval.failed": "The answer did not reach the agent: {reason}",
+  "s.external-sessions.approval.expires": "Denied automatically at {time} if unanswered",
 });

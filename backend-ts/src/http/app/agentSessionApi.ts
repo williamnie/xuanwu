@@ -76,6 +76,20 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
   router.get("/api/agent-sessions/recent", request => { requireAutonomyUser(request); return noStore(listRecentAgentSessions(db)); });
   router.get("/api/agent-sessions/:id", request => { requireAutonomyUser(request); return detail(request); });
   router.post("/api/agent-sessions/:id/messages", request => { requireAutonomyUser(request); return submitMessage(request); });
+  // 网页会话页回答 agent 的原生授权（App / 桌宠走加急卡 /api/app/cards/:id/decision）：只认这条续聊眼下在等的那条。
+  router.post("/api/agent-sessions/:id/approvals", async request => {
+    requireAutonomyUser(request);
+    if (!continuations) throw new HttpError(409, bt("b.http.app.agentSessionApi.2"));
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
+    const body = await parseJsonBody(request) as { message_id?: unknown; approval_id?: unknown; option?: unknown } | null;
+    if (!body || Object.keys(body).some(key => !["message_id", "approval_id", "option"].includes(key))
+      || typeof body.message_id !== "string" || typeof body.approval_id !== "string" || typeof body.option !== "string") throw new HttpError(400, "invalid approval answer");
+    if (!continuations.messages(id).some(message => message.message_id === body.message_id)) throw new HttpError(404, "session message not found");
+    await continuations.approve(body.message_id, body.approval_id, body.option);
+    bus.publish({ type: "app.feed_changed" });
+    bus.publish({ type: "agent_session.changed" });
+    return noStore({ ok: true });
+  });
   router.post("/api/agent-sessions/:id/seen", async request => {
     requireAutonomyUser(request);
     const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);

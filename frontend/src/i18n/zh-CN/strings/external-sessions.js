@@ -39,4 +39,11 @@ export default Object.freeze({
   "s.external-sessions.ExternalSessionMarkdown.1": "图片",
   "s.external-sessions.ExternalSessionMarkdown.2": "收起全文",
   "s.external-sessions.ExternalSessionMarkdown.3": "展开全文",
+  "s.external-sessions.approval.once": "仅这一次允许",
+  "s.external-sessions.approval.session": "这个会话里都允许",
+  "s.external-sessions.approval.always": "以后都允许",
+  "s.external-sessions.approval.deny": "拒绝",
+  "s.external-sessions.approval.answering": "正在答复…",
+  "s.external-sessions.approval.failed": "授权没交回去：{reason}",
+  "s.external-sessions.approval.expires": "{time} 前不答会自动拒绝",
 });

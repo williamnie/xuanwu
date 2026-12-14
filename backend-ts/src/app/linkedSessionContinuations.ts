@@ -14,6 +14,7 @@ import { agentSessionCardId, agentSessionLabel, resumeCommandFor, unseenAgentSes
 import type { ExternalAgent } from "./sessionContinuationTypes.ts";
 import { agentReplyAsksUser, summarizeAgentReply } from "./agentSessionSummary.ts";
 import { terminalContinuation } from "./sessionContinuationStore.ts";
+import { continuationApprovalCards } from "./continuationApprovals.ts";
 import { bt } from "../i18n/text.ts";
 
 /** 会话关联卡发续聊时用的 client_message_id 前缀（后接关联卡的 attention item id）。 */
@@ -45,6 +46,11 @@ export function linkedContinuationCards(db: RunnerDatabase, now = new Date()): A
 export function homeAgentSessionCards(db: RunnerDatabase, now = new Date()): AppCard[] {
   const cards = new Map(unseenAgentSessionCards(db, now).filter(item => item.card.kind === "decide").map(item => [item.key, item.card]));
   for (const item of linkedContinuationCards(db, now)) cards.set(item.key, item.card);
+  // 续聊里 agent 在等你授权：同一会话以这一行为准，点「看会话」到会话页直接作答；到点 agent 自己会拒绝，所以不给「先不看」。
+  for (const { card } of continuationApprovalCards(db, now)) {
+    const key = card.subject_ref?.id;
+    if (key) cards.set(key, { ...card, id: agentSessionCardId(key), tone: "wait", secondary: [] });
+  }
   return [...cards.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 }
 

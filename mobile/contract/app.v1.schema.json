@@ -1752,6 +1752,72 @@
                 "maxLength": 4000,
                 "type": "string"
               },
+              "approval": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "id",
+                  "tool",
+                  "detail",
+                  "options"
+                ],
+                "properties": {
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "kind"
+                      ],
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "kind": {
+                          "anyOf": [
+                            {
+                              "const": "allow_once",
+                              "type": "string"
+                            },
+                            {
+                              "const": "allow_session",
+                              "type": "string"
+                            },
+                            {
+                              "const": "allow_always",
+                              "type": "string"
+                            },
+                            {
+                              "const": "deny",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "rule": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "expires_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                }
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -1938,6 +2004,72 @@
         "text": {
           "maxLength": 4000,
           "type": "string"
+        },
+        "approval": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "id",
+            "tool",
+            "detail",
+            "options"
+          ],
+          "properties": {
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "tool": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "id",
+                  "kind"
+                ],
+                "properties": {
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "const": "allow_once",
+                        "type": "string"
+                      },
+                      {
+                        "const": "allow_session",
+                        "type": "string"
+                      },
+                      {
+                        "const": "allow_always",
+                        "type": "string"
+                      },
+                      {
+                        "const": "deny",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "rule": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expires_at": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
         },
         "created_at": {
           "format": "date-time",
