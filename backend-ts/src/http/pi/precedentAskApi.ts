@@ -1,4 +1,5 @@
 /** ADR-XW-0103 §7.3 确认卡：网页 POST /api/pi/inbox/precedent-asks/:id/respond {choice}；App 走 /api/app/cards/:id/decision。 */
+import { updateIssue } from "../../db/repositories/issueUpdate.ts";
 import { PrecedentAskError, respondPrecedentAsk, type PrecedentAskDeps } from "../../pi/precedents/precedentAsk.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { ensureChatAutonomyRule, inboxAutonomyCategory } from "../../pi/actions/inboxAutonomy.ts";
@@ -35,7 +36,7 @@ export function precedentAskDeps(context: AppContext): PrecedentAskDeps {
 export function standingAskDeps(context: AppContext): PrecedentAskDeps {
   const db = context.database;
   return {
-    approveProposal: async (proposalId, by) => {
+    approveProposal: async (proposalId, by, _start, options) => {
       const proposal = getActionProposal(db, proposalId), category = proposal && inboxAutonomyCategory(db, proposal, proposal.actions[0]!);
       if (!proposal || !category) throw new Error("standing proposal is unavailable");
       const result = await approveAndExecuteActionProposal(context, {
@@ -43,6 +44,8 @@ export function standingAskDeps(context: AppContext): PrecedentAskDeps {
       });
       const issueId = Number(result.actions[0]?.result?.id ?? 0);
       if (issueId <= 0) throw new Error(`standing proposal ended as ${result.executions[0]?.execution_status ?? "unknown"}`);
+      // 入队前挂好依赖：同类任务还在跑时，这个等它完成再开跑，不在同一个分支上并行。
+      if (options?.dependsOn?.length) updateIssue(db, issueId, { depends_on_issue_ids: options.dependsOn });
       await createReadApiDomainHandlers(context).issues.enqueue(issueId, {}, { kind: "operator", source: by, threadID: "" });
       return issueId;
     }

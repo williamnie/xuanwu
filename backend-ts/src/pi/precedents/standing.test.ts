@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { insertProject, useTestDatabase } from "../../testing/harness.ts";
+import { insertIssue, insertProject, useTestDatabase } from "../../testing/harness.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { upsertInboxPerson } from "../../db/repositories/inbox/inboxPeople.ts";
@@ -126,4 +126,53 @@ test("only the card answer, the chat tool, and the user API write instructions",
   });
   const writers = files(join(root, "src")).filter((file) => /\b(?:save|change)StandingInstruction\b/.test(readFileSync(file, "utf8"))).map((file) => relative(root, file)).sort();
   expect(writers).toEqual(["src/db/repositories/pi/standingInstructions.ts", "src/http/pi/piAutonomyApi.ts", "src/http/pi/standingApi.ts", "src/pi/precedents/precedentAsk.ts", "src/pi/precedents/standingTool.ts"]);
+});
+
+// 2026-12-14 孟浩：同一个人隔半分钟又交付一次，不能再并行开第二个同类任务。
+async function deliverTwice(firstStatus: "todo" | "in_progress") {
+  const db = await database();
+  insertProject(db);
+  saveStandingInstruction(db, {
+    person_key: "im:u1", person_name: "同事A", message_kind: "deliver", project_id: "", action_label: "部署到 Dev", mode: "auto", user_words: "以后直接做"
+  }, "user:web", NOW);
+  const approved: Array<{ id: string; dependsOn?: number[]; issueId: number }> = [];
+  const deps = { approveProposal: async (id: string, _actor: string, _start: boolean, options?: { dependsOn?: number[] }) => {
+    const issueId = insertIssue(db, { title: "部署", description: "## 要做什么\n部署", status: approved.length === 0 ? firstStatus : "todo" });
+    approved.push({ id, issueId, ...(options?.dependsOn ? { dependsOn: options.dependsOn } : {}) });
+    return issueId;
+  } };
+  const deliver = async (key: string, at: string, text: string, issue: { title: string; body: string }) => {
+    const stored = ingestInboxEvent(db, { type: "event", id: key, occurred_at: at, chat: { key: "c1", type: "direct", label: "同事A" }, thread_key: "",
+      sender: { key: "u1", name: "同事A" }, is_self: false, text, truncated: false, reply_target: { chat: "c1" }, hints: {}, url: null }, { source: "im", selfIds: ["me"], now: NOW });
+    if (stored.status !== "stored") throw new Error(stored.status);
+    const decision = { conclusion: "triage_issue", reason: "部署", risk: "low", confidence: 0.9, event_refs: [`e${stored.eventId}`],
+      issue: { ...issue, project_id: "demo", project_confidence: 0.9 } };
+    await runInboxTriage(db, buildTriageJob(db, getInboxChat(db, stored.inboxChatId)!, new Date(at)), new AbortController().signal, {
+      model: async () => ({ output: { decisions: [decision], summary: "部署" }, model: "fake" }), now: () => new Date(at), rules: { compiled: "", hash: "" },
+      onStandingAsks: async (ids) => { for (const id of ids) await runStandingAsk(db, deps, id, () => "", new Date(at)); }
+    });
+  };
+  await deliver("m1", "2026-12-04T09:50:00.000Z", "修复推到 codex/a-page 了，麻烦上下 dev", { title: "部署 a-page", body: "部署 codex/a-page 到 Dev" });
+  await deliver("m2", "2026-12-04T09:50:34.000Z", "还有主页推到 codex/b-page，这两个麻烦上下 dev",
+    { title: "合并 a-page 和 b-page 并部署 Dev", body: "把 codex/a-page 的修复和 codex/b-page 的主页调整一起部署到 Dev" });
+  return { db, approved };
+}
+
+test("a second delivery joins the first task when it has not started", async () => {
+  const { db, approved } = await deliverTwice("todo");
+  expect(approved).toHaveLength(1);
+  const issue = db.sqlite.query<{ description: string }, [number]>("select description from issues where id=?").get(approved[0]!.issueId)!;
+  expect(issue.description).toContain("codex/b-page，这两个麻烦上下 dev");
+  expect(issue.description).toContain("把 codex/a-page 的修复和 codex/b-page 的主页调整一起部署到 Dev");
+  expect(db.sqlite.query("select count(*) as n from issue_events where issue_id=? and type='issue.inbox_followup.v1'").get(approved[0]!.issueId)).toEqual({ n: 1 });
+});
+
+test("a second delivery waits for the running task and keeps the model's merged reading", async () => {
+  const { db, approved } = await deliverTwice("in_progress");
+  expect(approved).toHaveLength(2);
+  expect(approved[1]!.dependsOn).toEqual([approved[0]!.issueId]);
+  const payload = getActionProposal(db, approved[1]!.id)!.actions[0]!.payload as { title: string; body: string };
+  expect(payload.title).toContain("codex/a-page");
+  expect(payload.title).toContain("codex/b-page");
+  expect(payload.body).toContain("把 codex/a-page 的修复和 codex/b-page 的主页调整一起部署到 Dev");
 });

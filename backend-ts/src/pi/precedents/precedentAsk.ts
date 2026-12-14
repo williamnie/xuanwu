@@ -9,11 +9,12 @@ import { sendContactMessage } from "../contact/contactDelivery.ts";
 import { bt } from "../../i18n/text.ts";
 import { messageFeatures } from "./handlingCases.ts";
 import type { StandingHold } from "./standingMatch.ts";
+import { mergeIntoOpenIssue, openSameActionIssue, understoodText } from "./standingFollowup.ts";
 import { confirmedDelivery, precedentAskChoices, precedentAskMessage, precedentAskQuote, readPrecedentAsk, type PrecedentAsk, type PrecedentAskChoice } from "./precedentAskItem.ts";
 
 export type PrecedentAskDeps = {
-  /** 批准并执行提案；start 时把建好的任务直接入队。返回任务 id（不是任务则为 0）。 */
-  approveProposal: (proposalId: string, actor: string, start: boolean) => Promise<number>;
+  /** 批准并执行提案；start 时把建好的任务直接入队，dependsOn 里的任务完成后才开跑。返回任务 id（不是任务则为 0）。 */
+  approveProposal: (proposalId: string, actor: string, start: boolean, options?: { dependsOn?: number[] }) => Promise<number>;
 };
 export type PrecedentAskResult = { id: number; choice: PrecedentAskChoice; proposal_id: string; issue_id: number; needs_project: boolean };
 
@@ -68,9 +69,17 @@ export async function runStandingAsk(db: RunnerDatabase, deps: PrecedentAskDeps,
   const hold = !instruction.active || instruction.mode !== "auto" ? "ask_first" : holdNow();
   if (hold) { setHold(db, id, ask, hold, now); return 0; }
   const actor = `standing:${instruction.id}`;
+  // 同一个人刚交代过同一件事、任务还没办完：没开跑就并进去，开跑了就排在它后面，不并行开第二个。
+  const previous = openSameActionIssue(db, id, ask, now);
   let issueId: number;
   try {
-    issueId = await deps.approveProposal(createProposal(db, id, ask, "do", now, true), actor, true);
+    if (previous && !previous.started) {
+      mergeIntoOpenIssue(db, previous.issue_id, ask);
+      issueId = previous.issue_id;
+    } else {
+      issueId = await deps.approveProposal(createProposal(db, id, ask, "do", now, true), actor, true,
+        previous ? { dependsOn: [previous.issue_id] } : undefined);
+    }
     if (!issueId) throw new Error("standing instruction created no issue");
   } catch (error) {
     console.warn("[standing] run failed:", error instanceof Error ? error.message : error);
@@ -85,11 +94,15 @@ export async function runStandingAsk(db: RunnerDatabase, deps: PrecedentAskDeps,
       [ask.person_key, ask.message_kind, now.toISOString(), now.toISOString(), id]);
     markStandingUsed(db, instruction.id, now);
     createPiActionEvent(db, { action_id: `precedent_ask:${id}`, actor, event_type: "standing.auto_run", decision: "auto", reason: "",
-      payload_json: JSON.stringify({ attention_item_id: id, standing_id: instruction.id, action: ask.action, issue_id: issueId }) });
+      payload_json: JSON.stringify({ attention_item_id: id, standing_id: instruction.id, action: ask.action, issue_id: issueId,
+        ...(previous ? { previous_issue_id: previous.issue_id, merged: !previous.started } : {}) }) });
   }).immediate();
+  const who = ask.sender_name || instruction.person_name;
+  const notice = !previous ? bt("b.pi.precedents.standing.started", { who, action: ask.action, id: issueId })
+    : !previous.started ? bt("b.pi.precedents.standing.merged", { who, id: issueId })
+    : bt("b.pi.precedents.standing.queued", { who, action: ask.action, id: issueId, previous: previous.issue_id });
   sendContactMessage(db, {
-    kind: "pi_user_notice", idempotencyKey: `standing-run:${id}`, now, issueID: issueId, projectID: ask.project_id,
-    text: bt("b.pi.precedents.standing.started", { who: ask.sender_name || instruction.person_name, action: ask.action, id: issueId })
+    kind: "pi_user_notice", idempotencyKey: `standing-run:${id}`, now, issueID: issueId, projectID: ask.project_id, text: notice
   });
   return issueId;
 }
@@ -113,14 +126,17 @@ function createProposal(db: RunnerDatabase, id: number, ask: PrecedentAsk, choic
   if (choice === "do" || choice === "do2") {
     const quote = precedentAskQuote(db, ask);
     const confirmed = confirmedDelivery(db, ask);
-    const { branches, commits } = messageFeatures(confirmed ? `${quote}\n${confirmed.content}` : quote);
+    // 分拣模型看过上下文，它写的任务常比单条原话完整（「这两个」指哪两个分支），分支和提交号一起从它那里取。
+    const understood = understoodText(ask);
+    const { branches, commits } = messageFeatures([quote, confirmed?.content ?? "", understood].filter(Boolean).join("\n"));
     input.skill = null;
     input.project = { project_id: ask.project_id, confidence: ask.project_id ? 1 : 0, confirmation_required: !ask.project_id };
     // 同一批交付可能被拆成几个结论，原文要带齐。
     input.evidence = [...new Set([...ask.evidence, ...(confirmed ? [confirmed.id] : []), ...ask.event_ids].map((ref) => typeof ref === "number" ? `external_event:${ref}` : ref))];
     input.decision = { ...base, event_ids: [...(confirmed ? [confirmed.id] : []), ...ask.event_ids], conclusion: "triage_issue", reason: precedentAskMessage(db, ask).headline, issue: {
       title: bt("b.pi.precedents.ask.issueTitle", { action: ask.action, what: (branches.length ? branches : commits).join("、").slice(0, 120) || ask.sender_name }),
-      body: bt(ask.message_kind === "confirm" ? "b.pi.precedents.ask.confirmIssueBody" : "b.pi.precedents.ask.issueBody", { action: ask.action }),
+      body: [bt(ask.message_kind === "confirm" ? "b.pi.precedents.ask.confirmIssueBody" : "b.pi.precedents.ask.issueBody", { action: ask.action }), understood]
+        .filter(Boolean).join("\n\n"),
       goal: { text: ask.action, basis: bt(auto ? "b.pi.inbox.issueGoal.standing" : "b.pi.inbox.issueGoal.chosen", { who: ask.sender_name }) },
       project_id: ask.project_id, project_confidence: ask.project_id ? 1 : 0
     } };
