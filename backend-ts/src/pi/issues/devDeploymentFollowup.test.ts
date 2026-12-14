@@ -62,6 +62,8 @@ test("authorized DEV history gives a high-risk fallback task and a draft only af
   const matter = createMatter(db, { title: "首页问题", originKind: "issue" });
   addMatterIntent(db, { matterId: matter.id, kind: "original", requester: "demo:alice", rawQuote: "修复首页",
     sourceText: "修复首页", sourceRef: "external_event:19" });
+  // 本身就是部署到 Dev 的任务（12-14 #1282「部署到 Dev：codex/…」），做完不再提议部署到 Dev。
+  expect(createDevDeploymentFollowup(db, getIssue(db, 52)!, matter.id, "fixture-handoff-deploy", "1234cafe")).toBe("");
   const id = createDevDeploymentFollowup(db, getIssue(db, 51)!, matter.id, "fixture-handoff", "1234cafe");
   const proposal = getActionProposal(db, id)!;
   expect(proposal).toMatchObject({ status: "proposed", actions: [

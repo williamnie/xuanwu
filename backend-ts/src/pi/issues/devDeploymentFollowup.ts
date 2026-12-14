@@ -62,6 +62,8 @@ function devSkillPlan(db: RunnerDatabase, input: {
 export function createDevDeploymentFollowup(db: RunnerDatabase, issue: Issue, matterId: number, handoffId: string, revision: string): string {
   const proposalId = `handoff-dev-deploy:${handoffId}`;
   if (getActionProposal(db, proposalId)) return proposalId;
+  // 任务本身就是部署到 Dev 的，做完不再提议「再部署到 Dev」（12-14 #1282）；与 listAwaitingDevDeployment 同一判断。
+  if (DEV_DEPLOYMENT_WORDS.test(issue.title) || DEV_DEPLOYMENT_WORDS.test(issue.description)) return "";
   const intent = readMatterView(db, matterId)?.intents.find((item) => item.kind === "original" && item.requester !== "owner");
   const eventId = Number(/^external_event:(\d+)$/.exec(intent?.source_ref ?? "")?.[1]);
   if (!Number.isSafeInteger(eventId) || eventId <= 0) return "";
