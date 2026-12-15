@@ -161,10 +161,14 @@ function linkFacts(db: RunnerDatabase, type: string, id: string): string {
     return issue ? ` — #${id} ${issue.status}: ${issue.title}` : "";
   }
   if (type === "pi_action_proposal") {
-    const row = db.sqlite.query<{ status: string; actions_json: string }, [string]>("select status, actions_json from pi_action_proposals where id = ?").get(id);
+    const row = db.sqlite.query<{ status: string; resolution: string; decided_by: string; actions_json: string }, [string]>(
+      "select status, resolution, decided_by, actions_json from pi_action_proposals where id = ?").get(id);
     if (!row) return "";
     const draft = draftText(row.actions_json);
-    return ` — proposal ${row.status}${draft ? `; draft: ${JSON.stringify(draft.slice(0, 400))}` : ""}`;
+    // 只写 rejected 分不清是主人否掉的还是过期的；主人否掉的（corrected）明说，别再自己去做。
+    const verdict = row.resolution === "corrected" && row.decided_by.startsWith("user:") ? " — declined by the owner; do not redo it yourself"
+      : row.resolution ? ` (${row.resolution})` : "";
+    return ` — proposal ${row.status}${verdict}${draft ? `; draft: ${JSON.stringify(draft.slice(0, 400))}` : ""}`;
   }
   if (type === "im_reply_draft") {
     const row = db.sqlite.query<{ status: string; content: string }, [number]>("select status, content from im_reply_drafts where id = ?").get(Number(id));

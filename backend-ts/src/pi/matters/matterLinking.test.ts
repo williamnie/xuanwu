@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { repairExistingMatters, syncMatterLinks } from "./matterLinking.ts";
-import { draftStaleness, appendMatterEvent, listMatters, matterForEntity, readMatterView, setMatterStatus } from "./matterStore.ts";
+import { draftStaleness, appendMatterEvent, listMatters, matterForEntity, pendingMatterEvents, readMatterView, setMatterStatus } from "./matterStore.ts";
+import { mainPiPrompt } from "./mainPi.ts";
 
 const open = useTestDatabase("matter-linking-");
 const NOW = new Date("2026-12-05T12:00:00Z");
@@ -138,6 +139,36 @@ test("owner-handled proposals with a newer incoming message leave the matter ope
   repairExistingMatters(db, NOW);
   expect(readMatterView(db, matterId)?.status).toBe("open");
   expect(readMatterView(db, matterId)?.events.filter((event) => event.kind === "status_synced")).toHaveLength(1);
+});
+
+test("an owner-declined proposal settles the matter's earlier pending decisions so the background turn cannot redo it", async () => {
+  const db = await open();
+  project(db);
+  event(db, 4749, MESSAGE);
+  proposal(db, "declined", "proposed", [{ id: "action-1-issue-create", type: "issue.create", evidence_refs: ["external_event:4749"] }]);
+  syncMatterLinks(db, { now: NOW });
+  const matterId = matterForEntity(db, "pi_action_proposal", "declined")!;
+  // 同一句原话进来时攒下的待决事件（#1288：waited_reply），还没轮到后台回合。
+  appendMatterEvent(db, { matterId, kind: "waited_reply", dedupeKey: "waited", needsDecision: true, now: new Date(NOW.getTime() - 60_000) });
+  expect(pendingMatterEvents(db).map((item) => item.matter_id)).toEqual([matterId]);
+  db.sqlite.run("update pi_action_proposals set status = 'rejected', resolution = 'corrected', decided_by = 'user:mobile', decision_reason = 'user_ignore', updated_at = ? where id = 'declined'", [NOW.toISOString()]);
+  repairExistingMatters(db, NOW);
+  expect(readMatterView(db, matterId)?.status).toBe("dropped");
+  expect(pendingMatterEvents(db)).toEqual([]);
+  expect(mainPiPrompt(db, [{ matterId, events: [] }], [readMatterView(db, matterId)!])).toContain("declined by the owner");
+});
+
+test("an expired proposal leaves the matter's pending decisions to the background turn", async () => {
+  const db = await open();
+  event(db, 4749, MESSAGE);
+  proposal(db, "expired", "proposed", [{ type: "message.reply_draft" }]);
+  syncMatterLinks(db, { now: NOW });
+  const matterId = matterForEntity(db, "pi_action_proposal", "expired")!;
+  appendMatterEvent(db, { matterId, kind: "waited_reply", dedupeKey: "waited", needsDecision: true, now: new Date(NOW.getTime() - 60_000) });
+  db.sqlite.run("update pi_action_proposals set status = 'rejected', resolution = 'expired', updated_at = ? where id = 'expired'", [NOW.toISOString()]);
+  repairExistingMatters(db, NOW);
+  expect(readMatterView(db, matterId)?.status).toBe("dropped");
+  expect(pendingMatterEvents(db).map((item) => item.matter_id)).toEqual([matterId]);
 });
 
 test("a handled proposal does not close a matter waiting for someone else", async () => {
