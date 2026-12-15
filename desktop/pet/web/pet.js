@@ -47,6 +47,7 @@ const state = {
   sessions: new Map(),   // 会话卡对应的会话详情（原文、能否直接续聊）：id → { key, loading, data, error }
   rawOpenFor: null,      // 哪张会话卡展开了原文
   askXuanwuFor: null,    // 哪张会话卡改成「问玄武」（默认直接回原会话）
+  rejectingFor: null,    // 哪张审阅卡正在写拒绝意见（审阅卡拒绝必须带一句话，下面的输入框发出去就是拒绝）
   dismissed: new Set(),  // 手动收起过的卡片（id@updated_at），存盘，重启后不再弹
   collapsed: false,      // 点宠物/Esc/久不理会时把待定卡缩成角标；来新卡或再点宠物时展开
   urgentCursor: null,    // 加急授权当前看的是哪张
@@ -502,7 +503,9 @@ function render() {
   // 输入框提示贴合当前语境
   const input = $("i-text");
   if (state.attachments.length) input.placeholder = "让玄武怎么处理附件？";
-  else if (mode === "card" && pending) {
+  else if (mode === "card" && pending && state.rejectingFor === pending.id) {
+    input.placeholder = "写一句为什么拒绝，发出去就拒绝…";
+  } else if (mode === "card" && pending) {
     input.placeholder = directReplyTarget(pending)
       ? `直接回 ${agentOf(pending)}，它接着干…`
       : pending.intent === "reply"
@@ -804,13 +807,7 @@ function renderBubble(mode, { pending, cards, activeReply }) {
     }
     for (const action of (pending.secondary || [])) {
       if (action.decision === "reject") {
-        const label = isSkill(pending) ? "不要了" : (action.label || "不用");
-        const btn = makeChip(label);
-        btn.onclick = () => {
-          const reason = rejectNeedsReason(pending) ? (replied ? "handled" : "ignore") : "";
-          decideCard(pending, "reject", { reason, okTitle: label });
-        };
-        chips.append(btn);
+        chips.append(rejectChip(pending, isSkill(pending) ? "不要了" : (action.label || "不用"), replied));
       } else if (action.decision === "snooze") {
         const label = action.label || "稍后";
         const btn = makeChip(label);
@@ -856,14 +853,7 @@ function renderBubble(mode, { pending, cards, activeReply }) {
     for (const action of (pending.secondary || [])) {
       if (action.decision === "request_changes") continue;
       if (action.decision === "reject") {
-        const label = isSkill(pending) ? "不要了" : (action.label || "不用");
-        const btn = makeChip(label, { primary: !!replied });
-        btn.onclick = () => {
-          // 桌宠气泡走一键直接关闭：已回复过的传 handled，其余传 ignore，避免后端报「请选择不用的原因」。
-          const reason = rejectNeedsReason(pending) ? (replied ? "handled" : "ignore") : "";
-          decideCard(pending, "reject", { reason, okTitle: label });
-        };
-        chips.append(btn);
+        chips.append(rejectChip(pending, isSkill(pending) ? "不要了" : (action.label || "不用"), replied, { primary: !!replied }));
       } else if (action.decision === "snooze") {
         const label = action.label || "稍后";
         const btn = makeChip(label);
@@ -1037,6 +1027,28 @@ function makeTopBar(tone, tag, src, { nav = null, onClose = null } = {}) {
     top.append(x);
   }
   return top;
+}
+
+// 「不用 / 拒绝」：一般卡一键关闭（已回复过的传 handled，其余传 ignore，避免后端报「请选择不用的原因」）；
+// 审阅卡（review_kind）拒绝必须写一句意见，点了先切到写意见，下面的输入框发出去才拒绝。
+function rejectChip(card, label, replied, { primary = false } = {}) {
+  if (card.review_kind) {
+    const writing = state.rejectingFor === card.id;
+    const btn = makeChip(writing ? "取消拒绝" : label);
+    btn.onclick = () => {
+      state.rejectingFor = writing ? null : card.id;
+      state.dockOpen = true;
+      render();
+      if (!writing) setTimeout(() => $("i-text").focus(), 20);
+    };
+    return btn;
+  }
+  const btn = makeChip(label, { primary });
+  btn.onclick = () => {
+    const reason = rejectNeedsReason(card) ? (replied ? "handled" : "ignore") : "";
+    decideCard(card, "reject", { reason, okTitle: label });
+  };
+  return btn;
 }
 
 function makeChip(label, { primary = false, detail = "" } = {}) {
@@ -1477,6 +1489,15 @@ $("input-pill").onsubmit = async (e) => {
   if ((!text && !attached) || state.busy) return;
   const card = attached ? null : visiblePendingCard();
 
+  if (card && state.rejectingFor === card.id) {
+    if (await decideCard(card, "reject", { instruction: text, okTitle: "已拒绝" })) {
+      state.rejectingFor = null;
+      if (input.value.trim() === text) input.value = "";
+      render();
+    }
+    return;
+  }
+
   const sessionTarget = card ? directReplyTarget(card) : "";
   if (sessionTarget) {
     await replySession(card, sessionTarget, text);
@@ -1806,6 +1827,14 @@ function demoBackend() {
         "「要做什么」是玄武按原文整理的，可能有错；和最终目的、限制或原文冲突时，以它们为准。\n\n**来源**\n\n- dingtalk · 同事（inbox_chat:231）\n- external_event:7616\n\n" +
         "**限制**\n\n- 只改工作台页面，不动其他页面\n- 沿用现有令牌和组件\n- 浅色和深色都要检查",
       primary: { label: "开始做", decision: "approve" }, secondary: [{ label: "不用", decision: "reject" }, { label: "稍后", decision: "snooze" }], updated_at: iso(1) } });
+  }
+  // index.html?review：审阅卡（拒绝要先写一句意见）。
+  if (location.search.includes("review")) {
+    feed.items.push({ type: "card", id: "c:review", at: iso(2), card: {
+      schema: "app.card.v1", id: "review:demo", kind: "decide", tone: "attention", intent: "decide", label: "要你定 · 审阅", review_kind: "decision",
+      subject_ref: { type: "issue", id: "demo-review" }, headline: "新工作台放在独立入口还是改造现有详情页？", source: "movo-web #1288", risk: "low",
+      body: "建议：做成独立入口并保留现有项目详情页，因为设计稿本身是独立预览。",
+      primary: { label: "接受", decision: "approve" }, secondary: [{ label: "拒绝", decision: "reject" }], updated_at: iso(2) } });
   }
   if (location.search.includes("cards") || location.search.includes("session")) {
     feed.items.push(
