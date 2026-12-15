@@ -27,13 +27,20 @@ const STATEMENT_METHODS = new Set(["all", "get", "iterate", "raw", "run", "value
 /**
  * Wrap Bun's synchronous SQLite connection without changing its public contract.
  * Only slow executions and failures are emitted; bound values are never logged.
+ *
+ * The wrapper is installed even when tracing is disabled, because it also owns
+ * iterator release: Bun's Statement.iterate() is a bare generator that never
+ * resets the statement, so `break`/`return` out of a for-of leaves it mid-step
+ * with the read transaction open. Past Bun's 20-entry query() cache every
+ * statement is uncached and only GC finalizes it, so until then the connection
+ * keeps its SHARED lock (rollback journal: other connections cannot commit) or
+ * its old snapshot (WAL: stale reads, checkpoints cannot pass it).
  */
 export function traceSlowSQLiteQueries(
   sqlite: SQLiteDatabase,
   options: SlowQueryTraceOptions
 ): SQLiteDatabase {
   const thresholdMs = traceThreshold(options.slowThresholdMs);
-  if (!Number.isFinite(thresholdMs)) return sqlite;
   const clock = options.clock ?? performance.now.bind(performance);
   const emit = options.emit ?? ((entry) => console.warn(JSON.stringify(entry)));
 
@@ -50,7 +57,8 @@ export function traceSlowSQLiteQueries(
         return (...bindings: unknown[]) => tracedIterator(
           Reflect.apply(value, target, bindings) as IterableIterator<ReturnType>,
           execution(property, sql, bindings, () => undefined),
-          { clock, emit, options, thresholdMs }
+          { clock, emit, options, thresholdMs },
+          () => target.finalize()
         );
       }
       return (...bindings: unknown[]) => traceExecution(
@@ -142,14 +150,18 @@ type TraceRuntime = {
 function tracedIterator<T>(
   iterator: IterableIterator<T>,
   query: QueryExecution,
-  runtime: TraceRuntime
+  runtime: TraceRuntime,
+  releaseStatement: () => void
 ): IterableIterator<T> {
   const startedAt = runtime.clock();
   let finished = false;
   let rows = 0;
-  const finish = (error?: unknown) => {
+  const finish = (error?: unknown, exhausted = false) => {
     if (finished) return;
     finished = true;
+    // 没读完就离开（break/return/抛错）时语句还停在半路、读事务未结束；finalize 立即放掉。
+    // query() 缓存里的语句被 finalize 后，下次同 SQL 的 query() 会重新 prepare。
+    if (!exhausted) releaseStatement();
     const durationMs = runtime.clock() - startedAt;
     if (error !== undefined) {
       if (durationMs >= runtime.thresholdMs) {
@@ -167,7 +179,7 @@ function tracedIterator<T>(
     next(...args: [] | [undefined]) {
       try {
         const result = iterator.next(...args);
-        if (result.done) finish();
+        if (result.done) finish(undefined, true);
         else rows += 1;
         return result;
       } catch (error) {
