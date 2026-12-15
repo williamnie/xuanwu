@@ -608,11 +608,12 @@ function renderBubble(mode, { pending, cards, activeReply }) {
       q.textContent = state.lastPrompt;
       nodes.push(q);
     }
+    const head = nodes.length;
     const th = document.createElement("div");
     th.className = "b-thinking";
     th.textContent = "正在思考…";
     nodes.push(th);
-    el.replaceChildren(...nodes);
+    fillPanel(el, nodes, head);
     return;
   }
 
@@ -632,12 +633,13 @@ function renderBubble(mode, { pending, cards, activeReply }) {
       q.textContent = state.lastPrompt;
       nodes.push(q);
     }
+    const head = nodes.length;
     const body = document.createElement("div");
     body.className = "b-body";
     body.innerHTML = markdown(activeReply.text);
     nodes.push(body);
-    el.replaceChildren(...nodes);
-    requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+    const scroll = fillPanel(el, nodes, head);
+    requestAnimationFrame(() => { scroll.scrollTop = scroll.scrollHeight; });
     return;
   }
 
@@ -687,8 +689,8 @@ function renderBubble(mode, { pending, cards, activeReply }) {
       }
       nodes.push(list);
     }
-    el.replaceChildren(...nodes);
-    requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+    const scroll = fillPanel(el, nodes, 1);
+    requestAnimationFrame(() => { scroll.scrollTop = scroll.scrollHeight; });
     return;
   }
 
@@ -702,7 +704,7 @@ function renderBubble(mode, { pending, cards, activeReply }) {
       body.innerHTML = markdown(state.notice.body);
       nodes.push(body);
     }
-    el.replaceChildren(...nodes);
+    fillPanel(el, nodes, 1);
     return;
   }
 
@@ -725,6 +727,7 @@ function renderBubble(mode, { pending, cards, activeReply }) {
   title.className = "b-title";
   title.textContent = pending.headline;
   nodes.push(title);
+  const head = nodes.length;
 
   const replied = (pending.facts || []).find((f) => f.key === "you_replied");
   if (replied) {
@@ -900,7 +903,19 @@ function renderBubble(mode, { pending, cards, activeReply }) {
     }
     if (chips.childElementCount) nodes.push(chips);
   }
-  el.replaceChildren(...nodes);
+  fillPanel(el, nodes, head);
+}
+
+// 气泡分两段：顶栏和标题固定在上面，其余内容在下面单独滚动，滚到哪都看得到是哪件事、能直接关掉。
+function fillPanel(el, nodes, headCount) {
+  const head = document.createElement("div");
+  head.className = "b-head";
+  head.append(...nodes.slice(0, headCount));
+  const scroll = document.createElement("div");
+  scroll.className = "b-scroll";
+  scroll.append(...nodes.slice(headCount));
+  el.replaceChildren(head, scroll);
+  return scroll;
 }
 
 // ---------- 加急授权 ----------
@@ -945,6 +960,7 @@ function renderUrgent(cards) {
   title.className = "b-title";
   title.textContent = card.headline;
   nodes.push(title);
+  const head = nodes.length;
   if (card.body) {
     const what = document.createElement("pre");
     what.className = "u-what";
@@ -981,7 +997,7 @@ function renderUrgent(cards) {
     chips.append(btn);
   }
   nodes.push(chips);
-  el.replaceChildren(...nodes);
+  fillPanel(el, nodes, head);
 }
 
 function makeTopBar(tone, tag, src, { nav = null, onClose = null } = {}) {
@@ -1780,6 +1796,16 @@ function demoBackend() {
       choices: [{ id: "allow_once", label: "仅这一次允许", risk: "low" }, { id: "allow_always", label: "以后都允许这类操作", detail: "Bash(git push:*)", risk: "high" }],
       default_choice: "allow_once", primary: { label: "允许", decision: "approve" }, secondary: [{ label: "拒绝", decision: "reject" }],
       expires_at: new Date(now + 4 * 60000 + 37000).toISOString(), updated_at: iso(0) } });
+  }
+  // index.html?long：看内容超过气泡高度时，顶栏和标题固定、只滚下面的样子。
+  if (location.search.includes("long")) {
+    feed.items.push({ type: "card", id: "c:long", at: iso(1), card: {
+      schema: "app.card.v1", id: "issue:demo-long", kind: "decide", tone: "attention", intent: "decide", label: "要你定 · 任务",
+      subject_ref: { type: "issue", id: "demo-long" }, headline: "按最新设计稿实现工作台", source: "同事 · dingtalk", risk: "low",
+      body: "**要做什么**\n\n同事在 12 月 15 日表示先做工作台。参考发来的设计稿压缩包开始实现；颜色可能还会调整，样式预计不变。\n\n" +
+        "「要做什么」是玄武按原文整理的，可能有错；和最终目的、限制或原文冲突时，以它们为准。\n\n**来源**\n\n- dingtalk · 同事（inbox_chat:231）\n- external_event:7616\n\n" +
+        "**限制**\n\n- 只改工作台页面，不动其他页面\n- 沿用现有令牌和组件\n- 浅色和深色都要检查",
+      primary: { label: "开始做", decision: "approve" }, secondary: [{ label: "不用", decision: "reject" }, { label: "稍后", decision: "snooze" }], updated_at: iso(1) } });
   }
   if (location.search.includes("cards") || location.search.includes("session")) {
     feed.items.push(
