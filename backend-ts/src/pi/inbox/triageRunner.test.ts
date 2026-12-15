@@ -10,6 +10,7 @@ import { listInboxDecisions } from "../../db/repositories/inbox/inboxDecisions.t
 import { getInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 import { ingestInboxEvent } from "./inboxIngest.ts";
+import { closeAnsweredReviews } from "./selfReplySupersede.ts";
 import { buildTriageJob, createInboxScheduler } from "./inboxScheduler.ts";
 import { applyTriageDecisions, planTriageDecisions, TRIAGE_MEMORY_LIMIT, TRIAGE_PROPOSAL_LIMIT } from "./triageApply.ts";
 import { buildTriageContext } from "./triageContext.ts";
@@ -189,6 +190,63 @@ describe("TD-1 S5 triage runner and apply", () => {
       // 上文消息不会被改动
       expect(eventStatus(db, ids.p1!).inbox_decision_id).toBe(0);
       expect(eventStatus(db, ids.m3!).inbox_status).toBe("covered");
+    });
+  });
+
+  test("your reply closes the review card for older messages, and a reply that lands mid-run still supersedes the new draft", async () => {
+    await withDb(async (db) => {
+      const { ids, chatId } = seedSegment(db);
+      const output = {
+        summary: "s",
+        decisions: [{ event_refs: [e(ids.m1!)], conclusion: "reply_draft", reason: "x", purpose: "p", draft: "周五前给你反馈。", risk: "low", confidence: 0.8 }]
+      };
+      // 本人最近一条（m2，70 秒）比漏掉的 m3（80 秒）早：待复核卡留着。
+      await triage(db, chatId, fakeModel(output));
+      const [review, draft] = [...listInboxDecisions(db, chatId)].sort((a, b) => a.id - b.id).reduce((pair, decision) =>
+        decision.conclusion === "needs_review" ? [decision, pair[1]] : [pair[0], decision], [undefined, undefined] as Array<ReturnType<typeof listInboxDecisions>[number] | undefined>);
+      expect(getAttentionInboxItem(db, review!.attention_item_id)!.status).toBe("new");
+      expect(getActionProposal(db, draft!.proposal_id)!.status).toBe("proposed");
+      // 之后你回了一句：比 m1、m3 都晚，草稿作废、待复核卡收起。
+      seed(db, [line("m4", 90, SELF, "周五给你，白屏我在查", true)]);
+      expect(getAttentionInboxItem(db, review!.attention_item_id)!.status).toBe("actioned");
+      expect(getActionProposal(db, draft!.proposal_id)).toMatchObject({ status: "rejected", decided_by: "inbox_self_reply" });
+    });
+  });
+
+  test("startup closes review cards already answered before the rule existed", async () => {
+    await withDb(async (db) => {
+      const { ids, chatId } = seedSegment(db);
+      await triage(db, chatId, fakeModel({ summary: "s", decisions: [] }));
+      const review = listInboxDecisions(db, chatId).find((decision) => decision.conclusion === "needs_review")!;
+      // 绕过入库时的收起，模拟规则上线前就已经回过的情况。
+      db.sqlite.run(`insert into external_events (source, external_id, dedupe_key, event_type, actor, content, inbox_chat_id, sender_key, is_self, inbox_status, occurred_at, received_at)
+        values (?, 'old-reply', 'old-reply', 'message', 'me', '都看了', ?, ?, 1, 'context', ?, ?)`,
+      [SOURCE, chatId, SELF, new Date(BASE + 120_000).toISOString(), new Date(BASE + 120_000).toISOString()]);
+      expect(getAttentionInboxItem(db, review.attention_item_id)!.status).toBe("new");
+      expect(closeAnsweredReviews(db)).toBe(1);
+      expect(getAttentionInboxItem(db, review.attention_item_id)!.status).toBe("actioned");
+      expect(closeAnsweredReviews(db)).toBe(0);
+    });
+  });
+
+  test("a reply that arrives while triage is running still closes what that run creates", async () => {
+    await withDb(async (db) => {
+      const { ids, chatId } = seedSegment(db);
+      const model = fakeModel({
+        summary: "s",
+        decisions: [{ event_refs: [e(ids.m1!)], conclusion: "reply_draft", reason: "x", purpose: "p", draft: "周五前给你反馈。", risk: "low", confidence: 0.8 }]
+      });
+      const replyingMidRun = (async (request: TriageModelRequest) => {
+        seed(db, [line("m4", 90, SELF, "周五给你，白屏我在查", true)]);
+        return model(request);
+      }) as TriageModel;
+      const { result } = await triage(db, chatId, replyingMidRun);
+      expect(result.status).toBe("applied");
+      const decisions = listInboxDecisions(db, chatId);
+      const review = decisions.find((decision) => decision.conclusion === "needs_review")!;
+      const draft = decisions.find((decision) => decision.conclusion === "reply_draft")!;
+      expect(getAttentionInboxItem(db, review.attention_item_id)!.status).toBe("actioned");
+      expect(getActionProposal(db, draft.proposal_id)).toMatchObject({ status: "rejected", decided_by: "inbox_self_reply" });
     });
   });
 

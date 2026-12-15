@@ -12,7 +12,7 @@ import { resolveInboxTier, verifyIsSelf, type PluginDefaultTiers, type TierResol
 import { isSystemAccountChat } from "./systemAccounts.ts";
 import type { SourceEventLine } from "./sourceEvent.ts";
 import { promoteDuplicateMention } from "./inboxDuplicateMention.ts";
-import { supersedeDraftsOnSelfReply } from "./selfReplySupersede.ts";
+import { closeReviewsOnSelfReply, supersedeDraftsOnSelfReply } from "./selfReplySupersede.ts";
 
 import { DEFAULT_QUIET_SEC, DEFAULT_MAX_WAIT_SEC, effectiveQuietWindow } from "./quietWindow.ts";
 import { clampIso as clampTime } from "./inboxScheduler.ts";
@@ -138,7 +138,11 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
     ...effectiveQuietWindow(db, chat, options)
   });
   updateInboxChatActivity(db, chat.id, patch, now);
-  if (self.isSelf) supersedeDraftsOnSelfReply(db, chat.id, clampTime(event.occurred_at, now), { content: event.text, actor: event.sender.name });
+  if (self.isSelf) {
+    const reply = { content: event.text, actor: event.sender.name };
+    supersedeDraftsOnSelfReply(db, chat.id, clampTime(event.occurred_at, now), reply);
+    closeReviewsOnSelfReply(db, chat.id, clampTime(event.occurred_at, now), reply);
+  }
   return {
     status: "stored", eventId: stored.id, inboxChatId: chat.id, inboxStatus, origin,
     isSelf: self.isSelf, selfCorrected: self.corrected, tier, chat: { ...chat, ...patch }

@@ -13,6 +13,7 @@ import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRu
 import { autoTriageEnabled, initializeAutoTriage } from "../pi/inbox/triageSettings.ts";
 import { createInboxPacer, createJevPaceClassifier, type PaceClassifier } from "../pi/inbox/triagePacing.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
+import { closeAnsweredReviews } from "../pi/inbox/selfReplySupersede.ts";
 import { remindUntouchedMatters } from "../pi/backstop/remind.ts";
 import { recordSilentIgnoreFeedback } from "../pi/feedback/behaviorFeedback.ts";
 import { requeueNewKinds, settleHandlingCases } from "../pi/precedents/handlingCaseSettle.ts";
@@ -34,6 +35,10 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
   model?: TriageModel; modelAvailable?: () => boolean; intervalMs?: number; paceClassifier?: PaceClassifier
 } = {}) {
   initializeAutoTriage(db);
+  try {
+    const closed = closeAnsweredReviews(db);
+    if (closed > 0) console.info(JSON.stringify({ event: "inbox.answered_reviews_closed", count: closed }));
+  } catch (error) { console.warn("[inbox] closing answered reviews failed:", error instanceof Error ? error.message : error); }
   // 分拣节奏：Jev 判断说完了 / 紧急就提前分拣，判断不了照旧等静默窗（triagePacing）。
   const pacer = createInboxPacer(db, {
     classifier: options.paceClassifier ?? createJevPaceClassifier(db),

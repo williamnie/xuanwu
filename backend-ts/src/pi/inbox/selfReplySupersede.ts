@@ -14,6 +14,8 @@ import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { isInboxProposal, proposalChat } from "../actions/inboxAutonomy.ts";
 import { recordHandledElsewhere, syncMatterOnSelfReplyDraft } from "../feedback/behaviorFeedback.ts";
 import { repliesToSomeoneElse } from "./selfReplyAddressee.ts";
+import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
+import { updateAttentionInboxItemStatus } from "../../db/repositories/intakeRunsInbox.ts";
 
 export const SELF_REPLY_ACTOR = "inbox_self_reply";
 export const SELF_REPLY_REASON = "user_replied";
@@ -50,6 +52,72 @@ export function supersedeDraftsOnSelfReply(db: RunnerDatabase, chatId: number, r
     superseded.push(proposal.id);
   }
   return superseded;
+}
+
+/**
+ * 「N 条消息待复核」（分拣没给出结论：输出不合格或漏了几条）：你在这个会话里回过了，说明这几条你已经看过、处理过，
+ * 卡片就收起，和回复草稿同一条规则（比原消息时间；群里明显在回别人的不算）。这是你自己处理了，不是驳回。
+ */
+export function closeReviewsOnSelfReply(db: RunnerDatabase, chatId: number, repliedAt: string, reply?: { content: string; actor: string }): number[] {
+  const replied = Date.parse(repliedAt);
+  if (!Number.isFinite(replied)) return [];
+  const rows = db.sqlite.query<{ id: number; evidence_refs_json: string; created_at: string }, [number]>(`
+    select id, evidence_refs_json, created_at from attention_inbox_items
+    where primary_intent = 'inbox_needs_review' and status = 'new' and json_extract(schema_item_json, '$.inbox_chat_id') = ?
+    order by id`).all(chatId);
+  if (rows.length === 0) return [];
+  const group = getInboxChat(db, chatId)?.chat_type === "group";
+  const closed: number[] = [];
+  for (const row of rows) {
+    const refs = parseRefs(row.evidence_refs_json);
+    if (answeredAt(db, refs, row.created_at) >= replied) continue;
+    if (reply && group && repliesToSomeoneElse(reply, senderNames(db, refs))) continue;
+    updateAttentionInboxItemStatus(db, row.id, "actioned");
+    createPiActionEvent(db, {
+      action_id: `attention_inbox_item:${row.id}`, actor: SELF_REPLY_ACTOR, event_type: "inbox.review_closed_by_self_reply",
+      reason: SELF_REPLY_REASON, payload_json: JSON.stringify({ attention_item_id: row.id, inbox_chat_id: chatId, replied_at: repliedAt })
+    });
+    closed.push(row.id);
+  }
+  return closed;
+}
+
+/**
+ * 分拣跑完后再对一次你的回复：你的回复可能正好在分拣进行中到达（2026-12-15 琳：03:17:05 你回了，
+ * 03:17:06 草稿才建好），到达时还没有这张草稿 / 待复核卡，会漏掉。要在自动发送之前做。
+ * 只看这一轮分拣没见过的回复（事件 id 大于 seenThroughEventId）：模型看着你的回复仍然起草的，按它的判断留着。
+ */
+export function reconcileLatestSelfReply(db: RunnerDatabase, chatId: number, seenThroughEventId: number): void {
+  const latest = db.sqlite.query<{ occurred_at: string; content: string; actor: string }, [number, number]>(`
+    select occurred_at, content, actor from external_events where inbox_chat_id = ? and is_self = 1 and id > ?
+    order by julianday(occurred_at) desc, id desc limit 1`).get(chatId, seenThroughEventId);
+  if (!latest) return;
+  const reply = { content: latest.content, actor: latest.actor };
+  supersedeDraftsOnSelfReply(db, chatId, latest.occurred_at, reply);
+  closeReviewsOnSelfReply(db, chatId, latest.occurred_at, reply);
+}
+
+/** 启动时补一次：还开着的待复核卡，按各会话你最近的回复收起（这条规则上线前留下的卡片）。返回收起的张数。 */
+export function closeAnsweredReviews(db: RunnerDatabase): number {
+  const chats = db.sqlite.query<{ chat_id: number }, []>(`
+    select distinct json_extract(schema_item_json, '$.inbox_chat_id') chat_id from attention_inbox_items
+    where primary_intent = 'inbox_needs_review' and status = 'new'`).all();
+  let closed = 0;
+  for (const { chat_id: chatId } of chats) {
+    if (!Number.isSafeInteger(chatId) || chatId <= 0) continue;
+    const latest = db.sqlite.query<{ occurred_at: string; content: string; actor: string }, [number]>(`
+      select occurred_at, content, actor from external_events where inbox_chat_id = ? and is_self = 1
+      order by julianday(occurred_at) desc, id desc limit 1`).get(chatId);
+    if (latest) closed += closeReviewsOnSelfReply(db, chatId, latest.occurred_at, { content: latest.content, actor: latest.actor }).length;
+  }
+  return closed;
+}
+
+function parseRefs(json: string): string[] {
+  try {
+    const value = JSON.parse(json);
+    return Array.isArray(value) ? value.filter((ref): ref is string => typeof ref === "string") : [];
+  } catch { return []; }
 }
 
 function senderNames(db: RunnerDatabase, refs: string[]): string[] {

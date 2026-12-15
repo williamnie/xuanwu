@@ -7,6 +7,7 @@
  *
  * 返回值是调度器（inboxScheduler）的 `InboxTriageOutcome`，可直接作为调度器的 `triage` 处理器。
  */
+import { reconcileLatestSelfReply } from "./selfReplySupersede.ts";
 import type { WithdrawNotice } from "./inboxWithdraw.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createInboxTriageRun, updateInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
@@ -194,6 +195,9 @@ export async function runInboxTriage(
     return { status: "failed", error: message, runId: run.id, plan };
   }
   recordTriageLedger(db, job.chat, applied.decisions, applied.memoryIds);
+  try { reconcileLatestSelfReply(db, job.chat.id, Math.max(0, ...job.pendingEventIds, ...job.truncatedEventIds, ...context.event_ids)); } catch (error) {
+    console.warn(JSON.stringify({ event: "triage_self_reply_reconcile_failed", chat_id: job.chat.id, error: error instanceof Error ? error.message : String(error) }));
+  }
   const proposalIds = applied.decisions.map((decision) => decision.proposal_id).filter(Boolean);
   if (proposalIds.length > 0 && options.onProposalsCreated) {
     try { await options.onProposalsCreated(proposalIds); } catch { /* 自动执行失败时提案仍等用户确认 */ }
