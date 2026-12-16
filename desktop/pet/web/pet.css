@@ -194,6 +194,39 @@ button:disabled { opacity: .45; cursor: default; }
 .switch-list { display: flex; flex-direction: column; gap: 4px; }
 .switch-list .chip { border-radius: 11px; text-align: left; padding: 6px 10px; }
 
+/* 选项区底部独立功能栏 & 紧凑项目选择器 */
+.picker-label { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.card-actions {
+  margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--sep);
+  justify-content: flex-end;
+}
+.card-actions .chip { background: transparent; color: var(--muted); padding: 4px 9px; }
+.card-actions .chip:hover:not(:disabled) { background: var(--chip-bg); color: var(--text); }
+.project-picker {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 7px; border-radius: 12px; background: var(--chip-bg);
+}
+.project-search {
+  width: 100%; box-sizing: border-box;
+  padding: 5px 9px; border: 1px solid var(--sep); border-radius: 8px;
+  background: var(--glass); color: var(--text); font-size: 12px; outline: none;
+}
+.project-search:focus { border-color: var(--primary); }
+.project-list {
+  display: flex; flex-direction: column; gap: 2px;
+  max-height: 144px; overflow-y: auto;
+}
+.project-item {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 5px 8px; border-radius: 8px;
+  background: transparent; color: var(--text); font-size: 12px; text-align: left;
+  transition: background .12s ease;
+}
+.project-item:hover:not(:disabled) { background: var(--chip-hover); }
+.project-item-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-item-id { font-size: 10.5px; color: var(--muted); flex: none; }
+.project-empty { font-size: 11.5px; color: var(--muted); padding: 6px 8px; text-align: center; }
+
 /* 极简历史记录视图 */
 .hist { display: flex; flex-direction: column; gap: 9px; }
 .hist-item { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--sep); }

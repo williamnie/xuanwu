@@ -382,7 +382,7 @@ function waitingOnOthers(db: RunnerDatabase, entityType: string, entityId: strin
   return matterId !== null && getMatter(db, matterId)?.status === "waiting_others";
 }
 
-/** 项目待定的建单提案：直接把可选项目投影成 choices，避免手机/桌宠点「同意」后因空 project_id 报资源不存在。 */
+/** 项目待定的建单提案：按相关性把可选项目排好序投影成 choices，避免无关项目把推荐项挤出视野。 */
 function issueProjectSelection(db: RunnerDatabase, proposal: ActionProposalRecord | null): {
   needsProject: boolean;
   choices?: Array<{ id: string; label: string; detail?: string }>;
@@ -394,12 +394,26 @@ function issueProjectSelection(db: RunnerDatabase, proposal: ActionProposalRecor
   const needsProject = currentProject === "" || action.payload.project_confirmation_required === true;
   if (!needsProject) return { needsProject: false };
   const projects = listProjects(db);
-  const choices = projects.map((project) => ({
+  const hintText = `${proposal?.summary ?? ""} ${str(action.payload.title)} ${str(action.payload.body)}`.toLowerCase();
+  const currentPrefix = currentProject.includes("-") ? `${currentProject.split("-")[0]!.toLowerCase()}-` : "";
+  const rank = (project: { id: string; name?: string | null }) => {
+    if (currentProject && project.id === currentProject) return 0;
+    const idLower = project.id.toLowerCase();
+    const nameLower = (project.name?.trim() || "").toLowerCase();
+    if (currentPrefix && idLower.startsWith(currentPrefix)) return 1;
+    const tokens = new Set([idLower, nameLower, ...idLower.split(/[-_]+/).filter((part) => part.length >= 3)]);
+    for (const token of tokens) {
+      if (token && hintText.includes(token)) return 2;
+    }
+    return 3;
+  };
+  const ranked = [...projects].sort((a, b) => rank(a) - rank(b));
+  const choices = ranked.map((project) => ({
     id: `project:${project.id}`,
     label: project.name?.trim() || project.id,
     ...(project.name?.trim() && project.name.trim() !== project.id ? { detail: project.id } : {})
   }));
-  const defaultChoice = currentProject && projects.some((project) => project.id === currentProject)
+  const defaultChoice = currentProject && ranked.some((project) => project.id === currentProject)
     ? `project:${currentProject}` : undefined;
   return { needsProject: true, choices, defaultChoice };
 }

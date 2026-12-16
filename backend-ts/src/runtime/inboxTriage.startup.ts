@@ -17,6 +17,7 @@ import { closeAnsweredReviews } from "../pi/inbox/selfReplySupersede.ts";
 import { remindUntouchedMatters } from "../pi/backstop/remind.ts";
 import { recordSilentIgnoreFeedback } from "../pi/feedback/behaviorFeedback.ts";
 import { requeueNewKinds, settleHandlingCases } from "../pi/precedents/handlingCaseSettle.ts";
+import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
 import { refreshPersonTopics } from "../pi/circle/personTopics.ts";
 import { startReplyShadowRuntime } from "./replyShadow.startup.ts";
 import { startSkillDiscoveryRuntime } from "./skillDiscovery.startup.ts";
@@ -74,14 +75,14 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
       .catch((error) => console.warn("[inbox] self-reply review failed:", error instanceof Error ? error.message : error))
       .finally(() => { reviewing = null; });
   }, SELF_REPLY_REVIEW_INTERVAL_MS);
-  // 项目名片不再定时重新起草（2026-12-10）：名片内容（叫法、域名、负责人）几个月不变，按 git 提交刷新每天白花几十万 token。
-  // 新项目由 onboarding 起草一次，主人在圈子页面点「重新整理」时再起草（http/projectProfileApi.ts）。
-  // 给常联系的人写"最近在聊"（personal-agent-experience 10.5）。
+  // 项目名片按业务增量低频刷新（每项目 48h 冷却 + 仅新记忆/新纠错/新分拣结论达标才跑，不看 git commit，避免白烧 token）；
+  // 同时给常联系的人写"最近在聊"（personal-agent-experience 10.5）。
   let refreshing: Promise<unknown> | null = null;
   const refreshTimer = setInterval(() => {
     if (refreshing || !available()) return;
-    refreshing = refreshPersonTopics(db, model("person_topics"), new Date(), reviewAbort.signal)
-      .catch((error) => console.warn("[circle] person topics refresh failed:", error instanceof Error ? error.message : error))
+    refreshing = refreshStaleProfiles(db, { model: model("project_profile"), signal: reviewAbort.signal })
+      .then(() => refreshPersonTopics(db, model("person_topics"), new Date(), reviewAbort.signal))
+      .catch((error) => console.warn("[profiles] background refresh failed:", error instanceof Error ? error.message : error))
       .finally(() => { refreshing = null; });
   }, PERSON_TOPICS_INTERVAL_MS);
   // 消息处理完以后，看用户最后做了什么，记成先例，分拣时用（ADR-XW-0103 §5）。

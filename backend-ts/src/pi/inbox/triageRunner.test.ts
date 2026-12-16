@@ -193,6 +193,27 @@ describe("TD-1 S5 triage runner and apply", () => {
     });
   });
 
+  test("a missed trivial fragment or media placeholder is ignored when segment already has normal decisions", async () => {
+    await withDb(async (db) => {
+      const { ids, chatId } = seed(db, [
+        line("m1", 60, "u-alice", "接口已部署到 dev，可以先联调"),
+        line("m2", 70, "u-alice", "很敏感"),
+        line("m3", 80, "u-alice", "[图片消息]")
+      ]);
+      const { result } = await triage(db, chatId, fakeModel({
+        summary: "s",
+        decisions: [{ event_refs: [e(ids.m1!)], conclusion: "remember", reason: "已部署 dev", risk: "low", confidence: 0.9, memories: [{ kind: "project_fact", text: "接口已部署到 dev" }] }]
+      }));
+      expect(result.status).toBe("applied");
+      const decisions = listInboxDecisions(db, chatId).reverse();
+      expect(decisions.map((d) => [d.conclusion, d.reason, d.event_ids])).toEqual([
+        ["remember", "已部署 dev", [ids.m1!]],
+        ["ignore", "not_covered_fragment", [ids.m2!, ids.m3!]]
+      ]);
+      expect(decisions[1]!.attention_item_id).toBe(0);
+    });
+  });
+
   test("your reply closes the review card for older messages, and a reply that lands mid-run still supersedes the new draft", async () => {
     await withDb(async (db) => {
       const { ids, chatId } = seedSegment(db);

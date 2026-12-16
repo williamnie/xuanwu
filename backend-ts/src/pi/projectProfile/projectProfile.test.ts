@@ -63,6 +63,18 @@ describe("profile fields (TD-10 第 2 节)", () => {
     expect(profileSummaryLine(fields)).toBe("｜别名 官网（推断）｜域名 app-dev.acme.test｜相关的人 甲（落地页开发）（推断）");
     expect(profileSummaryLine(undefined)).toBe("");
   });
+
+  test("summary line appends high-confidence alias and people suggestions without mutating confirmed values", () => {
+    let fields = editField(emptyFields(), "aliases", ["movo-mobile"], AT);
+    fields = editField(fields, "people", [{ name: "赵艺博", role: "后端" }], AT);
+    const merged = mergeDraft(fields, {
+      aliases: { value: ["movo-mobile", "MOVO Android"], confidence: "high", evidence: [] },
+      people: { value: [{ name: "赵艺博", role: "后端" }, { name: "琳", role: "测试" }], confidence: "high", evidence: [] },
+    }, AT).fields;
+    expect(merged.aliases.value).toEqual(["movo-mobile"]);
+    expect(profileSummaryLine(merged)).toContain("MOVO Android");
+    expect(profileSummaryLine(merged)).toContain("琳（测试）");
+  });
 });
 
 describe("evidence and drafting (TD-10 第 3 节)", () => {

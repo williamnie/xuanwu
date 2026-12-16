@@ -44,6 +44,8 @@ const state = {
 
   cursor: null,          // 当前聚焦的待定卡片 id
   switchOpenFor: null,   // 哪个待定卡展开了「换个会话」
+  projectOpenFor: null,  // 哪个待定卡展开了「其他项目」选择器
+  projectQuery: "",      // 「其他项目」搜索过滤关键词
   sessions: new Map(),   // 会话卡对应的会话详情（原文、能否直接续聊）：id → { key, loading, data, error }
   rawOpenFor: null,      // 哪张会话卡展开了原文
   askXuanwuFor: null,    // 哪张会话卡改成「问玄武」（默认直接回原会话）
@@ -90,6 +92,7 @@ const rejectNeedsReason = (card) => !isSkill(card) && !card.review_kind && (
 const sessionIdOf = (card) => (card?.subject_ref?.type === "agent_session" ? String(card.subject_ref.id || "") : "");
 const agentOf = (card) => sessionIdOf(card).split(":")[0] || "会话";
 const isSwitchChoice = (c) => typeof c?.id === "string" && c.id.startsWith("continue:");
+const isProjectChoice = (c) => typeof c?.id === "string" && c.id.startsWith("project:");
 const dismissKey = (card) => card.id + "@" + card.updated_at;
 
 let dismissSaveTimer = 0;
@@ -789,44 +792,142 @@ function renderBubble(mode, { pending, cards, activeReply }) {
   const choices = Array.isArray(pending.choices) ? pending.choices : [];
 
   if (choices.length) {
-    const mainChoices = choices.filter((c) => !isSwitchChoice(c));
-    const switchChoices = choices.filter((c) => isSwitchChoice(c));
-    const defId = pending.default_choice || (defaultChoiceId(pending) ? mainChoices[0]?.id : "");
-    for (const c of mainChoices) {
-      const btn = makeChip(c.label, { primary: c.id === defId, detail: c.detail });
-      btn.onclick = () => decideCard(pending, pending.primary?.decision || "approve", { choiceId: c.id, okTitle: c.label });
-      chips.append(btn);
+    const isProjectPicker = choices.every(isProjectChoice);
+    if (isProjectPicker) {
+      // 项目选择区：只平铺最相关的前 3 个推荐项目，其余收进可搜索的紧凑列表；功能按钮放到底部独立操作栏。
+      const defId = pending.default_choice || "";
+      const ordered = defId
+        ? [...choices.filter((c) => c.id === defId), ...choices.filter((c) => c.id !== defId)]
+        : choices;
+      const topLimit = ordered.length <= 4 ? ordered.length : 3;
+      const topChoices = ordered.slice(0, topLimit);
+      const restChoices = ordered.slice(topLimit);
+      const labelEl = document.createElement("div");
+      labelEl.className = "picker-label";
+      labelEl.textContent = defId ? "选个项目开工（高亮为推荐）" : "选个项目开工";
+      nodes.push(labelEl);
+
+      for (const c of topChoices) {
+        const btn = makeChip(c.label, { primary: c.id === defId, detail: c.detail });
+        btn.onclick = () => {
+          state.projectOpenFor = null;
+          state.projectQuery = "";
+          decideCard(pending, pending.primary?.decision || "approve", { choiceId: c.id, okTitle: c.label });
+        };
+        chips.append(btn);
+      }
+      if (restChoices.length) {
+        const open = state.projectOpenFor === pending.id;
+        const toggle = makeChip(open ? "收起 ▴" : `其他项目 (${restChoices.length}) ▾`);
+        toggle.onclick = () => {
+          state.projectOpenFor = open ? null : pending.id;
+          state.projectQuery = "";
+          render();
+          if (!open) setTimeout(() => document.querySelector(".project-search")?.focus(), 20);
+        };
+        chips.append(toggle);
+      }
+      nodes.push(chips);
+
+      if (restChoices.length && state.projectOpenFor === pending.id) {
+        const picker = document.createElement("div");
+        picker.className = "project-picker";
+        const search = document.createElement("input");
+        search.type = "search";
+        search.className = "project-search";
+        search.placeholder = "搜项目名…";
+        search.value = state.projectQuery;
+        const list = document.createElement("div");
+        list.className = "project-list";
+        const fillList = (q) => {
+          const kw = q.trim().toLowerCase();
+          const matched = kw
+            ? ordered.filter((c) => c.label.toLowerCase().includes(kw) || (c.detail || "").toLowerCase().includes(kw) || c.id.toLowerCase().includes(kw))
+            : restChoices;
+          list.replaceChildren();
+          if (!matched.length) {
+            const empty = document.createElement("div");
+            empty.className = "project-empty";
+            empty.textContent = "没找到匹配的项目";
+            list.append(empty);
+            return;
+          }
+          for (const c of matched) {
+            const item = document.createElement("button");
+            item.type = "button";
+            item.className = "project-item";
+            item.disabled = state.busy;
+            const name = document.createElement("span");
+            name.className = "project-item-name";
+            name.textContent = c.label;
+            item.append(name);
+            if (c.detail) {
+              const id = document.createElement("span");
+              id.className = "project-item-id";
+              id.textContent = c.detail;
+              item.append(id);
+            }
+            item.onclick = () => {
+              state.projectOpenFor = null;
+              state.projectQuery = "";
+              decideCard(pending, pending.primary?.decision || "approve", { choiceId: c.id, okTitle: c.label });
+            };
+            list.append(item);
+          }
+        };
+        search.oninput = () => {
+          state.projectQuery = search.value;
+          fillList(search.value);
+        };
+        fillList(state.projectQuery);
+        picker.append(search, list);
+        nodes.push(picker);
+      }
+    } else {
+      const mainChoices = choices.filter((c) => !isSwitchChoice(c));
+      const switchChoices = choices.filter((c) => isSwitchChoice(c));
+      const defId = pending.default_choice || (defaultChoiceId(pending) ? mainChoices[0]?.id : "");
+      for (const c of mainChoices) {
+        const btn = makeChip(c.label, { primary: c.id === defId, detail: c.detail });
+        btn.onclick = () => decideCard(pending, pending.primary?.decision || "approve", { choiceId: c.id, okTitle: c.label });
+        chips.append(btn);
+      }
+      if (switchChoices.length) {
+        const toggle = makeChip(state.switchOpenFor === pending.id ? "收起 ▴" : "换个会话 ▾");
+        toggle.onclick = () => {
+          state.switchOpenFor = state.switchOpenFor === pending.id ? null : pending.id;
+          render();
+        };
+        chips.append(toggle);
+      }
+      nodes.push(chips);
+
+      if (switchChoices.length && state.switchOpenFor === pending.id) {
+        const sw = document.createElement("div");
+        sw.className = "switch-list";
+        for (const c of switchChoices) {
+          const btn = makeChip(c.label);
+          btn.onclick = () => decideCard(pending, pending.primary?.decision || "approve", { choiceId: c.id, okTitle: c.label });
+          sw.append(btn);
+        }
+        nodes.push(sw);
+      }
     }
-    if (switchChoices.length) {
-      const toggle = makeChip(state.switchOpenFor === pending.id ? "收起 ▴" : "换个会话 ▾");
-      toggle.onclick = () => {
-        state.switchOpenFor = state.switchOpenFor === pending.id ? null : pending.id;
-        render();
-      };
-      chips.append(toggle);
-    }
+
+    // 功能按钮（不用 / 稍后）独立放到底部操作行，与上方选项视觉分离。
+    const actionsRow = document.createElement("div");
+    actionsRow.className = "chips card-actions";
     for (const action of (pending.secondary || [])) {
       if (action.decision === "reject") {
-        chips.append(rejectChip(pending, isSkill(pending) ? "不要了" : (action.label || "不用"), replied));
+        actionsRow.append(rejectChip(pending, isSkill(pending) ? "不要了" : (action.label || "不用"), replied));
       } else if (action.decision === "snooze") {
         const label = action.label || "稍后";
         const btn = makeChip(label);
         btn.onclick = () => decideCard(pending, "snooze", { okTitle: "稍后再提醒你" });
-        chips.append(btn);
+        actionsRow.append(btn);
       }
     }
-    nodes.push(chips);
-
-    if (switchChoices.length && state.switchOpenFor === pending.id) {
-      const sw = document.createElement("div");
-      sw.className = "switch-list";
-      for (const c of switchChoices) {
-        const btn = makeChip(c.label);
-        btn.onclick = () => decideCard(pending, pending.primary?.decision || "approve", { choiceId: c.id, okTitle: c.label });
-        sw.append(btn);
-      }
-      nodes.push(sw);
-    }
+    if (actionsRow.childElementCount) nodes.push(actionsRow);
   } else {
     const localCodexId = localCodexThreadId(pending);
     if (localCodexId) {

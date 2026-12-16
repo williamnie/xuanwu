@@ -159,14 +159,33 @@ export function planTriageDecisions(
 
   const missing = triageRefs.filter((ref) => !covered.has(ref));
   if (missing.length) {
-    notes.push(`not covered: ${missing.join(",")}`);
-    planned.push(make("needs_review", missing, "not_covered"));
+    const hasNormalDecision = planned.some((item) => item.conclusion !== "needs_review");
+    const trivialMissing = hasNormalDecision && missing.every((ref) => isTrivialUncoveredFragment(messages.get(ref)?.text ?? ""));
+    if (trivialMissing) {
+      notes.push(`not covered (fragment ignored): ${missing.join(",")}`);
+      planned.push(make("ignore", missing, "not_covered_fragment"));
+    } else {
+      notes.push(`not covered: ${missing.join(",")}`);
+      planned.push(make("needs_review", missing, "not_covered"));
+    }
   }
 
   let decisions = mergeOverflow(planned, (decision) => decision.conclusion === "reply_draft", 1, "multiple_reply_drafts", notes, make);
   decisions = mergeOverflow(decisions, (decision) => ACTIONABLE.has(decision.conclusion), TRIAGE_PROPOSAL_LIMIT, "proposal_limit", notes, make);
   capMemories(decisions, notes);
   return finish({ decisions, notes, status: "applied" }, messages, options.truncatedCount ?? 0);
+}
+
+const MEDIA_PLACEHOLDER = /^\[(图片|图片消息|表情|语音|视频|动画表情|贴纸|撤回了一条消息)\]$/;
+const ACTIONABLE_FRAGMENT = /[?？]|https?:\/\/|麻烦|帮忙|请|改|修|发|上线|部署|合并|查|看下|看看|确认|回复|同步|处理|加一下|搞一下|测一下|提审|白屏|报错|bug/i;
+
+/** 段内已有正常结论时，模型漏标的纯媒体占位或极短无诉求碎片消息不硬弹人工复核卡。 */
+function isTrivialUncoveredFragment(text: string): boolean {
+  const trimmed = text.replace(/\s+/g, " ").trim();
+  if (!trimmed || MEDIA_PLACEHOLDER.test(trimmed)) return true;
+  if (Array.from(trimmed).length > 12) return false;
+  if (isSensitiveText(trimmed) || ACTIONABLE_FRAGMENT.test(trimmed)) return false;
+  return true;
 }
 
 function repeatsSkill(decision: TriageOutputDecision, refs: string[], planned: PlannedDecision[]): boolean {
