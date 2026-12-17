@@ -1277,10 +1277,19 @@ function onHubEvent(raw) {
     const facts = (item.card.facts || []).map((f) => f.value);
     flashNotice("办完了 · " + (item.card.headline || ""), [item.card.body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000, completed: true, log: true });
     return;
-  } else if (state.booted && !before && item.type === "brief") {
-    if (state.quiet) { render(); return; }
+  } else if (state.booted && !before && item.type === "brief" && !item.read_at) {
+    const briefTitle = { morning: "早报", evening: "晚报", manual: "简报" }[item.kind] || item.title || "简报";
+    const briefBody = (item.body || item.summary || "").trim();
+    if (!briefBody) { render(); return; }
+    if (state.quiet) {
+      state.noticeLog.push({ title: briefTitle, body: briefBody, ok: true, completed: false, at: item.at || new Date().toISOString(), seen: false });
+      if (state.noticeLog.length > 20) state.noticeLog.shift();
+      state.unseenNotices = true;
+      render();
+      return;
+    }
     maybeApproach();
-    flashNotice(item.title || "简报", item.summary || "", { ok: true, ms: 10000, log: true });
+    flashNotice(briefTitle, briefBody, { ok: true, ms: 15000, log: true });
     return;
   }
 
