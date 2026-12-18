@@ -74,6 +74,7 @@ describe("Bun PI OAuth API", () => {
     expect(await pending.json()).toMatchObject({ status: "pending", auth_url: "https://auth.example/login" });
     finishLogin?.();
     await waitForStoredAuth(database);
+    await waitForOAuthStatus(router, "authenticated");
     const raw = JSON.parse(await readFile(piAuthPath(database), "utf8"));
     expect(raw["openai-codex"]).toMatchObject({ type: "oauth", accountId: "acct-new" });
     expect(raw["openai-codex"].access).toBe("new-access");
@@ -129,6 +130,7 @@ describe("Bun PI OAuth API", () => {
 
     finishLogin?.({ access: "fresh-access", refresh: "fresh-refresh", expires: 123456, accountId: "acct-fresh" });
     await waitForStoredAuthValue(database, "fresh-access");
+    await waitForOAuthStatus(router, "authenticated");
     const audit = database.sqlite.query<{ event_type: string; error: string }, []>(
       "select event_type, error from pi_action_events where event_type like 'provider_oauth_%' order by id"
     ).all();

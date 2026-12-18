@@ -48,7 +48,8 @@ function writeFakeDws(): void {
 case "$1 $2" in
   "event +listen-im")
     kind="$4"
-    trap 'echo "$kind" >> "${marks}/unsubscribed"; exit 0' TERM
+    # 宿主向进程组、插件向子进程分别发 TERM，退出时只注销一次。
+    trap 'trap "" TERM; echo "$kind" >> "${marks}/unsubscribed"; exit 0' TERM
     case "$kind" in
 ${listenCases}
     esac
