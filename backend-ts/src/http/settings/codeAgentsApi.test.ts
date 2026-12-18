@@ -12,7 +12,10 @@ import { asProviderId, type ExecutorProvider } from "../../providers/types.ts";
 import { qoderFactory } from "../../providers/qoder/factory.ts";
 import { createFakeQoderSdkFacade } from "../../providers/qoder/sdkFacade.ts";
 import type { QoderRuntimeProbe } from "../../providers/qoder/runtime.ts";
+import { HerdrInstall } from "../../providers/claude/herdrInstall.ts";
+import { createRouter } from "../router.ts";
 import { createDefaultRouter } from "../server.ts";
+import { registerCodeAgentsRoutes } from "./codeAgentsApi.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 
 const trackDatabase = useDatabaseCleanup();
@@ -287,3 +290,19 @@ function request(router: ReturnType<typeof createDefaultRouter>, url: string, me
     ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } })
   }));
 }
+
+test("herdr install: only a user request starts it, and a finished setup answers 409", async () => {
+  const root = await mkdtemp(join(tmpdir(), "xuanwu-herdr-install-"));
+  roots.push(root);
+  const database = await openDatabase({ stateDir: root }).then(trackDatabase);
+  // herdr 已是可用版本：不需要安装，也不会真的去跑安装脚本。
+  const herdrInstall = new HerdrInstall(async () => {}, { which: () => "/opt/bin/herdr", readVersion: () => "0.9.5" });
+  const router = createRouter();
+  registerCodeAgentsRoutes(router, {
+    config: buildConfig({ stateDir: root, dbPath: database.path }), database, herdrInstall, providers: {}, providersRegistry: createProviderRegistry()
+  });
+  const url = `${BASE_URL}/claude/herdr-install`;
+  expect(await (await router.handle(new Request(url))).json()).toEqual({ needed: false, install: null });
+  expect((await router.handle(new Request(url, { method: "POST", headers: { "x-xuanwu-managed-execution": "1" } }))).status).toBe(403);
+  expect((await router.handle(new Request(url, { method: "POST" }))).status).toBe(409);
+});

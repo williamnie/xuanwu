@@ -120,6 +120,7 @@ export default function CodeAgentsPanel() {
             onSaveCodexCommands={saveCodexCommands}
             onSelectCodexBackend={selectCodexBackend}
             onAgents={response => setState(current => ({ ...current, agents: Array.isArray(response?.agents) ? response.agents : current.agents }))}
+            onHerdrInstalled={() => load()}
             onToggle={toggle}
             runnerSettings={state.runnerSettings}
           />
@@ -165,7 +166,7 @@ function RemoteNodeAgents({ group, onChanged }) {
   );
 }
 
-function CodeAgentRow({ agent, busy, onAgents, onSaveCodexCommands, onSelectCodexBackend, onToggle, runnerSettings }) {
+function CodeAgentRow({ agent, busy, onAgents, onHerdrInstalled, onSaveCodexCommands, onSelectCodexBackend, onToggle, runnerSettings }) {
   const available = agent.enabled && agent.submittable;
   const status = agent.enabled ? (available ? tx('s.CodeAgentsPanel.23') : tx('s.CodeAgentsPanel.24')) : tx('s.CodeAgentsPanel.25');
   return (
@@ -183,7 +184,7 @@ function CodeAgentRow({ agent, busy, onAgents, onSaveCodexCommands, onSelectCode
         {agent.id === 'qoder' ? <QoderDiagnostics runtime={agent.runtime} /> : null}
         {agent.id === 'antigravity' ? <AntigravityDiagnostics runtime={agent.runtime} /> : null}
         {agent.id === 'claude' ? <ClaudeModeSelector busy={busy || !agent.enabled} currentMode={agent.runtime?.mode} onSaved={onAgents} save={systemApi.setClaudeMode} /> : null}
-        {agent.id === 'claude' && agent.enabled && isHerdrRuntime(agent.runtime) ? <LocalHerdrDetails runtime={agent.runtime} /> : null}
+        {agent.id === 'claude' && agent.enabled && isHerdrRuntime(agent.runtime) ? <LocalHerdrDetails onChanged={onHerdrInstalled} runtime={agent.runtime} /> : null}
         {agent.id === 'codex' ? (
           <>
             <CodexBackendSelector busy={busy || !agent.enabled} onSelect={onSelectCodexBackend} settings={runnerSettings} />

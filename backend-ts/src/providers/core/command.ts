@@ -1,4 +1,5 @@
 import { isExecutable } from "../../util/fs.ts";
+import { whichOnPath } from "../../util/userBin.ts";
 
 type CommandDetection = {
   installed: boolean;
@@ -16,7 +17,7 @@ export function detectProviderCommand(command: unknown): CommandDetection {
   }
   const executable = firstArgument(configured);
   if (executable === "") return { installed: false, reason: "provider command is empty" };
-  const path = executable.includes("/") ? (isExecutable(executable) ? executable : "") : (Bun.which(executable) ?? "");
+  const path = executable.includes("/") ? (isExecutable(executable) ? executable : "") : (whichOnPath(executable) ?? "");
   return path
     ? { installed: true, path }
     : { installed: false, reason: `provider executable ${JSON.stringify(executable)} was not found` };

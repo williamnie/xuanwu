@@ -9,6 +9,8 @@ import {
 import type { ProviderRegistry } from "../../providers/core/registry.ts";
 import { asProviderId, type ExecutorProvider, type ExecutorProviderId } from "../../providers/types.ts";
 import { HttpError, json } from "../errors.ts";
+import { HerdrInstall } from "../../providers/claude/herdrInstall.ts";
+import { requireUserRequest } from "../userRequest.ts";
 import { parseClaudeMode, switchClaudeMode } from "../../providers/claude/modeSwitch.ts";
 import type { Router } from "../router.ts";
 import { objectBody } from "../pi/piSoulApi.ts";
@@ -19,14 +21,26 @@ type CodeAgentsContext = {
   database: RunnerDatabase;
   providers: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
   providersRegistry: ProviderRegistry;
+  /** 测试用：替换 herdr 安装器。 */
+  herdrInstall?: HerdrInstall;
 };
 
 export function registerCodeAgentsRoutes(router: Router, context: CodeAgentsContext): void {
   router.get("/api/code-agents", () => json(codeAgentsResponse(context)));
-  router.post("/api/code-agents/discover", async () => {
+  const refresh = async () => {
     await context.providersRegistry.refreshConfigured(context.config.providers);
     syncReadyProviders(context);
+  };
+  router.post("/api/code-agents/discover", async () => {
+    await refresh();
     return json(codeAgentsResponse(context));
+  });
+  // herdr 一键安装：后台运行，页面轮询进度；装好后自动重新检测。
+  const herdr = context.herdrInstall ?? new HerdrInstall(refresh);
+  router.get("/api/code-agents/claude/herdr-install", () => json(herdr.status()));
+  router.post("/api/code-agents/claude/herdr-install", (request: Request) => {
+    requireUserRequest(request);
+    try { return json(herdr.start()); } catch (error) { throw new HttpError(409, (error as Error).message); }
   });
   // Claude 运行方式（SDK / herdr 原生终端）：进程内重建实例，立即生效，不需要重启服务。
   router.put("/api/code-agents/claude/mode", async (request: Request) => {

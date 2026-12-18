@@ -84,12 +84,14 @@
   "description": "通过 dws 个人事件长连接接收单聊、@我 和指定群的消息；以用户本人身份读历史、代发。",
   "requires": [
     { "bin": "dws", "check": { "executable": "dws", "args": ["version"] },
-      "install_doc": "https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli" }
+      "install_doc": "https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli",
+      "install": { "script": "https://raw.githubusercontent.com/DingTalk-Real-AI/dingtalk-workspace-cli/main/scripts/install.sh",
+                   "env": { "DWS_NO_SKILLS": "1" } } }
   ],
   "setup": null,
   "auth": {
     "type": "custom",
-    "check": { "executable": "dws", "args": ["auth", "status", "--readonly", "--format", "json"] },
+    "check": { "executable": "bun", "args": ["auth.ts", "check"] },
     "login": { "executable": "dws", "args": ["auth", "login", "--device"] }
   },
   "settings": [
@@ -117,7 +119,8 @@
 | 字段 | 规则 |
 | --- | --- |
 | `id` | `^[a-z0-9][a-z0-9._-]*$`，即 Inbox 的 `source`。宿主按插件 id 填事件的 `source`，**插件不能冒充别的来源** |
-| `requires[]` | 只检测程序在不在（可带检测命令），不替用户安装第三方程序 |
+| `requires[]` | 检测程序在不在（可带检测命令） |
+| `requires[].install` | 可选，`{npm}` 或 `{script, env?}`（只许 https）。页面据此给「安装」按钮：只在用户点了之后跑，托管执行者 403；装到 `~/.local`，不需要 root；装完现场检测能用才算成功。不写就只给 `install_doc` 链接 |
 | `setup` | 可选；安装和升级时在插件目录里跑一次（如 `bun install --frozen-lockfile`），失败则安装失败。只能装插件目录里锁文件声明的依赖 |
 | `auth.check` | 退出码 0 = 已授权。宿主只看退出码和脱敏后的首行输出 |
 | `auth.login` | 交互式登录，输出（链接、设备码）脱敏后展示在页面上。凭据由插件背后的程序自己保管，玄武不读也不存 |

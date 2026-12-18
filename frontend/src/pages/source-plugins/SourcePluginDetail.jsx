@@ -44,7 +44,7 @@ export function SourcePluginDetail({ plugin, tab, onTabChange, overview, setting
 
 export function OverviewTab({
   plugin, checks = null, checksLoading = false, login = null, loginBusy = false, onLogin, onRefreshChecks,
-  upgrades = {}, upgradeBusy = '', onUpgrade,
+  upgrades = {}, upgradeBusy = '', onUpgrade, install = null, installing = false, onInstall,
 }) {
   const health = healthView(plugin);
   const origin = originView(plugin);
@@ -60,7 +60,7 @@ export function OverviewTab({
         <Fact label="MODE" value={String(plugin.mode || '—').toUpperCase()} />
         <Fact label="STATUS" value={health.label} tone={health.tone} />
       </dl>
-      <SourcePluginRequires checks={checks} onUpgrade={onUpgrade} plugin={plugin} upgradeBusy={upgradeBusy} upgrades={upgrades} />
+      <SourcePluginRequires checks={checks} install={install} installing={installing} onInstall={onInstall} onUpgrade={onUpgrade} plugin={plugin} upgradeBusy={upgradeBusy} upgrades={upgrades} />
       <section className="source-plugin-block" aria-label={tx('s.source-plugins.SourcePluginDetail.2')}>
         <h4 className="ds-mono-label">AUTH</h4>
         <div className="source-plugin-row">

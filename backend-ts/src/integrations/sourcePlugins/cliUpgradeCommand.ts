@@ -2,13 +2,14 @@
 import { realpathSync } from "node:fs";
 import type { CliCommandTemplate } from "../../pi/intake/cliConnectorManifest.ts";
 import type { ConnectorRequirementUpdate } from "../../pi/intake/connectorManifestV1.ts";
+import { userLocalDir } from "../../util/userBin.ts";
 import { hostBaseEnv } from "./pluginEnv.ts";
 
 export type CliUpgradeMethod = "npm" | "brew" | "self" | "manual";
 export type CliUpgradePlan = { method: CliUpgradeMethod; command: CliCommandTemplate };
 
 /**
- * npm 全局安装（在 `node_modules/<包名>/` 下）→ `npm install -g <包>@latest`；
+ * npm 全局安装（在 `node_modules/<包名>/` 下）→ `npm install -g <包>@latest`；一键安装的在 `~/.local` 下，升级要带同一个 `--prefix`；
  * Homebrew（在 `Cellar/` 下）→ `brew upgrade <formula>`；其余用程序自带的升级命令；都没有返回 null。
  */
 export function upgradeCommandFor(
@@ -16,7 +17,9 @@ export function upgradeCommandFor(
 ): CliUpgradePlan | null {
   if (realPath.includes(`/node_modules/${update.npm}/`)) {
     const npm = which("npm");
-    if (npm) return { method: "npm", command: { executable: npm, args: ["install", "-g", `${update.npm}@latest`] } };
+    const local = userLocalDir();
+    const prefix = realPath.startsWith(`${local}/lib/node_modules/`) ? ["--prefix", local] : [];
+    if (npm) return { method: "npm", command: { executable: npm, args: ["install", "-g", ...prefix, `${update.npm}@latest`] } };
   }
   if (update.brew && realPath.includes("/Cellar/")) {
     const brew = which("brew");

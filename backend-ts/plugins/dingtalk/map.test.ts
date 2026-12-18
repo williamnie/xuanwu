@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { parseConnectorManifest } from "../../src/pi/intake/connectorManifest.ts";
 import { validateSourceEventLine } from "../../src/pi/inbox/sourceEvent.ts";
 import {
-  cleanDownloadHints, cleanMediaPlaceholders, dwsErrorSummary, extractAttachments, groupInfoArgs, mediaArgs, parseMediaRequest, groupTitleFromInfo, historyArgs, listenSubscriptions, mapEvent, mapHistory, PeerBook, sendArgs, sendReceiptRef, settingList, toIso,
+  cleanDownloadHints, cleanMediaPlaceholders, dwsErrorSummary, dwsSignedOut, extractAttachments, groupInfoArgs, mediaArgs, parseMediaRequest, groupTitleFromInfo, historyArgs, listenSubscriptions, mapEvent, mapHistory, PeerBook, sendArgs, sendReceiptRef, settingList, toIso,
   type EventLine, type HistoryRequest, type MapResult
 } from "./map.ts";
 
@@ -295,3 +295,11 @@ for (const outer of ["quoted_message", "quotedMessage"]) {
     }
   });
 }
+
+test("dws exits 0 when signed out, so the auth check reads the JSON", () => {
+  expect(dwsSignedOut('{"success":true,"authenticated":false,"message":"未登录"}')).toBe(true);
+  expect(dwsSignedOut('{"success":true,"authenticated":true,"refresh_token_valid":true}')).toBe(false);
+  // 密钥读不到是不确定状态，不当成没登录。
+  expect(dwsSignedOut('{"success":true,"authenticated":false,"reason":"dek_missing"}')).toBe(false);
+  expect(dwsSignedOut("not json")).toBe(false);
+});

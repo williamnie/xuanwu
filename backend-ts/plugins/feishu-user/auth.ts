@@ -20,6 +20,11 @@ if (mode !== "check" && mode !== "login") {
   process.exit(2);
 }
 
+if (!Bun.which(LARK)) {
+  console.error("还没装 lark-cli");
+  process.exit(1);
+}
+
 if (mode === "login") {
   if ((await lark(["config", "show"])).code !== 0) {
     console.log("先建一个飞书应用：打开下面的链接按提示完成，完成后这里会自动继续。");

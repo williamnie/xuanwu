@@ -56,6 +56,8 @@
  "b.providers.claude.herdrServer.1": "herdr 服务刚尝试启动失败，稍后自动重试。",
  "b.providers.claude.herdrServer.2": "无法启动 herdr 服务：{value}",
  "b.providers.claude.herdrServer.3": "已尝试启动 herdr 服务，但 10 秒内未就绪。",
+ "b.providers.claude.herdrInstall.1": "herdr 已经装好，或是用其他方式安装的；旧版本请用原来的方式升级",
+ "b.providers.claude.herdrInstall.2": "herdr 装好了，但先找到的是 {path}（{version}），需要 0.9.5 或更新版本",
  "b.providers.claude.modeSwitch.1": "Claude 运行方式必须是 sdk、herdr 或 cli-fallback",
  "b.providers.claude.herdrProvider.1": "herdr 模式请在原生终端添加附件，当前 API 不支持图片输入",
  "b.providers.claude.herdrProvider.2": "此机器未安装 herdr 0.9.5+ 或 Claude 未就绪",

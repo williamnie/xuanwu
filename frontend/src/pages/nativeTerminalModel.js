@@ -25,7 +25,7 @@ export function herdrDiagnostics(runtime) {
  * herdr 不可用时的醒目提示：具体原因 + 处理步骤。后端原因末尾附带的通用安装说明拆掉，
  * 由固定步骤展示，避免同一句话重复两遍。
  */
-export function herdrUnavailableNotice(reason) {
+export function herdrUnavailableNotice(reason, { installable = false } = {}) {
   const text = String(reason || '').trim();
   if (!text) return null;
   const index = text.indexOf(HERDR_HINT_PREFIX);
@@ -33,7 +33,7 @@ export function herdrUnavailableNotice(reason) {
   return {
     cause,
     steps: [
-      tx('s.nativeTerminalModel.14'),
+      installable ? tx('s.nativeTerminalModel.29') : tx('s.nativeTerminalModel.14'),
       tx('s.nativeTerminalModel.15'),
       tx('s.nativeTerminalModel.16'),
     ],

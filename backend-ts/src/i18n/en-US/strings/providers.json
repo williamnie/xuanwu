@@ -56,6 +56,8 @@
  "b.providers.claude.herdrServer.1": "Starting the herdr service just failed; retrying automatically shortly.",
  "b.providers.claude.herdrServer.2": "Can't start the herdr service: {value}",
  "b.providers.claude.herdrServer.3": "Tried to start the herdr service, but it wasn't ready within 10 seconds.",
+ "b.providers.claude.herdrInstall.1": "herdr is already installed, or was installed another way; upgrade old versions the same way you installed them",
+ "b.providers.claude.herdrInstall.2": "herdr was installed, but {path} ({version}) is found first; version 0.9.5 or newer is required",
  "b.providers.claude.modeSwitch.1": "Claude's run mode must be sdk, herdr or cli-fallback",
  "b.providers.claude.herdrProvider.1": "In herdr mode, add attachments in the native terminal; the current API doesn't support image input",
  "b.providers.claude.herdrProvider.2": "This machine doesn't have herdr 0.9.5+ installed, or Claude isn't ready",

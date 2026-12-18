@@ -51,3 +51,56 @@ test('missing CLI shows install instructions before any install call; dev-only s
   expect(buttons()).toContain('装好了，再试一次');
   expect(calls.some(call => call.endsWith('/install'))).toBe(false);
 });
+
+// 一键安装：按固定顺序回放接口结果；轮询间隔 2s，用真实计时器等一轮。
+function installFetch(calls, { finish }) {
+  let installed = false;
+  return async (url, options = {}) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, '');
+    const method = options.method || 'GET';
+    calls.push(`${method} ${path}`);
+    const reply = body => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const plugin = { ...DINGTALK, requires: [{ ...DINGTALK.requires[0], install: 'ready' }], auth: { login: true } };
+    if (path === '/api/source-plugins') return reply({ plugins: [plugin] });
+    if (path.endsWith('/checks')) return reply({ requires_missing: installed ? [] : ['dws'], auth: { status: 'unauthorized' }, updates: [] });
+    if (path.includes('/cli-install') && method === 'POST') return reply({ install: { bin: 'dws', state: 'running', output: '$ curl install.sh | sh' } });
+    if (path.includes('/cli-install')) { installed = finish === 'succeeded'; return reply({ install: { bin: 'dws', state: finish, output: `${finish} output` } }); }
+    if (path.endsWith('/install')) return reply({ ...plugin, installed: true });
+    if (path.endsWith('/login')) return reply({ login: { state: 'running', output: 'scan this code' } });
+    return reply({});
+  };
+}
+
+async function openAndInstall(finish) {
+  const calls = [];
+  globalThis.fetch = installFetch(calls, { finish });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root.render(<OnboardingMessagesStep done={false} onDone={() => {}} onSkip={() => {}} />));
+  const click = label => act(async () => [...host.querySelectorAll('button')].find(button => button.textContent.trim() === label).click());
+  await click('钉钉');
+  expect(host.textContent).toContain('我可以直接帮你装上');
+  expect(calls.some(call => call.startsWith('POST'))).toBe(false);
+  await click('帮我装上');
+  expect(calls).toContain('POST /api/source-plugins/dingtalk/cli-install');
+  expect(host.textContent).toContain('$ curl install.sh | sh');
+  expect([...host.querySelectorAll('button')].find(button => button.textContent.trim() === '帮我装上').disabled).toBe(true);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 2100)); });
+  return calls;
+}
+
+test('one click installs the missing CLI and continues straight to sign-in', async () => {
+  const calls = await openAndInstall('succeeded');
+  expect(calls).toContain('POST /api/source-plugins/dingtalk/install');
+  expect(calls).toContain('POST /api/source-plugins/dingtalk/login');
+  expect(host.textContent).toContain('scan this code');
+});
+
+test('a failed install shows the output and can be retried', async () => {
+  const calls = await openAndInstall('failed');
+  expect(host.textContent).toContain('failed output');
+  expect(host.querySelector('[role="alert"]').textContent).toContain('没装上');
+  expect([...host.querySelectorAll('button')].find(button => button.textContent.trim() === '帮我装上').disabled).toBe(false);
+  expect(calls).not.toContain('POST /api/source-plugins/dingtalk/install');
+});

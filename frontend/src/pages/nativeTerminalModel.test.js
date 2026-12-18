@@ -42,6 +42,8 @@ test('unavailable herdr shows the specific cause once, followed by fixed steps',
   const notice = herdrUnavailableNotice('未检测到 herdr，请将其加入玄武服务的 PATH。 herdr 原生终端模式需要在执行节点安装 herdr 0.9.5+（https://herdr.dev/docs/install/）');
   assert.equal(notice.cause, '未检测到 herdr，请将其加入玄武服务的 PATH。');
   assert.equal(notice.steps.length, 3);
+  assert.match(notice.steps[0], /安装 herdr 0\.9\.5/);
+  assert.match(herdrUnavailableNotice('未检测到 herdr', { installable: true }).steps[0], /点下面的「安装 herdr」/);
   assert.equal(herdrUnavailableNotice(''), null);
 });
 

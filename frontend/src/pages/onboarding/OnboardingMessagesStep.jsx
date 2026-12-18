@@ -3,6 +3,7 @@ import { sourcePluginsApi } from '../../api/sourcePlugins.js';
 import { selfIdValue, settingsDraft, settingsPayload } from '../source-plugins/sourcePluginsModel.js';
 import { Actions, ErrorLine, MeSay, PiCard, PiSay, Working } from './onboardingParts.jsx';
 import { pluginStage, selfSetting } from './onboardingModel.js';
+import { useToolInstall } from '../useToolInstall.js';
 import { tx, txParts } from '../../i18n/tx.js';
 
 const LOGIN_POLL_MS = 2000;
@@ -46,7 +47,10 @@ export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
       }
       if (checks?.requires_missing?.length) {
         const requires = current.requires || plugin.requires || [];
-        setMissing(checks.requires_missing.map(bin => ({ bin, doc: requires.find(item => item.bin === bin)?.install_doc || '' })));
+        setMissing(checks.requires_missing.map(bin => {
+          const item = requires.find(entry => entry.bin === bin);
+          return { bin, doc: item?.install_doc || '', install: item?.install || '' };
+        }));
         setChosen(current);
         setPhase('missing');
         return;
@@ -66,6 +70,14 @@ export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
       setError(err.message || tx('s.onboarding.OnboardingMessagesStep.2'));
     }
   }, [findSelf]);
+
+  // 缺的小工具能一键装就直接装；装好后接着往下走（登录、启用、认本人）。
+  const { install, installing, installError, run: installTool, setInstall } = useToolInstall({
+    start: async bin => (await sourcePluginsApi.cliInstall(chosen.id, bin))?.install,
+    read: async bin => (await sourcePluginsApi.cliInstallStatus(chosen.id, bin))?.install,
+    onInstalled: () => { setInstall(null); void advance(chosen); },
+  });
+  const installable = missing.find(item => item.install === 'ready');
 
   // 登录进行中每 2s 看一次进度；结束后接着往下走（启用、认本人）。
   useEffect(() => {
@@ -114,14 +126,22 @@ export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
       {['install', 'check', 'enable'].includes(phase) ? <PiSay><Working>{{ install: tx('s.onboarding.OnboardingMessagesStep.10'), check: tx('s.onboarding.OnboardingMessagesStep.11'), enable: tx('s.onboarding.OnboardingMessagesStep.12') }[phase]}</Working></PiSay> : null}
       {phase === 'missing' ? (
         <PiSay>
-          <p className="onboarding-say">{tx('onboarding.messages.missingTools', { source: chosen?.name || '', tools: missing.map(item => item.bin).join(tx('s.onboarding.OnboardingMessagesStep.15')) })}</p>
+          <p className="onboarding-say">{tx(installable ? 'onboarding.messages.installTools' : 'onboarding.messages.missingTools', { source: chosen?.name || '', tools: missing.map(item => item.bin).join(tx('s.onboarding.OnboardingMessagesStep.15')) })}</p>
           <ul className="onboarding-lines plain">
             {missing.map(item => (
-              <li key={item.bin}><span><strong>{item.bin}</strong>{item.doc ? <> · <a className="onboarding-link" href={item.doc} rel="noreferrer" target="_blank">{tx('s.onboarding.OnboardingMessagesStep.17')}</a></> : null}</span></li>
+              <li key={item.bin}><span><strong>{item.bin}</strong>{item.doc ? <> · <a className="onboarding-link" href={item.doc} rel="noreferrer" target="_blank">{tx('s.onboarding.OnboardingMessagesStep.17')}</a></> : null}{item.install === 'needs_npm' ? <> · {tx('onboarding.messages.needsNode')} <a className="onboarding-link" href="https://nodejs.org/" rel="noreferrer" target="_blank">nodejs.org</a></> : null}</span></li>
             ))}
           </ul>
+          {install ? (
+            <PiCard label={`INSTALL · ${String(install.state).toUpperCase()}`}>
+              <pre className="onboarding-terminal">{install.output}</pre>
+            </PiCard>
+          ) : null}
+          {installing ? <Working>{tx('onboarding.messages.installing')}</Working> : null}
+          <ErrorLine error={installError || (install?.state === 'failed' ? tx('onboarding.messages.installFailed') : '')} />
           <Actions>
-            <button className="btn btn-primary" onClick={() => advance(chosen)} type="button">{tx('s.onboarding.OnboardingMessagesStep.18')}</button>
+            {installable ? <button className="btn btn-primary" disabled={installing} onClick={() => installTool(installable.bin)} type="button">{tx('onboarding.messages.installNow')}</button> : null}
+            <button className={`btn ${installable ? 'btn-secondary' : 'btn-primary'}`} disabled={installing} onClick={() => { setInstall(null); void advance(chosen); }} type="button">{tx('s.onboarding.OnboardingMessagesStep.18')}</button>
             <button className="btn btn-secondary" onClick={onSkip} type="button">{tx('s.onboarding.OnboardingMessagesStep.7')}</button>
           </Actions>
         </PiSay>

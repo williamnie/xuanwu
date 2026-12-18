@@ -44,6 +44,26 @@
   text-decoration: underline;
 }
 
+.native-terminal-install {
+  align-self: flex-start;
+}
+
+.native-terminal-output {
+  background: var(--terminal-bg);
+  border: 1px solid var(--terminal-border);
+  border-radius: var(--radius-md);
+  color: var(--terminal-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: var(--space-3);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .code-agent-diagnostics dd.native-terminal-warn {
   color: var(--warning);
 }

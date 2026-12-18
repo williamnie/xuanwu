@@ -17,9 +17,11 @@ export type ConnectorSetting = {
 /**
  * 依赖程序的新版本检测与升级（2026-11-29）：`npm` 为 npm 包名（最新版本以 npm registry 的 latest 为准）；
  * 升级方式按程序实际安装位置选：npm 全局 → `npm install -g`，Homebrew → `brew upgrade <brew>`，其余用 `self`（程序自带升级命令）。
+ * `install` 为一键安装方式（2026-12-17）：`npm` 装 npm 包到 `~/.local`；`script` 为官方安装脚本的 https 地址，`env` 为传给脚本的变量。
  */
+export type ConnectorRequirementInstall = { npm: string } | { script: string; env?: Record<string, string> };
 export type ConnectorRequirementUpdate = { npm: string; brew?: string; self?: CliCommandTemplate };
-export type ConnectorRequirement = { bin: string; check?: CliCommandTemplate; install_doc?: string; update?: ConnectorRequirementUpdate };
+export type ConnectorRequirement = { bin: string; check?: CliCommandTemplate; install_doc?: string; install?: ConnectorRequirementInstall; update?: ConnectorRequirementUpdate };
 export type ConnectorSetup = { command: CliCommandTemplate; timeout_ms?: number };
 export type ConnectorAuthV1 = CliConnectorAuth & { check?: CliCommandTemplate; login?: CliCommandTemplate };
 export type ConnectorManifestV1 = {
@@ -83,12 +85,27 @@ function validateRequires(issues: Issues, value: unknown): void {
     }
     if (item.check !== undefined) validateTemplate(issues, item.check, `${path}.check`, NO_INPUT);
     optionalString(issues, item.install_doc, `${path}.install_doc`);
+    validateRequirementInstall(issues, item.install, `${path}.install`);
     validateRequirementUpdate(issues, item.update, `${path}.update`);
   });
 }
 
 const NPM_PACKAGE_RE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const BREW_FORMULA_RE = /^[a-z0-9][a-z0-9@._+-]*(\/[a-z0-9][a-z0-9@._+-]*){0,2}$/;
+
+const INSTALL_ENV_RE = /^[A-Z][A-Z0-9_]*$/;
+
+function validateRequirementInstall(issues: Issues, value: unknown, path: string): void {
+  if (value === undefined) return;
+  if (!isRecord(value)) return addIssue(issues, path, "must be an object");
+  if ((value.npm === undefined) === (value.script === undefined)) return addIssue(issues, path, "must declare exactly one of npm or script");
+  if (value.npm !== undefined && (typeof value.npm !== "string" || !NPM_PACKAGE_RE.test(value.npm))) addIssue(issues, `${path}.npm`, "must be an npm package name");
+  if (value.script !== undefined && (typeof value.script !== "string" || !/^https:\/\/[^\s]+$/.test(value.script))) addIssue(issues, `${path}.script`, "must be an https URL");
+  if (value.env === undefined) return;
+  const valid = isRecord(value.env) && value.script !== undefined
+    && Object.entries(value.env).every(([key, item]) => INSTALL_ENV_RE.test(key) && !RESERVED_ENV.has(key) && typeof item === "string");
+  if (!valid) addIssue(issues, `${path}.env`, "must map variable names to strings and requires script");
+}
 
 function validateRequirementUpdate(issues: Issues, value: unknown, path: string): void {
   if (value === undefined) return;

@@ -32,6 +32,7 @@ import { createBoundedEventStream } from "../boundedEventStream.ts";
 import { HttpError, isSqliteContention, json, jsonError, parseJsonBody } from "../errors.ts";
 import { requestPeerAddress } from "../peerAddress.ts";
 import type { Router } from "../router.ts";
+import { requireUserRequest } from "../userRequest.ts";
 import { cleanString, isRecord } from "../../util/values.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { bt } from "../../i18n/text.ts";
@@ -109,6 +110,25 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
       if (message.includes("unknown method")) return jsonError(409, bt("b.http.nodes.nodesApi.3"));
       return jsonError(409, redactSensitiveText(message).slice(0, 300));
     }
+  });
+  // 节点上的 herdr 一键安装与进度；安装在节点本机后台运行。
+  const herdrInstall = async (request: Request, method: string) => {
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
+    const node = listRemoteNodes(context.database).find((item) => item.id === id && !item.revoked_at);
+    if (!node) return jsonError(404, "node not found");
+    if (!context.hub.isOnline(id)) return jsonError(409, bt("b.http.nodes.nodesApi.4"));
+    try {
+      return json(await context.hub.request(id, method, {}, 15_000));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes("unknown method")) return jsonError(409, bt("b.http.nodes.nodesApi.5"));
+      return jsonError(409, redactSensitiveText(message).slice(0, 300));
+    }
+  };
+  router.get("/api/nodes/:id/providers/claude/herdr-install", (request) => herdrInstall(request, "provider.herdr_install_status"));
+  router.post("/api/nodes/:id/providers/claude/herdr-install", (request) => {
+    requireUserRequest(request);
+    return herdrInstall(request, "provider.herdr_install");
   });
   router.delete("/api/nodes/:id", (request) => {
     const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");

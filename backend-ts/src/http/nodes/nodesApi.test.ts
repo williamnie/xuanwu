@@ -284,6 +284,35 @@ describe("nodes API", () => {
     expect((await adminFetch(baseUrl, "/api/nodes")).json()).resolves.toEqual({ nodes: [] });
   });
 
+  test("herdr install is relayed to the node; offline, outdated and managed callers are refused", async () => {
+    const { baseUrl, database, hub } = await startHub();
+    const path = (id: string) => `/api/nodes/${id}/providers/claude/herdr-install`;
+    const connect = async (name: string, handlers = {}) => {
+      const { node, token } = createRemoteNode(database, { name });
+      const agent = new NodeAgent({ allowedRoots: [], handlers, hubUrl: baseUrl, log: () => {}, token });
+      const running = agent.run().catch(error => error);
+      cleanups.push(async () => { agent.stop(); await running; });
+      await waitFor(() => hub.isOnline(node.id));
+      return node.id;
+    };
+    const starts: string[] = [];
+    const view = { needed: true, install: { bin: "herdr", state: "running" } };
+    const current = await connect("new", {
+      "provider.herdr_install": async () => { starts.push("start"); return view; },
+      "provider.herdr_install_status": async () => view
+    });
+    expect((await adminFetch(baseUrl, path(current), { method: "POST", headers: { "x-xuanwu-managed-execution": "1" } })).status).toBe(403);
+    expect(starts).toEqual([]);
+    expect(await (await adminFetch(baseUrl, path(current), { method: "POST" })).json()).toEqual(view);
+    expect(await (await adminFetch(baseUrl, path(current))).json()).toEqual(view);
+    expect(starts).toEqual(["start"]);
+
+    expect((await adminFetch(baseUrl, path(await connect("old")), { method: "POST" })).status).toBe(409);
+    const offline = createRemoteNode(database, { name: "offline" }).node.id;
+    expect((await adminFetch(baseUrl, path(offline), { method: "POST" })).status).toBe(409);
+    expect((await adminFetch(baseUrl, path("missing"))).status).toBe(404);
+  });
+
   test("rejects unknown node tokens on every agent channel", async () => {
     const { baseUrl } = await startHub();
     const headers = { authorization: "Bearer xwn_unknown", "content-type": "application/json" };

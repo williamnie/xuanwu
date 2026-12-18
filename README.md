@@ -105,8 +105,8 @@ flowchart LR
 | Feishu / Telegram | Pick one primary chat for proactive messages, reminders, and briefs. Text approvals need a one-time binding from you in a direct chat. |
 | Xuanwu Skill in Codex / Claude Code | Create, start, and check tasks from the coding agent you already use. |
 
-Message sources currently supported: DingTalk (via `dws`) and Feishu (via `lark-cli`). Onboarding
-links to both.
+Message sources currently supported: DingTalk and Feishu. Each uses its own command-line tool,
+`dws` or `lark-cli`, which onboarding can install for you; see [Third-party software](#third-party-software).
 
 ## What it may do on its own
 
@@ -167,6 +167,38 @@ repository, a local directory, or be written in place, with project and instance
 a device or an outside service, send Xuanwu its CLI documentation: it drafts a skill, you approve it
 once, and from then on a sentence or a schedule can call it. See the [skills guide](docs/skills.md).
 
+## Third-party software
+
+Xuanwu receives messages and runs coding work by calling other command-line tools. **The installer
+installs only Xuanwu itself, none of the tools below.** Add the ones the features you use need.
+`dws`, `lark-cli`, and herdr install with one click inside Xuanwu; the rest you install yourself:
+
+| Software | When you need it | Install | Sign in |
+| --- | --- | --- | --- |
+| [`dws`](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli) (DingTalk CLI) | Receiving DingTalk messages and replying as you | `npm install -g dingtalk-workspace-cli` | Authorize from inside Xuanwu; your DingTalk organization's admin must allow access |
+| [`lark-cli`](https://github.com/larksuite/cli) (Feishu CLI) | Receiving Feishu messages and replying as you; not needed if you only use the Feishu bot as a contact channel | `npx @larksuite/cli@latest install` | Authorize from inside Xuanwu, which walks you through creating a Feishu app |
+| [Codex CLI](https://developers.openai.com/codex/cli/) | Running tasks with Codex (the default) | `npm install -g @openai/codex` | `codex login` |
+| [Claude Code CLI](https://code.claude.com/docs/en/setup) | Required for herdr mode. The default SDK mode bundles its own executable; the CLI is handy for signing in with a subscription | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude auth login` |
+| [herdr](https://herdr.dev/docs/install/) 0.9.5 or newer | Only when you switch Claude to [native terminal mode](#claude-native-terminal-herdr-preview) | `curl -fsSL https://herdr.dev/install.sh \| sh` | None |
+| [Pi CLI](https://github.com/earendil-works/pi) | Only for running coding tasks with Pi; the Pi behind the Xuanwu assistant is built in | `npm install -g @earendil-works/pi-coding-agent` | Inside `pi` |
+| Node.js / npm | The tools above installed with `npm` / `npx`, and Qoder (bundled, but runs on Node.js) | [nodejs.org](https://nodejs.org/) | None |
+| Git | Project tasks and checking changes | Your system package manager | None |
+
+- **One-click install.** If `dws` or `lark-cli` is missing, install it from onboarding or Settings →
+  Source plugins. For herdr, switch Claude to herdr mode in Settings → AI connections and click
+  **Install herdr**; this works for remote nodes too. Everything goes into `~/.local` with no admin
+  rights, from each tool's official install script or npm package. `lark-cli` needs Node.js first.
+- **Install them on the machine that does the work.** The messaging CLIs go on the Xuanwu host.
+  Codex, Claude, Pi, and herdr go wherever tasks run, which is the node if you use
+  [remote nodes](#remote-nodes-preview).
+- **Tools you install yourself are best installed before Xuanwu.** The background services use the
+  `PATH` of the terminal you installed Xuanwu from, plus `~/.local/bin`. Xuanwu will not find a tool
+  you add later in any other new directory:
+  rerun the Xuanwu install command from a terminal where the tool works. Your data is kept.
+- **The DingTalk and Feishu sources, herdr mode, and one-click install are not in the latest
+  release, v0.2.15.** For now
+  they need [running from source](#run-from-source).
+
 ## Install Xuanwu and its Skill
 
 Xuanwu ships with an issue-management Skill. Once installed, Codex or Claude Code can register
@@ -223,8 +255,9 @@ You can then speak normally: `I put 10 issues in Xuanwu. Start those ten now and
 
 Optional: the [Codex CLI](https://developers.openai.com/codex/cli/) (signed in). With it, the assistant
 reuses your ChatGPT login and you can run Codex sessions; without it, sign in with a ChatGPT / Claude
-subscription or an API key during onboarding. Node.js is only needed for the optional Qoder agent.
-The DingTalk and Feishu sources need their own CLIs (`dws`, `lark-cli`); onboarding links to them.
+subscription or an API key during onboarding. DingTalk, Feishu, the Claude native terminal, and some
+other features need more tools, which the installer does not install; see
+[Third-party software](#third-party-software).
 
 The installer downloads the matching release artifact, verifies its SHA-256 checksum, installs the
 Xuanwu Skill for Codex by default, and registers the Web Gateway, Runner Core, and Agentic Worker as
@@ -291,7 +324,8 @@ See [release, upgrade, and rollback](docs/runbooks/release-upgrade-rollback.md) 
 
 ## Run from source
 
-Prerequisites: [Bun](https://bun.sh/), Node.js/npm, Git, and an authenticated Codex CLI.
+Prerequisites: [Bun](https://bun.sh/), Node.js/npm, Git, and an authenticated Codex CLI. DingTalk,
+Feishu, and herdr also need their [third-party software](#third-party-software).
 
 ```bash
 git clone https://github.com/williamnie/xuanwu.git
@@ -406,6 +440,6 @@ Redistributions must retain the required license and attribution notices, includ
 ## Claude native terminal (herdr, preview)
 
 Switch Claude to "herdr native terminal" in Settings → AI connections (per hub and per node,
-applied immediately) to run interactive Claude in a herdr terminal. Install herdr and the
-Claude CLI on the execution node; Xuanwu starts and supervises its own herdr session (`xuanwu`).
-The SDK remains the default. See [setup and limitations](docs/claude-herdr.md).
+applied immediately) to run interactive Claude in a herdr terminal. Install herdr 0.9.5 or
+newer and the Claude CLI on the execution node ([commands](#third-party-software)); Xuanwu starts
+and supervises its own herdr session (`xuanwu`). The SDK remains the default. See [setup and limitations](docs/claude-herdr.md).

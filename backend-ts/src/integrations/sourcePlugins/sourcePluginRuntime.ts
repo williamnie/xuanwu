@@ -21,6 +21,8 @@ import { PluginLoginSessions, visibleLoginOutput, type PluginLoginView } from ".
 import { AUTH_CHECK_TIMEOUT_MS } from "./pluginSupervisor.ts";
 import { CliUpdateChecker, cliTargets, type CliUpdateCheckerOptions, type CliUpdateStatus } from "./pluginCliUpdates.ts";
 import { sendCliUpdateNotice } from "./cliUpdateNotice.ts";
+import { checkInstalledCli, cliInstallPlan } from "./pluginCliInstall.ts";
+import { ToolInstaller, type ToolInstallView } from "../toolInstall/toolInstaller.ts";
 import { bt } from "../../i18n/text.ts";
 
 export const SOURCE_PLUGIN_ALERT_TYPE = "source_plugin_failed";
@@ -40,6 +42,7 @@ export type SourcePluginRuntimeOptions = {
   login?: PluginLoginSessions;
   /** 依赖程序新版本检测的覆盖项（测试用）；intervalMs: 0 = 不定期检测。 */
   cliUpdates?: Partial<CliUpdateCheckerOptions>;
+  cliInstalls?: ToolInstaller;
 };
 
 /** 设置页"概览"用的现场检测：依赖与授权（TD-5 4.2）。 */
@@ -60,6 +63,7 @@ export class SourcePluginRuntime {
   private dispatching: Promise<SourcePluginDispatchResult> | null = null;
   readonly login: PluginLoginSessions;
   readonly cliUpdates: CliUpdateChecker;
+  readonly cliInstalls: ToolInstaller;
 
   constructor(private readonly options: SourcePluginRuntimeOptions) {
     const roots = options.roots ?? defaultRoots(options.stateDir);
@@ -68,6 +72,7 @@ export class SourcePluginRuntime {
     this.host = options.host ?? new LocalPluginHost();
     this.log = options.log ?? ((event) => console.info(JSON.stringify(event)));
     this.login = options.login ?? new PluginLoginSessions();
+    this.cliInstalls = options.cliInstalls ?? new ToolInstaller();
     this.cliUpdates = new CliUpdateChecker({
       targets: () => cliTargets(this.registry.list().map((record) => ({ id: record.id, enabled: record.enabled, plugin: this.registry.plugin(record) }))),
       notify: (status, names) => sendCliUpdateNotice(options.db, status, names),
@@ -151,6 +156,26 @@ export class SourcePluginRuntime {
       requires_missing: requiresMissing,
       auth: { status: result.status === 0 ? "authorized" : "unauthorized", detail: visibleLoginOutput(firstLine).slice(0, 300) }
     };
+  }
+
+  /** 一键安装缺少的依赖程序（后台运行）；插件不必先安装。清单没声明安装方式时返回 null。 */
+  startCliInstall(id: string, bin: string, actor: string): ToolInstallView | null {
+    const plugin = this.catalog.get(this.registry.get(id)?.plugin_id ?? id);
+    const requirement = plugin?.manifest.requires?.find((item) => item.bin === bin);
+    const plan = requirement ? cliInstallPlan(requirement) : null;
+    if (!plugin || !requirement || !plan) return null;
+    if (this.cliInstalls.get(bin)?.state !== "running") this.registry.recordCliUpdate(id, "cli_install_started", { bin, method: plan.method, actor });
+    return this.cliInstalls.start({
+      bin, plan,
+      verify: () => checkInstalledCli(plugin, requirement),
+      // 因缺程序而停下的来源重新启动。
+      onInstalled: async () => {
+        for (const record of this.registry.list()) {
+          if (record.enabled && this.registry.plugin(record)?.manifest.requires?.some((item) => item.bin === bin)) await this.restart(record.id, "system");
+        }
+      },
+      onFinished: (view) => this.registry.recordCliUpdate(id, view.state === "succeeded" ? "cli_installed" : "cli_install_failed", { bin, method: view.method, version: view.version, actor })
+    });
   }
 
   /** 发起 auth.login；输出脱敏后给页面。 */

@@ -24,6 +24,13 @@ export const nodesApi = {
     body: JSON.stringify({ mode }),
   }),
 
+  herdrInstall: (id) => request(`/api/nodes/${encodeURIComponent(id)}/providers/claude/herdr-install`),
+
+  startHerdrInstall: (id) => request(`/api/nodes/${encodeURIComponent(id)}/providers/claude/herdr-install`, {
+    method: 'POST',
+    body: '{}',
+  }),
+
   revokeNode: (id) => request(`/api/nodes/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   }),

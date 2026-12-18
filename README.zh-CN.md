@@ -93,7 +93,7 @@ flowchart LR
 | 飞书 / Telegram | 选一个主联系会话接收主动消息、提醒和早晚报；文本审批需要本人在单聊里绑定一次。 |
 | Codex / Claude Code 里的 Xuanwu Skill | 在你正在用的 Coding Agent 里直接建任务、启动、查看状态。 |
 
-消息来源目前支持钉钉（`dws`）和飞书（`lark-cli`），上手引导会给出安装链接。
+消息来源目前支持钉钉和飞书，分别要用命令行工具 `dws`、`lark-cli`，上手时可以一键装上，见[第三方软件](#第三方软件)。
 
 ## 放权与边界
 
@@ -131,6 +131,31 @@ GitHub 仓库、Release 资产、二进制、CLI、Skill、环境变量、服务
 在「设置 → 高级 → 技能」管理玄武自己的技能库，也可以直接在对话中要求安装、使用、更新、回滚或卸载技能。
 支持 Git 仓库、本地目录和直接编写，提供项目级与实例级作用域。想接入一个设备或外部服务，把它的 CLI
 说明发给玄武，它会起草成技能；你采纳一次即授权，以后一句话或定时就能调用。详见[技能库使用说明](docs/skills.md)。
+
+## 第三方软件
+
+玄武靠调用别的命令行工具来收消息、跑编码任务。**安装器只装玄武自己，不会装下面这些**，
+用到哪项功能再装对应的工具。`dws`、`lark-cli` 和 herdr 可以在玄武页面里一键安装，其余要自己装：
+
+| 软件 | 什么时候需要 | 安装 | 登录 |
+| --- | --- | --- | --- |
+| [`dws`](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli)（钉钉 CLI） | 接收钉钉消息、以你本人身份回复 | `npm install -g dingtalk-workspace-cli` | 在玄武里点「授权」；需要企业管理员开通授权 |
+| [`lark-cli`](https://github.com/larksuite/cli)（飞书 CLI） | 接收飞书消息、以你本人身份回复；只用飞书机器人当联系渠道时不需要 | `npx @larksuite/cli@latest install` | 在玄武里点「授权」，会引导你建飞书应用 |
+| [Codex CLI](https://developers.openai.com/codex/cli/) | 用 Codex 执行任务（默认） | `npm install -g @openai/codex` | `codex login` |
+| [Claude Code CLI](https://code.claude.com/docs/en/setup) | herdr 模式必需；默认 SDK 模式已自带运行程序，装了 CLI 便于登录订阅账号 | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude auth login` |
+| [herdr](https://herdr.dev/docs/install/) 0.9.5 或更新 | 只有把 Claude 切到[原生终端模式](#claude-原生终端herdrpreview)时需要 | `curl -fsSL https://herdr.dev/install.sh \| sh` | 无需登录 |
+| [Pi CLI](https://github.com/earendil-works/pi) | 只有用 Pi 执行编码任务时需要；玄武助手自己用的 Pi 已内置 | `npm install -g @earendil-works/pi-coding-agent` | 在 `pi` 里登录 |
+| Node.js / npm | 上面用 `npm` / `npx` 安装的工具；Qoder（程序已自带，但要用 Node.js 运行） | [nodejs.org](https://nodejs.org/) | 无 |
+| Git | 项目任务、改动核验 | 系统包管理器 | 无 |
+
+- **一键安装。** `dws`、`lark-cli` 缺了，在上手引导或 设置 → 来源插件 里点一下就装；herdr 在
+  设置 → AI 连接 把 Claude 切到 herdr 模式后点「安装 herdr」，远程节点也可以。都装到 `~/.local`，
+  不需要管理员权限，来源是各工具的官方安装脚本或 npm 包。`lark-cli` 要求电脑上已有 Node.js。
+- **装在执行任务的那台机器上。** 消息 CLI 装在玄武所在的机器；Codex、Claude、Pi、herdr 装在实际跑任务的
+  机器，用了[远程节点](#远程节点测试版)就是那个节点。
+- **自己装的工具，最好在装玄武之前装好。** 后台服务使用安装玄武那一刻终端里的 `PATH`，外加 `~/.local/bin`。之后才装、
+  并且装在其他新目录里的工具，玄武会找不到：在能运行该工具的终端里重新运行一次玄武的安装命令即可，数据不受影响。
+- **钉钉、飞书消息来源、herdr 模式和一键安装都不在最新 Release v0.2.15 里**，目前要[从源码运行](#从源码运行)。
 
 ## 安装玄武和 Xuanwu Skill
 
@@ -195,8 +220,8 @@ export XUANWU_AGENT_SKILL_TARGET=claude  # 或 all、none；默认 codex
   `sudo loginctl enable-linger $USER`。
 
 可选：已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)。装了的话，玄武助手直接复用你的 ChatGPT
-登录，也能跑 Codex 会话；没装也行，上手时用 ChatGPT / Claude 订阅账号或 API Key 登录。Node.js 只有可选的
-Qoder 代码 agent 需要。钉钉、飞书消息来源各自需要官方命令行工具（`dws`、`lark-cli`），上手时会给出安装链接。
+登录，也能跑 Codex 会话；没装也行，上手时用 ChatGPT / Claude 订阅账号或 API Key 登录。
+钉钉、飞书、Claude 原生终端等功能还需要别的工具，安装器不会代装，见[第三方软件](#第三方软件)。
 
 安装器会下载匹配平台的产物、校验 SHA-256 checksum、默认安装 Codex 的 Xuanwu Skill，并注册
 Web Gateway、Runner Core 和 Agentic Worker 用户服务。仓库公开后的 Release 还会发布 GitHub
@@ -261,6 +286,7 @@ cat "$HOME/Library/Application Support/xuanwu-bun-live/state/auth_token"
 ## 从源码运行
 
 前置条件：[Bun](https://bun.sh/)、Node.js/npm、Git，以及已登录的 Codex CLI。
+要接钉钉、飞书或使用 herdr，另外装好对应的[第三方软件](#第三方软件)。
 
 ```bash
 git clone https://github.com/williamnie/xuanwu.git
@@ -359,5 +385,5 @@ Fixture 通过不代表真实 Provider 账号、外部 Connector、浏览器会�
 ## Claude 原生终端（herdr，preview）
 
 在 设置 → AI 连接 中把 Claude 切换为「herdr 原生终端」（中心与各节点分别切换，立即生效），即可在 herdr 终端运行交互式 Claude。
-执行节点需已安装 herdr 与 Claude CLI；herdr 服务由玄武自动启动并维护专用会话 `xuanwu`。
+执行节点需已安装 herdr 0.9.5 或更新版本与 Claude CLI（[安装命令](#第三方软件)）；herdr 服务由玄武自动启动并维护专用会话 `xuanwu`。
 默认 SDK 模式不变。详见 [安装配置及限制](docs/claude-herdr.md)。
