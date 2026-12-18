@@ -697,6 +697,7 @@
  "b.pi.onboarding.onboardingSay.8": "还没接上模型，Pi 暂时没法回答",
  "b.pi.onboarding.onboardingSay.9": "好的。",
  "b.pi.onboarding.onboardingSay.10": "上手对话 · 你说\"{value}\"",
+ "b.pi.onboarding.onboardingSay.11": "tools = 装好要用的工具（钉钉 dws、飞书 lark-cli、Claude 终端 herdr）",
  "b.pi.onboarding.onboardingErrors.1": "模型输出不是 JSON",
  "b.pi.onboarding.onboardingErrors.2": "模型输出不是 JSON 对象",
  "b.pi.issues.completionReply.1": "告诉对方 #{id} 已经做完",

@@ -20,6 +20,7 @@ import { registerInboxAttachmentRoutes } from "../pi/inboxAttachmentsApi.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { SourcePluginRecord } from "../../db/repositories/sourcePlugins.ts";
 import { type CatalogPlugin, isListedPlugin } from "../../integrations/sourcePlugins/pluginCatalog.ts";
+import { defaultWhich } from "../../integrations/sourcePlugins/cliUpgradeCommand.ts";
 import { cliInstallSupport } from "../../integrations/sourcePlugins/pluginCliInstall.ts";
 import { SourcePluginError } from "../../integrations/sourcePlugins/pluginRegistry.ts";
 import { registerCliUpgradeRoutes } from "./sourcePluginCliUpgradeApi.ts";
@@ -126,7 +127,7 @@ export function pluginView(
     catch_up: manifest?.source.catch_up ?? "none",
     default_tier: manifest?.source.default_tier ?? {},
     requires: (manifest?.requires ?? []).map((item) => ({
-      bin: item.bin, install_doc: item.install_doc ?? "", install: cliInstallSupport(item),
+      bin: item.bin, install_doc: item.install_doc ?? "", install: cliInstallSupport(item), installed: defaultWhich(item.bin) !== null,
       update: record && item.update ? runtime.cliUpdates.status(item.bin) ?? null : null
     })),
     auth: { check: Boolean(manifest?.auth?.check), login: Boolean(manifest?.auth?.login) },

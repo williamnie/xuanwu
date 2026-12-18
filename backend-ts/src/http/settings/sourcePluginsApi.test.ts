@@ -245,7 +245,7 @@ test("cli install: works before the plugin is installed, only runs declared prog
     };
     const path = "/api/source-plugins/toolneeded/cli-install";
     const listed = (await call("GET", "/api/source-plugins")).body.plugins.find((item: any) => item.id === "toolneeded");
-    expect(listed).toMatchObject({ installed: false, requires: [{ bin: "bun", install: "ready" }] });
+    expect(listed).toMatchObject({ installed: false, requires: [{ bin: "bun", install: "ready", installed: true }] });
     expect((await call("POST", path, { bin: "curl" })).status).toBe(400);
     expect((await call("POST", path, { bin: "bun" }, { "x-xuanwu-managed-execution": "1" })).status).toBe(403);
     expect(commands).toEqual([]);

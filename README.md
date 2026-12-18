@@ -169,9 +169,9 @@ once, and from then on a sentence or a schedule can call it. See the [skills gui
 
 ## Third-party software
 
-Xuanwu receives messages and runs coding work by calling other command-line tools. **The installer
-installs only Xuanwu itself, none of the tools below.** Add the ones the features you use need.
-`dws`, `lark-cli`, and herdr install with one click inside Xuanwu; the rest you install yourself:
+Xuanwu receives messages and runs coding work by calling other command-line tools. **By default
+the installer installs only Xuanwu itself.** Add the tools the features you use need. `dws`,
+`lark-cli`, and herdr have a one-click install; the rest you install yourself:
 
 | Software | When you need it | Install | Sign in |
 | --- | --- | --- | --- |
@@ -184,9 +184,11 @@ installs only Xuanwu itself, none of the tools below.** Add the ones the feature
 | Node.js / npm | The tools above installed with `npm` / `npx`, and Qoder (bundled, but runs on Node.js) | [nodejs.org](https://nodejs.org/) | None |
 | Git | Project tasks and checking changes | Your system package manager | None |
 
-- **One-click install.** If `dws` or `lark-cli` is missing, install it from onboarding or Settings →
-  Source plugins. For herdr, switch Claude to herdr mode in Settings → AI connections and click
-  **Install herdr**; this works for remote nodes too. Everything goes into `~/.local` with no admin
+- **One-click install.** Pick any of three ways. An agent installing Xuanwu for you asks which tools
+  you want first. If you run the install command yourself, put
+  `XUANWU_INSTALL_TOOLS=dws,lark-cli,herdr` (or `all`) before `bash`. Or tick them in the first step
+  of onboarding. To add one later, use Settings → Source plugins for `dws` and `lark-cli`, and
+  Settings → AI connections (in herdr mode) for herdr, on remote nodes too. Everything goes into `~/.local` with no admin
   rights, from each tool's official install script or npm package. `lark-cli` needs Node.js first.
 - **Install them on the machine that does the work.** The messaging CLIs go on the Xuanwu host.
   Codex, Claude, Pi, and herdr go wherever tasks run, which is the node if you use
@@ -213,8 +215,9 @@ Send this one line to Codex or Claude Code:
 Install Xuanwu by following https://github.com/williamnie/xuanwu/blob/main/docs/agent-install.md
 ```
 
-[That guide](docs/agent-install.md) is written for the agent. It covers the pre-install checks, the
-install command, how to tell whether it worked, signing you in to the browser, and what to do with
+[That guide](docs/agent-install.md) is written for the agent. It covers the pre-install checks, telling
+you up front what gets installed and asking whether you want the DingTalk, Feishu, and herdr tools,
+the install command, how to tell whether it worked, signing you in to the browser, and what to do with
 common errors. The agent installs the Xuanwu Skill for itself and never reads or repeats your
 access token. Expect it to ask once for permission to run the installer outside its sandbox: the
 installer downloads the release and registers user-level background services.
@@ -256,7 +259,7 @@ You can then speak normally: `I put 10 issues in Xuanwu. Start those ten now and
 Optional: the [Codex CLI](https://developers.openai.com/codex/cli/) (signed in). With it, the assistant
 reuses your ChatGPT login and you can run Codex sessions; without it, sign in with a ChatGPT / Claude
 subscription or an API key during onboarding. DingTalk, Feishu, the Claude native terminal, and some
-other features need more tools, which the installer does not install; see
+other features need more tools, which the installer can add for you; see
 [Third-party software](#third-party-software).
 
 The installer downloads the matching release artifact, verifies its SHA-256 checksum, installs the

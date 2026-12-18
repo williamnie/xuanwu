@@ -1,5 +1,5 @@
 /**
- * 上手第 1 步"认识你和你的项目"（docs/design/personal-agent-experience.md 4.2）。
+ * 上手第 2 步"认识你和你的项目"（docs/design/personal-agent-experience.md 4.2）。
  *
  * Pi 先做：只读 Codex / Claude Code 的记忆和项目路径，整理成一张汇总卡（关于你、你的习惯、每个项目一句话）。
  * 用户再点头：收下的每一行都显示在卡上，用户可以去掉不对的行，所以写进记忆的是用户看过的原句
@@ -229,7 +229,7 @@ export type AcceptKnowResult = { memories: PiMemoryItem[]; created: Project[]; s
 
 /**
  * "都收下"：卡上留下的每一行写成全局记忆（user_explicit，用户看过原句）；addPaths 里的仓库加入玄武
- * （只接受汇总卡上列出、还没加入的路径，不接受任意路径）。完成后第 1 步记为 done。
+ * （只接受汇总卡上列出、还没加入的路径，不接受任意路径）。完成后第 2 步记为 done。
  */
 export function acceptKnowCard(db: RunnerDatabase, input: AcceptKnowInput): AcceptKnowResult {
   const now = input.now ?? new Date();

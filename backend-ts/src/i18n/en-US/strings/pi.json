@@ -697,6 +697,7 @@
  "b.pi.onboarding.onboardingSay.8": "No model connected yet, so Xuanwu can't answer for now",
  "b.pi.onboarding.onboardingSay.9": "OK.",
  "b.pi.onboarding.onboardingSay.10": "Onboarding chat · you said \"{value}\"",
+ "b.pi.onboarding.onboardingSay.11": "tools = install the tools you need (dws for DingTalk, lark-cli for Feishu, herdr for the Claude terminal)",
  "b.pi.onboarding.onboardingErrors.1": "The model output isn't JSON",
  "b.pi.onboarding.onboardingErrors.2": "The model output isn't a JSON object",
  "b.pi.issues.completionReply.1": "Tell them #{id} is done",

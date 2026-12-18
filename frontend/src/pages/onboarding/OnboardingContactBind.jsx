@@ -8,7 +8,7 @@ import { tx, txParts } from '../../i18n/tx.js';
 const CHANNEL_LABELS = { feishu: tx('s.onboarding.OnboardingContactBind.1'), telegram: 'Telegram' };
 const POLL_MS = 3000;
 
-// 上手第 3 步里的绑定（personal-agent-experience 10.2）：机器人已经配好时，选会话、出口令、等你发，
+// 上手第 4 步里的绑定（personal-agent-experience 10.2）：机器人已经配好时，选会话、出口令、等你发，
 // 全在这里做完；只有机器人还没配时才带去设置页。
 export default function OnboardingContactBind({ contact, onChange, onOpenSettings }) {
   const [candidates, setCandidates] = useState(null);

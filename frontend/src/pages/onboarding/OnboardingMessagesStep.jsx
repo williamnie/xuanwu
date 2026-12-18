@@ -10,7 +10,7 @@ const LOGIN_POLL_MS = 2000;
 // 开发调试用的来源（读本地 JSONL 文件），上手时不拿出来问用户。
 const DEV_ONLY_PLUGINS = new Set(['jsonl-file']);
 
-// 第 2 步：用户只选"钉钉 / 飞书"；安装、登录、启用由 Pi 一路做下去，本人身份由 Pi 从消息里认出来再问一句。
+// 第 3 步：用户只选"钉钉 / 飞书"；安装、登录、启用由 Pi 一路做下去，本人身份由 Pi 从消息里认出来再问一句。
 export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
   const [plugins, setPlugins] = useState(null);
   const [chosen, setChosen] = useState(null);

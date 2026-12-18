@@ -132,3 +132,5 @@ Web 端默认首页切为「对话（主对话 + 右侧可折叠 340px `MatterDr
 上手引导缺 `dws` / `lark-cli` 时，唯一主按钮是「帮我装上」，「装好了，再试一次」退为 secondary；进度沿用 `onboarding-terminal` 输出卡与 `Working` 转圈。
 来源插件概览的 REQUIRES 行尾给 secondary「安装」（lucide `Download` 14px），输出沿用 `source-plugin-terminal`。Claude herdr 不可用提示里给 secondary「安装 herdr」，输出块 `native-terminal-output` 与 `source-plugin-terminal` 同一组 `--terminal-*` 令牌。
 无新颜色、圆角、字号或动效；浅深 × 1280 / 760 / 390 已目检，无横向溢出。
+
+上手第 1 步「装好要用的工具」：复用 `onboarding-bind` 的选项行（`.onboarding-tool` 只加顶对齐和一行 `--text-muted` 说明），多选框勾选；唯一主按钮「装上选中的」，全部装好时换成「继续」。安装输出沿用 `onboarding-terminal`。

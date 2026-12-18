@@ -134,8 +134,8 @@ GitHub 仓库、Release 资产、二进制、CLI、Skill、环境变量、服务
 
 ## 第三方软件
 
-玄武靠调用别的命令行工具来收消息、跑编码任务。**安装器只装玄武自己，不会装下面这些**，
-用到哪项功能再装对应的工具。`dws`、`lark-cli` 和 herdr 可以在玄武页面里一键安装，其余要自己装：
+玄武靠调用别的命令行工具来收消息、跑编码任务。**安装器默认只装玄武自己**，
+用到哪项功能再装对应的工具。`dws`、`lark-cli` 和 herdr 可以一键安装，其余要自己装：
 
 | 软件 | 什么时候需要 | 安装 | 登录 |
 | --- | --- | --- | --- |
@@ -148,8 +148,9 @@ GitHub 仓库、Release 资产、二进制、CLI、Skill、环境变量、服务
 | Node.js / npm | 上面用 `npm` / `npx` 安装的工具；Qoder（程序已自带，但要用 Node.js 运行） | [nodejs.org](https://nodejs.org/) | 无 |
 | Git | 项目任务、改动核验 | 系统包管理器 | 无 |
 
-- **一键安装。** `dws`、`lark-cli` 缺了，在上手引导或 设置 → 来源插件 里点一下就装；herdr 在
-  设置 → AI 连接 把 Claude 切到 herdr 模式后点「安装 herdr」，远程节点也可以。都装到 `~/.local`，
+- **一键安装。** 三种方式任选：让 Agent 代装时，它会先问你要哪几个；自己运行安装命令时，在 `bash` 前加
+  `XUANWU_INSTALL_TOOLS=dws,lark-cli,herdr`（或 `all`）；上手引导第 1 步也会列出来，勾选就装。之后想补装，
+  `dws`、`lark-cli` 在 设置 → 来源插件，herdr 在 设置 → AI 连接（切到 herdr 模式后），远程节点也可以。都装到 `~/.local`，
   不需要管理员权限，来源是各工具的官方安装脚本或 npm 包。`lark-cli` 要求电脑上已有 Node.js。
 - **装在执行任务的那台机器上。** 消息 CLI 装在玄武所在的机器；Codex、Claude、Pi、herdr 装在实际跑任务的
   机器，用了[远程节点](#远程节点测试版)就是那个节点。
@@ -170,8 +171,8 @@ GitHub 仓库、Release 资产、二进制、CLI、Skill、环境变量、服务
 按 https://github.com/williamnie/xuanwu/blob/main/docs/agent-install.md 安装玄武
 ```
 
-[这份说明](docs/agent-install.md)是写给 Agent 看的：装前检查、安装命令、怎么判断装好、
-帮你在浏览器里登录，以及常见报错怎么处理。Agent 会顺带给自己装好 xuanwu Skill，全程不读取、
+[这份说明](docs/agent-install.md)是写给 Agent 看的：装前检查、先告诉你要装什么并问你要不要
+钉钉、飞书、herdr 这些工具、安装命令、怎么判断装好、帮你在浏览器里登录，以及常见报错怎么处理。Agent 会顺带给自己装好 xuanwu Skill，全程不读取、
 不转述你的访问 Token。安装器要下载 Release 并注册用户级后台服务，Agent 会请你批准一次在沙箱外运行。
 
 ### 已克隆仓库，只安装 Skill
@@ -221,7 +222,7 @@ export XUANWU_AGENT_SKILL_TARGET=claude  # 或 all、none；默认 codex
 
 可选：已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)。装了的话，玄武助手直接复用你的 ChatGPT
 登录，也能跑 Codex 会话；没装也行，上手时用 ChatGPT / Claude 订阅账号或 API Key 登录。
-钉钉、飞书、Claude 原生终端等功能还需要别的工具，安装器不会代装，见[第三方软件](#第三方软件)。
+钉钉、飞书、Claude 原生终端等功能还需要别的工具，可以让安装器一起装，见[第三方软件](#第三方软件)。
 
 安装器会下载匹配平台的产物、校验 SHA-256 checksum、默认安装 Codex 的 Xuanwu Skill，并注册
 Web Gateway、Runner Core 和 Agentic Worker 用户服务。仓库公开后的 Release 还会发布 GitHub

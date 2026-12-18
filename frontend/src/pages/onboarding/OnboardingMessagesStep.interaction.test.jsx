@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 
-// 上手第 2 步：缺命令行工具（如钉钉的 dws）时先告诉用户去装，不去调会被拒绝的安装接口。全部为构造数据。
+// 上手第 3 步：缺命令行工具（如钉钉的 dws）时先告诉用户去装，不去调会被拒绝的安装接口。全部为构造数据。
 let React; let act; let createRoot; let OnboardingMessagesStep;
 let originalFetch; let root; let host;
 
