@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,6 +27,11 @@ for await (const line of createInterface({ input: process.stdin })) {
 }
 function send(id, result) { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n"); }
 `;
+
+// 同一 Bun 进程中，其他测试文件可能已经打开了 MCP 连接。
+beforeAll(async () => {
+  await closeAllMcpClients();
+});
 
 afterEach(async () => {
   await closeAllMcpClients();
