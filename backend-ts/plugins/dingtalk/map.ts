@@ -430,3 +430,13 @@ export function sendReceiptRef(stdout: string): string {
   }
   return "";
 }
+
+/** `dws auth status --format json` 是否明确表示没登录；认不出的输出不算。 */
+export function dwsSignedOut(stdout: string): boolean {
+  try {
+    const status = JSON.parse(stdout) as { authenticated?: unknown; reason?: unknown };
+    return status.authenticated === false && !status.reason;
+  } catch {
+    return false;
+  }
+}

@@ -2,15 +2,15 @@
  * Personal Agent 体验设计第 4 节：上手进度（docs/design/personal-agent-experience.md）。
  *
  * 存 `app_preferences` 的 `pi.onboarding`（JSON）。Pi 和首页都读它：
- * - 5 步：know（认识你和你的项目）、messages（接上消息）、contact（有事怎么找你）、boundaries（我会怎么做事）、report（第一次汇报）；
+ * - 6 步：tools（装好要用的命令行工具）、know（认识你和你的项目）、messages（接上消息）、contact（有事怎么找你）、boundaries（我会怎么做事）、report（第一次汇报）；
  * - 每步 pending / done / skipped，任何一步都可以之后接着做；
  * - dismissed：用户在首屏点了"稍后"，首页不再自动弹出，但仍可从入口继续。
- * - know_card：第 1 步 Pi 整理好的汇总卡（缓存，用户收下前可以重新整理）；authorized_dirs：用户同意 Pi 读的额外目录。
+ * - know_card：第 2 步 Pi 整理好的汇总卡（缓存，用户收下前可以重新整理）；authorized_dirs：用户同意 Pi 读的额外目录。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 
 export const ONBOARDING_KEY = "pi.onboarding";
-export const ONBOARDING_STEPS = ["know", "messages", "contact", "boundaries", "report"] as const;
+export const ONBOARDING_STEPS = ["tools", "know", "messages", "contact", "boundaries", "report"] as const;
 export type OnboardingStep = typeof ONBOARDING_STEPS[number];
 export type OnboardingStepStatus = "pending" | "done" | "skipped";
 
@@ -72,6 +72,8 @@ export function readOnboardingState(db: RunnerDatabase): OnboardingState {
   state.dismissed = raw.dismissed === true;
   state.started_at = typeof raw.started_at === "string" ? raw.started_at : "";
   state.completed_at = typeof raw.completed_at === "string" ? raw.completed_at : "";
+  // tools 这一步是 2026-12-17 加的：之前就做完上手的人不用再补。
+  if (state.completed_at && !steps.tools) state.steps.tools = { status: "skipped", at: state.completed_at };
   state.know_card = raw.know_card && typeof raw.know_card === "object" ? raw.know_card as KnowCard : null;
   state.authorized_dirs = Array.isArray(raw.authorized_dirs) ? raw.authorized_dirs.filter((dir): dir is string => typeof dir === "string") : [];
   state.profiles = raw.profiles && typeof raw.profiles === "object" ? raw.profiles as ProfileBatch : null;

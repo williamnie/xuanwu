@@ -7,7 +7,7 @@ import { tx, txParts } from '../../i18n/tx.js';
 
 const PROJECTS_SHOWN = 6;
 
-// 第 1 步：Pi 只读 Codex / Claude，整理成一张汇总卡；用户去掉不对的行，一次收下。
+// 第 2 步：Pi 只读 Codex / Claude，整理成一张汇总卡；用户去掉不对的行，一次收下。
 export default function OnboardingKnowStep({ view, onView, onSkip, onTalk }) {
   const card = view.know_card;
   const [selection, setSelection] = useState(() => cardSelection(card));

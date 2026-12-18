@@ -1,5 +1,5 @@
 /**
- * 上手第 1 步：读 Codex / Claude 以外的目录（例如 ~/Documents）必须先经用户同意。
+ * 上手第 2 步：读 Codex / Claude 以外的目录（例如 ~/Documents）必须先经用户同意。
  * authorizeFolder 记下授权后才扫描，且只看目录名和 .git 是否存在，不读文件内容。
  */
 import { existsSync, readdirSync, statSync } from "node:fs";

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { sourcePluginsApi } from '../../api/sourcePlugins.js';
 import { message } from '../../store/toastStore.js';
+import { useToolInstall } from '../useToolInstall.js';
 import { tx } from '../../i18n/tx.js';
 
 const LOGIN_POLL_MS = 2000;
@@ -48,7 +49,16 @@ export function useOverview(plugin) {
     }
   };
   const upgrade = useCliUpgrade(plugin, refreshChecks);
-  return { checks, checksLoading, login, loginBusy, onLogin: startLogin, onRefreshChecks: refreshChecks, ...upgrade };
+  const { install, installing, installError, run } = useToolInstall({
+    start: async bin => (await sourcePluginsApi.cliInstall(plugin.id, bin))?.install,
+    read: async bin => (await sourcePluginsApi.cliInstallStatus(plugin.id, bin))?.install,
+    onInstalled: done => {
+      message.success(tx('s.source-plugins.useSourcePluginOverview.6', { bin: done.bin }));
+      refreshChecks();
+    },
+  });
+  useEffect(() => { if (installError) message.error(installError); }, [installError]);
+  return { checks, checksLoading, login, loginBusy, onLogin: startLogin, onRefreshChecks: refreshChecks, ...upgrade, install, installing, onInstall: run };
 }
 
 /** 依赖程序升级：用户点了才升级；后台运行，每 2s 取一次进度，结束后重新检测版本。 */

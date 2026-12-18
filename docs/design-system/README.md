@@ -126,3 +126,11 @@ Web 端默认首页切为「对话（主对话 + 右侧可折叠 340px `MatterDr
 
 续聊里 agent 要授权时，会话页在状态下面列出命令 / 路径（`code`）、到点自动拒绝的时间和原生选项：secondary「仅这一次允许 / 这个会话里都允许 / 以后都允许 · 规则」+ `btn-danger`「拒绝」，复用 `external-session-message-status` 与 `external-session-actions`。
 「以后都允许」后面的规则用 `external-session-approval-rule` 取消按钮的大写：大小写就是规则本身（同 `pi-chat-pending-action-program`）。无新颜色、圆角、字号或动效；浅深 × 1280 / 760 / 390 已目检，按钮换行、长命令不横向溢出。
+
+## 缺工具时一键安装（2026-12-17）
+
+上手引导缺 `dws` / `lark-cli` 时，唯一主按钮是「帮我装上」，「装好了，再试一次」退为 secondary；进度沿用 `onboarding-terminal` 输出卡与 `Working` 转圈。
+来源插件概览的 REQUIRES 行尾给 secondary「安装」（lucide `Download` 14px），输出沿用 `source-plugin-terminal`。Claude herdr 不可用提示里给 secondary「安装 herdr」，输出块 `native-terminal-output` 与 `source-plugin-terminal` 同一组 `--terminal-*` 令牌。
+无新颜色、圆角、字号或动效；浅深 × 1280 / 760 / 390 已目检，无横向溢出。
+
+上手第 1 步「装好要用的工具」：复用 `onboarding-bind` 的选项行（`.onboarding-tool` 只加顶对齐和一行 `--text-muted` 说明），多选框勾选；唯一主按钮「装上选中的」，全部装好时换成「继续」。安装输出沿用 `onboarding-terminal`。

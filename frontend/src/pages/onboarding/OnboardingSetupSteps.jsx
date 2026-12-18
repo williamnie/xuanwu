@@ -10,7 +10,7 @@ import { tx, txParts } from '../../i18n/tx.js';
 
 const CHANNEL_LABELS = { feishu: tx('s.onboarding.OnboardingSetupSteps.1'), telegram: 'Telegram' };
 
-// 第 3 步：联系渠道（机器人配好了就在这里选会话、发口令；没配才去设置页）；时区和作息按这台电脑猜好，用户点头。
+// 第 4 步：联系渠道（机器人配好了就在这里选会话、发口令；没配才去设置页）；时区和作息按这台电脑猜好，用户点头。
 export function OnboardingContactStep({ done, onDone, onOpenSettings }) {
   const { changeTimeZone, timeZone } = useI18n();
   const [contact, setContact] = useState(null);
@@ -57,7 +57,7 @@ export function OnboardingContactStep({ done, onDone, onOpenSettings }) {
   );
 }
 
-// 第 4 步：一段话讲边界。放权在结论旁边说"以后同类自动"，这里不让用户填规则表。
+// 第 5 步：一段话讲边界。放权在结论旁边说"以后同类自动"，这里不让用户填规则表。
 export function OnboardingBoundariesStep({ done, onDone }) {
   if (done) return <PiSay><p className="onboarding-say">{tx('s.onboarding.OnboardingSetupSteps.16')}</p></PiSay>;
   return (
@@ -75,7 +75,7 @@ export function OnboardingBoundariesStep({ done, onDone }) {
   );
 }
 
-// 第 5 步：用过去 24 小时的真实消息汇报一次，然后带去待我处理。
+// 第 6 步：用过去 24 小时的真实消息汇报一次，然后带去待我处理。
 export function OnboardingReportStep({ onFinish }) {
   const [report, setReport] = useState(null);
   const [error, setError] = useState('');

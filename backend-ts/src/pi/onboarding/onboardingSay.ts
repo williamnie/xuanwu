@@ -30,6 +30,7 @@ export const SAY_OUTPUT_SCHEMA: Record<string, unknown> = {
 };
 
 const STEP_LABELS = (): Record<OnboardingStep, string> => ({
+  tools: bt("b.pi.onboarding.onboardingSay.11"),
   know: bt("b.pi.onboarding.onboardingSay.1"),
   messages: bt("b.pi.onboarding.onboardingSay.2"),
   contact: bt("b.pi.onboarding.onboardingSay.3"),
@@ -38,7 +39,7 @@ const STEP_LABELS = (): Record<OnboardingStep, string> => ({
 });
 
 export const SAY_SYSTEM_PROMPT = `你是用户的个人助理 Pi，正在带用户第一次上手玄武。说中文，口语、简短，一两句话。
-上手有 5 步：
+上手有 ${ONBOARDING_STEPS.length} 步：
 ${ONBOARDING_STEPS.map((step) => `- ${STEP_LABELS()[step]}`).join("\n")}
 
 根据用户这句话选一个 action：

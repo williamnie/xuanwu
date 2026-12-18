@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { ProviderRuntimeConfig } from "../../config/env.ts";
 import { detectProviderCommand } from "../core/command.ts";
 import { inspectClaudeCliAuth } from "./cliProvider.ts";
+import { whichOnPath } from "../../util/userBin.ts";
+import { herdrVersion, herdrVersionSupported } from "./herdrVersion.ts";
 import { ensureHerdrServer, XUANWU_HERDR_SESSION } from "./herdrServer.ts";
 import { bt } from "../../i18n/text.ts";
 
@@ -19,7 +21,7 @@ type ProbeDependencies = {
   ensureServer: typeof ensureHerdrServer;
 };
 const probeDependencies: ProbeDependencies = {
-  which: (name) => Bun.which(name), isSocket: (path) => statSync(path).isSocket(),
+  which: whichOnPath, isSocket: (path) => statSync(path).isSocket(),
   command: detectProviderCommand, auth: inspectClaudeCliAuth, ensureServer: ensureHerdrServer,
   run: (argv, env) => {
     const result = Bun.spawnSync(argv, { env, timeout: 3000, maxBuffer: 1024 * 1024, stdout: "pipe", stderr: "pipe" });
@@ -62,10 +64,9 @@ export function inspectHerdr(config: ProviderRuntimeConfig, deps = probeDependen
     if (deps.run([result.curl, "--version"], env).exitCode !== 0) return fail(bt("b.providers.claude.herdrTransport.8"));
     result.socket = herdrSocket(env);
     const version = deps.run([herdr, "--version"], env);
-    const match = version.stdout.match(/\b(\d+)\.(\d+)\.(\d+)\b/);
-    if (version.exitCode !== 0 || !match) return fail(bt("b.providers.claude.herdrTransport.9"));
-    result.version = match[0];
-    if (Number(match[1]) === 0 && (Number(match[2]) < 9 || (Number(match[2]) === 9 && Number(match[3]) < 5))) return fail(bt("b.providers.claude.herdrTransport.10"));
+    result.version = version.exitCode === 0 ? herdrVersion(version.stdout) : "";
+    if (!result.version) return fail(bt("b.providers.claude.herdrTransport.9"));
+    if (!herdrVersionSupported(result.version)) return fail(bt("b.providers.claude.herdrTransport.10"));
     const ping = () => {
       const snapshot = deps.run([herdr, "api", "snapshot"], { ...env, HERDR_SOCKET_PATH: result.socket });
       try { return snapshot.exitCode === 0 && !!JSON.parse(snapshot.stdout).result; } catch { return false; }

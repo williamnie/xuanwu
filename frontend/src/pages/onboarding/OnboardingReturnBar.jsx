@@ -9,7 +9,7 @@ import { tx } from '../../i18n/tx.js';
 const POLL_MS = 4000;
 
 // 设置页顶部的回程条（personal-agent-experience 10.2）：从上手过来的才显示。
-// 第 3 步时轮询联系渠道和机器人配置，接好后变成主按钮"回到上手"。
+// 第 4 步时轮询联系渠道和机器人配置，接好后变成主按钮"回到上手"。
 export default function OnboardingReturnBar({ onReturn }) {
   const [pending] = useState(() => readOnboardingReturn());
   const [state, setState] = useState({ bot: false, ready: false });

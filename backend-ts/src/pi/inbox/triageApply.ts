@@ -157,7 +157,8 @@ export function planTriageDecisions(
       decision, context, index, notes));
   });
 
-  const missing = triageRefs.filter((ref) => !covered.has(ref));
+  // 模型漏标的截图/文件多半是旁边那件事的证据：并进同一发送人最近的可办结论，跟着工单或草稿走，不当碎片丢掉。
+  const missing = triageRefs.filter((ref) => !covered.has(ref) && !attachMissedMedia(ref, context.segment, planned, idOf, notes));
   if (missing.length) {
     const hasNormalDecision = planned.some((item) => item.conclusion !== "needs_review");
     const trivialMissing = hasNormalDecision && missing.every((ref) => isTrivialUncoveredFragment(messages.get(ref)?.text ?? ""));
@@ -178,6 +179,41 @@ export function planTriageDecisions(
 
 const MEDIA_PLACEHOLDER = /^\[(图片|图片消息|表情|语音|视频|动画表情|贴纸|撤回了一条消息)\]$/;
 const ACTIONABLE_FRAGMENT = /[?？]|https?:\/\/|麻烦|帮忙|请|改|修|发|上线|部署|合并|查|看下|看看|确认|回复|同步|处理|加一下|搞一下|测一下|提审|白屏|报错|bug/i;
+
+const EVIDENCE_CARRIERS = new Set<InboxConclusion>([...ACTIONABLE, "direct_task"]);
+
+/** 漏标的媒体消息并进同一发送人最近（优先在它之前）的可办结论；并上了返回 true。 */
+function attachMissedMedia(
+  ref: string, segment: PlanContext["segment"], planned: PlannedDecision[], idOf: (ref: string) => number, notes: string[]
+): boolean {
+  const index = segment.findIndex((item) => item.ref === ref);
+  const message = segment[index];
+  if (!message) return false;
+  const text = message.text.replace(/\s+/g, " ").trim();
+  if (!message.has_attachments && !MEDIA_PLACEHOLDER.test(text)) return false;
+  const position = (decision: PlannedDecision) => {
+    let best = Number.POSITIVE_INFINITY;
+    for (const [i, item] of segment.entries()) {
+      if (item.sender_key !== message.sender_key || !decision.refs.includes(item.ref)) continue;
+      // 之前的结论优先：距离为正数；之后的结论加一个大偏移排在后面。
+      const distance = i < index ? index - i : (i - index) + segment.length;
+      best = Math.min(best, distance);
+    }
+    return best;
+  };
+  let target: PlannedDecision | undefined;
+  let targetDistance = Number.POSITIVE_INFINITY;
+  for (const decision of planned) {
+    if (!EVIDENCE_CARRIERS.has(decision.conclusion)) continue;
+    const distance = position(decision);
+    if (distance < targetDistance) { target = decision; targetDistance = distance; }
+  }
+  if (!target) return false;
+  target.refs.push(ref);
+  target.event_ids.push(idOf(ref));
+  notes.push(`not covered media ${ref} attached to ${target.conclusion} ${target.refs[0]}`);
+  return true;
+}
 
 /** 段内已有正常结论时，模型漏标的纯媒体占位或极短无诉求碎片消息不硬弹人工复核卡。 */
 function isTrivialUncoveredFragment(text: string): boolean {

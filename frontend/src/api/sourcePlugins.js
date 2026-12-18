@@ -16,6 +16,8 @@ export const sourcePluginsApi = {
   loginStatus: id => request(`${pluginPath(id)}/login`),
   selfCandidates: id => request(`${pluginPath(id)}/self-candidates`),
   cliUpgrade: (id, bin) => request(`${pluginPath(id)}/cli-upgrade`, { method: 'POST', body: JSON.stringify({ bin }) }),
+  cliInstall: (id, bin) => request(`${pluginPath(id)}/cli-install`, { method: 'POST', body: JSON.stringify({ bin }) }),
+  cliInstallStatus: (id, bin) => request(`${pluginPath(id)}/cli-install?bin=${encodeURIComponent(bin)}`),
   cliUpgradeStatus: (id, bin) => request(`${pluginPath(id)}/cli-upgrade?bin=${encodeURIComponent(bin)}`),
 };
 

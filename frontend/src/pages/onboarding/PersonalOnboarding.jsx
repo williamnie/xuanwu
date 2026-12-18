@@ -7,6 +7,7 @@ import { readFirstDeliveryConnectionTest } from '../../utils/firstDeliveryConnec
 import OnboardingSupervisorConnection from '../command-center/OnboardingSupervisorConnection.jsx';
 import OnboardingKnowStep from './OnboardingKnowStep.jsx';
 import OnboardingMessagesStep from './OnboardingMessagesStep.jsx';
+import OnboardingToolsStep from './OnboardingToolsStep.jsx';
 import { OnboardingBoundariesStep, OnboardingContactStep, OnboardingReportStep } from './OnboardingSetupSteps.jsx';
 import { doneCount, ONBOARDING_STEPS, stepStatus } from './onboardingModel.js';
 import { MeSay, PiSay, Working } from './onboardingParts.jsx';
@@ -175,6 +176,7 @@ function StepView({ active, onDone, onExit, onFinish, onRedo, onSkip, onTalk, on
   const done = status === 'done';
   if (!active && status === 'skipped') return <PiSay muted><p className="onboarding-say">{tx('onboarding.page.skippedStep', { step: ONBOARDING_STEPS.find(item => item.id === step)?.label || '' })}</p></PiSay>;
   const body = {
+    tools: <OnboardingToolsStep done={done} onDone={onDone} onSkip={onSkip} />,
     know: <OnboardingKnowStep onSkip={onSkip} onTalk={onTalk} onView={onView} view={view} />,
     messages: <OnboardingMessagesStep done={done} onDone={onDone} onSkip={onSkip} />,
     contact: <OnboardingContactStep done={done} onDone={onDone} onOpenSettings={section => onExit('settings', section)} />,

@@ -2,6 +2,7 @@ import { tx } from '../../i18n/tx.js';
 // 上手对话的纯逻辑：步骤文案、汇总卡的取舍、汇报句子。组件只负责渲染与调用接口。
 
 export const ONBOARDING_STEPS = [
+  { id: 'tools', label: tx('onboarding.tools.label') },
   { id: 'know', label: tx('s.onboarding.onboardingModel.1') },
   { id: 'messages', label: tx('s.onboarding.onboardingModel.2') },
   { id: 'contact', label: tx('s.onboarding.onboardingModel.3') },

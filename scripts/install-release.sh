@@ -54,6 +54,8 @@ QODER_CREDENTIAL_REF="${XUANWU_QODER_CREDENTIAL_REF:-}"
 QODER_MODEL="${XUANWU_QODER_MODEL:-}"
 PI_CHAT_TOOL_SURFACE="${XUANWU_PI_CHAT_TOOL_SURFACE:-bootstrap_v2}"
 AGENT_SKILL_TARGET="${XUANWU_AGENT_SKILL_TARGET:-codex}"
+INSTALL_TOOLS="${XUANWU_INSTALL_TOOLS:-none}"
+TOOLS_FAILED=""
 if [ -z "$CLAUDE_MODE" ]; then
   CLAUDE_MODE="sdk"
 fi
@@ -98,6 +100,9 @@ Useful environment variables:
   XUANWU_QODER_CREDENTIAL_REF=secret://...|env://... Qoder credential locator
   XUANWU_PI_CHAT_TOOL_SURFACE=bootstrap_v2|legacy_full PI chat tool-surface rollback selector
   XUANWU_AGENT_SKILL_TARGET=codex|claude|all|none Install the bundled agent Skill (default: codex)
+  XUANWU_INSTALL_TOOLS=dws,lark-cli,herdr|all|none Also install these tools into ~/.local (default: none)
+                                dws: DingTalk messages; lark-cli: Feishu messages (needs Node.js);
+                                herdr: run Claude Code in a terminal you can take over
   XUANWU_CODEX_SKILLS_DIR=...   Override the Codex Skills directory
   XUANWU_CLAUDE_SKILLS_DIR=...  Override the Claude Code Skills directory
   XUANWU_AUTH_TOKEN=...          Custom bearer token for remote access
@@ -135,6 +140,16 @@ case "$AGENT_SKILL_TARGET" in
   codex|claude|all|none) ;;
   *) fail "XUANWU_AGENT_SKILL_TARGET must be codex, claude, all, or none" ;;
 esac
+case "$INSTALL_TOOLS" in
+  all) INSTALL_TOOLS="dws,lark-cli,herdr" ;;
+  none) INSTALL_TOOLS="" ;;
+esac
+for tool in ${INSTALL_TOOLS//,/ }; do
+  case "$tool" in
+    dws|lark-cli|herdr) ;;
+    *) fail "XUANWU_INSTALL_TOOLS must be all, none, or a comma-separated list of dws, lark-cli, herdr" ;;
+  esac
+done
 if [ -n "$CLAUDE_PLATFORM_PROFILE" ] && [[ ! "$CLAUDE_PLATFORM_PROFILE" =~ ^[A-Za-z0-9_.-]+$ || "$CLAUDE_PLATFORM_PROFILE" = "." || "$CLAUDE_PLATFORM_PROFILE" = ".." ]]; then
   fail "XUANWU_CLAUDE_PLATFORM_PROFILE is invalid"
 fi
@@ -741,13 +756,77 @@ installed_skill_dirs() {
   (IFS=,; printf '%s' "${found[*]}")
 }
 
+# 可选的第三方工具（docs/agent-install.md 第 1 步让用户先选）。来源与 backend-ts 里页面一键安装用的一致；
+# 都装到 ~/.local，不需要 sudo。装不上只提示，不影响玄武本身。
+tool_path() {
+  PATH="$PATH:$HOME/.local/bin" command -v "$1" 2>/dev/null || true
+}
+
+# 第三方安装程序只拿到基本环境，不带 token 和 API Key；stdin 关掉，免得读走 `curl | bash` 剩下的脚本。
+run_tool_installer() {
+  local clean=("PATH=$PATH" "HOME=$HOME") name
+  for name in LANG TMPDIR HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy; do
+    [ -n "${!name:-}" ] && clean+=("$name=${!name}")
+  done
+  env -i "${clean[@]}" "$@" </dev/null
+}
+
+install_tool_script() {
+  local url="$1" dir status=0
+  shift
+  dir="$(mktemp -d)"
+  # 下载完整再执行，断线时不会跑半截脚本。
+  if curl -fsSL --proto '=https' --max-time 60 -o "$dir/install.sh" "$url" && [ "$(head -c 2 "$dir/install.sh")" = "#!" ]; then
+    run_tool_installer "$@" /bin/sh "$dir/install.sh" || status=$?
+  else
+    status=1
+  fi
+  rm -rf "$dir"
+  return "$status"
+}
+
+install_tool() {
+  case "$1" in
+    dws) install_tool_script https://raw.githubusercontent.com/DingTalk-Real-AI/dingtalk-workspace-cli/main/scripts/install.sh DWS_NO_SKILLS=1 ;;
+    herdr) install_tool_script https://herdr.dev/install.sh ;;
+    lark-cli)
+      command -v npm >/dev/null 2>&1 || { warn "lark-cli needs Node.js (npm); install it from https://nodejs.org/ first"; return 1; }
+      run_tool_installer npm install -g --prefix "$HOME/.local" --no-fund --no-audit --allow-scripts=@larksuite/cli @larksuite/cli@latest ;;
+  esac
+}
+
+install_optional_tools() {
+  local tool
+  for tool in ${INSTALL_TOOLS//,/ }; do
+    if [ -n "$(tool_path "$tool")" ]; then log "$tool is already installed"; continue; fi
+    log "installing $tool"
+    if install_tool "$tool" && [ -n "$(tool_path "$tool")" ]; then
+      log "$tool installed: $(tool_path "$tool")"
+    else
+      TOOLS_FAILED="$TOOLS_FAILED $tool"
+      warn "$tool was not installed; Xuanwu works without it, and you can install it later from the setup page"
+    fi
+  done
+}
+
+tools_summary() {
+  local tool state out=""
+  for tool in dws lark-cli herdr; do
+    state=missing
+    case "$TOOLS_FAILED " in *" $tool "*) state=failed ;; esac
+    [ -n "$(tool_path "$tool")" ] && state=ok
+    out="$out${out:+,}$tool:$state"
+  done
+  printf '%s' "$out"
+}
+
 # 给代装的 agent 一行固定格式的结果（docs/agent-install.md 按它判断成败），不含 token。
 print_install_result() {
   local path_ok=yes linger=yes
   case ":$PATH:" in *":$INSTALL_DIR:"*) ;; *) path_ok=no ;; esac
   [ "$LINGER_MISSING" = "1" ] && linger=no
-  printf '[install] RESULT status=ok version=%s url=%s/ bin=%s path_ok=%s linger=%s skill=%s token_file=%s\n' \
-    "$RESOLVED_VERSION" "$(service_url "$ADDR")" "$BIN_PATH" "$path_ok" "$linger" "$(installed_skill_dirs)" "$AUTH_TOKEN_FILE"
+  printf '[install] RESULT status=ok version=%s url=%s/ bin=%s path_ok=%s linger=%s skill=%s tools=%s token_file=%s\n' \
+    "$RESOLVED_VERSION" "$(service_url "$ADDR")" "$BIN_PATH" "$path_ok" "$linger" "$(installed_skill_dirs)" "$(tools_summary)" "$AUTH_TOKEN_FILE"
   if [ ! -t 1 ]; then
     log "next: sign in by running '$(open_command)' on this machine, then follow the setup steps in the browser"
   fi
@@ -989,6 +1068,7 @@ main() {
   download_binary "$os" "$arch"
   ensure_auth_token_file
   write_claude_api_key_file
+  install_optional_tools
   case "$os" in
     darwin) install_macos_launchd ;;
     linux) install_linux_systemd ;;
@@ -997,6 +1077,9 @@ main() {
   trap - ERR
   log "ready: $(service_url "$ADDR")/"
   log "data: $STATE_DIR"
+  case "$(tools_summary)" in
+    *missing*|*failed*) log "optional tools: $(tools_summary) — dws (DingTalk), lark-cli (Feishu), herdr (Claude terminal); the setup page can install them" ;;
+  esac
   print_auth_token_guidance
   open_browser_hint
   print_install_result

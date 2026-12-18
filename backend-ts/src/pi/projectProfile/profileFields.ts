@@ -185,29 +185,42 @@ export function profileSummaryLine(fields: ProfileFields | undefined): string {
   if (!fields) return "";
   const parts: string[] = [];
   const mark = (state: ProfileFieldState) => (state.confirmed ? "" : bt("b.pi.projectProfile.profileFields.1"));
+  const sep = bt("b.pi.projectProfile.profileFields.2");
+  const inferred = bt("b.pi.projectProfile.profileFields.1");
+  // 已确认字段的高置信度新建议只是参考：追加在确认值后面并单独标「（推断）」，不冒充用户确认过的值。
+  const extras = <T>(state: ProfileFieldState, base: T[], keyOf: (item: T) => string): T[] => {
+    if (!state.confirmed || state.suggestion?.confidence !== "high") return [];
+    const seen = new Set(base.map((item) => keyOf(item).toLowerCase()));
+    const added: T[] = [];
+    for (const item of state.suggestion.value as T[]) {
+      const key = keyOf(item).toLowerCase();
+      if (!seen.has(key)) { seen.add(key); added.push(item); }
+    }
+    return added;
+  };
+  const joined = (base: string[], added: string[], limit: number, baseMark: string) => {
+    const shownBase = base.slice(0, limit);
+    const shownAdded = added.slice(0, Math.max(0, limit - shownBase.length));
+    const head = shownBase.length ? `${shownBase.join(sep)}${baseMark}` : "";
+    const tail = shownAdded.length ? `${shownAdded.join(sep)}${inferred}` : "";
+    return [head, tail].filter(Boolean).join(sep);
+  };
   const list = (field: "aliases" | "domains", label: string, mergeHighSuggestion = false) => {
     const state = fields[field];
     const base = state.value as string[];
-    const merged = [...base];
-    if (mergeHighSuggestion && state.confirmed && state.suggestion?.confidence === "high") {
-      const seen = new Set(base.map((item) => item.toLowerCase()));
-      for (const item of state.suggestion.value as string[]) {
-        if (!seen.has(item.toLowerCase())) { seen.add(item.toLowerCase()); merged.push(item); }
-      }
-    }
-    if (merged.length) parts.push(`${label} ${merged.slice(0, 10).join(bt("b.pi.projectProfile.profileFields.2"))}${mark(state)}`);
+    const added = mergeHighSuggestion ? extras(state, base, (item) => item) : [];
+    if (base.length || added.length) parts.push(`${label} ${joined(base, added, 10, mark(state))}`);
   };
   list("aliases", bt("b.pi.projectProfile.profileFields.3"), true);
   list("domains", bt("b.pi.projectProfile.profileFields.4"));
+  const personText = (p: ProfilePerson) => (p.role ? bt("b.pi.projectProfile.profileFields.5", { name: p.name, role: p.role }) : p.name);
   const basePeople = fields.people.value as ProfilePerson[];
-  const people = [...basePeople];
-  if (fields.people.confirmed && fields.people.suggestion?.confidence === "high") {
-    const seen = new Set(basePeople.map((p) => p.name.toLowerCase()));
-    for (const p of fields.people.suggestion.value as ProfilePerson[]) {
-      if (!seen.has(p.name.toLowerCase())) { seen.add(p.name.toLowerCase()); people.push(p); }
-    }
+  const addedPeople = extras(fields.people, basePeople, (p) => p.name);
+  if (basePeople.length || addedPeople.length) {
+    parts.push(bt("b.pi.projectProfile.profileFields.6", {
+      value: joined(basePeople.map(personText), addedPeople.map(personText), 8, mark(fields.people)), mark: ""
+    }));
   }
-  if (people.length) parts.push(bt("b.pi.projectProfile.profileFields.6", { value: people.slice(0, 8).map((p) => (p.role ? bt("b.pi.projectProfile.profileFields.5", { name: p.name, role: p.role }) : p.name)).join(bt("b.pi.projectProfile.profileFields.2")), mark: mark(fields.people) }));
   const envs = fields.environments.value as ProfileEnvironment[];
   if (envs.length) parts.push(bt("b.pi.projectProfile.profileFields.7", { value: envs.slice(0, 4).map((e) => e.name).join(bt("b.pi.projectProfile.profileFields.2")), mark: mark(fields.environments) }));
   const summary = fields.summary.value as string;

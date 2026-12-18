@@ -12,7 +12,7 @@ export default Object.freeze({
   "s.nativeTerminalModel.11": "Not enabled",
   "s.nativeTerminalModel.12": "Terminals",
   "s.nativeTerminalModel.13": "{sessionsLength}",
-  "s.nativeTerminalModel.14": "Install herdr 0.9.5 or later on the execution node (one-click install is coming in a later version)",
+  "s.nativeTerminalModel.14": "Install herdr 0.9.5 or newer on the execution node",
   "s.nativeTerminalModel.15": "Run claude auth login as the system user that runs Xuanwu",
   "s.nativeTerminalModel.16": "Then click \"Check again\"; Xuanwu starts the herdr service automatically",
   "s.nativeTerminalModel.17": "Unknown",
@@ -27,4 +27,5 @@ export default Object.freeze({
   "s.nativeTerminalModel.26": "The terminal is closed; continuing in Xuanwu opens a new herdr pane with --resume.",
   "s.nativeTerminalModel.27": "Claude is running in herdr pane {pane_id}: open that pane on the execution node to take over, or continue in Xuanwu. Don't start another resume process.",
   "s.nativeTerminalModel.28": "Just continue in Xuanwu; the system opens a new herdr pane with --resume. The command isn't exported to avoid double-writing with the native terminal.",
+  "s.nativeTerminalModel.29": "Click \"Install herdr\" below; it goes into the user folder on the execution node, with no admin rights needed",
 });

@@ -241,6 +241,70 @@ test('fresh Linux install finishes without node or user linger', async () => {
   }
 });
 
+test('optional tools: only the chosen ones are installed, in the user folder, without secrets, and a failure does not stop Xuanwu', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'xuanwu-tools-'));
+  try {
+    const home = join(temp, 'home');
+    const fakeBin = join(temp, 'fake-bin');
+    const calls = join(temp, 'calls.log');
+    const release = await createRelease(temp, 'tools', 'v1.0.0');
+    await mkdir(join(home, 'Library', 'LaunchAgents'), { recursive: true });
+    await mkdir(fakeBin, { recursive: true });
+    await writeExecutable(join(fakeBin, 'uname'), '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) echo Darwin ;; esac\n');
+    // dws 脚本正常安装并记下它拿到的环境；herdr 脚本下载到的不是脚本。
+    await writeExecutable(join(fakeBin, 'curl'), `#!/bin/sh
+out=""; url=""; previous=""
+for arg in "$@"; do if [ "$previous" = "-o" ]; then out="$arg"; fi; case "$arg" in http*) url="$arg" ;; esac; previous="$arg"; done
+case "$url" in
+  *dingtalk-workspace-cli*) printf '#!/bin/sh\\nenv > "$HOME/dws.env"\\ncat > "$HOME/dws.stdin"\\nmkdir -p "$HOME/.local/bin"\\nprintf "#!/bin/sh\\\\n" > "$HOME/.local/bin/dws"\\nchmod +x "$HOME/.local/bin/dws"\\n' > "$out" ;;
+  *herdr.dev*) printf '<html>' > "$out" ;;
+  *) [ -z "$out" ] || cp "$FIXTURE_RELEASE_DIR/\${url##*/}" "$out" ;;
+esac
+`);
+    for (const name of ['gh', 'codex', 'plutil', 'launchctl']) await writeExecutable(join(fakeBin, name), '#!/bin/sh\nexit 0\n');
+    await writeExecutable(join(fakeBin, 'npm'), `#!/bin/sh\necho "npm $*" >> '${calls}'\nexit 0\n`);
+    // 测试机上可能真装了这些工具，PATH 里只留系统目录。
+    const env = {
+      HOME: home, ...isolatedSkillDirs(home), PATH: `${fakeBin}:/usr/bin:/bin`, TMPDIR: temp, USER: 'tester',
+      XUANWU_INSTALL_DIR: join(temp, 'install'), XUANWU_STATE_DIR: join(temp, 'state'), XUANWU_ADDR: '127.0.0.1:3999',
+      XUANWU_AUTH_TOKEN: 'fixture-secret-token', ANTHROPIC_API_KEY: 'fixture-api-key', FIXTURE_RELEASE_DIR: release
+    };
+    const run = tools => spawnSync('bash', [join(root, 'scripts', 'install-release.sh')], {
+      env: { ...env, ...(tools === undefined ? {} : { XUANWU_INSTALL_TOOLS: tools }) }, encoding: 'utf8', input: 'rest of the piped installer\n'
+    });
+
+    const unknown = run('dws,curl');
+    assert.notEqual(unknown.status, 0);
+    assert.match(unknown.stderr, /XUANWU_INSTALL_TOOLS must be/);
+
+    const none = run(undefined);
+    assert.equal(none.status, 0, `${none.stdout}\n${none.stderr}`);
+    assert.match(none.stdout, / tools=dws:missing,lark-cli:missing,herdr:missing /);
+    await assert.rejects(stat(join(home, '.local', 'bin', 'dws')));
+
+    const all = run('all');
+    assert.equal(all.status, 0, `${all.stdout}\n${all.stderr}`);
+    assert.match(all.stdout, /RESULT status=ok .* tools=dws:ok,lark-cli:failed,herdr:failed /);
+    const toolEnv = await readFile(join(home, 'dws.env'), 'utf8');
+    assert.match(toolEnv, /^DWS_NO_SKILLS=1$/m);
+    assert.doesNotMatch(toolEnv, /fixture-secret-token|fixture-api-key/);
+    assert.equal(await readFile(join(home, 'dws.stdin'), 'utf8'), '');
+    assert.match(await readFile(calls, 'utf8'), new RegExp(`^npm install -g --prefix ${escapeRegExp(join(home, '.local'))} .*@larksuite/cli@latest$`, 'm'));
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test('the installer takes tools from the same places as the one-click install in the app', async () => {
+  const installer = await readFile(join(root, 'scripts', 'install-release.sh'), 'utf8');
+  const manifest = async id => JSON.parse(await readFile(join(root, 'backend-ts', 'plugins', id, 'manifest.json'), 'utf8')).requires[0].install;
+  const dws = await manifest('dingtalk');
+  assert.ok(installer.includes(`${dws.script} ${Object.entries(dws.env).map(([key, value]) => `${key}=${value}`).join(' ')} ;;`));
+  assert.ok(installer.includes(`${(await manifest('feishu-user')).npm}@latest`));
+  const herdr = (await readFile(join(root, 'backend-ts', 'src', 'providers', 'claude', 'herdrInstall.ts'), 'utf8')).match(/HERDR_INSTALL_SCRIPT = "([^"]+)"/)[1];
+  assert.ok(installer.includes(`install_tool_script ${herdr} ;;`));
+});
+
 test('release manifest enforces tag format, changelog, and target metadata', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'xuanwu-manifest-'));
   try {

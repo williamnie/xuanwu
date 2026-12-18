@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { listPiActionEvents } from "../../db/repositories/pi/actions.ts";
 import { getSourcePlugin } from "../../db/repositories/sourcePlugins.ts";
 import { PluginLoginSessions } from "../../integrations/sourcePlugins/pluginLogin.ts";
+import { ToolInstaller } from "../../integrations/toolInstall/toolInstaller.ts";
 import { SourcePluginRuntime } from "../../integrations/sourcePlugins/sourcePluginRuntime.ts";
 import { SLEEP_FOREVER, waitFor, withPluginEnv, writeFakePlugin, type PluginTestEnv } from "../../integrations/sourcePlugins/sourcePluginTestSupport.ts";
 import { createSecretService } from "../../security/secrets/service.ts";
@@ -223,5 +224,38 @@ test("cli updates: checks report a newer version; upgrade runs in the background
       await runtime.cliUpdates.settle();
       await runtime.stop();
     }
+  });
+});
+
+test("cli install: works before the plugin is installed, only runs declared programs, and is audited", async () => {
+  await withPluginEnv(async (env) => {
+    writeFakePlugin(env.pluginsDir, "toolneeded", SLEEP_FOREVER, { mode: "stream" }, {
+      requires: [{ bin: "bun", check: { executable: "bun", args: ["--version"] }, install: { script: "https://example.test/install.sh" } }]
+    });
+    const commands: string[][] = [];
+    const installer = new ToolInstaller({ download: async () => "#!/bin/sh\n", run: async (argv) => { commands.push(argv); return { status: 0, output: "installed" }; } });
+    const runtime = new SourcePluginRuntime({ db: env.db, roots: [{ dir: env.pluginsDir, origin: "local" }], outboxIntervalMs: 0, log: () => {}, cliInstalls: installer });
+    const router = createRouter();
+    registerSourcePluginRoutes(router, { database: env.db, runtime });
+    const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+      const response = await router.handle(new Request(`http://local${path}`, {
+        method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body)
+      }));
+      return { status: response.status, body: await response.json() as any };
+    };
+    const path = "/api/source-plugins/toolneeded/cli-install";
+    const listed = (await call("GET", "/api/source-plugins")).body.plugins.find((item: any) => item.id === "toolneeded");
+    expect(listed).toMatchObject({ installed: false, requires: [{ bin: "bun", install: "ready", installed: true }] });
+    expect((await call("POST", path, { bin: "curl" })).status).toBe(400);
+    expect((await call("POST", path, { bin: "bun" }, { "x-xuanwu-managed-execution": "1" })).status).toBe(403);
+    expect(commands).toEqual([]);
+
+    expect((await call("POST", path, { bin: "bun" })).body.install).toMatchObject({ bin: "bun", state: "running" });
+    await installer.settle();
+    expect((await call("GET", `${path}?bin=bun`)).body.install).toMatchObject({ state: "succeeded", version: Bun.version });
+    expect(commands).toHaveLength(1);
+    const events = listPiActionEvents(env.db, {}).map((event) => event.event_type);
+    expect(events).toEqual(expect.arrayContaining(["source_plugin.cli_install_started", "source_plugin.cli_installed"]));
+    await runtime.stop();
   });
 });

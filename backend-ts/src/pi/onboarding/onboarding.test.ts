@@ -60,6 +60,8 @@ describe("onboarding state", () => {
   test("steps advance, and the flow completes once every step is done or skipped", async () => {
     const { db } = await fixture();
     expect(onboardingPhase(readOnboardingState(db))).toBe("new");
+    expect(currentOnboardingStep(readOnboardingState(db))).toBe("tools");
+    setOnboardingStep(db, "tools", "done", NOW);
     expect(currentOnboardingStep(readOnboardingState(db))).toBe("know");
     setOnboardingStep(db, "know", "done", NOW);
     setOnboardingStep(db, "messages", "skipped", NOW);
@@ -72,9 +74,19 @@ describe("onboarding state", () => {
     expect(onboardingPhase(state)).toBe("done");
     expect(currentOnboardingStep(state)).toBe("");
   });
+
+  test("people who finished before the tools step existed are not sent back to it", async () => {
+    const { db } = await fixture();
+    const at = NOW.toISOString();
+    const done = Object.fromEntries(["know", "messages", "contact", "boundaries", "report"].map((step) => [step, { status: "done", at }]));
+    db.sqlite.run("insert into app_preferences (key, value, updated_at) values ('pi.onboarding', ?, ?)", [JSON.stringify({ steps: done, started_at: at, completed_at: at }), at]);
+    const state = readOnboardingState(db);
+    expect(onboardingPhase(state)).toBe("done");
+    expect(currentOnboardingStep(state)).toBe("");
+  });
 });
 
-describe("know card (step 1)", () => {
+describe("know card (step 2)", () => {
   test("lists Xuanwu, Codex and memory projects, and lets the model write the lines", async () => {
     const { db, site } = await fixture();
     const prompts: string[] = [];
@@ -186,7 +198,8 @@ describe("first report and say", () => {
       const response = await router.handle(new Request(`http://127.0.0.1:3008${path}`, { ...init, headers: { "content-type": "application/json", ...(init.headers ?? {}) } }));
       return { status: response.status, body: await response.json() as Record<string, any> };
     };
-    expect((await call("/api/pi/onboarding")).body).toMatchObject({ phase: "new", current_step: "know" });
+    expect((await call("/api/pi/onboarding")).body).toMatchObject({ phase: "new", current_step: "tools" });
+    expect((await call("/api/pi/onboarding/steps/tools", { method: "POST", body: JSON.stringify({ status: "skipped" }) })).body.current_step).toBe("know");
     expect((await call("/api/pi/onboarding/steps/know", { method: "POST", body: JSON.stringify({ status: "skipped" }) })).body.current_step).toBe("messages");
     expect((await call("/api/pi/onboarding/steps/bogus", { method: "POST", body: JSON.stringify({ status: "done" }) })).status).toBe(400);
     expect((await call("/api/pi/onboarding/steps/messages", { method: "POST", body: JSON.stringify({ status: "maybe" }) })).status).toBe(400);

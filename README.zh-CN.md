@@ -3,15 +3,13 @@
 
 # 玄武 Xuanwu
 
-**让 Coding Agent 24 小时持续工作。**
+**工程师的个人 Agent。**
 
-玄武是一个面向 Coding Agent 的常驻 AI 工程控制面，负责跨项目、跨 Provider、
-跨 Session 调度和管理工程工作。
+同事在钉钉、飞书里找你的事，你交代的一句话，你自己开着的 Codex / Claude 会话，
+玄武都看着：该记的记下，该回的起草，该写代码、查问题、部署的派给 Coding Agent 去做，
+做完先对照你的原意核验，再用一句人话告诉你。只有真正需要你拍板时才打扰你。
 
-你只需要给出工程目标和权限边界。玄武会把目标变成可追踪的工作，在无人值守时持续推进，
-恢复中断的执行，检查真实结果，并形成可审查的交付；只有确实需要人类判断时才把你叫回来。
-
-[English](README.md) · [路线图](#路线图) · [首次交付](docs/first-delivery.md) · [架构文档](docs/architecture/README.md) · [最新版本](https://github.com/williamnie/xuanwu/releases/latest)
+[English](README.md) · [它怎么工作](#它怎么工作) · [安装](#安装玄武和-xuanwu-skill) · [架构文档](docs/architecture/README.md) · [最新版本](https://github.com/williamnie/xuanwu/releases/latest)
 
 [![Release](https://img.shields.io/github/v/release/williamnie/xuanwu?display_name=tag)](https://github.com/williamnie/xuanwu/releases/latest)
 [![Release workflow](https://github.com/williamnie/xuanwu/actions/workflows/release.yml/badge.svg)](https://github.com/williamnie/xuanwu/actions/workflows/release.yml)
@@ -23,105 +21,142 @@
 > 玄武是采用 Apache License 2.0 的开源软件。遵守许可证条款即可进行商业使用、修改和分发，
 > 详见[许可证](#许可证)。
 
-## 最简单的用法
+## 一个例子
 
-把你本来想对 Codex 说的话写成 Issue。事情列好以后，只要说：
+> 同事小林在钉钉上找你：「帮忙把官网的新提交上一下 dev」
 
-> 我列了 10 个 Issue 在玄武里。现在启动这 10 个，你自己看着做。
+1. 玄武读完这段对话，判断这是一件能马上开工的部署活，挂到一件「事」上。
+2. 桌宠冒泡（或手机推送）：「小林找你：把官网新提交部署到 dev。我来合并部署，弄完回他。」
+3. 你点「好」，或者回一句「先别动」「你去查下」。
+4. Coding Agent 合并、部署；玄武对照小林的原话核验是否真的上了 dev，没做完不算完。
+5. 「已部署到 dev」这类纯事实的回复，单聊里可以直接替你发出；其他回复都留成草稿，由你决定发不发。
 
-玄武会启动你选中的 Issue，交给 Coding Agent 执行，能继续的事情自己继续；卡住时带着具体问题来问你，你回一句，它接着做。
+你不在电脑前时，事情照样往前走；你回来时看到的是结果，不是一堆待审批的卡片。
 
-第一次使用时，先[安装玄武和 Xuanwu Skill](#安装玄武和-xuanwu-skill)，之后直接说人话即可。
+## 它怎么工作
 
-## 当你离开电脑以后
+```mermaid
+flowchart LR
+  subgraph IN["进来的事"]
+    direction TB
+    A1["钉钉 / 飞书消息"]
+    A2["你的一句话<br/>（文字、语音、分享）"]
+    A3["定时任务"]
+    A4["你自己的<br/>Codex / Claude 会话"]
+  end
 
-Coding Agent 会写代码，玄武负责在人离开终端以后继续推进工程工作：
+  subgraph BRAIN["玄武主 Pi"]
+    direction TB
+    B1["分拣：忽略 / 记住 / 提醒<br/>回复草稿 / 建任务 / 跑技能"]
+    B2["事项 Matter<br/>保留发起人原话和完成标准"]
+    B3["结案核验<br/>对照原意判断是否真的办完"]
+    B1 --> B2 --> B3
+  end
 
-- **持续推进工作**：跨多个仓库运行队列和依赖感知的工程任务。
-- **监督长时间运行的 Agent**：跟踪每个 Run 与 Attempt，不依赖某个终端窗口一直打开。
-- **恢复中断**：在有界恢复预算内 resume 或 retry 失败的 Session。
-- **知道什么时候该问人**：安全范围内自主继续；缺少需求、凭据、审批或业务判断时进入 Attention。
-- **交回可审查结果**：保留 changed files、revision、检查、Evidence 与 Handoff，不接受 Agent
-  一句“完成”作为结果。
+  subgraph HANDS["执行"]
+    direction TB
+    C1["Coding Agent<br/>Codex · Claude · Pi · Qoder"]
+    C2["业务技能<br/>部署、设备控制等"]
+    C3["主 Pi 自带工具<br/>搜索、读网页、读文件"]
+  end
 
-整个控制循环保持明确：
+  subgraph OUT["你在哪里看到"]
+    direction TB
+    D1["手机 App"]
+    D2["桌宠（macOS）"]
+    D3["Web"]
+    D4["飞书 / Telegram<br/>早报、晚报"]
+  end
 
-<p align="center">
-  <img src="docs/assets/xuanwu-control-plane.png" alt="玄武控制面线路图：Web UI、CLI 和 IM Channel 经 Runner Core 与 Xuanwu Supervisor 调度 Codex、Claude、Pi、Qoder，并回到权威状态。" />
-</p>
+  IN --> B1
+  B2 --> HANDS
+  HANDS -- 结果与证据 --> B3
+  B3 --> OUT
+  OUT -- 好 / 改一下 / 不用 --> B2
+```
 
-## 不用盯着，也能信任结果
+- **事项（Matter）是中心**：一件事可能来自一条消息、你的一句话或一个定时任务，挂着相关的任务、
+  草稿和外部状态。它可以不属于任何项目，比如调研一个 GitHub 项目、比价买电脑、控制家里的设备。
+- **一个主 Pi 管全局**：决定这件事推给你、进简报还是安静办掉；草稿跟着事实走，事情变了就重写或作废。
+- **工程活交给 Coding Agent**：每个任务绑定项目、工作目录和权限，跟踪每一次运行，中断后在有限的
+  预算内续跑或重试；验收看真实的改动、测试和部署结果，不接受 Agent 一句「完成」。
+- **越用越懂你**：你已经自己处理了的事，玄武会把卡片收起，记成「我慢了」，不当成你拒绝；
+  你改过的草稿、纠正过的判断会记成偏好。
 
-Agent 说“完成”不等于完成。Supervisor 会检查真实 Session 与 workspace 事实，让可恢复的工作
-继续推进，并记录 Work 是已经完成、执行失败还是确实需要人。Evidence 与 Handoff 让结果可审查，
-而不要求你盯着每一个 Turn。
+## 你在哪里用它
 
-## 核心能力
+| 入口 | 适合做什么 |
+| --- | --- |
+| 手机 App（Flutter） | 一条主对话加待决卡片；语音输入与朗读、系统分享、通知里一键发送草稿。目前需从 [`mobile/`](mobile/README.md) 自行构建。 |
+| 桌宠（macOS） | 有事在屏幕角落冒泡，点「好」或说一句话就交出去；你在电脑前时手机推送自动暂停。见 [`desktop/pet/`](desktop/pet/README.md)。 |
+| Web | 主对话、事项、任务与运行详情、设置和上手引导。 |
+| 飞书 / Telegram | 选一个主联系会话接收主动消息、提醒和早晚报；文本审批需要本人在单聊里绑定一次。 |
+| Codex / Claude Code 里的 Xuanwu Skill | 在你正在用的 Coding Agent 里直接建任务、启动、查看状态。 |
 
-- **Work 与 Run 控制**：把目标变成绑定项目的 Work，跟踪每个 Run/Attempt，明确项目、
-  工作目录、Provider、权限和依赖，不让模型猜测作用域。
-- **无人值守编排**：支持周期任务、Standing Order、Heartbeat 和依赖感知队列，不打开终端也能持续推进。
-- **监督与恢复**：在有界预算内 resume/retry，避免重放已知副作用；需要人时进入 Attention。
-- **真实结果审查**：保留测试、lint、build、Git、HTTP、浏览器、Approval 与 Handoff 事实，
-  但不把模型文案当成证明。
-- **Provider-neutral 执行**：所有 Provider 进入统一的 Run/Attempt 生命周期，不让项目状态绑定某个 Agent。
-- **可审计交付**：changed files、revision、Evidence、Approval、通知和 release/PR 动作最终汇入
-  Handoff，而不是停留在模型生成的成功文案。
-- **受控部署**：控制面与 SQLite authority 运行在你掌控的机器上；Release 安装将 Web Gateway、
-  Runner Core 与 Agentic Worker 隔离为三个系统进程。
+消息来源目前支持钉钉和飞书，分别要用命令行工具 `dws`、`lark-cli`，上手时可以一键装上，见[第三方软件](#第三方软件)。
 
-## Provider 支持状态
+## 放权与边界
 
-当前 Release 注册了四个 Coding Agent Provider。只有已经启用且运行时就绪的 Provider 才会在
-catalog 中允许提交新 Work；这里的状态表示真实验收程度，不以“仓库里已经有 adapter 代码”冒充可用。
+- **对外回复默认是草稿。** 只有单聊里的纯事实告知（已部署、已修好、版本号这类）会替你直接发出，
+  群聊一律不发；含提问、承诺、道歉或评价的不发，休息时段不发，每天最多 20 条。发出后能在事项里看到原文并纠正。
+- **你在自己的对话里点名要做的事直接执行；玄武自己发起的高风险动作仍然先问你。**
+- **生产环境、资金、对外发送和不明确的任务**，即使能开工也会先给你看。
+- 技能按声明的命令和参数执行；技能内容一改，之前的授权就失效。
+
+## Coding Agent 支持状态
 
 | Provider | 状态 | 说明 |
 | --- | --- | --- |
-| Codex | **已测试** | 默认完整 Provider；真实执行、Session、恢复、中断和交付链路已经过测试。 |
-| Claude / Claude Code | **预览，尚未真实测试** | 可复用本机 Claude Code 登录、配置与 Session，也支持显式 SDK 认证；已有自动化测试覆盖，但真实账号端到端链路尚未完成 live acceptance。 |
-| Pi Coding Agent | **预览** | 通过 RPC 执行，支持 Session 读取/恢复、中断、模型发现及 Session 内模型切换；Release 已包含 Xuanwu policy extension，但在更广泛的真实使用评估完成前保持预览。 |
-| Qoder | **预览** | 使用 SDK 1.0.32 与配套 CLI 1.1.40，支持 Session 创建/列表/读取/恢复、中断、审批和模型发现；已有真实账号验收，但集成与再分发边界仍保持预览。 |
+| Codex | **已测试** | 默认执行 Provider；真实执行、Session、恢复、中断和交付链路已经过测试。 |
+| Claude / Claude Code | **预览** | 可复用本机 Claude Code 登录、配置与 Session，也支持 herdr 原生终端模式；真实账号端到端链路尚未完成验收。 |
+| Pi Coding Agent | **预览** | 通过 RPC 执行，支持 Session 读取/恢复、中断、模型发现及 Session 内模型切换。 |
+| Qoder | **预览** | 支持 Session 创建/读取/恢复、中断、审批和模型发现；集成与再分发边界仍保持预览。 |
 
-未指定标题的 Codex 会话可复用 Supervisor 的模型配置，通过一次 LLM 调用自动命名。
-格式为 `MMDD｜类型｜主题`，Prompt、类型和主题跟随应用的中英文语言设置；日期按后端动态检测的系统时区转换，不依赖浏览器。
-保留用户标题，语言切换不批量改名历史会话，命名失败不阻塞执行。
-命名规则与 API 参数见 [Codex 对接说明](docs/codex-integration.md)。
-
-## 路线图
-
-在“设置 → 通知与外部连接 → 联系我与通知”中，可从已配置的飞书或 Telegram 默认会话中
-选择主联系会话，统一接收主动消息、提醒和简报。选择前保留现有通知，项目与原会话路由仍然
-独立保留。接收通知不会获得审批权限；文本审批需要本人在选定的单聊中回发一次性绑定指令。
-卡片与待决汇总按事项、接收目标共享去重，排队中的消息不会被报告为已送达。
-没有可运行的定时简报时，超限消息在用户时区进入次日后按当天额度和有效作息恢复；
-没有工作日的作息也使用次日恢复出口，不无限期暂存。“绑定玄武 是什么”等咨询仍为普通聊天，
-只有完整绑定口令才按绑定指令处理。
-
-玄武正在向一个 Provider-neutral、可远程操作、能够长期无人值守运行的 AI 工程控制面演进。
-
-| 阶段 | 重点 | 带来的能力 |
-| --- | --- | --- |
-| 已支持 | 经过测试的 Codex 执行，以及持久化 Work/Run、监督恢复、Attention、Evidence 与 Handoff | 从一个控制面跨项目运行长期工程任务 |
-| 已支持 | Telegram IM | Adapter、long polling、严格来源 allowlist、Conversation、通知、项目选择和 inline action 已通过真实 Bot 验收并部署到本地运行态 |
-| 预览 | Claude、Pi Coding Agent 与 Qoder 执行 Provider | 在继续完成真实验收的同时，通过同一套 Work/Run 生命周期评估不同 Coding Agent |
-| 计划 | 继续接入 Kimi Code、zcode、OpenCode 等 Coding Agent Provider | 在不改变 Work/Run 生命周期的情况下接入更广泛的 Agent 生态 |
-| 后续 | 更多 IM Channel 与更完整的 Provider 路由 | 按能力、健康状态和策略调度 Agent，并从更多入口管理工程工作 |
-
-路线图表达产品方向，不代表具体版本或交付日期。只有真实执行、恢复和交付链路通过所需的
-集成验收后，相关能力才会标记为“已支持”。
+Coding Agent 既可以跑在玄武所在的机器上，也可以跑在[远程节点](#远程节点测试版)上。
 
 ## 当前状态
 
-玄武仍在快速演进。`v0.2.x` 面向在自有可信机器上运行的个人开发者和小型团队。“常驻”描述的是
-daemon、scheduler 与恢复模型，不是可用性 SLA；宿主机与配置的 Provider 仍需保持在线。玄武不是
-经过加固的多租户隔离边界，Web UI 不应直接暴露到公网。
+玄武仍在快速演进，`main` 正处在 v0.4.0 开发周期：事项、主 Pi、结案核验、通用事务、语音与分享入口、
+钉钉代发事实类告知都已上线；Web 和 App 已改为「主对话 + 事项卡片」。**最新 Release 仍是 v0.2.15，
+落后 `main` 很多**，上面大部分能力需要[从源码运行](#从源码运行)才能用到。
+
+玄武面向在自有可信机器上运行的个人开发者。“常驻”描述的是 daemon、scheduler 与恢复模型，不是可用性
+SLA；宿主机与配置的模型服务仍需保持在线。玄武不是经过加固的多租户隔离边界，Web UI 不应直接暴露到公网。
 
 GitHub 仓库、Release 资产、二进制、CLI、Skill、环境变量、服务标识和默认数据目录统一使用
-**Xuanwu**：命令为 `xuanwu`，环境变量前缀为 `XUANWU_*`。
+**Xuanwu**：命令为 `xuanwu`，环境变量前缀为 `XUANWU_*`。助手默认叫「玄武」，可以在设置里改名。
 
 ## 给玄武安装技能
 
-在「设置 → 高级 → 技能」管理玄武自己的技能库，也可以直接在对话中要求安装、使用、更新、回滚或卸载技能。支持 Git 仓库、本地目录和直接编写，提供项目级与实例级作用域。详见[技能库使用说明](docs/skills.md)。
+在「设置 → 高级 → 技能」管理玄武自己的技能库，也可以直接在对话中要求安装、使用、更新、回滚或卸载技能。
+支持 Git 仓库、本地目录和直接编写，提供项目级与实例级作用域。想接入一个设备或外部服务，把它的 CLI
+说明发给玄武，它会起草成技能；你采纳一次即授权，以后一句话或定时就能调用。详见[技能库使用说明](docs/skills.md)。
+
+## 第三方软件
+
+玄武靠调用别的命令行工具来收消息、跑编码任务。**安装器默认只装玄武自己**，
+用到哪项功能再装对应的工具。`dws`、`lark-cli` 和 herdr 可以一键安装，其余要自己装：
+
+| 软件 | 什么时候需要 | 安装 | 登录 |
+| --- | --- | --- | --- |
+| [`dws`](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli)（钉钉 CLI） | 接收钉钉消息、以你本人身份回复 | `npm install -g dingtalk-workspace-cli` | 在玄武里点「授权」；需要企业管理员开通授权 |
+| [`lark-cli`](https://github.com/larksuite/cli)（飞书 CLI） | 接收飞书消息、以你本人身份回复；只用飞书机器人当联系渠道时不需要 | `npx @larksuite/cli@latest install` | 在玄武里点「授权」，会引导你建飞书应用 |
+| [Codex CLI](https://developers.openai.com/codex/cli/) | 用 Codex 执行任务（默认） | `npm install -g @openai/codex` | `codex login` |
+| [Claude Code CLI](https://code.claude.com/docs/en/setup) | herdr 模式必需；默认 SDK 模式已自带运行程序，装了 CLI 便于登录订阅账号 | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude auth login` |
+| [herdr](https://herdr.dev/docs/install/) 0.9.5 或更新 | 只有把 Claude 切到[原生终端模式](#claude-原生终端herdrpreview)时需要 | `curl -fsSL https://herdr.dev/install.sh \| sh` | 无需登录 |
+| [Pi CLI](https://github.com/earendil-works/pi) | 只有用 Pi 执行编码任务时需要；玄武助手自己用的 Pi 已内置 | `npm install -g @earendil-works/pi-coding-agent` | 在 `pi` 里登录 |
+| Node.js / npm | 上面用 `npm` / `npx` 安装的工具；Qoder（程序已自带，但要用 Node.js 运行） | [nodejs.org](https://nodejs.org/) | 无 |
+| Git | 项目任务、改动核验 | 系统包管理器 | 无 |
+
+- **一键安装。** 三种方式任选：让 Agent 代装时，它会先问你要哪几个；自己运行安装命令时，在 `bash` 前加
+  `XUANWU_INSTALL_TOOLS=dws,lark-cli,herdr`（或 `all`）；上手引导第 1 步也会列出来，勾选就装。之后想补装，
+  `dws`、`lark-cli` 在 设置 → 来源插件，herdr 在 设置 → AI 连接（切到 herdr 模式后），远程节点也可以。都装到 `~/.local`，
+  不需要管理员权限，来源是各工具的官方安装脚本或 npm 包。`lark-cli` 要求电脑上已有 Node.js。
+- **装在执行任务的那台机器上。** 消息 CLI 装在玄武所在的机器；Codex、Claude、Pi、herdr 装在实际跑任务的
+  机器，用了[远程节点](#远程节点测试版)就是那个节点。
+- **自己装的工具，最好在装玄武之前装好。** 后台服务使用安装玄武那一刻终端里的 `PATH`，外加 `~/.local/bin`。之后才装、
+  并且装在其他新目录里的工具，玄武会找不到：在能运行该工具的终端里重新运行一次玄武的安装命令即可，数据不受影响。
+- **钉钉、飞书消息来源、herdr 模式和一键安装都不在最新 Release v0.2.15 里**，目前要[从源码运行](#从源码运行)。
 
 ## 安装玄武和 Xuanwu Skill
 
@@ -136,8 +171,8 @@ GitHub 仓库、Release 资产、二进制、CLI、Skill、环境变量、服务
 按 https://github.com/williamnie/xuanwu/blob/main/docs/agent-install.md 安装玄武
 ```
 
-[这份说明](docs/agent-install.md)是写给 Agent 看的：装前检查、安装命令、怎么判断装好、
-帮你在浏览器里登录，以及常见报错怎么处理。Agent 会顺带给自己装好 xuanwu Skill，全程不读取、
+[这份说明](docs/agent-install.md)是写给 Agent 看的：装前检查、先告诉你要装什么并问你要不要
+钉钉、飞书、herdr 这些工具、安装命令、怎么判断装好、帮你在浏览器里登录，以及常见报错怎么处理。Agent 会顺带给自己装好 xuanwu Skill，全程不读取、
 不转述你的访问 Token。安装器要下载 Release 并注册用户级后台服务，Agent 会请你批准一次在沙箱外运行。
 
 ### 已克隆仓库，只安装 Skill
@@ -172,7 +207,7 @@ export XUANWU_AGENT_SKILL_TARGET=claude  # 或 all、none；默认 codex
 安装完成后，在 Coding Agent 的下一轮对话或新会话中使用 Skill。
 
 把 Xuanwu Skill 安装到 Claude Code，与在玄武中选择 Claude 作为执行 Provider 是两件事；
-安装 Skill 不会改变上面 Claude Provider **尚未真实测试**的状态。
+安装 Skill 不会改变上面 Claude Provider **预览**的状态。
 
 安装后直接说人话即可：`我列了 10 个 Issue 在玄武里，现在启动这 10 个，你自己看着做。`
 
@@ -186,8 +221,8 @@ export XUANWU_AGENT_SKILL_TARGET=claude  # 或 all、none；默认 codex
   `sudo loginctl enable-linger $USER`。
 
 可选：已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)。装了的话，玄武助手直接复用你的 ChatGPT
-登录，也能跑 Codex 会话；没装也行，上手时用 ChatGPT / Claude 订阅账号或 API Key 登录。Node.js 只有可选的
-Qoder 代码 agent 需要。钉钉、飞书消息来源各自需要官方命令行工具（`dws`、`lark-cli`），上手时会给出安装链接。
+登录，也能跑 Codex 会话；没装也行，上手时用 ChatGPT / Claude 订阅账号或 API Key 登录。
+钉钉、飞书、Claude 原生终端等功能还需要别的工具，可以让安装器一起装，见[第三方软件](#第三方软件)。
 
 安装器会下载匹配平台的产物、校验 SHA-256 checksum、默认安装 Codex 的 Xuanwu Skill，并注册
 Web Gateway、Runner Core 和 Agentic Worker 用户服务。仓库公开后的 Release 还会发布 GitHub
@@ -252,6 +287,7 @@ cat "$HOME/Library/Application Support/xuanwu-bun-live/state/auth_token"
 ## 从源码运行
 
 前置条件：[Bun](https://bun.sh/)、Node.js/npm、Git，以及已登录的 Codex CLI。
+要接钉钉、飞书或使用 herdr，另外装好对应的[第三方软件](#第三方软件)。
 
 ```bash
 git clone https://github.com/williamnie/xuanwu.git
@@ -350,5 +386,5 @@ Fixture 通过不代表真实 Provider 账号、外部 Connector、浏览器会�
 ## Claude 原生终端（herdr，preview）
 
 在 设置 → AI 连接 中把 Claude 切换为「herdr 原生终端」（中心与各节点分别切换，立即生效），即可在 herdr 终端运行交互式 Claude。
-执行节点需已安装 herdr 与 Claude CLI；herdr 服务由玄武自动启动并维护专用会话 `xuanwu`。
+执行节点需已安装 herdr 0.9.5 或更新版本与 Claude CLI（[安装命令](#第三方软件)）；herdr 服务由玄武自动启动并维护专用会话 `xuanwu`。
 默认 SDK 模式不变。详见 [安装配置及限制](docs/claude-herdr.md)。

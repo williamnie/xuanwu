@@ -106,6 +106,10 @@ export const systemApi = {
     body: JSON.stringify({ mode }),
   }),
 
+  herdrInstall: () => request('/api/code-agents/claude/herdr-install'),
+
+  startHerdrInstall: () => request('/api/code-agents/claude/herdr-install', { method: 'POST', body: '{}' }),
+
   updateCodeAgent: (id, enabled) => request(`/api/code-agents/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({ enabled }),

@@ -17,9 +17,11 @@
   检测时发现服务不在会自动重新拉起。
 - 接手终端：在执行节点运行 `herdr session attach xuanwu`。
 
-执行节点仍需要预先具备（一键安装 herdr 计划后续提供）：
+执行节点需要具备：
 
-1. [herdr](https://herdr.dev/docs/install/) **0.9.5 或更新版本**，位于玄武服务的 PATH 中。
+1. [herdr](https://herdr.dev/docs/install/) **0.9.5 或更新版本**。没装时在上面的 Claude 卡片里点「安装 herdr」（本机与远程节点都可以）：
+   跑 herdr 官方安装脚本，装到执行节点的 `~/.local/bin`，装好后自动重新检测。用 Homebrew 等装的旧版本请用原来的方式升级。
+   自己装的要位于玄武服务的 PATH 中。
 2. Claude Code CLI，并以玄武服务用户运行过 `claude auth login`、在项目目录完成一次目录信任。
 3. `curl`（hooks 回调使用）。
 

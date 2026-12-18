@@ -12,6 +12,7 @@ import { nodeDesktopNoticeHandlers } from "./desktopNotice.ts";
 import { nodeSkillCommandHandlers } from "./nodeSkillCommand.ts";
 import { startNodeProviders } from "./nodeProviders.ts";
 import { nodeClaudeModeHandlers } from "./nodeClaudeMode.ts";
+import { nodeHerdrInstallHandlers } from "./nodeHerdrInstall.ts";
 import { currentNodeCommand, nodeServicePlan, removeNodeService, writeNodeService } from "./service.ts";
 import { stringValue as stringField } from "../util/values.ts";
 import { bt } from "../i18n/text.ts";
@@ -37,7 +38,8 @@ export async function runNodeCommand(args: string[], env: Record<string, string 
   const appEvents: { forward?: (event: unknown) => void } = {};
   const { registry, stateDir, providers } = await startNodeProviders((event) => appEvents.forward?.(event));
   const options = nodeAgentOptions(config, () => registry.readyProviders(), join(stateDir, "node"));
-  options.handlers = { ...options.handlers, ...nodeClaudeModeHandlers({ registry, config: providers.claude, stateDir }) };
+  options.handlers = { ...options.handlers, ...nodeClaudeModeHandlers({ registry, config: providers.claude, stateDir }),
+    ...nodeHerdrInstallHandlers(() => registry.refreshConfigured(providers)) };
   const agent = new NodeAgent(options);
   appEvents.forward = (event) => agent.emitAppEvent(event);
   process.once("SIGINT", () => agent.stop());

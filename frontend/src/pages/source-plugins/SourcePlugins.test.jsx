@@ -146,3 +146,16 @@ test('list row: shows the new CLI version when there is no other issue', () => {
   const failing = renderToStaticMarkup(<SourcePluginList onConfigure={noop} onToggle={noop} plugins={[{ ...UPDATABLE, health: PLUGIN.health }]} />);
   expect(failing).not.toContain('有新版本');
 });
+
+test('a missing CLI offers one-click install when the plugin declares how, or says Node.js is needed', () => {
+  const plugin = install => ({ ...PLUGIN, requires: [{ bin: 'demo-cli', install_doc: 'https://example.test/doc', install }] });
+  const missing = { requires_missing: ['demo-cli'], auth: { status: 'unauthorized', detail: '' } };
+  const render = (install, props = {}) => renderToStaticMarkup(<OverviewTab checks={missing} onInstall={() => {}} onRefreshChecks={() => {}} plugin={plugin(install)} {...props} />);
+  expect(render('ready')).toContain('安装</button>');
+  expect(render('needs_npm')).toContain('要先装 Node.js');
+  expect(render('needs_npm')).not.toContain('安装</button>');
+  expect(render('')).not.toContain('安装</button>');
+  const running = render('ready', { installing: true, install: { bin: 'demo-cli', state: 'running', output: 'downloading' } });
+  expect(running).toContain('INSTALL · RUNNING');
+  expect(running).toContain('downloading');
+});

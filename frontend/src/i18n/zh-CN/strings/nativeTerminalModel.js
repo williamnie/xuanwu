@@ -12,7 +12,7 @@ export default Object.freeze({
   "s.nativeTerminalModel.11": "未启用",
   "s.nativeTerminalModel.12": "终端",
   "s.nativeTerminalModel.13": "{sessionsLength} 个",
-  "s.nativeTerminalModel.14": "在执行节点安装 herdr 0.9.5 或更新版本（一键安装将在后续版本提供）",
+  "s.nativeTerminalModel.14": "在执行节点安装 herdr 0.9.5 或更新版本",
   "s.nativeTerminalModel.15": "以运行玄武的系统用户执行 claude auth login",
   "s.nativeTerminalModel.16": "完成后点击「重新检测」；herdr 服务会由玄武自动启动",
   "s.nativeTerminalModel.17": "未知",
@@ -27,4 +27,5 @@ export default Object.freeze({
   "s.nativeTerminalModel.26": "终端已关闭；在玄武继续时会以 --resume 新开 herdr pane。",
   "s.nativeTerminalModel.27": "Claude 正在 herdr pane {pane_id} 中运行：在执行节点打开该 pane 接手，或在玄武继续；不要另起 resume 进程。",
   "s.nativeTerminalModel.28": "在玄武继续即可，系统会以 --resume 新开 herdr pane；不导出命令以免与原生终端双写。",
+  "s.nativeTerminalModel.29": "点下面的「安装 herdr」，装在执行节点的用户目录，不需要管理员权限",
 });

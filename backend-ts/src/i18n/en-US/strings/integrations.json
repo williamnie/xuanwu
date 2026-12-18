@@ -185,5 +185,11 @@
  "b.integrations.github.issueDelivery.6": ",",
  "b.integrations.github.issueDelivery.7": "CI didn't pass: {value}. Recorded only, not retried automatically: {ciFailureReason}. Still waiting for human review; not treated as a CI pass or merge authorization.",
  "b.integrations.github.issueDelivery.8": "Draft PR: {String}\n\n{reason}",
- "b.integrations.github.issueDelivery.9": "The draft PR's CI checks failed: {value}. Read the actual failure logs and decide whether it's from this change, an environment problem or an old failure; only fix regressions from this task, and ask for help if you can't handle it yourself."
+ "b.integrations.github.issueDelivery.9": "The draft PR's CI checks failed: {value}. Read the actual failure logs and decide whether it's from this change, an environment problem or an old failure; only fix regressions from this task, and ask for help if you can't handle it yourself.",
+ "b.integrations.toolInstall.1": "Install command exit code {value}",
+ "b.integrations.toolInstall.2": "npm isn't on this computer. Install Node.js first (https://nodejs.org/)",
+ "b.integrations.toolInstall.3": "Couldn't download the install script: {url} returned {status}",
+ "b.integrations.toolInstall.4": "{url} didn't return an install script; stopped",
+ "b.integrations.toolInstall.5": "The install command finished, but {bin} can't be found",
+ "b.integrations.toolInstall.6": "{bin} is installed but won't run: {error}"
 }

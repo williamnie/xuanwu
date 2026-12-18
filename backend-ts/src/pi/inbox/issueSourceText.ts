@@ -10,10 +10,13 @@ const HEADING = () => (bt("b.pi.inbox.issueSourceText.1"));
 const INTRO = () => (bt("b.pi.inbox.issueSourceText.2", { HEADING: HEADING() }));
 const TRUNCATED = () => (bt("b.pi.inbox.issueSourceText.3"));
 const TOTAL_LIMIT = 8000;
+/** 原文段标题在各语言下的写法：建单时的界面语言可能和执行时不同，识别时两种都认。 */
+export const ISSUE_SOURCE_HEADING_PATTERN = "(?:原文|Original messages)";
 const PRIOR_SELF_WINDOW_MS = 30 * 60 * 1000;
 const FOLLOW_SELF_WINDOW_MS = 5 * 60 * 1000;
 const MAX_PRIOR_SELF_MESSAGES = 3;
 const MAX_FOLLOW_SELF_MESSAGES = 2;
+const MAX_WITHIN_SELF_MESSAGES = 20;
 const AUTO_REPLY_PREFIX = /^\s*[\[【]自动回复[\]】]/;
 
 type SourceMessage = { id: number; inbox_chat_id?: number; is_self?: number | boolean; actor: string; occurred_at: string; content: string };
@@ -70,23 +73,26 @@ export function issueSourceEventIds(db: RunnerDatabase, evidenceRefs: string[]):
       if (nonSelfGap > 1) break;
     }
 
-    // 2. 段内与紧随的本人回应消息（如“okk ,那我先看看”），窗口限制在最后一条证据后 5 分钟内。
-    const after = db.sqlite.query<{ id: number; is_self: number; occurred_at: string; content: string }, [number, number]>(
-      `select id, is_self, occurred_at, content from external_events
+    // 2. 段内（证据之间）的本人消息全部带上；它们不占紧随回应的名额。
+    const within = db.sqlite.query<{ id: number; content: string }, [number, number, number, number]>(
+      `select id, content from external_events
+       where inbox_chat_id = ? and id > ? and id < ? and is_self = 1 order by id asc limit ?`
+    ).all(chatId, minId, maxId, MAX_WITHIN_SELF_MESSAGES);
+    for (const item of within) if (item.content.trim() !== "") allIds.add(item.id);
+
+    // 3. 紧随最后一条证据的本人回应（如“okk ,那我先看看”），限 5 分钟内、最多 2 条。
+    const after = db.sqlite.query<{ id: number; occurred_at: string; content: string }, [number, number]>(
+      `select id, occurred_at, content from external_events
        where inbox_chat_id = ? and id > ? and is_self = 1 order by id asc limit 6`
-    ).all(chatId, minId);
+    ).all(chatId, maxId);
     let pickedFollow = 0;
     for (const item of after) {
-      if (allIds.has(item.id)) continue;
-      if (item.id > maxId) {
-        const itemMs = Date.parse(item.occurred_at);
-        if (Number.isFinite(maxMs) && Number.isFinite(itemMs) && itemMs - maxMs > FOLLOW_SELF_WINDOW_MS) break;
-      }
-      if (item.content.trim() !== "") {
-        allIds.add(item.id);
-        pickedFollow += 1;
-        if (pickedFollow >= MAX_FOLLOW_SELF_MESSAGES) break;
-      }
+      const itemMs = Date.parse(item.occurred_at);
+      if (Number.isFinite(maxMs) && Number.isFinite(itemMs) && itemMs - maxMs > FOLLOW_SELF_WINDOW_MS) break;
+      if (item.content.trim() === "") continue;
+      allIds.add(item.id);
+      pickedFollow += 1;
+      if (pickedFollow >= MAX_FOLLOW_SELF_MESSAGES) break;
     }
   }
 
@@ -127,7 +133,7 @@ function sourceBlock(row: SourceMessage, tz: { time_zone: string; source: "user"
   const chars = Array.from(neutralize(redactSensitiveText(row.content)));
   const content = chars.slice(0, 2000).join("") + (chars.length > 2000 ? TRUNCATED() : "");
   const actor = neutralize(row.actor);
-  const label = row.is_self ? `本人（${actor}）` : actor;
+  const label = row.is_self ? bt("b.pi.inbox.issueSourceText.6", { actor }) : actor;
   return `\n\n**${label}** · ${formatSourceTimestamp(row.occurred_at, tz)}\n`
     + content.split(/\r?\n/).map(line => `> ${line}`).join("\n");
 }
@@ -139,7 +145,7 @@ function omitted(count: number): string {
 /** 提案重试或已有原文时保持原描述。附件仍由原有逻辑追加。 */
 export function withIssueSourceText<T extends Record<string, unknown>>(db: RunnerDatabase, payload: T, evidenceRefs: string[]): T {
   const description = String(payload.description ?? "");
-  if (/^## 原文\s*$/m.test(description)) return payload;
+  if (new RegExp(`^## ${ISSUE_SOURCE_HEADING_PATTERN}\\s*$`, "m").test(description)) return payload;
   const section = issueSourceTextSection(db, evidenceRefs);
   return section ? { ...payload, description: `${description}\n\n${section}` } : payload;
 }

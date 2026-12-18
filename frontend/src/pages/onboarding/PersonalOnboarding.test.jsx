@@ -7,7 +7,7 @@ import {
 } from './onboardingModel.js';
 
 // 上手对话（personal-agent-experience 第 4 节）。全部为构造数据。
-const steps = (overrides = {}) => Object.fromEntries(['know', 'messages', 'contact', 'boundaries', 'report']
+const steps = (overrides = {}) => Object.fromEntries(['tools', 'know', 'messages', 'contact', 'boundaries', 'report']
   .map(id => [id, { status: overrides[id] || 'pending', at: '' }]));
 const CARD = {
   about: ['你在 Acme 做官网'],
@@ -49,8 +49,8 @@ test('boundaries step explains defaults in one paragraph', () => {
 test('model helpers: gate, resume hint, selection and sentences', () => {
   expect(shouldAutoOpen({ phase: 'new' })).toBe(true);
   expect(shouldAutoOpen({ phase: 'dismissed' })).toBe(false);
-  const view = { phase: 'dismissed', current_step: 'messages', steps: steps({ know: 'done' }) };
-  expect(doneCount(view)).toBe(1);
+  const view = { phase: 'dismissed', current_step: 'messages', steps: steps({ tools: 'skipped', know: 'done' }) };
+  expect(doneCount(view)).toBe(2);
   expect(resumeHint(view)).toEqual({ left: 4, step: 'messages' });
   expect(resumeHint({ phase: 'done', steps: steps() })).toBeNull();
   expect(removeLine(cardSelection(CARD), 'habits', '回复用中文、简短').habits).toEqual(['部署前先建 issue']);

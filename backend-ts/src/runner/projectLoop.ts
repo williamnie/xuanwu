@@ -21,6 +21,7 @@ import { parseMcpPolicy } from "../mcp/policy.ts";
 import { githubWorkExecutionContext } from "../integrations/github/issueWorkflow.ts";
 import { listIssueEvents } from "../db/repositories/issueEvents.ts";
 import { neutralize } from "../pi/inbox/triageContext.ts";
+import { ISSUE_SOURCE_HEADING_PATTERN } from "../pi/inbox/issueSourceText.ts";
 import { optionalDate } from "./issueWatchdog.ts";
 import { providersForProjectCwd } from "../nodes/remoteExecution.ts";
 import { cleanString } from "../util/values.ts";
@@ -154,10 +155,12 @@ export function buildIssuePromptForTest(project: Project, issue: Issue, database
   return buildIssuePrompt(project, issue, database);
 }
 
+const ISSUE_SOURCE_SECTION = new RegExp(`^## ${ISSUE_SOURCE_HEADING_PATTERN}[ \\t]*\\r?\\n[\\s\\S]*?(?=^## |(?![\\s\\S]))`, "gm");
+
 export function buildIssuePrompt(project: Project, issue: Issue, database?: RunnerDatabase): string {
   const title = issue.title.trim();
   // 原文保持存储格式；仅在进入模型提示词时消除分拣控制标记。
-  const description = issue.description.trim().replace(/^## 原文[ \t]*\r?\n[\s\S]*?(?=^## |(?![\s\S]))/gm, neutralize);
+  const description = issue.description.trim().replace(ISSUE_SOURCE_SECTION, neutralize);
   const base = description === "" || description === title
     ? title
     : [`# ${title}`, "", description].join("\n");

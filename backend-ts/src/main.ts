@@ -2,6 +2,10 @@ import { coldStartTrace } from "./benchmarks/coldStart.ts";
 import { formatBunVersion } from "./buildInfo.ts";
 import { commandMode } from "./mainMode.ts";
 import { resolveServerRole } from "./serverRole.ts";
+import { ensureUserBinOnPath } from "./util/userBin.ts";
+
+// 一键安装的工具在 ~/.local/bin；服务的 PATH 可能不含它。
+ensureUserBinOnPath();
 
 if (Bun.argv[2] === "__runtime-observability-worker") {
   const [, databasePath = "", parentPIDText = "0"] = Bun.argv.slice(2);

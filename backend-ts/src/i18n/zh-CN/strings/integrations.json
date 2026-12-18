@@ -185,5 +185,11 @@
  "b.integrations.github.issueDelivery.6": "、",
  "b.integrations.github.issueDelivery.7": "CI 未通过：{value}。仅记录，不自动重试：{ciFailureReason}。仍等待人工评审；不视为 CI 通过或合并授权。",
  "b.integrations.github.issueDelivery.8": "草稿 PR：{String}\n\n{reason}",
- "b.integrations.github.issueDelivery.9": "草稿 PR 的 CI 检查失败：{value}。读取实际失败日志，判断是本次修改、环境故障还是旧失败；仅修复本任务回归，无法自行处理时求助。"
+ "b.integrations.github.issueDelivery.9": "草稿 PR 的 CI 检查失败：{value}。读取实际失败日志，判断是本次修改、环境故障还是旧失败；仅修复本任务回归，无法自行处理时求助。",
+ "b.integrations.toolInstall.1": "安装命令退出码 {value}",
+ "b.integrations.toolInstall.2": "这台电脑上没有 npm，请先安装 Node.js（https://nodejs.org/）",
+ "b.integrations.toolInstall.3": "下载安装脚本失败：{url} 返回 {status}",
+ "b.integrations.toolInstall.4": "{url} 返回的不是安装脚本，已停止",
+ "b.integrations.toolInstall.5": "安装命令跑完了，但找不到 {bin}",
+ "b.integrations.toolInstall.6": "{bin} 装上了，但运行不起来：{error}"
 }
