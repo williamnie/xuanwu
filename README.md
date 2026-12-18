@@ -99,8 +99,8 @@ flowchart LR
 
 | Surface | What it is for |
 | --- | --- |
-| Mobile app (Flutter) | One main conversation plus decision cards; voice input and read-aloud, share sheet, send a draft straight from the notification. Build it yourself from [`mobile/`](mobile/README.md) for now. |
-| Desktop pet (macOS) | Pops up in a corner of the screen when something needs you; click OK or type a sentence to hand it off. Phone pushes pause while you are at the computer. See [`desktop/pet/`](desktop/pet/README.md). |
+| Mobile app (Flutter) | One main conversation plus decision cards; voice input and read-aloud, share sheet, send a draft straight from the notification. [Download the Android APK](https://github.com/williamnie/xuanwu/releases/latest). **LAN only. Keep the phone and hub on the same local network.** Push notifications use Firebase Cloud Messaging (FCM). Enable Google Services Framework and Google Play services on the phone and [configure FCM on the hub](mobile/README.md). |
+| Desktop pet (macOS) | Pops up in a corner of the screen when something needs you; click OK or type a sentence to hand it off. Phone pushes pause while you are at the computer. [Download for Apple silicon](https://github.com/williamnie/xuanwu/releases/latest). See [`desktop/pet/`](desktop/pet/README.md). |
 | Web | Main conversation, matters, tasks and run details, settings, and onboarding. |
 | Feishu / Telegram | Pick one primary chat for proactive messages, reminders, and briefs. Text approvals need a one-time binding from you in a direct chat. |
 | Xuanwu Skill in Codex / Claude Code | Create, start, and check tasks from the coding agent you already use. |
@@ -134,11 +134,9 @@ Coding agents can run on the machine that hosts Xuanwu or on [remote nodes](#rem
 
 ## Current status
 
-Xuanwu is moving fast, and `main` is in the v0.4.0 cycle: matters, the main Pi, close-out checks,
+In Xuanwu v0.4.0, matters, the main Pi, close-out checks,
 general (non-project) errands, voice and share-sheet input, and sending factual notices on DingTalk
-are live, and Web and the app now center on one main conversation plus matter cards. **The latest
-release is still v0.2.15 and is far behind `main`**; most of the above needs
-[running from source](#run-from-source).
+are live, and Web and the app now center on one main conversation plus matter cards.
 
 Xuanwu is meant for individual developers running it on machines they trust. “Always-on” describes
 the daemon, scheduler, and recovery model; it is not an availability SLA and still depends on the
@@ -199,9 +197,6 @@ the installer installs only Xuanwu itself.** Add the tools the features you use 
   `PATH` of the terminal you installed Xuanwu from, plus `~/.local/bin`. Xuanwu will not find a tool
   you add later in any other new directory:
   rerun the Xuanwu install command from a terminal where the tool works. Your data is kept.
-- **The DingTalk and Feishu sources, herdr mode, and one-click install are not in the latest
-  release, v0.2.15.** For now
-  they need [running from source](#run-from-source).
 
 ## Install Xuanwu and its Skill
 

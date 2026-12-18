@@ -87,8 +87,8 @@ flowchart LR
 
 | 入口 | 适合做什么 |
 | --- | --- |
-| 手机 App（Flutter） | 一条主对话加待决卡片；语音输入与朗读、系统分享、通知里一键发送草稿。目前需从 [`mobile/`](mobile/README.md) 自行构建。 |
-| 桌宠（macOS） | 有事在屏幕角落冒泡，点「好」或说一句话就交出去；你在电脑前时手机推送自动暂停。见 [`desktop/pet/`](desktop/pet/README.md)。 |
+| 手机 App（Flutter） | 一条主对话加待决卡片；语音输入与朗读、系统分享、通知里一键发送草稿。[下载 Android APK](https://github.com/williamnie/xuanwu/releases/latest)。**目前仅支持局域网使用，手机和中心需在同一局域网内。** 推送通过 Firebase Cloud Messaging（FCM）发送，手机需安装并启用 Google 服务框架和 Google Play 服务，中心需[配置 FCM](mobile/README.md)。 |
+| 桌宠（macOS） | 有事在屏幕角落冒泡，点「好」或说一句话就交出去；你在电脑前时手机推送自动暂停。[下载 Apple 芯片版桌宠](https://github.com/williamnie/xuanwu/releases/latest)，详见 [`desktop/pet/`](desktop/pet/README.md)。 |
 | Web | 主对话、事项、任务与运行详情、设置和上手引导。 |
 | 飞书 / Telegram | 选一个主联系会话接收主动消息、提醒和早晚报；文本审批需要本人在单聊里绑定一次。 |
 | Codex / Claude Code 里的 Xuanwu Skill | 在你正在用的 Coding Agent 里直接建任务、启动、查看状态。 |
@@ -117,9 +117,8 @@ Coding Agent 既可以跑在玄武所在的机器上，也可以跑在[远程节
 
 ## 当前状态
 
-玄武仍在快速演进，`main` 正处在 v0.4.0 开发周期：事项、主 Pi、结案核验、通用事务、语音与分享入口、
-钉钉代发事实类告知都已上线；Web 和 App 已改为「主对话 + 事项卡片」。**最新 Release 仍是 v0.2.15，
-落后 `main` 很多**，上面大部分能力需要[从源码运行](#从源码运行)才能用到。
+玄武 v0.4.0 已支持事项、主 Pi、结案核验、通用事务、语音与分享入口、
+钉钉代发事实类告知；Web 和 App 已改为「主对话 + 事项卡片」。
 
 玄武面向在自有可信机器上运行的个人开发者。“常驻”描述的是 daemon、scheduler 与恢复模型，不是可用性
 SLA；宿主机与配置的模型服务仍需保持在线。玄武不是经过加固的多租户隔离边界，Web UI 不应直接暴露到公网。
@@ -158,7 +157,6 @@ GitHub 仓库、Release 资产、二进制、CLI、Skill、环境变量、服务
   机器，用了[远程节点](#远程节点测试版)就是那个节点。
 - **自己装的工具，最好在装玄武之前装好。** 后台服务使用安装玄武那一刻终端里的 `PATH`，外加 `~/.local/bin`。之后才装、
   并且装在其他新目录里的工具，玄武会找不到：在能运行该工具的终端里重新运行一次玄武的安装命令即可，数据不受影响。
-- **钉钉、飞书消息来源、herdr 模式和一键安装都不在最新 Release v0.2.15 里**，目前要[从源码运行](#从源码运行)。
 
 ## 安装玄武和 Xuanwu Skill
 

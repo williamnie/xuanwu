@@ -84,6 +84,11 @@ xuanwu-update upgrade \
 
 ## 4. Migration notes
 
+### v0.4.0
+
+- 新增迁移 144–157。从 v0.2.15 升级也会执行下方 v0.3.0 的迁移。升级前请备份并验证 runner.db，回滚时一并恢复对应版本的数据库。
+- Android APK 和 macOS 桌宠独立安装。手机与中心须在同一局域网，推送需按 [App 配置说明](../../mobile/README.md) 配置中心端 FCM 服务账号。
+
 ### v0.3.0
 
 - migration：相对 `v0.2.15` 新增 `090`–`143`，沿用 `xuanwu.storage-compat.v1`。大部分是新增表、列和索引，以下会改写已有数据：
