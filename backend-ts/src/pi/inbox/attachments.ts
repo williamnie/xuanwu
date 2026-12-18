@@ -10,6 +10,8 @@ import { basename, extname, join, relative } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { normalizeAttachments, type ExternalEventAttachment } from "../../db/repositories/externalEventAttachments.ts";
 import { bt } from "../../i18n/text.ts";
+import { readUserTimeZone } from "../contact/userSchedule.ts";
+import { formatSourceTimestamp, issueSourceEventIds } from "./issueSourceText.ts";
 
 export type AttachmentFetch = (source: string, ref: string, outDir: string) => Promise<{ ok: true; files: string[] } | { ok: false; error: string }>;
 export type AttachmentFile = { path: string; name: string; mime: string; size: number; kind: string };
@@ -60,14 +62,15 @@ export const ISSUE_ATTACHMENT_HEADING = () => (bt("b.pi.inbox.attachments.1"));
  * 每行带引用和取法；勾选的开工时由中心预取，没勾的 agent 用到再取。
  */
 export function issueAttachmentSection(db: RunnerDatabase, evidenceRefs: string[]): string {
-  const ids = [...new Set(evidenceRefs.map((ref) => /^external_event:(\d+)$/.exec(ref.trim())?.[1]).filter(Boolean).map(Number))];
+  const ids = issueSourceEventIds(db, evidenceRefs);
+  const tz = readUserTimeZone(db);
   const lines: string[] = [];
   for (const [eventId, views] of eventAttachmentViews(db, ids)) {
     const who = db.sqlite.query<{ actor: string; occurred_at: string }, [number]>("select actor, occurred_at from external_events where id=?").get(eventId);
     for (const view of views) {
       // 不按大小设限：视频、压缩包也可能就是要处理的东西，全部默认勾选；不需要的在开始前取消勾选。
       const mark = "x";
-      lines.push(bt("b.pi.inbox.attachments.3", { mark, name: view.name, value: who?.actor || bt("b.pi.inbox.attachments.2"), value2: (who?.occurred_at || "").slice(0, 16).replace("T", " "), ref: view.ref }));
+      lines.push(bt("b.pi.inbox.attachments.3", { mark, name: view.name, value: who?.actor || bt("b.pi.inbox.attachments.2"), value2: who?.occurred_at ? formatSourceTimestamp(who.occurred_at, tz) : "", ref: view.ref }));
     }
   }
   if (lines.length === 0) return "";

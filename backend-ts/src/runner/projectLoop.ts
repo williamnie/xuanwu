@@ -163,7 +163,8 @@ export function buildIssuePrompt(project: Project, issue: Issue, database?: Runn
     : [`# ${title}`, "", description].join("\n");
   const humanDecisions = database && issue.source_session_id.startsWith("github:") ? githubWorkExecutionContext(database, issue.id) : "";
   const dispatchReview = database ? dispatchReviewPromptSection(database, issue) : "";
-  return withRunnerContext(project, issue, [base, humanDecisions, dispatchReview, "", issueExecutionContext(issue.id)].filter(Boolean).join("\n"), database);
+  const fromExternalChat = issue.source_turn_id.startsWith("inbox_chat:");
+  return withRunnerContext(project, issue, [base, humanDecisions, dispatchReview, "", issueExecutionContext(issue.id, { fromExternalChat })].filter(Boolean).join("\n"), database);
 }
 
 export function withRunnerContext(project: Project, issue: Issue, prompt: string, database?: RunnerDatabase): string {

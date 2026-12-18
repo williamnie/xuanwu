@@ -149,6 +149,33 @@ describe("PI pre-dispatch review", () => {
     expect(dispatchReviewCandidates(db).map((candidate) => candidate.id)).toEqual([upstream.id]);
   });
 
+  test("re-enqueueing after a hold without human comments omits stale hold notes from the executor prompt", async () => {
+    const db = await fixtureDatabase();
+    seedProject(db, "demo");
+    const issue = createIssue(db, {
+      description: "评估改动影响", project_id: "demo", source_turn_id: "inbox_chat:10", status: "todo", title: "评估改动"
+    });
+    markDispatchReviewerActive();
+    await runIssueDispatchReviewOnce({
+      database: db,
+      review: async () => ({ valid: true, raw_text: "", review: {
+        verdict: "hold", rationale: "未提供提交信息",
+        notes: ["仓库搜索只能找到多处实现，无法识别具体改动。"],
+        user_question: "请确认具体提交范围？",
+        recommendation: "先提供提交范围"
+      } })
+    });
+
+    updateIssue(db, issue.id, { status: "todo" });
+    const requeued = getIssue(db, issue.id)!;
+    expect(dispatchReviewPending(db, requeued)).toBe(false);
+    const prompt = buildIssuePromptForTest(getProject(db, "demo")!, requeued, db);
+    expect(prompt).not.toContain("## PI pre-dispatch review");
+    expect(prompt).not.toContain("无法识别具体改动");
+    expect(prompt).toContain("external chat");
+    expect(prompt).toContain("Address your final message to the owner, not the external sender");
+  });
+
   test("hold must carry a plain question; the prompt forbids holding just because the body says stop", () => {
     expect(parseDispatchReview(JSON.stringify({ verdict: "hold", rationale: "x", notes: [] }))).toBeNull();
     expect(parseDispatchReview(JSON.stringify({ verdict: "ready", rationale: "ok", notes: ["PI 核对：路径正确"] }))?.verdict).toBe("ready");

@@ -1,31 +1,112 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 
+import { readUserTimeZone } from "../contact/userSchedule.ts";
 import { quotedOriginal } from "./quotedMessages.ts";
-import { neutralize } from "./triageContext.ts";
+import { localDateTime, neutralize } from "./triageContext.ts";
 import { bt } from "../../i18n/text.ts";
 
 const HEADING = () => (bt("b.pi.inbox.issueSourceText.1"));
 const INTRO = () => (bt("b.pi.inbox.issueSourceText.2", { HEADING: HEADING() }));
 const TRUNCATED = () => (bt("b.pi.inbox.issueSourceText.3"));
 const TOTAL_LIMIT = 8000;
-type SourceMessage = { id: number; actor: string; occurred_at: string; content: string };
+const PRIOR_SELF_WINDOW_MS = 30 * 60 * 1000;
+const FOLLOW_SELF_WINDOW_MS = 5 * 60 * 1000;
+const MAX_PRIOR_SELF_MESSAGES = 3;
+const MAX_FOLLOW_SELF_MESSAGES = 2;
+const AUTO_REPLY_PREFIX = /^\s*[\[【]自动回复[\]】]/;
 
-/** 只列证据引用的消息；保留原始时区下的分钟，不改写正文。 */
-export function issueSourceTextSection(db: RunnerDatabase, evidenceRefs: string[]): string {
-  const ids = [...new Set(evidenceRefs
+type SourceMessage = { id: number; inbox_chat_id?: number; is_self?: number | boolean; actor: string; occurred_at: string; content: string };
+
+/** 解析 evidence_refs 中的事件 ID，并补入同会话紧邻的本人上下文消息（发起提问与紧随回应），确保原文与附件完整。 */
+export function issueSourceEventIds(db: RunnerDatabase, evidenceRefs: string[]): number[] {
+  const baseIds = [...new Set(evidenceRefs
     .map(ref => /^external_event:(\d+)$/.exec(ref.trim())?.[1])
     .filter(Boolean).map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
+  if (!baseIds.length) return [];
+
+  const rows = db.sqlite.query<{ id: number; inbox_chat_id: number; occurred_at: string }, number[]>(
+    `select id, inbox_chat_id, occurred_at from external_events
+     where id in (${baseIds.map(() => "?").join(",")}) order by id asc`
+  ).all(...baseIds);
+  if (!rows.length) return baseIds;
+
+  const allIds = new Set<number>(baseIds);
+  const byChat = new Map<number, Array<{ id: number; occurred_at: string }>>();
+  for (const row of rows) {
+    if (row.inbox_chat_id <= 0) continue;
+    const list = byChat.get(row.inbox_chat_id) ?? [];
+    list.push({ id: row.id, occurred_at: row.occurred_at });
+    byChat.set(row.inbox_chat_id, list);
+  }
+
+  for (const [chatId, chatRows] of byChat) {
+    const minId = chatRows[0]!.id;
+    const maxId = chatRows[chatRows.length - 1]!.id;
+    const minMs = Date.parse(chatRows[0]!.occurred_at);
+    const maxMs = Date.parse(chatRows[chatRows.length - 1]!.occurred_at);
+
+    // 1. 向前找紧邻的本人发起消息（如“博哥，这几个提交可以上线么”+截图），允许中间夹自动回复或至多 1 条铺垫消息。
+    const before = db.sqlite.query<{ id: number; is_self: number; occurred_at: string; content: string }, [number, number]>(
+      `select id, is_self, occurred_at, content from external_events
+       where inbox_chat_id = ? and id < ? order by id desc limit 6`
+    ).all(chatId, minId);
+    let nonSelfGap = 0;
+    let pickedPrior = 0;
+    for (const item of before) {
+      const itemMs = Date.parse(item.occurred_at);
+      if (Number.isFinite(minMs) && Number.isFinite(itemMs) && minMs - itemMs > PRIOR_SELF_WINDOW_MS) break;
+      if (item.is_self === 1) {
+        if (item.content.trim() !== "") {
+          allIds.add(item.id);
+          pickedPrior += 1;
+          if (pickedPrior >= MAX_PRIOR_SELF_MESSAGES) break;
+        }
+        continue;
+      }
+      if (pickedPrior > 0) break;
+      if (AUTO_REPLY_PREFIX.test(item.content)) continue;
+      nonSelfGap += 1;
+      if (nonSelfGap > 1) break;
+    }
+
+    // 2. 段内与紧随的本人回应消息（如“okk ,那我先看看”），窗口限制在最后一条证据后 5 分钟内。
+    const after = db.sqlite.query<{ id: number; is_self: number; occurred_at: string; content: string }, [number, number]>(
+      `select id, is_self, occurred_at, content from external_events
+       where inbox_chat_id = ? and id > ? and is_self = 1 order by id asc limit 6`
+    ).all(chatId, minId);
+    let pickedFollow = 0;
+    for (const item of after) {
+      if (allIds.has(item.id)) continue;
+      if (item.id > maxId) {
+        const itemMs = Date.parse(item.occurred_at);
+        if (Number.isFinite(maxMs) && Number.isFinite(itemMs) && itemMs - maxMs > FOLLOW_SELF_WINDOW_MS) break;
+      }
+      if (item.content.trim() !== "") {
+        allIds.add(item.id);
+        pickedFollow += 1;
+        if (pickedFollow >= MAX_FOLLOW_SELF_MESSAGES) break;
+      }
+    }
+  }
+
+  return [...allIds].sort((a, b) => a - b);
+}
+
+/** 列出证据引用及同会话紧邻的本人上下文消息；配置了用户时区时将 UTC 转为本地时间，不改写正文。 */
+export function issueSourceTextSection(db: RunnerDatabase, evidenceRefs: string[]): string {
+  const ids = issueSourceEventIds(db, evidenceRefs);
   if (!ids.length) return "";
+  const tz = readUserTimeZone(db);
   const rows = db.sqlite.query<SourceMessage, number[]>(
-    `select id, actor, occurred_at, content from external_events
+    `select id, is_self, actor, occurred_at, content from external_events
      where id in (${ids.map(() => "?").join(",")}) order by occurred_at asc, id asc`
   ).all(...ids).filter(row => row.content.trim() !== "");
   if (!rows.length) return "";
   let section = INTRO();
   for (const [index, row] of rows.entries()) {
     const original = quotedOriginal(db, row.id);
-    const block = sourceBlock(row) + (original ? bt("b.pi.inbox.issueSourceText.4") + sourceBlock(original) : "");
+    const block = sourceBlock(row, tz) + (original ? bt("b.pi.inbox.issueSourceText.4") + sourceBlock(original, tz) : "");
     const remaining = rows.length - index - 1;
     const reserve = remaining ? omitted(remaining).length : 0;
     if (section.length + block.length + reserve > TOTAL_LIMIT) {
@@ -36,10 +117,18 @@ export function issueSourceTextSection(db: RunnerDatabase, evidenceRefs: string[
   return section;
 }
 
-function sourceBlock(row: SourceMessage): string {
+export function formatSourceTimestamp(occurredAt: string, tz: { time_zone: string; source: "user" | "system" }): string {
+  const trimmed = occurredAt.trim();
+  if (tz.source === "user" && trimmed.endsWith("Z")) return neutralize(localDateTime(trimmed, tz.time_zone));
+  return neutralize(trimmed.slice(0, 16).replace("T", " "));
+}
+
+function sourceBlock(row: SourceMessage, tz: { time_zone: string; source: "user" | "system" }): string {
   const chars = Array.from(neutralize(redactSensitiveText(row.content)));
   const content = chars.slice(0, 2000).join("") + (chars.length > 2000 ? TRUNCATED() : "");
-  return `\n\n**${neutralize(row.actor)}** · ${neutralize(row.occurred_at.slice(0, 16).replace("T", " "))}\n`
+  const actor = neutralize(row.actor);
+  const label = row.is_self ? `本人（${actor}）` : actor;
+  return `\n\n**${label}** · ${formatSourceTimestamp(row.occurred_at, tz)}\n`
     + content.split(/\r?\n/).map(line => `> ${line}`).join("\n");
 }
 

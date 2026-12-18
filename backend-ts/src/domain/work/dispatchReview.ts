@@ -98,6 +98,8 @@ export function dispatchReviewPromptSection(db: RunnerDatabase, issue: Issue): s
   const { review } = readReviewState(db, issue, dispatchReviewFingerprint(issue));
   if (!review) return "";
   const humanNotes = review.verdict === "hold" ? humanCommentsAfter(db, issue.id, review.event_id) : [];
+  // 用户未补评论直接重新入队，等于显式忽略 PI 的暂缓担忧；不再把当时 hold 的负面诊断塞给执行器制造干扰。
+  if (review.verdict === "hold" && humanNotes.length === 0) return "";
   if (review.notes.length === 0 && humanNotes.length === 0) return "";
   const lines = [
     "## PI pre-dispatch review",

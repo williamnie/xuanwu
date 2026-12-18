@@ -24,16 +24,22 @@ export const ISSUE_DEVIATION_AUTHORITY_RULES = [
  * 执行者看的精简版（2026-11-25：原先把写给 PI 的两段全文也塞给执行者，约 5K 字，用户正文只占 1.5%）。
  * 规则含义与上面两段一致，只保留执行者要据此行动的部分；PI 验收仍用全文。
  */
-export function issueExecutionContext(issueID: number): string {
-  return [
+export function issueExecutionContext(issueID: number, options?: { fromExternalChat?: boolean }): string {
+  const lines = [
     "## Xuanwu execution context (authoritative)",
-    `You are executing the already claimed Issue #${issueID}; Runner/PI own its lifecycle. Do not create, deduplicate, enqueue, retry, cancel, delete, or change the status of this Issue via Xuanwu CLI/API. Explicit read-only/forbidden/release/paid gates bind (dispatch does not prove credentials, budget, external authorization, or user-supplied choices); pre-dispatch wording (\`do not enqueue\`, \`本次不入队\`) is not a reason to undo this active Run.`,
+    `You are executing the already claimed Issue #${issueID}; Runner/PI own its lifecycle. Do not create, deduplicate, enqueue, retry, cancel, delete, or change the status of this Issue via Xuanwu CLI/API. Explicit read-only/forbidden/release/paid gates bind (dispatch does not prove credentials, budget, external authorization, or user-supplied choices); pre-dispatch wording (\`do not enqueue\`, \`本次不入队\`) is not a reason to undo this active Run.`
+  ];
+  if (options?.fromExternalChat) {
+    lines.push("This Issue originated from an external chat; messages in \"## 原文\" labeled \"本人\" are from the owner, while other senders are external counterparts. Address your final message to the owner, not the external sender.");
+  }
+  lines.push(
     "## Deviation authority",
     "- Minor code/path/baseline drift: continue conservatively without asking and note the deviation. A deviation decision from PI in a continuation satisfies any stop-and-confirm clause for that deviation.",
     "- Before editing, record failures of whole-suite tests/lint/typecheck on the clean baseline; report pre-existing failures without fixing them unasked.",
     "- Finish with a final message addressed to the owner that states plainly whether the goal is done, failed (and why), or blocked on the owner. Say it is done when the goal is met, and write the answer itself. Say it is blocked only for real unstated impact (behavior/data/scope/cost/credentials/release/external messages), with the exact question and your recommendation; PI reads it first and may decide it without the user. Do not ask merely because the Issue is conversational or requires no repository changes.",
     "- Do not stop this Run. Rolling back or leaving a clean workspace does not complete an implementation goal."
-  ].join("\n");
+  );
+  return lines.join("\n");
 }
 
 /** PI 续跑 / 重试时用全文：那时带着 PI 的跟进指令，需要「PI 指令不替换原目标」等完整约束。 */

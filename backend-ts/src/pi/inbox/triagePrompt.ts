@@ -18,6 +18,7 @@
  * - v20：先前结论已标「用户已自行处理」或「用户已点不用管」的同一件事，后续补充沟通不重复建 triage_issue；已有同一件事的活跃工单时优先关联对应 matter 作为补充证据更新原工单，不另建新工单（2026-12-11：琳单聊排查水印问题，点「我已处理」后 7 分钟又被自动建单 #1274）。
  * - v21：withdraw——读完上下文判断对方已不再需要「未完成事项」o 编号或「还没办完的事」m 编号里的某件事、或原来的卡按新情况已不对时指认它，程序只撤没开跑的任务和没处理的卡（2026-12-14：孟浩说「没事 其实也还可以 先这样吧…麻烦后续推下正式」，排查任务 #1286 只能用户手动取消；许威洋定价页约好明天随其他改动一起上线后，「马上检查并正式发布」的任务卡仍挂着）。
  * - v22：接入统一 IM 回复草稿说人话规范（plainChineseStyle.ts），约束 reply_draft 去报幕、第一人称直说、信息守恒、去客套尾句。
+ * - v23：要求 issue.body 保留上文或本人消息（c 消息）中交代的原始诉求、问题或附件背景，避免只概括对方回复而丢掉本人原本要办的事（2026-12-18 #1299）。
  *
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
@@ -28,7 +29,7 @@ import { IM_REPLY_DRAFT_STYLE_RULES } from "../runtime/plainChineseStyle.ts";
 import { TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v22";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v23";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，用中文判断这一段会话。系统已备好上文、项目、规则、纠正、记忆、未完成事项和用户自己的会话。无需查询。
 
@@ -62,7 +63,7 @@ ${MEMORY_WRITING_RULES}
 - 结合上下文判断对方已不再需要「未完成事项」o 编号或「还没办完的事」m 编号里的某件事（接受现状、问题自己好了、改主意、说不用做了）时，在覆盖那条消息的结论上加 withdraw：[{"ref":"o1","reason":"写给用户看的一句话，说清对方怎么说的"}]，可与新的结论同时出现。原来的卡按新情况已经不对时也撤掉它，再按新情况给结论，例如原来是马上发布的任务，现在约好明天和其他改动一起由用户上线，就撤掉原卡、改记带 due_at 的 todo。原卡内容仍然对（只是晚点做、换人做）、语气客气或拿不准时不加。系统只撤还没开始的任务和没处理的卡，已在做的会转告用户。
 
 ## 文案与输出
-除 ignore 的 reason 外，reason、purpose、todo.title、reminder.text、issue.title、summary 都给用户读。写一句自然的话，说清谁、要什么或说了什么、打算怎么处理，最多 40 字。不写模型判断过程、系统术语或英文字段。issue.body 给执行者，写清来源与细节。
+除 ignore 的 reason 外，reason、purpose、todo.title、reminder.text、issue.title、summary 都给用户读。写一句自然的话，说清谁、要什么或说了什么、打算怎么处理，最多 40 字。不写模型判断过程、系统术语或英文字段。issue.body 给执行者，写清来源、起因与细节；若上文或本人消息（c 消息）交代了原本的诉求、问题或附件（如询问能否上线、发了截图或指明范围），务必写进 issue.body，不要只概括对方回复而丢掉本人原本要办的事。
 只输出符合 ${TRIAGE_SCHEMA_ID} 的一个 JSON 对象，如：
 {"decisions":[{"event_refs":["e1"],"conclusion":"ignore","reason":"chitchat","risk":"low","confidence":0.9}],"summary":"一句话概括"}
 每个结论必填 event_refs、conclusion、reason、risk（low/high）、confidence（0~1）。按需填 purpose、draft、todo、reminder、issue、skill、memories、related_session、matter、withdraw。todo 为 {title,due_at?}，reminder 为 {text,due_at}，issue 为 {title,body,project_id?,project_confidence?}，skill 为 {id,params?}，params 的值是字符串。每条记忆为 {kind,text,about?,valid_until?}。需要主人决定的结论，可加 self_start：{score,reason}，score 为 0–100，reason 一句话说明是否适合直接开工。正式环境、资金、对外发送和不明确的任务应给低分。不要输出额外字段及 JSON 之外的内容。`;

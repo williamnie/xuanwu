@@ -66,3 +66,58 @@ test("已有原文时重复拼接保持描述不变", async () => {
   expect(first.description).toContain("## 原文");
   expect(withIssueSourceText(db, first, refs)).toEqual(first);
 });
+
+test("自动补入同会话紧邻的本人发起与回应消息，并纳入其附件清单与本地时区", async () => {
+  const db = await open();
+  const { upsertInboxChat } = await import("../../db/repositories/inbox/inboxChats.ts");
+  const { issueAttachmentSection } = await import("./attachments.ts");
+  const { writeUserSchedule } = await import("../contact/userSchedule.ts");
+  writeUserSchedule(db, { timezone: "Asia/Shanghai" });
+  const chat = upsertInboxChat(db, { source: "dingtalk", chat_key: "cid-10", chat_type: "direct", label: "赵艺博" });
+  const insert = (opts: { actor: string; isSelf: boolean; content: string; at: string; attachments?: unknown[] }) => {
+    const row = createExternalEvent(db, {
+      source: "dingtalk", dedupe_key: crypto.randomUUID(), actor: opts.actor, content: opts.content, occurred_at: opts.at
+    });
+    db.sqlite.run(
+      "update external_events set inbox_chat_id=?, is_self=?, attachments_json=? where id=?",
+      [chat.id, opts.isSelf ? 1 : 0, JSON.stringify(opts.attachments ?? []), row.id]
+    );
+    return row.id;
+  };
+
+  // 太早的本人消息（超过 30 分钟）不应带入
+  insert({ actor: "聂志海", isSelf: true, content: "一小时前的旧消息", at: "2026-12-18T02:00:00.000Z" });
+  // 紧邻的本人发起消息 + 图片附件
+  const selfAsk = insert({
+    actor: "聂志海", isSelf: true, content: "[图片消息]博哥，这几个提交可以上线么", at: "2026-12-18T03:16:36.000Z",
+    attachments: [{ kind: "image", name: "", remote_ref: "{\"media_id\":\"m1\"}", local_ref: "" }]
+  });
+  // 中间夹一条自动回复
+  insert({ actor: "赵艺博", isSelf: false, content: "[自动回复]你好，我在请假中", at: "2026-12-18T03:16:37.000Z" });
+  // 对方回复（被分拣进 evidence_refs）
+  const reply1 = insert({ actor: "赵艺博", isSelf: false, content: "帮我 revert 吧", at: "2026-12-18T03:25:48.000Z" });
+  const reply2 = insert({ actor: "赵艺博", isSelf: false, content: "或者你review 一下", at: "2026-12-18T03:26:00.000Z" });
+  // 紧随的本人回应
+  insert({ actor: "聂志海", isSelf: true, content: "okk ,那我先看看", at: "2026-12-18T03:26:37.000Z" });
+  // 10 分钟后的本人消息不应带入
+  insert({ actor: "聂志海", isSelf: true, content: "十分钟后的另一件事", at: "2026-12-18T03:36:37.000Z" });
+
+  const refs = [`external_event:${reply1}`, `external_event:${reply2}`];
+  const output = await section(db, refs);
+  expect(output).toContain("**本人（聂志海）** · 2026-12-18 11:16");
+  expect(output).toContain("**赵艺博** · 2026-12-18 11:25");
+  expect(output).toContain("> [图片消息]博哥，这几个提交可以上线么");
+  expect(output).toContain("> 帮我 revert 吧");
+  expect(output).toContain("> 或者你review 一下");
+  expect(output).toContain("> okk ,那我先看看");
+  expect(output).not.toContain("一小时前的旧消息");
+  expect(output).not.toContain("[自动回复]");
+  expect(output).not.toContain("十分钟后的另一件事");
+  // UTC 时间已转为本地时区（不再直接显示原始 03:25 除非当前时区恰为 UTC）
+  expect(output.indexOf("这几个提交可以上线么")).toBeLessThan(output.indexOf("帮我 revert 吧"));
+  expect(output.indexOf("或者你review 一下")).toBeLessThan(output.indexOf("okk ,那我先看看"));
+
+  // 本人发起消息中的图片附件也应自动进入附件清单
+  const attachments = issueAttachmentSection(db, refs);
+  expect(attachments).toContain(`xuanwu attachment get ${selfAsk}:0`);
+});
