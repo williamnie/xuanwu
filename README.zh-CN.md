@@ -87,7 +87,7 @@ flowchart LR
 
 | 入口 | 适合做什么 |
 | --- | --- |
-| 手机 App（Flutter） | 一条主对话加待决卡片；语音输入与朗读、系统分享、通知里一键发送草稿。[下载 Android APK](https://github.com/williamnie/xuanwu/releases/latest)。**目前仅支持局域网使用，手机和中心需在同一局域网内。** 推送通过 Firebase Cloud Messaging（FCM）发送，手机需安装并启用 Google 服务框架和 Google Play 服务，中心需[配置 FCM](mobile/README.md)。 |
+| 手机 App（Flutter） | 一条主对话加待决卡片；语音输入与朗读、系统分享、通知里一键发送草稿。Android APK 请查看 [Release 附件](https://github.com/williamnie/xuanwu/releases/latest)，也可[自行构建](mobile/README.md)。**目前仅支持局域网使用，手机和中心需在同一局域网内。** 推送通过 Firebase Cloud Messaging（FCM）发送，手机需安装并启用 Google 服务框架和 Google Play 服务，中心需[配置 FCM](mobile/README.md)。 |
 | 桌宠（macOS） | 有事在屏幕角落冒泡，点「好」或说一句话就交出去；你在电脑前时手机推送自动暂停。[下载 Apple 芯片版桌宠](https://github.com/williamnie/xuanwu/releases/latest)，详见 [`desktop/pet/`](desktop/pet/README.md)。 |
 | Web | 主对话、事项、任务与运行详情、设置和上手引导。 |
 | 飞书 / Telegram | 选一个主联系会话接收主动消息、提醒和早晚报；文本审批需要本人在单聊里绑定一次。 |

@@ -8,7 +8,7 @@
 
 ### Added / 新增
 
-- 发布附件新增 Android APK 和 macOS Apple 芯片版桌宠。APK 目前仅支持局域网，推送依赖 Google 服务框架、Google Play 服务和中心端 FCM 配置。
+- 发布附件新增 macOS Apple 芯片版桌宠。Android APK 独立构建， 目前仅支持局域网，推送依赖 Google 服务框架、Google Play 服务和中心端 FCM 配置。
 - Web 和手机端以主对话和事项卡片为入口，支持结案核验、通用事务和语音输入。
 
 ### Changed / 变更

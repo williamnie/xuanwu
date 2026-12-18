@@ -99,7 +99,7 @@ flowchart LR
 
 | Surface | What it is for |
 | --- | --- |
-| Mobile app (Flutter) | One main conversation plus decision cards; voice input and read-aloud, share sheet, send a draft straight from the notification. [Download the Android APK](https://github.com/williamnie/xuanwu/releases/latest). **LAN only. Keep the phone and hub on the same local network.** Push notifications use Firebase Cloud Messaging (FCM). Enable Google Services Framework and Google Play services on the phone and [configure FCM on the hub](mobile/README.md). |
+| Mobile app (Flutter) | One main conversation plus decision cards; voice input and read-aloud, share sheet, send a draft straight from the notification. Check the [release assets](https://github.com/williamnie/xuanwu/releases/latest) for the Android APK or [build it from source](mobile/README.md). **LAN only. Keep the phone and hub on the same local network.** Push notifications use Firebase Cloud Messaging (FCM). Enable Google Services Framework and Google Play services on the phone and [configure FCM on the hub](mobile/README.md). |
 | Desktop pet (macOS) | Pops up in a corner of the screen when something needs you; click OK or type a sentence to hand it off. Phone pushes pause while you are at the computer. [Download for Apple silicon](https://github.com/williamnie/xuanwu/releases/latest). See [`desktop/pet/`](desktop/pet/README.md). |
 | Web | Main conversation, matters, tasks and run details, settings, and onboarding. |
 | Feishu / Telegram | Pick one primary chat for proactive messages, reminders, and briefs. Text approvals need a one-time binding from you in a direct chat. |
