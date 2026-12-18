@@ -214,6 +214,25 @@ describe("TD-1 S5 triage runner and apply", () => {
     });
   });
 
+  test("a missed screenshot from the same sender rides along with the nearest actionable decision instead of being ignored", async () => {
+    await withDb(async (db) => {
+      const { ids, chatId } = seed(db, [
+        line("m1", 60, "u-alice", "登录页白屏了，帮忙看下"),
+        line("m2", 70, "u-alice", "[图片消息]")
+      ]);
+      const { result } = await triage(db, chatId, fakeModel({
+        summary: "s",
+        decisions: [{
+          event_refs: [e(ids.m1!)], conclusion: "triage_issue", reason: "登录页白屏",
+          issue: { title: "登录页白屏", body: "排查登录页白屏" }, risk: "low", confidence: 0.8
+        }]
+      }));
+      expect(result.status).toBe("applied");
+      const decisions = listInboxDecisions(db, chatId).reverse();
+      expect(decisions.map((d) => [d.conclusion, d.event_ids])).toEqual([["triage_issue", [ids.m1!, ids.m2!]]]);
+    });
+  });
+
   test("your reply closes the review card for older messages, and a reply that lands mid-run still supersedes the new draft", async () => {
     await withDb(async (db) => {
       const { ids, chatId } = seedSegment(db);

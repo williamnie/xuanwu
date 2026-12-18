@@ -72,8 +72,9 @@ describe("profile fields (TD-10 第 2 节)", () => {
       people: { value: [{ name: "赵艺博", role: "后端" }, { name: "琳", role: "测试" }], confidence: "high", evidence: [] },
     }, AT).fields;
     expect(merged.aliases.value).toEqual(["movo-mobile"]);
-    expect(profileSummaryLine(merged)).toContain("MOVO Android");
-    expect(profileSummaryLine(merged)).toContain("琳（测试）");
+    // 追加的建议单独标「（推断）」，确认值不带标记。
+    expect(profileSummaryLine(merged)).toContain("别名 movo-mobile、MOVO Android（推断）");
+    expect(profileSummaryLine(merged)).toContain("相关的人 赵艺博（后端）、琳（测试）（推断）");
   });
 });
 

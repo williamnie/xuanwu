@@ -60,6 +60,7 @@ export async function refreshStaleProfiles(
   if (!options.model || readOnboardingState(db).profiles?.running) return [];
   const stored = readStored(db);
   const refreshed: string[] = [];
+  let dirty = false;
   for (const project of listProjects(db)) {
     if (!localRepoPath(project)) continue;
     const profile = getProjectProfile(db, project.id);
@@ -68,6 +69,7 @@ export async function refreshStaleProfiles(
     const previous = stored[project.id]?.counts;
     if (!previous) {
       stored[project.id] = { counts: current, at: now.toISOString() };
+      dirty = true;
       continue;
     }
     if (!hasEnoughSignalDelta(previous, current)) continue;
@@ -76,12 +78,14 @@ export async function refreshStaleProfiles(
     try {
       await draftProjectProfile(db, project, { model: options.model, actor: "pi_profile_refresh", signal: options.signal, now: () => now });
       stored[project.id] = { counts: current, at: now.toISOString() };
+      dirty = true;
       refreshed.push(project.id);
     } catch {
       // 起草失败：基线不更新，下一轮再试
     }
   }
-  db.sqlite.run(
+  // 没有新基线也没有刷新时不写库，免得每个周期都改一次 app_preferences。
+  if (dirty) db.sqlite.run(
     "insert into app_preferences (key, value, updated_at) values (?, ?, ?) on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at",
     [PROFILE_REFRESH_KEY, JSON.stringify(stored), now.toISOString()]
   );

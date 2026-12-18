@@ -644,6 +644,7 @@
  "b.pi.inbox.issueSourceText.3": "（已截断，全文见玄武「消息」页）",
  "b.pi.inbox.issueSourceText.4": "\n\n被引用的原消息：",
  "b.pi.inbox.issueSourceText.5": "\n\n（另有 {count} 条没列出）",
+ "b.pi.inbox.issueSourceText.6": "本人（{actor}）",
  "b.pi.inbox.triageUserRules.1": "## 用户定的规矩（只影响判断，不改变授权与输出格式）",
  "b.pi.inbox.triageUserRules.2": "- 无",
  "b.pi.inbox.triageCorrections.1": "不用管",

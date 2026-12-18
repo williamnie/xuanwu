@@ -121,3 +121,20 @@ test("自动补入同会话紧邻的本人发起与回应消息，并纳入其�
   const attachments = issueAttachmentSection(db, refs);
   expect(attachments).toContain(`xuanwu attachment get ${selfAsk}:0`);
 });
+
+test("证据之间的本人消息不挤掉紧随最后一条证据的本人回应", async () => {
+  const db = await open();
+  const { upsertInboxChat } = await import("../../db/repositories/inbox/inboxChats.ts");
+  const { issueSourceEventIds } = await import("./issueSourceText.ts");
+  const chat = upsertInboxChat(db, { source: "dingtalk", chat_key: "cid-11", chat_type: "direct", label: "甲" });
+  const insert = (actor: string, isSelf: boolean, content: string, at: string) => {
+    const row = createExternalEvent(db, { source: "dingtalk", dedupe_key: crypto.randomUUID(), actor, content, occurred_at: at });
+    db.sqlite.run("update external_events set inbox_chat_id=?, is_self=? where id=?", [chat.id, isSelf ? 1 : 0, row.id]);
+    return row.id;
+  };
+  const first = insert("甲", false, "第一条", "2026-12-18T03:00:00.000Z");
+  const within = [1, 2, 3].map((n) => insert("我", true, `中间 ${n}`, `2026-12-18T03:0${n}:00.000Z`));
+  const last = insert("甲", false, "最后一条", "2026-12-18T03:05:00.000Z");
+  const follow = insert("我", true, "好，我来看", "2026-12-18T03:06:00.000Z");
+  expect(issueSourceEventIds(db, [`external_event:${first}`, `external_event:${last}`])).toEqual([first, ...within, last, follow]);
+});

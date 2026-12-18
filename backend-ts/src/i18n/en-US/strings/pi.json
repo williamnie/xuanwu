@@ -644,6 +644,7 @@
  "b.pi.inbox.issueSourceText.3": "(truncated; see the full text on Xuanwu's \"Messages\" page)",
  "b.pi.inbox.issueSourceText.4": "\n\nQuoted original message: ",
  "b.pi.inbox.issueSourceText.5": "\n\n({count} more not listed)",
+ "b.pi.inbox.issueSourceText.6": "Me ({actor})",
  "b.pi.inbox.triageUserRules.1": "## Rules set by the user (they only affect judgment, not authorization or output format)",
  "b.pi.inbox.triageUserRules.2": "- none",
  "b.pi.inbox.triageCorrections.1": "ignore",

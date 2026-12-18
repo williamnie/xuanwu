@@ -454,6 +454,8 @@ function render() {
   if (pending && state.cursor !== pending.id) {
     state.cursor = pending.id;
     state.switchOpenFor = null;
+    state.projectOpenFor = null;
+    state.projectQuery = "";
   }
 
   const activeReply = state.activeReplyId ? state.items.get(state.activeReplyId) : null;
@@ -1005,7 +1007,24 @@ function fillPanel(el, nodes, headCount) {
   const scroll = document.createElement("div");
   scroll.className = "b-scroll";
   scroll.append(...nodes.slice(headCount));
+  // 重建气泡（状态事件等随时触发 render）时保住项目搜索框的焦点、光标和列表滚动位置，免得打字打到一半断掉。
+  const active = document.activeElement;
+  const search = active?.classList?.contains("project-search") && el.contains(active)
+    ? { start: active.selectionStart, end: active.selectionEnd } : null;
+  const oldList = el.querySelector(".project-list");
+  const listTop = oldList?.scrollTop || 0;
+  const bubbleTop = oldList ? el.querySelector(".b-scroll")?.scrollTop || 0 : 0;
   el.replaceChildren(head, scroll);
+  const list = scroll.querySelector(".project-list");
+  if (list) {
+    if (listTop) list.scrollTop = listTop;
+    if (bubbleTop) scroll.scrollTop = bubbleTop;
+  }
+  const nextSearch = search && scroll.querySelector(".project-search");
+  if (nextSearch) {
+    nextSearch.focus({ preventScroll: true });
+    try { nextSearch.setSelectionRange(search.start, search.end); } catch { /* 部分输入类型不支持选区 */ }
+  }
   return scroll;
 }
 

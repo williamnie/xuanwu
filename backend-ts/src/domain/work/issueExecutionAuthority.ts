@@ -30,7 +30,7 @@ export function issueExecutionContext(issueID: number, options?: { fromExternalC
     `You are executing the already claimed Issue #${issueID}; Runner/PI own its lifecycle. Do not create, deduplicate, enqueue, retry, cancel, delete, or change the status of this Issue via Xuanwu CLI/API. Explicit read-only/forbidden/release/paid gates bind (dispatch does not prove credentials, budget, external authorization, or user-supplied choices); pre-dispatch wording (\`do not enqueue\`, \`本次不入队\`) is not a reason to undo this active Run.`
   ];
   if (options?.fromExternalChat) {
-    lines.push("This Issue originated from an external chat; messages in \"## 原文\" labeled \"本人\" are from the owner, while other senders are external counterparts. Address your final message to the owner, not the external sender.");
+    lines.push("This Issue originated from an external chat; messages in the original-messages section (\"## 原文\" / \"## Original messages\") labeled \"本人\" / \"Me\" are from the owner, while other senders are external counterparts. Address your final message to the owner, not the external sender.");
   }
   lines.push(
     "## Deviation authority",
