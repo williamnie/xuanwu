@@ -3,16 +3,15 @@
 
 # Xuanwu
 
-**Run coding agents around the clock.**
+**A personal agent for engineers.**
 
-Xuanwu is an always-on AI engineering control plane for running coding agents across projects,
-providers, and sessions.
+Xuanwu watches what lands on your plate: colleagues asking for things in DingTalk or Feishu, a
+sentence you tell it, the Codex and Claude sessions you have open. It remembers what is worth
+remembering, drafts the replies, and hands coding, debugging, and deployment work to coding
+agents. When a job is done, Xuanwu first checks the result against what was actually asked, then
+tells you in one plain sentence. It interrupts you only when a decision is really yours.
 
-Give it an engineering goal and a permission boundary. Xuanwu turns the goal into tracked work,
-keeps agents moving while you are away, recovers interrupted runs, inspects the actual results,
-and brings you back only when human judgment is needed.
-
-[简体中文](README.zh-CN.md) · [Roadmap](#roadmap) · [First delivery](docs/first-delivery.md) · [Architecture](docs/architecture/README.md) · [Latest release](https://github.com/williamnie/xuanwu/releases/latest)
+[简体中文](README.zh-CN.md) · [How it works](#how-it-works) · [Install](#install-xuanwu-and-its-skill) · [Architecture](docs/architecture/README.md) · [Latest release](https://github.com/williamnie/xuanwu/releases/latest)
 
 [![Release](https://img.shields.io/github/v/release/williamnie/xuanwu?display_name=tag)](https://github.com/williamnie/xuanwu/releases/latest)
 [![Release workflow](https://github.com/williamnie/xuanwu/actions/workflows/release.yml/badge.svg)](https://github.com/williamnie/xuanwu/actions/workflows/release.yml)
@@ -25,120 +24,130 @@ and brings you back only when human judgment is needed.
 > modification, and redistribution are permitted subject to the license terms.
 > See [License](#license).
 
-## The simplest way to use Xuanwu
+## An example
 
-Turn what you would normally tell Codex into issues. Once the list is ready, say:
+> A colleague, Lin, messages you on DingTalk: "Could you push the website's new commits to dev?"
 
-> I put 10 issues in Xuanwu. Start those ten now and handle the rest.
+1. Xuanwu reads the conversation, sees a deployment it can start now, and files it under a matter.
+2. The desktop pet pops up (or your phone gets a push): "Lin wants the new website commits on dev.
+   I'll merge and deploy, then let Lin know."
+3. You click **OK**, or answer "hold off" or "look into it first".
+4. A coding agent merges and deploys. Xuanwu checks against Lin's original request that the change
+   really is on dev; a run that did not get there does not count as done.
+5. A purely factual reply such as "deployed to dev" can go out for you in a one-to-one chat. Every
+   other reply stays a draft until you decide to send it.
 
-Xuanwu starts the exact issues you selected, sends them to coding agents, and keeps moving when it
-can. If it gets stuck, it asks about the specific issue; reply normally and it continues.
+Work keeps moving while you are away from the keyboard. When you come back you see results, not a
+pile of cards waiting for approval.
 
-First time here? [Install Xuanwu and its Skill](#install-xuanwu-and-its-skill), then speak normally.
+## How it works
 
-## What happens while you are away
+```mermaid
+flowchart LR
+  subgraph IN["What comes in"]
+    direction TB
+    A1["DingTalk / Feishu messages"]
+    A2["Something you say<br/>(text, voice, share sheet)"]
+    A3["Schedules"]
+    A4["Your own<br/>Codex / Claude sessions"]
+  end
 
-Coding agents can produce code. Xuanwu keeps the engineering work moving after you leave the
-terminal:
+  subgraph BRAIN["Xuanwu main Pi"]
+    direction TB
+    B1["Triage: ignore / remember / remind<br/>draft reply / create task / run skill"]
+    B2["Matter<br/>keeps the requester's words and done criteria"]
+    B3["Close-out check<br/>is it really done as asked?"]
+    B1 --> B2 --> B3
+  end
 
-- **Keeps work moving** — runs queued and dependency-aware work across multiple repositories.
-- **Supervises long-running agents** — tracks every Run and Attempt instead of depending on a
-  terminal window staying open.
-- **Recovers interruptions** — resumes or retries failed sessions within bounded recovery budgets.
-- **Knows when to ask** — continues safe work autonomously and raises Attention when requirements,
-  credentials, approvals, or business decisions are missing.
-- **Returns reviewable results** — preserves changed files, revisions, checks, Evidence, and
-  Handoffs instead of accepting an agent's “done” message.
+  subgraph HANDS["Execution"]
+    direction TB
+    C1["Coding agents<br/>Codex · Claude · Pi · Qoder"]
+    C2["Business skills<br/>deploys, device control, ..."]
+    C3["Pi's own tools<br/>search, read web pages and files"]
+  end
 
-The control loop stays explicit:
+  subgraph OUT["Where you see it"]
+    direction TB
+    D1["Mobile app"]
+    D2["Desktop pet (macOS)"]
+    D3["Web"]
+    D4["Feishu / Telegram<br/>morning and evening briefs"]
+  end
 
-<p align="center">
-  <img src="docs/assets/xuanwu-control-plane.png" alt="Xuanwu control plane route map from Web UI, CLI, and IM channels through Runner Core and the Xuanwu Supervisor to Codex, Claude, Pi, Qoder, and authoritative state." />
-</p>
+  IN --> B1
+  B2 --> HANDS
+  HANDS -- results and evidence --> B3
+  B3 --> OUT
+  OUT -- OK / change it / skip --> B2
+```
 
-## Trust without babysitting
+- **Matters are the center.** A matter can start from a message, something you say, or a schedule,
+  and links the related tasks, drafts, and external state. It does not have to belong to a project:
+  researching a GitHub repo, comparing laptops, or controlling a device at home are matters too.
+- **One main Pi sees the whole picture.** It decides whether a matter should reach you now, go into
+  a brief, or be handled quietly. Drafts follow the facts and are rewritten or withdrawn when the
+  facts change.
+- **Engineering work goes to coding agents.** Each task is bound to a project, a working directory,
+  and permissions. Every run is tracked; interrupted runs are resumed or retried within a bounded
+  budget. Acceptance looks at real changes, tests, and deployments, never at an agent saying "done".
+- **It learns how you work.** If you already handled something yourself, Xuanwu closes the card and
+  records that it was too slow, not that you said no. Drafts you edit and calls you correct become
+  preferences.
 
-An agent saying “done” is not the completion authority. The Supervisor inspects the actual Session
-and workspace facts, keeps recoverable work moving, and records whether the Work is complete,
-failed, or needs a person. Evidence and Handoffs make the result reviewable without forcing you to
-watch every turn.
+## Where you use it
 
-## What it does
+| Surface | What it is for |
+| --- | --- |
+| Mobile app (Flutter) | One main conversation plus decision cards; voice input and read-aloud, share sheet, send a draft straight from the notification. Build it yourself from [`mobile/`](mobile/README.md) for now. |
+| Desktop pet (macOS) | Pops up in a corner of the screen when something needs you; click OK or type a sentence to hand it off. Phone pushes pause while you are at the computer. See [`desktop/pet/`](desktop/pet/README.md). |
+| Web | Main conversation, matters, tasks and run details, settings, and onboarding. |
+| Feishu / Telegram | Pick one primary chat for proactive messages, reminders, and briefs. Text approvals need a one-time binding from you in a direct chat. |
+| Xuanwu Skill in Codex / Claude Code | Create, start, and check tasks from the coding agent you already use. |
 
-- **Work and Run control** — turn goals into project-bound Work, track every Run and Attempt,
-  and keep project, working directory, provider, permissions, and dependencies explicit.
-- **Unattended orchestration** — schedule recurring work, standing orders, heartbeats, and
-  dependency-aware queues so work can continue without an open terminal.
-- **Supervision and recovery** — resume or retry within bounded budgets, avoid replaying known
-  side effects, and escalate to Attention when human input is required.
-- **Actual-result review** — preserve test, lint, build, Git, HTTP, browser, approval, and Handoff
-  facts when the workflow produces them, without treating model text as proof.
-- **Provider-neutral execution** — route Work through a common Run/Attempt lifecycle instead of
-  coupling project state to one coding agent.
-- **Auditable delivery** — changed files, revisions, evidence, approvals, notifications, and
-  release/PR actions converge into a Handoff rather than a model-generated success message.
-- **Controlled deployment** — the control plane and SQLite authority run on a machine you control.
-  A Web Gateway, Runner Core, and Agentic Worker are isolated OS processes in release installs.
+Message sources currently supported: DingTalk (via `dws`) and Feishu (via `lark-cli`). Onboarding
+links to both.
 
-## Provider support
+## What it may do on its own
 
-Current releases register four coding-agent providers. The provider catalog only makes an enabled,
-ready provider available for new Work; support labels describe real acceptance status, not merely
-the presence of adapter code.
+- **Replies to other people are drafts by default.** Only purely factual notices in one-to-one chats
+  (deployed, fixed, version numbers, and the like) are sent for you. Nothing goes to group chats;
+  nothing with a question, promise, apology, or judgment; nothing during your rest hours; at most 20
+  a day. Every sent notice is recorded on its matter, where you can see and correct it.
+- **What you ask for in your own conversation runs directly; high-risk actions Xuanwu starts on its
+  own still ask first.**
+- **Production, money, outbound messages, and unclear tasks** are shown to you before work starts,
+  even when they could start right away.
+- Skills run only their declared commands and parameters, and editing a skill revokes its approval.
+
+## Coding agent support
 
 | Provider | Status | Notes |
 | --- | --- | --- |
-| Codex | **Tested** | Default full-featured provider; real execution, session, recovery, interrupt, and delivery paths have been exercised. |
-| Claude / Claude Code | **Preview — not live-tested** | Reuses local Claude Code login, settings, and sessions, with explicit SDK authentication also available. Automated coverage exists, but the real-account end-to-end path has not completed live acceptance. |
-| Pi Coding Agent | **Preview** | RPC-based execution with session read/resume, interrupt, model discovery, and in-session model switching. The release includes the Xuanwu policy extension, but the provider remains preview while broader live use is evaluated. |
-| Qoder | **Preview** | SDK 1.0.32 with its paired CLI 1.1.40, session create/list/read/resume, interrupt, approvals, and model discovery. Real-account acceptance exists, but the integration and redistribution boundary remain preview. |
+| Codex | **Tested** | Default execution provider; real execution, sessions, recovery, interruption, and delivery have been tested. |
+| Claude / Claude Code | **Preview** | Reuses the local Claude Code login, settings, and sessions, and also supports the herdr native-terminal mode; end-to-end acceptance on a real account is not finished. |
+| Pi Coding Agent | **Preview** | Runs over RPC with session read/resume, interruption, model discovery, and in-session model switching. |
+| Qoder | **Preview** | Session create/read/resume, interruption, approvals, and model discovery; integration and redistribution boundaries remain in preview. |
 
-Codex sessions without an explicit title can be named automatically with one LLM call using the
-Supervisor's configured model. Titles follow `MMDD｜Type｜Topic`, with categories and topics in
-the selected application language (Chinese or English), using the creation date in the backend's
-dynamically detected system time zone, without depending on an open browser.
-User titles are preserved and naming failures do not block execution.
-See [Codex integration](docs/codex-integration.md) for the naming rules and API option.
-
-## Roadmap
-
-In Settings → Notifications & connections → Contact & notifications, choose a primary
-contact conversation from your configured Feishu or Telegram defaults. Personal notices,
-reminders and briefs use that explicit target; existing notifications and project/conversation
-routes remain in place until you choose one. Receiving notifications does not grant approval
-authority: enable text approvals separately by returning the one-time binding command in the
-selected private chat. Cards and pending summaries share per-item, per-destination delivery
-deduplication, and queued messages are not reported as delivered.
-If no scheduled brief can run, capped notifications resume on the next local day under
-the current budget and any valid work schedule. A schedule with no workdays also uses this
-next-day fallback instead of holding notifications indefinitely. Questions such as “绑定玄武 是什么”
-remain normal chat; only a complete binding token is treated as a binding command.
-
-Xuanwu is evolving toward a provider-neutral, remotely operable control plane for always-on
-engineering work.
-
-| Stage | Focus | What it unlocks |
-| --- | --- | --- |
-| Available | Tested Codex execution plus persistent Work/Run supervision, recovery, Attention, Evidence, and Handoff | Run long-lived engineering work across projects from one control plane |
-| Available | Telegram IM | The adapter, long polling, strict source allowlists, conversations, notifications, project selection, and inline actions passed real-bot acceptance and are deployed locally |
-| Preview | Claude, Pi Coding Agent, and Qoder execution providers | Evaluate multiple coding agents through the same Work/Run lifecycle while their live acceptance continues |
-| Planned | More coding-agent providers, including Kimi Code, zcode, and OpenCode | Choose from a broader agent ecosystem without changing the Work/Run lifecycle |
-| Later | More IM channels and richer provider routing | Operate Xuanwu from more places and route work by capability, availability, and policy |
-
-Roadmap items describe direction, not release commitments. A capability is marked available only
-after its execution, recovery, and delivery paths pass the required real integration acceptance.
+Coding agents can run on the machine that hosts Xuanwu or on [remote nodes](#remote-nodes-preview).
 
 ## Current status
 
-Xuanwu is in active development. `v0.2.x` is intended for trusted individual developers and
-small teams running it on machines they control. “Always-on” describes the daemon, scheduler, and
-recovery model; it is not an availability SLA and still depends on the host and configured provider
-being online. Xuanwu is not a hardened multi-tenant boundary, and the Web UI should not be exposed
-directly to the public internet.
+Xuanwu is moving fast, and `main` is in the v0.4.0 cycle: matters, the main Pi, close-out checks,
+general (non-project) errands, voice and share-sheet input, and sending factual notices on DingTalk
+are live, and Web and the app now center on one main conversation plus matter cards. **The latest
+release is still v0.2.15 and is far behind `main`**; most of the above needs
+[running from source](#run-from-source).
+
+Xuanwu is meant for individual developers running it on machines they trust. “Always-on” describes
+the daemon, scheduler, and recovery model; it is not an availability SLA and still depends on the
+host and the configured model services being online. Xuanwu is not a hardened multi-tenant boundary,
+and the Web UI should not be exposed directly to the public internet.
 
 The GitHub repository, release assets, binary, CLI, Skill, environment variables, service names,
 and default state directories all use **Xuanwu**: the command is `xuanwu`, and environment
-variables use the `XUANWU_*` prefix.
+variables use the `XUANWU_*` prefix. The assistant is called Xuanwu by default and can be renamed
+in settings.
 
 Codex Runs using turn telemetry store only normalized terminal, error, approval, interruption,
 and usage facts in `issue.log` by default. To troubleshoot provider traffic, set
@@ -149,6 +158,14 @@ Unset it or use any value other than `1` to return subsequent event sinks to fac
 The per-Issue debug setting alone does not enable Codex process persistence. Claude keeps its
 existing per-Issue logging behavior. Pre-migration Codex Runs already pinned to legacy readers
 retain their original logging for compatibility until they finish.
+
+## Skills for Xuanwu
+
+Manage Xuanwu's own skill library in **Settings → Advanced → Skills**, or just ask in the
+conversation to install, use, update, roll back, or remove a skill. Skills can come from a Git
+repository, a local directory, or be written in place, with project and instance scopes. To connect
+a device or an outside service, send Xuanwu its CLI documentation: it drafts a skill, you approve it
+once, and from then on a sentence or a schedule can call it. See the [skills guide](docs/skills.md).
 
 ## Install Xuanwu and its Skill
 
@@ -191,7 +208,7 @@ both agents, or no Skill. Custom roots can be provided through `XUANWU_CODEX_SKI
 `XUANWU_CLAUDE_SKILLS_DIR`. The Skill is available to the coding agent on its next turn or session.
 
 Installing the Xuanwu Skill in Claude Code is separate from selecting Claude as Xuanwu's execution
-provider. The Skill integration does not change the Claude provider's **not live-tested** status above.
+provider. The Skill integration does not change the Claude provider's **preview** status above.
 
 You can then speak normally: `I put 10 issues in Xuanwu. Start those ten now and handle the rest.`
 
