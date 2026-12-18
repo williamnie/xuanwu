@@ -122,14 +122,15 @@ function decisionSince(db: RunnerDatabase, matterId: number, since: string): boo
   ).get(matterId, since, ...MATTER_DECISION_EVENT_KINDS)?.count ?? 0) > 0;
 }
 
-/** 保守兜底：有结果的进简报，不推送、不结案；草稿保持过期，等下一次事实变化或小北自己处理。 */
+/** 保守兜底：派出去的任务验收通过或失败时直接推送结果，其余进简报、不结案；草稿保持过期，等下一次事实变化或小北自己处理。 */
 function applyFallback(db: RunnerDatabase, event: MatterEvent): void {
   const summary = typeof event.payload.result_summary === "string" ? event.payload.result_summary.trim()
     : event.kind === ISSUE_FAILED_EVENT ? bt("b.pi.matters.mainPi.failedFallback", { id: String(event.payload.issue_id ?? ""), title: String(event.payload.title ?? ""), reason: String(event.payload.reason ?? "") })
     : event.kind === MATTER_TAKE_ON_EVENT ? bt("b.pi.matters.mainPi.takeOnFallback", { title: String(event.payload.title ?? "") })
     : event.kind === PROJECT_SIGNAL_EVENT ? String(event.payload.message ?? "").trim() : "";
   if (!summary) return;
-  deliverMatter(db, { matterId: event.matter_id, mode: "brief", text: summary, actor: "fallback", now: new Date() });
+  const mode = event.kind === "issue_accepted" || event.kind === ISSUE_FAILED_EVENT ? "push" : "brief";
+  deliverMatter(db, { matterId: event.matter_id, mode, text: summary, actor: "fallback", now: new Date() });
 }
 
 export function mainPiPrompt(db: RunnerDatabase, groups: Array<{ matterId: number; events: MatterEvent[] }>, views: MatterView[]): string {

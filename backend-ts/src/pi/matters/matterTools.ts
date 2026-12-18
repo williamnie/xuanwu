@@ -43,7 +43,7 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
       Type.Object({ matter_id: matterId }, { additionalProperties: false }),
       (input) => readMatterView(db, input.matter_id) ?? { error: "matter not found" }),
     tool("matter_deliver",
-      "Decide how the owner hears about this matter. push = send now, only when the owner must do something now (name it in owner_action); brief = include in the next brief (the default for results that need nothing from the owner); silent = nothing to tell. A push without owner_action goes to the brief instead, except for things the owner handed over himself.",
+      "Decide how the owner hears about this matter. push = send now: required when a dispatched execution issue finished or failed, when the owner must do something now (name it in owner_action), or for things the owner handed over himself; brief = include in the next brief (for non-execution observations that need nothing from the owner); silent = nothing to tell. A push without owner_action goes to the brief instead, except for matters with a dispatched execution issue or things the owner handed over himself.",
       Type.Object({
         matter_id: matterId,
         mode: Type.Union([Type.Literal("push"), Type.Literal("brief"), Type.Literal("silent")]),
@@ -110,12 +110,19 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
 
 export type MatterDeliveryResult = { matter_id: number; mode: DeliveryMode; delivery: string; downgraded_from?: "push"; reason?: string };
 
+function matterHasExecutionIssue(db: RunnerDatabase, matterId: number): boolean {
+  return Boolean(db.sqlite.query<{ ok: number }, [number]>(
+    "select 1 as ok from matter_links where matter_id = ? and entity_type = 'issue' and role = 'execution' limit 1"
+  ).get(matterId));
+}
+
 export function deliverMatter(db: RunnerDatabase, input: { matterId: number; mode: DeliveryMode; text: string; ownerAction?: string; actor: string; now: Date }): MatterDeliveryResult {
   const id = resolveMatterId(db, input.matterId);
   const matter = getMatter(db, id)!;
   const text = input.text.trim();
-  // 大纲 §3：宁进简报不乱推。玄武自己决定推送时必须说清主人现在要做什么；主人自己交代的事（他在等结果）除外。
-  if (input.mode === "push" && input.actor !== "fallback" && !(input.ownerAction ?? "").trim() && matter.origin_kind !== "owner_chat") {
+  // 大纲 §3：非执行类观察事项宁进简报不乱推；但主人自己交代的事、以及玄武已派出去执行的任务做完/失败后，必须允许直接推送汇报结果。
+  const canPushWithoutAction = matter.origin_kind === "owner_chat" || matterHasExecutionIssue(db, id);
+  if (input.mode === "push" && input.actor !== "fallback" && !(input.ownerAction ?? "").trim() && !canPushWithoutAction) {
     const downgraded = deliverMatter(db, { ...input, mode: "brief" });
     return { ...downgraded, downgraded_from: "push", reason: "push needs owner_action (what the owner must do now); recorded for the brief instead" };
   }

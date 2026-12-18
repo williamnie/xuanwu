@@ -47,7 +47,7 @@ describe("main pi turn", () => {
     expect(readMatterView(db, matter.id)!.events.find((event) => event.kind === "issue_accepted")!.decision_outcome).toBe("decided");
   });
 
-  test("no decision or a failed turn falls back to the brief without closing", async () => {
+  test("no decision or a failed turn falls back to pushing execution issue results without closing", async () => {
     for (const decide of [async () => undefined, async () => { throw new Error("model down"); }] as MainPiDecide[]) {
       const db = await open();
       const matter = setup(db, new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000));
@@ -56,7 +56,7 @@ describe("main pi turn", () => {
       const view = readMatterView(db, matter.id)!;
       expect(view.status).toBe("open");
       expect(view.events.find((event) => event.kind === "issue_accepted")!.decision_outcome).toBe("fallback");
-      expect(view.events.find((event) => event.kind === "delivered")!.payload).toMatchObject({ mode: "brief", actor: "fallback", text: "三个分支都已收到，尚未合并部署。" });
+      expect(view.events.find((event) => event.kind === "delivered")!.payload).toMatchObject({ mode: "push", actor: "fallback", text: "三个分支都已收到，尚未合并部署。" });
       expect(view.links[0].stale_at).not.toBe("");
     }
   });
@@ -172,5 +172,9 @@ describe("main pi turn", () => {
     expect(result.details).toMatchObject({ mode: "brief", downgraded_from: "push" });
     const asked = await call(db, "matter_deliver", { matter_id: matter.id, mode: "push", text: "孟浩在等你确认要不要合并。", owner_action: "回复孟浩是否合并到 app-dev" });
     expect(asked.details).toMatchObject({ mode: "push" });
+    // 关联了派出去执行的 issue 后，即使不需要主人立即操作，汇报结果也允许直接 push（#1299）
+    linkEntity(db, { matterId: matter.id, entityType: "issue", entityId: 1299, role: "execution" });
+    const executionResult = await call(db, "matter_deliver", { matter_id: matter.id, mode: "push", text: "评估完成，建议暂不回退，本次无需你操作。" });
+    expect(executionResult.details).toMatchObject({ mode: "push" });
   });
 });

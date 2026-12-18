@@ -202,15 +202,29 @@ test("failed draft persistence leaves no notice", async () => {
   expect(f.db.sqlite.query("select * from app_messages").all()).toHaveLength(0);
 });
 
-function selfMessage(db: Awaited<ReturnType<typeof fixture>>["db"], id: string) {
+function selfMessage(db: Awaited<ReturnType<typeof fixture>>["db"], id: string, occurredAt = "2026-11-01T09:00:00Z", text = "导出已经修好了，你再试试") {
   const event = ingestInboxEvent(db, {
-    type: "event", id, occurred_at: "2026-11-01T09:00:00Z",
+    type: "event", id, occurred_at: occurredAt,
     chat: { key: "chat", type: "direct", label: "同事" }, thread_key: "thread",
     sender: { key: "me", name: "我" }, is_self: true,
-    text: "导出已经修好了，你再试试", truncated: false, reply_target: {}, hints: {}, url: null
+    text, truncated: false, reply_target: {}, hints: {}, url: null
   }, { source: "dingtalk-test" });
   if (event.status !== "stored") throw new Error(event.status);
 }
+
+test("owner acknowledgement sent before the issue was created does not skip completion reply (#1299)", async () => {
+  const f = await fixture();
+  f.db.sqlite.run("update issues set created_at=? where id=?", ["2026-11-01T08:30:00Z", f.issue.id]);
+  const issue = getIssue(f.db, f.issue.id)!;
+  selfMessage(f.db, "pre-issue-ack", "2026-11-01T08:05:00Z", "okk, 那我先看看");
+  const { draftCompletionReply } = await import("./completionReply.ts");
+  const result = await draftCompletionReply(f.db, issue, { summary: "导出已恢复。" }, {
+    model: async () => ({ output: "我看完了，导出已经恢复，你再试下。" })
+  });
+  expect(result?.status).toBe("proposed");
+  expect(result?.actions[0]?.payload.draft).toBe("我看完了，导出已经恢复，你再试下。");
+  expect(listBrainEvents(f.db, {}).find(event => event.kind === "completion_reply_skipped")).toBeUndefined();
+});
 
 test("no draft when the owner already spoke in the chat after the request (Issue #1137)", async () => {
   const f = await fixture();

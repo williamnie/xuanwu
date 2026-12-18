@@ -118,11 +118,12 @@ function sourceEvidence(db: RunnerDatabase, issue: Issue): string[] | null {
 }
 
 /**
- * 原消息之后本人已在这个会话里说过话（含执行中按授权替你发的通知），就不再起草"做完了"。
+ * 任务建单之后本人已在这个会话里说过话（含执行中按授权替你发的通知），就不再起草"做完了"。
+ * 建单前顺手应一句“我先看看”不应拦掉完成后的结果回复；
  * selfReplySupersede 只收起已存在的草稿；本人消息先于草稿入库时由这里补上（Issue #1137 重复发送）。
  */
 function alreadyAnswered(db: RunnerDatabase, issue: Issue, chatId: number, sourceEventId: number): boolean {
-  const reply = firstSelfInboxMessageAfter(db, chatId, sourceEventId);
+  const reply = firstSelfInboxMessageAfter(db, chatId, sourceEventId, issue.created_at);
   if (!reply) return false;
   recordBrainEvent(db, {
     origin: "handoff", kind: "completion_reply_skipped", subjectRef: `issue:${issue.id}`, projectId: issue.project_id,

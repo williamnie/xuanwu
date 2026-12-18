@@ -106,9 +106,22 @@ export function listInboxChatMessages(
 }
 
 /** 会话内最大事件 id；调度器领取时以它作为本次分拣的截止点。 */
-/** 会话内 id 大于 `afterId` 的第一条本人消息（TD-1 10.4 影子评测用）。 */
-export function firstSelfInboxMessageAfter(db: RunnerDatabase, inboxChatId: number, afterId: number): InboxMessageRow | null {
-  return listInboxChatMessagesWhere(db, inboxChatId, "id>? and is_self=1", [afterId], 1)[0] ?? null;
+/** 会话内 id 大于 `afterId` 的第一条本人消息；传入 `afterOccurredAt` 时仅匹配发生时间不早于该时刻的消息。 */
+export function firstSelfInboxMessageAfter(
+  db: RunnerDatabase,
+  inboxChatId: number,
+  afterId: number,
+  afterOccurredAt = ""
+): InboxMessageRow | null {
+  const cutoff = afterOccurredAt ? Date.parse(afterOccurredAt) : Number.NaN;
+  if (!Number.isFinite(cutoff)) {
+    return listInboxChatMessagesWhere(db, inboxChatId, "id>? and is_self=1", [afterId], 1)[0] ?? null;
+  }
+  const rows = listInboxChatMessagesWhere(db, inboxChatId, "id>? and is_self=1", [afterId], 50);
+  return rows.find((row) => {
+    const at = Date.parse(row.occurred_at);
+    return Number.isFinite(at) ? at >= cutoff : true;
+  }) ?? null;
 }
 
 /** 按 id 读会话内的消息（不含 dropped）。 */
