@@ -18,6 +18,7 @@ import { soulPrompt } from "../../pi/soul/soul.ts";
 import { PI_TURN_CONTEXT_HEADER } from "../../pi/runtime/turnContextPrompt.ts";
 import { piChatPlaybookIndexPrompt } from "../../pi/runtime/chatPlaybooks.ts";
 export { xuanwuSupervisorCompatibilityPrompt } from "../../pi/runtime/chatPlaybooks.ts";
+import { ownerCommunicationStylePrompt } from "../../pi/runtime/plainChineseStyle.ts";
 import { cleanString } from "../../util/values.ts";
 import { assistantNamePrompt } from "../../app/assistantName.ts";
 
@@ -36,10 +37,12 @@ function buildPiChatSystemPrompt(input: RuntimeSessionInput, db: RunnerDatabase)
   const skillContext = buildSkillPromptContext(db, promptInput);
   recordSkillPromptContextAudit(db, promptInput, skillContext.audit);
   const runtimeContext = buildPiRuntimeContextEnvelope(db, promptInput);
+  const language = runtimeLanguage(input, db);
   return [
-    piLanguageContract(runtimeLanguage(input, db)),
+    piLanguageContract(language),
     xuanwuPiRoleContractPrompt(),
     chatLanguageModePrompt(chatLanguageMode(db)),
+    ownerCommunicationStylePrompt(language),
     promptInjectionDefenseSystemPrompt(),
     "Skills: skill_use reads an enabled skill's instructions and resources; follow them through existing gated tools. To find, install, write, or verify skills, or to use MCP, read the skills playbook first.",
     agentInstructionsSection(input.agent),

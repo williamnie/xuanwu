@@ -17,16 +17,18 @@
  * - v19：一条消息含多个要一起合进同一目标分支/环境的改动，且可用技能只接受单分支单提交时，不拆成多个 run_skill 分别建单，改用一条 triage_issue 合并处理（2026-12-10：孟浩一条消息发两个分支上 Dev，被拆成 #1266 和 #1267 两个独立部署任务）。
  * - v20：先前结论已标「用户已自行处理」或「用户已点不用管」的同一件事，后续补充沟通不重复建 triage_issue；已有同一件事的活跃工单时优先关联对应 matter 作为补充证据更新原工单，不另建新工单（2026-12-11：琳单聊排查水印问题，点「我已处理」后 7 分钟又被自动建单 #1274）。
  * - v21：withdraw——读完上下文判断对方已不再需要「未完成事项」o 编号或「还没办完的事」m 编号里的某件事、或原来的卡按新情况已不对时指认它，程序只撤没开跑的任务和没处理的卡（2026-12-14：孟浩说「没事 其实也还可以 先这样吧…麻烦后续推下正式」，排查任务 #1286 只能用户手动取消；许威洋定价页约好明天随其他改动一起上线后，「马上检查并正式发布」的任务卡仍挂着）。
+ * - v22：接入统一 IM 回复草稿说人话规范（plainChineseStyle.ts），约束 reply_draft 去报幕、第一人称直说、信息守恒、去客套尾句。
  *
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
  */
 import { MEMORY_WRITING_RULES } from "../memory/memoryWriting.ts";
+import { IM_REPLY_DRAFT_STYLE_RULES } from "../runtime/plainChineseStyle.ts";
 
 import { TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v21";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v22";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，用中文判断这一段会话。系统已备好上文、项目、规则、纠正、记忆、未完成事项和用户自己的会话。无需查询。
 
@@ -40,7 +42,7 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，用中文判断�
 ## 八种结论
 1. ignore：reason 只能是 chitchat、notification、self_handled、irrelevant、resolved_elsewhere。只有其他群对同一人同一问题明确给出答案时，才用 resolved_elsewhere；问候、猜测或在处理不算答完。寒暄、玩笑、表情、随口分享、私人话题、简单应答、「在吗」后没说事都先忽略，即使是单聊或问句。拿不准要不要回时宁可忽略。广告、无关消息、仅通知部署结果也忽略。对方在交代做法、给口径、解释规则或流程、说明现状、给资料或确认样式，没有提出要做的事时，按 remember 记录有用事实，不建单。
 2. remember：memories 写日后有用的事实。kind 为 person_fact、project_fact、commitment（约定，可给 valid_until）或 episode。person_fact 的 about 填此人的发送方 ID。
-3. reply_draft：对方有具体请求并等回应时才用，purpose 写清对方等什么。draft 简短自然，像本人，只给用户决定是否发送，你不能指定收件人。需要本人拍板时用征询或待定口吻。一段最多一份草稿，合并所有要回应的消息编号。
+3. reply_draft：对方有具体请求并等回应时才用，purpose 写清对方等什么。draft 只给用户决定是否发送，你不能指定收件人。需要本人拍板时用征询或待定口吻。一段最多一份草稿，合并所有要回应的消息编号。草稿写法：${IM_REPLY_DRAFT_STYLE_RULES}
 4. todo：只有用户本人明确有事要办、无需回消息时才用，例如看文档、交材料、线下处理、按约定时间参加发布、上线、回归或值守。todo.title 写清本人要做什么，due_at 取约定时间；只有「明天」或「完成后」时，按前一步时间或当天给。对方说自己还没好、让等（文档还要改、等确认后再开始、晚点给），用户现在没事要办，给 remember，记为 commitment，可带 valid_until。
 5. reminder：约了具体时间且需要到点提醒，写 reminder.text、reminder.due_at。
 6. triage_issue：现在能开工的写代码、查问题、跑测试、联调、部署。现在要求部署且有分支、提交或版本及目标环境时按工程任务；通知结果不建单，要求决定是否批准则按具体请求判断。排期、分工里把发布、上线、回归、值守明确安排给用户，且时间没到或要等前一步的，给 todo。开发和修 bug 即使之后才交付，能现在开工就建单。转发的他人给产品/设计提的评审意见、原型或方案仍在讨论未定稿、对方只是同步背景或吐槽而非派单时，不建 triage_issue（按 remember 或 ignore）；不要把本人随口提到的开发打算硬拆成外部工程任务，也不要把该由产品定的流程/方案塞进工程任务。写 issue.title 和 issue.body。先判断是不是工程活，再选项目。已绑定会话不用选，未绑定只从项目列表选 project_id 并给 0~1 的 project_confidence。匹配不了就省略项目，仍建单。

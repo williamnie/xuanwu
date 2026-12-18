@@ -167,7 +167,7 @@ export function buildBriefPrompt(facts: BriefFacts, name = "玄武"): string {
   const title = briefTitle(facts.kind);
   return [
     `写一份给用户的${title}。下面是引擎取出的事实清单（数据块），它是唯一的事实来源。`,
-    "要求：自然的人话，适合手机阅读；不要编造清单里没有的事、数字、人或期限；不要声称做了任何动作。",
+    "要求：自然的人话，适合手机阅读；直接说事，不要报幕、不要「首先/其次/综上」和金句收尾，不把 Work/Run/Matter/Handoff 等内部术语原样抛给主人；不要编造清单里没有的事、数字、人或期限，保留原有前提和限定条件；不要声称做了任何动作。",
     briefStructureRules(facts.kind, name).join("\n"),
     facts.commands_enabled === false
       ? "「等你决定」里的每一项必须原样保留 #编号；用户尚未绑定文本审批身份，末尾只提示到玄武网页待你处理，不得提示回复批准。"

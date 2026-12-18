@@ -7,6 +7,9 @@ import { useDatabaseCleanup } from "../../testing/harness.ts";
 import { expect, test, describe } from "bun:test";
 import { createPiMemoryItem, savePiSoul } from "../../db/repositories/pi.ts";
 import { PI_SOUL_PROMPT_HEADER, PI_SOUL_PROMPT_STATEMENT } from "../../pi/soul/soul.ts";
+import { IM_REPLY_DRAFT_STYLE_RULES, ownerCommunicationStylePrompt } from "../../pi/runtime/plainChineseStyle.ts";
+import { triageSystemPrompt } from "../../pi/inbox/triagePrompt.ts";
+import { buildBriefPrompt } from "../../pi/briefs/briefs.ts";
 import { PI_RUNTIME_PROMPT_PROFILES } from "../../pi/runtime/runtimePromptProfile.ts";
 import { ISSUE_PLANNING_POLICY } from "../../pi/issues/issuePlanningPolicy.ts";
 import { allPiChatPlaybooks, piChatPlaybook, PI_CHAT_PLAYBOOK_TOPICS } from "../../pi/runtime/chatPlaybooks.ts";
@@ -473,6 +476,41 @@ describe("Xuanwu PI runtime prompt", () => {
       for (const marker of ["xw.skill-actions.v1", "issues 是派给 coding agent 的任务", "派活时不起草回复", "target_skill_key", "Do not read Xuanwu's source code"]) {
         expect(skills).not.toContain("{issue.<id>}");
         expect(skills).toContain(marker);
+      }
+    });
+
+  test("injects plain-language communication rules into chat/brief/triage without leaking into internal profiles", async () => {
+      const root = await mkdtemp(join(tmpdir(), "xw-plain-style-"));
+      const db = await openDatabase({ stateDir: join(root, "state") }).then(trackDatabase);
+      try {
+        const base = {
+          agent: agentRecord(),
+          conversationID: "plain-style-fixture",
+          project: projectRecord(root)
+        };
+        const zhChat = buildPiRuntimeSystemPrompt({ ...base, promptProfile: "chat", outputLanguage: "zh-CN" }, db);
+        expect(zhChat).toContain(ownerCommunicationStylePrompt("zh-CN"));
+        expect(zhChat.indexOf("说人话规范")).toBeLessThan(zhChat.indexOf(PI_SOUL_PROMPT_HEADER));
+
+        const enChat = buildPiRuntimeSystemPrompt({ ...base, promptProfile: "chat", outputLanguage: "en-US" }, db);
+        expect(enChat).toContain(ownerCommunicationStylePrompt("en-US"));
+
+        for (const profile of PI_RUNTIME_PROMPT_PROFILES.filter((p) => p !== "chat")) {
+          const internal = buildPiRuntimeSystemPrompt({ ...base, promptProfile: profile, outputLanguage: "zh-CN" }, db);
+          expect(internal).not.toContain("说人话规范");
+        }
+
+        expect(triageSystemPrompt()).toContain(IM_REPLY_DRAFT_STYLE_RULES);
+        const brief = buildBriefPrompt({
+          kind: "morning", window_start: "", window_end: "", pending: [], notices: [],
+          forgotten: [], stalled: [], engineering: { running: [], completed: [], failed: [] },
+          people: [], matters: [], commands_enabled: true
+        } as never);
+        expect(brief).toContain("不要报幕");
+        expect(brief).toContain("内部术语");
+      } finally {
+        db.close();
+        await rm(root, { recursive: true, force: true });
       }
     });
 });
