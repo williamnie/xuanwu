@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CodexExecutorProvider } from "../providers/codex/provider.ts";
 import { FakeCodexIssueAdapter, FakeCodexEventSource } from "../providers/codex/providerTestFixtures.ts";
 import { createIssueLogPersistence } from "./issueLogBuffer.ts";
@@ -146,7 +150,10 @@ test("remote reattach keeps active turn running and completed replay remains uni
 test("native codex adapter start and asynchronous terminal events persist through the runner sink", async () => {
   const f = await runtimeFixture();
   const run = createIssueRun(f.db, f.issueId);
-  const input = { database: f.db, issueId: f.issueId, projectId: "demo", cwd: process.cwd(), prompt: "input" };
+  // 标签构建处于 detached HEAD，用独立仓库验证分支回填。
+  const cwd = mkdtempSync(join(tmpdir(), "xuanwu-codex-branch-"));
+  execFileSync("git", ["init", "-q", "-b", "fixture-branch", cwd]);
+  const input = { database: f.db, issueId: f.issueId, projectId: "demo", cwd, prompt: "input" };
   const sink = providerEventSink(input, run.id, 1);
   const source = new FakeCodexEventSource();
   let terminalObserved!: () => void;
@@ -171,7 +178,7 @@ test("native codex adapter start and asynchronous terminal events persist throug
   const rows = listAgentTurnsByRun(f.db, run.id);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ status: "completed", final_message: "done" });
-  expect(rows[0]!.branch).not.toBe("");
+  expect(rows[0]!.branch).toBe("fixture-branch");
   expect(JSON.parse(rows[0]!.commands_json)).toEqual([{
     command: "bun test", exit_code: 0, duration_ms: 23, output_tail: "Script completed\nOutput:\nok"
   }]);
