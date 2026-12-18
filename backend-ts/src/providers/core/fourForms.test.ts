@@ -74,11 +74,11 @@ describe("P12: 四种形态 conformance（Codex/Claude/Pi/Qoder）", () => {
     }
   });
 
-  test("四种形态 support level 符合验收（Codex tested，其余 preview）", async () => {
+  test("四种形态 support level 符合验收（Codex、Claude tested，其余 preview）", async () => {
     const registry = await fourFormRegistry();
     const byId = new Map(registry.list().map((e) => [String(e.id), e.manifest.supportLevel]));
     expect(byId.get("codex")).toBe("tested");
-    expect(byId.get("claude")).toBe("preview");
+    expect(byId.get("claude")).toBe("tested");
     expect(byId.get("pi-coding-agent")).toBe("preview");
     expect(byId.get("qoder")).toBe("preview");
   });

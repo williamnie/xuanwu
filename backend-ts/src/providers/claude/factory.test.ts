@@ -4,11 +4,11 @@ import { createProviderRegistry } from "../core/registry.ts";
 import { catalogEntryFromRegistry } from "../core/catalog.ts";
 import { claudeFactory, claudeManifest } from "./factory.ts";
 
-describe("P8: Claude manifest 只声明实际实现（preview parity）", () => {
-  test("capability 仅含 SDK 实际实现的 host approvals（无 model_list），supportLevel=preview", () => {
+describe("P8: Claude manifest 只声明实际实现", () => {
+  test("capability 仅含 SDK 实际实现的 host approvals（无 model_list），supportLevel=tested", () => {
     const manifest = claudeManifest();
     expect(String(manifest.id)).toBe("claude");
-    expect(manifest.supportLevel).toBe("preview");
+    expect(manifest.supportLevel).toBe("tested");
     expect(manifest.capabilities.issueExecution).toBe(true);
     expect(manifest.capabilities.sessions?.create).toBe(true);
     expect(manifest.capabilities.sessions?.resume).toBe(true);

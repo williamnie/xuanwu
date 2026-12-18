@@ -6,9 +6,11 @@ Settings UI 不单独探测 provider；它消费 `/api/system/status.providers`�
 
 - `codex`：**tested**。默认 executor，命令默认为 `codex app-server --listen stdio://`；真实执行、
   Session、恢复、中断与交付主链已经过测试。
-- `claude`：**preview / not live-tested**。没有显式 API / Anthropic Platform profile 配置时，默认复用
+- `claude`：**tested**。没有显式 API / Anthropic Platform profile 配置时，默认复用
   同一系统用户的 Claude Code CLI 登录与本地配置；显式配置 API 或 Platform profile 时使用 Bun 进程内的
-  `@anthropic-ai/claude-agent-sdk`。实现已有自动化测试，但真实账号端到端链路尚未完成 live acceptance。
+  `@anthropic-ai/claude-agent-sdk`。SDK 与 herdr 模式都用真实账号跑通过任务，记录见
+  [Provider 状态](agent-provider-matrix.md)。
+- `antigravity`：**preview**。经本机 `agy acp` 执行，见[接入说明](architecture/xuanwu/antigravity-acp-provider.md)。
 
 Provider 状态以真实验收层级为准，adapter 存在、fixture 通过或能够保存配置都不等于 live-tested。
 
@@ -22,7 +24,7 @@ Claude model id。CLI 模式通过官方 `claude -p`、`--resume` 与 Claude 的
 
 Claude 可在设置 → AI 连接中切换到 herdr 原生交互终端（本机与远程节点分别切换，立即生效）。
 执行节点需已安装 herdr 与 Claude CLI；herdr 服务由玄武自动启动；见 [herdr 配置与限制](claude-herdr.md)。
-默认 SDK 模式不变，herdr 模式为 preview，尚未完成真实账号验收。
+默认 SDK 模式不变，herdr 模式也已用真实账号跑通过任务。
 
 常用环境变量：
 

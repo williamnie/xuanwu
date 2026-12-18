@@ -1,4 +1,4 @@
-# Claude herdr 原生终端模式（preview）
+# Claude herdr 原生终端模式
 
 此模式在项目目录启动真实交互式 `claude`，由 herdr 托管终端。玄武通过本地 socket
 输入提示词，通过临时 hooks 接收事件和处理执行策略。不调用 SDK `query()`、不使用
@@ -98,7 +98,9 @@ pane、目录、模型与执行策略，不保存提示词、回复或凭据。
 
 自动化覆盖模拟 herdr 的原生启动、多轮复用、并发拒绝、审批、超时、中断和归属校验，
 服务重启后的断开/接回/归属不符/herdr 不可达，远程节点模式上报与原生终端实时查询，
-以及实际 Unix socket 分帧、curl hook 失败拒绝。**尚未完成真实 herdr + Claude 账号验收**，
-仍需验证 hook 版本兼容、目录信任、原生提问、回复展示及人工接手。
+以及实际 Unix socket 分帧、curl hook 失败拒绝。
+真实账号：2026-11 用 herdr 0.9.5 和本机 Claude 登录跑通过多个 Issue，含同一会话续跑；
+刚接入时的启动问题（hooks 路径、就绪判断、续跑失败）已在 11-02 至 11-04 修复。
+原生提问和人工接手还没有专门的验收记录。
 
 参考：[herdr API](https://herdr.dev/docs/socket-api/)、[Claude hooks](https://code.claude.com/docs/en/hooks)。

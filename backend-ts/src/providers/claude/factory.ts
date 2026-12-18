@@ -12,7 +12,7 @@ import { bt } from "../../i18n/text.ts";
 /**
  * P8：Claude ProviderFactory——SDK 与 CLI transport 共享 manifest/session projection。
  * - capability 只声明实际实现（不声明未验证的 live steer/model_list）；
- * - 没有真实账号 acceptance 前 supportLevel 保持 preview；
+ * - SDK 与 herdr 都有真实账号跑通记录，supportLevel 为 tested（docs/agent-provider-matrix.md）；
  * - Claude-native history parser（sessionHistory.ts）留在 Claude module；
  * - 本地 CLI 登录、设置和 Session 复用由 delegate（cliProvider）保持。
  */
@@ -29,7 +29,7 @@ export function claudeManifest(): ExecutorProviderManifest {
   return {
     id: asProviderId("claude"),
     displayName: "Claude Agent SDK",
-    supportLevel: "preview",
+    supportLevel: "tested",
     transports: ["sdk", "stdio-json", "herdr"],
     capabilities: CLAUDE_CAPABILITIES,
     executionPolicy: CLAUDE_EXECUTION_POLICY_CAPABILITIES,

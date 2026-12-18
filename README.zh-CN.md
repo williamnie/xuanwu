@@ -55,7 +55,7 @@ flowchart LR
 
   subgraph HANDS["执行"]
     direction TB
-    C1["Coding Agent<br/>Codex · Claude · Pi · Qoder"]
+    C1["Coding Agent<br/>Codex · Claude · agy · Pi · Qoder"]
     C2["业务技能<br/>部署、设备控制等"]
     C3["主 Pi 自带工具<br/>搜索、读网页、读文件"]
   end
@@ -108,9 +108,10 @@ flowchart LR
 | Provider | 状态 | 说明 |
 | --- | --- | --- |
 | Codex | **已测试** | 默认执行 Provider；真实执行、Session、恢复、中断和交付链路已经过测试。 |
-| Claude / Claude Code | **预览** | 可复用本机 Claude Code 登录、配置与 Session，也支持 herdr 原生终端模式；真实账号端到端链路尚未完成验收。 |
+| Claude / Claude Code | **已测试** | 复用本机 Claude Code 登录、配置与 Session；默认 SDK 模式和 herdr 原生终端模式都用真实账号完成过任务，含多轮续跑和取消。 |
+| Antigravity CLI（`agy`） | **预览** | Google 的编码 Agent，复用本机 `agy` 登录与会话；支持 Session 创建/读取/恢复、中断、审批和模型发现。真实任务只跑通过 1 次，其余靠自动化测试。 |
 | Pi Coding Agent | **预览** | 通过 RPC 执行，支持 Session 读取/恢复、中断、模型发现及 Session 内模型切换。 |
-| Qoder | **预览** | 支持 Session 创建/读取/恢复、中断、审批和模型发现；集成与再分发边界仍保持预览。 |
+| Qoder | **预览** | 支持 Session 创建/读取/恢复、中断、审批和模型发现；真实任务还没跑通过，集成与再分发边界仍保持预览。 |
 
 Coding Agent 既可以跑在玄武所在的机器上，也可以跑在[远程节点](#远程节点测试版)上。
 
@@ -143,7 +144,8 @@ GitHub 仓库、Release 资产、二进制、CLI、Skill、环境变量、服务
 | [`lark-cli`](https://github.com/larksuite/cli)（飞书 CLI） | 接收飞书消息、以你本人身份回复；只用飞书机器人当联系渠道时不需要 | `npx @larksuite/cli@latest install` | 在玄武里点「授权」，会引导你建飞书应用 |
 | [Codex CLI](https://developers.openai.com/codex/cli/) | 用 Codex 执行任务（默认） | `npm install -g @openai/codex` | `codex login` |
 | [Claude Code CLI](https://code.claude.com/docs/en/setup) | herdr 模式必需；默认 SDK 模式已自带运行程序，装了 CLI 便于登录订阅账号 | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude auth login` |
-| [herdr](https://herdr.dev/docs/install/) 0.9.5 或更新 | 只有把 Claude 切到[原生终端模式](#claude-原生终端herdrpreview)时需要 | `curl -fsSL https://herdr.dev/install.sh \| sh` | 无需登录 |
+| [herdr](https://herdr.dev/docs/install/) 0.9.5 或更新 | 只有把 Claude 切到[原生终端模式](#claude-原生终端herdr)时需要 | `curl -fsSL https://herdr.dev/install.sh \| sh` | 无需登录 |
+| [Antigravity CLI](https://antigravity.google/docs/cli/install)（`agy`） | 只有用 agy 执行任务时需要 | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | 运行 `agy`，用 Google 账号登录 |
 | [Pi CLI](https://github.com/earendil-works/pi) | 只有用 Pi 执行编码任务时需要；玄武助手自己用的 Pi 已内置 | `npm install -g @earendil-works/pi-coding-agent` | 在 `pi` 里登录 |
 | Node.js / npm | 上面用 `npm` / `npx` 安装的工具；Qoder（程序已自带，但要用 Node.js 运行） | [nodejs.org](https://nodejs.org/) | 无 |
 | Git | 项目任务、改动核验 | 系统包管理器 | 无 |
@@ -152,7 +154,7 @@ GitHub 仓库、Release 资产、二进制、CLI、Skill、环境变量、服务
   `XUANWU_INSTALL_TOOLS=dws,lark-cli,herdr`（或 `all`）；上手引导第 1 步也会列出来，勾选就装。之后想补装，
   `dws`、`lark-cli` 在 设置 → 来源插件，herdr 在 设置 → AI 连接（切到 herdr 模式后），远程节点也可以。都装到 `~/.local`，
   不需要管理员权限，来源是各工具的官方安装脚本或 npm 包。`lark-cli` 要求电脑上已有 Node.js。
-- **装在执行任务的那台机器上。** 消息 CLI 装在玄武所在的机器；Codex、Claude、Pi、herdr 装在实际跑任务的
+- **装在执行任务的那台机器上。** 消息 CLI 装在玄武所在的机器；Codex、Claude、agy、Pi、herdr 装在实际跑任务的
   机器，用了[远程节点](#远程节点测试版)就是那个节点。
 - **自己装的工具，最好在装玄武之前装好。** 后台服务使用安装玄武那一刻终端里的 `PATH`，外加 `~/.local/bin`。之后才装、
   并且装在其他新目录里的工具，玄武会找不到：在能运行该工具的终端里重新运行一次玄武的安装命令即可，数据不受影响。
@@ -207,7 +209,7 @@ export XUANWU_AGENT_SKILL_TARGET=claude  # 或 all、none；默认 codex
 安装完成后，在 Coding Agent 的下一轮对话或新会话中使用 Skill。
 
 把 Xuanwu Skill 安装到 Claude Code，与在玄武中选择 Claude 作为执行 Provider 是两件事；
-安装 Skill 不会改变上面 Claude Provider **预览**的状态。
+安装 Skill 不会改变任务由谁执行。
 
 安装后直接说人话即可：`我列了 10 个 Issue 在玄武里，现在启动这 10 个，你自己看着做。`
 
@@ -310,7 +312,7 @@ macOS 从源码安装后台服务：
 ## 远程节点（测试版）
 
 玄武默认只调度部署机本地的项目和编程工具。在其他机器上运行 Agent 端后，那台机器上的项目和
-Codex / Claude / Pi / Qoder 也能由同一个玄武调度：
+Codex / Claude / agy / Pi / Qoder 也能由同一个玄武调度：
 
 1. 在 **设置 → 项目 → 远程节点** 中添加节点，复制只显示一次的启动命令。
 2. 在节点机器上（已安装 `xuanwu` 并登录对应编程工具）运行：
@@ -383,7 +385,7 @@ Fixture 通过不代表真实 Provider 账号、外部 Connector、浏览器会�
 分发，包括商业用途。分发本项目或衍生版本时，必须按许可证要求保留相关许可与署名声明，
 包括适用时的 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 
-## Claude 原生终端（herdr，preview）
+## Claude 原生终端（herdr）
 
 在 设置 → AI 连接 中把 Claude 切换为「herdr 原生终端」（中心与各节点分别切换，立即生效），即可在 herdr 终端运行交互式 Claude。
 执行节点需已安装 herdr 0.9.5 或更新版本与 Claude CLI（[安装命令](#第三方软件)）；herdr 服务由玄武自动启动并维护专用会话 `xuanwu`。

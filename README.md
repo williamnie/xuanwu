@@ -62,7 +62,7 @@ flowchart LR
 
   subgraph HANDS["Execution"]
     direction TB
-    C1["Coding agents<br/>Codex · Claude · Pi · Qoder"]
+    C1["Coding agents<br/>Codex · Claude · agy · Pi · Qoder"]
     C2["Business skills<br/>deploys, device control, ..."]
     C3["Pi's own tools<br/>search, read web pages and files"]
   end
@@ -125,9 +125,10 @@ Message sources currently supported: DingTalk and Feishu. Each uses its own comm
 | Provider | Status | Notes |
 | --- | --- | --- |
 | Codex | **Tested** | Default execution provider; real execution, sessions, recovery, interruption, and delivery have been tested. |
-| Claude / Claude Code | **Preview** | Reuses the local Claude Code login, settings, and sessions, and also supports the herdr native-terminal mode; end-to-end acceptance on a real account is not finished. |
+| Claude / Claude Code | **Tested** | Reuses the local Claude Code login, settings, and sessions. Both the default SDK mode and the herdr native-terminal mode have completed tasks on a real account, including multi-run sessions and cancellation. |
+| Antigravity CLI (`agy`) | **Preview** | Google's coding agent; reuses the local `agy` login and sessions. Session create/read/resume, interruption, approvals, and model discovery. Only one real task completed so far; the rest is covered by automated tests. |
 | Pi Coding Agent | **Preview** | Runs over RPC with session read/resume, interruption, model discovery, and in-session model switching. |
-| Qoder | **Preview** | Session create/read/resume, interruption, approvals, and model discovery; integration and redistribution boundaries remain in preview. |
+| Qoder | **Preview** | Session create/read/resume, interruption, approvals, and model discovery; no real task has completed yet, and integration and redistribution boundaries remain in preview. |
 
 Coding agents can run on the machine that hosts Xuanwu or on [remote nodes](#remote-nodes-preview).
 
@@ -179,7 +180,8 @@ the installer installs only Xuanwu itself.** Add the tools the features you use 
 | [`lark-cli`](https://github.com/larksuite/cli) (Feishu CLI) | Receiving Feishu messages and replying as you; not needed if you only use the Feishu bot as a contact channel | `npx @larksuite/cli@latest install` | Authorize from inside Xuanwu, which walks you through creating a Feishu app |
 | [Codex CLI](https://developers.openai.com/codex/cli/) | Running tasks with Codex (the default) | `npm install -g @openai/codex` | `codex login` |
 | [Claude Code CLI](https://code.claude.com/docs/en/setup) | Required for herdr mode. The default SDK mode bundles its own executable; the CLI is handy for signing in with a subscription | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude auth login` |
-| [herdr](https://herdr.dev/docs/install/) 0.9.5 or newer | Only when you switch Claude to [native terminal mode](#claude-native-terminal-herdr-preview) | `curl -fsSL https://herdr.dev/install.sh \| sh` | None |
+| [herdr](https://herdr.dev/docs/install/) 0.9.5 or newer | Only when you switch Claude to [native terminal mode](#claude-native-terminal-herdr) | `curl -fsSL https://herdr.dev/install.sh \| sh` | None |
+| [Antigravity CLI](https://antigravity.google/docs/cli/install) (`agy`) | Only for running tasks with agy | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | Run `agy` and sign in with Google |
 | [Pi CLI](https://github.com/earendil-works/pi) | Only for running coding tasks with Pi; the Pi behind the Xuanwu assistant is built in | `npm install -g @earendil-works/pi-coding-agent` | Inside `pi` |
 | Node.js / npm | The tools above installed with `npm` / `npx`, and Qoder (bundled, but runs on Node.js) | [nodejs.org](https://nodejs.org/) | None |
 | Git | Project tasks and checking changes | Your system package manager | None |
@@ -191,7 +193,7 @@ the installer installs only Xuanwu itself.** Add the tools the features you use 
   Settings → AI connections (in herdr mode) for herdr, on remote nodes too. Everything goes into `~/.local` with no admin
   rights, from each tool's official install script or npm package. `lark-cli` needs Node.js first.
 - **Install them on the machine that does the work.** The messaging CLIs go on the Xuanwu host.
-  Codex, Claude, Pi, and herdr go wherever tasks run, which is the node if you use
+  Codex, Claude, agy, Pi, and herdr go wherever tasks run, which is the node if you use
   [remote nodes](#remote-nodes-preview).
 - **Tools you install yourself are best installed before Xuanwu.** The background services use the
   `PATH` of the terminal you installed Xuanwu from, plus `~/.local/bin`. Xuanwu will not find a tool
@@ -243,7 +245,7 @@ both agents, or no Skill. Custom roots can be provided through `XUANWU_CODEX_SKI
 `XUANWU_CLAUDE_SKILLS_DIR`. The Skill is available to the coding agent on its next turn or session.
 
 Installing the Xuanwu Skill in Claude Code is separate from selecting Claude as Xuanwu's execution
-provider. The Skill integration does not change the Claude provider's **preview** status above.
+provider. Installing the Skill does not change which agent runs your tasks.
 
 You can then speak normally: `I put 10 issues in Xuanwu. Start those ten now and handle the rest.`
 
@@ -352,7 +354,7 @@ The canonical development and operational commands live in the
 ## Remote nodes (preview)
 
 By default Xuanwu only drives projects and coding tools on the machine it runs on. Run the
-agent side on another machine and its projects and Codex / Claude / Pi / Qoder become
+agent side on another machine and its projects and Codex / Claude / agy / Pi / Qoder become
 available to the same Xuanwu:
 
 1. In **Settings → Projects → Remote nodes**, add a node and copy the start command (the
@@ -440,7 +442,7 @@ modify, and distribute it, including for commercial purposes, subject to the lic
 Redistributions must retain the required license and attribution notices, including
 [LICENSE](LICENSE) and [NOTICE](NOTICE) where applicable.
 
-## Claude native terminal (herdr, preview)
+## Claude native terminal (herdr)
 
 Switch Claude to "herdr native terminal" in Settings → AI connections (per hub and per node,
 applied immediately) to run interactive Claude in a herdr terminal. Install herdr 0.9.5 or
