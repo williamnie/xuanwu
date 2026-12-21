@@ -17,8 +17,32 @@ import { INBOX_SOURCE_POLICY } from "../inbox/triageApply.ts";
 import { neutralize } from "../inbox/triageContext.ts";
 import type { TriageModel } from "../inbox/triageRunner.ts";
 import { addressedToOwner, preparedReply, recipientNames } from "./completionReplyText.ts";
+import { isAcceptanceHeld } from "../matters/matterHeldAcceptance.ts";
 import { IM_REPLY_DRAFT_STYLE_RULES } from "../runtime/plainChineseStyle.ts";
 import { bt } from "../../i18n/text.ts";
+
+export const COMPLETION_REPLY_PROPOSAL_PREFIX = "inbox-completion-reply:issue:";
+
+export function completionReplyProposalId(issueId: number): string {
+  return `${COMPLETION_REPLY_PROPOSAL_PREFIX}${issueId}`;
+}
+
+export function completionReplyIssueId(proposalId: string): number | null {
+  const match = /^inbox-completion-reply:issue:(\d+)$/.exec(proposalId);
+  return match ? Number(match[1]) : null;
+}
+
+/** 大脑打回重做时，清理验收挂起阶段预起草、尚未向主人曝光的完成回复，方便重做完成后按新结果重新起草。 */
+export function discardHeldCompletionReply(db: RunnerDatabase, issueId: number): boolean {
+  const id = completionReplyProposalId(issueId);
+  return db.sqlite.transaction(() => {
+    const existing = getActionProposal(db, id);
+    if (!existing || existing.status !== "proposed") return false;
+    db.sqlite.run("delete from matter_links where entity_type = 'pi_action_proposal' and entity_id = ?", [id]);
+    db.sqlite.run("delete from pi_action_proposals where id = ? and status = 'proposed'", [id]);
+    return true;
+  })();
+}
 
 /** done 已落库而草稿尚未写入时，重复验收从已接受的交付凭证补齐。 */
 export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fingerprint: string, finalMessage = "") {
@@ -33,10 +57,11 @@ export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fi
  */
 export async function draftCompletionReply(
   db: RunnerDatabase, issue: Issue, handoff: { summary: string },
-  options: { model?: TriageModel; finalMessage?: string } = {}
+  options: { model?: TriageModel; finalMessage?: string; allowHeld?: boolean } = {}
 ) {
   const chatId = Number(/^inbox_chat:(\d+)$/.exec(issue.source_turn_id)?.[1]);
-  if (issue.status !== "done" || !chatId) return null;
+  const eligibleStatus = issue.status === "done" || (options.allowHeld === true && isAcceptanceHeld(db, issue.id));
+  if (!eligibleStatus || !chatId) return null;
   const chat = getInboxChat(db, chatId);
   if (!chat || effectiveTier(db, chat) === "excluded") return null;
   // 小北 2026-12-09：群里不替他回（线上群聊的完成回复 3 张全部没用上），只让主 Pi 在结果里说一句「群里没回」。
@@ -48,7 +73,7 @@ export async function draftCompletionReply(
     });
     return null;
   }
-  const id = `inbox-completion-reply:issue:${issue.id}`;
+  const id = completionReplyProposalId(issue.id);
   const existing = getActionProposal(db, id);
   if (existing) return existing;
   const evidence = sourceEvidence(db, issue);

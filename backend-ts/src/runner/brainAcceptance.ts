@@ -13,6 +13,7 @@ import { COMPLETION_CARD_EVENT_TYPE } from "../domain/acceptance/completionCardM
 import { recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { allHeldIssues, brainReworkInstruction, brainVerdictPending, isAcceptanceHeld, PI_ACCEPTANCE_HELD_EVENT, PI_ACCEPTANCE_HOLD_RELEASED_EVENT } from "../pi/matters/matterHeldAcceptance.ts";
 import type { PiAcceptanceDecision } from "../pi/issues/issueAcceptance.ts";
+import { discardHeldCompletionReply } from "../pi/issues/completionReply.ts";
 import { acceptIssue, applyPiAcceptanceDecision, type PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.ts";
 
 export type BrainAcceptanceResult = { accepted: number[]; reworked: number[]; failed: Array<{ issue_id: number; error: string }> };
@@ -29,6 +30,7 @@ export async function applyBrainAcceptanceVerdicts(runtime: PiAcceptanceApplicat
       if (!card) throw new Error("the completion card acceptance judged is no longer stored");
       const instruction = brainReworkInstruction(runtime.database, issueId);
       if (instruction) {
+        discardHeldCompletionReply(runtime.database, issueId);
         await applyPiAcceptanceDecision(runtime, card, {
           ...held.decision, decision: "continue_same_session", rationale: instruction, follow_up_prompt: instruction, unmet_requirements: [instruction]
         });

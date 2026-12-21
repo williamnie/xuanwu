@@ -18,7 +18,8 @@ import { recordHandoffDelivery } from "../notifications/handoffNotifier.ts";
 import { recordEvidenceRecords } from "../db/repositories/evidence.ts";
 import { prepareAcceptedDelivery, ACCEPTED_DELIVERY_SOURCE } from "../domain/handoff/acceptedDelivery.ts";
 import { applyPiSemanticIssueStatus } from "./piIssueLifecycle.ts";
-import { draftCompletionReply, resumeCompletionReply } from "../pi/issues/completionReply.ts";
+import { completionReplyProposalId, draftCompletionReply, resumeCompletionReply } from "../pi/issues/completionReply.ts";
+import { getActionProposal } from "../db/repositories/pi/actionProposals.ts";
 import { recordHandoffLedger } from "../pi/brain/brainLedgerHooks.ts";
 import { safelyRequestMemoryReflection } from "../pi/memory/memoryReflectionQueue.ts";
 import { continueSameSession, retryInNewSession, honorAcceptedDeliveryReview, recordContinuationProgress } from "./piAcceptanceRetry.ts";
@@ -151,8 +152,10 @@ export async function acceptIssue(
   }
   if (didDeploy) return write;
   // done 已提交，先推送状态和交付通知再起草：模型最长等 30 秒；起草失败仍抛出，由重复验收经 resume 补齐。
+  // 若 holdForBrain 阶段已提前起草并挂到 Matter，大脑汇报时已经见过这份草稿，这里直接复用、不再写 draft_created 二次唤醒大脑。
+  const hadPreDraft = Boolean(getActionProposal(db, completionReplyProposalId(write.id)));
   const reply = await draftCompletionReply(db, write, delivery.handoff, { finalMessage: card.final_message });
-  if (matterId !== null) linkNewDrafts(db, matterId, reply?.id ?? "");
+  if (matterId !== null) linkNewDrafts(db, matterId, hadPreDraft ? "" : (reply?.id ?? ""));
   return write;
 }
 
@@ -227,8 +230,9 @@ export async function applyPiAcceptanceDecision(
   const replay = getIssue(runtime.database, card.issue.id);
   if (replay?.status === "done" && applied(runtime.database, card.issue.id, card.fingerprint)) {
     const matterId = matterOfIssue(runtime.database, replay.id);
+    const hadDraft = Boolean(getActionProposal(runtime.database, completionReplyProposalId(replay.id)));
     const reply = await resumeCompletionReply(runtime.database, replay, card.fingerprint, card.final_message);
-    if (matterId !== null) linkNewDrafts(runtime.database, matterId, reply?.id ?? "");
+    if (matterId !== null) linkNewDrafts(runtime.database, matterId, hadDraft ? "" : (reply?.id ?? ""));
     safelyRequestMemoryReflection(runtime.database, card.issue.id);
     return replay;
   }
@@ -315,7 +319,24 @@ async function holdForBrain(runtime: PiAcceptanceApplicationRuntime, card: Compl
     resultSummary: decision.result_summary ?? "", fingerprint: card.fingerprint, awaitingBrain: true
   }));
   if (matterId === null) return acceptIssue(runtime, card, decision);
+  // 方案 A：在等大脑审核前先把发给原消息发起人的回复草稿准备好并挂到 Matter（卡片在大脑放行前暂不曝光），
+  // 让大脑汇报完成结果时就能一次性顺带询问是否发送给对方；起草失败不阻塞挂起，acceptIssue 时仍会兜底补齐。
+  await preDraftCompletionReply(db, issue, matterId, card, decision);
   return issue;
+}
+
+async function preDraftCompletionReply(
+  db: RunnerDatabase, issue: Issue, matterId: number, card: CompletionCard, decision: PiAcceptanceDecision
+): Promise<void> {
+  try {
+    const reply = await draftCompletionReply(
+      db, issue, { summary: decision.result_summary ?? decision.rationale },
+      { finalMessage: card.final_message, allowHeld: true }
+    );
+    if (reply) syncMatterLinks(db);
+  } catch (error) {
+    console.warn(JSON.stringify({ event: "matter_predraft_completion_reply_failed", issue_id: issue.id, matter_id: matterId, error: error instanceof Error ? error.message : String(error) }));
+  }
 }
 
 /** Host 代为转人工时，给用户看的“卡在哪”：取第一条未满足项，没有则取验收理由，限长并补句号。 */

@@ -1296,7 +1296,14 @@ function onHubEvent(raw) {
       render();
       return;
     }
-  } else if (state.booted && item.type === "card" && item.card.kind === "delivered" && (!before || before.card?.kind !== "delivered")) {
+  } else if (
+    state.booted
+    && item.type === "card"
+    && item.card.kind === "delivered"
+    && item.card.subject_ref?.type !== "handoff"
+    && (!before || before.card?.kind !== "delivered")
+  ) {
+    // handoff 交付结果由大脑经 matter_deliver 用人话播报，这里不再用「办完了 · ...」模板重复弹一遍和写入最近对话。
     if (state.quiet) { render(); return; }
     maybeApproach();
     nod();

@@ -18,6 +18,8 @@ import { runBrainBackgroundTurn } from "../brain/brainTurn.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
 import { errorMessage } from "../../util/values.ts";
 import { MATTER_DRAFT_SEND_BLOCKED_EVENT } from "./matterDrafts.ts";
+import { completionReplyIssueId } from "../issues/completionReply.ts";
+import { isAcceptanceHeld } from "./matterHeldAcceptance.ts";
 import { deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
 import { ISSUE_FAILED_EVENT } from "./matterIssueEvents.ts";
 import { MATTER_TAKE_ON_EVENT } from "./ownerMatterTools.ts";
@@ -191,9 +193,12 @@ function linkFacts(db: RunnerDatabase, type: string, id: string): string {
     if (!row) return "";
     const draft = draftText(row.actions_json);
     const isReply = isReplyProposal(row.actions_json);
+    const heldReplyIssue = completionReplyIssueId(id);
+    const preDraftHeld = row.status === "proposed" && heldReplyIssue !== null && isAcceptanceHeld(db, heldReplyIssue);
     // 只写 rejected 分不清是主人否掉的还是过期的；主人否掉的（corrected）明说，别再自己去做。
     // 回复草稿被主人批准后即已进入发送/已发送，明说已发送，避免后续其他事件唤醒同一 Matter 时再次提醒“待确认发送”。
-    const verdict = row.status === "approved" && isReply ? " — already approved and sent by the owner; no longer pending confirmation"
+    const verdict = preDraftHeld ? " — pre-drafted completion reply ready for the owner (shown immediately once you accept this issue; mention it in your delivery message)"
+      : row.status === "approved" && isReply ? " — already approved and sent by the owner; no longer pending confirmation"
       : row.resolution === "corrected" && row.decided_by.startsWith("user:") ? " — declined by the owner; do not redo it yourself"
       : row.resolution ? ` (${row.resolution})` : "";
     return ` — proposal ${row.status}${verdict}${draft ? `; draft: ${JSON.stringify(draft.slice(0, 400))}` : ""}`;
