@@ -68,7 +68,7 @@ async function runMainPiTurn(db: RunnerDatabase, options: { now?: Date; immediat
   const skipped = (reason: string): MainPiRunResult => ({ status: "skipped", reason, decided: 0, fallback: 0 });
   if (running) return skipped("busy");
   const now = options.now ?? new Date();
-  const pending = pendingMatterEvents(db, 200);
+  const pending = dropSettledDraftCreatedEvents(db, pendingMatterEvents(db, 200), now);
   if (pending.length === 0) return skipped("idle");
   const oldest = Date.parse(pending[0].created_at);
   if (!options.immediate && now.getTime() - oldest < MAIN_PI_DEBOUNCE_MS) return skipped("debounce");
@@ -107,6 +107,30 @@ async function runMainPiTurn(db: RunnerDatabase, options: { now?: Date; immediat
   return failure
     ? { status: "failed", reason: failure, decided, fallback }
     : { status: "ran", reason: "", decided, fallback };
+}
+
+function dropSettledDraftCreatedEvents(db: RunnerDatabase, events: MatterEvent[], now: Date): MatterEvent[] {
+  return events.filter((event) => {
+    if (event.kind !== "draft_created") return true;
+    const draftId = typeof event.payload.draft_id === "string" ? event.payload.draft_id.trim() : "";
+    if (!draftId || !isDraftAlreadyHandled(db, draftId)) return true;
+    settleMatterEvent(db, event.id, "decided", now);
+    return false;
+  });
+}
+
+function isDraftAlreadyHandled(db: RunnerDatabase, draftId: string): boolean {
+  const proposal = db.sqlite.query<{ status: string }, [string]>(
+    "select status from pi_action_proposals where id = ?"
+  ).get(draftId);
+  if (proposal) return proposal.status !== "proposed";
+  if (/^[0-9]+$/.test(draftId)) {
+    const draft = db.sqlite.query<{ status: string }, [number]>(
+      "select status from im_reply_drafts where id = ?"
+    ).get(Number(draftId));
+    if (draft) return draft.status !== "pending";
+  }
+  return false;
 }
 
 function groupByMatter(events: MatterEvent[]): Array<{ matterId: number; events: MatterEvent[] }> {
@@ -166,17 +190,28 @@ function linkFacts(db: RunnerDatabase, type: string, id: string): string {
       "select status, resolution, decided_by, actions_json from pi_action_proposals where id = ?").get(id);
     if (!row) return "";
     const draft = draftText(row.actions_json);
+    const isReply = isReplyProposal(row.actions_json);
     // 只写 rejected 分不清是主人否掉的还是过期的；主人否掉的（corrected）明说，别再自己去做。
-    const verdict = row.resolution === "corrected" && row.decided_by.startsWith("user:") ? " — declined by the owner; do not redo it yourself"
+    // 回复草稿被主人批准后即已进入发送/已发送，明说已发送，避免后续其他事件唤醒同一 Matter 时再次提醒“待确认发送”。
+    const verdict = row.status === "approved" && isReply ? " — already approved and sent by the owner; no longer pending confirmation"
+      : row.resolution === "corrected" && row.decided_by.startsWith("user:") ? " — declined by the owner; do not redo it yourself"
       : row.resolution ? ` (${row.resolution})` : "";
     return ` — proposal ${row.status}${verdict}${draft ? `; draft: ${JSON.stringify(draft.slice(0, 400))}` : ""}`;
   }
   if (type === "im_reply_draft") {
     const row = db.sqlite.query<{ status: string; content: string }, [number]>("select status, content from im_reply_drafts where id = ?").get(Number(id));
     if (!row) return "";
-    return ` — im_reply_draft ${row.status}${row.content ? `; draft: ${JSON.stringify(row.content.slice(0, 400))}` : ""}`;
+    const verdict = row.status === "approved" ? " — already approved and sent by the owner; no longer pending confirmation" : "";
+    return ` — im_reply_draft ${row.status}${verdict}${row.content ? `; draft: ${JSON.stringify(row.content.slice(0, 400))}` : ""}`;
   }
   return "";
+}
+
+function isReplyProposal(actionsJson: string): boolean {
+  try {
+    const actions = JSON.parse(actionsJson) as Array<{ type?: string }>;
+    return actions.some((action) => action.type?.startsWith("message.reply"));
+  } catch { return false; }
 }
 
 function draftText(actionsJson: string): string {

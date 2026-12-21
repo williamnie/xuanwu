@@ -195,4 +195,57 @@ describe("main pi turn", () => {
     const executionResult = await call(db, "matter_deliver", { matter_id: matter.id, mode: "push", text: "评估完成，建议暂不回退，本次无需你操作。" });
     expect(executionResult.details).toMatchObject({ mode: "push" });
   });
+
+  test("草稿在防抖窗口内已被主人批准发送后，自动结掉 draft_created 不再触发后台回合；后续事件提示也明确标注已发送", async () => {
+    const db = await open();
+    const { createActionProposal, approveActionProposal } = await import("../../db/repositories/pi/actionProposals.ts");
+    const at = new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000);
+    const matter = createMatter(db, { title: "部署到 Dev：7598c85", originKind: "inbox_proposal", now: at });
+    const draftId = "inbox-completion-reply:issue:1306";
+    createActionProposal(db, {
+      id: draftId,
+      skill_run_id: "completion_reply:1306",
+      source_item_ids: ["inbox_chat:2"],
+      summary: "告诉对方 #1306 已经做完",
+      origin: "inbox",
+      actions: [{ id: "completion-reply-draft", type: "message.reply_send", summary: "告诉对方 #1306 已经做完", payload: { draft: "已经部署到 Dev" }, risk: "low", requires_approval: true }]
+    });
+    linkEntity(db, { matterId: matter.id, entityType: "pi_action_proposal", entityId: draftId, role: "draft", now: at });
+    appendMatterEvent(db, {
+      matterId: matter.id, kind: "draft_created", dedupeKey: `draft_created:${draftId}`, needsDecision: true, now: at,
+      payload: { draft_id: draftId }
+    });
+
+    // 主人在防抖窗口内直接批准发送草稿 → draft_created 立刻被结掉，不再跑后台回合
+    approveActionProposal(db, draftId, "user:mobile");
+    expect(readMatterView(db, matter.id)!.events.find((event) => event.kind === "draft_created")!.decision_outcome).toBe("decided");
+    let called = false;
+    const idleResult = await runMainPiOnce(db, { decide: async () => { called = true; } });
+    expect(idleResult).toMatchObject({ status: "skipped", reason: "idle" });
+    expect(called).toBe(false);
+
+    // 兜底：即便存在历史未结的 draft_created（草稿已 approved），runMainPiOnce 也会自动结掉并跳过
+    appendMatterEvent(db, {
+      matterId: matter.id, kind: "draft_created", dedupeKey: `draft_created:${draftId}:legacy`, needsDecision: true, now: at,
+      payload: { draft_id: draftId }
+    });
+    const legacyResult = await runMainPiOnce(db, { decide: async () => { called = true; } });
+    expect(legacyResult).toMatchObject({ status: "skipped", reason: "idle" });
+    expect(called).toBe(false);
+    expect(readMatterView(db, matter.id)!.events.find((event) => event.dedupe_key === `draft_created:${draftId}:legacy`)!.decision_outcome).toBe("decided");
+
+    // 后续若因其他事件再次唤醒同一 Matter，linkFacts 明确标注该回复草稿已批准发送、不再待确认
+    appendMatterEvent(db, {
+      matterId: matter.id, kind: "new_message", dedupeKey: "new_message:after_sent", needsDecision: true, now: at,
+      payload: { text: "收到，辛苦了" }
+    });
+    let promptSeen = "";
+    await runMainPiOnce(db, {
+      decide: async (_db, prompt) => {
+        promptSeen = prompt;
+        await call(db, "matter_deliver", { matter_id: matter.id, mode: "silent", text: "无需处理" });
+      }
+    });
+    expect(promptSeen).toContain("already approved and sent by the owner; no longer pending confirmation");
+  });
 });

@@ -168,6 +168,16 @@ export function settleMatterEvent(db: RunnerDatabase, eventId: number, outcome: 
   ).changes > 0;
 }
 
+/** 草稿已被主人批准发送或拒绝作废时，结掉还在等后台回合的 draft_created 待决事件，避免延迟提醒“待确认发送”。 */
+export function settleDraftCreatedEvents(db: RunnerDatabase, draftId: string | number, now?: Date): number {
+  const id = String(draftId).trim();
+  if (!id) return 0;
+  return db.sqlite.run(
+    "update matter_events set decision_outcome = 'decided', decided_at = ? where kind = 'draft_created' and dedupe_key = ? and needs_decision = 1 and decision_outcome = 'pending'",
+    [nowIso(now), `draft_created:${id}`]
+  ).changes;
+}
+
 /** 草稿的过期标记：发送前检查用。 */
 export function draftStaleness(db: RunnerDatabase, entityType: string, entityId: string | number): { stale: boolean; reason: string } {
   const link = findLink(db, entityType, entityId);
