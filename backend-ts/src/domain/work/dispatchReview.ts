@@ -119,16 +119,41 @@ function createdByRecurringSchedule(db: RunnerDatabase, issueID: number): boolea
       and json_extract(payload, '$.automation_id') is not null limit 1`).get(issueID) !== null;
 }
 
-// 聊天分拣出来的单步日常任务（无上游依赖）直接开工，避免建单后干等 1–2 分钟派发前代码审查。
+/**
+ * 不算主人亲手批准的提案批准人：放权自动执行、事实通知。与 http/pi/piInboxAutonomyExecution.ts 的 INBOX_AUTONOMY_ACTOR、
+ * pi/matters/factNotice.ts 的 FACT_NOTICE_ACTOR 一致（测试校验），这里不反向依赖 http 层。
+ */
+export const AUTOMATED_PROPOSAL_APPROVERS: ReadonlySet<string> = new Set(["inbox_autonomy", "xuanwu_fact_notice"]);
+
+const DEPLOY_TITLE = /(?:部署|发布|上线|deploy|release|回滚|rollback)/i;
+const ROLLBACK_TITLE = /(?:回滚|rollback)/i;
+
+// 聊天里的单步部署/发布任务（无上游依赖）直接开工，避免建单后干等 1–2 分钟派发前代码审查。
+// 分拣提案的标题来自别人发来的消息（不可信）：只有主人亲手批准的才免审，放权自动批准的、回滚类仍走审查。
 function isLightweightInboxIssue(db: RunnerDatabase, issue: Issue): boolean {
   if (!issue.source_turn_id.startsWith("inbox_chat:")) return false;
-  if (!issue.source_excerpt.startsWith("skill_run:") && !issue.source_excerpt.startsWith("proposal:")) return false;
-  if (!/(?:部署|发布|上线|deploy|release|回滚|rollback)/i.test(issue.title)) return false;
+  if (!DEPLOY_TITLE.test(issue.title)) return false;
+  if (issue.source_excerpt.startsWith("proposal:")) {
+    if (ROLLBACK_TITLE.test(issue.title) || !approvedByOwner(db, issue.source_excerpt)) return false;
+  } else if (!issue.source_excerpt.startsWith("skill_run:")) {
+    return false;
+  }
   if ((issue.dependency_issue_ids?.length ?? 0) > 0) return false;
   const depRow = db.sqlite.query<{ found: number }, [string]>(
     "select 1 as found from work_relations where source_work_id=? and kind='depends_on' limit 1"
   ).get(`xw:work:issues:${issue.id}`);
   return depRow === null;
+}
+
+/** 建单的分拣提案已由主人批准（批准人不是放权/事实通知这类自动执行者）。 */
+function approvedByOwner(db: RunnerDatabase, sourceExcerpt: string): boolean {
+  const proposalId = /^proposal:(\S+)/.exec(sourceExcerpt)?.[1];
+  if (!proposalId) return false;
+  const row = db.sqlite.query<{ status: string; approved_by: string | null }, [string]>(
+    "select status, approved_by from pi_action_proposals where id = ?"
+  ).get(proposalId);
+  const approver = row?.approved_by?.trim() ?? "";
+  return row?.status === "approved" && approver !== "" && !AUTOMATED_PROPOSAL_APPROVERS.has(approver);
 }
 
 function humanCommentsAfter(db: RunnerDatabase, issueID: number, eventID: number): string[] {

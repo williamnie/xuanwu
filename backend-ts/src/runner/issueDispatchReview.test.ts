@@ -6,7 +6,11 @@ import { peekNextReadyIssue } from "../db/repositories/issueQueue.ts";
 import { getIssue } from "../db/repositories/issues.ts";
 import { updateIssue } from "../db/repositories/issueUpdate.ts";
 import { getProject } from "../db/repositories/projects.ts";
+import { approveActionProposal, createActionProposal } from "../db/repositories/pi/actionProposals.ts";
+import { INBOX_AUTONOMY_ACTOR } from "../http/pi/piInboxAutonomyExecution.ts";
+import { FACT_NOTICE_ACTOR } from "../pi/matters/factNotice.ts";
 import {
+  AUTOMATED_PROPOSAL_APPROVERS,
   DISPATCH_REVIEW_EVENT,
   dispatchReviewPending,
   markDispatchReviewerActive,
@@ -108,7 +112,7 @@ describe("PI pre-dispatch review", () => {
     expect(listIssueEvents(db, issue.id, { types: [DISPATCH_REVIEW_EVENT] })).toHaveLength(0);
   });
 
-  test("only skill-run or proposal deploy Issues from chat skip pre-dispatch review", async () => {
+  test("only skill-run or owner-approved proposal deploy Issues from chat skip pre-dispatch review", async () => {
     const db = await fixtureDatabase();
     seedProject(db, "demo");
     markDispatchReviewerActive();
@@ -134,16 +138,34 @@ describe("PI pre-dispatch review", () => {
     expect(peekNextReadyIssue(db, "demo")?.id).toBe(issue.id);
     db.sqlite.run("update issues set status='cancelled' where id=?", [issue.id]);
 
-    const proposalDeploy = createIssue(db, {
-      project_id: "demo",
-      source_turn_id: "inbox_chat:2",
-      source_excerpt: "proposal:inbox-triage-1762-1\nexternal_event:8694",
-      status: "todo",
-      title: "将 MOVO 官网西班牙语页面发布到正式环境"
-    });
+    // 分拣提案建的部署单：主人亲手批准才免审；放权自动批准、未批准、回滚类仍审查（标题来自别人的消息，不可信）。
+    const proposalIssue = (id: string, approver: string | null, title: string) => {
+      createActionProposal(db, {
+        id, origin: "inbox", skill_run_id: "inbox", source_item_ids: ["inbox_chat:2"], summary: title, confidence: 1,
+        actions: [{ id: "a1", type: "issue.create", risk: "medium", requires_approval: true, confidence: 1, rationale: "", summary: title, evidence_refs: [], payload: { title } }]
+      });
+      if (approver) approveActionProposal(db, id, approver);
+      return createIssue(db, {
+        project_id: "demo", source_turn_id: "inbox_chat:2", source_excerpt: `proposal:${id}\nexternal_event:8694`, status: "todo", title
+      });
+    };
+    for (const [id, approver, title] of [
+      ["inbox-triage-1762-2", INBOX_AUTONOMY_ACTOR, "将 MOVO 官网发布到正式环境"],
+      ["inbox-triage-1762-3", null, "将 MOVO 官网发布到正式环境"],
+      ["inbox-triage-1762-4", "user", "回滚 MOVO 官网到上周版本"]
+    ] as const) {
+      const gated = proposalIssue(id, approver, title);
+      expect(dispatchReviewPending(db, gated)).toBe(true);
+      db.sqlite.run("update issues set status='cancelled' where id=?", [gated.id]);
+    }
+    const proposalDeploy = proposalIssue("inbox-triage-1762-1", "user:mobile", "将 MOVO 官网西班牙语页面发布到正式环境");
     expect(dispatchReviewPending(db, proposalDeploy)).toBe(false);
     expect(dispatchReviewCandidates(db)).toEqual([]);
     expect(peekNextReadyIssue(db, "demo")?.id).toBe(proposalDeploy.id);
+  });
+
+  test("automated proposal approvers match the autonomy and fact-notice actors", () => {
+    expect([...AUTOMATED_PROPOSAL_APPROVERS].sort()).toEqual([FACT_NOTICE_ACTOR, INBOX_AUTONOMY_ACTOR].sort());
   });
 
   test("recurring schedule Issues skip the review", async () => {
