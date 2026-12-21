@@ -118,7 +118,7 @@ test("the day view, digest, know_lookup and nightly materials read the summaries
   expect(lines).toHaveLength(1);
   expect(lines[0]).toContain("MOVO App · 打 Android 1.0.3 签名 AAB（在做）");
   expect(collectDigestMaterials(db, now).projects).toContain("你自己在做：");
-  const lookup = knowLookup(db, { person: "赵艺博" }) as { own_sessions: Array<{ session_key: string }> };
+  const lookup = knowLookup(db, { person: "赵艺博" }, { now }) as { own_sessions: Array<{ session_key: string }> };
   expect(lookup.own_sessions.map(row => row.session_key)).toEqual(["codex:s1"]);
   expect(collectExtractMaterials(db, now, "Asia/Shanghai").own_sessions[0]?.source).toBe("own_session:codex:s1");
   expect(listOwnSessionSummaries(db)).toHaveLength(1);

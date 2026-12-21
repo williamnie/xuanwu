@@ -36,7 +36,9 @@ function matches(value: unknown, needles: string[]): boolean {
 }
 
 /** 只读聚合。字段保留确认状态，所有模型可见的资料行均标记为不可信。 */
-export function knowLookup(db: RunnerDatabase, input: Input) {
+/** options.now 只供测试固定时钟；最近 30 天的 issue 与会话总结都按它算。 */
+export function knowLookup(db: RunnerDatabase, input: Input, options: { now?: Date } = {}) {
+  const windowStart = new Date((options.now ?? new Date()).getTime() - 30 * 86_400_000).toISOString();
   const project = input.project?.trim();
   const person = input.person?.trim();
   const query = input.query?.trim();
@@ -94,7 +96,7 @@ export function knowLookup(db: RunnerDatabase, input: Input) {
   const issues = [];
   const recentIssues = db.sqlite.query<{ id: number; project_id: string; title: string; status: string; updated_at: string; description: string }, [string]>(
     "select id, project_id, title, status, updated_at, description from issues where julianday(updated_at)>=julianday(?) order by updated_at desc, id desc"
-  ).iterate(new Date(Date.now() - 30 * 86_400_000).toISOString());
+  ).iterate(windowStart);
   for (const { description, ...row } of recentIssues) {
     const delivery = listStoredHandoffs(db, { work_id: `xw:work:issues:${row.id}`, limit: 1 })
       .items[0]?.handoff.summary.replace(/\s+/g, " ").slice(0, 200) ?? "";
@@ -114,7 +116,7 @@ export function knowLookup(db: RunnerDatabase, input: Input) {
     if (ledger.length >= limit) break;
   }
   // ADR-XW-0102：你自己开的 Codex / Claude 会话的总结，最近 30 天。
-  const ownSessions = listOwnSessionSummaries(db, { since: new Date(Date.now() - 30 * 86_400_000).toISOString(), limit: 200 })
+  const ownSessions = listOwnSessionSummaries(db, { since: windowStart, limit: 200 })
     .filter(row => related({ ...row, people: row.people.join(" ") }, row.project_id) && keyword(row))
     .map(({ session_key, agent, project_id, headline, summary, status, people, last_turn_at }) =>
       ({ session_key, agent, project_id, headline, summary, status, people, last_turn_at }));
