@@ -21,13 +21,14 @@ import type {
 import { useDatabaseCleanup } from "../testing/harness.ts";
 import type { CompletionCard } from "../domain/acceptance/completionCard.ts";
 import { runMainPiOnce } from "../pi/matters/mainPi.ts";
-import { applyPiAcceptanceDecision, type PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.ts";
+import { applyPiAcceptanceDecision, settlePredraftsForTest, type PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.ts";
 
 export const trackDatabase = useDatabaseCleanup();
 
 export const roots: string[] = [];
 
 afterEach(async () => {
+  await settlePredraftsForTest();
   while (roots.length > 0) await rm(roots.pop()!, { recursive: true, force: true });
 });
 
@@ -161,6 +162,7 @@ export function decision(
  * 把结论落到 issue 上；落结论时的错误照样抛出，和以前直接在验收里完成时一样。
  */
 export async function settleBrainVerdicts(runtime: PiAcceptanceApplicationRuntime): Promise<void> {
+  await settlePredraftsForTest();
   const result = await runMainPiOnce(runtime.database, { immediate: true, decide: async () => undefined, runtime });
   const failure = result.acceptance?.failed[0];
   if (failure) throw new Error(failure.error);

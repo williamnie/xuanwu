@@ -5,7 +5,7 @@ import { buildIssueCompletionCard } from "../domain/acceptance/completionCard.ts
 import { runMainPiOnce } from "../pi/matters/mainPi.ts";
 import { addMatterIntent, createMatter, linkEntity, readMatterView } from "../pi/matters/matterStore.ts";
 import { createMatterTools } from "../pi/matters/matterTools.ts";
-import { applyPiAcceptanceDecision } from "./piAcceptanceApplication.ts";
+import { applyPiAcceptanceDecision, settlePredraftsForTest } from "./piAcceptanceApplication.ts";
 import { runPiAcceptanceCoordinatorOnce } from "./piAcceptanceCoordinator.ts";
 import { acceptance, completedIssue as coordinatorIssue, fixture as coordinatorFixture } from "./piAcceptanceCoordinatorTestFixtures.ts";
 import { readIssueDecisionProjection, reviewHumanIssue } from "../domain/review/humanReview.ts";
@@ -15,7 +15,7 @@ import { createExternalEvent } from "../db/repositories/externalEvents.ts";
 import { upsertInboxChat } from "../db/repositories/inbox/inboxChats.ts";
 import { setExternalEventInboxFields } from "../db/repositories/inbox/inboxEvents.ts";
 import { projectAppFeed } from "../app/feedProjection.ts";
-import { completionReplyProposalId } from "../pi/issues/completionReply.ts";
+import { completionReplyProposalId, predraftedCompletionReply } from "../pi/issues/completionReply.ts";
 
 // v0.4.0 M2.8：验收只取证，结论交大脑（大纲 §5）。记着发起人原话的事，验收通过后 issue 等大脑下结论。全部为构造数据。
 const WORDS = "合到 app-dev 部署 dev 看看";
@@ -93,7 +93,7 @@ describe("验收只取证，结论交大脑", () => {
     expect(getIssue(db, issue.id)!.status).toBe("done");
   });
 
-  test("方案 A：外部单聊任务在等大脑审前即预起草回复（暂不曝光卡片）；大脑采纳后立即曝光且不二次唤醒；打回重做则清理预起草", async () => {
+  test("等结论期间后台预起草回复：放行前不建卡、大脑看过才不二次唤醒；打回作废、兜底放行仍唤醒大脑", async () => {
     const setupDirectIssue = async (db: RunnerDatabase, title: string) => {
       const issue = completedIssue(db, title);
       const chat = upsertInboxChat(db, { source: "dingtalk-test", chat_key: `chat-${issue.id}`, chat_type: "direct" });
@@ -109,48 +109,59 @@ describe("验收只取证，结论交大脑", () => {
       });
       db.sqlite.run("update issues set source_turn_id=?, source_excerpt=? where id=?", [`inbox_chat:${chat.id}`, `proposal:source-${issue.id}`, issue.id]);
       const card = await buildIssueCompletionCard(db, issue.id);
-      await applyPiAcceptanceDecision({ database: db }, card, { ...decision("accept"), result_summary: "已部署到 Dev 并验证通过。" });
-      return issue;
+      const held = await applyPiAcceptanceDecision({ database: db }, card, { ...decision("accept"), result_summary: "已部署到 Dev 并验证通过。" });
+      // 预起草在后台跑，不拖住验收：返回时 issue 已在等结论。
+      expect(held.status).toBe("in_progress");
+      await settlePredraftsForTest();
+      return { issue, fingerprint: card.fingerprint };
     };
+    const latestMatter = (db: RunnerDatabase) => Number(db.sqlite.query<{ id: number }, []>("select id from matters order by id desc limit 1").get()!.id);
+    const replyCardShown = (db: RunnerDatabase, id: string) => projectAppFeed(db).page.items.some((item) => item.type === "card" && item.card.id === `proposal:${id}`);
+    const draftCreated = (db: RunnerDatabase, matterId: number) => readMatterView(db, matterId)!.events.find((event) => event.kind === "draft_created");
 
-    // 场景 1：大脑采纳 → 预起草阶段卡片隐藏，大脑 prompt 可见，采纳后卡片立刻曝光且不再写 draft_created
+    // 场景 1：大脑看过预起草并放行 → 回复卡这时才建（用预起草的正文），记一笔 draft_created 但不再唤醒大脑。
     const db1 = await fixture();
-    const issue1 = await setupDirectIssue(db1, "部署到 Dev：7598c85");
+    const { issue: issue1, fingerprint: fp1 } = await setupDirectIssue(db1, "部署到 Dev：7598c85");
     const draftId1 = completionReplyProposalId(issue1.id);
-    expect(getActionProposal(db1, draftId1)?.status).toBe("proposed");
-    expect(projectAppFeed(db1).page.items.some((item) => item.type === "card" && item.card.id === `proposal:${draftId1}`)).toBe(false);
-
+    expect(getActionProposal(db1, draftId1)).toBeNull();
+    expect(predraftedCompletionReply(db1, issue1.id, fp1)).toBeTruthy();
+    expect(replyCardShown(db1, draftId1)).toBe(false);
     let promptSeen = "";
     const run1 = await runMainPiOnce(db1, {
       immediate: true,
       decide: async (_db, prompt) => {
         promptSeen = prompt;
-        const matterId = readMatterView(db1, 1) ? 1 : Number(db1.sqlite.query<{ id: number }, []>("select id from matters order by id desc limit 1").get()!.id);
-        await call(db1, "matter_deliver", { matter_id: matterId, mode: "push", text: "已部署到 Dev 并验证完成；已拟好给孟浩的回复，确认后可发。" });
+        await call(db1, "matter_deliver", { matter_id: latestMatter(db1), mode: "push", text: "已部署到 Dev 并验证完成；已拟好给孟浩的回复，确认后可发。" });
       }
     });
     expect(run1.status).toBe("ran");
-    expect(promptSeen).toContain("pre-drafted completion reply ready for the owner");
+    expect(promptSeen).toContain("pre-drafted reply to the requester");
     expect(getIssue(db1, issue1.id)!.status).toBe("done");
-    expect(projectAppFeed(db1).page.items.some((item) => item.type === "card" && item.card.id === `proposal:${draftId1}`)).toBe(true);
-    // 不应再产生新的 draft_created 待决事件
+    expect(getActionProposal(db1, draftId1)!.actions[0]!.payload.draft).toBe(predraftedCompletionReply(db1, issue1.id, fp1));
+    expect(replyCardShown(db1, draftId1)).toBe(true);
+    expect(draftCreated(db1, latestMatter(db1))).toMatchObject({ needs_decision: false });
     expect((await runMainPiOnce(db1, { immediate: true, decide: async () => undefined })).reason).toBe("idle");
 
-    // 场景 2：大脑打回重做 → 自动清理预起草，不残留旧草稿
+    // 场景 2：大脑打回重做 → 从没建过回复卡，旧结果写的正文不会被新一轮复用（按验收卡指纹取）。
     const db2 = await fixture();
-    const issue2 = await setupDirectIssue(db2, "部署到 Dev：待重做");
+    const { issue: issue2 } = await setupDirectIssue(db2, "部署到 Dev：待重做");
     const draftId2 = completionReplyProposalId(issue2.id);
-    expect(getActionProposal(db2, draftId2)?.status).toBe("proposed");
-    const provider = new ContinuingProvider();
     await runMainPiOnce(db2, {
       immediate: true,
-      runtime: { providers: { codex: provider } },
-      decide: async () => {
-        const matterId = Number(db2.sqlite.query<{ id: number }, []>("select id from matters order by id desc limit 1").get()!.id);
-        await call(db2, "matter_redispatch", { matter_id: matterId, instruction: "请再补测移动端视频切换" });
-      }
+      runtime: { providers: { codex: new ContinuingProvider() } },
+      decide: async () => { await call(db2, "matter_redispatch", { matter_id: latestMatter(db2), instruction: "请再补测移动端视频切换" }); }
     });
     expect(getActionProposal(db2, draftId2)).toBeNull();
+    expect(replyCardShown(db2, draftId2)).toBe(false);
     expect(getIssue(db2, issue2.id)!.status).not.toBe("done");
+
+    // 场景 3：大脑回合失败、兜底放行 → 大脑没看过这份回复，建卡后仍写待决的 draft_created，让它去问主人要不要发。
+    const db3 = await fixture();
+    const { issue: issue3 } = await setupDirectIssue(db3, "部署到 Dev：大脑回合失败");
+    const run3 = await runMainPiOnce(db3, { immediate: true, decide: async () => { throw new Error("model unavailable"); } });
+    expect(run3.status).toBe("failed");
+    expect(getIssue(db3, issue3.id)!.status).toBe("done");
+    expect(getActionProposal(db3, completionReplyProposalId(issue3.id))?.status).toBe("proposed");
+    expect(draftCreated(db3, latestMatter(db3))).toMatchObject({ needs_decision: true, decision_outcome: "pending" });
   });
 });

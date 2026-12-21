@@ -18,8 +18,8 @@ import { runBrainBackgroundTurn } from "../brain/brainTurn.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
 import { errorMessage } from "../../util/values.ts";
 import { MATTER_DRAFT_SEND_BLOCKED_EVENT } from "./matterDrafts.ts";
-import { completionReplyIssueId } from "../issues/completionReply.ts";
-import { isAcceptanceHeld } from "./matterHeldAcceptance.ts";
+import { markCompletionReplyPredraftSeen, predraftedCompletionReply } from "../issues/completionReply.ts";
+import { heldFingerprint } from "./matterHeldAcceptance.ts";
 import { deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
 import { ISSUE_FAILED_EVENT } from "./matterIssueEvents.ts";
 import { MATTER_TAKE_ON_EVENT } from "./ownerMatterTools.ts";
@@ -86,6 +86,7 @@ async function runMainPiTurn(db: RunnerDatabase, options: { now?: Date; immediat
   }
   const byMatter = groupByMatter(pending.filter((event) => event.kind !== DIRECT_TASK_EVENT)).slice(0, MAIN_PI_MATTERS_PER_TURN);
   const views = byMatter.map(({ matterId }) => readMatterView(db, matterId)).filter((view): view is MatterView => view !== null);
+  const shownPredrafts = views.flatMap((view) => heldPredrafts(db, view).map((item) => ({ ...item, matterId: view.id })));
   running = true;
   const turnStart = new Date(now.getTime() - 1).toISOString();
   let failure = "";
@@ -100,6 +101,8 @@ async function runMainPiTurn(db: RunnerDatabase, options: { now?: Date; immediat
   let fallback = 0;
   for (const { matterId, events } of byMatter) {
     const handled = decisionSince(db, matterId, turnStart);
+    // 大脑这一回合真的对这件事做了决定，才算看过等结论 issue 的预起草回复；兜底收尾的不算，放行后照常唤醒它提这份回复。
+    if (handled) for (const item of shownPredrafts) if (item.matterId === matterId) markCompletionReplyPredraftSeen(db, item.issueId, item.fingerprint);
     for (const event of events) {
       if (handled) { if (settleMatterEvent(db, event.id, "decided")) decided += 1; continue; }
       applyFallback(db, event);
@@ -182,23 +185,35 @@ function matterSection(db: RunnerDatabase, view: MatterView, events: MatterEvent
   return lines.join("\n");
 }
 
+/** 这件事里正在等结论、且已写好预起草回复的 issue。 */
+function heldPredrafts(db: RunnerDatabase, view: MatterView): Array<{ issueId: number; fingerprint: string }> {
+  return view.links.flatMap((link) => {
+    if (link.entity_type !== "issue") return [];
+    const issueId = Number(link.entity_id);
+    const fingerprint = Number.isSafeInteger(issueId) ? heldFingerprint(db, issueId) : null;
+    return fingerprint && predraftedCompletionReply(db, issueId, fingerprint) ? [{ issueId, fingerprint }] : [];
+  });
+}
+
 function linkFacts(db: RunnerDatabase, type: string, id: string): string {
   if (type === "issue") {
     const issue = db.sqlite.query<{ title: string; status: string }, [number]>("select title, status from issues where id = ?").get(Number(id));
-    return issue ? ` — #${id} ${issue.status}: ${issue.title}` : "";
+    if (!issue) return "";
+    const fingerprint = heldFingerprint(db, Number(id));
+    const predraft = fingerprint ? predraftedCompletionReply(db, Number(id), fingerprint) : null;
+    // 预起草只是正文，大脑放行（issue 完成）后才建成回复卡给主人；打回重做则作废。
+    const reply = predraft ? `; pre-drafted reply to the requester (becomes a reply card for the owner once you accept this issue; mention it in your delivery message): ${JSON.stringify(predraft.slice(0, 400))}` : "";
+    return ` — #${id} ${issue.status}: ${issue.title}${reply}`;
   }
   if (type === "pi_action_proposal") {
     const row = db.sqlite.query<{ status: string; resolution: string; decided_by: string; actions_json: string }, [string]>(
       "select status, resolution, decided_by, actions_json from pi_action_proposals where id = ?").get(id);
     if (!row) return "";
     const draft = draftText(row.actions_json);
-    const isReply = isReplyProposal(row.actions_json);
-    const heldReplyIssue = completionReplyIssueId(id);
-    const preDraftHeld = row.status === "proposed" && heldReplyIssue !== null && isAcceptanceHeld(db, heldReplyIssue);
+    const sendState = row.status === "approved" ? replySendState(row.actions_json) : null;
     // 只写 rejected 分不清是主人否掉的还是过期的；主人否掉的（corrected）明说，别再自己去做。
-    // 回复草稿被主人批准后即已进入发送/已发送，明说已发送，避免后续其他事件唤醒同一 Matter 时再次提醒“待确认发送”。
-    const verdict = preDraftHeld ? " — pre-drafted completion reply ready for the owner (shown immediately once you accept this issue; mention it in your delivery message)"
-      : row.status === "approved" && isReply ? " — already approved and sent by the owner; no longer pending confirmation"
+    // 回复草稿主人已批准：按执行结果说清楚是已交给发送、还在等发送，还是没发出去；不要把“批准”当成“已发送”。
+    const verdict = sendState ? replySendVerdict(sendState)
       : row.resolution === "corrected" && row.decided_by.startsWith("user:") ? " — declined by the owner; do not redo it yourself"
       : row.resolution ? ` (${row.resolution})` : "";
     return ` — proposal ${row.status}${verdict}${draft ? `; draft: ${JSON.stringify(draft.slice(0, 400))}` : ""}`;
@@ -206,17 +221,35 @@ function linkFacts(db: RunnerDatabase, type: string, id: string): string {
   if (type === "im_reply_draft") {
     const row = db.sqlite.query<{ status: string; content: string }, [number]>("select status, content from im_reply_drafts where id = ?").get(Number(id));
     if (!row) return "";
-    const verdict = row.status === "approved" ? " — already approved and sent by the owner; no longer pending confirmation" : "";
+    const outbox = row.status === "approved" ? db.sqlite.query<{ status: string }, [number]>(
+      "select status from sync_outbox where reply_draft_id = ? order by id desc limit 1").get(Number(id)) : null;
+    const verdict = row.status !== "approved" ? ""
+      : outbox?.status === "failed" ? " — approved by the owner but sending failed; it has not reached the recipient"
+      : outbox?.status === "sent" ? " — approved and sent by the owner; no longer pending confirmation"
+      : outbox?.status === "unknown" ? " — approved by the owner but delivery is unconfirmed; do not claim it reached the recipient"
+      : " — approved by the owner and queued for sending; no longer pending confirmation";
     return ` — im_reply_draft ${row.status}${verdict}${row.content ? `; draft: ${JSON.stringify(row.content.slice(0, 400))}` : ""}`;
   }
   return "";
 }
 
-function isReplyProposal(actionsJson: string): boolean {
+type ReplySendState = { status: string; error: string };
+
+/** 已批准提案里回复动作的执行结果；不是回复提案则 null。 */
+function replySendState(actionsJson: string): ReplySendState | null {
   try {
-    const actions = JSON.parse(actionsJson) as Array<{ type?: string }>;
-    return actions.some((action) => action.type?.startsWith("message.reply"));
-  } catch { return false; }
+    const actions = JSON.parse(actionsJson) as Array<{ type?: string; execution_status?: unknown; error?: unknown }>;
+    const reply = actions.find((action) => action.type?.startsWith("message.reply"));
+    if (!reply) return null;
+    return { status: typeof reply.execution_status === "string" ? reply.execution_status : "", error: typeof reply.error === "string" ? reply.error : "" };
+  } catch { return null; }
+}
+
+function replySendVerdict(state: ReplySendState): string {
+  if (state.status === "completed") return " — approved by the owner and handed off for sending; no longer pending confirmation";
+  if (state.status === "pending" || state.status === "executing") return " — approved by the owner; sending is still in progress or awaiting the owner's final confirmation, not confirmed sent yet";
+  if (!state.status) return " — approved by the owner; send result not recorded, do not claim it reached the recipient";
+  return ` — approved by the owner but NOT sent${state.error ? ` (${state.error.slice(0, 200)})` : ""}; it has not reached the recipient`;
 }
 
 function draftText(actionsJson: string): string {

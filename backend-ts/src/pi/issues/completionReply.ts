@@ -17,38 +17,81 @@ import { INBOX_SOURCE_POLICY } from "../inbox/triageApply.ts";
 import { neutralize } from "../inbox/triageContext.ts";
 import type { TriageModel } from "../inbox/triageRunner.ts";
 import { addressedToOwner, preparedReply, recipientNames } from "./completionReplyText.ts";
-import { isAcceptanceHeld } from "../matters/matterHeldAcceptance.ts";
+import { heldFingerprint } from "../matters/matterHeldAcceptance.ts";
+import { listIssueEvents, recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { IM_REPLY_DRAFT_STYLE_RULES } from "../runtime/plainChineseStyle.ts";
 import { bt } from "../../i18n/text.ts";
 
 export const COMPLETION_REPLY_PROPOSAL_PREFIX = "inbox-completion-reply:issue:";
+/** 验收挂起等大脑结论时预先写好的回复正文：只存成 issue 事件、不建卡片，大脑放行后才建成回复卡。 */
+export const COMPLETION_REPLY_PREDRAFTED_EVENT = "issue.completion_reply_predrafted.v1";
+/** 大脑在一次成功的后台回合里已经看过这份预起草（并据此给出结论），放行后建卡不必再唤醒大脑问一遍。 */
+export const COMPLETION_REPLY_PREDRAFT_SEEN_EVENT = "issue.completion_reply_predraft_seen.v1";
 
 export function completionReplyProposalId(issueId: number): string {
   return `${COMPLETION_REPLY_PROPOSAL_PREFIX}${issueId}`;
 }
 
-export function completionReplyIssueId(proposalId: string): number | null {
-  const match = /^inbox-completion-reply:issue:(\d+)$/.exec(proposalId);
-  return match ? Number(match[1]) : null;
+/** 这张验收卡对应的预起草正文；没有则 null。按卡指纹区分：打回重做后的新卡不会复用旧结果写的回复。 */
+export function predraftedCompletionReply(db: RunnerDatabase, issueId: number, fingerprint: string): string | null {
+  const event = latestIssueEvent(db, issueId, COMPLETION_REPLY_PREDRAFTED_EVENT, fingerprint);
+  return typeof event?.draft === "string" && event.draft.trim() ? event.draft : null;
 }
 
-/** 大脑打回重做时，清理验收挂起阶段预起草、尚未向主人曝光的完成回复，方便重做完成后按新结果重新起草。 */
-export function discardHeldCompletionReply(db: RunnerDatabase, issueId: number): boolean {
-  const id = completionReplyProposalId(issueId);
-  return db.sqlite.transaction(() => {
-    const existing = getActionProposal(db, id);
-    if (!existing || existing.status !== "proposed") return false;
-    db.sqlite.run("delete from matter_links where entity_type = 'pi_action_proposal' and entity_id = ?", [id]);
-    db.sqlite.run("delete from pi_action_proposals where id = ? and status = 'proposed'", [id]);
-    return true;
-  })();
+export function markCompletionReplyPredraftSeen(db: RunnerDatabase, issueId: number, fingerprint: string): void {
+  if (completionReplyPredraftSeen(db, issueId, fingerprint)) return;
+  recordIssueEvent(db, issueId, COMPLETION_REPLY_PREDRAFT_SEEN_EVENT, { card_fingerprint: fingerprint });
+}
+
+export function completionReplyPredraftSeen(db: RunnerDatabase, issueId: number, fingerprint: string): boolean {
+  return latestIssueEvent(db, issueId, COMPLETION_REPLY_PREDRAFT_SEEN_EVENT, fingerprint) !== null;
+}
+
+function latestIssueEvent(db: RunnerDatabase, issueId: number, type: string, fingerprint: string): Record<string, unknown> | null {
+  if (!fingerprint) return null;
+  for (const event of listIssueEvents(db, issueId, { types: [type], hydrateArtifacts: false }).reverse()) {
+    const payload = typeof event.payload === "string" ? safeJson(event.payload) : event.payload as Record<string, unknown>;
+    if (payload?.card_fingerprint === fingerprint) return payload;
+  }
+  return null;
+}
+
+function safeJson(text: string): Record<string, unknown> | null {
+  try {
+    const value = JSON.parse(text) as unknown;
+    return value && typeof value === "object" ? value as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+/**
+ * 验收判通过、等大脑结论期间，先把发给原消息发起人的回复正文写好（模型最长 30 秒，在后台跑，不拖验收协调器）。
+ * 只存正文、不建卡片：大脑放行前主人在任何地方都看不到它；打回、取消、放开等待后这份正文自然作废（按卡指纹取）。
+ * 起草期间 issue 已不在等这张卡的结论时丢弃。
+ */
+export async function predraftCompletionReply(
+  db: RunnerDatabase, issue: Issue, handoff: { summary: string },
+  options: { fingerprint: string; model?: TriageModel; finalMessage?: string }
+): Promise<string | null> {
+  if (heldFingerprint(db, issue.id) !== options.fingerprint) return null;
+  const existing = predraftedCompletionReply(db, issue.id, options.fingerprint);
+  if (existing) return existing;
+  const context = replyContext(db, issue, { record: false });
+  if (!context) return null;
+  const draft = await composeDraft(db, issue, {
+    summary: handoff.summary, finalMessage: options.finalMessage ?? "",
+    messages: context.messages.map(message => message.content),
+    recipients: recipientNames(context.messages.filter(message => !message.is_self).map(message => message.actor))
+  }, options.model);
+  if (heldFingerprint(db, issue.id) !== options.fingerprint) return null;
+  recordIssueEvent(db, issue.id, COMPLETION_REPLY_PREDRAFTED_EVENT, { card_fingerprint: options.fingerprint, draft });
+  return draft;
 }
 
 /** done 已落库而草稿尚未写入时，重复验收从已接受的交付凭证补齐。 */
 export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fingerprint: string, finalMessage = "") {
   if (!issue.source_turn_id.startsWith("inbox_chat:")) return null;
   const stored = getStoredHandoff(db, makeDomainID("handoff", "derived", `accepted-${fingerprint}`));
-  return stored ? draftCompletionReply(db, issue, stored.handoff, { finalMessage }) : null;
+  return stored ? draftCompletionReply(db, issue, stored.handoff, { finalMessage, fingerprint }) : null;
 }
 
 /**
@@ -57,42 +100,24 @@ export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fi
  */
 export async function draftCompletionReply(
   db: RunnerDatabase, issue: Issue, handoff: { summary: string },
-  options: { model?: TriageModel; finalMessage?: string; allowHeld?: boolean } = {}
+  options: { model?: TriageModel; finalMessage?: string; fingerprint?: string } = {}
 ) {
-  const chatId = Number(/^inbox_chat:(\d+)$/.exec(issue.source_turn_id)?.[1]);
-  const eligibleStatus = issue.status === "done" || (options.allowHeld === true && isAcceptanceHeld(db, issue.id));
-  if (!eligibleStatus || !chatId) return null;
-  const chat = getInboxChat(db, chatId);
-  if (!chat || effectiveTier(db, chat) === "excluded") return null;
-  // 小北 2026-12-09：群里不替他回（线上群聊的完成回复 3 张全部没用上），只让主 Pi 在结果里说一句「群里没回」。
-  if (chat.chat_type !== "direct") {
-    recordBrainEvent(db, {
-      origin: "handoff", kind: "completion_reply_skipped", subjectRef: `issue:${issue.id}`, projectId: issue.project_id,
-      title: bt("b.pi.issues.completionReply.7", { id: issue.id }), importance: "info",
-      detail: { issue_id: issue.id, inbox_chat_id: chatId, reason: "group_chat" }
-    });
-    return null;
-  }
+  if (issue.status !== "done") return null;
   const id = completionReplyProposalId(issue.id);
   const existing = getActionProposal(db, id);
   if (existing) return existing;
-  const evidence = sourceEvidence(db, issue);
-  if (!evidence) return null;
-  const eventIds = evidence.flatMap(ref => {
-    const match = /^external_event:(\d+)$/.exec(ref);
-    return match ? [Number(match[1])] : [];
-  });
-  const messages = getInboxChatMessagesByIds(db, chatId, eventIds);
-  const latest = messages.at(-1);
-  if (!latest) return null;
-  if (alreadyAnswered(db, issue, chatId, latest.id)) return null;
+  const context = replyContext(db, issue, { record: true });
+  if (!context) return null;
+  const { chat, chatId, evidence, messages, latest } = context;
   const event = getExternalEvent(db, latest.id);
   const replyTarget = event?.raw_json.reply_target;
-  const draft = await composeDraft(db, issue, {
-    summary: handoff.summary, finalMessage: options.finalMessage ?? "",
-    messages: messages.map(message => message.content),
-    recipients: recipientNames(messages.filter(message => !message.is_self).map(message => message.actor))
-  }, options.model);
+  // 等大脑结论期间已写好的正文直接用，不再等一次模型。
+  const draft = (options.fingerprint ? predraftedCompletionReply(db, issue.id, options.fingerprint) : null)
+    ?? await composeDraft(db, issue, {
+      summary: handoff.summary, finalMessage: options.finalMessage ?? "",
+      messages: messages.map(message => message.content),
+      recipients: recipientNames(messages.filter(message => !message.is_self).map(message => message.actor))
+    }, options.model);
   const purpose = bt("b.pi.issues.completionReply.1", { id: issue.id });
   const result = db.transaction(() => {
     const prior = getActionProposal(db, id);
@@ -124,6 +149,34 @@ export async function draftCompletionReply(
   return result?.proposal ?? null;
 }
 
+/** 能不能给原消息发起人起草「做完了」：只回单聊、能找到原消息、本人还没回过。record=false 时不写账本（预起草用）。 */
+function replyContext(db: RunnerDatabase, issue: Issue, options: { record: boolean }) {
+  const chatId = Number(/^inbox_chat:(\d+)$/.exec(issue.source_turn_id)?.[1]);
+  if (!chatId) return null;
+  const chat = getInboxChat(db, chatId);
+  if (!chat || effectiveTier(db, chat) === "excluded") return null;
+  // 小北 2026-12-09：群里不替他回（线上群聊的完成回复 3 张全部没用上），只让主 Pi 在结果里说一句「群里没回」。
+  if (chat.chat_type !== "direct") {
+    if (options.record) recordBrainEvent(db, {
+      origin: "handoff", kind: "completion_reply_skipped", subjectRef: `issue:${issue.id}`, projectId: issue.project_id,
+      title: bt("b.pi.issues.completionReply.7", { id: issue.id }), importance: "info",
+      detail: { issue_id: issue.id, inbox_chat_id: chatId, reason: "group_chat" }
+    });
+    return null;
+  }
+  const evidence = sourceEvidence(db, issue);
+  if (!evidence) return null;
+  const eventIds = evidence.flatMap(ref => {
+    const match = /^external_event:(\d+)$/.exec(ref);
+    return match ? [Number(match[1])] : [];
+  });
+  const messages = getInboxChatMessagesByIds(db, chatId, eventIds);
+  const latest = messages.at(-1);
+  if (!latest) return null;
+  if (alreadyAnswered(db, issue, chatId, latest.id, options.record)) return null;
+  return { chat, chatId, evidence, messages, latest };
+}
+
 /**
  * 这个任务是哪几条消息让建的。分拣建的任务记 `proposal:<id>`，按原提案取；
  * 按技能派的任务记 `skill_run:<动作 id>` 加消息引用（skillRunIssues.ts），技能派活时不起草回复，等做完在这里起草。
@@ -147,10 +200,10 @@ function sourceEvidence(db: RunnerDatabase, issue: Issue): string[] | null {
  * 建单前顺手应一句“我先看看”不应拦掉完成后的结果回复；
  * selfReplySupersede 只收起已存在的草稿；本人消息先于草稿入库时由这里补上（Issue #1137 重复发送）。
  */
-function alreadyAnswered(db: RunnerDatabase, issue: Issue, chatId: number, sourceEventId: number): boolean {
+function alreadyAnswered(db: RunnerDatabase, issue: Issue, chatId: number, sourceEventId: number, record = true): boolean {
   const reply = firstSelfInboxMessageAfter(db, chatId, sourceEventId, issue.created_at);
   if (!reply) return false;
-  recordBrainEvent(db, {
+  if (record) recordBrainEvent(db, {
     origin: "handoff", kind: "completion_reply_skipped", subjectRef: `issue:${issue.id}`, projectId: issue.project_id,
     title: bt("b.pi.issues.completionReply.5", { id: issue.id }), importance: "info",
     detail: { issue_id: issue.id, inbox_chat_id: chatId, reply_event_id: reply.id }

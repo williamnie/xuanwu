@@ -3,8 +3,6 @@ import { selfStartFromPayload } from "../pi/actions/inboxSelfStart.ts";
 import { precedentAskCard } from "../pi/precedents/precedentAskItem.ts";
 import { listAppMessageTools } from "./appMessageTools.ts";
 import { handoffResultText } from "../domain/handoff/acceptedDelivery.ts";
-import { completionReplyIssueId } from "../pi/issues/completionReply.ts";
-import { isAcceptanceHeld } from "../pi/matters/matterHeldAcceptance.ts";
 import { skillCandidateCard } from "./skillCards.ts";
 import { SKILL_CANDIDATE_ACTION } from "../skills/business/skillCandidates.ts";
 import { activeWorkCounts, isQueuedWork } from "./queuedWork.ts";
@@ -157,9 +155,6 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     if (proposal) {
       seen.add(proposal.id);
       if (proposal.actions[0]?.payload.dev_delivery_followup === true) continue;
-      // 验收挂起等大脑结论阶段预起草的完成回复：大脑放行、issue 完成前暂不曝光给主人，放行后立刻出现。
-      const heldReplyIssue = completionReplyIssueId(proposal.id);
-      if (heldReplyIssue !== null && isAcceptanceHeld(db, heldReplyIssue)) continue;
       // 玄武已判断这件在等别人（如同事说「我给春博看看」）：先不问你开不开工，等对方有回音、事情重新打开再出现。
       if (item.kind === "triage_issue" && waitingOnOthers(db, "pi_action_proposal", proposal.id)) continue;
     }
@@ -200,8 +195,6 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   mark("personal_items");
   for (const proposal of listActionProposals(db, { status: "proposed" })) {
     if (seen.has(proposal.id)) continue;
-    const heldReplyIssue = completionReplyIssueId(proposal.id);
-    if (heldReplyIssue !== null && isAcceptanceHeld(db, heldReplyIssue)) continue;
     if (proposal.actions[0]?.type === SKILL_CANDIDATE_ACTION) { add(skillCandidateCard(proposal, proposalCardId(db, proposal.id)), { kind: "proposal", id: proposal.id }); continue; }
     const plan=db.sqlite.query<{provider:string;acceptance:string;parent_run_id:string;parent_summary:string},[string]>("select provider,acceptance,parent_run_id,parent_summary from app_plans where proposal_id=?").get(proposal.id);
     const payload=proposal.actions[0]?.payload;

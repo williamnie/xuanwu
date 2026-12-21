@@ -196,7 +196,7 @@ describe("main pi turn", () => {
     expect(executionResult.details).toMatchObject({ mode: "push" });
   });
 
-  test("草稿在防抖窗口内已被主人批准发送后，自动结掉 draft_created 不再触发后台回合；后续事件提示也明确标注已发送", async () => {
+  test("草稿在防抖窗口内已被主人批准发送后，自动结掉 draft_created 不再触发后台回合；后续事件提示按执行结果标注是否已发送", async () => {
     const db = await open();
     const { createActionProposal, approveActionProposal } = await import("../../db/repositories/pi/actionProposals.ts");
     const at = new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000);
@@ -235,17 +235,25 @@ describe("main pi turn", () => {
     expect(readMatterView(db, matter.id)!.events.find((event) => event.dedupe_key === `draft_created:${draftId}:legacy`)!.decision_outcome).toBe("decided");
 
     // 后续若因其他事件再次唤醒同一 Matter，linkFacts 明确标注该回复草稿已批准发送、不再待确认
-    appendMatterEvent(db, {
-      matterId: matter.id, kind: "new_message", dedupeKey: "new_message:after_sent", needsDecision: true, now: at,
-      payload: { text: "收到，辛苦了" }
-    });
-    let promptSeen = "";
-    await runMainPiOnce(db, {
-      decide: async (_db, prompt) => {
-        promptSeen = prompt;
-        await call(db, "matter_deliver", { matter_id: matter.id, mode: "silent", text: "无需处理" });
-      }
-    });
-    expect(promptSeen).toContain("already approved and sent by the owner; no longer pending confirmation");
+    // 「批准」不等于「已发送」：按回复动作的执行结果说，发送失败时明说没发出去，大脑才会去补救。
+    const { updateActionProposalActions, getActionProposal } = await import("../../db/repositories/pi/actionProposals.ts");
+    const promptWith = async (execution: Record<string, unknown>, dedupeKey: string) => {
+      const proposal = getActionProposal(db, draftId)!;
+      updateActionProposalActions(db, draftId, proposal.actions.map((action) => ({ ...action, ...execution })));
+      appendMatterEvent(db, { matterId: matter.id, kind: "new_message", dedupeKey, needsDecision: true, now: at, payload: { text: "收到，辛苦了" } });
+      let promptSeen = "";
+      await runMainPiOnce(db, {
+        decide: async (_db, prompt) => {
+          promptSeen = prompt;
+          await call(db, "matter_deliver", { matter_id: matter.id, mode: "silent", text: "无需处理" });
+        }
+      });
+      return promptSeen;
+    };
+    expect(await promptWith({}, "new_message:after_sent")).toContain("send result not recorded");
+    expect(await promptWith({ execution_status: "completed" }, "new_message:sent")).toContain("handed off for sending; no longer pending confirmation");
+    expect(await promptWith({ execution_status: "pending" }, "new_message:pending")).toContain("not confirmed sent yet");
+    const failed = await promptWith({ execution_status: "failed", error: "draft is stale" }, "new_message:failed");
+    expect(failed).toContain("approved by the owner but NOT sent (draft is stale)");
   });
 });

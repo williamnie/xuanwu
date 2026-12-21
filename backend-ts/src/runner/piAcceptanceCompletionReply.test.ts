@@ -35,13 +35,10 @@ for (const storageFailure of [false, true]) test(`acceptance drafts once and rec
   const drafts = listActionProposals(db).filter(p => p.actions[0]?.type === "message.reply_draft");
   expect(drafts).toHaveLength(1);
   expect(drafts[0]?.status).toBe("proposed");
-  // v0.4.0 T5 / M2.8 + 方案 A：正常路径在验收挂起等大脑审前就预起草回复，大脑一次汇报即可顺带提及，不再写 draft_created 二次唤醒；
-  // 预起草因存储失败缺失后，恢复补齐时仍会写 draft_created 兜底通知大脑。
+  // v0.4.0 T5 / M2.8：issue 在事项里时不直接推送，验收结论和新草稿都交给大脑（回复卡在大脑点头、issue 完成时才建）。
+  // 这里大脑回合没有做决定（兜底放行），没看过预起草，所以仍写 draft_created 唤醒大脑问主人要不要发。
   expect(notices()).toHaveLength(0);
   const matterId = matterForEntity(db, "issue", issue.id)!;
   expect(matterForEntity(db, "pi_action_proposal", drafts[0]!.id)).toBe(matterId);
-  const eventKinds = readMatterView(db, matterId)!.events.map((event) => event.kind);
-  expect(eventKinds).toContain("issue_accepted");
-  if (storageFailure) expect(eventKinds).toContain("draft_created");
-  else expect(eventKinds).not.toContain("draft_created");
+  expect(readMatterView(db, matterId)!.events.map((event) => event.kind)).toEqual(expect.arrayContaining(["issue_accepted", "draft_created"]));
 });
