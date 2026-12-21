@@ -108,12 +108,18 @@ describe("PI pre-dispatch review", () => {
     expect(listIssueEvents(db, issue.id, { types: [DISPATCH_REVIEW_EVENT] })).toHaveLength(0);
   });
 
-  test("only skill-run deploy Issues from chat skip pre-dispatch review", async () => {
+  test("only skill-run or proposal deploy Issues from chat skip pre-dispatch review", async () => {
     const db = await fixtureDatabase();
     seedProject(db, "demo");
     markDispatchReviewerActive();
-    // 同事口头提的普通需求照常审查。
-    const request = createIssue(db, { project_id: "demo", source_turn_id: "inbox_chat:39", status: "todo", title: "修复导出按钮" });
+    // 同事口头提的普通需求照常审查（即使来自收件箱提案）。
+    const request = createIssue(db, {
+      project_id: "demo",
+      source_turn_id: "inbox_chat:39",
+      source_excerpt: "proposal:inbox-triage-100-1\nexternal_event:4",
+      status: "todo",
+      title: "修复导出按钮"
+    });
     expect(dispatchReviewPending(db, request)).toBe(true);
     db.sqlite.run("update issues set status='cancelled' where id=?", [request.id]);
     const issue = createIssue(db, {
@@ -126,6 +132,18 @@ describe("PI pre-dispatch review", () => {
     expect(dispatchReviewPending(db, issue)).toBe(false);
     expect(dispatchReviewCandidates(db)).toEqual([]);
     expect(peekNextReadyIssue(db, "demo")?.id).toBe(issue.id);
+    db.sqlite.run("update issues set status='cancelled' where id=?", [issue.id]);
+
+    const proposalDeploy = createIssue(db, {
+      project_id: "demo",
+      source_turn_id: "inbox_chat:2",
+      source_excerpt: "proposal:inbox-triage-1762-1\nexternal_event:8694",
+      status: "todo",
+      title: "将 MOVO 官网西班牙语页面发布到正式环境"
+    });
+    expect(dispatchReviewPending(db, proposalDeploy)).toBe(false);
+    expect(dispatchReviewCandidates(db)).toEqual([]);
+    expect(peekNextReadyIssue(db, "demo")?.id).toBe(proposalDeploy.id);
   });
 
   test("recurring schedule Issues skip the review", async () => {

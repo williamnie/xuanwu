@@ -121,7 +121,8 @@ function createdByRecurringSchedule(db: RunnerDatabase, issueID: number): boolea
 
 // 聊天分拣出来的单步日常任务（无上游依赖）直接开工，避免建单后干等 1–2 分钟派发前代码审查。
 function isLightweightInboxIssue(db: RunnerDatabase, issue: Issue): boolean {
-  if (!issue.source_turn_id.startsWith("inbox_chat:") || !issue.source_excerpt.startsWith("skill_run:")) return false;
+  if (!issue.source_turn_id.startsWith("inbox_chat:")) return false;
+  if (!issue.source_excerpt.startsWith("skill_run:") && !issue.source_excerpt.startsWith("proposal:")) return false;
   if (!/(?:部署|发布|上线|deploy|release|回滚|rollback)/i.test(issue.title)) return false;
   if ((issue.dependency_issue_ids?.length ?? 0) > 0) return false;
   const depRow = db.sqlite.query<{ found: number }, [string]>(

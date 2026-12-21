@@ -604,6 +604,19 @@ function scheduleReplyAutoClose(reply) {
   }, waitMs);
 }
 
+function makePromptQuote(text) {
+  const wrap = document.createElement("div");
+  wrap.className = "b-prompt";
+  const who = document.createElement("span");
+  who.className = "b-prompt-who";
+  who.textContent = "我";
+  const msg = document.createElement("span");
+  msg.className = "b-prompt-text";
+  msg.textContent = text;
+  wrap.append(who, msg);
+  return wrap;
+}
+
 function renderBubble(mode, { pending, cards, activeReply }) {
   const el = $("bubble");
   const nodes = [];
@@ -611,10 +624,7 @@ function renderBubble(mode, { pending, cards, activeReply }) {
   if (mode === "thinking") {
     nodes.push(makeTopBar("ask", state.name, "正在处理", { onClose: collapseAll }));
     if (state.lastPrompt) {
-      const q = document.createElement("h3");
-      q.className = "b-title";
-      q.textContent = state.lastPrompt;
-      nodes.push(q);
+      nodes.push(makePromptQuote(state.lastPrompt));
     }
     const head = nodes.length;
     const th = document.createElement("div");
@@ -636,14 +646,11 @@ function renderBubble(mode, { pending, cards, activeReply }) {
       },
     }));
     if (state.lastPrompt && state.replyPromptFor === activeReply.id) {
-      const q = document.createElement("h3");
-      q.className = "b-title";
-      q.textContent = state.lastPrompt;
-      nodes.push(q);
+      nodes.push(makePromptQuote(state.lastPrompt));
     }
     const head = nodes.length;
     const body = document.createElement("div");
-    body.className = "b-body";
+    body.className = "b-body b-reply";
     body.innerHTML = markdown(activeReply.text);
     nodes.push(body);
     const scroll = fillPanel(el, nodes, head);
