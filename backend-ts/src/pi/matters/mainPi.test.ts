@@ -129,6 +129,7 @@ describe("main pi turn", () => {
     expect(viewAfterFirst.events.some((e) => e.kind === "redispatched")).toBe(true);
 
     // 第 2 轮：补派任务结束后依然未部署成功 → 再调 matter_redispatch 被上限拒绝，只能改用 matter_ask_user 问小北
+    db.sqlite.run("update issues set status = 'done' where id = ?", [redispatchedIssueId]);
     appendMatterEvent(db, {
       matterId: matter.id, kind: "issue_accepted", dedupeKey: "1216:run2:accepted", needsDecision: true,
       now: new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 30_000),
@@ -159,6 +160,23 @@ describe("main pi turn", () => {
     });
     const thirdRes = await call(db, "matter_redispatch", { matter_id: matter.id, instruction: "权限已开，重新执行 Dev 部署" });
     expect((thirdRes.details as { redispatch_count: number }).redispatch_count).toBe(1);
+  });
+
+  test("#1301/#1302 场景：原执行任务仍在 triage/todo/in_progress 且未进入等大脑验收结论时，拒绝 matter_redispatch 且不消耗补派额度", async () => {
+    const db = await open();
+    const { insertIssue, insertProject } = await import("../../testing/harness.ts");
+    const at = new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000);
+    insertProject(db, "movo-web");
+    for (const status of ["triage", "todo", "in_progress"] as const) {
+      const issueId = insertIssue(db, { project_id: "movo-web", title: `按新版设计推进（${status}）`, status });
+      const matter = createMatter(db, { title: `推进工作台-${status}`, originKind: "inbox_proposal", projectId: "movo-web", now: at });
+      linkEntity(db, { matterId: matter.id, entityType: "issue", entityId: issueId, role: "execution", now: at });
+      await expect(call(db, "matter_redispatch", {
+        matter_id: matter.id,
+        instruction: "请按新版设计推进"
+      })).rejects.toThrow(`execution issue #${issueId} is still ${status}`);
+      expect(readMatterView(db, matter.id)!.redispatch_count).toBe(0);
+    }
   });
 
   test("宁不结案不乱判、宁进简报不乱推：有一条没做到就拒绝结案；推送不说主人要做什么就进简报", async () => {

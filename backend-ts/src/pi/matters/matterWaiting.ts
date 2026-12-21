@@ -37,9 +37,11 @@ export function isWaitedSender(db: RunnerDatabase, matterId: number, eventId: nu
   ).get(eventId, matter.waiting_person_key));
 }
 
-export function recordWaitedReply(db: RunnerDatabase, matterId: number, eventId: number, text: string, now?: Date): void {
+export function recordWaitedReply(
+  db: RunnerDatabase, matterId: number, eventId: number, text: string, now?: Date, options?: { needsDecision?: boolean }
+): void {
   const result = appendMatterEvent(db, {
-    matterId, kind: "waited_reply", dedupeKey: `waited_reply:${matterId}:${eventId}`, needsDecision: true,
+    matterId, kind: "waited_reply", dedupeKey: `waited_reply:${matterId}:${eventId}`, needsDecision: options?.needsDecision ?? true,
     payload: { event_id: eventId, text: text.slice(0, 500) }, now
   });
   if (result.inserted) setMatterStatus(db, matterId, "in_progress", now);

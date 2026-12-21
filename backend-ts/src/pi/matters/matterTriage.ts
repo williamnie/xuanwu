@@ -83,6 +83,9 @@ export function attachTriageMessages(db: RunnerDatabase, input: {
 }): number[] {
   const attached: number[] = [];
   let wokeWaitingMatter = false;
+  // 分拣本身已决定建工程任务（triage_issue）时，仍挂靠消息、标旧草稿过期、唤醒 waiting_others 状态，
+  // 但不再生成 needs_decision 待决事件，避免几分钟后主 Pi 后台回合对同一条消息重复决策或误补派。
+  const createsIssue = input.conclusion === "triage_issue";
   for (const eventId of input.eventIds) {
     const target = resolveMatterId(db, input.matterId);
     const existing = matterForEntity(db, "external_event", eventId);
@@ -92,11 +95,11 @@ export function attachTriageMessages(db: RunnerDatabase, input: {
     const text = message?.text.trim() ?? "";
     const waited = !wokeWaitingMatter && isWaitedSender(db, target, eventId);
     appendMatterEvent(db, {
-      matterId: target, kind: "new_message", dedupeKey: `external_event:${eventId}:new_message`, needsDecision: !waited && !wokeWaitingMatter, now: input.now,
+      matterId: target, kind: "new_message", dedupeKey: `external_event:${eventId}:new_message`, needsDecision: !createsIssue && !waited && !wokeWaitingMatter, now: input.now,
       payload: { event_id: eventId, from: message?.sender_name ?? "", text: text.slice(0, 500), triage_conclusion: input.conclusion }
     });
     if (waited) {
-      recordWaitedReply(db, target, eventId, text, input.now);
+      recordWaitedReply(db, target, eventId, text, input.now, { needsDecision: !createsIssue });
       wokeWaitingMatter = true;
     }
     recordRequesterFollowup(db, target, eventId, input.now);

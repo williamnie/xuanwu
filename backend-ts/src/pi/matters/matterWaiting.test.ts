@@ -27,3 +27,20 @@ test("a cross-chat reply from the specific colleague wakes the correct waiting m
   expect(result.events.filter((event) => event.needs_decision).map((event) => event.kind)).toEqual(["waited_reply"]);
   expect(result.links).toContainEqual(expect.objectContaining({ entity_type: "external_event", entity_id: "7" }));
 });
+
+test("when triage already creates an issue (triage_issue), waking a waiting matter does not queue a pending waited_reply decision", async () => {
+  const db = await open();
+  const matter = createMatter(db, { title: "等待新版设计稿", originKind: "commitment", status: "waiting_others" });
+  db.sqlite.run("update matters set waiting_person_key = 'dingtalk:alice', waiting_topic = '新版设计稿' where id = ?", [matter.id]);
+  const now = new Date("2026-12-21T06:13:34Z");
+  db.sqlite.run(`insert into external_events (id, source, external_id, dedupe_key, event_type, content, inbox_chat_id, sender_key, is_self, occurred_at)
+    values (8687, 'dingtalk', 'x8687', 'x8687', 'message', '[文件] design-v2.zip', 231, 'alice', 0, ?)`, [now.toISOString()]);
+  attachTriageMessages(db, {
+    matterId: matter.id, conclusion: "triage_issue", eventIds: [8687],
+    segment: [{ event_id: 8687, sender_name: "Alice", text: "[文件] design-v2.zip" }], now
+  });
+  const result = readMatterView(db, matter.id)!;
+  expect(result.status).toBe("in_progress");
+  expect(result.events.map((event) => event.kind)).toContain("waited_reply");
+  expect(result.events.filter((event) => event.needs_decision)).toEqual([]);
+});

@@ -65,7 +65,7 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
       }, { additionalProperties: false }),
       (input) => closeMatter(db, { matterId: input.matter_id, summary: input.summary, evidenceRefs: input.evidence_refs, requirements: input.requirements, actor, now: now() })),
     tool("matter_redispatch",
-      "The result does not satisfy the original intent: if an issue in this matter is waiting for your verdict (issue_accepted with awaiting_your_call), the same executor continues it in the same session with your instruction; otherwise a follow-up execution issue is created and enqueued. Allowed at most once per intent; if the limit is reached, use matter_ask_user instead.",
+      "The result does not satisfy the original intent: if an issue in this matter is waiting for your verdict (issue_accepted with awaiting_your_call), the same executor continues it in the same session with your instruction; otherwise a follow-up execution issue is created and enqueued. Do not call when the latest execution issue is still in triage/todo/in_progress (unless waiting for your verdict). Allowed at most once per intent; if the limit is reached, use matter_ask_user instead.",
       Type.Object({
         matter_id: matterId,
         instruction: Type.String({ minLength: 1, maxLength: 4000, description: "What is still unmet and the concrete follow-up work to perform." })
@@ -155,6 +155,8 @@ function closeMatter(db: RunnerDatabase, input: { matterId: number; summary: str
   return { matter_id: matter.id, status: matter.status };
 }
 
+const ACTIVE_REDISPATCH_BLOCK_STATUSES = new Set(["triage", "todo", "in_progress"]);
+
 export function redispatchMatter(db: RunnerDatabase, input: {
   matterId: number; instruction: string; actor: string; now: Date; onIssueEnqueued?: (projectId: string) => void;
 }) {
@@ -168,11 +170,16 @@ export function redispatchMatter(db: RunnerDatabase, input: {
   if (!projectId || !getProject(db, projectId)) {
     throw new Error("cannot redispatch: no project found for this matter; use matter_ask_user instead");
   }
+  // M2.8：验收通过、正在等结论的 issue，大脑判断没达到原意时由原执行者在同一个会话里接着改（回合结束后由主 Pi 回合执行），不另建 issue。
+  const held = heldIssuesOfMatter(db, id)[0];
+  if (held === undefined && sourceIssue && ACTIVE_REDISPATCH_BLOCK_STATUSES.has(sourceIssue.status)) {
+    throw new Error(
+      `cannot redispatch: execution issue #${sourceIssue.id} is still ${sourceIssue.status} (not finished or failed); wait for it or use matter_deliver / matter_ask_user instead`
+    );
+  }
   if (!claimRedispatch(db, id, input.now)) {
     throw new Error(`redispatch limit reached (${MATTER_REDISPATCH_LIMIT}/${MATTER_REDISPATCH_LIMIT}); use matter_ask_user to ask the owner`);
   }
-  // M2.8：验收通过、正在等结论的 issue，大脑判断没达到原意时由原执行者在同一个会话里接着改（回合结束后由主 Pi 回合执行），不另建 issue。
-  const held = heldIssuesOfMatter(db, id)[0];
   if (held !== undefined) {
     setMatterStatus(db, id, "in_progress", input.now);
     appendMatterEvent(db, {
