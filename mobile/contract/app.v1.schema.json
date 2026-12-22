@@ -1505,6 +1505,10 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "matter_id": {
+                "minimum": 1,
+                "type": "integer"
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
@@ -2839,6 +2843,10 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "matter_id": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
                   "updated_at": {
                     "format": "date-time",
                     "type": "string"
@@ -3430,6 +3438,10 @@
           "format": "date-time",
           "type": "string"
         },
+        "matter_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
         "updated_at": {
           "format": "date-time",
           "type": "string"
@@ -3599,6 +3611,10 @@
                   }
                 }
               }
+            },
+            "matter_id": {
+              "minimum": 1,
+              "type": "integer"
             },
             "at": {
               "format": "date-time",
@@ -4204,6 +4220,10 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "matter_id": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
                 "updated_at": {
                   "format": "date-time",
                   "type": "string"
@@ -4490,6 +4510,10 @@
                         }
                       }
                     }
+                  },
+                  "matter_id": {
+                    "minimum": 1,
+                    "type": "integer"
                   },
                   "at": {
                     "format": "date-time",
@@ -5095,6 +5119,10 @@
                         "format": "date-time",
                         "type": "string"
                       },
+                      "matter_id": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
                       "updated_at": {
                         "format": "date-time",
                         "type": "string"
@@ -5386,6 +5414,10 @@
                           }
                         }
                       }
+                    },
+                    "matter_id": {
+                      "minimum": 1,
+                      "type": "integer"
                     },
                     "at": {
                       "format": "date-time",
@@ -5990,6 +6022,10 @@
                         "expires_at": {
                           "format": "date-time",
                           "type": "string"
+                        },
+                        "matter_id": {
+                          "minimum": 1,
+                          "type": "integer"
                         },
                         "updated_at": {
                           "format": "date-time",

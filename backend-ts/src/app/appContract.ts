@@ -120,6 +120,8 @@ export const AppCardSchema = Type.Object({
   undo: Type.Optional(Type.Object({ token: text, expires_at: isoTime }, { additionalProperties: false })),
   /** 到点 agent 会自动拒绝的授权卡（intent=session_approval）：客户端单独加急弹出并倒计时。旧 hub 没有。 */
   expires_at: Type.Optional(isoTime),
+  /** 关联事项 ID：客户端据此识别播报消息与待定卡属于同一件事，免得消息盖住卡片。旧 hub 没有。 */
+  matter_id: Type.Optional(Type.Integer({ minimum: 1 })),
   updated_at: isoTime
 }, { $id: "app.card.v1", additionalProperties: false });
 
@@ -167,6 +169,8 @@ export const AppFeedItemSchema = Type.Union([
       label: Type.String(),
       state: literals(["running", "done", "error"] as const)
     }, { additionalProperties: false }), { maxItems: 100 })),
+    /** 关联事项 ID：同一件事的播报消息与待定卡共享此 ID。旧 hub 没有。 */
+    matter_id: Type.Optional(Type.Integer({ minimum: 1 })),
     at: isoTime
   }, { additionalProperties: false }),
   Type.Object({

@@ -104,6 +104,10 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
       const notes=db.sqlite.query<{text:string},[string]>("select text from app_run_messages where run_id=? and noted_at<>'' and undone_at='' order by created_at desc limit 3").all(card.run_ref.run_id);
       if(notes.length)card.facts=[...(card.facts??[]),...notes.map(n=>({label:bt("b.app.feedProjection.4"),value:n.text}))];
     }
+    if (card.matter_id === undefined) {
+      const matterId = cardMatterId(db, target);
+      if (matterId !== null) card.matter_id = matterId;
+    }
     cards.set(card.id, card); targets.set(card.id, target);
   };
   const seen = new Set<string>();
@@ -342,11 +346,16 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   const cardRefs = listAppMessageCardRefs(db, userMessageIds);
   const attachments = listAppMessageAttachments(db, userMessageIds);
   const tools = listAppMessageTools(db, messages.filter(message => message.role === "xuanwu").map(message => message.id));
-  for (const message of messages) items.push({ type: "message", id: message.id, role: message.role, text: message.text, at: message.created_at,
-    ...(cardRefs.get(message.id) ? { about: cardRefs.get(message.id) } : {}),
-    ...(attachments.get(message.id) ? { attachments: attachments.get(message.id) } : {}),
-    ...(tools.get(message.id) ? { tools: tools.get(message.id) } : {}),
-    ...(message.id.startsWith("run-note:") ? {links:[{label:bt("b.app.feedProjection.43"),href:`/api/app/notes/${message.id.slice(9)}/undo`}]} : {}) });
+  const matterByMessage = messageMatterIds(db, messages);
+  for (const message of messages) {
+    const matterId = matterByMessage.get(message.id);
+    items.push({ type: "message", id: message.id, role: message.role, text: message.text, at: message.created_at,
+      ...(cardRefs.get(message.id) ? { about: cardRefs.get(message.id) } : {}),
+      ...(attachments.get(message.id) ? { attachments: attachments.get(message.id) } : {}),
+      ...(tools.get(message.id) ? { tools: tools.get(message.id) } : {}),
+      ...(matterId ? { matter_id: matterId } : {}),
+      ...(message.id.startsWith("run-note:") ? {links:[{label:bt("b.app.feedProjection.43"),href:`/api/app/notes/${message.id.slice(9)}/undo`}]} : {}) });
+  }
   items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id));
   mark("messages");
   return { page: { contract: "app.v1", items, status: {
@@ -380,6 +389,57 @@ export function selfReplyFacts(db: RunnerDatabase, proposal: ActionProposalRecor
 function waitingOnOthers(db: RunnerDatabase, entityType: string, entityId: string | number): boolean {
   const matterId = matterForEntity(db, entityType, entityId);
   return matterId !== null && getMatter(db, matterId)?.status === "waiting_others";
+}
+
+const COMPLETION_REPLY_PROPOSAL_RE = /^inbox-completion-reply:issue:(\d+)$/;
+const WORK_ISSUE_RE = /^xw:work:issues:(\d+)$/;
+const MATTER_MESSAGE_RE = /^contact:(?:app:)?matter:(?:delivered|ask):(\d+):/;
+
+function cardMatterId(db: RunnerDatabase, target: CardTarget): number | null {
+  if (target.kind === "proposal") {
+    const direct = matterForEntity(db, "pi_action_proposal", target.id);
+    if (direct !== null) return direct;
+    const match = COMPLETION_REPLY_PROPOSAL_RE.exec(target.id);
+    return match ? matterForEntity(db, "issue", Number(match[1])) : null;
+  }
+  if (target.kind === "engineering") return matterForEntity(db, "issue", target.id);
+  if (target.kind === "review") return matterForEntity(db, "issue", target.issueId);
+  if (target.kind === "work") {
+    const match = WORK_ISSUE_RE.exec(target.id);
+    return match ? matterForEntity(db, "issue", Number(match[1])) : null;
+  }
+  return null;
+}
+
+function messageMatterIds(db: RunnerDatabase, messages: Array<{ id: string; role: "user" | "xuanwu" }>): Map<string, number> {
+  const out = new Map<string, number>();
+  const contactIds: string[] = [];
+  for (const message of messages) {
+    if (message.role !== "xuanwu") continue;
+    const match = MATTER_MESSAGE_RE.exec(message.id);
+    if (match) {
+      const id = Number(match[1]);
+      if (Number.isSafeInteger(id) && id > 0) out.set(message.id, id);
+    } else if (message.id.startsWith("contact:")) {
+      contactIds.push(message.id);
+    }
+  }
+  if (contactIds.length) {
+    const rows = db.sqlite.query<{ message_id: string; matter_id: number | null }, string[]>(
+      `select json_extract(payload_json, '$.app_message_id') as message_id,
+              cast(json_extract(payload_json, '$.matter_id') as integer) as matter_id
+       from pi_notification_intents
+       where kind = 'app_contact'
+         and json_extract(payload_json, '$.app_message_id') in (${contactIds.map(() => "?").join(",")})
+         and json_extract(payload_json, '$.matter_id') is not null`
+    ).all(...contactIds);
+    for (const row of rows) {
+      if (row.message_id && typeof row.matter_id === "number" && Number.isSafeInteger(row.matter_id) && row.matter_id > 0) {
+        out.set(row.message_id, row.matter_id);
+      }
+    }
+  }
+  return out;
 }
 
 /** 项目待定的建单提案：按相关性把可选项目排好序投影成 choices，避免无关项目把推荐项挤出视野。 */

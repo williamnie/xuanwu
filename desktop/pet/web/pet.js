@@ -67,6 +67,7 @@ const state = {
   replySeen: false,
   waitingReply: false,
   activeReplyId: null,   // 本次新收到的玄武回复 id
+  bubbleTab: null,       // 另一件事的回复与待定卡并存时，顶部切换当前看 "reply" 还是 "card"
   notice: null,          // 临时提示（办完了 / 已执行）
   errors: new Map(),
   booted: false,
@@ -175,6 +176,45 @@ function visiblePendingCard(cards = pendingCards()) {
   const cur = cards.find((c) => c.id === state.cursor && !state.dismissed.has(dismissKey(c)));
   if (cur) return cur;
   return cards.find((c) => !state.dismissed.has(dismissKey(c))) || null;
+}
+
+function clearActiveReply() {
+  state.activeReplyId = null;
+  state.lastPrompt = "";
+  state.replyPromptFor = null;
+  state.bubbleTab = null;
+}
+
+// 判断某条文字回复和某张待定卡是不是同一件事：
+// 1. 两者带同一个 matter_id（如大脑播报部署完成 + 同一件事的回复草稿卡）；
+// 2. 这条回复是回答你针对某张卡发的追问（<turn>:1 对应的 <turn>:0 带 about.card_id）。
+function replyLinkedCard(reply, cards = pendingCards()) {
+  if (!reply || reply.type !== "message" || !cards.length) return null;
+  const open = cards.filter((c) => !state.dismissed.has(dismissKey(c)));
+  if (!open.length) return null;
+  if (reply.matter_id) {
+    const byMatter = open.find((c) => c.matter_id === reply.matter_id);
+    if (byMatter) return byMatter;
+  }
+  if (typeof reply.id === "string" && reply.id.endsWith(":1")) {
+    const asked = state.items.get(reply.id.slice(0, -2) + ":0");
+    const aboutId = asked?.type === "message" ? asked.about?.card_id : "";
+    if (aboutId) {
+      const byAbout = open.find((c) => c.id === aboutId);
+      if (byAbout) return byAbout;
+    }
+  }
+  return null;
+}
+
+function isSameMatterReply(reply, card) {
+  if (!reply || reply.type !== "message" || !card) return false;
+  if (reply.matter_id && card.matter_id && reply.matter_id === card.matter_id) return true;
+  if (typeof reply.id === "string" && reply.id.endsWith(":1")) {
+    const asked = state.items.get(reply.id.slice(0, -2) + ":0");
+    if (asked?.type === "message" && asked.about?.card_id === card.id) return true;
+  }
+  return false;
 }
 
 // ---------- 皮肤与巡游 ----------
@@ -450,27 +490,38 @@ function render() {
   badge.classList.toggle("hidden", count === 0);
   badge.classList.toggle("hot", urgent.length > 0);
 
-  const pending = state.quiet || state.collapsed ? null : visiblePendingCard(cards);
+  const activeReply = state.activeReplyId ? state.items.get(state.activeReplyId) : null;
+  const hasReply = activeReply?.type === "message" && !!activeReply.text;
+  const linkedCard = hasReply && !state.quiet ? replyLinkedCard(activeReply, cards) : null;
+  const openCards = cards.filter((c) => !state.dismissed.has(dismissKey(c)));
+  const otherPending = state.quiet || state.collapsed ? null : visiblePendingCard(cards);
+  const pending = linkedCard || otherPending;
   if (pending && state.cursor !== pending.id) {
     state.cursor = pending.id;
     state.switchOpenFor = null;
     state.projectOpenFor = null;
     state.projectQuery = "";
   }
-
-  const activeReply = state.activeReplyId ? state.items.get(state.activeReplyId) : null;
+  // 另一件事的回复与待定卡并存时，允许在顶部切换；单边消失后清掉切换状态。
+  const canSwitch = hasReply && !linkedCard && openCards.length > 0 && !state.quiet;
+  if (!canSwitch && state.bubbleTab) state.bubbleTab = null;
 
   // 决定气泡显示什么（严格按优先级，没有新事时彻底安静）：
-  // 1. 正在思考 / 本轮刚收到的回复
-  // 2. 用户主动点了「记录」
-  // 3. 临时完成提示（办完了 / 已处理）
-  // 4. 待你拍板的卡片（玄武主动来问你）
+  // 1. 正在思考 / 用户主动点了「记录」
+  // 2. 与待定卡是同一件事的回复：直接展示卡片并把回复作为上下文附在卡里，不挡住卡片
+  // 3. 另一件事的回复与待定卡并存：按顶部切换状态展示（默认先看新回复，顶部可一键切到待定卡）
+  // 4. 临时完成提示（办完了 / 已处理）
+  // 5. 待你拍板的卡片（玄武主动来问你）
   let mode = "none";
   if (state.waitingReply) mode = "thinking";
   else if (state.historyOpen) mode = "history";
-  else if (activeReply?.type === "message" && activeReply.text) mode = "reply";
+  else if (linkedCard) mode = "card";
+  else if (hasReply && (!canSwitch || state.bubbleTab !== "card")) mode = "reply";
   else if (state.notice) mode = "notice";
-  else if (pending) mode = "card";
+  else if (pending || (canSwitch && state.bubbleTab === "card")) mode = "card";
+
+  const activeCard = mode === "card" ? (pending || openCards[0] || null) : null;
+  if (mode === "card" && !activeCard) mode = "none";
 
   // 加急授权单独弹出并占住气泡的位置（窗口装不下两块）；答完气泡再回来。
   renderUrgent(urgent);
@@ -480,7 +531,16 @@ function render() {
   const bubble = $("bubble");
   bubble.dataset.mode = mode;
   bubble.classList.toggle("hidden", mode === "none");
-  if (mode !== "none") renderBubble(mode, { pending, cards, activeReply });
+  if (mode !== "none") {
+    renderBubble(mode, {
+      pending: activeCard,
+      cards: openCards.length ? openCards : cards,
+      activeReply: hasReply ? activeReply : null,
+      linkedReply: linkedCard && activeCard?.id === linkedCard.id ? activeReply : null,
+      canSwitch,
+      openCount: openCards.length,
+    });
+  }
   renderErrorBar(cards);
 
   // 有待定卡冒泡或刚展开对话时，输入胶囊同步就绪（不需要再多点一次编辑按钮）
@@ -508,21 +568,21 @@ function render() {
   // 输入框提示贴合当前语境
   const input = $("i-text");
   if (state.attachments.length) input.placeholder = "让玄武怎么处理附件？";
-  else if (mode === "card" && pending && state.rejectingFor === pending.id) {
+  else if (mode === "card" && activeCard && state.rejectingFor === activeCard.id) {
     input.placeholder = "写一句为什么拒绝，发出去就拒绝…";
-  } else if (mode === "card" && pending) {
-    input.placeholder = directReplyTarget(pending)
-      ? `直接回 ${agentOf(pending)}，它接着干…`
-      : pending.intent === "reply"
+  } else if (mode === "card" && activeCard) {
+    input.placeholder = directReplyTarget(activeCard)
+      ? `直接回 ${agentOf(activeCard)}，它接着干…`
+      : activeCard.intent === "reply"
         ? "改草稿，或说「好」直接发…"
-        : sessionIdOf(pending) ? `跟${state.name}说这件事…` : "直接回一句，或点上面选项…";
+        : sessionIdOf(activeCard) ? `跟${state.name}说这件事…` : "直接回一句，或点上面选项…";
   } else {
     input.placeholder = `跟${state.name}说点什么…`;
   }
   $("i-send").disabled = state.busy || (!input.value.trim() && !state.attachments.length);
   renderAttachments();
 
-  scheduleCollapse(mode === "card" ? pending : null);
+  scheduleCollapse(mode === "card" ? activeCard : null);
   scheduleReplyAutoClose(mode === "reply" ? activeReply : null);
   if ($("bubble").classList.contains("hidden") && $("urgent").classList.contains("hidden") && !showDock) {
     bubbleHover = false;
@@ -617,7 +677,7 @@ function makePromptQuote(text) {
   return wrap;
 }
 
-function renderBubble(mode, { pending, cards, activeReply }) {
+function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, canSwitch = false, openCount = 0 }) {
   const el = $("bubble");
   const nodes = [];
 
@@ -637,10 +697,17 @@ function renderBubble(mode, { pending, cards, activeReply }) {
 
   if (mode === "reply") {
     nodes.push(makeTopBar("ok", state.name, "", {
+      switchTab: canSwitch ? {
+        label: openCount > 1 ? `待定 (${openCount})` : "待定",
+        title: "切到待确认卡片",
+        onClick: () => {
+          state.bubbleTab = "card";
+          state.collapsed = false;
+          render();
+        },
+      } : null,
       onClose: () => {
-        state.activeReplyId = null;
-        state.lastPrompt = "";
-        state.replyPromptFor = null;
+        clearActiveReply();
         if (!visiblePendingCard()) state.dockOpen = false;
         render();
       },
@@ -726,9 +793,18 @@ function renderBubble(mode, { pending, cards, activeReply }) {
   // mode === "card"：待你拍板的事（一键快捷回复）
   const idx = cards.findIndex((c) => c.id === pending.id);
   nodes.push(makeTopBar("ask", pending.label || "要你定", pending.source || "", {
+    switchTab: canSwitch ? {
+      label: "回复",
+      title: "切回看玄武的回复",
+      onClick: () => {
+        state.bubbleTab = "reply";
+        render();
+      },
+    } : null,
     nav: cards.length > 1 ? { index: idx, total: cards.length } : null,
     onClose: () => {
       dismiss(pending);
+      if (linkedReply || isSameMatterReply(activeReply, pending)) clearActiveReply();
       state.cursor = null;
       state.dockOpen = false;
       state.toolsOpen = false;
@@ -743,6 +819,13 @@ function renderBubble(mode, { pending, cards, activeReply }) {
   title.textContent = pending.headline;
   nodes.push(title);
   const head = nodes.length;
+
+  if (linkedReply?.text) {
+    const ctx = document.createElement("div");
+    ctx.className = "b-body b-context";
+    ctx.innerHTML = markdown(linkedReply.text);
+    nodes.push(ctx);
+  }
 
   const replied = (pending.facts || []).find((f) => f.key === "you_replied");
   if (replied) {
@@ -1117,7 +1200,7 @@ function renderUrgent(cards) {
   fillPanel(el, nodes, head);
 }
 
-function makeTopBar(tone, tag, src, { nav = null, onClose = null } = {}) {
+function makeTopBar(tone, tag, src, { nav = null, switchTab = null, onClose = null } = {}) {
   const top = document.createElement("div");
   top.className = "b-top";
   const dot = document.createElement("span");
@@ -1135,6 +1218,15 @@ function makeTopBar(tone, tag, src, { nav = null, onClose = null } = {}) {
   const sp = document.createElement("span");
   sp.className = "b-spacer";
   top.append(sp);
+  if (switchTab) {
+    const sw = document.createElement("button");
+    sw.type = "button";
+    sw.className = "b-switch";
+    sw.textContent = switchTab.label;
+    if (switchTab.title) sw.title = switchTab.title;
+    sw.onclick = switchTab.onClick;
+    top.append(sw);
+  }
   if (nav) {
     const n = document.createElement("span");
     n.className = "b-nav";
@@ -1207,6 +1299,12 @@ function flashNotice(title, body = "", { ok = true, ms = 5000, completed = false
     if (!ignoreHover && bubbleHover) { noticeTimer = setTimeout(expire, 1500); return; }
     if (log && !notice.seen) state.unseenNotices = true;
     state.notice = null;
+    if (!visiblePendingCard() && !state.activeReplyId && !$("i-text").value.trim()) {
+      state.dockOpen = false;
+      state.toolsOpen = false;
+      state.skinOpen = false;
+      state.quietOpen = false;
+    }
     render();
   };
   noticeTimer = setTimeout(expire, ms);
@@ -1292,6 +1390,7 @@ function onHubEvent(raw) {
       if (state.activeReplyId !== item.id) state.replySeen = false;
       state.waitingReply = false;
       state.activeReplyId = item.id;
+      state.bubbleTab = null;
       state.notice = null;
       render();
       return;
@@ -1333,9 +1432,11 @@ function onHubEvent(raw) {
     go.call("Alert", item.card.label || "要你授权", [item.card.headline, item.card.body].filter(Boolean).join("\n").slice(0, 240)).catch(() => {});
   }
   if (state.booted && item.type === "card" && bubbleWorthy(item.card) && (!before?.card || !bubbleWorthy(before.card))) {
-    // 新来的待定卡：缩着的气泡重新展开，让你看到这张新的。
+    // 新来的待定卡：缩着的气泡重新展开，让你看到这张新的；若与当前回复是同一件事，直接切进卡片视图。
     state.collapsed = false;
-    if (!$("i-text").value.trim()) state.cursor = item.card.id;
+    const curReply = state.activeReplyId ? state.items.get(state.activeReplyId) : null;
+    if (!$("i-text").value.trim() || isSameMatterReply(curReply, item.card)) state.cursor = item.card.id;
+    if (isSameMatterReply(curReply, item.card)) state.bubbleTab = null;
     maybeApproach();
   }
   render();
@@ -1407,14 +1508,22 @@ function defaultChoiceId(card) {
   return choices[0]?.id || "";
 }
 
-async function decideCard(card, decision, { reason = "", instruction = "", choiceId = "", okTitle = "已处理" } = {}) {
+async function decideCard(card, decision, { reason = "", instruction = "", choiceId = "", okTitle = "已处理", clearInputText = "" } = {}) {
   state.busy = true;
   render();
   try {
     await go.call("Decide", card.id, decision, card.updated_at, reason, instruction, choiceId);
     state.errors.delete("card:" + card.id);
+    const input = $("i-text");
+    if (clearInputText && input.value.trim() === clearInputText) input.value = "";
     dismiss(card);
+    state.items.delete(card.id);
+    const curReply = state.activeReplyId ? state.items.get(state.activeReplyId) : null;
+    if (isSameMatterReply(curReply, card)) clearActiveReply();
     state.switchOpenFor = null;
+    state.projectOpenFor = null;
+    state.projectQuery = "";
+    state.rejectingFor = null;
     state.moreOpenFor = null;
     state.cursor = null;
     if (state.urgentCursor === card.id) state.urgentCursor = null;
@@ -1423,11 +1532,13 @@ async function decideCard(card, decision, { reason = "", instruction = "", choic
       .filter((c) => c.id !== card.id && !state.dismissed.has(dismissKey(c)));
     if (rest.length && (isUrgentApproval(card) || !state.collapsed)) showDoneNote(okTitle);
     else {
-      if (!$("i-text").value.trim()) {
+      if (!input.value.trim()) {
         state.dockOpen = false;
         state.toolsOpen = false;
+        state.skinOpen = false;
+        state.quietOpen = false;
       }
-      flashNotice(okTitle, card.headline, { ok: true, ms: state.shouldReturn ? 1200 : 3000, ignoreHover: true });
+      flashNotice(okTitle, card.headline, { ok: true, ms: state.shouldReturn ? 1200 : 1800, ignoreHover: true });
     }
     return true;
   } catch (err) {
@@ -1491,6 +1602,7 @@ async function replySession(card, sessionId, text) {
     if (input.value.trim() === text) input.value = "";
     state.errors.delete("card:" + card.id);
     dismiss(card);
+    state.items.delete(card.id);
     state.cursor = null;
     state.rawOpenFor = null;
     state.dockOpen = false;
@@ -1530,9 +1642,7 @@ function collapseAll() {
   state.toolsOpen = false;
   state.skinOpen = false;
   state.historyOpen = false;
-  state.activeReplyId = null;
-  state.lastPrompt = "";
-  state.replyPromptFor = null;
+  clearActiveReply();
   state.waitingReply = false;
   clearTimeout(thinkingTimer);
   state.notice = null;
@@ -1630,14 +1740,11 @@ $("input-pill").onsubmit = async (e) => {
   const text = input.value.trim();
   const attached = state.attachments.length > 0;
   if ((!text && !attached) || state.busy) return;
-  const card = attached ? null : visiblePendingCard();
+  const inCardMode = $("bubble").dataset.mode === "card";
+  const card = attached || !inCardMode ? null : visiblePendingCard();
 
   if (card && state.rejectingFor === card.id) {
-    if (await decideCard(card, "reject", { instruction: text, okTitle: "已拒绝" })) {
-      state.rejectingFor = null;
-      if (input.value.trim() === text) input.value = "";
-      render();
-    }
+    await decideCard(card, "reject", { instruction: text, okTitle: "已拒绝", clearInputText: text });
     return;
   }
 
@@ -1654,17 +1761,11 @@ $("input-pill").onsubmit = async (e) => {
       flashNotice("先选一个项目", "点下面的项目按钮，告诉我建在哪个项目里", { ok: false, ms: 4000 });
       return;
     }
-    if (await decideCard(card, "approve", { choiceId, okTitle: "好，交给我了" }) && input.value.trim() === text) {
-      input.value = "";
-      render();
-    }
+    await decideCard(card, "approve", { choiceId, okTitle: "好，交给我了", clearInputText: text });
     return;
   }
   if (card && (card.intent === "reply" || isSkill(card)) && (card.secondary || []).some((a) => a.decision === "request_changes")) {
-    if (await decideCard(card, "request_changes", { instruction: text, okTitle: "我照这个改一下" }) && input.value.trim() === text) {
-      input.value = "";
-      render();
-    }
+    await decideCard(card, "request_changes", { instruction: text, okTitle: "我照这个改一下", clearInputText: text });
     return;
   }
 

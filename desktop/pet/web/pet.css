@@ -93,6 +93,13 @@ button:disabled { opacity: .45; cursor: default; }
 .b-tag { color: var(--primary); font-weight: 600; }
 .b-src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .b-spacer { flex: 1; }
+.b-switch {
+  flex: none; padding: 2px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 500; line-height: 1.4;
+  background: var(--primary-soft); color: var(--primary);
+  transition: background .14s ease;
+}
+.b-switch:hover { background: var(--chip-hover); }
 .b-nav { display: inline-flex; align-items: center; gap: 1px; font-variant-numeric: tabular-nums; }
 .b-icon {
   width: 20px; height: 20px; border-radius: 50%; font-size: 14px; line-height: 1;
@@ -124,6 +131,10 @@ button:disabled { opacity: .45; cursor: default; }
 }
 .b-body.b-reply {
   font-size: 13.5px; color: var(--text);
+}
+.b-body.b-context {
+  padding: 6px 9px; border-radius: 10px;
+  background: var(--primary-soft); color: var(--text); font-size: 12.5px;
 }
 .b-body p { margin: 0 0 5px; }
 .b-body p:last-child { margin-bottom: 0; }
