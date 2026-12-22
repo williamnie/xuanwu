@@ -175,7 +175,11 @@ run_preflight_checks() {
     fail "release checkout has tracked changes after dependency installation"
   fi
   run_step "repository hygiene" node "$ROOT_DIR/scripts/repository-hygiene-audit.mjs"
-  run_step "backend-ts tests" bash -lc "cd '$ROOT_DIR/backend-ts' && bun test --timeout 60000"
+  if [[ "${XUANWU_DEFER_BACKEND_TESTS:-0}" != 1 ]]; then
+    run_step "backend-ts tests" bash -lc "cd '$ROOT_DIR/backend-ts' && bun test --timeout 60000"
+  else
+    log "backend tests deferred to the Release workflow; this package alone is not release approval"
+  fi
   run_step "frontend lint" npm --prefix "$ROOT_DIR/frontend" run lint
   APP_VERSION="$(resolve_app_version)"
   BUILD_STAMP="${XUANWU_BUILD_STAMP:-$(resolve_build_stamp)}"

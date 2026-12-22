@@ -12,16 +12,16 @@
 
 1. 确认依赖 issue、focused tests、六条 Golden Journey 和容量门禁已通过，工作区只包含本次 release 内容。
 2. 将 `CHANGELOG.md` 的 `Unreleased` 内容整理到新的 `## [MAJOR.MINOR.PATCH]`，并在本文件 [Migration notes](#migration-notes) 记录 schema、配置或 operator action。
-3. 在不写外部系统的本地预检中执行：
+3. 本地执行变更相关测试，再按下例预检本机安装包（替换为待发布版本和对应平台）。`XUANWU_DEFER_BACKEND_TESTS=1` 将后端全量测试交给 Release 工作流，单独打包需要全量测试时去掉该参数。
 
    ```bash
    XUANWU_VERSION=v0.2.0 XUANWU_ENFORCE_RELEASE=1 \
-     ./scripts/package-release.sh bun-darwin-arm64
+     XUANWU_DEFER_BACKEND_TESTS=1 ./scripts/package-release.sh bun-darwin-arm64
    (cd dist/release && shasum -a 256 -c checksums.txt)
    tar -xOf dist/release/xuanwu_darwin_arm64.tar.gz ./xuanwu.build.stamp
    ```
 
-4. 经非 LLM 发布审批后创建并 push `v*` tag。`.github/workflows/release.yml` 会重新执行测试/build、生成四平台资产、`release.json` 和 checksums；公开仓库使用 GitHub OIDC/Sigstore 生成 signed provenance，私有仓库明确跳过该不可用能力，最后写 GitHub Release。该外部写操作由 GitHub Actions run、tag 和 release event 审计；不要从 issue agent 自动 push tag。
+4. 经非 LLM 发布审批后创建并 push `v*` tag。`.github/workflows/release.yml` 会固定标签对应的 commit，并行运行四个 Bun 测试分片和四平台打包。全部成功后，发布任务重新核对标签、清单版本、commit 和 SHA-256；公开仓库使用 GitHub OIDC/Sigstore 生成 signed provenance，私有仓库明确跳过该不可用能力，最后写 GitHub Release。该外部写操作由 GitHub Actions run、tag 和 release event 审计；不要从 issue agent 自动 push tag。
 5. 下载一个匹配平台的资产并验证：
 
    ```bash

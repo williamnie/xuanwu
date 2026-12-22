@@ -35,3 +35,17 @@ test('manual CI is read-only, frozen, and runs every required gate', async () =>
     'git diff --check'
   ]) assert.ok(workflow.includes(gate), `CI is missing ${gate}`);
 });
+
+test('Release tests one pinned revision in parallel with packaging and gates publication', async () => {
+  const workflow = await readFile(join(root, '.github', 'workflows', 'release.yml'), 'utf8');
+  const [beforePublish, publish] = workflow.split('\n  release:\n');
+  assert.doesNotMatch(beforePublish, /contents: write|gh release|actions\/attest/);
+  assert.equal(beforePublish.match(/ref: \$\{\{ needs.resolve.outputs.revision \}\}/g)?.length, 2);
+  assert.equal(beforePublish.match(/run: bun test /g)?.length, 1);
+  assert.ok(beforePublish.includes('--shard=${{ matrix.shard }}/${{ strategy.job-total }}'));
+  assert.ok(beforePublish.includes('shard: [1, 2, 3, 4]'));
+  assert.match(beforePublish, /build:\n    needs: resolve[\s\S]*XUANWU_DEFER_BACKEND_TESTS: '1'\n +run: \.\/scripts\/package-release\.sh/);
+  assert.match(publish, /needs: \[resolve, test, build\]/);
+  assert.doesNotMatch(publish, /always\(\)|continue-on-error/);
+  assert.match(publish, /actions\/download-artifact[\s\S]*sha256sum --check[\s\S]*actions\/attest[\s\S]*gh release create/);
+});

@@ -12,35 +12,71 @@ on:
         type: string
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
-  artifact-metadata: write
+  contents: read
 
 jobs:
-  release:
-    name: Build and publish release
+  resolve:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+      revision: ${{ steps.vars.outputs.revision }}
     steps:
       - name: Resolve release tag
         id: vars
-        shell: bash
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            tag="${{ inputs.tag }}"
-          else
-            tag="${GITHUB_REF_NAME}"
-          fi
-          case "$tag" in
-            v*) ;;
-            *) echo "::error::release tag must start with v"; exit 1 ;;
-          esac
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] || exit 1
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$TAG" --jq .sha)
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
+  test:
+    needs: resolve
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.vars.outputs.tag }}
+          ref: ${{ needs.resolve.outputs.revision }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+
+      - name: Install backend dependencies
+        run: bun install --cwd backend-ts --frozen-lockfile
+
+      - name: Run backend tests
+        run: bun test --timeout 60000 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        working-directory: backend-ts
+
+  build:
+    needs: resolve
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.assets.outputs.artifact-id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.revision }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -63,15 +99,48 @@ jobs:
       - name: Install backend dependencies
         run: bun install --cwd backend-ts --frozen-lockfile
 
-      - name: Run backend tests
-        run: bun test --timeout 60000
-        working-directory: backend-ts
-
       - name: Package release assets
         env:
-          XUANWU_VERSION: ${{ steps.vars.outputs.tag }}
+          XUANWU_VERSION: ${{ needs.resolve.outputs.tag }}
           XUANWU_ENFORCE_RELEASE: '1'
+          XUANWU_DEFER_BACKEND_TESTS: '1'
         run: ./scripts/package-release.sh
+
+      - uses: actions/upload-artifact@v4
+        id: assets
+        with:
+          name: release-${{ github.run_attempt }}
+          path: dist/release/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: [resolve, test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: dist/release
+      - name: Verify assets and release tag
+        working-directory: dist/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          REVISION: ${{ needs.resolve.outputs.revision }}
+        run: |
+          sha256sum --check checksums.txt
+          jq -e '.version == env.TAG and .revision == env.REVISION' release.json
+          test "$(gh api "repos/$GH_REPO/commits/refs%2Ftags%2F$TAG" --jq .sha)" = "$REVISION"
 
       - name: Sign release provenance
         if: github.event.repository.private == false
@@ -82,12 +151,12 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ steps.vars.outputs.tag }}
+          TAG_NAME: ${{ needs.resolve.outputs.tag }}
         run: |
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" dist/release/*.tar.gz dist/release/checksums.txt dist/release/release.json --clobber
           else
             gh release create "$TAG_NAME" dist/release/*.tar.gz dist/release/checksums.txt dist/release/release.json \
-              --title "$TAG_NAME" \
+              --verify-tag --title "$TAG_NAME" \
               --generate-notes
           fi
