@@ -117,6 +117,8 @@ export const TERMINAL_PROPOSAL_STATUSES = new Set([
   "executed", "applied", "completed", "rejected", "cancelled", "canceled", "expired", "failed", "dismissed", "superseded", "done"
 ]);
 
+const TERMINAL_ISSUE_STATUSES = new Set(["done", "cancelled"]);
+
 /** 本会话未完成事项的 o 编号；模型判断对方已不需要某件事时，用它指认（withdraw）。 */
 export type OpenItemRef = { ref: string; decision_id: number };
 
@@ -158,7 +160,7 @@ export function openItemParts(
     `).all(crossChat.chatId, since, ...crossChat.senderKeys);
     for (const row of rows) {
       const open = row.proposal_id
-        ? (() => { const s = proposalStatus(db, row.proposal_id); return s !== "" && !TERMINAL_PROPOSAL_STATUSES.has(s); })()
+        ? isProposalOpen(db, row.proposal_id)
         : row.attention_item_id > 0 && attentionStatus(db, row.attention_item_id) === "new";
       if (!open) continue;
       lines.push(`- [来自其他会话：${neutralize(row.chat_label)}] ${row.conclusion}：${neutralize(row.purpose || row.reason || "(无说明)")}`);
@@ -179,10 +181,20 @@ export function proposalIssue(db: RunnerDatabase, proposalId: string): { id: num
   const raw = db.sqlite.query<{ actions_json: string }, [string]>("select actions_json from pi_action_proposals where id = ?").get(proposalId)?.actions_json ?? "";
   let actions: unknown = [];
   try { actions = JSON.parse(raw || "[]"); } catch { return null; }
-  const created = Array.isArray(actions)
-    ? actions.find((action) => action && typeof action === "object" && (action as { type?: unknown }).type === "issue.create") as { result?: { id?: unknown } } | undefined
-    : undefined;
-  const id = Number(created?.result?.id ?? 0);
+  let id = 0;
+  if (Array.isArray(actions)) {
+    for (const action of actions) {
+      if (!action || typeof action !== "object") continue;
+      const typed = action as { type?: unknown; result?: { id?: unknown; issues?: Array<{ issue_id?: unknown }> } };
+      if (typed.type === "issue.create") {
+        const candidate = Number(typed.result?.id ?? 0);
+        if (Number.isSafeInteger(candidate) && candidate > 0) { id = candidate; break; }
+      } else if (typed.type === "skill.run" && Array.isArray(typed.result?.issues)) {
+        const candidate = Number(typed.result.issues.find((item) => Number.isSafeInteger(Number(item?.issue_id)) && Number(item?.issue_id) > 0)?.issue_id ?? 0);
+        if (Number.isSafeInteger(candidate) && candidate > 0) { id = candidate; break; }
+      }
+    }
+  }
   if (!Number.isSafeInteger(id) || id <= 0) return null;
   return db.sqlite.query<{ id: number; status: string; attempt_count: number }, [number]>(
     "select id, status, attempt_count from issues where id = ?").get(id) ?? null;
@@ -212,19 +224,41 @@ function proposalFollowUpLabel(db: RunnerDatabase, id: string): string {
       where lp.entity_type = 'pi_action_proposal' and lp.entity_id = ?
       order by case i.status when 'in_progress' then 0 when 'todo' then 1 when 'triage' then 2 else 3 end, i.updated_at desc, i.id desc
       limit 1
-    `).get(id);
-    if (issue) return `已建工单 #${issue.id}（${issue.status}）`;
+    `).get(id) ?? proposalIssue(db, id);
+    if (issue) {
+      const label = issue.status === "cancelled" ? "已取消" : issue.status === "done" ? "已完成" : issue.status;
+      return `已建工单 #${issue.id}（${label}）`;
+    }
   }
   return row.status;
 }
 
 export function isOpen(db: RunnerDatabase, decision: InboxDecisionRecord): boolean {
-  if (decision.proposal_id) {
-    const status = proposalStatus(db, decision.proposal_id);
-    return status !== "" && !TERMINAL_PROPOSAL_STATUSES.has(status);
-  }
+  if (decision.proposal_id) return isProposalOpen(db, decision.proposal_id);
   if (decision.attention_item_id > 0) return attentionStatus(db, decision.attention_item_id) === "new";
   return false;
+}
+
+/** 提案是否仍未完结：已批准但对应工单已取消/完成，或无工单且动作已全部执行完成时，不再作为未完成事项喂给分拣。 */
+function isProposalOpen(db: RunnerDatabase, id: string): boolean {
+  const row = db.sqlite.query<{ status: string; actions_json: string }, [string]>(
+    "select status, actions_json from pi_action_proposals where id=?"
+  ).get(id);
+  if (!row || row.status === "" || TERMINAL_PROPOSAL_STATUSES.has(row.status)) return false;
+  if (row.status !== "approved") return true;
+  const issue = proposalIssue(db, id);
+  if (issue) return !TERMINAL_ISSUE_STATUSES.has(issue.status);
+  let actions: unknown = [];
+  try { actions = JSON.parse(row.actions_json || "[]"); } catch { actions = []; }
+  if (Array.isArray(actions) && actions.length > 0
+    && actions.every((action) => action && typeof action === "object" && (action as { execution_status?: unknown }).execution_status === "completed")) {
+    return false;
+  }
+  const matter = db.sqlite.query<{ status: string }, [string]>(`
+    select m.status from matter_links l join matters m on m.id = l.matter_id
+    where l.entity_type = 'pi_action_proposal' and l.entity_id = ? limit 1
+  `).get(id);
+  return !(matter && (matter.status === "done" || matter.status === "dropped"));
 }
 
 export function proposalStatus(db: RunnerDatabase, id: string): string {

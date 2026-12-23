@@ -67,6 +67,51 @@ describe("syncMatterLinks", () => {
     expect(listMatters(db, { open: false })).toHaveLength(1);
   });
 
+  test("skill.run proposal links its created issue into the same matter instead of spawning a duplicate loose issue matter", async () => {
+    const db = await open();
+    project(db);
+    event(db, 9199, "海哥 我刚推送过去一个分支 mov-player-update 提交 2712044 麻烦上下 dev");
+    const pendingSkillAction = {
+      id: "action-1-skill-run",
+      type: "skill.run",
+      payload: {
+        skill_id: "release-traffic-landing-pages",
+        issues_preview: [{ id: "dev", project: "movo-website", title: "将 MOVO 官网 更新 2712044 部署到 Dev" }]
+      },
+      evidence_refs: ["external_event:9199"]
+    };
+    db.sqlite.run(
+      `insert into pi_action_proposals (id, summary, actions_json, evidence_refs_json, target_hints_json, status, origin, created_at, updated_at)
+       values ('inbox-triage-1851-1', '触发官网发布技能', ?, '["external_event:9199"]', '[]', 'proposed', 'inbox', ?, ?)`,
+      [JSON.stringify([pendingSkillAction]), ago(1), ago(1)]
+    );
+    // 先同步出提案对应的 Matter
+    syncMatterLinks(db, { now: NOW });
+    const matterId = matterForEntity(db, "pi_action_proposal", "inbox-triage-1851-1")!;
+    expect(matterId).toBeGreaterThan(0);
+    expect(readMatterView(db, matterId)?.project_id).toBe("movo-website");
+
+    // 批准并执行 skill.run，建出 issue #1310
+    issue(db, 1310, "in_progress", 0.5, "将 MOVO 官网 更新 2712044 部署到 Dev");
+    const completedSkillAction = {
+      ...pendingSkillAction,
+      execution_status: "completed",
+      result: {
+        skill_id: "release-traffic-landing-pages",
+        status: "succeeded",
+        issues: [{ id: "dev", project: "movo-website", title: "将 MOVO 官网 更新 2712044 部署到 Dev", issue_id: 1310, started: true }]
+      }
+    };
+    db.sqlite.run(
+      "update pi_action_proposals set status = 'approved', actions_json = ?, updated_at = ? where id = 'inbox-triage-1851-1'",
+      [JSON.stringify([completedSkillAction]), NOW.toISOString()]
+    );
+
+    syncMatterLinks(db, { now: NOW });
+    expect(matterForEntity(db, "issue", 1310)).toBe(matterId);
+    expect(listMatters(db, { open: false })).toHaveLength(1);
+  });
+
   test("statuses follow the source; loose issues and commitments get their own matters; old rows stay out", async () => {
     const db = await open();
     project(db);

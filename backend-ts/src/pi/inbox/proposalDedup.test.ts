@@ -9,7 +9,7 @@ import { createAttentionInboxItem, createIntakeRun, getAttentionInboxItem } from
 import { createContextBundle } from "../../db/repositories/contextBundles.ts";
 import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { deduplicateInboxProposals, deduplicateSameChatAttentionItems, topicSimilarity } from "./proposalDedup.ts";
-import { openItemParts } from "./triageContextParts.ts";
+import { followUpStatus, openItemParts } from "./triageContextParts.ts";
 import { createMatter, linkEntity } from "../matters/matterStore.ts";
 
 const tempDirs: string[] = [];
@@ -355,5 +355,112 @@ describe("proposalDedup", () => {
     expect(topicSimilarity("排查 MOVO iOS 回放画面频闪", "排查 iOS 回放链接不显示图片")).toBeGreaterThanOrEqual(0.22);
     expect(topicSimilarity("在 dev 做支付宝代扣申请截图页", "在 dev 加支付宝代扣申请截图页")).toBeGreaterThanOrEqual(0.7);
     expect(topicSimilarity("排查 MOVO iOS 回放画面频闪", "将官网三项改动发到正式环境")).toBeLessThan(0.15);
+  });
+
+  test("openItemParts excludes approved proposals whose created issue is cancelled or done", async () => {
+    const db = await createTestDb();
+    const chat = upsertInboxChat(db, { source: "dingtalk", chat_key: "cid-zyb", chat_type: "direct", label: "赵艺博" });
+    db.sqlite.run(
+      "insert into projects (id, name, cwd, provider, sort_order, created_at, updated_at) values ('movo-web', 'movo-web', '/tmp/w', 'codex', 1, ?, ?)",
+      ["2026-12-23T00:00:00Z", "2026-12-23T00:00:00Z"]
+    );
+    db.sqlite.run(
+      "insert into issues (id, project_id, title, status, created_at, updated_at) values (1311, 'movo-web', '联调 One Shot 第六至十一批 Dev', 'cancelled', ?, ?)",
+      ["2026-12-23T03:53:36Z", "2026-12-23T03:54:06Z"]
+    );
+    const e1 = insertEvent(db, chat.id, {
+      externalId: "zyb-1", actor: "赵艺博", senderKey: "zyb",
+      content: "可以试试了", occurredAt: "2026-12-23T03:52:00Z"
+    });
+    createActionProposal(db, {
+      id: "inbox-triage-1852-1",
+      origin: "inbox",
+      skill_run_id: "inbox_triage_run:1852",
+      source_item_ids: [`inbox_chat:${chat.id}`],
+      summary: "联调 One Shot 第六至十一批 Dev",
+      evidence_refs: [`external_event:${e1}`],
+      confidence: 0.8,
+      status: "approved",
+      actions: [{
+        id: "action-1-issue-create",
+        type: "issue.create",
+        execution_status: "completed",
+        result: { id: 1311 },
+        payload: { inbox_chat_id: chat.id, project_id: "movo-web", title: "联调 One Shot 第六至十一批 Dev" },
+        risk: "low",
+        requires_approval: true
+      }]
+    }, new Date("2026-12-23T03:53:36Z"));
+    const dec = createInboxDecision(db, {
+      triage_run_id: 1852, inbox_chat_id: chat.id, conclusion: "triage_issue",
+      reason: "赵艺博说 One Shot 第六至十一批已部署 Dev，可以开始联调", purpose: "",
+      event_ids: [e1], project_id: "movo-web", proposal_id: "inbox-triage-1852-1", attention_item_id: 0, memory_ids: []
+    }, new Date("2026-12-23T03:53:36Z"));
+
+    const parts = openItemParts(db, [dec], { chatId: chat.id, senderKeys: ["zyb"], now: new Date("2026-12-23T04:15:02Z") });
+    expect(parts.lines).toEqual([]);
+    expect(parts.refs).toEqual([]);
+    expect(followUpStatus(db, dec)).toBe("已建工单 #1311（已取消）");
+  });
+
+  test("suppresses duplicate triage_issue when same-chat similar issue was just cancelled by user", async () => {
+    const db = await createTestDb();
+    const chat = upsertInboxChat(db, { source: "dingtalk", chat_key: "cid-zyb-2", chat_type: "direct", label: "赵艺博" });
+    db.sqlite.run(
+      "insert into projects (id, name, cwd, provider, sort_order, created_at, updated_at) values ('movo-web', 'movo-web', '/tmp/w', 'codex', 1, ?, ?)",
+      ["2026-12-23T00:00:00Z", "2026-12-23T00:00:00Z"]
+    );
+    db.sqlite.run(
+      "insert into issues (id, project_id, title, status, created_at, updated_at) values (1311, 'movo-web', '联调 One Shot 第六至十一批 Dev', 'cancelled', ?, ?)",
+      ["2026-12-23T03:53:36Z", "2026-12-23T03:54:06Z"]
+    );
+    const e1 = insertEvent(db, chat.id, {
+      externalId: "zyb-old", actor: "赵艺博", senderKey: "zyb",
+      content: "可以试试了", occurredAt: "2026-12-23T03:52:00Z"
+    });
+    createActionProposal(db, {
+      id: "inbox-triage-1852-1",
+      origin: "inbox",
+      skill_run_id: "inbox_triage_run:1852",
+      source_item_ids: [`inbox_chat:${chat.id}`],
+      summary: "联调 One Shot 第六至十一批 Dev",
+      evidence_refs: [`external_event:${e1}`],
+      confidence: 0.8,
+      status: "approved",
+      actions: [{
+        id: "action-1-issue-create",
+        type: "issue.create",
+        execution_status: "completed",
+        result: { id: 1311 },
+        payload: { inbox_chat_id: chat.id, project_id: "movo-web", title: "联调 One Shot 第六至十一批 Dev" },
+        risk: "low",
+        requires_approval: true
+      }]
+    }, new Date("2026-12-23T03:53:36Z"));
+
+    const e2 = insertEvent(db, chat.id, {
+      externalId: "zyb-new", actor: "赵艺博", senderKey: "zyb",
+      content: "没了，等你反馈我再调整", occurredAt: "2026-12-23T04:12:14Z"
+    });
+    createIssueProposal(db, {
+      id: "inbox-triage-1860-1", chatId: chat.id, eventId: e2, projectId: "",
+      title: "联调 One Shot 第六至十一批", body: "赵艺博确认暂无其他接口",
+      createdAt: new Date("2026-12-23T04:15:08Z")
+    });
+
+    const res = deduplicateInboxProposals(db, {
+      chatId: chat.id,
+      eventIds: [e2],
+      matterId: null,
+      newConclusion: "triage_issue",
+      newProposalId: "inbox-triage-1860-1",
+      projectId: "",
+      title: "联调 One Shot 第六至十一批",
+      now: new Date("2026-12-23T04:15:08Z")
+    });
+
+    expect(res.suppressedNewProposal).toBe(true);
+    expect(getActionProposal(db, "inbox-triage-1860-1")?.status).toBe("rejected");
+    expect(getActionProposal(db, "inbox-triage-1860-1")?.decision_reason).toBe("suppressed_recently_dismissed");
   });
 });

@@ -21,7 +21,13 @@ const COMPLETION_REPLY = /^inbox-completion-reply:issue:(\d+)$/;
 const QUOTE_LIMIT = 2000;
 
 type ProposalRow = { id: string; status: string; summary: string; actions_json: string; evidence_refs_json: string; target_hints_json: string; created_at: string };
-type ProposalAction = { type?: string; execution_status?: string; result?: { id?: unknown } | null; evidence_refs?: unknown };
+type ProposalAction = {
+  type?: string;
+  execution_status?: string;
+  result?: { id?: unknown; issues?: Array<{ issue_id?: unknown; project?: unknown }> } | null;
+  payload?: { issues_preview?: Array<{ project?: unknown }> } | null;
+  evidence_refs?: unknown;
+};
 type IssueRow = { id: number; title: string; project_id: string; status: string; created_at: string };
 type EventRow = { id: number; source: string; content: string; sender_key: string; is_self: number };
 
@@ -58,8 +64,7 @@ function linkInboxProposals(db: RunnerDatabase, since: string, now: Date, summar
   for (const proposal of rows) {
     const actions = parseList<ProposalAction>(proposal.actions_json);
     const eventIds = externalEventIds([...parseList<string>(proposal.evidence_refs_json), ...actions.flatMap((action) => listOf(action.evidence_refs))]);
-    const issueIds = actions.filter((action) => action.type === "issue.create" && action.execution_status === "completed")
-      .map((action) => Number(action.result?.id)).filter((id) => Number.isSafeInteger(id) && id > 0);
+    const issueIds = createdIssueIds(actions);
     const replyOnly = issueIds.length === 0 && actions.some((action) => action.type?.startsWith("message.reply"));
     let matterId = eventIds.map((id) => matterForEntity(db, "external_event", id)).find((id) => id !== null)
       ?? issueIds.map((id) => matterForEntity(db, "issue", id)).find((id) => id !== null) ?? null;
@@ -67,7 +72,7 @@ function linkInboxProposals(db: RunnerDatabase, since: string, now: Date, summar
       if (["rejected", "handled"].includes(proposal.status)) continue;
       const matter = createMatter(db, {
         title: proposal.summary || `收件箱提案 ${proposal.id}`, originKind: "inbox_proposal", originRef: proposal.id,
-        projectId: projectHint(proposal.target_hints_json), status: proposalStatus(db, proposal.status, issueIds, replyOnly), now
+        projectId: projectHint(proposal.target_hints_json) || actionProjectHint(actions), status: proposalStatus(db, proposal.status, issueIds, replyOnly), now
       });
       matterId = matter.id;
       summary.created += 1;
@@ -90,10 +95,7 @@ function linkProposalIssues(db: RunnerDatabase, since: string, summary: MatterLi
   ).all(since);
   for (const row of rows) {
     const actions = parseList<ProposalAction>(row.actions_json);
-    const issueIds = actions
-      .filter((action) => action.type === "issue.create" && action.execution_status === "completed")
-      .map((action) => Number(action.result?.id))
-      .filter((id) => Number.isSafeInteger(id) && id > 0);
+    const issueIds = createdIssueIds(actions);
     for (const id of issueIds) link(db, summary, row.matter_id, "issue", id, "execution");
   }
 }
@@ -280,6 +282,39 @@ function issueStatus(status: string): MatterStatus {
 function externalEventIds(refs: unknown[]): number[] {
   const ids = refs.map((ref) => /^external_event:(\d+)$/.exec(String(ref))?.[1]).map(Number).filter((id) => Number.isSafeInteger(id) && id > 0);
   return [...new Set(ids)];
+}
+
+/** 提取提案执行后建出的全部工单 ID：同时兼容 issue.create 与 skill.run。 */
+function createdIssueIds(actions: ProposalAction[]): number[] {
+  const ids: number[] = [];
+  for (const action of actions) {
+    if (action.execution_status !== "completed") continue;
+    if (action.type === "issue.create") {
+      const id = Number(action.result?.id);
+      if (Number.isSafeInteger(id) && id > 0) ids.push(id);
+    } else if (action.type === "skill.run" && Array.isArray(action.result?.issues)) {
+      for (const item of action.result.issues) {
+        const id = Number(item?.issue_id);
+        if (Number.isSafeInteger(id) && id > 0) ids.push(id);
+      }
+    }
+  }
+  return [...new Set(ids)];
+}
+
+function actionProjectHint(actions: ProposalAction[]): string {
+  for (const action of actions) {
+    if (action.type !== "skill.run") continue;
+    const fromResult = Array.isArray(action.result?.issues)
+      ? action.result.issues.find((item) => typeof item?.project === "string" && item.project.trim() !== "")?.project
+      : undefined;
+    if (typeof fromResult === "string" && fromResult.trim()) return fromResult.trim();
+    const fromPreview = Array.isArray(action.payload?.issues_preview)
+      ? action.payload.issues_preview.find((item) => typeof item?.project === "string" && item.project.trim() !== "")?.project
+      : undefined;
+    if (typeof fromPreview === "string" && fromPreview.trim()) return fromPreview.trim();
+  }
+  return "";
 }
 
 function projectHint(json: string): string {

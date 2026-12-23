@@ -52,6 +52,7 @@ export type ProposalDedupResult = {
   supersededProposalIds: string[];
   mergedProposalIds: string[];
   supersededCrossChatTodoIds: number[];
+  suppressedNewProposal: boolean;
 };
 
 export function deduplicateInboxProposals(
@@ -70,7 +71,8 @@ export function deduplicateInboxProposals(
   const result: ProposalDedupResult = {
     supersededProposalIds: [],
     mergedProposalIds: [],
-    supersededCrossChatTodoIds: []
+    supersededCrossChatTodoIds: [],
+    suppressedNewProposal: false
   };
   if (!input.newProposalId) return result;
 
@@ -213,6 +215,66 @@ export function deduplicateInboxProposals(
         similarity: Number(sim.toFixed(3))
       }, now);
       result.supersededCrossChatTodoIds.push(todo.id);
+    }
+  }
+
+  // 4. 同会话近期（30 分钟内）刚被用户取消工单或点不用管/已自行处理的同类任务卡，不再重复弹出
+  if (input.newConclusion === "triage_issue" && newTitle && result.mergedProposalIds.length === 0) {
+    const dismissedSinceIso = new Date(now.getTime() - SAME_CHAT_CONTINUATION_MS).toISOString();
+    const recentClosed = db.sqlite.query<{
+      id: string; status: string; resolution: string; decision_reason: string; summary: string; actions_json: string; created_at: string;
+    }, [string, string]>(`
+      select id, status, resolution, decision_reason, summary, actions_json, created_at
+      from pi_action_proposals
+      where origin = 'inbox'
+        and id != ?
+        and status in ('approved', 'rejected')
+        and created_at >= ?
+      order by created_at desc
+      limit 30
+    `).all(input.newProposalId, dismissedSinceIso);
+
+    for (const old of recentClosed) {
+      let actions: Array<{ type?: string; payload?: Record<string, unknown>; result?: { id?: unknown } }> = [];
+      try { actions = JSON.parse(old.actions_json || "[]"); } catch { continue; }
+      if (!Array.isArray(actions) || actions.length !== 1) continue;
+      const oldAction = actions[0]!;
+      if (oldAction.type !== "issue.create") continue;
+      const oldChatId = Number(oldAction.payload?.inbox_chat_id ?? 0);
+      if (oldChatId !== input.chatId) continue;
+
+      let dismissedKind = "";
+      if (old.status === "approved") {
+        const issueId = Number(oldAction.result?.id ?? 0);
+        if (Number.isSafeInteger(issueId) && issueId > 0) {
+          const issueStatus = db.sqlite.query<{ status: string }, [number]>("select status from issues where id = ?").get(issueId)?.status ?? "";
+          if (issueStatus === "cancelled") dismissedKind = "cancelled_issue";
+        }
+      } else if (old.status === "rejected") {
+        const reason = old.decision_reason.trim();
+        if (old.resolution === "handled_by_user" || /^user_(?:ignore|handled)\b/.test(reason)) {
+          dismissedKind = "user_dismissed_proposal";
+        }
+      }
+      if (!dismissedKind) continue;
+
+      const oldProject = typeof oldAction.payload?.project_id === "string" ? oldAction.payload.project_id.trim() : "";
+      if (newProject && oldProject && newProject !== oldProject) continue;
+
+      const oldTitle = String(oldAction.payload?.title || old.summary || "").trim();
+      const sim = topicSimilarity(newTitle, oldTitle);
+      if (sim < 0.55) continue;
+
+      rejectActionProposal(db, input.newProposalId, DEDUP_ACTOR, "suppressed_recently_dismissed");
+      recordDedupAudit(db, `proposal:${input.newProposalId}`, "inbox.proposal_suppressed_recently_dismissed", {
+        old_proposal_id: old.id,
+        new_proposal_id: input.newProposalId,
+        chat_id: input.chatId,
+        dismissed_kind: dismissedKind,
+        similarity: Number(sim.toFixed(3))
+      }, now);
+      result.suppressedNewProposal = true;
+      break;
     }
   }
 
