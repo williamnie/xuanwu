@@ -15,12 +15,14 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { existsSync } from "node:fs";
 import { getPiSupervisor } from "../../db/repositories/pi.ts";
 import { cleanString } from "../../util/values.ts";
+import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { memoryDigestPrompt } from "../memory/memoryDigest.ts";
 import { neutralize } from "../inbox/triageContext.ts";
 import { structuredAssistantProviderError } from "../runtime/structuredAssistantOutput.ts";
 import type { PiGatePolicy } from "../actions/actionGate.ts";
 import { worldDigestEnabled } from "./brainSettings.ts";
 import { buildWorldDigest } from "./worldDigest.ts";
+import { ownerIdentityLine } from "./ownerIdentity.ts";
 import { BRAIN_BACKGROUND_SOURCE } from "../runtime/costRouting.ts";
 
 export { BRAIN_BACKGROUND_SOURCE };
@@ -47,7 +49,10 @@ export type BrainTurnInput = {
   /** 除对话常驻工具外，这一回合必须直接可用的工具；拿不到就报错，不带着残缺的工具往下跑。 */
   requiredTools?: readonly string[];
   session?: BrainTurnSession;
+  /** 每个工具跑完告诉调用方一声（事项会话据此知道哪些东西没打开）。 */
+  onToolEnd?: (finished: BrainFinishedTool) => void;
 };
+export type BrainFinishedTool = { name: string; args: unknown; details: unknown; text: string; isError: boolean };
 export type BrainTurnResult = { text: string };
 /** 跑一次后台回合。可在测试里替换。 */
 export type BrainTurn = (db: RunnerDatabase, input: BrainTurnInput) => Promise<BrainTurnResult>;
@@ -71,6 +76,7 @@ export const runBrainBackgroundTurn: BrainTurn = async (db, input) => {
     sessionFile: input.session?.file && existsSync(input.session.file) ? input.session.file : undefined,
     source: BRAIN_BACKGROUND_SOURCE
   });
+  const stopWatching = input.onToolEnd ? runtime.session.subscribe(finishedTools(input.onToolEnd)) : undefined;
   try {
     if (runtime.session.sessionFile) input.session?.onOpen(runtime.session.sessionFile);
     await promptWithTimeout(runtime.session, input.prompt, input.timeoutMs ?? BRAIN_TURN_TIMEOUT_MS, input.signal);
@@ -79,13 +85,34 @@ export const runBrainBackgroundTurn: BrainTurn = async (db, input) => {
     // 只取公开正文，不用 thinking 兜底（推理过程不能当成说给主人的话）。
     return { text: cleanString(runtime.session.getLastAssistantText()) };
   } finally {
+    stopWatching?.();
     runtime.dispose();
   }
 };
 
-/** 对话回合和后台回合共用的现状：现状摘要 + 记忆摘要（对话回合见 piConversationApi.runPiConversationPrompt）。 */
+/** 把会话里工具开始、结束两个事件拼成一条：开始时有参数，结束时有结果。 */
+function finishedTools(onToolEnd: (finished: BrainFinishedTool) => void): (event: AgentSessionEvent) => void {
+  const started = new Map<string, unknown>();
+  return (event) => {
+    if (event.type === "tool_execution_start") started.set(event.toolCallId, event.args);
+    if (event.type !== "tool_execution_end") return;
+    const result = event.result as { content?: Array<{ type: string; text?: string }>; details?: unknown } | undefined;
+    const args = started.get(event.toolCallId);
+    started.delete(event.toolCallId);
+    try {
+      onToolEnd({
+        name: event.toolName, args, details: result?.details, isError: event.isError,
+        text: (result?.content ?? []).map((block) => block.type === "text" ? block.text ?? "" : "").join("\n")
+      });
+    } catch (error) {
+      console.warn("[brain] watching tool results failed:", error instanceof Error ? error.message : error);
+    }
+  };
+}
+
+/** 对话回合和后台回合共用的现状：主人是谁 + 现状摘要 + 记忆摘要（对话回合见 piConversationApi.runPiConversationPrompt）。 */
 export function brainSharedContext(db: RunnerDatabase, now = new Date()): string {
-  return [worldDigestEnabled(db) ? buildWorldDigest(db, now) : "", memoryDigestPrompt(db, now)].filter(Boolean).join("\n");
+  return [ownerIdentityLine(db), worldDigestEnabled(db) ? buildWorldDigest(db, now) : "", memoryDigestPrompt(db, now)].filter(Boolean).join("\n");
 }
 
 /** 同一份授权范围，但玄武自己发起：一律 manual，动作出卡片等主人点，只读照常。 */

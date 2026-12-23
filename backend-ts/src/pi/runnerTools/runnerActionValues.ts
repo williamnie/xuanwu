@@ -1,3 +1,4 @@
+import { refHome, restoreExactRefs } from "../inbox/exactRefs.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getIssue, type Issue } from "../../db/repositories/issues.ts";
 import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
@@ -93,7 +94,7 @@ export function systemRestartContext(context: PiRunnerActionContext) {
 }
 
 export function resolveToolSession(db: RunnerDatabase, reference: string, source?: string) {
-  const key = cleanString(reference);
+  const key = restoreExactRefs(db, cleanString(reference));
   const managed = getAgentSessionByReference(db, key);
   if (managed) return { kind: "runner" as const, session: managed };
   const own = source === "runner_chat" && readOwnSessionSummary(db, key);
@@ -101,7 +102,9 @@ export function resolveToolSession(db: RunnerDatabase, reference: string, source
     const { session_key, agent, project_id, headline, summary, status, last_turn_at } = own;
     return { kind: "desktop" as const, session: { session_key, agent, project_id, headline, summary, status, last_turn_at } };
   }
-  throw new Error(bt("b.pi.runnerTools.runnerActionValues.3"));
+  // 同事产品里的会话编号也叫 session：说清楚在哪，别让模型以为是玄武丢了记录。
+  const host = refHome(db, key);
+  throw new Error(host ? bt("b.pi.runnerTools.runnerActionValues.elsewhere", { key, host }) : bt("b.pi.runnerTools.runnerActionValues.3"));
 }
 
 export function readSessionSummary(db: RunnerDatabase, session: AgentSession) {

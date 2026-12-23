@@ -6,6 +6,7 @@ import { registerAppVoiceRoutes } from "./appVoiceApi.ts";
 import { resolveVoiceProviderConfig, updateVoiceAutoSpeak } from "../settings/voiceSettingsApi.ts";
 import { registerPiMattersRoutes } from "../pi/piMattersApi.ts";
 import { registerPrecedentAskRoutes } from "../pi/precedentAskApi.ts";
+import { registerTodoOfferRoutes } from "../pi/todoOfferApi.ts";
 import { registerStandingRoutes } from "../pi/standingApi.ts";
 import { registerOwnSessionLinkRoutes } from "../pi/ownSessionLinkApi.ts";
 import { SessionContinuations } from "../../app/sessionContinuations.ts";
@@ -86,6 +87,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   runtime.continuations = continuations;
   registerOwnSessionLinkRoutes(router, runtime, continuations);
   registerPrecedentAskRoutes(router, runtime);
+  registerTodoOfferRoutes(router, runtime);
   registerStandingRoutes(router, runtime);
   startAppPush(active.database, updates);
   // 网页和中心分进程时，中心自己的地址只有接口、没有网页（webDir 为空），退回网页的默认地址。

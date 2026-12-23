@@ -1,3 +1,4 @@
+import { restoreExactRefsDeep } from "./exactRefs.ts";
 import { applyWithdrawals, type WithdrawNotice, type WithdrawTarget } from "./inboxWithdraw.ts";
 import { entrustMatter } from "../matters/entrustedMatter.ts";
 import { matchWaitingMatter } from "../matters/matterWaiting.ts";
@@ -314,6 +315,8 @@ export class TriageSegmentChangedError extends Error {
 /** 7.2 第 7–8 条与 7.3：单事务写入全部结论。 */
 export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput): TriageApplyResult {
   const now = input.now ?? new Date();
+  // 记忆、标题、草稿里的编号先按聊天原文改回来，后面都用改好的。
+  input = { ...input, plan: restoreExactRefsDeep(db, input.plan) };
   const chat = input.job.chat;
   const requiring = new Set(input.projectsRequiringConfirmation ?? []);
   const segmentSenders = [...new Set(input.context.segment.filter((item) => item.to_triage).map((item) => item.sender_key).filter(Boolean))];

@@ -19,21 +19,24 @@ import { getPiAction } from "../../db/repositories/pi.ts";
 import { openActions } from "../actions/actionReturns.ts";
 import { runBrainBackgroundTurn } from "../brain/brainTurn.ts";
 import { markCompletionReplyPredraftSeen, predraftedCompletionReply } from "../issues/completionReply.ts";
-import { MATTER_ENTRUSTED_EVENT, proposeEntrustedIssue } from "./entrustedMatter.ts";
+import { DISPATCH_PROPOSED_EVENT, MATTER_ENTRUSTED_EVENT, proposeEntrustedIssue } from "./entrustedMatter.ts";
 import { MATTER_ACTION_RESULT_EVENT, raiseMatterActionResults } from "./matterActionResults.ts";
 import { heldFingerprint } from "./matterHeldAcceptance.ts";
 import { ISSUE_FAILED_EVENT } from "./matterIssueEvents.ts";
 import { syncMatterLinks } from "./matterLinking.ts";
+import { lookupQuestion, noteMatterLookup } from "./matterLookups.ts";
 import { PROJECT_SIGNAL_EVENT } from "./matterProjectSignals.ts";
 import { heldPredrafts, MATTER_NUDGE, matterPrompt } from "./matterPrompt.ts";
 import { matterConversationId, matterSession, saveMatterSession } from "./matterSessionStore.ts";
-import { appendMatterEvent, pendingMatterEvents, readMatterView, resolveMatterId, settleMatterEvent, type MatterEvent } from "./matterStore.ts";
-import { deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
+import { appendMatterEvent, getMatter, pendingMatterEvents, readMatterView, resolveMatterId, settleMatterEvent, type MatterEvent } from "./matterStore.ts";
+import { askUser, deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
 import { MATTER_TAKE_ON_EVENT } from "./ownerMatterTools.ts";
 
 export const MATTER_SESSIONS_PARALLEL = 3;
 export const MATTER_TURN_TIMEOUT_MS = 900_000;
 export const MATTER_AWAITING_APPROVAL_EVENT = "awaiting_approval";
+/** 这一回合把活交给了执行者（或正等主人点头派出去）：没打开的东西由执行者接着查。 */
+const HANDED_ON_EVENT_KINDS = ["redispatched", "owner_dispatched", DISPATCH_PROPOSED_EVENT] as const;
 /** 验收通过时后台正在写给对方的回复（模型最长 30 秒，见 predraftCompletionReply）：等它写好再叫醒，结果和回复一次说完。 */
 const PREDRAFT_WAIT_MS = 40_000;
 
@@ -177,13 +180,23 @@ async function runMatterTurn(db: RunnerDatabase, item: ReadyMatter, now: Date, o
       if (settleMatterEvent(db, event.id, "fallback")) outcome.fallback += 1;
     }
   }
+  if (outcome.waiting === 0) askAboutFailedLookups(db, current, since);
   return outcome;
+}
+
+/** 别人给的东西没打开，这一回合又没跟主人说：程序替它问一次。结了案，或活已经派给别人去做的不问。 */
+function askAboutFailedLookups(db: RunnerDatabase, matterId: number, since: string): void {
+  if (["done", "dropped"].includes(getMatter(db, matterId)?.status ?? "done")) return;
+  if (decisionSince(db, matterId, since, HANDED_ON_EVENT_KINDS)) return;
+  const { question, refs } = lookupQuestion(db, matterId);
+  if (question) askUser(db, { matterId, question, askedRefs: refs, actor: "program", now: new Date() });
 }
 
 /** 线上的 decide：接着这件事的会话说。 */
 export const sayToMatterSession: MatterDecide = async (db, prompt, turn) => {
   await runBrainBackgroundTurn(db, {
     prompt, purpose: "matter", timeoutMs: MATTER_TURN_TIMEOUT_MS, requiredTools: MATTER_TOOL_NAMES, onIssueEnqueued: turn.onIssueEnqueued,
+    onToolEnd: (finished) => noteMatterLookup(db, turn.matterId, finished),
     session: {
       conversationId: turn.conversationId, file: matterSession(db, turn.matterId).session_file,
       onOpen: (file) => saveMatterSession(db, turn.matterId, { session_file: file })
@@ -213,11 +226,11 @@ function isPending(db: RunnerDatabase, eventId: number): boolean {
   return Boolean(db.sqlite.query("select 1 from matter_events where id = ? and decision_outcome = 'pending'").get(eventId));
 }
 
-function decisionSince(db: RunnerDatabase, matterId: number, since: string): boolean {
-  const marks = MATTER_DECISION_EVENT_KINDS.map(() => "?").join(",");
+function decisionSince(db: RunnerDatabase, matterId: number, since: string, kinds: readonly string[] = MATTER_DECISION_EVENT_KINDS): boolean {
+  const marks = kinds.map(() => "?").join(",");
   return Boolean(db.sqlite.query<unknown, Array<string | number>>(
     `select 1 from matter_events where matter_id = ? and created_at >= ? and kind in (${marks}) limit 1`
-  ).get(resolveMatterId(db, matterId), since, ...MATTER_DECISION_EVENT_KINDS));
+  ).get(resolveMatterId(db, matterId), since, ...kinds));
 }
 
 /** 保守兜底：结果直接推给主人的只有派出去的任务和主人批准过的动作，其余进简报、不结案；草稿保持过期，等下一次事实变化或主人自己处理。 */

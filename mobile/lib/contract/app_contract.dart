@@ -347,8 +347,11 @@ class AppCard {
   /// 玄武总结的候选技能（ADR-XW-0101）：不是等你办的事，留下 / 改一下 / 删除 / 稍后。
   bool get isSkillCandidate => subject.type == SubjectType.skillCandidate;
 
-  /// 拒绝时不收集分拣原因：agent 权限请求、建议卡与候选技能（「删除」就是不要）。
-  bool get rejectsWithoutReason => isAgentPermission || isSuggestion || isSkillCandidate;
+  /// 你在聊天里答应了要去做的事，问要不要记成待办（ADR-XW-0104 §7）：「不用」就是不记。
+  bool get isTodoOffer => id.startsWith('todo-offer:');
+
+  /// 拒绝时不收集分拣原因：agent 权限请求、建议卡、待办提议与候选技能（「删除」就是不要）。
+  bool get rejectsWithoutReason => isAgentPermission || isSuggestion || isTodoOffer || isSkillCandidate;
 
   /// 桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）；点开是只读会话页。
   bool get isAgentSession => subject.type == SubjectType.agentSession;

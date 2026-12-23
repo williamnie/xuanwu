@@ -36,6 +36,9 @@ export const BRAIN_PURPOSES = {
   stalled_check: "triage",
   // ADR-XW-0103 §7.6：放开自动的技能，动手前核对这次满不满足它的自动条件。
   skill_auto_check: "triage",
+  // ADR-XW-0104 §7：汇报发出前看是不是少问了主人一句；主人回话后看他是不是答应了要去做一件事。
+  matter_delivery_check: "chat",
+  owner_promise: "chat",
   // 会话标题一直用对话模型（Pi Supervisor 的模型），不是分拣模型。
   session_title: "chat"
 } as const satisfies Record<string, ModelPurpose>;

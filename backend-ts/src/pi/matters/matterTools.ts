@@ -14,6 +14,10 @@ import { getIssue, type Issue } from "../../db/repositories/issues.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { sendContactMessage } from "../contact/contactDelivery.ts";
+import { restoreExactRefs } from "../inbox/exactRefs.ts";
+import type { TriageModel } from "../inbox/triageRunner.ts";
+import { questionForDelivery } from "./matterDeliveryCheck.ts";
+import { lookupQuestion } from "./matterLookups.ts";
 import { updateMatterDraft, voidMatterDraft } from "./matterDrafts.ts";
 import { FACT_NOTICE_SENT_EVENT, sendFactNotice } from "./factNotice.ts";
 import { DISPATCH_PROPOSED_EVENT, draftMatterReply, needsOwnerGoAhead, REPLY_DRAFTED_EVENT } from "./entrustedMatter.ts";
@@ -32,13 +36,18 @@ export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "redispatched
 export const MATTER_TEXT_MAX = 1000;
 export type DeliveryMode = "push" | "brief" | "silent";
 
-export type MatterToolContext = { source?: string; now?: () => Date; onIssueEnqueued?: (projectId: string) => void };
+export type MatterToolContext = {
+  source?: string; now?: () => Date; onIssueEnqueued?: (projectId: string) => void;
+  /** 汇报发出前的小判断（matterDeliveryCheck.ts）；测试里替换。 */
+  checkModel?: TriageModel;
+};
 
 const matterId = Type.Integer({ minimum: 1, description: "Matter id from the turn input." });
 
 export function createMatterTools(db: RunnerDatabase, context: MatterToolContext = {}): ToolDefinition[] {
   const now = () => context.now?.() ?? new Date();
   const actor = context.source || "pi_main";
+  const exact = (text: string) => restoreExactRefs(db, text);
   return [
     tool("matter_view", "Read one matter in full: intents (requester's exact words), linked entities, recent events.",
       Type.Object({ matter_id: matterId }, { additionalProperties: false }),
@@ -51,7 +60,12 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
         text: Type.String({ maxLength: MATTER_TEXT_MAX, description: "What the owner reads: the result first, plain words. Empty for silent." }),
         owner_action: Type.Optional(Type.String({ maxLength: 300, description: "For push: the concrete thing the owner must do now (reply to someone, approve, decide, fix a blocker). Leave empty if nothing." }))
       }, { additionalProperties: false }),
-      (input) => deliverMatter(db, { matterId: input.matter_id, mode: input.mode, text: input.text, ownerAction: input.owner_action, actor, now: now() })),
+      async (input) => {
+        const delivery = { matterId: input.matter_id, mode: input.mode, text: exact(input.text), ownerAction: input.owner_action, actor };
+        if (input.mode !== "push") return deliverMatter(db, { ...delivery, now: now() });
+        const { question, askedRefs } = await questionForDelivery(db, input.matter_id, delivery.text, context.checkModel);
+        return deliverMatter(db, { ...delivery, question, askedRefs, now: now() });
+      }),
     tool("matter_close",
       "Close a matter as done. List every thing the requester asked for (their exact words and any owner amendment, not merely the issue text) with the evidence that it is done. If any item is not met, the matter is not closed: use matter_redispatch or matter_ask_user instead.",
       Type.Object({
@@ -74,7 +88,11 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
       (input) => redispatchMatter(db, { matterId: input.matter_id, instruction: input.instruction, actor, now: now(), onIssueEnqueued: context.onIssueEnqueued })),
     tool("matter_ask_user", "The owner must decide something before this matter can move. Sends the question now and marks the matter waiting for the owner.",
       Type.Object({ matter_id: matterId, question: Type.String({ minLength: 1, maxLength: MATTER_TEXT_MAX }) }, { additionalProperties: false }),
-      (input) => askUser(db, { matterId: input.matter_id, question: input.question, actor, now: now() })),
+      (input) => {
+        const asked = exact(input.question);
+        const { question, refs } = lookupQuestion(db, input.matter_id, asked);
+        return askUser(db, { matterId: input.matter_id, question: [asked, question].filter(Boolean).join("\n"), askedRefs: refs, actor, now: now() });
+      }),
     tool("matter_set_status", "Record where a matter stands when nothing needs saying: in_progress, waiting_others, or dropped (no longer relevant).",
       Type.Object({
         matter_id: matterId,
@@ -90,14 +108,14 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
       (input) => mergeAndRecord(db, { from: input.from, into: input.into, reason: input.reason, actor, now: now() })),
     tool("draft_reply", "Draft a reply to the colleague whose message started this matter (the original requester). It becomes a card; only the owner can send it.",
       Type.Object({ matter_id: matterId, text: Type.String({ minLength: 1, maxLength: 1200, description: "The reply in the owner's voice: the answer first, only facts you checked." }) }, { additionalProperties: false }),
-      (input) => draftMatterReply(db, { matterId: input.matter_id, text: input.text, actor, now: now() })),
+      (input) => draftMatterReply(db, { matterId: input.matter_id, text: exact(input.text), actor, now: now() })),
     tool("draft_update", "Rewrite a reply draft so it matches the current facts. The owner still sends it.",
       Type.Object({
         draft_id: Type.String({ minLength: 1 }),
         entity_type: Type.Optional(Type.Union([Type.Literal("pi_action_proposal"), Type.Literal("im_reply_draft")])),
         text: Type.String({ minLength: 1, maxLength: 2000 })
       }, { additionalProperties: false }),
-      (input) => updateMatterDraft(db, { draftId: input.draft_id, entityType: input.entity_type, text: input.text, actor, now: now() })),
+      (input) => updateMatterDraft(db, { draftId: input.draft_id, entityType: input.entity_type, text: exact(input.text), actor, now: now() })),
     tool("draft_send_fact",
       "Send a fresh one-to-one reply draft as the owner, without asking, ONLY when it is a pure factual notice (something was deployed, fixed, released, or a plain status/time/version fact). Never for questions, promises, apologies, refusals, opinions, small talk, or anything you are unsure about: those stay drafts for the owner. The program re-checks group chat, wording, sensitivity, quiet hours and the daily limit; if it holds the draft, leave it for the owner.",
       Type.Object({ draft_id: Type.String({ minLength: 1, description: "The pi_action_proposal id of the reply draft." }) }, { additionalProperties: false }),
@@ -112,7 +130,7 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
   ];
 }
 
-export type MatterDeliveryResult = { matter_id: number; mode: DeliveryMode; delivery: string; downgraded_from?: "push"; reason?: string };
+export type MatterDeliveryResult = { matter_id: number; mode: DeliveryMode; delivery: string; downgraded_from?: "push"; reason?: string; question_added?: string };
 
 function matterHasExecutionIssue(db: RunnerDatabase, matterId: number): boolean {
   return Boolean(db.sqlite.query<{ ok: number }, [number]>(
@@ -120,13 +138,20 @@ function matterHasExecutionIssue(db: RunnerDatabase, matterId: number): boolean 
   ).get(matterId));
 }
 
-export function deliverMatter(db: RunnerDatabase, input: { matterId: number; mode: DeliveryMode; text: string; ownerAction?: string; actor: string; now: Date }): MatterDeliveryResult {
+export function deliverMatter(db: RunnerDatabase, input: {
+  matterId: number; mode: DeliveryMode; text: string; ownerAction?: string; actor: string; now: Date;
+  /** 程序在末尾补问主人的一句，以及它问的是哪几样东西（以后不再问）。 */
+  question?: string; askedRefs?: string[];
+}): MatterDeliveryResult {
   const id = resolveMatterId(db, input.matterId);
   const matter = getMatter(db, id)!;
-  const text = input.text.trim();
+  const question = input.question?.trim() ?? "";
+  const text = [input.text.trim(), question].filter(Boolean).join("\n");
+  // 在向主人要东西，就是要他现在处理，不能降进简报。
+  const asksOwnerNow = question !== "" || (input.askedRefs ?? []).length > 0;
   // 大纲 §3：非执行类观察事项宁进简报不乱推；但主人自己交代的事、以及玄武已派出去执行的任务做完/失败后，必须允许直接推送汇报结果。
   const canPushWithoutAction = matter.origin_kind === "owner_chat" || matterHasExecutionIssue(db, id);
-  if (input.mode === "push" && input.actor !== "fallback" && !(input.ownerAction ?? "").trim() && !canPushWithoutAction) {
+  if (input.mode === "push" && input.actor !== "fallback" && !(input.ownerAction ?? "").trim() && !asksOwnerNow && !canPushWithoutAction) {
     const downgraded = deliverMatter(db, { ...input, mode: "brief" });
     return { ...downgraded, downgraded_from: "push", reason: "push needs owner_action (what the owner must do now); recorded for the brief instead" };
   }
@@ -139,8 +164,12 @@ export function deliverMatter(db: RunnerDatabase, input: { matterId: number; mod
       projectID: matter.project_id, payload: { matter_id: id, source: "pi_main" }, now: input.now
     }).status;
   }
-  appendMatterEvent(db, { matterId: id, kind: "delivered", dedupeKey: key, payload: { mode: input.mode, text, actor: input.actor, delivery }, now: input.now });
-  return { matter_id: id, mode: input.mode, delivery };
+  appendMatterEvent(db, { matterId: id, kind: "delivered", dedupeKey: key, payload: { mode: input.mode, text, actor: input.actor, delivery, ...askedPayload(input.askedRefs) }, now: input.now });
+  return { matter_id: id, mode: input.mode, delivery, ...(question ? { question_added: question } : {}) };
+}
+
+function askedPayload(refs: string[] = []): { asked_refs?: string[] } {
+  return refs.length > 0 ? { asked_refs: refs } : {};
 }
 
 type CloseRequirement = { asked: string; evidence: string; met: boolean };
@@ -254,7 +283,7 @@ function clipRunes(text: string, maxRunes: number): string {
   return runes.length > maxRunes ? `${runes.slice(0, maxRunes - 1).join("")}…` : runes.join("");
 }
 
-function askUser(db: RunnerDatabase, input: { matterId: number; question: string; actor: string; now: Date }) {
+export function askUser(db: RunnerDatabase, input: { matterId: number; question: string; askedRefs?: string[]; actor: string; now: Date }) {
   const matter = setMatterStatus(db, input.matterId, "waiting_user", input.now);
   const question = input.question.trim();
   const delivery = sendContactMessage(db, {
@@ -263,7 +292,7 @@ function askUser(db: RunnerDatabase, input: { matterId: number; question: string
   }).status;
   appendMatterEvent(db, {
     matterId: matter.id, kind: "asked_user", dedupeKey: `asked_user:${matter.id}:${input.now.toISOString()}`,
-    payload: { question, actor: input.actor, delivery }, now: input.now
+    payload: { question, actor: input.actor, delivery, ...askedPayload(input.askedRefs) }, now: input.now
   });
   return { matter_id: matter.id, status: matter.status, delivery };
 }

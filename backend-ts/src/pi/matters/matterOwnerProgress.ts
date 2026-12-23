@@ -45,6 +45,6 @@ export function recordMatterOwnerReply(db: RunnerDatabase, proposalId: string, c
   if (matterId === null || !text || !Number.isFinite(time.getTime())) return;
   appendMatterEvent(db, {
     matterId, kind: "owner_replied", dedupeKey: `owner_replied:${proposalId}:${repliedAt}`,
-    payload: { text, entity_type: "pi_action_proposal", entity_id: proposalId }, now: time
+    payload: { text, sent: true, entity_type: "pi_action_proposal", entity_id: proposalId }, now: time
   });
 }

@@ -21,6 +21,7 @@ const CARDS = {
     choices: [{ id: 'do', label: '部署到 Dev' }, { id: 'reply', label: '只确认收到' }, { id: 'ask', label: '问问对方' }, { id: 'skip', label: '不用管' }],
   },
   own_session_done: { kind: 'own_session_done', attention_item_id: 14, title: '演示会话：部署到 Dev', session: 'codex · 部署到 Dev', summary: '你已经部署好了。\n这个任务我关掉吧？', chat: null },
+  todo_offer: { kind: 'todo_offer', attention_item_id: 16, title: '跟小周定下页面', quote: '今天得跟小周把页面定下来', summary: '你在「演示会话」里说了要做这件事，要不要记成待办？', chat: CHAT },
 };
 
 const render = inbox => renderToStaticMarkup(<InboxItemCard inbox={inbox} />);
@@ -81,7 +82,7 @@ test('suggestion shows accept / decline', () => {
 test('inbox API exposes only supported card operations', () => {
   expect(Object.keys(inboxItemsApi).sort()).toEqual([
     'approve', 'closeAsEdited', 'completeTodo', 'digest', 'discard', 'dismissTodo', 'listTodos',
-    'markHandled', 'reject', 'reopenTodo', 'respondOwnSessionDone', 'respondOwnSessionLink', 'respondPrecedentAsk', 'respondRule', 'respondSuggestion', 'sendReply', 'undoClosed',
+    'markHandled', 'reject', 'reopenTodo', 'respondOwnSessionDone', 'respondOwnSessionLink', 'respondPrecedentAsk', 'respondRule', 'respondSuggestion', 'respondTodoOffer', 'sendReply', 'undoClosed',
   ]);
 });
 
@@ -103,6 +104,21 @@ test('own session cards say what was found, which session, and offer the choices
   expect(link).not.toContain('已经做完了');
   const done = render(CARDS.own_session_done);
   for (const text of ['ALREADY DONE', '这个任务我关掉吧？', '关掉', '留着']) expect(done).toContain(text);
+});
+
+test('a to-do offer quotes what you said and saves it only when you say yes', async () => {
+  const { inboxActionSuccess, inboxCardActions } = await import('./inboxItemsModel.js');
+  const html = render(CARDS.todo_offer);
+  for (const text of ['SAVE AS TO-DO · demo-im · 演示会话', '跟小周定下页面', '今天得跟小周把页面定下来', '要不要记成待办？', '记下来', '不用']) expect(html).toContain(text);
+  expect(inboxCardActions(CARDS.todo_offer).map(action => action.id)).toEqual(['save_todo', 'skip']);
+  expect(inboxActionSuccess('todo_offer', 'save_todo')).toBe('已记成待办');
+  expect(inboxActionSuccess('todo_offer', 'skip')).toBe('好的，不记了');
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => { calls.push([String(url), JSON.parse(init.body)]); return new Response('{}', { headers: { 'content-type': 'application/json' } }); };
+  try { await inboxItemsApi.respondTodoOffer(16, true); } finally { globalThis.fetch = original; }
+  expect(calls[0][0]).toEndWith('/api/pi/inbox/todo-offers/16/respond');
+  expect(calls[0][1]).toEqual({ accept: true });
 });
 
 test('own session link: later is a one-click button like the others', async () => {

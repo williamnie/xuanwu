@@ -512,7 +512,7 @@ class ThreadController extends ChangeNotifier {
           'handled' => tr('m.state.thread_state.26', {'shortTitle': card.shortTitle}),
           'ignore' => tr('m.state.thread_state.27', {'v': card.isReply ? tr('m.state.thread_state.54') : tr('m.state.thread_state.55'), 'shortTitle': card.shortTitle}),
           'todo' => tr('m.state.thread_state.28', {'shortTitle': card.shortTitle}),
-          _ when card.isSuggestion => tr('m.state.thread_state.29', {'shortTitle': card.shortTitle}),
+          _ when card.isSuggestion || card.isTodoOffer => tr('m.state.thread_state.29', {'shortTitle': card.shortTitle}),
           _ => tr('m.state.thread_state.30', {'shortTitle': card.shortTitle}),
         },
         Decision.snooze => tr('m.state.thread_state.31', {'shortTitle': card.shortTitle}),

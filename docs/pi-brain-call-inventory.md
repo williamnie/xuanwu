@@ -67,6 +67,8 @@
 | 27 | `pi/memory/projectNotePick.ts`（`pickProjectNotes`） | `createBrainModel(db, "project_note_pick")`（分拣模型档） | 任务开工前一次，项目有须知才调用，45 秒超时不拦任务 | 无 | **是**（须知和任务正文） | 任务事件 `issue.project_notes_picked.v1` | 调用账本 |
 | 28 | `skills/business/skillAutoCheck.ts`（`skillMayRunUnasked`） | `createBrainModel(db, "skill_auto_check")`（分拣模型档） | 放开自动的技能每次动手前一次，清单写了 `auto_when` 才调用；核对不了就留卡 | 无 | **是**（会话消息放进 `<xuanwu-source>`） | 只决定自动还是留卡（ADR-XW-0103 §7.6） | 账本 `skill_auto_held` |
 | 29 | `pi/backstop/stalledCheck.ts`（`confirmStalledWork`） | `createBrainModel(db, "stalled_check")`（分拣模型档） | 每天早报前最多一次，有停了一天以上的事才调用；核对不了就不提 | 无 | **是**（会话总结和任务标题放进 `<xuanwu-source>`） | 早报「做到一半停下的」（ADR-XW-0103 §6.2） | 调用账本 |
+| 30 | `pi/matters/matterDeliveryCheck.ts`（`questionForDelivery`） | `createBrainModel(db, "matter_delivery_check")`（对话模型档） | 事项会话每次用 `matter_deliver` 推送前一次，已经在问主人的不调用；30 秒超时，失败照原文发 | 无 | **是**（事项里的消息放进 `<xuanwu-source>`） | 只在汇报末尾补一句问话（ADR-XW-0104 §7） | 调用账本 |
+| 31 | `pi/matters/ownerPromises.ts`（`offerOwnerTodos`） | `createBrainModel(db, "owner_promise")`（对话模型档） | 主人自己回了话、作废了草稿后一分钟，每条回复一次；12 小时以前的不看 | 无 | **是**（聊天前后文放进 `<xuanwu-source>`） | 「记成待办？」卡，主人点了才建待办（ADR-XW-0104 §7） | 审计 `matter.owner_promise_checked` |
 
 合计：在用的 7 个 Pi 会话 + 15 个直接调用点（第 8–15、17–21、23–24 行；16、22 未启用）。用 `completeSimple(` 的源文件只有两个：`pi/inbox/triageModel.ts:52`、`pi/runtime/sessionTitleGenerator.ts:51`。
 

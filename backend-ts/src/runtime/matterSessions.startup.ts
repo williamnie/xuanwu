@@ -9,6 +9,7 @@ import { INBOX_CHAT_UPDATED_EVENT } from "../http/pi/piInboxApi.ts";
 import { continueChatsWithActionResults } from "../http/pi/piConversationActionResults.ts";
 import { MATTER_DRAFT_SEND_BLOCKED_EVENT } from "../pi/matters/matterDrafts.ts";
 import { runMatterSessions, type MatterDecide, type MatterRunResult } from "../pi/matters/matterSession.ts";
+import { offerOwnerTodos } from "../pi/matters/ownerPromises.ts";
 import { startProjectLoop } from "../runner/projectLoopManager.ts";
 import { errorMessage } from "../util/values.ts";
 
@@ -37,6 +38,9 @@ export function startMatterSessionRuntime(db: RunnerDatabase, bus: EventBus, opt
     void runMatterSessions(db, { decide: options.decide, runtime })
       .then((result) => options.onSettled?.(result))
       .catch((error) => { if (!stopped) console.warn("[matters] running matter sessions failed:", errorMessage(error)); });
+    void offerOwnerTodos(db)
+      .then((offered) => { if (offered > 0) for (const type of ["app.feed_changed", "attention.rule_updated"] as const) bus.publish({ type }); })
+      .catch((error) => { if (!stopped) console.warn("[matters] offering todos failed:", errorMessage(error)); });
     void continueChatsWithActionResults(chat)
       .catch((error) => { if (!stopped) console.warn("[action-results] returning results to chats failed:", errorMessage(error)); });
   };

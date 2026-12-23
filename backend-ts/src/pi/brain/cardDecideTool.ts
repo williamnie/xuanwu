@@ -27,7 +27,7 @@ export type CardDecideToolContext = {
 const cardDecideParams = () => Type.Object({
   card_id: Type.String({
     minLength: 1,
-    description: "待定卡片的 id（如 own-session-link:12、proposal:xxx、own-session-done:5、precedent-ask:3，见上下文里的卡片 id 或 feed_read）"
+    description: "待定卡片的 id（如 own-session-link:12、proposal:xxx、own-session-done:5、precedent-ask:3、todo-offer:7，见上下文里的卡片 id 或 feed_read）"
   }),
   decision: Type.Union([
     Type.Literal("approve"),

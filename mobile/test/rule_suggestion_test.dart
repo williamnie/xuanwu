@@ -50,6 +50,15 @@ void main() {
     expect(card.rejectsWithoutReason, isTrue);
     expect(card.needsYou, isTrue);
   });
+  test('a to-do offer is declined without asking for a reason', () {
+    AppCard card(String id) => AppCard.fromJson({
+      ...ruleJson(),
+      'id': id,
+      'subject_ref': {'type': 'inbox_decision', 'id': id},
+    });
+    expect(card('todo-offer:7').rejectsWithoutReason, isTrue);
+    expect(card('todo:7').rejectsWithoutReason, isFalse);
+  });
   for (final brightness in Brightness.values) {
     testWidgets('rule original, evidence and buttons at 320px $brightness', (tester) async {
       final repo = RuleRepo();

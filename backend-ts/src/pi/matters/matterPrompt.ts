@@ -33,6 +33,11 @@ function matterSection(db: RunnerDatabase, view: MatterView, events: MatterEvent
   }
   if (view.intents.length === 0) lines.push("intent: (no recorded words; judge from the linked facts and be conservative)");
   for (const link of view.links) lines.push(`- ${link.role} ${link.entity_type}:${link.entity_id}${link.stale_at ? " [STALE draft]" : ""}${linkFacts(db, link.entity_type, link.entity_id)}`);
+  const replies = view.events.filter((event) => event.kind === "owner_replied").slice(-3);
+  if (replies.length > 0) {
+    lines.push("the owner already replied in the chat themselves (read back from the chat, so these were really sent; do not ask whether they were, and do not say there is no proof):");
+    for (const reply of replies) lines.push(formatUntrustedContent({ at: reply.created_at, text: reply.payload.text }, "external_message"));
+  }
   lines.push("changes since last decision:");
   for (const event of events) lines.push(formatUntrustedContent({ event: event.id, kind: event.kind, at: event.created_at, ...event.payload, ...eventFacts(db, event) }, "tool_output"));
   return lines.join("\n");

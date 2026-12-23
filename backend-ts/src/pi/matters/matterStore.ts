@@ -3,6 +3,7 @@
  * 叶子模块：只依赖数据库。归并规则（D2）、主 Pi 运行时（D3）建在它上面。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
+import { restoreExactRefs } from "../inbox/exactRefs.ts";
 
 export const MATTER_STATUSES = ["open", "in_progress", "waiting_user", "waiting_others", "done", "dropped"] as const;
 export type MatterStatus = typeof MATTER_STATUSES[number];
@@ -37,7 +38,7 @@ const nowIso = (now?: Date) => (now ?? new Date()).toISOString();
 export function createMatter(db: RunnerDatabase, input: {
   title: string; originKind: string; originRef?: string; projectId?: string; status?: MatterStatus; now?: Date;
 }): Matter {
-  const title = input.title.trim();
+  const title = restoreExactRefs(db, input.title.trim());
   if (!title) throw new MatterError("matter title is required");
   const at = nowIso(input.now);
   const row = db.sqlite.query<{ id: number }, [string, string, string, string, string, string, string]>(

@@ -33,6 +33,7 @@ const KIND_VIEWS = {
   own_session_link: { label: 'YOUR SESSION', tone: 'warning' },
   own_session_done: { label: 'ALREADY DONE', tone: 'warning' },
   precedent_ask: { label: 'SAME AS USUAL', tone: 'warning' },
+  todo_offer: { label: 'SAVE AS TO-DO', tone: 'warning' },
 };
 
 /** 每种卡片的操作。全部为 secondary（spec 5.8.1 的 2026-10-15 补充）；锁定为问的动作不给"以后同类自动"。 */
@@ -71,6 +72,9 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
       return (inbox.choices || []).map(choice => ({ id: choice.id, label: choice.label }));
     case 'own_session_done':
       return [{ id: 'close', label: tx('s.command-center.inboxItemsModel.22') }, { id: 'keep', label: tx('s.command-center.inboxItemsModel.23') }];
+    // ADR-XW-0104 §7：点了才真的建待办。
+    case 'todo_offer':
+      return [{ id: 'save_todo', label: tx('s.command-center.inboxItemsModel.todoSave') }, { id: 'skip', label: tx('s.command-center.inboxItemsModel.todoSkip') }];
     case 'rule_suggestion':
       return [{ id: 'accept', label: tx('s.command-center.inboxItemsModel.24') }, { id: 'decline', label: tx('s.command-center.inboxItemsModel.25') }];
     case 'autonomy_suggestion':
@@ -155,6 +159,7 @@ function inboxDetail(inbox) {
     case 'precedent_ask':
     case 'own_session_link':
     case 'own_session_done':
+    case 'todo_offer':
       return String(inbox.summary || '').replace(/\s*\n\s*/g, ' ');
     default:
       return inbox?.reason || '';
@@ -193,6 +198,7 @@ export function inboxActionSuccess(kind, action, result = null) {
     if (action === 'skip') return tx('s.command-center.inboxItemsModel.precedentSkip');
     return tx(action === 'reply' || action === 'ask' ? 's.command-center.inboxItemsModel.precedentDraft' : 's.command-center.inboxItemsModel.precedentStarted');
   }
+  if (kind === 'todo_offer') return tx(action === 'save_todo' ? 's.command-center.inboxItemsModel.todoSaved' : 's.command-center.inboxItemsModel.todoSkipped');
   if (kind === 'own_session_done') return action === 'close' ? tx('s.command-center.inboxItemsModel.53') : tx('s.command-center.inboxItemsModel.54');
   return ({
     send: tx('s.command-center.inboxItemsModel.55'),

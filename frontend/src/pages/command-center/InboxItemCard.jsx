@@ -11,7 +11,7 @@ import { tx } from '../../i18n/tx.js';
 
 const ACTION_ICONS = {
   send: Send, edit: Pencil, discard: Trash2,
-  approve: Check, edit_issue: Pencil, handled: CheckCheck, reject: X, accept: ShieldCheck, decline: X,
+  save_todo: ListTodo, approve: Check, edit_issue: Pencil, handled: CheckCheck, reject: X, accept: ShieldCheck, decline: X,
   continue: CornerDownRight, switch_session: ArrowLeftRight, new_issue: ListPlus, done: CheckCheck, later: ListTodo, not_related: X, close: Check, keep: X,
   do: Check, do2: Check, always: ShieldCheck, original: ListPlus, reply: Reply, ask: MessageCircleQuestion, skip: X,
 };
@@ -200,6 +200,7 @@ function submit(inbox, action, { text, rejectCode, rejectNote }) {
   if (inbox.kind === 'own_session_link') return inboxItemsApi.respondOwnSessionLink(inbox.attention_item_id, action);
   if (inbox.kind === 'precedent_ask') return inboxItemsApi.respondPrecedentAsk(inbox.attention_item_id, action);
   if (inbox.kind === 'own_session_done') return inboxItemsApi.respondOwnSessionDone(inbox.attention_item_id, action === 'close');
+  if (inbox.kind === 'todo_offer') return inboxItemsApi.respondTodoOffer(inbox.attention_item_id, action === 'save_todo');
   switch (action) {
     case 'send': return inboxItemsApi.sendReply(inbox.proposal_id, text.trim());
     case 'discard': return inboxItemsApi.discard(inbox.proposal_id);

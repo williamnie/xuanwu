@@ -64,6 +64,8 @@ test("the matter tools reach the model, the turn stops at the approval, and the 
       fauxToolCall("matter_deliver", { matter_id: id, mode: "push", text: "文件夹建好了。" }),
       fauxToolCall("matter_close", { matter_id: id, summary: "已建好", evidence_refs: [`action:${action.id}`], requirements: [{ asked: "建文件夹", evidence: "命令执行成功", met: true }] })
     ], { stopReason: "toolUse" })),
+    // 汇报发出前的小判断用同一个模型（matterDeliveryCheck.ts）。
+    () => fauxAssistantMessage('{"kind":"none","question":""}'),
     reply(() => fauxAssistantMessage("办完了"))
   ]);
   expect(await runMatterSessions(db)).toMatchObject({ status: "ran", decided: 2, fallback: 0, waiting: 0 });
