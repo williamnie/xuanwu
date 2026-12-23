@@ -3,6 +3,7 @@ import { recordOwnerMemoryTurn } from "../../pi/memory/memoryExtractSources.ts";
 import { objectBody as parseObjectBody } from "./piReportsApi.ts";
 import { writeResponse, pathPart } from "./piApi.ts";
 import { syncAppNoticesIntoSession } from "../../app/appNoticeSessionSync.ts";
+import { absorbActionResults, sendActionResults } from "./piConversationActionResults.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 import { type PiConversationContext, type PiConversationTurnResult, type PiConversationTurn, piConversationListResponse, piConversationCreateResponse, piConversationResponse, persistPiSessionIndex, requireConversationAgent, PI_SESSION_PROVIDER, preparePiConversationTurn, piConversationTurnResult, touchPiConversation, piTurnEventBase } from "./piConversationApi.ts";
 import { resetPiConversationSession } from "./piConversationReset.ts";
@@ -73,7 +74,7 @@ export async function sendPiConversationMessage(
   context: PiConversationContext,
   id: string,
   body: Record<string, unknown>,
-  trusted: { channelContext?: string; channelContextProjection?: ImConversationPromptProjection; continuationContext?: string; targetIssueId?: number } = {},
+  trusted: { actionResults?: boolean; channelContext?: string; channelContextProjection?: ImConversationPromptProjection; continuationContext?: string; targetIssueId?: number } = {},
   onEvent?: (event: PiTurnSessionEvent) => void
 ): Promise<PiConversationTurnResult> {
   const turn = await preparePiConversationTurn(context, id, body, trusted);
@@ -98,6 +99,7 @@ export async function executePiConversationTurn(
           redactSensitiveText(error instanceof Error ? error.message : String(error)));
       }
     }
+    if (!turn.actionResults) await absorbActionResults(context.database, conversation.id, runtime.session);
     unsubscribe = runtime.session.subscribe((event) => {
       if (!contextPresented && event.type === "agent_start" && turn.contextReservation) {
         try {
@@ -115,7 +117,8 @@ export async function executePiConversationTurn(
     });
     // 新的一天第一次说话：先把之前的对话压成摘要（pi/runtime/dailyCompaction.ts）。
     await compactIfNewDay(runtime.session);
-    await runtime.session.prompt(piConversationPromptWithFiles(context.database, prompt), {
+    if (turn.actionResults) await sendActionResults(runtime.session, prompt, true);
+    else await runtime.session.prompt(piConversationPromptWithFiles(context.database, prompt), {
       expandPromptTemplates: false,
       images: piConversationPromptImages(context.database, prompt),
       preflightResult: (success) => {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../db/database.ts";
 import { getIssue } from "../db/repositories/issues.ts";
 import { buildIssueCompletionCard } from "../domain/acceptance/completionCard.ts";
-import { runMainPiOnce } from "../pi/matters/mainPi.ts";
+import { runMatterSessions } from "../pi/matters/matterSession.ts";
 import { addMatterIntent, createMatter, linkEntity, readMatterView } from "../pi/matters/matterStore.ts";
 import { createMatterTools } from "../pi/matters/matterTools.ts";
 import { applyPiAcceptanceDecision, settlePredraftsForTest } from "./piAcceptanceApplication.ts";
@@ -40,7 +40,7 @@ describe("验收只取证，结论交大脑", () => {
     const accepted = readMatterView(db, matter.id)!.events.find((event) => event.kind === "issue_accepted")!;
     expect(accepted.payload).toMatchObject({ awaiting_your_call: true, result_summary: "三个分支都已收到。" });
     let prompt = "";
-    await runMainPiOnce(db, { immediate: true, decide: async (_db, input) => {
+    await runMatterSessions(db, { immediate: true, decide: async (_db, input) => {
       prompt = input;
       await call(db, "matter_deliver", { matter_id: matter.id, mode: "brief", text: "三个分支都收到了。" });
     } });
@@ -55,7 +55,7 @@ describe("验收只取证，结论交大脑", () => {
     const provider = new ContinuingProvider();
     const before = db.sqlite.query<{ n: number }, []>("select count(*) n from issues").get()!.n;
     const instruction = "只核对了收到，还要合并到 app-dev 并部署 Dev。";
-    await runMainPiOnce(db, { immediate: true, runtime: { providers: { codex: provider } }, decide: async () => {
+    await runMatterSessions(db, { immediate: true, runtime: { providers: { codex: provider } }, decide: async () => {
       await call(db, "matter_redispatch", { matter_id: matter.id, instruction });
     } });
     expect(db.sqlite.query<{ n: number }, []>("select count(*) n from issues").get()!.n).toBe(before);
@@ -70,7 +70,7 @@ describe("验收只取证，结论交大脑", () => {
   test("大脑回合失败：兜底采纳验收结论，issue 完成，事项不结案", async () => {
     const db = await fixture();
     const { issue, matter } = await heldIssue(db);
-    await runMainPiOnce(db, { immediate: true, decide: async () => { throw new Error("model down"); } });
+    await runMatterSessions(db, { immediate: true, decide: async () => { throw new Error("model down"); } });
     expect(getIssue(db, issue.id)!.status).toBe("done");
     expect(readMatterView(db, matter.id)!.status).not.toBe("done");
   });
@@ -79,7 +79,7 @@ describe("验收只取证，结论交大脑", () => {
     const db = await fixture();
     const { issue, after } = await heldIssue(db, false);
     expect(after.status).toBe("in_progress");
-    await runMainPiOnce(db, { immediate: true, decide: async () => undefined });
+    await runMatterSessions(db, { immediate: true, decide: async () => undefined });
     expect(getIssue(db, issue.id)!.status).toBe("done");
   });
 
@@ -127,7 +127,7 @@ describe("验收只取证，结论交大脑", () => {
     expect(predraftedCompletionReply(db1, issue1.id, fp1)).toBeTruthy();
     expect(replyCardShown(db1, draftId1)).toBe(false);
     let promptSeen = "";
-    const run1 = await runMainPiOnce(db1, {
+    const run1 = await runMatterSessions(db1, {
       immediate: true,
       decide: async (_db, prompt) => {
         promptSeen = prompt;
@@ -140,13 +140,13 @@ describe("验收只取证，结论交大脑", () => {
     expect(getActionProposal(db1, draftId1)!.actions[0]!.payload.draft).toBe(predraftedCompletionReply(db1, issue1.id, fp1));
     expect(replyCardShown(db1, draftId1)).toBe(true);
     expect(draftCreated(db1, latestMatter(db1))).toMatchObject({ needs_decision: false });
-    expect((await runMainPiOnce(db1, { immediate: true, decide: async () => undefined })).reason).toBe("idle");
+    expect((await runMatterSessions(db1, { immediate: true, decide: async () => undefined })).reason).toBe("idle");
 
     // 场景 2：大脑打回重做 → 从没建过回复卡，旧结果写的正文不会被新一轮复用（按验收卡指纹取）。
     const db2 = await fixture();
     const { issue: issue2 } = await setupDirectIssue(db2, "部署到 Dev：待重做");
     const draftId2 = completionReplyProposalId(issue2.id);
-    await runMainPiOnce(db2, {
+    await runMatterSessions(db2, {
       immediate: true,
       runtime: { providers: { codex: new ContinuingProvider() } },
       decide: async () => { await call(db2, "matter_redispatch", { matter_id: latestMatter(db2), instruction: "请再补测移动端视频切换" }); }
@@ -158,7 +158,7 @@ describe("验收只取证，结论交大脑", () => {
     // 场景 3：大脑回合失败、兜底放行 → 大脑没看过这份回复，建卡后仍写待决的 draft_created，让它去问主人要不要发。
     const db3 = await fixture();
     const { issue: issue3 } = await setupDirectIssue(db3, "部署到 Dev：大脑回合失败");
-    const run3 = await runMainPiOnce(db3, { immediate: true, decide: async () => { throw new Error("model unavailable"); } });
+    const run3 = await runMatterSessions(db3, { immediate: true, decide: async () => { throw new Error("model unavailable"); } });
     expect(run3.status).toBe("failed");
     expect(getIssue(db3, issue3.id)!.status).toBe("done");
     expect(getActionProposal(db3, completionReplyProposalId(issue3.id))?.status).toBe("proposed");

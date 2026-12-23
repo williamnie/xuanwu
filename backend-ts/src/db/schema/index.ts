@@ -1,3 +1,4 @@
+import { matterSessionsMigration } from "./158_matter_sessions.ts";
 import { matterWaitingPersonMigration } from "./154_matter_waiting_person.ts";
 import { appDeviceClientMigration } from "./155_app_device_client.ts";
 import { piModelUsageMigration } from "./156_pi_model_usage.ts";
@@ -318,4 +319,5 @@ export const migrations = [
   appDeviceClientMigration,
   piModelUsageMigration,
   continuationApprovalsMigration,
+  matterSessionsMigration,
 ];

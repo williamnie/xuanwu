@@ -30,7 +30,6 @@ import { runDigestFlushSchedulerOnce } from "../pi/notifications/digestFlushSche
 import { runAgentMemoryImportOnce } from "../pi/memory/agentMemoryImportScheduler.ts";
 import { runOwnSessionSummariesOnce } from "../pi/ownSessions/ownSessionSummaries.ts";
 import { syncMatterLinks } from "../pi/matters/matterLinking.ts";
-import { runMainPiOnce } from "../pi/matters/mainPi.ts";
 import { feedProjectSignals } from "../pi/matters/matterProjectSignals.ts";
 import { refreshMemoryDigestIfDue } from "../pi/memory/memoryDigest.ts";
 import { runIssueDispatchReviewOnce } from "./issueDispatchReviewCoordinator.ts";
@@ -415,9 +414,7 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
     try { return feedProjectSignals(input.database, optionalDate(input.watchdogNow)); }
     catch (error) { return { status: "failed" as const, reason: String(error) }; }
   });
-  // v0.4.0 T4：有待决的 Matter 事件就叫醒主 Pi（单飞、10 秒合并）。出错不影响后续阶段。
-  await timedSchedulePhase(timing, "main_pi", () => runMainPiOnce(input.database, { now: optionalDate(input.watchdogNow), runtime: { bus: input.bus, providers: input.providers } })
-    .catch((error) => ({ status: "failed" as const, reason: String(error) })));
+  // 有待决事件的 Matter 由 runtime/matterSessions.startup.ts 叫醒，不在这个周期里等模型。
   // v0.4.0 M2.5：到点的定时技能，后台单飞执行。
   await timedSchedulePhase(timing, "skill_schedule", async () => {
     try { return startDueSkillSchedules(input.database, optionalDate(input.watchdogNow)); }

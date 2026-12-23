@@ -6,7 +6,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi.ts";
 import type { Project } from "../../db/repositories/projects.ts";
 import { createPiProjectTools, PI_ALLOWED_TOOLS, PI_READ_ONLY_TOOLS } from "../../http/pi/piProjectTools.ts";
-import { RUNNER_BUILTIN_PROVIDER_ID } from "./builtinToolRegistry.ts";
+import { describeBuiltinTools, RUNNER_BUILTIN_PROVIDER_ID } from "./builtinToolRegistry.ts";
 import { createReadOnlyRuntimeTools } from "./readOnlyRuntimeTools.ts";
 import { loadAssistantToolRegistrySnapshot } from "./toolRegistrySnapshot.ts";
 import type { PiChatToolMode, PiRuntimePromptProfile } from "../runtime/runtimePromptProfile.ts";
@@ -62,6 +62,8 @@ type PiRuntimeToolSelection = {
   chatToolMode?: PiChatToolMode;
   promptProfile: PiRuntimePromptProfile;
   memoryReflection?: ReflectionLease;
+  /** 这次会话必须直接可用的工具，不管属不属于常驻名单；造不出来就报错。 */
+  requiredTools?: readonly string[];
 };
 
 const READ_ONLY_TOOL_NAMES = new Set<string>(PI_READ_ONLY_TOOLS);
@@ -133,11 +135,11 @@ function registryToolKit(
   context: ToolContext,
   selection: PiRuntimeToolSelection
 ): PiRuntimeToolKit {
-  const snapshot = loadAssistantToolRegistrySnapshot(db);
+  const customTools = [...createPiProjectTools(db, project, context), ...createChatWebSearchTools(db, selection, project?.id)];
+  const snapshot = loadAssistantToolRegistrySnapshot(db, { builtinTools: describeBuiltinTools(customTools) });
   const provider = snapshot.providers.find((item) => item.id === RUNNER_BUILTIN_PROVIDER_ID);
   if (!provider || provider.status === "disabled") throw new Error("builtin tool provider is unavailable");
   const registryTools = snapshot.tools.filter((tool) => tool.provider_id === RUNNER_BUILTIN_PROVIDER_ID);
-  const customTools = [...createPiProjectTools(db, project, context), ...createChatWebSearchTools(db, selection, project?.id)];
   const readOnlyTools = createReadOnlyRuntimeTools({
     context,
     db,
@@ -182,7 +184,9 @@ function registryToolKit(
     ...availableTools,
     ...allCustomTools.map((tool) => tool.name)
   ]);
-  const selectedNames = selectedToolNames(selection, availableNames, snapshot.tools);
+  const missing = (selection.requiredTools ?? []).filter((name) => !availableNames.has(name));
+  if (missing.length > 0) throw new Error(`required tools are not available in this session: ${missing.join(", ")}`);
+  const selectedNames = new Set([...selectedToolNames(selection, availableNames, snapshot.tools), ...(selection.requiredTools ?? [])]);
   const filteredCustomTools = allCustomTools.filter((tool) => executable.names.has(tool.name) && selectedNames.has(tool.name));
   const tools = [...new Set([
     ...availableTools.filter((name) => selectedNames.has(name)),

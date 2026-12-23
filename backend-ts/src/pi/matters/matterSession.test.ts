@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
-import { MAIN_PI_DEBOUNCE_MS, runMainPiOnce, type MainPiDecide } from "./mainPi.ts";
+import { MATTER_DEBOUNCE_MS, runMatterSessions, type MatterDecide } from "./matterSession.ts";
 import { addMatterIntent, appendMatterEvent, createMatter, linkEntity, readMatterView } from "./matterStore.ts";
 import { createMatterTools } from "./matterTools.ts";
 
@@ -26,32 +26,32 @@ describe("main pi turn", () => {
     const db = await open();
     const now = new Date();
     setup(db, now);
-    expect((await runMainPiOnce(db, { now, decide: async () => undefined })).reason).toBe("debounce");
-    expect((await runMainPiOnce(db, { now, immediate: true, decide: async () => undefined })).status).toBe("ran");
-    expect((await runMainPiOnce(db, { now, immediate: true })).reason).toBe("idle");
+    expect((await runMatterSessions(db, { now, decide: async () => undefined })).reason).toBe("debounce");
+    expect((await runMatterSessions(db, { now, immediate: true, decide: async () => undefined })).status).toBe("ran");
+    expect((await runMatterSessions(db, { now, immediate: true })).reason).toBe("idle");
   });
 
   test("a tool decision settles the event; the prompt carries the requester's words and the stale draft", async () => {
     const db = await open();
-    const at = new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000);
+    const at = new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000);
     const matter = setup(db, at);
     let seen = "";
-    const decide: MainPiDecide = async (_db, prompt) => {
+    const decide: MatterDecide = async (_db, prompt) => {
       seen = prompt;
       await call(db, "matter_set_status", { matter_id: matter.id, status: "in_progress", reason: "只核对了收到，还没合并部署" });
       await call(db, "draft_void", { draft_id: "draft-1", reason: "事实已变" }).catch(() => undefined);
     };
-    expect(await runMainPiOnce(db, { decide })).toMatchObject({ status: "ran", decided: 1, fallback: 0 });
+    expect(await runMatterSessions(db, { decide })).toMatchObject({ status: "ran", decided: 1, fallback: 0 });
     expect(seen).toContain(WORDS);
     expect(seen).toContain("[STALE draft]");
     expect(readMatterView(db, matter.id)!.events.find((event) => event.kind === "issue_accepted")!.decision_outcome).toBe("decided");
   });
 
   test("no decision or a failed turn falls back to pushing execution issue results without closing", async () => {
-    for (const decide of [async () => undefined, async () => { throw new Error("model down"); }] as MainPiDecide[]) {
+    for (const decide of [async () => undefined, async () => { throw new Error("model down"); }] as MatterDecide[]) {
       const db = await open();
-      const matter = setup(db, new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000));
-      const result = await runMainPiOnce(db, { decide });
+      const matter = setup(db, new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000));
+      const result = await runMatterSessions(db, { decide });
       expect(result).toMatchObject({ decided: 0, fallback: 1 });
       const view = readMatterView(db, matter.id)!;
       expect(view.status).toBe("open");
@@ -63,8 +63,8 @@ describe("main pi turn", () => {
 
   test("close needs evidence and marks the matter done", async () => {
     const db = await open();
-    const matter = setup(db, new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000));
-    await runMainPiOnce(db, {
+    const matter = setup(db, new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000));
+    await runMatterSessions(db, {
       decide: async () => {
         await call(db, "matter_close", { matter_id: matter.id, summary: "三个提交已合入 app-dev 并部署 Dev", evidence_refs: ["issue:1217"], requirements: [{ asked: "合到 app-dev", evidence: "issue:1217 合并记录", met: true }, { asked: "部署 dev", evidence: "Dev 部署成功", met: true }] });
         await call(db, "matter_deliver", { matter_id: matter.id, mode: "brief", text: "孟浩的三个分支已合并部署到 Dev。" });
@@ -78,7 +78,7 @@ describe("main pi turn", () => {
     const { insertIssue, insertProject } = await import("../../testing/harness.ts");
     const { createAgentProfile } = await import("../../db/repositories/agentProfiles.ts");
     const { getIssue } = await import("../../db/repositories/issues.ts");
-    const at = new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 120_000);
+    const at = new Date(Date.now() - MATTER_DEBOUNCE_MS - 120_000);
     insertProject(db, "movo-mobile");
     createAgentProfile(db, { id: "prof-codex-1", name: "Codex 执行者", provider: "codex", model: "gpt-5" });
     const origIssueId = insertIssue(db, {
@@ -100,7 +100,7 @@ describe("main pi turn", () => {
 
     // 第 1 轮：主 Pi 发现未满足「合并并部署 Dev」，调用 matter_redispatch 补派一次
     let redispatchedIssueId = 0;
-    const firstTurn = await runMainPiOnce(db, {
+    const firstTurn = await runMatterSessions(db, {
       decide: async (_db, prompt) => {
         expect(prompt).toContain("管事");
         expect(prompt).toContain(WORDS);
@@ -132,11 +132,11 @@ describe("main pi turn", () => {
     db.sqlite.run("update issues set status = 'done' where id = ?", [redispatchedIssueId]);
     appendMatterEvent(db, {
       matterId: matter.id, kind: "issue_accepted", dedupeKey: "1216:run2:accepted", needsDecision: true,
-      now: new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 30_000),
+      now: new Date(Date.now() - MATTER_DEBOUNCE_MS - 30_000),
       payload: { issue_id: redispatchedIssueId, result_summary: "已合并到 app-dev，但 Dev 部署权限不足未能部署。" }
     });
     let limitError = "";
-    const secondTurn = await runMainPiOnce(db, {
+    const secondTurn = await runMatterSessions(db, {
       decide: async () => {
         try {
           await call(db, "matter_redispatch", { matter_id: matter.id, instruction: "再试一次部署" });
@@ -165,7 +165,7 @@ describe("main pi turn", () => {
   test("#1301/#1302 场景：原执行任务仍在 triage/todo/in_progress 且未进入等大脑验收结论时，拒绝 matter_redispatch 且不消耗补派额度", async () => {
     const db = await open();
     const { insertIssue, insertProject } = await import("../../testing/harness.ts");
-    const at = new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000);
+    const at = new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000);
     insertProject(db, "movo-web");
     for (const status of ["triage", "todo", "in_progress"] as const) {
       const issueId = insertIssue(db, { project_id: "movo-web", title: `按新版设计推进（${status}）`, status });
@@ -181,7 +181,7 @@ describe("main pi turn", () => {
 
   test("宁不结案不乱判、宁进简报不乱推：有一条没做到就拒绝结案；推送不说主人要做什么就进简报", async () => {
     const db = await open();
-    const matter = setup(db, new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000));
+    const matter = setup(db, new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000));
     await expect(call(db, "matter_close", { matter_id: matter.id, summary: "收到了", evidence_refs: ["issue:1216"], requirements: [
       { asked: "确认三个分支收到", evidence: "远端都有", met: true }, { asked: "合到 app-dev 部署 dev", evidence: "", met: false }
     ] })).rejects.toThrow("合到 app-dev 部署 dev");
@@ -199,7 +199,7 @@ describe("main pi turn", () => {
   test("草稿在防抖窗口内已被主人批准发送后，自动结掉 draft_created 不再触发后台回合；后续事件提示按执行结果标注是否已发送", async () => {
     const db = await open();
     const { createActionProposal, approveActionProposal } = await import("../../db/repositories/pi/actionProposals.ts");
-    const at = new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000);
+    const at = new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000);
     const matter = createMatter(db, { title: "部署到 Dev：7598c85", originKind: "inbox_proposal", now: at });
     const draftId = "inbox-completion-reply:issue:1306";
     createActionProposal(db, {
@@ -220,16 +220,16 @@ describe("main pi turn", () => {
     approveActionProposal(db, draftId, "user:mobile");
     expect(readMatterView(db, matter.id)!.events.find((event) => event.kind === "draft_created")!.decision_outcome).toBe("decided");
     let called = false;
-    const idleResult = await runMainPiOnce(db, { decide: async () => { called = true; } });
+    const idleResult = await runMatterSessions(db, { decide: async () => { called = true; } });
     expect(idleResult).toMatchObject({ status: "skipped", reason: "idle" });
     expect(called).toBe(false);
 
-    // 兜底：即便存在历史未结的 draft_created（草稿已 approved），runMainPiOnce 也会自动结掉并跳过
+    // 兜底：即便存在历史未结的 draft_created（草稿已 approved），runMatterSessions 也会自动结掉并跳过
     appendMatterEvent(db, {
       matterId: matter.id, kind: "draft_created", dedupeKey: `draft_created:${draftId}:legacy`, needsDecision: true, now: at,
       payload: { draft_id: draftId }
     });
-    const legacyResult = await runMainPiOnce(db, { decide: async () => { called = true; } });
+    const legacyResult = await runMatterSessions(db, { decide: async () => { called = true; } });
     expect(legacyResult).toMatchObject({ status: "skipped", reason: "idle" });
     expect(called).toBe(false);
     expect(readMatterView(db, matter.id)!.events.find((event) => event.dedupe_key === `draft_created:${draftId}:legacy`)!.decision_outcome).toBe("decided");
@@ -242,7 +242,7 @@ describe("main pi turn", () => {
       updateActionProposalActions(db, draftId, proposal.actions.map((action) => ({ ...action, ...execution })));
       appendMatterEvent(db, { matterId: matter.id, kind: "new_message", dedupeKey, needsDecision: true, now: at, payload: { text: "收到，辛苦了" } });
       let promptSeen = "";
-      await runMainPiOnce(db, {
+      await runMatterSessions(db, {
         decide: async (_db, prompt) => {
           promptSeen = prompt;
           await call(db, "matter_deliver", { matter_id: matter.id, mode: "silent", text: "无需处理" });

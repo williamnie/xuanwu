@@ -12,7 +12,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { createIssueRun } from "../../db/repositories/issueRuns.ts";
-import { runMainPiOnce, type MainPiDecide } from "../matters/mainPi.ts";
+import { runMatterSessions, type MatterDecide } from "../matters/matterSession.ts";
 import { addMatterIntent, appendMatterEvent, createMatter, linkEntity, readMatterView } from "../matters/matterStore.ts";
 
 export type BrainReplayCase = {
@@ -60,11 +60,11 @@ export function seedReplayCase(db: RunnerDatabase, item: BrainReplayCase, cwd: s
 }
 
 /** 跑一次后台回合，读出大脑对这件事做了什么。 */
-export async function replayDecision(db: RunnerDatabase, matterId: number, decide?: MainPiDecide): Promise<BrainDecision> {
+export async function replayDecision(db: RunnerDatabase, matterId: number, decide?: MatterDecide): Promise<BrainDecision> {
   const started = performance.now();
   let error = "";
   try {
-    const result = await runMainPiOnce(db, { immediate: true, ...(decide ? { decide } : {}) });
+    const result = await runMatterSessions(db, { immediate: true, ...(decide ? { decide } : {}) });
     if (result.status === "failed") error = result.reason;
   } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
   const view = readMatterView(db, matterId)!;

@@ -20,6 +20,9 @@ import { recordBrainEvent } from "./brainLedger.ts";
 import { PI_BRAIN_WRITE_TOOL_NAMES } from "./brainToolNames.ts";
 import { attachOwnerDispatch, type OwnerTurnContext } from "../matters/ownerMatterTools.ts";
 import { ERRAND_BRIEF, ensureErrandsProject } from "../matters/errandsProject.ts";
+import { needsOwnerGoAhead, proposeEntrustedIssue } from "../matters/entrustedMatter.ts";
+import { matterIdOfConversation } from "../matters/matterSessionStore.ts";
+import { resolveMatterId } from "../matters/matterStore.ts";
 import { bt } from "../../i18n/text.ts";
 
 export { PI_BRAIN_WRITE_TOOL_NAMES };
@@ -45,7 +48,7 @@ const reviseParams = () => (Type.Object({
   change_summary: Type.Optional(Type.String({ minLength: 1, maxLength: 1000, description: bt("b.pi.brain.dispatchPlanTool.9") }))
 }, { additionalProperties: false }));
 
-export type DispatchContext = OwnerTurnContext & { onIssueEnqueued?: (projectID: string) => void };
+export type DispatchContext = OwnerTurnContext & { conversationID?: string; onIssueEnqueued?: (projectID: string) => void };
 
 export function createPiDispatchPlanTools(db: RunnerDatabase, context: DispatchContext = {}): ToolDefinition[] {
   if (isTriageSource(context.source)) return [];
@@ -72,6 +75,15 @@ function tool<T extends TSchema>(name: string, label: string, description: strin
 }
 
 function startDispatch(db: RunnerDatabase, plan: MobilePlan & { matter_id?: number }, context: DispatchContext) {
+  // 在某件事自己的会话里派活，就是给这件事派的。
+  const own = matterIdOfConversation(context.conversationID);
+  if (own !== null) plan = { ...plan, matter_id: resolveMatterId(db, own) };
+  if (plan.matter_id && needsOwnerGoAhead(db, plan.matter_id)) {
+    const card = proposeEntrustedIssue(db, { matterId: plan.matter_id, title: plan.title, projectId: cleanProjectId(plan.project_id),
+      body: bt("b.pi.brain.dispatchPlanTool.12", { body: plan.body, acceptance: plan.acceptance }), now: new Date() });
+    return { ok: true, started: false, waiting_for_owner: true, proposal_id: card.proposal_id,
+      message: "A colleague asked for this, so the owner has to approve the task card first. Nothing has started; you will be woken when the result is in." };
+  }
   // v0.4.0 M2.2：不填项目就是个人事务，派到内置的事务工作区。
   if (!cleanProjectId(plan.project_id)) plan = { ...plan, project_id: ensureErrandsProject(db).id, body: `${ERRAND_BRIEF}\n\n${plan.body}` };
   const { project, profile } = validateAppPlan({ database: db }, plan);

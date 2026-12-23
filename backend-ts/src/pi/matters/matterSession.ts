@@ -1,0 +1,225 @@
+/**
+ * ADR-XW-0104：一件事一段会话。
+ *
+ * 每件 Matter 有自己的一段 Pi 会话，从头用到尾：新消息、验收结果、主人的补充、批准后的执行结果，都是这段会话里的下一条消息，
+ * 模型记得自己前面查过什么、做到哪一步。各件事互不排队，同时最多跑 MATTER_SESSIONS_PARALLEL 件；同一件事同一时刻只跑一个回合。
+ *
+ * 一个回合的收尾只有三种：
+ * - 做了决定（写了 MATTER_DECISION_EVENT_KINDS 里的事件）：看过的待决事件结掉；
+ * - 在等主人批准：回合结束，待决事件留着不结，动作有结果时（matterActionResults.ts）再叫醒；
+ * - 什么也没做：在同一段会话里提醒一次，还是没有就按保守默认收尾，告诉主人，不会悄悄没了下文。
+ */
+import type { RunnerDatabase } from "../../db/database.ts";
+import type { EventBus } from "../../events/bus.ts";
+import { bt } from "../../i18n/text.ts";
+import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
+import { errorMessage } from "../../util/values.ts";
+import { getPiAction } from "../../db/repositories/pi.ts";
+import { openActions } from "../actions/actionReturns.ts";
+import { runBrainBackgroundTurn } from "../brain/brainTurn.ts";
+import { markCompletionReplyPredraftSeen } from "../issues/completionReply.ts";
+import { MATTER_ENTRUSTED_EVENT, proposeEntrustedIssue } from "./entrustedMatter.ts";
+import { MATTER_ACTION_RESULT_EVENT, raiseMatterActionResults } from "./matterActionResults.ts";
+import { ISSUE_FAILED_EVENT } from "./matterIssueEvents.ts";
+import { PROJECT_SIGNAL_EVENT } from "./matterProjectSignals.ts";
+import { heldPredrafts, MATTER_NUDGE, matterPrompt } from "./matterPrompt.ts";
+import { matterConversationId, matterSession, saveMatterSession } from "./matterSessionStore.ts";
+import { appendMatterEvent, pendingMatterEvents, readMatterView, resolveMatterId, settleMatterEvent, type MatterEvent } from "./matterStore.ts";
+import { deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
+import { MATTER_AMENDED_EVENT, MATTER_TAKE_ON_EVENT } from "./ownerMatterTools.ts";
+
+/** 旁人的消息、验收结果这类事件先攒一会儿，连着来的并进同一条消息；主人自己的话和批准结果不等。 */
+export const MATTER_DEBOUNCE_MS = 180_000;
+export const MATTER_SESSIONS_PARALLEL = 3;
+export const MATTER_TURN_TIMEOUT_MS = 900_000;
+export const MATTER_AWAITING_APPROVAL_EVENT = "awaiting_approval";
+const IMMEDIATE_KINDS = new Set<string>([MATTER_TAKE_ON_EVENT, MATTER_AMENDED_EVENT, MATTER_ENTRUSTED_EVENT, MATTER_ACTION_RESULT_EVENT, "draft_send_blocked"]);
+
+export type MatterTurn = { matterId: number; conversationId: string; onIssueEnqueued?: (projectId: string) => void };
+/** 往这件事的会话里说一句，让模型办到它停下来。可在测试里替换。 */
+export type MatterDecide = (db: RunnerDatabase, prompt: string, turn: MatterTurn) => Promise<void>;
+/** 执行环境：派出去的活要马上开工、让原执行者接着改（runner/brainAcceptance.ts）时要用。 */
+export type MatterRuntime = {
+  bus?: Pick<EventBus, "publish">; providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>; onIssueEnqueued?: (projectId: string) => void;
+};
+export type MatterRunOptions = {
+  now?: Date;
+  /** true：所有事都不等合并窗口；给事项 id 时只有这些不等。 */
+  immediate?: boolean | readonly number[];
+  decide?: MatterDecide;
+  runtime?: MatterRuntime;
+};
+export type MatterRunResult = {
+  status: "skipped" | "ran" | "failed"; reason: string; decided: number; fallback: number;
+  /** 停下来等主人批准的事项数。 */
+  waiting: number;
+  /** 回合后按大脑结论落到 issue 上的结果（有才带）。 */
+  acceptance?: { accepted: number[]; reworked: number[]; failed: Array<{ issue_id: number; error: string }> };
+};
+type TurnOutcome = { decided: number; fallback: number; waiting: number; failure: string };
+type ReadyMatter = { matterId: number; events: MatterEvent[]; fresh: MatterEvent[] };
+
+const runningByDb = new WeakMap<RunnerDatabase, Set<number>>();
+let applyingVerdicts: Promise<unknown> = Promise.resolve();
+
+/** 叫醒所有该办的事，等它们各自停下来。可以并发调用：正在跑的事不会重复开回合。 */
+export async function runMatterSessions(db: RunnerDatabase, options: MatterRunOptions = {}): Promise<MatterRunResult> {
+  const now = options.now ?? new Date();
+  raiseMatterActionResults(db, now);
+  const running = runningByDb.get(db) ?? new Set<number>();
+  runningByDb.set(db, running);
+  const { ready, reason } = readyMatters(db, now, options.immediate ?? false);
+  const starting = ready.filter((item) => !running.has(item.matterId)).slice(0, Math.max(0, MATTER_SESSIONS_PARALLEL - running.size));
+  for (const { matterId } of starting) running.add(matterId);
+  const outcomes = await Promise.all(starting.map(async (item) => {
+    try { return await runMatterTurn(db, item, now, options); }
+    finally { running.delete(item.matterId); }
+  }));
+  const failures = outcomes.map((item) => item.failure).filter(Boolean);
+  const result: MatterRunResult = {
+    status: starting.length === 0 ? "skipped" : failures.length > 0 ? "failed" : "ran",
+    reason: starting.length > 0 ? failures.join("; ") : ready.length > 0 ? "busy" : reason,
+    decided: sum(outcomes, "decided"), fallback: sum(outcomes, "fallback"), waiting: sum(outcomes, "waiting")
+  };
+  const acceptance = await applyVerdicts(db, options.runtime);
+  if (acceptance) result.acceptance = acceptance;
+  return result;
+}
+
+function sum(outcomes: TurnOutcome[], key: "decided" | "fallback" | "waiting"): number {
+  return outcomes.reduce((total, item) => total + item[key], 0);
+}
+
+/** 大脑对「验收通过、等结论」的 issue 下了结论（或兜底）后，把结论落到 issue 上。几件事可能同时停下，排队执行。 */
+async function applyVerdicts(db: RunnerDatabase, runtime: MatterRuntime | undefined): Promise<MatterRunResult["acceptance"]> {
+  const run = applyingVerdicts.then(async () => {
+    const { applyBrainAcceptanceVerdicts } = await import("../../runner/brainAcceptance.ts");
+    return applyBrainAcceptanceVerdicts({ database: db, bus: runtime?.bus, providers: runtime?.providers });
+  });
+  applyingVerdicts = run.catch(() => undefined);
+  try {
+    const applied = await run;
+    for (const failure of applied.failed) console.warn(JSON.stringify({ event: "brain_acceptance_apply_failed", ...failure }));
+    return applied.accepted.length + applied.reworked.length + applied.failed.length > 0 ? applied : undefined;
+  } catch (error) {
+    console.warn("[matters] applying brain acceptance verdicts failed:", errorMessage(error));
+    return undefined;
+  }
+}
+
+function readyMatters(db: RunnerDatabase, now: Date, immediate: boolean | readonly number[]): { ready: ReadyMatter[]; reason: "idle" | "debounce" } {
+  const groups = new Map<number, MatterEvent[]>();
+  for (const event of dropSettledDraftCreatedEvents(db, pendingMatterEvents(db, 500), now)) {
+    groups.set(event.matter_id, [...(groups.get(event.matter_id) ?? []), event]);
+  }
+  const waiting: ReadyMatter[] = [];
+  for (const [matterId, events] of groups) {
+    // 看过还没结的，说明会话在等主人批准；动作都有了下落却没有新事件时（比如动作记录被清掉），重新拿出来办，不会卡死。
+    const seen = openActions(db, matterConversationId(matterId)).length > 0 ? matterSession(db, matterId).seen_event_id : 0;
+    const fresh = events.filter((event) => event.id > seen);
+    if (fresh.length > 0) waiting.push({ matterId, events, fresh });
+  }
+  const wake = (matterId: number) => typeof immediate === "boolean" ? immediate : immediate.includes(matterId);
+  const ready = waiting.filter(({ matterId, fresh }) => wake(matterId) || fresh.some((event) => IMMEDIATE_KINDS.has(event.kind))
+    || now.getTime() - Date.parse(fresh[0]!.created_at) >= MATTER_DEBOUNCE_MS);
+  return { ready, reason: waiting.length > 0 ? "debounce" : "idle" };
+}
+
+async function runMatterTurn(db: RunnerDatabase, item: ReadyMatter, now: Date, options: MatterRunOptions): Promise<TurnOutcome> {
+  const { matterId, events, fresh } = item;
+  const view = readMatterView(db, matterId)!;
+  const predrafts = heldPredrafts(db, view);
+  const turn: MatterTurn = { matterId, conversationId: matterConversationId(matterId), onIssueEnqueued: options.runtime?.onIssueEnqueued };
+  const since = new Date(now.getTime() - 1).toISOString();
+  const session = matterSession(db, matterId);
+  const decide = options.decide ?? sayToMatterSession;
+  const settled = () => decisionSince(db, matterId, since) || openActions(db, turn.conversationId, since).length > 0;
+  saveMatterSession(db, matterId, { seen_event_id: events.at(-1)!.id }, now);
+  let failure = "";
+  try {
+    await decide(db, matterPrompt(db, view, fresh, session.session_file !== ""), turn);
+    if (!settled()) await decide(db, MATTER_NUDGE, turn);
+  } catch (error) {
+    failure = errorMessage(error);
+  }
+  const current = resolveMatterId(db, matterId);
+  for (const actionId of openActions(db, turn.conversationId, since)) {
+    appendMatterEvent(db, { matterId: current, kind: MATTER_AWAITING_APPROVAL_EVENT, dedupeKey: `${MATTER_AWAITING_APPROVAL_EVENT}:${actionId}`,
+      payload: { action_id: actionId, action_type: getPiAction(db, actionId)?.action_type ?? "" } });
+  }
+  const outcome: TurnOutcome = { decided: 0, fallback: 0, waiting: 0, failure };
+  if (decisionSince(db, matterId, since)) {
+    // 大脑这一回合真的对这件事做了决定，才算看过等结论 issue 的预起草回复；兜底收尾的不算，放行后照常唤醒它提这份回复。
+    for (const { issueId, fingerprint } of predrafts) markCompletionReplyPredraftSeen(db, issueId, fingerprint);
+    for (const event of events) if (settleMatterEvent(db, event.id, "decided")) outcome.decided += 1;
+  } else if (openActions(db, turn.conversationId).length > 0) {
+    outcome.waiting = 1;
+  } else {
+    for (const event of events) {
+      if (!isPending(db, event.id)) continue;
+      applyFallback(db, event);
+      if (settleMatterEvent(db, event.id, "fallback")) outcome.fallback += 1;
+    }
+  }
+  return outcome;
+}
+
+/** 线上的 decide：接着这件事的会话说。 */
+export const sayToMatterSession: MatterDecide = async (db, prompt, turn) => {
+  await runBrainBackgroundTurn(db, {
+    prompt, purpose: "matter", timeoutMs: MATTER_TURN_TIMEOUT_MS, requiredTools: MATTER_TOOL_NAMES, onIssueEnqueued: turn.onIssueEnqueued,
+    session: {
+      conversationId: turn.conversationId, file: matterSession(db, turn.matterId).session_file,
+      onOpen: (file) => saveMatterSession(db, turn.matterId, { session_file: file })
+    }
+  });
+};
+
+function dropSettledDraftCreatedEvents(db: RunnerDatabase, events: MatterEvent[], now: Date): MatterEvent[] {
+  return events.filter((event) => {
+    if (event.kind !== "draft_created") return true;
+    const draftId = typeof event.payload.draft_id === "string" ? event.payload.draft_id.trim() : "";
+    if (!draftId || !isDraftAlreadyHandled(db, draftId)) return true;
+    settleMatterEvent(db, event.id, "decided", now);
+    return false;
+  });
+}
+
+function isDraftAlreadyHandled(db: RunnerDatabase, draftId: string): boolean {
+  const proposal = db.sqlite.query<{ status: string }, [string]>("select status from pi_action_proposals where id = ?").get(draftId);
+  if (proposal) return proposal.status !== "proposed";
+  if (!/^[0-9]+$/.test(draftId)) return false;
+  const draft = db.sqlite.query<{ status: string }, [number]>("select status from im_reply_drafts where id = ?").get(Number(draftId));
+  return draft ? draft.status !== "pending" : false;
+}
+
+function isPending(db: RunnerDatabase, eventId: number): boolean {
+  return Boolean(db.sqlite.query("select 1 from matter_events where id = ? and decision_outcome = 'pending'").get(eventId));
+}
+
+function decisionSince(db: RunnerDatabase, matterId: number, since: string): boolean {
+  const marks = MATTER_DECISION_EVENT_KINDS.map(() => "?").join(",");
+  return Boolean(db.sqlite.query<unknown, Array<string | number>>(
+    `select 1 from matter_events where matter_id = ? and created_at >= ? and kind in (${marks}) limit 1`
+  ).get(resolveMatterId(db, matterId), since, ...MATTER_DECISION_EVENT_KINDS));
+}
+
+/** 保守兜底：结果直接推给主人的只有派出去的任务和主人批准过的动作，其余进简报、不结案；草稿保持过期，等下一次事实变化或主人自己处理。 */
+function applyFallback(db: RunnerDatabase, event: MatterEvent): void {
+  const now = new Date();
+  if (event.kind === MATTER_ENTRUSTED_EVENT) {
+    proposeEntrustedIssue(db, { matterId: event.matter_id, body: bt("b.pi.matters.matterSession.entrustedFallback"), now });
+    return;
+  }
+  const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
+  const title = text(event.payload.title) || readMatterView(db, event.matter_id, 1)?.title || "";
+  const executed = event.payload.outcome === "completed" || event.payload.outcome === "failed" || event.payload.outcome === "interrupted";
+  const summary = text(event.payload.result_summary)
+    || (event.kind === ISSUE_FAILED_EVENT ? bt("b.pi.matters.matterSession.failedFallback", { id: String(event.payload.issue_id ?? ""), title, reason: text(event.payload.reason) })
+    : event.kind === MATTER_TAKE_ON_EVENT ? bt("b.pi.matters.matterSession.takeOnFallback", { title })
+    : event.kind === MATTER_ACTION_RESULT_EVENT ? bt(executed ? "b.pi.matters.matterSession.actionResultFallback" : "b.pi.matters.matterSession.takeOnFallback", { title })
+    : event.kind === PROJECT_SIGNAL_EVENT ? text(event.payload.message) : "");
+  if (!summary) return;
+  const push = event.kind === "issue_accepted" || event.kind === ISSUE_FAILED_EVENT || (event.kind === MATTER_ACTION_RESULT_EVENT && executed);
+  deliverMatter(db, { matterId: event.matter_id, mode: push ? "push" : "brief", text: summary, actor: "fallback", now });
+}

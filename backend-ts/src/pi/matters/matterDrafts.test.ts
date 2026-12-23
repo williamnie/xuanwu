@@ -220,13 +220,13 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
 
   test("M1.4 端到端闭环：事实变化 → 草稿过期 → 发送被拦并跳过防抖唤醒主 Pi → draft_update 重写 → 再次发送成功入 outbox", async () => {
     const db = await database();
-    const { startMainPiWake } = await import("./mainPi.ts");
+    const { startMatterSessionRuntime } = await import("../../runtime/matterSessions.startup.ts");
     const { createMatterTools } = await import("./matterTools.ts");
     const { proposal } = seedReplyProposal(db, "draft-e2e-1", "还没部署完成，稍后发你");
     const matter = createMatter(db, { title: "孟浩 Dev 部署回复", originKind: "inbox" });
     linkEntity(db, { matterId: matter.id, entityType: "pi_action_proposal", entityId: proposal.id, role: "draft" });
 
-    // 1) 刚发生部署完成事件（还在 10 秒防抖窗口内）：草稿同事务标 stale
+    // 1) 刚发生部署完成事件（还在合并窗口内）：草稿同事务标 stale
     appendMatterEvent(db, {
       matterId: matter.id,
       kind: "issue_accepted",
@@ -236,12 +236,12 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
     });
     expect(draftStaleness(db, "pi_action_proposal", proposal.id).stale).toBe(true);
 
-    // 2) 挂载 startMainPiWake：模拟用户点发送被拦后，主 Pi 被跳过防抖立即唤醒并调用 draft_update
+    // 2) 挂载 startMatterSessionRuntime：模拟用户点发送被拦后，主 Pi 被跳过防抖立即唤醒并调用 draft_update
     const bus = new EventBus();
     let seenPrompt = "";
     let resolveWake!: (result: { status: string; decided: number; fallback: number }) => void;
     const wakeDone = new Promise<{ status: string; decided: number; fallback: number }>((resolve) => { resolveWake = resolve; });
-    const stopWake = startMainPiWake(db, bus, {
+    const stopWake = startMatterSessionRuntime(db, bus, {
       decide: async (_db, prompt) => {
         seenPrompt = prompt;
         const tool = createMatterTools(db, { source: "pi_main" }).find((t) => t.name === "draft_update")!;
@@ -288,7 +288,8 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
 
   test("M1.4 兜底恢复闭环：主 Pi 首次回合失败走 fallback 后，用户点发送仍能重新唤醒主 Pi 作废草稿", async () => {
     const db = await database();
-    const { MAIN_PI_DEBOUNCE_MS, runMainPiOnce, startMainPiWake } = await import("./mainPi.ts");
+    const { MATTER_DEBOUNCE_MS, runMatterSessions } = await import("./matterSession.ts");
+    const { startMatterSessionRuntime } = await import("../../runtime/matterSessions.startup.ts");
     const { createMatterTools } = await import("./matterTools.ts");
     const { proposal } = seedReplyProposal(db, "draft-e2e-fallback", "过时的回复草稿");
     const matter = createMatter(db, { title: "兜底后二次唤醒", originKind: "inbox" });
@@ -300,11 +301,11 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
       dedupeKey: "e2e:fallback:msg1",
       payload: { summary: "用户已在钉钉亲自回复" },
       needsDecision: true,
-      now: new Date(Date.now() - MAIN_PI_DEBOUNCE_MS - 60_000)
+      now: new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000)
     });
 
     // 1) 第一次主 Pi 回合报错走兜底：事件已 settle 为 fallback，但草稿保持 stale
-    const firstRun = await runMainPiOnce(db, { decide: async () => { throw new Error("provider down"); } });
+    const firstRun = await runMatterSessions(db, { decide: async () => { throw new Error("provider down"); } });
     expect(firstRun).toMatchObject({ status: "failed", decided: 0, fallback: 1 });
     expect(draftStaleness(db, "pi_action_proposal", proposal.id).stale).toBe(true);
 
@@ -312,7 +313,7 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
     const bus = new EventBus();
     let resolveWake!: (result: { status: string; decided: number; fallback: number }) => void;
     const wakeDone = new Promise<{ status: string; decided: number; fallback: number }>((resolve) => { resolveWake = resolve; });
-    const stopWake = startMainPiWake(db, bus, {
+    const stopWake = startMatterSessionRuntime(db, bus, {
       decide: async () => {
         const tool = createMatterTools(db, { source: "pi_main" }).find((t) => t.name === "draft_void")!;
         await tool.execute("call-void", { draft_id: proposal.id, reason: "小北已在钉钉亲自回复" }, undefined, undefined, undefined as never);

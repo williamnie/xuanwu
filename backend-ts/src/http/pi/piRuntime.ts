@@ -65,6 +65,8 @@ export type RuntimeSessionInput = {
   memoryReflection?: import("../../pi/memory/memoryReflectionQueue.ts").ReflectionLease;
   issueRunID?: string;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
+  /** 除常驻工具外必须直接可用的工具（事项会话的 Matter 工具）。 */
+  requiredTools?: readonly string[];
   restartDelayMs?: number;
   restartProcess?: () => void;
   retry?: {
@@ -363,7 +365,8 @@ export async function createPiRuntimeSession(db: RunnerDatabase, sessionInput: R
     runtimeTools = createPiRuntimeToolKit(db, toolProject, toolContext, {
       chatToolMode: input.chatToolMode,
       promptProfile: input.promptProfile,
-      memoryReflection: input.memoryReflection
+      memoryReflection: input.memoryReflection,
+      requiredTools: input.requiredTools
     });
     recordPiRuntimeToolRegistryAudit(db, toolAuditInput, runtimeTools.audit);
   } catch (error) {

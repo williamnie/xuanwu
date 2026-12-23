@@ -3,7 +3,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { repairExistingMatters, syncMatterLinks } from "./matterLinking.ts";
 import { draftStaleness, appendMatterEvent, listMatters, matterForEntity, pendingMatterEvents, readMatterView, setMatterStatus } from "./matterStore.ts";
-import { mainPiPrompt } from "./mainPi.ts";
+import { matterPrompt } from "./matterPrompt.ts";
 
 const open = useTestDatabase("matter-linking-");
 const NOW = new Date("2026-12-05T12:00:00Z");
@@ -200,7 +200,7 @@ test("an owner-declined proposal settles the matter's earlier pending decisions 
   repairExistingMatters(db, NOW);
   expect(readMatterView(db, matterId)?.status).toBe("dropped");
   expect(pendingMatterEvents(db)).toEqual([]);
-  expect(mainPiPrompt(db, [{ matterId, events: [] }], [readMatterView(db, matterId)!])).toContain("declined by the owner");
+  expect(matterPrompt(db, readMatterView(db, matterId)!, [], false)).toContain("declined by the owner");
 });
 
 test("an expired proposal leaves the matter's pending decisions to the background turn", async () => {

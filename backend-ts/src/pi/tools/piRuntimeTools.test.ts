@@ -48,8 +48,10 @@ describe("PI runtime tool registry adapter", () => {
       "notify_user", "memory_update", "memory_forget", "schedule_list", "workspace_write_file", "grep"]) {
       expect(kit.tools).not.toContain(name);
     }
-    // 35：card_decide 常驻（3761adb7，主人在对话里说「关掉」时不能先去搜能力）。
-    expect(kit.tools.length).toBeLessThanOrEqual(35);
+    // ADR-XW-0104：这几个一直在常驻名单里，但目录是用空上下文造的，造不出它们，以前被悄悄丢掉、从没到过模型。
+    expect(kit.tools).toEqual(expect.arrayContaining(["matter_take_on", "matter_list", "matter_amend", "skill_run"]));
+    // 35：card_decide 常驻（3761adb7，主人在对话里说「关掉」时不能先去搜能力）；39：上面四个真正到位。
+    expect(kit.tools.length).toBeLessThanOrEqual(39);
     expect(kit.tools).not.toContain("issue_delete");
     const customToolNames = kit.customTools.map((tool) => tool.name).sort();
     expect(customToolNames).toEqual(expect.arrayContaining([

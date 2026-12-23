@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
-import { getPiAction, type PiAction } from "../../db/repositories/pi.ts";
+import { getPiAction } from "../../db/repositories/pi.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { createPendingPiAction, executeSafePiAction, type PiActionContext } from "../actions/actionEngine.ts";
 import {
@@ -14,12 +14,11 @@ import { bt } from "../../i18n/text.ts";
 
 export const HOST_SHELL_TOOL_NAMES = ["host_shell"] as const;
 
-/** 等用户批准的时长。超时后卡片仍然有效（到 lease 截止），批准后照样执行，结果记在动作记录里。 */
-const APPROVAL_WAIT_MS = 10 * 60_000;
-/** 卡片本身的有效期：过了就算批准也不跑，避免隔天误点执行旧命令。 */
-const APPROVAL_LEASE_MS = 30 * 60_000;
-const POLL_MS = 1000;
-const FINISHED = new Set(["completed", "failed", "rejected", "denied", "expired", "cancelled", "superseded"]);
+/**
+ * 卡片的有效期：过了就算批准也不跑，避免隔天误点执行旧命令。
+ * 提交后立即返回，不在原地等（ADR-XW-0104）；主人批准后由动作关卡执行，结果回到发起它的那段会话（pi/actions/actionReturns.ts）。
+ */
+const APPROVAL_LEASE_MS = 12 * 3_600_000;
 
 const parameters = () => (Type.Object({
   command: Type.String({ minLength: 1, maxLength: HOST_SHELL_MAX_COMMAND_CHARS, description: bt("b.pi.tools.hostShellTool.1") }),
@@ -28,11 +27,7 @@ const parameters = () => (Type.Object({
   timeout_seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: HOST_SHELL_MAX_TIMEOUT_SECONDS }))
 }, { additionalProperties: false }));
 
-export type HostShellToolOptions = { approvalWaitMs?: number; pollMs?: number };
-
-export function createHostShellTools(
-  db: RunnerDatabase, context: PiActionContext, options: HostShellToolOptions = {}
-): ToolDefinition[] {
+export function createHostShellTools(db: RunnerDatabase, context: PiActionContext): ToolDefinition[] {
   const tool: ToolDefinition<ReturnType<typeof parameters>> = {
     name: "host_shell",
     label: "Run Shell Command",
@@ -47,7 +42,7 @@ export function createHostShellTools(
     ].join(""),
     parameters: parameters(),
     async execute(_id, params, signal) {
-      const details = await runHostShellTool(db, context, params, signal, options);
+      const details = await runHostShellTool(db, context, params, signal);
       return { content: [{ type: "text", text: formatModelVisibleToolOutput(details, { source: "tool_output", maxChars: 70_000 }) }], details };
     }
   };
@@ -58,8 +53,7 @@ export async function runHostShellTool(
   db: RunnerDatabase,
   context: PiActionContext,
   params: { command: string; reason: string; cwd?: string; timeout_seconds?: number },
-  signal?: AbortSignal,
-  options: HostShellToolOptions = {}
+  signal?: AbortSignal
 ): Promise<Record<string, unknown>> {
   const request = normalizeHostShellRequest(params);
   const shown = request.command.length > 300 ? `${request.command.slice(0, 300)}…` : request.command;
@@ -103,34 +97,5 @@ export async function runHostShellTool(
   const initial = actionID ? getPiAction(db, actionID) : null;
   if (!initial) return { mode: "approval", status: "denied", note: bt("b.pi.tools.hostShellTool.12"), gate: pending };
   if (initial.status === "denied") return { mode: "approval", action_id: actionID, status: "denied", reason: initial.gate_reason };
-  const settled = await waitForDecision(db, actionID, signal, options);
-  return describeOutcome(settled, actionID);
+  return { mode: "approval", action_id: actionID, status: "waiting_for_owner", note: bt("b.pi.tools.hostShellTool.15") };
 }
-
-async function waitForDecision(db: RunnerDatabase, id: string, signal: AbortSignal | undefined, options: HostShellToolOptions): Promise<PiAction | null> {
-  const deadline = Date.now() + (options.approvalWaitMs ?? APPROVAL_WAIT_MS);
-  const poll = options.pollMs ?? POLL_MS;
-  let action = getPiAction(db, id);
-  while (action && !FINISHED.has(action.status) && Date.now() < deadline && !signal?.aborted) {
-    await new Promise(resolve => setTimeout(resolve, poll));
-    action = getPiAction(db, id);
-  }
-  return action;
-}
-
-function describeOutcome(action: PiAction | null, id: string): Record<string, unknown> {
-  if (!action) return { mode: "approval", action_id: id, status: "missing" };
-  const result = parse(action.result_json);
-  if (action.status === "completed") return { mode: "approved", action_id: id, status: "completed", approved_by: action.approved_by, ...result };
-  if (action.status === "failed") return { mode: "approved", action_id: id, status: "failed", error: result.error ?? bt("b.pi.tools.hostShellTool.13") };
-  if (FINISHED.has(action.status)) return { mode: "approval", action_id: id, status: action.status, note: bt("b.pi.tools.hostShellTool.14"), reason: result.reason ?? action.gate_reason };
-  return {
-    mode: "approval", action_id: id, status: action.status,
-    note: bt("b.pi.tools.hostShellTool.15")
-  };
-}
-
-function parse(text: string): Record<string, unknown> {
-  try { return asRecord(JSON.parse(text)); } catch { return {}; }
-}
-

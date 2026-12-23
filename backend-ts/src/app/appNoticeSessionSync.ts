@@ -12,6 +12,8 @@ import { bt } from "../i18n/text.ts";
 export const APP_NOTICE_CUSTOM_TYPE = "xuanwu-app-notice";
 /** 一次最多补多少条，防止很久没聊时把一大串旧消息一次塞进上下文。 */
 const APP_NOTICE_SYNC_LIMIT = 20;
+/** 动作有结果后玄武接着说的话：本来就是这段会话里的回复，只是走联系主人的渠道写进信息流。 */
+export const APP_ACTION_RESULT_KEY_PREFIX = "action_result:";
 /** 手机对话回合写入的消息 id 形如 `<uuid>:0`（用户）/ `<uuid>:1`（玄武回复），这些本来就在会话里。 */
 const TURN_MESSAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:\d+$/i;
 
@@ -48,7 +50,7 @@ export function pendingAppNotices(db: RunnerDatabase, state: { synced: Set<strin
     "select id, text, created_at from app_messages where role='xuanwu' and created_at>? order by created_at desc limit ?"
   ).all(state.since, APP_NOTICE_SYNC_LIMIT * 4);
   return rows
-    .filter(row => !TURN_MESSAGE_ID.test(row.id) && !state.synced.has(row.id) && row.text.trim() !== "")
+    .filter(row => !TURN_MESSAGE_ID.test(row.id) && !row.id.startsWith(`contact:${APP_ACTION_RESULT_KEY_PREFIX}`) && !state.synced.has(row.id) && row.text.trim() !== "")
     .slice(0, APP_NOTICE_SYNC_LIMIT)
     .reverse();
 }

@@ -21,6 +21,7 @@ import { isSensitiveText } from "../inbox/triageApply.ts";
 import { cleanString } from "../../util/values.ts";
 import { recordFactNoticeCorrection } from "../feedback/behaviorFeedbackMemory.ts";
 import { appendMatterEvent, findLink, matterForEntity, resolveMatterId } from "./matterStore.ts";
+import { MATTER_REPLY_PROPOSAL_PREFIX } from "./entrustedMatter.ts";
 
 export const FACT_NOTICE_DAILY_LIMIT = 20;
 export const FACT_NOTICE_MAX_LENGTH = 300;
@@ -35,7 +36,7 @@ const ASKS_DECISION = /要不要|行不行|可不可以|能不能|好不好|怎�
 
 export type FactNoticeHold =
   | "not_found" | "not_inbox_draft" | "handled" | "no_matter" | "stale" | "group_chat" | "empty"
-  | "too_long" | "not_factual" | "sensitive" | "asks_decision" | "off_duty" | "daily_limit" | "corrected_chat";
+  | "too_long" | "not_factual" | "sensitive" | "asks_decision" | "off_duty" | "daily_limit" | "corrected_chat" | "answers_a_request";
 
 export type FactNoticeCheck =
   | { ok: true; matterId: number; text: string; chatId: number }
@@ -49,6 +50,8 @@ export function checkFactNotice(db: RunnerDatabase, proposalId: string, now: Dat
   const action = proposal.actions[0];
   if (!isInboxProposal(proposal) || proposal.actions.length !== 1 || action?.type !== "message.reply_draft") return hold("not_inbox_draft");
   if (proposal.status !== "proposed") return hold("handled");
+  // 别人托玄武查的事，回什么由主人看过再发。
+  if (proposal.id.startsWith(MATTER_REPLY_PROPOSAL_PREFIX)) return hold("answers_a_request");
   const link = findLink(db, "pi_action_proposal", proposal.id);
   const matterId = matterForEntity(db, "pi_action_proposal", proposal.id);
   if (!link || link.role !== "draft" || matterId === null) return hold("no_matter");

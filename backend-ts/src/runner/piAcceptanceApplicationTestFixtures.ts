@@ -20,7 +20,7 @@ import type {
 
 import { useDatabaseCleanup } from "../testing/harness.ts";
 import type { CompletionCard } from "../domain/acceptance/completionCard.ts";
-import { runMainPiOnce } from "../pi/matters/mainPi.ts";
+import { runMatterSessions } from "../pi/matters/matterSession.ts";
 import { applyPiAcceptanceDecision, settlePredraftsForTest, type PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.ts";
 
 export const trackDatabase = useDatabaseCleanup();
@@ -163,7 +163,7 @@ export function decision(
  */
 export async function settleBrainVerdicts(runtime: PiAcceptanceApplicationRuntime): Promise<void> {
   await settlePredraftsForTest();
-  const result = await runMainPiOnce(runtime.database, { immediate: true, decide: async () => undefined, runtime });
+  const result = await runMatterSessions(runtime.database, { immediate: true, decide: async () => undefined, runtime });
   const failure = result.acceptance?.failed[0];
   if (failure) throw new Error(failure.error);
 }

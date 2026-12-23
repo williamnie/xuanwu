@@ -34,6 +34,7 @@ import { recordSupervisorContextResolutionAudit, resolveSupervisorContext, type 
 import { redactSensitiveText } from "../../util/redact.ts";
 import { startProjectLoop } from "../../runner/projectLoopManager.ts";
 import { worldDigestEnabled } from "../../pi/brain/brainSettings.ts";
+import { backgroundAuthorization, BRAIN_BACKGROUND_SOURCE } from "../../pi/brain/brainTurn.ts";
 import { buildWorldDigest } from "../../pi/brain/worldDigest.ts";
 import { memoryDigestPrompt } from "../../pi/memory/memoryDigest.ts";
 import { bt } from "../../i18n/text.ts";
@@ -54,6 +55,8 @@ export type PiConversationContext = {
 };
 
 export type PiConversationPromptInput = {
+  /** prompt 是系统送回的动作结果，不是主人的话：按后台授权跑，不当成主人原话（piConversationActionResults.ts）。 */
+  actionResults?: boolean;
   channelContext?: string;
   channelContextProjection?: ImConversationPromptProjection;
   continuationContext?: string;
@@ -72,6 +75,7 @@ export type PiConversationPromptInput = {
 export type PiConversationTurn = {
   contextReservation?: ImContextProjectionReservation;
   ownerMemorySource?: { projectId: string };
+  actionResults: boolean;
   conversation: PiConversation;
   prompt: string;
   runtime: PiRuntimeSession;
@@ -276,6 +280,7 @@ export async function dispatchPiConversationPrompt(
     target_project_id: input.targetProjectId || projectID,
     target_project_source: input.targetProjectSource || (projectID === "" ? undefined : "request_project")
   }, {
+    actionResults: input.actionResults,
     channelContext: input.channelContext,
     channelContextProjection: input.channelContextProjection,
     continuationContext: input.continuationContext,
@@ -287,7 +292,7 @@ export async function preparePiConversationTurn(
   context: PiConversationContext,
   id: string,
   body: Record<string, unknown>,
-  trusted: { channelContext?: string; channelContextProjection?: ImConversationPromptProjection; continuationContext?: string; targetIssueId?: number } = {}
+  trusted: { actionResults?: boolean; channelContext?: string; channelContextProjection?: ImConversationPromptProjection; continuationContext?: string; targetIssueId?: number } = {}
 ): Promise<PiConversationTurn> {
   const prompt = cleanString(body.prompt || body.message || body.content);
   if (prompt === "") throw new HttpError(400, "prompt is required");
@@ -296,13 +301,14 @@ export async function preparePiConversationTurn(
   const targetIssueId = positiveInteger(trusted.targetIssueId);
   const conversation = requireConversation(context.database, id);
   if (activePiRuns.has(conversation.id)) throw new HttpError(409, PI_CONVERSATION_BUSY_MESSAGE);
-  const titledConversation = ensureConversationTitle(context.database, conversation, prompt);
+  const actionResults = trusted.actionResults === true;
+  const titledConversation = actionResults ? conversation : ensureConversationTitle(context.database, conversation, prompt);
   const review = isReviewConversationIntent(intent);
   const imSource = imRunnerChatSource(trusted.channelContextProjection?.connectorID);
   const source = review
     ? imSource?.replace(/_runner_chat$/, "_runner_review") ?? reviewConversationSource(titledConversation)
     : imSource ?? runnerChatSource(titledConversation);
-  const resolvedSource = source ?? (review ? "runner_review" : "runner_chat");
+  const resolvedSource = actionResults ? BRAIN_BACKGROUND_SOURCE : source ?? (review ? "runner_review" : "runner_chat");
   const turnID = crypto.randomUUID();
   const outputLanguage = conversationOutputLanguage(context.database, body.language, prompt);
   let contextReservation: ImContextProjectionReservation | undefined;
@@ -343,7 +349,7 @@ export async function preparePiConversationTurn(
     oneShotProjectID: targetProjectId,
     oneShotIssueID: targetIssueId,
     oneShotSource: oneShotProjectSource(body.target_project_source ?? body.targetProjectSource, resolvedSource),
-    prompt,
+    prompt: actionResults ? "" : prompt,
     source: resolvedSource
   });
   recordSupervisorContextResolutionAudit(context.database, {
@@ -362,7 +368,7 @@ export async function preparePiConversationTurn(
       titledConversation,
       supervisorContext,
       intent,
-      prompt,
+      actionResults ? "" : prompt,
       turnID,
       resolvedSource,
       channelContext,
@@ -394,7 +400,7 @@ export async function preparePiConversationTurn(
     turnID,
     updatedAt: startedAt
   });
-  return { contextReservation, ownerMemorySource, conversation: activeConversation, prompt, runtime, turnID };
+  return { actionResults, contextReservation, ownerMemorySource, conversation: activeConversation, prompt, runtime, turnID };
 }
 
 export function piConversationTurnResult(turn: PiConversationTurn): PiConversationTurnResult {
@@ -457,10 +463,11 @@ export async function openConversationRuntime(
   );
   const agent = requireConversationAgent(context.database, conversation);
   const review = isReviewConversationIntent(intent);
+  const authorization = conversationAuthorization(review, toolProject, PI_RUNNER_CHAT_ACTIONS);
   return createPiRuntimeSession(context.database, {
     agent,
     auditSystemRestart: context.auditSystemRestart,
-    authorization: conversationAuthorization(review, toolProject, PI_RUNNER_CHAT_ACTIONS),
+    authorization: source === BRAIN_BACKGROUND_SOURCE ? backgroundAuthorization(authorization) : authorization,
     bus: context.bus,
     cliConnectorDirs: context.config?.cliConnectors.manifestDirs,
     channelContext,

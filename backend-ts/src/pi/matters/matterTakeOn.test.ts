@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
-import { runMainPiOnce } from "./mainPi.ts";
+import { runMatterSessions } from "./matterSession.ts";
 import { readMatterView } from "./matterStore.ts";
 import { createMatterTools } from "./matterTools.ts";
 import { createOwnerMatterTools, type OwnerTurnContext } from "./ownerMatterTools.ts";
@@ -25,7 +25,7 @@ test("主人交代的事记成事项（原话为意图），大脑在后台回�
   const matterId = taken.matter_id as number;
   expect(readMatterView(db, matterId)).toMatchObject({ status: "in_progress", intents: [{ kind: "original", requester: "owner", raw_quote: ASK }] });
   let prompt = "";
-  const result = await runMainPiOnce(db, {
+  const result = await runMatterSessions(db, {
     immediate: true,
     decide: async (_db, input) => {
       prompt = input;
@@ -44,7 +44,7 @@ test("只有主人自己的对话能交代；大脑没做完时兜底进简报�
   expect(createOwnerMatterTools(db, { source: "pi_main" }).map((tool) => tool.name)).not.toContain("matter_take_on");
   expect((await takeOn(db, { source: "runner_chat", sourceTurn: { id: "t", source: "runner_chat", userPrompt: "" } })).ok).toBe(false);
   const { matter_id: matterId } = await takeOn(db, owner(ASK));
-  expect(await runMainPiOnce(db, { immediate: true, decide: async () => { throw new Error("model down"); } })).toMatchObject({ status: "failed", fallback: 1 });
+  expect(await runMatterSessions(db, { immediate: true, decide: async () => { throw new Error("model down"); } })).toMatchObject({ status: "failed", fallback: 1 });
   const delivered = readMatterView(db, matterId)!.events.find((event) => event.kind === "delivered")!;
   expect(delivered.payload).toMatchObject({ mode: "brief", actor: "fallback" });
   expect(String(delivered.payload.text)).toContain("Mac mini 比价");

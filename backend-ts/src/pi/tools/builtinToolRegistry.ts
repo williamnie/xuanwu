@@ -1,3 +1,4 @@
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES, PI_CARD_DECIDE_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { createPiProjectTools } from "../../http/pi/piProjectTools.ts";
@@ -158,32 +159,40 @@ export function listBuiltinToolProviders(): ToolProvider[] {
   }];
 }
 
+/** 玄武有哪些内置工具（设置页、技能依赖检查等用）：按主人对话造一遍，工具随场合增减时以主人能用到的为全集。 */
 export function listBuiltinAssistantTools(): AssistantTool[] {
-  return [...primitiveReadTools(), ...piActionTools()].sort(compareTools);
+  return describeBuiltinTools([
+    ...createPiProjectTools({} as RunnerDatabase, undefined, { source: "runner_chat" }), createWebSearchTool({} as RunnerDatabase)
+  ]);
 }
 
-function piActionTools(): AssistantTool[] {
-  const tools = [...createPiProjectTools({} as RunnerDatabase), createWebSearchTool({} as RunnerDatabase)];
-  return tools.map((tool) => {
-    const permission = builtinToolPermission(tool.name);
-    return {
-      audit: SUPERVISOR_CONTROL_TOOLS.has(tool.name) || LOCAL_WORKSPACE_TOOLS.has(tool.name)
-        ? { category: "supervisor_domain_control", redact: [], retention: "extended", tags: [permission] }
-        : { redact: [] },
-      description: tool.description,
-      input_schema: plainSchema(tool.parameters),
-      metadata: {
-        builtin: true,
-        label: tool.label ?? tool.name,
-        risk_level: toolRiskLevel(permission),
-        xuanwu_runtime: runtimePolicy(tool.name, permission)
-      },
-      name: tool.name,
-      output_schema: supervisorControlOutputSchema(tool.name) ?? { type: "object" },
-      permission,
-      provider_id: RUNNER_BUILTIN_PROVIDER_ID
-    };
-  });
+/**
+ * 给真正造出来的工具配上登记信息（权限、场合、别名）。会话里有哪些内置工具只由 createPiProjectTools 决定：
+ * 以前另用空上下文造一份目录再拿来过滤，随场合出现的工具（matter_take_on、skill_run……）会被悄悄丢掉。
+ */
+export function describeBuiltinTools(tools: readonly ToolDefinition[]): AssistantTool[] {
+  return [...primitiveReadTools(), ...tools.map(describeTool)].sort(compareTools);
+}
+
+function describeTool(tool: ToolDefinition): AssistantTool {
+  const permission = builtinToolPermission(tool.name);
+  return {
+    audit: SUPERVISOR_CONTROL_TOOLS.has(tool.name) || LOCAL_WORKSPACE_TOOLS.has(tool.name)
+      ? { category: "supervisor_domain_control", redact: [], retention: "extended", tags: [permission] }
+      : { redact: [] },
+    description: tool.description,
+    input_schema: plainSchema(tool.parameters),
+    metadata: {
+      builtin: true,
+      label: tool.label ?? tool.name,
+      risk_level: toolRiskLevel(permission),
+      xuanwu_runtime: runtimePolicy(tool.name, permission)
+    },
+    name: tool.name,
+    output_schema: supervisorControlOutputSchema(tool.name) ?? { type: "object" },
+    permission,
+    provider_id: RUNNER_BUILTIN_PROVIDER_ID
+  };
 }
 
 function primitiveReadTools(): AssistantTool[] {

@@ -120,7 +120,18 @@ export function piConversationResultText(session: AgentSession): string {
   if (text) return text;
   const error = session.state.errorMessage || lastAssistantErrorMessage(session);
   if (error === "Request was aborted") return "";
-  return error ? bt("b.http.pi.piConversationView.1", { redactSensitiveText: redactSensitiveText(error) }) : "";
+  return error ? bt("b.http.pi.piConversationView.1", { redactSensitiveText: redactSensitiveText(error) }) : toolTellUser(session);
+}
+
+/** 模型办完事却一个字没说（低端模型偶尔会）：用工具写好的那句 tell_user，主人不会对着空白。只看这一回合。 */
+function toolTellUser(session: AgentSession): string {
+  for (const message of session.state.messages.slice().reverse()) {
+    if (message.role === "user" || message.role === "custom") return "";
+    if (message.role !== "toolResult" || message.isError) continue;
+    const text = (message.details as { tell_user?: unknown } | undefined)?.tell_user;
+    if (typeof text === "string" && text.trim() !== "") return text.trim();
+  }
+  return "";
 }
 
 export function lastAssistantErrorMessage(session: AgentSession): string {

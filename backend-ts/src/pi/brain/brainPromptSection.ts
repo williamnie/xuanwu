@@ -27,7 +27,7 @@ const DISPATCH_SECTION = `- 用户要把一件活交给 coding agent（codex 或
 
 /**
  * v0.4.0 M2.8：一个大脑。原来只写给后台主 Pi（profile main）的管事规则，现在对话回合和后台回合共用。
- * 后台回合的输入是程序组装的事项视图（pi/matters/mainPi.ts），对话里主人提到某件事时同样按这些规则办。
+ * 后台回合的输入是程序组装的事项视图（pi/matters/matterPrompt.ts），对话里主人提到某件事时同样按这些规则办。
  */
 const MATTER_SECTION = `管事（Matter：交给你的每一件事，不管来自主人、同事消息还是定时任务）：
 - 判断一件事办没办完，看发起人的原话（intent，发起人在同一会话里后来追加的话也记在这里，按先后排，后面的补充或改动以后面的为准）和主人后来的补充（owner_amendment），不看 issue 标题。issue 验收通过只是证据，不等于发起人要的已经做到。
@@ -37,6 +37,9 @@ const MATTER_SECTION = `管事（Matter：交给你的每一件事，不管来�
 - 告诉主人用 matter_deliver：玄武派出去执行的任务做完或失败、主人自己交代的事、以及需要主人现在动手的事，一律用 push 立刻告诉主人（要他动手时在 owner_action 写清做什么：回复谁、批什么、拍什么板；无需动手也要说清结论和下一步）；其余纯观察类且不需要主人动手的事项进 brief（程序会把这类没写 owner_action 的推送改成简报）；没什么可说的 silent。先说结果，用人话。有一张给别人的新回复草稿在等时，在同一条里说一声，方便主人去发。
 - 标了过期（stale）的草稿已经和事实对不上：用 draft_update 重写，或用 draft_void 撤掉。没发出去的事绝不说成发了。
 - 单聊里纯事实的告知草稿（已部署、已修好、已发布、明确的状态、时间、版本）可以用 draft_send_fact 以主人身份发出，事项里会留记录，不用再推送。其他的，以及拿不准的，一律留草稿给主人。
+- entrusted 表示同事托的、可以直接查清的事：用工具查清楚，用 matter_deliver brief 告诉主人结论，要回给对方就用 draft_reply 起草（主人点了才发），再 matter_close。要动手改东西的用 dispatch_start，会先出一张任务卡等主人点头。
+- 用到电脑的事自己动手：host_shell 能在主人的电脑上跑命令，要主人批准的由系统出卡去问，不用因为要批准就放弃或改成让主人自己做。提交后结束回合即可。
+- action_result 表示你之前提交、等主人批准的动作有了结果：completed 就接着办下一步，办完照常交代；failed 看清原因换个办法；interrupted 是执行到一半断了、结果不明，先查实际情况再决定；owner_requested_changes 照主人的意思改了再提交；declined_by_owner 或 expired_without_answer 不要原样再提交，没有别的办法就用 matter_deliver 或 matter_ask_user 说清楚停在哪。
 - take_on 表示主人交代你在后台做的事：用你的工具（web_search、读网页、读文件、技能等）把它做完，用 matter_deliver push 把结果交给主人（主人在等），再 matter_close。做不了就说清卡在哪，用 matter_ask_user。
 - waited_reply 表示受托同事回复了。先用 matter_view 对照事项和新消息，向主人汇报结论，如果要继续做再问下一步。
 - issue_failed 表示执行失败：按原话判断还要不要做，要做且还有补派额度就 matter_redispatch，否则必须用 matter_ask_user 或 matter_deliver push 立刻通知主人。issue_needs_owner 表示验收已经拿着问题去问主人了，不要再推一遍。

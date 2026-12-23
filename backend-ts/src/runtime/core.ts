@@ -51,6 +51,7 @@ import { createHttpAgenticWorkerClient } from "../agentic/client.ts";
 import { join } from "node:path";
 import { startCodexLoginMaintenance } from "../pi/runtime/codexLoginMaintenance.ts";
 import { startInboxTriageRuntime } from "./inboxTriage.startup.ts";
+import { startMatterSessionRuntime } from "./matterSessions.startup.ts";
 
 export function runtimeMemoryRows(
   runtimeStartedAt: string,
@@ -385,7 +386,9 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     role
   });
   const sourcePlugins = startSourcePluginRuntime(sourcePluginRuntime.runtime);
-  const stopInboxTriage = startInboxTriageRuntime(database, bus, { actionContext: { config, providers, startProjectLoop } });
+  const stopTriage = startInboxTriageRuntime(database, bus, { actionContext: { config, providers, startProjectLoop } });
+  const stopMatterSessions = startMatterSessionRuntime(database, bus, { chat: { config, providers, providersRegistry } });
+  const stopInboxTriage = async () => { stopMatterSessions(); await stopTriage(); };
   installTerminationHandlers(providersRegistry, database, readDatabase, server, processGroupMemory, projectionWorker, imReceiverRuntime, releaseUpdateMonitor, githubIssueSync, sourcePlugins, stopInboxTriage);
   coldStartTrace("http_routes_registered");
   void imReceiverRuntime.start().catch((error) => {

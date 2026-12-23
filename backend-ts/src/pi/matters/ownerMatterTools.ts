@@ -17,6 +17,7 @@ import { addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity
 export type OwnerTurnContext = { source?: string; sourceTurn?: { id?: string; source?: string; userPrompt?: string } };
 export const OWNER_MATTER_TOOL_NAMES = ["matter_list", "matter_amend", "matter_take_on"] as const;
 export const MATTER_TAKE_ON_EVENT = "take_on";
+export const MATTER_AMENDED_EVENT = "owner_amended";
 export const OWNER_MATTER_READ_TOOL_NAMES = ["matter_list"] as const;
 const QUOTE_LIMIT = 2000;
 
@@ -131,7 +132,7 @@ export function amendMatter(db: RunnerDatabase, input: {
     });
     appendMatterEvent(db, {
       matterId: matter.id,
-      kind: "owner_amended",
+      kind: MATTER_AMENDED_EVENT,
       dedupeKey: `matter:${matter.id}:amended:${input.sourceRef}:${intent!.id}`,
       needsDecision: true,
       now: at,

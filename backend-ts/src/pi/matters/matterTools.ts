@@ -16,6 +16,7 @@ import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefe
 import { sendContactMessage } from "../contact/contactDelivery.ts";
 import { updateMatterDraft, voidMatterDraft } from "./matterDrafts.ts";
 import { FACT_NOTICE_SENT_EVENT, sendFactNotice } from "./factNotice.ts";
+import { DISPATCH_PROPOSED_EVENT, draftMatterReply, needsOwnerGoAhead, REPLY_DRAFTED_EVENT } from "./entrustedMatter.ts";
 import { heldIssuesOfMatter } from "./matterHeldAcceptance.ts";
 import {
   appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, MatterError, mergeMatters,
@@ -23,11 +24,11 @@ import {
 } from "./matterStore.ts";
 
 export const MATTER_TOOL_NAMES = [
-  "matter_view", "matter_deliver", "matter_close", "matter_redispatch", "matter_ask_user", "matter_set_status", "matter_merge", "draft_update", "draft_void", "draft_send_fact"
+  "matter_view", "matter_deliver", "matter_close", "matter_redispatch", "matter_ask_user", "matter_set_status", "matter_merge", "draft_reply", "draft_update", "draft_void", "draft_send_fact"
 ] as const;
 export const MATTER_READ_TOOL_NAMES = ["matter_view"] as const;
 /** 这些事件说明主 Pi 对这件事做了决定。 */
-export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "redispatched", "asked_user", "status_set", "merged", "draft_updated", "draft_voided", FACT_NOTICE_SENT_EVENT] as const;
+export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "redispatched", "asked_user", "status_set", "merged", "draft_updated", "draft_voided", "owner_dispatched", REPLY_DRAFTED_EVENT, DISPATCH_PROPOSED_EVENT, FACT_NOTICE_SENT_EVENT] as const;
 export const MATTER_TEXT_MAX = 1000;
 export type DeliveryMode = "push" | "brief" | "silent";
 
@@ -87,6 +88,9 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
     tool("matter_merge", "Two matters are the same thing (for example a duplicate issue). Moves everything from `from` into `into`.",
       Type.Object({ from: matterId, into: matterId, reason: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }),
       (input) => mergeAndRecord(db, { from: input.from, into: input.into, reason: input.reason, actor, now: now() })),
+    tool("draft_reply", "Draft a reply to the colleague whose message started this matter (the original requester). It becomes a card; only the owner can send it.",
+      Type.Object({ matter_id: matterId, text: Type.String({ minLength: 1, maxLength: 1200, description: "The reply in the owner's voice: the answer first, only facts you checked." }) }, { additionalProperties: false }),
+      (input) => draftMatterReply(db, { matterId: input.matter_id, text: input.text, actor, now: now() })),
     tool("draft_update", "Rewrite a reply draft so it matches the current facts. The owner still sends it.",
       Type.Object({
         draft_id: Type.String({ minLength: 1 }),
@@ -165,6 +169,7 @@ export function redispatchMatter(db: RunnerDatabase, input: {
   if (!view) throw new Error(`matter ${id} not found`);
   const instruction = input.instruction.trim();
   if (!instruction) throw new Error("redispatch instruction is required");
+  if (needsOwnerGoAhead(db, id)) throw new Error("nothing has been dispatched for this matter yet; use dispatch_start, which asks the owner first");
   const sourceIssue = latestExecutionIssue(db, view);
   const projectId = sourceIssue?.project_id || view.project_id;
   if (!projectId || !getProject(db, projectId)) {

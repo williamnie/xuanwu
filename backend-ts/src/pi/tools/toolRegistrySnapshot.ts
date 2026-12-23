@@ -15,6 +15,8 @@ export type AssistantToolRegistrySnapshot = {
 };
 
 type AssistantToolRegistrySnapshotOptions = {
+  /** 这段会话实际造出来的内置工具；不给时用主人对话的全集。 */
+  builtinTools?: AssistantTool[];
   cliConnectorDirs?: string[];
   env?: Record<string, string | undefined>;
 };
@@ -30,7 +32,7 @@ export function loadAssistantToolRegistrySnapshot(
       ...listBuiltinToolProviders(), ...listHttpToolProviders(), ...listStoredToolProviders(db), ...cli.providers, ...mcp.providers
     ]),
     tools: mergeTools([
-      ...listBuiltinAssistantTools(), ...listHttpAssistantTools(), ...listStoredAssistantTools(db), ...cli.tools, ...mcp.tools
+      ...(options.builtinTools ?? listBuiltinAssistantTools()), ...listHttpAssistantTools(), ...listStoredAssistantTools(db), ...cli.tools, ...mcp.tools
     ])
   };
 }

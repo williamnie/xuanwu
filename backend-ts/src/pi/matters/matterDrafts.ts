@@ -60,7 +60,7 @@ export function assertDraftFreshForSend(
   const matterId = matterForEntity(db, entityType, id);
   if (matterId !== null) {
     // 若原事实事件已走过 fallback（不再有 pending 事件），补写一条去重的 draft_send_blocked，
-    // 确保 startMainPiWake 立即唤醒主 Pi 时能真正触发重写，而不是返回 idle 卡死。
+    // 确保 事项会话运行时（runtime/matterSessions.startup.ts） 立即唤醒主 Pi 时能真正触发重写，而不是返回 idle 卡死。
     const hasPending = Boolean(db.sqlite.query(
       "select 1 from matter_events where matter_id = ? and needs_decision = 1 and decision_outcome = 'pending' limit 1"
     ).get(matterId));

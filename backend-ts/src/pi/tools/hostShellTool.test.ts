@@ -14,6 +14,7 @@ import { alwaysAllowableProgram, isReadOnlyHostCommand, normalizeHostShellReques
 import { grantHostShellProgram, listHostShellAllowedPrograms, revokeHostShellProgram } from "./hostShellAllow.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { runHostShellTool } from "./hostShellTool.ts";
+import { actionOutcome, actionReturnFacts, claimActionReturn, unreturnedActions } from "../actions/actionReturns.ts";
 
 const trackDatabase = useDatabaseCleanup();
 const roots: string[] = [];
@@ -67,35 +68,33 @@ describe("host_shell tool", () => {
     expect(listPiActions(db, {}).map(action => [action.action_type, action.status])).toEqual([["host.shell_read", "completed"]]);
   });
 
-  test("other commands wait for approval, then run and return output", async () => {
+  test("other commands return at once; the command runs when the owner approves and the result can be returned to the conversation", async () => {
     const { db, context, root } = await fixture();
     const target = join(root, "made-by-shell");
-    const running = runHostShellTool(db, context, { command: `mkdir ${target} && echo done`, reason: "test" }, undefined, { pollMs: 10, approvalWaitMs: 5000 });
-    const pending = await waitForPending(db);
+    const submitted = await runHostShellTool(db, context, { command: `mkdir ${target} && echo done`, reason: "test" });
+    expect(submitted).toMatchObject({ mode: "approval", status: "waiting_for_owner" });
+    const pending = pendingExec(db);
     expect(pending.risk_level).toBe("high");
     expect(pending.rationale).toContain("mkdir");
     expect(existsSync(target)).toBe(false);
+    expect(unreturnedActions(db)).toEqual([]);
     await resolvePiActionDecision({ database: db }, { actionID: pending.id, decision: "approve", actor: "user" });
-    const result = await running;
-    expect(result).toMatchObject({ mode: "approved", status: "completed", exit_code: 0, stdout: "done\n" });
     expect(existsSync(target)).toBe(true);
+    const [action] = unreturnedActions(db, { conversationId: "conv-shell" });
+    expect(actionReturnFacts(action!)).toMatchObject({ action_id: pending.id, outcome: "completed" });
+    expect(JSON.stringify(actionReturnFacts(action!))).toContain("done");
+    expect(claimActionReturn(db, action!)).toBe(true);
+    expect(claimActionReturn(db, action!)).toBe(false);
+    expect(unreturnedActions(db)).toEqual([]);
   });
 
-  test("rejected command never runs", async () => {
+  test("rejected command never runs and says so", async () => {
     const { db, context, root } = await fixture();
     const target = join(root, "never");
-    const running = runHostShellTool(db, context, { command: `touch ${target}`, reason: "test" }, undefined, { pollMs: 10, approvalWaitMs: 5000 });
-    const pending = await waitForPending(db);
-    await resolvePiActionDecision({ database: db }, { actionID: pending.id, decision: "reject", actor: "user" });
-    expect(await running).toMatchObject({ mode: "approval", status: "rejected" });
+    await runHostShellTool(db, context, { command: `touch ${target}`, reason: "test" });
+    await resolvePiActionDecision({ database: db }, { actionID: pendingExec(db).id, decision: "reject", actor: "user" });
     expect(existsSync(target)).toBe(false);
-  });
-
-  test("returns still-pending when nobody answers in time", async () => {
-    const { db, context, root } = await fixture();
-    const result = await runHostShellTool(db, context, { command: `touch ${join(root, "later")}`, reason: "test" }, undefined, { pollMs: 10, approvalWaitMs: 50 });
-    expect(result).toMatchObject({ mode: "approval", status: "pending" });
-    expect(existsSync(join(root, "later"))).toBe(false);
+    expect(unreturnedActions(db).map(actionOutcome)).toEqual(["declined_by_owner"]);
   });
 });
 
@@ -103,34 +102,33 @@ describe("host_shell always-allow flow", () => {
   test("approve_always grants the program; later single commands run without a card", async () => {
     const { db, context, root } = await fixture();
     const first = join(root, "first");
-    const running = runHostShellTool(db, context, { command: `mkdir ${first}`, reason: "test" }, undefined, { pollMs: 10, approvalWaitMs: 5000 });
-    const pending = await waitForPending(db);
+    await runHostShellTool(db, context, { command: `mkdir ${first}`, reason: "test" });
+    const pending = pendingExec(db);
     const card = projectAppFeed(db).page.items.find(item => item.type === "card" && item.card.id === `action:${pending.id}`);
     expect(card?.type === "card" && card.card.secondary[0]).toEqual({ label: "以后都允许 mkdir", decision: "approve_always" });
     await resolvePiActionDecision({ database: db }, { actionID: pending.id, decision: "approve_always", actor: "user" });
-    expect(await running).toMatchObject({ status: "completed", exit_code: 0 });
+    expect(existsSync(first)).toBe(true);
     expect(listHostShellAllowedPrograms(db).map(item => item.program)).toEqual(["mkdir"]);
     const second = join(root, "second");
     expect(await runHostShellTool(db, context, { command: `mkdir ${second}`, reason: "test" })).toMatchObject({ mode: "always_allowed", program: "mkdir", exit_code: 0 });
     expect(existsSync(second)).toBe(true);
     // 串起来的命令仍然要批准
-    expect(await runHostShellTool(db, context, { command: `mkdir ${join(root, "third")} && echo hi`, reason: "test" }, undefined, { pollMs: 10, approvalWaitMs: 30 }))
-      .toMatchObject({ mode: "approval", status: "pending" });
+    expect(await runHostShellTool(db, context, { command: `mkdir ${join(root, "third")} && echo hi`, reason: "test" }))
+      .toMatchObject({ mode: "approval", status: "waiting_for_owner" });
     revokeHostShellProgram(db, "mkdir");
-    expect(await runHostShellTool(db, context, { command: `mkdir ${join(root, "fourth")}`, reason: "test" }, undefined, { pollMs: 10, approvalWaitMs: 30 }))
-      .toMatchObject({ mode: "approval", status: "pending" });
+    expect(await runHostShellTool(db, context, { command: `mkdir ${join(root, "fourth")}`, reason: "test" }))
+      .toMatchObject({ mode: "approval", status: "waiting_for_owner" });
   });
 
   test("approve_always is refused for programs that can never be always-allowed", async () => {
     const { db, context } = await fixture();
-    const running = runHostShellTool(db, context, { command: "bash -c 'echo hi'", reason: "test" }, undefined, { pollMs: 10, approvalWaitMs: 300 });
-    const pending = await waitForPending(db);
+    await runHostShellTool(db, context, { command: "bash -c 'echo hi'", reason: "test" });
+    const pending = pendingExec(db);
     await expect(resolvePiActionDecision({ database: db }, { actionID: pending.id, decision: "approve_always", actor: "user" })).rejects.toThrow();
     expect(listHostShellAllowedPrograms(db)).toEqual([]);
     grantHostShellProgram(db, { program: "bash", grantedBy: "user", example: "x" });
     // 即使名单里有，bash 也不会被当作可直接执行
-    await running;
-    expect(await runHostShellTool(db, context, { command: "bash -c 'echo hi'", reason: "test" }, undefined, { pollMs: 10, approvalWaitMs: 30 }))
+    expect(await runHostShellTool(db, context, { command: "bash -c 'echo hi'", reason: "test" }))
       .toMatchObject({ mode: "approval" });
   });
 });
@@ -144,11 +142,6 @@ async function fixture(): Promise<{ db: RunnerDatabase; root: string; context: P
   return { db, root, context: { authorization: conversationAuthorization(false, undefined, PI_RUNNER_CHAT_ACTIONS), conversationID: "conv-shell", source: "runner_chat" } };
 }
 
-async function waitForPending(db: RunnerDatabase) {
-  for (let i = 0; i < 200; i++) {
-    const pending = listPiActions(db, {}).find(action => action.action_type === "host.shell_exec" && action.status === "pending");
-    if (pending) return pending;
-    await new Promise(resolve => setTimeout(resolve, 10));
-  }
-  throw new Error("no pending host.shell_exec action");
+function pendingExec(db: RunnerDatabase) {
+  return listPiActions(db, {}).find((action) => action.action_type === "host.shell_exec" && action.status === "pending")!;
 }

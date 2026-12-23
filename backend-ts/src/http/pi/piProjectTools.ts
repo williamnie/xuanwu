@@ -89,7 +89,9 @@ export function createPiProjectTools(
       source: context.source
     }),
     ...createPiBrainReadTools(db, { source: context.source }),
-    ...createPiDispatchPlanTools(db, { source: context.source, sourceTurn: context.sourceTurn, onIssueEnqueued: context.onIssueEnqueued }),
+    ...createPiDispatchPlanTools(db, {
+      source: context.source, sourceTurn: context.sourceTurn, conversationID: context.conversationID, onIssueEnqueued: context.onIssueEnqueued
+    }),
     ...createPiCardDecideTools(db, {
       source: context.source,
       bus: context.bus,
@@ -98,7 +100,7 @@ export function createPiProjectTools(
       providers: context.providers
     }),
     ...createSkillCandidateTools(db, { source: context.source, conversationID: context.conversationID }),
-    ...createMatterTools(db, { source: context.source }),
+    ...createMatterTools(db, { source: context.source, onIssueEnqueued: context.onIssueEnqueued }),
     ...createOwnerMatterTools(db, { source: context.source, sourceTurn: context.sourceTurn }),
     ...createSkillOwnerRunTools(db, context),
     ...createPiContactTools(db, {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { insertIssue, insertProject, useTestDatabase } from "../../testing/harness.ts";
 import { feedProjectSignals, PROJECT_SIGNAL_EVENT } from "./matterProjectSignals.ts";
-import { runMainPiOnce } from "./mainPi.ts";
+import { runMatterSessions } from "./matterSession.ts";
 import { recordIssueFailed } from "./matterIssueEvents.ts";
 import { matterForEntity, pendingMatterEvents, readMatterView } from "./matterStore.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
@@ -28,7 +28,7 @@ describe("项目信号交给大脑", () => {
       [stuckMatter, "stale_issue"], [holdMatter, "project_hold:dirty_worktree"]
     ]));
 
-    await runMainPiOnce(db, { immediate: true, decide: async () => undefined });
+    await runMatterSessions(db, { immediate: true, decide: async () => undefined });
     const delivered = readMatterView(db, holdMatter)!.events.find((event) => event.kind === "delivered");
     expect(delivered?.payload).toMatchObject({ mode: "brief", actor: "fallback" });
   });

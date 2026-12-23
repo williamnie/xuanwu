@@ -1,5 +1,5 @@
 import { applyWithdrawals, type WithdrawNotice, type WithdrawTarget } from "./inboxWithdraw.ts";
-import { entrustDirectTask, isDirectTaskReadOnly } from "../matters/directTask.ts";
+import { entrustMatter } from "../matters/entrustedMatter.ts";
 import { matchWaitingMatter } from "../matters/matterWaiting.ts";
 import { actionFamily } from "../precedents/actionFamily.ts";
 import { decisionFamily } from "../precedents/precedentCheck.ts";
@@ -349,7 +349,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       let decision: PlannedDecision = skillPlan && !skillPlan.ok ? skillFallback(db, planned) : { ...planned };
       if (decision.conclusion === "direct_task") {
         const raw = input.context.segment.filter((item) => decision.refs.includes(item.ref)).map((item) => item.text).join("\n");
-        if (decision.risk === "high" || !decision.purpose || !isDirectTaskReadOnly(raw)) {
+        if (decision.risk === "high" || !decision.purpose) {
           decision = { ...decision, conclusion: "triage_issue", risk: "high",
             issue: { title: (decision.purpose || decision.reason || raw).slice(0, 120), body: raw, project_id: chat.project_id, project_confidence: 0 } };
         }
@@ -389,7 +389,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         });
       } else switch (decision.conclusion) {
         case "direct_task":
-          matterId = entrustDirectTask(db, { title: decision.purpose.slice(0, 120), source: chat.source,
+          matterId = entrustMatter(db, { title: decision.purpose.slice(0, 120), source: chat.source,
             chatId: chat.id, projectId: chat.project_id, eventIds: decision.event_ids, now });
           break;
         case "reply_draft":

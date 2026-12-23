@@ -6,6 +6,8 @@
 - 方法：只读。三条搜索命令（见 R0）的结果全部覆盖，并逐个打开文件核对。路径相对 `backend-ts/src/`。
 
 > 2026-12-06（v0.4.0 M2.8）：表 1.1 里 `notification`、`manager_cycle`、`brief`、`proactive` 已拆除，新增过又删掉的 `main` 也已并入。现在 Pi 会话只剩：`chat`（玄武唯一的大脑：主人对话 + 后台回合，见 `pi/brain/brainTurn.ts`）、`acceptance`（取证，结论交大脑）、`recovery`、`memory_reflection` 和派活前审查。模型只有两档：`chat` 与 `triage`。
+>
+> 2026-12-23（ADR-XW-0104）：后台回合改为一件 Matter 一段会话（`pi/matters/matterSession.ts`），批准结果回到原会话；同事托付的只读专用回合已并入。只有写简报还是一次性回合。
 
 ## 0. 先看结论：和 R 系列原文对不上的地方
 
