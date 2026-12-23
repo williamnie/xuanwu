@@ -2,7 +2,7 @@
  * v0.4.0 M1.4（T7，docs/v0.4.0-m1-design.md D6）：草稿随事实维护与发送前过期拦截。
  *
  * - 发送前检查：`assertDraftFreshForSend` 在两条发送路径（`pi_action_proposal` 与 `im_reply_draft`）上拦截过期草稿，
- *   并广播 `matter.draft_send_blocked` 事件供主 Pi 调度器跳过防抖立即唤醒重写。
+ *   并广播 `matter.draft_send_blocked` 事件，立即叫醒这件事的会话重写。
  * - 重写与作废：`updateMatterDraft` / `voidMatterDraft` 供主 Pi 的 `draft_update` / `draft_void` 工具直接调用。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -45,7 +45,7 @@ export class StaleDraftError extends Error {
 
 /**
  * 发送前检查：草稿在 matter_links 上标了 stale_at 就拒绝发送，
- * 并通知总线立即唤醒主 Pi（跳过防抖窗口）加速重写。
+ * 并通知总线立即叫醒这件事的会话重写。
  */
 export function assertDraftFreshForSend(
   db: RunnerDatabase,

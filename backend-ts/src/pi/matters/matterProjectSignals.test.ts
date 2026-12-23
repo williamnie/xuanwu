@@ -28,7 +28,7 @@ describe("项目信号交给大脑", () => {
       [stuckMatter, "stale_issue"], [holdMatter, "project_hold:dirty_worktree"]
     ]));
 
-    await runMatterSessions(db, { immediate: true, decide: async () => undefined });
+    await runMatterSessions(db, { decide: async () => undefined });
     const delivered = readMatterView(db, holdMatter)!.events.find((event) => event.kind === "delivered");
     expect(delivered?.payload).toMatchObject({ mode: "brief", actor: "fallback" });
   });

@@ -163,7 +163,7 @@ export function decision(
  */
 export async function settleBrainVerdicts(runtime: PiAcceptanceApplicationRuntime): Promise<void> {
   await settlePredraftsForTest();
-  const result = await runMatterSessions(runtime.database, { immediate: true, decide: async () => undefined, runtime });
+  const result = await runMatterSessions(runtime.database, { decide: async () => undefined, runtime });
   const failure = result.acceptance?.failed[0];
   if (failure) throw new Error(failure.error);
 }

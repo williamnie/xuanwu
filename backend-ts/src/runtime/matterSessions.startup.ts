@@ -5,17 +5,17 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import type { AppEvent, EventBus } from "../events/bus.ts";
 import type { PiConversationContext } from "../http/pi/piConversationApi.ts";
+import { INBOX_CHAT_UPDATED_EVENT } from "../http/pi/piInboxApi.ts";
 import { continueChatsWithActionResults } from "../http/pi/piConversationActionResults.ts";
 import { MATTER_DRAFT_SEND_BLOCKED_EVENT } from "../pi/matters/matterDrafts.ts";
 import { runMatterSessions, type MatterDecide, type MatterRunResult } from "../pi/matters/matterSession.ts";
 import { startProjectLoop } from "../runner/projectLoopManager.ts";
-import { parseObject } from "../util/json.ts";
 import { errorMessage } from "../util/values.ts";
 
 const POLL_MS = 10_000;
 const WAKE_DELAY_MS = 200;
-/** 动作有了下落，或主人改了事项：不等下一次轮询。 */
-const WAKE_EVENTS = new Set(["pi.action_completed", "pi.action_failed", "pi.action_rejected", "pi.action_changes_requested", "matter.updated"]);
+/** 动作有了下落、主人改了事项、点发送时发现草稿过时、分拣刚出结论：不等下一次轮询。 */
+const WAKE_EVENTS = new Set([MATTER_DRAFT_SEND_BLOCKED_EVENT, INBOX_CHAT_UPDATED_EVENT, "pi.action_completed", "pi.action_failed", "pi.action_rejected", "pi.action_changes_requested", "matter.updated"]);
 
 export type MatterSessionRuntimeOptions = {
   chat?: Omit<PiConversationContext, "bus" | "database">;
@@ -32,9 +32,9 @@ export function startMatterSessionRuntime(db: RunnerDatabase, bus: EventBus, opt
   };
   let stopped = false;
   let wakeTimer: ReturnType<typeof setTimeout> | undefined;
-  const run = (immediate: readonly number[] = []) => {
+  const run = () => {
     if (stopped) return;
-    void runMatterSessions(db, { immediate, decide: options.decide, runtime })
+    void runMatterSessions(db, { decide: options.decide, runtime })
       .then((result) => options.onSettled?.(result))
       .catch((error) => { if (!stopped) console.warn("[matters] running matter sessions failed:", errorMessage(error)); });
     void continueChatsWithActionResults(chat)
@@ -42,11 +42,9 @@ export function startMatterSessionRuntime(db: RunnerDatabase, bus: EventBus, opt
   };
   const wakeSoon = () => { wakeTimer ??= setTimeout(() => { wakeTimer = undefined; run(); }, WAKE_DELAY_MS); };
   const stopObserving = bus.observe((event: AppEvent) => {
-    // 主人点发送时发现草稿过时了：他正等着，这件事不等合并窗口。
-    if (event.type === MATTER_DRAFT_SEND_BLOCKED_EVENT) run([Number(parseObject(String(event.payload ?? "")).matter_id) || 0]);
-    else if (WAKE_EVENTS.has(event.type)) wakeSoon();
+    if (WAKE_EVENTS.has(event.type)) wakeSoon();
   });
-  const poll = setInterval(() => run(), options.pollMs ?? POLL_MS);
+  const poll = setInterval(run, options.pollMs ?? POLL_MS);
   return () => {
     stopped = true;
     stopObserving();

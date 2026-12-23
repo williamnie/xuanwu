@@ -64,7 +64,7 @@ export async function replayDecision(db: RunnerDatabase, matterId: number, decid
   const started = performance.now();
   let error = "";
   try {
-    const result = await runMatterSessions(db, { immediate: true, ...(decide ? { decide } : {}) });
+    const result = await runMatterSessions(db, { ...(decide ? { decide } : {}) });
     if (result.status === "failed") error = result.reason;
   } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
   const view = readMatterView(db, matterId)!;

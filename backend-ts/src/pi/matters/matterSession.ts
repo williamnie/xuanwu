@@ -14,26 +14,28 @@ import type { EventBus } from "../../events/bus.ts";
 import { bt } from "../../i18n/text.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import { errorMessage } from "../../util/values.ts";
+import { getIssue } from "../../db/repositories/issues.ts";
 import { getPiAction } from "../../db/repositories/pi.ts";
 import { openActions } from "../actions/actionReturns.ts";
 import { runBrainBackgroundTurn } from "../brain/brainTurn.ts";
-import { markCompletionReplyPredraftSeen } from "../issues/completionReply.ts";
+import { markCompletionReplyPredraftSeen, predraftedCompletionReply } from "../issues/completionReply.ts";
 import { MATTER_ENTRUSTED_EVENT, proposeEntrustedIssue } from "./entrustedMatter.ts";
 import { MATTER_ACTION_RESULT_EVENT, raiseMatterActionResults } from "./matterActionResults.ts";
+import { heldFingerprint } from "./matterHeldAcceptance.ts";
 import { ISSUE_FAILED_EVENT } from "./matterIssueEvents.ts";
+import { syncMatterLinks } from "./matterLinking.ts";
 import { PROJECT_SIGNAL_EVENT } from "./matterProjectSignals.ts";
 import { heldPredrafts, MATTER_NUDGE, matterPrompt } from "./matterPrompt.ts";
 import { matterConversationId, matterSession, saveMatterSession } from "./matterSessionStore.ts";
 import { appendMatterEvent, pendingMatterEvents, readMatterView, resolveMatterId, settleMatterEvent, type MatterEvent } from "./matterStore.ts";
 import { deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
-import { MATTER_AMENDED_EVENT, MATTER_TAKE_ON_EVENT } from "./ownerMatterTools.ts";
+import { MATTER_TAKE_ON_EVENT } from "./ownerMatterTools.ts";
 
-/** 旁人的消息、验收结果这类事件先攒一会儿，连着来的并进同一条消息；主人自己的话和批准结果不等。 */
-export const MATTER_DEBOUNCE_MS = 180_000;
 export const MATTER_SESSIONS_PARALLEL = 3;
 export const MATTER_TURN_TIMEOUT_MS = 900_000;
 export const MATTER_AWAITING_APPROVAL_EVENT = "awaiting_approval";
-const IMMEDIATE_KINDS = new Set<string>([MATTER_TAKE_ON_EVENT, MATTER_AMENDED_EVENT, MATTER_ENTRUSTED_EVENT, MATTER_ACTION_RESULT_EVENT, "draft_send_blocked"]);
+/** 验收通过时后台正在写给对方的回复（模型最长 30 秒，见 predraftCompletionReply）：等它写好再叫醒，结果和回复一次说完。 */
+const PREDRAFT_WAIT_MS = 40_000;
 
 export type MatterTurn = { matterId: number; conversationId: string; onIssueEnqueued?: (projectId: string) => void };
 /** 往这件事的会话里说一句，让模型办到它停下来。可在测试里替换。 */
@@ -44,8 +46,6 @@ export type MatterRuntime = {
 };
 export type MatterRunOptions = {
   now?: Date;
-  /** true：所有事都不等合并窗口；给事项 id 时只有这些不等。 */
-  immediate?: boolean | readonly number[];
   decide?: MatterDecide;
   runtime?: MatterRuntime;
 };
@@ -68,8 +68,14 @@ export async function runMatterSessions(db: RunnerDatabase, options: MatterRunOp
   raiseMatterActionResults(db, now);
   const running = runningByDb.get(db) ?? new Set<number>();
   runningByDb.set(db, running);
-  const { ready, reason } = readyMatters(db, now, options.immediate ?? false);
-  const starting = ready.filter((item) => !running.has(item.matterId)).slice(0, Math.max(0, MATTER_SESSIONS_PARALLEL - running.size));
+  let { ready, reason } = readyMatters(db, now);
+  const idle = () => ready.filter((item) => !running.has(item.matterId)).slice(0, Math.max(0, MATTER_SESSIONS_PARALLEL - running.size));
+  if (idle().length > 0) {
+    // 分拣刚出的卡片、任务先挂到事项上，模型才看得到，不会对同一条消息再起草一遍；挂靠时也可能发现事情已经了结。
+    syncMatterLinks(db, { now });
+    ({ ready, reason } = readyMatters(db, now));
+  }
+  const starting = idle();
   for (const { matterId } of starting) running.add(matterId);
   const outcomes = await Promise.all(starting.map(async (item) => {
     try { return await runMatterTurn(db, item, now, options); }
@@ -107,7 +113,11 @@ async function applyVerdicts(db: RunnerDatabase, runtime: MatterRuntime | undefi
   }
 }
 
-function readyMatters(db: RunnerDatabase, now: Date, immediate: boolean | readonly number[]): { ready: ReadyMatter[]; reason: "idle" | "debounce" } {
+/**
+ * 有没看过的事件就办，不再攒时间窗：同事的话说没说完，分拣前 Jev 已经判断过（pi/inbox/triagePacing.ts），连着发的几条已并成一段；
+ * 回合跑着的时候又来的，留到这段会话的下一个回合一起看。
+ */
+function readyMatters(db: RunnerDatabase, now: Date): { ready: ReadyMatter[]; reason: "idle" | "predraft" } {
   const groups = new Map<number, MatterEvent[]>();
   for (const event of dropSettledDraftCreatedEvents(db, pendingMatterEvents(db, 500), now)) {
     groups.set(event.matter_id, [...(groups.get(event.matter_id) ?? []), event]);
@@ -119,10 +129,16 @@ function readyMatters(db: RunnerDatabase, now: Date, immediate: boolean | readon
     const fresh = events.filter((event) => event.id > seen);
     if (fresh.length > 0) waiting.push({ matterId, events, fresh });
   }
-  const wake = (matterId: number) => typeof immediate === "boolean" ? immediate : immediate.includes(matterId);
-  const ready = waiting.filter(({ matterId, fresh }) => wake(matterId) || fresh.some((event) => IMMEDIATE_KINDS.has(event.kind))
-    || now.getTime() - Date.parse(fresh[0]!.created_at) >= MATTER_DEBOUNCE_MS);
-  return { ready, reason: waiting.length > 0 ? "debounce" : "idle" };
+  const ready = waiting.filter(({ fresh }) => !fresh.every((event) => predraftInFlight(db, event, now)));
+  return { ready, reason: waiting.length > 0 ? "predraft" : "idle" };
+}
+
+function predraftInFlight(db: RunnerDatabase, event: MatterEvent, now: Date): boolean {
+  if (event.kind !== "issue_accepted" || now.getTime() - Date.parse(event.created_at) >= PREDRAFT_WAIT_MS) return false;
+  const issueId = Number(event.payload.issue_id);
+  const issue = Number.isSafeInteger(issueId) && issueId > 0 ? getIssue(db, issueId) : null;
+  const fingerprint = issue?.source_turn_id.startsWith("inbox_chat:") ? heldFingerprint(db, issue.id) : null;
+  return Boolean(fingerprint) && predraftedCompletionReply(db, issue!.id, fingerprint!) === null;
 }
 
 async function runMatterTurn(db: RunnerDatabase, item: ReadyMatter, now: Date, options: MatterRunOptions): Promise<TurnOutcome> {

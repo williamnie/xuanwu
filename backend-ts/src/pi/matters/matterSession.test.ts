@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
-import { MATTER_DEBOUNCE_MS, runMatterSessions, type MatterDecide } from "./matterSession.ts";
+import { runMatterSessions, type MatterDecide } from "./matterSession.ts";
 import { addMatterIntent, appendMatterEvent, createMatter, linkEntity, readMatterView } from "./matterStore.ts";
 import { createMatterTools } from "./matterTools.ts";
 
@@ -21,19 +21,43 @@ function setup(db: RunnerDatabase, at: Date) {
 const call = (db: RunnerDatabase, name: string, input: unknown) =>
   createMatterTools(db, { source: "pi_main" }).find((tool) => tool.name === name)!.execute("t1", input as never, undefined, undefined, undefined as never);
 
-describe("main pi turn", () => {
-  test("waits for the burst to settle unless woken immediately", async () => {
+describe("matter session turn", () => {
+  test("a change is handled right away; what arrives during the turn goes into the next one", async () => {
     const db = await open();
     const now = new Date();
-    setup(db, now);
-    expect((await runMatterSessions(db, { now, decide: async () => undefined })).reason).toBe("debounce");
-    expect((await runMatterSessions(db, { now, immediate: true, decide: async () => undefined })).status).toBe("ran");
-    expect((await runMatterSessions(db, { now, immediate: true })).reason).toBe("idle");
+    const matter = setup(db, now);
+    const seen: string[] = [];
+    const decide: MatterDecide = async (_db, prompt) => {
+      seen.push(prompt);
+      if (seen.length === 1) for (const n of [1, 2]) appendMatterEvent(db, { matterId: matter.id, kind: "new_message", dedupeKey: `m${n}`, needsDecision: true, payload: { text: `补充${n}` } });
+      await call(db, "matter_deliver", { matter_id: matter.id, mode: "silent", text: "知道了" });
+    };
+    expect(await runMatterSessions(db, { now, decide })).toMatchObject({ status: "ran", decided: 1 });
+    expect(await runMatterSessions(db, { decide })).toMatchObject({ status: "ran", decided: 2 });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toContain("补充1");
+    expect(seen[1]).toContain("补充2");
+    expect((await runMatterSessions(db, { decide })).reason).toBe("idle");
+  });
+
+  test("cards made by triage a moment ago are already attached when the session looks at the new message", async () => {
+    const db = await open();
+    const { createActionProposal } = await import("../../db/repositories/pi/actionProposals.ts");
+    const matter = createMatter(db, { title: "部署 Dev", originKind: "inbox_proposal" });
+    db.sqlite.run("insert into external_events (id,source,external_id,dedupe_key,event_type,content,sender_key,is_self) values (31,'demo','e31','e31','message','好了吗','alice',0)");
+    linkEntity(db, { matterId: matter.id, entityType: "external_event", entityId: 31, role: "context" });
+    appendMatterEvent(db, { matterId: matter.id, kind: "new_message", dedupeKey: "e31", needsDecision: true, payload: { text: "好了吗" } });
+    createActionProposal(db, { id: "just-drafted", origin: "inbox", skill_run_id: "triage:1", source_item_ids: ["inbox_chat:7"], evidence_refs: ["external_event:31"], summary: "回复进度",
+      actions: [{ type: "message.reply_draft", requires_approval: true, payload: { draft: "还在部署，好了告诉你" } }] });
+    let prompt = "";
+    await runMatterSessions(db, { decide: async (_db, input) => { prompt = input; await call(db, "matter_deliver", { matter_id: matter.id, mode: "silent", text: "已有草稿" }); } });
+    expect(prompt).toContain("pi_action_proposal:just-drafted");
+    expect(prompt).toContain("还在部署，好了告诉你");
   });
 
   test("a tool decision settles the event; the prompt carries the requester's words and the stale draft", async () => {
     const db = await open();
-    const at = new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000);
+    const at = new Date(Date.now() - 60_000);
     const matter = setup(db, at);
     let seen = "";
     const decide: MatterDecide = async (_db, prompt) => {
@@ -50,7 +74,7 @@ describe("main pi turn", () => {
   test("no decision or a failed turn falls back to pushing execution issue results without closing", async () => {
     for (const decide of [async () => undefined, async () => { throw new Error("model down"); }] as MatterDecide[]) {
       const db = await open();
-      const matter = setup(db, new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000));
+      const matter = setup(db, new Date(Date.now() - 60_000));
       const result = await runMatterSessions(db, { decide });
       expect(result).toMatchObject({ decided: 0, fallback: 1 });
       const view = readMatterView(db, matter.id)!;
@@ -63,7 +87,7 @@ describe("main pi turn", () => {
 
   test("close needs evidence and marks the matter done", async () => {
     const db = await open();
-    const matter = setup(db, new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000));
+    const matter = setup(db, new Date(Date.now() - 60_000));
     await runMatterSessions(db, {
       decide: async () => {
         await call(db, "matter_close", { matter_id: matter.id, summary: "三个提交已合入 app-dev 并部署 Dev", evidence_refs: ["issue:1217"], requirements: [{ asked: "合到 app-dev", evidence: "issue:1217 合并记录", met: true }, { asked: "部署 dev", evidence: "Dev 部署成功", met: true }] });
@@ -78,7 +102,7 @@ describe("main pi turn", () => {
     const { insertIssue, insertProject } = await import("../../testing/harness.ts");
     const { createAgentProfile } = await import("../../db/repositories/agentProfiles.ts");
     const { getIssue } = await import("../../db/repositories/issues.ts");
-    const at = new Date(Date.now() - MATTER_DEBOUNCE_MS - 120_000);
+    const at = new Date(Date.now() - 120_000);
     insertProject(db, "movo-mobile");
     createAgentProfile(db, { id: "prof-codex-1", name: "Codex 执行者", provider: "codex", model: "gpt-5" });
     const origIssueId = insertIssue(db, {
@@ -132,7 +156,7 @@ describe("main pi turn", () => {
     db.sqlite.run("update issues set status = 'done' where id = ?", [redispatchedIssueId]);
     appendMatterEvent(db, {
       matterId: matter.id, kind: "issue_accepted", dedupeKey: "1216:run2:accepted", needsDecision: true,
-      now: new Date(Date.now() - MATTER_DEBOUNCE_MS - 30_000),
+      now: new Date(Date.now() - 30_000),
       payload: { issue_id: redispatchedIssueId, result_summary: "已合并到 app-dev，但 Dev 部署权限不足未能部署。" }
     });
     let limitError = "";
@@ -165,7 +189,7 @@ describe("main pi turn", () => {
   test("#1301/#1302 场景：原执行任务仍在 triage/todo/in_progress 且未进入等大脑验收结论时，拒绝 matter_redispatch 且不消耗补派额度", async () => {
     const db = await open();
     const { insertIssue, insertProject } = await import("../../testing/harness.ts");
-    const at = new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000);
+    const at = new Date(Date.now() - 60_000);
     insertProject(db, "movo-web");
     for (const status of ["triage", "todo", "in_progress"] as const) {
       const issueId = insertIssue(db, { project_id: "movo-web", title: `按新版设计推进（${status}）`, status });
@@ -181,7 +205,7 @@ describe("main pi turn", () => {
 
   test("宁不结案不乱判、宁进简报不乱推：有一条没做到就拒绝结案；推送不说主人要做什么就进简报", async () => {
     const db = await open();
-    const matter = setup(db, new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000));
+    const matter = setup(db, new Date(Date.now() - 60_000));
     await expect(call(db, "matter_close", { matter_id: matter.id, summary: "收到了", evidence_refs: ["issue:1216"], requirements: [
       { asked: "确认三个分支收到", evidence: "远端都有", met: true }, { asked: "合到 app-dev 部署 dev", evidence: "", met: false }
     ] })).rejects.toThrow("合到 app-dev 部署 dev");
@@ -196,10 +220,10 @@ describe("main pi turn", () => {
     expect(executionResult.details).toMatchObject({ mode: "push" });
   });
 
-  test("草稿在防抖窗口内已被主人批准发送后，自动结掉 draft_created 不再触发后台回合；后续事件提示按执行结果标注是否已发送", async () => {
+  test("草稿在后台回合开始前已被主人批准发送后，自动结掉 draft_created 不再触发后台回合；后续事件提示按执行结果标注是否已发送", async () => {
     const db = await open();
     const { createActionProposal, approveActionProposal } = await import("../../db/repositories/pi/actionProposals.ts");
-    const at = new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000);
+    const at = new Date(Date.now() - 60_000);
     const matter = createMatter(db, { title: "部署到 Dev：7598c85", originKind: "inbox_proposal", now: at });
     const draftId = "inbox-completion-reply:issue:1306";
     createActionProposal(db, {
@@ -216,7 +240,7 @@ describe("main pi turn", () => {
       payload: { draft_id: draftId }
     });
 
-    // 主人在防抖窗口内直接批准发送草稿 → draft_created 立刻被结掉，不再跑后台回合
+    // 主人在后台回合开始前直接批准发送草稿 → draft_created 立刻被结掉，不再跑后台回合
     approveActionProposal(db, draftId, "user:mobile");
     expect(readMatterView(db, matter.id)!.events.find((event) => event.kind === "draft_created")!.decision_outcome).toBe("decided");
     let called = false;

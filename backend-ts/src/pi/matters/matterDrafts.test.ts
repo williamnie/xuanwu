@@ -218,7 +218,7 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
     expect(listMatters(db, { open: false })).toHaveLength(1);
   });
 
-  test("M1.4 端到端闭环：事实变化 → 草稿过期 → 发送被拦并跳过防抖唤醒主 Pi → draft_update 重写 → 再次发送成功入 outbox", async () => {
+  test("M1.4 端到端闭环：事实变化 → 草稿过期 → 发送被拦并立即叫醒事项会话 → draft_update 重写 → 再次发送成功入 outbox", async () => {
     const db = await database();
     const { startMatterSessionRuntime } = await import("../../runtime/matterSessions.startup.ts");
     const { createMatterTools } = await import("./matterTools.ts");
@@ -226,7 +226,7 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
     const matter = createMatter(db, { title: "孟浩 Dev 部署回复", originKind: "inbox" });
     linkEntity(db, { matterId: matter.id, entityType: "pi_action_proposal", entityId: proposal.id, role: "draft" });
 
-    // 1) 刚发生部署完成事件（还在合并窗口内）：草稿同事务标 stale
+    // 1) 刚发生部署完成事件：草稿同事务标 stale
     appendMatterEvent(db, {
       matterId: matter.id,
       kind: "issue_accepted",
@@ -236,7 +236,7 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
     });
     expect(draftStaleness(db, "pi_action_proposal", proposal.id).stale).toBe(true);
 
-    // 2) 挂载 startMatterSessionRuntime：模拟用户点发送被拦后，主 Pi 被跳过防抖立即唤醒并调用 draft_update
+    // 2) 挂载 startMatterSessionRuntime：模拟用户点发送被拦后，事项会话被立即叫醒并调用 draft_update
     const bus = new EventBus();
     let seenPrompt = "";
     let resolveWake!: (result: { status: string; decided: number; fallback: number }) => void;
@@ -288,7 +288,7 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
 
   test("M1.4 兜底恢复闭环：主 Pi 首次回合失败走 fallback 后，用户点发送仍能重新唤醒主 Pi 作废草稿", async () => {
     const db = await database();
-    const { MATTER_DEBOUNCE_MS, runMatterSessions } = await import("./matterSession.ts");
+    const { runMatterSessions } = await import("./matterSession.ts");
     const { startMatterSessionRuntime } = await import("../../runtime/matterSessions.startup.ts");
     const { createMatterTools } = await import("./matterTools.ts");
     const { proposal } = seedReplyProposal(db, "draft-e2e-fallback", "过时的回复草稿");
@@ -301,7 +301,7 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
       dedupeKey: "e2e:fallback:msg1",
       payload: { summary: "用户已在钉钉亲自回复" },
       needsDecision: true,
-      now: new Date(Date.now() - MATTER_DEBOUNCE_MS - 60_000)
+      now: new Date(Date.now() - 60_000)
     });
 
     // 1) 第一次主 Pi 回合报错走兜底：事件已 settle 为 fallback，但草稿保持 stale

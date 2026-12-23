@@ -54,7 +54,7 @@ test("the matter tools reach the model, the turn stops at the approval, and the 
   expect(existsSync(file)).toBe(true);
   // 还在等主人：事件留着不结，也不会空转。
   expect(pendingMatterEvents(db)).toHaveLength(1);
-  expect((await runMatterSessions(db, { immediate: true })).reason).toBe("idle");
+  expect((await runMatterSessions(db)).reason).toBe("idle");
   expect(seen).toHaveLength(2);
 
   await resolvePiActionDecision({ database: db }, { actionID: action.id, decision: "approve", actor: "user" });
@@ -72,7 +72,7 @@ test("the matter tools reach the model, the turn stops at the approval, and the 
   expect(resumed).toContain(`mkdir ${target}`);
   expect(resumed).toContain("completed");
   expect(readMatterView(db, id)!.status).toBe("done");
-  expect((await runMatterSessions(db, { immediate: true })).reason).toBe("idle");
+  expect((await runMatterSessions(db)).reason).toBe("idle");
   expect(seen).toHaveLength(4);
 });
 
@@ -91,7 +91,7 @@ test("a rejected action comes back as the owner's no, not as something to retry"
 test("an execution cut off by a restart is reported as interrupted instead of waiting forever", async () => {
   const { action, db, id } = await submitted();
   db.sqlite.run("update pi_actions set status = 'executing', updated_at = ? where id = ?", [new Date().toISOString(), action.id]);
-  expect((await runMatterSessions(db, { immediate: true })).reason).toBe("idle");
+  expect((await runMatterSessions(db)).reason).toBe("idle");
   db.sqlite.run("update pi_actions set updated_at = ? where id = ?", [new Date(Date.now() - 2 * 3_600_000).toISOString(), action.id]);
   let prompt = "";
   await runMatterSessions(db, { decide: async (_db, input) => { prompt = input; await call(db, "matter_deliver", { matter_id: id, mode: "push", text: "命令执行到一半断了，我重新查一下。" }); } });

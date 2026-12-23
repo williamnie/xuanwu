@@ -26,7 +26,6 @@ test("主人交代的事记成事项（原话为意图），大脑在后台回�
   expect(readMatterView(db, matterId)).toMatchObject({ status: "in_progress", intents: [{ kind: "original", requester: "owner", raw_quote: ASK }] });
   let prompt = "";
   const result = await runMatterSessions(db, {
-    immediate: true,
     decide: async (_db, input) => {
       prompt = input;
       await call(db, "matter_deliver", { matter_id: matterId, mode: "push", text: "M5 Pro 款贵 4500 元。" });
@@ -44,7 +43,7 @@ test("只有主人自己的对话能交代；大脑没做完时兜底进简报�
   expect(createOwnerMatterTools(db, { source: "pi_main" }).map((tool) => tool.name)).not.toContain("matter_take_on");
   expect((await takeOn(db, { source: "runner_chat", sourceTurn: { id: "t", source: "runner_chat", userPrompt: "" } })).ok).toBe(false);
   const { matter_id: matterId } = await takeOn(db, owner(ASK));
-  expect(await runMatterSessions(db, { immediate: true, decide: async () => { throw new Error("model down"); } })).toMatchObject({ status: "failed", fallback: 1 });
+  expect(await runMatterSessions(db, { decide: async () => { throw new Error("model down"); } })).toMatchObject({ status: "failed", fallback: 1 });
   const delivered = readMatterView(db, matterId)!.events.find((event) => event.kind === "delivered")!;
   expect(delivered.payload).toMatchObject({ mode: "brief", actor: "fallback" });
   expect(String(delivered.payload.text)).toContain("Mac mini 比价");

@@ -31,7 +31,6 @@ test("a colleague's question is answered in the matter's own session: the owner 
     await call(db, "matter_deliver", { matter_id: id, mode: "brief", text: "51 已经完成。" });
     await call(db, "draft_reply", { matter_id: id, text: "51 已经完成了。" });
   } });
-  // 不等合并窗口：同事在等。
   expect(result).toMatchObject({ status: "ran", decided: 1, fallback: 0 });
   expect(prompt).toContain("查一下 51 的状态");
   const [draft] = proposals(db);
@@ -66,7 +65,7 @@ test("when the session cannot look it up, the owner gets one task card and nothi
   const db = await open();
   const id = entrusted(db);
   expect(await runMatterSessions(db, { decide: async () => { throw new Error("model down"); } })).toMatchObject({ status: "failed", fallback: 1 });
-  expect((await runMatterSessions(db, { immediate: true, decide: async () => undefined })).reason).toBe("idle");
+  expect((await runMatterSessions(db, { decide: async () => undefined })).reason).toBe("idle");
   expect(proposals(db)).toHaveLength(1);
   expect(readMatterView(db, id)!.events.map((event) => event.kind)).toContain(DISPATCH_PROPOSED_EVENT);
   expect(db.sqlite.query("select id from issues").all()).toEqual([]);
