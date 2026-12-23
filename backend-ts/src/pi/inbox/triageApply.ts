@@ -24,6 +24,8 @@ import { appendInboxIssueFollowup, findChatActiveIssueMatter } from "./triageIss
  * 不会进入 payload；回复目标由引擎从会话取；Inbox 来源的 action_mode 固定为 draft_only。
  */
 import { attachTriageMessages, quotedOpenMatter } from "../matters/matterTriage.ts";
+import { getMatter, matterForEntity } from "../matters/matterStore.ts";
+import { quotedOriginal } from "./quotedMessages.ts";
 import { deduplicateInboxProposals, deduplicateSameChatAttentionItems } from "./proposalDedup.ts";
 import { supersedeTodosOnTriageUpgrade } from "./todoSupersede.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -364,9 +366,9 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       const projectId = decision.conclusion === "triage_issue" ? resolveProject(decision, input.context.project, requiring) : null;
       const waitedFor = new Set(input.context.segment.filter((message) => decision.refs.includes(message.ref))
         .map((message) => matchWaitingMatter(db, chat.source, message.sender_key, message.text)).filter((id) => id !== null));
-      const fallbackMatter = decision.conclusion !== "ignore" && waitedFor.size === 1 ? [...waitedFor][0] : undefined;
-      let matterId = decision.matter_id ?? fallbackMatter
-        ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
+      // 模型指认的优先，其次是引用，最后才按字面猜是不是在答我们等的那件事。
+      const waitedMatter = waitedFor.size === 1 ? [...waitedFor][0]! : null;
+      let matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids) ?? waitedMatter);
       let proposalId = "";
       let attentionId = 0;
       const writtenMemories = writeMemories(db, chat, decision, segmentSenders, projectId?.project_id ?? "", now);
@@ -512,10 +514,17 @@ function quotedMatterFor(db: RunnerDatabase, chatId: number, eventIds: number[])
   for (const id of eventIds) {
     const row = db.sqlite.query<{ content: string; is_self: number }, [number]>("select content, is_self from external_events where id = ?").get(id);
     if (!row || row.is_self === 1) continue;
-    const matterId = quotedOpenMatter(db, chatId, row.content);
+    // 渠道给了被引用消息的编号就认编号；没给（或那条没收到）才按引用的文字对。
+    const original = quotedOriginal(db, id);
+    const matterId = original ? openMatterOf(db, original.id) : quotedOpenMatter(db, chatId, row.content);
     if (matterId !== null) return matterId;
   }
   return null;
+}
+
+function openMatterOf(db: RunnerDatabase, eventId: number): number | null {
+  const matterId = matterForEntity(db, "external_event", eventId);
+  return matterId !== null && !["done", "dropped"].includes(getMatter(db, matterId)!.status) ? matterId : null;
 }
 
 /** 挂事项失败不能挡住分拣：结论照常落库，这条消息之后由 T2 的派生关系挂靠。 */

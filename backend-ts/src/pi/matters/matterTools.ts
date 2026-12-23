@@ -20,7 +20,9 @@ import { questionForDelivery } from "./matterDeliveryCheck.ts";
 import { lookupQuestion } from "./matterLookups.ts";
 import { updateMatterDraft, voidMatterDraft } from "./matterDrafts.ts";
 import { FACT_NOTICE_SENT_EVENT, sendFactNotice } from "./factNotice.ts";
-import { DISPATCH_PROPOSED_EVENT, draftMatterReply, needsOwnerGoAhead, REPLY_DRAFTED_EVENT } from "./entrustedMatter.ts";
+import { DISPATCH_PROPOSED_EVENT, draftMatterReply, MATTER_ENTRUSTED_EVENT, needsOwnerGoAhead, REPLY_DRAFTED_EVENT } from "./entrustedMatter.ts";
+import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
+import { matterSession } from "./matterSessionStore.ts";
 import { heldIssuesOfMatter } from "./matterHeldAcceptance.ts";
 import {
   appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, MatterError, mergeMatters,
@@ -32,7 +34,8 @@ export const MATTER_TOOL_NAMES = [
 ] as const;
 export const MATTER_READ_TOOL_NAMES = ["matter_view"] as const;
 /** 这些事件说明主 Pi 对这件事做了决定。 */
-export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "redispatched", "asked_user", "status_set", "merged", "draft_updated", "draft_voided", "owner_dispatched", REPLY_DRAFTED_EVENT, DISPATCH_PROPOSED_EVENT, FACT_NOTICE_SENT_EVENT] as const;
+const ANSWERED_BY_OWNER_EVENT = "answered_by_owner";
+export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "redispatched", "asked_user", "status_set", "merged", "draft_updated", "draft_voided", "owner_dispatched", REPLY_DRAFTED_EVENT, DISPATCH_PROPOSED_EVENT, FACT_NOTICE_SENT_EVENT, ANSWERED_BY_OWNER_EVENT] as const;
 export const MATTER_TEXT_MAX = 1000;
 export type DeliveryMode = "push" | "brief" | "silent";
 
@@ -48,6 +51,8 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
   const now = () => context.now?.() ?? new Date();
   const actor = context.source || "pi_main";
   const exact = (text: string) => restoreExactRefs(db, text);
+  /** 主人在自己的对话里说要接着办，照办；后台回合才需要防着拿旧事实做决定。 */
+  const late = (id: number) => !isRunnerChatSource(context.source) && answeredByOwner(db, id);
   return [
     tool("matter_view", "Read one matter in full: intents (requester's exact words), linked entities, recent events.",
       Type.Object({ matter_id: matterId }, { additionalProperties: false }),
@@ -63,6 +68,10 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
       async (input) => {
         const delivery = { matterId: input.matter_id, mode: input.mode, text: exact(input.text), ownerAction: input.owner_action, actor };
         if (input.mode !== "push") return deliverMatter(db, { ...delivery, now: now() });
+        if (late(input.matter_id)) {
+          if (!input.owner_action?.trim()) return deliverMatter(db, { ...delivery, now: now() });
+          return { ...deliverMatter(db, { ...delivery, mode: "brief", now: now() }), downgraded_from: "push", reason: ANSWERED_BY_OWNER_NOTE };
+        }
         const { question, askedRefs } = await questionForDelivery(db, input.matter_id, delivery.text, context.checkModel);
         return deliverMatter(db, { ...delivery, question, askedRefs, now: now() });
       }),
@@ -89,6 +98,7 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
     tool("matter_ask_user", "The owner must decide something before this matter can move. Sends the question now and marks the matter waiting for the owner.",
       Type.Object({ matter_id: matterId, question: Type.String({ minLength: 1, maxLength: MATTER_TEXT_MAX }) }, { additionalProperties: false }),
       (input) => {
+        if (late(input.matter_id)) return skipAnswered(db, input.matter_id, actor, now());
         const asked = exact(input.question);
         const { question, refs } = lookupQuestion(db, input.matter_id, asked);
         return askUser(db, { matterId: input.matter_id, question: [asked, question].filter(Boolean).join("\n"), askedRefs: refs, actor, now: now() });
@@ -102,7 +112,8 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
         follow_up_after: Type.Optional(Type.String({ description: "ISO timestamp with time zone." })),
         reason: Type.String({ minLength: 1, maxLength: 300 })
       }, { additionalProperties: false }),
-      (input) => setStatus(db, { matterId: input.matter_id, status: input.status, reason: input.reason, person: input.person, topic: input.topic, followUpAfter: input.follow_up_after, actor, now: now() })),
+      (input) => input.status !== "dropped" && late(input.matter_id) ? skipAnswered(db, input.matter_id, actor, now())
+        : setStatus(db, { matterId: input.matter_id, status: input.status, reason: input.reason, person: input.person, topic: input.topic, followUpAfter: input.follow_up_after, actor, now: now() })),
     tool("matter_merge", "Two matters are the same thing (for example a duplicate issue). Moves everything from `from` into `into`.",
       Type.Object({ from: matterId, into: matterId, reason: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }),
       (input) => mergeAndRecord(db, { from: input.from, into: input.into, reason: input.reason, actor, now: now() })),
@@ -128,6 +139,36 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
       }, { additionalProperties: false }),
       (input) => voidMatterDraft(db, { draftId: input.draft_id, entityType: input.entity_type, reason: input.reason, actor, now: now() }))
   ];
+}
+
+/** 同事发来消息引起的待决事件；别的（主人的补充、执行结果……）是另外的活，主人回了对方也不算办完。 */
+const MESSAGE_EVENT_KINDS = ["new_message", "waited_reply", "draft_created", MATTER_ENTRUSTED_EVENT];
+const ANSWERED_BY_OWNER_NOTE = "the owner already replied to this person and the matter is closed; do not ask the owner about it or reopen it. If real work is still left, use dispatch_start; otherwise stop here";
+
+/**
+ * 主人自己回了对方，这件事因此结了案，而这一回合看到的都是那之前的消息：再问主人、再改回进行中都是拿旧事实做的决定。
+ * 之后又来了新消息、这一回合也看到了，或者手上还有别的活，就照常办。
+ */
+function answeredByOwner(db: RunnerDatabase, matterId: number): boolean {
+  const matter = getMatter(db, resolveMatterId(db, matterId));
+  if (matter?.status !== "done" && matter?.status !== "dropped") return false;
+  const answered = db.sqlite.query<{ id: number | null }, [number]>(`
+    select max(e.id) as id from matter_events e
+    left join pi_action_proposals p on p.id = json_extract(e.payload_json, '$.entity_id') and json_extract(e.payload_json, '$.entity_type') = 'pi_action_proposal'
+    where e.matter_id = ? and (e.kind = 'handled_elsewhere' or (e.kind = 'status_synced' and p.resolution = 'handled_by_user'))
+  `).get(matter.id)?.id;
+  if (!answered) return false;
+  return !db.sqlite.query<unknown, Array<string | number>>(`
+    select 1 from matter_events where matter_id = ? and needs_decision = 1 and decision_outcome = 'pending' and id <= ?
+      and (id > ? or kind not in (${MESSAGE_EVENT_KINDS.map(() => "?").join(",")})) limit 1
+  `).get(matter.id, matterSession(db, matter.id).seen_event_id, answered, ...MESSAGE_EVENT_KINDS);
+}
+
+/** 不照办，只记一笔：这一回合算处理过，不再提醒它「去问主人」。 */
+function skipAnswered(db: RunnerDatabase, matterId: number, actor: string, now: Date) {
+  const matter = getMatter(db, resolveMatterId(db, matterId))!;
+  appendMatterEvent(db, { matterId: matter.id, kind: ANSWERED_BY_OWNER_EVENT, dedupeKey: `${ANSWERED_BY_OWNER_EVENT}:${matter.id}:${now.toISOString()}:${crypto.randomUUID().slice(0, 8)}`, payload: { actor }, now });
+  return { matter_id: matter.id, status: matter.status, skipped: true, reason: ANSWERED_BY_OWNER_NOTE };
 }
 
 export type MatterDeliveryResult = { matter_id: number; mode: DeliveryMode; delivery: string; downgraded_from?: "push"; reason?: string; question_added?: string };

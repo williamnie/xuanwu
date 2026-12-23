@@ -13,8 +13,10 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { findSelfReplyForProposal } from "../feedback/behaviorFeedback.ts";
 import { basePayload, replyTarget } from "../inbox/triageApplyWrites.ts";
 import {
-  addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, matterForEntity, MatterError, readMatterView, resolveMatterId, setMatterStatus
+  addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, matterForEntity, MatterError, readMatterView, resolveMatterId, setMatterStatus,
+  type MatterIntent
 } from "./matterStore.ts";
+import { matterSession } from "./matterSessionStore.ts";
 
 export const MATTER_ENTRUSTED_EVENT = "entrusted";
 export const REPLY_DRAFTED_EVENT = "reply_drafted";
@@ -88,24 +90,39 @@ export function proposeEntrustedIssue(db: RunnerDatabase, input: {
   return { proposal_id: proposalId, created: true };
 }
 
+const externalEventId = (ref: string | undefined): number => Number(/^external_event:(\d+)$/.exec(ref ?? "")?.[1] ?? 0);
+
+/** 最初提要求的人说过的话：第一句，加上他后来在同一个会话里追加的（只算这段事项会话已经看到的，没看到的留给下一个回合）。 */
+function requesterMessages(db: RunnerDatabase, matterId: number): MatterIntent[] {
+  const [first, ...later] = readMatterView(db, matterId, 1)?.intents.filter((item) => item.kind === "original") ?? [];
+  if (!first) return [];
+  const seen = matterSession(db, matterId).seen_event_id;
+  return [first, ...later.filter((item) => item.requester === first.requester && Boolean(db.sqlite.query(`
+    select 1 from external_events a join external_events b on b.inbox_chat_id = a.inbox_chat_id
+    where a.id = ? and b.id = ? and exists (select 1 from matter_events where dedupe_key = ? and id <= ?)
+  `).get(externalEventId(first.source_ref), externalEventId(item.source_ref), `${item.source_ref}:new_message`, seen)))];
+}
+
 /** 给最初提要求的人起草回复；主人在卡片上点发送才会发出去。 */
 export function draftMatterReply(db: RunnerDatabase, input: { matterId: number; text: string; actor: string; now: Date }) {
   const matterId = resolveMatterId(db, input.matterId);
-  const intent = readMatterView(db, matterId, 1)?.intents.find((item) => item.kind === "original");
-  const externalId = Number(/^external_event:(\d+)$/.exec(intent?.source_ref ?? "")?.[1]);
-  const source = Number.isSafeInteger(externalId) && externalId > 0 ? db.sqlite.query<{ source: string; sender_key: string; inbox_chat_id: number }, [number]>(
+  const asked = requesterMessages(db, matterId);
+  const intent = asked.at(-1);
+  const externalId = externalEventId(intent?.source_ref);
+  const source = externalId > 0 ? db.sqlite.query<{ source: string; sender_key: string; inbox_chat_id: number }, [number]>(
     "select source,sender_key,inbox_chat_id from external_events where id = ? and is_self = 0"
   ).get(externalId) : null;
   const chat = source && `${source.source}:${source.sender_key}` === intent!.requester ? getInboxChat(db, source.inbox_chat_id) : null;
   if (!intent || !chat) throw new MatterError("this matter has no colleague's message to reply to; tell the owner with matter_deliver instead");
-  const existing = db.sqlite.query<{ id: string }, [number, string]>(`
+  // 对方追问前那句已经回过的，追问可以另起一条；还有没发的草稿时不再出第二张。
+  const existing = db.sqlite.query<{ id: string }, [number, string, string]>(`
     select p.id from pi_action_proposals p, json_each(case when json_valid(p.actions_json) then p.actions_json else '[]' end) a
     where p.origin = 'inbox' and p.status in ('proposed','approved')
       and json_extract(a.value,'$.type') in ('message.reply_draft','message.reply_send')
       and json_extract(a.value,'$.payload.inbox_chat_id') = ?
       and exists (select 1 from json_each(case when json_valid(p.evidence_refs_json) then p.evidence_refs_json else '[]' end)
-        where value = ?) limit 1
-  `).get(chat.id, intent.source_ref);
+        where value = ? or (p.status = 'proposed' and value in (select value from json_each(?)))) limit 1
+  `).get(chat.id, intent.source_ref, JSON.stringify(asked.map((item) => item.source_ref)));
   if (existing) return { drafted: false, draft_id: existing.id, reason: "a reply to this message already exists; use draft_update if it is still pending" };
   const purpose = bt("b.pi.matters.entrustedMatter.reply");
   const proposal = createActionProposal(db, {
