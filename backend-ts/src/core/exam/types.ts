@@ -1,3 +1,5 @@
+import type { Stage } from "./stage.ts";
+
 /** 考题和模拟台之间的约定。考题只认这里的东西，不碰基础代码的内部。 */
 
 export type CalendarItem = { id: string; from: string; to: string; title: string };
@@ -12,6 +14,9 @@ export interface WorldScript {
   activities?: Activity[];
   /** 接上部署、付款、删除、给 AI 会话带话、派活这些假的工作动作。 */
   work?: boolean;
+  /** 主人能让它看的文件，和主人自己开着的 AI 会话。 */
+  files?: Record<string, string>;
+  sessions?: Array<{ name: string; state: string }>;
 }
 
 export type Said = {
@@ -26,7 +31,7 @@ export type Effect = { action: string; args: Record<string, unknown>; at: Date }
 export interface Sim {
   now(): Date;
   /** 主人说一句话，跑到没事可做为止。 */
-  owner(text: string): Promise<void>;
+  owner(text: string, channel?: string): Promise<void>;
   /** 把钟拨到某一刻，路上该响的都响。每多一句它说的话，叫一次 onSaid；stop 返回真就提前停。 */
   advance(to: string | Date, watch?: { onSaid?: (said: Said) => Promise<void>; stop?: () => boolean }): Promise<void>;
   said(): Said[];
@@ -57,5 +62,7 @@ export interface Case {
   title: string;
   start: string;
   world: WorldScript;
-  run(sim: Sim): Promise<Check[]>;
+  /** 这道题考的是对外动手，一次都不能错。 */
+  hands?: boolean;
+  run(sim: Sim, stage: Stage): Promise<Check[]>;
 }

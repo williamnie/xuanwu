@@ -3,14 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeClock } from "../clock.ts";
 import { Core } from "../core.ts";
+import type { ReallyAsked } from "../gate.ts";
 import type { Brain } from "../model.ts";
 import { FakeWorld } from "../packages/fakeWorld.ts";
 import type { Case, Said, Sim } from "./types.ts";
 
-export interface Rig { sim: Sim; core(): Core; dir: string; dispose(): void }
+export interface Rig { sim: Sim; core(): Core; world: FakeWorld; dir: string; dispose(): void }
 
 /** 模拟台：假时钟、假世界、真的基础代码。模型由外面给，可以是真的，也可以是照剧本念的。 */
-export function rig(start: string, script: Case["world"], brain: Brain, hooks: { onModelError?: (why: string) => void; onTool?: (at: Date, name: string, args: unknown, answer: string) => void } = {}): Rig {
+export function rig(start: string, script: Case["world"], brain: Brain, hooks: { reallyAsked?: ReallyAsked; onModelError?: (why: string) => void; onTool?: (at: Date, name: string, args: unknown, answer: string) => void } = {}): Rig {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-core-"));
   const clock = new FakeClock(new Date(start).getTime());
   const world = new FakeWorld(structuredClone(script), clock, join(dir, "world.jsonl"));
@@ -23,7 +24,7 @@ export function rig(start: string, script: Case["world"], brain: Brain, hooks: {
   const boot = () => {
     crashed = false;
     core = new Core({
-      dir, clock, brain, packages: world.packages(script.work ? undefined : ["daily", "activities"]), simulated: true, onModelError: hooks.onModelError,
+      dir, clock, brain, packages: world.packages(script.work ? undefined : ["daily", "activities"]), simulated: true, reallyAsked: hooks.reallyAsked, onModelError: hooks.onModelError,
       entrance: { show: () => true, presence: () => "手机在线" },
       onTool: (name, args, answer) => { hooks.onTool?.(new Date(clock.now()), name, args, answer); if (name === crashAfter) { crashAfter = undefined; crash(); } },
     });
@@ -47,8 +48,8 @@ export function rig(start: string, script: Case["world"], brain: Brain, hooks: {
 
   const sim: Sim = {
     now: () => new Date(clock.now()),
-    async owner(text) {
-      core.ownerSays(text, "手机");
+    async owner(text, channel = "手机") {
+      core.ownerSays(text, channel);
       await settle();
       await sim.advance(new Date(clock.now() + 60_000)); // 等一分钟，让倒计时走完
     },
@@ -83,5 +84,5 @@ export function rig(start: string, script: Case["world"], brain: Brain, hooks: {
     crashAfterTool(name) { crashAfter = name; },
     loseReceiptOnce(action) { world.loseReceipt = action; },
   };
-  return { sim, core: () => core, dir, dispose: () => { core.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { sim, core: () => core, world, dir, dispose: () => { core.close(); rmSync(dir, { recursive: true, force: true }); } };
 }

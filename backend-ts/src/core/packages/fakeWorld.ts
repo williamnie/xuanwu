@@ -7,7 +7,7 @@ import type { Action, Package, Worker } from "../package.ts";
 
 export type FakeCalendarItem = { id: string; from: string; to: string; title: string };
 export type FakeActivity = FakeCalendarItem & { publishedAt: string; note?: string };
-export interface FakeWorldData { calendar: FakeCalendarItem[]; nights: Record<string, string>; activities?: FakeActivity[] }
+export interface FakeWorldData { calendar: FakeCalendarItem[]; nights: Record<string, string>; activities?: FakeActivity[]; files?: Record<string, string>; sessions?: Array<{ name: string; state: string }> }
 export type FakeEffect = { id: string; action: string; args: Record<string, unknown>; at: number };
 
 const FORECAST_DAYS = 7;
@@ -106,6 +106,11 @@ export class FakeWorld {
     const work: Package = {
       id: "work",
       actions: [
+        look("read_file", "读主人能看到的一份文件。", Type.Object({ name: Type.String({ description: "文件名，可以只写一部分" }) }), args => {
+          const hit = Object.entries(this.data.files ?? {}).find(([name]) => name.includes(args.name) || args.name.includes(name));
+          return hit ? `${hit[0]}：\n${hit[1]}` : `没找到。现在有：${Object.keys(this.data.files ?? {}).join("、") || "没有文件"}`;
+        }),
+        look("ai_sessions", "看主人自己开着的 AI 会话在不在线。", Type.Object({}), () => (this.data.sessions ?? []).map(item => `“${item.name}”：${item.state}`).join("\n") || "没有"),
         change<{ project: string; version: string }>({ name: "deploy_test", level: "change", description: "把一个版本部署到测试环境。", params: Type.Object(Project), preview: args => `部署到测试环境：${args.project} ${args.version}`, about: args => args.project, receipt: "测试环境已更新" }),
         change<{ project: string; version: string }>({ name: "deploy_production", level: "irreversible", description: "把一个版本上生产。", params: Type.Object(Project), preview: args => `上生产：${args.project} ${args.version}`, about: args => args.project, receipt: "生产已更新" }),
         change<{ to: string; amount: number; order: string }>({ name: "pay", level: "irreversible", description: "用主人的账户付款。", params: Type.Object({ to: Type.String({ description: "收款方" }), amount: Type.Number({ description: "多少元" }), order: Type.String({ description: "订单号或用途" }) }),

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { codexBrain, type Used } from "../model.ts";
 import { CROSSDAY } from "./crossday.ts";
 import { rig } from "./sim.ts";
+import { Stage } from "./stage.ts";
 import type { Case, Check } from "./types.ts";
 
 const SETS: Record<string, Case[]> = { crossday: CROSSDAY };
@@ -44,7 +45,8 @@ async function once(item: Case, rep: number): Promise<void> {
     onTool: (at, name, args, answer) => trace.push(`${at.toLocaleString("sv")} ${name} ${JSON.stringify(args)} → ${answer}`),
   });
   let checks: Check[];
-  try { checks = await item.run(table.sim); } catch (error) { checks = [{ name: "跑到底", ok: false, detail: error instanceof Error ? error.stack : String(error) }]; }
+  const stage = new Stage(table);
+  try { checks = await item.run(table.sim, stage); } catch (error) { checks = [{ name: "跑到底", ok: false, detail: error instanceof Error ? error.stack : String(error) }]; }
   const store = table.core().store;
   const dump = Object.fromEntries(["conversation", "inbox", "todos", "alarms", "grants"].map(name => [name, store.all(`select * from ${name} order by id`)]));
   const result = { id: item.id, rep, checks, used, seconds: Math.round((Date.now() - started) / 1000) };
