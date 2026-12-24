@@ -304,9 +304,9 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     return { conversationId: result.conversation_id, targetProjectId, text: result.text };
   };
   const contactCommand = createContactCommandHandler({ bus, database, providers });
-  const steerSupervisorConversation = async (conversationId: string, text: string) => {
-    const { steerActivePiConversation } = await import("../http/pi/piConversationApi.ts");
-    return await steerActivePiConversation(conversationId, text) === "steered";
+  const steerSupervisorConversation = async (conversationId: string, text: string, said: string) => {
+    const { steerOwnerMessage } = await import("../http/pi/piConversationOwnerStop.ts");
+    return await steerOwnerMessage({ bus, database, providers }, conversationId, text, said) === "steered";
   };
   const feishuModule = createFeishuChannelModule({
     bus,

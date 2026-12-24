@@ -275,9 +275,11 @@ async function approveAlwaysHostShellAction(context: PiActionDecisionContext, id
   const action = requireCurrentApprovableAction(context.database, id);
   if (isTerminal(action) || action.status === "executing") return action;
   assertApprovableGate(action);
-  const command = cleanString(parsePayload(action.payload_json).command);
+  const payload = parsePayload(action.payload_json);
+  const command = cleanString(payload.command);
   const program = alwaysAllowableProgram(command);
-  if (!program) throw new HttpError(400, bt("b.http.pi.piActionDecision.2"));
+  // 卡片上没给这个选项的（后台回合里点了也没用的），直接调接口也不行。
+  if (!program || cleanString(payload.always_allow_program) !== program) throw new HttpError(400, bt("b.http.pi.piActionDecision.2"));
   grantHostShellProgram(context.database, { program, grantedBy: actorID, example: command });
   recordPiActionAuditEvent(context.database, action, "host_shell_always_allow_granted", { actor: actorID, decision: "approve_always", payload: { program } });
   return await approveAction(context, id, actorID);

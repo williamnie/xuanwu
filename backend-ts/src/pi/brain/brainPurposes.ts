@@ -39,6 +39,8 @@ export const BRAIN_PURPOSES = {
   // ADR-XW-0104 §7：汇报发出前看是不是少问了主人一句；主人回话后看他是不是答应了要去做一件事。
   matter_delivery_check: "chat",
   owner_promise: "chat",
+  // ADR-XW-0104 §8：手上有活时，主人的话是不是叫停其中一件；回话之前核对，先停下再说停了。
+  owner_stop_check: "chat",
   // 会话标题一直用对话模型（Pi Supervisor 的模型），不是分拣模型。
   session_title: "chat"
 } as const satisfies Record<string, ModelPurpose>;

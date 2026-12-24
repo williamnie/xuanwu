@@ -56,8 +56,8 @@ function safeMcpToolCall(db: RunnerDatabase, context: McpActionContext, input: M
       capability_fingerprint: approval?.capabilityFingerprint ?? "",
       approval_grant_id: approval?.grantID ?? "",
       tool_name: capability?.name ?? "",
-      // 待批时卡片上的「以后都允许 …」按钮文案（App / 网页共用 host_shell 的字段）。
-      always_allow_program: approval?.requiresConfirmation && capability && server ? `${server.name || server.id} / ${capability.name}` : "",
+      // 待批时卡片上的「以后都允许 …」按钮文案（App / 网页共用 host_shell 的字段）。后台回合（manual）每次都要问，不给点了没用的按钮。
+      always_allow_program: context.authorization?.mode !== "manual" && approval?.requiresConfirmation && capability && server ? `${server.name || server.id} / ${capability.name}` : "",
       timeout_ms: input.timeout_ms
     }),
     projectID: cleanString(context.projectID),

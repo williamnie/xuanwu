@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { openActions, unreturnedActions } from "../actions/actionReturns.ts";
 import { PI_ACCEPTANCE_HELD_EVENT } from "./matterHeldAcceptance.ts";
+import { pendingAnsweredByOwner } from "./matterOwnerAnswers.ts";
 import { matterConversationId, matterSession } from "./matterSessionStore.ts";
 import { appendMatterEvent, DRAFT_CLOSED_EVENT, getMatter, matterForEntity, MERGED_HISTORY_EVENT, mergedFamily, setMatterStatus, type Matter, type MatterStatus } from "./matterStore.ts";
 
@@ -106,6 +107,11 @@ function workLeft(db: RunnerDatabase, matterId: number, draftId: string): boolea
   `).get(matterId, Math.max(...family.map((id) => matterSession(db, id).seen_event_id)), draftId));
 }
 
+/** 还有没办的：等主人点的授权，或者主人那句回复没答到的待决事件（别人的问题、没交代的结果、他刚补的要求）。会话办完再对齐，不能一起结掉。 */
+function unfinishedWork(db: RunnerDatabase, matterId: number): boolean {
+  return mergedFamily(db, matterId).some((id) => openActions(db, matterConversationId(id)).length > 0) || !pendingAnsweredByOwner(db, matterId);
+}
+
 /**
  * 主人对一条回复草稿点了「不用」：它依据的那几条消息就了结了，后台回合不再拿来起草一遍。只看这份草稿，
  * 事项现在能不能改状态、有没有别的卡开着都一样；别的消息（比如对方已经交了）照常交给后台回合。
@@ -179,15 +185,12 @@ export function syncMatterStatus(db: RunnerDatabase, matterId: number, now = new
     if (owed === matter.status) return;
     // 会话撤回草稿多半是要重写或先去查，等它办完再看；这时就作废，批准结果回来也叫不醒它了。
     if (closed && status === "dropped" && workLeft(db, matterId, unsent!.entity_id)) return;
-    setMatterStatus(db, matterId, status, now);
     // 主人在提案卡上点了「不用」，这件事就已经由主人定了：之前攒着、还没轮到后台回合的待决事件一并了结，
     // 免得几分钟后的后台回合看着同一句原话，又自己把主人刚否掉的事建出来（2026-12-15 #1288）。
-    if (status === "dropped" && source === abandoned && abandoned.entity_type === "pi_action_proposal"
-      && abandoned.resolution === "corrected" && abandoned.decided_by.startsWith("user:")) {
-      db.sqlite.run(`update matter_events set decision_outcome = 'decided', decided_at = ?
-        where matter_id = ? and needs_decision = 1 and decision_outcome = 'pending' and julianday(created_at) <= julianday(?)`,
-      [now.toISOString(), matterId, abandoned.updated_at]);
-    }
+    const declined = status === "dropped" && source === abandoned && abandoned.entity_type === "pi_action_proposal"
+      && abandoned.resolution === "corrected" && abandoned.decided_by.startsWith("user:");
+    if ((status === "done" || status === "dropped") && !declined && unfinishedWork(db, matterId)) return;
+    setMatterStatus(db, matterId, status, now, { turn: declined ? undefined : "keep" });
     appendMatterEvent(db, {
       matterId, kind: "status_synced", now,
       dedupeKey: `matter:status_synced:${matterId}:${status}:${source.entity_type}:${source.entity_id}`,

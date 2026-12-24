@@ -14,12 +14,13 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { cleanString } from "../../util/values.ts";
 import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
-import { addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, listMatters, resolveMatterId, setMatterStatus } from "./matterStore.ts";
+import { MATTER_AMENDED_EVENT, MATTER_TAKE_ON_EVENT } from "./matterEventKinds.ts";
+import { listOwnerMatters } from "./ownerMatterList.ts";
+import { addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, resolveMatterId, setMatterStatus } from "./matterStore.ts";
 
 export type OwnerTurnContext = { source?: string; sourceTurn?: { id?: string; source?: string; userPrompt?: string } };
 export const OWNER_MATTER_TOOL_NAMES = ["matter_list", "matter_amend", "matter_stop", "matter_take_on"] as const;
-export const MATTER_TAKE_ON_EVENT = "take_on";
-export const MATTER_AMENDED_EVENT = "owner_amended";
+export { MATTER_AMENDED_EVENT, MATTER_TAKE_ON_EVENT };
 export const OWNER_MATTER_READ_TOOL_NAMES = ["matter_list"] as const;
 const QUOTE_LIMIT = 2000;
 
@@ -59,9 +60,9 @@ export function createOwnerMatterTools(db: RunnerDatabase, context: OwnerTurnCon
   if (!isRunnerChatSource(context.source)) return [];
   const now = () => context.now?.() ?? new Date();
   return [
-    tool("matter_list", "List the owner's matters that are not finished yet (id, status, title, the requester's words). Use it to find which matter the owner is talking about.",
+    tool("matter_list", "List the owner's matters that are not finished yet (id, status, title, the requester's words). Matters you are working on in the background right now always come first, with working_on_it_now. Use it to find which matter the owner is talking about, or what you are doing; query takes a few words (person, thing).",
       Type.Object({ query: Type.Optional(Type.String({ maxLength: 100 })) }, { additionalProperties: false }),
-      (input: { query?: string }) => listOpen(db, cleanString(input.query))),
+      (input: { query?: string }) => listOwnerMatters(db, cleanString(input.query))),
     tool("matter_stop", "主人说不用查了、这事不用管了、交给别人了且不用再跟进时，停止整件事及其后续补充。用 matter_list 确认编号。仅拒绝单条授权用 card_decide。",
       Type.Object({
         matter_id: Type.Integer({ minimum: 1 }),
@@ -109,16 +110,6 @@ function takeOn(db: RunnerDatabase, context: OwnerTurnContext, input: { title: s
   return { ok: true, matter_id: matterId, tell_user: "已经记下，我在后台做，做好了告诉你。" };
 }
 
-function listOpen(db: RunnerDatabase, query: string) {
-  const rows = listMatters(db, { limit: 200 }).filter((matter) => !query || matter.title.includes(query));
-  return {
-    matters: rows.slice(0, 20).map((matter) => {
-      const quote = db.sqlite.query<{ raw_quote: string }, [number]>("select raw_quote from matter_intents where matter_id = ? order by id desc limit 1").get(matter.id)?.raw_quote ?? "";
-      return { id: matter.id, status: matter.status, title: matter.title, project_id: matter.project_id, words: quote.slice(0, 200), updated_at: matter.updated_at };
-    })
-  };
-}
-
 /** 主人追加或修改已有 Matter 的要求（对话工具与 HTTP 接口共用）。 */
 export function amendMatter(db: RunnerDatabase, input: {
   matterId: number;
@@ -153,7 +144,7 @@ export function amendMatter(db: RunnerDatabase, input: {
       payload: { quote }
     });
     if (matter.status === "done" || matter.status === "dropped" || matter.status === "waiting_user") {
-      setMatterStatus(db, matter.id, "open", at);
+      setMatterStatus(db, matter.id, "open", at, { reopen: true });
     }
     return { matter: getMatter(db, matter.id)!, intent: intent! };
   })();

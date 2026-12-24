@@ -1,3 +1,4 @@
+import { announceAppMessage } from "../../app/appMessageArrivals.ts";
 import { getMatter, ownerStopped } from "../matters/matterStore.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiNotificationIntent, getPiNotificationIntent, type PiNotificationIntent } from "../../db/repositories/pi/notificationIntents.ts";
@@ -43,7 +44,7 @@ export type AppContactInput = {
 
 /** 同一事务里写信息流消息和 intent；同一 idempotencyKey 只写一次。调用方负责脱敏。 */
 export function deliverAppContactMessage(db: RunnerDatabase, input: AppContactInput): { intent: PiNotificationIntent; messageID: string; duplicate: boolean } {
-  return db.transaction(() => {
+  const delivered = db.transaction(() => {
     const messageID = appContactMessageID(input.idempotencyKey);
     const existing = findAppContactDelivery(db, input.idempotencyKey);
     if (existing) return { intent: existing, messageID, duplicate: true };
@@ -60,6 +61,8 @@ export function deliverAppContactMessage(db: RunnerDatabase, input: AppContactIn
     });
     return { intent, messageID, duplicate: false };
   }).immediate();
+  if (!delivered.duplicate) announceAppMessage(db, delivered.messageID);
+  return delivered;
 }
 
 /** 推送候选用：这条 app_messages 是否是联系我写入的。 */

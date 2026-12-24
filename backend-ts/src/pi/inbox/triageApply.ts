@@ -1,7 +1,7 @@
 import { restoreExactRefsDeep } from "./exactRefs.ts";
 import { applyWithdrawals, type WithdrawNotice, type WithdrawTarget } from "./inboxWithdraw.ts";
 import { entrustMatter } from "../matters/entrustedMatter.ts";
-import { matchStoppedQuery, matchWaitingMatter } from "../matters/matterWaiting.ts";
+import { isAwaitedArrival, matchStoppedQuery, matchWaitingMatter } from "../matters/matterWaiting.ts";
 import { actionFamily } from "../precedents/actionFamily.ts";
 import { decisionFamily } from "../precedents/precedentCheck.ts";
 import { appendInboxIssueFollowup, findChatActiveIssueMatter } from "./triageIssueFollowup.ts";
@@ -24,7 +24,7 @@ import { appendInboxIssueFollowup, findChatActiveIssueMatter } from "./triageIss
  * 不会进入 payload；回复目标由引擎从会话取；Inbox 来源的 action_mode 固定为 draft_only。
  */
 import { attachTriageMessages, quotedOpenMatter } from "../matters/matterTriage.ts";
-import { getMatter, matterForEntity, ownerStopped } from "../matters/matterStore.ts";
+import { getMatter, isClosedStatus, matterForEntity, ownerStopped, resolveMatterId } from "../matters/matterStore.ts";
 import { quotedOriginal } from "./quotedMessages.ts";
 import { deduplicateInboxProposals, deduplicateSameChatAttentionItems } from "./proposalDedup.ts";
 import { supersedeTodosOnTriageUpgrade } from "./todoSupersede.ts";
@@ -344,7 +344,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
     input.plan.decisions.forEach((original, index) => {
       // 分拣模型运行期间主人也可能叫停。事务内重读，在建卡、写记忆、发起审批之前截断。
       const related = original.matter_id ?? quotedMatterFor(db, chat.id, original.event_ids)
-        ?? (original.conclusion === "direct_task" ? matchStoppedQuery(db, chat.id, original.event_ids) : null);
+        ?? (original.conclusion === "direct_task" ? matchStoppedQuery(db, chat.id, original.event_ids, now) : null);
       if (related && ownerStopped(db, related)) {
         attachTriageMessages(db, { matterId: related, conclusion: "ignore", eventIds: original.event_ids, segment: input.context.segment, now });
         const record = createInboxDecision(db, {
@@ -381,6 +381,8 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       // 模型指认的优先，其次是引用，最后才按字面猜是不是在答我们等的那件事。
       const waitedMatter = waitedFor.size === 1 ? [...waitedFor][0]! : null;
       let matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : related ?? waitedMatter);
+      // 挂上消息会改掉这件事在等谁，所以先看清要撤的是哪几件。
+      const withdraw = withdrawalsOf(db, decision, matterId);
       let proposalId = "";
       let attentionId = 0;
       const writtenMemories = writeMemories(db, chat, decision, segmentSenders, projectId?.project_id ?? "", now);
@@ -478,11 +480,12 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         project_id: projectId?.project_id ?? "", proposal_id: proposalId, attention_item_id: attentionId, memory_ids: writtenMemories
       }, now);
       markCovered(db, chat.id, record.id, decision.event_ids);
-      if (decision.withdraw?.length) {
-        const who = input.context.segment.find((message) => decision.refs.includes(message.ref) && !message.is_self)?.sender_name ?? "";
-        withdrawNotices.push(...applyWithdrawals(db, { chatId: chat.id, targets: decision.withdraw, who, eventIds: decision.event_ids, triageRunId: input.runId, now }));
-      }
+      // 先挂消息再撤：撤掉时连刚挂上的一起了结，不会结掉之后又被同一条消息叫醒。
       if (matterId && decision.conclusion !== "direct_task") attachToMatter(db, { ...decision, matter_id: matterId }, input.context.segment, now);
+      if (withdraw.length) {
+        const who = input.context.segment.find((message) => decision.refs.includes(message.ref) && !message.is_self)?.sender_name ?? "";
+        withdrawNotices.push(...applyWithdrawals(db, { chatId: chat.id, targets: withdraw, who, eventIds: decision.event_ids, triageRunId: input.runId, now }));
+      }
       if (decision.conclusion === "triage_issue" || decision.conclusion === "run_skill" || decision.conclusion === "reminder") {
         if (decision.conclusion !== "reminder") {
           supersedeTodosOnTriageUpgrade(db, {
@@ -525,6 +528,15 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
   }).immediate();
 }
 
+/**
+ * 我们在等这个人的东西，他的消息又挂到了这件事上：那是等的东西到了（或者他有了答复），不是不需要了。
+ * 模型常把「他答应的事办完了」写成撤掉这件事（2026-12-23 #396），照办的话东西到了也没人看。交给这件事的会话看过再结。
+ */
+function withdrawalsOf(db: RunnerDatabase, decision: PlannedDecision, matterId: number | null): WithdrawTarget[] {
+  return (decision.withdraw ?? []).filter((target) => !(matterId && target.matter_id
+    && resolveMatterId(db, target.matter_id) === resolveMatterId(db, matterId) && decision.event_ids.some((id) => isAwaitedArrival(db, matterId, id))));
+}
+
 /** 模型没指认事项时，按引用找：回复引用了某件还没办完的事的消息，就是那件事的后续。 */
 function quotedMatterFor(db: RunnerDatabase, chatId: number, eventIds: number[]): number | null {
   for (const id of eventIds) {
@@ -540,7 +552,7 @@ function quotedMatterFor(db: RunnerDatabase, chatId: number, eventIds: number[])
 
 function openMatterOf(db: RunnerDatabase, eventId: number): number | null {
   const matterId = matterForEntity(db, "external_event", eventId);
-  return matterId !== null && (ownerStopped(db, matterId) || !["done", "dropped"].includes(getMatter(db, matterId)!.status)) ? matterId : null;
+  return matterId !== null && (ownerStopped(db, matterId) || !isClosedStatus(getMatter(db, matterId)!.status)) ? matterId : null;
 }
 
 /** 挂事项失败不能挡住分拣：结论照常落库，这条消息之后由 T2 的派生关系挂靠。 */

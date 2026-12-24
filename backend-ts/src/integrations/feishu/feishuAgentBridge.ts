@@ -56,7 +56,7 @@ export type FeishuAgentBridgeOptions = {
   runConversation?: FeishuConversationRunner;
   sender?: FeishuMessageClient;
   /** Inject a message into the live Supervisor turn of a conversation; true when accepted. */
-  steerConversation?: (conversationId: string, text: string) => Promise<boolean>;
+  steerConversation?: (conversationId: string, text: string, said: string) => Promise<boolean>;
 };
 
 export type FeishuBridgeHandleInput = { event: FeishuNormalizedMessageEvent; ingest: FeishuIngestResult };
@@ -255,7 +255,7 @@ export function createFeishuAgentBridge(options: FeishuAgentBridgeOptions) {
       if (!options.steerConversation || prepared.route.isNewCommand) return false;
       const text = prepared.route.prompt || input.event.text;
       if (cleanString(text) === "") return false;
-      return options.steerConversation(prepared.route.conversationId, imSteerText({ messageId: input.event.message_id, text }));
+      return options.steerConversation(prepared.route.conversationId, imSteerText({ messageId: input.event.message_id, text }), text);
     },
     text: (runner) => runner.text
   });

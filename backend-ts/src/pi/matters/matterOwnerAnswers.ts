@@ -6,7 +6,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { repliesToSomeoneElse } from "../inbox/selfReplyAddressee.ts";
-import { DISPATCH_PROPOSED_EVENT, MATTER_ENTRUSTED_EVENT } from "./entrustedMatter.ts";
+import { DISPATCH_PROPOSED_EVENT, MATTER_ENTRUSTED_EVENT } from "./matterEventKinds.ts";
 import { matterSession } from "./matterSessionStore.ts";
 import { DRAFT_CLOSED_EVENT, getMatter, MERGED_HISTORY_EVENT, resolveMatterId } from "./matterStore.ts";
 
@@ -32,10 +32,7 @@ export function answeredByOwner(db: RunnerDatabase, matterId: number): boolean {
   const merges = mergesInto(db, matter.id);
   const recorded = ownerAnswers(db, matter.id, merges);
   if (recorded.length === 0) return false;
-  const seen = db.sqlite.query<SeenEvent, [number, number]>(`
-    select id, kind, created_at, json_extract(payload_json, '$.event_id') as event_id, json_extract(payload_json, '$.evidence_refs') as refs, json_extract(payload_json, '$.draft_id') as draft_id
-    from matter_events where matter_id = ? and needs_decision = 1 and decision_outcome = 'pending' and id <= ?
-  `).all(matter.id, matterSession(db, matter.id).seen_event_id);
+  const seen = pendingEvents(db, matter.id, matterSession(db, matter.id).seen_event_id);
   // 不是被消息叫醒的（比如到点跟进）：只有已经结了的事才不去翻。
   if (seen.length === 0) return matter.status === "done" || matter.status === "dropped";
   const answers = recorded.filter((answer) => seen.some((event) => togetherThen(merges, answer, event)));
@@ -44,6 +41,27 @@ export function answeredByOwner(db: RunnerDatabase, matterId: number): boolean {
   const firstRecorded = (answer: Answer) => answers.filter((other) => other === answer || (other.replied_at !== null && other.replied_at === answer.replied_at))
     .map((other) => other.recorded_at).sort()[0]!;
   return !hasOtherWork(db, matter.id, answers.map(firstRecorded).sort().at(-1)!);
+}
+
+/** 名下的待决事件（看没看过都算）是不是都已经由主人自己答了。没有待决事件也算。程序对齐状态时用它决定能不能结案。 */
+export function pendingAnsweredByOwner(db: RunnerDatabase, matterId: number): boolean {
+  const pending = pendingEvents(db, matterId, Number.MAX_SAFE_INTEGER);
+  if (pending.length === 0) return true;
+  const merges = mergesInto(db, matterId);
+  // 主人刚在卡片上点了「已处理」：这时还没来得及记进事项，直接看挂在这件事上的卡。
+  const handled = db.sqlite.query<{ id: string }, [number]>(`
+    select p.id from matter_links l join pi_action_proposals p on l.entity_type = 'pi_action_proposal' and l.entity_id = p.id
+    where l.matter_id = ? and p.resolution = 'handled_by_user'
+  `).all(matterId).map((row) => row.id);
+  const answers = ownerAnswers(db, matterId, merges, handled);
+  return pending.every((event) => settled(db, event, answers.filter((answer) => togetherThen(merges, answer, event))));
+}
+
+function pendingEvents(db: RunnerDatabase, matterId: number, upTo: number): SeenEvent[] {
+  return db.sqlite.query<SeenEvent, [number, number]>(`
+    select id, kind, created_at, json_extract(payload_json, '$.event_id') as event_id, json_extract(payload_json, '$.evidence_refs') as refs, json_extract(payload_json, '$.draft_id') as draft_id
+    from matter_events where matter_id = ? and needs_decision = 1 and decision_outcome = 'pending' and id <= ?
+  `).all(matterId, upTo);
 }
 
 function mergesInto(db: RunnerDatabase, matterId: number): Merge[] {
@@ -63,8 +81,8 @@ function togetherThen(merges: Merge[], answer: Answer, event: SeenEvent): boolea
   });
 }
 
-function ownerAnswers(db: RunnerDatabase, matterId: number, merges: Merge[]): Answer[] {
-  const cards = merges.flatMap((merge) => [...merge.past, ...merge.kept]).filter((ref) => ref.startsWith(CARD_REF)).map((ref) => ref.slice(CARD_REF.length));
+function ownerAnswers(db: RunnerDatabase, matterId: number, merges: Merge[], handled: string[] = []): Answer[] {
+  const cards = [...handled, ...merges.flatMap((merge) => [...merge.past, ...merge.kept]).filter((ref) => ref.startsWith(CARD_REF)).map((ref) => ref.slice(CARD_REF.length))];
   return db.sqlite.query<Answer & { closed_at: string; closed_event: number | null }, [number, string, string]>(`
     with said as (
       select json_extract(payload_json, '$.entity_id') as card, kind, id, created_at, json_extract(payload_json, '$.replied_at') as replied_at
@@ -77,7 +95,8 @@ function ownerAnswers(db: RunnerDatabase, matterId: number, merges: Merge[]): An
     group by p.id
   `).all(matterId, DRAFT_CLOSED_EVENT, JSON.stringify(cards)).map(({ closed_at, closed_event, ...answer }) => {
     const closedBy = merges.find((merge) => merge.past.has(CARD_REF + answer.proposal_id) || merge.kept.has(CARD_REF + answer.proposal_id))?.id;
-    if (closedBy === undefined || answer.replied_at !== null) return answer;
+    // 刚关的卡还没记进事项：先后按关卡时记的编号算，同一毫秒里记的时间分不出先后。
+    if (closedBy === undefined || answer.replied_at !== null) return { ...answer, event_id: answer.event_id ?? closed_event };
     return { ...answer, event_id: closed_event, recorded_at: closed_at, closed_by: closedBy };
   });
 }

@@ -6,6 +6,7 @@ import { syncAppNoticesIntoSession } from "../../app/appNoticeSessionSync.ts";
 import { absorbActionResults, sendActionResults } from "./piConversationActionResults.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 import { type PiConversationContext, type PiConversationTurnResult, type PiConversationTurn, piConversationListResponse, piConversationCreateResponse, piConversationResponse, persistPiSessionIndex, requireConversationAgent, PI_SESSION_PROVIDER, preparePiConversationTurn, piConversationTurnResult, touchPiConversation, piTurnEventBase } from "./piConversationApi.ts";
+import { passHeldReply, settleHeldReply, stopCalledOffWork } from "./piConversationOwnerStop.ts";
 import { resetPiConversationSession } from "./piConversationReset.ts";
 import { MAX_LATE_STEER_ROUNDS } from "./piConversationSteer.ts";
 import { PI_TURN_HEARTBEAT_MS, activePiRuns, lastAssistantErrorMessage, recordActivePiTurnEvent } from "./piConversationView.ts";
@@ -110,6 +111,7 @@ export async function executePiConversationTurn(
             redactSensitiveText(error instanceof Error ? error.message : String(error)));
         }
       }
+      if (!passHeldReply(runtime.session, event)) return;
       const streamEvent = piTurnSessionEvent(event);
       recordActivePiTurnEvent(conversation.id, streamEvent);
       publishPiSessionEvent(context.bus, conversation, event, turn.turnID);
@@ -117,6 +119,7 @@ export async function executePiConversationTurn(
     });
     // 新的一天第一次说话：先把之前的对话压成摘要（pi/runtime/dailyCompaction.ts）。
     await compactIfNewDay(runtime.session);
+    await stopCalledOffWork(context, turn);
     if (turn.actionResults) await sendActionResults(runtime.session, prompt, true);
     else await runtime.session.prompt(piConversationPromptWithFiles(context.database, prompt), {
       expandPromptTemplates: false,
@@ -129,7 +132,13 @@ export async function executePiConversationTurn(
       source: "rpc"
     });
     await absorbLateSteers(conversation.id, runtime.session);
-    const result = piConversationTurnResult(turn);
+    const settled = await settleHeldReply(context, runtime.session);
+    if (settled !== null) {
+      const shown: PiTurnSessionEvent = { type: "assistant_text_delta", delta: settled };
+      recordActivePiTurnEvent(conversation.id, shown);
+      onEvent?.(shown);
+    }
+    const result = { ...piConversationTurnResult(turn), ...(settled === null ? {} : { text: settled }) };
     if (turn.ownerMemorySource) {
       try {
         recordOwnerMemoryTurn(context.database, turn.turnID, turn.ownerMemorySource.projectId, prompt, result.text);

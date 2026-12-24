@@ -188,7 +188,7 @@ describe.each([["she still owes us something", promised], ["nobody owes anything
 
 /** 与 POST /matters/:id/status 相同的两步。 */
 function reopen(db: RunnerDatabase, id: number) {
-  setMatterStatus(db, id, "open");
+  setMatterStatus(db, id, "open", undefined, { reopen: true });
   appendMatterEvent(db, { matterId: id, kind: "owner_status", dedupeKey: `reopened:${id}`, payload: { status: "open" } });
 }
 
@@ -208,10 +208,11 @@ test("a matter the owner opened again, or added something to, is not put away by
 });
 
 describe("everything recorded in the same millisecond", () => {
-  const status = (db: RunnerDatabase, id: number) => call(db, "matter_set_status", { matter_id: id, status: "in_progress", reason: "还在查" });
+  // 回合外、草稿一关事情就作废了，这时只有主人在自己的对话里才能再打开它。
+  const status = (db: RunnerDatabase, id: number) => call(db, "matter_set_status", { matter_id: id, status: "in_progress", reason: "还在查" }, "runner_chat");
   const withdraw = async (db: RunnerDatabase) => { voidMatterDraft(db, { draftId: card(db), reason: "先查清" }); };
   const discard = async (db: RunnerDatabase) => { rejectActionProposal(db, card(db), "user:mobile", "discard"); };
-    const question = (db: RunnerDatabase, id: number) => call(db, "matter_ask_user", { matter_id: id, question: "要做成多选吗？" });
+    const question = (db: RunnerDatabase, id: number) => call(db, "matter_ask_user", { matter_id: id, question: "要做成多选吗？" }, "runner_chat");
   type Step = (db: RunnerDatabase, id: number) => Promise<unknown> | void;
   test.each<[string, Step[], MatterStatus]>([
     ["a status after the draft was withdrawn wins", [withdraw, status], "in_progress"],

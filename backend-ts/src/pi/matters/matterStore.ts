@@ -1,10 +1,16 @@
 /**
  * v0.4.0 M1 T1（docs/v0.4.0-m1-design.md D1）：Matter 的读写。
- * 叶子模块：只依赖数据库。归并规则（D2）、主 Pi 运行时（D3）建在它上面。
+ * 只依赖数据库和几个叶子模块。归并规则（D2）、主 Pi 运行时（D3）建在它上面。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { restoreExactRefs } from "../inbox/exactRefs.ts";
+import { openActions } from "../actions/actionReturns.ts";
+import { settleClosedMatter } from "./matterClose.ts";
+import { OWNER_STOPPED_SQL } from "./matterEventKinds.ts";
+import { matterConversationId, matterSession } from "./matterSessionStore.ts";
+import { abortMatterTurns, activeMatterTurns, markTurnClosedOwnMatter } from "./matterTurns.ts";
 
+export { OWNER_STOPPED_SQL };
 export const MATTER_STATUSES = ["open", "in_progress", "waiting_user", "waiting_others", "done", "dropped"] as const;
 export type MatterStatus = typeof MATTER_STATUSES[number];
 export const MATTER_LINK_ROLES = ["origin", "context", "execution", "draft", "evidence"] as const;
@@ -34,6 +40,7 @@ export type MatterView = Matter & { intents: MatterIntent[]; links: MatterLink[]
 export class MatterError extends Error {}
 
 const nowIso = (now?: Date) => (now ?? new Date()).toISOString();
+export const isClosedStatus = (status: MatterStatus | undefined): boolean => status === "done" || status === "dropped";
 
 export function createMatter(db: RunnerDatabase, input: {
   title: string; originKind: string; originRef?: string; projectId?: string; status?: MatterStatus; now?: Date;
@@ -57,11 +64,6 @@ export function ownerStopped(db: RunnerDatabase, id: number): boolean {
   const matterId = resolveMatterId(db, id);
   return Boolean(db.sqlite.query("select 1 from matters m where m.id=? and " + OWNER_STOPPED_SQL).get(matterId));
 }
-
-export const OWNER_STOPPED_SQL = `m.status='dropped' and (
-  select kind from matter_events s where s.matter_id=m.id and (s.kind in ('owner_stopped','owner_amended')
-    or (s.kind='owner_status' and json_extract(s.payload_json,'$.status') in ('open','done'))) order by id desc limit 1
-)='owner_stopped'`;
 
 /** 跟着 merged_into 走到最终那件事。 */
 export function resolveMatterId(db: RunnerDatabase, id: number): number {
@@ -137,6 +139,8 @@ export function matterForEntity(db: RunnerDatabase, entityType: string, entityId
 /**
  * 追加事件。dedupe_key 已存在时不重复写，返回 inserted=false（验收重试、重放不会反复唤醒主 Pi）。
  * 事实变化类事件在同一事务里把挂着的草稿标为过期：主 Pi 还没来得及重写时，发送也会被拦下。
+ * 结掉的事收到还要人看的变化（派出去的任务交了结果、对方又来了消息）时明确重新打开，记下原来的状态（reopened_from）；
+ * 主人叫停的不打开，只留记录。所以结掉的事名下不会有待决事件（只有还在跑的回合手上那几条，等它自己收尾）。
  */
 export function appendMatterEvent(db: RunnerDatabase, input: {
   matterId: number; kind: string; dedupeKey: string; payload?: Record<string, unknown>; needsDecision?: boolean; now?: Date;
@@ -149,10 +153,14 @@ export function appendMatterEvent(db: RunnerDatabase, input: {
     const matterId = resolveMatterId(db, input.matterId);
     const at = nowIso(input.now);
     const needs = input.needsDecision === true && (input.kind === "owner_amended" || !ownerStopped(db, matterId));
+    const before = getMatter(db, matterId)!.status;
+    const reopens = needs && isClosedStatus(before);
+    const payload = reopens ? { ...input.payload, reopened_from: before } : input.payload ?? {};
     const row = db.sqlite.query<{ id: number }, [number, string, string, string, number, string, string]>(
       `insert into matter_events (matter_id, kind, dedupe_key, payload_json, needs_decision, decision_outcome, created_at)
        values (?, ?, ?, ?, ?, ?, ?) returning id`
-    ).get(matterId, input.kind, dedupeKey, JSON.stringify(input.payload ?? {}), needs ? 1 : 0, needs ? "pending" : "none", at);
+    ).get(matterId, input.kind, dedupeKey, JSON.stringify(payload), needs ? 1 : 0, needs ? "pending" : "none", at);
+    if (reopens) db.sqlite.run("update matters set status = 'open', closed_at = '' where id = ?", [matterId]);
     let staled = 0;
     if ((STALING_EVENT_KINDS as readonly string[]).includes(input.kind)) {
       staled = db.sqlite.run(
@@ -213,13 +221,43 @@ export function clearDraftStale(db: RunnerDatabase, entityType: string, entityId
     [entityType, String(entityId)]).changes > 0;
 }
 
-export function setMatterStatus(db: RunnerDatabase, id: number, status: MatterStatus, now?: Date): Matter {
+export type StatusChange = {
+  /** 明确要把结掉的事重新打开。不带就不行：后台回合拿着旧事实做的决定不能顺手把它翻出来。 */
+  reopen?: boolean;
+  /**
+   * 结掉时正在跑的回合怎么办。默认停下；self = 就是这个回合自己结的，让它把话说完，但不能再动手做别的；
+   * keep = 按事实对齐的状态（主人自己回了对方），手上没做完的活照旧。
+   */
+  turn?: "self" | "keep";
+};
+
+/** 改状态只走这里。结掉时把待决事件、没点的授权、问主人的卡一起收尾（matterClose.ts）。 */
+export function setMatterStatus(db: RunnerDatabase, id: number, status: MatterStatus, now?: Date, change: StatusChange = {}): Matter {
   const matterId = resolveMatterId(db, id);
   const at = nowIso(now);
   if (status !== "dropped" && ownerStopped(db, matterId)) throw new MatterError("owner stopped this matter");
-  const closed = status === "done" || status === "dropped" ? at : "";
-  db.sqlite.run("update matters set status = ?, closed_at = ?, updated_at = ? where id = ?", [status, closed, at, matterId]);
+  const closing = isClosedStatus(status);
+  if (!closing && !change.reopen && isClosedStatus(getMatter(db, matterId)?.status)) {
+    throw new MatterError("this matter is already closed; only the owner or a new change can reopen it");
+  }
+  db.sqlite.transaction(() => {
+    db.sqlite.run("update matters set status = ?, closed_at = ?, updated_at = ? where id = ?", [status, closing ? at : "", at, matterId]);
+    if (!closing) return;
+    const family = mergedFamily(db, matterId);
+    const running = change.turn ? family.filter((member) => activeMatterTurns(db).has(member)) : [];
+    settleClosedMatter(db, family, new Date(at), Math.max(0, ...running.map((member) => matterSession(db, member).seen_event_id)));
+    if (change.turn === "self") markTurnClosedOwnMatter(db, family);
+    else if (change.turn !== "keep") abortMatterTurns(db, family, () => isClosedStatus(getMatter(db, matterId)?.status));
+  })();
   return getMatter(db, matterId)!;
+}
+
+/** 这件事自己的会话还没看到的待决事件。回合要结案时先看有没有，不能把没看过的消息一起结掉。 */
+export function unseenMatterEvents(db: RunnerDatabase, id: number): number[] {
+  const matterId = resolveMatterId(db, id);
+  return db.sqlite.query<{ id: number }, [number, number]>(
+    "select id from matter_events where matter_id = ? and needs_decision = 1 and decision_outcome = 'pending' and id > ? order by id"
+  ).all(matterId, matterSession(db, matterId).seen_event_id).map((row) => row.id);
 }
 
 /** 补派一次，计数加一；已到上限（D5：1 次）时拒绝，只能问小北。 */
@@ -241,6 +279,7 @@ const STATUS_WORD_KINDS = ["asked_user", "waited_reply", "status_set", "status_s
  * 把 from 并进 into：links 和事件迁过去，意图留在原处（只增不改），读视图时顺着 merged_into 带上。
  * into 的状态不变：from 在合并之前的下落只作记录，不替 into 结案或作废，之后发生的才算；from 还在办的，into 之前的下落
  * 也不能替它结案或作废（matterStatusSync.ts）。
+ * 例外：into 已经结了，from 却还有会话没看过的变化或没回来的动作：重新打开，不然那些活就没有人接着办了。
  * 合并前主人的答复也只算给当时那件事的消息（matterOwnerAnswers.ts）。业务代码走 matterLinking.ts 的 mergeSettledMatter。
  */
 export function mergeMatters(db: RunnerDatabase, fromId: number, intoId: number, now?: Date): Matter {
@@ -259,12 +298,17 @@ export function mergeMatters(db: RunnerDatabase, fromId: number, intoId: number,
     `);
     const past = endedRefs.all(from, JSON.stringify(STATUS_WORD_KINDS), 1).map((row) => row.ref);
     const kept = endedRefs.all(into, JSON.stringify(["handled_elsewhere"]), 0).map((row) => row.ref);
-    const fromLive = !["done", "dropped"].includes(getMatter(db, from)!.status);
+    const fromLive = !isClosedStatus(getMatter(db, from)!.status);
+    const leftOver = unseenMatterEvents(db, from).length > 0 || mergedFamily(db, from).some((member) => openActions(db, matterConversationId(member)).length > 0);
     db.sqlite.run("update matter_links set matter_id = ? where matter_id = ?", [into, from]);
     db.sqlite.run("update matter_events set matter_id = ? where matter_id = ?", [into, from]);
     db.sqlite.run("update matters set merged_into = ?, updated_at = ? where id = ?", [into, at, from]);
     db.sqlite.run(`update matters set redispatch_count = max(redispatch_count, (select redispatch_count from matters where id = ?)),
       updated_at = ? where id = ?`, [from, at, into]);
+    if (isClosedStatus(getMatter(db, into)!.status)) {
+      if (leftOver && !ownerStopped(db, into)) db.sqlite.run("update matters set status = 'open', closed_at = '' where id = ?", [into]);
+      else settleClosedMatter(db, mergedFamily(db, into), new Date(at));
+    }
     if (past.length + kept.length === 0) return;
     const issueEventId = db.sqlite.query<{ id: number }, []>("select coalesce(max(id), 0) as id from issue_events").get()!.id;
     appendMatterEvent(db, { matterId: into, kind: MERGED_HISTORY_EVENT, dedupeKey: `${MERGED_HISTORY_EVENT}:${from}`,

@@ -25,9 +25,12 @@ import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
 import { answeredByOwner } from "./matterOwnerAnswers.ts";
 import { heldIssuesOfMatter } from "./matterHeldAcceptance.ts";
 import { mergeSettledMatter } from "./matterLinking.ts";
+import { matterIdOfConversation } from "./matterSessionStore.ts";
+import { assertMatterTurnLive } from "./matterToolGuard.ts";
+import { activeMatterTurns } from "./matterTurns.ts";
 import {
   appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, MatterError,
-  ownerStopped, readMatterView, resolveMatterId, setMatterStatus, type MatterStatus, type MatterView
+  isClosedStatus, ownerStopped, readMatterView, resolveMatterId, setMatterStatus, unseenMatterEvents, type MatterStatus, type MatterView, type StatusChange
 } from "./matterStore.ts";
 
 export const MATTER_TOOL_NAMES = [
@@ -36,11 +39,14 @@ export const MATTER_TOOL_NAMES = [
 export const MATTER_READ_TOOL_NAMES = ["matter_view"] as const;
 /** 这些事件说明主 Pi 对这件事做了决定。 */
 const ANSWERED_BY_OWNER_EVENT = "answered_by_owner";
-export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "redispatched", "asked_user", "status_set", "merged", "draft_updated", "draft_voided", "owner_dispatched", REPLY_DRAFTED_EVENT, DISPATCH_PROPOSED_EVENT, FACT_NOTICE_SENT_EVENT, ANSWERED_BY_OWNER_EVENT] as const;
+const CLOSE_DEFERRED_EVENT = "close_deferred";
+export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "redispatched", "asked_user", "status_set", "merged", "draft_updated", "draft_voided", "owner_dispatched", REPLY_DRAFTED_EVENT, DISPATCH_PROPOSED_EVENT, FACT_NOTICE_SENT_EVENT, ANSWERED_BY_OWNER_EVENT, CLOSE_DEFERRED_EVENT] as const;
 export const MATTER_TEXT_MAX = 1000;
 export type DeliveryMode = "push" | "brief" | "silent";
 
 export type MatterToolContext = {
+  /** 哪段会话在用这些工具；事项会话据此分得清是在结自己这件，还是别的事。 */
+  conversationID?: string;
   source?: string; now?: () => Date; onIssueEnqueued?: (projectId: string) => void;
   /** 汇报发出前的小判断（matterDeliveryCheck.ts）；测试里替换。 */
   checkModel?: TriageModel;
@@ -53,7 +59,19 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
   const actor = context.source || "pi_main";
   const exact = (text: string) => restoreExactRefs(db, text);
   /** 主人在自己的对话里说要接着办，照办；后台回合才需要防着拿旧事实做决定。 */
-  const late = (id: number) => !isRunnerChatSource(context.source) && answeredByOwner(db, id);
+  const fromOwner = isRunnerChatSource(context.source);
+  const late = (id: number) => !fromOwner && answeredByOwner(db, id);
+  /** 停掉的回合迟到的决定不算数；主人在自己的对话里可以把结了的事重新打开。 */
+  const live = (id: number) => { if (!fromOwner) assertMatterTurnLive(db, resolveMatterId(db, id)); };
+  const change: StatusChange = { reopen: fromOwner };
+  const ownMatter = matterIdOfConversation(context.conversationID);
+  /** 后台回合结案：正在跑的这个回合自己结的，让它把话说完；还有没看过的消息就先不结，留给下一个回合一起看。 */
+  const closing = (id: number): { deferred: boolean; change: StatusChange } => {
+    const target = resolveMatterId(db, id);
+    const inTurn = ownMatter !== null || activeMatterTurns(db).has(target);
+    if (fromOwner) return { deferred: false, change };
+    return { deferred: inTurn && unseenMatterEvents(db, target).length > 0, change: { turn: ownMatter === null || resolveMatterId(db, ownMatter) === target ? "self" : undefined } };
+  };
   return [
     tool("matter_view", "Read one matter in full: intents (requester's exact words), linked entities, recent events.",
       Type.Object({ matter_id: matterId }, { additionalProperties: false }),
@@ -67,11 +85,13 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
         owner_action: Type.Optional(Type.String({ maxLength: 300, description: "For push: the concrete thing the owner must do now (reply to someone, approve, decide, fix a blocker). Leave empty if nothing." }))
       }, { additionalProperties: false }),
       async (input) => {
+        live(input.matter_id);
         const delivery = { matterId: input.matter_id, mode: input.mode, text: exact(input.text), ownerAction: input.owner_action, actor };
         if (input.mode !== "push") return deliverMatter(db, { ...delivery, now: now() });
         if (!late(input.matter_id)) {
           const { question, askedRefs } = await questionForDelivery(db, input.matter_id, delivery.text, context.checkModel);
-          // 等小判断的这段时间里主人可能已经回了对方：写通知之前再看一次，连同刚补的问题一起作废。
+          // 等小判断的这段时间里主人可能已经回了对方，或者事情已经停掉：写通知之前再看一次，连同刚补的问题一起作废。
+          live(input.matter_id);
           if (!late(input.matter_id)) return deliverMatter(db, { ...delivery, question, askedRefs, now: now() });
         }
         if (!input.owner_action?.trim()) return deliverMatter(db, { ...delivery, now: now() });
@@ -89,21 +109,29 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
           met: Type.Boolean()
         }, { additionalProperties: false }), { minItems: 1, maxItems: 12 })
       }, { additionalProperties: false }),
-      (input) => closeMatter(db, { matterId: input.matter_id, summary: input.summary, evidenceRefs: input.evidence_refs, requirements: input.requirements, actor, now: now() })),
+      (input) => {
+        live(input.matter_id);
+        const { deferred, change } = closing(input.matter_id);
+        return closeMatter(db, { matterId: input.matter_id, summary: input.summary, evidenceRefs: input.evidence_refs, requirements: input.requirements, actor, now: now(), deferred, change });
+      }),
     tool("matter_redispatch",
       "The result does not satisfy the original intent: if an issue in this matter is waiting for your verdict (issue_accepted with awaiting_your_call), the same executor continues it in the same session with your instruction; otherwise a follow-up execution issue is created and enqueued. Do not call when the latest execution issue is still in triage/todo/in_progress (unless waiting for your verdict). Allowed at most once per intent; if the limit is reached, use matter_ask_user instead.",
       Type.Object({
         matter_id: matterId,
         instruction: Type.String({ minLength: 1, maxLength: 4000, description: "What is still unmet and the concrete follow-up work to perform." })
       }, { additionalProperties: false }),
-      (input) => redispatchMatter(db, { matterId: input.matter_id, instruction: input.instruction, actor, now: now(), onIssueEnqueued: context.onIssueEnqueued })),
+      (input) => {
+        live(input.matter_id);
+        return redispatchMatter(db, { matterId: input.matter_id, instruction: input.instruction, actor, now: now(), onIssueEnqueued: context.onIssueEnqueued, change });
+      }),
     tool("matter_ask_user", "The owner must decide something before this matter can move. Sends the question now and marks the matter waiting for the owner.",
       Type.Object({ matter_id: matterId, question: Type.String({ minLength: 1, maxLength: MATTER_TEXT_MAX }) }, { additionalProperties: false }),
       (input) => {
         if (late(input.matter_id)) return skipAnswered(db, input.matter_id, actor, now());
+        live(input.matter_id);
         const asked = exact(input.question);
         const { question, refs } = lookupQuestion(db, input.matter_id, asked);
-        return askUser(db, { matterId: input.matter_id, question: [asked, question].filter(Boolean).join("\n"), askedRefs: refs, actor, now: now() });
+        return askUser(db, { matterId: input.matter_id, question: [asked, question].filter(Boolean).join("\n"), askedRefs: refs, actor, now: now(), change });
       }),
     tool("matter_set_status", "Record where a matter stands when nothing needs saying: in_progress, waiting_others, or dropped (no longer relevant).",
       Type.Object({
@@ -115,8 +143,13 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
         reason: Type.String({ minLength: 1, maxLength: 300 })
       }, { additionalProperties: false }),
       // 已经结了的事改成 dropped 不碍事；还欠着的、又来了新消息的，旧回合连等谁、等什么都不能动。
-      (input) => late(input.matter_id) && !(input.status === "dropped" && getMatter(db, resolveMatterId(db, input.matter_id))?.closed_at) ? skipAnswered(db, input.matter_id, actor, now())
-        : setStatus(db, { matterId: input.matter_id, status: input.status, reason: input.reason, person: input.person, topic: input.topic, followUpAfter: input.follow_up_after, actor, now: now() })),
+      (input) => {
+        if (late(input.matter_id) && !(input.status === "dropped" && getMatter(db, resolveMatterId(db, input.matter_id))?.closed_at)) return skipAnswered(db, input.matter_id, actor, now());
+        live(input.matter_id);
+        const end = input.status === "dropped" ? closing(input.matter_id) : null;
+        if (end?.deferred) return deferClose(db, input.matter_id, actor, now());
+        return setStatus(db, { matterId: input.matter_id, status: input.status, reason: input.reason, person: input.person, topic: input.topic, followUpAfter: input.follow_up_after, actor, now: now(), change: end?.change ?? change });
+      }),
     tool("matter_merge", "Two matters are the same thing (for example a duplicate issue). Moves everything from `from` into `into`.",
       Type.Object({ from: matterId, into: matterId, reason: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }),
       (input) => mergeAndRecord(db, { from: input.from, into: input.into, reason: input.reason, actor, now: now() })),
@@ -151,6 +184,13 @@ function skipAnswered(db: RunnerDatabase, matterId: number, actor: string, now: 
   const matter = getMatter(db, resolveMatterId(db, matterId))!;
   appendMatterEvent(db, { matterId: matter.id, kind: ANSWERED_BY_OWNER_EVENT, dedupeKey: `${ANSWERED_BY_OWNER_EVENT}:${matter.id}:${now.toISOString()}:${crypto.randomUUID().slice(0, 8)}`, payload: { actor }, now });
   return { matter_id: matter.id, status: matter.status, skipped: true, reason: ANSWERED_BY_OWNER_NOTE };
+}
+
+/** 有这个回合没看过的消息：先不结，记一笔算这一回合处理过了，下一个回合带着新消息再定。 */
+function deferClose(db: RunnerDatabase, matterId: number, actor: string, now: Date) {
+  const matter = getMatter(db, resolveMatterId(db, matterId))!;
+  appendMatterEvent(db, { matterId: matter.id, kind: CLOSE_DEFERRED_EVENT, dedupeKey: `${CLOSE_DEFERRED_EVENT}:${matter.id}:${now.toISOString()}:${crypto.randomUUID().slice(0, 8)}`, payload: { actor }, now });
+  return { matter_id: matter.id, status: matter.status, closed: false, reason: "something new arrived that this turn has not seen, so the matter stays open; end the turn, the next one starts with it" };
 }
 
 export type MatterDeliveryResult = { matter_id: number; mode: DeliveryMode; delivery: string; downgraded_from?: "push"; reason?: string; question_added?: string };
@@ -198,13 +238,16 @@ function askedPayload(refs: string[] = []): { asked_refs?: string[] } {
 
 type CloseRequirement = { asked: string; evidence: string; met: boolean };
 
-function closeMatter(db: RunnerDatabase, input: { matterId: number; summary: string; evidenceRefs: string[]; requirements: CloseRequirement[]; actor: string; now: Date }) {
+function closeMatter(db: RunnerDatabase, input: {
+  matterId: number; summary: string; evidenceRefs: string[]; requirements: CloseRequirement[]; actor: string; now: Date; deferred: boolean; change: StatusChange;
+}) {
   // 大纲 §3：宁不结案不乱判。逐条对照发起人要的东西，有一条没达到或没有证据就不结案。
   const unmet = input.requirements.filter((item) => !item.met || !item.evidence.trim());
   if (unmet.length > 0) {
     throw new Error(`not closed: ${unmet.map((item) => item.asked).join("; ")} not shown done. Use matter_redispatch for the missing work or matter_ask_user.`);
   }
-  const matter = setMatterStatus(db, input.matterId, "done", input.now);
+  if (input.deferred) return deferClose(db, input.matterId, input.actor, input.now);
+  const matter = setMatterStatus(db, input.matterId, "done", input.now, input.change);
   appendMatterEvent(db, {
     matterId: matter.id, kind: "closed", dedupeKey: `closed:${matter.id}:${input.now.toISOString()}`,
     payload: { summary: input.summary, evidence_refs: input.evidenceRefs, requirements: input.requirements, actor: input.actor }, now: input.now
@@ -215,9 +258,10 @@ function closeMatter(db: RunnerDatabase, input: { matterId: number; summary: str
 const ACTIVE_REDISPATCH_BLOCK_STATUSES = new Set(["triage", "todo", "in_progress"]);
 
 export function redispatchMatter(db: RunnerDatabase, input: {
-  matterId: number; instruction: string; actor: string; now: Date; onIssueEnqueued?: (projectId: string) => void;
+  matterId: number; instruction: string; actor: string; now: Date; onIssueEnqueued?: (projectId: string) => void; change?: StatusChange;
 }) {
   const id = resolveMatterId(db, input.matterId);
+  if (!input.change?.reopen && isClosedStatus(getMatter(db, id)?.status)) throw new Error("this matter is already closed; only the owner can ask for more work on it");
   const view = readMatterView(db, id);
   if (!view) throw new Error(`matter ${id} not found`);
   const instruction = input.instruction.trim();
@@ -239,7 +283,7 @@ export function redispatchMatter(db: RunnerDatabase, input: {
     throw new Error(`redispatch limit reached (${MATTER_REDISPATCH_LIMIT}/${MATTER_REDISPATCH_LIMIT}); use matter_ask_user to ask the owner`);
   }
   if (held !== undefined) {
-    setMatterStatus(db, id, "in_progress", input.now);
+    setMatterStatus(db, id, "in_progress", input.now, input.change);
     appendMatterEvent(db, {
       matterId: id, kind: "redispatched", dedupeKey: `redispatched:${id}:same_issue:${held}:${input.now.toISOString()}`,
       payload: { mode: "same_issue", issue_id: held, project_id: projectId, instruction, actor: input.actor }, now: input.now
@@ -256,7 +300,7 @@ export function redispatchMatter(db: RunnerDatabase, input: {
   });
   enqueueIssue(db, issue.id);
   linkEntity(db, { matterId: id, entityType: "issue", entityId: issue.id, role: "execution", now: input.now });
-  setMatterStatus(db, id, "in_progress", input.now);
+  setMatterStatus(db, id, "in_progress", input.now, input.change);
   appendMatterEvent(db, {
     matterId: id,
     kind: "redispatched",
@@ -307,8 +351,8 @@ function clipRunes(text: string, maxRunes: number): string {
   return runes.length > maxRunes ? `${runes.slice(0, maxRunes - 1).join("")}…` : runes.join("");
 }
 
-export function askUser(db: RunnerDatabase, input: { matterId: number; question: string; askedRefs?: string[]; actor: string; now: Date }) {
-  const matter = setMatterStatus(db, input.matterId, "waiting_user", input.now);
+export function askUser(db: RunnerDatabase, input: { matterId: number; question: string; askedRefs?: string[]; actor: string; now: Date; change?: StatusChange }) {
+  const matter = setMatterStatus(db, input.matterId, "waiting_user", input.now, input.change);
   const question = input.question.trim();
   const delivery = sendContactMessage(db, {
     kind: "pi_user_notice", text: question, idempotencyKey: `matter:ask:${matter.id}:${input.now.toISOString()}`,
@@ -321,7 +365,7 @@ export function askUser(db: RunnerDatabase, input: { matterId: number; question:
   return { matter_id: matter.id, status: matter.status, delivery };
 }
 
-function setStatus(db: RunnerDatabase, input: { matterId: number; status: MatterStatus; reason: string; actor: string; now: Date; person?: string; topic?: string; followUpAfter?: string }) {
+function setStatus(db: RunnerDatabase, input: { matterId: number; status: MatterStatus; reason: string; actor: string; now: Date; person?: string; topic?: string; followUpAfter?: string; change?: StatusChange }) {
   const person = input.status === "waiting_others" && input.person ? resolveWaitingPerson(db, input.person) : undefined;
   if (person === null) throw new MatterError("waiting person must match one known contact");
   const due = input.followUpAfter ? Date.parse(input.followUpAfter) : null;
@@ -329,7 +373,7 @@ function setStatus(db: RunnerDatabase, input: { matterId: number; status: Matter
     throw new MatterError("follow_up_after must be an ISO time with a time zone");
   }
   return db.transaction(() => {
-    const matter = setMatterStatus(db, input.matterId, input.status, input.now);
+    const matter = setMatterStatus(db, input.matterId, input.status, input.now, input.change);
     if (matter.status === "waiting_others") db.sqlite.run(`
       update matters set waiting_person_key = coalesce(?, waiting_person_key),
         waiting_topic = coalesce(?, waiting_topic), follow_up_after = coalesce(?, follow_up_after) where id = ?

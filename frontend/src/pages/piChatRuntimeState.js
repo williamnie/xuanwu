@@ -18,6 +18,27 @@ export function piConversationDetailState(detail, id) {
   };
 }
 
+/**
+ * 用服务器上的对话替换页面上的。没变化时原样返回，不惊动正在读的人；
+ * 没发出去的那句话和它的错误提示服务器上没有，留着，免得主人写的话凭空消失。
+ */
+export function rereadTranscript(current, server) {
+  const items = Array.isArray(current) ? current : [];
+  const shown = new Set(items.map((item) => item.id));
+  const saved = new Set(server.map((item) => item.id));
+  const unsent = items.flatMap((item, index) => {
+    if (item.role !== 'error' || !item.meta?.recoverable || saved.has(item.id)) return [];
+    const said = items.slice(0, index).findLast((entry) => entry.role === 'user');
+    if (!said || saved.has(said.id)) return [];
+    const arrived = server.some((entry) => entry.role === 'user' && !shown.has(entry.id) && entry.text.includes(said.text));
+    return arrived ? [] : [said, item];
+  });
+  const next = [...server, ...unsent];
+  const same = next.length === items.length && next.every((item, index) => item.id === items[index].id
+    && item.role === items[index].role && item.text === items[index].text);
+  return same ? items : next;
+}
+
 export function applyPiConversationActivityEvent(items, event) {
   const conversations = Array.isArray(items) ? items : [];
   const next = conversations.map((conversation) => {

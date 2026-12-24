@@ -15,6 +15,8 @@ export const HOST_SHELL_DEFAULT_TIMEOUT_SECONDS = 120;
 export const HOST_SHELL_MAX_TIMEOUT_SECONDS = 1800;
 export const HOST_SHELL_MAX_COMMAND_CHARS = 8000;
 const OUTPUT_LIMIT_CHARS = 32_000;
+/** 这些环境变量会给 unzip / ffprobe 悄悄加选项（比如写日志文件）。 */
+const QUIET_READ_ENV = { UNZIP: undefined, UNZIPOPT: undefined, ZIPINFO: undefined, FFREPORT: undefined };
 
 export type HostShellRequest = { command: string; cwd: string; timeout_seconds: number };
 export type HostShellResult = {
@@ -71,7 +73,7 @@ const NEVER_ALWAYS_ALLOW = new Set([
 ]);
 const FIND_WRITE_FLAGS = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;
 /** 读到这些路径就不算只读：内容可能是凭据，要用户点头才给模型看。 */
-const SENSITIVE_ARG = /(^|[\/._-])(\.ssh|\.aws|\.gnupg|\.netrc|\.env|keychain|credential|credentials|password|passwd|secret|secrets|token|tokens|auth|private[-_]?key|id_rsa|id_ed25519)([\/._-]|$)/i;
+export const SENSITIVE_ARG = /(^|[\/._-])(\.ssh|\.aws|\.gnupg|\.netrc|\.env|keychain|credential|credentials|password|passwd|secret|secrets|token|tokens|auth|private[-_]?key|id_rsa|id_ed25519)([\/._-]|$)/i;
 const SHELL_META = /[;&|<>`$(){}\\\n\r*?[\]!#]/;
 
 export function normalizeHostShellRequest(input: { command?: unknown; cwd?: unknown; timeout_seconds?: unknown }): HostShellRequest {
@@ -160,7 +162,7 @@ export function alwaysAllowableProgram(command: string): string {
 }
 
 /** 只认空白分隔和成对的单/双引号；遇到别的写法返回 undefined。 */
-function splitSimpleWords(command: string): string[] | undefined {
+export function splitSimpleWords(command: string): string[] | undefined {
   const words: string[] = [];
   const pattern = /\s*(?:'([^']*)'|"([^"]*)"|([^\s'"]+))/gy;
   let match: RegExpExecArray | null;
@@ -172,12 +174,13 @@ function splitSimpleWords(command: string): string[] | undefined {
   return command.slice(consumed).trim() === "" ? words : undefined;
 }
 
-export async function runHostShellCommand(request: HostShellRequest, signal?: AbortSignal): Promise<HostShellResult> {
+/** 给了 argv 就不经 Shell，直接执行那个程序（hostShellVerifiedRead.ts 核对过的）。 */
+export async function runHostShellCommand(request: HostShellRequest, signal?: AbortSignal, argv?: string[]): Promise<HostShellResult> {
   const started = Date.now();
   const shell = process.env.SHELL && isAbsolute(process.env.SHELL) ? process.env.SHELL : "/bin/sh";
-  const child = Bun.spawn([shell, "-lc", request.command], {
+  const child = Bun.spawn(argv ?? [shell, "-lc", request.command], {
     cwd: request.cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe",
-    env: { ...process.env, CI: "1", NONINTERACTIVE: "1", HOMEBREW_NO_AUTO_UPDATE: "1" }
+    env: { ...process.env, CI: "1", NONINTERACTIVE: "1", HOMEBREW_NO_AUTO_UPDATE: "1", ...(argv ? QUIET_READ_ENV : {}) }
   });
   let timedOut = false;
   const kill = () => { try { child.kill("SIGTERM"); setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* 已退出 */ } }, 3000); } catch { /* 已退出 */ } };

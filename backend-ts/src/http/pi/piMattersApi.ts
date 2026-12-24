@@ -22,7 +22,6 @@ import {
   readMatterView,
   resolveMatterId,
   setMatterStatus,
-  settleMatterEvent,
   type MatterLink
 } from "../../pi/matters/matterStore.ts";
 import { amendMatter } from "../../pi/matters/ownerMatterTools.ts";
@@ -134,14 +133,7 @@ export function registerPiMattersRoutes(router: Router, context: PiMattersRouteC
           now
         });
         // 在同一事务内先记下主人重新打开的决定，再解除对后台状态变更的限制。
-        const next = setMatterStatus(context.database, resolvedId, status, now);
-        if (status === "done" || status === "dropped") {
-          const pending = context.database.sqlite.query<{ id: number }, [number]>(
-            "select id from matter_events where matter_id = ? and needs_decision = 1 and decision_outcome = 'pending'"
-          ).all(resolvedId);
-          for (const ev of pending) settleMatterEvent(context.database, ev.id, "decided", now);
-        }
-        return next;
+        return setMatterStatus(context.database, resolvedId, status, now, { reopen: true });
       })();
       context.bus?.publish({
         type: "matter.updated",

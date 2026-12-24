@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { createPiActionEvent, type PiAction } from "../../db/repositories/pi.ts";
+import { createPiActionEvent, type PiAction } from "../../db/repositories/pi/actions.ts";
 import type { AppEvent, EventBus } from "../../events/bus.ts";
 import type { PiActionDecision } from "./actionGate.ts";
 import { cleanString } from "../../util/values.ts";

@@ -9,6 +9,7 @@ import {
   HOST_SHELL_READ_ACTION, alwaysAllowableProgram, isReadOnlyHostCommand, isSafeDevCommand, normalizeHostShellRequest, runHostShellCommand
 } from "./hostShell.ts";
 import { isHostShellProgramAllowed } from "./hostShellAllow.ts";
+import { verifiedLocalRead } from "./hostShellVerifiedRead.ts";
 import { objectValue as asRecord } from "../../util/values.ts";
 import { bt } from "../../i18n/text.ts";
 
@@ -66,7 +67,9 @@ export async function runHostShellTool(
     });
     return { mode: "read_only", ...asRecord(result) };
   }
-  if (isSafeDevCommand(request.command)) {
+  // 后台回合（manual）没有主人在场，除了只读的一律要批准：下面两条「不用问」的路在那里都不算数。
+  const attended = context.authorization?.mode !== "manual";
+  if (attended && isSafeDevCommand(request.command)) {
     // 用户 2026-11-19 定：常见开发命令（构建、测试、检查）不再问，仍记一条动作审计。
     const result = await executeSafePiAction(db, context, {
       actionType: HOST_SHELL_EXEC_ACTION, payload: { ...request, reason: params.reason, safe_dev: true }, rationale,
@@ -76,7 +79,18 @@ export async function runHostShellTool(
     return { mode: "safe_dev", ...asRecord(result) };
   }
   const program = alwaysAllowableProgram(request.command);
-  if (program && isHostShellProgramAllowed(db, program)) {
+  const granted = isHostShellProgramAllowed(db, program);
+  const verified = !attended && program ? verifiedLocalRead(request) : undefined;
+  if (granted && verified) {
+    // 主人点过「以后都允许」，这条又逐个参数核对过、确实只读一个本机文件：后台也不用再问，按只读记审计。
+    const result = await executeSafePiAction(db, context, {
+      actionType: HOST_SHELL_READ_ACTION, payload: { ...request, reason: params.reason, always_allowed: program }, rationale,
+      riskOverride: { riskLevel: "low", requiresConfirmation: false },
+      execute: () => runHostShellCommand(request, signal, verified.argv)
+    });
+    return { mode: "always_allowed", program, ...asRecord(result) };
+  }
+  if (granted && attended) {
     // 用户点过「以后都允许」：同一程序的单条简单命令直接执行，仍记一条动作审计。
     const result = await executeSafePiAction(db, context, {
       actionType: HOST_SHELL_EXEC_ACTION, payload: { ...request, reason: params.reason, always_allowed: program }, rationale,
@@ -89,7 +103,8 @@ export async function runHostShellTool(
     actionType: HOST_SHELL_EXEC_ACTION,
     payload: {
       ...request, reason: params.reason, lease_expires_at: new Date(Date.now() + APPROVAL_LEASE_MS).toISOString(),
-      ...(program ? { always_allow_program: program } : {})
+      // 点了没用的「以后都允许」不给：后台只有核对得过的只读命令才认这个授权。
+      ...(program && (attended || verified) ? { always_allow_program: program } : {})
     },
     rationale
   }));

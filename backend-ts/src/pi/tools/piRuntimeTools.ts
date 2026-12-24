@@ -1,5 +1,5 @@
 import { matterIdOfConversation } from "../matters/matterSessionStore.ts";
-import { ownerStopped } from "../matters/matterStore.ts";
+import { assertMatterToolAllowed } from "../matters/matterToolGuard.ts";
 import { createChatWebSearchTools } from "./webSearch/tool.ts";
 import { createMemoryReflectionTools } from "../memory/memoryReflectionTools.ts";
 import type { ReflectionLease } from "../memory/memoryReflectionQueue.ts";
@@ -190,13 +190,13 @@ function registryToolKit(
   if (missing.length > 0) throw new Error(`required tools are not available in this session: ${missing.join(", ")}`);
   const selectedNames = new Set([...selectedToolNames(selection, availableNames, snapshot.tools), ...(selection.requiredTools ?? [])]);
   const selected = allCustomTools.filter((tool) => executable.names.has(tool.name) && selectedNames.has(tool.name));
-  // 取消信号与模型交出的下一批工具可能交错。执行前再核对一次持久化的停止决定。
+  // 取消信号与模型交出的下一批工具可能交错。执行前再核对一次这件事还能不能办（pi/matters/matterToolGuard.ts）。
   const matterId = matterIdOfConversation(context.conversationID);
   const filteredCustomTools = matterId === null ? selected : selected.map((tool): ToolDefinition => ({
     ...tool,
     async execute(callId, params, signal, ...rest) {
       signal?.throwIfAborted();
-      if (ownerStopped(db, matterId)) throw new Error("owner stopped this matter");
+      assertMatterToolAllowed(db, matterId, tool.name);
       return tool.execute(callId, params, signal, ...rest);
     }
   }));

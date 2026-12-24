@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../db/database.ts";
-import { listPiMcpApprovalGrants } from "../db/repositories/pi.ts";
+import { listPiActions, listPiMcpApprovalGrants } from "../db/repositories/pi.ts";
 import { upsertPiMcpCapability } from "../db/repositories/piMcpCapabilities.ts";
 import { patchPiMcpServer, upsertPiMcpServer, type PiMcpApprovalMode } from "../db/repositories/piMcpServers.ts";
 import { getProject } from "../db/repositories/projects.ts";
@@ -82,6 +82,18 @@ describe("MCP approval policy", () => {
     expect(latest(db)).toMatchObject({ gate_decision: "execute", status: "completed" });
   });
 
+  test("background turns ask every time, granted or not, and the card does not offer an always-allow that would do nothing", async () => {
+    const { db } = await fixture("high");
+    const offered = () => JSON.parse(listPiActions(db, {})[0]!.payload_json).always_allow_program;
+    const asked = await chatCall(db) as { action_id: string };
+    expect(offered()).toBe("Fixture / write");
+    await resolvePiActionDecision({ database: db }, { actionID: asked.action_id, actor: "test:user", decision: "approve_always" });
+    const background = createPiRunnerActions(db, { conversationID: "xuanwu-matter-1", source: "pi_main", authorization: { mode: "manual" } });
+    expect(await background.callMcpTool({ capability_id: "fixture:tool:write", input: { value: 2 } })).toMatchObject({ decision: "ask", status: "pending" });
+    db.sqlite.run("update pi_mcp_approval_grants set revoked_at = '2026-01-01T00:00:00Z'");
+    expect(await background.callMcpTool({ capability_id: "fixture:tool:write", input: { value: 3 } })).toMatchObject({ decision: "ask", status: "pending" });
+    expect(listPiActions(db, {}).filter((action) => action.status === "pending").map((action) => JSON.parse(action.payload_json).always_allow_program)).toEqual([undefined, undefined]);
+  });
 });
 
 async function fixture(risk: "medium" | "high", mode: PiMcpApprovalMode = "dangerous_only") {

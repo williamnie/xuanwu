@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { repairExistingMatters, syncMatterLinks } from "./matterLinking.ts";
-import { draftStaleness, appendMatterEvent, listMatters, matterForEntity, pendingMatterEvents, readMatterView, setMatterStatus } from "./matterStore.ts";
+import { draftStaleness, appendMatterEvent, listMatters, matterForEntity, pendingMatterEvents, readMatterView, setMatterStatus, settleMatterEvent } from "./matterStore.ts";
 import { matterPrompt } from "./matterPrompt.ts";
 
 const open = useTestDatabase("matter-linking-");
@@ -212,8 +212,11 @@ test("an expired proposal leaves the matter's pending decisions to the backgroun
   appendMatterEvent(db, { matterId, kind: "waited_reply", dedupeKey: "waited", needsDecision: true, now: new Date(NOW.getTime() - 60_000) });
   db.sqlite.run("update pi_action_proposals set status = 'rejected', resolution = 'expired', updated_at = ? where id = 'expired'", [NOW.toISOString()]);
   repairExistingMatters(db, NOW);
-  expect(readMatterView(db, matterId)?.status).toBe("dropped");
+  expect(readMatterView(db, matterId)?.status).toBe("waiting_user");
   expect(pendingMatterEvents(db).map((item) => item.matter_id)).toEqual([matterId]);
+  settleMatterEvent(db, pendingMatterEvents(db)[0]!.id, "decided", NOW);
+  repairExistingMatters(db, NOW);
+  expect(readMatterView(db, matterId)?.status).toBe("dropped");
 });
 
 test("a handled proposal does not close a matter waiting for someone else", async () => {

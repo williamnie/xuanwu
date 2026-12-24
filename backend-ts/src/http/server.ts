@@ -1,3 +1,4 @@
+import { catchUpAppMessages } from "../app/appMessageArrivals.ts";
 import { registerIntegrationSettingsRoutes } from "./settings/integrationSettingsRoutes.ts";
 import { appPushHealth } from "../app/appPush.ts";
 import type { RunnerConfig } from "../config/env.ts";
@@ -128,7 +129,8 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
     registerImChannelRoutes(router, { registry: runtime.imChannels });
     for (const module of runtime.imChannels.list()) void module.notifications?.start();
   }
-  registerEventRoutes(router, { bus });
+  const database = runtime.database;
+  registerEventRoutes(router, { bus, ...(database ? { onHeartbeat: () => catchUpAppMessages(database) } : {}) });
   const continuations = registerAppRoutes(router, runtime.database ? { ...runtime, nodeHub, database: runtime.database, bus } : undefined);
   if (runtime.database) registerDeviceTokenRoutes(router, runtime.database);
   if (!runtime.imChannels?.list().some((module) => module.callback?.path === "/api/integrations/feishu/events")) {

@@ -152,6 +152,8 @@ test("mobile chat can stop from a notice, even before push reconciliation; stale
   expect(asked.delivery).toBe("app_delivered");
   let seen = "";
   faux.setResponses([
+    // 回话前那次小核对没认出是叫停：大脑自己用工具停，一样算数。
+    fauxAssistantMessage(JSON.stringify({ quote: "", scope: "", work: "" })),
     context => {
       seen = JSON.stringify(context.messages);
       return fauxAssistantMessage([fauxToolCall("matter_stop", { matter_id: id, quote: words })], { stopReason: "toolUse" });

@@ -69,6 +69,7 @@
 | 29 | `pi/backstop/stalledCheck.ts`（`confirmStalledWork`） | `createBrainModel(db, "stalled_check")`（分拣模型档） | 每天早报前最多一次，有停了一天以上的事才调用；核对不了就不提 | 无 | **是**（会话总结和任务标题放进 `<xuanwu-source>`） | 早报「做到一半停下的」（ADR-XW-0103 §6.2） | 调用账本 |
 | 30 | `pi/matters/matterDeliveryCheck.ts`（`questionForDelivery`） | `createBrainModel(db, "matter_delivery_check")`（对话模型档） | 事项会话每次用 `matter_deliver` 推送前一次，已经在问主人的不调用；30 秒超时，失败照原文发 | 无 | **是**（事项里的消息放进 `<xuanwu-source>`） | 只在汇报末尾补一句问话（ADR-XW-0104 §7） | 调用账本 |
 | 31 | `pi/matters/ownerPromises.ts`（`offerOwnerTodos`） | `createBrainModel(db, "owner_promise")`（对话模型档） | 主人自己回了话、作废了草稿后一分钟，每条回复一次；12 小时以前的不看 | 无 | **是**（聊天前后文放进 `<xuanwu-source>`） | 「记成待办？」卡，主人点了才建待办（ADR-XW-0104 §7） | 审计 `matter.owner_promise_checked` |
+| 32 | `pi/matters/ownerStopCheck.ts`（`stopWhatOwnerCalledOff`） | `createBrainModel(db, "owner_stop_check")`（对话模型档，low） | 主人每说一句话、且后台有活时，在大脑回话之前一次；没答成的，回合跑完再问一次。8 秒超时，不重试 | 无 | **间接**（事项标题、委托原话、最近几句对话，按数据格式放） | 确实叫停就当场停掉那件事；没核对清楚时先扣住这一轮的回复（ADR-XW-0104 §8） | 调用账本 |
 
 合计：在用的 7 个 Pi 会话 + 15 个直接调用点（第 8–15、17–21、23–24 行；16、22 未启用）。用 `completeSimple(` 的源文件只有两个：`pi/inbox/triageModel.ts:52`、`pi/runtime/sessionTitleGenerator.ts:51`。
 

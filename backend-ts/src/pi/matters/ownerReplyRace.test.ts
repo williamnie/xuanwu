@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createActionProposal, rejectActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { insertIssue, insertProject } from "../../testing/harness.ts";
-import { actionable, asked, at, call, drafted, follow, NO_QUESTION, notices, ownerReplies, pausedTurn, say, turn, useMatterChat } from "../../testing/matterChat.ts";
+import { actionable, asked, at, call, drafted, follow, NO_QUESTION, noTurn, notices, ownerReplies, pausedTurn, say, turn, useMatterChat } from "../../testing/matterChat.ts";
 import { proposeEntrustedIssue } from "./entrustedMatter.ts";
 import { runMatterSessions } from "./matterSession.ts";
 import { syncMatterStatus } from "./matterStatusSync.ts";
@@ -39,14 +39,11 @@ describe("the owner answered, so a decision made on the older facts changes noth
     expect(readMatterView(db, id)!.status).toBe("done");
   });
 
-  test.each(STALE)("%s from a turn that started after the reply, on the messages before it", async (tool, input) => {
+  test("a reply that lands before the turn starts leaves nothing to wake it for", async () => {
     const db = await open();
     const id = await drafted(db);
     ownerReplies(db);
-    await turn(db, async (_db, prompt) => {
-      expect(prompt).toContain("the owner already replied");
-      await call(db, tool, { matter_id: id, ...input });
-    });
+    await noTurn(db);
     expect(actionable(db)).toEqual([]);
     expect(readMatterView(db, id)!.status).toBe("done");
     expect(notices(db)).toEqual([]);
@@ -72,9 +69,10 @@ describe("what the owner's reply does not settle goes on as usual", () => {
     const db = await open();
     const id = await drafted(db);
     ownerReplies(db);
-    await turn(db, async () => { await call(db, "matter_deliver", { matter_id: id, mode: "silent", text: "" }); });
+    await noTurn(db);
     const next = follow(db, id, "m3", 120, "那 iOS 的开关呢？");
-    await turn(db, async () => {
+    await turn(db, async (_db, prompt) => {
+      expect(prompt).toContain("the owner already replied");
       expect(await call(db, "draft_reply", { matter_id: id, text: "iOS 在同一页。" })).toMatchObject({ drafted: true });
       await call(db, "matter_ask_user", { matter_id: id, question: "iOS 的开关要不要一起打开？" });
     });

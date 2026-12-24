@@ -8,6 +8,8 @@ type EventRoutesContext = {
   bus: EventBus;
   heartbeatMs?: number;
   maxBufferBytes?: number;
+  /** 每次心跳顺带做的小检查：有网页连着才跑，不能抛错。 */
+  onHeartbeat?: () => void;
 };
 
 export function registerEventRoutes(router: Router, context: EventRoutesContext): void {
@@ -27,7 +29,10 @@ function eventStreamResponse(context: EventRoutesContext, signal: AbortSignal): 
     }
   });
   if (output.write(`retry: 1000\n\n${comment("connected")}`)) {
-    heartbeat = setInterval(() => output.write(comment("heartbeat")), heartbeatMs);
+    heartbeat = setInterval(() => {
+      output.write(comment("heartbeat"));
+      context.onHeartbeat?.();
+    }, heartbeatMs);
     void pumpEvents().catch(() => output.abort());
   }
 

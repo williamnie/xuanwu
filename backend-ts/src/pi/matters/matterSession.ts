@@ -8,6 +8,7 @@
  * - 做了决定（写了 MATTER_DECISION_EVENT_KINDS 里的事件）：看过的待决事件结掉；
  * - 在等主人批准：回合结束，待决事件留着不结，动作有结果时（matterActionResults.ts）再叫醒；
  * - 什么也没做：在同一段会话里提醒一次，还是没有就按保守默认收尾，告诉主人，不会悄悄没了下文。
+ * 结掉的事不开回合；还要人看的新变化会先把它重新打开（matterStore.ts 的 appendMatterEvent）。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
@@ -21,6 +22,7 @@ import { runBrainBackgroundTurn } from "../brain/brainTurn.ts";
 import { markCompletionReplyPredraftSeen, predraftedCompletionReply } from "../issues/completionReply.ts";
 import { DISPATCH_PROPOSED_EVENT, MATTER_ENTRUSTED_EVENT, proposeEntrustedIssue } from "./entrustedMatter.ts";
 import { MATTER_ACTION_RESULT_EVENT, raiseMatterActionResults } from "./matterActionResults.ts";
+import { MATTER_AMENDED_EVENT, MATTER_TAKE_ON_EVENT } from "./matterEventKinds.ts";
 import { heldFingerprint } from "./matterHeldAcceptance.ts";
 import { ISSUE_FAILED_EVENT } from "./matterIssueEvents.ts";
 import { syncMatterLinks } from "./matterLinking.ts";
@@ -28,11 +30,12 @@ import { lookupQuestion, noteMatterLookup } from "./matterLookups.ts";
 import { PROJECT_SIGNAL_EVENT } from "./matterProjectSignals.ts";
 import { heldPredrafts, MATTER_NUDGE, matterPrompt } from "./matterPrompt.ts";
 import { answeredByOwner } from "./matterOwnerAnswers.ts";
-import { matterConversationId, matterSession, saveMatterSession } from "./matterSessionStore.ts";
-import { appendMatterEvent, getMatter, pendingMatterEvents, readMatterView, resolveMatterId, settleMatterEvent, type MatterEvent } from "./matterStore.ts";
+import { canResumeSession, matterConversationId, matterSession, saveMatterSession } from "./matterSessionStore.ts";
+import {
+  appendMatterEvent, getMatter, isClosedStatus, pendingMatterEvents, readMatterView, resolveMatterId, setMatterStatus, settleMatterEvent, type MatterEvent, type MatterStatus
+} from "./matterStore.ts";
 import { askUser, deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
-import { activeMatterTurns } from "./matterStop.ts";
-import { MATTER_TAKE_ON_EVENT } from "./ownerMatterTools.ts";
+import { activeMatterTurns } from "./matterTurns.ts";
 
 export const MATTER_SESSIONS_PARALLEL = 3;
 export const MATTER_TURN_TIMEOUT_MS = 900_000;
@@ -82,7 +85,12 @@ export async function runMatterSessions(db: RunnerDatabase, options: MatterRunOp
   for (const { matterId } of starting) running.set(matterId, new AbortController());
   const outcomes = await Promise.all(starting.map(async (item) => {
     try { return await runMatterTurn(db, item, now, options); }
-    finally { running.delete(item.matterId); }
+    finally {
+      running.delete(item.matterId);
+      // 办的过程中刚结掉的事、刚推给主人的话，让开着的页面马上看到。
+      options.runtime?.bus?.publish({ type: "matter.updated", payload: JSON.stringify({ matter_id: item.matterId, kind: "turn_ended" }) });
+      options.runtime?.bus?.publish({ type: "app.feed_changed" });
+    }
   }));
   const failures = outcomes.map((item) => item.failure).filter(Boolean);
   const result: MatterRunResult = {
@@ -127,13 +135,29 @@ function readyMatters(db: RunnerDatabase, now: Date): { ready: ReadyMatter[]; re
   }
   const waiting: ReadyMatter[] = [];
   for (const [matterId, events] of groups) {
-    // 看过还没结的，说明会话在等主人批准；动作都有了下落却没有新事件时（比如动作记录被清掉），重新拿出来办，不会卡死。
-    const seen = openActions(db, matterConversationId(matterId)).length > 0 ? matterSession(db, matterId).seen_event_id : 0;
-    const fresh = events.filter((event) => event.id > seen);
-    if (fresh.length > 0) waiting.push({ matterId, events, fresh });
+    if (activeMatterTurns(db).has(matterId)) {
+      waiting.push({ matterId, events, fresh: events });
+      continue;
+    }
+    const fresh = freshEvents(db, matterId, events);
+    if (isClosedStatus(getMatter(db, matterId)?.status)) {
+      // 这条规则之前留下的：事情早结了，待决事件还挂着。了结它，不再叫醒。
+      for (const event of events) settleMatterEvent(db, event.id, "decided", now);
+    } else if (fresh.length > 0) waiting.push({ matterId, events, fresh });
   }
   const ready = waiting.filter(({ fresh }) => !fresh.every((event) => predraftInFlight(db, event, now)));
   return { ready, reason: waiting.length > 0 ? "predraft" : "idle" };
+}
+
+/**
+ * 这一回合要说给会话听的变化：只有它没看过的。看过还没结的，说明在等主人批准，结果到了只说结果，不把旧消息再讲一遍。
+ * 两种情况要从头说：会话文件没了；没有新变化、也没有动作在等（上次跑到一半服务停了，或动作记录被清掉），不然会一直卡着。
+ */
+function freshEvents(db: RunnerDatabase, matterId: number, events: MatterEvent[]): MatterEvent[] {
+  const session = matterSession(db, matterId);
+  const unseen = events.filter((event) => event.id > session.seen_event_id);
+  if (openActions(db, matterConversationId(matterId)).length > 0) return unseen;
+  return !canResumeSession(session) || unseen.length === 0 ? events : unseen;
 }
 
 function predraftInFlight(db: RunnerDatabase, event: MatterEvent, now: Date): boolean {
@@ -157,8 +181,8 @@ async function runMatterTurn(db: RunnerDatabase, item: ReadyMatter, now: Date, o
   saveMatterSession(db, matterId, { seen_event_id: events.at(-1)!.id }, now);
   let failure = "";
   try {
-    await decide(db, matterPrompt(db, view, fresh, session.session_file !== ""), turn);
-    if (!signal.aborted && !settled()) await decide(db, MATTER_NUDGE, turn);
+    await decide(db, matterPrompt(db, view, fresh, canResumeSession(session)), turn);
+    if (!signal.aborted && !settled() && !isClosedStatus(getMatter(db, resolveMatterId(db, matterId))?.status)) await decide(db, MATTER_NUDGE, turn);
   } catch (error) {
     failure = errorMessage(error);
   }
@@ -180,17 +204,31 @@ async function runMatterTurn(db: RunnerDatabase, item: ReadyMatter, now: Date, o
   } else {
     for (const event of events) {
       if (!isPending(db, event.id)) continue;
-      applyFallback(db, event);
+      if (!isClosedStatus(getMatter(db, current)?.status)) applyFallback(db, event);
       if (settleMatterEvent(db, event.id, "fallback")) outcome.fallback += 1;
     }
   }
   if (outcome.waiting === 0 && !answered) askAboutFailedLookups(db, current, since);
+  closeAgain(db, current, events);
   return outcome;
+}
+
+/** 结掉的事被一个新变化重新打开、这一回合只是看过或交代了一声，没有别的要办：回到原来结掉的状态，不留在没办完的里面。 */
+function closeAgain(db: RunnerDatabase, matterId: number, events: MatterEvent[]): void {
+  const before = events.filter((event) => event.kind !== MATTER_AMENDED_EVENT).map((event) => event.payload.reopened_from as MatterStatus | undefined).find(isClosedStatus);
+  if (!before || getMatter(db, matterId)?.status !== "open") return;
+  const busy = db.sqlite.query(`
+    select 1 from matter_events where matter_id = ?1 and needs_decision = 1 and decision_outcome = 'pending'
+    union all select 1 from matter_links l join issues i on l.entity_type = 'issue' and l.entity_id = cast(i.id as text)
+      where l.matter_id = ?1 and i.status in ('triage', 'todo', 'in_progress') limit 1
+  `).get(matterId);
+  if (busy || openActions(db, matterConversationId(matterId)).length > 0) return;
+  setMatterStatus(db, matterId, before, new Date(), { turn: "self" });
 }
 
 /** 别人给的东西没打开，这一回合又没跟主人说：程序替它问一次。结了案、主人已经自己回了对方，或活已经派给别人去做的不问。 */
 function askAboutFailedLookups(db: RunnerDatabase, matterId: number, since: string): void {
-  if (["done", "dropped"].includes(getMatter(db, matterId)?.status ?? "done")) return;
+  if (isClosedStatus(getMatter(db, matterId)?.status ?? "done")) return;
   if (decisionSince(db, matterId, since, HANDED_ON_EVENT_KINDS)) return;
   const { question, refs } = lookupQuestion(db, matterId);
   if (question) askUser(db, { matterId, question, askedRefs: refs, actor: "program", now: new Date() });

@@ -7,19 +7,18 @@ import { openActions } from "../actions/actionReturns.ts";
 import { matterConversationId } from "./matterSessionStore.ts";
 import { appendMatterEvent, mergedFamily, readMatterView, resolveMatterId, setMatterStatus } from "./matterStore.ts";
 
-// 只有提交停止决定后才中断运行中的回合，避免事务回滚时把别的工作停掉。
-const turns = new WeakMap<RunnerDatabase, Map<number, AbortController>>();
-
-export function activeMatterTurns(db: RunnerDatabase) {
-  let active = turns.get(db);
-  if (!active) turns.set(db, active = new Map());
-  return active;
+/** 挂在这件事上、还没了结的任务：叫停之前要先单独取消。 */
+export function openLinkedIssues(db: RunnerDatabase, matterId: number): number[] {
+  return db.sqlite.query<{ id: number }, [number]>(`
+    select i.id from matter_links l join issues i on cast(i.id as text) = l.entity_id
+    where l.matter_id = ? and l.entity_type = 'issue' and i.status not in ('done','cancelled')
+  `).all(resolveMatterId(db, matterId)).map((row) => row.id);
 }
 
 export function stopMatter(db: RunnerDatabase, input: {
   bus?: EventBus; matterId: number; turnId: string; quote: string; conversationId?: string; actionId?: string; now: Date;
 }) {
-  const { family, result } = db.transaction(() => {
+  const result = db.transaction(() => {
     const id = resolveMatterId(db, input.matterId);
     const family = mergedFamily(db, id);
     const matter = readMatterView(db, id)!;
@@ -33,16 +32,9 @@ export function stopMatter(db: RunnerDatabase, input: {
       }
       pending.add(action.id);
     }
-    const issues = db.sqlite.query<{ id: number }, [number]>(`
-      select i.id from matter_links l join issues i on cast(i.id as text) = l.entity_id
-      where l.matter_id = ? and l.entity_type = 'issue' and i.status not in ('done','cancelled')
-    `).all(id);
-    if (issues.length) throw new Error("Cancel linked issues first with issue_status_update: " + issues.map(i => i.id).join(", "));
-    setMatterStatus(db, id, "dropped", input.now);
-    appendMatterEvent(db, { matterId: id, kind: "owner_stopped", dedupeKey: `owner_stopped:${id}:${input.turnId}`,
-      payload: { quote: input.quote, source_ref: `chat_turn:${input.turnId}` }, now: input.now });
-    db.sqlite.run("update matter_events set decision_outcome='decided', decided_at=? where matter_id=? and decision_outcome='pending'",
-      [input.now.toISOString(), id]);
+    const issues = openLinkedIssues(db, id);
+    if (issues.length) throw new Error("Cancel linked issues first with issue_status_update: " + issues.join(", "));
+    // 主人亲口叫停的，授权记成主人拒绝；其余收尾（待决事件、问他的卡、正在跑的回合）由 setMatterStatus 一起做。
     const rejected: string[] = [];
     for (const actionId of pending) {
       const action = getPiAction(db, actionId);
@@ -51,18 +43,19 @@ export function stopMatter(db: RunnerDatabase, input: {
       db.sqlite.run("update app_push_cards set pending=0 where id=?", [`action:${action.id}`]);
       rejected.push(action.id);
     }
+    setMatterStatus(db, id, "dropped", input.now);
+    appendMatterEvent(db, { matterId: id, kind: "owner_stopped", dedupeKey: `owner_stopped:${id}:${input.turnId}`,
+      payload: { quote: input.quote, source_ref: `chat_turn:${input.turnId}` }, now: input.now });
     for (const link of matter.links) {
       if (link.entity_type === "pi_action_proposal" && getActionProposal(db, link.entity_id)?.status === "proposed") {
         rejectActionProposal(db, link.entity_id, "user:chat", "owner_stopped");
       }
     }
     for (const member of family) {
-      db.sqlite.run("update app_push_cards set pending=0 where pending=1 and (id glob ? or id glob ?)",
-        [`contact:app:matter:ask:${member}:*`, `contact:app:matter:delivered:${member}:*`]);
+      db.sqlite.run("update app_push_cards set pending=0 where pending=1 and id glob ?", [`contact:app:matter:delivered:${member}:*`]);
     }
-    return { family, result: { ok: true, matter_id: id, status: "dropped", rejected_actions: rejected } };
+    return { ok: true, matter_id: id, status: "dropped", rejected_actions: rejected };
   }).immediate();
-  for (const member of family) turns.get(db)?.get(member)?.abort();
   input.bus?.publish({ type: "matter.updated", payload: JSON.stringify({ matter_id: result.matter_id, kind: "owner_stopped" }) });
   input.bus?.publish({ type: "app.feed_changed" });
   return result;

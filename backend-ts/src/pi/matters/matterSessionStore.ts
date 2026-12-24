@@ -1,4 +1,5 @@
 /** ADR-XW-0104：一件事一段会话。会话 id 由事项 id 决定，动作记录上的 conversation_id 因此能找回是哪件事发起的。 */
+import { existsSync } from "node:fs";
 import type { RunnerDatabase } from "../../db/database.ts";
 
 export const MATTER_CONVERSATION_PREFIX = "xuanwu-matter-";
@@ -16,6 +17,9 @@ export function matterSession(db: RunnerDatabase, matterId: number): MatterSessi
   return db.sqlite.query<MatterSession, [number]>("select session_file, seen_event_id from matter_sessions where matter_id = ?").get(matterId)
     ?? { session_file: "", seen_event_id: 0 };
 }
+
+/** 会话文件真的还在。只记着路径不算：文件没了会开一段新会话，之前说过的都得重新说。 */
+export const canResumeSession = (session: MatterSession): boolean => session.session_file !== "" && existsSync(session.session_file);
 
 export function saveMatterSession(db: RunnerDatabase, matterId: number, patch: Partial<MatterSession>, now = new Date()): void {
   const next = { ...matterSession(db, matterId), ...patch };

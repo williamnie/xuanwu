@@ -37,6 +37,7 @@ import { worldDigestEnabled } from "../../pi/brain/brainSettings.ts";
 import { backgroundAuthorization, BRAIN_BACKGROUND_SOURCE } from "../../pi/brain/brainTurn.ts";
 import { buildWorldDigest } from "../../pi/brain/worldDigest.ts";
 import { ownerIdentityLine } from "../../pi/brain/ownerIdentity.ts";
+import { isRunnerChatSource } from "../../pi/runnerTools/runnerChatAuthorization.ts";
 import { memoryDigestPrompt } from "../../pi/memory/memoryDigest.ts";
 import { bt } from "../../i18n/text.ts";
 export { steerActivePiConversation, waitForPiConversationIdle } from "./piConversationSteer.ts";
@@ -77,6 +78,8 @@ export type PiConversationTurn = {
   contextReservation?: ImContextProjectionReservation;
   ownerMemorySource?: { projectId: string };
   actionResults: boolean;
+  /** prompt 是主人在自己的对话里说的话。 */
+  fromOwner: boolean;
   conversation: PiConversation;
   prompt: string;
   runtime: PiRuntimeSession;
@@ -401,7 +404,7 @@ export async function preparePiConversationTurn(
     turnID,
     updatedAt: startedAt
   });
-  return { actionResults, contextReservation, ownerMemorySource, conversation: activeConversation, prompt, runtime, turnID };
+  return { actionResults, contextReservation, fromOwner: isRunnerChatSource(resolvedSource), ownerMemorySource, conversation: activeConversation, prompt, runtime, turnID };
 }
 
 export function piConversationTurnResult(turn: PiConversationTurn): PiConversationTurnResult {

@@ -39,7 +39,7 @@ type FeishuChannelModuleOptions = {
   mergeWindowMs?: number;
   /** Assembly-time transport override (tests); production leaves it unset. */
   sender?: FeishuMessageClient;
-  steerSupervisorConversation?: (conversationId: string, text: string) => Promise<boolean>;
+  steerSupervisorConversation?: (conversationId: string, text: string, said: string) => Promise<boolean>;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
   runSupervisorConversation?: (input: {
     channelContext: string;

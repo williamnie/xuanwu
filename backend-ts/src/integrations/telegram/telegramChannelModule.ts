@@ -21,7 +21,7 @@ type TelegramChannelModuleOptions = {
   /** Quiet period before a conversation's first turn so a quick burst becomes one turn. */
   mergeWindowMs?: number;
   runSupervisorConversation?: TelegramSupervisorConversation;
-  steerSupervisorConversation?: (conversationId: string, text: string) => Promise<boolean>;
+  steerSupervisorConversation?: (conversationId: string, text: string, said: string) => Promise<boolean>;
 };
 
 type TelegramChannelModule = ImChannelModuleInternals<TelegramConnectorConfig, TelegramBotClient> & {

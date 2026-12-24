@@ -13,14 +13,14 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { findSelfReplyForProposal, syncMatterOnSelfReplyDraft } from "../feedback/behaviorFeedback.ts";
 import { basePayload, replyTarget } from "../inbox/triageApplyWrites.ts";
 import {
-  addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, matterForEntity, MatterError, readMatterView, resolveMatterId, setMatterStatus,
+  addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, matterForEntity, MatterError, mergedFamily, readMatterView, resolveMatterId, setMatterStatus,
   type MatterIntent
 } from "./matterStore.ts";
+import { DISPATCH_PROPOSED_EVENT, MATTER_ENTRUSTED_EVENT, REPLY_DRAFTED_EVENT } from "./matterEventKinds.ts";
 import { matterSession } from "./matterSessionStore.ts";
+import { matterTurnGoesOn } from "./matterTurns.ts";
 
-export const MATTER_ENTRUSTED_EVENT = "entrusted";
-export const REPLY_DRAFTED_EVENT = "reply_drafted";
-export const DISPATCH_PROPOSED_EVENT = "dispatch_proposed";
+export { DISPATCH_PROPOSED_EVENT, MATTER_ENTRUSTED_EVENT, REPLY_DRAFTED_EVENT };
 export const ENTRUSTED_ORIGIN = "direct_task";
 export const MATTER_REPLY_PROPOSAL_PREFIX = "matter-reply:";
 
@@ -85,7 +85,8 @@ export function proposeEntrustedIssue(db: RunnerDatabase, input: {
       } }] }, input.now);
     linkEntity(db, { matterId: id, entityType: "pi_action_proposal", entityId: proposalId, role: "origin", now: input.now });
     appendMatterEvent(db, { matterId: id, kind: DISPATCH_PROPOSED_EVENT, dedupeKey: `${DISPATCH_PROPOSED_EVENT}:${proposalId}`, payload: { proposal_id: proposalId }, now: input.now });
-    setMatterStatus(db, id, "waiting_user", input.now);
+    // 主人只是回了对方一句、事情因此对齐成结掉的，正在跑的这个回合照样可以把活派出去（回了话不等于活干完了）。
+    setMatterStatus(db, id, "waiting_user", input.now, { reopen: matterTurnGoesOn(db, mergedFamily(db, id)) });
   }).immediate();
   return { proposal_id: proposalId, created: true };
 }

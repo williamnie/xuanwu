@@ -53,6 +53,11 @@ export async function turn(db: RunnerDatabase, decide: MatterDecide) {
   return result;
 }
 
+/** 没有要办的：不开回合，自然也不会再问主人。 */
+export async function noTurn(db: RunnerDatabase) {
+  expect(await runMatterSessions(db, { decide: async () => { throw new Error("must not wake"); } })).toMatchObject({ status: "skipped", reason: "idle" });
+}
+
 /** Alice 问了一句，分拣交给事项会话。 */
 export function asked(db: RunnerDatabase, type: ChatType = "direct") {
   const event = say(db, "m1", 0, "alice", "安卓的灰度开关在哪里配？", type);

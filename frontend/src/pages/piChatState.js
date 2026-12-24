@@ -45,13 +45,16 @@ export function usePiChatState(initialConversationId = '', onConversationChange 
     const reconcileVisible = () => {
       if (document.visibilityState === 'visible') runtime.reconcile();
     };
+    const returned = () => {
+      if (document.visibilityState === 'visible') runtime.reconcile({ reread: true });
+    };
     const interval = window.setInterval(reconcileVisible, state.sending ? ACTIVE_REFRESH_INTERVAL_MS : RUNTIME_REFRESH_INTERVAL_MS);
-    window.addEventListener('focus', reconcileVisible);
-    document.addEventListener('visibilitychange', reconcileVisible);
+    window.addEventListener('focus', returned);
+    document.addEventListener('visibilitychange', returned);
     return () => {
       window.clearInterval(interval);
-      window.removeEventListener('focus', reconcileVisible);
-      document.removeEventListener('visibilitychange', reconcileVisible);
+      window.removeEventListener('focus', returned);
+      document.removeEventListener('visibilitychange', returned);
     };
   }, [runtime, state.sending]);
 

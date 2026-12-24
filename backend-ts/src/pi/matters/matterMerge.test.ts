@@ -6,7 +6,7 @@ import { cancelIssue, retryIssue } from "../../db/repositories/issueActions.ts";
 import { updateIssue } from "../../db/repositories/issueUpdate.ts";
 import { createActionProposal, rejectActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { insertIssue, insertProject } from "../../testing/harness.ts";
-import { asked, call, notices, ownerReplies, promised, say, TASK, turn, useMatterChat } from "../../testing/matterChat.ts";
+import { asked, call, noTurn, notices, ownerReplies, promised, say, TASK, turn, useMatterChat } from "../../testing/matterChat.ts";
 import { createPendingPiAction } from "../actions/actionEngine.ts";
 import { entrustMatter } from "./entrustedMatter.ts";
 import { voidMatterDraft } from "./matterDrafts.ts";
@@ -238,7 +238,7 @@ describe("what the owner had already answered when the matters were merged", () 
     answer(db);
     const kept = live(db);
     await merge(db, from, kept);
-    await ask(db, kept);
+    await noTurn(db);
     expect(notices(db)).toEqual([]);
     expect(matter(db, kept).status).toBe("in_progress");
   });
@@ -250,7 +250,7 @@ describe("what the owner had already answered when the matters were merged", () 
     rejectActionProposal(db, "late", "user:mobile", "handled");
     const kept = live(db);
     await merge(db, from, kept);
-    await ask(db, kept);
+    await noTurn(db);
     expect(notices(db)).toEqual([]);
     expect(matter(db, kept).status).toBe("in_progress");
   });
@@ -437,7 +437,7 @@ describe("a card handled before the merge, when all the clock can say is the sam
       if (after) question(db, from);
       const kept = live(db);
       await merge(db, from, kept);
-      await ask(db, kept);
+      await (after ? ask(db, kept) : noTurn(db));
       expect(notices(db)).toEqual(after ? [LINUX] : []);
     }
   });

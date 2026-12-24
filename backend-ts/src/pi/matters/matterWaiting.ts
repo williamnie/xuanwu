@@ -1,5 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { appendMatterEvent, getMatter, OWNER_STOPPED_SQL, setMatterStatus } from "./matterStore.ts";
+import { OWNER_STOPPED_SQL } from "./matterEventKinds.ts";
+import { appendMatterEvent, getMatter, resolveMatterId, setMatterStatus } from "./matterStore.ts";
 
 export function resolveWaitingPerson(db: RunnerDatabase, value: string): string | null {
   const person = value.trim();
@@ -86,19 +87,32 @@ export function matchWaitingMatter(db: RunnerDatabase, source: string, sender: s
   return candidates.length === 1 ? candidates[0]!.id : null;
 }
 
-/** 漏标事项且没有引用时，只认同一会话、同一发起人、原话里有具体主题重合的唯一查询。 */
-export function matchStoppedQuery(db: RunnerDatabase, chatId: number, eventIds: number[]): number | null {
+/** 叫停多久之内，同一个人在同一个会话里又说起这件事，还算那件事的补充。再久的当成新的事，不替主人挡掉。 */
+const STOPPED_COMMITMENT_MS = 7 * 86_400_000;
+
+/**
+ * 漏标事项且没有引用时，看这条消息是不是在补充主人已经叫停的事。只认同一会话、同一个人、主题具体重合的唯一一件：
+ * - 对方托的事（direct_task）：比他当初那句原话；
+ * - 对方答应的事（commitment，2026-12-23 #396）：比等他的那个主题，而且他在这个会话里说过的话确实挂在这件事上。
+ */
+export function matchStoppedQuery(db: RunnerDatabase, chatId: number, eventIds: number[], now = new Date()): number | null {
   if (!eventIds.length) return null;
   const messages = db.sqlite.query<{ sender_key: string; content: string }, [number, string]>(`
     select sender_key, content from external_events where inbox_chat_id=? and id in (select value from json_each(?)) and is_self=0
   `).all(chatId, JSON.stringify(eventIds));
   const sender = messages[0]?.sender_key;
   if (!sender || messages.some(message => message.sender_key !== sender)) return null;
-  const candidates = db.sqlite.query<{ id: number; content: string }, [number, string]>(`
-    select m.id, e.content from matters m join external_events e on m.origin_ref='external_event:' || e.id
-    where e.inbox_chat_id=? and e.sender_key=? and m.origin_kind='direct_task' and m.merged_into=0 and ${OWNER_STOPPED_SQL}
-    order by m.updated_at desc limit 30
-  `).all(chatId, sender).filter(row => messages.some(message => sameTopic(row.content, message.content)));
+  const candidates = db.sqlite.query<{ id: number; content: string }, [number, string, string]>(`
+    select id, content from (
+      select m.id, e.content, m.updated_at from matters m join external_events e on m.origin_ref='external_event:' || e.id
+      where e.inbox_chat_id=?1 and e.sender_key=?2 and m.origin_kind='direct_task' and m.merged_into=0 and ${OWNER_STOPPED_SQL}
+      union all
+      select m.id, case when m.waiting_topic <> '' then m.waiting_topic else m.title end, m.updated_at from matters m
+      where m.origin_kind='commitment' and m.merged_into=0 and m.closed_at >= ?3 and ${OWNER_STOPPED_SQL}
+        and exists (select 1 from matter_links l join external_events e on l.entity_type='external_event' and l.entity_id=cast(e.id as text)
+          where l.matter_id=m.id and e.inbox_chat_id=?1 and e.sender_key=?2 and e.is_self=0)
+    ) order by updated_at desc limit 30
+  `).all(chatId, sender, new Date(now.getTime() - STOPPED_COMMITMENT_MS).toISOString()).filter(row => messages.some(message => sameTopic(row.content, message.content)));
   return candidates.length === 1 ? candidates[0]!.id : null;
 }
 
@@ -108,6 +122,16 @@ export function isWaitedSender(db: RunnerDatabase, matterId: number, eventId: nu
   return Boolean(db.sqlite.query(
     "select 1 from external_events where id = ? and is_self = 0 and source || ':' || sender_key = ?"
   ).get(eventId, matter.waiting_person_key));
+}
+
+/** 这条消息是不是我们在等的那个人来了话。没记下在等谁的，看最初说这件事的是不是他。 */
+export function isAwaitedArrival(db: RunnerDatabase, matterId: number, eventId: number): boolean {
+  if (isWaitedSender(db, matterId, eventId)) return true;
+  const matter = getMatter(db, resolveMatterId(db, matterId));
+  return matter?.status === "waiting_others" && !matter.waiting_person_key && Boolean(db.sqlite.query(`
+    select 1 from external_events e join matter_intents i on i.requester = e.source || ':' || e.sender_key
+    where e.id = ? and e.is_self = 0 and i.matter_id = ? and i.kind = 'original' limit 1
+  `).get(eventId, matter.id));
 }
 
 export function recordWaitedReply(

@@ -1,3 +1,4 @@
+import { announceAppMessagesOn } from "../../app/appMessageArrivals.ts";
 import { isPiConversationBusyError } from "../../pi/runtime/piConversationBusy.ts";
 import { waitForPiConversationIdle } from "../pi/piConversationSteer.ts";
 import { registerAppSettingsRoutes } from "./appSettingsApi.ts";
@@ -67,6 +68,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   const active = context as AppContext;
   const bus = active.bus ?? new EventBus();
   const runtime = { ...active, bus };
+  announceAppMessagesOn(active.database, bus);
   let lastTimings: Array<[string, number]> = [];
   const updates = createAppFeedUpdates(bus, () => {
     const projected = projectAppFeed(active.database, active.now?.());

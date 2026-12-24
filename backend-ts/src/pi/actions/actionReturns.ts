@@ -5,7 +5,7 @@
  * 取出来，每条只送回一次。按数据库状态推导，不依赖进程内的事件：重启、超时清理、批量清理都不会漏。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { getPiAction, type PiAction } from "../../db/repositories/pi.ts";
+import { getPiAction, type PiAction } from "../../db/repositories/pi/actions.ts";
 
 const RETURN_WINDOW_MS = 3 * 86_400_000;
 const RESULT_MAX_CHARS = 12_000;

@@ -13,7 +13,7 @@ import { ISSUE_FAILED_EVENT, ISSUE_NEEDS_OWNER_EVENT } from "./matterIssueEvents
 import { asksOwner, lookupQuestion } from "./matterLookups.ts";
 import { DELIVERY_CHECK_SYSTEM, deliveryCheckInput, parseDeliveryCheck } from "./matterQuestionPrompts.ts";
 import { readMatterView, type MatterEvent, type MatterIntent } from "./matterStore.ts";
-import { MATTER_AMENDED_EVENT } from "./ownerMatterTools.ts";
+import { MATTER_AMENDED_EVENT } from "./matterEventKinds.ts";
 
 const TIMEOUT_MS = 30_000;
 const FACT_KINDS = new Set(["new_message", "owner_replied", "owner_progress"]);

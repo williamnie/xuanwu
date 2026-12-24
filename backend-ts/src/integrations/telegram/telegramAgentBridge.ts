@@ -48,7 +48,7 @@ export type Options = {
   mergeWindowMs?: number;
   runSupervisorConversation?: TelegramSupervisorConversation;
   /** Inject a message into the live Supervisor turn of a conversation; true when accepted. */
-  steerSupervisorConversation?: (conversationId: string, text: string) => Promise<boolean>;
+  steerSupervisorConversation?: (conversationId: string, text: string, said: string) => Promise<boolean>;
 };
 
 export type BridgeInput = Parameters<TelegramInboundHandler>[0];
@@ -509,7 +509,7 @@ export function createTelegramAgentBridge(options: Options) {
       return options.steerSupervisorConversation(prepared.route.conversationId, imSteerText({
         messageId: input.normalized.message.message_id,
         text
-      }));
+      }), text);
     },
     text: (run) => run.text
   });

@@ -8,7 +8,8 @@ import { isWaitedSender, recordWaitedReply } from "./matterWaiting.ts";
  * 主 Pi 判断办没办完时对照全部原话，不只看第一句。引用了某件事里那条消息的回复，模型没认出来也按引用挂上去。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { addMatterIntent, appendMatterEvent, linkEntity, matterForEntity, OWNER_STOPPED_SQL, ownerStopped, resolveMatterId } from "./matterStore.ts";
+import { addMatterIntent, appendMatterEvent, linkEntity, matterForEntity, ownerStopped, resolveMatterId } from "./matterStore.ts";
+import { OWNER_STOPPED_SQL } from "./matterEventKinds.ts";
 
 export type MatterContextRef = { ref: string; matter_id: number };
 type CandidateRow = { id: number; title: string; status: string; updated_at: string; quote: string | null; cross_chat: string; wait_label: string; issue_id: number | null; issue_status: string | null };
