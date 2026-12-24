@@ -50,7 +50,7 @@ async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdi
     })();
     return { seen, close: () => stop.abort() };
   };
-  return { ...faux, dir, url, post, state, until, watch, world: lab.world };
+  return { ...faux, dir, url, post, state, until, watch, world: lab.world, stop: lab.stop };
 }
 const talk = (state: State, how: string) => state.talk.filter(line => line.how === how).map(line => line.text);
 
@@ -148,7 +148,7 @@ test("停止按钮：停一件、全停，模型断着线也好使", async () =>
 });
 
 test("拨快时钟：路上该响的都响，关掉再开，时间不倒回去，记录都在", async () => {
-  let lab = await open([uses(call("set_alarm", { at: "2099-01-01 08:00", say: "交物业费" })), say("好。")]);
+  let lab = await open([uses(call("set_alarm", { at: "2099-01-01 08:00", why: "主人要的", say: "交物业费" })), say("好。")]);
   await lab.post("say", { text: "到时提醒我交物业费" });
   let state = await lab.until(s => talk(s, "reply").length === 1);
   expect(state.alarms.length).toBe(1);
@@ -165,7 +165,7 @@ test("拨快时钟：路上该响的都响，关掉再开，时间不倒回去�
 
 test("拨到下一件事：正好停在提醒响的时候", async () => {
   const soon = new Date(Date.now() + 90 * 60_000);
-  const lab = await open([uses(call("set_alarm", { at: soon.toLocaleString("sv").slice(0, 16), say: "关火" })), say("好。")]);
+  const lab = await open([uses(call("set_alarm", { at: soon.toLocaleString("sv").slice(0, 16), why: "主人要的", say: "关火" })), say("好。")]);
   await lab.post("say", { text: "一个半小时后提醒我关火" });
   await lab.until(s => talk(s, "reply").length === 1);
   for (let i = 0; i < 4 && !talk(await lab.state(), "reminder").length; i++) {
