@@ -168,7 +168,7 @@ test("a finished push goes through the small check: its question is added, failu
   const deliver = (mode: string, text: string, checkModel: TriageModel) => call(db, "matter_deliver", { matter_id: id, mode, text }, checkModel);
   appendMatterEvent(db, { matterId: id, kind: "new_message", dedupeKey: "m1", payload: { text: "明天发布" } });
 
-  await deliver("push", "没有链接，没法检查。", model('{"kind":"blocked","question":"能把链接发我吗？"}'));
+  await deliver("push", "没有链接，没法检查。", model('{"kind":"blocked","asked":"查一下样式改到哪了","left":"没有链接","question":"能把链接发我吗？"}'));
   await deliver("push", "已经发布。", model('{"kind":"none","question":"要不要再看看？"}'));
   await deliver("push", "已经发布。", async () => { throw new Error("model down"); });
   expect(messages(db, id).map((item) => item.text)).toEqual(["没有链接，没法检查。\n能把链接发我吗？", "已经发布。", "已经发布。"]);
@@ -184,7 +184,7 @@ test("a question found by the check lets a push through that would otherwise onl
   const db = await open();
   const id = createMatter(db, { title: "同事问的事", originKind: "inbox_proposal" }).id;
   const none: TriageModel = async () => ({ output: { kind: "none", question: "" } });
-  const blocked: TriageModel = async () => ({ output: { kind: "blocked", question: "能给我分支名吗？" } });
+  const blocked: TriageModel = async () => ({ output: { kind: "blocked", asked: "", left: "没找到分支", question: "能给我分支名吗？" } });
   expect(await call(db, "matter_deliver", { matter_id: id, mode: "push", text: "没找到分支。" }, none)).toMatchObject({ mode: "brief", downgraded_from: "push" });
   expect(await call(db, "matter_deliver", { matter_id: id, mode: "push", text: "没找到分支。" }, blocked)).toMatchObject({ mode: "push", question_added: "能给我分支名吗？" });
   // 模型自己已经问清楚了的也一样。
@@ -215,6 +215,7 @@ test("the parsers only accept what the prompts allow", () => {
     expect(parseOwnerPromise({ ...promise, ...wrong }, said)).toBe("");
   }
   expect(parseOwnerPromise("not json", said)).toBe("");
-  expect(parseDeliveryCheck('```json\n{"kind":"unfinished","question":"要我\\n部署吗？"}\n```')).toBe("要我 部署吗？");
-  expect(parseDeliveryCheck({ kind: "promise", question: "记吗？" })).toBe("");
+  const report = { message: "没找到分支。", facts: [], requests: [], latestResult: null };
+  expect(parseDeliveryCheck('```json\n{"kind":"blocked","left":"没找到分支","question":"能给我\\n分支名吗？"}\n```', report)).toBe("能给我 分支名吗？");
+  expect(parseDeliveryCheck({ kind: "promise", left: "没找到分支", question: "记吗？" }, report)).toBe("");
 });

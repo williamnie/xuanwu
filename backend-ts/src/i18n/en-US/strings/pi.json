@@ -699,6 +699,8 @@
  "b.pi.onboarding.onboardingErrors.1": "The model output isn't JSON",
  "b.pi.onboarding.onboardingErrors.2": "The model output isn't a JSON object",
  "b.pi.issues.completionReply.1": "Tell them #{id} is done",
+ "b.pi.matters.matterDeliveryScope.ownerAsked": "You asked for “{asked}”. Should I proceed?",
+ "b.pi.matters.matterDeliveryScope.requesterAsked": "They asked for “{asked}”. Should I proceed?",
  "b.pi.matters.matterLookups.ask": "I tried to open {ref} and couldn't. Can you give me access, or send me what's in it?",
  "b.pi.matters.matterLookups.askWithReason": "I tried to open {ref} and couldn't ({reason}). Can you give me access, or send me what's in it?",
  "b.pi.matters.matterLookups.askAtHost": "I wanted to look at {ref}. It seems to live on {host}, which I can't open. Can you give me access, or export it and send it to me?",

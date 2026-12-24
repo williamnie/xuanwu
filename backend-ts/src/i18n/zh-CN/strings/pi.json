@@ -699,6 +699,8 @@
  "b.pi.onboarding.onboardingErrors.1": "模型输出不是 JSON",
  "b.pi.onboarding.onboardingErrors.2": "模型输出不是 JSON 对象",
  "b.pi.issues.completionReply.1": "告诉对方 #{id} 已经做完",
+ "b.pi.matters.matterDeliveryScope.ownerAsked": "你说过「{asked}」。现在要我继续吗？",
+ "b.pi.matters.matterDeliveryScope.requesterAsked": "对方提到「{asked}」。现在要我继续吗？",
  "b.pi.matters.matterLookups.ask": "我试着打开 {ref}，没打开。你能给我开个访问，或者把里面的内容发我吗？",
  "b.pi.matters.matterLookups.askWithReason": "我试着打开 {ref}，没打开（{reason}）。你能给我开个访问，或者把里面的内容发我吗？",
  "b.pi.matters.matterLookups.askAtHost": "我想看 {ref}，它看起来在 {host} 上，我这边打不开。你能给我开个访问，或者把里面的内容导出发我吗？",

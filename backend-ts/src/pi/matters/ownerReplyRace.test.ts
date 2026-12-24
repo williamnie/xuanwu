@@ -181,6 +181,8 @@ describe("what the owner's reply does not settle goes on as usual", () => {
 
 describe("the owner answers while the delivery check is still running", () => {
   const ASK = { mode: "push", text: "Alice 在等灰度开关的说明。", owner_action: "回一下 Alice" };
+  /** 原话和汇报里都对得上，没有别的事发生就会补问出去。 */
+  const STUCK = { kind: "blocked", asked: "灰度开关", left: "灰度开关", question: "能把后台地址发我吗？" };
 
   test("the request to act is not sent", async () => {
     const db = await open();
@@ -199,9 +201,9 @@ describe("the owner answers while the delivery check is still running", () => {
     const id = await drafted(db);
     linkEntity(db, { matterId: id, entityType: "issue", entityId: insertIssue(db, { status: "done" }), role: "execution" });
     const result = { matter_id: id, mode: "push", text: "灰度开关修好了，已经部署。" };
-    await turn(db, async () => { await call(db, "matter_deliver", result, "pi_main", async () => { ownerReplies(db); return { kind: "unfinished", question: "要不要我现在回 Alice？" }; }); });
+    await turn(db, async () => { await call(db, "matter_deliver", result, "pi_main", async () => { ownerReplies(db); return STUCK; }); });
     expect(notices(db)).toEqual(["灰度开关修好了，已经部署。"]);
-    expect(JSON.stringify(readMatterView(db, id)!.events)).not.toContain("要不要我现在回");
+    expect(JSON.stringify(readMatterView(db, id)!.events)).not.toContain(STUCK.question);
   });
 
   test("a newer message that arrives in the same moment is left to the next turn", async () => {
@@ -219,8 +221,8 @@ describe("the owner answers while the delivery check is still running", () => {
   test("without a reply in between, the request goes out with the check's question", async () => {
     const db = await open();
     const id = await drafted(db);
-    await turn(db, async () => { await call(db, "matter_deliver", { matter_id: id, ...ASK }, "pi_main", async () => ({ kind: "unfinished", question: "要不要我先发草稿？" })); });
-    expect(db.sqlite.query<{ text: string }, []>("select text from app_messages").all().map((row) => row.text)).toEqual(["Alice 在等灰度开关的说明。\n要不要我先发草稿？"]);
+    await turn(db, async () => { await call(db, "matter_deliver", { matter_id: id, ...ASK }, "pi_main", async () => STUCK); });
+    expect(db.sqlite.query<{ text: string }, []>("select text from app_messages").all().map((row) => row.text)).toEqual([`Alice 在等灰度开关的说明。\n${STUCK.question}`]);
     expect(actionable(db)).toHaveLength(1);
   });
 });
