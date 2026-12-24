@@ -1,0 +1,47 @@
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+
+/** 第 4 关考题：网页只用 docs/design-system 里登记过的东西，跟线上前端守同一份合同。 */
+const here = new URL("./", import.meta.url);
+const files = readdirSync(here).filter(name => /\.(css|html|ts)$/.test(name) && !name.includes(".test."));
+const read = (name: string) => readFileSync(new URL(name, here), "utf8");
+const css = () => files.filter(name => name.endsWith(".css")).map(read).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
+const values = (property: string) => [...css().matchAll(new RegExp(`(?:^|[;{\\s])${property}\\s*:\\s*([^;}]+)`, "g"))].map(match => match[1].trim());
+
+test("颜色、字号、圆角、阴影都来自令牌", () => {
+  expect(css().length).toBeGreaterThan(500);
+  expect(css().match(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/gi) ?? []).toEqual([]);
+  expect(values("font-size").filter(value => !/^var\(--text-[\w-]+\)$/.test(value))).toEqual([]);
+  expect(values("border-radius").filter(value => !/^(0|50%|var\(--(radius-(xs|sm|md|lg)|button-radius)\))$/.test(value))).toEqual([]);
+  expect(values("box-shadow").filter(value => !/^(none|var\(--shadow-(sm|lg)\)|0 0 0 3px var\(--[\w-]+-glow\)|inset .*var\(--primary\))$/.test(value))).toEqual([]);
+  expect(css()).not.toMatch(/(?:^|[\s;{])font\s*:/);
+});
+
+test("间距只用登记过的档", () => {
+  const spacing = ["gap", "row-gap", "column-gap", "padding(?:-\\w+){0,2}", "margin(?:-\\w+){0,2}"].flatMap(values).flatMap(value => value.split(/\s+/));
+  expect(spacing.filter(part => !/^(0|auto|var\(--(space-[\d-]+|page-gutter)\))$/.test(part))).toEqual([]);
+});
+
+test("用到的令牌都登记过", () => {
+  const tokens = readFileSync(new URL("../../../../docs/design-system/tokens.css", here), "utf8");
+  const used = new Set([...files.map(read).join("\n").matchAll(/var\((--[\w-]+)/g)].map(match => match[1]));
+  expect([...used].filter(name => !tokens.includes(`${name}:`))).toEqual([]);
+});
+
+test("动效克制，图标只有 lucide 的几档，没有 emoji 和内联样式", () => {
+  const slow = [...css().matchAll(/transition[^;}]*?(\d+)ms/g)].filter(match => Number(match[1]) > 180);
+  expect(slow.map(match => match[0])).toEqual([]);
+  expect(css()).not.toMatch(/gradient\(|backdrop-filter|scale\(/);
+  const source = files.filter(name => !name.endsWith(".css")).map(read).join("\n");
+  expect(source).not.toMatch(/\p{Extended_Pictographic}/u);
+  expect(source).not.toMatch(/style=|\.style\./);
+  expect(source).not.toMatch(/innerHTML|insertAdjacentHTML|document\.write/); // 别人写的字不当成网页
+  for (const size of [...source.matchAll(/icon\("[\w-]+",\s*(\d+)/g)].map(match => Number(match[1]))) expect([13, 14, 15, 16, 34]).toContain(size);
+});
+
+test("三档断点跟规范一致", () => {
+  const widths = [...css().matchAll(/@media[^{]*?(\d+)px/g)].map(match => Number(match[1]));
+  expect(widths).toContain(980);
+  expect(widths).toContain(760);
+  expect(widths.filter(width => ![980, 760, 680].includes(width))).toEqual([]);
+});

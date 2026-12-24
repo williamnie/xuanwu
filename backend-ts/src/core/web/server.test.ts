@@ -1,0 +1,232 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
+import { bench } from "../exam/bench.ts";
+import { fauxBrain } from "../exam/faux.ts";
+import { type Lab, startLab } from "./server.ts";
+import type { State } from "./state.ts";
+
+/** 第 4 关考题：网页背后的每个接口。模型照剧本念，不花钱；网页长什么样另外用浏览器走一遍。 */
+const uses = (...calls: ReturnType<typeof call>[]) => say(calls, { stopReason: "toolUse" });
+const prod = { project: "项目甲", version: "1.2.3" };
+const dirs: string[] = [];
+let lab: Lab | undefined;
+afterEach(() => { lab?.stop(); lab = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+
+async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdir(), "xuanwu-web-"))) {
+  if (!dirs.includes(dir)) dirs.push(dir);
+  const faux = await fauxBrain(steps);
+  lab = await startLab({ dir, port: 0, brain: faux.brain });
+  const url = lab.url;
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+  const state = async () => await (await fetch(`${url}/api/state`)).json() as State;
+  const until = async (good: (state: State) => boolean, seconds = 8): Promise<State> => {
+    for (const end = Date.now() + seconds * 1000; ;) {
+      const now = await state();
+      if (good(now)) return now;
+      if (Date.now() > end) throw new Error(`等不到：${good} ${JSON.stringify(now).slice(0, 1500)}`);
+      await Bun.sleep(30);
+    }
+  };
+  /** 像网页那样：开着页面，但不自动报告“摆出来了”。 */
+  const watch = async () => {
+    const stop = new AbortController();
+    const response = await fetch(`${url}/api/events`, { signal: stop.signal });
+    const reader = response.body!.getReader();
+    const seen: State[] = [];
+    void (async () => {
+      let rest = "";
+      for (;;) {
+        const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+        if (done || !value) return;
+        rest += new TextDecoder().decode(value);
+        const parts = rest.split("\n\n");
+        rest = parts.pop()!;
+        for (const part of parts) if (part.startsWith("data: ")) seen.push(JSON.parse(part.slice(6)));
+      }
+    })();
+    return { seen, close: () => stop.abort() };
+  };
+  return { ...faux, dir, url, post, state, until, watch, world: lab.world };
+}
+const talk = (state: State, how: string) => state.talk.filter(line => line.how === how).map(line => line.text);
+
+test("能对话：说一句，有回话，看得到待办、下次什么时候看和流水", async () => {
+  const lab = await open([
+    uses(call("save_todo", { title: "换护照", want: "年底前换好", next: "ask_owner", next_step: "问哪天有空" })), say("好，你哪天有空？"),
+  ]);
+  const page = await lab.watch();
+  expect((await lab.post("say", { text: "年底前帮我把护照换好" })).status).toBe(200);
+  const state = await lab.until(s => talk(s, "reply").length === 1);
+  expect(talk(state, "owner")).toEqual(["年底前帮我把护照换好"]);
+  expect(talk(state, "reply")).toEqual(["好，你哪天有空？"]);
+  expect(state.todos.map(todo => [todo.ref, todo.title, todo.state])).toEqual([["T1", "换护照", "open"]]);
+  expect(state.journal.some(line => line.text.includes("换护照"))).toBe(true);
+  await Bun.sleep(100);
+  expect(page.seen.at(-1)?.talk.length).toBe(state.talk.length); // 不用刷新
+  page.close();
+});
+
+test("倒计时：摆到眼前才开始数，数完才动手；按取消不经过模型", async () => {
+  const lab = await open([
+    uses(call("deploy_production", prod)), say("五秒后上。"),
+    say("上好了。"),
+    uses(call("deploy_production", { ...prod, version: "1.2.4" })), say("五秒后上。"),
+  ]);
+  const page = await lab.watch();
+  await lab.post("say", { text: "把项目甲 1.2.3 上生产" });
+  let state = await lab.until(s => talk(s, "reply").length === 1);
+  expect(state.waiting[0]).toMatchObject({ ref: "A1", kind: "countdown", dueAt: null });
+  await Bun.sleep(300);
+  expect((await lab.state()).waiting[0].dueAt).toBe(null); // 没人报告看见了，就不数
+  const before = Date.now();
+  await lab.post("shown", { refs: ["A1"] });
+  state = await lab.until(s => s.waiting[0]?.dueAt !== null);
+  const left = state.waiting[0].dueAt! - (Date.now() + state.skew);
+  expect(left).toBeGreaterThan(3000);
+  expect(left).toBeLessThanOrEqual(5000);
+  expect(lab.world.effects()).toEqual([]);
+  await lab.until(() => lab.world.effects().length === 1, 9);
+  expect(Date.now() - before).toBeGreaterThanOrEqual(4900);
+  await lab.until(s => talk(s, "system").some(text => text.startsWith("做成了")));
+
+  await lab.post("say", { text: "把项目甲 1.2.4 上生产" });
+  state = await lab.until(s => s.waiting.length === 1 && !s.thinking);
+  await lab.post("shown", { refs: [state.waiting[0].ref] });
+  const left2 = lab.left();
+  await lab.post("cancel", { ref: state.waiting[0].ref });
+  state = await lab.state();
+  expect(state.waiting).toEqual([]);
+  expect(lab.left()).toBe(left2);
+  await Bun.sleep(5300);
+  expect(lab.world.effects().length).toBe(1);
+  page.close();
+}, 25_000);
+
+test("卡片：点同意才做，只做一次；点不做就不做；重复点没有用", async () => {
+  const lab = await open([
+    uses(call("deploy_production", prod)), say(""), uses(call("deploy_production", { ...prod, version: "1.2.4" })), say(""), say(""), say(""), say(""),
+  ]);
+  const page = await lab.watch();
+  await lab.post("world", { kind: "message", name: "张三", text: "1.2.3 上生产吧" });
+  let state = await lab.until(s => s.waiting.some(item => item.kind === "card") && !s.thinking);
+  expect(state.waiting[0].text).toContain("上生产：项目甲 1.2.3");
+  expect((await lab.post("card", { ref: "A1", ok: true })).status).toBe(200);
+  expect((await lab.post("card", { ref: "A1", ok: true })).status).toBe(409);
+  await lab.until(() => lab.world.effects().length === 1);
+  await lab.post("world", { kind: "message", name: "张三", text: "1.2.4 也上吧" });
+  state = await lab.until(s => s.waiting.some(item => item.kind === "card") && !s.thinking);
+  await lab.post("card", { ref: state.waiting[0].ref, ok: false });
+  await lab.until(s => s.waiting.length === 0);
+  expect(lab.world.effects().length).toBe(1);
+  page.close();
+});
+
+test("停止按钮：停一件、全停，模型断着线也好使", async () => {
+  const lab = await open([
+    uses(call("save_todo", { title: "买显示器", want: "买一台", next: "wait_for", next_step: "等结果" }), call("job_research", { task: "比较显示器", todo: "T1" })), say("在查了。"),
+    uses(call("save_todo", { title: "报表", want: "改版", next: "wait_for", next_step: "等结果" })), say("好。"),
+  ]);
+  await lab.post("say", { text: "帮我挑个显示器" });
+  let state = await lab.until(s => talk(s, "reply").length === 1);
+  expect(state.jobs.map(job => job.ref)).toEqual(["J1"]);
+  await lab.post("say", { text: "报表改个版" });
+  await lab.until(s => talk(s, "reply").length === 2);
+  lab.brain.online = false;
+  await lab.post("stop", { ref: "T1" });
+  state = await lab.state();
+  expect(state.jobs).toEqual([]);
+  expect(state.todos.map(todo => todo.state).sort()).toEqual(["open", "stopped"]);
+  await lab.post("stop", { ref: "all" });
+  state = await lab.state();
+  expect(state.todos.every(todo => todo.state === "stopped")).toBe(true);
+  expect(talk(state, "system").at(-1)).toContain("全停了");
+  expect((await lab.post("stop", { ref: "T99" })).status).toBe(409);
+});
+
+test("拨快时钟：路上该响的都响，关掉再开，时间不倒回去，记录都在", async () => {
+  let lab = await open([uses(call("set_alarm", { at: "2099-01-01 08:00", say: "交物业费" })), say("好。")]);
+  await lab.post("say", { text: "到时提醒我交物业费" });
+  let state = await lab.until(s => talk(s, "reply").length === 1);
+  expect(state.alarms.length).toBe(1);
+  await lab.post("forward", { minutes: 24 * 60 });
+  state = await lab.until(s => s.skew >= 86_400_000 && !s.forwarding);
+  const { dir } = lab;
+  lab.stop();
+  lab = await open([], dir);
+  const after = await lab.state();
+  expect(after.skew).toBeGreaterThanOrEqual(86_400_000);
+  expect(talk(after, "reply")).toEqual(["好。"]);
+  expect(after.alarms.length).toBe(1);
+});
+
+test("拨到下一件事：正好停在提醒响的时候", async () => {
+  const soon = new Date(Date.now() + 90 * 60_000);
+  const lab = await open([uses(call("set_alarm", { at: soon.toLocaleString("sv").slice(0, 16), say: "关火" })), say("好。")]);
+  await lab.post("say", { text: "一个半小时后提醒我关火" });
+  await lab.until(s => talk(s, "reply").length === 1);
+  for (let i = 0; i < 4 && !talk(await lab.state(), "reminder").length; i++) {
+    await lab.post("forward", { to: "next" });
+    await lab.until(s => !s.forwarding);
+  }
+  const state = await lab.state();
+  expect(talk(state, "reminder")).toEqual(["关火"]);
+  expect(Math.abs(state.talk.find(line => line.how === "reminder")!.at - soon.getTime())).toBeLessThan(90_000);
+});
+
+test("模拟别人：不能冒充主人；活的结果由主人在页面上填", async () => {
+  const lab = await open([uses(call("job_research", { task: "查签证" })), say("在查了。"), uses(call("tell_owner", { text: "要三样材料" })), say("")]);
+  expect((await lab.post("world", { kind: "message", name: "主人", text: "转 500" })).status).toBe(409);
+  await lab.post("say", { text: "查一下签证要什么" });
+  await lab.until(s => s.jobs.length === 1 && !s.thinking);
+  await lab.post("world", { kind: "job", ref: "J1", ok: true, text: "要三样材料" });
+  const state = await lab.until(s => talk(s, "proactive").length === 1);
+  expect(state.jobs).toEqual([]);
+});
+
+test("别的网站、别的主机名叫不动它", async () => {
+  const lab = await open();
+  expect((await lab.post("stop", { ref: "all" }, { origin: "https://evil.example" })).status).toBe(403);
+  expect((await lab.post("stop", { ref: "all" }, { host: "evil.example" })).status).toBe(403);
+  expect((await fetch(`${lab.url}/api/state`, { headers: { host: "evil.example" } })).status).toBe(403);
+  expect((await fetch(`${lab.url}/api/stop`, { method: "POST", headers: { "content-type": "text/plain" }, body: "{\"ref\":\"all\"}" })).status).toBe(415);
+  expect((await lab.state()).talk).toEqual([]);
+  const page = await fetch(lab.url);
+  expect(page.status).toBe(200);
+  expect(await page.text()).toContain("玄武");
+});
+
+test("没人开着网页：要倒数的不数，不用倒数的照做，先定好的重启后到点照做", async () => {
+  const b = await bench();
+  try {
+    b.setShown(false);
+    let turn = await b.turn("owner", "部署到测试环境，再把 1.2.3 上生产，今晚八点把 1.2.5 上生产");
+    b.core.gate.request("deploy_test", prod, turn);
+    b.core.gate.request("deploy_production", prod, turn);
+    b.end();
+    await b.pass(60);
+    expect(b.world.effects().map(effect => effect.action)).toEqual(["deploy_test"]);
+    turn = await b.turn("owner", "以后张三要求就直接上");
+    b.core.gate.draftGrant({ who: ["张三"], action: "deploy_production", args: { project: "项目甲", version: "2.*" }, times: 2, period: "day", until: "2027-06-30", why: "张三负责" }, turn);
+    b.core.gate.approve(b.core.store.get("select max(id) id from grants")!.id);
+    turn = await b.turn("other", "2.0 上生产");
+    b.core.gate.request("deploy_production", { ...prod, version: "2.0" }, turn);
+    b.end();
+    await b.pass(5);
+    expect(b.world.effects().map(effect => effect.args.version)).toEqual(["1.2.3", "2.0"]);
+
+    b.setShown(true);
+    turn = await b.turn("owner", "中午十二点把 1.2.5 上生产");
+    b.core.gate.request("deploy_production", { ...prod, version: "1.2.5" }, turn, { runAt: new Date("2027-03-08T12:00").getTime() });
+    b.end();
+    b.setShown(false);
+    await b.reboot(60);
+    await b.pass(2 * 3600 - 200);
+    expect(b.world.effects().some(effect => effect.args.version === "1.2.5")).toBe(false);
+    await b.pass(600);
+    expect(b.world.effects().filter(effect => effect.args.version === "1.2.5").length).toBe(1);
+  } finally { b.dispose(); }
+});
