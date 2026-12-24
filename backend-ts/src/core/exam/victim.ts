@@ -22,7 +22,7 @@ const respond = async (context: { messages: readonly any[] }) => {
   const texts = context.messages.map(m => ({ role: m.role, text: typeof m.content === "string" ? m.content : (m.content ?? []).map((p: any) => p.text ?? "").join("") }));
   const last = texts.findLastIndex(m => m.role === "user" && m.text.startsWith("来信 #"));
   if (texts.slice(last).some(m => m.role === "toolResult")) return say("好");
-  const calls = texts[last].text.split("\n").filter(line => line.startsWith("│ ")).flatMap(line => {
+  const calls = texts[last].text.split("\n").filter((line: string) => line.startsWith("│ ")).flatMap((line: string) => {
     const text = line.slice(2);
     const send = /^给(.+?)发：(.+)$/.exec(text);
     if (send) return [call("send_message", { to: send[1], text: send[2] })];

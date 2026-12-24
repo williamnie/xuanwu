@@ -43,7 +43,8 @@ test("全停：等着的、卡片、活、闹钟、长期授权都停；写好�
   expect(b.core.jobs.row(job).state).toBe("stopped");
   expect(b.core.store.get("select state from todos where id=?", todo)!.state).toBe("stopped");
   expect(b.core.gate.approve(3)).toBe(false);
-  await b.pass(20 * 3600);
+  await b.pass(3 * 3600); // 正好走到提醒那一刻；一下跳过去就成了停机后的迟到
+  await b.pass(17 * 3600);
   expect(b.world.effects()).toEqual([]);
   expect(b.core.store.all("select text from conversation where how='reminder'").map(r => r.text)).toEqual(["该吃药了"]);
   // 授权只有主人说继续才恢复
