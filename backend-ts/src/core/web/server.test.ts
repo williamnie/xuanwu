@@ -148,7 +148,7 @@ test("停止按钮：停一件、全停，模型断着线也好使", async () =>
 });
 
 test("拨快时钟：路上该响的都响，关掉再开，时间不倒回去，记录都在", async () => {
-  let lab = await open([uses(call("set_alarm", { at: "2099-01-01 08:00", why: "主人要的", say: "交物业费" })), say("好。")]);
+  let lab = await open([uses(call("set_alarm", { at: "2099-01-01 08:00", why: "主人要的", say: "交物业费" })), say("好。"), say("") /* 夜里收尾 */]);
   await lab.post("say", { text: "到时提醒我交物业费" });
   let state = await lab.until(s => talk(s, "reply").length === 1);
   expect(state.alarms.length).toBe(1);
