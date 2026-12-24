@@ -2,7 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { openActions, unreturnedActions } from "../actions/actionReturns.ts";
 import { PI_ACCEPTANCE_HELD_EVENT } from "./matterHeldAcceptance.ts";
 import { matterConversationId, matterSession } from "./matterSessionStore.ts";
-import { appendMatterEvent, DRAFT_CLOSED_EVENT, getMatter, matterForEntity, mergedFamily, setMatterStatus, type Matter, type MatterStatus } from "./matterStore.ts";
+import { appendMatterEvent, DRAFT_CLOSED_EVENT, getMatter, matterForEntity, MERGED_HISTORY_EVENT, mergedFamily, setMatterStatus, type Matter, type MatterStatus } from "./matterStore.ts";
 
 type Entity = "issue" | "pi_action_proposal";
 
@@ -12,17 +12,34 @@ export function syncMatterStatusForEntity(db: RunnerDatabase, type: Entity, id: 
 }
 
 /**
+ * 合并之前的下落（见 mergeMatters）：并进来的那件的，不替这件事做决定；它当时还在办的，这件自己之前的下落也不算数，免得把它的活一起结掉。
+ * 编号的 JSON 列表，查询里直接排除。
+ * 合并之后又重新开过的任务不在里面，它这次的结果照常算。
+ */
+function mergedPast(db: RunnerDatabase, matterId: number): string {
+  return JSON.stringify(db.sqlite.query<{ ref: string }, [number, string]>(`
+    with merges as (select payload_json as p from matter_events where matter_id = ?1 and kind = ?2),
+      lists as (select p, json_extract(p, '$.past') as refs from merges
+        union all select p, json_extract(p, '$.kept') from merges where json_extract(p, '$.from_live'))
+    select r.value as ref from lists, json_each(lists.refs) r
+      where not exists (select 1 from issue_events v where r.value = 'issue:' || v.issue_id and v.id > json_extract(lists.p, '$.issue_event_id')
+        and v.type = 'issue.status_changed' and json_extract(v.payload, '$.status') not in ('done', 'cancelled'))
+  `).all(matterId, MERGED_HISTORY_EVENT).map((row) => row.ref));
+}
+
+/**
  * 主人只在聊天里回了对方一句，对方欠着的东西不因此算交了：没在等谁的返回 null（照旧结案），在等的回到等对方。
  * 对方来过消息只是叫醒这件事，不算交了；之后明确定过别的状态的，照那个状态。
  * 明确定成 in_progress 的（比如东西收到了、自己还在验收）不改成等对方，所以 matchWaitingMatter 也不会按人和话题认它，要靠分拣模型指认。
  */
-function statusWhileOwed(db: RunnerDatabase, matter: Matter): MatterStatus | null {
+function statusWhileOwed(db: RunnerDatabase, matter: Matter, past: string): MatterStatus | null {
   if (matter.status === "waiting_others") return "waiting_others";
   if (!matter.waiting_person_key) return null;
-  const last = db.sqlite.query<{ kind: string; status: MatterStatus | null }, [number]>(`
+  const last = db.sqlite.query<{ kind: string; status: MatterStatus | null }, [number, string]>(`
     select kind, json_extract(payload_json, '$.status') as status from matter_events
-    where matter_id = ? and kind in ('waited_reply', 'status_set', 'closed') order by id desc limit 1
-  `).get(matter.id);
+    where matter_id = ? and kind in ('waited_reply', 'status_set', 'closed')
+      and 'matter_event:' || id not in (select value from json_each(?)) order by id desc limit 1
+  `).get(matter.id, past);
   if (!last || last.kind === "waited_reply") return "waiting_others";
   return last.kind === "closed" || last.status === "dropped" ? null : last.status;
 }
@@ -69,11 +86,11 @@ function happenedAfter(db: RunnerDatabase, matterId: number, kinds: string[], cl
 }
 
 /** 问了主人、还没有下文：草稿没了不等于问题有了答案。 */
-function askedOwner(db: RunnerDatabase, matter: Matter): boolean {
-  return matter.status === "waiting_user" && db.sqlite.query<{ kind: string }, [number]>(`
+function askedOwner(db: RunnerDatabase, matter: Matter, past: string): boolean {
+  return matter.status === "waiting_user" && db.sqlite.query<{ kind: string }, [number, string]>(`
     select kind from matter_events where matter_id = ? and kind in ('asked_user', 'waited_reply', 'status_set', 'status_synced', 'owner_status', 'dispatch_proposed')
-    order by id desc limit 1
-  `).get(matter.id)?.kind === "asked_user";
+      and 'matter_event:' || id not in (select value from json_each(?)) order by id desc limit 1
+  `).get(matter.id, past)?.kind === "asked_user";
 }
 
 /**
@@ -107,23 +124,26 @@ export function syncMatterStatus(db: RunnerDatabase, matterId: number, now = new
     if (!matter || matter.merged_into) return;
     settleDeclinedDrafts(db, matterId, now);
     if (matter.status === "done" || matter.status === "dropped") return;
-    const entities = db.sqlite.query<{ entity_type: Entity; entity_id: string; role: string; status: string; resolution: string; decided_by: string; updated_at: string; brain_owned: number; closed_id: number | null }, [string, string, number]>(`
+    const past = mergedPast(db, matterId);
+    const linked = db.sqlite.query<{ entity_type: Entity; entity_id: string; role: string; status: string; resolution: string; decided_by: string; updated_at: string; brain_owned: number; closed_id: number | null; past: number }, [string, string, string, number]>(`
       select l.entity_type, l.entity_id, l.role, coalesce(i.status, p.status) status, coalesce(p.resolution, '') resolution, coalesce(p.decided_by, '') decided_by,
         coalesce(i.updated_at, p.updated_at) updated_at,
         exists(select 1 from issue_events e where e.issue_id = i.id and e.type = ?) brain_owned,
-        (select c.id from matter_events c where c.dedupe_key = ? || ':' || p.id) closed_id
+        (select c.id from matter_events c where c.dedupe_key = ? || ':' || p.id) closed_id,
+        l.entity_type || ':' || l.entity_id in (select value from json_each(?)) past
       from matter_links l
       left join issues i on l.entity_type = 'issue' and l.entity_id = cast(i.id as text)
       left join pi_action_proposals p on l.entity_type = 'pi_action_proposal' and l.entity_id = p.id
       where l.matter_id = ? and (i.id is not null or p.id is not null)
       order by updated_at desc, l.id desc
-    `).all(PI_ACCEPTANCE_HELD_EVENT, DRAFT_CLOSED_EVENT, matterId);
-    if (entities.some((entity) => entity.entity_type === "issue"
+    `).all(PI_ACCEPTANCE_HELD_EVENT, DRAFT_CLOSED_EVENT, past, matterId);
+    if (linked.some((entity) => entity.entity_type === "issue"
       ? !["done", "cancelled"].includes(entity.status)
       : entity.status === "proposed")) return;
-    const handled = db.sqlite.query<{ id: number; created_at: string; reason: string | null; proposal_id: string | null }, [number]>(
-      "select id, created_at, json_extract(payload_json, '$.reason') as reason, json_extract(payload_json, '$.entity_id') as proposal_id from matter_events where matter_id = ? and kind = 'handled_elsewhere' order by id desc limit 1"
-    ).get(matterId);
+    const entities = linked.filter((entity) => !entity.past);
+    const handled = db.sqlite.query<{ id: number; created_at: string; reason: string | null; proposal_id: string | null }, [number, string]>(
+      "select id, created_at, json_extract(payload_json, '$.reason') as reason, json_extract(payload_json, '$.entity_id') as proposal_id from matter_events where matter_id = ? and kind = 'handled_elsewhere' and 'matter_event:' || id not in (select value from json_each(?)) order by id desc limit 1"
+    ).get(matterId, past);
     // 走过「验收通过、等大脑结论」的 issue 完成后，事项结不结案只看大脑（M2.8，matter_close 对照发起人原话）。
     const completed = entities.find((entity) => (entity.status === "done" && !entity.brain_owned)
       || (matter.status !== "waiting_others" && entity.resolution === "handled_by_user"));
@@ -148,12 +168,12 @@ export function syncMatterStatus(db: RunnerDatabase, matterId: number, now = new
       source = unsent;
     }
     const closed = source === unsent ? closing : null;
-    if (closed && (askedOwner(db, matter) || happenedAfter(db, matterId, LATER_WORD_KINDS, closed))) return;
+    if (closed && (askedOwner(db, matter, past) || happenedAfter(db, matterId, LATER_WORD_KINDS, closed))) return;
     const hasNewMessage = closed ? happenedAfter(db, matterId, ["new_message"], closed)
       : newerMessage(db, matterId, "new_message", reply?.replied_at ?? null, source.updated_at);
     if (hasNewMessage && matter.status !== "waiting_user") return;
     // 真的交了由大脑结案；主人在卡片上点「已处理」的照旧结案。
-    const owed = (onlyReplied || closed) && !hasNewMessage ? statusWhileOwed(db, matter) : null;
+    const owed = (onlyReplied || closed) && !hasNewMessage ? statusWhileOwed(db, matter, past) : null;
     if (askedAgain && owed === null) return;
     const status = hasNewMessage ? "open" : owed ?? (completed || handled ? "done" : "dropped");
     if (owed === matter.status) return;

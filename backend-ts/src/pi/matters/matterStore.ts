@@ -219,7 +219,17 @@ export function claimRedispatch(db: RunnerDatabase, id: number, now?: Date): boo
 }
 
 /**
+ * 合并时记下两边当时各自的账。past 是被并的那件的：做完或取消的任务、关掉的卡，它的提问、状态和主人的答复，还有没处理完的事件；
+ * kept 是留下的这件已经有了下落的任务和卡；from_live 是被并的那件当时还在办。
+ */
+export const MERGED_HISTORY_EVENT = "merged_history";
+const STATUS_WORD_KINDS = ["asked_user", "waited_reply", "status_set", "status_synced", "owner_status", "dispatch_proposed", "closed", "handled_elsewhere"];
+
+/**
  * 把 from 并进 into：links 和事件迁过去，意图留在原处（只增不改），读视图时顺着 merged_into 带上。
+ * into 的状态不变：from 在合并之前的下落只作记录，不替 into 结案或作废，之后发生的才算；from 还在办的，into 之前的下落
+ * 也不能替它结案或作废（matterStatusSync.ts）。
+ * 合并前主人的答复也只算给当时那件事的消息（matterOwnerAnswers.ts）。业务代码走 matterLinking.ts 的 mergeSettledMatter。
  */
 export function mergeMatters(db: RunnerDatabase, fromId: number, intoId: number, now?: Date): Matter {
   const from = resolveMatterId(db, fromId);
@@ -227,11 +237,26 @@ export function mergeMatters(db: RunnerDatabase, fromId: number, intoId: number,
   if (from === into) throw new MatterError("cannot merge a matter into itself");
   const at = nowIso(now);
   db.sqlite.transaction(() => {
+    const endedRefs = db.sqlite.query<{ ref: string }, [number, string, number]>(`
+      select l.entity_type || ':' || l.entity_id as ref from matter_links l
+      left join issues i on l.entity_type = 'issue' and l.entity_id = cast(i.id as text)
+      left join pi_action_proposals p on l.entity_type = 'pi_action_proposal' and l.entity_id = p.id
+      where l.matter_id = ?1 and (i.status in ('done', 'cancelled') or p.status = 'rejected')
+      union all select 'matter_event:' || id from matter_events where matter_id = ?1
+        and (kind in (select value from json_each(?2)) or (?3 = 1 and needs_decision = 1 and decision_outcome = 'pending'))
+    `);
+    const past = endedRefs.all(from, JSON.stringify(STATUS_WORD_KINDS), 1).map((row) => row.ref);
+    const kept = endedRefs.all(into, JSON.stringify(["handled_elsewhere"]), 0).map((row) => row.ref);
+    const fromLive = !["done", "dropped"].includes(getMatter(db, from)!.status);
     db.sqlite.run("update matter_links set matter_id = ? where matter_id = ?", [into, from]);
     db.sqlite.run("update matter_events set matter_id = ? where matter_id = ?", [into, from]);
     db.sqlite.run("update matters set merged_into = ?, updated_at = ? where id = ?", [into, at, from]);
     db.sqlite.run(`update matters set redispatch_count = max(redispatch_count, (select redispatch_count from matters where id = ?)),
       updated_at = ? where id = ?`, [from, at, into]);
+    if (past.length + kept.length === 0) return;
+    const issueEventId = db.sqlite.query<{ id: number }, []>("select coalesce(max(id), 0) as id from issue_events").get()!.id;
+    appendMatterEvent(db, { matterId: into, kind: MERGED_HISTORY_EVENT, dedupeKey: `${MERGED_HISTORY_EVENT}:${from}`,
+      payload: { from, from_live: fromLive, past, kept, issue_event_id: issueEventId }, now });
   })();
   return getMatter(db, into)!;
 }

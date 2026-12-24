@@ -10,8 +10,8 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
-  addMatterIntent, appendMatterEvent, createMatter, findLink, getMatter, linkEntity, matterForEntity, mergeMatters,
-  type MatterLinkRole, type MatterStatus
+  addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, matterForEntity, mergeMatters, resolveMatterId,
+  type Matter, type MatterLinkRole, type MatterStatus
 } from "./matterStore.ts";
 
 import { syncMatterStatus } from "./matterStatusSync.ts";
@@ -52,8 +52,32 @@ export function syncMatterLinks(db: RunnerDatabase, options: { now?: Date; windo
   return summary;
 }
 
+/** 只给这几件事挂靠：别的事照同样的顺序认出该归谁，只记在 elsewhere 里，不写库。 */
+type LinkScope = { only: Set<number>; elsewhere: Map<string, number> };
+/** 每轮同步会为它新建的事项，合并时还不存在。 */
+const NOT_CREATED_YET = -1;
+
+/**
+ * 合并两件事都走这里。先把两边本来就是自己的、还没轮到同步挂上的补挂上，免得合并之后才挂过来，分不清是谁的；
+ * from 再按它自己对齐一次状态，看它是不是还在办。into 先不对齐：它马上要接 from 还没办完的活，这时单独看会把它作废。
+ * 只写这两件，不做全量同步。
+ */
+export function mergeSettledMatter(db: RunnerDatabase, fromId: number, intoId: number, now = new Date()): Matter {
+  return db.sqlite.transaction(() => {
+    const from = resolveMatterId(db, fromId);
+    const scope: LinkScope = { only: new Set([from, resolveMatterId(db, intoId)]), elsewhere: new Map() };
+    const since = new Date(now.getTime() - MATTER_LINK_WINDOW_DAYS * 86_400_000).toISOString();
+    const summary: MatterLinkSummary = { created: 0, linked: 0 };
+    linkInboxProposals(db, since, now, summary, scope);
+    linkProposalIssues(db, since, summary, scope);
+    linkCompletionReplies(db, since, summary, scope);
+    syncMatterStatus(db, from, now);
+    return mergeMatters(db, from, intoId, now);
+  })();
+}
+
 /** 收件箱提案：按原始消息归到一件事；建出来的 issue 挂为执行。 */
-function linkInboxProposals(db: RunnerDatabase, since: string, now: Date, summary: MatterLinkSummary): void {
+function linkInboxProposals(db: RunnerDatabase, since: string, now: Date, summary: MatterLinkSummary, scope?: LinkScope): void {
   const rows = db.sqlite.query<ProposalRow, [string]>(
     `select p.id, p.status, p.summary, p.actions_json, p.evidence_refs_json, p.target_hints_json, p.created_at
      from pi_action_proposals p
@@ -66,10 +90,11 @@ function linkInboxProposals(db: RunnerDatabase, since: string, now: Date, summar
     const eventIds = externalEventIds([...parseList<string>(proposal.evidence_refs_json), ...actions.flatMap((action) => listOf(action.evidence_refs))]);
     const issueIds = createdIssueIds(actions);
     const replyOnly = issueIds.length === 0 && actions.some((action) => action.type?.startsWith("message.reply"));
-    let matterId = eventIds.map((id) => matterForEntity(db, "external_event", id)).find((id) => id !== null)
-      ?? issueIds.map((id) => matterForEntity(db, "issue", id)).find((id) => id !== null) ?? null;
+    let matterId = eventIds.map((id) => ownerOf(db, "external_event", id, scope)).find((id) => id !== null)
+      ?? issueIds.map((id) => ownerOf(db, "issue", id, scope)).find((id) => id !== null) ?? null;
+    if (matterId === null && ["rejected", "handled"].includes(proposal.status)) continue;
+    if (matterId === null && scope) matterId = NOT_CREATED_YET;
     if (matterId === null) {
-      if (["rejected", "handled"].includes(proposal.status)) continue;
       const matter = createMatter(db, {
         title: proposal.summary || `收件箱提案 ${proposal.id}`, originKind: "inbox_proposal", originRef: proposal.id,
         projectId: projectHint(proposal.target_hints_json) || actionProjectHint(actions), status: proposalStatus(db, proposal.status, issueIds, replyOnly), now
@@ -79,14 +104,14 @@ function linkInboxProposals(db: RunnerDatabase, since: string, now: Date, summar
       recordOriginalIntent(db, matterId, eventIds);
       appendMatterEvent(db, { matterId, kind: "created", dedupeKey: `matter:created:pi_action_proposal:${proposal.id}`, now });
     }
-    link(db, summary, matterId, "pi_action_proposal", proposal.id, replyOnly ? "draft" : "origin");
-    for (const id of eventIds) link(db, summary, matterId, "external_event", id, "context");
-    for (const id of issueIds) link(db, summary, matterId, "issue", id, "execution");
+    link(db, summary, matterId, "pi_action_proposal", proposal.id, replyOnly ? "draft" : "origin", scope);
+    for (const id of eventIds) link(db, summary, matterId, "external_event", id, "context", scope);
+    for (const id of issueIds) link(db, summary, matterId, "issue", id, "execution", scope);
   }
 }
 
 /** 已挂靠的收件箱提案后来批准建出 issue 时，把 issue 继挂到同一件事上，避免落进 linkLooseIssues 重复建 Matter。 */
-function linkProposalIssues(db: RunnerDatabase, since: string, summary: MatterLinkSummary): void {
+function linkProposalIssues(db: RunnerDatabase, since: string, summary: MatterLinkSummary, scope?: LinkScope): void {
   const rows = db.sqlite.query<{ id: string; actions_json: string; matter_id: number }, [string]>(
     `select p.id, p.actions_json, l.matter_id
      from pi_action_proposals p
@@ -96,7 +121,7 @@ function linkProposalIssues(db: RunnerDatabase, since: string, summary: MatterLi
   for (const row of rows) {
     const actions = parseList<ProposalAction>(row.actions_json);
     const issueIds = createdIssueIds(actions);
-    for (const id of issueIds) link(db, summary, row.matter_id, "issue", id, "execution");
+    for (const id of issueIds) link(db, summary, row.matter_id, "issue", id, "execution", scope);
   }
 }
 
@@ -132,7 +157,7 @@ function createIssueMatter(db: RunnerDatabase, issue: IssueRow, now: Date, summa
 }
 
 /** 「做完了」草稿挂到对应 issue 那件事上，事实一变就会被标为过期。 */
-function linkCompletionReplies(db: RunnerDatabase, since: string, summary: MatterLinkSummary): void {
+function linkCompletionReplies(db: RunnerDatabase, since: string, summary: MatterLinkSummary, scope?: LinkScope): void {
   const rows = db.sqlite.query<{ id: string }, [string]>(
     `select p.id from pi_action_proposals p
      left join matter_links l on l.entity_type = 'pi_action_proposal' and l.entity_id = p.id
@@ -140,8 +165,8 @@ function linkCompletionReplies(db: RunnerDatabase, since: string, summary: Matte
   ).all(since);
   for (const row of rows) {
     const issueId = Number(COMPLETION_REPLY.exec(row.id)?.[1] ?? 0);
-    const matterId = issueId > 0 ? matterForEntity(db, "issue", issueId) : null;
-    if (matterId !== null) link(db, summary, matterId, "pi_action_proposal", row.id, "draft");
+    const matterId = issueId > 0 ? ownerOf(db, "issue", issueId, scope) : null;
+    if (matterId !== null) link(db, summary, matterId, "pi_action_proposal", row.id, "draft", scope);
   }
 }
 
@@ -202,7 +227,7 @@ function linkCommitments(db: RunnerDatabase, since: string, now: Date, summary: 
     let matterId = row.matter_id;
     if (matterId !== null && repair && duplicate && duplicate.matterId !== matterId
         && getMatter(db, matterId)?.status === "waiting_others") {
-      matterId = mergeMatters(db, matterId, duplicate.matterId, now).id;
+      matterId = mergeSettledMatter(db, matterId, duplicate.matterId, now).id;
     }
     if (matterId === null) {
       matterId = duplicate?.matterId ?? null;
@@ -254,9 +279,16 @@ function recordOriginalIntent(db: RunnerDatabase, matterId: number, eventIds: nu
   }
 }
 
-function link(db: RunnerDatabase, summary: MatterLinkSummary, matterId: number, entityType: string, entityId: string | number, role: MatterLinkRole): void {
-  const existing = findLink(db, entityType, entityId);
-  if (existing) return;
+function ownerOf(db: RunnerDatabase, entityType: string, entityId: string | number, scope?: LinkScope): number | null {
+  return scope?.elsewhere.get(`${entityType}:${entityId}`) ?? matterForEntity(db, entityType, entityId);
+}
+
+function link(db: RunnerDatabase, summary: MatterLinkSummary, matterId: number, entityType: string, entityId: string | number, role: MatterLinkRole, scope?: LinkScope): void {
+  if (ownerOf(db, entityType, entityId, scope) !== null) return;
+  if (scope && !scope.only.has(matterId)) {
+    scope.elsewhere.set(`${entityType}:${entityId}`, matterId);
+    return;
+  }
   linkEntity(db, { matterId, entityType, entityId, role });
   summary.linked += 1;
 }

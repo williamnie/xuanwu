@@ -24,8 +24,9 @@ import { DISPATCH_PROPOSED_EVENT, draftMatterReply, needsOwnerGoAhead, REPLY_DRA
 import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
 import { answeredByOwner } from "./matterOwnerAnswers.ts";
 import { heldIssuesOfMatter } from "./matterHeldAcceptance.ts";
+import { mergeSettledMatter } from "./matterLinking.ts";
 import {
-  appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, MatterError, mergeMatters,
+  appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, MatterError,
   readMatterView, resolveMatterId, setMatterStatus, type MatterStatus, type MatterView
 } from "./matterStore.ts";
 
@@ -342,7 +343,7 @@ function setStatus(db: RunnerDatabase, input: { matterId: number; status: Matter
 
 function mergeAndRecord(db: RunnerDatabase, input: { from: number; into: number; reason: string; actor: string; now: Date }) {
   const from = resolveMatterId(db, input.from);
-  const matter = mergeMatters(db, from, input.into, input.now);
+  const matter = mergeSettledMatter(db, from, input.into, input.now);
   appendMatterEvent(db, {
     matterId: matter.id, kind: "merged", dedupeKey: `merged:${from}:${matter.id}`,
     payload: { from, reason: input.reason, actor: input.actor }, now: input.now
