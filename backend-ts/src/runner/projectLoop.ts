@@ -1,3 +1,4 @@
+import { withAwaitedIssueContext } from "../domain/work/awaitedIssueContext.ts";
 import { type ExecutorProvider, type ExecutorProviderId, type ProviderRunResult, isExecutorProviderId, asProviderId, isProviderInterruptedError } from "../providers/types.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { RunnerDatabase } from "../db/database.ts";
@@ -161,9 +162,10 @@ export function buildIssuePrompt(project: Project, issue: Issue, database?: Runn
   const title = issue.title.trim();
   // 原文保持存储格式；仅在进入模型提示词时消除分拣控制标记。
   const description = issue.description.trim().replace(ISSUE_SOURCE_SECTION, neutralize);
-  const base = description === "" || description === title
+  const original = description === "" || description === title
     ? title
     : [`# ${title}`, "", description].join("\n");
+  const base = database ? withAwaitedIssueContext(database, issue.id, issue.attempt_count, original) : original;
   const humanDecisions = database && issue.source_session_id.startsWith("github:") ? githubWorkExecutionContext(database, issue.id) : "";
   const dispatchReview = database ? dispatchReviewPromptSection(database, issue) : "";
   const fromExternalChat = issue.source_turn_id.startsWith("inbox_chat:");

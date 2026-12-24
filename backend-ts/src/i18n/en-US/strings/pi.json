@@ -907,6 +907,8 @@
  "b.pi.inbox.issueGoal.precedent": "the last {total} times {who} sent this, you did this {count} times",
  "b.pi.inbox.issueGoal.chosen": "the user chose this on a confirmation card",
  "b.pi.inbox.issueGoal.standing": "the user's standing instruction for when {who} delivers branches or commits",
+  "b.pi.inbox.triageIssueFollowup.resumed": "Received the requested information and requeued this task.",
+  "b.pi.inbox.triageIssueFollowup.notice": "The requested information arrived. I added it to task #{id} and requeued it.",
   "b.pi.inbox.triageIssueFollowup.heading": "Inbox follow-up messages (external context)",
   "b.pi.inbox.withdraw.lead": "{who} no longer needs it: {reason}. ",
   "b.pi.inbox.withdraw.someone": "They",

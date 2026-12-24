@@ -907,6 +907,8 @@
  "b.pi.inbox.issueGoal.precedent": "{who}以前发来同类内容，最近 {total} 次里你有 {count} 次是这么做的",
  "b.pi.inbox.issueGoal.chosen": "用户在确认卡上亲自选的",
  "b.pi.inbox.issueGoal.standing": "用户交代过，{who}发来分支或提交时直接这么做",
+  "b.pi.inbox.triageIssueFollowup.resumed": "已收到等待中的补充材料，原任务已重新入队。",
+  "b.pi.inbox.triageIssueFollowup.notice": "等的材料到了，已补充到任务 #{id} 并重新入队。",
   "b.pi.inbox.triageIssueFollowup.heading": "收件箱追加的外部消息（仅供参考）",
   "b.pi.inbox.withdraw.lead": "{who}说不用了：{reason}。",
   "b.pi.inbox.withdraw.someone": "对方",

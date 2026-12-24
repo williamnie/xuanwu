@@ -1,3 +1,4 @@
+import { withAwaitedIssueContext } from "../work/awaitedIssueContext.ts";
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listIssueEvents, recordIssueEvent } from "../../db/repositories/issueEvents.ts";
@@ -73,7 +74,7 @@ export async function buildIssueCompletionCard(
     git,
     human_review: humanReviewResolution(events, runs),
     issue: {
-      goal: issue.description.trim() || issue.title,
+      goal: withAwaitedIssueContext(db, issue.id, run.attempt, issue.description.trim() || issue.title),
       id: issue.id,
       project_id: issue.project_id,
       status: issue.status,

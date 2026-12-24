@@ -1,6 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listAgentSessions } from "../../db/repositories/agentSessions.ts";
-import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
+import { createIssueComment, recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { createActionProposal, getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { TERMINAL_SESSION_STATES } from "../actions/actionFreshness.ts";
 import { updateIssue } from "../../db/repositories/issueUpdate.ts";
@@ -50,13 +50,15 @@ export function findChatActiveIssueMatter(db: RunnerDatabase, input: {
 }
 
 export function appendInboxIssueFollowup(db: RunnerDatabase, matterId: number, projectId: string,
-  eventIds: number[], segment: TriageContextMessage[]): number | null {
-  const issue = db.sqlite.query<{ id: number; description: string; status: string }, [number, string, string]>(`
-    select i.id, i.description, i.status from matter_links l join issues i on cast(i.id as text) = l.entity_id
+  eventIds: number[], segment: TriageContextMessage[],
+  resume?: { issueId: number; summary: string; attempt: number }): number | null {
+  const issue = db.sqlite.query<{ id: number; description: string; status: string; started: number }, [number, string, string, number, number]>(`
+    select i.id, i.description, i.status, (i.attempt_count > 0 or exists (
+      select 1 from issue_runs r where r.issue_id=i.id)) as started from matter_links l join issues i on cast(i.id as text) = l.entity_id
     where l.matter_id = ? and l.entity_type = 'issue' and i.status in ('triage','todo','in_progress')
-      and (? = '' or i.project_id = ?)
+      and (? = '' or i.project_id = ?) and (? = 0 or i.id = ?)
     order by case i.status when 'todo' then 0 when 'triage' then 1 else 2 end, i.updated_at desc, i.id desc limit 1
-  `).get(matterId, projectId, projectId);
+  `).get(matterId, projectId, projectId, resume?.issueId ?? 0, resume?.issueId ?? 0);
   if (!issue) return null;
   const candidates = segment.filter((message) => eventIds.includes(message.event_id) && message.to_triage).filter((message) => {
     const owner = matterForEntity(db, "external_event", message.event_id);
@@ -67,15 +69,20 @@ export function appendInboxIssueFollowup(db: RunnerDatabase, matterId: number, p
     `select 1 from issue_events e, json_each(case when json_valid(e.payload) then e.payload else '{}' end, '$.event_ids') j
       where e.issue_id = ? and e.type = ? and j.value = ? limit 1`
   ).get(issue.id, EVENT_TYPE, message.event_id));
-  if (!unrecorded.length) return issue.id;
+  if (!unrecorded.length) return resume ? null : issue.id;
   const body = unrecorded.map((message) => {
     const text = redactSensitiveText(message.text).replace(/\s+/g, " ").trim().slice(0, 700);
     return `> external_event:${message.event_id} — ${text}`;
   }).join("\n");
-  if (issue.status !== "in_progress") {
+  if (issue.status !== "in_progress" && !issue.started) {
     updateIssue(db, issue.id, { description: `${issue.description.trimEnd()}\n\n## ${bt("b.pi.inbox.triageIssueFollowup.heading")}\n\n${body}` });
   }
-  recordIssueEvent(db, issue.id, EVENT_TYPE, { event_ids: unrecorded.map((message) => message.event_id), matter_id: matterId, body, during_execution: issue.status === "in_progress" });
+  // 跑过的任务保留原始计划。在评论中展示补充，执行和验收按事件读取，避免把外部消息当作主人指令。
+  if (resume) createIssueComment(db, issue.id, { author: "agent", body: `${bt("b.pi.inbox.triageIssueFollowup.resumed")}\n\n${body}` });
+  recordIssueEvent(db, issue.id, EVENT_TYPE, {
+    event_ids: unrecorded.map((message) => message.event_id), matter_id: matterId, body, during_execution: issue.status === "in_progress",
+    ...(resume ? { resumed_after_attempt: resume.attempt, summary: redactSensitiveText(resume.summary).slice(0, 1200) } : {})
+  });
   if (issue.status === "in_progress") proposeSteerRunningIssue(db, issue.id, matterId, unrecorded, body);
   return issue.id;
 }

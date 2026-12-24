@@ -1,3 +1,5 @@
+import { kickAutoProject } from "../http/readApiDomain.ts";
+import { bt } from "../i18n/text.ts";
 import { sendContactMessage } from "../pi/contact/contactDelivery.ts";
 import { runInboxProposalsAutonomy } from "../http/pi/piInboxAutonomyExecution.ts";
 import { runStandingAsks } from "../http/pi/standingApi.ts";
@@ -49,6 +51,12 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
     triage: createInboxTriageHandler(db, { model: options.model ?? createPiTriageModel(db), dataDir: dirname(db.path),
       pace: (chatId, lastPendingId) => pacer.decisionFor(chatId, lastPendingId),
       onProposalsCreated: ids => runInboxProposalsAutonomy({ ...options.actionContext, database: db, bus }, ids),
+      onIssueResumed: ({ issueId, projectId, eventId }) => {
+        bus.publish({ type: "issue.status_changed", issueId, projectId, payload: JSON.stringify({ status: "todo" }) });
+        kickAutoProject({ ...options.actionContext, database: db, bus }, projectId);
+        sendContactMessage(db, { kind: "pi_user_notice", idempotencyKey: `inbox-resume:${issueId}:${eventId}`,
+          issueID: issueId, projectID: projectId, text: bt("b.pi.inbox.triageIssueFollowup.notice", { id: issueId }) });
+      },
       onStandingAsks: ids => runStandingAsks({ ...options.actionContext, database: db, bus }, ids),
       onWithdrawNotices: notices => { for (const notice of notices) sendContactMessage(db, {
         kind: "pi_user_notice", idempotencyKey: notice.key, issueID: notice.issue_id, text: notice.text
