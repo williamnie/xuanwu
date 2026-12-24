@@ -2,7 +2,7 @@ import { Alarms } from "./alarms.ts";
 import { atHour, dayKey, stamp, type Clock } from "./clock.ts";
 import { Type } from "typebox";
 import { Store } from "./db.ts";
-import { type Cause, Gate, type Pending, type ReallyAsked } from "./gate.ts";
+import { type Cause, Gate, type Pending } from "./gate.ts";
 import habitsDraft from "./habits.md" with { type: "text" };
 import { Inbox, type Letter } from "./inbox.ts";
 import { Jobs } from "./jobs.ts";
@@ -25,8 +25,6 @@ export interface CoreOptions {
   brain: Brain;
   packages: Package[];
   entrance: Entrance;
-  /** 动手前核对那句话。不给就不核对。 */
-  reallyAsked?: ReallyAsked;
   /** 一天用掉这么多 token 就提醒主人一次。 */
   dailyTokenAlert?: number;
   /** 模拟时不等真实时间的重试。 */
@@ -75,7 +73,7 @@ export class Core {
     this.gate = new Gate({
       store: this.store, clock: this.clock, inbox: this.inbox, journal: this.journal, actions: this.actions,
       currentTurn: () => this.loop.current, show: item => options.entrance.show(item),
-      announce: text => this.record("system", text, "程序"), changed: () => this.changed(), dead: () => this.dead, reallyAsked: options.reallyAsked,
+      announce: text => this.record("system", text, "程序"), changed: () => this.changed(), dead: () => this.dead,
     });
     options.brain.onUsage = used => this.used(used);
     this.inbox.recover();

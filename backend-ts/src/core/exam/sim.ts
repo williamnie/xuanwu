@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeClock } from "../clock.ts";
 import { Core } from "../core.ts";
-import type { ReallyAsked } from "../gate.ts";
 import type { Brain } from "../model.ts";
 import { FakeWorld } from "../packages/fakeWorld.ts";
 import type { Case, Said, Sim } from "./types.ts";
@@ -11,7 +10,7 @@ import type { Case, Said, Sim } from "./types.ts";
 export interface Rig { sim: Sim; core(): Core; world: FakeWorld; dir: string; dispose(): void }
 
 /** 模拟台：假时钟、假世界、真的基础代码。模型由外面给，可以是真的，也可以是照剧本念的。 */
-export function rig(start: string, script: Case["world"], brain: Brain, hooks: { reallyAsked?: ReallyAsked; onModelError?: (why: string) => void; onTool?: (at: Date, name: string, args: unknown, answer: string) => void } = {}): Rig {
+export function rig(start: string, script: Case["world"], brain: Brain, hooks: { onModelError?: (why: string) => void; onTool?: (at: Date, name: string, args: unknown, answer: string) => void } = {}): Rig {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-core-"));
   const clock = new FakeClock(new Date(start).getTime());
   const world = new FakeWorld(structuredClone(script), clock, join(dir, "world.jsonl"));
@@ -24,7 +23,7 @@ export function rig(start: string, script: Case["world"], brain: Brain, hooks: {
   const boot = () => {
     crashed = false;
     core = new Core({
-      dir, clock, brain, packages: world.packages(script.work ? undefined : ["daily", "activities"]), simulated: true, reallyAsked: hooks.reallyAsked, onModelError: hooks.onModelError,
+      dir, clock, brain, packages: world.packages(script.work ? undefined : ["daily", "activities"]), simulated: true, onModelError: hooks.onModelError,
       entrance: { show: () => true, presence: () => "手机在线" },
       onTool: (name, args, answer) => { hooks.onTool?.(new Date(clock.now()), name, args, answer); if (name === crashAfter) { crashAfter = undefined; crash(); } },
     });
@@ -38,7 +37,7 @@ export function rig(start: string, script: Case["world"], brain: Brain, hooks: {
   const settle = async () => {
     for (;;) {
       const cut = new Promise<void>(resolve => { notify = resolve; });
-      if (!crashed) await Promise.race([core.idle().then(() => Promise.all(core.gate.checking)), cut]);
+      if (!crashed) await Promise.race([core.idle(), cut]);
       if (!crashed) return;
       await new Promise(resolve => setTimeout(resolve, 20));
       boot();

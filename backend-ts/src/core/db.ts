@@ -57,7 +57,6 @@ create table if not exists grants (
   state text not null,            -- once/later: waiting card counting started done failed unclear void late；standing/ban: card on paused off
   cause text not null default '{}', todo integer,
   spec text not null default '{}', root integer,
-  asked text,                     -- 核对那句话的结果 yes | no，空着是还没回
   shown_at integer, due_at integer, latest_at integer,
   held integer not null default 0, note text not null default '',
   created_at integer not null, updated_at integer not null
