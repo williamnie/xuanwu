@@ -1,7 +1,7 @@
 import { restoreExactRefsDeep } from "./exactRefs.ts";
 import { applyWithdrawals, type WithdrawNotice, type WithdrawTarget } from "./inboxWithdraw.ts";
 import { entrustMatter } from "../matters/entrustedMatter.ts";
-import { matchWaitingMatter } from "../matters/matterWaiting.ts";
+import { matchStoppedQuery, matchWaitingMatter } from "../matters/matterWaiting.ts";
 import { actionFamily } from "../precedents/actionFamily.ts";
 import { decisionFamily } from "../precedents/precedentCheck.ts";
 import { appendInboxIssueFollowup, findChatActiveIssueMatter } from "./triageIssueFollowup.ts";
@@ -24,7 +24,7 @@ import { appendInboxIssueFollowup, findChatActiveIssueMatter } from "./triageIss
  * 不会进入 payload；回复目标由引擎从会话取；Inbox 来源的 action_mode 固定为 draft_only。
  */
 import { attachTriageMessages, quotedOpenMatter } from "../matters/matterTriage.ts";
-import { getMatter, matterForEntity } from "../matters/matterStore.ts";
+import { getMatter, matterForEntity, ownerStopped } from "../matters/matterStore.ts";
 import { quotedOriginal } from "./quotedMessages.ts";
 import { deduplicateInboxProposals, deduplicateSameChatAttentionItems } from "./proposalDedup.ts";
 import { supersedeTodosOnTriageUpgrade } from "./todoSupersede.ts";
@@ -342,6 +342,18 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
     const standingAskIds: number[] = [];
     const withdrawNotices: WithdrawNotice[] = [];
     input.plan.decisions.forEach((original, index) => {
+      // 分拣模型运行期间主人也可能叫停。事务内重读，在建卡、写记忆、发起审批之前截断。
+      const related = original.matter_id ?? quotedMatterFor(db, chat.id, original.event_ids)
+        ?? (original.conclusion === "direct_task" ? matchStoppedQuery(db, chat.id, original.event_ids) : null);
+      if (related && ownerStopped(db, related)) {
+        attachTriageMessages(db, { matterId: related, conclusion: "ignore", eventIds: original.event_ids, segment: input.context.segment, now });
+        const record = createInboxDecision(db, {
+          triage_run_id: input.runId, inbox_chat_id: chat.id, conclusion: "ignore", reason: "self_handled", event_ids: original.event_ids
+        }, now);
+        markCovered(db, chat.id, record.id, original.event_ids);
+        records.push(record);
+        return;
+      }
       const match = standing.find((item) => item.index === index || item.merged.includes(index));
       const dropped = match && (match.index !== index || match.instruction.mode === "ignore");
       const planned: PlannedDecision = dropped ? { ...original, conclusion: "ignore", reason: "standing_instruction" } : original;
@@ -368,7 +380,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         .map((message) => matchWaitingMatter(db, chat.source, message.sender_key, message.text)).filter((id) => id !== null));
       // 模型指认的优先，其次是引用，最后才按字面猜是不是在答我们等的那件事。
       const waitedMatter = waitedFor.size === 1 ? [...waitedFor][0]! : null;
-      let matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids) ?? waitedMatter);
+      let matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : related ?? waitedMatter);
       let proposalId = "";
       let attentionId = 0;
       const writtenMemories = writeMemories(db, chat, decision, segmentSenders, projectId?.project_id ?? "", now);
@@ -394,8 +406,12 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         });
       } else switch (decision.conclusion) {
         case "direct_task":
-          matterId = entrustMatter(db, { title: decision.purpose.slice(0, 120), source: chat.source,
-            chatId: chat.id, projectId: chat.project_id, eventIds: decision.event_ids, now });
+          if (matterId) {
+            attachTriageMessages(db, { matterId, conclusion: decision.conclusion, eventIds: decision.event_ids, segment: input.context.segment, now });
+          } else {
+            matterId = entrustMatter(db, { title: decision.purpose.slice(0, 120), source: chat.source,
+              chatId: chat.id, projectId: chat.project_id, eventIds: decision.event_ids, now });
+          }
           break;
         case "reply_draft":
         case "run_skill":
@@ -524,7 +540,7 @@ function quotedMatterFor(db: RunnerDatabase, chatId: number, eventIds: number[])
 
 function openMatterOf(db: RunnerDatabase, eventId: number): number | null {
   const matterId = matterForEntity(db, "external_event", eventId);
-  return matterId !== null && !["done", "dropped"].includes(getMatter(db, matterId)!.status) ? matterId : null;
+  return matterId !== null && (ownerStopped(db, matterId) || !["done", "dropped"].includes(getMatter(db, matterId)!.status)) ? matterId : null;
 }
 
 /** 挂事项失败不能挡住分拣：结论照常落库，这条消息之后由 T2 的派生关系挂靠。 */

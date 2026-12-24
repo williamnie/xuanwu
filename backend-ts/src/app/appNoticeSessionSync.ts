@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../db/database.ts";
+import { appContactMatterId } from "../pi/contact/appContactDelivery.ts";
 import { bt } from "../i18n/text.ts";
 
 /**
@@ -57,7 +58,9 @@ export function pendingAppNotices(db: RunnerDatabase, state: { synced: Set<strin
 
 /** 进模型上下文的正文：custom_message 会以 user 角色交给模型，所以写明这是玄武自己先前发出的。 */
 export function appNoticeModelText(notice: AppNotice): string {
-  return bt("b.app.appNoticeSessionSync.1", { created_at: notice.created_at, text: notice.text });
+  const matterId = appContactMatterId(notice.id);
+  const text = bt("b.app.appNoticeSessionSync.1", { created_at: notice.created_at, text: notice.text });
+  return matterId ? `[matter_id=${matterId}] ${text}` : text;
 }
 
 type NoticeSession = {

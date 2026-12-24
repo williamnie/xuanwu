@@ -20,6 +20,7 @@
  * - v22：接入统一 IM 回复草稿说人话规范（plainChineseStyle.ts），约束 reply_draft 去报幕、第一人称直说、信息守恒、去客套尾句。
  * - v23：要求 issue.body 保留上文或本人消息（c 消息）中交代的原始诉求、问题或附件背景，避免只概括对方回复而丢掉本人原本要办的事（2026-12-18 #1299）。
  *
+ * - v24：主人已叫停的事项保留编号，后续补充只关联，不再启动。
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
  */
@@ -29,7 +30,7 @@ import { IM_REPLY_DRAFT_STYLE_RULES } from "../runtime/plainChineseStyle.ts";
 import { TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v23";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v24";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，用中文判断这一段会话。系统已备好上文、项目、规则、纠正、记忆、未完成事项和用户自己的会话。无需查询。
 
@@ -59,6 +60,7 @@ ${MEMORY_WRITING_RULES}
 
 ## 关联
 - 给 triage_issue、reply_draft、run_skill 前看「你最近自己在做的」s 编号。同一件事或其延续才加 related_session：{"ref":"s1","done":true,"note":"写给用户看的一句进展"}。做完用 true，部分完成或本次是下一步用 false。仅同项目或不确定时不加。原结论照常。
+- 标「用户已叫停」的事项，后续解释、追加资料、催问或重复请求都标原 matter.ref 和 ignore(self_handled)，不要重新发起 direct_task 或建卡。即便是这一段之前已经发来的补充也一样。同一人的另一件事独立判断。
 - 「还没办完的事」m 编号是本会话的事项。追问、补充、改要求、确认或否定结果属于同一件事时加 matter：{"ref":"m1"}；若该事项已有活跃工单（triage/todo/in_progress），关联它即可让系统把新消息作为补充证据更新到原工单，不要另起新工单。仅同人或同项目不够，拿不准不加。原结论照常。
 - 结合上下文判断对方已不再需要「未完成事项」o 编号或「还没办完的事」m 编号里的某件事（接受现状、问题自己好了、改主意、说不用做了）时，在覆盖那条消息的结论上加 withdraw：[{"ref":"o1","reason":"写给用户看的一句话，说清对方怎么说的"}]，可与新的结论同时出现。原来的卡按新情况已经不对时也撤掉它，再按新情况给结论，例如原来是马上发布的任务，现在约好明天和其他改动一起由用户上线，就撤掉原卡、改记带 due_at 的 todo。原卡内容仍然对（只是晚点做、换人做）、语气客气或拿不准时不加。系统只撤还没开始的任务和没处理的卡，已在做的会转告用户。
 

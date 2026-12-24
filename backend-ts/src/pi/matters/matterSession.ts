@@ -31,6 +31,7 @@ import { answeredByOwner } from "./matterOwnerAnswers.ts";
 import { matterConversationId, matterSession, saveMatterSession } from "./matterSessionStore.ts";
 import { appendMatterEvent, getMatter, pendingMatterEvents, readMatterView, resolveMatterId, settleMatterEvent, type MatterEvent } from "./matterStore.ts";
 import { askUser, deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
+import { activeMatterTurns } from "./matterStop.ts";
 import { MATTER_TAKE_ON_EVENT } from "./ownerMatterTools.ts";
 
 export const MATTER_SESSIONS_PARALLEL = 3;
@@ -41,7 +42,7 @@ const HANDED_ON_EVENT_KINDS = ["redispatched", "owner_dispatched", DISPATCH_PROP
 /** 验收通过时后台正在写给对方的回复（模型最长 30 秒，见 predraftCompletionReply）：等它写好再叫醒，结果和回复一次说完。 */
 const PREDRAFT_WAIT_MS = 40_000;
 
-export type MatterTurn = { matterId: number; conversationId: string; onIssueEnqueued?: (projectId: string) => void };
+export type MatterTurn = { signal?: AbortSignal; matterId: number; conversationId: string; onIssueEnqueued?: (projectId: string) => void };
 /** 往这件事的会话里说一句，让模型办到它停下来。可在测试里替换。 */
 export type MatterDecide = (db: RunnerDatabase, prompt: string, turn: MatterTurn) => Promise<void>;
 /** 执行环境：派出去的活要马上开工、让原执行者接着改（runner/brainAcceptance.ts）时要用。 */
@@ -63,15 +64,13 @@ export type MatterRunResult = {
 type TurnOutcome = { decided: number; fallback: number; waiting: number; failure: string };
 type ReadyMatter = { matterId: number; events: MatterEvent[]; fresh: MatterEvent[] };
 
-const runningByDb = new WeakMap<RunnerDatabase, Set<number>>();
 let applyingVerdicts: Promise<unknown> = Promise.resolve();
 
 /** 叫醒所有该办的事，等它们各自停下来。可以并发调用：正在跑的事不会重复开回合。 */
 export async function runMatterSessions(db: RunnerDatabase, options: MatterRunOptions = {}): Promise<MatterRunResult> {
   const now = options.now ?? new Date();
   raiseMatterActionResults(db, now);
-  const running = runningByDb.get(db) ?? new Set<number>();
-  runningByDb.set(db, running);
+  const running = activeMatterTurns(db);
   let { ready, reason } = readyMatters(db, now);
   const idle = () => ready.filter((item) => !running.has(item.matterId)).slice(0, Math.max(0, MATTER_SESSIONS_PARALLEL - running.size));
   if (idle().length > 0) {
@@ -80,7 +79,7 @@ export async function runMatterSessions(db: RunnerDatabase, options: MatterRunOp
     ({ ready, reason } = readyMatters(db, now));
   }
   const starting = idle();
-  for (const { matterId } of starting) running.add(matterId);
+  for (const { matterId } of starting) running.set(matterId, new AbortController());
   const outcomes = await Promise.all(starting.map(async (item) => {
     try { return await runMatterTurn(db, item, now, options); }
     finally { running.delete(item.matterId); }
@@ -149,7 +148,8 @@ async function runMatterTurn(db: RunnerDatabase, item: ReadyMatter, now: Date, o
   const { matterId, events, fresh } = item;
   const view = readMatterView(db, matterId)!;
   const predrafts = heldPredrafts(db, view);
-  const turn: MatterTurn = { matterId, conversationId: matterConversationId(matterId), onIssueEnqueued: options.runtime?.onIssueEnqueued };
+  const signal = activeMatterTurns(db).get(matterId)!.signal;
+  const turn: MatterTurn = { signal, matterId, conversationId: matterConversationId(matterId), onIssueEnqueued: options.runtime?.onIssueEnqueued };
   const since = new Date(now.getTime() - 1).toISOString();
   const session = matterSession(db, matterId);
   const decide = options.decide ?? sayToMatterSession;
@@ -158,10 +158,12 @@ async function runMatterTurn(db: RunnerDatabase, item: ReadyMatter, now: Date, o
   let failure = "";
   try {
     await decide(db, matterPrompt(db, view, fresh, session.session_file !== ""), turn);
-    if (!settled()) await decide(db, MATTER_NUDGE, turn);
+    if (!signal.aborted && !settled()) await decide(db, MATTER_NUDGE, turn);
   } catch (error) {
     failure = errorMessage(error);
   }
+  // 叫停的回合即使迟到，也不能补问、建兜底任务或重复催办。
+  if (signal.aborted) return { decided: 0, fallback: 0, waiting: 0, failure: "" };
   const current = resolveMatterId(db, matterId);
   for (const actionId of openActions(db, turn.conversationId, since)) {
     appendMatterEvent(db, { matterId: current, kind: MATTER_AWAITING_APPROVAL_EVENT, dedupeKey: `${MATTER_AWAITING_APPROVAL_EVENT}:${actionId}`,
@@ -197,7 +199,7 @@ function askAboutFailedLookups(db: RunnerDatabase, matterId: number, since: stri
 /** 线上的 decide：接着这件事的会话说。 */
 export const sayToMatterSession: MatterDecide = async (db, prompt, turn) => {
   await runBrainBackgroundTurn(db, {
-    prompt, purpose: "matter", timeoutMs: MATTER_TURN_TIMEOUT_MS, requiredTools: MATTER_TOOL_NAMES, onIssueEnqueued: turn.onIssueEnqueued,
+    prompt, signal: turn.signal, purpose: "matter", timeoutMs: MATTER_TURN_TIMEOUT_MS, requiredTools: MATTER_TOOL_NAMES, onIssueEnqueued: turn.onIssueEnqueued,
     onToolEnd: (finished) => noteMatterLookup(db, turn.matterId, finished),
     session: {
       conversationId: turn.conversationId, file: matterSession(db, turn.matterId).session_file,

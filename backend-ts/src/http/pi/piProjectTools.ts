@@ -101,7 +101,7 @@ export function createPiProjectTools(
     }),
     ...createSkillCandidateTools(db, { source: context.source, conversationID: context.conversationID }),
     ...createMatterTools(db, { source: context.source, onIssueEnqueued: context.onIssueEnqueued }),
-    ...createOwnerMatterTools(db, { source: context.source, sourceTurn: context.sourceTurn }),
+    ...createOwnerMatterTools(db, { bus: context.bus, conversationID: context.conversationID, source: context.source, sourceTurn: context.sourceTurn }),
     ...createSkillOwnerRunTools(db, context),
     ...createPiContactTools(db, {
       conversationID: context.conversationID,

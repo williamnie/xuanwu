@@ -857,6 +857,8 @@ const result = planReply !== null
 
 **R4.5 提示词**
 
+2026-12-24 补充：主人叫停整件事时用 `matter_stop`，确认事项编号，带上本轮原话及当前对话中相关的授权动作编号。只拒绝一条授权仍用 `card_decide`。
+
 在 R3.5 的 `brainChatPromptSection()` 末尾追加下面这段（原文照抄）：
 
 ```text

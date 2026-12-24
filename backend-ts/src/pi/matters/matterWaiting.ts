@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { appendMatterEvent, getMatter, setMatterStatus } from "./matterStore.ts";
+import { appendMatterEvent, getMatter, OWNER_STOPPED_SQL, setMatterStatus } from "./matterStore.ts";
 
 export function resolveWaitingPerson(db: RunnerDatabase, value: string): string | null {
   const person = value.trim();
@@ -83,6 +83,22 @@ export function matchWaitingMatter(db: RunnerDatabase, source: string, sender: s
     where status = 'waiting_others' and merged_into = 0 and waiting_person_key = ? and waiting_topic <> ''
     order by updated_at desc limit 30
   `).all(`${source}:${sender}`).filter((row) => sameTopic(row.waiting_topic, text));
+  return candidates.length === 1 ? candidates[0]!.id : null;
+}
+
+/** 漏标事项且没有引用时，只认同一会话、同一发起人、原话里有具体主题重合的唯一查询。 */
+export function matchStoppedQuery(db: RunnerDatabase, chatId: number, eventIds: number[]): number | null {
+  if (!eventIds.length) return null;
+  const messages = db.sqlite.query<{ sender_key: string; content: string }, [number, string]>(`
+    select sender_key, content from external_events where inbox_chat_id=? and id in (select value from json_each(?)) and is_self=0
+  `).all(chatId, JSON.stringify(eventIds));
+  const sender = messages[0]?.sender_key;
+  if (!sender || messages.some(message => message.sender_key !== sender)) return null;
+  const candidates = db.sqlite.query<{ id: number; content: string }, [number, string]>(`
+    select m.id, e.content from matters m join external_events e on m.origin_ref='external_event:' || e.id
+    where e.inbox_chat_id=? and e.sender_key=? and m.origin_kind='direct_task' and m.merged_into=0 and ${OWNER_STOPPED_SQL}
+    order by m.updated_at desc limit 30
+  `).all(chatId, sender).filter(row => messages.some(message => sameTopic(row.content, message.content)));
   return candidates.length === 1 ? candidates[0]!.id : null;
 }
 

@@ -27,7 +27,7 @@ import { heldIssuesOfMatter } from "./matterHeldAcceptance.ts";
 import { mergeSettledMatter } from "./matterLinking.ts";
 import {
   appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, MatterError,
-  readMatterView, resolveMatterId, setMatterStatus, type MatterStatus, type MatterView
+  ownerStopped, readMatterView, resolveMatterId, setMatterStatus, type MatterStatus, type MatterView
 } from "./matterStore.ts";
 
 export const MATTER_TOOL_NAMES = [
@@ -168,6 +168,7 @@ export function deliverMatter(db: RunnerDatabase, input: {
 }): MatterDeliveryResult {
   const id = resolveMatterId(db, input.matterId);
   const matter = getMatter(db, id)!;
+  if (ownerStopped(db, id)) return { matter_id: id, mode: "silent", delivery: "", reason: "owner_stopped" };
   const question = input.question?.trim() ?? "";
   const text = [input.text.trim(), question].filter(Boolean).join("\n");
   // 在向主人要东西，就是要他现在处理，不能降进简报。

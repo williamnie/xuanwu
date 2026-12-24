@@ -52,6 +52,17 @@ export function getMatter(db: RunnerDatabase, id: number): Matter | null {
   return db.sqlite.query<Matter, [number]>("select * from matters where id = ?").get(id) ?? null;
 }
 
+/** 主人叫停后，只有主人明确追加要求才能恢复。普通的 dropped 不等于主人叫停。 */
+export function ownerStopped(db: RunnerDatabase, id: number): boolean {
+  const matterId = resolveMatterId(db, id);
+  return Boolean(db.sqlite.query("select 1 from matters m where m.id=? and " + OWNER_STOPPED_SQL).get(matterId));
+}
+
+export const OWNER_STOPPED_SQL = `m.status='dropped' and (
+  select kind from matter_events s where s.matter_id=m.id and (s.kind in ('owner_stopped','owner_amended')
+    or (s.kind='owner_status' and json_extract(s.payload_json,'$.status') in ('open','done'))) order by id desc limit 1
+)='owner_stopped'`;
+
 /** 跟着 merged_into 走到最终那件事。 */
 export function resolveMatterId(db: RunnerDatabase, id: number): number {
   const seen = new Set<number>();
@@ -137,7 +148,7 @@ export function appendMatterEvent(db: RunnerDatabase, input: {
     if (existing) return { event: eventRow(existing), inserted: false, staled: 0 };
     const matterId = resolveMatterId(db, input.matterId);
     const at = nowIso(input.now);
-    const needs = input.needsDecision === true;
+    const needs = input.needsDecision === true && (input.kind === "owner_amended" || !ownerStopped(db, matterId));
     const row = db.sqlite.query<{ id: number }, [number, string, string, string, number, string, string]>(
       `insert into matter_events (matter_id, kind, dedupe_key, payload_json, needs_decision, decision_outcome, created_at)
        values (?, ?, ?, ?, ?, ?, ?) returning id`
@@ -205,6 +216,7 @@ export function clearDraftStale(db: RunnerDatabase, entityType: string, entityId
 export function setMatterStatus(db: RunnerDatabase, id: number, status: MatterStatus, now?: Date): Matter {
   const matterId = resolveMatterId(db, id);
   const at = nowIso(now);
+  if (status !== "dropped" && ownerStopped(db, matterId)) throw new MatterError("owner stopped this matter");
   const closed = status === "done" || status === "dropped" ? at : "";
   db.sqlite.run("update matters set status = ?, closed_at = ?, updated_at = ? where id = ?", [status, closed, at, matterId]);
   return getMatter(db, matterId)!;

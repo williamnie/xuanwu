@@ -125,6 +125,7 @@ async function promptWithTimeout(
   text: string, timeoutMs: number, signal?: AbortSignal
 ): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  signal?.throwIfAborted();
   const onAbort = () => { void session.abort().catch(() => undefined); };
   signal?.addEventListener("abort", onAbort, { once: true });
   const timeout = new Promise<never>((_, reject) => {

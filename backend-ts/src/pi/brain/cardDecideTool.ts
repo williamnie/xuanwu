@@ -1,5 +1,5 @@
 /**
- * 允许主 Pi 在直接对话里按用户明确指令处理/关闭待定卡片（如用户说「这个我做了，不用管了」「先记成待办」）。
+ * 允许主 Pi 在直接对话里按用户明确指令处理/关闭待定卡片（如用户说「这张卡关掉」「先记成待办」）。
  * 复用 /api/app/cards/:id/decision 的 decideAppCard 逻辑与校验。
  * 只在用户本人在场的对话（runner_chat / *_runner_chat）里执行；分拣不注册，后台巡检等其他来源调用时直接拒绝，
  * 避免批准回复草稿等动作在没有用户表态时被代办。
@@ -61,7 +61,7 @@ export function createPiCardDecideTools(db: RunnerDatabase, context: CardDecideT
   return [{
     name: "card_decide",
     label: "Decide Card",
-    description: "当用户在对话中明确指示如何处理某张待定卡片（例如说「这个我做了，不用管了」「先记成待办」「接着在那个会话里做」「不用发了」「稍后提醒」）时，直接执行对应的卡片决定并关闭或更新该卡片。不要在用户没明确表态时擅自替用户拍板。",
+    description: "当用户在对话中明确指示如何处理某张待定卡片（例如说「这个我做了，不用管了」「先记成待办」「接着在那个会话里做」「不用发了」「稍后提醒」）时，直接执行对应的卡片决定并关闭或更新该卡片。主人叫停整件事用 matter_stop。不要在用户没明确表态时擅自替用户拍板。",
     parameters: cardDecideParams(),
     async execute(_toolCallID, rawInput) {
       const input = (rawInput ?? {}) as {

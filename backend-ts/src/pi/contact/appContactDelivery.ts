@@ -1,3 +1,4 @@
+import { getMatter, ownerStopped } from "../matters/matterStore.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiNotificationIntent, getPiNotificationIntent, type PiNotificationIntent } from "../../db/repositories/pi/notificationIntents.ts";
 
@@ -10,6 +11,12 @@ export const APP_CONTACT_MESSAGE_PREFIX = "contact:";
 
 export function appContactMessageID(idempotencyKey: string): string {
   return `${APP_CONTACT_MESSAGE_PREFIX}${idempotencyKey}`;
+}
+
+/** App 追问和交付共用同一个事项编号，聊天和推送都按它关联。 */
+export function appContactMatterId(messageId: string): number | undefined {
+  const id = /^contact:app:matter:(?:ask|delivered):(\d+):/.exec(messageId)?.[1];
+  return id ? Number(id) : undefined;
 }
 
 /** 已写过返回那条 intent，否则 null。 */
@@ -58,6 +65,9 @@ export function deliverAppContactMessage(db: RunnerDatabase, input: AppContactIn
 /** 推送候选用：这条 app_messages 是否是联系我写入的。 */
 export function isAppContactMessage(db: RunnerDatabase, messageID: string): boolean {
   if (!messageID.startsWith(APP_CONTACT_MESSAGE_PREFIX)) return false;
+  // 保留聊天记录，手机和桌面即使首次对账也不再补推旧追问。
+  const matterId = appContactMatterId(messageID);
+  if (matterId && getMatter(db, matterId) && ownerStopped(db, matterId)) return false;
   return Boolean(db.sqlite.query(
     "select 1 from pi_notification_intents where kind=? and json_extract(payload_json,'$.app_message_id')=? limit 1"
   ).get(APP_CONTACT_KIND, messageID));

@@ -6,6 +6,8 @@
  *   （大纲 M2「无项目的后台任务：主 Pi 带工具在后台做完，结果交付到对应 Matter，不要求他在对话里等着」）。
  * 原话只认这一轮用户对话的文字；别人的消息、记忆、模型推断都写不进意图。
  */
+import type { EventBus } from "../../events/bus.ts";
+import { stopMatter } from "./matterStop.ts";
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -15,7 +17,7 @@ import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
 import { addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, listMatters, resolveMatterId, setMatterStatus } from "./matterStore.ts";
 
 export type OwnerTurnContext = { source?: string; sourceTurn?: { id?: string; source?: string; userPrompt?: string } };
-export const OWNER_MATTER_TOOL_NAMES = ["matter_list", "matter_amend", "matter_take_on"] as const;
+export const OWNER_MATTER_TOOL_NAMES = ["matter_list", "matter_amend", "matter_stop", "matter_take_on"] as const;
 export const MATTER_TAKE_ON_EVENT = "take_on";
 export const MATTER_AMENDED_EVENT = "owner_amended";
 export const OWNER_MATTER_READ_TOOL_NAMES = ["matter_list"] as const;
@@ -53,13 +55,25 @@ export function attachOwnerDispatch(db: RunnerDatabase, context: OwnerTurnContex
   })();
 }
 
-export function createOwnerMatterTools(db: RunnerDatabase, context: OwnerTurnContext & { now?: () => Date } = {}): ToolDefinition[] {
+export function createOwnerMatterTools(db: RunnerDatabase, context: OwnerTurnContext & { bus?: EventBus; conversationID?: string; now?: () => Date } = {}): ToolDefinition[] {
   if (!isRunnerChatSource(context.source)) return [];
   const now = () => context.now?.() ?? new Date();
   return [
     tool("matter_list", "List the owner's matters that are not finished yet (id, status, title, the requester's words). Use it to find which matter the owner is talking about.",
       Type.Object({ query: Type.Optional(Type.String({ maxLength: 100 })) }, { additionalProperties: false }),
       (input: { query?: string }) => listOpen(db, cleanString(input.query))),
+    tool("matter_stop", "主人说不用查了、这事不用管了、交给别人了且不用再跟进时，停止整件事及其后续补充。用 matter_list 确认编号。仅拒绝单条授权用 card_decide。",
+      Type.Object({
+        matter_id: Type.Integer({ minimum: 1 }),
+        quote: Type.String({ minLength: 1, maxLength: QUOTE_LIMIT, description: "本轮主人明确叫停的原话" }),
+        action_id: Type.Optional(Type.String({ description: "如果当前聊天也为此事申请了授权，传该动作 ID（不含 action:）。事项自己的授权自动撤回。" }))
+      }, { additionalProperties: false }),
+      (input: { matter_id: number; quote: string; action_id?: string }) => {
+        const owner = ownerWords(context);
+        if (!owner || !input.quote.trim() || !owner.words.includes(input.quote)) throw new Error("quote the owner's stop request from this turn verbatim");
+        return stopMatter(db, { bus: context.bus, matterId: input.matter_id, turnId: owner.turnId, quote: input.quote, conversationId: context.conversationID,
+          actionId: input.action_id, now: now() });
+      }),
     tool("matter_amend",
       "The owner adds to or changes what they want for an existing matter. quote must be copied word for word from the owner's message in this turn. The main Pi then decides what to do (for example dispatch a follow-up).",
       Type.Object({

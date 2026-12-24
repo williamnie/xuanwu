@@ -125,7 +125,6 @@ export function registerPiMattersRoutes(router: Router, context: PiMattersRouteC
       if (!getMatter(context.database, resolvedId)) throw new HttpError(404, "matter not found");
       const now = new Date();
       const updated = context.database.sqlite.transaction(() => {
-        const next = setMatterStatus(context.database, resolvedId, status, now);
         appendMatterEvent(context.database, {
           matterId: resolvedId,
           kind: "owner_status",
@@ -134,6 +133,8 @@ export function registerPiMattersRoutes(router: Router, context: PiMattersRouteC
           dedupeKey: `matter:${resolvedId}:owner_status:${status}:${crypto.randomUUID()}`,
           now
         });
+        // 在同一事务内先记下主人重新打开的决定，再解除对后台状态变更的限制。
+        const next = setMatterStatus(context.database, resolvedId, status, now);
         if (status === "done" || status === "dropped") {
           const pending = context.database.sqlite.query<{ id: number }, [number]>(
             "select id from matter_events where matter_id = ? and needs_decision = 1 and decision_outcome = 'pending'"

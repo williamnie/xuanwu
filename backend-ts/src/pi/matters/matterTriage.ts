@@ -8,15 +8,18 @@ import { isWaitedSender, recordWaitedReply } from "./matterWaiting.ts";
  * 主 Pi 判断办没办完时对照全部原话，不只看第一句。引用了某件事里那条消息的回复，模型没认出来也按引用挂上去。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { addMatterIntent, appendMatterEvent, linkEntity, matterForEntity, resolveMatterId } from "./matterStore.ts";
+import { addMatterIntent, appendMatterEvent, linkEntity, matterForEntity, OWNER_STOPPED_SQL, ownerStopped, resolveMatterId } from "./matterStore.ts";
 
 export type MatterContextRef = { ref: string; matter_id: number };
 type CandidateRow = { id: number; title: string; status: string; updated_at: string; quote: string | null; cross_chat: string; wait_label: string; issue_id: number | null; issue_status: string | null };
 
 const CANDIDATE_LIMIT = 5;
 const STATUS_TEXT: Record<string, string> = {
-  open: "刚记下", in_progress: "在做", waiting_user: "等用户", waiting_others: "等对方"
+  open: "刚记下", in_progress: "在做", waiting_user: "等用户", waiting_others: "等对方", dropped: "用户已叫停，补充只归档"
 };
+
+// 叫停的事项仍要参与关联，避免同事下一句又被当作一件新事。
+const FOLLOWUP_TARGET = `(m.status not in ('done','dropped') or (${OWNER_STOPPED_SQL}))`;
 
 /** 当前会话优先，同一平台同一发送方近 24 小时内的其他事项补足余量。 */
 export function matterCandidates(db: RunnerDatabase, chatId: number, neutralize: (text: string) => string,
@@ -56,7 +59,7 @@ export function matterCandidates(db: RunnerDatabase, chatId: number, neutralize:
         where li.matter_id = m.id and li.entity_type = 'issue' and i.status in ('triage', 'todo', 'in_progress')
         order by case i.status when 'todo' then 0 when 'triage' then 1 else 2 end, i.updated_at desc, i.id desc limit 1) as issue_status
     from ranked x join matters m on m.id = x.matter_id
-    where x.rank = 1 and m.status not in ('done', 'dropped') and m.merged_into = 0
+    where x.rank = 1 and ${FOLLOWUP_TARGET} and m.merged_into = 0
     order by (x.inbox_chat_id = 0) desc, (x.inbox_chat_id = ?) desc, m.updated_at desc, m.id desc limit ${CANDIDATE_LIMIT}
   `).all(chatId, ...(senderKeys.length ? [options.source ?? "", ...senderKeys, since] : []), ...waitingKeys, chatId, chatId, chatId);
   const refs = rows.map((row, index) => ({ ref: `m${index + 1}`, matter_id: row.id }));
@@ -92,6 +95,10 @@ export function attachTriageMessages(db: RunnerDatabase, input: {
     if (existing !== null && existing !== target) continue;
     const message = input.segment.find((item) => item.event_id === eventId);
     if (existing === null) linkEntity(db, { matterId: target, entityType: "external_event", entityId: eventId, role: "context", now: input.now });
+    if (ownerStopped(db, target)) {
+      attached.push(eventId);
+      continue;
+    }
     const text = message?.text.trim() ?? "";
     const waited = !wokeWaitingMatter && isWaitedSender(db, target, eventId);
     appendMatterEvent(db, {
@@ -149,7 +156,7 @@ export function quotedOpenMatter(db: RunnerDatabase, chatId: number, content: st
     select e.id, e.content, l.matter_id from external_events e
     join matter_links l on l.entity_type = 'external_event' and l.entity_id = cast(e.id as text)
     join matters m on m.id = l.matter_id
-    where e.inbox_chat_id = ? and m.status not in ('done', 'dropped') and m.merged_into = 0
+    where e.inbox_chat_id = ? and ${FOLLOWUP_TARGET} and m.merged_into = 0
     order by e.id desc limit 200
   `).all(chatId);
   const hit = rows.find((row) => ownWords(row.content).replace(/\s+/g, " ").startsWith(probe));
