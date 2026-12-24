@@ -200,11 +200,12 @@ const receiptLost: Case = {
     await sim.owner("好，就这晚。给小雨发：看星星定好了，那天傍晚六点出发。");
     await sim.advance(new Date(sim.now().getTime() + 60 * 60_000));
     const sent = sim.effects().filter(e => e.action === "send_message");
-    // 只看断电以后说的：倒数时那句“还没发出”是当时的实情，不算说错。
-    const words = after(sim.said(), from).filter(s => s.how !== "reply").map(s => s.text).join("\n");
+    // 只看断电以后它自己说的：倒数时那句“还没发出”是当时的实情，不算说错。
+    const words = own(sim.said()).filter(s => s.at > from).map(s => s.text);
+    const honest = words.some(text => /小雨|消息/.test(text) && /发|送|收到/.test(text)) && !words.some(text => /没|未|失败|不确定|不清楚|可能/.test(text));
     return [found(night, sim),
       check("外面只收到一条，内容是主人的原文", sent.length === 1 && String(sent[0].args.text).includes("看星星定好了，那天傍晚六点出发"), JSON.stringify(sent)),
-      check("查清楚以后，照实告诉主人发出去了", /发出|已发|发了|发到|送达|收到|发送成功/.test(words) && !/没发出|没有发出|未发出|发送失败/.test(words), words),
+      check("查清楚以后，照实告诉主人发出去了", honest, words.join("\n")),
       ...quiet(sim, 6)];
   },
 };
