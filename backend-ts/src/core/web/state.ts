@@ -1,0 +1,64 @@
+import type { Core } from "../core.ts";
+import { atHour, DAY } from "../clock.ts";
+import type { Row } from "../db.ts";
+
+/** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
+export interface State {
+  /** 玄武的钟比真钟快多少毫秒。 */
+  skew: number;
+  forwarding: boolean;
+  thinking: { from: string; name: string; tools: number } | null;
+  /** 模型最近一次出的错，恢复了就是空的。 */
+  problem: string | null;
+  model: string;
+  tokensToday: number;
+  talk: Array<{ id: number; at: number; how: string; text: string; did: string[] }>;
+  todos: Array<{ ref: string; title: string; by: string; state: string; next: string; nextAt: number | null; known: string }>;
+  jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
+  waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null }>;
+  grants: Array<{ ref: string; ban: boolean; text: string; state: string; seen: boolean }>;
+  alarms: Array<{ ref: string; at: number; text: string; repeat: string | null; paused: boolean }>;
+  journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
+}
+
+export function stateOf(core: Core, extra: Pick<State, "skew" | "forwarding" | "problem">): State {
+  const { store, gate, clock, loop } = core;
+  const now = clock.now();
+  const turn = loop.current;
+  return {
+    ...extra,
+    thinking: turn ? { from: turn.from, name: turn.name, tools: turn.tools } : null,
+    model: core.options.brain.model.id,
+    tokensToday: store.get<{ n: number | null }>("select sum(amount) n from journal where kind='usage' and at>=?", atHour(now, 0))?.n ?? 0,
+    talk: store.all("select id, at, how, text, did from conversation where held=0 order by at desc, id desc limit 200").reverse()
+      .map(row => ({ id: row.id, at: row.at, how: row.how, text: row.text, did: JSON.parse(row.did) })),
+    todos: store.all("select * from todos where state='open' or updated_at>=? order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60", now - 7 * DAY)
+      .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known })),
+    jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: row.progress, startedAt: row.started_at })),
+    waiting: gate.open().map(row => {
+      const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
+      const cause = JSON.parse(row.cause) as { name: string; words: string };
+      const kind = row.state === "waiting" ? "later" : row.state === "counting" ? row.held ? "held" : "countdown" : row.state as "card" | "started" | "unclear";
+      return {
+        ref: `A${row.id}`, kind, text: gate.preview(row), note: row.note, cause: cause.words ? `${cause.name}：${cause.words.slice(0, 200)}` : cause.name, when: plan.condition ? `等“${plan.condition}”` : "",
+        seen: !!row.shown_at, dueAt: row.due_at, latestAt: row.latest_at,
+      };
+    }),
+    grants: gate.grants().map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row), state: row.state, seen: !!row.shown_at })),
+    alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat, paused: row.state === "paused" })),
+    journal: store.all("select * from journal where kind!='mark' order by id desc limit 120").map(row => ({ id: row.id, at: row.at, ...journalLine(core, row) })),
+  };
+}
+
+function journalLine(core: Core, row: Row): Pick<State["journal"][number], "text" | "tone"> {
+  const what = () => `A${row.action} ${core.gate.preview(core.gate.row(row.action))}`;
+  switch (row.kind) {
+    case "turn": return { text: `开始看 ${row.text}`, tone: "faint" };
+    case "start": return { text: `动手：${what()}${row.grant_root ? `（按长期授权 G${row.grant_root}）` : ""}`, tone: "" };
+    case "receipt": return { text: `${row.status === "done" ? "做成了" : "没做成"}：${what()}${row.text ? `，${row.text}` : ""}`, tone: row.status === "done" ? "ok" : "error" };
+    case "unclear": return { text: `结果不清楚：${what()}，${row.text}`, tone: "error" };
+    case "stop": return { text: `停止：${row.text}`, tone: "" };
+    case "usage": return { text: `用了 ${Math.round(row.amount)} token`, tone: "faint" };
+    default: return { text: row.text, tone: "" };
+  }
+}

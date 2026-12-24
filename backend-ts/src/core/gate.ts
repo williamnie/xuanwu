@@ -151,7 +151,7 @@ export class Gate {
     if (turn.from !== "other" && turn.from !== "ai" && turn.from !== "self") return undefined;
     return this.d.store.all<Pending>("select * from grants where kind='standing' and state='on' and action=? order by id desc", action.name).find(row => {
       const spec = JSON.parse(row.spec) as GrantSpec;
-      return spec.who.includes(turn.name) && this.fitsAll(spec.args, args) && !this.overQuota(row, amountOf(action, args));
+      return spec.who.includes(turn.name) && (turn.name !== "闹钟" || turn.from === "self") && this.fitsAll(spec.args, args) && !this.overQuota(row, amountOf(action, args));
     });
   }
 
@@ -268,9 +268,12 @@ export class Gate {
       return;
     }
     if (!action) return;
-    if (!row.shown_at && this.d.show(row)) {
-      // 从摆出来那一刻开始数。先定好的早就摆着了，按长期授权做的不用数。
-      this.set(row.id, { shown_at: now, ...(row.state === "counting" && row.kind === "once" ? { due_at: now + (row.root ? 0 : wait(action)) } : {}) });
+    if (!row.shown_at) {
+      // 从摆出来那一刻开始数，没人看见就不数。按长期授权做的、不用倒数的，没人看着也照做。
+      const seen = this.d.show(row);
+      const delay = row.root ? 0 : wait(action);
+      const starts = row.state === "counting" && row.kind === "once" && (seen || (!delay && row.due_at === null));
+      if (seen || starts) this.set(row.id, { ...(seen ? { shown_at: now } : {}), ...(starts ? { due_at: now + delay } : {}) });
       row = this.row(row.id);
     }
     if (row.state === "waiting" && row.shown_at && row.due_at !== null && now >= row.due_at) {
@@ -330,9 +333,8 @@ export class Gate {
   /** 开机时：有开始、没有结果的，都标成不清楚。 */
   recover(): void {
     for (const row of this.d.store.all<Pending>("select * from grants where state='started'")) this.lost(row.id, "中途断电重启");
-    // 倒计时期间断过电，主人眼前那个倒数已经没了，重新摆出来再数；最晚开始时间不往后推。
+    // 倒计时期间断过电，主人眼前那个倒数已经没了，重新摆出来再数；最晚开始时间不往后推。先定好的早就摆出来过，到点照做。
     this.d.store.run("update grants set shown_at=null, due_at=null where kind='once' and state='counting'");
-    this.d.store.run("update grants set shown_at=null where kind='later' and state in ('counting','waiting')");
   }
 
   async check(id: number, turn: Turn): Promise<string> {
@@ -424,6 +426,8 @@ export class Gate {
   open(): Pending[] { return this.d.store.all<Pending>("select * from grants where kind in ('once','later') and state in ('counting','card','started','unclear','waiting') order by id"); }
   private causeOf(row: Pending): Cause { return JSON.parse(row.cause) as Cause; }
   private about(action: Action, args: Record<string, unknown>): string { return action.about?.(args) ?? printOf(action.name, args); }
+  /** 一天内取消掉的。主人按的按钮不经过模型，靠这个让它知道。 */
+  cancelled(): Pending[] { return this.d.store.all<Pending>("select * from grants where kind in ('once','later') and state='void' and note!='换成新的了' and updated_at>=? order by updated_at desc limit 5", this.d.clock.now() - DAY); }
   row(id: number): Pending { return this.d.store.get<Pending>("select * from grants where id=?", id)!; }
 
   /** 主人又开口了，或者按了停止，这一回合就作废，再交上来的不收。 */

@@ -1,4 +1,4 @@
-import { atHour, DAY, dayKey, hm, stamp } from "./clock.ts";
+import { atHour, DAY, hm, stamp } from "./clock.ts";
 import type { Row } from "./db.ts";
 import type { Mail } from "./inbox.ts";
 import type { Core } from "./core.ts";
@@ -60,6 +60,7 @@ export function viewText(core: Core, turn: Turn): string {
 
   const did = journal.actions(today).filter(row => row.outcome === "done" || row.outcome === "failed");
   lines.push(...list("今天做过", did.reverse().map(row => `${hm(row.started)} A${row.id} ${gate.preview(row as never)}，${row.outcome === "done" ? "成功" : `没成（${row.receipt ?? ""}）`}`)));
+  lines.push(...list("刚取消、没有做的", gate.cancelled().map(row => gate.describe(row))));
   const stopped = store.all("select * from todos where state='stopped' and updated_at>=? order by updated_at desc", now - 7 * DAY);
   lines.push(...list("最近停掉的", stopped.map(row => `T${row.id} ${row.title}，${stamp(row.updated_at)} 停的`)));
   const closed = store.all("select * from todos where state='done' and updated_at>=? order by updated_at desc limit 5", now - 2 * DAY);
@@ -75,5 +76,3 @@ export function recap(core: Core, limit = 24): string {
   const who: Record<string, string> = { owner: "主人", reply: "你", proactive: "你（主动说的）", reminder: "提醒", system: "程序" };
   return ["【之前的对话】程序从记录里摘的，更早的可以用 look_history 翻", ...rows.map(row => `${stamp(row.at)} ${who[row.how]}：${clip(row.text.replace(/\n/g, " "), 400)}`)].join("\n");
 }
-
-export const sameDay = (a: number, b: number) => dayKey(a) === dayKey(b);

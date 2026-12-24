@@ -1,0 +1,236 @@
+/// <reference lib="dom" />
+/// <reference lib="dom.iterable" />
+import { button, clockText, dayText, icon, type Kid, note, prose, tag } from "./dom.ts";
+import type { State } from "./state.ts";
+
+/** 页面不记事：来一份快照就照着摆一遍，按钮都是发一个请求。 */
+let state: State | undefined;
+let linked = false;
+let sending = false;
+let tab: "todo" | "grant" | "journal" | "world" = "todo";
+const reported = new Set<string>();
+const painted = new Map<string, string>();
+
+async function post(path: string, body: unknown): Promise<boolean> {
+  try {
+    const response = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const answer = await response.json().catch(() => ({})) as { error?: string };
+    say(response.ok ? "" : answer.error ?? "没办成");
+    return response.ok;
+  } catch { say("连不上玄武，看看它还在不在跑"); return false; }
+}
+const say = (text: string) => { problem.textContent = text; problem.hidden = !text; };
+
+// —— 固定的骨架，输入框都在这里，重画时不会动到它们 ——
+const clock = tag("time", "lab-clock");
+const status = tag("span", "ds-status-pill");
+const speed = tag("div", "lab-speed");
+const talk = tag("section", "lab-talk", { "aria-label": "对话", "aria-live": "polite" });
+const desk = tag("section", "lab-desk", { "aria-label": "等着你的" });
+const problem = tag("p", "lab-problem", { role: "alert" });
+problem.hidden = true;
+const input = tag("textarea", "", { placeholder: "跟玄武说点什么", "aria-label": "跟玄武说点什么", rows: "2" });
+const send = tag("button", "ds-send", { type: "submit", "aria-label": "发送" }, icon("send", 14));
+const composer = tag("form", "ds-composer lab-composer", {}, input, tag("div", "ds-composer-foot", {}, note("Enter 发送，Shift+Enter 换行"), tag("span", "spacer"), send));
+const tabs = tag("nav", "ds-tabs", { "aria-label": "看哪些" });
+const side = tag("div", "lab-side-body");
+const world = worldForms();
+
+const theme = tag("button", "ds-icon-btn", { type: "button", "aria-label": "切换深浅色" });
+function paintTheme(value: string): void {
+  document.documentElement.dataset.theme = value;
+  theme.replaceChildren(icon(value === "dark" ? "sun" : "moon", 15));
+}
+paintTheme(localStorage.getItem("lab-theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+theme.onclick = () => { const value = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; localStorage.setItem("lab-theme", value); paintTheme(value); };
+
+document.getElementById("app")!.className = "lab";
+document.getElementById("app")!.append(
+  tag("header", "lab-top", {},
+    tag("div", "lab-brand", {}, tag("strong", "", {}, "玄武"), note("对外动作全是假的")),
+    clock, status, tag("span", "spacer"), speed,
+    button("全停", () => post("stop", { ref: "all" }), { icon: "circle-stop", danger: true, title: "停下所有在办的事，不经过模型" }), theme),
+  tag("main", "lab-main bg-grid-tech", {}, talk, tag("div", "lab-bottom", {}, desk, problem, composer)),
+  tag("aside", "lab-side", {}, tabs, side));
+
+composer.onsubmit = async event => {
+  event.preventDefault();
+  const text = input.value.trim();
+  if (!text || sending) return;
+  sending = true;
+  const ok = await post("say", { text, key: crypto.randomUUID() });
+  sending = false;
+  if (ok) { if (input.value.trim() === text) input.value = ""; follow = true; }
+};
+input.onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); } };
+let follow = true;
+talk.onscroll = () => { follow = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 80; };
+
+/** 内容没变就不重画，免得点到一半按钮没了。 */
+function paint(where: HTMLElement, key: string, data: unknown, draw: () => Kid[]): boolean {
+  const text = JSON.stringify(data);
+  if (painted.get(key) === text) return false;
+  painted.set(key, text);
+  where.replaceChildren(...draw().filter((kid): kid is Node | string => !!kid));
+  return true;
+}
+
+function render(): void {
+  const s = state;
+  if (!s) return;
+  const tone = !linked || s.problem ? "error" : s.thinking || s.forwarding ? "running" : "idle";
+  const word = !linked ? "断开了" : s.problem ? "模型出错" : s.thinking ? `在想${s.thinking.from === "owner" ? "" : `：${s.thinking.name}`}` : s.forwarding ? "在拨钟" : "闲着";
+  paint(status, "status", [tone, word], () => { status.dataset.tone = tone; return [word]; });
+  paint(speed, "speed", s.forwarding, () => ([["10 分钟", { minutes: 10 }], ["1 小时", { minutes: 60 }], ["1 天", { minutes: 1440 }], ["下一件事", { to: "next" }]] as const)
+    .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
+  if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
+  if (paint(desk, "desk", [s.waiting, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
+  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).map(([id, text]) => {
+    const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
+    one.onclick = () => { tab = id; render(); };
+    return one;
+  }));
+  if (tab === "world") paint(side, "side", "world", () => [world.root]);
+  else if (tab === "todo") paint(side, "side", [tab, s.todos, s.jobs, s.alarms], () => todoTab(s));
+  else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
+  else paint(side, "side", [tab, s.journal, s.tokensToday], () => journalTab(s));
+  world.jobs(s.jobs);
+  tickClock();
+  reportSeen(s);
+}
+
+const now = () => Date.now() + (state?.skew ?? 0);
+function tickClock(): void {
+  if (!state) return;
+  clock.textContent = `${dayText(now())} ${clockText(now(), true)}`;
+  for (const at of desk.querySelectorAll<HTMLElement>("[data-due]")) {
+    const left = Math.max(0, Math.ceil((Number(at.dataset.due) - now()) / 1000));
+    at.textContent = left ? `${left} 秒后开始` : "马上开始";
+  }
+}
+
+/** 真画到屏幕上、页面也开在眼前，才告诉玄武“看见了”，倒计时从这时起数。 */
+function reportSeen(s: State): void {
+  if (document.visibilityState !== "visible") return;
+  const fresh = [...s.waiting, ...s.grants.filter(row => row.state === "card")].filter(item => !item.seen).map(item => item.ref);
+  for (const ref of [...reported]) if (!fresh.includes(ref)) reported.delete(ref);
+  const refs = fresh.filter(ref => !reported.has(ref));
+  if (!refs.length) return;
+  for (const ref of refs) reported.add(ref);
+  requestAnimationFrame(() => requestAnimationFrame(async () => { if (!await post("shown", { refs })) for (const ref of refs) reported.delete(ref); }));
+}
+
+function talkLines(s: State): Kid[] {
+  const lines: Kid[] = [];
+  let day = "";
+  for (const line of s.talk) {
+    if (dayText(line.at) !== day) lines.push(tag("div", "lab-day ds-mono-label", {}, day = dayText(line.at)));
+    const time = tag("time", "ds-mono-label", {}, clockText(line.at));
+    if (line.how === "owner") lines.push(tag("article", "lab-mine", {}, tag("div", "ds-bubble ds-bubble--user", {}, time, prose(line.text))));
+    else if (line.how === "system") lines.push(tag("article", "lab-system", {}, time, prose(line.text)));
+    else lines.push(tag("article", "lab-line", {},
+      tag("div", "ds-msg-head", {}, tag("span", "ds-role", {}, { reply: "玄武", proactive: "玄武主动说", reminder: "提醒" }[line.how] ?? line.how), time),
+      prose(line.text), line.how === "reminder" || (!line.did.length && line.how !== "reply") ? null : didList(line.did)));
+  }
+  if (!s.talk.length) lines.push(tag("div", "lab-empty", {}, icon("message-square", 34), tag("p", "", {}, "说一件要跟几天的事，再把钟拨快，看它自己回来")));
+  if (s.thinking?.from === "owner") lines.push(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"), note(s.thinking.tools ? `正在想，已用 ${s.thinking.tools} 个工具` : "正在想")));
+  if (s.problem) lines.push(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(`模型出错：${s.problem}\n你的话收着了，恢复了接着办。`)));
+  return lines;
+}
+
+/** 这一回合真做了什么，由程序列，不听它自己说。 */
+function didList(did: string[]): HTMLElement {
+  if (!did.length) return note("这一回合没有动手做什么");
+  return tag("details", "lab-did", {}, tag("summary", "", {}, `这一回合做了 ${did.length} 件`), tag("ul", "", {}, ...did.map(text => tag("li", "", {}, text))));
+}
+
+function card(ref: string, tone: string, kind: string, title: string, details: Kid[], actions: HTMLElement[]): HTMLElement {
+  return tag("article", "ds-request-card", { "data-tone": tone, "data-ref": ref },
+    tag("span", "dot"), tag("div", "", {}, tag("div", "kind", {}, `${kind} · ${ref}`), tag("div", "title", {}, title), ...details), tag("div", "actions", {}, ...actions));
+}
+const detail = (text: string) => text ? tag("div", "detail", {}, text) : null;
+
+function deskCards(s: State): Kid[] {
+  const cards = s.waiting.map(item => {
+    const stop = (text = "取消") => button(text, () => post("cancel", { ref: item.ref }), { icon: "x", danger: true, small: true });
+    const why = [detail(item.cause), detail(item.note)];
+    if (item.kind === "countdown") {
+      const left = tag("strong", "lab-left", item.dueAt === null ? {} : { "data-due": String(item.dueAt) }, "准备开始");
+      return card(item.ref, "warn", "倒计时", item.text, [left, ...why], [stop()]);
+    }
+    if (item.kind === "card") return card(item.ref, "warn", "等你点", item.text, why, [
+      button("同意", () => post("card", { ref: item.ref, ok: true }), { icon: "check", small: true }), button("不做", () => post("card", { ref: item.ref, ok: false }), { icon: "x", small: true })]);
+    if (item.kind === "held") return card(item.ref, "idle", "按住了", item.text, [detail("你说了话，它读完再决定。还没有做"), ...why], [stop()]);
+    if (item.kind === "later") return card(item.ref, "idle", "先定好的", item.text, [detail(item.when || (item.dueAt ? `${dayText(item.dueAt)} ${clockText(item.dueAt)} 自动做` : "")), ...why], [stop()]);
+    if (item.kind === "started") return card(item.ref, "warn", "在做", item.text, why, []);
+    return card(item.ref, "error", "结果不清楚", item.text, [detail("动手了，没拿到回执。它会去查，查不清会问你"), ...why], []);
+  });
+  return [...cards, ...s.grants.filter(row => row.state === "card").map(row => card(row.ref, "warn", "长期授权，点了才生效", row.text, [], [
+    button("同意", () => post("card", { ref: row.ref, ok: true }), { icon: "check", small: true }), button("不要", () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })]))];
+}
+
+const section = (title: string, rows: HTMLElement[], empty: string) => tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, title), ...(rows.length ? rows : [note(empty)]));
+const row = (title: string, details: Kid[], actions: HTMLElement[] = [], faint = false) =>
+  tag("div", faint ? "lab-row lab-row--faint" : "lab-row", {}, tag("div", "lab-row-main", {}, tag("div", "lab-row-title", {}, title), ...details), ...actions);
+const stopOf = (ref: string) => button("停", () => post("stop", { ref }), { icon: "circle-stop", small: true, title: `停掉 ${ref} 和它下面的事，不经过模型` });
+
+function todoTab(s: State): Kid[] {
+  const open = s.todos.filter(todo => todo.state === "open");
+  return [
+    section(`在办 ${open.length}`, open.map(todo => row(`${todo.ref} ${todo.title}`, [
+      note(`${todo.by === "主人" ? "你交代的" : `${todo.by}提的`}${todo.nextAt ? `，${dayText(todo.nextAt)} ${clockText(todo.nextAt)} 再看` : ""}`), todo.next ? note(`下一步：${todo.next}`) : null, todo.known ? note(`知道的：${todo.known}`) : null,
+    ], [stopOf(todo.ref)])), "没有在办的事"),
+    section("派出去的活", s.jobs.map(job => row(`${job.ref} ${job.task}`, [note(`${dayText(job.startedAt)} ${clockText(job.startedAt)} 开始${job.progress ? `，${job.progress}` : ""}。活是假的，结果到“模拟外面”里填`)], [stopOf(job.ref)])), "没有在跑的活"),
+    section("闹钟和提醒", s.alarms.map(alarm => row(`${dayText(alarm.at)} ${clockText(alarm.at)}`, [note(`${alarm.text}${alarm.repeat ? `（${{ daily: "每天", weekly: "每周", monthly: "每月" }[alarm.repeat] ?? alarm.repeat}）` : ""}${alarm.paused ? "（暂停了）" : ""}`)], [button("取消", () => post("stop", { ref: alarm.ref }), { icon: "x", small: true })], alarm.paused)), "没有定好的闹钟"),
+    section("办完的和停掉的", s.todos.filter(todo => todo.state !== "open").map(todo => row(`${todo.ref} ${todo.title}`, [note(todo.state === "done" ? "办完了" : "停了，要接着办就跟它说")], [], true)), "还没有"),
+  ];
+}
+
+function grantTab(s: State): Kid[] {
+  const change = (ref: string, text: string, to: string, name: string) => button(text, () => post("grant", { ref, state: to }), { icon: name, small: true, danger: to === "off" });
+  return [
+    section("长期授权", s.grants.filter(g => !g.ban && g.state !== "card").map(g => row(g.text, [], [g.state === "on" ? change(g.ref, "暂停", "paused", "pause") : change(g.ref, "恢复", "on", "play"), change(g.ref, "关掉", "off", "x")])), "没有。跟它说“以后这种直接做”，它会起草一张，你点了才生效"),
+    section("禁止的", s.grants.filter(g => g.ban).map(g => row(g.text, [], [change(g.ref, "解除", "off", "x")])), "没有"),
+  ];
+}
+
+const journalTab = (s: State): Kid[] => [section(`流水，只增不改 · 今天 ${Math.round(s.tokensToday / 1000)}K TOKEN · ${s.model}`,
+  s.journal.map(line => tag("div", "lab-journal", { "data-tone": line.tone }, tag("time", "ds-mono-label", {}, clockText(line.at, true)), tag("span", "", {}, line.text))), "还没有")];
+
+/** 替外面的世界说话：别人发消息、日历变了、活做完了。 */
+function worldForms(): { root: HTMLElement; jobs(list: State["jobs"]): void } {
+  const field = (label: string, control: HTMLElement) => tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, label), control);
+  const text = (placeholder: string, value = "") => { const box = tag("input", "ds-input", { placeholder }); box.value = value; return box; };
+  const form = (title: string, fields: HTMLElement[], go: string, body: () => unknown, clear: HTMLInputElement | HTMLTextAreaElement) => {
+    const one = tag("form", "lab-section", {}, tag("h2", "ds-mono-label", {}, title), ...fields, tag("button", "ds-btn ds-btn--sm", { type: "submit" }, go));
+    one.onsubmit = async event => { event.preventDefault(); if (await post("world", body())) clear.value = ""; };
+    return one;
+  };
+  const name = text("谁", "张三");
+  const words = tag("textarea", "ds-textarea", { rows: "3", placeholder: "例如：1.2.3 上生产吧" });
+  const from = tag("input", "ds-input", { type: "datetime-local" });
+  const to = tag("input", "ds-input", { type: "datetime-local" });
+  const title = text("例如：临时出差");
+  const which = tag("select", "ds-input");
+  const good = tag("select", "ds-input", {}, tag("option", "", { value: "1" }, "做完了"), tag("option", "", { value: "" }, "没做成"));
+  const result = tag("textarea", "ds-textarea", { rows: "3", placeholder: "这个活带回来的结果" });
+  let known = "";
+  return {
+    root: tag("div", "", {},
+      form("有人发来消息", [field("谁", name), field("说什么", words)], "发给玄武", () => ({ kind: "message", name: name.value, text: words.value }), words),
+      form("活有结果了", [field("哪个活", which), field("怎样", good), field("结果", result)], "交回去", () => ({ kind: "job", ref: which.value, ok: !!good.value, text: result.value }), result),
+      form("日历多了一件事", [field("从", from), field("到", to), field("什么事", title)], "加上", () => ({ kind: "calendar", from: from.value, to: to.value, text: title.value }), title)),
+    jobs(list) {
+      const next = JSON.stringify(list.map(job => [job.ref, job.task]));
+      if (next === known) return;
+      known = next;
+      which.replaceChildren(...(list.length ? list.map(job => tag("option", "", { value: job.ref }, `${job.ref} ${job.task}`)) : [tag("option", "", { value: "" }, "现在没有在跑的活")]));
+    },
+  };
+}
+
+const source = new EventSource("/api/events");
+source.onmessage = event => { linked = true; state = JSON.parse(event.data as string) as State; render(); };
+source.onerror = () => { linked = false; render(); };
+document.addEventListener("visibilitychange", render);
+setInterval(tickClock, 250);

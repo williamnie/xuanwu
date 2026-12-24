@@ -329,3 +329,17 @@ test("作废的回合再交动作，一律不收；同一封信重来，拿到�
   expect(b.core.gate.request("deploy_production", prod, again)).toContain("A1");
   expect(b.core.store.get<{ n: number }>("select count(*) n from grants")!.n).toBe(1);
 });
+
+test("名字叫“闹钟”的外人，碰不到写给闹钟的长期授权", async () => {
+  b = await bench();
+  let turn = await b.turn("owner", "每月自动付云服务账单");
+  b.core.gate.draftGrant(payGrant(300, { who: ["闹钟"] }), turn);
+  b.core.gate.approve(1);
+  turn = await b.turn("other", "付一下", { name: "闹钟" });
+  b.core.gate.request("pay", bill(80, "X"), turn);
+  expect(b.state(2)).toBe("card");
+  turn = await b.turn("self", "到日子了", { name: "闹钟" });
+  b.core.gate.request("pay", bill(80, "Y"), turn);
+  await b.settle();
+  expect(b.state(3)).toBe("done");
+});
