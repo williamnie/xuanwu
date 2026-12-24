@@ -1,0 +1,44 @@
+import type { Clock } from "./clock.ts";
+import type { Row, Store } from "./db.ts";
+
+export type Outcome = "done" | "failed" | "unclear" | "running";
+export interface Receipt { ok: boolean; text: string }
+
+/** 流水：只增不改。动作的结果、额度用了多少，都从这里现算，不另外记数。 */
+export class Journal {
+  constructor(private readonly store: Store, private readonly clock: Clock) {}
+
+  add(kind: string, values: { turn?: number; action?: number; grantRoot?: number; amount?: number; status?: string; text?: string } = {}): number {
+    return this.store.insert("journal", {
+      at: this.clock.now(), kind, turn: values.turn, action: values.action, grant_root: values.grantRoot,
+      amount: values.amount, status: values.status, text: values.text ?? "",
+    });
+  }
+
+  /** 下一个回合的编号。 */
+  newTurn(cause: string): number {
+    const turn = (this.store.get<{ n: number | null }>("select max(turn) n from journal")?.n ?? 0) + 1;
+    this.add("turn", { turn, text: cause });
+    return turn;
+  }
+
+  /** 做成了的，不会被迟到的失败盖掉。 */
+  outcome(action: number): Outcome | undefined {
+    const rows = this.store.all<{ kind: string; status: string | null }>("select kind, status from journal where action=? and kind in ('start','receipt','unclear') order by id", action);
+    if (!rows.some(row => row.kind === "start")) return undefined;
+    if (rows.some(row => row.kind === "receipt" && row.status === "done")) return "done";
+    const last = rows.at(-1)!;
+    return last.kind === "receipt" ? "failed" : last.kind === "unclear" ? "unclear" : "running";
+  }
+
+  receipt(action: number, turn: number | undefined, receipt: Receipt): void {
+    this.add("receipt", { action, turn, status: receipt.ok ? "done" : "failed", text: receipt.text });
+  }
+
+  /** 每个开始过的动作，连同最新结果。 */
+  actions(since: number): Array<Row & { outcome: Outcome }> {
+    return this.store.all(`select j.at started, j.turn, g.*, (select text from journal r where r.action=g.id and r.kind='receipt' order by (status='done') desc, id desc limit 1) receipt
+      from journal j join grants g on g.id=j.action where j.kind='start' and j.at>=? order by j.id`, since)
+      .map(row => ({ ...row, outcome: this.outcome(row.id)! }));
+  }
+}

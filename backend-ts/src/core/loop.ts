@@ -1,0 +1,193 @@
+import { mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { type AgentSession, createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { MINUTE } from "./clock.ts";
+import type { Core } from "./core.ts";
+import type { Letter, Mail } from "./inbox.ts";
+import role from "./role.md" with { type: "text" };
+import { buildTools } from "./tools.ts";
+import type { Turn } from "./turn.ts";
+import { letterText, recap, viewText } from "./view.ts";
+
+const LETTER = "letter";
+/** 对话攒到这么多 token 就由 Pi 压缩一次。 */
+const COMPACT_AT = 80_000;
+export const TIDY = "tidy:";
+
+/** 一个循环：同一时刻只有一个回合，主人的话永远先办。 */
+export class Loop {
+  current?: Turn;
+  private session?: AgentSession;
+  private running?: Promise<void>;
+  private again = false;
+  private failures = 0;
+  /** 模型连不上时，到这个时间再试。 */
+  private retryAt = 0;
+  private toldOutage = false;
+
+  constructor(private readonly core: Core) {}
+
+  /** 有新东西了，或者钟走了：闲着就开工。 */
+  kick(): void {
+    if (this.core.dead) return;
+    if (this.running) { this.again = true; return; }
+    this.running = this.drain().catch(error => { if (!this.core.dead) console.error("[core] 循环出错", error); }).finally(() => {
+      this.running = undefined;
+      // 正要收工时来的信，不能漏。
+      if (this.again) { this.again = false; this.kick(); }
+    });
+  }
+  async idle(): Promise<void> { while (this.running) await this.running; }
+  get busy(): boolean { return !!this.running; }
+  nextAt(): number | undefined { return this.retryAt > this.core.clock.now() && this.core.inbox.unfinished() ? this.retryAt : undefined; }
+
+  /** 主人说话。正在想主人的上一句就插进去一起想，正在处理别的就打断它。 */
+  ownerSays(letter: Letter): void {
+    const { inbox, store, gate } = this.core;
+    const id = store.tx(() => {
+      const mail = inbox.put(letter);
+      if (mail !== undefined) {
+        this.core.record("owner", letter.body, letter.channel);
+        gate.ownerSpoke();
+      }
+      return mail;
+    });
+    if (id === undefined) return;
+    this.retryAt = 0;
+    const turn = this.current;
+    if (turn?.from === "owner" && !turn.void && turn.channel === letter.channel && this.session?.isStreaming) {
+      const mail = store.get<Mail>("select * from inbox where id=?", id)!;
+      inbox.take([id]);
+      turn.mails.push(mail);
+      void this.session.sendCustomMessage({ customType: LETTER, content: letterText(mail), display: true, details: { mails: [id] } }, { triggerTurn: true, deliverAs: "steer" });
+    } else if (turn && turn.from !== "owner") this.interrupt("主人说了新的话，这一回合作废，等会儿接着办");
+    this.kick();
+  }
+
+  /** 这一回合作废。它的信放回信箱。 */
+  interrupt(why: string): void {
+    if (!this.current) return;
+    this.current.void = why;
+    void this.session?.abort();
+  }
+
+  private async drain(): Promise<void> {
+    while (!this.core.dead) {
+      if (this.retryAt > this.core.clock.now()) return;
+      const mails = this.core.inbox.next();
+      if (!mails.length) return;
+      await this.turn(mails);
+      this.core.changed();
+    }
+  }
+
+  private async turn(mails: Mail[]): Promise<void> {
+    const { inbox, store, journal, clock, gate } = this.core;
+    const first = mails[0];
+    inbox.take(mails.map(mail => mail.id));
+    for (const mail of mails) mail.tries++;
+    const turn: Turn = {
+      id: journal.newTurn(`#${mails.map(mail => mail.id).join(" #")} ${first.name}`), from: first.who, name: first.name, channel: first.channel,
+      followsUp: !!first.follows_up, todo: first.todo ?? undefined, mails, startedAt: clock.now(), did: [], tools: 0,
+    };
+    this.current = turn;
+    this.core.changed();
+    let reply: string | undefined;
+    let problem: string | undefined;
+    try {
+      const session = await this.open();
+      const text = mails.map(mail => letterText(mail, this.doneBefore(mail))).join("\n\n");
+      if (!turn.void) await session.sendCustomMessage({ customType: LETTER, content: text, display: true, details: { mails: mails.map(mail => mail.id) } }, { triggerTurn: true });
+      const last = session.messages.filter(message => message.role === "assistant").at(-1);
+      if (last?.stopReason === "error") problem = last.errorMessage || "模型出错";
+      else if (last && last.stopReason !== "aborted") reply = last.content.filter(part => part.type === "text").map(part => part.text).join("").trim();
+    } catch (error) { problem = error instanceof Error ? error.message : String(error); }
+    if (this.core.dead) return;
+
+    const ids = turn.mails.map(mail => mail.id);
+    this.current = undefined;
+    if (turn.void || reply === undefined) {
+      inbox.putBack(ids);
+      if (!turn.void) this.modelFailed(turn, problem ?? "模型没有回话");
+      return;
+    }
+    this.failures = 0;
+    this.toldOutage = false;
+    const read = new Set(store.all<{ id: number }>("select id from inbox where read_at is not null").map(row => row.id));
+    store.tx(() => {
+      inbox.done(ids.filter(id => read.has(id)));
+      inbox.putBack(ids.filter(id => !read.has(id))); // 插话插晚了，没来得及看到的，下一回合再办
+      if (turn.from === "owner") this.core.record("reply", reply || "（这次没有写回话，下面是这一回合做的事）", turn.channel, turn);
+    });
+    gate.tick();
+    if (mails.some(mail => mail.key?.startsWith(TIDY))) this.fresh();
+  }
+
+  private modelFailed(turn: Turn, why: string): void {
+    this.failures++;
+    this.retryAt = this.core.clock.now() + Math.min(30, 2 ** (this.failures - 1)) * MINUTE;
+    this.core.options.onModelError?.(why);
+    // 出错的那一段可能就是起因，换一段新的再试。
+    if (this.failures > 2) this.fresh();
+    if (this.toldOutage || turn.from !== "owner") return;
+    this.toldOutage = true;
+    this.core.record("system", "模型暂时连不上。你的话我收着了，恢复了接着办。提醒和停止按钮照常能用。", turn.channel);
+  }
+
+  private doneBefore(mail: Mail): string[] {
+    if (mail.tries < 2) return [];
+    return this.core.store.all<{ text: string }>(`select d.text from journal d join journal t on t.turn=d.turn and t.kind='turn'
+      where d.kind='did' and (t.text like ? or t.text like ?) order by d.id`, `#${mail.id} %`, `% #${mail.id} %`).map(row => row.text);
+  }
+
+  /** 换新的一段会话。前情从库里拼，会话文件随时可以丢。 */
+  fresh(): void {
+    this.session?.dispose();
+    this.session = undefined;
+    rmSync(this.sessionDir, { recursive: true, force: true });
+  }
+  private get sessionDir(): string { return join(this.core.options.dir, "sessions"); }
+
+  private async open(): Promise<AgentSession> {
+    if (this.session) return this.session;
+    const { brain, dir } = this.core.options;
+    mkdirSync(this.sessionDir, { recursive: true });
+    const manager = SessionManager.continueRecent(dir, this.sessionDir);
+    if (!manager.getEntryCount()) {
+      // 主人刚说的那句还没办，会作为来信单独送到，这里不重复也没关系。
+      const before = recap(this.core);
+      if (before) manager.appendCustomMessageEntry("recap", before, false);
+    }
+    const settingsManager = SettingsManager.inMemory({
+      compaction: { enabled: true, reserveTokens: Math.max(16_384, brain.model.contextWindow - COMPACT_AT), keepRecentTokens: 12_000 },
+      retry: { enabled: !this.core.options.simulated, maxRetries: 2 },
+      cacheWarming: "off",
+    });
+    const memory = this.core.store.all<{ kind: string; text: string }>("select kind, text from memory where kind='owner' order by id");
+    const resourceLoader = new DefaultResourceLoader({
+      cwd: dir, agentDir: join(dir, "pi"), settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+      systemPrompt: [role.trim(), `主人的习惯（他自己定的，随时会改）：\n\n${this.core.habits().trim()}`,
+        ...(memory.length ? [`关于主人：\n\n${memory.map(row => `- ${row.text}`).join("\n")}`] : [])].join("\n\n"),
+      extensionFactories: [pi => {
+        // 每次请求模型前，把最新一份眼前情况放在最后；旧的不留。
+        pi.on("context", event => {
+          const turn = this.current;
+          if (!turn || this.core.dead) return undefined;
+          const seen = event.messages.flatMap(message => message.role === "custom" && message.customType === LETTER ? (message.details as { mails: number[] }).mails : []);
+          this.core.inbox.read(turn.mails.map(mail => mail.id).filter(id => seen.includes(id)));
+          return { messages: [...event.messages, { role: "custom" as const, customType: "view", content: viewText(this.core, turn), display: false, timestamp: Date.now() }] };
+        });
+      }],
+    });
+    await resourceLoader.reload();
+    const tools = buildTools(this.core);
+    const { session } = await createAgentSession({
+      cwd: dir, agentDir: join(dir, "pi"), modelRuntime: brain.runtime, model: brain.model, thinkingLevel: brain.thinking,
+      customTools: tools, tools: tools.map(tool => tool.name), resourceLoader, settingsManager, sessionManager: manager,
+    });
+    this.session = session;
+    return session;
+  }
+
+  close(): void { this.session?.dispose(); this.session = undefined; }
+}

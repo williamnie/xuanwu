@@ -1,0 +1,30 @@
+import type { Mail, Who } from "./inbox.ts";
+
+/** 一个回合。只有一个起因：要么是主人，要么是一批别人的消息，要么是一个闹钟或一个结果。 */
+export interface Turn {
+  id: number;
+  from: Who;
+  name: string;
+  channel: string;
+  /** 主人交代过的事的后续步骤：活的结果、闹钟带回来的下一步。别人又来一句新要求不算。 */
+  followsUp: boolean;
+  todo?: number;
+  mails: Mail[];
+  startedAt: number;
+  /** 这一回合真正做了什么，列在回话下面。 */
+  did: string[];
+  tools: number;
+  /** 主人开口了，或者按了停止：这一回合再交上来的动作不收。 */
+  void?: string;
+}
+
+export const byOwner = (turn: Turn): boolean => turn.from === "owner" || turn.followsUp;
+
+/** 模型和主人看到的编号：T 待办、A 动作、R 闹钟、J 活、G 长期授权。 */
+export type RefKind = "T" | "A" | "R" | "J" | "G";
+export function parseRef(text: string): { kind: RefKind; id: number } | undefined {
+  const match = /^\s*([TARJG])\s*(\d+)\s*$/i.exec(text);
+  return match ? { kind: match[1].toUpperCase() as RefKind, id: Number(match[2]) } : undefined;
+}
+/** 说给 agent 听的失败原因。 */
+export class Refused extends Error {}

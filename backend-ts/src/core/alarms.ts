@@ -1,0 +1,43 @@
+import type { Clock } from "./clock.ts";
+import type { Row, Store } from "./db.ts";
+
+export interface Alarm extends Row {
+  id: number; at: number; why: string; say: string | null; repeat: Repeat | null; todo: number | null; from_todo: number; by_owner: number; state: string;
+}
+export type Repeat = "daily" | "weekly" | "monthly";
+
+/** 闹钟：到点叫醒它，或者把写好的文字原样送给主人（不经过模型）。 */
+export class Alarms {
+  constructor(private readonly store: Store, private readonly clock: Clock) {}
+
+  set(input: { at: number; why: string; say?: string; repeat?: Repeat; todo?: number; fromTodo?: boolean; byOwner: boolean }): number {
+    return this.store.insert("alarms", { at: input.at, why: input.why, say: input.say, repeat: input.repeat, todo: input.todo, from_todo: input.fromTodo ? 1 : 0, by_owner: input.byOwner ? 1 : 0 });
+  }
+
+  /** 待办改了安排，它原来的那个闹钟作废。 */
+  voidForTodo(todo: number, onlyNextStep = false): void {
+    this.store.run(`update alarms set state='void' where todo=? and state in ('set','paused')${onlyNextStep ? " and from_todo=1" : ""}`, todo);
+  }
+
+  due(): Alarm[] { return this.store.all<Alarm>("select * from alarms where state='set' and at<=? order by at, id", this.clock.now()); }
+  waiting(): Alarm[] { return this.store.all<Alarm>("select * from alarms where state in ('set','paused') order by at, id"); }
+  nextAt(): number | undefined { return this.store.get<{ at: number | null }>("select min(at) at from alarms where state='set'")?.at ?? undefined; }
+
+  /** 响过了。要重复的直接定到下一次；停机错过的那几次不补响。 */
+  fired(alarm: Alarm): void {
+    if (!alarm.repeat) { this.store.run("update alarms set state='fired' where id=?", alarm.id); return; }
+    const next = new Date(alarm.at);
+    const day = next.getDate();
+    let step = 0;
+    while (next.getTime() <= this.clock.now()) {
+      step++;
+      if (alarm.repeat === "monthly") {
+        next.setTime(alarm.at);
+        next.setDate(1);
+        next.setMonth(next.getMonth() + step);
+        next.setDate(Math.min(day, new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()));
+      } else next.setDate(next.getDate() + (alarm.repeat === "weekly" ? 7 : 1));
+    }
+    this.store.run("update alarms set at=? where id=?", next.getTime(), alarm.id);
+  }
+}

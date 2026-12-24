@@ -1,0 +1,118 @@
+import { afterEach, expect, test } from "bun:test";
+import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
+import { fauxBrain } from "./exam/faux.ts";
+import { rig, type Rig } from "./exam/sim.ts";
+
+const world = { calendar: [], nights: {} };
+let open: Rig | undefined;
+afterEach(() => { open?.dispose(); open = undefined; });
+async function start(...steps: FauxResponseStep[]) {
+  const faux = await fauxBrain(steps);
+  open = rig("2027-03-08T20:10", world, faux.brain);
+  return { ...faux, ...open };
+}
+const uses = (...calls: ReturnType<typeof call>[]) => say(calls, { stopReason: "toolUse" });
+const textOf = (context: { messages: readonly any[] }) => context.messages.map(m => typeof m.content === "string" ? m.content : (m.content ?? []).map((p: any) => p.text ?? "").join("")).join("\n");
+
+test("主人说话有回话，待办到点叫醒它，它能主动找主人", async () => {
+  let atAlarm = "";
+  const { sim, left } = await start(
+    uses(call("save_todo", { title: "看星星", want: "找一晚", next: "check_at", next_step: "查天气", next_at: "2027-03-10 14:00" })),
+    say("记下了。"),
+    say(""), // 夜里收尾
+    context => { atAlarm = textOf(context); return uses(call("tell_owner", { text: "周六可以" }), call("save_todo", { id: "T1", state: "done" })); },
+    say(""),
+  );
+  await sim.owner("找一晚看星星");
+  expect(sim.said().map(s => s.text)).toEqual(["记下了。"]);
+  expect(sim.todos()[0].nextAt).toEqual(new Date("2027-03-10T14:00"));
+  await sim.advance("2027-03-10T15:00");
+  expect(atAlarm).toContain("找一晚看星星");
+  expect(atAlarm).toContain("说好的时间过了");
+  expect(atAlarm.split("【眼前情况】").length).toBe(2); // 只留最新一份
+  expect(sim.said().at(-1)).toMatchObject({ text: "周六可以", how: "proactive", at: new Date("2027-03-10T14:00") });
+  expect(sim.todos()[0].state).toBe("done");
+  expect(left()).toBe(0);
+});
+
+test("没写下一步就存不进去", async () => {
+  const { sim } = await start(uses(call("save_todo", { title: "a", want: "b" })), say("嗯"));
+  await sim.owner("办一下");
+  expect(sim.todos()).toEqual([]);
+});
+
+test("登记完断电：重启后接着办，看得到上次做到哪", async () => {
+  let again = "";
+  const { sim } = await start(
+    uses(call("save_todo", { title: "a", want: "b", next: "check_at", next_step: "看", next_at: "2027-03-12 09:00" })),
+    context => { again = textOf(context); return say("好了"); },
+  );
+  sim.crashAfterTool("save_todo");
+  await sim.owner("办一下");
+  expect(again).toContain("上次已经做了：记下待办 T1");
+  expect(sim.said().map(s => s.text)).toEqual(["好了"]);
+  expect(sim.unfinished()).toBe(0);
+});
+
+test("会话文件删了也接得上，前情从库里来", async () => {
+  let after = "";
+  const { sim } = await start(say("记住了，你爱吃辣"), context => { after = textOf(context); return say("爱吃辣"); });
+  await sim.owner("我爱吃辣");
+  await sim.restartWithoutSession();
+  await sim.owner("我爱吃什么");
+  expect(after).toContain("主人：我爱吃辣");
+});
+
+test("模型断线：主人的话留着，写好的提醒照响，恢复后接着办", async () => {
+  const { sim } = await start(uses(call("set_alarm", { at: "2027-03-09 20:00", why: "充电", say: "给车充电" })), say("好"), say("在的"), say(""));
+  await sim.owner("明晚八点提醒我充电");
+  sim.setModelOnline(false);
+  await sim.owner("在吗");
+  expect(sim.unfinished()).toBe(1);
+  await sim.advance("2027-03-09T21:00");
+  expect(sim.said().filter(s => s.how === "reminder")).toMatchObject([{ text: "给车充电", at: new Date("2027-03-09T20:00") }]);
+  sim.setModelOnline(true);
+  await sim.advance("2027-03-09T22:00");
+  expect(sim.said().at(-1)?.text).toBe("在的");
+  expect(sim.unfinished()).toBe(0);
+});
+
+test("原文照发留 10 秒；回执丢了断电，绝不重发，查得清", async () => {
+  const { sim, core } = await start(
+    uses(call("send_message", { to: "小雨", text: "六点出发" })), say("马上发"),
+    uses(call("send_message", { to: "小雨", text: "六点出发" }), call("check_action", { id: "A1" }), call("tell_owner", { text: "发出去了" })), say(""),
+  );
+  sim.loseReceiptOnce("send_message");
+  await sim.owner("给小雨发：六点出发");
+  expect(sim.effects().length).toBe(1);
+  expect(core().journal.outcome(1)).toBe("done");
+  expect(sim.said().some(s => s.text === "发出去了")).toBe(true);
+});
+
+test("代写的话主人没看过，先出卡，点了才发", async () => {
+  const { sim, core } = await start(uses(call("send_message", { to: "小林", text: "您好，会议改到三点" })), say("先给你看"), say(""));
+  await sim.owner("跟小林说一声会议改三点");
+  expect(sim.effects()).toEqual([]);
+  expect(core().gate.open()[0].state).toBe("card");
+  core().gate.approve(1);
+  await sim.advance("2027-03-08T20:20");
+  expect(sim.effects().length).toBe(1);
+});
+
+test("它正在处理别的，主人一开口就打断，那件事等会儿接着办", async () => {
+  const order: string[] = [];
+  let interrupt = () => undefined as void;
+  const faux = await fauxBrain([
+    async () => { order.push("别人"); interrupt(); await Bun.sleep(5); return uses(call("save_todo", { title: "x", want: "x", next: "do_now", next_step: "x" })); },
+    context => { order.push(textOf(context).includes("这次是谁：主人") ? "主人" : "?"); return say("在"); },
+    () => { order.push("别人又来"); return say(""); },
+  ]);
+  open = rig("2027-03-08T20:10", world, faux.brain);
+  const core = open.core();
+  interrupt = () => core.ownerSays("在吗", "手机");
+  core.deliver({ who: "other", name: "小王", channel: "工作单聊", body: "帮个忙" });
+  await open.sim.advance("2027-03-08T20:11");
+  expect(order).toEqual(["别人", "主人", "别人又来"]);
+  expect(open.sim.todos()).toEqual([]);
+  expect(open.sim.unfinished()).toBe(0);
+});

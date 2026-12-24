@@ -1,0 +1,49 @@
+import type { Row, Store } from "./db.ts";
+import type { Clock } from "./clock.ts";
+
+export type Who = "owner" | "other" | "ai" | "self" | "result" | "feed";
+export interface Letter {
+  who: Who; name: string; channel: string; body: string;
+  saidAt?: number; note?: string; todo?: number; followsUp?: boolean; key?: string;
+}
+export interface Mail extends Row {
+  id: number; who: Who; name: string; channel: string; body: string; note: string | null;
+  said_at: number; received_at: number; todo: number | null; follows_up: number; tries: number; key: string | null;
+}
+
+/** 信箱：谁、从哪来、几点说的，都由程序标。办完才划掉，没办完的重启后接着办。 */
+export class Inbox {
+  constructor(private readonly store: Store, private readonly clock: Clock) {}
+
+  /** 收一封信。同一个编号的只收一次，重复的返回 undefined。 */
+  put(letter: Letter): number | undefined {
+    if (letter.key && this.store.get("select 1 from inbox where key=?", letter.key)) return undefined;
+    const now = this.clock.now();
+    return this.store.insert("inbox", {
+      who: letter.who, name: letter.name, channel: letter.channel, body: letter.body, note: letter.note,
+      said_at: letter.saidAt ?? now, received_at: now, todo: letter.todo, follows_up: letter.followsUp ? 1 : 0, key: letter.key,
+    });
+  }
+
+  /** 下一批要办的。主人的话先办，不和别人的混；同一个对话连着来的合成一批；其余一次一封。 */
+  next(ownerOnly = false): Mail[] {
+    const waiting = this.store.all<Mail>("select * from inbox where state='new' order by id");
+    const first = waiting.find(mail => mail.who === "owner") ?? (ownerOnly ? undefined : waiting[0]);
+    if (!first) return [];
+    if (first.who !== "owner" && first.who !== "other" && first.who !== "ai") return [first];
+    return waiting.filter(mail => mail.who === first.who && mail.name === first.name && mail.channel === first.channel);
+  }
+
+  take(ids: number[]): void { this.mark(ids, "state='taken', tries=tries+1"); }
+  /** 模型真正看到了。 */
+  read(ids: number[]): void { if (ids.length) this.store.run(`update inbox set read_at=? where read_at is null and id in (${ids.join(",")})`, this.clock.now()); }
+  putBack(ids: number[]): void { this.mark(ids, "state='new'"); }
+  done(ids: number[]): void { if (ids.length) this.store.run(`update inbox set state='done', done_at=? where id in (${ids.join(",")})`, this.clock.now()); }
+  /** 重启后，办到一半的都放回去。 */
+  recover(): void { this.store.run("update inbox set state='new' where state='taken'"); }
+
+  ownerUnread(): boolean { return !!this.store.get("select 1 from inbox where who='owner' and state!='done' and read_at is null"); }
+  unfinished(): number { return this.store.get<{ n: number }>("select count(*) n from inbox where state!='done'")!.n; }
+  words(ids: number[]): string { return ids.length ? this.store.all<Mail>(`select body from inbox where id in (${ids.join(",")}) order by id`).map(mail => mail.body).join("\n") : ""; }
+  private mark(ids: number[], set: string): void { if (ids.length) this.store.run(`update inbox set ${set} where state!='done' and id in (${ids.join(",")})`); }
+}

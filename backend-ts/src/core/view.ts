@@ -1,0 +1,77 @@
+import { atHour, DAY, dayKey, hm, stamp } from "./clock.ts";
+import type { Row } from "./db.ts";
+import type { Mail } from "./inbox.ts";
+import type { Core } from "./core.ts";
+import type { Turn } from "./turn.ts";
+
+const FROM: Record<string, string> = { owner: "主人", other: "别人", ai: "别的 AI", self: "你自己定的", result: "结果", feed: "系统送来的变化" };
+const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
+const LIST = 8;
+function list(label: string, rows: string[], total = rows.length): string[] {
+  if (!rows.length) return [];
+  return [`${label}：`, ...rows.slice(0, LIST).map(row => `  ${row}`), ...(total > LIST ? [`  还有 ${total - LIST} 件没列，可以用 look_history 翻`] : [])];
+}
+
+/** 一封信在模型眼里的样子。正文每行都加竖线，冒充不了程序写的那一行。 */
+export function letterText(mail: Mail, doneBefore: string[] = []): string {
+  const head = [`来信 #${mail.id}`, `${FROM[mail.who]}「${mail.name}」`, mail.channel, `${stamp(mail.said_at)} ${mail.who === "self" ? "定的时间" : "说的"}`];
+  if (mail.received_at - mail.said_at > 2 * 60_000) head.push(`${stamp(mail.received_at)} 才收到`);
+  return [head.join("｜"), ...(mail.note ? [`说明：${mail.note}`] : []), ...mail.body.split("\n").map(line => `│ ${line}`),
+    ...(mail.tries > 1 ? [`说明：这封之前办到一半断了，现在接着办。${doneBefore.length ? `上次已经做了：${doneBefore.join("；")}` : "上次什么都还没做。"}`] : [])].join("\n");
+}
+
+export function todoLine(core: Core, row: Row, full: boolean): string {
+  const next = { do_now: "接着做", ask_owner: "等主人回答", check_at: "到时再看", wait_for: "在等" }[row.next_kind as string] ?? "";
+  const parts = [`T${row.id} ${row.title}`, row.by_owner ? "主人交代的" : `${row.by_name}提的`];
+  if (row.state === "open") parts.push(`下一步：${row.next_at ? `${stamp(row.next_at)} ` : ""}${next}，${row.next_text}`);
+  if (!full) return parts.join("｜");
+  const words = (JSON.parse(row.words) as Array<{ at: number; text: string }>).slice(-4);
+  parts.push(`要的结果：${row.want}`);
+  if (words.length) parts.push(`主人原话：${words.map(w => `${stamp(w.at)}“${clip(w.text, 200)}”`).join("；")}`);
+  if (row.known) parts.push(`现在知道的：${row.known}（${stamp(row.updated_at)} 记的）`);
+  if (row.look_first) parts.push(`回来先看：${row.look_first}`);
+  return parts.join("｜");
+}
+
+/** 眼前情况：全部照记录写，只写事实，不写建议。 */
+export function viewText(core: Core, turn: Turn): string {
+  const { store, clock, gate, alarms, journal } = core;
+  const now = clock.now();
+  const today = atHour(now, 0);
+  const lines = ["【眼前情况】程序按记录生成，不是谁说的话", `现在：${stamp(now)}`, `这次是谁：${FROM[turn.from]}「${turn.name}」｜${turn.channel}`];
+
+  const open = store.all("select * from todos where state='open' order by (id=?) desc, updated_at desc", turn.todo ?? 0);
+  lines.push(...list("在办", open.map((row, i) => todoLine(core, row, row.id === turn.todo || i < 5)), open.length));
+  if (!open.length) lines.push("在办：没有");
+  const jobs = store.all("select * from jobs where state='running' order by id");
+  lines.push(...list("派出去的活", jobs.map(job => `J${job.id} ${clip(job.task, 80)}｜${hm(job.started_at)} 开始${job.progress ? `｜${clip(job.progress, 80)}` : ""}${job.todo ? `｜属于 T${job.todo}` : ""}`)));
+
+  const pending = gate.open();
+  lines.push(...list("等着执行", pending.filter(row => row.state === "counting" || row.state === "started").map(row => gate.describe(row))));
+  lines.push(...list("等主人点的卡", pending.filter(row => row.state === "card").map(row => gate.describe(row))));
+  lines.push(...list("结果不清楚的", pending.filter(row => row.state === "unclear").map(row => gate.describe(row))));
+
+  const overdue = open.filter(row => row.next_at && row.next_at <= now);
+  lines.push(...list("说好的时间过了、还没更新的", overdue.map(row => `T${row.id} ${row.title}，本来说好 ${stamp(row.next_at)} ${row.next_text}`)));
+  const alarmRows = alarms.waiting().filter(alarm => !alarm.from_todo);
+  lines.push(...list("定好的闹钟和提醒", alarmRows.map(a => `R${a.id} ${stamp(a.at)}${a.repeat ? `（${{ daily: "每天", weekly: "每周", monthly: "每月" }[a.repeat]}）` : ""} ${a.say ? `提醒主人“${a.say}”` : a.why}${a.state === "paused" ? "（暂停了）" : ""}`)));
+
+  const did = journal.actions(today).filter(row => row.outcome === "done" || row.outcome === "failed");
+  lines.push(...list("今天做过", did.reverse().map(row => `${hm(row.started)} A${row.id} ${gate.preview(row as never)}，${row.outcome === "done" ? "成功" : `没成（${row.receipt ?? ""}）`}`)));
+  const stopped = store.all("select * from todos where state='stopped' and updated_at>=? order by updated_at desc", now - 7 * DAY);
+  lines.push(...list("最近停掉的", stopped.map(row => `T${row.id} ${row.title}，${stamp(row.updated_at)} 停的`)));
+  const closed = store.all("select * from todos where state='done' and updated_at>=? order by updated_at desc limit 5", now - 2 * DAY);
+  lines.push(...list("最近办完的", closed.map(row => `T${row.id} ${row.title}`)));
+  lines.push(`主人在哪：${core.options.entrance.presence()}`);
+  return lines.join("\n");
+}
+
+/** 从库里的对话拼一段前情。换新的一段会话、会话文件丢了，都靠它接上。 */
+export function recap(core: Core, limit = 24): string {
+  const rows = core.store.all("select * from conversation where held=0 order by id desc limit ?", limit).reverse();
+  if (!rows.length) return "";
+  const who: Record<string, string> = { owner: "主人", reply: "你", proactive: "你（主动说的）", reminder: "提醒", system: "程序" };
+  return ["【之前的对话】程序从记录里摘的，更早的可以用 look_history 翻", ...rows.map(row => `${stamp(row.at)} ${who[row.how]}：${clip(row.text.replace(/\n/g, " "), 400)}`)].join("\n");
+}
+
+export const sameDay = (a: number, b: number) => dayKey(a) === dayKey(b);
