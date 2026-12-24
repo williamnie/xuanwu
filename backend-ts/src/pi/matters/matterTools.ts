@@ -20,9 +20,9 @@ import { questionForDelivery } from "./matterDeliveryCheck.ts";
 import { lookupQuestion } from "./matterLookups.ts";
 import { updateMatterDraft, voidMatterDraft } from "./matterDrafts.ts";
 import { FACT_NOTICE_SENT_EVENT, sendFactNotice } from "./factNotice.ts";
-import { DISPATCH_PROPOSED_EVENT, draftMatterReply, MATTER_ENTRUSTED_EVENT, needsOwnerGoAhead, REPLY_DRAFTED_EVENT } from "./entrustedMatter.ts";
+import { DISPATCH_PROPOSED_EVENT, draftMatterReply, needsOwnerGoAhead, REPLY_DRAFTED_EVENT } from "./entrustedMatter.ts";
 import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
-import { matterSession } from "./matterSessionStore.ts";
+import { answeredByOwner } from "./matterOwnerAnswers.ts";
 import { heldIssuesOfMatter } from "./matterHeldAcceptance.ts";
 import {
   appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, MatterError, mergeMatters,
@@ -68,12 +68,13 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
       async (input) => {
         const delivery = { matterId: input.matter_id, mode: input.mode, text: exact(input.text), ownerAction: input.owner_action, actor };
         if (input.mode !== "push") return deliverMatter(db, { ...delivery, now: now() });
-        if (late(input.matter_id)) {
-          if (!input.owner_action?.trim()) return deliverMatter(db, { ...delivery, now: now() });
-          return { ...deliverMatter(db, { ...delivery, mode: "brief", now: now() }), downgraded_from: "push", reason: ANSWERED_BY_OWNER_NOTE };
+        if (!late(input.matter_id)) {
+          const { question, askedRefs } = await questionForDelivery(db, input.matter_id, delivery.text, context.checkModel);
+          // 等小判断的这段时间里主人可能已经回了对方：写通知之前再看一次，连同刚补的问题一起作废。
+          if (!late(input.matter_id)) return deliverMatter(db, { ...delivery, question, askedRefs, now: now() });
         }
-        const { question, askedRefs } = await questionForDelivery(db, input.matter_id, delivery.text, context.checkModel);
-        return deliverMatter(db, { ...delivery, question, askedRefs, now: now() });
+        if (!input.owner_action?.trim()) return deliverMatter(db, { ...delivery, now: now() });
+        return { ...deliverMatter(db, { ...delivery, mode: "brief", now: now() }), downgraded_from: "push", reason: ANSWERED_BY_OWNER_NOTE };
       }),
     tool("matter_close",
       "Close a matter as done. List every thing the requester asked for (their exact words and any owner amendment, not merely the issue text) with the evidence that it is done. If any item is not met, the matter is not closed: use matter_redispatch or matter_ask_user instead.",
@@ -112,7 +113,8 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
         follow_up_after: Type.Optional(Type.String({ description: "ISO timestamp with time zone." })),
         reason: Type.String({ minLength: 1, maxLength: 300 })
       }, { additionalProperties: false }),
-      (input) => input.status !== "dropped" && late(input.matter_id) ? skipAnswered(db, input.matter_id, actor, now())
+      // 已经结了的事改成 dropped 不碍事；还欠着的、又来了新消息的，旧回合连等谁、等什么都不能动。
+      (input) => late(input.matter_id) && !(input.status === "dropped" && getMatter(db, resolveMatterId(db, input.matter_id))?.closed_at) ? skipAnswered(db, input.matter_id, actor, now())
         : setStatus(db, { matterId: input.matter_id, status: input.status, reason: input.reason, person: input.person, topic: input.topic, followUpAfter: input.follow_up_after, actor, now: now() })),
     tool("matter_merge", "Two matters are the same thing (for example a duplicate issue). Moves everything from `from` into `into`.",
       Type.Object({ from: matterId, into: matterId, reason: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }),
@@ -141,28 +143,7 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
   ];
 }
 
-/** 同事发来消息引起的待决事件；别的（主人的补充、执行结果……）是另外的活，主人回了对方也不算办完。 */
-const MESSAGE_EVENT_KINDS = ["new_message", "waited_reply", "draft_created", MATTER_ENTRUSTED_EVENT];
-const ANSWERED_BY_OWNER_NOTE = "the owner already replied to this person and the matter is closed; do not ask the owner about it or reopen it. If real work is still left, use dispatch_start; otherwise stop here";
-
-/**
- * 主人自己回了对方，这件事因此结了案，而这一回合看到的都是那之前的消息：再问主人、再改回进行中都是拿旧事实做的决定。
- * 之后又来了新消息、这一回合也看到了，或者手上还有别的活，就照常办。
- */
-function answeredByOwner(db: RunnerDatabase, matterId: number): boolean {
-  const matter = getMatter(db, resolveMatterId(db, matterId));
-  if (matter?.status !== "done" && matter?.status !== "dropped") return false;
-  const answered = db.sqlite.query<{ id: number | null }, [number]>(`
-    select max(e.id) as id from matter_events e
-    left join pi_action_proposals p on p.id = json_extract(e.payload_json, '$.entity_id') and json_extract(e.payload_json, '$.entity_type') = 'pi_action_proposal'
-    where e.matter_id = ? and (e.kind = 'handled_elsewhere' or (e.kind = 'status_synced' and p.resolution = 'handled_by_user'))
-  `).get(matter.id)?.id;
-  if (!answered) return false;
-  return !db.sqlite.query<unknown, Array<string | number>>(`
-    select 1 from matter_events where matter_id = ? and needs_decision = 1 and decision_outcome = 'pending' and id <= ?
-      and (id > ? or kind not in (${MESSAGE_EVENT_KINDS.map(() => "?").join(",")})) limit 1
-  `).get(matter.id, matterSession(db, matter.id).seen_event_id, answered, ...MESSAGE_EVENT_KINDS);
-}
+const ANSWERED_BY_OWNER_NOTE = "the owner already replied to this person after the messages this turn is about, so nothing was changed; do not ask the owner about it or reopen it. If the person has delivered what was asked, use matter_close; if real work is still left, use dispatch_start; otherwise stop here";
 
 /** 不照办，只记一笔：这一回合算处理过，不再提醒它「去问主人」。 */
 function skipAnswered(db: RunnerDatabase, matterId: number, actor: string, now: Date) {

@@ -10,7 +10,7 @@ import { createActionProposal, getActionProposal, rejectActionProposal } from ".
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { bt } from "../../i18n/text.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { findSelfReplyForProposal } from "../feedback/behaviorFeedback.ts";
+import { findSelfReplyForProposal, syncMatterOnSelfReplyDraft } from "../feedback/behaviorFeedback.ts";
 import { basePayload, replyTarget } from "../inbox/triageApplyWrites.ts";
 import {
   addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, matterForEntity, MatterError, readMatterView, resolveMatterId, setMatterStatus,
@@ -135,7 +135,9 @@ export function draftMatterReply(db: RunnerDatabase, input: { matterId: number; 
   }, input.now);
   linkEntity(db, { matterId, entityType: "pi_action_proposal", entityId: proposal.id, role: "draft", now: input.now });
   appendMatterEvent(db, { matterId, kind: REPLY_DRAFTED_EVENT, dedupeKey: `${REPLY_DRAFTED_EVENT}:${proposal.id}`, payload: { draft_id: proposal.id, actor: input.actor }, now: input.now });
-  if (findSelfReplyForProposal(db, proposal).reply) {
+  const { reply } = findSelfReplyForProposal(db, proposal);
+  if (reply) {
+    syncMatterOnSelfReplyDraft(db, proposal.id, reply.occurred_at);
     rejectActionProposal(db, proposal.id, "inbox_self_reply", "user_replied");
     return { drafted: false, draft_id: proposal.id, reason: "the owner has already replied to this person" };
   }

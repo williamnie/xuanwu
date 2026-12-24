@@ -30,12 +30,12 @@ export function supersedeDraftsOnSelfReply(db: RunnerDatabase, chatId: number, r
     if (chat?.id !== chatId || answeredAt(db, proposal.evidence_refs, proposal.created_at) >= replied) continue;
     if (reply && chat.chat_type === "group" && repliesToSomeoneElse(reply, senderNames(db, proposal.evidence_refs))) continue;
     if (reply) recordMatterOwnerReply(db, proposal.id, reply.content, repliedAt);
+    syncMatterOnSelfReplyDraft(db, proposal.id, repliedAt);
     rejectActionProposal(db, proposal.id, SELF_REPLY_ACTOR, SELF_REPLY_REASON);
     createPiActionEvent(db, {
       action_id: `proposal:${proposal.id}`, actor: SELF_REPLY_ACTOR, event_type: "inbox.draft_superseded_by_self_reply",
       reason: SELF_REPLY_REASON, payload_json: JSON.stringify({ proposal_id: proposal.id, inbox_chat_id: chatId, replied_at: repliedAt })
     });
-    syncMatterOnSelfReplyDraft(db, proposal.id);
     recordHandledElsewhere(db, {
       signalKind: "self_reply_draft",
       subjectRef: `proposal:${proposal.id}`,

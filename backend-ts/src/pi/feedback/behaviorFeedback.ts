@@ -1,4 +1,3 @@
-import { syncMatterStatus } from "../matters/matterStatusSync.ts";
 /**
  * v0.4.0 M2.4：行为反馈三分法（核心记录 + 类别 1「玄武慢了」+ 类别 2「弱参考忽略」+ 汇总）。
  * 类别 3（显式改稿/纠正沉淀记忆）在 behaviorFeedbackMemory.ts 中实现并由本文件统一重导出。
@@ -190,19 +189,21 @@ export function findSelfReplyForProposal(
   };
 }
 
-/** 同步清理 Matter 中因本人先回而作废的草稿 stale 标记，并留存事件（不改写 original_intent）。 */
-export function syncMatterOnSelfReplyDraft(db: RunnerDatabase, proposalId: string, now = new Date()): void {
+/**
+ * 清理 Matter 中因本人先回而作废的草稿 stale 标记，并留存事件（不改写 original_intent）。
+ * 要在驳回草稿之前记：驳回时会对齐事项状态，得看得到主人是哪一刻回的（repliedAt，那句话真正的发出时间）。
+ */
+export function syncMatterOnSelfReplyDraft(db: RunnerDatabase, proposalId: string, repliedAt: string, now = new Date()): void {
   const matterId = matterForEntity(db, "pi_action_proposal", proposalId);
   if (matterId === null) return;
   clearDraftStale(db, "pi_action_proposal", proposalId);
   appendMatterEvent(db, {
     matterId,
     kind: "handled_elsewhere",
-    payload: { entity_type: "pi_action_proposal", entity_id: proposalId, reason: "self_reply_draft", xuanwu_slow: true },
+    payload: { entity_type: "pi_action_proposal", entity_id: proposalId, reason: "self_reply_draft", replied_at: repliedAt, xuanwu_slow: true },
     dedupeKey: `matter:handled_elsewhere:pi_action_proposal:${proposalId}`,
     now
   });
-  syncMatterStatus(db, matterId, now);
 }
 
 /** 类别 2：记录一次「真的没有后续的忽略」（弱参考，weight=0.2）。 */

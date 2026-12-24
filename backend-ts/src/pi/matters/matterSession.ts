@@ -27,6 +27,7 @@ import { syncMatterLinks } from "./matterLinking.ts";
 import { lookupQuestion, noteMatterLookup } from "./matterLookups.ts";
 import { PROJECT_SIGNAL_EVENT } from "./matterProjectSignals.ts";
 import { heldPredrafts, MATTER_NUDGE, matterPrompt } from "./matterPrompt.ts";
+import { answeredByOwner } from "./matterOwnerAnswers.ts";
 import { matterConversationId, matterSession, saveMatterSession } from "./matterSessionStore.ts";
 import { appendMatterEvent, getMatter, pendingMatterEvents, readMatterView, resolveMatterId, settleMatterEvent, type MatterEvent } from "./matterStore.ts";
 import { askUser, deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
@@ -166,6 +167,7 @@ async function runMatterTurn(db: RunnerDatabase, item: ReadyMatter, now: Date, o
     appendMatterEvent(db, { matterId: current, kind: MATTER_AWAITING_APPROVAL_EVENT, dedupeKey: `${MATTER_AWAITING_APPROVAL_EVENT}:${actionId}`,
       payload: { action_id: actionId, action_type: getPiAction(db, actionId)?.action_type ?? "" } });
   }
+  const answered = answeredByOwner(db, current);
   const outcome: TurnOutcome = { decided: 0, fallback: 0, waiting: 0, failure };
   if (decisionSince(db, matterId, since)) {
     // 大脑这一回合真的对这件事做了决定，才算看过等结论 issue 的预起草回复；兜底收尾的不算，放行后照常唤醒它提这份回复。
@@ -180,11 +182,11 @@ async function runMatterTurn(db: RunnerDatabase, item: ReadyMatter, now: Date, o
       if (settleMatterEvent(db, event.id, "fallback")) outcome.fallback += 1;
     }
   }
-  if (outcome.waiting === 0) askAboutFailedLookups(db, current, since);
+  if (outcome.waiting === 0 && !answered) askAboutFailedLookups(db, current, since);
   return outcome;
 }
 
-/** 别人给的东西没打开，这一回合又没跟主人说：程序替它问一次。结了案，或活已经派给别人去做的不问。 */
+/** 别人给的东西没打开，这一回合又没跟主人说：程序替它问一次。结了案、主人已经自己回了对方，或活已经派给别人去做的不问。 */
 function askAboutFailedLookups(db: RunnerDatabase, matterId: number, since: string): void {
   if (["done", "dropped"].includes(getMatter(db, matterId)?.status ?? "done")) return;
   if (decisionSince(db, matterId, since, HANDED_ON_EVENT_KINDS)) return;
