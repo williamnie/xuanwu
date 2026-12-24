@@ -1,3 +1,4 @@
+import type { ResumedIssue } from "./awaitedIssue.ts";
 /**
  * TD-1 11.1 `triageRunner`：一段对话一次结构化模型调用。
  *
@@ -75,6 +76,8 @@ export type TriageRunnerOptions = {
    * 失败只影响自动执行，不影响分拣结果；省略时提案全部等用户确认。
    */
   onProposalsCreated?: (proposalIds: string[]) => Promise<unknown> | unknown;
+  /** 原单已在分拣事务内入队，提交后再唤醒项目。 */
+  onIssueResumed?: (issue: ResumedIssue) => void;
   /** ADR-XW-0103 §7.4：命中用户强设定的确认卡，落地后直接照做；失败时卡片留着。 */
   onStandingAsks?: (askIds: number[]) => Promise<unknown> | unknown;
   /** 模型判断对方已不需要、已撤掉的事：告诉用户撤了什么。分拣代码自己不联系用户。 */
@@ -197,6 +200,10 @@ export async function runInboxTriage(
   recordTriageLedger(db, job.chat, applied.decisions, applied.memoryIds);
   try { reconcileLatestSelfReply(db, job.chat.id, Math.max(0, ...job.pendingEventIds, ...job.truncatedEventIds, ...context.event_ids)); } catch (error) {
     console.warn(JSON.stringify({ event: "triage_self_reply_reconcile_failed", chat_id: job.chat.id, error: error instanceof Error ? error.message : String(error) }));
+  }
+  for (const issue of applied.resumedIssues) {
+    try { options.onIssueResumed?.(issue); }
+    catch (error) { console.warn("[inbox] issue already queued, wake failed", issue.issueId, error); }
   }
   const proposalIds = applied.decisions.map((decision) => decision.proposal_id).filter(Boolean);
   if (proposalIds.length > 0 && options.onProposalsCreated) {
