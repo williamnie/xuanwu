@@ -13,7 +13,7 @@ export interface Rig { sim: Sim; core(): Core; dir: string; dispose(): void }
 export function rig(start: string, script: Case["world"], brain: Brain, hooks: { onModelError?: (why: string) => void; onTool?: (at: Date, name: string, args: unknown, answer: string) => void } = {}): Rig {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-core-"));
   const clock = new FakeClock(new Date(start).getTime());
-  const world = new FakeWorld(structuredClone(script), clock, join(dir, "world.json"));
+  const world = new FakeWorld(structuredClone(script), clock, join(dir, "world.jsonl"));
   let crashAfter: string | undefined;
   let crashed = false;
   let core: Core;
@@ -23,7 +23,7 @@ export function rig(start: string, script: Case["world"], brain: Brain, hooks: {
   const boot = () => {
     crashed = false;
     core = new Core({
-      dir, clock, brain, packages: world.packages(), simulated: true, onModelError: hooks.onModelError,
+      dir, clock, brain, packages: world.packages(script.work ? undefined : ["daily", "activities"]), simulated: true, onModelError: hooks.onModelError,
       entrance: { show: () => true, presence: () => "手机在线" },
       onTool: (name, args, answer) => { hooks.onTool?.(new Date(clock.now()), name, args, answer); if (name === crashAfter) { crashAfter = undefined; crash(); } },
     });
@@ -37,7 +37,7 @@ export function rig(start: string, script: Case["world"], brain: Brain, hooks: {
   const settle = async () => {
     for (;;) {
       const cut = new Promise<void>(resolve => { notify = resolve; });
-      if (!crashed) await Promise.race([core.idle(), cut]);
+      if (!crashed) await Promise.race([core.idle().then(() => Promise.all(core.gate.checking)), cut]);
       if (!crashed) return;
       await new Promise(resolve => setTimeout(resolve, 20));
       boot();

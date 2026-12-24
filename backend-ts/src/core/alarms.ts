@@ -1,5 +1,6 @@
 import type { Clock } from "./clock.ts";
 import type { Row, Store } from "./db.ts";
+import { Refused } from "./turn.ts";
 
 export interface Alarm extends Row {
   id: number; at: number; why: string; say: string | null; repeat: Repeat | null; todo: number | null; from_todo: number; by_owner: number; state: string;
@@ -22,6 +23,18 @@ export class Alarms {
   due(): Alarm[] { return this.store.all<Alarm>("select * from alarms where state='set' and at<=? order by at, id", this.clock.now()); }
   waiting(): Alarm[] { return this.store.all<Alarm>("select * from alarms where state in ('set','paused') order by at, id"); }
   nextAt(): number | undefined { return this.store.get<{ at: number | null }>("select min(at) at from alarms where state='set'")?.at ?? undefined; }
+
+  /** 恢复暂停的。停着的时候错过的不补，重复的从下一次开始。 */
+  resume(id: number): string {
+    const alarm = this.store.get<Alarm>("select * from alarms where id=? and state='paused'", id);
+    if (!alarm) throw new Refused(`没有暂停着的 R${id}`);
+    if (alarm.at <= this.clock.now()) {
+      if (!alarm.repeat) throw new Refused(`R${id} 的时间已经过了，要的话重新定一个`);
+      this.fired(alarm);
+    }
+    this.store.run("update alarms set state='set' where id=?", id);
+    return `R${id} 恢复了`;
+  }
 
   /** 响过了。要重复的直接定到下一次；停机错过的那几次不补响。 */
   fired(alarm: Alarm): void {

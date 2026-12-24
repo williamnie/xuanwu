@@ -10,6 +10,8 @@ export interface WorldScript {
   nights: Record<string, string>;
   /** 有这一项才会接上“活动”这个包，看星星那几题里没有它。 */
   activities?: Activity[];
+  /** 接上部署、付款、删除、给 AI 会话带话、派活这些假的工作动作。 */
+  work?: boolean;
 }
 
 export type Said = {

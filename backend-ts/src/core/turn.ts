@@ -14,8 +14,12 @@ export interface Turn {
   /** 这一回合真正做了什么，列在回话下面。 */
   did: string[];
   tools: number;
+  /** 正在执行的这次工具调用：名字加参数。断了重来时靠它认出已经做过的。 */
+  call?: string;
   /** 主人开口了，或者按了停止：这一回合再交上来的动作不收。 */
   void?: string;
+  /** 作废以后不用再接着办，例如主人按了停止。 */
+  drop?: boolean;
 }
 
 export const byOwner = (turn: Turn): boolean => turn.from === "owner" || turn.followsUp;

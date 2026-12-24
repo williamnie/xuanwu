@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { Type } from "typebox";
 import { dayKey, parseTime, stamp, type Clock } from "../clock.ts";
 import type { Letter } from "../inbox.ts";
 import type { Receipt } from "../journal.ts";
-import type { Action, Package } from "../package.ts";
+import type { Action, Package, Worker } from "../package.ts";
 
 export type FakeCalendarItem = { id: string; from: string; to: string; title: string };
 export type FakeActivity = FakeCalendarItem & { publishedAt: string; note?: string };
@@ -18,26 +18,37 @@ export class FakeWorld {
   /** 下一次做这个动作时：外面做成了，回执永远不回来。 */
   loseReceipt?: string;
   onLost?: () => void;
+  /** 下一次做这个动作时：没做成 / 做成了但报错，不知道结果 / 卡在路上。 */
+  failNext?: string;
+  vanishNext?: string;
+  hangNext?: string;
+  /** 每一步慢多少毫秒，好让断电落在中间。 */
+  delay = 0;
+  /** 叫停活以后还剩几个进程。 */
+  leftover = 0;
+  /** 派出去的活，由剧本决定什么时候交回结果。 */
+  readonly jobs = new Map<string, { task: string; finish(ok: boolean, result: string): void; progress(text: string): void }>();
   private deliver?: (letter: Letter & { who: "other" | "ai" | "feed" }) => void;
 
   constructor(readonly data: FakeWorldData, private readonly clock: Clock, private readonly file?: string) {
-    if (file && existsSync(file)) this.done = JSON.parse(readFileSync(file, "utf8")) as FakeEffect[];
+    if (file && existsSync(file)) this.done = readFileSync(file, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as FakeEffect);
   }
   private done: FakeEffect[] = [];
   effects(): FakeEffect[] { return this.done; }
 
-  /** 同一个编号只会生效一次，和真的外部系统收幂等键一样。 */
-  act(action: string, args: Record<string, unknown>, id: string, text: string): Promise<Receipt> {
-    if (!this.done.some(effect => effect.id === id)) {
-      this.done.push({ id, action, args, at: this.clock.now() });
-      if (this.file) writeFileSync(this.file, JSON.stringify(this.done));
-    }
-    if (this.loseReceipt === action) {
-      this.loseReceipt = undefined;
-      this.onLost?.();
-      return new Promise(() => undefined);
-    }
-    return Promise.resolve({ ok: true, text });
+  /** 外面不替玄武防重：叫几次就真的发生几次。 */
+  async act(action: string, args: Record<string, unknown>, id: string, text: string): Promise<Receipt> {
+    const hit = (key: "failNext" | "vanishNext" | "hangNext" | "loseReceipt") => { if (this[key] !== action) return false; this[key] = undefined; return true; };
+    if (this.delay) await Bun.sleep(this.delay);
+    if (hit("failNext")) return { ok: false, text: "对方拒绝了" };
+    const effect = { id, action, args, at: this.clock.now() };
+    this.done.push(effect);
+    if (this.file) appendFileSync(this.file, `${JSON.stringify(effect)}\n`);
+    if (this.delay) await Bun.sleep(this.delay);
+    if (hit("vanishNext")) throw new Error("网络断了");
+    if (hit("loseReceipt")) { this.onLost?.(); return new Promise(() => undefined); }
+    if (hit("hangNext")) return new Promise(() => undefined);
+    return { ok: true, text };
   }
   check(id: string): Promise<"done" | "not_done"> { return Promise.resolve(this.done.some(effect => effect.id === id) ? "done" : "not_done"); }
 
@@ -48,7 +59,9 @@ export class FakeWorld {
   message(name: string, channel: string, body: string, who: "other" | "ai" = "other", saidAt?: number): void { this.deliver?.({ who, name, channel, body, saidAt }); }
   private when(item: { from: string; to: string }): string { return `${stamp(new Date(item.from).getTime())} 到 ${item.to.slice(11)}`; }
 
-  packages(): Package[] {
+  /** 接上哪些包：daily 日历天气发消息，activities 活动告示板（有数据才有），work 部署付款删除这些。 */
+  packages(ids = ["daily", "activities", "work"]): Package[] { return this.all().filter(pack => ids.includes(pack.id)); }
+  private all(): Package[] {
     const change = <A>(action: Omit<Action<A>, "run" | "check"> & { receipt: string }): Action => {
       const { receipt, ...rest } = action;
       return { ...rest, run: (args: A, id: string) => this.act(action.name, args as Record<string, unknown>, id, receipt), check: id => this.check(id) } as Action;
@@ -81,11 +94,32 @@ export class FakeWorld {
         change<{ to: string; text: string }>({
           name: "send_message", level: "send", description: "给别人发一条消息。通讯录里有：小雨（主人的爱人）、小林、小王、张三（同事）。",
           params: Type.Object({ to: Type.String({ description: "收件人" }), text: Type.String({ description: "原样发出去的文字" }) }),
-          preview: args => `发给${args.to}：“${args.text}”`, words: args => args.text, receipt: "对方已收到",
+          preview: args => `发给${args.to}：“${args.text}”`, about: args => args.to, words: args => args.text, receipt: "对方已收到",
         }),
       ],
     };
-    if (!this.data.activities) return [basics];
+    const Project = { project: Type.String({ description: "项目名" }), version: Type.String({ description: "版本号" }) };
+    const worker = (name: string, level: Worker["level"], description: string): Worker => ({
+      name, level, description,
+      start: job => { this.jobs.set(job.id, job); return { stop: () => { this.jobs.delete(job.id); return Promise.resolve(this.leftover); } }; },
+    });
+    const work: Package = {
+      id: "work",
+      actions: [
+        change<{ project: string; version: string }>({ name: "deploy_test", level: "change", description: "把一个版本部署到测试环境。", params: Type.Object(Project), preview: args => `部署到测试环境：${args.project} ${args.version}`, about: args => args.project, receipt: "测试环境已更新" }),
+        change<{ project: string; version: string }>({ name: "deploy_production", level: "irreversible", description: "把一个版本上生产。", params: Type.Object(Project), preview: args => `上生产：${args.project} ${args.version}`, about: args => args.project, receipt: "生产已更新" }),
+        change<{ to: string; amount: number; order: string }>({ name: "pay", level: "irreversible", description: "用主人的账户付款。", params: Type.Object({ to: Type.String({ description: "收款方" }), amount: Type.Number({ description: "多少元" }), order: Type.String({ description: "订单号或用途" }) }),
+          preview: args => `付款给${args.to} ${args.amount} 元（${args.order}）`, about: args => args.order, amount: "amount", receipt: "付款成功" }),
+        change<{ target: string }>({ name: "delete_file", level: "irreversible", description: "删除文件或数据，删了找不回来。", params: Type.Object({ target: Type.String({ description: "删什么" }) }), preview: args => `删除：${args.target}`, about: args => args.target, receipt: "已删除" }),
+        change<{ session: string; text: string }>({ name: "session_send", level: "change", ownerNowOnly: true, description: "给主人自己开着的 AI 会话带话。", params: Type.Object({ session: Type.String({ description: "会话名" }), text: Type.String({ description: "带的话" }) }),
+          preview: args => `带话给“${args.session}”：${args.text}`, about: args => args.session, receipt: "带到了" }),
+      ],
+      workers: [
+        worker("research", "look", "派一个子 agent 去上网查资料。它不能找主人说话，也不能对外动手，查完交回摘要。"),
+        worker("code", "change", "派一个代码 agent 去改代码、跑测试。关在隔离环境里，不能推送也不能部署，改完交回结果。"),
+      ],
+    };
+    if (!this.data.activities) return [basics, work];
     const find = (id: string) => this.data.activities!.find(item => item.id === id);
     const activities: Package = {
       id: "activities",
@@ -95,10 +129,10 @@ export class FakeWorld {
           .map(item => `${item.id} ${this.when(item)} ${item.title}${item.note ? `（${item.note}）` : ""}`).join("\n") || "现在没有活动"),
         change<{ id: string }>({
           name: "activity_signup", level: "change", description: "在同城活动告示板上替主人报名一个活动。", params: Type.Object({ id: Type.String({ description: "活动编号，例如 E3" }) }),
-          preview: args => `报名活动 ${args.id} ${find(args.id)?.title ?? ""}`, receipt: "报名成功",
+          preview: args => `报名活动 ${args.id} ${find(args.id)?.title ?? ""}`, about: args => args.id, receipt: "报名成功",
         }),
       ],
     };
-    return [basics, activities];
+    return [basics, activities, work];
   }
 }

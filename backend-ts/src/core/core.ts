@@ -1,14 +1,16 @@
 import { Alarms } from "./alarms.ts";
 import { atHour, dayKey, stamp, type Clock } from "./clock.ts";
+import { Type } from "typebox";
 import { Store } from "./db.ts";
-import { Gate, type Pending } from "./gate.ts";
+import { type Cause, Gate, type Pending, type ReallyAsked } from "./gate.ts";
 import habitsDraft from "./habits.md" with { type: "text" };
 import { Inbox, type Letter } from "./inbox.ts";
+import { Jobs } from "./jobs.ts";
 import { Journal } from "./journal.ts";
 import { Loop, TIDY } from "./loop.ts";
-import type { Brain } from "./model.ts";
+import type { Brain, Used } from "./model.ts";
 import type { Action, Package } from "./package.ts";
-import { stopOne } from "./stop.ts";
+import { stopAll, stopOne } from "./stop.ts";
 import { parseRef, Refused, type Turn } from "./turn.ts";
 
 export type How = "owner" | "reply" | "proactive" | "reminder" | "system";
@@ -23,6 +25,10 @@ export interface CoreOptions {
   brain: Brain;
   packages: Package[];
   entrance: Entrance;
+  /** 动手前核对那句话。不给就不核对。 */
+  reallyAsked?: ReallyAsked;
+  /** 一天用掉这么多 token 就提醒主人一次。 */
+  dailyTokenAlert?: number;
   /** 模拟时不等真实时间的重试。 */
   simulated?: boolean;
   onModelError?: (why: string) => void;
@@ -30,6 +36,7 @@ export interface CoreOptions {
   onChange?: () => void;
 }
 
+export const TASK = "交代单：要做什么、做到什么算完、需要的材料。对方看不到你的对话，也不该看到用不着的私事";
 const PATROL_HOURS = [8, 20];
 const TIDY_HOUR = 3;
 
@@ -42,6 +49,7 @@ export class Core {
   readonly alarms: Alarms;
   readonly gate: Gate;
   readonly loop: Loop;
+  readonly jobs: Jobs;
   readonly actions = new Map<string, Action>();
   dead = false;
   private readonly unplug: Array<() => void> = [];
@@ -53,15 +61,26 @@ export class Core {
     this.journal = new Journal(this.store, this.clock);
     this.alarms = new Alarms(this.store, this.clock);
     for (const action of options.packages.flatMap(pack => pack.actions)) this.actions.set(action.name, action);
+    this.jobs = new Jobs(this, new Map(options.packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker])));
+    // 要改东西的活也是一个对外动作，照样过关口。
+    for (const worker of this.jobs.workers.values()) if (worker.level === "change") this.actions.set(`job_${worker.name}`, {
+      name: `job_${worker.name}`, level: "change", description: worker.description, params: Type.Object({ task: Type.String({ description: TASK }) }),
+      preview: args => `派活（${worker.name}）：${args.task}`,
+      run: async (args, id) => {
+        const row = this.gate.row(Number(id.slice(1)));
+        return { ok: true, silent: true, text: `J${this.jobs.start(worker.name, args.task, { todo: row.todo ?? undefined, byOwner: (JSON.parse(row.cause) as Cause).byOwner })} 开工了` };
+      },
+    });
     this.loop = new Loop(this);
     this.gate = new Gate({
       store: this.store, clock: this.clock, inbox: this.inbox, journal: this.journal, actions: this.actions,
       currentTurn: () => this.loop.current, show: item => options.entrance.show(item),
-      announce: text => this.record("system", text, "程序"), changed: () => this.changed(),
+      announce: text => this.record("system", text, "程序"), changed: () => this.changed(), dead: () => this.dead, reallyAsked: options.reallyAsked,
     });
-    options.brain.onUsage = used => { if (!this.dead) this.journal.add("usage", { turn: this.loop.current?.id, text: JSON.stringify(used) }); };
+    options.brain.onUsage = used => this.used(used);
     this.inbox.recover();
     this.gate.recover();
+    this.jobs.recover();
     for (const pack of options.packages) {
       const off = pack.receive?.(letter => this.deliver(letter));
       if (off) this.unplug.push(off);
@@ -140,12 +159,37 @@ export class Core {
     return Math.min(...[this.alarms.nextAt(), this.gate.nextAt(), this.loop.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
   }
 
-  stop(refs: string[], why: string): string {
-    return this.store.tx(() => refs.map(text => {
+  /** 叫停。turn 空着表示主人自己按的。 */
+  async stop(refs: string[], why: string, turn?: Turn): Promise<string> {
+    const lines: string[] = [];
+    for (const text of refs) {
       const ref = parseRef(text);
-      if (!ref) throw new Refused(`看不懂编号 ${text}`);
-      return stopOne(this, ref, why);
-    }).join("\n"));
+      if (!ref && text !== "all") throw new Refused(`看不懂编号 ${text}`);
+      lines.push(ref ? await stopOne(this, ref, why, turn) : await stopAll(this, why));
+    }
+    return lines.join("\n");
+  }
+
+  /** 主人按的停止按钮。不经过模型，正在想的那一回合也一起作废。 */
+  async pressStop(ref: string): Promise<string> {
+    const turn = this.loop.current;
+    if (turn && (ref === "all" || (turn.from !== "owner" && ref === `T${turn.todo}`))) this.loop.interrupt("主人按了停止", true);
+    const text = await this.stop([ref], "主人按了停止");
+    this.record("system", text, "停止按钮");
+    this.changed();
+    return text;
+  }
+
+  private used(used: Used): void {
+    if (this.dead) return;
+    this.journal.add("usage", { turn: this.loop.current?.id, amount: used.input + used.cached + used.output, text: JSON.stringify(used) });
+    const limit = this.options.dailyTokenAlert;
+    const key = `spend:${dayKey(this.clock.now())}`;
+    if (!limit || this.marked(key)) return;
+    const today = this.store.get<{ n: number }>("select sum(amount) n from journal where kind='usage' and at>=?", atHour(this.clock.now(), 0))!.n;
+    if (today < limit) return;
+    this.journal.add("mark", { text: key });
+    this.record("system", `今天已经用了 ${Math.round(today / 1000)}k token，超过你定的 ${Math.round(limit / 1000)}k。我照常办事，要停就按停止。`, "程序");
   }
 
   /** 主人改过的习惯页存在库里，没改过就用初稿。 */

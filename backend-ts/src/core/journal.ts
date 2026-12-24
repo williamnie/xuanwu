@@ -2,7 +2,8 @@ import type { Clock } from "./clock.ts";
 import type { Row, Store } from "./db.ts";
 
 export type Outcome = "done" | "failed" | "unclear" | "running";
-export interface Receipt { ok: boolean; text: string }
+/** silent：结果会另外来，这张回执不用再说，例如活开工了。 */
+export interface Receipt { ok: boolean; text: string; silent?: boolean }
 
 /** 流水：只增不改。动作的结果、额度用了多少，都从这里现算，不另外记数。 */
 export class Journal {

@@ -64,10 +64,11 @@ export class Loop {
     this.kick();
   }
 
-  /** 这一回合作废。它的信放回信箱。 */
-  interrupt(why: string): void {
+  /** 这一回合作废。它的信放回信箱，drop 就是不用再办了。 */
+  interrupt(why: string, drop = false): void {
     if (!this.current) return;
     this.current.void = why;
+    this.current.drop = drop;
     void this.session?.abort();
   }
 
@@ -107,7 +108,8 @@ export class Loop {
     const ids = turn.mails.map(mail => mail.id);
     this.current = undefined;
     if (turn.void || reply === undefined) {
-      inbox.putBack(ids);
+      if (turn.drop) inbox.done(ids);
+      else inbox.putBack(ids);
       if (!turn.void) this.modelFailed(turn, problem ?? "模型没有回话");
       return;
     }
@@ -134,10 +136,11 @@ export class Loop {
     this.core.record("system", "模型暂时连不上。你的话我收着了，恢复了接着办。提醒和停止按钮照常能用。", turn.channel);
   }
 
-  private doneBefore(mail: Mail): string[] {
-    if (mail.tries < 2) return [];
-    return this.core.store.all<{ text: string }>(`select d.text from journal d join journal t on t.turn=d.turn and t.kind='turn'
-      where d.kind='did' and (t.text like ? or t.text like ?) order by d.id`, `#${mail.id} %`, `% #${mail.id} %`).map(row => row.text);
+  private doneBefore(mail: Mail): string[] { return mail.tries < 2 ? [] : this.earlier([mail]).map(row => row.text); }
+  /** 同样这几封信，之前断掉的那几个回合里做过的。 */
+  earlier(mails: Mail[]): Array<{ text: string; status: string | null }> {
+    return mails.filter(mail => mail.tries > 1).flatMap(mail => this.core.store.all<{ text: string; status: string | null }>(`select d.text, d.status from journal d join journal t on t.turn=d.turn and t.kind='turn'
+      where d.kind='did' and d.turn!=? and (t.text like ? or t.text like ?) order by d.id`, this.current?.id ?? 0, `#${mail.id} %`, `% #${mail.id} %`));
   }
 
   /** 换新的一段会话。前情从库里拼，会话文件随时可以丢。 */

@@ -16,8 +16,10 @@ export interface Action<A = any> {
   preview(args: A): string;
   /** 要送到别人眼前的文字，关口拿它比是不是主人的原文、主人看没看过。 */
   words?(args: A): string;
-  /** 花多少钱，长期授权的额度按它算。 */
-  amount?(args: A): number;
+  /** 说的是哪一件，例如哪个项目、哪个订单。同一件事内容变了，旧卡换新卡。 */
+  about?(args: A): string;
+  /** 哪个参数是花多少钱，长期授权的额度按它算。 */
+  amount?: string;
   /** 密钥在这里面，agent 拿不到。抛错表示不知道做成了没有；确定没做成就返回 ok: false。 */
   run(args: A, id: string): Promise<Receipt>;
   /** 断电后用来查结果。 */
@@ -29,4 +31,17 @@ export interface Package {
   id: string;
   receive?(deliver: (letter: Letter & { who: "other" | "ai" | "feed" }) => void): () => void;
   actions: Action[];
+  workers?: Worker[];
+}
+
+/** 能派活的地方：子 agent、代码 agent。关在隔离环境里，不能找主人说话，也不能对外动手。 */
+export interface Worker {
+  name: string;
+  /** 只查不改的不用过关口，要改东西的过。 */
+  level: "look" | "change";
+  description: string;
+  start(job: { id: string; task: string; progress(text: string): void; finish(ok: boolean, result: string): void }): {
+    /** 先断网，再连子进程一起结束；返回还剩几个没退出的进程。 */
+    stop(): Promise<number>;
+  };
 }

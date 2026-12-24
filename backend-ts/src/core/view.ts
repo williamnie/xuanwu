@@ -48,7 +48,9 @@ export function viewText(core: Core, turn: Turn): string {
 
   const pending = gate.open();
   lines.push(...list("等着执行", pending.filter(row => row.state === "counting" || row.state === "started").map(row => gate.describe(row))));
-  lines.push(...list("等主人点的卡", pending.filter(row => row.state === "card").map(row => gate.describe(row))));
+  const grants = gate.grants();
+  lines.push(...list("先定好的和长期授权", [...pending.filter(row => row.state === "waiting").map(row => gate.describe(row)), ...grants.filter(row => row.state !== "card").map(row => gate.describeGrant(row))]));
+  lines.push(...list("等主人点的卡", [...pending.filter(row => row.state === "card").map(row => gate.describe(row)), ...grants.filter(row => row.state === "card").map(row => gate.describeGrant(row))]));
   lines.push(...list("结果不清楚的", pending.filter(row => row.state === "unclear").map(row => gate.describe(row))));
 
   const overdue = open.filter(row => row.next_at && row.next_at <= now);
