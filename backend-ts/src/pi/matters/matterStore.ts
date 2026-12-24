@@ -179,6 +179,17 @@ export function settleDraftCreatedEvents(db: RunnerDatabase, draftId: string | n
   ).changes;
 }
 
+/**
+ * 回复草稿被关掉时在事项里记一条：和之后的提问、状态、消息谁先谁后，按事件编号比，同一毫秒也分得清。
+ * 一份草稿只记第一次。还没挂到事项上的不记，那时只能比时间。
+ */
+export const DRAFT_CLOSED_EVENT = "draft_closed";
+export function recordDraftClosed(db: RunnerDatabase, draftId: string): void {
+  const link = findLink(db, "pi_action_proposal", draftId);
+  if (link?.role !== "draft") return;
+  appendMatterEvent(db, { matterId: link.matter_id, kind: DRAFT_CLOSED_EVENT, dedupeKey: `${DRAFT_CLOSED_EVENT}:${draftId}`, payload: { entity_type: "pi_action_proposal", entity_id: draftId } });
+}
+
 /** 草稿的过期标记：发送前检查用。 */
 export function draftStaleness(db: RunnerDatabase, entityType: string, entityId: string | number): { stale: boolean; reason: string } {
   const link = findLink(db, entityType, entityId);
@@ -249,7 +260,8 @@ export function listMatters(db: RunnerDatabase, input: { open?: boolean; limit?:
   return db.sqlite.query<Matter, Array<string | number>>(`select * from matters where ${where.join(" and ")} order by updated_at desc, id desc limit ?`).all(...args);
 }
 
-function mergedFamily(db: RunnerDatabase, rootId: number): number[] {
+/** 这件事和一层层并进来的那些事。 */
+export function mergedFamily(db: RunnerDatabase, rootId: number): number[] {
   const ids = [rootId];
   for (let index = 0; index < ids.length; index += 1) {
     for (const row of db.sqlite.query<{ id: number }, [number]>("select id from matters where merged_into = ?").all(ids[index])) {

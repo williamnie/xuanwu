@@ -1,29 +1,16 @@
 /** 对方答应了东西还没交，中间先问了一句：主人答了那一句不等于东西交了；旧回合、重跑同步都不能把这件事弄丢或改成等别人。全部是构造数据，模型的决定由测试给定。 */
 import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
-import { actionable, at, call, follow, NO_QUESTION, notices, ownerReplies, pausedTurn, say, turn, useMatterChat } from "../../testing/matterChat.ts";
+import { actionable, call, DELIVERED, follow, NO_QUESTION, notices, ownerReplies, pausedTurn, promised, say, TASK, turn, useMatterChat } from "../../testing/matterChat.ts";
 import { noteMatterLookup } from "./matterLookups.ts";
 import { runMatterSessions } from "./matterSession.ts";
 import { syncMatterStatus } from "./matterStatusSync.ts";
-import { addMatterIntent, createMatter, linkEntity, pendingMatterEvents, readMatterView } from "./matterStore.ts";
+import { pendingMatterEvents, readMatterView } from "./matterStore.ts";
 import { matchWaitingMatter } from "./matterWaiting.ts";
 
 const open = useMatterChat("matter-owed-");
 
 describe("a colleague promised something and asks a question first: answering the question is not getting the thing", () => {
-  const TASK = "明天实现会员列表筛选器，做好告诉你";
-  const DELIVERED = "会员列表筛选器做好了，你看下";
-  /** Alice 答应做筛选器，我们在等她；她先问了一句能不能多选。 */
-  function promised(db: RunnerDatabase) {
-    const first = say(db, "t1", 0, "alice", TASK);
-    const { id } = createMatter(db, { title: TASK, originKind: "commitment", status: "waiting_others", now: at(1) });
-    db.sqlite.run("update matters set waiting_person_key = 'demo-im:alice', waiting_topic = ? where id = ?", [TASK, id]);
-    linkEntity(db, { matterId: id, entityType: "external_event", entityId: first.eventId, role: "context", now: at(1) });
-    addMatterIntent(db, { matterId: id, kind: "original", requester: "demo-im:alice", rawQuote: TASK, sourceText: TASK, sourceRef: `external_event:${first.eventId}`, now: at(1) });
-    follow(db, id, "t2", 10, "筛选器可以做成多选吗？");
-    expect(readMatterView(db, id)!.status).toBe("in_progress");
-    return id;
-  }
   const answer = (db: RunnerDatabase) => ownerReplies(db, 20, "可以，做好了跟我说一声");
   const stillWaiting = (db: RunnerDatabase, id: number) => {
     expect(readMatterView(db, id)).toMatchObject({ status: "waiting_others", waiting_person_key: "demo-im:alice", waiting_topic: TASK });

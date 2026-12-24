@@ -1,5 +1,5 @@
 import { syncMatterStatusForEntity } from "../../../pi/matters/matterStatusSync.ts";
-import { settleDraftCreatedEvents } from "../../../pi/matters/matterStore.ts";
+import { recordDraftClosed, settleDraftCreatedEvents } from "../../../pi/matters/matterStore.ts";
 import type { RunnerDatabase } from "../../database.ts";
 import { jsonArray, objectArray, requiredString, stringList } from "../intakeRunSupport.ts";
 import { requiredString as requiredRowString } from "./common.ts";
@@ -185,7 +185,10 @@ function updateProposalDecision(
     new Date().toISOString(), current.id
   ]);
   if (status === "approved" || status === "rejected") settleDraftCreatedEvents(db, current.id);
-  if (status === "rejected") syncMatterStatusForEntity(db, "pi_action_proposal", current.id);
+  if (status === "rejected") {
+    recordDraftClosed(db, current.id);
+    syncMatterStatusForEntity(db, "pi_action_proposal", current.id);
+  }
   return requireActionProposal(db, current.id);
 }
 

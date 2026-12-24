@@ -19,7 +19,7 @@ import {
 import { updateAttentionInboxItemStatus } from "../../db/repositories/intakeRuns.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { isInboxProposal } from "../actions/inboxAutonomy.ts";
-import { matterForEntity, resolveMatterId } from "../matters/matterStore.ts";
+import { findLink, linkEntity, matterForEntity, resolveMatterId } from "../matters/matterStore.ts";
 import { ownWords } from "../matters/matterTriage.ts";
 
 export const DEDUP_ACTOR = "inbox_triage_dedup";
@@ -54,6 +54,11 @@ export type ProposalDedupResult = {
   supersededCrossChatTodoIds: number[];
   suppressedNewProposal: boolean;
 };
+
+/** 新卡先挂到同一件事上再关旧卡：不然关掉的那一刻这件事一张卡也没有，会被当成不办了，新卡挂上去也不再打开。 */
+function linkReplacement(db: RunnerDatabase, matterId: number, proposalId: string, now: Date): void {
+  if (!findLink(db, "pi_action_proposal", proposalId)) linkEntity(db, { matterId, entityType: "pi_action_proposal", entityId: proposalId, role: "origin", now });
+}
 
 export function deduplicateInboxProposals(
   db: RunnerDatabase,
@@ -117,6 +122,7 @@ export function deduplicateInboxProposals(
       const quoteLinked = oldEventIds.some((eid) => reachableEventIds.has(eid));
       const recentSameSender = sameSender && now.getTime() - oldCreatedMs <= SAME_CHAT_REPLY_UPGRADE_MS;
       if (sameMatter || quoteLinked || recentSameSender) {
+        if (sameMatter) linkReplacement(db, targetMatter, input.newProposalId, now);
         rejectActionProposal(db, old.id, DEDUP_ACTOR, "superseded_by_task", now);
         recordDedupAudit(db, `proposal:${old.id}`, "inbox.proposal_superseded_by_task", {
           old_proposal_id: old.id,
@@ -160,6 +166,7 @@ export function deduplicateInboxProposals(
         const snippet = oldBody.split(/\n{2,}来源/)[0]?.trim() || oldTitle;
         mergedNotes.push(`- ${oldTitle}${snippet && snippet !== oldTitle ? `：${snippet.slice(0, 220)}` : ""}`);
       }
+      if (sameMatter) linkReplacement(db, targetMatter, input.newProposalId, now);
       rejectActionProposal(db, old.id, DEDUP_ACTOR, "merged_into_newer_proposal", now);
       recordDedupAudit(db, `proposal:${old.id}`, "inbox.proposal_merged_into_newer", {
         old_proposal_id: old.id,

@@ -1,6 +1,8 @@
 import type { RunnerDatabase } from "../../db/database.ts";
+import { openActions, unreturnedActions } from "../actions/actionReturns.ts";
 import { PI_ACCEPTANCE_HELD_EVENT } from "./matterHeldAcceptance.ts";
-import { appendMatterEvent, getMatter, matterForEntity, setMatterStatus, type Matter, type MatterStatus } from "./matterStore.ts";
+import { matterConversationId, matterSession } from "./matterSessionStore.ts";
+import { appendMatterEvent, DRAFT_CLOSED_EVENT, getMatter, matterForEntity, mergedFamily, setMatterStatus, type Matter, type MatterStatus } from "./matterStore.ts";
 
 type Entity = "issue" | "pi_action_proposal";
 
@@ -40,7 +42,7 @@ function recordedReply(db: RunnerDatabase, matterId: number, proposalId: string)
 /** 主人回了对方之后，又问了主人、又定过状态、等的人又来了消息：以后来的为准，重跑同步不能拿那次回复再改一遍。 */
 function movedOnSince(db: RunnerDatabase, matterId: number, reply: RecordedReply, decidedAt: string): boolean {
   return newerMessage(db, matterId, "waited_reply", reply.replied_at, decidedAt) || Boolean(db.sqlite.query<unknown, [number, number | null, string]>(`
-    select 1 from matter_events where matter_id = ?1 and kind in ('asked_user', 'status_set')
+    select 1 from matter_events where matter_id = ?1 and kind in ('asked_user', 'status_set', 'owner_status')
       and case when ?2 is not null then id > ?2 else julianday(created_at) > julianday(?3) end limit 1
   `).get(matterId, reply.first_id, decidedAt));
 }
@@ -54,20 +56,68 @@ function newerMessage(db: RunnerDatabase, matterId: number, kind: "new_message" 
   `).get(matterId, kind, repliedAt, decidedAt));
 }
 
+type Closing = { event_id: number | null; at: string };
+/** 草稿关掉之后又有了话的：等的人来了消息、又问了主人、又定过状态、主人重新打开或补了要求。以后来的为准。 */
+const LATER_WORD_KINDS = ["waited_reply", "asked_user", "status_set", "owner_status", "owner_amended"];
+
+/** 按事件编号比先后；以前关掉的、关掉时还没挂上来的草稿没有编号，比记录时间。 */
+function happenedAfter(db: RunnerDatabase, matterId: number, kinds: string[], closing: Closing): boolean {
+  return Boolean(db.sqlite.query<unknown, [number, string, number | null, string]>(`
+    select 1 from matter_events where matter_id = ?1 and kind in (select value from json_each(?2))
+      and case when ?3 is not null then id > ?3 else julianday(created_at) > julianday(?4) end limit 1
+  `).get(matterId, JSON.stringify(kinds), closing.event_id, closing.at));
+}
+
+/** 问了主人、还没有下文：草稿没了不等于问题有了答案。 */
+function askedOwner(db: RunnerDatabase, matter: Matter): boolean {
+  return matter.status === "waiting_user" && db.sqlite.query<{ kind: string }, [number]>(`
+    select kind from matter_events where matter_id = ? and kind in ('asked_user', 'waited_reply', 'status_set', 'status_synced', 'owner_status', 'dispatch_proposed')
+    order by id desc limit 1
+  `).get(matter.id)?.kind === "asked_user";
+}
+
+/**
+ * 草稿关掉了，这件事还有没有别的要办：会话的回合还没停（看过的待决事件没了结），它提交的动作还在等主人批准或结果还没送回来，
+ * 或者有会话还没看到的——送回来的结果、主人补的要求、这份草稿没回到的别的消息。
+ * 并进来的事，动作还记在原来那段会话上，也要算；它们看到哪条了取最靠后的，宁可多等一个回合。
+ */
+function workLeft(db: RunnerDatabase, matterId: number, draftId: string): boolean {
+  const family = mergedFamily(db, matterId);
+  return family.map(matterConversationId).some((conversationId) => openActions(db, conversationId).length > 0 || unreturnedActions(db, { conversationId }).length > 0) || Boolean(db.sqlite.query<unknown, [number, number, string]>(`
+    select 1 from matter_events where matter_id = ?1 and needs_decision = 1 and decision_outcome = 'pending' and (id <= ?2 or kind in ('action_result', 'owner_amended')
+      or 'external_event:' || json_extract(payload_json, '$.event_id') not in (select e.value from pi_action_proposals p, json_each(p.evidence_refs_json) e where p.id = ?3)) limit 1
+  `).get(matterId, Math.max(...family.map((id) => matterSession(db, id).seen_event_id)), draftId));
+}
+
+/**
+ * 主人对一条回复草稿点了「不用」：它依据的那几条消息就了结了，后台回合不再拿来起草一遍。只看这份草稿，
+ * 事项现在能不能改状态、有没有别的卡开着都一样；别的消息（比如对方已经交了）照常交给后台回合。
+ */
+function settleDeclinedDrafts(db: RunnerDatabase, matterId: number, now: Date): void {
+  db.sqlite.run(`update matter_events set decision_outcome = 'decided', decided_at = ?1
+    where matter_id = ?2 and needs_decision = 1 and decision_outcome = 'pending' and 'external_event:' || json_extract(payload_json, '$.event_id') in (
+      select e.value from matter_links l join pi_action_proposals p on p.id = l.entity_id, json_each(p.evidence_refs_json) e
+      where l.matter_id = ?2 and l.entity_type = 'pi_action_proposal' and l.role = 'draft'
+        and p.status = 'rejected' and p.resolution = 'corrected' and p.decided_by like 'user:%')`, [now.toISOString(), matterId]);
+}
+
 export function syncMatterStatus(db: RunnerDatabase, matterId: number, now = new Date()): void {
   db.sqlite.transaction(() => {
     const matter = getMatter(db, matterId);
-    if (!matter || matter.merged_into || matter.status === "done" || matter.status === "dropped") return;
-    const entities = db.sqlite.query<{ entity_type: Entity; entity_id: string; status: string; resolution: string; decided_by: string; updated_at: string; brain_owned: number }, [string, number]>(`
-      select l.entity_type, l.entity_id, coalesce(i.status, p.status) status, coalesce(p.resolution, '') resolution, coalesce(p.decided_by, '') decided_by,
+    if (!matter || matter.merged_into) return;
+    settleDeclinedDrafts(db, matterId, now);
+    if (matter.status === "done" || matter.status === "dropped") return;
+    const entities = db.sqlite.query<{ entity_type: Entity; entity_id: string; role: string; status: string; resolution: string; decided_by: string; updated_at: string; brain_owned: number; closed_id: number | null }, [string, string, number]>(`
+      select l.entity_type, l.entity_id, l.role, coalesce(i.status, p.status) status, coalesce(p.resolution, '') resolution, coalesce(p.decided_by, '') decided_by,
         coalesce(i.updated_at, p.updated_at) updated_at,
-        exists(select 1 from issue_events e where e.issue_id = i.id and e.type = ?) brain_owned
+        exists(select 1 from issue_events e where e.issue_id = i.id and e.type = ?) brain_owned,
+        (select c.id from matter_events c where c.dedupe_key = ? || ':' || p.id) closed_id
       from matter_links l
       left join issues i on l.entity_type = 'issue' and l.entity_id = cast(i.id as text)
       left join pi_action_proposals p on l.entity_type = 'pi_action_proposal' and l.entity_id = p.id
       where l.matter_id = ? and (i.id is not null or p.id is not null)
       order by updated_at desc, l.id desc
-    `).all(PI_ACCEPTANCE_HELD_EVENT, matterId);
+    `).all(PI_ACCEPTANCE_HELD_EVENT, DRAFT_CLOSED_EVENT, matterId);
     if (entities.some((entity) => entity.entity_type === "issue"
       ? !["done", "cancelled"].includes(entity.status)
       : entity.status === "proposed")) return;
@@ -78,20 +128,37 @@ export function syncMatterStatus(db: RunnerDatabase, matterId: number, now = new
     const completed = entities.find((entity) => (entity.status === "done" && !entity.brain_owned)
       || (matter.status !== "waiting_others" && entity.resolution === "handled_by_user"));
     if (matter.status === "waiting_others" && !completed && !handled) return;
-    const abandoned = entities.find((entity) => ["cancelled", "rejected"].includes(entity.status));
-    const source = completed ?? (handled
+    const ended = entities.filter((entity) => ["cancelled", "rejected"].includes(entity.status) && entity.resolution !== "handled_by_user");
+    // 先后关掉几份草稿的，看最后关掉的那份：按关掉时记的编号找，时间可能一样。
+    const abandoned = ended[0]?.role === "draft" && ended[0].closed_id !== null
+      ? ended.reduce((last, entity) => entity.role === "draft" && (entity.closed_id ?? 0) > last.closed_id! ? entity : last) : ended[0];
+    // 没发出去就关掉的回复草稿（会话撤回、主人不要、规则拦下、被任务卡顶替）：只是这句话不说了，不等于这件事不办了。
+    const unsent = abandoned?.role === "draft" ? abandoned : undefined;
+    const closing: Closing | null = unsent ? { event_id: unsent.closed_id, at: unsent.updated_at } : null;
+    let source = completed ?? (handled
       ? { entity_type: "matter_event", entity_id: String(handled.id), updated_at: handled.created_at }
       : abandoned);
     if (!source) return;
     const onlyReplied = completed ? completed.decided_by === "inbox_self_reply" : handled?.reason === "self_reply_draft";
     const reply = onlyReplied ? recordedReply(db, matterId, completed?.entity_id ?? handled?.proposal_id ?? "") : null;
-    if (reply && movedOnSince(db, matterId, reply, source.updated_at)) return;
-    const hasNewMessage = newerMessage(db, matterId, "new_message", reply?.replied_at ?? null, source.updated_at);
+    // 主人回过之后对方又问、又起草的那条也没发：看后来这条，不看那次回复。
+    const askedAgain = reply !== null && movedOnSince(db, matterId, reply, source.updated_at);
+    if (askedAgain) {
+      if (!unsent || !(closing!.event_id && reply!.first_id ? closing!.event_id > reply!.first_id : unsent.updated_at > source.updated_at)) return;
+      source = unsent;
+    }
+    const closed = source === unsent ? closing : null;
+    if (closed && (askedOwner(db, matter) || happenedAfter(db, matterId, LATER_WORD_KINDS, closed))) return;
+    const hasNewMessage = closed ? happenedAfter(db, matterId, ["new_message"], closed)
+      : newerMessage(db, matterId, "new_message", reply?.replied_at ?? null, source.updated_at);
     if (hasNewMessage && matter.status !== "waiting_user") return;
     // 真的交了由大脑结案；主人在卡片上点「已处理」的照旧结案。
-    const owed = onlyReplied && !hasNewMessage ? statusWhileOwed(db, matter) : null;
-    if (owed === matter.status) return;
+    const owed = (onlyReplied || closed) && !hasNewMessage ? statusWhileOwed(db, matter) : null;
+    if (askedAgain && owed === null) return;
     const status = hasNewMessage ? "open" : owed ?? (completed || handled ? "done" : "dropped");
+    if (owed === matter.status) return;
+    // 会话撤回草稿多半是要重写或先去查，等它办完再看；这时就作废，批准结果回来也叫不醒它了。
+    if (closed && status === "dropped" && workLeft(db, matterId, unsent!.entity_id)) return;
     setMatterStatus(db, matterId, status, now);
     // 主人在提案卡上点了「不用」，这件事就已经由主人定了：之前攒着、还没轮到后台回合的待决事件一并了结，
     // 免得几分钟后的后台回合看着同一句原话，又自己把主人刚否掉的事建出来（2026-12-15 #1288）。

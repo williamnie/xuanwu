@@ -8,6 +8,7 @@ import type { SourceEventLine } from "../pi/inbox/sourceEvent.ts";
 import { entrustMatter } from "../pi/matters/entrustedMatter.ts";
 import { runMatterSessions, type MatterDecide } from "../pi/matters/matterSession.ts";
 import { createMatterTools } from "../pi/matters/matterTools.ts";
+import { addMatterIntent, createMatter, linkEntity, readMatterView } from "../pi/matters/matterStore.ts";
 import { attachTriageMessages } from "../pi/matters/matterTriage.ts";
 import { useTestDatabase } from "./harness.ts";
 
@@ -37,8 +38,8 @@ export function say(db: RunnerDatabase, id: string, sec: number, sender: string,
 export const ownerReplies = (db: RunnerDatabase, sec = 60, text = "在后台的发布页，我刚帮你开了", type: ChatType = "direct") => say(db, `self-${sec}`, sec, "u-self", text, type);
 export const NO_QUESTION = async () => ({ kind: "none", question: "" });
 /** check 是汇报发出前的那次小判断（matterDeliveryCheck.ts），可以在它跑着的时候发生别的事。 */
-export const call = async (db: RunnerDatabase, name: string, input: Record<string, unknown>, source = "pi_main", check: () => Promise<unknown> = NO_QUESTION): Promise<Record<string, any>> =>
-  (await createMatterTools(db, { source, checkModel: async () => ({ model: "fake", inputTokens: 0, outputTokens: 0, output: await check() }) as never })
+export const call = async (db: RunnerDatabase, name: string, input: Record<string, unknown>, source = "pi_main", check: () => Promise<unknown> = NO_QUESTION, now?: () => Date): Promise<Record<string, any>> =>
+  (await createMatterTools(db, { source, now, checkModel: async () => ({ model: "fake", inputTokens: 0, outputTokens: 0, output: await check() }) as never })
     .find((tool) => tool.name === name)!.execute("t", input as never, undefined, undefined, undefined as never)).details as Record<string, any>;
 export const drafts = (db: RunnerDatabase) => db.sqlite.query<{ id: string }, []>("select id from pi_action_proposals order by rowid").all()
   .map((row) => getActionProposal(db, row.id)!).map((row) => ({ status: row.status, evidence: row.evidence_refs }));
@@ -69,6 +70,19 @@ export function follow(db: RunnerDatabase, id: number, key: string, sec: number,
   const event = say(db, key, sec, "alice", text, type);
   attachTriageMessages(db, { matterId: id, conclusion: "reply_draft", eventIds: [event.eventId], segment: [{ event_id: event.eventId, sender_name: "alice", text }], now });
   return event.eventId;
+}
+export const TASK = "明天实现会员列表筛选器，做好告诉你";
+export const DELIVERED = "会员列表筛选器做好了，你看下";
+/** Alice 答应做筛选器，我们在等她；她先问了一句能不能多选。 */
+export function promised(db: RunnerDatabase) {
+  const first = say(db, "t1", 0, "alice", TASK);
+  const { id } = createMatter(db, { title: TASK, originKind: "commitment", status: "waiting_others", now: at(1) });
+  db.sqlite.run("update matters set waiting_person_key = 'demo-im:alice', waiting_topic = ? where id = ?", [TASK, id]);
+  linkEntity(db, { matterId: id, entityType: "external_event", entityId: first.eventId, role: "context", now: at(1) });
+  addMatterIntent(db, { matterId: id, kind: "original", requester: "demo-im:alice", rawQuote: TASK, sourceText: TASK, sourceRef: `external_event:${first.eventId}`, now: at(1) });
+  follow(db, id, "t2", 10, "筛选器可以做成多选吗？");
+  expect(readMatterView(db, id)!.status).toBe("in_progress");
+  return id;
 }
 /** 回合停在模型做决定之前，等 during 发生完，再执行它按旧情况做的决定。 */
 export async function pausedTurn(db: RunnerDatabase, during: () => void, decide: () => Promise<unknown>) {
