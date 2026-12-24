@@ -277,7 +277,7 @@ export class Gate {
     const spec = JSON.parse(row.spec) as GrantSpec;
     const each = { day: "每天", week: "每周", month: "每月" }[spec.period];
     const money = spec.amount_total === undefined ? "" : `，单次不超过 ${spec.amount_max}、${each}一共不超过 ${spec.amount_total}`;
-    return `G${row.id} 长期授权：${spec.who.join("、")} 可以触发 ${row.action}（${args}），${each}最多 ${spec.times} 次${money}，到 ${spec.until}，${state}`;
+    return `G${row.id} 长期授权（${spec.why}）：${spec.who.join("、")} 可以触发 ${row.action}（${args}），${each}最多 ${spec.times} 次${money}，到 ${spec.until}，${state}`;
   }
   grants(): Pending[] { return this.d.store.all<Pending>("select * from grants where kind in ('standing','ban') and state in ('on','paused','card') order by id"); }
 
