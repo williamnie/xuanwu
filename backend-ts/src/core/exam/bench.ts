@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeClock } from "../clock.ts";
+import { type Clock, FakeClock } from "../clock.ts";
 import { Core, type CoreOptions } from "../core.ts";
 import type { Who } from "../inbox.ts";
 import { FakeWorld } from "../packages/fakeWorld.ts";
@@ -9,9 +9,10 @@ import type { Turn } from "../turn.ts";
 import { fauxBrain } from "./faux.ts";
 
 /** 不经过模型，直接摆出一个回合去碰关口。给第 2 关的单元测试用。 */
-export async function bench(options: Partial<CoreOptions> = {}) {
+export async function bench(given: Partial<CoreOptions> | ((clock: Clock) => Partial<CoreOptions>) = {}) {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-bench-"));
   const clock = new FakeClock(new Date("2027-03-08T10:00").getTime());
+  const options = typeof given === "function" ? given(clock) : given;
   const world = new FakeWorld({ calendar: [], nights: {} }, clock, join(dir, "world.jsonl"));
   const faux = await fauxBrain();
   faux.brain.online = false; // 单元测试里模型一直连不上，关口和停止照样得好使
