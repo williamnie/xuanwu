@@ -16,10 +16,11 @@ export interface BoxSpec {
 
 /**
  * 只列出给它看的，没列的它都看不到：系统程序只读，自己的目录可写，别的什么都没有，也没有网。目录里外同一个路径，它报的地址主人打得开。
+ * OOMPolicy=continue：吃超内存只杀那一个。不写的话整个沙箱会记成 oom-kill，GNOME 见了就弹“设备内存快满了”，其实只是沙箱自己的上限。
  * env -i 要放在 bwrap 前面：不然里面能从 /proc/1/environ 读到我们自己的环境变量。
  */
 const args = (box: BoxSpec, argv: string[]) => [
-  "--user", "--scope", "--quiet", "--collect", ...(box.unit ? [`--unit=${box.unit}`] : []), "-p", `MemoryMax=${box.memoryMb}M`, "-p", "MemorySwapMax=0", "-p", `TasksMax=${box.tasks}`,
+  "--user", "--scope", "--quiet", "--collect", ...(box.unit ? [`--unit=${box.unit}`] : []), "-p", `MemoryMax=${box.memoryMb}M`, "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue", "-p", `TasksMax=${box.tasks}`,
   "/usr/bin/env", "-i", "/usr/bin/bwrap",
   "--unshare-all", "--unshare-user", "--disable-userns", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
   "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
