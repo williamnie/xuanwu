@@ -37,9 +37,11 @@ export interface Package {
   receive?(deliver: (letter: Letter & { who: "other" | "ai" | "feed" }) => void): () => void;
   actions: Action[];
   workers?: Worker[];
+  /** 每次都摆在它眼前的几行，只写事实。 */
+  now?(): { label: string; rows: string[] };
 }
 
-/** 能派活的地方：子 agent、代码 agent。关在隔离环境里，不能找主人说话，也不能对外动手。 */
+/** 能派活的地方：子 agent、代码 agent。不能找主人说话。代码 agent 用主人自己的 Codex、Claude，就在他的项目里干；别的关在隔离环境里。 */
 export interface Worker {
   name: string;
   /** 只查不改的不用过关口，要改东西的过。 */
