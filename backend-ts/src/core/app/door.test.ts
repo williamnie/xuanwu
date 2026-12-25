@@ -297,7 +297,9 @@ const calm = () => Bun.sleep(500);
 
 test("锁屏提醒：App 不在眼前才提，只说有事，不带正文；没登记的、撤掉的不提", async () => {
   const box = mailbox();
-  const { pair, post, state } = await open([say("体检报告出来了，血脂偏高。"), say("第二句秘密。"), say("第三句。")], quick(box));
+  let away: (() => void) | undefined;
+  const gone = new Promise<void>(done => { away = done; });
+  const { pair, post, state } = await open([say("体检报告出来了，血脂偏高。"), async () => { await gone; return say("第二句秘密。"); }, say("第三句。")], quick(box));
   const phone = await pair("手机");
   await phone.connect();
   expect((await phone.ask("push-token", { token: "tok-1" })).status).toBe(200);
@@ -310,6 +312,8 @@ test("锁屏提醒：App 不在眼前才提，只说有事，不带正文；没�
 
   await phone.ask("messages", { text: "再说一句" });
   phone.leave();
+  await until(state, now => !now.devices[0].online); // 真断开了才让它回话
+  away!();
   await until(() => box.sent.length, n => n === 1);
   await calm();
   expect(box.sent).toEqual([{ token: "tok-1", id: "chat", line: "玄武有话跟你说" }]); // 只提一次
