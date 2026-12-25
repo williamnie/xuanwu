@@ -127,3 +127,16 @@ test("读网页：只许公网。本机、内网、指到内网的域名、跳�
     await expect(readablePage(`http://127.0.0.1:${server.port}/jump`, signal, local)).rejects.toThrow("内网");
   } finally { void server.stop(true); }
 });
+
+test("读网页：代理把域名解析成 198.18 的占位地址时，另查真实地址来核对，连的也是真实地址", async () => {
+  const signal = new AbortController().signal;
+  const fake = async () => ["198.18.9.102"];
+  await expect(readablePage("https://inside.example/", signal, { resolve: fake, real: async () => ["192.168.1.2"] })).rejects.toThrow("内网");
+  await expect(readablePage("https://nowhere.example/", signal, { resolve: fake, real: async () => [] })).rejects.toThrow();
+  await expect(readablePage("http://198.18.9.102/", signal, { real: async () => ["93.184.215.14"] })).rejects.toThrow("内网");
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: request => new Response(`来的是 ${new URL(request.url).hostname}`, { headers: { "content-type": "text/plain; charset=utf-8" } }) });
+  try {
+    const text = await readablePage(`http://site.example:${server.port}/`, signal, { resolve: fake, real: async () => ["127.0.0.1"], allow: ["127.0.0.1"] });
+    expect(text).toContain("来的是 site.example");
+  } finally { void server.stop(true); }
+});
