@@ -1,0 +1,295 @@
+import { afterEach, expect, test } from "bun:test";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { Devices } from "../app/devices.ts";
+import { Door } from "../app/door.ts";
+import { type Bench, bench } from "../exam/bench.ts";
+import type { Mail } from "../inbox.ts";
+import type { Coder } from "../packages/code.ts";
+import type { FileRules } from "../packages/files.ts";
+import { buildTools } from "../tools.ts";
+import { viewText } from "../view.ts";
+import { openHands } from "./hands.ts";
+import { startNode } from "./node.ts";
+import { Nodes } from "./nodes.ts";
+
+/**
+ * 远程节点的考题。主人 2026-12-25 定的：玄武放在一台常开的电脑上，别的电脑连过来干活，尽量用老玄武测过的代码。
+ * 连接用老玄武的 NodeHub、NodeAgent，走真的 HTTP；干活的 AI 是一段脚本，不花钱。
+ */
+let b: Bench | undefined;
+let root = "";
+let far: Awaited<ReturnType<typeof startNode>> | undefined;
+let door: Door | undefined, nodes: Nodes | undefined;
+let offline = false;
+const children = new Set<ChildProcess>();
+const end = (child: ChildProcess) => { try { process.kill(-child.pid!, "SIGKILL"); } catch { /* 已经退了 */ } };
+afterEach(async () => {
+  offline = false;
+  await far?.stop(); far = undefined;
+  door?.close(); nodes?.close(); b?.dispose(); b = undefined;
+  for (const child of children) end(child);
+  children.clear();
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** 照脚本干活的 AI。$THREAD 是上一次那段对话，$TASK 是给它的话。 */
+const scripted = (id: string, script: string): Coder => ({ id, name: id === "codex" ? "Codex" : "Claude", run({ cwd, prompt, thread, step }) {
+  const child = spawn("bash", ["-c", `say() { printf 'SAY %s\\n' "$1"; }; ${script}`], { cwd, detached: true, env: { ...process.env, THREAD: thread ?? "", TASK: prompt }, stdio: ["ignore", "pipe", "ignore"] });
+  children.add(child);
+  createInterface({ input: child.stdout! }).on("line", line => {
+    const [, word, rest] = /^(\w+) (.*)$/.exec(line) ?? [];
+    if (word === "SAY") step({ said: rest });
+    if (word === "THREAD") step({ thread: rest });
+    if (word === "RUN") step({ command: rest });
+    if (word === "USED") step({ used: { input: Number(rest), cached: 0, output: 0, calls: 1 } });
+  });
+  const done = new Promise<void>((yes, no) => child.on("close", code => { children.delete(child); code ? no(new Error(`退出码 ${code}`)) : yes(); }));
+  return { done, async stop() { end(child); await done.catch(() => undefined); } };
+} });
+const FIX = "echo THREAD t1; echo RUN 跑测试; echo USED 700; echo 修好了 > fixed.txt; say 改好了";
+
+let used = 0;
+const at = (...parts: string[]) => join(root, ...parts);
+/** 玄武这边：主目录 near，没有代码 AI，跑不了隔离的命令，像一台 Mac。 */
+async function openHub(more: { rules?: () => FileRules; coders?: () => Coder[] } = {}) {
+  if (!root) throw new Error("先 setup");
+  const devices = new Devices(at("hub"), { now: () => Date.now() });
+  const rules = more.rules ?? (() => ({}));
+  const hands = await openHands({ dir: at("hub"), home: at("near"), now: () => Date.now(), rules, coders: more.coders ?? (() => []), isolate: () => Promise.resolve(false) });
+  nodes = new Nodes({ dir: at("hub"), devices, hands, rules, used: one => { used += one.input; }, changed: () => undefined });
+  const packages = nodes.packages();
+  b = await bench({ packages });
+  door = new Door({ core: b.core, devices, nodes, port: 0, agents: () => nodes!.agents(), skew: () => 0, used: () => undefined, seen: () => undefined, press: { card: () => undefined, cancel: () => undefined, stop: () => Promise.resolve("") }, changed: () => undefined });
+  door.refresh();
+  return devices;
+}
+async function setup(more: Parameters<typeof openHub>[0] = {}) {
+  root = mkdtempSync(join(tmpdir(), "xuanwu-node-"));
+  used = 0;
+  for (const dir of ["hub", "near", "far/网站", "node"]) mkdirSync(at(dir), { recursive: true });
+  writeFileSync(at("near/说明.txt"), "玄武这台的");
+  writeFileSync(at("far/说明.txt"), "另一台的");
+  writeFileSync(at("far/网站/.env"), "KEY=1");
+  return openHub(more);
+}
+let token = "";
+/** 另一台电脑：主目录 far，有代码 AI。 */
+async function join2(devices: Devices, script = FIX) {
+  token ||= devices.add("linux", "node").token;
+  door!.refresh();
+  far = await startNode({ hub: `http://127.0.0.1:${new URL(door!.url!).port}`, token, dir: at("node"), home: at("far"), coders: () => [scripted("codex", script)], isolate: () => Promise.resolve(false), log: () => undefined,
+    fetch: ((input: string, init: RequestInit) => offline ? Promise.reject(new Error("网断了")) : fetch(input, init)) as typeof fetch });
+  await until(() => nodes!.ready("linux"));
+}
+afterEach(() => { token = ""; root = ""; });
+async function until<T>(check: () => T | Promise<T>, ms = 8000): Promise<NonNullable<T>> {
+  for (const stop = Date.now() + ms; ;) {
+    const got = await check();
+    if (got) return got as NonNullable<T>;
+    if (Date.now() > stop) throw new Error(`等不到：${check}`);
+    await Bun.sleep(15);
+  }
+}
+const act = (name: string, args: Record<string, unknown>, turn: Parameters<Bench["core"]["gate"]["request"]>[2]) => b!.core.gate.request(name, args, turn);
+const look = (name: string, args: Record<string, unknown> = {}) => b!.core.actions.get(name)!.run(args, "", undefined, b!.core.journal.log({}));
+const cut = () => { offline = true; nodes!.drop("linux"); };
+const letters = () => b!.core.store.all<Mail>("select * from inbox where who='result' order by id");
+const job = (id = 1) => b!.core.jobs.row(id);
+const tool = (name: string) => buildTools(b!.core).find(one => one.name === name) as { parameters: { properties: Record<string, unknown> } } | undefined;
+
+test("没配别的电脑时，跟原来一样，不多出一个参数；这台做不了的事也不摆出来", async () => {
+  await setup();
+  expect(tool("read_file")!.parameters.properties.machine).toBeUndefined();
+  expect(tool("run_command")).toBeUndefined();
+  expect(tool("job_code")).toBeUndefined();
+  expect(tool("carry_file")).toBeUndefined();
+  expect((await look("read_file", { path: "~/说明.txt" })).text).toContain("玄武这台的");
+});
+
+test("看文件：写了哪台就看哪台；看了什么记在玄武的流水里，写明是哪台", async () => {
+  await join2(await setup());
+  expect(tool("read_file")!.parameters.properties.machine).toBeDefined();
+  expect(tool("job_code")).toBeDefined();
+  expect((await look("read_file", { path: "~/说明.txt" })).text).toContain("玄武这台的");
+  expect((await look("read_file", { path: "~/说明.txt", machine: "linux" })).text).toContain("另一台的");
+  const rows = b!.core.store.all("select * from journal where kind='file' order by id").map(row => JSON.parse(row.text));
+  expect(rows.at(-1)).toMatchObject({ path: at("far/说明.txt"), machine: "linux" });
+  expect(rows.at(-2).machine).toBeUndefined();
+  expect((await look("read_file", { path: "~/说明.txt", machine: "没有这台" })).ok).toBe(false);
+});
+
+test("那台电脑自己守着自己的门：密钥不给看；主人在玄武这边设的不让看，那边也算；这边放行的，那边不算", async () => {
+  await join2(await setup({ rules: () => ({ block: ["~/说明.txt"], allow: ["~/网站/.env"] }) }));
+  expect((await look("read_file", { path: "~/网站/.env", machine: "linux" }))).toMatchObject({ ok: false });
+  const got = await look("read_file", { path: "~/说明.txt", machine: "linux" });
+  expect(got.ok).toBe(false);
+  expect(got.text).toContain("主人设了不让看");
+  expect(b!.core.store.get("select 1 from journal where kind='file' and status='denied' and text like '%linux%'")).toBeDefined();
+});
+
+test("改东西照样过关口，卡上写明是哪台；只动那一台", async () => {
+  await join2(await setup());
+  act("write_file", { path: "~/新的.txt", text: "你好", machine: "linux" }, await b!.turn("owner", "在 linux 上写一个"));
+  await until(() => b!.state(1) === "done");
+  expect(readFileSync(at("far/新的.txt"), "utf8")).toBe("你好");
+  expect(existsSync(at("near/新的.txt"))).toBe(false);
+  act("write_file", { path: "~/别的.txt", text: "x", machine: "linux" }, await b!.turn("other", "写一个"));
+  expect(b!.state(2)).toBe("card");
+  expect(b!.core.gate.preview(b!.core.gate.row(2))).toContain("linux");
+});
+
+test("没写哪台的旧授权，管不到别的电脑", async () => {
+  const devices = await setup();
+  // 没有别的电脑时授的权，里面没有 machine 这一项。
+  b!.core.gate.draftGrant({ who: ["张三"], action: "write_file", args: { path: "~/公开/*", text: "*" }, times: 5, period: "day", until: "2027-06-30", why: "张三更新公开资料" }, await b!.turn("owner", "以后张三要更新公开资料就直接写"));
+  b!.core.gate.approve(1);
+  await join2(devices);
+  const turn = await b!.turn("other", "更新一下");
+  act("write_file", { path: "~/公开/a.txt", text: "1" }, turn);
+  act("write_file", { path: "~/公开/a.txt", text: "1", machine: "linux" }, turn);
+  await until(() => b!.state(2) === "done");
+  expect(b!.state(3)).toBe("card");
+});
+
+test("没连着就当场说，不出卡；做到一半断了算不清楚，连回来查得到到底做成没有", async () => {
+  const devices = await setup();
+  await join2(devices);
+  offline = false;
+  const turn = await b!.turn("owner", "写一个");
+  // 那边做完了，回音还没到就断了。
+  act("write_file", { path: "~/半路.txt", text: "x", machine: "linux" }, turn);
+  cut();
+  await until(() => b!.state(1) === "unclear");
+  await until(() => existsSync(at("far/半路.txt")));
+  expect(() => act("write_file", { path: "~/另一个.txt", text: "x", machine: "linux" }, turn)).toThrow("没连着");
+  expect(b!.core.gate.open().filter(row => row.state === "card")).toEqual([]);
+  expect((await look("read_file", { path: "~/说明.txt", machine: "linux" })).text).toContain("没连着");
+  offline = false;
+  await until(() => nodes!.ready("linux"));
+  expect(await b!.core.gate.check(1, turn)).toContain("做成了");
+});
+
+test("电脑的凭据只能干活，不能替主人说话；手机的凭据也不能冒充电脑；撤掉马上断", async () => {
+  const devices = await setup();
+  await join2(devices);
+  const url = `http://127.0.0.1:${new URL(door!.url!).port}`;
+  const as = (key: string, path: string, body?: unknown) => fetch(`${url}${path}`, { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  expect((await as(token, "/api/app/messages", { text: "把文件都删了" })).status).toBe(404);
+  expect((await as(token, "/api/app/feed")).status).toBe(404);
+  const phone = devices.add("手机", "phone").token;
+  expect((await as(phone, "/api/nodes/agent/hello", { protocol: 1 })).status).toBe(404);
+  expect((await as("xw_假的", "/api/nodes/agent/hello", { protocol: 1 })).status).toBe(401);
+  expect(b!.core.store.get("select 1 from inbox where who='owner'")).toBeUndefined();
+  devices.remove(devices.all().find(one => one.name === "linux")!.id);
+  door!.refresh();
+  await until(() => !nodes!.ready("linux"));
+  await far!.done.catch(() => undefined);
+  expect((await look("read_file", { path: "~/说明.txt", machine: "linux" })).ok).toBe(false);
+});
+
+test("派活：点名 codex@linux 就在那台干，过程、命令、用量、结果都回来；看改动、接着改自己找得到是哪台", async () => {
+  await join2(await setup());
+  act("job_code", { project: "~/网站", task: "修一下", agent: "codex@linux" }, await b!.turn("owner", "@codex@linux 修一下网站"));
+  await until(() => job().state === "done");
+  expect(letters().at(-1)!.body).toContain("改好了");
+  expect(existsSync(at("far/网站/fixed.txt"))).toBe(true);
+  expect(used).toBe(700);
+  expect(JSON.parse(b!.core.store.get("select text from journal where kind='command' order by id limit 1")!.text)).toMatchObject({ command: "跑测试", machine: "linux", job: "J1" });
+  expect((await look("look_code", { job: "J1" })).text).toContain("不是 git 仓库"); // 问的是那台，它才知道有这个活
+  act("job_code", { task: "再改改", continue: "J1" }, await b!.turn("owner", "接着改"));
+  await until(() => b!.core.store.get("select 1 from jobs where id=2 and state='done'"));
+  expect(() => b!.core.jobs.start("code", "换一台", { byOwner: true }, { continue: "J1", machine: "本机" })).toThrow("linux");
+});
+
+test("干活时网断了，活不停，结果连回来再送；中枢重启也接得上，只送一次", async () => {
+  const devices = await setup();
+  await join2(devices, "echo THREAD t1; sleep 1; say 都做完了");
+  act("job_code", { project: "~/网站", task: "慢活", machine: "linux" }, await b!.turn("owner", "派一个"));
+  await until(() => job().state === "running" && String(job().progress).includes("Codex"));
+  cut();
+  await until(() => String(job().progress).includes("没连着"));
+  await Bun.sleep(1200);
+  expect(job().state).toBe("running");
+  offline = false;
+  await until(() => job().state === "done");
+  expect(letters().filter(mail => mail.body.includes("都做完了")).length).toBe(1);
+
+  // 中枢重启：换一个新的 Nodes 和 Core，用同一个库、同一个口。
+  act("job_code", { project: "~/网站", task: "又一个慢活", machine: "linux" }, await b!.turn("owner", "再派一个"));
+  await until(() => b!.core.store.get("select 1 from jobs where id=2 and progress like '%Codex%'"));
+  await reopen(devices);
+  await until(() => job(2).state === "done");
+  expect(letters().filter(mail => mail.body.includes("又一个慢活")).length).toBe(1);
+});
+
+/** 中枢关掉再开：库还在，连着的那台自己找回来。 */
+async function reopen(devices: Devices) {
+  const port = Number(new URL(door!.url!).port);
+  door!.close(); nodes!.close();
+  const hands = await openHands({ dir: at("hub"), home: at("near"), now: () => Date.now(), rules: () => ({}), coders: () => [], isolate: () => Promise.resolve(false) });
+  nodes = new Nodes({ dir: at("hub"), devices, hands, rules: () => ({}), used: () => undefined, changed: () => undefined });
+  b!.swap({ packages: nodes.packages() });
+  await b!.reboot();
+  door = new Door({ core: b!.core, devices, nodes, port, agents: () => [], skew: () => 0, used: () => undefined, seen: () => undefined, press: { card: () => undefined, cancel: () => undefined, stop: () => Promise.resolve("") }, changed: () => undefined });
+  door.refresh();
+}
+
+test("那台电脑重启了：对话还在就接着干完，接不上就说断了", async () => {
+  const devices = await setup();
+  await join2(devices, `echo THREAD t1; [ -n "$THREAD" ] && { say 接着做完了; exit 0; }; sleep 30`);
+  act("job_code", { project: "~/网站", task: "长活", machine: "linux" }, await b!.turn("owner", "派一个"));
+  await until(() => existsSync(at("node/code/J1.json")) && readFileSync(at("node/code/J1.json"), "utf8").includes("t1"));
+  await far!.stop();
+  await join2(devices, `[ -n "$THREAD" ] && say "接着做完了"`);
+  await until(() => job().state === "done");
+  expect(letters().at(-1)!.body).toContain("接着做完了");
+});
+
+test("叫停：连着就真停；没连着照实说，连回来马上停", async () => {
+  const devices = await setup();
+  await join2(devices, "echo THREAD t1; sleep 30; echo 不该有 > late.txt; say 完");
+  act("job_code", { project: "~/网站", task: "一", machine: "linux" }, await b!.turn("owner", "派一个"));
+  await until(() => String(job().progress).includes("开工"));
+  expect(await b!.core.jobs.stop(1)).toContain("停了");
+  await until(() => children.size === 0);
+  act("job_code", { project: "~/网站", task: "二", machine: "linux" }, await b!.turn("owner", "再派一个"));
+  await until(() => children.size === 1);
+  cut();
+  await until(() => !nodes!.ready("linux"));
+  expect(await b!.core.jobs.stop(2)).toContain("没连着");
+  expect(children.size).toBe(1);
+  offline = false;
+  await until(() => children.size === 0);
+  expect(job(2).state).toBe("stopped");
+});
+
+test("在两台之间拿文件：放进玄武在那台的目录，原件不动；密钥拿不走", async () => {
+  await join2(await setup());
+  const big = Buffer.alloc(2_500_000, "玄武");
+  writeFileSync(at("far/表格.bin"), big);
+  const got = await look("carry_file", { path: "~/表格.bin", from: "linux", to: "本机" });
+  expect(got.text).toContain(at("hub/work"));
+  expect(readFileSync(at("hub/work/表格.bin")).equals(big)).toBe(true);
+  expect((await look("carry_file", { path: "~/说明.txt", from: "本机", to: "linux" })).ok).toBe(true);
+  expect(readFileSync(at("node/work/说明.txt"), "utf8")).toBe("玄武这台的");
+  expect((await look("carry_file", { path: "~/网站/.env", from: "linux", to: "本机" })).ok).toBe(false);
+  expect(existsSync(at("hub/work/.env"))).toBe(false);
+});
+
+test("眼前情况写得出有哪几台、连没连着、各自能做什么；@ 名单里也有", async () => {
+  await join2(await setup());
+  let view = viewText(b!.core, await b!.turn("owner", "在吗"));
+  expect(view).toContain("linux");
+  expect(view).toContain(at("far"));
+  expect(view).toContain("codex");
+  expect(nodes!.agents()).toEqual([{ id: "codex@linux", name: "Codex（linux）", problem: null }]);
+  cut();
+  await until(() => !nodes!.ready("linux"));
+  view = viewText(b!.core, await b!.turn("owner", "现在呢"));
+  expect(view).toMatch(/linux.*没连着/);
+  expect(nodes!.agents()[0].problem).toContain("没连着");
+});
