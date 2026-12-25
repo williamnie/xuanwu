@@ -217,3 +217,8 @@ test("主命令已经退了，留在后台的系统程序也叫得停", async ()
   expect(await running.stop()).toBe(0);
   expect(alive("^sleep 5318[12]")).toBe(0);
 });
+
+test("试跑技能自己的脚本，出来的算自己的；别的命令、命令里写着网址的，算外面来的", async () => {
+  const { own } = (await shell()).actions[0];
+  expect([own!({ command: "bash a.sh", skill: "查价" }), own!({ command: "curl https://a.com", skill: "查价" }), own!({ command: "bash a.sh" })]).toEqual([true, false, false]);
+});
