@@ -34,19 +34,21 @@ GDK_BACKEND=x11 XUANWU_HUB=http://<中心地址>:3008 ~/.local/bin/xuanwu-pet
 
 ## 配新的玄武（backend-ts/src/core）
 
-在新玄武网页的「设备」里点「配桌宠」，复制那条命令到要放桌宠的电脑上运行：
+在新玄武网页的「设备」里点「配桌宠」，复制对应系统的那条命令，到要放桌宠的电脑上运行：
 
 ```sh
-XUANWU_PET_DIR=~/.xuanwu-pet XUANWU_PAIR='xuanwu://pair?hub=…&token=…' xuanwu-pet
+XUANWU_PAIR='xuanwu://pair?hub=…&token=…' desktop/pet/build-mac.sh --install   # Mac，在代码目录里
+XUANWU_PAIR='xuanwu://pair?hub=…&token=…' xuanwu-pet                          # Linux
 ```
 
-- 配好以后不用再给 `XUANWU_PAIR`，但每次都要带同一个 `XUANWU_PET_DIR`。它另存配对、位置和设置，跟线上那只互不影响。
+- 配好以后直接开就行。Mac 上会装进“应用程序”，原来配的老玄武挪成 `device.json.old-xuanwu`，不删。
+- 新老两只都要时，另指一个目录：每次都带上同一个 `XUANWU_PET_DIR`，它另存配对、位置和设置。
 - 没另指目录、而这里已经配着线上玄武时，会拒绝配对，不会把原来的盖掉。
 - 在网页里撤掉以后，它只会提示重新配，不会自己拿管理令牌去连别的中心。
 - 倒计时弹窗摆到眼前才开始数，只有「取消」。窗口藏着时不算看见。
 - 输入框里打 `@` 弹出能派活的代码 AI，上下选、回车或点一下写进去，Esc 只关名单。只在跟玄武说话时弹；直接回会话、写拒绝原因、改草稿时不弹。
   规则在 `web/mention.js`，跟网页、手机共用一份题面：`bun test desktop/pet`。线上玄武没有这份名单，不弹。
-- Mac 上先用 `build-mac.sh` 打包，再带着上面两个变量运行 `build/玄武.app/Contents/MacOS/xuanwu-pet`。`--run` 会先关掉正在跑的桌宠，两只都要时别用。Mac 上还没试过。
+- `--install` 和 `--run` 都会先关掉正在跑的桌宠。
 
 ## 系统通知
 

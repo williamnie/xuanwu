@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 在 Mac 上编译玄武桌宠并打成 build/玄武.app（不占 Dock，只在菜单栏有图标），本机临时签名。
 # 用法：desktop/pet/build-mac.sh [--run]
+#   XUANWU_PAIR='…' desktop/pet/build-mac.sh --install   装进“应用程序”并配上新玄武；以后双击就开，更新时不用再带 XUANWU_PAIR
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -35,13 +36,27 @@ touch "$APP/Contents/Resources/notices-v1"
 codesign --force --deep --sign - "$APP" >/dev/null
 echo "built $(pwd)/$APP"
 
-if [[ "${1:-}" == "--run" ]]; then
+if [[ "${1:-}" == "--install" ]]; then
+  TO=/Applications; [[ -w "$TO" ]] || { TO="$HOME/Applications"; mkdir -p "$TO"; }
+fi
+if [[ "${1:-}" == "--run" || "${1:-}" == "--install" ]]; then
   # 旧进程不一定理会 SIGTERM；不等它退出，open 只会把旧的那只唤到前台。
   pkill -x "$BIN" 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x "$BIN" >/dev/null || break; sleep 0.3; done
   pkill -9 -x "$BIN" 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x "$BIN" >/dev/null || break; sleep 0.3; done
+  if [[ "$1" == "--install" ]]; then
+    # 原来配的是老玄武的话，那份配对挪到一边，不删。
+    old="$HOME/Library/Application Support/xuanwu-pet/device.json"
+    if [[ -n "${XUANWU_PAIR:-}" && -f "$old" ]] && ! grep -Eq '"paired": *true' "$old"; then mv "$old" "$old.old-xuanwu"; echo "老玄武的配对挪到了 $old.old-xuanwu"; fi
+    rm -rf "$TO/玄武.app"
+    ditto "$APP" "$TO/玄武.app"
+    APP="$TO/玄武.app"
+    echo "installed $APP"
+  fi
+  given=()
+  [[ -z "${XUANWU_PAIR:-}" ]] || given=(--env "XUANWU_PAIR=$XUANWU_PAIR")
   # 旧进程刚退出时 LaunchServices 偶尔返回 -600，稍等重试一次。
-  open "$APP" || { sleep 1; open "$APP"; }
+  open ${given[@]+"${given[@]}"} "$APP" || { sleep 1; open ${given[@]+"${given[@]}"} "$APP"; }
   echo "started"
 fi

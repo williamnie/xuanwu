@@ -358,11 +358,14 @@ function devicesTab(s: State): Kid[] {
   const code = () => {
     if (!pairing) return null;
     const { kind, name, uri } = pairing;
-    const text = kind === "pet" ? `XUANWU_PET_DIR=~/.xuanwu-pet XUANWU_PAIR='${uri}' xuanwu-pet` : kind === "node" ? `XUANWU_PAIR='${uri}' bun run src/core/packages/node/main.ts` : uri;
-    return section(kind === "node" ? `在那台电脑的玄武代码目录 backend-ts 里运行，配好“${name}”` : kind === "pet" ? `在那台电脑上运行，配好“${name}”` : `用玄武 App 扫，配好“${name}”`, [
-      ...(kind === "phone" ? [tag("div", "lab-qr", { role: "img", "aria-label": "配对二维码" }, qrCode(uri))] : []), tag("code", "lab-code", {}, text),
-      tag("div", "lab-actions", {}, button("复制", () => navigator.clipboard.writeText(text), { small: true }), button("收起", async () => { pairing = undefined; render(); }, { icon: "x", small: true })),
-      note(kind === "node" ? "只显示这一次，十分钟没人用就作废。连上以后玄武就能在那台看文件、派代码活，规矩跟这台一样；那台不能替你说话。以后再开不用带这一串。" : "只显示这一次，十分钟没人用就作废。谁拿到它谁就能替你说话，别发给别人。"),
+    const given = `XUANWU_PAIR='${uri}'`;
+    const lines: Array<[string, string]> = kind === "pet" ? [["Mac，在玄武代码目录里", `${given} desktop/pet/build-mac.sh --install`], ["Linux", `${given} xuanwu-pet`]]
+      : [["", kind === "node" ? `${given} scripts/core-service.sh install node` : uri]];
+    return section(kind === "node" ? `在那台电脑的玄武代码目录里运行，配好“${name}”，以后开机自己连` : kind === "pet" ? `在那台电脑上运行，配好“${name}”` : `用玄武 App 扫，配好“${name}”`, [
+      ...(kind === "phone" ? [tag("div", "lab-qr", { role: "img", "aria-label": "配对二维码" }, qrCode(uri))] : []),
+      ...lines.flatMap(([where, text]) => [...(where ? [note(where)] : []), tag("code", "lab-code", {}, text), tag("div", "lab-actions", {}, button("复制", () => navigator.clipboard.writeText(text), { small: true }))]),
+      tag("div", "lab-actions", {}, button("收起", async () => { pairing = undefined; render(); }, { icon: "x", small: true })),
+      note(kind === "node" ? "只显示这一次，十分钟没人用就作废。连上以后玄武就能在那台看文件、派代码活，规矩跟这台一样；那台不能替你说话。" : "只显示这一次，十分钟没人用就作废。谁拿到它谁就能替你说话，别发给别人。"),
     ], "");
   };
   /** 接聊天软件。用的是主人自己的号，所以要知道哪个号是他。 */
