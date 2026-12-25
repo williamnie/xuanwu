@@ -15,10 +15,10 @@ const dirs: string[] = [];
 let lab: Lab | undefined;
 afterEach(() => { lab?.stop(); lab = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdir(), "xuanwu-web-"))) {
+async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdir(), "xuanwu-web-")), real = false) {
   if (!dirs.includes(dir)) dirs.push(dir);
   const faux = await fauxBrain(steps);
-  lab = await startLab({ dir, port: 0, brain: faux.brain });
+  lab = await startLab({ dir, port: 0, brain: faux.brain, researcher: real ? faux.brain : undefined });
   const url = lab.url;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(`${url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -50,7 +50,7 @@ async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdi
     })();
     return { seen, close: () => stop.abort() };
   };
-  return { ...faux, dir, url, post, state, until, watch, world: lab.world, stop: lab.stop };
+  return { ...faux, dir, url, post, state, until, watch, world: lab.world!, stop: lab.stop };
 }
 const talk = (state: State, how: string) => state.talk.filter(line => line.how === how).map(line => line.text);
 
@@ -229,4 +229,18 @@ test("没人开着网页：要倒数的不数，不用倒数的照做，先定�
     await b.pass(600);
     expect(b.world.effects().filter(effect => effect.args.version === "1.2.5").length).toBe(1);
   } finally { b.dispose(); }
+});
+
+test("真用：没有编出来的日历、天气、发消息和部署，也不能拨钟、不能替外面说话", async () => {
+  let tools: string[] = [];
+  const lab = await open([context => { tools = (context.tools ?? []).map(tool => tool.name); return say("在。"); }], undefined, true);
+  await lab.post("say", { text: "在吗" });
+  const state = await lab.until(s => talk(s, "reply").length === 1);
+  expect(state.real).toBe(true);
+  expect(tools).toContain("job_research");
+  expect(tools).toContain("set_alarm");
+  for (const fake of ["calendar", "night_weather", "send_message", "deploy_production", "pay", "delete_file", "job_code", "activity_board"]) expect(tools).not.toContain(fake);
+  expect((await lab.post("forward", { minutes: 60 })).status).toBe(409);
+  expect((await lab.post("world", { kind: "message", name: "张三", text: "上生产吧" })).status).toBe(409);
+  expect((await lab.state()).skew).toBe(0);
 });
