@@ -50,6 +50,13 @@ test("看得到主目录：列目录、按名字找、读文字", async () => {
   expect(part.text).not.toContain("第一行");
 });
 
+test("按名字找，对上一个词就算，对上越多越靠前", async () => {
+  put("Documents/合同/买车合同.txt", "x");
+  const lines = (await use("find_files", { name: "租赁 合同 租房 押金" })).text.split("\n");
+  expect(lines[1]).toContain("2026 租房合同.txt");
+  expect(lines.join()).toContain("买车合同.txt");
+});
+
 test("每次看都记下真实路径；先记再给内容", async () => {
   const { log } = await use("read_file", { path: "~/Documents/../Documents/笔记.md" });
   expect(log[0]).toMatchObject({ kind: "file", status: "read", detail: { path: join(home, "Documents/笔记.md") } });
