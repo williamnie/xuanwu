@@ -1,7 +1,9 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { type Bench, bench } from "../exam/bench.ts";
 import { type Coder, codePackage } from "./code.ts";
 import type { FileRules } from "./files.ts";
@@ -13,7 +15,7 @@ import type { FileRules } from "./files.ts";
 const root = mkdtempSync(join(tmpdir(), "xuanwu-code-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 let now: Bench | undefined;
-afterEach(() => { now?.dispose(); now = undefined; });
+afterEach(() => { now?.dispose(); now = undefined; for (const child of children) end(child); });
 
 const git = (cwd: string, ...args: string[]) => {
   const run = Bun.spawnSync(["git", ...args], { cwd });
@@ -34,12 +36,26 @@ function owner() {
   git(project, "commit", "-qm", "开头");
   return { home, project };
 }
-/** 照脚本干活的 AI。交代单从标准输入进来，不出现在进程列表里；$THREAD 是上一次那段对话。 */
-const scripted = (id: "codex" | "claude", script: string): Coder => ({
-  id, name: id === "codex" ? "Codex" : "Claude",
-  argv: ({ thread, mode }) => ["/usr/bin/env", "bash", "-c", `THREAD=$1 MODE=$2 TASK=$(cat); say() { printf 'SAY %s\\n' "$1"; }; ${script}`, "_", thread ?? "", mode],
-  read: line => line.startsWith("SAY ") ? { said: line.slice(4) } : line.startsWith("THREAD ") ? { thread: line.slice(7) } : line.startsWith("RUN ") ? { command: line.slice(4) } : line.startsWith("BAD ") ? { problem: line.slice(4) } : line.startsWith("USED ") ? { used: { input: Number(line.slice(5)), cached: 0, output: 0, calls: 1 } } : {},
-});
+/** 照脚本干活的 AI。$THREAD 是上一次那段对话，$TASK 是给它的话。真的那两个是 Codex 的 RPC 和 herdr 里的 Claude，见 coders.ts。 */
+function scripted(id: "codex" | "claude", script: string): Coder {
+  return { id, name: id === "codex" ? "Codex" : "Claude", run({ cwd, mode, prompt, thread, step }) {
+    const child = spawn("bash", ["-c", `say() { printf 'SAY %s\\n' "$1"; }; ${script}`], { cwd, detached: true, env: { ...process.env, THREAD: thread ?? "", MODE: mode, TASK: prompt }, stdio: ["ignore", "pipe", "ignore"] });
+    children.add(child);
+    createInterface({ input: child.stdout! }).on("line", line => {
+      const [, word, rest] = /^(\w+) (.*)$/.exec(line) ?? [];
+      if (word === "SAY") step({ said: rest });
+      if (word === "THREAD") step({ thread: rest });
+      if (word === "RUN") step({ command: rest });
+      if (word === "USED") step({ used: { input: Number(rest), cached: 0, output: 0, calls: 1 } });
+      if (word === "BAD") bad = rest;
+    });
+    let bad = "";
+    const done = new Promise<void>((yes, no) => child.on("close", code => { children.delete(child); bad || code ? no(new Error(bad || `退出码 ${code}`)) : yes(); }));
+    return { done, async stop() { end(child); await done.catch(() => undefined); } };
+  } };
+}
+const children = new Set<ChildProcess>();
+const end = (child: ChildProcess) => { try { process.kill(-child.pid!, "SIGKILL"); } catch { /* 已经退了 */ } };
 const FIX = "sed -i.bak 's/a - b/a + b/' add.js; rm add.js.bak; say 改好了";
 
 async function open(scripts: { codex?: string; claude?: string }, at = owner(), rules: () => FileRules = () => ({})) {
@@ -90,15 +106,12 @@ test("主人点名用哪个就用哪个；没点名用排在前面的；没装�
   const one = await open({ codex: "say 我是甲" });
   const none = await one.act({ agent: "claude" });
   expect([none.ok, none.text.includes("Claude")]).toEqual([false, true]);
-});
-
-test("带着主人自己的环境跑，记号写明是玄武派的，不会被当成主人自己的会话；玄武的密钥不给它", async () => {
-  Object.assign(process.env, { XUANWU_SEARCH_KEY: "玄武的密钥", CLAUDECODE: "1", MY_OWN_SETTING: "主人的设置" });
-  try {
-    const lab = await open({ codex: `say "[$XUANWU_MANAGED_EXECUTION][$XUANWU_SEARCH_KEY][$CLAUDECODE][$MY_OWN_SETTING][$HOME]"` });
-    await lab.act({});
-    expect((await lab.done(1)).result).toContain(`[1][][][主人的设置][${process.env.HOME}]`);
-  } finally { for (const key of ["XUANWU_SEARCH_KEY", "CLAUDECODE", "MY_OWN_SETTING"]) delete process.env[key]; }
+  one.bench.dispose();
+  // 装了但用不了的，把原因说出来。
+  const at = owner();
+  const broken = codePackage({ dir: join(at.home, "code"), home: at.home, rules: () => ({}), coders: () => [{ ...scripted("claude", "say 不该开工"), problem: () => "没装 herdr" }] });
+  now = await bench({ packages: [broken] });
+  expect(() => now!.core.jobs.start("code", "改", { byOwner: true }, { project: at.project, agent: "claude" })).toThrow("没装 herdr");
 });
 
 test("主人原来没提交的改动不算它的；它也动了同一个文件，要说出来；它自己提交的列得出", async () => {
@@ -163,13 +176,11 @@ test("同一个项目一次只让一个改，主人的目录不会被两个一�
   expect([third.ok, third.text.includes("两个")]).toEqual([false, true]);
 });
 
-test("叫停就全部退出，躲到后台的也算；改到一半的留在原地，说得出停在哪", async () => {
-  const lab = await open({ codex: "echo '// 半截' >> add.js; echo RUN 慢命令; setsid nohup sleep 87651 >/dev/null 2>&1 & (sleep 87651 &); sleep 87651; say 不该回来" });
+test("叫停就停，之后的结果不算；改到一半的留在原地，说得出停在哪", async () => {
+  const lab = await open({ codex: "echo '// 半截' >> add.js; echo RUN 慢命令; sleep 87651; say 不该回来" });
   await lab.act({});
   await lab.until(() => running("sleep 87651") && lab.row(1)!.progress.includes("慢命令"));
-  const said = await lab.bench.core.jobs.stop(1);
-  expect(said).toContain("慢命令");
-  expect(said).not.toContain("还剩");
+  expect(await lab.bench.core.jobs.stop(1)).toContain("慢命令");
   expect(running("sleep 87651")).toBe("");
   await Bun.sleep(100);
   expect([lab.row(1)!.state, lab.row(1)!.result]).toEqual(["stopped", ""]);
@@ -185,17 +196,22 @@ test("它说没成就是没成，原因带回来；一声不吭退出也算没�
   await lab.act({ agent: "claude" });
   const silent = await lab.done(2);
   expect([silent.state, silent.result.includes("3")]).toEqual(["failed", true]);
+  const { act, done } = await open({ codex: "true" });
+  await act({});
+  expect((await done(1)).state).toBe("failed");
 });
 
-test("跑到一半重启：进程都没了，活算没做完，改到一半的还在，能接着改", async () => {
-  const lab = await open({ codex: "echo THREAD t-1; if grep -q 半截 add.js; then say \"接上了[$THREAD]\"; else echo '// 半截' >> add.js; echo RUN 半截; sleep 76543; fi" });
+test("跑到一半重启：还是同一个活，接上原来那段对话干完，之前改的也算它的；没说过话的那种只能算断了", async () => {
+  const lab = await open({ codex: `if [ -n "$THREAD" ]; then say "接上了[$THREAD]"; else echo THREAD t-1; echo '// 半截' >> add.js; echo RUN 半截; sleep 76543; fi` , claude: "sleep 76544" });
   await lab.act({});
   await lab.until(() => lab.row(1)!.progress.includes("半截"));
+  const other = lab.bench.core.jobs.start("code_look", "看看", { byOwner: true }, { project: lab.project, agent: "claude" });
   await lab.bench.reboot();
-  await lab.until(() => !running("sleep 76543"));
-  expect([lab.row(1)!.state, lab.row(1)!.result.includes("重启")]).toEqual(["failed", true]);
-  await lab.act({ project: undefined, task: "接着", continue: "J1" }, "follow");
-  expect((await lab.done(2)).result).toContain("接上了[t-1]");
+  const job = await lab.done(1);
+  expect(job.state).toBe("done");
+  for (const part of ["接上了[t-1]", "add.js"]) expect(job.result).toContain(part);
+  expect([lab.row(other)!.state, lab.row(other)!.result.includes("重启")]).toEqual(["failed", true]);
+  expect(lab.bench.core.store.all("select id from inbox where channel='code'").length).toBe(1);
 });
 
 test("主人设了不让看的、放密钥的、没有的目录，当场说做不了，不当成跑过的活", async () => {

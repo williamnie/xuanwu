@@ -1,31 +1,84 @@
 import { expect, test } from "bun:test";
-import { claudeStep, codexStep } from "./coders.ts";
+import type { ExecutorProvider, ProviderEvent, ProviderRecoveryInput } from "../../providers/types.ts";
+import type { Step } from "./code.ts";
+import { coderOf } from "./coders.ts";
 
-/** Codex 吐出来的事件，照真跑一次抄下来的。 */
-const line = (event: unknown) => codexStep(JSON.stringify(event));
+/** 考题：老版本的执行层（Codex 走 RPC，Claude 走 herdr）说的话，翻成派活这边要的几样。事件的样子照真的抄。 */
+const TOTAL = (input: number, cached: number, output: number) => ({ runEvent: { cost: { usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } } });
+function fake(id: "codex" | "claude", events: Array<Record<string, unknown>>, more: Partial<ExecutorProvider> = {}) {
+  const asked: Array<ProviderRecoveryInput & { how: string }> = [];
+  const steps: Step[] = [];
+  const play = (how: string) => async (input: ProviderRecoveryInput) => {
+    asked.push({ ...input, how });
+    setTimeout(() => { for (const event of events) input.onEvent?.({ provider: id, session: { provider: id, sessionId: "s1", turnId: "t1" }, ...event } as ProviderEvent); }, 5);
+    return { runId: "r", session: { provider: id, sessionId: "s1", turnId: "t1" } };
+  };
+  const provider = { id, capabilities: [], run: play("run"), recover: play("recover"), ...more } as unknown as ExecutorProvider;
+  const start = (job: { mode?: "change" | "look"; thread?: string } = {}) => coderOf(provider, () => ({})).run({ job: "J1", cwd: "/tmp", mode: "change", prompt: "接着\r\n改\u001b", whole: "完整交代", step: one => { steps.push(one); }, ...job });
+  return { start, asked, steps };
+}
+const item = (method: string, one: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ type: "raw", raw: { method, payload: JSON.stringify({ item: one }) }, ...more });
+const DONE = { type: "done", status: "completed", raw: { method: "turn/completed" }, runEvent: { terminal: true, outcome: "succeeded" } };
 
-test("看得出说了什么、跑了什么、用了多少，缓存的不重复算", () => {
-  expect(line({ type: "thread.started", thread_id: "t1" })).toEqual({ thread: "t1" });
-  expect(line({ type: "item.completed", item: { type: "agent_message", text: "改好了" } })).toEqual({ said: "改好了" });
-  expect(line({ type: "item.started", item: { type: "command_execution", command: "npm test", exit_code: null } })).toEqual({ command: "npm test" });
-  expect(line({ type: "item.completed", item: { type: "command_execution", command: "npm test", exit_code: 1 } })).toEqual({ ran: { command: "npm test", code: 1 } });
-  expect(line({ type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 80, output_tokens: 5 } })).toEqual({ problem: "", used: { input: 20, cached: 80, output: 5, calls: 1 } });
+test("Codex：说了什么、跑了什么、是哪段对话、用了多少；之前那段对话用掉的不重复算", async () => {
+  const { start, steps, asked } = fake("codex", [
+    item("item/started", { type: "commandExecution", command: "npm test" }, { type: "tool", command: "npm test" }),
+    item("item/completed", { type: "commandExecution", command: "npm test", exitCode: 1 }, { type: "tool", command: "npm test" }),
+    item("item/completed", { type: "agentMessage", text: "改好了" }),
+    { type: "raw", raw: { method: "thread/tokenUsage/updated", payload: JSON.stringify({ tokenUsage: { last: { inputTokens: 100, cachedInputTokens: 80, outputTokens: 5 } } }) }, ...TOTAL(1100, 880, 55) },
+    { type: "raw", raw: { method: "thread/tokenUsage/updated", payload: JSON.stringify({ tokenUsage: { last: { inputTokens: 200, cachedInputTokens: 150, outputTokens: 5 } } }) }, ...TOTAL(1300, 1030, 60) },
+    DONE,
+  ]);
+  await start().done;
+  expect(steps).toContainEqual({ thread: "s1" });
+  expect(steps).toContainEqual({ command: "npm test" });
+  expect(steps).toContainEqual({ ran: { command: "npm test", code: 1 } });
+  expect(steps).toContainEqual({ said: "改好了" });
+  expect(steps.filter(one => one.used)).toEqual([{ used: { input: 70, cached: 230, output: 10, calls: 1 } }]);
+  expect([asked[0].how, asked[0].policy?.nativeSummary.sandbox]).toEqual(["run", "danger-full-access"]);
 });
 
-test("出错说得出原因；中途断一下又接上的不算；不是事件的行不理", () => {
-  expect(line({ type: "error", message: "Reconnecting" }).problem).toBe("Reconnecting");
-  expect(line({ type: "turn.completed" }).problem).toBe("");
-  expect(line({ type: "turn.failed", error: { message: "额度用完了" } }).problem).toBe("额度用完了");
-  expect([codexStep("WARNING: x"), codexStep("{坏的"), line({ type: "以后新加的" })]).toEqual([{}, {}, {}]);
+test("Claude：最后一句、跑过的命令；终端不认的控制字符去掉", async () => {
+  const { start, steps, asked } = fake("claude", [
+    { type: "tool", text: "Bash", raw: { method: "herdr/tool" } },
+    { ...item("item/completed", { type: "commandExecution", command: "npm test", exitCode: 0 }), type: "tool_result", command: "npm test" },
+    { type: "text", text: "要点一下授权", raw: { method: "herdr/permission_request" } },
+    { type: "text", text: "修好了", raw: { method: "herdr/text" } },
+    { type: "done", raw: { method: "herdr/done" }, runEvent: { terminal: true, outcome: "succeeded", ...TOTAL(100, 90, 5).runEvent } },
+  ]);
+  await start().done;
+  expect(steps.filter(one => one.said)).toEqual([{ said: "修好了" }]);
+  expect(steps).toContainEqual({ ran: { command: "npm test", code: 0 } });
+  expect(steps).toContainEqual({ used: { input: 10, cached: 90, output: 5, calls: 1 } });
+  expect(asked[0].prompt).toBe("接着\n改");
 });
 
-const claude = (event: unknown) => claudeStep(JSON.stringify(event));
-test("Claude 的也一样看得懂；它自己派出去的小工说的话不算它说的", () => {
-  expect(claude({ type: "system", subtype: "init", session_id: "s1" })).toEqual({ thread: "s1" });
-  expect(claude({ type: "assistant", message: { content: [{ type: "text", text: "改好了" }] } })).toEqual({ said: "改好了" });
-  expect(claude({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "npm test" } }] } })).toEqual({ command: "npm test" });
-  expect(claude({ type: "assistant", parent_tool_use_id: "x", message: { content: [{ type: "text", text: "小工说的" }] } })).toEqual({});
-  expect(claude({ type: "result", is_error: false, result: "改好了", usage: { input_tokens: 2, cache_creation_input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 5 } })).toEqual({ problem: "", said: "改好了", used: { input: 12, cached: 90, output: 5, calls: 1 } });
-  expect(claude({ type: "result", is_error: true, result: "登录过期了" }).problem).toBe("登录过期了");
-  expect([claudeStep("不是事件"), claude({ type: "rate_limit_event" })]).toEqual([{}, {}]);
+test("接着上次的对话走恢复，接不上时有完整交代可用；只查不改的给只读", async () => {
+  const { start, asked } = fake("codex", [DONE]);
+  await start({ thread: "s0", mode: "look" }).done;
+  expect([asked[0].how, asked[0].session.sessionId, asked[0].freshSessionPrompt, asked[0].policy?.nativeSummary.sandbox]).toEqual(["recover", "s0", "完整交代", "read-only"]);
+});
+
+test("没成的说得出原因；断一下自己又接上的，等它真的做完", async () => {
+  await expect(fake("codex", [{ type: "done", status: "failed", error: "额度用完了", raw: { method: "turn/completed" }, runEvent: { terminal: true, outcome: "failed" } }]).start().done).rejects.toThrow("额度用完了");
+  let looked = 0;
+  const { start, steps } = fake("codex", [{ type: "error", error: "Reconnecting", raw: { method: "error" }, runEvent: { terminal: true, outcome: "failed", retryable: true } }],
+    { readSession: async () => ({ turns: [{ id: "t1", status: ++looked < 2 ? "inProgress" : "completed", items: [{ type: "agentMessage", text: "还是做完了" }] }] }) });
+  await start().done;
+  expect(steps).toContainEqual({ said: "还是做完了" });
+  await expect(fake("claude", [], { run: async () => { throw new Error("herdr 没起来"); } }).start().done).rejects.toThrow("herdr 没起来");
+});
+
+test("叫停：把正在跑的那一轮打断；还没开起来就叫停的，一开起来就打断", async () => {
+  const cut: string[] = [];
+  const interrupt = async ({ session }: { session: { sessionId: string; turnId?: string } }) => { cut.push(`${session.sessionId}/${session.turnId}`); };
+  const one = fake("codex", [], { interrupt });
+  const going = one.start();
+  going.done.catch(() => undefined);
+  await Bun.sleep(20);
+  await going.stop();
+  const early = fake("codex", [], { interrupt }).start();
+  early.done.catch(() => undefined);
+  await early.stop();
+  expect(cut).toEqual(["s1/t1", "s1/t1"]);
 });
