@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep, getCurrentTools } from "@earendil-works/pi-ai";
 import { bench } from "../exam/bench.ts";
 import { fauxBrain } from "../exam/faux.ts";
+import { newCode } from "./browsers.ts";
 import { type Lab, startLab } from "./server.ts";
 import type { State } from "./state.ts";
 
@@ -21,9 +22,12 @@ async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdi
   const faux = await fauxBrain(steps);
   lab = await startLab({ dir, port: 0, brain: faux.brain, researcher: real ? faux.brain : undefined, home, old });
   const url = lab.url;
+  // 真用时先认浏览器：拿一次性的码换凭据。
+  const cookie = real ? await enter(url, newCode(dir)) : "";
+  const get = (path: string, init: { signal?: AbortSignal } = {}) => fetch(`${url}${path}`, { ...init, headers: { cookie } });
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-    fetch(`${url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
-  const state = async () => await (await fetch(`${url}/api/state`)).json() as State;
+    fetch(`${url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", cookie, ...headers }, body: JSON.stringify(body) });
+  const state = async () => await (await get("/api/state")).json() as State;
   const until = async (good: (state: State) => boolean, seconds = 8): Promise<State> => {
     for (const end = Date.now() + seconds * 1000; ;) {
       const now = await state();
@@ -35,7 +39,7 @@ async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdi
   /** 像网页那样：开着页面，但不自动报告“摆出来了”。 */
   const watch = async () => {
     const stop = new AbortController();
-    const response = await fetch(`${url}/api/events`, { signal: stop.signal });
+    const response = await get("/api/events", { signal: stop.signal });
     const reader = response.body!.getReader();
     const seen: State[] = [];
     void (async () => {
@@ -51,7 +55,12 @@ async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdi
     })();
     return { seen, close: () => stop.abort() };
   };
-  return { ...faux, dir, url, post, state, until, watch, world: lab.world!, stop: lab.stop };
+  return { ...faux, dir, url, cookie, get, post, state, until, watch, world: lab.world!, stop: lab.stop };
+}
+/** 填码，换回浏览器以后带着的凭据。 */
+async function enter(url: string, code: string): Promise<string> {
+  const answer = await fetch(`${url}/api/enter`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+  return answer.ok ? answer.headers.get("set-cookie")!.split(";")[0] : "";
 }
 const talk = (state: State, how: string) => state.talk.filter(line => line.how === how).map(line => line.text);
 
@@ -388,9 +397,9 @@ test("技能页：从哪来、每个文件都点得开；停用了它就看不�
   writeFileSync(join(from, "SKILL.md"), "---\nname: pdf\ndescription: 处理 PDF 时用\n---\n第一版"); writeFileSync(join(from, "scripts/a.py"), "print('<b>1</b>')");
   await lab!.core.actions.get("install_skill")!.run({ from }, "");
   expect((await web.state()).skills).toMatchObject([{ name: "pdf", from, files: ["SKILL.md", "scripts/a.py"], off: false }]);
-  const file = await fetch(`${web.url}/api/skill?name=pdf&file=${encodeURIComponent("scripts/a.py")}`);
+  const file = await web.get(`/api/skill?name=pdf&file=${encodeURIComponent("scripts/a.py")}`);
   expect([file.headers.get("content-type"), await file.text()]).toEqual(["text/plain; charset=utf-8", "print('<b>1</b>')"]);
-  expect((await fetch(`${web.url}/api/skill?name=pdf&file=../../xuanwu.db`)).status).toBe(404);
+  expect((await web.get("/api/skill?name=pdf&file=../../xuanwu.db")).status).toBe(404);
   await web.post("skill", { name: "pdf", act: "off" });
   expect(lab!.core.skills.list()).toEqual([]);
   expect((await web.state()).skills[0].off).toBe(true);
@@ -418,4 +427,53 @@ test("MCP 页：差的密钥在这里填，级别改得了，停用、删都行�
   await web.post("mcp", { name: "notes", act: "remove" });
   expect((await web.state()).mcp).toEqual([]);
   expect(await (await fetch(`${web.url}/oauth/mcp?code=x&state=假的`)).text()).toContain("没成");
+});
+
+test("真用时只认主人的浏览器：没认过的什么都看不到、什么都做不了，也不能替他点同意", async () => {
+  const web = await open([], undefined, true);
+  for (const path of ["state", "events", "trace", "agents", "skill?name=a&file=SKILL.md", "file/x"]) expect([path, (await fetch(`${web.url}/api/${path}`)).status]).toEqual([path, 401]);
+  const bare = (path: string, headers: Record<string, string> = {}) => fetch(`${web.url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}" });
+  for (const path of ["say", "press", "grant", "pair", "mcp", "skill", "upload", "stop", "chat"]) expect([path, (await bare(path, { origin: web.url })).status]).toEqual([path, 401]);
+  expect((await bare("say", { cookie: `${web.cookie}x` })).status).toBe(401);
+  // 告诉来的人怎么认，但不给码。
+  const words = await (await fetch(`${web.url}/api/state`)).text();
+  expect(words).toContain("code.ts");
+  expect(words).not.toMatch(/[A-Z0-9]{4}-[A-Z0-9]{4}/);
+  // 页面本身、看它活没活着、授权跳回来的那一下不用认。
+  expect((await fetch(web.url)).status).toBe(200);
+  expect(await (await fetch(`${web.url}/api/alive`)).json()).toEqual({ ok: true });
+  expect((await web.get("/api/state")).status).toBe(200);
+  expect((await web.state()).talk).toEqual([]);
+});
+
+test("码只能用一次、十分钟作废、猜错五次作废；浏览器记得住，撤掉马上不认，开着的页面也断", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-web-")), web = await open([], dir, true);
+  const code = newCode(dir);
+  expect(code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  expect(readFileSync(join(dir, "web-code.json"), "utf8")).not.toContain(code);
+  const second = await enter(web.url, ` ${code.toLowerCase().replaceAll("-", "")} `);
+  expect(second).not.toBe("");
+  expect(await enter(web.url, code)).toBe("");
+  const raw = await fetch(`${web.url}/api/enter`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: newCode(dir) }) });
+  expect(raw.headers.get("set-cookie")).toMatch(/HttpOnly.*SameSite=Strict/);
+  expect(await raw.text()).not.toContain(raw.headers.get("set-cookie")!.split(/[=;]/)[1]);
+  const guessed = newCode(dir);
+  for (let i = 0; i < 5; i++) expect(await enter(web.url, "AAAA-AAAA-AAAA")).toBe("");
+  expect(await enter(web.url, guessed)).toBe("");
+  newCode(dir, Date.now() - 11 * 60_000);
+  const late = newCode(dir, Date.now() - 11 * 60_000);
+  expect(await enter(web.url, late)).toBe("");
+  // 重启以后还认得。
+  await web.stop();
+  const again = await open([], dir, true);
+  const asSecond = (path: string, init: RequestInit = {}) => fetch(`${again.url}/api/${path}`, { ...init, headers: { cookie: second.replace(/^[^=]+/, again.cookie.split("=")[0]) } });
+  expect((await asSecond("state")).status).toBe(200);
+  const open_ = (await asSecond("events")).body!.getReader();
+  await open_.read();
+  const { browsers } = await again.state();
+  expect(browsers.length).toBe(4);
+  expect(JSON.stringify(browsers)).not.toContain(second.split("=")[1]);
+  await again.post("forget", { id: browsers[1].id });
+  expect((await asSecond("state")).status).toBe(401);
+  expect(await Promise.race([(async () => { for (;;) if ((await open_.read()).done) return "断了"; })(), Bun.sleep(3000)])).toBe("断了");
 });
