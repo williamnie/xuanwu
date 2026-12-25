@@ -175,7 +175,10 @@ boxed("合进主人正在用的代码：主人交代过的事，后续直接合�
   await lab.done(1);
   expect((await lab.act("merge_code", { job: "J1" }, "other")).state).toBe("card");
   expect(readFileSync(join(lab.project, "add.js"), "utf8")).toContain("a - b");
-  expect((await lab.act("merge_code", { job: "J1" }, "follow")).ok).toBe(true);
+  // 已经有卡在等的那件，再交还是那张卡，所以换一份活来考。
+  await lab.act("job_code", { project: lab.project, task: "再改" });
+  await lab.done(2);
+  expect((await lab.act("merge_code", { job: "J2" }, "follow")).ok).toBe(true);
   expect(readFileSync(join(lab.project, "add.js"), "utf8")).toContain("a + b");
 });
 
