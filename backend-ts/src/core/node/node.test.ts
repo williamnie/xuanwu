@@ -293,3 +293,46 @@ test("眼前情况写得出有哪几台、连没连着、各自能做什么；@ 
   expect(view).toMatch(/linux.*没连着/);
   expect(nodes!.agents()[0].problem).toContain("没连着");
 });
+
+test("codex@linux 和写明在 linux 上是一回事：授权、卡片都按实际那台算", async () => {
+  const devices = await setup({ coders: () => [scripted("codex", FIX)] });
+  mkdirSync(at("near/网站"));
+  await join2(devices);
+  // 授权写的是本机，AI 不限。
+  b!.core.gate.draftGrant({ who: ["张三"], action: "job_code", args: { project: "~/网站", agent: "*", continue: "*", task: "*", machine: "本机" }, times: 5, period: "day", until: "2027-06-30", why: "张三提的小毛病直接修" }, await b!.turn("owner", "张三提的小毛病以后直接修"));
+  b!.core.gate.approve(1);
+  const turn = await b!.turn("other", "修一下");
+  act("job_code", { project: "~/网站", task: "修", agent: "codex@linux" }, turn);
+  expect(b!.state(2)).toBe("card");
+  expect(b!.core.gate.preview(b!.core.gate.row(2))).toContain("linux");
+  act("job_code", { project: "~/网站", task: "修", agent: "codex", machine: "本机" }, turn);
+  await until(() => b!.state(3) === "done");
+  await until(() => existsSync(at("near/网站/fixed.txt")));
+  expect(existsSync(at("far/网站/fixed.txt"))).toBe(false);
+});
+
+test("那台做完了还没来得及送就重启：不重干，把做好的结果送回来", async () => {
+  const devices = await setup();
+  const once = "echo THREAD t1; echo 一次 >> count.txt; sleep 0.4; say 做好了";
+  await join2(devices, once);
+  act("job_code", { project: "~/网站", task: "活", machine: "linux" }, await b!.turn("owner", "派一个"));
+  await until(() => existsSync(at("far/网站/count.txt")));
+  cut();
+  await until(() => readFileSync(at("node/code/J1.json"), "utf8").includes("做好了"));
+  await far!.stop();
+  offline = false;
+  await join2(devices, once);
+  await until(() => job().state === "done");
+  expect(letters().at(-1)!.body).toContain("做好了");
+  expect(readFileSync(at("far/网站/count.txt"), "utf8").trim().split("\n").length).toBe(1);
+});
+
+test("玄武换过库，编号从头数：不会拿那台的旧账当成这次做成了", async () => {
+  const devices = await setup();
+  await join2(devices);
+  act("write_file", { path: "~/甲.txt", text: "x", machine: "linux" }, await b!.turn("owner", "写"));
+  await until(() => b!.state(1) === "done");
+  const old = JSON.parse(readFileSync(at("node/acts.json"), "utf8")) as Array<[string, string]>;
+  expect(old.length).toBe(1);
+  expect(old[0][0]).not.toBe("A1");
+});

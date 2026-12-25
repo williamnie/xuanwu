@@ -6,7 +6,7 @@ import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseSte
 import { RealClock } from "../clock.ts";
 import { Core } from "../core.ts";
 import { fauxBrain } from "../exam/faux.ts";
-import { type FileRules, filesPackage } from "./files.ts";
+import { FileDoor, type FileRules, filesPackage } from "./files.ts";
 
 /** 第 2 步考题：主人电脑上的文件。看得宽、动得严；看了哪个、被拦了哪个，都由程序记下来，不靠 agent 自己报。 */
 let root: string, home: string, work: string, trashed: string[], rules: FileRules;
@@ -191,4 +191,12 @@ test("用过的每个工具、每个参数都在记录里", async () => {
   run.ownerSays("找找", "网页");
   await run.idle();
   expect(run.store.all("select status, text from journal where kind='call' order by id").map(row => [row.status, JSON.parse(row.text)])).toEqual([["look_history", { query: "护照" }], ["find_files", { name: "没有的东西" }]]);
+});
+
+test("Mac 上 ~/Library 整个不让看：钥匙串、浏览器登录、聊天记录都在里面；单独放行的除外", () => {
+  const rules = { allow: ["~/Library/Mobile Documents"] };
+  const door = (mac: boolean) => new FileDoor({ home: "/Users/a", work: "/Users/a/w", backup: "/Users/a/b", rules: () => rules }, mac);
+  expect(door(true).why("/Users/a/Library/Keychains/login.keychain-db")).toContain("钥匙串");
+  expect(door(true).why("/Users/a/Library/Mobile Documents/说明.txt")).toBeUndefined();
+  expect(door(false).why("/Users/a/Library/书单.txt")).toBeUndefined();
 });
