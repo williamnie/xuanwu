@@ -144,7 +144,7 @@ test("硬链接改了也只动这一份，不会顺着改到别处", async () =>
 
 test("主人刚说的直接改，别人提的先出卡；删除先倒数", async () => {
   const run = await chat(
-    uses(call("write_file", { path: "~/Documents/a.md", text: "主人要的" })), say("好"),
+    uses(call("write_file", { path: "~/Documents/a.md", text: "主人要的" })), say("好"), say(""), // 写完的结果另外来一封信
     uses(call("write_file", { path: "~/Documents/b.md", text: "张三要的" })), say(""),
     uses(call("delete_files", { paths: ["~/Documents/笔记.md"] })), say("在倒数"),
   );
