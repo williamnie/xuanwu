@@ -39,6 +39,7 @@
 .lab-prose code { background: var(--bg-secondary); border-radius: var(--radius-xs); font-family: var(--font-mono); font-size: var(--text-md); padding: var(--space-0-5) var(--space-1); }
 .lab-did { color: var(--text-muted); font-size: var(--text-sm); margin-top: var(--space-1-5); }
 .lab-did summary { cursor: pointer; }
+.lab-did .lab-prose { font-size: var(--text-md); }
 .lab-did ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
 .lab-did li { overflow-wrap: anywhere; }
 

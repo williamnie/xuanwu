@@ -76,7 +76,7 @@ export function agentPackage({ brain, core: coreOf, web: webOf, limits = {} }: {
       return () => { if (parked !== undefined) { idle += Date.now() - parked; parked = undefined; } progress("主人答了，接着做"); };
     };
     const web = webOf(), used = { chrome: false };
-    const tools: ToolDefinition[] = [
+    const tools = (): ToolDefinition[] => [
       ...buildTools(core, { turn, signal, full, waiting }).map(one => one.name !== "run_command" ? one : { ...one, execute: ((...args: Parameters<typeof one.execute>) => {
         const { command = "", what = "" } = args[1] as { command?: string; what?: string };
         if (command.includes("chrome-use")) used.chrome = true;
@@ -93,7 +93,7 @@ export function agentPackage({ brain, core: coreOf, web: webOf, limits = {} }: {
         },
       }) as ToolDefinition),
     ];
-    const { search, ...hand } = handing(tools);
+    const { live, settle, ...hand } = handing(tools);
     const skills = core.skills.list(), machines = core.packages.find(pack => pack.id === "nodes")?.now?.();
     mkdirSync(dir, { recursive: true });
     const again = existsSync(join(dir, "talk"));
@@ -102,13 +102,14 @@ export function agentPackage({ brain, core: coreOf, web: webOf, limits = {} }: {
     const resourceLoader = new DefaultResourceLoader({
       cwd: dir, agentDir: join(dir, "pi"), settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
       systemPrompt: [role(chrome), `现在是 ${stamp(Date.now())}。`, ...(skills.length ? [`会的技能（要用就先 use_skill 看说明）：\n\n${skills.map(skill => `- ${skill.name}：${skill.when}`).join("\n")}`] : []), ...(machines ? [`${machines.label}：\n\n${machines.rows.map(line => `- ${line}`).join("\n")}`] : [])].join("\n\n"),
-      extensionFactories: [...search, ...("hosted" in web ? [hostedSearch(web.hosted, log, progress)] : [])],
+      extensionFactories: [live, ...("hosted" in web ? [hostedSearch(web.hosted, log, progress)] : [])],
     });
     await resourceLoader.reload();
     const { session } = await createAgentSession({
       cwd: dir, agentDir: join(dir, "pi"), modelRuntime: brain.runtime, model: brain.model, thinkingLevel: brain.thinking,
       ...hand, resourceLoader, settingsManager, sessionManager: manager,
     });
+    settle(session);
     const stop = () => void session.abort();
     signal.addEventListener("abort", stop, { once: true });
     const timer = setInterval(() => { if (parked === undefined && minutes() > most.minutes + GRACE.minutes) { late = true; stop(); } }, 1000);

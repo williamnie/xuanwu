@@ -1,4 +1,4 @@
-import { createToolSearchExtension, type ExtensionFactory, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { type AgentSession, createToolSearchExtension, type ExtensionFactory, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Static, type TObject, Type } from "typebox";
 import { fileLine, filesOf } from "./attachments.ts";
 import { parseTime, stamp } from "./clock.ts";
@@ -32,10 +32,34 @@ function future(core: Core, text: string): number {
 /** 现在有哪些工具、各有哪些参数。变了就要重新给它。 */
 export const toolKey = (core: Core): string => [...core.actions.values(), ...core.jobs.workers.values()].filter(one => one.offered?.() !== false).map(one => `${one.name}(${Object.keys(one.params?.properties ?? {}).join()})${"stamp" in one && one.stamp ? one.stamp : ""}${"deferred" in one && one.deferred ? "~" : ""}`).join();
 
-/** 开一段对话时给的工具：太多没摆出来的，配上一个搜工具的工具。 */
-export function handing(tools: ToolDefinition[]): { customTools: ToolDefinition[]; tools: string[]; search: ExtensionFactory[] } {
-  const hidden = tools.some(tool => tool.exposure === "deferred");
-  return { customTools: tools, tools: [...tools.filter(tool => tool.exposure !== "deferred").map(tool => tool.name), ...(hidden ? ["tool_search"] : [])], search: hidden ? [createToolSearchExtension()] : [] };
+/**
+ * 把工具交给一段对话。做完每一步对一遍：刚接上的下一步就用得上，没了的收走；太多没摆出来的，配上一个搜工具的工具。
+ * 开好对话以后要调一次 settle，接着旧对话时以现在有的为准。
+ */
+export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; live: ExtensionFactory; settle(session: AgentSession): void } {
+  const given = new Map<string, { tool: ToolDefinition; shape: string }>();
+  let searching = false;
+  const shown = (active: string[]) => [...new Set([...active.filter(name => !given.has(name) || given.get(name)!.tool.exposure !== "hidden"), ...[...given.values()].filter(one => !one.tool.exposure).map(one => one.tool.name), ...(searching ? ["tool_search"] : [])])];
+  return {
+    noTools: "builtin",
+    live: pi => {
+      const give = (tool: ToolDefinition) => {
+        const shape = JSON.stringify([tool.description, tool.parameters, tool.exposure]);
+        if (given.get(tool.name)?.shape === shape) return false;
+        given.set(tool.name, { tool, shape }); pi.registerTool(tool);
+        return true;
+      };
+      const sync = () => {
+        const now = build(), names = new Set(now.map(tool => tool.name));
+        if (!searching && now.some(tool => tool.exposure === "deferred")) { searching = true; void createToolSearchExtension()(pi); }
+        const gone = [...given.values()].filter(one => !names.has(one.tool.name)).map(one => give({ ...one.tool, exposure: "hidden" }));
+        return [...now.map(give), ...gone].some(Boolean);
+      };
+      sync();
+      pi.on("turn_end", () => { if (sync()) pi.setActiveTools(shown(pi.getActiveTools())); });
+    },
+    settle: session => session.setActiveToolsByName(shown(session.getActiveToolNames())),
+  };
 }
 
 /** 子 agent 自己的回合。 */

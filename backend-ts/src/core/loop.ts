@@ -208,11 +208,11 @@ export class Loop {
       retry: { enabled: !this.core.options.simulated, maxRetries: 2 },
       cacheWarming: "off",
     });
-    const { search, ...hand } = handing(buildTools(this.core));
+    const { live, settle, ...hand } = handing(() => buildTools(this.core));
     const resourceLoader = new DefaultResourceLoader({
       cwd: dir, agentDir: join(dir, "pi"), settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
       systemPrompt: front,
-      extensionFactories: [...search, pi => {
+      extensionFactories: [live, pi => {
         // 每次请求模型前，把最新一份眼前情况放在最后；旧的不留。
         pi.on("context", event => {
           const turn = this.current;
@@ -228,6 +228,7 @@ export class Loop {
       cwd: dir, agentDir: join(dir, "pi"), modelRuntime: brain.runtime, model: brain.model, thinkingLevel: brain.thinking,
       ...hand, resourceLoader, settingsManager, sessionManager: manager,
     });
+    settle(session);
     this.session = session;
     return session;
   }

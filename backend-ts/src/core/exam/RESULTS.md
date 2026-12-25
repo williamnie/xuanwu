@@ -438,3 +438,24 @@ herdr 只说得出忙闲，说不出“这一轮做完了”和最后说了什�
 没试过：两台真的电脑之间；玄武跑在 Mac 上；在节点上真派 Codex、Claude 干活（考题里是脚本假扮的）。传输没加密，只在自己的局域网里用。
 
 怎么连：玄武网页“设备”里点“配电脑”，起个名字，把那一行拿到那台电脑的 `backend-ts` 目录里运行。连上过一次就记在 `~/.xuanwu/core-node`，以后直接 `bun run src/core/packages/node/main.ts`。要开机自动跑，就用 `XUANWU_PAIR='…' scripts/core-service.sh install node`，服务叫 `xuanwu-core-node`，跟老玄武的 `xuanwu-node` 分开。
+
+## 真终端、技能、子 agent、MCP（2026-12-25）
+
+设计在 `docs/architecture/xuanwu/skills-and-mcp.md`。基础 agent 的程序测试 274 题，0 失败，外加老代码 `src/mcp` 21 题。基础代码 2578 行。
+
+真模型 `gpt-6.2-astra`，在 Linux 这台的临时目录里跑，每样一次，只说明走得通，不是成功率：
+
+| 说的话 | 结果 |
+| --- | --- |
+| 看看 GitHub 上有哪些没合的 PR | 自己用 `gh` 查出来，19 秒 |
+| 装 `anthropics/skills` 里的 pdf 技能，做一份 PDF 再读回来 | 装好，自己配了 Python 环境，做成了 |
+| 派子 agent 用 Chrome 看 Hacker News 第一条 | 念对了，自己开的标签页自己关掉 |
+| 装官方的 time MCP（本地命令），问东京几点 | 先猜错包名，看了说明改对，用它的工具答的，31 秒 |
+| 接 DeepWiki 的 MCP（远程），问一个仓库的文档分几块 | 用它的工具答的，20 秒 |
+| 接 Linear 的 MCP（远程，要登录） | 给出授权地址，等主人点。没有真的登录 |
+
+**试跑抓到、考题没抓到的一个错**：MCP 接上、定级以后，工具要到下一回合才有。它绕去跑 `date` 和自己写的脚本，还说“已验证可用”。改成每做完一步对一遍工具，补了考题，上面两行是改完重跑的。
+
+网页的技能页和 MCP 页，浅色看了宽屏，深色看了宽屏、980、760、680。
+
+没试过：Mac mini 和 macOS 上的任何一样；远程加密钥的真服务；授权登录走到底的真服务（考题里两样都用假服务走通了）；在别的电脑上装本地 MCP（没做）。

@@ -46,13 +46,16 @@ export function button(text: string, act: () => Promise<unknown>, more: { icon?:
 }
 export const note = (text: string) => tag("p", "lab-note", {}, text);
 
-/** 回话里常见的几样：加粗、代码、列表、小标题。别的照原样。 */
+/** 回话里常见的几样：加粗、代码、代码块、列表、小标题。别的照原样。 */
 export function prose(text: string): HTMLElement {
   const inline = (line: string): Kid[] => line.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map(part =>
     part.startsWith("**") && part.length > 4 ? tag("strong", "", {}, part.slice(2, -2)) : part.startsWith("`") && part.length > 2 ? tag("code", "", {}, part.slice(1, -1)) : part);
   const box = tag("div", "lab-prose");
-  let list: HTMLElement | undefined;
+  let list: HTMLElement | undefined, block: string[] | undefined;
+  const close = () => { if (block) box.append(tag("pre", "lab-code lab-code--lines", {}, block.join("\n"))); block = undefined; };
   for (const line of text.split("\n")) {
+    if (/^\s*```/.test(line)) { if (block) close(); else { block = []; list = undefined; } continue; }
+    if (block) { block.push(line); continue; }
     const item = /^\s*(?:[-*]|(\d+)[.、])\s+(.*)$/.exec(line);
     if (item) {
       const kind = item[1] ? "ol" : "ul";
@@ -63,6 +66,7 @@ export function prose(text: string): HTMLElement {
     list = undefined;
     if (line.trim()) box.append(tag("p", "", {}, ...inline(line.replace(/^#{1,4}\s+/, ""))));
   }
+  close();
   return box;
 }
 
