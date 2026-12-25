@@ -106,7 +106,7 @@ export class FakeWorld {
     const work: Package = {
       id: "work",
       actions: [
-        look("read_file", "读主人能看到的一份文件。", Type.Object({ name: Type.String({ description: "文件名，可以只写一部分" }) }), args => {
+        look("read_file", "读主人能看到的一份文件。不知道叫什么，就写个词试试，没对上会列出现在有哪些。", Type.Object({ name: Type.String({ description: "文件名，可以只写一部分" }) }), args => {
           const hit = Object.entries(this.data.files ?? {}).find(([name]) => name.includes(args.name) || args.name.includes(name));
           return hit ? `${hit[0]}：\n${hit[1]}` : `没找到。现在有：${Object.keys(this.data.files ?? {}).join("、") || "没有文件"}`;
         }),
