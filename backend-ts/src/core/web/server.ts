@@ -102,7 +102,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
     stop(ref: string): Promise<string> { halt(); return core.pressStop(ref); },
   };
   const door: Door = new Door({ core, devices, port: options.doorPort ?? 0, skew: () => clock.skew, used: useNow, seen: sawIn, press, changed: () => push() });
-  const state = (): State => stateOf(core, { real: !!real, files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null })) });
+  const state = (): State => stateOf(core, { real: !!real, files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null, devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null })) });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
     if (queued) return;

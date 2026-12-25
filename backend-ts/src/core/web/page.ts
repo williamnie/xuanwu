@@ -1,25 +1,29 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
 import { button, clockText, dayText, icon, type Kid, note, prose, tag } from "./dom.ts";
+import { qr } from "./qr.ts";
 import type { State } from "./state.ts";
 
 /** 页面不记事：来一份快照就照着摆一遍，按钮都是发一个请求。 */
 let state: State | undefined;
 let linked = false;
 let sending = false;
-let tab: "todo" | "memory" | "files" | "grant" | "journal" | "world" = "todo";
+let tab: "todo" | "memory" | "files" | "devices" | "grant" | "journal" | "world" = "todo";
 /** 正在改的那一条。改的时候这一栏不重画，免得把写到一半的字冲掉。 */
 let editing = "";
+/** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
+let pairing: { name: string; kind: "phone" | "pet"; uri: string } | undefined;
 const reported = new Set<string>();
 const painted = new Map<string, string>();
 
-async function post(path: string, body: unknown): Promise<boolean> {
+const post = async (path: string, body: unknown): Promise<boolean> => !!await ask(path, body);
+async function ask(path: string, body: unknown): Promise<Record<string, unknown> | undefined> {
   try {
     const response = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const answer = await response.json().catch(() => ({})) as { error?: string };
     say(response.ok ? "" : answer.error ?? "没办成");
-    return response.ok;
-  } catch { say("连不上玄武，看看它还在不在跑"); return false; }
+    return response.ok ? answer : undefined;
+  } catch { say("连不上玄武，看看它还在不在跑"); return undefined; }
 }
 const say = (text: string) => { problem.textContent = text; problem.hidden = !text; };
 
@@ -89,8 +93,8 @@ function render(): void {
   paint(speed, "speed", s.forwarding, () => ([["10 分钟", { minutes: 10 }], ["1 小时", { minutes: 60 }], ["1 天", { minutes: 1440 }], ["下一件事", { to: "next" }]] as const)
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
   if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  if (paint(desk, "desk", [s.waiting, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["memory", "记忆"], ["files", "文件"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : id !== "files" || s.files).map(([id, text]) => {
+  if (paint(desk, "desk", [s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
+  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["memory", "记忆"], ["files", "文件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : id !== "files" || s.files).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => { tab = id; editing = ""; render(); };
     return one;
@@ -99,8 +103,10 @@ function render(): void {
   else if (tab === "todo") paint(side, "side", [tab, s.todos, s.jobs, s.alarms], () => todoTab(s));
   else if (tab === "memory") paint(side, "side", editing ? [tab, editing] : [tab, s.memory, s.skills, s.habits], () => memoryTab(s));
   else if (tab === "files" && s.files) paint(side, "side", editing ? [tab, editing] : [tab, s.files], () => filesTab(s.files!));
+  else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices], () => devicesTab(s));
   else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
   else paint(side, "side", [tab, s.journal, s.tokensToday], () => journalTab(s));
+  if (pairing && s.devices.some(device => device.name === pairing!.name && !device.waiting)) { pairing = undefined; if (tab === "devices") return render(); }
   world.jobs(s.jobs);
   tickClock();
   reportSeen(s);
@@ -133,7 +139,7 @@ function talkLines(s: State): Kid[] {
   for (const line of s.talk) {
     if (dayText(line.at) !== day) lines.push(tag("div", "lab-day ds-mono-label", {}, day = dayText(line.at)));
     const time = tag("time", "ds-mono-label", {}, clockText(line.at));
-    if (line.how === "owner") lines.push(tag("article", "lab-mine", {}, tag("div", "ds-bubble ds-bubble--user", {}, time, prose(line.text))));
+    if (line.how === "owner") lines.push(tag("article", "lab-mine", {}, tag("div", "ds-bubble ds-bubble--user", {}, time, line.from === "网页" ? null : tag("span", "ds-mono-label lab-from", {}, line.from), prose(line.text))));
     else if (line.how === "system") lines.push(tag("article", "lab-system", {}, time, prose(line.text)));
     else lines.push(tag("article", "lab-line", {},
       tag("div", "ds-msg-head", {}, tag("span", "ds-role", {}, { reply: "玄武", proactive: "玄武主动说", reminder: "提醒" }[line.how] ?? line.how), time),
@@ -162,7 +168,7 @@ function deskCards(s: State): Kid[] {
     const stop = (text = "取消") => button(text, () => post("cancel", { ref: item.ref }), { icon: "x", danger: true, small: true });
     const why = [detail(item.cause), detail(item.note)];
     if (item.kind === "countdown") {
-      const left = tag("strong", "lab-left", item.dueAt === null ? {} : { "data-due": String(item.dueAt) }, "准备开始");
+      const left = tag("strong", "lab-left", item.dueAt === null ? {} : { "data-due": String(item.dueAt) }, s.spokeIn && s.spokeIn !== "网页" ? `你是在${s.spokeIn}上说的，那边看到了才开始数` : "准备开始");
       return card(item.ref, "warn", "倒计时", item.text, [left, ...why], [stop()]);
     }
     if (item.kind === "card") return card(item.ref, "warn", "等你点", item.text, why, [
@@ -235,6 +241,50 @@ function filesTab(files: NonNullable<State["files"]>): Kid[] {
   ];
 }
 
+function devicesTab(s: State): Kid[] {
+  const start = (kind: "phone" | "pet", name: string) => async () => {
+    const answer = await ask("pair", { name, kind });
+    if (!answer) return;
+    editing = "";
+    pairing = { name, kind, uri: String(answer.uri) };
+    render();
+  };
+  const naming = (kind: "phone" | "pet", title: string, value: string) => {
+    if (editing !== kind) return button(title, async () => { editing = kind; render(); }, { small: true });
+    const box = tag("input", "ds-input", { maxlength: "20", "aria-label": "给它起个名字" });
+    box.value = value;
+    return tag("div", "lab-field", {}, tag("span", "ds-mono-label", {}, "给它起个名字，对话里会写明是从哪台说的"), box, tag("div", "lab-actions", {},
+      button("出码", async () => start(kind, box.value.trim())(), { icon: "check", small: true }), button("取消", async () => { editing = ""; render(); }, { icon: "x", small: true })));
+  };
+  const free = (name: string) => { for (let i = 1; ; i++) { const one = i > 1 ? `${name} ${i}` : name; if (!s.devices.some(device => device.name === one)) return one; } };
+  const code = () => {
+    if (!pairing) return null;
+    const { kind, name, uri } = pairing;
+    const text = kind === "pet" ? `XUANWU_PET_DIR=~/.xuanwu-pet XUANWU_PAIR='${uri}' xuanwu-pet` : uri;
+    return section(kind === "pet" ? `在那台电脑上运行，配好“${name}”` : `用玄武 App 扫，配好“${name}”`, [
+      ...(kind === "phone" ? [tag("div", "lab-qr", { role: "img", "aria-label": "配对二维码" }, qrCode(uri))] : []), tag("code", "lab-code", {}, text),
+      tag("div", "lab-actions", {}, button("复制", () => navigator.clipboard.writeText(text), { small: true }), button("收起", async () => { pairing = undefined; render(); }, { icon: "x", small: true })),
+      note("只显示这一次，十分钟没人用就作废。谁拿到它谁就能替你说话，别发给别人。"),
+    ], "");
+  };
+  return [
+    code(),
+    section("你的设备", s.devices.map(device => row(device.name, [note(`${device.waiting ? "码还没人用" : device.online ? "开着" : "没连着"}${device.waiting || device.usedAt === null ? "" : `，${dayText(device.usedAt)} ${clockText(device.usedAt)} 用过`}`)],
+      [button("撤掉", async () => { if (await post("unpair", { id: device.id }) && pairing?.name === device.name) { pairing = undefined; render(); } }, { icon: "x", small: true, title: "它的凭据马上作废" })], device.waiting)), "还没有。手机和桌宠配上以后，说的是同一段对话"),
+    section("配一台", [naming("phone", "配手机", free("手机")), naming("pet", "配桌宠", free("桌宠"))], ""),
+    tag("section", "lab-section", {}, note("手机和桌宠要跟这台电脑在同一个局域网里。传输没有加密，别在外面的公共网络上用。一台都没配的时候，这台电脑不对局域网开口。")),
+  ];
+}
+function qrCode(text: string): SVGSVGElement {
+  const cells = qr(text);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `-4 -4 ${cells.length + 8} ${cells.length + 8}`);
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", cells.flatMap((line, y) => line.flatMap((dark, x) => dark ? [`M${x} ${y}h1v1h-1z`] : [])).join(""));
+  svg.append(path);
+  return svg;
+}
+
 function grantTab(s: State): Kid[] {
   const change = (ref: string, text: string, to: string, name: string) => button(text, () => post("grant", { ref, state: to }), { icon: name, small: true, danger: to === "off" });
   return [
@@ -280,6 +330,6 @@ function worldForms(): { root: HTMLElement; jobs(list: State["jobs"]): void } {
 
 const source = new EventSource("/api/events");
 source.onmessage = event => { linked = true; state = JSON.parse(event.data as string) as State; render(); };
-source.onerror = () => { linked = false; render(); };
+source.onerror = () => { linked = false; reported.clear(); render(); }; // 玄武重启过的话，摆出来的要重新报一遍
 document.addEventListener("visibilitychange", render);
 setInterval(tickClock, 250);

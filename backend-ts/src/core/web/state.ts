@@ -14,7 +14,7 @@ export interface State {
   problem: string | null;
   model: string;
   tokensToday: number;
-  talk: Array<{ id: number; at: number; how: string; text: string; did: string[] }>;
+  talk: Array<{ id: number; at: number; how: string; /** 从哪个入口。 */ from: string; text: string; did: string[] }>;
   todos: Array<{ ref: string; title: string; by: string; state: string; next: string; nextAt: number | null; known: string }>;
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
   waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null }>;
@@ -27,11 +27,13 @@ export interface State {
   /** 主人电脑上的文件：能看哪里，看过、动过、被拦的，新的在前。试用时没有。 */
   files?: { block: string[]; allow: string[]; seen: Array<{ id: number; at: number; status: string; path: string; why: string; by: string }> };
   /** 主人自己的手机和桌宠。waiting 是码还没人用。 */
+  /** 倒计时要在哪个入口露面才开始数：主人刚说话的那个。 */
+  spokeIn: string | null;
   devices: Array<{ id: string; name: string; kind: "phone" | "pet"; online: boolean; waiting: boolean; usedAt: number | null }>;
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "skew" | "forwarding" | "problem" | "devices"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
+export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "skew" | "forwarding" | "problem" | "devices" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
   const now = clock.now();
   const turn = loop.current;
@@ -40,8 +42,8 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "s
     thinking: turn ? { from: turn.from, name: turn.name, tools: turn.tools } : null,
     model: core.options.brain.model.id,
     tokensToday: store.get<{ n: number | null }>("select sum(amount) n from journal where kind='usage' and at>=?", atHour(now, 0))?.n ?? 0,
-    talk: store.all("select id, at, how, text, did from conversation where held=0 order by at desc, id desc limit 200").reverse()
-      .map(row => ({ id: row.id, at: row.at, how: row.how, text: row.text, did: JSON.parse(row.did) })),
+    talk: store.all("select id, at, how, channel, text, did from conversation where held=0 order by at desc, id desc limit 200").reverse()
+      .map(row => ({ id: row.id, at: row.at, how: row.how, from: row.channel, text: row.text, did: JSON.parse(row.did) })),
     todos: store.all("select * from todos where state='open' or updated_at>=? order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60", now - 7 * DAY)
       .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known })),
     jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: row.progress, startedAt: row.started_at })),

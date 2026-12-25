@@ -93,7 +93,7 @@ export class Door {
     const card = /^cards\/([^/]+)\/(decision|shown)$/.exec(path);
     if (!card) return refusal(404, "新的玄武还没有这一项");
     const ref = decodeURIComponent(card[1]);
-    if (card[2] === "shown") { this.o.seen(ref, device.name); this.o.core.tick(); return Response.json({ ok: true }); }
+    if (card[2] === "shown") { this.o.seen(ref, device.name); this.o.core.tick(); return Response.json({ ok: true, server_time: new Date().toISOString() }); }
     await this.decide(ref, body as Record<string, unknown>, device);
     return Response.json({ ok: true });
   }
