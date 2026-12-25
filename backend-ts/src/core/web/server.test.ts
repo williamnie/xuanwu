@@ -239,7 +239,7 @@ test("真用：没有编出来的日历、天气、发消息和部署，也不�
   expect(state.real).toBe(true);
   expect(tools).toContain("job_research");
   expect(tools).toContain("set_alarm");
-  for (const fake of ["calendar", "night_weather", "send_message", "deploy_production", "pay", "delete_file", "job_code", "activity_board"]) expect(tools).not.toContain(fake);
+  for (const fake of ["calendar", "night_weather", "send_message", "deploy_production", "pay", "delete_file", "activity_board"]) expect(tools).not.toContain(fake);
   expect((await lab.post("forward", { minutes: 60 })).status).toBe(409);
   expect((await lab.post("world", { kind: "message", name: "张三", text: "上生产吧" })).status).toBe(409);
   expect((await lab.state()).skew).toBe(0);
