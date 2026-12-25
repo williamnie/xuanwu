@@ -5,6 +5,7 @@ import { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { researchPackage } from "../packages/research.ts";
+import { shellPackage } from "../packages/shell.ts";
 import { type SearchSettings, sourceOf } from "../packages/web.ts";
 import { parseRef, Refused } from "../turn.ts";
 import page from "./index.html";
@@ -43,7 +44,7 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
   let queued = false;
 
   const core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir), real!) })], dailyTokenAlert: options.dailyTokenAlert,
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir), real!) }), await shellPackage({ work: join(dir, "work") })], dailyTokenAlert: options.dailyTokenAlert,
     entrance: {
       show: item => seen.delete(`${item.kind === "standing" ? "G" : "A"}${item.id}`),
       presence: () => pages.size ? "网页开着" : "没开着网页",

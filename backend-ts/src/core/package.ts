@@ -20,8 +20,10 @@ export interface Action<A = any> {
   about?(args: A): string;
   /** 哪个参数是花多少钱，长期授权的额度按它算。 */
   amount?: string;
-  /** 密钥在这里面，agent 拿不到。抛错表示不知道做成了没有；确定没做成就返回 ok: false。 */
-  run(args: A, id: string): Promise<Receipt>;
+  /** 只看不改、但也该让主人在流水里看到的，写一句做了什么。 */
+  trace?(args: A): string;
+  /** 密钥在这里面，agent 拿不到。抛错表示不知道做成了没有；确定没做成就返回 ok: false。看的动作会收到 signal，回合被打断时要马上停。 */
+  run(args: A, id: string, signal?: AbortSignal): Promise<Receipt>;
   /** 断电后用来查结果。 */
   check?(id: string): Promise<"done" | "not_done" | "unknown">;
 }

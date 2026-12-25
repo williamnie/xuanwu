@@ -28,10 +28,10 @@ export function buildTools(core: Core): ToolDefinition[] {
   const did = (turn: Turn, text: string) => { turn.did.push(text); journal.add("did", { turn: turn.id, text, status: turn.call }); return text; };
 
   /** atomic：做的事和流水在一个事务里，断电时要么都有要么都没有。要等外面的、过关口的不能包在事务里。 */
-  function tool<P extends TObject>(name: string, description: string, parameters: P, work: (args: Static<P>, turn: Turn) => string | Promise<string>, atomic = true): ToolDefinition {
+  function tool<P extends TObject>(name: string, description: string, parameters: P, work: (args: Static<P>, turn: Turn, signal?: AbortSignal) => string | Promise<string>, atomic = true): ToolDefinition {
     return {
       name, label: name, description, parameters, executionMode: "sequential",
-      async execute(_id: string, args: unknown) {
+      async execute(_id: string, args: unknown, signal?: AbortSignal) {
         const turn = core.loop.current;
         const answer = async (): Promise<string> => {
           if (!turn || turn.void) return "这一回合已经作废，什么都没做";
@@ -40,7 +40,7 @@ export function buildTools(core: Core): ToolDefinition[] {
           // 同一封信断了重来，一模一样的一步不再做第二遍。
           const before = core.loop.earlier(turn.mails).find(row => row.status === turn.call);
           if (before) { turn.did.push(before.text); return `断开之前已经做过了，不用再做：${before.text}`; }
-          try { return await (atomic ? store.tx(() => work(args as Static<P>, turn)) : work(args as Static<P>, turn)); } catch (error) {
+          try { return await (atomic ? store.tx(() => work(args as Static<P>, turn)) : work(args as Static<P>, turn, signal)); } catch (error) {
             if (error instanceof Refused) return `没做：${error.message}`;
             throw error;
           }
@@ -169,7 +169,11 @@ export function buildTools(core: Core): ToolDefinition[] {
 
   // 包里的动作：看的直接做，其余都交给关口。
   const outside = [...core.actions.values()].map(action => {
-    if (action.level === "look") return tool(action.name, action.description, action.params, async args => (await action.run(args, "")).text, false);
+    if (action.level === "look") return tool(action.name, action.description, action.params, async (args, turn, signal) => {
+      // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
+      if (action.trace) { turn.did.push(action.trace(args)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
+      return (await action.run(args, "", signal)).text;
+    }, false);
     const parameters = Type.Object({
       ...action.params.properties, todo: O("属于哪件待办，例如 T3"),
       run_at: O("主人说好到某个时间再做才填，到点程序自己做"), condition: O("主人说好等某件事成立再做才填，写清等什么；成立以后你用同样的参数再交一次，不带 condition"),
