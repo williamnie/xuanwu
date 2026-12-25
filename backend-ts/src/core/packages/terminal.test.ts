@@ -198,10 +198,10 @@ test.if(hides)("命令看不到、改不了玄武自己的凭据，也造不出�
   for (const way of [`cat ${at("core/devices.json")}`, `cat ${at("push.json")}`, `ls -la ${at("core")}`, `ln ${at("core/devices.json")} ${at("x")}; cat ${at("x")}`, `ln -s ${at("core")} ${at("y")}; cat ${at("y")}/devices.json`, "cat ../devices.json", `mv ${at("core")} ${at("z")}; cat ${at("z")}/devices.json`]) expect([way, await run(way)]).toEqual([way, expect.not.stringMatching(/凭据[一二]/)]);
   await run(`echo 假的 > ${at("core/devices.json")}; echo 假的 > ${at("push.json")}; echo 码 > ${at("core/web-code.json")}; rm -rf ${at("core/devices.json")}`);
   expect([readFileSync(at("core/devices.json"), "utf8"), readFileSync(at("push.json"), "utf8"), existsSync(at("core/web-code.json"))]).toEqual(["凭据一", "凭据二", false]);
-  expect(await run("cat 草稿; echo 新 > 新的; echo 技 > ../skills/a; ps -e | wc -l")).toMatch(/看得到\s+\d{2,}/);
+  expect(await run("cat 草稿; echo 新 > 新的; echo 技 > ../skills/a; ps -e | wc -l")).toMatch(/看得到\s*\d{2,}/);
   expect([readFileSync(at("core/work/新的"), "utf8"), readFileSync(at("core/skills/a"), "utf8")]).toEqual(["新\n", "技\n"]);
   // ssh 对配置文件是谁的很挑，藏的时候不能把它弄坏。
-  expect(await run("ssh -G example.com | head -2; echo 完")).toMatch(/hostname[\s\S]*完/);
+  expect(await run("ssh -G example.com | head -2; echo 完")).toMatch(/user [\s\S]*完/);
   expect(await run("ssh -G example.com")).not.toContain("Bad owner");
 });
 
@@ -209,7 +209,7 @@ test("主命令已经退了，留在后台的系统程序也叫得停", async ()
   root = mkdtempSync(join(tmpdir(), "xuanwu-term-"));
   const running = openCommand({ command: "sleep 53181 & sleep 53182 & echo 开了", cwd: root, env: { PATH: "/usr/bin:/bin" }, logs: at("logs") });
   await running.done;
-  expect(alive("sleep 5318[12]")).toBe(2);
+  await until(() => alive("^sleep 5318[12]") === 2);
   expect(await running.stop()).toBe(0);
-  expect(alive("sleep 5318[12]")).toBe(0);
+  expect(alive("^sleep 5318[12]")).toBe(0);
 });

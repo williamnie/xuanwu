@@ -6,11 +6,14 @@ import { deflateSync, crc32 } from "node:zlib";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { type AppAttachment, type AppFeedPage, checkAppContract } from "../../app/appContract.ts";
 import { fauxBrain } from "../exam/faux.ts";
+import { newCode } from "../web/browsers.ts";
 import { type Lab, startLab } from "../web/server.ts";
 import type { State } from "../web/state.ts";
 
 /** 第 2 步考题：主人发图片和文件。模型照剧本念，不花钱。 */
 let lab: Lab | undefined;
+/** 认过的浏览器带着的凭据。 */
+let lastCookie = "";
 const dirs: string[] = [];
 afterEach(() => { lab?.stop(); lab = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
@@ -43,8 +46,10 @@ async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdi
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
   const mine = lab = await startLab({ dir: join(dir, "core"), port: 0, doorPort: 0, brain: faux.brain, researcher: faux.brain, home });
-  const post = (path: string, body: unknown) => fetch(`${mine.url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  const state = async () => await (await fetch(`${mine.url}/api/state`)).json() as State;
+  const entered = await fetch(`${mine.url}/api/enter`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: newCode(join(dir, "core")) }) });
+  const cookie = lastCookie = entered.headers.get("set-cookie")!.split(";")[0];
+  const post = (path: string, body: unknown) => fetch(`${mine.url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
+  const state = async () => await (await fetch(`${mine.url}/api/state`, { headers: { cookie } })).json() as State;
   const until = async (good: (state: State) => boolean): Promise<State> => {
     for (const end = Date.now() + 8000; ;) {
       const now = await state();
@@ -143,16 +148,16 @@ test("网页也能发；网页文件只能下载，不会在玄武的页面里�
   const lab = await open([say("收到")]);
   const form = new FormData();
   form.append("file", new File(["<script>alert(1)</script>"], "页面.html", { type: "text/html" }));
-  const up = await fetch(`${lab.url}/api/upload`, { method: "POST", headers: { origin: lab.url }, body: form });
+  const up = await fetch(`${lab.url}/api/upload`, { method: "POST", headers: { origin: lab.url, cookie: lastCookie }, body: form });
   const { id } = await up.json() as AppAttachment;
   expect(up.status).toBe(201);
   expect((await lab.post("say", { text: "看这个", files: [id] })).status).toBe(200);
   const state = await lab.answered();
   expect(state.talk[0].files.map(one => one.name)).toEqual(["页面.html"]);
-  const back = await fetch(`${lab.url}/api/file/${id}`);
+  const back = await fetch(`${lab.url}/api/file/${id}`, { headers: { cookie: lastCookie } });
   expect(back.headers.get("content-type")).toBe("application/octet-stream");
   expect(back.headers.get("content-disposition")).toStartWith("attachment");
-  expect((await fetch(`${lab.url}/api/file/${encodeURIComponent("../../xuanwu.db")}`)).status).toBe(404);
+  expect((await fetch(`${lab.url}/api/file/${encodeURIComponent("../../xuanwu.db")}`, { headers: { cookie: lastCookie } })).status).toBe(404);
 });
 
 test("它正在想的时候补一张图，插进去一起想", async () => {

@@ -121,7 +121,7 @@ UNIT
 
 check() {
   if [ "$1" = hub ]; then
-    for _ in {1..240}; do curl -fsS -m 2 http://127.0.0.1:3570/api/state >/dev/null 2>&1 && { say "开起来了（$(cat "$APP/COMMIT")），网页 http://127.0.0.1:3570"; return; }; sleep 0.5; done
+    for _ in {1..240}; do curl -fsS -m 2 http://127.0.0.1:3570/api/alive >/dev/null 2>&1 && { say "开起来了（$(cat "$APP/COMMIT")），网页 http://127.0.0.1:3570"; return; }; sleep 0.5; done
   else
     # 每次启动单独有一行“连上了”，看的是装完以后新出来的。
     for _ in {1..120}; do recent_log xuanwu-core-node | grep -q '"node.connected"' && { say "连上玄武了（$(cat "$APP/COMMIT")）"; return; }; sleep 0.5; done

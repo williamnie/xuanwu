@@ -10,6 +10,7 @@ import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
 export interface HandsOptions {
   /** 放底账、留底和玄武自己那个目录的地方。 */
   dir: string; home: string; now(): number; rules(): FileRules; coders(): Coder[];
+  /** 命令前面套的那层，玄武自己这台才有。 */ veil?: string[];
   onUsage?(used: Used): void; isolate?(): Promise<boolean>; /** 测试用。 */ shell?: Pick<ShellOptions, "env" | "limits">;
 }
 /** 一台电脑说自己有什么。 */
@@ -26,7 +27,7 @@ export async function openHands(o: HandsOptions) {
   const door = new FileDoor({ home, work, backup: join(o.dir, "backup"), rules });
   const sessions = sessionsPackage({ home, rules, now: o.now });
   const packages: Package[] = [
-    await shellPackage({ work, skills: join(o.dir, "skills"), isolate: () => Promise.resolve(shell), ...o.shell }),
+    await shellPackage({ work, skills: join(o.dir, "skills"), isolate: () => Promise.resolve(shell), veil: o.veil, ...o.shell }),
     filesPackage({ home, work, backup: join(o.dir, "backup"), rules }),
     codePackage({ dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, always: true }),
     sessions,

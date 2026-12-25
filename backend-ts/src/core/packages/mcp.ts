@@ -20,7 +20,7 @@ interface Tool { name: string; title?: string; description: string; schema: Reco
 interface Known { about?: string; tools: Tool[]; /** 定级时那个工具长什么样。 */ levels: Record<string, { level: Level; print: string; by: string }>; problem?: string; needs?: string[]; login?: string; at?: number }
 interface Secret { keys?: Record<string, string>; client?: OAuthClientInformationMixed; tokens?: OAuthTokens; verifier?: string; discovery?: OAuthDiscoveryState; state?: string; stateUntil?: number; redirect?: string }
 export interface McpView { name: string; state: "ok" | "off" | "needs_key" | "needs_login" | "error" | "connecting"; problem: string; needs: string[]; login?: string; about: string; how: string; tools: Array<{ name: string; description: string; level: Level | null; readOnly: boolean }> }
-export interface McpOptions { dir: string; work: string; core(): Core; env?(): Promise<Env>; /** 授权完跳回来的地址。 */ redirect(): string }
+export interface McpOptions { dir: string; work: string; core(): Core; env?(): Promise<Env>; /** 本地服务前面套的那层。 */ veil?: string[]; /** 授权完跳回来的地址。 */ redirect(): string }
 
 const CALL_MS = 120_000;
 const LIST_MS = 30_000;
@@ -184,6 +184,7 @@ export class Mcp {
     const config: McpConnectionConfig = url
       ? { id: name, type: type === "sse" || type === "streamable_http" ? type : "http", url: fill(url), headers: all(headers) }
       : { id: name, type: "stdio", command: Bun.which(home(fill(command!)), { PATH: own.PATH ?? "" }) ?? home(fill(command!)), args: args.map(fill), ...(cwd ? { cwd: home(fill(cwd)) } : {}), env: { ...Object.fromEntries(Object.entries(own).filter(([key]) => BASE.test(key))), ...all(env) } };
+    if (config.type === "stdio" && this.o.veil) { const [first, ...rest] = this.o.veil; Object.assign(config, { command: first, args: [...rest, config.command, ...config.args] }); }
     return needs.size ? { needs: [...needs] } : { config, needs: [] };
   }
 

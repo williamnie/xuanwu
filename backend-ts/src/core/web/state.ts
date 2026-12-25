@@ -32,6 +32,10 @@ export interface State {
   letters?: { care: string; list: Array<{ id: number; at: number; name: string; from: string; text: string; to: "sorting" | "wake" | "report" | "reported" | "keep"; why: string }> };
   /** 主人电脑上的文件：能看哪里，看过、动过、被拦的，新的在前。试用时没有。 */
   files?: { block: string[]; allow: string[]; seen: Array<{ id: number; at: number; status: string; path: string; why: string; by: string }> };
+  /** 这台电脑藏不住凭据，玄武跑的命令读得到。 */
+  bare: boolean;
+  /** 认过的浏览器，凭据不在这里。 */
+  browsers: Array<{ id: string; name: string; at: number }>;
   /** 主人自己的手机、桌宠和干活的电脑。waiting 是码还没人用。 */
   /** 倒计时要在哪个入口露面才开始数：主人刚说话的那个。 */
   spokeIn: string | null;
@@ -41,7 +45,7 @@ export interface State {
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "chats" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
+export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "chats" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
   const now = clock.now();
   const turn = loop.current;

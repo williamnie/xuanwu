@@ -23,7 +23,9 @@ import type { Coder } from "../packages/code.ts";
 import { type CoderSettings, openCoders } from "../packages/coders.ts";
 import { researchPackage } from "../packages/research.ts";
 import { type SearchSettings, sourceOf } from "../packages/web.ts";
+import { veil } from "../packages/open.ts";
 import { eventStream } from "../sse.ts";
+import { Browsers, cookieOf } from "./browsers.ts";
 import { modelSorter } from "../packages/sorter.ts";
 import { parseRef, Refused } from "../turn.ts";
 import page from "./index.html";
@@ -51,7 +53,7 @@ function searchSettings(dir: string): SearchSettings {
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: { dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 别人的来信先由它分。不给就全部直接叫醒 agent。 */ sorter?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
+export async function startLab(options: { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 别人的来信先由它分。不给就全部直接叫醒 agent。 */ sorter?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
@@ -62,7 +64,9 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   const lab = real ? undefined : labWorld(dir, clock);
 
   const devices = new Devices(dir, clock);
-  const pages = new Set<(text: string) => void>();
+  const browsers = new Browsers(dir);
+  /** 开着的页面，和它是哪个浏览器的。 */
+  const pages = new Map<(text: string) => void, { close: () => void; browser?: string }>();
   /** 哪一件已经摆到主人眼前，在哪个入口。 */
   const seen = new Map<string, Set<string>>();
   const sawIn = (ref: string, name: string) => { seen.set(ref, (seen.get(ref) ?? new Set()).add(name)); };
@@ -73,6 +77,9 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   let last = "";
   let queued = false;
 
+  // 玄武跑的命令看不到它自己的凭据：不然读得到、改得了，还能自己给自己出一个进网页的码。
+  const cover = real ? await veil(dir, ["work", "skills"], options.secrets ?? []) : undefined;
+  if (real && !cover) console.error("[core] 这台电脑藏不住凭据，玄武跑的命令读得到");
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
   const { chats } = settingsOf(dir);
   const dingtalk = (settings: ChatSettings) => chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings });
@@ -90,9 +97,9 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   let chatOff = 0;
   // 动手的本事，这台一份，别的电脑各一份。
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
-  const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ dir, home, rules, now: () => clock.now(), coders: coders.list, onUsage: spent }) }) : undefined;
+  const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ veil: cover, dir, home, rules, now: () => clock.now(), coders: coders.list, onUsage: spent }) }) : undefined;
   let port = options.port;
-  const mcp = real ? new Mcp({ dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
+  const mcp = real ? new Mcp({ veil: cover, dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
   const core: Core = new Core({
     dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), agentPackage({ brain: real!, core: () => core, web: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), mcp!.package(), installPackage({ skills: new Skills(join(dir, "skills")) }), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
     entrance: {
@@ -140,7 +147,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     here: () => clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
-  const state = (): State => stateOf(core, { real: !!real, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
+  const state = (): State => stateOf(core, { real: !!real, browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
     chats: real ? [{ id: "dingtalk", name: "钉钉", on: core.actions.has("dingtalk_send"), filled: !!chatSettings().set.DWS_SELF_ID, state: core.packages.find(pack => pack.id === "dingtalk")?.now?.().rows[0] ?? "" }] : [], devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
@@ -154,7 +161,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       const text = JSON.stringify(state());
       if (text === last) return;
       last = text;
-      for (const send of pages) send(`data: ${text}\n\n`);
+      for (const send of pages.keys()) send(`data: ${text}\n\n`);
     }, 20);
   }
   const usedBefore = options.brain.onUsage;
@@ -295,6 +302,13 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       core.changed();
       return { uri: `xuanwu://pair?hub=${door.url}&token=${token}` };
     },
+    forget: body => {
+      const id = text(body, "id", 40);
+      browsers.remove(id);
+      for (const page of [...pages.values()]) if (page.browser === id) page.close();
+      core.journal.add("did", { text: "主人撤掉了一个认过的浏览器" });
+      core.changed();
+    },
     unpair: body => {
       const device = devices.remove(text(body, "id", 40));
       door.refresh();
@@ -338,7 +352,20 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       const origin = request.headers.get("origin");
       // 只认本机自己的页面。别的网站借浏览器发来的、换了主机名绕进来的都不收。
       if (![`127.0.0.1:${server.port}`, `localhost:${server.port}`].includes(host) || (origin && origin !== `http://${host}`)) return new Response("不收", { status: 403 });
-      if (request.method === "GET" && url.pathname === "/api/state") return Response.json(state());
+      if (request.method === "GET" && url.pathname === "/api/alive") return Response.json({ ok: true });
+      // 真用时还要认是不是主人的浏览器：同一台电脑上别的程序也发得出上面那些头。
+      const mine = browsers.owner(request, server.port!);
+      if (real && request.method === "POST" && url.pathname === "/api/enter") {
+        try {
+          const { code } = await request.json() as { code?: unknown };
+          const token = browsers.enter(typeof code === "string" ? code.slice(0, 100) : "", request.headers.get("user-agent") ?? "");
+          core.journal.add("did", { text: "主人用一次性的码认了一个浏览器" });
+          core.changed();
+          return Response.json({}, { headers: { "set-cookie": cookieOf(token, server.port!) } });
+        } catch (error) { return Response.json({ error: error instanceof Refused ? error.message : "内容没写对" }, { status: 409 }); }
+      }
+      if (real && !mine && url.pathname.startsWith("/api/")) return Response.json({ error: "还没认过这个浏览器，刷新一下", command: `bun run ${join(import.meta.dir, "code.ts")}${dir === join(homedir(), ".xuanwu/core-home") ? "" : ` --dir ${dir}`}` }, { status: 401 });
+      if (request.method === "GET" && url.pathname === "/api/state") return Response.json(state(), mine ? { headers: { "set-cookie": mine.cookie } } : {});
       // 在授权页点了同意，浏览器跳回来。
       if (request.method === "GET" && url.pathname === "/oauth/mcp" && mcp) {
         const words = await mcp.callback(url).catch((error: unknown) => `没成：${error instanceof Error ? error.message : String(error)}`);
@@ -357,7 +384,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       }
       if (request.method === "GET" && url.pathname === "/api/events") {
         server.timeout(request, 0);
-        return events(request.signal);
+        return events(request.signal, mine?.id);
       }
       if (request.method === "GET" && url.pathname.startsWith("/api/file/")) return core.attachments.response(url.pathname.slice("/api/file/".length)) ?? new Response("没有这个附件", { status: 404 });
       // 表单别的网站也发得出来，所以一定要带着自己页面的来源。
@@ -383,8 +410,8 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   port = server.port!;
   mcp?.start();
 
-  const events = (signal: AbortSignal) => eventStream(signal, 15_000, send => {
-    pages.add(send);
+  const events = (signal: AbortSignal, browser?: string) => eventStream(signal, 15_000, (send, close) => {
+    pages.set(send, { close, browser });
     send(`data: ${JSON.stringify(state())}\n\n`);
     return () => { pages.delete(send); };
   });

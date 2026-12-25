@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 
@@ -45,12 +45,48 @@ async function readLogin(): Promise<Env> {
 
 const clean = (env: Env): Env => Object.fromEntries(Object.entries(env).filter(([key]) => !/^(XUANWU_|XW_)/.test(key) && !["_", "PWD", "OLDPWD", "SHLVL"].includes(key)));
 
-/** 开着的进程里，带着这个记号的。 */
-function marked(mark: string): number[] {
+/**
+ * 把玄武自己的目录藏起来：返回的几个词放在命令前面，那条命令和它生出来的都看不到、改不了 dir，只留 show 里的几个子目录；files 是另外要藏的文件。
+ * 试过藏不住就返回空。它挡的是随手读到、顺手改掉；存心绕的程序可以请别的服务代跑，这里挡不住。
+ */
+export async function veil(dir: string, show: string[], files: string[]): Promise<string[] | undefined> {
+  mkdirSync(dir, { recursive: true });
+  for (const name of show) mkdirSync(join(dir, name), { recursive: true });
+  const own = realpathSync(dir), open = show.map(name => join(own, name)), more = files.filter(file => existsSync(file)).map(file => realpathSync(file));
+  let words: string[];
+  if (process.platform === "darwin") {
+    const list = (kind: string, paths: string[]) => paths.map(path => `(${kind} ${JSON.stringify(path)})`).join(" ");
+    words = ["/usr/bin/sandbox-exec", "-p", ["(version 1)(allow default)", `(deny file-read* file-write* ${list("subpath", [own])} ${list("literal", more)})`, `(allow file-read-metadata ${list("literal", [own])})`, `(allow file-read* file-write* ${list("subpath", open)})`,
+      // ps 是带特权的程序，不单独放行就跑不起来。
+      '(allow process-exec* (literal "/bin/ps") (with no-sandbox))'].join("")];
+  } else {
+    const ssh = "/etc/ssh/ssh_config.d", copy = join(own, "ssh.d");
+    words = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", own, ...open.flatMap(path => ["--bind", path, path]), ...more.flatMap(path => ["--ro-bind", "/dev/null", path])];
+    // 里面看系统文件都不是 root 的，ssh 会嫌它的配置不安全。换成自己名下的一份。
+    if (existsSync(ssh)) {
+      rmSync(copy, { recursive: true, force: true }); mkdirSync(copy);
+      for (const name of readdirSync(ssh)) try { copyFileSync(join(ssh, name), join(copy, name)); } catch { /* 读不了的，ssh 自己也读不了 */ }
+      words.push("--ro-bind", copy, ssh);
+    }
+    words.push("--");
+  }
+  const probe = join(own, ".藏住了吗");
+  writeFileSync(probe, "露出来了");
+  try {
+    const { status, stdout } = spawnSync(words[0], [...words.slice(1), "bash", "-c", 'cat "$1" 2>/dev/null; cd "$2" && echo 好了', "_", probe, open[0] ?? "/"], { encoding: "utf8", timeout: 10_000 });
+    return status === 0 && stdout.trim() === "好了" ? words : undefined;
+  } finally { rmSync(probe, { force: true }); }
+}
+
+/** 开着的进程里，带着这个记号的。Mac 不给看系统自带程序的环境变量，再按进程组找；组长退了又冒出一个同号的，那是别人的组。 */
+function marked(mark: string, group = 0, over = false): number[] {
   if (process.platform === "linux") return readdirSync("/proc").filter(name => /^\d+$/.test(name)).flatMap(name => {
     try { return readFileSync(`/proc/${name}/environ`, "latin1").includes(mark) && !/^State:\s+Z/m.test(readFileSync(`/proc/${name}/status`, "latin1")) ? [Number(name)] : []; } catch { return []; }
   });
-  return spawnSync("ps", ["-AEww", "-o", "pid=,command="], { encoding: "utf8", maxBuffer: 50_000_000 }).stdout.split("\n").filter(line => line.includes(mark)).map(line => Number.parseInt(line, 10)).filter(pid => pid > 0 && pid !== process.pid);
+  const rows = spawnSync("ps", ["-AEww", "-o", "pid=,pgid=,stat=,command="], { encoding: "utf8", maxBuffer: 50_000_000 }).stdout.split("\n").map(line => /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)).filter(row => !!row)
+    .map(([, pid, pgid, stat, words]) => ({ pid: Number(pid), pgid: Number(pgid), stat, words })).filter(row => !row.stat.startsWith("Z") && row.pid !== process.pid);
+  const ours = group > 0 && !(over && rows.some(row => row.pid === group));
+  return rows.filter(row => row.words.includes(mark) || ours && row.pgid === group).map(row => row.pid);
 }
 
 function part(file: string, from: number, length: number): string {
@@ -64,20 +100,22 @@ function ends(file: string): string {
 }
 
 /** 跑一条命令，单独一个进程组，没有键盘。输出直接写进 logs 里的文件：留在后台的服务可以接着写，不会因为没人收就断掉。 */
-export function openCommand({ command, cwd, env, logs }: { command: string; cwd: string; env: Env; logs: string }): Running {
+export function openCommand({ command, cwd, env, logs, cover = [] }: { command: string; cwd: string; env: Env; logs: string; /** veil 给的，放在命令前面。 */ cover?: string[] }): Running {
   const id = crypto.randomUUID(), mark = `${MARK}=${id}`, file = join(logs, `${id}.txt`);
   mkdirSync(logs, { recursive: true });
   const out = openSync(file, "a", 0o600);
-  const child = spawn("bash", ["-c", command], { cwd, detached: true, stdio: ["ignore", out, out], env: { ...clean(env), TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1", [MARK]: id } });
+  const [program, ...words] = [...cover, "bash", "-c", command];
+  const child = spawn(program, words, { cwd, detached: true, stdio: ["ignore", out, out], env: { ...clean(env), TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1", [MARK]: id } });
   closeSync(out);
   let stopped = false, over = false, kept: string | undefined;
+  const left = () => marked(mark, child.pid, over);
   const done = new Promise<{ code: number | null; stopped: boolean }>(yes => {
     const end = (code: number | null, problem = "") => {
       if (over) return;
       over = true;
       kept = ends(file) + problem;
       // 都给它看过了、也没有服务还在写的，文件就不留。
-      if (statSync(file).size <= KEEP * 2 && !marked(mark).length) rmSync(file, { force: true });
+      if (statSync(file).size <= KEEP * 2 && !left().length) rmSync(file, { force: true });
       yes({ code, stopped });
     };
     child.on("error", error => end(null, error.message));
@@ -85,17 +123,17 @@ export function openCommand({ command, cwd, env, logs }: { command: string; cwd:
   });
   const kill = (signal: NodeJS.Signals) => {
     if (!over) try { process.kill(-child.pid!, signal); } catch { /* 已经退了 */ }
-    for (const pid of marked(mark)) try { process.kill(pid, signal); } catch { /* 已经退了 */ }
+    for (const pid of left()) try { process.kill(pid, signal); } catch { /* 已经退了 */ }
   };
   return { done, output: () => kept ?? ends(file), async stop() {
     stopped = true;
     if (!child.pid) return 0;
     kill("SIGTERM");
-    for (let i = 0; i < 40 && marked(mark).length; i++) {
+    for (let i = 0; i < 40 && left().length; i++) {
       if (i === 15) kill("SIGKILL");
       await Bun.sleep(50);
     }
     await Promise.race([done, Bun.sleep(500)]);
-    return marked(mark).length;
+    return left().length;
   } };
 }

@@ -290,7 +290,7 @@ test("文件：网页上看得到看过哪些、拦了哪些，能加减不让�
   await lab.post("say", { text: "再看看" });
   await lab.until(s => talk(s, "reply").length === 2);
   expect((await lab.state()).files!.seen[0]).toMatchObject({ status: "denied", path: "~/a.txt" });
-  const trace = (await (await fetch(`${lab.url}/api/trace`)).text()).trim().split("\n").map(line => JSON.parse(line));
+  const trace = (await (await lab.get("/api/trace")).text()).trim().split("\n").map(line => JSON.parse(line));
   expect(trace.filter(row => row.kind === "file").length).toBe(3);
   expect(trace.find(row => row.status === "denied").cause).toContain("主人");
 });

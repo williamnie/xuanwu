@@ -22,6 +22,7 @@ async function ask(path: string, body: unknown): Promise<Record<string, unknown>
   try {
     const response = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const answer = await response.json().catch(() => ({})) as { error?: string };
+    if (response.status === 401) void begin();
     say(response.ok ? "" : answer.error ?? "没办成");
     return response.ok ? answer : undefined;
   } catch { say("连不上玄武，看看它还在不在跑"); return undefined; }
@@ -442,6 +443,8 @@ function devicesTab(s: State): Kid[] {
   return [
     code(),
     ...(s.chats.length ? [section("聊天软件", s.chats.map(chat), "")] : []),
+    ...(s.bare ? [section("凭据没藏住", [note("这台电脑没有能用的隔离工具，玄武跑的命令读得到它自己的凭据。Linux 上装好 bwrap 再重启它")], "")] : []),
+    ...(s.real ? [section("认过的浏览器", s.browsers.map(one => row(one.name, [note(`${dayText(one.at)} ${clockText(one.at)} 认的`)], [button("撤掉", () => post("forget", { id: one.id }), { icon: "x", small: true, title: "它马上看不到也动不了" })])), "")] : []),
     section("你的设备", s.devices.map(device => row(device.name, [note(`${device.kind === "node" ? "干活的电脑，" : ""}${device.waiting ? "码还没人用" : device.online ? "开着" : "没连着"}${device.waiting || device.usedAt === null ? "" : `，${dayText(device.usedAt)} ${clockText(device.usedAt)} 用过`}${device.push ? "；锁屏时会提醒" : ""}`)],
       [button("撤掉", async () => { if (await post("unpair", { id: device.id }) && pairing?.name === device.name) { pairing = undefined; render(); } }, { icon: "x", small: true, title: "它的凭据马上作废" })], device.waiting)), "还没有。手机和桌宠配上以后，说的是同一段对话；别的电脑配上以后，玄武能在那台干活"),
     section("配一台", [naming("phone", "配手机", free("手机")), naming("pet", "配桌宠", free("桌宠")), naming("node", "配电脑", free("电脑", "-"))], ""),
@@ -501,8 +504,39 @@ function worldForms(): { root: HTMLElement; jobs(list: State["jobs"]): void } {
   };
 }
 
-const source = new EventSource("/api/events");
-source.onmessage = event => { linked = true; state = JSON.parse(event.data as string) as State; render(); };
-source.onerror = () => { linked = false; reported.clear(); render(); }; // 玄武重启过的话，摆出来的要重新报一遍
+/** 还没认过这个浏览器：整页只有填码的一栏。 */
+function gate(command: string): void {
+  const box = tag("input", "ds-input", { maxlength: "20", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", "aria-label": "一次性的码" });
+  const wrong = tag("p", "lab-problem", { role: "alert" });
+  wrong.hidden = true;
+  const form = tag("form", "lab-gate", {}, tag("h1", "", {}, "这个浏览器还没认过"),
+    note("在玄武这台电脑上打开你自己的终端，运行下面这行，把出来的码填进来。认一次就记住了。"),
+    tag("code", "lab-code", {}, command), tag("div", "lab-actions", {}, button("复制", () => navigator.clipboard.writeText(command), { small: true })),
+    tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, "一次性的码"), box), wrong, tag("button", "ds-btn ds-btn--primary", { type: "submit" }, "进入"));
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const answer = await fetch("/api/enter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: box.value }) }).catch(() => undefined);
+    if (answer?.ok) return location.reload();
+    wrong.textContent = (await answer?.json().catch(() => undefined) as { error?: string } | undefined)?.error ?? "连不上玄武，看看它还在不在跑";
+    wrong.hidden = false;
+  };
+  const app = document.getElementById("app")!;
+  app.className = "lab-gate-page bg-grid-tech";
+  app.replaceChildren(form);
+  box.focus();
+}
+
+let source: EventSource | undefined;
+/** 先问一声认不认得，认得才连上。 */
+async function begin(): Promise<void> {
+  const answer = await fetch("/api/state").catch(() => undefined);
+  if (answer?.status === 401) { source?.close(); return gate((await answer.json() as { command: string }).command); }
+  if (source && source.readyState !== EventSource.CLOSED) return;
+  source = new EventSource("/api/events");
+  source.onmessage = event => { linked = true; state = JSON.parse(event.data as string) as State; render(); };
+  // 玄武重启过的话，摆出来的要重新报一遍。它不自己重连时，再问一声是不是被撤掉了。
+  source.onerror = () => { linked = false; reported.clear(); render(); setTimeout(() => void begin(), 1500); };
+}
+void begin();
 document.addEventListener("visibilitychange", render);
 setInterval(tickClock, 250);
