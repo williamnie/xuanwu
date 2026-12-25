@@ -83,6 +83,14 @@ void main() {
     expect(SayRequest('登录页这两个按钮错位了', attachments: [upload, message.attachments[1]]).toJson(), equals(json['say']));
   });
 
+  test('agent list for @ round-trips; an unusable one says why', () {
+    final json = fixture('agent_list.json')! as Json;
+    final list = AppAgentList.fromJson(json);
+    expect(list.agents.map((a) => a.id), ['codex', 'claude', 'agy', 'hermes']);
+    expect(list.agents.map((a) => a.problem == null), [true, true, false, true]);
+    expect(list.toJson(), equals(json));
+  });
+
   test('reply tools round-trip in call order with their states', () {
     final json = fixture('message_tools.json')! as Json;
     final message = FeedItem.fromJson(json) as MessageItem;

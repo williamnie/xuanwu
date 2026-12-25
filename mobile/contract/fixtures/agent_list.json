@@ -1,0 +1,8 @@
+{
+  "agents": [
+    { "id": "codex", "name": "Codex", "problem": null },
+    { "id": "claude", "name": "Claude", "problem": null },
+    { "id": "agy", "name": "Antigravity", "problem": "要先在终端里开一次 agy 验证账号" },
+    { "id": "hermes", "name": "Hermes", "problem": null }
+  ]
+}

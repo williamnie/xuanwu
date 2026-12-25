@@ -25,3 +25,14 @@ test("选中以后换掉正在打的那一截，光标停在后面", () => {
   expect(at.put("claude")).toEqual({ text: "让 @claude 修一下", caret: 10 });
   expect(mentionAt("@co", 3)!.put("codex")).toEqual({ text: "@codex ", caret: 7 });
 });
+
+const shared = async (name: string) => await Bun.file(new URL(`../../../../mobile/contract/fixtures/${name}.json`, import.meta.url)).json();
+test("网页、手机、桌宠用同一份题面", async () => {
+  const { agents } = await shared("agent_list") as { agents: typeof all };
+  const { shows, puts } = await shared("mention_cases");
+  for (const { text, caret, ids } of shows) {
+    const at = mentionAt(text, caret);
+    expect([text, at ? pick(agents, at.word).map(one => one.id) : []]).toEqual([text, ids]);
+  }
+  for (const { text, caret, id, after, at } of puts) expect(mentionAt(text, caret)!.put(id)).toEqual({ text: after, caret: at });
+});

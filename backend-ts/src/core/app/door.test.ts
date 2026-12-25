@@ -59,7 +59,7 @@ class Device {
   leave() { this.stop.abort(); }
 }
 
-async function open(steps: FauxResponseStep[] = [], push?: Parameters<typeof startLab>[0]["push"]) {
+async function open(steps: FauxResponseStep[] = [], push?: Parameters<typeof startLab>[0]["push"], agents?: Parameters<typeof startLab>[0]["agents"]) {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-door-"));
   dirs.push(dir);
   /** 每次请求模型时它看到的全部文字。 */
@@ -68,7 +68,7 @@ async function open(steps: FauxResponseStep[] = [], push?: Parameters<typeof sta
     prompts.push(asked[0].messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.map(part => part.type === "text" ? part.text : "")).join("\n"));
     return typeof step === "function" ? step(...asked) : step;
   }));
-  const mine = lab = await startLab({ dir, port: 0, doorPort: 0, brain: faux.brain, home: dir, push });
+  const mine = lab = await startLab({ dir, port: 0, doorPort: 0, brain: faux.brain, home: dir, push, agents });
   const post = async (path: string, body: unknown) => {
     const response = await fetch(`${mine.url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { status: response.status, body: await response.json() as Record<string, any> };
@@ -394,4 +394,18 @@ test("锁屏提醒：没开推送时照实说没开，别的不受影响", async
   const tried = await (await phone.ask("push-test", {})).json();
   expect(checkAppContract("app.push_test.v1", tried)).toEqual([]);
   expect(tried.result).toBe("NOT_CONFIGURED");
+});
+
+test("手机和桌宠也问得到能 @ 谁，跟网页是同一份；没配过对的问不到", async () => {
+  let broken: string | undefined = "没登录";
+  const { pair, lab } = await open([], undefined, () => [{ id: "codex", name: "Codex" }, { id: "agy", name: "Antigravity", problem: () => broken }]);
+  const phone = await pair("手机");
+  const first = await (await phone.ask("agents")).json();
+  expect(checkAppContract("app.agent_list.v1", first)).toEqual([]);
+  expect(first).toEqual({ agents: [{ id: "codex", name: "Codex", problem: null }, { id: "agy", name: "Antigravity", problem: "没登录" }] });
+  expect(await (await fetch(`${lab.url}/api/agents`)).json()).toEqual(first.agents);
+  // 刚修好的，再问就看得到。
+  broken = undefined;
+  expect((await (await phone.ask("agents")).json()).agents[1].problem).toBeNull();
+  expect((await fetch(`${phone.base}/api/app/agents`)).status).toBe(401);
 });
