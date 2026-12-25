@@ -385,14 +385,14 @@ test("断得久、一页装不下，往前接着翻；一直读不了的会话�
   world!.flag("drop", false);
   const text = await until(() => { const all = mails().map(mail => mail.body).join("\n"); return all.includes("第149条。") && all; });
   expect(text).toContain("第0条。");
-  await until(() => mails().some(mail => mail.body.includes("没补回来")));
+  await until(() => mails().some(mail => mail.body.includes("没补全")));
   const listens = world!.lines("listens").length;
   world!.flag("drop");
   await Bun.sleep(100);
   world!.flag("drop", false);
   await until(() => world!.lines("listens").length >= listens + 3);
   await Bun.sleep(900);
-  expect(mails().filter(mail => mail.body.includes("没补回来")).length).toBe(1);
+  expect(mails().filter(mail => mail.body.includes("没补全")).length).toBe(1);
 });
 
 test("正在补的时候又断了，后来断的那一段也补得上", async () => {
