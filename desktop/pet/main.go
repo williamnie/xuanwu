@@ -103,6 +103,15 @@ func (Pet) Decide(ctx context.Context, cardID, decision, updatedAt, reason, inst
 	return err
 }
 
+// Shown 倒计时卡真的摆到眼前了，玄武才开始数。返回中心的时间，两边的钟差几秒也不会数错。
+func (Pet) Shown(ctx context.Context, cardID string) (string, error) {
+	if !app.win.IsVisible() {
+		return "", errors.New("桌宠藏着，没人看得见")
+	}
+	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/cards/"+url.PathEscape(cardID)+"/shown", map[string]any{})
+	return string(data), err
+}
+
 // Say 对玄武说一句话；带上卡片时，玄武知道说的是哪件事（「好」「你去查下」）。
 func (Pet) Say(ctx context.Context, text, cardID, updatedAt string) error {
 	body := map[string]any{"text": text}
@@ -143,7 +152,12 @@ func (Pet) IsQuiet() bool {
 func (Pet) SetRegions(rects []mygo.Rectangle) { app.win.SetInputRegion(rects) }
 
 // OpenWeb 在浏览器里打开网页端（例如看卡片详情）。
-func (Pet) OpenWeb(fragment string) error { return mygo.Shell.OpenExternal(app.hub.webURL(fragment)) }
+func (Pet) OpenWeb(fragment string) error {
+	if app.hub.paired() {
+		return errors.New("网页只能在玄武那台电脑上打开")
+	}
+	return mygo.Shell.OpenExternal(app.hub.webURL(fragment))
+}
 
 // HostName 返回本机主机名，用于判断外部 Codex 会话是否就在本机上。
 func (Pet) HostName() string {
@@ -304,7 +318,7 @@ func connectLoop() {
 		var hubErr *HubError
 		switch {
 		case errors.As(err, &hubErr) && (hubErr.Status == http.StatusUnauthorized || hubErr.Status == http.StatusForbidden):
-			app.hub.forgetDevice() // 令牌被吊销：重新配对
+			app.hub.forgetDevice() // 令牌被吊销：重新配对；用码配的要主人重新给码
 			setConn("error", "设备令牌失效，正在重新配对")
 		case ctx.Err() != nil && mygo.Power.IdleTime() >= awayAfter:
 			setConn("away", "")
@@ -391,7 +405,11 @@ func setupTray() {
 			app.win.Show()
 			Pet{}.SavePosition()
 		}},
-		{Label: "在网页里打开", Click: func(*mygo.MenuItem, *mygo.Window) { _ = Pet{}.OpenWeb("") }},
+		{Label: "在网页里打开", Click: func(*mygo.MenuItem, *mygo.Window) {
+			if err := (Pet{}).OpenWeb(""); err != nil {
+				_ = Pet{}.Alert("玄武", err.Error())
+			}
+		}},
 		{Label: "开机启动", Type: mygo.MenuItemCheckbox, Checked: mygo.App.OpenAtLogin(), Click: func(item *mygo.MenuItem, _ *mygo.Window) {
 			if err := mygo.App.SetOpenAtLogin(item.Checked); err != nil {
 				log.Printf("开机启动设置失败：%v", err)

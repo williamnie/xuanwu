@@ -28,6 +28,8 @@ type deviceConfig struct {
 	DeviceID string `json:"device_id"`
 	// Client 为 desktop_pet 的设备，中心才知道它是桌宠、在哪台电脑（同一台电脑不再弹系统横幅）。
 	Client string `json:"client"`
+	// Paired 是主人给的配对码配上的（新玄武）。撤掉以后不能自己拿管理令牌去配别的中心。
+	Paired bool `json:"paired,omitempty"`
 }
 
 const petClient = "desktop_pet"
@@ -37,9 +39,15 @@ type Hub struct {
 	cfg    deviceConfig
 	client *http.Client
 	stream *http.Client
+	// refused 中心说已经作废的那个令牌，不再拿它去试。
+	refused string
 }
 
+// configDir 配置目录。XUANWU_PET_DIR 可以另指一个，两个玄武各用各的桌宠。
 func configDir() string {
+	if dir := strings.TrimSpace(os.Getenv("XUANWU_PET_DIR")); dir != "" {
+		return dir
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		dir = filepath.Join(os.Getenv("HOME"), ".config")
@@ -60,8 +68,28 @@ func newHub() *Hub {
 func (h *Hub) ensurePaired() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if cfg, given, err := pairedByCode(os.Getenv("XUANWU_PAIR")); err != nil {
+		return err
+	} else if given && cfg.Token != h.refused {
+		var old deviceConfig
+		if data, err := os.ReadFile(configPath()); err == nil && json.Unmarshal(data, &old) == nil && old.Token != "" && !old.Paired {
+			return errors.New("这只桌宠已经配着另一个玄武。想两只都要，加上 XUANWU_PET_DIR 另指一个目录再开")
+		}
+		if err := saveConfig(cfg); err != nil {
+			return err
+		}
+		h.cfg = cfg
+		return nil
+	}
 	if data, err := os.ReadFile(configPath()); err == nil {
 		var cfg deviceConfig
+		if json.Unmarshal(data, &cfg) == nil && cfg.Paired {
+			if cfg.Token == "" || cfg.Token == h.refused {
+				return errors.New("这台桌宠的配对不能用了，到玄武网页的「设备」里重新配一个")
+			}
+			h.cfg = cfg
+			return nil
+		}
 		if json.Unmarshal(data, &cfg) == nil && cfg.Token != "" && cfg.Hub != "" {
 			if env := strings.TrimSpace(os.Getenv("XUANWU_HUB")); env != "" {
 				cfg.Hub = strings.TrimRight(env, "/")
@@ -111,15 +139,45 @@ func (h *Hub) ensurePaired() error {
 		return errors.New("配对失败：中心没有返回设备令牌")
 	}
 	cfg := deviceConfig{Hub: hub, Token: out.Token, DeviceID: out.Device.ID, Client: petClient}
-	if err := os.MkdirAll(configDir(), 0o700); err != nil {
-		return err
-	}
-	data, _ := json.MarshalIndent(cfg, "", "  ")
-	if err := os.WriteFile(configPath(), data, 0o600); err != nil {
+	if err := saveConfig(cfg); err != nil {
 		return err
 	}
 	h.cfg = cfg
 	return nil
+}
+
+// paired 是不是主人用码配的（新玄武）。它的网页只在它自己那台电脑上开着，从别处打不开。
+func (h *Hub) paired() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.cfg.Paired
+}
+
+func saveConfig(cfg deviceConfig) error {
+	if err := os.MkdirAll(configDir(), 0o700); err != nil {
+		return err
+	}
+	data, _ := json.MarshalIndent(cfg, "", "  ")
+	return os.WriteFile(configPath(), data, 0o600)
+}
+
+// pairedByCode 用主人从玄武网页拿到的配对码（xuanwu://pair?hub=…&token=…）配对。没给码就返回 false。
+func pairedByCode(code string) (deviceConfig, bool, error) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return deviceConfig{}, false, nil
+	}
+	bad := errors.New("配对码不对，到玄武网页的「设备」里重新复制一遍")
+	u, err := url.Parse(code)
+	if err != nil || u.Scheme != "xuanwu" || u.Host != "pair" {
+		return deviceConfig{}, false, bad
+	}
+	hub, err := url.Parse(u.Query().Get("hub"))
+	token := u.Query().Get("token")
+	if err != nil || (hub.Scheme != "http" && hub.Scheme != "https") || hub.Host == "" || hub.User != nil || token == "" {
+		return deviceConfig{}, false, bad
+	}
+	return deviceConfig{Hub: hub.Scheme + "://" + hub.Host, Token: token, Client: petClient, Paired: true}, true, nil
 }
 
 // revoke 吊销旧设备（尽力而为，失败不影响新配对）。
@@ -142,8 +200,15 @@ func (h *Hub) revoke(old deviceConfig) {
 // forgetDevice 设备令牌被吊销时清掉，下次启动重新配对。
 func (h *Hub) forgetDevice() {
 	h.mu.Lock()
+	old := h.cfg
 	h.cfg = deviceConfig{}
+	h.refused = old.Token
 	h.mu.Unlock()
+	if old.Paired {
+		// 留个底：知道自己是用码配的，不去翻管理令牌。
+		_ = saveConfig(deviceConfig{Hub: old.Hub, Client: old.Client, Paired: true})
+		return
+	}
 	_ = os.Remove(configPath())
 }
 

@@ -133,15 +133,17 @@ function localCodexThreadId(card) {
   return threadId;
 }
 
+// 新玄武的倒计时：数完就动手，只能取消。摆到你眼前报一声，它才开始数。跟加急授权用同一块弹窗。
+const isCountdown = (card) => card?.kind === "decide" && card.intent === "countdown";
 // 加急授权卡：续聊进你会话后 agent 弹的原生授权，或玄武任务里 agent 的权限请求。到点 agent 自动拒绝。
-const isUrgentApproval = (card) => card?.kind === "decide" && (card.intent === "session_approval" || card.subject_ref?.type === "run");
+const isUrgentApproval = (card) => card?.kind === "decide" && (isCountdown(card) || card.intent === "session_approval" || card.subject_ref?.type === "run");
 
 function urgentCards() {
   const now = Date.now();
   return [...state.items.values()]
     .filter((it) => it.type === "card" && isUrgentApproval(it.card) && !state.dismissed.has(dismissKey(it.card)))
     .map((it) => it.card)
-    .filter((card) => !card.expires_at || Date.parse(card.expires_at) > now)
+    .filter((card) => isCountdown(card) || !card.expires_at || Date.parse(card.expires_at) > now)
     // 最快作废的排最前；没有期限的排后面。
     .sort((a, b) => (a.expires_at || "9").localeCompare(b.expires_at || "9"));
 }
@@ -1119,6 +1121,25 @@ function fillPanel(el, nodes, headCount) {
 }
 
 // ---------- 加急授权 ----------
+// 已经报过「看见了」的倒计时；中心的钟比这台电脑快多少毫秒。
+const shownCountdowns = new Set();
+let hubAhead = 0;
+function reportCountdowns(cards) {
+  const live = new Set(cards.filter(isCountdown).map((c) => c.id));
+  for (const id of [...shownCountdowns]) if (!live.has(id)) shownCountdowns.delete(id);
+  if (document.visibilityState !== "visible") return;
+  // 一次只画出一张，画出来的那张才算。
+  const id = state.urgentCursor;
+  if (!live.has(id) || shownCountdowns.has(id)) return;
+  shownCountdowns.add(id);
+  requestAnimationFrame(() => requestAnimationFrame(async () => {
+    try {
+      const at = Date.parse(JSON.parse(await go.call("Shown", id))?.server_time);
+      if (at) hubAhead = at - Date.now();
+      render();
+    } catch { setTimeout(() => { shownCountdowns.delete(id); render(); }, 1000); }
+  }));
+}
 let urgentTimer = 0;
 const countdown = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -1131,8 +1152,8 @@ function renderUrgent(cards) {
   urgentTimer = 0;
   const card = cards.find((c) => c.id === state.urgentCursor) || cards[0];
   el.classList.toggle("hidden", !card);
+  reportCountdowns(card ? (state.urgentCursor = card.id, cards) : []);
   if (!card) return;
-  state.urgentCursor = card.id;
   const nodes = [];
   const index = cards.indexOf(card);
   const top = makeTopBar("err", card.label || "要你授权", "", {
@@ -1141,7 +1162,18 @@ function renderUrgent(cards) {
       onStep: (d) => { state.urgentCursor = cards[(index + d + cards.length) % cards.length].id; render(); },
     } : null,
   });
-  if (card.expires_at) {
+  if (isCountdown(card)) {
+    const left = document.createElement("span");
+    left.className = "u-left";
+    const tick = () => {
+      const s = Math.ceil((Date.parse(card.expires_at) - Date.now() - hubAhead) / 1000);
+      left.textContent = !card.expires_at ? card.progress?.stage || "准备开始" : s > 0 ? `${s} 秒后开始` : "马上开始";
+      left.classList.toggle("soon", !!card.expires_at);
+    };
+    tick();
+    if (card.expires_at) urgentTimer = setInterval(tick, 250);
+    top.append(left);
+  } else if (card.expires_at) {
     const left = document.createElement("span");
     left.className = "u-left";
     const tick = () => {
@@ -1193,7 +1225,7 @@ function renderUrgent(cards) {
     if (action.decision !== "reject") continue;
     const btn = makeChip(action.label || "拒绝");
     btn.classList.add("deny");
-    btn.onclick = () => decideCard(card, "reject", { okTitle: action.label || "已拒绝" });
+    btn.onclick = () => decideCard(card, "reject", { okTitle: isCountdown(card) ? "取消了，没有做" : action.label || "已拒绝" });
     chips.append(btn);
   }
   nodes.push(chips);
@@ -1425,7 +1457,7 @@ function onHubEvent(raw) {
     return;
   }
 
-  if (state.booted && item.type === "card" && isUrgentApproval(item.card) && before?.card?.id !== item.card.id) {
+  if (state.booted && item.type === "card" && isUrgentApproval(item.card) && !isCountdown(item.card) && before?.card?.id !== item.card.id) {
     // 新的授权请求：走到你跟前、点头，再发一条系统通知，免得窗口被挡住时错过。
     void approachForMessage();
     nod();
@@ -2062,6 +2094,13 @@ function demoBackend() {
       default_choice: "allow_once", primary: { label: "允许", decision: "approve" }, secondary: [{ label: "拒绝", decision: "reject" }],
       expires_at: new Date(now + 4 * 60000 + 37000).toISOString(), updated_at: iso(0) } });
   }
+  // index.html?countdown：看倒计时的样子。
+  if (location.search.includes("countdown")) {
+    feed.items.push({ type: "card", id: "A1", at: iso(0), card: {
+      schema: "app.card.v1", id: "A1", kind: "decide", tone: "wait", intent: "countdown", label: "马上要做", subject_ref: { type: "action_proposal", id: "A1" },
+      headline: "发给 小雨：我晚到十分钟", risk: "high", secondary: [{ label: "取消", decision: "reject" }], progress: { stage: "准备开始" },
+      ...(location.search.includes("waiting") ? {} : { expires_at: new Date(now + 10_000).toISOString() }), updated_at: iso(0) } });
+  }
   // index.html?long：看内容超过气泡高度时，顶栏和标题固定、只滚下面的样子。
   if (location.search.includes("long")) {
     feed.items.push({ type: "card", id: "c:long", at: iso(1), card: {
@@ -2110,6 +2149,7 @@ function demoBackend() {
       if (method === "SetRoaming") return !!args[0];
       if (method === "Session") return JSON.stringify({ id: args[0], agent: "claude", turns: [{ seq: "1", user: "检查下续聊", assistant: "找到原因了：节点只允许玄武仓库这一个目录。\n\n**修法**\n- 把 jiraCalendar 加进 roots\n- 重启 xuanwu-node\n\n要我加吗？", at: iso(1) }], continuation: { can_reply: true, delivery: "resume" }, messages: [] });
       if (method === "ReplySession") return JSON.stringify({ message_id: args[2], status: "running" });
+      if (method === "Shown") return JSON.stringify({ ok: true, server_time: new Date().toISOString() });
       if (method === "Say") {
         const id = "m:" + Date.now();
         listeners.hub?.(JSON.stringify({ type: "feed.upsert", item: { type: "message", id: id + ":0", role: "user", text: args[0], at: iso(0) } }));

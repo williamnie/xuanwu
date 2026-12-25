@@ -32,6 +32,20 @@ GDK_BACKEND=x11 XUANWU_HUB=http://<中心地址>:3008 ~/.local/bin/xuanwu-pet
 否则窗口不能置顶、不能由程序定位置。2026-12-09 在 Ubuntu 26.04 GNOME 上验证：配对、连接、透明窗口、贴上沿翻转可用；
 全局快捷键要装 desktop entry 才能注册（还没做）；模拟点击（xdotool）在 XWayland 下送不进去，拖动和点击要人手试。
 
+## 配新的玄武（backend-ts/src/core）
+
+在新玄武网页的「设备」里点「配桌宠」，复制那条命令到要放桌宠的电脑上运行：
+
+```sh
+XUANWU_PET_DIR=~/.xuanwu-pet XUANWU_PAIR='xuanwu://pair?hub=…&token=…' xuanwu-pet
+```
+
+- 配好以后不用再给 `XUANWU_PAIR`，但每次都要带同一个 `XUANWU_PET_DIR`。它另存配对、位置和设置，跟线上那只互不影响。
+- 没另指目录、而这里已经配着线上玄武时，会拒绝配对，不会把原来的盖掉。
+- 在网页里撤掉以后，它只会提示重新配，不会自己拿管理令牌去连别的中心。
+- 倒计时弹窗摆到眼前才开始数，只有「取消」。窗口藏着时不算看见。
+- Mac 上先用 `build-mac.sh` 打包，再带着上面两个变量运行 `build/玄武.app/Contents/MacOS/xuanwu-pet`。`--run` 会先关掉正在跑的桌宠，两只都要时别用。Mac 上还没试过。
+
 ## 系统通知
 
 macOS 和 Linux 的新版中心或节点优先通过当前用户的 Unix socket 把系统通知交给桌宠。同一台电脑的桌宠在线时继续抑制常规系统横幅，隐藏窗口不改变这个规则。桌宠离线后，按已有通知设置发送横幅。可在网页的桌面通知设置中试发，点击通知打开对应的中心页面。
