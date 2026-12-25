@@ -4,22 +4,35 @@ import { DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
 import { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
+import { researchPackage } from "../packages/research.ts";
+import { type SearchSettings, sourceOf } from "../packages/web.ts";
 import { parseRef, Refused } from "../turn.ts";
 import page from "./index.html";
 import { labWorld } from "./seed.ts";
 import { type State, stateOf } from "./state.ts";
 
-export interface Lab { url: string; core: Core; world: FakeWorld; stop(): void }
+export interface Lab { url: string; core: Core; world?: FakeWorld; stop(): void }
 type Body = Record<string, unknown>;
 
-/** 试用网页：一个进程、一个目录，外面的世界全是编的，只听本机。 */
-export async function startLab(options: { dir: string; port: number; brain: Brain; dailyTokenAlert?: number }): Promise<Lab> {
+/** 用谁来搜：目录下 settings.json 的 search，随时改随时生效。密钥只从环境变量拿，不写进文件。不填就用 Codex 自带的。 */
+function searchSettings(dir: string): SearchSettings {
+  const file = join(dir, "settings.json");
+  const saved = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { search?: SearchSettings }).search : undefined;
+  return { provider: saved?.provider, endpoint: saved?.endpoint, apiKey: process.env.XUANWU_SEARCH_KEY };
+}
+
+/**
+ * 网页：一个进程、一个目录，只听本机。
+ * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
+ */
+export async function startLab(options: { dir: string; port: number; brain: Brain; researcher?: Brain; dailyTokenAlert?: number }): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
   const clockFile = join(dir, "clock.json");
-  const clock = new RealClock(existsSync(clockFile) ? (JSON.parse(readFileSync(clockFile, "utf8")) as { skew: number }).skew : 0);
-  const { world, save } = labWorld(dir, clock);
+  const real = options.researcher;
+  const clock = new RealClock(!real && existsSync(clockFile) ? (JSON.parse(readFileSync(clockFile, "utf8")) as { skew: number }).skew : 0);
+  const lab = real ? undefined : labWorld(dir, clock);
 
   const pages = new Set<(text: string) => void>();
   /** 网页报告说已经摆到主人眼前的。 */
@@ -30,7 +43,7 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
   let queued = false;
 
   const core = new Core({
-    dir, clock, brain: options.brain, packages: world.packages(), dailyTokenAlert: options.dailyTokenAlert,
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir), real!) })], dailyTokenAlert: options.dailyTokenAlert,
     entrance: {
       show: item => seen.delete(`${item.kind === "standing" ? "G" : "A"}${item.id}`),
       presence: () => pages.size ? "网页开着" : "没开着网页",
@@ -38,7 +51,7 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
     onModelError: why => { problem = why; halt(); push(); }, // 模型连不上就别再拨，免得几天一晃过去什么都没办
     onChange: () => push(),
   });
-  const state = (): State => stateOf(core, { skew: clock.skew, forwarding: !!forwarding, problem });
+  const state = (): State => stateOf(core, { real: !!real, skew: clock.skew, forwarding: !!forwarding, problem });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
     if (queued) return;
@@ -54,6 +67,7 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
   }
   const usedBefore = options.brain.onUsage;
   options.brain.onUsage = used => { if (used.output) problem = null; usedBefore?.(used); };
+  if (real && real !== options.brain) real.onUsage = used => usedBefore?.(used);
 
   /** 往后拨，路上该响的一样一样响。正在倒数的按真时间数完，主人开口或按停就不再拨。 */
   async function forward(ms: number, stopWhenNews: boolean): Promise<void> {
@@ -107,12 +121,15 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
       core.changed();
     },
     forward: body => {
+      if (!lab) throw new Refused("真用的时候不能拨钟");
       if (forwarding) throw new Refused("正在拨");
       const minutes = Number(body.minutes);
       if (body.to !== "next" && !(minutes >= 1 && minutes <= 31 * 24 * 60)) throw new Refused("一次最多拨 31 天");
       void forward(body.to === "next" ? 7 * DAY : minutes * MINUTE, body.to === "next").catch(error => { problem = String(error); push(); });
     },
     world: body => {
+      if (!lab) throw new Refused("真用的时候没有模拟的外面");
+      const { world, save } = lab;
       if (body.kind === "message") {
         const name = text(body, "name", 20);
         if (["主人", "闹钟", "巡视", "玄武"].includes(name)) throw new Refused("别人不能用这个名字");
@@ -180,7 +197,7 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
   const timer = setInterval(() => core.tick(), 500);
   core.tick();
   return {
-    url: `http://127.0.0.1:${server.port}`, core, world,
+    url: `http://127.0.0.1:${server.port}`, core, world: lab?.world,
     stop() { clearInterval(timer); halt(); core.close(); void server.stop(true); },
   };
 }

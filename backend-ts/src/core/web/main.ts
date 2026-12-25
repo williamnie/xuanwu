@@ -1,13 +1,17 @@
 #!/usr/bin/env bun
-/** 打开试用网页：cd backend-ts && bun run src/core/web/main.ts [--port 3570] [--dir 目录] [--model gpt-6.2-astra] */
+/**
+ * 打开网页：cd backend-ts && bun run src/core/web/main.ts [--real] [--port 3570] [--dir 目录] [--model gpt-6.2-astra]
+ * --real 是真用：只接真的能力，没有编的日历天气，钟不能拨。不带就是试用，外面全是假的。
+ */
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { codexBrain } from "../model.ts";
 import { startLab } from "./server.ts";
 
 const option = (name: string, fallback: string) => { const at = process.argv.indexOf(`--${name}`); return at < 0 ? fallback : process.argv[at + 1] ?? fallback; };
-const dir = option("dir", join(homedir(), ".xuanwu/core-lab"));
+const real = process.argv.includes("--real");
+const dir = option("dir", join(homedir(), real ? ".xuanwu/core-home" : ".xuanwu/core-lab"));
 const model = option("model", "gpt-6.2-astra");
-const lab = await startLab({ dir, port: Number(option("port", "3570")), brain: await codexBrain(model, dir), dailyTokenAlert: 1_000_000 });
-console.log(`打开 ${lab.url}\n模型 ${model}，走本机 Codex 的 ChatGPT 登录；对外动作全是假的。\n数据在 ${dir}，想从头来就换个 --dir。按 Ctrl+C 关掉。`);
+const lab = await startLab({ dir, port: Number(option("port", "3570")), brain: await codexBrain(model, dir), researcher: real ? await codexBrain(option("helper", "gpt-6.2-sol"), dir) : undefined, dailyTokenAlert: 1_000_000 });
+console.log(`打开 ${lab.url}\n模型 ${model}，走本机 Codex 的 ChatGPT 登录；${real ? "真用，现在能上网查资料、记事、提醒" : "试用，对外动作全是假的"}。\n数据在 ${dir}，想从头来就换个 --dir。按 Ctrl+C 关掉。`);
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => { lab.stop(); process.exit(0); });

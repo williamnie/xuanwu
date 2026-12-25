@@ -4,6 +4,8 @@ import type { Row } from "../db.ts";
 
 /** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
 export interface State {
+  /** 真用，还是外面全是编的试用。 */
+  real: boolean;
   /** 玄武的钟比真钟快多少毫秒。 */
   skew: number;
   forwarding: boolean;
@@ -21,7 +23,7 @@ export interface State {
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, extra: Pick<State, "skew" | "forwarding" | "problem">): State {
+export function stateOf(core: Core, extra: Pick<State, "real" | "skew" | "forwarding" | "problem">): State {
   const { store, gate, clock, loop } = core;
   const now = clock.now();
   const turn = loop.current;

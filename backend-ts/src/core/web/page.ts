@@ -22,6 +22,7 @@ async function post(path: string, body: unknown): Promise<boolean> {
 const say = (text: string) => { problem.textContent = text; problem.hidden = !text; };
 
 // —— 固定的骨架，输入框都在这里，重画时不会动到它们 ——
+const about = note("");
 const clock = tag("time", "lab-clock");
 const status = tag("span", "ds-status-pill");
 const speed = tag("div", "lab-speed");
@@ -47,7 +48,7 @@ theme.onclick = () => { const value = document.documentElement.dataset.theme ===
 document.getElementById("app")!.className = "lab";
 document.getElementById("app")!.append(
   tag("header", "lab-top", {},
-    tag("div", "lab-brand", {}, tag("strong", "", {}, "玄武"), note("对外动作全是假的")),
+    tag("div", "lab-brand", {}, tag("strong", "", {}, "玄武"), about),
     clock, status, tag("span", "spacer"), speed,
     button("全停", () => post("stop", { ref: "all" }), { icon: "circle-stop", danger: true, title: "停下所有在办的事，不经过模型" }), theme),
   tag("main", "lab-main bg-grid-tech", {}, talk, tag("div", "lab-bottom", {}, desk, problem, composer)),
@@ -81,11 +82,13 @@ function render(): void {
   const tone = !linked || s.problem ? "error" : s.thinking || s.forwarding ? "running" : "idle";
   const word = !linked ? "断开了" : s.problem ? "模型出错" : s.thinking ? `在想${s.thinking.from === "owner" ? "" : `：${s.thinking.name}`}` : s.forwarding ? "在拨钟" : "闲着";
   paint(status, "status", [tone, word], () => { status.dataset.tone = tone; return [word]; });
+  about.textContent = s.real ? "" : "对外动作全是假的";
+  speed.hidden = s.real;
   paint(speed, "speed", s.forwarding, () => ([["10 分钟", { minutes: 10 }], ["1 小时", { minutes: 60 }], ["1 天", { minutes: 1440 }], ["下一件事", { to: "next" }]] as const)
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
   if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
   if (paint(desk, "desk", [s.waiting, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).map(([id, text]) => {
+  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id !== "world" || !s.real).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => { tab = id; render(); };
     return one;
@@ -180,7 +183,7 @@ function todoTab(s: State): Kid[] {
     section(`在办 ${open.length}`, open.map(todo => row(`${todo.ref} ${todo.title}`, [
       note(`${todo.by === "主人" ? "你交代的" : `${todo.by}提的`}${todo.nextAt ? `，${dayText(todo.nextAt)} ${clockText(todo.nextAt)} 再看` : ""}`), todo.next ? note(`下一步：${todo.next}`) : null, todo.known ? note(`知道的：${todo.known}`) : null,
     ], [stopOf(todo.ref)])), "没有在办的事"),
-    section("派出去的活", s.jobs.map(job => row(`${job.ref} ${job.task}`, [note(`${dayText(job.startedAt)} ${clockText(job.startedAt)} 开始${job.progress ? `，${job.progress}` : ""}。活是假的，结果到“模拟外面”里填`)], [stopOf(job.ref)])), "没有在跑的活"),
+    section("派出去的活", s.jobs.map(job => row(`${job.ref} ${job.task}`, [note(`${dayText(job.startedAt)} ${clockText(job.startedAt)} 开始${job.progress ? `，${job.progress}` : ""}${s.real ? "" : "。活是假的，结果到“模拟外面”里填"}`)], [stopOf(job.ref)])), "没有在跑的活"),
     section("闹钟和提醒", s.alarms.map(alarm => row(`${dayText(alarm.at)} ${clockText(alarm.at)}`, [note(`${alarm.text}${alarm.repeat ? `（${{ daily: "每天", weekly: "每周", monthly: "每月" }[alarm.repeat] ?? alarm.repeat}）` : ""}${alarm.paused ? "（暂停了）" : ""}`)], [button("取消", () => post("stop", { ref: alarm.ref }), { icon: "x", small: true })], alarm.paused)), "没有定好的闹钟"),
     section("办完的和停掉的", s.todos.filter(todo => todo.state !== "open").map(todo => row(`${todo.ref} ${todo.title}`, [note(todo.state === "done" ? "办完了" : "停了，要接着办就跟它说")], [], true)), "还没有"),
   ];
