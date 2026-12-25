@@ -38,7 +38,8 @@ export function viewText(core: Core, turn: Turn): string {
   const { store, clock, gate, alarms, journal } = core;
   const now = clock.now();
   const today = atHour(now, 0);
-  const lines = ["【眼前情况】程序按记录生成，不是谁说的话", `现在：${stamp(now)}`, `这次是谁：${FROM[turn.from]}「${turn.name}」｜${turn.channel}`];
+  const lines = ["【眼前情况】程序按记录生成，不是谁说的话", `现在：${stamp(now)}`, `这次是谁：${FROM[turn.from]}「${turn.name}」｜${turn.channel}`,
+    turn.from === "owner" ? "你最后写的话：直接发给主人" : "你最后写的话：不会发给任何人，主人看不到；只有 tell_owner 说的他才看得到"];
 
   const open = store.all("select * from todos where state='open' order by (id=?) desc, updated_at desc", turn.todo ?? 0);
   lines.push(...list("在办", open.map((row, i) => todoLine(core, row, row.id === turn.todo || i < 5)), open.length));

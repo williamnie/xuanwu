@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { type AgentSession, createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
@@ -13,6 +14,8 @@ const LETTER = "letter";
 /** 对话攒到这么多 token 就由 Pi 压缩一次。 */
 const COMPACT_AT = 80_000;
 export const TIDY = "tidy:";
+
+const textOf = (message: AssistantMessage) => message.content.filter(part => part.type === "text").map(part => part.text).join("").trim();
 
 /** 一个循环：同一时刻只有一个回合，主人的话永远先办。 */
 export class Loop {
@@ -91,6 +94,7 @@ export class Loop {
       id: journal.newTurn(`#${mails.map(mail => mail.id).join(" #")} ${first.name}`), from: first.who, name: first.name, channel: first.channel,
       followsUp: !!first.follows_up, todo: first.todo ?? undefined, mails, startedAt: clock.now(), did: [], tools: 0,
     };
+    const shown = this.lastCard();
     this.current = turn;
     this.core.changed();
     let reply: string | undefined;
@@ -99,9 +103,15 @@ export class Loop {
       const session = await this.open();
       const text = mails.map(mail => letterText(mail, this.doneBefore(mail))).join("\n\n");
       if (!turn.void) await session.sendCustomMessage({ customType: LETTER, content: text, display: true, details: { mails: mails.map(mail => mail.id) } }, { triggerTurn: true });
-      const last = session.messages.filter(message => message.role === "assistant").at(-1);
+      const lastSaid = () => session.messages.filter(message => message.role === "assistant").at(-1);
+      // 别的回合里写在最后的话没人看得到。主人这一回合什么都没看到时，照实告诉它一次，说不说由它定。
+      const unseen = lastSaid();
+      if (!turn.void && turn.from !== "owner" && unseen?.stopReason === "stop" && textOf(unseen) && !this.reachedOwner(turn, shown)) {
+        await session.sendCustomMessage({ customType: "unseen", content: "【程序】你刚才最后写的那段话没有发给任何人，主人这一回合什么都没看到。里面有该让他知道、或者要他回答的，就用 tell_owner 告诉他；没有就直接结束。", display: true, details: {} }, { triggerTurn: true });
+      }
+      const last = lastSaid();
       if (last?.stopReason === "error") problem = last.errorMessage || "模型出错";
-      else if (last && last.stopReason !== "aborted") reply = last.content.filter(part => part.type === "text").map(part => part.text).join("").trim();
+      else if (last && last.stopReason !== "aborted") reply = textOf(last);
     } catch (error) { problem = error instanceof Error ? error.message : String(error); }
     if (this.core.dead) return;
 
@@ -123,6 +133,12 @@ export class Loop {
     });
     gate.tick();
     if (mails.some(mail => mail.key?.startsWith(TIDY))) this.fresh();
+  }
+
+  private lastCard(): number { return this.core.store.get<{ id: number | null }>("select max(id) id from grants where state='card'")?.id ?? 0; }
+  /** 这一回合有没有话或者新的卡摆到主人眼前。 */
+  private reachedOwner(turn: Turn, lastCard: number): boolean {
+    return this.lastCard() > lastCard || !!this.core.store.get("select 1 from conversation where turn=? and how='proactive'", turn.id);
   }
 
   private modelFailed(turn: Turn, why: string): void {

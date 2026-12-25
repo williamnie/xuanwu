@@ -116,3 +116,24 @@ test("它正在处理别的，主人一开口就打断，那件事等会儿接�
   expect(open.sim.todos()).toEqual([]);
   expect(open.sim.unfinished()).toBe(0);
 });
+
+test("别人的来信办完，话没送到主人眼前：告诉它一次，说不说由它定；说过了就不再提", async () => {
+  let told = "";
+  const { sim, world: outside, left } = await start(
+    say("要现在上吗？"),
+    context => { told = textOf(context); return uses(call("tell_owner", { text: "张三要上 1.2.5，要上吗？" })); },
+    say("等主人回答。"),
+    say("只是闲聊，不用说。"),
+    say("不用告诉他。"),
+  );
+  outside.message("张三", "工作单聊", "1.2.5 上生产吧", "other");
+  await sim.advance("2027-03-08T20:12");
+  expect(told).toContain("没有发给任何人");
+  expect(sim.said().map(s => s.text)).toEqual(["张三要上 1.2.5，要上吗？"]);
+  expect(left()).toBe(2);
+  outside.message("小王", "工作单聊", "今天真冷", "other");
+  await sim.advance("2027-03-08T20:14");
+  expect(sim.said().length).toBe(1);
+  expect(left()).toBe(0);
+  expect(sim.unfinished()).toBe(0);
+});
