@@ -37,6 +37,7 @@ function fakeDws() {
   writeFileSync(at("bin/dws"), `#!/bin/bash
 D='${dir}'
 case "$1 $2" in
+  "version ") [ -e $D/broken ] && { echo "坏了" >&2; exit 3; }; echo 1.0 ;;
   "auth status") [ -e $D/logged-out ] && echo '{"authenticated":false}' || echo '{"authenticated":true}' ;;
   "event +listen-im")
     echo "$4" >> $D/listens
@@ -433,4 +434,78 @@ test("走完整一遍：同事来问，玄武起草出卡，主人点了才发�
   await b.core.idle();
   expect(world.lines("sent")).toContain("--content=三点以后有空");
   expect(faux.left()).toBe(0);
+});
+
+/** 老玄武的库：会话、人，和主人在上面设过的档位。 */
+function oldHub(chats: Array<[key: string, type: string, label: string, tier: string]>, people: Array<[key: string, tier: string]> = []): string {
+  const file = join(world!.dir, "old.db"), db = new Database(file);
+  db.run("create table inbox_chats (id integer primary key, source text, chat_key text, thread_key text, chat_type text, label text, reply_target_json text, tier_override text, last_event_at text)");
+  db.run("create table inbox_people (id integer primary key, source text, person_key text, display_name text, tier_override text)");
+  for (const [key, type, label, tier] of chats) db.run("insert into inbox_chats (source,chat_key,thread_key,chat_type,label,reply_target_json,tier_override,last_event_at) values ('dingtalk',?,'',?,?,'{}',?,?)", [key, type, label, tier, new Date(START - 60_000).toISOString()]);
+  for (const [key, tier] of people) db.run("insert into inbox_people (source,person_key,display_name,tier_override) values ('dingtalk',?,'',?)", [key, tier]);
+  db.close();
+  return file;
+}
+
+test("老玄武里设过的照旧：不看的不存也不叫，只当背景的存着不叫，要看的群没 @ 也叫；人上设的也算", async () => {
+  world = fakeDws();
+  const handover = oldHub([["cid-no", "direct", "推销的", "excluded"], ["cid-bg", "direct", "话多的", "context_only"], ["cid-group", "group", "项目群", "triage"]], [["od-quiet", "excluded"]]);
+  await plug({ handover });
+  await until(() => world!.lines("listens").length >= 3);
+  direct({ id: "n1", text: "买课吗", from: "od-no", name: "推销的", chat: "cid-no" });
+  direct({ id: "b1", text: "中午吃啥", from: "od-bg", name: "话多的", chat: "cid-bg" });
+  direct({ id: "q1", text: "看看这个", from: "od-quiet", name: "赵六", chat: "cid-quiet" });
+  await quiet();
+  expect(mails()).toEqual([]);
+  expect((await look("dingtalk_read", { query: "中午吃啥" })).text).toContain("话多的：");
+  expect((await look("dingtalk_read", { query: "买课吗" })).text).not.toContain("推销的：");
+  expect((await look("dingtalk_read", { query: "看看这个" })).text).not.toContain("赵六：");
+  group({ id: "g1", text: "线上报错了" });
+  const [mail] = await letters(1);
+  expect(mail).toMatchObject({ who: "other", name: "张三", channel: "钉钉群1「项目群」" });
+  expect(mail.note ?? "").not.toContain("@了主人");
+  expect(mail.note).toContain("这个群要看");
+});
+
+test("已经接上过的，升级以后也把老玄武设过的补接过来，只接一次", async () => {
+  world = fakeDws();
+  const handover = oldHub([["cid-zhang", "direct", "张三", "context_only"]]);
+  mkdirSync(join(world.dir, "data"));
+  await plug({ handover });
+  const data = new Database(join(world.dir, "data/dingtalk.db"));
+  data.run("delete from tiers"); data.run("delete from meta where key='tiers'"); // 像是用没有这一步的那一版接上的
+  data.close();
+  b!.dispose();
+  await plug({ handover });
+  await until(() => world!.lines("listens").length >= 6);
+  direct({ id: "d1", text: "在吗" });
+  await quiet();
+  expect(mails()).toEqual([]);
+});
+
+test("钉钉自己的通知号默认不看：没人在等回话；主人设过要看的除外", async () => {
+  world = fakeDws();
+  await plug({ handover: oldHub([["cid-ok", "direct", "钉钉审批", "triage"]]) });
+  await until(() => world!.lines("listens").length >= 3);
+  direct({ id: "s1", text: "你有一个未接来电", from: "od-phone", name: "钉钉电话", chat: "cid-phone" });
+  await quiet();
+  expect(mails()).toEqual([]);
+  direct({ id: "s2", text: "请假待你审批", from: "od-ok", name: "钉钉审批", chat: "cid-ok" });
+  expect((await letters(1))[0]).toMatchObject({ name: "钉钉审批" });
+});
+
+test("说过没连上，后来连上了也要说一声，不留着过时的话；装了但跑不起来，不说成没装", async () => {
+  world = fakeDws();
+  world.flag("broken");
+  await plug();
+  const [down] = await letters(1);
+  expect(down.body).toContain("dws");
+  expect(down.body).not.toContain("还没装");
+  expect(down.body).toContain("跑不起来");
+  world.flag("broken", false);
+  const up = (await letters(2))[1];
+  expect(up).toMatchObject({ who: "feed", name: "钉钉" });
+  expect(up.body).toContain("连上了");
+  await quiet();
+  expect(mails().length).toBe(2);
 });
