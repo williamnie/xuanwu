@@ -262,6 +262,7 @@ class AppCard {
     this.followupAvailable,
     this.hideDeliveryRevision,
     this.undo,
+    this.expiresAt,
   });
 
   factory AppCard.fromJson(Json json) {
@@ -296,6 +297,7 @@ class AppCard {
       followupAvailable: json['followup_available'] as bool?,
       hideDeliveryRevision: _optInt(json, 'hide_delivery_revision'),
       undo: json['undo'] == null ? null : UndoRef.fromJson(_map(json['undo'])),
+      expiresAt: _optStr(json, 'expires_at'),
       updatedAt: _str(json, 'updated_at'),
     );
   }
@@ -332,6 +334,9 @@ class AppCard {
   final int? hideDeliveryRevision;
   bool get canHideDelivery => kind == CardKind.delivered && subject.type == SubjectType.handoff && hideDeliveryRevision != null;
   final UndoRef? undo;
+
+  /// 授权卡：到点 agent 自动拒绝。倒计时卡：到点就动手；还没有就是没开始数。
+  final String? expiresAt;
   final String updatedAt;
 
   DateTime get updatedAtTime => DateTime.parse(updatedAt);
@@ -350,8 +355,11 @@ class AppCard {
   /// 你在聊天里答应了要去做的事，问要不要记成待办（ADR-XW-0104 §7）：「不用」就是不记。
   bool get isTodoOffer => id.startsWith('todo-offer:');
 
-  /// 拒绝时不收集分拣原因：agent 权限请求、建议卡、待办提议与候选技能（「删除」就是不要）。
-  bool get rejectsWithoutReason => isAgentPermission || isSuggestion || isTodoOffer || isSkillCandidate;
+  /// 正在倒数的动作：数完就做，只能取消。不进对话流，固定在输入框上方；真正露面才开始数。
+  bool get isCountdown => intent == 'countdown';
+
+  /// 拒绝时不收集分拣原因：agent 权限请求、建议卡、待办提议与候选技能（「删除」就是不要）；新玄武的卡（intent=confirm）点不做就是不做。
+  bool get rejectsWithoutReason => isAgentPermission || isSuggestion || isTodoOffer || isSkillCandidate || isCountdown || intent == 'confirm';
 
   /// 桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）；点开是只读会话页。
   bool get isAgentSession => subject.type == SubjectType.agentSession;
@@ -398,6 +406,7 @@ class AppCard {
         'followup_available': followupAvailable,
         'hide_delivery_revision': hideDeliveryRevision,
         'undo': undo?.toJson(),
+        'expires_at': expiresAt,
         'updated_at': updatedAt,
       });
 }

@@ -18,6 +18,7 @@ import '../../state/voice_state.dart';
 import 'attachment_views.dart';
 import 'matter_drawer_sheet.dart';
 import 'thread_controls.dart';
+import 'countdown_strip.dart';
 import 'thread_flow.dart';
 import 'voice_hold_button.dart';
 
@@ -638,6 +639,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                         ),
                       ),
                     ),
+                  const CountdownStrip(),
                   _composer(model, card),
                   const SizedBox(height: 8),
                 ],

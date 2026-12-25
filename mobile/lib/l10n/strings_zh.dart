@@ -635,4 +635,9 @@ const Map<String, String> stringsZh = {
   'm.features.feed.card_view.self_start': '{name}自评 {score} 分 · {reason}',
   'm.v04.matter.owner_progress': '你在电脑上推进 · {text}',
   'm.v04.matter.owner_replied': '你已回复 · {text}',
+  'm.countdown.ready': '准备开始',
+  'm.countdown.soon': '马上开始',
+  'm.countdown.left': '{n} 秒后开始',
+  'm.countdown.cancel': '取消',
+  'm.countdown.failed': '没取消成：{v}',
 };

@@ -20,6 +20,7 @@ import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
 import 'package:xuanwu_mobile/state/thread_state.dart';
 
 import '../fixtures/agent_session_digest_page.dart';
+import '../fixtures/countdown_feed.dart';
 import '../fixtures/thread_screen_harness.dart';
 import 'golden_fonts.dart';
 
@@ -111,6 +112,11 @@ void main() {
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp),
         matchesGoldenFile('goldens/26-foreground-notice-$theme.png'));
+    }, skip: cjk == null);
+
+    testWidgets('输入框上方的倒计时 ($theme)', (tester) async {
+      await pumpThread(tester, CountdownFeed(), brightness: brightness);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/40-countdown-$theme.png'));
     }, skip: cjk == null);
 
     testWidgets('同项目会话展开与收起 ($theme)', (tester) async {

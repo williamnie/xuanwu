@@ -9,8 +9,12 @@ plugins {
 
 // External config is consumed in place; never copy Firebase credentials into source control.
 val firebaseConfig = file(System.getenv("XUANWU_GOOGLE_SERVICES") ?: "${System.getProperty("user.home")}/.xuanwu/android/google-services.json")
+// 新玄武试用包：ORG_GRADLE_PROJECT_xuanwuNext=1 flutter build apk …，另起一个包名，和正式 App 并排装，各配各的电脑。
+// 这个包名没在 Firebase 登记，没有推送。
+val next = project.hasProperty("xuanwuNext")
 gradle.projectsEvaluated {
     tasks.withType<com.google.gms.googleservices.GoogleServicesTask>().configureEach {
+        enabled = !next
         googleServicesJsonFiles.set(listOf(firebaseConfig))
     }
 }
@@ -35,7 +39,8 @@ android {
 
     defaultConfig {
         // ADR 0099: local sideload distribution.
-        applicationId = "dev.xuanwu.xuanwu_mobile"
+        applicationId = "dev.xuanwu.xuanwu_mobile" + if (next) ".next" else ""
+        manifestPlaceholders["appLabel"] = if (next) "玄武（新）" else "玄武"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

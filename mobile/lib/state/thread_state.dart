@@ -205,6 +205,7 @@ class ThreadController extends ChangeNotifier {
         // 桌面会话「在问你」不占置顶大卡，在动态里作为一行显示（见 [questions]）。
         if (item.card.kind == CardKind.decide &&
             !item.card.isAgentSession &&
+            !item.card.isCountdown &&
             _completed[item.card.id] != item.card.updatedAt &&
             !_wakeAt.containsKey(item.card.id))
           item.card.id: item.card,

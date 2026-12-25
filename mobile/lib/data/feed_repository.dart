@@ -37,6 +37,12 @@ abstract interface class DeliveryHidingRepository {
   Future<void> hideDelivery(AppCard card);
 }
 
+/// 倒计时卡摆到眼前了告诉玄武一声，它才开始数。
+abstract interface class CountdownRepository {
+  /// 返回电脑的钟比手机快多少，免得两边差几秒，数字对不上。
+  Future<Duration> reportShown(AppCard card);
+}
+
 extension FeedDeliveryHiding on FeedRepository {
   Future<void> hideDelivery(AppCard card) {
     if (this case final DeliveryHidingRepository repository) return repository.hideDelivery(card);
@@ -76,7 +82,7 @@ abstract interface class FeedConnectivity {
 ///   GET  /api/app/events                  → SSE，每条 data 是 app.stream_event.v1
 ///   POST /api/app/cards/:id/decision      ← app.card_decision.v1
 ///   POST /api/app/messages                ← app.say.v1
-class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository, AttachmentRepository, LiveReplyRepository {
+class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository, AttachmentRepository, LiveReplyRepository, CountdownRepository {
   HubFeedRepository(this.client, {
     this.reconnectDelay = const Duration(seconds: 2),
     this.heartbeatTimeout = const Duration(seconds: 20),
@@ -89,6 +95,13 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
     await client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/hide', HideDeliveryRequest(
       handoffId: card.subject.id, expectedRevision: revision, expectedUpdatedAt: card.updatedAt,
     ).toJson());
+  }
+
+  @override
+  Future<Duration> reportShown(AppCard card) async {
+    final answer = await client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/shown', {});
+    final server = DateTime.tryParse(answer['server_time'] as String? ?? '');
+    return server == null ? Duration.zero : server.difference(DateTime.now());
   }
 
   @override

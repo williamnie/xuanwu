@@ -635,4 +635,9 @@ const Map<String, String> stringsEn = {
   'm.features.feed.card_view.self_start': '{name} assessment {score}/100 · {reason}',
   'm.v04.matter.owner_progress': 'Updated on your computer · {text}',
   'm.v04.matter.owner_replied': 'You replied · {text}',
+  'm.countdown.ready': 'Getting ready',
+  'm.countdown.soon': 'Starting now',
+  'm.countdown.left': 'Starts in {n}s',
+  'm.countdown.cancel': 'Cancel',
+  'm.countdown.failed': 'Could not cancel: {v}',
 };

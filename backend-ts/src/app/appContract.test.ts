@@ -24,6 +24,7 @@ describe("app.v1 contract", () => {
     expect(checkAppContract("app.hide_delivery.v1", fixture("hide_delivery.json"))).toEqual([]);
     for (const card of fixture("review_cards.json") as unknown[]) expect(checkAppContract("app.card.v1", card)).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("self_start_card.json"))).toEqual([]);
+    expect(checkAppContract("app.card.v1", fixture("countdown_card.json"))).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("rule_suggestion_card.json"))).toEqual([]);
     expect(checkAppContract("app.say.v1", fixture("say_about_card.json"))).toEqual([]);
     expect(checkAppContract("app.feed_item.v1", fixture("message_about_card.json"))).toEqual([]);

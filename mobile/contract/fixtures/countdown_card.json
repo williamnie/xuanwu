@@ -1,0 +1,15 @@
+{
+  "schema": "app.card.v1",
+  "id": "A1",
+  "kind": "decide",
+  "tone": "wait",
+  "label": "马上要做",
+  "intent": "countdown",
+  "subject_ref": { "type": "action_proposal", "id": "A1" },
+  "headline": "发给 小雨：我晚到十分钟",
+  "risk": "high",
+  "secondary": [{ "label": "取消", "decision": "reject" }],
+  "progress": { "stage": "准备开始" },
+  "expires_at": "2026-12-24T10:00:10.000Z",
+  "updated_at": "2026-12-24T10:00:00.000Z"
+}

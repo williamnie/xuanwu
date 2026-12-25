@@ -64,7 +64,8 @@ export const AppCardSchema = Type.Object({
   tone: literals(APP_CARD_TONES),
   /** 状态标签文案，如「要你定 · 回复」。随系统语言变化，客户端不要按它判断卡片类型，用 intent。 */
   label: text,
-  /** 卡片用途（机器可读，不随语言变）：reply / reminder / task / todo / skill_run / plan / action / queued / acceptance。旧 hub 没有。 */
+  /** 卡片用途（机器可读，不随语言变）：reply / reminder / task / todo / skill_run / plan / action / queued / acceptance。旧 hub 没有。
+   * 新玄武（src/core）的两种：countdown 数完就做、只能取消，摆到眼前后客户端要报 `POST /api/app/cards/:id/shown` 才开始数；confirm 点了才做。 */
   intent: Type.Optional(Type.String()),
   subject_ref: Type.Object({ type: literals(APP_SUBJECT_TYPES), id: text }, { additionalProperties: false }),
   headline: text,
@@ -118,7 +119,8 @@ export const AppCardSchema = Type.Object({
   hide_delivery_revision: Type.Optional(Type.Integer({ minimum: 0 })),
   review_kind: Type.Optional(literals(["acceptance", "decision", "risk_acceptance"] as const)),
   undo: Type.Optional(Type.Object({ token: text, expires_at: isoTime }, { additionalProperties: false })),
-  /** 到点 agent 会自动拒绝的授权卡（intent=session_approval）：客户端单独加急弹出并倒计时。旧 hub 没有。 */
+  /** 到点 agent 会自动拒绝的授权卡（intent=session_approval）：客户端单独加急弹出并倒计时。旧 hub 没有。
+   * intent=countdown 正好相反：到点就动手；还没有这个字段就是没开始数。 */
   expires_at: Type.Optional(isoTime),
   /** 关联事项 ID：客户端据此识别播报消息与待定卡属于同一件事，免得消息盖住卡片。旧 hub 没有。 */
   matter_id: Type.Optional(Type.Integer({ minimum: 1 })),

@@ -479,3 +479,15 @@ SSE `run.state.entry_ids` 是可选的当前条目清单，用于移除已被摘
 数据源没有实现 `AttachmentRepository` 时「+」不出现。消息里的 `attachments` 用 `AttachmentImage` 带设备令牌读
 `/api/app/uploads/:id/content`。选择器经 `attachmentPickersProvider`，测试替换。依赖 `image_picker`、`file_picker`。
 测试：`thread_router_test`（传完才能发、失败重试、只发附件、超出 10 个）、`contract_fixtures_test`（`message_attachments.json`）、golden 31。
+
+## 新玄武（backend-ts/src/core）
+
+新玄武在自己的端口上提供 `/api/app/*` 里的一小部分：meta、feed、events、messages、presence、卡片决定，外加
+`POST /api/app/cards/:id/shown`。其余接口返回 404。配对用它网页「设备」里的二维码或配对串。
+
+- `intent: countdown` 是数完就动手的动作，只能取消。它固定在输入框上方（`CountdownStrip`），不进对话流，也不算待定。
+  App 在前台并且真画出来了才报 `shown`，对方收到才开始数；剩几秒按对方的 `server_time` 算。
+- `intent: confirm` 是要点了才做的动作，点不做不用写原因。
+- 想和正式 App 并排装：`ORG_GRADLE_PROJECT_xuanwuNext=1 flutter build apk --profile --target-platform android-arm64`。
+  包名加 `.next`，名字是「玄武（新）」。它没在 Firebase 登记，锁屏收不到提醒。
+- 设计稿里没有倒计时这一条，样式沿用等待卡的令牌。截图基线是 `40-countdown-{day,night}.png`。

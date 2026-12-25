@@ -136,7 +136,7 @@ List<_FlowRow> _streamRows(
 ) {
   final rawEntries = <(Object, DateTime)>[];
   for (final item in model.feed.items) {
-    if (model.locallyHidden(item)) continue;
+    if (model.locallyHidden(item) || (item is CardItem && item.card.isCountdown)) continue;
     final at = item.atTime.toLocal();
     if (item is CardItem && item.card.kind == CardKind.decide && !item.card.isAgentSession) {
       final first = firstSeenAt.putIfAbsent(item.card.id, () => at);
