@@ -1,14 +1,15 @@
 import type { Row, Store } from "./db.ts";
+import type { Attached } from "./attachments.ts";
 import type { Clock } from "./clock.ts";
 
 export type Who = "owner" | "other" | "ai" | "self" | "result" | "feed";
 export interface Letter {
   who: Who; name: string; channel: string; body: string;
-  saidAt?: number; note?: string; todo?: number; followsUp?: boolean; key?: string;
+  saidAt?: number; note?: string; todo?: number; followsUp?: boolean; key?: string; files?: Attached[];
 }
 export interface Mail extends Row {
   id: number; who: Who; name: string; channel: string; body: string; note: string | null;
-  said_at: number; received_at: number; todo: number | null; follows_up: number; tries: number; key: string | null;
+  said_at: number; received_at: number; todo: number | null; follows_up: number; tries: number; key: string | null; files: string;
 }
 
 /** 信箱：谁、从哪来、几点说的，都由程序标。办完才划掉，没办完的重启后接着办。 */
@@ -21,7 +22,7 @@ export class Inbox {
     const now = this.clock.now();
     return this.store.insert("inbox", {
       who: letter.who, name: letter.name, channel: letter.channel, body: letter.body, note: letter.note,
-      said_at: letter.saidAt ?? now, received_at: now, todo: letter.todo, follows_up: letter.followsUp ? 1 : 0, key: letter.key,
+      said_at: letter.saidAt ?? now, received_at: now, todo: letter.todo, follows_up: letter.followsUp ? 1 : 0, key: letter.key, files: JSON.stringify(letter.files ?? []),
     });
   }
 

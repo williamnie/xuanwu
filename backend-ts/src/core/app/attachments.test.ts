@@ -36,8 +36,8 @@ async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdi
   /** 每次请求模型时它看到的文字和图片张数。 */
   const asked: Asked[] = [];
   const faux = await fauxBrain(steps.map((step): FauxResponseStep => (...args) => {
-    const parts = args[0].messages.flatMap(message => typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content);
-    asked.push({ text: parts.map(part => part.type === "text" ? part.text : "").join("\n"), images: parts.filter(part => part.type === "image").length });
+    const parts = args[0].messages.flatMap((message): Array<{ type: string; text?: string }> => typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content);
+    asked.push({ text: parts.map(part => part.text ?? "").join("\n"), images: parts.filter(part => part.type === "image").length });
     return typeof step === "function" ? step(...args) : step;
   }));
   const home = join(dir, "home");
@@ -87,7 +87,7 @@ test("手机发一张图和一个文件：图它直接看得到，文件放在�
   expect(readFileSync(at, "utf8")).toBe("一月,800\n二月,900\n");
   expect(existsSync(pathIn(lab.asked[0].text, "票.png")!)).toBe(true);
   const page = await (await phone.get("feed")).json() as AppFeedPage;
-  expect(checkAppContract("app.feed.v1", page)).toEqual([]);
+  expect(checkAppContract("app.feed_page.v1", page)).toEqual([]);
   const mine = page.items.find(item => item.type === "message" && item.role === "user");
   expect(mine?.type === "message" && mine.attachments?.map(one => [one.id, one.kind, one.name])).toEqual([[image.id, "image", "票.png"], [file, "file", "账单.csv"]]);
   const back = await phone.get(`uploads/${image.id}/content`);

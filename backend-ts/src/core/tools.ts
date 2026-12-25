@@ -1,13 +1,16 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Static, type TObject, Type } from "typebox";
+import { fileLine, filesOf } from "./attachments.ts";
 import { parseTime, stamp } from "./clock.ts";
 import { type Core, TASK } from "./core.ts";
 import { type GrantSpec, printOf } from "./gate.ts";
+import type { Receipt } from "./journal.ts";
 import { idOf as memoryId } from "./memory.ts";
 import { byOwner, parseRef, Refused, type Turn } from "./turn.ts";
 import { todoLine } from "./view.ts";
 
 const MAX_TOOLS = 30;
+type Answer = string | Pick<Receipt, "text" | "images">;
 const S = (description: string) => Type.String({ description });
 const O = (description: string) => Type.Optional(Type.String({ description }));
 const oneOf = <T extends string>(values: T[], description: string) => Type.Unsafe<T>({ type: "string", enum: values, description });
@@ -29,12 +32,12 @@ export function buildTools(core: Core): ToolDefinition[] {
   const did = (turn: Turn, text: string) => { turn.did.push(text); journal.add("did", { turn: turn.id, text, status: turn.call }); return text; };
 
   /** atomic：做的事和流水在一个事务里，断电时要么都有要么都没有。要等外面的、过关口的不能包在事务里。 */
-  function tool<P extends TObject>(name: string, description: string, parameters: P, work: (args: Static<P>, turn: Turn, signal?: AbortSignal) => string | Promise<string>, atomic = true): ToolDefinition {
+  function tool<P extends TObject>(name: string, description: string, parameters: P, work: (args: Static<P>, turn: Turn, signal?: AbortSignal) => Answer | Promise<Answer>, atomic = true): ToolDefinition {
     return {
       name, label: name, description, parameters, executionMode: "sequential",
       async execute(_id: string, args: unknown, signal?: AbortSignal) {
         const turn = core.loop.current;
-        const answer = async (): Promise<string> => {
+        const answer = async (): Promise<Answer> => {
           if (!turn || turn.void) return "这一回合已经作废，什么都没做";
           if (++turn.tools > MAX_TOOLS) return "这一回合用工具的次数到上限了，先收尾";
           journal.add("call", { turn: turn.id, status: name, text: JSON.stringify(args) });
@@ -47,9 +50,10 @@ export function buildTools(core: Core): ToolDefinition[] {
             throw error;
           }
         };
-        const text = await answer();
+        const got = await answer();
+        const { text, images = [] } = typeof got === "string" ? { text: got } : got;
         core.options.onTool?.(name, args, text);
-        return { content: [{ type: "text", text }], details: undefined };
+        return { content: [{ type: "text", text }, ...images], details: undefined };
       },
     } as ToolDefinition;
   }
@@ -80,7 +84,7 @@ export function buildTools(core: Core): ToolDefinition[] {
         if (args.next_at) at = future(core, args.next_at);
       }
       const words = old ? JSON.parse(old.words) as Array<{ at: number; text: string }> : [];
-      if (turn.from === "owner") for (const mail of turn.mails) if (!words.some(w => w.at === mail.said_at && w.text === mail.body)) words.push({ at: mail.said_at, text: mail.body });
+      if (turn.from === "owner") for (const mail of turn.mails) if (mail.body && !words.some(w => w.at === mail.said_at && w.text === mail.body)) words.push({ at: mail.said_at, text: mail.body });
       const fields = {
         title: args.title ?? old?.title, want: args.want ?? old?.want, known: args.known ?? old?.known ?? "", look_first: args.look_first ?? old?.look_first ?? "",
         words: JSON.stringify(words), state, next_kind: state === "open" ? args.next! : null, next_text: state === "open" ? args.next_step! : null, next_at: at ?? null, updated_at: now,
@@ -174,7 +178,7 @@ export function buildTools(core: Core): ToolDefinition[] {
       const hits = (columns: string) => words.map(() => `(instr(${columns}, ?)>0)`).join("+") || "0";
       const search = (table: string, columns: string, where = "1") => store.all(`select * from ${table} where ${where} and (${hits(columns)})>0 order by (${hits(columns)}) desc, id desc limit ${limit}`, ...words, ...words);
       const lines = [
-        ...search("conversation", "text").map(row => `${stamp(row.at)} ${({ owner: "主人", reply: "你", proactive: "你", reminder: "提醒", system: "程序" } as Record<string, string>)[row.how]}：${row.text}`),
+        ...search("conversation", "text||files").map(row => `${stamp(row.at)} ${({ owner: "主人", reply: "你", proactive: "你", reminder: "提醒", system: "程序" } as Record<string, string>)[row.how]}：${[row.text, ...filesOf(row).map(fileLine)].filter(Boolean).join(" ")}`),
         ...search("inbox", "body", "who in ('other','ai','feed')").map(row => `${stamp(row.said_at)} ${row.name}（${row.channel}）：${row.body}`),
         ...search("todos", "title||want||known").map(row => `${todoLine(core, row, true)}｜${({ open: "在办", stopped: "停了", done: "办完了" } as Record<string, string>)[row.state]}`),
         ...search("memory", "text", "kind in ('owner','fact')").map(row => `M${row.id} 记忆（${stamp(row.at)}，${row.source}）：${row.text}`),
@@ -188,7 +192,7 @@ export function buildTools(core: Core): ToolDefinition[] {
     if (action.level === "look") return tool(action.name, action.description, action.params, async (args, turn, signal) => {
       // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
       if (action.trace) { turn.did.push(action.trace(args)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
-      return (await action.run(args, "", signal, journal.log({ turn: turn.id }))).text;
+      return await action.run(args, "", signal, journal.log({ turn: turn.id }));
     }, false);
     const parameters = Type.Object({
       ...action.params.properties, todo: O("属于哪件待办，例如 T3"),

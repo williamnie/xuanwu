@@ -1,4 +1,5 @@
 import { APP_CONTRACT, type AppCard, type AppFeedItem, type AppFeedPage } from "../../app/appContract.ts";
+import { filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
 import type { Pending } from "../gate.ts";
 
@@ -17,7 +18,7 @@ export function feedOf(core: Core, skew: number): AppFeedPage {
     from conversation c where held=0 order by at desc, id desc limit ${KEEP}`).reverse().map((row): AppFeedItem => ({
     type: "message", id: row.how === "owner" ? `c${row.id}:0` : row.said ? `c${row.said}:1` : `c${row.id}`,
     role: row.how === "owner" ? "user" : "xuanwu", text: row.how === "reminder" ? `提醒：${row.text}` : row.text, at: time(row.at),
-    ...toolsOf(row.id, JSON.parse(row.did) as string[]),
+    ...attachmentsOf(row), ...toolsOf(row.id, JSON.parse(row.did) as string[]),
   }));
   const open = [...gate.open(), ...gate.grants()].filter(row => row.state === "counting" || row.state === "card").map(row => cardOf(core, row, time));
   const jobs = store.all("select * from jobs where state='running' order by id").map((job): AppCard => ({
@@ -49,6 +50,11 @@ function cardOf(core: Core, row: Pending, time: (at: number) => string): AppCard
     ...(counting && !row.held && row.shown_at && row.due_at ? { expires_at: time(row.due_at) } : {}),
     updated_at: time(row.created_at),
   };
+}
+
+function attachmentsOf(row: { files?: string }) {
+  const files = filesOf(row);
+  return files.length ? { attachments: files.map(({ id, kind, name, mime, size }) => ({ id, kind, name, mime, size })) } : {};
 }
 
 /** 这一回合真做了什么，收在回话上面。 */

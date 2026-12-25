@@ -1,3 +1,4 @@
+import { type Attached, filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
 import { atHour, DAY } from "../clock.ts";
 import type { Row } from "../db.ts";
@@ -14,7 +15,7 @@ export interface State {
   problem: string | null;
   model: string;
   tokensToday: number;
-  talk: Array<{ id: number; at: number; how: string; /** 从哪个入口。 */ from: string; text: string; did: string[] }>;
+  talk: Array<{ id: number; at: number; how: string; /** 从哪个入口。 */ from: string; text: string; did: string[]; files: Array<Pick<Attached, "id" | "kind" | "name" | "size">> }>;
   todos: Array<{ ref: string; title: string; by: string; state: string; next: string; nextAt: number | null; known: string }>;
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
   waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null }>;
@@ -42,8 +43,8 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "s
     thinking: turn ? { from: turn.from, name: turn.name, tools: turn.tools } : null,
     model: core.options.brain.model.id,
     tokensToday: store.get<{ n: number | null }>("select sum(amount) n from journal where kind='usage' and at>=?", atHour(now, 0))?.n ?? 0,
-    talk: store.all("select id, at, how, channel, text, did from conversation where held=0 order by at desc, id desc limit 200").reverse()
-      .map(row => ({ id: row.id, at: row.at, how: row.how, from: row.channel, text: row.text, did: JSON.parse(row.did) })),
+    talk: store.all("select id, at, how, channel, text, did, files from conversation where held=0 order by at desc, id desc limit 200").reverse()
+      .map(row => ({ id: row.id, at: row.at, how: row.how, from: row.channel, text: row.text, did: JSON.parse(row.did), files: filesOf(row).map(({ id, kind, name, size }) => ({ id, kind, name, size })) })),
     todos: store.all("select * from todos where state='open' or updated_at>=? order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60", now - 7 * DAY)
       .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known })),
     jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: row.progress, startedAt: row.started_at })),

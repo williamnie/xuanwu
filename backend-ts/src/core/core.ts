@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { Alarms } from "./alarms.ts";
+import { type Attached, Attachments } from "./attachments.ts";
 import { atHour, dayKey, stamp, type Clock } from "./clock.ts";
 import { Type } from "typebox";
 import { Store } from "./db.ts";
@@ -54,6 +55,7 @@ export class Core {
   readonly gate: Gate;
   readonly loop: Loop;
   readonly jobs: Jobs;
+  readonly attachments: Attachments;
   readonly actions = new Map<string, Action>();
   dead = false;
   private readonly unplug: Array<() => void> = [];
@@ -65,6 +67,7 @@ export class Core {
     this.journal = new Journal(this.store, this.clock);
     this.memory = new Memory(this.store, this.clock);
     this.skills = new Skills(join(options.dir, "skills"));
+    this.attachments = new Attachments(join(options.dir, "uploads"), join(options.dir, "work"), this.store);
     this.alarms = new Alarms(this.store, this.clock);
     for (const action of options.packages.flatMap(pack => pack.actions)) this.actions.set(action.name, action);
     this.jobs = new Jobs(this, new Map(options.packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker])));
@@ -94,8 +97,9 @@ export class Core {
   }
 
   /** 主人从自己的入口说话。凭据由入口核对过才走到这里。返回这句话在对话里的编号，重复的没有。 */
-  ownerSays(text: string, channel: string, key?: string, note?: string): number | undefined {
-    const id = this.loop.ownerSays({ who: "owner", name: "主人", channel, body: text, key, note });
+  ownerSays(text: string, channel: string, key?: string, note?: string, files: Attached[] = []): number | undefined {
+    if (key && this.store.get("select 1 from inbox where key=?", key)) return undefined;
+    const id = this.loop.ownerSays({ who: "owner", name: "主人", channel, body: text, key, note, files: this.attachments.hand(files) });
     this.changed();
     return id;
   }
@@ -110,8 +114,8 @@ export class Core {
   }
 
   /** 主人看得到的一句话。 */
-  record(how: How, text: string, channel: string, turn?: Turn, held = false, at = this.clock.now()): number {
-    return this.store.insert("conversation", { at, how, channel, text, turn: turn?.id, did: JSON.stringify(turn?.did ?? []), held: held ? 1 : 0 });
+  record(how: How, text: string, channel: string, turn?: Turn, held = false, at = this.clock.now(), files: Attached[] = []): number {
+    return this.store.insert("conversation", { at, how, channel, text, turn: turn?.id, did: JSON.stringify(turn?.did ?? []), held: held ? 1 : 0, files: JSON.stringify(files) });
   }
 
   tick(): void {

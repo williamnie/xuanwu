@@ -1,4 +1,5 @@
 import { appMeta, type AppFeedPage, type AppStreamEvent, checkAppContract } from "../../app/appContract.ts";
+import { type Attached, MAX_FILE } from "../attachments.ts";
 import { MINUTE } from "../clock.ts";
 import type { Core } from "../core.ts";
 import { eventStream } from "../sse.ts";
@@ -25,6 +26,8 @@ const TEXT_MAX = 4000;
 const BEAT = 8_000;
 /** 开着的 App 每 30 秒报一次。这么久没报，连接还在也不算在眼前，例如手机没电了。 */
 const LEASE = 90_000;
+/** 除了传文件，一次请求最多这么大。 */
+const BODY_MAX = 64 * 1024;
 const refusal = (status: number, message: string) => Response.json({ message }, { status });
 
 /**
@@ -56,7 +59,7 @@ export class Door {
     if (!good.size) { void this.server?.stop(true); this.server = undefined; this.problem = ""; return; }
     if (this.server) return;
     try {
-      this.server = Bun.serve({ hostname: "0.0.0.0", port: this.o.port, development: false, maxRequestBodySize: 64 * 1024, fetch: (request, server) => { server.timeout(request, 0); return this.answer(request); } });
+      this.server = Bun.serve({ hostname: "0.0.0.0", port: this.o.port, development: false, maxRequestBodySize: MAX_FILE + 64 * 1024, fetch: (request, server) => { server.timeout(request, 0); return this.answer(request); } });
       this.problem = "";
     } catch (error) { this.problem = `手机和桌宠连不进来：${error instanceof Error ? error.message : error}`; }
   }
@@ -92,10 +95,18 @@ export class Door {
       if (path === "meta") return Response.json(appMeta(new Date(), "玄武", "zh-CN"));
       if (path === "feed") return Response.json(this.feed());
       if (path === "push-health") return Response.json(this.o.sender?.health ?? { status: "not_configured", last_failure_at: null, next_attempt_at: null });
+      const file = /^uploads\/([^/]+)\/content$/.exec(path);
+      if (file) return this.o.core.attachments.response(decodeURIComponent(file[1])) ?? refusal(404, "没有这个附件");
       if (path === "events") return this.events(request.signal, device);
       return refusal(404, "新的玄武还没有这一项");
     }
     if (request.method !== "POST") return refusal(404, "没有这个地址");
+    if (path === "uploads") {
+      const file = await request.formData().then(form => form.get("file"), () => undefined);
+      if (!(file instanceof File)) return refusal(400, "没有收到文件");
+      try { return Response.json(await this.o.core.attachments.add(file), { status: 201 }); } catch (error) { if (error instanceof Refused) return refusal(400, error.message); throw error; }
+    }
+    if (!(Number(request.headers.get("content-length") ?? Infinity) <= BODY_MAX)) return refusal(413, "太长了");
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) return refusal(400, "内容没写对");
     if (path === "messages") return this.say(request, body as Record<string, unknown>, device);
@@ -137,12 +148,13 @@ export class Door {
 
   private say(request: Request, body: Record<string, unknown>, device: Device): Response {
     const text = typeof body.text === "string" ? body.text.trim() : "";
-    if (Array.isArray(body.attachments) && body.attachments.length) return refusal(400, "新的玄武还收不了图片和文件");
-    if (!text || text.length > TEXT_MAX) return refusal(400, "一句话最多 4000 字，也不能是空的");
     const { core } = this.o;
+    let files: Attached[];
+    try { files = core.attachments.pick(body.attachments); } catch (error) { if (error instanceof Refused) return refusal(400, error.message); throw error; }
+    if ((!text && !files.length) || text.length > TEXT_MAX) return refusal(400, "一句话最多 4000 字，也不能是空的");
     const ref = parseRef(String((body.card_ref as { id?: unknown } | undefined)?.id ?? ""));
     const about = ref?.kind === "A" ? core.gate.row(ref.id) : undefined;
-    const id = core.ownerSays(text, device.name, undefined, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`);
+    const id = core.ownerSays(text, device.name, undefined, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`, files);
     this.o.used(device.name);
     const accepted = { ok: true, turn_id: `c${id}`, at: new Date(core.clock.now() - this.o.skew()).toISOString() };
     if (!request.headers.get("accept")?.includes("text/event-stream")) return Response.json(accepted);

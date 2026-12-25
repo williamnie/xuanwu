@@ -1,7 +1,8 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { type AgentSession, createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { filesOf } from "./attachments.ts";
 import { MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
 import type { Letter, Mail } from "./inbox.ts";
@@ -52,7 +53,7 @@ export class Loop {
       const mail = inbox.put(letter);
       if (mail !== undefined) {
         // 答完要按时间找回这一句，两处记的必须是同一刻。
-        said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at);
+        said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at, letter.files);
         gate.ownerSpoke();
       }
       return mail;
@@ -64,7 +65,7 @@ export class Loop {
       const mail = store.get<Mail>("select * from inbox where id=?", id)!;
       inbox.take([id]);
       turn.mails.push(mail);
-      void this.session.sendCustomMessage({ customType: LETTER, content: letterText(mail), display: true, details: { mails: [id] } }, { triggerTurn: true, deliverAs: "steer" });
+      void this.session.sendCustomMessage({ customType: LETTER, content: this.letters([mail]), display: true, details: { mails: [id] } }, { triggerTurn: true, deliverAs: "steer" });
     } else if (turn && turn.from !== "owner") this.interrupt("主人说了新的话，这一回合作废，等会儿接着办");
     this.kick();
     return said;
@@ -104,8 +105,7 @@ export class Loop {
     let problem: string | undefined;
     try {
       const session = await this.open();
-      const text = mails.map(mail => letterText(mail, this.doneBefore(mail))).join("\n\n");
-      if (!turn.void) await session.sendCustomMessage({ customType: LETTER, content: text, display: true, details: { mails: mails.map(mail => mail.id) } }, { triggerTurn: true });
+      if (!turn.void) await session.sendCustomMessage({ customType: LETTER, content: this.letters(mails), display: true, details: { mails: mails.map(mail => mail.id) } }, { triggerTurn: true });
       const lastSaid = () => session.messages.filter(message => message.role === "assistant").at(-1);
       // 别人的来信、活的结果办完，写在最后的话没人看得到。主人什么都没看到时，照实告诉它一次，说不说由它定。
       // 它自己定时醒来的（夜里收尾、巡视、闹钟）不提：一提它就半夜找人。
@@ -139,6 +139,11 @@ export class Loop {
     });
     gate.tick();
     if (mails.some(mail => mail.key?.startsWith(TIDY))) this.fresh();
+  }
+
+  /** 文字在前，图跟在后面，按信里列的顺序。 */
+  private letters(mails: Mail[]): (TextContent | ImageContent)[] {
+    return [{ type: "text", text: mails.map(mail => letterText(mail, this.doneBefore(mail))).join("\n\n") }, ...this.core.attachments.images(mails.flatMap(filesOf))];
   }
 
   private lastCard(): number { return this.core.store.get<{ id: number | null }>("select max(id) id from grants where state='card'")?.id ?? 0; }

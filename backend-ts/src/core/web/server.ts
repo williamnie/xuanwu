@@ -5,6 +5,7 @@ import { Door } from "../app/door.ts";
 import { type PushSettings, Pusher } from "../app/push.ts";
 import { Devices } from "../app/devices.ts";
 import { DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
+import { MAX_FILE } from "../attachments.ts";
 import { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
@@ -167,7 +168,11 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
 
   /** 主人在网页上能做的事。按钮都直接绑定那一件，不经过模型。 */
   const doors: Record<string, (body: Body) => unknown> = {
-    say: body => { halt(); useNow(WEB); core.ownerSays(text(body, "text"), WEB, typeof body.key === "string" ? `web:${body.key}` : undefined); },
+    say: body => {
+      halt(); useNow(WEB);
+      const files = core.attachments.pick(body.files);
+      core.ownerSays(files.length && body.text === "" ? "" : text(body, "text"), WEB, typeof body.key === "string" ? `web:${body.key}` : undefined, undefined, files);
+    },
     shown: body => { for (const ref of Array.isArray(body.refs) ? body.refs.slice(0, 100) : []) if (typeof ref === "string") sawIn(ref, WEB); core.tick(); },
     card: body => { useNow(WEB); press.card(`${text(body, "ref", 20)}`, body.ok === true, WEB); },
     cancel: body => { useNow(WEB); press.cancel(`A${idOf(body, "A")}`, WEB); },
@@ -240,7 +245,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   };
 
   const server = Bun.serve({
-    hostname: "127.0.0.1", port: options.port, development: false,
+    hostname: "127.0.0.1", port: options.port, development: false, maxRequestBodySize: MAX_FILE + 64 * 1024,
     routes: { "/": page },
     async fetch(request, server) {
       const url = new URL(request.url);
@@ -257,6 +262,12 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       if (request.method === "GET" && url.pathname === "/api/events") {
         server.timeout(request, 0);
         return events(request.signal);
+      }
+      if (request.method === "GET" && url.pathname.startsWith("/api/file/")) return core.attachments.response(url.pathname.slice("/api/file/".length)) ?? new Response("没有这个附件", { status: 404 });
+      // 表单别的网站也发得出来，所以一定要带着自己页面的来源。
+      if (request.method === "POST" && url.pathname === "/api/upload" && origin) {
+        const file = await request.formData().then(form => form.get("file"), () => undefined);
+        try { return file instanceof File ? Response.json(await core.attachments.add(file), { status: 201 }) : Response.json({ error: "没有收到文件" }, { status: 400 }); } catch (error) { if (error instanceof Refused) return Response.json({ error: error.message }, { status: 400 }); throw error; }
       }
       const name = url.pathname.startsWith("/api/") ? url.pathname.slice(5) : "";
       if (request.method !== "POST" || !Object.hasOwn(doors, name)) return new Response("没有这个地址", { status: 404 });

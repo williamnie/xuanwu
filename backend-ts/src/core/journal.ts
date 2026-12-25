@@ -1,10 +1,11 @@
+import type { ImageContent } from "@earendil-works/pi-ai";
 import type { Clock } from "./clock.ts";
 import type { Row, Store } from "./db.ts";
 import type { Log } from "./package.ts";
 
 export type Outcome = "done" | "failed" | "unclear" | "running";
 /** silent：结果会另外来，这张回执不用再说，例如活开工了。 */
-export interface Receipt { ok: boolean; text: string; silent?: boolean }
+export interface Receipt { ok: boolean; text: string; silent?: boolean; /** 只有看的动作能带图回来。 */ images?: ImageContent[] }
 
 /** 流水：只增不改。动作的结果、额度用了多少，都从这里现算，不另外记数。 */
 export class Journal {

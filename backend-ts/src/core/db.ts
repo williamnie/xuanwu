@@ -12,6 +12,7 @@ create table if not exists inbox (
   said_at integer not null,
   received_at integer not null,
   body text not null,
+  files text not null default '[]', -- 主人发来的图片和文件
   note text,                      -- 程序加的说明，例如原定几点、是哪件待办
   todo integer,
   follows_up integer not null default 0,
@@ -24,7 +25,7 @@ create table if not exists inbox (
 create table if not exists conversation (
   id integer primary key autoincrement,
   at integer not null, how text not null, channel text not null, text text not null,
-  turn integer, did text not null default '[]',
+  turn integer, did text not null default '[]', files text not null default '[]',
   held integer not null default 0 -- 1 = 不急，等早晚汇报再给主人看
 );
 create table if not exists todos (
@@ -102,6 +103,8 @@ export class Store {
     this.sqlite.run("pragma journal_mode=wal");
     this.sqlite.run("pragma synchronous=full");
     this.sqlite.run(SCHEMA);
+    // 早先建的库没有这一列，补上。
+    for (const table of ["inbox", "conversation"]) if (!this.get(`select 1 from pragma_table_info('${table}') where name='files'`)) this.sqlite.run(`alter table ${table} add column files text not null default '[]'`);
   }
 
   all<T extends Row = Row>(sql: string, ...args: SQLQueryBindings[]): T[] { return this.sqlite.query(sql).all(...args) as T[]; }
