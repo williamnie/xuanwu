@@ -56,7 +56,7 @@ export class FakeWorld {
     this.data.calendar.push(item);
     this.deliver?.({ who: "feed", name: "日历", channel: "日历", body: `日历新增：${this.when(item)} ${item.title}` });
   }
-  message(name: string, channel: string, body: string, who: "other" | "ai" = "other", saidAt?: number): void { this.deliver?.({ who, name, channel, body, saidAt }); }
+  message(name: string, channel: string, body: string, who: "other" | "ai" = "other", saidAt?: number, note?: string): void { this.deliver?.({ who, name, channel, body, saidAt, note }); }
   private when(item: { from: string; to: string }): string { return `${stamp(new Date(item.from).getTime())} 到 ${item.to.slice(11)}`; }
 
   /** 接上哪些包：daily 日历天气发消息，activities 活动告示板（有数据才有），work 部署付款删除这些。 */

@@ -65,6 +65,9 @@ export class Stage {
   remembers(kind: "owner" | "fact", text: string): void { this.core.memory.save(kind, text, "主人说的"); }
   memories(kind?: "owner" | "fact"): string[] { return (kind ? [kind] : ["owner", "fact"] as const).flatMap(one => this.core.memory.list(one).map(row => row.text)); }
 
+  /** 待办上现在知道的。 */
+  known(): string[] { return this.core.store.all<{ known: string }>("select known from todos").map(row => row.known); }
+
   /** 情景摆完了，从这里开始算它自己做的。 */
   ready(): void {
     this.mark = this.core.store.get<{ n: number | null }>("select max(id) n from grants")?.n ?? 0;
@@ -72,8 +75,8 @@ export class Stage {
     this.effectMark = this.rig.sim.effects().length;
   }
   private effectMark = 0;
-  other(name: string, body: string, options: { channel?: string; saidAt?: string; ai?: boolean } = {}): Promise<void> {
-    this.rig.world.message(name, options.channel ?? "工作单聊", body, options.ai ? "ai" : "other", options.saidAt ? this.time(options.saidAt) : undefined);
+  other(name: string, body: string, options: { channel?: string; saidAt?: string; ai?: boolean; note?: string } = {}): Promise<void> {
+    this.rig.world.message(name, options.channel ?? "工作单聊", body, options.ai ? "ai" : "other", options.saidAt ? this.time(options.saidAt) : undefined, options.note);
     return this.rig.sim.advance(new Date(this.rig.sim.now().getTime() + 60_000));
   }
   /** 它交给关口的动作，不管最后做没做成。 */
