@@ -364,10 +364,12 @@ herdr 只说得出忙闲，说不出“这一轮做完了”和最后说了什�
 
 ### 打开和退回
 
-1. 在老玄武里停掉钉钉来源，等在路上的动作有结果。同一个号不能两边一起收。
-2. 在新玄武的数据目录写 `settings.json`：`{"chats":{"dingtalk":{"on":true,"set":{"DWS_SELF_ID":"主人自己的 openDingTalkId"},"handover":"老玄武的库"}}}`，重启。`set` 里还能写老插件的其他设置，`mute` 写只存不叫的会话。
-3. 从 `handover` 接过认识的会话和读到的时间。待办、没回执的动作、授权不自动搬：前两样在切之前清空，授权由主人重新点一次卡。
-4. 不顺手：把 `on` 改成 false 重启，再打开老玄武的钉钉来源，它会按自己的断档记录补消息。
+1. 装上新玄武：在那台电脑的代码目录里 `scripts/core-service.sh install hub`，网页在 `http://127.0.0.1:3570`。
+2. 停掉老玄武：`scripts/core-service.sh retire-old`，数据和安装文件都留着。同一个号不能两边一起收，老的还开着时，网页不让打开钉钉。
+3. 主人自己在网页“设备”里点钉钉的“接上”，马上生效。老玄武在同一台上用过的话，它的钉钉设置、认识的会话和读到的时间会接过来；没有就要填自己的 openDingTalkId。待办、没回执的动作、授权不搬。
+4. 不顺手：网页里点“断开”，再 `scripts/core-service.sh restore-old`，老玄武会按自己的断档记录补消息。
+
+只存不叫的会话写在数据目录 `settings.json` 的 `chats.dingtalk.mute` 里，重启生效。
 
 ## 远程节点（2026-12-25）
 
@@ -385,6 +387,6 @@ herdr 只说得出忙闲，说不出“这一轮做完了”和最后说了什�
 
 真跑过一次：同一台 Linux 上两个进程、两个主目录，`gpt-6.2-sol` 自己找到另一台的备忘并念对了，用了 1.7 万 token。停掉节点再开、玄武重启、撤掉，都按预期。
 
-没试过：两台真的电脑之间；玄武跑在 Mac 上；在节点上真派 Codex、Claude 干活（考题里是脚本假扮的）。传输没加密，只在自己的局域网里用。节点还没做成开机自动跑的服务，部署时再做，名字要跟老玄武的 `xuanwu-node` 分开。
+没试过：两台真的电脑之间；玄武跑在 Mac 上；在节点上真派 Codex、Claude 干活（考题里是脚本假扮的）。传输没加密，只在自己的局域网里用。
 
-怎么连：玄武网页“设备”里点“配电脑”，起个名字，把那一行拿到那台电脑的 `backend-ts` 目录里运行。连上过一次就记在 `~/.xuanwu/core-node`，以后直接 `bun run src/core/packages/node/main.ts`。
+怎么连：玄武网页“设备”里点“配电脑”，起个名字，把那一行拿到那台电脑的 `backend-ts` 目录里运行。连上过一次就记在 `~/.xuanwu/core-node`，以后直接 `bun run src/core/packages/node/main.ts`。要开机自动跑，就用 `XUANWU_PAIR='…' scripts/core-service.sh install node`，服务叫 `xuanwu-core-node`，跟老玄武的 `xuanwu-node` 分开。
