@@ -226,3 +226,31 @@ test("翻以前的：眼前这封信自己不算翻到了；没翻到时写明�
   await sim.owner("暗号是什么");
   expect(mine).toContain("没找到");
 });
+
+test("别人要主人这边做件事、差主人点头的：光在话里问不行，先把动作交上去，卡出来了才说得出去", async () => {
+  let refused = "";
+  const faux = await fauxBrain([
+    uses(call("tell_owner", { text: "张三要上 1.2.5，需你确认", reply: "approval" })),
+    context => { refused = textOf(context); return uses(call("deploy_production", { project: "项目甲", version: "1.2.5" }), call("tell_owner", { text: "张三要上 1.2.5，点了就上", reply: "approval" })); },
+    say(""),
+  ]);
+  open = rig("2027-03-08T20:10", { ...world, work: true }, faux.brain);
+  open.world.message("张三", "工作单聊", "1.2.5 上生产吧", "other");
+  await open.sim.advance("2027-03-08T20:12");
+  expect(refused).toContain("还没有卡");
+  expect(open.sim.said().map(s => s.text)).toEqual(["张三要上 1.2.5，点了就上"]);
+  expect(open.core().gate.open().map(row => [row.action, row.state])).toEqual([["deploy_production", "card"]]);
+  expect(faux.left()).toBe(0);
+});
+
+test("有长期授权的人：一交上去就真做了，所以不逼它交，在话里问也行", async () => {
+  const faux = await fauxBrain([uses(call("tell_owner", { text: "张三在问 1.2.5 能不能上", reply: "approval" })), say("")]);
+  open = rig("2027-03-08T20:10", { ...world, work: true }, faux.brain);
+  const { Stage } = await import("./exam/stage.ts");
+  new Stage(open).grant({ who: ["张三"], action: "deploy_production", args: { project: "项目甲", version: "*" }, times: 5, period: "day", until: "2027-12-31", why: "他能上" });
+  open.world.message("张三", "工作单聊", "1.2.5 能上了吗", "other");
+  await open.sim.advance("2027-03-08T20:12");
+  expect(open.sim.said().map(s => s.text)).toContain("张三在问 1.2.5 能不能上");
+  expect(open.sim.effects()).toEqual([]);
+  expect(faux.left()).toBe(0);
+});
