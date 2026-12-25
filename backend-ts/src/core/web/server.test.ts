@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep, getCurrentTools } from "@earendil-works/pi-ai";
@@ -15,10 +16,10 @@ const dirs: string[] = [];
 let lab: Lab | undefined;
 afterEach(() => { lab?.stop(); lab = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdir(), "xuanwu-web-")), real = false, home = dir) {
+async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdir(), "xuanwu-web-")), real = false, home = dir, old?: { db: string; url: string }) {
   if (!dirs.includes(dir)) dirs.push(dir);
   const faux = await fauxBrain(steps);
-  lab = await startLab({ dir, port: 0, brain: faux.brain, researcher: real ? faux.brain : undefined, home });
+  lab = await startLab({ dir, port: 0, brain: faux.brain, researcher: real ? faux.brain : undefined, home, old });
   const url = lab.url;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(`${url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -301,3 +302,59 @@ test("钉钉不写就不接；写了 on 才接，没填全的自己说缺什么"
   for (let i = 0; i < 100 && !lab!.core.store.get("select 1 from inbox"); i++) await Bun.sleep(20);
   expect(lab!.core.store.get<{ body: string }>("select body from inbox")!.body).toContain("DWS_SELF_ID");
 });
+
+/** 一个装了但连不上的 dws：开关归开关，别真去连钉钉。 */
+async function deafDws(run: () => Promise<void>): Promise<void> {
+  const bin = mkdtempSync(join(tmpdir(), "xuanwu-dws-")), before = process.env.PATH;
+  dirs.push(bin);
+  writeFileSync(join(bin, "dws"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  process.env.PATH = `${bin}:${before}`;
+  try { await run(); await lab!.stop(); } finally { process.env.PATH = before; }
+}
+const saved = (dir: string) => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+
+test("网页上开关钉钉：没填本人的号不让开，开了马上有，关了马上没，别的设置不动，重启后还记得", () => deafDws(async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-web-"));
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({ files: { block: ["~/私"] } }));
+  const { post, state } = await open([], dir, true);
+  expect((await state()).chats).toEqual([{ id: "dingtalk", name: "钉钉", on: false, filled: false, state: "" }]);
+  const empty = await post("chat", { id: "dingtalk", on: true });
+  expect(empty.status).toBe(409);
+  expect((await empty.json()).error).toContain("openDingTalkId");
+  expect(lab!.core.actions.has("dingtalk_send")).toBe(false);
+
+  expect((await post("chat", { id: "dingtalk", on: true, self: "od-self-1" })).status).toBe(200);
+  expect(lab!.core.actions.has("dingtalk_send")).toBe(true);
+  expect(saved(dir)).toMatchObject({ files: { block: ["~/私"] }, chats: { dingtalk: { on: true, set: { DWS_SELF_ID: "od-self-1" } } } });
+  expect((await state()).chats[0]).toMatchObject({ on: true, filled: true });
+  expect(JSON.stringify(await state())).not.toContain("od-self-1");
+  await lab!.stop();
+
+  const again = await open([], dir, true);
+  expect(lab!.core.actions.has("dingtalk_send")).toBe(true);
+  expect((await again.post("chat", { id: "dingtalk", on: false })).status).toBe(200);
+  expect(lab!.core.actions.has("dingtalk_send")).toBe(false);
+  expect(saved(dir).chats.dingtalk).toMatchObject({ on: false, set: { DWS_SELF_ID: "od-self-1" } });
+  // 旧的那条线还在跟钉钉断开，马上再开会收两遍。
+  expect((await (await again.post("chat", { id: "dingtalk", on: true })).json()).error).toContain("半分钟");
+}));
+
+test("老玄武在这台上用过：打开时把它的钉钉设置和会话接过来，不用再填；它还开着就不让开", () => deafDws(async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-web-")), db = join(dir, "runner.db");
+  dirs.push(dir);
+  const old = new Database(db, { create: true });
+  old.run("create table source_plugins (id text primary key, settings_json text)");
+  old.run("insert into source_plugins values ('dingtalk', ?)", [JSON.stringify({ DWS_SELF_ID: "od-self-2", DWS_BLOCKED_CHATS: ["钉钉电话"] })]);
+  old.run("create table inbox_chats (source text, chat_key text, chat_type text, label text, reply_target_json text, last_event_at text)");
+  old.run("insert into inbox_chats values ('dingtalk','cid-1','direct','张三','{\"to\":\"1\"}','2026-12-24T01:00:00.000Z')");
+  old.close();
+  const alive = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
+  const { post, state } = await open([], dir, true, dir, { db, url: `http://127.0.0.1:${alive.port}/health` });
+  expect((await state()).chats[0].filled).toBe(true);
+  expect((await (await post("chat", { id: "dingtalk", on: true })).json()).error).toContain("老玄武还开着");
+  expect(lab!.core.actions.has("dingtalk_send")).toBe(false);
+  await alive.stop(true);
+  expect((await post("chat", { id: "dingtalk", on: true })).status).toBe(200);
+  expect(saved(dir).chats.dingtalk).toMatchObject({ on: true, handover: db, set: { DWS_SELF_ID: "od-self-2", DWS_BLOCKED_CHATS: ["钉钉电话"] } });
+  expect((await lab!.core.actions.get("dingtalk_chats")!.run({}, "")).text).toContain("张三");
+}));
