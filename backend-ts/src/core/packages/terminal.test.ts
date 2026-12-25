@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
@@ -42,7 +42,7 @@ test("用得到主人装好、登录好的程序，能联网；玄武自己的�
     const { text } = await pack.actions[0].run(look(`mycli 列表; curl -s http://127.0.0.1:${server.port}/; echo; env; pwd`), "");
     expect(text).toContain("mycli 已登录 小北 列表");
     expect(text).toContain("网上的字");
-    expect(text).toContain(at("work"));
+    expect(text).toContain(realpathSync(at("work")));
     expect(text).not.toContain("不该看到的");
   } finally { void server.stop(true); }
 });

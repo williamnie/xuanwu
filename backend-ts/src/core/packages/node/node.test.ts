@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { realpathSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -120,7 +120,7 @@ test("看文件：写了哪台就看哪台；看了什么记在玄武的流水�
   expect((await look("read_file", { path: "~/说明.txt" })).text).toContain("玄武这台的");
   expect((await look("read_file", { path: "~/说明.txt", machine: "linux" })).text).toContain("另一台的");
   const rows = b!.core.store.all("select * from journal where kind='file' order by id").map(row => JSON.parse(row.text));
-  expect(rows.at(-1)).toMatchObject({ path: at("far/说明.txt"), machine: "linux" });
+  expect(rows.at(-1)).toMatchObject({ path: realpathSync(at("far/说明.txt")), machine: "linux" });
   expect(rows.at(-2).machine).toBeUndefined();
   expect((await look("read_file", { path: "~/说明.txt", machine: "没有这台" })).ok).toBe(false);
 });

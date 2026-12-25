@@ -200,3 +200,15 @@ test("Mac 上 ~/Library 整个不让看：钥匙串、浏览器登录、聊天�
   expect(door(true).why("/Users/a/Library/Mobile Documents/说明.txt")).toBeUndefined();
   expect(door(false).why("/Users/a/Library/书单.txt")).toBeUndefined();
 });
+
+test("主目录本身是软链接：照样看得到、拦得住，整个主目录还是删不掉、挪不动", async () => {
+  const real = home;
+  home = join(root, "链接"); symlinkSync(real, home); work = join(home, ".xuanwu/core/work");
+  put(".ssh/id_rsa", "钥匙");
+  for (const path of ["~/Documents/笔记.md", join(home, "Documents/笔记.md"), join(real, "Documents/笔记.md")]) expect((await use("read_file", { path })).text).toContain("第一行");
+  for (const path of ["~/.ssh/id_rsa", join(real, ".ssh/id_rsa")]) expect((await use("read_file", { path })).text).toContain("不让碰");
+  for (const path of ["~", home, real]) { expect((await use("delete_files", { paths: [path] })).ok).toBe(false); expect(existsSync(join(real, "Documents/笔记.md"))).toBe(true); }
+  expect(trashed).toEqual([]);
+  rules = { block: ["~/Documents"] };
+  expect((await use("read_file", { path: join(real, "Documents/笔记.md") })).text).toContain("主人设了不让看");
+});

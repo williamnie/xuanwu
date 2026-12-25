@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type TObject, Type } from "typebox";
 import { imageType } from "../attachments.ts";
 import { stamp } from "../clock.ts";
@@ -32,16 +32,27 @@ const inside = (path: string, dir: string) => path === dir || path.startsWith(di
 
 /** 主人的文件只有这一个门。先记再给，拦下的也记；要加盯梢、报警，也加在这里。 */
 export class FileDoor {
-  constructor(private readonly options: FileOptions, private readonly mac = process.platform === "darwin") {}
+  /** 都用真实路径比：主目录自己可能是个软链接。 */
+  readonly home: string;
+  readonly work: string;
+  constructor(private readonly options: FileOptions, private readonly mac = process.platform === "darwin") { this.home = realOf(resolve(options.home)); this.work = realOf(resolve(options.work)); }
 
-  full(path: string): string { return resolve(this.options.home, path.replace(/^~(?=\/|$)/, this.options.home)); }
-  short(path: string): string { return inside(path, this.options.home) ? `~${path.slice(this.options.home.length)}` : path; }
+  full(path: string): string {
+    const at = resolve(this.home, path.replace(/^~(?=\/|$)/, this.home));
+    for (const [given, real] of [[this.options.work, this.work], [this.options.home, this.home]]) if (inside(at, resolve(given))) return real + at.slice(resolve(given).length);
+    return at;
+  }
+  short(path: string): string { path = isAbsolute(path) ? this.full(path) : path; return inside(path, this.home) ? `~${path.slice(this.home.length)}` : path; }
+
+  /** 主人点名不让看的地方，绕软链接进去的也算。 */
+  blocked(path: string, rules = this.options.rules()): boolean { const at = this.full(path); return !!rules.block?.some(item => [at, realOf(at)].some(one => inside(one, this.full(item)))); }
 
   /** 不让看的原因；让看就是空的。 */
   why(path: string, rules = this.options.rules()): string | undefined {
-    const { home, work } = this.options;
+    const { home, work } = this;
+    path = this.full(path);
     if (inside(path, work)) return undefined;
-    if (rules.block?.some(item => inside(path, this.full(item)))) return "主人设了不让看";
+    if (this.blocked(path, rules)) return "主人设了不让看";
     const opened = rules.allow?.map(item => this.full(item)) ?? [];
     if (opened.includes(path)) return undefined;
     const parts = relative(home, path).split(sep);
@@ -91,8 +102,8 @@ async function gioTrash(path: string): Promise<void> {
 }
 
 export function filesPackage(options: FileOptions): Package {
-  const { home, work, backup, trash = gioTrash } = options;
-  const door = new FileDoor(options);
+  const { backup, trash = gioTrash } = options;
+  const door = new FileDoor(options), { home, work } = door;
   const Path = (description: string) => Type.String({ description, maxLength: 1000 });
   const line = (path: string, info: { size: number; mtimeMs: number; isDirectory(): boolean }) => `${door.short(path)}${info.isDirectory() ? "/" : `  ${size(info.size)}`}  ${stamp(info.mtimeMs)}`;
 

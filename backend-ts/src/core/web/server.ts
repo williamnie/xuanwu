@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Door } from "../app/door.ts";
@@ -59,7 +59,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   // 拨快过的钟，重启后不能倒回去。
   const clockFile = join(dir, "clock.json");
   const real = options.researcher;
-  const home = options.home ?? homedir();
+  const home = realpathSync(options.home ?? homedir());
   const clock = new RealClock(!real && existsSync(clockFile) ? (JSON.parse(readFileSync(clockFile, "utf8")) as { skew: number }).skew : 0);
   const lab = real ? undefined : labWorld(dir, clock);
 

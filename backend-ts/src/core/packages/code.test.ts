@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { realpathSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -88,7 +88,7 @@ test("主人说改就开工，就在他的目录里改，不拿拷贝；做完�
   expect(job.state).toBe("done");
   for (const part of ["改好了", "add.js", "没提交"]) expect(job.result).toContain(part);
   expect(job.result).not.toContain("别的.js");
-  expect(readFileSync(join(root, "在哪"), "utf8").trim()).toBe(lab.project);
+  expect(readFileSync(join(root, "在哪"), "utf8").trim()).toBe(realpathSync(lab.project));
   expect(readFileSync(join(lab.project, "add.js"), "utf8")).toContain("a + b");
   expect(lab.used).toEqual([1200]);
   expect(git(lab.project, "branch", "--format=%(refname:short)")).toBe("main");

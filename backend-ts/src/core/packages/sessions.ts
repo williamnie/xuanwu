@@ -71,7 +71,7 @@ export function sessionsPackage(options: { home: string; rules(): FileRules; now
       try {
         const state = JSON.parse(readFileSync(join(hooks, name), "utf8")) as Record<string, string>;
         const promptAt = Date.parse(state.prompt_at) || 0, stopAt = Date.parse(state.stop_at) || 0;
-        if (Math.max(promptAt, stopAt) < since || !/^[\w-]+$/.test(state.session_id) || rules.block?.some(item => `${state.cwd}/`.startsWith(`${door.full(item)}/`))) return [];
+        if (Math.max(promptAt, stopAt) < since || !/^[\w-]+$/.test(state.session_id) || door.blocked(state.cwd, rules)) return [];
         const file = fileOf(agent, state.session_id, Math.max(promptAt, stopAt) < options.now() - DAY);
         return [{ agent, id: state.session_id, cwd: state.cwd, promptAt, stopAt, file, seenAt: Math.max(promptAt, stopAt, file ? statSync(file).mtimeMs : 0) }];
       } catch { return []; }
