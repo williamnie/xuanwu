@@ -135,15 +135,18 @@ export class Gate {
   }
 
   /** 核对和倒计时同时做。只能拦，不能放；没答上来也当作对不上。 */
-  private verify(id: number, said: string): void {
+  private verify(id: number, words: string): void {
     const row = this.row(id);
+    const mails = this.causeOf(row).mails;
+    const said = this.d.store.all(`select body, said_at, received_at from inbox where id in (${mails.join(",")}) order by id`)
+      .map(mail => `${stamp(mail.said_at)} 说的${mail.received_at - mail.said_at > 2 * MINUTE ? `，${stamp(mail.received_at)} 才收到` : ""}：${mail.body}`).join("\n");
     const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
     const when = plan.runAt ? `（先定好的，${stamp(plan.runAt)} 做）` : plan.condition ? `（先定好的，等“${plan.condition}”成立才做）` : "（现在就做）";
     const work = this.d.reallyAsked!({ said, before: this.wordsBefore(row), action: `${this.preview(row)}${when}`, at: row.created_at }).catch(() => false).then(ok => {
       if (this.d.dead()) return;
       const now = this.row(id);
       if (!["counting", "waiting"].includes(now.state)) return;
-      this.d.journal.add("asked", { action: id, status: ok ? "yes" : "no", text: said });
+      this.d.journal.add("asked", { action: id, status: ok ? "yes" : "no", text: words });
       if (ok) this.set(id, { asked: "yes" });
       else this.toCard(id, "再核对时，觉得那句话不是在要这个");
       this.advance(this.row(id));
