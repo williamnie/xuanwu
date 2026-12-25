@@ -7,6 +7,7 @@ import { hostBaseEnv, missingRequirements, runPluginCommand, settingsEnv } from 
 import { JsonlSplitter, TailBuffer } from "../../integrations/sourcePlugins/pluginLines.ts";
 import { type MediaResult, runMedia } from "../../integrations/sourcePlugins/pluginMedia.ts";
 import { type SourceEventLine, validateSourceEventLine } from "../../pi/inbox/sourceEvent.ts";
+import { whichOnPath } from "../../util/userBin.ts";
 import { MINUTE } from "../clock.ts";
 
 const BACKOFF = [5_000, 15_000, MINUTE, 5 * MINUTE];
@@ -36,17 +37,18 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
   };
   const parse = (text: string): Record<string, unknown> => { try { const row = JSON.parse(text) as unknown; return row && typeof row === "object" ? row as Record<string, unknown> : {}; } catch { return {}; } };
 
-  /** 连不连得上，先查清楚：设置填没填、程序装没装、登没登录。 */
-  async function problem(): Promise<string | undefined> {
+  /** 连不连得上，先查清楚：设置填没填、程序装没装、登没登录。sure 是确定要主人动手的；刚开机忙、没查成的不算，再试几次。 */
+  async function problem(): Promise<{ why: string; sure: boolean } | undefined> {
     // 尤其是哪个号是主人本人：不知道就分不清谁在说话，宁可不收。
     const empty = (plugin.manifest.settings ?? []).filter(one => one.required && !set[one.key]?.toString().trim());
-    if (empty.length) return `设置里还没填 ${empty.map(one => `${one.key}（${one.label}）`).join("、")}`;
+    if (empty.length) return { why: `设置里还没填 ${empty.map(one => `${one.key}（${one.label}）`).join("、")}`, sure: true };
     const missing = await missingRequirements(plugin);
-    if (missing.length) return `还没装 ${missing.join("、")}`;
+    if (missing.length) return { why: missing.map(bin => whichOnPath(bin) ? `${bin} 装了，但跑不起来` : `没找到 ${bin}，多半是还没装`).join("；"), sure: missing.some(bin => !whichOnPath(bin)) };
     const check = plugin.manifest.auth?.check;
     if (!check) return undefined;
     const got = await runPluginCommand(plugin, check, { timeoutMs: 30_000 });
-    return got.status === 0 ? undefined : `登录不对：${(got.stderr || got.stdout || got.error || "查不出原因").split("\n")[0]}`;
+    if (got.status === null) return { why: `查登录没查成：${got.error || "太久没回音"}`, sure: false };
+    return got.status === 0 ? undefined : { sure: true, why: `登录不对：${(got.stderr || got.stdout || got.error || "查不出原因").split("\n")[0]}` };
   }
 
   return {
@@ -62,9 +64,9 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
         timer = setTimeout(() => void connect(), backoff[Math.min(tries++, backoff.length - 1)]);
       };
       const connect = async (): Promise<void> => {
-        const why = await problem().catch((error: unknown) => String(error));
+        const trouble = await problem().catch((error: unknown) => ({ why: String(error), sure: false }));
         if (stopped) return;
-        if (why) return fail(why, true);
+        if (trouble) return fail(trouble.why, trouble.sure);
         const tail = new TailBuffer(2048), startedAt = Date.now();
         let signedOut = "";
         const lines = new JsonlSplitter({ oversize: () => undefined, line: text => {

@@ -9,7 +9,10 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { type CoderSettings, openCoders } from "../coders.ts";
 import { startNode } from "./node.ts";
+import { ensureUserBinOnPath } from "../../../util/userBin.ts";
 
+// dws、herdr 这些一键装的工具在 ~/.local/bin，服务的 PATH 里不一定有。
+ensureUserBinOnPath();
 const option = (name: string) => { const at = process.argv.indexOf(`--${name}`); return at < 0 ? undefined : process.argv[at + 1]; };
 const dir = resolve(option("dir") ?? join(homedir(), ".xuanwu/core-node")), file = join(dir, "node.json");
 const read = (path: string) => existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) as Record<string, any> : {};

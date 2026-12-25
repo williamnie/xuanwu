@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { resizeImage } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { isSystemAccountChat } from "../../pi/inbox/systemAccounts.ts";
 import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
 import { imageType, MAX_FILE } from "../attachments.ts";
 import { type Clock, DAY, hm, MINUTE, parseTime, stamp } from "../clock.ts";
@@ -31,7 +32,7 @@ interface Options {
 }
 type Deliver = Parameters<NonNullable<Package["receive"]>>[0];
 interface Chat extends Omit<Target, "target"> { id: number; ref: string; target: string | null; last_at: number; told_at: number }
-/** mine：0 别人说的，1 主人自己说的，2 玄武替他发的。call：该叫醒玄武的。given：不用再送了。 */
+/** mine：0 别人说的，1 主人自己说的，2 玄武替他发的。call：该叫醒玄武的，1 是找主人的，2 是主人说过这个群都要看。given：不用再送了。 */
 interface Said { id: number; chat: number; source: string; sender: string; name: string; mine: number; body: string; at: number; files: string; call: number; given: number }
 type FileRef = { kind: string; name: string; ref: string };
 
@@ -41,6 +42,7 @@ create table if not exists messages (id integer primary key, chat integer not nu
 create index if not exists messages_chat on messages(chat, at);
 create table if not exists sent (action text primary key, chat integer not null, body text not null, at integer not null, source text);
 create table if not exists people (name text primary key, key text not null);
+create table if not exists tiers (kind text not null, key text not null, tier text not null, primary key (kind, key));
 create table if not exists meta (key text primary key, value text not null);`;
 const KEEP = 90 * DAY;
 /** 送过来信以后，主人自己在那个会话里又说了什么，这么久以内都告诉它。 */
@@ -102,6 +104,21 @@ export function chatPackage(options: Options): Package {
   }
   const muted = (chat: Chat) => !!settings.mute?.some(one => one === chat.key || clean(one) === chat.label);
 
+  /** 主人在老玄武里给会话、给人设过的：triage 都看，context_only 只存着，excluded 不看也不存。没设过的，钉钉自己的通知号不看。 */
+  const tierOf = (chat: Chat, sender = "", said = "") => get<{ tier: string }>("select tier from tiers where (kind='chat' and key=?) or (kind='person' and key=?) order by kind limit 1", chat.key, sender)?.tier
+    ?? (isSystemAccountChat(chat.type, chat.label, said) ? "excluded" : "");
+  /** 接一次就够，以后老的库不在了也不影响。早先接上时没有这一步的，这时候补。 */
+  function takeTiers(old: Database): void {
+    if (meta("tiers")) return;
+    db.transaction(() => {
+      for (const [kind, table, key] of [["chat", "inbox_chats", "chat_key"], ["person", "inbox_people", "person_key"]]) {
+        if (!old.query(`select 1 from pragma_table_info('${table}') where name='tier_override'`).get()) continue;
+        for (const row of old.query(`select ${key} key, tier_override tier from ${table} where source=? and tier_override!=''`).all(plugin) as Array<{ key: string; tier: string }>) run("insert or replace into tiers values (?,?,?)", kind, row.key, row.tier);
+      }
+      setMeta("tiers", stamp(clock.now()));
+    })();
+  }
+
   // —— 收 ——
 
   /** 记下一条。live 刚推来的；gap 断线后补的，只有 since 以后的才算新；look 翻出来的，不算新来信。 */
@@ -112,7 +129,12 @@ export function chatPackage(options: Options): Package {
     if (mine === 1) setMeta("self", line.sender.name);
     const self = meta("self");
     // 补回来的历史里没有“@ 了谁”，只能看正文。
-    const called = mine === 0 && !muted(chat) && (chat.type === "direct" || line.hints.mentions_self === true || (from !== "live" && !!self && line.text.includes(`@${self}`)));
+    // 单聊里主人自己说的，按对方是谁算。
+    const other = mine && chat.type === "direct" ? get<{ sender: string }>("select sender from messages where chat=? and mine=0 order by at desc limit 1", chat.id)?.sender : line.sender.key;
+    const tier = tierOf(chat, other, mine ? "" : line.sender.name), toMe = line.hints.mentions_self === true || (from !== "live" && !!self && line.text.includes(`@${self}`));
+    // 主人自己要翻的时候还是给翻。
+    if (tier === "excluded" && from !== "look") return;
+    const called = mine !== 0 || muted(chat) || tier === "excluded" ? 0 : toMe || (chat.type === "direct" && tier !== "context_only") ? 1 : tier === "triage" ? 2 : 0;
     const fresh = from === "live" || (from === "gap" && at >= since);
     const old = get<Said>("select * from messages where source=?", line.id);
     if (old) {
@@ -121,11 +143,11 @@ export function chatPackage(options: Options): Package {
       run("update messages set call=1, given=0 where id=?", old.id);
       return settle(chat);
     }
-    const sender = line.sender.key, waits = fresh && (called || (mine === 1 && !muted(chat)));
+    const sender = line.sender.key, waits = fresh && (called > 0 || (mine === 1 && !muted(chat)));
     run("insert into messages (chat,source,sender,name,mine,body,at,files,call,given) values (?,?,?,?,?,?,?,?,?,?)", chat.id, line.id, sender, mine ? "" : nameOf(sender, line.sender.name), mine, line.text, at,
-      JSON.stringify((line.attachments ?? []).map(file => ({ ...file, name: clean(file.name, 60) }))), called ? 1 : 0, waits ? 0 : 1);
+      JSON.stringify((line.attachments ?? []).map(file => ({ ...file, name: clean(file.name, 60) }))), called, waits ? 0 : 1);
     // 他 @ 完接着补的一句也等一等，一起送。
-    if (waits || get("select 1 from messages where chat=? and given=0 and call=1 and sender=?", chat.id, sender)) settle(chat);
+    if (waits || get("select 1 from messages where chat=? and given=0 and call>0 and sender=?", chat.id, sender)) settle(chat);
   }
   /** 主人的号发出来的，是不是玄武刚替他发的那句。 */
   function byUs(chat: Chat, line: SourceEventLine, at: number): boolean {
@@ -157,7 +179,7 @@ export function chatPackage(options: Options): Package {
       deliver({
         who: "other", name: last.name, channel: channelOf(chat), saidAt: last.at, key: `${plugin}:${last.source}`,
         body: words.length > 1 ? words.map(row => `${hm(row.at)} ${row.body}`).join("\n") : last.body,
-        note: [chat.type === "group" ? "群里@了主人" : "", quote ? `主人自己在这里也说了话，是说给对方听的：${quote}` : "", files.length ? `带了附件，要看用 ${plugin}_file 取：${files.join("、")}` : "",
+        note: [chat.type !== "group" ? "" : words.some(row => row.call === 1) ? "群里@了主人" : "没有@主人，主人说过这个群要看", quote ? `主人自己在这里也说了话，是说给对方听的：${quote}` : "", files.length ? `带了附件，要看用 ${plugin}_file 取：${files.join("、")}` : "",
           others ? `这个群里还有 ${others} 条别的消息，要看用 ${plugin}_read 翻` : ""].filter(Boolean).join("；") || undefined,
       });
     }
@@ -197,6 +219,7 @@ export function chatPackage(options: Options): Package {
     try {
       if (!meta("self")) { const got = await link.person("self").catch(() => undefined); if (got?.ok && got.self?.name) setMeta("self", got.self.name); }
       let left = all<Chat>("select * from chats where last_at>=? and target is not null order by last_at desc limit 50", from - 7 * DAY);
+      left = left.filter(chat => tierOf(chat) !== "excluded");
       const tried = left;
       for (let round = 0; left.length && round < 3; round++) {
         if (round) await Bun.sleep(options.backoff?.[0] ?? 30_000 * round);
@@ -219,10 +242,12 @@ export function chatPackage(options: Options): Package {
   }
   /** 第一次接上：老玄武认识的会话接过来，消息从它读到的地方接着。 */
   function takeOver(): void {
-    if (!settings.handover || meta("handover")) return;
+    if (!settings.handover || (meta("handover") && meta("tiers"))) return;
     if (!existsSync(settings.handover)) throw new Error("那个库不在");
     const old = new Database(settings.handover, { readonly: true });
     try {
+      takeTiers(old);
+      if (meta("handover")) return;
       const rows = old.query("select chat_key, chat_type, label, reply_target_json, last_event_at from inbox_chats where source=? order by last_event_at").all(plugin) as Array<Record<string, string>>;
       db.transaction(() => {
         for (const row of rows) chatOf(row.chat_key, row.chat_type, row.label, row.reply_target_json === "{}" ? null : JSON.parse(row.reply_target_json), Date.parse(row.last_event_at) || 0);
@@ -357,7 +382,7 @@ export function chatPackage(options: Options): Package {
       const alive = meta("alive");
       if (alive && !meta("gap")) setMeta("gap", alive);
       for (const { chat } of all<{ chat: number }>("select distinct chat from messages where given=0")) settle(get<Chat>("select * from chats where id=?", chat)!);
-      let connected = false;
+      let connected = false, told = false;
       const beat = () => { if (connected) setMeta("alive", String(clock.now())); };
       const heart = setInterval(beat, 30_000);
       let later: ReturnType<typeof setTimeout> | undefined;
@@ -366,6 +391,8 @@ export function chatPackage(options: Options): Package {
         label: (key, label) => { run("update chats set label=? where key=?", clean(label), key); },
         up: () => {
           connected = true; state = "连着"; beat();
+          if (told) deliver?.({ who: "feed", name, channel: name, body: `${name}连上了，收发都好了，之前说的没连上不算数了。` });
+          told = false;
           clearTimeout(later);
           later = setTimeout(() => void fill(), options.catchUpAfter ?? 3000); // 等它真的订阅上，中间来的也在补的范围里
         },
@@ -373,6 +400,7 @@ export function chatPackage(options: Options): Package {
           if (connected) drops++;
           if (connected && !meta("gap")) setMeta("gap", meta("alive"));
           connected = false; state = `没连上，收不到新消息（${clean(why, 200)}）。会自己再试`;
+          told ||= tell;
           if (tell) deliver?.({ who: "feed", name, channel: name, body: `${name}没连上，现在收不到也发不出。${why}` });
         },
       });

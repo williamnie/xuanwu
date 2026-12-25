@@ -11,7 +11,10 @@ import { join, resolve } from "node:path";
 import { FcmClient } from "../../app/fcm.ts";
 import { codexBrain } from "../model.ts";
 import { startLab } from "./server.ts";
+import { ensureUserBinOnPath } from "../../util/userBin.ts";
 
+// dws、herdr 这些一键装的工具在 ~/.local/bin，服务的 PATH 里不一定有。
+ensureUserBinOnPath();
 const option = (name: string, fallback: string) => { const at = process.argv.indexOf(`--${name}`); return at < 0 ? fallback : process.argv[at + 1] ?? fallback; };
 const real = process.argv.includes("--real");
 const dir = resolve(option("dir", join(homedir(), real ? ".xuanwu/core-home" : ".xuanwu/core-lab")));
