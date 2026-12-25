@@ -38,7 +38,7 @@ export interface GateDeps {
   announce(text: string): void;
   dead(): boolean;
   /** 没做完的转成一个活接着做，返回给 agent 看的回执。 */
-  carryOn(receipt: Receipt, from: { todo?: number; byOwner: boolean; turn?: number }): Receipt;
+  carryOn(receipt: Receipt, from: { todo?: number; byOwner: boolean; turn?: number; job?: string; signal?: AbortSignal }): Receipt | Promise<Receipt>;
   /** 动手前核对那句话。不给就不核对。 */
   reallyAsked?: ReallyAsked;
   changed(): void;
@@ -57,6 +57,8 @@ const fits = (pattern: string, value: unknown, any = ".*") => new RegExp(`^${pat
 const ONE_COMMAND = "[^;|&<>`$()\\n\\r]*";
 /** 命令的输出可能很长，摆给主人看的只要开头。 */
 const brief = (text: string) => text.length > 300 ? `${text.slice(0, 300)}……` : text;
+/** 一个当场在等的结果。 */
+interface Slot { receipt?: Receipt; ended: Promise<void>; end(): void }
 const FINAL = ["done", "failed", "unclear", "void", "late", "agreed"];
 /** 点晚了的卡交回去重新看，这么久内再交上来算批过。 */
 const AGREED = 30 * MINUTE;
@@ -75,31 +77,56 @@ export class Gate {
   /** 正在做的，和叫停它的开关。 */
   private readonly cuts = new Map<number, AbortController>();
   /** 有人当场在等结果的，不另外来信。 */
-  private readonly waiting = new Map<number, { receipt?: Receipt; end(): void }>();
+  private readonly waiting = new Map<number, Slot>();
   constructor(private readonly d: GateDeps) {}
 
   /** 交上去，能当场做的等到结果再返回。patient 是子 agent：出了卡也等着，主人点了接着做。 */
-  async act(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}, more: { signal?: AbortSignal; patient?: boolean; waiting?(text: string): void } = {}): Promise<Receipt> {
-    const { signal, patient } = more;
-    let over!: () => void;
-    const ended = new Promise<void>(yes => { over = yes; });
-    const slot: { receipt?: Receipt; end(): void } = { end: () => over() };
-    const { text, id } = this.submit(name, args, turn, options, id => { if (patient || this.action(name).waits) this.waiting.set(id, slot); });
+  async act(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}, more: { signal?: AbortSignal; patient?: boolean; waiting?(text: string): () => void } = {}): Promise<Receipt> {
+    const slot = this.slot();
+    const { text, id } = this.submit(name, args, turn, options, id => { if (more.patient || this.action(name).waits) this.waiting.set(id, slot); });
     if (id === undefined || this.waiting.get(id) !== slot) return { ok: true, text };
-    const state = this.row(id).state;
-    if (!FINAL.includes(state) && state !== "started" && !patient) { this.waiting.delete(id); return { ok: true, text }; }
+    const { state } = this.row(id);
+    if (!FINAL.includes(state) && state !== "started" && !more.patient) { this.waiting.delete(id); return { ok: true, text }; }
+    return await this.outcome(id, slot, more);
+  }
+  private slot(): Slot { const slot = {} as Slot; slot.ended = new Promise<void>(yes => { slot.end = yes; }); return slot; }
+  private async outcome(id: number, slot: Slot, { signal, patient, waiting }: { signal?: AbortSignal; patient?: boolean; waiting?(text: string): () => void }): Promise<Receipt> {
+    const { state } = this.row(id);
     if (!FINAL.includes(state)) {
-      if (state !== "started") more.waiting?.(text);
-      signal?.addEventListener("abort", over, { once: true });
-      await ended;
-      signal?.removeEventListener("abort", over);
+      const back = state === "started" ? undefined : waiting?.(this.preview(this.row(id)));
+      if (!signal?.aborted) {
+        const quit = () => slot.end();
+        signal?.addEventListener("abort", quit, { once: true });
+        await slot.ended;
+        signal?.removeEventListener("abort", quit);
+      }
+      back?.();
     }
-    this.waiting.delete(id);
-    if (slot.receipt) return slot.receipt;
+    if (this.d.dead()) return { ok: false, text: "玄武关了" };
     const row = this.row(id);
+    // 子 agent 被叫停时还在收尾的，结果没人要了，不另外来信。
+    if (slot.receipt || !patient || row.state !== "started") this.waiting.delete(id);
+    if (slot.receipt) return slot.receipt;
     // 没等到就走了：还在做的，结果另外来信。
     return { ok: false, text: `${this.describe(row)}${row.note ? `（${row.note}）` : ""}${row.state === "started" ? "。结果会另外来信" : ""}` };
   }
+
+  /** 子 agent 在重启前交上去、还没有结果的，接着等。 */
+  async rejoin(job: string, more: { signal?: AbortSignal; waiting?(text: string): () => void }): Promise<string[]> {
+    const rows = this.ofJob(job).filter(row => ["card", "counting", "started", "unclear"].includes(row.state));
+    return await Promise.all(rows.map(async row => {
+      const slot = this.slot(), what = this.preview(row);
+      if (row.state !== "unclear") this.waiting.set(row.id, slot);
+      const { ok, text } = await this.outcome(row.id, slot, { ...more, patient: true });
+      return `${what}：${ok ? "做成了，" : ""}${text}`;
+    }));
+  }
+  /** 子 agent 停了：它还没做的都不做了，正在做的也停。 */
+  dropJob(job: string, why: string): void {
+    for (const row of this.ofJob(job)) if (["card", "counting", "waiting", "agreed"].includes(row.state)) this.set(row.id, { state: "void", note: why }); else this.cuts.get(row.id)?.abort();
+    this.d.changed();
+  }
+  private ofJob(job: string): Pending[] { return this.d.store.all<Pending>("select * from grants where kind='once' and state in ('card','counting','waiting','agreed','started','unclear') and json_extract(cause,'$.job')=? order by id", job); }
 
   /** agent 想动手就到这里，马上给回音。runAt、condition 是主人先定好、到时候再做的。 */
   request(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}): string { return this.submit(name, args, turn, options).text; }
@@ -148,8 +175,8 @@ export class Gate {
     const saidAt = Math.min(...turn.mails.map(mail => mail.said_at)), stale = !!granted && this.tooOld(turn);
     const standing = stale ? undefined : granted;
     // 主人点晚了的那张卡：重新看过，还是同一件、一样轻重，就算批过，只管这一次。
-    const agreed = later || !action.staleAfter || turn.from === "other" || turn.from === "ai" ? undefined
-      : store.all<Pending>("select * from grants where state='agreed' and action=? and latest_at>? order by id desc", name, clock.now()).find(row => { const was = JSON.parse(row.args) as Record<string, unknown>; return this.about(action, was) === this.about(action, args) && levelOf(action, was) === level; });
+    const agreed = later || !action.staleAfter || (!turn.job && (turn.from === "other" || turn.from === "ai")) ? undefined
+      : store.all<Pending>("select * from grants where state='agreed' and action=? and latest_at>? order by id desc", name, clock.now()).find(row => { const was = JSON.parse(row.args) as Record<string, unknown>; return this.causeOf(row).job === turn.job && this.about(action, was) === this.about(action, args) && levelOf(action, was) === level; });
     const way = unclear ? "card" : standing || agreed ? "go" : this.byTable(action, args, turn);
     // 同一件事只留一张卡：主人直接说了，或者内容变了，旧的作废。
     const about = this.about(action, args);
@@ -404,7 +431,7 @@ export class Gate {
     const cut = action.waits ? new AbortController() : undefined, cause = this.causeOf(row);
     if (cut) this.cuts.set(row.id, cut);
     const work = action.run(args, `A${row.id}`, cut?.signal, this.d.journal.log({ turn: cause.turn, action: row.id }))
-      .then(receipt => this.settle(row.id, receipt.going && !this.d.dead() ? this.d.carryOn(receipt, { todo: row.todo ?? undefined, byOwner: cause.byOwner, turn: cause.turn }) : receipt), (error: unknown) => this.lost(row.id, error instanceof Error ? error.message : String(error)))
+      .then(async receipt => this.settle(row.id, receipt.going && !this.d.dead() ? await this.d.carryOn(receipt, { todo: row.todo ?? undefined, byOwner: cause.byOwner, turn: cause.turn, job: cause.job, signal: cut?.signal }) : receipt)).catch((error: unknown) => this.lost(row.id, error instanceof Error ? error.message : String(error)))
       .finally(() => { this.inflight.delete(work); this.cuts.delete(row.id); });
     this.inflight.add(work);
   }
@@ -418,9 +445,12 @@ export class Gate {
       const slot = this.waiting.get(id);
       if (slot) slot.receipt = receipt;
       this.set(id, { state: this.d.journal.outcome(id) === "done" ? "done" : "failed" });
-      if (slot || (receipt.ok && receipt.silent)) return;
+      if (slot) { slot.end(); this.waiting.delete(id); }
+      // 主人在卡上点过的，做成没做成要让他看到。
+      if (slot && !this.causeOf(this.row(id)).approved) return;
+      if (receipt.ok && receipt.silent) return;
       this.d.announce(`${receipt.ok ? "做成了" : "没做成"}：${this.preview(row)}${receipt.text ? `（${brief(receipt.text)}）` : ""}`);
-      if (!turn) this.report(row, `${receipt.ok ? "做成了" : "没做成"}：${receipt.text}`, true);
+      if (!turn && !slot) this.report(row, `${receipt.ok ? "做成了" : "没做成"}：${receipt.text}`, true);
     });
     this.d.changed();
   }
@@ -430,8 +460,10 @@ export class Gate {
     if (this.d.dead()) return;
     this.d.store.tx(() => {
       this.d.journal.add("unclear", { action: id, text: why });
+      const slot = this.waiting.get(id);
+      if (slot) { slot.receipt = { ok: false, text: `动手了，但没拿到回执（${why}），不知道做成了没有。先查清楚再往下做，别直接重来` }; this.waiting.delete(id); }
       this.set(id, { state: "unclear" });
-      this.report(this.row(id), `动手了，但没拿到回执（${why}），不知道做成了没有。先用 check_action 查清楚，再把结果告诉主人；查不清就照实说，由主人决定`);
+      if (slot) slot.end(); else this.report(this.row(id), `动手了，但没拿到回执（${why}），不知道做成了没有。先用 check_action 查清楚，再把结果告诉主人；查不清就照实说，由主人决定`);
     });
     this.d.changed();
   }

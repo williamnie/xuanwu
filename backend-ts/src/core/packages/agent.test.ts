@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep, getCurrentTools } from "@earendil-works/pi-ai";
 import { RealClock } from "../clock.ts";
 import { Core } from "../core.ts";
 import { fauxBrain } from "../exam/faux.ts";
@@ -36,7 +36,7 @@ async function open(main: Step[], sub: Step[], more: { limits?: AgentLimits; sec
     dir: at("core"), clock: new RealClock(), brain, entrance: { show: () => true, presence: () => "" },
     packages: [
       await shellPackage({ work: at("work"), skills: at("core/skills"), env, limits: { seconds: more.seconds ?? 20 }, isolate: () => Promise.resolve(false) }),
-      installPackage({ skills: new Skills(at("core/skills")), env }), agentPackage({ brain, core: () => core!, web: () => ({ search: () => Promise.resolve([]) }), limits: more.limits }),
+      installPackage({ skills: new Skills(at("core/skills")), env }), agentPackage({ brain, core: () => core!, web: () => ({ id: "假的", search: () => Promise.resolve([]) }), limits: more.limits }),
     ],
   });
   return core;
@@ -48,7 +48,7 @@ const alive = (mark: string) => Bun.spawnSync(["pgrep", "-f", mark]).stdout.toSt
 
 test("同一双手：命令、技能、上网都有；没有主人的对话、记忆和找主人说话的工具，也不再往下派", async () => {
   let seen: any, tools: string[] = [];
-  await open([send("把甲写进文件")], [context => { seen = context; tools = context.tools.map((one: any) => one.name); return run("echo 甲 > a"); }, context => say(last(context).includes("跑完了") ? "写好了" : "没写成")]);
+  await open([send("把甲写进文件")], [context => { seen = context; tools = getCurrentTools(context.messages).map((one: any) => one.name); return run("echo 甲 > a"); }, context => say(last(context).includes("跑完了") ? "写好了" : "没写成")]);
   core!.memory.save("owner", "女儿对花生过敏", "主人说的");
   core!.skills.save("查价", "要查价时", "先看表");
   core!.ownerSays("派人写一下，银行卡后四位 8842", "网页");

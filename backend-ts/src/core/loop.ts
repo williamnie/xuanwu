@@ -13,7 +13,7 @@ import { letterText, recap, viewText } from "./view.ts";
 
 const LETTER = "letter";
 /** 对话攒到这么多 token 就由 Pi 压缩一次。 */
-const COMPACT_AT = 80_000;
+export const COMPACT_AT = 80_000;
 export const TIDY = "tidy:";
 
 const textOf = (message: AssistantMessage) => message.content.filter(part => part.type === "text").map(part => part.text).join("").trim();

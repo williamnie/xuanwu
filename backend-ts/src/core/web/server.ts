@@ -9,6 +9,7 @@ import { DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
 import { MAX_FILE } from "../attachments.ts";
 import { Core } from "../core.ts";
 import type { Brain, Used } from "../model.ts";
+import { agentPackage } from "../packages/agent.ts";
 import { installPackage } from "../packages/install.ts";
 import { openHands } from "../packages/node/hands.ts";
 import { Skills } from "../skills.ts";
@@ -89,7 +90,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
   const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ dir, home, rules, now: () => clock.now(), coders: coders.list, onUsage: spent }) }) : undefined;
   const core: Core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), installPackage({ skills: new Skills(join(dir, "skills")) }), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), agentPackage({ brain: real!, core: () => core, web: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), installPackage({ skills: new Skills(join(dir, "skills")) }), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;

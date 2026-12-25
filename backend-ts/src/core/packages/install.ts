@@ -92,7 +92,7 @@ export function installPackage({ skills, env = loginEnv }: { skills: Skills; env
   }
 
   return { id: "install", actions: [{
-    name: "install_skill", level: "change", waits: true,
+    name: "install_skill", level: "change", waits: true, mainOnly: true,
     description: "装一个技能，或者更新装过的。给地址就行：GitHub 仓库、仓库里的一个目录或 SKILL.md、别的 git 地址、网上的压缩包，或者主人电脑上的目录和压缩包（主人的 Claude、Codex 用的技能在 ~/.claude/skills、~/.codex/skills、~/.agents/skills）。装完会给你说明全文和文件清单：照说明把它要的程序装好，真的用一次，再告诉主人它能干什么、试出来怎样、还差他做什么。",
     params: Type.Object({
       from: Type.String({ description: "地址，照主人给的写", minLength: 1 }),

@@ -32,12 +32,21 @@ export class Jobs {
     };
   }
 
-  /** 一个动作没做完，转成活接着做。返回给 agent 看的回执。 */
-  carryOn(receipt: Receipt, from: { todo?: number; byOwner: boolean; turn?: number }): Receipt {
+  /** 一个动作没做完，转成活接着做，返回给 agent 看的回执。子 agent 自己等它做完，不另外变成活。 */
+  carryOn(receipt: Receipt, from: { todo?: number; byOwner: boolean; turn?: number; job?: string; signal?: AbortSignal }): Receipt | Promise<Receipt> {
     const { going, ...rest } = receipt;
     if (!going) return receipt;
+    if (from.job) return this.stay(going, from.job, from.signal);
     const id = this.start(going.kind, going.task, from, going.args);
     return { ...rest, ok: true, silent: true, text: `${receipt.text}\n转到后台接着跑，编号 J${id}，做完另外来信。要停就 stop J${id}` };
+  }
+  private async stay(going: NonNullable<Receipt["going"]>, job: string, signal?: AbortSignal): Promise<Receipt> {
+    const { progress, log } = this.wires(Number(job.slice(1)));
+    return await new Promise<Receipt>((yes, no) => {
+      const running = this.workers.get(going.kind)!.start({ id: `${job}-${crypto.randomUUID().slice(0, 8)}`, task: going.task, args: going.args, log, progress, note: progress, finish: (ok, text) => yes({ ok, text }) });
+      const stop = () => void running.stop().then(left => yes({ ok: false, text: `被叫停了，可能做了一半${left ? `；还剩 ${left}` : ""}` }), no);
+      if (signal?.aborted) stop(); else signal?.addEventListener("abort", stop, { once: true });
+    });
   }
 
   /** 叫停。照实说还剩几个进程。 */
@@ -54,7 +63,7 @@ export class Jobs {
   }
 
   /** 关机：重启后接得上的放着，别的都断掉。 */
-  close(): void { for (const [id, job] of this.running) if (!this.workers.get(this.row(id).kind)?.resume) void job.stop(); this.running.clear(); }
+  close(): void { for (const [id, job] of this.running) if (this.workers.get(this.row(id).kind)?.resume) job.pause?.(); else void job.stop(); this.running.clear(); }
 
   /** 开机时：接得上的接着干；接不上的写信告诉它，不悄悄没了。 */
   recover(): void {

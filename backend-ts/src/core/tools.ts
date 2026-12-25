@@ -32,7 +32,17 @@ function future(core: Core, text: string): number {
 /** 现在有哪些工具、各有哪些参数。变了就要重新给它。 */
 export const toolKey = (core: Core): string => [...core.actions.values(), ...core.jobs.workers.values()].filter(one => one.offered?.() !== false).map(one => `${one.name}(${Object.keys(one.params?.properties ?? {}).join()})`).join();
 
-export function buildTools(core: Core): ToolDefinition[] {
+/** 子 agent 自己的回合。 */
+export interface Helper {
+  turn: Turn; signal: AbortSignal;
+  /** 每用一次工具问一声，到限了就返回要告诉它的话。 */
+  full(): string | undefined;
+  /** 出了卡，停下来等主人。返回的函数在等到以后调。 */
+  waiting(text: string): () => void;
+}
+
+/** 给了 helper 就是子 agent 的那一套：同一双手，没有主人的对话、待办和记忆，也不再往下派活。 */
+export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
   const { store, clock, alarms, gate, journal } = core;
   const did = (turn: Turn, text: string) => { turn.did.push(text); journal.add("did", { turn: turn.id, text, status: turn.call }); return text; };
 
@@ -41,10 +51,11 @@ export function buildTools(core: Core): ToolDefinition[] {
     return {
       name, label: name, description, parameters, executionMode: "sequential",
       async execute(_id: string, args: unknown, signal?: AbortSignal) {
-        const turn = core.loop.current;
+        const turn = helper?.turn ?? core.loop.current;
         const answer = async (): Promise<Answer> => {
           if (!turn || turn.void) return "这一回合已经作废，什么都没做";
-          if (++turn.tools > MAX_TOOLS) return "这一回合用工具的次数到上限了，先收尾";
+          if (helper) { const why = helper.full(); if (why) return why; signal = signal ? AbortSignal.any([signal, helper.signal]) : helper.signal; }
+          else if (++turn.tools > MAX_TOOLS) return "这一回合用工具的次数到上限了，先收尾";
           journal.add("call", { turn: turn.id, status: name, text: JSON.stringify(args) });
           turn.call = printOf(name, args as Record<string, unknown>);
           // 同一封信断了重来，一模一样的一步不再做第二遍。
@@ -207,11 +218,11 @@ export function buildTools(core: Core): ToolDefinition[] {
   const look = async (action: Action, args: Record<string, unknown>, turn: Turn, signal?: AbortSignal) => {
     // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
     if (action.trace) { turn.did.push(action.trace(args)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
-    return core.jobs.carryOn(await action.run(args, "", signal, journal.log({ turn: turn.id })), { todo: turn.todo, byOwner: byOwner(turn), turn: turn.id });
+    return await core.jobs.carryOn(await action.run(args, "", signal, journal.log({ turn: turn.id, job: turn.job })), { todo: turn.todo, byOwner: byOwner(turn), turn: turn.id, job: turn.job, signal });
   };
-  const outside = [...core.actions.values()].filter(action => action.offered?.() !== false).map(action => {
+  const outside = [...core.actions.values()].filter(action => action.offered?.() !== false && !(helper && (action.mainOnly || action.name.startsWith("job_")))).map(action => {
     if (action.level === "look") return tool(action.name, action.description, action.params, (args, turn, signal) => look(action, args, turn, signal), false);
-    const parameters = Type.Object({
+    const parameters = helper ? action.params : Type.Object({
       ...action.params.properties, todo: O("属于哪件待办，例如 T3"),
       run_at: O("主人说好到某个时间再做才填，到点程序自己做"), condition: O("主人说好等某件事成立再做才填，写清等什么；成立以后你用同样的参数再交一次，不带 condition"),
     });
@@ -223,9 +234,10 @@ export function buildTools(core: Core): ToolDefinition[] {
         if (wrong) throw new Refused(wrong);
         return look(action, given, turn, signal);
       }
-      return gate.act(action.name, rest, turn, { todo: todo ? idOf(todo, "T") : undefined, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal });
+      return gate.act(action.name, rest, turn, { todo: todo ? idOf(todo, "T") : undefined, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal, patient: !!helper, waiting: helper?.waiting });
     }, false);
   });
+  if (helper) return [...base.filter(one => one.name === "use_skill"), ...outside];
   // 只查不改的活直接派。
   const lookers = [...core.jobs.workers.values()].filter(worker => worker.level === "look" && worker.offered?.() !== false).map(worker =>
     tool(`job_${worker.name}`, worker.description, Type.Object({ ...worker.params?.properties, task: S(TASK), todo: O("属于哪件待办，例如 T3") }), (given, turn) => {

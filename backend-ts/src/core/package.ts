@@ -25,6 +25,8 @@ export interface Action<A = any> {
   params: TObject;
   /** 现在有没有地方能做。没有就先不给它看到。 */
   offered?(): boolean;
+  /** 子 agent 用不到的，例如装技能。 */
+  mainOnly?: boolean;
   /** 只有主人刚说的才直接做，例如给主人的 AI 会话带话。 */
   ownerNowOnly?: boolean;
   /** 同一个意思只留一种写法，授权和重复都按它比，例如 codex@linux 就是在 linux 上派给 codex。 */
@@ -85,4 +87,6 @@ interface WorkerJob { id: string; task: string; args?: Record<string, unknown>; 
 interface Running {
   /** 先断网，再连子进程一起结束；返回还剩几个没退出的进程；停没停说不准的，返回为什么。 */
   stop(): Promise<number | string>;
+  /** 玄武要关了，下次开机接着干：先放下，别当成停了。 */
+  pause?(): void;
 }

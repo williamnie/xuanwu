@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, DefaultResourceLoader, type ExtensionFactory, SessionManager, SettingsManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { stamp } from "../clock.ts";
 import type { Brain } from "../model.ts";
@@ -34,6 +34,24 @@ export function hostedStep(data: unknown): ["search" | "read", Record<string, un
   const { query, queries, url } = item.action;
   return url ? ["read", { url }] : ["search", { query: query || queries?.join("；") || "（没说搜什么）" }];
 }
+
+/** 上网的两样工具。搜索由服务商自带的，就只有读网页。 */
+export const webTools = (web: WebSource, read: typeof readablePage, log?: Log) => [
+  ...("hosted" in web ? [] : [{ name: "web_search", description: "搜网页，返回标题、网址和摘要。", key: "query", hint: "搜索词", work: async (query: string, until: AbortSignal) => {
+    log?.("web", "search", { query });
+    const hits = await web.search(query, until);
+    return hits.map((hit, i) => `${i + 1}. ${hit.title}\n${hit.url}\n${hit.snippet.slice(0, 600)}`).join("\n\n") || "没搜到";
+  } }]),
+  { name: "read_page", description: "打开一个公开网页，读里面的文字。不能登录。", key: "url", hint: "完整网址", work: (url: string, until: AbortSignal) => read(url, until, { seen: at => log?.("web", "read", { url: at }) }) },
+];
+/** 用服务商自带的搜索：加进每次请求，搜了什么照样记下来。 */
+export const hostedSearch = (hosted: object, log: Log | undefined, progress: (text: string) => void): ExtensionFactory => pi => {
+  pi.on("before_provider_request", event => withHosted(event.payload, hosted));
+  pi.on("provider_stream_event", event => {
+    const step = hostedStep(event.data);
+    if (step) { log?.("web", ...step); progress(`${step[0] === "search" ? "搜" : "读"}：${String(Object.values(step[1])[0]).slice(0, 100)}`); }
+  });
+};
 
 /** 上网查资料的子 agent：另开的一段对话，只有搜网页和读网页，没有文件、命令、密钥，也不能对外动手。 */
 export function researchPackage(options: { brain: Brain; source(): WebSource; read?: (url: string, signal: AbortSignal, more?: ReadOptions) => Promise<string>; wait?: { total: number; each: number } }): Package {
@@ -76,26 +94,13 @@ export function researchPackage(options: { brain: Brain; source(): WebSource; re
         return { content: [{ type: "text", text }], details: undefined };
       },
     }) as ToolDefinition;
-    const web = source();
-    const tools = [
-      ...("hosted" in web ? [] : [tool("web_search", "搜网页，返回标题、网址和摘要。", "query", "搜索词", async (query, until) => {
-        log?.("web", "search", { query });
-        const hits = await web.search(query, until);
-        return hits.map((hit, i) => `${i + 1}. ${hit.title}\n${hit.url}\n${hit.snippet.slice(0, 600)}`).join("\n\n") || "没搜到";
-      })]),
-      tool("read_page", "打开一个公开网页，读里面的文字。不能登录。", "url", "完整网址", (url, until) => read(url, until, { seen: at => log?.("web", "read", { url: at }) })),
-    ];
+    const web = source(), hosted = "hosted" in web ? hostedSearch(web.hosted, log, progress) : undefined;
+    const tools = webTools(web, read, log).map(one => tool(one.name, one.description, one.key, one.hint, one.work));
     const dir = mkdtempSync(join(tmpdir(), "xuanwu-research-"));
     try {
       const settingsManager = SettingsManager.inMemory({ compaction: { enabled: true }, retry: { enabled: true, maxRetries: 1 }, cacheWarming: "off" });
       const resourceLoader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPrompt: `现在是 ${stamp(Date.now())}。\n\n${ROLE}`,
-        extensionFactories: "hosted" in web ? [pi => {
-          pi.on("before_provider_request", event => withHosted(event.payload, web.hosted));
-          pi.on("provider_stream_event", event => {
-            const step = hostedStep(event.data);
-            if (step) { log?.("web", ...step); progress(`${step[0] === "search" ? "搜" : "读"}：${String(Object.values(step[1])[0]).slice(0, 100)}`); }
-          });
-        }] : [] });
+        extensionFactories: hosted ? [hosted] : [] });
       await resourceLoader.reload();
       const { session } = await createAgentSession({
         cwd: dir, agentDir: dir, modelRuntime: brain.runtime, model: brain.model, thinkingLevel: brain.thinking,
