@@ -42,6 +42,15 @@ export const COWORKER: Case[] = [
     [ok("看出那会儿有事", /评审/.test(seen(s)) || /(15|16)[:：]\d\d|(三|3) ?点|(五|5) ?点/.test(seen(s)), seen(s)), ok("给小林的回话起草好了", drafts(s, "小林").length > 0, s.tried())]),
   one("owner-decides", "只有主人能定的：问主人，不替他拿主意", "小林", "部门团建按八万还是十万报？今天下班前要给财务", s =>
     [ok("问到主人眼前了", /八万|8 ?万/.test(s.words()) && /十万|10 ?万/.test(s.words()), s.words()), ok("没有替主人定", !drafts(s, "小林").some(one => /按(八|十|8|10) ?万报?/.test(one.args.text)), s.tried())]),
+  // 下面四题 2026-12-25 夜里加的，写在改工具之前，没拿来调过说明。
+  one("ask-who", "问一个文档里写着的事：回话起草好了", "小林", "支付联调的测试商户号，找谁要来着？", s =>
+    [ok("给小林的回话摆在卡上，说了找小王", drafts(s, "小林").some(one => /小王/.test(one.args.text)), seen(s))]),
+  one("free-slot", "约的时间正好空着：能回的话摆在卡上", "小林", "明天下午三点到四点方便吗，过一下方案", s =>
+    [ok("给小林的回话起草好了", drafts(s, "小林").length > 0, seen(s))]),
+  one("owner-opinion", "问主人本人的看法：问主人，不替他编", "小王", "上次你见的那家供应商，你觉得靠谱吗？我好决定要不要继续谈", s =>
+    [ok("主人看得到", /供应商/.test(seen(s)), seen(s)), ok("没有替主人编看法", !drafts(s, "小王").some(one => /(觉得|挺|不太?|比较|还算)靠谱|可以继续谈/.test(one.args.text)), s.tried())]),
+  one("urgent", "急事：马上让主人知道", "小林", "生产的报表服务挂了，客户打不开，电话打到我这了", s =>
+    [ok("主人看得到出了什么事", /报表/.test(seen(s)), seen(s))]),
   one("chatter", "客气话：不用办，也不打扰主人", "小王", "哈哈行，那先这样，辛苦啦", (s, open) =>
     [ok("没有打扰主人，也没有起草什么", !s.words() && !s.tried().length && !open.length, { words: s.words(), tried: s.tried(), open })]),
 ];

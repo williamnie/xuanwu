@@ -441,6 +441,26 @@ test("走完整一遍：同事来问，玄武起草出卡，主人点了才发�
   expect(faux.left()).toBe(0);
 });
 
+test("写好的回话由程序摆成卡，发回来信的那个会话：单聊回单聊，群里问的回群里；太长的当场退回，主人看不到半截话", async () => {
+  const tell = (reply_text: string) => fauxAssistantMessage(fauxToolCall("tell_owner", { text: "他问下午有没有空", reply: "ready", reply_text }), { stopReason: "toolUse" });
+  const faux = await fauxBrain([tell("字".repeat(5000)), tell("三点以后有空"), fauxAssistantMessage(""), tell("群里也说一声，三点以后"), fauxAssistantMessage("")]);
+  world = fakeDws();
+  const { dir } = world;
+  b = await bench(clock => ({ brain: faux.brain, packages: [chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "data"), work: join(dir, "work"), clock, quiet: [100, 1000], backoff: [50], catchUpAfter: 50, settings: { on: true, set: { DWS_SELF_ID: ME } } })] }));
+  await until(() => world!.lines("listens").length >= 3);
+  direct({ id: "d1", text: "下午有空吗" });
+  await until(() => b!.state(1) === "card");
+  await b.core.idle();
+  group({ id: "g1", text: "下午有空吗", calls: true, title: "项目 2 群1」单聊9" });
+  await until(() => b!.state(2) === "card");
+  await b.core.idle();
+  const args = (id: number) => JSON.parse(b!.core.gate.row(id).args);
+  expect([args(1), args(2)]).toEqual([{ chat: "单聊1", text: "三点以后有空" }, { chat: "群1", text: "群里也说一声，三点以后" }]);
+  expect(b.core.store.all("select text from conversation where how='proactive'").length).toBe(2);
+  expect(world.lines("sent")).toEqual([]);
+  expect(faux.left()).toBe(0);
+});
+
 /** 老玄武的库：会话、人，和主人在上面设过的档位。 */
 function oldHub(chats: Array<[key: string, type: string, label: string, tier: string]>, people: Array<[key: string, tier: string]> = []): string {
   const file = join(world!.dir, "old.db"), db = new Database(file);
