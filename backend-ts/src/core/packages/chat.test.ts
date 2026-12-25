@@ -472,6 +472,7 @@ test("已经接上过的，升级以后也把老玄武设过的补接过来，�
   const handover = oldHub([["cid-zhang", "direct", "张三", "context_only"]]);
   mkdirSync(join(world.dir, "data"));
   await plug({ handover });
+  await until(() => world!.lines("listens").length >= 3); // 等它真接上再关，不然后面数不准
   const data = new Database(join(world.dir, "data/dingtalk.db"));
   data.run("delete from tiers"); data.run("delete from meta where key='tiers'"); // 像是用没有这一步的那一版接上的
   data.close();
