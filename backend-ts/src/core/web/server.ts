@@ -257,7 +257,19 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       core.journal.add("did", { text: `主人${on ? "接上了" : "断开了"}钉钉` });
       core.changed();
     },
-    skill: body => { if (!core.skills.remove(text(body, "name", 64))) throw new Refused("没有这个技能"); core.changed(); },
+    /** 不带 act 是删，旧的有留底。 */
+    skill: async body => {
+      const name = text(body, "name", 64);
+      if (body.act === "on" || body.act === "off") core.skills.setOn(name, body.act === "on");
+      else if (body.act === "update") {
+        const { from } = core.skills.about(name), action = core.actions.get("install_skill");
+        if (!from || !action) throw new Refused("它不是从别处装来的，没有新的可拿");
+        const got = await action.run({ from, names: [name] }, "");
+        if (!got.ok) throw new Refused(got.text);
+      } else if (body.act !== undefined || !core.skills.remove(name)) throw new Refused("没有这个技能");
+      core.journal.add("did", { text: `主人在网页上${({ on: "启用", off: "停用", update: "更新" } as Record<string, string>)[String(body.act)] ?? "删掉"}了技能 ${name}` });
+      core.changed();
+    },
     /** MCP 服务：填密钥、改级别、停用、重连、删掉。装不用来这里，跟它说就行。 */
     mcp: async body => {
       if (!mcp) throw new Refused("试用时没有 MCP");
@@ -331,6 +343,10 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       if (request.method === "GET" && url.pathname === "/oauth/mcp" && mcp) {
         const words = await mcp.callback(url).catch((error: unknown) => `没成：${error instanceof Error ? error.message : String(error)}`);
         return new Response(words, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+      }
+      // 技能里的一个文件，点开看。
+      if (request.method === "GET" && url.pathname === "/api/skill") {
+        try { return new Response(core.skills.read(url.searchParams.get("name") ?? "", url.searchParams.get("file") ?? ""), { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "no-store" } }); } catch (error) { return new Response(error instanceof Refused ? error.message : "读不出来", { status: 404 }); }
       }
       // 输入框里 @ 得到的：这台电脑上装了的代码 AI。
       if (request.method === "GET" && url.pathname === "/api/agents") return Response.json(agents());

@@ -9,7 +9,7 @@ import type { State } from "./state.ts";
 let state: State | undefined;
 let linked = false;
 let sending = false;
-let tab: "todo" | "letters" | "memory" | "skills" | "files" | "devices" | "grant" | "journal" | "world" = "todo";
+let tab: "todo" | "letters" | "memory" | "skills" | "mcp" | "files" | "devices" | "grant" | "journal" | "world" = "todo";
 /** 正在改的那一条。改的时候这一栏不重画，免得把写到一半的字冲掉。 */
 let editing = "";
 /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
@@ -190,7 +190,7 @@ function render(): void {
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
   if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
   if (paint(desk, "desk", [s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["skills", "技能"], ["files", "文件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "files" || s.files) && (id !== "letters" || s.letters)).map(([id, text]) => {
+  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["skills", "技能"], ["mcp", "MCP"], ["files", "文件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "files" || s.files) && (id !== "letters" || s.letters) && (id !== "mcp" || s.mcp)).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => { tab = id; editing = ""; render(); };
     return one;
@@ -200,6 +200,7 @@ function render(): void {
   else if (tab === "letters" && s.letters) paint(side, "side", editing ? [tab, editing] : [tab, s.letters], () => lettersTab(s.letters!));
   else if (tab === "memory") paint(side, "side", editing ? [tab, editing] : [tab, s.memory, s.habits], () => memoryTab(s));
   else if (tab === "skills") paint(side, "side", [tab, s.skills], () => skillsTab(s.skills));
+  else if (tab === "mcp" && s.mcp) paint(side, "side", editing ? [tab, editing] : [tab, s.mcp], () => mcpTab(s.mcp!));
   else if (tab === "files" && s.files) paint(side, "side", editing ? [tab, editing] : [tab, s.files], () => filesTab(s.files!));
   else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices, s.chats], () => devicesTab(s));
   else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
@@ -258,8 +259,10 @@ function didList(did: string[]): HTMLElement {
 }
 
 function card(ref: string, tone: string, kind: string, title: string, details: Kid[], actions: HTMLElement[]): HTMLElement {
+  // 第一行是大白话，后面跟着的是原文和命令。
+  const [first, ...rest] = title.split("\n");
   return tag("article", "ds-request-card", { "data-tone": tone, "data-ref": ref },
-    tag("span", "dot"), tag("div", "", {}, tag("div", "kind", {}, `${kind} · ${ref}`), tag("div", "title", {}, title), ...details), tag("div", "actions", {}, ...actions));
+    tag("span", "dot"), tag("div", "", {}, tag("div", "kind", {}, `${kind} · ${ref}`), tag("div", "title", {}, first), rest.length ? code(rest.join("\n")) : null, ...details), tag("div", "actions", {}, ...actions));
 }
 const detail = (text: string) => text ? tag("div", "detail", {}, text) : null;
 
@@ -321,9 +324,50 @@ function memoryTab(s: State): Kid[] {
   ];
 }
 
-const skillsTab = (skills: State["skills"]): Kid[] => [section(`会的技能 ${skills.length}`, skills.map(skill => row(skill.name, [note(skill.when),
-  tag("details", "lab-did", {}, tag("summary", "", {}, "看步骤"), tag("div", "lab-habits", {}, prose(skill.steps)))],
-  [button("删", () => post("skill", { name: skill.name }), { icon: "x", small: true })])), "还没有。教它一遍做法，它就会存下来，以后一句话就照着做")];
+const code = (text: string) => tag("pre", "lab-code lab-code--lines", {}, text);
+/** 点开才去拿的一个文件。 */
+function fileOf(skill: string, file: string): HTMLElement {
+  const box = tag("details", "lab-did", {}, tag("summary", "", {}, file));
+  box.ontoggle = async () => {
+    if (!box.open || box.children.length > 1) return;
+    const answer = await fetch(`/api/skill?name=${encodeURIComponent(skill)}&file=${encodeURIComponent(file)}`).then(got => got.text(), () => "连不上玄武");
+    if (box.children.length < 2) box.append(code(answer));
+  };
+  return box;
+}
+const skillsTab = (skills: State["skills"]): Kid[] => [section(`会的技能 ${skills.filter(skill => !skill.off).length}`, skills.map(skill => {
+  const act = (title: string, name: string, icon: string, hint: string) => button(title, () => post("skill", { name: skill.name, act: name }), { icon, small: true, title: hint });
+  return row(skill.name, [note(skill.when), note(skill.from ? `从 ${skill.from} 装的${skill.commit ? `，版本 ${skill.commit}` : ""}${skill.at ? `，${dayText(skill.at)}` : ""}` : "你教的"),
+    tag("details", "lab-did", {}, tag("summary", "", {}, "看步骤"), tag("div", "lab-habits", {}, prose(skill.steps))),
+    tag("details", "lab-did", {}, tag("summary", "", {}, `看文件 ${skill.files.length}`), tag("div", "lab-files", {}, ...skill.files.map(file => fileOf(skill.name, file)))),
+    tag("div", "lab-actions", {}, skill.off ? act("启用", "on", "play", "它又看得到这个技能") : act("停用", "off", "pause", "留着，但它看不到"), skill.from ? act("更新", "update", "fast-forward", "照原来的地址再拿一次，旧的留底") : null,
+      button("删", () => post("skill", { name: skill.name }), { icon: "x", small: true }))], [], skill.off);
+}), "还没有。把技能的 GitHub 地址发给它，它就自己装好；或者教它一遍做法，它会存下来")];
+
+const LEVEL: Record<string, string> = { "": "没定级", look: "只看", change: "会改东西", send: "会发出去", irreversible: "撤不回" };
+function mcpTab(servers: NonNullable<State["mcp"]>): Kid[] {
+  const word: Record<string, string> = { ok: "连着", off: "停用了", needs_key: "差密钥", needs_login: "要登录", error: "没连上", connecting: "正在连" };
+  const tone: Record<string, string> = { ok: "ok", error: "error", connecting: "running" };
+  return servers.length ? servers.map(one => {
+    const act = (body: object) => post("mcp", { name: one.name, ...body });
+    const fields = one.needs.map(key => { const box = tag("input", "ds-input", { type: "password", autocomplete: "off", "aria-label": key }); box.onfocus = () => { editing = `mcp:${one.name}`; }; return { key, box }; });
+    const level = (tool: typeof one.tools[number]) => {
+      const pick = tag("select", "", { "aria-label": `${tool.name} 算哪一级` }, ...Object.entries(LEVEL).filter(([key]) => key || !tool.level).map(([key, text]) => tag("option", "", { value: key, ...((tool.level ?? "") === key ? { selected: "" } : {}) }, text)));
+      pick.onchange = () => void act({ act: "level", tool: tool.name, level: pick.value });
+      return tag("span", "ds-chip-select", {}, LEVEL[tool.level ?? ""], pick);
+    };
+    return tag("section", "lab-section", {},
+      tag("div", "lab-row", {}, tag("div", "lab-row-main", {}, tag("div", "lab-row-title", {}, one.name), one.about ? note(one.about) : null, note(one.how)), tag("span", "ds-status-pill", { "data-tone": tone[one.state] ?? "idle" }, word[one.state])),
+      one.state === "error" ? tag("p", "lab-problem", {}, one.problem) : null,
+      ...(fields.length ? [tag("div", "lab-field", {}, ...fields.flatMap(({ key, box }) => [tag("span", "ds-mono-label", {}, key), box]), note("存在这台电脑上，不给模型看。"),
+        tag("div", "lab-actions", {}, button("填好了", async () => { if (await act({ act: "keys", keys: Object.fromEntries(fields.map(({ key, box }) => [key, box.value])) })) { editing = ""; render(); } }, { icon: "check", small: true })))] : []),
+      one.login ? tag("div", "lab-field", {}, note("要你登录授权。在玄武这台电脑的浏览器里打开。"), tag("a", "ds-btn ds-btn--sm lab-link", { href: one.login, target: "_blank", rel: "noopener noreferrer" }, "登录")) : null,
+      one.tools.length ? tag("details", "lab-did", {}, tag("summary", "", {}, `${one.tools.length} 个工具${one.tools.some(tool => !tool.level) ? `，${one.tools.filter(tool => !tool.level).length} 个没定级` : ""}`),
+        tag("div", "lab-habits", {}, ...one.tools.map(tool => row(tool.name, [note(tool.description.length > 200 ? `${tool.description.slice(0, 200)}……` : tool.description)], [level(tool)])))) : null,
+      tag("div", "lab-actions", {}, one.state === "off" ? button("启用", () => act({ act: "on" }), { icon: "play", small: true }) : button("停用", () => act({ act: "off" }), { icon: "pause", small: true }),
+        one.state === "off" ? null : button("重连", () => act({ act: "again" }), { icon: "fast-forward", small: true, title: "断开再连，重新看有哪些工具" }), button("删", () => act({ act: "remove" }), { icon: "x", small: true, title: "配置和密钥一起删" })));
+  }) : [section("接着的 MCP 服务", [], "还没有。把 MCP 的网址、GitHub 地址或者一段配置发给它，它自己接上；要密钥的话，会在这里出一个空格等你填")];
+}
 
 const ROUTE: Record<string, string> = { sorting: "在分", wake: "叫醒了它", report: "等着进汇报", reported: "汇报过了", keep: "只存着" };
 function lettersTab(letters: NonNullable<State["letters"]>): Kid[] {

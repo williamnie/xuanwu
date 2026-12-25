@@ -41,10 +41,12 @@ function cardOf(core: Core, row: Pending, time: (at: number) => string): AppCard
   // 主人自己刚说的不用再念给他听，别人提的才写明是谁、原话是什么。
   const from = JSON.parse(row.cause) as { from?: string; name?: string; words?: string };
   const cause = from.from === "owner" ? {} : from;
-  const body = [cause.words ? `${cause.name}：${clip(cause.words, 300)}` : "", row.note].filter(Boolean).join("\n");
+  // 第一行是大白话，后面跟着原文和命令。
+  const [first, ...rest] = standing ? [core.gate.describeGrant(row)] : core.gate.preview(row).split("\n");
+  const body = [rest.join("\n"), cause.words ? `${cause.name}：${clip(cause.words, 300)}` : "", row.note].filter(Boolean).join("\n");
   return {
     schema: "app.card.v1", id, kind: "decide", tone: "wait", label: counting ? row.held ? "按住了" : "马上要做" : standing ? "长期授权" : "等你点", intent: counting ? "countdown" : "confirm",
-    subject_ref: { type: "action_proposal", id }, headline: standing ? core.gate.describeGrant(row) : core.gate.preview(row),
+    subject_ref: { type: "action_proposal", id }, headline: first,
     ...(cause.name ? { source: `${cause.name}提的` } : {}), ...(body ? { body } : {}),
     risk: standing || riskOf(core, row) ? "high" : "low",
     ...(counting ? { secondary: [{ label: "取消", decision: "reject" }] } : { primary: { label: "同意", decision: "approve" }, secondary: [{ label: "不做", decision: "reject" }] }),

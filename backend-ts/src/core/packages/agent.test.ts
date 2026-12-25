@@ -79,11 +79,11 @@ test("做到撤不回的那步出卡，停下等着；主人点了从那里接�
 });
 
 test("叫停：正在跑的命令一起停，它出的卡一起收掉，不再来信", async () => {
-  await open([send("甲"), say("派了"), send("乙")], [run("sleep 65431"), run("echo 付 > paid", "irreversible", "付款")]);
+  await open([send("甲"), say("派了"), send("乙")], [run("sleep 53174"), run("echo 付 > paid", "irreversible", "付款")]);
   core!.ownerSays("办甲", "网页");
-  await until(() => alive("sleep 65431"));
+  await until(() => alive("sleep 53174"));
   expect(await core!.stop(["J1"], "主人叫停")).toContain("J1 停了");
-  expect(alive("sleep 65431")).toBe(false);
+  expect(alive("sleep 53174")).toBe(false);
   core!.ownerSays("办乙", "网页");
   await until(() => core!.gate.open().some(row => row.state === "card"));
   await core!.stop(["J2"], "主人叫停");

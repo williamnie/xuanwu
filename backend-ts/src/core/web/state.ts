@@ -24,7 +24,7 @@ export interface State {
   alarms: Array<{ ref: string; at: number; text: string; repeat: string | null; paused: boolean }>;
   /** 新的在前。 */
   memory: Array<{ ref: string; kind: "owner" | "fact"; text: string; source: string; at: number }>;
-  skills: Array<{ name: string; when: string; steps: string; dir: string; files: string[]; from: string; commit: string; at: number | null }>;
+  skills: Array<{ name: string; when: string; steps: string; dir: string; files: string[]; from: string; commit: string; at: number | null; off: boolean }>;
   /** 接着的 MCP 服务。密钥只写名字，不带值。试用时没有。 */
   mcp?: McpView[];
   habits: string;
@@ -67,7 +67,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "m
     grants: gate.grants().map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row), state: row.state, seen: !!row.shown_at })),
     alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat, paused: row.state === "paused" })),
     memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source, at: row.at })),
-    skills: core.skills.list().map(({ name, when }) => { const { dir, files, from = "", commit = "", at = null } = core.skills.about(name); return { name, when, steps: core.skills.steps(name), dir, files: files.slice(0, 300), from, commit: commit.slice(0, 8), at }; }),
+    skills: core.skills.list(true).map(({ name, when }) => { const { dir, files, from = "", commit = "", at = null, off = false } = core.skills.about(name); return { name, when, steps: core.skills.steps(name), dir, files: files.slice(0, 300), from, commit: commit.slice(0, 8), at, off }; }),
     habits: core.habits().trim(),
     letters: core.sorting.on ? { care: core.memory.care(), list: store.all("select * from inbox where route is not null or state='sorting' order by id desc limit 100")
       .map(row => ({ id: row.id, at: row.said_at, name: row.name, from: row.channel, text: row.body.length > 300 ? `${row.body.slice(0, 300)}…` : row.body, to: row.route ?? "sorting", why: row.why ?? "" })) } : undefined,
@@ -91,7 +91,7 @@ function journalLine(core: Core, row: Row): Pick<State["journal"][number], "text
     case "unclear": return { text: `结果不清楚：${what()}，${row.text}`, tone: "error" };
     case "stop": return { text: `停止：${row.text}`, tone: "" };
     case "web": { const { url, query } = JSON.parse(row.text) as { url?: string; query?: string }; return { text: `${row.status === "search" ? "搜" : row.status === "denied" ? "拦下，没登记的地址" : "连网"}：${url ?? query}`, tone: row.status === "denied" ? "error" : "faint" }; }
-    case "command": { const { code, why, what } = JSON.parse(row.text) as { code: number | null; why?: string; what?: string }; return { text: `命令${what ? `（${what}）` : ""}${why ? `：${why}` : code === 0 ? "跑完了" : `没成，退出码 ${code}`}`, tone: "faint" }; }
+    case "command": { const { code, why, what, job } = JSON.parse(row.text) as { code: number | null; why?: string; what?: string; job?: string }; return { text: `${job ? `${job} 的` : ""}命令${what ? `（${what}）` : ""}${why ? `：${why}` : code === 0 ? "跑完了" : `没成，退出码 ${code}`}`, tone: "faint" }; }
     case "sort": return row.status === "error" ? { text: `分拣没分成：${row.text}`, tone: "error" } : { text: `分拣：${row.text}，${({ wake: "叫醒", report: "进汇报", keep: "只存着" } as Record<string, string>)[row.status]}`, tone: "faint" };
     case "usage": return { text: `用了 ${Math.round(row.amount)} token`, tone: "faint" };
     default: return { text: row.text, tone: "" };

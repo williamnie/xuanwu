@@ -380,3 +380,42 @@ test("来信：分去了哪、为什么都看得到；点一下改成叫醒；�
   await post("care", { text: "" });
   expect((await until(state => !state.letters!.care)).letters!.care).toBe("");
 });
+
+test("技能页：从哪来、每个文件都点得开；停用了它就看不到，更新照原来的地址再拿", async () => {
+  const web = await open([], undefined, true);
+  const from = join(web.dir, "别处/pdf");
+  mkdirSync(join(from, "scripts"), { recursive: true });
+  writeFileSync(join(from, "SKILL.md"), "---\nname: pdf\ndescription: 处理 PDF 时用\n---\n第一版"); writeFileSync(join(from, "scripts/a.py"), "print('<b>1</b>')");
+  await lab!.core.actions.get("install_skill")!.run({ from }, "");
+  expect((await web.state()).skills).toMatchObject([{ name: "pdf", from, files: ["SKILL.md", "scripts/a.py"], off: false }]);
+  const file = await fetch(`${web.url}/api/skill?name=pdf&file=${encodeURIComponent("scripts/a.py")}`);
+  expect([file.headers.get("content-type"), await file.text()]).toEqual(["text/plain; charset=utf-8", "print('<b>1</b>')"]);
+  expect((await fetch(`${web.url}/api/skill?name=pdf&file=../../xuanwu.db`)).status).toBe(404);
+  await web.post("skill", { name: "pdf", act: "off" });
+  expect(lab!.core.skills.list()).toEqual([]);
+  expect((await web.state()).skills[0].off).toBe(true);
+  await web.post("skill", { name: "pdf", act: "on" });
+  writeFileSync(join(from, "SKILL.md"), "---\nname: pdf\ndescription: 处理 PDF 时用\n---\n第二版");
+  expect((await web.post("skill", { name: "pdf", act: "update" })).status).toBe(200);
+  expect((await web.state()).skills[0].steps).toBe("第二版");
+});
+
+test("MCP 页：差的密钥在这里填，级别改得了，停用、删都行；密钥不回到网页上；乱来的授权回调不认", async () => {
+  const web = await open([], undefined, true);
+  const add = lab!.core.actions.get("mcp_add")!;
+  await add.run({ name: "notes", command: "bun", args: [join(import.meta.dir, "../../testing/stdioMcpServer.ts")], env: { NOTE_KEY: "${NOTE_KEY}" } }, "");
+  expect((await web.state()).mcp).toMatchObject([{ name: "notes", state: "needs_key", needs: ["NOTE_KEY"] }]);
+  expect((await web.post("mcp", { name: "notes", act: "keys", keys: { NOTE_KEY: "" } })).status).toBe(409);
+  expect((await web.post("mcp", { name: "notes", act: "keys", keys: { NOTE_KEY: "sk-秘密" } })).status).toBe(200);
+  await web.post("mcp", { name: "notes", act: "level", tool: "read_note", level: "look" });
+  const now = await web.state();
+  expect(now.mcp![0]).toMatchObject({ state: "ok" });
+  expect(now.mcp![0].tools.find(tool => tool.name === "read_note")!.level).toBe("look");
+  expect(JSON.stringify(now)).not.toContain("sk-秘密");
+  await web.post("mcp", { name: "notes", act: "off" });
+  expect((await web.state()).mcp![0].state).toBe("off");
+  expect((await web.post("mcp", { name: "notes", act: "level", tool: "没有", level: "look" })).status).toBe(409);
+  await web.post("mcp", { name: "notes", act: "remove" });
+  expect((await web.state()).mcp).toEqual([]);
+  expect(await (await fetch(`${web.url}/oauth/mcp?code=x&state=假的`)).text()).toContain("没成");
+});

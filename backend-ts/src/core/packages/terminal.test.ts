@@ -96,10 +96,10 @@ test("跑久了不杀，转成后台的活，做完来信；叫停连躲到后�
   await until(() => letters().length === 1);
   expect(letters()[0]).toMatch(/装依赖[\s\S]*装好了/);
   turn = await b!.turn("owner", "再来");
-  await act(turn, change("(setsid nohup sleep 87651 >/dev/null 2>&1 &); sleep 87651", "等很久"));
-  expect(alive("sleep 87651")).toBeGreaterThan(1);
+  await act(turn, change("(setsid nohup sleep 53171 >/dev/null 2>&1 &); sleep 53171", "等很久"));
+  expect(alive("sleep 53171")).toBeGreaterThan(1);
   expect(await b!.core.stop(["J2"], "主人叫停")).toContain("J2 停了");
-  expect(alive("sleep 87651")).toBe(0);
+  expect(alive("sleep 53171")).toBe(0);
 });
 
 test("只看的命令跑久了也一样转后台", async () => {
@@ -114,19 +114,19 @@ test("命令留下的后台服务占着输出，不会把它卡住，也不会�
   await setup();
   const turn = await b!.turn("owner", "起个服务");
   const began = Date.now();
-  expect(await act(turn, change("sleep 87652 & echo 起来了"))).toContain("起来了");
+  expect(await act(turn, change("sleep 53172 & echo 起来了"))).toContain("起来了");
   expect(Date.now() - began).toBeLessThan(3000);
-  expect(alive("sleep 87652")).toBe(1);
-  Bun.spawnSync(["pkill", "-f", "sleep 87652"]);
+  expect(alive("sleep 53172")).toBe(1);
+  Bun.spawnSync(["pkill", "-f", "sleep 53172"]);
 });
 
 test("正在改的命令，主人按全停马上停，照实说可能做了一半", async () => {
-  const faux = await fauxBrain([say([call("run_command", change("echo 一半; sleep 87653"))], { stopReason: "toolUse" }), say("好")]);
+  const faux = await fauxBrain([say([call("run_command", change("echo 一半; sleep 53173"))], { stopReason: "toolUse" }), say("好")]);
   core = new Core({ dir: mkdtempSync(join(tmpdir(), "xuanwu-term-core-")), clock: new RealClock(), brain: faux.brain, packages: [await shell()], entrance: { show: () => true, presence: () => "" } });
   core.ownerSays("做吧", "网页");
-  await until(() => alive("sleep 87653") > 0);
+  await until(() => alive("sleep 53173") > 0);
   expect(await core.pressStop("all")).toMatch(/A1.*一半/);
-  await until(() => alive("sleep 87653") === 0, 4);
+  await until(() => alive("sleep 53173") === 0, 4);
   await until(() => core!.gate.row(1).state === "failed", 2);
 });
 

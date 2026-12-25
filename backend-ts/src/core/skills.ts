@@ -4,7 +4,7 @@ import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { Refused } from "./turn.ts";
 
 export interface Skill { name: string; when: string }
-export interface SkillAbout extends Skill { dir: string; /** SKILL.md 全文，连开头那段设置。 */ text: string; files: string[]; from?: string; commit?: string; at?: number }
+export interface SkillAbout extends Skill { dir: string; /** SKILL.md 全文，连开头那段设置。 */ text: string; files: string[]; from?: string; commit?: string; at?: number; /** 停用了，它看不到。 */ off?: boolean }
 
 /** 装它时跑出来的东西，不算技能自己的文件：不列、不带去别的电脑。 */
 export const BUILT = [".git", "node_modules", ".venv", "venv", "__pycache__", ".DS_Store"];
@@ -34,20 +34,21 @@ export function readSkill(file: string): { name?: string; when: string; steps: s
 export class Skills {
   constructor(readonly dir: string) {}
 
-  list(): Skill[] {
+  /** 会的技能。all 连停用的也算。 */
+  list(all = false): Skill[] {
     if (!existsSync(this.dir)) return [];
     return readdirSync(this.dir, { withFileTypes: true }).filter(entry => entry.isDirectory() && NAME.test(entry.name)).map(entry => entry.name).sort().flatMap(name => {
       const when = readSkill(this.file(name))?.when;
-      return when ? [{ name, when }] : [];
+      return when && (all || !this.origin(name).off) ? [{ name, when }] : [];
     });
   }
   steps(name: string): string { return this.known(name).steps; }
   about(name: string): SkillAbout {
     const { when, text } = this.known(name), dir = join(this.dir, name);
-    let origin: { from?: string; commit?: string; at?: number } = {};
-    try { origin = JSON.parse(readFileSync(join(dir, ORIGIN), "utf8")) as typeof origin; } catch { /* 主人教的，没有来处 */ }
-    return { name, when, dir, text, files: filesIn(dir), ...origin };
+    return { name, when, dir, text, files: filesIn(dir), ...this.origin(name) };
   }
+  setOn(name: string, on: boolean): void { this.known(name); writeFileSync(join(this.dir, name, ORIGIN), JSON.stringify({ ...this.origin(name), off: on ? undefined : true })); }
+  private origin(name: string): Pick<SkillAbout, "from" | "commit" | "at" | "off"> { try { return JSON.parse(readFileSync(join(this.dir, name, ORIGIN), "utf8")) as SkillAbout; } catch { return {}; } } // 主人教的，没有来处
   /** 给它看的一整份：说明全文、放在哪、有哪些文件。 */
   show(name: string): string {
     const { dir, text, files, from } = this.about(name);

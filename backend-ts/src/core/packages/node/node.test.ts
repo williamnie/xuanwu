@@ -134,9 +134,9 @@ test("跑命令：写了哪台就在哪台跑，用那台的环境；跑久了�
   expect(existsSync(at("far/来过"))).toBe(true);
   expect(await run("echo 开始; sleep 1; echo 弄完了", "linux")).toContain("J1");
   await until(() => letters().some(mail => mail.body.includes("弄完了")));
-  const alive = () => Bun.spawnSync(["pgrep", "-f", "sleep 76543"]).stdout.toString().trim();
+  const alive = () => Bun.spawnSync(["pgrep", "-f", "sleep 53175"]).stdout.toString().trim();
   turn = await b!.turn("owner", "再跑一个");
-  expect(await run("sleep 76543", "linux")).toContain("J2");
+  expect(await run("sleep 53175", "linux")).toContain("J2");
   expect(alive()).not.toBe("");
   expect(await b!.core.stop(["J2"], "主人叫停")).toContain("停了");
   expect(alive()).toBe("");
