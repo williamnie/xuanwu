@@ -8,14 +8,14 @@ import { Core } from "../core.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import { canIsolate, shellPackage } from "./shell.ts";
 
-/** 第 2 步考题：命令只在隔离环境里跑。没有密钥、不能联网、只能写自己的目录，叫停就全部退出；关不住的机器不开放。 */
+/** 隔离环境的考题：没有密钥、不能联网、只能写自己的目录，叫停就全部退出。真终端放开以后，它是想试跑来路不明的脚本时的一个选项。 */
 const root = mkdtempSync(join(tmpdir(), "xuanwu-shell-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const isolated = await canIsolate();
 const boxed = test.skipIf(!isolated);
 const work = join(root, "work");
 const run = async (command: string, signal?: AbortSignal, limits?: { seconds?: number; memoryMb?: number }) =>
-  (await (await shellPackage({ work, limits })).actions[0].run({ command }, "", signal)).text ?? "";
+  (await (await shellPackage({ work, limits })).actions[0].run({ command, isolated: true }, "", signal)).text ?? "";
 /** 真机器上还有没有这个命令在跑。 */
 const alive = (mark: string) => Bun.spawnSync(["pgrep", "-f", mark]).stdout.toString().trim().split("\n").filter(Boolean).length;
 
@@ -95,12 +95,13 @@ boxed("里面看到的路径就是主人电脑上的路径，报给主人的地�
   expect(readFileSync(path, "utf8")).toBe("给你\n");
 });
 
-test("关不住的机器就没有这个工具", async () => {
-  expect((await shellPackage({ work, isolate: async () => false })).actions).toEqual([]);
+test("关不住的机器，要隔离就照实说没有，不悄悄改成直接跑", async () => {
+  const pack = await shellPackage({ work, isolate: () => Promise.resolve(false) });
+  expect(await pack.actions[0].run({ command: "echo 跑了", isolated: true }, "")).toMatchObject({ ok: false, text: expect.stringContaining("没有隔离环境") });
 });
 
 boxed("接到主 agent 上：流水里看得到跑了什么，按全停马上退出", async () => {
-  const { brain } = await fauxBrain([say([call("run_command", { command: "echo 算好了; sleep 98764" })], { stopReason: "toolUse" }), say("好")]);
+  const { brain } = await fauxBrain([say([call("run_command", { command: "echo 算好了; sleep 98764", level: "look", what: "echo 算好了", isolated: true })], { stopReason: "toolUse" }), say("好")]);
   const core = new Core({ dir: join(root, "core"), clock: new RealClock(), brain, packages: [await shellPackage({ work })], entrance: { show: () => false, presence: () => "" } });
   try {
     core.ownerSays("算一下", "网页");
@@ -116,7 +117,7 @@ boxed("接到主 agent 上：流水里看得到跑了什么，按全停马上退
 boxed("跑过的命令整条记下来，不截短，也记跑成没有", async () => {
   const log: any[] = [];
   const command = `echo ${"长".repeat(500)}; exit 3`;
-  await (await shellPackage({ work })).actions[0].run({ command }, "", undefined, (kind, status, detail) => { log.push([kind, status, detail]); });
+  await (await shellPackage({ work })).actions[0].run({ command, isolated: true }, "", undefined, (kind, status, detail) => { log.push([kind, status, detail]); });
   expect(log[0]).toEqual(["command", "start", { command }]);
   expect(log[1]).toMatchObject(["command", "end", { code: 3 }]);
 });
