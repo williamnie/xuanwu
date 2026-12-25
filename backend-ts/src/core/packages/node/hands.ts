@@ -2,6 +2,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { basename, extname, join } from "node:path";
 import type { Used } from "../../model.ts";
 import type { Log, Package } from "../../package.ts";
+import { Skills } from "../../skills.ts";
 import { type Coder, codePackage } from "../code.ts";
 import { FileDoor, type FileRules, filesPackage, holdsKey } from "../files.ts";
 import { sessionsPackage } from "../sessions.ts";
@@ -21,13 +22,13 @@ const MOST = 200_000_000;
 
 /** 在一台电脑上动手的全部本事：文件、命令、派活、看主人的会话。玄武自己这台和别的电脑用的是同一份。 */
 export async function openHands(o: HandsOptions) {
-  const work = join(o.dir, "work"), { home, rules } = o;
+  const work = join(o.dir, "work"), skills = new Skills(join(o.dir, "skills")), { home, rules } = o;
   mkdirSync(work, { recursive: true });
   const shell = await (o.isolate ?? (() => canIsolate(work)))();
   const door = new FileDoor({ home, work, backup: join(o.dir, "backup"), rules });
   const sessions = sessionsPackage({ home, rules, now: o.now });
   const packages: Package[] = [
-    await shellPackage({ work, skills: join(o.dir, "skills"), isolate: () => Promise.resolve(shell), veil: o.veil, ...o.shell }),
+    await shellPackage({ work, skills, isolate: () => Promise.resolve(shell), veil: o.veil, ...o.shell }),
     filesPackage({ home, work, backup: join(o.dir, "backup"), rules }),
     codePackage({ dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, always: true }),
     sessions,
@@ -42,7 +43,7 @@ export async function openHands(o: HandsOptions) {
     },
     about: (): About => ({ os: process.platform, home, work, shell, coders: o.coders().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })), sessions: sessions.now!().rows }),
 
-    skills: join(o.dir, "skills"),
+    skills,
     /** 从这台拿走一份文件，一段一段的。过的是同一个门。 */
     take(path: string, offset: number, log: Log): { name: string; size: number; data: string } {
       const file = door.enter(path, "take", offset ? () => undefined : log), { size } = statSync(file);

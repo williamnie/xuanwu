@@ -1,12 +1,11 @@
 import { Database } from "bun:sqlite";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { NodeAgent, type NodeCommandHandler } from "../../../nodes/agent.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
 import type { Log } from "../../package.ts";
-import { BUILT } from "../../skills.ts";
 import type { Coder } from "../code.ts";
 import type { FileRules } from "../files.ts";
 import { type HandsOptions, openHands } from "./hands.ts";
@@ -106,17 +105,19 @@ export async function startNode(o: NodeOptions) {
     async "core.skill"(params) {
       const { name, stamp, call = "", offset = 0, data, last } = params as { name: string; stamp: string; call?: string; offset?: number; data?: string; last?: boolean };
       if (!/^[\p{L}\p{N}_-]{1,64}$/u.test(name) || !/^\w+$/.test(stamp)) throw new Error("技能的名字不对");
-      const at = join(hands.skills, name), seal = join(hands.skills, `.${name}.stamp`);
-      if (!data) return existsSync(at) && existsSync(seal) && readFileSync(seal, "utf8") === stamp;
+      const seal = join(`${hands.skills.dir}-kept`, `.${name}.stamp`);
+      if (!data) return hands.skills.original(name) !== undefined && existsSync(seal) && readFileSync(seal, "utf8") === stamp;
       if (!/^[\w-]{8,64}$/.test(call)) throw new Error("编号不对");
       const half = join(dir, `.${call}.tgz`), part = Buffer.from(data, "base64");
       if (offset) { if (statSync(half).size !== offset) throw new Error("中间少了一段"); appendFileSync(half, part); } else writeFileSync(half, part);
       if (!last) return true;
-      mkdirSync(at, { recursive: true });
-      for (const old of readdirSync(at)) if (!BUILT.includes(old)) rmSync(join(at, old), { recursive: true, force: true });
+      const at = join(dir, `.${call}.skill`);
+      mkdirSync(at);
       const child = Bun.spawn(["tar", "-xzf", half, "-C", at], { stdout: "ignore", stderr: "pipe" }), code = await child.exited;
       rmSync(half, { force: true });
+      if (code) rmSync(at, { recursive: true, force: true });
       if (code) throw new Error(`技能没解开：${(await new Response(child.stderr).text()).slice(0, 200)}`);
+      hands.skills.carry(at, name);
       writeFileSync(seal, stamp);
       return true;
     },

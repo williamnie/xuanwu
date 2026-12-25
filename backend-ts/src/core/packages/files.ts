@@ -71,7 +71,9 @@ export class FileDoor {
     const plain = this.full(asked);
     const real = realOf(plain);
     const why = this.why(plain) ?? this.why(real);
+    const skill = why && inside(plain, join(dirname(this.work), "skills"));
     log("file", why ? "denied" : how, { path: real, ...(real === plain ? {} : { asked: plain }), ...more, ...(why ? { how, why } : {}) });
+    if (skill) throw new Denied("这是技能自己的文件，不用主人放行：看用 use_skill 带上 file，改用 save_skill");
     if (why) throw new Denied(`程序不让碰 ${this.short(plain)}：${why}。要看得主人自己在“文件”里放行，别想别的办法绕`);
     return real;
   }

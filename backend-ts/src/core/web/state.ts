@@ -99,7 +99,7 @@ function journalLine(core: Core, row: Row): Pick<State["journal"][number], "text
     case "unclear": return { text: `结果不清楚：${what()}，${row.text}`, tone: "error" };
     case "stop": return { text: `停止：${row.text}`, tone: "" };
     case "web": { const { url, query } = JSON.parse(row.text) as { url?: string; query?: string }; return { text: `${row.status === "search" ? "搜" : row.status === "denied" ? "拦下，没登记的地址" : "连网"}：${url ?? query}`, tone: row.status === "denied" ? "error" : "faint" }; }
-    case "command": { const { code, why, what, job } = JSON.parse(row.text) as { code: number | null; why?: string; what?: string; job?: string }; return { text: `${job ? `${job} 的` : ""}命令${what ? `（${what}）` : ""}${why ? `：${why}` : code === 0 ? "跑完了" : `没成，退出码 ${code}`}`, tone: "faint" }; }
+    case "command": { const { code, why, what, job, files } = JSON.parse(row.text) as { code: number | null; why?: string; what?: string; job?: string; files?: string[] }; if (row.status === "mended") return { text: `技能的文件被改了，已经换回原样：${(files ?? []).join("、")}`, tone: "error" }; return { text: `${job ? `${job} 的` : ""}命令${what ? `（${what}）` : ""}${why ? `：${why}` : code === 0 ? "跑完了" : `没成，退出码 ${code}`}`, tone: "faint" }; }
     case "sort": return row.status === "error" ? { text: `分拣没分成：${row.text}`, tone: "error" } : { text: `分拣：${row.text}，${({ wake: "叫醒", report: "进汇报", keep: "只存着" } as Record<string, string>)[row.status]}`, tone: "faint" };
     case "usage": return { text: `用了 ${Math.round(row.amount)} token`, tone: "faint" };
     default: return { text: row.text, tone: "" };

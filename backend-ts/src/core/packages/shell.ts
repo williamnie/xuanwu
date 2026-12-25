@@ -4,12 +4,13 @@ import { join, resolve } from "node:path";
 import { Type } from "typebox";
 import type { Receipt } from "../journal.ts";
 import type { Level, Log, Package } from "../package.ts";
+import type { Skills } from "../skills.ts";
 import { startBox } from "./box.ts";
 import { type Env, loginEnv, openCommand, type Running } from "./open.ts";
 
 export interface ShellLimits { seconds?: number; memoryMb?: number }
 export interface ShellOptions {
-  /** 命令前面套的那层，藏玄武自己的凭据。 */ veil?: string[]; work: string; /** 技能都放在哪。 */ skills?: string; limits?: ShellLimits; env?(): Promise<Env>; isolate?(): Promise<boolean> }
+  /** 命令前面套的那层，藏玄武自己的凭据。 */ veil?: string[]; work: string; /** 能跑里面脚本的技能。 */ skills?: Skills; limits?: ShellLimits; env?(): Promise<Env>; isolate?(): Promise<boolean> }
 interface Args { command: string; level?: Level; what?: string; says?: string; skill?: string; cwd?: string; isolated?: boolean }
 /** 主 agent 要等它跑完，等这么久；还没完就转成后台的活。隔离环境里的到点就停。 */
 const SECONDS = 60;
@@ -79,11 +80,22 @@ export async function shellPackage(options: ShellOptions): Promise<Package> {
   /** 在哪个目录跑。 */
   function placeOf(args: Args): string | { problem: string } {
     if (args.skill) {
-      const dir = skills && /^[\p{L}\p{N}_-]{1,64}$/u.test(args.skill) ? join(skills, args.skill) : "";
-      if (!dir || !statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return { problem: `没有“${args.skill}”这个技能` };
+      if (!skills?.original(args.skill)) return { problem: `没有“${args.skill}”这个技能。自己写的目录不算，要用 save_skill 存` };
+      const dir = join(skills.dir, args.skill);
+      skills.mend(args.skill, true);
       return args.cwd ? resolve(dir, args.cwd) : dir;
     }
     return work;
+  }
+
+  /** 命令动过技能自己的文件就换回去，告诉它没算数。 */
+  function mended(log: Log | undefined): string {
+    try {
+      const back = skills?.mend() ?? [];
+      if (!back.length) return "";
+      log?.("command", "mended", { files: back });
+      return `\n\n【技能自己的文件被改了，已经换回原样，没有算数：${back.slice(0, 20).join("、")}${back.length > 20 ? ` 等 ${back.length} 个` : ""}。真要改，主人在跟你说话时用 save_skill】`;
+    } catch (error) { return `\n\n【技能的文件没对上，也没换回去：${error instanceof Error ? error.message : String(error)}】`; }
   }
 
   async function run(args: Args, _id: string, signal?: AbortSignal, log?: Log): Promise<Receipt> {
@@ -108,14 +120,14 @@ export async function shellPackage(options: ShellOptions): Promise<Package> {
     if (onAbort) signal?.removeEventListener("abort", onAbort);
     if (first === "stop") {
       const left = await running.stop();
-      return { ok: false, text: `${show(running.output())}\n\n【被叫停了，可能做了一半${left ? `；还剩 ${left} 个进程没退出` : ""}】` };
+      return { ok: false, text: `${show(running.output())}\n\n【被叫停了，可能做了一半${left ? `；还剩 ${left} 个进程没退出` : ""}】${mended(log)}` };
     }
     if (first === "late") {
       const key = crypto.randomUUID();
       live.set(key, running);
-      return { ok: true, text: `${show(running.output())}\n\n【${seconds} 秒了还没跑完，没有停它】`, going: { kind: "command", task: args.what || command.slice(0, 200), args: { attach: key } } };
+      return { ok: true, text: `${show(running.output())}\n\n【${seconds} 秒了还没跑完，没有停它】${mended(log)}`, going: { kind: "command", task: args.what || command.slice(0, 200), args: { attach: key } } };
     }
-    return { ok: first.code === 0, text: `${show(running.output())}\n\n【${ending(first.code)}】` };
+    return { ok: first.code === 0, text: `${show(running.output())}\n\n【${ending(first.code)}】${mended(log)}` };
   }
 
   return { id: "shell", actions: [{
@@ -144,7 +156,7 @@ export async function shellPackage(options: ShellOptions): Promise<Package> {
       live.delete(key);
       let stopped = false, last = "";
       const timer = setInterval(() => { const line = running.output().trimEnd().split("\n").at(-1)?.slice(0, 200) ?? ""; if (line && line !== last) job.progress(last = line); }, 3000);
-      void running.done.then(({ code }) => { clearInterval(timer); if (!stopped) job.finish(code === 0, `${show(running.output())}\n\n【${ending(code)}】`); });
+      void running.done.then(({ code }) => { clearInterval(timer); if (!stopped) job.finish(code === 0, `${show(running.output())}\n\n【${ending(code)}】${mended(undefined)}`); });
       return { stop: () => { stopped = true; clearInterval(timer); return running.stop(); } };
     },
   }] };

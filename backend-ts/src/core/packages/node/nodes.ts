@@ -222,8 +222,8 @@ export class Nodes {
   }
   /** 在那台跑技能的脚本之前，把技能的目录带过去。 */
   private async bring(node: Device, name: string): Promise<string | undefined> {
-    const dir = join(this.o.hands.skills, name);
-    if (!/^[\p{L}\p{N}_-]{1,64}$/u.test(name) || !existsSync(dir)) return `没有“${name}”这个技能`;
+    const dir = this.o.hands.skills.original(name);
+    if (!dir) return `没有“${name}”这个技能`;
     const files = filesIn(dir), hash = createHash("sha256");
     let size = 0;
     for (const file of files) { const at = join(dir, file), bytes = readFileSync(at); size += bytes.length; hash.update(`${file}\0${statSync(at).mode & 0o100}\0${bytes.length}\0`).update(bytes); }
