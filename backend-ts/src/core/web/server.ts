@@ -11,7 +11,7 @@ import type { Brain } from "../model.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { type FileRules, filesPackage } from "../packages/files.ts";
 import { codePackage } from "../packages/code.ts";
-import { type CoderSettings, coders } from "../packages/coders.ts";
+import { type CoderSettings, openCoders } from "../packages/coders.ts";
 import { sessionsPackage } from "../packages/sessions.ts";
 import { researchPackage } from "../packages/research.ts";
 import { shellPackage } from "../packages/shell.ts";
@@ -22,7 +22,7 @@ import page from "./index.html";
 import { labWorld } from "./seed.ts";
 import { type State, stateOf } from "./state.ts";
 
-export interface Lab { url: string; /** 手机和桌宠进来的门，没配过设备就没有。 */ doorUrl(): string | undefined; core: Core; world?: FakeWorld; stop(): void }
+export interface Lab { url: string; /** 手机和桌宠进来的门，没配过设备就没有。 */ doorUrl(): string | undefined; core: Core; world?: FakeWorld; stop(): Promise<void> }
 const WEB = "网页";
 const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
@@ -65,9 +65,10 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   let last = "";
   let queued = false;
 
+  const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
   const core: Core = new Core({
     dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), await shellPackage({ work: join(dir, "work") }), filesPackage({ home, work: join(dir, "work"), backup: join(dir, "backup"), rules: () => settingsOf(dir).files ?? {} }),
-      codePackage({ dir: join(dir, "code"), home, rules: () => settingsOf(dir).files ?? {}, onUsage: used => usedBefore?.(used), coders: () => coders(settingsOf(dir).code) }),
+      codePackage({ dir: join(dir, "code"), home, rules: () => settingsOf(dir).files ?? {}, onUsage: used => usedBefore?.(used), coders: () => coders!.list() }),
       sessionsPackage({ home, rules: () => settingsOf(dir).files ?? {}, now: () => clock.now() })], dailyTokenAlert: options.dailyTokenAlert,
     entrance: {
       show: item => {
@@ -301,6 +302,6 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   core.tick();
   return {
     url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world,
-    stop() { clearInterval(timer); halt(); pusher.close(); door.close(); core.close(); void server.stop(true); },
+    async stop() { clearInterval(timer); halt(); pusher.close(); door.close(); core.close(); void server.stop(true); await coders?.stop(); },
   };
 }

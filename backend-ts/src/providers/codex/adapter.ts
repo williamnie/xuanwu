@@ -176,6 +176,11 @@ export class CodexAdapter {
     return { ok: true, provider_session_id: cleanThreadID, turn_id: cleanTurnID };
   }
 
+  /** 打断一轮只停对话，它正跑着的命令还在；这里把那段对话开的命令一起结束。 */
+  async cleanTerminals(threadID: string): Promise<void> {
+    await this.lifecycleRequest("thread/backgroundTerminals/clean", { threadId: threadID.trim() });
+  }
+
   private async lifecycleRequest(method: string, params: JsonRpcParams): Promise<unknown> {
     try {
       return await this.rpc.request(method, params);

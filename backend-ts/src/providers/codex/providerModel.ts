@@ -14,6 +14,7 @@ export const DEFAULT_DEVELOPER_INSTRUCTIONS = [
 
 export type CodexIssueAdapter = {
   initialize(): Promise<CodexInitializeResult>;
+  cleanTerminals?(threadID: string): Promise<void>;
   refreshAccount?(): Promise<void>;
   listThreads(input?: Parameters<CodexAdapter["listThreads"]>[0]): Promise<Awaited<ReturnType<CodexAdapter["listThreads"]>>>;
   listThreadTurns(threadID: string, input?: Parameters<CodexAdapter["listThreadTurns"]>[1]): Promise<Awaited<ReturnType<CodexAdapter["listThreadTurns"]>>>;

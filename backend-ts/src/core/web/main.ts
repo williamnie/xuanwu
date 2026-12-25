@@ -21,4 +21,4 @@ const model = option("model", "gpt-6.2-astra");
 const key = process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE ?? join(homedir(), ".xuanwu/fcm-service-account.json");
 const lab = await startLab({ dir, port: Number(option("port", "3570")), doorPort: Number(option("door", real ? "3572" : "3573")), brain: await codexBrain(model, dir), researcher: real ? await codexBrain(option("helper", "gpt-6.2-sol"), dir) : undefined, push: real && existsSync(key) ? { sender: new FcmClient(key) } : undefined, dailyTokenAlert: 1_000_000 });
 console.log(`打开 ${lab.url}\n模型 ${model}，走本机 Codex 的 ChatGPT 登录；${real ? "真用，现在能上网查资料、记事、提醒" : "试用，对外动作全是假的"}。\n数据在 ${dir}，想从头来就换个 --dir。按 Ctrl+C 关掉。`);
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => { lab.stop(); process.exit(0); });
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => { void Promise.race([lab.stop(), Bun.sleep(8000)]).finally(() => process.exit(0)); });

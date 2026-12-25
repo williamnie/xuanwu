@@ -77,6 +77,12 @@ test("叫停：把正在跑的那一轮打断；还没开起来就叫停的，�
   going.done.catch(() => undefined);
   await Bun.sleep(20);
   await going.stop();
+  const cleaned: string[] = [];
+  const loose = fake("codex", [], { interrupt, cleanTerminals: async id => { cleaned.push(id); } }).start();
+  loose.done.catch(() => undefined);
+  await loose.stop();
+  expect(cleaned).toEqual(["s1"]); // 它正跑着的命令也结束
+  cut.pop();
   const early = fake("codex", [], { interrupt }).start();
   early.done.catch(() => undefined);
   await early.stop();

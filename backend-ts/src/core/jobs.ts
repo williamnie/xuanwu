@@ -1,6 +1,6 @@
 import type { Core } from "./core.ts";
 import type { Row } from "./db.ts";
-import type { Worker } from "./package.ts";
+import type { Log, Worker } from "./package.ts";
 import { Refused } from "./turn.ts";
 
 /** 派出去的活。只拿到交代单，干完像一封新信一样回来；带回来的话不算主人说的。 */
@@ -13,16 +13,21 @@ export class Jobs {
     if (!worker) throw new Refused(`没有 ${name} 这种活`);
     const { store, clock } = this.core;
     const id = store.insert("jobs", { kind: name, task, todo: from.todo, by_owner: from.byOwner ? 1 : 0, started_at: clock.now() });
-    const log = this.core.journal.log({ turn: from.turn, job: `J${id}` });
-    try { this.running.set(id, worker.start({
-      id: `J${id}`, task, args, log: (kind, status, detail) => { if (!this.core.dead) log(kind, status, detail); },
-      progress: text => { if (this.live(id)) { store.run("update jobs set progress=? where id=?", text, id); this.core.changed(); } },
-      finish: (ok, result) => { if (this.live(id)) this.end(id, ok ? "done" : "failed", result); },
-    })); } catch (error) {
+    try { this.running.set(id, worker.start({ ...this.wires(id, from.turn), task, args })); } catch (error) {
       store.run("update jobs set state='failed', result=?, ended_at=? where id=?", error instanceof Error ? error.message : String(error), clock.now(), id);
       throw error;
     }
     return id;
+  }
+
+  /** 活跟程序之间的几根线。 */
+  private wires(id: number, turn?: number) {
+    const log = this.core.journal.log({ turn, job: `J${id}` });
+    return {
+      id: `J${id}`, log: ((kind, status, detail) => { if (!this.core.dead) log(kind, status, detail); }) as Log,
+      progress: (text: string) => { if (this.live(id)) { this.core.store.run("update jobs set progress=? where id=?", text, id); this.core.changed(); } },
+      finish: (ok: boolean, result: string) => { if (this.live(id)) this.end(id, ok ? "done" : "failed", result); },
+    };
   }
 
   /** 叫停。照实说还剩几个进程。 */
@@ -34,14 +39,19 @@ export class Jobs {
     const left = await this.running.get(id)?.stop() ?? 0;
     this.running.delete(id);
     if (left && !this.core.dead) this.core.store.run("update jobs set progress=? where id=?", `叫停后还剩 ${left} 个进程没退出`, id);
-    return `J${id} 停了${row.progress ? `，停在：${row.progress}` : ""}${left ? `；还剩 ${left} 个进程没退出，它们没有密钥，也出不去` : ""}`;
+    return `J${id} 停了${row.progress ? `，停在：${row.progress}` : ""}${left ? `；还剩 ${left} 个进程没退出` : ""}`;
   }
 
-  /** 关机：派出去的都断掉。库里还写着在跑，下次开机会照实说断了。 */
-  close(): void { for (const job of this.running.values()) void job.stop(); this.running.clear(); }
+  /** 关机：重启后接得上的放着，别的都断掉。 */
+  close(): void { for (const [id, job] of this.running) if (!this.workers.get(this.row(id).kind)?.resume) void job.stop(); this.running.clear(); }
 
-  /** 开机时：上次在跑的都断了，写信告诉它，不悄悄没了。 */
-  recover(): void { for (const row of this.core.store.all("select id from jobs where state='running'")) this.end(row.id, "failed", "机器重启，活断了，没有做完"); }
+  /** 开机时：接得上的接着干；接不上的写信告诉它，不悄悄没了。 */
+  recover(): void {
+    for (const row of this.core.store.all("select * from jobs where state='running'")) {
+      const again = this.workers.get(row.kind)?.resume?.({ ...this.wires(row.id), task: row.task });
+      if (again) this.running.set(row.id, again); else this.end(row.id, "failed", "机器重启，活断了，没有做完");
+    }
+  }
   row(id: number): Row { return this.core.store.get("select * from jobs where id=?", id)!; }
   private live(id: number): boolean { return !this.core.dead && this.row(id).state === "running"; }
 

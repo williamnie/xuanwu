@@ -218,6 +218,9 @@ export class CodexExecutorProvider implements ExecutorProvider {
     this.runtimeControl?.releaseSession(threadID, turnID);
   }
 
+  /** 结束这段对话里还在跑的命令。只有新玄武叫停时用，原来的打断流程不变。 */
+  async cleanTerminals(sessionId: string): Promise<void> { await this.adapter.cleanTerminals?.(sessionId); }
+
   async stop(): Promise<void> {
     this.threadNaming.stop();
     await this.runtimeControl?.stop();

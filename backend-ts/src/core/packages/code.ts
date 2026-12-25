@@ -1,23 +1,22 @@
-import { type ChildProcess, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { Type } from "typebox";
 import type { Used } from "../model.ts";
 import type { Package, Worker } from "../package.ts";
 import { Refused } from "../turn.ts";
-import { countIn, endOwn, startOwn } from "./box.ts";
 import { FileDoor, type FileRules } from "./files.ts";
 
-/** 一行输出里看得出来的事。problem 是空串表示之前的毛病好了。 */
-export interface Step { said?: string; command?: string; ran?: { command: string; code: number | null }; thread?: string; problem?: string; used?: Used }
-type Mode = "change" | "look";
-/** 干活的那个 AI，主人电脑上装着的。交代单从标准输入给它。 */
+/** 干活时一步步看得出来的事。 */
+export interface Step { said?: string; command?: string; ran?: { command: string; code: number | null }; thread?: string; used?: Used }
+export type Mode = "change" | "look";
+/** 干活的那个 AI，主人电脑上装着的。 */
 export interface Coder {
   id: string; name: string;
-  /** thread 是上一次的那段对话，有就接着聊。 */
-  argv(job: { mode: Mode; thread?: string }): string[];
-  read(line: string): Step;
+  /** 装了但现在用不了的原因。 */
+  problem?(): string | undefined;
+  /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
+  run(job: { job: string; title?: string; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; step(step: Step): void }): { done: Promise<void>; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
 }
 export interface CodeOptions {
   /** 记每个活的地方。 */
@@ -29,7 +28,6 @@ export interface CodeOptions {
 
 const MINUTES = { change: 120, look: 30 };
 const MOST = 2;
-const MAX_LOG = 20_000_000;
 const SHOW = 12_000;
 const PROMPT = {
   change: `玄武替主人派给你一件活，就在你现在这个目录里做。主人不在旁边，有拿不准的自己定，最后说出来。
@@ -42,8 +40,10 @@ const PROMPT = {
 最后写清楚：结论；依据，写到哪个文件第几行，或者跑了什么、结果怎样；拿不准的。`,
 };
 
+const AGAIN = "玄武刚才重启过，你这边可能被打断了。没做完就接着做完，做完了就把结果再说一遍。";
+
 /** 一个活的底账。 */
-interface Sheet { id: string; mode: Mode; agent: string; project: string; task: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; result?: string; /** 还在跑的那组进程。 */ unit?: string }
+interface Sheet { id: string; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; result?: string }
 
 /** 只看不写主人的仓库，也不跑仓库里设的外部程序。 */
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
@@ -55,9 +55,6 @@ function looseIn(top: string): Record<string, string> {
   const paths = git(top, "status", "--porcelain", "-z", "-uall", "--no-renames").out.split("\0").filter(Boolean).map(line => line.slice(3));
   return Object.fromEntries(paths.map(path => { const at = statSync(join(top, path), { throwIfNoEntry: false }); return [path, at ? `${at.mtimeMs}/${at.size}` : "没了"]; }));
 }
-/** 主人自己的环境原样给它；玄武的密钥不给，外层如果也是 Claude Code 开的，它那些记号去掉。记上是玄武派的，hook 就不当成主人自己的会话。 */
-const environment = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(XUANWU_|CLAUDECODE$|CLAUDE_(PID|EFFORT)$|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|MESSAGING_|CHILD_|SESSION_|STARTER_|PERSONS_))/.test(key))), XUANWU_MANAGED_EXECUTION: "1" });
-
 /** 给主人电脑上的 Codex、Claude 派活。就在主人的项目目录里干，跟他自己开一个没有两样。 */
 export function codePackage(options: CodeOptions): Package {
   const { dir, home } = options;
@@ -72,9 +69,6 @@ export function codePackage(options: CodeOptions): Package {
     if (!/^J\d+$/i.test(job.trim()) || !existsSync(file)) throw new Refused(`没有 ${job} 这个代码活`);
     return JSON.parse(readFileSync(file, "utf8")) as Sheet;
   };
-  // 上回没来得及收拾就断了的，别让它在主人目录里没人管地接着改。
-  for (const name of readdirSync(dir)) if (/^J\d+\.json$/.test(name)) { const sheet = find(name.slice(0, -5)); if (sheet.unit) { void endOwn(sheet.unit); save({ ...sheet, unit: undefined }); } }
-
   /** 这个活动过哪些文件。跑的时候也能问。主人要是同时在改，会混在里面。 */
   function touched(sheet: Sheet): { files: string[]; loose: Record<string, string>; commits: string } | undefined {
     if (!sheet.base) return undefined;
@@ -83,84 +77,88 @@ export function codePackage(options: CodeOptions): Package {
     const committed = commits ? git(sheet.project, "diff", "--name-only", "--no-renames", "-z", sheet.base, "HEAD").out.split("\0").filter(Boolean) : [];
     return { loose, commits, files: [...new Set([...committed, ...Object.keys({ ...loose, ...sheet.loose }).filter(path => loose[path] !== sheet.loose[path])])].sort() };
   }
-  function summary(sheet: Sheet, still: number): string {
-    const tail = still ? `它留了 ${still} 个进程还在后台跑。` : "";
+  function summary(sheet: Sheet): string {
     const seen = touched(sheet);
-    if (!seen) return `【程序看到的】${door.short(sheet.project)} 不是 git 仓库，动了哪些文件只能听它自己说。${tail}`;
+    if (!seen) return `【程序看到的】${door.short(sheet.project)} 不是 git 仓库，动了哪些文件只能听它自己说。`;
     sheet.files = seen.files;
     const own = Object.keys(sheet.loose).length;
     const before = own ? `主人原来就有 ${own} 个文件没提交。` : "";
-    if (!seen.files.length) return `【程序看到的】${door.short(sheet.project)} 里没有文件变化。${before}${tail}`;
+    if (!seen.files.length) return `【程序看到的】${door.short(sheet.project)} 里没有文件变化。${before}`;
     const rows = seen.files.slice(0, 40).map(path => `  ${path}${path in sheet.loose ? "（主人原来就在改）" : path in seen.loose ? "（没提交）" : ""}`);
     return [`【程序看到的】${door.short(sheet.project)} 的 ${git(sheet.project, "branch", "--show-current").out || "HEAD"} 上，动了 ${seen.files.length} 个文件：`, ...rows, ...(seen.files.length > 40 ? ["  后面的没列"] : []),
-      ...(seen.commits ? ["提交了：", seen.commits] : []), `${before}${tail}具体改了什么用 look_code 看；漏了的用 job_code 写上 continue ${sheet.id} 接着改。`].join("\n");
+      ...(seen.commits ? ["提交了：", seen.commits] : []), `${before}具体改了什么用 look_code 看；漏了的用 job_code 写上 continue ${sheet.id} 接着改。`].join("\n");
   }
 
-  const start = (mode: Mode): Worker["start"] => ({ id, task, args = {}, progress, finish, log }) => {
-    const last = args.continue ? find(String(args.continue)) : undefined;
-    const all = options.coders();
-    const want = args.agent ? String(args.agent) : last?.agent;
-    const coder = want ? all.find(one => one.id === want) : all[0];
-    if (!coder) throw new Refused(`这台电脑上没装 ${{ codex: "Codex", claude: "Claude" }[want ?? ""] ?? want ?? "Codex 或 Claude"}`);
-    if (busy.size >= MOST) throw new Refused("已经有两个代码活在跑了，等一个做完再派");
-    let project: string;
-    try { project = door.enter(String(args.project ?? last?.project ?? ""), "code", log); } catch (error) { throw new Refused(error instanceof Error ? error.message : String(error)); }
-    if ((!args.project && !last) || !statSync(project, { throwIfNoEntry: false })?.isDirectory()) throw new Refused(`没有 ${args.project ? door.short(project) : "写哪个项目"}${args.project ? " 这个目录" : ""}`);
-    // 在仓库的哪一层派都行，算账按整个仓库。
-    const cwd = project;
-    const top = git(project, "rev-parse", "--show-toplevel");
-    if (top.ok) project = top.out;
-    const other = [...busy.values()].find(one => one.project === project && one.mode === "change");
-    if (mode === "change" && other) throw new Refused(`${other.id} 正在 ${door.short(project)} 里改，两个一起改会打架。等它做完，或者先叫停`);
-
-    const base = top.ok ? git(project, "rev-parse", "-q", "--verify", "HEAD").out || undefined : undefined;
-    const same = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;
-    const unit = `xuanwu-${id.toLowerCase()}-${crypto.randomUUID().slice(0, 8)}`;
-    const sheet: Sheet = { id, mode, agent: coder.id, project, task, base, loose: base ? looseIn(project) : {}, thread: same, unit };
+  type Job = Parameters<Worker["start"]>[0];
+  /** 开工，或者重启后接着。 */
+  function go(sheet: Sheet, coder: Coder, prompt: string, { progress, finish, log }: Job): ReturnType<Worker["start"]> {
+    const { id, mode } = sheet;
     save(sheet);
     busy.set(id, sheet);
-    const before = last && !same ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。\n当时的交代：\n${last.task}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
-    let said = "", problem = "", kept = 0, stopped = false, left = 0;
-    const listen = (line: string) => {
-      if (kept < MAX_LOG) { kept += line.length; appendFileSync(join(dir, `${id}.log`), `${line}\n`); }
-      const step = coder.read(line);
+    let said = "", late = false, stopped = false;
+    progress(`${coder.name} 开工了`);
+    const going = coder.run({ job: id, title: `玄武 ${id}：${sheet.task.split("\n")[0].slice(0, 40)}`, cwd: sheet.cwd, mode, prompt, whole: sheet.whole, thread: sheet.thread, step(step) {
+      if (busy.get(id) !== sheet) return;
       if (step.thread && step.thread !== sheet.thread) { sheet.thread = step.thread; save(sheet); }
-      if (step.problem !== undefined) problem = step.problem;
       if (step.used) options.onUsage?.(step.used);
       if (step.said) { said = step.said; progress(`${coder.name}：${step.said.split("\n")[0].slice(0, 100)}`); }
       if (step.command) { log?.("command", "start", { command: step.command.slice(0, 2000) }); progress(`${coder.name} 在跑：${step.command.slice(0, 100)}`); }
       if (step.ran) log?.("command", "end", { command: step.ran.command.slice(0, 200), code: step.ran.code });
-    };
-    const child: ChildProcess = startOwn(unit, cwd, coder.argv({ mode, thread: same }), environment());
-    const closed = new Promise<void>(yes => child.on("close", () => yes()));
-    child.stdin!.on("error", () => undefined);
-    child.stdin!.end(`${PROMPT[mode]}${before}\n\n交代单：\n${task}\n`);
-    for (const stream of [child.stdout!, child.stderr!]) createInterface({ input: stream }).on("line", listen);
-    progress(`${coder.name} 开工了`);
-    const timer = setTimeout(() => { problem = `跑了 ${MINUTES[mode]} 分钟还没完，停掉了`; void endOwn(unit, child.pid); }, MINUTES[mode] * 60_000);
-    const doing = (async () => {
-      const code = await new Promise<number | null>((yes, no) => { child.on("error", no); child.on("exit", yes); });
-      // 它留在后台的程序可能还占着输出，不等那些。
-      await Promise.race([closed, Bun.sleep(1000)]);
-      if (!problem && !said) problem = `${coder.name} 什么都没说就退出了，退出码 ${code ?? "没有"}`;
-      left = countIn(unit);
-    })().catch(error => { problem = error instanceof Error ? error.message : String(error); }).then(() => {
+    } });
+    const timer = setTimeout(() => { late = true; void going.stop(); }, MINUTES[mode] * 60_000);
+    const doing = going.done.then(() => said ? "" : `${coder.name} 什么都没说就结束了`, error => error instanceof Error ? error.message : String(error)).then(why => {
       clearTimeout(timer);
-      const answer = [problem, said.slice(0, 4000)].filter(Boolean).join("\n");
-      sheet.result = stopped ? "叫停了，没做完" : answer;
-      const text = mode === "look" ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet, left)}`;
-      save({ ...sheet, unit: undefined });
+      // 重启后已经有人接手了，这边不再作数。
+      if (busy.get(id) !== sheet) return;
       busy.delete(id);
+      const problem = late ? `跑了 ${MINUTES[mode]} 分钟还没完，停掉了` : why;
+      const answer = [problem, said.slice(0, 4000)].filter(Boolean).join("\n");
+      sheet.result = answer;
+      const text = mode === "look" ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
+      try { save(sheet); } catch { /* 底账记不下，结果也要带回去 */ }
       if (!stopped) finish(!problem, text);
     });
     return { async stop() {
       stopped = true;
-      const ending = endOwn(unit, child.pid);
-      busy.delete(id);
-      const still = await ending;
+      const sure = await going.stop();
+      if (sure === false) return 1; // 占着项目，等它真停了再放
       await Promise.race([doing, Bun.sleep(5000)]);
-      return still;
+      busy.delete(id);
+      return 0;
     } };
+  }
+
+  const start = (mode: Mode): Worker["start"] => job => {
+    const { id, task, args = {}, log } = job;
+    const last = args.continue ? find(String(args.continue)) : undefined;
+    const all = options.coders();
+    const want = args.agent ? String(args.agent) : last?.agent;
+    const coder = want ? all.find(one => one.id === want) : all.find(one => !one.problem?.()) ?? all[0];
+    if (!coder) throw new Refused(`这台电脑上没装 ${{ codex: "Codex", claude: "Claude" }[want ?? ""] ?? want ?? "Codex 或 Claude"}`);
+    const broken = coder.problem?.();
+    if (broken) throw new Refused(`${coder.name} 现在用不了：${broken}`);
+    if (busy.size >= MOST) throw new Refused("已经有两个代码活在跑了，等一个做完再派");
+    if (!args.project && !last) throw new Refused("没有写哪个项目");
+    let cwd: string;
+    try { cwd = door.enter(String(args.project ?? last!.cwd), "code", log); } catch (error) { throw new Refused(error instanceof Error ? error.message : String(error)); }
+    if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Refused(`没有 ${door.short(cwd)} 这个目录`);
+    // 在仓库的哪一层派都行，算账按整个仓库。
+    const top = git(cwd, "rev-parse", "--show-toplevel");
+    const project = top.ok ? top.out : cwd;
+    const other = [...busy.values()].find(one => one.project === project && one.mode === "change");
+    if (mode === "change" && other) throw new Refused(`${other.id} 正在 ${door.short(project)} 里改，两个一起改会打架。等它做完，或者先叫停`);
+
+    const base = top.ok ? git(project, "rev-parse", "-q", "--verify", "HEAD").out || undefined : undefined;
+    const before = last ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。\n当时的交代：\n${last.task}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
+    const whole = `${PROMPT[mode]}${before}\n\n交代单：\n${task}`;
+    const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;
+    return go({ id, mode, agent: coder.id, project, cwd, task, whole, base, loose: base ? looseIn(project) : {}, thread }, coder, thread ? `接着改，还是同样的规矩。\n\n交代单：\n${task}` : whole, job);
+  };
+  /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
+  const resume: Worker["resume"] = job => {
+    if (!existsSync(join(dir, `${job.id}.json`))) return undefined;
+    const sheet = find(job.id), coder = options.coders().find(one => one.id === sheet.agent);
+    return coder && !coder.problem?.() && sheet.thread ? go(sheet, coder, AGAIN, job) : undefined;
   };
 
   const Project = Type.Optional(Type.String({ description: "主人的哪个项目，写目录，例如 ~/代码/网站。不知道在哪就先用 look_sessions 或者找文件。写了 continue 可以不写", maxLength: 1000 }));
@@ -170,10 +168,10 @@ export function codePackage(options: CodeOptions): Package {
   return {
     id: "code",
     workers: [
-      { name: "code", level: "change", start: start("change"), params: Type.Object({ project: Project, agent: Agent, continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
+      { name: "code", level: "change", start: start("change"), resume, params: Type.Object({ project: Project, agent: Agent, continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
         preview: args => `派 ${who(args)} 改 ${where(args)}：${args.task}`,
-        description: "派主人电脑上的 Codex 或 Claude 去做一个项目里的事：修毛病、加功能、补测试。就在主人的项目目录里改，跟他自己开一个一样。它看不到你的对话，要做什么、做到什么算完、主人说没说要提交，都写进交代单。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，漏了就接着派，再告诉主人。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
-      { name: "code_look", level: "look", start: start("look"), params: Type.Object({ project: Project, agent: Agent }), preview: args => `派 ${who(args)} 看 ${where(args)}：${args.task}`,
+        description: "派主人电脑上的 Codex 或 Claude 去做一个项目里的事：修毛病、加功能、补测试。就在主人的项目目录里改，跟他自己开一个一样。改代码都派出去，别自己用 edit_file 改：它能在那个项目里跑测试，你不能。它看不到你的对话，要做什么、做到什么算完、主人说没说要提交，都写进交代单。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，漏了就接着派，再告诉主人。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
+      { name: "code_look", level: "look", start: start("look"), resume, params: Type.Object({ project: Project, agent: Agent }), preview: args => `派 ${who(args)} 看 ${where(args)}：${args.task}`,
         description: "派 Codex 或 Claude 去查主人的一个项目，只查不改：为什么出错、某处怎么实现的。别人说有问题时，先用它弄清楚。要几分钟，结果另外来信。只是看一两个文件，用 read_file 更快。" },
     ],
     actions: [

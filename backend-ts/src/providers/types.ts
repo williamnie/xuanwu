@@ -252,6 +252,8 @@ export interface ExecutorProvider {
   recover?(input: ProviderRecoveryInput): Promise<ProviderRunResult>;
   events?(): AsyncIterable<ProviderEvent>;
   interrupt?(input: InterruptInput): Promise<void>;
+  /** 打断以后还在跑的命令，一起结束。 */
+  cleanTerminals?(sessionId: string): Promise<void>;
   listSessions?(input: SessionListInput): Promise<SessionListResult>;
   listSessionTurns?(sessionId: string, input: SessionTurnsListInput): Promise<SessionTurnsListResult>;
   readSession?(sessionId: string, input?: SessionReadInput): Promise<Record<string, unknown>>;
