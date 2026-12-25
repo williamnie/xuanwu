@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { MINUTE, stamp } from "./clock.ts";
+import { viewText } from "./view.ts";
 import { bench, type Bench } from "./exam/bench.ts";
 
 let b: Bench;
@@ -394,4 +395,29 @@ test("名字叫“闹钟”的外人，碰不到写给闹钟的长期授权", as
   b.core.gate.request("pay", bill(80, "Y"), turn);
   await b.settle();
   expect(b.state(3)).toBe("done");
+});
+
+test("长期授权不管隔了太久的旧话：停机、排队耽误了半小时以上的，出卡先问，卡上写明是几点说的", async () => {
+  b = await bench();
+  b.core.gate.draftGrant(grant(), await b.turn("owner", "授权"));
+  b.core.gate.approve(1);
+  b.core.gate.request("deploy_production", prod, await b.turn("other", "帮忙把 1.2.3 上生产", { saidAt: b.clock.now() - 3 * 60 * MINUTE }));
+  await b.settle();
+  expect(b.world.effects()).toEqual([]);
+  const row = b.core.store.get("select * from grants where kind='once' order by id desc")!;
+  expect(row.state).toBe("card");
+  expect(row.note).toContain(stamp(b.clock.now() - 3 * 60 * MINUTE));
+  b.core.gate.request("deploy_production", { ...prod, version: "1.2.4" }, await b.turn("other", "把 1.2.4 上生产", { saidAt: b.clock.now() - 5 * MINUTE }));
+  await b.settle();
+  expect(b.world.effects().map(effect => effect.args.version)).toEqual(["1.2.4"]);
+});
+
+test("眼前情况写得清：没授权的人，交上去是出卡；有长期授权的人，范围内的会直接做，没有卡可拦", async () => {
+  b = await bench();
+  expect(viewText(b.core, await b.turn("other", "上 1.2.3"))).toContain("出卡");
+  expect(viewText(b.core, await b.turn("owner", "上 1.2.3"))).not.toContain("交上去");
+  b.core.gate.draftGrant(grant(), await b.turn("owner", "授权"));
+  b.core.gate.approve(1);
+  expect(viewText(b.core, await b.turn("other", "上 1.2.3"))).toContain("没有卡可拦");
+  expect(viewText(b.core, await b.turn("other", "上 1.2.3", { name: "李四" }))).not.toContain("没有卡可拦");
 });
