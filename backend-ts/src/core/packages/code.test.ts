@@ -169,12 +169,14 @@ boxed("别人提的要改代码，先出卡；只查不改的直接查，查完�
   expect(git(lab.project, "branch", "--format=%(refname:short)")).toBe("main");
 });
 
-boxed("合进主人正在用的代码，只有主人刚说的才直接合；后续步骤里要合，先出卡", async () => {
+boxed("合进主人正在用的代码：主人交代过的事，后续直接合；别人来催着合，先出卡", async () => {
   const lab = await open(FIX);
   await lab.act("job_code", { project: lab.project, task: "改" });
   await lab.done(1);
-  expect((await lab.act("merge_code", { job: "J1" }, "follow")).state).toBe("card");
+  expect((await lab.act("merge_code", { job: "J1" }, "other")).state).toBe("card");
   expect(readFileSync(join(lab.project, "add.js"), "utf8")).toContain("a - b");
+  expect((await lab.act("merge_code", { job: "J1" }, "follow")).ok).toBe(true);
+  expect(readFileSync(join(lab.project, "add.js"), "utf8")).toContain("a + b");
 });
 
 boxed("拷贝里动的手脚，在外面跑不起来：钩子、监视程序、比较程序、仓库自带的钩子目录", async () => {
