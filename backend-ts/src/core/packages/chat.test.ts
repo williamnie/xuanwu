@@ -442,7 +442,7 @@ test("走完整一遍：同事来问，玄武起草出卡，主人点了才发�
 });
 
 test("写好的回话由程序摆成卡，发回来信的那个会话：单聊回单聊，群里问的回群里；太长的当场退回，主人看不到半截话", async () => {
-  const tell = (reply_text: string) => fauxAssistantMessage(fauxToolCall("tell_owner", { text: "他问下午有没有空", reply: "ready", reply_text }), { stopReason: "toolUse" });
+  const tell = (reply_text: string) => fauxAssistantMessage(fauxToolCall("tell_owner", { text: "他问下午有没有空", reply: "draft", reply_text }), { stopReason: "toolUse" });
   const faux = await fauxBrain([tell("字".repeat(5000)), tell("三点以后有空"), fauxAssistantMessage(""), tell("群里也说一声，三点以后"), fauxAssistantMessage("")]);
   world = fakeDws();
   const { dir } = world;

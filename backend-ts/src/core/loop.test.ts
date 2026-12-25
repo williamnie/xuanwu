@@ -121,7 +121,7 @@ test("别人的来信办完，话没送到主人眼前：告诉它一次，说�
   let told = "";
   const { sim, world: outside, left } = await start(
     say("要现在上吗？"),
-    context => { told = textOf(context); return uses(call("tell_owner", { text: "张三要上 1.2.5，要上吗？", reply: "owner_decides" })); },
+    context => { told = textOf(context); return uses(call("tell_owner", { text: "张三要上 1.2.5，要上吗？", reply: "only_owner_knows" })); },
     say("等主人回答。"),
     say("只是闲聊，不用说。"),
     say("不用告诉他。"),
@@ -150,7 +150,7 @@ test("别人来信，找主人说话要先定回话：写好的由程序做成�
   let refused = "", after = "";
   const { sim, world: outside, core, left } = await start(
     uses(call("tell_owner", { text: "小王问几点重跑，建议回他：两点。你确认后我再发" })),
-    context => { refused = textOf(context); return uses(call("tell_owner", { text: "小王问几点重跑，查到是两点", reply: "ready", reply_text: "每天凌晨两点" })); },
+    context => { refused = textOf(context); return uses(call("tell_owner", { text: "小王问几点重跑，查到是两点", reply: "draft", reply_text: "每天凌晨两点" })); },
     context => { after = textOf(context); return say(""); },
     say(""), // 发出去了的结果
   );
@@ -169,22 +169,25 @@ test("别人来信，找主人说话要先定回话：写好的由程序做成�
   expect(left()).toBe(0);
 });
 
-test("主人才知道答案的、不用回的，只说话不出卡；说写好了却没写的，退回去", async () => {
-  let refused = "";
+test("主人才知道答案的、不用回的，只说话不出卡；说写好了却没写的，写了又说不知道的，退回去", async () => {
+  let refused = "", both = "";
   const { sim, world: outside, core, left } = await start(
-    uses(call("tell_owner", { text: "团建报八万还是十万", reply: "owner_decides" })), say(""),
-    uses(call("tell_owner", { text: "机房断电了", reply: "none" })), say(""),
-    uses(call("tell_owner", { text: "想约你", reply: "ready", reply_text: " " })), context => { refused = textOf(context); return say(""); }, say(""),
+    uses(call("tell_owner", { text: "团建报八万还是十万", reply: "only_owner_knows" })), say(""),
+    uses(call("tell_owner", { text: "机房断电了", reply: "no_reply" })), say(""),
+    uses(call("tell_owner", { text: "想约你", reply: "draft", reply_text: " " })), context => { refused = textOf(context); return say(""); },
+    // 写了草稿又说只有主人知道：前后对不上，草稿不能悄悄丢掉。
+    uses(call("tell_owner", { text: "三点有空，草稿写好了", reply: "only_owner_knows", reply_text: "三点可以" })), context => { both = textOf(context); return say(""); },
   );
-  for (const [i, body] of ["按八万还是十万报", "机房断电了", "明天有空吗"].entries()) { outside.message("小林", "工作单聊", body, "other"); await sim.advance(`2027-03-08T20:1${i + 1}`); }
+  for (const [i, body] of ["按八万还是十万报", "机房断电了", "明天有空吗", "三点呢"].entries()) { outside.message("小林", "工作单聊", body, "other"); await sim.advance(`2027-03-08T20:1${i + 1}`); }
   expect(sim.said().map(s => s.text)).toEqual(["团建报八万还是十万", "机房断电了"]);
   expect(refused).toContain("reply_text");
+  expect(both).toContain("draft");
   expect(core().gate.open()).toEqual([]);
   expect(left()).toBe(0);
 });
 
 test("攒进汇报的话带着写好的回话：现在就说，不让卡孤零零摆着", async () => {
-  const { sim, world: outside, core } = await start(uses(call("tell_owner", { text: "小王问几点", when: "next_report", reply: "ready", reply_text: "两点" })), say(""));
+  const { sim, world: outside, core } = await start(uses(call("tell_owner", { text: "小王问几点", when: "next_report", reply: "draft", reply_text: "两点" })), say(""));
   outside.message("小王", "工作单聊", "几点重跑", "other");
   await sim.advance("2027-03-08T20:12");
   expect(sim.said().map(s => s.text)).toEqual(["小王问几点"]);
@@ -195,7 +198,7 @@ test("不是别人来信的回合，找主人说话照旧；带了回话就告�
   let refused = "";
   const { sim, core } = await start(
     uses(call("set_alarm", { at: "2027-03-08 21:00", why: "问一声" })), say("好"),
-    uses(call("tell_owner", { text: "到点了", reply: "ready", reply_text: "两点" })),
+    uses(call("tell_owner", { text: "到点了", reply: "draft", reply_text: "两点" })),
     context => { refused = textOf(context); return uses(call("tell_owner", { text: "到点了" })); }, say(""),
   );
   await sim.owner("九点叫你");
@@ -203,4 +206,23 @@ test("不是别人来信的回合，找主人说话照旧；带了回话就告�
   expect(refused).toContain("发消息的工具");
   expect(sim.said().map(s => s.text)).toEqual(["好", "到点了"]);
   expect(core().gate.open()).toEqual([]);
+});
+
+test("翻以前的：眼前这封信自己不算翻到了；没翻到时写明这里没有文件，要去别处找", async () => {
+  let first = "", again = "", mine = "";
+  const { sim, world: outside } = await start(
+    uses(call("look_history", { query: "商户号" })), context => { first = textOf(context); return say(""); }, say(""),
+    uses(call("look_history", { query: "商户号" })), context => { again = textOf(context); return say(""); }, say(""),
+    uses(call("look_history", { query: "暗号" })), context => { mine = textOf(context); return say("没记过"); },
+  );
+  outside.message("小林", "工作单聊", "商户号找谁要", "other");
+  await sim.advance("2027-03-08T20:12");
+  expect(first).toContain("没找到");
+  expect(first).toContain("文件");
+  outside.message("小王", "工作单聊", "你知道商户号吗", "other");
+  await sim.advance("2027-03-08T20:14");
+  expect(again).toContain("小林（工作单聊）：商户号找谁要");
+  expect(again).not.toContain("小王（工作单聊）：你知道商户号吗");
+  await sim.owner("暗号是什么");
+  expect(mine).toContain("没找到");
 });
