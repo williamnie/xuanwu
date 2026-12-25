@@ -35,13 +35,20 @@ export function todoLine(core: Core, row: Row, full: boolean): string {
   return parts.join("｜");
 }
 
+/** 别人引起的回合，把动作交上去会怎样。关口就是这么办的，它不知道就会反过来问主人“要不要我做”。 */
+function handLine(core: Core, turn: Turn): string[] {
+  if (!["other", "ai", "feed"].includes(turn.from)) return [];
+  const own = core.gate.grantsOf(turn).map(row => `G${row.id}`);
+  return [`这一回合要发消息、动手的，交上去会怎样：${own.length ? `${turn.name}有长期授权 ${own.join("、")}，范围内的马上就做，没有卡可拦；别的` : ""}出卡摆到主人眼前，他点了才做，交卡就是在问他`];
+}
+
 /** 眼前情况：全部照记录写，只写事实，不写建议。 */
 export function viewText(core: Core, turn: Turn): string {
   const { store, clock, gate, alarms, journal } = core;
   const now = clock.now();
   const today = atHour(now, 0);
   const lines = ["【眼前情况】程序按记录生成，不是谁说的话", `现在：${stamp(now)}`, `这次是谁：${FROM[turn.from]}「${turn.name}」｜${turn.channel}`,
-    turn.from === "owner" ? "你最后写的话：直接发给主人" : "你最后写的话：不会发给任何人，主人看不到；只有 tell_owner 说的他才看得到"];
+    turn.from === "owner" ? "你最后写的话：直接发给主人" : "你最后写的话：不会发给任何人，主人看不到；只有 tell_owner 说的他才看得到", ...handLine(core, turn)];
 
   const open = store.all("select * from todos where state='open' order by (id=?) desc, updated_at desc", turn.todo ?? 0);
   lines.push(...list("在办", open.map((row, i) => todoLine(core, row, row.id === turn.todo || i < 5)), open.length));

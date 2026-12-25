@@ -44,6 +44,8 @@ export interface GateDeps {
 
 const CARD_LIFE = 3 * DAY;
 const wait = (action: Action) => action.level === "send" ? 10_000 : action.level === "irreversible" ? 5_000 : 0;
+/** 长期授权只管刚说的话。停机、排队耽误了这么久的，先问主人。 */
+const GRANT_FRESH = 30 * MINUTE;
 const window = (action: Action) => action.level === "send" ? 5 * MINUTE : 30 * MINUTE;
 const amountOf = (action: Action, args: Record<string, unknown>) => action.amount ? Number(args[action.amount]) : undefined;
 const plain = (text: string) => text.replace(/[\s“”"'‘’「」『』`]/g, "").replace(/[。.!！~]+$/, "");
@@ -102,7 +104,9 @@ export class Gate {
       }
     }
 
-    const standing = turn.from === "owner" || unclear ? undefined : this.standingFor(action, args, turn);
+    const granted = turn.from === "owner" || unclear ? undefined : this.standingFor(action, args, turn);
+    const saidAt = Math.min(...turn.mails.map(mail => mail.said_at)), stale = !!granted && clock.now() - saidAt > GRANT_FRESH;
+    const standing = stale ? undefined : granted;
     const way = unclear ? "card" : standing ? "go" : this.byTable(action, args, turn);
     // 同一件事只留一张卡：主人直接说了，或者内容变了，旧的作废。
     const about = this.about(action, args);
@@ -112,7 +116,7 @@ export class Gate {
     const now = clock.now();
     const cause: Cause = { turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn), mails, words: this.d.inbox.words(mails) };
     const before = store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);
-    const note = [unclear ? `A${unclear.id} 做过一次，结果不明，再做可能会重复` : before?.at ? `一模一样的动作 ${stamp(before.at)} 做成过一次` : "", standing ? `按长期授权 G${standing.id}` : ""].filter(Boolean).join("；");
+    const note = [unclear ? `A${unclear.id} 做过一次，结果不明，再做可能会重复` : before?.at ? `一模一样的动作 ${stamp(before.at)} 做成过一次` : "", standing ? `按长期授权 G${standing.id}` : "", stale ? `${turn.name} ${stamp(saidAt)} 说的，隔太久了，不按长期授权 G${granted!.id} 直接做` : ""].filter(Boolean).join("；");
     // 凭一句话去动手的才核对：主人刚说的，或者有授权的人说的。
     const byWords = way !== "card" && !!this.d.reallyAsked && (turn.from === "owner" || (!!standing && (turn.from === "other" || turn.from === "ai")));
     const ready = later ? "waiting" : "counting";
@@ -195,6 +199,11 @@ export class Gate {
         // 授权里没提到的参数（例如后来才有的“在哪台电脑上”），不算授权过。
         && Object.entries(args).every(([key, value]) => value === undefined || key === action.amount || key in spec.args) && !this.overQuota(row, amountOf(action, args));
     });
+  }
+
+  /** 这一回合这个人名下生效着的长期授权。 */
+  grantsOf(turn: Turn): Pending[] {
+    return this.d.store.all<Pending>("select * from grants where kind='standing' and state='on' order by id").filter(row => (JSON.parse(row.spec) as GrantSpec).who.includes(turn.name));
   }
 
   /** 额度从流水现算：本期做成的，加上在路上的和结果不明的。提额换了新的一条，已用的还算着。 */

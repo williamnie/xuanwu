@@ -8,6 +8,7 @@ import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
 import { imageType, MAX_FILE } from "../attachments.ts";
 import { type Clock, DAY, hm, MINUTE, parseTime, stamp } from "../clock.ts";
 import type { Action, Package } from "../package.ts";
+import { dingtalkDocs } from "./dingtalkDocs.ts";
 import { plugged, type Target } from "./plugged.ts";
 
 /** settings.json 里 chats.dingtalk 那一段。改了要重启玄武才生效。 */
@@ -373,7 +374,7 @@ export function chatPackage(options: Options): Package {
 
   return {
     id: plugin,
-    actions: [send as Action, ...looks],
+    actions: [send as Action, ...looks, ...(plugin === "dingtalk" ? [dingtalkDocs(options.work)] : [])],
     now: () => ({ label: name, rows: [state] }),
     receive(give) {
       deliver = give;

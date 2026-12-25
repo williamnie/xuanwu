@@ -143,7 +143,7 @@ export function buildTools(core: Core): ToolDefinition[] {
 
     tool("check_action", "查一个结果不清楚的动作，到底做成了没有。", Type.Object({ id: S("例如 A5") }), (args, turn) => gate.check(idOf(args.id, "A"), turn), false),
 
-    tool("tell_owner", "主动找主人说一句（主人的回合里用不着，直接回话就行）。", Type.Object({
+    tool("tell_owner", "主动找主人说一句（主人的回合里用不着，直接回话就行）。用它说办到哪了、差他哪一句话。你手上的工具查得到的、能先起草交上去的，先做完再来说，别拿来问他。", Type.Object({
       text: S("要说的话，先说结果"),
       when: Type.Optional(oneOf(["now", "next_report"], "now 现在就说（默认）；next_report 不急，放进下一次早上 8 点或晚上 8 点的汇报")),
     }), (args, turn) => {
