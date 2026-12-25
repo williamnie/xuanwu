@@ -9,6 +9,7 @@ import { type Bench, bench } from "../exam/bench.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import type { Turn } from "../turn.ts";
 import { openCommand, veil } from "./open.ts";
+import { Skills } from "../skills.ts";
 import { shellPackage } from "./shell.ts";
 
 /**
@@ -26,7 +27,7 @@ async function shell(more: { seconds?: number } = {}) {
   mkdirSync(at("bin"));
   writeFileSync(at("bin/mycli"), "#!/bin/bash\necho \"mycli 已登录 $MY_LOGIN $*\"\n");
   chmodSync(at("bin/mycli"), 0o755);
-  return await shellPackage({ work: at("work"), skills: at("skills"), limits: { seconds: more.seconds ?? 20 }, env: () => Promise.resolve({ PATH: `${at("bin")}:/usr/bin:/bin`, HOME: root, MY_LOGIN: "小北", XUANWU_SECRET: "不该看到的" }), isolate: () => Promise.resolve(false) });
+  return await shellPackage({ work: at("work"), skills: new Skills(at("skills")), limits: { seconds: more.seconds ?? 20 }, env: () => Promise.resolve({ PATH: `${at("bin")}:/usr/bin:/bin`, HOME: root, MY_LOGIN: "小北", XUANWU_SECRET: "不该看到的" }), isolate: () => Promise.resolve(false) });
 }
 async function setup(more: { seconds?: number } = {}) { b = await bench({ packages: [await shell(more)] }); return b; }
 const look = (command: string) => ({ command, level: "look", what: "看一下" });
@@ -175,8 +176,7 @@ test("输出太长：头尾给它看，全文存成文件说清在哪", async ()
 
 test("在技能的目录里跑，脚本的相对路径对得上；没有这个技能就说没有", async () => {
   const pack = await shell();
-  mkdirSync(at("skills/查价/scripts"), { recursive: true });
-  writeFileSync(at("skills/查价/scripts/a.sh"), "cat 说明.txt\n"); writeFileSync(at("skills/查价/说明.txt"), "技能里的说明");
+  new Skills(at("skills")).save("查价", "查价时用", "跑脚本", [{ path: "scripts/a.sh", text: "cat 说明.txt\n" }, { path: "说明.txt", text: "技能里的说明" }]);
   expect((await pack.actions[0].run({ ...look("bash scripts/a.sh"), skill: "查价" }, "")).text).toContain("技能里的说明");
   expect((await pack.actions[0].run({ ...look("ls"), skill: "../bin" }, "")).ok).toBe(false);
 });
@@ -194,7 +194,7 @@ if (process.platform === "darwin") test("Mac 上一定藏得住", () => expect(h
 
 test.if(hides)("命令看不到、改不了玄武自己的凭据，也造不出进网页的码；干活的目录照常，常用的程序照常", async () => {
   const cover = await hidden();
-  const pack = await shellPackage({ work: at("core/work"), skills: at("core/skills"), veil: cover, limits: { seconds: 20 }, isolate: () => Promise.resolve(false) });
+  const pack = await shellPackage({ work: at("core/work"), skills: new Skills(at("core/skills")), veil: cover, limits: { seconds: 20 }, isolate: () => Promise.resolve(false) });
   const run = async (command: string) => (await pack.actions[0].run(change(command), "")).text ?? "";
   for (const way of [`cat ${at("core/devices.json")}`, `cat ${at("push.json")}`, `cat ${at("pet/device.json")}`, `ls -la ${at("core")}`, `ln ${at("core/devices.json")} ${at("x")}; cat ${at("x")}`, `ln -s ${at("core")} ${at("y")}; cat ${at("y")}/devices.json`, "cat ../devices.json", `mv ${at("core")} ${at("z")}; cat ${at("z")}/devices.json`]) expect([way, await run(way)]).toEqual([way, expect.not.stringMatching(/凭据[一二三]/)]);
   await run(`echo 假的 > ${at("core/devices.json")}; echo 假的 > ${at("push.json")}; echo 码 > ${at("core/web-code.json")}; rm -rf ${at("core/devices.json")}`);

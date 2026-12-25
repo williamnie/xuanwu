@@ -35,7 +35,7 @@ async function open(main: Step[], sub: Step[], more: { limits?: AgentLimits; sec
   core = new Core({
     dir: at("core"), clock: new RealClock(), brain, entrance: { show: () => true, presence: () => "" },
     packages: [
-      await shellPackage({ work: at("work"), skills: at("core/skills"), env, limits: { seconds: more.seconds ?? 20 }, isolate: () => Promise.resolve(false) }),
+      await shellPackage({ work: at("work"), skills: new Skills(at("core/skills")), env, limits: { seconds: more.seconds ?? 20 }, isolate: () => Promise.resolve(false) }),
       installPackage({ skills: new Skills(at("core/skills")), env }), agentPackage({ brain, core: () => core!, web: () => ({ id: "假的", search: () => Promise.resolve([]) }), limits: more.limits }),
     ],
   });

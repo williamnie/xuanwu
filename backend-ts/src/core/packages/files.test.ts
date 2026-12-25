@@ -212,3 +212,14 @@ test("主目录本身是软链接：照样看得到、拦得住，整个主目�
   rules = { block: ["~/Documents"] };
   expect((await use("read_file", { path: join(real, "Documents/笔记.md") })).text).toContain("主人设了不让看");
 });
+
+test("想用改文件的工具改技能：告诉它走 save_skill，不叫主人去放行", async () => {
+  const root = mkdtempSync(join(tmpdir(), "xuanwu-files-skill-")), work = join(root, ".xuanwu/core/work"), file = join(root, ".xuanwu/core/skills/查价/SKILL.md");
+  try {
+    mkdirSync(work, { recursive: true }); mkdirSync(join(file, ".."), { recursive: true }); writeFileSync(file, "原来的");
+    const edit = filesPackage({ home: root, work, backup: join(root, "backup"), rules: () => ({}) }).actions.find(action => action.name === "edit_file")!;
+    const { ok, text } = await edit.run({ path: file, old: "原来的", new: "改了" }, "A1", undefined, () => undefined);
+    expect([ok, text, readFileSync(file, "utf8")]).toEqual([false, expect.stringContaining("save_skill"), "原来的"]);
+    expect(text).not.toContain("放行，");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

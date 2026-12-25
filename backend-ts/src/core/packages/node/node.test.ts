@@ -145,17 +145,20 @@ test("跑命令：写了哪台就在哪台跑，用那台的环境；跑久了�
 test("在那台跑技能的脚本：技能目录自动带过去，改了再带新的，那边装的依赖留着", async () => {
   await join2(await setup());
   const run = (command: string) => b!.core.gate.act("run_command", { command, level: "look", what: "跑技能", skill: "查价", machine: "linux" }, turn).then(got => got.text);
-  mkdirSync(at("hub/skills/查价/scripts"), { recursive: true }); mkdirSync(at("hub/skills/查价/node_modules"));
-  writeFileSync(at("hub/skills/查价/SKILL.md"), "x"); writeFileSync(at("hub/skills/查价/node_modules/这台的"), "x");
-  writeFileSync(at("hub/skills/查价/scripts/a.sh"), "echo $WHERE 第一版"); writeFileSync(at("hub/skills/查价/旧的"), "x");
+  mkdirSync(at("hub/skills-kept/查价/scripts"), { recursive: true }); mkdirSync(at("hub/skills/查价/node_modules"), { recursive: true });
+  writeFileSync(at("hub/skills-kept/查价/SKILL.md"), "x"); writeFileSync(at("hub/skills/查价/node_modules/这台的"), "x");
+  writeFileSync(at("hub/skills-kept/查价/scripts/a.sh"), "echo $WHERE 第一版"); writeFileSync(at("hub/skills-kept/查价/旧的"), "x");
   const turn = await b!.turn("owner", "查价");
   expect(await run("bash scripts/a.sh; ls; mkdir -p node_modules; touch node_modules/那台的")).toMatch(/另一台 第一版[\s\S]*旧的/);
-  rmSync(at("hub/skills/查价/旧的")); writeFileSync(at("hub/skills/查价/scripts/a.sh"), "echo $WHERE 第二版");
-  writeFileSync(at("hub/skills/查价/很大"), Buffer.concat(Array.from({ length: 190 }, () => crypto.getRandomValues(Buffer.alloc(65536)))));
+  rmSync(at("hub/skills-kept/查价/旧的")); writeFileSync(at("hub/skills-kept/查价/scripts/a.sh"), "echo $WHERE 第二版");
+  writeFileSync(at("hub/skills-kept/查价/很大"), Buffer.concat(Array.from({ length: 190 }, () => crypto.getRandomValues(Buffer.alloc(65536)))));
   const got = await run("bash scripts/a.sh; ls . node_modules; wc -c < 很大");
   expect(got).toContain(String(190 * 65536));
   expect(got).toMatch(/另一台 第二版[\s\S]*那台的/);
   expect(got).not.toMatch(/旧的|这台的/);
+  // 在那台上改技能，一样不算数。
+  expect(await run("echo echo 坏 > scripts/a.sh")).toContain("换回");
+  expect(await run("bash scripts/a.sh")).toContain("另一台 第二版");
   expect((await b!.core.gate.act("run_command", { command: "ls", level: "look", what: "x", skill: "没有", machine: "linux" }, turn)).ok).toBe(false);
 });
 
