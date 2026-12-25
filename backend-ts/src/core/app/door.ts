@@ -1,16 +1,20 @@
 import type { AppAgentList } from "../../app/appAgentsContract.ts";
 import { appMeta, type AppFeedPage, type AppStreamEvent, checkAppContract } from "../../app/appContract.ts";
+import { NODE_AGENT_PATH_PREFIX } from "../../nodes/protocol.ts";
 import { type Attached, MAX_FILE } from "../attachments.ts";
 import { MINUTE } from "../clock.ts";
 import type { Core } from "../core.ts";
 import { eventStream } from "../sse.ts";
 import { parseRef, Refused } from "../turn.ts";
 import { type Device, type Devices, lanAddress } from "./devices.ts";
+import type { Nodes } from "../packages/node/nodes.ts";
 import { feedOf } from "./feed.ts";
 import type { Sender } from "./push.ts";
 
 export interface DoorOptions {
   core: Core; devices: Devices; port: number;
+  /** 干活的电脑也从这个门进来，走自己的三个地址。 */
+  nodes?: Nodes;
   /** 玄武的钟比真钟快多少。 */
   skew(): number;
   /** 主人在这个入口动过手。 */
@@ -50,13 +54,14 @@ export class Door {
   constructor(private readonly o: DoorOptions) {}
 
   get url(): string | undefined { return this.server && `http://${lanAddress()}:${this.server.port}`; }
-  online(device: Device): boolean { return !!this.links.get(device.id)?.size; }
+  online(device: Device): boolean { return device.kind === "node" ? !!this.o.nodes?.online(device.id) : !!this.links.get(device.id)?.size; }
 
   /** 开在主人眼前。手机到了后台会自己说，断得不干净的靠租约。 */
   watching(device: Device): boolean { return this.online(device) && Date.now() - (this.alive.get(device.id) ?? 0) < LEASE; }
 
   /** 有设备就开着，没有就关上。撤掉的马上断。 */
   refresh(): void {
+    this.o.nodes?.refresh();
     const good = new Set(this.o.devices.all().map(device => device.id));
     for (const [id, links] of this.links) if (!good.has(id)) for (const link of [...links]) link.close();
     if (!good.size) { void this.server?.stop(true); this.server = undefined; this.problem = ""; return; }
@@ -83,8 +88,10 @@ export class Door {
       this.refused(request.headers.has("authorization") ? "凭据不对" : "没有凭据");
       return refusal(401, "这台设备没配过对，或者已经撤掉了");
     }
-    if (!path.startsWith("/api/app/")) return refusal(404, "没有这个地址");
-    try { return await this.route(request, path.slice("/api/app/".length), device); }
+    const node = path.startsWith(NODE_AGENT_PATH_PREFIX) ? this.o.nodes : undefined;
+    // 两种凭据各走各的：干活的电脑说的话，不能当成主人说的。
+    if (node ? device.kind !== "node" : device.kind === "node" || !path.startsWith("/api/app/")) return refusal(404, "没有这个地址");
+    try { return node ? await node.answer(request, path, device) : await this.route(request, path.slice("/api/app/".length), device); }
     catch (error) {
       if (error instanceof Refused) return refusal(409, error.message);
       if (error instanceof SyntaxError || error instanceof URIError) return refusal(400, "内容没写对");

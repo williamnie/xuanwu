@@ -7,16 +7,15 @@ import { Devices } from "../app/devices.ts";
 import { DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
 import { MAX_FILE } from "../attachments.ts";
 import { Core } from "../core.ts";
-import type { Brain } from "../model.ts";
+import type { Brain, Used } from "../model.ts";
+import { openHands } from "../packages/node/hands.ts";
+import { Nodes } from "../packages/node/nodes.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { type ChatSettings, chatPackage } from "../packages/chat.ts";
-import { type FileRules, filesPackage } from "../packages/files.ts";
-import { codePackage } from "../packages/code.ts";
+import type { FileRules } from "../packages/files.ts";
 import type { Coder } from "../packages/code.ts";
 import { type CoderSettings, openCoders } from "../packages/coders.ts";
-import { sessionsPackage } from "../packages/sessions.ts";
 import { researchPackage } from "../packages/research.ts";
-import { shellPackage } from "../packages/shell.ts";
 import { type SearchSettings, sourceOf } from "../packages/web.ts";
 import { eventStream } from "../sse.ts";
 import { parseRef, Refused } from "../turn.ts";
@@ -69,10 +68,11 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
 
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
   const { chats } = settingsOf(dir);
+  // 动手的本事，这台一份，别的电脑各一份。
+  const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
+  const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ dir, home, rules, now: () => clock.now(), coders: coders.list, onUsage: spent }) }) : undefined;
   const core: Core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), await shellPackage({ work: join(dir, "work") }), filesPackage({ home, work: join(dir, "work"), backup: join(dir, "backup"), rules: () => settingsOf(dir).files ?? {} }),
-      codePackage({ dir: join(dir, "code"), home, rules: () => settingsOf(dir).files ?? {}, onUsage: used => usedBefore?.(used), coders: () => coders!.list() }),
-      sessionsPackage({ home, rules: () => settingsOf(dir).files ?? {}, now: () => clock.now() }), ...(chats?.dingtalk?.on ? [chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings: chats.dingtalk })] : [])], dailyTokenAlert: options.dailyTokenAlert,
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), ...(chats?.dingtalk?.on ? [chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings: chats.dingtalk })] : [])], dailyTokenAlert: options.dailyTokenAlert,
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;
@@ -80,7 +80,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
         // 倒计时要在他刚说话的那个入口露过面才算，别处开着没人看的不算。
         return !!seen.get(ref) && (item.state !== "counting" || !where || seen.get(ref)!.has(where)) && seen.delete(ref);
       },
-      presence: (): string => [{ name: WEB, on: pages.size > 0 }, ...devices.all().map(device => ({ name: device.name, on: door.online(device) }))].map(({ name, on }) => `${name}${on ? "开着" : "没连着"}${ago(used.get(name))}`).join("；"),
+      presence: (): string => [{ name: WEB, on: pages.size > 0 }, ...devices.all().filter(device => device.kind !== "node").map(device => ({ name: device.name, on: door.online(device) }))].map(({ name, on }) => `${name}${on ? "开着" : "没连着"}${ago(used.get(name))}`).join("；"),
     },
     onModelError: why => { problem = why; halt(); push(); }, // 模型连不上就别再拨，免得几天一晃过去什么都没办
     onChange: () => push(),
@@ -113,8 +113,8 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
     stop(ref: string): Promise<string> { halt(); return core.pressStop(ref); },
   };
   /** 输入框里能 @ 谁。网页、手机、桌宠问的是同一份。 */
-  const agents = () => (options.agents ?? (() => coders?.list() ?? []))().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null }));
-  const door: Door = new Door({ core, devices, agents, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, used: useNow, seen: sawIn, press, changed: () => push() });
+  const agents = () => options.agents ? options.agents().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })) : nodes?.agents() ?? [];
+  const door: Door = new Door({ core, devices, nodes, agents, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, used: useNow, seen: sawIn, press, changed: () => push() });
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     here: () => clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
@@ -214,7 +214,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
     skill: body => { if (!core.skills.remove(text(body, "name", 40))) throw new Refused("没有这个技能"); core.changed(); },
     /** 配一台新设备。凭据只在这一次给出来。 */
     pair: body => {
-      const { device, token } = devices.add(typeof body.name === "string" ? body.name.trim() : "", body.kind === "pet" ? "pet" : "phone");
+      const { device, token } = devices.add(typeof body.name === "string" ? body.name.trim() : "", body.kind === "pet" || body.kind === "node" ? body.kind : "phone");
       door.refresh();
       if (!door.url) { devices.remove(device.id); throw new Refused(door.problem || "门没开起来"); }
       core.journal.add("did", { text: `主人配了一台新设备：${device.name}` });
@@ -309,6 +309,6 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   core.tick();
   return {
     url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world,
-    async stop() { clearInterval(timer); halt(); pusher.close(); door.close(); core.close(); void server.stop(true); await coders?.stop(); },
+    async stop() { clearInterval(timer); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); void server.stop(true); await coders?.stop(); },
   };
 }

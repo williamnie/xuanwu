@@ -13,8 +13,12 @@ export interface Action<A = any> {
   level: Level;
   description: string;
   params: TObject;
+  /** 现在有没有地方能做。没有就先不给它看到。 */
+  offered?(): boolean;
   /** 只有主人刚说的才直接做，例如给主人的 AI 会话带话。 */
   ownerNowOnly?: boolean;
+  /** 同一个意思只留一种写法，授权和重复都按它比，例如 codex@linux 就是在 linux 上派给 codex。 */
+  tidy?(args: A): A;
   /** 参数一看就做不了的，说出原因，当场退回，不拿去问主人。 */
   refuse?(args: A): string | undefined;
   /** 卡片和倒计时上给主人看的几行。 */
@@ -51,8 +55,13 @@ export interface Worker {
   /** 只查不改的不用过关口，要改东西的过。 */
   level: "look" | "change";
   description: string;
+  /** 现在有没有地方能做。没有就先不给它看到。 */
+  offered?(): boolean;
   /** 交代单以外还要填的，例如哪个项目。 */
   params?: TObject;
+  /** 跟动作的一样。 */
+  tidy?(args: Record<string, any>): Record<string, any>;
+  refuse?(args: Record<string, any>): string | undefined;
   /** 卡片上给主人看的，不写就是交代单。 */
   preview?(args: Record<string, any>): string;
   /** 做不了就当场抛 Refused，不算派出去过。 */
@@ -62,6 +71,6 @@ export interface Worker {
 }
 interface WorkerJob { id: string; task: string; args?: Record<string, unknown>; progress(text: string): void; finish(ok: boolean, result: string): void; /** 还没做完，先说一声。 */ note?(text: string): void; log?: Log }
 interface Running {
-  /** 先断网，再连子进程一起结束；返回还剩几个没退出的进程。 */
-  stop(): Promise<number>;
+  /** 先断网，再连子进程一起结束；返回还剩几个没退出的进程；停没停说不准的，返回为什么。 */
+  stop(): Promise<number | string>;
 }

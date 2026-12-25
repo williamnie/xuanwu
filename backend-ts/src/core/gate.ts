@@ -67,6 +67,7 @@ export class Gate {
   request(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}): string {
     const action = this.action(name);
     this.alive(turn);
+    args = action.tidy?.(args) ?? args;
     const wrong = action.refuse?.(args);
     if (wrong) throw new Refused(wrong);
     const { store, clock } = this.d;
@@ -190,7 +191,9 @@ export class Gate {
     if (turn.from !== "other" && turn.from !== "ai" && turn.from !== "self") return undefined;
     return this.d.store.all<Pending>("select * from grants where kind='standing' and state='on' and action=? order by id desc", action.name).find(row => {
       const spec = JSON.parse(row.spec) as GrantSpec;
-      return spec.who.includes(turn.name) && (turn.name !== "闹钟" || turn.from === "self") && this.fitsAll(spec.args, args) && !this.overQuota(row, amountOf(action, args));
+      return spec.who.includes(turn.name) && (turn.name !== "闹钟" || turn.from === "self") && this.fitsAll(spec.args, args)
+        // 授权里没提到的参数（例如后来才有的“在哪台电脑上”），不算授权过。
+        && Object.entries(args).every(([key, value]) => value === undefined || key === action.amount || key in spec.args) && !this.overQuota(row, amountOf(action, args));
     });
   }
 
@@ -223,6 +226,7 @@ export class Gate {
     if (parseTime(`${spec.until} 00:00`) === undefined) missing.push("until");
     if (action.amount) for (const key of ["amount_max", "amount_total"] as const) if (!((spec[key] ?? 0) > 0)) missing.push(key);
     if (missing.length) throw new Refused(`授权要写全才能生效，还缺：${missing.join("、")}`);
+    spec = { ...spec, args: action.tidy?.(spec.args) ?? spec.args };
     const old = replaces === undefined ? undefined : this.row(replaces);
     if (replaces !== undefined && (old?.kind !== "standing" || !["on", "paused"].includes(old.state))) throw new Refused(`没有还在用的 G${replaces}`);
     const now = this.d.clock.now();
@@ -267,7 +271,7 @@ export class Gate {
   forbid(name: string, args: Record<string, string>, why: string, turn: Turn): string {
     this.alive(turn);
     if (turn.from !== "owner") throw new Refused("只有主人能定禁止项");
-    this.action(name);
+    args = this.action(name).tidy?.(args) ?? args;
     const now = this.d.clock.now();
     const id = this.d.store.insert("grants", { kind: "ban", action: name, args: JSON.stringify(args), state: "on", note: why, created_at: now, updated_at: now });
     const line = this.describeGrant(this.row(id));

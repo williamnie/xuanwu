@@ -1,0 +1,68 @@
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { basename, extname, join } from "node:path";
+import type { Used } from "../../model.ts";
+import type { Log, Package } from "../../package.ts";
+import { type Coder, codePackage } from "../code.ts";
+import { FileDoor, type FileRules, filesPackage, holdsKey } from "../files.ts";
+import { sessionsPackage } from "../sessions.ts";
+import { canIsolate, shellPackage } from "../shell.ts";
+
+export interface HandsOptions {
+  /** 放底账、留底和玄武自己那个目录的地方。 */
+  dir: string; home: string; now(): number; rules(): FileRules; coders(): Coder[];
+  onUsage?(used: Used): void; isolate?(): Promise<boolean>;
+}
+/** 一台电脑说自己有什么。 */
+export interface About { os: string; home: string; work: string; shell: boolean; coders: Array<{ id: string; name: string; problem: string | null }>; sessions: string[] }
+export type Hands = Awaited<ReturnType<typeof openHands>>;
+export const CHUNK = 1_000_000;
+const MOST = 200_000_000;
+
+/** 在一台电脑上动手的全部本事：文件、命令、派活、看主人的会话。玄武自己这台和别的电脑用的是同一份。 */
+export async function openHands(o: HandsOptions) {
+  const work = join(o.dir, "work"), { home, rules } = o;
+  mkdirSync(work, { recursive: true });
+  const shell = await (o.isolate ?? (() => canIsolate(work)))();
+  const door = new FileDoor({ home, work, backup: join(o.dir, "backup"), rules });
+  const sessions = sessionsPackage({ home, rules, now: o.now });
+  const packages: Package[] = [
+    await shellPackage({ work, isolate: () => Promise.resolve(true) }),
+    filesPackage({ home, work, backup: join(o.dir, "backup"), rules }),
+    codePackage({ dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, always: true }),
+    sessions,
+  ];
+  const actions = new Map(packages.flatMap(pack => pack.actions).map(action => [action.name, action]));
+  const workers = new Map(packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker]));
+  return {
+    work, home, packages, actions, workers,
+    /** 这台做不了的原因。 */
+    lacks(name: string): string | undefined {
+      if (name === "run_command" && !shell) return "没有能关住命令的隔离环境";
+      return ["code", "code_look", "look_code"].includes(name) && !o.coders().length ? "没装能派的代码 AI" : undefined;
+    },
+    about: (): About => ({ os: process.platform, home, work, shell, coders: o.coders().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })), sessions: sessions.now!().rows }),
+
+    /** 从这台拿走一份文件，一段一段的。过的是同一个门。 */
+    take(path: string, offset: number, log: Log): { name: string; size: number; data: string } {
+      const file = door.enter(path, "take", offset ? () => undefined : log), { size } = statSync(file);
+      if (!statSync(file).isFile()) throw new Error("这不是文件");
+      if (size > MOST) throw new Error(`太大了，最多 ${MOST / 1_000_000} MB`);
+      if (!offset && size < 100_000 && holdsKey(readFileSync(file, "utf8"))) { log("file", "denied", { path: file, how: "take", why: "里面是私钥" }); throw new Error("里面是私钥，不能拿"); }
+      const buffer = Buffer.alloc(Math.min(CHUNK, Math.max(0, size - offset))), fd = openSync(file, "r");
+      try { readSync(fd, buffer, 0, buffer.length, offset); } finally { closeSync(fd); }
+      return { name: basename(file), size, data: buffer.toString("base64") };
+    },
+    /** 放一份到玄武在这台的目录里。收齐了才改成正式的名字，返回放在哪。 */
+    put(part: { call: string; name: string; offset: number; data: string; last: boolean }): string {
+      if (!/^[\w-]{8,64}$/.test(part.call)) throw new Error("编号不对");
+      const half = join(work, `.${part.call}.part`), bytes = Buffer.from(part.data, "base64");
+      if (part.offset) { if (statSync(half).size !== part.offset) throw new Error("中间少了一段"); appendFileSync(half, bytes); } else writeFileSync(half, bytes);
+      if (!part.last) return "";
+      const name = basename(part.name).replace(/^\.+/, "") || "没名字", ext = extname(name);
+      let to = join(work, name);
+      for (let n = 2; existsSync(to); n++) to = join(work, `${basename(name, ext)}-${n}${ext}`);
+      renameSync(half, to);
+      return to;
+    },
+  };
+}

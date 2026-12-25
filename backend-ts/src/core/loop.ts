@@ -7,7 +7,7 @@ import { MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
 import type { Letter, Mail } from "./inbox.ts";
 import role from "./role.md" with { type: "text" };
-import { buildTools } from "./tools.ts";
+import { buildTools, toolKey } from "./tools.ts";
 import type { Turn } from "./turn.ts";
 import { letterText, recap, viewText } from "./view.ts";
 
@@ -189,11 +189,11 @@ export class Loop {
   private frontUsed = "";
 
   private async open(): Promise<AgentSession> {
-    const front = this.front();
-    if (this.session && this.frontUsed === front) return this.session;
+    const front = this.front(), key = `${toolKey(this.core)}\n${front}`;
+    if (this.session && this.frontUsed === key) return this.session;
     // 主人改了习惯或记忆：同一段对话接着用，只把最前面那段换成新的。
     this.close();
-    this.frontUsed = front;
+    this.frontUsed = key;
     const { brain, dir } = this.core.options;
     mkdirSync(this.sessionDir, { recursive: true });
     const manager = SessionManager.continueRecent(dir, this.sessionDir);

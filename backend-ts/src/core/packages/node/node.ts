@@ -1,0 +1,110 @@
+import { Database } from "bun:sqlite";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import { NodeAgent, type NodeCommandHandler } from "../../../nodes/agent.ts";
+import type { Receipt } from "../../journal.ts";
+import type { Used } from "../../model.ts";
+import type { Log } from "../../package.ts";
+import type { Coder } from "../code.ts";
+import type { FileRules } from "../files.ts";
+import { type HandsOptions, openHands } from "./hands.ts";
+
+/** 中枢和干活的电脑之间说的话。 */
+export interface RunAsk { name: string; args: Record<string, unknown>; /** 动作编号；只是看的没有。 */ id: string; call: string; block: string[] }
+export interface RunAnswer { receipt: Receipt; logs: Array<Parameters<Log>> }
+export interface JobAsk { ref: string; id: string; kind: string; task: string; args?: Record<string, unknown>; /** 上次断了，接着干。 */ again?: boolean; block: string[] }
+export type JobNews = { type: "progress" | "note"; text: string } | { type: "log"; log: Parameters<Log> } | { type: "used"; used: Used } | { type: "finish"; ok: boolean; text: string };
+
+/** 一次答复最多这么大，再大会撑破一次请求的上限，一直重发。 */
+const ANSWER_MAX = 8_000_000;
+
+export interface NodeOptions extends Omit<HandsOptions, "now" | "rules" | "onUsage"> {
+  hub: string; token: string; coders(): Coder[];
+  fetch?: typeof fetch; log?: (event: Record<string, unknown>) => void;
+}
+
+/**
+ * 干活的电脑：主动连到玄武所在的那台，照它说的动手。连接、断线重连、补发用老玄武的 NodeAgent。
+ * 要不要做由中枢的关口定；哪些文件能碰，这台自己再守一遍，主人在这台的 settings.json 里放行的只算这台的。
+ */
+export async function startNode(o: NodeOptions) {
+  const { dir } = o;
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const lock = new Database(join(dir, "node.lock"), { create: true });
+  try { lock.run("pragma busy_timeout=0"); lock.run("pragma locking_mode=exclusive"); lock.run("begin exclusive"); } catch { lock.close(); throw new Error("这台电脑上已经有一个在跑了"); }
+  let block: string[] = [], stopped = false;
+  const rules = (): FileRules => {
+    const file = join(dir, "settings.json");
+    const own = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { files?: FileRules }).files ?? {} : {};
+    return { allow: own.allow, block: [...own.block ?? [], ...block] };
+  };
+  /** 在跑的活。 */
+  const jobs = new Map<string, { id: string; stop(): Promise<number | string> }>();
+  const hands = await openHands({ ...o, now: () => Date.now(), rules, onUsage: used => { const [ref] = [...jobs.keys()].slice(-1); if (ref) tell(ref, { type: "used", used }); } });
+  const trace = (kind: string, status: string, detail: object) => appendFileSync(join(dir, "trace.jsonl"), `${JSON.stringify({ at: Date.now(), kind, status, ...detail })}\n`, { mode: 0o600 });
+  const tell = (ref: string, news: JobNews) => { if (!stopped) agent.emitRunEvent(ref, news); };
+
+  /** 做过的动作有没有做成。回音丢了，中枢靠它查。按这一趟的编号记：玄武换过库，动作编号会从头数。 */
+  const book = join(dir, "acts.json");
+  const acts = new Map<string, string>(existsSync(book) ? JSON.parse(readFileSync(book, "utf8")) as Array<[string, string]> : []);
+  const mark = (call: string, state: string) => {
+    acts.delete(call); acts.set(call, state);
+    writeFileSync(`${book}.new`, JSON.stringify([...acts].slice(-500)));
+    renameSync(`${book}.new`, book);
+  };
+  const looking = new Map<string, AbortController>();
+
+  const handlers: Record<string, NodeCommandHandler> = {
+    "core.about": () => Promise.resolve(hands.about()),
+    async "core.run"(params): Promise<RunAnswer> {
+      const { name, args, id, call, block: more } = params as RunAsk;
+      block = more;
+      const action = hands.actions.get(name), logs: RunAnswer["logs"] = [];
+      const lacks = hands.lacks(name);
+      if (!action || lacks) return { receipt: { ok: false, text: lacks ?? `这台没有 ${name}` }, logs };
+      const cancel = new AbortController();
+      looking.set(call, cancel);
+      if (id) mark(call, "started");
+      try {
+        const receipt = await action.run(args, id, cancel.signal, (...line) => { logs.push(line); trace(...line); });
+        if (id) mark(call, receipt.ok ? "done" : "not_done");
+        const answer = { receipt, logs };
+        return JSON.stringify(receipt).length > ANSWER_MAX ? { receipt: { ok: receipt.ok, text: `${receipt.text}\n（东西太大，没带回来。用 carry_file 拿过去再看）` }, logs } : answer;
+      } finally { looking.delete(call); }
+    },
+    "core.cancel": params => { looking.get((params as { call: string }).call)?.abort(); return Promise.resolve(null); },
+    "core.check": params => Promise.resolve(({ done: "done", started: "unknown" } as Record<string, string>)[acts.get((params as { call: string }).call) ?? ""] ?? "not_done"),
+    "core.job"(params, agent) {
+      const { ref, id, kind, task, args, again, block: more } = params as JobAsk;
+      block = more;
+      const worker = hands.workers.get(kind);
+      if (!worker) throw new Error(`这台没有 ${kind} 这种活`);
+      let over = false;
+      const wires = {
+        id, task, args, log: ((...line) => { trace(...line); tell(ref, { type: "log", log: line }); }) as Log,
+        progress: (text: string) => tell(ref, { type: "progress", text }), note: (text: string) => tell(ref, { type: "note", text }),
+        finish: (ok: boolean, text: string) => { over = true; tell(ref, { type: "finish", ok, text }); jobs.delete(ref); agent.finishRun(ref); },
+      };
+      agent.trackRun(ref);
+      try {
+        const running = again ? worker.resume?.(wires) : worker.start(wires);
+        if (!running) throw new Error("之前的对话接不上了");
+        if (!over) jobs.set(ref, { id, stop: running.stop });
+      } catch (error) { agent.finishRun(ref); throw error; }
+      return Promise.resolve(null);
+    },
+    async "core.stop"(params) {
+      const { ref } = params as { ref: string };
+      const left = await jobs.get(ref)?.stop() ?? 0;
+      if (!left) { jobs.delete(ref); agent.finishRun(ref); }
+      return left;
+    },
+    async "core.take"(params) { const { path, offset, block: more } = params as { path: string; offset: number; block: string[] }; block = more; const logs: RunAnswer["logs"] = []; try { return { ...hands.take(path, offset, (...line) => { logs.push(line); trace(...line); }), logs }; } catch (error) { return { problem: error instanceof Error ? error.message : String(error), logs }; } },
+    "core.put": params => Promise.resolve(hands.put(params as Parameters<typeof hands.put>[0])),
+  };
+  const agent: NodeAgent = new NodeAgent({ hubUrl: o.hub, token: o.token, allowedRoots: [], handlers, fetch: o.fetch, log: o.log, info: () => ({ hostname: hostname(), os: process.platform, providers: [], version: "" }) });
+  const done = agent.run();
+  done.catch(() => undefined);
+  return { done, /** 断开。干着的活不停，下次开起来接着。 */ async stop() { if (stopped) return; stopped = true; agent.stop(); await done.catch(() => undefined); lock.close(); } };
+}

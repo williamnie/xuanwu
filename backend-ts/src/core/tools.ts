@@ -27,6 +27,9 @@ function future(core: Core, text: string): number {
   return at;
 }
 
+/** 现在有哪些工具、各有哪些参数。变了就要重新给它。 */
+export const toolKey = (core: Core): string => [...core.actions.values(), ...core.jobs.workers.values()].filter(one => one.offered?.() !== false).map(one => `${one.name}(${Object.keys(one.params?.properties ?? {}).join()})`).join();
+
 export function buildTools(core: Core): ToolDefinition[] {
   const { store, clock, alarms, gate, journal } = core;
   const did = (turn: Turn, text: string) => { turn.did.push(text); journal.add("did", { turn: turn.id, text, status: turn.call }); return text; };
@@ -188,7 +191,7 @@ export function buildTools(core: Core): ToolDefinition[] {
   ];
 
   // 包里的动作：看的直接做，其余都交给关口。
-  const outside = [...core.actions.values()].map(action => {
+  const outside = [...core.actions.values()].filter(action => action.offered?.() !== false).map(action => {
     if (action.level === "look") return tool(action.name, action.description, action.params, async (args, turn, signal) => {
       // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
       if (action.trace) { turn.did.push(action.trace(args)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
@@ -204,7 +207,7 @@ export function buildTools(core: Core): ToolDefinition[] {
     }, false);
   });
   // 只查不改的活直接派。
-  const lookers = [...core.jobs.workers.values()].filter(worker => worker.level === "look").map(worker =>
+  const lookers = [...core.jobs.workers.values()].filter(worker => worker.level === "look" && worker.offered?.() !== false).map(worker =>
     tool(`job_${worker.name}`, worker.description, Type.Object({ ...worker.params?.properties, task: S(TASK), todo: O("属于哪件待办，例如 T3") }), (given, turn) => {
       const args = given as { task: string; todo?: string };
       const id = core.jobs.start(worker.name, args.task, { todo: args.todo ? idOf(args.todo, "T") : turn.todo, byOwner: byOwner(turn), turn: turn.id }, given);

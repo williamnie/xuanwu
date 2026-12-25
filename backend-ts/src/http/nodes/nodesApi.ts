@@ -250,7 +250,7 @@ function nodeView(context: NodesApiContext, node: RemoteNode) {
   };
 }
 
-function parseUpstreamMessages(value: unknown): NodeUpstreamMessage[] {
+export function parseUpstreamMessages(value: unknown): NodeUpstreamMessage[] {
   const messages = isRecord(value) && Array.isArray(value.messages) ? value.messages : null;
   if (!messages) throw new HttpError(400, "messages must be an array");
   if (messages.length > NODE_MESSAGES_MAX_BATCH) throw new HttpError(413, `at most ${NODE_MESSAGES_MAX_BATCH} messages per batch`);

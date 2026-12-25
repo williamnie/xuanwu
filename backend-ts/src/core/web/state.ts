@@ -27,10 +27,10 @@ export interface State {
   habits: string;
   /** 主人电脑上的文件：能看哪里，看过、动过、被拦的，新的在前。试用时没有。 */
   files?: { block: string[]; allow: string[]; seen: Array<{ id: number; at: number; status: string; path: string; why: string; by: string }> };
-  /** 主人自己的手机和桌宠。waiting 是码还没人用。 */
+  /** 主人自己的手机、桌宠和干活的电脑。waiting 是码还没人用。 */
   /** 倒计时要在哪个入口露面才开始数：主人刚说话的那个。 */
   spokeIn: string | null;
-  devices: Array<{ id: string; name: string; kind: "phone" | "pet"; online: boolean; waiting: boolean; usedAt: number | null; /** 能收锁屏提醒。 */ push: boolean }>;
+  devices: Array<{ id: string; name: string; kind: "phone" | "pet" | "node"; online: boolean; waiting: boolean; usedAt: number | null; /** 能收锁屏提醒。 */ push: boolean }>;
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
@@ -65,8 +65,8 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "s
     files: files && {
       block: files.rules.block ?? [], allow: files.rules.allow ?? [],
       seen: store.all("select j.*, (select text from journal t where t.kind='turn' and t.turn=j.turn) cause from journal j where j.kind='file' order by j.id desc limit 200").map(row => {
-        const detail = JSON.parse(row.text) as { path: string; why?: string };
-        return { id: row.id, at: row.at, status: row.status, path: detail.path.replace(files.home, "~"), why: detail.why ?? "", by: String(row.cause ?? "").replace(/^(#\d+\s*)+/, "") };
+        const detail = JSON.parse(row.text) as { path: string; why?: string; machine?: string };
+        return { id: row.id, at: row.at, status: row.status, path: detail.machine ? `${detail.machine}：${detail.path}` : detail.path.replace(files.home, "~"), why: detail.why ?? "", by: String(row.cause ?? "").replace(/^(#\d+\s*)+/, "") };
       }),
     },
     journal: store.all("select * from journal where kind not in ('mark','call','file') and not (kind='command' and status='start') order by id desc limit 120").map(row => ({ id: row.id, at: row.at, ...journalLine(core, row) })),

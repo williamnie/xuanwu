@@ -39,8 +39,9 @@ export class Jobs {
     this.core.store.run("update jobs set state='stopped', ended_at=? where id=?", this.core.clock.now(), id);
     const left = await this.running.get(id)?.stop() ?? 0;
     this.running.delete(id);
-    if (left && !this.core.dead) this.core.store.run("update jobs set progress=? where id=?", `叫停后还剩 ${left} 个进程没退出`, id);
-    return `J${id} 停了${row.progress ? `，停在：${row.progress}` : ""}${left ? `；还剩 ${left} 个进程没退出` : ""}`;
+    const still = typeof left === "string" ? left : left ? `还剩 ${left} 个进程没退出` : "";
+    if (still && !this.core.dead) this.core.store.run("update jobs set progress=? where id=?", `叫停后：${still}`, id);
+    return `J${id} 停了${row.progress ? `，停在：${row.progress}` : ""}${still ? `；${still}` : ""}`;
   }
 
   /** 关机：重启后接得上的放着，别的都断掉。 */

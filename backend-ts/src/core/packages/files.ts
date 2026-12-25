@@ -23,13 +23,16 @@ const SECRET_NAMES = [/^\.env(?!.*(example|sample|template)$)(\..*)?$/i, /\.(pem
 const SKIP = new Set(["node_modules", "site-packages", "__pycache__", "Pods"]);
 const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY/;
 
+/** 里面像是私钥。 */
+export const holdsKey = (text: string) => PRIVATE_KEY.test(text);
+
 class Denied extends Error {}
 type Found = string | Pick<Receipt, "text" | "images">;
 const inside = (path: string, dir: string) => path === dir || path.startsWith(dir + sep);
 
 /** 主人的文件只有这一个门。先记再给，拦下的也记；要加盯梢、报警，也加在这里。 */
 export class FileDoor {
-  constructor(private readonly options: FileOptions) {}
+  constructor(private readonly options: FileOptions, private readonly mac = process.platform === "darwin") {}
 
   full(path: string): string { return resolve(this.options.home, path.replace(/^~(?=\/|$)/, this.options.home)); }
   short(path: string): string { return inside(path, this.options.home) ? `~${path.slice(this.options.home.length)}` : path; }
@@ -45,6 +48,7 @@ export class FileDoor {
     if (SECRET_NAMES.some(name => name.test(basename(path)))) return "像是放密钥或登录信息的文件";
     if (opened.some(item => inside(path, item))) return undefined;
     if (!inside(path, home)) return "不在主人的主目录里";
+    if (this.mac && parts[0] === "Library") return "Mac 放钥匙串、浏览器登录和聊天记录的目录";
     if (parts[0].startsWith(".") || parts[0] === "snap") return "主目录里藏着的设置，常放密钥和登录信息";
     if (parts.some(part => SECRET_DIRS.has(part))) return "放登录信息的目录";
     return undefined;

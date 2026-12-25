@@ -26,6 +26,8 @@ export interface CodeOptions {
   /** 每次派活时现问，排在前面的先用。 */
   coders(): Coder[];
   onUsage?(used: Used): void;
+  /** 这台没装也把工具列出来，因为别的电脑可能装了。 */
+  always?: boolean;
 }
 
 const MINUTES = { change: 120, look: 30 };
@@ -45,7 +47,7 @@ const PROMPT = {
 const AGAIN = "玄武刚才重启过，你这边可能被打断了。没做完就接着做完，做完了就把结果再说一遍。";
 
 /** 一个活的底账。 */
-interface Sheet { id: string; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; result?: string }
+interface Sheet { id: string; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string }
 
 /** 只看不写主人的仓库，也不跑仓库里设的外部程序。 */
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
@@ -60,7 +62,7 @@ function looseIn(top: string): Record<string, string> {
 /** 给主人电脑上的 Codex、Claude 派活。就在主人的项目目录里干，跟他自己开一个没有两样。 */
 export function codePackage(options: CodeOptions): Package {
   const { dir, home } = options;
-  if (!options.coders().length) return { id: "code", actions: [] };
+  if (!options.always && !options.coders().length) return { id: "code", actions: [] };
   mkdirSync(dir, { recursive: true });
   const door = new FileDoor({ home, work: dir, backup: dir, rules: options.rules });
   /** 正在跑的：活的编号对着项目。 */
@@ -120,6 +122,7 @@ export function codePackage(options: CodeOptions): Package {
       const answer = [problem, said.slice(0, 4000)].filter(Boolean).join("\n");
       sheet.result = answer;
       const text = mode === "look" ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
+      if (!problem && !stopped) sheet.done = text;
       try { save(sheet); } catch { /* 底账记不下，结果也要带回去 */ }
       if (!stopped) finish(!problem, text);
     });
@@ -165,12 +168,15 @@ export function codePackage(options: CodeOptions): Package {
   /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
   const resume: Worker["resume"] = job => {
     if (!existsSync(join(dir, `${job.id}.json`))) return undefined;
-    const sheet = find(job.id), coder = options.coders().find(one => one.id === sheet.agent);
+    const sheet = find(job.id);
+    // 做完了，只是还没来得及送回去。
+    if (sheet.done !== undefined) { const { done } = sheet; setTimeout(() => job.finish(true, done)); return { stop: () => Promise.resolve(0) }; }
+    const coder = options.coders().find(one => one.id === sheet.agent);
     return coder && !coder.problem?.() && sheet.thread ? go(sheet, coder, AGAIN, job) : undefined;
   };
 
   const Project = Type.Optional(Type.String({ description: "主人的哪个项目，写目录，例如 ~/代码/网站。不知道在哪就先用 look_sessions 或者找文件。写了 continue 可以不写", maxLength: 1000 }));
-  const Agent = Type.Optional(Type.String({ description: `派给谁：${options.coders().map(one => one.id).join("、")}。主人点了名（话里写着 @谁 也是点名）才写，没点名就不写` }));
+  const Agent = Type.Optional(Type.String({ description: `派给谁：${options.coders().map(one => one.id).join("、") || "看眼前情况里那台装了哪些"}。主人点了名（话里写着 @谁 也是点名）才写，没点名就不写` }));
   const who = (args: Record<string, any>) => nameOf(args.agent) ?? "代码 agent";
   const where = (args: Record<string, any>) => `${args.project ?? ""}${args.continue ? `（接着 ${args.continue}）` : ""}`;
   return {

@@ -13,7 +13,7 @@ let tab: "todo" | "memory" | "files" | "devices" | "grant" | "journal" | "world"
 /** 正在改的那一条。改的时候这一栏不重画，免得把写到一半的字冲掉。 */
 let editing = "";
 /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
-let pairing: { name: string; kind: "phone" | "pet"; uri: string } | undefined;
+let pairing: { name: string; kind: State["devices"][number]["kind"]; uri: string } | undefined;
 const reported = new Set<string>();
 const painted = new Map<string, string>();
 
@@ -340,37 +340,37 @@ function filesTab(files: NonNullable<State["files"]>): Kid[] {
 }
 
 function devicesTab(s: State): Kid[] {
-  const start = (kind: "phone" | "pet", name: string) => async () => {
+  const start = (kind: State["devices"][number]["kind"], name: string) => async () => {
     const answer = await ask("pair", { name, kind });
     if (!answer) return;
     editing = "";
     pairing = { name, kind, uri: String(answer.uri) };
     render();
   };
-  const naming = (kind: "phone" | "pet", title: string, value: string) => {
+  const naming = (kind: State["devices"][number]["kind"], title: string, value: string) => {
     if (editing !== kind) return button(title, async () => { editing = kind; render(); }, { small: true });
     const box = tag("input", "ds-input", { maxlength: "20", "aria-label": "给它起个名字" });
     box.value = value;
-    return tag("div", "lab-field", {}, tag("span", "ds-mono-label", {}, "给它起个名字，对话里会写明是从哪台说的"), box, tag("div", "lab-actions", {},
+    return tag("div", "lab-field", {}, tag("span", "ds-mono-label", {}, kind === "node" ? "给它起个名字，派活时用它说是哪台" : "给它起个名字，对话里会写明是从哪台说的"), box, tag("div", "lab-actions", {},
       button("出码", async () => start(kind, box.value.trim())(), { icon: "check", small: true }), button("取消", async () => { editing = ""; render(); }, { icon: "x", small: true })));
   };
-  const free = (name: string) => { for (let i = 1; ; i++) { const one = i > 1 ? `${name} ${i}` : name; if (!s.devices.some(device => device.name === one)) return one; } };
+  const free = (name: string, gap = " ") => { for (let i = 1; ; i++) { const one = i > 1 ? `${name}${gap}${i}` : name; if (!s.devices.some(device => device.name === one)) return one; } };
   const code = () => {
     if (!pairing) return null;
     const { kind, name, uri } = pairing;
-    const text = kind === "pet" ? `XUANWU_PET_DIR=~/.xuanwu-pet XUANWU_PAIR='${uri}' xuanwu-pet` : uri;
-    return section(kind === "pet" ? `在那台电脑上运行，配好“${name}”` : `用玄武 App 扫，配好“${name}”`, [
+    const text = kind === "pet" ? `XUANWU_PET_DIR=~/.xuanwu-pet XUANWU_PAIR='${uri}' xuanwu-pet` : kind === "node" ? `XUANWU_PAIR='${uri}' bun run src/core/packages/node/main.ts` : uri;
+    return section(kind === "node" ? `在那台电脑的玄武代码目录 backend-ts 里运行，配好“${name}”` : kind === "pet" ? `在那台电脑上运行，配好“${name}”` : `用玄武 App 扫，配好“${name}”`, [
       ...(kind === "phone" ? [tag("div", "lab-qr", { role: "img", "aria-label": "配对二维码" }, qrCode(uri))] : []), tag("code", "lab-code", {}, text),
       tag("div", "lab-actions", {}, button("复制", () => navigator.clipboard.writeText(text), { small: true }), button("收起", async () => { pairing = undefined; render(); }, { icon: "x", small: true })),
-      note("只显示这一次，十分钟没人用就作废。谁拿到它谁就能替你说话，别发给别人。"),
+      note(kind === "node" ? "只显示这一次，十分钟没人用就作废。连上以后玄武就能在那台看文件、派代码活，规矩跟这台一样；那台不能替你说话。以后再开不用带这一串。" : "只显示这一次，十分钟没人用就作废。谁拿到它谁就能替你说话，别发给别人。"),
     ], "");
   };
   return [
     code(),
-    section("你的设备", s.devices.map(device => row(device.name, [note(`${device.waiting ? "码还没人用" : device.online ? "开着" : "没连着"}${device.waiting || device.usedAt === null ? "" : `，${dayText(device.usedAt)} ${clockText(device.usedAt)} 用过`}${device.push ? "；锁屏时会提醒" : ""}`)],
-      [button("撤掉", async () => { if (await post("unpair", { id: device.id }) && pairing?.name === device.name) { pairing = undefined; render(); } }, { icon: "x", small: true, title: "它的凭据马上作废" })], device.waiting)), "还没有。手机和桌宠配上以后，说的是同一段对话"),
-    section("配一台", [naming("phone", "配手机", free("手机")), naming("pet", "配桌宠", free("桌宠"))], ""),
-    tag("section", "lab-section", {}, note("手机和桌宠要跟这台电脑在同一个局域网里。传输没有加密，别在外面的公共网络上用。一台都没配的时候，这台电脑不对局域网开口。")),
+    section("你的设备", s.devices.map(device => row(device.name, [note(`${device.kind === "node" ? "干活的电脑，" : ""}${device.waiting ? "码还没人用" : device.online ? "开着" : "没连着"}${device.waiting || device.usedAt === null ? "" : `，${dayText(device.usedAt)} ${clockText(device.usedAt)} 用过`}${device.push ? "；锁屏时会提醒" : ""}`)],
+      [button("撤掉", async () => { if (await post("unpair", { id: device.id }) && pairing?.name === device.name) { pairing = undefined; render(); } }, { icon: "x", small: true, title: "它的凭据马上作废" })], device.waiting)), "还没有。手机和桌宠配上以后，说的是同一段对话；别的电脑配上以后，玄武能在那台干活"),
+    section("配一台", [naming("phone", "配手机", free("手机")), naming("pet", "配桌宠", free("桌宠")), naming("node", "配电脑", free("电脑", "-"))], ""),
+    tag("section", "lab-section", {}, note("它们要跟这台电脑在同一个局域网里。传输没有加密，别在外面的公共网络上用。一台都没配的时候，这台电脑不对局域网开口。")),
   ];
 }
 function qrCode(text: string): SVGSVGElement {

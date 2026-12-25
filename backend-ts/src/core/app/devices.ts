@@ -5,15 +5,15 @@ import { join } from "node:path";
 import { type Clock, MINUTE } from "../clock.ts";
 import { Refused } from "../turn.ts";
 
-export interface Device { id: string; name: string; kind: "phone" | "pet"; hash: string; pairedAt: number; /** 第一次连上的时间。空着就是码还没人用。 */ firstAt?: number;
+export interface Device { id: string; name: string; kind: "phone" | "pet" | "node"; hash: string; pairedAt: number; /** 第一次连上的时间。空着就是码还没人用。 */ firstAt?: number;
   /** 锁屏提醒：手机的推送地址，提到哪一刻为止，提过哪几件。 */ push?: { token: string; at: number; told: string[] } }
 /** 配对码多久没人用就作废。 */
 const CODE_LIFE = 10 * MINUTE;
 /** 对话里别处已经用掉的名字，设备不能叫这个。 */
-const TAKEN = ["网页", "提醒", "程序", "关口", "停止按钮", "主人", "玄武", "闹钟", "巡视"];
+const TAKEN = ["网页", "提醒", "程序", "关口", "停止按钮", "主人", "玄武", "闹钟", "巡视", "本机"];
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
-/** 主人自己的设备，一台一个凭据。这里只存凭据的指纹，原文只在配对那一刻给一次。 */
+/** 主人自己的设备，一台一个凭据。node 是干活的电脑，它的凭据只能领活，不能替主人说话。这里只存凭据的指纹，原文只在配对那一刻给一次。 */
 export class Devices {
   private list: Device[];
   private readonly file: string;
@@ -31,6 +31,7 @@ export class Devices {
 
   add(name: string, kind: Device["kind"]): { device: Device; token: string } {
     if (!/^[^\n\r｜|「」]{1,20}$/u.test(name) || TAKEN.includes(name)) throw new Refused("换个名字，20 个字以内");
+    if (kind === "node" && !/^[\p{L}\p{N}_.-]+$/u.test(name)) throw new Refused("电脑的名字只能用字、数字、点和横线，@ 点名要用");
     if (this.all().some(device => device.name === name)) throw new Refused("已经有一台叫这个名字了");
     const token = `xw_${randomBytes(24).toString("base64url")}`;
     const device: Device = { id: randomBytes(6).toString("hex"), name, kind, hash: hashOf(token), pairedAt: this.clock.now() };
