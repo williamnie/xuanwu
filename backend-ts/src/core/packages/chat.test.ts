@@ -45,6 +45,8 @@ case "$1 $2" in
   "chat +chat-messages")
     K="\${3#*=}"; echo "$@" >> $D/history-args
     [ -e "$D/history-fail-$K" ] && { echo '{"code":"Forbidden","message":"没有权限"}'; exit 1; }
+    [ -e "$D/many" ] && { bun $D/page.js "$@"; exit 0; }
+    [ -e "$D/history-slow" ] && { R="$(cat "$D/history-$K" 2>/dev/null || echo '{"messages":[]}')"; sleep 0.8; echo "$R"; exit 0; }
     [ -e "$D/history-$K" ] && cat "$D/history-$K" || echo '{"messages":[]}' ;;
   "chat +messages-mget") for a in "$@"; do case "$a" in --msg-ids=*) echo "$a" >> $D/media-args ;; esac; done; cp $D/pic.png ./截图.png; echo '{}' ;;
   "chat message")
@@ -60,6 +62,9 @@ case "$1 $2" in
 esac
 `);
   chmodSync(at("bin/dws"), 0o755);
+  writeFileSync(at("page.js"), `const arg = name => process.argv.find(one => one.startsWith("--" + name + "=")).split("=")[1];
+const rows = JSON.parse(await Bun.file(${JSON.stringify(at("many"))}).text()).filter(row => row.createTime >= Date.parse(arg("start")) && row.createTime < Date.parse(arg("end")));
+console.log(JSON.stringify({ messages: rows.reverse().slice(0, Number(arg("max-results"))) }));`);
   writeFileSync(at("pic.png"), PNG);
   process.env.PATH = `${at("bin")}:${oldPath}`;
   return {
@@ -356,4 +361,52 @@ test("不想被打扰的会话只存不叫；老玄武认识的人接过来就�
   await quiet();
   expect(mails().length).toBe(1);
   expect((await look("dingtalk_read", { query: "在吗" })).text).toContain("张三");
+});
+
+test("没填哪个号是主人本人就不开工：分不清谁是主人，宁可不收", async () => {
+  world = fakeDws();
+  await plug({ set: {} });
+  const [mail] = await letters(1);
+  expect(mail).toMatchObject({ who: "feed", name: "钉钉" });
+  expect(mail.body).toContain("DWS_SELF_ID");
+  expect(world.lines("listens")).toEqual([]);
+});
+
+test("断得久、一页装不下，往前接着翻；一直读不了的会话只说一次", async () => {
+  await open();
+  direct({ id: "d1", text: "在吗" });
+  direct({ id: "e1", text: "你好", from: "od-li", name: "李四", chat: "cid-li" });
+  await letters(2);
+  world!.flag("history-fail-od-li");
+  // 假的 dws 照着时间和条数给，跟真的一样只给最近的那些。
+  writeFileSync(world!.at("many"), JSON.stringify(Array.from({ length: 150 }, (_, i) => ({ messageId: `m${i}`, sender: "张三", senderId: "od-zhang", text: `第${i}条。`, createTime: START + 10_000 + i * 100 }))));
+  world!.flag("drop");
+  await Bun.sleep(100);
+  world!.flag("drop", false);
+  const text = await until(() => { const all = mails().map(mail => mail.body).join("\n"); return all.includes("第149条。") && all; });
+  expect(text).toContain("第0条。");
+  await until(() => mails().some(mail => mail.body.includes("没补回来")));
+  const listens = world!.lines("listens").length;
+  world!.flag("drop");
+  await Bun.sleep(100);
+  world!.flag("drop", false);
+  await until(() => world!.lines("listens").length >= listens + 3);
+  await Bun.sleep(900);
+  expect(mails().filter(mail => mail.body.includes("没补回来")).length).toBe(1);
+});
+
+test("正在补的时候又断了，后来断的那一段也补得上", async () => {
+  await open();
+  direct({ id: "d1", text: "在吗" });
+  await letters(1);
+  world!.flag("history-slow");
+  const drop = async () => { const was = world!.lines("listens").length; world!.flag("drop"); await Bun.sleep(100); world!.flag("drop", false); await until(() => world!.lines("listens").length >= was + 3); };
+  await drop();
+  await until(() => world!.lines("history-args").length >= 1); // 第一次已经在翻了
+  b!.clock.set(b!.clock.now() + 600_000);
+  const drops = drop();
+  await Bun.sleep(50);
+  history("od-zhang", [{ id: "d5", text: "第二次断线时说的", at: START + 650_000 }]);
+  await drops;
+  await until(() => mails().some(mail => mail.body.includes("第二次断线时说的")));
 });
