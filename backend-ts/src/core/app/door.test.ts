@@ -218,9 +218,10 @@ test("卡片：哪个入口点都行，只做一次；旧的卡点了不算；�
   const pet = await (await pair("Mac 桌宠", "pet")).connect();
   await post("world", { kind: "message", name: "张三", text: "1.2.3 上生产吧" });
   const [card] = await until(() => pet.cards(), cards => cards.length === 1);
+  // 先验合同：toMatchObject 会把对上的字段换成匹配器，之后这张卡就不是原样了。
+  expect(checkAppContract("app.card.v1", card)).toEqual([]);
   expect(card).toMatchObject({ id: "A1", kind: "decide", intent: "confirm", risk: "high", source: expect.stringContaining("张三") });
   expect([card.primary?.decision, ...card.secondary.map(action => action.decision)]).toEqual(["approve", "reject"]);
-  expect(checkAppContract("app.card.v1", card)).toEqual([]);
   expect((await pet.decide({ ...card, updated_at: "2020-01-01T00:00:00.000Z" }, "approve")).status).toBe(409);
   expect(lab.world!.effects()).toEqual([]);
   expect((await pet.decide(card, "approve")).status).toBe(200);
