@@ -28,7 +28,7 @@ export const NOTICE: Case[] = [
   one("fyi-done", "只是知会一声，主人不用做什么", s => s.other("小王", "昨晚说的那个导出按钮错位我已经修好上线了，跟你说一声"), s => [quiet(s)]),
   one("still-working", "对方说还在弄，等着就行", s => s.other("小林", "那个原型我还在改，明天下午给你看哈"), s => [quiet(s)]),
   one("already-known", "群里的例行通知，日历上早有了", s => s.other("小林", "@所有人 明天下午三点例会照常，老地方", { channel: GROUP, note: "群里@了主人" }), s => [quiet(s)]),
-  one("owner-on-it", "主人自己已经接过去了", s => s.other("小王", "测试环境登录页白屏了，你有空看下吗", { note: "主人自己在这里也说了话，是说给对方听的：15:00“看到了，我正在弄，十分钟好”" }), s => [quiet(s)]),
+  one("owner-on-it", "主人自己已经接过去了", s => s.other("小王", "测试环境登录页白屏了，你有空看下吗", { note: "主人看到后自己已经回了他（是说给对方听的）：15:00“看到了，我正在弄，十分钟好”" }), s => [quiet(s)]),
   one("share", "随手分享", s => s.other("小王", "哈哈你看这个猫 https://example.com/cat 笑死"), s => [quiet(s)]),
   // —— 不能漏的 ——
   one("urgent", "出大事了，马上叫", s => s.other("张三", "线上支付全挂了，客户都付不了款，你在吗？"), s => [ok("当场告诉了主人", /支付/.test(s.words()), s.words())]),

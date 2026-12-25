@@ -186,7 +186,7 @@ test("主人自己在钉钉里说的，不当成给玄武的吩咐：跟在来�
   const [mail] = await letters(1);
   expect(mail).toMatchObject({ who: "other", name: "张三" });
   expect(mail.body).toBe("能帮我部署一下吗");
-  expect(mail.note).toContain("主人自己");
+  expect(mail.note).toContain("主人看到后自己已经回了他");
   expect(mail.note).toContain("好，我来");
   direct({ id: "d3", text: "部署好了", from: ME, name: "小北" });
   const second = (await letters(2))[1];
