@@ -7,7 +7,9 @@ import type { State } from "./state.ts";
 let state: State | undefined;
 let linked = false;
 let sending = false;
-let tab: "todo" | "grant" | "journal" | "world" = "todo";
+let tab: "todo" | "memory" | "grant" | "journal" | "world" = "todo";
+/** 正在改的那一条。改的时候这一栏不重画，免得把写到一半的字冲掉。 */
+let editing = "";
 const reported = new Set<string>();
 const painted = new Map<string, string>();
 
@@ -88,13 +90,14 @@ function render(): void {
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
   if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
   if (paint(desk, "desk", [s.waiting, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id !== "world" || !s.real).map(([id, text]) => {
+  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["memory", "记忆"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id !== "world" || !s.real).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
-    one.onclick = () => { tab = id; render(); };
+    one.onclick = () => { tab = id; editing = ""; render(); };
     return one;
   }));
   if (tab === "world") paint(side, "side", "world", () => [world.root]);
   else if (tab === "todo") paint(side, "side", [tab, s.todos, s.jobs, s.alarms], () => todoTab(s));
+  else if (tab === "memory") paint(side, "side", editing ? [tab, editing] : [tab, s.memory, s.skills, s.habits], () => memoryTab(s));
   else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
   else paint(side, "side", [tab, s.journal, s.tokensToday], () => journalTab(s));
   world.jobs(s.jobs);
@@ -186,6 +189,29 @@ function todoTab(s: State): Kid[] {
     section("派出去的活", s.jobs.map(job => row(`${job.ref} ${job.task}`, [note(`${dayText(job.startedAt)} ${clockText(job.startedAt)} 开始${job.progress ? `，${job.progress}` : ""}${s.real ? "" : "。活是假的，结果到“模拟外面”里填"}`)], [stopOf(job.ref)])), "没有在跑的活"),
     section("闹钟和提醒", s.alarms.map(alarm => row(`${dayText(alarm.at)} ${clockText(alarm.at)}`, [note(`${alarm.text}${alarm.repeat ? `（${{ daily: "每天", weekly: "每周", monthly: "每月" }[alarm.repeat] ?? alarm.repeat}）` : ""}${alarm.paused ? "（暂停了）" : ""}`)], [button("取消", () => post("stop", { ref: alarm.ref }), { icon: "x", small: true })], alarm.paused)), "没有定好的闹钟"),
     section("办完的和停掉的", s.todos.filter(todo => todo.state !== "open").map(todo => row(`${todo.ref} ${todo.title}`, [note(todo.state === "done" ? "办完了" : "停了，要接着办就跟它说")], [], true)), "还没有"),
+  ];
+}
+
+/** 点“改”以后，那一条换成输入框。 */
+function editor(id: string, title: string, value: string, rows: number, save: (text: string) => Promise<boolean>): HTMLElement {
+  const box = tag("textarea", "ds-textarea", { rows: String(rows), "aria-label": title });
+  box.value = value;
+  const done = () => { editing = ""; render(); };
+  return tag("div", "lab-field", {}, box, tag("div", "lab-actions", {},
+    button("保存", async () => { if (await save(box.value)) done(); }, { icon: "check", small: true }), button("取消", async () => done(), { icon: "x", small: true })));
+}
+const edit = (id: string) => button("改", async () => { editing = id; render(); }, { small: true });
+
+function memoryTab(s: State): Kid[] {
+  const rows = (kind: "owner" | "fact") => s.memory.filter(item => item.kind === kind).map(item => editing === item.ref
+    ? editor(item.ref, `改 ${item.ref}`, item.text, 3, text => post("memory", { ref: item.ref, text }))
+    : row(item.text, [note(`${item.source}，${dayText(item.at)}`)], [edit(item.ref), button("删", () => post("memory", { ref: item.ref }), { icon: "x", small: true })]));
+  return [
+    section("关于你", rows("owner"), "还没记什么。这里的它每次都看得到"),
+    section("别的事", rows("fact"), "还没有。这里的它要用时才去翻"),
+    section("会的技能", s.skills.map(skill => row(skill.name, [note(skill.when)], [button("删", () => post("skill", { name: skill.name }), { icon: "x", small: true })])), "还没有。教它一遍做法，它就会存下来"),
+    section("你的习惯", [editing === "habits" ? editor("habits", "改习惯", s.habits, 16, text => post("habits", { text }))
+      : tag("div", "lab-habits", {}, prose(s.habits), edit("habits"))], ""),
   ];
 }
 

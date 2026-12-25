@@ -20,6 +20,10 @@ export interface State {
   waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null }>;
   grants: Array<{ ref: string; ban: boolean; text: string; state: string; seen: boolean }>;
   alarms: Array<{ ref: string; at: number; text: string; repeat: string | null; paused: boolean }>;
+  /** 新的在前。 */
+  memory: Array<{ ref: string; kind: "owner" | "fact"; text: string; source: string; at: number }>;
+  skills: Array<{ name: string; when: string }>;
+  habits: string;
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
@@ -48,6 +52,9 @@ export function stateOf(core: Core, extra: Pick<State, "real" | "skew" | "forwar
     }),
     grants: gate.grants().map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row), state: row.state, seen: !!row.shown_at })),
     alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat, paused: row.state === "paused" })),
+    memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source, at: row.at })),
+    skills: core.skills.list(),
+    habits: core.habits().trim(),
     journal: store.all("select * from journal where kind!='mark' order by id desc limit 120").map(row => ({ id: row.id, at: row.at, ...journalLine(core, row) })),
   };
 }

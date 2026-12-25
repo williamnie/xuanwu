@@ -121,6 +121,14 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
       core.record("system", core.gate.setGrant(idOf(body, "G"), body.state, undefined), "网页");
       core.changed();
     },
+    /** 带 text 是改，不带是删。 */
+    memory: body => {
+      const ref = text(body, "ref", 20);
+      if (body.text === undefined) core.memory.drop(ref, true); else core.memory.edit(ref, text(body, "text", 500));
+      core.changed();
+    },
+    habits: body => { core.memory.setHabits(text(body, "text")); core.changed(); },
+    skill: body => { if (!core.skills.remove(text(body, "name", 40))) throw new Refused("没有这个技能"); core.changed(); },
     forward: body => {
       if (!lab) throw new Refused("真用的时候不能拨钟");
       if (forwarding) throw new Refused("正在拨");

@@ -1,15 +1,17 @@
+import { join } from "node:path";
 import { Alarms } from "./alarms.ts";
 import { atHour, dayKey, stamp, type Clock } from "./clock.ts";
 import { Type } from "typebox";
 import { Store } from "./db.ts";
 import { type Cause, Gate, type Pending, type ReallyAsked } from "./gate.ts";
-import habitsDraft from "./habits.md" with { type: "text" };
 import { Inbox, type Letter } from "./inbox.ts";
 import { Jobs } from "./jobs.ts";
 import { Journal } from "./journal.ts";
+import { Memory } from "./memory.ts";
 import { Loop, TIDY } from "./loop.ts";
 import type { Brain, Used } from "./model.ts";
 import type { Action, Package } from "./package.ts";
+import { Skills } from "./skills.ts";
 import { stopAll, stopOne } from "./stop.ts";
 import { parseRef, Refused, type Turn } from "./turn.ts";
 
@@ -46,6 +48,8 @@ export class Core {
   readonly clock: Clock;
   readonly inbox: Inbox;
   readonly journal: Journal;
+  readonly memory: Memory;
+  readonly skills: Skills;
   readonly alarms: Alarms;
   readonly gate: Gate;
   readonly loop: Loop;
@@ -59,6 +63,8 @@ export class Core {
     this.clock = options.clock;
     this.inbox = new Inbox(this.store, this.clock);
     this.journal = new Journal(this.store, this.clock);
+    this.memory = new Memory(this.store, this.clock);
+    this.skills = new Skills(join(options.dir, "skills"));
     this.alarms = new Alarms(this.store, this.clock);
     for (const action of options.packages.flatMap(pack => pack.actions)) this.actions.set(action.name, action);
     this.jobs = new Jobs(this, new Map(options.packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker])));
@@ -192,8 +198,7 @@ export class Core {
     this.record("system", `今天已经用了 ${Math.round(today / 1000)}k token，超过你定的 ${Math.round(limit / 1000)}k。我照常办事，要停就按停止。`, "程序");
   }
 
-  /** 主人改过的习惯页存在库里，没改过就用初稿。 */
-  habits(): string { return this.store.get<{ text: string }>("select text from memory where kind='habits' order by id desc")?.text ?? habitsDraft; }
+  habits(): string { return this.memory.habits(); }
 
   changed(): void { if (!this.dead) this.options.onChange?.(); }
   async idle(): Promise<void> { do { await this.loop.idle(); await Promise.all(this.gate.inflight); } while (this.loop.busy || this.gate.inflight.size); }

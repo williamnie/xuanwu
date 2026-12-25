@@ -3,6 +3,7 @@ import { type Static, type TObject, Type } from "typebox";
 import { parseTime, stamp } from "./clock.ts";
 import { type Core, TASK } from "./core.ts";
 import { type GrantSpec, printOf } from "./gate.ts";
+import { idOf as memoryId } from "./memory.ts";
 import { byOwner, parseRef, Refused, type Turn } from "./turn.ts";
 import { todoLine } from "./view.ts";
 
@@ -145,23 +146,37 @@ export function buildTools(core: Core): ToolDefinition[] {
       return did(turn, `${later ? "放进下次汇报" : "告诉主人"}：${args.text}`);
     }),
 
-    tool("remember", "记一条以后用得上的事。kind 用 owner 的会一直放在你眼前，只放主人本人的作息、家人、偏好这类；其他用 fact，要用时再搜。主人的偏好只从他本人说的和做的来。", Type.Object({
-      kind: oneOf(["owner", "fact"], "owner 关于主人；fact 其他"), text: S("一句话，写明是谁什么时候说的"), replace: O("要改写或作废的旧条目里的一段原文"),
+    tool("remember", "记一条以后用得上的事。kind 用 owner 的会一直放在你眼前，只放主人本人的作息、家人、偏好这类；其他用 fact，要用时再搜。主人的偏好只从他本人说的和做的来。跟旧的对不上就用 replace 换掉旧的，别两条都留。", Type.Object({
+      kind: oneOf(["owner", "fact"], "owner 关于主人；fact 其他"), text: Type.String({ description: "一句话，看的人不用翻前文也懂。别人说的写明是谁说的", maxLength: 500 }), replace: O("要换掉的旧记忆编号，例如 M3，几条用逗号隔开"),
     }), (args, turn) => {
-      if (args.replace) store.run("delete from memory where kind=? and instr(text, ?)>0", args.kind, args.replace);
-      store.insert("memory", { kind: args.kind, text: args.text, source: turn.from === "owner" ? "主人说的" : `来自${turn.name}`, at: clock.now() });
+      if (args.kind === "owner" && turn.from !== "owner" && turn.from !== "self") throw new Refused("关于主人的只能从他本人那里来。这条要记就用 fact，写明是谁说的");
+      core.memory.save(args.kind, args.text, turn.from === "owner" ? "主人说的" : `来自${turn.name}`, (args.replace ?? "").split(/[,，、\s]+/).filter(Boolean).map(memoryId));
       return did(turn, `记住了：${args.text}`);
     }),
+    tool("forget", "忘掉一条记忆：主人让你忘的，或者已经不对、没用了的。", Type.Object({ id: S("记忆编号，例如 M3；不知道就先用 look_history 找") }), (args, turn) => {
+      core.memory.drop(args.id, turn.from === "owner");
+      return did(turn, `忘掉了 ${args.id}`);
+    }),
 
-    tool("look_history", "翻以前的对话、来信、待办和记忆。", Type.Object({ query: S("要找的词，几个词用空格隔开，有一个对上就算"), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 40 })) }), args => {
+    tool("save_skill", "主人教你一套做法时，存成技能，以后他一句话你就照着做。同名的会整个换掉。", Type.Object({
+      name: S("短名字，不带空格"), when: S("什么时候用它，写上主人会怎么说"), steps: S("步骤，写到以后不记得今天对话的你也能照做；主人规定的格式和原话照抄"),
+    }), (args, turn) => {
+      if (turn.from !== "owner") throw new Refused("只有主人能教你技能");
+      core.skills.save(args.name, args.when, args.steps);
+      return did(turn, `学会了技能：${args.name}`);
+    }),
+    tool("use_skill", "看一个技能的步骤，照着做。", Type.Object({ name: S("技能名字") }), args => core.skills.steps(args.name)),
+
+    tool("look_history", "翻以前的对话、来信、待办和记忆。", Type.Object({ query: S("要找的词，几个词用空格隔开，对上越多越靠前"), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 40 })) }), args => {
       const words = args.query.split(/\s+/).filter(Boolean).slice(0, 6);
       const limit = args.limit ?? 15;
-      const search = (table: string, columns: string, where = "1") => store.all(`select * from ${table} where ${where} and (${words.map(() => `instr(${columns}, ?)>0`).join(" or ") || "0"}) order by id desc limit ${limit}`, ...words);
+      const hits = (columns: string) => words.map(() => `(instr(${columns}, ?)>0)`).join("+") || "0";
+      const search = (table: string, columns: string, where = "1") => store.all(`select * from ${table} where ${where} and (${hits(columns)})>0 order by (${hits(columns)}) desc, id desc limit ${limit}`, ...words, ...words);
       const lines = [
         ...search("conversation", "text").map(row => `${stamp(row.at)} ${({ owner: "主人", reply: "你", proactive: "你", reminder: "提醒", system: "程序" } as Record<string, string>)[row.how]}：${row.text}`),
         ...search("inbox", "body", "who in ('other','ai','feed')").map(row => `${stamp(row.said_at)} ${row.name}（${row.channel}）：${row.body}`),
         ...search("todos", "title||want||known").map(row => `${todoLine(core, row, true)}｜${({ open: "在办", stopped: "停了", done: "办完了" } as Record<string, string>)[row.state]}`),
-        ...search("memory", "text", "kind in ('owner','fact')").map(row => `记忆（${stamp(row.at)}，${row.source}）：${row.text}`),
+        ...search("memory", "text", "kind in ('owner','fact')").map(row => `M${row.id} 记忆（${stamp(row.at)}，${row.source}）：${row.text}`),
       ];
       return lines.join("\n") || "没找到";
     }),

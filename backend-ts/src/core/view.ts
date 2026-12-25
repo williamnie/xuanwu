@@ -66,6 +66,7 @@ export function viewText(core: Core, turn: Turn): string {
   lines.push(...list("最近停掉的", stopped.map(row => `T${row.id} ${row.title}，${stamp(row.updated_at)} 停的`)));
   const closed = store.all("select * from todos where state='done' and updated_at>=? order by updated_at desc limit 5", now - 2 * DAY);
   lines.push(...list("最近办完的", closed.map(row => `T${row.id} ${row.title}`)));
+  lines.push(...list("主人让忘掉的，别再记", core.memory.gone()));
   lines.push(`主人在哪：${core.options.entrance.presence()}`);
   return lines.join("\n");
 }

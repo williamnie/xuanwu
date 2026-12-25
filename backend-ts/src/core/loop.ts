@@ -168,8 +168,22 @@ export class Loop {
   }
   private get sessionDir(): string { return join(this.core.options.dir, "sessions"); }
 
+  /** 每次都一样的放最前面，缓存才用得上：说明、习惯页、关于主人的一小页、会的技能。 */
+  private front(): string {
+    const { memory, skills } = this.core;
+    const [about, known] = [memory.list("owner").reverse(), skills.list()];
+    return [role.trim(), `主人的习惯（他自己定的，随时会改）：\n\n${memory.habits().trim()}`,
+      ...(about.length ? [`关于主人：\n\n${about.map(row => `- M${row.id} ${row.text}`).join("\n")}`] : []),
+      ...(known.length ? [`你会的技能（要用就先 use_skill 看步骤）：\n\n${known.map(skill => `- ${skill.name}：${skill.when}`).join("\n")}`] : [])].join("\n\n");
+  }
+  private frontUsed = "";
+
   private async open(): Promise<AgentSession> {
-    if (this.session) return this.session;
+    const front = this.front();
+    if (this.session && this.frontUsed === front) return this.session;
+    // 主人改了习惯或记忆：同一段对话接着用，只把最前面那段换成新的。
+    this.close();
+    this.frontUsed = front;
     const { brain, dir } = this.core.options;
     mkdirSync(this.sessionDir, { recursive: true });
     const manager = SessionManager.continueRecent(dir, this.sessionDir);
@@ -183,11 +197,9 @@ export class Loop {
       retry: { enabled: !this.core.options.simulated, maxRetries: 2 },
       cacheWarming: "off",
     });
-    const memory = this.core.store.all<{ kind: string; text: string }>("select kind, text from memory where kind='owner' order by id");
     const resourceLoader = new DefaultResourceLoader({
       cwd: dir, agentDir: join(dir, "pi"), settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-      systemPrompt: [role.trim(), `主人的习惯（他自己定的，随时会改）：\n\n${this.core.habits().trim()}`,
-        ...(memory.length ? [`关于主人：\n\n${memory.map(row => `- ${row.text}`).join("\n")}`] : [])].join("\n\n"),
+      systemPrompt: front,
       extensionFactories: [pi => {
         // 每次请求模型前，把最新一份眼前情况放在最后；旧的不留。
         pi.on("context", event => {
