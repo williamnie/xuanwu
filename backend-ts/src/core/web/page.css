@@ -55,7 +55,7 @@
 .lab-pick img { flex: 1; min-height: 0; object-fit: cover; width: 100%; }
 .lab-pick[data-state='sending'] { color: var(--text-muted); }
 .lab-pick[data-state='error'] { border-color: var(--error); color: var(--error); }
-.lab-pick .ds-icon-btn { background: var(--bg-card); height: 20px; position: absolute; right: 0; top: 0; width: 20px; }
+.lab-pick .ds-icon-btn { background: var(--bg-card); height: 20px; padding: 0; position: absolute; right: 0; top: 0; width: 20px; }
 .lab-file { align-items: center; background: var(--bg-secondary); display: flex; flex: 1; flex-direction: column; gap: var(--space-1); justify-content: center; }
 .lab-pick-name { background: var(--bg-card); font-size: var(--text-xs); overflow: hidden; padding: var(--space-0-5) var(--space-1); text-overflow: ellipsis; white-space: nowrap; }
 .lab-mine .lab-picks { margin: var(--space-1) 0; }
