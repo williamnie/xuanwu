@@ -4,6 +4,7 @@ import { NODE_AGENT_PATH_PREFIX } from "../../nodes/protocol.ts";
 import { type Attached, MAX_FILE } from "../attachments.ts";
 import { MINUTE } from "../clock.ts";
 import type { Core } from "../core.ts";
+import type { Ask } from "../web/asks.ts";
 import { eventStream } from "../sse.ts";
 import { parseRef, Refused } from "../turn.ts";
 import { type Device, type Devices, lanAddress } from "./devices.ts";
@@ -16,7 +17,7 @@ export interface DoorOptions {
   /** 干活的电脑也从这个门进来，走自己的三个地址。 */
   nodes?: Nodes;
   /** 玄武的钟比真钟快多少。 */
-  skew(): number;
+  skew(): number; /** 网页上等着点的。 */ asks?(): Ask[];
   /** 主人在这个入口动过手。 */
   used(name: string): void;
   seen(ref: string, name: string): void;
@@ -181,7 +182,7 @@ export class Door {
     });
   }
 
-  private feed(): AppFeedPage { return feedOf(this.o.core, this.o.skew()); }
+  private feed(): AppFeedPage { return feedOf(this.o.core, this.o.skew(), this.o.asks?.()); }
 
   private events(signal: AbortSignal, device: Device): Response {
     return eventStream(signal, BEAT, (send, close) => {

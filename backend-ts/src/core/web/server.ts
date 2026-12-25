@@ -25,6 +25,7 @@ import { researchPackage } from "../packages/research.ts";
 import { type SearchSettings, sourceOf } from "../packages/web.ts";
 import { veil } from "../packages/open.ts";
 import { eventStream } from "../sse.ts";
+import { Asks, NeedsCode } from "./asks.ts";
 import { Browsers, cookieOf } from "./browsers.ts";
 import { modelSorter } from "../packages/sorter.ts";
 import { parseRef, Refused } from "../turn.ts";
@@ -126,9 +127,21 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
     const where = core.store.get<{ channel: string }>("select channel from conversation where how='owner' order by id desc limit 1")?.channel;
     return where && (where === WEB || devices.all().some(device => device.name === where)) ? where : undefined;
   }
+  /** 配好的桌宠和手机。真用时只有它们点得了同意。 */
+  const approvers = () => devices.all().filter(device => device.kind !== "node" && device.firstAt !== undefined).map(device => device.name);
+  const asks = new Asks({ now: () => clock.now(), changed: () => core.changed() });
+  /** 网页上放权之前：等主人在桌宠或手机上点；带着终端里拿的一次性码也行。 */
+  async function nod(words: string, body: Body, signal: AbortSignal): Promise<void> {
+    if (!real) return;
+    if (body.code !== undefined) return browsers.spend(text(body, "code", 100));
+    if (!approvers().length) throw new NeedsCode("还没有配好的桌宠或手机，没地方点同意，先用一次性的码");
+    await asks.wait(words, signal);
+  }
   /** 主人按的按钮，记下是在哪个入口按的。 */
   const press = {
     card(ref: string, ok: boolean, from: string): void {
+      if (real && ok && from === WEB) throw new Refused("网页上点不了同意，要在桌宠或手机上点");
+      if (asks.answer(ref, ok)) { core.journal.add("did", { text: `主人在${from}上点了${ok ? "同意" : "不做"} ${ref}` }); return; }
       const id = parseRef(ref)?.id;
       if (id === undefined || !(ok ? core.gate.approve(id) : core.gate.decline(id))) throw new Refused("这张卡已经不在了");
       core.journal.add("did", { text: `主人在${from}上点了${ok ? "同意" : "不做"} ${ref}` });
@@ -143,11 +156,12 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   };
   /** 输入框里能 @ 谁。网页、手机、桌宠问的是同一份。 */
   const agents = () => options.agents ? options.agents().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })) : nodes?.agents() ?? [];
-  const door: Door = new Door({ core, devices, nodes, agents, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, used: useNow, seen: sawIn, press, changed: () => push() });
+  const door: Door = new Door({ core, devices, nodes, agents, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, asks: () => asks.all(), used: useNow, seen: sawIn, press, changed: () => push() });
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
-    here: () => clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
-  const state = (): State => stateOf(core, { real: !!real, browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
+    asks: () => asks.all().map(ask => ask.ref),
+    here: tap => !(real && tap) && clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
+  const state = (): State => stateOf(core, { real: !!real, approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
     chats: real ? [{ id: "dingtalk", name: "钉钉", on: core.actions.has("dingtalk_send"), filled: !!chatSettings().set.DWS_SELF_ID, state: core.packages.find(pack => pack.id === "dingtalk")?.now?.().rows[0] ?? "" }] : [], devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
@@ -208,7 +222,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   };
 
   /** 主人在网页上能做的事。按钮都直接绑定那一件，不经过模型。 */
-  const doors: Record<string, (body: Body) => unknown> = {
+  const doors: Record<string, (body: Body, signal: AbortSignal) => unknown> = {
     say: body => {
       halt(); useNow(WEB);
       const files = core.attachments.pick(body.files);
@@ -218,8 +232,10 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
     card: body => { useNow(WEB); press.card(`${text(body, "ref", 20)}`, body.ok === true, WEB); },
     cancel: body => { useNow(WEB); press.cancel(`A${idOf(body, "A")}`, WEB); },
     stop: async body => { useNow(WEB); return { text: await press.stop(body.ref === "all" ? "all" : text(body, "ref")) }; },
-    grant: body => {
+    grant: async (body, signal) => {
       if (body.state !== "on" && body.state !== "paused" && body.state !== "off") throw new Refused("只能恢复、暂停、关掉");
+      const row = core.gate.row(idOf(body, "G"));
+      if (row && (row.kind === "ban" ? body.state === "off" : body.state === "on")) await nod(`${row.kind === "ban" ? "解除禁止" : "恢复授权"}：${core.gate.describeGrant(row)}`, body, signal);
       core.record("system", core.gate.setGrant(idOf(body, "G"), body.state, undefined), "网页");
       core.changed();
     },
@@ -235,24 +251,28 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
     /** 没叫醒它的一封，改成叫醒。 */
     wake: body => { core.sorting.wake(Number(body.id)); core.journal.add("did", { text: `主人让它看来信 #${Number(body.id)}` }); },
     /** 不让看的和单独放行的，整个换成新的。 */
-    files: body => {
+    files: async (body, signal) => {
       const paths = (key: string) => {
         const list = body[key];
         if (!Array.isArray(list) || list.length > 200 || !list.every(item => typeof item === "string" && /^[~/]/.test(item) && item.length < 1000)) throw new Refused("路径要用 ~ 或 / 开头");
         return [...new Set(list.map((item: string) => item.trim().replace(/(.)\/+$/, "$1")))];
       };
-      writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...settingsOf(dir), files: { block: paths("block"), allow: paths("allow") } }, null, 1));
+      const next = { block: paths("block"), allow: paths("allow") }, old = settingsOf(dir).files ?? {};
+      const looser = [...next.allow.filter(path => !old.allow?.includes(path)).map(path => `放行 ${path}`), ...(old.block ?? []).filter(path => !next.block.includes(path)).map(path => `不再拦 ${path}`)];
+      if (looser.length) await nod(`让玄武能看：${looser.join("；")}`, body, signal);
+      writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...settingsOf(dir), files: next }, null, 1));
       core.journal.add("did", { text: "主人改了哪些文件能看" });
       core.changed();
     },
     /** 接上或断开一个聊天软件，马上生效。 */
-    chat: async body => {
+    chat: async (body, signal) => {
       if (!real || body.id !== "dingtalk") throw new Refused("没有这个聊天软件");
       const on = body.on === true, settings = chatSettings();
       if (on === core.actions.has("dingtalk_send")) return;
       if (on) {
         if (body.self !== undefined) settings.set.DWS_SELF_ID = text(body, "self", 200);
         if (!settings.set.DWS_SELF_ID) throw new Refused("先填你自己的 openDingTalkId，不然分不清哪句是你说的");
+        if (body.self !== undefined) await nod(`接上钉钉，以后把这个号说的话当成你说的：${settings.set.DWS_SELF_ID}`, body, signal);
         // 同一个号两边一起收，会各收一半，还会重复回。
         if (options.old && await fetch(options.old.url, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) throw new Refused("这台上的老玄武还开着，先停掉它，再打开这里的钉钉");
         if (Date.now() - chatOff < 30_000) throw new Refused("刚关掉，它还在跟钉钉断开，过半分钟再开");
@@ -294,8 +314,11 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
       core.changed();
     },
     /** 配一台新设备。凭据只在这一次给出来。 */
-    pair: body => {
-      const { device, token } = devices.add(typeof body.name === "string" ? body.name.trim() : "", body.kind === "pet" || body.kind === "node" ? body.kind : "phone");
+    pair: async (body, signal) => {
+      const name = typeof body.name === "string" ? body.name.trim() : "", kind = body.kind === "pet" || body.kind === "node" ? body.kind : "phone";
+      devices.check(name, kind);
+      await nod(`配一台新的${{ pet: "桌宠", node: "干活的电脑", phone: "手机" }[kind]}：${name}${kind === "node" ? "" : "。它能替你说话、点同意"}`, body, signal);
+      const { device, token } = devices.add(name, kind);
       door.refresh();
       if (!door.url) { devices.remove(device.id); throw new Refused(door.problem || "门没开起来"); }
       core.journal.add("did", { text: `主人配了一台新设备：${device.name}` });
@@ -343,6 +366,8 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
     },
   };
 
+  /** 主人在自己的终端里拿一次性码的那一行。 */
+  const command = `bun run ${join(import.meta.dir, "code.ts")}${dir === join(homedir(), ".xuanwu/core-home") ? "" : ` --dir ${dir}`}`;
   const server = Bun.serve({
     hostname: "127.0.0.1", port: options.port, development: false, maxRequestBodySize: MAX_FILE + 64 * 1024,
     routes: { "/": page },
@@ -364,7 +389,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
           return Response.json({}, { headers: { "set-cookie": cookieOf(token, server.port!) } });
         } catch (error) { return Response.json({ error: error instanceof Refused ? error.message : "内容没写对" }, { status: 409 }); }
       }
-      if (real && !mine && url.pathname.startsWith("/api/")) return Response.json({ error: "还没认过这个浏览器，刷新一下", command: `bun run ${join(import.meta.dir, "code.ts")}${dir === join(homedir(), ".xuanwu/core-home") ? "" : ` --dir ${dir}`}` }, { status: 401 });
+      if (real && !mine && url.pathname.startsWith("/api/")) return Response.json({ error: "还没认过这个浏览器，刷新一下", command }, { status: 401 });
       if (request.method === "GET" && url.pathname === "/api/state") return Response.json(state(), mine ? { headers: { "set-cookie": mine.cookie } } : {});
       // 在授权页点了同意，浏览器跳回来。
       if (request.method === "GET" && url.pathname === "/oauth/mcp" && mcp) {
@@ -398,8 +423,10 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
       try {
         const body: unknown = await request.json();
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Refused("内容没写对");
-        return Response.json(await doors[name](body as Body) ?? {});
+        server.timeout(request, 0); // 有的要等主人去别处点
+        return Response.json(await doors[name](body as Body, request.signal) ?? {});
       } catch (error) {
+        if (error instanceof NeedsCode) return Response.json({ error: error.message, command }, { status: 428 });
         if (error instanceof Refused || error instanceof SyntaxError) return Response.json({ error: error.message }, { status: 409 });
         console.error("[core] 网页请求出错", error);
         return Response.json({ error: "出错了，看一下终端里的日志" }, { status: 500 });
@@ -422,6 +449,6 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   core.tick();
   return {
     url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world,
-    async stop() { clearInterval(timer); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); void mcp?.close(); void server.stop(true); await coders?.stop(); },
+    async stop() { clearInterval(timer); asks.close(); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); void mcp?.close(); void server.stop(true); await coders?.stop(); },
   };
 }

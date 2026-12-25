@@ -34,6 +34,10 @@ export interface State {
   files?: { block: string[]; allow: string[]; seen: Array<{ id: number; at: number; status: string; path: string; why: string; by: string }> };
   /** 这台电脑藏不住凭据，玄武跑的命令读得到。 */
   bare: boolean;
+  /** 能点同意的桌宠和手机，空着就是还没配。试用时没有这一项，网页上直接点。 */
+  approvers?: string[];
+  /** 网页上放权、等着在桌宠或手机上点的。 */
+  asks: Array<{ ref: string; text: string }>;
   /** 认过的浏览器，凭据不在这里。 */
   browsers: Array<{ id: string; name: string; at: number }>;
   /** 主人自己的手机、桌宠和干活的电脑。waiting 是码还没人用。 */
@@ -45,7 +49,7 @@ export interface State {
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "chats" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
+export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "chats" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
   const now = clock.now();
   const turn = loop.current;

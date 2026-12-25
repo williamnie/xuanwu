@@ -21,8 +21,12 @@ const post = async (path: string, body: unknown): Promise<boolean> => !!await as
 async function ask(path: string, body: unknown): Promise<Record<string, unknown> | undefined> {
   try {
     const response = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const answer = await response.json().catch(() => ({})) as { error?: string };
+    const answer = await response.json().catch(() => ({})) as { error?: string; command?: string };
     if (response.status === 401) void begin();
+    if (response.status === 428) {
+      const given = await codeFrom(answer.command ?? "", answer.error ?? "");
+      return given ? await ask(path, { ...body as object, code: given }) : undefined;
+    }
     say(response.ok ? "" : answer.error ?? "没办成");
     return response.ok ? answer : undefined;
   } catch { say("连不上玄武，看看它还在不在跑"); return undefined; }
@@ -190,7 +194,7 @@ function render(): void {
   paint(speed, "speed", s.forwarding, () => ([["10 分钟", { minutes: 10 }], ["1 小时", { minutes: 60 }], ["1 天", { minutes: 1440 }], ["下一件事", { to: "next" }]] as const)
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
   if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  if (paint(desk, "desk", [s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
+  if (paint(desk, "desk", [s.asks, s.approvers, s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
   paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["skills", "技能"], ["mcp", "MCP"], ["files", "文件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "files" || s.files) && (id !== "letters" || s.letters) && (id !== "mcp" || s.mcp)).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => { tab = id; editing = ""; render(); };
@@ -259,13 +263,17 @@ function didList(did: string[]): HTMLElement {
   return tag("details", "lab-did", {}, tag("summary", "", {}, `这一回合做了 ${did.length} 件`), tag("ul", "", {}, ...did.map(text => tag("li", "", {}, text))));
 }
 
-function card(ref: string, tone: string, kind: string, title: string, details: Kid[], actions: HTMLElement[]): HTMLElement {
+function card(ref: string, tone: string, kind: string, title: string, details: Kid[], actions: Kid[]): HTMLElement {
   // 第一行是大白话，后面跟着的是原文和命令。
   const [first, ...rest] = title.split("\n");
   return tag("article", "ds-request-card", { "data-tone": tone, "data-ref": ref },
     tag("span", "dot"), tag("div", "", {}, tag("div", "kind", {}, `${kind} · ${ref}`), tag("div", "title", {}, first), rest.length ? code(rest.join("\n")) : null, ...details), tag("div", "actions", {}, ...actions));
 }
 const detail = (text: string) => text ? tag("div", "detail", {}, text) : null;
+
+/** 真用时网页上点不了同意：玄武能用主人的 Chrome，网页上的按钮它也按得到。 */
+const agree = (s: State, ref: string) => s.approvers ? null : button("同意", () => post("card", { ref, ok: true }), { icon: "check", small: true });
+const elsewhere = (s: State) => s.approvers && detail(s.approvers.length ? `同意要在${s.approvers.join("、")}上点` : "同意要在桌宠或手机上点。还没配，先到“设备”里配一台");
 
 function deskCards(s: State): Kid[] {
   const cards = s.waiting.map(item => {
@@ -275,15 +283,15 @@ function deskCards(s: State): Kid[] {
       const left = tag("strong", "lab-left", item.dueAt === null ? {} : { "data-due": String(item.dueAt) }, s.spokeIn && s.spokeIn !== "网页" ? `你是在${s.spokeIn}上说的，那边看到了才开始数` : "准备开始");
       return card(item.ref, "warn", "倒计时", item.text, [left, ...why], [stop()]);
     }
-    if (item.kind === "card") return card(item.ref, "warn", "等你点", item.text, why, [
-      button("同意", () => post("card", { ref: item.ref, ok: true }), { icon: "check", small: true }), button("不做", () => post("card", { ref: item.ref, ok: false }), { icon: "x", small: true })]);
+    if (item.kind === "card") return card(item.ref, "warn", "等你点", item.text, [...why, elsewhere(s)], [
+      agree(s, item.ref), button("不做", () => post("card", { ref: item.ref, ok: false }), { icon: "x", small: true })]);
     if (item.kind === "held") return card(item.ref, "idle", "按住了", item.text, [detail("你说了话，它读完再决定。还没有做"), ...why], [stop()]);
     if (item.kind === "later") return card(item.ref, "idle", "先定好的", item.text, [detail(item.when || (item.dueAt ? `${dayText(item.dueAt)} ${clockText(item.dueAt)} 自动做` : "")), ...why], [stop()]);
     if (item.kind === "started") return card(item.ref, "warn", "在做", item.text, why, []);
     return card(item.ref, "error", "结果不清楚", item.text, [detail("动手了，没拿到回执。它会去查，查不清会问你"), ...why], []);
   });
-  return [...cards, ...s.grants.filter(row => row.state === "card").map(row => card(row.ref, "warn", "长期授权，点了才生效", row.text, [], [
-    button("同意", () => post("card", { ref: row.ref, ok: true }), { icon: "check", small: true }), button("不要", () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })]))];
+  return [...s.asks.map(row => card(row.ref, "warn", "网页上要改", row.text, [elsewhere(s)], [button("算了", () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })])), ...cards, ...s.grants.filter(row => row.state === "card").map(row => card(row.ref, "warn", "长期授权，点了才生效", row.text, [elsewhere(s)], [
+    agree(s, row.ref), button("不要", () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })]))];
 }
 
 const section = (title: string, rows: HTMLElement[], empty: string) => tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, title), ...(rows.length ? rows : [note(empty)]));
@@ -504,22 +512,38 @@ function worldForms(): { root: HTMLElement; jobs(list: State["jobs"]): void } {
   };
 }
 
-/** 还没认过这个浏览器：整页只有填码的一栏。 */
-function gate(command: string): void {
+/** 填码的一栏。send 返回要告诉主人的毛病，空着就是成了。 */
+function codeForm(title: string, words: string, command: string, go: string, send: (code: string) => Promise<string>, cancel?: () => void): { form: HTMLFormElement; box: HTMLInputElement } {
   const box = tag("input", "ds-input", { maxlength: "20", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", "aria-label": "一次性的码" });
   const wrong = tag("p", "lab-problem", { role: "alert" });
   wrong.hidden = true;
-  const form = tag("form", "lab-gate", {}, tag("h1", "", {}, "这个浏览器还没认过"),
-    note("在玄武这台电脑上打开你自己的终端，运行下面这行，把出来的码填进来。认一次就记住了。"),
+  const form = tag("form", "lab-gate", {}, tag("h1", "", {}, title), note(words),
     tag("code", "lab-code", {}, command), tag("div", "lab-actions", {}, button("复制", () => navigator.clipboard.writeText(command), { small: true })),
-    tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, "一次性的码"), box), wrong, tag("button", "ds-btn ds-btn--primary", { type: "submit" }, "进入"));
-  form.onsubmit = async event => {
-    event.preventDefault();
-    const answer = await fetch("/api/enter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: box.value }) }).catch(() => undefined);
-    if (answer?.ok) return location.reload();
-    wrong.textContent = (await answer?.json().catch(() => undefined) as { error?: string } | undefined)?.error ?? "连不上玄武，看看它还在不在跑";
-    wrong.hidden = false;
-  };
+    tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, "一次性的码"), box), wrong,
+    tag("div", "lab-actions", {}, tag("button", "ds-btn ds-btn--primary", { type: "submit" }, go), cancel ? button("取消", async () => cancel(), {}) : null));
+  form.onsubmit = async event => { event.preventDefault(); wrong.textContent = await send(box.value); wrong.hidden = !wrong.textContent; };
+  return { form, box };
+}
+
+/** 还没有能点同意的桌宠或手机：要一个终端里拿的码。取消就返回空。 */
+function codeFrom(command: string, why: string): Promise<string | undefined> {
+  return new Promise(yes => {
+    const end = (code?: string) => { over.remove(); yes(code); };
+    const { form, box } = codeForm("要确认是你本人", `${why}。在玄武这台电脑上打开你自己的终端，运行下面这行，把出来的码填进来。`, command, "继续", async code => { if (!code.trim()) return "还没填"; end(code); return ""; }, () => end());
+    const over = tag("div", "lab-gate-page lab-over", { role: "dialog", "aria-modal": "true", "aria-label": "要确认是你本人" }, form);
+    over.onkeydown = event => { if (event.key === "Escape") end(); };
+    document.body.append(over);
+    box.focus();
+  });
+}
+
+/** 还没认过这个浏览器：整页只有填码的一栏。 */
+function gate(command: string): void {
+  const { form, box } = codeForm("这个浏览器还没认过", "在玄武这台电脑上打开你自己的终端，运行下面这行，把出来的码填进来。认一次就记住了。", command, "进入", async code => {
+    const answer = await fetch("/api/enter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => undefined);
+    if (answer?.ok) { location.reload(); return ""; }
+    return (await answer?.json().catch(() => undefined) as { error?: string } | undefined)?.error ?? "连不上玄武，看看它还在不在跑";
+  });
   const app = document.getElementById("app")!;
   app.className = "lab-gate-page bg-grid-tech";
   app.replaceChildren(form);

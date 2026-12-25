@@ -565,3 +565,22 @@ test("网页上放权的事也要在手机或桌宠上点：配设备、放行�
   await web.until(s => s.asks.length === 0);
   expect((await web.state()).devices.some(device => device.name === "没人等")).toBe(false);
 });
+
+test("网页开着也点不了，所以有卡要点时照样提醒手机；只是说话就不提醒", async () => {
+  const sent: string[] = [], dir = mkdtempSync(join(tmpdir(), "xuanwu-web-"));
+  dirs.push(dir);
+  const faux = await fauxBrain([say("在"), uses(call("mail", { text: "一" })), say("等你点")]);
+  const sender = { health: { status: "ok", last_failure_at: null, next_attempt_at: null } as never, send: (_token: string, _card: string, _count: number, _group: string, line = "") => { sent.push(line); return Promise.resolve("OK" as const); } };
+  lab = await startLab({ dir, port: 0, brain: faux.brain, researcher: faux.brain, home: dir, push: { sender, settle: 20, gap: 100 } });
+  lab.core.plug({ id: "mail", actions: [{ name: "mail", level: "send", description: "发信", params: Type.Object({ text: Type.String() }), preview: () => "发信", run: () => Promise.resolve({ ok: true, text: "发了" }) }] });
+  const cookie = await enter(lab.url, newCode(dir));
+  const post = (path: string, body: object) => fetch(`${lab!.url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
+  const { searchParams } = new URL((await (await post("pair", { name: "手机", kind: "phone", code: newCode(dir) })).json() as { uri: string }).uri);
+  expect((await fetch(`${searchParams.get("hub")}/api/app/push-token`, { method: "POST", headers: { authorization: `Bearer ${searchParams.get("token")}`, "content-type": "application/json" }, body: JSON.stringify({ token: "t".repeat(40) }) })).status).toBe(200);
+  await post("say", { text: "在吗" });
+  await Bun.sleep(500);
+  expect(sent).toEqual([]);
+  await post("say", { text: "发一封" });
+  for (let i = 0; i < 100 && !sent.length; i++) await Bun.sleep(30);
+  expect(sent).toEqual(["有 1 件等你"]);
+});

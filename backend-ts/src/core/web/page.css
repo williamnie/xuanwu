@@ -105,7 +105,7 @@
 .lab-gate { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-3); max-width: 480px; padding: var(--space-4-5); width: 100%; }
 .lab-gate h1 { font-size: var(--text-2xl); font-weight: 650; margin: 0; }
 .lab-gate [hidden] { display: none; }
-.lab-gate > .ds-btn { align-self: flex-start; }
+.lab-over { background: color-mix(in srgb, var(--bg-primary) 80%, transparent); inset: 0; position: fixed; z-index: 10; }
 
 @media (max-width: 980px) {
   .lab { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 320px; }

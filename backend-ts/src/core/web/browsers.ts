@@ -40,8 +40,8 @@ export class Browsers {
 
   all(): Array<Omit<Browser, "hash">> { return this.list.map(({ id, name, at }) => ({ id, name, at })); }
 
-  /** 码对了就记下这个浏览器，返回它以后要带的凭据。 */
-  enter(given: string, agent: string): string {
+  /** 用掉一个码。不对就抛 Refused。 */
+  spend(given: string): void {
     const file = codeFile(this.dir);
     const code = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as { hash: string; until: number; wrong: number } : undefined;
     if (!code || Date.now() > code.until) throw new Refused("这个码没有或者过期了，再运行一次拿新的");
@@ -50,6 +50,11 @@ export class Browsers {
       throw new Refused("码不对，看清楚再填；错五次就作废");
     }
     rmSync(file);
+  }
+
+  /** 码对了就记下这个浏览器，返回它以后要带的凭据。 */
+  enter(given: string, agent: string): string {
+    this.spend(given);
     const token = randomBytes(32).toString("base64url");
     const name = [/Edg\//.test(agent) ? "Edge" : /Chrome\//.test(agent) ? "Chrome" : /Firefox\//.test(agent) ? "Firefox" : /Safari\//.test(agent) ? "Safari" : "浏览器", /Mac OS X/.test(agent) ? "Mac" : /Windows/.test(agent) ? "Windows" : /Linux/.test(agent) ? "Linux" : ""].filter(Boolean).join("，");
     this.save([...this.list, { id: randomBytes(6).toString("hex"), hash: hashOf(token), name, at: Date.now() }]);

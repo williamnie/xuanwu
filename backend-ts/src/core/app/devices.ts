@@ -29,10 +29,15 @@ export class Devices {
     return this.list;
   }
 
-  add(name: string, kind: Device["kind"]): { device: Device; token: string } {
+  /** 这个名字用不用得了。 */
+  check(name: string, kind: Device["kind"]): void {
     if (!/^[^\n\r｜|「」]{1,20}$/u.test(name) || TAKEN.includes(name)) throw new Refused("换个名字，20 个字以内");
     if (kind === "node" && !/^[\p{L}\p{N}_.-]+$/u.test(name)) throw new Refused("电脑的名字只能用字、数字、点和横线，@ 点名要用");
     if (this.all().some(device => device.name === name)) throw new Refused("已经有一台叫这个名字了");
+  }
+
+  add(name: string, kind: Device["kind"]): { device: Device; token: string } {
+    this.check(name, kind);
     const token = `xw_${randomBytes(24).toString("base64url")}`;
     const device: Device = { id: randomBytes(6).toString("hex"), name, kind, hash: hashOf(token), pairedAt: this.clock.now() };
     this.save([...this.list, device]);

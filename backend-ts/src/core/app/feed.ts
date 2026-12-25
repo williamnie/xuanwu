@@ -3,6 +3,7 @@ import { filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
 import { levelOf } from "../package.ts";
 import type { Pending } from "../gate.ts";
+import type { Ask } from "../web/asks.ts";
 
 const KEEP = 100;
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
@@ -11,7 +12,7 @@ const clip = (text: string, max: number) => text.length > max ? `${text.slice(0,
  * 手机和桌宠看到的：同一段对话，加上等主人点的卡、倒计时和在跑的活。
  * 用的是现成 App 的合同（app.v1），多了两种卡：intent=countdown 数完就做，只能取消；intent=confirm 点了才做。
  */
-export function feedOf(core: Core, skew: number): AppFeedPage {
+export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage {
   const time = (at: number) => new Date(at - skew).toISOString();
   const { store, gate, loop } = core;
   // 回话跟它回的那句配成一对（:0 和 :1），一回合答了几句的，挂在最后一句上。
@@ -21,7 +22,10 @@ export function feedOf(core: Core, skew: number): AppFeedPage {
     role: row.how === "owner" ? "user" : "xuanwu", text: row.how === "reminder" ? `提醒：${row.text}` : row.text, at: time(row.at),
     ...attachmentsOf(row), ...toolsOf(row.id, JSON.parse(row.did) as string[]),
   }));
-  const open = [...gate.open(), ...gate.grants()].filter(row => row.state === "counting" || row.state === "card").map(row => cardOf(core, row, time));
+  const open = [...gate.open(), ...gate.grants()].filter(row => row.state === "counting" || row.state === "card").map(row => cardOf(core, row, time)).concat(asks.map(({ ref, text, at }): AppCard => ({
+    schema: "app.card.v1", id: ref, kind: "decide", tone: "wait", label: "网页上要改", intent: "confirm", subject_ref: { type: "action_proposal", id: ref }, headline: text,
+    body: "有人在玄武的网页上按了这个。不是你按的就点不做。", risk: "high", primary: { label: "同意", decision: "approve" }, secondary: [{ label: "不做", decision: "reject" }], updated_at: time(at),
+  })));
   const jobs = store.all("select * from jobs where state='running' order by id").map((job): AppCard => ({
     schema: "app.card.v1", id: `J${job.id}`, kind: "running", tone: "run", label: "在办", intent: "task", subject_ref: { type: "work", id: `J${job.id}` },
     headline: clip(job.task, 200), risk: "low", secondary: [{ label: "停下", decision: "reject" }], progress: { stage: job.progress || "在办" }, updated_at: time(job.started_at),

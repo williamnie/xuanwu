@@ -18,7 +18,7 @@ export class Pusher {
   /** 每台下一次最早什么时候能发，连着没发成几次。 */
   private readonly wait = new Map<string, { until: number; failed: number }>();
 
-  constructor(private readonly o: { core: Core; devices: Devices; settings?: PushSettings; /** 主人在电脑前。 */ here(): boolean; online(device: Device): boolean }) {
+  constructor(private readonly o: { core: Core; devices: Devices; settings?: PushSettings; /** 主人在电脑前。tap 是有卡要点，网页上点不了的话，光开着网页不算。 */ here(tap: boolean): boolean; /** 网页上等着点的。 */ asks(): string[]; online(device: Device): boolean }) {
     // 走开了、租约过了都没有动静来叫，所以自己隔一阵看一次。
     if (o.settings) this.every = setInterval(() => this.check(), Math.min(15_000, this.gap));
   }
@@ -41,14 +41,14 @@ export class Pusher {
   private async tell(sender: Sender, device: Device, mine: NonNullable<Device["push"]>): Promise<void> {
     const { core, devices } = this.o;
     const said = core.store.get<{ at: number | null }>("select max(at) at from conversation where held=0 and how!='owner'")?.at ?? 0;
-    const cards = core.gate.open().filter(row => row.state === "card").map(row => `A${row.id}`);
+    const cards = core.gate.open().filter(row => row.state === "card").map(row => `A${row.id}`).concat(this.o.asks());
     // 倒计时没露面就一直不数，得叫他来看一眼。
     const waiting = [...cards, ...core.gate.open().filter(row => row.state === "counting" && !row.held && !row.shown_at).map(row => `A${row.id}`)];
     const online = this.o.online(device);
     const news = said > mine.at;
     const fresh = waiting.filter(ref => !mine.told.includes(ref));
     if (!news && !fresh.length) return;
-    if (online || this.o.here()) { if (online || news) devices.setPush(device.id, { ...mine, at: Math.max(mine.at, said), told: online ? waiting : mine.told }); return; }
+    if (online || this.o.here(fresh.some(ref => cards.includes(ref)))) { if (online || news) devices.setPush(device.id, { ...mine, at: Math.max(mine.at, said), told: online ? waiting : mine.told }); return; }
     const slot = this.wait.get(device.id) ?? { until: 0, failed: 0 };
     if (Date.now() < slot.until) return;
     const line = fresh.length ? `有 ${waiting.length} 件等你` : "玄武有话跟你说";

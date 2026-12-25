@@ -46,22 +46,23 @@ async function readLogin(): Promise<Env> {
 const clean = (env: Env): Env => Object.fromEntries(Object.entries(env).filter(([key]) => !/^(XUANWU_|XW_)/.test(key) && !["_", "PWD", "OLDPWD", "SHLVL"].includes(key)));
 
 /**
- * 把玄武自己的目录藏起来：返回的几个词放在命令前面，那条命令和它生出来的都看不到、改不了 dir，只留 show 里的几个子目录；files 是另外要藏的文件。
+ * 把玄武自己的目录藏起来：返回的几个词放在命令前面，那条命令和它生出来的都看不到、改不了 dir，只留 show 里的几个子目录；files 是另外要藏的文件，/ 结尾的是整个目录，现在还没有也先占上。
  * 试过藏不住就返回空。它挡的是随手读到、顺手改掉；存心绕的程序可以请别的服务代跑，这里挡不住。
  */
 export async function veil(dir: string, show: string[], files: string[]): Promise<string[] | undefined> {
   mkdirSync(dir, { recursive: true });
   for (const name of show) mkdirSync(join(dir, name), { recursive: true });
-  const own = realpathSync(dir), open = show.map(name => join(own, name)), more = files.filter(file => existsSync(file)).map(file => realpathSync(file));
+  const own = realpathSync(dir), open = show.map(name => join(own, name)), more = files.filter(file => !file.endsWith("/") && existsSync(file)).map(file => realpathSync(file));
+  const whole = files.filter(file => file.endsWith("/")).map(file => { mkdirSync(file, { recursive: true, mode: 0o700 }); return realpathSync(file); });
   let words: string[];
   if (process.platform === "darwin") {
     const list = (kind: string, paths: string[]) => paths.map(path => `(${kind} ${JSON.stringify(path)})`).join(" ");
-    words = ["/usr/bin/sandbox-exec", "-p", ["(version 1)(allow default)", `(deny file-read* file-write* ${list("subpath", [own])} ${list("literal", more)})`, `(allow file-read-metadata ${list("literal", [own])})`, `(allow file-read* file-write* ${list("subpath", open)})`,
+    words = ["/usr/bin/sandbox-exec", "-p", ["(version 1)(allow default)", `(deny file-read* file-write* ${list("subpath", [own, ...whole])} ${list("literal", more)})`, `(allow file-read-metadata ${list("literal", [own])})`, `(allow file-read* file-write* ${list("subpath", open)})`,
       // ps 是带特权的程序，不单独放行就跑不起来。
       '(allow process-exec* (literal "/bin/ps") (with no-sandbox))'].join("")];
   } else {
     const ssh = "/etc/ssh/ssh_config.d", copy = join(own, "ssh.d");
-    words = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", own, ...open.flatMap(path => ["--bind", path, path]), ...more.flatMap(path => ["--ro-bind", "/dev/null", path])];
+    words = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", own, ...open.flatMap(path => ["--bind", path, path]), ...more.flatMap(path => ["--ro-bind", "/dev/null", path]), ...whole.flatMap(path => ["--tmpfs", path])];
     // 里面看系统文件都不是 root 的，ssh 会嫌它的配置不安全。换成自己名下的一份。
     if (existsSync(ssh)) {
       rmSync(copy, { recursive: true, force: true }); mkdirSync(copy);
