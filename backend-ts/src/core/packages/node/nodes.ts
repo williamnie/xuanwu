@@ -247,7 +247,7 @@ export class Nodes {
       ...base,
       get params() { return nodes.params(base.params!, "项目在哪台电脑上。点名写成 codex@名字 也一样，接着之前的活不用写"); },
       offered: () => base.offered?.() !== false && this.offered(base.name),
-      tidy: args => this.tidy(args),
+      tidy: args => this.tidy(base.tidy?.(args) ?? args),
       refuse: args => this.trouble(base.name, args),
       preview: args => { const { machine, ...rest } = this.tidy(args); return `${machine ? `在 ${machine} 上：` : ""}${base.preview?.(rest as { task: string }) ?? args.task}`; },
       start: job => {

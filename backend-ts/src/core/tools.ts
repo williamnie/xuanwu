@@ -193,17 +193,21 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     tool("check_action", "查一个结果不清楚的动作，到底做成了没有。", Type.Object({ id: S("例如 A5") }), (args, turn) => gate.check(idOf(args.id, "A"), turn), false),
 
     tool("tell_owner", "主动找主人说一句（主人的回合里用不着，直接回话就行）。用它说办到哪了、差他哪一句话。你手上的工具查得到的、能先起草交上去的，先做完再来说，别拿来问他。", Type.Object({
-      reply: Type.Optional(oneOf(["draft", "only_owner_knows", "no_reply"], "这一回合是别人来信就必填，先定这个。draft 能写出一句回他的话，写进 reply_text；程序做成卡，主人点了才发，所以要主人点头的、替他答应或改时间的都用这个，不合适他会改。only_owner_knows 写不出来，因为答案是主人自己的看法或决定，哪里都没写着；可能写在文件、文档、聊天里的不算，先去翻。no_reply 不用回他，或者回他的卡已经交过了")),
+      reply: Type.Optional(oneOf(["draft", "wants_action", "only_owner_knows", "just_fyi"], "这一回合是别人来信，或者别人提的事有了结果，就必填，先定这个。wants_action 他要主人这边做一件事，差主人点头：先把那个动作交上去（部署、改代码就是派活，项目在哪先自己找），卡出来了再填这个；不许光在 text 里问主人要不要做。draft 能写出一句回他的话，写进 reply_text；程序做成卡，主人点了才发，所以要主人点头的、替他答应或改时间的都用这个，不合适他会改。only_owner_knows 写不出来，因为答案是主人自己的看法或决定，哪里都没写着；可能写在文件、文档、聊天里的不算，先去翻。just_fyi 只是让主人知道，不用回他，也没有要主人点头、回答的；回他的卡已经交过了也填它")),
       reply_text: O("reply 是 draft 时必填，别的不填：替主人回他的话，原样发出去，不带说给主人听的"),
       text: S("说给主人的话，先说结果。写好的回话会摆在卡上，这里不用再抄一遍，也不用问要不要发"),
       when: Type.Optional(oneOf(["now", "next_report"], "now 现在就说（默认）；next_report 不急，放进下一次早上 8 点或晚上 8 点的汇报")),
     }), (args, turn) => {
       if (turn.from === "owner") throw new Refused("这是主人的回合，把要说的写在最后的回话里就行");
       const ready = args.reply === "draft", way = turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : undefined;
-      if (way && !args.reply) throw new Refused("先定回不回他，写上 reply。回话想好了就用 draft，写进 reply_text，程序会做成卡");
+      // 别人提的事，查完有了结果的那一回合也算。
+      const theirs = !!way || (turn.from === "result" && !byOwner(turn));
+      if (theirs && !args.reply) throw new Refused("先定回不回他，写上 reply。回话想好了就用 draft，写进 reply_text，程序会做成卡");
       if (ready && !args.reply_text?.trim()) throw new Refused("reply 是 draft，要把回他的话写进 reply_text");
       if (!ready && args.reply_text?.trim()) throw new Refused("写了 reply_text，reply 却不是 draft，主人看不到你写的这句。是能发给他的话就改成 draft；不是就去掉 reply_text");
       if (ready && !way) throw new Refused("这一回合不是能直接回的来信。要发给谁，用发消息的工具；这里去掉 reply 再说");
+      // 有长期授权的不逼：一交上去就真做了。
+      if (args.reply === "wants_action" && (turn.from === "other" || theirs) && !gate.cardFor(turn) && !gate.grantsOf(turn).length) throw new Refused("还没有卡，主人没有东西可点。先把要做的那个动作交上去，会出卡，他点了才做。这段话他还没看到，交完再说一遍：什么事、你查到了什么、什么时候之前");
       // 先交卡：做不成卡的当场退回，主人不会看到一句没有下文的话。
       const card = ready ? gate.request(way!.action, way!.args, turn) : "";
       // 卡现在就在他眼前，说明也得现在给。

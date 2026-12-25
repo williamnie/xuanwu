@@ -279,6 +279,8 @@ export class Gate {
     });
   }
 
+  /** 这封信引起的事，有没有卡在等主人点。 */
+  cardFor(turn: Turn): boolean { return this.open().some(row => row.state === "card" && this.causeOf(row).mails.some(id => turn.mails.some(mail => mail.id === id))); }
   private tooOld(turn: Turn): boolean { return this.d.clock.now() - Math.min(...turn.mails.map(mail => mail.said_at)) > GRANT_FRESH; }
   /** 这一回合这个人用得上的长期授权。话隔太久了，就用不上。 */
   grantsOf(turn: Turn): Pending[] {

@@ -79,7 +79,7 @@ export class Core {
     this.jobs = new Jobs(this, new Map(options.packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker])));
     // 要改东西的活也是一个对外动作，照样过关口。
     for (const worker of this.jobs.workers.values()) if (worker.level === "change") this.actions.set(`job_${worker.name}`, {
-      name: `job_${worker.name}`, level: "change", description: worker.description, get params() { return Type.Object({ ...worker.params?.properties, task: Type.String({ description: TASK }) }); }, offered: worker.offered, tidy: worker.tidy, refuse: worker.refuse,
+      name: `job_${worker.name}`, level: "change", levelOf: worker.levelOf, description: worker.description, get params() { return Type.Object({ ...worker.params?.properties, task: Type.String({ description: TASK }) }); }, offered: worker.offered, tidy: worker.tidy, refuse: worker.refuse,
       preview: args => worker.preview?.(args) ?? `派活（${worker.name}）：${args.task}`,
       run: async (args, id) => {
         const row = this.gate.row(Number(id.slice(1)));

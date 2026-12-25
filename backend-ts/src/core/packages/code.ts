@@ -10,6 +10,8 @@ import { FileDoor, type FileRules } from "./files.ts";
 /** 干活时一步步看得出来的事。 */
 export interface Step { said?: string; command?: string; ran?: { command: string; code: number | null }; thread?: string; used?: Used; /** 停下来等人点，点完它自己接着。 */ stuck?: string }
 export type Mode = "change" | "look";
+/** 做完以后还要做什么。要离开这台电脑的，派出去之前过关口：派出去以后它跑哪条命令就拦不住了。 */
+type Then = "push" | "deploy";
 /** 干活的那个 AI，主人电脑上装着的。 */
 export interface Coder {
   id: string; name: string;
@@ -33,10 +35,16 @@ export interface CodeOptions {
 const MINUTES = { change: 120, look: 30 };
 const MOST = 2;
 const SHOW = 12_000;
+/** 准不准推送、上线，照过了关口的那一栏写，不照交代单：玄武漏填了，最坏是没推。 */
+const SHIP: Record<Then | "none", string> = {
+  none: "推送、发布、部署都不做，交代单里写了也不做，要做的写在最后。",
+  push: "主人同意了这一次推送：做完、测试过了，就提交并推送到交代单写的地方，没写就推当前分支。不发布、不部署；推上去会自动上线的，先别推，写在最后。最后写清楚推了哪个分支、哪几个提交。",
+  deploy: "主人同意了这一次上线：照交代单和仓库里的部署说明来，只上交代单写的这一次。版本、环境跟交代单对不上，或者测试没过，就停下别上，写清楚卡在哪。上完要确认真的好了，看版本、看服务。中途出错别反复重试，写清楚停在哪一步、线上现在是什么样。",
+};
 const PROMPT = {
   change: `玄武替主人派给你一件活，就在你现在这个目录里做。主人不在旁边，有拿不准的自己定，最后说出来。
 
-只做交代单上的事，照仓库里的说明和现有写法来。目录里可能有主人自己没提交的改动，不是你改的别还原、别一起提交。交代单没说提交就不提交；推送、发布、部署都不做，要做的写在最后。改完跑相关的测试。
+只做交代单上的事，照仓库里的说明和现有写法来。目录里可能有主人自己没提交的改动，不是你改的别还原、别一起提交。交代单没说提交就不提交，要推送的除外。改了代码就跑相关的测试。
 
 最后用几句话写清楚：改了什么；怎么确认的，跑了什么、结果怎样；没做成的、拿不准的。没跑过就写没跑过。`,
   look: `玄武替主人派你查一个问题，就在你现在这个目录里。只查不改，什么都别写。
@@ -44,7 +52,7 @@ const PROMPT = {
 最后写清楚：结论；依据，写到哪个文件第几行，或者跑了什么、结果怎样；拿不准的。`,
 };
 
-const AGAIN = "玄武刚才重启过，你这边可能被打断了。没做完就接着做完，做完了就把结果再说一遍。";
+const AGAIN = "玄武刚才重启过，你这边可能被打断了。没做完就接着做完，做完了就把结果再说一遍。推送、上线这类，先查清楚做没做成，别再来一遍。";
 
 /** 一个活的底账。 */
 interface Sheet { id: string; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string }
@@ -161,9 +169,10 @@ export function codePackage(options: CodeOptions): Package {
 
     const base = top.ok ? git(project, "rev-parse", "-q", "--verify", "HEAD").out || undefined : undefined;
     const before = last ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。\n当时的交代：\n${last.task}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
-    const whole = `${PROMPT[mode]}${before}\n\n交代单：\n${task}`;
+    const ship = mode === "change" ? `\n\n${SHIP[args.then as Then] ?? SHIP.none}` : "";
+    const whole = `${PROMPT[mode]}${ship}${before}\n\n交代单：\n${task}`;
     const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;
-    return go({ id, mode, agent: coder.id, project, cwd, task, whole, base, loose: base ? looseIn(project) : {}, thread }, coder, thread ? `接着改，还是同样的规矩。\n\n交代单：\n${task}` : whole, job);
+    return go({ id, mode, agent: coder.id, project, cwd, task, whole, base, loose: base ? looseIn(project) : {}, thread }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${task}` : whole, job);
   };
   /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
   const resume: Worker["resume"] = job => {
@@ -182,9 +191,11 @@ export function codePackage(options: CodeOptions): Package {
   return {
     id: "code",
     workers: [
-      { name: "code", level: "change", start: start("change"), resume, params: Type.Object({ project: Project, agent: Agent, continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
-        preview: args => `派 ${who(args)} 改 ${where(args)}：${args.task}`,
-        description: "派主人电脑上的代码 AI（Codex、Claude 这些）去做一个项目里的事：修毛病、加功能、补测试。就在主人的项目目录里改，跟他自己开一个一样。改代码都派出去，别自己用 edit_file 改：它能在那个项目里跑测试，你不能。它看不到你的对话，要做什么、做到什么算完、主人说没说要提交，都写进交代单。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，漏了就接着派，再告诉主人。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
+      { name: "code", level: "change", levelOf: args => args.then ? "irreversible" : "change", start: start("change"), resume,
+        tidy: ({ then, ...rest }) => then && then !== "none" ? { ...rest, then: then in SHIP ? then : "deploy" } : rest,
+        params: Type.Object({ project: Project, agent: Agent, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。none 不推送也不上线（默认）；push 推送、提合并请求；deploy 合并、发布、部署、改线上的东西，推上去会自动上线的也算。只填主人或提的人要的，没说就不填。它只照这一栏做，交代单里写了、这里没填，它不会推" })), continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
+        preview: args => `派 ${who(args)} 做 ${where(args)}${args.then ? `，${args.then === "push" ? "做完推送" : "会上线"}` : ""}：${args.task}`,
+        description: "派主人电脑上的代码 AI（Codex、Claude 这些）去做一个项目里的事：修毛病、加功能、补测试、提交、推送、发布、部署、处理线上的服务。跟代码项目有关、要动手的都派给它，只部署不改代码的也是；别自己用 edit_file 改，也别自己跑命令去提交、推送、部署。它就在主人的项目目录里干，跟他自己开一个一样。你要做的是先弄明白，再把交代写清楚：它看不到你的对话，要什么结果、现在知道什么、哪个版本哪个环境、做到什么算完、不许动什么，都写进交代单；你会的技能里有步骤的，把步骤和脚本放在哪也写进去。怎么做让它自己定。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，漏了就接着派，再告诉主人。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
       { name: "code_look", level: "look", start: start("look"), resume, params: Type.Object({ project: Project, agent: Agent }), preview: args => `派 ${who(args)} 看 ${where(args)}：${args.task}`,
         description: "派主人电脑上的代码 AI 去查主人的一个项目，只查不改：为什么出错、某处怎么实现的。别人说有问题时，先用它弄清楚。要几分钟，结果另外来信。只是看一两个文件，用 read_file 更快。" },
     ],

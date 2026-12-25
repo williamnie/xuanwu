@@ -76,6 +76,8 @@ export interface Worker {
   name: string;
   /** 只查不改的不用过关口，要改东西的过。 */
   level: "look" | "change";
+  /** 这一次交代的比平时重，例如做完还要上线。不写就按 level。 */
+  levelOf?(args: Record<string, any>): Level;
   description: string;
   /** 现在有没有地方能做。没有就先不给它看到。 */
   offered?(): boolean;
