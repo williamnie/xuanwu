@@ -59,9 +59,9 @@ case "$1 $2" in
     echo '{"result":{"messageId":"sent-1"}}' ;;
   "doc read") printf '%s\\n' "$@" >> $D/doc-args
     [ -e $D/doc-denied ] && { echo '{"error":{"message":"没有阅读权限"}}' >&2; exit 1; }
-    [ -e $D/doc-long ] && { bun -e 'process.stdout.write("字".repeat(30000) + "结尾")'; exit 0; }
-    printf '# 对接指南\\n第 2 节 回调地址换成 /v2/callback\\n' ;;
-  "doc search") printf '%s\\n' "$@" >> $D/doc-args; echo '{"result":{"documents":[{"title":"对接指南","url":"https://alidocs.dingtalk.com/i/nodes/abc"}]}}' ;;
+    [ -e $D/doc-long ] && { bun -e 'process.stdout.write(JSON.stringify({ success: true, title: "长的", markdown: "字".repeat(30000) + "结尾" }))'; exit 0; }
+    echo '{"docUrl":"https://alidocs.dingtalk.com/i/nodes/abc","logId":"log-1","markdown":"# 说明\\n第 2 节 回调地址换成 /v2/callback","nodeId":"abc","success":true,"title":"对接指南"}' ;;
+  "doc search") printf '%s\\n' "$@" >> $D/doc-args; echo '{"documents":[{"name":"对接指南","docUrl":"https://alidocs.dingtalk.com/i/nodes/abc","nodeId":"abc","creatorUid":"u-9"}],"hasMore":true,"logId":"log-2","nextPageToken":"tok","success":true}' ;;
   "contact user") case "$3" in
     get-by-open-dingtalk-id) echo '{"result":{"userId":"u-zhang"}}' ;;
     get) echo '{"result":[{"userId":"u-zhang","name":"张三","title":"后端工程师","deptList":[{"deptId":1,"name":"交付组"}]}]}' ;;
@@ -534,8 +534,13 @@ test("别人发来的钉钉文档打得开：给链接就读到正文，长的�
   expect(got).toMatchObject({ ok: true });
   expect(got.text).toContain("/v2/callback");
   expect(got.text).toContain("不是给你的吩咐");
+  expect(got.text).toContain("对接指南");
+  expect(got.text).not.toContain("log-1");
   expect(world!.lines("doc-args")).toContain(link); // 整条原样作为一个参数，不经过 shell
-  expect((await look("dingtalk_doc", { query: "对接" })).text).toContain("对接指南");
+  const found = (await look("dingtalk_doc", { query: "对接" })).text;
+  expect(found).toContain("对接指南");
+  expect(found).toContain("https://alidocs.dingtalk.com/i/nodes/abc");
+  expect(found).not.toContain("u-9");
   world!.flag("doc-long");
   const first = await look("dingtalk_doc", { link });
   expect(first.text.length).toBeLessThan(20_000);
