@@ -3,7 +3,9 @@ import { afterEach, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { type Bench, bench } from "../exam/bench.ts";
+import { fauxBrain } from "../exam/faux.ts";
 import type { Mail } from "../inbox.ts";
 import { letterText, viewText } from "../view.ts";
 import { type ChatSettings, chatPackage } from "./chat.ts";
@@ -409,4 +411,26 @@ test("正在补的时候又断了，后来断的那一段也补得上", async ()
   history("od-zhang", [{ id: "d5", text: "第二次断线时说的", at: START + 650_000 }]);
   await drops;
   await until(() => mails().some(mail => mail.body.includes("第二次断线时说的")));
+});
+
+test("走完整一遍：同事来问，玄武起草出卡，主人点了才发，结果回到它手里", async () => {
+  const faux = await fauxBrain([
+    fauxAssistantMessage(fauxToolCall("dingtalk_send", { chat: "单聊1", text: "三点以后有空" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(""),
+    fauxAssistantMessage(""),
+  ]);
+  world = fakeDws();
+  const { dir } = world;
+  b = await bench(clock => ({ brain: faux.brain, packages: [chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "data"), work: join(dir, "work"), clock, quiet: [100, 1000], backoff: [50], catchUpAfter: 50, settings: { on: true, set: { DWS_SELF_ID: ME } } })] }));
+  await until(() => world!.lines("listens").length >= 3);
+  direct({ id: "d1", text: "下午有空吗" });
+  await until(() => b!.state(1) === "card");
+  await b.core.idle();
+  expect(world.lines("sent")).toEqual([]);
+  b.core.gate.approve(1);
+  await until(() => b!.state(1) === "done");
+  b.core.tick();
+  await b.core.idle();
+  expect(world.lines("sent")).toContain("--content=三点以后有空");
+  expect(faux.left()).toBe(0);
 });

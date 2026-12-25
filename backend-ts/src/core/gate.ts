@@ -67,6 +67,8 @@ export class Gate {
   request(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}): string {
     const action = this.action(name);
     this.alive(turn);
+    const wrong = action.refuse?.(args);
+    if (wrong) throw new Refused(wrong);
     const { store, clock } = this.d;
     const print = printOf(name, args);
     const mails = turn.mails.map(mail => mail.id);
@@ -274,7 +276,7 @@ export class Gate {
   }
 
   describeGrant(row: Pending): string {
-    const args = Object.entries(JSON.parse(row.args) as Record<string, string>).map(([key, value]) => `${key}=${value}`).join("，");
+    const args = Object.entries(JSON.parse(row.args) as Record<string, string>).map(([key, value]) => `${key}=${this.d.actions.get(row.action)?.show?.(key, value) ?? value}`).join("，");
     const state = { on: "生效中", paused: "暂停了", off: "关掉了", card: "等主人点", late: "没点，过期了" }[row.state] ?? row.state;
     if (row.kind === "ban") return `G${row.id} 禁止：${row.action}（${args || "全部"}），${state}`;
     const spec = JSON.parse(row.spec) as GrantSpec;

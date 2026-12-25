@@ -1,0 +1,104 @@
+import { join } from "node:path";
+import { LocalPluginHost, type PluginProcess } from "../../integrations/sourcePlugins/localPluginHost.ts";
+import { type ActionCommand, runOneShot, runSend, type SendOutcome } from "../../integrations/sourcePlugins/pluginActions.ts";
+import { loadPluginDir, officialPluginsDir } from "../../integrations/sourcePlugins/pluginCatalog.ts";
+import { type DirectoryResult, runDirectory } from "../../integrations/sourcePlugins/pluginDirectory.ts";
+import { hostBaseEnv, missingRequirements, runPluginCommand, settingsEnv } from "../../integrations/sourcePlugins/pluginEnv.ts";
+import { JsonlSplitter, TailBuffer } from "../../integrations/sourcePlugins/pluginLines.ts";
+import { type MediaResult, runMedia } from "../../integrations/sourcePlugins/pluginMedia.ts";
+import { type SourceEventLine, validateSourceEventLine } from "../../pi/inbox/sourceEvent.ts";
+import { MINUTE } from "../clock.ts";
+
+const BACKOFF = [5_000, 15_000, MINUTE, 5 * MINUTE];
+/** 连上这么久没断，才算稳了。 */
+const STABLE = 10 * MINUTE;
+
+export interface Target { key: string; type: "direct" | "group"; label: string; target: Record<string, unknown> | null }
+interface Hooks {
+  event(line: SourceEventLine): void;
+  label(key: string, name: string): void;
+  up(): void;
+  /** 断了，或者没连上。tell 是该让主人知道了。 */
+  down(why: string, tell: boolean): void;
+}
+
+/** 老玄武那套来源插件的外壳：起进程、断了重连、一次性的命令。收发本身都在插件里，这里不碰。 */
+export function plugged(id: string, set: Record<string, string | string[] | boolean>, backoff = BACKOFF) {
+  const loaded = loadPluginDir(join(officialPluginsDir(), id), "catalog");
+  if ("reason" in loaded) throw new Error(`插件 ${id} 读不出来：${loaded.reason}`);
+  const plugin = loaded, { source } = plugin.manifest;
+  const host = new LocalPluginHost();
+  const env = () => ({ ...hostBaseEnv(), ...settingsEnv(plugin.manifest.settings ?? [], set), XUANWU_CURSOR: "", XUANWU_SOURCE: id });
+  const command = (kind: "history" | "send" | "media" | "directory"): ActionCommand => {
+    const spec = source[kind];
+    if (!spec) throw new Error(`${id} 不支持 ${kind}`);
+    return { cwd: plugin.dir, command: spec.command, env: env(), timeoutMs: spec.timeout_ms ?? 30_000 };
+  };
+  const parse = (text: string): Record<string, unknown> => { try { const row = JSON.parse(text) as unknown; return row && typeof row === "object" ? row as Record<string, unknown> : {}; } catch { return {}; } };
+
+  /** 连不连得上，先查清楚：设置填没填、程序装没装、登没登录。 */
+  async function problem(): Promise<string | undefined> {
+    // 尤其是哪个号是主人本人：不知道就分不清谁在说话，宁可不收。
+    const empty = (plugin.manifest.settings ?? []).filter(one => one.required && !set[one.key]?.toString().trim());
+    if (empty.length) return `设置里还没填 ${empty.map(one => `${one.key}（${one.label}）`).join("、")}`;
+    const missing = await missingRequirements(plugin);
+    if (missing.length) return `还没装 ${missing.join("、")}`;
+    const check = plugin.manifest.auth?.check;
+    if (!check) return undefined;
+    const got = await runPluginCommand(plugin, check, { timeoutMs: 30_000 });
+    return got.status === 0 ? undefined : `登录不对：${(got.stderr || got.stdout || got.error || "查不出原因").split("\n")[0]}`;
+  }
+
+  return {
+    /** 一直连着收，断了隔一会儿重连，越连不上隔得越久。 */
+    listen(hooks: Hooks): () => void {
+      let stopped = false, tries = 0, told = false;
+      let child: PluginProcess | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const fail = (why: string, tellNow: boolean) => {
+        const tell = !told && (tellNow || tries >= 2);
+        told ||= tell;
+        hooks.down(why, tell);
+        timer = setTimeout(() => void connect(), backoff[Math.min(tries++, backoff.length - 1)]);
+      };
+      const connect = async (): Promise<void> => {
+        const why = await problem().catch((error: unknown) => String(error));
+        if (stopped) return;
+        if (why) return fail(why, true);
+        const tail = new TailBuffer(2048), startedAt = Date.now();
+        let signedOut = "";
+        const lines = new JsonlSplitter({ oversize: () => undefined, line: text => {
+          if (stopped) return;
+          const row = parse(text);
+          if (row.type === "chat_label") hooks.label(String(row.key), String(row.name));
+          else if (row.type === "status" && row.state === "auth_required") { signedOut = `登录不对：${String(row.detail ?? "要重新登录")}`; void child?.stop(source.stop_grace_ms ?? 20_000); }
+          else { const checked = validateSourceEventLine(row); if (checked.ok) hooks.event(checked.event); }
+        } });
+        child = host.launch({ cwd: plugin.dir, command: source.command, env: env(), keepStdinOpen: true, onStdout: chunk => lines.push(chunk), onStderr: chunk => tail.push(chunk) });
+        hooks.up();
+        const exit = await child.exited;
+        lines.end();
+        child = undefined;
+        if (stopped) return;
+        if (Date.now() - startedAt >= STABLE) { tries = 0; told = false; }
+        fail(signedOut || `连接断了：${exit.error ?? (tail.text().trim().split("\n").at(-1) || `退出码 ${exit.code}`)}`, !!signedOut);
+      };
+      void connect();
+      // 要让它自己去钉钉那边取消订阅，不能硬杀，不然下次会重复推送。
+      return () => { stopped = true; clearTimeout(timer); void child?.stop(source.stop_grace_ms ?? 20_000); };
+    },
+
+    /** 翻一个会话在这段时间里最近的几条，旧的在前。 */
+    async history(chat: Target, start: number, end: number, limit = 100): Promise<{ lines: SourceEventLine[]; error?: string }> {
+      const lines: SourceEventLine[] = [];
+      const spec = command("history");
+      const request = { chat: { key: chat.key, type: chat.type, label: chat.label }, reply_target: chat.target, start: new Date(start).toISOString(), end: new Date(end).toISOString(), limit };
+      const { exit, timedOut, stderr } = await runOneShot(host, spec, `${JSON.stringify(request)}\n`, text => { const checked = validateSourceEventLine(parse(text)); if (checked.ok) lines.push(checked.event); });
+      lines.sort((a, b) => a.occurred_at < b.occurred_at ? -1 : 1);
+      return timedOut ? { lines, error: "太久没回音" } : exit.code === 0 ? { lines } : { lines, error: exit.error ?? (stderr.split("\n").at(-1) || `退出码 ${exit.code}`) };
+    },
+    send: (key: string, target: Record<string, unknown>, text: string): Promise<SendOutcome> => runSend(host, command("send"), { idempotency_key: key, reply_target: target, text }),
+    media: (ref: string, dir: string): Promise<MediaResult> => runMedia(host, command("media"), ref, dir),
+    person: (key: string): Promise<DirectoryResult> => runDirectory(host, command("directory"), [key]),
+  };
+}

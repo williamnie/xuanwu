@@ -15,8 +15,12 @@ export interface Action<A = any> {
   params: TObject;
   /** 只有主人刚说的才直接做，例如给主人的 AI 会话带话。 */
   ownerNowOnly?: boolean;
+  /** 参数一看就做不了的，说出原因，当场退回，不拿去问主人。 */
+  refuse?(args: A): string | undefined;
   /** 卡片和倒计时上给主人看的几行。 */
   preview(args: A): string;
+  /** 长期授权的卡上，一个参数怎么写主人才看得懂，例如会话编号写成是谁。 */
+  show?(key: string, value: string): string;
   /** 要送到别人眼前的文字，关口拿它比是不是主人的原文、主人看没看过。 */
   words?(args: A): string;
   /** 说的是哪一件，例如哪个项目、哪个订单。同一件事内容变了，旧卡换新卡。 */

@@ -9,6 +9,7 @@ import { MAX_FILE } from "../attachments.ts";
 import { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
+import { type ChatSettings, chatPackage } from "../packages/chat.ts";
 import { type FileRules, filesPackage } from "../packages/files.ts";
 import { codePackage } from "../packages/code.ts";
 import type { Coder } from "../packages/code.ts";
@@ -29,7 +30,7 @@ const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
 /** 目录下的 settings.json，随时改随时生效。 */
-interface Settings { search?: SearchSettings; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings }
+interface Settings { search?: SearchSettings; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings } }
 function settingsOf(dir: string): Settings {
   const file = join(dir, "settings.json");
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Settings : {};
@@ -67,10 +68,11 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   let queued = false;
 
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
+  const { chats } = settingsOf(dir);
   const core: Core = new Core({
     dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), await shellPackage({ work: join(dir, "work") }), filesPackage({ home, work: join(dir, "work"), backup: join(dir, "backup"), rules: () => settingsOf(dir).files ?? {} }),
       codePackage({ dir: join(dir, "code"), home, rules: () => settingsOf(dir).files ?? {}, onUsage: used => usedBefore?.(used), coders: () => coders!.list() }),
-      sessionsPackage({ home, rules: () => settingsOf(dir).files ?? {}, now: () => clock.now() })], dailyTokenAlert: options.dailyTokenAlert,
+      sessionsPackage({ home, rules: () => settingsOf(dir).files ?? {}, now: () => clock.now() }), ...(chats?.dingtalk?.on ? [chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings: chats.dingtalk })] : [])], dailyTokenAlert: options.dailyTokenAlert,
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;

@@ -289,3 +289,15 @@ test("输入框里能 @ 谁，问得到；试用时没有", async () => {
   const { url } = await open();
   expect(await (await fetch(`${url}/api/agents`)).json()).toEqual([]);
 });
+
+test("钉钉不写就不接；写了 on 才接，没填全的自己说缺什么", async () => {
+  await open([], undefined, true);
+  expect(lab!.core.actions.has("dingtalk_send")).toBe(false);
+  await lab!.stop();
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-web-"));
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({ chats: { dingtalk: { on: true, set: {} } } }));
+  await open([], dir, true);
+  expect(lab!.core.actions.has("dingtalk_send")).toBe(true);
+  for (let i = 0; i < 100 && !lab!.core.store.get("select 1 from inbox"); i++) await Bun.sleep(20);
+  expect(lab!.core.store.get<{ body: string }>("select body from inbox")!.body).toContain("DWS_SELF_ID");
+});
