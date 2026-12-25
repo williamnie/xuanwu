@@ -1,17 +1,18 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "bun:test";
 import { type FauxResponseStep, fauxAssistantMessage as say, fauxToolCall as call, getCurrentTools } from "@earendil-works/pi-ai";
 import { fauxBrain } from "../exam/faux.ts";
-import { researchPackage } from "./research.ts";
-import { type Hit, readablePage, sourceOf, type WebSource } from "./web.ts";
+import { researchPackage, withHosted } from "./research.ts";
+import { type Hit, isPublic, readablePage, type SearchTool, sourceOf } from "./web.ts";
 
 /** 第 2 步考题：上网调研的子 agent。它只有搜网页、读网页两个工具，背后用谁来搜随时能换。 */
 const uses = (...calls: ReturnType<typeof call>[]) => say(calls, { stopReason: "toolUse" });
 const hit: Hit = { title: "天气", url: "https://weather.example/la", snippet: "晴，12 度" };
 const soon = () => Bun.sleep(60);
-async function lab(steps: FauxResponseStep[], source: Partial<WebSource> = {}, wait?: { total: number; each: number }) {
+async function lab(steps: FauxResponseStep[], source: Partial<SearchTool> = {}, wait?: { total: number; each: number }) {
   const { brain } = await fauxBrain(steps);
   const asked: string[] = [];
-  const web: WebSource = { id: "假的", search: async query => { asked.push(query); return [hit]; }, ...source };
+  const web: SearchTool = { id: "假的", search: async query => { asked.push(query); return [hit]; }, ...source };
   const worker = researchPackage({ brain, source: () => web, read: async url => `读了 ${url}`, wait }).workers![0];
   return { asked, run(task: string) {
     const got: { done?: [boolean, string]; progress: string[] } = { progress: [] };
@@ -104,7 +105,8 @@ test("换成接口搜索：真的发给那一家，密钥不进结果", async ()
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: request => { key = request.headers.get("x-subscription-token"); return Response.json({ web: { results: [{ title: "甲", url: "https://a.example", description: "乙" }] } }); } });
   try {
     const { brain } = await fauxBrain();
-    const hits = await sourceOf({ provider: "brave", apiKey: "secret-key", endpoint: `http://127.0.0.1:${server.port}/` }, brain).search("词", new AbortController().signal);
+    const brave = sourceOf({ provider: "brave", apiKey: "secret-key", endpoint: `http://127.0.0.1:${server.port}/` }, brain) as SearchTool;
+    const hits = await brave.search("词", new AbortController().signal);
     expect(key).toBe("secret-key");
     expect(hits).toEqual([{ title: "甲", url: "https://a.example", snippet: "乙" }]);
   } finally { void server.stop(true); }
@@ -128,17 +130,32 @@ test("读网页：只许公网。本机、内网、指到内网的域名、跳�
   } finally { void server.stop(true); }
 });
 
-test("读网页：代理把域名解析成 198.18 的占位地址时，另查真实地址来核对，连的也是真实地址", async () => {
-  const signal = new AbortController().signal;
-  const fake = async () => ["198.18.9.102"];
-  await expect(readablePage("https://inside.example/", signal, { resolve: fake, real: async () => ["192.168.1.2"] })).rejects.toThrow("内网");
-  await expect(readablePage("https://nowhere.example/", signal, { resolve: fake, real: async () => [] })).rejects.toThrow();
-  await expect(readablePage("http://198.18.9.102/", signal, { real: async () => ["93.184.215.14"] })).rejects.toThrow("内网");
-  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: request => new Response(`来的是 ${new URL(request.url).hostname}`, { headers: { "content-type": "text/plain; charset=utf-8" } }) });
-  try {
-    const text = await readablePage(`http://site.example:${server.port}/`, signal, { resolve: fake, real: async () => ["127.0.0.1"], allow: ["127.0.0.1"] });
-    expect(text).toContain("来的是 site.example");
-  } finally { void server.stop(true); }
+test("读网页：主人的网关先回 198.18 开头的地址再审计，是正常的，照连；不绕开它另查地址", async () => {
+  expect(isPublic("198.18.9.102")).toBe(true);
+  expect(isPublic("192.168.50.243")).toBe(false);
+  expect(readFileSync(new URL("./web.ts", import.meta.url), "utf8")).not.toMatch(/1\.1\.1\.1|dns-query/);
+});
+
+test("服务商自带搜索的，直接给子 agent 用，不再另开一个模型转手", async () => {
+  const { brain } = await fauxBrain();
+  const codex = sourceOf({}, brain);
+  if (!("hosted" in codex)) throw new Error("Codex 应该是自带搜索");
+  expect(codex.hosted).toEqual({ type: "web_search" });
+  expect(withHosted({ model: "m", tools: [{ type: "function", name: "read_page" }] }, codex.hosted)).toEqual({ model: "m", tools: [{ type: "function", name: "read_page" }, { type: "web_search" }] });
+  let first: any;
+  const faux = await fauxBrain([context => { first = context; return say("晴"); }]);
+  const worker = researchPackage({ brain: faux.brain, source: () => codex }).workers![0];
+  const done = await new Promise(yes => worker.start({ id: "J1", task: "查天气", progress: () => undefined, finish: (ok, text) => yes([ok, text]) }));
+  expect(done).toEqual([true, "晴"]);
+  expect(getCurrentTools(first.messages).map(tool => tool.name)).toEqual(["read_page"]); // 我们自己的搜网页不出现
+});
+
+test("模型自己查个没完也有上限，照实说没查完", async () => {
+  const { run } = await lab([async () => { await Bun.sleep(3000); return say("晚了"); }], {}, { total: 50, each: 30 });
+  const job = run("查新闻");
+  await Bun.sleep(400);
+  expect(job.got.done?.[0]).toBe(false);
+  expect(job.got.done?.[1]).toContain("太久");
 });
 
 test("它知道现在是几号几点，每件活都按开工的时候算", async () => {
