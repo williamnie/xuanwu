@@ -31,10 +31,12 @@ export interface State {
   /** 倒计时要在哪个入口露面才开始数：主人刚说话的那个。 */
   spokeIn: string | null;
   devices: Array<{ id: string; name: string; kind: "phone" | "pet" | "node"; online: boolean; waiting: boolean; usedAt: number | null; /** 能收锁屏提醒。 */ push: boolean }>;
+  /** 能接的聊天软件。filled 是本人的号填好了；state 是现在连没连着。 */
+  chats: Array<{ id: string; name: string; on: boolean; filled: boolean; state: string }>;
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "skew" | "forwarding" | "problem" | "devices" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
+export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "skew" | "forwarding" | "problem" | "devices" | "chats" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
   const now = clock.now();
   const turn = loop.current;

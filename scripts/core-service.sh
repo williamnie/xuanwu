@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# 新玄武的常驻服务（macOS 用 launchd，Linux 用 systemd 用户服务）。
+#   scripts/core-service.sh install hub          装上或更新玄武本体，网页在 http://127.0.0.1:3570
+#   XUANWU_PAIR='…' scripts/core-service.sh install node   让这台电脑给玄武干活；以后更新不用再带 XUANWU_PAIR
+#   scripts/core-service.sh stop hub|node        停掉，也不再开机自启；数据都留着
+#   scripts/core-service.sh status
+#   scripts/core-service.sh retire-old           停掉这台上的老玄武，数据和安装文件都留着
+#   scripts/core-service.sh restore-old          把老玄武开回来
+# 装的是当前提交的代码，放在 ~/.xuanwu/core-app，跟工作区分开。
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/scripts/assert-external-deploy-context.sh"
+APP="$HOME/.xuanwu/core-app"
+LOGS="$HOME/.xuanwu/logs"
+MAC=; [ "$(uname)" = Darwin ] && MAC=1
+DOMAIN="gui/$(id -u)"
+AGENTS="$HOME/Library/LaunchAgents"
+UNITS="$HOME/.config/systemd/user"
+OLD_LABELS=(com.xiaobei.xuanwu.web com.xiaobei.xuanwu.agentic com.xiaobei.xuanwu.core com.xiaobei.xuanwu)
+say() { printf '[core] %s\n' "$*"; }
+die() { printf '[core] %s\n' "$*" >&2; exit 1; }
+name_of() { case "${1:-}" in hub) echo xuanwu-core ;; node) echo xuanwu-core-node ;; *) die "要写 hub 或 node" ;; esac; }
+xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
+unload() { # 停掉一个 launchd 服务，等它真的退出
+  launchctl bootout "$DOMAIN/$1" >/dev/null 2>&1 || true
+  for _ in {1..120}; do launchctl print "$DOMAIN/$1" >/dev/null 2>&1 || return 0; sleep 0.25; done
+  die "$1 停不下来"
+}
+load() { # 刚停完马上装，launchd 有时会说忙，多试几次
+  launchctl enable "$DOMAIN/$1"
+  for _ in {1..20}; do launchctl bootstrap "$DOMAIN" "$AGENTS/$1.plist" 2>/dev/null && return 0; sleep 0.5; done
+  launchctl bootstrap "$DOMAIN" "$AGENTS/$1.plist"
+}
+
+copy_code() {
+  local bun="$1" new="$APP.new"
+  git -C "$ROOT" diff --quiet HEAD -- backend-ts docs/design-system || say "注意：没提交的改动不会装上去"
+  rm -rf "$new"; mkdir -p "$new"
+  git -C "$ROOT" archive HEAD backend-ts docs/design-system | tar -x -C "$new"
+  git -C "$ROOT" rev-parse --short HEAD > "$new/COMMIT"
+  (cd "$new/backend-ts" && "$bun" install --frozen-lockfile --production >/dev/null) || die "依赖没装上"
+}
+free_port() { # 口被别的占着的话，下面会把别人当成自己开起来了
+  [ "$1" != hub ] || ! curl -s -m 2 http://127.0.0.1:3570/ >/dev/null || die "3570 已经有别的程序在用，先关掉它"
+}
+swap_code() { rm -rf "$APP.old"; if [ -d "$APP" ]; then mv "$APP" "$APP.old"; fi; mv "$APP.new" "$APP"; }
+
+install() {
+  local kind="$1" name bun script args=() fcm="" old
+  name="$(name_of "$kind")"
+  bun="$(command -v bun)" || die "没有 bun"
+  mkdir -p "$LOGS"
+  if [ "$kind" = hub ]; then
+    script=src/core/web/main.ts; args=(--real)
+    [ -s "${CODEX_HOME:-$HOME/.codex}/auth.json" ] || die "这台还没用 ChatGPT 登录 Codex，先运行 codex login"
+    # 老玄武配过锁屏提醒的话，接着用那一份。
+    old="$AGENTS/com.xiaobei.xuanwu.core.plist"
+    [ -z "$MAC" ] || [ ! -f "$old" ] || fcm="$(plutil -extract EnvironmentVariables.XUANWU_FCM_SERVICE_ACCOUNT_FILE raw -expect string -o - "$old" 2>/dev/null)" || fcm=""
+  else
+    script=src/core/packages/node/main.ts
+    if [ -n "${XUANWU_PAIR:-}" ]; then
+      (umask 077; mkdir -p "$HOME/.xuanwu/core-node"
+        "$bun" -e 'const m=/^xuanwu:\/\/pair\?hub=(https?:\/\/[^&]+)&token=([\w-]+)$/.exec(process.env.XUANWU_PAIR); if(!m) process.exit(1); console.log(JSON.stringify({hub:m[1],token:m[2]}))' > "$HOME/.xuanwu/core-node/node.json") || die "XUANWU_PAIR 没写对，从玄武网页的“设备”里重新拿"
+    fi
+    [ -s "$HOME/.xuanwu/core-node/node.json" ] || die "还没配过，带上 XUANWU_PAIR 再来一次"
+  fi
+  copy_code "$bun"
+  if [ -n "$MAC" ]; then
+    unload "$name"; free_port "$kind"; swap_code; mkdir -p "$AGENTS"
+    [ ! -f "$LOGS/$name.log" ] || mv "$LOGS/$name.log" "$LOGS/$name.log.old"
+    { cat <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$name</string>
+<key>ProgramArguments</key><array>
+XML
+      for one in "$bun" run "$script" ${args[@]+"${args[@]}"}; do echo "<string>$(xml "$one")</string>"; done
+      cat <<XML
+</array>
+<key>WorkingDirectory</key><string>$(xml "$APP/backend-ts")</string>
+<key>EnvironmentVariables</key><dict>
+<key>PATH</key><string>$(xml "$PATH")</string>
+<key>LANG</key><string>en_US.UTF-8</string>
+XML
+      [ -z "$fcm" ] || echo "<key>XUANWU_FCM_SERVICE_ACCOUNT_FILE</key><string>$(xml "$fcm")</string>"
+      cat <<XML
+</dict>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>ThrottleInterval</key><integer>10</integer>
+<key>ExitTimeOut</key><integer>20</integer>
+<key>StandardOutPath</key><string>$(xml "$LOGS/$name.log")</string>
+<key>StandardErrorPath</key><string>$(xml "$LOGS/$name.log")</string>
+</dict></plist>
+XML
+    } > "$AGENTS/$name.plist"
+    plutil -lint "$AGENTS/$name.plist" >/dev/null
+    load "$name"
+  else
+    systemctl --user stop "$name" 2>/dev/null || true; free_port "$kind"; swap_code; mkdir -p "$UNITS"
+    cat > "$UNITS/$name.service" <<UNIT
+[Unit]
+Description=Xuanwu $kind (core)
+After=network-online.target
+[Service]
+WorkingDirectory=$APP/backend-ts
+ExecStart="$bun" run $script ${args[*]-}
+Environment="PATH=$PATH"
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=20
+[Install]
+WantedBy=default.target
+UNIT
+    systemctl --user daemon-reload
+    systemctl --user enable --now "$name" >/dev/null 2>&1
+  fi
+  check "$kind"
+}
+
+check() {
+  if [ "$1" = hub ]; then
+    for _ in {1..60}; do curl -fsS -m 2 http://127.0.0.1:3570/api/state >/dev/null 2>&1 && { say "开起来了（$(cat "$APP/COMMIT")），网页 http://127.0.0.1:3570"; return; }; sleep 0.5; done
+  else
+    # 每次启动单独有一行“连上了”，看的是装完以后新出来的。
+    for _ in {1..60}; do recent_log xuanwu-core-node | grep -q '"node.connected"' && { say "连上玄武了（$(cat "$APP/COMMIT")）"; return; }; sleep 0.5; done
+  fi
+  recent_log "$(name_of "$1")" | tail -20 >&2; die "三十秒了还没起来，上面是日志；旧代码在 $APP.old"
+}
+recent_log() { if [ -n "$MAC" ]; then tail -n 5 "$LOGS/$1.log" 2>/dev/null || true; else journalctl --user -u "$1" --since "-40s" -o cat --no-pager 2>/dev/null || true; fi; }
+
+case "${1:-}" in
+  install) install "${2:-}" ;;
+  stop)
+    name="$(name_of "${2:-}")"
+    if [ -n "$MAC" ]; then unload "$name"; launchctl disable "$DOMAIN/$name"; else systemctl --user disable --now "$name"; fi
+    say "$name 停了" ;;
+  status)
+    for name in xuanwu-core xuanwu-core-node; do
+      if [ -n "$MAC" ]; then launchctl print "$DOMAIN/$name" 2>/dev/null | grep -qE '^[[:space:]]*pid =' && say "$name 在跑" || say "$name 没在跑"
+      else say "$name $(systemctl --user is-active "$name" 2>/dev/null || true)"; fi
+    done ;;
+  retire-old)
+    if [ -n "$MAC" ]; then
+      for label in "${OLD_LABELS[@]}"; do
+        launchctl print "$DOMAIN/$label" >/dev/null 2>&1 || [ -f "$AGENTS/$label.plist" ] || continue
+        launchctl disable "$DOMAIN/$label"; unload "$label"; say "停了 $label"
+      done
+      ! curl -s -m 2 http://127.0.0.1:3008/health >/dev/null || die "3008 还有人答话，老玄武没停干净"
+    else systemctl --user disable --now xuanwu-node; fi
+    say "老玄武停了，开机也不会自己起来。要开回来：scripts/core-service.sh restore-old" ;;
+  restore-old)
+    if [ -n "$MAC" ]; then
+      for label in com.xiaobei.xuanwu.core com.xiaobei.xuanwu.agentic com.xiaobei.xuanwu.web; do [ ! -f "$AGENTS/$label.plist" ] || { load "$label"; say "开了 $label"; }; done
+    else systemctl --user enable --now xuanwu-node; fi
+    say "钉钉不能两边一起收：先在新玄武的网页里断开" ;;
+  *) sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

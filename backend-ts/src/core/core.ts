@@ -58,7 +58,9 @@ export class Core {
   readonly attachments: Attachments;
   readonly actions = new Map<string, Action>();
   dead = false;
-  private readonly unplug: Array<() => void> = [];
+  /** 现在接着的包。 */
+  readonly packages: Package[] = [];
+  private readonly unplug = new Map<Package, () => void>();
 
   constructor(readonly options: CoreOptions) {
     this.store = new Store(`${options.dir}/xuanwu.db`);
@@ -94,10 +96,26 @@ export class Core {
     this.inbox.recover();
     this.gate.recover();
     this.jobs.recover();
-    for (const pack of options.packages) {
-      const off = pack.receive?.(letter => this.deliver(letter));
-      if (off) this.unplug.push(off);
+    for (const pack of options.packages) this.plug(pack);
+  }
+
+  /** 接上一个包，开着的时候也能接。带活的包只能开机时给，重启后要靠它接着干。 */
+  plug(pack: Package): void {
+    for (const action of pack.actions) this.actions.set(action.name, action);
+    this.packages.push(pack);
+    const off = pack.receive?.(letter => this.deliver(letter));
+    if (off) this.unplug.set(pack, off);
+    this.changed();
+  }
+  /** 拔掉一个包：不再收信，它的动作也没有了。 */
+  pull(id: string): void {
+    for (const pack of this.packages.filter(one => one.id === id)) {
+      this.unplug.get(pack)?.();
+      this.unplug.delete(pack);
+      for (const action of pack.actions) this.actions.delete(action.name);
+      this.packages.splice(this.packages.indexOf(pack), 1);
     }
+    this.changed();
   }
 
   /** 主人从自己的入口说话。凭据由入口核对过才走到这里。返回这句话在对话里的编号，重复的没有。 */
@@ -216,7 +234,7 @@ export class Core {
   close(): void {
     if (this.dead) return;
     this.dead = true;
-    for (const off of this.unplug) off();
+    for (const off of this.unplug.values()) off();
     this.jobs.close();
     this.loop.close();
     this.store.close();

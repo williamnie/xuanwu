@@ -199,7 +199,7 @@ function render(): void {
   else if (tab === "todo") paint(side, "side", [tab, s.todos, s.jobs, s.alarms], () => todoTab(s));
   else if (tab === "memory") paint(side, "side", editing ? [tab, editing] : [tab, s.memory, s.skills, s.habits], () => memoryTab(s));
   else if (tab === "files" && s.files) paint(side, "side", editing ? [tab, editing] : [tab, s.files], () => filesTab(s.files!));
-  else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices], () => devicesTab(s));
+  else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices, s.chats], () => devicesTab(s));
   else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
   else paint(side, "side", [tab, s.journal, s.tokensToday], () => journalTab(s));
   if (pairing && s.devices.some(device => device.name === pairing!.name && !device.waiting)) { pairing = undefined; if (tab === "devices") return render(); }
@@ -365,8 +365,20 @@ function devicesTab(s: State): Kid[] {
       note(kind === "node" ? "只显示这一次，十分钟没人用就作废。连上以后玄武就能在那台看文件、派代码活，规矩跟这台一样；那台不能替你说话。以后再开不用带这一串。" : "只显示这一次，十分钟没人用就作废。谁拿到它谁就能替你说话，别发给别人。"),
     ], "");
   };
+  /** 接聊天软件。用的是主人自己的号，所以要知道哪个号是他。 */
+  const chat = (one: State["chats"][number]) => {
+    const flip = (on: boolean, self?: string) => async () => { if (await post("chat", { id: one.id, on, ...(self ? { self } : {}) })) { editing = ""; render(); } };
+    if (editing === `chat:${one.id}`) {
+      const box = tag("input", "ds-input", { maxlength: "200", "aria-label": "你自己的 openDingTalkId" });
+      return tag("div", "lab-field", {}, tag("span", "ds-mono-label", {}, "你自己的 openDingTalkId，用来认出哪句是你说的"), box, tag("div", "lab-actions", {},
+        button("接上", async () => flip(true, box.value.trim())(), { icon: "check", small: true }), button("取消", async () => { editing = ""; render(); }, { icon: "x", small: true })));
+    }
+    return row(one.name, [note(one.on ? one.state : "没接。接上以后，有人找你它会先看，要回的先给你过目")],
+      [one.on ? button("断开", flip(false), { icon: "x", small: true }) : button("接上", one.filled ? flip(true) : async () => { editing = `chat:${one.id}`; render(); }, { icon: "play", small: true })], !one.on);
+  };
   return [
     code(),
+    ...(s.chats.length ? [section("聊天软件", s.chats.map(chat), "")] : []),
     section("你的设备", s.devices.map(device => row(device.name, [note(`${device.kind === "node" ? "干活的电脑，" : ""}${device.waiting ? "码还没人用" : device.online ? "开着" : "没连着"}${device.waiting || device.usedAt === null ? "" : `，${dayText(device.usedAt)} ${clockText(device.usedAt)} 用过`}${device.push ? "；锁屏时会提醒" : ""}`)],
       [button("撤掉", async () => { if (await post("unpair", { id: device.id }) && pairing?.name === device.name) { pairing = undefined; render(); } }, { icon: "x", small: true, title: "它的凭据马上作废" })], device.waiting)), "还没有。手机和桌宠配上以后，说的是同一段对话；别的电脑配上以后，玄武能在那台干活"),
     section("配一台", [naming("phone", "配手机", free("手机")), naming("pet", "配桌宠", free("桌宠")), naming("node", "配电脑", free("电脑", "-"))], ""),

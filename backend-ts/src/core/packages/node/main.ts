@@ -23,5 +23,6 @@ const node = await startNode({ hub, token, dir, home: homedir(), coders: coders.
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void node.stop());
 const problem = await node.done.then(() => undefined, (error: unknown) => error instanceof Error ? error.message : String(error));
 await Promise.race([coders.stop(), Bun.sleep(8000)]);
+// 走到这里是凭据被撤掉，或者两边版本对不上。重启也没用，所以不算故障，免得服务反复拉起来。
 if (problem) console.error(problem);
-process.exit(problem ? 1 : 0);
+process.exit(0);

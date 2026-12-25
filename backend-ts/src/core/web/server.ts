@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +45,7 @@ function searchSettings(dir: string): SearchSettings {
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: { dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
+export async function startLab(options: { dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
@@ -68,11 +69,24 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
 
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
   const { chats } = settingsOf(dir);
+  const dingtalk = (settings: ChatSettings) => chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings });
+  /** 老玄武里填过的，接过来就不用再填。 */
+  const before = (): Partial<ChatSettings> => {
+    if (!options.old || !existsSync(options.old.db)) return {};
+    const db = new Database(options.old.db, { readonly: true });
+    try {
+      const row = db.query("select settings_json from source_plugins where id='dingtalk'").get() as { settings_json: string } | null;
+      return { handover: options.old.db, set: JSON.parse(row?.settings_json ?? "{}") as ChatSettings["set"] };
+    } catch { return {}; } finally { db.close(); }
+  };
+  const inherited = real ? before() : {};
+  const chatSettings = (): ChatSettings => { const own = settingsOf(dir).chats?.dingtalk; return { ...inherited, ...own, set: { ...inherited.set, ...own?.set } }; };
+  let chatOff = 0;
   // 动手的本事，这台一份，别的电脑各一份。
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
   const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ dir, home, rules, now: () => clock.now(), coders: coders.list, onUsage: spent }) }) : undefined;
   const core: Core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), ...(chats?.dingtalk?.on ? [chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings: chats.dingtalk })] : [])], dailyTokenAlert: options.dailyTokenAlert,
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert,
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;
@@ -118,7 +132,8 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     here: () => clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
-  const state = (): State => stateOf(core, { real: !!real, files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null, devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
+  const state = (): State => stateOf(core, { real: !!real, files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
+    chats: real ? [{ id: "dingtalk", name: "钉钉", on: core.actions.has("dingtalk_send"), filled: !!chatSettings().set.DWS_SELF_ID, state: core.packages.find(pack => pack.id === "dingtalk")?.now?.().rows[0] ?? "" }] : [], devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
     if (queued) return;
@@ -209,6 +224,25 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       };
       writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...settingsOf(dir), files: { block: paths("block"), allow: paths("allow") } }, null, 1));
       core.journal.add("did", { text: "主人改了哪些文件能看" });
+      core.changed();
+    },
+    /** 接上或断开一个聊天软件，马上生效。 */
+    chat: async body => {
+      if (!real || body.id !== "dingtalk") throw new Refused("没有这个聊天软件");
+      const on = body.on === true, settings = chatSettings();
+      if (on === core.actions.has("dingtalk_send")) return;
+      if (on) {
+        if (body.self !== undefined) settings.set.DWS_SELF_ID = text(body, "self", 200);
+        if (!settings.set.DWS_SELF_ID) throw new Refused("先填你自己的 openDingTalkId，不然分不清哪句是你说的");
+        // 同一个号两边一起收，会各收一半，还会重复回。
+        if (options.old && await fetch(options.old.url, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) throw new Refused("这台上的老玄武还开着，先停掉它，再打开这里的钉钉");
+        if (Date.now() - chatOff < 30_000) throw new Refused("刚关掉，它还在跟钉钉断开，过半分钟再开");
+        if (core.actions.has("dingtalk_send")) return;
+        core.plug(dingtalk({ ...settings, on }));
+      } else { core.pull("dingtalk"); chatOff = Date.now(); }
+      const all = settingsOf(dir);
+      writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...all, chats: { ...all.chats, dingtalk: { ...settings, on } } }, null, 1), { mode: 0o600 });
+      core.journal.add("did", { text: `主人${on ? "接上了" : "断开了"}钉钉` });
       core.changed();
     },
     skill: body => { if (!core.skills.remove(text(body, "name", 40))) throw new Refused("没有这个技能"); core.changed(); },
