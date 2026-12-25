@@ -23,7 +23,7 @@ export interface State {
   alarms: Array<{ ref: string; at: number; text: string; repeat: string | null; paused: boolean }>;
   /** 新的在前。 */
   memory: Array<{ ref: string; kind: "owner" | "fact"; text: string; source: string; at: number }>;
-  skills: Array<{ name: string; when: string }>;
+  skills: Array<{ name: string; when: string; steps: string }>;
   habits: string;
   /** 别人的来信都去了哪，新的在前；care 是主人写的“什么该叫我”。没装分拣就没有。 */
   letters?: { care: string; list: Array<{ id: number; at: number; name: string; from: string; text: string; to: "sorting" | "wake" | "report" | "reported" | "keep"; why: string }> };
@@ -64,7 +64,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "s
     grants: gate.grants().map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row), state: row.state, seen: !!row.shown_at })),
     alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat, paused: row.state === "paused" })),
     memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source, at: row.at })),
-    skills: core.skills.list(),
+    skills: core.skills.list().map(skill => ({ ...skill, steps: core.skills.steps(skill.name) })),
     habits: core.habits().trim(),
     letters: core.sorting.on ? { care: core.memory.care(), list: store.all("select * from inbox where route is not null or state='sorting' order by id desc limit 100")
       .map(row => ({ id: row.id, at: row.said_at, name: row.name, from: row.channel, text: row.body.length > 300 ? `${row.body.slice(0, 300)}…` : row.body, to: row.route ?? "sorting", why: row.why ?? "" })) } : undefined,

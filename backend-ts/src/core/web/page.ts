@@ -9,7 +9,7 @@ import type { State } from "./state.ts";
 let state: State | undefined;
 let linked = false;
 let sending = false;
-let tab: "todo" | "letters" | "memory" | "files" | "devices" | "grant" | "journal" | "world" = "todo";
+let tab: "todo" | "letters" | "memory" | "skills" | "files" | "devices" | "grant" | "journal" | "world" = "todo";
 /** 正在改的那一条。改的时候这一栏不重画，免得把写到一半的字冲掉。 */
 let editing = "";
 /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
@@ -190,7 +190,7 @@ function render(): void {
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
   if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
   if (paint(desk, "desk", [s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["files", "文件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "files" || s.files) && (id !== "letters" || s.letters)).map(([id, text]) => {
+  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["skills", "技能"], ["files", "文件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "files" || s.files) && (id !== "letters" || s.letters)).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => { tab = id; editing = ""; render(); };
     return one;
@@ -198,7 +198,8 @@ function render(): void {
   if (tab === "world") paint(side, "side", "world", () => [world.root]);
   else if (tab === "todo") paint(side, "side", [tab, s.todos, s.jobs, s.alarms], () => todoTab(s));
   else if (tab === "letters" && s.letters) paint(side, "side", editing ? [tab, editing] : [tab, s.letters], () => lettersTab(s.letters!));
-  else if (tab === "memory") paint(side, "side", editing ? [tab, editing] : [tab, s.memory, s.skills, s.habits], () => memoryTab(s));
+  else if (tab === "memory") paint(side, "side", editing ? [tab, editing] : [tab, s.memory, s.habits], () => memoryTab(s));
+  else if (tab === "skills") paint(side, "side", [tab, s.skills], () => skillsTab(s.skills));
   else if (tab === "files" && s.files) paint(side, "side", editing ? [tab, editing] : [tab, s.files], () => filesTab(s.files!));
   else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices, s.chats], () => devicesTab(s));
   else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
@@ -315,11 +316,14 @@ function memoryTab(s: State): Kid[] {
   return [
     section("关于你", rows("owner"), "还没记什么。这里的它每次都看得到"),
     section("别的事", rows("fact"), "还没有。这里的它要用时才去翻"),
-    section("会的技能", s.skills.map(skill => row(skill.name, [note(skill.when)], [button("删", () => post("skill", { name: skill.name }), { icon: "x", small: true })])), "还没有。教它一遍做法，它就会存下来"),
     section("你的习惯", [editing === "habits" ? editor("habits", "改习惯", s.habits, 16, text => post("habits", { text }))
       : tag("div", "lab-habits", {}, prose(s.habits), edit("habits"))], ""),
   ];
 }
+
+const skillsTab = (skills: State["skills"]): Kid[] => [section(`会的技能 ${skills.length}`, skills.map(skill => row(skill.name, [note(skill.when),
+  tag("details", "lab-did", {}, tag("summary", "", {}, "看步骤"), tag("div", "lab-habits", {}, prose(skill.steps)))],
+  [button("删", () => post("skill", { name: skill.name }), { icon: "x", small: true })])), "还没有。教它一遍做法，它就会存下来，以后一句话就照着做")];
 
 const ROUTE: Record<string, string> = { sorting: "在分", wake: "叫醒了它", report: "等着进汇报", reported: "汇报过了", keep: "只存着" };
 function lettersTab(letters: NonNullable<State["letters"]>): Kid[] {

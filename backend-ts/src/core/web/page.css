@@ -69,6 +69,7 @@
 .lab-mine .lab-picks { margin: var(--space-1) 0; }
 
 .lab-side { background: var(--bg-card); border-left: 1px solid var(--border-color); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.lab-side > .ds-tabs { padding-inline: var(--space-2); }
 .lab-side-body { flex: 1; min-height: 0; overflow-y: auto; }
 .lab-section { border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3-5) var(--space-4); }
 .lab-section h2 { margin: 0; }
