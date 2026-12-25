@@ -137,3 +137,11 @@ test("别人的来信办完，话没送到主人眼前：告诉它一次，说�
   expect(left()).toBe(0);
   expect(sim.unfinished()).toBe(0);
 });
+
+test("夜里收尾写了句话：不提醒它没人看到，也不半夜找主人", async () => {
+  const { sim, left } = await start(say("好。"), say("都记好了。"), uses(call("tell_owner", { text: "不该走到这句" })));
+  await sim.owner("今天就这样");
+  await sim.advance("2027-03-09T04:00");
+  expect(sim.said().map(s => s.text)).toEqual(["好。"]);
+  expect(left()).toBe(1);
+});

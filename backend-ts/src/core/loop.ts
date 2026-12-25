@@ -104,9 +104,10 @@ export class Loop {
       const text = mails.map(mail => letterText(mail, this.doneBefore(mail))).join("\n\n");
       if (!turn.void) await session.sendCustomMessage({ customType: LETTER, content: text, display: true, details: { mails: mails.map(mail => mail.id) } }, { triggerTurn: true });
       const lastSaid = () => session.messages.filter(message => message.role === "assistant").at(-1);
-      // 别的回合里写在最后的话没人看得到。主人这一回合什么都没看到时，照实告诉它一次，说不说由它定。
+      // 别人的来信、活的结果办完，写在最后的话没人看得到。主人什么都没看到时，照实告诉它一次，说不说由它定。
+      // 它自己定时醒来的（夜里收尾、巡视、闹钟）不提：一提它就半夜找人。
       const unseen = lastSaid();
-      if (!turn.void && turn.from !== "owner" && unseen?.stopReason === "stop" && textOf(unseen) && !this.reachedOwner(turn, shown)) {
+      if (!turn.void && turn.from !== "owner" && turn.from !== "self" && unseen?.stopReason === "stop" && textOf(unseen) && !this.reachedOwner(turn, shown)) {
         await session.sendCustomMessage({ customType: "unseen", content: "【程序】你刚才最后写的那段话没有发给任何人，主人这一回合什么都没看到。里面有该让他知道、或者要他回答的，就用 tell_owner 告诉他；没有就直接结束。", display: true, details: {} }, { triggerTurn: true });
       }
       const last = lastSaid();
