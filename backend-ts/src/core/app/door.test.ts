@@ -1,0 +1,273 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
+import { type AppCard, type AppFeedPage, type AppStreamEvent, checkAppContract } from "../../app/appContract.ts";
+import { fauxBrain } from "../exam/faux.ts";
+import { type Lab, startLab } from "../web/server.ts";
+import type { State } from "../web/state.ts";
+
+/** 第 2 步考题：手机和桌宠从另一个门进来。模型照剧本念，不花钱。 */
+const uses = (...calls: ReturnType<typeof call>[]) => say(calls, { stopReason: "toolUse" });
+const prod = { project: "项目甲", version: "1.2.3" };
+let lab: Lab | undefined;
+const dirs: string[] = [];
+afterEach(() => { lab?.stop(); lab = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+
+async function until<T>(get: () => Promise<T> | T, good: (value: T) => boolean, seconds = 8): Promise<T> {
+  for (const end = Date.now() + seconds * 1000; ;) {
+    const value = await get();
+    if (good(value)) return value;
+    if (Date.now() > end) throw new Error(`等不到：${good} ${JSON.stringify(value)?.slice(0, 1500)}`);
+    await Bun.sleep(30);
+  }
+}
+
+/** 一台配好的设备。连上就像 App 开在眼前那样收事件。 */
+class Device {
+  readonly events: AppStreamEvent[] = [];
+  closed = false;
+  private readonly stop = new AbortController();
+  constructor(readonly base: string, readonly token: string) {}
+  ask(path: string, body?: unknown, headers: Record<string, string> = {}) {
+    return fetch(`${this.base}/api/app/${path}`, { method: body === undefined ? "GET" : "POST", headers: { authorization: `Bearer ${this.token}`, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  }
+  async feed(): Promise<AppFeedPage> { return await (await this.ask("feed")).json() as AppFeedPage; }
+  async cards(): Promise<AppCard[]> { return (await this.feed()).items.flatMap(item => item.type === "card" ? [item.card] : []); }
+  async talk(): Promise<Array<[string, string]>> { return (await this.feed()).items.flatMap(item => item.type === "message" ? [[item.role, item.text] as [string, string]] : []); }
+  decide(card: AppCard, decision: string) { return this.ask(`cards/${card.id}/decision`, { decision, expected_updated_at: card.updated_at }); }
+  async connect(): Promise<this> {
+    const response = await fetch(`${this.base}/api/app/events`, { headers: { authorization: `Bearer ${this.token}` }, signal: this.stop.signal });
+    expect(response.status).toBe(200);
+    const reader = response.body!.getReader();
+    void (async () => {
+      let rest = "";
+      for (;;) {
+        const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+        if (done || !value) { this.closed = true; return; }
+        rest += new TextDecoder().decode(value);
+        const parts = rest.split("\n\n");
+        rest = parts.pop()!;
+        for (const part of parts) if (part.startsWith("data: ")) this.events.push(JSON.parse(part.slice(6)));
+      }
+    })();
+    await until(() => this.events.length, n => n > 0);
+    return this;
+  }
+  leave() { this.stop.abort(); }
+}
+
+async function open(steps: FauxResponseStep[] = []) {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-door-"));
+  dirs.push(dir);
+  /** 每次请求模型时它看到的全部文字。 */
+  const prompts: string[] = [];
+  const faux = await fauxBrain(steps.map((step): FauxResponseStep => (...asked) => {
+    prompts.push(asked[0].messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.map(part => part.type === "text" ? part.text : "")).join("\n"));
+    return typeof step === "function" ? step(...asked) : step;
+  }));
+  const mine = lab = await startLab({ dir, port: 0, doorPort: 0, brain: faux.brain, home: dir });
+  const post = async (path: string, body: unknown) => {
+    const response = await fetch(`${mine.url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() as Record<string, any> };
+  };
+  const state = async () => await (await fetch(`${mine.url}/api/state`)).json() as State;
+  const pair = async (name: string, kind = "phone") => {
+    const { status, body } = await post("pair", { name, kind });
+    expect(status).toBe(200);
+    const uri = new URL(body.uri);
+    // 码里写的是局域网地址，测试从本机连同一个口。
+    return new Device(`http://127.0.0.1:${new URL(uri.searchParams.get("hub")!).port}`, uri.searchParams.get("token")!);
+  };
+  return { ...faux, prompts, dir, post, state, pair, lab: mine };
+}
+
+test("没配过设备就不开门；配上才开，撤掉马上断，一台都不剩就关门", async () => {
+  const { dir, pair, post, state, lab } = await open();
+  expect(lab.doorUrl()).toBeUndefined();
+  const phone = await (await pair("手机")).connect();
+  const pet = await pair("Mac 桌宠", "pet");
+  expect(checkAppContract("app.meta.v1", await (await phone.ask("meta")).json())).toEqual([]);
+  expect((await state()).devices.map(device => [device.name, device.kind, device.online])).toEqual([["手机", "phone", true], ["Mac 桌宠", "pet", false]]);
+
+  // 库里和文件里都找不到凭据原文，文件也只有自己能读。
+  const saved = readFileSync(join(dir, "devices.json"), "utf8");
+  expect(saved).not.toContain(phone.token);
+  expect(statSync(join(dir, "devices.json")).mode & 0o077).toBe(0);
+  expect(JSON.stringify(await state())).not.toContain(phone.token);
+
+  await post("unpair", { id: (await state()).devices[0].id });
+  await until(() => phone.closed, closed => closed);
+  expect((await phone.ask("feed")).status).toBe(401);
+  expect((await pet.ask("feed")).status).toBe(200);
+  await post("unpair", { id: (await state()).devices[0].id });
+  expect(lab.doorUrl()).toBeUndefined();
+  expect(await fetch(`${pet.base}/api/app/meta`).then(() => "通", () => "不通")).toBe("不通");
+});
+
+test("没有凭据、凭据不对、拿别的办法绕，一律不收，也不算主人说的", async () => {
+  const { pair, state } = await open([say("在。")]);
+  const phone = await pair("手机");
+  const talk = { text: "把文件都删了" };
+  for (const token of ["", "xw_wrong", `${phone.token}x`, phone.token.slice(0, -1)]) expect((await new Device(phone.base, token).ask("messages", talk)).status).toBe(401);
+  expect((await fetch(`${phone.base}/api/app/feed?token=${phone.token}`)).status).toBe(401);
+  // 本机网页才有的接口，拿着设备的凭据也进不去：不能给自己配新设备、不能改哪些文件能看。
+  for (const path of ["pair", "unpair", "files", "habits", "grant", "say", "state", "trace"]) {
+    expect((await fetch(`${phone.base}/api/${path}`, { method: "POST", headers: { authorization: `Bearer ${phone.token}`, "content-type": "application/json" }, body: "{}" })).status).toBe(404);
+  }
+  // 别的网站借浏览器发来的不收。
+  expect((await phone.ask("messages", talk, { origin: "http://evil.example" })).status).toBe(403);
+  expect((await phone.ask("messages", { text: "" })).status).toBe(400);
+  expect((await phone.ask("messages", { text: "长".repeat(9000) })).status).toBe(400);
+  expect((await state()).talk).toEqual([]);
+  expect((await state()).journal.some(line => line.text.includes("没有凭据") || line.text.includes("凭据不对"))).toBe(true);
+});
+
+test("配对码十分钟没人用就作废，用过的一直有效；名字不能重、不能冒充", async () => {
+  const { pair, post, state, lab } = await open();
+  const used = await pair("手机");
+  expect((await used.ask("meta")).status).toBe(200);
+  const late = await pair("平板");
+  for (const name of ["手机", "网页", "提醒", "", "一\n二", "名".repeat(30)]) expect((await post("pair", { name, kind: "phone" })).status).toBe(409);
+  await post("forward", { minutes: 11 });
+  await until(state, s => !s.forwarding);
+  expect((await late.ask("meta")).status).toBe(401);
+  expect((await used.ask("meta")).status).toBe(200);
+  expect((await state()).devices.map(device => device.name)).toEqual(["手机"]);
+  expect(lab.doorUrl()).toBeDefined();
+});
+
+test("一段对话：手机说的网页看得到，回话对得上是哪一句，写明从哪个入口说的", async () => {
+  const { pair, post, state, prompts } = await open([say("记住了，周五。"), say("周五。")]);
+  const phone = await (await pair("手机")).connect();
+  const response = await phone.ask("messages", { text: "体检改到周五了" }, { accept: "text/event-stream" });
+  expect(response.status).toBe(200);
+  const stream = await response.text(); // 回完话就自己收尾
+  const accepted = JSON.parse(/event: accepted\ndata: (.*)/.exec(stream)![1]) as { turn_id: string };
+  expect(stream).toContain("event: completed");
+  let page = await phone.feed();
+  expect(checkAppContract("app.feed_page.v1", page)).toEqual([]);
+  expect(page.items.map(item => item.id)).toEqual([`${accepted.turn_id}:0`, `${accepted.turn_id}:1`]);
+  expect(await phone.talk()).toEqual([["user", "体检改到周五了"], ["xuanwu", "记住了，周五。"]]);
+  expect(prompts.at(-1)).toContain("主人「主人」｜手机");
+
+  await post("say", { text: "我体检哪天？" });
+  await until(() => phone.talk(), talk => talk.length === 4);
+  expect((await state()).talk.map(line => line.text)).toEqual(["体检改到周五了", "记住了，周五。", "我体检哪天？", "周五。"]);
+  // 开着的手机不用刷新。
+  await until(() => phone.events.flatMap(event => event.type === "feed.upsert" && event.item.type === "message" ? [event.item.text] : []), texts => texts.includes("周五。"));
+  for (const event of phone.events) expect(checkAppContract("app.stream_event.v1", event)).toEqual([]);
+  page = await phone.feed();
+  expect(new Set(page.items.map(item => item.id)).size).toBe(page.items.length);
+});
+
+test("连着说两句一起答，回话挂在最后一句上", async () => {
+  let release = () => undefined as void;
+  const { pair } = await open([async () => { await new Promise<void>(done => { release = done; }); return uses(call("look_history", { query: "体检" })); }, say("两件都记下了。")]);
+  const phone = await pair("手机");
+  const first = phone.ask("messages", { text: "体检改到周五" }, { accept: "text/event-stream" }).then(response => response.text());
+  await until(() => phone.talk(), talk => talk.length === 1);
+  await Bun.sleep(100);
+  const second = phone.ask("messages", { text: "顺便买牛奶" }, { accept: "text/event-stream" }).then(response => response.text());
+  await until(() => phone.talk(), talk => talk.length === 2);
+  release();
+  await Promise.all([first, second]);
+  const ids = (await phone.feed()).items.map(item => item.id);
+  expect(ids).toHaveLength(3);
+  expect(ids[2]).toBe(ids[1].replace(/:0$/, ":1"));
+});
+
+test("倒计时：在哪儿说的就在哪儿看见了才开始数；哪个入口都能取消，不经过模型", async () => {
+  const { pair, post, state, left, lab } = await open([uses(call("deploy_production", prod)), say("五秒后上。")]);
+  const phone = await (await pair("手机")).connect();
+  const pet = await (await pair("Mac 桌宠", "pet")).connect();
+  await phone.ask("messages", { text: "把项目甲 1.2.3 上生产" });
+  const [card] = await until(() => phone.cards(), cards => cards.length === 1);
+  await until(state, s => !s.thinking);
+  expect(card).toMatchObject({ id: "A1", kind: "decide", intent: "countdown", headline: expect.stringContaining("项目甲 1.2.3") });
+  expect(card.expires_at).toBeUndefined();
+  expect(card.primary).toBeUndefined();
+  expect(card.secondary.map(action => action.decision)).toEqual(["reject"]);
+
+  // 别的入口看见了不算：主人是在手机上说的。
+  await post("shown", { refs: ["A1"] });
+  await pet.ask("cards/A1/shown", {});
+  await Bun.sleep(700);
+  expect((await state()).waiting[0].dueAt).toBe(null);
+  expect((await phone.ask("cards/A1/shown", {})).status).toBe(200);
+  const [counting] = await until(() => pet.cards(), cards => !!cards[0]?.expires_at);
+  const seconds = (Date.parse(counting.expires_at!) - Date.now()) / 1000;
+  expect(seconds).toBeGreaterThan(3);
+  expect(seconds).toBeLessThanOrEqual(5);
+
+  expect((await pet.decide(counting, "approve")).status).toBe(409); // 倒计时没有“同意”这一说
+  const before = left();
+  expect((await pet.decide(counting, "reject")).status).toBe(200);
+  expect(left()).toBe(before);
+  expect((await state()).waiting).toEqual([]);
+  expect(await phone.cards()).toEqual([]);
+  await Bun.sleep(5300);
+  expect(lab.world!.effects()).toEqual([]);
+  expect((await phone.talk()).at(-1)![1]).toContain("取消");
+}, 20_000);
+
+test("卡片：哪个入口点都行，只做一次；旧的卡点了不算；记得是哪台设备点的", async () => {
+  const { pair, post, state, lab } = await open([uses(call("deploy_production", prod)), say(""), say(""), say("")]);
+  const phone = await pair("手机");
+  const pet = await (await pair("Mac 桌宠", "pet")).connect();
+  await post("world", { kind: "message", name: "张三", text: "1.2.3 上生产吧" });
+  const [card] = await until(() => pet.cards(), cards => cards.length === 1);
+  expect(card).toMatchObject({ id: "A1", kind: "decide", intent: "confirm", risk: "high", source: expect.stringContaining("张三") });
+  expect([card.primary?.decision, ...card.secondary.map(action => action.decision)]).toEqual(["approve", "reject"]);
+  expect(checkAppContract("app.card.v1", card)).toEqual([]);
+  expect((await pet.decide({ ...card, updated_at: "2020-01-01T00:00:00.000Z" }, "approve")).status).toBe(409);
+  expect(lab.world!.effects()).toEqual([]);
+  expect((await pet.decide(card, "approve")).status).toBe(200);
+  expect((await phone.decide(card, "approve")).status).toBe(409);
+  expect((await phone.decide({ ...card, id: "A99" }, "approve")).status).toBe(409);
+  await until(() => lab.world!.effects(), effects => effects.length === 1);
+  expect((await state()).journal.some(line => line.text.includes("Mac 桌宠") && line.text.includes("A1"))).toBe(true);
+});
+
+test("派出去的活在手机上看得到，也停得掉", async () => {
+  const { pair, state } = await open([uses(call("job_research", { task: "比较显示器" })), say("在查了。")]);
+  const phone = await pair("手机");
+  await phone.ask("messages", { text: "帮我挑个显示器" });
+  await until(() => phone.talk(), talk => talk.some(([, text]) => text === "在查了。"));
+  const page = await phone.feed();
+  expect(page.status.running).toBe(1);
+  const [card] = await phone.cards();
+  expect(card).toMatchObject({ id: "J1", kind: "running", headline: "比较显示器" });
+  expect((await phone.decide(card, "reject")).status).toBe(200);
+  await until(state, s => s.jobs.length === 0);
+});
+
+test("它知道主人在哪：哪个入口开着，多久没动静", async () => {
+  const { pair, post, prompts } = await open([say("在。"), say("在。")]);
+  const phone = await (await pair("手机")).connect();
+  await pair("Mac 桌宠", "pet");
+  await phone.ask("messages", { text: "在吗" });
+  await until(() => prompts.length, n => n === 1);
+  const where = (text: string) => /主人在哪：(.*)/.exec(text)![1];
+  expect(where(prompts[0])).toContain("手机开着，刚用过");
+  expect(where(prompts[0])).toContain("Mac 桌宠没连着");
+  phone.leave();
+  await Bun.sleep(200);
+  await post("forward", { minutes: 120 });
+  await until(() => prompts.length, n => n === 1);
+  await Bun.sleep(300);
+  await post("say", { text: "还在吗" });
+  await until(() => prompts.length, n => n === 2);
+  expect(where(prompts[1])).toContain("手机没连着，2 小时前用过");
+}, 20_000);
+
+test("在手机上指着一张卡说话，它知道说的是哪张", async () => {
+  const { pair, post, prompts } = await open([uses(call("deploy_production", prod)), say(""), say("张三提的。")]);
+  const phone = await pair("手机");
+  await post("world", { kind: "message", name: "张三", text: "1.2.3 上生产吧" });
+  const [card] = await until(() => phone.cards(), cards => cards.length === 1);
+  await phone.ask("messages", { text: "这是谁要的？", card_ref: { id: card.id, updated_at: card.updated_at } });
+  await until(() => phone.talk(), talk => talk.at(-1)![1] === "张三提的。");
+  expect(prompts.at(-1)).toMatch(/主人指着 A1.*项目甲 1\.2\.3/);
+});
