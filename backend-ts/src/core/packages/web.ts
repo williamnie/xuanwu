@@ -3,21 +3,23 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import { searchWeb, type WebSearchProvider } from "../../pi/tools/webSearch/client.ts";
-import { stamp } from "../clock.ts";
-import type { Brain } from "../model.ts";
 
 export interface Hit { title: string; url: string; snippet: string }
-/** 用谁来搜。换一家只换这里，子 agent 看到的工具不变。 */
-export interface WebSource { id: string; search(query: string, signal: AbortSignal): Promise<Hit[]> }
+/** 我们自己的“搜网页”工具背后接的那一家。 */
+export interface SearchTool { id: string; search(query: string, signal: AbortSignal): Promise<Hit[]> }
+/** 模型服务商自带的搜索：在它那边边想边搜，不用转手，快也省。hosted 原样放进请求的工具里。 */
+export interface HostedSearch { id: string; hosted: object }
+/** 用谁来搜。换一家只换这里。 */
+export type WebSource = SearchTool | HostedSearch;
 export interface SearchSettings { provider?: string; endpoint?: string; apiKey?: string }
 
 const LIMIT = 8;
 const NEEDS_KEY = ["tavily", "brave"];
 const NEEDS_ENDPOINT = ["searxng", "custom"];
 
-export function sourceOf(settings: SearchSettings, brain: Brain): WebSource {
+export function sourceOf(settings: SearchSettings): WebSource {
   const id = settings.provider || "codex";
-  if (id === "codex") return codexSource(brain);
+  if (id === "codex") return { id, hosted: { type: "web_search" } }; // Codex 订阅自带，不用另外的密钥
   if (![...NEEDS_KEY, ...NEEDS_ENDPOINT].includes(id)) throw new Error(`不认识的搜索：${id}`);
   if (NEEDS_KEY.includes(id) && !settings.apiKey) throw new Error(`用 ${id} 搜索要先填密钥`);
   if (NEEDS_ENDPOINT.includes(id) && !settings.endpoint) throw new Error(`用 ${id} 搜索要先填地址`);
@@ -27,43 +29,17 @@ export function sourceOf(settings: SearchSettings, brain: Brain): WebSource {
   } };
 }
 
-/** 借 Codex 订阅自带的搜索，不用另外的密钥。只有接着 Codex 的时候能用。 */
-function codexSource(brain: Brain): WebSource {
-  return { id: "codex", async search(query, signal) {
-    const message = await brain.runtime.streamSimple(brain.model, {
-      systemPrompt: `现在是 ${stamp(Date.now())}。用网页搜索查用户给的词，只输出一个 JSON 数组，最多 ${LIMIT} 条，每条 {"title","url","snippet"}。
-第一条的 title 写“搜到的答案”，snippet 写搜索直接给出的具体内容，数字、日期、单位都写全，url 写来源，没有就留空。后面几条是相关网页，snippet 摘原文和日期。只写搜到的，不用自己的知识补。搜不到就输出 []。`,
-      messages: [{ role: "user", content: query, timestamp: Date.now() }],
-    } as never, { reasoning: "low", signal, onPayload: (body: unknown) => ({ ...body as object, tools: [{ type: "web_search" }] }) }).result();
-    if (message.stopReason !== "stop") throw new Error(message.errorMessage || "搜索断了");
-    const text = message.content.filter(part => part.type === "text").map(part => part.text).join("");
-    const list: unknown = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1) || "null");
-    if (!Array.isArray(list)) throw new Error("搜索没有给出结果");
-    return list.slice(0, LIMIT).map((item: Record<string, unknown>) => ({ title: String(item.title ?? ""), url: String(item.url ?? ""), snippet: String(item.snippet ?? "") }));
-  } };
-}
-
+/** 本机和内网。198.18 开头的不算：有的网关先回这种地址，审计过再放行，那是正常的。 */
 const inside = new BlockList();
-for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 3]] as const) inside.addSubnet(net, bits, "ipv4");
+for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["224.0.0.0", 3]] as const) inside.addSubnet(net, bits, "ipv4");
 /** IPv6 只放行公网那一段，再去掉能包着 IPv4 地址的。 */
 const outside6 = new BlockList();
 outside6.addSubnet("2000::", 3, "ipv6");
 const wrapped6 = new BlockList();
 for (const [net, bits] of [["2001::", 32], ["2001:db8::", 32], ["2002::", 16]] as const) wrapped6.addSubnet(net, bits, "ipv6");
-const isPublic = (ip: string) => isIP(ip) === 4 ? !inside.check(ip, "ipv4") : isIP(ip) === 6 && outside6.check(ip, "ipv6") && !wrapped6.check(ip, "ipv6");
+export const isPublic = (ip: string) => isIP(ip) === 4 ? !inside.check(ip, "ipv4") : isIP(ip) === 6 && outside6.check(ip, "ipv6") && !wrapped6.check(ip, "ipv6");
 
-/** 有的代理把所有域名都解析成这一段的占位地址，真实地址要另外查。 */
-const placeholder = new BlockList();
-placeholder.addSubnet("198.18.0.0", 15, "ipv4");
-/** 绕开本机的域名解析，直接问公共解析服务。只在遇到占位地址时用。 */
-async function realAddress(host: string, signal: AbortSignal): Promise<string[]> {
-  const reply = await fetch(`https://1.1.1.1/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { accept: "application/dns-json" }, signal, redirect: "error" });
-  if (!reply.ok) throw new Error(`查不到真实地址：${reply.status}`);
-  const { Answer = [] } = await reply.json() as { Answer?: Array<{ type: number; data: string }> };
-  return Answer.filter(item => item.type === 1).map(item => item.data);
-}
-
-export interface ReadOptions { resolve?(host: string): Promise<string[]>; real?(host: string, signal: AbortSignal): Promise<string[]>; /** 只给测试用：放行的地址。 */ allow?: string[] }
+export interface ReadOptions { resolve?(host: string): Promise<string[]>; /** 只给测试用：放行的地址。 */ allow?: string[] }
 const MAX_BYTES = 2_000_000;
 const MAX_TEXT = 12_000;
 
@@ -79,11 +55,10 @@ export async function readablePage(address: string, signal: AbortSignal, options
   throw new Error("跳转太多次");
 }
 
-async function get(url: URL, signal: AbortSignal, { resolve, real = realAddress, allow = [] }: ReadOptions): Promise<{ next?: string; type: string; body: Buffer }> {
+async function get(url: URL, signal: AbortSignal, { resolve, allow = [] }: ReadOptions): Promise<{ next?: string; type: string; body: Buffer }> {
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("只读 http 和 https 网页");
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  let found = isIP(host) ? [host] : await (resolve ?? (async name => (await dnsLookup(name, { all: true })).map(item => item.address)))(host);
-  if (!isIP(host) && found.some(ip => isIP(ip) === 4 && placeholder.check(ip, "ipv4"))) found = await real(host, signal);
+  const found = isIP(host) ? [host] : await (resolve ?? (async name => (await dnsLookup(name, { all: true })).map(item => item.address)))(host);
   if (!found.length) throw new Error("查不到这个网站的地址");
   if (!found.every(ip => isPublic(ip) || allow.includes(ip))) throw new Error("这个地址在本机或内网，不读");
   const ip = found[0];

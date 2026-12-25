@@ -20,7 +20,12 @@ const AT_ONCE = 2;
 /** 一件活最多用这么多次工具，到了就让它用手里的资料收尾。 */
 const MAX_STEPS = 8;
 /** 一件活找资料最多多久，一次搜或读最多多久。过了就用手里的写结果，不让主人干等。 */
-const WAIT = { total: 60_000, each: 25_000 };
+const WAIT = { total: 40_000, each: 25_000 };
+/** 整件活最长是 total 的几倍，超过就断开。 */
+const HARD_STOP = 3;
+
+/** 把服务商自带的搜索加进请求，别的工具照旧。 */
+export const withHosted = (body: unknown, hosted: object): object => ({ ...body as object, tools: [...(body as { tools?: object[] }).tools ?? [], hosted] });
 
 /** 上网查资料的子 agent：另开的一段对话，只有搜网页和读网页，没有文件、命令、密钥，也不能对外动手。 */
 export function researchPackage(options: { brain: Brain; source(): WebSource; read?: (url: string, signal: AbortSignal) => Promise<string>; wait?: { total: number; each: number } }): Package {
@@ -63,17 +68,19 @@ export function researchPackage(options: { brain: Brain; source(): WebSource; re
         return { content: [{ type: "text", text }], details: undefined };
       },
     }) as ToolDefinition;
+    const web = source();
     const tools = [
-      tool("web_search", "搜网页，返回标题、网址和摘要。", "query", "搜索词", async (query, until) => {
-        const hits = await source().search(query, until);
+      ...("hosted" in web ? [] : [tool("web_search", "搜网页，返回标题、网址和摘要。", "query", "搜索词", async (query, until) => {
+        const hits = await web.search(query, until);
         return hits.map((hit, i) => `${i + 1}. ${hit.title}\n${hit.url}\n${hit.snippet.slice(0, 600)}`).join("\n\n") || "没搜到";
-      }),
+      })]),
       tool("read_page", "打开一个公开网页，读里面的文字。不能登录。", "url", "完整网址", read),
     ];
     const dir = mkdtempSync(join(tmpdir(), "xuanwu-research-"));
     try {
       const settingsManager = SettingsManager.inMemory({ compaction: { enabled: true }, retry: { enabled: true, maxRetries: 1 }, cacheWarming: "off" });
-      const resourceLoader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPrompt: `现在是 ${stamp(Date.now())}。\n\n${ROLE}` });
+      const resourceLoader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPrompt: `现在是 ${stamp(Date.now())}。\n\n${ROLE}`,
+        extensionFactories: "hosted" in web ? [pi => { pi.on("before_provider_request", event => withHosted(event.payload, web.hosted)); }] : [] });
       await resourceLoader.reload();
       const { session } = await createAgentSession({
         cwd: dir, agentDir: dir, modelRuntime: brain.runtime, model: brain.model, thinkingLevel: brain.thinking,
@@ -81,18 +88,20 @@ export function researchPackage(options: { brain: Brain; source(): WebSource; re
       });
       const stop = () => void session.abort();
       signal.addEventListener("abort", stop, { once: true });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<true>(yes => { timer = setTimeout(() => yes(true), wait.total * HARD_STOP); });
       try {
         if (signal.aborted) return { text: "" };
-        await session.prompt(task, { expandPromptTemplates: false });
+        if (await Promise.race([session.prompt(task, { expandPromptTemplates: false }), late])) { stop(); return { text: "", problem: "查得太久，断开了" }; }
         const last = session.messages.filter(message => message.role === "assistant").at(-1);
         const text = last?.content.filter(part => part.type === "text").map(part => part.text).join("").trim() ?? "";
         return { text, problem: last?.stopReason === "stop" ? undefined : last?.errorMessage || "没查完就断了" };
-      } finally { signal.removeEventListener("abort", stop); session.dispose(); }
+      } finally { clearTimeout(timer); signal.removeEventListener("abort", stop); session.dispose(); }
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 
   return { id: "research", actions: [], workers: [{
     name: "research", level: "look", start,
-    description: "派一个子 agent 上网查资料：新闻、天气、价格、攻略、官方要求，凡是要看网上现在怎么说的都用它，别凭记忆答。它看不到你的对话，不能登录网站，也不能对外动手。一般一两分钟，结果另外来信。",
+    description: "派一个子 agent 上网查资料：新闻、天气、价格、攻略、官方要求，凡是要看网上现在怎么说的都用它，别凭记忆答。它看不到你的对话，不能登录网站，也不能对外动手。一般十几秒到一分钟，结果另外来信。",
   }] };
 }

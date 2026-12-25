@@ -44,7 +44,7 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
   let queued = false;
 
   const core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir), real!) }), await shellPackage({ work: join(dir, "work") })], dailyTokenAlert: options.dailyTokenAlert,
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), await shellPackage({ work: join(dir, "work") })], dailyTokenAlert: options.dailyTokenAlert,
     entrance: {
       show: item => seen.delete(`${item.kind === "standing" ? "G" : "A"}${item.id}`),
       presence: () => pages.size ? "网页开着" : "没开着网页",

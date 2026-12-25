@@ -92,20 +92,18 @@ test("同时最多查两件，第三件排队；排队时叫停就不会开始",
 });
 
 test("用谁来搜只看设置：不填用 Codex，填了 Tavily、Brave 就换；缺密钥当场说清楚", async () => {
-  const { brain } = await fauxBrain();
-  expect(sourceOf({}, brain).id).toBe("codex");
-  expect(sourceOf({ provider: "brave", apiKey: "k" }, brain).id).toBe("brave");
-  expect(sourceOf({ provider: "searxng", endpoint: "http://127.0.0.1:8080" }, brain).id).toBe("searxng");
-  expect(() => sourceOf({ provider: "tavily" }, brain)).toThrow("密钥");
-  expect(() => sourceOf({ provider: "没有的" }, brain)).toThrow("没有的");
+  expect(sourceOf({}).id).toBe("codex");
+  expect(sourceOf({ provider: "brave", apiKey: "k" }).id).toBe("brave");
+  expect(sourceOf({ provider: "searxng", endpoint: "http://127.0.0.1:8080" }).id).toBe("searxng");
+  expect(() => sourceOf({ provider: "tavily" })).toThrow("密钥");
+  expect(() => sourceOf({ provider: "没有的" })).toThrow("没有的");
 });
 
 test("换成接口搜索：真的发给那一家，密钥不进结果", async () => {
   let key: string | null = "";
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: request => { key = request.headers.get("x-subscription-token"); return Response.json({ web: { results: [{ title: "甲", url: "https://a.example", description: "乙" }] } }); } });
   try {
-    const { brain } = await fauxBrain();
-    const brave = sourceOf({ provider: "brave", apiKey: "secret-key", endpoint: `http://127.0.0.1:${server.port}/` }, brain) as SearchTool;
+    const brave = sourceOf({ provider: "brave", apiKey: "secret-key", endpoint: `http://127.0.0.1:${server.port}/` }) as SearchTool;
     const hits = await brave.search("词", new AbortController().signal);
     expect(key).toBe("secret-key");
     expect(hits).toEqual([{ title: "甲", url: "https://a.example", snippet: "乙" }]);
@@ -137,15 +135,14 @@ test("读网页：主人的网关先回 198.18 开头的地址再审计，是正
 });
 
 test("服务商自带搜索的，直接给子 agent 用，不再另开一个模型转手", async () => {
-  const { brain } = await fauxBrain();
-  const codex = sourceOf({}, brain);
+  const codex = sourceOf({});
   if (!("hosted" in codex)) throw new Error("Codex 应该是自带搜索");
   expect(codex.hosted).toEqual({ type: "web_search" });
   expect(withHosted({ model: "m", tools: [{ type: "function", name: "read_page" }] }, codex.hosted)).toEqual({ model: "m", tools: [{ type: "function", name: "read_page" }, { type: "web_search" }] });
   let first: any;
   const faux = await fauxBrain([context => { first = context; return say("晴"); }]);
   const worker = researchPackage({ brain: faux.brain, source: () => codex }).workers![0];
-  const done = await new Promise(yes => worker.start({ id: "J1", task: "查天气", progress: () => undefined, finish: (ok, text) => yes([ok, text]) }));
+  const done = await new Promise<unknown>(yes => { worker.start({ id: "J1", task: "查天气", progress: () => undefined, finish: (ok, text) => yes([ok, text]) }); });
   expect(done).toEqual([true, "晴"]);
   expect(getCurrentTools(first.messages).map(tool => tool.name)).toEqual(["read_page"]); // 我们自己的搜网页不出现
 });
