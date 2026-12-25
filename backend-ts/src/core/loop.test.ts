@@ -211,8 +211,8 @@ test("不是别人来信的回合，找主人说话照旧；带了回话就告�
 test("翻以前的：眼前这封信自己不算翻到了；没翻到时写明这里没有文件，要去别处找", async () => {
   let first = "", again = "", mine = "";
   const { sim, world: outside } = await start(
-    uses(call("look_history", { query: "商户号" })), context => { first = textOf(context); return say(""); }, say(""),
-    uses(call("look_history", { query: "商户号" })), context => { again = textOf(context); return say(""); }, say(""),
+    uses(call("look_history", { query: "商户号" })), context => { first = textOf(context); return say(""); },
+    uses(call("look_history", { query: "商户号" })), context => { again = textOf(context); return say(""); },
     uses(call("look_history", { query: "暗号" })), context => { mine = textOf(context); return say("没记过"); },
   );
   outside.message("小林", "工作单聊", "商户号找谁要", "other");

@@ -1,6 +1,6 @@
 import type { TObject } from "typebox";
 import type { Receipt } from "./journal.ts";
-import type { Letter } from "./inbox.ts";
+import type { Letter, Mail } from "./inbox.ts";
 
 /** 看、改、发、撤不回。 */
 export type Level = "look" | "change" | "send" | "irreversible";
@@ -45,6 +45,8 @@ export interface Action<A = any> {
   words?(args: A): string;
   /** 说的是哪一件，例如哪个项目、哪个订单。同一件事内容变了，旧卡换新卡。 */
   about?(args: A): string;
+  /** 用它回这封信时，参数怎么填；不是从它这里来的就不返回。写好的回话由程序照这个做成卡。 */
+  replyTo?(mail: Mail, text: string): A | undefined;
   /** 哪个参数是花多少钱，长期授权的额度按它算。 */
   amount?: string;
   /** 只看不改、但也该让主人在流水里看到的，写一句做了什么。 */

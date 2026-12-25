@@ -271,6 +271,8 @@ export function chatPackage(options: Options): Package {
     },
     preview: ({ chat, text }) => `${name}发给${where(chat)}：“${text}”`,
     words: args => args.text, about: args => args.chat,
+    // 编号写在群名前面，群名里写什么都冒充不了。
+    replyTo: (mail, text) => { const ref = mail.channel.startsWith(name) && /^(?:单聊|群)\d+/.exec(mail.channel.slice(name.length))?.[0]; return ref && find(ref) ? { chat: ref, text } : undefined; },
     show: (key, value) => key === "chat" ? where(value) : key === "text" && value === "*" ? "任何内容" : value,
     async run({ chat, text }, id) {
       const to = find(chat);

@@ -95,6 +95,7 @@ export class FakeWorld {
           name: "send_message", level: "send", description: "给别人发一条消息。通讯录里有：小雨（主人的爱人）、小林、小王、张三（同事）。",
           params: Type.Object({ to: Type.String({ description: "收件人" }), text: Type.String({ description: "原样发出去的文字" }) }),
           preview: args => `发给${args.to}：“${args.text}”`, about: args => args.to, words: args => args.text, receipt: "对方已收到",
+          replyTo: (mail, text) => ({ to: mail.name, text }),
         }),
       ],
     };

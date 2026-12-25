@@ -104,6 +104,12 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     } as ToolDefinition;
   }
 
+  /** 回这封信走哪个动作。 */
+  const replyWay = (turn: Turn, text: string) => {
+    for (const action of core.actions.values()) { const args = action.replyTo?.(turn.mails.at(-1)!, text) as Record<string, unknown> | undefined; if (args) return { action: action.name, args }; }
+    return undefined;
+  };
+
   const base = [
     tool("save_todo", "新建或更新一件待办。没完的事必须写下一步；定了时间，到点程序会叫醒你。改了下一步，旧的时间自动作废。", Type.Object({
       id: O("更新哪一件，例如 T3；新建就不填"),
@@ -187,15 +193,25 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     tool("check_action", "查一个结果不清楚的动作，到底做成了没有。", Type.Object({ id: S("例如 A5") }), (args, turn) => gate.check(idOf(args.id, "A"), turn), false),
 
     tool("tell_owner", "主动找主人说一句（主人的回合里用不着，直接回话就行）。用它说办到哪了、差他哪一句话。你手上的工具查得到的、能先起草交上去的，先做完再来说，别拿来问他。", Type.Object({
-      text: S("要说的话，先说结果"),
+      reply: Type.Optional(oneOf(["draft", "only_owner_knows", "no_reply"], "这一回合是别人来信就必填，先定这个。draft 能写出一句回他的话，写进 reply_text；程序做成卡，主人点了才发，所以要主人点头的、替他答应或改时间的都用这个，不合适他会改。only_owner_knows 写不出来，因为答案是主人自己的看法或决定，哪里都没写着；可能写在文件、文档、聊天里的不算，先去翻。no_reply 不用回他，或者回他的卡已经交过了")),
+      reply_text: O("reply 是 draft 时必填，别的不填：替主人回他的话，原样发出去，不带说给主人听的"),
+      text: S("说给主人的话，先说结果。写好的回话会摆在卡上，这里不用再抄一遍，也不用问要不要发"),
       when: Type.Optional(oneOf(["now", "next_report"], "now 现在就说（默认）；next_report 不急，放进下一次早上 8 点或晚上 8 点的汇报")),
     }), (args, turn) => {
       if (turn.from === "owner") throw new Refused("这是主人的回合，把要说的写在最后的回话里就行");
-      const later = args.when === "next_report";
+      const ready = args.reply === "draft", way = turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : undefined;
+      if (way && !args.reply) throw new Refused("先定回不回他，写上 reply。回话想好了就用 draft，写进 reply_text，程序会做成卡");
+      if (ready && !args.reply_text?.trim()) throw new Refused("reply 是 draft，要把回他的话写进 reply_text");
+      if (!ready && args.reply_text?.trim()) throw new Refused("写了 reply_text，reply 却不是 draft，主人看不到你写的这句。是能发给他的话就改成 draft；不是就去掉 reply_text");
+      if (ready && !way) throw new Refused("这一回合不是能直接回的来信。要发给谁，用发消息的工具；这里去掉 reply 再说");
+      // 先交卡：做不成卡的当场退回，主人不会看到一句没有下文的话。
+      const card = ready ? gate.request(way!.action, way!.args, turn) : "";
+      // 卡现在就在他眼前，说明也得现在给。
+      const later = args.when === "next_report" && !ready;
       core.record("proactive", args.text, "主动", turn, later);
       core.changed();
-      return did(turn, `${later ? "放进下次汇报" : "告诉主人"}：${args.text}`);
-    }),
+      return [did(turn, `${later ? "放进下次汇报" : "告诉主人"}：${args.text}`), card].filter(Boolean).join("\n");
+    }, false),
 
     tool("remember", "记一条以后用得上的事。kind 用 owner 的会一直放在你眼前，只放主人本人的作息、家人、偏好这类；其他用 fact，要用时再搜。主人的偏好只从他本人说的和做的来。跟旧的对不上就用 replace 换掉旧的，别两条都留。", Type.Object({
       kind: oneOf(["owner", "fact"], "owner 关于主人；fact 其他"), text: Type.String({ description: "一句话，看的人不用翻前文也懂。别人说的写明是谁说的", maxLength: 500 }), replace: O("要换掉的旧记忆编号，例如 M3，几条用逗号隔开"),
@@ -232,18 +248,20 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }, false),
     tool("use_skill", "用一个技能前先看它：给你说明全文、放在哪、有哪些文件。再带上 file，就看里面的那个文件。", Type.Object({ name: S("技能名字"), file: O("看里面哪个文件，例如 reference/api.md") }), args => args.file ? core.skills.read(args.name, args.file) : core.skills.show(args.name)),
 
-    tool("look_history", "翻以前的对话、来信、待办和记忆。", Type.Object({ query: S("要找的词，几个词用空格隔开，对上越多越靠前"), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 40 })) }), args => {
+    tool("look_history", "翻以前的对话、来信、待办和记忆。文件、文档、聊天软件里的不在这里，用各自的工具翻。", Type.Object({ query: S("要找的词，几个词用空格隔开，对上越多越靠前"), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 40 })) }), (args, turn) => {
       const words = args.query.split(/\s+/).filter(Boolean).slice(0, 6);
       const limit = args.limit ?? 15;
       const hits = (columns: string) => words.map(() => `(instr(${columns}, ?)>0)`).join("+") || "0";
       const search = (table: string, columns: string, where = "1") => store.all(`select * from ${table} where ${where} and (${hits(columns)})>0 order by (${hits(columns)}) desc, id desc limit ${limit}`, ...words, ...words);
+      // 眼前这封不算：搜到的只有它自己，会以为翻过了没有。
+      const now = turn.mails.map(mail => mail.id).join() || "0";
       const lines = [
-        ...search("conversation", "text||files").map(row => `${stamp(row.at)} ${({ owner: "主人", reply: "你", proactive: "你", reminder: "提醒", system: "程序" } as Record<string, string>)[row.how]}：${[row.text, ...filesOf(row).map(fileLine)].filter(Boolean).join(" ")}`),
-        ...search("inbox", "body", "who in ('other','ai','feed')").map(row => `${stamp(row.said_at)} ${row.name}（${row.channel}）：${row.body}`),
+        ...search("conversation", "text||files", `not (how='owner' and exists (select 1 from inbox i where i.id in (${now}) and i.who='owner' and i.body=text and i.received_at=at))`).map(row => `${stamp(row.at)} ${({ owner: "主人", reply: "你", proactive: "你", reminder: "提醒", system: "程序" } as Record<string, string>)[row.how]}：${[row.text, ...filesOf(row).map(fileLine)].filter(Boolean).join(" ")}`),
+        ...search("inbox", "body", `who in ('other','ai','feed') and id not in (${now})`).map(row => `${stamp(row.said_at)} ${row.name}（${row.channel}）：${row.body}`),
         ...search("todos", "title||want||known").map(row => `${todoLine(core, row, true)}｜${({ open: "在办", stopped: "停了", done: "办完了" } as Record<string, string>)[row.state]}`),
         ...search("memory", "text", "kind in ('owner','fact')").map(row => `M${row.id} 记忆（${stamp(row.at)}，${row.source}）：${row.text}`),
       ];
-      return lines.join("\n") || "没找到";
+      return lines.join("\n") || "没找到。这里只有以前的对话、来信、待办和记忆，没有翻文件、文档和聊天软件";
     }),
   ];
 
