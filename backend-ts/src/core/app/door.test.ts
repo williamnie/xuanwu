@@ -164,19 +164,28 @@ test("一段对话：手机说的网页看得到，回话对得上是哪一句�
 });
 
 test("连着说两句一起答，回话挂在最后一句上", async () => {
-  let release = () => undefined as void;
+  let release: (() => void) | undefined;
   const { pair } = await open([async () => { await new Promise<void>(done => { release = done; }); return uses(call("look_history", { query: "体检" })); }, say("两件都记下了。")]);
   const phone = await pair("手机");
   const first = phone.ask("messages", { text: "体检改到周五" }, { accept: "text/event-stream" }).then(response => response.text());
   await until(() => phone.talk(), talk => talk.length === 1);
-  await Bun.sleep(100);
+  await until(() => release, started => !!started); // 等模型真的开始想了，不然下面放行会落空
   const second = phone.ask("messages", { text: "顺便买牛奶" }, { accept: "text/event-stream" }).then(response => response.text());
   await until(() => phone.talk(), talk => talk.length === 2);
-  release();
+  release!();
   await Promise.all([first, second]);
   const ids = (await phone.feed()).items.map(item => item.id);
   expect(ids).toHaveLength(3);
   expect(ids[2]).toBe(ids[1].replace(/:0$/, ":1"));
+});
+
+test("收下一句话的当口钟走了一格，答完照样收尾，手机不会一直转", async () => {
+  const { pair, lab } = await open([say("在。")]);
+  const clock = lab.core.clock as { now(): number }, real = clock.now.bind(clock);
+  let calls = 0;
+  clock.now = () => real() + calls++;
+  const answer = await (await pair("手机")).ask("messages", { text: "在吗" }, { accept: "text/event-stream" });
+  expect(await answer.text()).toContain("event: completed");
 });
 
 test("倒计时：在哪儿说的就在哪儿看见了才开始数；哪个入口都能取消，不经过模型", async () => {
