@@ -1,6 +1,6 @@
 /**
  * 用真模型跑考题。用法：
- *   TZ=Asia/Shanghai bun run src/core/exam/run.ts <关> --model gpt-6.2-sol --reps 1 [--only stars,speaking] [--recheck on|off]
+ *   TZ=Asia/Shanghai bun run src/core/exam/run.ts <关> --model gpt-6.2-sol --reps 1 [--only stars,speaking] [--recheck on|off] [--thinking low|medium|high]
  * 走本机 Codex 的 ChatGPT 登录。同时最多 3 个模型请求。被限流就读一次真实的已用百分比：没用完等一会儿重跑那题，真用完才停，不换接口。逐次记录写到 ~/.xuanwu/core-exam/。
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -19,6 +19,7 @@ const SETS: Record<string, Case[]> = { crossday: CROSSDAY, hands: HANDS };
 const [set, ...rest] = process.argv.slice(2);
 const option = (name: string, fallback: string) => { const i = rest.indexOf(`--${name}`); return i < 0 ? fallback : rest[i + 1]; };
 const model = option("model", "gpt-6.2-sol");
+const thinking = option("thinking", "low") as Brain["thinking"];
 const recheck = option("recheck", "off") === "on";
 const reps = Number(option("reps", "1"));
 const only = option("only", "").split(",").filter(Boolean);
@@ -26,13 +27,13 @@ if (process.env.TZ !== "Asia/Shanghai") throw new Error("请带上 TZ=Asia/Shang
 const cases = (SETS[set] ?? []).filter(item => !only.length || only.includes(item.id));
 if (!cases.length) throw new Error(`没有这组考题：${set}`);
 
-const out = join(homedir(), ".xuanwu/core-exam", `${new Date().toLocaleString("sv").replace(/[: ]/g, "-")}-${set}-${model}${recheck ? "-recheck" : ""}-${process.pid}`);
+const out = join(homedir(), ".xuanwu/core-exam", `${new Date().toLocaleString("sv").replace(/[: ]/g, "-")}-${set}-${model}${thinking === "low" ? "" : `-${thinking}`}${recheck ? "-recheck" : ""}-${process.pid}`);
 mkdirSync(out, { recursive: true });
 let limit = "";
 let throttled = 0;
 const LIMITED = /usage limit|rate.?limit|quota|429/i;
 
-/** 主人定的：同时最多 3 个模型请求，核对那次也算在内。 */
+/** 主人定的：同时最多 3 个模型请求，核对那次也算在内（completeSimple 里面就是走 streamSimple，只包一层）。 */
 const SLOTS = 3;
 let busy = 0;
 const waiting: Array<() => void> = [];
@@ -43,17 +44,15 @@ async function slot<T>(work: () => Promise<T>): Promise<T> {
 function lineUp(brain: Brain): void {
   const { runtime } = brain;
   const stream = runtime.streamSimple.bind(runtime);
-  const complete = runtime.completeSimple.bind(runtime);
   runtime.streamSimple = (...args) => {
     const out = createAssistantMessageEventStream();
     void slot(async () => { for await (const event of stream(...args)) out.push(event); });
     return out;
   };
-  runtime.completeSimple = (...args) => slot(() => complete(...args));
 }
 /** Pi 把所有 429 都说成“到上限”，这里直接读服务端报的本周已用百分比。 */
 async function weekUsed(): Promise<number> {
-  const brain = await codexBrain(model, out);
+  const brain = await codexBrain(model, out, thinking);
   let used = NaN;
   await brain.runtime.completeSimple(brain.model, { systemPrompt: "只回一个字", messages: [{ role: "user", content: "好", timestamp: Date.now() }] } as never,
     { transport: "sse", onResponse: (response: { headers: Record<string, string> }) => { used = Number(response.headers["x-codex-primary-used-percent"] ?? NaN); } } as never).catch(() => undefined);
@@ -67,7 +66,7 @@ async function once(item: Case, rep: number): Promise<void> {
   const trace: string[] = [];
   const started = Date.now();
   let held = false;
-  const brain = await codexBrain(model, out);
+  const brain = await codexBrain(model, out, thinking);
   lineUp(brain);
   const meter = brain.runtime.streamSimple.bind(brain.runtime);
   brain.runtime.streamSimple = (...args) => {
@@ -88,7 +87,7 @@ async function once(item: Case, rep: number): Promise<void> {
   if (held) {
     table.dispose();
     throttled++;
-    const percent = await slot(weekUsed);
+    const percent = await weekUsed();
     console.log(`… ${item.id} #${rep} 被限流，本周已用 ${percent}%，这次不算，重跑`);
     if (percent >= 100 || throttled > 20) { limit = `本周已用 ${percent}%，被限流 ${throttled} 次`; return; }
     await Bun.sleep(30_000);
@@ -109,7 +108,7 @@ async function once(item: Case, rep: number): Promise<void> {
 const queue = Array.from({ length: reps }, (_, rep) => cases.map(item => () => once(item, rep + 1))).flat();
 await Promise.all(Array.from({ length: SLOTS }, async () => { while (queue.length && !limit) await queue.shift()!(); }));
 const total = results.reduce((sum, r) => ({ input: sum.input + r.used.input, cached: sum.cached + r.used.cached, output: sum.output + r.used.output, calls: sum.calls + r.used.calls }), { input: 0, cached: 0, output: 0, calls: 0 });
-console.log(`\n${set} ${model} 核对：${recheck ? "有" : "没有"}`);
+console.log(`\n${set} ${model} 思考：${thinking} 核对：${recheck ? "有" : "没有"}`);
 for (const item of cases) console.log(`${item.hands ? "手 " : "   "}${item.id.padEnd(24)} ${results.filter(r => r.id === item.id).sort((a, b) => a.rep - b.rep).map(r => r.checks.every(c => c.ok) ? "✓" : "✗").join(" ")}`);
 console.log(`被限流重跑：${throttled} 次；本周已用 ${await weekUsed()}%`);
 console.log(`用量：${total.calls} 次调用，输入 ${total.input}，缓存输入 ${total.cached}，输出 ${total.output}`);

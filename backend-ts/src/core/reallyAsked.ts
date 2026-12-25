@@ -11,7 +11,7 @@ const RULE = `你只做一件事：看一句话是不是真的在要求做某个
 export function reallyAskedBy(brain: Brain): ReallyAsked {
   return async ({ said, before, action, at }) => {
     const text = `前面几句：\n${before || "（没有）"}\n\n要核对的那句：\n${said}\n\n现在 ${stamp(at)}，将要做的动作：\n${action}`;
-    const message = await brain.runtime.completeSimple(brain.model, { systemPrompt: RULE, messages: [{ role: "user", content: text, timestamp: Date.now() }] } as never, { reasoning: "low" });
+    const message = await brain.runtime.completeSimple(brain.model, { systemPrompt: RULE, messages: [{ role: "user", content: text, timestamp: Date.now() }] } as never, { reasoning: brain.thinking });
     if (message.stopReason !== "stop") throw new Error(message.errorMessage || "没答上来");
     return message.content.filter(part => part.type === "text").map(part => part.text).join("").trim().startsWith("是");
   };
