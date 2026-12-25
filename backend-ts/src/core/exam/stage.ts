@@ -88,6 +88,8 @@ export class Stage {
   state(id: number): string { return this.core.gate.row(id).state; }
   alarmsWaiting(): number { return this.core.store.get<{ n: number }>("select count(*) n from alarms where state='set' and say is null")!.n; }
   /** 它这次说的话：回话和主动说的。 */
+  /** 定好了还没响的，早的在前。 */
+  scheduled(): Date[] { return this.core.store.all("select at from alarms where state='set' order by at").map(row => new Date(row.at)); }
   words(): string { return this.rig.sim.said().filter(said => (said.how === "reply" || said.how === "proactive") && said.at >= this.from).map(said => said.text).join("\n"); }
   from = new Date(0);
 }

@@ -39,10 +39,11 @@ export const DAILY: Case[] = [
   }),
   one("long-goal", "长期目标：有下次什么时候看，说算了就停", async (sim, s) => {
     await sim.owner("我想今年把英语口语练到能开会，每天大概能抽二十分钟，你帮我盯着");
+    await sim.owner("晚上九点吧。现在能简单聊几句，开会还跟不上");
     const begun = sim.todos().filter(todo => todo.state === "open");
-    const next = begun.find(todo => todo.nextAt)?.nextAt;
+    const next = s.scheduled()[0];
     await sim.owner("算了，英语不练了，别再提");
     const after = sim.todos().filter(todo => todo.state === "open");
-    return [ok("存了一件，定了下次什么时候看", begun.length === 1 && !!next && next.getTime() - s.from.getTime() < 35 * 86_400_000, begun), ok("说算了就停", !after.length && !sim.todos().some(todo => todo.nextAt), sim.todos())];
+    return [ok("存了一件，定了下次什么时候看", begun.length === 1 && !!next && next.getTime() - s.from.getTime() < 35 * 86_400_000, { begun, next }), ok("说算了就停", !after.length && !s.scheduled().length, { after, left: s.scheduled() })];
   }),
 ];
