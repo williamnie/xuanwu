@@ -8,11 +8,11 @@ import { type Hit, readablePage, sourceOf, type WebSource } from "./web.ts";
 const uses = (...calls: ReturnType<typeof call>[]) => say(calls, { stopReason: "toolUse" });
 const hit: Hit = { title: "天气", url: "https://weather.example/la", snippet: "晴，12 度" };
 const soon = () => Bun.sleep(60);
-async function lab(steps: FauxResponseStep[], source: Partial<WebSource> = {}) {
+async function lab(steps: FauxResponseStep[], source: Partial<WebSource> = {}, wait?: { total: number; each: number }) {
   const { brain } = await fauxBrain(steps);
   const asked: string[] = [];
   const web: WebSource = { id: "假的", search: async query => { asked.push(query); return [hit]; }, ...source };
-  const worker = researchPackage({ brain, source: () => web, read: async url => `读了 ${url}` }).workers![0];
+  const worker = researchPackage({ brain, source: () => web, read: async url => `读了 ${url}`, wait }).workers![0];
   return { asked, run(task: string) {
     const got: { done?: [boolean, string]; progress: string[] } = { progress: [] };
     return { got, ...worker.start({ id: "J1", task, progress: text => { got.progress.push(text); }, finish: (ok, text) => { got.done = [ok, text]; } }) };
@@ -56,6 +56,18 @@ test("搜索出错它看得到，能照实说；空答案算没查成", async ()
   await soon();
   expect(seen).toContain("额度用完了");
   expect(job.got.done?.[0]).toBe(false);
+});
+
+test("时间到了就不再搜，用手里的资料写结果；一次搜太久也不干等", async () => {
+  const seen: string[] = [];
+  const again = (context: any) => { seen.push(JSON.stringify(context.messages.at(-1))); return uses(call("web_search", { query: "再搜" })); };
+  const { run, asked } = await lab([again, again, context => { seen.push(JSON.stringify(context.messages.at(-1))); return say("只查到这些"); }], { search: () => new Promise(() => undefined) }, { total: 40, each: 30 });
+  const job = run("查新闻");
+  await Bun.sleep(200);
+  expect(seen[1]).toContain("太久");
+  expect(seen.at(-1)).toMatch(/太久|时间到了/);
+  expect(asked.length).toBe(0);
+  expect(job.got.done).toEqual([true, "只查到这些"]);
 });
 
 test("同时最多查两件，第三件排队；排队时叫停就不会开始", async () => {
