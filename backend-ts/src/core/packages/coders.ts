@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildClaudeRuntimeConfig, buildCodexRuntimeConfig } from "../../config/envSources.ts";
+import { buildAntigravityRuntimeConfig, buildClaudeRuntimeConfig, buildCodexRuntimeConfig, buildPiRuntimeConfig, buildQoderRuntimeConfig } from "../../config/envSources.ts";
+import { ANTIGRAVITY_EXECUTION_POLICY_CAPABILITIES, antigravityExecutionPolicyAdapter } from "../../providers/antigravity/executionPolicy.ts";
+import { antigravityFactory } from "../../providers/antigravity/factory.ts";
 import { CLAUDE_EXECUTION_POLICY_CAPABILITIES, claudeExecutionPolicyAdapter } from "../../providers/claude/executionPolicy.ts";
 import { claudeFactory } from "../../providers/claude/factory.ts";
 import { CODEX_EXECUTION_POLICY_CAPABILITIES, codexExecutionPolicyAdapter } from "../../providers/codex/executionPolicy.ts";
@@ -9,18 +11,34 @@ import { codexFactory } from "../../providers/codex/factory.ts";
 import { reconcileStaleCodexProcessOwnership } from "../../providers/codex/processLifecycle.ts";
 import { resolveExecutionPolicy } from "../../providers/core/policyResolution.ts";
 import { createProviderRegistry } from "../../providers/core/registry.ts";
+import { PI_EXECUTION_POLICY_CAPABILITIES, piExecutionPolicyAdapter } from "../../providers/pi/executionPolicy.ts";
+import { piFactory } from "../../providers/pi/factory.ts";
+import { QODER_EXECUTION_POLICY_CAPABILITIES, qoderExecutionPolicyAdapter } from "../../providers/qoder/executionPolicy.ts";
+import { qoderFactory } from "../../providers/qoder/factory.ts";
 import { asProviderId, type ExecutorProvider, type ProviderEvent, type ProviderRunInput, type SessionRef } from "../../providers/types.ts";
 import type { Coder, Mode } from "./code.ts";
+import { clean, herdr, KINDS, sweeper, terminalCoder } from "./terminals.ts";
 
-interface Picked { model?: string; effort?: string }
-export interface CoderSettings { /** 没点名时先用谁。 */ prefer?: string; codex?: Picked; claude?: Picked }
+interface Picked { model?: string; effort?: string; /** 只给走 herdr 的：开它时带的参数。 */ args?: string[] }
+/** prefer 是没点名时先用谁；别的键是 AI 的编号，写它用什么模型。 */
+export interface CoderSettings { prefer?: string; [id: string]: Picked | string | undefined }
+const pickedOf = (settings: CoderSettings, id: string): Picked => { const one = settings[id]; return one && typeof one === "object" ? one : {}; };
 
-const ALL = [{ id: "codex", name: "Codex" }, { id: "claude", name: "Claude" }] as const;
+/** 老版本专门接过的几个。id 是主人 @ 的叫法，provider 是老版本里的编号。 */
+const OLD = [
+  { id: "codex", name: "Codex", bin: "codex", provider: "codex", transport: "rpc", can: CODEX_EXECUTION_POLICY_CAPABILITIES, adapter: codexExecutionPolicyAdapter },
+  { id: "claude", name: "Claude", bin: "claude", provider: "claude", transport: "herdr", can: CLAUDE_EXECUTION_POLICY_CAPABILITIES, adapter: claudeExecutionPolicyAdapter },
+  // 共用主人自己的 agy 设置，那种方式下老版本就管不住“只看不改”。
+  { id: "agy", name: "Antigravity", bin: "agy", provider: "antigravity", transport: "acp", can: ANTIGRAVITY_EXECUTION_POLICY_CAPABILITIES, adapter: antigravityExecutionPolicyAdapter, looks: false },
+  { id: "pi", name: "Pi", bin: "pi", provider: "pi-coding-agent", transport: "rpc", can: PI_EXECUTION_POLICY_CAPABILITIES, adapter: piExecutionPolicyAdapter },
+  { id: "qoder", name: "Qoder", bin: "qodercli", provider: "qoder", transport: "sdk", can: QODER_EXECUTION_POLICY_CAPABILITIES, adapter: qoderExecutionPolicyAdapter },
+] as const;
 const HOURS_2 = 2 * 3_600_000;
 const wait = (ms: number) => new Promise<void>(yes => { setTimeout(yes, ms).unref?.(); });
 
 /**
- * 线上玄武一直在用、测过的那套执行层，原样拿来：Codex 是常驻的 app-server，走 RPC；Claude 是 herdr 里的真终端，主人能进去看、接着打字。
+ * 线上玄武一直在用、测过的那套执行层，原样拿来：Codex 是常驻的 app-server，走 RPC；Claude 是 herdr 里的真终端，主人能进去看、接着打字；agy 走 ACP，Pi 走 RPC，Qoder 走 SDK。
+ * herdr 认得的其余几个，装了就能派，见 terminals.ts。
  * 台账放在自己的目录，跟线上玄武共用一个 herdr 会话也不会认错对方的终端。
  */
 export async function openCoders(options: { dir: string; settings(): CoderSettings }): Promise<{ list(): Coder[]; stop(): Promise<void> }> {
@@ -32,30 +50,41 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
   const registry = createProviderRegistry();
   registry.registerFactory(codexFactory({ ownershipFile, generateTitle: async ({ issueId }) => titles.get(issueId ?? 0) ?? null }));
   registry.registerFactory(claudeFactory({ stateDir: dir }));
-  const env = { XUANWU_SEARCH_KEY: "" }; // 玄武自己的密钥不给它
-  const [codex, claude] = [buildCodexRuntimeConfig({}), buildClaudeRuntimeConfig({ claudeMode: "herdr", claudeTimeoutMs: String(HOURS_2) })];
-  await registry.startConfigured({ codex: { ...codex, env: { ...codex.env, ...env } }, claude: { ...claude, env: { ...claude.env, ...env } } });
+  registry.registerFactory(antigravityFactory());
+  registry.registerFactory(piFactory());
+  registry.registerFactory(qoderFactory());
+  const configs = { codex: buildCodexRuntimeConfig({}), claude: buildClaudeRuntimeConfig({ claudeMode: "herdr", claudeTimeoutMs: String(HOURS_2) }), antigravity: buildAntigravityRuntimeConfig({}), "pi-coding-agent": buildPiRuntimeConfig({}), qoder: buildQoderRuntimeConfig({}) };
+  // 没装的不去碰；玄武自己的密钥不给它们。
+  await registry.startConfigured(Object.fromEntries(Object.entries(configs).map(([id, config]) => [id, { ...config, enabled: !!Bun.which(OLD.find(one => one.provider === id)!.bin), env: { ...config.env, XUANWU_SEARCH_KEY: "" } }])));
+  const { problem, rpc } = herdr();
+  const sweep = sweeper(dir, rpc);
+  const others = Object.entries(KINDS).filter(([id, { bin = id }]) => Bun.which(bin));
+  const timer = others.length && !problem() ? setInterval(() => void sweep().catch(() => undefined), 5 * 60_000) : undefined;
+  timer?.unref();
   return {
     list() {
       const { prefer } = settings();
-      return ALL.filter(({ id }) => Bun.which(id)).map(({ id, name }): Coder => {
-        const { instance, failure, runtimeStatus } = registry.describe(asProviderId(id));
-        const status = instance?.runtimeStatus?.() ?? runtimeStatus;
+      const old = OLD.filter(({ bin }) => Bun.which(bin)).map(({ id, name, provider }): Coder => {
+        const { instance, failure, runtimeStatus } = registry.describe(asProviderId(provider));
+        // Pi 每问一次都要起一个进程，用启动时问到的。
+        const status = id === "pi" ? runtimeStatus : instance?.runtimeStatus?.() ?? runtimeStatus;
         const why = !instance || status?.ready === false ? status?.reason ?? failure?.message ?? "没起来" : undefined;
         if (!instance) return { id, name, problem: () => why, run: () => { throw new Error(why); } };
-        return { ...coderOf(instance, () => settings()[id] ?? {}, titles), problem: () => why };
-      }).sort((a, b) => Number(b.id === prefer) - Number(a.id === prefer));
+        return { ...coderOf(instance, () => pickedOf(settings(), id), titles), problem: () => why };
+      });
+      const more = others.map(([id, { name, args = [] }]): Coder => ({ ...terminalCoder({ id, name, dir, rpc, args: () => pickedOf(settings(), id).args ?? args }), problem }));
+      return [...old, ...more].sort((a, b) => Number(b.id === prefer) - Number(a.id === prefer));
     },
-    stop: () => registry.stopAll(),
+    stop: () => { clearInterval(timer); return registry.stopAll(); },
   };
 }
 
 function policyOf(id: string, mode: Mode, cwd: string, job: string, version: string) {
-  const codex = id === "codex";
+  const { provider, transport, can, adapter } = OLD.find(one => one.provider === id)!;
   return resolveExecutionPolicy({ contract: "xw.execution-policy.v1", access: mode === "look" ? "read-only" : "unrestricted-host", approval: "unattended" },
-    { cwd, invocationRef: `core:${job}`, projectId: "", providerId: asProviderId(id), providerVersion: version, source: "local-user", transport: codex ? "rpc" : "herdr" },
-    codex ? CODEX_EXECUTION_POLICY_CAPABILITIES : CLAUDE_EXECUTION_POLICY_CAPABILITIES, codex ? codexExecutionPolicyAdapter : claudeExecutionPolicyAdapter);
+    { cwd, invocationRef: `core:${job}`, projectId: "", providerId: asProviderId(provider), providerVersion: version, source: "local-user", transport }, can, adapter);
 }
+
 /** 主人在这个目录里点过 Claude 的“信任”没有。每个仓库单独记。没点过的，它会停在那一步等人，只能主人自己点。 */
 function trusted(cwd: string): boolean {
   try {
@@ -63,8 +92,6 @@ function trusted(cwd: string): boolean {
     for (let at = cwd; ; at = dirname(at)) { if (projects[at]?.hasTrustDialogAccepted) return true; if (existsSync(join(at, ".git")) || dirname(at) === at) return false; }
   } catch { return true; }
 }
-/** 终端不认的控制字符去掉；斜杠开头的会被当成命令。 */
-const clean = (text: string) => text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/^\s*\//, "（）/");
 function payload(event: ProviderEvent): Record<string, any> {
   const { payload } = event.raw ?? {};
   try { return typeof payload === "string" ? JSON.parse(payload) ?? {} : payload ?? {}; } catch { return {}; }
@@ -72,8 +99,8 @@ function payload(event: ProviderEvent): Record<string, any> {
 
 /** 老执行层的一家，换成派活要的样子。 */
 export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles = new Map<number, string>()): Coder {
-  const id = String(provider.id);
-  return { id, name: ALL.find(one => one.id === id)?.name ?? id, run({ job, title, cwd, mode, prompt, whole, thread, step }) {
+  const id = String(provider.id), known = OLD.find(one => one.provider === id)!;
+  return { id: known.id, name: known.name, looks: !("looks" in known), run({ job, title, cwd, mode, prompt, whole, thread, step }) {
     let session: SessionRef | undefined, over = false;
     let begun!: () => void, good!: () => void, bad!: (error: Error) => void;
     const started = new Promise<void>(yes => { begun = yes; });
@@ -83,7 +110,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       if (!ref?.sessionId) return;
       if (ref.sessionId !== session?.sessionId) step({ thread: ref.sessionId });
       session = { ...session, ...ref, turnId: ref.turnId ?? session?.turnId };
-      if (session.turnId) begun();
+      if (session.turnId || id === "pi-coding-agent") begun(); // Pi 没有轮次编号，有对话就能打断
     };
     /** 用量是整段对话的总数，减掉这次开头之前的。 */
     let first: number[] | undefined, latest: number[] | undefined;
@@ -94,9 +121,13 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       const last = payload(event).tokenUsage?.last;
       first ??= last ? [latest[0] - last.inputTokens, latest[1] - last.cachedInputTokens, latest[2] - last.outputTokens] : [0, 0, 0];
     };
+    /** agy、Pi 说的话是一截一截来的，攒到一句完。 */
+    let words = "";
+    const sayAll = (text = "") => { const said = (text || words).trim(); words = ""; if (said) step({ said }); };
     const finish = (error?: string) => {
       if (over) return;
       over = true;
+      sayAll();
       if (first && latest) { const [input, cached, output] = latest.map((value, i) => Math.max(0, value - first![i])); step({ used: { input: Math.max(0, input - cached), cached, output, calls: 1 } }); }
       error === undefined ? good() : bad(new Error(error));
     };
@@ -120,10 +151,12 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       count(event);
       const { method = "" } = event.raw ?? {}, { item } = payload(event) as { item?: Record<string, any> };
       const completed = method === "item/completed";
-      if (completed && item?.type === "agentMessage" && item.text) step({ said: String(item.text) });
+      if (event.type === "provider.message") words += event.text ?? "";
+      if (completed && item?.type === "agentMessage") sayAll(String(item.text ?? event.text ?? ""));
       if (event.type === "text" && method === "herdr/text" && event.text) step({ said: event.text });
       if (item?.type === "commandExecution" && item.command) {
-        if (!completed || id === "claude") step({ command: String(item.command) });
+        sayAll();
+        if (!completed || id !== "codex") step({ command: String(item.command) });
         if (completed) step({ ran: { command: String(item.command), code: item.exitCode ?? null } });
       }
       if (event.type === "error" && event.runEvent?.retryable && provider.readSession) return void follow();

@@ -50,6 +50,14 @@
 .lab-problem { color: var(--error); font-size: var(--text-sm); }
 .lab-composer textarea { min-height: 64px; }
 .lab-composer .lab-picks { padding: var(--space-3) var(--space-3-5) 0; }
+.lab-composer { position: relative; }
+.lab-mention { background: var(--surface-overlay); border: 1px solid var(--border-color); border-radius: var(--radius-md); bottom: calc(100% + var(--space-1-5)); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: var(--space-0-5); left: 0; max-height: 40dvh; overflow-y: auto; padding: var(--space-1); position: absolute; right: 0; z-index: 2; }
+.lab-mention-row { align-items: baseline; border-radius: var(--radius-sm); cursor: pointer; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); padding: var(--space-1-5) var(--space-2-5); }
+.lab-mention-row:hover { background: var(--nav-hover); }
+.lab-mention-row[aria-selected='true'] { background: var(--nav-active); }
+.lab-mention-row strong { font-size: var(--text-md); font-weight: 600; }
+.lab-mention-row code { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-sm); }
+.lab-mention-row[aria-disabled='true'] strong { color: var(--text-muted); }
 .lab-picks { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .lab-pick { border: 1px solid var(--border-color); border-radius: var(--radius-md); color: var(--text-secondary); display: flex; flex-direction: column; height: 76px; overflow: hidden; position: relative; text-decoration: none; width: 92px; }
 .lab-pick img { flex: 1; min-height: 0; object-fit: cover; width: 100%; }

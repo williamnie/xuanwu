@@ -56,7 +56,7 @@ export interface Worker {
   /** 上次跑到一半玄武重启了，接着干。接不上就不返回，算断了。有这个的，关机时不叫停。 */
   resume?(job: WorkerJob): Running | undefined;
 }
-interface WorkerJob { id: string; task: string; args?: Record<string, unknown>; progress(text: string): void; finish(ok: boolean, result: string): void; log?: Log }
+interface WorkerJob { id: string; task: string; args?: Record<string, unknown>; progress(text: string): void; finish(ok: boolean, result: string): void; /** 还没做完，先说一声。 */ note?(text: string): void; log?: Log }
 interface Running {
   /** 先断网，再连子进程一起结束；返回还剩几个没退出的进程。 */
   stop(): Promise<number>;

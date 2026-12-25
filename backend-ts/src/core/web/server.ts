@@ -260,6 +260,8 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       // 只认本机自己的页面。别的网站借浏览器发来的、换了主机名绕进来的都不收。
       if (![`127.0.0.1:${server.port}`, `localhost:${server.port}`].includes(host) || (origin && origin !== `http://${host}`)) return new Response("不收", { status: 403 });
       if (request.method === "GET" && url.pathname === "/api/state") return Response.json(state());
+      // 输入框里 @ 得到的：这台电脑上装了的代码 AI。
+      if (request.method === "GET" && url.pathname === "/api/agents") return Response.json((coders?.list() ?? []).map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })));
       // 全部记录，一行一条，带上是谁的哪封信引起的。
       if (request.method === "GET" && url.pathname === "/api/trace") {
         const rows = core.store.all("select j.*, (select text from journal t where t.kind='turn' and t.turn=j.turn) cause from journal j order by j.id");

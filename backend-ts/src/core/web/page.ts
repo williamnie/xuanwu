@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
 import { button, clockText, dayText, icon, type Kid, note, prose, tag } from "./dom.ts";
+import { mentionAt, pick } from "./mention.ts";
 import { qr } from "./qr.ts";
 import type { State } from "./state.ts";
 
@@ -36,7 +37,7 @@ const talk = tag("section", "lab-talk", { "aria-label": "对话", "aria-live": "
 const desk = tag("section", "lab-desk", { "aria-label": "等着你的" });
 const problem = tag("p", "lab-problem", { role: "alert" });
 problem.hidden = true;
-const input = tag("textarea", "", { placeholder: "跟玄武说点什么", "aria-label": "跟玄武说点什么", rows: "2" });
+const input = tag("textarea", "", { placeholder: "跟玄武说点什么", "aria-label": "跟玄武说点什么", rows: "2", role: "combobox", "aria-autocomplete": "list", "aria-controls": "lab-mention", "aria-expanded": "false" });
 const send = tag("button", "ds-send", { type: "submit", "aria-label": "发送" }, icon("send", 14));
 /** 选好还没发出去的，选中就开始传。 */
 interface Draft { file: File; look?: string; id?: string; problem?: string }
@@ -45,7 +46,12 @@ const picks = tag("div", "lab-picks", { "aria-label": "要发的附件" });
 picks.hidden = true;
 const picker = tag("input", "", { type: "file", multiple: "", hidden: "" });
 const attach = tag("button", "ds-icon-btn", { type: "button", title: "加图片或文件，也可以直接粘贴、拖进来", "aria-label": "加图片或文件" }, icon("paperclip", 14));
-const composer = tag("form", "ds-composer lab-composer", {}, picks, input, tag("div", "ds-composer-foot", {}, attach, picker, note("Enter 发送，Shift+Enter 换行"), tag("span", "spacer"), send));
+/** 打 @ 弹出来的：点名派给哪个代码 AI。 */
+interface Agent { id: string; name: string; problem: string | null }
+const menu = tag("div", "lab-mention", { role: "listbox", id: "lab-mention", "aria-label": "派给谁" });
+menu.hidden = true;
+let agents: Agent[] = [], shown: Agent[] = [], chosen = 0;
+const composer = tag("form", "ds-composer lab-composer", {}, menu, picks, input, tag("div", "ds-composer-foot", {}, attach, picker, note("Enter 发送，Shift+Enter 换行，@ 点名派给谁"), tag("span", "spacer"), send));
 const tabs = tag("nav", "ds-tabs", { "aria-label": "看哪些" });
 const side = tag("div", "lab-side-body");
 const world = worldForms();
@@ -115,7 +121,51 @@ picker.onchange = () => { add(picker.files ?? []); picker.value = ""; };
 input.onpaste = event => { const files = event.clipboardData?.files; if (files?.length) { event.preventDefault(); add(files); } };
 document.ondragover = event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
 document.ondrop = event => { if (event.dataTransfer?.files.length) { event.preventDefault(); add(event.dataTransfer.files); } };
-input.onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); } };
+function closeMenu(): void { menu.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
+function paintMenu(): void {
+  const at = mentionAt(input.value, input.selectionStart);
+  shown = at ? pick(agents, at.word) : [];
+  if (!shown.length) return closeMenu();
+  chosen = Math.min(chosen, shown.length - 1);
+  menu.replaceChildren(...shown.map((agent, i) => {
+    const row = tag("div", "lab-mention-row", { role: "option", id: `lab-mention-${i}`, "aria-selected": String(i === chosen), "aria-disabled": String(!!agent.problem) },
+      tag("strong", "", {}, agent.name), tag("code", "", {}, `@${agent.id}`), agent.problem ? note(`现在用不了：${agent.problem}`) : null);
+    row.onpointerdown = event => { event.preventDefault(); choose(agent); };
+    return row;
+  }));
+  menu.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  input.setAttribute("aria-activedescendant", `lab-mention-${chosen}`);
+  menu.children[chosen].scrollIntoView({ block: "nearest" });
+}
+function choose(agent: Agent): void {
+  const next = mentionAt(input.value, input.selectionStart)?.put(agent.id);
+  if (next) { input.value = next.text; input.setSelectionRange(next.caret, next.caret); }
+  closeMenu();
+}
+let asked = false;
+input.oninput = () => {
+  const open = !!mentionAt(input.value, input.selectionStart);
+  // 每次重新打 @ 都问一遍，刚装上、刚修好的也看得到。
+  if (open && !asked) void fetch("/api/agents").then(answer => answer.json()).then(list => { agents = list as Agent[]; paintMenu(); }, () => undefined);
+  asked = open;
+  chosen = 0;
+  paintMenu();
+};
+input.onblur = closeMenu;
+input.onclick = () => { if (!menu.hidden) paintMenu(); };
+/** 选单开着时，上下、回车、Tab、Esc 归它管。 */
+function menuKey(event: KeyboardEvent): boolean {
+  if (menu.hidden || event.isComposing) return false;
+  const move = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (move) { chosen = (chosen + move + shown.length) % shown.length; paintMenu(); }
+  else if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") choose(shown[chosen]);
+  else if (event.key === "Escape") closeMenu();
+  else return false;
+  event.preventDefault();
+  return true;
+}
+input.onkeydown = event => { if (menuKey(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); } };
 let follow = true;
 talk.onscroll = () => { follow = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 80; };
 

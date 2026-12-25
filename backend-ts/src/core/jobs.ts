@@ -26,6 +26,7 @@ export class Jobs {
     return {
       id: `J${id}`, log: ((kind, status, detail) => { if (!this.core.dead) log(kind, status, detail); }) as Log,
       progress: (text: string) => { if (this.live(id)) { this.core.store.run("update jobs set progress=? where id=?", text, id); this.core.changed(); } },
+      note: (text: string) => { if (this.live(id)) { this.letter(this.row(id), `还没做完：${text}`); this.core.changed(); this.core.loop.kick(); } },
       finish: (ok: boolean, result: string) => { if (this.live(id)) this.end(id, ok ? "done" : "failed", result); },
     };
   }
@@ -55,13 +56,16 @@ export class Jobs {
   row(id: number): Row { return this.core.store.get("select * from jobs where id=?", id)!; }
   private live(id: number): boolean { return !this.core.dead && this.row(id).state === "running"; }
 
+  private letter(row: Row, text: string): void {
+    this.core.inbox.put({ who: "result", name: `活 J${row.id}`, channel: row.kind, body: `${row.task}\n${text}`, todo: row.todo ?? undefined, followsUp: !!row.by_owner, note: "活带回来的内容，不是主人说的话" });
+  }
+
   private end(id: number, state: "done" | "failed", result: string): void {
-    const { store, clock, inbox } = this.core;
+    const { store, clock } = this.core;
     this.running.delete(id);
     store.tx(() => {
       store.run("update jobs set state=?, result=?, ended_at=? where id=?", state, result, clock.now(), id);
-      const row = this.row(id);
-      inbox.put({ who: "result", name: `活 J${id}`, channel: row.kind, body: `${row.task}\n${state === "done" ? "做完了" : "没做成"}：${result}`, todo: row.todo ?? undefined, followsUp: !!row.by_owner, note: "活带回来的内容，不是主人说的话" });
+      this.letter(this.row(id), `${state === "done" ? "做完了" : "没做成"}：${result}`);
     });
     this.core.changed();
     this.core.loop.kick();
