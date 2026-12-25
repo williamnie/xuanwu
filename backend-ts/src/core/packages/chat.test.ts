@@ -95,10 +95,10 @@ async function open(more: Partial<ChatSettings> = {}, quiet = 150) {
   await until(() => world!.lines("listens").length >= 3);
   return b!;
 }
-async function until<T>(check: () => T | Promise<T>, ms = 4000): Promise<T> {
+async function until<T>(check: () => T | Promise<T>, ms = 4000): Promise<Exclude<T, false | "" | undefined>> {
   for (const end = Date.now() + ms; ;) {
     const got = await check();
-    if (got) return got;
+    if (got) return got as Exclude<T, false | "" | undefined>;
     if (Date.now() > end) throw new Error(`等不到：${check}`);
     await Bun.sleep(15);
   }
@@ -227,7 +227,7 @@ test("不认识的会话、太长的，当场就说做不了，不出卡", async
   let turn = await b!.turn("owner", "给王五发一句");
   expect(() => act({ chat: "单聊9", text: "你好" }, turn)).toThrow("单聊9");
   direct({ id: "d1", text: "在吗" });
-  await letters(1);
+  await letters(2); // 上面主人那句也算一封
   turn = await b!.turn("owner", "给张三发一句");
   expect(() => act({ chat: "单聊1", text: "长".repeat(2001) }, turn)).toThrow("2000");
   expect(b!.core.gate.open()).toEqual([]);
@@ -332,10 +332,10 @@ test("钉钉没登录：告诉一次，眼前情况里看得到；登上了自�
   expect(mail.body).toContain("登录");
   await quiet();
   expect(mails().length).toBe(1);
-  expect(viewText(b.core, await b.turn("owner", "在吗"))).toContain("没连上");
+  expect(viewText(b!.core, await b!.turn("owner", "在吗"))).toContain("没连上");
   world.flag("logged-out", false);
   await until(() => world!.lines("listens").length >= 3);
-  expect(viewText(b.core, await b.turn("owner", "现在呢"))).not.toContain("没连上");
+  expect(viewText(b!.core, await b!.turn("owner", "现在呢"))).not.toContain("没连上");
 });
 
 test("不想被打扰的会话只存不叫；老玄武认识的人接过来就能用", async () => {
