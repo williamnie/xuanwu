@@ -7,7 +7,7 @@ import { MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
 import type { Letter, Mail } from "./inbox.ts";
 import role from "./role.md" with { type: "text" };
-import { buildTools, toolKey } from "./tools.ts";
+import { buildTools, handing, toolKey } from "./tools.ts";
 import type { Turn } from "./turn.ts";
 import { letterText, recap, viewText } from "./view.ts";
 
@@ -208,10 +208,11 @@ export class Loop {
       retry: { enabled: !this.core.options.simulated, maxRetries: 2 },
       cacheWarming: "off",
     });
+    const { search, ...hand } = handing(buildTools(this.core));
     const resourceLoader = new DefaultResourceLoader({
       cwd: dir, agentDir: join(dir, "pi"), settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
       systemPrompt: front,
-      extensionFactories: [pi => {
+      extensionFactories: [...search, pi => {
         // 每次请求模型前，把最新一份眼前情况放在最后；旧的不留。
         pi.on("context", event => {
           const turn = this.current;
@@ -223,10 +224,9 @@ export class Loop {
       }],
     });
     await resourceLoader.reload();
-    const tools = buildTools(this.core);
     const { session } = await createAgentSession({
       cwd: dir, agentDir: join(dir, "pi"), modelRuntime: brain.runtime, model: brain.model, thinkingLevel: brain.thinking,
-      customTools: tools, tools: tools.map(tool => tool.name), resourceLoader, settingsManager, sessionManager: manager,
+      ...hand, resourceLoader, settingsManager, sessionManager: manager,
     });
     this.session = session;
     return session;

@@ -11,8 +11,10 @@ import { Core } from "../core.ts";
 import type { Brain, Used } from "../model.ts";
 import { agentPackage } from "../packages/agent.ts";
 import { installPackage } from "../packages/install.ts";
+import { Mcp } from "../packages/mcp.ts";
 import { openHands } from "../packages/node/hands.ts";
 import { Skills } from "../skills.ts";
+import type { Level } from "../package.ts";
 import { Nodes } from "../packages/node/nodes.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { type ChatSettings, chatPackage } from "../packages/chat.ts";
@@ -89,8 +91,10 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   // 动手的本事，这台一份，别的电脑各一份。
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
   const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ dir, home, rules, now: () => clock.now(), coders: coders.list, onUsage: spent }) }) : undefined;
+  let port = options.port;
+  const mcp = real ? new Mcp({ dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
   const core: Core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), agentPackage({ brain: real!, core: () => core, web: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), installPackage({ skills: new Skills(join(dir, "skills")) }), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), agentPackage({ brain: real!, core: () => core, web: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), mcp!.package(), installPackage({ skills: new Skills(join(dir, "skills")) }), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;
@@ -136,7 +140,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     here: () => clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
-  const state = (): State => stateOf(core, { real: !!real, files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
+  const state = (): State => stateOf(core, { real: !!real, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
     chats: real ? [{ id: "dingtalk", name: "钉钉", on: core.actions.has("dingtalk_send"), filled: !!chatSettings().set.DWS_SELF_ID, state: core.packages.find(pack => pack.id === "dingtalk")?.now?.().rows[0] ?? "" }] : [], devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
@@ -254,6 +258,22 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       core.changed();
     },
     skill: body => { if (!core.skills.remove(text(body, "name", 64))) throw new Refused("没有这个技能"); core.changed(); },
+    /** MCP 服务：填密钥、改级别、停用、重连、删掉。装不用来这里，跟它说就行。 */
+    mcp: async body => {
+      if (!mcp) throw new Refused("试用时没有 MCP");
+      const name = text(body, "name", 30);
+      if (body.act === "keys") {
+        const keys = Object.entries(body.keys && typeof body.keys === "object" ? body.keys : {}).filter((one): one is [string, string] => typeof one[1] === "string" && !!one[1].trim() && one[1].length < 10_000);
+        if (!keys.length) throw new Refused("还没填");
+        await mcp.setKeys(name, Object.fromEntries(keys.map(([key, value]) => [key, value.trim()])));
+      } else if (body.act === "level") mcp.setLevel(name, text(body, "tool", 200), text(body, "level", 20) as Level, "主人");
+      else if (body.act === "on" || body.act === "off") await mcp.setOn(name, body.act === "on");
+      else if (body.act === "remove") await mcp.remove(name);
+      else if (body.act === "again") await mcp.again(name);
+      else throw new Refused("没有这种事");
+      core.journal.add("did", { text: `主人在网页上改了 MCP 服务 ${name}：${({ keys: "填了密钥", level: `${String(body.tool)} 定成 ${String(body.level)}`, on: "启用", off: "停用", remove: "删掉", again: "重连" } as Record<string, string>)[body.act]}` });
+      core.changed();
+    },
     /** 配一台新设备。凭据只在这一次给出来。 */
     pair: body => {
       const { device, token } = devices.add(typeof body.name === "string" ? body.name.trim() : "", body.kind === "pet" || body.kind === "node" ? body.kind : "phone");
@@ -307,6 +327,11 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       // 只认本机自己的页面。别的网站借浏览器发来的、换了主机名绕进来的都不收。
       if (![`127.0.0.1:${server.port}`, `localhost:${server.port}`].includes(host) || (origin && origin !== `http://${host}`)) return new Response("不收", { status: 403 });
       if (request.method === "GET" && url.pathname === "/api/state") return Response.json(state());
+      // 在授权页点了同意，浏览器跳回来。
+      if (request.method === "GET" && url.pathname === "/oauth/mcp" && mcp) {
+        const words = await mcp.callback(url).catch((error: unknown) => `没成：${error instanceof Error ? error.message : String(error)}`);
+        return new Response(words, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+      }
       // 输入框里 @ 得到的：这台电脑上装了的代码 AI。
       if (request.method === "GET" && url.pathname === "/api/agents") return Response.json(agents());
       // 全部记录，一行一条，带上是谁的哪封信引起的。
@@ -339,6 +364,9 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
     },
   });
 
+  port = server.port!;
+  mcp?.start();
+
   const events = (signal: AbortSignal) => eventStream(signal, 15_000, send => {
     pages.add(send);
     send(`data: ${JSON.stringify(state())}\n\n`);
@@ -351,6 +379,6 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   core.tick();
   return {
     url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world,
-    async stop() { clearInterval(timer); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); void server.stop(true); await coders?.stop(); },
+    async stop() { clearInterval(timer); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); void mcp?.close(); void server.stop(true); await coders?.stop(); },
   };
 }

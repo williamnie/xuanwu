@@ -7,7 +7,7 @@ import type { Core } from "../core.ts";
 import { COMPACT_AT } from "../loop.ts";
 import type { Brain } from "../model.ts";
 import type { Log, Package, Worker } from "../package.ts";
-import { buildTools } from "../tools.ts";
+import { buildTools, handing } from "../tools.ts";
 import type { Turn } from "../turn.ts";
 import { hostedSearch, webTools } from "./research.ts";
 import { readablePage, type WebSource } from "./web.ts";
@@ -93,6 +93,7 @@ export function agentPackage({ brain, core: coreOf, web: webOf, limits = {} }: {
         },
       }) as ToolDefinition),
     ];
+    const { search, ...hand } = handing(tools);
     const skills = core.skills.list(), machines = core.packages.find(pack => pack.id === "nodes")?.now?.();
     mkdirSync(dir, { recursive: true });
     const again = existsSync(join(dir, "talk"));
@@ -101,12 +102,12 @@ export function agentPackage({ brain, core: coreOf, web: webOf, limits = {} }: {
     const resourceLoader = new DefaultResourceLoader({
       cwd: dir, agentDir: join(dir, "pi"), settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
       systemPrompt: [role(chrome), `现在是 ${stamp(Date.now())}。`, ...(skills.length ? [`会的技能（要用就先 use_skill 看说明）：\n\n${skills.map(skill => `- ${skill.name}：${skill.when}`).join("\n")}`] : []), ...(machines ? [`${machines.label}：\n\n${machines.rows.map(line => `- ${line}`).join("\n")}`] : [])].join("\n\n"),
-      extensionFactories: "hosted" in web ? [hostedSearch(web.hosted, log, progress)] : [],
+      extensionFactories: [...search, ...("hosted" in web ? [hostedSearch(web.hosted, log, progress)] : [])],
     });
     await resourceLoader.reload();
     const { session } = await createAgentSession({
       cwd: dir, agentDir: join(dir, "pi"), modelRuntime: brain.runtime, model: brain.model, thinkingLevel: brain.thinking,
-      customTools: tools, tools: tools.map(tool => tool.name), resourceLoader, settingsManager, sessionManager: manager,
+      ...hand, resourceLoader, settingsManager, sessionManager: manager,
     });
     const stop = () => void session.abort();
     signal.addEventListener("abort", stop, { once: true });

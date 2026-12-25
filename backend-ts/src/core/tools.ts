@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { createToolSearchExtension, type ExtensionFactory, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Static, type TObject, Type } from "typebox";
 import { fileLine, filesOf } from "./attachments.ts";
 import { parseTime, stamp } from "./clock.ts";
@@ -30,7 +30,13 @@ function future(core: Core, text: string): number {
 }
 
 /** 现在有哪些工具、各有哪些参数。变了就要重新给它。 */
-export const toolKey = (core: Core): string => [...core.actions.values(), ...core.jobs.workers.values()].filter(one => one.offered?.() !== false).map(one => `${one.name}(${Object.keys(one.params?.properties ?? {}).join()})`).join();
+export const toolKey = (core: Core): string => [...core.actions.values(), ...core.jobs.workers.values()].filter(one => one.offered?.() !== false).map(one => `${one.name}(${Object.keys(one.params?.properties ?? {}).join()})${"stamp" in one && one.stamp ? one.stamp : ""}${"deferred" in one && one.deferred ? "~" : ""}`).join();
+
+/** 开一段对话时给的工具：太多没摆出来的，配上一个搜工具的工具。 */
+export function handing(tools: ToolDefinition[]): { customTools: ToolDefinition[]; tools: string[]; search: ExtensionFactory[] } {
+  const hidden = tools.some(tool => tool.exposure === "deferred");
+  return { customTools: tools, tools: [...tools.filter(tool => tool.exposure !== "deferred").map(tool => tool.name), ...(hidden ? ["tool_search"] : [])], search: hidden ? [createToolSearchExtension()] : [] };
+}
 
 /** 子 agent 自己的回合。 */
 export interface Helper {
@@ -220,13 +226,13 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     if (action.trace) { turn.did.push(action.trace(args)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
     return await core.jobs.carryOn(await action.run(args, "", signal, journal.log({ turn: turn.id, job: turn.job })), { todo: turn.todo, byOwner: byOwner(turn), turn: turn.id, job: turn.job, signal });
   };
-  const outside = [...core.actions.values()].filter(action => action.offered?.() !== false && !(helper && (action.mainOnly || action.name.startsWith("job_")))).map(action => {
+  const outside = [...core.actions.values()].filter(action => action.offered?.() !== false && !(helper && (action.mainOnly || action.name.startsWith("job_")))).map((action): ToolDefinition => {
     if (action.level === "look") return tool(action.name, action.description, action.params, (args, turn, signal) => look(action, args, turn, signal), false);
     const parameters = helper ? action.params : Type.Object({
       ...action.params.properties, todo: O("属于哪件待办，例如 T3"),
       run_at: O("主人说好到某个时间再做才填，到点程序自己做"), condition: O("主人说好等某件事成立再做才填，写清等什么；成立以后你用同样的参数再交一次，不带 condition"),
     });
-    return tool(action.name, action.description, parameters, (args, turn, signal) => {
+    const made = tool(action.name, action.description, parameters, (args, turn, signal) => {
       const { todo, run_at, condition, ...rest } = args as Record<string, unknown> & { todo?: string; run_at?: string; condition?: string };
       // 每次轻重不一样的：这一次只是看，就不用过关口。
       if (levelOf(action, rest) === "look") {
@@ -236,6 +242,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       }
       return gate.act(action.name, rest, turn, { todo: todo ? idOf(todo, "T") : undefined, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal, patient: !!helper, waiting: helper?.waiting });
     }, false);
+    return action.deferred ? { ...made, exposure: "deferred" } : made;
   });
   if (helper) return [...base.filter(one => one.name === "use_skill"), ...outside];
   // 只查不改的活直接派。

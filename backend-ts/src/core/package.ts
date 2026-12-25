@@ -25,6 +25,10 @@ export interface Action<A = any> {
   params: TObject;
   /** 现在有没有地方能做。没有就先不给它看到。 */
   offered?(): boolean;
+  /** 工具太多时先不摆出来，搜到了再用。 */
+  deferred?: boolean;
+  /** 说明或参数变了就跟着变，好重新给它。 */
+  stamp?: string;
   /** 子 agent 用不到的，例如装技能。 */
   mainOnly?: boolean;
   /** 只有主人刚说的才直接做，例如给主人的 AI 会话带话。 */

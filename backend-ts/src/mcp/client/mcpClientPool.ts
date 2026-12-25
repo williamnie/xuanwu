@@ -56,9 +56,9 @@ export function mcpConnectionFingerprint(config: McpConnectionConfig): string {
     : [config.type, config.url, sortedRecord(config.headers)])).digest("hex");
 }
 
-export async function mcpCallTool(config: McpConnectionConfig, name: string, args: Record<string, unknown>, timeoutMs: number) {
+export async function mcpCallTool(config: McpConnectionConfig, name: string, args: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal) {
   return withClient(config, timeoutMs, (client) =>
-    client.callTool({ arguments: args, name }, undefined, { maxTotalTimeout: timeoutMs * 4, resetTimeoutOnProgress: true, timeout: timeoutMs }));
+    client.callTool({ arguments: args, name }, undefined, { maxTotalTimeout: timeoutMs * 4, resetTimeoutOnProgress: true, signal, timeout: timeoutMs }));
 }
 
 export async function mcpReadResource(config: McpConnectionConfig, uri: string, timeoutMs: number) {

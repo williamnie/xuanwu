@@ -1,3 +1,4 @@
+import type { McpView } from "../packages/mcp.ts";
 import { type Attached, filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
 import { atHour, DAY } from "../clock.ts";
@@ -23,7 +24,9 @@ export interface State {
   alarms: Array<{ ref: string; at: number; text: string; repeat: string | null; paused: boolean }>;
   /** 新的在前。 */
   memory: Array<{ ref: string; kind: "owner" | "fact"; text: string; source: string; at: number }>;
-  skills: Array<{ name: string; when: string; steps: string }>;
+  skills: Array<{ name: string; when: string; steps: string; dir: string; files: string[]; from: string; commit: string; at: number | null }>;
+  /** 接着的 MCP 服务。密钥只写名字，不带值。试用时没有。 */
+  mcp?: McpView[];
   habits: string;
   /** 别人的来信都去了哪，新的在前；care 是主人写的“什么该叫我”。没装分拣就没有。 */
   letters?: { care: string; list: Array<{ id: number; at: number; name: string; from: string; text: string; to: "sorting" | "wake" | "report" | "reported" | "keep"; why: string }> };
@@ -38,7 +41,7 @@ export interface State {
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "skew" | "forwarding" | "problem" | "devices" | "chats" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
+export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "chats" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
   const now = clock.now();
   const turn = loop.current;
@@ -64,7 +67,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "s
     grants: gate.grants().map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row), state: row.state, seen: !!row.shown_at })),
     alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat, paused: row.state === "paused" })),
     memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source, at: row.at })),
-    skills: core.skills.list().map(skill => ({ ...skill, steps: core.skills.steps(skill.name) })),
+    skills: core.skills.list().map(({ name, when }) => { const { dir, files, from = "", commit = "", at = null } = core.skills.about(name); return { name, when, steps: core.skills.steps(name), dir, files: files.slice(0, 300), from, commit: commit.slice(0, 8), at }; }),
     habits: core.habits().trim(),
     letters: core.sorting.on ? { care: core.memory.care(), list: store.all("select * from inbox where route is not null or state='sorting' order by id desc limit 100")
       .map(row => ({ id: row.id, at: row.said_at, name: row.name, from: row.channel, text: row.body.length > 300 ? `${row.body.slice(0, 300)}…` : row.body, to: row.route ?? "sorting", why: row.why ?? "" })) } : undefined,

@@ -50,7 +50,7 @@ export async function canIsolate(work = tmpdir()): Promise<boolean> {
   } catch { return false; }
 }
 
-const LEVELS: Record<Level, string> = {
+export const LEVELS: Record<Level, string> = {
   look: "只看不改：查、读、搜、打开网页",
   change: "会改这台电脑或主人自己的东西，改得回来：装程序、写文件、改设置、提交代码、推到他自己的分支",
   send: "有话送到别人眼前：发消息、发邮件、评论、发帖",
