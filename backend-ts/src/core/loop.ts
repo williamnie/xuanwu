@@ -45,17 +45,18 @@ export class Loop {
   nextAt(): number | undefined { return this.retryAt > this.core.clock.now() && this.core.inbox.unfinished() ? this.retryAt : undefined; }
 
   /** 主人说话。正在想主人的上一句就插进去一起想，正在处理别的就打断它。 */
-  ownerSays(letter: Letter): void {
+  ownerSays(letter: Letter): number | undefined {
     const { inbox, store, gate } = this.core;
+    let said: number | undefined;
     const id = store.tx(() => {
       const mail = inbox.put(letter);
       if (mail !== undefined) {
-        this.core.record("owner", letter.body, letter.channel);
+        said = this.core.record("owner", letter.body, letter.channel);
         gate.ownerSpoke();
       }
       return mail;
     });
-    if (id === undefined) return;
+    if (id === undefined) return undefined;
     this.retryAt = 0;
     const turn = this.current;
     if (turn?.from === "owner" && !turn.void && turn.channel === letter.channel && this.session?.isStreaming) {
@@ -65,6 +66,7 @@ export class Loop {
       void this.session.sendCustomMessage({ customType: LETTER, content: letterText(mail), display: true, details: { mails: [id] } }, { triggerTurn: true, deliverAs: "steer" });
     } else if (turn && turn.from !== "owner") this.interrupt("主人说了新的话，这一回合作废，等会儿接着办");
     this.kick();
+    return said;
   }
 
   /** 这一回合作废。它的信放回信箱，drop 就是不用再办了。 */
@@ -130,6 +132,8 @@ export class Loop {
     store.tx(() => {
       inbox.done(ids.filter(id => read.has(id)));
       inbox.putBack(ids.filter(id => !read.has(id))); // 插话插晚了，没来得及看到的，下一回合再办
+      // 这一回合答的是哪几句，记在那几句上。
+      for (const mail of turn.mails) if (mail.who === "owner" && read.has(mail.id)) store.run("update conversation set turn=? where how='owner' and at=? and channel=? and text=?", turn.id, mail.received_at, mail.channel, mail.body);
       if (turn.from === "owner") this.core.record("reply", reply || "（这次没有写回话，下面是这一回合做的事）", turn.channel, turn);
     });
     gate.tick();

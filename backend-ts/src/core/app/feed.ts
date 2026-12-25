@@ -1,0 +1,54 @@
+import { APP_CONTRACT, type AppCard, type AppFeedItem, type AppFeedPage } from "../../app/appContract.ts";
+import type { Core } from "../core.ts";
+import type { Pending } from "../gate.ts";
+
+const KEEP = 100;
+const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
+
+/**
+ * 手机和桌宠看到的：同一段对话，加上等主人点的卡、倒计时和在跑的活。
+ * 用的是现成 App 的合同（app.v1），多了两种卡：intent=countdown 数完就做，只能取消；intent=confirm 点了才做。
+ */
+export function feedOf(core: Core, skew: number): AppFeedPage {
+  const time = (at: number) => new Date(at - skew).toISOString();
+  const { store, gate, loop } = core;
+  // 回话跟它回的那句配成一对（:0 和 :1），一回合答了几句的，挂在最后一句上。
+  const talk = store.all(`select c.*, case when c.how='reply' then (select max(id) from conversation o where o.how='owner' and o.turn=c.turn) end said
+    from conversation c where held=0 order by at desc, id desc limit ${KEEP}`).reverse().map((row): AppFeedItem => ({
+    type: "message", id: row.how === "owner" ? `c${row.id}:0` : row.said ? `c${row.said}:1` : `c${row.id}`,
+    role: row.how === "owner" ? "user" : "xuanwu", text: row.how === "reminder" ? `提醒：${row.text}` : row.text, at: time(row.at),
+    ...toolsOf(row.id, JSON.parse(row.did) as string[]),
+  }));
+  const open = [...gate.open(), ...gate.grants()].filter(row => row.state === "counting" || row.state === "card").map(row => cardOf(core, row, time));
+  const jobs = store.all("select * from jobs where state='running' order by id").map((job): AppCard => ({
+    schema: "app.card.v1", id: `J${job.id}`, kind: "running", tone: "run", label: "在办", intent: "task", subject_ref: { type: "work", id: `J${job.id}` },
+    headline: clip(job.task, 200), risk: "low", secondary: [{ label: "停下", decision: "reject" }], progress: { stage: job.progress || "在办" }, updated_at: time(job.started_at),
+  }));
+  return {
+    contract: APP_CONTRACT,
+    items: [...talk, ...[...jobs, ...open].map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
+    status: { waiting: open.length, running: jobs.length, ...(loop.current ? { state_text: "正在想" } : {}) },
+  };
+}
+
+function cardOf(core: Core, row: Pending, time: (at: number) => string): AppCard {
+  const standing = row.kind === "standing";
+  const id = `${standing ? "G" : "A"}${row.id}`;
+  const counting = row.state === "counting";
+  const cause = JSON.parse(row.cause) as { name?: string; words?: string };
+  const body = [cause.words ? `${cause.name}：${clip(cause.words, 300)}` : "", row.note, counting && row.held ? "你说了话，先按住，它读完再决定。还没有做" : ""].filter(Boolean).join("\n");
+  return {
+    schema: "app.card.v1", id, kind: "decide", tone: "wait", label: counting ? row.held ? "按住了" : "马上要做" : standing ? "长期授权" : "等你点", intent: counting ? "countdown" : "confirm",
+    subject_ref: { type: "action_proposal", id }, headline: standing ? core.gate.describeGrant(row) : core.gate.preview(row),
+    ...(cause.name ? { source: `${cause.name}提的` } : {}), ...(body ? { body } : {}),
+    risk: standing || core.actions.get(row.action)?.level === "irreversible" ? "high" : "low",
+    ...(counting ? { secondary: [{ label: "取消", decision: "reject" }] } : { primary: { label: "同意", decision: "approve" }, secondary: [{ label: "不做", decision: "reject" }] }),
+    ...(counting && !row.held && row.shown_at && row.due_at ? { expires_at: time(row.due_at) } : {}),
+    updated_at: time(row.created_at),
+  };
+}
+
+/** 这一回合真做了什么，收在回话上面。 */
+function toolsOf(id: number, did: string[]) {
+  return did.length ? { tools: did.slice(0, 100).map((label, i) => ({ id: `c${id}-${i}`, name: "did", label: clip(label, 200), state: "done" as const })) } : {};
+}

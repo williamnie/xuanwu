@@ -1,0 +1,171 @@
+import { appMeta, type AppFeedPage, type AppStreamEvent } from "../../app/appContract.ts";
+import { MINUTE } from "../clock.ts";
+import type { Core } from "../core.ts";
+import { eventStream } from "../sse.ts";
+import { parseRef, Refused } from "../turn.ts";
+import { type Device, type Devices, lanAddress } from "./devices.ts";
+import { feedOf } from "./feed.ts";
+
+export interface DoorOptions {
+  core: Core; devices: Devices; port: number;
+  /** 玄武的钟比真钟快多少。 */
+  skew(): number;
+  /** 主人在这个入口动过手。 */
+  used(name: string): void;
+  seen(ref: string, name: string): void;
+  /** 按钮，直接绑定那一件，不经过模型。 */
+  press: { card(ref: string, ok: boolean, from: string): void; cancel(ref: string, from: string): void; stop(ref: string): Promise<string> };
+  changed(): void;
+}
+const TEXT_MAX = 4000;
+/** 手机 20 秒没动静就当断了，心跳要比它密。 */
+const BEAT = 8_000;
+const refusal = (status: number, message: string) => Response.json({ message }, { status });
+
+/**
+ * 手机和桌宠进来的门，开在局域网上。只认配过对的设备，一台一个凭据；一台都没有就不开。
+ * 走现成 App 的接口，只有对话、卡片、活和倒计时。管设备、管文件、管授权这些只能在本机网页上做。
+ */
+export class Door {
+  private server?: Bun.Server<undefined>;
+  private readonly links = new Map<string, Set<{ push(): void; close(): void }>>();
+  private readonly watchers = new Set<() => void>();
+  private readonly told = new Map<string, number>();
+  /** 开不了门的原因，例如口被占了。 */
+  problem = "";
+
+  constructor(private readonly o: DoorOptions) {}
+
+  get url(): string | undefined { return this.server && `http://${lanAddress()}:${this.server.port}`; }
+  online(device: Device): boolean { return !!this.links.get(device.id)?.size; }
+
+  /** 有设备就开着，没有就关上。撤掉的马上断。 */
+  refresh(): void {
+    const good = new Set(this.o.devices.all().map(device => device.id));
+    for (const [id, links] of this.links) if (!good.has(id)) for (const link of [...links]) link.close();
+    if (!good.size) { void this.server?.stop(true); this.server = undefined; this.problem = ""; return; }
+    if (this.server) return;
+    try {
+      this.server = Bun.serve({ hostname: "0.0.0.0", port: this.o.port, development: false, maxRequestBodySize: 64 * 1024, fetch: (request, server) => { server.timeout(request, 0); return this.answer(request); } });
+      this.problem = "";
+    } catch (error) { this.problem = `手机和桌宠连不进来：${error instanceof Error ? error.message : error}`; }
+  }
+
+  /** 有变化了，给开着的都推一遍。 */
+  push(): void {
+    for (const links of this.links.values()) for (const link of [...links]) link.push();
+    for (const watcher of [...this.watchers]) watcher();
+  }
+  close(): void { void this.server?.stop(true); this.server = undefined; }
+
+  private async answer(request: Request): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    // 手机和桌宠都不是网页，带着来源的一定是别的网站借浏览器发来的。
+    if (request.headers.has("origin")) return refusal(403, "不收网页发来的请求");
+    const device = this.o.devices.owner(request);
+    if (!device) {
+      this.refused(request.headers.has("authorization") ? "凭据不对" : "没有凭据");
+      return refusal(401, "这台设备没配过对，或者已经撤掉了");
+    }
+    if (!path.startsWith("/api/app/")) return refusal(404, "没有这个地址");
+    try { return await this.route(request, path.slice("/api/app/".length), device); }
+    catch (error) {
+      if (error instanceof Refused) return refusal(409, error.message);
+      if (error instanceof SyntaxError || error instanceof URIError) return refusal(400, "内容没写对");
+      console.error("[core] 设备请求出错", error);
+      return refusal(500, "出错了，看一下玄武那边的日志");
+    }
+  }
+
+  private async route(request: Request, path: string, device: Device): Promise<Response> {
+    if (request.method === "GET") {
+      if (path === "meta") return Response.json(appMeta(new Date(), "玄武", "zh-CN"));
+      if (path === "feed") return Response.json(this.feed());
+      if (path === "events") return this.events(request.signal, device);
+      return refusal(404, "新的玄武还没有这一项");
+    }
+    if (request.method !== "POST") return refusal(404, "没有这个地址");
+    const body: unknown = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) return refusal(400, "内容没写对");
+    if (path === "messages") return this.say(request, body as Record<string, unknown>, device);
+    // 在不在线看它的连接，不用它报。
+    if (path === "presence") return Response.json({ ok: true });
+    const card = /^cards\/([^/]+)\/(decision|shown)$/.exec(path);
+    if (!card) return refusal(404, "新的玄武还没有这一项");
+    const ref = decodeURIComponent(card[1]);
+    if (card[2] === "shown") { this.o.seen(ref, device.name); this.o.core.tick(); return Response.json({ ok: true }); }
+    await this.decide(ref, body as Record<string, unknown>, device);
+    return Response.json({ ok: true });
+  }
+
+  private async decide(ref: string, body: Record<string, unknown>, device: Device): Promise<void> {
+    const item = this.feed().items.find(one => one.type === "card" && one.card.id === ref);
+    // 点的必须是现在这张，不是手机上还没刷新的旧的。
+    if (item?.type !== "card" || item.card.updated_at !== body.expected_updated_at) throw new Refused("这张卡已经不在了");
+    const ok = body.decision === "approve";
+    if (!ok && body.decision !== "reject") throw new Refused("这张卡没有这个选项");
+    this.o.used(device.name);
+    if (item.card.intent === "confirm") return this.o.press.card(ref, ok, device.name);
+    if (ok) throw new Refused("这一件不用点同意");
+    if (item.card.intent === "countdown") return this.o.press.cancel(ref, device.name);
+    await this.o.press.stop(ref);
+  }
+
+  private say(request: Request, body: Record<string, unknown>, device: Device): Response {
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (Array.isArray(body.attachments) && body.attachments.length) return refusal(400, "新的玄武还收不了图片和文件");
+    if (!text || text.length > TEXT_MAX) return refusal(400, "一句话最多 4000 字，也不能是空的");
+    const { core } = this.o;
+    const ref = parseRef(String((body.card_ref as { id?: unknown } | undefined)?.id ?? ""));
+    const about = ref?.kind === "A" ? core.gate.row(ref.id) : undefined;
+    const id = core.ownerSays(text, device.name, undefined, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`);
+    this.o.used(device.name);
+    const accepted = { ok: true, turn_id: `c${id}`, at: new Date(core.clock.now() - this.o.skew()).toISOString() };
+    if (!request.headers.get("accept")?.includes("text/event-stream")) return Response.json(accepted);
+    // 收下就先答一声，手机上显示“正在想”；答完、作废或等太久再收尾。回话本身从事件流走。
+    return eventStream(request.signal, BEAT, (send, close) => {
+      const event = (type: string, data: object = {}) => send(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+      event("accepted", accepted);
+      const until = Date.now() + 10 * MINUTE;
+      const check = () => { if (core.dead || Date.now() > until || core.store.get("select 1 from conversation where id=? and turn is not null", id!)) { event("completed"); close(); } };
+      this.watchers.add(check);
+      check();
+      return () => { this.watchers.delete(check); };
+    });
+  }
+
+  private feed(): AppFeedPage { return feedOf(this.o.core, this.o.skew()); }
+
+  private events(signal: AbortSignal, device: Device): Response {
+    return eventStream(signal, BEAT, (send, close) => {
+      const event = (data: AppStreamEvent) => send(`data: ${JSON.stringify(data)}\n\n`);
+      let sent = new Map<string, string>();
+      let status = "";
+      const push = (first = false) => {
+        const page = this.feed();
+        // App 收到第一条就去取一遍全的，所以先发状态。
+        if (JSON.stringify(page.status) !== status) { status = JSON.stringify(page.status); event({ type: "status", status: page.status }); }
+        const next = new Map(page.items.map(item => [item.id, JSON.stringify(item)]));
+        if (!first) {
+          for (const id of sent.keys()) if (!next.has(id)) event({ type: "feed.remove", id });
+          for (const item of page.items) if (sent.get(item.id) !== next.get(item.id)) event({ type: "feed.upsert", item });
+        }
+        sent = next;
+      };
+      const link = { push: () => push(), close };
+      this.links.set(device.id, (this.links.get(device.id) ?? new Set()).add(link));
+      push(true);
+      this.o.changed();
+      return () => { this.links.get(device.id)?.delete(link); this.o.changed(); };
+    });
+  }
+
+  /** 有人拿着不对的凭据来敲门，记下来。一分钟同样的只记一次。 */
+  private refused(why: string): void {
+    const now = Date.now();
+    if (now - (this.told.get(why) ?? 0) < MINUTE) return;
+    this.told.set(why, now);
+    this.o.core.journal.add("door", { status: "refused", text: `有人从手机和桌宠的门进来，${why}，没让进` });
+    this.o.changed();
+  }
+}

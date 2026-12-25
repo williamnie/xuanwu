@@ -93,10 +93,11 @@ export class Core {
     }
   }
 
-  /** 主人从自己的入口说话。凭据由入口核对过才走到这里。 */
-  ownerSays(text: string, channel: string, key?: string): void {
-    this.loop.ownerSays({ who: "owner", name: "主人", channel, body: text, key });
+  /** 主人从自己的入口说话。凭据由入口核对过才走到这里。返回这句话在对话里的编号，重复的没有。 */
+  ownerSays(text: string, channel: string, key?: string, note?: string): number | undefined {
+    const id = this.loop.ownerSays({ who: "owner", name: "主人", channel, body: text, key, note });
     this.changed();
+    return id;
   }
 
   /** 别人的消息、系统送来的变化。包不能替主人说话。 */

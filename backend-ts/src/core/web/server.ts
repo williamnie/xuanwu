@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { Door } from "../app/door.ts";
+import { Devices } from "../app/devices.ts";
 import { DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
 import { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
@@ -9,12 +11,15 @@ import { type FileRules, filesPackage } from "../packages/files.ts";
 import { researchPackage } from "../packages/research.ts";
 import { shellPackage } from "../packages/shell.ts";
 import { type SearchSettings, sourceOf } from "../packages/web.ts";
+import { eventStream } from "../sse.ts";
 import { parseRef, Refused } from "../turn.ts";
 import page from "./index.html";
 import { labWorld } from "./seed.ts";
 import { type State, stateOf } from "./state.ts";
 
-export interface Lab { url: string; core: Core; world?: FakeWorld; stop(): void }
+export interface Lab { url: string; /** 手机和桌宠进来的门，没配过设备就没有。 */ doorUrl(): string | undefined; core: Core; world?: FakeWorld; stop(): void }
+const WEB = "网页";
+const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
 /** 目录下的 settings.json，随时改随时生效。 */
@@ -33,7 +38,7 @@ function searchSettings(dir: string): SearchSettings {
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: { dir: string; port: number; brain: Brain; researcher?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; dailyTokenAlert?: number }): Promise<Lab> {
+export async function startLab(options: { dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; dailyTokenAlert?: number }): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
@@ -43,24 +48,61 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
   const clock = new RealClock(!real && existsSync(clockFile) ? (JSON.parse(readFileSync(clockFile, "utf8")) as { skew: number }).skew : 0);
   const lab = real ? undefined : labWorld(dir, clock);
 
+  const devices = new Devices(dir, clock);
   const pages = new Set<(text: string) => void>();
-  /** 网页报告说已经摆到主人眼前的。 */
-  const seen = new Set<string>();
+  /** 哪一件已经摆到主人眼前，在哪个入口。 */
+  const seen = new Map<string, Set<string>>();
+  const sawIn = (ref: string, name: string) => { seen.set(ref, (seen.get(ref) ?? new Set()).add(name)); };
+  /** 主人最近一次在每个入口动手的时间。 */
+  const used = new Map<string, number>();
   let problem: string | null = null;
   let forwarding: { cancelled: boolean } | undefined;
   let last = "";
   let queued = false;
 
-  const core = new Core({
+  const core: Core = new Core({
     dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), await shellPackage({ work: join(dir, "work") }), filesPackage({ home, work: join(dir, "work"), backup: join(dir, "backup"), rules: () => settingsOf(dir).files ?? {} })], dailyTokenAlert: options.dailyTokenAlert,
     entrance: {
-      show: item => seen.delete(`${item.kind === "standing" ? "G" : "A"}${item.id}`),
-      presence: () => pages.size ? "网页开着" : "没开着网页",
+      show: item => {
+        const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;
+        const where = spokeIn();
+        // 倒计时要在他刚说话的那个入口露过面才算，别处开着没人看的不算。
+        return !!seen.get(ref) && (item.state !== "counting" || !where || seen.get(ref)!.has(where)) && seen.delete(ref);
+      },
+      presence: (): string => [{ name: WEB, on: pages.size > 0 }, ...devices.all().map(device => ({ name: device.name, on: door.online(device) }))].map(({ name, on }) => `${name}${on ? "开着" : "没连着"}${ago(used.get(name))}`).join("；"),
     },
     onModelError: why => { problem = why; halt(); push(); }, // 模型连不上就别再拨，免得几天一晃过去什么都没办
     onChange: () => push(),
   });
-  const state = (): State => stateOf(core, { real: !!real, files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem });
+  for (const row of core.store.all<{ channel: string; at: number }>("select channel, max(at) at from conversation where how='owner' group by channel")) used.set(row.channel, row.at);
+  const useNow = (name: string) => { used.set(name, clock.now()); };
+  const ago = (at?: number) => {
+    if (at === undefined) return "，还没用过";
+    const past = clock.now() - at;
+    return past < 3 * MINUTE ? "，刚用过" : `，${past < HOUR ? `${Math.floor(past / MINUTE)} 分钟` : past < DAY ? `${Math.floor(past / HOUR)} 小时` : `${Math.floor(past / DAY)} 天`}前用过`;
+  };
+  /** 主人最近一句话是在哪个入口说的。那台设备撤掉了就不算。 */
+  function spokeIn(): string | undefined {
+    const where = core.store.get<{ channel: string }>("select channel from conversation where how='owner' order by id desc limit 1")?.channel;
+    return where && (where === WEB || devices.all().some(device => device.name === where)) ? where : undefined;
+  }
+  /** 主人按的按钮，记下是在哪个入口按的。 */
+  const press = {
+    card(ref: string, ok: boolean, from: string): void {
+      const id = parseRef(ref)?.id;
+      if (id === undefined || !(ok ? core.gate.approve(id) : core.gate.decline(id))) throw new Refused("这张卡已经不在了");
+      core.journal.add("did", { text: `主人在${from}上点了${ok ? "同意" : "不做"} ${ref}` });
+    },
+    cancel(ref: string, from: string): void {
+      halt();
+      core.record("system", core.gate.cancel(parseRef(ref)!.id, "主人点了取消"), from);
+      core.journal.add("did", { text: `主人在${from}上取消了 ${ref}` });
+      core.changed();
+    },
+    stop(ref: string): Promise<string> { halt(); return core.pressStop(ref); },
+  };
+  const door: Door = new Door({ core, devices, port: options.doorPort ?? 0, skew: () => clock.skew, used: useNow, seen: sawIn, press, changed: () => push() });
+  const state = (): State => stateOf(core, { real: !!real, files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null })) });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
     if (queued) return;
@@ -68,6 +110,7 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
     setTimeout(() => {
       queued = false;
       if (core.dead) return;
+      door.push();
       const text = JSON.stringify(state());
       if (text === last) return;
       last = text;
@@ -119,11 +162,11 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
 
   /** 主人在网页上能做的事。按钮都直接绑定那一件，不经过模型。 */
   const doors: Record<string, (body: Body) => unknown> = {
-    say: body => { halt(); core.ownerSays(text(body, "text"), "网页", typeof body.key === "string" ? `web:${body.key}` : undefined); },
-    shown: body => { for (const ref of Array.isArray(body.refs) ? body.refs.slice(0, 100) : []) if (typeof ref === "string") seen.add(ref); core.tick(); },
-    card: body => { const id = idOf(body, "A", "G"); if (!(body.ok === true ? core.gate.approve(id) : core.gate.decline(id))) throw new Refused("这张卡已经不在了"); },
-    cancel: body => { halt(); core.record("system", core.gate.cancel(idOf(body, "A"), "主人点了取消"), "网页"); core.changed(); },
-    stop: async body => { halt(); return { text: await core.pressStop(body.ref === "all" ? "all" : text(body, "ref")) }; },
+    say: body => { halt(); useNow(WEB); core.ownerSays(text(body, "text"), WEB, typeof body.key === "string" ? `web:${body.key}` : undefined); },
+    shown: body => { for (const ref of Array.isArray(body.refs) ? body.refs.slice(0, 100) : []) if (typeof ref === "string") sawIn(ref, WEB); core.tick(); },
+    card: body => { useNow(WEB); press.card(`${text(body, "ref", 20)}`, body.ok === true, WEB); },
+    cancel: body => { useNow(WEB); press.cancel(`A${idOf(body, "A")}`, WEB); },
+    stop: async body => { useNow(WEB); return { text: await press.stop(body.ref === "all" ? "all" : text(body, "ref")) }; },
     grant: body => {
       if (body.state !== "on" && body.state !== "paused" && body.state !== "off") throw new Refused("只能恢复、暂停、关掉");
       core.record("system", core.gate.setGrant(idOf(body, "G"), body.state, undefined), "网页");
@@ -148,6 +191,21 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
       core.changed();
     },
     skill: body => { if (!core.skills.remove(text(body, "name", 40))) throw new Refused("没有这个技能"); core.changed(); },
+    /** 配一台新设备。凭据只在这一次给出来。 */
+    pair: body => {
+      const { device, token } = devices.add(typeof body.name === "string" ? body.name.trim() : "", body.kind === "pet" ? "pet" : "phone");
+      door.refresh();
+      if (!door.url) { devices.remove(device.id); throw new Refused(door.problem || "门没开起来"); }
+      core.journal.add("did", { text: `主人配了一台新设备：${device.name}` });
+      core.changed();
+      return { uri: `xuanwu://pair?hub=${door.url}&token=${token}` };
+    },
+    unpair: body => {
+      const device = devices.remove(text(body, "id", 40));
+      door.refresh();
+      core.journal.add("did", { text: `主人撤掉了设备：${device.name}` });
+      core.changed();
+    },
     forward: body => {
       if (!lab) throw new Refused("真用的时候不能拨钟");
       if (forwarding) throw new Refused("正在拨");
@@ -210,27 +268,18 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
     },
   });
 
-  function events(signal: AbortSignal): Response {
-    let send: (text: string) => void = () => undefined;
-    let beat: ReturnType<typeof setInterval>;
-    const close = () => { pages.delete(send); clearInterval(beat); };
-    return new Response(new ReadableStream<Uint8Array>({
-      start(stream) {
-        const encoder = new TextEncoder();
-        send = text => { try { stream.enqueue(encoder.encode(text)); } catch { close(); } };
-        pages.add(send);
-        beat = setInterval(() => send(": 在\n\n"), 15_000);
-        signal.addEventListener("abort", close);
-        send(`data: ${JSON.stringify(state())}\n\n`);
-      },
-      cancel: close,
-    }), { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
-  }
+  const events = (signal: AbortSignal) => eventStream(signal, 15_000, send => {
+    pages.add(send);
+    send(`data: ${JSON.stringify(state())}\n\n`);
+    return () => { pages.delete(send); };
+  });
 
-  const timer = setInterval(() => core.tick(), 500);
+  // 过期没用的配对码到点就清，一台设备都没有了就关门。
+  const timer = setInterval(() => { core.tick(); door.refresh(); }, 500);
+  door.refresh();
   core.tick();
   return {
-    url: `http://127.0.0.1:${server.port}`, core, world: lab?.world,
-    stop() { clearInterval(timer); halt(); core.close(); void server.stop(true); },
+    url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world,
+    stop() { clearInterval(timer); halt(); door.close(); core.close(); void server.stop(true); },
   };
 }
