@@ -142,6 +142,21 @@ test("跑命令：写了哪台就在哪台跑，用那台的环境；跑久了�
   expect(alive()).toBe("");
 });
 
+test("在那台跑技能的脚本：技能目录自动带过去，改了再带新的，那边装的依赖留着", async () => {
+  await join2(await setup());
+  const run = (command: string) => b!.core.gate.act("run_command", { command, level: "look", what: "跑技能", skill: "查价", machine: "linux" }, turn).then(got => got.text);
+  mkdirSync(at("hub/skills/查价/scripts"), { recursive: true }); mkdirSync(at("hub/skills/查价/node_modules"));
+  writeFileSync(at("hub/skills/查价/SKILL.md"), "x"); writeFileSync(at("hub/skills/查价/node_modules/这台的"), "x");
+  writeFileSync(at("hub/skills/查价/scripts/a.sh"), "echo $WHERE 第一版"); writeFileSync(at("hub/skills/查价/旧的"), "x");
+  const turn = await b!.turn("owner", "查价");
+  expect(await run("bash scripts/a.sh; ls; mkdir -p node_modules; touch node_modules/那台的")).toMatch(/另一台 第一版[\s\S]*旧的/);
+  rmSync(at("hub/skills/查价/旧的")); writeFileSync(at("hub/skills/查价/scripts/a.sh"), "echo $WHERE 第二版");
+  const got = await run("bash scripts/a.sh; ls . node_modules");
+  expect(got).toMatch(/另一台 第二版[\s\S]*那台的/);
+  expect(got).not.toMatch(/旧的|这台的/);
+  expect((await b!.core.gate.act("run_command", { command: "ls", level: "look", what: "x", skill: "没有", machine: "linux" }, turn)).ok).toBe(false);
+});
+
 test("那台电脑自己守着自己的门：密钥不给看；主人在玄武这边设的不让看，那边也算；这边放行的，那边不算", async () => {
   await join2(await setup({ rules: () => ({ block: ["~/说明.txt"], allow: ["~/网站/.env"] }) }));
   expect((await look("read_file", { path: "~/网站/.env", machine: "linux" }))).toMatchObject({ ok: false });

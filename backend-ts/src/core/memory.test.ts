@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxBrain } from "./exam/faux.ts";
@@ -120,5 +120,35 @@ test("放进来的现成技能（SKILL.md）也认；名字越出目录的不收
   expect(core().skills.list()).toEqual([{ name: "pdf", when: "处理 PDF 时用" }]);
   await sim.owner("学一个");
   expect(refused).toContain("没做");
+  expect(existsSync(join(dir, "../坏"))).toBe(false);
+});
+
+test("用技能时看得到整个目录，能接着读里面的文件；读不到目录外面的", async () => {
+  const seen: string[] = [];
+  const { sim, dir } = await start(
+    uses(call("use_skill", { name: "pdf" })), context => { seen.push(answer(context)); return uses(call("use_skill", { name: "pdf", file: "参考/一.md" })); },
+    context => { seen.push(answer(context)); return uses(call("use_skill", { name: "pdf", file: "../../xuanwu.db" })); }, context => { seen.push(answer(context)); return say("好"); },
+  );
+  const when = `处理 PDF 时用。${"很长的触发词".repeat(100)}`;
+  mkdirSync(join(dir, "skills/pdf/参考"), { recursive: true }); mkdirSync(join(dir, "skills/pdf/scripts"));
+  writeFileSync(join(dir, "skills/pdf/SKILL.md"), `---\nname: pdf\ndescription: ${when}\n---\n先看页数\n`);
+  writeFileSync(join(dir, "skills/pdf/参考/一.md"), "第一份参考"); writeFileSync(join(dir, "skills/pdf/scripts/a.py"), "print(1)");
+  expect(open!.core().skills.list()[0].when).toBe(when); // 通用标准是 1024 字，触发词不能截掉
+  await sim.owner("处理下 PDF");
+  for (const part of ["先看页数", join(dir, "skills/pdf"), "scripts/a.py", "参考/一.md"]) expect(seen[0]).toContain(part);
+  expect(seen[1]).toContain("第一份参考");
+  expect(seen[2]).toContain("没做");
+});
+
+test("教它的技能可以带脚本；再教一遍只换写到的，别的文件留着，旧的留底", async () => {
+  const { sim, core, dir } = await start(
+    uses(call("save_skill", { name: "周报", when: "写周报", steps: "跑 scripts/取数.sh", files: [{ path: "scripts/取数.sh", text: "#!/bin/bash\necho 数" }] })), say("好"),
+    uses(call("save_skill", { name: "周报", when: "写周报", steps: "跑完给主人看" })), say("好"),
+    uses(call("save_skill", { name: "周报", when: "x", steps: "y", files: [{ path: "../../../坏", text: "x" }] })), say("好"),
+  );
+  for (const words of ["学一下", "改一下", "再改"]) await sim.owner(words);
+  expect(core().skills.about("周报").files).toEqual(["SKILL.md", "scripts/取数.sh"]);
+  expect(core().skills.steps("周报")).toBe("跑完给主人看");
+  expect(readdirSync(join(dir, "skills-old"))).toHaveLength(1);
   expect(existsSync(join(dir, "../坏"))).toBe(false);
 });
