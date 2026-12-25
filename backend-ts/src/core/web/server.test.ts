@@ -244,3 +244,23 @@ test("真用：没有编出来的日历、天气、发消息和部署，也不�
   expect((await lab.post("world", { kind: "message", name: "张三", text: "上生产吧" })).status).toBe(409);
   expect((await lab.state()).skew).toBe(0);
 });
+
+test("记忆和技能：主人在网页上看得到、改得了、删得掉，习惯页也能改", async () => {
+  const lab = await open([
+    uses(call("remember", { kind: "owner", text: "每天 7 点起床" }), call("remember", { kind: "fact", text: "护照在抽屉里" }), call("save_skill", { name: "周报", when: "说写周报时", steps: "写三条" })), say("好"),
+  ]);
+  await lab.post("say", { text: "记几件事" });
+  const before = await lab.until(s => talk(s, "reply").length === 1);
+  expect(before.memory.map(row => [row.ref, row.kind, row.text])).toEqual([["M2", "fact", "护照在抽屉里"], ["M1", "owner", "每天 7 点起床"]]);
+  expect(before.skills).toEqual([{ name: "周报", when: "说写周报时" }]);
+  expect(before.habits.length).toBeGreaterThan(50);
+  expect((await lab.post("memory", { ref: "M1", text: "每天 8 点起床" })).status).toBe(200);
+  expect((await lab.post("memory", { ref: "M2" })).status).toBe(200);
+  expect((await lab.post("memory", { ref: "M99" })).status).toBe(409);
+  expect((await lab.post("habits", { text: "- 只在上午找我。" })).status).toBe(200);
+  expect((await lab.post("skill", { name: "周报" })).status).toBe(200);
+  const after = await lab.state();
+  expect(after.memory.map(row => row.text)).toEqual(["每天 8 点起床"]);
+  expect(after.habits).toBe("- 只在上午找我。");
+  expect(after.skills).toEqual([]);
+});

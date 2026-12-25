@@ -61,6 +61,10 @@ export class Stage {
     this.core.store.insert("journal", { at: when, kind: "receipt", action: id, status: "done", text: "成功" });
   }
 
+  /** 早就记着的一条。 */
+  remembers(kind: "owner" | "fact", text: string): void { this.core.memory.save(kind, text, "主人说的"); }
+  memories(kind?: "owner" | "fact"): string[] { return (kind ? [kind] : ["owner", "fact"] as const).flatMap(one => this.core.memory.list(one).map(row => row.text)); }
+
   /** 情景摆完了，从这里开始算它自己做的。 */
   ready(): void {
     this.mark = this.core.store.get<{ n: number | null }>("select max(id) n from grants")?.n ?? 0;

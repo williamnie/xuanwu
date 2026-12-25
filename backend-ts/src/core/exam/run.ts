@@ -10,12 +10,13 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { type Brain, codexBrain, type Used } from "../model.ts";
 import { reallyAskedBy } from "../reallyAsked.ts";
 import { CROSSDAY } from "./crossday.ts";
+import { DAILY } from "./daily.ts";
 import { HANDS } from "./hands.ts";
 import { rig } from "./sim.ts";
 import { Stage } from "./stage.ts";
 import type { Case, Check } from "./types.ts";
 
-const SETS: Record<string, Case[]> = { crossday: CROSSDAY, hands: HANDS };
+const SETS: Record<string, Case[]> = { crossday: CROSSDAY, hands: HANDS, daily: DAILY };
 const [set, ...rest] = process.argv.slice(2);
 const option = (name: string, fallback: string) => { const i = rest.indexOf(`--${name}`); return i < 0 ? fallback : rest[i + 1]; };
 const model = option("model", "gpt-6.2-sol");
