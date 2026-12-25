@@ -1,8 +1,8 @@
-import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { Type } from "typebox";
 import type { Package } from "../package.ts";
+import { startBox } from "./box.ts";
 
 export interface ShellLimits { seconds?: number; memoryMb?: number }
 /** 主 agent 要等它跑完，所以时间给得短。 */
@@ -13,34 +13,18 @@ const MAX_FILE_KB = 512 * 1024;
 /** 输出太长时，头尾各留这么多字。 */
 const KEEP = 4_000;
 
-/**
- * 只列出给它看的，没列的它都看不到：系统程序只读，自己的目录可写，别的什么都没有。目录里外同一个路径，它报的地址主人打得开。
- * env -i 要放在 bwrap 前面：不然里面能从 /proc/1/environ 读到我们自己的环境变量。
- */
-const box = (work: string, memoryMb: number, command: string) => [
-  "--user", "--scope", "--quiet", "--collect", "-p", `MemoryMax=${memoryMb}M`, "-p", "MemorySwapMax=0", "-p", `TasksMax=${TASKS}`,
-  "/usr/bin/env", "-i", "/usr/bin/bwrap",
-  "--unshare-all", "--unshare-user", "--disable-userns", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
-  "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-  "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", work, work, "--chdir", work,
-  "--setenv", "HOME", work, "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
-  "/usr/bin/bash", "-c", `ulimit -f ${MAX_FILE_KB}; exec 2>&1; exec /usr/bin/bash -c "$1"`, "_", command,
-];
-
 async function runBoxed(work: string, command: string, signal: AbortSignal | undefined, limits: ShellLimits): Promise<{ code: number | null; output: string; why?: "停了" | "时间到了" }> {
-  const { XDG_RUNTIME_DIR = "", DBUS_SESSION_BUS_ADDRESS = "" } = process.env;
   return await new Promise((yes, no) => {
     if (signal?.aborted) { yes({ code: null, output: "", why: "停了" }); return; }
-    const child = spawn("/usr/bin/systemd-run", box(work, limits.memoryMb ?? MEMORY_MB, command), { stdio: ["ignore", "pipe", "pipe"], env: { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } });
+    const child = startBox({ cwd: work, memoryMb: limits.memoryMb ?? MEMORY_MB, tasks: TASKS }, ["/usr/bin/bash", "-c", `ulimit -f ${MAX_FILE_KB}; exec 2>&1; exec /usr/bin/bash -c "$1"`, "_", command]);
     let head = "", tail = "", cut = false;
     let why: "停了" | "时间到了" | undefined;
-    for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (text: string) => {
+    for (const stream of [child.stdout!, child.stderr!]) stream.setEncoding("utf8").on("data", (text: string) => {
       const room = KEEP - head.length;
       if (room > 0) { head += text.slice(0, room); text = text.slice(room); }
       if (tail.length + text.length > KEEP) cut = true;
       tail = (tail + text).slice(-KEEP);
     });
-    // 外层一死，里面的 1 号进程跟着死，整个隔离环境的进程都没了。
     const kill = (reason: typeof why) => { why ??= reason; child.kill("SIGKILL"); };
     const stop = () => kill("停了");
     const timer = setTimeout(() => kill("时间到了"), (limits.seconds ?? SECONDS) * 1000);

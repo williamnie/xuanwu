@@ -45,7 +45,12 @@ export interface Worker {
   /** 只查不改的不用过关口，要改东西的过。 */
   level: "look" | "change";
   description: string;
-  start(job: { id: string; task: string; progress(text: string): void; finish(ok: boolean, result: string): void; log?: Log }): {
+  /** 交代单以外还要填的，例如哪个项目。 */
+  params?: TObject;
+  /** 卡片上给主人看的，不写就是交代单。 */
+  preview?(args: Record<string, any>): string;
+  /** 做不了就当场抛 Refused，不算派出去过。 */
+  start(job: { id: string; task: string; args?: Record<string, unknown>; progress(text: string): void; finish(ok: boolean, result: string): void; log?: Log }): {
     /** 先断网，再连子进程一起结束；返回还剩几个没退出的进程。 */
     stop(): Promise<number>;
   };

@@ -70,7 +70,7 @@ async function open(script: string, more: Partial<CodeOptions> & { rules?: () =>
     return { state: grant.state as string, ok: receipt?.status === "done", text: String(receipt?.text ?? "") };
   };
   const look = async (args: Record<string, unknown>) => (await mine.core.actions.get("look_code")!.run(args, "", undefined, mine.core.journal.log({}))).text;
-  const log = (kind: string) => mine.core.store.all("select status, text from journal where kind=? order by id", kind).map(one => ({ status: one.status as string, ...JSON.parse(one.text) as Record<string, any> }));
+  const log = (kind: string) => mine.core.store.all("select status, text from journal where kind=? order by id", kind).map(one => ({ status: one.status as string, ...JSON.parse(one.text) } as Record<string, any>));
   const output = (job: string) => readFileSync(join(dir, job, "output.log"), "utf8");
   return { ...at, dir, act, done, row, until, look, log, output, used, bench: mine };
 }
@@ -156,7 +156,7 @@ boxed("联网只放行登记过的地址，每一次都记下来；本机和局�
 });
 
 boxed("别人提的要改代码，先出卡；只查不改的直接查，查完拷贝就没了，什么都带不回来", async () => {
-  const lab = await open(`sed -i 's/a - b/a + b/' add.js; say "查到了：$TASK"`);
+  const lab = await open(`sed -i 's/a - b/a + b/' add.js; say "查到了：$(echo "$TASK" | tail -1)"`);
   expect((await lab.act("job_code", { project: lab.project, task: "加法写反了" }, "other")).state).toBe("card");
   const { core } = lab.bench;
   expect(core.store.all("select id from jobs")).toEqual([]);
@@ -290,7 +290,7 @@ boxed("最多两个同时跑，再派就让它等", async () => {
 boxed("跑到一半重启：进程都没了，活算没做完，告诉它；改到一半的还在，能接着改", async () => {
   const lab = await open("if grep -q 半截 add.js; then say 接上了; else echo '// 半截' >> add.js; echo RUN 半截; sleep 76543; fi");
   await lab.act("job_code", { project: lab.project, task: "改" });
-  await lab.until(() => lab.row(1)!.progress);
+  await lab.until(() => lab.row(1)!.progress.includes("半截"));
   await lab.bench.reboot();
   await lab.until(() => !Bun.spawnSync(["pgrep", "-f", "^sleep 76543"]).stdout.toString().trim());
   expect([lab.row(1)!.state, lab.row(1)!.result.includes("重启")]).toEqual(["failed", true]);

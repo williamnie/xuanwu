@@ -8,17 +8,20 @@ export class Jobs {
   private readonly running = new Map<number, ReturnType<Worker["start"]>>();
   constructor(private readonly core: Core, readonly workers: Map<string, Worker>) {}
 
-  start(name: string, task: string, from: { todo?: number; byOwner: boolean; turn?: number }): number {
+  start(name: string, task: string, from: { todo?: number; byOwner: boolean; turn?: number }, args: Record<string, unknown> = {}): number {
     const worker = this.workers.get(name);
     if (!worker) throw new Refused(`没有 ${name} 这种活`);
     const { store, clock } = this.core;
     const id = store.insert("jobs", { kind: name, task, todo: from.todo, by_owner: from.byOwner ? 1 : 0, started_at: clock.now() });
     const log = this.core.journal.log({ turn: from.turn, job: `J${id}` });
-    this.running.set(id, worker.start({
-      id: `J${id}`, task, log: (kind, status, detail) => { if (!this.core.dead) log(kind, status, detail); },
+    try { this.running.set(id, worker.start({
+      id: `J${id}`, task, args, log: (kind, status, detail) => { if (!this.core.dead) log(kind, status, detail); },
       progress: text => { if (this.live(id)) { store.run("update jobs set progress=? where id=?", text, id); this.core.changed(); } },
       finish: (ok, result) => { if (this.live(id)) this.end(id, ok ? "done" : "failed", result); },
-    }));
+    })); } catch (error) {
+      store.run("update jobs set state='failed', result=?, ended_at=? where id=?", error instanceof Error ? error.message : String(error), clock.now(), id);
+      throw error;
+    }
     return id;
   }
 
@@ -33,6 +36,9 @@ export class Jobs {
     if (left && !this.core.dead) this.core.store.run("update jobs set progress=? where id=?", `叫停后还剩 ${left} 个进程没退出`, id);
     return `J${id} 停了${row.progress ? `，停在：${row.progress}` : ""}${left ? `；还剩 ${left} 个进程没退出，它们没有密钥，也出不去` : ""}`;
   }
+
+  /** 关机：派出去的都断掉。库里还写着在跑，下次开机会照实说断了。 */
+  close(): void { for (const job of this.running.values()) void job.stop(); this.running.clear(); }
 
   /** 开机时：上次在跑的都断了，写信告诉它，不悄悄没了。 */
   recover(): void { for (const row of this.core.store.all("select id from jobs where state='running'")) this.end(row.id, "failed", "机器重启，活断了，没有做完"); }

@@ -205,9 +205,10 @@ export function buildTools(core: Core): ToolDefinition[] {
   });
   // 只查不改的活直接派。
   const lookers = [...core.jobs.workers.values()].filter(worker => worker.level === "look").map(worker =>
-    tool(`job_${worker.name}`, worker.description, Type.Object({ task: S(TASK), todo: O("属于哪件待办，例如 T3") }), (args, turn) => {
-      const id = core.jobs.start(worker.name, args.task, { todo: args.todo ? idOf(args.todo, "T") : turn.todo, byOwner: byOwner(turn), turn: turn.id });
-      return did(turn, `派出去了 J${id}：${args.task}。做完会另外来信`);
+    tool(`job_${worker.name}`, worker.description, Type.Object({ ...worker.params?.properties, task: S(TASK), todo: O("属于哪件待办，例如 T3") }), (given, turn) => {
+      const args = given as { task: string; todo?: string };
+      const id = core.jobs.start(worker.name, args.task, { todo: args.todo ? idOf(args.todo, "T") : turn.todo, byOwner: byOwner(turn), turn: turn.id }, given);
+      return did(turn, `派出去了 J${id}：${worker.preview?.(given) ?? args.task}。做完会另外来信`);
     }, false));
   return [...base, ...outside, ...lookers];
 }

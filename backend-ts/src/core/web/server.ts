@@ -10,6 +10,8 @@ import { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { type FileRules, filesPackage } from "../packages/files.ts";
+import { codePackage, HOSTS } from "../packages/code.ts";
+import { codexCoder, codexDoor } from "../packages/codex.ts";
 import { researchPackage } from "../packages/research.ts";
 import { shellPackage } from "../packages/shell.ts";
 import { type SearchSettings, sourceOf } from "../packages/web.ts";
@@ -25,7 +27,7 @@ const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
 /** 目录下的 settings.json，随时改随时生效。 */
-interface Settings { search?: SearchSettings; files?: FileRules }
+interface Settings { search?: SearchSettings; files?: FileRules; /** 代码 agent 用哪个模型、想多深，还能连哪些地址。 */ code?: { model?: string; effort?: string; hosts?: string[] } }
 function settingsOf(dir: string): Settings {
   const file = join(dir, "settings.json");
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Settings : {};
@@ -63,7 +65,9 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   let queued = false;
 
   const core: Core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), await shellPackage({ work: join(dir, "work") }), filesPackage({ home, work: join(dir, "work"), backup: join(dir, "backup"), rules: () => settingsOf(dir).files ?? {} })], dailyTokenAlert: options.dailyTokenAlert,
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), await shellPackage({ work: join(dir, "work") }), filesPackage({ home, work: join(dir, "work"), backup: join(dir, "backup"), rules: () => settingsOf(dir).files ?? {} }),
+      await codePackage({ dir: join(dir, "code"), home, rules: () => settingsOf(dir).files ?? {}, model: codexDoor(), hosts: () => [...HOSTS, ...settingsOf(dir).code?.hosts ?? []], onUsage: used => usedBefore?.(used),
+        coder: () => codexCoder({ model: settingsOf(dir).code?.model ?? "gpt-6.2-sol", effort: settingsOf(dir).code?.effort ?? "medium" }) })], dailyTokenAlert: options.dailyTokenAlert,
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;

@@ -73,11 +73,15 @@ export class Core {
     this.jobs = new Jobs(this, new Map(options.packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker])));
     // 要改东西的活也是一个对外动作，照样过关口。
     for (const worker of this.jobs.workers.values()) if (worker.level === "change") this.actions.set(`job_${worker.name}`, {
-      name: `job_${worker.name}`, level: "change", description: worker.description, params: Type.Object({ task: Type.String({ description: TASK }) }),
-      preview: args => `派活（${worker.name}）：${args.task}`,
+      name: `job_${worker.name}`, level: "change", description: worker.description, params: Type.Object({ ...worker.params?.properties, task: Type.String({ description: TASK }) }),
+      preview: args => worker.preview?.(args) ?? `派活（${worker.name}）：${args.task}`,
       run: async (args, id) => {
         const row = this.gate.row(Number(id.slice(1)));
-        return { ok: true, silent: true, text: `J${this.jobs.start(worker.name, args.task, { todo: row.todo ?? undefined, byOwner: (JSON.parse(row.cause) as Cause).byOwner })} 开工了` };
+        const cause = JSON.parse(row.cause) as Cause;
+        try { return { ok: true, silent: true, text: `J${this.jobs.start(worker.name, args.task, { todo: row.todo ?? undefined, byOwner: cause.byOwner, turn: cause.turn }, args)} 开工了` }; } catch (error) {
+          if (error instanceof Refused) return { ok: false, text: error.message };
+          throw error;
+        }
       },
     });
     this.loop = new Loop(this);
@@ -213,6 +217,7 @@ export class Core {
     if (this.dead) return;
     this.dead = true;
     for (const off of this.unplug) off();
+    this.jobs.close();
     this.loop.close();
     this.store.close();
   }
