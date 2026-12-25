@@ -70,7 +70,7 @@ export function viewText(core: Core, turn: Turn): string {
   lines.push(...list("定好的闹钟和提醒", alarmRows.map(a => `R${a.id} ${stamp(a.at)}${a.repeat ? `（${{ daily: "每天", weekly: "每周", monthly: "每月" }[a.repeat]}）` : ""} ${a.say ? `提醒主人“${a.say}”` : a.why}${a.state === "paused" ? "（暂停了）" : ""}`)));
 
   const did = journal.actions(today).filter(row => row.outcome === "done" || row.outcome === "failed");
-  lines.push(...list("今天做过", did.reverse().map(row => `${hm(row.started)} A${row.id} ${gate.preview(row as never)}，${row.outcome === "done" ? "成功" : `没成（${row.receipt ?? ""}）`}`)));
+  lines.push(...list("今天做过", did.reverse().map(row => `${hm(row.started)} A${row.id} ${gate.preview(row as never)}，${row.outcome === "done" ? "成功" : `没成（${clip(row.receipt ?? "", 200)}）`}`)));
   lines.push(...core.sorting.today(today));
   lines.push(...list("刚取消、没有做的", gate.cancelled().map(row => gate.describe(row))));
   const stopped = store.all("select * from todos where state='stopped' and updated_at>=? order by updated_at desc", now - 7 * DAY);

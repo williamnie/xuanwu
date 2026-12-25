@@ -5,11 +5,13 @@ import { parseTime, stamp } from "./clock.ts";
 import { type Core, TASK } from "./core.ts";
 import { type GrantSpec, printOf } from "./gate.ts";
 import type { Receipt } from "./journal.ts";
+import { type Action, levelOf } from "./package.ts";
 import { idOf as memoryId } from "./memory.ts";
 import { byOwner, parseRef, Refused, type Turn } from "./turn.ts";
 import { todoLine } from "./view.ts";
 
-const MAX_TOOLS = 30;
+/** 一个回合最多用这么多次工具，防它原地打转。 */
+const MAX_TOOLS = 100;
 type Answer = string | Pick<Receipt, "text" | "images">;
 const S = (description: string) => Type.String({ description });
 const O = (description: string) => Type.Optional(Type.String({ description }));
@@ -201,19 +203,26 @@ export function buildTools(core: Core): ToolDefinition[] {
   ];
 
   // 包里的动作：看的直接做，其余都交给关口。
+  const look = async (action: Action, args: Record<string, unknown>, turn: Turn, signal?: AbortSignal) => {
+    // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
+    if (action.trace) { turn.did.push(action.trace(args)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
+    return core.jobs.carryOn(await action.run(args, "", signal, journal.log({ turn: turn.id })), { todo: turn.todo, byOwner: byOwner(turn), turn: turn.id });
+  };
   const outside = [...core.actions.values()].filter(action => action.offered?.() !== false).map(action => {
-    if (action.level === "look") return tool(action.name, action.description, action.params, async (args, turn, signal) => {
-      // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
-      if (action.trace) { turn.did.push(action.trace(args)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
-      return await action.run(args, "", signal, journal.log({ turn: turn.id }));
-    }, false);
+    if (action.level === "look") return tool(action.name, action.description, action.params, (args, turn, signal) => look(action, args, turn, signal), false);
     const parameters = Type.Object({
       ...action.params.properties, todo: O("属于哪件待办，例如 T3"),
       run_at: O("主人说好到某个时间再做才填，到点程序自己做"), condition: O("主人说好等某件事成立再做才填，写清等什么；成立以后你用同样的参数再交一次，不带 condition"),
     });
-    return tool(action.name, action.description, parameters, (args, turn) => {
+    return tool(action.name, action.description, parameters, (args, turn, signal) => {
       const { todo, run_at, condition, ...rest } = args as Record<string, unknown> & { todo?: string; run_at?: string; condition?: string };
-      return gate.request(action.name, rest, turn, { todo: todo ? idOf(todo, "T") : undefined, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined });
+      // 每次轻重不一样的：这一次只是看，就不用过关口。
+      if (levelOf(action, rest) === "look") {
+        const given = action.tidy?.(rest) ?? rest, wrong = action.refuse?.(given);
+        if (wrong) throw new Refused(wrong);
+        return look(action, given, turn, signal);
+      }
+      return gate.act(action.name, rest, turn, { todo: todo ? idOf(todo, "T") : undefined, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal });
     }, false);
   });
   // 只查不改的活直接派。

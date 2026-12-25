@@ -5,15 +5,15 @@ import type { Log, Package } from "../../package.ts";
 import { type Coder, codePackage } from "../code.ts";
 import { FileDoor, type FileRules, filesPackage, holdsKey } from "../files.ts";
 import { sessionsPackage } from "../sessions.ts";
-import { canIsolate, shellPackage } from "../shell.ts";
+import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
 
 export interface HandsOptions {
   /** 放底账、留底和玄武自己那个目录的地方。 */
   dir: string; home: string; now(): number; rules(): FileRules; coders(): Coder[];
-  onUsage?(used: Used): void; isolate?(): Promise<boolean>;
+  onUsage?(used: Used): void; isolate?(): Promise<boolean>; /** 测试用。 */ shell?: Pick<ShellOptions, "env" | "limits">;
 }
 /** 一台电脑说自己有什么。 */
-export interface About { os: string; home: string; work: string; shell: boolean; coders: Array<{ id: string; name: string; problem: string | null }>; sessions: string[] }
+export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null }>; sessions: string[] }
 export type Hands = Awaited<ReturnType<typeof openHands>>;
 export const CHUNK = 1_000_000;
 const MOST = 200_000_000;
@@ -26,7 +26,7 @@ export async function openHands(o: HandsOptions) {
   const door = new FileDoor({ home, work, backup: join(o.dir, "backup"), rules });
   const sessions = sessionsPackage({ home, rules, now: o.now });
   const packages: Package[] = [
-    await shellPackage({ work, isolate: () => Promise.resolve(true) }),
+    await shellPackage({ work, skills: join(o.dir, "skills"), isolate: () => Promise.resolve(shell), ...o.shell }),
     filesPackage({ home, work, backup: join(o.dir, "backup"), rules }),
     codePackage({ dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, always: true }),
     sessions,
@@ -37,7 +37,6 @@ export async function openHands(o: HandsOptions) {
     work, home, packages, actions, workers,
     /** 这台做不了的原因。 */
     lacks(name: string): string | undefined {
-      if (name === "run_command" && !shell) return "没有能关住命令的隔离环境";
       return ["code", "code_look", "look_code"].includes(name) && !o.coders().length ? "没装能派的代码 AI" : undefined;
     },
     about: (): About => ({ os: process.platform, home, work, shell, coders: o.coders().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })), sessions: sessions.now!().rows }),

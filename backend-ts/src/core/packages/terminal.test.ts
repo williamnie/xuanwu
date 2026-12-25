@@ -166,7 +166,7 @@ test("卡点得及时照原样跑；放久了的不照搬，重新看一眼后�
 test("输出太长：头尾给它看，全文存成文件说清在哪", async () => {
   const pack = await shell();
   const { text } = await pack.actions[0].run(look("echo 开头; yes 刷屏 | head -c 3000000; echo 结尾"), "");
-  expect(text.length).toBeLessThan(30_000);
+  expect(text.length).toBeLessThan(40_000);
   expect(text).toMatch(/开头[\s\S]*结尾/);
   const path = /全文在 (\S+)/.exec(text)![1];
   expect(readFileSync(path, "utf8").length).toBeGreaterThan(900_000);

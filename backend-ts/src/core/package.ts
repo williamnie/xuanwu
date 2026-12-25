@@ -11,6 +11,16 @@ export type Log = (kind: "file" | "web" | "command", status: string, detail: Rec
 export interface Action<A = any> {
   name: string;
   level: Level;
+  /** 同一个工具每次轻重不一样的，看这一次的参数定。不写就都按 level。 */
+  levelOf?(args: A): Level;
+  /** “看”和“改”一样的再做一遍是正常的，例如改完再测一次。 */
+  repeats?: boolean;
+  /** 能直接做的，当场等到结果，不另外来信。叫停时会收到 signal。 */
+  waits?: boolean;
+  /** 卡片放了这么多毫秒以后才点的，不照搬，交回给它重新看一眼。例如网页上的按钮，过后可能不是那个了。 */
+  staleAfter?: number;
+  /** 这几个参数是命令：长期授权里的 * 不跨过 ; | && 这类连接符。 */
+  strict?: string[];
   description: string;
   params: TObject;
   /** 现在有没有地方能做。没有就先不给它看到。 */
@@ -38,6 +48,8 @@ export interface Action<A = any> {
   /** 断电后用来查结果。 */
   check?(id: string): Promise<"done" | "not_done" | "unknown">;
 }
+
+export const levelOf = (action: Action, args: Record<string, unknown>): Level => action.levelOf?.(args) ?? action.level;
 
 /** 接一个新系统，写一个包就行。收到的信由包核实账号、会话和时间，但不能自称主人。 */
 export interface Package {

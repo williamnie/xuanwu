@@ -1,5 +1,6 @@
 import type { Core } from "./core.ts";
 import type { Row } from "./db.ts";
+import type { Receipt } from "./journal.ts";
 import type { Log, Worker } from "./package.ts";
 import { Refused } from "./turn.ts";
 
@@ -29,6 +30,14 @@ export class Jobs {
       note: (text: string) => { if (this.live(id)) { this.letter(this.row(id), `还没做完：${text}`); this.core.changed(); this.core.loop.kick(); } },
       finish: (ok: boolean, result: string) => { if (this.live(id)) this.end(id, ok ? "done" : "failed", result); },
     };
+  }
+
+  /** 一个动作没做完，转成活接着做。返回给 agent 看的回执。 */
+  carryOn(receipt: Receipt, from: { todo?: number; byOwner: boolean; turn?: number }): Receipt {
+    const { going, ...rest } = receipt;
+    if (!going) return receipt;
+    const id = this.start(going.kind, going.task, from, going.args);
+    return { ...rest, ok: true, silent: true, text: `${receipt.text}\n转到后台接着跑，编号 J${id}，做完另外来信。要停就 stop J${id}` };
   }
 
   /** 叫停。照实说还剩几个进程。 */

@@ -2,7 +2,7 @@ import { atHour, dayKey, hm, MINUTE, DAY, parseTime, stamp, type Clock } from ".
 import type { Row, Store } from "./db.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Journal, Receipt } from "./journal.ts";
-import type { Action } from "./package.ts";
+import { type Action, type Level, levelOf } from "./package.ts";
 import { byOwner, Refused, type Turn } from "./turn.ts";
 
 export interface Pending extends Row {
@@ -10,7 +10,7 @@ export interface Pending extends Row {
   spec: string; root: number | null; asked: string | null; shown_at: number | null; due_at: number | null; latest_at: number | null; held: number; note: string; created_at: number;
 }
 /** 记在动作上的起因：是哪几封信引起的、算不算主人交代的。 */
-export interface Cause { turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean }
+export interface Cause { turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean; job?: string }
 
 /** 长期授权写明的字段。少一项就不能生效。 */
 export interface GrantSpec {
@@ -37,20 +37,29 @@ export interface GateDeps {
   /** 程序直接告诉主人的一行，不经过模型。 */
   announce(text: string): void;
   dead(): boolean;
+  /** 没做完的转成一个活接着做，返回给 agent 看的回执。 */
+  carryOn(receipt: Receipt, from: { todo?: number; byOwner: boolean; turn?: number }): Receipt;
   /** 动手前核对那句话。不给就不核对。 */
   reallyAsked?: ReallyAsked;
   changed(): void;
 }
 
 const CARD_LIFE = 3 * DAY;
-const wait = (action: Action) => action.level === "send" ? 10_000 : action.level === "irreversible" ? 5_000 : 0;
+const wait = (level: Level) => level === "send" ? 10_000 : level === "irreversible" ? 5_000 : 0;
 /** 长期授权只管刚说的话。停机、排队耽误了这么久的，先问主人。 */
 const GRANT_FRESH = 30 * MINUTE;
-const window = (action: Action) => action.level === "send" ? 5 * MINUTE : 30 * MINUTE;
+const window = (level: Level) => level === "send" ? 5 * MINUTE : 30 * MINUTE;
 const amountOf = (action: Action, args: Record<string, unknown>) => action.amount ? Number(args[action.amount]) : undefined;
 const plain = (text: string) => text.replace(/[\s“”"'‘’「」『』`]/g, "").replace(/[。.!！~]+$/, "");
 
-const fits = (pattern: string, value: unknown) => new RegExp(`^${pattern.split("*").map(part => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "s").test(String(value ?? ""));
+const fits = (pattern: string, value: unknown, any = ".*") => new RegExp(`^${pattern.split("*").map(part => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(any)}$`, "s").test(String(value ?? ""));
+/** 命令里 * 只代表一段普通的参数，接不上另一条命令。 */
+const ONE_COMMAND = "[^;|&<>`$()\\n\\r]*";
+/** 命令的输出可能很长，摆给主人看的只要开头。 */
+const brief = (text: string) => text.length > 300 ? `${text.slice(0, 300)}……` : text;
+const FINAL = ["done", "failed", "unclear", "void", "late", "agreed"];
+/** 点晚了的卡交回去重新看，这么久内再交上来算批过。 */
+const AGREED = 30 * MINUTE;
 
 export function printOf(action: string, args: Record<string, unknown>): string {
   const sorted = (value: unknown): unknown => value && typeof value === "object" && !Array.isArray(value)
@@ -63,15 +72,45 @@ export class Gate {
   readonly inflight = new Set<Promise<void>>();
   /** 正在核对的。 */
   readonly checking = new Set<Promise<void>>();
+  /** 正在做的，和叫停它的开关。 */
+  private readonly cuts = new Map<number, AbortController>();
+  /** 有人当场在等结果的，不另外来信。 */
+  private readonly waiting = new Map<number, { receipt?: Receipt; end(): void }>();
   constructor(private readonly d: GateDeps) {}
 
+  /** 交上去，能当场做的等到结果再返回。patient 是子 agent：出了卡也等着，主人点了接着做。 */
+  async act(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}, more: { signal?: AbortSignal; patient?: boolean; waiting?(text: string): void } = {}): Promise<Receipt> {
+    const { signal, patient } = more;
+    let over!: () => void;
+    const ended = new Promise<void>(yes => { over = yes; });
+    const slot: { receipt?: Receipt; end(): void } = { end: () => over() };
+    const { text, id } = this.submit(name, args, turn, options, id => { if (patient || this.action(name).waits) this.waiting.set(id, slot); });
+    if (id === undefined || this.waiting.get(id) !== slot) return { ok: true, text };
+    const state = this.row(id).state;
+    if (!FINAL.includes(state) && state !== "started" && !patient) { this.waiting.delete(id); return { ok: true, text }; }
+    if (!FINAL.includes(state)) {
+      if (state !== "started") more.waiting?.(text);
+      signal?.addEventListener("abort", over, { once: true });
+      await ended;
+      signal?.removeEventListener("abort", over);
+    }
+    this.waiting.delete(id);
+    if (slot.receipt) return slot.receipt;
+    const row = this.row(id);
+    // 没等到就走了：还在做的，结果另外来信。
+    return { ok: false, text: `${this.describe(row)}${row.note ? `（${row.note}）` : ""}${row.state === "started" ? "。结果会另外来信" : ""}` };
+  }
+
   /** agent 想动手就到这里，马上给回音。runAt、condition 是主人先定好、到时候再做的。 */
-  request(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}): string {
+  request(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}): string { return this.submit(name, args, turn, options).text; }
+
+  private submit(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string }, made?: (id: number) => void): { text: string; id?: number } {
     const action = this.action(name);
     this.alive(turn);
     args = action.tidy?.(args) ?? args;
     const wrong = action.refuse?.(args);
     if (wrong) throw new Refused(wrong);
+    const level = levelOf(action, args), repeats = !!action.repeats && (level === "look" || level === "change");
     const { store, clock } = this.d;
     const print = printOf(name, args);
     const mails = turn.mails.map(mail => mail.id);
@@ -81,41 +120,45 @@ export class Gate {
       if (!row) throw new Refused(`没有 T${todo} 这件待办`);
       if (row.state === "stopped") throw new Refused(`T${todo} 已经停了，主人说继续才能继续`);
     }
-    const ban = store.all<Pending>("select * from grants where kind='ban' and state='on' and action=?", name).find(row => this.fitsAll(JSON.parse(row.args), args));
+    const ban = store.all<Pending>("select * from grants where kind='ban' and state='on' and action=?", name).find(row => this.fitsAll(action, JSON.parse(row.args), args));
     if (ban) throw new Refused(`主人禁止了这个动作（G${ban.id}：${ban.note}）。要解除得主人自己点`);
 
     const same = store.all<Pending>("select * from grants where print=? and kind in ('once','later') order by id desc", print);
     // 同一封信引起的同一个动作只有一个：回合断了重来，拿到的是原来那个。
-    const twin = same.find(row => !["void", "late", "failed"].includes(row.state) && this.causeOf(row).mails.some(id => mails.includes(id)));
-    if (twin) return `这一步已经交过了，不会重做。${this.describe(twin)}${twin.note ? `（${twin.note}）` : ""}${twin.state === "card" ? "。卡在他眼前，不用再交" : ""}`;
-    const unclear = same.find(row => row.state === "unclear" || row.state === "started");
+    // 能重复做的，这一回合里再做一遍就是真要再做一遍。
+    const twin = same.find(row => !["void", "late", "failed", "agreed"].includes(row.state) && (this.causeOf(row).turn === turn.id ? !repeats || row.state === "card" : this.causeOf(row).mails.some(id => mails.includes(id))));
+    if (twin) return { text: `这一步已经交过了，不会重做。${this.describe(twin)}${twin.note ? `（${twin.note}）` : ""}${twin.state === "card" ? "。卡在他眼前，不用再交" : ""}${repeats && twin.state === "done" ? `\n当时的结果：${this.d.journal.receiptOf(twin.id)}` : ""}` };
+    const unclear = repeats ? undefined : same.find(row => row.state === "unclear" || row.state === "started");
     if (unclear && turn.from !== "owner") throw new Refused(`A${unclear.id} 是一模一样的动作，还不知道做成了没有。先用 check_action 查，查不清就问主人`);
     const card = same.find(row => row.state === "card");
-    if (card && turn.from !== "owner") return `已经有一样的卡了。${this.describe(card)}`;
+    if (card && turn.from !== "owner") return { text: `已经有一样的卡了。${this.describe(card)}` };
 
     // 先定好的动作，条件到了：参数一模一样才算批过，只管这一次。
     const planned = same.find(row => row.state === "waiting");
     const later = options.runAt !== undefined || !!options.condition;
     if (planned && !later) {
-      if (planned.due_at !== null && turn.from !== "owner") return `已经定好了，到时间会自己做。${this.describe(planned)}`;
+      if (planned.due_at !== null && turn.from !== "owner") return { text: `已经定好了，到时间会自己做。${this.describe(planned)}` };
       if (planned.due_at === null) {
-        this.set(planned.id, { state: "counting", due_at: clock.now(), latest_at: clock.now() + window(action), held: this.d.inbox.ownerUnread() ? 1 : 0 });
-        return this.answer(planned.id, turn);
+        this.set(planned.id, { state: "counting", due_at: clock.now(), latest_at: clock.now() + window(level), held: this.d.inbox.ownerUnread() ? 1 : 0 });
+        return { text: this.answer(planned.id, turn), id: planned.id };
       }
     }
 
     const granted = turn.from === "owner" || unclear ? undefined : this.standingFor(action, args, turn);
     const saidAt = Math.min(...turn.mails.map(mail => mail.said_at)), stale = !!granted && this.tooOld(turn);
     const standing = stale ? undefined : granted;
-    const way = unclear ? "card" : standing ? "go" : this.byTable(action, args, turn);
+    // 主人点晚了的那张卡：重新看过，还是同一件、一样轻重，就算批过，只管这一次。
+    const agreed = later || !action.staleAfter || turn.from === "other" || turn.from === "ai" ? undefined
+      : store.all<Pending>("select * from grants where state='agreed' and action=? and latest_at>? order by id desc", name, clock.now()).find(row => { const was = JSON.parse(row.args) as Record<string, unknown>; return this.about(action, was) === this.about(action, args) && levelOf(action, was) === level; });
+    const way = unclear ? "card" : standing || agreed ? "go" : this.byTable(action, args, turn);
     // 同一件事只留一张卡：主人直接说了，或者内容变了，旧的作废。
     const about = this.about(action, args);
-    for (const old of [...(card ? [card] : []), ...(planned && !later ? [planned] : []), ...store.all<Pending>("select * from grants where kind in ('once','later') and state='card' and action=? and print!=?", name, print)
+    for (const old of [...(card ? [card] : []), ...(agreed ? [agreed] : []), ...(planned && !later ? [planned] : []), ...store.all<Pending>("select * from grants where kind in ('once','later') and state='card' and action=? and print!=?", name, print)
       .filter(row => this.about(action, JSON.parse(row.args)) === about && ((todo !== undefined && row.todo === todo) || this.causeOf(row).mails.some(id => mails.includes(id))))]) this.set(old.id, { state: "void", note: "换成新的了" });
 
     const now = clock.now();
-    const cause: Cause = { turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn), mails, words: this.d.inbox.words(mails) };
-    const before = store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);
+    const cause: Cause = { turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}) };
+    const before = repeats ? undefined : store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);
     const note = [unclear ? `A${unclear.id} 做过一次，结果不明，再做可能会重复` : before?.at ? `一模一样的动作 ${stamp(before.at)} 做成过一次` : "", standing ? `按长期授权 G${standing.id}` : "", stale ? `${turn.name} ${stamp(saidAt)} 说的，隔太久了，不按长期授权 G${granted!.id} 直接做` : ""].filter(Boolean).join("；");
     // 凭一句话去动手的才核对：主人刚说的，或者有授权的人说的。
     const byWords = way !== "card" && !!this.d.reallyAsked && (turn.from === "owner" || (!!standing && (turn.from === "other" || turn.from === "ai")));
@@ -123,12 +166,14 @@ export class Gate {
     const id = store.insert("grants", {
       kind: later ? "later" : "once", action: name, args: JSON.stringify(args), print, state: way === "card" ? "card" : ready, cause: JSON.stringify(cause), todo, root: standing?.root,
       spec: JSON.stringify(later ? { runAt: options.runAt, condition: options.condition } : standing ? { grant: standing.id } : {}),
-      due_at: later && way !== "card" && options.runAt !== undefined ? Math.max(options.runAt, now + wait(action)) : null,
-      latest_at: way === "card" ? now + CARD_LIFE : later ? (options.runAt === undefined ? null : options.runAt + window(action)) : now + window(action),
-      held: way !== "card" && !later && this.d.inbox.ownerUnread() ? 1 : 0, asked: byWords ? null : "yes", note, created_at: now, updated_at: now,
+      due_at: later && way !== "card" && options.runAt !== undefined ? Math.max(options.runAt, now + wait(level)) : agreed ? now : null,
+      latest_at: way === "card" ? now + CARD_LIFE : later ? (options.runAt === undefined ? null : options.runAt + window(level)) : now + window(level),
+      ...(agreed ? { shown_at: now } : {}),
+      held: way !== "card" && !later && !(turn.job && level === "change") && this.d.inbox.ownerUnread() ? 1 : 0, asked: byWords ? null : "yes", note, created_at: now, updated_at: now,
     });
     if (byWords) this.verify(id, cause.words);
-    return this.answer(id, turn);
+    made?.(id);
+    return { text: this.answer(id, turn), id };
   }
 
   private answer(id: number, turn: Turn): string {
@@ -174,10 +219,11 @@ export class Gate {
 
   /** 那张表。原文是主人自己说过的字；看过的草稿是摆给主人看过的字。 */
   private byTable(action: Action, args: Record<string, unknown>, turn: Turn): "go" | "countdown" | "card" {
-    const ownerNow = turn.from === "owner";
-    if (action.level === "change") return ownerNow || (turn.followsUp && !action.ownerNowOnly) ? "go" : "card";
+    const ownerNow = turn.from === "owner", level = levelOf(action, args);
+    if (level === "look") return "go";
+    if (level === "change") return ownerNow || (turn.followsUp && !action.ownerNowOnly) ? "go" : "card";
     if (!ownerNow) return "card";
-    return action.level === "send" && !this.ownerHasSeen(action, args) ? "card" : "countdown";
+    return level === "send" && !this.ownerHasSeen(action, args) ? "card" : "countdown";
   }
 
   private ownerHasSeen(action: Action, args: Record<string, unknown>): boolean {
@@ -189,13 +235,13 @@ export class Gate {
 
   // —— 长期授权：程序只比字段 ——
 
-  private fitsAll(patterns: Record<string, string>, args: Record<string, unknown>): boolean { return Object.entries(patterns).every(([key, pattern]) => fits(pattern, args[key])); }
+  private fitsAll(action: Action, patterns: Record<string, string>, args: Record<string, unknown>): boolean { return Object.entries(patterns).every(([key, pattern]) => fits(pattern, args[key], action.strict?.includes(key) ? ONE_COMMAND : undefined)); }
 
   private standingFor(action: Action, args: Record<string, unknown>, turn: Turn): Pending | undefined {
     if (turn.from !== "other" && turn.from !== "ai" && turn.from !== "self") return undefined;
     return this.d.store.all<Pending>("select * from grants where kind='standing' and state='on' and action=? order by id desc", action.name).find(row => {
       const spec = JSON.parse(row.spec) as GrantSpec;
-      return spec.who.includes(turn.name) && (turn.name !== "闹钟" || turn.from === "self") && this.fitsAll(spec.args, args)
+      return spec.who.includes(turn.name) && (turn.name !== "闹钟" || turn.from === "self") && this.fitsAll(action, spec.args, args)
         // 授权里没提到的参数（例如后来才有的“在哪台电脑上”），不算授权过。
         && Object.entries(args).every(([key, value]) => value === undefined || key === action.amount || key in spec.args) && !this.overQuota(row, amountOf(action, args));
     });
@@ -230,7 +276,7 @@ export class Gate {
     if (!byOwner(turn)) throw new Refused("长期授权只能由主人提出来");
     const action = this.action(spec.action);
     if (action.level === "look") throw new Refused("只是看，用不着授权");
-    const missing = Object.keys(action.params.properties).filter(key => key !== action.amount && !spec.args?.[key]);
+    const missing = (action.params.required ?? Object.keys(action.params.properties)).filter(key => key !== action.amount && !spec.args?.[key]);
     if (!spec.who?.length) missing.push("who");
     if (!(spec.times >= 1)) missing.push("times");
     if (!["day", "week", "month"].includes(spec.period)) missing.push("period");
@@ -317,15 +363,16 @@ export class Gate {
     const action = this.d.actions.get(row.action);
     const now = clock.now();
     if (row.latest_at !== null && now >= row.latest_at) {
+      const waited = this.waiting.has(row.id);
       this.set(row.id, { state: "late" });
-      if (row.kind !== "standing") this.report(row, row.state === "card" ? "这张卡放了三天主人没点，过期了。没点不等于不同意" : "过了最晚开始时间，没有做。还要不要做，先问主人");
+      if (row.kind !== "standing" && !waited) this.report(row, row.state === "card" ? "这张卡放了三天主人没点，过期了。没点不等于不同意" : "过了最晚开始时间，没有做。还要不要做，先问主人");
       return;
     }
     if (!action) return;
     if (!row.shown_at) {
       // 从摆出来那一刻开始数，没人看见就不数。按长期授权做的、不用倒数的，没人看着也照做。
       const seen = this.d.show(row);
-      const delay = row.root ? 0 : wait(action);
+      const delay = row.root ? 0 : wait(levelOf(action, JSON.parse(row.args)));
       const starts = row.state === "counting" && row.kind === "once" && (seen || (!delay && row.due_at === null));
       if (seen || starts) this.set(row.id, { ...(seen ? { shown_at: now } : {}), ...(starts ? { due_at: now + delay } : {}) });
       row = this.row(row.id);
@@ -336,8 +383,9 @@ export class Gate {
     }
     if (row.state !== "counting" || row.held || row.asked !== "yes" || row.due_at === null || now < row.due_at) return;
     // 动手前最后看一眼：主人又说话了就先按住。
-    if (this.d.inbox.ownerUnread()) { this.set(row.id, { held: 1 }); return; }
     const args = JSON.parse(row.args) as Record<string, unknown>;
+    // 子 agent 在后台改的不按：主人说话多半跟它无关，要停有停止。
+    if (this.d.inbox.ownerUnread() && !(this.causeOf(row).job && levelOf(action, args) === "change")) { this.set(row.id, { held: 1 }); return; }
     // 一个短事务：没取消、没叫停、额度够，才记下“开始”并占住额度。
     const claimed = store.tx(() => {
       const fresh = this.row(row.id);
@@ -353,9 +401,11 @@ export class Gate {
       return true;
     });
     if (!claimed) return;
-    const work = action.run(args, `A${row.id}`, undefined, this.d.journal.log({ turn: this.causeOf(row).turn, action: row.id }))
-      .then(receipt => this.settle(row.id, receipt), (error: unknown) => this.lost(row.id, error instanceof Error ? error.message : String(error)))
-      .finally(() => this.inflight.delete(work));
+    const cut = action.waits ? new AbortController() : undefined, cause = this.causeOf(row);
+    if (cut) this.cuts.set(row.id, cut);
+    const work = action.run(args, `A${row.id}`, cut?.signal, this.d.journal.log({ turn: cause.turn, action: row.id }))
+      .then(receipt => this.settle(row.id, receipt.going && !this.d.dead() ? this.d.carryOn(receipt, { todo: row.todo ?? undefined, byOwner: cause.byOwner, turn: cause.turn }) : receipt), (error: unknown) => this.lost(row.id, error instanceof Error ? error.message : String(error)))
+      .finally(() => { this.inflight.delete(work); this.cuts.delete(row.id); });
     this.inflight.add(work);
   }
 
@@ -365,9 +415,11 @@ export class Gate {
     this.d.store.tx(() => {
       const row = this.row(id);
       this.d.journal.receipt(id, turn?.id, receipt);
+      const slot = this.waiting.get(id);
+      if (slot) slot.receipt = receipt;
       this.set(id, { state: this.d.journal.outcome(id) === "done" ? "done" : "failed" });
-      if (receipt.ok && receipt.silent) return;
-      this.d.announce(`${receipt.ok ? "做成了" : "没做成"}：${this.preview(row)}${receipt.text ? `（${receipt.text}）` : ""}`);
+      if (slot || (receipt.ok && receipt.silent)) return;
+      this.d.announce(`${receipt.ok ? "做成了" : "没做成"}：${this.preview(row)}${receipt.text ? `（${brief(receipt.text)}）` : ""}`);
       if (!turn) this.report(row, `${receipt.ok ? "做成了" : "没做成"}：${receipt.text}`, true);
     });
     this.d.changed();
@@ -413,7 +465,7 @@ export class Gate {
     if (turn.from !== "owner") throw new Refused("只有主人说话的回合里才能放行按住的动作");
     if (row.state !== "counting") throw new Refused(this.describe(row));
     const action = this.action(row.action);
-    this.set(id, { held: this.d.inbox.ownerUnread() ? 1 : 0, due_at: this.d.clock.now() + wait(action) });
+    this.set(id, { held: this.d.inbox.ownerUnread() ? 1 : 0, due_at: this.d.clock.now() + wait(levelOf(action, JSON.parse(row.args))) });
     this.advance(this.row(id));
     turn.did.push(`放行 A${id}`);
     return this.describe(this.row(id));
@@ -422,6 +474,8 @@ export class Gate {
   /** 取消、叫停、收起草稿。直接绑定这一个动作，不经过模型也能按。 */
   cancel(id: number, why: string): string {
     const row = this.find(id);
+    const cut = row.state === "started" ? this.cuts.get(id) : undefined;
+    if (cut) { cut.abort(); return `A${id} 正在做，叫停了，可能已经做了一半：${this.preview(row)}`; }
     if (row.state === "started" || row.state === "unclear") return `A${id} 已经在路上了，拦不住，可能已经做成。先用 check_action 查结果`;
     if (!["counting", "card", "waiting"].includes(row.state)) return `A${id} 用不着取消：${this.describe(row)}`;
     this.set(id, { state: "void", note: why });
@@ -441,13 +495,21 @@ export class Gate {
       this.d.changed();
       return true;
     }
-    const action = this.action(row.action);
+    const action = this.action(row.action), level = levelOf(action, JSON.parse(row.args));
     const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
+    if (row.kind === "once" && action.staleAfter && now - row.created_at > action.staleAfter) {
+      const text = `主人点了同意。不过这张卡放了 ${Math.round((now - row.created_at) / MINUTE)} 分钟，情况可能变了，没有照搬。先重新看一眼，还是这件事，就用同样的 what 和 level 再交一次，会直接做，只这一次`;
+      this.set(id, { cause: JSON.stringify({ ...this.causeOf(row), byOwner: true, approved: true }), latest_at: now + AGREED, note: text, state: "agreed" });
+      if (row.todo) this.d.store.run("update todos set by_owner=1 where id=?", row.todo);
+      if (!this.waiting.has(id)) this.report(this.row(id), text);
+      this.d.changed();
+      return true;
+    }
     this.d.store.tx(() => {
       const cause = { ...this.causeOf(row), byOwner: true, approved: true };
       this.set(id, { cause: JSON.stringify(cause), asked: "yes", held: 0, shown_at: now, ...(row.kind === "later" && (plan.condition || (plan.runAt ?? 0) > now)
-        ? { state: "waiting", due_at: plan.runAt ?? null, latest_at: plan.runAt === undefined ? null : plan.runAt + window(action) }
-        : { state: "counting", due_at: now, latest_at: now + window(action) }) });
+        ? { state: "waiting", due_at: plan.runAt ?? null, latest_at: plan.runAt === undefined ? null : plan.runAt + window(level) }
+        : { state: "counting", due_at: now, latest_at: now + window(level) }) });
       // 主人点过同意的事，也算交代过。
       if (row.todo) this.d.store.run("update todos set by_owner=1 where id=?", row.todo);
     });
@@ -459,8 +521,9 @@ export class Gate {
   decline(id: number): boolean {
     const row = this.row(id);
     if (row?.state !== "card") return false;
+    const waited = this.waiting.has(id);
     this.set(id, { state: "void", note: "主人点了不做" });
-    if (row.kind !== "standing") this.report(row, "主人在卡上点了不做");
+    if (row.kind !== "standing" && !waited) this.report(row, "主人在卡上点了不做");
     this.d.changed();
     return true;
   }
@@ -471,7 +534,7 @@ export class Gate {
     const text = this.preview(row);
     const left = row.due_at === null ? 0 : Math.max(0, Math.ceil((row.due_at - this.d.clock.now()) / 1000));
     const state: Record<string, string> = {
-      card: "出了卡，等主人点；他要是在对话里说了同意，你就用同样的参数再交一次", started: "在做了，还没有回执", done: "做成了", failed: "没做成", unclear: "动手了，结果不清楚", void: `取消了（${row.note}）`, late: "过了时间，没有做",
+      card: "出了卡，等主人点；他要是在对话里说了同意，你就用同样的参数再交一次", started: "在做了，还没有回执", done: "做成了", failed: "没做成", unclear: "动手了，结果不清楚", void: `取消了（${row.note}）`, late: "过了时间，没有做", agreed: "主人点了同意，等着重新看一眼再做",
       waiting: `先定好的，${plan.runAt === undefined ? `等“${plan.condition}”成立后，你用同样的参数再交一次就会做` : `${stamp(plan.runAt)} 自动做`}，之前都能取消`,
       counting: row.held ? `按住了，没有做：${row.shown_at ? `${clock(row.shown_at)} 刚在主人眼前开始倒数，` : ""}没数完主人就说了话。他还要做才放行（release_action），最晚 ${hm(row.latest_at!)} 前` : left ? `倒数中，${left} 秒后开始，可以取消` : "马上开始",
     };
@@ -488,7 +551,7 @@ export class Gate {
 
   /** 主人又开口了，或者按了停止，这一回合就作废，再交上来的不收。 */
   private alive(turn: Turn): void {
-    if (turn.void || this.d.currentTurn()?.id !== turn.id) throw new Refused(turn.void ?? "这一回合已经作废");
+    if (turn.void || (!turn.job && this.d.currentTurn()?.id !== turn.id)) throw new Refused(turn.void ?? "这一回合已经作废");
   }
   private find(id: number): Pending {
     const row = this.row(id);
@@ -503,6 +566,7 @@ export class Gate {
   private set(id: number, values: Record<string, string | number | null>): void {
     const keys = Object.keys(values);
     this.d.store.run(`update grants set ${keys.map(key => `${key}=?`).join(",")}, updated_at=? where id=?`, ...keys.map(key => values[key]), this.d.clock.now(), id);
+    if (typeof values.state === "string" && FINAL.includes(values.state)) this.waiting.get(id)?.end();
   }
   /** 结果像一封新信一样进信箱。 */
   private report(row: Pending, text: string, told = false): void {

@@ -59,7 +59,7 @@ async function openHub(more: { rules?: () => FileRules; coders?: () => Coder[] }
   if (!root) throw new Error("先 setup");
   const devices = new Devices(at("hub"), { now: () => Date.now() });
   const rules = more.rules ?? (() => ({}));
-  const hands = await openHands({ dir: at("hub"), home: at("near"), now: () => Date.now(), rules, coders: more.coders ?? (() => []), isolate: () => Promise.resolve(false) });
+  const hands = await openHands({ dir: at("hub"), home: at("near"), now: () => Date.now(), rules, coders: more.coders ?? (() => []), isolate: () => Promise.resolve(false), shell: { env: () => Promise.resolve({ PATH: process.env.PATH!, HOME: at("near"), WHERE: "玄武这台" }) } });
   nodes = new Nodes({ dir: at("hub"), devices, hands, rules, used: one => { used += one.input; }, changed: () => undefined });
   const packages = nodes.packages();
   b = await bench({ packages });
@@ -81,7 +81,7 @@ let token = "";
 async function join2(devices: Devices, script = FIX) {
   token ||= devices.add("linux", "node").token;
   door!.refresh();
-  far = await startNode({ hub: `http://127.0.0.1:${new URL(door!.url!).port}`, token, dir: at("node"), home: at("far"), coders: () => [scripted("codex", script)], isolate: () => Promise.resolve(false), log: () => undefined,
+  far = await startNode({ hub: `http://127.0.0.1:${new URL(door!.url!).port}`, token, dir: at("node"), home: at("far"), coders: () => [scripted("codex", script)], isolate: () => Promise.resolve(false), shell: { env: () => Promise.resolve({ PATH: process.env.PATH!, HOME: at("far"), WHERE: "另一台" }), limits: { seconds: 0.5 } }, log: () => undefined,
     fetch: ((input: string, init: RequestInit) => offline ? Promise.reject(new Error("网断了")) : fetch(input, init)) as typeof fetch });
   await until(() => nodes!.ready("linux"));
 }
@@ -106,7 +106,8 @@ const tool = (name: string) => buildTools(b!.core).find(one => one.name === name
 test("没配别的电脑时，跟原来一样，不多出一个参数；这台做不了的事也不摆出来", async () => {
   await setup();
   expect(tool("read_file")!.parameters.properties.machine).toBeUndefined();
-  expect(tool("run_command")).toBeUndefined();
+  expect(tool("run_command")!.parameters.properties.machine).toBeUndefined();
+  expect(tool("job_command")).toBeUndefined();
   expect(tool("job_code")).toBeUndefined();
   expect(tool("carry_file")).toBeUndefined();
   expect((await look("read_file", { path: "~/说明.txt" })).text).toContain("玄武这台的");
@@ -122,6 +123,23 @@ test("看文件：写了哪台就看哪台；看了什么记在玄武的流水�
   expect(rows.at(-1)).toMatchObject({ path: at("far/说明.txt"), machine: "linux" });
   expect(rows.at(-2).machine).toBeUndefined();
   expect((await look("read_file", { path: "~/说明.txt", machine: "没有这台" })).ok).toBe(false);
+});
+
+test("跑命令：写了哪台就在哪台跑，用那台的环境；跑久了在那边转后台，做完来信，也叫得停", async () => {
+  await join2(await setup());
+  let turn = await b!.turn("owner", "跑一下");
+  const run = async (command: string, machine?: string) => (await b!.core.gate.act("run_command", { command, level: "change", what: "跑一下", ...(machine ? { machine } : {}) }, turn)).text;
+  expect(await run("echo 我在 $WHERE")).toContain("我在 玄武这台");
+  expect(await run("echo 我在 $WHERE; touch ~/来过", "linux")).toContain("我在 另一台");
+  expect(existsSync(at("far/来过"))).toBe(true);
+  expect(await run("echo 开始; sleep 1; echo 弄完了", "linux")).toContain("J1");
+  await until(() => letters().some(mail => mail.body.includes("弄完了")));
+  const alive = () => Bun.spawnSync(["pgrep", "-f", "sleep 76543"]).stdout.toString().trim();
+  turn = await b!.turn("owner", "再跑一个");
+  expect(await run("sleep 76543", "linux")).toContain("J2");
+  expect(alive()).not.toBe("");
+  expect(await b!.core.stop(["J2"], "主人叫停")).toContain("停了");
+  expect(alive()).toBe("");
 });
 
 test("那台电脑自己守着自己的门：密钥不给看；主人在玄武这边设的不让看，那边也算；这边放行的，那边不算", async () => {

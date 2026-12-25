@@ -9,7 +9,7 @@ import type { Device, Devices } from "../../app/devices.ts";
 import { MINUTE } from "../../clock.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
-import type { Action, Log, Package, Worker } from "../../package.ts";
+import { type Action, levelOf, type Log, type Package, type Worker } from "../../package.ts";
 import type { FileRules } from "../files.ts";
 import { Refused } from "../../turn.ts";
 import { type About, CHUNK, type Hands } from "./hands.ts";
@@ -162,7 +162,7 @@ export class Nodes {
     const others = this.all().filter(one => this.has(one.id, name)).map(one => one.name);
     return lacks && `${HERE}${lacks}${others.length ? `。${others.join("、")} 上能做，machine 写它` : ""}`;
   }
-  private has(id: string, name: string): boolean { const about = this.abouts.get(id); return !!about && (name === "run_command" ? about.shell : !["code", "code_look", "look_code"].includes(name) || about.coders.length > 0); }
+  private has(id: string, name: string): boolean { const about = this.abouts.get(id); return !!about && (!["code", "code_look", "look_code"].includes(name) || about.coders.length > 0); }
   private offered(name: string): boolean { return !this.o.hands.lacks(name) || this.all().some(one => this.has(one.id, name)); }
   private readonly params = (base: TObject, which: string): TObject => this.all().length
     ? Type.Object({ ...base.properties, machine: Type.Optional(Type.String({ description: `${which}，写眼前情况里的名字。不写就是${HERE}` })) }) : base;
@@ -205,10 +205,10 @@ export class Nodes {
     try {
       const { receipt, logs } = await this.hub.request(node.id, "core.run", { name: action.name, args, id, call, block: this.o.rules().block ?? [] } satisfies RunAsk, 3 * MINUTE) as RunAnswer;
       this.note(node.id, logs, log);
-      return receipt;
+      return receipt.going ? { ...receipt, going: { ...receipt.going, args: { ...receipt.going.args, machine: node.name } } } : receipt;
     } catch (error) {
       // 看的没看成就是没看成；动手的不知道成没成，交给关口去查。
-      if (action.level === "look") return { ok: false, text: `${node.name} 没答上来，可能刚断开：${text(error)}` };
+      if (levelOf(action, args) === "look") return { ok: false, text: `${node.name} 没答上来，可能刚断开：${text(error)}` };
       throw new Error(`${node.name} 没回音：${text(error)}`);
     } finally { signal?.removeEventListener("abort", cancel); }
   }
@@ -222,7 +222,7 @@ export class Nodes {
     return {
       ...base,
       get params() { return nodes.params(base.params!, "项目在哪台电脑上。点名写成 codex@名字 也一样，接着之前的活不用写"); },
-      offered: () => this.offered(base.name),
+      offered: () => base.offered?.() !== false && this.offered(base.name),
       tidy: args => this.tidy(args),
       refuse: args => this.trouble(base.name, args),
       preview: args => { const { machine, ...rest } = this.tidy(args); return `${machine ? `在 ${machine} 上：` : ""}${base.preview?.(rest as { task: string }) ?? args.task}`; },
@@ -305,7 +305,7 @@ export class Nodes {
   private line(name: string, about?: About, more = ""): string {
     if (!about) return `${name}｜没连着`;
     const coders = about.coders.map(one => `${one.id}${one.problem ? "（现在用不了）" : ""}`).join("、");
-    return `${name}${more}｜${about.os === "darwin" ? "Mac" : about.os}｜主目录 ${about.home}｜你在那里的目录 ${about.work}｜${about.shell ? "能跑命令" : "不能跑命令"}｜代码 AI：${coders || "没有"}`;
+    return `${name}${more}｜${about.os === "darwin" ? "Mac" : about.os}｜主目录 ${about.home}｜你在那里的目录 ${about.work}｜${about.shell ? "有隔离环境" : "没有隔离环境"}｜代码 AI：${coders || "没有"}`;
   }
   /** 输入框里能 @ 的。别的电脑上的写成 codex@名字。 */
   agents(): Array<{ id: string; name: string; problem: string | null }> {

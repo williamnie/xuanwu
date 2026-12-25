@@ -1,6 +1,7 @@
 import { APP_CONTRACT, type AppCard, type AppFeedItem, type AppFeedPage } from "../../app/appContract.ts";
 import { filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
+import { levelOf } from "../package.ts";
 import type { Pending } from "../gate.ts";
 
 const KEEP = 100;
@@ -32,6 +33,7 @@ export function feedOf(core: Core, skew: number): AppFeedPage {
   };
 }
 
+function riskOf(core: Core, row: Pending): boolean { const action = core.actions.get(row.action); return !!action && levelOf(action, JSON.parse(row.args)) === "irreversible"; }
 function cardOf(core: Core, row: Pending, time: (at: number) => string): AppCard {
   const standing = row.kind === "standing";
   const id = `${standing ? "G" : "A"}${row.id}`;
@@ -44,7 +46,7 @@ function cardOf(core: Core, row: Pending, time: (at: number) => string): AppCard
     schema: "app.card.v1", id, kind: "decide", tone: "wait", label: counting ? row.held ? "按住了" : "马上要做" : standing ? "长期授权" : "等你点", intent: counting ? "countdown" : "confirm",
     subject_ref: { type: "action_proposal", id }, headline: standing ? core.gate.describeGrant(row) : core.gate.preview(row),
     ...(cause.name ? { source: `${cause.name}提的` } : {}), ...(body ? { body } : {}),
-    risk: standing || core.actions.get(row.action)?.level === "irreversible" ? "high" : "low",
+    risk: standing || riskOf(core, row) ? "high" : "low",
     ...(counting ? { secondary: [{ label: "取消", decision: "reject" }] } : { primary: { label: "同意", decision: "approve" }, secondary: [{ label: "不做", decision: "reject" }] }),
     ...(counting ? { progress: { stage: row.held ? "你说了话，先按住，读完再决定。还没有做" : "准备开始" } } : {}),
     ...(counting && !row.held && row.shown_at && row.due_at ? { expires_at: time(row.due_at) } : {}),

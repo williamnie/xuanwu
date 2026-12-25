@@ -95,7 +95,7 @@ export class Core {
     this.gate = new Gate({
       store: this.store, clock: this.clock, inbox: this.inbox, journal: this.journal, actions: this.actions,
       currentTurn: () => this.loop.current, show: item => options.entrance.show(item),
-      announce: text => this.record("system", text, "程序"), changed: () => this.changed(), dead: () => this.dead, reallyAsked: options.reallyAsked,
+      announce: text => this.record("system", text, "程序"), changed: () => this.changed(), dead: () => this.dead, carryOn: (receipt, from) => this.jobs.carryOn(receipt, from), reallyAsked: options.reallyAsked,
     });
     options.brain.onUsage = used => this.used(used);
     this.inbox.recover();

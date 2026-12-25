@@ -84,11 +84,11 @@ function journalLine(core: Core, row: Row): Pick<State["journal"][number], "text
   switch (row.kind) {
     case "turn": return { text: `开始看 ${row.text}`, tone: "faint" };
     case "start": return { text: `动手：${what()}${row.grant_root ? `（按长期授权 G${row.grant_root}）` : ""}`, tone: "" };
-    case "receipt": return { text: `${row.status === "done" ? "做成了" : "没做成"}：${what()}${row.text ? `，${row.text}` : ""}`, tone: row.status === "done" ? "ok" : "error" };
+    case "receipt": return { text: `${row.status === "done" ? "做成了" : "没做成"}：${what()}${row.text ? `，${row.text.length > 300 ? `${row.text.slice(0, 300)}……` : row.text}` : ""}`, tone: row.status === "done" ? "ok" : "error" };
     case "unclear": return { text: `结果不清楚：${what()}，${row.text}`, tone: "error" };
     case "stop": return { text: `停止：${row.text}`, tone: "" };
     case "web": { const { url, query } = JSON.parse(row.text) as { url?: string; query?: string }; return { text: `${row.status === "search" ? "搜" : row.status === "denied" ? "拦下，没登记的地址" : "连网"}：${url ?? query}`, tone: row.status === "denied" ? "error" : "faint" }; }
-    case "command": { const { code, why } = JSON.parse(row.text) as { code: number | null; why?: string }; return { text: `命令${why ? `：${why}` : code === 0 ? "跑完了" : `没成，退出码 ${code}`}`, tone: "faint" }; }
+    case "command": { const { code, why, what } = JSON.parse(row.text) as { code: number | null; why?: string; what?: string }; return { text: `命令${what ? `（${what}）` : ""}${why ? `：${why}` : code === 0 ? "跑完了" : `没成，退出码 ${code}`}`, tone: "faint" }; }
     case "sort": return row.status === "error" ? { text: `分拣没分成：${row.text}`, tone: "error" } : { text: `分拣：${row.text}，${({ wake: "叫醒", report: "进汇报", keep: "只存着" } as Record<string, string>)[row.status]}`, tone: "faint" };
     case "usage": return { text: `用了 ${Math.round(row.amount)} token`, tone: "faint" };
     default: return { text: row.text, tone: "" };
