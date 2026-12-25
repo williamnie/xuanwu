@@ -86,6 +86,8 @@ async function join2(devices: Devices, script = FIX) {
   await until(() => nodes!.ready("linux"));
 }
 afterEach(() => { token = ""; root = ""; });
+/** 领活的那条线接上了。结果走另一条线，会早几毫秒到。 */
+const nodesOnline = () => nodes!.online((door as unknown as { o: { devices: Devices } }).o.devices.all().find(one => one.name === "linux")!.id);
 async function until<T>(check: () => T | Promise<T>, ms = 8000): Promise<NonNullable<T>> {
   for (const stop = Date.now() + ms; ;) {
     const got = await check();
@@ -219,6 +221,7 @@ test("干活时网断了，活不停，结果连回来再送；中枢重启也�
   expect(letters().filter(mail => mail.body.includes("都做完了")).length).toBe(1);
 
   // 中枢重启：换一个新的 Nodes 和 Core，用同一个库、同一个口。
+  await until(() => nodesOnline());
   act("job_code", { project: "~/网站", task: "又一个慢活", machine: "linux" }, await b!.turn("owner", "再派一个"));
   await until(() => b!.core.store.get("select 1 from jobs where id=2 and progress like '%Codex%'"));
   await reopen(devices);
