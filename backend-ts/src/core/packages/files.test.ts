@@ -62,7 +62,7 @@ test("每次看都记下真实路径；先记再给内容", async () => {
 });
 
 test("放密钥和登录信息的地方看不到，每次被拦都有记录", async () => {
-  for (const path of [".ssh/id_ed25519", ".codex/auth.json", ".xuanwu/hub_auth_token", ".config/google-chrome/Default/Cookies", ".zshrc", "snap/firefox/common/x", "Documents/proj/.env", "Documents/proj/.env.local", "Documents/proj/server.pem", "Documents/proj/.git/config", "backup/.claude/.credentials.json", "Documents/id_rsa"]) {
+  for (const path of [".ssh/id_ed25519", ".codex/auth.json", ".xuanwu/hub_auth_token", ".config/google-chrome/Default/Cookies", ".zshrc", "snap/firefox/common/x", "Documents/proj/.env", "Documents/proj/.env.local", "Documents/proj/server.pem", "Documents/proj/.git/config", "backup/.claude/.credentials.json", "Documents/id_rsa", "backup/data/auth_token", "backup/data/hub_token.txt", "Documents/api-key.json", "Documents/prod.env", "Documents/密码.txt"]) {
     put(path, "TOP-SECRET");
     for (const [name, args] of [["read_file", { path: `~/${path}` }], ["take_file", { paths: [`~/${path}`] }]] as const) {
       const { ok, text, log } = await use(name, args);
@@ -71,6 +71,8 @@ test("放密钥和登录信息的地方看不到，每次被拦都有记录", as
       expect(log[0].detail.why.length).toBeGreaterThan(2);
     }
   }
+  put("Documents/design/tokens.json", "颜色");
+  expect((await use("read_file", { path: "~/Documents/design/tokens.json" })).text).toContain("颜色"); // 设计令牌不是密钥
   put("Documents/proj/.env.example", "KEY=");
   expect((await use("read_file", { path: "~/Documents/proj/.env.example" })).text).toContain("KEY=");
   put("Documents/看着像笔记.txt", "-----BEGIN OPENSSH PRIVATE KEY-----\nTOP-SECRET\n");
