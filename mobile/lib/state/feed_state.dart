@@ -226,7 +226,8 @@ class FeedController extends Notifier<FeedState> {
         final page = await repo.load();
         if (!isCurrent() || generation != _generation) return;
         final items = [...page.items]..sort(compareFeedItems);
-        state = state.copyWith(items: _latestBriefOnly(items), status: page.status, loading: false);
+        // 在后台时收不到「答完了」那一声，重新取过就从头算；还在答的，下一个字会再标上。
+        state = state.copyWith(items: _latestBriefOnly(items), status: page.status, loading: false, liveReplies: const {});
         if (repo case final LiveReplyRepository live) {
           _liveSubscription = live.liveReplies.listen((reply) {
             if (isCurrent() && generation == _generation) _applyLive(reply);

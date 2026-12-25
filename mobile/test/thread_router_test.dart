@@ -518,4 +518,9 @@ void main() {
     expect(find.byType(PairPage), findsOneWidget);
     expect(repo.unpairedReads, readsAtDisconnect);
   }, skip: demoMode);
+
+  test('新玄武的提醒没有卡，点开落到对话', () {
+    expect(cardNotificationLocation('chat'), '/?pane=chat');
+    expect(cardNotificationLocation('A5'), '/?focus=A5');
+  });
 }

@@ -87,6 +87,8 @@ class ForegroundNotices extends Notifier<ForegroundNotice?> {
   }
 
   void fromPush(String id) {
+    // App 开着，话已经在眼前了。
+    if (id == 'chat') return;
     if (id == 'push-test') {
       _show(ForegroundNotice('push-test', tr('m.state.foreground_notice.6')));
       return;

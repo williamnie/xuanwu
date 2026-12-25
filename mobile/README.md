@@ -489,5 +489,6 @@ SSE `run.state.entry_ids` 是可选的当前条目清单，用于移除已被摘
   App 在前台并且真画出来了才报 `shown`，对方收到才开始数；剩几秒按对方的 `server_time` 算。
 - `intent: confirm` 是要点了才做的动作，点不做不用写原因。
 - 想和正式 App 并排装：`ORG_GRADLE_PROJECT_xuanwuNext=1 flutter build apk --profile --target-platform android-arm64`。
-  包名加 `.next`，名字是「玄武（新）」。它没在 Firebase 登记，锁屏收不到提醒。
+  包名加 `.next`，名字是「玄武（新）」。Firebase 配置读 `~/.xuanwu/android/google-services-next.json`，没有这份也能编，只是收不到提醒。
+- 锁屏提醒只有「有 N 件等你」或「玄武有话跟你说」，不带正文。后者的 `card_id` 是 `chat`，点开落到对话。
 - 设计稿里没有倒计时这一条，样式沿用等待卡的令牌。截图基线是 `40-countdown-{day,night}.png`。

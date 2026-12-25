@@ -84,6 +84,23 @@ void main() {
     expect(container.read(feedControllerProvider).liveReplies, isEmpty);
   });
 
+  test('锁屏时答完了，回来不再显示正在回复', () async {
+    final repo = _Feed();
+    final container = ProviderContainer(overrides: [feedRepositoryProvider.overrideWithValue(repo)]);
+    addTearDown(container.dispose);
+    container.read(feedControllerProvider);
+    await pumpEventQueue();
+    repo.live.add(const LiveReply('turn-3:1', ''));
+    await pumpEventQueue();
+    container.read(appForegroundProvider.notifier).set(false);
+    await pumpEventQueue();
+    repo.live.add(const LiveReply('turn-3:1', '好了', done: true));
+    await pumpEventQueue();
+    container.read(appForegroundProvider.notifier).set(true);
+    await pumpEventQueue();
+    expect(container.read(feedControllerProvider).liveReplies, isEmpty);
+  });
+
   test('pending live reply stays after its user message even when phone clock lags server clock', () async {
     final repo = _Feed();
     final container = ProviderContainer(overrides: [feedRepositoryProvider.overrideWithValue(repo)]);

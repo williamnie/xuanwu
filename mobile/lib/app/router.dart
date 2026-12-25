@@ -25,6 +25,8 @@ final _pairedProvider = Provider<bool>(
 );
 
 String cardNotificationLocation(String id) {
+  // 新玄武说了句话，没有对应的卡，直接看对话。
+  if (id == 'chat') return '/?pane=chat';
   if (id.startsWith(agentSessionCardPrefix)) {
     final key = id.substring(agentSessionCardPrefix.length);
     if (RegExp(r'^(?:claude|codex):[a-zA-Z0-9._:-]{1,200}$').hasMatch(key)) {
