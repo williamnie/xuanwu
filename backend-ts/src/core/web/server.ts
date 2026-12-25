@@ -9,7 +9,9 @@ import { DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
 import { MAX_FILE } from "../attachments.ts";
 import { Core } from "../core.ts";
 import type { Brain, Used } from "../model.ts";
+import { installPackage } from "../packages/install.ts";
 import { openHands } from "../packages/node/hands.ts";
+import { Skills } from "../skills.ts";
 import { Nodes } from "../packages/node/nodes.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { type ChatSettings, chatPackage } from "../packages/chat.ts";
@@ -87,7 +89,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
   const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ dir, home, rules, now: () => clock.now(), coders: coders.list, onUsage: spent }) }) : undefined;
   const core: Core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), installPackage({ skills: new Skills(join(dir, "skills")) }), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;
@@ -250,7 +252,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       core.journal.add("did", { text: `主人${on ? "接上了" : "断开了"}钉钉` });
       core.changed();
     },
-    skill: body => { if (!core.skills.remove(text(body, "name", 40))) throw new Refused("没有这个技能"); core.changed(); },
+    skill: body => { if (!core.skills.remove(text(body, "name", 64))) throw new Refused("没有这个技能"); core.changed(); },
     /** 配一台新设备。凭据只在这一次给出来。 */
     pair: body => {
       const { device, token } = devices.add(typeof body.name === "string" ? body.name.trim() : "", body.kind === "pet" || body.kind === "node" ? body.kind : "phone");

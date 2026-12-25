@@ -41,6 +41,7 @@ export async function openHands(o: HandsOptions) {
     },
     about: (): About => ({ os: process.platform, home, work, shell, coders: o.coders().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })), sessions: sessions.now!().rows }),
 
+    skills: join(o.dir, "skills"),
     /** 从这台拿走一份文件，一段一段的。过的是同一个门。 */
     take(path: string, offset: number, log: Log): { name: string; size: number; data: string } {
       const file = door.enter(path, "take", offset ? () => undefined : log), { size } = statSync(file);

@@ -1,11 +1,12 @@
 import { Database } from "bun:sqlite";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { NodeAgent, type NodeCommandHandler } from "../../../nodes/agent.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
 import type { Log } from "../../package.ts";
+import { BUILT } from "../../skills.ts";
 import type { Coder } from "../code.ts";
 import type { FileRules } from "../files.ts";
 import { type HandsOptions, openHands } from "./hands.ts";
@@ -101,6 +102,24 @@ export async function startNode(o: NodeOptions) {
       return left;
     },
     async "core.take"(params) { const { path, offset, block: more } = params as { path: string; offset: number; block: string[] }; block = more; const logs: RunAnswer["logs"] = []; try { return { ...hands.take(path, offset, (...line) => { logs.push(line); trace(...line); }), logs }; } catch (error) { return { problem: error instanceof Error ? error.message : String(error), logs }; } },
+    /** 玄武那边的技能带过来。一样的就不用再传；这边装出来的依赖留着。 */
+    async "core.skill"(params) {
+      const { name, stamp, call = "", offset = 0, data, last } = params as { name: string; stamp: string; call?: string; offset?: number; data?: string; last?: boolean };
+      if (!/^[\p{L}\p{N}_-]{1,64}$/u.test(name) || !/^\w+$/.test(stamp)) throw new Error("技能的名字不对");
+      const at = join(hands.skills, name), seal = join(hands.skills, `.${name}.stamp`);
+      if (!data) return existsSync(at) && existsSync(seal) && readFileSync(seal, "utf8") === stamp;
+      if (!/^[\w-]{8,64}$/.test(call)) throw new Error("编号不对");
+      const half = join(dir, `.${call}.tgz`), part = Buffer.from(data, "base64");
+      if (offset) { if (statSync(half).size !== offset) throw new Error("中间少了一段"); appendFileSync(half, part); } else writeFileSync(half, part);
+      if (!last) return true;
+      mkdirSync(at, { recursive: true });
+      for (const old of readdirSync(at)) if (!BUILT.includes(old)) rmSync(join(at, old), { recursive: true, force: true });
+      const child = Bun.spawn(["tar", "-xzf", half, "-C", at], { stdout: "ignore", stderr: "pipe" }), code = await child.exited;
+      rmSync(half, { force: true });
+      if (code) throw new Error(`技能没解开：${(await new Response(child.stderr).text()).slice(0, 200)}`);
+      writeFileSync(seal, stamp);
+      return true;
+    },
     "core.put": params => Promise.resolve(hands.put(params as Parameters<typeof hands.put>[0])),
   };
   const agent: NodeAgent = new NodeAgent({ hubUrl: o.hub, token: o.token, allowedRoots: [], handlers, fetch: o.fetch, log: o.log, info: () => ({ hostname: hostname(), os: process.platform, providers: [], version: "" }) });

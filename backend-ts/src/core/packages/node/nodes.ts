@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TObject, Type } from "typebox";
 import { createBoundedEventStream } from "../../../http/boundedEventStream.ts";
@@ -11,6 +12,7 @@ import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
 import { type Action, levelOf, type Log, type Package, type Worker } from "../../package.ts";
 import type { FileRules } from "../files.ts";
+import { filesIn } from "../../skills.ts";
 import { Refused } from "../../turn.ts";
 import { type About, CHUNK, type Hands } from "./hands.ts";
 import type { JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
@@ -23,6 +25,8 @@ interface Live { job: Job; node: string; ref: string; off(): void; told?: Return
 interface Book { acts: Array<[act: string, node: string, call: string]>; jobs: Record<string, { node: string; ref: string }> }
 
 export const HERE = "本机";
+/** 带到别的电脑去的技能最多这么大。 */
+const SKILL_MOST = 20_000_000;
 const text = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /**
@@ -198,6 +202,10 @@ export class Nodes {
 
   private async run(node: Device, action: Action, args: Args, id: string, signal?: AbortSignal, log?: Log): Promise<Receipt> {
     if (!log) throw new Error("没有地方记，就不做");
+    if (typeof args.skill === "string") {
+      const why = await this.bring(node, args.skill).catch(error => `技能没带到 ${node.name}：${text(error)}`);
+      if (why) return { ok: false, text: why };
+    }
     const call = crypto.randomUUID();
     if (id) { this.book.acts.push([id, node.id, call]); this.save(); }
     const cancel = () => { void this.hub.request(node.id, "core.cancel", { call }).catch(() => undefined); };
@@ -211,6 +219,22 @@ export class Nodes {
       if (levelOf(action, args) === "look") return { ok: false, text: `${node.name} 没答上来，可能刚断开：${text(error)}` };
       throw new Error(`${node.name} 没回音：${text(error)}`);
     } finally { signal?.removeEventListener("abort", cancel); }
+  }
+  /** 在那台跑技能的脚本之前，把技能的目录带过去。 */
+  private async bring(node: Device, name: string): Promise<string | undefined> {
+    const dir = join(this.o.hands.skills, name);
+    if (!/^[\p{L}\p{N}_-]{1,64}$/u.test(name) || !existsSync(dir)) return `没有“${name}”这个技能`;
+    const files = filesIn(dir), hash = createHash("sha256");
+    let size = 0;
+    for (const file of files) { const at = join(dir, file), bytes = readFileSync(at); size += bytes.length; hash.update(`${file}\0${statSync(at).mode & 0o100}\0${bytes.length}\0`).update(bytes); }
+    if (size > SKILL_MOST) return `“${name}”太大了，带不过去（最多 ${SKILL_MOST / 1_000_000} MB）`;
+    const stamp = hash.digest("hex");
+    if (await this.hub.request(node.id, "core.skill", { name, stamp }, MINUTE)) return undefined;
+    const child = Bun.spawn(["tar", "-czf", "-", "-C", dir, "--", ...files.map(file => `./${file}`)], { stdout: "pipe", stderr: "ignore", env: { ...process.env, COPYFILE_DISABLE: "1" } });
+    const bytes = Buffer.from(await new Response(child.stdout).arrayBuffer()), call = crypto.randomUUID();
+    // 一段一段送，一次送太多会把那条线撑断。
+    for (let offset = 0; offset < bytes.length; offset += CHUNK) await this.hub.request(node.id, "core.skill", { name, stamp, call, offset, data: bytes.subarray(offset, offset + CHUNK).toString("base64"), last: offset + CHUNK >= bytes.length }, MINUTE);
+    return undefined;
   }
   /** 那边记的，照样记进这边的流水，写明是哪台。 */
   private note(id: string, logs: RunAnswer["logs"], log: Log | undefined): void { for (const [kind, status, detail] of logs) log?.(kind, status, { ...detail, machine: this.nameOf(id) }); }

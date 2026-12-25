@@ -151,7 +151,9 @@ test("在那台跑技能的脚本：技能目录自动带过去，改了再带�
   const turn = await b!.turn("owner", "查价");
   expect(await run("bash scripts/a.sh; ls; mkdir -p node_modules; touch node_modules/那台的")).toMatch(/另一台 第一版[\s\S]*旧的/);
   rmSync(at("hub/skills/查价/旧的")); writeFileSync(at("hub/skills/查价/scripts/a.sh"), "echo $WHERE 第二版");
-  const got = await run("bash scripts/a.sh; ls . node_modules");
+  writeFileSync(at("hub/skills/查价/很大"), Buffer.concat(Array.from({ length: 190 }, () => crypto.getRandomValues(Buffer.alloc(65536)))));
+  const got = await run("bash scripts/a.sh; ls . node_modules; wc -c < 很大");
+  expect(got).toContain(String(190 * 65536));
   expect(got).toMatch(/另一台 第二版[\s\S]*那台的/);
   expect(got).not.toMatch(/旧的|这台的/);
   expect((await b!.core.gate.act("run_command", { command: "ls", level: "look", what: "x", skill: "没有", machine: "linux" }, turn)).ok).toBe(false);
