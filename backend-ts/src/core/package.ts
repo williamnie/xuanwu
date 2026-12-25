@@ -51,6 +51,8 @@ export interface Action<A = any> {
   trace?(args: A): string;
   /** 密钥在这里面，agent 拿不到。抛错表示不知道做成了没有；确定没做成就返回 ok: false。看的动作会收到 signal，回合被打断时要马上停。 */
   run(args: A, id: string, signal?: AbortSignal, log?: Log): Promise<Receipt>;
+  /** 这一次的结果里没有外面来的字，例如试跑技能自己的脚本。不写就当有。 */
+  own?(args: A): boolean;
   /** 断电后用来查结果。 */
   check?(id: string): Promise<"done" | "not_done" | "unknown">;
 }

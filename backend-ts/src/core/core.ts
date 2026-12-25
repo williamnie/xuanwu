@@ -90,6 +90,16 @@ export class Core {
         }
       },
     });
+    // 不直接摆给它用：save_skill 在这一回合看过外面的东西时，才走这里等主人点。
+    this.actions.set("change_skill", {
+      name: "change_skill", level: "change", description: "改技能", params: Type.Object({}), offered: () => false, about: ({ name }) => name,
+      preview: ({ name, changed }) => `改技能“${name}”\n${changed}`,
+      run: ({ name, when, steps, files, changed }) => {
+        if (this.skills.changes(name, when, steps, files) !== changed) return Promise.resolve({ ok: false, text: "这张卡放着的时候，技能又改过了。看看现在的，要改重新交" });
+        this.skills.save(name, when, steps, files);
+        return Promise.resolve({ ok: true, text: "" });
+      },
+    });
     this.loop = new Loop(this);
     this.sorting = new Sorting(this, options.sorter);
     this.gate = new Gate({

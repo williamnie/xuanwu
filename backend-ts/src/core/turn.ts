@@ -16,6 +16,8 @@ export interface Turn {
   tools: number;
   /** 正在执行的这次工具调用：名字加参数。断了重来时靠它认出已经做过的。 */
   call?: string;
+  /** 这一回合看过哪些外面的东西：网页、文件、命令的输出。里面的字可能夹带着话。 */
+  outside?: string[];
   /** 是哪个子 agent 在做，例如 J5。主 agent 自己的回合没有。 */
   job?: string;
   /** 主人开口了，或者按了停止：这一回合再交上来的动作不收。 */

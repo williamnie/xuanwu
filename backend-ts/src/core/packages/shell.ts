@@ -144,6 +144,8 @@ export async function shellPackage(options: ShellOptions): Promise<Package> {
     }),
     preview: ({ what, command, says }: Args) => `${what || "跑命令"}${says ? `\n“${says}”` : ""}\n$ ${command.length > 1500 ? `${command.slice(0, 1500)}……` : command}`,
     about: ({ what, command }: Args) => what || command,
+    // 试跑技能自己的脚本，出来的是自己的东西；命令里写着网址的不算。
+    own: ({ skill, command }: Args) => !!skill && !/\bhttps?:\/\//i.test(command),
     words: ({ says }: Args) => says ?? "",
     trace: ({ what, command }: Args) => `${what || "跑了命令"}：${command.length > 200 ? `${command.slice(0, 200)}……` : command}`,
     run,

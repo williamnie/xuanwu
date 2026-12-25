@@ -6,6 +6,9 @@ import { Refused } from "./turn.ts";
 export interface Skill { name: string; when: string }
 export interface SkillAbout extends Skill { dir: string; /** SKILL.md 全文，连开头那段设置。 */ text: string; files: string[]; from?: string; commit?: string; at?: number; /** 停用了，它看不到。 */ off?: boolean }
 
+interface File { path: string; text: string }
+const written = (name: string, when: string, steps: string, files: File[]): File[] => [{ path: "SKILL.md", text: `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(when.replace(/\s+/g, " ").trim())}\n---\n\n${steps.trim()}\n` }, ...files];
+
 /** 装它时跑出来的东西，不算技能自己的文件：不列、不带去别的电脑。 */
 export const BUILT = [".git", "node_modules", ".venv", "venv", "__pycache__", ".DS_Store"];
 /** 从哪来，记在技能目录里。 */
@@ -102,22 +105,29 @@ export class Skills {
     if (bytes.subarray(0, 8000).includes(0)) throw new Refused(`${file} 不是文字文件，在 ${join(this.dir, name, file)}，用命令处理`);
     return clip(bytes.toString("utf8")) || "（空文件）";
   }
-  /** 主人教的。只换写到的文件，别的留着。返回改了哪几行，新的技能就是空的。 */
-  save(name: string, when: string, steps: string, files: Array<{ path: string; text: string }> = []): string {
-    const dir = join(this.kept, name);
+  /** 照这样存的话，会改哪几行。新的技能就是空的。 */
+  changes(name: string, when: string, steps: string, files: File[] = []): string {
+    const dir = join(this.kept, name), lines = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean), added: string[] = [], gone: string[] = [];
     this.file(name);
     for (const { path } of files) if (!inside(dir, resolve(dir, path)) || path.split(/[\\/]/).includes("..") || resolve(dir, path) === join(dir, "SKILL.md")) throw new Refused(`文件路径不对：${path}。写技能目录里的相对路径，SKILL.md 用 steps 写`);
-    const had = existsSync(dir), lines = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean), added: string[] = [], gone: string[] = [];
-    if (had) this.keepOld(name, true);
-    for (const { path, text } of [{ path: "SKILL.md", text: `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(when.replace(/\s+/g, " ").trim())}\n---\n\n${steps.trim()}\n` }, ...files]) {
-      mkdirSync(dirname(join(dir, path)), { recursive: true });
+    if (!existsSync(dir)) return "";
+    for (const { path, text } of written(name, when, steps, files)) {
       const old = lines(statSync(join(dir, path), { throwIfNoEntry: false })?.isFile() ? readFileSync(join(dir, path), "utf8") : ""), now = lines(text);
       added.push(...now.filter(line => !old.includes(line))); gone.push(...old.filter(line => !now.includes(line)));
+    }
+    return [["加上", added], ["去掉", gone]].map(([word, list]) => list.length ? `${word as string}：\n${(list as string[]).join("\n")}` : "").filter(Boolean).join("\n") || "内容没变";
+  }
+  /** 主人教的。只换写到的文件，别的留着。返回改了哪几行。 */
+  save(name: string, when: string, steps: string, files: File[] = []): string {
+    const changed = this.changes(name, when, steps, files), dir = join(this.kept, name);
+    if (changed) this.keepOld(name, true);
+    for (const { path, text } of written(name, when, steps, files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), text);
       if (text.startsWith("#!")) chmodSync(join(dir, path), 0o755);
     }
     this.mend(name, true);
-    return had ? [["加上", added], ["去掉", gone]].map(([word, list]) => list.length ? `${word as string}：\n${(list as string[]).join("\n").slice(0, 2000)}` : "").filter(Boolean).join("\n") || "内容没变" : "";
+    return changed;
   }
   /** 把一个准备好的目录换上来，原来的留底。返回旧的在哪。 */
   adopt(from: string, name: string, origin: { from: string; commit?: string; at: number }): string | undefined {

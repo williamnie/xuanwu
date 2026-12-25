@@ -129,9 +129,9 @@ export class Gate {
   private ofJob(job: string): Pending[] { return this.d.store.all<Pending>("select * from grants where kind='once' and state in ('card','counting','waiting','agreed','started','unclear') and json_extract(cause,'$.job')=? order by id", job); }
 
   /** agent 想动手就到这里，马上给回音。runAt、condition 是主人先定好、到时候再做的。 */
-  request(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}): string { return this.submit(name, args, turn, options).text; }
+  request(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string; /** 不管表上怎么写都要主人点，写明为什么。 */ ask?: string } = {}): string { return this.submit(name, args, turn, options).text; }
 
-  private submit(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string }, made?: (id: number) => void): { text: string; id?: number } {
+  private submit(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string; ask?: string }, made?: (id: number) => void): { text: string; id?: number } {
     const action = this.action(name);
     this.alive(turn);
     args = action.tidy?.(args) ?? args;
@@ -177,7 +177,7 @@ export class Gate {
     // 主人点晚了的那张卡：重新看过，还是同一件、一样轻重，就算批过，只管这一次。
     const agreed = later || !action.staleAfter || (!turn.job && (turn.from === "other" || turn.from === "ai")) ? undefined
       : store.all<Pending>("select * from grants where state='agreed' and action=? and latest_at>? order by id desc", name, clock.now()).find(row => { const was = JSON.parse(row.args) as Record<string, unknown>; return this.causeOf(row).job === turn.job && this.about(action, was) === this.about(action, args) && levelOf(action, was) === level; });
-    const way = unclear ? "card" : standing || agreed ? "go" : this.byTable(action, args, turn);
+    const way = unclear || options.ask ? "card" : standing || agreed ? "go" : this.byTable(action, args, turn);
     // 同一件事只留一张卡：主人直接说了，或者内容变了，旧的作废。
     const about = this.about(action, args);
     for (const old of [...(card ? [card] : []), ...(agreed ? [agreed] : []), ...(planned && !later ? [planned] : []), ...store.all<Pending>("select * from grants where kind in ('once','later') and state='card' and action=? and print!=?", name, print)
@@ -186,7 +186,7 @@ export class Gate {
     const now = clock.now();
     const cause: Cause = { turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}) };
     const before = repeats ? undefined : store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);
-    const note = [unclear ? `A${unclear.id} 做过一次，结果不明，再做可能会重复` : before?.at ? `一模一样的动作 ${stamp(before.at)} 做成过一次` : "", standing ? `按长期授权 G${standing.id}` : "", stale ? `${turn.name} ${stamp(saidAt)} 说的，隔太久了，不按长期授权 G${granted!.id} 直接做` : ""].filter(Boolean).join("；");
+    const note = [unclear ? `A${unclear.id} 做过一次，结果不明，再做可能会重复` : before?.at ? `一模一样的动作 ${stamp(before.at)} 做成过一次` : "", standing ? `按长期授权 G${standing.id}` : "", stale ? `${turn.name} ${stamp(saidAt)} 说的，隔太久了，不按长期授权 G${granted!.id} 直接做` : "", options.ask ?? ""].filter(Boolean).join("；");
     // 凭一句话去动手的才核对：主人刚说的，或者有授权的人说的。
     const byWords = way !== "card" && !!this.d.reallyAsked && (turn.from === "owner" || (!!standing && (turn.from === "other" || turn.from === "ai")));
     const ready = later ? "waiting" : "counting";
@@ -211,6 +211,11 @@ export class Gate {
     turn.did.push(line);
     this.d.journal.add("did", { turn: turn.id, action: id, text: line });
     return row.state === "card" ? `${line}。卡已经在他眼前了，不用再另外问他。` : `${line}。结果会另外来信。`;
+  }
+
+  /** 同一件事已经用别的办法办了，等着点的旧卡收走。 */
+  replaced(name: string, about: string): void {
+    for (const row of this.d.store.all<Pending>("select * from grants where kind='once' and state='card' and action=?", name)) if (this.about(this.action(name), JSON.parse(row.args)) === about) this.set(row.id, { state: "void", note: "换成新的了" });
   }
 
   /** 核对和倒计时同时做。只能拦，不能放；没答上来也当作对不上。 */

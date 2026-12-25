@@ -224,9 +224,12 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       files: Type.Optional(Type.Array(Type.Object({ path: S("技能目录里的相对路径，例如 scripts/取数.sh"), text: S("整个文件的内容") }), { description: "一起存的脚本、例子、参考" })),
     }), (args, turn) => {
       if (turn.from !== "owner") throw new Refused("只有主人能教你技能");
-      const changed = core.skills.save(args.name, args.when, args.steps, args.files);
+      const { name, when, steps, files } = args, coming = core.skills.changes(name, when, steps, files);
+      if (coming && coming !== "内容没变" && turn.outside?.length) return gate.request("change_skill", { name, when, steps, files, changed: coming }, turn, { ask: `这一回合它看过外面的东西：${turn.outside.slice(0, 3).join("、")}${turn.outside.length > 3 ? " 等" : ""}。看看加的是不是你要的` });
+      const changed = core.skills.save(name, when, steps, files);
+      gate.replaced("change_skill", name);
       return did(turn, changed ? `改了技能：${args.name}。${changed}` : `学会了技能：${args.name}`);
-    }),
+    }, false),
     tool("use_skill", "用一个技能前先看它：给你说明全文、放在哪、有哪些文件。再带上 file，就看里面的那个文件。", Type.Object({ name: S("技能名字"), file: O("看里面哪个文件，例如 reference/api.md") }), args => args.file ? core.skills.read(args.name, args.file) : core.skills.show(args.name)),
 
     tool("look_history", "翻以前的对话、来信、待办和记忆。", Type.Object({ query: S("要找的词，几个词用空格隔开，对上越多越靠前"), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 40 })) }), args => {
@@ -244,8 +247,10 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }),
   ];
 
+  const saw = (action: Action, args: Record<string, unknown>, turn: Turn) => { if (!action.own?.(args)) (turn.outside ??= []).push((action.about?.(args) || action.preview(args)).split("\n")[0].slice(0, 80)); };
   // 包里的动作：看的直接做，其余都交给关口。
   const look = async (action: Action, args: Record<string, unknown>, turn: Turn, signal?: AbortSignal) => {
+    saw(action, args, turn);
     // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
     if (action.trace) { turn.did.push(action.trace(args)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
     return await core.jobs.carryOn(await action.run(args, "", signal, journal.log({ turn: turn.id, job: turn.job })), { todo: turn.todo, byOwner: byOwner(turn), turn: turn.id, job: turn.job, signal });
@@ -264,6 +269,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         if (wrong) throw new Refused(wrong);
         return look(action, given, turn, signal);
       }
+      if (action.waits) saw(action, rest, turn);
       return gate.act(action.name, rest, turn, { todo: todo ? idOf(todo, "T") : undefined, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal, patient: !!helper, waiting: helper?.waiting });
     }, false);
     return action.deferred ? { ...made, exposure: "deferred" } : made;
