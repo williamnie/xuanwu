@@ -243,12 +243,12 @@ test("干到一半停下来等人点：马上来信说一声，活还在跑，�
 test("只管得住“能改”的 AI，不派它去只查不改；点名带着 @、写名字都认", async () => {
   const at = owner();
   const free: Coder = { ...scripted("codex", "say 看完了"), id: "agy", name: "Antigravity", looks: false };
-  now = await bench({ packages: [codePackage({ dir: join(at.home, ".xuanwu/core/code"), home: at.home, coders: () => [free] })] });
+  now = await bench({ packages: [codePackage({ dir: join(at.home, ".xuanwu/core/code"), home: at.home, rules: () => ({}), coders: () => [free] })] });
   const { core } = now;
   const turn = await now.turn("owner", "@agy 看看");
-  expect(() => core.jobs.start("code_look", "看看", { byOwner: true, turn }, { project: "~/项目甲", agent: "agy" })).toThrow("job_code");
+  expect(() => core.jobs.start("code_look", "看看", { byOwner: true, turn: turn.id }, { project: "~/项目甲", agent: "agy" })).toThrow("job_code");
   for (const agent of ["@agy", "Antigravity"]) {
-    const id = core.jobs.start("code", "改", { byOwner: true, turn }, { project: "~/项目甲", agent });
+    const id = core.jobs.start("code", "改", { byOwner: true, turn: turn.id }, { project: "~/项目甲", agent });
     for (let i = 0; i < 200 && core.jobs.row(id).state === "running"; i++) await Bun.sleep(20);
     expect(core.jobs.row(id).result).toContain("看完了");
   }
