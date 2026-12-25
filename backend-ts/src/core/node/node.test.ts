@@ -182,7 +182,7 @@ test("电脑的凭据只能干活，不能替主人说话；手机的凭据也�
   expect((await as(token, "/api/app/feed")).status).toBe(404);
   const phone = devices.add("手机", "phone").token;
   expect((await as(phone, "/api/nodes/agent/hello", { protocol: 1 })).status).toBe(404);
-  expect((await as("xw_假的", "/api/nodes/agent/hello", { protocol: 1 })).status).toBe(401);
+  expect((await as("xw_fake", "/api/nodes/agent/hello", { protocol: 1 })).status).toBe(401);
   expect(b!.core.store.get("select 1 from inbox where who='owner'")).toBeUndefined();
   devices.remove(devices.all().find(one => one.name === "linux")!.id);
   door!.refresh();
