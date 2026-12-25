@@ -407,6 +407,12 @@ test("长期授权不管隔了太久的旧话：停机、排队耽误了半小�
   const row = b.core.store.get("select * from grants where kind='once' order by id desc")!;
   expect(row.state).toBe("card");
   expect(row.note).toContain(stamp(b.clock.now() - 3 * 60 * MINUTE));
+  // 眼前情况跟关口说的要一致，再交一次也要说清为什么是卡，不然它会以为没生效，反复交。
+  const turn = b.core.loop.current!;
+  expect(viewText(b.core, turn)).not.toContain("没有卡可拦");
+  const again = b.core.gate.request("deploy_production", prod, turn);
+  expect(again).toContain("隔太久了");
+  expect(again).toContain("不用再");
   b.core.gate.request("deploy_production", { ...prod, version: "1.2.4" }, await b.turn("other", "把 1.2.4 上生产", { saidAt: b.clock.now() - 5 * MINUTE }));
   await b.settle();
   expect(b.world.effects().map(effect => effect.args.version)).toEqual(["1.2.4"]);
