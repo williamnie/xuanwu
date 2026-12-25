@@ -488,6 +488,10 @@ SSE `run.state.entry_ids` 是可选的当前条目清单，用于移除已被摘
 - `intent: countdown` 是数完就动手的动作，只能取消。它固定在输入框上方（`CountdownStrip`），不进对话流，也不算待定。
   App 在前台并且真画出来了才报 `shown`，对方收到才开始数；剩几秒按对方的 `server_time` 算。
 - `intent: confirm` 是要点了才做的动作，点不做不用写原因。
+- 输入框里打 `@` 弹出能派活的代码 AI（`MentionMenu`，状态在 `state/mention.dart`），点一个写成 `@codex `，不会自己发出去。
+  名单来自 `GET /api/app/agents`（`app.agent_list.v1`，夹具 `agent_list.json`），每次重新打 @ 都问一遍；问不到就不弹，所以连线上玄武时没有。
+  改草稿时不弹。什么时候弹、选中变成什么，和网页、桌宠共用题面 `contract/fixtures/mention_cases.json`。
+  设计稿里没有这一屏，样式沿用输入框和卡片的令牌，`@编号` 用水蓝。截图基线 `41-mention-{day,night}.png`。
 - 想和正式 App 并排装：`ORG_GRADLE_PROJECT_xuanwuNext=1 flutter build apk --profile --target-platform android-arm64`。
   包名加 `.next`，名字是「玄武（新）」。Firebase 配置读 `~/.xuanwu/android/google-services-next.json`，没有这份也能编，只是收不到提醒。
 - 锁屏提醒只有「有 N 件等你」或「玄武有话跟你说」，不带正文。后者的 `card_id` 是 `chat`，点开落到对话。

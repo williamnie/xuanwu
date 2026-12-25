@@ -44,6 +44,8 @@ XUANWU_PET_DIR=~/.xuanwu-pet XUANWU_PAIR='xuanwu://pair?hub=…&token=…' xuanw
 - 没另指目录、而这里已经配着线上玄武时，会拒绝配对，不会把原来的盖掉。
 - 在网页里撤掉以后，它只会提示重新配，不会自己拿管理令牌去连别的中心。
 - 倒计时弹窗摆到眼前才开始数，只有「取消」。窗口藏着时不算看见。
+- 输入框里打 `@` 弹出能派活的代码 AI，上下选、回车或点一下写进去，Esc 只关名单。只在跟玄武说话时弹；直接回会话、写拒绝原因、改草稿时不弹。
+  规则在 `web/mention.js`，跟网页、手机共用一份题面：`bun test desktop/pet`。线上玄武没有这份名单，不弹。
 - Mac 上先用 `build-mac.sh` 打包，再带着上面两个变量运行 `build/玄武.app/Contents/MacOS/xuanwu-pet`。`--run` 会先关掉正在跑的桌宠，两只都要时别用。Mac 上还没试过。
 
 ## 系统通知

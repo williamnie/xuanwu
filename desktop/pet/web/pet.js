@@ -589,6 +589,7 @@ function render() {
   if ($("bubble").classList.contains("hidden") && $("urgent").classList.contains("hidden") && !showDock) {
     bubbleHover = false;
   }
+  if (!$("mentions").classList.contains("hidden")) paintMentions();
   renderQuietPop();
   updatePose();
   renderSkinPop();
@@ -1696,6 +1697,94 @@ for (const id of ["bubble", "urgent", "dock"]) {
 $("i-text").addEventListener("input", () => {
   noteAttention();
   $("i-send").disabled = state.busy || (!$("i-text").value.trim() && !state.attachments.length);
+  lookMention();
+});
+
+// ---------- 打 @ 点名派给谁 ----------
+const mention = { agents: [], shown: [], chosen: 0, asked: false };
+
+/** 输入框里这句话是跟哪张卡有关的；带附件时一律是跟玄武说。 */
+const inputCard = () => (state.attachments.length || $("bubble").dataset.mode !== "card" ? null : visiblePendingCard());
+const wantsChanges = (card) => (card.intent === "reply" || isSkill(card)) && (card.secondary || []).some((a) => a.decision === "request_changes");
+/** 只有跟玄武说话才点名。写拒绝原因、直接回会话、改草稿时，@ 就是普通的字。 */
+function talkingToXuanwu() {
+  const card = inputCard();
+  return !card || (state.rejectingFor !== card.id && !directReplyTarget(card) && !wantsChanges(card));
+}
+const mentionNow = () => (document.activeElement !== $("i-text") || $("dock").classList.contains("hidden") || !talkingToXuanwu() ? null : mentionAt($("i-text").value, $("i-text").selectionStart));
+
+function closeMentions() {
+  $("mentions").classList.add("hidden");
+  $("i-text").setAttribute("aria-expanded", "false");
+  $("i-text").removeAttribute("aria-activedescendant");
+  queueRegions();
+}
+function paintMentions() {
+  const at = mentionNow();
+  mention.shown = at ? pickAgents(mention.agents, at.word) : [];
+  const box = $("mentions");
+  if (!mention.shown.length) { if (!box.classList.contains("hidden")) closeMentions(); return; }
+  mention.chosen = Math.min(mention.chosen, mention.shown.length - 1);
+  box.replaceChildren(...mention.shown.map((agent, i) => {
+    const row = document.createElement("div");
+    row.className = "m-row";
+    row.id = `mention-${i}`;
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", String(i === mention.chosen));
+    row.setAttribute("aria-disabled", String(!!agent.problem));
+    const name = document.createElement("strong");
+    name.textContent = agent.name;
+    const id = document.createElement("code");
+    id.textContent = `@${agent.id}`;
+    row.append(name, id);
+    if (agent.problem) {
+      const why = document.createElement("small");
+      why.textContent = `现在用不了：${agent.problem}`;
+      row.append(why);
+    }
+    // 按下就选，输入框不丢焦点。
+    row.onpointerdown = (e) => { e.preventDefault(); chooseMention(agent); };
+    row.onmousedown = (e) => e.preventDefault();
+    return row;
+  }));
+  box.classList.remove("hidden");
+  const under = document.body.classList.contains("below") && window.innerHeight - $("input-pill").getBoundingClientRect().bottom >= box.offsetHeight + 12;
+  box.classList.toggle("under", under);
+  $("i-text").setAttribute("aria-expanded", "true");
+  $("i-text").setAttribute("aria-activedescendant", `mention-${mention.chosen}`);
+  box.children[mention.chosen].scrollIntoView({ block: "nearest" });
+  queueRegions();
+}
+function chooseMention(agent) {
+  const input = $("i-text");
+  const next = mentionNow()?.put(agent.id);
+  if (next) { input.value = next.text; input.setSelectionRange(next.caret, next.caret); }
+  mention.asked = false;
+  noteAttention();
+  closeMentions();
+}
+function lookMention() {
+  const open = !!mentionNow();
+  // 每次重新打 @ 都问一遍，刚装上、刚修好的也看得到。问不到就不弹。
+  if (open && !mention.asked) {
+    go.call("Agents").then((raw) => { mention.agents = JSON.parse(raw).agents || []; }, () => { mention.agents = []; }).then(paintMentions);
+  }
+  mention.asked = open;
+  mention.chosen = 0;
+  paintMentions();
+}
+$("i-text").addEventListener("blur", closeMentions);
+$("i-text").addEventListener("click", () => { if (!$("mentions").classList.contains("hidden")) paintMentions(); });
+/** 名单开着时，上下、回车、Tab、Esc 归它管。 */
+$("i-text").addEventListener("keydown", (e) => {
+  if ($("mentions").classList.contains("hidden") || e.isComposing || e.keyCode === 229) return;
+  const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (move) { mention.chosen = (mention.chosen + move + mention.shown.length) % mention.shown.length; paintMentions(); }
+  else if (e.key === "Enter" || e.key === "Tab") chooseMention(mention.shown[mention.chosen]);
+  else if (e.key === "Escape") closeMentions();
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
 });
 
 const imageFile = /\.(png|jpe?g|gif|webp)$/i;
@@ -1772,8 +1861,7 @@ $("input-pill").onsubmit = async (e) => {
   const text = input.value.trim();
   const attached = state.attachments.length > 0;
   if ((!text && !attached) || state.busy) return;
-  const inCardMode = $("bubble").dataset.mode === "card";
-  const card = attached || !inCardMode ? null : visiblePendingCard();
+  const card = inputCard();
 
   if (card && state.rejectingFor === card.id) {
     await decideCard(card, "reject", { instruction: text, okTitle: "已拒绝", clearInputText: text });
@@ -1796,7 +1884,7 @@ $("input-pill").onsubmit = async (e) => {
     await decideCard(card, "approve", { choiceId, okTitle: "好，交给我了", clearInputText: text });
     return;
   }
-  if (card && (card.intent === "reply" || isSkill(card)) && (card.secondary || []).some((a) => a.decision === "request_changes")) {
+  if (card && wantsChanges(card)) {
     await decideCard(card, "request_changes", { instruction: text, okTitle: "我照这个改一下", clearInputText: text });
     return;
   }
@@ -2004,7 +2092,7 @@ go.on("layout", applyLayout);
 go.call("CurrentLayout").then(applyLayout, () => {});
 
 // ---------- 点击穿透：只有悬浮元素接鼠标 ----------
-const REGION_IDS = ["pet", "error-bar", "urgent", "bubble", "input-pill", "attachments", "tools-bar", "skin-pop", "quiet-pop"];
+const REGION_IDS = ["pet", "error-bar", "urgent", "bubble", "input-pill", "attachments", "mentions", "tools-bar", "skin-pop", "quiet-pop"];
 let regionFrame = 0;
 let regionSettleTimer = 0;
 function syncRegionsNow() {
@@ -2138,6 +2226,7 @@ function demoBackend() {
     on: (name, fn) => { listeners[name] = fn; },
     call: async (method, ...args) => {
       if (method === "Feed") return JSON.stringify(feed);
+      if (method === "Agents") return JSON.stringify({ agents: [{ id: "codex", name: "Codex", problem: null }, { id: "claude", name: "Claude", problem: null }, { id: "agy", name: "Antigravity", problem: "要先在终端里开一次 agy 验证账号" }, { id: "hermes", name: "Hermes", problem: null }] });
       if (method === "Meta") return JSON.stringify({ assistant_name: "玄武" });
       if (method === "Connection") return { state: "online", message: "" };
       if (method === "IsQuiet") return false;

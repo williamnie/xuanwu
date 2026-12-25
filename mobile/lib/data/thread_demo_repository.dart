@@ -11,7 +11,7 @@ import '../l10n/l10n.dart';
 enum ThreadDemoFault { sendFailed, deliveryUnknown, reviseFailed, unauthorized }
 
 /// 设计稿 25 的隔离演示。快照和增量事件取自同一份内存数据。
-class ThreadDemoRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository, AttachmentRepository {
+class ThreadDemoRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository, AttachmentRepository, AgentListRepository {
   ThreadDemoRepository({DateTime Function()? clock, this.decisionDelay = const Duration(milliseconds: 300)})
     : _clock = clock ?? DateTime.now;
 
@@ -142,6 +142,16 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
 
   @override
   Future<void> say(String text, {AppCard? card}) => sayWithAttachments(text, const [], card: card);
+
+  @override
+  Future<AppAgentList> agents() async {
+    _requireConnection();
+    return AppAgentList([
+      const AppAgent(id: 'codex', name: 'Codex'),
+      const AppAgent(id: 'claude', name: 'Claude'),
+      AppAgent(id: 'agy', name: 'Antigravity', problem: tr('m.mention.demo_problem')),
+    ]);
+  }
 
   @override
   Future<AppAttachment> upload(String filePath, String filename) async {

@@ -9,6 +9,7 @@ import { RunTurnDetailSchema, TurnSummaryReferenceSchema } from "./runSummaryCon
 import { SoulChangeSchema } from "./soulChangeContract.ts";
 import { FormatRegistry, Type, type Static, type TSchema } from "@sinclair/typebox";
 import { AppAssistantNameUpdateSchema, AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSessionNotifyUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts";
+import { AppAgentListSchema } from "./appAgentsContract.ts";
 import { AppTodoListSchema, AppTodoSchema } from "./appTodosContract.ts";
 import { AppAgentSessionListSchema, AppAgentSessionSchema, AppSessionMessageSchema, AppSessionSaySchema } from "./appSessionContract.ts";
 import { AppPresenceSchema, AppPushHealthSchema, AppPushTestSchema, AppPushTokenSchema } from "./appPushContract.ts";
@@ -279,6 +280,7 @@ export type AppMeta = Static<typeof AppMetaSchema>;
 export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.settings.v1": AppSettingsSchema, "app.assistant_name_update.v1": AppAssistantNameUpdateSchema, "app.proactive_update.v1": AppProactiveUpdateSchema, "app.host_shell_revoke.v1": AppHostShellRevokeSchema,
   "app.session_notify_update.v1": AppSessionNotifyUpdateSchema, "app.todo.v1": AppTodoSchema, "app.todo_list.v1": AppTodoListSchema,
+  "app.agent_list.v1": AppAgentListSchema,
   "app.brief.v1": AppBriefSchema,
   "app.push_test.v1": AppPushTestSchema,
   "app.push_health.v1": AppPushHealthSchema,

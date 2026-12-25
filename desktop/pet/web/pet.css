@@ -269,7 +269,7 @@ button:disabled { opacity: .45; cursor: default; }
 .hist-a p:last-child { margin-bottom: 0; }
 
 /* ---------- 悬浮输入胶囊 & 轻量工具栏 ---------- */
-.dock { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.dock { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 body.right .dock { align-items: flex-start; }
 
 .tools-bar {
@@ -316,6 +316,23 @@ body.right .dock { align-items: flex-start; }
 .i-send:hover:not(:disabled) { background: var(--primary-hover); transform: scale(1.04); }
 .i-send:disabled { background: var(--send-idle); color: var(--send-idle-fg); opacity: 1; }
 .i-send svg { width: 14px; height: 14px; }
+
+/* ---------- 打 @ 的名单：默认浮在输入条上面，桌宠在上方且下面有地方时放到下面 ---------- */
+.mentions {
+  position: absolute; bottom: 50px; width: 344px; max-height: 178px; overflow-y: auto; z-index: 5;
+  border-radius: 20px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+}
+.mentions.under { bottom: auto; top: calc(100% + 6px); }
+.m-row {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; flex: none;
+  padding: 5px 10px; border-radius: 13px; cursor: pointer;
+}
+.m-row:hover { background: var(--chip-bg); }
+.m-row[aria-selected="true"] { background: var(--primary-soft); }
+.m-row strong { font-size: 12.5px; font-weight: 600; }
+.m-row code { font: 11.5px/1.5 ui-monospace, 'SF Mono', Menlo, monospace; color: var(--muted); }
+.m-row small { width: 100%; font-size: 11px; color: var(--muted); }
+.m-row[aria-disabled="true"] strong { color: var(--muted); }
 
 /* ---------- 换宠浮层 ---------- */
 .pop {

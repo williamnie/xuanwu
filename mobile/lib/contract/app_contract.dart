@@ -926,6 +926,26 @@ class AppTodo {
   };
 }
 
+/// 输入框打 @ 能点名的一个代码 AI。
+class AppAgent {
+  const AppAgent({required this.id, required this.name, this.problem});
+  final String id, name;
+
+  /// 现在用不了的原因，空就是能用。
+  final String? problem;
+  factory AppAgent.fromJson(Json json) =>
+      AppAgent(id: json['id']! as String, name: json['name']! as String, problem: json['problem'] as String?);
+  Json toJson() => {'id': id, 'name': name, 'problem': problem};
+}
+
+class AppAgentList {
+  const AppAgentList(this.agents);
+  final List<AppAgent> agents;
+  factory AppAgentList.fromJson(Json json) =>
+      AppAgentList([for (final item in json['agents']! as List) AppAgent.fromJson(item as Json)]);
+  Json toJson() => {'agents': [for (final item in agents) item.toJson()]};
+}
+
 class AppTodoList {
   const AppTodoList(this.open, this.closed, this.closedDays);
   final List<AppTodo> open, closed;

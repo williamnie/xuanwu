@@ -43,6 +43,11 @@ abstract interface class CountdownRepository {
   Future<Duration> reportShown(AppCard card);
 }
 
+/// 输入框里能 @ 谁。老玄武没有这一项。
+abstract interface class AgentListRepository {
+  Future<AppAgentList> agents();
+}
+
 extension FeedDeliveryHiding on FeedRepository {
   Future<void> hideDelivery(AppCard card) {
     if (this case final DeliveryHidingRepository repository) return repository.hideDelivery(card);
@@ -82,7 +87,8 @@ abstract interface class FeedConnectivity {
 ///   GET  /api/app/events                  → SSE，每条 data 是 app.stream_event.v1
 ///   POST /api/app/cards/:id/decision      ← app.card_decision.v1
 ///   POST /api/app/messages                ← app.say.v1
-class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository, AttachmentRepository, LiveReplyRepository, CountdownRepository {
+///   GET  /api/app/agents                  → app.agent_list.v1（只有新玄武有）
+class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository, AttachmentRepository, LiveReplyRepository, CountdownRepository, AgentListRepository {
   HubFeedRepository(this.client, {
     this.reconnectDelay = const Duration(seconds: 2),
     this.heartbeatTimeout = const Duration(seconds: 20),
@@ -185,6 +191,10 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
 
   @override
   Future<void> say(String text, {AppCard? card}) => sayWithAttachments(text, const [], card: card);
+
+  @override
+  Future<AppAgentList> agents() async =>
+      AppAgentList.fromJson(await client.getJson('/api/app/agents', timeout: const Duration(seconds: 8)));
 
   @override
   Future<AppAttachment> upload(String filePath, String filename) async =>

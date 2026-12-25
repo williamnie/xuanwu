@@ -19,6 +19,7 @@ import 'attachment_views.dart';
 import 'matter_drawer_sheet.dart';
 import 'thread_controls.dart';
 import 'countdown_strip.dart';
+import 'mention_menu.dart';
 import 'thread_flow.dart';
 import 'voice_hold_button.dart';
 
@@ -598,27 +599,32 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 children: [
                   _header(model),
                   Expanded(
-                    child: ThreadFlow(
-                      model: model,
-                      pane: ThreadPane.stream,
-                      expanded: _expanded,
-                      focusId: _focusCard,
-                      onToggle: (id) => setState(() {
-                        if (!_expanded.remove(id)) _expanded.add(id);
-                      }),
-                      onEditCard: (c) => _focusComposer(() {
-                        model.select(c.id);
-                        model.setEditing(true);
-                      }),
-                      onAskCard: (c) => _focusComposer(() {
-                        model.select(c.id);
-                        model.refer(true);
-                      }),
-                      onSpeak: (msgId, text) => ref.read(voiceControllerProvider.notifier).toggleSpeak(msgId, text),
-                      speakingMessageId: voice.playingMessageId,
-                      onJumpToCard: (id) => _focusFlowCard(id),
-                      onCorrectFactNotice: _correctFactNotice,
-                      scrollToBottomSeq: _scrollToBottomSeq,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: ThreadFlow(
+                          model: model,
+                          pane: ThreadPane.stream,
+                          expanded: _expanded,
+                          focusId: _focusCard,
+                          onToggle: (id) => setState(() {
+                            if (!_expanded.remove(id)) _expanded.add(id);
+                          }),
+                          onEditCard: (c) => _focusComposer(() {
+                            model.select(c.id);
+                            model.setEditing(true);
+                          }),
+                          onAskCard: (c) => _focusComposer(() {
+                            model.select(c.id);
+                            model.refer(true);
+                          }),
+                          onSpeak: (msgId, text) => ref.read(voiceControllerProvider.notifier).toggleSpeak(msgId, text),
+                          speakingMessageId: voice.playingMessageId,
+                          onJumpToCard: (id) => _focusFlowCard(id),
+                          onCorrectFactNotice: _correctFactNotice,
+                          scrollToBottomSeq: _scrollToBottomSeq,
+                        )),
+                        Positioned.fill(child: MentionMenu(input: _composerText, focus: _focus, enabled: !model.locked && !model.editing)),
+                      ],
                     ),
                   ),
                   if (model.undoCount > 0)

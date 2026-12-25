@@ -35,11 +35,13 @@
         <button id="t-web" type="button" class="t-btn">网页</button>
       </div>
       <div id="attachments" class="glass hidden" aria-live="polite"></div>
+      <!-- 打 @ 时的名单，浮在输入条边上 -->
+      <div id="mentions" class="glass mentions hidden" role="listbox" aria-label="派给谁"></div>
       <form id="input-pill" class="glass input-pill">
         <button id="i-menu" type="button" class="i-circle" title="状态与设置" aria-label="状态与设置">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.2" fill="currentColor" stroke="none"/></svg>
         </button>
-        <input id="i-text" autocomplete="off" placeholder="跟玄武说点什么…">
+        <input id="i-text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mentions" placeholder="跟玄武说点什么…">
         <button id="i-send" type="submit" class="i-send" aria-label="发送" disabled>
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15V5m0 0l-4 4m4-4l4 4"/></svg>
         </button>
@@ -63,6 +65,7 @@
       </div>
     </div>
   </div>
+  <script src="mention.js"></script>
   <script src="pet.js"></script>
 </body>
 </html>

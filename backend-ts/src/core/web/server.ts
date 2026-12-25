@@ -11,6 +11,7 @@ import type { Brain } from "../model.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { type FileRules, filesPackage } from "../packages/files.ts";
 import { codePackage } from "../packages/code.ts";
+import type { Coder } from "../packages/code.ts";
 import { type CoderSettings, openCoders } from "../packages/coders.ts";
 import { sessionsPackage } from "../packages/sessions.ts";
 import { researchPackage } from "../packages/research.ts";
@@ -43,7 +44,7 @@ function searchSettings(dir: string): SearchSettings {
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: { dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number }): Promise<Lab> {
+export async function startLab(options: { dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
@@ -109,7 +110,9 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
     },
     stop(ref: string): Promise<string> { halt(); return core.pressStop(ref); },
   };
-  const door: Door = new Door({ core, devices, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, used: useNow, seen: sawIn, press, changed: () => push() });
+  /** 输入框里能 @ 谁。网页、手机、桌宠问的是同一份。 */
+  const agents = () => (options.agents ?? (() => coders?.list() ?? []))().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null }));
+  const door: Door = new Door({ core, devices, agents, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, used: useNow, seen: sawIn, press, changed: () => push() });
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     here: () => clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
@@ -261,7 +264,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       if (![`127.0.0.1:${server.port}`, `localhost:${server.port}`].includes(host) || (origin && origin !== `http://${host}`)) return new Response("不收", { status: 403 });
       if (request.method === "GET" && url.pathname === "/api/state") return Response.json(state());
       // 输入框里 @ 得到的：这台电脑上装了的代码 AI。
-      if (request.method === "GET" && url.pathname === "/api/agents") return Response.json((coders?.list() ?? []).map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })));
+      if (request.method === "GET" && url.pathname === "/api/agents") return Response.json(agents());
       // 全部记录，一行一条，带上是谁的哪封信引起的。
       if (request.method === "GET" && url.pathname === "/api/trace") {
         const rows = core.store.all("select j.*, (select text from journal t where t.kind='turn' and t.turn=j.turn) cause from journal j order by j.id");

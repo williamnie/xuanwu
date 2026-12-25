@@ -87,6 +87,12 @@ func (Pet) Meta(ctx context.Context) (string, error) {
 	return string(data), err
 }
 
+// Agents 输入框里能 @ 谁（原样 JSON）。老中心没有这一项，会回 404，页面就不弹名单。
+func (Pet) Agents(ctx context.Context) (string, error) {
+	data, err := app.hub.call(ctx, http.MethodGet, "/api/app/agents", nil)
+	return string(data), err
+}
+
 // Decide 对卡片做决定：approve（可带 choiceID）/ reject（可带 reason）/ snooze / request_changes（带 instruction）。
 func (Pet) Decide(ctx context.Context, cardID, decision, updatedAt, reason, instruction, choiceID string) error {
 	body := map[string]string{"decision": decision, "expected_updated_at": updatedAt}
