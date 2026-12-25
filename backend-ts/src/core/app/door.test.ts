@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { type AppCard, type AppFeedPage, type AppStreamEvent, checkAppContract } from "../../app/appContract.ts";
+import type { PushResult } from "../../app/fcm.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import { type Lab, startLab } from "../web/server.ts";
 import type { State } from "../web/state.ts";
@@ -58,7 +59,7 @@ class Device {
   leave() { this.stop.abort(); }
 }
 
-async function open(steps: FauxResponseStep[] = []) {
+async function open(steps: FauxResponseStep[] = [], push?: Parameters<typeof startLab>[0]["push"]) {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-door-"));
   dirs.push(dir);
   /** 每次请求模型时它看到的全部文字。 */
@@ -67,7 +68,7 @@ async function open(steps: FauxResponseStep[] = []) {
     prompts.push(asked[0].messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.map(part => part.type === "text" ? part.text : "")).join("\n"));
     return typeof step === "function" ? step(...asked) : step;
   }));
-  const mine = lab = await startLab({ dir, port: 0, doorPort: 0, brain: faux.brain, home: dir });
+  const mine = lab = await startLab({ dir, port: 0, doorPort: 0, brain: faux.brain, home: dir, push });
   const post = async (path: string, body: unknown) => {
     const response = await fetch(`${mine.url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { status: response.status, body: await response.json() as Record<string, any> };
@@ -271,4 +272,113 @@ test("在手机上指着一张卡说话，它知道说的是哪张", async () =>
   await phone.ask("messages", { text: "这是谁要的？", card_ref: { id: card.id, updated_at: card.updated_at } });
   await until(() => phone.talk(), talk => talk.at(-1)![1] === "张三提的。");
   expect(prompts.at(-1)).toMatch(/主人指着 A1.*项目甲 1\.2\.3/);
+});
+
+// ---- 锁屏提醒 ----
+
+/** 假的推送服务，只记下要发什么。 */
+function mailbox(result: PushResult = "OK") {
+  const sent: Array<{ token: string; id: string; line: string }> = [];
+  const box = { sent, result, health: { status: "ready" as const, last_failure_at: null, next_attempt_at: null },
+    async send(token: string, id: string, _count: number, _group: string, line?: string) { sent.push({ token, id, line: line ?? "" }); return box.result; } };
+  return box;
+}
+const quick = (sender: ReturnType<typeof mailbox>, gap = 50) => ({ sender, settle: 50, gap });
+const calm = () => Bun.sleep(500);
+
+test("锁屏提醒：App 不在眼前才提，只说有事，不带正文；没登记的、撤掉的不提", async () => {
+  const box = mailbox();
+  const { pair, post, state } = await open([say("体检报告出来了，血脂偏高。"), say("第二句秘密。"), say("第三句。")], quick(box));
+  const phone = await pair("手机");
+  await phone.connect();
+  expect((await phone.ask("push-token", { token: "tok-1" })).status).toBe(200);
+  expect(checkAppContract("app.push_health.v1", await (await phone.ask("push-health")).json())).toEqual([]);
+  expect(JSON.stringify(await state())).not.toContain("tok-1");
+  await phone.ask("messages", { text: "报告出来没有" });
+  await until(() => phone.talk(), talk => talk.length === 2);
+  await calm();
+  expect(box.sent).toEqual([]); // 开在眼前，自己看得见
+
+  await phone.ask("messages", { text: "再说一句" });
+  phone.leave();
+  await until(() => box.sent.length, n => n === 1);
+  await calm();
+  expect(box.sent).toEqual([{ token: "tok-1", id: "chat", line: "玄武有话跟你说" }]); // 只提一次
+
+  await post("unpair", { id: (await state()).devices[0].id });
+  await post("say", { text: "还在吗" });
+  await until(state, now => now.talk.length === 6);
+  await calm();
+  expect(box.sent.length).toBe(1);
+});
+
+test("锁屏提醒：主人在电脑前不打扰手机；卡片没处理，人走开了再提", async () => {
+  const box = mailbox();
+  const { pair, lab } = await open([uses(call("deploy_production", prod)), say("要你点一下。")], quick(box));
+  const phone = await pair("手机"), pet = await (await pair("Mac 桌宠", "pet")).connect();
+  await phone.ask("push-token", { token: "tok-1" });
+  lab.world!.message("张三", "工作单聊", "把项目甲上生产");
+  await until(() => phone.cards(), cards => cards.some(card => card.intent === "confirm"));
+  await calm();
+  expect(box.sent).toEqual([]);
+  pet.leave();
+  await until(() => box.sent.length, n => n === 1);
+  const card = (await phone.cards()).find(one => one.intent === "confirm")!;
+  expect(box.sent).toEqual([{ token: "tok-1", id: card.id, line: "有 1 件等你" }]);
+  await calm();
+  expect(box.sent.length).toBe(1);
+});
+
+test("锁屏提醒：一阵子里的几件合成一条；手机说自己到后台了就算不在眼前", async () => {
+  const box = mailbox();
+  const { pair, lab } = await open([say("一。"), say("二。"), say("三。")], quick(box, 1500));
+  const phone = await (await pair("手机")).connect();
+  await phone.ask("push-token", { token: "tok-1" });
+  await phone.ask("presence", { online: false });
+  for (const text of ["第一件", "第二件", "第三件"]) {
+    await phone.ask("messages", { text });
+    await phone.ask("presence", { online: false });
+    await until(() => box.sent.length, n => n >= 1);
+  }
+  await until(() => lab.core.store.get<{ n: number }>("select count(*) n from conversation where how='reply'")!.n, n => n === 3);
+  await until(() => box.sent.length, n => n === 2);
+  await Bun.sleep(1800);
+  expect(box.sent.length).toBe(2);
+});
+
+test("锁屏提醒：没发成会再试，手机上卸载了就不再发；重启不重发", async () => {
+  const box = mailbox("UNAVAILABLE");
+  const { pair, dir, lab: first, brain } = await open([say("在。"), say("又一句。")], quick(box));
+  const phone = await pair("手机");
+  await phone.ask("push-token", { token: "tok-1" });
+  await phone.ask("messages", { text: "在吗" });
+  await until(() => box.sent.length, n => n >= 2);
+  box.result = "OK";
+  const before = box.sent.length;
+  await until(() => box.sent.length, n => n > before);
+  await calm();
+  const done = box.sent.length;
+
+  first.stop();
+  lab = await startLab({ dir, port: 0, doorPort: 0, brain, home: dir, push: quick(box) });
+  await calm();
+  expect(box.sent.length).toBe(done);
+
+  box.result = "UNREGISTERED";
+  lab.core.ownerSays("再来一句", "网页");
+  await until(() => box.sent.length, n => n === done + 1);
+  await calm();
+  expect(box.sent.length).toBe(done + 1);
+  expect(readFileSync(join(dir, "devices.json"), "utf8")).not.toContain("tok-1");
+});
+
+test("锁屏提醒：没开推送时照实说没开，别的不受影响", async () => {
+  const { pair } = await open([say("在。")]);
+  const phone = await pair("手机");
+  expect((await phone.ask("push-token", { token: "tok-1" })).status).toBe(200);
+  expect((await phone.ask("push-token", { token: "带空格 的" })).status).toBe(400);
+  expect((await (await phone.ask("push-health")).json()).status).toBe("not_configured");
+  const tried = await (await phone.ask("push-test", {})).json();
+  expect(checkAppContract("app.push_test.v1", tried)).toEqual([]);
+  expect(tried.result).toBe("NOT_CONFIGURED");
 });
