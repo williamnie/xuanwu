@@ -37,7 +37,7 @@ function fakeDws() {
   writeFileSync(at("bin/dws"), `#!/bin/bash
 D='${dir}'
 case "$1 $2" in
-  "version ") [ -e $D/broken ] && { echo "坏了" >&2; exit 3; }; echo 1.0 ;;
+  "version ") [ -e $D/slow-start ] && { rm $D/slow-start; exit 3; }; [ -e $D/broken ] && { echo "坏了" >&2; exit 3; }; echo 1.0 ;;
   "auth status") [ -e $D/logged-out ] && echo '{"authenticated":false}' || echo '{"authenticated":true}' ;;
   "event +listen-im")
     echo "$4" >> $D/listens
@@ -509,4 +509,15 @@ test("说过没连上，后来连上了也要说一声，不留着过时的话�
   expect(up.body).toContain("连上了");
   await quiet();
   expect(mails().length).toBe(2);
+});
+
+test("刚开机那一下没检查成，自己就好了的，不拿去打扰", async () => {
+  world = fakeDws();
+  world.flag("slow-start");
+  await plug();
+  await until(() => world!.lines("listens").length >= 3);
+  await quiet();
+  expect(mails()).toEqual([]);
+  direct({ id: "d1", text: "在吗" });
+  expect((await letters(1))[0]).toMatchObject({ who: "other", name: "张三" });
 });
