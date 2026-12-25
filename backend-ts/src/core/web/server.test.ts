@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep, getCurrentTools } from "@earendil-works/pi-ai";
@@ -15,10 +15,10 @@ const dirs: string[] = [];
 let lab: Lab | undefined;
 afterEach(() => { lab?.stop(); lab = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdir(), "xuanwu-web-")), real = false) {
+async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdir(), "xuanwu-web-")), real = false, home = dir) {
   if (!dirs.includes(dir)) dirs.push(dir);
   const faux = await fauxBrain(steps);
-  lab = await startLab({ dir, port: 0, brain: faux.brain, researcher: real ? faux.brain : undefined });
+  lab = await startLab({ dir, port: 0, brain: faux.brain, researcher: real ? faux.brain : undefined, home });
   const url = lab.url;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(`${url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -263,4 +263,24 @@ test("记忆和技能：主人在网页上看得到、改得了、删得掉，�
   expect(after.memory.map(row => row.text)).toEqual(["每天 8 点起床"]);
   expect(after.habits).toBe("- 只在上午找我。");
   expect(after.skills).toEqual([]);
+});
+
+test("文件：网页上看得到看过哪些、拦了哪些，能加减不让看的地方，能导出全部记录", async () => {
+  const home = mkdtempSync(join(tmpdir(), "xuanwu-home-"));
+  dirs.push(home);
+  mkdirSync(join(home, ".ssh")); writeFileSync(join(home, ".ssh/key"), "x"); writeFileSync(join(home, "a.txt"), "内容");
+  const lab = await open([uses(call("read_file", { path: "~/a.txt" }), call("read_file", { path: "~/.ssh/key" })), say("看了"), uses(call("read_file", { path: "~/a.txt" })), say("看不了")], undefined, true, home);
+  await lab.post("say", { text: "看看 a.txt" });
+  const before = await lab.until(s => talk(s, "reply").length === 1);
+  expect(before.files!.seen.map(row => [row.status, row.path])).toEqual([["denied", "~/.ssh/key"], ["read", "~/a.txt"]]);
+  expect(before.files!.seen[0].by).toBe("主人");
+  expect((await lab.post("files", { block: ["~/a.txt"], allow: [] })).status).toBe(200);
+  expect((await lab.post("files", { block: "~/a.txt" })).status).toBe(409);
+  expect((await lab.state()).files!.block).toEqual(["~/a.txt"]);
+  await lab.post("say", { text: "再看看" });
+  await lab.until(s => talk(s, "reply").length === 2);
+  expect((await lab.state()).files!.seen[0]).toMatchObject({ status: "denied", path: "~/a.txt" });
+  const trace = (await (await fetch(`${lab.url}/api/trace`)).text()).trim().split("\n").map(line => JSON.parse(line));
+  expect(trace.filter(row => row.kind === "file").length).toBe(3);
+  expect(trace.find(row => row.status === "denied").cause).toContain("主人");
 });

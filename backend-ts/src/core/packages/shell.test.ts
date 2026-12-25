@@ -105,3 +105,11 @@ boxed("接到主 agent 上：流水里看得到跑了什么，按全停马上退
     expect(core.store.all("select text from journal where kind='did'").map(row => row.text).join("\n")).toContain("echo 算好了");
   } finally { core.close(); }
 });
+
+boxed("跑过的命令整条记下来，不截短，也记跑成没有", async () => {
+  const log: any[] = [];
+  const command = `echo ${"长".repeat(500)}; exit 3`;
+  await (await shellPackage({ work })).actions[0].run({ command }, "", undefined, (kind, status, detail) => { log.push([kind, status, detail]); });
+  expect(log[0]).toEqual(["command", "start", { command }]);
+  expect(log[1]).toMatchObject(["command", "end", { code: 3 }]);
+});

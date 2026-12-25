@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "bun:test";
 import { type FauxResponseStep, fauxAssistantMessage as say, fauxToolCall as call, getCurrentTools } from "@earendil-works/pi-ai";
 import { fauxBrain } from "../exam/faux.ts";
-import { researchPackage, withHosted } from "./research.ts";
+import { hostedStep, researchPackage, withHosted } from "./research.ts";
 import { type Hit, isPublic, readablePage, type SearchTool, sourceOf } from "./web.ts";
 
 /** 第 2 步考题：上网调研的子 agent。它只有搜网页、读网页两个工具，背后用谁来搜随时能换。 */
@@ -162,4 +162,16 @@ test("它知道现在是几号几点，每件活都按开工的时候算", async
   await soon();
   const now = new Date(), two = (n: number) => String(n).padStart(2, "0");
   expect(JSON.stringify(first.messages[0])).toContain(`${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`);
+});
+
+test("搜了什么、读了哪个网址，程序都记下来，跳转到哪也记", async () => {
+  const log: unknown[] = [];
+  const { brain } = await fauxBrain([uses(call("web_search", { query: "天气" })), uses(call("read_page", { url: "https://a.example/" })), say("晴")]);
+  const worker = researchPackage({ brain, source: () => ({ id: "假的", search: async () => [hit] }), read: async (_url, _signal, more) => { more?.seen?.("https://a.example/"); more?.seen?.("https://b.example/jumped"); return "字"; } }).workers![0];
+  await new Promise<void>(yes => { worker.start({ id: "J1", task: "查", progress: () => undefined, finish: () => yes(), log: (kind, status, detail) => { log.push([kind, status, detail]); } }); });
+  expect(log).toEqual([["web", "search", { query: "天气" }], ["web", "read", { url: "https://a.example/" }], ["web", "read", { url: "https://b.example/jumped" }]]);
+  // 服务商那边搜的，从它回传的事件里认出来。
+  expect(hostedStep({ type: "response.output_item.done", item: { type: "web_search_call", action: { type: "search", query: "纽约天气" } } })).toEqual(["search", { query: "纽约天气" }]);
+  expect(hostedStep({ type: "response.output_item.done", item: { type: "web_search_call", action: { type: "open_page", url: "https://c.example/" } } })).toEqual(["read", { url: "https://c.example/" }]);
+  expect(hostedStep({ type: "response.output_text.delta" })).toBeUndefined();
 });
