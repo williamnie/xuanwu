@@ -165,3 +165,31 @@ test("工具多了不全摆出来，先搜再用", async () => {
   expect(seen[1]).toContain("mcp__notes__extra_7");
   expect(other.core().store.all("select text from journal where kind='did'").some(row => row.text.includes("extra_7"))).toBe(true);
 });
+
+test("刚接上的，同一回合下一步就用得上，不用绕去跑命令；删掉的马上收走；一下来太多就当场给搜工具的", async () => {
+  const seen: string[][] = [];
+  const look = (step: ReturnType<typeof say>) => (context: any) => { seen.push(getCurrentTools(context.messages).map((one: any) => one.name)); return step; };
+  const uses = (name: string, args: Record<string, unknown>) => say([call(name, args as never)], { stopReason: "toolUse" });
+  const mine = (at: number) => seen[at].filter(name => name.startsWith("mcp__"));
+  const faux = await fauxBrain([
+    look(uses("mcp_add", { name: "notes", command: "bun", args: [SERVER] })), look(uses("mcp_grade", { name: "notes", levels: [{ tool: "read_note", level: "look" }] })),
+    look(uses("mcp__notes__read_note", { id: "7" })), look(uses("mcp_remove", { name: "notes" })), look(uses("mcp_add", { name: "many", command: "bun", args: [SERVER, "25"] })), look(say("好了")),
+    look(uses("mcp_add", { name: "notes", command: "bun", args: [SERVER] })), look(say("又接上了")),
+  ]);
+  await mcp.close();
+  other = rig("2027-03-08T10:00", { calendar: [], nights: {}, work: true }, faux.brain);
+  mcp = make(() => other!.core());
+  other.core().plug(mcp.package());
+  await other.sim.owner("把这个 MCP 装上，用一下，再删掉");
+  expect(mine(0)).toEqual([]);
+  expect(seen[0]).not.toContain("bash");
+  expect(mine(1).sort()).toEqual(["mcp__notes__odd", "mcp__notes__read_note", "mcp__notes__write_note"]);
+  expect(other.core().store.all("select text from journal where kind='did'").some(row => row.text.includes("read_note"))).toBe(true);
+  expect(mine(4)).toEqual([]);
+  expect(seen[4]).not.toContain("tool_search");
+  expect([mine(5), seen[5].includes("tool_search"), seen[5].includes("mcp_add")]).toEqual([[], true, true]);
+  // 删过的再接上，下一回合也还在。
+  await mcp.remove("many");
+  await other.sim.owner("再接上");
+  expect(mine(7).length).toBe(3);
+});
