@@ -154,6 +154,55 @@ test("别人提的要改代码，先出卡；只查不改的直接查，并告�
   expect((await lab.done(id)).result).toContain("look");
 });
 
+test("代码的事都派出去，推送和上线也是：主人说的留 5 秒能取消，别人提的、后续自己想到的出卡；卡上写明会推送还是上线", async () => {
+  const lab = await open({ codex: `say "[$(echo "$TASK" | tr '\\n' ' ')]"` });
+  const { bench } = lab, { gate } = bench.core;
+  for (const [then, word] of [["push", "推送"], ["deploy", "上线"]] as const) {
+    const mine = await lab.act({ task: `做完${then}`, then });
+    expect(mine.state).toBe("counting");
+    expect(gate.preview(gate.open().at(-1)!)).toContain(word);
+    await bench.pass(6);
+    await lab.done(then === "push" ? 1 : 2);
+    for (const from of ["other", "follow"] as const) {
+      expect((await lab.act({ task: `${from}${then}`, then }, from)).state).toBe("card");
+      expect(gate.preview(gate.open().at(-1)!)).toContain(word);
+    }
+  }
+  const stopped = await lab.act({ task: "反悔了", then: "deploy" });
+  expect(stopped.state).toBe("counting");
+  const last = bench.core.store.get("select max(id) id from grants")!.id;
+  await bench.core.stop([`A${last}`], "主人说算了");
+  await bench.pass(10);
+  expect(bench.core.store.all("select id from jobs").length).toBe(2);
+});
+
+test("能不能推送、上线，由过了关口的那一栏定：没选就是不许，交代单里写了也不许；接着做的也按这一次的算", async () => {
+  const lab = await open({ codex: `echo THREAD t-1; say "[$(echo "$TASK" | tr '\\n' ' ')]"` });
+  await lab.act({ task: "改好顺便上线" });
+  expect((await lab.done(1)).result).toContain("交代单里写了也不做");
+  await lab.act({ task: "推上去", then: "push", project: undefined, continue: "J1" });
+  await lab.bench.pass(6);
+  const push = (await lab.done(2)).result;
+  expect(push).toContain("推送");
+  expect(push).toContain("不发布、不部署");
+  expect(push).not.toContain("交代单里写了也不做");
+  await lab.act({ task: "上生产", then: "deploy", project: undefined, continue: "J2" });
+  await lab.bench.pass(6);
+  expect((await lab.done(3)).result).toContain("主人同意了这一次上线");
+  await lab.act({ task: "再改个字", project: undefined, continue: "J3" }, "follow");
+  expect((await lab.done(4)).result).toContain("交代单里写了也不做"); // 上一次准的，不带到这一次
+  for (const none of ["none", undefined]) expect(lab.bench.core.actions.get("job_code")!.tidy!({ task: "a", then: none })).not.toHaveProperty("then"); // 以前的长期授权照样对得上
+});
+
+test("上线上到一半玄武重启：接着做之前先查上没上成，别再上一遍", async () => {
+  const lab = await open({ codex: `if [ -n "$THREAD" ]; then say "$(echo "$TASK" | tr '\\n' ' ')"; else echo THREAD t-1; echo RUN 在上线; sleep 76545; fi` });
+  await lab.act({ task: "上生产", then: "deploy" });
+  await lab.bench.pass(6);
+  await lab.until(() => lab.row(1)!.progress.includes("在上线"));
+  await lab.bench.reboot();
+  expect((await lab.done(1)).result).toContain("先查清楚做没做成");
+});
+
 test("漏了的接着改：同一家接着那段对话；换一家，把之前的交代和结果交给它", async () => {
   const lab = await open({ codex: `echo THREAD t-9; say "接着[$THREAD]"`, claude: `say "接着[$THREAD] $(echo "$TASK" | tr '\\n' ' ')"` });
   await lab.act({ task: "先改加法" });

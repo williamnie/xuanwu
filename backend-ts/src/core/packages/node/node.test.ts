@@ -242,6 +242,10 @@ test("派活：点名 codex@linux 就在那台干，过程、命令、用量、�
   expect((await look("look_code", { job: "J1" })).text).toContain("不是 git 仓库"); // 问的是那台，它才知道有这个活
   act("job_code", { task: "再改改", continue: "J1" }, await b!.turn("owner", "接着改"));
   await until(() => b!.core.store.get("select 1 from jobs where id=2 and state='done'"));
+  act("job_code", { task: "推上去", continue: "J1", then: "push" }, await b!.turn("other", "推一下"));
+  const card = b!.core.gate.open().at(-1)!;
+  expect(card.state).toBe("card"); // 别的电脑上的也一样
+  expect(b!.core.gate.preview(card)).toContain("推送");
   expect(() => b!.core.jobs.start("code", "换一台", { byOwner: true }, { continue: "J1", machine: "本机" })).toThrow("linux");
 });
 
