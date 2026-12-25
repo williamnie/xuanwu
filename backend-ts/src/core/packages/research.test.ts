@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type FauxResponseStep, fauxAssistantMessage as say, fauxToolCall as call } from "@earendil-works/pi-ai";
+import { type FauxResponseStep, fauxAssistantMessage as say, fauxToolCall as call, getCurrentTools } from "@earendil-works/pi-ai";
 import { fauxBrain } from "../exam/faux.ts";
 import { researchPackage } from "./research.ts";
 import { type Hit, readablePage, sourceOf, type WebSource } from "./web.ts";
@@ -28,9 +28,9 @@ test("只拿到交代单，只有搜网页和读网页；搜到的交给它，�
   ]);
   const job = run("查洛杉矶今天的天气");
   await soon();
-  expect(first.tools.map((tool: any) => tool.name).sort()).toEqual(["read_page", "web_search"]);
+  expect(getCurrentTools(first.messages).map(tool => tool.name).sort()).toEqual(["read_page", "web_search"]);
   expect(JSON.stringify(first.messages)).toContain("查洛杉矶今天的天气");
-  expect(first.messages.length).toBe(1);
+  expect(first.messages.map((message: any) => message.role)).toEqual(["system", "user"]);
   expect(asked).toEqual(["洛杉矶天气"]);
   expect(last).toContain("https://weather.example/la");
   expect(job.got.done).toEqual([true, "晴，12 度。来源 https://weather.example/la"]);
@@ -88,12 +88,12 @@ test("用谁来搜只看设置：不填用 Codex，填了 Tavily、Brave 就换�
 });
 
 test("换成接口搜索：真的发给那一家，密钥不进结果", async () => {
-  let got: Request | undefined;
-  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: request => { got = request; return Response.json({ web: { results: [{ title: "甲", url: "https://a.example", description: "乙" }] } }); } });
+  let key: string | null = "";
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: request => { key = request.headers.get("x-subscription-token"); return Response.json({ web: { results: [{ title: "甲", url: "https://a.example", description: "乙" }] } }); } });
   try {
     const { brain } = await fauxBrain();
     const hits = await sourceOf({ provider: "brave", apiKey: "secret-key", endpoint: `http://127.0.0.1:${server.port}/` }, brain).search("词", new AbortController().signal);
-    expect(got?.headers.get("x-subscription-token")).toBe("secret-key");
+    expect(key).toBe("secret-key");
     expect(hits).toEqual([{ title: "甲", url: "https://a.example", snippet: "乙" }]);
   } finally { void server.stop(true); }
 });

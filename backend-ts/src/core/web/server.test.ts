@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep, getCurrentTools } from "@earendil-works/pi-ai";
 import { bench } from "../exam/bench.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import { type Lab, startLab } from "./server.ts";
@@ -233,7 +233,7 @@ test("没人开着网页：要倒数的不数，不用倒数的照做，先定�
 
 test("真用：没有编出来的日历、天气、发消息和部署，也不能拨钟、不能替外面说话", async () => {
   let tools: string[] = [];
-  const lab = await open([context => { tools = (context.tools ?? []).map(tool => tool.name); return say("在。"); }], undefined, true);
+  const lab = await open([context => { tools = getCurrentTools(context.messages).map(tool => tool.name); return say("在。"); }], undefined, true);
   await lab.post("say", { text: "在吗" });
   const state = await lab.until(s => talk(s, "reply").length === 1);
   expect(state.real).toBe(true);
