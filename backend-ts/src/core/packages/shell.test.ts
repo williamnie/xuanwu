@@ -83,13 +83,18 @@ boxed("吃内存、狂开进程、刷屏都有上限", async () => {
   expect(text).toContain("结尾");
 });
 
+boxed("里面看到的路径就是主人电脑上的路径，报给主人的地址打得开", async () => {
+  const path = (await run("echo 给你 > 结果.txt; realpath 结果.txt")).split("\n")[0];
+  expect(readFileSync(path, "utf8")).toBe("给你\n");
+});
+
 test("关不住的机器就没有这个工具", async () => {
   expect((await shellPackage({ work, isolate: async () => false })).actions).toEqual([]);
 });
 
 boxed("接到主 agent 上：流水里看得到跑了什么，按全停马上退出", async () => {
   const { brain } = await fauxBrain([say([call("run_command", { command: "echo 算好了; sleep 98764" })], { stopReason: "toolUse" }), say("好")]);
-  const core = new Core({ dir: join(root, "core"), clock: new RealClock(), brain, packages: [await shellPackage({ work })], entrance: { show: () => undefined, presence: () => "" } });
+  const core = new Core({ dir: join(root, "core"), clock: new RealClock(), brain, packages: [await shellPackage({ work })], entrance: { show: () => false, presence: () => "" } });
   try {
     core.ownerSays("算一下", "网页");
     await Bun.sleep(900);
