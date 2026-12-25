@@ -5,7 +5,7 @@ import { coderOf } from "./coders.ts";
 
 /** 考题：老版本的执行层（Codex 走 RPC，Claude 走 herdr）说的话，翻成派活这边要的几样。事件的样子照真的抄。 */
 const TOTAL = (input: number, cached: number, output: number) => ({ runEvent: { cost: { usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } } });
-function fake(id: "codex" | "claude", events: Array<Record<string, unknown>>, more: Partial<ExecutorProvider> = {}) {
+function fake(id: "codex" | "claude" | "antigravity" | "pi-coding-agent", events: Array<Record<string, unknown>>, more: Partial<ExecutorProvider> = {}) {
   const asked: Array<ProviderRecoveryInput & { how: string }> = [];
   const steps: Step[] = [];
   const play = (how: string) => async (input: ProviderRecoveryInput) => {
@@ -87,4 +87,22 @@ test("叫停：把正在跑的那一轮打断；还没开起来就叫停的，�
   early.done.catch(() => undefined);
   await early.stop();
   expect(cut).toEqual(["s1/t1", "s1/t1"]);
+});
+
+test("agy 和 Pi：说的话是一截一截来的，拼成最后一句；叫停也停得下来", async () => {
+  const delta = (text: string) => ({ type: "provider.message", text, raw: { method: "item/agentMessage/delta" } });
+  const agy = fake("antigravity", [delta("改"), delta("好了"), { ...item("item/completed", { type: "agentMessage" }), text: "改好了" }, { type: "provider.completed", raw: { method: "session/prompt/completed" }, runEvent: { terminal: true, outcome: "succeeded" } }]);
+  await agy.start().done;
+  expect(agy.steps.filter(one => one.said)).toEqual([{ said: "改好了" }]);
+  const pi = fake("pi-coding-agent", [delta("先跑一下"), item("item/completed", { type: "commandExecution", command: "npm test", exitCode: 0 }), delta("都"), delta("过了"), { type: "provider.completed", runEvent: { terminal: true, outcome: "succeeded" } }]);
+  await pi.start().done;
+  expect(pi.steps.filter(one => one.said)).toEqual([{ said: "先跑一下" }, { said: "都过了" }]);
+  expect(pi.steps).toContainEqual({ command: "npm test" });
+  let cut = 0;
+  const session = { provider: "pi-coding-agent", sessionId: "s1" };
+  const long = fake("pi-coding-agent", [], { interrupt: async () => { cut++; }, run: (async ({ onEvent }: ProviderRecoveryInput) => { onEvent?.({ provider: "pi-coding-agent", type: "provider.session_started", session } as ProviderEvent); await Bun.sleep(5000); return { runId: "r", session }; }) as ExecutorProvider["run"] }).start();
+  long.done.catch(() => undefined);
+  await Bun.sleep(20);
+  await long.stop();
+  expect(cut).toBe(1);
 });

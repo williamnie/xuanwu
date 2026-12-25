@@ -45,6 +45,7 @@ function scripted(id: "codex" | "claude", script: string): Coder {
       const [, word, rest] = /^(\w+) (.*)$/.exec(line) ?? [];
       if (word === "SAY") step({ said: rest });
       if (word === "THREAD") step({ thread: rest });
+      if (word === "STUCK") step({ stuck: rest });
       if (word === "RUN") step({ command: rest });
       if (word === "USED") step({ used: { input: Number(rest), cached: 0, output: 0, calls: 1 } });
       if (word === "BAD") bad = rest;
@@ -227,4 +228,28 @@ test("主人设了不让看的、放密钥的、没有的目录，当场说做�
 
 test("Codex 和 Claude 都没装，就不开放", () => {
   expect(codePackage({ dir: join(root, "没有"), home: root, rules: () => ({}), coders: () => [] })).toEqual({ id: "code", actions: [] });
+});
+
+test("干到一半停下来等人点：马上来信说一声，活还在跑，做完再来一封", async () => {
+  const lab = await open({ codex: `echo STUCK 它在问能不能跑命令; sleep 1; ${FIX}` });
+  await lab.act({});
+  const letters = () => lab.bench.core.store.all("select body, follows_up from inbox where channel='code' order by id");
+  await lab.until(() => letters().length === 1);
+  expect([lab.row(1)!.state, String(letters()[0].body).includes("它在问能不能跑命令")]).toEqual(["running", true]);
+  expect((await lab.done(1)).state).toBe("done");
+  expect(letters()).toHaveLength(2);
+});
+
+test("只管得住“能改”的 AI，不派它去只查不改；点名带着 @、写名字都认", async () => {
+  const at = owner();
+  const free: Coder = { ...scripted("codex", "say 看完了"), id: "agy", name: "Antigravity", looks: false };
+  now = await bench({ packages: [codePackage({ dir: join(at.home, ".xuanwu/core/code"), home: at.home, coders: () => [free] })] });
+  const { core } = now;
+  const turn = await now.turn("owner", "@agy 看看");
+  expect(() => core.jobs.start("code_look", "看看", { byOwner: true, turn }, { project: "~/项目甲", agent: "agy" })).toThrow("job_code");
+  for (const agent of ["@agy", "Antigravity"]) {
+    const id = core.jobs.start("code", "改", { byOwner: true, turn }, { project: "~/项目甲", agent });
+    for (let i = 0; i < 200 && core.jobs.row(id).state === "running"; i++) await Bun.sleep(20);
+    expect(core.jobs.row(id).result).toContain("看完了");
+  }
 });

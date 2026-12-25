@@ -284,3 +284,8 @@ test("文件：网页上看得到看过哪些、拦了哪些，能加减不让�
   expect(trace.filter(row => row.kind === "file").length).toBe(3);
   expect(trace.find(row => row.status === "denied").cause).toContain("主人");
 });
+
+test("输入框里能 @ 谁，问得到；试用时没有", async () => {
+  const { url } = await open();
+  expect(await (await fetch(`${url}/api/agents`)).json()).toEqual([]);
+});
