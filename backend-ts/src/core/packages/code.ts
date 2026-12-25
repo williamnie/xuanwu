@@ -166,7 +166,7 @@ export async function codePackage(options: CodeOptions): Promise<Package> {
       const web = `http://127.0.0.1:${WEB_PORT}`;
       box.unit = unit;
       box.ro!.push([gate.dir, "/run/xw/net"]);
-      Object.assign(box.env!, { MODEL_URL: `http://127.0.0.1:${MODEL_PORT}/model`, HTTPS_PROXY: web, https_proxy: web, HTTP_PROXY: web, http_proxy: web, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" });
+      Object.assign(box.env!, { MODEL_URL: `http://127.0.0.1:${MODEL_PORT}/model`, HTTPS_PROXY: web, https_proxy: web, HTTP_PROXY: web, http_proxy: web, npm_config_update_notifier: "false", NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" });
       const going = child = startBox(box, ["/run/xw/bin/bun", "/run/xw/forward.js", ...coder.argv({ task: `${PROMPT[mode]}\n\n交代单：\n${task}`, thread: fresh ? undefined : copy.thread })]);
       let said = "", problem = "", kept = 0, late = false;
       const timer = setTimeout(() => { late = true; gate?.close(); going.kill("SIGKILL"); }, MINUTES[mode] * 60_000);
@@ -236,7 +236,7 @@ export async function codePackage(options: CodeOptions): Promise<Package> {
     return branch;
   }
 
-  const task = "派一个代码 agent";
+  const task = "派一个代码 agent ";
   return {
     id: "code",
     workers: [
@@ -263,7 +263,7 @@ export async function codePackage(options: CodeOptions): Promise<Package> {
       { name: "code_to_branch", level: "change", description: "把代码 agent 改好的，在主人的仓库里放成一个新分支。主人正在用的代码不动，他想合再合。",
         params: Type.Object({ job: Job }), preview: args => `把 ${args.job} 改的代码放成一个分支`, about: args => args.job,
         run: act(async ({ job }, log) => { const copy = find(job); const branch = await deliver(copy, log); return `${door.short(copy.project)} 里多了分支 ${branch}，正在用的代码没动`; }) },
-      { name: "merge_code", level: "change", ownerNowOnly: true, description: "把代码 agent 改好的，直接合进主人仓库现在的分支，他目录里的文件会跟着变。主人说要合才合；没说就用 code_to_branch。不推送。",
+      { name: "merge_code", level: "change", description: "把代码 agent 改好的，直接合进主人仓库现在的分支，他目录里的文件会跟着变。主人说过要合才合；没说过就用 code_to_branch。不推送。",
         params: Type.Object({ job: Job }), preview: args => `把 ${args.job} 改的代码合进主人正在用的代码`, about: args => args.job,
         run: act(async ({ job }, log) => {
           const copy = find(job);

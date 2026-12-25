@@ -28,7 +28,9 @@ export function codexCoder(options: { model: string; effort: string }): Coder | 
   const real = realpathSync(found);
   const at = real.indexOf("/lib/node_modules/");
   const prefix = at > 0 ? real.slice(0, at) : dirname(real);
-  const settings = [`model_reasoning_effort=${JSON.stringify(options.effort)}`, 'model_provider="xuanwu"', `model_providers.xuanwu={name="xuanwu",base_url="http://127.0.0.1:${MODEL_PORT}/model",wire_api="responses",requires_openai_auth=false}`];
+  const settings = [`model_reasoning_effort=${JSON.stringify(options.effort)}`, 'model_provider="xuanwu"', `model_providers.xuanwu={name="xuanwu",base_url="http://127.0.0.1:${MODEL_PORT}/model",wire_api="responses",requires_openai_auth=false}`,
+    // 它自己要联网的那些都关掉：插件市场、统计、检查更新、网页搜索。
+    'web_search="disabled"', "analytics.enabled=false", "check_for_update_on_startup=false", "features.plugins=false", "features.apps=false"];
   return {
     name: "Codex", ro: [prefix], path: [at > 0 ? join(prefix, "bin") : prefix],
     // 外面已经关了一层，里面不用它自己再关、再问。
