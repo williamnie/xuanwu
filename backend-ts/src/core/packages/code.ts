@@ -83,7 +83,7 @@ export async function codePackage(options: CodeOptions): Promise<Package> {
       const meta = join(dir, name, "meta.json");
       if (/^J\d+$/.test(name) && existsSync(meta)) { const copy = JSON.parse(readFileSync(meta, "utf8")) as Copy; if (copy.jobs.includes(id) && (copy.ready || busy.has(copy.id))) return copy; }
     }
-    throw new Refused(`没有 ${id} 改过的代码`);
+    throw new Refused(`没有 ${id} 改过的代码。只查不改的查完就扔了，要改就新派一个，把查到的写进交代单`);
   };
   // 上回拿到一半就断电的、只查不改没来得及扔的。
   for (const name of readdirSync(dir)) if (/^J\d+$/.test(name) && existsSync(join(dir, name, "meta.json")) && !(JSON.parse(readFileSync(join(dir, name, "meta.json"), "utf8")) as Copy).ready) rmSync(join(dir, name), { recursive: true, force: true });
@@ -240,11 +240,11 @@ export async function codePackage(options: CodeOptions): Promise<Package> {
   return {
     id: "code",
     workers: [
-      { name: "code", level: "change", start: start("change"), params: Type.Object({ project: Project, continue: Type.Optional(Type.String({ description: "接着哪个活改，例如 J3：改动和它记得的都还在" })) }),
+      { name: "code", level: "change", start: start("change"), params: Type.Object({ project: Project, continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3：改动和它记得的都还在。job_code_look 的拷贝查完就扔，接不了，把查到的写进交代单" })) }),
         preview: args => `${task}改 ${args.project}${args.continue ? `（接着 ${args.continue}）` : ""}：${args.task}`,
         description: `${task}去改主人的一个项目：修毛病、加功能、补测试。它在一份单独的拷贝里改，看不到你的对话和主人别的文件，不能推送也不能部署。要几分钟到几十分钟，结果另外来信；回来以后你要先看过改动，再交给主人。` },
       { name: "code_look", level: "look", start: start("look"), params: Type.Object({ project: Project }), preview: args => `${task}看 ${args.project}：${args.task}`,
-        description: `${task}去查主人的一个项目，只查不改：为什么出错、某处怎么实现的、测试过不过。别人说有问题时，先用它弄清楚。要几分钟，结果另外来信。只是看一两个文件，用 read_file 更快。` },
+        description: `${task}去查主人的一个项目，只查不改，拷贝查完就扔：为什么出错、某处怎么实现的、测试过不过。别人说有问题时，先用它弄清楚。要几分钟，结果另外来信。只是看一两个文件，用 read_file 更快。` },
     ],
     actions: [
       { name: "look_code", level: "look", description: "看代码 agent 具体改了什么，一行一行的。交回去之前先看一遍，跟主人要的对一对。",

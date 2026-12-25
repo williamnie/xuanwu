@@ -270,7 +270,7 @@ function memoryTab(s: State): Kid[] {
   ];
 }
 
-const FILE_WORD: Record<string, string> = { read: "读了", list: "看了目录", find: "在里面找", take: "拿了一份", write: "写到", edit: "改", move: "挪走", delete: "删", written: "写好了", denied: "拦下了" };
+const FILE_WORD: Record<string, string> = { read: "读了", list: "看了目录", find: "在里面找", take: "拿了一份", code: "给代码 agent 拿了拷贝", write: "写到", edit: "改", move: "挪走", delete: "删", written: "写好了", denied: "拦下了" };
 function filesTab(files: NonNullable<State["files"]>): Kid[] {
   const save = (change: { block?: string[]; allow?: string[] }) => post("files", { block: files.block, allow: files.allow, ...change });
   const rules = (key: "block" | "allow", title: string, empty: string) => section(title, [
