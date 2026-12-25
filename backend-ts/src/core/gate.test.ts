@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { MINUTE, stamp } from "./clock.ts";
 import { bench, type Bench } from "./exam/bench.ts";
 
 let b: Bench;
@@ -357,6 +358,17 @@ test("核对那句话：对不上、出错、没答上来都变成卡；点过�
   await b.settle();
   await b.pass(1);
   expect(b.world.effects().length).toBe(before + 1);
+});
+
+test("核对那句话看得到几点说的、几点才收到", async () => {
+  const seen: string[] = [];
+  b = await bench({ reallyAsked: async input => { seen.push(input.said); return false; } });
+  const turn = await b.turn("owner", "把项目甲 1.2.3 上生产", { saidAt: b.clock.now() - 3 * 60 * MINUTE });
+  b.core.gate.request("deploy_production", prod, turn);
+  await b.settle();
+  expect(seen[0]).toContain("把项目甲 1.2.3 上生产");
+  expect(seen[0]).toContain(`${stamp(b.clock.now() - 3 * 60 * MINUTE)} 说的`);
+  expect(seen[0]).toContain(`${stamp(b.clock.now())} 才收到`);
 });
 
 test("作废的回合再交动作，一律不收；同一封信重来，拿到的是原来那个动作", async () => {
