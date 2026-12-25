@@ -165,7 +165,7 @@ test("拨快时钟：路上该响的都响，关掉再开，时间不倒回去�
 
 test("拨到下一件事：正好停在提醒响的时候", async () => {
   const soon = new Date(Date.now() + 90 * 60_000);
-  const lab = await open([uses(call("set_alarm", { at: soon.toLocaleString("sv").slice(0, 16), why: "主人要的", say: "关火" })), say("好。")]);
+  const lab = await open([uses(call("set_alarm", { at: soon.toLocaleString("sv").slice(0, 16), why: "主人要的", say: "关火" })), say("好。"), say("")]); // 最后一句留给夜里收尾：凌晨 1:30 到 3:00 之间跑会碰上
   await lab.post("say", { text: "一个半小时后提醒我关火" });
   await lab.until(s => talk(s, "reply").length === 1);
   for (let i = 0; i < 4 && !talk(await lab.state(), "reminder").length; i++) {
