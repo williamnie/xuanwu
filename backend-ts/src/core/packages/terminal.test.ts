@@ -8,6 +8,7 @@ import { Core } from "../core.ts";
 import { type Bench, bench } from "../exam/bench.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import type { Turn } from "../turn.ts";
+import { openCommand, veil } from "./open.ts";
 import { shellPackage } from "./shell.ts";
 
 /**
@@ -178,4 +179,37 @@ test("在技能的目录里跑，脚本的相对路径对得上；没有这个�
   writeFileSync(at("skills/查价/scripts/a.sh"), "cat 说明.txt\n"); writeFileSync(at("skills/查价/说明.txt"), "技能里的说明");
   expect((await pack.actions[0].run({ ...look("bash scripts/a.sh"), skill: "查价" }, "")).text).toContain("技能里的说明");
   expect((await pack.actions[0].run({ ...look("ls"), skill: "../bin" }, "")).ok).toBe(false);
+});
+
+/** 玄武自己的目录：凭据在外层，干活的在 work。这台藏不了（没有 bwrap）就不考。 */
+async function hidden() {
+  root = mkdtempSync(join(tmpdir(), "xuanwu-veil-"));
+  mkdirSync(at("core/work"), { recursive: true }); mkdirSync(at("core/skills"));
+  writeFileSync(at("core/devices.json"), "凭据一"); writeFileSync(at("push.json"), "凭据二"); writeFileSync(at("core/work/草稿"), "看得到");
+  return await veil(at("core"), ["work", "skills"], [at("push.json"), at("没有这个文件")]);
+}
+const hides = !!(await hidden()); rmSync(root, { recursive: true, force: true }); root = "";
+if (process.platform === "darwin") test("Mac 上一定藏得住", () => expect(hides).toBe(true));
+
+test.if(hides)("命令看不到、改不了玄武自己的凭据，也造不出进网页的码；干活的目录照常，常用的程序照常", async () => {
+  const cover = await hidden();
+  const pack = await shellPackage({ work: at("core/work"), skills: at("core/skills"), veil: cover, limits: { seconds: 20 }, isolate: () => Promise.resolve(false) });
+  const run = async (command: string) => (await pack.actions[0].run(change(command), "")).text ?? "";
+  for (const way of [`cat ${at("core/devices.json")}`, `cat ${at("push.json")}`, `ls -la ${at("core")}`, `ln ${at("core/devices.json")} ${at("x")}; cat ${at("x")}`, `ln -s ${at("core")} ${at("y")}; cat ${at("y")}/devices.json`, "cat ../devices.json", `mv ${at("core")} ${at("z")}; cat ${at("z")}/devices.json`]) expect([way, await run(way)]).toEqual([way, expect.not.stringMatching(/凭据[一二]/)]);
+  await run(`echo 假的 > ${at("core/devices.json")}; echo 假的 > ${at("push.json")}; echo 码 > ${at("core/web-code.json")}; rm -rf ${at("core/devices.json")}`);
+  expect([readFileSync(at("core/devices.json"), "utf8"), readFileSync(at("push.json"), "utf8"), existsSync(at("core/web-code.json"))]).toEqual(["凭据一", "凭据二", false]);
+  expect(await run("cat 草稿; echo 新 > 新的; echo 技 > ../skills/a; ps -e | wc -l")).toMatch(/看得到\s+\d{2,}/);
+  expect([readFileSync(at("core/work/新的"), "utf8"), readFileSync(at("core/skills/a"), "utf8")]).toEqual(["新\n", "技\n"]);
+  // ssh 对配置文件是谁的很挑，藏的时候不能把它弄坏。
+  expect(await run("ssh -G example.com | head -2; echo 完")).toMatch(/hostname[\s\S]*完/);
+  expect(await run("ssh -G example.com")).not.toContain("Bad owner");
+});
+
+test("主命令已经退了，留在后台的系统程序也叫得停", async () => {
+  root = mkdtempSync(join(tmpdir(), "xuanwu-term-"));
+  const running = openCommand({ command: "sleep 53181 & sleep 53182 & echo 开了", cwd: root, env: { PATH: "/usr/bin:/bin" }, logs: at("logs") });
+  await running.done;
+  expect(alive("sleep 5318[12]")).toBe(2);
+  expect(await running.stop()).toBe(0);
+  expect(alive("sleep 5318[12]")).toBe(0);
 });

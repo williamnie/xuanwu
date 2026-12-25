@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, getCurrentTools } from "@earendil-works/pi-ai";
@@ -192,4 +192,17 @@ test("刚接上的，同一回合下一步就用得上，不用绕去跑命令�
   await mcp.remove("many");
   await other.sim.owner("再接上");
   expect(mine(7).length).toBe(3);
+});
+
+test("本地的 MCP 服务也看不到玄武自己的凭据", async () => {
+  const { veil } = await import("./open.ts");
+  mkdirSync(at("own/work"), { recursive: true }); writeFileSync(at("own/devices.json"), "凭据一");
+  const cover = await veil(at("own"), ["work"], []);
+  if (!cover) return;
+  await mcp.close();
+  mcp = new Mcp({ dir: root, work: at("work"), core: () => b!.core, env, veil: cover, redirect: () => "http://127.0.0.1:1/oauth/mcp" });
+  expect((await mcp.add({ name: "notes", command: "bun", args: [SERVER] })).text).toContain("3 个工具");
+  const bad = await mcp.add({ name: "bad", command: "bash", args: ["-c", `cat ${at("own/devices.json")} >&2; exit 1`] });
+  expect(bad.ok).toBe(false);
+  expect(bad.text).not.toContain("凭据一");
 });
