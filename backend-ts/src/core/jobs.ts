@@ -8,13 +8,14 @@ export class Jobs {
   private readonly running = new Map<number, ReturnType<Worker["start"]>>();
   constructor(private readonly core: Core, readonly workers: Map<string, Worker>) {}
 
-  start(name: string, task: string, from: { todo?: number; byOwner: boolean }): number {
+  start(name: string, task: string, from: { todo?: number; byOwner: boolean; turn?: number }): number {
     const worker = this.workers.get(name);
     if (!worker) throw new Refused(`没有 ${name} 这种活`);
     const { store, clock } = this.core;
     const id = store.insert("jobs", { kind: name, task, todo: from.todo, by_owner: from.byOwner ? 1 : 0, started_at: clock.now() });
+    const log = this.core.journal.log({ turn: from.turn, job: `J${id}` });
     this.running.set(id, worker.start({
-      id: `J${id}`, task,
+      id: `J${id}`, task, log: (kind, status, detail) => { if (!this.core.dead) log(kind, status, detail); },
       progress: text => { if (this.live(id)) { store.run("update jobs set progress=? where id=?", text, id); this.core.changed(); } },
       finish: (ok, result) => { if (this.live(id)) this.end(id, ok ? "done" : "failed", result); },
     }));

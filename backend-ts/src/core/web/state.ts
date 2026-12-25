@@ -24,10 +24,12 @@ export interface State {
   memory: Array<{ ref: string; kind: "owner" | "fact"; text: string; source: string; at: number }>;
   skills: Array<{ name: string; when: string }>;
   habits: string;
+  /** 主人电脑上的文件：能看哪里，看过、动过、被拦的，新的在前。试用时没有。 */
+  files?: { block: string[]; allow: string[]; seen: Array<{ id: number; at: number; status: string; path: string; why: string; by: string }> };
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, extra: Pick<State, "real" | "skew" | "forwarding" | "problem">): State {
+export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "skew" | "forwarding" | "problem"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
   const now = clock.now();
   const turn = loop.current;
@@ -55,7 +57,14 @@ export function stateOf(core: Core, extra: Pick<State, "real" | "skew" | "forwar
     memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source, at: row.at })),
     skills: core.skills.list(),
     habits: core.habits().trim(),
-    journal: store.all("select * from journal where kind!='mark' order by id desc limit 120").map(row => ({ id: row.id, at: row.at, ...journalLine(core, row) })),
+    files: files && {
+      block: files.rules.block ?? [], allow: files.rules.allow ?? [],
+      seen: store.all("select j.*, (select text from journal t where t.kind='turn' and t.turn=j.turn) cause from journal j where j.kind='file' order by j.id desc limit 200").map(row => {
+        const detail = JSON.parse(row.text) as { path: string; why?: string };
+        return { id: row.id, at: row.at, status: row.status, path: detail.path.replace(files.home, "~"), why: detail.why ?? "", by: String(row.cause ?? "").replace(/^(#\d+\s*)+/, "") };
+      }),
+    },
+    journal: store.all("select * from journal where kind not in ('mark','call','file') and not (kind='command' and status='start') order by id desc limit 120").map(row => ({ id: row.id, at: row.at, ...journalLine(core, row) })),
   };
 }
 
@@ -67,6 +76,8 @@ function journalLine(core: Core, row: Row): Pick<State["journal"][number], "text
     case "receipt": return { text: `${row.status === "done" ? "做成了" : "没做成"}：${what()}${row.text ? `，${row.text}` : ""}`, tone: row.status === "done" ? "ok" : "error" };
     case "unclear": return { text: `结果不清楚：${what()}，${row.text}`, tone: "error" };
     case "stop": return { text: `停止：${row.text}`, tone: "" };
+    case "web": { const { url, query } = JSON.parse(row.text) as { url?: string; query?: string }; return { text: `${row.status === "search" ? "搜" : "读网页"}：${url ?? query}`, tone: "faint" }; }
+    case "command": { const { code, why } = JSON.parse(row.text) as { code: number | null; why?: string }; return { text: `命令${why ? `：${why}` : code === 0 ? "跑完了" : `没成，退出码 ${code}`}`, tone: "faint" }; }
     case "usage": return { text: `用了 ${Math.round(row.amount)} token`, tone: "faint" };
     default: return { text: row.text, tone: "" };
   }

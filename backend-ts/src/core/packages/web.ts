@@ -39,7 +39,7 @@ const wrapped6 = new BlockList();
 for (const [net, bits] of [["2001::", 32], ["2001:db8::", 32], ["2002::", 16]] as const) wrapped6.addSubnet(net, bits, "ipv6");
 export const isPublic = (ip: string) => isIP(ip) === 4 ? !inside.check(ip, "ipv4") : isIP(ip) === 6 && outside6.check(ip, "ipv6") && !wrapped6.check(ip, "ipv6");
 
-export interface ReadOptions { resolve?(host: string): Promise<string[]>; /** 只给测试用：放行的地址。 */ allow?: string[] }
+export interface ReadOptions { /** 每连一个网址之前叫一次，跳转的也算。 */ seen?(url: string): void; resolve?(host: string): Promise<string[]>; /** 只给测试用：放行的地址。 */ allow?: string[] }
 const MAX_BYTES = 2_000_000;
 const MAX_TEXT = 12_000;
 
@@ -48,6 +48,7 @@ export async function readablePage(address: string, signal: AbortSignal, options
   const limit = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
   let url = new URL(address);
   for (let hop = 0; hop < 6; hop++) {
+    options.seen?.(url.href);
     const reply = await get(url, limit, options);
     if (!reply.next) return await toText(url, reply.type, reply.body);
     url = new URL(reply.next, url);

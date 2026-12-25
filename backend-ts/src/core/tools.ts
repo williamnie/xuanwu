@@ -37,6 +37,7 @@ export function buildTools(core: Core): ToolDefinition[] {
         const answer = async (): Promise<string> => {
           if (!turn || turn.void) return "这一回合已经作废，什么都没做";
           if (++turn.tools > MAX_TOOLS) return "这一回合用工具的次数到上限了，先收尾";
+          journal.add("call", { turn: turn.id, status: name, text: JSON.stringify(args) });
           turn.call = printOf(name, args as Record<string, unknown>);
           // 同一封信断了重来，一模一样的一步不再做第二遍。
           const before = core.loop.earlier(turn.mails).find(row => row.status === turn.call);
@@ -187,7 +188,7 @@ export function buildTools(core: Core): ToolDefinition[] {
     if (action.level === "look") return tool(action.name, action.description, action.params, async (args, turn, signal) => {
       // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
       if (action.trace) { turn.did.push(action.trace(args)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
-      return (await action.run(args, "", signal)).text;
+      return (await action.run(args, "", signal, journal.log({ turn: turn.id }))).text;
     }, false);
     const parameters = Type.Object({
       ...action.params.properties, todo: O("属于哪件待办，例如 T3"),
@@ -201,7 +202,7 @@ export function buildTools(core: Core): ToolDefinition[] {
   // 只查不改的活直接派。
   const lookers = [...core.jobs.workers.values()].filter(worker => worker.level === "look").map(worker =>
     tool(`job_${worker.name}`, worker.description, Type.Object({ task: S(TASK), todo: O("属于哪件待办，例如 T3") }), (args, turn) => {
-      const id = core.jobs.start(worker.name, args.task, { todo: args.todo ? idOf(args.todo, "T") : turn.todo, byOwner: byOwner(turn) });
+      const id = core.jobs.start(worker.name, args.task, { todo: args.todo ? idOf(args.todo, "T") : turn.todo, byOwner: byOwner(turn), turn: turn.id });
       return did(turn, `派出去了 J${id}：${args.task}。做完会另外来信`);
     }, false));
   return [...base, ...outside, ...lookers];

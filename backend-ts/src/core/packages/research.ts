@@ -5,8 +5,8 @@ import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsMana
 import { Type } from "typebox";
 import { stamp } from "../clock.ts";
 import type { Brain } from "../model.ts";
-import type { Package, Worker } from "../package.ts";
-import { readablePage, type WebSource } from "./web.ts";
+import type { Log, Package, Worker } from "../package.ts";
+import { readablePage, type ReadOptions, type WebSource } from "./web.ts";
 
 const ROLE = `你替一位私人助理上网查资料。你只看得到这张交代单，看不到主人是谁、为什么要查，也不能替谁做决定。
 
@@ -27,8 +27,16 @@ const HARD_STOP = 3;
 /** 把服务商自带的搜索加进请求，别的工具照旧。 */
 export const withHosted = (body: unknown, hosted: object): object => ({ ...body as object, tools: [...(body as { tools?: object[] }).tools ?? [], hosted] });
 
+/** 服务商那边搜了什么、开了哪个网页，从它回传的事件里认出来。 */
+export function hostedStep(data: unknown): ["search" | "read", Record<string, unknown>] | undefined {
+  const { type, item } = data as { type?: string; item?: { type?: string; action?: { type?: string; query?: string; queries?: string[]; url?: string } } };
+  if (type !== "response.output_item.done" || item?.type !== "web_search_call" || !item.action) return undefined;
+  const { query, queries, url } = item.action;
+  return url ? ["read", { url }] : ["search", { query: query || queries?.join("；") || "（没说搜什么）" }];
+}
+
 /** 上网查资料的子 agent：另开的一段对话，只有搜网页和读网页，没有文件、命令、密钥，也不能对外动手。 */
-export function researchPackage(options: { brain: Brain; source(): WebSource; read?: (url: string, signal: AbortSignal) => Promise<string>; wait?: { total: number; each: number } }): Package {
+export function researchPackage(options: { brain: Brain; source(): WebSource; read?: (url: string, signal: AbortSignal, more?: ReadOptions) => Promise<string>; wait?: { total: number; each: number } }): Package {
   const { brain, source, read = readablePage, wait = WAIT } = options;
   let busy = 0;
   const waiting: Array<() => void> = [];
@@ -39,7 +47,7 @@ export function researchPackage(options: { brain: Brain; source(): WebSource; re
     const run = async () => {
       if (cut.signal.aborted) return;
       job.progress("在查");
-      const { text, problem } = await research(job.task, cut.signal, job.progress);
+      const { text, problem } = await research(job.task, cut.signal, job.progress, job.log);
       if (cut.signal.aborted) return;
       if (text && !problem) job.finish(true, text);
       else job.finish(false, problem ? `${problem}${text ? `。断之前写了：${text}` : ""}` : "什么都没查到");
@@ -50,7 +58,7 @@ export function researchPackage(options: { brain: Brain; source(): WebSource; re
     return { stop: () => { cut.abort(); return Promise.resolve(0); } };
   };
 
-  async function research(task: string, signal: AbortSignal, progress: (text: string) => void): Promise<{ text: string; problem?: string }> {
+  async function research(task: string, signal: AbortSignal, progress: (text: string) => void, log?: Log): Promise<{ text: string; problem?: string }> {
     let steps = 0;
     const began = Date.now();
     const tool = (name: string, description: string, key: string, hint: string, work: (value: string, signal: AbortSignal) => Promise<string>): ToolDefinition => ({
@@ -71,16 +79,23 @@ export function researchPackage(options: { brain: Brain; source(): WebSource; re
     const web = source();
     const tools = [
       ...("hosted" in web ? [] : [tool("web_search", "搜网页，返回标题、网址和摘要。", "query", "搜索词", async (query, until) => {
+        log?.("web", "search", { query });
         const hits = await web.search(query, until);
         return hits.map((hit, i) => `${i + 1}. ${hit.title}\n${hit.url}\n${hit.snippet.slice(0, 600)}`).join("\n\n") || "没搜到";
       })]),
-      tool("read_page", "打开一个公开网页，读里面的文字。不能登录。", "url", "完整网址", read),
+      tool("read_page", "打开一个公开网页，读里面的文字。不能登录。", "url", "完整网址", (url, until) => read(url, until, { seen: at => log?.("web", "read", { url: at }) })),
     ];
     const dir = mkdtempSync(join(tmpdir(), "xuanwu-research-"));
     try {
       const settingsManager = SettingsManager.inMemory({ compaction: { enabled: true }, retry: { enabled: true, maxRetries: 1 }, cacheWarming: "off" });
       const resourceLoader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPrompt: `现在是 ${stamp(Date.now())}。\n\n${ROLE}`,
-        extensionFactories: "hosted" in web ? [pi => { pi.on("before_provider_request", event => withHosted(event.payload, web.hosted)); }] : [] });
+        extensionFactories: "hosted" in web ? [pi => {
+          pi.on("before_provider_request", event => withHosted(event.payload, web.hosted));
+          pi.on("provider_stream_event", event => {
+            const step = hostedStep(event.data);
+            if (step) { log?.("web", ...step); progress(`${step[0] === "search" ? "搜" : "读"}：${String(Object.values(step[1])[0]).slice(0, 100)}`); }
+          });
+        }] : [] });
       await resourceLoader.reload();
       const { session } = await createAgentSession({
         cwd: dir, agentDir: dir, modelRuntime: brain.runtime, model: brain.model, thinkingLevel: brain.thinking,

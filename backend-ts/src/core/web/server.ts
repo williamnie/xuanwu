@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
 import { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
+import { type FileRules, filesPackage } from "../packages/files.ts";
 import { researchPackage } from "../packages/research.ts";
 import { shellPackage } from "../packages/shell.ts";
 import { type SearchSettings, sourceOf } from "../packages/web.ts";
@@ -15,10 +17,15 @@ import { type State, stateOf } from "./state.ts";
 export interface Lab { url: string; core: Core; world?: FakeWorld; stop(): void }
 type Body = Record<string, unknown>;
 
-/** 用谁来搜：目录下 settings.json 的 search，随时改随时生效。密钥只从环境变量拿，不写进文件。不填就用 Codex 自带的。 */
-function searchSettings(dir: string): SearchSettings {
+/** 目录下的 settings.json，随时改随时生效。 */
+interface Settings { search?: SearchSettings; files?: FileRules }
+function settingsOf(dir: string): Settings {
   const file = join(dir, "settings.json");
-  const saved = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { search?: SearchSettings }).search : undefined;
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Settings : {};
+}
+/** 用谁来搜。密钥只从环境变量拿，不写进文件。不填就用 Codex 自带的。 */
+function searchSettings(dir: string): SearchSettings {
+  const saved = settingsOf(dir).search;
   return { provider: saved?.provider, endpoint: saved?.endpoint, apiKey: process.env.XUANWU_SEARCH_KEY };
 }
 
@@ -26,12 +33,13 @@ function searchSettings(dir: string): SearchSettings {
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: { dir: string; port: number; brain: Brain; researcher?: Brain; dailyTokenAlert?: number }): Promise<Lab> {
+export async function startLab(options: { dir: string; port: number; brain: Brain; researcher?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; dailyTokenAlert?: number }): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
   const clockFile = join(dir, "clock.json");
   const real = options.researcher;
+  const home = options.home ?? homedir();
   const clock = new RealClock(!real && existsSync(clockFile) ? (JSON.parse(readFileSync(clockFile, "utf8")) as { skew: number }).skew : 0);
   const lab = real ? undefined : labWorld(dir, clock);
 
@@ -44,7 +52,7 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
   let queued = false;
 
   const core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), await shellPackage({ work: join(dir, "work") })], dailyTokenAlert: options.dailyTokenAlert,
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), await shellPackage({ work: join(dir, "work") }), filesPackage({ home, work: join(dir, "work"), backup: join(dir, "backup"), rules: () => settingsOf(dir).files ?? {} })], dailyTokenAlert: options.dailyTokenAlert,
     entrance: {
       show: item => seen.delete(`${item.kind === "standing" ? "G" : "A"}${item.id}`),
       presence: () => pages.size ? "网页开着" : "没开着网页",
@@ -52,7 +60,7 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
     onModelError: why => { problem = why; halt(); push(); }, // 模型连不上就别再拨，免得几天一晃过去什么都没办
     onChange: () => push(),
   });
-  const state = (): State => stateOf(core, { real: !!real, skew: clock.skew, forwarding: !!forwarding, problem });
+  const state = (): State => stateOf(core, { real: !!real, files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
     if (queued) return;
@@ -128,6 +136,17 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
       core.changed();
     },
     habits: body => { core.memory.setHabits(text(body, "text")); core.changed(); },
+    /** 不让看的和单独放行的，整个换成新的。 */
+    files: body => {
+      const paths = (key: string) => {
+        const list = body[key];
+        if (!Array.isArray(list) || list.length > 200 || !list.every(item => typeof item === "string" && /^[~/]/.test(item) && item.length < 1000)) throw new Refused("路径要用 ~ 或 / 开头");
+        return [...new Set(list.map((item: string) => item.trim().replace(/(.)\/+$/, "$1")))];
+      };
+      writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...settingsOf(dir), files: { block: paths("block"), allow: paths("allow") } }, null, 1));
+      core.journal.add("did", { text: "主人改了哪些文件能看" });
+      core.changed();
+    },
     skill: body => { if (!core.skills.remove(text(body, "name", 40))) throw new Refused("没有这个技能"); core.changed(); },
     forward: body => {
       if (!lab) throw new Refused("真用的时候不能拨钟");
@@ -167,6 +186,11 @@ export async function startLab(options: { dir: string; port: number; brain: Brai
       // 只认本机自己的页面。别的网站借浏览器发来的、换了主机名绕进来的都不收。
       if (![`127.0.0.1:${server.port}`, `localhost:${server.port}`].includes(host) || (origin && origin !== `http://${host}`)) return new Response("不收", { status: 403 });
       if (request.method === "GET" && url.pathname === "/api/state") return Response.json(state());
+      // 全部记录，一行一条，带上是谁的哪封信引起的。
+      if (request.method === "GET" && url.pathname === "/api/trace") {
+        const rows = core.store.all("select j.*, (select text from journal t where t.kind='turn' and t.turn=j.turn) cause from journal j order by j.id");
+        return new Response(rows.map(row => JSON.stringify(row)).join("\n"), { headers: { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": "attachment; filename=xuanwu-trace.jsonl", "cache-control": "no-store" } });
+      }
       if (request.method === "GET" && url.pathname === "/api/events") {
         server.timeout(request, 0);
         return events(request.signal);

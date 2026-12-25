@@ -72,8 +72,10 @@ export async function shellPackage(options: { work: string; limits?: ShellLimits
     params: Type.Object({ command: Type.String({ description: "bash 命令，可以多行", maxLength: 60_000 }) }),
     preview: ({ command }) => `跑命令：${command}`,
     trace: ({ command }) => `跑了命令：${command.length > 200 ? `${command.slice(0, 200)}……` : command}`,
-    run: async ({ command }, _id, signal) => {
+    run: async ({ command }, _id, signal, log) => {
+      log?.("command", "start", { command });
       const { code, output, why } = await runBoxed(work, command, signal, limits);
+      log?.("command", "end", { code, ...(why ? { why } : {}), output: output.slice(0, 500) });
       const end = why === "时间到了" ? `跑了 ${seconds} 秒，时间到了，已经停掉` : why ? "被叫停了，没跑完" : code === 0 ? "跑完了" : `没成，退出码 ${code ?? "没有，被系统杀掉"}`;
       return { ok: !why && code === 0, text: `${output || "（没有输出）"}\n\n【${end}】` };
     },

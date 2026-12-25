@@ -7,7 +7,7 @@ import type { State } from "./state.ts";
 let state: State | undefined;
 let linked = false;
 let sending = false;
-let tab: "todo" | "memory" | "grant" | "journal" | "world" = "todo";
+let tab: "todo" | "memory" | "files" | "grant" | "journal" | "world" = "todo";
 /** 正在改的那一条。改的时候这一栏不重画，免得把写到一半的字冲掉。 */
 let editing = "";
 const reported = new Set<string>();
@@ -90,7 +90,7 @@ function render(): void {
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
   if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
   if (paint(desk, "desk", [s.waiting, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["memory", "记忆"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id !== "world" || !s.real).map(([id, text]) => {
+  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["memory", "记忆"], ["files", "文件"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : id !== "files" || s.files).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => { tab = id; editing = ""; render(); };
     return one;
@@ -98,6 +98,7 @@ function render(): void {
   if (tab === "world") paint(side, "side", "world", () => [world.root]);
   else if (tab === "todo") paint(side, "side", [tab, s.todos, s.jobs, s.alarms], () => todoTab(s));
   else if (tab === "memory") paint(side, "side", editing ? [tab, editing] : [tab, s.memory, s.skills, s.habits], () => memoryTab(s));
+  else if (tab === "files" && s.files) paint(side, "side", editing ? [tab, editing] : [tab, s.files], () => filesTab(s.files!));
   else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
   else paint(side, "side", [tab, s.journal, s.tokensToday], () => journalTab(s));
   world.jobs(s.jobs);
@@ -212,6 +213,25 @@ function memoryTab(s: State): Kid[] {
     section("会的技能", s.skills.map(skill => row(skill.name, [note(skill.when)], [button("删", () => post("skill", { name: skill.name }), { icon: "x", small: true })])), "还没有。教它一遍做法，它就会存下来"),
     section("你的习惯", [editing === "habits" ? editor("habits", "改习惯", s.habits, 16, text => post("habits", { text }))
       : tag("div", "lab-habits", {}, prose(s.habits), edit("habits"))], ""),
+  ];
+}
+
+const FILE_WORD: Record<string, string> = { read: "读了", list: "看了目录", find: "在里面找", take: "拿了一份", write: "写到", edit: "改", move: "挪走", delete: "删", written: "写好了", denied: "拦下了" };
+function filesTab(files: NonNullable<State["files"]>): Kid[] {
+  const save = (change: { block?: string[]; allow?: string[] }) => post("files", { block: files.block, allow: files.allow, ...change });
+  const rules = (key: "block" | "allow", title: string, empty: string) => section(title, [
+    ...files[key].map(path => row(path, [], [button("删", () => save({ [key]: files[key].filter(item => item !== path) }), { icon: "x", small: true })])),
+    editing === key ? editor(key, title, "", 1, text => save({ [key]: [...files[key], text.trim()] })) : button("加一个", async () => { editing = key; render(); }, { small: true }),
+  ], empty);
+  const denied = files.seen.filter(item => item.status === "denied");
+  const line = (item: typeof files.seen[number]) => row(item.path, [note(`${FILE_WORD[item.status] ?? item.status}，${dayText(item.at)} ${clockText(item.at, true)}${item.by ? `，起因：${item.by === "主人" ? "你说的话" : item.by}` : ""}${item.why ? `，${item.why}` : ""}`)]);
+  return [
+    ...(denied.length ? [section(`拦下的 ${denied.length}`, denied.slice(0, 20).map(line), "")] : []),
+    rules("block", "不让看的地方", ""),
+    rules("allow", "单独放行的", ""),
+    tag("section", "lab-section", {}, note("主目录里别的都能看。点开头的设置、.env、私钥、.git 这类放密钥的地方一直不让看，要看就单独放行。路径用 ~ 或 / 开头。")),
+    section("最近看过和动过的", files.seen.filter(item => item.status !== "denied").slice(0, 100).map(line), "还没有"),
+    tag("section", "lab-section", {}, tag("a", "ds-btn ds-btn--sm lab-link", { href: "/api/trace", download: "xuanwu-trace.jsonl" }, "导出全部记录"), note("用过的每个工具、碰过的文件、网址、命令都在里面，只能加不能改。")),
   ];
 }
 

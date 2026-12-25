@@ -336,7 +336,7 @@ export class Gate {
       return true;
     });
     if (!claimed) return;
-    const work = action.run(args, `A${row.id}`)
+    const work = action.run(args, `A${row.id}`, undefined, this.d.journal.log({ turn: this.causeOf(row).turn, action: row.id }))
       .then(receipt => this.settle(row.id, receipt), (error: unknown) => this.lost(row.id, error instanceof Error ? error.message : String(error)))
       .finally(() => this.inflight.delete(work));
     this.inflight.add(work);

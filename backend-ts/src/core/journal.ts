@@ -1,5 +1,6 @@
 import type { Clock } from "./clock.ts";
 import type { Row, Store } from "./db.ts";
+import type { Log } from "./package.ts";
 
 export type Outcome = "done" | "failed" | "unclear" | "running";
 /** silent：结果会另外来，这张回执不用再说，例如活开工了。 */
@@ -14,6 +15,11 @@ export class Journal {
       at: this.clock.now(), kind, turn: values.turn, action: values.action, grant_root: values.grantRoot,
       amount: values.amount, status: values.status, text: values.text ?? "",
     });
+  }
+
+  /** 给包用的记事本：写明是哪个回合、哪个动作、哪个活引起的。 */
+  log(from: { turn?: number; action?: number; job?: string }): Log {
+    return (kind, status, detail) => { this.add(kind, { turn: from.turn, action: from.action, status, text: JSON.stringify(from.job ? { ...detail, job: from.job } : detail) }); };
   }
 
   /** 下一个回合的编号。 */

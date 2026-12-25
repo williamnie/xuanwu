@@ -5,6 +5,9 @@ import type { Letter } from "./inbox.ts";
 /** 看、改、发、撤不回。 */
 export type Level = "look" | "change" | "send" | "irreversible";
 
+/** 程序自己往流水里记一笔：碰了哪个文件、上了哪个网址、跑了什么命令。只增不改，agent 碰不到。 */
+export type Log = (kind: "file" | "web" | "command", status: string, detail: Record<string, unknown>) => void;
+
 export interface Action<A = any> {
   name: string;
   level: Level;
@@ -23,7 +26,7 @@ export interface Action<A = any> {
   /** 只看不改、但也该让主人在流水里看到的，写一句做了什么。 */
   trace?(args: A): string;
   /** 密钥在这里面，agent 拿不到。抛错表示不知道做成了没有；确定没做成就返回 ok: false。看的动作会收到 signal，回合被打断时要马上停。 */
-  run(args: A, id: string, signal?: AbortSignal): Promise<Receipt>;
+  run(args: A, id: string, signal?: AbortSignal, log?: Log): Promise<Receipt>;
   /** 断电后用来查结果。 */
   check?(id: string): Promise<"done" | "not_done" | "unknown">;
 }
@@ -42,7 +45,7 @@ export interface Worker {
   /** 只查不改的不用过关口，要改东西的过。 */
   level: "look" | "change";
   description: string;
-  start(job: { id: string; task: string; progress(text: string): void; finish(ok: boolean, result: string): void }): {
+  start(job: { id: string; task: string; progress(text: string): void; finish(ok: boolean, result: string): void; log?: Log }): {
     /** 先断网，再连子进程一起结束；返回还剩几个没退出的进程。 */
     stop(): Promise<number>;
   };
