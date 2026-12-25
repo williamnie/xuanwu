@@ -3,6 +3,7 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import { searchWeb, type WebSearchProvider } from "../../pi/tools/webSearch/client.ts";
+import { stamp } from "../clock.ts";
 import type { Brain } from "../model.ts";
 
 export interface Hit { title: string; url: string; snippet: string }
@@ -30,7 +31,8 @@ export function sourceOf(settings: SearchSettings, brain: Brain): WebSource {
 function codexSource(brain: Brain): WebSource {
   return { id: "codex", async search(query, signal) {
     const message = await brain.runtime.streamSimple(brain.model, {
-      systemPrompt: `用网页搜索搜用户给的词，把搜到的结果列成 JSON 数组，最多 ${LIMIT} 条，每条 {"title","url","snippet"}。snippet 摘网页里跟搜索词有关的原文和日期，不加自己的话。只输出 JSON，搜不到就输出 []。`,
+      systemPrompt: `现在是 ${stamp(Date.now())}。用网页搜索查用户给的词，只输出一个 JSON 数组，最多 ${LIMIT} 条，每条 {"title","url","snippet"}。
+第一条的 title 写“搜到的答案”，snippet 写搜索直接给出的具体内容，数字、日期、单位都写全，url 写来源，没有就留空。后面几条是相关网页，snippet 摘原文和日期。只写搜到的，不用自己的知识补。搜不到就输出 []。`,
       messages: [{ role: "user", content: query, timestamp: Date.now() }],
     } as never, { reasoning: "low", signal, onPayload: (body: unknown) => ({ ...body as object, tools: [{ type: "web_search" }] }) }).result();
     if (message.stopReason !== "stop") throw new Error(message.errorMessage || "搜索断了");
@@ -50,7 +52,18 @@ const wrapped6 = new BlockList();
 for (const [net, bits] of [["2001::", 32], ["2001:db8::", 32], ["2002::", 16]] as const) wrapped6.addSubnet(net, bits, "ipv6");
 const isPublic = (ip: string) => isIP(ip) === 4 ? !inside.check(ip, "ipv4") : isIP(ip) === 6 && outside6.check(ip, "ipv6") && !wrapped6.check(ip, "ipv6");
 
-export interface ReadOptions { resolve?(host: string): Promise<string[]>; /** 只给测试用：放行的地址。 */ allow?: string[] }
+/** 有的代理把所有域名都解析成这一段的占位地址，真实地址要另外查。 */
+const placeholder = new BlockList();
+placeholder.addSubnet("198.18.0.0", 15, "ipv4");
+/** 绕开本机的域名解析，直接问公共解析服务。只在遇到占位地址时用。 */
+async function realAddress(host: string, signal: AbortSignal): Promise<string[]> {
+  const reply = await fetch(`https://1.1.1.1/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { accept: "application/dns-json" }, signal, redirect: "error" });
+  if (!reply.ok) throw new Error(`查不到真实地址：${reply.status}`);
+  const { Answer = [] } = await reply.json() as { Answer?: Array<{ type: number; data: string }> };
+  return Answer.filter(item => item.type === 1).map(item => item.data);
+}
+
+export interface ReadOptions { resolve?(host: string): Promise<string[]>; real?(host: string, signal: AbortSignal): Promise<string[]>; /** 只给测试用：放行的地址。 */ allow?: string[] }
 const MAX_BYTES = 2_000_000;
 const MAX_TEXT = 12_000;
 
@@ -66,11 +79,13 @@ export async function readablePage(address: string, signal: AbortSignal, options
   throw new Error("跳转太多次");
 }
 
-async function get(url: URL, signal: AbortSignal, { resolve, allow = [] }: ReadOptions): Promise<{ next?: string; type: string; body: Buffer }> {
+async function get(url: URL, signal: AbortSignal, { resolve, real = realAddress, allow = [] }: ReadOptions): Promise<{ next?: string; type: string; body: Buffer }> {
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("只读 http 和 https 网页");
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  const found = isIP(host) ? [host] : await (resolve ?? (async name => (await dnsLookup(name, { all: true })).map(item => item.address)))(host);
-  if (!found.length || !found.every(ip => isPublic(ip) || allow.includes(ip))) throw new Error("这个地址在本机或内网，不读");
+  let found = isIP(host) ? [host] : await (resolve ?? (async name => (await dnsLookup(name, { all: true })).map(item => item.address)))(host);
+  if (!isIP(host) && found.some(ip => isIP(ip) === 4 && placeholder.check(ip, "ipv4"))) found = await real(host, signal);
+  if (!found.length) throw new Error("查不到这个网站的地址");
+  if (!found.every(ip => isPublic(ip) || allow.includes(ip))) throw new Error("这个地址在本机或内网，不读");
   const ip = found[0];
   return await new Promise((yes, no) => {
     const request = (url.protocol === "https:" ? https : http).request(url, {
