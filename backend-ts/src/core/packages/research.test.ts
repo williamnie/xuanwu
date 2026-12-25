@@ -140,3 +140,12 @@ test("读网页：代理把域名解析成 198.18 的占位地址时，另查真
     expect(text).toContain("来的是 site.example");
   } finally { void server.stop(true); }
 });
+
+test("它知道现在是几号几点，每件活都按开工的时候算", async () => {
+  let first: any;
+  const { run } = await lab([context => { first = context; return say("好"); }]);
+  run("查今天的新闻");
+  await soon();
+  const now = new Date(), two = (n: number) => String(n).padStart(2, "0");
+  expect(JSON.stringify(first.messages[0])).toContain(`${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`);
+});
