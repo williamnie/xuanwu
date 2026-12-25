@@ -138,7 +138,7 @@ function talkLines(s: State): Kid[] {
       tag("div", "ds-msg-head", {}, tag("span", "ds-role", {}, { reply: "玄武", proactive: "玄武主动说", reminder: "提醒" }[line.how] ?? line.how), time),
       prose(line.text), line.how === "reminder" || (!line.did.length && line.how !== "reply") ? null : didList(line.did)));
   }
-  if (!s.talk.length) lines.push(tag("div", "lab-empty", {}, icon("message-square", 34), tag("p", "", {}, "说一件要跟几天的事，再把钟拨快，看它自己回来")));
+  if (!s.talk.length) lines.push(tag("div", "lab-empty", {}, icon("message-square", 34), tag("p", "", {}, s.real ? "跟它说件事，它会记着、去查、到点来找你" : "说一件要跟几天的事，再把钟拨快，看它自己回来")));
   if (s.thinking?.from === "owner") lines.push(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"), note(s.thinking.tools ? `正在想，已用 ${s.thinking.tools} 个工具` : "正在想")));
   if (s.problem) lines.push(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(`模型出错：${s.problem}\n你的话收着了，恢复了接着办。`)));
   return lines;
