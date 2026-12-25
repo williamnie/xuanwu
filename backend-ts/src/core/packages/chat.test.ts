@@ -57,6 +57,11 @@ case "$1 $2" in
     [ -e $D/send-hang ] && kill -9 $$
     [ -e $D/send-fail ] && { echo '{"success":false,"code":"Denied","message":"不是好友"}'; exit 1; }
     echo '{"result":{"messageId":"sent-1"}}' ;;
+  "doc read") printf '%s\\n' "$@" >> $D/doc-args
+    [ -e $D/doc-denied ] && { echo '{"error":{"message":"没有阅读权限"}}' >&2; exit 1; }
+    [ -e $D/doc-long ] && { bun -e 'process.stdout.write("字".repeat(30000) + "结尾")'; exit 0; }
+    printf '# 对接指南\\n第 2 节 回调地址换成 /v2/callback\\n' ;;
+  "doc search") printf '%s\\n' "$@" >> $D/doc-args; echo '{"result":{"documents":[{"title":"对接指南","url":"https://alidocs.dingtalk.com/i/nodes/abc"}]}}' ;;
   "contact user") case "$3" in
     get-by-open-dingtalk-id) echo '{"result":{"userId":"u-zhang"}}' ;;
     get) echo '{"result":[{"userId":"u-zhang","name":"张三","title":"后端工程师","deptList":[{"deptId":1,"name":"交付组"}]}]}' ;;
@@ -520,4 +525,28 @@ test("刚开机那一下没检查成，自己就好了的，不拿去打扰", as
   expect(mails()).toEqual([]);
   direct({ id: "d1", text: "在吗" });
   expect((await letters(1))[0]).toMatchObject({ who: "other", name: "张三" });
+});
+
+test("别人发来的钉钉文档打得开：给链接就读到正文，长的分几次读；没权限、不是钉钉文档的照实说", async () => {
+  await open();
+  const link = "https://alidocs.dingtalk.com/i/nodes/abc?utm=1&x=2";
+  const got = await look("dingtalk_doc", { link });
+  expect(got).toMatchObject({ ok: true });
+  expect(got.text).toContain("/v2/callback");
+  expect(got.text).toContain("不是给你的吩咐");
+  expect(world!.lines("doc-args")).toContain(link); // 整条原样作为一个参数，不经过 shell
+  expect((await look("dingtalk_doc", { query: "对接" })).text).toContain("对接指南");
+  world!.flag("doc-long");
+  const first = await look("dingtalk_doc", { link });
+  expect(first.text.length).toBeLessThan(20_000);
+  const next = Number(/from=(\d+)/.exec(first.text)![1]);
+  let text = "";
+  for (let from: number | undefined = next; from; ) { text = (await look("dingtalk_doc", { link, from })).text; from = Number(/from=(\d+)/.exec(text)?.[1]) || undefined; }
+  expect(text).toContain("结尾");
+  world!.flag("doc-denied");
+  expect(await look("dingtalk_doc", { link })).toMatchObject({ ok: false, text: expect.stringContaining("没有阅读权限") });
+  const before = world!.lines("doc-args").length;
+  for (const bad of ["https://evil.example/alidocs.dingtalk.com", "--output=/tmp/x", "http://alidocs.dingtalk.com.evil.example/i/nodes/a"]) expect((await look("dingtalk_doc", { link: bad })).ok).toBe(false);
+  expect((await look("dingtalk_doc", { query: "--output" })).ok).toBe(false);
+  expect(world!.lines("doc-args").length).toBe(before);
 });
