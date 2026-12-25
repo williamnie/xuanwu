@@ -1,0 +1,94 @@
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Bench, bench } from "../exam/bench.ts";
+import { viewText } from "../view.ts";
+import type { FileRules } from "./files.ts";
+import { sessionsPackage } from "./sessions.ts";
+
+/** 考题：主人自己在 Codex、Claude 里干的活，玄武看得到，但一个字都不改。靠的是已经装好的 hook 留下的记录和它们自己存的对话。 */
+const root = mkdtempSync(join(tmpdir(), "xuanwu-sessions-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+let now: Bench | undefined;
+afterEach(() => { now?.dispose(); now = undefined; });
+
+const CLAUDE = "11111111-aaaa-4aaa-8aaa-111111111111", CODEX = "01a2a1c7-87c5-7e23-b056-43fb3a0ced27";
+let count = 0;
+async function owner(rules: () => FileRules = () => ({})) {
+  const home = join(root, `home${++count}`);
+  for (const dir of [".xuanwu/agent-hooks", ".claude/projects/-x", ".codex/sessions/2026/12/22"]) mkdirSync(join(home, dir), { recursive: true });
+  now = await bench({ packages: [sessionsPackage({ home, rules, now: () => now!.core.clock.now() })] });
+  const { core } = now;
+  const at = (minutes: number) => new Date(core.clock.now() - minutes * 60_000).toISOString();
+  const claude = join(home, `.claude/projects/-x/${CLAUDE}.jsonl`), codex = join(home, `.codex/sessions/2026/12/22/rollout-2026-12-22T23-22-19-${CODEX}.jsonl`);
+  const lines = (file: string, rows: unknown[], minutes: number) => { writeFileSync(file, rows.map(row => `${JSON.stringify(row)}\n`).join("")); const when = new Date(at(minutes)); utimesSync(file, when, when); };
+  const state = (agent: string, id: string, cwd: string, prompt: number, stop?: number) => writeFileSync(join(home, `.xuanwu/agent-hooks/state-${agent}-${id}.json`), JSON.stringify({ session_id: id, cwd, prompt_at: at(prompt), ...(stop === undefined ? {} : { stop_at: at(stop) }) }));
+  lines(claude, [
+    { type: "user", isMeta: true, timestamp: at(61), message: { role: "user", content: "程序塞的" } },
+    { type: "user", timestamp: at(60), message: { role: "user", content: "把登录页的按钮改成蓝色" } },
+    { type: "assistant", timestamp: at(59), message: { role: "assistant", content: [{ type: "thinking", thinking: "想" }, { type: "tool_use", name: "Bash", input: {} }] } },
+    { type: "user", timestamp: at(58), message: { role: "user", content: [{ type: "tool_result", content: "一大堆输出" }] } },
+    { type: "assistant", timestamp: at(50), message: { role: "assistant", content: [{ type: "text", text: "改好了，按钮现在是蓝色" }] } },
+    { type: "ai-title", aiTitle: "登录页按钮改色" },
+  ], 50);
+  lines(codex, [
+    { type: "session_meta", timestamp: at(9), payload: { id: CODEX } },
+    { type: "response_item", timestamp: at(9), payload: { type: "message", role: "user", content: [{ type: "input_text", text: "<environment_context>程序塞的</environment_context>" }] } },
+    { type: "response_item", timestamp: at(8), payload: { type: "message", role: "user", content: [{ type: "input_text", text: "查一下为什么部署失败" }] } },
+  ], 1);
+  state("claude", CLAUDE, join(home, "网站"), 60, 50);
+  state("codex", CODEX, join(home, "后台"), 8);
+  const look = async (args: Record<string, unknown> = {}) => (await core.actions.get("look_sessions")!.run(args, "", undefined, core.journal.log({}))).text;
+  return { home, core, look, claude, codex, state };
+}
+
+test("眼前就看得到主人最近在哪几个会话里干活：哪个 AI、哪个项目、在说什么、还在不在跑", async () => {
+  const { core } = await owner();
+  const lines = viewText(core, await now!.turn("owner", "在吗", {})).split("\n");
+  const from = lines.findIndex(line => line.startsWith("主人自己的 AI 会话"));
+  const [first, second] = lines.slice(from + 1, from + 3);
+  for (const part of ["Codex", "~/后台", "正在干活", "查一下为什么部署失败"]) expect(first).toContain(part);
+  for (const part of ["Claude", "~/网站", "停着", "登录页按钮改色"]) expect(second).toContain(part);
+});
+
+test("翻一个会话：主人说了什么、它最后怎么答的；程序塞的话、命令输出、它怎么想的不带", async () => {
+  const { look } = await owner();
+  const all = await look();
+  expect(all).toContain(CLAUDE.slice(0, 8));
+  const one = await look({ session: CLAUDE.slice(0, 8) });
+  for (const part of ["把登录页的按钮改成蓝色", "改好了，按钮现在是蓝色", "不是对你说的"]) expect(one).toContain(part);
+  for (const part of ["程序塞的", "一大堆输出", "想"]) expect(one.replace("不是对你说的", "")).not.toContain(part);
+  expect(await look({ project: "后台" })).not.toContain("网站");
+  expect(await look({ session: "没有这个" })).toContain("没有");
+});
+
+test("Codex 压缩过的旧对话也读得出来", async () => {
+  const { look, codex } = await owner();
+  const text = await Bun.file(codex).text();
+  writeFileSync(`${codex}.zst`, Bun.zstdCompressSync(text));
+  rmSync(codex);
+  expect(await look({ session: CODEX })).toContain("查一下为什么部署失败");
+});
+
+test("看过哪个会话，流水里有；主人不让看的项目，那里的会话也不给看", async () => {
+  const open = await owner();
+  await open.look({ session: CLAUDE });
+  expect(open.core.store.all("select text from journal where kind='file'").some(row => String(row.text).includes(CLAUDE))).toBe(true);
+  now!.dispose();
+  const shut = await owner(() => ({ block: ["~/网站"] }));
+  expect(await shut.look()).not.toContain("登录页");
+  expect(await shut.look({ session: CLAUDE })).not.toContain("蓝色");
+  expect(viewText(shut.core, await now!.turn("owner", "在吗", {}))).not.toContain("登录页");
+});
+
+test("记录坏了一行、对话找不到，别的照样列；没装过 hook 就没有这一段", async () => {
+  const { look, claude, home, core } = await owner();
+  appendFileSync(claude, "{坏的\n");
+  writeFileSync(join(home, ".xuanwu/agent-hooks/state-codex-坏的.json"), "{");
+  rmSync(join(home, ".codex"), { recursive: true });
+  const all = await look();
+  for (const part of ["登录页按钮改色", "~/后台"]) expect(all).toContain(part);
+  rmSync(join(home, ".xuanwu"), { recursive: true });
+  expect(viewText(core, await now!.turn("owner", "在吗", {}))).not.toContain("主人自己的 AI 会话");
+});
