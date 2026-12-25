@@ -60,7 +60,7 @@ async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdi
   };
   const answered = (n = 1) => until(s => s.talk.filter(line => line.how === "reply").length === n && !s.thinking);
   const phone = async () => {
-    const uri = new URL((await (await post("pair", { name: "手机", kind: "phone" })).json() as { uri: string }).uri);
+    const uri = new URL((await (await post("pair", { name: "手机", kind: "phone", code: newCode(join(dir, "core")) })).json() as { uri: string }).uri);
     const base = `http://127.0.0.1:${new URL(uri.searchParams.get("hub")!).port}/api/app/`;
     const headers = { authorization: `Bearer ${uri.searchParams.get("token")}` };
     return {

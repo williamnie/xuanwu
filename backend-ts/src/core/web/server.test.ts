@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep, getCurrentTools } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { bench } from "../exam/bench.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import { newCode } from "./browsers.ts";
@@ -332,7 +333,7 @@ test("网页上开关钉钉：没填本人的号不让开，开了马上有，�
   expect((await empty.json()).error).toContain("openDingTalkId");
   expect(lab!.core.actions.has("dingtalk_send")).toBe(false);
 
-  expect((await post("chat", { id: "dingtalk", on: true, self: "od-self-1" })).status).toBe(200);
+  expect((await post("chat", { id: "dingtalk", on: true, self: "od-self-1", code: newCode(dir) })).status).toBe(200);
   expect(lab!.core.actions.has("dingtalk_send")).toBe(true);
   expect(saved(dir)).toMatchObject({ files: { block: ["~/私"] }, chats: { dingtalk: { on: true, set: { DWS_SELF_ID: "od-self-1" } } } });
   expect((await state()).chats[0]).toMatchObject({ on: true, filled: true });
@@ -476,4 +477,91 @@ test("码只能用一次、十分钟作废、猜错五次作废；浏览器记�
   await again.post("forget", { id: browsers[1].id });
   expect((await asSecond("state")).status).toBe(401);
   expect(await Promise.race([(async () => { for (;;) if ((await open_.read()).done) return "断了"; })(), Bun.sleep(3000)])).toBe("断了");
+});
+
+/** 配好的手机：看得到卡，点得了。 */
+async function phoneOf(uri: string) {
+  const { searchParams } = new URL(uri), base = `${searchParams.get("hub")}/api/app/`, headers = { authorization: `Bearer ${searchParams.get("token")}`, "content-type": "application/json" };
+  const cards = async () => ((await (await fetch(`${base}feed`, { headers })).json()) as { items: Array<{ type: string; card: { id: string; headline: string; updated_at: string; intent: string; risk: string } }> }).items.filter(item => item.type === "card").map(item => item.card);
+  const tap = async (decision: "approve" | "reject", like = "") => {
+    for (const end = Date.now() + 5000; Date.now() < end; await Bun.sleep(20)) for (const card of await cards()) if (card.headline.includes(like)) return (await fetch(`${base}cards/${card.id}/decision`, { method: "POST", headers, body: JSON.stringify({ decision, expected_updated_at: card.updated_at }) })).status;
+    return 0;
+  };
+  expect((await fetch(`${base}meta`, { headers })).status).toBe(200);
+  return { cards, tap };
+}
+
+test("网页上点不了同意，只能点不做；同意要在手机或桌宠上点", async () => {
+  const sent: string[] = [];
+  const web = await open([uses(call("mail", { text: "一" })), say("等你点"), uses(call("mail", { text: "二" })), say("等你点")], undefined, true);
+  lab!.core.plug({ id: "mail", actions: [{ name: "mail", level: "send", description: "发信", params: Type.Object({ text: Type.String() }), preview: (args: any) => `发信：${args.text}`, run: (args: any) => { sent.push(args.text); return Promise.resolve({ ok: true, text: "发了" }); } }] });
+  const phone = await phoneOf((await (await web.post("pair", { name: "手机", kind: "phone", code: newCode(web.dir) })).json() as { uri: string }).uri);
+  await web.post("say", { text: "发一封" });
+  const { waiting: [one] } = await web.until(s => s.waiting.length === 1 && !s.thinking);
+  const no = await web.post("card", { ref: one.ref, ok: true });
+  expect([no.status, (await no.json() as { error: string }).error]).toEqual([409, expect.stringContaining("桌宠或手机")]);
+  await Bun.sleep(100);
+  expect(sent).toEqual([]);
+  expect(await phone.tap("approve", "发信")).toBe(200);
+  await web.until(() => sent.length === 1);
+  await web.post("say", { text: "再发一封" });
+  const { waiting: [two] } = await web.until(s => s.waiting.length === 1 && !s.thinking);
+  expect((await web.post("card", { ref: two.ref, ok: false })).status).toBe(200);
+  await web.until(s => s.waiting.length === 0);
+  expect(sent).toEqual(["一"]);
+});
+
+test("网页上放权的事也要在手机或桌宠上点：配设备、放行文件、恢复授权、解除禁止、认定钉钉上谁是主人；收紧的马上生效", async () => {
+  const web = await open([], undefined, true);
+  // 一台都没配过，没地方点：要终端里拿的码。
+  const bare = await web.post("pair", { name: "手机", kind: "phone" });
+  expect([bare.status, (await bare.json() as { command: string }).command]).toEqual([428, expect.stringContaining("code.ts")]);
+  expect((await web.post("pair", { name: "手机", kind: "phone", code: "AAAA-AAAA-AAAA" })).status).toBe(409);
+  expect((await web.state()).devices).toEqual([]);
+  const code = newCode(web.dir);
+  const phone = await phoneOf((await (await web.post("pair", { name: "手机", kind: "phone", code })).json() as { uri: string }).uri);
+  expect((await web.post("pair", { name: "又一台", kind: "phone", code })).status).toBe(409);
+  // 有了手机：网页等着，手机上点了才成。
+  const second = web.post("pair", { name: "桌宠", kind: "pet" });
+  const { asks } = await web.until(s => s.asks.length === 1);
+  expect(asks[0].text).toContain("桌宠");
+  expect((await web.state()).devices.map(device => device.name)).toEqual(["手机"]);
+  expect((await web.post("card", { ref: asks[0].ref, ok: true })).status).toBe(409);
+  expect((await phone.cards())[0]).toMatchObject({ intent: "confirm", risk: "high" });
+  expect(await phone.tap("approve", "桌宠")).toBe(200);
+  expect((await second).status).toBe(200);
+  expect((await web.state()).asks).toEqual([]);
+  // 收紧不用点；放松要点，点了不做就没改。
+  expect((await web.post("files", { block: ["~/私人"], allow: [] })).status).toBe(200);
+  for (const [body, words] of [[{ block: ["~/私人"], allow: ["~/.ssh/config"] }, "~/.ssh/config"], [{ block: [], allow: [] }, "~/私人"]] as const) {
+    const loosen = web.post("files", body);
+    expect(await phone.tap("reject", words)).toBe(200);
+    expect((await loosen).status).toBe(409);
+  }
+  expect((await web.state()).files).toMatchObject({ block: ["~/私人"], allow: [] });
+  const { store } = lab!.core;
+  const add = (kind: string, state: string) => store.insert("grants", { kind, action: "write_file", state, spec: JSON.stringify({ who: ["张三"], action: "write_file", args: {}, times: 1, period: "day", until: "2099-01-01", why: "试" }), created_at: Date.now(), updated_at: Date.now() });
+  const paused = add("standing", "paused"), ban = add("ban", "on"), live = add("standing", "on");
+  const now = (id: number) => store.get<{ state: string }>("select state from grants where id=?", id)!.state;
+  expect((await web.post("grant", { ref: `G${live}`, state: "paused" })).status).toBe(200);
+  expect(now(live)).toBe("paused");
+  for (const [id, state, was] of [[paused, "on", "paused"], [ban, "off", "on"]] as const) {
+    const asking = web.post("grant", { ref: `G${id}`, state });
+    await web.until(s => s.asks.length === 1);
+    expect(now(id)).toBe(was);
+    expect(await phone.tap("approve")).toBe(200);
+    expect((await asking).status).toBe(200);
+    expect(now(id)).toBe(state);
+  }
+  const chat = web.post("chat", { id: "dingtalk", on: true, self: "别人的号" });
+  expect(await phone.tap("reject", "别人的号")).toBe(200);
+  expect((await chat).status).toBe(409);
+  expect(lab!.core.actions.has("dingtalk_send")).toBe(false);
+  // 网页关了，手机上那张跟着收走。
+  const gone = new AbortController();
+  const left = fetch(`${web.url}/api/pair`, { method: "POST", signal: gone.signal, headers: { "content-type": "application/json", cookie: web.cookie }, body: JSON.stringify({ name: "没人等", kind: "phone" }) }).catch(() => undefined);
+  await web.until(s => s.asks.length === 1);
+  gone.abort(); await left;
+  await web.until(s => s.asks.length === 0);
+  expect((await web.state()).devices.some(device => device.name === "没人等")).toBe(false);
 });

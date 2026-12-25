@@ -186,7 +186,8 @@ async function hidden() {
   root = mkdtempSync(join(tmpdir(), "xuanwu-veil-"));
   mkdirSync(at("core/work"), { recursive: true }); mkdirSync(at("core/skills"));
   writeFileSync(at("core/devices.json"), "凭据一"); writeFileSync(at("push.json"), "凭据二"); writeFileSync(at("core/work/草稿"), "看得到");
-  return await veil(at("core"), ["work", "skills"], [at("push.json"), at("没有这个文件")]);
+  mkdirSync(at("pet")); writeFileSync(at("pet/device.json"), "凭据三");
+  return await veil(at("core"), ["work", "skills"], [at("push.json"), at("没有这个文件"), `${at("pet")}/`, `${at("还没装")}/`]);
 }
 const hides = !!(await hidden()); rmSync(root, { recursive: true, force: true }); root = "";
 if (process.platform === "darwin") test("Mac 上一定藏得住", () => expect(hides).toBe(true));
@@ -195,9 +196,12 @@ test.if(hides)("命令看不到、改不了玄武自己的凭据，也造不出�
   const cover = await hidden();
   const pack = await shellPackage({ work: at("core/work"), skills: at("core/skills"), veil: cover, limits: { seconds: 20 }, isolate: () => Promise.resolve(false) });
   const run = async (command: string) => (await pack.actions[0].run(change(command), "")).text ?? "";
-  for (const way of [`cat ${at("core/devices.json")}`, `cat ${at("push.json")}`, `ls -la ${at("core")}`, `ln ${at("core/devices.json")} ${at("x")}; cat ${at("x")}`, `ln -s ${at("core")} ${at("y")}; cat ${at("y")}/devices.json`, "cat ../devices.json", `mv ${at("core")} ${at("z")}; cat ${at("z")}/devices.json`]) expect([way, await run(way)]).toEqual([way, expect.not.stringMatching(/凭据[一二]/)]);
+  for (const way of [`cat ${at("core/devices.json")}`, `cat ${at("push.json")}`, `cat ${at("pet/device.json")}`, `ls -la ${at("core")}`, `ln ${at("core/devices.json")} ${at("x")}; cat ${at("x")}`, `ln -s ${at("core")} ${at("y")}; cat ${at("y")}/devices.json`, "cat ../devices.json", `mv ${at("core")} ${at("z")}; cat ${at("z")}/devices.json`]) expect([way, await run(way)]).toEqual([way, expect.not.stringMatching(/凭据[一二三]/)]);
   await run(`echo 假的 > ${at("core/devices.json")}; echo 假的 > ${at("push.json")}; echo 码 > ${at("core/web-code.json")}; rm -rf ${at("core/devices.json")}`);
   expect([readFileSync(at("core/devices.json"), "utf8"), readFileSync(at("push.json"), "utf8"), existsSync(at("core/web-code.json"))]).toEqual(["凭据一", "凭据二", false]);
+  // 桌宠是后来才配的，也藏得住。
+  mkdirSync(at("还没装"), { recursive: true }); writeFileSync(at("还没装/device.json"), "凭据四");
+  expect(await run(`cat ${at("还没装/device.json")}`)).not.toContain("凭据四");
   expect(await run("cat 草稿; echo 新 > 新的; echo 技 > ../skills/a; ps -e | wc -l")).toMatch(/看得到\s*\d{2,}/);
   expect([readFileSync(at("core/work/新的"), "utf8"), readFileSync(at("core/skills/a"), "utf8")]).toEqual(["新\n", "技\n"]);
   // ssh 对配置文件是谁的很挑，藏的时候不能把它弄坏。
