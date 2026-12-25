@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { type Clock, MINUTE } from "../clock.ts";
 import { Refused } from "../turn.ts";
 
-export interface Device { id: string; name: string; kind: "phone" | "pet"; hash: string; pairedAt: number; /** 第一次连上的时间。空着就是码还没人用。 */ firstAt?: number }
+export interface Device { id: string; name: string; kind: "phone" | "pet"; hash: string; pairedAt: number; /** 第一次连上的时间。空着就是码还没人用。 */ firstAt?: number;
+  /** 锁屏提醒：手机的推送地址，提到哪一刻为止，提过哪几件。 */ push?: { token: string; at: number; told: string[] } }
 /** 配对码多久没人用就作废。 */
 const CODE_LIFE = 10 * MINUTE;
 /** 对话里别处已经用掉的名字，设备不能叫这个。 */
@@ -45,6 +46,11 @@ export class Devices {
     const device = this.all().find(one => one.hash === hash);
     if (device && device.firstAt === undefined) { device.firstAt = this.clock.now(); this.save(this.list); }
     return device;
+  }
+
+  /** 记下推送地址；不给就是不提醒了。一个地址只属于一台。 */
+  setPush(id: string, push?: Device["push"]): void {
+    this.save(this.list.map(device => device.id === id ? { ...device, push } : push && device.push?.token === push.token ? { ...device, push: undefined } : device));
   }
 
   remove(id: string): Device {

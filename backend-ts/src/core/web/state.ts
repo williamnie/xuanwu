@@ -29,7 +29,7 @@ export interface State {
   /** 主人自己的手机和桌宠。waiting 是码还没人用。 */
   /** 倒计时要在哪个入口露面才开始数：主人刚说话的那个。 */
   spokeIn: string | null;
-  devices: Array<{ id: string; name: string; kind: "phone" | "pet"; online: boolean; waiting: boolean; usedAt: number | null }>;
+  devices: Array<{ id: string; name: string; kind: "phone" | "pet"; online: boolean; waiting: boolean; usedAt: number | null; /** 能收锁屏提醒。 */ push: boolean }>;
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 

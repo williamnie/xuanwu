@@ -1,10 +1,11 @@
-import { appMeta, type AppFeedPage, type AppStreamEvent } from "../../app/appContract.ts";
+import { appMeta, type AppFeedPage, type AppStreamEvent, checkAppContract } from "../../app/appContract.ts";
 import { MINUTE } from "../clock.ts";
 import type { Core } from "../core.ts";
 import { eventStream } from "../sse.ts";
 import { parseRef, Refused } from "../turn.ts";
 import { type Device, type Devices, lanAddress } from "./devices.ts";
 import { feedOf } from "./feed.ts";
+import type { Sender } from "./push.ts";
 
 export interface DoorOptions {
   core: Core; devices: Devices; port: number;
@@ -16,10 +17,14 @@ export interface DoorOptions {
   /** 按钮，直接绑定那一件，不经过模型。 */
   press: { card(ref: string, ok: boolean, from: string): void; cancel(ref: string, from: string): void; stop(ref: string): Promise<string> };
   changed(): void;
+  /** 送锁屏提醒的。没给就是没开。 */
+  sender?: Sender;
 }
 const TEXT_MAX = 4000;
 /** 手机 20 秒没动静就当断了，心跳要比它密。 */
 const BEAT = 8_000;
+/** 开着的 App 每 30 秒报一次。这么久没报，连接还在也不算在眼前，例如手机没电了。 */
+const LEASE = 90_000;
 const refusal = (status: number, message: string) => Response.json({ message }, { status });
 
 /**
@@ -29,6 +34,8 @@ const refusal = (status: number, message: string) => Response.json({ message }, 
 export class Door {
   private server?: Bun.Server<undefined>;
   private readonly links = new Map<string, Set<{ push(): void; close(): void }>>();
+  /** 每台最近一次确定开在眼前是什么时候。 */
+  private readonly alive = new Map<string, number>();
   private readonly watchers = new Set<() => void>();
   private readonly told = new Map<string, number>();
   /** 开不了门的原因，例如口被占了。 */
@@ -38,6 +45,9 @@ export class Door {
 
   get url(): string | undefined { return this.server && `http://${lanAddress()}:${this.server.port}`; }
   online(device: Device): boolean { return !!this.links.get(device.id)?.size; }
+
+  /** 开在主人眼前。手机到了后台会自己说，断得不干净的靠租约。 */
+  watching(device: Device): boolean { return this.online(device) && Date.now() - (this.alive.get(device.id) ?? 0) < LEASE; }
 
   /** 有设备就开着，没有就关上。撤掉的马上断。 */
   refresh(): void {
@@ -81,6 +91,7 @@ export class Door {
     if (request.method === "GET") {
       if (path === "meta") return Response.json(appMeta(new Date(), "玄武", "zh-CN"));
       if (path === "feed") return Response.json(this.feed());
+      if (path === "push-health") return Response.json(this.o.sender?.health ?? { status: "not_configured", last_failure_at: null, next_attempt_at: null });
       if (path === "events") return this.events(request.signal, device);
       return refusal(404, "新的玄武还没有这一项");
     }
@@ -88,8 +99,21 @@ export class Door {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) return refusal(400, "内容没写对");
     if (path === "messages") return this.say(request, body as Record<string, unknown>, device);
-    // 在不在线看它的连接，不用它报。
-    if (path === "presence") return Response.json({ ok: true });
+    if (path === "presence") {
+      if ((body as { online?: unknown }).online === true) this.alive.set(device.id, Date.now()); else this.alive.delete(device.id);
+      return Response.json({ ok: true });
+    }
+    if (path === "push-token") {
+      if (checkAppContract("app.push_token.v1", body).length) return refusal(400, "推送地址没写对");
+      const { token } = body as { token: string | null };
+      // 登记之前的事不补提。
+      if (token !== (device.push?.token ?? null)) this.o.devices.setPush(device.id, token ? { token, at: this.o.core.clock.now(), told: [] } : undefined);
+      return Response.json({ ok: true });
+    }
+    if (path === "push-test") {
+      const { sender } = this.o;
+      return Response.json({ result: !sender ? "NOT_CONFIGURED" : !device.push ? "UNREGISTERED" : await sender.send(device.push.token, "push-test", 1, "push-test", "这是一条测试通知") });
+    }
     const card = /^cards\/([^/]+)\/(decision|shown)$/.exec(path);
     if (!card) return refusal(404, "新的玄武还没有这一项");
     const ref = decodeURIComponent(card[1]);
@@ -152,6 +176,7 @@ export class Door {
         }
         sent = next;
       };
+      this.alive.set(device.id, Date.now());
       const link = { push: () => push(), close };
       this.links.set(device.id, (this.links.get(device.id) ?? new Set()).add(link));
       push(true);

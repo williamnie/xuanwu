@@ -110,8 +110,8 @@ export class Core {
   }
 
   /** 主人看得到的一句话。 */
-  record(how: How, text: string, channel: string, turn?: Turn, held = false): number {
-    return this.store.insert("conversation", { at: this.clock.now(), how, channel, text, turn: turn?.id, did: JSON.stringify(turn?.did ?? []), held: held ? 1 : 0 });
+  record(how: How, text: string, channel: string, turn?: Turn, held = false, at = this.clock.now()): number {
+    return this.store.insert("conversation", { at, how, channel, text, turn: turn?.id, did: JSON.stringify(turn?.did ?? []), held: held ? 1 : 0 });
   }
 
   tick(): void {

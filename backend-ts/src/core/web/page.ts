@@ -269,7 +269,7 @@ function devicesTab(s: State): Kid[] {
   };
   return [
     code(),
-    section("你的设备", s.devices.map(device => row(device.name, [note(`${device.waiting ? "码还没人用" : device.online ? "开着" : "没连着"}${device.waiting || device.usedAt === null ? "" : `，${dayText(device.usedAt)} ${clockText(device.usedAt)} 用过`}`)],
+    section("你的设备", s.devices.map(device => row(device.name, [note(`${device.waiting ? "码还没人用" : device.online ? "开着" : "没连着"}${device.waiting || device.usedAt === null ? "" : `，${dayText(device.usedAt)} ${clockText(device.usedAt)} 用过`}${device.push ? "；锁屏时会提醒" : ""}`)],
       [button("撤掉", async () => { if (await post("unpair", { id: device.id }) && pairing?.name === device.name) { pairing = undefined; render(); } }, { icon: "x", small: true, title: "它的凭据马上作废" })], device.waiting)), "还没有。手机和桌宠配上以后，说的是同一段对话"),
     section("配一台", [naming("phone", "配手机", free("手机")), naming("pet", "配桌宠", free("桌宠"))], ""),
     tag("section", "lab-section", {}, note("手机和桌宠要跟这台电脑在同一个局域网里。传输没有加密，别在外面的公共网络上用。一台都没配的时候，这台电脑不对局域网开口。")),

@@ -51,7 +51,8 @@ export class Loop {
     const id = store.tx(() => {
       const mail = inbox.put(letter);
       if (mail !== undefined) {
-        said = this.core.record("owner", letter.body, letter.channel);
+        // 答完要按时间找回这一句，两处记的必须是同一刻。
+        said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at);
         gate.ownerSpoke();
       }
       return mail;

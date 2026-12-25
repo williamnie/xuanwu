@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Door } from "../app/door.ts";
+import { type PushSettings, Pusher } from "../app/push.ts";
 import { Devices } from "../app/devices.ts";
 import { DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
 import { Core } from "../core.ts";
@@ -38,7 +39,7 @@ function searchSettings(dir: string): SearchSettings {
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: { dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; dailyTokenAlert?: number }): Promise<Lab> {
+export async function startLab(options: { dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number }): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
@@ -101,8 +102,11 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
     },
     stop(ref: string): Promise<string> { halt(); return core.pressStop(ref); },
   };
-  const door: Door = new Door({ core, devices, port: options.doorPort ?? 0, skew: () => clock.skew, used: useNow, seen: sawIn, press, changed: () => push() });
-  const state = (): State => stateOf(core, { real: !!real, files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null, devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null })) });
+  const door: Door = new Door({ core, devices, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, used: useNow, seen: sawIn, press, changed: () => push() });
+  const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
+    // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
+    here: () => clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
+  const state = (): State => stateOf(core, { real: !!real, files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null, devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
     if (queued) return;
@@ -111,6 +115,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       queued = false;
       if (core.dead) return;
       door.push();
+      pusher.check();
       const text = JSON.stringify(state());
       if (text === last) return;
       last = text;
@@ -280,6 +285,6 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   core.tick();
   return {
     url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world,
-    stop() { clearInterval(timer); halt(); door.close(); core.close(); void server.stop(true); },
+    stop() { clearInterval(timer); halt(); pusher.close(); door.close(); core.close(); void server.stop(true); },
   };
 }
