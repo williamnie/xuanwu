@@ -12,6 +12,10 @@ export const KINDS: Record<string, { name: string; bin?: string; args?: string[]
   kilo: { name: "Kilo" }, omp: { name: "omp" }, mastracode: { name: "Mastra Code" }, letta: { name: "Letta" }, maki: { name: "Maki" }, muse: { name: "Muse", bin: "muse-cli" },
 };
 
+/** 主人自己装的命令在哪。玄武依赖里自带的那些（node_modules/.bin 里也有 pi、qodercli）不算。 */
+export const ownPath = (path = Bun.env.PATH ?? "") => path.split(":").filter(one => !/\/node_modules\/\.bin\/?$/.test(one)).join(":");
+export const installed = (bin: string, path?: string) => Bun.which(bin, { PATH: ownPath(path) });
+
 /** 终端不认的控制字符去掉；斜杠开头的会被当成命令。 */
 export const clean = (text: string) => text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/^\s*\//, "（）/");
 /** 自己开的终端都叫这个开头，跟线上玄武、别的数据目录分得开。 */
@@ -30,7 +34,7 @@ export function terminalCoder({ id, name, dir, rpc, args, pace = 1000 }: Options
 
     const open = async () => {
       mkdirSync(dir, { recursive: true });
-      pane = String((await rpc("workspace.create", { cwd, label: `玄武 ${name} ${job}`, focus: false, env: { HOME: Bun.env.HOME ?? "", PATH: Bun.env.PATH ?? "", XUANWU_MANAGED_EXECUTION: "1" } })).root_pane?.pane_id ?? "");
+      pane = String((await rpc("workspace.create", { cwd, label: `玄武 ${name} ${job}`, focus: false, env: { HOME: Bun.env.HOME ?? "", PATH: ownPath(), XUANWU_MANAGED_EXECUTION: "1" } })).root_pane?.pane_id ?? "");
       if (!pane) throw new Error("herdr 没有开出终端");
       alive();
       // 起来就停在“是否信任这个目录”之类的，终端还在，等主人点。
@@ -86,8 +90,8 @@ export function terminalCoder({ id, name, dir, rpc, args, pace = 1000 }: Options
 
 /** 真的 herdr：跟线上玄武、Claude 用同一个叫 xuanwu 的会话，没开就在后台开起来。 */
 export function herdr(): { problem(): string | undefined; rpc: HerdrRpc } {
-  const env: Record<string, string | undefined> = { ...Bun.env, XUANWU_SEARCH_KEY: undefined };
-  const bin = Bun.which("herdr"), socket = herdrSocket(env);
+  const env: Record<string, string | undefined> = { ...Bun.env, PATH: ownPath(), XUANWU_SEARCH_KEY: undefined };
+  const bin = installed("herdr"), socket = herdrSocket(env);
   const run = (...args: string[]) => Bun.spawnSync([bin!, ...args], { env: { ...env, HERDR_SOCKET_PATH: socket }, timeout: 3000, stderr: "ignore" });
   const old = !!bin && !herdrVersionSupported(herdrVersion(run("--version").stdout.toString()));
   const problem = () => !bin ? "它要靠 herdr 开终端，这台电脑上没装 herdr" : old ? "herdr 太旧，要 0.9.5 以上" : undefined;

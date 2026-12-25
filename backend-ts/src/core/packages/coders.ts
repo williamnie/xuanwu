@@ -17,7 +17,7 @@ import { QODER_EXECUTION_POLICY_CAPABILITIES, qoderExecutionPolicyAdapter } from
 import { qoderFactory } from "../../providers/qoder/factory.ts";
 import { asProviderId, type ExecutorProvider, type ProviderEvent, type ProviderRunInput, type SessionRef } from "../../providers/types.ts";
 import type { Coder, Mode } from "./code.ts";
-import { clean, herdr, KINDS, sweeper, terminalCoder } from "./terminals.ts";
+import { clean, herdr, installed, KINDS, ownPath, sweeper, terminalCoder } from "./terminals.ts";
 
 interface Picked { model?: string; effort?: string; /** 只给走 herdr 的：开它时带的参数。 */ args?: string[] }
 /** prefer 是没点名时先用谁；别的键是 AI 的编号，写它用什么模型。 */
@@ -53,18 +53,19 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
   registry.registerFactory(antigravityFactory());
   registry.registerFactory(piFactory());
   registry.registerFactory(qoderFactory());
-  const configs = { codex: buildCodexRuntimeConfig({}), claude: buildClaudeRuntimeConfig({ claudeMode: "herdr", claudeTimeoutMs: String(HOURS_2) }), antigravity: buildAntigravityRuntimeConfig({}), "pi-coding-agent": buildPiRuntimeConfig({}), qoder: buildQoderRuntimeConfig({}) };
+  const at = (bin: string) => installed(bin) ?? undefined;
+  const configs = { codex: buildCodexRuntimeConfig({}), claude: buildClaudeRuntimeConfig({ claudeMode: "herdr", claudeTimeoutMs: String(HOURS_2) }), antigravity: buildAntigravityRuntimeConfig({ antigravityCommand: at("agy") }), "pi-coding-agent": buildPiRuntimeConfig({ piCommand: at("pi") }), qoder: buildQoderRuntimeConfig({ qoderCommand: at("qodercli") }) };
   // 没装的不去碰；玄武自己的密钥不给它们。
-  await registry.startConfigured(Object.fromEntries(Object.entries(configs).map(([id, config]) => [id, { ...config, enabled: !!Bun.which(OLD.find(one => one.provider === id)!.bin), env: { ...config.env, XUANWU_SEARCH_KEY: "" } }])));
+  await registry.startConfigured(Object.fromEntries(Object.entries(configs).map(([id, config]) => [id, { ...config, enabled: !!installed(OLD.find(one => one.provider === id)!.bin), env: { ...config.env, PATH: ownPath(), XUANWU_SEARCH_KEY: "" } }])));
   const { problem, rpc } = herdr();
   const sweep = sweeper(dir, rpc);
-  const others = Object.entries(KINDS).filter(([id, { bin = id }]) => Bun.which(bin));
+  const others = Object.entries(KINDS).filter(([id, { bin = id }]) => installed(bin));
   const timer = others.length && !problem() ? setInterval(() => void sweep().catch(() => undefined), 5 * 60_000) : undefined;
   timer?.unref();
   return {
     list() {
       const { prefer } = settings();
-      const old = OLD.filter(({ bin }) => Bun.which(bin)).map(({ id, name, provider }): Coder => {
+      const old = OLD.filter(({ bin }) => installed(bin)).map(({ id, name, provider }): Coder => {
         const { instance, failure, runtimeStatus } = registry.describe(asProviderId(provider));
         // Pi 每问一次都要起一个进程，用启动时问到的。
         const status = id === "pi" ? runtimeStatus : instance?.runtimeStatus?.() ?? runtimeStatus;

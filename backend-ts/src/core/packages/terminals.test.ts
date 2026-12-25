@@ -1,9 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Step } from "./code.ts";
-import { terminalCoder } from "./terminals.ts";
+import { installed, ownPath, terminalCoder } from "./terminals.ts";
 
 /**
  * 考题：herdr 认得、老版本没专门接过的那些 AI（Hermes、Gemini……）。herdr 只说得出它忙不忙，说不出“这一轮做完了”和最后说了什么，
@@ -123,4 +123,14 @@ test("叫停就关掉那个终端；还在开的，开起来就关", async () =>
   soon.done.catch(() => undefined);
   expect(await soon.stop()).toBe(true);
   expect(early.agents.size).toBe(0);
+});
+
+test("只认主人自己装的命令：玄武依赖里自带的同名命令不算", () => {
+  const [bundled, own] = ["x/node_modules/.bin", "own/bin"].map(one => join(root, one));
+  for (const dir of [bundled, own]) { mkdirSync(dir, { recursive: true }); }
+  writeFileSync(join(bundled, "xw-pi"), "#!/bin/sh\n", { mode: 0o755 });
+  expect(installed("xw-pi", `${bundled}:${own}`)).toBeNull();
+  writeFileSync(join(own, "xw-pi"), "#!/bin/sh\n", { mode: 0o755 });
+  expect(installed("xw-pi", `${bundled}:${own}`)).toBe(join(own, "xw-pi"));
+  expect(ownPath(`${bundled}:${own}:/usr/bin`)).toBe(`${own}:/usr/bin`);
 });
