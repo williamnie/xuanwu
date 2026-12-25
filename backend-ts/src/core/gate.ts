@@ -87,7 +87,7 @@ export class Gate {
     const same = store.all<Pending>("select * from grants where print=? and kind in ('once','later') order by id desc", print);
     // 同一封信引起的同一个动作只有一个：回合断了重来，拿到的是原来那个。
     const twin = same.find(row => !["void", "late", "failed"].includes(row.state) && this.causeOf(row).mails.some(id => mails.includes(id)));
-    if (twin) return `这一步已经交过了，不会重做。${this.describe(twin)}`;
+    if (twin) return `这一步已经交过了，不会重做。${this.describe(twin)}${twin.note ? `（${twin.note}）` : ""}${twin.state === "card" ? "。卡在他眼前，不用再交" : ""}`;
     const unclear = same.find(row => row.state === "unclear" || row.state === "started");
     if (unclear && turn.from !== "owner") throw new Refused(`A${unclear.id} 是一模一样的动作，还不知道做成了没有。先用 check_action 查，查不清就问主人`);
     const card = same.find(row => row.state === "card");
@@ -105,7 +105,7 @@ export class Gate {
     }
 
     const granted = turn.from === "owner" || unclear ? undefined : this.standingFor(action, args, turn);
-    const saidAt = Math.min(...turn.mails.map(mail => mail.said_at)), stale = !!granted && clock.now() - saidAt > GRANT_FRESH;
+    const saidAt = Math.min(...turn.mails.map(mail => mail.said_at)), stale = !!granted && this.tooOld(turn);
     const standing = stale ? undefined : granted;
     const way = unclear ? "card" : standing ? "go" : this.byTable(action, args, turn);
     // 同一件事只留一张卡：主人直接说了，或者内容变了，旧的作废。
@@ -201,8 +201,10 @@ export class Gate {
     });
   }
 
-  /** 这一回合这个人名下生效着的长期授权。 */
+  private tooOld(turn: Turn): boolean { return this.d.clock.now() - Math.min(...turn.mails.map(mail => mail.said_at)) > GRANT_FRESH; }
+  /** 这一回合这个人用得上的长期授权。话隔太久了，就用不上。 */
   grantsOf(turn: Turn): Pending[] {
+    if (this.tooOld(turn)) return [];
     return this.d.store.all<Pending>("select * from grants where kind='standing' and state='on' order by id").filter(row => (JSON.parse(row.spec) as GrantSpec).who.includes(turn.name));
   }
 

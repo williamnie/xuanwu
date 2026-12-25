@@ -111,7 +111,7 @@ export class Loop {
       // 它自己定时醒来的（夜里收尾、巡视、闹钟）不提：一提它就半夜找人。
       const unseen = lastSaid();
       if (!turn.void && turn.from !== "owner" && turn.from !== "self" && unseen?.stopReason === "stop" && textOf(unseen) && !this.reachedOwner(turn, shown)) {
-        await session.sendCustomMessage({ customType: "unseen", content: "【程序】你刚才最后写的那段话没有发给任何人，主人这一回合什么都没看到。里面有该让他知道、或者要他回答的，就用 tell_owner 告诉他；没有就直接结束。", display: true, details: {} }, { triggerTurn: true });
+        await session.sendCustomMessage({ customType: "unseen", content: `【程序】你刚才最后写的那段话没有发给任何人，主人这一回合什么都没看到。${turn.from === "other" ? "原来那条消息他自己看得到。里面有他从消息里看不出来又该现在知道的" : "里面有该让他知道的"}、或者要他回答的，就用 tell_owner 告诉他；没有就直接结束。`, display: true, details: {} }, { triggerTurn: true });
       }
       const last = lastSaid();
       if (last?.stopReason === "error") problem = last.errorMessage || "模型出错";

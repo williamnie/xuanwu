@@ -180,7 +180,7 @@ export function chatPackage(options: Options): Package {
       deliver({
         who: "other", name: last.name, channel: channelOf(chat), saidAt: last.at, key: `${plugin}:${last.source}`,
         body: words.length > 1 ? words.map(row => `${hm(row.at)} ${row.body}`).join("\n") : last.body,
-        note: [chat.type !== "group" ? "" : words.some(row => row.call === 1) ? "群里@了主人" : "没有@主人，主人说过这个群要看", quote ? `主人自己在这里也说了话，是说给对方听的：${quote}` : "", files.length ? `带了附件，要看用 ${plugin}_file 取：${files.join("、")}` : "",
+        note: [chat.type !== "group" ? "" : words.some(row => row.call === 1) ? "群里@了主人" : "没有@主人，主人说过这个群要看", quote ? `${own.at(-1)!.at >= last.at ? "主人看到后自己已经回了他（是说给对方听的）" : "主人自己在这里也说了话，是说给对方听的"}：${quote}` : "", files.length ? `带了附件，要看用 ${plugin}_file 取：${files.join("、")}` : "",
           others ? `这个群里还有 ${others} 条别的消息，要看用 ${plugin}_read 翻` : ""].filter(Boolean).join("；") || undefined,
       });
     }
