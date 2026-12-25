@@ -121,14 +121,14 @@ UNIT
 
 check() {
   if [ "$1" = hub ]; then
-    for _ in {1..60}; do curl -fsS -m 2 http://127.0.0.1:3570/api/state >/dev/null 2>&1 && { say "开起来了（$(cat "$APP/COMMIT")），网页 http://127.0.0.1:3570"; return; }; sleep 0.5; done
+    for _ in {1..240}; do curl -fsS -m 2 http://127.0.0.1:3570/api/state >/dev/null 2>&1 && { say "开起来了（$(cat "$APP/COMMIT")），网页 http://127.0.0.1:3570"; return; }; sleep 0.5; done
   else
     # 每次启动单独有一行“连上了”，看的是装完以后新出来的。
-    for _ in {1..60}; do recent_log xuanwu-core-node | grep -q '"node.connected"' && { say "连上玄武了（$(cat "$APP/COMMIT")）"; return; }; sleep 0.5; done
+    for _ in {1..120}; do recent_log xuanwu-core-node | grep -q '"node.connected"' && { say "连上玄武了（$(cat "$APP/COMMIT")）"; return; }; sleep 0.5; done
   fi
-  recent_log "$(name_of "$1")" | tail -20 >&2; die "三十秒了还没起来，上面是日志；旧代码在 $APP.old"
+  recent_log "$(name_of "$1")" | tail -20 >&2; die "等了很久还没起来，上面是日志；旧代码在 $APP.old"
 }
-recent_log() { if [ -n "$MAC" ]; then tail -n 5 "$LOGS/$1.log" 2>/dev/null || true; else journalctl --user -u "$1" --since "-40s" -o cat --no-pager 2>/dev/null || true; fi; }
+recent_log() { if [ -n "$MAC" ]; then tail -n 5 "$LOGS/$1.log" 2>/dev/null || true; else journalctl --user -u "$1" --since "-70s" -o cat --no-pager 2>/dev/null || true; fi; }
 
 case "${1:-}" in
   install) install "${2:-}" ;;
