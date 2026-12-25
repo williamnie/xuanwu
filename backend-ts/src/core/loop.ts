@@ -143,7 +143,7 @@ export class Loop {
 
   /** 文字在前，图跟在后面，按信里列的顺序。 */
   private letters(mails: Mail[]): (TextContent | ImageContent)[] {
-    return [{ type: "text", text: mails.map(mail => letterText(mail, this.doneBefore(mail))).join("\n\n") }, ...this.core.attachments.images(mails.flatMap(filesOf))];
+    return [{ type: "text", text: mails.map(mail => letterText(mail, this.doneBefore(mail), mail === mails[0] ? this.core.sorting.skipped(mail) : [])).join("\n\n") }, ...this.core.attachments.images(mails.flatMap(filesOf))];
   }
 
   private lastCard(): number { return this.core.store.get<{ id: number | null }>("select max(id) id from grants where state='card'")?.id ?? 0; }
@@ -183,6 +183,7 @@ export class Loop {
     const { memory, skills } = this.core;
     const [about, known] = [memory.list("owner").reverse(), skills.list()];
     return [role.trim(), `主人的习惯（他自己定的，随时会改）：\n\n${memory.habits().trim()}`,
+      ...(memory.care().trim() ? [`主人写的“什么该叫我”（来信的分拣也照它）：\n\n${memory.care().trim()}`] : []),
       ...(about.length ? [`关于主人：\n\n${about.map(row => `- M${row.id} ${row.text}`).join("\n")}`] : []),
       ...(known.length ? [`你会的技能（要用就先 use_skill 看步骤）：\n\n${known.map(skill => `- ${skill.name}：${skill.when}`).join("\n")}`] : [])].join("\n\n");
   }

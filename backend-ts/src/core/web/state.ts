@@ -25,6 +25,8 @@ export interface State {
   memory: Array<{ ref: string; kind: "owner" | "fact"; text: string; source: string; at: number }>;
   skills: Array<{ name: string; when: string }>;
   habits: string;
+  /** 别人的来信都去了哪，新的在前；care 是主人写的“什么该叫我”。没装分拣就没有。 */
+  letters?: { care: string; list: Array<{ id: number; at: number; name: string; from: string; text: string; to: "sorting" | "wake" | "report" | "reported" | "keep"; why: string }> };
   /** 主人电脑上的文件：能看哪里，看过、动过、被拦的，新的在前。试用时没有。 */
   files?: { block: string[]; allow: string[]; seen: Array<{ id: number; at: number; status: string; path: string; why: string; by: string }> };
   /** 主人自己的手机、桌宠和干活的电脑。waiting 是码还没人用。 */
@@ -64,6 +66,8 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "s
     memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source, at: row.at })),
     skills: core.skills.list(),
     habits: core.habits().trim(),
+    letters: core.sorting.on ? { care: core.memory.care(), list: store.all("select * from inbox where route is not null or state='sorting' order by id desc limit 100")
+      .map(row => ({ id: row.id, at: row.said_at, name: row.name, from: row.channel, text: row.body.length > 300 ? `${row.body.slice(0, 300)}…` : row.body, to: row.route ?? "sorting", why: row.why ?? "" })) } : undefined,
     files: files && {
       block: files.rules.block ?? [], allow: files.rules.allow ?? [],
       seen: store.all("select j.*, (select text from journal t where t.kind='turn' and t.turn=j.turn) cause from journal j where j.kind='file' order by j.id desc limit 200").map(row => {
@@ -85,6 +89,7 @@ function journalLine(core: Core, row: Row): Pick<State["journal"][number], "text
     case "stop": return { text: `停止：${row.text}`, tone: "" };
     case "web": { const { url, query } = JSON.parse(row.text) as { url?: string; query?: string }; return { text: `${row.status === "search" ? "搜" : row.status === "denied" ? "拦下，没登记的地址" : "连网"}：${url ?? query}`, tone: row.status === "denied" ? "error" : "faint" }; }
     case "command": { const { code, why } = JSON.parse(row.text) as { code: number | null; why?: string }; return { text: `命令${why ? `：${why}` : code === 0 ? "跑完了" : `没成，退出码 ${code}`}`, tone: "faint" }; }
+    case "sort": return row.status === "error" ? { text: `分拣没分成：${row.text}`, tone: "error" } : { text: `分拣：${row.text}，${({ wake: "叫醒", report: "进汇报", keep: "只存着" } as Record<string, string>)[row.status]}`, tone: "faint" };
     case "usage": return { text: `用了 ${Math.round(row.amount)} token`, tone: "faint" };
     default: return { text: row.text, tone: "" };
   }

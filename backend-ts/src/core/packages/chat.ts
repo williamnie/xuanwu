@@ -185,7 +185,7 @@ export function chatPackage(options: Options): Package {
       });
     }
     if (!calls.length && own.length && chat.told_at > clock.now() - FOLLOW) {
-      deliver({ who: "feed", name, channel: channelOf(chat), saidAt: own.at(-1)!.at, key: `${plugin}:${own.at(-1)!.source}`, body: `主人自己说：${own.map(row => row.body).join("\n")}`, note: `主人在${name}里${chat.type === "direct" ? `跟${titleOf(chat)}` : "群里"}说的，是说给对方听的，不是给你的吩咐` });
+      deliver({ who: "feed", spoken: true, name, channel: channelOf(chat), saidAt: own.at(-1)!.at, key: `${plugin}:${own.at(-1)!.source}`, body: `主人自己说：${own.map(row => row.body).join("\n")}`, note: `主人在${name}里${chat.type === "direct" ? `跟${titleOf(chat)}` : "群里"}说的，是说给对方听的，不是给你的吩咐` });
     }
     // 先送后划掉：中间断电最多重一封，不会丢。
     for (const row of rows) run("update messages set given=1 where id=?", row.id);

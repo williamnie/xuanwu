@@ -103,8 +103,8 @@ if (process.env.TZ !== "Asia/Shanghai") throw new Error("请带上 TZ=Asia/Shang
 const model = option("model", "gpt-6.2-sol"), reps = Number(option("reps", "1")), group = option("group", ""), only = option("only", "").split(",").filter(Boolean);
 const clock = new FakeClock(new Date("2026-12-23T15:04").getTime());
 const desk = (one?: One): Desk => ({ now: clock.now(), care: one?.care ?? "", doing: one?.doing ?? ["T8 续签办公室租约｜主人交代的｜下一步：12-28 10:00 到时再看，问房东回了没"], cards: one?.cards ?? [] });
-const letter = (one: One, id: number): Unsorted => ({ id, before: one.before ?? [], text: letterText({
-  id, who: one.feed ? "feed" : "other", name: one.name, channel: one.channel ?? "钉钉单聊1", body: one.body, note: one.note ?? null, said_at: clock.now() - 60_000, received_at: clock.now(), todo: null, follows_up: 0, tries: 0, key: null, files: "[]" } satisfies Mail) });
+const letter = (one: One, id: number): Unsorted => ({ id, before: one.before ?? [], body: one.body, text: letterText({
+  id, who: one.feed ? "feed" : "other", name: one.name, channel: one.channel ?? "钉钉单聊1", body: "", note: one.note ?? null, said_at: clock.now() - 60_000, received_at: clock.now(), todo: null, follows_up: 0, tries: 0, key: null, files: "[]" } satisfies Mail) });
 const brain = await codexBrain(model, tmpdir());
 let tokens = 0, calls = 0;
 const stream = brain.runtime.streamSimple.bind(brain.runtime);

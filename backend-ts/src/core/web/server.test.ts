@@ -358,3 +358,25 @@ test("老玄武在这台上用过：打开时把它的钉钉设置和会话接�
   expect(saved(dir).chats.dingtalk).toMatchObject({ on: true, handover: db, set: { DWS_SELF_ID: "od-self-2", DWS_BLOCKED_CHATS: ["钉钉电话"] } });
   expect((await lab!.core.actions.get("dingtalk_chats")!.run({}, "")).text).toContain("张三");
 }));
+
+test("来信：分去了哪、为什么都看得到；点一下改成叫醒；“什么该叫我”能写能清空", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-web-"));
+  dirs.push(dir);
+  const [main, sorter] = [await fauxBrain([say("")]), await fauxBrain([context => say(JSON.stringify([{ id: 1, asks: "无", to: "keep", why: "随手分享" }]) + (JSON.stringify(context.messages).includes("客户 A") ? "" : " "))])];
+  lab = await startLab({ dir, port: 0, brain: main.brain, sorter: sorter.brain, home: dir });
+  const url = lab.url;
+  const post = (path: string, body: unknown) => fetch(`${url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const until = async (good: (state: State) => boolean): Promise<State> => { for (let i = 0; i < 200; i++) { const now = await (await fetch(`${url}/api/state`)).json() as State; if (good(now)) return now; await Bun.sleep(20); } throw new Error("等不到"); };
+  expect((await post("care", { text: "客户 A 的都告诉我" })).ok).toBe(true);
+  await post("world", { kind: "message", name: "小王", text: "看这个猫" });
+  const kept = await until(state => state.letters?.list[0]?.to === "keep");
+  expect(kept.letters).toMatchObject({ care: "客户 A 的都告诉我", list: [{ name: "小王", text: "看这个猫", why: "随手分享" }] });
+  expect(kept.journal.some(line => line.text.includes("分拣：#1 小王：随手分享，只存着"))).toBe(true);
+  expect(main.left()).toBe(1);
+  expect((await post("wake", { id: kept.letters!.list[0].id })).ok).toBe(true);
+  await until(state => state.letters!.list[0].to === "wake" && !state.thinking);
+  expect(main.left()).toBe(0);
+  expect((await post("wake", { id: kept.letters!.list[0].id })).ok).toBe(false);
+  await post("care", { text: "" });
+  expect((await until(state => !state.letters!.care)).letters!.care).toBe("");
+});

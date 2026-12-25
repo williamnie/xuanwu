@@ -17,10 +17,11 @@ create table if not exists inbox (
   todo integer,
   follows_up integer not null default 0,
   key text unique,                -- 平台消息编号，同一封不收两遍
-  state text not null default 'new', -- new | taken | done
+  state text not null default 'new', -- sorting 等着分拣 | new | taken | done
   read_at integer,                -- 模型真正看到的时间
   tries integer not null default 0,
-  done_at integer
+  done_at integer,
+  route text, why text            -- 分拣送去了哪、为什么：wake | report | reported | keep
 );
 create table if not exists conversation (
   id integer primary key autoincrement,
@@ -103,8 +104,8 @@ export class Store {
     this.sqlite.run("pragma journal_mode=wal");
     this.sqlite.run("pragma synchronous=full");
     this.sqlite.run(SCHEMA);
-    // 早先建的库没有这一列，补上。
-    for (const table of ["inbox", "conversation"]) if (!this.get(`select 1 from pragma_table_info('${table}') where name='files'`)) this.sqlite.run(`alter table ${table} add column files text not null default '[]'`);
+    // 早先建的库没有这几列，补上。
+    for (const [table, column, type] of [["inbox", "files", "text not null default '[]'"], ["conversation", "files", "text not null default '[]'"], ["inbox", "route", "text"], ["inbox", "why", "text"]]) if (!this.get("select 1 from pragma_table_info(?) where name=?", table, column)) this.sqlite.run(`alter table ${table} add column ${column} ${type}`);
   }
 
   all<T extends Row = Row>(sql: string, ...args: SQLQueryBindings[]): T[] { return this.sqlite.query(sql).all(...args) as T[]; }

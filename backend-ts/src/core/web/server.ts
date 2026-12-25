@@ -19,6 +19,7 @@ import { type CoderSettings, openCoders } from "../packages/coders.ts";
 import { researchPackage } from "../packages/research.ts";
 import { type SearchSettings, sourceOf } from "../packages/web.ts";
 import { eventStream } from "../sse.ts";
+import { modelSorter } from "../packages/sorter.ts";
 import { parseRef, Refused } from "../turn.ts";
 import page from "./index.html";
 import { labWorld } from "./seed.ts";
@@ -45,7 +46,7 @@ function searchSettings(dir: string): SearchSettings {
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: { dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
+export async function startLab(options: { dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 别人的来信先由它分。不给就全部直接叫醒 agent。 */ sorter?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
@@ -86,7 +87,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
   const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ dir, home, rules, now: () => clock.now(), coders: coders.list, onUsage: spent }) }) : undefined;
   const core: Core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert,
+    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;
@@ -151,7 +152,7 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
   }
   const usedBefore = options.brain.onUsage;
   options.brain.onUsage = used => { if (used.output) problem = null; usedBefore?.(used); };
-  if (real && real !== options.brain) real.onUsage = used => usedBefore?.(used);
+  for (const helper of new Set([real, options.sorter])) if (helper && helper !== options.brain) helper.onUsage = used => usedBefore?.(used);
 
   /** 往后拨，路上该响的一样一样响。正在倒数的按真时间数完，主人开口或按停就不再拨。 */
   async function forward(ms: number, stopWhenNews: boolean): Promise<void> {
@@ -215,6 +216,10 @@ export async function startLab(options: { dir: string; port: number; /** 手机�
       core.changed();
     },
     habits: body => { core.memory.setHabits(text(body, "text")); core.changed(); },
+    /** 什么该叫我。可以清空。 */
+    care: body => { if (typeof body.text !== "string" || body.text.length > 4000) throw new Refused("最多写 4000 个字"); core.memory.setCare(body.text); core.changed(); },
+    /** 没叫醒它的一封，改成叫醒。 */
+    wake: body => { core.sorting.wake(Number(body.id)); core.journal.add("did", { text: `主人让它看来信 #${Number(body.id)}` }); },
     /** 不让看的和单独放行的，整个换成新的。 */
     files: body => {
       const paths = (key: string) => {

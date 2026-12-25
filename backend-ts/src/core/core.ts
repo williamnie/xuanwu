@@ -13,6 +13,7 @@ import { Loop, TIDY } from "./loop.ts";
 import type { Brain, Used } from "./model.ts";
 import type { Action, Package } from "./package.ts";
 import { Skills } from "./skills.ts";
+import { type Sorter, Sorting } from "./sort.ts";
 import { stopAll, stopOne } from "./stop.ts";
 import { parseRef, Refused, type Turn } from "./turn.ts";
 
@@ -28,6 +29,8 @@ export interface CoreOptions {
   brain: Brain;
   packages: Package[];
   entrance: Entrance;
+  /** 别人说的话先由它分。不给就全部直接进。 */
+  sorter?: Sorter;
   /** 动手前核对那句话。不给就不核对。 */
   reallyAsked?: ReallyAsked;
   /** 一天用掉这么多 token 就提醒主人一次。 */
@@ -55,6 +58,7 @@ export class Core {
   readonly gate: Gate;
   readonly loop: Loop;
   readonly jobs: Jobs;
+  readonly sorting: Sorting;
   readonly attachments: Attachments;
   readonly actions = new Map<string, Action>();
   dead = false;
@@ -87,6 +91,7 @@ export class Core {
       },
     });
     this.loop = new Loop(this);
+    this.sorting = new Sorting(this, options.sorter);
     this.gate = new Gate({
       store: this.store, clock: this.clock, inbox: this.inbox, journal: this.journal, actions: this.actions,
       currentTurn: () => this.loop.current, show: item => options.entrance.show(item),
@@ -130,8 +135,9 @@ export class Core {
   deliver(letter: Letter): void {
     if (this.dead) return;
     if (letter.who === "owner") throw new Error("只有主人的入口能标成主人");
-    this.inbox.put(letter);
+    this.inbox.put(letter, this.sorting.takes(letter));
     this.changed();
+    this.sorting.kick();
     this.loop.kick();
   }
 
@@ -154,6 +160,7 @@ export class Core {
     if (now >= atHour(now, TIDY_HOUR)) this.tidy();
     this.gate.tick();
     this.changed();
+    this.sorting.kick();
     this.loop.kick();
   }
 
@@ -165,6 +172,7 @@ export class Core {
     this.store.tx(() => {
       this.journal.add("mark", { text: key });
       this.store.run("update conversation set held=0, at=? where held=1", now);
+      this.sorting.report(`${dayKey(now)}:${hour}`);
       const loose = this.store.all(`select * from todos t where state='open' and not exists (select 1 from alarms a where a.todo=t.id and a.state='set' and a.at>?)
         and not exists (select 1 from inbox i where i.todo=t.id and i.state!='done')`, now);
       if (loose.length) this.inbox.put({ who: "self", name: "巡视", channel: hour < 12 ? "早上" : "晚上", body: `这几件没完，也没定好什么时候再看：${loose.map(row => `T${row.id} ${row.title}`).join("；")}`, key });
@@ -178,7 +186,7 @@ export class Core {
     if (this.loop.busy || this.inbox.unfinished() || this.marked(key)) return;
     this.journal.add("mark", { text: key });
     const since = this.store.get<{ at: number | null }>("select max(received_at) at from inbox where key like 'tidy:%'")?.at ?? 0;
-    if (this.store.get("select 1 from inbox where who in ('owner','other','ai') and received_at>?", since)) {
+    if (this.store.get("select 1 from inbox where who in ('owner','other','ai') and coalesce(route,'wake')='wake' and received_at>?", since)) {
       this.inbox.put({ who: "self", name: "夜里收尾", channel: "程序", key, body: "今天的对话要换新的一段了，换完你就只看得到最近几句。还有没记下来的事，现在记进待办或记忆；都记好了就直接结束。" });
     } else this.loop.fresh();
   }
@@ -189,7 +197,7 @@ export class Core {
   nextAt(): number {
     const now = this.clock.now();
     const hours = [TIDY_HOUR, ...PATROL_HOURS].flatMap(hour => [atHour(now, hour), atHour(now, hour, 1)]).filter(at => at > now);
-    return Math.min(...[this.alarms.nextAt(), this.gate.nextAt(), this.loop.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
+    return Math.min(...[this.alarms.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
   }
 
   /** 叫停。turn 空着表示主人自己按的。 */
@@ -228,13 +236,14 @@ export class Core {
   habits(): string { return this.memory.habits(); }
 
   changed(): void { if (!this.dead) this.options.onChange?.(); }
-  async idle(): Promise<void> { do { await this.loop.idle(); await Promise.all(this.gate.inflight); } while (this.loop.busy || this.gate.inflight.size); }
+  async idle(): Promise<void> { do { await this.sorting.idle(); await this.loop.idle(); await Promise.all(this.gate.inflight); } while (this.sorting.busy || this.loop.busy || this.gate.inflight.size); }
 
   /** 像断电一样停下。没收尾的留给下次开机。 */
   close(): void {
     if (this.dead) return;
     this.dead = true;
     for (const off of this.unplug.values()) off();
+    this.sorting.close();
     this.jobs.close();
     this.loop.close();
     this.store.close();

@@ -13,7 +13,7 @@ afterEach(() => { open?.dispose(); open = undefined; });
 const seen: Array<{ letters: Unsorted[]; desk: Desk }> = [];
 const byWord: Sorter = (letters, desk) => {
   seen.push({ letters, desk });
-  return Promise.resolve(new Map(letters.filter(one => !one.text.includes("漏")).map(one => [one.id, { to: (one.text.includes("急") ? "wake" : one.text.includes("汇报") ? "report" : "keep") as To, why: "照字分的" }])));
+  return Promise.resolve(new Map(letters.filter(one => !one.body.includes("漏")).map(one => [one.id, { to: (one.body.includes("急") ? "wake" : one.body.includes("汇报") ? "report" : "keep") as To, why: "照字分的" }])));
 };
 async function start(sorter: Sorter | undefined, ...steps: FauxResponseStep[]) {
   seen.length = 0;
@@ -59,7 +59,7 @@ test("没提到的算叫醒；没装分拣就全部叫醒", async () => {
 test("主人的话、日历变化、别的 AI 不过分拣", async () => {
   const { sim, world, left } = await start(byWord, say("在"), say(""), say(""));
   await sim.owner("在吗");
-  sim.addCalendar({ from: "2027-03-11T15:00", to: "2027-03-11T16:00", title: "例会" });
+  sim.addCalendar({ id: "b", from: "2027-03-11T15:00", to: "2027-03-11T16:00", title: "例会" });
   await sim.advance("2027-03-10T15:05");
   world.message("Codex", "AI 会话", "做完了", "ai");
   await sim.advance("2027-03-10T15:06");

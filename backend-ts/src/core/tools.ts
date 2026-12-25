@@ -166,6 +166,16 @@ export function buildTools(core: Core): ToolDefinition[] {
       return did(turn, `忘掉了 ${args.id}`);
     }),
 
+    ...(core.sorting.on ? [
+      tool("set_care", "主人说以后哪种来信该叫他、哪种不用叫时，改“什么该叫我”那一页。来信的分拣照这页办。整页重写，原来写的没让改的要留着。", Type.Object({ text: S("整页的新内容，照主人的意思写，一条一行") }), (args, turn) => {
+        if (turn.from !== "owner") throw new Refused("只有主人能定什么该叫他");
+        core.memory.setCare(args.text);
+        return did(turn, `改了“什么该叫我”：${args.text}`);
+      }),
+      tool("look_letters", "翻最近没叫醒你的来信：攒进汇报的和只存着的，新的在前。", Type.Object({ name: O("只看谁的，写来信里程序标的名字"), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 60 })) }), args =>
+        core.sorting.list(args.limit ?? 30, args.name ?? "").map(row => `#${row.id} ${stamp(row.said_at)} ${row.name}（${row.channel}）：${row.body}｜${row.route === "keep" ? "只存着" : row.route === "report" ? "等着进汇报" : "汇报过了"}，${row.why}`).join("\n") || "没有"),
+    ] : []),
+
     tool("save_skill", "主人教你一套做法时，存成技能，以后他一句话你就照着做。同名的会整个换掉。", Type.Object({
       name: S("短名字，不带空格"), when: S("什么时候用它，写上主人会怎么说"), steps: S("步骤，写到以后不记得今天对话的你也能照做；主人规定的格式和原话照抄"),
     }), (args, turn) => {

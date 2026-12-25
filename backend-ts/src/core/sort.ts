@@ -1,0 +1,125 @@
+import { DAY, hm, stamp } from "./clock.ts";
+import type { Core } from "./core.ts";
+import type { Letter, Mail } from "./inbox.ts";
+import { Refused } from "./turn.ts";
+import { letterText, todoLine } from "./view.ts";
+
+/** wake 现在叫醒 agent；report 攒进早晚汇报；keep 只存着。 */
+export type To = "wake" | "report" | "keep";
+/** 一封等着分的信。text 是程序核实过的（谁、从哪来、几点、说明），body 是原文，before 是同一个对话前面几句。 */
+export interface Unsorted { id: number; text: string; body: string; before: string[] }
+/** 分的时候看得到的全部东西。care 是主人写的“什么该叫我”。 */
+export interface Desk { now: number; care: string; doing: string[]; cards: string[] }
+/** 怎么分由它定，可以整个换掉。没提到的信算叫醒；分不了就抛错。 */
+export type Sorter = (letters: Unsorted[], desk: Desk, signal: AbortSignal) => Promise<Map<number, { to: To; why: string }>>;
+
+const BATCH = 20;
+const PATIENCE = 60_000;
+const RETRY = 10_000;
+const clip = (text: string, max: number) => { const flat = text.replace(/\s+/g, " ").trim(); return flat.length > max ? `${flat.slice(0, max)}…` : flat; };
+const line = (mail: Mail, max = 200) => `${hm(mail.said_at)} ${mail.who === "feed" ? "" : `${mail.name}：`}${clip(mail.body, max)}`;
+
+/** 分拣，见设计 3.1。信先存下来，再决定去哪；它只能决定去哪。 */
+export class Sorting {
+  private running?: Promise<void>;
+  private failures = 0;
+  private retryAt = 0;
+  private readonly off = new AbortController();
+  constructor(private readonly core: Core, private readonly sorter?: Sorter) {}
+
+  get on(): boolean { return !!this.sorter; }
+  get busy(): boolean { return !!this.running; }
+  /** 人说的话才分。主人的话、闹钟、结果、系统送来的变化都直接进。 */
+  takes(letter: Letter): boolean { return this.on && (letter.who === "other" || !!letter.spoken); }
+  async idle(): Promise<void> { while (this.running) await this.running; }
+  nextAt(): number | undefined { return this.retryAt > this.core.clock.now() ? this.retryAt : undefined; }
+  close(): void { this.off.abort(new Error("关机了")); }
+
+  kick(): void {
+    if (!this.sorter || this.running || this.core.dead || this.retryAt > this.core.clock.now() || !this.waiting().length) return;
+    this.running = this.drain().finally(() => { this.running = undefined; this.kick(); });
+  }
+  private waiting(): Mail[] { return this.core.store.all<Mail>("select * from inbox where state='sorting' order by id limit ?", BATCH); }
+
+  private async drain(): Promise<void> {
+    await Promise.resolve(); // 同一刻到的几封，一起看
+    for (let mails; !this.core.dead && (mails = this.waiting()).length;) {
+      const signal = AbortSignal.any([this.off.signal, AbortSignal.timeout(PATIENCE)]);
+      try {
+        const late = new Promise<never>((_, no) => signal.addEventListener("abort", () => no(signal.reason), { once: true }));
+        const answer = await Promise.race([this.sorter!(mails.map(mail => ({ id: mail.id, text: letterText({ ...mail, body: "" }), body: mail.body, before: this.before(mail) })), this.desk(), signal), late]);
+        if (this.core.dead) return;
+        this.failures = 0;
+        this.core.store.tx(() => { for (const mail of mails) { const got = answer.get(mail.id); this.send(mail, got?.to ?? "wake", got?.why ?? "没分出来，先叫醒"); } });
+      } catch (error) {
+        if (this.core.dead) return;
+        this.core.journal.add("sort", { status: "error", text: clip(error instanceof Error ? error.message : String(error), 200) });
+        if (++this.failures < 2) { this.retryAt = this.core.clock.now() + RETRY; return; }
+        this.bundle(mails);
+      }
+      this.core.changed();
+      this.core.loop.kick();
+    }
+  }
+
+  private send(mail: Mail, to: To, why: string): void {
+    this.core.store.run("update inbox set state=?, route=?, why=? where id=?", to === "wake" ? "new" : "done", to, clip(why, 60), mail.id);
+    this.core.journal.add("sort", { status: to, text: `#${mail.id} ${mail.name}：${clip(why, 60)}` });
+  }
+  /** 分不了的，合成一封叫醒一次。上一封它还没看，就接在后面。 */
+  private bundle(mails: Mail[]): void {
+    const { store, inbox } = this.core;
+    store.tx(() => {
+      const text = mails.map(mail => `#${mail.id} ${mail.name}（${mail.channel}）${line(mail, 500)}`).join("\n");
+      const open = store.get<Mail>("select * from inbox where who='feed' and name='分拣' and state='new'");
+      if (open) store.run("update inbox set body=? where id=?", `${open.body}\n${text}`, open.id);
+      else inbox.put({ who: "feed", name: "分拣", channel: "程序", body: text, note: "分拣出了毛病，下面这些信分拣没看过，合在一起给你。要紧的先办，不要紧的看过就好" });
+      for (const mail of mails) this.send(mail, "keep", "分拣坏了，合在一封里给它看过");
+    });
+  }
+
+  private desk(): Desk {
+    const { store, gate, clock, memory } = this.core;
+    return { now: clock.now(), care: memory.care(), cards: gate.open().map(row => gate.describe(row)),
+      doing: store.all("select * from todos where state='open' order by updated_at desc limit 20").map(row => todoLine(this.core, row, false)) };
+  }
+  private before(mail: Mail): string[] {
+    return this.core.store.all<Mail>("select * from inbox where channel=? and who in ('other','feed') and id<? and received_at>? order by id desc limit 5", mail.channel, mail.id, mail.received_at - DAY).reverse().map(row => line(row));
+  }
+  /** 叫醒它的这封之前，同一个对话里没叫醒它的那几句。 */
+  skipped(mail: Mail): string[] {
+    if (!mail.route) return [];
+    return this.core.store.all<Mail>(`select * from inbox where channel=? and route in ('report','reported','keep') and id<? and received_at>?
+      and id>coalesce((select max(id) from inbox where channel=? and route='wake' and id<?),0) order by id desc limit 5`, mail.channel, mail.id, mail.received_at - DAY, mail.channel, mail.id).reverse().map(row => line(row));
+  }
+
+  /** 早晚把攒着的合成一封。没有攒着的就不叫醒它。 */
+  report(key: string): void {
+    const { store, inbox, clock } = this.core;
+    const mails = store.all<Mail>("select * from inbox where route='report' order by id");
+    if (!mails.length) return;
+    const last = store.get<{ at: number | null }>("select max(received_at) at from inbox where who='feed' and name='汇报'")?.at ?? clock.now() - DAY;
+    const kept = store.get<{ n: number }>("select count(*) n from inbox where route='keep' and received_at>?", last)!.n;
+    inbox.put({ who: "feed", name: "汇报", channel: "程序", key: `report:${key}`, body: mails.slice(-40).map(mail => `${stamp(mail.said_at)} ${mail.name}（${mail.channel}）：${clip(mail.body, 300)}`).join("\n"),
+      note: `到了汇报的时候，这些来信不急，攒到现在一起给你。把主人该知道的合成几句告诉他，先说结果，不用逐条念；都不值得说就直接结束。${mails.length > 40 ? `更早的还有 ${mails.length - 40} 封没列。` : ""}只存着的还有 ${kept} 封` });
+    store.run("update inbox set route='reported' where route='report'");
+  }
+
+  /** 主人点的：这封还是叫醒它。 */
+  wake(id: number): void {
+    const { store } = this.core;
+    if (!store.run("update inbox set route='wake', why='主人点的', state='new', note=trim(coalesce(note||'；','')||'主人让你看看这封') where id=? and state='done' and route in ('report','reported','keep')", id)) throw new Refused("这封已经叫醒过它了");
+    this.core.changed();
+    this.core.loop.kick();
+  }
+
+  /** 眼前情况里的一行：今天有几封没叫醒它。 */
+  today(since: number): string[] {
+    const rows = this.core.store.all<{ name: string; n: number }>("select name, count(*) n from inbox where route in ('report','reported','keep') and received_at>=? group by name order by n desc, min(id)", since);
+    return rows.length ? [`今天没叫醒你的来信：${rows.reduce((sum, row) => sum + row.n, 0)} 封，${rows.slice(0, 6).map(row => `${row.name} ${row.n}`).join("、")}${rows.length > 6 ? "……" : ""}（要看用 look_letters）`] : [];
+  }
+  /** 最近没叫醒它的，新的在前。 */
+  list(limit = 30, name = ""): Mail[] {
+    return this.core.store.all<Mail>("select * from inbox where route in ('report','reported','keep') and (?='' or name=?) order by id desc limit ?", name, name, limit);
+  }
+}

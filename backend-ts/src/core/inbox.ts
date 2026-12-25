@@ -6,10 +6,14 @@ export type Who = "owner" | "other" | "ai" | "self" | "result" | "feed";
 export interface Letter {
   who: Who; name: string; channel: string; body: string;
   saidAt?: number; note?: string; todo?: number; followsUp?: boolean; key?: string; files?: Attached[];
+  /** 系统送来的，但里面是人说的话，例如主人自己在钉钉里跟别人说的。要过分拣。 */
+  spoken?: boolean;
 }
 export interface Mail extends Row {
   id: number; who: Who; name: string; channel: string; body: string; note: string | null;
   said_at: number; received_at: number; todo: number | null; follows_up: number; tries: number; key: string | null; files: string;
+  /** 分拣送去了哪：wake | report | reported（汇报过了）| keep；没过分拣的是空的。 */
+  route?: string | null; why?: string | null;
 }
 
 /** 信箱：谁、从哪来、几点说的，都由程序标。办完才划掉，没办完的重启后接着办。 */
@@ -17,12 +21,12 @@ export class Inbox {
   constructor(private readonly store: Store, private readonly clock: Clock) {}
 
   /** 收一封信。同一个编号的只收一次，重复的返回 undefined。 */
-  put(letter: Letter): number | undefined {
+  put(letter: Letter, sorting = false): number | undefined {
     if (letter.key && this.store.get("select 1 from inbox where key=?", letter.key)) return undefined;
     const now = this.clock.now();
     return this.store.insert("inbox", {
       who: letter.who, name: letter.name, channel: letter.channel, body: letter.body, note: letter.note,
-      said_at: letter.saidAt ?? now, received_at: now, todo: letter.todo, follows_up: letter.followsUp ? 1 : 0, key: letter.key, files: JSON.stringify(letter.files ?? []),
+      said_at: letter.saidAt ?? now, received_at: now, todo: letter.todo, follows_up: letter.followsUp ? 1 : 0, key: letter.key, files: JSON.stringify(letter.files ?? []), state: sorting ? "sorting" : "new",
     });
   }
 

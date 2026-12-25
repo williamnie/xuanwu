@@ -9,7 +9,7 @@ import type { State } from "./state.ts";
 let state: State | undefined;
 let linked = false;
 let sending = false;
-let tab: "todo" | "memory" | "files" | "devices" | "grant" | "journal" | "world" = "todo";
+let tab: "todo" | "letters" | "memory" | "files" | "devices" | "grant" | "journal" | "world" = "todo";
 /** 正在改的那一条。改的时候这一栏不重画，免得把写到一半的字冲掉。 */
 let editing = "";
 /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
@@ -190,13 +190,14 @@ function render(): void {
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
   if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
   if (paint(desk, "desk", [s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["memory", "记忆"], ["files", "文件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : id !== "files" || s.files).map(([id, text]) => {
+  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["files", "文件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "files" || s.files) && (id !== "letters" || s.letters)).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => { tab = id; editing = ""; render(); };
     return one;
   }));
   if (tab === "world") paint(side, "side", "world", () => [world.root]);
   else if (tab === "todo") paint(side, "side", [tab, s.todos, s.jobs, s.alarms], () => todoTab(s));
+  else if (tab === "letters" && s.letters) paint(side, "side", editing ? [tab, editing] : [tab, s.letters], () => lettersTab(s.letters!));
   else if (tab === "memory") paint(side, "side", editing ? [tab, editing] : [tab, s.memory, s.skills, s.habits], () => memoryTab(s));
   else if (tab === "files" && s.files) paint(side, "side", editing ? [tab, editing] : [tab, s.files], () => filesTab(s.files!));
   else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices, s.chats], () => devicesTab(s));
@@ -317,6 +318,17 @@ function memoryTab(s: State): Kid[] {
     section("会的技能", s.skills.map(skill => row(skill.name, [note(skill.when)], [button("删", () => post("skill", { name: skill.name }), { icon: "x", small: true })])), "还没有。教它一遍做法，它就会存下来"),
     section("你的习惯", [editing === "habits" ? editor("habits", "改习惯", s.habits, 16, text => post("habits", { text }))
       : tag("div", "lab-habits", {}, prose(s.habits), edit("habits"))], ""),
+  ];
+}
+
+const ROUTE: Record<string, string> = { sorting: "在分", wake: "叫醒了它", report: "等着进汇报", reported: "汇报过了", keep: "只存着" };
+function lettersTab(letters: NonNullable<State["letters"]>): Kid[] {
+  const line = (item: typeof letters.list[number]) => row(`${item.name}：${item.text}`, [note(`${dayText(item.at)} ${clockText(item.at)}，${item.from}；${ROUTE[item.to]}${item.why ? `，${item.why}` : ""}`)],
+    item.to === "wake" || item.to === "sorting" ? [] : [button("叫它看", () => post("wake", { id: item.id }), { small: true, title: "这封还是交给它办" })], item.to === "keep");
+  return [
+    section("什么该叫我", [editing === "care" ? editor("care", "改什么该叫我", letters.care, 8, text => post("care", { text }))
+      : tag("div", "lab-habits", {}, letters.care ? prose(letters.care) : note("还没写。例如：客户 A 的任何变化都告诉我；项目丙我不管了。也可以直接跟它说"), edit("care"))], ""),
+    section("别人的来信", letters.list.map(line), "还没有。别人说的话先分一遍：该办的叫醒它，不急的攒进早晚 8 点的汇报，别的只存着"),
   ];
 }
 

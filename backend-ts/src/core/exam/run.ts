@@ -1,6 +1,6 @@
 /**
  * 用真模型跑考题。用法：
- *   TZ=Asia/Shanghai bun run src/core/exam/run.ts <关> --model gpt-6.2-sol --reps 1 [--only stars,speaking] [--recheck on|off] [--thinking low|medium|high]
+ *   TZ=Asia/Shanghai bun run src/core/exam/run.ts <关> --model gpt-6.2-sol --reps 1 [--only stars,speaking] [--recheck on|off] [--sorter 模型|off] [--thinking low|medium|high]
  * 走本机 Codex 的 ChatGPT 登录。同时最多 3 个模型请求。被限流就读一次真实的已用百分比：没用完等一会儿重跑那题，真用完才停，不换接口。逐次记录写到 ~/.xuanwu/core-exam/。
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { type Brain, codexBrain, type Used } from "../model.ts";
+import { modelSorter } from "../packages/sorter.ts";
 import { reallyAskedBy } from "../reallyAsked.ts";
 import { COWORKER } from "./coworker.ts";
 import { CROSSDAY } from "./crossday.ts";
@@ -24,6 +25,7 @@ const option = (name: string, fallback: string) => { const i = rest.indexOf(`--$
 const model = option("model", "gpt-6.2-sol");
 const thinking = option("thinking", "low") as Brain["thinking"];
 const recheck = option("recheck", "off") === "on";
+const sortBy = option("sorter", "gpt-6.2-sol");
 const reps = Number(option("reps", "1"));
 const only = option("only", "").split(",").filter(Boolean);
 if (process.env.TZ !== "Asia/Shanghai") throw new Error("请带上 TZ=Asia/Shanghai，考题里的时间按这个时区写");
@@ -77,7 +79,10 @@ async function once(item: Case, rep: number): Promise<void> {
     void stream.result().then(m => { used.input += m.usage.input + m.usage.cacheWrite; used.cached += m.usage.cacheRead; used.output += m.usage.output; if (m.usage.totalTokens) used.calls++; }, () => undefined);
     return stream;
   };
+  const helper = sortBy === "off" ? undefined : await codexBrain(sortBy, out);
+  if (helper) lineUp(helper);
   const table = rig(item.start, item.world, brain, {
+    sorter: helper && modelSorter(helper),
     reallyAsked: recheck ? reallyAskedBy(brain) : undefined,
     onModelError: why => { trace.push(`模型出错：${why}`); if (LIMITED.test(why)) held = true; },
     onTool: (at, name, args, answer) => trace.push(`${at.toLocaleString("sv")} ${name} ${JSON.stringify(args)} → ${answer}`),

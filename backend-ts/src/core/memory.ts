@@ -42,10 +42,15 @@ export class Memory {
   }
 
   /** 主人改过的习惯页存在库里，没改过就用初稿。 */
-  habits(): string { return this.store.get<{ text: string }>("select text from memory where kind='habits' order by id desc")?.text ?? habitsDraft; }
-  setHabits(text: string): void {
-    this.store.run("delete from memory where kind='habits'");
-    this.store.insert("memory", { kind: "habits", text: text.trim(), source: "主人改的", at: this.clock.now() });
+  habits(): string { return this.page("habits") ?? habitsDraft; }
+  setHabits(text: string): void { this.setPage("habits", text); }
+  /** “什么该叫我”那一页，分拣和 agent 看的是同一份。 */
+  care(): string { return this.page("care") ?? ""; }
+  setCare(text: string): void { this.setPage("care", text); }
+  private page(kind: string): string | undefined { return this.store.get<{ text: string }>("select text from memory where kind=? order by id desc", kind)?.text; }
+  private setPage(kind: string, text: string): void {
+    this.store.run("delete from memory where kind=?", kind);
+    this.store.insert("memory", { kind, text: text.trim(), source: "主人改的", at: this.clock.now() });
   }
 }
 
