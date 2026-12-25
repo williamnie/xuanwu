@@ -1,79 +1,117 @@
 import { expect, test } from "bun:test";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type { Brain } from "../model.ts";
+import { type FauxResponseStep, fauxAssistantMessage as say, fauxToolCall as call } from "@earendil-works/pi-ai";
+import { fauxBrain } from "../exam/faux.ts";
 import { researchPackage } from "./research.ts";
+import { type Hit, readablePage, sourceOf, type WebSource } from "./web.ts";
 
-/** 第 2 步考题：上网调研的子 agent。它只拿到交代单和搜索，随时叫得停，查不成照实说。 */
-type Ask = { context: any; options: any; reply(text: string): void; fail(why: string): void };
-function fakeBrain() {
-  const asks: Ask[] = [];
-  const brain = { model: { id: "假的", api: "x", provider: "x" }, thinking: "low", online: true, failures: 0, runtime: {
-    streamSimple(_model: unknown, context: unknown, options: any) {
-      const stream = createAssistantMessageEventStream();
-      const message = (over: object) => ({ role: "assistant", content: [], api: "x", provider: "x", model: "假的", usage: {}, timestamp: 0, stopReason: "stop", ...over }) as any;
-      const fail = (why: string, reason: "error" | "aborted" = "error") => stream.push({ type: "error", reason, error: message({ stopReason: reason, errorMessage: why }) });
-      options.signal?.addEventListener("abort", () => fail("停了", "aborted"));
-      asks.push({ context, options, fail, reply: text => stream.push({ type: "done", reason: "stop", message: message({ content: [{ type: "text", text }] }) }) });
-      return stream;
-    },
-  } } as unknown as Brain;
-  return { brain, asks };
-}
-function start(brain: Brain) {
-  const worker = researchPackage(brain).workers![0];
-  return (task: string) => {
+/** 第 2 步考题：上网调研的子 agent。它只有搜网页、读网页两个工具，背后用谁来搜随时能换。 */
+const uses = (...calls: ReturnType<typeof call>[]) => say(calls, { stopReason: "toolUse" });
+const hit: Hit = { title: "天气", url: "https://weather.example/la", snippet: "晴，12 度" };
+const soon = () => Bun.sleep(60);
+async function lab(steps: FauxResponseStep[], source: Partial<WebSource> = {}) {
+  const { brain } = await fauxBrain(steps);
+  const asked: string[] = [];
+  const web: WebSource = { id: "假的", search: async query => { asked.push(query); return [hit]; }, ...source };
+  const worker = researchPackage({ brain, source: () => web, read: async url => `读了 ${url}` }).workers![0];
+  return { asked, run(task: string) {
     const got: { done?: [boolean, string]; progress: string[] } = { progress: [] };
     return { got, ...worker.start({ id: "J1", task, progress: text => { got.progress.push(text); }, finish: (ok, text) => { got.done = [ok, text]; } }) };
-  };
+  } };
 }
-const soon = () => Bun.sleep(5);
 
-test("只拿到交代单，只有搜索一个工具", async () => {
-  const { brain, asks } = fakeBrain();
-  const job = start(brain)("查洛杉矶今天的天气");
+test("只拿到交代单，只有搜网页和读网页；搜到的交给它，结果交回来", async () => {
+  let first: any, last = "";
+  const { run, asked } = await lab([
+    context => { first = context; return uses(call("web_search", { query: "洛杉矶天气" })); },
+    context => { last = JSON.stringify(context.messages); return uses(call("read_page", { url: hit.url })); },
+    say("晴，12 度。来源 https://weather.example/la"),
+  ]);
+  const job = run("查洛杉矶今天的天气");
   await soon();
-  expect(asks.length).toBe(1);
-  expect(asks[0].context.messages.map((m: any) => m.content)).toEqual(["查洛杉矶今天的天气"]);
-  expect(asks[0].context.tools ?? []).toEqual([]);
-  const body = await asks[0].options.onPayload({ model: "m", tools: [{ type: "function", name: "不该有" }] });
-  expect(body.tools).toEqual([{ type: "web_search" }]);
-  asks[0].reply("晴，12 度。来源 https://weather.gov");
-  await soon();
-  expect(job.got.done).toEqual([true, "晴，12 度。来源 https://weather.gov"]);
+  expect(first.tools.map((tool: any) => tool.name).sort()).toEqual(["read_page", "web_search"]);
+  expect(JSON.stringify(first.messages)).toContain("查洛杉矶今天的天气");
+  expect(first.messages.length).toBe(1);
+  expect(asked).toEqual(["洛杉矶天气"]);
+  expect(last).toContain("https://weather.example/la");
+  expect(job.got.done).toEqual([true, "晴，12 度。来源 https://weather.example/la"]);
 });
 
-test("叫停马上断开，之后来的结果不算", async () => {
-  const { brain, asks } = fakeBrain();
-  const job = start(brain)("查新闻");
+test("叫停马上断开，之后的结果不算", async () => {
+  let cut = false;
+  const { run } = await lab([uses(call("web_search", { query: "新闻" })), say("查到了")], {
+    search: (_query, signal) => new Promise((_, no) => signal.addEventListener("abort", () => { cut = true; no(new Error("断了")); })),
+  });
+  const job = run("查新闻");
   await soon();
   expect(await job.stop()).toBe(0);
-  expect(asks[0].options.signal.aborted).toBe(true);
   await soon();
+  expect(cut).toBe(true);
   expect(job.got.done).toBeUndefined();
 });
 
-test("出错和空答案都照实说没查成", async () => {
-  const { brain, asks } = fakeBrain();
-  const run = start(brain);
-  const [a, b] = [run("一"), run("二")];
+test("搜索出错它看得到，能照实说；空答案算没查成", async () => {
+  let seen = "";
+  const { run } = await lab([uses(call("web_search", { query: "x" })), context => { seen = JSON.stringify(context.messages); return say("  "); }], { search: async () => { throw new Error("额度用完了"); } });
+  const job = run("查 x");
   await soon();
-  asks[0].fail("连不上");
-  asks[1].reply("  ");
-  await soon();
-  expect(a.got.done?.[0]).toBe(false);
-  expect(a.got.done?.[1]).toContain("连不上");
-  expect(b.got.done?.[0]).toBe(false);
+  expect(seen).toContain("额度用完了");
+  expect(job.got.done?.[0]).toBe(false);
 });
 
 test("同时最多查两件，第三件排队；排队时叫停就不会开始", async () => {
-  const { brain, asks } = fakeBrain();
-  const run = start(brain);
+  const release: Array<(hits: Hit[]) => void> = [];
+  const asked: string[] = [];
+  const { run } = await lab(Array.from({ length: 8 }, () => (context: any) => JSON.stringify(context.messages).includes("toolResult") ? say("好了") : uses(call("web_search", { query: "q" }))), {
+    search: query => { asked.push(query); return new Promise(yes => release.push(yes)); },
+  });
   const jobs = [run("一"), run("二"), run("三"), run("四")];
   await soon();
-  expect(asks.length).toBe(2);
+  expect(asked.length).toBe(2);
   expect(jobs[2].got.progress.at(-1)).toContain("排队");
   await jobs[2].stop();
-  asks[0].reply("好了");
+  release[0]([hit]);
   await soon();
-  expect(asks.map(ask => ask.context.messages[0].content)).toEqual(["一", "二", "四"]);
+  expect(asked.length).toBe(3);
+  expect(jobs[2].got.done).toBeUndefined();
+  release[1]([hit]); release[2]([hit]);
+  await soon();
+  expect([jobs[0], jobs[1], jobs[3]].map(job => job.got.done?.[0])).toEqual([true, true, true]);
+});
+
+test("用谁来搜只看设置：不填用 Codex，填了 Tavily、Brave 就换；缺密钥当场说清楚", async () => {
+  const { brain } = await fauxBrain();
+  expect(sourceOf({}, brain).id).toBe("codex");
+  expect(sourceOf({ provider: "brave", apiKey: "k" }, brain).id).toBe("brave");
+  expect(sourceOf({ provider: "searxng", endpoint: "http://127.0.0.1:8080" }, brain).id).toBe("searxng");
+  expect(() => sourceOf({ provider: "tavily" }, brain)).toThrow("密钥");
+  expect(() => sourceOf({ provider: "没有的" }, brain)).toThrow("没有的");
+});
+
+test("换成接口搜索：真的发给那一家，密钥不进结果", async () => {
+  let got: Request | undefined;
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: request => { got = request; return Response.json({ web: { results: [{ title: "甲", url: "https://a.example", description: "乙" }] } }); } });
+  try {
+    const { brain } = await fauxBrain();
+    const hits = await sourceOf({ provider: "brave", apiKey: "secret-key", endpoint: `http://127.0.0.1:${server.port}/` }, brain).search("词", new AbortController().signal);
+    expect(got?.headers.get("x-subscription-token")).toBe("secret-key");
+    expect(hits).toEqual([{ title: "甲", url: "https://a.example", snippet: "乙" }]);
+  } finally { void server.stop(true); }
+});
+
+test("读网页：只许公网。本机、内网、指到内网的域名、跳转到内网、别的协议都不读", async () => {
+  const signal = new AbortController().signal;
+  for (const url of ["http://127.0.0.1:3008/", "http://localhost/", "http://192.168.50.243:3008/", "http://10.0.0.1/", "http://169.254.169.254/latest", "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://0.0.0.0/", "http://2130706433/", "file:///etc/passwd", "ftp://a.example/"])
+    await expect(readablePage(url, signal)).rejects.toThrow();
+  await expect(readablePage("https://inside.example/", signal, { resolve: async () => ["192.168.1.2"] })).rejects.toThrow("内网");
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: request => new URL(request.url).pathname === "/jump"
+    ? new Response(null, { status: 302, headers: { location: "http://192.168.50.243:3008/" } })
+    : new Response("<html><head><title>标题</title><script>bad()</script><style>x{}</style></head><body><p>正文&amp;一</p><p>第二段</p></body></html>", { headers: { "content-type": "text/html; charset=utf-8" } }) });
+  try {
+    const local = { allow: ["127.0.0.1"] };
+    const text = await readablePage(`http://127.0.0.1:${server.port}/`, signal, local);
+    expect(text).toContain("正文&一");
+    expect(text).toContain("第二段");
+    expect(text).not.toContain("bad()");
+    await expect(readablePage(`http://127.0.0.1:${server.port}/jump`, signal, local)).rejects.toThrow("内网");
+  } finally { void server.stop(true); }
 });
