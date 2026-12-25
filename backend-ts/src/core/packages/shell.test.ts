@@ -84,8 +84,8 @@ boxed("吃内存、狂开进程、刷屏都有上限", async () => {
 });
 
 boxed("吃超了只杀吃内存的那个，后面的照跑；不能让主人的桌面以为整台电脑内存不够", async () => {
-  const text = await run("python3 -c 'x=bytearray(400*1024*1024); print(\"占到了\")'; echo 退出码 $?; sleep 0.5; echo 后面的还在", undefined, { memoryMb: 128 });
-  expect(text).not.toContain("占到了");
+  const text = await run("python3 -c 'x=bytearray(400*1024*1024); print(len(x))'; echo 退出码 $?; sleep 0.5; echo 后面的还在", undefined, { memoryMb: 128 });
+  expect(text).not.toContain("419430400");
   expect(text).toContain("退出码 137");
   expect(text).toContain("后面的还在");
 });
