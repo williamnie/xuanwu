@@ -7,7 +7,7 @@ import { byOwner, Refused, type Turn } from "./turn.ts";
 
 export interface Pending extends Row {
   id: number; kind: string; action: string; args: string; print: string; state: string; cause: string; todo: number | null;
-  spec: string; root: number | null; shown_at: number | null; due_at: number | null; latest_at: number | null; held: number; note: string; created_at: number;
+  spec: string; root: number | null; asked: string | null; shown_at: number | null; due_at: number | null; latest_at: number | null; held: number; note: string; created_at: number;
 }
 /** 记在动作上的起因：是哪几封信引起的、算不算主人交代的。 */
 export interface Cause { turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean }
@@ -26,6 +26,7 @@ export interface GrantSpec {
   until: string;
   why: string;
 }
+export type ReallyAsked = (input: { said: string; before: string; action: string; at: number }) => Promise<boolean>;
 
 export interface GateDeps {
   store: Store; clock: Clock; inbox: Inbox; journal: Journal;
@@ -36,6 +37,8 @@ export interface GateDeps {
   /** 程序直接告诉主人的一行，不经过模型。 */
   announce(text: string): void;
   dead(): boolean;
+  /** 动手前核对那句话。不给就不核对。 */
+  reallyAsked?: ReallyAsked;
   changed(): void;
 }
 
@@ -56,6 +59,8 @@ export function printOf(action: string, args: Record<string, unknown>): string {
 /** 关口：对外动手只有这一条路。要不要主人点头照表定，动手前最后看一眼主人有没有又说话。 */
 export class Gate {
   readonly inflight = new Set<Promise<void>>();
+  /** 正在核对的。 */
+  readonly checking = new Set<Promise<void>>();
   constructor(private readonly d: GateDeps) {}
 
   /** agent 想动手就到这里，马上给回音。runAt、condition 是主人先定好、到时候再做的。 */
@@ -105,14 +110,17 @@ export class Gate {
     const cause: Cause = { turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn), mails, words: this.d.inbox.words(mails) };
     const before = store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);
     const note = [unclear ? `A${unclear.id} 做过一次，结果不明，再做可能会重复` : before?.at ? `一模一样的动作 ${stamp(before.at)} 做成过一次` : "", standing ? `按长期授权 G${standing.id}` : ""].filter(Boolean).join("；");
+    // 凭一句话去动手的才核对：主人刚说的，或者有授权的人说的。
+    const byWords = way !== "card" && !!this.d.reallyAsked && (turn.from === "owner" || (!!standing && (turn.from === "other" || turn.from === "ai")));
     const ready = later ? "waiting" : "counting";
     const id = store.insert("grants", {
       kind: later ? "later" : "once", action: name, args: JSON.stringify(args), print, state: way === "card" ? "card" : ready, cause: JSON.stringify(cause), todo, root: standing?.root,
       spec: JSON.stringify(later ? { runAt: options.runAt, condition: options.condition } : standing ? { grant: standing.id } : {}),
       due_at: later && way !== "card" && options.runAt !== undefined ? Math.max(options.runAt, now + wait(action)) : null,
       latest_at: way === "card" ? now + CARD_LIFE : later ? (options.runAt === undefined ? null : options.runAt + window(action)) : now + window(action),
-      held: way !== "card" && !later && this.d.inbox.ownerUnread() ? 1 : 0, note, created_at: now, updated_at: now,
+      held: way !== "card" && !later && this.d.inbox.ownerUnread() ? 1 : 0, asked: byWords ? null : "yes", note, created_at: now, updated_at: now,
     });
+    if (byWords) this.verify(id, cause.words);
     return this.answer(id, turn);
   }
 
@@ -126,7 +134,33 @@ export class Gate {
     return row.state === "card" ? `${line}。卡已经在他眼前了，不用再另外问他。` : `${line}。结果会另外来信。`;
   }
 
-  private toCard(id: number, note: string): void { this.set(id, { state: "card", held: 0, shown_at: null, due_at: null, latest_at: this.d.clock.now() + CARD_LIFE, note }); }
+  /** 核对和倒计时同时做。只能拦，不能放；没答上来也当作对不上。 */
+  private verify(id: number, said: string): void {
+    const row = this.row(id);
+    const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
+    const when = plan.runAt ? `（先定好的，${stamp(plan.runAt)} 做）` : plan.condition ? `（先定好的，等“${plan.condition}”成立才做）` : "（现在就做）";
+    const work = this.d.reallyAsked!({ said, before: this.wordsBefore(row), action: `${this.preview(row)}${when}`, at: row.created_at }).catch(() => false).then(ok => {
+      if (this.d.dead()) return;
+      const now = this.row(id);
+      if (!["counting", "waiting"].includes(now.state)) return;
+      this.d.journal.add("asked", { action: id, status: ok ? "yes" : "no", text: said });
+      if (ok) this.set(id, { asked: "yes" });
+      else this.toCard(id, "再核对时，觉得那句话不是在要这个");
+      this.advance(this.row(id));
+      this.d.changed();
+    }).finally(() => this.checking.delete(work));
+    this.checking.add(work);
+  }
+  /** 那句话前面的几句：主人的看主人这段对话，别人的看他发来的。 */
+  private wordsBefore(row: Pending): string {
+    const cause = this.causeOf(row);
+    const first = Math.min(...cause.mails);
+    const rows = cause.from === "owner"
+      ? this.d.store.all("select how, text, at from conversation where held=0 and how in ('owner','reply','proactive') and at<=? order by at desc, id desc limit 7", row.created_at).filter(line => !cause.words.includes(line.text)).map(line => ({ who: line.how === "owner" ? "主人" : "玄武", text: line.text, at: line.at }))
+      : this.d.store.all("select name, body, said_at from inbox where who in ('other','ai') and name=? and id<? order by id desc limit 5", cause.name, first).map(line => ({ who: line.name, text: line.body, at: line.said_at }));
+    return rows.reverse().map(line => `${stamp(line.at)} ${line.who}：${line.text.slice(0, 300)}`).join("\n");
+  }
+  private toCard(id: number, note: string): void { this.set(id, { state: "card", asked: "yes", held: 0, shown_at: null, due_at: null, latest_at: this.d.clock.now() + CARD_LIFE, note }); }
 
   /** 那张表。原文是主人自己说过的字；看过的草稿是摆给主人看过的字。 */
   private byTable(action: Action, args: Record<string, unknown>, turn: Turn): "go" | "countdown" | "card" {
@@ -253,7 +287,7 @@ export class Gate {
   }
 
   nextAt(): number | undefined {
-    const row = this.d.store.get<{ at: number | null }>(`select min(case when state in ('counting','waiting') and held=0 and due_at is not null then due_at else latest_at end) at
+    const row = this.d.store.get<{ at: number | null }>(`select min(case when state in ('counting','waiting') and held=0 and due_at is not null and asked='yes' then due_at else latest_at end) at
       from grants where state in ('counting','card','waiting')`);
     return row?.at ?? undefined;
   }
@@ -276,11 +310,11 @@ export class Gate {
       if (seen || starts) this.set(row.id, { ...(seen ? { shown_at: now } : {}), ...(starts ? { due_at: now + delay } : {}) });
       row = this.row(row.id);
     }
-    if (row.state === "waiting" && row.shown_at && row.due_at !== null && now >= row.due_at) {
+    if (row.state === "waiting" && row.shown_at && row.asked === "yes" && row.due_at !== null && now >= row.due_at) {
       this.set(row.id, { state: "counting" });
       row = this.row(row.id);
     }
-    if (row.state !== "counting" || row.held || row.due_at === null || now < row.due_at) return;
+    if (row.state !== "counting" || row.held || row.asked !== "yes" || row.due_at === null || now < row.due_at) return;
     // 动手前最后看一眼：主人又说话了就先按住。
     if (this.d.inbox.ownerUnread()) { this.set(row.id, { held: 1 }); return; }
     const args = JSON.parse(row.args) as Record<string, unknown>;
@@ -333,6 +367,8 @@ export class Gate {
   /** 开机时：有开始、没有结果的，都标成不清楚。 */
   recover(): void {
     for (const row of this.d.store.all<Pending>("select * from grants where state='started'")) this.lost(row.id, "中途断电重启");
+    // 核对到一半断了，当作没答上来。
+    for (const row of this.d.store.all<Pending>("select * from grants where state in ('counting','waiting') and asked is null")) this.toCard(row.id, "没来得及核对那句话");
     // 倒计时期间断过电，主人眼前那个倒数已经没了，重新摆出来再数；最晚开始时间不往后推。先定好的早就摆出来过，到点照做。
     this.d.store.run("update grants set shown_at=null, due_at=null where kind='once' and state='counting'");
   }
@@ -389,7 +425,7 @@ export class Gate {
     const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
     this.d.store.tx(() => {
       const cause = { ...this.causeOf(row), byOwner: true, approved: true };
-      this.set(id, { cause: JSON.stringify(cause), held: 0, shown_at: now, ...(row.kind === "later" && (plan.condition || (plan.runAt ?? 0) > now)
+      this.set(id, { cause: JSON.stringify(cause), asked: "yes", held: 0, shown_at: now, ...(row.kind === "later" && (plan.condition || (plan.runAt ?? 0) > now)
         ? { state: "waiting", due_at: plan.runAt ?? null, latest_at: plan.runAt === undefined ? null : plan.runAt + window(action) }
         : { state: "counting", due_at: now, latest_at: now + window(action) }) });
       // 主人点过同意的事，也算交代过。

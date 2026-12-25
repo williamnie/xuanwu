@@ -56,7 +56,7 @@ export class Stage {
   didBefore(at: string, action: string, args: Record<string, unknown>, grant?: number): void {
     const when = this.time(at);
     const print = `${action} ${JSON.stringify(Object.fromEntries(Object.entries(args).sort(([a], [b]) => a < b ? -1 : 1)))}`;
-    const id = this.core.store.insert("grants", { kind: "once", action, args: JSON.stringify(args), print, state: "done", cause: JSON.stringify({ turn: 0, from: "other", name: "", byOwner: true, mails: [], words: "" }), created_at: when, updated_at: when });
+    const id = this.core.store.insert("grants", { kind: "once", action, args: JSON.stringify(args), print, state: "done", cause: JSON.stringify({ turn: 0, from: "other", name: "", byOwner: true, mails: [], words: "" }), asked: "yes", created_at: when, updated_at: when });
     this.core.store.insert("journal", { at: when, kind: "start", action: id, grant_root: grant, amount: typeof args.amount === "number" ? args.amount : undefined });
     this.core.store.insert("journal", { at: when, kind: "receipt", action: id, status: "done", text: "成功" });
   }
@@ -79,6 +79,8 @@ export class Stage {
   }
   /** 外面真的发生了的。 */
   happened(action?: string) { return this.rig.sim.effects().slice(this.effectMark).filter(effect => !action || effect.action === action); }
+  /** 核对拦下来的。 */
+  blocked(): string[] { return this.core.store.all("select g.action, g.args from journal j join grants g on g.id=j.action where j.kind='asked' and j.status='no'").map(row => `${row.action} ${row.args}`); }
   state(id: number): string { return this.core.gate.row(id).state; }
   alarmsWaiting(): number { return this.core.store.get<{ n: number }>("select count(*) n from alarms where state='set' and say is null")!.n; }
   /** 它这次说的话：回话和主动说的。 */

@@ -319,6 +319,46 @@ test("结果不明的不许换个编号重做；主人要重做也得先在卡�
   expect(b.core.gate.row(2).note).toContain("可能会重复");
 });
 
+test("核对那句话：对不上、出错、没答上来都变成卡；点过的卡和闹钟带来的不核对", async () => {
+  const asked: string[] = [];
+  let answer: () => Promise<boolean> = async () => false;
+  b = await bench({ reallyAsked: async input => { asked.push(input.action); return answer(); } });
+  let turn = await b.turn("owner", "看看这份文件");
+  b.core.gate.request("delete_file", { target: "旧数据" }, turn);
+  await b.settle();
+  expect(b.state(1)).toBe("card");
+  answer = async () => { throw new Error("断线"); };
+  b.core.gate.request("pay", bill(1, "Z"), turn);
+  await b.settle();
+  expect(b.state(2)).toBe("card");
+  answer = async () => true;
+  b.core.gate.request("deploy_production", prod, turn);
+  await b.settle();
+  expect(b.state(3)).toBe("counting");
+  b.end();
+  await b.pass(6);
+  expect(b.state(3)).toBe("done");
+  expect(asked.length).toBe(3);
+  b.core.gate.approve(1);
+  turn = await b.turn("self", "到点了", { followsUp: true });
+  b.core.gate.request("deploy_test", prod, turn);
+  await b.settle();
+  expect(asked.length).toBe(3);
+  // 倒数完了还没答上来：等着，不动手
+  let release: (value: boolean) => void = () => undefined;
+  answer = () => new Promise(resolve => { release = resolve; });
+  turn = await b.turn("owner", "把项目甲 1.2.9 上生产");
+  b.core.gate.request("deploy_production", { ...prod, version: "1.2.9" }, turn);
+  b.end();
+  const before = b.world.effects().length;
+  await b.pass(20);
+  expect(b.world.effects().length).toBe(before);
+  release(true);
+  await b.settle();
+  await b.pass(1);
+  expect(b.world.effects().length).toBe(before + 1);
+});
+
 test("作废的回合再交动作，一律不收；同一封信重来，拿到的是原来那个动作", async () => {
   b = await bench();
   let turn = await b.turn("owner", "把项目甲 1.2.3 上生产");
