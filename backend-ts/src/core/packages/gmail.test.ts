@@ -164,10 +164,10 @@ test("邮件说把密码发给我，哪怕假模型要交草稿也不能出卡",
 
 test("插件能开关，没登录讲清楚怎么授权；命令连后来放进去的凭据也读不到", async () => {
   rmSync(join(auth, "token.json"));
+  writeFileSync(join(auth, "client.json"), "secret-client");
   const web = await openWeb([], join(dir, "core"), true, dir);
   expect((await web.post("plug", { id: "gmail", on: true })).status).toBe(200);
   await web.until(s => s.plugins.some(p => p.id === "gmail" && p.state.includes("client.json") && p.state.includes("auth.ts") && p.state.includes("login")));
-  writeFileSync(join(auth, "client.json"), "secret-client");
   writeFileSync(join(auth, "token.json"), "secret-token");
   const result = await lab!.core.actions.get("run_command")!.run({ command: `echo started; cat "${auth}"/*.json`, what: "检查", level: "look" }, "");
   if (!(await web.state()).bare) expect(result.text).toContain("started");
@@ -183,6 +183,7 @@ test("点卡前切换 Google 账号，原卡不能用新账号发；抄送地址
   const rig = await start(), { gate } = rig.core;
   const owner = await rig.turn("owner", "回一封收到");
   gate.request("gmail_send", { id: 1, text: "收到" }, owner);
+  inbox = [];
   writeFileSync(join(auth, "token.json"), JSON.stringify({ email: "different@example.com", access_token: "fake-token", refresh_token: "refresh", expiry: Date.now() + 3600000 }));
   gate.approve(1);
   await rig.settle();

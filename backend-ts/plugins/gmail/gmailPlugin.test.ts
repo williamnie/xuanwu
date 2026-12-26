@@ -119,3 +119,35 @@ describe("gmail send.ts", () => {
     expect(sends).toHaveLength(0);
   }, 30_000);
 });
+
+test("用假 OAuth 登录，换号没拿到刷新令牌时不能沿用原账号的", async () => {
+  writeFileSync(join(stateDir, "client.json"), JSON.stringify({ installed: { client_id: "demo", client_secret: "fake-secret" } }));
+  const mock = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
+    return new URL(req.url).pathname === "/token" ? Response.json({ access_token: "new-account-access" })
+      : Response.json({ emailAddress: "new@example.com" });
+  } });
+  const base = mock.url.origin;
+  const proc = Bun.spawn([process.execPath, "auth.ts", "login"], { cwd: import.meta.dir,
+    env: env({ GMAIL_TOKEN_URL: base + "/token", GMAIL_API_BASE: base, GMAIL_AUTH_URL: base + "/consent" }), stdout: "pipe", stderr: "pipe" });
+  try {
+    let output = "";
+    for await (const chunk of proc.stdout) {
+      output += Buffer.from(chunk).toString();
+      const link = output.split("\n").find(s => s.startsWith(base + "/consent?") && s.includes("&state="));
+      if (!link || !output.includes("自动完成")) continue;
+      const params = new URL(link).searchParams;
+      expect(params.get("scope")).toContain("gmail.send");
+      expect(params.get("scope")).toContain("gmail.readonly");
+      expect(params.get("code_challenge_method")).toBe("S256");
+      const back = new URL(params.get("redirect_uri")!);
+      expect(back.hostname).toBe("127.0.0.1");
+      back.searchParams.set("state", params.get("state")!);
+      back.searchParams.set("code", "fake");
+      await fetch(back);
+    }
+    expect(await proc.exited).toBe(1);
+    expect(await new Response(proc.stderr).text()).toContain("refresh token");
+    expect(output).not.toMatch(/fake-secret|new-account-access|fake-refresh/);
+    expect((await Bun.file(join(stateDir, "token.json")).json()).email).toBe(ME);
+  } finally { mock.stop(true); proc.kill(); }
+});
