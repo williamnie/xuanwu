@@ -3,6 +3,7 @@
 - 状态：按这份做。小北 2026-12-24 同意把两份独立方案合成一份，实施另开会话进行。写本文时还没有写任何代码
 - 来源：以 `personal-agent-claude.md` 为主干，并入 `personal-agent-codex.md` 的额度和回执、可丢弃的会话、跨天留话、切换交接。那两份和 0105 保持原样，只作背景，说法不一样时以本文为准
 - 已经定了、不用再问的，见第 9 节和第 14 节
+- 插件怎么接、issue 看板，见 `plugins-and-issues.md`（2026-12-25）；第 10.2 节的包接口以它和 `package.ts` 为准
 - 文中的人名、项目和例子都是编的。流程图用 Mermaid，GitHub 和装了插件的 VS Code 能直接显示
 
 ## 1. 一页看懂
@@ -619,7 +620,7 @@ backend-ts/src/core/     新目录，不引用第 11 节要替换的旧目录
   journal.ts             流水：认领、额度、回执、重启后的处理
   jobs.ts                子 agent 和隔离环境
   alarms.ts              闹钟
-  packages/              钉钉、飞书、邮件、代码 agent、设备
+  packages/              插件：钉钉、飞书、邮件、代码 agent、issue、设备
 ```
 
 这些基础代码的上限定为 3000 行，不算 `packages/` 和界面。超了多半是又在写业务代码，要先说清楚为什么。
