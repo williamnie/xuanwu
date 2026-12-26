@@ -32,8 +32,9 @@ export function chatgptPanel(request: LoginRequest) {
       tag("span", "ds-status-pill", { role: "status", "data-tone": tones[status] }, labels[status]));
     root.replaceChildren(title);
     if (status === "pending") {
-      actions.append(button("打开登录页", open), button("取消登录", () => act("cancel")));
-      root.append(note("在新页面里登录，完成后回到这里。"), actions);
+      if (!view.message) actions.append(button("打开登录页", open));
+      actions.append(button("取消登录", () => act("cancel")));
+      root.append(note(view.message ?? "浏览器显示授权成功后，请回到这里。等玄武显示“已登录”才能使用。"), actions);
       if (view.manual) {
         const field = tag("input", "ds-input", { autocomplete: "off", spellcheck: "false", "aria-label": "登录后的完整网址", placeholder: "粘贴登录后的完整网址" });
         const send = tag("button", "ds-btn", { type: "submit" }, "提交网址");
@@ -57,7 +58,7 @@ export function chatgptPanel(request: LoginRequest) {
         root.append(note("账号仍然登录着。玄武已暂停使用 ChatGPT，额度恢复后再点“继续使用”。"));
         actions.append(button("继续使用", () => act("resume")));
       } else {
-        root.append(note("用自己的 ChatGPT 账号登录，玄武会自动续期。额度用完就停，不会转去按量付费。"));
+        root.append(note("登录时需允许玄武使用 ChatGPT 套餐额度。玄武会自动续期，额度用完就停，不会转去按量付费。"));
         actions.append(button(status === "off" ? "登录 ChatGPT" : "重新登录", open));
       }
       if (status === "ready" || status === "limited" || status === "relogin") actions.append(button("退出登录", () => act("logout")));

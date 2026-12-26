@@ -2,6 +2,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSyn
 import { join } from "node:path";
 import { type AssistantMessageEvent, lazyStream, type OAuthAuth, type Provider } from "@earendil-works/pi-ai";
 import { CredentialSynchronizationError, ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-agent";
+import { diagnosePiOAuthFailure } from "../http/pi/piOAuthDiagnostics.ts";
 import { MINUTE } from "./clock.ts";
 import { brainOf } from "./model.ts";
 import { CHATGPT_LOGIN, CHATGPT_QUOTA, forPi, modelFailure } from "./modelFailure.ts";
@@ -21,11 +22,28 @@ interface Attempt {
   controller: AbortController;
   url?: string;
   paste?: (value: string) => void;
+  exchanging?: boolean;
   done: Promise<void>;
 }
 
 const provider = "openai";
 const failed = "没能登录 ChatGPT，请重新试一次。";
+
+/** Pi 收到回跳就会给浏览器显示成功。之后出错，只告诉网页失败在哪一步，不能带上原始响应。 */
+function loginFailure(error: unknown, exchanging: boolean) {
+  const why = error instanceof Error ? error.message : "";
+  if (why.includes("Port 1455 is in use")) return "另一个登录还没结束，请先关掉它再试。";
+  if (why === "OpenAI OAuth grant did not include chatgpt.tokens.use.direct") return "这次授权没有使用 ChatGPT 订阅的权限，请检查账号、工作空间和套餐。";
+  if (why === "ChatGPT authorization failed: access_denied") return "未获授权。请确认所选工作空间和套餐允许玄武使用 ChatGPT 额度。";
+  const { category, provider_code, http_status } = diagnosePiOAuthFailure(error, exchanging ? "token_exchange" : "provider_login");
+  if (category === "credential_storage") return "没能保存 ChatGPT 登录凭据，请检查玄武数据目录的写入权限和剩余空间。";
+  if (category === "invalid_token_response") return "OpenAI 返回的登录凭据不完整或无效，请重新登录。";
+  if (category === "network") return "玄武连不上 OpenAI 登录服务，请检查这台电脑的网络后重试。";
+  if (provider_code === "invalid_grant") return "浏览器已返回授权码，但 OpenAI 没有接受。请确认所选账号、工作空间和套餐允许玄武使用 ChatGPT 额度，再重新登录。";
+  if (provider_code === "unsupported_country_region_territory") return "OpenAI 登录服务不支持当前网络所在的地区。";
+  if (http_status) return `玄武向 OpenAI 获取登录凭据失败（HTTP ${http_status}），请稍后重新登录。`;
+  return exchanging ? "已收到浏览器授权，但玄武没能取得登录凭据，请重新登录。" : failed;
+}
 
 /** 对方明确不认这份登录，或者存的登录本身坏了，才要重新登录。断网、超时、对方忙都不算，凭据还是好的。 */
 function rejected(error: unknown): boolean {
@@ -152,7 +170,8 @@ export async function openChatGPT(dir: string, mock?: ChatGPTMock) {
     const before = view, controller = new AbortController(), id = crypto.randomUUID();
     const attempt: Attempt = { id, controller, done: Promise.resolve() };
     pending = attempt;
-    const update = () => show({ status: "pending", attempt: id, manual: !!attempt.paste });
+    const update = () => show({ status: "pending", attempt: id, manual: !!attempt.paste,
+      message: attempt.exchanging ? "已收到浏览器授权，玄武正在向 OpenAI 获取登录凭据。" : undefined });
     update();
     let opened!: () => void;
     const link = new Promise<void>(yes => { opened = yes; });
@@ -161,7 +180,14 @@ export async function openChatGPT(dir: string, mock?: ChatGPTMock) {
     attempt.done = account.login(provider, "oauth", {
       signal,
       notify(event) {
-        if (signal.aborted || pending !== attempt || event.type !== "auth_url") return;
+        if (signal.aborted || pending !== attempt) return;
+        if (event.type === "progress" && event.message === "Exchanging authorization code for tokens...") {
+          attempt.exchanging = true;
+          attempt.paste = undefined;
+          update();
+          return;
+        }
+        if (event.type !== "auth_url") return;
         const address = URL.parse(event.url);
         if (address?.origin !== "https://auth.openai.com" || address.pathname !== "/api/accounts/authorize"
           || address.username || address.password || address.hash || !address.searchParams.get("state")
@@ -199,7 +225,7 @@ export async function openChatGPT(dir: string, mock?: ChatGPTMock) {
       if (signal.reason === "cancel") show(before);
       else {
         const message = signal.reason === "timeout" ? "等了太久，登录已取消，请重试。"
-          : error instanceof Error && error.message.includes("Port 1455 is in use") ? "另一个登录还没结束，请先关掉它再试。" : failed;
+          : loginFailure(error, !!attempt.exchanging);
         show({ status: before.status === "relogin" ? "relogin" : "failed", message });
       }
     }).finally(() => {
@@ -241,6 +267,7 @@ export async function openChatGPT(dir: string, mock?: ChatGPTMock) {
       await attempt.done;
       return;
     }
+    if (attempt.exchanging) throw new Refused("已收到浏览器授权，请等玄武完成登录。");
     if (body.act === "open" && attempt.url) return { url: attempt.url };
     if (body.act !== "paste" || !attempt.paste) throw new Refused("现在不用贴网址。");
     const address = typeof body.url === "string" && body.url.length <= 8192 ? URL.parse(body.url.trim()) : null;

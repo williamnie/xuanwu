@@ -28,16 +28,17 @@ export function diagnosePiOAuthFailure(error: unknown, phase: PiOAuthPhase): PiO
   if (messages.some(message => message.startsWith("Credential login committed for openai-codex, but local synchronization failed"))) {
     return { phase: "runtime_sync", category: "runtime_sync", ...fields };
   }
-  if (phase === "credential_storage" || messages.some(message => message.startsWith("Credential store modify failed for openai-codex"))) {
+  if (phase === "credential_storage" || messages.some(message => /^Credential store modify failed for openai(?:-codex)?(?:$|:)/.test(message))) {
     return { phase: "credential_storage", category: "credential_storage", ...fields };
   }
   for (const message of messages) {
-    const match = /^OpenAI Codex token exchange failed \(([1-5]\d{2})\):\s*([\s\S]*)/.exec(message);
+    const match = /^OpenAI (?:Codex token exchange|OAuth token request) failed \(([1-5]\d{2})\):\s*([\s\S]*)/.exec(message);
     if (!match) continue;
     const providerCode = providerErrorCode(match[2]);
     return { phase: "token_exchange", category: "provider_http", http_status: Number(match[1]), ...(providerCode ? { provider_code: providerCode } : {}) };
   }
-  if (messages.some(message => message.startsWith("OpenAI Codex token exchange response missing fields:") || message === "Failed to extract accountId from token")) {
+  if (messages.some(message => message.startsWith("OpenAI Codex token exchange response missing fields:") || message === "Failed to extract accountId from token"
+    || message.startsWith("OpenAI OAuth token response "))) {
     return { phase: "token_exchange", category: "invalid_token_response" };
   }
   if (code === "EADDRINUSE" || messages.some(message => message === "State mismatch" || message === "Missing authorization code")) {
