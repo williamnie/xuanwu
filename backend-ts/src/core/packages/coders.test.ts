@@ -182,3 +182,33 @@ test("Codex 默认模型从新开、续聊的响应带到执行事件，不用�
     expect(events.filter(event => event.type === "provider.session_started").map(event => event.runEvent?.metadata.model)).toEqual(["gpt-6.2-sol", "gpt-6.2-astra"]);
   } finally { await provider.stop(); }
 });
+
+test("Claude 本轮汇总里的缓存写入和缓存读都从新输入扣除", async () => {
+  const { start, steps } = fake("claude", [{ type: "done", runEvent: {
+    ...TOTAL(315, 300, 12).runEvent, terminal: true, outcome: "succeeded",
+    metadata: { model: "claude-sonnet-4-6", cache_write_tokens: 10 },
+  } }]);
+  await start().done;
+  expect(steps.find(one => one.used)?.used).toMatchObject({ model: "claude-sonnet-4-6", input: 5, cached: 300, cacheWrite: 10, output: 12 });
+});
+
+test("执行器只报总数也保留，不能写成零个 token", async () => {
+  const { start, steps } = fake("codex", [{ type: "raw", runEvent: { cost: { usage: { total_tokens: 42 } } } }, DONE]);
+  await start({ model: "gpt-6.2-sol" }).done;
+  expect(steps.find(one => one.used)?.used).toMatchObject({ model: "gpt-6.2-sol", unsplit: 42 });
+});
+
+test("用 Pi 做代码活时，按每条回答带回模型和用量，不把后一次覆盖前一次", async () => {
+  const { PiExecutorProvider } = await import("../../providers/pi/provider.ts");
+  const { FakePiTransport, waitFor } = await import("../../providers/pi/providerTestFixtures.ts");
+  const transport = new FakePiTransport(), provider = new PiExecutorProvider({ transport });
+  const steps: Step[] = [];
+  const run = coderOf(provider, () => ({})).run({ job: "J7", cwd: "/tmp", prompt: "改", whole: "改", mode: "change", step: one => steps.push(one) });
+  await waitFor(() => transport.sent.some(command => command.type === "prompt"));
+  for (const input of [21, 30]) transport.pushEvent({ type: "message_end", message: { role: "assistant", provider: "anthropic", model: "claude-sonnet-4-6", usage: { input, cacheRead: 8, cacheWrite: 1, output: 2 } } });
+  transport.pushEvent({ type: "agent_settled" });
+  await run.done;
+  const entries = steps.flatMap(one => one.used ?? []);
+  expect(entries.map(one => one.input)).toEqual([21, 30]);
+  expect(entries[0]).toMatchObject({ model: "claude-sonnet-4-6", provider: "anthropic", cached: 8, cacheWrite: 1, output: 2 });
+});

@@ -100,7 +100,7 @@ describe("Claude herdr native terminal", () => {
 
   test("turn end reports token usage summed from this turn's transcript lines only", async () => {
     const transcript = join(mkdtempSync(join(tmpdir(), "herdr-usage-")), "session.jsonl");
-    const line = (id: string, usage: Record<string, number>) => JSON.stringify({ type: "assistant", message: { id, usage } }) + "\n";
+    const line = (id: string, usage: Record<string, number>) => JSON.stringify({ type: "assistant", message: { id, model: "claude-sonnet-4-6", usage } }) + "\n";
     writeFileSync(transcript, line("old", { input_tokens: 999, output_tokens: 999 }));
     const f = fixture(2000, { transcript });
     await f.provider.createSession(f.input);
@@ -111,6 +111,7 @@ describe("Claude herdr native terminal", () => {
     await f.finish();
     await waitFor(() => f.events.some((e) => e.runEvent?.outcome === "succeeded"));
     const done = f.events.find((e) => e.runEvent?.outcome === "succeeded")!;
+    expect(done.runEvent!.metadata).toMatchObject({ model: "claude-sonnet-4-6", cache_write_tokens: 10 });
     expect(done.runEvent!.cost!.usage).toMatchObject({ input_tokens: 315, cached_input_tokens: 300, output_tokens: 12, total_tokens: 327 });
   });
 
