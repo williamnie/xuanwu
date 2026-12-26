@@ -166,7 +166,7 @@ test("别的网站、别的主机名叫不动它", async () => {
   expect((await lab.state()).talk).toEqual([]);
   const page = await fetch(lab.url);
   expect(page.status).toBe(200);
-  expect(await page.text()).toContain("玄武");
+  expect(await page.text()).toContain("<title>Xuanwu</title>");
 });
 
 test("没人开着网页：要倒数的不数，不用倒数的照做，先定好的重启后到点照做", async () => {

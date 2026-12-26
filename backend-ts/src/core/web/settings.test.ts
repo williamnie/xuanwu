@@ -4,8 +4,8 @@ import type { State } from "./state.ts";
 
 const real = { real: true, models: {}, files: {}, mcp: [] } as unknown as State;
 
-test("网页标题只写玄武", async () => {
-  expect(await Bun.file(new URL("./index.html", import.meta.url)).text()).toContain("<title>玄武</title>");
+test("网页标题只写产品名", async () => {
+  expect(await Bun.file(new URL("./index.html", import.meta.url)).text()).toContain("<title>Xuanwu</title>");
 });
 
 test("设置按顺序列出可用的分类，每个分类的网址都能直接打开", () => {
