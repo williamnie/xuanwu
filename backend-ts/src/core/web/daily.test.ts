@@ -1,0 +1,31 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { dayKey } from "../clock.ts";
+import { fauxBrain } from "../exam/faux.ts";
+import { startLab } from "./server.ts";
+
+test("网页按天拿日报，拔掉时页面和查日报工具一起消失，接回来还在", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-daily-web-"));
+  const main = await fauxBrain(), helper = await fauxBrain([fauxAssistantMessage('[{"id":0,"line":"报表已导出"}]')], "daily-helper");
+  const lab = await startLab({ dir, home: dir, port: 0, brain: main.brain, sorter: helper.brain,
+    sites: () => [{ name: "本机", ask: async ask => ask.do === "daily" ? [{ start: ask.bounds[0], cwd: "~/网站", id: "demo", agent: "codex", request: "导出报表", result: "报表已导出" }] : [] }] });
+  try {
+    const toggle = (on: boolean) => fetch(lab.url + "/api/plug", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "daily", on }) });
+    const day = new Date(lab.core.clock.now());
+    day.setDate(day.getDate() - 7);
+    const page = async () => (await fetch(lab.url + "/api/page?id=daily&item=" + dayKey(+day))).json();
+    for (let i = 0; i < 100 && !JSON.stringify(await page()).includes("报表已导出"); i++) await Bun.sleep(10);
+    const before = await page();
+    expect(JSON.stringify(before)).toContain("报表已导出");
+    expect(lab.core.actions.has("look_daily")).toBe(true);
+    expect((await toggle(false)).ok).toBe(true);
+    expect(await page()).toEqual({});
+    expect(lab.core.actions.has("look_daily")).toBe(false);
+    expect((await toggle(true)).ok).toBe(true);
+    expect(await page()).toEqual(before);
+    expect(helper.left()).toBe(0);
+  } finally { await lab.stop(); rmSync(dir, { recursive: true, force: true }); }
+});

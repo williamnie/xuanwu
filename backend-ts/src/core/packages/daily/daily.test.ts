@@ -48,7 +48,7 @@ function setup() {
   }
   function boot() {
     const pack = dailyPackage({ dir: join(dir, "daily"), now, sites: () => sites, brain, projects: () => undefined, core: () => ({ store, packages: [board] }) });
-    pack.open!({ changed() {}, announce: text => messages.push(text), tell: text => messages.push(text) } as Host);
+    pack.open!({ changed() {}, announce: (text: string) => { messages.push(text); }, tell: (text: string) => { messages.push(text); } } as unknown as Host);
     clean.push(() => pack.close!());
     return pack;
   }
@@ -107,4 +107,27 @@ test("开机最多补七个自然日，空日不存；晚间写当天，跨天�
   expect((await read(dayKey(today))).text).not.toContain("按钮已改蓝");
   expect((await read("2026-02-30")).ok).toBe(false);
   expect(pack.page!.view()).toMatchObject({ days: [dayKey(today), "2026-12-19"] });
+});
+
+test("过午夜补上最后一小时，同一会话跨日分开，拔掉后不再写", async () => {
+  const s = setup(), today = atHour(s.yesterday, 23, 1);
+  s.set(today);
+  s.session("本机", "甲", "codex", "one", today - 10 * MINUTE, ["查报表", "报表已核对"]);
+  s.connect("本机");
+  const pack = s.boot();
+  await pack.tick();
+  s.session("本机", "甲", "claude", "two", today + 59 * MINUTE, ["查余额", "余额核对完毕"]);
+  s.set(atHour(today, 1, 1));
+  await pack.tick();
+  const page = JSON.stringify(pack.page.show(dayKey(today)));
+  expect(page).toContain("报表已核对");
+  expect(page).toContain("查余额");
+  expect(page).not.toContain("余额核对完毕");
+  s.set(atHour(today, 23, 1));
+  await pack.tick();
+  expect(JSON.stringify(pack.page.show(dayKey(atHour(today, 1, 1))))).toContain("余额核对完毕");
+  pack.close();
+  s.set(atHour(today, 23, 2));
+  await pack.tick();
+  expect(s.sent.length).toBe(3);
 });
