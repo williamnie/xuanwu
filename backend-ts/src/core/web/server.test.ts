@@ -539,3 +539,18 @@ test("网页开着也点不了，所以有卡要点时照样提醒手机；只�
   for (let i = 0; i < 100 && !sent.length; i++) await Bun.sleep(30);
   expect(sent).toEqual(["有 1 件等你"]);
 });
+
+test("流水标清以前没分的用量；每日美元提醒能在网页改，改完当场生效", async () => {
+  const web = await open();
+  lab!.core.journal.add("usage", { amount: 12, text: '{"input":12,"cached":0,"output":0,"calls":1}' });
+  const before = await web.state();
+  expect(before.dailyUsdAlert).toBe(20);
+  expect(before.journal[0].text).toContain("以前没分");
+  expect((await web.post("daily-alert", { usd: -1 })).ok).toBe(false);
+  expect((await web.post("daily-alert", { usd: 1.25 })).ok).toBe(true);
+  expect(saved(web.dir).dailyUsdAlert).toBe(1.25);
+  web.brain.onUsage!({ input: 1, cached: 0, output: 0, calls: 1, usd: 1.25 });
+  const after = await web.state();
+  expect(after.dailyUsdAlert).toBe(1.25);
+  expect(talk(after, "system").join("")).toContain("1.25 美元");
+});

@@ -475,11 +475,13 @@ test("只用 Issue 原文起会话名，不带执行提示；模型写错编号�
   let received = "";
   const faux = await fauxBrain([context => { received = JSON.stringify(context.messages); return say('{"title":"#2｜修复｜消息重复"}'); }, say('{"title":"#99｜修复｜消息重复"}')]);
   const lab = await open({ brain: () => faux.brain });
+  faux.brain.onUsage = lab.bench.core.options.brain.onUsage;
   await lab.plan({}, { title: "修复消息重复", body: "收到两次推送。验收标准：只收到一次" });
   await lab.drag([2], "queued");
   expect(faux.left()).toBe(2);
   const title = lab.jobs.get("J1")!.args!.issueTitle as (signal: AbortSignal) => Promise<string | null>;
   expect(await title(new AbortController().signal)).toBe("#2｜修复｜消息重复");
+  expect(JSON.parse(lab.bench.core.store.get("select text from journal where kind='usage'")!.text)).toMatchObject({ source: "title", issueId: 2, job: "J1", machine: "本机" });
   for (const part of ["Issue #2", "修复消息重复", "收到两次推送"]) expect(received).toContain(part);
   expect(received).not.toContain("交代单");
   await lab.finish("J1");

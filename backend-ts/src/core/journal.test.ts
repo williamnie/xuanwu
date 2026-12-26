@@ -36,9 +36,3 @@ test("信箱：同一封平台消息不收两遍；主人的先办；同一个�
   inbox.done([4]);
   expect(inbox.next().map(m => m.body)).toEqual(["在吗", "报表排序不对"]);
 });
-
-test("每天花的 token 超过主人定的数，提醒一次", async () => {
-  b = await bench({ dailyTokenAlert: 1000 });
-  for (let i = 0; i < 3; i++) b.core.options.brain.onUsage?.({ input: 600, cached: 0, output: 10, calls: 1 });
-  expect(b.core.store.all("select text from conversation where how='system'").length).toBe(1);
-});

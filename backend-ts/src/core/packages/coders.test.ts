@@ -40,6 +40,15 @@ test("Codex：说了什么、跑了什么、是哪段对话、用了多少；之
   expect([asked[0].how, asked[0].policy?.nativeSummary.sandbox]).toEqual(["run", "danger-full-access"]);
 });
 
+test("派活没点名模型时，用执行器实际选的模型记账", async () => {
+  const { start, steps } = fake("codex", [
+    { type: "turn_started", runEvent: { metadata: { model: "gpt-6.2-sol" } } },
+    { type: "raw", ...TOTAL(10, 4, 2) }, DONE,
+  ]);
+  await start().done;
+  expect(steps.find(one => one.used)?.used).toMatchObject({ model: "gpt-6.2-sol", input: 6, cached: 4 });
+});
+
 test("Claude：最后一句、跑过的命令；终端不认的控制字符去掉", async () => {
   const { start, steps, asked } = fake("claude", [
     { type: "tool", text: "Bash", raw: { method: "herdr/tool" } },

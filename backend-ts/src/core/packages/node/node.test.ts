@@ -55,7 +55,7 @@ const scripted = (id: string, script: string): Coder => ({ id, name: id === "cod
 } });
 const FIX = "echo THREAD t1; echo RUN 跑测试; echo USED 700; echo 修好了 > fixed.txt; say 改好了";
 
-let used = 0;
+const used: string[] = [];
 const at = (...parts: string[]) => join(root, ...parts);
 /** 玄武这边：主目录 near，没有代码 AI，跑不了隔离的命令，像一台 Mac。 */
 let book: Projects | undefined, most: Record<string, number> = {};
@@ -66,7 +66,7 @@ async function openHub(more: { rules?: () => FileRules; coders?: () => Coder[]; 
   const hands = await openHands({ dir: at("hub"), home: at("near"), now: () => Date.now(), rules, coders: more.coders ?? (() => []), isolate: () => Promise.resolve(false), shell: { env: () => Promise.resolve({ PATH: process.env.PATH!, HOME: at("near"), WHERE: "玄武这台" }) } });
   book = more.projects ? new Projects(at("hub"), { now: () => Date.now(), here: "本机", reserved: () => ["codex"] }) : undefined;
   most = {};
-  nodes = new Nodes({ dir: at("hub"), devices, hands, rules, used: one => { used += one.input; }, changed: () => undefined, projects: () => book, most: name => most[name] ?? 2 });
+  nodes = new Nodes({ dir: at("hub"), devices, hands, rules, used: one => { used.push(`${one.machine}/${one.job}/${one.input}`); }, changed: () => undefined, projects: () => book, most: name => most[name] ?? 2 });
   const packages = nodes.packages();
   b = await bench({ packages });
   door = new Door({ core: b.core, devices, nodes, port: 0, agents: () => ({ agents: nodes!.agents() }), skew: () => 0, used: () => undefined, seen: () => undefined, press: { card: () => undefined, cancel: () => undefined, stop: () => Promise.resolve("") }, changed: () => undefined });
@@ -75,7 +75,7 @@ async function openHub(more: { rules?: () => FileRules; coders?: () => Coder[]; 
 }
 async function setup(more: Parameters<typeof openHub>[0] = {}) {
   root = mkdtempSync(join(tmpdir(), "xuanwu-node-"));
-  used = 0;
+  used.length = 0;
   for (const dir of ["hub", "near", "far/网站", "node"]) mkdirSync(at(dir), { recursive: true });
   writeFileSync(at("near/说明.txt"), "玄武这台的");
   writeFileSync(at("far/说明.txt"), "另一台的");
@@ -243,7 +243,7 @@ test("派活：点名 codex@linux 就在那台干，过程、命令、用量、�
   await until(() => job().state === "done");
   expect(letters().at(-1)!.body).toContain("改好了");
   expect(existsSync(at("far/网站/fixed.txt"))).toBe(true);
-  expect(used).toBe(700);
+  expect(used).toEqual(["linux/J1/700"]);
   expect(JSON.parse(b!.core.store.get("select text from journal where kind='command' order by id limit 1")!.text)).toMatchObject({ command: "跑测试", machine: "linux", job: "J1" });
   expect((await look("look_code", { job: "J1" })).text).toContain("不是 git 仓库"); // 问的是那台，它才知道有这个活
   act("job_code", { task: "再改改", continue: "J1" }, await b!.turn("owner", "接着改"));
@@ -406,9 +406,7 @@ test("主人在那台电脑上自己开的会话，从这边问得到；两边�
   expect(await site.ask({ do: "read", agent: "claude", id })).toBeNull();
   await expect(site.ask({ do: "send", input: { agent: "claude", session_id: id, cwd: at("far/私事"), message_id: id, text: "偷看" } })).rejects.toThrow();
 });
-
 // —— 项目：名字换成哪台的哪个目录 ——
-
 const repo = (path: string, remote: string) => { mkdirSync(path, { recursive: true }); for (const args of [["init", "-q", "-b", "main"], ["remote", "add", "origin", remote], ["-c", "user.name=a", "-c", "user.email=a@example.test", "commit", "-q", "--allow-empty", "-m", "开头"]]) Bun.spawnSync(["git", ...args], { cwd: path }); };
 /** 主人在那台的这个目录里开过 Codex。 */
 const worked = (home: string, cwd: string, id: string) => { const dir = join(home, ".xuanwu/agent-hooks"), when = new Date().toISOString(); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `state-codex-${id}.json`), JSON.stringify({ session_id: id, cwd, prompt_at: when, stop_at: when })); };
@@ -460,8 +458,8 @@ test("默认的那台没开机：说清楚，不换到别的电脑", async () =>
   expect(() => start({ project: "moka" })).toThrow("没连着");
 });
 
-test("每台电脑各算各的：这台满了，那台照样派；上限改了那台也认", async () => {
-  await two("sleep 1; say 好了");
+test("每台电脑各算各的：上限改了那台也认，远端并发的用量各归各的活", async () => {
+  await two('sleep 1; case "$PWD" in */甲) echo USED 101;; */乙) echo USED 202;; esac; say 好了');
   for (const dir of ["甲", "乙", "丙"]) for (const home of ["near", "far"]) mkdirSync(at(home, dir));
   for (const dir of ["甲", "乙"]) start({ project: `~/${dir}` });
   expect(nodes!.room("本机")).toContain("两个");
@@ -471,6 +469,8 @@ test("每台电脑各算各的：这台满了，那台照样派；上限改了�
   most.linux = 3;
   const id = start({ project: "~/丙", machine: "linux" });
   expect((await over(id)).state).toBe("done");
+  await Promise.all([over(3), over(4)]);
+  expect(used.sort()).toEqual(["linux/J3/101", "linux/J4/202"]);
 });
 
 test("那台上同一个项目正在改，当场说，不派过去再失败", async () => {
