@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { atHour, dayKey } from "../clock.ts";
 import { closeWeb, lab, openWeb } from "../exam/web.ts";
@@ -96,7 +97,7 @@ test("按项目和 issue 合并多次用量，归档翻页以外的也能排进�
 test("没挂 issue 的代码活，按开工时的目录归项目，即使跨天也不丢", async () => {
   const { today, web, add, read } = await setup();
   lab!.core.store.insert("journal", { kind: "file", status: "code", at: today - 1,
-    text: JSON.stringify({ job: "J8", path: join(web.dir, "网站") }) });
+    text: JSON.stringify({ job: "J8", path: join(realpathSync(web.dir), "网站") }) });
   add(today, 20, { ...code, job: "J8" });
   expect((await read(1)).projects[0]).toMatchObject({ name: "~/网站", usd: 2 });
 });
