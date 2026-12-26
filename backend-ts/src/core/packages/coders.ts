@@ -7,6 +7,7 @@ import { antigravityFactory } from "../../providers/antigravity/factory.ts";
 import { CLAUDE_EXECUTION_POLICY_CAPABILITIES, claudeExecutionPolicyAdapter } from "../../providers/claude/executionPolicy.ts";
 import { claudeFactory } from "../../providers/claude/factory.ts";
 import { CODEX_EXECUTION_POLICY_CAPABILITIES, codexExecutionPolicyAdapter } from "../../providers/codex/executionPolicy.ts";
+import { codexDynamicExecObservation } from "../../providers/codex/dynamicExec.ts";
 import { codexFactory } from "../../providers/codex/factory.ts";
 import { reconcileStaleCodexProcessOwnership } from "../../providers/codex/processLifecycle.ts";
 import { resolveExecutionPolicy } from "../../providers/core/policyResolution.ts";
@@ -19,6 +20,8 @@ import { asProviderId, type ExecutorProvider, type ProviderEvent, type ProviderR
 import type { ExternalSessionProvider } from "../../app/sessionContinuationExecutor.ts";
 import type { CodexThreadTitleGenerator } from "../../providers/codex/threadNaming.ts";
 import type { Coder, MakeTitle, Mode } from "./code.ts";
+import { inspectSession, waitingStatus } from "./codeSession.ts";
+import { quota } from "./issues/quota.ts";
 import { clean, herdr, installed, KINDS, ownPath, sweeper, terminalCoder } from "./terminals.ts";
 
 /** 普通任务 J134 和 Issue #134 可以同时跑。按新开的会话分开，启动完就释放。 */
@@ -124,7 +127,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       if (!ref?.sessionId) return;
       if (ref.sessionId !== session?.sessionId) step({ thread: ref.sessionId });
       session = { ...session, ...ref, turnId: ref.turnId ?? session?.turnId };
-      if (session.turnId || id === "pi-coding-agent") begun(); // Pi 没有轮次编号，有对话就能打断
+      if (session.turnId || id === "pi-coding-agent" || provider.interruptScope === "session") begun(); // Pi 没有轮次编号，有对话就能打断
     };
     /** 用量是整段对话的总数，减掉这次开头之前的。 */
     let first: number[] | undefined, latest: number[] | undefined;
@@ -150,16 +153,17 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       for (;;) {
         await wait(500);
         if (over) return;
-        const detail = await provider.readSession?.(session?.sessionId ?? "").catch(() => undefined);
-        const turns = (detail?.turns ?? []) as Array<{ id: string; status?: string; error?: { message?: string }; items: Array<Record<string, any>> }>;
-        const turn = turns.find(one => one.id === session?.turnId) ?? turns.at(-1);
-        if (!turn || turn.status === "inProgress") continue;
-        const said = turn.items.findLast(item => item.type === "agentMessage")?.text;
-        if (said) step({ said: String(said) });
-        return finish(turn.status === "completed" ? undefined : turn.error?.message ?? `停在 ${turn.status}`);
+        const result = await inspectSession(provider, session, false);
+        if (over) return;
+        if (result.status === "failed") return finish(result.problem);
+        if (result.status !== "completed") continue;
+        if (result.said) step({ said: result.said });
+        return finish();
       }
     };
     let naming: string | undefined;
+    let shells = 0;
+    const startedCommands = new Set<string>();
     const onEvent = (event: ProviderEvent) => {
       if (over) return;
       if (id === "codex" && !thread && title && !naming && event.type === "provider.session_started" && event.session?.sessionId) {
@@ -168,15 +172,34 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       }
       know(event.session);
       count(event);
-      const { method = "" } = event.raw ?? {}, { item } = payload(event) as { item?: Record<string, any> };
+      const { method = "" } = event.raw ?? {}, data = payload(event);
+      const raw = data.item as Record<string, any> | undefined;
       const completed = method === "item/completed";
+      const item: Record<string, any> | undefined = raw && (codexDynamicExecObservation(raw) ?? raw);
+      // 每个事件都算动静，包括只吐了一截的文字、命令输出、用量和心跳。
+      const blocked = waitingStatus(data.status) || event.runEvent?.outcome === "waiting_approval" || event.approvalPrompt || waitingStatus(event.status)
+        || method === "herdr/permission_request" || method === "approval/requested" || (event.error && quota(event.error, Date.now()));
+      const resolved = event.runEvent?.kind === "approval_resolved" || method === "approval/resolved" || event.type === "tool_result" || event.type === "provider.message";
+      const changed = !!event.path || raw?.type === "fileChange" || method.startsWith("item/fileChange/") || method === "turn/diff/updated"
+        || (id === "claude" && event.type === "tool" && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(event.text ?? ""));
+      step({ waiting: blocked ? true : resolved ? false : undefined, changed });
+      // herdr 的 Bash 开始只有工具名，完成才带命令行。
+      if (id === "claude" && event.type === "tool" && event.text === "Bash") shells++;
+      if (id === "claude" && event.type === "tool_result" && shells) shells--;
       if (event.type === "provider.message") words += event.text ?? "";
       if (completed && item?.type === "agentMessage") sayAll(String(item.text ?? event.text ?? ""));
       if (event.type === "text" && method === "herdr/text" && event.text) step({ said: event.text });
       if (item?.type === "commandExecution" && item.command) {
         sayAll();
-        if (!completed || id !== "codex") step({ command: String(item.command) });
-        if (completed) step({ ran: { command: String(item.command), code: item.exitCode ?? null } });
+        const key = item.id ? { commandId: String(item.id) } : {};
+        const command = String(item.command), ref = key.commandId ?? command;
+        if (!completed) {
+          startedCommands.add(ref);
+          step({ ...key, command });
+        } else {
+          if (!startedCommands.delete(ref) && id !== "codex") step({ ...key, command });
+          step({ ...key, ran: { command, code: item.exitCode ?? null } });
+        }
       }
       if (event.type === "error" && event.runEvent?.retryable && provider.readSession) return void follow();
       if (event.type === "error" || event.runEvent?.terminal) finish(event.type !== "error" && event.runEvent?.outcome === "succeeded" ? undefined : event.error || event.status || "没说原因");
@@ -192,11 +215,24 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       } finally { if (naming) titles.pending.delete(naming); }
     };
     go().catch(error => finish(`${error instanceof Error ? error.message : String(error)}${id === "claude" && !session?.turnId && !trusted(cwd) ? "\nClaude 还没在这个目录里用过，多半是停在“是否信任这个文件夹”。请主人自己在那里打开一次 Claude 点信任，再派" : ""}`));
-    return { done: ended, async stop() {
-      // 还没开起来的，等它一开起来就打断。
-      const cut = started.then(async () => { if (over) return; await provider.interrupt?.({ session: session!, reason: "主人叫停" }); await provider.cleanTerminals?.(session!.sessionId); }).then(() => true, () => over);
-      const sure = await Promise.race([cut, ended.then(() => true, () => true), wait(8000).then(() => false)]);
-      return sure;
-    } };
+    return { done: ended, detach() { over = true; },
+      async inspect() {
+        const result = await inspectSession(provider, session);
+        return shells && result.status === "quiet" ? { status: "waiting" } : result;
+      },
+      async stop() {
+        // 还没开起来的，等它一开起来就打断。收到结束消息也要等清理终端成功。
+        const cut = Promise.race([started, ended.catch(() => {})]).then(async () => {
+          if (over) return true;
+          if (!provider.interrupt || !session) return false;
+          await provider.interrupt({ session, reason: "玄武叫停" });
+          await provider.cleanTerminals?.(session.sessionId);
+          // ACP 的 cancel 只是发出了请求，等它确认退出。
+          if (id === "antigravity" || id === "qoder") await ended.catch(() => {});
+          return true;
+        }).catch(() => false);
+        return Promise.race([cut, wait(id === "antigravity" ? 20_000 : 8000).then(() => false)]);
+      },
+    };
   } };
 }

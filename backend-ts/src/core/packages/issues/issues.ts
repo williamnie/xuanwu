@@ -211,9 +211,10 @@ export function issuesPackage(o: IssuesOptions): Package {
     if (!old) host!.announce(`${text}。排队的活会自动接着做，也可以在看板上点“现在再试”。`);
     return true;
   }
-  function stuck(one: Issue, why: string): void {
-    book.set(one.id, { status: "needs_user", note: why, waiting: "", checking: null, queued: null });
+  function stuck(one: Issue, why: string, result?: string): void {
+    book.set(one.id, { status: "needs_user", note: why, waiting: "", checking: null, queued: null, ...(result === undefined ? {} : { result: clip(result, 8000) }) });
     book.log(one.id, "程序", `放到“等你”：${why}`);
+    if (result !== undefined) return; // 活的回信会送达，不再让玄武自己重新排队
     host!.tell(`${line(one)}\n${why}\n已经放到“等你”。你弄得好就弄好再挪回排队，要主人拿主意就告诉他`);
   }
   const paused = () => host!.quotaPaused() || o.brain?.().quotaPaused?.();
@@ -332,6 +333,11 @@ export function issuesPackage(o: IssuesOptions): Package {
       const [one] = book.where("job=? and status='doing' and checking_at is null", job.ref);
       if (!one) return undefined;
       queueMicrotask(pump); // 等这个活的账记完，再派下一个
+      if (job.failure?.stalled) {
+        book.tried(job.ref);
+        stuck(one, job.failure.problem, job.result);
+        return `${refOf(one.id)} 已放到“等你”，不要自动重新排队`;
+      }
       if (defer(one, job)) return { deferred: true };
       over(one, job);
       return `这是 ${refOf(one.id)} 的活。${job.ok ? "对着它的验收标准验一遍，别只听它说" : "没做成，看看卡在哪"}：过了，move_issue 挪到 done，note 写怎么验的；漏了或者能再试，挪回 queued，note 写要补什么；要主人拿主意，挪到 needs_user，note 写要他定什么。然后把结果告诉主人`;

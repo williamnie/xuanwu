@@ -5,7 +5,7 @@ import { DAY } from "../../clock.ts";
 import type { Used } from "../../model.ts";
 import type { Log, Package } from "../../package.ts";
 import { Skills } from "../../skills.ts";
-import { type Coder, codePackage } from "../code.ts";
+import { type Coder, type CodeOptions, codePackage } from "../code.ts";
 import { FileDoor, type FileRules, filesPackage, holdsKey } from "../files.ts";
 import { openRepos, type Repo } from "../projects/repos.ts";
 import { type Mouth, openEar } from "../remote/ear.ts";
@@ -13,6 +13,7 @@ import { sessionsPackage, type Working } from "../sessions.ts";
 import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
 
 export interface HandsOptions {
+  watchClock?: CodeOptions["watchClock"];
   /** 放底账、留底和玄武自己那个目录的地方。 */
   dir: string; home: string; now(): number; rules(): FileRules; coders(): Coder[]; /** 能往主人自己的会话里送话的那几家。 */ speakers?(): Partial<Record<string, ExternalSessionProvider>>;
   /** 同时最多跑几个代码活。 */ most?(): number;
@@ -36,7 +37,7 @@ export async function openHands(o: HandsOptions) {
   const sessions = sessionsPackage({ home, rules, now: o.now });
   const mouth: Mouth | undefined = o.speakers && new NativeSessionContinuationExecutor({ providers: o.speakers, stateDir: join(o.dir, "remote"), resolveAllowedPath: path => ear.allowed(path) });
   const ear = openEar({ home, rules, now: o.now, mouth: () => mouth });
-  const code = codePackage({ dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, most: o.most, always: true });
+  const code = codePackage({ watchClock: o.watchClock, dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, most: o.most, always: true });
   const repos = openRepos({ home: door.home, now: o.now, skip: path => !!door.why(path) || path === o.dir || path.startsWith(`${o.dir}/`), worked: () => [...sessions.worked(RECENT), ...code.worked(o.now() - RECENT * DAY)] });
   const packages: Package[] = [
     await shellPackage({ work, skills, isolate: () => Promise.resolve(shell), veil: o.veil, ...o.shell }),

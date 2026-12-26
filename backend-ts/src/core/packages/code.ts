@@ -5,10 +5,11 @@ import { Type } from "typebox";
 import type { Used } from "../model.ts";
 import type { Package, Worker } from "../package.ts";
 import { Busy, Refused } from "../turn.ts";
+import { type Check, type WatchClock, watchCode } from "./codeWatch.ts";
 import { FileDoor, type FileRules } from "./files.ts";
 
 /** 干活时一步步看得出来的事。 */
-export interface Step { said?: string; command?: string; ran?: { command: string; code: number | null }; thread?: string; used?: Used; /** 停下来等人点，点完它自己接着。 */ stuck?: string }
+export interface Step { waiting?: boolean; changed?: boolean; commandId?: string; said?: string; command?: string; ran?: { command: string; code: number | null }; thread?: string; used?: Used; /** 停下来等人点，点完它自己接着。 */ stuck?: string }
 export type MakeTitle = (signal: AbortSignal) => Promise<string | null>;
 export type Mode = "change" | "look";
 /** 做完以后还要做什么。要离开这台电脑的，派出去之前过关口：派出去以后它跑哪条命令就拦不住了。 */
@@ -23,9 +24,10 @@ export interface Coder {
   /** false 是模型要在它自己那里定，派活时说了不算。 */
   models?: boolean;
   /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
-  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; /** 不写就是平时用的。 */ model?: string; effort?: string; step(step: Step): void }): { done: Promise<void>; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
+  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; /** 不写就是平时用的。 */ model?: string; effort?: string; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
 }
 export interface CodeOptions {
+  watchClock?: WatchClock;
   /** 记每个活的地方。 */
   dir: string; home: string; rules(): FileRules;
   /** 每次派活时现问，排在前面的先用。 */
@@ -71,7 +73,7 @@ export const withIssueImages = (task: string, paths: string[]) => `${task}\n\n�
 const AGAIN = "玄武刚才重启过，你这边可能被打断了。没做完就接着做完，做完了就把结果再说一遍。推送、上线这类，先查清楚做没做成，别再来一遍。";
 
 /** 一个活的底账。 */
-interface Sheet { id: string; issueId?: number; issueRev?: number; issueNote?: string; images?: string[]; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string }
+interface Sheet { retried?: boolean; ship?: boolean; stalled?: string; id: string; issueId?: number; issueRev?: number; issueNote?: string; images?: string[]; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string }
 
 /** 只看不写主人的仓库，也不跑仓库里设的外部程序。 */
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
@@ -152,44 +154,42 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   const nameOf = (agent?: string) => agent && (names.get(agent.replace(/^@/, "").toLowerCase()) ?? agent);
   type Job = Parameters<Worker["start"]>[0];
   /** 开工，或者重启后接着。 */
-  function go(sheet: Sheet, coder: Coder, prompt: string, { progress, finish, note, log, args }: Job): ReturnType<Worker["start"]> {
+  function go(sheet: Sheet, coder: Coder, prompt: string, job: Job): ReturnType<Worker["start"]> {
     const { id, mode } = sheet;
     save(sheet);
     busy.set(id, sheet);
-    let said = "", late = false, stopped = false;
-    progress(`${coder.name} 开工了`);
-    const title = sheet.issueId ? args?.issueTitle as MakeTitle | undefined : `玄武 ${id}：${sheet.task.split("\n")[0].slice(0, 40)}`;
-    const going = coder.run({ job: id, issueId: sheet.issueId, images: sheet.images, title, cwd: sheet.cwd, mode, prompt, whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, step(step) {
-      if (busy.get(id) !== sheet) return;
-      if (step.thread && step.thread !== sheet.thread) { sheet.thread = step.thread; save(sheet); }
-      if (step.used) options.onUsage?.(step.used);
-      if (step.stuck) { progress(step.stuck); note?.(step.stuck); }
-      if (step.said) { said = step.said; progress(`${coder.name}：${step.said.split("\n")[0].slice(0, 100)}`); }
-      if (step.command) { log?.("command", "start", { command: step.command.slice(0, 2000) }); progress(`${coder.name} 在跑：${step.command.slice(0, 100)}`); }
-      if (step.ran) log?.("command", "end", { command: step.ran.command.slice(0, 200), code: step.ran.code });
-    } });
-    const timer = setTimeout(() => { late = true; void going.stop(); }, MINUTES[mode] * 60_000);
-    const doing = going.done.then(() => said ? "" : `${coder.name} 什么都没说就结束了`, error => error instanceof Error ? error.message : String(error)).then(why => {
-      clearTimeout(timer);
-      // 重启后已经有人接手了，这边不再作数。
-      if (busy.get(id) !== sheet) return;
-      busy.delete(id);
-      const problem = late ? `跑了 ${MINUTES[mode]} 分钟还没完，停掉了` : why;
-      const answer = [problem, said.slice(0, 4000)].filter(Boolean).join("\n");
-      sheet.result = answer;
-      const text = mode === "look" ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
-      if (!problem && !stopped) sheet.done = text;
-      try { save(sheet); } catch { /* 底账记不下，结果也要带回去 */ }
-      if (!stopped) finish(!problem, text, problem && sheet.issueId ? { agent: coder.id, problem } : undefined);
-    });
-    return { async stop() {
-      stopped = true;
-      const sure = await going.stop();
-      if (sure === false) return 1; // 占着项目，等它真停了再放
-      await Promise.race([doing, Bun.sleep(5000)]);
-      busy.delete(id);
-      return 0;
-    } };
+    const title = sheet.issueId ? job.args?.issueTitle as MakeTitle | undefined : `玄武 ${id}：${sheet.task.split("\n")[0].slice(0, 40)}`;
+    try {
+      return watchCode({
+        job, name: coder.name, minutes: MINUTES[mode], clock: options.watchClock,
+        start: (retry, step) => coder.run({
+          job: id, issueId: sheet.issueId, images: sheet.images, title, cwd: sheet.cwd, mode,
+          prompt: retry ? "刚才长时间没动静，玄武停掉了那一轮。请先核对已经做过的事，按之前的交代接着做；做完了就把结果说一遍。" : prompt,
+          whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, step,
+        }),
+        retry() {
+          if (sheet.retried || sheet.ship || !sheet.thread) return false;
+          sheet.retried = true;
+          save(sheet);
+          return true;
+        },
+        step(step) {
+          if (step.thread && step.thread !== sheet.thread) { sheet.thread = step.thread; save(sheet); }
+          if (step.used) options.onUsage?.(step.used);
+        },
+        end(problem, said, stalled, stopped) {
+          if (busy.get(id) !== sheet) return;
+          busy.delete(id);
+          const answer = [problem, said.slice(0, 4000)].filter(Boolean).join("\n");
+          sheet.result = answer;
+          const text = mode === "look" ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
+          if (!problem && !stopped) sheet.done = text;
+          if (stalled) sheet.stalled = problem;
+          try { save(sheet); } catch { /* 底账记不下，结果也要带回去 */ }
+          if (!stopped) job.finish(!problem, text, problem && sheet.issueId ? { agent: coder.id, problem, stalled } : undefined);
+        },
+      });
+    } catch (error) { busy.delete(id); throw error; }
   }
 
   const start = (mode: Mode): Worker["start"] => job => {
@@ -239,7 +239,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     // 改过单子就重新交代。旧记录没有版号时，只有从未改过的第一版能确定相同。
     const note = sameIssue && (last.issueRev ?? 1) === issueRev ? issueNote : undefined;
     const followUp = note ? (images?.length ? withIssueImages(note, images) : note) : task;
-    return go({ id, issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: top.ok ? looseIn(project) : {}, thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${followUp}` : whole, job);
+    return go({ id, ship: args.then === "push" || args.then === "deploy", issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: top.ok ? looseIn(project) : {}, thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${followUp}` : whole, job);
   };
   /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
   const resume: Worker["resume"] = job => {
@@ -247,6 +247,13 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const sheet = find(job.id);
     // 做完了，只是还没来得及送回去。
     if (sheet.done !== undefined) { const { done } = sheet; setTimeout(() => job.finish(true, done)); return { stop: () => Promise.resolve(0) }; }
+    if (sheet.stalled) {
+      const problem = sheet.stalled;
+      setTimeout(() => job.finish(false, sheet.result ?? problem, { agent: sheet.agent, problem, stalled: true }));
+      return { stop: () => Promise.resolve(0) };
+    }
+    // 老底账只在开头的规矩里记了推送、上线权限。
+    sheet.ship ??= sheet.whole.includes(SHIP.push) || sheet.whole.includes(SHIP.deploy);
     if (sheet.images?.some(path => !statSync(path, { throwIfNoEntry: false })?.isFile())) return undefined;
     const coder = options.coders().find(one => one.id === sheet.agent);
     return coder && !coder.problem?.() && sheet.thread ? go(sheet, coder, AGAIN, job) : undefined;

@@ -122,11 +122,13 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
     const replay = await replayAgySession(this.createTransport("reader"), id, info?.cwd || cleanString(this.config.cwd) || homedir());
     if (!info && replay.updates.length === 0) throw new Error(`Antigravity session ${id} was not found`);
     const status = this.runtimeStatus();
+    // 回放只有已结束的工具，静默核对还要知道有没有命令在跑。
+    const executing = [...this.active.get(id)?.tools.values() ?? []].some(tool => tool.call.kind === "execute");
     // session/load 报的是进程默认模型而非该会话实际所用模型，不当作会话模型展示。
     return publicAgySessionDetail(id, info, replay.updates, {
       running,
       truncated: replay.truncated,
-      extensions: { provider_version: status.version, transport: "acp", app_data_dir: antigravityAppDataDir(this.config) }
+      extensions: { ...(executing ? { running_command: true } : {}), provider_version: status.version, transport: "acp", app_data_dir: antigravityAppDataDir(this.config) }
     });
   }
 

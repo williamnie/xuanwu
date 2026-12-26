@@ -14,6 +14,8 @@ export type ReadCodexRolloutTerminalStatusOptions = {
   codexHome?: string;
   now?: Date;
   quietMs?: number;
+  /** 续聊时不要把前一轮的结束记到这一轮。 */
+  turnId?: string;
 };
 
 const MAX_TAIL_BYTES = 256 * 1024;
@@ -58,14 +60,21 @@ export function readCodexRolloutTerminalStatus(
   const lines = buf.toString("utf8").split(/\r?\n/);
   const rows = offset > 0 ? lines.slice(1) : lines;
   let terminal: CodexRolloutTerminalStatus | null = null;
+  let turnId: string | undefined;
   for (const line of rows) {
     if (!line.trim()) continue;
     try {
-      const row = JSON.parse(line) as { type?: string; payload?: { type?: string } };
+      const row = JSON.parse(line) as { type?: string; payload?: { type?: string; turn_id?: string } };
       if (row.type !== "event_msg") continue;
       const ptype = row.payload?.type;
-      if (ptype === "task_started" || ptype === "turn_started") terminal = null;
-      else if (ptype === "turn_aborted") terminal = "interrupted";
+      if (ptype === "task_started" || ptype === "turn_started") {
+        turnId = row.payload?.turn_id;
+        terminal = null;
+        continue;
+      }
+      const observed = row.payload?.turn_id ?? turnId;
+      if (options.turnId && observed && observed !== options.turnId) continue;
+      if (ptype === "turn_aborted") terminal = "interrupted";
       else if (ptype === "task_complete" || ptype === "turn_complete") terminal = "completed";
     } catch {
       // 有界尾部可能截断首尾行，忽略单行解析失败

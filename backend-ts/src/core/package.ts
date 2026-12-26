@@ -112,7 +112,7 @@ export interface Phone {
   ask(path: string, body?: Record<string, unknown>): Promise<{ value: unknown; /** 记进流水的一句。 */ did?: string } | undefined>;
 }
 /** 只供结束时判原因，不能把 AI 的回话、提交信息当作报错。 */
-export interface WorkerFailure { agent: string; problem: string }
+export interface WorkerFailure { agent: string; problem: string; stalled?: boolean }
 export interface JobState { failure?: WorkerFailure; ref: string; state: string; ok: boolean; progress: string; result: string }
 /** 核心给插件的几个把手。 */
 export interface Host {

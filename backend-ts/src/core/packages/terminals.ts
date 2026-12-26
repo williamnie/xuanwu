@@ -28,7 +28,7 @@ export function terminalCoder({ id, name, dir, rpc, args, pace = 1000 }: Options
   const screen = (target: string) => rpc("agent.read", { target, source: "visible" }).then(({ read }) => String(read?.text ?? ""), () => "");
   return { id, name, looks: false, models: false, run({ job, cwd, prompt, whole, thread, step }) {
     const mine = `${prefix(dir)}${id}-${job.toLowerCase()}`, file = join(dir, `${job}-result.md`);
-    let pane = "", stopped = false, shutting: Promise<boolean> | undefined;
+    let pane = "", working = false, stopped = false, shutting: Promise<boolean> | undefined;
     const shut = () => shutting ??= rpc("pane.close", { pane_id: pane }).then(() => true, () => false);
     const alive = () => { if (stopped) throw new Error("主人叫停"); };
 
@@ -56,6 +56,10 @@ export function terminalCoder({ id, name, dir, rpc, args, pace = 1000 }: Options
         alive();
         const now = await status(target);
         if (!now) throw new Error(`${name} 的终端关了，没有做完`);
+        // 纯终端没有 readSession。herdr 只报忙闲，忙的时候可能正跑着长命令。
+        const busy = now.agent_status === "working" || now.agent_status === "blocked";
+        if (busy !== working || (blocked && now.agent_status !== "blocked")) step({ waiting: busy });
+        working = busy;
         if (now.agent_status === "blocked") {
           if (++blocked === 3) step({ stuck: `${name} 停下来等人点（授权、信任目录或者在问问题）。主人在电脑上运行 herdr session attach xuanwu 就能进去点，点完它自己接着干` });
           continue;
