@@ -58,7 +58,7 @@ async function open(then?: "push" | "deploy", other?: Coder) {
     await lab.settle();
   };
   const card = (id = 1) => (issues.page!.view() as Board).issues.find(one => one.id === id)!;
-  return { runs, card, pass, code, stops: () => stops, unsure: () => { sure = false; }, job: () => lab.core.jobs.state(1)! };
+  return { runs, card, pass, code, reboot: () => lab.reboot(), stops: () => stops, unsure: () => { sure = false; }, job: () => lab.core.jobs.state(1)! };
 }
 
 test("静默满 15 分钟才停，原对话重来一次成功，迟到的旧事件不串单", async () => {
@@ -183,4 +183,50 @@ test("原始事件也算动静，查会话时来了新消息就撤回判断，�
   l.emit({ raw: { method: "herdr/permission_request" } });
   await l.pass(16);
   expect(l.cuts()).toBe(0);
+});
+
+test("Codex 会话里上一轮成功不算这轮成功，当前轮失败照实带回", async () => {
+  const l = await providerLab("codex", async () => ({ turns: [
+    { id: "t", status: "failed", error: { message: "本轮请求被拒绝" }, items: [] },
+    { id: "old", status: "completed", items: [{ type: "agentMessage", text: "旧回复" }] },
+  ] }));
+  await l.pass(15);
+  expect(l.job().state).toBe("failed");
+  expect(l.job().result).toContain("本轮请求被拒绝");
+  expect(l.cuts()).toBe(0);
+});
+
+test("只收到命令开始，读会话发现命令还在跑，半小时没输出也不打断", async () => {
+  const l = await providerLab("codex", async () => ({ turns: [
+    { id: "t", status: "inProgress", items: [{ type: "commandExecution", status: "inProgress", command: "bun test" }] },
+  ] }));
+  l.emit({ raw: { method: "item/started", payload: { item: { type: "commandExecution", id: "c", command: "bun test" } } } });
+  await l.pass(30);
+  expect(l.job().state).toBe("running");
+  expect(l.cuts()).toBe(0);
+});
+
+test("收到中断回执后清理命令失败，不能因为 done 先到了就重试或放行", async () => {
+  let emit!: (event: ProviderEvent) => void, starts = 0, cuts = 0;
+  const session: SessionRef = { provider: "codex", sessionId: "s", turnId: "t" };
+  const provider: ExecutorProvider = {
+    id: "codex", capabilities: [],
+    async run(input) { starts++; emit = input.onEvent!; return { session, runId: "r" }; },
+    async interrupt() { cuts++; emit({ provider: "codex", session, type: "error", error: "已中断" }); },
+    async cleanTerminals() { throw new Error("清理失败"); },
+  };
+  const l = await open(undefined, coderOf(provider, () => ({})));
+  await l.pass(30);
+  expect([starts, cuts, l.code.busy()]).toEqual([1, 1, 1]);
+  expect(l.card(2).status).toBe("queued");
+  expect(l.card().note).toContain("停干净");
+});
+
+test("上一次自动续做后重启，还是只能试这一次", async () => {
+  const l = await open();
+  await l.pass(15);
+  await l.reboot();
+  await l.pass(15);
+  expect(l.runs.map(r => r.issueId)).toEqual([1, 1, 1, 2]);
+  expect(l.card().status).toBe("needs_user");
 });
