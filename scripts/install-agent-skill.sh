@@ -8,7 +8,7 @@ usage() {
   cat <<'EOF'
 Usage: ./scripts/install-agent-skill.sh <codex|claude|agents|all>
 
-Install Xuanwu agent skills (xuanwu issue runner and xuanwu-ui design system)
+Install Xuanwu agent skills (xuanwu issue board and xuanwu-ui design system)
 for Codex, Claude Code, ~/.agents/skills, or all of them.
 EOF
 }
@@ -23,6 +23,8 @@ install_all_skills() {
       local target_dir="$skills_dir/$skill"
       mkdir -p "$target_dir"
       cp -R "$src/." "$target_dir/"
+      # 老玄武的拆分说明，新的技能不用了。
+      if [[ "$skill" == "xuanwu" ]]; then rm -f "$target_dir/references/issue-planning.md"; fi
       if [[ "$skill" == "xuanwu" ]]; then
         echo "Installed Xuanwu skill for $agent to $target_dir"
       else
