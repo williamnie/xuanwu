@@ -103,6 +103,16 @@ test("看板：拖到排队就开始，做完推送的先倒数；详情点开�
   expect((await state()).skills.find(one => one.name === "issue-loop")!.plugin).toBe("issues");
 });
 
+test("看板详情从程序的结果里拿提交，不把 AI 的话或文件名当提交", async () => {
+  const { post, get, world, until } = await open();
+  await post("page", { id: "issues", act: "create", project: "~/甲", goal: "改对排序", queue: true });
+  await until(() => world.jobs.has("J1"));
+  world.jobs.get("J1")!.finish(true, "Codex 说：\n提交了：\n  abcdef0 这句不算\n\n【程序看到的】~/甲 的 main 上，动了 1 个文件：\n  1234567 文件名\n提交了：\n  0123456 修排序\n  789abcd 补测试\n具体改了什么用 look_code 看");
+  expect((await (await get("/api/page?id=issues&item=1")).json()).commits).toEqual([
+    { hash: "0123456", subject: "修排序" }, { hash: "789abcd", subject: "补测试" },
+  ]);
+});
+
 test("关掉的插件重启后还是关的；试用时不接钉钉", async () => {
   const first = await open();
   await first.post("plug", { id: "issues", on: false });

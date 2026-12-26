@@ -109,7 +109,7 @@ test("改代码默认在当前分支提交，交代单明确不提交时新对�
     expect(sent).toContain("这次不要提交");
     expect(sent).not.toContain("在当前分支提交");
   }
-  await lab.act({ task: "修正“别提交”的提示语", continue: "J3" });
+  await lab.act({ task: "修正“别提交”的提示语。分不开的文件留着不提交，其他照常。", continue: "J3" });
   expect((await lab.done(4)).result).toContain("在当前分支提交");
 });
 
