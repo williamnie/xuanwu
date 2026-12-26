@@ -230,3 +230,32 @@ test("上一次自动续做后重启，还是只能试这一次", async () => {
   expect(l.runs.map(r => r.issueId)).toEqual([1, 1, 1, 2]);
   expect(l.card().status).toBe("needs_user");
 });
+
+test("叫停没给确认时要等进程真的退出，期间不重派", async () => {
+  const exit = Promise.withResolvers<void>();
+  let runs = 0;
+  const l = await open(undefined, { id: "claude", name: "Claude", run({ step }) {
+    runs++;
+    step({ thread: "原对话" });
+    return { done: exit.promise, async stop() {} };
+  } });
+  await l.pass(15);
+  expect(runs).toBe(1);
+  expect(l.card(2).status).toBe("queued");
+  exit.resolve();
+  await l.pass(0);
+  expect(runs).toBe(2);
+});
+
+test("旧失败滑出 20 分钟窗口，只有文字进展也要去掉标记", async () => {
+  const l = await open(), { step } = l.runs[0];
+  for (let i = 0; i < 4; i++) step({ ran: { command: "bun test", code: 1 } });
+  await l.pass(12);
+  step({ said: "继续" });
+  await l.pass(8);
+  expect(l.card().note).toContain("4 次");
+  await l.pass(1);
+  step({ said: "还在查" });
+  expect(l.card().note).not.toContain("4 次");
+  expect(l.stops()).toBe(0);
+});
