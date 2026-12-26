@@ -12,6 +12,14 @@ import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
 Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync());
 
 void main() {
+  test('手机看板列表、详情和挪动请求无损往返', () {
+    final list = fixture('issue_list.json')! as Json;
+    final detail = fixture('issue_detail.json')! as Json;
+    final move = fixture('issue_move.json')! as Json;
+    expect(AppIssueList.fromJson(list).toJson(), list);
+    expect(AppIssueDetail.fromJson(detail).toJson(), detail);
+    expect(AppIssueMove.fromJson(move).toJson(), move);
+  });
   test('the optional self-start card assessment round trips', () {
     final json = fixture('self_start_card.json')! as Json;
     expect(AppCard.fromJson(json).selfStart?.score, 82);

@@ -494,3 +494,65 @@ test("会话卡从这道门出去：手机看得到、点得了、回得了；�
   await fetch(`${lab.url}/api/plug`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "remote", on: false }) });
   expect((await phone.ask(path)).status).toBe(404);
 }, 40_000);
+
+test("手机看板只认配对，挪动记在主人和那台设备名下，不收越权动作或旧详情", async () => {
+  const { pair, lab, post } = await open();
+  const phone = await pair("随身手机");
+  const node = await pair("linux", "node");
+  const path = "issues/1/move";
+  await post("page", { id: "issues", act: "create", goal: "修好排序", project: "~/甲" });
+  for (const route of ["issues", "issues/1", path]) {
+    const body = route === path ? { to: "queued" } : undefined;
+    expect((await new Device(phone.base, "not-paired").ask(route, body)).status).toBe(401);
+    expect((await node.ask(route, body)).status).toBe(404);
+  }
+  const list = await (await phone.ask("issues")).json();
+  expect(checkAppContract("app.issue_list.v1", list)).toEqual([]);
+  expect(list.issues).toMatchObject([{ id: 1, status: "triage" }]);
+  expect(list.issues[0]).not.toHaveProperty("body");
+  const detail = async () => (await phone.ask("issues/1")).json();
+  const first = await detail();
+  expect(checkAppContract("app.issue_detail.v1", first)).toEqual([]);
+  expect(first.body).toContain("修好排序");
+  const move = { to: "queued", version: first.version };
+  for (const bad of [{ ...move, to: "done" }, { ...move, to: "needs_user" }, { ...move, hand: "网页" }, { ...move, act: "create" }]) {
+    expect((await phone.ask(path, bad)).status).toBe(409);
+  }
+  expect((await phone.ask("issues", { act: "create" })).status).toBe(404);
+  expect((await phone.ask(path, move)).status).toBe(200);
+  const doing = await until(detail, one => one.issue.running);
+  expect((await phone.ask(path, { ...move, to: "cancelled" })).status).toBe(409);
+  expect((await phone.ask(path, { version: doing.version, to: "triage" })).status).toBe(200);
+  const stopped = await detail();
+  expect(stopped.issue).toMatchObject({ status: "triage", running: false });
+  expect((await phone.ask(path, { version: stopped.version, to: "cancelled" })).status).toBe(200);
+  expect((await detail()).issue.status).toBe("cancelled");
+  const grants = lab.core.store.all<{ cause: string }>("select cause from grants where action='move_issue'");
+  expect(grants).toHaveLength(3);
+  for (const row of grants) expect(JSON.parse(row.cause)).toMatchObject({ from: "owner", byOwner: true, hand: "随身手机" });
+  expect(lab.core.store.all("select 1 from journal where kind='turn' and text like '主人在随身手机上把 Issue #1%'")).toHaveLength(3);
+  await post("plug", { id: "issues", on: false });
+  expect((await phone.ask("issues")).status).toBe(404);
+  expect((await phone.ask(path, move)).status).toBe(404);
+});
+
+test("手机看板的推送和上线都等原手机看见才倒数，能撤销", async () => {
+  const { pair, lab } = await open();
+  const phone = await pair("手机甲"), other = await pair("手机乙");
+  lab.core.packages.find(p => p.id === "issues")!.outside!({
+    act: "create", issues: ["push", "deploy"].map(then => ({ title: then, then, project: "~/甲", body: "验收标准：测试过" })),
+  }, "本机");
+  for (const id of [1, 2]) {
+    const path = `issues/${id}`;
+    const { version } = await (await phone.ask(path)).json();
+    expect((await phone.ask(`${path}/move`, { to: "queued", version })).status).toBe(200);
+    const [card] = await phone.cards();
+    expect(card.intent).toBe("countdown");
+    await other.ask(`cards/${card.id}/shown`, {});
+    expect((await phone.cards())[0].expires_at).toBeUndefined();
+    await phone.ask(`cards/${card.id}/shown`, {});
+    const [counting] = await until(() => phone.cards(), cards => !!cards[0]?.expires_at);
+    expect((await phone.decide(counting, "reject")).status).toBe(200);
+    expect((await (await phone.ask(path)).json()).issue.status).toBe("triage");
+  }
+});

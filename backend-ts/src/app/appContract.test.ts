@@ -38,6 +38,7 @@ describe("app.v1 contract", () => {
     expect(checkAppContract("app.settings.v1", fixture("app_settings.json"))).toEqual([]);
     expect(checkAppContract("app.todo_list.v1", fixture("todo_list.json"))).toEqual([]);
     expect(checkAppContract("app.agent_list.v1", fixture("agent_list.json"))).toEqual([]);
+    for (const name of ["issue_list", "issue_detail", "issue_move"]) expect(checkAppContract(`app.${name}.v1`, fixture(`${name}.json`))).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("agent_session_card.json"))).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("agent_session_question_card.json"))).toEqual([]);
     expect(checkAppContract("app.agent_session.v1", fixture("agent_session.json"))).toEqual([]);
