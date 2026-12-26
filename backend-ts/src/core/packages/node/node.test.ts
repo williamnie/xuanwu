@@ -10,7 +10,7 @@ import { Devices } from "../../app/devices.ts";
 import { Door } from "../../app/door.ts";
 import { type Bench, bench } from "../../exam/bench.ts";
 import type { Mail } from "../../inbox.ts";
-import type { Coder } from "../code.ts";
+import type { Coder, CodeOptions } from "../code.ts";
 import type { FileRules } from "../files.ts";
 import { buildTools } from "../../tools.ts";
 import { viewText } from "../../view.ts";
@@ -84,10 +84,10 @@ async function setup(more: Parameters<typeof openHub>[0] = {}) {
 }
 let token = "";
 /** 另一台电脑：主目录 far，有代码 AI。 */
-async function join2(devices: Devices, script: string | Coder = FIX) {
+async function join2(devices: Devices, script: string | Coder = FIX, watchClock?: CodeOptions["watchClock"]) {
   token ||= devices.add("linux", "node").token;
   door!.refresh();
-  far = await startNode({ hub: `http://127.0.0.1:${new URL(door!.url!).port}`, token, dir: at("node"), home: at("far"), coders: () => [typeof script === "string" ? scripted("codex", script) : script], isolate: () => Promise.resolve(false), shell: { env: () => Promise.resolve({ PATH: process.env.PATH!, HOME: at("far"), WHERE: "另一台" }), limits: { seconds: 0.5 } }, log: () => undefined,
+  far = await startNode({ watchClock, hub: `http://127.0.0.1:${new URL(door!.url!).port}`, token, dir: at("node"), home: at("far"), coders: () => [typeof script === "string" ? scripted("codex", script) : script], isolate: () => Promise.resolve(false), shell: { env: () => Promise.resolve({ PATH: process.env.PATH!, HOME: at("far"), WHERE: "另一台" }), limits: { seconds: 0.5 } }, log: () => undefined,
     fetch: ((input: string, init: RequestInit) => offline ? Promise.reject(new Error("网断了")) : fetch(input, init)) as typeof fetch });
   await until(() => nodes!.ready("linux"));
 }
@@ -564,6 +564,10 @@ test("传图时断线或叫停，远端不会开工，重试不会误续不存�
   expect(runs).toEqual(["J3"]);
 });
 
+function remoteIssues() {
+  const pack = issuesPackage({ dir: at("hub/issues"), now: Date.now, own: () => undefined, home: machine => nodes!.homeOf(machine) });
+  b!.core.plug(pack); return pack;
+}
 test("远端默认用 Claude，额度用完只拦 Claude，试派接回同一台的原对话", async () => {
   const runs: Array<[number | undefined, string | undefined]> = [];
   const devices = await setup();
@@ -573,9 +577,7 @@ test("远端默认用 Claude，额度用完只拦 Claude，试派接回同一台
     const done = runs.length === 1 ? Promise.reject(new Error("服务拒绝了请求\ninsufficient_quota")) : Promise.reject(new Error("fetch failed"));
     return { done, stop: async () => true };
   } });
-  const pack = issuesPackage({ dir: at("hub/issues"), now: Date.now, own: () => undefined, home: machine => nodes!.homeOf(machine) });
-  b!.core.plug(pack);
-  const board = () => pack.page!.view() as Board;
+  const pack = remoteIssues(), board = () => pack.page!.view() as Board;
   await pack.page!.press({ act: "create", machine: "linux", project: "~/网站", goal: "修复排序", queue: true });
   await until(() => job(1).state !== "running");
   expect(board().waits).toEqual([{ agent: "claude", name: "Claude" }]);
@@ -585,4 +587,14 @@ test("远端默认用 Claude，额度用完只拦 Claude，试派接回同一台
   await until(() => job(2).state !== "running");
   expect(runs).toEqual([[1, undefined], [1, "原对话"]]);
   expect(board().issues.find(one => one.id === 1)?.note).toContain("没做成");
+});
+test("执行机自己查静默，连卡两次，隔着真实连接回到等你", async () => {
+  let now = 0, check!: () => void, runs = 0;
+  await join2(await setup(), { id: "codex", name: "Codex", run({ step }) {
+    runs++; step({ thread: "原对话", said: "检查排序" }); return { done: new Promise<void>(() => {}), stop: async () => true };
+  } }, { now: () => now, after(ms, fn) { if (ms === 900000) check = fn; return () => {}; } });
+  const pack = remoteIssues(); await pack.page!.press({ act: "create", machine: "linux", project: "~/网站", goal: "修复排序", queue: true });
+  for (const i of [1, 2]) { await until(() => runs === i); now += 900000; check(); }
+  await until(() => job().state !== "running");
+  expect((pack.page!.view() as Board).issues[0]).toMatchObject({ status: "needs_user", note: expect.stringContaining("检查排序") });
 });
