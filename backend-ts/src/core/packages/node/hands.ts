@@ -25,7 +25,7 @@ export type Hands = Awaited<ReturnType<typeof openHands>>;
 export const CHUNK = 1_000_000;
 const MOST = 200_000_000;
 /** 多久没碰过的仓库就不报了。 */
-const RECENT = 60;
+const RECENT = 7;
 
 /** 在一台电脑上动手的全部本事：文件、命令、派活、看主人的会话。玄武自己这台和别的电脑用的是同一份。 */
 export async function openHands(o: HandsOptions) {

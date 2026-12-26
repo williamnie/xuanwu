@@ -106,7 +106,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   // 动手的本事，这台一份，别的电脑各一份。
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
   const most = (machine: string) => settingsOf(dir).parallel?.[machine] ?? MOST;
-  const projects: Projects = new Projects(join(dir, "plugins/projects"), { now: () => clock.now(), here: HERE, reserved: () => (nodes?.kindsOf() ?? []).flatMap(one => [one.id, one.name]) });
+  const projects: Projects = new Projects(join(dir, "plugins/projects"), { now: () => clock.now(), here: HERE, reserved: () => (nodes?.kindsOf() ?? []).flatMap(one => [one.id, one.name]), look: () => nodes?.survey(true) });
   /** 拔掉了就当没有。 */
   const known = () => plugged("projects") ? projects : undefined;
   const nodes: Nodes | undefined = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), projects: known, most, hands: await openHands({ most: () => most(HERE), veil: cover, dir, home, rules, now: () => clock.now(), coders: coders.list, speakers: coders.speakers, onUsage: spent }) }) : undefined;
@@ -503,7 +503,14 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   });
 
   // 过期没用的配对码到点就清，一台设备都没有了就关门。
-  const timer = setInterval(() => { core.tick(); door.refresh(); }, 500);
+  let beat = Date.now();
+  const timer = setInterval(() => {
+    // 卡住的时候网页什么都收不到，至少日志里要看得见。
+    const late = Date.now() - beat - 500; // beat 在上一次开始时记，办得慢也算
+    if (late > 2000) console.error(`[core] ${new Date().toISOString()} 卡了 ${(late / 1000).toFixed(1)} 秒，这段时间网页没反应（电脑睡着也会这样）`);
+    beat = Date.now();
+    core.tick(); door.refresh();
+  }, 500);
   door.refresh();
   core.tick();
   return {

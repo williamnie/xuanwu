@@ -153,6 +153,6 @@ test("几千条会话记录，没变过的不重读；变了的马上看得到",
   expect(sessions.recent(7).length).toBe(302);
   const spy = spyOn(JSON, "parse");
   try { expect(sessions.recent(7).length).toBe(302); expect(spy.mock.calls.length).toBeLessThan(5); } finally { spy.mockRestore(); }
-  put(7, at(1).padEnd(30));
+  put(7, at(1));
   expect(sessions.recent(7)[0].id).toBe("many-7");
 });

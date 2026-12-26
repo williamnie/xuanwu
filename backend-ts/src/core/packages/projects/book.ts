@@ -32,7 +32,8 @@ const clean = (text: string) => redactSensitiveText(text.trim()).slice(0, TEXT);
 /** 主人的项目：在哪几台电脑的哪个目录、默认怎么干、名片。只管存和对得上，谁能改归工具和页面。 */
 export class Projects {
   private readonly db: Database;
-  constructor(dir: string, private readonly o: { now(): number; /** 玄武自己这台叫什么。 */ here: string; /** 不能拿来当名字的，例如 AI 的编号。 */ reserved(): string[] }) {
+  private looked = -Infinity;
+  constructor(dir: string, private readonly o: { now(): number; /** 玄武自己这台叫什么。 */ here: string; /** 不能拿来当名字的，例如 AI 的编号。 */ reserved(): string[]; /** 现在就扫一遍有哪些仓库。平时半小时一次，说到不认识的才临时叫。 */ look?(): void }) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new Database(join(dir, "projects.db"), { create: true });
     this.db.run("pragma journal_mode=wal");
@@ -71,7 +72,8 @@ export class Projects {
     return hits[0];
   }
   need(ref: string | number): Project {
-    const one = typeof ref === "number" ? this.get(ref) : this.find(ref);
+    let one = typeof ref === "number" ? this.get(ref) : this.find(ref);
+    if (!one && typeof ref === "string" && this.o.look && this.o.now() - this.looked >= 20_000) { this.looked = this.o.now(); this.o.look(); one = this.find(ref); }
     if (one) return one;
     throw new Refused(`没有叫“${ref}”的项目。${this.list().length ? `有：${this.list().slice(0, 20).map(row => row.name).join("、")}。` : ""}没登记的写目录，从 ~ 或 / 开头`);
   }

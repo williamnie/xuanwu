@@ -255,3 +255,17 @@ test("重启、拔掉再接上，记的都还在", async () => {
   const again = new Projects(lab.dir, { now: () => 0, here: "本机", reserved: () => [] });
   expect(again.find("moka")).toMatchObject({ agent: "codex", card: { about: { text: "记账" } } });
 });
+
+test("说到不认识的项目，当场扫一次再找；一直没有的，不会说一次扫一次", () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-look-"));
+  let at = 1_000_000, looked = 0;
+  const book: Projects = new Projects(dir, { now: () => at, here: "本机", reserved: () => [], look: () => { looked++; if (at > 1_000_000) book.report("本机", "/home/me", [{ path: "/home/me/code/moka", remote: null, usedAt: at }], []); } });
+  try {
+    for (let i = 0; i < 5; i++) expect(() => book.need("moka")).toThrow();
+    expect(looked).toBe(1);
+    at += 60_000;
+    expect(book.need("moka").name).toBe("moka");
+    expect(book.need("moka").name).toBe("moka");
+    expect(looked).toBe(2);
+  } finally { book.close(); rmSync(dir, { recursive: true, force: true }); }
+});

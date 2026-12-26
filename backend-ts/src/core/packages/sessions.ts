@@ -28,6 +28,10 @@ function part(file: string, from: "head" | "tail" | "all"): string {
   try { readSync(fd, buffer, 0, length, from === "head" ? 0 : size - length); } finally { closeSync(fd); }
   return buffer.toString("utf8");
 }
+function bytes(file: string, from: number, length: number): Buffer {
+  const buffer = Buffer.alloc(length), fd = openSync(file, "r");
+  try { return buffer.subarray(0, readSync(fd, buffer, 0, length, from)); } finally { closeSync(fd); }
+}
 function rows(text: string): Array<Record<string, any>> {
   return text.split("\n").flatMap(line => { if (!line.startsWith("{")) return []; try { return [JSON.parse(line)]; } catch { return []; } });
 }
@@ -44,6 +48,18 @@ function talk(agent: string, all: Array<Record<string, any>>): Said[] {
   });
 }
 
+/** 程序起的，不是人开的。 */
+const program = (agent: string, head: Array<Record<string, any>>) => agent === "claude" ? head.some(row => String(row.entrypoint ?? "").startsWith("sdk")) : head.some(({ type, payload }) => type === "session_meta" && (payload?.source === "exec" || payload?.thread_source === "subagent" || payload?.originator === "xuanwu" || typeof payload?.source === "object"));
+/** 这一段里有没有主人打的字。先在原文里找带 user 的行，别的不拆：一段能有几十兆。 */
+function spoken(agent: string, text: Buffer): boolean {
+  for (let at = text.indexOf('"role":"user"'); at >= 0;) {
+    const from = text.lastIndexOf(10, at) + 1, next = text.indexOf(10, at), to = next < 0 ? text.length : next;
+    if (talk(agent, rows(text.toString("utf8", from, to))).some(row => row.owner)) return true;
+    at = text.indexOf('"role":"user"', to);
+  }
+  return false;
+}
+
 /**
  * 主人自己在 Codex、Claude 里干的活。只读：靠装好的 hook 在本机留的记录知道有哪些会话，再读它们自己存的对话。
  * 玄武派出去的不在里面，hook 不记那些。
@@ -53,6 +69,8 @@ export function openSessions(options: SessionsOptions) {
   const hooks = join(home, ".xuanwu/agent-hooks"), claudes = join(home, ".claude/projects"), codexes = join(home, ".codex/sessions");
   const door = new FileDoor({ home, work: hooks, backup: hooks, rules: options.rules });
   const files = new Map<string, string>(), gone = new Set<string>(), titles = new Map<string, { size: number; text: string }>();
+  /** 是不是主人自己聊的，看到文件的哪里了。 */
+  const judged = new Map<string, { start: string; upto: number; own?: boolean }>();
 
   // 找文件是停下别的事来找的，会话又有几百上千个，所以不能一个会话翻一遍全部目录。
   const listed = new Map<string, { at: number; names: string[] }>();
@@ -87,6 +105,18 @@ export function openSessions(options: SessionsOptions) {
     if (found) files.set(id, found); else if (old) gone.add(id); // 早就停了还找不到的，不用次次再找
     return found;
   }
+  const notes = new Map<string, { mark: string; at: number; state: Record<string, string> }>();
+  /** hook 记的一条。有几千条，没变过的不重读。 */
+  function noted(name: string): Record<string, string> {
+    const had = notes.get(name), at = performance.now();
+    // 两天没动静的多半不会再动，一分钟才看一眼。
+    if (had && at - had.at < MINUTE && options.now() - Math.max(Date.parse(had.state.prompt_at) || 0, Date.parse(had.state.stop_at) || 0) > 2 * DAY) return had.state;
+    const path = join(hooks, name), { mtimeMs, size, ino } = statSync(path), mark = `${mtimeMs}:${size}:${ino}`;
+    if (had?.mark === mark) { had.at = at; return had.state; }
+    const state = JSON.parse(readFileSync(path, "utf8")) as Record<string, string>;
+    notes.set(name, { mark, at, state });
+    return state;
+  }
   /** 最近几天的，新的在前。主人不让看的项目不算。 */
   function recent(days: number, start = ""): Session[] {
     if (!existsSync(hooks)) return [];
@@ -95,7 +125,7 @@ export function openSessions(options: SessionsOptions) {
       const agent = /^state-(claude|codex)-.+\.json$/.exec(name)?.[1];
       if (!agent || !name.startsWith(`state-${agent}-${start}`)) return [];
       try {
-        const state = JSON.parse(readFileSync(join(hooks, name), "utf8")) as Record<string, string>;
+        const state = noted(name);
         const promptAt = Date.parse(state.prompt_at) || 0, stopAt = Date.parse(state.stop_at) || 0;
         if (Math.max(promptAt, stopAt) < since || !/^[\w-]+$/.test(state.session_id) || door.blocked(state.cwd, rules)) return [];
         const file = fileOf(agent, state.session_id, state.cwd, Math.max(promptAt, stopAt) < options.now() - DAY);
@@ -121,11 +151,23 @@ export function openSessions(options: SessionsOptions) {
     recent, title, busy, short: (path: string) => door.short(path),
     said: ({ agent, file }: Session, from: "head" | "tail" | "all") => file ? talk(agent, rows(part(file, from))) : [],
     /** 是主人自己开着聊的：不是 codex exec、claude -p、子 agent、玄武派的，也不是全程只有别的 AI 在叫它。 */
-    byOwner({ agent, file }: Session): boolean {
+    byOwner(one: Session): boolean {
+      const { agent, file, id } = one;
       if (!file) return false;
-      const head = rows(part(file, "head"));
-      if (agent === "claude" ? head.some(row => String(row.entrypoint ?? "").startsWith("sdk")) : head.some(({ type, payload }) => type === "session_meta" && (payload?.source === "exec" || payload?.thread_source === "subagent" || payload?.originator === "xuanwu" || typeof payload?.source === "object"))) return false;
-      return talk(agent, head).some(row => row.owner) || talk(agent, rows(part(file, "all"))).some(row => row.owner);
+      if (file.endsWith(".zst")) { const all = rows(part(file, "all")); return !program(agent, all) && talk(agent, all).some(row => row.owner); }
+      const { size } = statSync(file), start = bytes(file, 0, Math.min(size, 2048)).toString("latin1");
+      let seen = judged.get(id);
+      // 文件换了一份，从头看。
+      if (!seen || seen.upto > size || !start.startsWith(seen.start)) {
+        const head = rows(part(file, "head"));
+        judged.set(id, seen = { start, upto: Math.max(0, size - MAX), own: program(agent, head) ? false : talk(agent, head).some(row => row.owner) || undefined });
+      }
+      if (seen.own !== undefined) return seen.own;
+      // 还没看到主人说话的，只看新写的那段；写到一半的一行留到下次。
+      const fresh = bytes(file, seen.upto, size - seen.upto), end = fresh.lastIndexOf(10) + 1;
+      if (spoken(agent, fresh.subarray(0, end))) seen.own = true;
+      seen.upto += end;
+      return seen.own ?? false;
     },
     /** 对话里最后一条是什么，原样的。 */
     lastRow: ({ file }: Session) => JSON.stringify(rows(file ? part(file, "tail") : "").findLast(row => row.type === "user" || row.type === "assistant") ?? {}),

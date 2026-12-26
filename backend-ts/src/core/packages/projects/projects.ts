@@ -21,7 +21,8 @@ export interface ProjectRow extends Pick<Project, "id" | "name" | "remote" | "al
 export interface ProjectsView { projects: ProjectRow[]; machines: Array<{ name: string; online: boolean; most: number }>; agents: Array<{ id: string; name: string; models: boolean }> }
 export interface ProjectDetail { card: ProjectCard }
 
-const LOOK = MINUTE;
+/** 隔多久扫一遍有哪些仓库。说到不认识的会当场扫，不用等。 */
+const LOOK = 30 * MINUTE;
 /** 起草隔多久一个，一天几个，多久没用过的不管。 */
 const GAP = 30 * MINUTE, DAILY = 3, LIVE = 3 * DAY;
 const SHOW = 7;

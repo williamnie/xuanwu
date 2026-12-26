@@ -86,6 +86,7 @@ XML
       [ -z "$fcm" ] || echo "<key>XUANWU_FCM_SERVICE_ACCOUNT_FILE</key><string>$(xml "$fcm")</string>"
       cat <<XML
 </dict>
+<key>ProcessType</key><string>Interactive</string>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ThrottleInterval</key><integer>10</integer>

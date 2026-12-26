@@ -37,6 +37,8 @@ export const HERE = "本机";
 const SKILL_MOST = 20_000_000;
 /** 占代码活名额的。 */
 const CODE = ["code", "code_look"];
+/** 别的电脑隔多久扫一遍有哪些仓库。别的情况 20 秒问一次。 */
+const SCAN = 30 * MINUTE;
 const text = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /**
@@ -51,6 +53,7 @@ export class Nodes {
   private readonly file: string;
   private readonly book: Book;
   private readonly timer: ReturnType<typeof setInterval>;
+  private readonly scanned = new Map<string, number>();
   private closed = false;
 
   constructor(private readonly o: NodesOptions) {
@@ -58,7 +61,7 @@ export class Nodes {
     this.book = existsSync(this.file) ? JSON.parse(readFileSync(this.file, "utf8")) as Book : { acts: [], jobs: {} };
     this.hub.onHello((id, active) => this.active.set(id, active));
     this.hub.onStatusChange((id, online) => { if (!online) this.left(id); });
-    this.timer = setInterval(() => { for (const id of this.hub.onlineNodeIDs()) void this.ask(id); }, 20_000);
+    this.timer = setInterval(() => { for (const id of this.hub.onlineNodeIDs()) void this.ask(id, Date.now() - (this.scanned.get(id) ?? 0) >= SCAN); }, 20_000);
   }
 
   private all(): Device[] { return this.o.devices.all().filter(device => device.kind === "node"); }
@@ -114,17 +117,18 @@ export class Nodes {
     }
     this.o.changed();
   }
-  private async ask(id: string): Promise<void> {
-    const book = this.o.projects?.(), name = this.nameOf(id), folders = book?.folders(name);
+  private async ask(id: string, scan = true): Promise<void> {
+    const book = this.o.projects?.(), name = this.nameOf(id), folders = scan ? book?.folders(name) : undefined;
     const got = await this.hub.request(id, "core.about", { folders, block: this.o.rules().block ?? [] } satisfies AboutAsk).catch(() => undefined) as About | undefined;
     if (!got || this.closed || !this.all().some(one => one.id === id)) return;
     const { repos, ...about } = got;
+    if (repos) this.scanned.set(id, Date.now());
     if (book && folders && repos && book.report(name, about.home, repos, folders)) this.o.changed();
     if (JSON.stringify(about) === JSON.stringify(this.abouts.get(id))) return;
     this.abouts.set(id, about);
     this.o.changed();
   }
-  /** 看看这台有哪些仓库。别的电脑平时每 20 秒自己问一遍，all 是现在就都问。 */
+  /** 看看这台有哪些仓库。别的电脑平时半小时扫一遍，all 是现在就都问。 */
   survey(all = false): void {
     const book = this.o.projects?.();
     if (!book) return;
