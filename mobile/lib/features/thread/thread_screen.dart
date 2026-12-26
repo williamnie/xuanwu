@@ -460,7 +460,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   }
 
   Widget _composer(ThreadController model, AppCard? card) {
-    final voiceThere = ref.watch(voiceControllerProvider.select((voice) => voice.supported));
+    final canRecord = ref.watch(voiceControllerProvider.select((voice) => voice.supported && voice.status.asrEnabled));
     final p = context.xw;
     final aboutCard = card != null && model.referenced;
     return Column(
@@ -534,7 +534,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 : tr('m.features.thread.thread_screen.29', {'v': ref.watch(assistantNameProvider)}),
             focusNode: _focus,
             enabled: !model.locked,
-            leading: model.editing || !voiceThere
+            leading: model.editing || !canRecord
                 ? null
                 : VoiceModeToggleButton(
                     voiceMode: _voiceMode && model.attachments.isEmpty,
@@ -552,7 +552,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                     },
                   ),
             top: model.editing || model.attachments.isEmpty ? null : DraftAttachmentStrip(attachments: model.attachments),
-            centerOverride: !model.editing && voiceThere && _voiceMode && model.attachments.isEmpty
+            centerOverride: !model.editing && canRecord && _voiceMode && model.attachments.isEmpty
                 ? VoiceHoldBar(
                     enabled: !model.locked && model.online,
                     onTranscribed: (text) async {
@@ -646,7 +646,9 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                             model.select(c.id);
                             model.refer(true);
                           }),
-                          onSpeak: voice.supported ? (msgId, text) => ref.read(voiceControllerProvider.notifier).toggleSpeak(msgId, text) : null,
+                          onSpeak: voice.supported && voice.status.ttsEnabled
+                              ? (msgId, text) => ref.read(voiceControllerProvider.notifier).toggleSpeak(msgId, text)
+                              : null,
                           speakingMessageId: voice.playingMessageId,
                           onJumpToCard: (id) => _focusFlowCard(id),
                           onCorrectFactNotice: _correctFactNotice,

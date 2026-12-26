@@ -18,6 +18,7 @@ import 'package:xuanwu_mobile/features/notifications/foreground_notice_banner.da
 import 'package:xuanwu_mobile/state/foreground_notice.dart';
 import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
 import 'package:xuanwu_mobile/state/thread_state.dart';
+import 'package:xuanwu_mobile/state/voice_state.dart';
 
 import '../fixtures/agent_session_digest_page.dart';
 import '../fixtures/countdown_feed.dart';
@@ -77,6 +78,17 @@ class _ToolReplies extends ThreadDemoRepository {
       ]);
 }
 
+// 截图只指定服务能力，不启动手机的音频插件。
+class _GoldenVoice extends VoiceController {
+  _GoldenVoice(this.status);
+  final VoiceStatus status;
+
+  @override
+  VoiceState build() => VoiceState(status: status);
+}
+
+final _noVoice = voiceControllerProvider.overrideWith(() => _GoldenVoice(const VoiceStatus()));
+
 void main() {
   final cjk = goldenCjkFont();
   setUpAll(() => loadGoldenFonts(cjk));
@@ -102,7 +114,7 @@ void main() {
       addTearDown(tester.view.reset);
       final repo = _GroupedSessions();
       addTearDown(repo.dispose);
-      await tester.pumpWidget(ProviderScope(overrides: [feedRepositoryProvider.overrideWithValue(repo)], child: MaterialApp(
+      await tester.pumpWidget(ProviderScope(overrides: [feedRepositoryProvider.overrideWithValue(repo), _noVoice], child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: buildXwTheme(brightness),
         home: const ForegroundNoticeBanner(child: ThreadScreen()),
@@ -115,13 +127,29 @@ void main() {
         matchesGoldenFile('goldens/26-foreground-notice-$theme.png'));
     }, skip: cjk == null);
 
+    for (final asr in [true, false]) {
+      final kind = asr ? 'asr' : 'tts';
+      testWidgets('只配一种语音服务 ($kind, $theme)', (tester) async {
+        await pumpThread(
+          tester,
+          CountdownFeed(empty: true),
+          brightness: brightness,
+          size: const Size(420, 844),
+          overrides: [
+            voiceControllerProvider.overrideWith(() => _GoldenVoice(VoiceStatus(asrEnabled: asr, ttsEnabled: !asr))),
+          ],
+        );
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/voice-$kind-$theme.png'));
+      }, skip: cjk == null);
+    }
+
     testWidgets('输入框上方的倒计时 ($theme)', (tester) async {
-      await pumpThread(tester, CountdownFeed(), brightness: brightness);
+      await pumpThread(tester, CountdownFeed(), brightness: brightness, overrides: [_noVoice]);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/40-countdown-$theme.png'));
     }, skip: cjk == null);
 
     testWidgets('打 @ 点名 ($theme)', (tester) async {
-      await pumpThread(tester, MentionFeed(), brightness: brightness);
+      await pumpThread(tester, MentionFeed(), brightness: brightness, overrides: [_noVoice]);
       await tester.enterText(find.byType(TextField), '让 @');
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/41-mention-$theme.png'));
@@ -179,6 +207,7 @@ void main() {
           clock: () => DateTime.utc(2026, 11, 11, 12),
         ),
         brightness: brightness,
+        overrides: [_noVoice],
       );
       final row = find.byKey(const ValueKey('dismiss-delivery-0'));
       final title = find.descendant(of: row, matching: find.text('登录超时已修好'));
