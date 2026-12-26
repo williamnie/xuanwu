@@ -167,3 +167,18 @@ test("Issue 图片在 Codex 新建和续做时都是原生图片输入，Claude 
     for (const ask of lab.asked) expect(ask.images).toEqual(id === "claude" ? undefined : images.map(path => ({ type: "localImage", path, detail: "high" })));
   }
 });
+
+test("Codex 默认模型从新开、续聊的响应带到执行事件，不用猜", async () => {
+  const { normalizeThreadStartResult, normalizeThreadResult } = await import("../../providers/codex/threadLifecycle.ts");
+  const adapter = new FakeCodexIssueAdapter();
+  adapter.startThread = async () => normalizeThreadStartResult({ thread: { id: "t1" }, model: "gpt-6.2-sol" });
+  adapter.resumeThreadResult = normalizeThreadResult({ thread: { id: "t2" }, model: "gpt-6.2-astra" });
+  const provider = new CodexExecutorProvider(adapter, "instructions");
+  const events: ProviderEvent[] = [];
+  const input = { issueId: 7, projectId: "test", cwd: "/tmp", prompt: "测试", onEvent: (event: ProviderEvent) => events.push(event) };
+  try {
+    await provider.run(input);
+    await provider.recover({ ...input, issueId: 8, session: { provider: provider.id, sessionId: "t2" } });
+    expect(events.filter(event => event.type === "provider.session_started").map(event => event.runEvent?.metadata.model)).toEqual(["gpt-6.2-sol", "gpt-6.2-astra"]);
+  } finally { await provider.stop(); }
+});
