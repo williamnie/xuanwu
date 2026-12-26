@@ -19,7 +19,7 @@ async function open() {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-voice-"));
   dirs.push(dir);
   const calls: { path: string; key: string | null; body: unknown }[] = [];
-  const fake = { fail: false, slow: false, echo: false, plain: false };
+  const fake = { fail: false, slow: false, echo: false, plain: false, echoHeader: false };
   service = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
     const path = new URL(req.url).pathname, key = req.headers.get("authorization");
     const asr = path.endsWith("transcriptions");
@@ -28,7 +28,7 @@ async function open() {
     if (fake.slow) await Bun.sleep(500);
     if (fake.fail || key?.endsWith("-bad")) return new Response("denied " + key, { status: 401 });
     if (asr) return fake.plain ? new Response(" 好 ") : Response.json({ text: fake.echo ? key : " 你好 " });
-    return new Response(fake.echo ? key : mp3, { headers: { "content-type": "audio/mpeg" } });
+    return new Response(fake.echo ? key : mp3, { headers: { "content-type": fake.echoHeader ? "audio/mpeg; token=" + key : "audio/mpeg" } });
   } });
   const baseUrl = service.url.href + "v1/";
   const asr = { act: "save", kind: "asr", baseUrl, model: "listen", apiKey: secret };
@@ -60,7 +60,7 @@ test("App 只在 status 为 404 时收起入口。试通后立刻出现，识别
   const { post, phone, asr, tts, calls } = await open();
   expect((await phone("status", undefined, "wrong")).status).toBe(401);
   expect((await phone("status")).status).toBe(404);
-  expect((await phone("transcribe", audio())).status).toBe(503);
+  expect((await phone("transcribe", new FormData())).status).toBe(503);
   expect((await phone("speak", { text: "你好" })).status).toBe(503);
   expect((await post(asr)).status).toBe(200);
   expect(calls).toHaveLength(1);
@@ -141,6 +141,9 @@ test("密钥错了或超时不覆盖旧值，不能把旧密钥转发到别处�
       }
       fake[mode] = false;
     }
+    fake.echoHeader = true;
+    const speech = await phone("speak", { text: "你好" });
+    expect(speech.headers.get("content-type")).not.toContain(secret);
     expect((await phone("transcribe", audio())).status).toBe(200);
     expect(calls.at(-1)?.key).toBe("Bearer " + secret);
     expect((calls.at(-1)?.body as FormData).get("model")).toBe("listen");
