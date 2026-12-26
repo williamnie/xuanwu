@@ -6,7 +6,7 @@ import { exclusive } from "../db.ts";
 
 export interface Location { dir: string; home: string }
 export interface Entry { path: string; hash: string; executable?: true }
-export interface Manifest { format: "xuanwu-core-1"; source: string; day: string; at: number; files: Entry[] }
+export interface Manifest { format: "xuanwu-core-1"; source: string; day: string; at: number; files: Entry[]; /** 像是带着密钥，没备的文件。 */ skipped?: string[] }
 export const databases = new Map([
   ["xuanwu.db", { name: "玄武", tables: ["inbox", "conversation", "todos", "jobs", "alarms", "grants", "journal", "memory"] }],
   ["plugins/issues/issues.db", { name: "待做的任务", tables: ["issues", "history"] }],

@@ -159,14 +159,14 @@ test("技能里只是提到 token、写了占位的照样备；真带着密钥�
     "uploads/d.txt": "用 real-looking-key-9981 登录",
   };
   for (const [path, text] of Object.entries({ ...fine, ...bad })) put(join(dir, path), text);
-  const daily = new DailyBackup(data, () => {});
+  const daily = new DailyBackup({ home: data.home, dir }, () => {});
   await daily.check(day(1));
   const [copy] = readdirSync(data.root).map(name => join(data.root, name));
   for (const [path, text] of Object.entries(fine)) expect(read(join(copy, path))).toBe(text);
   for (const path of Object.keys(bad)) expect(existsSync(join(copy, path))).toBe(false);
   expect(daily.status.skipped?.toSorted()).toEqual(Object.keys(bad).toSorted());
   // 当天重开不再备，也还说得出来；恢复时再提醒一次。
-  const again = new DailyBackup(data, () => {});
+  const again = new DailyBackup({ home: data.home, dir }, () => {});
   await again.check(day(1));
   expect(again.status.skipped).toHaveLength(4);
   const restored = data.restore();

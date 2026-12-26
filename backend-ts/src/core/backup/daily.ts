@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { dayKey, MINUTE } from "../clock.ts";
 import { archive, type Location } from "./archive.ts";
 
-export interface BackupStatus { last?: number; error?: string }
+export interface BackupStatus { last?: number; error?: string; /** 像是带着密钥，没备的文件。 */ skipped?: string[] }
 
 /** 第一次启动、跨过本地零点或睡醒后补一份。不要在收消息的线程上跑 VACUUM。 */
 export class DailyBackup {

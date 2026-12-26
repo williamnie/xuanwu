@@ -1,7 +1,7 @@
 import { type AssistantMessageEvent, lazyStream } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { brainOf } from "./model.ts";
-import { KEY_ADDRESS, KEY_DENIED, KEY_REPLY, modelFailure } from "./modelFailure.ts";
+import { forPi, KEY_ADDRESS, KEY_DENIED, KEY_QUOTA, KEY_REPLY, modelFailure } from "./modelFailure.ts";
 
 export interface KeyAccount {
   provider: string;
@@ -14,11 +14,13 @@ export type KeyFetch = (request: Request) => Promise<Response>;
 
 /** 只传固定提示。错误正文、响应头和没答完的话里都可能有服务原样退回的密钥。 */
 function failure(status: number, why: string, custom: boolean) {
+  // Gemini 每分钟限流也说 exceeded your current quota，但会写多久后再试，那种不算余额用完。
+  if (status === 402 || (/insufficient[ _](?:quota|credits?|balance)|exceeded your current quota|credit balance is too low/i.test(why) && !/retry in/i.test(why))) return KEY_QUOTA;
   if (status === 401 || status === 403 || /invalid[ _-]api[ _-]key|api key not valid|incorrect api key|unauthorized/i.test(why)) return KEY_DENIED;
   if (/model_not_found/i.test(why)) return KEY_REPLY;
-  if (custom && (status < 400 || status === 404 || status === 405)) return KEY_ADDRESS;
-  if (status === 400 || status === 404) return KEY_REPLY;
-  return modelFailure(status ? String(status) : "fetch failed", false).text;
+  const text = custom && (status < 400 || status === 404 || status === 405) ? KEY_ADDRESS
+    : status === 400 || status === 404 ? KEY_REPLY : modelFailure(status ? String(status) : "fetch failed", false).text;
+  return forPi(text, status ? `${status} ${why}` : why);
 }
 
 /** 跟 ChatGPT 分开建运行时。密钥只按字面用，不交给 Pi 当环境变量名或 !命令解析。 */

@@ -4,7 +4,7 @@ import { type AssistantMessageEvent, lazyStream, type OAuthAuth, type Provider }
 import { CredentialSynchronizationError, ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-agent";
 import { MINUTE } from "./clock.ts";
 import { brainOf } from "./model.ts";
-import { CHATGPT_LOGIN, CHATGPT_QUOTA, modelFailure } from "./modelFailure.ts";
+import { CHATGPT_LOGIN, CHATGPT_QUOTA, forPi, modelFailure } from "./modelFailure.ts";
 import { Refused } from "./turn.ts";
 
 export interface ChatGPTView {
@@ -26,6 +26,14 @@ interface Attempt {
 
 const provider = "openai";
 const failed = "没能登录 ChatGPT，请重新试一次。";
+
+/** 对方明确不认这份登录，或者存的登录本身坏了，才要重新登录。断网、超时、对方忙都不算，凭据还是好的。 */
+function rejected(error: unknown): boolean {
+  for (let one = error; one instanceof Error; one = one.cause) {
+    if (/invalid_grant|token request failed \((?:400|401)\)|reconnect ChatGPT|grant did not include|auth derivation failed/i.test(one.message)) return true;
+  }
+  return false;
+}
 
 /** 独立于 Codex 和写代码的 Pi。只放在 veil 遮住的目录里，不能跟着软链接去改别人的登录。 */
 function privateFiles(dir: string) {
@@ -84,7 +92,10 @@ export async function openChatGPT(dir: string, mock?: ChatGPTMock) {
       try {
         const result = await account.getAuth(provider, { signal });
         if (current === generation && result?.source === "OAuth" && result.auth.apiKey) return result;
-      } catch { signal?.throwIfAborted(); }
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!rejected(error)) throw new Error(forPi(modelFailure("fetch failed", false).text, "fetch failed"));
+      }
       expired(current);
     }
     throw new Error(CHATGPT_LOGIN);
@@ -94,7 +105,10 @@ export async function openChatGPT(dir: string, mock?: ChatGPTMock) {
     try {
       await auth();
       if (view.status === "checking") show({ status: "ready" });
-    } catch { /* auth 已把续期失败告诉网页，不能把 Pi 的错误写进日志。 */ }
+    } catch {
+      // 登录失效 auth 已经告诉网页了。只是没连上的，下一分钟再续。不能把 Pi 的错误写进日志。
+      if (view.status === "checking" && !view.message) show({ status: "checking", message: "连不上 ChatGPT，网好了会自动再试。" });
+    }
   }
 
   /** 主脑和帮手各自记账。错误到达 Pi 的会话文件、流水和帮手结果前，只保留固定说法。 */
@@ -120,7 +134,7 @@ export async function openChatGPT(dir: string, mock?: ChatGPTMock) {
           const problem = modelFailure(exhausted ? CHATGPT_QUOTA : errorMessage, false);
           if (problem.kind === "login") expired(current);
           const why = problem.kind === "login" ? CHATGPT_LOGIN : /model_not_found|model is not supported|do not have access to (this |the )?model/i.test(errorMessage)
-            ? "model_not_found" : problem.text;
+            ? "model_not_found" : exhausted ? problem.text : forPi(problem.text, errorMessage);
           yield { type: "error", reason: event.reason, error: { role, api, provider, model, usage, timestamp, stopReason, content: [], errorMessage: why } };
         }
       }

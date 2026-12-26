@@ -6,6 +6,7 @@ import { MINUTE, stamp } from "../clock.ts";
 import type { Core } from "../core.ts";
 import { COMPACT_AT } from "../loop.ts";
 import { type Brain, type BrainSource, brainOfTask } from "../model.ts";
+import { withoutMark } from "../modelFailure.ts";
 import type { Log, Package, Worker } from "../package.ts";
 import { buildTools, handing } from "../tools.ts";
 import type { Turn } from "../turn.ts";
@@ -130,7 +131,7 @@ export function agentPackage({ brain: source, core: coreOf, web: webOf, limits =
       if (late) return { ok: false, text: `太久没收尾，断开了。${text ? `断之前写了：${text}` : `最后在做：${turn.did.at(-1) ?? "不清楚"}`}` };
       if (signal.aborted) return undefined;
       if (message?.stopReason === "stop" && text) return { ok: true, text };
-      return { ok: false, text: `${message?.errorMessage || "没写结果就断了"}${turn.did.length ? `。做过：${turn.did.slice(-5).join("；")}` : ""}` };
+      return { ok: false, text: `${withoutMark(message?.errorMessage || "没写结果就断了")}${turn.did.length ? `。做过：${turn.did.slice(-5).join("；")}` : ""}` };
     } finally {
       clearInterval(timer);
       signal.removeEventListener("abort", stop);

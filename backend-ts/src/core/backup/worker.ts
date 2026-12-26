@@ -5,10 +5,10 @@ import { snapshot } from "./snapshot.ts";
 declare const self: Worker;
 self.onmessage = ({ data }: MessageEvent<{ where: Location; now: number }>) => {
   const { where, now } = data;
-  let last: number | undefined;
+  let last: number | undefined, skipped: string[] | undefined;
   try {
-    snapshot(where, now, at => { last = at; });
-    self.postMessage({ last });
+    snapshot(where, now, (at, left) => { last = at; skipped = left; });
+    self.postMessage({ last, skipped });
   } catch (error) {
     // 重启后第一次备份也可能失败，仍显示上次成功的时间。
     try {

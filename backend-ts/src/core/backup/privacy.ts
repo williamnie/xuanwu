@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { containsSecretLikeValue, isSensitiveFieldName } from "../../security/redactionRegistry.ts";
+import { isSensitiveFieldName } from "../../security/redactionRegistry.ts";
 import { SECRET_DIRS, SECRET_NAMES } from "../privateFiles.ts";
 import { info, Problem } from "./archive.ts";
 
@@ -62,12 +62,18 @@ export const skip = (name: string) => SECRET_DIRS.has(name) || SECRET_NAMES.some
   || ["node_modules", ".venv", "venv", "__pycache__", ".DS_Store"].includes(name);
 
 const keyPattern = /\b(?:sk-[A-Za-z0-9_-]{20,}|(?:xn|xw)_[A-Za-z0-9_-]{32,}|gh[oprsu]_[a-zA-Z0-9]{20,})\b/g;
+/** 一看样子就是密钥的。 */
+const tokenPattern = /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bglpat-[\w-]{20,}|\bgithub_pat_\w{20,}|\bxox[abprs]-[\w-]{10,}|\b(?:rk|pk|sk)[-_](?:live|prod|test)[-_][\w-]{12,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/;
+/** 写着 token=某个值的。技能多是代码，变量名叫 token、模板占位、函数调用都不算，要等号后面真是一串又有字母又有数字的字。 */
+const valuePattern = /(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key)["']?\s*(?:=|:(?!\/\/))\s*["']?(?=[\w+/.~-]*\d)(?=[\w+/.~-]*[a-z])[\w+/=.~-]{8,}(?![\w+/=.~(\[-])/i;
+/** 每个接口都一样的请求头，不是密钥。 */
+const plainHeader = /^(?:accept(?:-\w+)?|content-type|user-agent|cache-control)$/i;
 /** 配置文件本身不复制。有人也把同一串密钥贴进过对话或技能，额外拦住这些副本。 */
 export function secrets(dir: string) {
   const known = new Set<string>();
   function collect(value: unknown, sensitive = false) {
     if (value && typeof value === "object") {
-      for (const [key, item] of Object.entries(value)) collect(item, sensitive || isSensitiveFieldName(key)
+      for (const [key, item] of Object.entries(value)) if (!plainHeader.test(key)) collect(item, sensitive || isSensitiveFieldName(key)
         || ["access", "refresh", "keys", "verifier", "headers"].includes(key));
     } else if (sensitive && typeof value === "string" && value.length >= 8 && !value.includes("${")) {
       const bare = value.replace(/^Bearer\s+/i, "");
@@ -90,7 +96,7 @@ export function secrets(dir: string) {
   }
   function privateFile(data: Buffer) {
     const text = data.toString("utf8");
-    return mask(text) !== text || containsSecretLikeValue(text);
+    return mask(text) !== text || tokenPattern.test(text) || valuePattern.test(text);
   }
   return { mask, privateFile };
 }

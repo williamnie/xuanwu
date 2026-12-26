@@ -58,7 +58,7 @@ function saveDatabases(dir: string, stage: string, mask: (value: string) => stri
 }
 
 function writeSnapshot({ dir }: Location, stage: string) {
-  const files: Entry[] = [], { mask, privateFile } = secrets(dir);
+  const files: Entry[] = [], skipped: string[] = [], { mask, privateFile } = secrets(dir);
   saveDatabases(dir, stage, mask, files);
   function save(path: string, data: Buffer | string, executable = false) {
     const out = join(stage, path);
@@ -81,12 +81,13 @@ function writeSnapshot({ dir }: Location, stage: string) {
         const file = join(dir, path), st = info(file);
         if (!st?.isFile() || st.nlink !== 1) continue;
         const data = readFileSync(file);
-        if (!privateFile(data)) save(path, data, under.startsWith("skills-kept") && !!(st.mode & 0o100));
+        if (privateFile(data)) skipped.push(path);
+        else save(path, data, under.startsWith("skills-kept") && !!(st.mode & 0o100));
       }
     }
   }
   for (const under of ["skills-kept", "uploads"]) if (info(join(dir, under))?.isDirectory()) walk(under);
-  return files;
+  return { files, skipped };
 }
 
 function rotate(where: Location) {
@@ -102,18 +103,19 @@ function rotate(where: Location) {
 }
 
 /** 同一天重开也要确认文件还在。刚发布完成、还没清理就退出了的，接着清理。 */
-export function snapshot(where: Location, at: number, saved?: (at: number) => void) {
+export function snapshot(where: Location, at: number, saved?: (at: number, skipped?: string[]) => void) {
   archive(where, true);
   const today = list(where).find(one => one.day === dayKey(at));
   let path: string;
   if (today) {
     const m = contents(today);
     if (m.files.some(entry => hash(join(today.path, entry.path)) !== entry.hash)) throw new Problem("今天的备份已损坏");
-    saved?.(m.at);
+    saved?.(m.at, m.skipped);
     path = today.path;
   } else {
-    path = publish(where, at);
-    saved?.(at);
+    const made = publish(where, at);
+    path = made.path;
+    saved?.(at, made.skipped);
   }
   try { rotate(where); }
   catch (error) { throw new Problem("新备份存好了，但清理旧备份时" + why(error)); }
@@ -123,18 +125,17 @@ export function snapshot(where: Location, at: number, saved?: (at: number) => vo
 /** 在同一文件系统里一次改名发布，失败的半份不能挤掉昨天的。 */
 function publish(where: Location, at: number) {
   const root = archive(where), stage = mkdtempSync(join(root, ".making-"));
-  let path: string;
   try {
     const day = dayKey(at), source = sourceOf(where);
-    const manifest: Manifest = { format: "xuanwu-core-1", source, day, at, files: writeSnapshot(where, stage) };
+    const manifest: Manifest = { format: "xuanwu-core-1", source, day, at, ...writeSnapshot(where, stage) };
     const text = JSON.stringify(manifest);
     writeFileSync(join(stage, "manifest.json"), text, { flag: "wx", mode: 0o600 });
-    path = join(root, `core-${day}-${source}-${digest(text)}`);
+    const path = join(root, `core-${day}-${source}-${digest(text)}`);
     if (info(path)) throw new Problem("这份备份已经有了");
     renameSync(stage, path);
+    return { path, skipped: manifest.skipped };
   } catch (error) {
     rmSync(stage, { recursive: true, force: true });
     throw error;
   }
-  return path;
 }

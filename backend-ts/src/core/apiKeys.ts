@@ -62,18 +62,24 @@ export function openKeys(dir: string, send?: KeyFetch) {
   const saved = new Map<string, KeyAccount>();
   // 搜索密钥跟模型密钥用同一份文件，但不能出现在可选模型里。
   let searches = new Map<string, SearchKey>();
+  /** 认不得的先不用，写回去时原样留着，不能替主人丢掉。 */
+  const unread: Array<{ provider?: unknown } | null> = [];
   const info = lstatSync(file, { throwIfNoEntry: false });
   if (info) {
     if (!info.isFile() || info.nlink !== 1) throw new Error("接口密钥文件不对");
     chmodSync(file, 0o600);
     try {
       for (const raw of JSON.parse(readFileSync(file, "utf8"))) {
-        if (raw.provider === "search:brave" || raw.provider === "search:tavily") {
-          searches.set(raw.provider, { provider: raw.provider, apiKey: field(raw.apiKey, "搜索密钥", 4096), endpoint: raw.endpoint });
-          continue;
-        }
-        const one = accountOf(raw);
-        saved.set(one.provider, one);
+        try {
+          if (raw.provider === "search:brave" || raw.provider === "search:tavily") {
+            searches.set(raw.provider, { provider: raw.provider, apiKey: field(raw.apiKey, "搜索密钥", 4096), endpoint: raw.endpoint });
+            continue;
+          }
+          // 试问用的模型会从 Pi 的列表里下架，换回这家默认的，密钥照用。
+          const preset = presets.find(one => one.provider === raw.provider);
+          const one = accountOf(preset && !catalog.get(preset.provider)?.includes(raw.model) ? { ...raw, model: preset.model } : raw);
+          saved.set(one.provider, one);
+        } catch { unread.push(raw); console.warn("[core] 有一条接口密钥认不得，先不用它"); }
       }
     } catch { throw new Error("接口密钥文件读不出来，请检查数据目录。"); }
   }
@@ -82,7 +88,7 @@ export function openKeys(dir: string, send?: KeyFetch) {
     if (!lstatSync(home).isDirectory()) throw new Refused("密钥目录不对，请检查数据目录。");
     const temp = file + "." + crypto.randomUUID();
     try {
-      writeFileSync(temp, JSON.stringify([...models.values(), ...search.values()]), { mode: 0o600, flag: "wx" });
+      writeFileSync(temp, JSON.stringify([...models.values(), ...search.values(), ...unread.filter(one => !models.has(String(one?.provider)) && !search.has(String(one?.provider)))]), { mode: 0o600, flag: "wx" });
       renameSync(temp, file);
     } catch {
       try { unlinkSync(temp); } catch { /* 没写出文件 */ }

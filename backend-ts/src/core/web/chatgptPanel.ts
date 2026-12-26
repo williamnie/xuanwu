@@ -63,6 +63,7 @@ export function chatgptPanel(request: LoginRequest) {
       if (status === "ready" || status === "limited" || status === "relogin") actions.append(button("退出登录", () => act("logout")));
       root.append(actions);
     }
+    if (status === "checking" && view.message) root.append(tag("div", "lab-problem", {}, view.message), tag("div", "lab-actions", {}, button("退出登录", () => act("logout"))));
     root.append(error);
   }
   return { root, show };

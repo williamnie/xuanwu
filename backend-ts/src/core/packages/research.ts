@@ -5,6 +5,7 @@ import { createAgentSession, DefaultResourceLoader, type ExtensionFactory, Sessi
 import { Type } from "typebox";
 import { stamp } from "../clock.ts";
 import { type Brain, type BrainSource, brainOfTask } from "../model.ts";
+import { withoutMark } from "../modelFailure.ts";
 import type { Log, Package, Worker } from "../package.ts";
 import { readablePage, type ReadOptions, type WebSource } from "./web.ts";
 
@@ -122,7 +123,7 @@ export function researchPackage(options: { brain: BrainSource; source(provider: 
         if (await Promise.race([session.prompt(task, { expandPromptTemplates: false }), late])) { stop(); return { text: "", problem: "查得太久，断开了" }; }
         const last = session.messages.filter(message => message.role === "assistant").at(-1);
         const text = last?.content.filter(part => part.type === "text").map(part => part.text).join("").trim() ?? "";
-        return { text, problem: last?.stopReason === "stop" ? undefined : last?.errorMessage || "没查完就断了" };
+        return { text, problem: last?.stopReason === "stop" ? undefined : withoutMark(last?.errorMessage || "没查完就断了") };
       } finally { clearTimeout(timer); signal.removeEventListener("abort", stop); session.dispose(); }
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
