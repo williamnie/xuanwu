@@ -105,6 +105,20 @@ test("主人现在正在哪几个目录里干活：停着的、早就没动静�
   expect(pack.working()).toEqual([]);
 });
 
+test("Codex 答完一轮会自己另起一个不留对话文件的会话，只有开工没有停下：不算主人在干活，也不挤进眼前", async () => {
+  const { core, pack, home, state, look } = await owner();
+  state("codex", CODEX, join(home, "后台"), 8, 1);
+  for (let i = 0; i < 7; i++) state("codex", `01a2a1c7-0000-7e23-b056-00000000000${i}`, join(home, "后台"), 0.5);
+  expect(pack.working()).toEqual([]);
+  const seen = viewText(core, await now!.turn("owner", "在吗", {}));
+  expect(seen).toContain("查一下为什么部署失败");
+  expect(seen).toContain("登录页按钮改色");
+  for (const text of [seen, await look()]) expect(text).not.toContain("正在干活");
+  // 同一个目录里真有一个在干的，照样认得出。
+  state("codex", CODEX, join(home, "后台"), 0.4, 1);
+  expect(pack.working().map(one => one.id)).toEqual([CODEX]);
+});
+
 test("会话再多也不把目录翻来翻去：按编号里的日期直接找；没有对话文件的，也不会每次都把全部翻一遍", async () => {
   const { home, pack, core } = await owner();
   const id = (i: number) => { const t = (core.clock.now() - (i + 1) * 60_000).toString(16).padStart(12, "0"); return `${t.slice(0, 8)}-${t.slice(8)}-7000-8000-${String(i).padStart(12, "0")}`; };
