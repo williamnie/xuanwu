@@ -2,6 +2,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { join } from "node:path";
 import { Type } from "typebox";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { uuidV7DateParts } from "../../providers/codex/rolloutRecoveryPaths.ts";
 import { DAY, MINUTE, stamp } from "../clock.ts";
 import type { Package } from "../package.ts";
 import { FileDoor, type FileRules } from "./files.ts";
@@ -53,13 +54,36 @@ export function openSessions(options: SessionsOptions) {
   const door = new FileDoor({ home, work: hooks, backup: hooks, rules: options.rules });
   const files = new Map<string, string>(), gone = new Set<string>(), titles = new Map<string, { size: number; text: string }>();
 
-  function fileOf(agent: string, id: string, old: boolean): string | undefined {
+  // 找文件是停下别的事来找的，会话又有几百上千个，所以不能一个会话翻一遍全部目录。
+  const listed = new Map<string, { at: number; names: string[] }>();
+  let older: { at: number; names: string[] } | undefined;
+  /** 一个目录里有什么，一秒内问很多次只看一次。 */
+  function names(dir: string): string[] {
+    const had = listed.get(dir), at = performance.now();
+    if (had && at - had.at < 1000) return had.names;
+    let found: string[] = [];
+    try { found = readdirSync(dir); } catch { /* 没有这一天 */ }
+    if (listed.size > 200) listed.clear();
+    listed.set(dir, { at, names: found });
+    return found;
+  }
+  function codexFile(id: string): string | undefined {
+    const hit = (list: string[]) => list.find(name => name.includes(`${id}.jsonl`));
+    // 编号里带着日期，文件就在那天的目录里。
+    for (const day of uuidV7DateParts(id)) { const dir = join(codexes, ...day), name = hit(names(dir)); if (name) return join(dir, name); }
+    // 那天没有，或者编号里没有日期的，才把全部列一遍，十分钟最多一次。
+    if (!older || performance.now() - older.at > 10 * MINUTE) older = { at: performance.now(), names: existsSync(codexes) ? [...new Bun.Glob("*/*/*/*.jsonl*").scanSync({ cwd: codexes, absolute: true })] : [] };
+    return hit(older.names);
+  }
+  function claudeFile(id: string, cwd: string): string | undefined {
+    const own = join(claudes, cwd.replace(/[^A-Za-z0-9]/g, "-"), `${id}.jsonl`);
+    return existsSync(own) ? own : names(claudes).map(name => join(claudes, name, `${id}.jsonl`)).find(file => existsSync(file));
+  }
+  function fileOf(agent: string, id: string, cwd: string, old: boolean): string | undefined {
     const known = files.get(id);
     if (known && existsSync(known)) return known;
     if (gone.has(id)) return undefined;
-    let found: string | undefined;
-    if (agent === "claude" && existsSync(claudes)) found = readdirSync(claudes).map(name => join(claudes, name, `${id}.jsonl`)).find(existsSync);
-    if (agent === "codex" && existsSync(codexes)) found = [...new Bun.Glob(`*/*/*/*${id}.jsonl*`).scanSync({ cwd: codexes, absolute: true })][0];
+    const found = agent === "claude" ? claudeFile(id, cwd) : codexFile(id);
     if (found) files.set(id, found); else if (old) gone.add(id); // 早就停了还找不到的，不用次次再找
     return found;
   }
@@ -74,7 +98,7 @@ export function openSessions(options: SessionsOptions) {
         const state = JSON.parse(readFileSync(join(hooks, name), "utf8")) as Record<string, string>;
         const promptAt = Date.parse(state.prompt_at) || 0, stopAt = Date.parse(state.stop_at) || 0;
         if (Math.max(promptAt, stopAt) < since || !/^[\w-]+$/.test(state.session_id) || door.blocked(state.cwd, rules)) return [];
-        const file = fileOf(agent, state.session_id, Math.max(promptAt, stopAt) < options.now() - DAY);
+        const file = fileOf(agent, state.session_id, state.cwd, Math.max(promptAt, stopAt) < options.now() - DAY);
         return [{ agent, id: state.session_id, cwd: state.cwd, promptAt, stopAt, endAt: Date.parse(state.end_at) || 0, file, seenAt: Math.max(promptAt, stopAt, file ? statSync(file).mtimeMs : 0) }];
       } catch { return []; }
     }).sort((a, b) => Math.max(b.promptAt, b.stopAt) - Math.max(a.promptAt, a.stopAt));

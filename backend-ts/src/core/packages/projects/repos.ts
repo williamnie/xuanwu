@@ -9,7 +9,8 @@ export interface Repo { path: string; remote: string | null; usedAt: number }
 
 const inside = (path: string, dir: string) => path === dir || path.startsWith(dir + sep);
 const real = (path: string) => { try { return realpathSync(path); } catch { return undefined; } };
-const FRESH = 10 * MINUTE;
+/** 认过的多久重认一次，一趟最多重认几个：每个都要跑 git，全挤在一起会卡住别的事。 */
+const FRESH = 10 * MINUTE, AGAIN = 4;
 
 /** git@、https:// 两种写法算一样，用户名和密码不要。本机路径在别的电脑上说明不了什么，不算。 */
 export function addressOf(remote: string): string | null {
@@ -30,19 +31,21 @@ function repoOf(cwd: string): { path: string; remote: string | null } | undefine
 }
 
 /** 主人和玄武在这台电脑的哪些仓库里干过活。known 是以前登记过的，还在就也答。 */
-export function openRepos(o: { home: string; now(): number; /** 主人不让看的、藏着的。 */ skip(path: string): boolean; worked(): Array<{ cwd: string; at: number }> }): (known?: string[]) => Repo[] {
+export function openRepos(o: { home: string; now(): number; /** 主人不让看的、藏着的。 */ skip(path: string): boolean; worked(): Array<{ cwd: string; at: number }>; /** 只给测试换。 */ look?: typeof repoOf }): (known?: string[]) => Repo[] {
   const cache = new Map<string, { at: number; repo: ReturnType<typeof repoOf> }>();
   const temps = [...new Set([tmpdir(), "/tmp", "/var/tmp", "/dev/shm"].flatMap(dir => real(dir) ?? []))];
+  let spare = 0;
   const look = (cwd: string) => {
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return undefined;
     const had = cache.get(cwd);
-    if (had && o.now() - had.at < FRESH) return had.repo;
-    const repo = repoOf(cwd);
+    if (had && (o.now() - had.at < FRESH || --spare < 0)) return had.repo;
+    const repo = (o.look ?? repoOf)(cwd);
     cache.set(cwd, { at: o.now(), repo });
     return repo;
   };
   return (known = []) => {
     const found = new Map<string, Repo>();
+    spare = AGAIN;
     for (const { cwd, at } of [...o.worked(), ...known.map(path => ({ cwd: path.replace(/^~(?=\/|$)/, o.home), at: 0 }))]) {
       const repo = look(cwd);
       // 主目录本身放在临时目录里的只有考题，那种照样算。
