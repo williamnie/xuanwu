@@ -66,6 +66,8 @@ test("连着主动说才成组，等点的卡、倒计时、出错和要主人�
     store.insert("grants", { kind: "once", action: "deploy_production", args: '{"project":"项目甲","version":"1"}', state,
       cause: JSON.stringify({ turn, name: "张三", words: "上生产" }), created_at: at, updated_at: at, latest_at: at + 60000 });
   }
+  store.insert("todos", { title: "签收材料", want: "交回执", by_owner: 1, by_name: "主人", next_kind: "ask_owner", created_at: at, updated_at: at });
+  store.insert("conversation", { turn: 10, how: "proactive", text: long, at, channel: "主动", did: '["记下待办 T1 签收材料：签字后交回执"]' });
   for (const [turn, how, text] of [
     [1, "proactive", long], [2, "reply", long], [3, "system", "模型出错了" + long],
     [4, "proactive", "请你确认时间" + long], [5, "proactive", "来了"], [6, "proactive", "到了"],
@@ -74,7 +76,8 @@ test("连着主动说才成组，等点的卡、倒计时、出错和要主人�
   const s = await web.state();
   expect(s.waiting.map(item => item.kind)).toEqual(["card", "countdown"]);
   const { batches, canFold } = await import("./talk.ts");
-  expect(batches(s.talk).map(batch => batch.map(line => line.id))).toEqual([[1], [2], [3], [4], [5, 6], [7], [8], [9]]);
-  expect(s.talk.slice(0, 4).map(canFold)).toEqual([false, false, false, false]);
+  expect(canFold(s.talk[0])).toBe(false);
+  expect(batches(s.talk).map(batch => batch.map(line => line.id))).toEqual([[1], [2], [3], [4], [5], [6, 7], [8], [9], [10]]);
+  expect(s.talk.slice(1, 5).map(canFold)).toEqual([false, false, false, false]);
   expect(canFold(s.talk.at(-1)!)).toBe(true);
 });
