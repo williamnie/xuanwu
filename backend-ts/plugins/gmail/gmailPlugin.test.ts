@@ -23,7 +23,7 @@ let stateDir = "";
 let server: ReturnType<typeof Bun.serve>;
 let queries: string[] = [];
 let sends: { raw: string; threadId: string }[] = [];
-let sendMode: "ok" | "reject" = "ok";
+let sendMode: "ok" | "reject" | "lost" = "ok";
 
 beforeEach(() => {
   stateDir = mkdtempSync(join(tmpdir(), "xuanwu-gmail-state-"));
@@ -45,6 +45,7 @@ beforeEach(() => {
       if (url.pathname === "/users/me/messages/send") {
         if (sendMode === "reject") return new Response("forbidden", { status: 403 });
         sends.push((await request.json()) as { raw: string; threadId: string });
+        if (sendMode === "lost") return new Response("断了");
         return Response.json({ id: `sent-${sends.length}`, threadId: "t-100" });
       }
       return new Response("not found", { status: 404 });
@@ -97,6 +98,15 @@ describe("gmail send.ts", () => {
     expect(raw).toContain("To: wang@partner.example");
     expect(raw).toContain("In-Reply-To: <m1@p>");
   }, 30_000);
+
+  test("服务端已经收到，回执断了，新进程拿同一个键重试也不能重发", async () => {
+    const request = { idempotency_key: "lost", reply_target: target, text: "收到" };
+    sendMode = "lost";
+    expect((await runSend(new LocalPluginHost(), spec(), request)).kind).toBe("unknown");
+    sendMode = "ok";
+    expect((await runSend(new LocalPluginHost(), spec(), request)).kind).toBe("unknown");
+    expect(sends).toHaveLength(1);
+  });
 
   test("server rejection is failed; a dropped connection is unknown; bad targets never reach the API", async () => {
     const host = new LocalPluginHost();
