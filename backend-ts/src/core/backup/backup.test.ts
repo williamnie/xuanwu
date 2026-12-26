@@ -1,0 +1,209 @@
+import { Database } from "bun:sqlite";
+import { afterEach, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { Store } from "../db.ts";
+import { Book } from "../packages/issues/book.ts";
+import { Projects } from "../packages/projects/book.ts";
+import { DailyBackup } from "./daily.ts";
+import { snapshot } from "./snapshot.ts";
+
+const homes: string[] = [];
+afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
+const day = (d: number) => new Date(2026, 10, d, 23, 58).getTime();
+const put = (file: string, body: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, body); };
+const read = (file: string) => readFileSync(file, "utf8");
+const secret = "sk-pretend-only-9237184334567";
+function setup() {
+  const home = mkdtempSync(join(tmpdir(), "xw-save-"));
+  homes.push(home);
+  const dir = join(home, "我的 玄武"), root = join(home, ".xuanwu/backups/core");
+  const store = new Store(join(dir, "xuanwu.db"));
+  store.insert("todos", { title: "交电费", want: "不欠费", by_owner: 1, by_name: "主人", created_at: 1, updated_at: 1 });
+  store.insert("memory", { kind: "fact", text: "猫叫小花", source: "主人", at: 1 });
+  store.close();
+  const restore = (...args: string[]) => {
+    const command = Bun.spawnSync([process.execPath, "run", join(import.meta.dir, "restore.ts"), "--dir", dir, ...args],
+      { env: { ...process.env, HOME: home } });
+    return { code: command.exitCode, text: command.stdout.toString() + command.stderr.toString() };
+  };
+  return { home, dir, root, restore };
+}
+function check(path: string, sql: string) {
+  const db = new Database(path, { readonly: true });
+  try {
+    expect(db.query("pragma integrity_check").values()).toEqual([["ok"]]);
+    return db.query(sql).values();
+  } finally { db.close(); }
+}
+
+test("另一个进程持续提交，快照包含 WAL 里的记录，能单独打开且事务完整", async () => {
+  const data = setup(), file = join(data.dir, "xuanwu.db");
+  const store = new Store(file);
+  store.run("create table pairs(n integer, body text)");
+  store.run("with recursive n(i) as (select 1 union all select i+1 from n where i<3000) insert into pairs select 0, zeroblob(2048) from n");
+  const writer = Bun.spawn([process.execPath, "-e", `
+    import { Database } from "bun:sqlite";
+    const db = new Database(process.env.DB);
+    const put = db.prepare("insert into pairs values(?, '刚写的')");
+    for(let i = 1; i < 10000; i++) {
+      db.transaction(() => { put.run(i); put.run(i); })();
+      await Bun.sleep(1);
+    }
+  `], { env: { ...process.env, DB: file } });
+  const count = () => store.get("select max(n) n from pairs")!.n;
+  try {
+    for (let i = 0; i < 150 && !count(); i++) await Bun.sleep(10);
+    const before = count();
+    expect(before).toBeGreaterThan(0);
+    const copy = snapshot(data, day(1));
+    expect(count()).toBeGreaterThan(before);
+    expect(readdirSync(copy).some(name => /-(wal|shm)$/.test(name))).toBe(false);
+    const [[n, rows]] = check(join(copy, "xuanwu.db"), "select max(n), count(*) from pairs where n>0");
+    expect(n).toBeGreaterThanOrEqual(before);
+    expect(rows).toBe(Number(n) * 2);
+  } finally { writer.kill(); await writer.exited; store.close(); }
+}, 15000);
+
+test("备好后四个库都坏了，命令能找回待办、记忆、issue、项目、钉钉、设置、技能和附件，坏目录也留着", () => {
+  const data = setup(), { dir, home, restore } = data;
+  const projects = new Projects(join(dir, "plugins/projects"), { now: Date.now, here: "本机", reserved: () => [] });
+  projects.report("本机", home, [{ path: join(home, "小店"), remote: null, usedAt: 1 }], []);
+  projects.close();
+  const issues = new Book(join(dir, "plugins/issues"), Date.now, () => home);
+  issues.create([{ title: "记账", body: "验收能查到", project: "~/小店" }], { by: "主人", machine: "本机" });
+  const chat = join(dir, "chats/dingtalk.db");
+  mkdirSync(dirname(chat));
+  const db = new Database(chat, { create: true });
+  db.run("create table messages(body text); insert into messages values ('收到了')");
+  db.close();
+  const settings = { plugins: { issues: { on: true } }, models: { main: { model: "abc", provider: "openai-codex" } },
+    parallel: { 本机: 3 }, files: { block: ["~/私事"], allow: [] }, search: { provider: "brave" } };
+  put(join(dir, "settings.json"), JSON.stringify(settings));
+  const skill = "skills-kept/shop/run.sh", file = "uploads/" + crypto.randomUUID() + "/file/账单.txt";
+  put(join(dir, skill), "#!/bin/sh\necho done"); chmodSync(join(dir, skill), 0o755);
+  put(join(dir, "skills-kept/shop/SKILL.md"), "记账");
+  put(join(dir, file), "三块钱");
+  snapshot(data, day(1));
+  // 删掉这个临时目录，再放一套打不开的同名库。
+  rmSync(dir, { recursive: true });
+  for (const name of ["xuanwu.db", "plugins/issues/issues.db", "plugins/projects/projects.db", "chats/dingtalk.db"]) put(join(dir, name), "坏了");
+  const result = restore();
+  expect(result.code).toBe(0);
+  expect(result.text).toMatch(/重新.*登录/);
+  expect(result.text).toContain("密钥");
+  expect(result.text).toContain("配对");
+  const old = readdirSync(home).find(name => name.startsWith(basename(dir) + "."))!;
+  expect(result.text).toContain(old);
+  expect(read(join(home, old, "xuanwu.db"))).toBe("坏了");
+  expect(check(join(dir, "xuanwu.db"), "select title,text from todos,memory")).toEqual([["交电费", "猫叫小花"]]);
+  expect(check(join(dir, "plugins/issues/issues.db"), "select title from issues")).toEqual([["记账"]]);
+  expect(check(join(dir, "plugins/projects/projects.db"), "select name from projects")).toEqual([["小店"]]);
+  expect(check(chat, "select body from messages")).toEqual([["收到了"]]);
+  expect(JSON.parse(read(join(dir, "settings.json")))).toEqual(settings);
+  expect(statSync(join(dir, skill)).mode & 0o777).toBe(0o700);
+  expect(read(join(dir, file))).toBe("三块钱");
+});
+
+test("备份只给本人读，密钥、模型登录、会话、工具过程、链接和夹在设置里的凭据都不进", () => {
+  const data = setup(), { dir } = data;
+  const omit = ["devices.json", "browsers.json", "web-code.json", "nodes.json", "models.json", "mcp.json", "mcp-state.json", "mcp-keys.json",
+    "chatgpt/auth.json", "chatgpt/api-keys.json", "plugins/remote/book.json", "remote/talk", "sessions/log", "agents/J1/talk/file",
+    "pi/auth.json", "code/a", "work/b", "backup/c", "skills/shop/tmp", "skills-kept/shop/.env", "skills-old/shop/key", "unknown"];
+  for (const name of omit) put(join(dir, name), JSON.stringify({ apiKey: secret }));
+  symlinkSync(join(dir, "chatgpt"), join(dir, "skills-kept/shop/link"));
+  put(join(dir, "settings.json"), JSON.stringify({ apiKey: secret, models: { helper: { model: "lite", provider: "key:custom", apiKey: secret } },
+    code: { prefer: "claude", claude: { args: ["--token", secret] } }, chats: { dingtalk: { set: { DWS_SELF_ID: "我", DWS_SECRET: secret } } },
+    search: { provider: "brave", endpoint: "https://example.com/?key=" + secret } }));
+  const store = new Store(join(dir, "xuanwu.db"));
+  store.insert("journal", { kind: "call", at: 3, status: "mcp_add", text: JSON.stringify({ env: { CUSTOM: secret } }) });
+  store.insert("grants", { kind: "once", action: "mcp_add", state: "done", args: JSON.stringify({ headers: { custom: secret } }), print: "mcp_add " + secret, created_at: 1, updated_at: 1 });
+  store.close();
+  const copy = snapshot(data, day(1));
+  for (const part of ["", ...readdirSync(copy, { recursive: true })]) {
+    const path = join(copy, part), info = statSync(path);
+    expect(info.mode & 0o077).toBe(0);
+    if (info.isFile()) expect(readFileSync(path).includes(secret)).toBe(false);
+  }
+  for (const path of omit) expect(existsSync(join(copy, path))).toBe(false);
+  expect(JSON.parse(read(join(copy, "settings.json")))).toMatchObject({ models: { helper: { model: "lite" } }, code: { prefer: "claude" } });
+  expect(check(join(dir, "xuanwu.db"), "select text from journal")[0][0]).toContain(secret);
+  expect(read(join(dir, "settings.json"))).toContain(secret);
+});
+
+test("正在运行、备份库损坏或非库文件被改过都拒绝恢复，不动原目录", () => {
+  const data = setup(), { dir, restore } = data;
+  put(join(dir, "settings.json"), "{}");
+  const copy = snapshot(data, day(2)), file = join(dir, "xuanwu.db");
+  const store = new Store(file);
+  try {
+    const result = restore();
+    expect(result.code).not.toBe(0);
+    expect(result.text).toMatch(/正在|开着|先关/);
+  } finally { store.close(); }
+  const before = statSync(dir).ino, old = readFileSync(file), names = readdirSync(dir);
+  const settings = read(join(copy, "settings.json"));
+  put(join(copy, "settings.json"), '{"parallel":{"本机":9}}');
+  expect(restore().code).not.toBe(0);
+  put(join(copy, "settings.json"), settings);
+  put(join(copy, "xuanwu.db"), "坏了");
+  expect(restore().code).not.toBe(0);
+  expect(statSync(dir).ino).toBe(before);
+  expect(readdirSync(dir)).toEqual(names);
+  expect(readFileSync(file)).toEqual(old);
+});
+
+test("第八份只清同一个数据目录的第一份，旧玄武、同名冒牌目录、别的目录和链接都留着", () => {
+  const data = setup(), { root, dir } = data;
+  const old = join(dirname(root), "legacy/a");
+  put(old, "旧的");
+  const first = snapshot(data, day(1)), second = snapshot(data, day(2));
+  const other = join(data.home, "另一个");
+  new Store(join(other, "xuanwu.db")).close();
+  const separate = snapshot({ ...data, dir: other }, day(1));
+  const foreign = join(root, basename(first).replace("2026-11-01", "2026-10-30"));
+  put(join(foreign, "owner.txt"), "留着");
+  symlinkSync(dir, join(root, basename(first).replace("2026-11-01", "2026-10-29")));
+  for (let d = 3; d <= 8; d++) snapshot(data, day(d));
+  expect(existsSync(first)).toBe(false);
+  expect(existsSync(second)).toBe(true);
+  expect(read(old)).toBe("旧的");
+  expect(read(join(foreign, "owner.txt"))).toBe("留着");
+  expect(existsSync(separate)).toBe(true);
+  expect(readdirSync(root)).toHaveLength(10);
+  expect(existsSync(join(dir, "xuanwu.db"))).toBe(true);
+});
+
+test("当天重开不再备，关机错过几天就补一份，失败保留上次时间，修好后重试", async () => {
+  const { dir, home, root } = setup();
+  const start = () => new DailyBackup({ dir, home }, () => {});
+  const daily = start();
+  await daily.check(day(1));
+  expect(daily.status.last).toBe(day(1));
+  const again = start();
+  await again.check(day(1) + 1000);
+  expect(again.status.last).toBe(day(1));
+  await again.check(day(4));
+  expect(again.status.last).toBe(day(4));
+  put(join(dir, "chats/dingtalk.db"), "坏库");
+  await again.check(day(5));
+  expect(again.status.last).toBe(day(4));
+  expect(again.status.error).toContain("钉钉");
+  expect(readdirSync(root)).toHaveLength(2);
+  rmSync(join(dir, "chats/dingtalk.db"));
+  await again.check(day(5) + 3600_000);
+  expect(again.status.error).toBeUndefined();
+  expect(readdirSync(root)).toHaveLength(3);
+}, 15000);
+
+test("整个数据目录被误删也能按日期恢复", () => {
+  const data = setup();
+  snapshot(data, day(1));
+  put(join(data.dir, "settings.json"), "{}");
+  snapshot(data, day(2));
+  rmSync(data.dir, { recursive: true });
+  expect(data.restore("--date", "2026-11-01").code).toBe(0);
+  expect(existsSync(join(data.dir, "settings.json"))).toBe(false);
+  expect(check(join(data.dir, "xuanwu.db"), "select title from todos")).toEqual([["交电费"]]);
+});
