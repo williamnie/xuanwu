@@ -103,7 +103,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const gmail = join(home, ".config/xuanwu-gmail");
   const cover = real ? await veil(dir, ["work", "skills"], [gmail + "/", ...(options.secrets ?? []), ...hiddenCopies({ dir, home })]) : undefined;
   const accounts = brains.models?.view();
-  const guard = real && !cover && (accounts?.chatgpt.status === "checking" || accounts?.keys.some(one => one.hasKey) || accounts?.search.saved.length ||
+  const guard = real && !cover && (accounts?.chatgpt.status === "checking" || accounts?.keys.some(one => one.hasKey) || accounts?.search.saved.length || Object.values(accounts?.voice ?? {}).some(one => one?.hasKey) ||
     settingsOf(dir).chats?.gmail?.on || ["client.json", "token.json"].some(file => existsSync(join(gmail, file)))) ? ["/usr/bin/false"] : cover;
   if (real && !cover) console.error("[core] 这台电脑藏不住凭据，请检查命令隔离");
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
@@ -229,7 +229,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   };
   /** 输入框里能 @ 谁。网页、手机、桌宠问的是同一份。 */
   const agents = () => ({ agents: options.agents ? options.agents().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })) : nodes?.agents() ?? [], projects: mentioned(known()) });
-  const door: Door = new Door({ core, devices, nodes, agents, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, asks: () => asks.all(), used: useNow, seen: visibility.report.bind(visibility), press, changed: () => push() });
+  const door: Door = new Door({ core, devices, nodes, agents, voice: brains.models?.voice, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, asks: () => asks.all(), used: useNow, seen: visibility.report.bind(visibility), press, changed: () => push() });
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     asks: () => asks.all().map(ask => ask.ref), plugged: () => core.packages.flatMap(pack => pack.phone?.cards(at => new Date(at).toISOString()) ?? []).map(card => ({ id: card.id, at: card.updated_at })),
@@ -295,6 +295,14 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     return ref.id;
   };
 
+  const privateActions: Record<string, string> = { onboarding: "没能保存进度", search: "搜索没改成", voice: "语音没改成", "api-keys": "密钥没改成", chatgpt: "登录请求没办成" };
+  const service = (name: "search" | "voice") => async (body: Body, signal: AbortSignal) => {
+    if (!brains.models) throw new Refused(name === "search" ? "这里不能改搜索。" : "这里不能改语音。");
+    if (real && !cover && body.apiKey) throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
+    if (name === "search") await brains.models.search(body, signal, keep);
+    else await brains.models.voice.save(body, signal);
+    core.changed();
+  };
   /** 主人在网页上能做的事。按钮都直接绑定那一件，不经过模型。 */
   const doors: Record<string, (body: Body, signal: AbortSignal) => unknown> = {
     onboarding: async (body, signal) => {
@@ -308,12 +316,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       } else guide.advance(step);
       core.changed();
     },
-    search: async (body, signal) => {
-      if (!brains.models) throw new Refused("这里不能改搜索。");
-      if (real && !cover && body.apiKey) throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
-      await brains.models.search(body, signal, keep);
-      core.changed();
-    },
+    search: service("search"), voice: service("voice"),
     "api-keys": async (body, signal) => {
       if (!brains.models) throw new Refused("这里不能改密钥。");
       if (real && !cover && body.act === "save") throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
@@ -553,12 +556,9 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Refused("内容没写对");
         server.timeout(request, 0); // 有的要等主人去别处点
         const answer = await doors[name](body as Body, request.signal);
-        return Response.json(answer ?? {}, name === "onboarding" || name === "chatgpt" || name === "api-keys" || name === "search" ? { headers: { "cache-control": "no-store" } } : {});
+        return Response.json(answer ?? {}, Object.hasOwn(privateActions, name) ? { headers: { "cache-control": "no-store" } } : {});
       } catch (error) {
-        if (name === "onboarding") return Response.json({ error: error instanceof Refused ? error.message : "没能保存进度，请重试。" }, { status: 409, headers: { "cache-control": "no-store" } });
-        if (name === "search") return Response.json({ error: error instanceof Refused ? error.message : "搜索没改成，请重试。" }, { status: 409, headers: { "cache-control": "no-store" } });
-        if (name === "api-keys") return Response.json({ error: error instanceof Refused ? error.message : "密钥没改成，请重试。" }, { status: 409 });
-        if (name === "chatgpt") return Response.json({ error: error instanceof Refused ? error.message : "登录请求没办成，请重试。" }, { status: 409 });
+        if (Object.hasOwn(privateActions, name)) return Response.json({ error: error instanceof Refused ? error.message : privateActions[name] + "，请重试。" }, { status: 409, headers: { "cache-control": "no-store" } });
         if (error instanceof NeedsCode) return Response.json({ error: error.message, command }, { status: 428 });
         if (error instanceof Refused || error instanceof SyntaxError) return Response.json({ error: error.message }, { status: 409 });
         console.error("[core] 网页请求出错", error);

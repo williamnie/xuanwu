@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { button, clockText, code, dayText, editor as fieldEditor, type Kid, note, paint, prose, qrCode, row, section, tag } from "./dom.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
+import { voicePanel } from "./voicePanel.ts";
 import { modelPanel } from "./modelPanel.ts";
 import type { State } from "./state.ts";
 
@@ -55,6 +56,7 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
     (key, report) => first && "act" in key && key.act === "save" ? ask("onboarding", { step: "models", key }, report) : ask("api-keys", key, report),
     (body, report) => ask("search", body, report), first);
   const models = makePanel(false);
+  const voice = (["asr", "tts"] as const).map(kind => voicePanel(kind, (body, report) => ask("voice", body, report)));
   let firstModel: ReturnType<typeof modelPanel> | undefined;
 
   function guide(step: State["onboarding"]) {
@@ -93,6 +95,7 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
       current = tab;
       body.scrollTop = 0;
       models.clear();
+      for (const form of voice) form.clear();
       firstModel = undefined;
     }
     root.hidden = !tab;
@@ -115,7 +118,8 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
       case "models": {
         const panel = s.onboarding ? (firstModel ??= makePanel(true)) : models;
         panel.show(s.models!, draft);
-        draw(null, () => [panel.root]);
+        if (!s.onboarding) for (const form of voice) form.show(s.models!.voice);
+        draw(null, () => s.onboarding ? [panel.root] : [panel.root, ...voice.map(form => form.root)]);
         break;
       }
       case "projects": {

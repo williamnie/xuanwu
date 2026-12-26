@@ -11,6 +11,7 @@ import { type Device, type Devices, lanAddress } from "./devices.ts";
 import type { Nodes } from "../packages/node/nodes.ts";
 import { feedOf } from "./feed.ts";
 import { fromOutside, OUTSIDE } from "./outside.ts";
+import type { openVoice } from "./voice.ts";
 import type { Sender } from "./push.ts";
 
 export interface DoorOptions {
@@ -29,6 +30,7 @@ export interface DoorOptions {
   agents(): AppAgentList;
   /** 送锁屏提醒的。没给就是没开。 */
   sender?: Sender;
+  voice?: ReturnType<typeof openVoice>;
 }
 const TEXT_MAX = 4000;
 /** 手机 20 秒没动静就当断了，心跳要比它密。 */
@@ -124,6 +126,7 @@ export class Door {
 
   private async route(request: Request, path: string, device: Device): Promise<Response> {
     if (request.method === "GET") {
+      if (path === "voice/status") return this.o.voice?.status() ?? refusal(404, "还没设置手机语音");
       if (path === "meta") return Response.json(appMeta(new Date(), "玄武", "zh-CN"));
       if (path === "feed") return Response.json(this.feed());
       if (path === "agents") return Response.json(this.o.agents() satisfies AppAgentList);
@@ -136,6 +139,7 @@ export class Door {
       return refusal(404, "新的玄武还没有这一项");
     }
     if (request.method !== "POST") return refusal(404, "没有这个地址");
+    if (path === "voice/transcribe") return this.o.voice?.transcribe(request, () => !!this.o.devices.owner(request)) ?? refusal(503, "还没设置语音识别");
     if (path === "uploads") {
       const file = await request.formData().then(form => form.get("file"), () => undefined);
       if (!(file instanceof File)) return refusal(400, "没有收到文件");
@@ -145,6 +149,7 @@ export class Door {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) return refusal(400, "内容没写对");
     if (!this.o.devices.owner(request)) return refusal(401, "这台设备已经撤掉了");
+    if (path === "voice/speak") return this.o.voice?.speak(body as Record<string, unknown>, request.signal) ?? refusal(503, "还没设置朗读");
     if (path === "messages") return this.say(request, body as Record<string, unknown>, device);
     if (path === "presence") {
       if ((body as { online?: unknown }).online === true) this.alive.set(device.id, Date.now()); else this.alive.delete(device.id);

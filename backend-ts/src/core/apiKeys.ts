@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { getModels } from "@earendil-works/pi-ai/compat";
 import { type KeyAccount, keyBrain, type KeyFetch } from "./keyBrain.ts";
 import type { Brain } from "./model.ts";
+import { type VoiceAccount, voiceAccount } from "./app/voice.ts";
 import { Refused } from "./turn.ts";
 
 const presets = [
@@ -60,7 +61,8 @@ function accountOf(body: Record<string, unknown>, old?: KeyAccount): KeyAccount 
 export function openKeys(dir: string, send?: KeyFetch) {
   const home = join(dir, "chatgpt"), file = join(home, "api-keys.json");
   const saved = new Map<string, KeyAccount>();
-  // 搜索密钥跟模型密钥用同一份文件，但不能出现在可选模型里。
+  // 语音和搜索密钥跟模型密钥用同一份文件，但不能出现在可选模型里。
+  let voices = new Map<string, VoiceAccount>();
   let searches = new Map<string, SearchKey>();
   /** 认不得的先不用，写回去时原样留着，不能替主人丢掉。 */
   const unread: Array<{ provider?: unknown } | null> = [];
@@ -71,6 +73,10 @@ export function openKeys(dir: string, send?: KeyFetch) {
     try {
       for (const raw of JSON.parse(readFileSync(file, "utf8"))) {
         try {
+          if (raw.provider === "voice:asr" || raw.provider === "voice:tts") {
+            voices.set(raw.provider, voiceAccount(raw.provider === "voice:asr" ? "asr" : "tts", raw));
+            continue;
+          }
           if (raw.provider === "search:brave" || raw.provider === "search:tavily") {
             searches.set(raw.provider, { provider: raw.provider, apiKey: field(raw.apiKey, "搜索密钥", 4096), endpoint: raw.endpoint });
             continue;
@@ -96,9 +102,21 @@ export function openKeys(dir: string, send?: KeyFetch) {
     }
   }
 
-  function write(models: Map<string, KeyAccount>, search: Map<string, SearchKey>) {
-    writeText(JSON.stringify([...models.values(), ...search.values(), ...unread.filter(one => !models.has(String(one?.provider)) && !search.has(String(one?.provider)))]));
+  function write(models: Map<string, KeyAccount>, search: Map<string, SearchKey>, voice = voices) {
+    writeText(JSON.stringify([...models.values(), ...search.values(), ...voice.values(),
+      ...unread.filter(one => ![models, search, voice].some(group => group.has(String(one?.provider))))]));
   }
+
+  const voice = {
+    get: (kind: string) => voices.get("voice:" + kind),
+    keep(kind: string, one?: VoiceAccount) {
+      const next = new Map(voices);
+      if (one) next.set(one.provider, one);
+      else next.delete("voice:" + kind);
+      write(saved, searches, next);
+      voices = next;
+    },
+  };
 
   const search = {
     get: (provider: string) => searches.get("search:" + provider),
@@ -176,5 +194,5 @@ export function openKeys(dir: string, send?: KeyFetch) {
     for (const model of new Set(models)) await probe(await keyBrain(one, model, send));
     keep(provider, one);
   }
-  return { view, choices, make, change, prepare, search };
+  return { view, choices, make, change, prepare, search, voice };
 }

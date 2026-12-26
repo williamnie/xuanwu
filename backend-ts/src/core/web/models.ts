@@ -6,6 +6,7 @@ import { type ChatGPTMock, type ChatGPTView, openChatGPT } from "../chatgpt.ts";
 import { type Brain, brainOf, codexBrain, type Used } from "../model.ts";
 import { modelFailure } from "../modelFailure.ts";
 import { Refused } from "../turn.ts";
+import { openVoice, type VoiceView } from "../app/voice.ts";
 import { openSearch, type SearchChoice, type SearchView } from "./search.ts";
 
 const roles = ["main", "helper"] as const;
@@ -14,9 +15,9 @@ const label = { main: "主脑", helper: "帮手" };
 const CODEX = "openai-codex";
 interface Choice { provider: string; model: string }
 export type ModelSettings = Record<Role, Choice>;
-export interface ModelView extends ModelSettings { choices: Choice[]; keys: KeyView[]; chatgpt: ChatGPTView; search: SearchView }
+export interface ModelView extends ModelSettings { choices: Choice[]; keys: KeyView[]; chatgpt: ChatGPTView; search: SearchView; voice: VoiceView }
 type Make = (model: string, dir: string) => Promise<Brain>;
-export interface ModelDefaults { main: string; helper: string; make?: Make; chatgpt?: ChatGPTMock; keyFetch?: KeyFetch }
+export interface ModelDefaults { main: string; helper: string; make?: Make; chatgpt?: ChatGPTMock; keyFetch?: KeyFetch; voiceTimeoutMs?: number }
 
 const matches = (one: Choice, other: unknown) => !!other && typeof other === "object"
   && "provider" in other && one.provider === other.provider && "model" in other && one.model === other.model;
@@ -44,6 +45,7 @@ async function probe(brain: Brain, signal: AbortSignal): Promise<void> {
 export async function openModels(dir: string, defaults: ModelDefaults, saved: Partial<ModelSettings> | undefined, real: boolean, readSearch: () => SearchChoice | undefined) {
   const chatgpt = await openChatGPT(dir, defaults.chatgpt);
   const keys = openKeys(dir, defaults.keyFetch);
+  const voice = openVoice(keys.voice, defaults.voiceTimeoutMs);
   const search = openSearch(readSearch, keys.search);
   const providers = new Map<string, Make>([[CODEX, defaults.make ?? codexBrain], ["openai", chatgpt.make]]);
   const make = (choice: Choice) => choice.provider.startsWith("key:")
@@ -159,8 +161,8 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
     get sorter() { return active.helper.brain; },
     get researcher() { return real ? active.helper.brain : undefined; },
     models: {
-      view: (): ModelView => ({ main: active.main.choice, helper: active.helper.choice, choices: choices(), keys: keys.view(), chatgpt: chatgpt.view(), search: search.view(active.helper.brain.model.provider) }),
-      source: search.source,
+      view: (): ModelView => ({ main: active.main.choice, helper: active.helper.choice, choices: choices(), keys: keys.view(), chatgpt: chatgpt.view(), voice: voice.view(), search: search.view(active.helper.brain.model.provider) }),
+      source: search.source, voice,
       async search(body: Record<string, unknown>, signal: AbortSignal, keep: (change: { search: SearchChoice }) => void) {
         if (saving) throw new Refused("正在试问或试搜，等一下再改。");
         saving = true;
