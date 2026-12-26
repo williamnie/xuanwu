@@ -4,7 +4,7 @@ import type { ModelView } from "./models.ts";
 import type { McpView } from "../packages/mcp.ts";
 import { type Line, todayTalk } from "./history.ts";
 import type { Core } from "../core.ts";
-import { atHour, DAY } from "../clock.ts";
+import { DAY } from "../clock.ts";
 import { usageLine } from "../usage.ts";
 import type { Row } from "../db.ts";
 
@@ -22,7 +22,7 @@ export interface State {
   problem: string | null;
   model: string;
   models?: ModelView;
-  tokensToday: number; usdToday: number | null; unpriced: number; dailyUsdAlert: number;
+  dailyUsdAlert: number;
   today: string; talkCount: number; talk: Line[];
   todos: Array<{ ref: string; title: string; by: string; state: string; next: string; nextAt: number | null; known: string }>;
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
@@ -60,13 +60,13 @@ export interface State {
 
 export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "onboarding" | "backup" | "models" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "plugins" | "pages" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
-  const now = clock.now(), today = core.journal.usage(atHour(now, 0));
+  const now = clock.now();
   const turn = loop.current;
   return {
     ...extra,
     thinking: turn ? { from: turn.from, name: turn.name, tools: turn.tools } : null,
     model: core.options.brain.model.id,
-    tokensToday: today.tokens, usdToday: today.usd, unpriced: today.unpriced, dailyUsdAlert: core.dailyUsdAlert,
+    dailyUsdAlert: core.dailyUsdAlert,
     ...todayTalk(store, now),
     todos: store.all("select * from todos where state='open' or updated_at>=? order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60", now - 7 * DAY)
       .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known })),

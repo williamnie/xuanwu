@@ -2,8 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { Brain, Used } from "./model.ts";
 
-const names = { main: "主脑", helper: "帮手", sort: "分拣", title: "起名", code: "代码活", legacy: "以前没分" };
-export type Source = Exclude<keyof typeof names, "legacy">;
+export const sourceNames = { main: "主脑", helper: "帮手", sort: "分拣", title: "起名", code: "代码活", legacy: "以前没分" };
+export type Source = Exclude<keyof typeof sourceNames, "legacy">;
 
 /** 同一个运行时会同时分拣、查资料或起名。归属跟着这次调用走。 */
 export const usageFrom = new AsyncLocalStorage<{ source: Source; job?: string; issueId?: number }>();
@@ -41,8 +41,8 @@ export function entryOf(brain: Brain, used: Used) {
 /** 老流水的 input 已经包含缓存写入，不能再拆，也不能拿现在的价补算。 */
 export function usageLine(text: string, amount: number): string {
   const one = JSON.parse(text) as ReturnType<typeof entryOf>;
-  if (!one.source) return `${names.legacy} · ${amount} token · 没有价格`;
-  const who = [names[one.source], one.job, one.issueId && `Issue #${one.issueId}`, one.machine, one.provider, one.model ?? "模型未知"].filter(Boolean).join(" · ");
+  if (!one.source) return `${sourceNames.legacy} · ${amount} token · 没有价格`;
+  const who = [sourceNames[one.source], one.job, one.issueId && `Issue #${one.issueId}`, one.machine, one.provider, one.model ?? "模型未知"].filter(Boolean).join(" · ");
   const cost = one.usd === null ? "没有价格" : `${one.estimated ? "估算 " : ""}${one.usd > 0 && one.usd < 0.0001 ? "不到 0.0001" : one.usd.toFixed(4)} 美元`;
   if (one.unsplit) return `${who} · ${amount} token（只报了总数${one.estimated ? "，按输入价估" : ""}）· ${cost}`;
   return `${who} · ${amount} token（新输入 ${one.input}，缓存读 ${one.cached}、写 ${one.cacheWrite}，输出 ${one.output}）· ${cost}`;

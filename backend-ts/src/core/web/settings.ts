@@ -1,13 +1,14 @@
 /// <reference lib="dom" />
 import { button, clockText, code, dayText, editor as fieldEditor, type Kid, note, paint, prose, qrCode, row, section, tag } from "./dom.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
+import { usagePanel } from "./usagePanel.ts";
 import { voicePanel } from "./voicePanel.ts";
 import { modelPanel } from "./modelPanel.ts";
 import type { State } from "./state.ts";
 
 const items = [
   ["models", "模型"], ["plugins", "插件"], ["devices", "设备"], ["grant", "授权"], ["memory", "记忆和习惯"],
-  ["skills", "技能"], ["mcp", "MCP"], ["files", "文件"], ["journal", "流水"], ["world", "模拟外面"],
+  ["skills", "技能"], ["mcp", "MCP"], ["files", "文件"], ["usage", "用量"], ["journal", "流水"], ["world", "模拟外面"],
 ] as const;
 type Tab = typeof items[number][0];
 
@@ -49,6 +50,7 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
   /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
   let pairing: { name: string; kind: State["devices"][number]["kind"]; uri: string; packaged: boolean } | undefined;
   const world = worldForms();
+  const usage = usagePanel();
   const deviceInfo = tag("div"), deviceForm = tag("div");
   const makePanel = (first: boolean) => modelPanel(
     async (change, report) => !!await (first ? ask("onboarding", { step: "models", choice: change.main }, report) : ask("models", change, report)),
@@ -90,6 +92,7 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
     guide(s.onboarding);
     if (pairing && s.devices.some(device => device.name === pairing!.name && !device.waiting)) pairing = undefined;
     if (tab !== current) {
+      if (current === "usage") usage.close();
       if (current === "devices") paint(deviceInfo, null, () => []);
       editing = tab === "models" ? "" : draft ?? "";
       current = tab;
@@ -144,7 +147,13 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
         break;
       }
       case "files": draw(s.files, () => filesTab(s.files!)); break;
-      case "journal": draw([s.journal, s.tokensToday, s.usdToday, s.unpriced, s.dailyUsdAlert], () => journalTab(s)); break;
+      case "usage":
+        usage.show(s.today);
+        draw(s.dailyUsdAlert, () => [usage.root, section("每日提醒线（美元）", [editing === "daily-alert"
+          ? editor("daily-alert", "每日提醒线（美元）", String(s.dailyUsdAlert), 1, text => post("daily-alert", { usd: Number(text) }))
+          : row(`每天折合 ${s.dailyUsdAlert} 美元时提醒一次`, [note("只提醒，不会停下手里的活。")], [edit("daily-alert")])], "")]);
+        break;
+      case "journal": draw(s.journal, () => journalTab(s)); break;
       case "world":
         world.jobs(s.jobs);
         draw(null, () => [world.root]);
@@ -302,12 +311,11 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
   }
 
   const journalTab = (s: State): Kid[] => [
-    section("每日提醒（美元）", [editing === "daily-alert"
-      ? editor("daily-alert", "每日提醒（美元）", String(s.dailyUsdAlert), 1, text => post("daily-alert", { usd: Number(text) }))
-      : row(`每天折合 ${s.dailyUsdAlert} 美元时提醒一次`, [note("只提醒，不会停下手里的活。")], [edit("daily-alert")])], ""),
-    section(`流水，只增不改 · 今天 ${s.tokensToday.toLocaleString()} TOKEN`, [
-      note([s.usdToday === null ? "暂无计价" : `折合 ${s.usdToday.toFixed(2)} 美元`, s.unpriced ? `${s.unpriced} 笔没有价格，未计入金额` : ""].filter(Boolean).join("，")),
-      ...s.journal.map(line => tag("div", "lab-journal", { "data-tone": line.tone }, tag("time", "ds-mono-label", {}, clockText(line.at, true)), tag("span", "", {}, line.text)))], "还没有")];
+    tag("section", "lab-section", {},
+      tag("div", "lab-journal-head", {}, tag("h2", "ds-mono-label", {}, "流水，只增不改"),
+        button("看用量", async () => go("settings/usage"), { small: true })),
+      !s.journal.length && note("还没有"),
+      ...s.journal.map(line => tag("div", "lab-journal", { "data-tone": line.tone }, tag("time", "ds-mono-label", {}, clockText(line.at, true)), tag("span", "", {}, line.text))))];
 
   /** 替外面的世界说话：别人发消息、日历变了、活做完了。 */
   function worldForms(): { root: HTMLElement; jobs(list: State["jobs"]): void } {

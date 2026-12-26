@@ -43,11 +43,10 @@ import { type ModelDefaults, openModels } from "./models.ts";
 import { inheritedDing, preferences, type Settings, settingsOf } from "./preferences.ts";
 import { labWorld } from "./seed.ts";
 import { historyOf } from "./history.ts";
+import { usageOf } from "./usage.ts";
 import { type State, stateOf } from "./state.ts";
-
 export interface Lab { url: string; /** 手机和桌宠进来的门，没配过设备就没有。 */ doorUrl(): string | undefined; core: Core; world?: FakeWorld; projects: Projects; stop(): Promise<void> }
-const WEB = "网页";
-const HOUR = 60 * MINUTE;
+const WEB = "网页", HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
 /** 能插能拔的一个。make 是接上时现做，save 是记进设置里的样子。 */
@@ -517,6 +516,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       }
       if (real && !mine && url.pathname.startsWith("/api/")) return Response.json({ error: "还没认过这个浏览器，刷新一下", command }, { status: 401 });
       if (request.method === "GET" && url.pathname === "/api/state") return Response.json(state(), mine ? { headers: { "set-cookie": mine.cookie } } : {});
+      if (request.method === "GET" && url.pathname === "/api/usage") return usageOf(core, url.searchParams, known(), name => nodes ? nodes.homeOf(name) : home);
       if (request.method === "GET" && url.pathname === "/api/talk") return historyOf(core, url.searchParams);
       // 在授权页点了同意，浏览器跳回来。
       if (request.method === "GET" && url.pathname === "/oauth/mcp" && mcp) {
