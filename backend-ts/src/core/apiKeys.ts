@@ -66,13 +66,32 @@ export function openKeys(dir: string, send?: KeyFetch) {
   let searches = new Map<string, SearchKey>();
   /** 认不得的先不用，写回去时原样留着，不能替主人丢掉。 */
   const unread: Array<{ provider?: unknown } | null> = [];
+  // 模型名会进设置、手机状态和用量记录。要在试用前检查，也要防住旧版写入的误填。
+  function containsKey(body: Record<string, unknown>, keys: string[]) {
+    const fields = [body.name, body.model, body.voice, body.baseUrl];
+    return keys.some(key => key && fields.some(value => typeof value === "string" && value.includes(key)));
+  }
+  function checkPublic(body: Record<string, unknown>) {
+    if (containsKey(body, [...voices.values()].map(one => one.apiKey))) {
+      throw new Refused("密钥只能填在密钥框里。");
+    }
+  }
   const info = lstatSync(file, { throwIfNoEntry: false });
   if (info) {
     if (!info.isFile() || info.nlink !== 1) throw new Error("接口密钥文件不对");
     chmodSync(file, 0o600);
     try {
-      for (const raw of JSON.parse(readFileSync(file, "utf8"))) {
+      const rows = JSON.parse(readFileSync(file, "utf8"));
+      const voiceKeys = rows.filter((row: VoiceAccount | null) => row?.provider === "voice:asr" || row?.provider === "voice:tts")
+        .map((row: VoiceAccount) => row.apiKey).filter((value: unknown) => typeof value === "string");
+      for (const raw of rows) {
         try {
+          // 下次写密钥文件时也保留停用标记，免得原服务换密钥后这条又被启用。
+          if (raw.blockedBySecret || containsKey(raw, voiceKeys)) {
+            unread.push({ ...raw, blockedBySecret: true });
+            console.warn("[core] 有一项设置的公开字段含有密钥，已停用，请重新填写。");
+            continue;
+          }
           if (raw.provider === "voice:asr" || raw.provider === "voice:tts") {
             voices.set(raw.provider, voiceAccount(raw.provider === "voice:asr" ? "asr" : "tts", raw));
             continue;
@@ -108,6 +127,7 @@ export function openKeys(dir: string, send?: KeyFetch) {
   }
 
   const voice = {
+    checkPublic,
     get: (kind: string) => voices.get("voice:" + kind),
     keep(kind: string, one?: VoiceAccount) {
       const next = new Map(voices);
@@ -159,6 +179,7 @@ export function openKeys(dir: string, send?: KeyFetch) {
   /** 引导试问和创建两套运行时都用候选密钥。两份文件都写好以前，不动正在用的密钥。 */
   function prepare(body: Record<string, unknown>) {
     if (body.act !== "save" || typeof body.provider !== "string") throw new Refused("请填好接口再试。");
+    checkPublic(body);
     const one = accountOf(body, saved.get(body.provider));
     return {
       choice: { provider: "key:" + one.provider, model: one.model },
@@ -189,6 +210,7 @@ export function openKeys(dir: string, send?: KeyFetch) {
       return;
     }
     if (body.act !== "save") throw new Refused("请重新选择要改的服务。");
+    checkPublic(body);
     const one = accountOf(body, old);
     const models = using.length ? using.map(role => role.model) : [one.model];
     for (const model of new Set(models)) await probe(await keyBrain(one, model, send));

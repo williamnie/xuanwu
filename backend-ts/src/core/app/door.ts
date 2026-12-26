@@ -31,6 +31,7 @@ export interface DoorOptions {
   /** 送锁屏提醒的。没给就是没开。 */
   sender?: Sender;
   voice?: ReturnType<typeof openVoice>;
+  autoSpeak?: { read(): boolean; save(value: boolean): void };
 }
 const TEXT_MAX = 4000;
 /** 手机 20 秒没动静就当断了，心跳要比它密。 */
@@ -126,7 +127,7 @@ export class Door {
 
   private async route(request: Request, path: string, device: Device): Promise<Response> {
     if (request.method === "GET") {
-      if (path === "voice/status") return this.o.voice?.status() ?? refusal(404, "还没设置手机语音");
+      if (path === "voice/status") return this.o.voice?.status(this.o.autoSpeak?.read()) ?? refusal(404, "还没设置手机语音");
       if (path === "meta") return Response.json(appMeta(new Date(), "玄武", "zh-CN"));
       if (path === "feed") return Response.json(this.feed());
       if (path === "agents") return Response.json(this.o.agents() satisfies AppAgentList);
@@ -149,6 +150,13 @@ export class Door {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) return refusal(400, "内容没写对");
     if (!this.o.devices.owner(request)) return refusal(401, "这台设备已经撤掉了");
+    if (path === "voice/preferences") {
+      const value = (body as { auto_speak?: unknown }).auto_speak;
+      if (typeof value !== "boolean") return refusal(400, "自动朗读只能选开或关");
+      if (!this.o.autoSpeak) return refusal(503, "这里不能保存朗读设置");
+      this.o.autoSpeak.save(value);
+      return Response.json({ ok: true, auto_speak: value }, { headers: { "cache-control": "no-store" } });
+    }
     if (path === "voice/speak") return this.o.voice?.speak(body as Record<string, unknown>, request.signal) ?? refusal(503, "还没设置朗读");
     if (path === "messages") return this.say(request, body as Record<string, unknown>, device);
     if (path === "presence") {

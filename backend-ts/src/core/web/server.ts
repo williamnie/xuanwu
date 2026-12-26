@@ -75,7 +75,7 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
 async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
-  const { keep, guide } = preferences(dir, !!options.models);
+  const { keep, guide, autoSpeak } = preferences(dir, !!options.models);
   // 拨快过的钟，重启后不能倒回去。
   const clockFile = join(dir, "clock.json");
   const readSearch = () => settingsOf(dir).search;
@@ -229,7 +229,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   };
   /** 输入框里能 @ 谁。网页、手机、桌宠问的是同一份。 */
   const agents = () => ({ agents: options.agents ? options.agents().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })) : nodes?.agents() ?? [], projects: mentioned(known()) });
-  const door: Door = new Door({ core, devices, nodes, agents, voice: brains.models?.voice, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, asks: () => asks.all(), used: useNow, seen: visibility.report.bind(visibility), press, changed: () => push() });
+  const door: Door = new Door({ core, devices, nodes, agents, autoSpeak, voice: brains.models?.voice, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, asks: () => asks.all(), used: useNow, seen: visibility.report.bind(visibility), press, changed: () => push() });
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     asks: () => asks.all().map(ask => ask.ref), plugged: () => core.packages.flatMap(pack => pack.phone?.cards(at => new Date(at).toISOString()) ?? []).map(card => ({ id: card.id, at: card.updated_at })),

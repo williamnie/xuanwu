@@ -1,3 +1,4 @@
+import { speechAudio, transcript } from "./voiceResponse.ts";
 import { Refused } from "../turn.ts";
 
 type Kind = "asr" | "tts";
@@ -72,23 +73,19 @@ async function transcribe(one: VoiceAccount, file: File, language: unknown, sign
   form.append("model", one.model);
   if (typeof language === "string" && language.trim()) form.append("language", language.trim());
   const result = await send(one, form, signal);
-  const type = result.headers.get("content-type")?.toLowerCase() ?? "";
-  const text = type.includes("application/json") ? (await result.json() as { text?: unknown })?.text : await result.text();
-  if (typeof text !== "string" || type.includes("text/html") || (one.apiKey && text.includes(one.apiKey))) throw new Refused("识别服务没有返回正常的文字。");
-  return Response.json({ text: text.trim() }, { headers });
+  return Response.json({ text: await transcript(result, one.apiKey) }, { headers });
 }
 
 async function speak(one: VoiceAccount, text: string, body: Record<string, unknown>, signal: AbortSignal) {
   const voice = typeof body.voice === "string" && body.voice.trim() || one.voice;
   const speed = typeof body.speed === "number" && Number.isFinite(body.speed) ? Math.min(2, Math.max(0.5, body.speed)) : 1;
   const result = await send(one, JSON.stringify({ model: one.model, input: text.slice(0, 4000), voice, speed, response_format: "mp3" }), signal);
-  const bytes = Buffer.from(await result.arrayBuffer());
-  const type = result.headers.get("content-type")?.split(";")[0].trim() || "audio/mpeg";
-  if (!bytes.length || !/^(audio\/|application\/octet-stream)/i.test(type) || (one.apiKey && (type.includes(one.apiKey) || bytes.includes(one.apiKey)))) throw new Refused("朗读服务没有返回正常的音频。");
+  const { bytes, type } = await speechAudio(result, one.apiKey);
   return new Response(bytes, { headers: { ...headers, "content-type": type } });
 }
 
 export function openVoice(keys: {
+  checkPublic(body: Record<string, unknown>): void;
   get(kind: Kind): VoiceAccount | undefined;
   keep(kind: Kind, one?: VoiceAccount): void;
 }, timeout = 45_000) {
@@ -105,6 +102,7 @@ export function openVoice(keys: {
       if (saving) throw new Refused("正在试语音，等一下再改。");
       if (act === "remove") return keys.keep(kind);
       if (act !== "save") throw new Refused("请选择要做的操作。");
+      keys.checkPublic(body);
       const one = voiceAccount(kind, body, keys.get(kind));
       const stop = until(signal);
       saving = true;
@@ -116,12 +114,12 @@ export function openVoice(keys: {
       } catch (error) { throw new Refused(problem(error, stop)); }
       finally { saving = false; }
     },
-    status() {
+    status(autoSpeak = true) {
       const asr = keys.get("asr"), tts = keys.get("tts");
       // 现有 App 只在 404 时收起入口，两个开关都是 false 也会显示按钮。
       if (!asr && !tts) return bad(404, "还没设置手机语音");
       return Response.json({ asr_enabled: !!asr, tts_enabled: !!tts, asr_model: asr?.model ?? "",
-        tts_model: tts?.model ?? "", tts_voice: tts?.voice ?? "", auto_speak: true }, { headers });
+        tts_model: tts?.model ?? "", tts_voice: tts?.voice ?? "", auto_speak: autoSpeak }, { headers });
     },
     async transcribe(request: Request, paired: () => boolean) {
       const one = keys.get("asr");

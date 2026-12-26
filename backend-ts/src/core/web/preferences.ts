@@ -11,6 +11,7 @@ import type { SearchChoice } from "./search.ts";
 /** 目录下的 settings.json，随时改随时生效。 */
 export interface Settings {
   dailyUsdAlert?: number;
+  autoSpeak?: boolean;
   models?: Partial<ModelSettings>;
   search?: SearchChoice;
   files?: FileRules;
@@ -82,7 +83,11 @@ export function preferences(dir: string, configurable: boolean) {
       step = next;
     },
   };
-  return { keep, guide };
+  const autoSpeak = {
+    read: () => settingsOf(dir).autoSpeak !== false,
+    save: (value: boolean) => keep({ autoSpeak: value }),
+  };
+  return { keep, guide, autoSpeak };
 }
 
 const steps = ["models", "devices", "projects", "plugins"] as const;
