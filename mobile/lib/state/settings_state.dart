@@ -60,7 +60,14 @@ class AppSettingsController extends AsyncNotifier<SettingsView?> {
   @override
   Future<SettingsView?> build() async {
     final api = ref.watch(appSettingsApiProvider);
-    final settings = await api?.load();
+    final AppSettings? settings;
+    try {
+      settings = await api?.load();
+    } on HubRequestFailed catch (error) {
+      // 这台玄武没有这些设置：整块收起，不当成出错。
+      if (error.status == 404) return null;
+      rethrow;
+    }
     if (settings != null && ref.mounted) ref.read(assistantNameProvider.notifier).set(settings.assistantName);
     return settings == null ? null : SettingsView(settings);
   }

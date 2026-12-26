@@ -404,6 +404,12 @@ class _ThreadDockState extends State<ThreadDock> {
                               () => context.push('/session/${Uri.encodeComponent(card.subject.id)}?reply=1'),
                               color: p.run,
                             ),
+                          if (card.isSessionApproval)
+                            link(
+                              tr('m.features.thread.thread_flow.15'),
+                              () => context.push('/session/${Uri.encodeComponent(card.subject.id)}'),
+                              color: p.run,
+                            ),
                           if (card.followupAvailable == true)
                             link(tr('m.features.thread.thread_dock.34'), canAct ? () => model.followup(card) : null),
                         ],

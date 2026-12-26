@@ -370,7 +370,10 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             child: InkWell(
               key: const ValueKey('header-pending-pill'),
               borderRadius: BorderRadius.circular(XwRadius.pill),
-              onTap: model.locked ? null : () => _openMatterDrawer(model, MatterDrawerTab.waiting),
+              onTap: model.locked
+                  ? null
+                  // 等着的全是会话在问你：它们不在抽屉里，直接去会话页。
+                  : () => model.decisions.isEmpty ? context.push('/sessions') : _openMatterDrawer(model, MatterDrawerTab.waiting),
               child: Container(
                 height: 34,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -432,6 +435,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   }
 
   Widget _composer(ThreadController model, AppCard? card) {
+    final voiceThere = ref.watch(voiceControllerProvider.select((voice) => voice.supported));
     final p = context.xw;
     final aboutCard = card != null && model.referenced;
     return Column(
@@ -505,7 +509,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 : tr('m.features.thread.thread_screen.29', {'v': ref.watch(assistantNameProvider)}),
             focusNode: _focus,
             enabled: !model.locked,
-            leading: model.editing
+            leading: model.editing || !voiceThere
                 ? null
                 : VoiceModeToggleButton(
                     voiceMode: _voiceMode && model.attachments.isEmpty,
@@ -523,7 +527,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                     },
                   ),
             top: model.editing || model.attachments.isEmpty ? null : DraftAttachmentStrip(attachments: model.attachments),
-            centerOverride: !model.editing && _voiceMode && model.attachments.isEmpty
+            centerOverride: !model.editing && voiceThere && _voiceMode && model.attachments.isEmpty
                 ? VoiceHoldBar(
                     enabled: !model.locked && model.online,
                     onTranscribed: (text) async {
@@ -617,7 +621,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                             model.select(c.id);
                             model.refer(true);
                           }),
-                          onSpeak: (msgId, text) => ref.read(voiceControllerProvider.notifier).toggleSpeak(msgId, text),
+                          onSpeak: voice.supported ? (msgId, text) => ref.read(voiceControllerProvider.notifier).toggleSpeak(msgId, text) : null,
                           speakingMessageId: voice.playingMessageId,
                           onJumpToCard: (id) => _focusFlowCard(id),
                           onCorrectFactNotice: _correctFactNotice,

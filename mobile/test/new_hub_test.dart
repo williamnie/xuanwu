@@ -170,7 +170,7 @@ void main() {
 
   testWidgets('自己会话里的批准在主页是一张能点的卡，算进「待定」抽屉', (tester) async {
     final card = AppCard.fromJson({
-      ..._card('approval_card').toJson()..remove('run'),
+      ..._card('approval_card').toJson()..remove('run_ref'),
       'id': 'approval:session:m1:a1',
       'intent': 'session_approval',
       'subject_ref': {'type': 'agent_session', 'id': 'codex:s1'},
@@ -186,6 +186,8 @@ void main() {
     expect(find.byKey(ValueKey('stream-decide-${card.id}')), findsOneWidget);
     expect(find.text('以后都行'), findsOneWidget);
     expect(find.text('不同意'), findsOneWidget);
+    expect(find.text('同意'), findsOneWidget);
+    expect(find.textContaining('仅本次'), findsNothing, reason: '也能选「以后都行」');
     await tester.tap(find.byKey(const ValueKey('header-pending-pill')));
     await tester.pumpAndSettle();
     expect(opened, isEmpty);

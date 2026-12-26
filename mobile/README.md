@@ -496,3 +496,7 @@ SSE `run.state.entry_ids` 是可选的当前条目清单，用于移除已被摘
   包名加 `.next`，名字是「玄武（新）」。Firebase 配置读 `~/.xuanwu/android/google-services-next.json`，没有这份也能编，只是收不到提醒。
 - 锁屏提醒只有「有 N 件等你」或「玄武有话跟你说」，不带正文。后者的 `card_id` 是 `chat`，点开落到对话。
 - 设计稿里没有倒计时这一条，样式沿用等待卡的令牌。截图基线是 `40-countdown-{day,night}.png`。
+- 新玄武没有的功能回 404，入口就收起来，不报错：语音（`VoiceState.supported`）、事项和待办（`MatterListState.supported`）、「我」里的旧设置。
+  代码都留着，hub 哪天有了这个接口，重开 App 入口就回来。考题在 `test/new_hub_test.dart`。
+- 自己电脑上的会话跑完了，在主信息流占一行，App 开着时弹一次横幅（中心只给停下两分钟还没人接着说的）。
+  会话里弹的批准（`intent: session_approval`）是要点同意的卡，不算会话提醒（`AppCard.isAgentSession` 为假）。

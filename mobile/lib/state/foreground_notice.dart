@@ -50,8 +50,6 @@ class ForegroundNotices extends Notifier<ForegroundNotice?> {
         return;
       case CardItem(:final card):
         if (card.kind == CardKind.running || card.isCountdown) return;
-        // 普通已完成的 code agent 会话不再弹前台横幅和提示音；只提醒「在问你」。
-        if (card.isAgentSession && card.kind != CardKind.decide) return;
         if (previous is CardItem &&
             previous.card.kind == card.kind &&
             (!card.isAgentSession || !card.updatedAtTime.isAfter(previous.card.updatedAtTime))) {

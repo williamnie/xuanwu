@@ -143,7 +143,7 @@ class _ApprovalSheetState extends ConsumerState<ApprovalSheet> {
             absorbing: _busy,
             child: CardView(
               card: current,
-              onDecision: (card, action, {choiceId}) => _decide(card, action),
+              onDecision: (card, action, {choiceId}) => _decide(card, action, choiceId),
               onOpenRun: current.runRef == null
                   ? null
                   : () {
@@ -166,11 +166,11 @@ class _ApprovalSheetState extends ConsumerState<ApprovalSheet> {
     );
   }
 
-  Future<void> _decide(AppCard card, CardAction action) async {
+  Future<void> _decide(AppCard card, CardAction action, String? choiceId) async {
     if (_busy) return;
     setState(() { _busy = true; _error = null; });
     try {
-      await ref.read(feedControllerProvider.notifier).decide(card, action.decision);
+      await ref.read(feedControllerProvider.notifier).decide(card, action.decision, choiceId: choiceId);
       _close();
     } on Object catch (error) {
       if (mounted) setState(() => _error = userFacingError(error));

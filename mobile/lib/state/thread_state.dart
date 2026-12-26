@@ -76,7 +76,8 @@ extension ThreadCard on AppCard {
   }
 
   String get primaryLabel {
-    if (isAgentPermission) return tr('m.state.thread_state.6');
+    // 会话里的批准有几种同意法，不能都写成「仅本次」。
+    if (isAgentPermission && !isSessionApproval) return tr('m.state.thread_state.6');
     final label = primary?.label ?? tr('m.state.thread_state.7');
     if (isAgentSession) return primaryNavigation?.label ?? tr('m.state.thread_state.8');
     if (sendsMessage || (destination != null && label.startsWith('发到'))) {
@@ -504,7 +505,7 @@ class ThreadController extends ChangeNotifier {
           card.fact('回执', key: 'receipt') ??
               (card.isAgentSession ? tr('m.state.thread_state.20', {'shortTitle': card.shortTitle}) : card.sendsMessage
                   ? tr('m.state.thread_state.21', {'destination': card.destination})
-                  : card.isAgentPermission
+                  : card.isAgentPermission && !card.isSessionApproval
                   ? tr('m.state.thread_state.22', {'shortTitle': card.shortTitle})
                   : tr('m.state.thread_state.23', {'v': card.primary?.label ?? tr('m.state.thread_state.53'), 'shortTitle': card.shortTitle})),
         Decision.requestChanges =>

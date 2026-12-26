@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -397,22 +398,43 @@ func (h *Hub) setPresence(ctx context.Context, online bool) {
 	_, _ = h.call(ctx, http.MethodPost, "/api/app/presence", map[string]bool{"online": online})
 }
 
-// webURL 网页端地址，用于「在网页里看」。
-// fragment 由调用方按需编码，直接拼接避免 url.URL.Fragment 对 %3A 二次编码导致 session not found。
-func (h *Hub) webURL(fragment string) string {
+// coreWeb 新玄武的网页，只在它自己那台电脑上开得了。
+const coreWeb = "http://127.0.0.1:3570/"
+
+// webURL 玄武网页的地址；这台电脑上开不了就是空的。
+// 新玄武的网页只听本机，跟桌宠进的门不是一个口，所以要看配对的那台是不是就是这台。
+func (h *Hub) webURL() string {
 	hub, _ := h.base()
 	if hub == "" {
 		hub = defaultHub
 	}
+	if !h.paired() {
+		return strings.TrimRight(hub, "/") + "/"
+	}
 	u, err := url.Parse(hub)
-	if err != nil {
-		return hub
+	if err != nil || !thisMachine(u.Hostname()) {
+		return ""
 	}
-	u.Path = "/"
-	u.Fragment = ""
-	frag := strings.TrimPrefix(fragment, "#")
-	if frag == "" {
-		return u.String()
+	return coreWeb
+}
+
+// thisMachine 这个地址是不是这台电脑自己的。
+func thisMachine(host string) bool {
+	if host == "localhost" {
+		return true
 	}
-	return u.String() + "#" + frag
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	mine, _ := net.InterfaceAddrs()
+	for _, one := range mine {
+		if n, ok := one.(*net.IPNet); ok && n.IP.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }

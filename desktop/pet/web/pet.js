@@ -855,7 +855,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
 
   const session = sessionIdOf(pending) ? sessionInfo(pending) : null;
   if (session) {
-    const raw = lastAgentText(session);
+    const raw = sessionTalk(session);
     if (raw && state.rawOpenFor === pending.id) {
       const box = document.createElement("div");
       box.className = "b-body b-raw";
@@ -1028,21 +1028,20 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     if (localCodexId) {
       const btn = makeChip("在 Codex 中打开", { primary: true });
       btn.onclick = () => panelAction("open", "打开会话失败", () =>
-        go.call("OpenCodexSession", localCodexId).catch(() => go.call("OpenWeb", webFragment(pending))));
+        go.call("OpenCodexSession", localCodexId));
       chips.append(btn);
-      if (pending.primary_navigation) {
-        const webBtn = makeChip("网页看");
-        webBtn.onclick = () => openWeb(pending);
-        chips.append(webBtn);
-      }
-    } else if (pending.primary_navigation) {
-      const btn = makeChip(pending.primary_navigation.label || "进去看看", { primary: true });
-      btn.onclick = () => openWeb(pending);
+    }
+    // 会话就在这里看，不跳网页：桌宠不一定在玄武那台电脑上，新玄武的网页里也没有这一页。
+    const talk = session ? sessionTalk(session) : "";
+    if (talk) {
+      const open = state.rawOpenFor === pending.id;
+      const btn = makeChip(open ? "收起会话" : "看会话", { primary: !localCodexId });
+      btn.onclick = () => { state.rawOpenFor = open ? null : pending.id; render(); };
       chips.append(btn);
     }
     if (pending.primary) {
       const label = replied ? "还要办" : pending.primary.label;
-      const btn = makeChip(label, { primary: !replied && !pending.primary_navigation && !localCodexId });
+      const btn = makeChip(label, { primary: !replied && !talk && !localCodexId });
       btn.onclick = () => decideCard(pending, pending.primary.decision, { okTitle: label });
       chips.append(btn);
     }
@@ -1064,12 +1063,6 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     }
     const extras = [];
     if (session) {
-      if (lastAgentText(session)) {
-        const open = state.rawOpenFor === pending.id;
-        const btn = makeChip(open ? "收起原文" : "看原文");
-        btn.onclick = () => { state.rawOpenFor = open ? null : pending.id; render(); };
-        extras.push(btn);
-      }
       if (session.data?.continuation?.can_reply !== false) {
         const asking = state.askXuanwuFor === pending.id;
         const btn = makeChip(asking ? `改回直接回 ${agentOf(pending)}` : `改问${state.name}`);
@@ -1077,7 +1070,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
         extras.push(btn);
       }
     }
-    // 一行放得下（≤3 个）就平铺；多了把看原文 / 改问玄武收进「更多」。
+    // 一行放得下（≤3 个）就平铺；多了把改问玄武收进「更多」。
     const folded = chips.childElementCount + extras.length > 3 && state.rawOpenFor !== pending.id && state.askXuanwuFor !== pending.id;
     if (!folded) chips.append(...extras);
     else {
@@ -1517,8 +1510,8 @@ async function panelAction(key, label, act) {
   render();
 }
 
-function openWeb(card) {
-  return panelAction("open", "打开网页失败", () => go.call("OpenWeb", webFragment(card)));
+function openWeb() {
+  return panelAction("open", "打开网页失败", () => go.call("OpenWeb"));
 }
 
 function updateConnection(c) {
@@ -1614,13 +1607,13 @@ function directReplyTarget(card) {
   return id;
 }
 
-function lastAgentText(info) {
+// 会话最近三轮，你说的和它答的。
+function sessionTalk(info) {
   const turns = Array.isArray(info?.data?.turns) ? info.data.turns : [];
-  for (let i = turns.length - 1; i >= 0; i--) {
-    const text = String(turns[i]?.assistant || "").trim();
-    if (text) return text;
-  }
-  return "";
+  const name = { claude: "Claude", codex: "Codex" }[info?.data?.agent] || "它";
+  return turns.slice(-3).flatMap((turn) => [["你", turn?.user], [name, turn?.assistant]])
+    .map(([who, text]) => [who, String(text || "").trim()]).filter(([, text]) => text)
+    .map(([who, text]) => `**${who}**\n\n${text}`).join("\n\n");
 }
 
 const newMessageId = () => "pet-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -1660,11 +1653,6 @@ function step(delta) {
   state.cursor = next.id;
   state.switchOpenFor = null;
   render();
-}
-
-function webFragment(card) {
-  if (card?.subject_ref?.type === "agent_session") return "#/runs?externalSessionId=" + encodeURIComponent(card.subject_ref.id);
-  return "#/inbox";
 }
 
 function collapseAll() {
@@ -2002,7 +1990,7 @@ function renderQuietPop() {
 $("t-web").onclick = () => {
   state.toolsOpen = false;
   render();
-  openWeb(visiblePendingCard());
+  openWeb();
 };
 
 document.addEventListener("keydown", (e) => {
@@ -2153,6 +2141,8 @@ go.on("focusInput", () => {
 
 (async () => {
   try { state.host = await go.call("HostName"); } catch {}
+  // 网页只在玄武那台电脑上开得了，别的电脑上不摆这个按钮。
+  try { $("t-web").classList.toggle("hidden", !(await go.call("WebHere"))); } catch {}
   try { applySkin(await go.call("Skin")); } catch { applySkin(state.skin); }
   try { state.roaming = !!(await go.call("IsRoaming")); } catch {}
   try { updateConnection(await go.call("Connection")); } catch (err) { reportError("connection", "读取连接状态失败", err); }

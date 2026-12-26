@@ -139,7 +139,7 @@ export function remotePackage(o: Options): Package {
     for (const note of book.notes) if (!live.has(note.key) && now - note.changed < DAY) live.set(note.key, { ...note.heard, ended: true });
     return [...live].flatMap(([key, heard]): AppCard[] => {
       const note = latest(key), name = NAMES[heard.agent] ?? heard.agent;
-      const base = { schema: "app.card.v1" as const, id: `agent_session:${key}`, subject_ref: { type: "agent_session" as const, id: key }, headline: heard.title, source: [heard.project, heard.branch, heard.host].filter(Boolean).join(" · "), risk: "low" as const,
+      const base = { schema: "app.card.v1" as const, id: `agent_session:${key}`, subject_ref: { type: "agent_session" as const, id: key }, headline: heard.title, source: [heard.project, heard.branch, heard.host].filter(Boolean).join(" · "), facts: [{ key: "project", label: "项目", value: heard.project }], risk: "low" as const,
         primary_navigation: { label: "看会话", action: "open_session" as const }, resume_command: resume(heard) };
       if (note && !over(note)) {
         if (note.status !== "waiting_approval") return [];
@@ -183,7 +183,7 @@ export function remotePackage(o: Options): Package {
     const { heard } = hit, pending = latest(key), waiting = pending && !over(pending);
     const [turns, can] = await Promise.all([
       there.ask({ do: "read", agent: heard.agent, id: heard.id }, 20_000) as Promise<Exchange[] | null>,
-      waiting ? { can_reply: false, reason: pending.reason ?? "上一句它还在办，等它停下再说" } : (there.ask({ do: "inspect", target: { agent: heard.agent as "claude", session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<AppAgentSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
+      waiting ? { can_reply: false, reason: pending.reason ?? "上一句它还在办，请等它停下再说" } : (there.ask({ do: "inspect", target: { agent: heard.agent as "claude", session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<AppAgentSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
     ]);
     if (!turns) return undefined;
     const notes = book.notes.filter(note => note.key === key).slice(-20), taken = new Map<number, string>();

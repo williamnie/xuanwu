@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contract/app_contract.dart';
@@ -135,7 +136,7 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
             ];
 
             final counts = {
-              MatterDrawerTab.waiting: waitingCards.length,
+              MatterDrawerTab.waiting: waitingCards.length + widget.model.questions.length,
               MatterDrawerTab.running: runningCards.length + openMatters.length,
               MatterDrawerTab.waitingOthers: waitingOthersMatters.length,
               MatterDrawerTab.done: closedMatters.length + deliveredCards.length,
@@ -193,7 +194,7 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
                                 pill: true,
                                 color: _swipeMode ? p.accentInk : p.tx2,
                               ),
-                            if (ref.watch(todoApiProvider) != null)
+                            if (matterState.supported && ref.watch(todoApiProvider) != null)
                               IconButton(
                                 tooltip: tr('m.features.thread.thread_screen.18'),
                                 onPressed: () async {
@@ -223,8 +224,10 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
                       const SizedBox(width: 8),
                       _segPill(p, MatterDrawerTab.running, tr('m.v04.drawer.seg_running'), counts[MatterDrawerTab.running]!),
                       const SizedBox(width: 8),
-                      _segPill(p, MatterDrawerTab.waitingOthers, tr('m.v04.drawer.seg_others'), counts[MatterDrawerTab.waitingOthers]!),
-                      const SizedBox(width: 8),
+                      if (matterState.supported) ...[
+                        _segPill(p, MatterDrawerTab.waitingOthers, tr('m.v04.drawer.seg_others'), counts[MatterDrawerTab.waitingOthers]!),
+                        const SizedBox(width: 8),
+                      ],
                       _segPill(p, MatterDrawerTab.done, tr('m.v04.drawer.seg_done'), counts[MatterDrawerTab.done]!),
                     ],
                   ),
@@ -301,6 +304,16 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
         );
 
     if (_tab == MatterDrawerTab.waiting) {
+      // 电脑上的会话在问你的，不在这里答，点过去。
+      final asking = widget.model.questions.length;
+      final sessions = XwLink(
+        run: true,
+        label: '${tr('m.features.me.me_settings.6')} · $asking',
+        onTap: () => context.push('/sessions'),
+      );
+      if (waitingCards.isEmpty && asking > 0) {
+        return ListView(controller: scrollController, padding: const EdgeInsets.all(XwSpace.cardPad), children: [sessions]);
+      }
       if (waitingCards.isEmpty) {
         return empty(tr('m.v04.drawer.empty_waiting'));
       }
@@ -352,9 +365,10 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
       return ListView.separated(
         controller: scrollController,
         padding: const EdgeInsets.all(XwSpace.cardPad),
-        itemCount: waitingCards.length,
+        itemCount: waitingCards.length + (asking > 0 ? 1 : 0),
         separatorBuilder: (_, _) => const SizedBox(height: XwSpace.gap),
         itemBuilder: (_, i) {
+          if (i == waitingCards.length) return sessions;
           final card = waitingCards[i];
           final isStale = ref.watch(matterListControllerProvider).isCardStale(card);
           return ThreadDock(

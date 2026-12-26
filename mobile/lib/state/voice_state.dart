@@ -154,8 +154,12 @@ class VoiceState {
     this.phase = VoiceRecordPhase.idle,
     this.playingMessageId,
     this.autoSpeakOnVoice = true,
+    this.supported = true,
     this.error,
   });
+
+  /// 这台玄武有没有语音；没有就收起入口，以后有了会自己出来。
+  final bool supported;
 
   final VoiceStatus status;
   final VoiceRecordPhase phase;
@@ -168,6 +172,7 @@ class VoiceState {
     VoiceRecordPhase? phase,
     Object? playingMessageId = _sentinel,
     bool? autoSpeakOnVoice,
+    bool? supported,
     Object? error = _sentinel,
   }) =>
       VoiceState(
@@ -175,6 +180,7 @@ class VoiceState {
         phase: phase ?? this.phase,
         playingMessageId: identical(playingMessageId, _sentinel) ? this.playingMessageId : playingMessageId as String?,
         autoSpeakOnVoice: autoSpeakOnVoice ?? this.autoSpeakOnVoice,
+        supported: supported ?? this.supported,
         error: identical(error, _sentinel) ? this.error : error as String?,
       );
 }
@@ -207,9 +213,9 @@ class VoiceController extends Notifier<VoiceState> {
     if (api == null) return;
     try {
       final status = await api.status();
-      state = state.copyWith(status: status, autoSpeakOnVoice: status.autoSpeak, error: null);
-    } catch (_) {
-      // 旧 hub 无 /api/app/voice/status 时静默保持关闭状态。
+      state = state.copyWith(status: status, autoSpeakOnVoice: status.autoSpeak, supported: true, error: null);
+    } catch (error) {
+      if (error is HubRequestFailed && error.status == 404) state = state.copyWith(supported: false);
     }
   }
 

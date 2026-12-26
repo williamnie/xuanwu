@@ -344,7 +344,7 @@ class AppCard {
   /// coding agent 卡在权限请求上（ADR 2.10）：`subject_ref.type = run` 只用于这种卡，App 主动弹出授权面板。
   /// code agent 的权限请求：玄武任务里的（subject=run），或续聊进你自己会话后 agent 弹的原生授权（intent=session_approval）。
   /// 两种都到点自动拒绝，都要主动弹出授权面板。
-  bool get isAgentPermission => kind == CardKind.decide && (subject.type == SubjectType.run || intent == 'session_approval');
+  bool get isAgentPermission => kind == CardKind.decide && (subject.type == SubjectType.run || isSessionApproval);
 
   /// 放权建议卡：「不用了」就是不采纳，不问 Inbox 分拣原因。
   bool get isSuggestion => subject.type == SubjectType.autonomySuggestion || subject.type == SubjectType.ruleSuggestion;
@@ -361,8 +361,9 @@ class AppCard {
   /// 拒绝时不收集分拣原因：agent 权限请求、建议卡、待办提议与候选技能（「删除」就是不要）；新玄武的卡（intent=confirm）点不做就是不做。
   bool get rejectsWithoutReason => isAgentPermission || isSuggestion || isTodoOffer || isSkillCandidate || isCountdown || intent == 'confirm';
 
-  /// 桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）；点开是只读会话页。
-  bool get isAgentSession => subject.type == SubjectType.agentSession;
+  /// 桌面上直接开的 claude / codex 会话停下来了（ADR 2.11）：跑完了，或在问你。会话里弹的批准不算，那张要点同意。
+  bool get isAgentSession => subject.type == SubjectType.agentSession && !isSessionApproval;
+  bool get isSessionApproval => intent == 'session_approval';
   CardAction? get sessionSeenAction {
     if (!isAgentSession) return null;
     final seen = secondary.where((action) => action.decision == Decision.approve).firstOrNull;

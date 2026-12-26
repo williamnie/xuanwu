@@ -161,15 +161,8 @@ List<_FlowRow> _streamRows(
     return 0;
   });
 
-  // 已完成的 code agent 会话不再进入主信息流，收口到顶栏独立会话页。
-  final entries = <(Object, DateTime)>[];
-  for (final entry in rawEntries) {
-    final item = entry.$1;
-    if (item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.delivered) {
-      continue;
-    }
-    entries.add(entry);
-  }
+  // 自己电脑上的会话跑完了也在这里占一行：中心只给停下两分钟、还没人接着说的。
+  final entries = [...rawEntries];
   for (final q in model.queued) {
     entries.add((q, model.now()));
   }

@@ -64,7 +64,7 @@ Future<(GoRouter, _Repo)> _pump(WidgetTester tester, {String initial = '/'}) asy
 
 /// 你自己开的 codex 会话里弹的批准：subject 是会话，但它是要点的批准，不是「会话在问你」的提醒。
 Json _sessionApproval() => {
-  ..._approvalJson()..remove('run'),
+  ..._approvalJson()..remove('run_ref'),
   'id': 'approval:session:m1:a1',
   'intent': 'session_approval',
   'subject_ref': {'type': 'agent_session', 'id': 'codex:s1'},

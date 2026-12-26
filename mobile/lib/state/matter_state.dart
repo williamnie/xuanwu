@@ -278,9 +278,12 @@ class MatterListState {
     this.matters = const [],
     this.factNotices = const [],
     this.loading = false,
+    this.supported = true,
     this.error,
   });
 
+  /// 这台玄武有没有事项和待办；没有就收起入口。
+  final bool supported;
   final List<AppMatterSummary> matters;
   final List<FactNoticeEntry> factNotices;
   final bool loading;
@@ -324,9 +327,9 @@ class MatterListController extends Notifier<MatterListState> {
       final notices = await _collectRecentFactNotices(api, list);
       state = MatterListState(matters: list, factNotices: notices, loading: false);
     } catch (error) {
-      // 旧版 hub 无 /api/app/matters 时优雅降级为空列表，不阻塞主信息流。
+      // hub 没有 /api/app/matters 时优雅降级为空列表，不阻塞主信息流。
       if (error is HubRequestFailed && error.status == 404) {
-        state = const MatterListState(matters: [], factNotices: [], loading: false);
+        state = const MatterListState(supported: false);
         return;
       }
       state = MatterListState(

@@ -87,8 +87,10 @@ class MePage extends ConsumerWidget {
               },
             ),
             const SizedBox(height: XwSpace.gutter),
-            _VoiceSettingsCard(),
-            const SizedBox(height: XwSpace.gutter),
+            if (ref.watch(voiceControllerProvider.select((voice) => voice.supported))) ...[
+              _VoiceSettingsCard(),
+              const SizedBox(height: XwSpace.gutter),
+            ],
             XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(tr('m.features.me.me_page.12'), style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
               Text(ref.watch(pushControllerProvider), style: xwText(XwText.sub, color: p.tx2)),

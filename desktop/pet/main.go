@@ -157,13 +157,17 @@ func (Pet) IsQuiet() bool {
 // SetRegions 只有宠物、气泡、面板这几块接鼠标，其余地方点击穿透到后面的窗口。
 func (Pet) SetRegions(rects []mygo.Rectangle) { app.win.SetInputRegion(rects) }
 
-// OpenWeb 在浏览器里打开网页端（例如看卡片详情）。
-func (Pet) OpenWeb(fragment string) error {
-	if app.hub.paired() {
+// OpenWeb 在浏览器里打开玄武的网页。
+func (Pet) OpenWeb() error {
+	page := app.hub.webURL()
+	if page == "" {
 		return errors.New("网页只能在玄武那台电脑上打开")
 	}
-	return mygo.Shell.OpenExternal(app.hub.webURL(fragment))
+	return mygo.Shell.OpenExternal(page)
 }
+
+// WebHere 这台电脑上开不开得了玄武的网页。
+func (Pet) WebHere() bool { return app.hub.webURL() != "" }
 
 // HostName 返回本机主机名，用于判断外部 Codex 会话是否就在本机上。
 func (Pet) HostName() string {
@@ -412,7 +416,7 @@ func setupTray() {
 			Pet{}.SavePosition()
 		}},
 		{Label: "在网页里打开", Click: func(*mygo.MenuItem, *mygo.Window) {
-			if err := (Pet{}).OpenWeb(""); err != nil {
+			if err := (Pet{}).OpenWeb(); err != nil {
 				_ = Pet{}.Alert("玄武", err.Error())
 			}
 		}},
