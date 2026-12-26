@@ -1,181 +1,107 @@
-# Install Xuanwu — instructions for the coding agent
+# 代装新玄武 / Install Xuanwu for someone
 
-You are a coding agent (Codex, Claude Code, or similar) and a person asked you to install Xuanwu
-on this machine. Follow these steps in order. Talk to the person in the language they used with
-you. Keep your messages short and free of jargon: they may not be a developer.
+[中文说明和试用截图](../README.zh-CN.md) · [English guide and trial screenshots](../README.md)
 
-What gets installed: one `xuanwu` binary plus three user-level background services (Web, Core,
-Agentic Worker) registered with `launchd` (macOS) or `systemd --user` (Linux). Data lives in
-`~/.local/state/xuanwu`. Nothing is installed system-wide and no `sudo` is needed.
+## 中文
 
-Xuanwu also relies on a few third-party tools for DingTalk, Feishu, and the Claude terminal. Tell
-the person about them **before** you install anything, and install the ones they pick in the same
-step ([step 2](#2-tell-the-person-what-will-be-installed)).
+玄武的中枢在用户自己的电脑上记事、提醒、派代码活和检查结果。网页、手机和桌宠共用一段对话。
+可以用虚构例子介绍它。「阿岚说星桥导出的订单有重复，先查原因，不改代码。」不要为验收安装去操作用户的项目。
 
-## Rules
+### 先核对环境
 
-- **Never read, print, or copy the access token.** Do not `cat` the token file, and do not
-  print the sign-in link from `xuanwu open`: that link contains the token. The installer and
-  these steps never need you to see it.
-- Do not use `sudo`, edit shell startup files (`~/.zshrc`, `~/.bashrc`, …), or install other
-  software without asking the person first.
-- Do not set `XUANWU_VERIFY_ATTESTATION=skip` or work around a checksum failure.
-- Do not change configuration that has nothing to do with Xuanwu.
-- If a step fails and the table below does not cover it, stop and report the exact error line.
-  Do not guess at fixes.
+- 从仓库根目录开始。用普通用户账号，确认是 macOS 或 Linux。先看有没有已装的中枢，确认 3570 没被占用。若已有服务，先说明现状，不要擅自停掉、覆盖或切换。
+- 下面两种方式选一种。源码方式需要 Bun，退出进程就停。发布包方式会注册用户级自启服务，先征得用户同意。不要跳过校验、修改终端启动文件或顺带装其他工具。
+- 让用户本人取码、登录、扫码或运行配对命令，不要把这些内容放进聊天、日志或截图。
 
-## 1. Check first (read only)
+### 方式一 · 当前源码
 
-```bash
-uname -s; uname -m
-command -v curl tar
-~/.local/bin/xuanwu --version 2>/dev/null || echo "not installed"
-curl -fsS http://127.0.0.1:3008/health 2>/dev/null || echo "port 3008 free"
-command -v codex node claude 2>/dev/null || true
-for tool in dws lark-cli herdr; do PATH="$PATH:$HOME/.local/bin" command -v "$tool" || echo "$tool missing"; done
-curl -fsS https://api.github.com/repos/williamnie/xuanwu/releases/latest 2>/dev/null | grep '"tag_name"'
-curl -fsSI https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh >/dev/null && echo "installer reachable"
+确认有[中枢入口](../backend-ts/src/core/web/main.ts)。Linux 上检查是否装有 Bubblewrap（`bwrap`），缺少命令隔离会影响登录和密钥设置。在仓库根目录启动，保持终端打开。
+
+```sh
+cd backend-ts
+bun install --frozen-lockfile --production
+bun run src/core/web/main.ts --real
 ```
 
-- Supported: macOS or Linux, on arm64/aarch64 or x86_64. Anything else: stop and tell the person.
-- `xuanwu --version` prints a version: Xuanwu is **already installed**. Do not reinstall. Run
-  `~/.local/bin/xuanwu-update check`, tell the person the current and latest versions, and ask
-  whether they want to upgrade.
-- Port 3008 answers but Xuanwu is not installed: another program uses it. Use
-  `XUANWU_ADDR=127.0.0.1:3018` (or another free port) in step 3 and mention it in your report.
-- The installer URL is not reachable: stop. The repository may not be public yet, or the network
-  blocks GitHub. Tell the person.
-- `codex`, `node`, and `claude` are optional. Without Codex, the person signs in with a ChatGPT or
-  Claude subscription or an API key in the browser later. `node` is needed for `lark-cli` and the
-  Qoder agent.
+让用户另开终端，在仓库根目录运行 `bun run backend-ts/src/core/web/code.ts`。
+只想试用时，在 `backend-ts` 改用 `bun run src/core/web/main.ts`。试用数据放在 `~/.xuanwu/core-lab/`，不用登录码，对外动作是模拟的，模型调用仍可能收费。
 
-## 2. Tell the person what will be installed
+### 方式二 · 新版发布包
 
-Before running the installer, send one short message that covers both points, then wait for the
-answer:
+只支持 ARM64 和 x86_64，需 Bash、curl、tar、awk、sha256sum 或 shasum，以及 launchd 或 systemd 用户服务。
+查看[最新发布清单](https://github.com/williamnie/xuanwu/releases/latest/download/release.json)。仅当 `storage_compatibility` 为 `core-home` 时，从这份源码的根目录运行下列命令。否则选方式一。
 
-1. Xuanwu itself: about 170 MB, in their user folder, three background services, no `sudo`.
-2. These optional tools. Say which are already installed, and ask which of the others they want:
-
-| Tool | Offer it if they | Good to know |
-| --- | --- | --- |
-| `dws` | use DingTalk and want Xuanwu to receive their messages and reply as them | Their company admin has to allow access. |
-| `lark-cli` | use Feishu and want the same | Needs Node.js. If `node` is missing, say so and ask whether to install Node.js first. |
-| `herdr` | use Claude Code and want to take over its terminal at any time | Needs Claude Code, installed and signed in. Without herdr, Claude still works through the built-in SDK mode. |
-
-- Offer only what is missing. If they already told you what they use, suggest the matching tools
-  instead of asking from scratch. "None for now" is fine: the setup page in the browser offers the
-  same tools again.
-- Codex CLI and Claude Code are the agents that do the coding work. If neither is installed, mention
-  it, and install one only if they ask.
-- These tools need a Xuanwu release **newer than v0.2.15**. If the latest release from step 1 is
-  v0.2.15 or older, do not offer them. Tell the person that DingTalk, Feishu, and herdr support
-  arrives with the next release.
-
-## 3. Install
-
-This step downloads from GitHub, writes under `~/.local` and `~/Library/LaunchAgents` or
-`~/.config/systemd/user`, and registers user services. A sandboxed agent usually cannot do that
-inside its sandbox. Request permission to run this one command outside the sandbox, with network
-access (for example Codex's escalated permissions, or Claude Code's normal permission prompt).
-Allow up to 10 minutes. The download is about 170 MB.
-
-Set `XUANWU_AGENT_SKILL_TARGET` to the agent you are: `codex` or `claude`.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh \
-  | XUANWU_ADDR=127.0.0.1:3008 XUANWU_AGENT_SKILL_TARGET=codex bash
+```sh
+bash scripts/install-release.sh hub
 ```
 
-If the person picked tools in step 2, add them as a comma-separated list, for example
-`XUANWU_INSTALL_TOOLS=dws,lark-cli,herdr`. They come from each tool's official installer or npm
-package and go into `~/.local`. Do not add tools the person did not pick.
+切换提示意味着要停掉老服务和自启。旧数据保留，不自动导入，设备要重配。让用户决定是否切换。
+成功后让用户运行 `~/.xuanwu/core-release/app/xuanwu code`。
 
-The variables go after the pipe, on `bash`. Placed before `curl`, the installer would not see them.
+### 验收和交接
 
-`127.0.0.1` keeps Xuanwu reachable only from this computer. If the person says they want to use
-it from their phone or another computer, use `XUANWU_ADDR=0.0.0.0:3008` instead. Access still
-requires the token. Running the same command again later changes the address and keeps all data.
+1. 在中枢上运行 `curl -fsS http://127.0.0.1:3570/api/alive`，应返回 `{"ok":true}`。打开[本机网页](http://127.0.0.1:3570/)。独立测试用临时 HOME，源码启动可加 `--port 13570 --door 13572`，检查和网页地址也换成 13570。
+2. 登录码一次有效，十分钟过期。让用户在网页里选 ChatGPT 登录、接口密钥或沿用 Codex，试问成功后再配设备、确认项目和选插件。只打开网页时，汇报「中枢已启动，模型待接入」。
+3. 「设置 → 设备」里点「配手机」或「配桌宠」，起名、出码。首次重新取登录码，之后可用已有设备确认。十分钟内用[手机 App](../mobile/README.md) 扫码或粘贴配对串，或在目标电脑运行网页给出的[桌宠命令](../desktop/pet/README.md)。确认设备在线，丢失时点「撤掉」。
+4. 手机只能在局域网里用，在外面要自备 VPN 连回该局域网。设备走明文 HTTP，默认端口为 3572（试用时为 3573），限可信网络，别开放公网。本文未真机验证手机或桌宠。交接时分开说明哪些设备实际连过。
+5. 「设置 → 插件」里默认接上项目、issue 看板、日报和遥控。钉钉需另行登录 `dws`，按提示填写本人 `openDingTalkId`。派活前确认执行电脑上已有可用的代码工具。
 
-## 4. Read the result
+### 数据、升级和卸载
 
-A successful install ends with one line in this format:
+- 中枢数据在 `~/.xuanwu/core-home/`，干活端在 `~/.xuanwu/core-node/`。日常[备份](../backend-ts/src/core/backup/README.md)在 `~/.xuanwu/backups/core/`，每个中枢数据目录留最近 7 份，不含代码仓库、模型登录和配对。
+- 前台源码用 Ctrl+C 停止。升级先备份，换新版源码重跑方式一。卸载时停止进程即可，保留用户的源码和数据。
+- 发布包升级先核对清单，再重跑方式二。上一版程序、服务配置和完整数据在 `~/.xuanwu/core-release/previous/`，可能含密钥。若启动失败，检查自动回退结果。
+- 卸载发布包用 `bash ~/.xuanwu/core-release/app/install-release.sh uninstall`，数据和备份保留。
+- 若要恢复安装时停掉的老服务，先断开新玄武的钉钉，直接用 `bash ~/.xuanwu/core-release/app/install-release.sh restore-old` 代替卸载。需要有切换记录。
 
-```text
-[install] RESULT status=ok version=v0.x.y url=http://127.0.0.1:3008/ bin=… path_ok=yes|no linger=yes|no skill=<dir>|none tools=dws:ok,lark-cli:missing,herdr:failed token_file=…
+## English
+
+The hub runs on the user's computer. It tracks requests, schedules reminders, delegates coding work and checks results. The web page, phone and desktop pet share one conversation.
+Use a fictional example such as “Lan found duplicate orders in the Starbridge export. Find the cause and leave the code alone.” Keep the user's projects out of the installation test.
+
+### Check first
+
+- Start at the repository root as a regular macOS or Linux user. Check for an existing hub and make sure port 3570 is free. Report any existing service before stopping, replacing or switching it, and get permission first.
+- Pick one method. Source needs Bun and runs in the foreground. A release registers a user service at login, so get consent first. Keep verification enabled, leave shell startup files alone and avoid unrelated installs.
+- Have the user generate codes, sign in, scan the QR code or run the pairing command privately on their own machine. Keep codes, keys and pairing details out of chat, logs and screenshots.
+
+### Option 1 · Current source
+
+Check for the [hub entry point](../backend-ts/src/core/web/main.ts). On Linux, check for Bubblewrap (`bwrap`). Without command isolation, sign-in and key setup can be blocked. Start at the repository root and leave the terminal open.
+
+```sh
+cd backend-ts
+bun install --frozen-lockfile --production
+bun run src/core/web/main.ts --real
 ```
 
-No `RESULT status=ok` line means the install failed: see [When something fails](#when-something-fails).
+Have the user run `bun run backend-ts/src/core/web/code.ts` in a second terminal at the repository root.
+For a trial, run `bun run src/core/web/main.ts` in `backend-ts` instead. Trial data lives in `~/.xuanwu/core-lab/`. There is no browser code. External actions are simulated and model calls may still incur charges.
 
-- `path_ok=no`: `~/.local/bin` is not on PATH, so the short `xuanwu` command will not work in a
-  new terminal. Call the binary as `~/.local/bin/xuanwu` yourself. Offer the person this line for
-  their shell startup file and add it only if they agree:
-  `export PATH="$HOME/.local/bin:$PATH"`.
-- `linger=no` (Linux only): Xuanwu runs while the person is logged in but stops when they log out.
-  To keep it running, they need to run `sudo loginctl enable-linger $USER` once. Ask them, or run
-  it only with their approval.
-- `skill=<dir>`: the Xuanwu Skill is installed there and takes effect in your next session or turn.
-- `tools=…`: `ok` is installed, `missing` was not asked for, `failed` did not install. Xuanwu works
-  either way. For `failed`, find the lines after `[install] installing <tool>`, tell the person why in
-  plain words, and say they can retry from the setup page in the browser.
+### Option 2 · New release package
 
-## 5. Verify
+Supported architectures are ARM64 and x86_64. Check for Bash, curl, tar, awk, either sha256sum or shasum, and launchd or a systemd user service.
+Read the [latest release manifest](https://github.com/williamnie/xuanwu/releases/latest/download/release.json). Run the following from this checkout's root only when `storage_compatibility` is `core-home`. Otherwise use option 1.
 
-```bash
-~/.local/bin/xuanwu-daemon doctor
+```sh
+bash scripts/install-release.sh hub
 ```
 
-It should report the services as running and the server as healthy. If it does not, see the
-table below.
+A switch prompt means the installer will stop the old services and disable their autostart. Old data stays in place without automatic import. Devices need pairing again. Let the user decide whether to switch.
+After success, have them run `~/.xuanwu/core-release/app/xuanwu code`.
 
-## 6. Sign the person in
+### Verify and hand over
 
-The installer prints a `next: sign in by running '<command>'` line. That command opens the
-browser already signed in.
+1. Run `curl -fsS http://127.0.0.1:3570/api/alive` on the hub. Expect `{"ok":true}`. Open the [local page](http://127.0.0.1:3570/). For an isolated test, use a temporary HOME, append `--port 13570 --door 13572` to the source start command and use 13570 for both checks.
+2. The sign-in code works once for ten minutes. Have the user choose ChatGPT, an API key or their Codex login. After the model replies, proceed to devices, projects and plugins. If only the page loads, report “Hub running, model setup pending.”
+3. Under Settings → Devices (设置 → 设备), choose 配手机 or 配桌宠, enter a name and click 出码. Generate a fresh sign-in code for the first device. Later, approve on a paired device. Within ten minutes, scan or paste the pairing string in the [phone app](../mobile/README.md), or run the displayed [pet command](../desktop/pet/README.md) on the target computer. Verify online status. Revoke lost devices with 撤掉.
+4. The phone is LAN-only. Away from home, the user must supply a VPN back to the LAN. Devices use plain HTTP, normally on port 3572 (3573 in trial mode). Stay on trusted networks and keep ports private. We have not tested phone or pet pairing on physical devices for this guide. Report separately which devices you connected.
+5. Under Settings → Plugins (设置 → 插件), Projects, Issue board, Daily report and Remote control are enabled by default. DingTalk needs a separate `dws` login and the user's own `openDingTalkId` when prompted. Check the worker computer for a usable coding tool before delegation.
 
-- **This machine has a desktop** (macOS, or Linux with `$DISPLAY`/`$WAYLAND_DISPLAY` set): run the
-  command yourself, with its output discarded so the link never enters your transcript:
-  `<command> >/dev/null 2>&1`. Then ask the person whether Xuanwu opened in their browser.
-- **No desktop** (a server reached over SSH): tell the person to run, in their own terminal on
-  this machine, `<command> --print`, and open the printed link on their computer. When Xuanwu
-  listens on `127.0.0.1`, they also need an SSH tunnel, e.g.
-  `ssh -L 3008:127.0.0.1:3008 <this-host>`.
-- In Claude Code, the person can run it in this session themselves by typing `! <command>`.
+### Data, upgrades and removal
 
-The browser then walks them through setup: connecting a model, the tools (any you installed already
-show as installed), choosing projects, and signing in to DingTalk or Feishu. That part is theirs. Do
-not sign in to `dws` or `lark-cli` for them in the terminal. You are done.
-
-## 7. Report to the person
-
-Keep it to a few lines:
-
-1. Xuanwu `<version>` is installed and running at `<url>`.
-2. Whether the browser opened. If it did not, the one command they should run.
-3. Anything still needing them: `path_ok=no`, `linger=no`, a changed port.
-4. Where the Xuanwu Skill went (`skill=` value), and that they can now ask you things like
-   "put these tasks into Xuanwu and start them".
-5. Which tools were installed, and what is left for the person: signing in to DingTalk or Feishu
-   during setup, or switching Claude to herdr in Settings → AI connections.
-6. How to stop it: `~/.local/bin/xuanwu-daemon stop`. Uninstall with
-   `~/.local/bin/xuanwu-daemon uninstall`, which keeps data.
-
-Do not include the token or the sign-in link.
-
-## When something fails
-
-| Error line | Meaning | What to do |
-| --- | --- | --- |
-| `curl: (22) … 404` on the installer or a release file | The repository or release is not public, or the network blocks GitHub. | Stop and tell the person. |
-| `missing required command: X` | A basic tool is missing. | Ask before installing it with the system package manager, then rerun step 3. |
-| `unsupported OS` / `unsupported architecture` | The platform is not supported. | Stop and tell the person. |
-| `SHA-256 mismatch` | The download was corrupted or tampered with. | Retry step 3 once. If it fails again, stop. |
-| `GitHub artifact attestation verification failed` | The signature check failed while required. | Stop and report. Do not skip verification. |
-| `Failed to connect to bus` / `systemctl --user` errors (Linux) | No user systemd session, e.g. inside `su`, `sudo -u`, or a container. | Ask the person to log in as this user directly (desktop or SSH) and retry. Trying `export XDG_RUNTIME_DIR=/run/user/$(id -u)` first is fine. |
-| `Core did not become ready` / `Agentic Worker …` / `Web …` | A service did not start. | Read the last 50 lines of the logs: macOS `~/.local/state/xuanwu/logs/launchd*.err.log`, Linux `journalctl --user -u xuanwu-core -u xuanwu-agentic -u xuanwu-web -n 50`. If the ports are taken (`address already in use`), rerun step 3 adding `XUANWU_CORE_ADDR=127.0.0.1:3019 XUANWU_AGENTIC_ADDR=127.0.0.1:3020`. Otherwise report the log lines. Remove any token-looking strings before quoting them. |
-| `codex not found …` warning | Codex is not installed. | Not an error. Mention that they can sign in with a subscription or API key in the browser, or install Codex later and run `~/.local/bin/xuanwu-daemon restart`. |
-| `node not found …` warning | node is not installed. | Not an error. Only `lark-cli` and the Qoder agent need it. |
-| `WARNING: <tool> was not installed` | An optional tool failed. Xuanwu itself is fine. | Not an install failure. Report it as described in step 4. |
-
-All installer options are listed by
-`curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh | bash -s -- --help`.
+- Hub data lives in `~/.xuanwu/core-home/` and worker data in `~/.xuanwu/core-node/`. Daily [backups](../backend-ts/src/core/backup/README.md) in `~/.xuanwu/backups/core/` retain the latest seven per hub data directory. They exclude repositories, model logins and pairings.
+- Stop the foreground process with Ctrl+C. To upgrade, back up, switch to the newer source and repeat option 1. To uninstall, stop the process and leave the user's source and data intact.
+- To upgrade a release, recheck the manifest and repeat option 2. The previous program, service configuration and full data copy in `~/.xuanwu/core-release/previous/` may contain secrets. If startup fails, verify the rollback outcome.
+- Remove a release with `bash ~/.xuanwu/core-release/app/install-release.sh uninstall`. This retains data and backups.
+- To restore old services stopped during installation, disconnect DingTalk in the new hub first and run `bash ~/.xuanwu/core-release/app/install-release.sh restore-old` instead of uninstalling. This requires the switch record.
