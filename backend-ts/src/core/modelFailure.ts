@@ -3,6 +3,9 @@ interface ModelFailure {
   text: string;
 }
 
+export const KEY_DENIED = "接口没接受这把密钥，请在“模型”里检查密钥和使用权限。";
+export const KEY_ADDRESS = "请检查接口地址，确保它能用 OpenAI 兼容的聊天接口。";
+export const KEY_REPLY = "接口用不了这个模型，请检查模型名和使用权限。";
 export const CHATGPT_QUOTA = "ChatGPT 额度用完了，已暂停。额度恢复后，请在“模型”里点“继续使用”。";
 export const CHATGPT_LOGIN = "请在“模型”里重新登录 ChatGPT。";
 const login = (reason: string): ModelFailure => ({ kind: "login", text: `${reason}。请在运行玄武的那台电脑上重新登录 Codex。` });
@@ -10,7 +13,8 @@ const login = (reason: string): ModelFailure => ({ kind: "login", text: `${reaso
 /** Pi 的报错可能带请求内容。给主人只说原因和办法，原文里只取明确的等待分钟数。 */
 export function modelFailure(why: string, retry = true): ModelFailure {
   const later = retry ? "我会稍后再试" : "请稍后再试";
-  // ChatGPT 的错误在进会话前就换成了安全提示。主循环再看到它时，仍要认得原来的原因。
+  // 接口和 ChatGPT 的错误在进会话前就换成了安全提示。主循环再看到它时，仍要认得原来的原因。
+  if (why === KEY_DENIED || why === KEY_ADDRESS || why === KEY_REPLY) return { kind: "other", text: why };
   if (why === CHATGPT_LOGIN) return { kind: "login", text: CHATGPT_LOGIN };
   if (why === CHATGPT_QUOTA) return { kind: "quota", text: CHATGPT_QUOTA };
   if (/ChatGPT usage limit|usage_limit_reached|insufficient_quota|quota exceeded|模型额度/i.test(why)) {

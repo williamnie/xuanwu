@@ -95,8 +95,9 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
 
   // 玄武跑的命令看不到它自己的凭据：不然读得到、改得了，还能自己给自己出一个进网页的码。
   const cover = real ? await veil(dir, ["work", "skills"], options.secrets ?? []) : undefined;
-  // 上次能隔离，这次隔离工具坏了：有订阅凭据时不能裸跑命令或本地 MCP。
-  const guard = real && !cover && brains.models?.view().chatgpt.status === "checking" ? ["/usr/bin/false"] : cover;
+  // 隔离工具坏了，有订阅凭据或密钥时不能裸跑命令或本地 MCP。
+  const accounts = brains.models?.view();
+  const guard = real && !cover && (accounts?.chatgpt.status === "checking" || accounts?.keys.some(one => one.hasKey)) ? ["/usr/bin/false"] : cover;
   if (real && !cover) console.error("[core] 这台电脑藏不住凭据，玄武跑的命令读得到");
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
   const dingtalk = (settings: ChatSettings) => chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings });
@@ -290,6 +291,12 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
 
   /** 主人在网页上能做的事。按钮都直接绑定那一件，不经过模型。 */
   const doors: Record<string, (body: Body, signal: AbortSignal) => unknown> = {
+    "api-keys": async (body, signal) => {
+      if (!brains.models) throw new Refused("这里不能改密钥。");
+      if (real && !cover && body.act === "save") throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
+      await brains.models.apiKeys(body, signal, spent);
+      core.changed();
+    },
     chatgpt: body => {
       if (!brains.models) throw new Refused("这里不能改登录。");
       if (real && !cover && body.act === "login") throw new Refused("这台电脑藏不住登录信息，请先修好命令隔离。");
@@ -512,8 +519,9 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Refused("内容没写对");
         server.timeout(request, 0); // 有的要等主人去别处点
         const answer = await doors[name](body as Body, request.signal);
-        return Response.json(answer ?? {}, name === "chatgpt" ? { headers: { "cache-control": "no-store" } } : {});
+        return Response.json(answer ?? {}, name === "chatgpt" || name === "api-keys" ? { headers: { "cache-control": "no-store" } } : {});
       } catch (error) {
+        if (name === "api-keys") return Response.json({ error: error instanceof Refused ? error.message : "密钥没改成，请重试。" }, { status: 409 });
         if (name === "chatgpt") return Response.json({ error: error instanceof Refused ? error.message : "登录请求没办成，请重试。" }, { status: 409 });
         if (error instanceof NeedsCode) return Response.json({ error: error.message, command }, { status: 428 });
         if (error instanceof Refused || error instanceof SyntaxError) return Response.json({ error: error.message }, { status: 409 });

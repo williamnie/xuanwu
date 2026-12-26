@@ -1,3 +1,5 @@
+import { type KeyView, openKeys } from "../apiKeys.ts";
+import type { KeyFetch } from "../keyBrain.ts";
 import { type ChatGPTMock, type ChatGPTView, openChatGPT } from "../chatgpt.ts";
 import { type Brain, codexBrain, type Used } from "../model.ts";
 import { modelFailure } from "../modelFailure.ts";
@@ -9,9 +11,9 @@ const label = { main: "主脑", helper: "帮手" };
 const CODEX = "openai-codex";
 interface Choice { provider: string; model: string }
 export type ModelSettings = Record<Role, Choice>;
-export interface ModelView extends ModelSettings { choices: Choice[]; chatgpt: ChatGPTView }
+export interface ModelView extends ModelSettings { choices: Choice[]; keys: KeyView[]; chatgpt: ChatGPTView }
 type Make = (model: string, dir: string) => Promise<Brain>;
-export interface ModelDefaults { main: string; helper: string; make?: Make; chatgpt?: ChatGPTMock }
+export interface ModelDefaults { main: string; helper: string; make?: Make; chatgpt?: ChatGPTMock; keyFetch?: KeyFetch }
 
 const matches = (one: Choice, other: unknown) => !!other && typeof other === "object"
   && "provider" in other && one.provider === other.provider && "model" in other && one.model === other.model;
@@ -38,11 +40,13 @@ async function probe(brain: Brain, signal: AbortSignal): Promise<void> {
 /** 正在跑的回合和活各自留着原来的 Brain。只有接新活时才读这里的选择。 */
 export async function openModels(dir: string, defaults: ModelDefaults, saved: Partial<ModelSettings> | undefined, real: boolean) {
   const chatgpt = await openChatGPT(dir, defaults.chatgpt);
+  const keys = openKeys(dir, defaults.keyFetch);
   const providers = new Map<string, Make>([[CODEX, defaults.make ?? codexBrain], ["openai", chatgpt.make]]);
-  const make = (choice: Choice) => providers.get(choice.provider)!(choice.model, dir);
+  const make = (choice: Choice) => choice.provider.startsWith("key:")
+    ? keys.make(choice.provider, choice.model) : providers.get(choice.provider)!(choice.model, dir);
   async function initial(role: Role) {
     const previous = saved?.[role];
-    if (previous && providers.has(previous.provider) && typeof previous.model === "string") {
+    if (previous && (providers.has(previous.provider) || keys.choices().some(one => matches(one, previous))) && typeof previous.model === "string") {
       const choice = { provider: previous.provider, model: previous.model };
       try { return { choice, brain: await make(choice) }; }
       catch { console.warn(`[core] 上次选的${label[role]}用不了，先用启动时指定的模型`); }
@@ -54,8 +58,25 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
   const { runtime } = active.main.brain;
   const codex = runtime.getModels(CODEX).map(({ id }) => ({ provider: CODEX, model: id }));
   const both = [...codex, ...chatgpt.models.map(model => ({ provider: "openai", model }))];
-  const choices = () => chatgpt.view().status === "ready" ? both : codex;
+  const choices = () => [...(chatgpt.view().status === "ready" ? both : codex), ...keys.choices()];
   let saving = false;
+
+  async function apiKeys(body: Record<string, unknown>, signal: AbortSignal, spent: (usage: Used) => void) {
+    if (saving) throw new Refused("还在试问模型，等它答完再改。");
+    const using = roles.filter(role => active[role].choice.provider === "key:" + body.provider)
+      .map(role => ({ name: label[role], model: active[role].choice.model }));
+    saving = true;
+    const until = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
+    try {
+      await keys.change(body, using, async brain => {
+        brain.onUsage = spent;
+        await probe(brain, until);
+      });
+    } catch (error) {
+      if (error instanceof Refused) throw error;
+      throw new Refused("没保存，试问失败。" + problem(error, until));
+    } finally { saving = false; }
+  }
 
   /** 两格一起改时，先核对整张表，全部试通并写进设置以后才一起换。 */
   async function save(body: Record<string, unknown>, signal: AbortSignal, keep: (change: { models: ModelSettings }) => void, spent: (usage: Used) => void) {
@@ -94,8 +115,8 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
     get sorter() { return active.helper.brain; },
     get researcher() { return real ? active.helper.brain : undefined; },
     models: {
-      view: (): ModelView => ({ main: active.main.choice, helper: active.helper.choice, choices: choices(), chatgpt: chatgpt.view() }),
-      save, start: chatgpt.start, close: chatgpt.close,
+      view: (): ModelView => ({ main: active.main.choice, helper: active.helper.choice, choices: choices(), keys: keys.view(), chatgpt: chatgpt.view() }),
+      save, apiKeys, start: chatgpt.start, close: chatgpt.close,
       chatgpt(body: Record<string, unknown>) {
         if (saving) throw new Refused("还在试问模型，等它答完再改登录。");
         return chatgpt.act(body);

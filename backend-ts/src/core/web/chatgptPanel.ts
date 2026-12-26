@@ -52,7 +52,7 @@ export function chatgptPanel(request: LoginRequest) {
       }
     } else if (status !== "checking") {
       if (view.message) root.append(tag("div", "lab-problem", {}, view.message));
-      if (status === "ready") root.append(note("玄武会自动续期。下面选 ChatGPT 模型，试问并保存后才会用。退出后这些模型会暂停。"));
+      if (status === "ready") root.append(note("玄武会自动续期。在上面选 ChatGPT 模型，试问并保存后才会用。退出后这些模型会暂停。"));
       else if (status === "limited") {
         root.append(note("账号仍然登录着。玄武已暂停使用 ChatGPT，额度恢复后再点“继续使用”。"));
         actions.append(button("继续使用", () => act("resume")));
