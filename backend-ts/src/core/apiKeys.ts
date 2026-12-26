@@ -84,16 +84,20 @@ export function openKeys(dir: string, send?: KeyFetch) {
     } catch { throw new Error("接口密钥文件读不出来，请检查数据目录。"); }
   }
 
-  function write(models: Map<string, KeyAccount>, search: Map<string, SearchKey>) {
+  function writeText(text: string) {
     if (!lstatSync(home).isDirectory()) throw new Refused("密钥目录不对，请检查数据目录。");
     const temp = file + "." + crypto.randomUUID();
     try {
-      writeFileSync(temp, JSON.stringify([...models.values(), ...search.values(), ...unread.filter(one => !models.has(String(one?.provider)) && !search.has(String(one?.provider)))]), { mode: 0o600, flag: "wx" });
+      writeFileSync(temp, text, { mode: 0o600, flag: "wx" });
       renameSync(temp, file);
     } catch {
       try { unlinkSync(temp); } catch { /* 没写出文件 */ }
       throw new Refused("密钥没改成，请检查数据目录能不能写。");
     }
+  }
+
+  function write(models: Map<string, KeyAccount>, search: Map<string, SearchKey>) {
+    writeText(JSON.stringify([...models.values(), ...search.values(), ...unread.filter(one => !models.has(String(one?.provider)) && !search.has(String(one?.provider)))]));
   }
 
   const search = {
@@ -134,6 +138,29 @@ export function openKeys(dir: string, send?: KeyFetch) {
     return keyBrain(one, model, send);
   };
 
+  /** 引导试问和创建两套运行时都用候选密钥。两份文件都写好以前，不动正在用的密钥。 */
+  function prepare(body: Record<string, unknown>) {
+    if (body.act !== "save" || typeof body.provider !== "string") throw new Refused("请填好接口再试。");
+    const one = accountOf(body, saved.get(body.provider));
+    return {
+      choice: { provider: "key:" + one.provider, model: one.model },
+      make: () => keyBrain(one, one.model, send),
+      commit(saveModels: () => void) {
+        const before = lstatSync(file, { throwIfNoEntry: false });
+        if (before && (!before.isFile() || before.nlink !== 1)) throw new Refused("接口密钥文件不对");
+        const previous = before ? readFileSync(file, "utf8") : undefined;
+        write(new Map(saved).set(one.provider, one), searches);
+        try { saveModels(); }
+        catch (error) {
+          if (previous === undefined) unlinkSync(file);
+          else writeText(previous);
+          throw error;
+        }
+        saved.set(one.provider, one);
+      },
+    };
+  }
+
   async function change(body: Record<string, unknown>, using: { name: string; model: string }[], probe: (brain: Brain) => Promise<void>) {
     const { provider } = body;
     if (typeof provider !== "string") throw new Refused("请选择服务。");
@@ -149,5 +176,5 @@ export function openKeys(dir: string, send?: KeyFetch) {
     for (const model of new Set(models)) await probe(await keyBrain(one, model, send));
     keep(provider, one);
   }
-  return { view, choices, make, change, search };
+  return { view, choices, make, change, prepare, search };
 }

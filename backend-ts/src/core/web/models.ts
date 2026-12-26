@@ -95,30 +95,26 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
     if (saving) throw new Refused("还在试问模型，等它答完再改。");
     saving = true;
     const until = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
-    const test = async (brain: Brain) => {
-      brain.onUsage = spent;
-      await probe(brain, until);
-    };
     try {
-      let choice: Choice | undefined;
-      if (body.key) {
-        const key = body.key as Record<string, unknown>;
-        if (key.act !== "save") throw new Refused("请填好接口再试。");
-        await keys.change(key, [], test);
-        const saved = keys.view().find(one => one.provider === key.provider)!;
-        choice = { provider: "key:" + saved.provider, model: saved.model };
-      } else {
-        choice = choices().find(one => matches(one, body.choice));
-        if (!choice) throw new Refused("请先选一个模型。");
-      }
-      const main = await make(choice);
-      if (!body.key) await test(main);
-      const helper = await make(choice);
+      const key = body.key ? keys.prepare(body.key as Record<string, unknown>) : undefined;
+      const choice = key?.choice ?? choices().find(one => matches(one, body.choice));
+      if (!choice) throw new Refused("请先选一个模型。");
+      const create = key?.make ?? (() => make(choice));
+      const main = await create();
+      main.onUsage = spent;
+      await probe(main, until);
+      const helper = await create();
       until.throwIfAborted();
       main.onUsage = active.main.brain.onUsage;
       helper.onUsage = active.helper.brain.onUsage;
-      try { keep({ models: { main: choice, helper: choice } }); }
-      catch { throw new Refused("设置没写进去，请检查数据目录能不能写。"); }
+      const saveModels = () => keep({ models: { main: choice, helper: choice } });
+      try {
+        if (key) key.commit(saveModels);
+        else saveModels();
+      } catch (error) {
+        if (error instanceof Refused) throw error;
+        throw new Refused("设置没写进去，请检查数据目录能不能写。");
+      }
       active = { main: { choice, brain: main }, helper: { choice, brain: helper } };
     } catch (error) {
       if (error instanceof Refused) throw error;

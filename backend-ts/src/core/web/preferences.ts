@@ -46,13 +46,23 @@ export function preferences(dir: string, configurable: boolean) {
       writeFileSync(file, step, { mode: 0o600, flag: "wx" });
     }
   }
+  // 第一步以两格模型设置落盘为准。普通设置也能接好模型，无须再写一次进度。
+  // 旧版本如果在这两次写入之间中断，也能从配设备接着走。
+  function currentStep() {
+    if (step === "models") {
+      const models = settingsOf(dir).models;
+      if (models?.main?.provider && models.main.model && models.helper?.provider && models.helper.model) step = "devices";
+    }
+    return step;
+  }
   const guide = {
-    get step() { return step; },
+    get step() { return currentStep(); },
     check(given: unknown) {
-      if (!step || given !== step) throw new Refused("这一步已经变了，请刷新网页。");
-      return step;
+      const current = currentStep();
+      if (!current || given !== current) throw new Refused("这一步已经变了，请刷新网页。");
+      return current;
     },
-    advance(current: Step) {
+    advance(current: Exclude<Step, "models">) {
       const next = steps[steps.indexOf(current) + 1];
       if (next) {
         writeFileSync(file + ".new", next, { mode: 0o600 });

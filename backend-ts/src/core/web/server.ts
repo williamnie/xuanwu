@@ -299,9 +299,11 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       const step = guide.check(body.step);
       if (step === "models") {
         if (real && !cover && body.key) throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
-        await brains.models!.connect(body, signal, keep, spent);
-      }
-      guide.advance(step);
+        await brains.models!.connect(body, signal, change => {
+          guide.check("models");
+          keep(change);
+        }, spent);
+      } else guide.advance(step);
       core.changed();
     },
     search: async (body, signal) => {
