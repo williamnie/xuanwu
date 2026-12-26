@@ -149,3 +149,20 @@ test("插件页能同时开关两个渠道，没登录和没装都告诉主人�
   expect(lab!.core.actions.has("feishu-user_send")).toBe(true);
   expect(JSON.parse(read("settings.json")).chats).toMatchObject({ dingtalk: { on: false }, [id]: { on: true } });
 }, 15000);
+
+test("轮询前先翻到的新私聊和本人的回话，正式收到时仍要分拣一次", async () => {
+  const seen: Unsorted[] = [];
+  messages("direct", said("om_first", "在吗"));
+  b = await bench(clock => ({ packages: [pack(clock)], sorter: async rows => { seen.push(...rows); return new Map(); } }));
+  await until(() => seen.length === 1);
+  const question = said("om_next", "现在方便吗"), answer = said("om_reply", "稍等", false, true);
+  messages("history", question, answer);
+  const history = await b.core.actions.get("feishu-user_read")!.run({ chat: "单聊1" }, "");
+  expect(history.text).toContain("现在方便吗");
+  expect(seen).toHaveLength(1);
+  messages("direct", question, answer);
+  await until(() => seen.length === 2);
+  expect(seen[1].body).toBe("现在方便吗");
+  expect(seen[1].text).toContain("主人看到后自己已经回了他");
+  expect(seen[1].text).toContain("稍等");
+}, 8000);
