@@ -28,6 +28,12 @@ function machine(t, os) {
   fake('uname', 'if [ "$1" = -m ]; then echo arm64; else echo ' + os + '; fi');
   fake('sleep', 'exit 0');
   fake('loginctl', 'echo yes');
+  fake('mv', `
+    if [ "$FAIL_BACKUP" = yes ] && [ "$2" = "$HOME/.xuanwu/core-release/previous" ]; then
+      echo "backup rename failed" >&2
+      exit 1
+    fi
+    exec /bin/mv "$@"`);
   fake('plutil', process.platform === 'darwin' ? 'exec /usr/bin/plutil "$@"' : '[ "$1" = -lint ]');
   fake('curl', `
     while [ "$#" -gt 0 ]; do
@@ -45,13 +51,29 @@ function machine(t, os) {
     for last in "$@"; do :; done
     name=$(basename "$last" .plist | sed 's/[.]service$//')
     case "$1" in
-      print-disabled) echo '"com.xiaobei.xuanwu" => disabled' ;;
-      print|is-active|is-enabled) test -f "$HOME/on-$name" || exit 1; echo 'pid = 123' ;;
+      print-disabled)
+        for file in "$HOME"/disabled-*; do
+          if [ -f "$file" ]; then echo "\\"$(basename "$file" | cut -c10-)\\" => disabled"; fi
+        done ;;
+      print|is-active) test -f "$HOME/on-$name" || exit 1; echo 'pid = 123' ;;
+      is-enabled) test -f "$HOME/enabled-$name" ;;
       disable|bootout|stop)
+        if [ "$1" = disable ]; then
+          touch "$HOME/disabled-$name"
+          rm -f "$HOME/enabled-$name"
+          if [ "$2" != --now ]; then exit 0; fi
+        fi
+        if [ "$1" = bootout ] && [ "$name" = "$STUCK" ]; then exit 1; fi
         rm -f "$HOME/on-$name"
         if [ "$name" = "$HUB" ]; then rm -f "$HOME/healthy"; fi ;;
       bootstrap|enable|start)
-        if [ "$1" = enable ] && [ "$2" != --now ]; then exit; fi
+        if [ "$1" = enable ]; then
+          case "$ENABLE_FAILURE" in error) exit 1 ;; ignored) exit 0 ;; esac
+          rm -f "$HOME/disabled-$name"
+          touch "$HOME/enabled-$name"
+          if [ "$2" != --now ]; then exit 0; fi
+        fi
+        if [ "$1" = bootstrap ] && [ -f "$HOME/on-$name" ]; then exit 1; fi
         if [ "$name" = "$HUB" ] && grep -q "$FAIL" "$APP/xuanwu.release"; then exit 1; fi
         touch "$HOME/on-$name"
         case "$name" in
@@ -140,9 +162,11 @@ for (const os of ['Darwin', 'Linux']) {
     for (const name of old) {
       write(unit(name), 'serve --role core');
       write(path('on-' + name), '');
+      write(path('enabled-' + name), '');
     }
     const retired = os === 'Darwin' ? 'com.xiaobei.xuanwu' : 'xuanwu';
     write(unit(retired), 'disabled before migration');
+    write(path('disabled-' + retired), '');
     write(path('.local/bin/xuanwu'), '#!/bin/sh\necho xuanwu v0.4.3\n');
     const db = path('.local/state/xuanwu/runner.db');
     write(db, 'old');
@@ -167,23 +191,102 @@ for (const os of ['Darwin', 'Linux']) {
     assert.match(read(path('.local/bin/xuanwu')), /v0\.4\.3/);
     assert.ok(!existsSync(path('healthy')));
   });
+
+  test(os + ' 备份改名失败时旧备份仍可用，新版没有启动，原程序和服务恢复', t => {
+    const { path, app, data, unit, hub, release, run } = machine(t, os);
+    run();
+    write(data, 'first');
+    release('v1.1.0');
+    run();
+    write(data, 'second');
+    const service = read(unit(hub));
+    const starts = read(path('starts'));
+    release('v1.2.0');
+    const output = run([], { FAIL_BACKUP: 'yes' }, '', false);
+    assert.match(output, /backup rename failed/);
+    const previous = path('.xuanwu/core-release/previous');
+    assert.equal(read(join(previous, 'data/xuanwu.db')), 'first');
+    assert.match(read(join(previous, 'app/xuanwu.release')), /^v1\.0\.0/);
+    assert.equal(read(join(previous, 'service')), service);
+    assert.equal(read(data), 'second');
+    assert.equal(read(join(app, 'skills/issue-loop/SKILL.md')), 'v1.1.0');
+    assert.equal(read(unit(hub)), service);
+    assert.equal(read(path('starts')), starts + 'xuanwu v1.1.0\n');
+    assert.ok(existsSync(path('healthy')) && existsSync(path('enabled-' + hub)));
+    assert.match(output, /已退回/);
+  });
+
+  test(os + ' 迁移卸载后重新启用老服务，重装要再次确认，退回按这次的状态', t => {
+    const { path, app, unit, hub, run } = machine(t, os);
+    const old = os === 'Darwin' ? 'com.xiaobei.xuanwu.core' : 'xuanwu-core';
+    const web = os === 'Darwin' ? 'com.xiaobei.xuanwu.web' : 'xuanwu-web';
+    for (const name of [old, web]) {
+      write(unit(name), 'serve --role core');
+      write(path('on-' + name), '');
+      write(path('enabled-' + name), '');
+    }
+    run(['--yes']);
+    run(['uninstall']);
+    assert.ok(existsSync(path('.xuanwu/core-release/old-services')));
+    rmSync(path('disabled-' + old));
+    write(path('enabled-' + old), '');
+    write(path('on-' + old), '');
+    assert.match(run([], {}, 'n\n', false), /没有确认/);
+    assert.ok(!existsSync(app) && existsSync(path('on-' + old)));
+    run([], {}, 'y\n');
+    assert.ok(existsSync(path('on-' + hub)) && !existsSync(path('on-' + old)));
+    assert.ok(!existsSync(path('enabled-' + old)));
+    run(['restore-old']);
+    assert.ok(existsSync(path('on-' + old)) && !existsSync(path('on-' + hub)));
+    assert.ok(!existsSync(path('on-' + web)) && !existsSync(path('enabled-' + web)));
+  });
 }
 
-test('只装干活端，配对不进服务文件，升级不能把上一次的连接日志当成功', t => {
-  const { path, unit, hub, run, release } = machine(t, 'Linux');
+for (const failure of ['', 'error', 'ignored']) {
+  test('Mac 服务没停下来时恢复并核对原自启状态 ' + failure, t => {
+    const { path, app, data, unit, hub, release, run } = machine(t, 'Darwin');
+    run();
+    write(data, 'original');
+    const service = read(unit(hub));
+    release('v1.1.0');
+    const output = run([], { STUCK: hub, ENABLE_FAILURE: failure }, '', false);
+    assert.equal(read(data), 'original');
+    assert.match(read(join(app, 'xuanwu.release')), /^v1\.0\.0/);
+    assert.equal(read(unit(hub)), service);
+    assert.equal(read(path('starts')), 'xuanwu v1.0.0\n');
+    assert.ok(existsSync(path('healthy')) && existsSync(path('on-' + hub)));
+    if (failure) {
+      assert.doesNotMatch(output, /已退回/);
+      assert.match(output, /自启.*(失败|未恢复|没有恢复)/);
+    } else {
+      assert.ok(!existsSync(path('disabled-' + hub)));
+      assert.ok(existsSync(path('enabled-' + hub)));
+      assert.match(output, /已退回/);
+    }
+  });
+}
+
+for (const os of ['Darwin', 'Linux']) test(os + ' 只装干活端，配对不进服务文件，升级不能把上一次的连接日志当成功', t => {
+  const { path, unit, hub, run, release } = machine(t, os);
   const pair = 'xuanwu://pair?hub=http://192.168.1.2:3572&token=xw_test';
   run(['node'], {}, '', false);
   const output = run(['node'], { XUANWU_PAIR: pair });
   const service = read(unit('xuanwu-core-node'));
   assert.doesNotMatch(output + service, /xw_test/);
-  assert.match(service, /ExecStart=.*xuanwu" node/);
+  if (os === 'Darwin') {
+    assert.match(service, /<string>node<\/string>/);
+    assert.match(service, /<key>ProcessType<\/key>\s*<string>Interactive<\/string>/);
+  } else assert.match(service, /ExecStart=.*xuanwu" node/);
   assert.ok(!existsSync(unit(hub)));
   const config = path('.xuanwu/core-node/node.json');
   assert.equal(statSync(config).mode & 0o777, 0o600);
   assert.equal(JSON.parse(read(config)).token, 'xw_test');
   release('v1.1.0');
   assert.match(run([], { BROKEN: 'v1.1.0' }, '', false), /退回/);
+  assert.ok(existsSync(path('on-xuanwu-core-node')));
+  assert.equal(JSON.parse(read(config)).token, 'xw_test');
   run();
   run(['uninstall']);
+  assert.ok(!existsSync(unit('xuanwu-core-node')) && !existsSync(path('on-xuanwu-core-node')));
   assert.equal(JSON.parse(read(config)).token, 'xw_test');
 });
