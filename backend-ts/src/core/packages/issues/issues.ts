@@ -7,7 +7,7 @@ import { MINUTE, stamp } from "../../clock.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Host, JobState, Level, Package } from "../../package.ts";
 import { Busy, Refused } from "../../turn.ts";
-import { MOST, several } from "../code.ts";
+import { type CodeCommit, MOST, several, splitCodeResult } from "../code.ts";
 import type { Projects } from "../projects/book.ts";
 import { Book, type Draft, idOf, type Issue, refOf, type Status, STATUS, type Then } from "./book.ts";
 
@@ -36,7 +36,7 @@ export interface IssuesOptions {
 export interface BoardIssue { id: number; imageCount?: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; by: string; agent: string | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
 export interface Board { issues: BoardIssue[] }
 export interface ManualIssue { files?: string[]; project: string; goal: string; title?: string; agent?: string; machine?: string; queue?: boolean }
-export interface BoardDetail { files?: Issue["files"]; body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
+export interface BoardDetail { commits: CodeCommit[]; files?: Issue["files"]; body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
 interface Move { issues: number[]; to: Status; note?: string; seen?: string }
 
 /** 做完这么久没人验，就放到“等你”，别堵着后面的。 */
@@ -296,7 +296,20 @@ export function issuesPackage(o: IssuesOptions): Package {
       name: "看板",
       view: (): Board => ({ issues: [...book.where("status not in ('done','cancelled') order by case when status='queued' then queued_at end, id"), ...book.where("status='done' order by updated_at desc limit 20"), ...book.where("status='cancelled' order by updated_at desc limit 20")].map(one => ({
         id: one.id, ref: refOf(one.id), ...(one.files.length ? { imageCount: one.files.length } : {}), title: one.title, status: one.status, ...seen(one), by: one.by, agent: one.agent, then: one.then, after: one.after.map(refOf), note: clip(reason(one), 200), job: one.job, running: running(one), at: one.updated })) }),
-      show: (item): BoardDetail => { const one = book.get(idOf(item)); return { body: one.body, result: one.result, history: book.history(one.id), ...(one.files.length ? { files: one.files } : {}) }; },
+      show: (item): BoardDetail => {
+        const one = book.get(idOf(item)), history = book.history(one.id);
+        // 补做会覆盖最近一次的结果。按程序留下的派活记录，点开时再拿每一轮的完整结果。
+        const commits = new Map<string, CodeCommit>();
+        const latest = splitCodeResult(one.result);
+        for (const row of history) {
+          const job = row.who === "程序" && /^派出去了，(J\d+)$/.exec(row.text)?.[1];
+          if (!job) continue;
+          const full = host?.job(job)?.result;
+          if (full) for (const commit of splitCodeResult(full).commits) commits.set(commit.hash, commit);
+        }
+        for (const commit of latest.commits) if (!commits.has(commit.hash)) commits.set(commit.hash, commit);
+        return { body: one.body, result: latest.result, history, commits: [...commits.values()], ...(one.files.length ? { files: one.files } : {}) };
+      },
       async press(body) {
         if (body.act === "create") {
           const { files, ...input } = body;

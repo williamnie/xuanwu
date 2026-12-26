@@ -109,6 +109,8 @@ export function boardPanel(tools: Tools): BoardPanel {
       ...(detail ? [
         tag("section", "lab-section", {}, prose(detail.body),
           detail.files?.length ? tag("div", "lab-picks", { "aria-label": "图片附件" }, ...detail.files.map(fileLink)) : null),
+        ...(detail.commits?.length ? [tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, "这件事的提交"),
+          ...detail.commits.map(({ hash, subject }) => tag("div", "lab-journal", {}, tag("code", "", {}, hash), tag("span", "", {}, subject))))] : []),
         ...(detail.result ? [tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, "最近一次的结果"), prose(detail.result))] : []),
         tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, "来龙去脉"), ...detail.history.map(row => tag("div", "lab-journal", {}, tag("time", "ds-mono-label", {}, `${dayText(row.at)} ${clockText(row.at)}`), tag("span", "", {}, `${row.who}：${row.text}`)))),
       ] : [tag("section", "lab-section", {}, note(missed ? "正文没拿到。" : "正在拿正文…"), missed ? button("再拿一次", async () => { load(one, asked); fill(one); }, { small: true }) : null)]));

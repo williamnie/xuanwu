@@ -44,13 +44,20 @@ const SHOW = 12_000;
 /** 准不准推送、上线，照过了关口的那一栏写，不照交代单：玄武漏填了，最坏是没推。 */
 const SHIP: Record<Then | "none", string> = {
   none: "推送、发布、部署都不做，交代单里写了也不做，要做的写在最后。",
-  push: "主人同意了这一次推送：做完、测试过了，就提交并推送到交代单写的地方，没写就推当前分支。不发布、不部署；推上去会自动上线的，先别推，写在最后。最后写清楚推了哪个分支、哪几个提交。",
+  push: "主人同意了这一次推送：做完、测试过了，就把已提交的改动推送到交代单写的地方，没写就推当前分支。不发布、不部署；推上去会自动上线的，先别推，写在最后。最后写清楚推了哪个分支、哪几个提交。",
   deploy: "主人同意了这一次上线：照交代单和仓库里的部署说明来，只上交代单写的这一次。版本、环境跟交代单对不上，或者测试没过，就停下别上，写清楚卡在哪。上完要确认真的好了，看版本、看服务。中途出错别反复重试，写清楚停在哪一步、线上现在是什么样。",
 };
+// 只给独立的禁令换成短句。引用、局部限制和其他说法由执行者按交代单原意判断。
+function commitRule(task: string): string {
+  const no = /^(?:这次|本次|改完|做完|完成后)?请?(?:先|暂时|暂)?(?:别|不要|不用|无需|禁止|不允许|不)(?:自行|自动|直接)?\s*(?:提交(?:代码|改动)?|(?:git\s+)?commit)$/i;
+  const clauses = task.split(/\n\n项目 [^\n]+ 的名片，只是参考/, 1)[0].split(/[\n，。！、；：,.!;:]/);
+  if (clauses.some(part => no.test(part.trim().replace(/^[-*]\s+/, "")))) return "这次不要提交。";
+  return "交代单明说不提交就不要提交。否则有改动就在当前分支提交，只提交自己改的。提交信息照仓库习惯，不写看板编号。";
+}
 const PROMPT = {
   change: `玄武替主人派给你一件活，就在你现在这个目录里做。主人不在旁边，有拿不准的自己定，最后说出来。
 
-只做交代单上的事，照仓库里的说明和现有写法来。目录里可能有主人自己没提交的改动，不是你改的别还原、别一起提交。交代单没说提交就不提交，要推送的除外。改了代码就跑相关的测试。
+只做交代单上的事，照仓库里的说明和现有写法来。改了代码就跑相关的测试。主人没提交的改动别还原、别一起提交。同一个文件里混着主人的改动，分不开就留下不提交，最后写清文件名。
 
 最后的汇报不超过 8 行。写清改了什么，跑了什么、结果怎样，还有什么没做成或拿不准。没跑过就写没跑过。`,
   look: `玄武替主人派你查一个问题，就在你现在这个目录里。只查不改，什么都别写。
@@ -76,6 +83,27 @@ function looseIn(top: string): Record<string, string> {
   const paths = git(top, "status", "--porcelain", "-z", "-uall", "--no-renames").out.split("\0").filter(Boolean).map(line => line.slice(3));
   return Object.fromEntries(paths.map(path => { const at = statSync(join(top, path), { throwIfNoEntry: false }); return [path, at ? `${at.mtimeMs}/${at.size}` : "没了"]; }));
 }
+export interface CodeCommit { hash: string; subject: string }
+const COMMIT_TITLE = "提交了：";
+// 文件名可以带换行，不能让它另起一行变成提示或提交记录。
+const showPath = (path: string) => /[\r\n]/.test(path) ? JSON.stringify(path) : path;
+/** 本机和远端都带回同一份结果。只认程序在末尾列的 git log，不从 AI 的话里猜。 */
+export function splitCodeResult(result: string): { result: string; commits: CodeCommit[] } {
+  const start = result.lastIndexOf("\n\n【程序看到的】");
+  if (start < 0) return { result, commits: [] };
+  const lines = result.slice(start).split("\n");
+  const title = lines.lastIndexOf(COMMIT_TITLE);
+  if (title < 0) return { result, commits: [] };
+  const commits: CodeCommit[] = [];
+  for (const line of lines.slice(title + 1)) {
+    const match = /^  ([0-9a-f]{4,64})(?: (.*))?$/.exec(line);
+    if (!match) break;
+    commits.push({ hash: match[1], subject: match[2] ?? "" });
+  }
+  if (commits.length) lines.splice(title, commits.length + 1);
+  return { result: result.slice(0, start) + lines.join("\n"), commits };
+}
+
 /** 主人给这个项目定的：派给谁、什么模型、想多深。 */
 export interface Usual { agent?: string; model?: string; effort?: string }
 /** 给主人电脑上的 Codex、Claude 派活。就在主人的项目目录里干，跟他自己开一个没有两样。 */
@@ -94,10 +122,11 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   };
   /** 这个活动过哪些文件。跑的时候也能问。主人要是同时在改，会混在里面。 */
   function touched(sheet: Sheet): { files: string[]; loose: Record<string, string>; commits: string } | undefined {
-    if (!sheet.base) return undefined;
+    if (sheet.base === undefined) return undefined;
     const loose = looseIn(sheet.project);
-    const commits = git(sheet.project, "log", "--format=  %h %s", "-30", `${sheet.base}..HEAD`).out;
-    const committed = commits ? git(sheet.project, "diff", "--name-only", "--no-renames", "-z", sheet.base, "HEAD").out.split("\0").filter(Boolean) : [];
+    const commits = git(sheet.project, "log", "--format=  %h %s", "-30", sheet.base ? `${sheet.base}..HEAD` : "HEAD").out;
+    const changed = sheet.base ? ["diff", "--name-only", "--no-renames", "-z", sheet.base, "HEAD"] : ["ls-tree", "-r", "--name-only", "-z", "HEAD"];
+    const committed = commits ? git(sheet.project, ...changed).out.split("\0").filter(Boolean) : [];
     return { loose, commits, files: [...new Set([...committed, ...Object.keys({ ...loose, ...sheet.loose }).filter(path => loose[path] !== sheet.loose[path])])].sort() };
   }
   function summary(sheet: Sheet): string {
@@ -106,10 +135,17 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     sheet.files = seen.files;
     const own = Object.keys(sheet.loose).length;
     const before = own ? `主人原来就有 ${own} 个文件没提交。` : "";
-    if (!seen.files.length) return `【程序看到的】${door.short(sheet.project)} 里没有文件变化。${before}`;
-    const rows = seen.files.slice(0, 40).map(path => `  ${path}${path in sheet.loose ? "（主人原来就在改）" : path in seen.loose ? "（没提交）" : ""}`);
-    return [`【程序看到的】${door.short(sheet.project)} 的 ${git(sheet.project, "branch", "--show-current").out || "HEAD"} 上，动了 ${seen.files.length} 个文件：`, ...rows, ...(seen.files.length > 40 ? ["  后面的没列"] : []),
-      ...(seen.commits ? ["提交了：", seen.commits] : []), `${before}具体改了什么用 look_code 看；漏了的用 job_code 写上 continue ${sheet.id} 接着改。`].join("\n");
+    if (!seen.files.length && !seen.commits) return `【程序看到的】${door.short(sheet.project)} 里没有文件变化。${before}`;
+    const pending = seen.files.filter(path => Object.hasOwn(seen.loose, path) && seen.loose[path] !== sheet.loose[path]);
+    const missed = pending.filter(path => !Object.hasOwn(sheet.loose, path));
+    const mixed = pending.filter(path => Object.hasOwn(sheet.loose, path));
+    const list = (paths: string[]) => paths.slice(0, 40).map(showPath).join("、") + (paths.length > 40 ? `等 ${paths.length} 个文件` : "");
+    const rows = seen.files.slice(0, 40).map(path => `  ${showPath(path)}${Object.hasOwn(sheet.loose, path) ? "（主人原来就在改）" : Object.hasOwn(seen.loose, path) ? "（没提交）" : ""}`);
+    return [`【程序看到的】${door.short(sheet.project)} 的 ${git(sheet.project, "branch", "--show-current").out || "HEAD"} 上，动了 ${seen.files.length} 个文件：`,
+      ...(missed.length ? [`本次还有改动没提交：${list(missed)}`] : []),
+      ...(mixed.length ? [`还有改动没提交，和主人原有改动混在一起：${list(mixed)}`] : []),
+      ...rows, ...(seen.files.length > 40 ? ["  后面的没列"] : []),
+      ...(seen.commits ? [COMMIT_TITLE, seen.commits] : []), `${before}具体改了什么用 look_code 看；漏了的用 job_code 写上 continue ${sheet.id} 接着改。`].join("\n");
   }
 
   const names = new Map([["codex", "Codex"], ["claude", "Claude"], ...options.coders().map(one => [one.id, one.name] as [string, string])]);
@@ -189,20 +225,21 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const source = issueId ? args.issueImages : undefined;
     const images: string[] | undefined = typeof source === "function" ? source() : Array.isArray(source) ? source : undefined;
     const task = images?.length && typeof source === "function" ? withIssueImages(job.task, images) : job.task;
-    const base = top.ok ? git(project, "rev-parse", "-q", "--verify", "HEAD").out || undefined : undefined;
+    // 空字符串表示刚建的仓库，第一次提交也算在这个活里。
+    const base = top.ok ? git(project, "rev-parse", "-q", "--verify", "HEAD").out : undefined;
     const issueRev = issueId && typeof args.issueRev === "number" ? args.issueRev : undefined;
     const issueNote = issueId && typeof args.issueNote === "string" ? args.issueNote : undefined;
     // 同一张单的正文已经在这次的交代里，只带上次的补充和结果。
     const sameIssue = issueId !== undefined && last?.issueId === issueId;
     const previous = sameIssue ? last.issueNote : last?.task;
     const before = last ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。${previous ? `\n当时的交代：\n${previous}` : ""}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
-    const ship = mode === "change" ? `\n\n${SHIP[args.then as Then] ?? SHIP.none}` : "";
+    const ship = mode === "change" ? `\n\n${commitRule(job.task)}\n${SHIP[args.then as Then] ?? SHIP.none}` : "";
     const whole = `${PROMPT[mode]}${ship}${before}\n\n交代单：\n${task}`;
     const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;
     // 改过单子就重新交代。旧记录没有版号时，只有从未改过的第一版能确定相同。
     const note = sameIssue && (last.issueRev ?? 1) === issueRev ? issueNote : undefined;
     const followUp = note ? (images?.length ? withIssueImages(note, images) : note) : task;
-    return go({ id, issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: base ? looseIn(project) : {}, thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${followUp}` : whole, job);
+    return go({ id, issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: top.ok ? looseIn(project) : {}, thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${followUp}` : whole, job);
   };
   /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
   const resume: Worker["resume"] = job => {
