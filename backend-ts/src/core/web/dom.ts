@@ -85,3 +85,27 @@ export function qrCode(text: string): SVGSVGElement {
   svg.append(path);
   return svg;
 }
+
+export const section = (title: string, rows: HTMLElement[], empty: string) => tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, title), ...(rows.length ? rows : [note(empty)]));
+export const row = (title: string, details: Kid[], actions: HTMLElement[] = [], faint = false) =>
+  tag("div", faint ? "lab-row lab-row--faint" : "lab-row", {}, tag("div", "lab-row-main", {}, tag("div", "lab-row-title", {}, title), ...details), ...actions);
+export const code = (text: string) => tag("pre", "lab-code lab-code--lines", {}, text);
+
+const painted = new WeakMap<HTMLElement, string>();
+/** 内容没变就不重画，免得点到一半按钮没了。 */
+export function paint(where: HTMLElement, data: unknown, draw: () => Kid[]): boolean {
+  const text = JSON.stringify(data);
+  if (painted.get(where) === text) return false;
+  painted.set(where, text);
+  where.replaceChildren(...draw().filter((kid): kid is Node | string => !!kid));
+  return true;
+}
+
+/** 点“改”以后，那一条换成输入框。 */
+export function editor(id: string, title: string, value: string, rows: number, save: (text: string) => Promise<boolean>, done: () => void): HTMLElement {
+  const box = tag("textarea", "ds-textarea", { rows: String(rows), "aria-label": title });
+  box.value = value;
+  box.dataset.edit = id;
+  return tag("div", "lab-field", {}, box, tag("div", "lab-actions", {},
+    button("保存", async () => { if (await save(box.value)) done(); }, { icon: "check", small: true }), button("取消", async () => done(), { icon: "x", small: true })));
+}

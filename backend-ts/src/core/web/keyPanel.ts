@@ -22,6 +22,10 @@ export function keyPanel(request: LoginRequest) {
     const box = tag("form", "lab-field", { autocomplete: "off", "aria-label": one.name });
     function field(title: string, placeholder: string, type = "text") {
       const input = tag("input", "ds-input", { type, placeholder, "aria-label": title, spellcheck: "false", autocomplete: type === "password" ? "new-password" : "off" });
+      if (type !== "password") {
+        input.dataset.edit = one.provider;
+        input.dataset.draft = one.provider + "/" + title;
+      }
       input.required = type !== "password" || !custom;
       box.append(tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, title), input));
       return input;
@@ -87,13 +91,16 @@ export function keyPanel(request: LoginRequest) {
     }
     if (!editing) root.append(message);
   }
-  function show(next: ModelView) {
+  function show(next: ModelView, draft?: string) {
     const state = JSON.stringify([next.keys, next.main, next.helper]);
     if (state === previous) return;
     previous = state;
     if (view && !busy && (view.main.provider !== next.main.provider || view.helper.provider !== next.helper.provider)) message.replaceChildren();
     view = next;
-    if (!busy) { editing = ""; draw(); }
+    if (!busy && !editing) {
+      if (draft && next.keys.some(one => one.provider === draft)) editing = draft;
+      draw();
+    }
   }
   return { root, show, clear() { if (editing && !busy) edit(); } };
 }

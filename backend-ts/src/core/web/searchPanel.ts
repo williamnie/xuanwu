@@ -7,7 +7,7 @@ const names = { codex: "模型自带的", brave: "Brave", tavily: "Tavily", sear
 
 /** 搜索单独试、单独存。只在输入框里暂存密钥，切换服务、离开页面或提交时清掉。 */
 export function searchPanel(request: LoginRequest) {
-  const pick = tag("select", "ds-input", { "aria-label": "搜索" },
+  const pick = tag("select", "ds-input", { "aria-label": "搜索", "data-draft": "搜索" },
     ...Object.entries(names).map(([value, label]) => tag("option", "", { value }, label)));
   const current = note(""), problem = tag("div", "lab-problem", { role: "alert" });
   const field = tag("label", "lab-field");
@@ -41,6 +41,7 @@ export function searchPanel(request: LoginRequest) {
     const placeholder = saved ? "留空沿用原来的" : key ? "粘贴密钥" : id === "searxng" ? "例如 http://localhost:8080" : "例如 https://example.com/search";
     input = tag("input", "ds-input", { type: key ? "password" : "url", "aria-label": title, placeholder,
       spellcheck: "false", autocomplete: key ? "new-password" : "off" });
+    if (!key) input.dataset.draft = "搜索地址-" + id;
     input.required = !saved;
     field.append(tag("span", "ds-mono-label", {}, title), input);
     if (key) hint.textContent = usingKey ? "已存密钥。填新密钥就能更换。" : view.env
@@ -71,6 +72,7 @@ export function searchPanel(request: LoginRequest) {
     if (view && JSON.stringify(next) === JSON.stringify(view)) return;
     const changed = !view || view.provider !== next.provider;
     view = next;
+    pick.dataset.saved = view.provider;
     if (busy) return;
     if (changed) pick.value = view.provider;
     if (changed || !input?.value) draw();

@@ -8,8 +8,8 @@ import type { ModelSettings, ModelView } from "./models.ts";
 /** 两格一起保存。试问时留在原地，随时推来的对话、用量等变化不打断选择。 */
 export function modelPanel(save: (change: Partial<ModelSettings>, report: (text: string) => void) => Promise<boolean>, login: LoginRequest, keyRequest: LoginRequest, searchRequest: LoginRequest) {
   const account = chatgptPanel(login), keys = keyPanel(keyRequest), search = searchPanel(searchRequest);
-  const main = tag("select", "ds-input", { "aria-label": "主脑" });
-  const helper = tag("select", "ds-input", { "aria-label": "帮手" });
+  const main = tag("select", "ds-input", { "aria-label": "主脑", "data-draft": "主脑" });
+  const helper = tag("select", "ds-input", { "aria-label": "帮手", "data-draft": "帮手" });
   const field = (title: string, control: HTMLSelectElement, about: string) =>
     tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, title), control, note(about));
   const billing = note("");
@@ -31,17 +31,18 @@ export function modelPanel(save: (change: Partial<ModelSettings>, report: (text:
   let view: ModelView, busy = false;
   const key = (one: ModelSettings["main"]) => one.provider + "/" + one.model;
   function reset() {
-    main.value = key(view.main);
-    helper.value = key(view.helper);
+    main.value = main.dataset.saved = key(view.main);
+    helper.value = helper.dataset.saved = key(view.helper);
     showBilling();
     submit.disabled = true;
   }
-  function show(next: ModelView) {
+  function show(next: ModelView, draft?: string) {
     account.show(next.chatgpt);
-    keys.show(next);
+    keys.show(next, draft);
     search.show(next.search);
     if (view && JSON.stringify({ ...view, search: next.search }) === JSON.stringify(next)) return;
     if (view && view.chatgpt.status !== next.chatgpt.status && !busy) message.replaceChildren();
+    const selected = [main, helper].map(box => !busy && box.value !== box.dataset.saved ? box.value : "");
     view = next;
     const names = new Map(view.keys.map(one => ["key:" + one.provider, one.name + (one.hasKey ? " · 按量付费" : "")]));
     for (const [box, current] of [[main, view.main], [helper, view.helper]] as const) {
@@ -53,12 +54,16 @@ export function modelPanel(save: (change: Partial<ModelSettings>, report: (text:
       }
     }
     reset();
+    [main, helper].forEach((box, i) => {
+      if (view.choices.some(one => key(one) === selected[i])) box.value = selected[i];
+    });
+    update();
   }
-  main.onchange = helper.onchange = () => {
+  function update() {
     showBilling();
-    submit.disabled = main.value === key(view.main) && helper.value === key(view.helper);
-    message.replaceChildren();
-  };
+    submit.disabled = busy || main.value === key(view.main) && helper.value === key(view.helper);
+  }
+  main.onchange = helper.onchange = () => { update(); message.replaceChildren(); };
   form.onsubmit = async event => {
     event.preventDefault();
     if (busy || submit.disabled) return;
@@ -69,7 +74,7 @@ export function modelPanel(save: (change: Partial<ModelSettings>, report: (text:
     message.replaceChildren(tag("span", "ds-spinner"), " 正在等新模型回话…");
     const ok = await save(change, error => message.replaceChildren(tag("span", "lab-problem", {}, error)));
     if (ok) { view = { ...view, ...change }; message.textContent = "已保存，下一回合就用新模型。"; }
-    else reset();
+    reset();
     busy = main.disabled = helper.disabled = false;
   };
   return { root, show, clear() { keys.clear(); search.clear(); } };
