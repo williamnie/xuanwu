@@ -99,3 +99,24 @@ func TestBadCode(t *testing.T) {
 		}
 	}
 }
+
+// 网页只听玄武那台电脑自己：桌宠就在那台上才开得了，开的是网页那个口，不是配对的门。
+func TestWebURLOnlyOnTheHubMachine(t *testing.T) {
+	for _, one := range []struct {
+		hub    string
+		paired bool
+		want   string
+	}{
+		{"http://127.0.0.1:3571", true, "http://127.0.0.1:3570/"},
+		{"http://localhost:3571", true, "http://127.0.0.1:3570/"},
+		{"http://203.0.113.9:3571", true, ""},
+		{"http://elsewhere.example:3571", true, ""},
+		{"http://127.0.0.1:3000", false, "http://127.0.0.1:3000/"},
+	} {
+		h := newHub()
+		h.cfg = deviceConfig{Hub: one.hub, Token: "t", Paired: one.paired}
+		if got := h.webURL(); got != one.want {
+			t.Errorf("%s 配过=%v：得到 %q，应该是 %q", one.hub, one.paired, got, one.want)
+		}
+	}
+}

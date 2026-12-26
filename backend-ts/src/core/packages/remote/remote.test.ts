@@ -88,6 +88,7 @@ test("停下满两分钟没人接着说，出一张卡：哪个 AI、哪个项�
   expect(more).toEqual([]);
   expect(card).toMatchObject({ id: `agent_session:claude:${CLAUDE}`, kind: "delivered", label: "Claude · 跑完了", headline: "把按钮改成蓝色", body: "改好了，按钮现在是蓝色。", subject_ref: { type: "agent_session", id: `claude:${CLAUDE}` }, updated_at: iso(START + MIN), primary_navigation: { action: "open_session" } });
   expect(card.source).toStartWith("网站 · feat/按钮 · ");
+  expect(card.facts).toEqual([{ key: "project", label: "项目", value: "网站" }]);
   o.claude([[START + 1000, "把按钮改成蓝色", "两种蓝都行，你要深的还是浅的？"]]);
   expect((await o.cards())[0]).toMatchObject({ kind: "decide", tone: "wait", label: "Claude · 在问你" });
 });
