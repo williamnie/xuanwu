@@ -373,7 +373,7 @@ export function issuesPackage(o: IssuesOptions): Package {
       }
       if (defer(one, job)) return { deferred: true };
       over(one, job);
-      return `这是 ${refOf(one.id)} 的活。${job.ok ? "对着它的验收标准验一遍，别只听它说" : "没做成，看看卡在哪"}：过了，move_issue 挪到 done，note 写怎么验的；漏了或者能再试，挪回 queued，note 写要补什么；要主人拿主意，挪到 needs_user，note 写要他定什么。然后把结果告诉主人`;
+      return `这是 ${refOf(one.id)} 的活。${job.ok ? "先用 use_skill 看 issue-loop 的“做完了”，逐条验收，该派复查的等回信再定" : "没做成，看看卡在哪"}：过了，move_issue 挪到 done，note 写怎么验的；漏了或者能再试，挪回 queued，note 写要补什么；要主人拿主意，挪到 needs_user，note 写要他定什么。然后把结果告诉主人`;
     },
     halt(todo) {
       const list = book.where("status='queued'").filter(one => todo === undefined || one.todo === todo);

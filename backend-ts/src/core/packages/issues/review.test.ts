@@ -48,11 +48,11 @@ async function start(lines: number, topic = "排序", agents = ["codex", "claude
   const rule = steps.split("\n").find(line => line.includes("超过") && line.includes("job_code_look"))!;
   const limit = Number(rule.match(/超过约?\s*(\d+)\s*行/)![1]);
   expect(limit).toBe(200);
-  const task = steps.match(/^> (.*)$/m)![1];
+  const task = steps.match(/^ *> (.*)$/m)![1];
   const [commit] = splitCodeResult(lab.core.jobs.state(1)!.result).commits;
   if (Number(diff.match(/增删 (\d+) 行/)![1]) > limit || rule.includes(topic)) {
     const params = lab.core.jobs.workers.get("code_look")!.params!.properties;
-    expect(params.agent.description).toContain("复查");
+    expect(params.agent).toMatchObject({ description: expect.stringContaining("复查") });
     expect(params.continue).toBeUndefined();
     const agent = agents.find(id => id !== runs[0].agent) ?? runs[0].agent;
     await call("job_code_look", { project, agent, task: task.replace("<编号>", "1").replace("<原活>", "J1").replace("<提交>", commit.hash) });
@@ -103,6 +103,7 @@ test("只动两行数据迁移也复查；只有一家也另开对话，真问�
   expect(runs[2]).toMatchObject({ mode: "change", thread: "原对话" });
   expect(runs[2].prompt).toContain(problem);
   expect(await call("look_issues", { issue: "Issue #1" })).toContain(`复查过：${problem}`);
+  expect(await call("look_code", { job: "J3" })).toContain("增删 4 行");
   await move("done", "补完验过旧数据");
   expect(runs).toHaveLength(3);
 });

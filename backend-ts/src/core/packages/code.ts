@@ -262,7 +262,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   };
 
   const Project = Type.Optional(Type.String({ description: "主人的哪个项目，写眼前情况里的项目名；那里没有的写目录，例如 ~/代码/网站，不知道在哪就先用 look_sessions 或者找文件。写了 continue 可以不写", maxLength: 1000 }));
-  const Agent = Type.Optional(Type.String({ description: `派给谁：${options.coders().map(one => one.id).join("、") || "看眼前情况里那台装了哪些"}。主人点了名（话里写着 @谁 也是点名）才写，没点名就不写` }));
+  const agent = (mode: Mode) => Type.Optional(Type.String({ description: `派给谁：${options.coders().map(one => one.id).join("、") || "看眼前情况里那台装了哪些"}。${mode === "look" ? "验收 issue 派复查时优先选另一家，其他时候" : ""}主人点了名（话里写着 @谁 也是点名）才写，没点名就不写` }));
   const Model = { model: Type.Optional(Type.String({ description: "主人说了这一次用哪个模型才写，照他说的写", maxLength: 100 })), effort: Type.Optional(Type.String({ description: "主人说了这一次想多深才写，例如 high", maxLength: 20 })) };
   const who = (args: Record<string, any>) => { const how = [args.model, args.effort].filter(Boolean).join(" "); return `${nameOf(args.agent) ?? "代码 agent"}${how ? `（${how}）` : ""}`; };
   const where = (args: Record<string, any>) => `${args.project ?? ""}${args.continue ? `（接着 ${args.continue}）` : ""}`;
@@ -276,10 +276,10 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     workers: [
       { name: "code", level: "change", defaultAgent: () => options.coders().find(one => !one.problem?.())?.id, levelOf: args => args.then ? "irreversible" : "change", start: start("change"), resume,
         tidy: ({ then, ...rest }) => then && then !== "none" ? { ...rest, then: then in SHIP ? then : "deploy" } : rest,
-        params: Type.Object({ project: Project, agent: Agent, ...Model, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。none 不推送也不上线（默认）；push 推送、提合并请求；deploy 合并、发布、部署、改线上的东西，推上去会自动上线的也算。只填主人或提的人要的，没说就不填。它只照这一栏做，交代单里写了、这里没填，它不会推" })), continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
+        params: Type.Object({ project: Project, agent: agent("change"), ...Model, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。none 不推送也不上线（默认）；push 推送、提合并请求；deploy 合并、发布、部署、改线上的东西，推上去会自动上线的也算。只填主人或提的人要的，没说就不填。它只照这一栏做，交代单里写了、这里没填，它不会推" })), continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
         preview: args => `派 ${who(args)} 做 ${where(args)}${args.then ? `，${args.then === "push" ? "做完推送" : "会上线"}` : ""}：${args.task}`,
         description: "派主人电脑上的代码 AI（Codex、Claude 这些）去做一个项目里的事：修毛病、加功能、补测试、提交、推送、发布、部署、处理线上的服务。跟代码项目有关、要动手的都派给它，只部署不改代码的也是；别自己用 edit_file 改，也别自己跑命令去提交、推送、部署。它就在主人的项目目录里干，跟他自己开一个一样。你要做的是先弄明白，再把交代写清楚：它看不到你的对话，要什么结果、现在知道什么、哪个版本哪个环境、做到什么算完、不许动什么，都写进交代单；你会的技能里有步骤的，把步骤和脚本放在哪也写进去。怎么做让它自己定。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，漏了就接着派，再告诉主人。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
-      { name: "code_look", level: "look", start: start("look"), resume, params: Type.Object({ project: Project, agent: Agent, ...Model }), preview: args => `派 ${who(args)} 看 ${where(args)}：${args.task}`,
+      { name: "code_look", level: "look", start: start("look"), resume, params: Type.Object({ project: Project, agent: agent("look"), ...Model }), preview: args => `派 ${who(args)} 看 ${where(args)}：${args.task}`,
         description: "派主人电脑上的代码 AI 去查主人的一个项目，只查不改：为什么出错、某处怎么实现的。别人说有问题时，先用它弄清楚。要几分钟，结果另外来信。只是看一两个文件，用 read_file 更快。" },
     ],
     actions: [
@@ -301,9 +301,16 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
             const notes = [...(hidden.length ? [`动了但不给看内容的（像是放密钥的）：${hidden.join("、")}`] : []), ...(files.some(file => file in sheet.loose) ? [`里面混着主人原来没提交的：${files.filter(file => file in sheet.loose).join("、")}`] : [])];
             const lines = [inHead, ...fresh].filter(Boolean).join("\n").split("\n");
             if (!lines[0]) return { ok: true, text: ["没有改动可看", ...notes].join("\n") };
+            // 只数补丁块内的增删行，排除文件头和上下文，翻页也给整份的数。
+            let hunk = false, changes = 0;
+            if (sheet.issueId) for (const line of lines) {
+              if (line.startsWith("diff --git ")) hunk = false;
+              else if (line.startsWith("@@ ")) hunk = true;
+              else if (hunk && (line[0] === "+" || line[0] === "-")) changes++;
+            }
             const shown = lines.slice(from_line - 1).join("\n").slice(0, SHOW);
             const next = from_line + shown.split("\n").length - 1;
-            return { ok: true, text: [`${sheet.id} 在 ${door.short(project)} 的改动，共 ${lines.length} 行${from_line > 1 ? `，从第 ${from_line} 行起` : ""}`, ...notes, shown, ...(next < lines.length ? [`（后面还有，下次从第 ${next} 行看起）`] : [])].join("\n") };
+            return { ok: true, text: [`${sheet.id} 在 ${door.short(project)} 的改动，共 ${lines.length} 行${sheet.issueId ? `，增删 ${changes} 行` : ""}${from_line > 1 ? `，从第 ${from_line} 行起` : ""}`, ...notes, shown, ...(next < lines.length ? [`（后面还有，下次从第 ${next} 行看起）`] : [])].join("\n") };
           } catch (error) { return { ok: false, text: error instanceof Error ? error.message : String(error) }; }
         } },
     ],
