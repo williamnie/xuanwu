@@ -78,3 +78,17 @@ test("每天按主人定的美元数提醒一次，重启不重报，隔天重�
   spend();
   expect(notices()).toHaveLength(2);
 });
+
+test("只有总数的代码活按输入基础价估，叫停时最后报的用量也入账", async () => {
+  const { codePackage } = await import("./packages/code.ts");
+  b = await bench();
+  const pack = codePackage({ dir: b.dir + "/code", home: b.dir, rules: () => ({}), onUsage: b.core.options.brain.onUsage,
+    coders: () => [{ id: "codex", name: "Codex", run: ({ step }) => ({
+      done: new Promise<void>(() => {}),
+      async stop() { step({ used: { input: 0, cached: 0, output: 0, unsplit: 100, calls: 1 } }); return true; },
+    }) }] });
+  const run = pack.workers!.find(w => w.name === "code")!.start({ id: "J1", task: "改", log: b.core.journal.log({}), args: { project: "~", model: code.model, issueId: 3, issueTitle: () => null }, progress() {}, finish() {} });
+  await run.stop();
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]).toMatchObject({ source: "code", job: "J1", machine: "本机", provider: "codex", issueId: 3, model: code.model, estimated: true, amount: 100, usd: 0.0002 });
+});
