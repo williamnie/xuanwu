@@ -85,10 +85,14 @@ function machine(t, os) {
   }
   release('v1.0.0');
   function run(args = [], extra = {}, input = '', success = true) {
-    const result = spawnSync('/bin/bash', [installer, ...args], {
+    // 无参数时模拟 curl | bash，卸载和退回使用装好后的那份脚本。
+    const offline = ['uninstall', 'restore-old'].includes(args[0]);
+    const file = offline ? join(app, 'install-release.sh') : installer;
+    const piped = !args.length && !input;
+    const result = spawnSync('/bin/bash', piped ? [] : [file, ...args], {
       env: { HOME: home, USER: 'tester', PATH: bin + ':/usr/bin:/bin', TMPDIR: home,
         APP: app, HUB: hub, BROKEN: 'never', FAIL: 'never', XUANWU_VERIFY_ATTESTATION: 'skip', ...extra },
-      cwd: home, input, encoding: 'utf8', timeout: 20000
+      cwd: home, input: piped ? read(file) : input, encoding: 'utf8', timeout: 20000
     });
     const output = result.stdout + result.stderr;
     assert.ifError(result.error);
@@ -142,6 +146,7 @@ for (const os of ['Darwin', 'Linux']) {
     write(path('.local/bin/xuanwu'), '#!/bin/sh\necho xuanwu v0.4.3\n');
     const db = path('.local/state/xuanwu/runner.db');
     write(db, 'old');
+    assert.match(run([], {}, '', false), /没有确认/);
     const declined = run([], {}, 'n\n', false);
     assert.match(declined, /老玄武/);
     assert.match(declined, /保留/);
