@@ -102,7 +102,7 @@ test("换成兼容接口，查资料明确报缺搜索，分身和查资料的�
   await web.use(custom);
   expect((await web.state()).models?.search.problem).toContain("还没配搜索");
   expect((await web.run()).result).toContain("还没配搜索");
-  expect((await web.get("state"))).toContain("还没配搜索");
+  expect((await web.state()).talk.some(line => line.text.includes("还没配搜索"))).toBe(true);
   for (const kind of ["agent", "research"]) {
     const before = web.requests.length;
     await web.run(kind, "读 https://weather.example/");

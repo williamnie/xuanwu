@@ -15,6 +15,8 @@ const custom = { provider: "custom", name: "自填地址", model: "" };
 const all = [...presets, custom];
 const catalog = new Map<string, string[]>(presets.map(one => [one.provider, getModels(one.provider).map(model => model.id).filter(id => !id.endsWith(":batch"))]));
 
+interface SearchKey { provider: string; apiKey: string; endpoint?: string }
+
 export interface KeyView {
   provider: string;
   name: string;
@@ -58,31 +60,53 @@ function accountOf(body: Record<string, unknown>, old?: KeyAccount): KeyAccount 
 export function openKeys(dir: string, send?: KeyFetch) {
   const home = join(dir, "chatgpt"), file = join(home, "api-keys.json");
   const saved = new Map<string, KeyAccount>();
+  // 搜索密钥跟模型密钥用同一份文件，但不能出现在可选模型里。
+  let searches = new Map<string, SearchKey>();
   const info = lstatSync(file, { throwIfNoEntry: false });
   if (info) {
     if (!info.isFile() || info.nlink !== 1) throw new Error("接口密钥文件不对");
     chmodSync(file, 0o600);
     try {
       for (const raw of JSON.parse(readFileSync(file, "utf8"))) {
+        if (raw.provider === "search:brave" || raw.provider === "search:tavily") {
+          searches.set(raw.provider, { provider: raw.provider, apiKey: field(raw.apiKey, "搜索密钥", 4096), endpoint: raw.endpoint });
+          continue;
+        }
         const one = accountOf(raw);
         saved.set(one.provider, one);
       }
     } catch { throw new Error("接口密钥文件读不出来，请检查数据目录。"); }
   }
 
-  function keep(provider: string, change?: KeyAccount) {
+  function write(models: Map<string, KeyAccount>, search: Map<string, SearchKey>) {
     if (!lstatSync(home).isDirectory()) throw new Refused("密钥目录不对，请检查数据目录。");
-    const next = new Map(saved);
-    if (change) next.set(provider, change);
-    else next.delete(provider);
     const temp = file + "." + crypto.randomUUID();
     try {
-      writeFileSync(temp, JSON.stringify([...next.values()]), { mode: 0o600, flag: "wx" });
+      writeFileSync(temp, JSON.stringify([...models.values(), ...search.values()]), { mode: 0o600, flag: "wx" });
       renameSync(temp, file);
     } catch {
       try { unlinkSync(temp); } catch { /* 没写出文件 */ }
       throw new Refused("密钥没改成，请检查数据目录能不能写。");
     }
+  }
+
+  const search = {
+    get: (provider: string) => searches.get("search:" + provider),
+    keep(id: string, apiKey: string, endpoint: string | undefined, save: () => void) {
+      const provider = "search:" + id;
+      const next = new Map(searches).set(provider, { provider, apiKey, endpoint });
+      write(saved, next);
+      try { save(); }
+      catch (error) { write(saved, searches); throw error; }
+      searches = next;
+    },
+  };
+
+  function keep(provider: string, change?: KeyAccount) {
+    const next = new Map(saved);
+    if (change) next.set(provider, change);
+    else next.delete(provider);
+    write(next, searches);
     // 试通、落盘后才让现有主脑和帮手在下次请求时取到新密钥。
     const old = saved.get(provider);
     if (old && change) Object.assign(old, change);
@@ -119,5 +143,5 @@ export function openKeys(dir: string, send?: KeyFetch) {
     for (const model of new Set(models)) await probe(await keyBrain(one, model, send));
     keep(provider, one);
   }
-  return { view, choices, make, change };
+  return { view, choices, make, change, search };
 }

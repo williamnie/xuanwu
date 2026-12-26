@@ -10,22 +10,34 @@ export interface SearchTool { id: string; search(query: string, signal: AbortSig
 /** 模型服务商自带的搜索：在它那边边想边搜，不用转手，快也省。hosted 原样放进请求的工具里。 */
 export interface HostedSearch { id: string; hosted: object }
 /** 用谁来搜。换一家只换这里。 */
-export type WebSource = SearchTool | HostedSearch;
+export type WebSource = SearchTool | HostedSearch | { id: string; problem: string };
 export interface SearchSettings { provider?: string; endpoint?: string; apiKey?: string }
 
 const LIMIT = 8;
-const NEEDS_KEY = ["tavily", "brave"];
-const NEEDS_ENDPOINT = ["searxng", "custom"];
+export const searchProviders = ["codex", "brave", "tavily", "searxng", "custom"] as const;
+export const needsKey = (id: string) => id === "brave" || id === "tavily";
+export const needsAddress = (id: string) => id === "searxng" || id === "custom";
+export const canHost = (helper?: string) => helper === "openai" || helper === "openai-codex";
 
-export function sourceOf(settings: SearchSettings): WebSource {
+export function sourceOf(settings: SearchSettings, helper?: string): WebSource {
   const id = settings.provider || "codex";
-  if (id === "codex") return { id, hosted: { type: "web_search" } }; // Codex 订阅自带，不用另外的密钥
-  if (![...NEEDS_KEY, ...NEEDS_ENDPOINT].includes(id)) throw new Error(`不认识的搜索：${id}`);
-  if (NEEDS_KEY.includes(id) && !settings.apiKey) throw new Error(`用 ${id} 搜索要先填密钥`);
-  if (NEEDS_ENDPOINT.includes(id) && !settings.endpoint) throw new Error(`用 ${id} 搜索要先填地址`);
+  if (id === "codex") {
+    if (canHost(helper)) return { id, hosted: { type: "web_search" } };
+    return { id, problem: "还没配搜索。这个帮手用不了自带搜索，请在“模型”里另选搜索服务。给我网址，我也能直接读。" };
+  }
+  if (!searchProviders.some(one => one === id)) throw new Error(`不认识的搜索：${id}`);
+  if (needsKey(id) && !settings.apiKey) throw new Error(`用 ${id} 搜索要先填密钥`);
+  if (needsAddress(id) && !settings.endpoint) throw new Error(`用 ${id} 搜索要先填地址`);
   return { id, async search(query, signal) {
     const cut = new Promise<never>((_, no) => signal.addEventListener("abort", () => no(new Error("停了")), { once: true }));
-    return await Promise.race([searchWeb({ provider: id as WebSearchProvider, endpoint: settings.endpoint, apiKey: settings.apiKey }, query, LIMIT), cut]);
+    const { apiKey, endpoint } = settings;
+    // 服务可能把密钥原样退回，错误原文和带密钥的结果都不能交给模型。
+    const hits = await Promise.race([searchWeb({ provider: id as WebSearchProvider, endpoint, apiKey }, query, LIMIT), cut])
+      .catch(() => { throw new Error(signal.aborted ? "停了" : needsKey(id) ? "搜索失败，请检查密钥和服务余额。" : "搜索失败，请检查地址和服务是否可用。"); });
+    if (apiKey && hits.some(hit => Object.values(hit).some(value => value.includes(apiKey) || value.includes(encodeURIComponent(apiKey))))) {
+      throw new Error("搜索结果里带了密钥，已拦下。");
+    }
+    return hits;
   } };
 }
 

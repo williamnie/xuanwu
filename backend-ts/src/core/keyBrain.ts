@@ -37,6 +37,8 @@ export async function keyBrain(account: KeyAccount, id: string, send: KeyFetch =
   }
   const model = runtime.getModel(provider, id);
   if (!model) throw new Error(KEY_REPLY);
+  // 子会话开工前会另查一次凭据。登记占位符，避免 Pi 去锁 /dev/null；发送时仍只从 account 取当下的密钥。
+  await runtime.setRuntimeApiKey(provider, "unused");
   const origin = new URL(model.baseUrl).origin;
   // 无密钥的本地服务也要过 SDK 的非空检查，发出去前去掉整个鉴权头。
   runtime.getAuth = async target => (typeof target === "string" ? target : target.provider) === provider

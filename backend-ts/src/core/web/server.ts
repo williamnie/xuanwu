@@ -28,7 +28,7 @@ import type { FileRules } from "../packages/files.ts";
 import { type Coder, MOST } from "../packages/code.ts";
 import { type CoderSettings, openCoders } from "../packages/coders.ts";
 import { researchPackage } from "../packages/research.ts";
-import { type SearchSettings, sourceOf } from "../packages/web.ts";
+import { openSearch, type SearchChoice } from "./search.ts";
 import { veil } from "../packages/open.ts";
 import { eventStream } from "../sse.ts";
 import { Asks, NeedsCode } from "./asks.ts";
@@ -46,17 +46,12 @@ const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
 /** 目录下的 settings.json，随时改随时生效。 */
-interface Settings { models?: Partial<ModelSettings>; search?: SearchSettings; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings }; /** 别的插件开没开。不写就是开着。 */ plugins?: Record<string, { on: boolean }>; /** 每台电脑同时最多几个代码活，不写是两个。 */ parallel?: Record<string, number> }
+interface Settings { models?: Partial<ModelSettings>; search?: SearchChoice; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings }; /** 别的插件开没开。不写就是开着。 */ plugins?: Record<string, { on: boolean }>; /** 每台电脑同时最多几个代码活，不写是两个。 */ parallel?: Record<string, number> }
 /** 能插能拔的一个。make 是接上时现做，save 是记进设置里的样子。 */
 interface Plug { name: string; about: string; on(): boolean; make(): Package; save(on: boolean): Partial<Settings>; /** 接上之前还差主人填什么。 */ asks?(): string | null; before?(body: Body, signal: AbortSignal): Promise<void>; after?(): void }
 function settingsOf(dir: string): Settings {
   const file = join(dir, "settings.json");
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Settings : {};
-}
-/** 用谁来搜。密钥只从环境变量拿，不写进文件。不填就用 Codex 自带的。 */
-function searchSettings(dir: string): SearchSettings {
-  const saved = settingsOf(dir).search;
-  return { provider: saved?.provider, endpoint: saved?.endpoint, apiKey: process.env.XUANWU_SEARCH_KEY };
 }
 
 /** 从启动参数和设置里选模型，或像考题那样直接接上给定的模型。 */
@@ -72,7 +67,9 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
   const clockFile = join(dir, "clock.json");
-  const brains = options.models ? await openModels(dir, options.models, settingsOf(dir).models, options.real) : options;
+  const readSearch = () => settingsOf(dir).search;
+  const brains = options.models ? await openModels(dir, options.models, settingsOf(dir).models, options.real, readSearch) : options;
+  const source = brains.models?.source ?? openSearch(readSearch).source;
   const real = !!brains.researcher;
   const researcher = () => brains.researcher!;
   const home = realpathSync(options.home ?? homedir());
@@ -97,7 +94,7 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
   const cover = real ? await veil(dir, ["work", "skills"], options.secrets ?? []) : undefined;
   // 隔离工具坏了，有订阅凭据或密钥时不能裸跑命令或本地 MCP。
   const accounts = brains.models?.view();
-  const guard = real && !cover && (accounts?.chatgpt.status === "checking" || accounts?.keys.some(one => one.hasKey)) ? ["/usr/bin/false"] : cover;
+  const guard = real && !cover && (accounts?.chatgpt.status === "checking" || accounts?.keys.some(one => one.hasKey) || accounts?.search.saved.length) ? ["/usr/bin/false"] : cover;
   if (real && !cover) console.error("[core] 这台电脑藏不住凭据，玄武跑的命令读得到");
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
   const dingtalk = (settings: ChatSettings) => chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings });
@@ -164,8 +161,10 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
   const core: Core = new Core({
     dir, clock, get brain() { return brains.brain; },
     packages: [...(lab ? lab.world.packages() : [
-      researchPackage({ brain: researcher, source: () => sourceOf(searchSettings(dir)) }),
-      agentPackage({ brain: researcher, core: () => core, web: () => sourceOf(searchSettings(dir)) }),
+      researchPackage({ brain: researcher, source, missing: (job, reason) => {
+        if (!core.dead && core.jobs.row(Number(job.slice(1))).by_owner) core.record("system", reason, "程序");
+      } }),
+      agentPackage({ brain: researcher, core: () => core, web: source }),
       ...nodes!.packages(), mcp!.package(), installPackage({ skills: new Skills(join(dir, "skills")) }),
     ]), ...Object.values(plugs).filter(one => one.on()).map(one => one.make())],
     dailyTokenAlert: options.dailyTokenAlert, sorter: brains.sorter && modelSorter(() => brains.sorter!),
@@ -291,6 +290,12 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
 
   /** 主人在网页上能做的事。按钮都直接绑定那一件，不经过模型。 */
   const doors: Record<string, (body: Body, signal: AbortSignal) => unknown> = {
+    search: async (body, signal) => {
+      if (!brains.models) throw new Refused("这里不能改搜索。");
+      if (real && !cover && body.apiKey) throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
+      await brains.models.search(body, signal, keep);
+      core.changed();
+    },
     "api-keys": async (body, signal) => {
       if (!brains.models) throw new Refused("这里不能改密钥。");
       if (real && !cover && body.act === "save") throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
@@ -519,8 +524,9 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Refused("内容没写对");
         server.timeout(request, 0); // 有的要等主人去别处点
         const answer = await doors[name](body as Body, request.signal);
-        return Response.json(answer ?? {}, name === "chatgpt" || name === "api-keys" ? { headers: { "cache-control": "no-store" } } : {});
+        return Response.json(answer ?? {}, name === "chatgpt" || name === "api-keys" || name === "search" ? { headers: { "cache-control": "no-store" } } : {});
       } catch (error) {
+        if (name === "search") return Response.json({ error: error instanceof Refused ? error.message : "搜索没改成，请重试。" }, { status: 409, headers: { "cache-control": "no-store" } });
         if (name === "api-keys") return Response.json({ error: error instanceof Refused ? error.message : "密钥没改成，请重试。" }, { status: 409 });
         if (name === "chatgpt") return Response.json({ error: error instanceof Refused ? error.message : "登录请求没办成，请重试。" }, { status: 409 });
         if (error instanceof NeedsCode) return Response.json({ error: error.message, command }, { status: 428 });

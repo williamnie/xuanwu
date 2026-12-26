@@ -1,12 +1,13 @@
 /// <reference lib="dom" />
 import { chatgptPanel, type LoginRequest } from "./chatgptPanel.ts";
 import { keyPanel } from "./keyPanel.ts";
+import { searchPanel } from "./searchPanel.ts";
 import { note, tag } from "./dom.ts";
 import type { ModelSettings, ModelView } from "./models.ts";
 
 /** 两格一起保存。试问时留在原地，随时推来的对话、用量等变化不打断选择。 */
-export function modelPanel(save: (change: Partial<ModelSettings>, report: (text: string) => void) => Promise<boolean>, login: LoginRequest, keyRequest: LoginRequest) {
-  const account = chatgptPanel(login), keys = keyPanel(keyRequest);
+export function modelPanel(save: (change: Partial<ModelSettings>, report: (text: string) => void) => Promise<boolean>, login: LoginRequest, keyRequest: LoginRequest, searchRequest: LoginRequest) {
+  const account = chatgptPanel(login), keys = keyPanel(keyRequest), search = searchPanel(searchRequest);
   const main = tag("select", "ds-input", { "aria-label": "主脑" });
   const helper = tag("select", "ds-input", { "aria-label": "帮手" });
   const field = (title: string, control: HTMLSelectElement, about: string) =>
@@ -26,7 +27,7 @@ export function modelPanel(save: (change: Partial<ModelSettings>, report: (text:
     billing, note("先问一句，能回话才换。下一回合生效，手头的事由原来的模型做完。"),
     submit, message, note("这里的选择不影响派出去写代码时用的模型。"));
 
-  const root = tag("div", "", {}, form, keys.root, account.root);
+  const root = tag("div", "", {}, form, search.root, keys.root, account.root);
   let view: ModelView, busy = false;
   const key = (one: ModelSettings["main"]) => one.provider + "/" + one.model;
   function reset() {
@@ -38,7 +39,8 @@ export function modelPanel(save: (change: Partial<ModelSettings>, report: (text:
   function show(next: ModelView) {
     account.show(next.chatgpt);
     keys.show(next);
-    if (view && JSON.stringify(view) === JSON.stringify(next)) return;
+    search.show(next.search);
+    if (view && JSON.stringify({ ...view, search: next.search }) === JSON.stringify(next)) return;
     if (view && view.chatgpt.status !== next.chatgpt.status && !busy) message.replaceChildren();
     view = next;
     const names = new Map(view.keys.map(one => ["key:" + one.provider, one.name + (one.hasKey ? " · 按量付费" : "")]));
@@ -70,5 +72,5 @@ export function modelPanel(save: (change: Partial<ModelSettings>, report: (text:
     else reset();
     busy = main.disabled = helper.disabled = false;
   };
-  return { root, show, clear: keys.clear };
+  return { root, show, clear() { keys.clear(); search.clear(); } };
 }

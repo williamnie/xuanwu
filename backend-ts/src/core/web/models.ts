@@ -4,6 +4,7 @@ import { type ChatGPTMock, type ChatGPTView, openChatGPT } from "../chatgpt.ts";
 import { type Brain, codexBrain, type Used } from "../model.ts";
 import { modelFailure } from "../modelFailure.ts";
 import { Refused } from "../turn.ts";
+import { openSearch, type SearchChoice, type SearchView } from "./search.ts";
 
 const roles = ["main", "helper"] as const;
 type Role = typeof roles[number];
@@ -11,7 +12,7 @@ const label = { main: "主脑", helper: "帮手" };
 const CODEX = "openai-codex";
 interface Choice { provider: string; model: string }
 export type ModelSettings = Record<Role, Choice>;
-export interface ModelView extends ModelSettings { choices: Choice[]; keys: KeyView[]; chatgpt: ChatGPTView }
+export interface ModelView extends ModelSettings { choices: Choice[]; keys: KeyView[]; chatgpt: ChatGPTView; search: SearchView }
 type Make = (model: string, dir: string) => Promise<Brain>;
 export interface ModelDefaults { main: string; helper: string; make?: Make; chatgpt?: ChatGPTMock; keyFetch?: KeyFetch }
 
@@ -38,9 +39,10 @@ async function probe(brain: Brain, signal: AbortSignal): Promise<void> {
 }
 
 /** 正在跑的回合和活各自留着原来的 Brain。只有接新活时才读这里的选择。 */
-export async function openModels(dir: string, defaults: ModelDefaults, saved: Partial<ModelSettings> | undefined, real: boolean) {
+export async function openModels(dir: string, defaults: ModelDefaults, saved: Partial<ModelSettings> | undefined, real: boolean, readSearch: () => SearchChoice | undefined) {
   const chatgpt = await openChatGPT(dir, defaults.chatgpt);
   const keys = openKeys(dir, defaults.keyFetch);
+  const search = openSearch(readSearch, keys.search);
   const providers = new Map<string, Make>([[CODEX, defaults.make ?? codexBrain], ["openai", chatgpt.make]]);
   const make = (choice: Choice) => choice.provider.startsWith("key:")
     ? keys.make(choice.provider, choice.model) : providers.get(choice.provider)!(choice.model, dir);
@@ -115,7 +117,14 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
     get sorter() { return active.helper.brain; },
     get researcher() { return real ? active.helper.brain : undefined; },
     models: {
-      view: (): ModelView => ({ main: active.main.choice, helper: active.helper.choice, choices: choices(), keys: keys.view(), chatgpt: chatgpt.view() }),
+      view: (): ModelView => ({ main: active.main.choice, helper: active.helper.choice, choices: choices(), keys: keys.view(), chatgpt: chatgpt.view(), search: search.view(active.helper.brain.model.provider) }),
+      source: search.source,
+      async search(body: Record<string, unknown>, signal: AbortSignal, keep: (change: { search: SearchChoice }) => void) {
+        if (saving) throw new Refused("正在试问或试搜，等一下再改。");
+        saving = true;
+        try { await search.save(body, active.helper.brain, signal, keep); }
+        finally { saving = false; }
+      },
       save, apiKeys, start: chatgpt.start, close: chatgpt.close,
       chatgpt(body: Record<string, unknown>) {
         if (saving) throw new Refused("还在试问模型，等它答完再改登录。");
