@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep, getCurrentTools } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
+import { dayKey } from "../clock.ts";
 import { bench } from "../exam/bench.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import { newCode } from "./browsers.ts";
@@ -117,6 +118,7 @@ test("拨快时钟：路上该响的都响，关掉再开，时间不倒回去�
   let lab = await open([uses(call("set_alarm", { at: "2099-01-01 08:00", why: "主人要的", say: "交物业费" })), say("好。"), say("") /* 夜里收尾 */]);
   await lab.post("say", { text: "到时提醒我交物业费" });
   let state = await lab.until(s => talk(s, "reply").length === 1);
+  const day = dayKey(state.talk[0].at);
   expect(state.alarms.length).toBe(1);
   await lab.post("forward", { minutes: 24 * 60 });
   state = await lab.until(s => s.skew >= 86_400_000 && !s.forwarding);
@@ -125,7 +127,9 @@ test("拨快时钟：路上该响的都响，关掉再开，时间不倒回去�
   lab = await open([], dir);
   const after = await lab.state();
   expect(after.skew).toBeGreaterThanOrEqual(86_400_000);
-  expect(talk(after, "reply")).toEqual(["好。"]);
+  expect(talk(after, "reply")).toEqual([]);
+  const saved = await (await lab.get("/api/talk?day=" + day)).json();
+  expect(talk(saved, "reply")).toEqual(["好。"]);
   expect(after.alarms.length).toBe(1);
 });
 
