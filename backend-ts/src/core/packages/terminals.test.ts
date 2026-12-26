@@ -134,3 +134,15 @@ test("只认主人自己装的命令：玄武依赖里自带的同名命令不�
   expect(installed("xw-pi", `${bundled}:${own}`)).toBe(join(own, "xw-pi"));
   expect(ownPath(`${bundled}:${own}:/usr/bin`)).toBe(`${own}:/usr/bin`);
 });
+
+test("纯终端的状态不明时不能据此判断卡死，回到空闲再按文件交差", async () => {
+  const lab = herdr(async (agent, file) => {
+    agent.agent_status = "unknown";
+    await Bun.sleep(50);
+    writeFileSync(file, "做完了");
+    agent.agent_status = "idle";
+  });
+  await lab.run().done;
+  expect(lab.steps.filter(one => one.waiting !== undefined)).toEqual([{ waiting: true }, { waiting: false }]);
+  expect(lab.steps.at(-1)).toEqual({ said: "做完了" });
+});

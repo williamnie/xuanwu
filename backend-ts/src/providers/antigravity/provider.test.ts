@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { coderOf } from "../../core/packages/coders.ts";
 import { resolveExecutionPolicy } from "../core/policyResolution.ts";
 import type { ExecutionPolicyRequest } from "../core/policyContracts.ts";
 import { createProviderRegistry } from "../core/registry.ts";
@@ -35,7 +36,7 @@ function policy(input: Omit<ExecutionPolicyRequest, "contract">) {
 }
 
 /** 默认隔离模式（strict，全部策略可执行）；shared 时用 home 下的 antigravity-cli/settings.json。 */
-function fakeProvider(options: { cancelGraceMs?: number; shared?: { toolPermission?: string } } = {}) {
+function fakeProvider(options: { loseCancel?: boolean; cancelGraceMs?: number; shared?: { toolPermission?: string } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "xw-agy-"));
   const state = join(dir, "state.json");
   if (options.shared?.toolPermission) {
@@ -51,7 +52,11 @@ function fakeProvider(options: { cancelGraceMs?: number; shared?: { toolPermissi
   }, {
     cancelGraceMs: options.cancelGraceMs,
     home: dir,
-    transportFactory: () => new AcpTransport({ command: process.execPath, args: [FAKE_AGENT], env: { FAKE_ACP_STATE: state } })
+    transportFactory: () => {
+      const acp = new AcpTransport({ command: process.execPath, args: [FAKE_AGENT], env: { FAKE_ACP_STATE: state } });
+      if (options.loseCancel) acp.notify = () => {};
+      return acp;
+    }
   });
   cleanup.push(async () => {
     await provider.stop();
@@ -273,4 +278,13 @@ describe("Antigravity 历史与注册", () => {
     await registry.startConfigured({ antigravity: { command: "/nonexistent/agy", cwd: "", env: {}, timeoutMs: 1000, enabled: true } });
     expect(registry.describe(antigravityManifest().id).state).not.toBe("ready");
   });
+});
+
+test("ACP 发取消没有回音，不能拿本地超时当成确认停干净", async () => {
+  const { dir, provider } = fakeProvider({ loseCancel: true, cancelGraceMs: 40 });
+  let started = false;
+  const run = coderOf(provider, () => ({})).run({ job: "J1", cwd: dir, prompt: "HANG", whole: "HANG", mode: "change", step: step => { if (step.thread) started = true; } });
+  run.done.catch(() => {});
+  await waitFor(() => started && provider.runtimeStatus().active_sessions === 1);
+  expect(await run.stop()).toBe(false);
 });

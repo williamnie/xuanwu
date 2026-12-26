@@ -12,7 +12,7 @@ import { HerdrRequestError, herdrSocket, inspectHerdr, shellQuote, type HerdrRpc
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
-function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: boolean; transcript?: string; agentGetErrors?: string[]; idleCloseMs?: number } = {}) {
+function fixture(timeoutMs = 2000, opts: { closeFails?: boolean; history?: boolean; resumeExits?: boolean; transcript?: string; agentGetErrors?: string[]; idleCloseMs?: number } = {}) {
   let session = "", settings = "", url = "", token = "", state = "idle";
   // pane 里的前台进程：claude 运行中、退回裸 shell、或用户另起的命令。
   let foreground: "claude" | "shell" | "other" = "claude";
@@ -23,6 +23,7 @@ function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: bool
   const rpc: HerdrRpc = async (method, params) => {
     calls.push({ method, params });
     if (method === "workspace.create") { workspaces++; foreground = "claude"; return { root_pane: { pane_id: `w${workspaces}:p1`, terminal_id: `term_${workspaces}` } }; }
+    if (method === "pane.close" && opts.closeFails) throw new Error("close failed");
     if (method === "pane.get") return { pane: { pane_id: params.pane_id, terminal_id: `term_${workspaces}` } };
     if (method === "pane.process_info") return { process_info: { shell_pid: 10, foreground_process_group_id: foreground === "shell" ? 10 : 20 } };
     if (method === "pane.read") return { read: { text: "Error: No conversation found" } };
@@ -312,4 +313,10 @@ test("herdr 轮询发现 Claude 正在等人点和解除等待时通知执行者
   await waitFor(() => f.events.some(event => event.raw?.method === "herdr/status" && event.status === "idle"));
   expect(f.events.some(event => event.runEvent?.terminal)).toBe(false);
   await f.finish();
+});
+
+test("Claude 收到 Esc 但终端关不掉时，中断不能报成功", async () => {
+  const f = fixture(2000, { closeFails: true });
+  const session = await f.provider.createSession(f.input);
+  await expect(f.provider.interrupt({ session: { provider: "claude", sessionId: session.thread_id } })).rejects.toThrow();
 });

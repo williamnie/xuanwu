@@ -461,3 +461,11 @@ describe("P10: Pi factory 与 manifest", () => {
       expect(registry.describe(asProviderId("pi-coding-agent")).state).toBe("ready");
     });
 });
+
+test("Pi 的 transport 叫停后仍在跑，中断不能报成功", async () => {
+  const transport = new FakePiTransport();
+  await transport.start();
+  transport.stop = async () => {};
+  const provider = new PiExecutorProvider({ transport });
+  await expect(provider.interrupt({ session: { provider: "pi-coding-agent", sessionId: "s" } })).rejects.toThrow();
+});
