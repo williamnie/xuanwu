@@ -13,6 +13,8 @@ export interface Cause { turn: number; from: string; name: string; byOwner: bool
 export interface GrantSpec {
   /** 谁能触发：程序核实过的名字；定时的写“闹钟”。 */
   who: string[];
+  /** 由程序按来信绑定，与 who 一一对应。旧授权没有这一项。 */
+  accounts?: string[];
   action: string;
   /** 动作的每个参数各写一个样子，* 代表任意一段。 */
   args: Record<string, string>;

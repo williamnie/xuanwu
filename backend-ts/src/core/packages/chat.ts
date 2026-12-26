@@ -57,7 +57,6 @@ const KINDS: Record<string, string> = { image: "图片", video: "视频", audio:
 const TAKEN = ["主人", "闹钟", "巡视", "玄武", "程序", "网页"];
 /** 名字、群名、文件名都是外面的人能随便改的，会出现在程序写的那几行里。 */
 const clean = (text: string, max = 40) => { const flat = text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ").replace(/[｜│「」【】]/g, "").trim(); return flat.length > max ? `${flat.slice(0, max)}…` : flat; };
-const plain = (text: string) => text.replace(/\s+/g, "");
 
 /**
  * 接一个聊天软件。收发用老玄武测过的插件，这里只做三件事：把消息变成来信、把会话变成能发的地方、记一份能翻的底。
@@ -67,7 +66,7 @@ export function chatPackage(options: Options): Package {
   const { plugin, name, clock, settings } = options;
   const [quietFor, quietMost] = options.quiet ?? [45_000, 3 * MINUTE];
   const link = plugged(plugin, settings.set, options.dir, options.backoff, options.pollEvery);
-  const byHistory = link.source.catch_up === "history";
+  const byHistory = link.source.catch_up === "history", feishu = plugin === "feishu-user";
   mkdirSync(options.dir, { recursive: true });
   const db = new Database(join(options.dir, `${plugin}.db`), { create: true });
   db.run("pragma journal_mode=wal");
@@ -99,7 +98,7 @@ export function chatPackage(options: Options): Package {
     else run("insert into chats (key,ref,type,label,target,last_at) values (?,?,?,?,?,?)", key, `${kind}${get<{ n: number }>("select count(*) n from chats where ref like ?", `${kind}%`)!.n + 1}`, type === "direct" ? "direct" : "group", named || clean(label), target ? JSON.stringify(target) : null, at);
     return get<Chat>("select * from chats where key=?", key)!;
   }
-  /** 长期授权按名字认人，所以一个名字只归第一个用它的号；后来重名的、改名来的，名字后面带上记号。 */
+  /** 重名的人在显示时加记号。授权另按插件和账号核对。 */
   function nameOf(key: string, given: string): string {
     const said = clean(given.replace(/[（）()]/g, " "), 30) || "没名字";
     if (key.startsWith("name:")) return `${said}（没核实是谁）`;
@@ -129,7 +128,7 @@ export function chatPackage(options: Options): Package {
   function take(line: SourceEventLine, from: "live" | "gap" | "look", since = 0): void {
     const at = Date.parse(line.occurred_at);
     const chat = chatOf(line.chat.key, line.chat.type, line.chat.label, line.reply_target, at);
-    const mine = line.is_self ? byUs(chat, line, at) ? 2 : 1 : 0;
+    const mine = line.is_self ? byUs(chat, line) ? 2 : 1 : 0;
     if (mine === 1) setMeta("self", line.sender.name);
     const self = meta("self");
     // 补回来的历史里没有“@ 了谁”，只能看正文。
@@ -142,28 +141,26 @@ export function chatPackage(options: Options): Package {
     const fresh = from === "live" || (from === "gap" && at >= since);
     const sender = line.sender.key, waits = fresh && (called > 0 || (mine === 1 && !muted(chat)));
     const old = get<Said>("select * from messages where source=?", line.id);
-    if (old && old.given === HISTORY_ONLY && fresh) {
-      run("update messages set call=?, mine=?, given=? where id=?", called, mine, waits ? 0 : 1, old.id);
-      if (waits) settle(chat);
-      return;
-    }
-    if (old) {
+    if (old && !(old.given === HISTORY_ONLY && fresh)) {
       // 同一条 @ 我的，可能先从“所有群消息”那边来一次。
       if (!called || old.call || !fresh) return;
       run("update messages set call=1, given=0 where id=?", old.id);
       return settle(chat);
     }
-    const given = from === "look" && link.source.mode === "poll" ? HISTORY_ONLY : waits ? 0 : 1;
-    run("insert into messages (chat,source,sender,name,mine,body,at,files,call,given) values (?,?,?,?,?,?,?,?,?,?)", chat.id, line.id, sender, mine ? "" : nameOf(sender, line.sender.name), mine, line.text, at,
-      JSON.stringify((line.attachments ?? []).map(file => ({ ...file, name: clean(file.name, 60) }))), called, given);
+    const given = from === "look" ? HISTORY_ONLY : waits ? 0 : 1;
+    // 历史可能缺发送账号或 @ 信息。正式到达时整条更新，保留本地消息编号。
+    run(`insert into messages (chat,source,sender,name,mine,body,at,files,call,given) values (?,?,?,?,?,?,?,?,?,?)
+      on conflict(source) do update set chat=excluded.chat, sender=excluded.sender, name=excluded.name, mine=excluded.mine,
+      body=excluded.body, at=excluded.at, files=excluded.files, call=excluded.call, given=excluded.given where messages.given=?`, chat.id, line.id, sender, mine ? "" : nameOf(sender, line.sender.name), mine, line.text, at,
+      JSON.stringify((line.attachments ?? []).map(file => ({ ...file, name: clean(file.name, 60) }))), called, given, HISTORY_ONLY);
     // 他 @ 完接着补的一句也等一等，一起送。
     if (waits || get("select 1 from messages where chat=? and given=0 and call>0 and sender=?", chat.id, sender)) settle(chat);
   }
   /** 主人的号发出来的，是不是玄武刚替他发的那句。 */
-  function byUs(chat: Chat, line: SourceEventLine, at: number): boolean {
-    const hit = all<{ action: string; body: string; source: string | null }>("select * from sent where chat=? and (source=? or (source is null and abs(at-?)<?)) order by at desc", chat.id, line.id, at, 10 * MINUTE).find(row => row.source === line.id || plain(row.body) === plain(line.text));
-    if (hit && !hit.source) run("update sent set source=? where action=?", line.id, hit.action);
-    return !!hit;
+  function byUs(chat: Chat, line: SourceEventLine): boolean {
+    // 同一句话可能是主人自己发的，不能拿相似正文反填发送回执。
+    const sent = get<{ action: string }>("select action from sent where chat=? and source=?", chat.id, line.id);
+    return !!sent && meta(`receipt:${sent.action}`) === line.id;
   }
 
   /** 人说一件事常常分几句，等这个会话安静下来再送，免得拆成两件。 */
@@ -179,17 +176,21 @@ export function chatPackage(options: Options): Package {
     const rows = all<Said>("select * from messages where chat=? and given=0 order by at, id", id);
     if (!rows.length) return;
     const calls = rows.filter(row => row.call), own = rows.filter(row => row.mine === 1);
-    const quote = own.map(row => `${hm(row.at)}“${clean(row.body, 200)}”`).join("；");
     for (const sender of new Set(calls.map(row => row.sender))) {
       const first = calls.find(row => row.sender === sender)!;
-      const words = all<Said>("select * from messages where chat=? and sender=? and mine=0 and (given=0 or (id>? and at>=?)) order by at, id", id, sender, first.id, first.at);
+      const words = all<Said>("select * from messages where chat=? and sender=? and mine=0 and (given=0 or (given=1 and call=0 and id>? and at>=?)) order by at, id", id, sender, first.id, first.at);
       const last = words.at(-1)!;
+      // 搜索索引有延迟，主人回的话有时比对方问的还先收到。
+      const replies = feishu && !own.some(row => row.at >= last.at)
+        ? [...own, ...all<Said>("select * from messages where chat=? and mine=1 and given!=0 and at>=? order by at desc,id desc limit 1", id, last.at)]
+        : own;
+      const quote = replies.map(row => `${hm(row.at)}“${clean(row.body, 200)}”`).join("；");
       const files = words.flatMap(filesIn);
       const others = chat.type === "group" ? get<{ n: number }>("select count(*) n from messages where chat=? and at>? and at<=? and not (sender=? and at>=?)", id, Math.max(chat.told_at, last.at - DAY), last.at, sender, first.at)!.n : 0;
       deliver({
-        who: "other", name: last.name, channel: channelOf(chat), saidAt: last.at, key: `${plugin}:${last.source}`,
+        who: "other", name: last.name, sender: sender.startsWith("name:") ? undefined : `${plugin}:${sender}`, channel: channelOf(chat), saidAt: last.at, key: `${plugin}:${last.source}`,
         body: words.length > 1 ? words.map(row => `${hm(row.at)} ${row.body}`).join("\n") : last.body,
-        note: [chat.type !== "group" ? "" : words.some(row => row.call === 1) ? "群里@了主人" : "没有@主人，主人说过这个群要看", quote ? `${own.at(-1)!.at >= last.at ? "主人看到后自己已经回了他（是说给对方听的）" : "主人自己在这里也说了话，是说给对方听的"}：${quote}` : "", files.length ? `带了附件，要看用 ${plugin}_file 取：${files.join("、")}` : "",
+        note: [chat.type !== "group" ? "" : words.some(row => row.call === 1) ? "群里@了主人" : "没有@主人，主人说过这个群要看", quote ? `${replies.at(-1)!.at >= last.at ? "主人看到后自己已经回了他（是说给对方听的）" : "主人自己在这里也说了话，是说给对方听的"}：${quote}` : "", files.length ? `带了附件，要看用 ${plugin}_file 取：${files.join("、")}` : "",
           others ? `这个群里还有 ${others} 条别的消息，要看用 ${plugin}_read 翻` : ""].filter(Boolean).join("；") || undefined,
       });
     }
@@ -271,7 +272,7 @@ export function chatPackage(options: Options): Package {
   // —— 发 ——
 
   const send: Action<{ chat: string; text: string }> = {
-    name: `${plugin}_send`, level: "send",
+    name: `${plugin}_send`, level: "send", confirmEach: feishu,
     description: `用主人自己的${name}号发一条消息，对方看到的就是主人说的。只能发给已有的会话，会话写编号，例如 单聊3、群2；不知道编号先用 ${plugin}_chats 找。`,
     params: Type.Object({ chat: Type.String({ description: "会话编号" }), text: Type.String({ description: "原样发出去的文字" }) }),
     refuse: ({ chat, text }) => {
@@ -279,33 +280,41 @@ export function chatPackage(options: Options): Package {
       return !to ? `没有 ${chat} 这个会话，先用 ${plugin}_chats 找` : !to.target ? `${chat} 还不知道往哪发，要等对方先说一句` : !text?.trim() ? "没写要发什么" : [...text].length > MAX_TEXT ? `一条最多 ${MAX_TEXT} 个字` : undefined;
     },
     preview: ({ chat, text }) => `${name}发给${where(chat)}：“${text}”`,
-    words: args => args.text, about: args => args.chat,
+    words: args => args.text, about: feishu ? undefined : args => args.chat,
     // 编号写在群名前面，群名里写什么都冒充不了。
     replyTo: (mail, text) => { const ref = mail.channel.startsWith(name) && /^(?:单聊|群)\d+/.exec(mail.channel.slice(name.length))?.[0]; return ref && find(ref) ? { chat: ref, text } : undefined; },
     show: (key, value) => key === "chat" ? where(value) : key === "text" && value === "*" ? "任何内容" : value,
     async run({ chat, text }, id) {
       const to = find(chat);
       if (!to?.target) return { ok: false, text: `没有 ${chat} 这个会话了` };
-      run("insert or replace into sent (action,chat,body,at) values (?,?,?,?)", id, to.id, text, clock.now());
+      const claim = db.query("insert or ignore into sent (action,chat,body,at) values (?,?,?,?)").run(id, to.id, text, clock.now());
+      if (!claim.changes) throw new Error("这条消息已经尝试发送过，不能重发");
       const target = JSON.parse(to.target) as Record<string, unknown>, key = `${meta("salt")}-${id}`;
       let got = await link.send(key, target, text);
       // 说没发出去，也可能是发出去了没听到回音。同一个编号再试一次，对面认得，不会发两遍。
-      if (got.kind === "failed") got = await link.send(key, target, text);
+      if (!feishu && got.kind === "failed") got = await link.send(key, target, text);
       if (got.kind === "unknown") throw new Error(got.reason);
       if (got.kind === "failed") return { ok: false, text: got.reason };
-      if (got.providerMessageRef) {
-        run("update sent set source=? where action=?", got.providerMessageRef, id);
-        run("update messages set mine=2, given=1 where source=?", got.providerMessageRef);
-        run("insert or ignore into messages (chat,source,sender,name,mine,body,at,files,call,given) values (?,?,'','',2,?,?,'[]',0,1)", to.id, got.providerMessageRef, text, clock.now());
-      } else run("update sent set source=coalesce(source,'') where action=?", id);
+      const ref = got.providerMessageRef;
+      if (!ref) throw new Error(`${name}没有返回消息编号，无法确认是否发出`);
+      db.transaction(() => {
+        // 老版本的 source 可能是从相似正文推断出来的，另记真正的回执。
+        setMeta(`receipt:${id}`, ref);
+        run("update sent set source=? where action=?", ref, id);
+        run("update messages set mine=2, given=1 where source=?", ref);
+        run("insert or ignore into messages (chat,source,sender,name,mine,body,at,files,call,given) values (?,?,'','',2,?,?,'[]',0,1)", to.id, ref, text, clock.now());
+      })();
       return { ok: true, text: "发出去了" };
     },
     async check(id) {
       const row = get<{ chat: number; body: string; at: number; source: string | null }>("select * from sent where action=?", id);
-      if (!row) return "not_done";
-      if (row.source !== null) return "done";
-      const got = await link.history(targetOf(get<Chat>("select * from chats where id=?", row.chat)!), row.at - MINUTE, clock.now() + MINUTE);
-      return got.lines.some(line => line.is_self && Date.parse(line.occurred_at) >= row.at - MINUTE && plain(line.text) === plain(row.body)) ? "done" : "unknown";
+      if (row?.source && meta(`receipt:${id}`) === row.source) return "done";
+      if (!row || feishu) return "unknown";
+      // 钉钉能查到毫秒级发信时间。只认原会话里本人在那一刻发的唯一一条原文，不能复用别的动作的回执。
+      const got = await link.history(targetOf(get<Chat>("select * from chats where id=?", row.chat)!), row.at - MINUTE, row.at + MINUTE);
+      const matches = got.lines.filter(line => line.is_self && Date.parse(line.occurred_at) === row.at && line.text === row.body);
+      if (got.error || matches.length !== 1 || get("select 1 from sent where action!=? and (source=? or (chat=? and at=? and body=?))", id, matches[0].id, row.chat, row.at, row.body)) return "unknown";
+      return "done";
     },
   };
   /** 给主人看的：写得出是谁。带 * 的是一类会话。 */
@@ -393,6 +402,8 @@ export function chatPackage(options: Options): Package {
     receive(give) {
       deliver = give;
       try { takeOver(); } catch (error) { give({ who: "feed", name, channel: name, body: `老玄武认识的${name}会话没接过来：${error instanceof Error ? error.message : String(error)}` }); }
+      // 在检查登录和首次联网前就固定搜索起点，和插件首次默认的时间窗一致。
+      if (feishu && !meta("cursor")) setMeta("cursor", new Date(Date.now() - (link.source.interval_ms ?? MINUTE)).toISOString());
       // 上次还连着的时候到现在，都算断开。
       const alive = meta("alive");
       if (byHistory && alive && !meta("gap")) setMeta("gap", alive);

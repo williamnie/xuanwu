@@ -8,10 +8,13 @@ export interface Letter {
   saidAt?: number; note?: string; todo?: number; followsUp?: boolean; key?: string; files?: Attached[];
   /** 系统送来的，但里面是人说的话，例如主人自己在钉钉里跟别人说的。要过分拣。 */
   spoken?: boolean;
+  /** 插件名加稳定账号。只有名字时留空，不参与长期授权。 */
+  sender?: string;
 }
 export interface Mail extends Row {
   id: number; who: Who; name: string; channel: string; body: string; note: string | null;
   said_at: number; received_at: number; todo: number | null; follows_up: number; tries: number; key: string | null; files: string;
+  sender?: string | null;
   /** 分拣送去了哪：wake | report | reported（汇报过了）| keep；没过分拣的是空的。 */
   route?: string | null; why?: string | null;
 }
@@ -25,7 +28,7 @@ export class Inbox {
     if (letter.key && this.store.get("select 1 from inbox where key=?", letter.key)) return undefined;
     const now = this.clock.now();
     return this.store.insert("inbox", {
-      who: letter.who, name: letter.name, channel: letter.channel, body: letter.body, note: letter.note,
+      who: letter.who, sender: letter.sender, name: letter.name, channel: letter.channel, body: letter.body, note: letter.note,
       said_at: letter.saidAt ?? now, received_at: now, todo: letter.todo, follows_up: letter.followsUp ? 1 : 0, key: letter.key, files: JSON.stringify(letter.files ?? []), state: sorting ? "sorting" : "new",
     });
   }
@@ -36,7 +39,7 @@ export class Inbox {
     const first = waiting.find(mail => mail.who === "owner") ?? (ownerOnly ? undefined : waiting[0]);
     if (!first) return [];
     if (first.who !== "owner" && first.who !== "other" && first.who !== "ai") return [first];
-    return waiting.filter(mail => mail.who === first.who && mail.name === first.name && mail.channel === first.channel);
+    return waiting.filter(mail => mail.who === first.who && mail.name === first.name && mail.channel === first.channel && mail.sender === first.sender);
   }
 
   take(ids: number[]): void { this.mark(ids, "state='taken', tries=tries+1"); }

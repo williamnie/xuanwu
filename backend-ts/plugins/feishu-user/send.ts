@@ -27,7 +27,12 @@ try {
 }
 const code = sendExitCode(result.code, result.signaled);
 if (code === 0) {
-  process.stdout.write(`${JSON.stringify({ type: "receipt", provider_message_ref: sendReceiptRef(result.stdout) })}\n`);
+  const ref = sendReceiptRef(result.stdout);
+  if (!ref) {
+    process.stderr.write("feishu-user send: 没有可信的消息编号，结果未知\n");
+    process.exit(3);
+  }
+  process.stdout.write(`${JSON.stringify({ type: "receipt", provider_message_ref: ref })}\n`);
   process.exit(0);
 }
 process.stderr.write(`${(result.stderr || result.stdout).trim().slice(0, 1000)}\n`);

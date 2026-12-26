@@ -21,7 +21,8 @@ mkdirSync(request.outDir, { recursive: true });
 
 let lastError = "";
 for (const args of mediaArgs(request)) {
-  const proc = Bun.spawn(["dws", ...args], { cwd: request.outDir, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  // macOS 的 /var、/tmp 是别名。让子进程的逻辑工作目录和传入的路径一致，文件仍按真实路径校验。
+  const proc = Bun.spawn(["dws", ...args], { cwd: request.outDir, env: { ...process.env, PWD: resolve(request.outDir) }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) { lastError = dwsErrorSummary(stderr, stdout, code); continue; }
   const files = downloadedFiles(stdout, request.outDir) ?? listFiles(request.outDir);

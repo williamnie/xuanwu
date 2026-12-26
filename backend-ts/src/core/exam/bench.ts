@@ -26,7 +26,7 @@ export async function bench(given: Partial<CoreOptions> | ((clock: Clock) => Par
     async turn(from: Who, body: string, more: { name?: string; followsUp?: boolean; todo?: number; saidAt?: number } = {}): Promise<Turn> {
       self.end();
       const name = more.name ?? (from === "owner" ? "主人" : from === "other" ? "张三" : "闹钟");
-      const id = core.inbox.put({ who: from, name, channel: from === "owner" ? "手机" : "工作单聊", body, followsUp: more.followsUp, todo: more.todo, saidAt: more.saidAt })!;
+      const id = core.inbox.put({ who: from, name, sender: from === "other" || from === "ai" ? `fake:${name}` : undefined, channel: from === "owner" ? "手机" : "工作单聊", body, followsUp: more.followsUp, todo: more.todo, saidAt: more.saidAt })!;
       if (from === "owner") { core.record("owner", body, "手机"); core.gate.ownerSpoke(); }
       core.inbox.take([id]);
       core.inbox.read([id]);

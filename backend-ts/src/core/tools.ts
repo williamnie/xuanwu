@@ -176,7 +176,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }),
 
     tool("draft_grant", "主人说“以后这种直接做”时，起草一条长期授权。字段要写全，拿不准的问主人；主人在卡上点了才生效。只是把已有的收紧，主人说了马上生效。", Type.Object({
-      who: Type.Array(Type.String(), { description: "谁能触发，写来信里程序标的名字；到点自动做的写“闹钟”" }), action: S("哪个动作的工具名"),
+      who: Type.Array(Type.String(), { description: "谁能触发，写来信编号（如 #12）或能唯一认出账号的名字；到点自动做的写“闹钟”" }), action: S("哪个动作的工具名"),
       args: Type.Record(Type.String(), Type.String(), { description: "动作的每个参数各写一个样子，* 代表任意一段，例如 {\"version\":\"1.2.*\"}" }),
       times: Type.Integer({ minimum: 1, description: "每个周期最多几次" }), period: oneOf(["day", "week", "month"], "周期"), until: S("到哪天为止，YYYY-MM-DD"), why: S("主人的原话和用途"),
       amount_max: Type.Optional(Type.Number({ description: "单次最多多少钱，花钱的动作必填" })), amount_total: Type.Optional(Type.Number({ description: "每个周期一共最多多少钱，花钱的动作必填" })),

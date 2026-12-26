@@ -9,6 +9,7 @@ create table if not exists inbox (
   who text not null,              -- owner 主人 | other 别人 | ai 别的 AI | self 闹钟和巡视 | result 活和动作的结果 | feed 日历这类系统送来的变化
   name text not null,             -- 程序核实过的名字
   channel text not null,          -- 从哪个入口或渠道来
+  sender text,                    -- 渠道和稳定账号，没核实的不填
   said_at integer not null,
   received_at integer not null,
   body text not null,
@@ -111,7 +112,7 @@ export class Store {
     this.sqlite.run("pragma synchronous=full");
     this.sqlite.run(SCHEMA);
     // 早先建的库没有这几列，补上。
-    for (const [table, column, type] of [["inbox", "files", "text not null default '[]'"], ["conversation", "files", "text not null default '[]'"], ["inbox", "route", "text"], ["inbox", "why", "text"]]) if (!this.get("select 1 from pragma_table_info(?) where name=?", table, column)) this.sqlite.run(`alter table ${table} add column ${column} ${type}`);
+    for (const [table, column, type] of [["inbox", "sender", "text"], ["inbox", "files", "text not null default '[]'"], ["conversation", "files", "text not null default '[]'"], ["inbox", "route", "text"], ["inbox", "why", "text"]]) if (!this.get("select 1 from pragma_table_info(?) where name=?", table, column)) this.sqlite.run(`alter table ${table} add column ${column} ${type}`);
   }
 
   all<T extends Row = Row>(sql: string, ...args: SQLQueryBindings[]): T[] { return this.sqlite.query(sql).all(...args) as T[]; }

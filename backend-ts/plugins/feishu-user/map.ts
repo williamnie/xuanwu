@@ -421,9 +421,9 @@ export function sendArgs(request: SendRequest, options: { sendAsUser: boolean })
 export function sendReceiptRef(stdout: string): string {
   try {
     const data = envelopeData(stdout);
-    return str(data.message_id) || str(obj(data.message).message_id);
+    return safeId(str(data.message_id) || str(obj(data.message).message_id), "om_", "message_id");
   } catch {
-    return /"message_id"\s*:\s*"([^"]+)"/.exec(stdout)?.[1] ?? "";
+    return "";
   }
 }
 
@@ -434,7 +434,7 @@ export function sendReceiptRef(stdout: string): string {
 export function sendExitCode(larkCode: number, signaled: boolean): 0 | 1 | 3 {
   if (signaled) return 3;
   if (larkCode === 0) return 0;
-  return larkCode === 4 || larkCode === 5 ? 3 : 1;
+  return [1, 2, 3].includes(larkCode) ? 1 : 3;
 }
 
 // ── 身份 ──
