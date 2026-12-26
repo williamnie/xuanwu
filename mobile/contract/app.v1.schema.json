@@ -644,6 +644,249 @@
         }
       }
     },
+    "app.issue_list.v1": {
+      "$id": "app.issue_list.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "issues"
+      ],
+      "properties": {
+        "issues": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "project",
+              "machine",
+              "status",
+              "running",
+              "note",
+              "then"
+            ],
+            "properties": {
+              "id": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "machine": {
+                "type": "string"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "const": "queued",
+                    "type": "string"
+                  },
+                  {
+                    "const": "triage",
+                    "type": "string"
+                  },
+                  {
+                    "const": "cancelled",
+                    "type": "string"
+                  },
+                  {
+                    "const": "doing",
+                    "type": "string"
+                  },
+                  {
+                    "const": "needs_user",
+                    "type": "string"
+                  },
+                  {
+                    "const": "done",
+                    "type": "string"
+                  }
+                ]
+              },
+              "running": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "then": {
+                "anyOf": [
+                  {
+                    "const": "push",
+                    "type": "string"
+                  },
+                  {
+                    "const": "deploy",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "app.issue_detail.v1": {
+      "$id": "app.issue_detail.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "issue",
+        "version",
+        "body",
+        "result",
+        "commits"
+      ],
+      "properties": {
+        "issue": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "id",
+            "title",
+            "project",
+            "machine",
+            "status",
+            "running",
+            "note",
+            "then"
+          ],
+          "properties": {
+            "id": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "title": {
+              "type": "string"
+            },
+            "project": {
+              "type": "string"
+            },
+            "machine": {
+              "type": "string"
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "const": "queued",
+                  "type": "string"
+                },
+                {
+                  "const": "triage",
+                  "type": "string"
+                },
+                {
+                  "const": "cancelled",
+                  "type": "string"
+                },
+                {
+                  "const": "doing",
+                  "type": "string"
+                },
+                {
+                  "const": "needs_user",
+                  "type": "string"
+                },
+                {
+                  "const": "done",
+                  "type": "string"
+                }
+              ]
+            },
+            "running": {
+              "type": "boolean"
+            },
+            "note": {
+              "type": "string"
+            },
+            "then": {
+              "anyOf": [
+                {
+                  "const": "push",
+                  "type": "string"
+                },
+                {
+                  "const": "deploy",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "version": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "hash",
+              "subject"
+            ],
+            "properties": {
+              "hash": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "app.issue_move.v1": {
+      "$id": "app.issue_move.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "version",
+        "to"
+      ],
+      "properties": {
+        "version": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "const": "queued",
+              "type": "string"
+            },
+            {
+              "const": "triage",
+              "type": "string"
+            },
+            {
+              "const": "cancelled",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
     "app.brief.v1": {
       "$id": "app.brief.v1",
       "additionalProperties": false,

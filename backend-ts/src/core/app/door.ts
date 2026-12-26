@@ -153,7 +153,7 @@ export class Door {
   /** 插件自己的几页。 */
   private async plugged(path: string, device: Device, body?: Record<string, unknown>): Promise<Response | undefined> {
     for (const { phone } of this.o.core.packages) {
-      const got = await phone?.ask(path, body);
+      const got = await phone?.ask(path, body, device.name);
       if (!got) continue;
       if (body) this.o.used(device.name);
       if (got.did) this.o.core.journal.add("did", { text: `${got.did}，在${device.name}上` });

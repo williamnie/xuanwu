@@ -983,3 +983,57 @@ class AppTodoList {
     'closed_days': closedDays,
   };
 }
+
+// 看板：手机只能看和挪，不能从这里改正文。
+enum IssueStatus { needsUser, doing, queued, triage, done, cancelled }
+enum IssueTarget { queued, triage, cancelled }
+
+class AppIssue {
+  const AppIssue(this.id, this.title, this.project, this.machine, this.status, this.running, this.note, this.then);
+  final int id;
+  final String title, project, machine, note;
+  final IssueStatus status;
+  final bool running;
+  final String? then;
+
+  factory AppIssue.fromJson(Json json) => AppIssue(
+    json['id'] as int, _str(json, 'title'), _str(json, 'project'), _str(json, 'machine'),
+    _enum(IssueStatus.values, json['status']), json['running'] as bool, _str(json, 'note'), _optStr(json, 'then'),
+  );
+
+  Json toJson() => {
+    'id': id, 'title': title, 'project': project, 'machine': machine,
+    'status': wireName(status), 'running': running, 'note': note, 'then': then,
+  };
+}
+
+class AppIssueList {
+  const AppIssueList(this.issues);
+  final List<AppIssue> issues;
+  factory AppIssueList.fromJson(Json json) => AppIssueList(_list(json['issues'], AppIssue.fromJson));
+  Json toJson() => {'issues': issues.map((one) => one.toJson()).toList()};
+}
+
+class AppIssueDetail {
+  const AppIssueDetail(this.issue, this.version, this.body, this.result, this.commits);
+  final AppIssue issue;
+  final String version, body, result;
+  final List<({String hash, String subject})> commits;
+
+  factory AppIssueDetail.fromJson(Json json) => AppIssueDetail(
+    AppIssue.fromJson(_map(json['issue'])), _str(json, 'version'), _str(json, 'body'), _str(json, 'result'),
+    _list(json['commits'], (one) => (hash: _str(one, 'hash'), subject: _str(one, 'subject'))),
+  );
+  Json toJson() => {
+    'issue': issue.toJson(), 'version': version, 'body': body, 'result': result,
+    'commits': [for (final one in commits) {'hash': one.hash, 'subject': one.subject}],
+  };
+}
+
+class AppIssueMove {
+  const AppIssueMove(this.version, this.to);
+  final String version;
+  final IssueTarget to;
+  factory AppIssueMove.fromJson(Json json) => AppIssueMove(_str(json, 'version'), _enum(IssueTarget.values, json['to']));
+  Json toJson() => {'version': version, 'to': wireName(to)};
+}

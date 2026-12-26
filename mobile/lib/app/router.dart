@@ -6,6 +6,7 @@ import '../design/theme.dart';
 import '../contract/app_contract.dart';
 import '../design/tokens.g.dart';
 import '../design/widgets.dart';
+import '../features/issues/issue_board.dart';
 import '../features/me/me_page.dart';
 import '../features/pairing/pair_page.dart';
 import '../features/run/run_page.dart';
@@ -87,6 +88,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (_, _) =>
                 demoMode ? const DemoPairingPage() : const PairPage(),
           ),
+          GoRoute(path: 'issues', builder: (_, _) => const IssueBoard()),
           GoRoute(path: 'me', builder: (_, _) => const MePage()),
           GoRoute(
             path: 'run/:id',

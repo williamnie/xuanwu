@@ -110,7 +110,7 @@ export interface Phone {
   /** 主人点了其中一张。返回记进流水的一句。 */
   press(card: AppCard, choice: { decision?: unknown; choice_id?: unknown }): Promise<string>;
   /** App 里它自己那几页要的。带 body 的是在上面做了什么。不是它的地址就不返回。 */
-  ask(path: string, body?: Record<string, unknown>): Promise<{ value: unknown; /** 记进流水的一句。 */ did?: string } | undefined>;
+  ask(path: string, body?: Record<string, unknown>, /** 门按配对凭据认出的设备名。 */ device?: string): Promise<{ value: unknown; /** 记进流水的一句。 */ did?: string } | undefined>;
 }
 /** 只供结束时判原因，不能把 AI 的回话、提交信息当作报错。 */
 export interface WorkerFailure { agent: string; problem: string; stalled?: boolean }
@@ -126,7 +126,7 @@ export interface Host {
   /** 现在派不了的原因。 */
   lacks(kind: string, args: Record<string, unknown>): string | undefined;
   /** 主人在页面上亲手做的一个动作，跟他当面说的一样过关口。没做成就抛错；撤不回的先倒数，不等它。 */
-  byHand(action: string, args: Record<string, unknown>, what: string): Promise<string>;
+  byHand(action: string, args: Record<string, unknown>, what: string, device?: string): Promise<string>;
   defaultAgent(machine: string): string | undefined;
   quotaPaused(): boolean;
   /** 直接给主人一条系统提示，不需要模型转述。 */

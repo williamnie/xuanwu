@@ -11,6 +11,7 @@ import { Busy, Refused } from "../../turn.ts";
 import { type CodeCommit, MOST, several, splitCodeResult } from "../code.ts";
 import type { Projects } from "../projects/book.ts";
 import { Book, type Draft, idOf, type Issue, refOf, type Status, STATUS, type Then } from "./book.ts";
+import { issuePhone } from "./phone.ts";
 import { issueNumber } from "./number.ts";
 import { nameOf, quota, type Wait, waiting } from "./quota.ts";
 
@@ -319,6 +320,37 @@ export function issuesPackage(o: IssuesOptions): Package {
     const rows = book.where(`${conditions.join(" and ")} order by updated_at desc, id desc limit 21`, ...values);
     return { issues: rows.slice(0, 20).map(card), more: rows.length > 20 };
   }
+  function board(): Board {
+    const done = archive("done"), cancelled = archive("cancelled");
+    const live = book.where("status not in ('done','cancelled') order by case when status='queued' then queued_at end, id");
+    return {
+      waits: book.waits().filter(wait => !wait.probe && wait.until > o.now() && book.where("status='queued' and assigned=? limit 1", wait.agent).length).map(({ agent }) => ({ agent, name: nameOf(agent) })),
+      issues: [...live.map(card), ...done.issues, ...cancelled.issues],
+      more: { done: done.more, cancelled: cancelled.more },
+    };
+  }
+
+  function detail(one: Issue): BoardDetail {
+    const history = book.history(one.id);
+    // 补做会覆盖最近一次的结果。按程序留下的派活记录，点开时再拿每一轮的完整结果。
+    const commits = new Map<string, CodeCommit>();
+    const latest = splitCodeResult(one.result);
+    for (const row of history) {
+      const job = row.who === "程序" && /^派出去了，(J\d+)$/.exec(row.text)?.[1];
+      if (!job) continue;
+      const full = host?.job(job)?.result;
+      if (full) for (const commit of splitCodeResult(full).commits) commits.set(commit.hash, commit);
+    }
+    for (const commit of latest.commits) if (!commits.has(commit.hash)) commits.set(commit.hash, commit);
+    return { body: one.body, result: latest.result, history, commits: [...commits.values()], ...(one.files.length ? { files: one.files } : {}) };
+  }
+
+  async function byHand(issues: unknown[], to: Status, device?: string, from?: unknown, said?: string) {
+    const list = pick({ issues }).sort((a, b) => a.id - b.id);
+    const note = said || (to === "done" ? "主人自己定的，没另外验" : to === "queued" && list.some(one => one.status === "doing") ? "主人让再做一遍" : undefined);
+    await host!.byHand("move_issue", { issues: list.map(one => one.id), to, ...(from === "triage" ? { from: "triage" } : {}), ...(note ? { note } : {}) }, `把 ${list.map(one => refOf(one.id)).join("、")} 挪到“${STATUS[to] ?? to}”`, device);
+  }
+
   const orderText = ({ issue, target, side }: { issue: number; target: number; side: string }) =>
     `把 ${refOf(issue)} 排到 ${refOf(target)} ${side === "before" ? "前面" : "后面"}`;
 
@@ -388,35 +420,17 @@ export function issuesPackage(o: IssuesOptions): Package {
         ...(triage.size ? [`待定 ${book.count("triage")} 个，没开始：${[...triage].slice(0, 5).map(([where, list]) => `${where} ${list.length} 个`).join("，")}`] : []),
       ] };
     },
+    phone: issuePhone(board, id => book.get(id), card, detail, byHand),
     page: {
       name: "看板",
-      view: (): Board => {
-        const done = archive("done"), cancelled = archive("cancelled");
-        const live = book.where("status not in ('done','cancelled') order by case when status='queued' then queued_at end, id");
-        return {
-          waits: book.waits().filter(wait => !wait.probe && wait.until > o.now() && book.where("status='queued' and assigned=? limit 1", wait.agent).length).map(({ agent }) => ({ agent, name: nameOf(agent) })),
-          issues: [...live.map(card), ...done.issues, ...cancelled.issues],
-          more: { done: done.more, cancelled: cancelled.more },
-        };
-      },
+      view: board,
       show: (item): BoardDetail | ArchivePage => {
         if (item.startsWith("archive?")) {
           const params = new URLSearchParams(item.slice(8)), status = params.get("status");
           if (status !== "done" && status !== "cancelled") throw new Refused("只能翻完成或取消的记录");
           return archive(status, params);
         }
-        const one = book.get(idOf(item)), history = book.history(one.id);
-        // 补做会覆盖最近一次的结果。按程序留下的派活记录，点开时再拿每一轮的完整结果。
-        const commits = new Map<string, CodeCommit>();
-        const latest = splitCodeResult(one.result);
-        for (const row of history) {
-          const job = row.who === "程序" && /^派出去了，(J\d+)$/.exec(row.text)?.[1];
-          if (!job) continue;
-          const full = host?.job(job)?.result;
-          if (full) for (const commit of splitCodeResult(full).commits) commits.set(commit.hash, commit);
-        }
-        for (const commit of latest.commits) if (!commits.has(commit.hash)) commits.set(commit.hash, commit);
-        return { body: one.body, result: latest.result, history, commits: [...commits.values()], ...(one.files.length ? { files: one.files } : {}) };
+        return detail(book.get(idOf(item)));
       },
       async press(body) {
         if (body.act === "reorder") {
@@ -446,9 +460,7 @@ export function issuesPackage(o: IssuesOptions): Package {
           return { created };
         }
         if (body.act !== "move" || !Array.isArray(body.issues) || !body.issues.length || body.issues.length > 200) throw new Refused("看板上没有这种事");
-        const to = String(body.to) as Status, list = pick({ issues: body.issues }).sort((a, b) => a.id - b.id), said = typeof body.note === "string" && body.note.trim().slice(0, 2000);
-        const note = said || (to === "done" ? "主人自己定的，没另外验" : to === "queued" && list.some(one => one.status === "doing") ? "主人让再做一遍" : undefined);
-        await host!.byHand("move_issue", { issues: list.map(one => one.id), to, ...(body.from === "triage" ? { from: "triage" } : {}), ...(note ? { note } : {}) }, `把 ${list.map(one => refOf(one.id)).join("、")} 挪到“${STATUS[to] ?? to}”`);
+        await byHand(body.issues, String(body.to) as Status, undefined, body.from, typeof body.note === "string" ? body.note.trim().slice(0, 2000) : undefined);
       },
     },
     outside(body, from) {

@@ -11,6 +11,7 @@ import '../../design/widgets.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant_name.dart';
 import '../../state/feed_state.dart';
+import '../../state/issue_state.dart';
 import '../../state/matter_state.dart';
 import '../../state/share_inbox.dart';
 import '../../state/thread_state.dart';
@@ -299,6 +300,8 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         ? tr('m.features.thread.thread_screen.7')
         : model.status ?? model.feed.status.stateText ?? tr('m.features.thread.thread_screen.16');
     final waiting = model.waiting;
+    final board = ref.watch(issueListProvider);
+    final showBoard = board.value != null || board.hasError;
     final hasAskingSession = model.feed.items.any(
       (item) => item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.decide && !model.locallyHidden(item),
     );
@@ -319,19 +322,41 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         else
           const XwOrb(),
         const SizedBox(width: 8),
-        Text(
-          ref.watch(assistantNameProvider),
-          style: xwText(XwText.h, color: p.tx, weight: FontWeight.w800),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            status,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: xwText(XwText.cap, color: p.tx2),
+        if (showBoard)
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(ref.watch(assistantNameProvider), maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: xwText(XwText.h, color: p.tx, weight: FontWeight.w800)),
+                Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(XwText.cap, color: p.tx2)),
+              ],
+            ),
+          )
+        else ...[
+          Text(
+            ref.watch(assistantNameProvider),
+            style: xwText(XwText.h, color: p.tx, weight: FontWeight.w800),
           ),
-        ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              status,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: xwText(XwText.cap, color: p.tx2),
+            ),
+          ),
+        ],
+        if (showBoard)
+          IconButton(
+            tooltip: tr('m.board.title'),
+            icon: Icon(Icons.view_kanban_outlined, size: 20, color: p.tx2),
+            onPressed: model.locked ? null : () {
+              ref.invalidate(issueListProvider);
+              context.push('/issues');
+            },
+          ),
         Tooltip(
           message: tr('m.v04.header.sessions'),
           child: Semantics(

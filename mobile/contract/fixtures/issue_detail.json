@@ -1,0 +1,21 @@
+{
+  "issue": {
+    "id": 7,
+    "title": "修复登录超时",
+    "status": "needs_user",
+    "project": "网站",
+    "machine": "本机",
+    "note": "要不要再试一次？",
+    "running": false,
+    "then": null
+  },
+  "version": "1:needs_user:1234",
+  "body": "网络慢时，登录请求会一直等待。\n\n验收标准：超时后能重试。",
+  "result": "加了超时处理，通过了 6 项测试。",
+  "commits": [
+    {
+      "hash": "a17b923",
+      "subject": "给登录请求加上超时限制"
+    }
+  ]
+}

@@ -130,8 +130,8 @@ export class Core {
       job: job => this.jobs.state(parseRef(job)?.id ?? 0),
       running: kind => this.store.get<{ n: number }>("select count(*) n from jobs where state='running' and kind=?", kind)!.n,
       lacks: (kind, args) => { const worker = this.jobs.workers.get(kind); return !worker ? "没接能派这种活的插件" : worker.offered?.() === false ? "还没有能干这种活的地方" : worker.refuse?.(worker.tidy?.(args) ?? args); },
-      byHand: async (name, args, what) => {
-        const now = this.clock.now(), turn: Turn = { id: this.journal.newTurn(`主人在网页上${what}`), from: "owner", name: "主人", channel: "网页", hand: "网页", followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
+      byHand: async (name, args, what, hand = "网页") => {
+        const now = this.clock.now(), turn: Turn = { id: this.journal.newTurn(`主人在${hand}上${what}`), from: "owner", name: "主人", channel: hand, hand, followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
         const { ok, text } = await this.gate.act(name, args, turn);
         if (!ok) throw new Refused(text);
         return text;

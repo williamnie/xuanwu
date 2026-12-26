@@ -13,13 +13,20 @@ import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/issues/issue_board.dart';
 import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
 import 'package:xuanwu_mobile/state/issue_state.dart';
+import 'package:xuanwu_mobile/state/voice_state.dart';
 
 import 'contract_fixtures_test.dart' show fixture;
+
+class _SilentVoice extends VoiceController {
+  @override
+  VoiceState build() => const VoiceState(supported: false);
+}
 
 Future<List<http.Request>> openBoard(
   WidgetTester tester, {
   Brightness brightness = Brightness.light,
   bool missing = false,
+  bool running = false,
   double width = 390,
 }) async {
   tester.view
@@ -31,8 +38,13 @@ Future<List<http.Request>> openBoard(
     HubConnection(baseUrl: Uri.parse('http://localhost'), token: 'test'),
     client: MockClient((request) async {
       requests.add(request);
-      if (missing || requests.any((r) => r.method == 'POST')) return http.Response('{}', 404);
-      final data = fixture(request.url.path == '/api/app/issues' ? 'issue_list.json' : 'issue_detail.json');
+      if (missing || (!running && requests.any((r) => r.method == 'POST'))) return http.Response('{}', 404);
+      if (request.method == 'POST') return http.Response('{"ok":true}', 200);
+      final list = request.url.path == '/api/app/issues';
+      final data = fixture(list ? 'issue_list.json' : 'issue_detail.json')! as Map<String, Object?>;
+      if (running && !list) {
+        data['issue'] = {...data['issue']! as Map<String, Object?>, 'running': true, 'status': 'doing'};
+      }
       return http.Response.bytes(utf8.encode(jsonEncode(data)), 200);
     }),
   );
@@ -46,7 +58,11 @@ Future<List<http.Request>> openBoard(
   addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [feedRepositoryProvider.overrideWithValue(DemoFeedRepository()), issueClientProvider.overrideWithValue(client)],
+      overrides: [
+        voiceControllerProvider.overrideWith(_SilentVoice.new),
+        feedRepositoryProvider.overrideWithValue(DemoFeedRepository()),
+        issueClientProvider.overrideWithValue(client),
+      ],
       child: MaterialApp.router(debugShowCheckedModeBanner: false, theme: buildXwTheme(brightness), routerConfig: router),
     ),
   );
@@ -65,6 +81,21 @@ void main() {
     expect(find.byTooltip('看板'), findsNothing);
   });
 
+  for (final (label, target) in [('停下，退回待定', 'triage'), ('停下并取消', 'cancelled')]) {
+    testWidgets('在做的任务可以$label，提交成功回列表刷新', (tester) async {
+      final requests = await openBoard(tester, running: true);
+      await tester.tap(find.text('修复登录超时'));
+      await tester.pumpAndSettle();
+      expect(find.text('开始排队'), findsNothing);
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      final sent = requests.singleWhere((r) => r.method == 'POST');
+      expect((jsonDecode(sent.body) as Map<String, Object?>)['to'], target);
+      expect(requests.last.url.path, '/api/app/issues');
+      expect(find.byType(IssueBoard), findsOneWidget);
+    });
+  }
+
   testWidgets('五组、点开才读正文结果和提交，挪动只带当前版本，拔掉后收起入口', (tester) async {
     final requests = await openBoard(tester, width: 320);
     for (final label in ['等你', '在做', '排队', '待定', '做完']) {
@@ -82,10 +113,12 @@ void main() {
     final post = requests.singleWhere((r) => r.method == 'POST');
     expect(post.url.path, '/api/app/issues/7/move');
     expect(jsonDecode(post.body), fixture('issue_move.json'));
-    while (find.byType(IssueBoard).evaluate().isNotEmpty) {
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-    }
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('这台电脑没有开启看板'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(ThreadScreen), findsOneWidget);
     expect(find.byTooltip('看板'), findsNothing);
   });
 }
