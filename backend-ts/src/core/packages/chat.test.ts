@@ -221,13 +221,16 @@ test("长期授权：只给一对一的，单聊直接发，群里照样出卡�
   await open();
   direct({ id: "d1", text: "几点开会" });
   group({ id: "g1", text: "@我 几点开会", calls: true });
-  await letters(2);
+  const received = await letters(2);
   const spec = { who: ["张三"], action: "dingtalk_send", args: { chat: "单聊*", text: "*" }, times: 20, period: "day" as const, until: "2027-06-30", why: "一对一告知事实" };
   b!.core.gate.draftGrant({ ...spec, args: { chat: "单聊1", text: "*" } }, await b!.turn("owner", "以后张三问的直接回"));
   expect(b!.core.gate.describeGrant(b!.core.gate.row(1))).toContain("张三（钉钉单聊1）");
   b!.core.gate.draftGrant(spec, await b!.turn("owner", "一对一的都直接回"));
   b!.core.gate.approve(2);
   const turn = await b!.turn("other", "几点开会");
+  // 用假 dws 实际投递的来信核对授权，不能用只有名字的模拟回合代替账号。
+  turn.mails = [received.find(mail => mail.channel === "钉钉单聊1")!];
+  turn.channel = turn.mails[0].channel;
   act({ chat: "单聊1", text: "十点" }, turn);
   act({ chat: "群1", text: "十点" }, turn);
   await until(() => b!.state(3) === "done");
