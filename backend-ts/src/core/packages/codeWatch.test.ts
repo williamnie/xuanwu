@@ -42,6 +42,8 @@ async function open(then?: "push" | "deploy", other?: Coder) {
   })) } as never, "本机");
   await issues.page!.press({ act: "move", issues: [1, 2], to: "queued" });
   await lab.settle();
+  if (then) await lab.pass(6); // 推送和上线要先过看板的倒计时
+  expect(lab.core.jobs.state(1)?.state).toBe("running");
   const pass = async (minutes: number) => {
     const end = now + minutes * MINUTE;
     for (;;) {
