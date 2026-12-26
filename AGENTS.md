@@ -2,6 +2,16 @@
 
 - 除非用户明确表示要使用 git worktree，否则不要创建、切换或依赖额外 worktree；默认在当前工作区完成排查、修改、验证与提交。
 
+## 新玄武（backend-ts/src/core）
+
+- 单个文件不超过 600 行。
+- 给主人看的文字用大白话中文。
+- 不碰 `~/.xuanwu/core-home`，不重启正在跑的玄武。测试用临时目录和假模型。
+- 不删老玄武的代码。
+- 先提交考题，再提交实现。
+- 改 `core/web` 前先读 `docs/design-system/README.md` 和 `docs/design-system/spec.md`。
+- 只目检这次改动的页面，浅色、深色、420 像素宽各看一次。
+
 ## 前端设计系统
 
 - 凡新增或修改 `frontend/` 下的页面、组件、布局、主题或样式，开工前必须完整阅读 `docs/design-system/README.md` 与 `docs/design-system/spec.md`。

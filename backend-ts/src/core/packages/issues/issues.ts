@@ -90,7 +90,11 @@ export function issuesPackage(o: IssuesOptions): Package {
 
   // —— 排队和派活 ——
 
-  const task = (one: Issue) => `${refOf(one.id)} ${one.title}\n\n${one.body}${one.note ? `\n\n这一次要补的，或者主人另外说的：\n${one.note}` : ""}`;
+  // 交代单留全文给验收和新对话。执行机知道能不能接上原对话，再决定是否只发补充。
+  const task = (one: Issue) => ({
+    task: `${refOf(one.id)} ${one.title}\n\n${one.body}${one.note ? `\n\n这一次要补的，或者主人另外说的：\n${one.note}` : ""}`,
+    issueRev: one.rev, issueNote: one.note,
+  });
   /** 用旧版提示和校验，只给模型原始标题、正文和项目名。失败就留下默认的 Issue #编号。 */
   async function issueTitle(one: Issue, signal: AbortSignal): Promise<string | null> {
     const brain = o.brain?.();
@@ -117,8 +121,8 @@ export function issuesPackage(o: IssuesOptions): Package {
     const { store, files } = pictures(one.files.map(file => file.id));
     return store.hand(files.map((file, i) => ({ ...file, name: `issue-${one.id}-${i + 1}.${file.mime.slice(6)}` }))).map(file => file.path!);
   }
-  const argsOf = (one: Issue, at: { machine: string; project: string }): Record<string, unknown> => ({
-    issueId: one.id, issueTitle: (signal: AbortSignal) => issueTitle(one, signal),
+  const argsOf = (one: Issue, at: { machine: string; project: string }) => ({
+    ...task(one), issueId: one.id, issueTitle: (signal: AbortSignal) => issueTitle(one, signal),
     ...(one.files.length ? { issueImages: () => handImages(one) } : {}),
     // 明确图片要送到看板确认的那台，避免助手名里的 @电脑 改变去向。
     project: at.project, ...(at.machine === here && !one.files.length ? {} : { machine: at.machine }), ...(one.agent ? { agent: one.agent } : {}), ...(one.then ? { then: one.then } : {}),
@@ -135,7 +139,7 @@ export function issuesPackage(o: IssuesOptions): Package {
     if (other) return `同一个项目里 ${refOf(other.id)} 还在做`;
     const own = o.own(at.machine, at.project);
     if (own) return `你自己的 ${own.who} 正在那里干活（${own.title}），等它停下`;
-    return host!.lacks("code", { ...argsOf(one, at), task: task(one) }) ?? (o.room ? o.room(at.machine) : packed(at.machine));
+    return host!.lacks("code", argsOf(one, at)) ?? (o.room ? o.room(at.machine) : packed(at.machine));
   }
   function packed(machine: string): string | undefined {
     const count = book.where("status='doing' and machine=?", machine).filter(running).length;
@@ -147,7 +151,8 @@ export function issuesPackage(o: IssuesOptions): Package {
       let at = { machine: one.machine, project: one.project }, why: string | undefined;
       try { at = spot(one); why = blocked(one, at); } catch (error) { if (!(error instanceof Refused)) throw error; why = error.message; }
       if (!why) try {
-        const job = host.start("code", task(one), argsOf(one, at), one.act ?? "");
+        const { task, ...args } = argsOf(one, at);
+        const job = host.start("code", task, args, one.act ?? "");
         book.set(one.id, { ...at, status: "doing", job, checking: null, waiting: "", result: "" });
         book.log(one.id, "程序", `派出去了，${job}`);
         continue;

@@ -52,7 +52,7 @@ const PROMPT = {
 
 只做交代单上的事，照仓库里的说明和现有写法来。目录里可能有主人自己没提交的改动，不是你改的别还原、别一起提交。交代单没说提交就不提交，要推送的除外。改了代码就跑相关的测试。
 
-最后用几句话写清楚：改了什么；怎么确认的，跑了什么、结果怎样；没做成的、拿不准的。没跑过就写没跑过。`,
+最后的汇报不超过 8 行。写清改了什么，跑了什么、结果怎样，还有什么没做成或拿不准。没跑过就写没跑过。`,
   look: `玄武替主人派你查一个问题，就在你现在这个目录里。只查不改，什么都别写。
 
 最后写清楚：结论；依据，写到哪个文件第几行，或者跑了什么、结果怎样；拿不准的。`,
@@ -64,7 +64,7 @@ export const withIssueImages = (task: string, paths: string[]) => `${task}\n\n�
 const AGAIN = "玄武刚才重启过，你这边可能被打断了。没做完就接着做完，做完了就把结果再说一遍。推送、上线这类，先查清楚做没做成，别再来一遍。";
 
 /** 一个活的底账。 */
-interface Sheet { id: string; issueId?: number; images?: string[]; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string }
+interface Sheet { id: string; issueId?: number; issueRev?: number; issueNote?: string; images?: string[]; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string }
 
 /** 只看不写主人的仓库，也不跑仓库里设的外部程序。 */
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
@@ -190,11 +190,19 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const images: string[] | undefined = typeof source === "function" ? source() : Array.isArray(source) ? source : undefined;
     const task = images?.length && typeof source === "function" ? withIssueImages(job.task, images) : job.task;
     const base = top.ok ? git(project, "rev-parse", "-q", "--verify", "HEAD").out || undefined : undefined;
-    const before = last ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。\n当时的交代：\n${last.task}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
+    const issueRev = issueId && typeof args.issueRev === "number" ? args.issueRev : undefined;
+    const issueNote = issueId && typeof args.issueNote === "string" ? args.issueNote : undefined;
+    // 同一张单的正文已经在这次的交代里，只带上次的补充和结果。
+    const sameIssue = issueId !== undefined && last?.issueId === issueId;
+    const previous = sameIssue ? last.issueNote : last?.task;
+    const before = last ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。${previous ? `\n当时的交代：\n${previous}` : ""}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
     const ship = mode === "change" ? `\n\n${SHIP[args.then as Then] ?? SHIP.none}` : "";
     const whole = `${PROMPT[mode]}${ship}${before}\n\n交代单：\n${task}`;
     const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;
-    return go({ id, issueId, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: base ? looseIn(project) : {}, thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${task}` : whole, job);
+    // 改过单子就重新交代。旧记录没有版号时，只有从未改过的第一版能确定相同。
+    const note = sameIssue && (last.issueRev ?? 1) === issueRev ? issueNote : undefined;
+    const followUp = note ? (images?.length ? withIssueImages(note, images) : note) : task;
+    return go({ id, issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: base ? looseIn(project) : {}, thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${followUp}` : whole, job);
   };
   /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
   const resume: Worker["resume"] = job => {
