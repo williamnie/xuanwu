@@ -18,6 +18,8 @@ function fail(code: number, message: string): never {
 
 try {
   const token = await accessToken();
+  // 查登录与真正拉信是两个进程。中途换号，不能拿旧账号的游标读新账号。
+  if (core && token.email !== process.env.XUANWU_GMAIL_ACCOUNT) fail(1, "账号已切换，下次重新拉取");
   const selves = selfAddresses(token.email, settingList(process.env.GMAIL_SELF_ADDRESSES));
   const cursor = process.env.XUANWU_CURSOR;
   const plan = pollQueries(cursor, Date.now(), process.env.GMAIL_QUERY ?? "", settingBool(process.env.GMAIL_INCLUDE_SENT, true));

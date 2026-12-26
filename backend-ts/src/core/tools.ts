@@ -7,7 +7,7 @@ import { type GrantSpec, printOf } from "./gateRows.ts";
 import type { Receipt } from "./journal.ts";
 import { type Action, levelOf } from "./package.ts";
 import { idOf as memoryId } from "./memory.ts";
-import { byOwner, parseRef, Refused, type Turn } from "./turn.ts";
+import { blockedByMail, byOwner, parseRef, Refused, type Turn } from "./turn.ts";
 import { todoLine } from "./view.ts";
 
 /** 一个回合最多用这么多次工具，防它原地打转。 */
@@ -87,6 +87,9 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           if (helper) { const why = helper.full(); if (why) return why; signal = signal ? AbortSignal.any([signal, helper.signal]) : helper.signal; }
           else if (++turn.tools > MAX_TOOLS) return "这一回合用工具的次数到上限了，先收尾";
           journal.add("call", { turn: turn.id, status: name, text: JSON.stringify(args) });
+          // 先检查来源，再走只读、动态级别和派活等分支。命令的 level 是模型填的。
+          const blocked = blockedByMail(turn, name);
+          if (blocked) return `没做：${blocked}`;
           turn.call = printOf(name, args as Record<string, unknown>);
           // 同一封信断了重来，一模一样的一步不再做第二遍。
           const before = core.loop.earlier(turn.mails).find(row => row.status === turn.call);

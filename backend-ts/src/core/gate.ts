@@ -5,7 +5,7 @@ import { bindSenders, grantPeople, senderMatches, stillBound, tighter } from "./
 import type { Inbox } from "./inbox.ts";
 import type { Journal, Receipt } from "./journal.ts";
 import { type Action, type Level, levelOf } from "./package.ts";
-import { byOwner, Refused, type Turn } from "./turn.ts";
+import { blockedByMail, byOwner, Refused, type Turn } from "./turn.ts";
 
 export type ReallyAsked = (input: { said: string; before: string; action: string; at: number }) => Promise<boolean>;
 
@@ -106,6 +106,7 @@ export class Gate {
   private submit(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string; ask?: string }, made?: (id: number) => void): { text: string; id?: number } {
     const action = this.action(name);
     this.alive(turn);
+    const blocked = blockedByMail(turn, name); if (blocked) throw new Refused(blocked);
     args = action.tidy?.(args) ?? args;
     const wrong = action.refuse?.(args);
     if (wrong) throw new Refused(wrong);

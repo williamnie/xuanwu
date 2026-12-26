@@ -17,8 +17,8 @@ const STABLE = 10 * MINUTE;
 
 export interface Target { key: string; type: "direct" | "group"; label: string; target: Record<string, unknown> | null }
 interface Hooks {
-  cursor(): string | undefined;
-  saveCursor(value: string): void;
+  cursor(account?: string): string | undefined;
+  saveCursor(value: string, account?: string): void;
   event(line: SourceEventLine): void;
   label(key: string, name: string): void;
   up(): void;
@@ -46,7 +46,7 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
   const parse = (text: string): Record<string, unknown> => { try { const row = JSON.parse(text) as unknown; return row && typeof row === "object" ? row as Record<string, unknown> : {}; } catch { return {}; } };
 
   /** 连不连得上，先查清楚：设置填没填、程序装没装、登没登录。sure 是确定要主人动手的；刚开机忙、没查成的不算，再试几次。 */
-  async function problem(): Promise<{ why: string; sure: boolean } | undefined> {
+  async function problem(): Promise<{ why: string; sure: boolean } | { account: string } | undefined> {
     // 尤其是哪个号是主人本人：不知道就分不清谁在说话，宁可不收。
     const empty = (plugin.manifest.settings ?? []).filter(one => one.required && !set[one.key]?.toString().trim());
     if (empty.length) return { why: `设置里还没填 ${empty.map(one => `${one.key}（${one.label}）`).join("、")}`, sure: true };
@@ -60,7 +60,10 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
     if (!check) return undefined;
     const got = await runPluginCommand(plugin, check, { timeoutMs: 30_000, ...(gmail ? { env: env() } : {}) });
     if (got.status === null) return { why: `查登录没查成：${got.error || "太久没回音"}`, sure: false };
-    if (gmail && got.status !== 0) return { sure: true, why: gmailLogin(plugin.dir) };
+    if (gmail) {
+      const account = parse(got.stdout).account;
+      return got.status === 0 && typeof account === "string" && account ? { account } : { sure: true, why: gmailLogin(plugin.dir) };
+    }
     if (feishu && got.status !== 0) {
       const setup = got.stderr.includes("还没配置") ? "还没配置飞书应用，先运行 lark-cli config init --new，再运行" : "飞书还没登录或缺权限，请在终端运行";
       return { sure: true, why: `${setup} lark-cli auth login --scope="${USER_SCOPES.join(" ")}"` };
@@ -82,9 +85,12 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
         timer = setTimeout(() => void connect(), backoff[Math.min(tries++, backoff.length - 1)]);
       };
       const connect = async (): Promise<void> => {
-        const trouble = await problem().catch((error: unknown) => ({ why: String(error), sure: false }));
+        const result = await problem().catch((error: unknown) => ({ why: String(error), sure: false }));
         if (stopped) return;
-        if (trouble) return fail(trouble.why, trouble.sure);
+        if (result && "why" in result) return fail(result.why, result.sure);
+        const account = result?.account;
+        const environment = env(hooks.cursor(account));
+        if (account) Object.assign(environment, { XUANWU_GMAIL_ACCOUNT: account });
         const tail = new TailBuffer(2048), startedAt = Date.now();
         let signedOut = "", cursor = "", invalid = false, timedOut = false;
         const lines = new JsonlSplitter({ oversize: () => { invalid = true; }, line: text => {
@@ -95,7 +101,7 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
           else if (row.type === "status" && row.state === "auth_required") { signedOut = `登录不对：${String(row.detail ?? "要重新登录")}`; void child?.stop(source.stop_grace_ms ?? 20_000); }
           else { const checked = validateSourceEventLine(row); if (checked.ok) hooks.event(checked.event); else invalid = true; }
         } });
-        child = host.launch({ cwd: plugin.dir, command: source.command, env: env(hooks.cursor()), keepStdinOpen: !poll, onStdout: chunk => lines.push(chunk), onStderr: chunk => tail.push(chunk) });
+        child = host.launch({ cwd: plugin.dir, command: source.command, env: environment, keepStdinOpen: !poll, onStdout: chunk => lines.push(chunk), onStderr: chunk => tail.push(chunk) });
         if (!poll) hooks.up();
         const timeout = poll ? setTimeout(() => { timedOut = true; void child?.stop(5000); }, source.timeout_ms ?? 120_000) : undefined;
         const exit = await child.exited;
@@ -113,7 +119,7 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
             return fail(signedOut || `拉取消息失败（退出码 ${exit.code}），请检查网络和登录`, !!signedOut);
           }
           if (invalid || !cursor) return fail("这次消息没收全", false);
-          hooks.saveCursor(cursor);
+          hooks.saveCursor(cursor, account);
           tries = 0; told = false;
           hooks.up();
           timer = setTimeout(() => void connect(), pollEvery ?? source.interval_ms ?? MINUTE);

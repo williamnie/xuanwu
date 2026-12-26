@@ -61,8 +61,9 @@ export async function veil(dir: string, show: string[], files: string[]): Promis
       // ps 是带特权的程序，不单独放行就跑不起来。
       '(allow process-exec* (literal "/bin/ps") (with no-sandbox))'].join("")];
   } else {
+    // 凭据目录用不可进入的空挂载遮住，否则 bwrap 仍允许把空目录当工作目录。
     const ssh = "/etc/ssh/ssh_config.d", copy = join(own, "ssh.d");
-    words = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", own, ...open.flatMap(path => ["--bind", path, path]), ...more.flatMap(path => ["--ro-bind", "/dev/null", path]), ...whole.flatMap(path => ["--tmpfs", path])];
+    words = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", own, ...open.flatMap(path => ["--bind", path, path]), ...more.flatMap(path => ["--ro-bind", "/dev/null", path]), ...whole.flatMap(path => ["--perms", "0000", "--tmpfs", path])];
     // 里面看系统文件都不是 root 的，ssh 会嫌它的配置不安全。换成自己名下的一份。
     if (existsSync(ssh)) {
       rmSync(copy, { recursive: true, force: true }); mkdirSync(copy);

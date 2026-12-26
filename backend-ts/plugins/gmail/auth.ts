@@ -4,7 +4,7 @@
  * `bun auth.ts login`：OAuth（本机回环 + PKCE），在 127.0.0.1 随机端口接 Google 的回调，链接打印出来由页面展示。
  */
 import { createHash, randomBytes } from "node:crypto";
-import { api, endpoints, loadClient, paths, readJson, SCOPES, storedToken, type Token, writeSecret } from "./gmail.ts";
+import { api, endpoints, loadClient, SCOPES, storedToken, type Token, updateToken } from "./gmail.ts";
 
 const mode = process.argv[2];
 
@@ -14,7 +14,7 @@ if (mode === "check") {
     console.error("还没登录 Gmail：在插件中心点「授权」");
     process.exit(1);
   }
-  console.log(`已授权：${token.email}`);
+  console.log(process.env.XUANWU_GMAIL_CORE === "1" ? JSON.stringify({ account: token.email }) : `已授权：${token.email}`);
   process.exit(0);
 }
 
@@ -91,10 +91,11 @@ try {
   const token: Token = { access_token: body.access_token, refresh_token: "", expiry: Date.now() + Number(body.expires_in ?? 3600) * 1000, email: "" };
   const profile = await api<{ emailAddress: string }>("/users/me/profile", token);
   const email = profile.emailAddress.toLowerCase();
-  const previous = readJson<Token | null>(paths().token, null);
-  const refresh = typeof body.refresh_token === "string" ? body.refresh_token : previous?.email === email ? previous.refresh_token : undefined;
-  if (!refresh) throw new Error("Google 没有给 refresh token：到 Google 账号的第三方访问里移除这个应用后重试");
-  writeSecret(paths().token, { ...token, email, refresh_token: refresh });
+  updateToken(process.env, previous => {
+    const refresh = typeof body.refresh_token === "string" ? body.refresh_token : previous?.email === email ? previous.refresh_token : undefined;
+    if (!refresh) throw new Error("Google 没有给 refresh token：到 Google 账号的第三方访问里移除这个应用后重试");
+    return { ...token, email, refresh_token: refresh };
+  });
   console.log(`\n已授权：${profile.emailAddress}`);
   process.exit(0);
 } catch (caught) {

@@ -5,6 +5,7 @@
  * 登录得到的令牌存在 ~/.config/xuanwu-gmail/token.json（0600），玄武不读。权限只要 gmail.readonly 与 gmail.send。
  * GMAIL_API_BASE / GMAIL_AUTH_URL / GMAIL_TOKEN_URL / GMAIL_STATE_DIR 只供测试指向假服务，不是插件设置。
  */
+import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -65,6 +66,23 @@ export function storedToken(env: Env = process.env): Token | null {
   return token && typeof token.refresh_token === "string" && token.refresh_token !== "" ? token : null;
 }
 
+/** 登录、轮询和看信各是一个进程。只在核对并替换文件的这几步互斥，等网络时不占锁。
+ * 用 SQLite 的写锁，进程意外退出也会释放。凭据只写到原来的 token.json。 */
+export function updateToken(env: Env, change: (current: Token | null) => Token): Token {
+  const path = paths(env).token;
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const lock = new Database(path + ".lock", { create: true });
+  try {
+    lock.run("pragma busy_timeout=5000");
+    return lock.transaction(() => {
+      const current = storedToken(env);
+      const next = change(current);
+      if (next !== current) writeSecret(path, next);
+      return next;
+    }).immediate();
+  } finally { lock.close(); }
+}
+
 /** 拿一个有效的 access token，快过期就刷新并存回去。 */
 export async function accessToken(env: Env = process.env, fetcher: typeof fetch = fetch): Promise<Token> {
   const token = storedToken(env);
@@ -79,8 +97,11 @@ export async function accessToken(env: Env = process.env, fetcher: typeof fetch 
   const body = (await response.json()) as Json;
   if (!response.ok || typeof body.access_token !== "string") throw new Error(`刷新令牌失败（${response.status}）：${String(body.error_description ?? body.error ?? "")}。重新授权试试`);
   const next: Token = { ...token, access_token: body.access_token, expiry: Date.now() + Number(body.expires_in ?? 3600) * 1000 };
-  writeSecret(paths(env).token, next);
-  return next;
+  return updateToken(env, current => {
+    if (!current || current.email !== token.email || current.refresh_token !== token.refresh_token) throw new Error("Gmail 登录已变，请重试");
+    // 同账号的另一条请求已经更新过，沿用它拿到的新凭据。
+    return current.access_token !== token.access_token || current.expiry !== token.expiry ? current : next;
+  });
 }
 
 /** 服务端明确回了错误（没发出去 / 没读到）；网络错误则是普通 Error。 */

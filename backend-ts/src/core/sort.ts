@@ -1,7 +1,7 @@
 import { DAY, hm, stamp } from "./clock.ts";
 import type { Core } from "./core.ts";
 import type { Letter, Mail } from "./inbox.ts";
-import { Refused } from "./turn.ts";
+import { fromGmail, MAIL_DIGEST, Refused } from "./turn.ts";
 import { letterText, todoLine } from "./view.ts";
 
 /** wake 现在叫醒 agent；report 攒进早晚汇报；keep 只存着。 */
@@ -72,8 +72,9 @@ export class Sorting {
     store.tx(() => {
       const text = mails.map(mail => `#${mail.id} ${mail.name}（${mail.channel}）${line(mail, 500)}`).join("\n");
       const open = store.get<Mail>("select * from inbox where who='feed' and name='分拣' and state='new'");
-      if (open) store.run("update inbox set body=? where id=?", `${open.body}\n${text}`, open.id);
-      else inbox.put({ who: "feed", name: "分拣", channel: "程序", body: text, note: "分拣出了毛病，下面这些信分拣没看过，合在一起给你。要紧的先办，不要紧的看过就好" });
+      const channel = mails.some(fromGmail) ? MAIL_DIGEST : open?.channel ?? "程序";
+      if (open) store.run("update inbox set body=?, channel=? where id=?", `${open.body}\n${text}`, channel, open.id);
+      else inbox.put({ who: "feed", name: "分拣", channel, body: text, note: "分拣出了毛病，下面这些信分拣没看过，合在一起给你。要紧的先办，不要紧的看过就好" });
       for (const mail of mails) this.send(mail, "keep", "分拣坏了，合在一封里给它看过");
     });
   }
@@ -100,7 +101,7 @@ export class Sorting {
     if (!mails.length) return;
     const last = store.get<{ at: number | null }>("select max(received_at) at from inbox where who='feed' and name='汇报'")?.at ?? clock.now() - DAY;
     const kept = store.get<{ n: number }>("select count(*) n from inbox where route='keep' and received_at>?", last)!.n;
-    inbox.put({ who: "feed", name: "汇报", channel: "程序", key: `report:${key}`, body: mails.slice(-40).map(mail => `${stamp(mail.said_at)} ${mail.name}（${mail.channel}）：${clip(mail.body, 300)}`).join("\n"),
+    inbox.put({ who: "feed", name: "汇报", channel: mails.some(fromGmail) ? MAIL_DIGEST : "程序", key: `report:${key}`, body: mails.slice(-40).map(mail => `${stamp(mail.said_at)} ${mail.name}（${mail.channel}）：${clip(mail.body, 300)}`).join("\n"),
       note: `到了汇报的时候，这些来信不急，攒到现在一起给你。把主人该知道的合成几句告诉他，先说结果，不用逐条念；都不值得说就直接结束。${mails.length > 40 ? `更早的还有 ${mails.length - 40} 封没列。` : ""}只存着的还有 ${kept} 封` });
     store.run("update inbox set route='reported' where route='report'");
   }

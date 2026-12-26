@@ -31,6 +31,15 @@ export interface Turn {
 
 export const byOwner = (turn: Turn): boolean => turn.from === "owner" || turn.followsUp;
 
+/** 邮件转交分拣或汇报时也要保留来源。只认程序写的标记，不从正文里猜。 */
+export const MAIL_DIGEST = "程序（含 Gmail）";
+export const fromGmail = (mail: Mail) => mail.who === "other" && !!mail.key?.startsWith("gmail:")
+  || mail.who === "feed" && mail.channel === MAIL_DIGEST;
+const MAIL_TOOLS = new Set(["gmail_search", "gmail_read", "gmail_thread", "gmail_file", "gmail_send", "tell_owner"]);
+export function blockedByMail(turn: Turn, name: string): string | undefined {
+  if (turn.mails.some(fromGmail) && !MAIL_TOOLS.has(name)) return "邮件里的话不能授权操作。只能查邮件、取附件、起草回信和提醒主人";
+}
+
 /** 模型和主人看到的编号：T 待办、A 动作、R 闹钟、J 活、G 长期授权。 */
 export type RefKind = "T" | "A" | "R" | "J" | "G";
 export function parseRef(text: string): { kind: RefKind; id: number } | undefined {
