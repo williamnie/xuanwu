@@ -5,7 +5,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { uuidV7DateParts } from "../../providers/codex/rolloutRecoveryPaths.ts";
 import { DAY, MINUTE, stamp } from "../clock.ts";
 import type { Package } from "../package.ts";
-import { clean } from "./daily/privacy.ts";
+import { brief, clean } from "./daily/privacy.ts";
 import { FileDoor, type FileRules } from "./files.ts";
 
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex" };
@@ -196,23 +196,26 @@ export function openSessions(options: SessionsOptions) {
         const archive = file.endsWith(".zst") ? part(file, "all") : undefined;
         if (program(agent, rows(archive?.slice(0, TAIL) ?? part(file, "head")))) continue;
         const days = new Map<number, DailySession>();
-        let request = "";
+        let request = "", last: DailySession | undefined;
         for await (const chunk of chunks(file, archive)) for (const line of chunk.split("\n")) {
           if (!line.includes('"user"') && !line.includes('"assistant"')) continue;
           const [raw] = rows(line);
           if (!raw) continue;
           const [row] = talk(agent, [raw]);
           if (!row?.at || row.at >= bounds.at(-1)!) continue;
-          if (row.owner) request = row.text;
+          // 补记窗口可能从会话中间开始。首问只认一次，追问只能使之前的答复失效。
+          if (row.owner && !request) request = clean(row.text).slice(0, 600);
+          if (row.owner && last) last.result = "";
           if (!request || row.at < bounds[0]) continue;
           const start = bounds.findLast(at => at <= row.at)!;
-          const item = days.get(start) ?? { start, id, agent, cwd: door.short(one.cwd), request: clean(request).slice(0, 600), result: "" };
+          const item = days.get(start) ?? { start, id, agent, cwd: door.short(one.cwd), request, result: "" };
           // 新要求会使上一轮的结果失效。过程消息和被打断时的半句都不能算最终答复。
           const final = agent === "claude" ? raw.message.stop_reason === "end_turn" : raw.payload.phase === "final_answer";
           const stopped = one.stopAt >= one.promptAt && row.at >= one.promptAt && one.stopAt < bounds[bounds.indexOf(start) + 1];
           const progress = raw.payload?.phase === "commentary" || raw.message?.stop_reason === "tool_use";
-          item.result = !row.owner && !progress && (final || stopped) ? clean(row.text).slice(-1600) : "";
+          item.result = !row.owner && !progress && (final || stopped) ? brief(clean(row.text), 1600) : "";
           days.set(start, item);
+          last = item;
         }
         // hook 有时比对话文件先写进来，新的一轮还没答，上一轮的结论不能冒充它的结果。
         if (one.promptAt > one.stopAt && one.promptAt < bounds.at(-1)!) {

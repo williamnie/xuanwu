@@ -148,7 +148,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     },
     ...(brains.sorter || brains.researcher ? { diary: {
       name: "日报", about: "每晚按项目记下你和玄武做的事。只把会话开头的要求和最后的答复交给帮手整理，先盖住密钥", on: () => settingsOf(dir).plugins?.diary?.on !== false,
-      make: () => dailyPackage({ dir: join(dir, "plugins/daily"), now: () => clock.now(), core: () => core, brain: () => brains.sorter ?? researcher(), projects: known, sites: sites ?? (() => []) }),
+      make: () => dailyPackage({ dir: join(dir, "plugins/daily"), now: () => clock.now(), core: () => core, brain: () => brains.sorter ?? researcher(), projects: known, home: name => nodes ? nodes.homeOf(name) : home, sites: sites ?? (() => []) }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, diary: { on } } }),
     } satisfies Plug } : {}),
     ...(sites ? { remote: {

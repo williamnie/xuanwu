@@ -11,11 +11,11 @@ import type { Projects } from "../projects/book.ts";
 import type { Site } from "../remote/remote.ts";
 import type { DailySession } from "../sessions.ts";
 import { type Desk, type Fact, facts, projectOf } from "./facts.ts";
-import { clean } from "./privacy.ts";
+import { brief, caution, clean } from "./privacy.ts";
 
 interface Options {
   dir: string; now(): number; core(): Desk; brain: BrainSource;
-  sites(): Site[]; projects(): Projects | undefined;
+  home?(machine: string): string | undefined; sites(): Site[]; projects(): Projects | undefined;
 }
 export interface DailyView { days: string[]; revision: number }
 export interface DailyPage { day: string; groups: Array<{ project: string; lines: string[] }> }
@@ -41,13 +41,12 @@ async function summarize(source: BrainSource, batch: Fact[], signal: AbortSignal
     if (!line || lines.size !== batch.length) throw new Error("日报缺了一项");
     if (!result) return `${source} · 未完成，${request.slice(0, 100)}`;
     // 不让摘句把“还没完成”变成“完成”。保留原话里的限制，长回复尤其要留下最后的交代。
-    const caution = /未|没|失败|中断|待确认|做不了|不能|还差|blocked|failed|not |pending/i.test(result);
-    if (key.startsWith("session:") || caution) {
-      const quote = !caution && result.includes(line) ? line : result;
-      const brief = quote.length > 240 ? quote.slice(0, 110) + "…" + quote.slice(-120) : quote;
-      return `${source} · ${request.slice(0, 60)} — ${brief}`;
+    const limited = caution.test(result);
+    if (key.startsWith("session:") || limited) {
+      const quote = !limited && result.includes(line) ? line : result;
+      return `${source} · ${request.slice(0, 60)} — ${brief(quote, 240)}`;
     }
-    return `${source} · ${line.slice(0, 240)}`;
+    return `${source} · ${brief(line, 240)}`;
   });
 }
 
@@ -83,19 +82,23 @@ export function dailyPackage(o: Options) {
     }));
     if (cut.signal.aborted) return;
     const projects = o.projects();
-    const items = facts(o.core(), projects, bounds[0], end);
+    const items = facts(o.core(), projects, bounds[0], end, o.home);
     for (const { name, rows } of replies) for (const row of rows ?? []) {
       if (!bounds.includes(row.start) || row.start >= end || !row.request) continue;
       items.push({ at: row.start, key: `session:${name}:${row.agent}:${row.id}`, source: row.agent === "codex" ? "Codex" : "Claude",
         project: projectOf(projects, name, row.cwd), request: row.request, result: row.result });
     }
     const seen = db.query("select fingerprint from entries where day=? and item=?");
+    const previous = db.query("select fingerprint from entries where item=? order by day desc limit 1");
     const save = db.query("insert or replace into entries(day,item,fingerprint,project,line) values(?,?,?,?,?)");
     for (const [day, all] of Map.groupBy(items, row => dayKey(row.at))) {
       const changes = [...new Map(all.map(row => [row.key, row])).values()].flatMap(row => {
-        const item = { ...row, project: clean(row.project), request: clean(row.request).slice(0, 600), result: clean(row.result).slice(-1600) };
-        const fingerprint = new Bun.CryptoHasher("sha256").update(JSON.stringify(item)).digest("hex");
-        return (seen.get(day, item.key) as { fingerprint: string } | null)?.fingerprint === fingerprint ? [] : [{ ...item, fingerprint }];
+        const item = { ...row, project: clean(row.project), request: clean(row.request).slice(0, 600), result: brief(clean(row.result), 1600) };
+        // 待办原样保存也会刷新 updated_at。只比同一件待办的内容，跨日和重启都不重记。
+        const todo = item.key.startsWith("todo:");
+        const prior = todo ? previous.get(item.key) : seen.get(day, item.key);
+        const fingerprint = new Bun.CryptoHasher("sha256").update(JSON.stringify(todo ? { ...item, at: 0 } : item)).digest("hex");
+        return (prior as { fingerprint: string } | null)?.fingerprint === fingerprint ? [] : [{ ...item, fingerprint }];
       });
       for (let i = 0; i < changes.length; i += 16) {
         const batch = changes.slice(i, i + 16);
