@@ -1,3 +1,4 @@
+import type { BackupStatus } from "../backup/daily.ts";
 import type { ModelView } from "./models.ts";
 import type { McpView } from "../packages/mcp.ts";
 import { type Attached, filesOf } from "../attachments.ts";
@@ -9,6 +10,7 @@ import type { Row } from "../db.ts";
 export interface State {
   /** 真用，还是外面全是编的试用。 */
   real: boolean;
+  backup?: BackupStatus;
   /** 玄武的钟比真钟快多少毫秒。 */
   skew: number;
   forwarding: boolean;
@@ -53,7 +55,7 @@ export interface State {
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "models" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "plugins" | "pages" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
+export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "backup" | "models" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "plugins" | "pages" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
   const now = clock.now();
   const turn = loop.current;

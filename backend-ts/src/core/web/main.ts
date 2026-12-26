@@ -2,6 +2,7 @@
 /**
  * 打开网页：cd backend-ts && bun run src/core/web/main.ts [--real] [--port 3570] [--door 3572] [--dir 目录] [--model gpt-6.2-astra] [--helper gpt-6.2-sol]
  * 网页里选过模型后优先用保存的选择。
+ * 真用时每天自动备份。停机恢复命令和数据清单见 ../backup/README.md。
  * --door 是手机和桌宠进来的口，配过设备才会打开。
  * 真用时有 ~/.xuanwu/fcm-service-account.json（或 XUANWU_FCM_SERVICE_ACCOUNT_FILE 指的文件）就给手机发锁屏提醒。
  * --real 是真用：只接真的能力，没有编的日历天气，钟不能拨。不带就是试用，外面全是假的。

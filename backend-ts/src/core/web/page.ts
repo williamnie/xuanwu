@@ -212,7 +212,7 @@ function render(): void {
   else if (tab === "skills") paint(side, "side", [tab, s.skills], () => skillsTab(s.skills));
   else if (tab === "mcp" && s.mcp) paint(side, "side", editing ? [tab, editing] : [tab, s.mcp], () => mcpTab(s.mcp!));
   else if (tab === "files" && s.files) paint(side, "side", editing ? [tab, editing] : [tab, s.files], () => filesTab(s.files!));
-  else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices], () => devicesTab(s));
+  else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices, s.backup], () => devicesTab(s));
   else if (tab === "plugins") paint(side, "side", editing ? [tab, editing] : [tab, s.plugins], () => pluginsTab(s));
   else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
   else paint(side, "side", [tab, s.journal, s.tokensToday, s.model], () => journalTab(s));
@@ -461,6 +461,9 @@ function devicesTab(s: State): Kid[] {
   };
   return [
     code(),
+    s.backup && tag("section", "lab-section", {}, tag("p", s.backup.error ? "lab-problem" : "lab-note", { role: "status" },
+      s.backup.last ? `上次备份在 ${dayText(s.backup.last)} ${clockText(s.backup.last)}` : s.backup.error ? "还没有备份" : "正在做第一次备份",
+      s.backup.error && "。备份遇到问题，" + s.backup.error)),
     ...(s.bare ? [section("凭据没藏住", [note("这台电脑没有能用的隔离工具，玄武跑的命令读得到它自己的凭据。Linux 上装好 bwrap 再重启它")], "")] : []),
     ...(s.real ? [section("认过的浏览器", s.browsers.map(one => row(one.name, [note(`${dayText(one.at)} ${clockText(one.at)} 认的`)], [button("撤掉", () => post("forget", { id: one.id }), { icon: "x", small: true, title: "它马上看不到也动不了" })])), "")] : []),
     section("你的设备", s.devices.map(device => row(device.name, [note(`${device.kind === "node" ? "干活的电脑，" : ""}${device.waiting ? "码还没人用" : device.online ? "开着" : "没连着"}${device.waiting || device.usedAt === null ? "" : `，${dayText(device.usedAt)} ${clockText(device.usedAt)} 用过`}${device.push ? "；锁屏时会提醒" : ""}`)],

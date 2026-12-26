@@ -116,20 +116,32 @@ test("备份只给本人读，密钥、模型登录、会话、工具过程、�
   put(join(dir, "settings.json"), JSON.stringify({ apiKey: secret, models: { helper: { model: "lite", provider: "key:custom", apiKey: secret } },
     code: { prefer: "claude", claude: { args: ["--token", secret] } }, chats: { dingtalk: { set: { DWS_SELF_ID: "我", DWS_SECRET: secret } } },
     search: { provider: "brave", endpoint: "https://example.com/?key=" + secret } }));
+  const hidden = "fake-service-credential-98765";
+  put(join(dir, "mcp-keys.json"), JSON.stringify({ service: { keys: { CUSTOM: hidden } } }));
   const store = new Store(join(dir, "xuanwu.db"));
+  store.insert("memory", { kind: "fact", text: "正文里也有" + hidden, source: "主人", at: 2 });
   store.insert("journal", { kind: "call", at: 3, status: "mcp_add", text: JSON.stringify({ env: { CUSTOM: secret } }) });
   store.insert("grants", { kind: "once", action: "mcp_add", state: "done", args: JSON.stringify({ headers: { custom: secret } }), print: "mcp_add " + secret, created_at: 1, updated_at: 1 });
   store.close();
   const copy = snapshot(data, day(1));
-  for (const part of ["", ...readdirSync(copy, { recursive: true })]) {
+  for (const part of ["", ...readdirSync(copy, { recursive: true, encoding: "utf8" })]) {
     const path = join(copy, part), info = statSync(path);
     expect(info.mode & 0o077).toBe(0);
-    if (info.isFile()) expect(readFileSync(path).includes(secret)).toBe(false);
+    if (info.isFile()) {
+      expect(readFileSync(path).includes(secret)).toBe(false);
+      expect(readFileSync(path).includes(hidden)).toBe(false);
+    }
   }
   for (const path of omit) expect(existsSync(join(copy, path))).toBe(false);
   expect(JSON.parse(read(join(copy, "settings.json")))).toMatchObject({ models: { helper: { model: "lite" } }, code: { prefer: "claude" } });
   expect(check(join(dir, "xuanwu.db"), "select text from journal")[0][0]).toContain(secret);
   expect(read(join(dir, "settings.json"))).toContain(secret);
+  expect(data.restore().code).toBe(0);
+  const restored = new Store(join(dir, "xuanwu.db"));
+  try {
+    expect(restored.get("select text from memory where id=2")!.text).toContain("正文里也有");
+    expect(() => restored.run("update journal set text=''")).toThrow("流水只增不改");
+  } finally { restored.close(); }
 });
 
 test("正在运行、备份库损坏或非库文件被改过都拒绝恢复，不动原目录", () => {
@@ -142,14 +154,15 @@ test("正在运行、备份库损坏或非库文件被改过都拒绝恢复，�
     expect(result.code).not.toBe(0);
     expect(result.text).toMatch(/正在|开着|先关/);
   } finally { store.close(); }
-  const before = statSync(dir).ino, old = readFileSync(file), names = readdirSync(dir);
+  const before = statSync(dir), old = readFileSync(file), names = readdirSync(dir);
   const settings = read(join(copy, "settings.json"));
   put(join(copy, "settings.json"), '{"parallel":{"本机":9}}');
   expect(restore().code).not.toBe(0);
   put(join(copy, "settings.json"), settings);
   put(join(copy, "xuanwu.db"), "坏了");
   expect(restore().code).not.toBe(0);
-  expect(statSync(dir).ino).toBe(before);
+  expect(statSync(dir).ino).toBe(before.ino);
+  expect(statSync(dir).mtimeMs).toBe(before.mtimeMs);
   expect(readdirSync(dir)).toEqual(names);
   expect(readFileSync(file)).toEqual(old);
 });

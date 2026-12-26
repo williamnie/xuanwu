@@ -2,7 +2,9 @@ import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { lockHome } from "../backup/archive.ts";
+import { DailyBackup, hiddenCopies } from "../backup/daily.ts";
 import { Door } from "../app/door.ts";
 import { type PushSettings, Pusher } from "../app/push.ts";
 import { carries, Devices } from "../app/devices.ts";
@@ -63,6 +65,18 @@ type LabModels = { models: ModelDefaults; real: boolean }
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
 export async function startLab(options: LabModels & { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 问得到主人自己的会话的电脑，测试用。 */ sites?(): Site[]; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
+  const real = options.models ? options.real : !!options.researcher;
+  mkdirSync(dirname(options.dir), { recursive: true });
+  const guard = real ? lockHome({ dir: options.dir, home: options.home ?? homedir() }) : undefined;
+  try {
+    const lab = await serve(options);
+    const stop = lab.stop;
+    lab.stop = async () => { try { await stop(); } finally { guard?.close(); } };
+    return lab;
+  } catch (error) { guard?.close(); throw error; }
+}
+
+async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
@@ -91,7 +105,8 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
   let queued = false;
 
   // 玄武跑的命令看不到它自己的凭据：不然读得到、改得了，还能自己给自己出一个进网页的码。
-  const cover = real ? await veil(dir, ["work", "skills"], options.secrets ?? []) : undefined;
+  const backup = real ? new DailyBackup({ dir, home }, push) : undefined;
+  const cover = real ? await veil(dir, ["work", "skills"], [...(options.secrets ?? []), ...hiddenCopies({ dir, home })]) : undefined;
   // 隔离工具坏了，有订阅凭据或密钥时不能裸跑命令或本地 MCP。
   const accounts = brains.models?.view();
   const guard = real && !cover && (accounts?.chatgpt.status === "checking" || accounts?.keys.some(one => one.hasKey) || accounts?.search.saved.length) ? ["/usr/bin/false"] : cover;
@@ -227,7 +242,7 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     asks: () => asks.all().map(ask => ask.ref), plugged: () => core.packages.flatMap(pack => pack.phone?.cards(at => new Date(at).toISOString()) ?? []).map(card => ({ id: card.id, at: card.updated_at })),
     here: tap => !(real && tap) && clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
-  const state = (): State => stateOf(core, { real, models: brains.models?.view(), approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
+  const state = (): State => stateOf(core, { real, backup: backup?.status, models: brains.models?.view(), approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
     plugins: Object.entries(plugs).map(([id, one]) => ({ id, name: one.name, about: one.about, on: plugged(id), asks: one.asks?.() ?? null, state: id === "dingtalk" ? core.packages.find(pack => pack.id === id)?.now?.().rows[0] ?? "" : "" })),
     pages: core.packages.flatMap(({ id, page }) => page ? [{ id, name: page.name, view: page.view() }] : []), devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
@@ -548,6 +563,8 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
     return () => { pages.delete(send); };
   });
 
+  void backup?.check();
+  const daily = backup && setInterval(() => { void backup.check(); }, MINUTE);
   // 过期没用的配对码到点就清，一台设备都没有了就关门。
   let beat = Date.now();
   const timer = setInterval(() => {
@@ -561,6 +578,6 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
   core.tick();
   return {
     url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world, projects,
-    async stop() { clearInterval(timer); asks.close(); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); projects.close(); void mcp?.close(); void server.stop(true); await Promise.all([coders?.stop(), brains.models?.close()]); },
+    async stop() { clearInterval(daily); clearInterval(timer); asks.close(); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); projects.close(); void mcp?.close(); void server.stop(true); await Promise.all([backup?.stop(), coders?.stop(), brains.models?.close()]); },
   };
 }

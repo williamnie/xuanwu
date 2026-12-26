@@ -1,0 +1,3 @@
+/** 放登录信息的目录，在哪一层都不让看。主目录下一层藏起来的（点开头）整个不让看，不用一个个列。 */
+export const SECRET_DIRS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".codex", ".claude", ".pi", ".xuanwu", ".mozilla", ".password-store", ".git"]);
+export const SECRET_NAMES = [/^\.env(?!.*(example|sample|template)$)(\..*)?$/i, /\.(pem|key|p8|p12|pfx|kdbx|jks|keystore|ppk)$/i, /^id_(rsa|dsa|ecdsa|ed25519)/i, /^\.?(credentials|auth|secrets?)(\.\w+)?$/i, /^\.(netrc|npmrc|pypirc|git-credentials|pgpass)$/i, /\.env$/i, /(^|[-_.])(token|secret|passwd|password|api[-_]?key|private[-_]?key|secret[-_]?key)s?(\.(txt|ya?ml|ini|conf|cfg))?$/i, /(^|[-_.])(token|secrets?|passwords?|api[-_]?keys?|private[-_]?key)\.json$/i, /(密码|口令|助记词|私钥)/, /^(cookies|login data|key4\.db|logins\.json)/i];

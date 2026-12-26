@@ -84,22 +84,27 @@ create trigger if not exists journal_no_delete before delete on journal begin se
 
 export type Row = Record<string, any>;
 
+/** 进程活着就一直占着这把锁，退出（包括崩溃）时由系统放开。 */
+export function exclusive(file: string): Database {
+  const lock = new Database(file, { create: true });
+  try {
+    lock.run("pragma busy_timeout=0");
+    lock.run("pragma locking_mode=exclusive");
+    lock.run("begin exclusive");
+    return lock;
+  } catch {
+    lock.close();
+    throw new Error("已经有一个玄武在用这个库了");
+  }
+}
+
 export class Store {
   readonly sqlite: Database;
   private readonly lock: Database;
 
   constructor(readonly path: string) {
     mkdirSync(dirname(path), { recursive: true });
-    // 同一时刻只允许一个玄武在跑：进程活着就一直占着这把锁，死了由系统放开。
-    this.lock = new Database(`${path}.lock`, { create: true });
-    try {
-      this.lock.run("pragma busy_timeout=0");
-      this.lock.run("pragma locking_mode=exclusive");
-      this.lock.run("begin exclusive");
-    } catch {
-      this.lock.close();
-      throw new Error("已经有一个玄武在用这个库了");
-    }
+    this.lock = exclusive(`${path}.lock`);
     this.sqlite = new Database(path, { create: true });
     this.sqlite.run("pragma journal_mode=wal");
     this.sqlite.run("pragma synchronous=full");

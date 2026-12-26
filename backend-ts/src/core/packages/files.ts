@@ -4,6 +4,7 @@ import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type TObject, Type } from "typebox";
 import { imageType } from "../attachments.ts";
+import { SECRET_DIRS, SECRET_NAMES } from "../privateFiles.ts";
 import { stamp } from "../clock.ts";
 import type { Receipt } from "../journal.ts";
 import type { Action, Log, Package } from "../package.ts";
@@ -16,9 +17,6 @@ const MAX_TEXT = 12_000;
 const MAX_READ = 20_000_000;
 const MAX_TAKE = 500_000_000;
 const MAX_ROWS = 200;
-/** 放登录信息的目录，在哪一层都不让看。主目录下一层藏起来的（点开头）整个不让看，不用一个个列。 */
-const SECRET_DIRS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".codex", ".claude", ".pi", ".xuanwu", ".mozilla", ".password-store", ".git"]);
-const SECRET_NAMES = [/^\.env(?!.*(example|sample|template)$)(\..*)?$/i, /\.(pem|key|p8|p12|pfx|kdbx|jks|keystore|ppk)$/i, /^id_(rsa|dsa|ecdsa|ed25519)/i, /^\.?(credentials|auth|secrets?)(\.\w+)?$/i, /^\.(netrc|npmrc|pypirc|git-credentials|pgpass)$/i, /\.env$/i, /(^|[-_.])(token|secret|passwd|password|api[-_]?key|private[-_]?key|secret[-_]?key)s?(\.(txt|ya?ml|ini|conf|cfg))?$/i, /(^|[-_.])(token|secrets?|passwords?|api[-_]?keys?|private[-_]?key)\.json$/i, /(密码|口令|助记词|私钥)/, /^(cookies|login data|key4\.db|logins\.json)/i];
 /** 找文件时不进去的：装依赖装出来的，主人不会找这里面的东西。 */
 const SKIP = new Set(["node_modules", "site-packages", "__pycache__", "Pods"]);
 const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY/;
