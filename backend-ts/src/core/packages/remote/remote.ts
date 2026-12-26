@@ -188,11 +188,11 @@ export function remotePackage(o: Options): Package {
     if (!turns) return undefined;
     const notes = book.notes.filter(note => note.key === key).slice(-20), taken = new Map<number, string>();
     // 送进去的话已经在对话里了，认出是哪一轮，页面上就不会出现两遍。
-    const messages = notes.map(note => {
-      const at = turns.findLastIndex((turn, i) => !taken.has(i) && !!turn.user && same(turn.user, redactSensitiveText(note.text)) && turn.at >= note.at - MINUTE);
+    const messages = notes.toReversed().map(note => {
+      const at = turns.findLastIndex((turn, i) => !taken.has(i) && !!turn.user && same(turn.user, redactSensitiveText(note.text)) && turn.at >= note.at - 5 * MINUTE);
       if (at >= 0) taken.set(at, note.id);
       return viewOf(note, at + 1);
-    });
+    }).reverse();
     return {
       contract: "app.agent_session.v1", id: key, agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, open: !heard.ended, last_active_at: iso(Math.max(heard.promptAt, heard.stopAt)), resume_command: resume(heard),
       continuation: can, messages, turns: turns.map((turn, i) => ({ seq: i + 1, ...(taken.has(i) ? { message_id: taken.get(i)! } : {}), ...(turn.user ? { user: turn.user } : {}), ...(turn.assistant ? { assistant: turn.assistant } : {}), at: iso(turn.at) })),

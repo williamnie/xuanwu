@@ -150,7 +150,7 @@
  "b.app.sessionContinuations.13": "The continued message wasn't sent; check the computer connection",
  "b.app.sessionContinuations.14": "The node didn't confirm delivery",
  "b.app.sessionContinuations.15": "Directory is outside the allowed scope of this machine's user HOME",
- "b.app.sessionContinuationExecutor.1": "Queued into the session, but the Codex App on the computer didn't start within 10 minutes. Check the original session on the computer; Xuanwu won't resend automatically.",
+ "b.app.sessionContinuationExecutor.1": "Queued into the session, but Codex on the computer didn't start within 10 minutes. Check the original session on the computer; Xuanwu won't resend automatically.",
  "b.app.sessionContinuationExecutor.2": "Not sent: this session is open in Codex on the computer (the App or another terminal), and Xuanwu can't write to it at the same time. Close it on the computer first (or continue there directly), then come back and resend; you can also run in a terminal: codex resume {sessionId}",
  "b.app.sessionContinuationExecutor.3": "Not sent: Codex can't restore the original session. Make sure the session opens on the computer, then come back and resend; you can also run in a terminal: codex resume {sessionId}",
  "b.app.sessionContinuationExecutor.4": "Delivery isn't confirmed. Check the original session on the computer first, and resend only if the message isn't there.",

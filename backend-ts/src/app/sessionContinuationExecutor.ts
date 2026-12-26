@@ -128,8 +128,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       if (!viaDesktop) {
         // 写锁被别的进程占着时 resume 必然失败：App 认领了就交给 App 自己续，否则不发，直接说明是谁开着。
         const holder = await (this.options.writerHolder ?? codexWriterHolder)(target.session_id, provider.codexCredentialHome);
-        // App 开着时用官方 codex queue 排进去，App 自己取出来跑；旧桌面 IPC 仍兼容老版本。
-        if (holder && !(holder === "app" && (await this.canQueue(provider) || await (this.options.desktopOwns ?? desktopOwnsConversation)(target.session_id, provider.codexCredentialHome)))) {
+        // App 或终端里开着时用官方 codex queue 排进去，开着的那个自己取出来跑（终端里的 2026-12-25 实测）；旧桌面 IPC 仍兼容老版本 App。
+        if (holder && !(await this.canQueue(provider) || holder === "app" && await (this.options.desktopOwns ?? desktopOwnsConversation)(target.session_id, provider.codexCredentialHome))) {
           return { can_reply: false, held_by: holder, reason: codexHeldReason(holder) };
         }
       }
@@ -222,8 +222,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         }
         if (started) throw new DesktopContinuationError(bt("b.app.sessionContinuationExecutor.25"), true);
         const holder = await (this.options.writerHolder ?? codexWriterHolder)(input.session_id, provider.codexCredentialHome);
-        if (holder === "app" && await this.canQueue(provider)) {
-          // App 占着写锁、旧 IPC 不可用：排进会话队列，由 App 自己开这一轮，不撞锁、不打断。
+        if (holder && await this.canQueue(provider)) {
+          // 有人占着写锁、旧 IPC 不可用：排进会话队列，由开着它的那个自己开这一轮，不撞锁、不打断。
           const detail = await provider.readSession(input.session_id, { includeTurns: false });
           const queueMonitor = await prepareDesktopTurnMonitor(input, detail, provider.codexCredentialHome);
           await admit(true);

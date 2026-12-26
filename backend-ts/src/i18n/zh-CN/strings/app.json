@@ -150,7 +150,7 @@
  "b.app.sessionContinuations.13": "续聊未发送，请检查电脑连接",
  "b.app.sessionContinuations.14": "节点未确认投递",
  "b.app.sessionContinuations.15": "目录不在本机用户 HOME 允许范围",
- "b.app.sessionContinuationExecutor.1": "已排进会话队列，但 10 分钟内电脑上的 Codex App 没开始跑。请到电脑上的原会话查看；玄武不会自动重发。",
+ "b.app.sessionContinuationExecutor.1": "已排进会话队列，但 10 分钟内电脑上的 Codex 没开始跑。请到电脑上的原会话查看；玄武不会自动重发。",
  "b.app.sessionContinuationExecutor.2": "未发送：这段会话正被电脑上的 Codex（App 或另一个终端）打开着，玄武没法同时写入。先在电脑上关掉它（或在那边直接接着说），再回来重发；也可以在终端运行：codex resume {sessionId}",
  "b.app.sessionContinuationExecutor.3": "未发送：Codex 无法恢复原会话。请在电脑上确认这段会话可以打开，再回来重新发送；也可以在终端运行：codex resume {sessionId}",
  "b.app.sessionContinuationExecutor.4": "续聊未确认送达。请先到电脑查看原会话，确认没有这条消息后再重新发送。",
