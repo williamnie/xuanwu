@@ -378,3 +378,15 @@ test("登录后命令可以在 work 干活，但看不到、改不了玄武自�
   expect(run.output()).not.toContain(secret);
   expect(readFileSync(file, "utf8")).toBe(before);
 });
+
+test("上手时登录 ChatGPT，试问通过才接上主脑和帮手", async () => {
+  const web = await open();
+  await web.begin();
+  web.finish();
+  const choice = (await web.until("ready")).choices.find(one => one.provider === "openai")!;
+  expect(choice).toBeDefined();
+  web.fake.setResponses([say("好")]);
+  expect((await web.post({ step: "models", choice }, "onboarding")).status).toBe(200);
+  expect(JSON.parse(await web.get("state"))).toMatchObject({ onboarding: "devices", models: { main: choice, helper: choice } });
+  expect(web.sent).toHaveLength(1);
+});
