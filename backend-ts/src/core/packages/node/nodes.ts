@@ -208,8 +208,8 @@ export class Nodes {
   }
   private has(id: string, name: string): boolean { const about = this.abouts.get(id); return !!about && (!["code", "code_look", "look_code"].includes(name) || about.coders.length > 0); }
   private offered(name: string): boolean { return !this.o.hands.lacks(name) || this.all().some(one => this.has(one.id, name)); }
-  private readonly params = (base: TObject, which: string): TObject => this.all().length
-    ? Type.Object({ ...base.properties, machine: Type.Optional(Type.String({ description: `${which}，写眼前情况里的名字。不写就是${HERE}` })) }) : base;
+  private readonly params = (base: TObject, which: string, blank = `不写就是${HERE}`): TObject => this.all().length
+    ? Type.Object({ ...base.properties, machine: Type.Optional(Type.String({ description: `${which}，写眼前情况里的名字。${blank}` })) }) : base;
 
   // —— 做一个动作 ——
 
@@ -285,7 +285,7 @@ export class Nodes {
     const nodes = this;
     return {
       ...base,
-      get params() { return nodes.params(base.params!, "项目在哪台电脑上。点名写成 codex@名字 也一样，接着之前的活不用写"); },
+      get params() { return nodes.params(base.params!, "主人点名要在哪台做才写。点名写成 codex@名字 也一样，接着之前的活不用写", nodes.o.projects?.() ? `project 写名字的，不写这个，照主人定的默认去；还没定的会告诉你，去问主人，别自己挑一台。写目录的，不写就是${HERE}` : undefined); },
       offered: () => base.offered?.() !== false && this.offered(base.name),
       tidy: args => { const mine = base.tidy?.(args) ?? args; try { return this.tidy(this.spot(mine)); } catch { return this.tidy(mine); } },
       refuse: args => {

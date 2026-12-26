@@ -35,14 +35,16 @@ export function projectsPackage(o: ProjectsOptions): Package {
 
   const nameOf = (agent: string) => o.agents().find(one => one.id === agent)?.name ?? agent;
   const whereOf = (one: Project) => one.place ? `默认 ${one.place.machine}` : [...new Set(one.places.map(row => row.machine))].join("、") || "没有能用的目录";
+  /** 好几份，主人还没说平时在哪做。 */
+  const unset = (one: Project) => one.places.length > 1 && !one.place;
   const howOf = (one: Project) => one.agent ? [nameOf(one.agent), one.model, one.effort].filter(Boolean).join(" ") : "";
-  const line = (one: Project) => [`${one.name}${one.aliases.length ? `（也叫 ${one.aliases.join("、")}）` : ""}`, whereOf(one), one.agent ? `用 ${[one.agent, one.model, one.effort].filter(Boolean).join(" ")}` : "", clip(one.card.about?.text ?? "", 80)].filter(Boolean).join("｜");
+  const line = (one: Project) => [`${one.name}${one.aliases.length ? `（也叫 ${one.aliases.join("、")}）` : ""}`, `${whereOf(one)}${unset(one) ? " 都有，没定默认" : ""}`, one.agent ? `用 ${[one.agent, one.model, one.effort].filter(Boolean).join(" ")}` : "", clip(one.card.about?.text ?? "", 80)].filter(Boolean).join("｜");
   const names = (list: Project[]) => list.map(one => `${one.name}${one.aliases.length ? `（${one.aliases.join("、")}）` : ""}`).join("、");
   function full(one: Project): string {
     const card = FIELDS.flatMap(key => { const entry = one.card[key]; return entry?.text ? [`${CARD[key]}（${entry.by === "主人" ? "主人写的，你改不了，只能提建议" : `你记的，来自 ${entry.from}`}，${stamp(entry.at)}）：${entry.text}`, ...(entry.hint ? [`  你提过建议，等主人看：${entry.hint.text}`] : [])] : []; });
     const empty = FIELDS.filter(key => !one.card[key]?.text);
     return [`${one.name}${one.hidden ? "（隐藏了）" : ""}${one.remote ? `｜${one.remote}` : ""}`,
-      `在哪：${one.places.map(row => `${row.machine} 的 ${row.path}${one.place?.machine === row.machine && one.place.path === row.path ? "（默认）" : ""}`).join("、") || "没有能用的目录"}${one.places.length > 1 && !one.place ? "。还没定默认在哪做" : ""}`,
+      `在哪：${one.places.map(row => `${row.machine} 的 ${row.path}${one.place?.machine === row.machine && one.place.path === row.path ? "（默认）" : ""}`).join("、") || "没有能用的目录"}${unset(one) ? "。还没定默认在哪做" : ""}`,
       `怎么干：${howOf(one) || "没定，照全局的"}`, ...card, ...(empty.length ? [`还空着：${empty.map(key => CARD[key]).join("、")}`] : [])].join("\n");
   }
 
