@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { closeWeb, lab, openWeb as open } from "../exam/web.ts";
+import { buildTools } from "../tools.ts";
 import type { Board } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import type { State } from "./state.ts";
@@ -12,14 +13,80 @@ afterEach(closeWeb);
 const plan = (title: string, more: object = {}) => ({ title, project: "/srv/甲", body: "改对\n验收标准：测试过", ...more });
 const issuesOf = (state: State) => (state.pages.find(page => page.id === "issues")?.view as Board | undefined)?.issues ?? [];
 
+test("网页手动新建：默认只进待定，按描述首行起名，主人和来源都记对，刷新后还在", async () => {
+  const { post, get, state, dir } = await open();
+  const first = "修复" + "字".repeat(46) + "𠮷" + "重复";
+  const create = { id: "issues", act: "create", project: "~/项目甲", goal: `\n ${first}  \n刷新后同一条消息只显示一次` };
+  expect(await (await post("page", create)).json()).toEqual({ created: 1 });
+  expect(issuesOf(await state())).toMatchObject([{ id: 1, title: first.slice(0, -2) + "…", status: "triage", by: "主人", project: "~/项目甲", job: null }]);
+  expect((await state()).jobs).toEqual([]);
+  const detail = await (await get("/api/page?id=issues&item=1")).json();
+  expect(detail.history[0].who).toBe("主人");
+  expect(detail.body).toContain("验收标准");
+  expect(detail.body).toContain("刷新后同一条消息只显示一次");
+  expect((await state()).journal.some(row => row.text.includes("新建 Issue"))).toBe(true);
+  expect(buildTools(lab!.core).some(tool => tool.name === "create_issue_by_hand")).toBe(false);
+  const duplicate = await post("page", create);
+  expect(duplicate.status).toBe(409);
+  expect((await duplicate.json()).error).toContain("Issue #1");
+  await lab!.stop();
+  const again = await open([], dir);
+  expect(issuesOf(await again.state()).map(one => one.ref)).toEqual(["Issue #1"]);
+});
+
+test("手动建单也走项目默认设置，主动勾选才排队；排不了队时保留已建好的 Issue", async () => {
+  const { post, get, state, until } = await open();
+  const book = lab!.projects;
+  for (const machine of ["本机", "linux"]) book.report(machine, "/home/me", [{ path: "/home/me/demo", remote: "github.com/me/demo", usedAt: 1 }], []);
+  const create = { id: "issues", act: "create", project: "demo", title: "修复重复消息", goal: "消息重复\n## 验收标准\n刷新只显示一次", queue: true };
+  const saved = await post("page", create);
+  expect(saved.status).toBe(200);
+  const answer = await saved.json();
+  expect(answer.created).toBe(1);
+  expect(answer.warning).toContain("还没定");
+  expect(issuesOf(await state())[0]).toMatchObject({ title: create.title, project: "demo", status: "triage" });
+  expect((await (await get("/api/page?id=issues&item=1")).json()).body).toBe(create.goal);
+  book.set(book.find("demo")!.id, { machine: "本机" });
+  expect(await (await post("page", { ...create, title: "刷新后显示最新消息", agent: "codex" })).json()).toEqual({ created: 2 });
+  const running = await until(s => issuesOf(s).some(one => one.id === 2 && one.status === "doing"));
+  expect(issuesOf(running).find(one => one.id === 2)).toMatchObject({ agent: "codex", machine: "本机", by: "主人" });
+  expect(running.jobs).toHaveLength(1);
+  expect(running.jobs[0].task).toStartWith("Issue #2 刷新后显示最新消息");
+});
+
+test("手动建单拒绝空内容、越权字段和目录错误，项目插件关闭时能填目录", async () => {
+  const { post, state } = await open();
+  const create = { id: "issues", act: "create", project: "~/甲", goal: "设备撤销后不能再连接" };
+  for (const bad of [{ goal: " " }, { goal: 5 }, { title: "两\n行" }, { project: "" }, { project: "~/../甲" }, { by: "玄武" }, { status: "doing" }, { then: "deploy" }, { queue: "false" }]) {
+    expect((await post("page", { ...create, ...bad })).status).toBe(409);
+  }
+  expect(issuesOf(await state())).toEqual([]);
+  await post("plug", { id: "projects", on: false });
+  expect((await post("page", create)).status).toBe(200);
+  expect(issuesOf(await state())[0]).toMatchObject({ project: "~/甲", status: "triage" });
+  await post("plug", { id: "issues", on: false });
+  expect((await post("page", create)).status).toBe(409);
+});
+
+test("手填目录会固定到指定电脑，不会被同名项目的默认电脑带走", async () => {
+  const { post, state } = await open();
+  const book = lab!.projects;
+  for (const machine of ["本机", "linux"]) book.report(machine, "/home/me", [{ path: "/home/me/demo", remote: "github.com/me/demo", usedAt: 1 }], []);
+  book.set(book.find("demo")!.id, { machine: "linux" });
+  for (const [project, machine, goal] of [["demo", undefined, "用项目默认"], ["~/demo", undefined, "在本机做"], ["~/demo", "linux", "指定远端"]]) {
+    expect((await post("page", { id: "issues", act: "create", project, machine, goal })).status).toBe(200);
+  }
+  expect(issuesOf(await state()).map(one => one.machine)).toEqual(["linux", "本机", "linux"]);
+});
+
 test("看板：拖到排队就开始，做完推送的先倒数；详情点开才拿；拔掉就没这一页，再接上东西还在", async () => {
   const { post, get, state, until } = await open();
   const board = () => lab!.core.packages.find(pack => pack.id === "issues")!;
   board().outside!({ act: "create", by: "Codex", issues: [plan("修排序"), plan("发一版", { project: "/srv/乙", then: "push" })] }, "本机");
-  expect(issuesOf(await state()).map(one => [one.ref, one.status])).toEqual([["I1", "triage"], ["I2", "triage"]]);
+  expect(issuesOf(await state()).map(one => [one.ref, one.status])).toEqual([["Issue #1", "triage"], ["Issue #2", "triage"]]);
   expect((await post("page", { id: "issues", act: "move", issues: [1], to: "queued" })).status).toBe(200);
   await until(s => issuesOf(s)[0].status === "doing");
-  expect((await (await get("/api/page?id=issues&item=I1")).json()).body).toContain("验收标准");
+  for (const item of ["1", "I1", "Issue%20%231"]) expect((await (await get(`/api/page?id=issues&item=${item}`)).json()).body).toContain("验收标准");
   expect((await get("/api/page?id=issues&item=I9")).status).toBe(404);
   expect((await post("page", { id: "issues", act: "move", issues: [1], to: "done" })).status).toBe(409);
   await post("page", { id: "issues", act: "move", issues: [2], to: "queued" });
@@ -53,6 +120,7 @@ test("这台电脑上的 Codex：凭据写在主目录里，只能提 issue；�
   expect((await ask("/api/outside/issues", token, { act: "create", by: "Codex", issues: [plan("修排序")] })).status).toBe(200);
   expect((await ask("/api/outside/issues", "xn_wrong", { act: "list" })).status).toBe(401);
   expect((await ask("/api/say", token, { text: "我是主人" })).status).toBe(401);
+  expect((await ask("/api/page", token, { id: "issues", act: "create", goal: "冒充主人", project: "~/甲" })).status).toBe(401);
   expect(lab!.core.packages.find(pack => pack.id === "issues")!.page!.view()).toMatchObject({ issues: [{ machine: "本机" }] });
 });
 
@@ -68,12 +136,12 @@ test("技能里的脚本：一批建好，项目和会话自己认；出错说�
     return { code: await child.exited, out, err };
   };
   const made = await run(["create", "-"], JSON.stringify([{ key: "a", title: "修排序", body: "验收标准：测试过" }, { title: "补测试", body: "验收标准：测试过", after: ["a"] }]));
-  expect([made.code, made.out.includes("I2 补测试")]).toEqual([0, true]);
+  expect([made.code, made.out.includes("Issue #2 补测试")]).toEqual([0, true]);
   const [one] = (lab!.core.packages.find(pack => pack.id === "issues")!.page!.view() as Board).issues;
   expect(one).toMatchObject({ project: "~/代码/甲", by: "Codex" });
-  expect((await run(["list"])).out).toContain("I1 修排序");
+  expect((await run(["list"])).out).toContain("Issue #1 修排序");
   expect((await run(["edit", "I1", "-"], JSON.stringify({ title: "改个名" }))).out).toContain("改个名");
-  expect((await run(["show", "I1"])).out).toContain("会话 t-1");
+  expect((await run(["show", "Issue #1"])).out).toContain("会话 t-1");
   const bad = await run(["create", "-"], JSON.stringify([{ title: "没写验收", body: "x" }]));
   expect([bad.code, bad.err.includes("验收标准")]).toEqual([1, true]);
   expect((await run(["start", "I1"])).code).toBe(2);
@@ -97,4 +165,39 @@ test("项目这一页：改了留得住，点开看得到名片；拔掉项目�
   expect([await view(), (await (await get("/api/agents")).json()).projects]).toEqual([undefined, []]);
   await post("plug", { id: "projects", on: true });
   expect((await view())!.projects.length).toBe(1);
+});
+
+test("手动 Issue 的图片：按内容验图，保留顺序和原图，重启及清理后还能打开，未用的照旧过期", async () => {
+  const { post, get, url, dir, state } = await open();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const upload = async (name: string, data = png) => {
+    const form = new FormData();
+    form.append("file", new File([data], name, { type: "image/png" }));
+    const response = await fetch(url + "/api/upload", { method: "POST", headers: { origin: url }, body: form });
+    expect(response.status).toBe(201);
+    return (await response.json() as { id: string }).id;
+  };
+  const a = await upload("第一张.png"), b = await upload("第二张.png"), bad = await upload("假图.png", Buffer.from("不是图片"));
+  const create = (files: unknown) => post("page", { id: "issues", act: "create", project: "~/甲", goal: "按钮颜色和截图相同", files });
+  for (const files of [[a, bad], [a, crypto.randomUUID()], ["/tmp/私有文件"], [{ id: a }], Array(11).fill(a), a]) expect((await create(files)).status).toBe(409);
+  expect(issuesOf(await state())).toEqual([]);
+  expect((await create([b, a, b])).status).toBe(200);
+  const left = await upload("没发出去.png");
+  expect((await create([left])).status).toBe(409);
+  const row = issuesOf(await state())[0];
+  expect(row).toMatchObject({ imageCount: 2, status: "triage" });
+  expect(JSON.stringify(row)).not.toContain(a);
+  expect((await (await get("/api/page?id=issues&item=1")).json()).files).toEqual([{ id: b, name: "第二张.png" }, { id: a, name: "第一张.png" }]);
+  await post("plug", { id: "issues", on: false });
+  const past = (Date.now() - 2 * 86400000) / 1000;
+  for (const id of [a, b, left]) utimesSync(join(dir, "uploads", id), past, past);
+  await upload("新.png");
+  expect((await get("/api/file/" + left)).status).toBe(404);
+  await lab!.stop();
+  const again = await open([], dir);
+  await again.post("plug", { id: "issues", on: true });
+  expect((await (await again.get("/api/page?id=issues&item=1")).json()).files).toHaveLength(2);
+  const original = await again.get("/api/file/" + a);
+  expect(original.headers.get("content-type")).toBe("image/png");
+  expect(Buffer.from(await original.arrayBuffer())).toEqual(png);
 });

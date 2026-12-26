@@ -9,6 +9,7 @@ import { modelPanel } from "./modelPanel.ts";
 import { mentionMenu } from "./mention.ts";
 import { projectsPanel } from "./projects.ts";
 import type { State } from "./state.ts";
+import { fileLink, uploads } from "./uploads.ts";
 
 /** 页面不记事：来一份快照就照着摆一遍，按钮都是发一个请求。 */
 let state: State | undefined;
@@ -49,16 +50,11 @@ const problem = tag("p", "lab-problem", { role: "alert" });
 problem.hidden = true;
 const input = tag("textarea", "", { placeholder: "跟玄武说点什么", "aria-label": "跟玄武说点什么", rows: "2", role: "combobox", "aria-autocomplete": "list", "aria-controls": "lab-mention", "aria-expanded": "false" });
 const send = tag("button", "ds-send", { type: "submit", "aria-label": "发送" }, icon("send", 14));
-/** 选好还没发出去的，选中就开始传。 */
-interface Draft { file: File; look?: string; id?: string; problem?: string }
-let drafts: Draft[] = [];
-const picks = tag("div", "lab-picks", { "aria-label": "要发的附件" });
-picks.hidden = true;
-const picker = tag("input", "", { type: "file", multiple: "", hidden: "" });
+const files = uploads({ report: say });
 const attach = tag("button", "ds-icon-btn", { type: "button", title: "加图片或文件，也可以直接粘贴、拖进来", "aria-label": "加图片或文件" }, icon("paperclip", 14));
 /** 打 @ 弹出来的：点名派给哪个代码 AI、说的是哪个项目。 */
 const menu = mentionMenu(input);
-const composer = tag("form", "ds-composer lab-composer", {}, menu.root, picks, input, tag("div", "ds-composer-foot", {}, attach, picker, note("Enter 发送，Shift+Enter 换行，@ 点名 AI 或项目"), tag("span", "spacer"), send));
+const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, note("Enter 发送，Shift+Enter 换行，@ 点名 AI 或项目"), tag("span", "spacer"), send));
 const tabs = tag("nav", "ds-tabs", { "aria-label": "看哪些" });
 const side = tag("div", "lab-side-body");
 const world = worldForms();
@@ -70,6 +66,13 @@ let where = location.hash.slice(1);
 const views = tag("nav", "ds-tabs lab-views", { "aria-label": "看对话还是别的页" });
 const itemOf = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${item}`, { signal: AbortSignal.timeout(10_000) }).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
 const board = boardPanel({
+  projects: () => state?.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined,
+  create: async (draft, report) => {
+    const result = await ask("page", { id: "issues", act: "create", ...draft }, report);
+    if (!result) return;
+    say(typeof result.warning === "string" ? result.warning : "");
+    return Number(result.created);
+  },
   move: (id, to) => post("page", { id: "issues", act: "move", issues: [id], to }),
   detail: item => itemOf("issues", item),
   picked: () => layout(),
@@ -113,7 +116,7 @@ layout();
 composer.onsubmit = async event => {
   event.preventDefault();
   const text = input.value.trim();
-  const mine = drafts;
+  const mine = files.drafts;
   if ((!text && !mine.length) || sending) return;
   if (mine.some(draft => !draft.id)) return say(mine.some(draft => draft.problem) ? "有附件没传上去，去掉它再发" : "附件还在传，传完再发");
   sending = true;
@@ -122,42 +125,16 @@ composer.onsubmit = async event => {
   if (!ok) return;
   if (input.value.trim() === text) input.value = "";
   follow = true;
-  for (const draft of mine) drop(draft);
+  files.drop(...mine);
 };
-function drop(draft: Draft): void { if (draft.look) URL.revokeObjectURL(draft.look); drafts = drafts.filter(one => one !== draft); paintPicks(); }
-function add(files: Iterable<File>): void {
-  const room = 10 - drafts.length;
-  const list = [...files];
-  if (list.length > room) say("一句话最多带 10 个附件，多出来的没加");
-  for (const file of list.slice(0, room)) {
-    const draft: Draft = { file, look: /^image\/(png|jpeg|gif|webp)$/.test(file.type) ? URL.createObjectURL(file) : undefined };
-    drafts.push(draft);
-    const form = new FormData();
-    form.append("file", file);
-    void fetch("/api/upload", { method: "POST", body: form }).then(async response => {
-      const answer = await response.json() as { id?: string; error?: string };
-      if (answer.id) draft.id = answer.id; else draft.problem = answer.error ?? "没传上去";
-    }).catch(() => { draft.problem = "没传上去"; }).finally(paintPicks);
-  }
-  paintPicks();
-}
-/** 一个附件的小卡：图看得到，文件看得到类型和名字。 */
-function thumb(name: string, look: string | undefined): Kid[] {
-  return [look ? tag("img", "", { src: look, alt: name }) : tag("span", "lab-file", {}, icon("file-text", 16), tag("span", "ds-mono-label", {}, /\.([^.]{1,5})$/.exec(name)?.[1] ?? "文件")), tag("span", "lab-pick-name", {}, name)];
-}
-function paintPicks(): void {
-  picks.hidden = !drafts.length;
-  picks.replaceChildren(...drafts.map(draft => {
-    const off = tag("button", "ds-icon-btn", { type: "button", "aria-label": `去掉 ${draft.file.name}` }, icon("x", 13));
-    off.onclick = () => drop(draft);
-    return tag("div", "lab-pick", { title: draft.problem ?? draft.file.name, "data-state": draft.problem ? "error" : draft.id ? "ready" : "sending" }, ...thumb(draft.problem ?? draft.file.name, draft.look), off);
-  }));
-}
-attach.onclick = () => picker.click();
-picker.onchange = () => { add(picker.files ?? []); picker.value = ""; };
-input.onpaste = event => { const files = event.clipboardData?.files; if (files?.length) { event.preventDefault(); add(files); } };
+attach.onclick = () => files.picker.click();
+input.onpaste = files.paste;
 document.ondragover = event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
-document.ondrop = event => { if (event.dataTransfer?.files.length) { event.preventDefault(); add(event.dataTransfer.files); } };
+document.ondrop = event => {
+  if (!event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  if (!document.querySelector("dialog[open]")) files.add(event.dataTransfer.files);
+};
 input.onkeydown = event => { if (menu.key(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); } };
 let follow = true;
 talk.onscroll = () => { follow = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 80; };
@@ -264,7 +241,7 @@ function talkLines(s: State): Kid[] {
   return lines;
 }
 
-const filesIn = (line: State["talk"][number]) => line.files.length ? tag("div", "lab-picks", {}, ...line.files.map(file => tag("a", "lab-pick", { href: `/api/file/${file.id}`, target: "_blank", rel: "noopener", title: file.name }, ...thumb(file.name, file.kind === "image" ? `/api/file/${file.id}` : undefined)))) : null;
+const filesIn = (line: State["talk"][number]) => line.files.length ? tag("div", "lab-picks", {}, ...line.files.map(fileLink)) : null;
 
 /** 这一回合真做了什么，由程序列，不听它自己说。 */
 function didList(did: string[]): HTMLElement {
@@ -550,6 +527,7 @@ function gate(command: string): void {
     return (await answer?.json().catch(() => undefined) as { error?: string } | undefined)?.error ?? "连不上玄武，看看它还在不在跑";
   });
   const app = document.getElementById("app")!;
+  app.querySelector<HTMLDialogElement>("dialog[open]")?.close();
   app.className = "lab-gate-page bg-grid-tech";
   app.replaceChildren(form);
   box.focus();

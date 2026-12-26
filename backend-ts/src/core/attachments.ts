@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { resizeImage } from "@earendil-works/pi-coding-agent";
@@ -43,7 +43,11 @@ export class Attachments {
   get(id: string): Attached | undefined {
     const at = this.original(id);
     if (!at) return undefined;
-    const mime = existsSync(join(this.dir, id, "view.json")) ? imageType(readFileSync(at).subarray(0, 12)) : undefined;
+    let mime: string | undefined;
+    if (existsSync(join(this.dir, id, "view.json"))) {
+      const head = Buffer.alloc(12), fd = openSync(at, "r");
+      try { mime = imageType(head.subarray(0, readSync(fd, head))); } finally { closeSync(fd); }
+    }
     const name = at.slice(at.lastIndexOf("/") + 1);
     return { id, kind: mime ? "image" : "file", name, mime: mime ?? TYPES[extname(name).toLowerCase()] ?? "application/octet-stream", size: statSync(at).size };
   }
@@ -53,6 +57,14 @@ export class Attachments {
     if (ids === undefined || ids === null) return [];
     if (!Array.isArray(ids) || ids.length > MAX_COUNT) throw new Refused(`一句话最多带 ${MAX_COUNT} 个附件`);
     return [...new Set(ids)].map(id => (typeof id === "string" ? this.get(id) : undefined) ?? (() => { throw new Refused("有个附件找不到了，重新发一次"); })());
+  }
+
+  /** Issue 插件可以拔掉，清理临时上传时仍要认得已建单的原图。 */
+  keepForIssue(files: Attached[]): void {
+    for (const file of files) {
+      if (!this.original(file.id)) throw new Refused("找不到 Issue 图片，请重新上传");
+      writeFileSync(join(this.dir, file.id, "issue"), "", { mode: 0o600 });
+    }
   }
 
   /** 真发出去了，才往 agent 的目录里放一份。 */
@@ -93,7 +105,7 @@ export class Attachments {
     if (!existsSync(this.dir)) return;
     for (const id of readdirSync(this.dir)) {
       const at = join(this.dir, id);
-      if (!ID.test(id) || Date.now() - statSync(at).mtimeMs < DAY || this.store.get("select 1 from conversation where instr(files, ?)>0", id)) continue;
+      if (!ID.test(id) || Date.now() - statSync(at).mtimeMs < DAY || existsSync(join(at, "issue")) || this.store.get("select 1 from conversation where instr(files, ?)>0", id)) continue;
       rmSync(at, { recursive: true, force: true });
     }
   }

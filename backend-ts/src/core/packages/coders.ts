@@ -17,8 +17,19 @@ import { QODER_EXECUTION_POLICY_CAPABILITIES, qoderExecutionPolicyAdapter } from
 import { qoderFactory } from "../../providers/qoder/factory.ts";
 import { asProviderId, type ExecutorProvider, type ProviderEvent, type ProviderRunInput, type SessionRef } from "../../providers/types.ts";
 import type { ExternalSessionProvider } from "../../app/sessionContinuationExecutor.ts";
-import type { Coder, Mode } from "./code.ts";
+import type { CodexThreadTitleGenerator } from "../../providers/codex/threadNaming.ts";
+import type { Coder, MakeTitle, Mode } from "./code.ts";
 import { clean, herdr, installed, KINDS, ownPath, sweeper, terminalCoder } from "./terminals.ts";
+
+/** 普通任务 J134 和 Issue #134 可以同时跑。按新开的会话分开，启动完就释放。 */
+export function threadTitles() {
+  const pending = new Map<string, string | MakeTitle>();
+  const generate: CodexThreadTitleGenerator = async ({ thread }, signal) => {
+    const title = pending.get(thread.provider_session_id);
+    return typeof title === "function" ? title(signal) : title ?? null;
+  };
+  return { pending, generate };
+}
 
 interface Picked { model?: string; effort?: string; /** 只给走 herdr 的：开它时带的参数。 */ args?: string[] }
 /** prefer 是没点名时先用谁；别的键是 AI 的编号，写它用什么模型。 */
@@ -47,9 +58,9 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
   mkdirSync(dir, { recursive: true });
   const ownershipFile = join(dir, "codex-process.json");
   await reconcileStaleCodexProcessOwnership(ownershipFile);
-  const titles = new Map<number, string>();
+  const titles = threadTitles();
   const registry = createProviderRegistry();
-  registry.registerFactory(codexFactory({ ownershipFile, generateTitle: async ({ issueId }) => titles.get(issueId ?? 0) ?? null }));
+  registry.registerFactory(codexFactory({ ownershipFile, generateTitle: titles.generate }));
   registry.registerFactory(claudeFactory({ stateDir: dir }));
   registry.registerFactory(antigravityFactory());
   registry.registerFactory(piFactory());
@@ -101,7 +112,7 @@ function payload(event: ProviderEvent): Record<string, any> {
 }
 
 /** 老执行层的一家，换成派活要的样子。 */
-export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles = new Map<number, string>()): Coder {
+export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles = threadTitles()): Coder {
   const id = String(provider.id), known = OLD.find(one => one.provider === id)!;
   return { id: known.id, name: known.name, looks: !("looks" in known), run({ job, title, cwd, mode, prompt, whole, thread, step, ...asked }) {
     let session: SessionRef | undefined, over = false;
@@ -148,8 +159,13 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
         return finish(turn.status === "completed" ? undefined : turn.error?.message ?? `停在 ${turn.status}`);
       }
     };
+    let naming: string | undefined;
     const onEvent = (event: ProviderEvent) => {
       if (over) return;
+      if (id === "codex" && !thread && title && !naming && event.type === "provider.session_started" && event.session?.sessionId) {
+        naming = event.session.sessionId;
+        titles.pending.set(naming, title);
+      }
       know(event.session);
       count(event);
       const { method = "" } = event.raw ?? {}, { item } = payload(event) as { item?: Record<string, any> };
@@ -166,10 +182,14 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       if (event.type === "error" || event.runEvent?.terminal) finish(event.type !== "error" && event.runEvent?.outcome === "succeeded" ? undefined : event.error || event.status || "没说原因");
     };
     const go = async () => {
-      const usual = picked(), model = asked.model ?? usual.model, effort = asked.effort ?? usual.effort, issueId = Number(job.replace(/\D/g, ""));
-      if (title) titles.set(issueId, title);
+      const usual = picked(), model = asked.model ?? usual.model, effort = asked.effort ?? usual.effort, issueId = asked.issueId ?? Number(job.replace(/\D/g, ""));
       const input: ProviderRunInput = { issueId, projectId: "xuanwu-core", cwd, prompt: clean(prompt), model, reasoningEffort: effort, onEvent, policy: policyOf(id, mode, cwd, job, provider.runtimeStatus?.().version ?? "") };
-      know((await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread }, freshSessionPrompt: clean(whole) }) : provider.run(input))).session);
+      if ((id === "codex" || id === "antigravity") && asked.images?.length) {
+        input.images = asked.images.map(path => ({ type: "localImage", path, detail: "high" }));
+      }
+      try {
+        know((await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread }, freshSessionPrompt: clean(whole) }) : provider.run(input))).session);
+      } finally { if (naming) titles.pending.delete(naming); }
     };
     go().catch(error => finish(`${error instanceof Error ? error.message : String(error)}${id === "claude" && !session?.turnId && !trusted(cwd) ? "\nClaude 还没在这个目录里用过，多半是停在“是否信任这个文件夹”。请主人自己在那里打开一次 Claude 点信任，再派" : ""}`));
     return { done: ended, async stop() {

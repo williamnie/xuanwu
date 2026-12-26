@@ -16,6 +16,8 @@ export interface Issue {
   agent: string | null; /** 做完以后。 */ then: Then | null;
   /** 要等哪几个完成。 */
   after: number[];
+  /** 已验证的图片，原件留在 uploads，派活时才生成执行机上的副本。 */
+  files: Array<{ id: string; name: string }>;
   /** 停在这里的原因、要补什么、怎么验的，一两句。 */
   note: string;
   /** 排着队还没轮到的原因。 */
@@ -38,13 +40,13 @@ const LIVE = "('triage','queued','doing','needs_user')";
 const COLUMNS = { after: "after_ids", then: "then_what", by: "made_by", queued: "queued_at", created: "created_at", updated: "updated_at", checking: "checking_at" } as Record<string, string>;
 const column = (key: string) => COLUMNS[key] ?? key;
 
-/** 一个 issue 的编号，I3、#3、3 都认。 */
+/** 显示 Issue #3，旧的 I3、#3 和纯数字仍可用。 */
 export function idOf(text: unknown): number {
-  const id = /^\s*(?:I|#)?\s*(\d+)\s*$/i.exec(String(text))?.[1];
-  if (!id) throw new Refused(`编号要写成 I3 这样，看不懂 ${String(text)}`);
+  const id = /^\s*(?:issue\s*#|I|#)?\s*(\d+)\s*$/i.exec(String(text))?.[1];
+  if (!id) throw new Refused(`编号要写成 Issue #3 这样，看不懂 ${String(text)}`);
   return Number(id);
 }
-export const refOf = (id: number) => `I${id}`;
+export const refOf = (id: number) => `Issue #${id}`;
 
 /** issue 自己的库。只管存和对不对得上，不管该不该做。 */
 export class Book {
@@ -60,16 +62,17 @@ export class Book {
       job text, checking_at integer, result text not null default '', queued_at integer, created_at integer not null, updated_at integer not null)`);
     // 后来加的：绑着哪个项目；是不是点了名要在那台做。
     for (const column of ["bind integer", "pin integer not null default 1"]) try { this.db.run(`alter table issues add column ${column}`); } catch { /* 已经有了 */ }
+    if (!this.db.query("select 1 from pragma_table_info('issues') where name='files'").get()) this.db.run("alter table issues add column files text not null default '[]'");
     this.db.run("create table if not exists history (id integer primary key autoincrement, issue integer not null, at integer not null, who text not null, text text not null)");
     this.db.run("create index if not exists issues_status on issues(status)");
   }
 
   private read(row: Record<string, any>): Issue {
-    return { ...Object.fromEntries(["id", "title", "body", "status", "machine", "project", "agent", "note", "waiting", "session", "bind", "pin", "todo", "rev", "act", "nodded", "job", "result", "then", "by", "queued", "created", "updated", "checking"].map(key => [key, row[column(key)]])), after: JSON.parse(row.after_ids) as number[] } as Issue;
+    return { ...Object.fromEntries(["id", "title", "body", "status", "machine", "project", "agent", "note", "waiting", "session", "bind", "pin", "todo", "rev", "act", "nodded", "job", "result", "then", "by", "queued", "created", "updated", "checking"].map(key => [key, row[column(key)]])), after: JSON.parse(row.after_ids) as number[], files: JSON.parse(row.files) } as Issue;
   }
   where(sql: string, ...values: SQLQueryBindings[]): Issue[] { return this.db.query(`select * from issues where ${sql}`).all(...values).map(row => this.read(row as Record<string, any>)); }
   find(id: number): Issue | undefined { return this.where("id=?", id)[0]; }
-  get(id: number): Issue { const one = this.find(id); if (!one) throw new Refused(`没有 I${id}`); return one; }
+  get(id: number): Issue { const one = this.find(id); if (!one) throw new Refused(`没有 ${refOf(id)}`); return one; }
   live(): Issue[] { return this.where(`status in ${LIVE} order by id`); }
   count(status: Status): number { return (this.db.query("select count(*) n from issues where status=?").get(status) as { n: number }).n; }
   history(id: number): Array<{ at: number; who: string; text: string }> { return this.db.query("select at, who, text from history where issue=? order by id").all(id) as Array<{ at: number; who: string; text: string }>; }
@@ -111,7 +114,7 @@ export class Book {
     const seen = new Set<number>(), next = [...after];
     while (next.length) {
       const one = next.pop()!;
-      if (one === id) throw new Refused(`I${id} 的依赖绕成圈了，等来等去谁都开始不了`);
+      if (one === id) throw new Refused(`${refOf(id)} 的依赖绕成圈了，等来等去谁都开始不了`);
       if (!seen.has(one)) { seen.add(one); next.push(...this.get(one).after); }
     }
   }
@@ -128,7 +131,7 @@ export class Book {
           this.check(one);
           const { machine, project, bind, pin } = this.spot(draft.project ?? "", draft.machine?.trim() || undefined, from.machine);
           const twin = this.where(`status in ${LIVE} and title=? and ((machine=? and project=?) or bind=?)`, one.title, machine, project, bind)[0];
-          if (twin) throw new Refused(`已经有一个一样的：I${twin.id} ${twin.title}（${STATUS[twin.status]}）。要改就改它`);
+          if (twin) throw new Refused(`已经有一个一样的：${refOf(twin.id)} ${twin.title}（${STATUS[twin.status]}）。要改就改它`);
           const id = Number(this.db.query("insert into issues (title, body, machine, project, bind, pin, agent, then_what, made_by, session, todo, created_at, updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
             .run(one.title, one.body, machine, project, bind, pin, draft.agent?.trim() || null, one.then, from.by, from.session ?? null, from.todo ?? null, this.now(), this.now()).lastInsertRowid);
           if (draft.key !== undefined) { if (keys.has(draft.key)) throw new Refused(`代号 ${draft.key} 写了两遍`); keys.set(draft.key, id); }
@@ -138,7 +141,7 @@ export class Book {
       });
       list.forEach((draft, i) => {
         const after = [...new Set((draft.after ?? []).map(one => keys.get(String(one)) ?? idOf(one)))];
-        for (const one of after) if (!this.find(one)) throw new Refused(`第 ${i + 1} 个依赖的 I${one} 不存在`);
+        for (const one of after) if (!this.find(one)) throw new Refused(`第 ${i + 1} 个依赖的 ${refOf(one)} 不存在`);
         this.set(made[i], { after });
       });
       for (const id of made) this.circle(id, this.get(id).after);
@@ -150,7 +153,7 @@ export class Book {
   edit(id: number, draft: Draft, who: string): Issue {
     return this.tx(() => {
       const old = this.get(id);
-      if (old.status !== "triage" && old.status !== "needs_user") throw new Refused(`I${id} 现在是“${STATUS[old.status]}”，内容不能改。要改先挪回待定`);
+      if (old.status !== "triage" && old.status !== "needs_user") throw new Refused(`${refOf(id)} 现在是“${STATUS[old.status]}”，内容不能改。要改先挪回待定`);
       const next = { ...old, ...Object.fromEntries(Object.entries(draft).filter(([, value]) => value !== undefined)) } as Issue;
       next.title = next.title.trim(); next.body = next.body.trim(); next.then ||= null; next.agent = next.agent?.trim() || null;
       this.check(next);

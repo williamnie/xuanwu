@@ -14,6 +14,7 @@ export function tag<K extends keyof HTMLElementTagNameMap>(name: K, className = 
 
 /** lucide 1.16 的原图，线宽 2。 */
 const PATHS: Record<string, Array<[string, Record<string, string>]>> = {
+  plus: [["path", { d: "M5 12h14M12 5v14" }]],
   send: [["path", { d: "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" }], ["path", { d: "m21.854 2.147-10.94 10.939" }]],
   x: [["path", { d: "M18 6 6 18" }], ["path", { d: "m6 6 12 12" }]],
   check: [["path", { d: "M20 6 9 17l-5-5" }]],

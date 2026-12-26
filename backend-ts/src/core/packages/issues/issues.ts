@@ -1,5 +1,8 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Type } from "typebox";
+import { parseSessionTitle, sessionTitleSystemPrompt, type SessionTitleContext } from "../../../pi/runtime/sessionTitlePrompt.ts";
+import type { Brain } from "../../model.ts";
+import type { Attachments } from "../../attachments.ts";
 import { MINUTE, stamp } from "../../clock.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Host, JobState, Level, Package } from "../../package.ts";
@@ -15,6 +18,9 @@ export interface IssuesOptions {
   dir: string; now(): number;
   /** 一台电脑的主目录，不知道就不返回。 */
   home(machine: string): string | undefined;
+  /** 只有 Codex 新开会话、需要起名时才用。 */
+  brain?(): Brain;
+  attachments?(): Attachments;
   /** 主人自己的 AI 正在那个项目里干活，就说是哪个会话。 */
   own(machine: string, project: string): { id: string; who: string; title: string } | undefined;
   /** 项目插件记的。拔掉了就不返回，issue 按最后知道的目录做。 */
@@ -27,9 +33,10 @@ export interface IssuesOptions {
   here?: string;
 }
 /** 看板上的一张卡。正文点开才拿。 */
-export interface BoardIssue { id: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; by: string; agent: string | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
+export interface BoardIssue { id: number; imageCount?: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; by: string; agent: string | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
 export interface Board { issues: BoardIssue[] }
-export interface BoardDetail { body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
+export interface ManualIssue { files?: string[]; project: string; goal: string; title?: string; agent?: string; machine?: string; queue?: boolean }
+export interface BoardDetail { files?: Issue["files"]; body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
 interface Move { issues: number[]; to: Status; note?: string; seen?: string }
 
 /** 做完这么久没人验，就放到“等你”，别堵着后面的。 */
@@ -41,6 +48,22 @@ const SHIP: Record<Then, string> = { push: "做完推送", deploy: "做完上线
 /** 卡片上的一句：正文去掉小标题，压成一行。 */
 const gist = (body: string) => clip(body.replace(/^#+ .*$/gm, "").replace(/\s+/g, " ").trim(), 160);
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
+
+/** 网页只收主人写的目标和执行选项，不从请求里取身份、状态或推送权限。 */
+function manualDraft(input: Record<string, unknown>, here: string): Draft {
+  for (const [key, value] of Object.entries(input)) {
+    if (!["act", "project", "goal", "title", "agent", "machine", "queue"].includes(key) || typeof value !== (key === "queue" ? "boolean" : "string")) throw new Refused(`新建 Issue 的 ${key} 没写对`);
+  }
+  const { project, goal, title, agent, machine } = input as Partial<ManualIssue>;
+  if (!project?.trim()) throw new Refused("请选择项目或填写目录");
+  if (!goal?.trim()) throw new Refused("请写下要做的事和验收标准");
+  const text = goal.trim(), first = [...text.split(/\r?\n/, 1)[0].trim()];
+  // 旧版手动单的标题取首个非空行，最多 50 个字符，省略号也算一个。
+  const heading = title?.trim() || (first.length > 50 ? first.slice(0, 49).join("") + "…" : first.join(""));
+  // 写目录就固定在那台电脑上，只有选项目时才跟随项目默认。
+  const target = machine?.trim() || (/^[~/]/.test(project.trim()) ? here : undefined);
+  return { project, title: heading, body: /验收|acceptance/i.test(text) ? text : `## 目标与验收标准\n${text}`, agent, machine: target };
+}
 
 /** issue：谁都能提，只有主人能开始。排队、派活归这里，干活的是代码插件，验收是玄武。见 plugins-and-issues.md。 */
 export function issuesPackage(o: IssuesOptions): Package {
@@ -58,7 +81,7 @@ export function issuesPackage(o: IssuesOptions): Package {
     return { machine: at.machine, project: name ?? at.project };
   };
   const place = (one: Issue) => { const { machine, project } = seen(one); return `${project}${machine === here ? "" : `（${machine}）`}`; };
-  const line = (one: Issue) => `${refOf(one.id)} ${one.title}｜${place(one)}${one.then ? `｜${SHIP[one.then]}` : ""}`;
+  const line = (one: Issue) => `${refOf(one.id)} ${one.title}｜${place(one)}${one.files.length ? `｜${one.files.length} 张图片` : ""}${one.then ? `｜${SHIP[one.then]}` : ""}`;
   const jobOf = (one: Issue): JobState | undefined => one.job ? host?.job(one.job) : undefined;
   const running = (one: Issue) => one.status === "doing" && !one.checking && jobOf(one)?.state === "running";
   /** 停在这里的原因，一句话。 */
@@ -68,8 +91,37 @@ export function issuesPackage(o: IssuesOptions): Package {
   // —— 排队和派活 ——
 
   const task = (one: Issue) => `${refOf(one.id)} ${one.title}\n\n${one.body}${one.note ? `\n\n这一次要补的，或者主人另外说的：\n${one.note}` : ""}`;
+  /** 用旧版提示和校验，只给模型原始标题、正文和项目名。失败就留下默认的 Issue #编号。 */
+  async function issueTitle(one: Issue, signal: AbortSignal): Promise<string | null> {
+    const brain = o.brain?.();
+    if (!brain || signal.aborted || brain.quotaPaused?.()) return null;
+    const context: SessionTitleContext = {
+      language: "zh-CN", timeZone: null, titleDate: null, titlePrefix: `#${one.id}`, currentTitle: refOf(one.id),
+      projectName: basename(seen(one).project), conversationContent: `${one.title}\n\n${one.body}`.slice(0, 12_000),
+    };
+    const reply = await brain.runtime.completeSimple(brain.model, {
+      systemPrompt: sessionTitleSystemPrompt(context.language), messages: [{ role: "user", content: JSON.stringify(context), timestamp: o.now() }],
+    }, { signal, reasoning: "minimal", maxTokens: 1024, maxRetries: 0 });
+    if (signal.aborted || reply.stopReason !== "stop") return null;
+    return parseSessionTitle(reply.content.filter(part => part.type === "text").map(part => part.text).join(""), context);
+  }
+  function pictures(ids: unknown) {
+    const store = o.attachments?.();
+    if (!store || !Array.isArray(ids)) throw new Refused("请重新上传 Issue 图片");
+    const files = store.pick(ids);
+    if (files.some(file => file.kind !== "image")) throw new Refused("Issue 只支持 PNG、JPEG、GIF 或 WebP 图片");
+    return { store, files };
+  }
+  // 等到真的能派活才取原件。给执行者的文件名只用编号和实际类型，避免同名截图相互覆盖。
+  function handImages(one: Issue): string[] {
+    const { store, files } = pictures(one.files.map(file => file.id));
+    return store.hand(files.map((file, i) => ({ ...file, name: `issue-${one.id}-${i + 1}.${file.mime.slice(6)}` }))).map(file => file.path!);
+  }
   const argsOf = (one: Issue, at: { machine: string; project: string }): Record<string, unknown> => ({
-    project: at.project, ...(at.machine === here ? {} : { machine: at.machine }), ...(one.agent ? { agent: one.agent } : {}), ...(one.then ? { then: one.then } : {}),
+    issueId: one.id, issueTitle: (signal: AbortSignal) => issueTitle(one, signal),
+    ...(one.files.length ? { issueImages: () => handImages(one) } : {}),
+    // 明确图片要送到看板确认的那台，避免助手名里的 @电脑 改变去向。
+    project: at.project, ...(at.machine === here && !one.files.length ? {} : { machine: at.machine }), ...(one.agent ? { agent: one.agent } : {}), ...(one.then ? { then: one.then } : {}),
     // 开过工的才接得上；换了地方的接不上。
     ...(jobOf(one)?.progress && at.machine === one.machine && at.project === one.project ? { continue: one.job } : {}),
   });
@@ -140,7 +192,8 @@ export function issuesPackage(o: IssuesOptions): Package {
   // —— 挪状态 ——
 
   const pick = (args: { issues: unknown[] }) => args.issues.map(one => book.get(idOf(one)));
-  const versions = (list: Issue[]) => list.map(one => `${refOf(one.id)}@${one.rev}`).join(" ");
+  // 已发出的确认卡也要能比对版本，内部标记不跟显示名走。
+  const versions = (list: Issue[]) => list.map(one => `I${one.id}@${one.rev}`).join(" ");
   function wrong({ issues, to, note }: Move): string | undefined {
     if (!(to in STATUS)) return `没有 ${to} 这个状态`;
     if (to === "doing") return "“在做”是程序派活时才有的。要开始就挪到 queued";
@@ -190,6 +243,9 @@ export function issuesPackage(o: IssuesOptions): Package {
     const list = (status ? book.where("status=? order by id desc limit 100", status) : book.live()).filter(one => !project || one.project.includes(project.replace(/\/+$/, "")) || seen(one).project.toLowerCase() === project.trim().toLowerCase());
     return list.map(one => `${line(one)}｜${STATUS[one.status]}${reason(one) ? `：${clip(reason(one), 120)}` : ""}${one.after.length ? `｜依赖 ${one.after.map(refOf).join("、")}` : ""}`).join("\n") || "没有";
   }
+  const display = (value: string) => {
+    try { return refOf(idOf(value)); } catch { return value; }
+  };
   const S = (description: string) => Type.String({ description });
   const O = (description: string) => Type.Optional(S(description));
 
@@ -234,9 +290,25 @@ export function issuesPackage(o: IssuesOptions): Package {
     page: {
       name: "看板",
       view: (): Board => ({ issues: [...book.where("status not in ('done','cancelled') order by case when status='queued' then queued_at end, id"), ...book.where("status='done' order by updated_at desc limit 20"), ...book.where("status='cancelled' order by updated_at desc limit 20")].map(one => ({
-        id: one.id, ref: refOf(one.id), title: one.title, status: one.status, ...seen(one), by: one.by, agent: one.agent, then: one.then, after: one.after.map(refOf), note: clip(reason(one), 200), job: one.job, running: running(one), at: one.updated })) }),
-      show: (item): BoardDetail => { const one = book.get(idOf(item)); return { body: one.body, result: one.result, history: book.history(one.id) }; },
+        id: one.id, ref: refOf(one.id), ...(one.files.length ? { imageCount: one.files.length } : {}), title: one.title, status: one.status, ...seen(one), by: one.by, agent: one.agent, then: one.then, after: one.after.map(refOf), note: clip(reason(one), 200), job: one.job, running: running(one), at: one.updated })) }),
+      show: (item): BoardDetail => { const one = book.get(idOf(item)); return { body: one.body, result: one.result, history: book.history(one.id), ...(one.files.length ? { files: one.files } : {}) }; },
       async press(body) {
+        if (body.act === "create") {
+          const { files, ...input } = body;
+          const draft = manualDraft(input, here);
+          const ids = files === undefined ? [] : pictures(files).files.map(file => file.id);
+          const ref = await host!.byHand("create_issue_by_hand", { ...draft, ...(ids.length ? { files: ids } : {}) }, `新建 Issue：${draft.title}`);
+          const created = idOf(ref);
+          if (body.queue === true) {
+            // 建单和开工各记一次。排不了队时告诉主人已建好，别让他再提交一遍。
+            try {
+              await host!.byHand("move_issue", { issues: [created], to: "queued" }, `把 ${ref} 挪到“排队”`);
+            } catch (error) {
+              return { created, warning: `${ref} 已创建，未能排队。${error instanceof Refused ? error.message : "请查看看板"}` };
+            }
+          }
+          return { created };
+        }
         if (body.act !== "move" || !Array.isArray(body.issues) || !body.issues.length || body.issues.length > 200) throw new Refused("看板上没有这种事");
         const to = String(body.to) as Status, list = pick({ issues: body.issues }), said = typeof body.note === "string" && body.note.trim().slice(0, 2000);
         const note = said || (to === "done" ? "主人自己定的，没另外验" : to === "queued" && list.some(one => one.status === "doing") ? "主人让再做一遍" : undefined);
@@ -267,7 +339,7 @@ export function issuesPackage(o: IssuesOptions): Package {
       if (body.act === "edit") {
         const { act: _act, issue, by: _by, session: _session, ...rest } = body, { key: _key, after, ...draft } = draftOf(rest);
         const one = book.get(idOf(issue));
-        if (one.status !== "triage") throw new Refused(`I${one.id} 已经是“${STATUS[one.status]}”了，只能改待定的`);
+        if (one.status !== "triage") throw new Refused(`${refOf(one.id)} 已经是“${STATUS[one.status]}”了，只能改待定的`);
         const issues = [book.edit(one.id, { ...draft, ...(after ? { after: after.map(idOf) } : {}) }, by)];
         host?.changed();
         return { issues, text: `改好了：${line(issues[0])}` };
@@ -275,16 +347,33 @@ export function issuesPackage(o: IssuesOptions): Package {
       throw new Refused("只能 list、show、create、edit。开始、取消都由主人定");
     },
     actions: [
+      { name: "create_issue_by_hand", level: "change", waits: true, repeats: true, ownerNowOnly: true, offered: () => false,
+        description: "主人在看板上新建 Issue", params: Type.Object({}),
+        preview: args => `新建 Issue：${args.title}｜${args.project}`,
+        async run(args) {
+          try {
+            const { files, ...draft } = args;
+            return book.tx(() => {
+              const [one] = book.create([draft], { by: "主人", machine: here });
+              if (files) {
+                const images = pictures(files);
+                book.set(one.id, { files: images.files.map(({ id, name }) => ({ id, name })) });
+                images.store.keepForIssue(images.files);
+              }
+              return { ok: true, silent: true, text: refOf(one.id) };
+            });
+          } catch (error) { if (error instanceof Refused) return { ok: false, text: error.message }; throw error; }
+        } },
       { name: "look_issues", level: "look", description: "看 issue 看板。不写 issue 就列没完的；写了就看那一个的全文、来龙去脉和最近的结果。",
-        params: Type.Object({ issue: O("看哪一个，例如 I3"), status: Type.Optional(Type.Unsafe<Status>({ type: "string", enum: Object.keys(STATUS), description: "只列哪种：triage 待定，queued 排队，doing 在做，needs_user 等主人，done 完成，cancelled 取消" })), project: O("只列哪个项目的，写项目名，或者目录的一部分") }),
-        preview: args => args.issue ? `看 ${args.issue}` : "看 issue 看板",
+        params: Type.Object({ issue: O("看哪一个，例如 Issue #3"), status: Type.Optional(Type.Unsafe<Status>({ type: "string", enum: Object.keys(STATUS), description: "只列哪种：triage 待定，queued 排队，doing 在做，needs_user 等主人，done 完成，cancelled 取消" })), project: O("只列哪个项目的，写项目名，或者目录的一部分") }),
+        preview: args => args.issue ? `看 ${display(args.issue)}` : "看 issue 看板",
         run: async args => { try { return { ok: true, text: args.issue ? full(book.get(idOf(args.issue))) : lines(args.status, args.project) }; } catch (error) { if (error instanceof Refused) return { ok: false, text: error.message }; throw error; } } },
       { name: "save_issue", level: "look", mainOnly: true, own: () => true,
         description: "把一个项目里要做的事建成 issue，或者改一个待定的。建出来停在待定，主人说做才会开始。用在：主人要攒着、要排着做的；一件大事拆成几个；别人提的、你自己看到的，值得做但主人还没说做。主人当面叫你马上做的一件事，直接用 job_code，不用建。建之前先看主人是不是已经在弄了（look_sessions），看有没有一样的。怎么拆、正文怎么写，看技能 issue-loop。",
-        params: Type.Object({ id: O("改哪一个，例如 I3；新建就不填"), title: O("一行，写做完以后看得到的结果，新建必填"), project: O("哪个项目，新建必填。写眼前情况里的项目名；没登记的写目录，例如 ~/代码/网站"), machine: O("主人点名要在哪台电脑上做才写，写眼前情况里的名字。写项目名的不写它，就在主人定的那台做；写目录的不写它，就是玄武自己这台"),
-          body: O("正文，新建必填，一定要有验收标准。做的人看不到你的对话，要知道的都写进去"), after: Type.Optional(Type.Array(Type.String(), { description: "要等哪几个完成，例如 [\"I3\"]" })), agent: O("主人点名要谁做才写，例如 codex"),
+        params: Type.Object({ id: O("改哪一个，例如 Issue #3；新建就不填"), title: O("一行，写做完以后看得到的结果，新建必填"), project: O("哪个项目，新建必填。写眼前情况里的项目名；没登记的写目录，例如 ~/代码/网站"), machine: O("主人点名要在哪台电脑上做才写，写眼前情况里的名字。写项目名的不写它，就在主人定的那台做；写目录的不写它，就是玄武自己这台"),
+          body: O("正文，新建必填，一定要有验收标准。做的人看不到你的对话，要知道的都写进去"), after: Type.Optional(Type.Array(Type.String(), { description: "要等哪几个完成，例如 [\"Issue #3\"]" })), agent: O("主人点名要谁做才写，例如 codex"),
           then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。跟 job_code 的 then 一样，主人或提的人要的才写" })), for_todo: O("属于哪件待办，例如 T3") }),
-        preview: args => `${args.id ? `改 ${args.id}` : "建 issue"}：${args.title ?? ""}`, trace: args => args.id ? `改了 ${args.id}` : `建 issue：${args.title ?? ""}`,
+        preview: args => `${args.id ? `改 ${display(args.id)}` : "建 issue"}：${args.title ?? ""}`, trace: args => args.id ? `改了 ${display(args.id)}` : `建 issue：${args.title ?? ""}`,
         async run({ id, for_todo, then, after, ...rest }) {
           try {
             const draft = { ...rest, ...(then === undefined ? {} : { then: then === "none" ? null : then as Then }) }, todo = /^\s*T?\s*(\d+)\s*$/i.exec(for_todo ?? "")?.[1];
@@ -295,7 +384,7 @@ export function issuesPackage(o: IssuesOptions): Package {
         } },
       { name: "move_issue", level: "change", levelOf, repeats: true, waits: true, mainOnly: true, own: () => true,
         description: "挪 issue 的状态，可以一次几个。queued 开始排队，程序会照顺序派给代码 AI，你不用再派；只有主人说做才挪，别人提的、你自己想到的交上去会出卡。done 你对着验收标准验过了。needs_user 要主人拿主意。cancelled 不做了，在跑的会停；发现主人自己已经做了的也用它。triage 退回待定。",
-        params: Type.Object({ issues: Type.Array(Type.String(), { minItems: 1, maxItems: 200, description: "例如 [\"I3\",\"I5\"]" }), to: Type.Unsafe<Status>({ type: "string", enum: ["triage", "queued", "needs_user", "done", "cancelled"], description: "挪到哪" }), note: O("done 写怎么验的；做过一遍又挪回 queued 的写要补什么；needs_user 写要主人定什么；cancelled 写为什么") }),
+        params: Type.Object({ issues: Type.Array(Type.String(), { minItems: 1, maxItems: 200, description: "例如 [\"Issue #3\",\"Issue #5\"]" }), to: Type.Unsafe<Status>({ type: "string", enum: ["triage", "queued", "needs_user", "done", "cancelled"], description: "挪到哪" }), note: O("done 写怎么验的；做过一遍又挪回 queued 的写要补什么；needs_user 写要主人定什么；cancelled 写为什么") }),
         tidy: args => { const list = [...new Set((args.issues as unknown[]).map(idOf))].sort((a, b) => a - b); return { issues: list, to: args.to, ...(args.note?.trim() ? { note: args.note.trim() } : {}), ...(args.to === "queued" ? { seen: versions(pick({ issues: list })) } : {}) }; },
         refuse: args => { try { return wrong(args as Move); } catch (error) { return error instanceof Error ? error.message : String(error); } },
         about: args => `${args.to} ${args.issues.join()}`,

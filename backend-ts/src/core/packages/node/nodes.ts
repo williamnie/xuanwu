@@ -11,7 +11,7 @@ import { MINUTE } from "../../clock.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
 import { type Action, levelOf, type Log, type Package, type Worker } from "../../package.ts";
-import { MOST, several } from "../code.ts";
+import { MOST, several, withIssueImages } from "../code.ts";
 import type { FileRules } from "../files.ts";
 import type { Projects } from "../projects/book.ts";
 import { shorten } from "../projects/repos.ts";
@@ -30,7 +30,7 @@ type Args = Record<string, any>;
 type Job = Parameters<Worker["start"]>[0];
 interface Live { job: Job; node: string; ref: string; /** 在哪个目录里干。重启过的不知道。 */ project?: string; off(): void; told?: ReturnType<typeof setTimeout> }
 /** 哪个动作、哪个活是在哪台做的。ref 是这一趟的编号，那台重启过就换新的。 */
-interface Book { acts: Array<[act: string, node: string, call: string]>; jobs: Record<string, { node: string; ref: string }> }
+interface Book { acts: Array<[act: string, node: string, call: string]>; jobs: Record<string, { node: string; ref: string; uploading?: boolean }> }
 
 export const HERE = "本机";
 /** 带到别的电脑去的技能最多这么大。 */
@@ -101,6 +101,7 @@ export class Nodes {
   private joined(id: string): void {
     const active = new Set(this.active.get(id));
     for (const one of [...this.live.values()].filter(live => live.node === id)) {
+      if (this.book.jobs[one.job.id]?.uploading) continue;
       clearTimeout(one.told); one.told = undefined;
       if (active.has(one.ref)) one.job.progress(`${this.nameOf(id)} 连回来了`);
       else this.again(one);
@@ -112,6 +113,8 @@ export class Nodes {
   private left(id: string): void {
     if (this.closed) return;
     for (const one of this.live.values()) if (one.node === id) {
+      // 传图时还没有派活，不能记成已经开工，否则重试会去续一个不存在的会话。
+      if (this.book.jobs[one.job.id]?.uploading) continue;
       one.job.progress(`${this.nameOf(id)} 没连着，活可能还在那边跑，等它连回来`);
       one.told ??= setTimeout(() => one.job.note?.(`${this.nameOf(id)} 断开十分钟了，还没连回来。活可能还在那边跑，连回来会接着报`), 10 * MINUTE);
     }
@@ -315,12 +318,19 @@ export class Nodes {
         if (other) throw new Busy(`${other.job.id} 正在 ${node.name} 的 ${project} 里改，两个一起改会打架。等它做完，或者先叫停`);
         const one = this.follow(job, node.id, `${job.id}/1/${crypto.randomUUID().slice(0, 8)}`);
         one.project = project;
+        // 只有 Issue 插件能交来命名函数。普通任务即使夹带了同名参数也不能冒用编号。
+        if (base.name === "code") {
+          if (typeof args.issueTitle !== "function") delete args.issueId;
+          delete args.issueTitle;
+          delete args.issueImages; // 只用下面从中枢传过去的副本，不收调用者写的路径
+        }
         this.send(one, { ref: one.ref, id: job.id, kind: base.name, task, args, block: this.o.rules().block ?? [], most: this.o.most?.(node.name) });
         return this.running(one);
       },
       resume: job => {
         const known = this.book.jobs[job.id];
         if (!known) return base.resume?.(job);
+        if (known.uploading) return undefined;
         if (!this.o.devices.all().some(one => one.id === known.node)) return undefined;
         job.progress(`等 ${this.nameOf(known.node)} 连回来`);
         return this.running(this.follow(job, known.node, known.ref, base.name));
@@ -344,15 +354,16 @@ export class Nodes {
   private follow(job: Job, node: string, ref: string, kind?: string): Live {
     if (kind) this.kinds.set(job.id, kind);
     const one: Live = { job, node, ref, off: () => undefined };
-    this.listen(one, ref);
+    this.listen(one, ref, !kind && typeof job.args?.issueImages === "function");
     return one;
   }
-  private listen(one: Live, ref: string): void {
+  private listen(one: Live, ref: string, uploading = false): void {
     one.off(); this.live.delete(one.ref);
     one.ref = ref;
     this.live.set(ref, one);
-    this.book.jobs[one.job.id] = { node: one.node, ref };
+    this.book.jobs[one.job.id] = { node: one.node, ref, ...(uploading ? { uploading } : {}) };
     this.save();
+    let askedTitle = false;
     one.off = this.hub.subscribeRun(ref, event => {
       const news = event as JobNews;
       if (this.closed) return;
@@ -360,17 +371,44 @@ export class Nodes {
       else if (news.type === "note") one.job.note?.(news.text);
       else if (news.type === "log") this.note(one.node, [news.log], one.job.log);
       else if (news.type === "used") this.o.used(news.used);
+      else if (news.type === "title" && !askedTitle && typeof one.job.args?.issueTitle === "function") {
+        // 远端只报本次运行的 ref。模型和 Issue 原文都取中枢自己的，重发不重复问。
+        askedTitle = true;
+        const make = one.job.args.issueTitle;
+        void Promise.resolve().then(() => make(AbortSignal.timeout(20_000))).catch(() => null)
+          .then(title => this.hub.request(one.node, "core.title", { ref, title })).catch(() => undefined);
+      }
       else if (news.type === "finish") { this.over(one); one.job.finish(news.ok, news.text); }
     });
   }
   private over(one: Live): void { one.off(); clearTimeout(one.told); this.live.delete(one.ref); }
   private send(one: Live, ask: JobAsk): void {
     this.kinds.set(one.job.id, ask.kind);
-    this.hub.request(one.node, "core.job", ask, MINUTE).catch((error: unknown) => {
-      // 断了的不算没做成，等它连回来对一遍。
-      if (this.closed || this.live.get(ask.ref) !== one || !this.online(one.node)) return;
+    const alive = () => !this.closed && this.live.get(ask.ref) === one;
+    let sent = false;
+    const deliver = async () => {
+      const source = one.job.args?.issueImages;
+      if (ask.kind === "code" && ask.args?.issueId && typeof source === "function") {
+        const paths: string[] = [];
+        for (const path of source()) {
+          if (!one.job.log) throw new Error("没有地方记，不能传图片");
+          paths.push(await this.transfer(path, undefined, one.node, one.job.log, alive));
+        }
+        ask.args.issueImages = paths;
+        ask.task = withIssueImages(ask.task, paths);
+      }
+      // 传图期间可能叫停或断线重连，旧的一趟不能再派。
+      if (!alive()) return;
+      const known = this.book.jobs[one.job.id];
+      if (known?.uploading) { delete known.uploading; this.save(); }
+      sent = true;
+      await this.hub.request(one.node, "core.job", ask, MINUTE);
+    };
+    void deliver().catch((error: unknown) => {
+      // 已派出的活断线后等它连回来对一遍；传图没成功的根本没开工。
+      if (!alive() || (sent && !this.online(one.node))) return;
       this.over(one);
-      one.job.finish(false, text(error));
+      one.job.finish(false, sent ? text(error) : `Issue 图片没传到，未开工：${text(error)}`);
     });
   }
   /** 那台重启过，或者根本没收到：让它照底账接着干。 */
@@ -414,6 +452,22 @@ export class Nodes {
     return [...this.o.hands.about().coders, ...this.all().flatMap(one => (this.abouts.get(one.id)?.coders ?? []).map(({ id, name, problem }) => ({ id: `${id}@${one.name}`, name: `${name}（${one.name}）`, problem: this.online(one.id) ? problem : `${one.name} 没连着` })))];
   }
 
+  /** 搬文件和给远端派带图的活共用分片传输；返回目标电脑实际保存的路径。 */
+  private async transfer(path: string, from: string | undefined, to: string | undefined, log: Log, active: () => boolean): Promise<string> {
+    const call = crypto.randomUUID();
+    for (let offset = 0; ;) {
+      if (!active()) throw new Refused("被叫停了，没拿完");
+      const got = (from ? await this.hub.request(from, "core.take", { path, offset, block: this.o.rules().block ?? [] }, MINUTE) : this.o.hands.take(path, offset, log)) as { name: string; size: number; data: string; logs?: RunAnswer["logs"]; problem?: string };
+      if (from) this.note(from, got.logs ?? [], log);
+      if (got.problem) throw new Refused(got.problem);
+      const next = offset + Buffer.byteLength(got.data, "base64"), part = { call, name: got.name, offset, data: got.data, last: next >= got.size };
+      if (!part.last && next === offset) throw new Refused("文件拿到一半变短了，没拿成");
+      const put = to ? await this.hub.request(to, "core.put", part, MINUTE) as string : this.o.hands.put(part);
+      if (part.last) return put;
+      offset = next;
+    }
+  }
+
   private carry(): Action<{ path: string; from: string; to: string }> {
     const Where = (description: string) => Type.String({ description: `${description}，写眼前情况里电脑的名字，玄武自己这台写 ${HERE}` });
     const trouble = ({ from, to }: { from: string; to: string }) => from === to ? "两边是同一台" : this.trouble("carry_file", { machine: from }) ?? this.trouble("carry_file", { machine: to });
@@ -427,19 +481,9 @@ export class Nodes {
         if (why) return { ok: false, text: why };
         if (!log) throw new Error("没有地方记，就不拿");
         const [from, to] = [this.pick({ machine: args.from }).node, this.pick({ machine: args.to }).node];
-        const call = crypto.randomUUID();
         try {
-          for (let offset = 0; ;) {
-            if (signal?.aborted) return { ok: false, text: "被叫停了，没拿完" };
-            const got = (from ? await this.hub.request(from.id, "core.take", { path: args.path, offset, block: this.o.rules().block ?? [] }, MINUTE) : this.o.hands.take(args.path, offset, log)) as { name: string; size: number; data: string; logs?: RunAnswer["logs"]; problem?: string };
-            if (from) this.note(from.id, got.logs ?? [], log);
-            if (got.problem) return { ok: false, text: got.problem };
-            const next = offset + Buffer.byteLength(got.data, "base64"), part = { call, name: got.name, offset, data: got.data, last: next >= got.size };
-            if (!part.last && next === offset) return { ok: false, text: "文件拿到一半变短了，没拿成" };
-            const put = to ? await this.hub.request(to.id, "core.put", part, MINUTE) as string : this.o.hands.put(part);
-            if (part.last) return { ok: true, text: `拿到了，在 ${args.to} 的 ${put}` };
-            offset = next;
-          }
+          const put = await this.transfer(args.path, from?.id, to?.id, log, () => !signal?.aborted);
+          return { ok: true, text: `拿到了，在 ${args.to} 的 ${put}` };
         } catch (error) { return { ok: false, text: `没拿成：${text(error)}` }; }
       },
     };

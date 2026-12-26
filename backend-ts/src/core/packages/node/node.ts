@@ -18,7 +18,7 @@ export interface EarAsk { ask: Ask; block: string[] }
 export interface JobAsk { ref: string; id: string; kind: string; task: string; args?: Record<string, unknown>; /** 上次断了，接着干。 */ again?: boolean; block: string[]; /** 这台同时最多几个代码活。 */ most?: number }
 /** folders 是登记过的项目目录，顺便问问还在不在。 */
 export interface AboutAsk { folders?: string[]; block?: string[] }
-export type JobNews = { type: "progress" | "note"; text: string } | { type: "log"; log: Parameters<Log> } | { type: "used"; used: Used } | { type: "finish"; ok: boolean; text: string };
+export type JobNews = { type: "title" } | { type: "progress" | "note"; text: string } | { type: "log"; log: Parameters<Log> } | { type: "used"; used: Used } | { type: "finish"; ok: boolean; text: string };
 
 /** 一次答复最多这么大，再大会撑破一次请求的上限，一直重发。 */
 const ANSWER_MAX = 8_000_000;
@@ -59,7 +59,29 @@ export async function startNode(o: NodeOptions) {
   };
   const looking = new Map<string, AbortController>();
 
+  // 只有新会话需要命名时才问中枢。超时或主人改了名就不再等。
+  const titles = new Map<string, (title: string | null) => void>();
+  function askTitle(ref: string, signal: AbortSignal): Promise<string | null> {
+    if (signal.aborted) return Promise.resolve(null);
+    return new Promise(resolve => {
+      const leave = () => finish(null);
+      const finish = (title: string | null) => {
+        titles.delete(ref);
+        signal.removeEventListener("abort", leave);
+        resolve(title);
+      };
+      titles.set(ref, finish);
+      signal.addEventListener("abort", leave, { once: true });
+      tell(ref, { type: "title" });
+    });
+  }
+
   const handlers: Record<string, NodeCommandHandler> = {
+    "core.title"(params) {
+      const { ref, title } = params as { ref: string; title: string | null };
+      titles.get(ref)?.(title);
+      return Promise.resolve(null);
+    },
     "core.about": params => { const { folders, block: more } = params as AboutAsk; if (more) block = more; return Promise.resolve({ ...hands.about(), ...(folders ? { repos: hands.repos(folders) } : {}) }); },
     async "core.run"(params): Promise<RunAnswer> {
       const { name, args, id, call, block: more } = params as RunAsk;
@@ -82,6 +104,7 @@ export async function startNode(o: NodeOptions) {
     "core.job"(params, agent) {
       const { ref, id, kind, task, args, again, block: more, most: limit } = params as JobAsk;
       block = more; most = limit;
+      if (kind === "code" && args?.issueId) args.issueTitle = (signal: AbortSignal) => askTitle(ref, signal);
       const worker = hands.workers.get(kind);
       if (!worker) throw new Error(`这台没有 ${kind} 这种活`);
       let over = false;

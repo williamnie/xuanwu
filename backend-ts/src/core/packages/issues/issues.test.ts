@@ -3,6 +3,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
+import { fauxAssistantMessage as say } from "@earendil-works/pi-ai";
+import { fauxBrain } from "../../exam/faux.ts";
+import type { Brain } from "../../model.ts";
 import { type Bench, bench } from "../../exam/bench.ts";
 import type { Who } from "../../inbox.ts";
 import type { Package, Worker } from "../../package.ts";
@@ -18,7 +21,7 @@ const dirs: string[] = [];
 afterEach(() => { now?.dispose(); now = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 type Job = Parameters<Worker["start"]>[0];
-interface Lab { dir?: string; /** 开工时报的错。 */ broken?: () => Error | undefined; /** 主人自己正在哪些项目里干活。 */ own?: Record<string, string>; coder?: boolean; /** 一台电脑上同时最多几个。 */ most?: Record<string, number>; /** 有没有接项目插件。 */ projects?: boolean }
+interface Lab { brain?: () => Brain; dir?: string; /** 开工时报的错。 */ broken?: () => Error | undefined; /** 主人自己正在哪些项目里干活。 */ own?: Record<string, string>; coder?: boolean; /** 一台电脑上同时最多几个。 */ most?: Record<string, number>; /** 有没有接项目插件。 */ projects?: boolean }
 async function open(o: Lab = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "xuanwu-issues-"));
   if (!o.dir) dirs.push(dir);
@@ -32,7 +35,7 @@ async function open(o: Lab = {}) {
   const most = o.most ?? {}, plugged = { projects: true };
   const mine = now = await bench(clock => {
     book = o.projects ? new Projects(dir, { now: () => clock.now(), here: "本机", reserved: () => [] }) : undefined;
-    return { packages: [...(o.coder === false ? [] : [code]), issuesPackage({ dir, now: () => clock.now(), home: () => "/home/me", projects: () => plugged.projects ? book : undefined, most: machine => most[machine] ?? 2, own: (_machine, project) => own[project] ? { id: own[project], who: "Codex", title: "在改排序" } : undefined })] };
+    return { packages: [...(o.coder === false ? [] : [code]), issuesPackage({ dir, brain: o.brain, now: () => clock.now(), home: () => "/home/me", projects: () => plugged.projects ? book : undefined, most: machine => most[machine] ?? 2, own: (_machine, project) => own[project] ? { id: own[project], who: "Codex", title: "在改排序" } : undefined })] };
   });
   const seen = (machine: string, ...names: string[]) => book!.report(machine, "/home/me", names.map(name => ({ path: `/home/me/${name}`, remote: `github.com/me/${name}`, usedAt: 1 })), []);
   const pack = () => mine.core.packages.find(one => one.id === "issues")!;
@@ -54,9 +57,11 @@ test("外面的 Codex 只能建和改待定的；开始、取消、改别的状�
   const made = await lab.plan({}, { after: ["k1"] });
   expect(made.issues!.map(one => [one.id, one.status, one.after])).toEqual([[1, "triage", []], [2, "triage", [1]]]);
   expect(lab.board().issues[0]).toMatchObject({ machine: "linux", project: "~/项目甲", by: "Codex" });
+  expect(lab.board().issues[1]).toMatchObject({ ref: "Issue #2", after: ["Issue #1"] });
   await lab.outside({ act: "edit", issue: "I1", title: "改个名" });
-  expect((await lab.outside({ act: "show", issue: 1 })).text).toContain("改个名");
-  expect((await lab.outside({ act: "list" })).text).toContain("I2");
+  for (const issue of ["Issue #1", "issue #1", "#1", "I1", 1]) expect((await lab.outside({ act: "show", issue })).text).toStartWith("Issue #1 改个名");
+  await expect(lab.outside({ act: "show", issue: "Issue #1 其他内容" })).rejects.toThrow("编号");
+  expect((await lab.outside({ act: "list" })).text).toContain("Issue #2");
   for (const act of ["move", "start", "delete", ""]) await expect(lab.outside({ act, issue: 1, issues: [1], to: "queued" })).rejects.toThrow(Refused);
   await expect(lab.outside({ act: "edit", issue: 1, status: "queued" })).rejects.toThrow(Refused);
   await lab.drag([1], "queued");
@@ -69,7 +74,7 @@ test("一批要么全建上，要么一个都不建：依赖写错、绕成圈�
   for (const [bad, word] of [[[{}, { after: ["没有这个"] }], "没有这个"], [[{ after: ["k2"] }, { after: ["k1"] }], "绕成圈"], [[{ title: "一样" }, { title: "一样" }], "一样"], [[{}, { title: "" }], "第 2 个"], [[{ body: "随便写写" }], "验收标准"], [[{ project: "" }], "项目"]] as const) await expect(lab.plan(...bad)).rejects.toThrow(word);
   expect(lab.board().issues).toEqual([]);
   await lab.plan({});
-  await expect(lab.plan({})).rejects.toThrow("I1");
+  await expect(lab.plan({})).rejects.toThrow("Issue #1");
 });
 
 test("主人拖过去就开始，不出卡；一个项目一次一个，验过了才轮到下一个；有依赖的等前面完成", async () => {
@@ -78,10 +83,10 @@ test("主人拖过去就开始，不出卡；一个项目一次一个，验过�
   await lab.drag([1, 2, 3, 4], "queued");
   expect(lab.bench.core.gate.open()).toEqual([]);
   expect([1, 2, 3, 4].map(lab.at)).toEqual(["queued", "doing", "doing", "queued"]);
-  expect(lab.why(1)).toContain("I2");
+  expect(lab.why(1)).toContain("Issue #2");
   expect(lab.why(4)).toContain("两个");
-  expect(lab.jobs.get("J1")!.task).toContain("I2 第 2 件");
-  expect(lab.jobs.get("J1")!.args).toMatchObject({ project: "~/项目甲", machine: "linux" });
+  expect(lab.jobs.get("J1")!.task).toContain("Issue #2 第 2 件");
+  expect(lab.jobs.get("J1")!.args).toMatchObject({ issueId: 2, project: "~/项目甲", machine: "linux" });
   await lab.finish("J1");
   expect(lab.at(2)).toBe("doing"); // 做完了，等玄武验
   expect(lab.at(4)).toBe("doing"); // 空出来的位子给别的项目
@@ -89,7 +94,7 @@ test("主人拖过去就开始，不出卡；一个项目一次一个，验过�
   await lab.finish("J2");
   await lab.say("result", { followsUp: true });
   expect(await lab.use("move_issue", { issues: ["I2"], to: "done" })).toContain("怎么验的");
-  expect(await lab.use("move_issue", { issues: ["I2"], to: "done", note: "测试 12 个都过，看过改动" })).toContain("I2");
+  expect(await lab.use("move_issue", { issues: ["I2"], to: "done", note: "测试 12 个都过，看过改动" })).toContain("Issue #2");
   expect([lab.at(2), lab.at(1)]).toEqual(["done", "doing"]);
 });
 
@@ -101,11 +106,12 @@ test("跟玄武说“做 1、2”就排上；别人说的、它自己想到的�
   expect([lab.at(1), lab.at(2)]).toEqual(["doing", "doing"]);
   await lab.finish("J1");
   await lab.say("other");
-  await lab.use("move_issue", { issues: ["I3"], to: "queued" });
+  await lab.use("move_issue", { issues: ["Issue #3", "I3"], to: "queued" });
   expect(lab.at(3)).toBe("triage");
   const [card] = lab.bench.core.gate.open();
   expect(card.state).toBe("card");
-  for (const part of ["I3", "第 3 件", "项目丙"]) expect(lab.bench.core.gate.preview(card)).toContain(part);
+  expect(JSON.parse(card.args)).toMatchObject({ issues: [3], seen: "I3@1" });
+  for (const part of ["Issue #3", "第 3 件", "项目丙"]) expect(lab.bench.core.gate.preview(card)).toContain(part);
   lab.bench.core.gate.approve(card.id);
   await lab.bench.settle();
   expect(lab.at(3)).toBe("doing");
@@ -210,7 +216,7 @@ test("主人自己正在那个项目里干活，就等着，写明在等什么�
 test("玄武自己建的，主人在同一个项目里开工了，写封信让它对一下，一个会话只提一次", async () => {
   const lab = await open();
   await lab.say("other");
-  expect(await lab.use("save_issue", { project: "~/项目甲", title: "修排序", body: "改对\n## 验收标准\n- 测试过" })).toContain("I1");
+  expect(await lab.use("save_issue", { project: "~/项目甲", title: "修排序", body: "改对\n## 验收标准\n- 测试过" })).toContain("Issue #1");
   await lab.bench.pass(20);
   const letters = () => lab.bench.core.store.all("select body from inbox where who='feed'").map(row => row.body);
   expect(letters()).toEqual([]);
@@ -218,7 +224,7 @@ test("玄武自己建的，主人在同一个项目里开工了，写封信让�
   await lab.bench.pass(20);
   await lab.bench.pass(20);
   expect(letters().length).toBe(1);
-  for (const part of ["I1", "Codex", "在改排序"]) expect(letters()[0]).toContain(part);
+  for (const part of ["Issue #1", "Codex", "在改排序"]) expect(letters()[0]).toContain(part);
 });
 
 test("派不出去：只是忙就等着再试；目录没了这种，放到等你，写封信", async () => {
@@ -230,7 +236,7 @@ test("派不出去：只是忙就等着再试；目录没了这种，放到等�
   error = new Refused("没有 ~/项目甲 这个目录");
   await lab.bench.pass(20);
   expect([lab.at(1), lab.why(1).includes("没有 ~/项目甲")]).toEqual(["needs_user", true]);
-  expect(lab.bench.core.store.get("select body from inbox where who='feed'")!.body).toContain("I1");
+  expect(lab.bench.core.store.get("select body from inbox where who='feed'")!.body).toContain("Issue #1");
   expect(lab.bench.core.store.all("select state from jobs").map(row => row.state)).toEqual(["failed"]);
 });
 
@@ -277,7 +283,7 @@ test("玄武眼前看得到：在做的、等主人的、排着的写清楚，�
   await lab.plan({}, {}, ...Array.from({ length: 12 }, (_, i) => ({ project: "/home/me/项目丁", title: `攒着的 ${i}` })));
   await lab.drag([1, 2], "queued");
   const view = viewText(lab.bench.core, await lab.bench.turn("owner", "进度怎么样"));
-  for (const part of ["I1 第 1 件", "I2 第 2 件", "待定 12 个"]) expect(view).toContain(part);
+  for (const part of ["Issue #1 第 1 件", "Issue #2 第 2 件", "待定 12 个"]) expect(view).toContain(part);
   expect(view).not.toContain("攒着的 11");
   const one = await lab.use("look_issues", { issue: "I1" });
   for (const part of ["验收标准", "J1", "codex-1", "主人"]) expect(one).toContain(part);
@@ -290,7 +296,7 @@ test("改和重名：排上的不能改，要先挪回待定；一样的不重�
   const one = { project: "~/项目甲", title: "修排序", body: "改对\n## 验收标准\n- 测试过" };
   await lab.use("save_issue", one);
   expect(await lab.use("save_issue", one)).toContain("已经有");
-  await lab.use("save_issue", { ...one, title: "补测试", after: ["I1"] });
+  await lab.use("save_issue", { ...one, title: "补测试", after: ["Issue #1"] });
   expect(await lab.use("save_issue", { id: "I1", after: ["I2"] })).toContain("绕成圈");
   await lab.use("move_issue", { issues: ["I2"], to: "queued" });
   expect(await lab.use("save_issue", { id: "I2", title: "换个名" })).toContain("待定");
@@ -341,7 +347,7 @@ test("外面的 Codex 在仓库里提的，认得出是哪个项目，照默认�
   lab.book.set(lab.book.find("moka")!.id, { machine: "本机" });
   await lab.plan({ project: "/home/me/moka" }, { project: "/home/me/随手" });
   expect(lab.board().issues.map(one => [one.project, one.machine])).toEqual([["moka", "本机"], ["~/随手", "linux"]]);
-  await expect(lab.plan({ project: "moka" })).rejects.toThrow("I1");
+  await expect(lab.plan({ project: "moka" })).rejects.toThrow("Issue #1");
   expect((await lab.outside({ act: "list", project: "moka" })).text).not.toContain("随手");
   await lab.drag([1, 2], "queued");
   expect([lab.jobs.get("J1")!.args, lab.jobs.get("J2")!.args]).toMatchObject([{ project: "~/moka" }, { project: "~/随手", machine: "linux" }]);
@@ -389,4 +395,22 @@ test("主人自己在另一台的同一个项目里开工了，也提醒对一�
   expect(lab.bench.core.store.all("select body from inbox where who='feed'").length).toBe(1);
   await lab.drag([1], "queued");
   expect(lab.at(1)).toBe("doing");
+});
+
+test("只用 Issue 原文起会话名，不带执行提示；模型写错编号就保留默认名", async () => {
+  let received = "";
+  const faux = await fauxBrain([context => { received = JSON.stringify(context.messages); return say('{"title":"#2｜修复｜消息重复"}'); }, say('{"title":"#99｜修复｜消息重复"}')]);
+  const lab = await open({ brain: () => faux.brain });
+  await lab.plan({}, { title: "修复消息重复", body: "收到两次推送。验收标准：只收到一次" });
+  await lab.drag([2], "queued");
+  expect(faux.left()).toBe(2);
+  const title = lab.jobs.get("J1")!.args!.issueTitle as (signal: AbortSignal) => Promise<string | null>;
+  expect(await title(new AbortController().signal)).toBe("#2｜修复｜消息重复");
+  for (const part of ["Issue #2", "修复消息重复", "收到两次推送"]) expect(received).toContain(part);
+  expect(received).not.toContain("交代单");
+  await lab.finish("J1");
+  await lab.drag([2], "done");
+  await lab.drag([1], "queued");
+  const second = lab.jobs.get("J2")!.args!.issueTitle as typeof title;
+  expect(await second(new AbortController().signal)).toBeNull();
 });

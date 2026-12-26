@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import type { ExecutorProvider, ProviderEvent, ProviderRecoveryInput } from "../../providers/types.ts";
 import type { Step } from "./code.ts";
-import { coderOf } from "./coders.ts";
+import { coderOf, threadTitles } from "./coders.ts";
+import { CodexExecutorProvider } from "../../providers/codex/provider.ts";
+import { FakeCodexIssueAdapter } from "../../providers/codex/providerTestFixtures.ts";
 
 /** 考题：老版本的执行层（Codex 走 RPC，Claude 走 herdr）说的话，翻成派活这边要的几样。事件的样子照真的抄。 */
 const TOTAL = (input: number, cached: number, output: number) => ({ runEvent: { cost: { usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } } });
@@ -113,4 +115,46 @@ test("这一次写了用哪个模型就用它，没写的照全局设的", async
   await start({ model: "gpt-x", effort: "high" }).done;
   await start({ model: "gpt-x", thread: "s0" }).done;
   expect(asked.map(one => [one.model, one.reasoningEffort])).toEqual([["平时用的", "medium"], ["gpt-x", "high"], ["gpt-x", "medium"]]);
+});
+
+test("Codex 用真实 Issue 号起名，同号的普通任务不会串名，恢复时保留手改的名字", async () => {
+  const titles = threadTitles();
+  const open = (id: string) => {
+    const adapter = new FakeCodexIssueAdapter();
+    const start = adapter.startThread.bind(adapter);
+    adapter.startThread = async input => ({ ...await start(input), provider_session_id: id, thread_id: id });
+    const provider = new CodexExecutorProvider(adapter, "instructions", undefined, undefined, titles.generate);
+    return { adapter, provider, coder: coderOf(provider, () => ({}), titles) };
+  };
+  const issue = open("issue"), other = open("other");
+  const input = { cwd: "/tmp", mode: "change" as const, prompt: "正文里提到 #77", whole: "完整交代", step: () => {} };
+  let count = 0, complete!: (value: string) => void;
+  const result = new Promise<string>(resolve => { complete = resolve; });
+  const run = { ...input, job: "J8", issueId: 134, title: () => { count++; return result; } };
+  try {
+    issue.coder.run(run);
+    other.coder.run({ ...input, job: "J134", title: "玄武 J134：补测试" });
+    await Bun.sleep(0);
+    expect(issue.adapter.threadName).toBe("Issue #134");
+    expect(other.adapter.threadName).toBe("玄武 J134：补测试");
+    complete("#134｜修复｜消息重复");
+    await Bun.sleep(0);
+    expect(issue.adapter.threadName).toBe("#134｜修复｜消息重复");
+    issue.adapter.threadName = "我自己起的名字";
+    issue.coder.run({ ...run, thread: "issue" });
+    await Bun.sleep(0);
+    expect([count, issue.adapter.threadName]).toEqual([1, "我自己起的名字"]);
+    expect(titles.pending.size).toBe(0);
+  } finally { await Promise.all([issue.provider.stop(), other.provider.stop()]); }
+});
+
+test("Issue 图片在 Codex 新建和续做时都是原生图片输入，Claude 终端只收带路径的文字", async () => {
+  const images = ["/tmp/example.png", "/tmp/example-2.jpg"];
+  for (const id of ["codex", "claude", "antigravity"] as const) {
+    const lab = fake(id, [DONE]);
+    const input = { mode: "change" as const, images };
+    await lab.start(input).done;
+    await lab.start({ ...input, thread: "s1" }).done;
+    for (const ask of lab.asked) expect(ask.images).toEqual(id === "claude" ? undefined : images.map(path => ({ type: "localImage", path, detail: "high" })));
+  }
 });

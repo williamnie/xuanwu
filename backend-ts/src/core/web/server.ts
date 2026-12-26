@@ -141,7 +141,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     },
     issues: {
       name: "issue 看板", about: "把要做的事排成队，一个一个派给 Codex、Claude，做完验过才算。Codex、Claude 也能往里提，你说做才开始", on: () => settingsOf(dir).plugins?.issues?.on !== false,
-      make: () => issuesPackage({ dir: join(dir, "plugins/issues"), here: HERE, now: () => clock.now(), home: name => nodes ? nodes.homeOf(name) : home, own: (name, project) => nodes?.own(name, project), projects: known, most, ...(nodes ? { room: (machine: string) => nodes.room(machine) } : {}) }),
+      make: () => issuesPackage({ dir: join(dir, "plugins/issues"), here: HERE, brain: () => brains.brain, attachments: () => core.attachments, now: () => clock.now(), home: name => nodes ? nodes.homeOf(name) : home, own: (name, project) => nodes?.own(name, project), projects: known, most, ...(nodes ? { room: (machine: string) => nodes.room(machine) } : {}) }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, issues: { on } } }),
     },
     ...(sites ? { remote: {
@@ -388,8 +388,9 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       const page = core.packages.find(pack => pack.id === body.id)?.page;
       if (!page) throw new Refused("没有这一页，插件可能刚拔掉");
       const { id: _id, ...rest } = body;
-      await page.press(rest);
+      const result = await page.press(rest);
       core.changed();
+      return result;
     },
     /** 不带 act 是删，旧的有留底。 */
     skill: async body => {

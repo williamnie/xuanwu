@@ -4,6 +4,8 @@ import { realpathSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { Attachments } from "../../attachments.ts";
+import { issuesPackage, type Board } from "../issues/issues.ts";
 import { Devices } from "../../app/devices.ts";
 import { Door } from "../../app/door.ts";
 import { type Bench, bench } from "../../exam/bench.ts";
@@ -82,10 +84,10 @@ async function setup(more: Parameters<typeof openHub>[0] = {}) {
 }
 let token = "";
 /** 另一台电脑：主目录 far，有代码 AI。 */
-async function join2(devices: Devices, script = FIX) {
+async function join2(devices: Devices, script: string | Coder = FIX) {
   token ||= devices.add("linux", "node").token;
   door!.refresh();
-  far = await startNode({ hub: `http://127.0.0.1:${new URL(door!.url!).port}`, token, dir: at("node"), home: at("far"), coders: () => [scripted("codex", script)], isolate: () => Promise.resolve(false), shell: { env: () => Promise.resolve({ PATH: process.env.PATH!, HOME: at("far"), WHERE: "另一台" }), limits: { seconds: 0.5 } }, log: () => undefined,
+  far = await startNode({ hub: `http://127.0.0.1:${new URL(door!.url!).port}`, token, dir: at("node"), home: at("far"), coders: () => [typeof script === "string" ? scripted("codex", script) : script], isolate: () => Promise.resolve(false), shell: { env: () => Promise.resolve({ PATH: process.env.PATH!, HOME: at("far"), WHERE: "另一台" }), limits: { seconds: 0.5 } }, log: () => undefined,
     fetch: ((input: string, init: RequestInit) => offline ? Promise.reject(new Error("网断了")) : fetch(input, init)) as typeof fetch });
   await until(() => nodes!.ready("linux"));
 }
@@ -475,4 +477,89 @@ test("那台上同一个项目正在改，当场说，不派过去再失败", as
   await two("sleep 1; say 好了");
   start({ project: "moka", machine: "linux" });
   expect(() => start({ project: "~/work/moka", machine: "linux" })).toThrow("J1");
+});
+
+test("远端新开的 Codex 会话按 Issue 号命名，只向中枢要这次的名字", async () => {
+  const devices = await setup();
+  const got: unknown[] = [];
+  await join2(devices, { id: "codex", name: "Codex", run({ issueId, title, step }) {
+    const done = (async () => {
+      got.push(issueId, typeof title === "function" ? await title(AbortSignal.timeout(3000)) : title);
+      step({ said: "好了" });
+    })();
+    return { done, stop: async () => true };
+  } });
+  let asks = 0;
+  b!.core.jobs.start("code", "正文里的 #11", { byOwner: true }, {
+    machine: "linux", project: "~/网站", issueId: 134, issueTitle: async () => { asks++; return "#134｜修复｜消息重复"; },
+  });
+  await until(() => job().state === "done");
+  expect([asks, ...got]).toEqual([1, 134, "#134｜修复｜消息重复"]);
+  b!.core.jobs.start("code", "普通任务", { byOwner: true }, { machine: "linux", project: "~/网站", issueId: 134 });
+  await until(() => job(2).state === "done");
+  expect(got.slice(2)).toEqual([undefined, "玄武 J2：普通任务"]);
+});
+
+test("带图片的 Issue 本机与远端都拿到实际图片，远端交代单里没有本机路径", async () => {
+  const runs: Array<Parameters<Coder["run"]>[0]> = [];
+  const coder: Coder = { id: "codex", name: "Codex", run(input) {
+    runs.push(input);
+    input.step({ said: "看到了" });
+    return { done: Promise.resolve(), stop: async () => true };
+  } };
+  const devices = await setup({ coders: () => [coder] });
+  await join2(devices, coder);
+  mkdirSync(at("near/网站"));
+  const core = b!.core;
+  const uploads = new Attachments(at("hub/uploads"), at("hub/work"), core.store);
+  const pack = issuesPackage({ dir: at("hub/issues"), now: Date.now, attachments: () => uploads, own: () => undefined, home: machine => nodes!.homeOf(machine) });
+  core.plug(pack);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const bytes = [png, Buffer.concat([png, Buffer.alloc(1_100_000)])];
+  const ids = [];
+  for (const data of bytes) ids.push((await uploads.add(new File([data], "image.png"))).id);
+  for (const machine of ["本机", "linux"]) {
+    await pack.page!.press({ act: "create", machine, project: "~/网站", goal: "对照截图", files: ids, agent: "codex@linux", queue: true });
+    const run = await until(() => runs.find(one => one.cwd.endsWith(machine === "本机" ? "near/网站" : "far/网站")));
+    expect(run.images).toHaveLength(2);
+    for (const [i, path] of run.images!.entries()) {
+      expect(path.startsWith(at(machine === "本机" ? "hub/work" : "node/work"))).toBe(true);
+      expect(readFileSync(path).equals(bytes[i])).toBe(true);
+      expect(run.prompt).toContain(path);
+    }
+    if (machine === "linux") expect(run.whole).not.toContain(at("hub"));
+  }
+  // 图片在建单后丢失，不能假装收到了继续做。
+  await pack.page!.press({ act: "create", project: "~/网站", goal: "图片已丢失", files: ids });
+  rmSync(at("hub/uploads", ids[0]), { recursive: true });
+  await pack.page!.press({ act: "move", issues: [1], to: "done" });
+  await pack.page!.press({ act: "move", issues: [3], to: "queued" });
+  expect((pack.page!.view() as Board).issues.find(one => one.id === 3)).toMatchObject({ status: "needs_user" });
+  expect(runs.length).toBe(2);
+});
+
+test("传图时断线或叫停，远端不会开工，重试不会误续不存在的会话", async () => {
+  const devices = await setup();
+  const runs: string[] = [];
+  await join2(devices, { id: "codex", name: "Codex", run({ job, step }) {
+    runs.push(job); step({ said: "好了" });
+    return { done: Promise.resolve(), stop: async () => true };
+  } });
+  const path = at("hub/work/image.png");
+  writeFileSync(path, Buffer.alloc(2_100_000, 8));
+  const start = () => b!.core.jobs.start("code", "看图", { byOwner: true }, {
+    machine: "linux", project: "~/网站", issueId: 12, issueTitle: async () => null, issueImages: () => [path],
+  });
+  start();
+  cut();
+  await until(() => job().state === "failed");
+  expect(job().progress || "").toBe("");
+  expect(job().result).toContain("未开工");
+  offline = false;
+  await until(() => nodes!.ready("linux"));
+  start();
+  await b!.core.jobs.stop(2);
+  start();
+  await until(() => job(3).state === "done");
+  expect(runs).toEqual(["J3"]);
 });

@@ -99,7 +99,8 @@ export interface Page {
   view(): unknown;
   /** 点开一个才拿的。 */
   show?(item: string): unknown;
-  press(body: Record<string, unknown>): Promise<void>;
+  /** 需要定位新建内容时，页面可以带回编号。 */
+  press(body: Record<string, unknown>): Promise<void | Record<string, unknown>>;
 }
 /** 插件在手机和桌宠上的样子。只有配过对的设备进得来，在上面做的算主人亲手做的。只给自带的插件开。 */
 export interface Phone {
