@@ -97,6 +97,35 @@ test("主人说改就开工，就在他的目录里改，不拿拷贝；做完�
   expect([letter.who, letter.follows_up, String(letter.note).includes("不是主人说的话")]).toEqual(["result", 1, true]);
 });
 
+test("改代码默认在当前分支提交，交代单明确不提交时新对话和续聊都照办", async () => {
+  const lab = await open({ codex: `echo THREAD t-1; say "$(echo "$TASK" | tr '\\n' ' ')"` });
+  await lab.act({});
+  const first = (await lab.done(1)).result;
+  for (const rule of ["在当前分支提交", "只提交自己", "分不开", "文件名", "仓库习惯", "不写看板编号", "推送、发布、部署都不做"]) expect(first).toContain(rule);
+  expect(first).not.toContain("没说提交就不提交");
+  for (const [i, args] of [{ task: "改完别提交" }, { task: "补测试，先不要提交", continue: "J2" }].entries()) {
+    await lab.act(args);
+    const sent = (await lab.done(i + 2)).result;
+    expect(sent).toContain("这次不要提交");
+    expect(sent).not.toContain("在当前分支提交");
+  }
+  await lab.act({ task: "修正“别提交”的提示语", continue: "J3" });
+  expect((await lab.done(4)).result).toContain("在当前分支提交");
+});
+
+test("漏提交单独列一行，只列这次留下的，主人原有暂存和新文件都不算", async () => {
+  const at = owner();
+  writeFileSync(join(at.project, "别的.js"), "// 主人的\n");
+  git(at.project, "add", "别的.js");
+  writeFileSync(join(at.project, "草稿"), "主人");
+  const lab = await open({ codex: `${FIX}; git add add.js; echo 新文件 > new.txt` }, at);
+  await lab.act({});
+  const { result } = await lab.done(1);
+  expect(result.split("\n").filter(line => line.startsWith("本次还有改动没提交"))).toEqual(["本次还有改动没提交：add.js、new.txt"]);
+  expect(result).not.toContain("别的.js");
+  expect(result).not.toContain("草稿");
+});
+
 test("主人点名用哪个就用哪个；没点名用排在前面的；没装的说没有", async () => {
   const both = await open({ codex: "say 我是甲", claude: "say 我是乙" });
   await both.act({ agent: "claude" });
@@ -122,13 +151,17 @@ test("主人原来没提交的改动不算它的；它也动了同一个文件�
   await lab.act({});
   const first = (await lab.done(1)).result;
   expect(first).toContain("改对加法");
+  expect(first).not.toContain("本次还有改动没提交");
   expect(first).toContain("主人原来就有 1 个文件没提交");
   expect(first).not.toContain("别的.js");
   expect(await lab.look({ job: "J1" })).toContain("a + b");
   lab.bench.dispose();
   const again = await open({ codex: `echo '// 它写的' >> 别的.js; say 好了` }, at);
   await again.act({});
-  expect((await again.done(1)).result).toContain("别的.js（主人原来就在改）");
+  const mixed = (await again.done(1)).result;
+  expect(mixed).toContain("别的.js（主人原来就在改）");
+  expect(mixed).toContain("和主人原有改动混在一起：别的.js");
+  expect(mixed).not.toContain("本次还有改动没提交");
 });
 
 test("没进 git 的新文件也看得到；密钥文件的内容不给看；不是仓库的目录也能派", async () => {

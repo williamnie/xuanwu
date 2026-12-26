@@ -150,6 +150,36 @@ test("做完要推送、上线的：拖过去先倒数 5 秒，能取消；看�
   expect(lab.at(2)).toBe("triage");
 });
 
+test("看板详情列出同一单多轮实际提交，忽略口头汇报和其他单的提交", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-issue-commits-"));
+  dirs.push(dir);
+  const project = mkdtempSync(join(dir, "项目"));
+  const git = (...args: string[]) => {
+    const run = Bun.spawnSync(["git", "-c", "user.name=测试", "-c", "user.email=test@example.test", ...args], { cwd: project });
+    if (run.exitCode) throw new Error(run.stderr.toString());
+    return run.stdout.toString().trim();
+  };
+  git("init", "-q", "-b", "main");
+  git("commit", "--allow-empty", "-qm", "开工前");
+  const coder: Coder = { id: "codex", name: "Codex", run({ job, step }) {
+    git("commit", "--allow-empty", "-qm", `完成 ${job}`);
+    step({ said: "提交了：\n  abcdef0 这句不算" });
+    return { done: Promise.resolve(), stop: async () => true };
+  } };
+  const lab = await open({ dir, coder: codePackage({ dir: join(dir, "code"), home: dir, rules: () => ({}), coders: () => [coder] }) });
+  await lab.plan({ project, machine: "本机" }, { project, machine: "本机" });
+  await lab.drag([1], "queued");
+  const first = git("rev-parse", "--short", "HEAD");
+  await lab.drag([1], "queued");
+  const second = git("rev-parse", "--short", "HEAD");
+  await lab.drag([1], "done");
+  await lab.drag([2], "queued");
+  expect(lab.pack().page!.show!("1")).toMatchObject({ commits: [
+    { hash: first, subject: "完成 J1" }, { hash: second, subject: "完成 J2" },
+  ] });
+  expect(lab.pack().page!.show!("2")).toMatchObject({ commits: [{ hash: git("rev-parse", "--short", "HEAD"), subject: "完成 J3" }] });
+});
+
 test("补漏只给原对话发补充；换 AI、没拿到会话或接不上时，新对话拿到完整交代", async () => {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-issue-code-"));
   dirs.push(dir);
