@@ -13,10 +13,10 @@ test("网页按天拿日报，拔掉时页面和查日报工具一起消失，�
   const lab = await startLab({ dir, home: dir, port: 0, brain: main.brain, sorter: helper.brain,
     sites: () => [{ name: "本机", ask: async ask => ask.do === "daily" ? [{ start: ask.bounds[0], cwd: "~/网站", id: "demo", agent: "codex", request: "导出报表", result: "报表已导出" }] : [] }] });
   try {
-    const toggle = (on: boolean) => fetch(lab.url + "/api/plug", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "daily", on }) });
+    const toggle = (on: boolean) => fetch(lab.url + "/api/plug", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "diary", on }) });
     const day = new Date(lab.core.clock.now());
     day.setDate(day.getDate() - 7);
-    const page = async () => (await fetch(lab.url + "/api/page?id=daily&item=" + dayKey(+day))).json();
+    const page = async () => (await fetch(lab.url + "/api/page?id=diary&item=" + dayKey(+day))).json();
     for (let i = 0; i < 100 && !JSON.stringify(await page()).includes("报表已导出"); i++) await Bun.sleep(10);
     const before = await page();
     expect(JSON.stringify(before)).toContain("报表已导出");

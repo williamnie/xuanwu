@@ -131,3 +131,20 @@ test("过午夜补上最后一小时，同一会话跨日分开，拔掉后不�
   await pack.tick();
   expect(s.sent.length).toBe(3);
 });
+
+test("派活按项目记最终结果，开工回执、待验的代码活、失败和半途停下的都不算办成", async () => {
+  const s = setup(), at = s.yesterday;
+  for (const [task, result, state] of [["导出", "报表已导出", "done"], ["Issue #2 修登录", "正在等验", "done"], ["检查", "检查失败", "failed"], ["发版", "上传了", "stopped"]]) {
+    s.store.insert("jobs", { kind: "code", task, state, result, by_owner: 1, started_at: at, ended_at: at });
+  }
+  for (const [action, text, status] of [["job_code", "J1 开工了", "done"], ["move_issue", "已经排队", "done"], ["mail", "已寄合同", "done"], ["send", "未送达", "failed"]]) {
+    const id = s.store.insert("grants", { kind: "once", state: status, action, args: JSON.stringify({ project: "~/乙" }), created_at: at, updated_at: at });
+    s.store.insert("journal", { at, action: id, kind: "receipt", status, text });
+  }
+  const pack = s.boot();
+  await pack.tick();
+  const groups = pack.page.show(dayKey(at)).groups;
+  expect(groups).toEqual([{ project: "~/乙", lines: expect.arrayContaining([expect.stringContaining("报表已导出"), expect.stringContaining("已寄合同")]) }]);
+  expect(groups[0].lines).toHaveLength(2);
+  expect(s.sent.join("")).not.toMatch(/开工|排队|正在等验|检查失败|上传了|未送达/);
+});
