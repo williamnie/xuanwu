@@ -259,6 +259,33 @@ subscription or an API key during onboarding. DingTalk, Feishu, the Claude nativ
 other features need more tools, which the installer can add for you; see
 [Third-party software](#third-party-software).
 
+### New hub and worker releases
+
+For a release with `storage_compatibility: core-home`, run this command to install the hub and
+enable automatic startup. Run it again to upgrade.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh | bash
+```
+
+Open http://127.0.0.1:3570 and run `~/.xuanwu/core-release/app/xuanwu code` for a sign-in code.
+On a worker-only computer, replace the final `| bash` with
+`| XUANWU_PAIR='pairing URI' bash -s -- node` using the private URI from Devices.
+Subsequent upgrades remember the pairing.
+
+Upgrades stop the service and save the previous program, service configuration and full data
+directory in `~/.xuanwu/core-release/previous`. Keep this backup private. It contains credentials.
+If startup or connection fails, the installer rolls back automatically.
+Run `bash ~/.xuanwu/core-release/app/install-release.sh uninstall` to remove the service and program.
+Backups and data under `~/.xuanwu/core-home` (hub) or `~/.xuanwu/core-node` (worker) remain.
+
+When switching from v0.4.x, confirm the prompt to stop and disable the old services.
+The old program and data stay in place. Data is not imported automatically. Pair devices again.
+To switch back, disconnect DingTalk in the new hub, then run
+`bash ~/.xuanwu/core-release/app/install-release.sh restore-old` to uninstall the new program and restore the old services.
+
+### Legacy releases (v0.4.x)
+
 The installer downloads the matching release artifact, verifies its SHA-256 checksum, installs the
 Xuanwu Skill for Codex by default, and registers the Web Gateway, Runner Core, and Agentic Worker as
 user services. Public-repository releases also publish GitHub provenance attestations, which the
@@ -266,7 +293,7 @@ installer verifies when available:
 
 ```bash
 export XUANWU_ADDR=127.0.0.1:3008
-curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh | bash
+curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh | XUANWU_VERSION=v0.4.5 bash
 ```
 
 When run in a terminal, the installer opens Xuanwu in your browser and signs you in. Any time later:

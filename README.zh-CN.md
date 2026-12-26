@@ -224,13 +224,36 @@ export XUANWU_AGENT_SKILL_TARGET=claude  # 或 all、none；默认 codex
 登录，也能跑 Codex 会话；没装也行，上手时用 ChatGPT / Claude 订阅账号或 API Key 登录。
 钉钉、飞书、Claude 原生终端等功能还需要别的工具，可以让安装器一起装，见[第三方软件](#第三方软件)。
 
+### 新玄武
+
+当发布清单里的 `storage_compatibility` 是 `core-home` 时，下面的命令安装中枢并设置自启。再运行一次就升级。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh | bash
+```
+
+打开 http://127.0.0.1:3570，用 `~/.xuanwu/core-release/app/xuanwu code` 取登录码。
+另一台电脑只用来干活时，从中枢「设备」页拿配对串，在那台电脑上把上面命令末尾的
+`| bash` 换成 `| XUANWU_PAIR='配对串' bash -s -- node`。配对串要保密。以后升级不用再带它。
+
+升级会先停服务，在 `~/.xuanwu/core-release/previous` 保留上一版程序、服务配置和整份数据。
+这份本机备份含登录凭据，请妥善保管。启动或连接失败会自动退回。
+卸载用 `bash ~/.xuanwu/core-release/app/install-release.sh uninstall`，保留备份和数据
+（中枢在 `~/.xuanwu/core-home`，干活端在 `~/.xuanwu/core-node`）。
+
+从 v0.4.x 切换时，安装器会先请你确认，再停掉老服务并关闭它的自启。旧程序和数据留在原处，
+不会自动导入，新玄武需要重新配对。想换回去，先在新玄武里断开钉钉，再运行
+`bash ~/.xuanwu/core-release/app/install-release.sh restore-old`，会卸载新程序并恢复原来的服务。
+
+### 旧版发布包（v0.4.x）
+
 安装器会下载匹配平台的产物、校验 SHA-256 checksum、默认安装 Codex 的 Xuanwu Skill，并注册
 Web Gateway、Runner Core 和 Agentic Worker 用户服务。仓库公开后的 Release 还会发布 GitHub
 provenance attestations，安装器在可用时会一并验证：
 
 ```bash
 export XUANWU_ADDR=127.0.0.1:3008
-curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh | bash
+curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh | XUANWU_VERSION=v0.4.5 bash
 ```
 
 在终端里运行安装器时，装完会自动在浏览器里打开玄武并登录。以后随时可以：

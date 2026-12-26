@@ -78,7 +78,13 @@ Install and run Xuanwu.
 Usage:
   curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh | bash
 
-Useful environment variables:
+新玄武默认装中枢，再运行一次就升级。也可以在下载脚本后运行：
+  bash install-release.sh node       只装干活端，首次需要 XUANWU_PAIR
+  bash install-release.sh uninstall  卸载新玄武，保留数据和备份
+  bash install-release.sh restore-old  卸载新玄武并恢复切换时停掉的老服务
+老玄武不会自动搬数据。确认要停用老服务时可加 --yes。
+
+旧版发布包的设置：
   XUANWU_VERSION=v0.1.0          Install a fixed release tag instead of latest
   XUANWU_ADDR=0.0.0.0:3008       Service listen address
   XUANWU_CORE_ADDR=127.0.0.1:3009 Internal Core listen address
@@ -303,11 +309,324 @@ install_bundled_agent_skill() {
   bash "$installer" "$AGENT_SKILL_TARGET"
 }
 
+# 新包和旧包共用下载、校验入口。脚本也要能直接用 curl | bash，不能依赖源码目录。
+core_stop() {
+  local name="$1"
+  if [ "$os" = darwin ]; then
+    launchctl disable "$domain/$name" || return 1
+    launchctl bootout "$domain/$name" >/dev/null 2>&1 || true
+    for _ in {1..120}; do
+      launchctl print "$domain/$name" >/dev/null 2>&1 || return 0
+      sleep 0.25
+    done
+    return 1
+  fi
+  systemctl --user disable --now "$name.service"
+}
+
+core_start() {
+  local name="$1"
+  if [ "$os" = darwin ]; then
+    launchctl enable "$domain/$name" || return 1
+    for _ in {1..20}; do
+      launchctl bootstrap "$domain" "$units/$name.plist" 2>/dev/null && return 0
+      sleep 0.5
+    done
+    launchctl bootstrap "$domain" "$units/$name.plist"
+  else
+    systemctl --user daemon-reload && systemctl --user enable --now "$name.service"
+  fi
+}
+
+core_ready() {
+  for _ in {1..120}; do
+    if [ "$role" = hub ]; then
+      curl -fsS -m 2 http://127.0.0.1:3570/api/alive 2>/dev/null | grep -Eq '"ok":[[:space:]]*true' && return 0
+    elif grep -q '"node.connected"' "$logfile" 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  warn "玄武没能启动或连上中枢，日志在 $logfile"
+  return 1
+}
+
+core_restart() {
+  # 两种系统都让节点写到独立的日志，避免上次的连接被当成本次成功。
+  if [ -f "$logfile" ]; then mv -f "$logfile" "$logfile.old" || return 1; fi
+  core_start "$name" && core_ready
+}
+
+core_registration() {
+  if [ "$os" = darwin ]; then
+    local fcm="" plist="$units/$CORE_LABEL.plist"
+    if [ "$role" = hub ] && [ -f "$plist" ]; then
+      fcm="$(plutil -extract EnvironmentVariables.XUANWU_FCM_SERVICE_ACCOUNT_FILE raw -expect string -o - "$plist" 2>/dev/null)" || fcm=""
+    fi
+    cat <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>$name</string>
+<key>ProgramArguments</key><array><string>$(xml_escape "$app/xuanwu")</string><string>$role</string></array>
+<key>WorkingDirectory</key><string>$(xml_escape "$app")</string>
+<key>EnvironmentVariables</key><dict>
+<key>PATH</key><string>$(xml_escape "$PATH_VALUE")</string>
+<key>LANG</key><string>en_US.UTF-8</string>
+XML
+    if [ -n "$fcm" ]; then
+      printf '<key>XUANWU_FCM_SERVICE_ACCOUNT_FILE</key><string>%s</string>\n' "$(xml_escape "$fcm")"
+    fi
+    cat <<XML
+</dict>
+<key>ProcessType</key><string>Interactive</string>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>ThrottleInterval</key><integer>10</integer>
+<key>ExitTimeOut</key><integer>20</integer>
+<key>StandardOutPath</key><string>$(xml_escape "$logfile")</string>
+<key>StandardErrorPath</key><string>$(xml_escape "$logfile")</string>
+</dict></plist>
+XML
+  else
+    cat <<UNIT
+[Unit]
+Description=Xuanwu $role (release)
+After=network-online.target
+[Service]
+WorkingDirectory=$app
+ExecStart="$app/xuanwu" $role
+Environment="PATH=$PATH_VALUE"
+StandardOutput=append:$logfile
+StandardError=inherit
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=20
+[Install]
+WantedBy=default.target
+UNIT
+  fi
+}
+
+core_find_old() {
+  local old answer="" candidates active enabled disabled=""
+  if [ "$os" = darwin ]; then
+    candidates=("$UPDATER_LABEL" "$WEB_LABEL" "$AGENTIC_LABEL" "$CORE_LABEL" "$LABEL")
+  else
+    candidates=("$SERVICE_NAME-updater" "$SERVICE_NAME-web" "$SERVICE_NAME-agentic" "$SERVICE_NAME-core" "$SERVICE_NAME" "$SERVICE_NAME-node")
+  fi
+  for old in "${candidates[@]}"; do
+    [ -f "$units/$old.$suffix" ] || continue
+    # Linux 上源码版的新中枢也叫 xuanwu-core，不能当老玄武停掉。
+    if [ "$os" = linux ] && [ "$old" = "$SERVICE_NAME-core" ] &&
+      grep -q 'src/core/web/main.ts' "$units/$old.$suffix"; then continue; fi
+    # 旧安装器有时同时留下单服务和拆分服务的文件。只恢复切换前的启用、运行状态。
+    active=no enabled=no
+    if [ "$os" = darwin ]; then
+      launchctl print "$domain/$old" >/dev/null 2>&1 && active=yes
+      disabled="$(launchctl print-disabled "$domain")"
+      if ! grep -F "\"$old\"" <<<"$disabled" | grep -Eq '=> (disabled|true)'; then enabled=yes; fi
+    else
+      systemctl --user is-active --quiet "$old.service" && active=yes
+      systemctl --user is-enabled --quiet "$old.service" && enabled=yes
+    fi
+    if [ "$active" = yes ] || [ "$enabled" = yes ]; then
+      printf '%s %s %s\n' "$active" "$enabled" "$old" >> "$work/old"
+    fi
+  done
+  if [ ! -s "$work/old" ] && [ ! -f "$DB_PATH" ] && [ ! -x "$BIN_PATH" ]; then return; fi
+  log "发现老玄武。继续会停掉老服务和自启，旧程序和数据原地保留，不会自动导入。"
+  log "新玄武使用 $data。中枢网页改到 3570，设备需要重新配对。"
+  log "要退回，先在新玄武里断开钉钉，再运行 bash \"$app/install-release.sh\" restore-old"
+  touch "$work/old" "$work/stopped"
+  [ "$confirmed" = yes ] && return 0
+  printf '确认切换吗？[y/N] ' >&2
+  # curl | bash 的标准输入是脚本本身，不能拿来读确认。
+  if [ -n "${BASH_SOURCE[0]:-}" ]; then
+    read -r answer || true
+  elif [ -t 2 ]; then
+    read -r answer </dev/tty || true
+  fi
+  case "$answer" in y|Y|yes|YES) ;; *) fail "没有确认，老玄武保持原样" ;; esac
+}
+
+core_restore_old() {
+  local active enabled old
+  [ -s "$1" ] || return 0
+  # 先恢复底层的 core，再开依赖它的网页。
+  while read -r active enabled old; do
+    if [ "$os" = darwin ]; then
+      if [ "$active" = yes ]; then
+        core_start "$old" || return 1
+        if [ "$enabled" = no ]; then launchctl disable "$domain/$old" || return 1; fi
+      else
+        launchctl enable "$domain/$old" || return 1
+      fi
+    else
+      if [ "$enabled" = yes ]; then systemctl --user enable "$old.service" || return 1; fi
+      if [ "$active" = yes ]; then systemctl --user start "$old.service" || return 1; fi
+    fi
+  done < <(awk '{ lines[NR]=$0 } END { for(i=NR;i;i--) print lines[i] }' "$1")
+}
+
+core_uninstall() {
+  if [ "$action" = restore-old ] && [ ! -f "$base/old-services" ]; then
+    fail "没有找到上次切换的记录"
+  fi
+  if [ -f "$app/role" ]; then
+    if [ -f "$unit" ]; then
+      core_stop "$name"
+      rm -f "$unit"
+      if [ "$os" = linux ]; then systemctl --user daemon-reload; fi
+    fi
+    rm -rf "$app"
+    log "已卸载。数据保留在 $data，备份也保留了。"
+  fi
+  if [ "$action" = restore-old ]; then
+    core_restore_old "$base/old-services"
+    rm -f "$base/old-services"
+    log "已退回。原来手动启动的老玄武，请用原命令再打开。"
+  fi
+}
+
+# 只在停服后进入回退流程。恢复失败时保留现场和备份，不能报成已经退回。
+core_rollback() {
+  if [ "$swapped" = yes ] || [ -d "$work/app" ]; then
+    if [ -f "$unit" ]; then
+      core_stop "$name" || return 1
+      rm -f "$unit" || return 1
+    fi
+    if [ -d "$app" ]; then mv "$app" "$work/failed-app" || return 1; fi
+    if [ -d "$data" ]; then mv "$data" "$work/failed-data" || return 1; fi
+    if [ -d "$work/data" ]; then mv "$work/data" "$data" || return 1; fi
+    if [ -d "$work/app" ]; then mv "$work/app" "$app" || return 1; fi
+    if [ -f "$work/service" ]; then cp -p "$work/service" "$unit" || return 1; fi
+    if [ "$os" = linux ]; then systemctl --user daemon-reload || return 1; fi
+  fi
+  if [ "$stopped" = yes ]; then core_restart || return 1; fi
+  core_restore_old "$work/stopped" || return 1
+  warn "安装失败，已退回安装前的状态。"
+}
+
+core_finish() {
+  if [ "$pending" = yes ]; then
+    if ! core_rollback; then
+      warn "自动恢复没有完成，请检查 $work 和 $logfile"
+      work=""
+    fi
+  fi
+  if [ -n "$work" ]; then rm -rf "$work"; fi
+  rmdir "$base/lock"
+}
+
+core_release() (
+  umask 077
+  role="$requested_role"
+  base="$HOME/.xuanwu/core-release"
+  app="$base/app"
+  mkdir -p "$base"
+  mkdir "$base/lock" 2>/dev/null || fail "已有安装在进行，请检查 $base/lock"
+  work="" pending=no swapped=no stopped=no
+  trap core_finish EXIT
+  trap 'exit 1' INT TERM HUP
+  if [ -f "$app/role" ]; then
+    installed="$(cat "$app/role")"
+    [ -z "$role" ] || [ "$role" = "$installed" ] || fail "这台已装 $installed，要换用途请先卸载"
+    role="$installed"
+  fi
+  role="${role:-hub}"
+  case "$role" in
+    hub) data="$HOME/.xuanwu/core-home"; name=xuanwu-core ;;
+    node) data="$HOME/.xuanwu/core-node"; name=xuanwu-core-node ;;
+    *) fail "无法识别已安装的用途" ;;
+  esac
+  if [ "$os" = darwin ]; then
+    domain="gui/$(id -u)"
+    units="$HOME/Library/LaunchAgents"
+    suffix=plist
+  else
+    units="$HOME/.config/systemd/user"
+    suffix=service
+    # 旧发布包已有 xuanwu-core.service，不能覆盖它。
+    if [ "$role" = hub ]; then name=xuanwu-core-hub; fi
+  fi
+  unit="$units/$name.$suffix"
+  logfile="$HOME/.xuanwu/logs/$name.log"
+  if [ -f "$unit" ] && ! grep -Fq 'core-release/app/xuanwu' "$unit"; then
+    fail "$unit 属于其他安装，请先停用并移走它"
+  fi
+  if [ "$action" != install ]; then core_uninstall; exit 0; fi
+  [ ! -L "$data" ] || fail "数据目录是链接，无法安全备份，请先检查 $data"
+  work="$(mktemp -d "$base/install.XXXXXX")"
+  mv "$tmp/package" "$work/new"
+  printf '%s\n' "$role" > "$work/new/role"
+  if [ "$role" = node ]; then
+    if [ -n "${XUANWU_PAIR:-}" ]; then
+      pair='^xuanwu://pair\?hub=(https?://[a-zA-Z0-9.:-]+)&token=([a-zA-Z0-9_-]+)$'
+      [[ "$XUANWU_PAIR" =~ $pair ]] || fail "请从玄武网页的「设备」里重新拿配对信息"
+      printf '{"hub":"%s","token":"%s"}\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" > "$work/node.json"
+    elif [ ! -s "$data/node.json" ]; then
+      fail "第一次装干活端，请带上网页「设备」里给的 XUANWU_PAIR"
+    fi
+  fi
+  core_registration > "$work/new-service"
+  if [ "$os" = darwin ]; then plutil -lint "$work/new-service" >/dev/null; fi
+  if [ ! -d "$app" ] && [ ! -f "$base/old-services" ]; then core_find_old; fi
+  mkdir -p "$units" "$HOME/.xuanwu/logs"
+  if [ -f "$unit" ]; then cp -p "$unit" "$work/service"; fi
+
+  pending=yes
+  if [ -f "$unit" ]; then
+    core_stop "$name"
+    stopped=yes
+  fi
+  if [ "$role" = hub ] && curl -s -m 2 http://127.0.0.1:3570/ >/dev/null; then
+    fail "3570 已经有别的程序在用，请先关掉它"
+  fi
+  if [ -f "$work/stopped" ]; then
+    while read -r active enabled old; do
+      printf '%s %s %s\n' "$active" "$enabled" "$old" >> "$work/stopped"
+      core_stop "$old"
+    done < "$work/old"
+    if curl -s -m 2 "$(service_url "$ADDR")/health" >/dev/null; then fail "老玄武还在运行"; fi
+  fi
+  # 停机后复制整个数据目录，连同配对、密钥和 SQLite 日志一起保留。程序在同一文件系统内改名。
+  if [ -d "$data" ]; then cp -Rp "$data" "$work/data"; fi
+  if [ -d "$app" ]; then mv "$app" "$work/app"; fi
+  swapped=yes
+  mv "$work/new" "$app"
+  if [ -f "$work/node.json" ]; then
+    mkdir -p "$data"
+    mv -f "$work/node.json" "$data/node.json"
+  fi
+  mv -f "$work/new-service" "$unit"
+  core_restart
+  if [ -f "$work/stopped" ]; then mv "$work/stopped" "$base/old-services"; fi
+  pending=no
+  if [ -d "$work/app" ] || [ -d "$work/data" ]; then
+    rm -rf "$base/previous"
+    mv "$work" "$base/previous"
+    work=""
+    log "上一次的程序和数据备份在 $base/previous，请妥善保管。"
+  fi
+  if [ "$os" = linux ]; then
+    USER="${USER:-$(id -un)}" ensure_user_linger
+  fi
+  if [ "$role" = hub ]; then
+    log "新玄武 $RESOLVED_VERSION 已启动，打开 http://127.0.0.1:3570，运行 \"$app/xuanwu\" code 取登录码。"
+  else
+    log "干活端 $RESOLVED_VERSION 已连上玄武。"
+  fi
+  log "再运行安装命令即可升级。卸载并保留数据：bash \"$app/install-release.sh\" uninstall"
+  if [ -f "$base/old-services" ]; then log "退回老玄武前先断开钉钉，再运行 bash \"$app/install-release.sh\" restore-old"; fi
+)
+
 download_binary() {
   local os="$1" arch="$2" asset url tmp archive checksums metadata staged sdk_staged qoder_staged qoder_previous pi_policy_staged daemon_staged installer_staged updater_staged binary_version qoder_version expected_qoder_version
   asset="xuanwu_${os}_${arch}.tar.gz"
   url="$(release_asset_url "$asset")"
   tmp="$(mktemp -d)"
+  download_dir="$tmp"
+  trap 'rm -rf "$download_dir"' EXIT
   archive="$tmp/xuanwu.tar.gz"
   checksums="$tmp/checksums.txt"
   metadata="$tmp/release.json"
@@ -323,7 +642,21 @@ download_binary() {
     fail "release metadata version $RESOLVED_VERSION does not match requested $VERSION"
   fi
   verify_attestation "$archive"
-  LC_ALL=C tar -xzf "$archive" -C "$tmp"
+  mkdir "$tmp/package"
+  LC_ALL=C tar -xzf "$archive" -C "$tmp/package"
+  if grep -Eq '"storage_compatibility"[[:space:]]*:[[:space:]]*"core-home"' "$metadata"; then
+    [ -x "$tmp/package/xuanwu" ] || fail "新包缺少玄武程序"
+    binary_version="$("$tmp/package/xuanwu" --version | awk 'NR == 1 { print $2 }')"
+    [ "$binary_version" = "$RESOLVED_VERSION" ] || fail "程序版本和发布清单不一致"
+    core_release
+    exit 0
+  fi
+  [ -z "$requested_role" ] && [ ! -e "$tmp/package/xuanwu.release" ] && [ ! -d "$HOME/.xuanwu/core-release/app" ] ||
+    fail "发布清单不是新玄武，已停止安装"
+  tmp="$tmp/package"
+  audit requested
+  trap 'audit failed' ERR
+  command -v node >/dev/null 2>&1 || warn "node not found; the optional Qoder code agent is unavailable"
   [ -x "$tmp/xuanwu" ] || fail "release asset does not contain executable binary"
   [ -x "$tmp/xuanwu.claude-agent-sdk" ] \
     || fail "release asset does not contain Claude Agent SDK native executable"
@@ -415,7 +748,6 @@ download_binary() {
   if [ -f "$tmp/photon_rs_bg.wasm" ]; then
     cp "$tmp/photon_rs_bg.wasm" "$INSTALL_DIR/photon_rs_bg.wasm"
   fi
-  rm -rf "$tmp"
   log "installed binary: $BIN_PATH"
 }
 
@@ -1054,17 +1386,25 @@ main() {
     usage
     exit 0
   fi
+  local os arch action=install requested_role="" confirmed=no arg
+  for arg in "$@"; do
+    case "$arg" in
+      install) ;;
+      node|--node) requested_role=node ;;
+      hub) requested_role=hub ;;
+      --yes) confirmed=yes ;;
+      uninstall|--uninstall) action=uninstall ;;
+      restore-old) action=restore-old ;;
+      *) fail "不认识的选项：$arg" ;;
+    esac
+  done
+  if [ -n "${XUANWU_PAIR:-}" ] && [ -z "$requested_role" ]; then requested_role=node; fi
+  read -r os arch < <(detect_platform)
+  if [ "$action" != install ]; then core_release; return; fi
   require_cmd curl
   require_cmd tar
-  require_cmd uname
   require_cmd awk
-  # node 只用于可选的 Qoder 代码 agent；缺少时其余功能照常。
-  command -v node >/dev/null 2>&1 || warn "node not found; the optional Qoder code agent is unavailable"
   if ! command -v sha256sum >/dev/null 2>&1; then require_cmd shasum; fi
-  audit requested
-  trap 'audit failed' ERR
-  local os arch
-  read -r os arch < <(detect_platform)
   download_binary "$os" "$arch"
   ensure_auth_token_file
   write_claude_api_key_file
