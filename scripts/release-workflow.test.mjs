@@ -50,3 +50,13 @@ test('Release tests one pinned revision in parallel with packaging and gates pub
   assert.doesNotMatch(publish, /always\(\)|continue-on-error/);
   assert.match(publish, /actions\/download-artifact[\s\S]*sha256sum --check[\s\S]*actions\/attest[\s\S]*gh release create/);
 });
+
+test('在 Mac 上用系统工具处理归档，解包冒烟直接使用发给节点的地址', async () => {
+  const workflow = await readFile(join(root, '.github/workflows/release.yml'), 'utf8');
+  const pack = await readFile(join(root, 'scripts/package-release.sh'), 'utf8');
+  const smoke = await readFile(join(root, 'scripts/smoke-core-release.mjs'), 'utf8');
+  assert.match(workflow, /build:\n    needs: resolve\n    runs-on: macos-/);
+  assert.match(pack, /sign_macos_binary "\$outfile"/);
+  assert.match(pack, /tar -czf[\s\S]*archive_matches/);
+  assert.match(smoke, /worker\.env\.XUANWU_PAIR = uri;/);
+});
