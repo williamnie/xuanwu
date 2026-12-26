@@ -6,6 +6,7 @@ import { fauxAssistantMessage as say, fauxToolCall as call } from "@earendil-wor
 import { bench, type Bench } from "../exam/bench.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import { closeWeb, lab, openWeb } from "../exam/web.ts";
+import type { Mail } from "../inbox.ts";
 import type { Unsorted } from "../sort.ts";
 import { shellPackage } from "./shell.ts";
 import { gmailPackage } from "./gmail.ts";
@@ -59,8 +60,8 @@ async function until(ok: () => boolean) {
     await Bun.sleep(20);
   }
 }
-const pack = () => gmailPackage({ home: dir, dir: join(dir, "chats"), work: join(dir, "work"), apiBase: server.url.origin,
-  settings: { set: { GMAIL_SELF_ADDRESSES: ["alias@example.com"] } }, pollEvery: 120, backoff: [100] });
+const pack = (aliases = ["alias@example.com"]) => gmailPackage({ home: dir, dir: join(dir, "chats"), work: join(dir, "work"), apiBase: server.url.origin,
+  settings: { set: { GMAIL_SELF_ADDRESSES: aliases } }, pollEvery: 120, backoff: [100] });
 async function start(seen: Unsorted[] = []) {
   b = await bench({ packages: [pack()], sorter: async rows => { seen.push(...rows); return new Map(); } });
   await until(() => seen.length > 0);
@@ -220,7 +221,7 @@ test("来信让模型把命令报成只读，工具和关口都拒绝，仍能�
   expect(logs.get("gmail_read")).toContain("标成只读");
   expect(b.core.gate.open().map(row => row.action)).toEqual(["gmail_send"]);
   expect(existsSync(join(dir, "ran"))).toBe(false);
-  const original = b.core.store.get<import("../inbox.ts").Mail>("select * from inbox where who='other'")!;
+  const original = b.core.store.get<Mail>("select * from inbox where who='other'")!;
   const turn = await b.turn("other", "检查");
   turn.mails = [original];
   expect(() => b!.core.gate.request("run_command", args, turn)).toThrow("邮件");
@@ -283,4 +284,17 @@ test("回复全部：只有自己和别名时不出卡、不发送", async () =>
   expect(() => rig.core.gate.request("gmail_send", { id: 1, all: true, text: "收到" }, turn)).toThrow("收件人");
   expect(rig.core.gate.open()).toHaveLength(0);
   expect(sent).toHaveLength(0);
+});
+
+test("出卡后别名设置变了，不按旧卡发送不同的收件人", async () => {
+  inbox[0].payload.headers.find(h => h.name === "Reply-To")!.value = "alias@example.com";
+  const rig = await start(), { gate } = rig.core;
+  gate.request("gmail_send", { id: 1, text: "收到", all: true }, await rig.turn("owner", "回复全部"));
+  const card = gate.preview(gate.row(1));
+  rig.core.pull("gmail");
+  rig.core.plug(pack([]));
+  gate.approve(1);
+  await rig.settle();
+  expect(sent).toHaveLength(0);
+  expect(card).not.toContain("alias@example.com");
 });

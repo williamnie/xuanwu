@@ -158,11 +158,21 @@ test("刷新途中换号，旧请求既不能覆盖新凭据，也不能拿旧�
   writeSecret(file, { ...storedToken(env()), expiry: 0 });
   writeSecret(join(stateDir, "client.json"), { installed: { client_id: "demo", client_secret: "fake" } });
   const switched = { email: "new@example.com", access_token: "fresh", refresh_token: "new-refresh", expiry: Date.now() + 3600000 };
-  const refresh = accessToken(env(), (async () => {
+  const mock = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() {
     writeSecret(file, switched);
     return Response.json({ access_token: "late" });
-  }) as typeof fetch);
-  const result = await refresh.catch(() => null);
-  expect(storedToken(env())).toEqual(switched);
-  expect(result).toBeNull();
+  } });
+  try {
+    await expect(accessToken(env({ GMAIL_TOKEN_URL: mock.url.origin }))).rejects.toThrow("登录已变");
+    expect(storedToken(env())).toEqual(switched);
+  } finally { mock.stop(true); }
+});
+
+test("查登录和拉信之间换号，不用原账号的游标发请求", async () => {
+  const proc = Bun.spawn([process.execPath, "run.ts"], { cwd: import.meta.dir, env: env({
+    XUANWU_GMAIL_CORE: "1", XUANWU_GMAIL_ACCOUNT: "other@example.com", XUANWU_CURSOR: "1793433600"
+  }), stdout: "pipe", stderr: "pipe" });
+  expect(await proc.exited).not.toBe(0);
+  expect(await new Response(proc.stdout).text()).toBe("");
+  expect(queries).toHaveLength(0);
 });
