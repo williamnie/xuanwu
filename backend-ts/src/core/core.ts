@@ -135,6 +135,9 @@ export class Core {
         if (!ok) throw new Refused(text);
         return text;
       },
+      defaultAgent: machine => this.jobs.workers.get("code")?.defaultAgent?.(machine),
+      quotaPaused: () => this.loop.quotaPaused,
+      announce: text => { this.record("system", text, "程序"); this.changed(); },
       tell: (text, key) => { if (this.packages.includes(pack)) this.deliver({ who: "feed", name: pack.page?.name ?? pack.id, channel: "程序", body: text, key }); },
       changed: () => this.changed(),
     };

@@ -13,7 +13,7 @@ const TONE: Record<Status, string> = { triage: "idle", queued: "idle", doing: "r
 const THEN = { push: "做完推送", deploy: "做完上线" };
 const can = (one: BoardIssue, to: Status) => to !== "doing" && to !== one.status && !(to === "queued" && (one.status === "done" || one.status === "cancelled")) && !(one.running && to !== "cancelled" && to !== "triage");
 
-interface Tools { create: CreateIssue; projects(): ProjectsView | undefined; move(id: number, to: Status): Promise<boolean>; detail(id: number): Promise<BoardDetail | undefined>; /** 开了或关了详情，外面要重排。 */ picked(): void }
+interface Tools { retry(agent: string): Promise<boolean>; create: CreateIssue; projects(): ProjectsView | undefined; move(id: number, to: Status): Promise<boolean>; detail(id: number): Promise<BoardDetail | undefined>; /** 开了或关了详情，外面要重排。 */ picked(): void }
 export interface BoardPanel { root: HTMLElement; side: HTMLElement; open(): boolean; close(): void; show(board: Board): void }
 
 export function boardPanel(tools: Tools): BoardPanel {
@@ -77,7 +77,9 @@ export function boardPanel(tools: Tools): BoardPanel {
     if (text !== drawn) {
       drawn = text;
       const at = new Map([...root.querySelectorAll<HTMLElement>(".lab-column-list, .lab-columns")].map((node, index) => [index, [node.scrollLeft, node.scrollTop]]));
-      const bar = tag("div", "lab-board-bar", {}, filter(), tag("span", "spacer"), add);
+      const retries = (board.waits ?? []).map(({ agent, name }) => tag("div", "lab-actions", {},
+        note(`等 ${name} 额度恢复`), button("现在再试", () => tools.retry(agent), { small: true, title: `按排队顺序再派一个给 ${name}` })));
+      const bar = tag("div", "lab-board-bar", {}, filter(), ...retries, tag("span", "spacer"), add);
       const issues = board.issues.filter(one => !project || one.project === project);
       root.replaceChildren(bar, tag("div", "lab-columns", {}, ...COLUMNS.map(one => column(one, issues.filter(issue => issue.status === one[0])))));
       root.querySelectorAll<HTMLElement>(".lab-column-list, .lab-columns").forEach((node, index) => { [node.scrollLeft, node.scrollTop] = at.get(index) ?? [0, 0]; });

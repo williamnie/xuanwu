@@ -84,8 +84,8 @@ export interface Package {
   open?(host: Host): void;
   /** 钟走了一格。 */
   tick?(): void;
-  /** 一个活结束了。返回的话写在那封结果信上。 */
-  ended?(job: JobState): string | undefined;
+  /** 一个活结束了。返回的话写在那封结果信上。插件接回排队的活不寄结果信。 */
+  ended?(job: JobState): string | { deferred: true } | undefined;
   /** 主人叫停了：全停，或者停一件待办。别再往外派，返回停了什么。 */
   halt?(todo?: number): string | undefined;
   /** 拔掉，或者关机。 */
@@ -111,7 +111,9 @@ export interface Phone {
   /** App 里它自己那几页要的。带 body 的是在上面做了什么。不是它的地址就不返回。 */
   ask(path: string, body?: Record<string, unknown>): Promise<{ value: unknown; /** 记进流水的一句。 */ did?: string } | undefined>;
 }
-export interface JobState { ref: string; state: string; ok: boolean; progress: string; result: string }
+/** 只供结束时判原因，不能把 AI 的回话、提交信息当作报错。 */
+export interface WorkerFailure { agent: string; problem: string }
+export interface JobState { failure?: WorkerFailure; ref: string; state: string; ok: boolean; progress: string; result: string }
 /** 核心给插件的几个把手。 */
 export interface Host {
   /** 派一个活，返回编号。只能凭一个过了关口、正在做的动作，写它的编号。 */
@@ -124,6 +126,10 @@ export interface Host {
   lacks(kind: string, args: Record<string, unknown>): string | undefined;
   /** 主人在页面上亲手做的一个动作，跟他当面说的一样过关口。没做成就抛错；撤不回的先倒数，不等它。 */
   byHand(action: string, args: Record<string, unknown>, what: string): Promise<string>;
+  defaultAgent(machine: string): string | undefined;
+  quotaPaused(): boolean;
+  /** 直接给主人一条系统提示，不需要模型转述。 */
+  announce(text: string): void;
   /** 给玄武写封信。同一个 key 只收一次。 */
   tell(text: string, key?: string): void;
   changed(): void;
@@ -148,10 +154,12 @@ export interface Worker {
   preview?(args: Record<string, any>): string;
   /** 做不了就当场抛 Refused，不算派出去过。 */
   start(job: WorkerJob): Running;
+  /** 没点名、项目也没指定时会用谁。 */
+  defaultAgent?(machine: string): string | undefined;
   /** 上次跑到一半玄武重启了，接着干。接不上就不返回，算断了。有这个的，关机时不叫停。 */
   resume?(job: WorkerJob): Running | undefined;
 }
-interface WorkerJob { id: string; task: string; args?: Record<string, unknown>; progress(text: string): void; finish(ok: boolean, result: string): void; /** 还没做完，先说一声。 */ note?(text: string): void; log?: Log }
+interface WorkerJob { id: string; task: string; args?: Record<string, unknown>; progress(text: string): void; finish(ok: boolean, result: string, failure?: WorkerFailure): void; /** 还没做完，先说一声。 */ note?(text: string): void; log?: Log }
 interface Running {
   /** 先断网，再连子进程一起结束；返回还剩几个没退出的进程；停没停说不准的，返回为什么。 */
   stop(): Promise<number | string>;

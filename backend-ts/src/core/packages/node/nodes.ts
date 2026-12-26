@@ -293,6 +293,7 @@ export class Nodes {
     return {
       ...base,
       get params() { return nodes.params(base.params!, "主人点名要在哪台做才写。点名写成 codex@名字 也一样，接着之前的活不用写", nodes.o.projects?.() ? `project 写名字的，不写这个，照主人定的默认去；还没定的会告诉你，去问主人，别自己挑一台。写目录的，不写就是${HERE}` : undefined); },
+      defaultAgent: machine => machine === HERE ? base.defaultAgent?.(machine) : this.aboutOf(machine)?.coders.find(one => !one.problem)?.id,
       offered: () => base.offered?.() !== false && this.offered(base.name),
       tidy: args => { const mine = base.tidy?.(args) ?? args; try { return this.tidy(this.spot(mine)); } catch { return this.tidy(mine); } },
       refuse: args => {
@@ -378,7 +379,7 @@ export class Nodes {
         void Promise.resolve().then(() => make(AbortSignal.timeout(20_000))).catch(() => null)
           .then(title => this.hub.request(one.node, "core.title", { ref, title })).catch(() => undefined);
       }
-      else if (news.type === "finish") { this.over(one); one.job.finish(news.ok, news.text); }
+      else if (news.type === "finish") { this.over(one); one.job.finish(news.ok, news.text, news.failure); }
     });
   }
   private over(one: Live): void { one.off(); clearTimeout(one.told); this.live.delete(one.ref); }

@@ -42,7 +42,7 @@ create table if not exists todos (
 create table if not exists jobs (
   id integer primary key autoincrement,
   todo integer, kind text not null, task text not null, by_owner integer not null,
-  state text not null default 'running', -- running | done | failed | stopped
+  state text not null default 'running', -- running | done | failed | stopped | deferred
   progress text not null default '', result text not null default '',
   started_at integer not null, ended_at integer
 );

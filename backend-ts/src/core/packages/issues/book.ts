@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Refused } from "../../turn.ts";
 import type { Projects } from "../projects/book.ts";
+import type { Wait } from "./quota.ts";
 
 export const STATUS = { triage: "待定", queued: "排队", doing: "在做", needs_user: "等你", done: "完成", cancelled: "取消" } as const;
 export type Status = keyof typeof STATUS;
@@ -27,8 +28,8 @@ export interface Issue {
   rev: number;
   /** 主人点头的那个动作，点头时是第几版。 */
   act: string | null; nodded: number | null;
-  /** 最近一次派的活；结束了还没验，checking 就是结束的时间。 */
-  job: string | null; checking: number | null; result: string;
+  /** 排到哪家 AI、最近一次派的活。checking 是等验的起点，-1 表示主脑没额度，暂不计时。 */
+  assigned: string | null; job: string | null; checking: number | null; result: string;
   queued: number | null; created: number; updated: number;
 }
 /** 建一个或者改一个时能写的。 */
@@ -63,12 +64,20 @@ export class Book {
     // 后来加的：绑着哪个项目；是不是点了名要在那台做。
     for (const column of ["bind integer", "pin integer not null default 1"]) try { this.db.run(`alter table issues add column ${column}`); } catch { /* 已经有了 */ }
     if (!this.db.query("select 1 from pragma_table_info('issues') where name='files'").get()) this.db.run("alter table issues add column files text not null default '[]'");
+    if (!this.db.query("select 1 from pragma_table_info('issues') where name='assigned'").get()) this.db.run("alter table issues add column assigned text");
+    this.db.run("create table if not exists quota_wait (agent text primary key, until integer not null, known integer not null, probe text)");
     this.db.run("create table if not exists history (id integer primary key autoincrement, issue integer not null, at integer not null, who text not null, text text not null)");
     this.db.run("create index if not exists issues_status on issues(status)");
   }
 
+  waits(): Wait[] { return this.db.query("select * from quota_wait").all() as Wait[]; }
+  wait({ agent, until, known, probe }: Wait): void {
+    this.db.query("insert or replace into quota_wait (agent, until, known, probe) values (?, ?, ?, ?)").run(agent, until, known, probe);
+  }
+  tried(job: string): void { this.db.query("delete from quota_wait where probe=?").run(job); }
+
   private read(row: Record<string, any>): Issue {
-    return { ...Object.fromEntries(["id", "title", "body", "status", "machine", "project", "agent", "note", "waiting", "session", "bind", "pin", "todo", "rev", "act", "nodded", "job", "result", "then", "by", "queued", "created", "updated", "checking"].map(key => [key, row[column(key)]])), after: JSON.parse(row.after_ids) as number[], files: JSON.parse(row.files) } as Issue;
+    return { ...Object.fromEntries(["id", "title", "body", "status", "machine", "project", "agent", "note", "waiting", "session", "bind", "pin", "todo", "rev", "act", "nodded", "assigned", "job", "result", "then", "by", "queued", "created", "updated", "checking"].map(key => [key, row[column(key)]])), after: JSON.parse(row.after_ids) as number[], files: JSON.parse(row.files) } as Issue;
   }
   where(sql: string, ...values: SQLQueryBindings[]): Issue[] { return this.db.query(`select * from issues where ${sql}`).all(...values).map(row => this.read(row as Record<string, any>)); }
   find(id: number): Issue | undefined { return this.where("id=?", id)[0]; }

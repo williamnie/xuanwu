@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { NodeAgent, type NodeCommandHandler } from "../../../nodes/agent.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
-import type { Log } from "../../package.ts";
+import type { Log, WorkerFailure } from "../../package.ts";
 import { type Coder, MOST } from "../code.ts";
 import type { FileRules } from "../files.ts";
 import type { Ask } from "../remote/ear.ts";
@@ -18,7 +18,7 @@ export interface EarAsk { ask: Ask; block: string[] }
 export interface JobAsk { ref: string; id: string; kind: string; task: string; args?: Record<string, unknown>; /** 上次断了，接着干。 */ again?: boolean; block: string[]; /** 这台同时最多几个代码活。 */ most?: number }
 /** folders 是登记过的项目目录，顺便问问还在不在。 */
 export interface AboutAsk { folders?: string[]; block?: string[] }
-export type JobNews = { type: "title" } | { type: "progress" | "note"; text: string } | { type: "log"; log: Parameters<Log> } | { type: "used"; used: Used } | { type: "finish"; ok: boolean; text: string };
+export type JobNews = { type: "title" } | { type: "progress" | "note"; text: string } | { type: "log"; log: Parameters<Log> } | { type: "used"; used: Used } | { type: "finish"; ok: boolean; text: string; failure?: WorkerFailure };
 
 /** 一次答复最多这么大，再大会撑破一次请求的上限，一直重发。 */
 const ANSWER_MAX = 8_000_000;
@@ -111,7 +111,7 @@ export async function startNode(o: NodeOptions) {
       const wires = {
         id, task, args, log: ((...line) => { trace(...line); tell(ref, { type: "log", log: line }); }) as Log,
         progress: (text: string) => tell(ref, { type: "progress", text }), note: (text: string) => tell(ref, { type: "note", text }),
-        finish: (ok: boolean, text: string) => { over = true; tell(ref, { type: "finish", ok, text }); jobs.delete(ref); agent.finishRun(ref); },
+        finish: (ok: boolean, text: string, failure?: WorkerFailure) => { over = true; tell(ref, { type: "finish", ok, text, failure }); jobs.delete(ref); agent.finishRun(ref); },
       };
       agent.trackRun(ref);
       try {

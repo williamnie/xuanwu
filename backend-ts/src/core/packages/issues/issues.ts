@@ -10,6 +10,7 @@ import { Busy, Refused } from "../../turn.ts";
 import { type CodeCommit, MOST, several, splitCodeResult } from "../code.ts";
 import type { Projects } from "../projects/book.ts";
 import { Book, type Draft, idOf, type Issue, refOf, type Status, STATUS, type Then } from "./book.ts";
+import { nameOf, quota, type Wait, waiting } from "./quota.ts";
 
 export type { Issue, Status, Then } from "./book.ts";
 
@@ -34,7 +35,7 @@ export interface IssuesOptions {
 }
 /** 看板上的一张卡。正文点开才拿。 */
 export interface BoardIssue { id: number; imageCount?: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; by: string; agent: string | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
-export interface Board { issues: BoardIssue[] }
+export interface Board { issues: BoardIssue[]; waits?: Array<{ agent: string; name: string }> }
 export interface ManualIssue { files?: string[]; project: string; goal: string; title?: string; agent?: string; machine?: string; queue?: boolean }
 export interface BoardDetail { commits: CodeCommit[]; files?: Issue["files"]; body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
 interface Move { issues: number[]; to: Status; note?: string; seen?: string }
@@ -77,12 +78,13 @@ export function issuesPackage(o: IssuesOptions): Package {
   const seen = (one: Issue): { machine: string; project: string } => {
     const name = one.bind ? o.projects?.()?.get(one.bind).name : o.projects?.()?.at(one.machine, one.project)?.name;
     let at = { machine: one.machine, project: one.project };
-    if (["triage", "queued", "needs_user"].includes(one.status)) try { at = spot(one); } catch { /* 还没定在哪做 */ }
+    if (["triage", "queued", "needs_user"].includes(one.status) && !resuming(one)) try { at = spot(one); } catch { /* 还没定在哪做 */ }
     return { machine: at.machine, project: name ?? at.project };
   };
   const place = (one: Issue) => { const { machine, project } = seen(one); return `${project}${machine === here ? "" : `（${machine}）`}`; };
   const line = (one: Issue) => `${refOf(one.id)} ${one.title}｜${place(one)}${one.files.length ? `｜${one.files.length} 张图片` : ""}${one.then ? `｜${SHIP[one.then]}` : ""}`;
   const jobOf = (one: Issue): JobState | undefined => one.job ? host?.job(one.job) : undefined;
+  const resuming = (one: Issue) => one.status === "queued" && jobOf(one)?.state === "deferred";
   const running = (one: Issue) => one.status === "doing" && !one.checking && jobOf(one)?.state === "running";
   /** 停在这里的原因，一句话。 */
   const reason = (one: Issue): string => one.status === "queued" ? one.waiting || one.note : one.status !== "doing" ? one.note
@@ -127,7 +129,7 @@ export function issuesPackage(o: IssuesOptions): Package {
     // 明确图片要送到看板确认的那台，避免助手名里的 @电脑 改变去向。
     project: at.project, ...(at.machine === here && !one.files.length ? {} : { machine: at.machine }), ...(one.agent ? { agent: one.agent } : {}), ...(one.then ? { then: one.then } : {}),
     // 开过工的才接得上；换了地方的接不上。
-    ...(jobOf(one)?.progress && at.machine === one.machine && at.project === one.project ? { continue: one.job } : {}),
+    ...((jobOf(one)?.progress || resuming(one)) && at.machine === one.machine && at.project === one.project ? { continue: one.job } : {}),
   });
   /** 现在还轮不到它的原因。 */
   function blocked(one: Issue, at: { machine: string; project: string }): string | undefined {
@@ -145,37 +147,84 @@ export function issuesPackage(o: IssuesOptions): Package {
     const count = book.where("status='doing' and machine=?", machine).filter(running).length;
     return count >= (o.most?.(machine) ?? MOST) ? `${machine} 上已经有${several(count)}个代码活在跑，等一个做完` : undefined;
   }
+  /** 和代码插件同一顺序：点名、上次的对话、项目设置、执行机默认。 */
+  function agentOf(one: Issue, at: { machine: string; project: string }): string {
+    const named = one.agent?.replace(/^@/, "").split("@")[0].trim();
+    const last = one.job && at.machine === one.machine && at.project === one.project && one.assigned;
+    return (named || last || o.projects?.()?.how(at.machine, at.project)?.agent || host!.defaultAgent(at.machine) || "codex").toLowerCase();
+  }
   function pump(): void {
     if (!host) return;
+    const waits = new Map(book.waits().map(wait => [wait.agent, wait]));
+    for (const wait of waits.values()) {
+      if (wait.until > o.now()) nextLook = Math.min(nextLook, wait.until);
+      if (wait.probe && host.job(wait.probe)?.state !== "running") {
+        wait.probe = null;
+        book.wait(wait);
+      }
+    }
     for (const one of book.where("status='queued' order by queued_at, id")) {
       let at = { machine: one.machine, project: one.project }, why: string | undefined;
-      try { at = spot(one); why = blocked(one, at); } catch (error) { if (!(error instanceof Refused)) throw error; why = error.message; }
-      if (!why) try {
+      let agent: string | undefined, wait: Wait | undefined;
+      try {
+        if (!resuming(one)) at = spot(one);
+        agent = agentOf(one, at);
+        wait = waits.get(agent);
+        why = wait && (wait.probe || wait.until > o.now()) ? waiting(wait, o.now()) : blocked(one, at);
+      } catch (error) { if (!(error instanceof Refused)) throw error; why = error.message; }
+      if (!why && agent) try {
         const { task, ...args } = argsOf(one, at);
         const job = host.start("code", task, args, one.act ?? "");
-        book.set(one.id, { ...at, status: "doing", job, checking: null, waiting: "", result: "" });
-        book.log(one.id, "程序", `派出去了，${job}`);
+        book.tx(() => {
+          book.set(one.id, { ...at, assigned: agent, status: "doing", job, checking: null, waiting: "", result: "" });
+          if (wait) { wait.probe = job; book.wait(wait); }
+          book.log(one.id, "程序", `派出去了，${job}`);
+        });
         continue;
       } catch (error) {
         why = error instanceof Error ? error.message : String(error);
         if (!(error instanceof Busy)) { stuck(one, `派不出去：${why}`); continue; }
       }
-      if (why !== one.waiting) book.set(one.id, { waiting: why });
+      if (why && why !== one.waiting) book.set(one.id, { waiting: why, ...(!one.job && wait ? { assigned: agent } : {}) });
     }
     host.changed();
+  }
+
+  /** 原来的排队时间、开工凭据、补充和活号全留着，下次从同一段对话接。 */
+  function defer(one: Issue, job: JobState): boolean {
+    if (job.state !== "failed") return false;
+    // 老执行机只带回文字，只读开头的报错，不搜索后面的回答和 git 记录。
+    const problem = job.failure?.problem ?? job.result.replace(/^[^\n]+ 说：\n/, "").split("\n", 1)[0];
+    const now = o.now(), limit = quota(problem, now);
+    if (!limit) return false;
+    const agent = job.failure?.agent ?? one.assigned ?? agentOf(one, one);
+    const old = book.waits().find(w => w.agent === agent);
+    // 并发的另一单也撞上了限额，不能用猜的半小时覆盖已经知道的时间。
+    const at = limit.at ?? (old?.known && old.until > now ? old.until : undefined);
+    const wait = { agent, until: at ?? now + 30 * MINUTE, known: at ? 1 : 0, probe: null };
+    const text = waiting(wait, now);
+    book.tx(() => {
+      book.wait(wait);
+      book.set(one.id, { status: "queued", assigned: agent, checking: null, waiting: text });
+      book.log(one.id, "程序", `${job.ref} 退回排队，${text}`);
+    });
+    if (!old) host!.announce(`${text}。排队的活会自动接着做，也可以在看板上点“现在再试”。`);
+    return true;
   }
   function stuck(one: Issue, why: string): void {
     book.set(one.id, { status: "needs_user", note: why, waiting: "", checking: null, queued: null });
     book.log(one.id, "程序", `放到“等你”：${why}`);
     host!.tell(`${line(one)}\n${why}\n已经放到“等你”。你弄得好就弄好再挪回排队，要主人拿主意就告诉他`);
   }
+  const paused = () => host!.quotaPaused() || o.brain?.().quotaPaused?.();
   /** 活结束了。主人叫停的退回待定，别的等玄武验。 */
   function over(one: Issue, job: JobState | undefined): void {
+    if (job) book.tried(job.ref);
     if (job?.state === "stopped") {
       book.set(one.id, { status: "triage", note: "做到一半叫停了，再开始会接着做", checking: null });
       book.log(one.id, "程序", `${one.job} 被叫停，退回待定`);
     } else {
-      book.set(one.id, { checking: o.now(), result: clip(job?.result ?? "这个活的记录找不到了", 8000) });
+      book.set(one.id, { checking: paused() ? -1 : o.now(), result: clip(job?.result ?? "这个活的记录找不到了", 8000) });
       book.log(one.id, "程序", `${one.job} ${job?.ok ? "做完了" : "没做成"}`);
     }
   }
@@ -262,9 +311,16 @@ export function issuesPackage(o: IssuesOptions): Package {
     tick() {
       if (!host) return;
       const now = o.now();
+      const limited = paused();
       for (const one of book.where("status='doing'")) {
         const job = jobOf(one);
-        if (!one.checking && job?.state !== "running") over(one, job);
+        if (!one.checking && job?.state !== "running") {
+          if (!job || !defer(one, job)) over(one, job);
+        }
+        // -1 表示主脑没额度，恢复后再给它半小时验。重启也不能抢在读信之前判超时。
+        else if (one.checking && limited) {
+          if (one.checking !== -1) book.set(one.id, { checking: -1 });
+        } else if (one.checking === -1) book.set(one.id, { checking: now });
         else if (one.checking && now - one.checking > UNCHECKED) stuck(one, `${job?.ok ? "做完" : "没做成"}半小时了，还没人验`);
       }
       if (now < nextLook) return;
@@ -275,8 +331,9 @@ export function issuesPackage(o: IssuesOptions): Package {
     ended(job) {
       const [one] = book.where("job=? and status='doing' and checking_at is null", job.ref);
       if (!one) return undefined;
-      over(one, job);
       queueMicrotask(pump); // 等这个活的账记完，再派下一个
+      if (defer(one, job)) return { deferred: true };
+      over(one, job);
       return `这是 ${refOf(one.id)} 的活。${job.ok ? "对着它的验收标准验一遍，别只听它说" : "没做成，看看卡在哪"}：过了，move_issue 挪到 done，note 写怎么验的；漏了或者能再试，挪回 queued，note 写要补什么；要主人拿主意，挪到 needs_user，note 写要他定什么。然后把结果告诉主人`;
     },
     halt(todo) {
@@ -294,7 +351,9 @@ export function issuesPackage(o: IssuesOptions): Package {
     },
     page: {
       name: "看板",
-      view: (): Board => ({ issues: [...book.where("status not in ('done','cancelled') order by case when status='queued' then queued_at end, id"), ...book.where("status='done' order by updated_at desc limit 20"), ...book.where("status='cancelled' order by updated_at desc limit 20")].map(one => ({
+      view: (): Board => ({
+        waits: book.waits().filter(wait => !wait.probe && wait.until > o.now() && book.where("status='queued' and assigned=? limit 1", wait.agent).length).map(({ agent }) => ({ agent, name: nameOf(agent) })),
+        issues: [...book.where("status not in ('done','cancelled') order by case when status='queued' then queued_at end, id"), ...book.where("status='done' order by updated_at desc limit 20"), ...book.where("status='cancelled' order by updated_at desc limit 20")].map(one => ({
         id: one.id, ref: refOf(one.id), ...(one.files.length ? { imageCount: one.files.length } : {}), title: one.title, status: one.status, ...seen(one), by: one.by, agent: one.agent, then: one.then, after: one.after.map(refOf), note: clip(reason(one), 200), job: one.job, running: running(one), at: one.updated })) }),
       show: (item): BoardDetail => {
         const one = book.get(idOf(item)), history = book.history(one.id);
@@ -311,6 +370,10 @@ export function issuesPackage(o: IssuesOptions): Package {
         return { body: one.body, result: latest.result, history, commits: [...commits.values()], ...(one.files.length ? { files: one.files } : {}) };
       },
       async press(body) {
+        if (body.act === "retry" && typeof body.agent === "string") {
+          await host!.byHand("retry_issue_quota", { agent: body.agent }, "再试一次代码 AI 的额度");
+          return;
+        }
         if (body.act === "create") {
           const { files, ...input } = body;
           const draft = manualDraft(input, here);
@@ -365,6 +428,16 @@ export function issuesPackage(o: IssuesOptions): Package {
       throw new Refused("只能 list、show、create、edit。开始、取消都由主人定");
     },
     actions: [
+      { name: "retry_issue_quota", level: "change", waits: true, repeats: true, ownerNowOnly: true, offered: () => false,
+        description: "主人在看板上点了现在再试", params: Type.Object({ agent: Type.String() }),
+        preview: args => `现在再试 ${nameOf(args.agent)}`,
+        async run({ agent }) {
+          const wait = book.waits().find(w => w.agent === agent && !w.probe);
+          if (!wait) return { ok: false, text: "已经在试了，或者额度已经恢复" };
+          book.wait({ ...wait, until: o.now() });
+          pump();
+          return { ok: true, silent: true, text: `现在再试 ${nameOf(agent)}` };
+        } },
       { name: "create_issue_by_hand", level: "change", waits: true, repeats: true, ownerNowOnly: true, offered: () => false,
         description: "主人在看板上新建 Issue", params: Type.Object({}),
         preview: args => `新建 Issue：${args.title}｜${args.project}`,

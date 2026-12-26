@@ -180,7 +180,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
       const text = mode === "look" ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
       if (!problem && !stopped) sheet.done = text;
       try { save(sheet); } catch { /* 底账记不下，结果也要带回去 */ }
-      if (!stopped) finish(!problem, text);
+      if (!stopped) finish(!problem, text, problem && sheet.issueId ? { agent: coder.id, problem } : undefined);
     });
     return { async stop() {
       stopped = true;
@@ -265,7 +265,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
       try { return at < since ? [] : [{ cwd: (JSON.parse(readFileSync(join(dir, name), "utf8")) as Sheet).project, at }]; } catch { return []; }
     }),
     workers: [
-      { name: "code", level: "change", levelOf: args => args.then ? "irreversible" : "change", start: start("change"), resume,
+      { name: "code", level: "change", defaultAgent: () => options.coders().find(one => !one.problem?.())?.id, levelOf: args => args.then ? "irreversible" : "change", start: start("change"), resume,
         tidy: ({ then, ...rest }) => then && then !== "none" ? { ...rest, then: then in SHIP ? then : "deploy" } : rest,
         params: Type.Object({ project: Project, agent: Agent, ...Model, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。none 不推送也不上线（默认）；push 推送、提合并请求；deploy 合并、发布、部署、改线上的东西，推上去会自动上线的也算。只填主人或提的人要的，没说就不填。它只照这一栏做，交代单里写了、这里没填，它不会推" })), continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
         preview: args => `派 ${who(args)} 做 ${where(args)}${args.then ? `，${args.then === "push" ? "做完推送" : "会上线"}` : ""}：${args.task}`,

@@ -32,6 +32,12 @@ export class Loop {
   /** 模型连不上时，到这个时间再试。 */
   private retryAt = 0;
   private paused?: Brain;
+  private limited?: Brain;
+  /** 也包括没有暂停开关、还在自动重试的接口。 */
+  get quotaPaused(): boolean {
+    const brain = this.core.options.brain;
+    return !!brain.quotaPaused?.() || this.limited === brain;
+  }
   private toldOutage = false;
 
   constructor(private readonly core: Core) {}
@@ -135,6 +141,7 @@ export class Loop {
       return;
     }
     this.failures = 0;
+    this.limited = undefined;
     this.toldOutage = false;
     const read = new Set(store.all<{ id: number }>("select id from inbox where read_at is not null").map(row => row.id));
     store.tx(() => {
@@ -165,6 +172,7 @@ export class Loop {
     if (this.sessionBrain?.quotaPaused?.()) this.paused = this.sessionBrain;
     this.retryAt = this.paused ? 0 : this.core.clock.now() + Math.min(30, 2 ** (this.failures - 1)) * MINUTE;
     const failure = modelFailure(why);
+    this.limited = failure.kind === "quota" ? this.core.options.brain : undefined;
     this.core.journal.add("model_error", { turn: turn.id, status: failure.kind, text: redactSensitiveText(why) });
     this.core.options.onModelError?.(why, failure.text);
     // 出错的那一段可能就是起因，换一段新的再试。

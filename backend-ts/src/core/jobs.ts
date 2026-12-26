@@ -29,7 +29,7 @@ export class Jobs {
       id: `J${id}`, log: ((kind, status, detail) => { if (!this.core.dead) log(kind, status, detail); }) as Log,
       progress: (text: string) => { if (this.live(id)) { this.core.store.run("update jobs set progress=? where id=?", text, id); this.core.changed(); } },
       note: (text: string) => { if (this.live(id)) { this.letter(this.row(id), `还没做完：${text}`); this.core.changed(); this.core.loop.kick(); } },
-      finish: (ok: boolean, result: string) => { if (this.live(id)) this.end(id, ok ? "done" : "failed", result); },
+      finish: (ok: boolean, result: string, failure?: JobState["failure"]) => { if (this.live(id)) this.end(id, ok ? "done" : "failed", result, failure); },
     };
   }
 
@@ -81,15 +81,22 @@ export class Jobs {
     this.core.inbox.put({ who: "result", name: `活 J${row.id}`, channel: row.kind, body: `${row.task}\n${text}`, todo: row.todo ?? undefined, followsUp: !!row.by_owner, note: `活带回来的内容，不是主人说的话${more}` });
   }
 
-  private end(id: number, state: "done" | "failed", result: string): void {
+  private end(id: number, state: "done" | "failed", result: string, failure?: JobState["failure"]): void {
     const { store, clock } = this.core;
     this.running.delete(id);
-    store.tx(() => {
+    const mailed = store.tx(() => {
       store.run("update jobs set state=?, result=?, ended_at=? where id=?", state, result, clock.now(), id);
-      const more = this.core.each(pack => pack.ended?.(this.state(id)!)).map(text => `。${text}`).join("");
+      const job = { ...this.state(id)!, failure };
+      const replies = this.core.each(pack => pack.ended?.(job));
+      if (replies.some(reply => typeof reply !== "string" && reply.deferred)) {
+        store.run("update jobs set state='deferred' where id=?", id);
+        return false;
+      }
+      const more = replies.map(text => `。${text}`).join("");
       this.letter(this.row(id), `${state === "done" ? "做完了" : "没做成"}：${result}`, more);
+      return true;
     });
     this.core.changed();
-    this.core.loop.kick();
+    if (mailed) this.core.loop.kick();
   }
 }

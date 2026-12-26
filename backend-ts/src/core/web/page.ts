@@ -73,6 +73,7 @@ const board = boardPanel({
     say(typeof result.warning === "string" ? result.warning : "");
     return Number(result.created);
   },
+  retry: agent => post("page", { id: "issues", act: "retry", agent }),
   move: (id, to) => post("page", { id: "issues", act: "move", issues: [id], to }),
   detail: item => itemOf("issues", item),
   picked: () => layout(),
