@@ -438,3 +438,62 @@ class _XwComposerState extends State<XwComposer> {
     );
   }
 }
+
+/// 带刷新按钮的详情页。底栏独立于滚动正文，倒数时始终能点取消。
+class XwRefreshPage extends StatelessWidget {
+  const XwRefreshPage({super.key, required this.title, required this.refresh, required this.child, this.footer});
+  final Widget? footer;
+  final String title;
+  final VoidCallback? refresh;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    return Scaffold(
+      backgroundColor: p.bg,
+      appBar: AppBar(
+        backgroundColor: p.bg,
+        foregroundColor: p.tx,
+        title: Text(
+          title,
+          style: xwText(XwText.h, weight: FontWeight.w700, color: p.tx),
+        ),
+        actions: [IconButton(tooltip: tr('m.board.refresh'), onPressed: refresh, icon: const Icon(Icons.refresh_rounded))],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Expanded(child: child),
+            if (footer != null) Padding(padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter), child: footer),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 整张卡都能点进下一页。
+class XwCardLink extends StatelessWidget {
+  const XwCardLink({super.key, required this.destination, required this.child});
+  final WidgetBuilder destination;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(XwRadius.card),
+    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: destination)),
+    child: XwCard(
+      padding: const EdgeInsets.all(XwSpace.gap),
+      child: Row(children: [
+        Expanded(child: child),
+        Icon(Icons.chevron_right_rounded, color: context.xw.tx3),
+      ]),
+    ),
+  );
+}
+
+Widget xwLoading(BuildContext context) => Center(child: CircularProgressIndicator(color: context.xw.run));
+
+Widget xwSelectableText(BuildContext context, String text) => SelectableText(text, style: xwText(XwText.sub, color: context.xw.tx));

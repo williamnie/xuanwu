@@ -44,7 +44,7 @@ function cardOf(core: Core, row: Pending, time: (at: number) => string): AppCard
   const id = `${standing ? "G" : "A"}${row.id}`;
   const counting = row.state === "counting";
   // 主人自己刚说的不用再念给他听，别人提的才写明是谁、原话是什么。
-  const from = JSON.parse(row.cause) as { from?: string; name?: string; words?: string };
+  const from = JSON.parse(row.cause) as { from?: string; name?: string; words?: string; releasedAt?: number };
   const cause = from.from === "owner" ? {} : from;
   // 第一行是大白话，后面跟着原文和命令。
   const [first, ...rest] = standing ? [core.gate.describeGrant(row)] : core.gate.preview(row).split("\n");
@@ -57,7 +57,7 @@ function cardOf(core: Core, row: Pending, time: (at: number) => string): AppCard
     ...(counting ? { secondary: [{ label: "取消", decision: "reject" }] } : { primary: { label: "同意", decision: "approve" }, secondary: [{ label: "不做", decision: "reject" }] }),
     ...(counting ? { progress: { stage: row.held ? "你说了话，先按住，读完再决定。还没有做" : "准备开始" } } : {}),
     ...(counting && !row.held && row.shown_at && row.due_at ? { expires_at: time(row.due_at) } : {}),
-    updated_at: time(row.created_at),
+    updated_at: time(from.releasedAt ?? row.created_at),
   };
 }
 

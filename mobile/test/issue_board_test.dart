@@ -1,21 +1,19 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:xuanwu_mobile/app/providers.dart';
 import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/data/hub_client.dart';
-import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/issues/issue_board.dart';
 import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
 import 'package:xuanwu_mobile/state/issue_state.dart';
 import 'package:xuanwu_mobile/state/voice_state.dart';
 
 import 'contract_fixtures_test.dart' show fixture;
+import 'fixtures/thread_screen_harness.dart';
 
 class _SilentVoice extends VoiceController {
   @override
@@ -30,10 +28,6 @@ Future<List<http.Request>> openBoard(
   int? stopError,
   double width = 390,
 }) async {
-  tester.view
-    ..devicePixelRatio = 1
-    ..physicalSize = Size(width, 844);
-  addTearDown(tester.view.reset);
   final requests = <http.Request>[];
   final client = HubClient(
     HubConnection(baseUrl: Uri.parse('http://localhost'), token: 'test'),
@@ -60,17 +54,14 @@ Future<List<http.Request>> openBoard(
     ],
   );
   addTearDown(router.dispose);
-  await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        voiceControllerProvider.overrideWith(_SilentVoice.new),
-        feedRepositoryProvider.overrideWithValue(DemoFeedRepository()),
-        issueClientProvider.overrideWithValue(client),
-      ],
-      child: MaterialApp.router(debugShowCheckedModeBanner: false, theme: buildXwTheme(brightness), routerConfig: router),
-    ),
+  await pumpThread(
+    tester,
+    DemoFeedRepository(),
+    brightness: brightness,
+    size: Size(width, 844),
+    router: router,
+    overrides: [voiceControllerProvider.overrideWith(_SilentVoice.new), issueClientProvider.overrideWithValue(client)],
   );
-  await tester.pumpAndSettle();
   if (!missing) {
     await tester.tap(find.byTooltip('看板'));
     await tester.pumpAndSettle();

@@ -22,6 +22,7 @@ export interface Turn {
   job?: string;
   /** 不是一段对话，是主人在哪个页面上亲手做的。 */
   hand?: string;
+  deviceId?: string;
   /** 主人开口了，或者按了停止：这一回合再交上来的动作不收。 */
   void?: string;
   /** 作废以后不用再接着办，例如主人按了停止。 */

@@ -21,7 +21,7 @@ export interface DoorOptions {
   skew(): number; /** 网页上等着点的。 */ asks?(): Ask[];
   /** 主人在这个入口动过手。 */
   used(name: string): void;
-  seen(ref: string, name: string): void;
+  seen(ref: string, name: string, deviceId: string, version?: string): void;
   /** 按钮，直接绑定那一件，不经过模型。 */
   press: { card(ref: string, ok: boolean, from: string): void; cancel(ref: string, from: string): void; stop(ref: string): Promise<string> };
   changed(): void;
@@ -126,6 +126,7 @@ export class Door {
     if (!(Number(request.headers.get("content-length") ?? Infinity) <= BODY_MAX)) return refusal(413, "太长了");
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) return refusal(400, "内容没写对");
+    if (!this.o.devices.owner(request)) return refusal(401, "这台设备已经撤掉了");
     if (path === "messages") return this.say(request, body as Record<string, unknown>, device);
     if (path === "presence") {
       if ((body as { online?: unknown }).online === true) this.alive.set(device.id, Date.now()); else this.alive.delete(device.id);
@@ -145,7 +146,12 @@ export class Door {
     const card = /^cards\/([^/]+)\/(decision|shown)$/.exec(path);
     if (!card) return await this.plugged(path, device, body as Record<string, unknown>) ?? refusal(404, "新的玄武还没有这一项");
     const ref = decodeURIComponent(card[1]);
-    if (card[2] === "shown") { this.o.seen(ref, device.name); this.o.core.tick(); return Response.json({ ok: true, server_time: new Date().toISOString() }); }
+    if (card[2] === "shown") {
+      if (checkAppContract("app.card_shown.v1", body).length) return refusal(400, "卡片版本没写对");
+      this.o.seen(ref, device.name, device.id, (body as { expected_updated_at?: string }).expected_updated_at);
+      this.o.core.tick();
+      return Response.json({ ok: true, server_time: new Date().toISOString() });
+    }
     await this.decide(ref, body as Record<string, unknown>, device);
     return Response.json({ ok: true });
   }
@@ -153,7 +159,7 @@ export class Door {
   /** 插件自己的几页。 */
   private async plugged(path: string, device: Device, body?: Record<string, unknown>): Promise<Response | undefined> {
     for (const { phone } of this.o.core.packages) {
-      const got = await phone?.ask(path, body, device.name);
+      const got = await phone?.ask(path, body, { id: device.id, name: device.name });
       if (!got) continue;
       if (body) this.o.used(device.name);
       if (got.did) this.o.core.journal.add("did", { text: `${got.did}，在${device.name}上` });

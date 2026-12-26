@@ -105,7 +105,7 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
 
   @override
   Future<Duration> reportShown(AppCard card) async {
-    final answer = await client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/shown', {});
+    final answer = await client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/shown', AppCardShown(card.updatedAt).toJson());
     final server = DateTime.tryParse(answer['server_time'] as String? ?? '');
     return server == null ? Duration.zero : server.difference(DateTime.now());
   }

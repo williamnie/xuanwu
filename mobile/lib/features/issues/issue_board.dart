@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contract/app_contract.dart';
@@ -28,11 +28,12 @@ class IssueBoard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final list = ref.watch(issueListProvider);
     ref.watch(boardRefreshProvider);
-    return _Page(
+    return XwRefreshPage(
+      footer: const CountdownStrip(),
       title: tr('m.board.title'),
       refresh: () => ref.invalidate(issueListProvider),
       child: list.when(
-        loading: () => _loading(context),
+        loading: () => xwLoading(context),
         error: (e, _) => _message(context, userFacingError(e)),
         data: (value) {
           if (value == null) return _message(context, tr('m.board.gone'));
@@ -83,37 +84,26 @@ class _Row extends StatelessWidget {
     final p = context.xw;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(XwRadius.card),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _Detail(one.id))),
-        child: XwCard(
-          padding: const EdgeInsets.all(XwSpace.gap),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      one.title,
-                      style: xwText(XwText.body, color: p.tx, weight: FontWeight.w700),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(_subtitle(one), style: xwText(XwText.cap, color: p.tx2)),
-                    if (one.note.isNotEmpty)
-                      Text(
-                        one.note,
-                        style: xwText(XwText.sub, color: p.tx2),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                  ],
-                ),
+      child: XwCardLink(
+        destination: (_) => _Detail(one.id),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              one.title,
+              style: xwText(XwText.body, color: p.tx, weight: FontWeight.w700),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            Text(_subtitle(one), style: xwText(XwText.cap, color: p.tx2)),
+            if (one.note.isNotEmpty)
+              Text(
+                one.note,
+                style: xwText(XwText.sub, color: p.tx2),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-              Icon(Icons.chevron_right_rounded, color: p.tx3),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -129,7 +119,8 @@ class _Detail extends ConsumerWidget {
     final detail = ref.watch(issueDetailProvider(id));
     final action = ref.watch(issueMoveProvider);
     final p = context.xw;
-    return _Page(
+    return XwRefreshPage(
+      footer: const CountdownStrip(),
       title: '#$id',
       refresh: action.isLoading
           ? null
@@ -139,7 +130,7 @@ class _Detail extends ConsumerWidget {
             },
       child: detail.when(
         skipLoadingOnRefresh: false,
-        loading: () => _loading(context),
+        loading: () => xwLoading(context),
         error: (e, _) => _message(context, userFacingError(e)),
         data: (data) {
           final one = data.issue;
@@ -186,10 +177,7 @@ class _Detail extends ConsumerWidget {
                   'commits',
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final commit in data.commits)
-                        SelectableText('${commit.hash}  ${commit.subject}', style: xwText(XwText.sub, color: p.tx)),
-                    ],
+                    children: [for (final commit in data.commits) xwSelectableText(context, '${commit.hash}  ${commit.subject}')],
                   ),
                 ),
             ],
@@ -223,41 +211,3 @@ Widget _message(BuildContext context, String text) => Center(
     child: Text(text, style: xwText(XwText.body, color: context.xw.tx2)),
   ),
 );
-
-Widget _loading(BuildContext context) => Center(child: CircularProgressIndicator(color: context.xw.run));
-
-class _Page extends StatelessWidget {
-  const _Page({required this.title, required this.refresh, required this.child});
-  final String title;
-  final VoidCallback? refresh;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.xw;
-    return Scaffold(
-      backgroundColor: p.bg,
-      appBar: AppBar(
-        backgroundColor: p.bg,
-        foregroundColor: p.tx,
-        title: Text(
-          title,
-          style: xwText(XwText.h, weight: FontWeight.w700, color: p.tx),
-        ),
-        actions: [IconButton(tooltip: tr('m.board.refresh'), onPressed: refresh, icon: const Icon(Icons.refresh_rounded))],
-      ),
-      body: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            Expanded(child: child),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: XwSpace.gutter),
-              child: CountdownStrip(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

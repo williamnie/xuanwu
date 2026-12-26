@@ -126,15 +126,24 @@ export class Core {
   private host(pack: Package): Host {
     return {
       start: (kind, task, args, act) => this.launch(kind, task, this.jobs.workers.get(kind)?.tidy?.(args) ?? args, act),
-      stop: job => this.jobs.stop(parseRef(job)?.id ?? 0),
+      stop: job => this.jobs.stopResult(parseRef(job)?.id ?? 0),
       job: job => this.jobs.state(parseRef(job)?.id ?? 0),
       running: kind => this.store.get<{ n: number }>("select count(*) n from jobs where state='running' and kind=?", kind)!.n,
       lacks: (kind, args) => { const worker = this.jobs.workers.get(kind); return !worker ? "没接能派这种活的插件" : worker.offered?.() === false ? "还没有能干这种活的地方" : worker.refuse?.(worker.tidy?.(args) ?? args); },
-      byHand: async (name, args, what, hand = "网页") => {
-        const now = this.clock.now(), turn: Turn = { id: this.journal.newTurn(`主人在${hand}上${what}`), from: "owner", name: "主人", channel: hand, hand, followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
+      byHand: async (name, args, what, device) => {
+        const hand = device?.name ?? "网页";
+        const now = this.clock.now(), turn: Turn = { id: this.journal.newTurn(`主人在${hand}上${what}`), from: "owner", name: "主人", channel: hand, hand, deviceId: device?.id, followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
         const { ok, text } = await this.gate.act(name, args, turn);
         if (!ok) throw new Refused(text);
         return text;
+      },
+      cancelPending: (action, matches) => {
+        if (!pack.actions.some(one => one.name === action)) return;
+        for (const row of this.gate.open()) {
+          if (row.action === action && ["card", "counting", "waiting"].includes(row.state) && matches(JSON.parse(row.args))) {
+            this.gate.cancel(row.id, "看板已经变了，这次没有排队");
+          }
+        }
       },
       defaultAgent: machine => this.jobs.workers.get("code")?.defaultAgent?.(machine),
       quotaPaused: () => this.loop.quotaPaused,

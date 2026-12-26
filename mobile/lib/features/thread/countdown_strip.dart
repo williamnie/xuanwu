@@ -23,7 +23,7 @@ class CountdownStrip extends ConsumerStatefulWidget {
 }
 
 class _CountdownStripState extends ConsumerState<CountdownStrip> {
-  final _reported = <String>{};
+  final _reported = <String, String>{};
   final _cancelling = <String>{};
   Duration _ahead = Duration.zero;
   Timer? _tick;
@@ -36,18 +36,19 @@ class _CountdownStripState extends ConsumerState<CountdownStrip> {
   }
 
   void _report(List<AppCard> cards) {
-    _reported.retainAll(cards.map((card) => card.id));
+    _reported.removeWhere((id, _) => !cards.any((card) => card.id == id));
     final repo = ref.read(feedRepositoryProvider);
     if (repo is! CountdownRepository) return;
     if (!ref.read(appForegroundProvider) || ModalRoute.of(context)?.isCurrent == false) return;
     for (final card in cards) {
-      if (!_reported.add(card.id)) continue;
+      if (_reported[card.id] == card.updatedAt) continue;
+      _reported[card.id] = card.updatedAt;
       unawaited((repo as CountdownRepository).reportShown(card).then((ahead) {
         if (mounted) setState(() => _ahead = ahead);
       }, onError: (Object _) {
         // 没报上去就还没开始数，稍后再报。
         Timer(const Duration(seconds: 1), () {
-          if (!mounted) return;
+          if (!mounted || _reported[card.id] != card.updatedAt) return;
           setState(() => _reported.remove(card.id));
         });
       }));

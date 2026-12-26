@@ -7,7 +7,7 @@ export interface Pending extends Row {
   spec: string; root: number | null; asked: string | null; shown_at: number | null; due_at: number | null; latest_at: number | null; held: number; note: string; created_at: number;
 }
 /** 记在动作上的起因：是哪几封信引起的、算不算主人交代的。 */
-export interface Cause { turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string }
+export interface Cause { turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string; deviceId?: string; /** 放行后的新一轮露面时间戳。 */ releasedAt?: number }
 
 /** 长期授权写明的字段。少一项就不能生效。 */
 export interface GrantSpec {

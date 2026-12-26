@@ -19,6 +19,7 @@ const Map<String, String> stringsEn = {
   'm.board.stop': 'Stop and return to backlog',
   'm.board.back': 'Move to backlog',
   'm.board.cancel': 'Cancel task',
+  'm.board.stop_unknown': 'Stop unconfirmed. The task may still be running. Refresh to check.',
   'm.board.stop_cancel': 'Stop and cancel',
   'm.features.run.run_page.1': 'Connecting…',
   'm.features.run.run_page.2': 'Stop',

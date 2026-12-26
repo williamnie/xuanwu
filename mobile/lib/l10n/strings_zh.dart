@@ -19,6 +19,7 @@ const Map<String, String> stringsZh = {
   'm.board.stop': '停下，退回待定',
   'm.board.back': '退回待定',
   'm.board.cancel': '取消任务',
+  'm.board.stop_unknown': '未确认停下，远端可能还在跑。请刷新核对。',
   'm.board.stop_cancel': '停下并取消',
   'm.features.run.run_page.1': '正在连接…',
   'm.features.run.run_page.2': '停下',

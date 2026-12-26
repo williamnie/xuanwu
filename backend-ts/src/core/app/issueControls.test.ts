@@ -155,6 +155,7 @@ test("有一模一样的条件计划时，手机点排队不借计划绕过倒�
   const turn: Turn = { id: core.journal.newTurn("等通知"), from: "owner", name: "主人", channel: "网页", hand: "网页", mails: [], did: [], startedAt: clock.now(), tools: 0, followsUp: false };
   core.gate.request("move_issue", { issues: [1], to: "queued" }, turn, { condition: "等通知" });
   expect((await phone.move("queued")).status).toBe(200);
+  expect(core.gate.row(1).state).toBe("void");
   await pass(6000);
   expect(starts).toEqual([]);
   await phone.show(undefined, "A2");

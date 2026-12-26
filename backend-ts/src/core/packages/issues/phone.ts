@@ -1,6 +1,6 @@
 import { checkAppContract } from "../../../app/appContract.ts";
 import type { AppIssueDetail, AppIssueList, AppIssueMove } from "../../../app/appIssuesContract.ts";
-import type { Phone } from "../../package.ts";
+import type { Phone, PhoneDevice } from "../../package.ts";
 import { Refused } from "../../turn.ts";
 import type { Board, BoardDetail, BoardIssue, Issue } from "./issues.ts";
 
@@ -11,7 +11,7 @@ const version = (one: Issue) => `${one.rev}:${one.status}:${one.updated}`;
 
 export function issuePhone(
   board: () => Board, get: (id: number) => Issue, card: (one: Issue) => BoardIssue,
-  detail: (one: Issue) => BoardDetail, move: (ids: number[], to: AppIssueMove["to"], device: string) => Promise<void>,
+  detail: (one: Issue) => BoardDetail, move: (ids: number[], to: AppIssueMove["to"], device: PhoneDevice) => Promise<void>,
 ): Phone {
   return {
     cards: () => [],

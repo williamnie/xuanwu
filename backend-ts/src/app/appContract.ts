@@ -212,6 +212,11 @@ export const AppStreamEventSchema = Type.Union([
   Type.Object({ type: Type.Literal("status"), status: AppStatusSchema }, { additionalProperties: false })
 ], { $id: "app.stream_event.v1" });
 
+/** 旧版只报卡号。暂停后重新放行的倒数还要核对这一轮。 */
+export const AppCardShownSchema = Type.Object({
+  expected_updated_at: Type.Optional(isoTime)
+}, { $id: "app.card_shown.v1", additionalProperties: false });
+
 /** `POST /api/app/cards/:id/decision` 的请求体。 */
 export const AppCardDecisionRequestSchema = Type.Object({
   decision: literals(APP_DECISIONS),
@@ -299,6 +304,7 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.status.v1": AppStatusSchema,
   "app.feed_page.v1": AppFeedPageSchema,
   "app.stream_event.v1": AppStreamEventSchema,
+  "app.card_shown.v1": AppCardShownSchema,
   "app.card_decision.v1": AppCardDecisionRequestSchema,
   "app.hide_delivery.v1": AppHideDeliverySchema,
   "app.say.v1": AppSayRequestSchema,

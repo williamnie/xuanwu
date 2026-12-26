@@ -6483,6 +6483,17 @@
         }
       ]
     },
+    "app.card_shown.v1": {
+      "$id": "app.card_shown.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "properties": {
+        "expected_updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      }
+    },
     "app.card_decision.v1": {
       "$id": "app.card_decision.v1",
       "additionalProperties": false,

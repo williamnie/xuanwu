@@ -6,7 +6,7 @@ import type { Brain } from "../../model.ts";
 import type { Attachments } from "../../attachments.ts";
 import { MINUTE, stamp } from "../../clock.ts";
 import type { Receipt } from "../../journal.ts";
-import type { Host, JobState, Level, Package } from "../../package.ts";
+import type { Host, JobState, Level, Package, PhoneDevice } from "../../package.ts";
 import { Busy, Refused } from "../../turn.ts";
 import { type CodeCommit, MOST, several, splitCodeResult } from "../code.ts";
 import type { Projects } from "../projects/book.ts";
@@ -43,7 +43,7 @@ export interface ArchivePage { issues: BoardIssue[]; more: boolean }
 export interface Board { issues: BoardIssue[]; more?: Record<ArchiveStatus, boolean>; waits?: Array<{ agent: string; name: string }> }
 export interface ManualIssue { files?: string[]; project: string; goal: string; title?: string; agent?: string; machine?: string; queue?: boolean }
 export interface BoardDetail { commits: CodeCommit[]; files?: Issue["files"]; body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
-interface Move { issues: number[]; to: Status; note?: string; seen?: string; from?: "triage" }
+interface Move { issues: number[]; to: Status; note?: string; seen?: string; basis?: string; retryOnPhone?: boolean; from?: "triage" }
 
 /** 做完这么久没人验，就放到“等你”，别堵着后面的。 */
 const UNCHECKED = 30 * MINUTE;
@@ -256,6 +256,7 @@ export function issuesPackage(o: IssuesOptions): Package {
   const pick = (args: { issues: unknown[] }) => args.issues.map(one => book.get(idOf(one)));
   // 已发出的确认卡也要能比对版本，内部标记不跟显示名走。
   const versions = (list: Issue[]) => list.map(one => `I${one.id}@${one.rev}`).join(" ");
+  const basis = (list: Issue[]) => list.map(one => `${one.status}:${one.updated}`).join(" ");
   function wrong({ issues, to, note, from }: Move): string | undefined {
     if (!(to in STATUS)) return `没有 ${to} 这个状态`;
     if (to === "doing") return "“在做”是程序派活时才有的。要开始就挪到 queued";
@@ -274,28 +275,45 @@ export function issuesPackage(o: IssuesOptions): Package {
   function levelOf(args: Move): Level {
     let list: Issue[];
     try { list = pick(args); } catch { return "look"; } // 编号不对的，下一步就退回去
-    // 主人点过头的推送，补漏时不再问一遍；上线每一次都问。
-    if (args.to === "queued") return list.some(one => one.then === "deploy" || (one.then === "push" && !(one.status === "doing" && one.nodded === one.rev))) ? "irreversible" : "change";
+    // 自动补漏沿用主人点过头的推送；手机上手动再派一次、上线都要重新倒数。
+    if (args.to === "queued") {
+      const ship = list.some(one => one.then === "deploy" || (one.then === "push" && (args.retryOnPhone || one.status !== "doing" || one.nodded !== one.rev)));
+      return ship ? "irreversible" : "change";
+    }
     return list.some(one => one.status === "queued" || running(one)) ? "change" : "look";
   }
   async function move(args: Move, act: string): Promise<Receipt> {
     const list = pick(args), { to, note = "" } = args, who = act ? "主人" : SELF;
     if (args.seen && args.seen !== versions(list)) return { ok: false, text: "这中间有的 issue 内容被改过，没有开始。看看现在写的是什么，还要做就重新交" };
+    if (args.basis && args.basis !== basis(list)) return { ok: false, text: "看板已经变了，这次没有排队" };
     const why = wrong(args);
     if (why) return { ok: false, text: why };
-    const stops: string[] = [];
+    const stops: Issue[] = [];
     book.tx(() => {
       let tail = to === "queued" ? book.queueTail() : 0;
       for (const one of list) {
-        if (running(one)) stops.push(one.job!);
+        if (running(one)) stops.push(one);
         book.set(one.id, to === "queued" ? { status: to, note, waiting: "", act, nodded: one.rev, checking: null, queued: one.status === "doing" ? 0 : tail++ } : { status: to, note, waiting: "", checking: null, queued: null });
         book.log(one.id, who, `${STATUS[one.status]} → ${STATUS[to]}${note ? `：${note}` : ""}`);
       }
     });
-    const stopped = await Promise.all(stops.map(job => host!.stop(job)));
+    if (to === "triage" || to === "cancelled") {
+      host!.cancelPending("move_issue", old => old.to === "queued" && Array.isArray(old.issues) && old.issues.some(id => list.some(one => one.id === id)));
+    }
+    const stopped = await Promise.all(stops.map(async one => {
+      const result = await host!.stop(one.job!);
+      if (!result.confirmed) {
+        const current = book.get(one.id);
+        if (current.job === one.job && current.status === to) book.set(one.id, { note: result.text });
+        book.log(one.id, "程序", result.text);
+      }
+      return result;
+    }));
     pump();
+    const uncertain = stopped.filter(result => !result.confirmed);
+    if (uncertain.length) return { ok: false, text: uncertain.map(result => result.text).join("；") };
     const after = list.map(({ id }) => book.get(id));
-    return { ok: true, silent: true, text: [...after.map(one => `${refOf(one.id)} ${STATUS[one.status]}${reason(one) ? `：${reason(one)}` : ""}`), ...stopped].join("\n") };
+    return { ok: true, silent: true, text: [...after.map(one => `${refOf(one.id)} ${STATUS[one.status]}${reason(one) ? `：${reason(one)}` : ""}`), ...stopped.map(result => result.text)].join("\n") };
   }
 
   // —— 给人看的 ——
@@ -345,10 +363,10 @@ export function issuesPackage(o: IssuesOptions): Package {
     return { body: one.body, result: latest.result, history, commits: [...commits.values()], ...(one.files.length ? { files: one.files } : {}) };
   }
 
-  async function byHand(issues: unknown[], to: Status, device?: string, from?: unknown, said?: string) {
+  async function byHand(issues: unknown[], to: Status, device?: PhoneDevice, from?: unknown, said?: string) {
     const list = pick({ issues }).sort((a, b) => a.id - b.id);
     const note = said || (to === "done" ? "主人自己定的，没另外验" : to === "queued" && list.some(one => one.status === "doing") ? "主人让再做一遍" : undefined);
-    await host!.byHand("move_issue", { issues: list.map(one => one.id), to, ...(from === "triage" ? { from: "triage" } : {}), ...(note ? { note } : {}) }, `把 ${list.map(one => refOf(one.id)).join("、")} 挪到“${STATUS[to] ?? to}”`, device);
+    await host!.byHand("move_issue", { issues: list.map(one => one.id), to, ...(device && to === "queued" && list.some(one => one.status === "doing" && one.then === "push") ? { retryOnPhone: true } : {}), ...(from === "triage" ? { from: "triage" } : {}), ...(note ? { note } : {}) }, `把 ${list.map(one => refOf(one.id)).join("、")} 挪到“${STATUS[to] ?? to}”`, device);
   }
 
   const orderText = ({ issue, target, side }: { issue: number; target: number; side: string }) =>
@@ -551,7 +569,12 @@ export function issuesPackage(o: IssuesOptions): Package {
       { name: "move_issue", level: "change", levelOf, repeats: true, waits: true, mainOnly: true, own: () => true,
         description: "挪 issue 的状态，可以一次几个。queued 开始排队，程序会照顺序派给代码 AI，你不用再派；只有主人说做才挪，别人提的、你自己想到的交上去会出卡。done 你对着验收标准验过了。needs_user 要主人拿主意。cancelled 不做了，在跑的会停；发现主人自己已经做了的也用它。triage 退回待定。",
         params: Type.Object({ issues: Type.Array(Type.String(), { minItems: 1, maxItems: 200, description: "例如 [\"Issue #3\",\"Issue #5\"]" }), to: Type.Unsafe<Status>({ type: "string", enum: ["triage", "queued", "needs_user", "done", "cancelled"], description: "挪到哪" }), note: O("done 写怎么验的；做过一遍又挪回 queued 的写要补什么；needs_user 写要主人定什么；cancelled 写为什么") }),
-        tidy: args => { const list = [...new Set((args.issues as unknown[]).map(idOf))].sort((a, b) => a - b); return { issues: list, to: args.to, ...(args.from === "triage" ? { from: "triage" } : {}), ...(args.note?.trim() ? { note: args.note.trim() } : {}), ...(args.to === "queued" ? { seen: versions(pick({ issues: list })) } : {}) }; },
+        tidy: args => {
+          const issues = [...new Set((args.issues as unknown[]).map(idOf))].sort((a, b) => a - b);
+          const list = args.to === "queued" ? pick({ issues }) : undefined;
+          return { issues, to: args.to, ...(args.from === "triage" ? { from: "triage" } : {}), ...(args.note?.trim() ? { note: args.note.trim() } : {}),
+            ...(list ? { seen: versions(list), basis: basis(list) } : {}), ...(args.retryOnPhone === true ? { retryOnPhone: true } : {}) };
+        },
         refuse: args => { try { return wrong(args as Move); } catch (error) { return error instanceof Error ? error.message : String(error); } },
         about: args => `${args.to} ${args.issues.join()}`,
         trace: args => `${args.issues.map((one: unknown) => refOf(idOf(one))).join("、")} 挪到${STATUS[args.to as Status]}${args.note ? `：${clip(args.note, 200)}` : ""}`,

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../contract/app_contract.dart';
 import '../data/hub_client.dart';
+import '../l10n/l10n.dart';
 
 final issueClientProvider = Provider.autoDispose<HubClient?>((ref) {
   final connection = ref.watch(hubConnectionProvider);
@@ -82,12 +83,18 @@ class IssueMoveController extends Notifier<AsyncValue<void>> {
     if (client == null || state.isLoading || state.hasError) return false;
     state = const AsyncLoading();
     try {
-      await _request(ref, client, '/api/app/issues/${detail.issue.id}/move', AppIssueMove(detail.version, target));
+      final reply = await _request(ref, client, '/api/app/issues/${detail.issue.id}/move', AppIssueMove(detail.version, target));
+      if (reply['ok'] != true) throw const FormatException('missing move receipt');
       if (!ref.mounted) return false;
       state = const AsyncData(null);
       return true;
     } catch (error, stack) {
-      if (ref.mounted) state = AsyncError(error, stack);
+      // 请求发出后断线或超时，不知道远端是否真停了，不能按成功退回列表。
+      final uncertain = detail.issue.running && error is! HubUnauthorized &&
+          (error is! HubRequestFailed || error.status >= 500 || error.status == 408);
+      if (ref.mounted) {
+        state = AsyncError(uncertain ? HubRequestFailed(0, tr('m.board.stop_unknown')) : error, stack);
+      }
       return false;
     } finally {
       if (ref.mounted) ref.invalidate(issueListProvider);

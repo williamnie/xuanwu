@@ -9,6 +9,8 @@ import 'package:xuanwu_mobile/data/pairing.dart';
 import 'package:xuanwu_mobile/data/sse.dart';
 import 'package:xuanwu_mobile/data/feed_repository.dart';
 
+import 'fixtures/countdown_feed.dart';
+
 void main() {
   group('SSE decoder', () {
     test('yields data frames, joins multi-line data, skips comments and retry', () async {
@@ -37,6 +39,19 @@ void main() {
           HubConnection(baseUrl: Uri.parse('http://hub.local:3008'), token: 't0k'),
           client: MockClient((request) async => handler(request)),
         );
+
+    test('倒数露面向配对的电脑报告卡号和当前版本', () async {
+      final card = CountdownFeed.item().card;
+      final hub = client((request) {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/app/cards/A1/shown');
+        expect(request.headers['Authorization'], 'Bearer t0k');
+        expect(jsonDecode(request.body), {'expected_updated_at': card.updatedAt});
+        return http.Response('{"ok":true}', 200);
+      });
+      addTearDown(hub.close);
+      await HubFeedRepository(hub).reportShown(card);
+    });
 
     test('brief read uses the paired app endpoint and forwards failures', () async {
       final hub = client((request) {

@@ -51,16 +51,22 @@ export class Jobs {
   }
 
   /** 叫停。照实说还剩几个进程。 */
-  async stop(id: number): Promise<string> {
+  async stop(id: number): Promise<string> { return (await this.stopResult(id)).text; }
+
+  async stopResult(id: number): Promise<{ confirmed: boolean; text: string }> {
     const row = this.row(id);
     if (!row) throw new Refused(`没有 J${id}`);
-    if (row.state !== "running") return `J${id} 本来就没在跑`;
+    if (row.state !== "running") return { confirmed: true, text: `J${id} 本来就没在跑` };
     this.core.store.run("update jobs set state='stopped', ended_at=? where id=?", this.core.clock.now(), id);
-    const left = await this.running.get(id)?.stop() ?? 0;
-    this.running.delete(id);
-    const still = typeof left === "string" ? left : left ? `还剩 ${left} 个进程没退出` : "";
-    if (still && !this.core.dead) this.core.store.run("update jobs set progress=? where id=?", `叫停后：${still}`, id);
-    return `J${id} 停了${row.progress ? `，停在：${row.progress}` : ""}${still ? `；${still}` : ""}`;
+    let left: number | string;
+    try { left = await this.running.get(id)?.stop() ?? "没收到执行器的回话"; }
+    catch { left = "执行器没有回话，可能还在跑"; }
+    finally { this.running.delete(id); }
+    if (left === 0) return { confirmed: true, text: `J${id} 停了${row.progress ? `，停在：${row.progress}` : ""}` };
+    const why = typeof left === "string" ? left : `还剩 ${left} 个进程没退出`;
+    const text = `J${id} 未确认停下：${why.replace(/[\r\n]+/g, " ").slice(0, 150)}`;
+    if (!this.core.dead) this.core.store.run("update jobs set progress=? where id=?", text, id);
+    return { confirmed: false, text };
   }
 
   /** 关机：重启后接得上的放着，别的都断掉。 */

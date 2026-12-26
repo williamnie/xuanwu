@@ -90,8 +90,9 @@ export class Book {
   tx<T>(work: () => T): T { return this.db.transaction(work)(); }
 
   set(id: number, values: Partial<Omit<Issue, "id">>): void {
+    // 撤回和重新打开可能在同一毫秒。旧详情里的版本不能再用，也不改变正文的版本号。
     const entries = Object.entries({ ...values, updated: this.now() });
-    this.db.query(`update issues set ${entries.map(([key]) => `${column(key)}=?`).join(",")} where id=?`).run(...entries.map(([, value]) => (Array.isArray(value) ? JSON.stringify(value) : value) as SQLQueryBindings), id);
+    this.db.query(`update issues set ${entries.map(([key]) => key === "updated" ? "updated_at=max(updated_at+1,?)" : `${column(key)}=?`).join(",")} where id=?`).run(...entries.map(([, value]) => (Array.isArray(value) ? JSON.stringify(value) : value) as SQLQueryBindings), id);
   }
 
   /** queued_at 同时是队位。钟没走时也接在队尾，给限额退回的活留着原位。 */

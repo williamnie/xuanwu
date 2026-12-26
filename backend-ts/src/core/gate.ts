@@ -135,7 +135,7 @@ export class Gate {
     const later = options.runAt !== undefined || !!options.condition;
     if (planned && !later) {
       if (planned.due_at !== null && turn.from !== "owner") return { text: `已经定好了，到时间会自己做。${this.describe(planned)}` };
-      if (planned.due_at === null) {
+      if (planned.due_at === null && !turn.deviceId) {
         this.set(planned.id, { state: "counting", due_at: clock.now(), latest_at: clock.now() + window(level), held: this.d.inbox.ownerUnread() ? 1 : 0 });
         return { text: this.answer(planned.id, turn), id: planned.id };
       }
@@ -154,7 +154,7 @@ export class Gate {
       .filter(row => this.about(action, JSON.parse(row.args)) === about && ((todo !== undefined && row.todo === todo) || this.causeOf(row).mails.some(id => mails.includes(id))))]) this.set(old.id, { state: "void", note: "换成新的了" });
 
     const now = clock.now();
-    const cause: Cause = { turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}), ...(turn.hand ? { hand: turn.hand } : {}) };
+    const cause: Cause = { turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}), ...(turn.hand ? { hand: turn.hand, deviceId: turn.deviceId } : {}) };
     const before = repeats ? undefined : store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);
     const note = [unclear ? `A${unclear.id} 做过一次，结果不明，再做可能会重复` : before?.at ? `一模一样的动作 ${stamp(before.at)} 做成过一次` : "", standing ? `按长期授权 G${standing.id}` : "", stale ? `${turn.name} ${stamp(saidAt)} 说的，隔太久了，不按长期授权 G${granted!.id} 直接做` : "", options.ask ?? ""].filter(Boolean).join("；");
     // 凭一句话去动手的才核对：主人刚说的，或者有授权的人说的。
@@ -389,7 +389,8 @@ export class Gate {
     // 动手前最后看一眼：主人又说话了就先按住。
     const args = JSON.parse(row.args) as Record<string, unknown>;
     // 子 agent 在后台改的、主人在页面上亲手点的不按：他说的话多半跟它无关，要停有停止。
-    const { job, hand } = this.causeOf(row);
+    const { job, hand, deviceId } = this.causeOf(row);
+    if (deviceId && wait(levelOf(action, args)) && !row.shown_at) return;
     if (this.d.inbox.ownerUnread() && !((job || hand) && levelOf(action, args) === "change")) { this.set(row.id, { held: 1 }); return; }
     // 一个短事务：没取消、没叫停、额度够，才记下“开始”并占住额度。
     const claimed = store.tx(() => {
@@ -475,7 +476,13 @@ export class Gate {
     if (turn.from !== "owner") throw new Refused("只有主人说话的回合里才能放行按住的动作");
     if (row.state !== "counting") throw new Refused(this.describe(row));
     const action = this.action(row.action);
-    this.set(id, { held: this.d.inbox.ownerUnread() ? 1 : 0, due_at: this.d.clock.now() + wait(levelOf(action, JSON.parse(row.args))) });
+    const cause = this.causeOf(row), now = this.d.clock.now();
+    // 手机上的倒数暂停后，必须在同一次配对上重新露面。旧的回报即使晚到也不能接上。
+    if (cause.hand && cause.hand !== "网页" && !cause.deviceId) throw new Refused("旧倒数找不到发起设备，请取消后重新操作");
+    const timing: Record<string, string | number | null> = cause.deviceId ? { shown_at: null, due_at: null,
+      cause: JSON.stringify({ ...cause, releasedAt: Math.max(now, (cause.releasedAt ?? row.created_at) + 1) }),
+    } : { due_at: now + wait(levelOf(action, JSON.parse(row.args))) };
+    this.set(id, { held: this.d.inbox.ownerUnread() ? 1 : 0, ...timing });
     this.advance(this.row(id));
     turn.did.push(`放行 A${id}`);
     return this.describe(this.row(id));

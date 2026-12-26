@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { lockHome } from "../backup/archive.ts";
 import { DailyBackup, hiddenCopies } from "../backup/daily.ts";
+import { Visibility } from "../app/visibility.ts";
 import { Door } from "../app/door.ts";
 import { type PushSettings, Pusher } from "../app/push.ts";
 import { carries, Devices } from "../app/devices.ts";
@@ -96,8 +97,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   /** 开着的页面，和它是哪个浏览器的。 */
   const pages = new Map<(text: string) => void, { close: () => void; browser?: string }>();
   /** 哪一件已经摆到主人眼前，在哪个入口。 */
-  const seen = new Map<string, Set<string>>();
-  const sawIn = (ref: string, name: string) => { seen.set(ref, (seen.get(ref) ?? new Set()).add(name)); };
+  const visibility = new Visibility(id => core.gate.row(id), () => clock.skew);
   /** 主人最近一次在每个入口动手的时间。 */
   const used = new Map<string, number>();
   let problem: string | null = null;
@@ -185,13 +185,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     ]), ...Object.values(plugs).filter(one => one.on()).map(one => one.make())],
     get dailyUsdAlert() { return settingsOf(dir).dailyUsdAlert ?? options.dailyUsdAlert; }, sorter: brains.sorter && modelSorter(() => brains.sorter!),
     entrance: {
-      show: item => {
-        const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;
-        // 在页面上亲手点的，就看那个页面。
-        const where = (JSON.parse(item.cause) as { hand?: string }).hand ?? spokeIn();
-        // 倒计时要在他刚说话的那个入口露过面才算，别处开着没人看的不算。
-        return !!seen.get(ref) && (item.state !== "counting" || !where || seen.get(ref)!.has(where)) && seen.delete(ref);
-      },
+      show: item => visibility.take(item, spokeIn),
       presence: (): string => [{ name: WEB, on: pages.size > 0 }, ...devices.all().filter(device => device.kind !== "node").map(device => ({ name: device.name, on: door.online(device) }))].map(({ name, on }) => `${name}${on ? "开着" : "没连着"}${ago(used.get(name))}`).join("；"),
     },
     onModelError: (_, notice) => { problem = notice; halt(); push(); }, // 模型连不上就别再拨，免得几天一晃过去什么都没办
@@ -238,7 +232,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   };
   /** 输入框里能 @ 谁。网页、手机、桌宠问的是同一份。 */
   const agents = () => ({ agents: options.agents ? options.agents().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })) : nodes?.agents() ?? [], projects: mentioned(known()) });
-  const door: Door = new Door({ core, devices, nodes, agents, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, asks: () => asks.all(), used: useNow, seen: sawIn, press, changed: () => push() });
+  const door: Door = new Door({ core, devices, nodes, agents, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, asks: () => asks.all(), used: useNow, seen: visibility.report.bind(visibility), press, changed: () => push() });
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     asks: () => asks.all().map(ask => ask.ref), plugged: () => core.packages.flatMap(pack => pack.phone?.cards(at => new Date(at).toISOString()) ?? []).map(card => ({ id: card.id, at: card.updated_at })),
@@ -333,7 +327,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       const files = core.attachments.pick(body.files);
       core.ownerSays(files.length && body.text === "" ? "" : text(body, "text"), WEB, typeof body.key === "string" ? `web:${body.key}` : undefined, undefined, files);
     },
-    shown: body => { for (const ref of Array.isArray(body.refs) ? body.refs.slice(0, 100) : []) if (typeof ref === "string") sawIn(ref, WEB); core.tick(); },
+    shown: body => { for (const ref of Array.isArray(body.refs) ? body.refs.slice(0, 100) : []) if (typeof ref === "string") visibility.report(ref, WEB); core.tick(); },
     card: body => { useNow(WEB); press.card(`${text(body, "ref", 20)}`, body.ok === true, WEB); },
     cancel: body => { useNow(WEB); press.cancel(`A${idOf(body, "A")}`, WEB); },
     stop: async body => { useNow(WEB); return { text: await press.stop(body.ref === "all" ? "all" : text(body, "ref")) }; },
@@ -448,6 +442,9 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     },
     unpair: body => {
       const device = devices.remove(text(body, "id", 40));
+      for (const row of core.gate.open()) {
+        if (row.state === "counting" && JSON.parse(row.cause).deviceId === device.id) core.gate.cancel(row.id, "发起操作的设备已撤掉");
+      }
       door.refresh();
       core.journal.add("did", { text: `主人撤掉了设备：${device.name}` });
       core.changed();

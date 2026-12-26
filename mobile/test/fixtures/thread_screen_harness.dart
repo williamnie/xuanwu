@@ -15,6 +15,7 @@ Future<void> pumpThread(
   Brightness brightness = Brightness.light,
   Size size = const Size(390, 844),
   List<Override> overrides = const [],
+  RouterConfig<Object>? router,
 }) async {
   tester.view
     ..devicePixelRatio = 1
@@ -24,11 +25,13 @@ Future<void> pumpThread(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [feedRepositoryProvider.overrideWithValue(repo), ...overrides],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: buildXwTheme(brightness),
-        home: const ThreadScreen(),
-      ),
+      child: router != null
+          ? MaterialApp.router(debugShowCheckedModeBanner: false, theme: buildXwTheme(brightness), routerConfig: router)
+          : MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: buildXwTheme(brightness),
+              home: const ThreadScreen(),
+            ),
     ),
   );
   await tester.pumpAndSettle();

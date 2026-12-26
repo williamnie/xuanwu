@@ -104,13 +104,14 @@ export interface Page {
   press(body: Record<string, unknown>): Promise<void | Record<string, unknown>>;
 }
 /** 插件在手机和桌宠上的样子。只有配过对的设备进得来，在上面做的算主人亲手做的。只给自带的插件开。 */
+export interface PhoneDevice { id: string; name: string }
 export interface Phone {
   /** 现在要摆的卡。变了要叫一声 Host.changed。 */
   cards(time: (at: number) => string): AppCard[];
   /** 主人点了其中一张。返回记进流水的一句。 */
   press(card: AppCard, choice: { decision?: unknown; choice_id?: unknown }): Promise<string>;
   /** App 里它自己那几页要的。带 body 的是在上面做了什么。不是它的地址就不返回。 */
-  ask(path: string, body?: Record<string, unknown>, /** 门按配对凭据认出的设备名。 */ device?: string): Promise<{ value: unknown; /** 记进流水的一句。 */ did?: string } | undefined>;
+  ask(path: string, body?: Record<string, unknown>, device?: PhoneDevice): Promise<{ value: unknown; /** 记进流水的一句。 */ did?: string } | undefined>;
 }
 /** 只供结束时判原因，不能把 AI 的回话、提交信息当作报错。 */
 export interface WorkerFailure { agent: string; problem: string; stalled?: boolean }
@@ -119,14 +120,16 @@ export interface JobState { failure?: WorkerFailure; ref: string; state: string;
 export interface Host {
   /** 派一个活，返回编号。只能凭一个过了关口、正在做的动作，写它的编号。 */
   start(kind: string, task: string, args: Record<string, unknown>, act: string): string;
-  stop(job: string): Promise<string>;
+  stop(job: string): Promise<{ confirmed: boolean; text: string }>;
   job(job: string): JobState | undefined;
   /** 这种活现在有几个在跑。 */
   running(kind: string): number;
   /** 现在派不了的原因。 */
   lacks(kind: string, args: Record<string, unknown>): string | undefined;
   /** 主人在页面上亲手做的一个动作，跟他当面说的一样过关口。没做成就抛错；撤不回的先倒数，不等它。 */
-  byHand(action: string, args: Record<string, unknown>, what: string, device?: string): Promise<string>;
+  byHand(action: string, args: Record<string, unknown>, what: string, device?: PhoneDevice): Promise<string>;
+  /** 插件收回自己还没执行的旧请求。 */
+  cancelPending(action: string, matches: (args: Record<string, unknown>) => boolean): void;
   defaultAgent(machine: string): string | undefined;
   quotaPaused(): boolean;
   /** 直接给主人一条系统提示，不需要模型转述。 */

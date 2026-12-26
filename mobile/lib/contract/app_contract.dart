@@ -710,6 +710,13 @@ class HideDeliveryRequest {
   Json toJson() => {'handoff_id': handoffId, 'expected_revision': expectedRevision, 'expected_updated_at': expectedUpdatedAt};
 }
 
+class AppCardShown {
+  const AppCardShown(this.expectedUpdatedAt);
+  final String? expectedUpdatedAt;
+  factory AppCardShown.fromJson(Json json) => AppCardShown(_optStr(json, 'expected_updated_at'));
+  Json toJson() => _compact({'expected_updated_at': expectedUpdatedAt});
+}
+
 class CardDecisionRequest {
   const CardDecisionRequest({
     required this.decision,
