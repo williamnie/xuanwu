@@ -2,10 +2,12 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessage, ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { type AgentSession, createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { redactSensitiveText } from "../util/redact.ts";
 import { filesOf } from "./attachments.ts";
 import { MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
 import type { Letter, Mail } from "./inbox.ts";
+import { modelFailure } from "./modelFailure.ts";
 import role from "./role.md" with { type: "text" };
 import { buildTools, handing, toolKey } from "./tools.ts";
 import type { Turn } from "./turn.ts";
@@ -155,12 +157,14 @@ export class Loop {
   private modelFailed(turn: Turn, why: string): void {
     this.failures++;
     this.retryAt = this.core.clock.now() + Math.min(30, 2 ** (this.failures - 1)) * MINUTE;
-    this.core.options.onModelError?.(why);
+    const failure = modelFailure(why);
+    this.core.journal.add("model_error", { turn: turn.id, status: failure.kind, text: redactSensitiveText(why) });
+    this.core.options.onModelError?.(why, failure.text);
     // 出错的那一段可能就是起因，换一段新的再试。
     if (this.failures > 2) this.fresh();
     if (this.toldOutage || turn.from !== "owner") return;
     this.toldOutage = true;
-    this.core.record("system", "模型暂时连不上。你的话我收着了，恢复了接着办。提醒和停止按钮照常能用。", turn.channel);
+    this.core.record("system", `${failure.text}你的话我收着了，恢复了接着办。提醒和停止按钮照常能用。`, turn.channel);
   }
 
   private doneBefore(mail: Mail): string[] { return mail.tries < 2 ? [] : this.earlier([mail]).map(row => row.text); }

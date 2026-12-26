@@ -38,7 +38,8 @@ export interface CoreOptions {
   dailyTokenAlert?: number;
   /** 模拟时不等真实时间的重试。 */
   simulated?: boolean;
-  onModelError?: (why: string) => void;
+  /** 原因留给诊断，网页只用给主人看的提示。 */
+  onModelError?: (why: string, notice: string) => void;
   onTool?: (name: string, args: unknown, answer: string) => void;
   onChange?: () => void;
 }

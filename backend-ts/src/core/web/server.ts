@@ -159,7 +159,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
       },
       presence: (): string => [{ name: WEB, on: pages.size > 0 }, ...devices.all().filter(device => device.kind !== "node").map(device => ({ name: device.name, on: door.online(device) }))].map(({ name, on }) => `${name}${on ? "开着" : "没连着"}${ago(used.get(name))}`).join("；"),
     },
-    onModelError: why => { problem = why; halt(); push(); }, // 模型连不上就别再拨，免得几天一晃过去什么都没办
+    onModelError: (_, notice) => { problem = notice; halt(); push(); }, // 模型连不上就别再拨，免得几天一晃过去什么都没办
     onChange: () => push(),
   });
   for (const row of core.store.all<{ channel: string; at: number }>("select channel, max(at) at from conversation where how='owner' group by channel")) used.set(row.channel, row.at);

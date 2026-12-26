@@ -239,19 +239,22 @@ function reportSeen(s: State): void {
 
 function talkLines(s: State): Kid[] {
   const lines: Kid[] = [];
+  // 对话最后一句已经说了这次故障，就直接标红，不再并排摆两条。
+  const last = s.talk.at(-1);
+  const current = s.problem && last?.how === "system" && last.text.startsWith(s.problem) ? last : undefined;
   let day = "";
   for (const line of s.talk) {
     if (dayText(line.at) !== day) lines.push(tag("div", "lab-day ds-mono-label", {}, day = dayText(line.at)));
     const time = tag("time", "ds-mono-label", {}, clockText(line.at));
     if (line.how === "owner") lines.push(tag("article", "lab-mine", {}, tag("div", "ds-bubble ds-bubble--user", {}, time, line.from === "网页" ? null : tag("span", "ds-mono-label lab-from", {}, line.from), filesIn(line), line.text ? prose(line.text) : null)));
-    else if (line.how === "system") lines.push(tag("article", "lab-system", {}, time, prose(line.text)));
+    else if (line.how === "system") lines.push(tag("article", line === current ? "ds-bubble ds-bubble--error lab-line" : "lab-system", {}, time, prose(line.text)));
     else lines.push(tag("article", "lab-line", {},
       tag("div", "ds-msg-head", {}, tag("span", "ds-role", {}, { reply: "玄武", proactive: "玄武主动说", reminder: "提醒" }[line.how] ?? line.how), time),
       prose(line.text), line.how === "reminder" || (!line.did.length && line.how !== "reply") ? null : didList(line.did)));
   }
   if (!s.talk.length) lines.push(tag("div", "lab-empty", {}, icon("message-square", 34), tag("p", "", {}, s.real ? "跟它说件事，它会记着、去查、到点来找你" : "说一件要跟几天的事，再把钟拨快，看它自己回来")));
   if (s.thinking?.from === "owner") lines.push(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"), note(s.thinking.tools ? `正在想，已用 ${s.thinking.tools} 个工具` : "正在想")));
-  if (s.problem) lines.push(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(`模型出错：${s.problem}\n你的话收着了，恢复了接着办。`)));
+  if (s.problem && !current) lines.push(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(s.problem)));
   return lines;
 }
 

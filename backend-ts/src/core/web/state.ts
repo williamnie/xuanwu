@@ -12,7 +12,7 @@ export interface State {
   skew: number;
   forwarding: boolean;
   thinking: { from: string; name: string; tools: number } | null;
-  /** 模型最近一次出的错，恢复了就是空的。 */
+  /** 给主人看的提示，模型恢复了就是空的。 */
   problem: string | null;
   model: string;
   tokensToday: number;
@@ -96,6 +96,7 @@ function journalLine(core: Core, row: Row): Pick<State["journal"][number], "text
   const what = () => `A${row.action} ${core.gate.preview(core.gate.row(row.action))}`;
   switch (row.kind) {
     case "turn": return { text: `开始看 ${row.text}`, tone: "faint" };
+    case "model_error": return { text: `模型出错：${row.text}`, tone: "error" };
     case "start": return { text: `动手：${what()}${row.grant_root ? `（按长期授权 G${row.grant_root}）` : ""}`, tone: "" };
     case "receipt": return { text: `${row.status === "done" ? "做成了" : "没做成"}：${what()}${row.text ? `，${row.text.length > 300 ? `${row.text.slice(0, 300)}……` : row.text}` : ""}`, tone: row.status === "done" ? "ok" : "error" };
     case "unclear": return { text: `结果不清楚：${what()}，${row.text}`, tone: "error" };
