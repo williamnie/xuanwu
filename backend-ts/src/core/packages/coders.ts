@@ -69,7 +69,14 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
   registry.registerFactory(piFactory());
   registry.registerFactory(qoderFactory());
   const at = (bin: string) => installed(bin) ?? undefined;
-  const configs = { codex: buildCodexRuntimeConfig({}), claude: buildClaudeRuntimeConfig({ claudeMode: "herdr", claudeTimeoutMs: String(HOURS_2) }), antigravity: buildAntigravityRuntimeConfig({ antigravityCommand: at("agy") }), "pi-coding-agent": buildPiRuntimeConfig({ piCommand: at("pi") }), qoder: buildQoderRuntimeConfig({ qoderCommand: at("qodercli") }) };
+  // 这三家的默认时限只有半小时，会先于插件把仍在跑的测试停掉。
+  const configs = {
+    codex: buildCodexRuntimeConfig({}),
+    claude: buildClaudeRuntimeConfig({ claudeMode: "herdr", claudeTimeoutMs: HOURS_2 }),
+    antigravity: buildAntigravityRuntimeConfig({ antigravityCommand: at("agy"), antigravityTimeoutMs: HOURS_2 }),
+    "pi-coding-agent": buildPiRuntimeConfig({ piCommand: at("pi"), piTimeoutMs: HOURS_2 }),
+    qoder: buildQoderRuntimeConfig({ qoderCommand: at("qodercli"), qoderTimeoutMs: HOURS_2 }),
+  };
   // 没装的不去碰；玄武自己的密钥不给它们。
   await registry.startConfigured(Object.fromEntries(Object.entries(configs).map(([id, config]) => [id, { ...config, enabled: !!installed(OLD.find(one => one.provider === id)!.bin), env: { ...config.env, PATH: ownPath(), XUANWU_SEARCH_KEY: "" } }])));
   const { problem, rpc } = herdr();
@@ -162,14 +169,17 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       }
     };
     let naming: string | undefined;
-    let shells = 0;
+    let shells = 0, unconfirmed = false;
     const startedCommands = new Set<string>();
+    // 这些工具只有调用编号，不能把屏幕上的字当作命令或退出码。
+    const pendingTools = new Set<string>();
     const onEvent = (event: ProviderEvent) => {
       if (over) return;
       if (id === "codex" && !thread && title && !naming && event.type === "provider.session_started" && event.session?.sessionId) {
         naming = event.session.sessionId;
         titles.pending.set(naming, title);
       }
+      if (id === "antigravity" && event.type === "interrupted") unconfirmed = (event.payload as { promptEnded?: boolean } | undefined)?.promptEnded !== true;
       know(event.session);
       count(event);
       const { method = "" } = event.raw ?? {}, data = payload(event);
@@ -179,13 +189,26 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       // 每个事件都算动静，包括只吐了一截的文字、命令输出、用量和心跳。
       const blocked = waitingStatus(data.status) || event.runEvent?.outcome === "waiting_approval" || event.approvalPrompt || waitingStatus(event.status)
         || method === "herdr/permission_request" || method === "approval/requested" || (event.error && quota(event.error, Date.now()));
-      const resolved = event.runEvent?.kind === "approval_resolved" || method === "approval/resolved" || event.type === "tool_result" || event.type === "provider.message";
+      const resolved = method === "herdr/status" || method === "pi/auto_retry_end" || event.runEvent?.kind === "approval_resolved" || method === "approval/resolved" || event.type === "tool_result" || event.type === "provider.message";
       const changed = !!event.path || raw?.type === "fileChange" || method.startsWith("item/fileChange/") || method === "turn/diff/updated"
         || (id === "claude" && event.type === "tool" && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(event.text ?? ""));
       step({ waiting: blocked ? true : resolved ? false : undefined, changed });
       // herdr 的 Bash 开始只有工具名，完成才带命令行。
       if (id === "claude" && event.type === "tool" && event.text === "Bash") shells++;
       if (id === "claude" && event.type === "tool_result" && shells) shells--;
+      if (id === "codex" && raw?.type === "dynamicToolCall" && raw.tool === "exec" && raw.id) {
+        if (completed) pendingTools.delete(raw.id);
+        else if (method === "item/started") pendingTools.add(raw.id);
+      }
+      if (id === "qoder") {
+        if (Array.isArray(data.content)) for (const part of data.content) {
+          if (part.type === "tool_use" && (part.name === "Bash" || part.name === "AskUserQuestion") && part.id) pendingTools.add(part.id);
+          if (part.type === "tool_result" && part.tool_use_id) pendingTools.delete(part.tool_use_id);
+        }
+        if (event.type === "tool_result" && data.tool_use_id) pendingTools.delete(data.tool_use_id);
+        if (Array.isArray(data.finished_tool_ids)) for (const ref of data.finished_tool_ids) pendingTools.delete(ref);
+        if (event.type === "done" && event.text) sayAll(event.text);
+      }
       if (event.type === "provider.message") words += event.text ?? "";
       if (completed && item?.type === "agentMessage") sayAll(String(item.text ?? event.text ?? ""));
       if (event.type === "text" && method === "herdr/text" && event.text) step({ said: event.text });
@@ -218,7 +241,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
     return { done: ended, detach() { over = true; },
       async inspect() {
         const result = await inspectSession(provider, session);
-        return shells && result.status === "quiet" ? { status: "waiting" } : result;
+        return (shells || pendingTools.size) && result.status === "quiet" ? { status: "waiting" } : result;
       },
       async stop() {
         // 还没开起来的，等它一开起来就打断。收到结束消息也要等清理终端成功。
@@ -229,7 +252,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
           await provider.cleanTerminals?.(session.sessionId);
           // ACP 的 cancel 只是发出了请求，等它确认退出。
           if (id === "antigravity" || id === "qoder") await ended.catch(() => {});
-          return true;
+          return !unconfirmed;
         }).catch(() => false);
         return Promise.race([cut, wait(id === "antigravity" ? 20_000 : 8000).then(() => false)]);
       },

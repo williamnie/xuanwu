@@ -129,6 +129,7 @@ export class PiExecutorProvider implements ExecutorProvider {
       // Pi RPC 的 abort 只表示已接收中断，不代表进程已经退出。Issue 状态切换前
       // 必须收掉本次独占 transport，避免已取消的 Agent 继续修改工作区。
       await this.transport.stop(1000);
+      if (this.transport.running) throw new Error("无法确认 Pi 进程已经退出");
     }
   }
 

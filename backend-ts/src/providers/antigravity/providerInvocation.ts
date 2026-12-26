@@ -91,6 +91,7 @@ export async function executeAgyPrompt(
     },
     forceInterrupt: () => failLocal?.(new ProviderInterruptedError(active.interruptReason || "Antigravity session interrupted by host"))
   };
+  let promptEnded = false;
   const offExit = transport.onExit((reason) => failLocal?.(new Error(reason)));
   host.active.set(sessionId, active);
   active.touch();
@@ -101,6 +102,7 @@ export async function executeAgyPrompt(
       transport.requestUntilSettled("session/prompt", { sessionId, prompt: blocks }),
       localFailure
     ]));
+    promptEnded = true;
     const stopReason = cleanString(result.stopReason) || "end_turn";
     if (active.interrupted || stopReason === "cancelled") {
       throw new ProviderInterruptedError(active.interruptReason || "Antigravity prompt was cancelled");
@@ -113,7 +115,8 @@ export async function executeAgyPrompt(
     flushAgyMessage(active);
     if (active.interrupted || error instanceof ProviderInterruptedError) {
       const reason = active.interruptReason || (error instanceof Error ? error.message : "interrupted");
-      sink?.(agyInterruptedEvent(session, reason));
+      // 本地等待超时也会抛中断，只有收到 ACP 回复才能确认它不会接着改文件。
+      sink?.({ ...agyInterruptedEvent(session, reason), payload: { promptEnded } });
       throw error instanceof ProviderInterruptedError ? error : new ProviderInterruptedError(reason);
     }
     const message = redactSensitiveText(error instanceof Error ? error.message : String(error));

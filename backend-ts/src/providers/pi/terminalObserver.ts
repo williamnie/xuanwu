@@ -1,6 +1,7 @@
 import { ProviderInterruptedError, type ProviderRunInput } from "../types.ts";
 import { resolve } from "node:path";
 import { PiRpcTransport, type PiRpcEvent } from "./rpcTransport.ts";
+import { redactSensitiveText } from "../../util/redact.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
 import { objectValue, stringValue } from "../../util/values.ts";
 
@@ -230,7 +231,15 @@ export function waitForPiTerminal(
           }
           case "tool_execution_start": {
             const observation = piToolObservation(event, input.cwd ?? "");
-            if (observation) activeTools.set(observation.id, observation);
+            if (!observation) break;
+            activeTools.set(observation.id, observation);
+            // Pi 可能等命令完成后才把这一段落盘。开始事件和完成事件用同一个调用编号。
+            const session = sessionForEvent();
+            const item = { id: observation.id, command: redactSensitiveText(observation.command), type: "commandExecution", status: "running" };
+            sink?.({
+              provider: host.id, session, type: "tool", raw: { method: "item/started", payload: JSON.stringify({ item }) },
+              runEvent: normalizedRunEvent({ kind: "progress", method: "item/started", outcome: "running", provider: host.id, session })
+            });
             break;
           }
           case "tool_execution_end": {
@@ -272,7 +281,11 @@ export function waitForPiTerminal(
             });
             break;
           }
+          case "auto_retry_start":
+            sink?.({ provider: host.id, session: sessionForEvent(), type: "provider.retry", raw: { method: "pi/auto_retry_start" }, error: redactSensitiveText(stringValue(event.errorMessage)) });
+            break;
           case "auto_retry_end":
+            sink?.({ provider: host.id, session: sessionForEvent(), type: "raw", raw: { method: "pi/auto_retry_end" } });
             if (event.success === false) failureReason = String(event.finalError ?? "Pi model request failed after retries");
             break;
           default:

@@ -132,6 +132,14 @@ export function redactedRawSummary(raw: Record<string, unknown>, usageProjection
     uuid: raw.uuid
   };
   if (type === "assistant") summary.content = contentSummary(objectValue(raw.message).content);
+  // 只带回已经结束的调用编号，不把用户消息和命令输出放进原始事件。
+  if (type === "user") {
+    const content = objectValue(raw.message).content;
+    const ids = (Array.isArray(content) ? content : []).map(objectValue)
+      .filter(block => block.type === "tool_result" || block.type === "tool_use_result")
+      .map(block => cleanString(block.tool_use_id)).filter(Boolean);
+    if (ids.length) summary.finished_tool_ids = ids;
+  }
   if (type === "result") {
     summary.duration_ms = raw.duration_ms;
     summary.stop_reason = raw.stop_reason;

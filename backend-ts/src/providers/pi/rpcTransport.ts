@@ -127,17 +127,19 @@ export class PiRpcTransport {
 
   async stop(graceMs = 2000): Promise<void> {
     const child = this.process;
-    if (!child || child.exitCode !== null) return;
-    child.kill("SIGTERM");
+    if (!child || !this.running) return;
     await new Promise<void>((resolve) => {
+      let afterKill: ReturnType<typeof setTimeout> | undefined;
       const timer = setTimeout(() => {
         child.kill("SIGKILL");
-        resolve();
+        afterKill = setTimeout(resolve, 1000);
       }, Math.max(0, graceMs));
       child.once("exit", () => {
         clearTimeout(timer);
+        clearTimeout(afterKill);
         resolve();
       });
+      child.kill("SIGTERM");
     });
   }
 
@@ -177,7 +179,7 @@ export class PiRpcTransport {
   }
 
   get running(): boolean {
-    return Boolean(this.process && this.process.exitCode === null);
+    return Boolean(this.process && this.process.exitCode === null && this.process.signalCode === null);
   }
 
   processLease(): { commandLabel: string; invocationOwner: string; pgid?: number; pid: number; startedAt: string } | undefined {

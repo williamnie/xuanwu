@@ -168,7 +168,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     await this.rpc("agent.send_keys", { target: terminal.pane, keys: ["esc"] });
     this.finish(terminal, new ProviderInterruptedError(input.reason || "Claude terminal interrupted"));
     // Esc 没有结构化取消确认；关闭本任务的 pane，后续 resume，避免把迟到 Stop 归到下一轮。
-    await this.close(terminal);
+    if (!await this.close(terminal)) throw new Error("无法确认 Claude 终端已经关闭");
   }
 
   resolveApproval(id: string, decision: ApprovalDecision) {

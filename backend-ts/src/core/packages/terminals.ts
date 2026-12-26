@@ -57,7 +57,7 @@ export function terminalCoder({ id, name, dir, rpc, args, pace = 1000 }: Options
         const now = await status(target);
         if (!now) throw new Error(`${name} 的终端关了，没有做完`);
         // 纯终端没有 readSession。herdr 只报忙闲，忙的时候可能正跑着长命令。
-        const busy = now.agent_status === "working" || now.agent_status === "blocked";
+        const busy = now.agent_status !== "idle" && now.agent_status !== "done";
         if (busy !== working || (blocked && now.agent_status !== "blocked")) step({ waiting: busy });
         working = busy;
         if (now.agent_status === "blocked") {
@@ -65,7 +65,7 @@ export function terminalCoder({ id, name, dir, rpc, args, pace = 1000 }: Options
           continue;
         }
         blocked = 0;
-        if (now.agent_status !== "idle" && now.agent_status !== "done") { worked = true; quiet = 0; continue; }
+        if (busy) { worked = true; quiet = 0; continue; }
         if ((sent || resumed) && existsSync(file)) { const said = readFileSync(file, "utf8").trim(); if (said) return step({ said }); }
         quiet++;
         const tell = (words: string) => rpc("agent.prompt", { target, text: clean(words) }).then(() => { sent++; quiet = 0; }, error => { if (error?.code !== "agent_blocked") throw error; });

@@ -156,7 +156,7 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
       if (refresh()) display();
       const seen = version;
       let result: Check | undefined;
-      try { result = await run.inspect?.(); } catch { /* 查不到时仍要保护正在跑的命令和等待 */ }
+      try { result = await run.inspect?.(); } catch { result = { status: "waiting" }; }
       if (closed || cutting || current !== run) return;
       if (version !== seen) return arm(Math.max(0, heard + QUIET - clock.now()));
       if (result?.status === "completed") {

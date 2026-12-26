@@ -15,7 +15,7 @@ import type { ExternalHerdrOptions } from "./herdrExternalSessions.ts";
 import { bt } from "../../i18n/text.ts";
 
 export type Turn = {
-  id: string; started: boolean; stopSeen: boolean; lastMessage: string;
+  id: string; started: boolean; blocked?: boolean; stopSeen: boolean; lastMessage: string;
   done: Promise<void>; resolve: () => void; reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>; onEvent?: (event: ProviderEvent) => void;
   /** 服务重启前就在进行的一轮：没有调用方等待，事件只进 eventSink。 */
@@ -27,7 +27,7 @@ export type Terminal = {
   id: string; pane: string; cwd: string; hooks: HerdrHooks; ready: boolean;
   policy: NonNullable<SessionCreateInput["policy"]>; model: string;
   turn?: Turn; controller: AbortController; monitor?: ReturnType<typeof setTimeout>;
-  closing?: Promise<void>; adopted?: boolean;
+  closing?: Promise<boolean>; adopted?: boolean;
   /** 续聊进用户自己的会话：保留 Claude 原本的权限模式，不加 PreToolUse 闸门，原生授权交给 App / 桌宠作答。 */
   native?: boolean;
   /** Claude hooks 报告的会话 transcript 路径。 */
@@ -202,6 +202,12 @@ export abstract class HerdrTerminalRuntime {
       if (!terminal.turn || !this.terminals.has(terminal.id)) return;
       try {
         const agent = await this.assertOwner(terminal);
+        // 终端的原生提问不一定有 PermissionRequest。只在进入和离开等待时通知，不把轮询当成进展。
+        const blocked = agent.agent_status === "blocked";
+        if (terminal.turn && blocked !== !!terminal.turn.blocked) {
+          terminal.turn.blocked = blocked;
+          this.emit(terminal, { provider: this.id, type: "raw", status: agent.agent_status, session: this.ref(terminal), raw: { method: "herdr/status" } });
+        }
         // Stop 可能被用户的其他 hooks 阻止；同时确认终端已回到 idle/done。
         // 仅屏幕空闲、RPC 入队成功或进程退出都不能作为成功证据。
         if (terminal.turn?.stopSeen && ["idle", "done"].includes(agent.agent_status)) this.finish(terminal);
@@ -290,7 +296,7 @@ export abstract class HerdrTerminalRuntime {
     return terminal.reaping;
   }
 
-  protected async close(terminal: Terminal): Promise<void> {
+  protected async close(terminal: Terminal): Promise<boolean> {
     if (terminal.closing) return terminal.closing;
     terminal.closing = (async () => {
       terminal.controller.abort();
@@ -302,12 +308,14 @@ export abstract class HerdrTerminalRuntime {
         // Claude 已退出且只剩空 shell 时可安全关闭；其他情况（owner 已换、另有进程）留下 pane 给用户检查，不猜测归属。
         if (!await this.closeBareShell(terminal, 0)) {
           this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: bt("b.providers.claude.herdrTerminals.6", { pane: terminal.pane }) });
+          return false;
         }
       } finally {
         this.terminals.delete(terminal.id);
         this.store?.remove(terminal.id);
         terminal.hooks.dispose();
       }
+      return true;
     })();
     return terminal.closing;
   }
