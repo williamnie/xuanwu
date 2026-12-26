@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say } from "@earendil-works/pi-ai";
@@ -260,3 +260,83 @@ test("同一台电脑同时存着订阅和 OpenAI 密钥，退出订阅不动密
   expect(view.main).toEqual(codex);
   expect(web.calls).toHaveLength(1);
 });
+
+test("引导保存：普通设置已选好不同的主脑和帮手，过期的第一步不能再试问或覆盖", async () => {
+  const web = await open();
+  expect((await web.state()).onboarding).toBe("models");
+  const key = { act: "save", provider: "openai", apiKey: secret };
+  expect((await web.post(key)).status).toBe(200);
+  expect((await web.post({ ...key, provider: "google" })).status).toBe(200);
+  const pair = { main: pick("openai", "gpt-4.1-mini"), helper: pick("google", "gemini-2.5-flash") };
+  expect((await web.post(pair, "models")).status).toBe(200);
+  const before = web.calls.length;
+  const stale = await web.post({ step: "models", key: { ...key, apiKey: secret + "-new" } }, "onboarding");
+  expect(stale.status).toBe(409);
+  expect(web.calls).toHaveLength(before);
+  expect(await web.state()).toMatchObject({ onboarding: "devices", models: pair });
+  await web.stop();
+  const again = await open(web.dir);
+  expect(await again.state()).toMatchObject({ onboarding: "devices", models: pair });
+  await again.send();
+  expect(again.calls.at(-1)!.headers.get("authorization")).toBe("Bearer " + secret);
+});
+
+test("引导保存：模型已接上但进度文件还停在第一步，重启直接配设备，不重复试问", async () => {
+  const web = await open();
+  const blocked = join(web.dir, "onboarding.new");
+  mkdirSync(blocked);
+  const result = await web.post({ step: "models", key: { ...custom, act: "save", apiKey: secret } }, "onboarding");
+  const choice = pick("custom", custom.model);
+  const pair = { main: choice, helper: choice };
+  expect(web.calls).toHaveLength(1);
+  expect(JSON.parse(readFileSync(join(web.dir, "settings.json"), "utf8")).models).toEqual(pair);
+  expect(readFileSync(join(web.dir, "onboarding"), "utf8")).toBe("models");
+  const before = await web.state();
+  await web.stop();
+  rmdirSync(blocked);
+  const again = await open(web.dir);
+  expect(await again.state()).toMatchObject({ onboarding: "devices", models: pair });
+  expect(again.calls).toHaveLength(0);
+  expect((await again.post({ step: "models", choice }, "onboarding")).status).toBe(409);
+  expect((await again.post({ step: "devices" }, "onboarding")).status).toBe(200);
+  expect((await again.state()).onboarding).toBe("projects");
+  expect(talk(await again.send(), "reply")).toContain("模型回答了");
+  expect(again.calls).toHaveLength(1);
+  expect(again.calls[0].headers.get("authorization")).toBe("Bearer " + secret);
+  expect(result.status).toBe(200);
+  expect(before.onboarding).toBe("devices");
+});
+
+for (const replace of [false, true]) {
+  test("引导保存：试问通过但设置写不进去，" + (replace ? "保住原密钥" : "不留下新密钥") + "，重启后也不换模型", async () => {
+    const web = await open();
+    const key = { act: "save", provider: "openai", apiKey: secret };
+    if (replace) expect((await web.post(key)).status).toBe(200);
+    const original = await web.models(), file = keyFile(web.dir);
+    const old = replace ? readFileSync(file, "utf8") : undefined;
+    const blocked = join(web.dir, "settings.json.new");
+    mkdirSync(blocked);
+    const result = await web.post({ step: "models", key: { ...key, apiKey: secret + "-new" } }, "onboarding");
+    expect(result.status).toBe(409);
+    expect(result.text).toContain("设置");
+    expect(web.calls.at(-1)!.headers.get("authorization")).toBe("Bearer " + secret + "-new");
+    expect(web.calls.at(-1)!.body).toContain("在吗");
+    rmdirSync(blocked);
+    const check = async (lab: typeof web) => {
+      expect((await lab.state()).onboarding).toBe("models");
+      expect(await lab.models()).toEqual(original);
+      expect(existsSync(join(web.dir, "settings.json"))).toBe(false);
+      expect(existsSync(file) ? readFileSync(file, "utf8") : undefined).toBe(old);
+      expect(talk(await lab.send(), "reply")).toContain("原来的");
+    };
+    await check(web);
+    await web.stop();
+    const again = await open(web.dir);
+    await check(again);
+    const choice = pick("openai", "gpt-4.1-mini");
+    const retry = await again.post({ step: "models", choice }, "onboarding");
+    expect(retry.status).toBe(replace ? 200 : 409);
+    if (replace) expect(again.calls.at(-1)!.headers.get("authorization")).toBe("Bearer " + secret);
+    else expect(again.calls).toHaveLength(0);
+  });
+}
