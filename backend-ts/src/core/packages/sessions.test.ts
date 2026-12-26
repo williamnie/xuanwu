@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type Bench, bench } from "../exam/bench.ts";
 import { viewText } from "../view.ts";
 import type { FileRules } from "./files.ts";
-import { sessionsPackage } from "./sessions.ts";
+import { openSessions, sessionsPackage } from "./sessions.ts";
 
 /** 考题：主人自己在 Codex、Claude 里干的活，玄武看得到，但一个字都不改。靠的是已经装好的 hook 留下的记录和它们自己存的对话。 */
 const root = mkdtempSync(join(tmpdir(), "xuanwu-sessions-"));
@@ -123,4 +123,36 @@ test("会话再多也不把目录翻来翻去：按编号里的日期直接找�
     expect(all.mock.calls.length).toBeLessThan(2);
   } finally { all.mockRestore(); }
   expect((await core.actions.get("look_sessions")!.run({ session: id(2) }, "", undefined, core.journal.log({}))).text).not.toContain("找不到");
+});
+
+test("别的 AI 在用的长对话，多写一行只看新的那行，不把整个文件重读一遍；主人后来插了话，照样认得出", async () => {
+  const { home, codex } = await owner();
+  const row = (role: string, text: string, i = 0) => `${JSON.stringify({ type: "response_item", timestamp: new Date(i).toISOString(), payload: { type: "message", role, content: [{ type: "input_text", text }] } })}\n`;
+  writeFileSync(codex, `${JSON.stringify({ type: "session_meta", payload: { id: CODEX } })}\n${row("user", "[ocs wake] 别的 AI 叫它的")}${Array.from({ length: 8000 }, (_, i) => row("assistant", `第 ${i} 步${"啊".repeat(60)}`, i)).join("")}`);
+  const sessions = openSessions({ home, rules: () => ({}), now: () => now!.core.clock.now() }), one = () => sessions.recent(7).find(row => row.id === CODEX)!;
+  const parsed = (work: () => void) => { const spy = spyOn(JSON, "parse"); try { work(); return spy.mock.calls.length; } finally { spy.mockRestore(); } };
+  let session = one();
+  expect(parsed(() => { expect(sessions.byOwner(session)).toBe(false); })).toBeLessThan(2500);
+  appendFileSync(codex, row("assistant", "又一步"));
+  session = one();
+  expect(parsed(() => { expect(sessions.byOwner(session)).toBe(false); })).toBeLessThan(20);
+  // 写到一半的那行，等它写完再算。
+  const line = row("user", "我自己来说一句");
+  appendFileSync(codex, line.slice(0, 80));
+  expect(sessions.byOwner(one())).toBe(false);
+  appendFileSync(codex, line.slice(80));
+  expect(sessions.byOwner(one())).toBe(true);
+});
+
+test("几千条会话记录，没变过的不重读；变了的马上看得到", async () => {
+  const { home } = await owner();
+  const at = (minutes: number) => new Date(now!.core.clock.now() - minutes * 60_000).toISOString();
+  const put = (i: number, stop: string) => writeFileSync(join(home, `.xuanwu/agent-hooks/state-codex-many-${i}.json`), JSON.stringify({ session_id: `many-${i}`, cwd: home, prompt_at: at(30), stop_at: stop }));
+  for (let i = 0; i < 300; i++) put(i, at(20));
+  const sessions = openSessions({ home, rules: () => ({}), now: () => now!.core.clock.now() });
+  expect(sessions.recent(7).length).toBe(302);
+  const spy = spyOn(JSON, "parse");
+  try { expect(sessions.recent(7).length).toBe(302); expect(spy.mock.calls.length).toBeLessThan(5); } finally { spy.mockRestore(); }
+  put(7, at(1).padEnd(30));
+  expect(sessions.recent(7)[0].id).toBe("many-7");
 });
