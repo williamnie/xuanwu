@@ -39,3 +39,15 @@ test("以前登记过、最近没用的，问到就答还在不在；挪走了�
   const scan = openRepos({ home: root, now: () => 0, skip: () => false, worked: () => [] });
   expect(scan(["~/code/old", "~/code/没有了", "~/随手"])).toEqual([{ path: old, remote: "github.com/me/old", usedAt: 0 }]);
 });
+
+test("认过的仓库过期了，一次只重认几个，不会每隔十分钟把几百个目录一起再问一遍", () => {
+  const cwds = Array.from({ length: 30 }, (_, i) => { const path = join(root, `很多/${i}`); mkdirSync(path, { recursive: true }); return path; });
+  let at = 0, asked = 0;
+  const scan = openRepos({ home: root, now: () => at, skip: () => false, worked: () => cwds.map(cwd => ({ cwd, at: 1 })), look: cwd => { asked++; return { path: cwd, remote: null }; } });
+  expect([scan().length, asked]).toEqual([30, 30]);
+  at = 11 * 60_000; asked = 0;
+  expect(scan().length).toBe(30);
+  expect(asked).toBeLessThan(6);
+  for (let i = 0; i < 10; i++) scan();
+  expect(asked).toBe(30); // 分几次，都会轮到
+});

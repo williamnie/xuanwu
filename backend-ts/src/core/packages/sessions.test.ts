@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -103,4 +103,24 @@ test("主人现在正在哪几个目录里干活：停着的、早就没动静�
   state("codex", CODEX, join(home, "后台"), 8);
   block = ["~/后台"];
   expect(pack.working()).toEqual([]);
+});
+
+test("会话再多也不把目录翻来翻去：按编号里的日期直接找；没有对话文件的，也不会每次都把全部翻一遍", async () => {
+  const { home, pack, core } = await owner();
+  const id = (i: number) => { const t = (core.clock.now() - (i + 1) * 60_000).toString(16).padStart(12, "0"); return `${t.slice(0, 8)}-${t.slice(8)}-7000-8000-${String(i).padStart(12, "0")}`; };
+  const put = (i: number, file: boolean) => {
+    const at = new Date(core.clock.now() - (i + 1) * 60_000), day = [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(n => String(n).padStart(2, "0"));
+    const dir = join(home, ".codex/sessions", ...day);
+    mkdirSync(dir, { recursive: true });
+    if (file) writeFileSync(join(dir, `rollout-x-${id(i)}.jsonl`), `${JSON.stringify({ type: "session_meta", payload: {} })}\n`);
+    writeFileSync(join(home, `.xuanwu/agent-hooks/state-codex-${id(i)}.json`), JSON.stringify({ session_id: id(i), cwd: join(home, `活${i}`), prompt_at: at.toISOString(), stop_at: at.toISOString() }));
+  };
+  for (let i = 0; i < 40; i++) put(i, i % 2 === 0);
+  writeFileSync(join(home, ".xuanwu/agent-hooks/state-codex-old-style.json"), JSON.stringify({ session_id: "old-style", cwd: home, prompt_at: new Date(core.clock.now()).toISOString() }));
+  const all = spyOn(Bun.Glob.prototype, "scanSync");
+  try {
+    for (let i = 0; i < 5; i++) expect(pack.worked(7).length).toBe(43);
+    expect(all.mock.calls.length).toBeLessThan(2);
+  } finally { all.mockRestore(); }
+  expect((await core.actions.get("look_sessions")!.run({ session: id(2) }, "", undefined, core.journal.log({}))).text).not.toContain("找不到");
 });
