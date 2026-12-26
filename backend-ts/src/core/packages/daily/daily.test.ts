@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { atHour, dayKey, MINUTE } from "../../clock.ts";
 import { Store } from "../../db.ts";
+import { Journal } from "../../journal.ts";
+import { Projects } from "../projects/book.ts";
 import type { Brain } from "../../model.ts";
 import type { Host } from "../../package.ts";
 import { Book } from "../issues/book.ts";
@@ -46,13 +48,15 @@ function setup() {
       return JSON.stringify(agent === "claude" ? { type: role, message, timestamp } : { type: "response_item", payload: { ...message, type: "message" }, timestamp });
     }).join("\n") + "\n");
   }
+  const projects = new Projects(join(dir, "projects"), { now, here: "本机", reserved: () => [] });
+  clean.push(() => projects.close());
   function boot() {
-    const pack = dailyPackage({ dir: join(dir, "daily"), now, sites: () => sites, brain, projects: () => undefined, core: () => ({ store, packages: [board] }) });
+    const pack = dailyPackage({ dir: join(dir, "daily"), now, sites: () => sites, brain, projects: () => projects, core: () => ({ store, packages: [board] }) });
     pack.open!({ changed() {}, announce: (text: string) => { messages.push(text); }, tell: (text: string) => { messages.push(text); } } as unknown as Host);
     clean.push(() => pack.close!());
     return pack;
   }
-  return { store, book, sent, messages, session, yesterday, connect, boot, set: (at: number) => { time = at; } };
+  return { store, book, projects, sent, messages, session, yesterday, connect, boot, set: (at: number) => { time = at; } };
 }
 
 test("按项目分开本机、迟到的另一台、验过的看板和办完的待办；帮手只能看到脱敏首尾", async () => {
@@ -147,4 +151,89 @@ test("派活按项目记最终结果，开工回执、待验的代码活、失�
   expect(groups).toEqual([{ project: "~/乙", lines: expect.arrayContaining([expect.stringContaining("报表已导出"), expect.stringContaining("已寄合同")]) }]);
   expect(groups[0].lines).toHaveLength(2);
   expect(s.sent.join("")).not.toMatch(/开工|排队|正在等验|检查失败|上传了|未送达/);
+});
+
+test("假帮手实际收到的要求和结果不含 Cookie 各段或 JSON access_key", async () => {
+  const s = setup();
+  s.session("本机", "甲", "codex", "secret", s.yesterday, [
+    "检查登录\nCookie: sid=fakeCookieA; prefs=fakeCookieB",
+    '检查完毕 {"access_key":"fakeAccessKey","note":"保留说明"}',
+  ]);
+  s.connect("本机");
+  const pack = s.boot();
+  await pack.tick();
+  expect(s.sent).toHaveLength(1);
+  const text = s.sent[0];
+  expect(text).toContain("检查登录");
+  expect(text).toContain("保留说明");
+  expect(text).not.toMatch(/fakeCookieA|fakeCookieB|fakeAccessKey/);
+  expect(JSON.stringify(pack.page.show(dayKey(s.yesterday)))).not.toMatch(/fakeCookieA|fakeCookieB|fakeAccessKey/);
+});
+
+test("跨午夜只发各自会话的第一句和最终答复，单独补后一天也不发追问", async () => {
+  const s = setup(), midnight = atHour(s.yesterday, 0, 1);
+  s.connect("本机");
+  const pack = s.boot();
+  await pack.tick();
+  for (const agent of ["claude", "codex"]) {
+    s.session("本机", agent, agent, agent, midnight - 3 * MINUTE,
+      [agent + "首问", "中间答复", "午夜之前追问", "跨日中间答复", "午夜之后追问", agent + "最终答复"]);
+  }
+  s.set(atHour(midnight, 23));
+  await pack.tick();
+  const pairs = () => s.sent.flatMap(text => JSON.parse(text)).filter(row => row.result)
+    .map(row => [row.request, row.result]).sort();
+  const expected = [["claude首问", "claude最终答复"], ["codex首问", "codex最终答复"]];
+  expect(pairs()).toEqual(expected);
+  pack.close();
+  const again = s.boot();
+  await again.tick();
+  expect(pairs()).toEqual(expected);
+  expect(s.sent.join("")).not.toMatch(/追问|中间答复/);
+});
+
+test("长结果开头、中段、结尾的失败和未上线结论在出站和最终日报都留下", async () => {
+  const s = setup(), pad = "检查过程正常。".repeat(340);
+  s.session("本机", "甲", "claude", "long", s.yesterday, ["核对发布", "构建失败。" + pad + "验收未通过。" + pad + "仍未上线。"]);
+  s.session("本机", "乙", "codex", "shorter", s.yesterday, ["核对测试", "准备就绪。".repeat(60) + "测试失败，未上线。" + "附录说明。".repeat(60)]);
+  s.connect("本机");
+  const pack = s.boot();
+  await pack.tick();
+  const groups = pack.page.show(dayKey(s.yesterday)).groups;
+  for (const [project, words] of [["甲", ["构建失败", "验收未通过", "仍未上线"]], ["乙", ["测试失败", "未上线"]]] as const) {
+    const line = groups.find(one => one.project === "~/" + project)!.lines[0];
+    for (const word of words) {
+      expect(s.sent.join("")).toContain(word);
+      expect(line).toContain(word);
+    }
+    expect(line.length).toBeLessThan(330);
+  }
+});
+
+test("远端只读代码活没有开工授权，按活号、实际电脑和目录找项目", async () => {
+  const s = setup(), at = s.yesterday, journal = new Journal(s.store, { now: () => at });
+  for (const machine of ["本机", "远端"]) {
+    s.projects.report(machine, "/home/demo", [{ path: "/srv/shop", remote: null, usedAt: at }], []);
+    s.projects.set(s.projects.at(machine, "/srv/shop")!.id, { name: machine + "商店" });
+  }
+  const id = s.store.insert("jobs", { kind: "code_look", task: "查报表", state: "done", result: "汇总无误", started_at: at, ended_at: at, by_owner: 1 });
+  journal.log({ job: "J" + id })("file", "code", { path: "/srv/shop/src", machine: "远端" });
+  journal.log({ job: "J99" })("file", "code", { path: "/srv/shop/src", machine: "本机" });
+  const pack = s.boot();
+  await pack.tick();
+  expect(pack.page.show(dayKey(at)).groups).toEqual([{ project: "远端商店", lines: [expect.stringContaining("汇总无误")] }]);
+});
+
+test("已完成待办隔天原样保存，重新开机也不再记一次或再送帮手", async () => {
+  const s = setup(), at = s.yesterday;
+  const id = s.store.insert("todos", { title: "订车票", want: "车票", known: "预订成功", state: "done", created_at: at, updated_at: at, by_owner: 1, by_name: "主人" });
+  const pack = s.boot();
+  await pack.tick();
+  pack.close();
+  s.store.run("update todos set updated_at=? where id=?", atHour(at, 14, 1), id);
+  s.set(atHour(at, 23, 1));
+  const again = s.boot();
+  await again.tick();
+  expect(again.page.view().days).toEqual([dayKey(at)]);
+  expect(s.sent).toHaveLength(1);
 });
