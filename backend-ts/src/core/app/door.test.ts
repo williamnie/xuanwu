@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
@@ -59,8 +59,9 @@ class Device {
   leave() { this.stop.abort(); }
 }
 
-async function open(steps: FauxResponseStep[] = [], push?: Parameters<typeof startLab>[0]["push"], agents?: Parameters<typeof startLab>[0]["agents"]) {
+async function open(steps: FauxResponseStep[] = [], push?: Parameters<typeof startLab>[0]["push"], agents?: Parameters<typeof startLab>[0]["agents"], /** 从今天几点开始。要拨钟的都写上，不然跨过夜里收尾就多叫醒一次。 */ hour?: number) {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-door-"));
+  if (hour !== undefined) writeFileSync(join(dir, "clock.json"), JSON.stringify({ skew: new Date().setHours(hour, 0, 0, 0) - Date.now() }));
   dirs.push(dir);
   /** 每次请求模型时它看到的全部文字。 */
   const prompts: string[] = [];
@@ -255,7 +256,7 @@ test("派出去的活在手机上看得到，也停得掉", async () => {
 });
 
 test("它知道主人在哪：哪个入口开着，多久没动静", async () => {
-  const { pair, post, prompts } = await open([say("在。"), say("在。")]);
+  const { pair, post, prompts } = await open([say("在。"), say("在。")], undefined, undefined, 10);
   const phone = await (await pair("手机")).connect();
   await pair("Mac 桌宠", "pet");
   await phone.ask("messages", { text: "在吗" });
