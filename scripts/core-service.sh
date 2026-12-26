@@ -116,6 +116,8 @@ UNIT
     systemctl --user daemon-reload
     systemctl --user enable --now "$name" >/dev/null 2>&1
   fi
+  # 玄武靠它知道主人自己的 Codex、Claude 在哪干活。装不上不耽误别的。
+  if command -v node >/dev/null; then say "$(node "$APP/scripts/agent-hooks/install.mjs" --local 2>&1 || true)"; else say "没有 node，看不到你自己开的 Codex、Claude 会话"; fi
   check "$kind"
 }
 

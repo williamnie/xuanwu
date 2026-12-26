@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { homedir, hostname } from "node:os";
 import { readFileSync } from "node:fs";
-import { installHooks, uninstallHooks } from "./settings.mjs";
+import { installHooks, installLocal, uninstallHooks } from "./settings.mjs";
 
 async function main() {
   const home = process.env.XUANWU_INSTALL_HOME || homedir();
@@ -12,7 +12,12 @@ async function main() {
     console.log("已移除玄武会话 hook；hub 上的上报令牌请在桌面端「设备」里吊销。");
     return;
   }
-  if (!flag("--hub")) throw new Error("usage: install.mjs --hub <http(s)://host:port> [--token <report token>] | --uninstall");
+  if (args.includes("--local")) {
+    const added = installLocal({ home, node: process.execPath, source: readFileSync(new URL("record-hook.mjs", import.meta.url), "utf8") });
+    console.log(`会话记录的 hook 是新的了${added.length ? `；给 ${added.join("、")} 新登记了，重开会话才生效${added.includes("codex") ? "，Codex 里要信任一次" : ""}` : ""}`);
+    return;
+  }
+  if (!flag("--hub")) throw new Error("usage: install.mjs --local | --hub <http(s)://host:port> [--token <report token>] | --uninstall");
   const hub = new URL(flag("--hub")).origin;
   let token = flag("--token");
   if (!token) {

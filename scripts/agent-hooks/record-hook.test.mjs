@@ -1,0 +1,75 @@
+// node --test scripts/agent-hooks/record-hook.test.mjs
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const HOOK = fileURLToPath(new URL("record-hook.mjs", import.meta.url)), INSTALL = fileURLToPath(new URL("install.mjs", import.meta.url));
+const fresh = () => mkdtempSync(join(tmpdir(), "xw-record-"));
+const run = (dir, agent, payload, env = {}) => spawnSync(process.execPath, [HOOK, agent], { input: typeof payload === "string" ? payload : JSON.stringify(payload), env: { ...process.env, XUANWU_AGENT_HOOK_DIR: dir, XUANWU_MANAGED_EXECUTION: "", ...env }, encoding: "utf8" });
+const state = (dir, agent, id) => JSON.parse(readFileSync(join(dir, `state-${agent}-${id}.json`), "utf8"));
+
+test("没有老玄武的配置也照样记：开工、停下、关掉各记一笔，不留你说的话，也不攒着等发", () => {
+  const dir = join(fresh(), "还没有的目录");
+  assert.equal(run(dir, "claude", { hook_event_name: "UserPromptSubmit", session_id: "s1", cwd: "/项目", prompt: "密码是 abc" }).stdout, "");
+  assert.deepEqual(Object.keys(state(dir, "claude", "s1")), ["session_id", "cwd", "prompt_at"]);
+  run(dir, "claude", { hook_event_name: "Stop", session_id: "s1", cwd: "/项目", last_assistant_message: "好了" });
+  run(dir, "claude", { hook_event_name: "SessionEnd", session_id: "s1", cwd: "/项目" });
+  const got = state(dir, "claude", "s1");
+  assert.equal(got.cwd, "/项目");
+  assert.ok(got.prompt_at <= got.stop_at && got.stop_at <= got.end_at);
+  assert.deepEqual(readdirSync(dir), ["state-claude-s1.json"]);
+  assert.equal(statSync(join(dir, "state-claude-s1.json")).mode & 0o777, 0o600);
+  // 接着开，就不算关掉了。
+  run(dir, "claude", { hook_event_name: "UserPromptSubmit", session_id: "s1", cwd: "/项目" });
+  assert.equal(state(dir, "claude", "s1").end_at, undefined);
+});
+
+test("玄武自己派的不记；编号不对、内容不对的不记；写不进去也不吵 agent", () => {
+  const dir = fresh();
+  run(dir, "codex", { hook_event_name: "Stop", session_id: "s1", cwd: "/" }, { XUANWU_MANAGED_EXECUTION: "1" });
+  run(dir, "codex", { hook_event_name: "Stop", session_id: "../../x", cwd: "/" });
+  run(dir, "别的", { hook_event_name: "Stop", session_id: "s1", cwd: "/" });
+  assert.equal(run(dir, "codex", "不是 JSON").status, 0);
+  assert.deepEqual(readdirSync(dir), []);
+  chmodSync(dir, 0o500);
+  const got = run(dir, "codex", { hook_event_name: "Stop", session_id: "s1", cwd: "/" });
+  assert.deepEqual([got.status, got.stdout, got.stderr], [0, "", ""]);
+});
+
+test("Antigravity 要一个空对象的回话；一轮里重复来的只算第一次", () => {
+  const dir = fresh();
+  const ask = more => run(dir, "antigravity", { conversationId: "c1", cwd: "/", ...more });
+  assert.equal(ask({ hookEventName: "PreInvocation" }).stdout, "{}\n");
+  const first = state(dir, "antigravity", "c1").prompt_at;
+  ask({ hookEventName: "PreInvocation" });
+  ask({ hookEventName: "Stop", continuationActive: true });
+  assert.deepEqual([state(dir, "antigravity", "c1").prompt_at, state(dir, "antigravity", "c1").stop_at], [first, undefined]);
+  assert.equal(run(dir, "antigravity", {}, { XUANWU_MANAGED_EXECUTION: "1" }).stdout, "{}\n");
+});
+
+test("装：原来登记过的命令一字不动，只换脚本；没登记的补上，别人的 hook 不碰", () => {
+  const home = fresh(), at = path => join(home, path), read = path => JSON.parse(readFileSync(at(path), "utf8"));
+  for (const dir of [".claude", ".codex", ".xuanwu/agent-hooks"]) mkdirSync(at(dir), { recursive: true });
+  const node = at("老的node"); writeFileSync(node, "");
+  const old = `'${node}' '${at(".xuanwu/agent-hooks/session-hook.mjs")}' codex # xuanwu-session-hook`, hook = command => ({ hooks: [{ type: "command", command, timeout: 5 }] });
+  const codex = { hooks: { UserPromptSubmit: [hook("别人的"), hook(old)], Stop: [hook(old)] } };
+  writeFileSync(at(".codex/hooks.json"), JSON.stringify(codex));
+  writeFileSync(at(".claude/settings.json"), JSON.stringify({ model: "x", hooks: { Stop: [hook("别人的")] } }));
+  writeFileSync(at(".xuanwu/agent-hooks/session-hook.mjs"), "老的"); writeFileSync(at(".xuanwu/agent-hooks/config.json"), "{}");
+  const install = () => spawnSync(process.execPath, [INSTALL, "--local"], { env: { ...process.env, XUANWU_INSTALL_HOME: home }, encoding: "utf8" });
+  assert.equal(install().status, 0);
+  assert.deepEqual(read(".codex/hooks.json"), codex);
+  assert.equal(readFileSync(at(".xuanwu/agent-hooks/session-hook.mjs"), "utf8"), readFileSync(HOOK, "utf8"));
+  const claude = read(".claude/settings.json");
+  assert.equal(claude.model, "x");
+  assert.equal(claude.hooks.Stop[0].hooks[0].command, "别人的");
+  for (const event of ["UserPromptSubmit", "Stop", "SessionEnd"]) assert.match(claude.hooks[event].at(-1).hooks[0].command, /session-hook\.mjs' claude # xuanwu-session-hook$/);
+  assert.equal(existsSync(at(".xuanwu/agent-hooks/config.json")), true); // 老凭据留给人确认过再删
+  const before = readFileSync(at(".claude/settings.json"), "utf8");
+  install();
+  assert.equal(readFileSync(at(".claude/settings.json"), "utf8"), before);
+});

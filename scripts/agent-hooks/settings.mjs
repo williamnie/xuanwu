@@ -185,6 +185,28 @@ export function installHooks({ home, node, hub, token, source }) {
   atomicWrite(file, JSON.stringify({ hub, token: effective }, null, 2) + "\n", 0o600);
 }
 
+/** 新玄武的装法：只在本机记，不要 hub 和凭据。登记过、还能跑的一字不动，不然 Codex 要主人重新信任一次。 */
+export function installLocal({ home, node, source }) {
+  const { hook, paths } = layout(home);
+  const runs = (one, agent) => {
+    const [, program, rest] = /^'([^']+)' (.*)$/.exec(one?.command ?? "") ?? [];
+    return one?.type === "command" && !!program && existsSync(program) && rest === `${quote(hook)} ${agent} # ${MARKER}`;
+  };
+  const plans = [];
+  for (const agent of ["claude", "codex"]) {
+    if (!existsSync(dirname(paths[agent]))) continue;
+    const value = settings(paths[agent]);
+    if (EVENTS[agent].every(event => value.hooks?.[event]?.some(group => !group.matcher && group.hooks?.some(one => runs(one, agent))))) continue;
+    strip(value);
+    value.hooks ??= {};
+    for (const event of EVENTS[agent]) (value.hooks[event] ??= []).push({ hooks: [{ type: "command", command: command(node, hook, agent), timeout: 5 }] });
+    plans.push([agent, value]);
+  }
+  if (read(hook) !== source) atomicWrite(hook, source, 0o600);
+  for (const [agent, value] of plans) saveSettings(paths[agent], value);
+  return plans.map(([agent]) => agent);
+}
+
 export function uninstallHooks(home) {
   const { dir, paths } = layout(home);
   for (const agent of ["claude", "codex"]) if (existsSync(paths[agent])) saveSettings(paths[agent], strip(settings(paths[agent])));
