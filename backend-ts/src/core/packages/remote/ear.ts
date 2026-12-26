@@ -14,8 +14,6 @@ export type Ask = { do: "list" } | { do: "read"; agent: string; id: string } | {
 export type Answer = Heard[] | Exchange[] | ContinuationCapability | ContinuationUpdate | null;
 
 const DAYS = 7, MOST = 50, TURNS = 30;
-/** 主人按 Esc 打断的那一轮不会有“停下”的记录。 */
-const CUT = /\[Request interrupted by user/;
 
 /** 会话在哪个项目、哪个分支。直接看 .git，不跑命令。 */
 function place(cwd: string): { project: string; branch: string } {
@@ -48,7 +46,7 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
   const find = (agent: string, id: string) => mine().find(one => one.agent === agent && one.id === id);
   const heard = (one: Session): Heard => ({ agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host, title: sessions.title(one), said: redactSensitiveText(look(one).said).slice(-4000), promptAt: one.promptAt, stopAt: one.stopAt, ended: one.endAt > Math.max(one.promptAt, one.stopAt) });
   /** Codex 忙不忙，送话那一层自己看得准。Claude 开在普通终端里的它看不见，靠 hook 记的。 */
-  const busy = (one: Session) => one.agent === "claude" && sessions.busy(one) && !CUT.test(sessions.lastRow(one));
+  const busy = (one: Session) => one.agent === "claude" && sessions.busy(one);
   function read(agent: string, id: string): Exchange[] | null {
     const one = find(agent, id);
     if (!one) return null;

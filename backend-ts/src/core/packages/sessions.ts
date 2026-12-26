@@ -146,13 +146,32 @@ export function openSessions(options: SessionsOptions) {
       return text;
     } catch { return "对话读不出来"; }
   }
+  const cuts = new Map<string, { mark: string; at: number }>();
+  /** 最后一轮是什么时候断的，没断是 0。主人按 Esc 打断时 hook 不会记“停下”，只有对话文件里写着。 */
+  function cutAt({ agent, id, file }: Session): number {
+    if (!file) return 0;
+    try {
+      const { size, mtimeMs } = statSync(file), mark = `${size}:${mtimeMs}`, had = cuts.get(id);
+      if (had?.mark === mark) return had.at;
+      const all = rows(part(file, "tail"));
+      const last = agent === "claude" ? all.findLast(row => (row.type === "user" || row.type === "assistant") && !row.isMeta && !row.isSidechain)
+        : all.findLast(row => row.type === "event_msg" && ["task_started", "task_complete", "turn_complete", "turn_aborted"].includes(row.payload?.type));
+      const said = last?.message?.content, text = typeof said === "string" ? said : String(said?.[0]?.text ?? "");
+      const over = agent === "claude" ? last?.type === "user" && text.startsWith("[Request interrupted by user") : !!last && last.payload.type !== "task_started";
+      const at = over ? Date.parse(last!.timestamp) || 0 : 0;
+      cuts.set(id, { mark, at });
+      return at;
+    } catch { return 0; }
+  }
+  /** 打断或关掉以后，主人又说了话就不算断。 */
+  const cut = (one: Session) => Math.max(one.endAt, cutAt(one)) >= one.promptAt;
   /**
    * Codex 桌面版每答完一轮，会在同一个目录里另起一个临时会话，只有开工、没有停下，也不存对话文件。
    * 把它算成在干活，主人的 Codex 一答完，这个项目反而要白等 15 分钟才能派活。
    */
-  const busy = (one: Session) => !!one.file && one.promptAt > one.stopAt && options.now() - one.seenAt < 15 * MINUTE;
+  const busy = (one: Session) => !!one.file && one.promptAt > one.stopAt && options.now() - one.seenAt < 15 * MINUTE && !cut(one);
   return {
-    recent, title, busy, short: (path: string) => door.short(path),
+    recent, title, busy, cut, short: (path: string) => door.short(path),
     said: ({ agent, file }: Session, from: "head" | "tail" | "all") => file ? talk(agent, rows(part(file, from))) : [],
     /** 是主人自己开着聊的：不是 codex exec、claude -p、子 agent、玄武派的，也不是全程只有别的 AI 在叫它。 */
     byOwner(one: Session): boolean {
@@ -173,16 +192,15 @@ export function openSessions(options: SessionsOptions) {
       seen.upto += end;
       return seen.own ?? false;
     },
-    /** 对话里最后一条是什么，原样的。 */
-    lastRow: ({ file }: Session) => JSON.stringify(rows(file ? part(file, "tail") : "").findLast(row => row.type === "user" || row.type === "assistant") ?? {}),
   };
 }
 
 export function sessionsPackage(options: SessionsOptions): Package & { /** 他现在正在哪几个目录里干活。 */ working(): Working[]; /** 他最近在哪些目录里干过，最后一次是什么时候。 */ worked(days: number): Array<{ cwd: string; at: number }> } {
-  const { recent, title, busy, said: read, short } = openSessions(options);
+  const { recent, title, busy, cut, said: read, short } = openSessions(options);
   function state(one: Session): string {
     if (one.promptAt <= one.stopAt) return `${stamp(one.stopAt)} 答完，停着`;
     if (!one.file) return "没有对话文件，多半是 Codex 自己临时起的，不算在干活";
+    if (cut(one)) return `主人 ${stamp(one.promptAt)} 说完又打断或关掉了，停着`;
     return busy(one) ? `正在干活，主人 ${stamp(one.promptAt)} 说的` : `主人 ${stamp(one.promptAt)} 说完就没了动静，可能关了`;
   }
   const line = (one: Session) => `${NAMES[one.agent]} ${one.id.slice(0, 13)}｜${short(one.cwd)}｜${state(one)}｜${title(one)}`;
