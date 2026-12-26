@@ -26,6 +26,7 @@ test('manual CI is read-only, frozen, and runs every required gate', async () =>
   assert.match(workflow, /bun install --cwd backend-ts --frozen-lockfile --ignore-scripts/);
   assert.match(workflow, /npm --prefix frontend ci --ignore-scripts/);
   for (const gate of [
+    'node scripts/check-core-types.mjs',
     'bun test --timeout 60000',
     'node --test scripts/*.test.mjs',
     'npm --prefix frontend run lint',
