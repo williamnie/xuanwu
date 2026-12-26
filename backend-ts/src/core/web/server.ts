@@ -21,6 +21,7 @@ import { openHands } from "../packages/node/hands.ts";
 import { Skills } from "../skills.ts";
 import type { Level, Package } from "../package.ts";
 import { forget, remotePackage, type Site } from "../packages/remote/remote.ts";
+import { dailyPackage } from "../packages/daily/daily.ts";
 import { issuesPackage } from "../packages/issues/issues.ts";
 import { HERE, Nodes } from "../packages/node/nodes.ts";
 import { Projects } from "../packages/projects/book.ts";
@@ -145,6 +146,11 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       make: () => issuesPackage({ dir: join(dir, "plugins/issues"), here: HERE, brain: () => brains.brain, attachments: () => core.attachments, now: () => clock.now(), home: name => nodes ? nodes.homeOf(name) : home, own: (name, project) => nodes?.own(name, project), projects: known, most, ...(nodes ? { room: (machine: string) => nodes.room(machine) } : {}) }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, issues: { on } } }),
     },
+    ...(brains.sorter || brains.researcher ? { diary: {
+      name: "日报", about: "每晚按项目记下你和玄武做的事。只把会话开头的要求和最后的答复交给帮手整理，先盖住密钥", on: () => settingsOf(dir).plugins?.diary?.on !== false,
+      make: () => dailyPackage({ dir: join(dir, "plugins/daily"), now: () => clock.now(), core: () => core, brain: () => brains.sorter ?? researcher(), projects: known, sites: sites ?? (() => []) }),
+      save: on => ({ plugins: { ...settingsOf(dir).plugins, diary: { on } } }),
+    } satisfies Plug } : {}),
     ...(sites ? { remote: {
       name: "遥控", about: "你自己开的 Codex、Claude 停下来，手机和桌宠告诉你一声，还能直接回它一句", on: () => settingsOf(dir).plugins?.remote?.on !== false,
       make: () => remotePackage({ dir: join(dir, "plugins/remote"), now: () => clock.now(), sites }),

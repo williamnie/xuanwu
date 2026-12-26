@@ -72,7 +72,7 @@ function manualDraft(input: Record<string, unknown>, here: string): Draft {
 }
 
 /** issue：谁都能提，只有主人能开始。排队、派活归这里，干活的是代码插件，验收是玄武。见 plugins-and-issues.md。 */
-export function issuesPackage(o: IssuesOptions): Package {
+export function issuesPackage(o: IssuesOptions): Package & { finished(from: number, to: number): Issue[] } {
   const here = o.here ?? "本机";
   const book = new Book(o.dir, o.now, o.home, () => o.projects?.());
   let host: Host | undefined, nextLook = 0;
@@ -389,6 +389,7 @@ export function issuesPackage(o: IssuesOptions): Package {
 
   return {
     id: "issues",
+    finished: (from, to) => book.where("status='done' and updated_at>=? and updated_at<?", from, to).map(one => ({ ...one, ...seen(one) })),
     skills: [join(import.meta.dir, "issue-loop")],
     open: given => { host = given; nextLook = 0; },
     close: () => { host = undefined; },

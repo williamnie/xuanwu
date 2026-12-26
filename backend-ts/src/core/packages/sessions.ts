@@ -5,6 +5,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { uuidV7DateParts } from "../../providers/codex/rolloutRecoveryPaths.ts";
 import { DAY, MINUTE, stamp } from "../clock.ts";
 import type { Package } from "../package.ts";
+import { clean } from "./daily/privacy.ts";
 import { FileDoor, type FileRules } from "./files.ts";
 
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex" };
@@ -15,6 +16,7 @@ const STUFFED = /^\s*(<[a-z_-]+[\s>]|#+ AGENTS\.md|\[ocs wake\]|\[Request interr
 
 export interface Session { agent: string; id: string; cwd: string; promptAt: number; stopAt: number; /** 关掉的时间，没关是 0。 */ endAt: number; seenAt: number; file?: string }
 export interface SessionsOptions { home: string; rules(): FileRules; now(): number }
+export interface DailySession { start: number; id: string; agent: string; cwd: string; request: string; result: string }
 export interface Working { id: string; who: string; cwd: string; title: string }
 interface Said { at: number; owner: boolean; text: string }
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
@@ -31,6 +33,19 @@ function part(file: string, from: "head" | "tail" | "all"): string {
 function bytes(file: string, from: number, length: number): Buffer {
   const buffer = Buffer.alloc(length), fd = openSync(file, "r");
   try { return buffer.subarray(0, readSync(fd, buffer, 0, length, from)); } finally { closeSync(fd); }
+}
+/** 大会话按块读，保留断在块尾的半行和半个汉字。 */
+async function* chunks(file: string, archive?: string) {
+  if (archive !== undefined) { yield archive; return; }
+  const decoder = new TextDecoder();
+  let tail = "";
+  for await (const chunk of Bun.file(file).stream()) {
+    const text = tail + decoder.decode(chunk, { stream: true });
+    const end = text.lastIndexOf("\n") + 1;
+    if (end) yield text.slice(0, end);
+    tail = text.slice(end);
+  }
+  if (tail) yield tail + decoder.decode();
 }
 function rows(text: string): Array<Record<string, any>> {
   return text.split("\n").flatMap(line => { if (!line.startsWith("{")) return []; try { return [JSON.parse(line)]; } catch { return []; } });
@@ -170,8 +185,47 @@ export function openSessions(options: SessionsOptions) {
    * 把它算成在干活，主人的 Codex 一答完，这个项目反而要白等 15 分钟才能派活。
    */
   const busy = (one: Session) => !!one.file && one.promptAt > one.stopAt && options.now() - one.seenAt < 15 * MINUTE && !cut(one);
+  /** 各台电脑按玄武这边的午夜分段。一次扫完要补的几天，只把每段的首尾带出去。 */
+  async function daily(bounds: number[]): Promise<DailySession[]> {
+    if (bounds.length < 2 || bounds.length > 9 || bounds.some((at, i) => !Number.isSafeInteger(at) || i && at <= bounds[i - 1])) throw new Error("日期不对");
+    const list: DailySession[] = [];
+    for (const one of recent(9)) {
+      const { agent, file, id } = one;
+      if (!file || Math.max(one.promptAt, one.stopAt) < bounds[0]) continue;
+      try {
+        const archive = file.endsWith(".zst") ? part(file, "all") : undefined;
+        if (program(agent, rows(archive?.slice(0, TAIL) ?? part(file, "head")))) continue;
+        const days = new Map<number, DailySession>();
+        let request = "";
+        for await (const chunk of chunks(file, archive)) for (const line of chunk.split("\n")) {
+          if (!line.includes('"user"') && !line.includes('"assistant"')) continue;
+          const [raw] = rows(line);
+          if (!raw) continue;
+          const [row] = talk(agent, [raw]);
+          if (!row?.at || row.at >= bounds.at(-1)!) continue;
+          if (row.owner) request = row.text;
+          if (!request || row.at < bounds[0]) continue;
+          const start = bounds.findLast(at => at <= row.at)!;
+          const item = days.get(start) ?? { start, id, agent, cwd: door.short(one.cwd), request: clean(request).slice(0, 600), result: "" };
+          // 新要求会使上一轮的结果失效。过程消息和被打断时的半句都不能算最终答复。
+          const final = agent === "claude" ? raw.message.stop_reason === "end_turn" : raw.payload.phase === "final_answer";
+          const stopped = one.stopAt >= one.promptAt && row.at >= one.promptAt && one.stopAt < bounds[bounds.indexOf(start) + 1];
+          const progress = raw.payload?.phase === "commentary" || raw.message?.stop_reason === "tool_use";
+          item.result = !row.owner && !progress && (final || stopped) ? clean(row.text).slice(-1600) : "";
+          days.set(start, item);
+        }
+        // hook 有时比对话文件先写进来，新的一轮还没答，上一轮的结论不能冒充它的结果。
+        if (one.promptAt > one.stopAt && one.promptAt < bounds.at(-1)!) {
+          const last = days.get(bounds.findLast(at => at <= one.promptAt)!);
+          if (last) last.result = "";
+        }
+        list.push(...days.values());
+      } catch { /* 单个会话损坏或正在归档，不影响别的。 */ }
+    }
+    return list;
+  }
   return {
-    recent, title, busy, cut, short: (path: string) => door.short(path),
+    daily, recent, title, busy, cut, short: (path: string) => door.short(path),
     said: ({ agent, file }: Session, from: "head" | "tail" | "all") => file ? talk(agent, rows(part(file, from))) : [],
     /** 是主人自己开着聊的：不是 codex exec、claude -p、子 agent、玄武派的，也不是全程只有别的 AI 在叫它。 */
     byOwner(one: Session): boolean {

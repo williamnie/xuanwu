@@ -8,6 +8,7 @@ import { button, clockText, code, dayText, editor, icon, type Kid, note, paint, 
 import { needsAttention, settingsPanel, settingsRoute } from "./settings.ts";
 import { onReload, restore } from "./drafts.ts";
 import { mentionMenu } from "./mention.ts";
+import { dailyPanel } from "./daily.ts";
 import { projectsPanel } from "./projects.ts";
 import type { State } from "./state.ts";
 import { conversation } from "./conversation.ts";
@@ -87,7 +88,7 @@ const board = boardPanel({
 });
 const projects = projectsPanel({ send: body => post("page", { id: "projects", ...body }), detail: id => itemOf("projects", id), picked: () => layout() });
 /** 插件的页，按编号。 */
-const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown): void }> = { projects: { ...projects, show: view => projects.show(view as ProjectsView) }, issues: { ...board, show: view => board.show(view as Board) } };
+const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown): void }> = { diary: dailyPanel(day => itemOf("diary", day)), projects: { ...projects, show: view => projects.show(view as ProjectsView) }, issues: { ...board, show: view => board.show(view as Board) } };
 /** 在别的页上时，它最后说的那句，点了回到对话。 */
 const last = tag("button", "lab-last", { type: "button" });
 last.onclick = () => go(conversationPage);

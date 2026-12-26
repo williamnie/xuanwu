@@ -3,15 +3,15 @@ import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { ContinuationApprovalAnswer, ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "../../../app/sessionContinuationTypes.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
-import { type Session, type SessionsOptions, openSessions } from "../sessions.ts";
+import { type DailySession, type Session, type SessionsOptions, openSessions } from "../sessions.ts";
 
 /** 主人自己开的一个会话，现在什么样。 */
 export interface Heard { agent: string; id: string; cwd: string; project: string; branch: string; host: string; title: string; /** 最后答的那段。 */ said: string; promptAt: number; stopAt: number; ended: boolean }
 export interface Exchange { user?: string; assistant?: string; at: number }
 /** 往会话里送话的那一层，用的是老玄武测过的。 */
 export type Mouth = Required<Pick<SessionContinuationExecutor, "inspect" | "send" | "status" | "approve">>;
-export type Ask = { do: "list" } | { do: "read"; agent: string; id: string } | { do: "inspect"; target: SessionTarget } | { do: "send"; input: ContinuationInput } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
-export type Answer = Heard[] | Exchange[] | ContinuationCapability | ContinuationUpdate | null;
+export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | { do: "read"; agent: string; id: string } | { do: "inspect"; target: SessionTarget } | { do: "send"; input: ContinuationInput } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
+export type Answer = DailySession[] | Heard[] | Exchange[] | ContinuationCapability | ContinuationUpdate | null;
 
 const DAYS = 7, MOST = 50, TURNS = 30;
 
@@ -72,6 +72,7 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
       return Promise.resolve(realpathSync(path));
     },
     async ask(ask: Ask): Promise<Answer> {
+      if (ask.do === "daily") return sessions.daily(ask.bounds);
       if (ask.do === "list") return mine().slice(0, MOST).map(heard);
       if (ask.do === "read") return read(ask.agent, ask.id);
       if (ask.do === "inspect") {
