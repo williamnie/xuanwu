@@ -129,3 +129,35 @@ for (const [why, stop] of [
   expect((await response.json()).message).toContain("未确认停下");
   expect((await phone.detail()).issue.note).toContain("未确认停下");
 });
+
+test("主人在手机上重新派做完要推送的活，也要重新看倒数；自动补漏的规则不变", async () => {
+  const { core, starts, phone, pass } = await setup("push");
+  let finish!: () => void;
+  core.jobs.workers.get("code")!.start = job => {
+    starts.push(job.id);
+    finish = () => job.finish(true, "测试已过");
+    return { stop: async () => 0 };
+  };
+  await phone.move("queued");
+  await phone.show();
+  await pass(5000);
+  finish();
+  expect((await phone.move("queued")).status).toBe(200);
+  await pass(6000);
+  expect(starts).toEqual(["J1"]);
+  await phone.show(undefined, "A2");
+  await pass(5000);
+  expect(starts).toEqual(["J1", "J2"]);
+});
+
+test("有一模一样的条件计划时，手机点排队不借计划绕过倒数", async () => {
+  const { core, clock, phone, starts, pass } = await setup("deploy");
+  const turn: Turn = { id: core.journal.newTurn("等通知"), from: "owner", name: "主人", channel: "网页", hand: "网页", mails: [], did: [], startedAt: clock.now(), tools: 0, followsUp: false };
+  core.gate.request("move_issue", { issues: [1], to: "queued" }, turn, { condition: "等通知" });
+  expect((await phone.move("queued")).status).toBe(200);
+  await pass(6000);
+  expect(starts).toEqual([]);
+  await phone.show(undefined, "A2");
+  await pass(5000);
+  expect(starts).toEqual(["J1"]);
+});
