@@ -24,6 +24,14 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('同一动作暂停后放行，手机重新画出这轮倒数才再报一次', (tester) async {
+    final repo = CountdownFeed();
+    await pumpThread(tester, repo);
+    repo.release();
+    await tester.pumpAndSettle();
+    expect(repo.shown, ['A1', 'A1']);
+  });
+
   testWidgets('按取消直接提交拒绝，不问原因', (tester) async {
     final repo = CountdownFeed();
     await pumpThread(tester, repo);

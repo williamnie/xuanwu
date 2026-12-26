@@ -12,6 +12,11 @@ import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
 Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync());
 
 void main() {
+  test('倒数露面带上这一轮的版本', () {
+    final shown = fixture('card_shown.json')! as Json;
+    expect(AppCardShown.fromJson(shown).toJson(), shown);
+  });
+
   test('手机看板列表、详情和挪动请求无损往返', () {
     final list = fixture('issue_list.json')! as Json;
     final detail = fixture('issue_detail.json')! as Json;

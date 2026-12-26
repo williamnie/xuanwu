@@ -32,6 +32,10 @@ class CountdownFeed extends DemoFeedRepository implements CountdownRepository {
   @override
   Stream<StreamEvent> events() => _events.stream;
   void add() { empty = false; _events.add(FeedUpsert(item())); }
+  void release() {
+    final json = {...countdownCard(), 'updated_at': '2026-12-24T10:00:05.000Z'};
+    _events.add(FeedUpsert(CardItem(id: 'A1', at: json['updated_at'] as String, card: AppCard.fromJson(json))));
+  }
   void remove() => _events.add(const FeedRemove('A1'));
   void start(Duration left) => _events.add(FeedUpsert(item(DateTime.now().add(left).toUtc().toIso8601String())));
 

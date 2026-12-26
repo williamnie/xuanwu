@@ -27,6 +27,7 @@ Future<List<http.Request>> openBoard(
   Brightness brightness = Brightness.light,
   bool missing = false,
   bool running = false,
+  int? stopError,
   double width = 390,
 }) async {
   tester.view
@@ -39,6 +40,9 @@ Future<List<http.Request>> openBoard(
     client: MockClient((request) async {
       requests.add(request);
       if (missing || (!running && requests.any((r) => r.method == 'POST'))) return http.Response('{}', 404);
+      if (request.method == 'POST' && stopError != null) {
+        return http.Response.bytes(utf8.encode('{"message":"未确认停下，远端没连着"}'), stopError);
+      }
       if (request.method == 'POST') return http.Response('{"ok":true}', 200);
       final list = request.url.path == '/api/app/issues';
       final data = fixture(list ? 'issue_list.json' : 'issue_detail.json')! as Map<String, Object?>;
@@ -80,6 +84,18 @@ void main() {
     expect(requests.single.url.path, '/api/app/issues');
     expect(find.byTooltip('看板'), findsNothing);
   });
+
+  for (final code in [409, 504]) {
+    testWidgets('停机没收到确认（$code），留在详情明确提醒，不当成功', (tester) async {
+      await openBoard(tester, running: true, stopError: code);
+      await tester.tap(find.text('修复登录超时'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('停下并取消'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('未确认停下'), findsOneWidget);
+      expect(find.text('停下并取消'), findsOneWidget);
+    });
+  }
 
   for (final (label, target) in [('停下，退回待定', 'triage'), ('停下并取消', 'cancelled')]) {
     testWidgets('在做的任务可以$label，提交成功回列表刷新', (tester) async {
