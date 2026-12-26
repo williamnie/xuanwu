@@ -578,3 +578,20 @@ test("别人发来的钉钉文档打得开：给链接就读到正文，长的�
   expect((await look("dingtalk_doc", { query: "--output" })).ok).toBe(false);
   expect(world!.lines("doc-args").length).toBe(before);
 });
+
+test("钉钉发送不明，早先同文和稍后主人亲手回的都不能当成本次回执", async () => {
+  await open();
+  direct({ id: "d1", text: "几点开会" });
+  await letters(1);
+  world!.flag("send-hang");
+  act({ chat: "单聊1", text: "十点" }, await b!.turn("other", "几点开会"));
+  b!.core.gate.approve(1);
+  await until(() => b!.state(1) === "unclear");
+  const check = () => b!.core.actions.get("dingtalk_send")!.check!("A1");
+  history("od-zhang", [{ id: "old", text: "十点", from: ME, name: "小北", at: b!.clock.now() - 1000 }]);
+  expect(await check()).toBe("unknown");
+  direct({ id: "manual", text: "十点", from: ME, name: "小北", at: b!.clock.now() + 5000 });
+  await until(() => mails().some(mail => mail.body.includes("主人自己说：十点")));
+  expect(await check()).toBe("unknown");
+  expect(world!.lines("sent").filter(line => line === "---")).toHaveLength(1);
+});
