@@ -3,6 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExecutorProvider, ProviderEvent, ProviderRunInput, SessionRef } from "../../providers/types.ts";
+import { PiExecutorProvider } from "../../providers/pi/provider.ts";
+import { FakePiTransport, waitFor } from "../../providers/pi/providerTestFixtures.ts";
+import { projectQoderMessage } from "../../providers/qoder/events.ts";
 import { MINUTE } from "../clock.ts";
 import { bench } from "../exam/bench.ts";
 import { type Coder, codePackage } from "./code.ts";
@@ -132,7 +135,7 @@ test("重复失败、40 条命令没改文件只标在看板上，同一条成�
   expect(l.card().running).toBe(true);
 });
 
-async function providerLab(id: "codex" | "claude", readSession: NonNullable<ExecutorProvider["readSession"]>, sessionId = "s") {
+async function providerLab(id: "codex" | "claude" | "qoder" | "antigravity", readSession: NonNullable<ExecutorProvider["readSession"]>, sessionId = "s") {
   let emit!: (event: Partial<ProviderEvent>) => void, stops = 0;
   const session: SessionRef = { provider: id, sessionId, turnId: "t" };
   const run = async (input: ProviderRunInput) => {
@@ -258,4 +261,85 @@ test("旧失败滑出 20 分钟窗口，只有文字进展也要去掉标记", a
   step({ said: "还在查" });
   expect(l.card().note).not.toContain("4 次");
   expect(l.stops()).toBe(0);
+});
+
+test("会话查询失败不是卡死证据，读到命令在跑也不打断，命令结束后再查", async () => {
+  let reads = 0;
+  const l = await providerLab("antigravity", async () => {
+    if (!reads++) throw new Error("读取超时");
+    return { isRunning: true, running_command: reads === 2 };
+  });
+  await l.pass(30);
+  expect([reads, l.cuts()]).toEqual([2, 0]);
+  l.emit({ type: "text", text: "接着做" });
+  await l.pass(15);
+  expect(l.cuts()).toBe(1);
+  l.emit({ type: "error", error: "中断" });
+});
+
+test("Pi 已收到 Bash 开始而历史还没写入，保护静默长命令，结束后正常交差", async () => {
+  const transport = new FakePiTransport();
+  const pi = new PiExecutorProvider({ transport, command: "fake-pi-for-test", sessionFunctions: {
+    async resolve() { return "/tmp/fixture"; },
+    read() { return { id: "pi-session-1", name: "", cwd: "/tmp", createdAt: 10, updatedAt: 20, entries: [] }; },
+  } });
+  const l = await open(undefined, coderOf(pi, () => ({})));
+  await waitFor(() => transport.sent.some(item => item.type === "prompt"));
+  transport.pushEvent({ type: "tool_execution_start", toolName: "bash", toolCallId: "c", args: { command: "bun test" } });
+  await l.pass(30);
+  expect(transport.sent.some(item => item.type === "abort")).toBe(false);
+  expect(l.card().note).toContain("bun test");
+  transport.pushEvent({ type: "tool_execution_end", toolName: "bash", toolCallId: "c", isError: false });
+  transport.pushEvent({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "测完了" } });
+  transport.pushEvent({ type: "agent_settled" });
+  await l.pass(0);
+  expect(l.job().state).toBe("done");
+});
+
+test("Qoder 的 Bash 调用本身写着 completed，要等同编号的结果，最终 result 直接交差", async () => {
+  const l = await providerLab("qoder", async () => ({ isRunning: true, turns: [
+    { id: "u", items: [{ type: "commandExecution", command: "bun test", status: "completed", id: "bash-1" }] },
+  ] }));
+  await l.pass(30);
+  expect(l.cuts()).toBe(0);
+  l.emit(projectQoderMessage({ type: "result", subtype: "success", is_error: false, result: "修改完成", session_id: "s", uuid: "r" } as never, { invocationRef: "inv" }));
+  await l.pass(0);
+  expect(l.job().state).toBe("done");
+  expect(l.job().result).toContain("修改完成");
+});
+
+test("Claude 从 blocked 回到 idle 只解除等待，没报完成也没进展才按卡住处理", async () => {
+  const l = await providerLab("claude", async () => ({ status: "running" }));
+  l.emit({ status: "blocked", raw: { method: "herdr/status" } });
+  await l.pass(30);
+  expect(l.cuts()).toBe(0);
+  l.emit({ status: "idle", raw: { method: "herdr/status" } });
+  await l.pass(15);
+  expect(l.cuts()).toBe(1);
+});
+
+test("Qoder 正在执行 Bash，即使历史还没跟上也不能停", async () => {
+  const l = await providerLab("qoder", async () => ({ isRunning: true, turns: [] }));
+  l.emit(projectQoderMessage({ type: "assistant", session_id: "s", message: { content: [
+    { type: "tool_use", name: "Bash", id: "slow", input: { command: "bun test" } },
+  ] } } as never, { invocationRef: "inv" }));
+  await l.pass(30);
+  expect(l.cuts()).toBe(0);
+  l.emit(projectQoderMessage({ type: "user", session_id: "s", tool_use_result: {}, message: { content: [
+    { type: "tool_result", tool_use_id: "slow", content: "结束" },
+  ] } } as never, { invocationRef: "inv" }));
+  await l.pass(15);
+  expect(l.cuts()).toBe(1);
+  l.emit({ type: "error", error: "中断" });
+});
+
+test("Codex 正在执行动态命令，暂时读不到这一轮也不停", async () => {
+  const l = await providerLab("codex", async () => ({ turns: [] }));
+  const item = { type: "dynamicToolCall", id: "dyn", tool: "exec" };
+  l.emit({ raw: { method: "item/started", payload: { item } } });
+  await l.pass(30);
+  expect(l.cuts()).toBe(0);
+  l.emit({ raw: { method: "item/completed", payload: { item } } });
+  await l.pass(15);
+  expect(l.cuts()).toBe(1);
 });

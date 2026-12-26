@@ -66,6 +66,7 @@ function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: bool
     settings: () => settings,
     replaceOwner: () => { original = session; session = crypto.randomUUID(); },
     idle: () => { state = "idle"; },
+    block: () => { state = "blocked"; },
     exitClaude: (to: "shell" | "other") => { foreground = to; return hook("SessionEnd"); },
     finish: async () => { await hook("Stop", { last_assistant_message: "completed reply" }); state = "idle"; }
   };
@@ -300,4 +301,15 @@ describe("herdr configuration and dependency detection", () => {
     await expect(f.provider.createSession(f.input)).rejects.toThrow("(invalid_request)");
     expect(f.calls.some((c) => c.method === "agent.prompt")).toBe(false);
   });
+});
+
+test("herdr 轮询发现 Claude 正在等人点和解除等待时通知执行者", async () => {
+  const f = fixture();
+  await f.provider.createSession(f.input);
+  f.block();
+  await waitFor(() => f.events.some(event => event.status === "blocked"));
+  f.idle();
+  await waitFor(() => f.events.some(event => event.raw?.method === "herdr/status" && event.status === "idle"));
+  expect(f.events.some(event => event.runEvent?.terminal)).toBe(false);
+  await f.finish();
 });
