@@ -119,6 +119,41 @@ test("Codex 答完一轮会自己另起一个不留对话文件的会话，只�
   expect(pack.working().map(one => one.id)).toEqual([CODEX]);
 });
 
+test("主人按 Esc 打断、直接关掉的，不算还在干活；再说一句就又算；只是聊到打断这句话的不算打断", async () => {
+  const { pack, home, state, look, claude, codex, core } = await owner();
+  const at = (minutes: number) => new Date(core.clock.now() - minutes * 60_000).toISOString();
+  const busy = () => pack.working().map(one => one.id).sort();
+  const event = (type: string, minutes: number) => appendFileSync(codex, `${JSON.stringify({ type: "event_msg", timestamp: at(minutes), payload: { type } })}\n`);
+  const row = (type: string, content: unknown, minutes: number) => appendFileSync(claude, `${JSON.stringify({ type, timestamp: at(minutes), message: { role: type, content } })}\n`);
+  state("claude", CLAUDE, join(home, "网站"), 6);
+  event("task_started", 8);
+  expect(busy()).toEqual([CODEX, CLAUDE].sort());
+
+  event("turn_aborted", 5);
+  expect(busy()).toEqual([CLAUDE]);
+  expect(await look({ project: "后台" })).toContain("打断");
+  // 刚说了下一句，对话文件里还没写到，也要算忙。
+  state("codex", CODEX, join(home, "后台"), 4);
+  expect(busy()).toEqual([CODEX, CLAUDE].sort());
+  event("task_started", 4);
+  expect(busy()).toEqual([CODEX, CLAUDE].sort());
+  event("turn_aborted", 3);
+
+  row("user", [{ type: "tool_result", content: "代码里写着 [Request interrupted by user]" }], 5);
+  row("assistant", [{ type: "text", text: "[Request interrupted by user] 是打断的记号" }], 5);
+  expect(busy()).toEqual([CLAUDE]);
+  row("user", [{ type: "text", text: "[Request interrupted by user for tool use]" }], 4);
+  appendFileSync(claude, `${JSON.stringify({ type: "last-prompt" })}\n`);
+  expect(busy()).toEqual([]);
+  row("user", "接着改", 2);
+  state("claude", CLAUDE, join(home, "网站"), 2);
+  expect(busy()).toEqual([CLAUDE]);
+
+  // 没等它停下就关了窗口。
+  writeFileSync(join(home, `.xuanwu/agent-hooks/state-claude-${CLAUDE}.json`), JSON.stringify({ session_id: CLAUDE, cwd: join(home, "网站"), prompt_at: at(2), end_at: at(1) }));
+  expect(busy()).toEqual([]);
+});
+
 test("会话再多也不把目录翻来翻去：按编号里的日期直接找；没有对话文件的，也不会每次都把全部翻一遍", async () => {
   const { home, pack, core } = await owner();
   const id = (i: number) => { const t = (core.clock.now() - (i + 1) * 60_000).toString(16).padStart(12, "0"); return `${t.slice(0, 8)}-${t.slice(8)}-7000-8000-${String(i).padStart(12, "0")}`; };
