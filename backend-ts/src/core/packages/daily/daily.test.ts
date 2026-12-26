@@ -214,7 +214,7 @@ test("远端只读代码活没有开工授权，按活号、实际电脑和目�
   const s = setup(), at = s.yesterday, journal = new Journal(s.store, { now: () => at });
   for (const machine of ["本机", "远端"]) {
     s.projects.report(machine, "/home/demo", [{ path: "/srv/shop", remote: null, usedAt: at }], []);
-    s.projects.set(s.projects.at(machine, "/srv/shop")!.id, { name: machine + "商店" });
+    s.projects.set(s.projects.at(machine, "/srv/shop")!.id, { new_name: machine + "商店" });
   }
   const id = s.store.insert("jobs", { kind: "code_look", task: "查报表", state: "done", result: "汇总无误", started_at: at, ended_at: at, by_owner: 1 });
   journal.log({ job: "J" + id })("file", "code", { path: "/srv/shop/src", machine: "远端" });
