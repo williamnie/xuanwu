@@ -7,7 +7,7 @@ const labels = { off: "未登录", checking: "正在检查", pending: "登录中
 const tones = { off: "idle", checking: "running", pending: "running", ready: "ok", limited: "error", relogin: "error", failed: "error" };
 
 /** 只在登录状态变化时重画，别冲掉刚贴的网址。 */
-export function chatgptPanel(request: LoginRequest) {
+export function chatgptPanel(request: LoginRequest, first = false) {
   const root = tag("section", "lab-section", { "aria-label": "ChatGPT 登录" });
   let previous = "";
   function show(view: ChatGPTView) {
@@ -53,13 +53,15 @@ export function chatgptPanel(request: LoginRequest) {
       }
     } else if (status !== "checking") {
       if (view.message) root.append(tag("div", "lab-problem", {}, view.message));
-      if (status === "ready") root.append(note("玄武会自动续期。在上面选 ChatGPT 模型，试问并保存后才会用。退出后这些模型会暂停。"));
+      if (status === "ready") root.append(note(first ? "登录成功，请在下面选模型试问。" : "玄武会自动续期。在上面选 ChatGPT 模型，试问并保存后才会用。退出后这些模型会暂停。"));
       else if (status === "limited") {
         root.append(note("账号仍然登录着。玄武已暂停使用 ChatGPT，额度恢复后再点“继续使用”。"));
         actions.append(button("继续使用", () => act("resume")));
       } else {
         root.append(note("登录时需允许玄武使用 ChatGPT 套餐额度。玄武会自动续期，额度用完就停，不会转去按量付费。"));
-        actions.append(button(status === "off" ? "登录 ChatGPT" : "重新登录", open));
+        const login = button(status === "off" ? "登录 ChatGPT" : "重新登录", open);
+        if (first) login.classList.add("ds-btn--primary");
+        actions.append(login);
       }
       if (status === "ready" || status === "limited" || status === "relogin") actions.append(button("退出登录", () => act("logout")));
       root.append(actions);

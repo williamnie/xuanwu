@@ -1,0 +1,68 @@
+import { existsSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ChatSettings } from "../packages/chat.ts";
+import type { CoderSettings } from "../packages/coders.ts";
+import type { FileRules } from "../packages/files.ts";
+import { Refused } from "../turn.ts";
+import type { ModelSettings } from "./models.ts";
+import type { SearchChoice } from "./search.ts";
+
+/** 目录下的 settings.json，随时改随时生效。 */
+export interface Settings {
+  dailyUsdAlert?: number;
+  models?: Partial<ModelSettings>;
+  search?: SearchChoice;
+  files?: FileRules;
+  /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */
+  code?: CoderSettings;
+  /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */
+  chats?: { dingtalk?: ChatSettings };
+  /** 别的插件开没开。不写就是开着。 */
+  plugins?: Record<string, { on: boolean }>;
+  /** 每台电脑同时最多几个代码活，不写是两个。 */
+  parallel?: Record<string, number>;
+}
+
+export function settingsOf(dir: string): Settings {
+  const file = join(dir, "settings.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Settings : {};
+}
+
+export function preferences(dir: string, configurable: boolean) {
+  const keep = (change: Partial<Settings>) => {
+    const file = join(dir, "settings.json");
+    writeFileSync(`${file}.new`, JSON.stringify({ ...settingsOf(dir), ...change }, null, 1), { mode: 0o600 });
+    renameSync(`${file}.new`, file);
+  };
+  // 必须在建库、创建登录目录之前判断。先领过网页一次性码也算新目录。
+  const file = join(dir, "onboarding");
+  let step: Step | undefined;
+  if (configurable) {
+    if (existsSync(file)) {
+      const saved = readFileSync(file, "utf8");
+      step = steps.find(one => one === saved);
+    } else if (readdirSync(dir).every(name => [".DS_Store", ".xuanwu", "web-code.json"].includes(name))) {
+      step = "models";
+      writeFileSync(file, step, { mode: 0o600, flag: "wx" });
+    }
+  }
+  const guide = {
+    get step() { return step; },
+    check(given: unknown) {
+      if (!step || given !== step) throw new Refused("这一步已经变了，请刷新网页。");
+      return step;
+    },
+    advance(current: Step) {
+      const next = steps[steps.indexOf(current) + 1];
+      if (next) {
+        writeFileSync(file + ".new", next, { mode: 0o600 });
+        renameSync(file + ".new", file);
+      } else unlinkSync(file);
+      step = next;
+    },
+  };
+  return { keep, guide };
+}
+
+const steps = ["models", "devices", "projects", "plugins"] as const;
+export type Step = typeof steps[number];

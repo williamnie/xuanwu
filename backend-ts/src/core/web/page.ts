@@ -107,7 +107,7 @@ function layout(): void {
   last.hidden = !on || !last.textContent;
   aside.hidden = !settings.root.hidden || (!!panel && !panel.open());
   for (const one of Object.values(panels)) one.side.hidden = one !== panel;
-  document.getElementById("app")!.dataset.wide = String(aside.hidden);
+  app.dataset.wide = String(aside.hidden);
 }
 
 const theme = tag("button", "ds-icon-btn", { type: "button", "aria-label": "切换深浅色" });
@@ -118,14 +118,17 @@ function paintTheme(value: string): void {
 paintTheme(localStorage.getItem("lab-theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 theme.onclick = () => { const value = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; localStorage.setItem("lab-theme", value); paintTheme(value); };
 
+const app = document.getElementById("app")!;
 const aside = tag("aside", "lab-side", {}, tabs, side, ...Object.values(panels).map(one => one.side));
 for (const one of Object.values(panels)) one.root.hidden = true;
-document.getElementById("app")!.className = "lab";
-document.getElementById("app")!.append(
+const stopAll = button("全停", () => post("stop", { ref: "all" }), { icon: "circle-stop", danger: true, title: "停下所有在办的事，不经过模型" });
+app.className = "lab";
+app.hidden = true;
+app.append(
   tag("header", "lab-top", {},
     tag("div", "lab-brand", {}, tag("strong", "", {}, "玄武")), views,
     clock, status, tag("span", "spacer"), trial, tools,
-    button("全停", () => post("stop", { ref: "all" }), { icon: "circle-stop", danger: true, title: "停下所有在办的事，不经过模型" }), theme),
+    stopAll, theme),
   tag("main", "lab-main bg-grid-tech", {}, chat.search, chat.root, settings.root, ...Object.values(panels).map(one => one.root), tag("div", "lab-bottom", {}, last, desk, problem, composer)), aside);
 layout();
 
@@ -149,7 +152,7 @@ document.ondragover = event => { if (event.dataTransfer?.types.includes("Files")
 document.ondrop = event => {
   if (!event.dataTransfer?.files.length) return;
   event.preventDefault();
-  if (!document.querySelector("dialog[open]")) files.add(event.dataTransfer.files);
+  if (!composer.hidden && !document.querySelector("dialog[open]")) files.add(event.dataTransfer.files);
 };
 input.onkeydown = event => { if (menu.key(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); } };
 
@@ -159,7 +162,17 @@ function render(): void {
   const tone = !linked || s.problem ? "error" : s.thinking || s.forwarding ? "running" : "idle";
   const word = !linked ? "断开了" : s.problem ? "模型出错" : s.thinking ? `在想${s.thinking.from === "owner" ? "" : `：${s.thinking.name}`}` : s.forwarding ? "在拨钟" : "闲着";
   paint(status, [tone, word], () => { status.dataset.tone = tone; return [tag("span", "", { title: word }, word)]; });
-  clock.hidden = trial.hidden = tools.hidden = s.real;
+  app.hidden = false;
+  clock.hidden = trial.hidden = tools.hidden = s.real || !!s.onboarding;
+  views.hidden = stopAll.hidden = composer.hidden = desk.hidden = !!s.onboarding;
+  if (s.onboarding) {
+    settings.show(s, undefined, draft?.edit);
+    for (const panel of Object.values(panels)) panel.root.hidden = true;
+    layout();
+    last.hidden = true;
+    if (draft) { restore(draft); draft = undefined; }
+    return;
+  }
   paint(speed, s.forwarding, () => ([["10 分钟", { minutes: 10 }], ["1 小时", { minutes: 60 }], ["1 天", { minutes: 1440 }], ["下一件事", { to: "next" }]] as const)
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
   const pages = s.pages.filter(one => panels[one.id]);
@@ -323,8 +336,8 @@ function gate(command: string): void {
     if (answer?.ok) { location.reload(); return ""; }
     return (await answer?.json().catch(() => undefined) as { error?: string } | undefined)?.error ?? "连不上玄武，看看它还在不在跑";
   });
-  const app = document.getElementById("app")!;
   app.querySelector<HTMLDialogElement>("dialog[open]")?.close();
+  app.hidden = false;
   app.className = "lab-gate-page bg-grid-tech";
   app.replaceChildren(form);
   box.focus();

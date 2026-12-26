@@ -5,7 +5,7 @@ import { button, note, tag } from "./dom.ts";
 import type { ModelView } from "./models.ts";
 
 /** 密钥只在输入框里待到提交，不放进网页快照，也不回填。 */
-export function keyPanel(request: LoginRequest) {
+export function keyPanel(request: LoginRequest, first = false) {
   const root = tag("section", "lab-section", { "aria-label": "接口密钥" });
   const message = tag("div", "lab-note", { role: "status" });
   const report = (error: string) => message.replaceChildren(tag("span", "lab-problem", {}, error));
@@ -41,7 +41,7 @@ export function keyPanel(request: LoginRequest) {
     }
     if (custom && one.hasKey) box.append(note("留空会试着不用密钥连接，能回话才去掉原来的密钥。"));
     if (used) box.append(note("会先试问" + used + "正在用的模型，能回话才换密钥。"));
-    const save = tag("button", "ds-btn", { type: "submit" }, "试问并保存");
+    const save = tag("button", first ? "ds-btn ds-btn--primary" : "ds-btn", { type: "submit" }, first ? "试问并继续" : "试问并保存");
     const cancel = button("取消", async () => edit());
     box.append(tag("div", "lab-actions", {}, save, cancel));
     box.onsubmit = async event => {
@@ -57,7 +57,7 @@ export function keyPanel(request: LoginRequest) {
       busy = false;
       if (ok) {
         editing = "";
-        message.textContent = (name ? name.value : one.name) + (used ? " 已换好，下次就生效。" : " 已试通。请在上面选给主脑或帮手用。");
+        message.textContent = first ? "模型已接上。" : (name ? name.value : one.name) + (used ? " 已换好，下次就生效。" : " 已试通。请在上面选给主脑或帮手用。");
         draw();
       } else {
         for (const control of box.querySelectorAll("input, button")) control.removeAttribute("disabled");
@@ -69,9 +69,10 @@ export function keyPanel(request: LoginRequest) {
 
   function draw() {
     root.replaceChildren(tag("strong", "lab-row-title", {}, "接口密钥"),
-      note("没有 ChatGPT 订阅也能用。用密钥按量付费，试问也可能收费。玄武不会自动切换。"));
+      note(first ? "试通后，主脑和帮手都用这个模型。接口可能按量收费，试问也算一次。" : "没有 ChatGPT 订阅也能用。用密钥按量付费，试问也可能收费。玄武不会自动切换。"));
     for (const one of view.keys) {
       const { provider, name, configured, hasKey } = one, custom = provider === "custom";
+      if (first && editing && editing !== provider) continue;
       const used = [view.main.provider === "key:" + provider && "主脑", view.helper.provider === "key:" + provider && "帮手"].filter(Boolean).join("和");
       const status = hasKey ? "已填密钥" : configured ? "不用密钥" : custom ? "兼容 OpenAI" : "未填密钥";
       const title = tag("div", "lab-row-main", {}, tag("div", "lab-row-title", {}, name),
@@ -102,5 +103,5 @@ export function keyPanel(request: LoginRequest) {
       draw();
     }
   }
-  return { root, show, clear() { if (editing && !busy) edit(); } };
+  return { root, show, get busy() { return busy; }, clear() { if (editing && !busy) edit(); } };
 }

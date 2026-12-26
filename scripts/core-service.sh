@@ -52,7 +52,6 @@ install() {
   mkdir -p "$LOGS"
   if [ "$kind" = hub ]; then
     script=src/core/web/main.ts; args=(--real)
-    [ -s "${CODEX_HOME:-$HOME/.codex}/auth.json" ] || die "这台还没用 ChatGPT 登录 Codex，先运行 codex login"
     # 老玄武配过锁屏提醒的话，接着用那一份。
     old="$AGENTS/com.xiaobei.xuanwu.core.plist"
     [ -z "$MAC" ] || [ ! -f "$old" ] || fcm="$(plutil -extract EnvironmentVariables.XUANWU_FCM_SERVICE_ACCOUNT_FILE raw -expect string -o - "$old" 2>/dev/null)" || fcm=""

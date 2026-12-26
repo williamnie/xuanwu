@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { button, clockText, code, dayText, editor as fieldEditor, type Kid, note, paint, prose, qrCode, row, section, tag } from "./dom.ts";
+import type { ProjectsView } from "../packages/projects/projects.ts";
 import { modelPanel } from "./modelPanel.ts";
 import type { State } from "./state.ts";
 
@@ -38,23 +39,53 @@ interface Actions {
 export function settingsPanel({ ask, post, go, render }: Actions) {
   const nav = tag("nav", "lab-categories", { "aria-label": "设置分类" });
   const body = tag("div", "lab-settings-body");
-  const root = tag("section", "lab-settings", { "aria-label": "设置" }, nav, body);
+  const heading = tag("header", "lab-section", { "aria-live": "polite" });
+  const next = tag("footer", "lab-actions");
+  const root = tag("section", "lab-settings", { "aria-label": "设置" }, nav, heading, body, next);
   root.hidden = true;
-  let current: Tab | undefined;
+  let current: Tab | "projects" | undefined;
   let editing = "";
   /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
   let pairing: { name: string; kind: State["devices"][number]["kind"]; uri: string } | undefined;
   const world = worldForms();
   const deviceInfo = tag("div"), deviceForm = tag("div");
-  const models = modelPanel(async (change, report) => !!await ask("models", change, report),
-    (body, report) => ask("chatgpt", body, report), (body, report) => ask("api-keys", body, report),
-    (body, report) => ask("search", body, report));
+  const makePanel = (first: boolean) => modelPanel(
+    async (change, report) => !!await (first ? ask("onboarding", { step: "models", choice: change.main }, report) : ask("models", change, report)),
+    (body, report) => ask("chatgpt", body, report),
+    (key, report) => first && "act" in key && key.act === "save" ? ask("onboarding", { step: "models", key }, report) : ask("api-keys", key, report),
+    (body, report) => ask("search", body, report), first);
+  const models = makePanel(false);
+  let firstModel: ReturnType<typeof modelPanel> | undefined;
+
+  function guide(step: State["onboarding"]) {
+    root.classList.toggle("lab-guide", !!step);
+    nav.hidden = !!step;
+    heading.hidden = !step;
+    next.hidden = !step || step === "models";
+    if (!step) return;
+    const [number, title, hint] = ({
+      models: [1, "接上模型", "选一种方式，玄武会先试问一句。收到回答后再继续。"],
+      devices: [2, "配手机或桌宠", "模型已接上。配好设备就能收提醒、点同意，也可以以后在设置里配。"],
+      projects: [3, "确认找到的项目", "留下常用的，暂时不用的可以隐藏。以后可以从「设置 → 插件」查看项目。"],
+      plugins: [4, "选要接的插件", "改动马上生效。跳过会保留当前选择，以后可以在设置里改。"],
+    } as const)[step];
+    paint(heading, step, () => [tag("span", "ds-mono-label", {}, `第 ${number} 步 / 共 4 步`),
+      tag("h1", "", {}, title), note(hint)]);
+    paint(next, step, () => {
+      const advance = () => post("onboarding", { step });
+      const proceed = button(step === "plugins" ? "开始使用" : step === "projects" ? "确认并继续" : "下一步", advance);
+      proceed.classList.add("ds-btn--primary");
+      return [button("跳过", advance), proceed];
+    });
+  }
 
   const edit = (id: string) => button("改", async () => { editing = id; render(); }, { small: true });
   const editor = (id: string, title: string, value: string, rows: number, save: (text: string) => Promise<boolean>) =>
     fieldEditor(id, title, value, rows, save, () => { editing = ""; render(); });
 
-  function show(s: State, tab: Tab | undefined, draft?: string) {
+  function show(s: State, selected: Tab | undefined, draft?: string) {
+    const tab = s.onboarding ?? selected;
+    guide(s.onboarding);
     if (pairing && s.devices.some(device => device.name === pairing!.name && !device.waiting)) pairing = undefined;
     if (tab !== current) {
       if (current === "devices") paint(deviceInfo, null, () => []);
@@ -62,6 +93,7 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
       current = tab;
       body.scrollTop = 0;
       models.clear();
+      firstModel = undefined;
     }
     root.hidden = !tab;
     if (!tab) {
@@ -80,10 +112,20 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
     // 编辑时保留原来的输入框和光标。其它栏的快照仍能照常更新。
     const draw = (data: unknown, children: () => Kid[]) => paint(body, [tab, editing || data], children);
     switch (tab) {
-      case "models":
-        models.show(s.models!, draft);
-        draw(null, () => [models.root]);
+      case "models": {
+        const panel = s.onboarding ? (firstModel ??= makePanel(true)) : models;
+        panel.show(s.models!, draft);
+        draw(null, () => [panel.root]);
         break;
+      }
+      case "projects": {
+        const view = s.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined;
+        draw(view, () => [section("项目", (view?.projects ?? []).map(one =>
+          row(one.name, one.places.map(place => note(place.machine + " · " + place.path)),
+            [button(one.hidden ? "重新列出" : "隐藏", () => post("page", { id: "projects", act: "set", project: one.id, set: { hidden: !one.hidden } }), { small: true })], one.hidden)),
+          "还没找到项目。以后在仓库里用 Codex 或 Claude，玄武会自动登记。")]);
+        break;
+      }
       case "plugins": draw(s.plugins, () => pluginsTab(s)); break;
       case "devices":
         paint(body, tab, () => [deviceInfo, deviceForm]);
@@ -192,7 +234,8 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
         return tag("div", "lab-field", {}, tag("span", "ds-mono-label", {}, one.asks ?? ""), box, tag("div", "lab-actions", {},
           button("接上", async () => flip(true, box.value.trim())(), { icon: "check", small: true }), button("取消", async () => { editing = ""; render(); }, { icon: "x", small: true })));
       }
-      return row(one.name, [note(one.on && one.state ? one.state : one.about)], [one.on ? button("拔掉", flip(false), { icon: "x", small: true, title: "它记的东西留着，接回来还在" }) : button("接上", one.asks ? async () => { editing = `plug:${one.id}`; render(); } : flip(true), { icon: "play", small: true })], !one.on);
+      const open = one.id === "projects" && one.on && !s.onboarding ? [button("查看项目", async () => go("projects"), { small: true })] : [];
+      return row(one.name, [note(one.on && one.state ? one.state : one.about)], [...open, one.on ? button("拔掉", flip(false), { icon: "x", small: true, title: "它记的东西留着，接回来还在" }) : button("接上", one.asks ? async () => { editing = `plug:${one.id}`; render(); } : flip(true), { icon: "play", small: true })], !one.on);
     }), "")];
   }
 
@@ -226,19 +269,19 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
         note(kind === "node" ? "只显示这一次，十分钟没人用就作废。连上以后玄武就能在那台看文件、派代码活，规矩跟这台一样；那台不能替你说话。" : "只显示这一次，十分钟没人用就作废。谁拿到它谁就能替你说话，别发给别人。"),
       ], "");
     };
-    paint(deviceInfo, [pairing, s.devices, s.backup, s.browsers, s.bare, s.real], () => [
+    paint(deviceInfo, [pairing, s.devices, s.backup, s.browsers, s.bare, s.real, s.onboarding], () => [
       code(),
-      s.backup && tag("section", "lab-section", {}, tag("p", s.backup.error ? "lab-problem" : "lab-note", { role: "status" },
+      !s.onboarding && s.backup && tag("section", "lab-section", {}, tag("p", s.backup.error ? "lab-problem" : "lab-note", { role: "status" },
         s.backup.last ? `上次备份在 ${dayText(s.backup.last)} ${clockText(s.backup.last)}` : s.backup.error ? "还没有备份" : "正在做第一次备份",
         s.backup.error && "。备份遇到问题，" + s.backup.error),
         s.backup.skipped?.length ? note(`有 ${s.backup.skipped.length} 个文件像是带着密钥，没备：${s.backup.skipped.slice(0, 5).join("、")}${s.backup.skipped.length > 5 ? "……" : ""}。要留就自己另存一份`) : null),
       ...(s.bare ? [section("凭据没藏住", [note("这台电脑没有能用的隔离工具，玄武跑的命令读得到它自己的凭据。Linux 上装好 bwrap 再重启它")], "")] : []),
-      ...(s.real ? [section("认过的浏览器", s.browsers.map(one => row(one.name, [note(`${dayText(one.at)} ${clockText(one.at)} 认的`)], [button("撤掉", () => post("forget", { id: one.id }), { icon: "x", small: true, title: "它马上看不到也动不了" })])), "")] : []),
+      ...(s.real && !s.onboarding ? [section("认过的浏览器", s.browsers.map(one => row(one.name, [note(`${dayText(one.at)} ${clockText(one.at)} 认的`)], [button("撤掉", () => post("forget", { id: one.id }), { icon: "x", small: true, title: "它马上看不到也动不了" })])), "")] : []),
       section("你的设备", s.devices.map(device => row(device.name, [note(`${device.kind === "node" ? "干活的电脑，" : ""}${device.waiting ? "码还没人用" : device.online ? "开着" : "没连着"}${device.waiting || device.usedAt === null ? "" : `，${dayText(device.usedAt)} ${clockText(device.usedAt)} 用过`}${device.push ? "；锁屏时会提醒" : ""}`)],
-        [button("撤掉", async () => { if (await post("unpair", { id: device.id }) && pairing?.name === device.name) { pairing = undefined; render(); } }, { icon: "x", small: true, title: "它的凭据马上作废" })], device.waiting)), "还没有。手机和桌宠配上以后，说的是同一段对话；别的电脑配上以后，玄武能在那台干活"),
+        [button("撤掉", async () => { if (await post("unpair", { id: device.id }) && pairing?.name === device.name) { pairing = undefined; render(); } }, { icon: "x", small: true, title: "它的凭据马上作废" })], device.waiting)), s.onboarding ? "还没配设备。手机、桌宠和网页共用同一段对话。" : "还没有。手机和桌宠配上以后，说的是同一段对话；别的电脑配上以后，玄武能在那台干活"),
     ]);
-    paint(deviceForm, editing || s.devices, () => [
-      section("配一台", [naming("phone", "配手机", free("手机")), naming("pet", "配桌宠", free("桌宠")), naming("node", "配电脑", free("电脑", "-"))], ""),
+    paint(deviceForm, [s.onboarding, editing || s.devices], () => [
+      section("配一台", [naming("phone", "配手机", free("手机")), naming("pet", "配桌宠", free("桌宠")), ...(!s.onboarding ? [naming("node", "配电脑", free("电脑", "-"))] : [])], ""),
       tag("section", "lab-section", {}, note("它们要跟这台电脑在同一个局域网里。传输没有加密，别在外面的公共网络上用。一台都没配的时候，这台电脑不对局域网开口。")),
     ]);
   }

@@ -271,3 +271,15 @@
   .lab-categories .ds-nav-item { padding-inline: var(--space-1-5); }
   .lab-settings-body .lab-section { padding: var(--space-3); }
 }
+
+/* 首次设置只摆当前这一步，长名单在标题和操作之间滚动。 */
+.lab[hidden] { display: none; }
+.lab-settings.lab-guide {
+  flex: 0 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-width: var(--composer-max-width);
+}
+.lab-guide h1 { font-size: var(--text-3xl); font-weight: 650; margin: 0; }
+.lab-guide > footer { border-top: 1px solid var(--border-color); justify-content: flex-end; padding: var(--space-3) var(--space-4); }
+.lab-guide .lab-settings-body > div > .lab-section:last-child { border-bottom: 0; }

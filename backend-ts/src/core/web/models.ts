@@ -1,8 +1,9 @@
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { usageFrom } from "../usage.ts";
 import { type KeyView, openKeys } from "../apiKeys.ts";
 import type { KeyFetch } from "../keyBrain.ts";
 import { type ChatGPTMock, type ChatGPTView, openChatGPT } from "../chatgpt.ts";
-import { type Brain, codexBrain, type Used } from "../model.ts";
+import { type Brain, brainOf, codexBrain, type Used } from "../model.ts";
 import { modelFailure } from "../modelFailure.ts";
 import { Refused } from "../turn.ts";
 import { openSearch, type SearchChoice, type SearchView } from "./search.ts";
@@ -55,7 +56,15 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
       catch { console.warn(`[core] 上次选的${label[role]}用不了，先用启动时指定的模型`); }
     }
     const fallback = { provider: CODEX, model: defaults[role] };
-    return { choice: fallback, brain: await make(fallback) };
+    try { return { choice: fallback, brain: await make(fallback) }; }
+    catch {
+      // 启动指定的型号也可能已经下架。只借 Pi 的内置列表让网页能选，不拿别的凭据代答。
+      const runtime = await ModelRuntime.create({ modelsPath: null, authPath: "/dev/null", refreshOnCreate: false });
+      const model = runtime.getModel(CODEX, fallback.model) ?? runtime.getModels(CODEX)[0];
+      const brain = brainOf(runtime, model);
+      brain.online = false;
+      return { choice: fallback, brain };
+    }
   }
   let active = { main: await initial("main"), helper: await initial("helper") };
   const { runtime } = active.main.brain;
@@ -78,6 +87,42 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
     } catch (error) {
       if (error instanceof Refused) throw error;
       throw new Refused("没保存，试问失败。" + problem(error, until));
+    } finally { saving = false; }
+  }
+
+  /** 第一次只选一个型号，试问一次，主脑和帮手各自拿一个运行时。 */
+  async function connect(body: Record<string, unknown>, signal: AbortSignal, keep: (change: { models: ModelSettings }) => void, spent: (usage: Used) => void) {
+    if (saving) throw new Refused("还在试问模型，等它答完再改。");
+    saving = true;
+    const until = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
+    const test = async (brain: Brain) => {
+      brain.onUsage = spent;
+      await probe(brain, until);
+    };
+    try {
+      let choice: Choice | undefined;
+      if (body.key) {
+        const key = body.key as Record<string, unknown>;
+        if (key.act !== "save") throw new Refused("请填好接口再试。");
+        await keys.change(key, [], test);
+        const saved = keys.view().find(one => one.provider === key.provider)!;
+        choice = { provider: "key:" + saved.provider, model: saved.model };
+      } else {
+        choice = choices().find(one => matches(one, body.choice));
+        if (!choice) throw new Refused("请先选一个模型。");
+      }
+      const main = await make(choice);
+      if (!body.key) await test(main);
+      const helper = await make(choice);
+      until.throwIfAborted();
+      main.onUsage = active.main.brain.onUsage;
+      helper.onUsage = active.helper.brain.onUsage;
+      try { keep({ models: { main: choice, helper: choice } }); }
+      catch { throw new Refused("设置没写进去，请检查数据目录能不能写。"); }
+      active = { main: { choice, brain: main }, helper: { choice, brain: helper } };
+    } catch (error) {
+      if (error instanceof Refused) throw error;
+      throw new Refused("试问失败。" + problem(error, until));
     } finally { saving = false; }
   }
 
@@ -126,7 +171,7 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
         try { await search.save(body, active.helper.brain, signal, keep); }
         finally { saving = false; }
       },
-      save, apiKeys, start: chatgpt.start, close: chatgpt.close,
+      connect, save, apiKeys, start: chatgpt.start, close: chatgpt.close,
       chatgpt(body: Record<string, unknown>) {
         if (saving) throw new Refused("还在试问模型，等它答完再改登录。");
         return chatgpt.act(body);

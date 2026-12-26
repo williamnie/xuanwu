@@ -2,12 +2,12 @@
 import { chatgptPanel, type LoginRequest } from "./chatgptPanel.ts";
 import { keyPanel } from "./keyPanel.ts";
 import { searchPanel } from "./searchPanel.ts";
-import { note, tag } from "./dom.ts";
+import { note, paint, tag } from "./dom.ts";
 import type { ModelSettings, ModelView } from "./models.ts";
 
 /** 两格一起保存。试问时留在原地，随时推来的对话、用量等变化不打断选择。 */
-export function modelPanel(save: (change: Partial<ModelSettings>, report: (text: string) => void) => Promise<boolean>, login: LoginRequest, keyRequest: LoginRequest, searchRequest: LoginRequest) {
-  const account = chatgptPanel(login), keys = keyPanel(keyRequest), search = searchPanel(searchRequest);
+export function modelPanel(save: (change: Partial<ModelSettings>, report: (text: string) => void) => Promise<boolean>, login: LoginRequest, keyRequest: LoginRequest, searchRequest: LoginRequest, first = false) {
+  const account = chatgptPanel(login, first), keys = keyPanel(keyRequest, first), search = searchPanel(searchRequest);
   const main = tag("select", "ds-input", { "aria-label": "主脑", "data-draft": "主脑" });
   const helper = tag("select", "ds-input", { "aria-label": "帮手", "data-draft": "帮手" });
   const field = (title: string, control: HTMLSelectElement, about: string) =>
@@ -28,6 +28,37 @@ export function modelPanel(save: (change: Partial<ModelSettings>, report: (text:
     submit, message, note("这里的选择不影响派出去写代码时用的模型。"));
 
   const root = tag("div", "", {}, form, search.root, keys.root, account.root);
+  const tabs = tag("nav", "ds-tabs", { "aria-label": "接入方式" });
+  const ways = [["openai", "ChatGPT 登录"], ["key", "接口密钥"], ["openai-codex", "沿用 Codex"]] as const;
+  let way: string = "openai";
+  if (first) {
+    root.replaceChildren(tabs, account.root, keys.root, form);
+    submit.classList.add("ds-btn--primary");
+    submit.textContent = "试问并继续";
+    main.setAttribute("aria-label", "选模型");
+    form.replaceChildren(field("选模型", main, "主脑和帮手先用同一个模型，以后可以在设置里分开选。"), submit, message);
+  }
+  function choose() {
+    paint(tabs, way, () => ways.map(([id, name]) => {
+      const tab = tag("button", "", { type: "button", ...(id === way ? { "aria-current": "page" } : {}) }, name);
+      tab.onclick = () => {
+        if (busy || keys.busy || way === id) return;
+        keys.clear();
+        message.replaceChildren();
+        way = id;
+        choose();
+      };
+      return tab;
+    }));
+    account.root.hidden = way !== "openai";
+    keys.root.hidden = way !== "key";
+    form.hidden = way === "key" || (way === "openai" && view.chatgpt.status !== "ready");
+    const available = view.choices.filter(one => one.provider === way);
+    const picked = available.find(one => key(one) === main.value) ?? available.find(one => one.model === view.main.model);
+    main.replaceChildren(...available.map(one => tag("option", "", { value: key(one) }, one.model)));
+    if (picked) main.value = key(picked);
+    submit.disabled = busy || !main.value;
+  }
   let view: ModelView, busy = false;
   const key = (one: ModelSettings["main"]) => one.provider + "/" + one.model;
   function reset() {
@@ -39,11 +70,16 @@ export function modelPanel(save: (change: Partial<ModelSettings>, report: (text:
   function show(next: ModelView, draft?: string) {
     account.show(next.chatgpt);
     keys.show(next, draft);
-    search.show(next.search);
+    if (!first) search.show(next.search);
     if (view && JSON.stringify({ ...view, search: next.search }) === JSON.stringify(next)) return;
     if (view && view.chatgpt.status !== next.chatgpt.status && !busy) message.replaceChildren();
-    const selected = [main, helper].map(box => !busy && box.value !== box.dataset.saved ? box.value : "");
     view = next;
+    if (first) {
+      if (draft && view.keys.some(one => one.provider === draft)) way = "key";
+      choose();
+      return;
+    }
+    const selected = [main, helper].map(box => !busy && box.value !== box.dataset.saved ? box.value : "");
     const names = new Map(view.keys.map(one => ["key:" + one.provider, one.name + (one.hasKey ? " · 按量付费" : "")]));
     for (const [box, current] of [[main, view.main], [helper, view.helper]] as const) {
       box.replaceChildren(...view.choices.map(one => tag("option", "", { value: key(one) },
@@ -61,18 +97,24 @@ export function modelPanel(save: (change: Partial<ModelSettings>, report: (text:
   }
   function update() {
     showBilling();
-    submit.disabled = busy || main.value === key(view.main) && helper.value === key(view.helper);
+    submit.disabled = busy || !first && main.value === key(view.main) && helper.value === key(view.helper);
   }
   main.onchange = helper.onchange = () => { update(); message.replaceChildren(); };
   form.onsubmit = async event => {
     event.preventDefault();
     if (busy || submit.disabled) return;
     const change: Partial<ModelSettings> = {};
-    if (main.value !== key(view.main)) change.main = view.choices.find(one => key(one) === main.value);
-    if (helper.value !== key(view.helper)) change.helper = view.choices.find(one => key(one) === helper.value);
+    if (first || main.value !== key(view.main)) change.main = view.choices.find(one => key(one) === main.value);
+    if (!first && helper.value !== key(view.helper)) change.helper = view.choices.find(one => key(one) === helper.value);
     busy = main.disabled = helper.disabled = submit.disabled = true;
     message.replaceChildren(tag("span", "ds-spinner"), " 正在等新模型回话…");
     const ok = await save(change, error => message.replaceChildren(tag("span", "lab-problem", {}, error)));
+    if (first) {
+      busy = main.disabled = helper.disabled = false;
+      submit.disabled = ok;
+      if (ok) message.textContent = "模型已接上。";
+      return;
+    }
     if (ok) { view = { ...view, ...change }; message.textContent = "已保存，下一回合就用新模型。"; }
     reset();
     busy = main.disabled = helper.disabled = false;

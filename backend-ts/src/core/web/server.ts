@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { lockHome } from "../backup/archive.ts";
@@ -28,11 +28,10 @@ import { Projects } from "../packages/projects/book.ts";
 import { mentioned, projectsPackage } from "../packages/projects/projects.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { type ChatSettings, chatPackage } from "../packages/chat.ts";
-import type { FileRules } from "../packages/files.ts";
 import { type Coder, MOST } from "../packages/code.ts";
-import { type CoderSettings, openCoders } from "../packages/coders.ts";
+import { openCoders } from "../packages/coders.ts";
 import { researchPackage } from "../packages/research.ts";
-import { openSearch, type SearchChoice } from "./search.ts";
+import { openSearch } from "./search.ts";
 import { veil } from "../packages/open.ts";
 import { eventStream } from "../sse.ts";
 import { Asks, NeedsCode } from "./asks.ts";
@@ -40,7 +39,8 @@ import { Browsers, cookieOf } from "./browsers.ts";
 import { modelSorter } from "../packages/sorter.ts";
 import { parseRef, Refused } from "../turn.ts";
 import page from "./index.html";
-import { type ModelDefaults, type ModelSettings, openModels } from "./models.ts";
+import { type ModelDefaults, openModels } from "./models.ts";
+import { preferences, type Settings, settingsOf } from "./preferences.ts";
 import { labWorld } from "./seed.ts";
 import { historyOf } from "./history.ts";
 import { type State, stateOf } from "./state.ts";
@@ -50,15 +50,8 @@ const WEB = "网页";
 const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
-/** 目录下的 settings.json，随时改随时生效。 */
-interface Settings { dailyUsdAlert?: number; models?: Partial<ModelSettings>; search?: SearchChoice; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings }; /** 别的插件开没开。不写就是开着。 */ plugins?: Record<string, { on: boolean }>; /** 每台电脑同时最多几个代码活，不写是两个。 */ parallel?: Record<string, number> }
 /** 能插能拔的一个。make 是接上时现做，save 是记进设置里的样子。 */
 interface Plug { name: string; about: string; on(): boolean; make(): Package; save(on: boolean): Partial<Settings>; /** 接上之前还差主人填什么。 */ asks?(): string | null; before?(body: Body, signal: AbortSignal): Promise<void>; after?(): void }
-function settingsOf(dir: string): Settings {
-  const file = join(dir, "settings.json");
-  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Settings : {};
-}
-
 /** 从启动参数和设置里选模型，或像考题那样直接接上给定的模型。 */
 type LabModels = { models: ModelDefaults; real: boolean }
   | { models?: never; brain: Brain; researcher?: Brain; /** 别人的来信先由它分。不给就全部直接叫醒 agent。 */ sorter?: Brain };
@@ -82,6 +75,7 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
 async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
+  const { keep, guide } = preferences(dir, !!options.models);
   // 拨快过的钟，重启后不能倒回去。
   const clockFile = join(dir, "clock.json");
   const readSearch = () => settingsOf(dir).search;
@@ -173,11 +167,6 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     } satisfies Plug } : {}),
   };
   const plugged = (id: string) => core.packages.some(pack => pack.id === id);
-  const keep = (change: Partial<Settings>) => {
-    const file = join(dir, "settings.json");
-    writeFileSync(`${file}.new`, JSON.stringify({ ...settingsOf(dir), ...change }, null, 1), { mode: 0o600 });
-    renameSync(`${file}.new`, file);
-  };
   let port = options.port;
   const mcp = real ? new Mcp({ veil: guard, dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
   const core: Core = new Core({
@@ -243,7 +232,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     asks: () => asks.all().map(ask => ask.ref), plugged: () => core.packages.flatMap(pack => pack.phone?.cards(at => new Date(at).toISOString()) ?? []).map(card => ({ id: card.id, at: card.updated_at })),
     here: tap => !(real && tap) && clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
-  const state = (): State => stateOf(core, { real, backup: backup?.status, models: brains.models?.view(), approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
+  const state = (): State => stateOf(core, { real, onboarding: guide.step, backup: backup?.status, models: brains.models?.view(), approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
     plugins: Object.entries(plugs).map(([id, one]) => ({ id, name: one.name, about: one.about, on: plugged(id), asks: one.asks?.() ?? null, state: id === "dingtalk" ? core.packages.find(pack => pack.id === id)?.now?.().rows[0] ?? "" : "" })),
     pages: core.packages.flatMap(({ id, page }) => page ? [{ id, name: page.name, view: page.view() }] : []), devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
@@ -306,6 +295,15 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
 
   /** 主人在网页上能做的事。按钮都直接绑定那一件，不经过模型。 */
   const doors: Record<string, (body: Body, signal: AbortSignal) => unknown> = {
+    onboarding: async (body, signal) => {
+      const step = guide.check(body.step);
+      if (step === "models") {
+        if (real && !cover && body.key) throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
+        await brains.models!.connect(body, signal, keep, spent);
+      }
+      guide.advance(step);
+      core.changed();
+    },
     search: async (body, signal) => {
       if (!brains.models) throw new Refused("这里不能改搜索。");
       if (real && !cover && body.apiKey) throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
@@ -550,8 +548,9 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Refused("内容没写对");
         server.timeout(request, 0); // 有的要等主人去别处点
         const answer = await doors[name](body as Body, request.signal);
-        return Response.json(answer ?? {}, name === "chatgpt" || name === "api-keys" || name === "search" ? { headers: { "cache-control": "no-store" } } : {});
+        return Response.json(answer ?? {}, name === "onboarding" || name === "chatgpt" || name === "api-keys" || name === "search" ? { headers: { "cache-control": "no-store" } } : {});
       } catch (error) {
+        if (name === "onboarding") return Response.json({ error: error instanceof Refused ? error.message : "没能保存进度，请重试。" }, { status: 409, headers: { "cache-control": "no-store" } });
         if (name === "search") return Response.json({ error: error instanceof Refused ? error.message : "搜索没改成，请重试。" }, { status: 409, headers: { "cache-control": "no-store" } });
         if (name === "api-keys") return Response.json({ error: error instanceof Refused ? error.message : "密钥没改成，请重试。" }, { status: 409 });
         if (name === "chatgpt") return Response.json({ error: error instanceof Refused ? error.message : "登录请求没办成，请重试。" }, { status: 409 });
