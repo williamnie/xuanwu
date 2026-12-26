@@ -1,3 +1,4 @@
+import type { ModelView } from "./models.ts";
 import type { McpView } from "../packages/mcp.ts";
 import { type Attached, filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
@@ -15,6 +16,7 @@ export interface State {
   /** 给主人看的提示，模型恢复了就是空的。 */
   problem: string | null;
   model: string;
+  models?: ModelView;
   tokensToday: number;
   talk: Array<{ id: number; at: number; how: string; /** 从哪个入口。 */ from: string; text: string; did: string[]; files: Array<Pick<Attached, "id" | "kind" | "name" | "size">> }>;
   todos: Array<{ ref: string; title: string; by: string; state: string; next: string; nextAt: number | null; known: string }>;
@@ -51,7 +53,7 @@ export interface State {
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "plugins" | "pages" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
+export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "models" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "plugins" | "pages" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
   const now = clock.now();
   const turn = loop.current;

@@ -1,5 +1,5 @@
 import { stamp } from "../clock.ts";
-import type { Brain } from "../model.ts";
+import { type BrainSource, brainOfTask } from "../model.ts";
 import type { Sorter, To } from "../sort.ts";
 
 const RULE = `别人发给主人的信先到你这里。你只决定每封去哪，不回话，也不办事。这些原话主人自己也看得到。
@@ -16,8 +16,9 @@ keep：只存着。客气、闲聊、分享、只打了招呼还没说事、广�
 const MAX = 1500;
 
 /** 用模型分。一批信一次问完，看不到记忆、文件和 agent 的对话。 */
-export function modelSorter(brain: Brain): Sorter {
+export function modelSorter(source: BrainSource): Sorter {
   return async (letters, desk, signal) => {
+    const brain = brainOfTask(source);
     const part = (title: string, rows: string[]) => `${title}：${rows.length ? `\n${rows.map(row => `  ${row}`).join("\n")}` : "没有"}`;
     const text = [`现在 ${stamp(desk.now)}`, `主人写的“什么该叫我”：${desk.care.trim() ? `\n${desk.care.trim()}` : "还没写"}`, part("他和助理在办的事", desk.doing), part("等他点的卡、等着做的动作", desk.cards),
       ...letters.map(({ id, text, body, before }) => `—— id ${id} ——\n${before.length ? `${part("同一个对话前面几句（他们的原话）", before)}\n` : ""}程序核实过的：${text}\n对方写的原文：${JSON.stringify(body.length > MAX ? `${body.slice(0, MAX)}…（后面还有）` : body)}`)].join("\n\n");

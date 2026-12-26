@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Door } from "../app/door.ts";
@@ -36,6 +36,7 @@ import { Browsers, cookieOf } from "./browsers.ts";
 import { modelSorter } from "../packages/sorter.ts";
 import { parseRef, Refused } from "../turn.ts";
 import page from "./index.html";
+import { type ModelDefaults, type ModelSettings, openModels } from "./models.ts";
 import { labWorld } from "./seed.ts";
 import { type State, stateOf } from "./state.ts";
 
@@ -45,7 +46,7 @@ const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
 /** 目录下的 settings.json，随时改随时生效。 */
-interface Settings { search?: SearchSettings; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings }; /** 别的插件开没开。不写就是开着。 */ plugins?: Record<string, { on: boolean }>; /** 每台电脑同时最多几个代码活，不写是两个。 */ parallel?: Record<string, number> }
+interface Settings { models?: Partial<ModelSettings>; search?: SearchSettings; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings }; /** 别的插件开没开。不写就是开着。 */ plugins?: Record<string, { on: boolean }>; /** 每台电脑同时最多几个代码活，不写是两个。 */ parallel?: Record<string, number> }
 /** 能插能拔的一个。make 是接上时现做，save 是记进设置里的样子。 */
 interface Plug { name: string; about: string; on(): boolean; make(): Package; save(on: boolean): Partial<Settings>; /** 接上之前还差主人填什么。 */ asks?(): string | null; before?(body: Body, signal: AbortSignal): Promise<void>; after?(): void }
 function settingsOf(dir: string): Settings {
@@ -58,16 +59,22 @@ function searchSettings(dir: string): SearchSettings {
   return { provider: saved?.provider, endpoint: saved?.endpoint, apiKey: process.env.XUANWU_SEARCH_KEY };
 }
 
+/** 从启动参数和设置里选模型，或像考题那样直接接上给定的模型。 */
+type LabModels = { models: ModelDefaults; real: boolean }
+  | { models?: never; brain: Brain; researcher?: Brain; /** 别人的来信先由它分。不给就全部直接叫醒 agent。 */ sorter?: Brain };
+
 /**
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 别人的来信先由它分。不给就全部直接叫醒 agent。 */ sorter?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 问得到主人自己的会话的电脑，测试用。 */ sites?(): Site[]; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
+export async function startLab(options: LabModels & { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 问得到主人自己的会话的电脑，测试用。 */ sites?(): Site[]; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
   const clockFile = join(dir, "clock.json");
-  const real = options.researcher;
+  const brains = options.models ? await openModels(dir, options.models, settingsOf(dir).models, options.real) : options;
+  const real = !!brains.researcher;
+  const researcher = () => brains.researcher!;
   const home = realpathSync(options.home ?? homedir());
   const clock = new RealClock(!real && existsSync(clockFile) ? (JSON.parse(readFileSync(clockFile, "utf8")) as { skew: number }).skew : 0);
   const lab = real ? undefined : labWorld(dir, clock);
@@ -144,11 +151,21 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
     } satisfies Plug } : {}),
   };
   const plugged = (id: string) => core.packages.some(pack => pack.id === id);
-  const keep = (change: Partial<Settings>) => writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...settingsOf(dir), ...change }, null, 1), { mode: 0o600 });
+  const keep = (change: Partial<Settings>) => {
+    const file = join(dir, "settings.json");
+    writeFileSync(`${file}.new`, JSON.stringify({ ...settingsOf(dir), ...change }, null, 1), { mode: 0o600 });
+    renameSync(`${file}.new`, file);
+  };
   let port = options.port;
   const mcp = real ? new Mcp({ veil: cover, dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
   const core: Core = new Core({
-    dir, clock, brain: options.brain, packages: [...(lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), agentPackage({ brain: real!, core: () => core, web: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), mcp!.package(), installPackage({ skills: new Skills(join(dir, "skills")) })]), ...Object.values(plugs).filter(one => one.on()).map(one => one.make())], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
+    dir, clock, get brain() { return brains.brain; },
+    packages: [...(lab ? lab.world.packages() : [
+      researchPackage({ brain: researcher, source: () => sourceOf(searchSettings(dir)) }),
+      agentPackage({ brain: researcher, core: () => core, web: () => sourceOf(searchSettings(dir)) }),
+      ...nodes!.packages(), mcp!.package(), installPackage({ skills: new Skills(join(dir, "skills")) }),
+    ]), ...Object.values(plugs).filter(one => one.on()).map(one => one.make())],
+    dailyTokenAlert: options.dailyTokenAlert, sorter: brains.sorter && modelSorter(() => brains.sorter!),
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;
@@ -208,7 +225,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     asks: () => asks.all().map(ask => ask.ref), plugged: () => core.packages.flatMap(pack => pack.phone?.cards(at => new Date(at).toISOString()) ?? []).map(card => ({ id: card.id, at: card.updated_at })),
     here: tap => !(real && tap) && clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
-  const state = (): State => stateOf(core, { real: !!real, approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
+  const state = (): State => stateOf(core, { real, models: brains.models?.view(), approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
     plugins: Object.entries(plugs).map(([id, one]) => ({ id, name: one.name, about: one.about, on: plugged(id), asks: one.asks?.() ?? null, state: id === "dingtalk" ? core.packages.find(pack => pack.id === id)?.now?.().rows[0] ?? "" : "" })),
     pages: core.packages.flatMap(({ id, page }) => page ? [{ id, name: page.name, view: page.view() }] : []), devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
@@ -226,9 +243,9 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
       for (const send of pages.keys()) send(`data: ${text}\n\n`);
     }, 20);
   }
-  const usedBefore = options.brain.onUsage;
-  options.brain.onUsage = used => { if (used.output) problem = null; usedBefore?.(used); };
-  for (const helper of new Set([real, options.sorter])) if (helper && helper !== options.brain) helper.onUsage = used => usedBefore?.(used);
+  const usedBefore = brains.brain.onUsage;
+  brains.brain.onUsage = used => { if (used.output) problem = null; usedBefore?.(used); };
+  for (const helper of new Set([brains.researcher, brains.sorter])) if (helper && helper !== brains.brain) helper.onUsage = used => usedBefore?.(used);
 
   /** 往后拨，路上该响的一样一样响。正在倒数的按真时间数完，主人开口或按停就不再拨。 */
   async function forward(ms: number, stopWhenNews: boolean): Promise<void> {
@@ -271,6 +288,11 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
 
   /** 主人在网页上能做的事。按钮都直接绑定那一件，不经过模型。 */
   const doors: Record<string, (body: Body, signal: AbortSignal) => unknown> = {
+    models: async (body, signal) => {
+      if (!brains.models) throw new Refused("这里不能换模型");
+      await brains.models.save(body, signal, keep, spent);
+      core.changed();
+    },
     say: body => {
       halt(); useNow(WEB);
       const files = core.attachments.pick(body.files);

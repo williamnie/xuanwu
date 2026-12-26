@@ -7,6 +7,7 @@ import { filesOf } from "./attachments.ts";
 import { MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
 import type { Letter, Mail } from "./inbox.ts";
+import type { Brain } from "./model.ts";
 import { modelFailure } from "./modelFailure.ts";
 import role from "./role.md" with { type: "text" };
 import { buildTools, handing, toolKey } from "./tools.ts";
@@ -24,6 +25,7 @@ const textOf = (message: AssistantMessage) => message.content.filter(part => par
 export class Loop {
   current?: Turn;
   private session?: AgentSession;
+  private sessionBrain?: Brain;
   private running?: Promise<void>;
   private again = false;
   private failures = 0;
@@ -176,8 +178,7 @@ export class Loop {
 
   /** 换新的一段会话。前情从库里拼，会话文件随时可以丢。 */
   fresh(): void {
-    this.session?.dispose();
-    this.session = undefined;
+    this.close();
     rmSync(this.sessionDir, { recursive: true, force: true });
   }
   private get sessionDir(): string { return join(this.core.options.dir, "sessions"); }
@@ -195,11 +196,11 @@ export class Loop {
 
   private async open(): Promise<AgentSession> {
     const front = this.front(), key = `${toolKey(this.core)}\n${front}`;
-    if (this.session && this.frontUsed === key) return this.session;
-    // 主人改了习惯或记忆：同一段对话接着用，只把最前面那段换成新的。
+    const { brain, dir } = this.core.options;
+    if (this.session && this.sessionBrain === brain && this.frontUsed === key) return this.session;
+    // 换模型、习惯或记忆都只在回合开始时重开，接着用原来的会话文件。
     this.close();
     this.frontUsed = key;
-    const { brain, dir } = this.core.options;
     mkdirSync(this.sessionDir, { recursive: true });
     const manager = SessionManager.continueRecent(dir, this.sessionDir);
     if (!manager.getEntryCount()) {
@@ -233,9 +234,10 @@ export class Loop {
       ...hand, resourceLoader, settingsManager, sessionManager: manager,
     });
     settle(session);
+    this.sessionBrain = brain;
     this.session = session;
     return session;
   }
 
-  close(): void { this.session?.dispose(); this.session = undefined; }
+  close(): void { this.session?.dispose(); this.session = undefined; this.sessionBrain = undefined; }
 }

@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import { MINUTE, stamp } from "../clock.ts";
 import type { Core } from "../core.ts";
 import { COMPACT_AT } from "../loop.ts";
-import type { Brain } from "../model.ts";
+import { type Brain, type BrainSource, brainOfTask } from "../model.ts";
 import type { Log, Package, Worker } from "../package.ts";
 import { buildTools, handing } from "../tools.ts";
 import type { Turn } from "../turn.ts";
@@ -27,20 +27,21 @@ const GRACE = { steps: 15, minutes: 5 };
 const WAIT = 60_000;
 
 /** 通用的子 agent：另开的一段对话，跟主 agent 同一双手、同一个关口。 */
-export function agentPackage({ brain, core: coreOf, web: webOf, limits = {} }: { brain: Brain; core(): Core; web(): WebSource; limits?: AgentLimits }): Package {
+export function agentPackage({ brain: source, core: coreOf, web: webOf, limits = {} }: { brain: BrainSource; core(): Core; web(): WebSource; limits?: AgentLimits }): Package {
   const most = { steps: limits.steps ?? 100, minutes: limits.minutes ?? 30, parallel: limits.parallel ?? 3 };
   let busy = 0;
   const queue: Array<() => void> = [];
   const next = () => { while (busy < most.parallel && queue.length) { busy++; queue.shift()!(); } };
 
   const start: Worker["start"] = job => {
+    const brain = brainOfTask(source);
     const cut = new AbortController();
     let paused = false, over!: () => void;
     const ended = new Promise<void>(yes => { over = yes; });
     const run = async () => {
       const core = coreOf(), dir = join(core.options.dir, "agents", job.id);
       let result: { ok: boolean; text: string } | undefined;
-      try { if (!cut.signal.aborted) result = await work(core, dir, job.id, job.task, cut, job.progress, job.log); } catch (error) { result = { ok: false, text: error instanceof Error ? error.message : String(error) }; }
+      try { if (!cut.signal.aborted) result = await work(brain, core, dir, job.id, job.task, cut, job.progress, job.log); } catch (error) { result = { ok: false, text: error instanceof Error ? error.message : String(error) }; }
       if (paused || core.dead) return;
       core.gate.dropJob(job.id, "派它的活结束了");
       rmSync(dir, { recursive: true, force: true });
@@ -57,7 +58,7 @@ export function agentPackage({ brain, core: coreOf, web: webOf, limits = {} }: {
     };
   };
 
-  async function work(core: Core, dir: string, ref: string, task: string, cut: AbortController, progress: (text: string) => void, log?: Log): Promise<{ ok: boolean; text: string } | undefined> {
+  async function work(brain: Brain, core: Core, dir: string, ref: string, task: string, cut: AbortController, progress: (text: string) => void, log?: Log): Promise<{ ok: boolean; text: string } | undefined> {
     const { signal } = cut, row = core.jobs.row(Number(ref.slice(1))), chrome = `xuanwu-${ref}`;
     const turn: Turn = { id: core.journal.newTurn(`${ref} 子 agent`), from: row.by_owner ? "self" : "other", name: "子 agent", channel: ref, followsUp: !!row.by_owner, todo: row.todo ?? undefined, mails: [], startedAt: core.clock.now(), did: [], tools: 0, job: ref };
     // 等主人点卡的时间不算它的。

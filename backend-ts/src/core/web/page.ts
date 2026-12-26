@@ -5,6 +5,7 @@ import type { ProjectsView } from "../packages/projects/projects.ts";
 import { boardPanel } from "./board.ts";
 import { keepLinked, type Wire } from "./link.ts";
 import { button, clockText, dayText, icon, type Kid, note, prose, qrCode, tag } from "./dom.ts";
+import { modelPanel } from "./modelPanel.ts";
 import { mentionMenu } from "./mention.ts";
 import { projectsPanel } from "./projects.ts";
 import type { State } from "./state.ts";
@@ -13,7 +14,7 @@ import type { State } from "./state.ts";
 let state: State | undefined;
 let linked = false;
 let sending = false;
-let tab: "todo" | "letters" | "memory" | "skills" | "mcp" | "files" | "plugins" | "devices" | "grant" | "journal" | "world" = "todo";
+let tab: "todo" | "letters" | "memory" | "models" | "skills" | "mcp" | "files" | "plugins" | "devices" | "grant" | "journal" | "world" = "todo";
 /** 正在改的那一条。改的时候这一栏不重画，免得把写到一半的字冲掉。 */
 let editing = "";
 /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
@@ -22,18 +23,18 @@ const reported = new Set<string>();
 const painted = new Map<string, string>();
 
 const post = async (path: string, body: unknown): Promise<boolean> => !!await ask(path, body);
-async function ask(path: string, body: unknown): Promise<Record<string, unknown> | undefined> {
+async function ask(path: string, body: unknown, report = say): Promise<Record<string, unknown> | undefined> {
   try {
     const response = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const answer = await response.json().catch(() => ({})) as { error?: string; command?: string };
     if (response.status === 401) void link();
     if (response.status === 428) {
       const given = await codeFrom(answer.command ?? "", answer.error ?? "");
-      return given ? await ask(path, { ...body as object, code: given }) : undefined;
+      return given ? await ask(path, { ...body as object, code: given }, report) : undefined;
     }
-    say(response.ok ? "" : answer.error ?? "没办成");
+    report(response.ok ? "" : answer.error ?? "没办成");
     return response.ok ? answer : undefined;
-  } catch { say("连不上玄武，看看它还在不在跑"); return undefined; }
+  } catch { report("连不上玄武，看看它还在不在跑"); return undefined; }
 }
 const say = (text: string) => { problem.textContent = text; problem.hidden = !text; };
 
@@ -61,6 +62,7 @@ const composer = tag("form", "ds-composer lab-composer", {}, menu.root, picks, i
 const tabs = tag("nav", "ds-tabs", { "aria-label": "看哪些" });
 const side = tag("div", "lab-side-body");
 const world = worldForms();
+const models = modelPanel(async (change, report) => !!await ask("models", change, report));
 /** 现在看的是对话还是插件的哪一页。记在网址里，刷新还在原处。 */
 let where = location.hash.slice(1);
 const views = tag("nav", "ds-tabs lab-views", { "aria-label": "看对话还是别的页" });
@@ -194,7 +196,7 @@ function render(): void {
   layout();
   if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
   if (paint(desk, "desk", [s.asks, s.approvers, s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["skills", "技能"], ["mcp", "MCP"], ["files", "文件"], ["plugins", "插件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "files" || s.files) && (id !== "letters" || s.letters) && (id !== "mcp" || s.mcp)).map(([id, text]) => {
+  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["models", "模型"], ["skills", "技能"], ["mcp", "MCP"], ["files", "文件"], ["plugins", "插件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "models" || s.models) && (id !== "files" || s.files) && (id !== "letters" || s.letters) && (id !== "mcp" || s.mcp)).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => { tab = id; editing = ""; render(); };
     return one;
@@ -203,13 +205,14 @@ function render(): void {
   else if (tab === "todo") paint(side, "side", [tab, s.todos, s.jobs, s.alarms], () => todoTab(s));
   else if (tab === "letters" && s.letters) paint(side, "side", editing ? [tab, editing] : [tab, s.letters], () => lettersTab(s.letters!));
   else if (tab === "memory") paint(side, "side", editing ? [tab, editing] : [tab, s.memory, s.habits], () => memoryTab(s));
+  else if (tab === "models" && s.models) { models.show(s.models); paint(side, "side", tab, () => [models.root]); }
   else if (tab === "skills") paint(side, "side", [tab, s.skills], () => skillsTab(s.skills));
   else if (tab === "mcp" && s.mcp) paint(side, "side", editing ? [tab, editing] : [tab, s.mcp], () => mcpTab(s.mcp!));
   else if (tab === "files" && s.files) paint(side, "side", editing ? [tab, editing] : [tab, s.files], () => filesTab(s.files!));
   else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices], () => devicesTab(s));
   else if (tab === "plugins") paint(side, "side", editing ? [tab, editing] : [tab, s.plugins], () => pluginsTab(s));
   else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
-  else paint(side, "side", [tab, s.journal, s.tokensToday], () => journalTab(s));
+  else paint(side, "side", [tab, s.journal, s.tokensToday, s.model], () => journalTab(s));
   if (pairing && s.devices.some(device => device.name === pairing!.name && !device.waiting)) { pairing = undefined; if (tab === "devices") return render(); }
   world.jobs(s.jobs);
   tickClock();

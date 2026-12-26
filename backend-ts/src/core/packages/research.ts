@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createAgentSession, DefaultResourceLoader, type ExtensionFactory, SessionManager, SettingsManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { stamp } from "../clock.ts";
-import type { Brain } from "../model.ts";
+import { type Brain, type BrainSource, brainOfTask } from "../model.ts";
 import type { Log, Package, Worker } from "../package.ts";
 import { readablePage, type ReadOptions, type WebSource } from "./web.ts";
 
@@ -54,18 +54,19 @@ export const hostedSearch = (hosted: object, log: Log | undefined, progress: (te
 };
 
 /** 上网查资料的子 agent：另开的一段对话，只有搜网页和读网页，没有文件、命令、密钥，也不能对外动手。 */
-export function researchPackage(options: { brain: Brain; source(): WebSource; read?: (url: string, signal: AbortSignal, more?: ReadOptions) => Promise<string>; wait?: { total: number; each: number } }): Package {
-  const { brain, source, read = readablePage, wait = WAIT } = options;
+export function researchPackage(options: { brain: BrainSource; source(): WebSource; read?: (url: string, signal: AbortSignal, more?: ReadOptions) => Promise<string>; wait?: { total: number; each: number } }): Package {
+  const { source, read = readablePage, wait = WAIT } = options;
   let busy = 0;
   const waiting: Array<() => void> = [];
   const next = () => { while (busy < AT_ONCE && waiting.length) { busy++; waiting.shift()!(); } };
 
   const start: Worker["start"] = job => {
+    const brain = brainOfTask(options.brain);
     const cut = new AbortController();
     const run = async () => {
       if (cut.signal.aborted) return;
       job.progress("在查");
-      const { text, problem } = await research(job.task, cut.signal, job.progress, job.log);
+      const { text, problem } = await research(brain, job.task, cut.signal, job.progress, job.log);
       if (cut.signal.aborted) return;
       if (text && !problem) job.finish(true, text);
       else job.finish(false, problem ? `${problem}${text ? `。断之前写了：${text}` : ""}` : "什么都没查到");
@@ -76,7 +77,7 @@ export function researchPackage(options: { brain: Brain; source(): WebSource; re
     return { stop: () => { cut.abort(); return Promise.resolve(0); } };
   };
 
-  async function research(task: string, signal: AbortSignal, progress: (text: string) => void, log?: Log): Promise<{ text: string; problem?: string }> {
+  async function research(brain: Brain, task: string, signal: AbortSignal, progress: (text: string) => void, log?: Log): Promise<{ text: string; problem?: string }> {
     let steps = 0;
     const began = Date.now();
     const tool = (name: string, description: string, key: string, hint: string, work: (value: string, signal: AbortSignal) => Promise<string>): ToolDefinition => ({

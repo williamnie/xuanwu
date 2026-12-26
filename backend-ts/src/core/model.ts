@@ -16,6 +16,10 @@ export interface Brain {
   failures: number;
 }
 
+/** 帮手每次接活时取一次，执行到一半不换。 */
+export type BrainSource = Brain | (() => Brain);
+export const brainOfTask = (source: BrainSource): Brain => typeof source === "function" ? source() : source;
+
 /** 给一个 Pi 运行时装上记账和断线开关。 */
 export function brainOf(runtime: ModelRuntime, model: Model<Api>, thinking: Brain["thinking"] = "low"): Brain {
   const brain: Brain = { runtime, model, thinking, online: true, failures: 0 };
