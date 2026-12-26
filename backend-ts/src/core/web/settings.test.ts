@@ -1,0 +1,41 @@
+import { expect, test } from "bun:test";
+import { settingsItems, settingsRoute, needsAttention } from "./settings.ts";
+import type { State } from "./state.ts";
+
+const real = { real: true, models: {}, files: {}, mcp: [] } as unknown as State;
+
+test("网页标题只写玄武", async () => {
+  expect(await Bun.file(new URL("./index.html", import.meta.url)).text()).toContain("<title>玄武</title>");
+});
+
+test("设置按顺序列出可用的分类，每个分类的网址都能直接打开", () => {
+  const items = settingsItems(real);
+  expect(items.map(([, name]) => name)).toEqual(["模型", "插件", "设备", "授权", "记忆和习惯", "技能", "MCP", "文件", "流水"]);
+  for (const [id] of items) expect(settingsRoute("settings/" + id, real)).toBe(id);
+  expect(settingsRoute("settings", real)).toBe("models");
+  expect(settingsRoute("settings/world", real)).toBe("models");
+  for (const page of ["", "projects", "issues", "letters", "settings-other"]) expect(settingsRoute(page, real)).toBeUndefined();
+});
+
+test("试用里的模拟外面也搬进设置，没有的功能不出入口", () => {
+  const trial = { real: false } as State;
+  expect(settingsItems(trial).map(([, name]) => name)).toEqual(["插件", "设备", "授权", "记忆和习惯", "技能", "流水", "模拟外面"]);
+  expect(settingsRoute("settings/world", trial)).toBe("world");
+  expect(settingsRoute("settings/mcp", trial)).toBe("plugins");
+});
+
+test("差密钥、模型出错或备份失败时设置有点，恢复后点消失", () => {
+  const service: NonNullable<State["mcp"]>[number] = { name: "资料", state: "needs_key", needs: ["TOKEN"], problem: "", about: "", how: "", tools: [] };
+  const state: State = { ...real, mcp: [service] };
+  expect(needsAttention(state)).toBe(true);
+  state.mcp = [{ ...service, needs: [], tools: [], state: "ok" }];
+  expect(needsAttention(state)).toBe(false);
+  state.problem = "模型出错";
+  expect(needsAttention(state)).toBe(true);
+  state.problem = null;
+  state.backup = { last: 1, error: "没空间了" };
+  expect(needsAttention(state)).toBe(true);
+  state.backup = { last: 2 };
+  expect(needsAttention(state)).toBe(false);
+  expect(needsAttention({ real: false } as State)).toBe(false);
+});
