@@ -310,15 +310,35 @@ install_bundled_agent_skill() {
 }
 
 # 新包和旧包共用下载、校验入口。脚本也要能直接用 curl | bash，不能依赖源码目录。
+core_mac_enabled() {
+  local disabled
+  disabled="$(launchctl print-disabled "$domain")" || return 1
+  if grep -F "\"$1\"" <<<"$disabled" | grep -Eq '=> (disabled|true)'; then
+    echo no
+  else
+    echo yes
+  fi
+}
+
 core_stop() {
-  local name="$1"
+  local name="$1" before after
   if [ "$os" = darwin ]; then
+    before="$(core_mac_enabled "$name")" || return 1
     launchctl disable "$domain/$name" || return 1
     launchctl bootout "$domain/$name" >/dev/null 2>&1 || true
     for _ in {1..120}; do
       launchctl print "$domain/$name" >/dev/null 2>&1 || return 0
       sleep 0.25
     done
+    # disable 和 bootout 分开生效。服务还在时只还原自启，不能再启动一份。
+    warn "$name 没停下来"
+    if [ "$before" = yes ] && ! launchctl enable "$domain/$name"; then
+      autostart_failed=yes
+    fi
+    if ! after="$(core_mac_enabled "$name")" || [ "$after" != "$before" ]; then
+      autostart_failed=yes
+    fi
+    if [ "$autostart_failed" = yes ]; then warn "$name 自启状态恢复失败，请检查 $domain/$name"; fi
     return 1
   fi
   systemctl --user disable --now "$name.service"
@@ -408,7 +428,7 @@ UNIT
 }
 
 core_find_old() {
-  local old answer="" candidates active enabled disabled=""
+  local old answer="" candidates active enabled
   if [ "$os" = darwin ]; then
     candidates=("$UPDATER_LABEL" "$WEB_LABEL" "$AGENTIC_LABEL" "$CORE_LABEL" "$LABEL")
   else
@@ -423,8 +443,7 @@ core_find_old() {
     active=no enabled=no
     if [ "$os" = darwin ]; then
       launchctl print "$domain/$old" >/dev/null 2>&1 && active=yes
-      disabled="$(launchctl print-disabled "$domain")"
-      if ! grep -F "\"$old\"" <<<"$disabled" | grep -Eq '=> (disabled|true)'; then enabled=yes; fi
+      enabled="$(core_mac_enabled "$old")"
     else
       systemctl --user is-active --quiet "$old.service" && active=yes
       systemctl --user is-enabled --quiet "$old.service" && enabled=yes
@@ -433,7 +452,11 @@ core_find_old() {
       printf '%s %s %s\n' "$active" "$enabled" "$old" >> "$work/old"
     fi
   done
-  if [ ! -s "$work/old" ] && [ ! -f "$DB_PATH" ] && [ ! -x "$BIN_PATH" ]; then return; fi
+  # 切换记录只供退回用。卸载后老服务可能被手动开回来，必须先看当前状态。
+  if [ ! -s "$work/old" ]; then
+    if [ -d "$app" ] || [ -f "$base/old-services" ]; then return 0; fi
+    if [ ! -f "$DB_PATH" ] && [ ! -x "$BIN_PATH" ]; then return 0; fi
+  fi
   log "发现老玄武。继续会停掉老服务和自启，旧程序和数据原地保留，不会自动导入。"
   log "新玄武使用 $data。中枢网页改到 3570，设备需要重新配对。"
   log "要退回，先在新玄武里断开钉钉，再运行 bash \"$app/install-release.sh\" restore-old"
@@ -456,7 +479,7 @@ core_restore_old() {
   while read -r active enabled old; do
     if [ "$os" = darwin ]; then
       if [ "$active" = yes ]; then
-        core_start "$old" || return 1
+        launchctl print "$domain/$old" >/dev/null 2>&1 || core_start "$old" || return 1
         if [ "$enabled" = no ]; then launchctl disable "$domain/$old" || return 1; fi
       else
         launchctl enable "$domain/$old" || return 1
@@ -490,20 +513,35 @@ core_uninstall() {
 
 # 只在停服后进入回退流程。恢复失败时保留现场和备份，不能报成已经退回。
 core_rollback() {
-  if [ "$swapped" = yes ] || [ -d "$work/app" ]; then
+  # 目录改名是原子的。即使刚改完名就收到了退出信号，也能找到这次备份。
+  if [ ! -d "$work/backup" ]; then backup="$base/previous"; fi
+  if [ "$swapped" = yes ]; then
     if [ -f "$unit" ]; then
       core_stop "$name" || return 1
       rm -f "$unit" || return 1
     fi
     if [ -d "$app" ]; then mv "$app" "$work/failed-app" || return 1; fi
     if [ -d "$data" ]; then mv "$data" "$work/failed-data" || return 1; fi
-    if [ -d "$work/data" ]; then mv "$work/data" "$data" || return 1; fi
-    if [ -d "$work/app" ]; then mv "$work/app" "$app" || return 1; fi
-    if [ -f "$work/service" ]; then cp -p "$work/service" "$unit" || return 1; fi
+    if [ -d "$backup/data" ]; then mv "$backup/data" "$data" || return 1; fi
+    if [ -f "$backup/service" ]; then cp -p "$backup/service" "$unit" || return 1; fi
     if [ "$os" = linux ]; then systemctl --user daemon-reload || return 1; fi
   fi
-  if [ "$stopped" = yes ]; then core_restart || return 1; fi
+  # 备份改名失败时，数据和服务文件尚未动过，只需把程序移回去。
+  if [ -d "$backup/app" ]; then mv "$backup/app" "$app" || return 1; fi
+  if [ "$backup" = "$base/previous" ]; then mv "$backup" "$work/backup" || return 1; fi
+  if [ -d "$work/saved/previous" ]; then mv "$work/saved/previous" "$base/" || return 1; fi
+  if [ "$stopped" = yes ]; then
+    core_restart || return 1
+    if [ "$os" = darwin ]; then
+      launchctl print "$domain/$name" >/dev/null 2>&1 || return 1
+      [ "$(core_mac_enabled "$name")" = yes ] || return 1
+    else
+      systemctl --user is-active --quiet "$name.service" || return 1
+      systemctl --user is-enabled --quiet "$name.service" || return 1
+    fi
+  fi
   core_restore_old "$work/stopped" || return 1
+  [ "$autostart_failed" = no ] || return 1
   warn "安装失败，已退回安装前的状态。"
 }
 
@@ -525,7 +563,7 @@ core_release() (
   app="$base/app"
   mkdir -p "$base"
   mkdir "$base/lock" 2>/dev/null || fail "已有安装在进行，请检查 $base/lock"
-  work="" pending=no swapped=no stopped=no
+  work="" pending=no swapped=no stopped=no autostart_failed=no
   trap core_finish EXIT
   trap 'exit 1' INT TERM HUP
   if [ -f "$app/role" ]; then
@@ -570,9 +608,11 @@ core_release() (
   fi
   core_registration > "$work/new-service"
   if [ "$os" = darwin ]; then plutil -lint "$work/new-service" >/dev/null; fi
-  if [ ! -d "$app" ] && [ ! -f "$base/old-services" ]; then core_find_old; fi
+  core_find_old
   mkdir -p "$units" "$HOME/.xuanwu/logs"
-  if [ -f "$unit" ]; then cp -p "$unit" "$work/service"; fi
+  backup="$work/backup"
+  mkdir "$backup"
+  if [ -f "$unit" ]; then cp -p "$unit" "$backup/service"; fi
 
   pending=yes
   if [ -f "$unit" ]; then
@@ -590,8 +630,17 @@ core_release() (
     if curl -s -m 2 "$(service_url "$ADDR")/health" >/dev/null; then fail "老玄武还在运行"; fi
   fi
   # 停机后复制整个数据目录，连同配对、密钥和 SQLite 日志一起保留。程序在同一文件系统内改名。
-  if [ -d "$data" ]; then cp -Rp "$data" "$work/data"; fi
-  if [ -d "$app" ]; then mv "$app" "$work/app"; fi
+  if [ -d "$data" ]; then cp -Rp "$data" "$backup/data"; fi
+  if [ -d "$app" ]; then mv "$app" "$backup/app"; fi
+  # 新备份就位才允许启动新版。先保管好上一份，整次升级成功后再随临时目录清理。
+  if [ -d "$backup/app" ] || [ -d "$backup/data" ]; then
+    if [ -d "$base/previous" ]; then
+      mkdir "$work/saved"
+      mv "$base/previous" "$work/saved/"
+    fi
+    mv "$backup" "$base/previous" || fail "升级备份没能放到 $base/previous，取消安装"
+    backup="$base/previous"
+  fi
   swapped=yes
   mv "$work/new" "$app"
   if [ -f "$work/node.json" ]; then
@@ -602,10 +651,7 @@ core_release() (
   core_restart
   if [ -f "$work/stopped" ]; then mv "$work/stopped" "$base/old-services"; fi
   pending=no
-  if [ -d "$work/app" ] || [ -d "$work/data" ]; then
-    rm -rf "$base/previous"
-    mv "$work" "$base/previous"
-    work=""
+  if [ "$backup" = "$base/previous" ]; then
     log "上一次的程序和数据备份在 $base/previous，请妥善保管。"
   fi
   if [ "$os" = linux ]; then
