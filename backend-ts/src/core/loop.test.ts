@@ -77,6 +77,29 @@ test("模型断线：主人的话留着，写好的提醒照响，恢复后接�
   expect(sim.unfinished()).toBe(0);
 });
 
+test("模型报错仍按一分、两分重试，同一次只说一遍，恢复后再断才重新说", async () => {
+  const limit = "You have hit your ChatGPT usage limit (pro plan). Try again in ~37 min.";
+  const failed = (errorMessage: string) => say("", { stopReason: "error", errorMessage });
+  const { brain } = await fauxBrain([failed(limit), failed(limit), say("办好了"), failed("codex_login_expired")]);
+  const errors: string[] = [];
+  open = rig("2027-03-08T20:10", world, brain, { onModelError: why => errors.push(why) });
+  const { sim, core } = open;
+  core().ownerSays("帮我记一下", "手机");
+  await core().idle();
+  expect(errors).toEqual([limit]);
+  expect(core().loop.nextAt()).toBe(new Date("2027-03-08T20:11").getTime());
+  await sim.advance("2027-03-08T20:11");
+  expect(errors).toEqual([limit, limit]);
+  expect(core().loop.nextAt()).toBe(new Date("2027-03-08T20:13").getTime());
+  expect(sim.said()).toMatchObject([{ how: "system", text: expect.stringMatching(/额度.*37\s*分钟/) }]);
+  await sim.advance("2027-03-08T20:13");
+  expect(sim.said().at(-1)?.text).toBe("办好了");
+  core().ownerSays("还有一件事", "手机");
+  await core().idle();
+  expect(sim.said().filter(line => line.how === "system")).toHaveLength(2);
+  expect(sim.said().at(-1)?.text).toContain("重新登录 Codex");
+});
+
 test("原文照发留 10 秒；回执丢了断电，绝不重发，查得清", async () => {
   const { sim, core } = await start(
     uses(call("send_message", { to: "小雨", text: "六点出发" })), say("马上发"),
