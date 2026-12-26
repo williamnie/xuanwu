@@ -184,6 +184,24 @@ test("回一句：原话送进那个会话，卡收起来，做完马上告诉�
   expect(await o.cards()).toEqual([]);
 });
 
+test("同样的话说两遍，各认各的那一轮", async () => {
+  const o = await stopped();
+  clock = START + 4 * MIN;
+  await o.beat();
+  const ids: string[] = [], turns: Array<[number, string, string?]> = [[START + 1000, "把按钮改成蓝色", "改好了"]];
+  for (const answer of ["第一步好了", "第二步好了"]) {
+    o.mouth.now = { status: "running" };
+    ids.push((await o.say("继续", `phone-000${ids.length}`)).message_id);
+    await o.beat();
+    turns.push([clock, "继续", answer]);
+    o.claude(turns);
+    o.mouth.now = { status: "completed", text: answer };
+    await o.beat();
+    clock += 1000;
+  }
+  expect((await o.session()).turns.map(turn => turn.message_id)).toEqual([undefined, ...ids]);
+});
+
 test("它正忙就等它停下再送；等太久、电脑上占着，说没送到和为什么，不换路子", async () => {
   const o = await stopped();
   await o.beat();

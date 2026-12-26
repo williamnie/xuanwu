@@ -138,7 +138,7 @@ test("writer holder: own app-server children are ignored, Codex.app and terminal
   expect(await codexWriterHolder(id, home, fake({ 400: { ppid: 1, command: "codex resume abc" } }), 100)).toBe("terminal");
 });
 
-test("an App that holds the session gets the message through codex queue and the matching turn is followed to the end", async () => {
+for (const holder of ["app", "terminal"] as const) test(`${holder}: an App that holds the session gets the message through codex queue and the matching turn is followed to the end`, async () => {
   const cwd = await realpath(await directory()), stateDir = await directory();
   const sessions = join(cwd, "sessions"), path = join(sessions, "rollout.jsonl");
   await mkdir(sessions);
@@ -148,7 +148,7 @@ test("an App that holds the session gets the message through codex queue and the
   const queued: string[] = [];
   let resumes = 0;
   const executor = new NativeSessionContinuationExecutor({ stateDir, resolveAllowedPath: realpath, verifyCodex: async () => false,
-    writerHolder: async () => "app", desktopOwns: async () => false, startDesktop: async () => null, queueSupported: async () => true,
+    writerHolder: async () => holder, desktopOwns: async () => false, startDesktop: async () => null, queueSupported: async () => true,
     queue: async (_cli, request) => {
       queued.push(request.text);
       const event = (payload: Record<string, unknown>) => JSON.stringify({ type: "event_msg", payload }) + "\n";
