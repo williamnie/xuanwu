@@ -9,7 +9,7 @@ import { Door } from "../app/door.ts";
 import { type PushSettings, Pusher } from "../app/push.ts";
 import { carries, Devices } from "../app/devices.ts";
 import { fromOutside, keepKey, OUTSIDE } from "../app/outside.ts";
-import { DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
+import { dayKey, DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
 import { MAX_FILE } from "../attachments.ts";
 import { Core } from "../core.ts";
 import type { Brain, Used } from "../model.ts";
@@ -40,6 +40,7 @@ import { parseRef, Refused } from "../turn.ts";
 import page from "./index.html";
 import { type ModelDefaults, type ModelSettings, openModels } from "./models.ts";
 import { labWorld } from "./seed.ts";
+import { historyOf } from "./history.ts";
 import { type State, stateOf } from "./state.ts";
 
 export interface Lab { url: string; /** 手机和桌宠进来的门，没配过设备就没有。 */ doorUrl(): string | undefined; core: Core; world?: FakeWorld; projects: Projects; stop(): Promise<void> }
@@ -507,6 +508,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       }
       if (real && !mine && url.pathname.startsWith("/api/")) return Response.json({ error: "还没认过这个浏览器，刷新一下", command }, { status: 401 });
       if (request.method === "GET" && url.pathname === "/api/state") return Response.json(state(), mine ? { headers: { "set-cookie": mine.cookie } } : {});
+      if (request.method === "GET" && url.pathname === "/api/talk") return historyOf(core, url.searchParams);
       // 在授权页点了同意，浏览器跳回来。
       if (request.method === "GET" && url.pathname === "/oauth/mcp" && mcp) {
         const words = await mcp.callback(url).catch((error: unknown) => `没成：${error instanceof Error ? error.message : String(error)}`);
@@ -572,13 +574,15 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   void backup?.check();
   const daily = backup && setInterval(() => { void backup.check(); }, MINUTE);
   // 过期没用的配对码到点就清，一台设备都没有了就关门。
-  let beat = Date.now();
+  let beat = Date.now(), today = dayKey(clock.now());
   const timer = setInterval(() => {
     // 卡住的时候网页什么都收不到，至少日志里要看得见。
     const late = Date.now() - beat - 500; // beat 在上一次开始时记，办得慢也算
     if (late > 2000) console.error(`[core] ${new Date().toISOString()} 卡了 ${(late / 1000).toFixed(1)} 秒，这段时间网页没反应（电脑睡着也会这样）`);
     beat = Date.now();
     core.tick(); door.refresh();
+    const day = dayKey(clock.now());
+    if (today !== day) { today = day; push(); }
   }, 500);
   door.refresh();
   core.tick();

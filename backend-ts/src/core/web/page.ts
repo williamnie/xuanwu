@@ -9,7 +9,8 @@ import { modelPanel } from "./modelPanel.ts";
 import { mentionMenu } from "./mention.ts";
 import { projectsPanel } from "./projects.ts";
 import type { State } from "./state.ts";
-import { fileLink, uploads } from "./uploads.ts";
+import { conversation } from "./conversation.ts";
+import { uploads } from "./uploads.ts";
 
 /** 页面不记事：来一份快照就照着摆一遍，按钮都是发一个请求。 */
 let state: State | undefined;
@@ -44,7 +45,7 @@ const about = note("");
 const clock = tag("time", "lab-clock");
 const status = tag("span", "ds-status-pill");
 const speed = tag("div", "lab-speed");
-const talk = tag("section", "lab-talk", { "aria-label": "对话", "aria-live": "polite" });
+const chat = conversation(say);
 const desk = tag("section", "lab-desk", { "aria-label": "等着你的" });
 const problem = tag("p", "lab-problem", { role: "alert" });
 problem.hidden = true;
@@ -84,11 +85,11 @@ const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boo
 /** 在别的页上时，它最后说的那句，点了回到对话。 */
 const last = tag("button", "lab-last", { type: "button" });
 last.onclick = () => go("");
-function go(to: string): void { where = to; history.replaceState(null, "", to ? `#${to}` : location.pathname); render(); if (!to) talk.scrollTop = talk.scrollHeight; }
+function go(to: string): void { where = to; history.replaceState(null, "", to ? `#${to}` : location.pathname); render(); if (!to) chat.bottom(); }
 /** 插件的页要地方，没点开哪个的时候右边整栏让出来。 */
 function layout(): void {
   const panel = Object.values(panels).find(one => !one.root.hidden), on = !!panel;
-  talk.hidden = tabs.hidden = side.hidden = on;
+  chat.root.hidden = chat.search.hidden = tabs.hidden = side.hidden = on;
   last.hidden = !on || !last.textContent;
   aside.hidden = !!panel && !panel.open();
   for (const one of Object.values(panels)) one.side.hidden = one !== panel;
@@ -111,7 +112,7 @@ document.getElementById("app")!.append(
     tag("div", "lab-brand", {}, tag("strong", "", {}, "玄武"), about), views,
     clock, status, tag("span", "spacer"), speed,
     button("全停", () => post("stop", { ref: "all" }), { icon: "circle-stop", danger: true, title: "停下所有在办的事，不经过模型" }), theme),
-  tag("main", "lab-main bg-grid-tech", {}, talk, ...Object.values(panels).map(one => one.root), tag("div", "lab-bottom", {}, last, desk, problem, composer)), aside);
+  tag("main", "lab-main bg-grid-tech", {}, chat.search, chat.root, ...Object.values(panels).map(one => one.root), tag("div", "lab-bottom", {}, last, desk, problem, composer)), aside);
 layout();
 
 composer.onsubmit = async event => {
@@ -125,7 +126,7 @@ composer.onsubmit = async event => {
   sending = false;
   if (!ok) return;
   if (input.value.trim() === text) input.value = "";
-  follow = true;
+  chat.bottom();
   files.drop(...mine);
 };
 attach.onclick = () => files.picker.click();
@@ -137,9 +138,6 @@ document.ondrop = event => {
   if (!document.querySelector("dialog[open]")) files.add(event.dataTransfer.files);
 };
 input.onkeydown = event => { if (menu.key(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); } };
-let follow = true;
-talk.onscroll = () => { follow = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 80; };
-
 /** 内容没变就不重画，免得点到一半按钮没了。 */
 function paint(where: HTMLElement, key: string, data: unknown, draw: () => Kid[]): boolean {
   const text = JSON.stringify(data);
@@ -174,8 +172,8 @@ function render(): void {
   const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 200) ?? "";
   last.textContent = s.thinking?.from === "owner" ? "玄武正在想" : heard?.how === "system" ? said : said && `玄武：${said}`;
   layout();
-  if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  if (paint(desk, "desk", [s.asks, s.approvers, s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
+  chat.show(s);
+  if (paint(desk, "desk", [s.asks, s.approvers, s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s))) chat.resized();
   paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["models", "模型"], ["skills", "技能"], ["mcp", "MCP"], ["files", "文件"], ["plugins", "插件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "models" || s.models) && (id !== "files" || s.files) && (id !== "letters" || s.letters) && (id !== "mcp" || s.mcp)).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => { tab = id; editing = ""; render(); };
@@ -219,35 +217,6 @@ function reportSeen(s: State): void {
   if (!refs.length) return;
   for (const ref of refs) reported.add(ref);
   requestAnimationFrame(() => requestAnimationFrame(async () => { if (!await post("shown", { refs })) for (const ref of refs) reported.delete(ref); }));
-}
-
-function talkLines(s: State): Kid[] {
-  const lines: Kid[] = [];
-  // 对话最后一句已经说了这次故障，就直接标红，不再并排摆两条。
-  const last = s.talk.at(-1);
-  const current = s.problem && last?.how === "system" && last.text.startsWith(s.problem) ? last : undefined;
-  let day = "";
-  for (const line of s.talk) {
-    if (dayText(line.at) !== day) lines.push(tag("div", "lab-day ds-mono-label", {}, day = dayText(line.at)));
-    const time = tag("time", "ds-mono-label", {}, clockText(line.at));
-    if (line.how === "owner") lines.push(tag("article", "lab-mine", {}, tag("div", "ds-bubble ds-bubble--user", {}, time, line.from === "网页" ? null : tag("span", "ds-mono-label lab-from", {}, line.from), filesIn(line), line.text ? prose(line.text) : null)));
-    else if (line.how === "system") lines.push(tag("article", line === current ? "ds-bubble ds-bubble--error lab-line" : "lab-system", {}, time, prose(line.text)));
-    else lines.push(tag("article", "lab-line", {},
-      tag("div", "ds-msg-head", {}, tag("span", "ds-role", {}, { reply: "玄武", proactive: "玄武主动说", reminder: "提醒" }[line.how] ?? line.how), time),
-      prose(line.text), line.how === "reminder" || (!line.did.length && line.how !== "reply") ? null : didList(line.did)));
-  }
-  if (!s.talk.length) lines.push(tag("div", "lab-empty", {}, icon("message-square", 34), tag("p", "", {}, s.real ? "跟它说件事，它会记着、去查、到点来找你" : "说一件要跟几天的事，再把钟拨快，看它自己回来")));
-  if (s.thinking?.from === "owner") lines.push(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"), note(s.thinking.tools ? `正在想，已用 ${s.thinking.tools} 个工具` : "正在想")));
-  if (s.problem && !current) lines.push(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(s.problem)));
-  return lines;
-}
-
-const filesIn = (line: State["talk"][number]) => line.files.length ? tag("div", "lab-picks", {}, ...line.files.map(fileLink)) : null;
-
-/** 这一回合真做了什么，由程序列，不听它自己说。 */
-function didList(did: string[]): HTMLElement {
-  if (!did.length) return note("这一回合没有动手做什么");
-  return tag("details", "lab-did", {}, tag("summary", "", {}, `这一回合做了 ${did.length} 件`), tag("ul", "", {}, ...did.map(text => tag("li", "", {}, text))));
 }
 
 function card(ref: string, tone: string, kind: string, title: string, details: Kid[], actions: Kid[]): HTMLElement {

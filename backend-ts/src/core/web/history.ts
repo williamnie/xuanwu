@@ -1,0 +1,70 @@
+import { type Attached, filesOf } from "../attachments.ts";
+import { atHour, dayKey } from "../clock.ts";
+import type { Core, How } from "../core.ts";
+import type { Store } from "../db.ts";
+
+export interface Line {
+  id: number; at: number; how: How; from: string; text: string; did: string[];
+  files: Array<Pick<Attached, "id" | "kind" | "name" | "size">>;
+  attention?: boolean;
+}
+export interface TalkDay { day: string; count: number }
+export interface Hit { id: number; at: number; day: string; text: string }
+
+function lines(store: Store, start: number, end: number, limit = -1): Line[] {
+  // 动作和说明可能先后写进库，按同一回合认，不靠说明里有没有写卡号。
+  const turns = new Set(store.all("select json_extract(cause, '$.turn') as turn from grants where state in ('card','counting','unclear','failed')").map(row => row.turn));
+  const questions = new Set(store.all("select id from todos where state='open' and next_kind='ask_owner'").map(row => row.id));
+  return store.all(`select id, at, how, channel, text, turn, did, files from conversation
+    where held=0 and at>=? and at<? order by at desc, id desc limit ?`, start, end, limit).reverse()
+    .map(row => {
+      const did: string[] = JSON.parse(row.did);
+      const attention = (row.turn != null && turns.has(row.turn))
+        || did.some(item => questions.has(Number(/^(?:记下|更新)待办 T(\d+) /.exec(item)?.[1])));
+      return {
+        id: row.id, at: row.at, how: row.how, from: row.channel, text: row.text, did, attention: attention || undefined,
+        files: filesOf(row).map(({ id, kind, name, size }) => ({ id, kind, name, size })),
+      };
+    });
+}
+
+export function todayTalk(store: Store, now: number) {
+  const start = atHour(now, 0), end = atHour(now, 0, 1);
+  const talk = lines(store, start, end, 60);
+  const talkCount = talk.length < 60 ? talk.length : store.get<{ n: number }>("select count(*) n from conversation where held=0 and at>=? and at<?", start, end)!.n;
+  return { today: dayKey(now), talkCount, talk };
+}
+
+function midnight(day: string) {
+  const at = Date.parse(day + "T00:00:00");
+  return dayKey(at) === day ? at : NaN;
+}
+
+/** 历史只在网页主动要时读。日期按玄武本地时间分，没到汇报时间的连条数也不透露。 */
+export function historyOf({ store, clock }: Core, params: URLSearchParams): Response {
+  const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+  const day = params.get("day"), before = params.get("before"), query = params.get("q")?.trim();
+  const tomorrow = atHour(clock.now(), 0, 1);
+  if (day !== null) {
+    const start = midnight(day);
+    if (!(start < tomorrow)) return json({ error: "日期不对" }, 400);
+    return json({ talk: lines(store, start, atHour(start, 0, 1)) });
+  }
+  if (params.has("q")) {
+    if (!query) return json({ error: "先写要找的话" }, 400);
+    const edge = before ? store.get("select at, id from conversation where held=0 and id=?", before) : { at: tomorrow, id: 0 };
+    if (!edge || (before && edge.at >= tomorrow)) return json({ error: "找不到这句话" }, 400);
+    const rows = store.all(`select id, at, text from conversation where held=0 and (at,id)<(?,?)
+      and instr(lower(text),lower(?))>0 order by at desc, id desc limit 31`, edge.at, edge.id, query);
+    const hits = rows.slice(0, 30).map(({ id, at, text }): Hit => {
+      const start = Math.max(0, text.toLowerCase().indexOf(query.toLowerCase()) - 24);
+      return { id, at, day: dayKey(at), text: (start ? "…" : "") + text.slice(start, start + 100) };
+    });
+    return json({ hits, more: rows.length > hits.length });
+  }
+  const end = before ? midnight(before) : atHour(clock.now(), 0);
+  if (!(end < tomorrow)) return json({ error: "日期不对" }, 400);
+  const rows = store.all<TalkDay>(`select date(at/1000,'unixepoch','localtime') day, count(*) count from conversation
+    where held=0 and at<? group by day order by day desc limit 15`, end);
+  return json({ days: rows.slice(0, 14), more: rows.length > 14 });
+}

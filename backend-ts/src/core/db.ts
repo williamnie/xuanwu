@@ -75,6 +75,7 @@ create table if not exists memory (
   kind text not null,             -- habits 习惯页 | owner 关于主人的一小页 | fact 其他
   text text not null, source text not null, at integer not null
 );
+create index if not exists conversation_visible on conversation(at, id) where held=0;
 create index if not exists inbox_state on inbox(state, id);
 create index if not exists journal_action on journal(action);
 create index if not exists journal_grant on journal(grant_root, at);
