@@ -16,7 +16,7 @@ export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): P
   const todo = store.get("select * from todos where id=?", ref.id);
   if (!todo) throw new Refused(`没有 T${ref.id}`);
   if (todo.state === "done") return `T${ref.id} 已经办完了，没有要停的`;
-  const lines = [`T${ref.id} ${todo.title} 停了`];
+  const lines = [`T${ref.id} ${todo.title} 停了`, ...core.halt(ref.id)];
   store.tx(() => {
     store.run("update todos set state='stopped', updated_at=? where id=? and state='open'", clock.now(), ref.id);
     for (const row of gate.open().filter(row => row.todo === ref.id)) lines.push(gate.cancel(row.id, why));
@@ -32,7 +32,7 @@ export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): P
 /** 全停。长期授权只是暂停，主人说继续才恢复；写好文字的提醒照响。 */
 export async function stopAll(core: Core, why: string): Promise<string> {
   const { store, gate, clock, jobs, journal } = core;
-  const lines: string[] = [];
+  const lines: string[] = core.halt();
   store.tx(() => {
     for (const row of gate.open()) lines.push(gate.cancel(row.id, why));
     for (const row of gate.grants()) if (row.kind === "standing") {

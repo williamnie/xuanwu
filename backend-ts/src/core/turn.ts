@@ -20,6 +20,8 @@ export interface Turn {
   outside?: string[];
   /** 是哪个子 agent 在做，例如 J5。主 agent 自己的回合没有。 */
   job?: string;
+  /** 不是一段对话，是主人在哪个页面上亲手做的。 */
+  hand?: string;
   /** 主人开口了，或者按了停止：这一回合再交上来的动作不收。 */
   void?: string;
   /** 作废以后不用再接着办，例如主人按了停止。 */
@@ -36,3 +38,5 @@ export function parseRef(text: string): { kind: RefKind; id: number } | undefine
 }
 /** 说给 agent 听的失败原因。 */
 export class Refused extends Error {}
+/** 现在腾不出手，过一会儿就行。 */
+export class Busy extends Refused {}

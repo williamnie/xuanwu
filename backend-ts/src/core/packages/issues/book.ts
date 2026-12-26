@@ -1,0 +1,148 @@
+import { Database, type SQLQueryBindings } from "bun:sqlite";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { Refused } from "../../turn.ts";
+
+export const STATUS = { triage: "待定", queued: "排队", doing: "在做", needs_user: "等你", done: "完成", cancelled: "取消" } as const;
+export type Status = keyof typeof STATUS;
+export type Then = "push" | "deploy";
+export interface Issue {
+  id: number; title: string; body: string; status: Status;
+  /** 哪台电脑上的哪个目录。主目录写成 ~，同一个地方只有一种写法。 */
+  machine: string; project: string;
+  agent: string | null; /** 做完以后。 */ then: Then | null;
+  /** 要等哪几个完成。 */
+  after: number[];
+  /** 停在这里的原因、要补什么、怎么验的，一两句。 */
+  note: string;
+  /** 排着队还没轮到的原因。 */
+  waiting: string;
+  by: string; session: string | null; todo: number | null;
+  /** 内容改过几次。卡上写的是哪一版，点的时候对一遍。 */
+  rev: number;
+  /** 主人点头的那个动作，点头时是第几版。 */
+  act: string | null; nodded: number | null;
+  /** 最近一次派的活；结束了还没验，checking 就是结束的时间。 */
+  job: string | null; checking: number | null; result: string;
+  queued: number | null; created: number; updated: number;
+}
+/** 建一个或者改一个时能写的。 */
+export interface Draft { title?: string; body?: string; project?: string; machine?: string; agent?: string | null; then?: Then | null; after?: number[] }
+export interface Origin { by: string; machine: string; session?: string; todo?: number }
+
+const TITLE = 200, BODY = 20_000, BATCH = 200;
+const LIVE = "('triage','queued','doing','needs_user')";
+const COLUMNS = { after: "after_ids", then: "then_what", by: "made_by", queued: "queued_at", created: "created_at", updated: "updated_at", checking: "checking_at" } as Record<string, string>;
+const column = (key: string) => COLUMNS[key] ?? key;
+
+/** 一个 issue 的编号，I3、#3、3 都认。 */
+export function idOf(text: unknown): number {
+  const id = /^\s*(?:I|#)?\s*(\d+)\s*$/i.exec(String(text))?.[1];
+  if (!id) throw new Refused(`编号要写成 I3 这样，看不懂 ${String(text)}`);
+  return Number(id);
+}
+export const refOf = (id: number) => `I${id}`;
+
+/** issue 自己的库。只管存和对不对得上，不管该不该做。 */
+export class Book {
+  private readonly db: Database;
+  constructor(dir: string, private readonly now: () => number, /** 那台电脑的主目录。 */ private readonly home: (machine: string) => string | undefined) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    this.db = new Database(join(dir, "issues.db"), { create: true });
+    this.db.run("pragma journal_mode=wal");
+    this.db.run(`create table if not exists issues (
+      id integer primary key autoincrement, title text not null, body text not null, status text not null default 'triage',
+      machine text not null, project text not null, agent text, then_what text, after_ids text not null default '[]', note text not null default '', waiting text not null default '',
+      made_by text not null, session text, todo integer, rev integer not null default 1, act text, nodded integer,
+      job text, checking_at integer, result text not null default '', queued_at integer, created_at integer not null, updated_at integer not null)`);
+    this.db.run("create table if not exists history (id integer primary key autoincrement, issue integer not null, at integer not null, who text not null, text text not null)");
+    this.db.run("create index if not exists issues_status on issues(status)");
+  }
+
+  private read(row: Record<string, any>): Issue {
+    return { ...Object.fromEntries(["id", "title", "body", "status", "machine", "project", "agent", "note", "waiting", "session", "todo", "rev", "act", "nodded", "job", "result", "then", "by", "queued", "created", "updated", "checking"].map(key => [key, row[column(key)]])), after: JSON.parse(row.after_ids) as number[] } as Issue;
+  }
+  where(sql: string, ...values: SQLQueryBindings[]): Issue[] { return this.db.query(`select * from issues where ${sql}`).all(...values).map(row => this.read(row as Record<string, any>)); }
+  find(id: number): Issue | undefined { return this.where("id=?", id)[0]; }
+  get(id: number): Issue { const one = this.find(id); if (!one) throw new Refused(`没有 I${id}`); return one; }
+  live(): Issue[] { return this.where(`status in ${LIVE} order by id`); }
+  count(status: Status): number { return (this.db.query("select count(*) n from issues where status=?").get(status) as { n: number }).n; }
+  history(id: number): Array<{ at: number; who: string; text: string }> { return this.db.query("select at, who, text from history where issue=? order by id").all(id) as Array<{ at: number; who: string; text: string }>; }
+  log(id: number, who: string, text: string): void { this.db.query("insert into history (issue, at, who, text) values (?,?,?,?)").run(id, this.now(), who, text); }
+  tx<T>(work: () => T): T { return this.db.transaction(work)(); }
+
+  set(id: number, values: Partial<Omit<Issue, "id">>): void {
+    const entries = Object.entries({ ...values, updated: this.now() });
+    this.db.query(`update issues set ${entries.map(([key]) => `${column(key)}=?`).join(",")} where id=?`).run(...entries.map(([, value]) => (Array.isArray(value) ? JSON.stringify(value) : value) as SQLQueryBindings), id);
+  }
+
+  /** 同一个目录只留一种写法。 */
+  private place(machine: string, project: string): string {
+    const path = project.trim().replace(/(.)\/+$/, "$1"), home = this.home(machine);
+    if (!/^[~/]/.test(path) || path.length > 1000 || path.split("/").includes("..")) throw new Refused("项目要写目录，从 ~ 或 / 开头");
+    return home && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
+  }
+  private check(one: Pick<Issue, "title" | "body" | "then">): void {
+    if (!one.title || one.title.length > TITLE || /\n/.test(one.title)) throw new Refused(`标题要写一行，${TITLE} 个字以内`);
+    if (!/验收|acceptance/i.test(one.body)) throw new Refused("正文里没写验收标准，做完没法验");
+    if (one.body.length > BODY) throw new Refused(`正文太长，最多 ${BODY} 个字，细节写在仓库的文件里再指过去`);
+    if (one.then && one.then !== "push" && one.then !== "deploy") throw new Refused("then 只能是 push 或 deploy，不推就不写");
+  }
+  /** 顺着依赖走，走回自己就是绕成了圈。 */
+  private circle(id: number, after: number[]): void {
+    const seen = new Set<number>(), next = [...after];
+    while (next.length) {
+      const one = next.pop()!;
+      if (one === id) throw new Refused(`I${id} 的依赖绕成圈了，等来等去谁都开始不了`);
+      if (!seen.has(one)) { seen.add(one); next.push(...this.get(one).after); }
+    }
+  }
+
+  /** 建一批，要么全建上，要么一个都不建。after 里可以写这一批里别人的代号。 */
+  create(list: Array<Omit<Draft, "after"> & { key?: string; after?: unknown[] }>, from: Origin): Issue[] {
+    if (!list.length || list.length > BATCH) throw new Refused(`一次建 1 到 ${BATCH} 个`);
+    return this.tx(() => {
+      const keys = new Map<string, number>(), made: number[] = [];
+      list.forEach((draft, i) => {
+        const where = list.length > 1 ? `第 ${i + 1} 个：` : "";
+        try {
+          const machine = draft.machine?.trim() || from.machine, one = { title: (draft.title ?? "").trim(), body: (draft.body ?? "").trim(), then: draft.then || null };
+          this.check(one);
+          const project = this.place(machine, draft.project ?? "");
+          const twin = this.where(`status in ${LIVE} and machine=? and project=? and title=?`, machine, project, one.title)[0];
+          if (twin) throw new Refused(`已经有一个一样的：I${twin.id} ${twin.title}（${STATUS[twin.status]}）。要改就改它`);
+          const id = Number(this.db.query("insert into issues (title, body, machine, project, agent, then_what, made_by, session, todo, created_at, updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+            .run(one.title, one.body, machine, project, draft.agent?.trim() || null, one.then, from.by, from.session ?? null, from.todo ?? null, this.now(), this.now()).lastInsertRowid);
+          if (draft.key !== undefined) { if (keys.has(draft.key)) throw new Refused(`代号 ${draft.key} 写了两遍`); keys.set(draft.key, id); }
+          made.push(id);
+          this.log(id, from.by, `在 ${machine} 上建的`);
+        } catch (error) { throw error instanceof Refused ? new Refused(`${where}${error.message}`) : error; }
+      });
+      list.forEach((draft, i) => {
+        const after = [...new Set((draft.after ?? []).map(one => keys.get(String(one)) ?? idOf(one)))];
+        for (const one of after) if (!this.find(one)) throw new Refused(`第 ${i + 1} 个依赖的 I${one} 不存在`);
+        this.set(made[i], { after });
+      });
+      for (const id of made) this.circle(id, this.get(id).after);
+      return made.map(id => this.get(id));
+    });
+  }
+
+  /** 改待定的。没写到的不动。 */
+  edit(id: number, draft: Draft, who: string): Issue {
+    return this.tx(() => {
+      const old = this.get(id);
+      if (old.status !== "triage" && old.status !== "needs_user") throw new Refused(`I${id} 现在是“${STATUS[old.status]}”，内容不能改。要改先挪回待定`);
+      const next = { ...old, ...Object.fromEntries(Object.entries(draft).filter(([, value]) => value !== undefined)) } as Issue;
+      next.title = next.title.trim(); next.body = next.body.trim(); next.then ||= null; next.agent = next.agent?.trim() || null; next.machine = next.machine.trim();
+      this.check(next);
+      next.project = this.place(next.machine, next.project);
+      for (const one of next.after) this.get(one);
+      this.circle(id, next.after);
+      const { title, body, then, agent, machine, project, after } = next;
+      this.set(id, { title, body, then, agent, machine, project, after, rev: old.rev + 1, ...(machine !== old.machine || project !== old.project ? { job: null } : {}) });
+      this.log(id, who, "改了内容");
+      return this.get(id);
+    });
+  }
+}

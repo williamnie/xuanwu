@@ -10,7 +10,7 @@ export interface Pending extends Row {
   spec: string; root: number | null; asked: string | null; shown_at: number | null; due_at: number | null; latest_at: number | null; held: number; note: string; created_at: number;
 }
 /** 记在动作上的起因：是哪几封信引起的、算不算主人交代的。 */
-export interface Cause { turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean; job?: string }
+export interface Cause { turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string }
 
 /** 长期授权写明的字段。少一项就不能生效。 */
 export interface GrantSpec {
@@ -184,11 +184,11 @@ export class Gate {
       .filter(row => this.about(action, JSON.parse(row.args)) === about && ((todo !== undefined && row.todo === todo) || this.causeOf(row).mails.some(id => mails.includes(id))))]) this.set(old.id, { state: "void", note: "换成新的了" });
 
     const now = clock.now();
-    const cause: Cause = { turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}) };
+    const cause: Cause = { turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}), ...(turn.hand ? { hand: turn.hand } : {}) };
     const before = repeats ? undefined : store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);
     const note = [unclear ? `A${unclear.id} 做过一次，结果不明，再做可能会重复` : before?.at ? `一模一样的动作 ${stamp(before.at)} 做成过一次` : "", standing ? `按长期授权 G${standing.id}` : "", stale ? `${turn.name} ${stamp(saidAt)} 说的，隔太久了，不按长期授权 G${granted!.id} 直接做` : "", options.ask ?? ""].filter(Boolean).join("；");
     // 凭一句话去动手的才核对：主人刚说的，或者有授权的人说的。
-    const byWords = way !== "card" && !!this.d.reallyAsked && (turn.from === "owner" || (!!standing && (turn.from === "other" || turn.from === "ai")));
+    const byWords = way !== "card" && !turn.hand && !!this.d.reallyAsked && (turn.from === "owner" || (!!standing && (turn.from === "other" || turn.from === "ai")));
     const ready = later ? "waiting" : "counting";
     const id = store.insert("grants", {
       kind: later ? "later" : "once", action: name, args: JSON.stringify(args), print, state: way === "card" ? "card" : ready, cause: JSON.stringify(cause), todo, root: standing?.root,
@@ -196,7 +196,7 @@ export class Gate {
       due_at: later && way !== "card" && options.runAt !== undefined ? Math.max(options.runAt, now + wait(level)) : agreed ? now : null,
       latest_at: way === "card" ? now + CARD_LIFE : later ? (options.runAt === undefined ? null : options.runAt + window(level)) : now + window(level),
       ...(agreed ? { shown_at: now } : {}),
-      held: way !== "card" && !later && !(turn.job && level === "change") && this.d.inbox.ownerUnread() ? 1 : 0, asked: byWords ? null : "yes", note, created_at: now, updated_at: now,
+      held: way !== "card" && !later && !((turn.job || turn.hand) && level === "change") && this.d.inbox.ownerUnread() ? 1 : 0, asked: byWords ? null : "yes", note, created_at: now, updated_at: now,
     });
     if (byWords) this.verify(id, cause.words);
     made?.(id);
@@ -418,8 +418,9 @@ export class Gate {
     if (row.state !== "counting" || row.held || row.asked !== "yes" || row.due_at === null || now < row.due_at) return;
     // 动手前最后看一眼：主人又说话了就先按住。
     const args = JSON.parse(row.args) as Record<string, unknown>;
-    // 子 agent 在后台改的不按：主人说话多半跟它无关，要停有停止。
-    if (this.d.inbox.ownerUnread() && !(this.causeOf(row).job && levelOf(action, args) === "change")) { this.set(row.id, { held: 1 }); return; }
+    // 子 agent 在后台改的、主人在页面上亲手点的不按：他说的话多半跟它无关，要停有停止。
+    const { job, hand } = this.causeOf(row);
+    if (this.d.inbox.ownerUnread() && !((job || hand) && levelOf(action, args) === "change")) { this.set(row.id, { held: 1 }); return; }
     // 一个短事务：没取消、没叫停、额度够，才记下“开始”并占住额度。
     const claimed = store.tx(() => {
       const fresh = this.row(row.id);
@@ -590,7 +591,7 @@ export class Gate {
 
   /** 主人又开口了，或者按了停止，这一回合就作废，再交上来的不收。 */
   private alive(turn: Turn): void {
-    if (turn.void || (!turn.job && this.d.currentTurn()?.id !== turn.id)) throw new Refused(turn.void ?? "这一回合已经作废");
+    if (turn.void || (!turn.job && !turn.hand && this.d.currentTurn()?.id !== turn.id)) throw new Refused(turn.void ?? "这一回合已经作废");
   }
   private find(id: number): Pending {
     const row = this.row(id);

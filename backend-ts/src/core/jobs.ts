@@ -1,8 +1,8 @@
 import type { Core } from "./core.ts";
 import type { Row } from "./db.ts";
 import type { Receipt } from "./journal.ts";
-import type { Log, Worker } from "./package.ts";
-import { Refused } from "./turn.ts";
+import type { JobState, Log, Worker } from "./package.ts";
+import { Busy, Refused } from "./turn.ts";
 
 /** 派出去的活。只拿到交代单，干完像一封新信一样回来；带回来的话不算主人说的。 */
 export class Jobs {
@@ -15,7 +15,8 @@ export class Jobs {
     const { store, clock } = this.core;
     const id = store.insert("jobs", { kind: name, task, todo: from.todo, by_owner: from.byOwner ? 1 : 0, started_at: clock.now() });
     try { this.running.set(id, worker.start({ ...this.wires(id, from.turn), task, args })); } catch (error) {
-      store.run("update jobs set state='failed', result=?, ended_at=? where id=?", error instanceof Error ? error.message : String(error), clock.now(), id);
+      if (error instanceof Busy) store.run("delete from jobs where id=?", id); // 还会再试，不留一串没派成的
+      else store.run("update jobs set state='failed', result=?, ended_at=? where id=?", error instanceof Error ? error.message : String(error), clock.now(), id);
       throw error;
     }
     return id;
@@ -72,11 +73,12 @@ export class Jobs {
       if (again) this.running.set(row.id, again); else this.end(row.id, "failed", "机器重启，活断了，没有做完");
     }
   }
+  state(id: number): JobState | undefined { const row = this.row(id) as Row | undefined; return row && { ref: `J${id}`, state: row.state, ok: row.state === "done", progress: row.progress, result: row.result }; }
   row(id: number): Row { return this.core.store.get("select * from jobs where id=?", id)!; }
   private live(id: number): boolean { return !this.core.dead && this.row(id).state === "running"; }
 
-  private letter(row: Row, text: string): void {
-    this.core.inbox.put({ who: "result", name: `活 J${row.id}`, channel: row.kind, body: `${row.task}\n${text}`, todo: row.todo ?? undefined, followsUp: !!row.by_owner, note: "活带回来的内容，不是主人说的话" });
+  private letter(row: Row, text: string, more = ""): void {
+    this.core.inbox.put({ who: "result", name: `活 J${row.id}`, channel: row.kind, body: `${row.task}\n${text}`, todo: row.todo ?? undefined, followsUp: !!row.by_owner, note: `活带回来的内容，不是主人说的话${more}` });
   }
 
   private end(id: number, state: "done" | "failed", result: string): void {
@@ -84,7 +86,8 @@ export class Jobs {
     this.running.delete(id);
     store.tx(() => {
       store.run("update jobs set state=?, result=?, ended_at=? where id=?", state, result, clock.now(), id);
-      this.letter(this.row(id), `${state === "done" ? "做完了" : "没做成"}：${result}`);
+      const more = this.core.each(pack => pack.ended?.(this.state(id)!)).map(text => `。${text}`).join("");
+      this.letter(this.row(id), `${state === "done" ? "做完了" : "没做成"}：${result}`, more);
     });
     this.core.changed();
     this.core.loop.kick();

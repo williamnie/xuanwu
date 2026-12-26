@@ -69,6 +69,49 @@ export interface Package {
   workers?: Worker[];
   /** 每次都摆在它眼前的几行，只写事实。 */
   now?(): { label: string; rows: string[] };
+  /** 它带的技能，每个写装着 SKILL.md 的目录。接上就有，拔掉就没，主人存过同名的用主人的。 */
+  skills?: string[];
+  /** 网页上它自己的一页。 */
+  page?: Page;
+  /** 主人的 Codex、Claude 从命令行找它。from 是哪台电脑，按凭据认的。说的都不算主人说的。 */
+  outside?(body: Record<string, unknown>, from: string): unknown;
+  /** 接上时给它几个把手。 */
+  open?(host: Host): void;
+  /** 钟走了一格。 */
+  tick?(): void;
+  /** 一个活结束了。返回的话写在那封结果信上。 */
+  ended?(job: JobState): string | undefined;
+  /** 主人叫停了：全停，或者停一件待办。别再往外派，返回停了什么。 */
+  halt?(todo?: number): string | undefined;
+  /** 拔掉，或者关机。 */
+  close?(): void;
+}
+
+/** 插件自己的一页。上面的按钮和拖动算主人亲手做的，要动手的走 Host.byHand 过关口。只给自带的插件开。 */
+export interface Page {
+  name: string;
+  /** 一直摆着的，变了就推给网页，所以别放长的。 */
+  view(): unknown;
+  /** 点开一个才拿的。 */
+  show?(item: string): unknown;
+  press(body: Record<string, unknown>): Promise<void>;
+}
+export interface JobState { ref: string; state: string; ok: boolean; progress: string; result: string }
+/** 核心给插件的几个把手。 */
+export interface Host {
+  /** 派一个活，返回编号。只能凭一个过了关口、正在做的动作，写它的编号。 */
+  start(kind: string, task: string, args: Record<string, unknown>, act: string): string;
+  stop(job: string): Promise<string>;
+  job(job: string): JobState | undefined;
+  /** 这种活现在有几个在跑。 */
+  running(kind: string): number;
+  /** 现在派不了的原因。 */
+  lacks(kind: string, args: Record<string, unknown>): string | undefined;
+  /** 主人在页面上亲手做的一个动作，跟他当面说的一样过关口。没做成就抛错；撤不回的先倒数，不等它。 */
+  byHand(action: string, args: Record<string, unknown>, what: string): Promise<string>;
+  /** 给玄武写封信。同一个 key 只收一次。 */
+  tell(text: string, key?: string): void;
+  changed(): void;
 }
 
 /** 能派活的地方：子 agent、代码 agent。不能找主人说话。代码 agent 用主人自己的 Codex、Claude，就在他的项目里干；别的关在隔离环境里。 */

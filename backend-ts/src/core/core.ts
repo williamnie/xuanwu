@@ -11,7 +11,7 @@ import { Journal } from "./journal.ts";
 import { Memory } from "./memory.ts";
 import { Loop, TIDY } from "./loop.ts";
 import type { Brain, Used } from "./model.ts";
-import type { Action, Package } from "./package.ts";
+import type { Action, Host, Package } from "./package.ts";
 import { Skills } from "./skills.ts";
 import { type Sorter, Sorting } from "./sort.ts";
 import { stopAll, stopOne } from "./stop.ts";
@@ -82,9 +82,7 @@ export class Core {
       name: `job_${worker.name}`, level: "change", levelOf: worker.levelOf, description: worker.description, get params() { return Type.Object({ ...worker.params?.properties, task: Type.String({ description: TASK }) }); }, offered: worker.offered, tidy: worker.tidy, refuse: worker.refuse,
       preview: args => worker.preview?.(args) ?? `派活（${worker.name}）：${args.task}`,
       run: async (args, id) => {
-        const row = this.gate.row(Number(id.slice(1)));
-        const cause = JSON.parse(row.cause) as Cause;
-        try { return { ok: true, silent: true, text: `J${this.jobs.start(worker.name, args.task, { todo: row.todo ?? undefined, byOwner: cause.byOwner, turn: cause.turn }, args)} 开工了` }; } catch (error) {
+        try { return { ok: true, silent: true, text: `${this.launch(worker.name, args.task, args, id)} 开工了` }; } catch (error) {
           if (error instanceof Refused) return { ok: false, text: error.message };
           throw error;
         }
@@ -114,10 +112,38 @@ export class Core {
     for (const pack of options.packages) this.plug(pack);
   }
 
+  /** 派一个活，凭一个过了关口的动作：算不算主人交代的、属于哪件待办，都照那个动作的。 */
+  private launch(kind: string, task: string, args: Record<string, unknown>, act: string): string {
+    const row = this.gate.row(parseRef(act)?.id ?? 0);
+    if (!row || !["started", "done"].includes(row.state)) throw new Error(`派活要凭一个过了关口的动作，${act || "这里"}没有`);
+    const cause = JSON.parse(row.cause) as Cause;
+    return `J${this.jobs.start(kind, task, { todo: row.todo ?? undefined, byOwner: cause.byOwner, turn: cause.turn }, args)}`;
+  }
+
+  private host(pack: Package): Host {
+    return {
+      start: (kind, task, args, act) => this.launch(kind, task, this.jobs.workers.get(kind)?.tidy?.(args) ?? args, act),
+      stop: job => this.jobs.stop(parseRef(job)?.id ?? 0),
+      job: job => this.jobs.state(parseRef(job)?.id ?? 0),
+      running: kind => this.store.get<{ n: number }>("select count(*) n from jobs where state='running' and kind=?", kind)!.n,
+      lacks: (kind, args) => { const worker = this.jobs.workers.get(kind); return !worker ? "没接能派这种活的插件" : worker.offered?.() === false ? "还没有能干这种活的地方" : worker.refuse?.(worker.tidy?.(args) ?? args); },
+      byHand: async (name, args, what) => {
+        const now = this.clock.now(), turn: Turn = { id: this.journal.newTurn(`主人在网页上${what}`), from: "owner", name: "主人", channel: "网页", hand: "网页", followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
+        const { ok, text } = await this.gate.act(name, args, turn);
+        if (!ok) throw new Refused(text);
+        return text;
+      },
+      tell: (text, key) => { if (this.packages.includes(pack)) this.deliver({ who: "feed", name: pack.page?.name ?? pack.id, channel: "程序", body: text, key }); },
+      changed: () => this.changed(),
+    };
+  }
+
   /** 接上一个包，开着的时候也能接。带活的包只能开机时给，重启后要靠它接着干。 */
   plug(pack: Package): void {
     for (const action of pack.actions) this.actions.set(action.name, action);
     this.packages.push(pack);
+    this.skills.provide(pack.id, pack.skills ?? []);
+    pack.open?.(this.host(pack));
     const off = pack.receive?.(letter => this.deliver(letter));
     if (off) this.unplug.set(pack, off);
     this.changed();
@@ -129,8 +155,16 @@ export class Core {
       this.unplug.delete(pack);
       for (const action of pack.actions) this.actions.delete(action.name);
       this.packages.splice(this.packages.indexOf(pack), 1);
+      this.skills.provide(pack.id, []);
+      pack.close?.();
     }
     this.changed();
+  }
+  /** 叫停之前先告诉每个包，免得停了一个它又派一个。 */
+  halt(todo?: number): string[] { return this.each(pack => pack.halt?.(todo)); }
+  /** 挨个问一遍。哪个包自己出了错，不连累核心和别的包。 */
+  each<T>(ask: (pack: Package) => T | undefined): T[] {
+    return [...this.packages].flatMap(pack => { try { const got = ask(pack); return got === undefined ? [] : [got]; } catch (error) { console.error(`[core] 插件 ${pack.id} 出错`, error); return []; } });
   }
 
   /** 主人从自己的入口说话。凭据由入口核对过才走到这里。返回这句话在对话里的编号，重复的没有。 */
@@ -169,6 +203,7 @@ export class Core {
     if (hour !== undefined) this.patrol(hour);
     if (now >= atHour(now, TIDY_HOUR)) this.tidy();
     this.gate.tick();
+    this.each(pack => pack.tick?.());
     this.changed();
     this.sorting.kick();
     this.loop.kick();
@@ -253,6 +288,7 @@ export class Core {
     if (this.dead) return;
     this.dead = true;
     for (const off of this.unplug.values()) off();
+    this.each(pack => pack.close?.());
     this.sorting.close();
     this.jobs.close();
     this.loop.close();

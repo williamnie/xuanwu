@@ -4,7 +4,7 @@ import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { Refused } from "./turn.ts";
 
 export interface Skill { name: string; when: string }
-export interface SkillAbout extends Skill { dir: string; /** SKILL.md 全文，连开头那段设置。 */ text: string; files: string[]; from?: string; commit?: string; at?: number; /** 停用了，它看不到。 */ off?: boolean }
+export interface SkillAbout extends Skill { dir: string; /** SKILL.md 全文，连开头那段设置。 */ text: string; files: string[]; from?: string; commit?: string; at?: number; /** 停用了，它看不到。 */ off?: boolean; /** 哪个插件带的。跟着插件走，存不了也删不掉。 */ plugin?: string }
 
 interface File { path: string; text: string }
 const written = (name: string, when: string, steps: string, files: File[]): File[] => [{ path: "SKILL.md", text: `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(when.replace(/\s+/g, " ").trim())}\n---\n\n${steps.trim()}\n` }, ...files];
@@ -40,6 +40,8 @@ export function readSkill(file: string): { name?: string; when: string; steps: s
  */
 export class Skills {
   private readonly kept: string;
+  /** 插件带的：名字对着哪个插件、原件在哪。 */
+  private readonly given = new Map<string, { plugin: string; dir: string }>();
   constructor(readonly dir: string) {
     this.kept = `${dir}-kept`;
     if (existsSync(this.kept)) return;
@@ -50,14 +52,24 @@ export class Skills {
     renameSync(first, this.kept);
   }
   /** 有没有这个技能；有就给原件在哪。 */
-  original(name: string): string | undefined { const at = join(this.kept, name); return NAME.test(name) && existsSync(at) ? at : undefined; }
+  original(name: string): string | undefined { const at = this.home(name); return NAME.test(name) && existsSync(at) ? at : undefined; }
+  /** 原件在哪。主人存过的优先，没有才看插件带的。 */
+  private home(name: string): string { const own = join(this.kept, name); return existsSync(own) ? own : this.given.get(name)?.dir ?? own; }
+  /** 哪个插件带的；主人自己存的没有。 */
+  private plugin(name: string): string | undefined { return existsSync(join(this.kept, name)) ? undefined : this.given.get(name)?.plugin; }
+  /** 一个插件带着这些技能，给空的就是拔掉了。 */
+  provide(plugin: string, dirs: string[]): void {
+    for (const [name, one] of this.given) if (one.plugin === plugin) { if (this.plugin(name)) rmSync(join(this.dir, name), { recursive: true, force: true }); this.given.delete(name); }
+    for (const dir of dirs) this.given.set(basename(dir), { plugin, dir });
+  }
+  private names(): string[] { return [...new Set([...readdirSync(this.kept, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name), ...this.given.keys()])].filter(name => NAME.test(name)).sort(); }
 
   /** 把被改过的换回原样，新写出来的留着。返回换回了哪些。careful 是连内容一起比，不只看长度和时间。 */
   mend(only?: string, careful = false): string[] {
     const back: string[] = [];
     const walk = (name: string, under: string) => {
-      for (const entry of readdirSync(join(this.kept, name, under))) {
-        const path = join(under, entry), from = join(this.kept, name, path), to = join(this.dir, name, path), was = lstatSync(from), now = lstatSync(to, { throwIfNoEntry: false });
+      for (const entry of readdirSync(join(this.home(name), under))) {
+        const path = join(under, entry), from = join(this.home(name), path), to = join(this.dir, name, path), was = lstatSync(from), now = lstatSync(to, { throwIfNoEntry: false });
         if (was.isDirectory()) { if (place(to, was, now)) back.push(`${name}/${path}`); walk(name, path); } else if (!same(from, was, to, now, careful)) {
           rmSync(to, { recursive: true, force: true });
           cpSync(from, to, { verbatimSymlinks: true, preserveTimestamps: true });
@@ -65,10 +77,10 @@ export class Skills {
         }
       }
     };
-    for (const name of only === undefined ? readdirSync(this.kept).filter(name => NAME.test(name)) : [only]) {
+    for (const name of only === undefined ? this.names() : [only]) {
       const top = join(this.dir, name);
       mkdirSync(this.dir, { recursive: true });
-      place(top, lstatSync(join(this.kept, name)), lstatSync(top, { throwIfNoEntry: false }));
+      place(top, lstatSync(this.home(name)), lstatSync(top, { throwIfNoEntry: false }));
       walk(name, "");
     }
     return back;
@@ -76,17 +88,17 @@ export class Skills {
 
   /** 会的技能。all 连停用的也算。 */
   list(all = false): Skill[] {
-    return readdirSync(this.kept, { withFileTypes: true }).filter(entry => entry.isDirectory() && NAME.test(entry.name)).map(entry => entry.name).sort().flatMap(name => {
-      const when = readSkill(this.file(name))?.when;
+    return this.names().flatMap(name => {
+      const when = readSkill(join(this.home(name), "SKILL.md"))?.when;
       return when && (all || !this.origin(name).off) ? [{ name, when }] : [];
     });
   }
   steps(name: string): string { return this.known(name).steps; }
   about(name: string): SkillAbout {
     const { when, text } = this.known(name);
-    return { name, when, dir: join(this.dir, name), text, files: filesIn(join(this.kept, name)), ...this.origin(name) };
+    return { name, when, dir: join(this.dir, name), text, files: filesIn(this.home(name)), ...this.origin(name), plugin: this.plugin(name) };
   }
-  setOn(name: string, on: boolean): void { this.known(name); writeFileSync(join(this.kept, name, ORIGIN), JSON.stringify({ ...this.origin(name), off: on ? undefined : true })); this.mend(name); }
+  setOn(name: string, on: boolean): void { this.known(name); this.own(name); writeFileSync(join(this.kept, name, ORIGIN), JSON.stringify({ ...this.origin(name), off: on ? undefined : true })); this.mend(name); }
   private origin(name: string): Pick<SkillAbout, "from" | "commit" | "at" | "off"> { try { return JSON.parse(readFileSync(join(this.kept, name, ORIGIN), "utf8")) as SkillAbout; } catch { return {}; } } // 主人教的，没有来处
   /** 给它看的一整份：说明全文、放在哪、有哪些文件。 */
   show(name: string): string {
@@ -98,7 +110,7 @@ export class Skills {
   /** 技能里的一个文件。 */
   read(name: string, file: string): string {
     this.known(name);
-    const dir = realpathSync(join(this.kept, name)), at = resolve(dir, file);
+    const dir = realpathSync(this.home(name)), at = resolve(dir, file);
     if (!existsSync(at) || !inside(dir, realpathSync(at))) throw new Refused(`“${name}”里没有 ${file}`);
     if (statSync(at).isDirectory()) return filesIn(dir, file).join("\n") || "空目录";
     const bytes = readFileSync(at);
@@ -107,6 +119,7 @@ export class Skills {
   }
   /** 照这样存的话，会改哪几行。新的技能就是空的。 */
   changes(name: string, when: string, steps: string, files: File[] = []): string {
+    this.own(name);
     const dir = join(this.kept, name), lines = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean), added: string[] = [], gone: string[] = [];
     this.file(name);
     for (const { path } of files) if (!inside(dir, resolve(dir, path)) || path.split(/[\\/]/).includes("..") || resolve(dir, path) === join(dir, "SKILL.md")) throw new Refused(`文件路径不对：${path}。写技能目录里的相对路径，SKILL.md 用 steps 写`);
@@ -131,7 +144,7 @@ export class Skills {
   }
   /** 把一个准备好的目录换上来，原来的留底。返回旧的在哪。 */
   adopt(from: string, name: string, origin: { from: string; commit?: string; at: number }): string | undefined {
-    this.file(name);
+    this.file(name); this.own(name);
     writeFileSync(join(from, ORIGIN), JSON.stringify(origin));
     const at = join(this.kept, name), old = existsSync(at) ? this.keepOld(name) : undefined;
     try { renameSync(from, at); } catch (error) { if (old) renameSync(old, at); throw error; }
@@ -148,6 +161,7 @@ export class Skills {
     this.mend(name, true);
   }
   remove(name: string): boolean {
+    this.own(name);
     if (!existsSync(this.file(name))) return false;
     this.keepOld(name);
     rmSync(join(this.dir, name), { recursive: true, force: true });
@@ -164,8 +178,10 @@ export class Skills {
     for (const one of readdirSync(olds).filter(one => one.slice(0, one.lastIndexOf("@")) === name).sort().slice(0, -OLD)) rmSync(join(olds, one), { recursive: true, force: true });
     return to;
   }
+  private own(name: string): void { const plugin = this.plugin(name); if (plugin) throw new Refused(`“${name}”是插件带的，跟着插件走，改不了也删不掉。要自己的一份，换个名字存`); }
   private known(name: string) {
-    const skill = readSkill(this.file(name));
+    this.file(name);
+    const skill = readSkill(join(this.home(name), "SKILL.md"));
     if (!skill) throw new Refused(`没有“${name}”这个技能`);
     return skill;
   }
