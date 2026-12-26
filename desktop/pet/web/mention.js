@@ -15,7 +15,7 @@ function mentionAt(text, caret) {
 /** 玄武答的名单摊平：AI 在前，项目在后。老玄武没有项目这一栏。 */
 function mentionOptions({ agents = [], projects = [] }) {
   return [
-    ...agents.map(({ id, name, problem }) => ({ id, name, also: [], project: false, off: !!problem, note: problem ? `现在用不了：${problem}` : "" })),
+    ...agents.map(({ id, name, problem }) => ({ id, name, also: [], project: false, off: !!problem, note: "" })),
     ...projects.map(({ id, aliases, note }) => ({ id, name: id, also: aliases, project: true, off: false, note: `项目，${note}` })),
   ];
 }

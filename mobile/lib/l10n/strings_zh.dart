@@ -640,7 +640,6 @@ const Map<String, String> stringsZh = {
   'm.countdown.left': '{n} 秒后开始',
   'm.countdown.cancel': '取消',
   'm.countdown.failed': '没取消成：{v}',
-  'm.mention.unusable': '现在用不了：{why}',
   'm.mention.project': '项目，{where}',
   'm.mention.also': '也叫 {names}',
   'm.mention.join': '、',

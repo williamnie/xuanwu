@@ -14,9 +14,9 @@ export function mentionAt(text: string, caret: number): { word: string; put(id: 
 /** 玄武答的名单。老的没有项目这一栏。 */
 export interface Mentions { agents?: Array<{ id: string; name: string; problem: string | null }>; projects?: Array<{ id: string; aliases: string[]; note: string }> }
 export interface Option { id: string; name: string; /** 打这些也找得到。 */ also: string[]; project: boolean; /** 现在用不了。 */ off: boolean; note: string }
-/** AI 在前，项目在后。 */
+/** AI 在前，项目在后。用不了的 AI 只变灰，点了名玄武会说为什么。 */
 export const optionsOf = ({ agents = [], projects = [] }: Mentions): Option[] => [
-  ...agents.map(({ id, name, problem }) => ({ id, name, also: [], project: false, off: !!problem, note: problem ? `现在用不了：${problem}` : "" })),
+  ...agents.map(({ id, name, problem }) => ({ id, name, also: [], project: false, off: !!problem, note: "" })),
   ...projects.map(({ id, aliases, note }) => ({ id, name: id, also: aliases, project: true, off: false, note: `项目，${note}` })),
 ];
 /** 编号、名字、别名的开头对得上的。 */

@@ -41,7 +41,7 @@ class MentionOption {
   final List<String> also;
   final bool project;
 
-  /// 现在用不了的原因。
+  /// 现在用不了的原因。名单里只变灰，不写出来。
   final String? problem;
 
   /// 项目在哪台电脑上。

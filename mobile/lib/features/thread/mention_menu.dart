@@ -76,8 +76,8 @@ class _MentionMenuState extends ConsumerState<MentionMenu> {
             boxShadow: [BoxShadow(color: p.shadow, offset: const Offset(0, XwShadow.y), blurRadius: XwShadow.blur)],
           ),
           child: Material(
-            color: p.s2,
-            borderRadius: BorderRadius.circular(XwRadius.card),
+            color: p.s1,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(XwRadius.card), side: BorderSide(color: p.tx3)),
             clipBehavior: Clip.antiAlias,
             child: ListView(
               shrinkWrap: true,
@@ -99,8 +99,6 @@ class _MentionMenuState extends ConsumerState<MentionMenu> {
                             Text(one.name, style: xwText(XwText.body, color: one.problem == null ? p.tx : p.tx3, weight: FontWeight.w600)),
                             if (!one.project) Text('@${one.id}', style: xwText(XwText.sub, color: one.problem == null ? p.run : p.tx3, mono: true)),
                           ]),
-                          if (one.problem case final why?)
-                            Text(tr('m.mention.unusable', {'why': why}), style: xwText(XwText.cap, color: p.tx3)),
                           if (one.project)
                             Text(
                               [tr('m.mention.project', {'where': one.where}), if (one.also.isNotEmpty) tr('m.mention.also', {'names': one.also.join(tr('m.mention.join'))})].join(tr('m.mention.comma')),

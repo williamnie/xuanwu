@@ -640,7 +640,6 @@ const Map<String, String> stringsEn = {
   'm.countdown.left': 'Starts in {n}s',
   'm.countdown.cancel': 'Cancel',
   'm.countdown.failed': 'Could not cancel: {v}',
-  'm.mention.unusable': "Can't use it now: {why}",
   'm.mention.project': 'Project, {where}',
   'm.mention.also': 'also called {names}',
   'm.mention.join': ', ',
