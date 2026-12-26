@@ -488,3 +488,92 @@ test("只用 Issue 原文起会话名，不带执行提示；模型写错编号�
   const second = lab.jobs.get("J2")!.args!.issueTitle as typeof title;
   expect(await second(new AbortController().signal)).toBeNull();
 });
+
+const notices = (lab: Awaited<ReturnType<typeof open>>) => lab.bench.core.store.all("select text from conversation where how='system' and text like '%额度%'");
+
+test("三个排队的只试第一个，限额重启后到点接回原对话，按原顺序做完，只提醒一次", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-quota-"));
+  dirs.push(dir);
+  const project = mkdtempSync(join(dir, "项目"));
+  const runs: Array<[number | undefined, string | undefined]> = [];
+  const coder: Coder = { id: "codex", name: "Codex", run({ issueId, thread, step }) {
+    runs.push([issueId, thread]);
+    step({ thread: "原对话", said: "看过了" });
+    return { done: runs.length === 1 ? Promise.reject(new Error("You’ve hit your usage limit. Try again in ~240 min.")) : Promise.resolve(), stop: async () => true };
+  } };
+  const lab = await open({ dir, coder: codePackage({ dir: join(dir, "code"), home: dir, rules: () => ({}), coders: () => [coder] }) });
+  const draft = { machine: "本机", project };
+  await lab.plan(draft, { ...draft, agent: "@Codex" }, draft);
+  await lab.drag([1, 2, 3], "queued");
+  expect([1, 2, 3].map(lab.at)).toEqual(["queued", "queued", "queued"]);
+  for (const id of [1, 2, 3]) expect(lab.why(id)).toContain("等 Codex 额度恢复，约 14:00");
+  expect(lab.bench.core.jobs.row(1).state).not.toBe("failed");
+  expect(lab.bench.core.store.all("select * from inbox where who='result'")).toHaveLength(0);
+  expect(notices(lab)).toHaveLength(1);
+  const pack = issuesPackage({ dir, now: () => lab.bench.clock.now(), home: () => dir, own: () => undefined });
+  lab.bench.swap({ packages: [lab.bench.core.packages.find(p => p.id === "code")!, pack] });
+  await lab.bench.reboot(239 * 60);
+  expect(runs).toEqual([[1, undefined]]);
+  await lab.bench.pass(60);
+  for (const id of [1, 2, 3]) {
+    expect(lab.why(id)).toBe("做完了，等玄武验");
+    await lab.drag([id], "done");
+  }
+  expect(runs).toEqual([[1, undefined], [1, "原对话"], [2, undefined], [3, undefined]]);
+  expect(notices(lab)).toHaveLength(1);
+});
+
+test("没说恢复时间每半小时只派一个，别家照常做，看板可提前试，没恢复也不重复提醒", async () => {
+  const lab = await open({ most: { linux: 1 } });
+  await lab.plan({ agent: "codex" }, { project: "~/乙", agent: "codex" }, { project: "~/丙", agent: "claude" });
+  await lab.drag([1, 2, 3], "queued");
+  await lab.finish("J1", false, "usage_limit_reached");
+  expect([1, 2, 3].map(lab.at)).toEqual(["queued", "queued", "doing"]);
+  expect(lab.why(2)).toContain("30 分钟");
+  await lab.finish("J2");
+  lab.most.linux = 3;
+  await lab.bench.pass(29 * 60);
+  expect(lab.jobs.size).toBe(2);
+  await lab.bench.pass(60);
+  expect(lab.jobs.size).toBe(3);
+  expect(lab.jobs.get("J3")!.args).toMatchObject({ issueId: 1, continue: "J1" });
+  await lab.bench.pass(20);
+  expect(lab.jobs.size).toBe(3);
+  await lab.finish("J3", false, "insufficient_quota");
+  await lab.pack().page!.press({ act: "retry", agent: "codex" });
+  expect(lab.jobs.size).toBe(4);
+  await lab.finish("J4");
+  expect(lab.jobs.get("J5")!.args).toMatchObject({ issueId: 2, agent: "codex" });
+  expect(notices(lab)).toHaveLength(1);
+});
+
+test("网络错误、短时限流、普通失败仍交给玄武，成功汇报里的额度提示不算报错", async () => {
+  for (const [ok, text] of [[false, "fetch failed"], [false, "HTTP 429 Too Many Requests"], [false, "测试失败"], [true, "测试了 usage_limit_reached"]] as const) {
+    const lab = await open();
+    await lab.plan({ agent: "codex" });
+    await lab.drag([1], "queued");
+    await lab.finish("J1", ok, text);
+    expect(lab.why(1)).toBe(ok ? "做完了，等玄武验" : "没做成，等玄武定");
+    expect(lab.bench.core.store.all("select * from inbox where who='result'")).toHaveLength(1);
+    expect(notices(lab)).toHaveLength(0);
+    lab.bench.dispose();
+    now = undefined;
+  }
+});
+
+test("主脑没有额度时保留验收信，恢复那一刻不能先判超时", async () => {
+  let paused = true;
+  const { brain } = await fauxBrain();
+  brain.quotaPaused = () => paused;
+  const lab = await open({ brain: () => brain });
+  await lab.plan({});
+  await lab.drag([1], "queued");
+  await lab.finish("J1");
+  await lab.bench.pass(3600);
+  expect(lab.why(1)).toBe("做完了，等玄武验");
+  paused = false;
+  await lab.bench.pass(30);
+  expect(lab.at(1)).toBe("doing");
+  await lab.bench.pass(31 * 60);
+  expect(lab.at(1)).toBe("needs_user");
+});
