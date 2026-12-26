@@ -193,6 +193,10 @@ test("旧文件有误填时，不管条目顺序，重启也不向网页或手�
   await restart();
   expect(await get("state")).not.toContain(asr.apiKey);
   expect(await (await phone("status")).json()).toMatchObject({ asr_enabled: true, tts_enabled: false, tts_model: "" });
+  // 原服务换钥匙后，误填的旧值也不能被当成正常模型重新启用。
+  expect((await post({ ...asr, apiKey: "new-voice-key" })).status).toBe(200);
+  await restart();
+  expect(await (await phone("status")).text()).not.toContain(asr.apiKey);
 });
 
 for (const kind of ["asr", "tts"] as const) test(kind + " 不能把错格式的 200 当作试通，失败保留原配置", async () => {
@@ -207,7 +211,7 @@ for (const kind of ["asr", "tts"] as const) test(kind + " 不能把错格式的 
   ] : [
     () => new Response("not audio", { headers: { "content-type": "audio/mpeg" } }),
     () => new Response(new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0]), { headers: { "content-type": "audio/mpeg" } }),
-    () => new Response(mp3.slice(0, 60)), () => new Response("error"), () => Response.json({ error: "bad" }),
+    () => new Response(mp3.slice(0, -70)), () => new Response(mp3.slice(0, 60)), () => new Response("error"), () => Response.json({ error: "bad" }),
   ];
   for (const reply of replies) {
     fake.reply = reply;
