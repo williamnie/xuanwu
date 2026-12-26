@@ -211,3 +211,57 @@ test("手动 Issue 的图片：按内容验图，保留顺序和原图，重启�
   expect(original.headers.get("content-type")).toBe("image/png");
   expect(Buffer.from(await original.arrayBuffer())).toEqual(png);
 });
+
+test("网页一次排十个，按编号派，只记一次主人操作", async () => {
+  const { post, state } = await open();
+  const ids = Array.from({ length: 10 }, (_, i) => i + 1);
+  lab!.core.packages.find(p => p.id === "issues")!.outside!({ act: "create", issues: ids.map(id => plan(`第 ${id} 件`)) }, "本机");
+  expect((await post("page", { id: "issues", act: "move", issues: ids.toReversed(), to: "queued", from: "triage" })).status).toBe(200);
+  const rows = issuesOf(await state());
+  expect(rows.filter(one => one.status === "doing").map(one => one.id)).toEqual([1]);
+  expect(rows.filter(one => one.status === "queued").map(one => one.id)).toEqual(ids.slice(1));
+  const grants = lab!.core.store.all("select args from grants where action='move_issue'");
+  expect(grants).toHaveLength(1);
+  expect(JSON.parse(String(grants[0].args)).issues).toEqual(ids);
+  expect(lab!.core.store.all("select text from journal where kind='turn' and text like '主人在网页上%'")).toHaveLength(1);
+  // 别处已经开工，旧页面上的批量取消不能把活停了。
+  expect((await post("page", { id: "issues", act: "move", issues: [1, 2], from: "triage", to: "cancelled" })).status).toBe(409);
+});
+
+test("混合排队共用一次倒数，分别说清推送、上线几个，撤销后能一起取消", async () => {
+  const { post, state } = await open();
+  lab!.core.packages.find(p => p.id === "issues")!.outside!({ act: "create", issues: [
+    plan("甲"), plan("乙", { then: "push" }), plan("丙", { then: "deploy" }), plan("丁", { then: "push" }),
+  ] }, "本机");
+  const move = (to: string) => post("page", { id: "issues", act: "move", from: "triage", issues: [4, 2, 1, 3], to });
+  await move("queued");
+  const { waiting } = await state();
+  expect(waiting).toHaveLength(1);
+  expect(waiting[0].kind).toBe("countdown");
+  expect(waiting[0].text.split("\n")[0]).toMatch(/4 个.*2 个.*推送.*1 个.*上线/);
+  await post("cancel", { ref: waiting[0].ref });
+  expect((await move("cancelled")).status).toBe(200);
+  expect(issuesOf(await state()).filter(one => one.status === "cancelled")).toHaveLength(4);
+});
+
+test("完成、取消各翻过同一刻的前二十个，编号和标题直接查到老卡", async () => {
+  const { post, get, state } = await open();
+  const ids = Array.from({ length: 44 }, (_, i) => i + 1);
+  lab!.core.packages.find(p => p.id === "issues")!.outside!({ act: "create", issues: ids.map(id => plan(`Web & #${id} 修复`)) }, "本机");
+  for (const [status, group] of [["done", ids.slice(0, 22)], ["cancelled", ids.slice(22)]] as const) {
+    expect((await post("page", { id: "issues", act: "move", issues: group, to: status })).status).toBe(200);
+    const recent = issuesOf(await state()).filter(one => one.status === status);
+    expect(recent).toHaveLength(20);
+    const read = async (params: Record<string, string>) => {
+      const item = "archive?" + new URLSearchParams({ status, ...params });
+      return (await get("/api/page?id=issues&item=" + encodeURIComponent(item))).json();
+    };
+    const last = recent.at(-1)!;
+    const older = await read({ at: String(last.at), id: String(last.id) });
+    expect(older.more).toBe(false);
+    expect([...recent, ...older.issues].map(one => one.id)).toEqual(group.toReversed());
+    for (const q of [`#${group[0]}`, `web & #${group[0]} 修`]) {
+      expect((await read({ q })).issues.map((one: { id: number }) => one.id)).toEqual([group[0]]);
+    }
+  }
+});

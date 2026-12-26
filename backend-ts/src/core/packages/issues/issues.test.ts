@@ -579,3 +579,21 @@ test("主脑没有额度时保留验收信，恢复那一刻不能先判超时",
   await lab.bench.pass(31 * 60);
   expect(lab.at(1)).toBe("needs_user");
 });
+
+test("同一刻排的也能挪到前后，派活照新顺序，排第一的仍要等依赖", async () => {
+  const lab = await open({ own: { "~/项目甲": "忙着" } });
+  await lab.plan({}, {}, { after: ["k2"] }, {});
+  await lab.drag([1, 2, 3, 4], "queued");
+  const reorder = (issue: number, target: number, side: string) => lab.pack().page!.press({ act: "reorder", issue, target, side });
+  await reorder(3, 1, "before");
+  await reorder(1, 4, "after");
+  expect(lab.board().issues.map(one => one.id)).toEqual([3, 2, 4, 1]);
+  expect(lab.why(3)).toContain("Issue #2");
+  delete lab.own["~/项目甲"];
+  await lab.bench.pass(16);
+  expect(lab.jobs.get("J1")!.args.issueId).toBe(2);
+  await expect(reorder(4, 2, "before")).rejects.toThrow("排队");
+  await lab.finish("J1");
+  await lab.drag([2], "done");
+  expect(lab.jobs.get("J2")!.args.issueId).toBe(3);
+});
