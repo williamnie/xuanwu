@@ -51,4 +51,7 @@ test("真断了要说，过一会儿再连；在后台时不重连；不认得�
   expect(s.wires.length).toBe(1);
   s.page.seen = true; s.page.command = "拿码的命令"; await s.link();
   expect([s.on(), s.log.at(-1)]).toEqual([0, "不认得：拿码的命令"]);
+  // 去终端拿码再切回来，填码的那一栏不能重画。
+  s.page.seen = false; await s.link(); s.page.seen = true; await s.link();
+  expect(s.log.filter(line => line.startsWith("不认得")).length).toBe(1);
 });

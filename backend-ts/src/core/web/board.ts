@@ -15,10 +15,10 @@ export interface BoardPanel { root: HTMLElement; side: HTMLElement; open(): bool
 
 export function boardPanel(tools: Tools): BoardPanel {
   const root = tag("section", "lab-board", { "aria-label": "看板" }), side = tag("div", "lab-side-body", { "aria-label": "issue 详情" });
-  let board: Board = { issues: [] }, project = "", picked = 0, held: BoardIssue | undefined, drawn = "", asked = "", detail: BoardDetail | undefined;
+  let board: Board = { issues: [] }, project = "", picked = 0, held: BoardIssue | undefined, drawn = "", asked = "", detail: BoardDetail | undefined, missed = false;
 
   const move = async (one: BoardIssue, to: Status) => { await tools.move(one.id, to); };
-  function pick(id: number): void { picked = id; asked = ""; detail = undefined; tools.picked(); draw(); }
+  function pick(id: number): void { picked = id; asked = ""; detail = undefined; missed = false; tools.picked(); draw(); }
 
   function card(one: BoardIssue): HTMLElement {
     const open = tag("button", "lab-card-open", { type: "button", ...(one.id === picked ? { "aria-current": "true" } : {}) }, one.title);
@@ -73,8 +73,12 @@ export function boardPanel(tools: Tools): BoardPanel {
     const version = JSON.stringify(one);
     if (version === asked) return;
     asked = version;
-    void tools.detail(one.ref).then(got => { if (asked === version && got) { detail = got; fill(one); } });
+    load(one, version);
     fill(one);
+  }
+  function load(one: BoardIssue, version: string): void {
+    missed = false;
+    void tools.detail(one.ref).then(got => { if (asked !== version) return; if (got) detail = got; missed = !got; fill(one); });
   }
   const WORD: Array<[Status, (one: BoardIssue) => string, string]> = [["queued", one => one.status === "doing" || one.status === "needs_user" ? "再做" : "开始做", "play"], ["done", () => "算完成", "check"], ["triage", one => one.running ? "停下，退回待定" : "退回待定", "pause"], ["cancelled", one => one.running ? "停下，不做了" : "不做了", "x"]];
   function fill(one: BoardIssue): void {
@@ -89,7 +93,7 @@ export function boardPanel(tools: Tools): BoardPanel {
         tag("section", "lab-section", {}, prose(detail.body)),
         ...(detail.result ? [tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, "最近一次的结果"), prose(detail.result))] : []),
         tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, "来龙去脉"), ...detail.history.map(row => tag("div", "lab-journal", {}, tag("time", "ds-mono-label", {}, `${dayText(row.at)} ${clockText(row.at)}`), tag("span", "", {}, `${row.who}：${row.text}`)))),
-      ] : []));
+      ] : [tag("section", "lab-section", {}, note(missed ? "正文没拿到。" : "正在拿正文…"), missed ? button("再拿一次", async () => { load(one, asked); fill(one); }, { small: true }) : null)]));
   }
   return { root, side, open: () => !!picked, close: () => { if (picked) pick(0); }, show(next) { board = next; draw(); } };
 }

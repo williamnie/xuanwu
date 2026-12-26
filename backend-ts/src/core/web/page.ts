@@ -3,6 +3,7 @@
 import type { Board } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { boardPanel } from "./board.ts";
+import { keepLinked, type Wire } from "./link.ts";
 import { button, clockText, dayText, icon, type Kid, note, prose, qrCode, tag } from "./dom.ts";
 import { mentionMenu } from "./mention.ts";
 import { projectsPanel } from "./projects.ts";
@@ -25,7 +26,7 @@ async function ask(path: string, body: unknown): Promise<Record<string, unknown>
   try {
     const response = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const answer = await response.json().catch(() => ({})) as { error?: string; command?: string };
-    if (response.status === 401) void begin();
+    if (response.status === 401) void link();
     if (response.status === 428) {
       const given = await codeFrom(answer.command ?? "", answer.error ?? "");
       return given ? await ask(path, { ...body as object, code: given }) : undefined;
@@ -63,7 +64,7 @@ const world = worldForms();
 /** 现在看的是对话还是插件的哪一页。记在网址里，刷新还在原处。 */
 let where = location.hash.slice(1);
 const views = tag("nav", "ds-tabs lab-views", { "aria-label": "看对话还是别的页" });
-const itemOf = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${item}`).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
+const itemOf = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${item}`, { signal: AbortSignal.timeout(10_000) }).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
 const board = boardPanel({
   move: (id, to) => post("page", { id: "issues", act: "move", issues: [id], to }),
   detail: item => itemOf("issues", item),
@@ -541,17 +542,16 @@ function gate(command: string): void {
   box.focus();
 }
 
-let source: EventSource | undefined;
-/** 先问一声认不认得，认得才连上。 */
-async function begin(): Promise<void> {
-  const answer = await fetch("/api/state").catch(() => undefined);
-  if (answer?.status === 401) { source?.close(); return gate((await answer.json() as { command: string }).command); }
-  if (source && source.readyState !== EventSource.CLOSED) return;
-  source = new EventSource("/api/events");
-  source.onmessage = event => { linked = true; state = JSON.parse(event.data as string) as State; render(); };
-  // 玄武重启过的话，摆出来的要重新报一遍。它不自己重连时，再问一声是不是被撤掉了。
-  source.onerror = () => { linked = false; reported.clear(); render(); setTimeout(() => void begin(), 1500); };
-}
-void begin();
-document.addEventListener("visibilitychange", render);
+const link = keepLinked({
+  seen: () => document.visibilityState === "visible",
+  ask: async () => { const answer = await fetch("/api/state").catch(() => undefined); return answer?.status === 401 ? (await answer.json() as { command: string }).command : undefined; },
+  open: () => { const source = new EventSource("/api/events"); return Object.assign(source, { over: () => source.readyState === EventSource.CLOSED }) as Wire; },
+  got: text => { linked = true; state = JSON.parse(text) as State; render(); },
+  // 玄武重启过的话，摆出来的要重新报一遍。
+  lost: () => { linked = false; reported.clear(); render(); },
+  stranger: gate,
+  later: work => void setTimeout(work, 1500),
+});
+void link();
+document.addEventListener("visibilitychange", () => { render(); void link(); });
 setInterval(tickClock, 250);
