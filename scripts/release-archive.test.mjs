@@ -52,6 +52,8 @@ test('Intel Mac 归档里的程序必须能通过系统临时验签，移除签�
   execFileSync('cc', ['-arch', 'x86_64', '-x', 'c', '-', '-o', binary], { input: 'int main(void) { return 0; }' });
   const target = 'bun-darwin-x64';
   sign();
+  pack(version, revision, 'bun-darwin-arm64');
+  assert.notEqual(check('bun-darwin-arm64').status, 0, '归档标了 ARM，实际程序是 Intel');
   pack(version, revision, target);
   const signed = check(target);
   assert.equal(signed.status, 0, signed.stderr);

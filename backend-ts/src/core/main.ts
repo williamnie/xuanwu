@@ -12,5 +12,6 @@ if (command === "--version" || command === "-v") {
   await import("./web/main.ts");
 } else {
   console.error("用法：xuanwu [hub] [--port 3570] [--door 3572] [--dir 目录] 启动中枢，xuanwu code 取网页登录码，xuanwu node 让这台电脑干活。");
+  console.error("多张网卡时，指定中枢这台电脑的局域网 IPv4 地址，例如 XUANWU_LAN_IP=192.168.1.20 ./xuanwu hub。");
   if (command !== "--help" && command !== "-h") process.exitCode = 2;
 }

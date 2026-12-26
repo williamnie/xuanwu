@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { isIPv4 } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { type Clock, MINUTE } from "../clock.ts";
@@ -84,9 +85,13 @@ export class Devices {
   }
 }
 
-/** 手机和别的电脑从局域网找到这台机器的地址。跳过虚拟网卡。 */
-export function lanAddress(): string {
-  const found = Object.entries(networkInterfaces()).filter(([name]) => !/^(docker|br-|veth|virbr|tun|tap|utun|wg|tailscale)/.test(name))
-    .flatMap(([, list]) => list ?? []).filter(one => one.family === "IPv4" && !one.internal).map(one => one.address);
-  return found.find(address => address.startsWith("192.168.")) ?? found[0] ?? "127.0.0.1";
+/** 自动挑局域网网卡。手动选时也必须是这台电脑的地址，不能把配对凭据送到别处。 */
+type Cards = Record<string, { address: string; internal: boolean; family: string }[] | undefined>;
+export function lanAddress(cards: Cards = networkInterfaces(), configured = process.env.XUANWU_LAN_IP?.trim()): string | undefined {
+  const found = Object.entries(cards)
+    .filter(([name]) => configured || !/^(docker|br-|veth|virbr|tun|tap|utun|wg|tailscale)/.test(name))
+    .flatMap(([, list]) => list ?? []).filter(one => one.family === "IPv4" && !one.internal)
+    .map(one => one.address).filter(ip => isIPv4(ip) && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(ip));
+  if (configured) return found.find(ip => ip === configured);
+  return found.find(ip => ip.startsWith("192.168.")) ?? found[0];
 }

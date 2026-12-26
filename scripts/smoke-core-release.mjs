@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -18,8 +18,8 @@ function options(name) {
   return { cwd: home, env: { HOME: home, PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8' } };
 }
 
-function start(args, options) {
-  const child = spawn(binary, args, { ...options, stdio: ['ignore', 'pipe', 'inherit'] });
+function start(executable, args, options) {
+  const child = spawn(executable, args, { ...options, stdio: ['ignore', 'pipe', 'inherit'] });
   children.push(child);
   child.output = '';
   child.stdout.on('data', chunk => { child.output += chunk; });
@@ -59,7 +59,8 @@ echo '{"authenticated":true}'
     env: { ...hub.env, PATH: hub.cwd, BUN_BE_BUN: '1' },
   });
   assert.match(auth, /已登录/);
-  const service = start(['hub', '--port', '0', '--door', '0'], hub);
+  if (process.env.XUANWU_LAN_IP) hub.env.XUANWU_LAN_IP = process.env.XUANWU_LAN_IP;
+  const service = start(binary, ['hub', '--port', '0', '--door', '0'], hub);
   const url = await until('中枢没有启动', () => service.output.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]);
   let cookie = '';
   const request = (path, body) => fetch(new URL(path, url), {
@@ -91,13 +92,20 @@ echo '{"authenticated":true}'
   assert.ok(first.plugins.some(plugin => plugin.id === 'issues' && plugin.on));
   assert.ok(first.skills.some(skill => skill.name === 'issue-loop' && skill.files.includes('references/planning.md')));
   const paired = await request('/api/pair', { name: '打包验收', kind: 'node', code: code() });
-  assert.equal(paired.status, 200);
+  if (!paired.ok) throw new Error((await paired.json()).error || '配对失败');
   const { uri, packaged } = await paired.json();
   assert.equal(packaged, true);
   const worker = options('worker');
-  worker.env.XUANWU_PAIR = uri.replace(/hub=http:\/\/[^:]+:/, 'hub=http://127.0.0.1:');
-  start(['node'], worker);
+  const workerPkg = join(temp, 'node-package');
+  mkdirSync(workerPkg);
+  execFileSync('tar', ['-xzf', archive, '-C', workerPkg]);
+  const hubAddress = new URL(new URL(uri).searchParams.get('hub'));
+  assert.ok(Object.values(networkInterfaces()).flat().some(ip =>
+    ip.family === 'IPv4' && !ip.internal && ip.address === hubAddress.hostname), '配对地址必须是中枢的局域网地址');
+  worker.env.XUANWU_PAIR = uri;
+  start(join(workerPkg, 'xuanwu'), ['node'], worker);
   await until('节点没有连上', async () => (await state()).devices.some(d => d.kind === 'node' && d.online && !d.waiting));
+  await until('节点没有记住连接', () => existsSync(join(worker.cwd, '.xuanwu/core-node/node.json')));
   await until('没有完成首次备份', async () => {
     const { backup } = await state();
     assert.ok(!backup.error, backup.error);

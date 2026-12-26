@@ -55,7 +55,25 @@ export class Door {
 
   constructor(private readonly o: DoorOptions) {}
 
-  get url(): string | undefined { return this.server && `http://${lanAddress()}:${this.server.port}`; }
+  get url(): string | undefined {
+    const ip = this.server && lanAddress();
+    return ip && this.server && `http://${ip}:${this.server.port}`;
+  }
+
+  pair(name: string, kind: Device["kind"]): string {
+    const ip = lanAddress();
+    if (!ip) throw new Refused("找不到可用的局域网地址。让两台设备连上同一个局域网，再重新配对。有多张网卡时，启动中枢前把 XUANWU_LAN_IP 设成中枢这台电脑的局域网 IPv4 地址，例如 192.168.1.20。");
+    const { device, token } = this.o.devices.add(name, kind);
+    this.refresh();
+    if (!this.server) {
+      const problem = this.problem;
+      this.o.devices.remove(device.id);
+      this.refresh();
+      throw new Refused(problem || "门没开起来");
+    }
+    return `xuanwu://pair?hub=http://${ip}:${this.server.port}&token=${token}`;
+  }
+
   online(device: Device): boolean { return device.kind === "node" ? !!this.o.nodes?.online(device.id) : !!this.links.get(device.id)?.size; }
 
   /** 开在主人眼前。手机到了后台会自己说，断得不干净的靠租约。 */

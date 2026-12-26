@@ -69,7 +69,7 @@ jobs:
 
   build:
     needs: resolve
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     outputs:
       artifact: ${{ steps.assets.outputs.artifact-id }}
     steps:

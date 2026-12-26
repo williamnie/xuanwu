@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { closeWeb, openWeb } from "../exam/web.ts";
+import { closeWeb, lab, openWeb } from "../exam/web.ts";
 import { lanAddress } from "./devices.ts";
 
 const ip = (address: string, internal = false) => ({ address, internal, family: "IPv4" as const });
@@ -27,7 +27,7 @@ test("配对地址不可用时，网页告诉主人怎么设置，不给码，�
       expect(result.uri).toBeUndefined();
     }
     expect((await web.state()).devices).toEqual([]);
-    expect(web.lab.doorUrl()).toBeUndefined();
+    expect(lab!.doorUrl()).toBeUndefined();
   } finally {
     if (before === undefined) delete process.env.XUANWU_LAN_IP;
     else process.env.XUANWU_LAN_IP = before;

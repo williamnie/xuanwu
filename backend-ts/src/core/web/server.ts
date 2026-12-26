@@ -433,12 +433,10 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       const name = typeof body.name === "string" ? body.name.trim() : "", kind = body.kind === "pet" || body.kind === "node" ? body.kind : "phone";
       devices.check(name, kind);
       await nod(`配一台新的${{ pet: "桌宠", node: "干活的电脑", phone: "手机" }[kind]}：${name}${kind === "node" ? "" : "。它能替你说话、点同意"}`, body, signal);
-      const { device, token } = devices.add(name, kind);
-      door.refresh();
-      if (!door.url) { devices.remove(device.id); throw new Refused(door.problem || "门没开起来"); }
-      core.journal.add("did", { text: `主人配了一台新设备：${device.name}` });
+      const uri = door.pair(name, kind);
+      core.journal.add("did", { text: `主人配了一台新设备：${name}` });
       core.changed();
-      return { packaged, uri: `xuanwu://pair?hub=${door.url}&token=${token}` };
+      return { packaged, uri };
     },
     forget: body => {
       const id = text(body, "id", 40);

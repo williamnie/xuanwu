@@ -8,6 +8,9 @@ DEFAULT_TARGETS=(bun-darwin-arm64 bun-darwin-x64 bun-linux-arm64 bun-linux-x64)
 APP_VERSION=""
 BUILD_STAMP=""
 REVISION=""
+ARCHIVE_REVISION=""
+ARCHIVES=()
+source "$ROOT_DIR/scripts/release-archive.sh"
 
 require_cmd() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -183,8 +186,13 @@ run_preflight_checks() {
   fi
   run_step "frontend lint" npm --prefix "$ROOT_DIR/frontend" run lint
   APP_VERSION="$(resolve_app_version)"
-  BUILD_STAMP="${XUANWU_BUILD_STAMP:-$(resolve_build_stamp)}"
+  local stamp
+  stamp="$(resolve_build_stamp)"
+  BUILD_STAMP="${XUANWU_BUILD_STAMP:-$stamp}"
   REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || printf nogit)"
+  # 未提交的改动不属于 HEAD，之后干净的构建也不能复用这份包。
+  ARCHIVE_REVISION="$REVISION"
+  if [[ "$stamp" = *-dirty ]]; then ARCHIVE_REVISION="$REVISION-dirty"; fi
   log "frontend version: $APP_VERSION"
   log "build stamp: $BUILD_STAMP"
   run_step "frontend build" env VITE_APP_VERSION="$APP_VERSION" npm --prefix "$ROOT_DIR/frontend" run build
@@ -200,9 +208,10 @@ package_target() {
     *) fail "unsupported Bun target: $target" ;;
   esac
   asset="xuanwu_${arch}"
+  ARCHIVES+=("$asset.tar.gz")
   if [ "${XUANWU_RELEASE_RESUME:-0}" = "1" ] && [ -s "$OUT_DIR/$asset.tar.gz" ]; then
-    # 旧版的文件名相同，断点续打不能把旧服务混进这次的包。
-    if tar -tzf "$OUT_DIR/$asset.tar.gz" | grep -Fx './skills/issue-loop/SKILL.md' >/dev/null; then
+    if [ "$REVISION" != nogit ] && [ "$ARCHIVE_REVISION" = "$REVISION" ] &&
+      archive_matches "$OUT_DIR/$asset.tar.gz" "$APP_VERSION" "$ARCHIVE_REVISION" "$target"; then
       log "reusing completed $target archive"
       return 0
     fi
@@ -218,6 +227,10 @@ package_target() {
     XUANWU_BUILD_STAMP="$BUILD_STAMP" \
       bun build ./src/core/main.ts ./src/core/backup/worker.ts --compile --target="$target" '--env=XUANWU_BUILD_*' --outfile "$outfile"
   )
+  case "$target" in
+    bun-darwin-*) sign_macos_binary "$outfile" ;;
+  esac
+  archive_identity "$APP_VERSION" "$ARCHIVE_REVISION" "$target" > "$pkg_dir/xuanwu.release"
   printf '%s\n' "$BUILD_STAMP" > "$pkg_dir/xuanwu.build.stamp"
   cp "$ROOT_DIR/README.md" "$pkg_dir/README.md"
   cp "$ROOT_DIR/README.zh-CN.md" "$pkg_dir/README.zh-CN.md"
@@ -246,16 +259,18 @@ package_target() {
   stage_pi_policy_extension "$pkg_dir"
   stage_claude_sdk_executable "$target" "$pkg_dir"
   stage_qodercli_runtime "$pkg_dir"
-  (cd "$pkg_dir" && LC_ALL=C tar -czf "$OUT_DIR/$asset.tar.gz" .)
+  (cd "$pkg_dir" && COPYFILE_DISABLE=1 LC_ALL=C tar -czf "$WORK_DIR/$asset.tar.gz" .)
+  archive_matches "$WORK_DIR/$asset.tar.gz" "$APP_VERSION" "$ARCHIVE_REVISION" "$target" || fail "invalid release archive for $target"
+  mv -f "$WORK_DIR/$asset.tar.gz" "$OUT_DIR/$asset.tar.gz"
 }
 
 write_checksums() {
   (
     cd "$OUT_DIR"
     if command -v sha256sum >/dev/null 2>&1; then
-      sha256sum *.tar.gz release.json > checksums.txt
+      sha256sum "${ARCHIVES[@]}" release.json > checksums.txt
     else
-      shasum -a 256 *.tar.gz release.json > checksums.txt
+      shasum -a 256 "${ARCHIVES[@]}" release.json > checksums.txt
     fi
   )
 }
@@ -264,6 +279,16 @@ main() {
   require_cmd bun
   require_cmd npm
   require_cmd tar
+  require_cmd file
+  local targets=("$@")
+  if [ "${#targets[@]}" -eq 0 ]; then
+    targets=("${DEFAULT_TARGETS[@]}")
+  fi
+  for target in "${targets[@]}"; do
+    case "$target" in
+      bun-darwin-*) [ -x /usr/bin/codesign ] || fail "Mac 包需要在 macOS 上用 /usr/bin/codesign 临时签名并验签" ;;
+    esac
+  done
   if [ "${XUANWU_RELEASE_RESUME:-0}" = "1" ]; then
     rm -rf "$WORK_DIR"
   else
@@ -272,10 +297,6 @@ main() {
   mkdir -p "$OUT_DIR" "$WORK_DIR"
   trap 'rm -rf "$WORK_DIR"' EXIT
   run_preflight_checks
-  local targets=("$@")
-  if [ "${#targets[@]}" -eq 0 ]; then
-    targets=("${DEFAULT_TARGETS[@]}")
-  fi
   for target in "${targets[@]}"; do
     package_target "$target"
     smoke_host_binary "$target"
