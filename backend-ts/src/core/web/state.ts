@@ -4,6 +4,7 @@ import type { McpView } from "../packages/mcp.ts";
 import { type Attached, filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
 import { atHour, DAY } from "../clock.ts";
+import { usageLine } from "../usage.ts";
 import type { Row } from "../db.ts";
 
 /** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
@@ -19,7 +20,7 @@ export interface State {
   problem: string | null;
   model: string;
   models?: ModelView;
-  tokensToday: number;
+  tokensToday: number; usdToday: number | null; unpriced: number; dailyUsdAlert: number;
   talk: Array<{ id: number; at: number; how: string; /** 从哪个入口。 */ from: string; text: string; did: string[]; files: Array<Pick<Attached, "id" | "kind" | "name" | "size">> }>;
   todos: Array<{ ref: string; title: string; by: string; state: string; next: string; nextAt: number | null; known: string }>;
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
@@ -57,13 +58,13 @@ export interface State {
 
 export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "backup" | "models" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "plugins" | "pages" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
-  const now = clock.now();
+  const now = clock.now(), today = core.journal.usage(atHour(now, 0));
   const turn = loop.current;
   return {
     ...extra,
     thinking: turn ? { from: turn.from, name: turn.name, tools: turn.tools } : null,
     model: core.options.brain.model.id,
-    tokensToday: store.get<{ n: number | null }>("select sum(amount) n from journal where kind='usage' and at>=?", atHour(now, 0))?.n ?? 0,
+    tokensToday: today.tokens, usdToday: today.usd, unpriced: today.unpriced, dailyUsdAlert: core.dailyUsdAlert,
     talk: store.all("select id, at, how, channel, text, did, files from conversation where held=0 order by at desc, id desc limit 200").reverse()
       .map(row => ({ id: row.id, at: row.at, how: row.how, from: row.channel, text: row.text, did: JSON.parse(row.did), files: filesOf(row).map(({ id, kind, name, size }) => ({ id, kind, name, size })) })),
     todos: store.all("select * from todos where state='open' or updated_at>=? order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60", now - 7 * DAY)
@@ -108,7 +109,7 @@ function journalLine(core: Core, row: Row): Pick<State["journal"][number], "text
     case "web": { const { url, query } = JSON.parse(row.text) as { url?: string; query?: string }; return { text: `${row.status === "search" ? "搜" : row.status === "denied" ? "拦下，没登记的地址" : "连网"}：${url ?? query}`, tone: row.status === "denied" ? "error" : "faint" }; }
     case "command": { const { code, why, what, job, files } = JSON.parse(row.text) as { code: number | null; why?: string; what?: string; job?: string; files?: string[] }; if (row.status === "mended") return { text: `技能的文件被改了，已经换回原样：${(files ?? []).join("、")}`, tone: "error" }; return { text: `${job ? `${job} 的` : ""}命令${what ? `（${what}）` : ""}${why ? `：${why}` : code === 0 ? "跑完了" : `没成，退出码 ${code}`}`, tone: "faint" }; }
     case "sort": return row.status === "error" ? { text: `分拣没分成：${row.text}`, tone: "error" } : { text: `分拣：${row.text}，${({ wake: "叫醒", report: "进汇报", keep: "只存着" } as Record<string, string>)[row.status]}`, tone: "faint" };
-    case "usage": return { text: `用了 ${Math.round(row.amount)} token`, tone: "faint" };
+    case "usage": return { text: usageLine(row.text, row.amount), tone: "faint" };
     default: return { text: row.text, tone: "" };
   }
 }

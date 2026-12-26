@@ -1,3 +1,4 @@
+import { usageFrom } from "../usage.ts";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -42,7 +43,7 @@ export function agentPackage({ brain: source, core: coreOf, web: webOf, limits =
     const run = async () => {
       const core = coreOf(), dir = join(core.options.dir, "agents", job.id);
       let result: { ok: boolean; text: string } | undefined;
-      try { if (!cut.signal.aborted) result = await work(brain, web, core, dir, job.id, job.task, cut, job.progress, job.log); } catch (error) { result = { ok: false, text: error instanceof Error ? error.message : String(error) }; }
+      try { if (!cut.signal.aborted) result = await usageFrom.run({ source: "helper", job: job.id }, () => work(brain, web, core, dir, job.id, job.task, cut, job.progress, job.log)); } catch (error) { result = { ok: false, text: error instanceof Error ? error.message : String(error) }; }
       if (paused || core.dead) return;
       core.gate.dropJob(job.id, "派它的活结束了");
       rmSync(dir, { recursive: true, force: true });

@@ -48,7 +48,7 @@ const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
 /** 目录下的 settings.json，随时改随时生效。 */
-interface Settings { models?: Partial<ModelSettings>; search?: SearchChoice; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings }; /** 别的插件开没开。不写就是开着。 */ plugins?: Record<string, { on: boolean }>; /** 每台电脑同时最多几个代码活，不写是两个。 */ parallel?: Record<string, number> }
+interface Settings { dailyUsdAlert?: number; models?: Partial<ModelSettings>; search?: SearchChoice; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings }; /** 别的插件开没开。不写就是开着。 */ plugins?: Record<string, { on: boolean }>; /** 每台电脑同时最多几个代码活，不写是两个。 */ parallel?: Record<string, number> }
 /** 能插能拔的一个。make 是接上时现做，save 是记进设置里的样子。 */
 interface Plug { name: string; about: string; on(): boolean; make(): Package; save(on: boolean): Partial<Settings>; /** 接上之前还差主人填什么。 */ asks?(): string | null; before?(body: Body, signal: AbortSignal): Promise<void>; after?(): void }
 function settingsOf(dir: string): Settings {
@@ -64,7 +64,7 @@ type LabModels = { models: ModelDefaults; real: boolean }
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: LabModels & { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 问得到主人自己的会话的电脑，测试用。 */ sites?(): Site[]; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
+export async function startLab(options: LabModels & { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 问得到主人自己的会话的电脑，测试用。 */ sites?(): Site[]; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyUsdAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
   const real = options.models ? options.real : !!options.researcher;
   mkdirSync(dirname(options.dir), { recursive: true });
   const guard = real ? lockHome({ dir: options.dir, home: options.home ?? homedir() }) : undefined;
@@ -182,7 +182,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       agentPackage({ brain: researcher, core: () => core, web: source }),
       ...nodes!.packages(), mcp!.package(), installPackage({ skills: new Skills(join(dir, "skills")) }),
     ]), ...Object.values(plugs).filter(one => one.on()).map(one => one.make())],
-    dailyTokenAlert: options.dailyTokenAlert, sorter: brains.sorter && modelSorter(() => brains.sorter!),
+    get dailyUsdAlert() { return settingsOf(dir).dailyUsdAlert ?? options.dailyUsdAlert; }, sorter: brains.sorter && modelSorter(() => brains.sorter!),
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;
@@ -347,6 +347,11 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     memory: body => {
       const ref = text(body, "ref", 20);
       if (body.text === undefined) core.memory.drop(ref, true); else core.memory.edit(ref, text(body, "text", 500));
+      core.changed();
+    },
+    "daily-alert": body => {
+      if (typeof body.usd !== "number" || !Number.isFinite(body.usd) || body.usd <= 0) throw new Refused("请填大于零的美元数");
+      keep({ dailyUsdAlert: body.usd });
       core.changed();
     },
     habits: body => { core.memory.setHabits(text(body, "text")); core.changed(); },

@@ -1,3 +1,4 @@
+import { usageFrom } from "../usage.ts";
 import { type KeyView, openKeys } from "../apiKeys.ts";
 import type { KeyFetch } from "../keyBrain.ts";
 import { type ChatGPTMock, type ChatGPTView, openChatGPT } from "../chatgpt.ts";
@@ -98,7 +99,7 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
         try {
           const brain = await make(choice);
           brain.onUsage = spent;
-          await probe(brain, until);
+          await usageFrom.run({ source: role }, () => probe(brain, until));
           brain.onUsage = active[role].brain.onUsage;
           next[role] = { choice, brain };
         } catch (error) {

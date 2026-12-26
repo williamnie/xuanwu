@@ -193,7 +193,7 @@ function render(): void {
   else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices, s.backup], () => devicesTab(s));
   else if (tab === "plugins") paint(side, "side", editing ? [tab, editing] : [tab, s.plugins], () => pluginsTab(s));
   else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
-  else paint(side, "side", [tab, s.journal, s.tokensToday, s.model], () => journalTab(s));
+  else paint(side, "side", editing ? [tab, editing] : [tab, s.journal, s.tokensToday, s.usdToday, s.unpriced, s.dailyUsdAlert], () => journalTab(s));
   if (pairing && s.devices.some(device => device.name === pairing!.name && !device.waiting)) { pairing = undefined; if (tab === "devices") return render(); }
   world.jobs(s.jobs);
   tickClock();
@@ -460,8 +460,13 @@ function grantTab(s: State): Kid[] {
   ];
 }
 
-const journalTab = (s: State): Kid[] => [section(`流水，只增不改 · 今天 ${Math.round(s.tokensToday / 1000)}K TOKEN · ${s.model}`,
-  s.journal.map(line => tag("div", "lab-journal", { "data-tone": line.tone }, tag("time", "ds-mono-label", {}, clockText(line.at, true)), tag("span", "", {}, line.text))), "还没有")];
+const journalTab = (s: State): Kid[] => [
+  section("每日提醒（美元）", [editing === "daily-alert"
+    ? editor("daily-alert", "每日提醒（美元）", String(s.dailyUsdAlert), 1, text => post("daily-alert", { usd: Number(text) }))
+    : row(`每天折合 ${s.dailyUsdAlert} 美元时提醒一次`, [note("只提醒，不会停下手里的活。")], [edit("daily-alert")])], ""),
+  section(`流水，只增不改 · 今天 ${s.tokensToday.toLocaleString()} TOKEN`, [
+    note([s.usdToday === null ? "暂无计价" : `折合 ${s.usdToday.toFixed(2)} 美元`, s.unpriced ? `${s.unpriced} 笔没有价格，未计入金额` : ""].filter(Boolean).join("，")),
+    ...s.journal.map(line => tag("div", "lab-journal", { "data-tone": line.tone }, tag("time", "ds-mono-label", {}, clockText(line.at, true)), tag("span", "", {}, line.text)))], "还没有")];
 
 /** 替外面的世界说话：别人发消息、日历变了、活做完了。 */
 function worldForms(): { root: HTMLElement; jobs(list: State["jobs"]): void } {

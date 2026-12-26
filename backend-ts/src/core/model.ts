@@ -1,10 +1,15 @@
+import { hasPrice, type Source, usageFrom } from "./usage.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type Api, createAssistantMessageEventStream, type Model, type Usage } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { createCodexLoginService } from "../pi/runtime/codexLoginCredentials.ts";
 
-export interface Used { input: number; cached: number; output: number; calls: number }
+export interface Used {
+  input: number; cached: number; cacheWrite?: number; unsplit?: number; output: number; calls: number;
+  source?: Source; provider?: string; model?: string; job?: string; issueId?: number; machine?: string;
+  usd?: number | null;
+}
 export interface Brain {
   runtime: ModelRuntime;
   model: Model<Api>;
@@ -36,9 +41,12 @@ export function brainOf(runtime: ModelRuntime, model: Model<Api>, thinking: Brai
       } }));
       return stream;
     }
+    const from = usageFrom.getStore();
     const stream = original(target, context, options);
     void stream.result().then(message => brain.onUsage?.({
-      input: message.usage.input + message.usage.cacheWrite, cached: message.usage.cacheRead, output: message.usage.output, calls: 1,
+      source: "main", ...from, model: target.id, provider: target.provider,
+      input: message.usage.input, cached: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite, output: message.usage.output, calls: 1,
+      usd: hasPrice(target.cost) || message.usage.cost.totalFromProvider ? message.usage.cost.total : null,
     }), () => undefined);
     return stream;
   };

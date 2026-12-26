@@ -2,8 +2,8 @@ import { ProviderInterruptedError, type ProviderRunInput } from "../types.ts";
 import { resolve } from "node:path";
 import { PiRpcTransport, type PiRpcEvent } from "./rpcTransport.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { normalizedRunEvent } from "../runEvents.ts";
-import { objectValue, stringValue } from "../../util/values.ts";
+import { normalizedRunEvent, providerRunCost } from "../runEvents.ts";
+import { objectValue, positiveInteger, stringValue } from "../../util/values.ts";
 
 export type PiToolObservation = {
   command: string;
@@ -207,6 +207,21 @@ export function waitForPiTerminal(
             void host.handlePolicyApprovalRequest(event, transport, sink, input, initialSessionRef, invocationRef)
               .catch((error) => rejectTerminal(error instanceof Error ? error : new Error(String(error)), "pi-coding-agent/approval_bridge"));
             break;
+          case "message_end": {
+            const message = objectValue(event.message);
+            if (message.role !== "assistant" || !message.usage) break;
+            const usage = objectValue(message.usage), session = sessionForEvent();
+            const cached = positiveInteger(usage.cacheRead), written = positiveInteger(usage.cacheWrite);
+            const tokens = positiveInteger(usage.input) + cached + written, output = positiveInteger(usage.output);
+            if (!tokens && !output) break;
+            const method = "pi/message_end";
+            sink?.({ provider: host.id, type: "raw", session, runEvent: normalizedRunEvent({
+              provider: host.id, kind: "progress", method, outcome: "running", session,
+              metadata: { model: stringValue(message.model), model_provider: stringValue(message.provider), usage_scope: "message", cache_write_tokens: written },
+              cost: providerRunCost({ sourceRef: method, usage: { input_tokens: tokens, cached_input_tokens: cached, output_tokens: output, total_tokens: tokens + output } }),
+            }) });
+            break;
+          }
           case "message_update": {
             const update = objectValue(event.assistantMessageEvent);
             if (update.type === "error") failureReason = String(update.error ?? update.reason ?? "Pi model request failed");

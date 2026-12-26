@@ -1,3 +1,4 @@
+import { usageFrom } from "../usage.ts";
 import { stamp } from "../clock.ts";
 import { type BrainSource, brainOfTask } from "../model.ts";
 import type { Sorter, To } from "../sort.ts";
@@ -22,7 +23,7 @@ export function modelSorter(source: BrainSource): Sorter {
     const part = (title: string, rows: string[]) => `${title}：${rows.length ? `\n${rows.map(row => `  ${row}`).join("\n")}` : "没有"}`;
     const text = [`现在 ${stamp(desk.now)}`, `主人写的“什么该叫我”：${desk.care.trim() ? `\n${desk.care.trim()}` : "还没写"}`, part("他和助理在办的事", desk.doing), part("等他点的卡、等着做的动作", desk.cards),
       ...letters.map(({ id, text, body, before }) => `—— id ${id} ——\n${before.length ? `${part("同一个对话前面几句（他们的原话）", before)}\n` : ""}程序核实过的：${text}\n对方写的原文：${JSON.stringify(body.length > MAX ? `${body.slice(0, MAX)}…（后面还有）` : body)}`)].join("\n\n");
-    const message = await brain.runtime.completeSimple(brain.model, { systemPrompt: RULE, messages: [{ role: "user", content: text, timestamp: Date.now() }] } as never, { reasoning: brain.thinking, signal });
+    const message = await usageFrom.run({ source: "sort" }, () => brain.runtime.completeSimple(brain.model, { systemPrompt: RULE, messages: [{ role: "user", content: text, timestamp: Date.now() }] } as never, { reasoning: brain.thinking, signal }));
     if (message.stopReason !== "stop") throw new Error(message.errorMessage || "没答上来");
     const said = message.content.filter(item => item.type === "text").map(item => item.text).join("");
     const rows = JSON.parse(said.slice(said.indexOf("["), said.lastIndexOf("]") + 1)) as Array<{ id: number; to: To; why?: unknown }>;

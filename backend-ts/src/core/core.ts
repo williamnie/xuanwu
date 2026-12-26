@@ -11,6 +11,7 @@ import { Jobs } from "./jobs.ts";
 import { Journal } from "./journal.ts";
 import { Memory } from "./memory.ts";
 import { Loop, TIDY } from "./loop.ts";
+import { entryOf } from "./usage.ts";
 import type { Brain, Used } from "./model.ts";
 import type { Action, Host, Package } from "./package.ts";
 import { Skills } from "./skills.ts";
@@ -34,8 +35,8 @@ export interface CoreOptions {
   sorter?: Sorter;
   /** 动手前核对那句话。不给就不核对。 */
   reallyAsked?: ReallyAsked;
-  /** 一天用掉这么多 token 就提醒主人一次。 */
-  dailyTokenAlert?: number;
+  /** 一天折合这么多美元就提醒主人一次，默认 20。 */
+  dailyUsdAlert?: number;
   /** 模拟时不等真实时间的重试。 */
   simulated?: boolean;
   /** 原因留给诊断，网页只用给主人看的提示。 */
@@ -272,16 +273,24 @@ export class Core {
     return text;
   }
 
+  get dailyUsdAlert(): number {
+    const limit = this.options.dailyUsdAlert;
+    return limit !== undefined && Number.isFinite(limit) && limit > 0 ? limit : 20;
+  }
+
   private used(used: Used): void {
     if (this.dead) return;
-    this.journal.add("usage", { turn: this.loop.current?.id, amount: used.input + used.cached + used.output, text: JSON.stringify(used) });
-    const limit = this.options.dailyTokenAlert;
-    const key = `spend:${dayKey(this.clock.now())}`;
-    if (!limit || this.marked(key)) return;
-    const today = this.store.get<{ n: number }>("select sum(amount) n from journal where kind='usage' and at>=?", atHour(this.clock.now(), 0))!.n;
-    if (today < limit) return;
+    const item = entryOf(this.options.brain, used);
+    const amount = item.input + item.cached + item.cacheWrite + item.output + (item.unsplit ?? 0);
+    this.journal.add("usage", { turn: item.source === "main" ? this.loop.current?.id : undefined, amount, text: JSON.stringify(item) });
+    const now = this.clock.now(), key = `spend-usd:${dayKey(now)}`;
+    if (item.usd === null || this.marked(key)) return;
+    const today = this.journal.usage(atHour(now, 0)), limit = this.dailyUsdAlert;
+    if (today.usd === null || today.usd < limit) return;
     this.journal.add("mark", { text: key });
-    this.record("system", `今天已经用了 ${Math.round(today / 1000)}k token，超过你定的 ${Math.round(limit / 1000)}k。我照常办事，要停就按停止。`, "程序");
+    const money = (usd: number | null) => usd === null ? "暂无计价" : `${usd.toFixed(2)} 美元`;
+    const missing = today.unpriced ? `还有 ${today.unpriced} 笔没有价格，没算在钱里。` : "";
+    this.record("system", `今天已折合 ${money(today.usd)}，达到你定的 ${limit} 美元提醒线。主脑 ${money(today.main)}，代码活${today.code === null ? "" : "估算"} ${money(today.code)}。${missing}我照常办事，要停就按停止。`, "程序");
   }
 
   habits(): string { return this.memory.habits(); }

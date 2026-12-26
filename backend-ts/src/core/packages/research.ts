@@ -1,3 +1,4 @@
+import { usageFrom } from "../usage.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,7 +74,7 @@ export function researchPackage(options: { brain: BrainSource; source(provider: 
         return;
       }
       job.progress("在查");
-      const { text, problem } = await research(brain, web, job.task, cut.signal, job.progress, job.log);
+      const { text, problem } = await usageFrom.run({ source: "helper", job: job.id }, () => research(brain, web, job.task, cut.signal, job.progress, job.log));
       if (cut.signal.aborted) return;
       if (text && !problem) job.finish(true, text);
       else job.finish(false, problem ? `${problem}${text ? `。断之前写了：${text}` : ""}` : "什么都没查到");

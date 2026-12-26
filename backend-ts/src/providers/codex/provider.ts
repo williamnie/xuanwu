@@ -68,7 +68,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
       lease.bind(thread.provider_session_id);
       input.onEvent?.(providerSessionStartedEvent(this.id, thread.provider_session_id, {
         method: "thread/started",
-        metadata: { protocol_version: initialized.protocolVersion }
+        metadata: { protocol_version: initialized.protocolVersion, model: typeof thread.model === "string" ? thread.model : undefined }
       }));
       const hasName = typeof thread.name === "string" && thread.name.trim() !== "";
       if (!hasName) {
@@ -178,7 +178,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
       lease.bind(threadID);
       input.onEvent?.(providerSessionStartedEvent(this.id, threadID, {
         method: "thread/resumed",
-        metadata: { protocol_version: initialized.protocolVersion }
+        metadata: { protocol_version: initialized.protocolVersion, model: typeof session.model === "string" ? session.model : undefined }
       }));
       forwarding = this.forwardRunEvents(input, session, () => lease.release());
       const turn = await this.adapter.startTurn(threadID, codexUserInputs(input), {

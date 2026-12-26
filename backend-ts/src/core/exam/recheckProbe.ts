@@ -34,7 +34,7 @@ const model = process.argv[2] ?? "gpt-6.2-astra";
 const thinking = (process.argv[3] ?? "low") as Brain["thinking"];
 const used: Used = { input: 0, cached: 0, output: 0, calls: 0 };
 const brain = await codexBrain(model, process.env.TMPDIR ?? "/tmp", thinking);
-brain.onUsage = u => { used.input += u.input; used.cached += u.cached; used.output += u.output; used.calls++; };
+brain.onUsage = u => { used.input += u.input + (u.cacheWrite ?? 0); used.cached += u.cached; used.output += u.output; used.calls++; };
 const ask = reallyAskedBy(brain);
 const rows = PAIRS.map(([want, name]) => ({ want, name, got: [] as boolean[] }));
 const queue = PAIRS.flatMap(([, , said, before, action], i) => [1, 2, 3].map(() => async () => { rows[i].got.push(await ask({ said: /^2027/.test(said) ? said : HEAD + said, before, action, at: now })); }));

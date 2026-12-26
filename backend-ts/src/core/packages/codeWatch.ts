@@ -116,7 +116,11 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
     }
     let active = true;
     const run = o.start(retry, one => {
-      if (closed || !active || cutting) return;
+      // 叫停、断开时可能才收到最后一笔用量。只记账，不再更新进度。
+      if (closed || !active || cutting) {
+        if (one.used) o.step({ used: one.used });
+        return;
+      }
       heard = clock.now();
       version++;
       o.step(one);

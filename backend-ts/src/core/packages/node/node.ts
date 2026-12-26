@@ -45,7 +45,7 @@ export async function startNode(o: NodeOptions) {
   };
   /** 在跑的活。 */
   const jobs = new Map<string, { id: string; stop(): Promise<number | string> }>();
-  const hands = await openHands({ ...o, now: () => Date.now(), rules, most: () => most ?? MOST, onUsage: used => { const [ref] = [...jobs.keys()].slice(-1); if (ref) tell(ref, { type: "used", used }); } });
+  const hands = await openHands({ ...o, now: () => Date.now(), rules, most: () => most ?? MOST });
   const trace = (kind: string, status: string, detail: object) => appendFileSync(join(dir, "trace.jsonl"), `${JSON.stringify({ at: Date.now(), kind, status, ...detail })}\n`, { mode: 0o600 });
   const tell = (ref: string, news: JobNews) => { if (!stopped) agent.emitRunEvent(ref, news); };
 
@@ -109,6 +109,7 @@ export async function startNode(o: NodeOptions) {
       if (!worker) throw new Error(`这台没有 ${kind} 这种活`);
       let over = false;
       const wires = {
+        onUsage: (used: Used) => tell(ref, { type: "used", used }),
         id, task, args, log: ((...line) => { trace(...line); tell(ref, { type: "log", log: line }); }) as Log,
         progress: (text: string) => tell(ref, { type: "progress", text }), note: (text: string) => tell(ref, { type: "note", text }),
         finish: (ok: boolean, text: string, failure?: WorkerFailure) => { over = true; tell(ref, { type: "finish", ok, text, failure }); jobs.delete(ref); agent.finishRun(ref); },

@@ -1,6 +1,7 @@
 import { basename, join } from "node:path";
 import { Type } from "typebox";
 import { parseSessionTitle, sessionTitleSystemPrompt, type SessionTitleContext } from "../../../pi/runtime/sessionTitlePrompt.ts";
+import { usageFrom } from "../../usage.ts";
 import type { Brain } from "../../model.ts";
 import type { Attachments } from "../../attachments.ts";
 import { MINUTE, stamp } from "../../clock.ts";
@@ -174,7 +175,9 @@ export function issuesPackage(o: IssuesOptions): Package {
       } catch (error) { if (!(error instanceof Refused)) throw error; why = error.message; }
       if (!why && agent) try {
         const { task, ...args } = argsOf(one, at);
-        const job = host.start("code", task, args, one.act ?? "");
+        // 开工时才有活号。即使执行器同步要名字，也等 start 返回再记账。
+        const job = host.start("code", task, { ...args, issueTitle: (signal: AbortSignal) => Promise.resolve().then(() =>
+          usageFrom.run({ source: "title", job, issueId: one.id }, () => args.issueTitle(signal))) }, one.act ?? "");
         book.tx(() => {
           book.set(one.id, { ...at, assigned: agent, status: "doing", job, checking: null, waiting: "", result: "" });
           if (wait) { wait.probe = job; book.wait(wait); }

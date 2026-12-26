@@ -18,6 +18,15 @@ export class Journal {
     });
   }
 
+  /** 未定价的记录照算 token，金额留空。旧记录没有来源和美元数。 */
+  usage(since: number) {
+    return this.store.get<{ tokens: number; usd: number | null; main: number | null; code: number | null; unpriced: number }>(`
+      select coalesce(sum(amount),0) tokens, sum(usd) usd, sum(usd) filter(where source='main') main,
+        sum(usd) filter(where source='code') code, count(*) - count(usd) unpriced
+      from (select amount, json_extract(text,'$.source') source, json_extract(text,'$.usd') usd
+        from journal where kind='usage' and at>=?)`, since)!;
+  }
+
   /** 给包用的记事本：写明是哪个回合、哪个动作、哪个活引起的。 */
   log(from: { turn?: number; action?: number; job?: string }): Log {
     return (kind, status, detail) => { this.add(kind, { turn: from.turn, action: from.action, status, text: JSON.stringify(from.job ? { ...detail, job: from.job } : detail) }); };

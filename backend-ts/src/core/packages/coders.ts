@@ -136,14 +136,35 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       session = { ...session, ...ref, turnId: ref.turnId ?? session?.turnId };
       if (session.turnId || id === "pi-coding-agent" || provider.interruptScope === "session") begun(); // Pi 没有轮次编号，有对话就能打断
     };
-    /** 用量是整段对话的总数，减掉这次开头之前的。 */
+    let selected: string | undefined;
+    // Codex 报整段会话的累计值，Claude 报本轮合计，Pi 每条回答单独报。
     let first: number[] | undefined, latest: number[] | undefined;
     const count = (event: ProviderEvent) => {
+      const meta = event.runEvent?.metadata;
+      const model = meta?.model || meta?.models;
+      if (typeof model === "string" && model && model !== "codex-default") selected = model;
       const usage = event.runEvent?.cost?.usage;
       if (!usage) return;
-      latest = [usage.input_tokens ?? 0, usage.cached_input_tokens ?? 0, usage.output_tokens ?? 0];
+      const cached = usage.cached_input_tokens ?? 0, output = usage.output_tokens ?? 0;
+      const cacheWrite = Number(meta?.cache_write_tokens ?? 0);
+      const input = usage.input_tokens ?? 0;
+      if (meta?.usage_scope === "message") {
+        step({ used: { input: Math.max(0, input - cached - cacheWrite), cached, cacheWrite, output, calls: 1,
+          model: selected, provider: String(meta.model_provider || known.id) } });
+        return;
+      }
+      const unsplit = usage.input_tokens == null && usage.output_tokens == null ? usage.total_tokens ?? 0 : 0;
+      latest = [input, cached, output, cacheWrite, unsplit];
       const last = payload(event).tokenUsage?.last;
-      first ??= last ? [latest[0] - last.inputTokens, latest[1] - last.cachedInputTokens, latest[2] - last.outputTokens] : [0, 0, 0];
+      first ??= last ? [input - (last.inputTokens ?? input), cached - (last.cachedInputTokens ?? cached),
+        output - (last.outputTokens ?? output), 0, unsplit ? unsplit - (last.totalTokens ?? unsplit) : 0] : [0, 0, 0, 0, 0];
+    };
+    const report = () => {
+      if (!first || !latest) return;
+      const [input, cached, output, cacheWrite, unsplit] = latest.map((value, i) => Math.max(0, value - first![i]));
+      latest = undefined;
+      step({ used: { input: Math.max(0, input - cached - cacheWrite), cached, output, calls: 1,
+        ...(cacheWrite ? { cacheWrite } : {}), ...(unsplit ? { unsplit } : {}), ...(selected ? { model: selected } : {}) } });
     };
     /** agy、Pi 说的话是一截一截来的，攒到一句完。 */
     let words = "";
@@ -152,7 +173,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       if (over) return;
       over = true;
       sayAll();
-      if (first && latest) { const [input, cached, output] = latest.map((value, i) => Math.max(0, value - first![i])); step({ used: { input: Math.max(0, input - cached), cached, output, calls: 1 } }); }
+      report();
       error === undefined ? good() : bad(new Error(error));
     };
     /** 它说断了但会自己重连：之后的事件不再送来，改成隔一会儿看一眼，等它真的做完。 */
@@ -229,6 +250,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
     };
     const go = async () => {
       const usual = picked(), model = asked.model ?? usual.model, effort = asked.effort ?? usual.effort, issueId = asked.issueId ?? Number(job.replace(/\D/g, ""));
+      selected = model;
       const input: ProviderRunInput = { issueId, projectId: "xuanwu-core", cwd, prompt: clean(prompt), model, reasoningEffort: effort, onEvent, policy: policyOf(id, mode, cwd, job, provider.runtimeStatus?.().version ?? "") };
       if ((id === "codex" || id === "antigravity") && asked.images?.length) {
         input.images = asked.images.map(path => ({ type: "localImage", path, detail: "high" }));
@@ -238,7 +260,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       } finally { if (naming) titles.pending.delete(naming); }
     };
     go().catch(error => finish(`${error instanceof Error ? error.message : String(error)}${id === "claude" && !session?.turnId && !trusted(cwd) ? "\nClaude 还没在这个目录里用过，多半是停在“是否信任这个文件夹”。请主人自己在那里打开一次 Claude 点信任，再派" : ""}`));
-    return { done: ended, detach() { over = true; },
+    return { done: ended, detach() { over = true; report(); },
       async inspect() {
         const result = await inspectSession(provider, session);
         return (shells || pendingTools.size) && result.status === "quiet" ? { status: "waiting" } : result;

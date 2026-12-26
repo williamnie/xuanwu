@@ -371,7 +371,7 @@ export class Nodes {
       if (news.type === "progress") one.job.progress(news.text);
       else if (news.type === "note") one.job.note?.(news.text);
       else if (news.type === "log") this.note(one.node, [news.log], one.job.log);
-      else if (news.type === "used") this.o.used(news.used);
+      else if (news.type === "used") this.o.used({ ...news.used, source: "code", job: one.job.id, machine: this.nameOf(one.node) });
       else if (news.type === "title" && !askedTitle && typeof one.job.args?.issueTitle === "function") {
         // 远端只报本次运行的 ref。模型和 Issue 原文都取中枢自己的，重发不重复问。
         askedTitle = true;

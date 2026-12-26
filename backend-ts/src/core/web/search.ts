@@ -1,3 +1,4 @@
+import { usageFrom } from "../usage.ts";
 import type { openKeys } from "../apiKeys.ts";
 import type { Brain } from "../model.ts";
 import { hostedStep, withHosted } from "../packages/research.ts";
@@ -36,13 +37,13 @@ async function probe(web: WebSource, helper: Brain, signal: AbortSignal) {
     return;
   }
   let searched = false;
-  const answer = await helper.runtime.completeSimple(helper.model, {
+  const answer = await usageFrom.run({ source: "helper" }, () => helper.runtime.completeSimple(helper.model, {
     messages: [{ role: "user", content: "请上网搜索“" + query + "”，只回一个网址。", timestamp: Date.now() }],
   }, {
     signal, reasoning: helper.thinking,
     onPayload: body => withHosted(body, web.hosted),
     onProviderStreamEvent: data => { if (hostedStep(data)?.[0] === "search") searched = true; },
-  });
+  }));
   if (!searched || answer.stopReason !== "stop" || answer.errorMessage) throw new Refused("帮手没能用自带搜索，请检查模型或换一个搜索服务。");
 }
 

@@ -119,7 +119,11 @@ export function normalizeThreadTurnsListResult(value: unknown): ThreadTurnsListR
 
 export function normalizeThreadResult(value: unknown): ThreadSummary {
   const raw = objectValue(value);
-  return normalizeThread(raw.thread ?? raw.data ?? value);
+  const thread = normalizeThread(raw.thread ?? raw.data ?? value);
+  // thread/start 和 thread/resume 把实际采用的模型放在 thread 同级。
+  const model = stringField(raw, "model");
+  if (model) thread.model = model;
+  return thread;
 }
 
 export function normalizeTurnStartResult(threadID: string, value: unknown): TurnStartResult {
@@ -204,7 +208,7 @@ function normalizeThread(value: unknown): ThreadSummary {
 }
 
 function copyThreadFields(target: ThreadSummary, raw: Record<string, unknown>): void {
-  for (const key of ["preview", "modelProvider", "path", "cwd", "cliVersion", "source", "origin"]) copyString(target, raw, key);
+  for (const key of ["preview", "model", "modelProvider", "path", "cwd", "cliVersion", "source", "origin"]) copyString(target, raw, key);
   copyOptionalString(target, raw, "name");
   for (const key of ["status", "turns", "gitInfo"]) copyRaw(target, raw, key);
   for (const key of ["createdAt", "updatedAt"]) copyNumber(target, raw, key);

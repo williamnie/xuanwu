@@ -9,7 +9,7 @@ import { HerdrNativeApprovals } from "./herdrNativeApprovals.ts";
 import { claudeHookCommandObservation } from "./commandObservation.ts";
 import { HerdrHooks, type HookBody } from "./herdrHooks.ts";
 import { HerdrTerminalStore } from "./herdrState.ts";
-import { transcriptSize, transcriptTurnCost } from "./herdrTranscriptUsage.ts";
+import { transcriptSize, transcriptTurnUsage } from "./herdrTranscriptUsage.ts";
 import { inspectHerdr, herdrRequest, type HerdrProbe, type HerdrRpc } from "./herdrTransport.ts";
 import type { ExternalHerdrOptions } from "./herdrExternalSessions.ts";
 import { bt } from "../../i18n/text.ts";
@@ -233,10 +233,10 @@ export abstract class HerdrTerminalRuntime {
     this.nativeApprovals.rejectInvocation(terminal.id, "Claude turn ended");
     if (turn.lastMessage) this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: redactSensitiveText(turn.lastMessage) });
     const outcome = error ? error instanceof ProviderInterruptedError ? "interrupted" : "failed" : "succeeded";
-    const cost = turn.transcriptOffset === undefined ? undefined : transcriptTurnCost(terminal.transcript, turn.transcriptOffset, this.ref(terminal));
+    const usage = turn.transcriptOffset === undefined ? undefined : transcriptTurnUsage(terminal.transcript, turn.transcriptOffset, this.ref(terminal));
     this.emit(terminal, { provider: this.id, type: error ? "error" : "done", session: this.ref(terminal), error: error ? redactSensitiveText(error.message) : undefined,
       runEvent: normalizedRunEvent({ provider: this.id, method: "herdr/turn_end", kind: error ? "error" : "completed", outcome, session: this.ref(terminal), terminal: true,
-        ...(cost ? { cost, metadata: { usage_scope: "attempt" } } : {}) }) });
+        ...usage }) });
     terminal.turn = undefined;
     if (error) turn.reject(error); else turn.resolve();
     if (this.terminals.get(terminal.id) === terminal && !terminal.closing) this.armIdle(terminal);

@@ -175,7 +175,9 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
         },
         step(step) {
           if (step.thread && step.thread !== sheet.thread) { sheet.thread = step.thread; save(sheet); }
-          if (step.used) options.onUsage?.(step.used);
+          if (step.used) (job.onUsage ?? options.onUsage)?.({
+            ...step.used, source: "code", provider: step.used.provider ?? coder.id, model: step.used.model ?? sheet.model, job: id, issueId: sheet.issueId,
+          });
         },
         end(problem, said, stalled, stopped) {
           if (busy.get(id) !== sheet) return;
