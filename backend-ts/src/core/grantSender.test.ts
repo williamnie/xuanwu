@@ -53,3 +53,21 @@ test("同一个会话同名的两个账号不能合并成一个授权回合", as
   put("dingtalk:od_2");
   expect(b.core.inbox.next().map(mail => mail.id)).toEqual([a]);
 });
+
+test("早先靠长期授权排队的动作，执行时无法核实原账号就退回确认卡", async () => {
+  b = await bench();
+  const id = put("dingtalk:od_1"), gate = b.core.gate;
+  gate.draftGrant(spec, await b.turn("owner", "授权"));
+  gate.approve(1);
+  const turn = await b.turn("other", "稍后发版", { name: "小陈" });
+  turn.mails = [b.core.store.get<Mail>("select * from inbox where id=?", id)!];
+  gate.request(spec.action, { project: "甲", version: "2" }, turn, { runAt: b.clock.now() + 60_000 });
+  expect(b.state(2)).toBe("waiting");
+  // 旧版没有保存授权人的账号，也没有在定时动作上留下具体授权编号。
+  b.core.store.run("update grants set spec=? where id=1", JSON.stringify(spec));
+  b.core.store.run("update grants set spec=json_remove(spec,'$.grant') where id=2");
+  b.end();
+  await b.pass(61);
+  expect(b.state(2)).toBe("card");
+  expect(b.world.effects()).toEqual([]);
+});

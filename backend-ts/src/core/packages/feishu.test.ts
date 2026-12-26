@@ -266,3 +266,14 @@ test("正在攒信时翻到后一句，不提前夹带，随后正式收到也�
   await until(() => seen.length === 2);
   expect(seen[1].body).toBe("第二句");
 });
+
+test("同一条先翻到的历史缺账号，正式收信以核实过的发送账号为准", async () => {
+  const rig = await ready();
+  const q = said("om_who", "再问一句");
+  messages("history", { ...q, sender: { sender_type: "user", name: "同名" } });
+  const got = await rig.core.actions.get("feishu-user_read")!.run({ chat: "单聊1" }, "");
+  expect(got.text).toContain(q.content);
+  messages("direct", q);
+  await until(() => !!rig.core.store.get("select 1 from inbox where body=?", q.content));
+  expect(rig.core.store.get("select name, sender from inbox where body=?", q.content)).toEqual({ name: "小陈", sender: "feishu-user:ou_chen" });
+});
