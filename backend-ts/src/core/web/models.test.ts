@@ -26,7 +26,7 @@ async function open(steps: Record<string, FauxResponseStep[]>, dir = temp(), rea
   const made: string[] = [];
   const make = async (id: string) => {
     made.push(id);
-    const { brain } = await fauxBrain(steps[id]);
+    const { brain } = await fauxBrain(steps[id], id === helper || id === nextHelper ? "openai-codex" : undefined);
     brain.model = { ...brain.model, id };
     return brain;
   };

@@ -91,8 +91,8 @@ test("同时最多查两件，第三件排队；排队时叫停就不会开始",
   expect([jobs[0], jobs[1], jobs[3]].map(job => job.got.done?.[0])).toEqual([true, true, true]);
 });
 
-test("用谁来搜只看设置：不填用 Codex，填了 Tavily、Brave 就换；缺密钥当场说清楚", async () => {
-  expect(sourceOf({}).id).toBe("codex");
+test("用谁来搜看帮手和设置：Codex 不填用自带的，填了 Tavily、Brave 就换；缺密钥当场说清楚", async () => {
+  expect(sourceOf({}, "openai-codex").id).toBe("codex");
   expect(sourceOf({ provider: "brave", apiKey: "k" }).id).toBe("brave");
   expect(sourceOf({ provider: "searxng", endpoint: "http://127.0.0.1:8080" }).id).toBe("searxng");
   expect(() => sourceOf({ provider: "tavily" })).toThrow("密钥");
@@ -135,12 +135,12 @@ test("读网页：主人的网关先回 198.18 开头的地址再审计，是正
 });
 
 test("服务商自带搜索的，直接给子 agent 用，不再另开一个模型转手", async () => {
-  const codex = sourceOf({});
+  const codex = sourceOf({}, "openai-codex");
   if (!("hosted" in codex)) throw new Error("Codex 应该是自带搜索");
   expect(codex.hosted).toEqual({ type: "web_search" });
   expect(withHosted({ model: "m", tools: [{ type: "function", name: "read_page" }] }, codex.hosted)).toEqual({ model: "m", tools: [{ type: "function", name: "read_page" }, { type: "web_search" }] });
   let first: any;
-  const faux = await fauxBrain([context => { first = context; return say("晴"); }]);
+  const faux = await fauxBrain([context => { first = context; return say("晴"); }], "openai-codex");
   const worker = researchPackage({ brain: faux.brain, source: () => codex }).workers![0];
   const done = await new Promise<unknown>(yes => { worker.start({ id: "J1", task: "查天气", progress: () => undefined, finish: (ok, text) => yes([ok, text]) }); });
   expect(done).toEqual([true, "晴"]);
@@ -174,4 +174,27 @@ test("搜了什么、读了哪个网址，程序都记下来，跳转到哪也�
   expect(hostedStep({ type: "response.output_item.done", item: { type: "web_search_call", action: { type: "search", query: "纽约天气" } } })).toEqual(["search", { query: "纽约天气" }]);
   expect(hostedStep({ type: "response.output_item.done", item: { type: "web_search_call", action: { type: "open_page", url: "https://c.example/" } } })).toEqual(["read", { url: "https://c.example/" }]);
   expect(hostedStep({ type: "response.output_text.delta" })).toBeUndefined();
+});
+
+test("只有 OpenAI 和 Codex 能用自带搜索。别家没配时直说，给了网址还能读", async () => {
+  for (const provider of ["openai", "openai-codex"]) expect(sourceOf({}, provider)).toHaveProperty("hosted");
+  for (const provider of ["custom", "anthropic", "google", "openrouter"]) {
+    expect(sourceOf({}, provider)).not.toHaveProperty("hosted");
+    expect(sourceOf({ provider: "codex" }, provider)).not.toHaveProperty("hosted");
+  }
+  let tools: string[] = [], page = "";
+  const { brain } = await fauxBrain([
+    context => { tools = getCurrentTools(context.messages).map(one => one.name); return uses(call("read_page", { url: hit.url })); },
+    context => { page = JSON.stringify(context.messages); return say("读到了"); },
+  ]);
+  const worker = researchPackage({ brain, source: provider => sourceOf({}, provider), read: async url => "网页内容 " + url }).workers![0];
+  const run = (task: string) => new Promise<[boolean, string]>(yes => {
+    worker.start({ id: "J1", task, progress: () => {}, finish: (ok, text) => yes([ok, text]) });
+  });
+  const [ok, why] = await run("搜一下今天的天气");
+  expect(ok).toBe(false);
+  expect(why).toContain("还没配搜索");
+  expect(await run("帮我读 " + hit.url)).toEqual([true, "读到了"]);
+  expect(tools).toEqual(["read_page"]);
+  expect(page).toContain("网页内容 " + hit.url);
 });
