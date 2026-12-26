@@ -41,3 +41,20 @@ function run(fixture) {
     encoding: 'utf8',
   });
 }
+
+test('backend hygiene follows HTML modules and workers without admitting unrelated core files', async () => {
+  const fixture = await mkdtemp(join(tmpdir(), 'xuanwu-hygiene-'));
+  try {
+    await mkdir(join(fixture, 'scripts'));
+    await write(fixture, 'backend-ts/src/main.test.ts', '');
+    await write(fixture, 'backend-ts/src/main.ts', "import page from './core/index.html';\nnew Worker(new URL('./core/worker.ts', import.meta.url).href);");
+    await write(fixture, 'backend-ts/src/core/index.html', '<script type="module" src="./page.ts"></script>');
+    for (const name of ['page', 'worker', 'unused']) await write(fixture, 'backend-ts/src/core/' + name + '.ts', 'export {};');
+    const result = run(fixture);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /core\/unused\.ts/);
+    assert.doesNotMatch(result.stderr, /core\/(page|worker)\.ts/);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});

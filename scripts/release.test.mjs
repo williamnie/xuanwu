@@ -548,3 +548,10 @@ function isolatedSkillDirs(home) {
     XUANWU_AGENTS_SKILLS_DIR: undefined
   };
 }
+
+test('release builds the new hub and node and checks the unpacked host archive', async () => {
+  const script = await readFile(join(root, 'scripts/package-release.sh'), 'utf8');
+  assert.match(script, /bun build \.\/src\/core\/main\.ts/);
+  assert.doesNotMatch(script, /bun build \.\/src\/main\.ts|frontend\/dist/);
+  assert.match(script, /smoke-core-release\.mjs" "\$OUT_DIR\/\$asset\.tar\.gz"/);
+});
