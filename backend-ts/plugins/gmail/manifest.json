@@ -28,6 +28,7 @@
     "interval_ms": 120000,
     "timeout_ms": 120000,
     "default_tier": { "email_thread": "triage" },
+    "media": { "command": { "executable": "bun", "args": ["media.ts"] }, "timeout_ms": 120000 },
     "send": { "command": { "executable": "bun", "args": ["send.ts"] }, "timeout_ms": 30000,
               "idempotent": true },
     "catch_up": "cursor"

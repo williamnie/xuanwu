@@ -43,7 +43,7 @@ async function readLogin(): Promise<Env> {
   return { ...base, ...own, PATH: path };
 }
 
-const clean = (env: Env): Env => Object.fromEntries(Object.entries(env).filter(([key]) => !/^(XUANWU_|XW_)/.test(key) && !["_", "PWD", "OLDPWD", "SHLVL"].includes(key)));
+const clean = (env: Env): Env => Object.fromEntries(Object.entries(env).filter(([key]) => !/^(XUANWU_|XW_|GMAIL_)/.test(key) && !["_", "PWD", "OLDPWD", "SHLVL"].includes(key)));
 
 /**
  * 把玄武自己的目录藏起来：返回的几个词放在命令前面，那条命令和它生出来的都看不到、改不了 dir，只留 show 里的几个子目录；files 是另外要藏的文件，/ 结尾的是整个目录，现在还没有也先占上。
@@ -105,6 +105,8 @@ export function openCommand({ command, cwd, env, logs, cover = [] }: { command: 
   const id = crypto.randomUUID(), mark = `${MARK}=${id}`, file = join(logs, `${id}.txt`);
   mkdirSync(logs, { recursive: true });
   const out = openSync(file, "a", 0o600);
+  // macOS 先切目录再套隔离，可能继承了 Gmail 等凭据目录。确认在隔离里也能进入，才运行命令。
+  if (cover[0] === "/usr/bin/sandbox-exec") command = "pwd -P >/dev/null || exit 1\n" + command;
   // 不写明去哪，bwrap 找不到那个目录时会自己退回主目录接着跑。
   const [program, ...words] = [...(cover[0] === "bwrap" ? ["bwrap", "--chdir", cwd, ...cover.slice(1)] : cover), "bash", "-c", command];
   const child = spawn(program, words, { cwd, detached: true, stdio: ["ignore", out, out], env: { ...clean(env), TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1", [MARK]: id } });

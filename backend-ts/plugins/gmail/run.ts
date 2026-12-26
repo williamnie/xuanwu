@@ -3,10 +3,13 @@
  * 每封按 5.1 事件行写到 stdout（从旧到新），最后写游标（读到的最新邮件时间，秒）后退出。
  * 首次只拉最近一天。任何 API 失败以 1 退出：已输出的事件照样入库，游标不前进。
  */
+import { mailEvent } from "./mail.ts";
 import { accessToken, api } from "./gmail.ts";
 import { mapMessage, nextCursor, pollQueries, selfAddresses, settingBool, settingList, type GmailMessage } from "./map.ts";
 
-const MAX_MESSAGES = 200;
+const core = process.env.XUANWU_GMAIL_CORE === "1";
+// 新玄武连推广邮件也留底。不能只取最新的 200 封就越过还没读的那一页。
+const MAX_MESSAGES = core ? Infinity : 200;
 
 function fail(code: number, message: string): never {
   process.stderr.write(`gmail: ${message}\n`);
@@ -37,7 +40,7 @@ try {
   for (const id of ids) messages.push(await api<GmailMessage>(`/users/me/messages/${encodeURIComponent(id)}?format=full`, token));
   messages.sort((a, b) => Number(a.internalDate ?? 0) - Number(b.internalDate ?? 0));
   for (const message of messages) {
-    const result = mapMessage(message, selves);
+    const result = core ? mailEvent(message, selves) : mapMessage(message, selves);
     if (result.kind === "event") process.stdout.write(`${JSON.stringify(result.line)}\n`);
     else if (result.reason === "missing_thread_id" || result.reason === "missing_sender" || result.reason === "invalid_time") {
       process.stderr.write(`gmail: 丢弃一封邮件（${result.reason}）\n`);

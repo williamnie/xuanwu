@@ -26,10 +26,11 @@ export type GmailMessage = {
   payload?: Part;
 };
 
-type Part = {
+export type Part = {
+  filename?: string;
   mimeType?: string;
   headers?: { name: string; value: string }[];
-  body?: { data?: string };
+  body?: { data?: string; size?: number; attachmentId?: string };
   parts?: Part[];
 };
 
@@ -110,8 +111,12 @@ function decode(data: string | undefined): string {
   return data === undefined ? "" : Buffer.from(data, "base64url").toString("utf8");
 }
 
+export function attached(part: Part): boolean {
+  return !!part.filename || !!part.body?.attachmentId || !!part.headers?.some(h => h.name.toLowerCase() === "content-disposition" && /^attachment/i.test(h.value));
+}
+
 function findPart(part: Part | undefined, mime: string): Part | null {
-  if (part === undefined) return null;
+  if (!part || attached(part)) return null;
   if (part.mimeType === mime && part.body?.data !== undefined) return part;
   for (const child of part.parts ?? []) {
     const found = findPart(child, mime);
@@ -248,9 +253,13 @@ export function nextCursor(previous: string | undefined, messages: readonly Gmai
 /** TD-2 6.2 的 send 请求。 */
 export type SendRequest = { idempotency_key: string; reply_target: unknown; text: string; quote_ref?: string };
 
-export type SendPlan = { key: string; threadId: string; to: string; subject: string; inReplyTo: string; text: string };
+export type SendPlan = { account?: string; cc?: string; key: string; threadId: string; to: string; subject: string; inReplyTo: string; text: string };
 
-const ADDRESS = /^[^\s<>",;@]+@[^\s<>",;@]+$/;
+const ADDRESS = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+$/i;
+function addresses(values: unknown): string {
+  if (!Array.isArray(values) || !values.every(v => typeof v === "string" && ADDRESS.test(v))) throw new Error("收件人或抄送地址不对");
+  return values.join(", ");
+}
 
 /** send 请求 → 回信计划：回到原线程、发给 reply_target.to，主题加 Re:。不合法抛错。 */
 export function sendPlan(request: SendRequest): SendPlan {
@@ -263,7 +272,9 @@ export function sendPlan(request: SendRequest): SendPlan {
   const threadId = str(target.threadId);
   const to = str(target.to).toLowerCase();
   if (threadId === "" || !ADDRESS.test(to)) throw new Error("unsupported reply_target");
-  return { key, threadId, to, subject: replySubject(str(target.subject)), inReplyTo: str(target.messageId), text };
+  const extra = addresses(target.more ?? []), cc = addresses(target.cc ?? []);
+  const account = str(target.account);
+  return { key, threadId, to: extra ? `${to}, ${extra}` : to, ...(cc ? { cc } : {}), ...(account ? { account } : {}), subject: replySubject(clean(str(target.subject))), inReplyTo: str(target.messageId), text };
 }
 
 const clean = (value: string) => value.replace(/[\r\n]+/g, " ").trim();
@@ -273,10 +284,11 @@ function encodeHeader(value: string): string {
 }
 
 /** 拼一封纯文本邮件（RFC 2822），返回 Gmail API 要的 base64url。头部去掉换行，防止注入。 */
-export function buildRaw(mail: { from: string; to: string; subject: string; text: string; inReplyTo?: string }): string {
+export function buildRaw(mail: { from: string; to: string; cc?: string; subject: string; text: string; inReplyTo?: string }): string {
   const headers = [
     `From: ${clean(mail.from)}`,
     `To: ${clean(mail.to)}`,
+    ...(mail.cc ? [`Cc: ${clean(mail.cc)}`] : []),
     `Subject: ${encodeHeader(clean(mail.subject))}`,
     ...(mail.inReplyTo ? [`In-Reply-To: ${clean(mail.inReplyTo)}`, `References: ${clean(mail.inReplyTo)}`] : []),
     "MIME-Version: 1.0",

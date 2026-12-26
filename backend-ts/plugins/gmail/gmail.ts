@@ -39,7 +39,7 @@ export function readJson<T>(path: string, fallback: T): T {
 /** 0600、先写临时文件再改名：写一半崩了不会留下坏文件。 */
 export function writeSecret(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.tmp`;
+  const tmp = `${path}.${crypto.randomUUID()}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, path);

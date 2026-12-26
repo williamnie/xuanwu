@@ -8,6 +8,8 @@ export interface Letter {
   saidAt?: number; note?: string; todo?: number; followsUp?: boolean; key?: string; files?: Attached[];
   /** 系统送来的，但里面是人说的话，例如主人自己在钉钉里跟别人说的。要过分拣。 */
   spoken?: boolean;
+  /** 插件已经识别出的广告和自动通知，直接留底，不叫醒。 */
+  keep?: string;
   /** 插件名加稳定账号。只有名字时留空，不参与长期授权。 */
   sender?: string;
 }
@@ -29,7 +31,8 @@ export class Inbox {
     const now = this.clock.now();
     return this.store.insert("inbox", {
       who: letter.who, sender: letter.sender, name: letter.name, channel: letter.channel, body: letter.body, note: letter.note,
-      said_at: letter.saidAt ?? now, received_at: now, todo: letter.todo, follows_up: letter.followsUp ? 1 : 0, key: letter.key, files: JSON.stringify(letter.files ?? []), state: sorting ? "sorting" : "new",
+      said_at: letter.saidAt ?? now, received_at: now, todo: letter.todo, follows_up: letter.followsUp ? 1 : 0, key: letter.key, files: JSON.stringify(letter.files ?? []), state: letter.keep ? "done" : sorting ? "sorting" : "new",
+      ...(letter.keep ? { route: "keep", why: letter.keep } : {}),
     });
   }
 

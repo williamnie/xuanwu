@@ -86,7 +86,6 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const home = realpathSync(options.home ?? homedir());
   const clock = new RealClock(!real && existsSync(clockFile) ? (JSON.parse(readFileSync(clockFile, "utf8")) as { skew: number }).skew : 0);
   const lab = real ? undefined : labWorld(dir, clock);
-
   const devices = new Devices(dir, clock);
   const browsers = new Browsers(dir);
   /** 开着的页面，和它是哪个浏览器的。 */
@@ -99,14 +98,14 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   let forwarding: { cancelled: boolean } | undefined;
   let last = "";
   let queued = false;
-
   // 玄武跑的命令看不到它自己的凭据：不然读得到、改得了，还能自己给自己出一个进网页的码。
   const backup = real ? new DailyBackup({ dir, home }, push) : undefined;
-  const cover = real ? await veil(dir, ["work", "skills"], [...(options.secrets ?? []), ...hiddenCopies({ dir, home })]) : undefined;
-  // 隔离工具坏了，有订阅凭据或密钥时不能裸跑命令或本地 MCP。
+  const gmail = join(home, ".config/xuanwu-gmail");
+  const cover = real ? await veil(dir, ["work", "skills"], [gmail + "/", ...(options.secrets ?? []), ...hiddenCopies({ dir, home })]) : undefined;
   const accounts = brains.models?.view();
-  const guard = real && !cover && (accounts?.chatgpt.status === "checking" || accounts?.keys.some(one => one.hasKey) || accounts?.search.saved.length) ? ["/usr/bin/false"] : cover;
-  if (real && !cover) console.error("[core] 这台电脑藏不住凭据，玄武跑的命令读得到");
+  const guard = real && !cover && (accounts?.chatgpt.status === "checking" || accounts?.keys.some(one => one.hasKey) || accounts?.search.saved.length ||
+    settingsOf(dir).chats?.gmail?.on || ["client.json", "token.json"].some(file => existsSync(join(gmail, file)))) ? ["/usr/bin/false"] : cover;
+  if (real && !cover) console.error("[core] 这台电脑藏不住凭据，请检查命令隔离");
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
   const inherited: Record<string, Partial<ChatSettings>> = real ? { dingtalk: inheritedDing(options.old) } : {};
   const chatSettings = (id: string): ChatSettings => {
@@ -115,7 +114,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   };
   const chat = (id: string, name: string, about: string): Plug => ({
     name, about, on: () => !!settingsOf(dir).chats?.[id]?.on,
-    make: () => chatPackage({ plugin: id, name, dir: join(dir, "chats"), work: join(dir, "work"), clock, settings: { ...chatSettings(id), on: true } }),
+    make: () => chatPackage({ plugin: id, name, dir: join(dir, "chats"), work: join(dir, "work"), home, clock, settings: { ...chatSettings(id), on: true } }),
     save: on => ({ chats: { ...settingsOf(dir).chats, [id]: { ...chatSettings(id), on } } }),
     state: () => core.packages.find(pack => pack.id === id)?.now?.().rows[0] ?? "",
   });
@@ -150,6 +149,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       save: on => ({ plugins: { ...settingsOf(dir).plugins, remote: { on } } }), after: () => forget(join(dir, "plugins/remote")),
     } satisfies Plug } : {}),
     ...(real ? {
+      gmail: chat("gmail", "Gmail", "每两分钟收一次邮件，广告和通知只存着。可以搜信、看往来、按需取附件，回信逐封给你过目。打开后按提示用 Google 账号登录"),
       "feishu-user": chat("feishu-user", "飞书", "用 lark-cli 登录的本人账号，每分钟查一次消息。私聊和群里 @ 你的消息先分拣，其他群消息留作上下文。回复先给你看。只支持文字，不支持引用回复、图片和文件"),
       dingtalk: {
         ...chat("dingtalk", "钉钉", "有人找你它会先看，要回的先给你过目"),
@@ -382,6 +382,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       if (!one) throw new Refused("没有这个插件");
       if (on === plugged(id)) return;
       if (on) {
+        if (id === "gmail" && !guard) throw new Refused("这台电脑藏不住 Gmail 登录信息，请先修好命令隔离。");
         await one.before?.(body, signal);
         if (plugged(id)) return;
         core.plug(one.make());

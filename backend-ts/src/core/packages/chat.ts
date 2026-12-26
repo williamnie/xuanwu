@@ -1,5 +1,6 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { resizeImage } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -8,6 +9,7 @@ import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
 import { imageType, MAX_FILE } from "../attachments.ts";
 import { type Clock, DAY, hm, MINUTE, parseTime, stamp } from "../clock.ts";
 import type { Action, Package } from "../package.ts";
+import { gmailPackage } from "./gmail.ts";
 import { dingtalkDocs } from "./dingtalkDocs.ts";
 import { plugged, type Target } from "./plugged.ts";
 
@@ -26,7 +28,7 @@ interface Options {
   plugin: string;
   /** 给人看的名字，例如钉钉。 */
   name: string;
-  dir: string; work: string; clock: Clock; settings: ChatSettings;
+  dir: string; work: string; home?: string; clock: Clock; settings: ChatSettings;
   /** 一个会话安静这么久才送信；一直不停地说，最多攒这么久。 */
   quiet?: [number, number];
   backoff?: number[]; catchUpAfter?: number; pollEvery?: number;
@@ -64,6 +66,7 @@ const clean = (text: string, max = 40) => { const flat = text.replace(/[\p{Cc}\p
  */
 export function chatPackage(options: Options): Package {
   const { plugin, name, clock, settings } = options;
+  if (plugin === "gmail") return gmailPackage({ ...options, home: options.home ?? homedir() });
   const [quietFor, quietMost] = options.quiet ?? [45_000, 3 * MINUTE];
   const link = plugged(plugin, settings.set, options.dir, options.backoff, options.pollEvery);
   const byHistory = link.source.catch_up === "history", feishu = plugin === "feishu-user";

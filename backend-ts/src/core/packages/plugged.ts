@@ -27,7 +27,7 @@ interface Hooks {
 }
 
 /** 老玄武那套来源插件的外壳：起进程、断了重连、一次性的命令。收发本身都在插件里，这里不碰。 */
-export function plugged(id: string, set: Record<string, string | string[] | boolean>, dir: string, backoff = BACKOFF, pollEvery?: number) {
+export function plugged(id: string, set: Record<string, string | string[] | boolean>, dir: string, backoff = BACKOFF, pollEvery?: number, gmail?: { home: string; apiBase?: string }) {
   const loaded = loadPluginDir(join(officialPluginsDir(), id), "catalog");
   if ("reason" in loaded) throw new Error(`插件 ${id} 读不出来：${loaded.reason}`);
   const plugin = loaded, { source } = plugin.manifest;
@@ -35,6 +35,7 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
   const poll = source.mode === "poll", feishu = id === "feishu-user";
   const env = (cursor = "") => ({
     ...hostBaseEnv(), ...settingsEnv(plugin.manifest.settings ?? [], set), XUANWU_CURSOR: cursor, XUANWU_SOURCE: id,
+    ...(gmail ? { HOME: gmail.home, XUANWU_GMAIL_CORE: "1", ...(gmail.apiBase ? { GMAIL_API_BASE: gmail.apiBase } : {}) } : {}),
     ...(feishu ? { FEISHU_STATE_DIR: resolve(dir, id) } : {}),
   });
   const command = (kind: "history" | "send" | "media" | "directory"): ActionCommand => {
@@ -57,8 +58,9 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
     if (missing.length) return { why: missing.map(bin => whichOnPath(bin) ? `${bin} 装了，但跑不起来` : `没找到 ${bin}，多半是还没装`).join("；"), sure: missing.some(bin => !whichOnPath(bin)) };
     const check = plugin.manifest.auth?.check;
     if (!check) return undefined;
-    const got = await runPluginCommand(plugin, check, { timeoutMs: 30_000 });
+    const got = await runPluginCommand(plugin, check, { timeoutMs: 30_000, ...(gmail ? { env: env() } : {}) });
     if (got.status === null) return { why: `查登录没查成：${got.error || "太久没回音"}`, sure: false };
+    if (gmail && got.status !== 0) return { sure: true, why: gmailLogin(plugin.dir) };
     if (feishu && got.status !== 0) {
       const setup = got.stderr.includes("还没配置") ? "还没配置飞书应用，先运行 lark-cli config init --new，再运行" : "飞书还没登录或缺权限，请在终端运行";
       return { sure: true, why: `${setup} lark-cli auth login --scope="${USER_SCOPES.join(" ")}"` };
@@ -106,6 +108,7 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
           if (timedOut) return fail("拉取消息太久没回音", false);
           if (signedOut || exit.code !== 0 || exit.signal) {
             const why = tail.text().trim().split("\n").at(-1) ?? "";
+            if (gmail && /授权|令牌|401|登录/.test(why)) return fail(gmailLogin(plugin.dir), true);
             if (feishu && why.includes("open_id")) return fail("没认出飞书本人账号，请在终端运行 lark-cli auth login 重新登录", true);
             return fail(signedOut || `拉取消息失败（退出码 ${exit.code}），请检查网络和登录`, !!signedOut);
           }
@@ -133,8 +136,27 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
       lines.sort((a, b) => a.occurred_at < b.occurred_at ? -1 : 1);
       return timedOut ? { lines, error: "太久没回音" } : exit.code === 0 ? { lines } : { lines, error: exit.error ?? (stderr.split("\n").at(-1) || `退出码 ${exit.code}`) };
     },
+    async readMail(request: { query: string } | { thread: string; account: string }): Promise<SourceEventLine[]> {
+      if (!gmail) throw new Error("没有接上 Gmail");
+      const lines: SourceEventLine[] = [];
+      let invalid = false;
+      const spec = { cwd: plugin.dir, command: { executable: "bun", args: ["read.ts"] }, env: env(), timeoutMs: 60_000 };
+      const result = await runOneShot(host, spec, JSON.stringify(request), text => {
+        const checked = validateSourceEventLine(parse(text));
+        if (checked.ok) lines.push(checked.event);
+        else invalid = true;
+      });
+      if (invalid || result.timedOut || result.exit.code !== 0) throw new Error("邮件没查全，请检查登录和网络");
+      return lines;
+    },
     send: (key: string, target: Record<string, unknown>, text: string): Promise<SendOutcome> => runSend(host, command("send"), { idempotency_key: key, reply_target: target, text }),
     media: (ref: string, dir: string): Promise<MediaResult> => runMedia(host, command("media"), ref, dir),
     person: (key: string): Promise<DirectoryResult> => runDirectory(host, command("directory"), [key]),
   };
+}
+
+function gmailLogin(dir: string): string {
+  const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
+  return "请在 Google Cloud 启用 Gmail API，下载桌面应用的 OAuth 客户端，放到 ~/.config/xuanwu-gmail/client.json。在这台电脑的终端运行下面的命令，用浏览器打开它给的链接，允许读取和发送邮件。登录后会自动重连。\n"
+    + `BUN_BE_BUN=1 ${quote(process.execPath)} ${quote(join(dir, "auth.ts"))} login`;
 }

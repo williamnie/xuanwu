@@ -1,58 +1,59 @@
-/**
- * Gmail send（TD-2 6.2）：stdin 一行 `{idempotency_key, reply_target, text, quote_ref}` → 回到原线程回信。
- * Gmail 没有幂等键：发成功的键记在 state.json，同一个键再来直接回成功（带原消息 id），不重复发。
- *
- * 退出码：0 已发出（stdout 最后一行 receipt）；2 请求不合法；1 没发出去（没登录、服务端明确拒绝）；
- * 3 请求发出后没拿到结果（网络断了，可能已发出，宿主不重发）。
- */
+/** Gmail 没有幂等键。请求前独占这个键，断网、断电都只查回执，不再投递。 */
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { accessToken, api, HttpError, paths, readJson, writeSecret } from "./gmail.ts";
-import { buildRaw, sendPlan, type SendPlan, type SendRequest } from "./map.ts";
+import { buildRaw, sendPlan } from "./map.ts";
 
-type State = { sent: Record<string, string> };
-
+function fail(code: number, message: string): never {
+  console.error(`gmail send: ${message}`);
+  process.exit(code);
+}
 function receipt(id: string): never {
-  process.stdout.write(`${JSON.stringify({ type: "receipt", provider_message_ref: id })}\n`);
+  console.log(JSON.stringify({ type: "receipt", provider_message_ref: id }));
   process.exit(0);
 }
-
+const uncertain = () => fail(3, "可能已经发出，请到 Gmail 已发送里核对，不会重发");
 const input = (await new Response(Bun.stdin.stream()).text()).trim();
-let plan: SendPlan;
+const plan = (() => {
+  try { return sendPlan(JSON.parse(input)); }
+  catch (error) { return fail(2, error instanceof Error ? error.message : "回信内容不对"); }
+})();
+const state = paths().state;
+const dir = join(dirname(state), "deliveries");
+const key = join(dir, createHash("sha256").update(plan.key).digest("hex"));
+function previous(): never {
+  try {
+    const id = readJson<{ id?: string }>(key, {}).id;
+    if (id) receipt(id);
+  } catch { /* 没有可信的回执 */ }
+  return uncertain();
+}
+if (existsSync(key)) previous();
+// 升级前已发的键仍然有效。
+const legacy = readJson<{ sent?: Record<string, string> }>(state, {}).sent?.[plan.key];
+if (typeof legacy === "string" && legacy) receipt(legacy);
+const token = await accessToken().catch(() => fail(1, "请检查网络或重新登录 Gmail"));
+if (plan.account && plan.account !== token.email) fail(1, "登录账号变了，请重新核对原信");
+const raw = buildRaw({ ...plan, from: token.email });
 try {
-  plan = sendPlan(JSON.parse(input.split("\n")[0] ?? "") as SendRequest);
-} catch (caught) {
-  process.stderr.write(`gmail send: ${caught instanceof Error ? caught.message : String(caught)}\n`);
-  process.exit(2);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(key, "{}", { mode: 0o600, flag: "wx" });
+} catch {
+  if (existsSync(key)) previous();
+  fail(1, "发送记录写不进去，没发");
 }
-const statePath = paths().state;
-const state = readJson<State>(statePath, { sent: {} });
-state.sent ??= {};
-const previous = state.sent[plan.key];
-if (previous !== undefined) {
-  process.stderr.write(`gmail send: 这个幂等键已经发过（${previous}），不重复发\n`);
-  receipt(previous);
-}
-let token;
 try {
-  token = await accessToken();
-} catch (caught) {
-  process.stderr.write(`gmail send: ${caught instanceof Error ? caught.message : String(caught)}\n`);
-  process.exit(1);
+  const sent = await api<{ id: string }>("/users/me/messages/send", token, {
+    method: "POST", redirect: "error", body: JSON.stringify({ raw, threadId: plan.threadId })
+  });
+  if (typeof sent.id !== "string" || !sent.id.trim()) uncertain();
+  try { writeSecret(key, { id: sent.id }); } catch { /* 占位还在，不会重发 */ }
+  receipt(sent.id);
+} catch (error) {
+  if (error instanceof HttpError && [400, 401, 403, 404, 429].includes(error.status)) {
+    unlinkSync(key);
+    fail(1, `Gmail 拒绝了这封信（${error.status}）`);
+  }
+  uncertain();
 }
-const raw = buildRaw({ from: token.email, to: plan.to, subject: plan.subject, text: plan.text, ...(plan.inReplyTo ? { inReplyTo: plan.inReplyTo } : {}) });
-let sent: { id: string; threadId: string };
-try {
-  sent = await api<{ id: string; threadId: string }>("/users/me/messages/send", token, { method: "POST", body: JSON.stringify({ raw, threadId: plan.threadId }) });
-} catch (caught) {
-  process.stderr.write(`gmail send: ${caught instanceof Error ? caught.message : String(caught)}\n`);
-  // HTTP 错误是服务端明确拒绝了；网络断了不知道发没发出去。
-  process.exit(caught instanceof HttpError ? 1 : 3);
-}
-state.sent[plan.key] = sent.id;
-// 账本只留最近 500 条。
-state.sent = Object.fromEntries(Object.entries(state.sent).slice(-500));
-try {
-  writeSecret(statePath, state);
-} catch (caught) {
-  process.stderr.write(`gmail send: 已发出，但记账失败：${caught instanceof Error ? caught.message : String(caught)}\n`);
-}
-receipt(sent.id);

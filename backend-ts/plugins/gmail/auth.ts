@@ -88,12 +88,13 @@ try {
   });
   const body = (await response.json()) as Record<string, unknown>;
   if (!response.ok || typeof body.access_token !== "string") throw new Error(`换令牌失败（${response.status}）：${String(body.error_description ?? body.error ?? "")}`);
-  const previous = readJson<Token | null>(paths().token, null);
-  const refresh = typeof body.refresh_token === "string" ? body.refresh_token : previous?.refresh_token;
-  if (!refresh) throw new Error("Google 没有给 refresh token：到 Google 账号的第三方访问里移除这个应用后重试");
-  const token: Token = { access_token: body.access_token, refresh_token: refresh, expiry: Date.now() + Number(body.expires_in ?? 3600) * 1000, email: "" };
+  const token: Token = { access_token: body.access_token, refresh_token: "", expiry: Date.now() + Number(body.expires_in ?? 3600) * 1000, email: "" };
   const profile = await api<{ emailAddress: string }>("/users/me/profile", token);
-  writeSecret(paths().token, { ...token, email: profile.emailAddress.toLowerCase() });
+  const email = profile.emailAddress.toLowerCase();
+  const previous = readJson<Token | null>(paths().token, null);
+  const refresh = typeof body.refresh_token === "string" ? body.refresh_token : previous?.email === email ? previous.refresh_token : undefined;
+  if (!refresh) throw new Error("Google 没有给 refresh token：到 Google 账号的第三方访问里移除这个应用后重试");
+  writeSecret(paths().token, { ...token, email, refresh_token: refresh });
   console.log(`\n已授权：${profile.emailAddress}`);
   process.exit(0);
 } catch (caught) {
