@@ -151,3 +151,18 @@ test("用假 OAuth 登录，换号没拿到刷新令牌时不能沿用原账号�
     expect((await Bun.file(join(stateDir, "token.json")).json()).email).toBe(ME);
   } finally { mock.stop(true); proc.kill(); }
 });
+
+test("刷新途中换号，旧请求既不能覆盖新凭据，也不能拿旧账号继续操作", async () => {
+  const { accessToken, storedToken, writeSecret } = await import("./gmail.ts");
+  const file = join(stateDir, "token.json");
+  writeSecret(file, { ...storedToken(env()), expiry: 0 });
+  writeSecret(join(stateDir, "client.json"), { installed: { client_id: "demo", client_secret: "fake" } });
+  const switched = { email: "new@example.com", access_token: "fresh", refresh_token: "new-refresh", expiry: Date.now() + 3600000 };
+  const refresh = accessToken(env(), (async () => {
+    writeSecret(file, switched);
+    return Response.json({ access_token: "late" });
+  }) as typeof fetch);
+  const result = await refresh.catch(() => null);
+  expect(storedToken(env())).toEqual(switched);
+  expect(result).toBeNull();
+});
