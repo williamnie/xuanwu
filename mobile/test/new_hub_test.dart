@@ -168,6 +168,30 @@ void main() {
     expect(find.text('会话页'), findsOneWidget);
   });
 
+  testWidgets('自己会话里的批准在主页是一张能点的卡，算进「待定」抽屉', (tester) async {
+    final card = AppCard.fromJson({
+      ..._card('approval_card').toJson()..remove('run'),
+      'id': 'approval:session:m1:a1',
+      'intent': 'session_approval',
+      'subject_ref': {'type': 'agent_session', 'id': 'codex:s1'},
+      'choices': [
+        {'id': 'once', 'label': '只这一次', 'risk': 'low'},
+        {'id': 'all', 'label': '以后都行', 'risk': 'high'},
+      ],
+      'default_choice': 'once',
+      'primary': {'label': '同意', 'decision': 'approve'},
+      'secondary': [{'label': '不同意', 'decision': 'reject'}],
+    });
+    final opened = await _home(tester, [_item(card)]);
+    expect(find.byKey(ValueKey('stream-decide-${card.id}')), findsOneWidget);
+    expect(find.text('以后都行'), findsOneWidget);
+    expect(find.text('不同意'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('header-pending-pill')));
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+    expect(find.text('事项'), findsOneWidget);
+  });
+
   testWidgets('新玄武没有事项和待办：抽屉里不摆「等别人」和待办按钮', (tester) async {
     await _home(tester, []);
     await tester.tap(find.byKey(const ValueKey('header-quiet-matters')));

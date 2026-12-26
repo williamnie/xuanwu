@@ -294,12 +294,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ThreadScreen), findsOneWidget);
   });
-  testWidgets('完成会话不占主信息流也不弹前台横幅，可从顶栏入口查看并直达详情', (tester) async {
+  testWidgets('完成会话在主信息流占一行、弹一次前台横幅，也可从顶栏入口查看并直达详情', (tester) async {
     final (container, repo) = await _launch(tester);
     final card = AppCard.fromJson(_fixture('agent_session_card'));
     repo.updates.add(FeedUpsert(CardItem(id: card.id, at: card.updatedAt, card: card)));
     await tester.pumpAndSettle();
-    expect(find.text(card.headline), findsNothing, reason: '普通完成会话不占主信息流也不弹前台横幅');
+    expect(find.byKey(const ValueKey('foreground-notice')), findsOneWidget);
+    container.read(foregroundNoticesProvider.notifier).clear();
+    await tester.pumpAndSettle();
+    expect(find.text(card.headline), findsOneWidget, reason: '主信息流里有这一行');
     // 通知仍可直达详情，返回后回到首页。
     container.read(pushControllerProvider.notifier).openNotification(
       RemoteMessage(data: {'card_id': card.id}),

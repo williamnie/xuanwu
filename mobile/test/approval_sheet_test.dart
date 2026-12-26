@@ -62,7 +62,40 @@ Future<(GoRouter, _Repo)> _pump(WidgetTester tester, {String initial = '/'}) asy
   return (router, repo);
 }
 
+/// 你自己开的 codex 会话里弹的批准：subject 是会话，但它是要点的批准，不是「会话在问你」的提醒。
+Json _sessionApproval() => {
+  ..._approvalJson()..remove('run'),
+  'id': 'approval:session:m1:a1',
+  'intent': 'session_approval',
+  'subject_ref': {'type': 'agent_session', 'id': 'codex:s1'},
+  'headline': 'Codex 想跑一条命令',
+  'choices': [
+    {'id': 'once', 'label': '只这一次', 'risk': 'low'},
+    {'id': 'all', 'label': '以后都行', 'risk': 'high'},
+  ],
+  'default_choice': 'once',
+  'primary': {'label': '同意', 'decision': 'approve'},
+  'secondary': [{'label': '不同意', 'decision': 'reject'}],
+};
+
 void main() {
+  testWidgets('自己会话里的批准：弹层有同意、不同意和几种同意法，选哪种就送哪种', (tester) async {
+    final (_, repo) = await _pump(tester);
+    final item = _item(_sessionApproval());
+    expect(item.card.isAgentSession, isFalse);
+    repo.events$.add(FeedUpsert(item));
+    await tester.pumpAndSettle();
+    expect(find.text('看会话'), findsNothing);
+    expect(find.text('不同意'), findsOneWidget);
+    await tester.tap(find.text('以后都行'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同意'));
+    await tester.pumpAndSettle();
+    expect(repo.decided.single.decision, Decision.approve);
+    expect(repo.decided.single.choiceId, 'all');
+    expect(find.byType(ApprovalSheet), findsNothing);
+  });
+
   testWidgets('a new permission request pops the sheet; reject sends no Inbox reason and closes it', (tester) async {
     final (_, repo) = await _pump(tester);
     expect(find.byType(ApprovalSheet), findsNothing);
