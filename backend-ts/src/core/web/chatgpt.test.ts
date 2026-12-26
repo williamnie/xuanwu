@@ -2,7 +2,8 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage as say, fauxProvider, type OAuthAuth, type Provider } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage as say, fauxProvider, isContextOverflow, isRetryableAssistantError, type OAuthAuth, type Provider } from "@earendil-works/pi-ai";
+import { openChatGPT } from "../chatgpt.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import { closeWeb, dirs, enter, keepLab } from "../exam/web.ts";
 import { openCommand, veil } from "../packages/open.ts";
@@ -183,6 +184,52 @@ test("续不动了要重新登录，不显示原始错误，也不改用按量�
     await web.get("trace");
     expect(Bun.inspect(log.mock.calls)).not.toContain(secret);
   } finally { log.mockRestore(); }
+});
+
+test("续期时断了网不算登录失效，网好了自己接上；正在用的说连不上，不叫人重新登录", async () => {
+  const dir = temp();
+  seed(dir);
+  let online = false, tick = () => {};
+  const every = spyOn(globalThis, "setInterval").mockImplementation(((run: () => void) => { tick = run; return 0; }) as never);
+  const fake = fauxProvider({ provider: "openai" });
+  fake.setResponses([say("好")]);
+  try {
+    const chatgpt = await openChatGPT(dir, { login: async () => credential(), streamSimple: fake.provider.streamSimple,
+      refresh: async () => { if (!online) throw new TypeError("fetch failed " + secret); return credential("new"); } });
+    chatgpt.start(() => {});
+    await Bun.sleep(50);
+    expect(chatgpt.view()).toMatchObject({ status: "checking", message: expect.stringContaining("自动") });
+    const brain = await chatgpt.make(chatgpt.models[0]);
+    const ask = () => brain.runtime.completeSimple(brain.model, { messages: [{ role: "user", content: "在吗", timestamp: 1 }] });
+    const reply = await ask();
+    expect(reply.errorMessage).toContain("连不上模型服务");
+    expect(isRetryableAssistantError(reply)).toBe(true);
+    expect(chatgpt.view().status).toBe("checking");
+    online = true;
+    tick();
+    await Bun.sleep(50);
+    expect(chatgpt.view()).toEqual({ status: "ready" });
+    expect((await ask()).stopReason).toBe("stop");
+    await chatgpt.close();
+  } finally { every.mockRestore(); }
+});
+
+test("服务忙和对话太长，Pi 认得出要重试还是压缩，原文不往下传", async () => {
+  const dir = temp(), fake = fauxProvider({ provider: "openai" });
+  mkdirSync(join(dir, "chatgpt"));
+  writeFileSync(at(dir), JSON.stringify({ openai: credential() }));
+  const chatgpt = await openChatGPT(dir, { login: async () => credential(), refresh: async () => credential(), streamSimple: fake.provider.streamSimple });
+  const brain = await chatgpt.make(chatgpt.models[0]);
+  const fail = async (errorMessage: string) => {
+    fake.setResponses([say("", { stopReason: "error", errorMessage: errorMessage + " " + secret })]);
+    const reply = await brain.runtime.completeSimple(brain.model, { messages: [{ role: "user", content: "在吗", timestamp: 1 }] });
+    expect(JSON.stringify(reply)).not.toContain(secret);
+    return [isRetryableAssistantError(reply), isContextOverflow(reply)];
+  };
+  expect(await fail("OpenAI API error (503): overloaded")).toEqual([true, false]);
+  expect(await fail("Your input exceeds the context window of this model")).toEqual([false, true]);
+  expect(await fail("subscription_sharing_usage_limit_exceeded 429")).toEqual([false, false]);
+  await chatgpt.close();
 });
 
 test("用完额度、退出及退出后重开，都不转去付费；错误中即使有裸令牌也不留在流水里", async () => {

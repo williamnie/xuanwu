@@ -144,6 +144,36 @@ test("备份只给本人读，密钥、模型登录、会话、工具过程、�
   } finally { restored.close(); }
 });
 
+test("技能里只是提到 token、写了占位的照样备；真带着密钥的不备，但要说出是哪个", async () => {
+  const data = setup(), { dir } = data;
+  put(join(dir, "mcp.json"), JSON.stringify({ servers: { a: { headers: { "Content-Type": "application/json", "X-Api-Key": "real-looking-key-9981" } } } }));
+  const fine = {
+    "skills-kept/a/run.mjs": 'fetch(url, { headers: { authorization: `Bearer ${key.token}`, "content-type": "application/json" } });\nconst token = read(name).trim();',
+    "skills-kept/a/SKILL.md": "qpdf --password=mypassword --decrypt a.pdf b.pdf\n先设好 API_KEY=$MY_KEY",
+    "skills-kept/a/b.py": 'TOKEN_RE = re.compile(r"[A-Za-z0-9._~+/=-]{8,8192}")\ntoken = f.read(8200).strip()\nif (token === "{") go()',
+  };
+  const bad = {
+    "skills-kept/b/a.sh": "export SERVICE_TOKEN=a8f3k29dk20fj3k5",
+    "skills-kept/b/b.md": 'const password = "hunter2-hunter2"',
+    "skills-kept/b/c.txt": "AKIA" + "ABCDEFGHIJ234567",
+    "uploads/d.txt": "用 real-looking-key-9981 登录",
+  };
+  for (const [path, text] of Object.entries({ ...fine, ...bad })) put(join(dir, path), text);
+  const daily = new DailyBackup(data, () => {});
+  await daily.check(day(1));
+  const [copy] = readdirSync(data.root).map(name => join(data.root, name));
+  for (const [path, text] of Object.entries(fine)) expect(read(join(copy, path))).toBe(text);
+  for (const path of Object.keys(bad)) expect(existsSync(join(copy, path))).toBe(false);
+  expect(daily.status.skipped?.toSorted()).toEqual(Object.keys(bad).toSorted());
+  // 当天重开不再备，也还说得出来；恢复时再提醒一次。
+  const again = new DailyBackup(data, () => {});
+  await again.check(day(1));
+  expect(again.status.skipped).toHaveLength(4);
+  const restored = data.restore();
+  expect(restored.code).toBe(0);
+  expect(restored.text).toContain("skills-kept/b/a.sh");
+});
+
 test("正在运行、备份库损坏或非库文件被改过都拒绝恢复，不动原目录", () => {
   const data = setup(), { dir, restore } = data;
   put(join(dir, "settings.json"), "{}");
