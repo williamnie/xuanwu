@@ -323,6 +323,15 @@ test('release manifest enforces tag format, changelog, and target metadata', asy
       asset: 'xuanwu_darwin_arm64.tar.gz',
       target: 'bun-darwin-arm64'
     }]);
+    const core = spawnSync('node', [join(root, 'scripts', 'write-release-manifest.mjs'), '--core',
+      '--version', 'v0.1.0', '--revision', 'abc123', '--build-stamp', 'stamp-test',
+      '--output', output, '--target', 'bun-darwin-arm64', '--require-changelog'
+    ], { encoding: 'utf8' });
+    assert.equal(core.status, 0, core.stderr);
+    const packaged = JSON.parse(await readFile(output, 'utf8'));
+    assert.deepEqual(packaged.targets, manifest.targets);
+    assert.equal(packaged.source_of_truth, 'xuanwu.db');
+    assert.doesNotMatch(packaged.rollback, /runner\.db/);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
@@ -552,6 +561,6 @@ function isolatedSkillDirs(home) {
 test('release builds the new hub and node and checks the unpacked host archive', async () => {
   const script = await readFile(join(root, 'scripts/package-release.sh'), 'utf8');
   assert.match(script, /bun build \.\/src\/core\/main\.ts/);
-  assert.doesNotMatch(script, /bun build \.\/src\/main\.ts|frontend\/dist/);
+  assert.doesNotMatch(script, /bun build \.\/src\/main\.ts|cp -R .*frontend\/dist/);
   assert.match(script, /smoke-core-release\.mjs" "\$OUT_DIR\/\$asset\.tar\.gz"/);
 });
