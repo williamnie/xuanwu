@@ -16,33 +16,54 @@ Lan and Starbridge are fictional. Both screenshots show trial mode with a simula
 
 ![Trial conversation with reproduction steps and a retest checklist on the left and two to-dos on the right](docs/assets/core-trial-chat.png)
 
-## Install from source
+## Install the public source in an isolated directory
 
-Use a Mac or Linux computer with Bun and a checkout containing the [new hub](backend-ts/src/core/web/main.ts). On Linux, install Bubblewrap (`bwrap`) so the hub can hide credentials from the commands it runs.
-Start at the repository root.
+The commands pin the full revision of `916afc4e` on `feat/matter-session`. The default branch `main` and release `v0.4.5` still contain the old Xuanwu.
+The trial screenshots show a newer local build. First-run setup, the unified Settings page, daily reports and the new release installer all came after the pinned revision.
 
-```sh
-cd backend-ts
-bun install --frozen-lockfile --production
-bun run src/core/web/main.ts --real
-```
+Use macOS or Linux with Bun, curl and tar. Linux also needs working Bubblewrap (`bwrap`). Both the source hub and the newer local release build must pass the command isolation check before saving model keys or starting ChatGPT sign-in. If Devices shows 凭据没藏住, fix isolation and restart the test instance.
 
-Leave that terminal open. Open the [local web page](http://127.0.0.1:3570/) on the hub. In a second terminal at the same repository root, get a sign-in code.
+Start **both terminals in the same new, empty temporary directory**. Check that ports 13570 and 13572 are free. Copy each block in full. The first creates a private `xuanwu-test` directory and stops if it already exists. This runs real functionality with a temporary HOME and separate data. Keep real accounts and tasks out of this test.
+
+**Terminal 1** downloads, installs and starts the hub. Leave it running.
 
 ```sh
-bun run backend-ts/src/core/web/code.ts
+(
+  set -eu
+  box="$(pwd -P)/xuanwu-test"
+  mkdir -m 700 "$box"
+  mkdir "$box/home" "$box/src"
+  rev=916afc4e835d4c50071fb75702b7a3d9d44f75b3
+  curl -q -fsSL "https://codeload.github.com/williamnie/xuanwu/tar.gz/$rev" -o "$box/src.tgz"
+  tar -xzf "$box/src.tgz" --strip-components=1 -C "$box/src"
+  cd "$box/src/backend-ts"
+  env -i HOME="$box/home" PATH="$PATH" bun install --frozen-lockfile --production
+  exec env -i HOME="$box/home" PATH="$PATH" bun run src/core/web/main.ts --real --dir "$box/data" --port 13570 --door 13572
+)
 ```
 
-- The code works once and expires in ten minutes. Enter it yourself in the browser and keep it private.
-- Choose ChatGPT sign-in (ChatGPT 登录), an API key (接口密钥) or your existing Codex login (沿用 Codex). Xuanwu tests the model, then walks you through devices, projects and plugins. To delegate coding tasks, install and sign in to the coding tool on the computer that will do the work.
-- For a trial, run `bun run src/core/web/main.ts` in `backend-ts` instead. There's no browser code. External actions are simulated, but you still need a model and its usage may cost money.
-- The web port defaults to 3570. If it's taken, check for an existing hub first. For an isolated test, use a temporary HOME and free ports, for example by appending `--port 13570 --door 13572` to the start command. Open the printed address. Changing ports alone still shares data.
+**Terminal 2** gets the code after terminal 1 prints the test address. Open the [test page](http://127.0.0.1:13570/) and enter the single-use code yourself within ten minutes. Repeat this whole block for another code. Avoid the shorter command shown by the page.
+
+```sh
+(
+  set -eu
+  box="$(pwd -P)/xuanwu-test"
+  test -f "$box/data/xuanwu.db"
+  cd "$box/src/backend-ts"
+  exec env -i HOME="$box/home" PATH="$PATH" bun run src/core/web/code.ts --dir "$box/data"
+)
+```
+
+Run `curl -fsS http://127.0.0.1:13570/api/alive` and expect `{"ok":true}`. Keep codes, keys and pairing details out of logs.
+Supply your own trusted local mock model. In the conversation sidebar, open 模型 → 接口密钥 → 自填地址 → 添加. Enter a name, the OpenAI-compatible base URL and model ID. Leave the key blank if the mock needs none. Click 试问并保存, select that model for both 主脑 and 帮手, then click 试问并保存 again. Send “星桥测试” and verify that the mock replies.
+
+Test data lives in `xuanwu-test/data`, the temporary HOME in `xuanwu-test/home` and the source in `xuanwu-test/src`. For everyday use, configure ChatGPT, a model key or an existing Codex login in a separate regular environment. Model calls may cost money. Delegating code also requires a signed-in coding tool on the worker computer.
 
 ## Connect a phone or desktop pet
 
-**The phone works only on the local network.** Away from home, supply your own VPN with a route back to the hub's LAN. Devices use plain HTTP, normally on port 3572 (3573 in trial mode). The port stays closed until you pair a device. Use a trusted network and keep the ports off the public internet.
+**The phone is LAN-only.** Away from home, use your own VPN back to the hub's LAN. Devices use plain HTTP. Stay on trusted networks and keep ports private. **Clicking 出码 and confirming opens the listener immediately, even before anyone scans the code.** The device port defaults to 3572, or 3573 in trial mode. The test above uses 13572. The listener closes once all devices and pending codes are revoked or the last unused code expires with no other devices left.
 
-1. Go to Settings → Devices (设置 → 设备). Choose Pair phone (配手机) or Pair desktop pet (配桌宠), name it and select 出码. For the first device, generate a fresh sign-in code when prompted. If you already have a paired phone or pet, approve there.
+1. Open Devices (设备) in the remote revision's conversation sidebar, or 设置 → 设备 in the local build. Choose 配手机 or 配桌宠, name it and select 出码. For the first device, generate a fresh sign-in code when prompted. If you already have a paired phone or pet, approve there.
 2. **Phone** — Scan the QR code in the Xuanwu app or paste the pairing string. The 新玄武 section of the [Android build guide](mobile/README.md) explains how to build a separate app with Flutter that can coexist with the original. Demo mode runs offline.
 3. **Desktop pet** — Use the command shown for your OS. On Mac, install Go and run it at the repository root. Installation closes the existing pet. On Linux, follow the Linux section of the [pet build instructions](desktop/pet/README.md), put `xuanwu-pet` on PATH and run the Linux command from the page.
 4. Check the connection under Your devices (你的设备). Pairing details appear once and expire after ten minutes if unused. The QR code and command contain credentials. Select 撤掉 to revoke a lost device or exposed credential.
@@ -53,22 +74,28 @@ In normal use, use the phone or pet to approve actions that require confirmation
 
 ## Plugins
 
-Open Settings → Plugins (设置 → 插件) to connect or disconnect a plugin. Disconnecting preserves its records. In normal use the first four are on by default. DingTalk is opt-in.
+Open Plugins (插件) in the remote revision's conversation sidebar, or 设置 → 插件 in the local build. Disconnecting preserves records. In real mode, Projects, Issue board and Remote control are on by default. DingTalk is opt-in. Daily report is available only in the newer local build and defaults to on.
 
 | Plugin | What it does |
 | --- | --- |
 | Projects (项目) | Finds projects across computers. Choose a default machine and coding assistant, then type `@` to select a project in chat. |
 | Issue board (issue 看板) | Holds tasks in triage (待定) until queued (排队). Open a task to see the result and commits. |
-| Daily report (日报) | Summarizes your work and Xuanwu's by project each evening. |
+| Daily report (日报, local build only) | Summarizes your work and Xuanwu's by project each evening. |
 | Remote control (遥控) | Get a notification when one of your Codex or Claude sessions pauses, then reply from the phone or pet. Xuanwu must be able to detect the session. |
 | DingTalk (钉钉) | Receives messages, searches history and drafts replies. Install and sign in to `dws`, then enter your own `openDingTalkId` when prompted. Connect each account to only one hub at a time. |
+
+### What carries over from DingTalk
+
+When started with `--real` or from the newer release package, the hub looks for the old database only at `~/Library/Application Support/xuanwu-bun-live/state/runner.db` under the active HOME. It inherits readable, compatible DingTalk settings if they parse. Values already set on the new hub win. The temporary HOME cannot pick up the usual account's database.
+Stop the old hub before enabling DingTalk manually. The new hub refuses to enable it if the local health check on port 3008 still responds. You also need a working `dws` login and your own `openDingTalkId`.
+On first connection, the plugin picks up known chats and the last message timestamp, then tries to fill gaps. It imports nonempty `tier_override` values from `inbox_chats` and `inbox_people` for chat and contact rules where available. This runs once, including for earlier installations that imported only the chats. This excludes full database migration, a complete message archive and ongoing synchronization of old settings.
 
 ## Data and backups
 
 | Default location | Contents |
 | --- | --- |
 | `~/.xuanwu/core-home/` | Hub conversations, to-dos, plugin data, settings and credentials. The main database is `xuanwu.db`. |
-| `~/.xuanwu/core-lab/` | Trial data, separate from normal use. |
+| `~/.xuanwu/core-lab/` | Trial data when running source without `--real` or `--dir`. |
 | `~/.xuanwu/core-node/` | Data on a paired worker computer, including pairing credentials. |
 | `~/.xuanwu/backups/core/` | Daily local backups in normal use. Xuanwu keeps the latest seven per data directory. Check the last backup time under Devices. |
 
@@ -76,21 +103,16 @@ Daily backups exclude project source files, model logins and device pairings. Ke
 
 ## Upgrade or uninstall
 
-**Running from source** — Press Ctrl+C to stop. To upgrade, back up first, switch to the updated source and repeat the installation steps. To uninstall, stop the process and remove the checkout if you no longer need it. This method registers no background service and leaves data in place.
+**Source** — Press Ctrl+C to stop. No service is registered. Before upgrading, stop the hub and back up. Install dependencies in the new source and reuse the same HOME and data directory. Repeating the pinned download will not upgrade it. To uninstall, stop the process and remove the source if appropriate. The test directory also contains data and backups. Check before deleting it.
 
-### Run a release as a background service
+### Release installer available only in the newer local build
 
-Check the [latest release manifest](https://github.com/williamnie/xuanwu/releases/latest/download/release.json) first. Use the installer below only if `storage_compatibility` is `core-home`. If the latest release is still the old version, use the source instructions above.
+The following workflow requires the new `scripts/install-release.sh` found in local commit `dd212a80`. **Do not run release installation commands on the downloaded `916afc4e` or `main`**. Their scripts with the same name use the old workflow. You need both the updated script and a [latest release manifest](https://github.com/williamnie/xuanwu/releases/latest/download/release.json) with `storage_compatibility` set to `core-home`. Release `v0.4.5` fails that check.
 
-The installer supports macOS and Linux on ARM64 and x86_64. It needs Bash, curl, tar, awk and either sha256sum or shasum. It sets up autostart with launchd or a systemd user service. Stop any source hub before installing.
-Run the first line from the repository root. Once installed, use the second line for a sign-in code and open the same local web page.
+Supported systems are macOS and Linux on ARM64 and x86_64 with Bash, curl, tar, awk, either sha256sum or shasum, and launchd or a systemd user service. The Linux package also requires working `bwrap` to save model keys or sign in to ChatGPT.
+Only after both checks and permission to switch, run `bash scripts/install-release.sh hub` at the newer source root to install or upgrade the background service. It uses the current user's regular HOME and web port 3570, separate from the test above. Have the user obtain the code privately in that environment.
 
-```sh
-bash scripts/install-release.sh hub
-~/.xuanwu/core-release/app/xuanwu code
-```
-
-- If the installer detects an older Xuanwu, confirming the switch stops its services and disables autostart. The old data stays in place without automatic import. Pair devices again.
-- **Upgrade** by repeating the first line. After stopping the service, the installer saves the previous program, service configuration and full data directory in `~/.xuanwu/core-release/previous/`. This copy can contain secrets. If startup fails, the installer attempts a rollback. Check its report.
-- **Uninstall** with `bash ~/.xuanwu/core-release/app/install-release.sh uninstall`. Data and backups stay in place.
-- **Return to the old Xuanwu** by disconnecting DingTalk in the new hub first. Skip the uninstall command above and run `bash ~/.xuanwu/core-release/app/install-release.sh restore-old` directly. This needs the switch record from installation.
+- Confirming the switch stops old services and disables their autostart. Old data stays in place. See the DingTalk conditions above and pair devices again.
+- Upgrades stop the service and save the previous program, service configuration and full data in `~/.xuanwu/core-release/previous/`. This copy may contain secrets. If startup fails, check the rollback result.
+- Remove the release with `bash ~/.xuanwu/core-release/app/install-release.sh uninstall`. Data and backups remain.
+- To restore old services when a switch record exists, disconnect DingTalk in the new hub and run `bash ~/.xuanwu/core-release/app/install-release.sh restore-old` instead of uninstalling.

@@ -2,106 +2,129 @@
 
 [中文说明和试用截图](../README.zh-CN.md) · [English guide and trial screenshots](../README.md)
 
-## 中文
+玄武在用户的电脑上记事、提醒、派代码活并检查结果。可用虚构例子「阿岚说星桥导出重复，先查原因」介绍。不要操作真实项目、停已有服务或替用户输入凭据。交接时分别报告启动、模型回复和设备实测结果。
 
-玄武的中枢在用户自己的电脑上记事、提醒、派代码活和检查结果。网页、手机和桌宠共用一段对话。
-可以用虚构例子介绍它。「阿岚说星桥导出的订单有重复，先查原因，不改代码。」不要为验收安装去操作用户的项目。
+Xuanwu tracks requests, schedules reminders, delegates coding work and checks results on the user’s computer. Use a fictional example like “Lan saw duplicate Starbridge exports. Find out why.” Leave real projects, existing services and private credentials alone. Report startup, model replies and device checks separately.
 
-### 先核对环境
+## 从远端源码安装并隔离试跑 / Install the public source in an isolated directory
 
-- 从仓库根目录开始。用普通用户账号，确认是 macOS 或 Linux。先看有没有已装的中枢，确认 3570 没被占用。若已有服务，先说明现状，不要擅自停掉、覆盖或切换。
-- 下面两种方式选一种。源码方式需要 Bun，退出进程就停。发布包方式会注册用户级自启服务，先征得用户同意。不要跳过校验、修改终端启动文件或顺带装其他工具。
-- 让用户本人取码、登录、扫码或运行配对命令，不要把这些内容放进聊天、日志或截图。
+可下载的是 `feat/matter-session` 分支的 `916afc4e`。下方按完整提交号下载，默认分支 `main` 和发布包 `v0.4.5` 仍是老玄武。
+截图来自本地新版试用模式。首次引导、集中在「设置」里的选项、日报和新版发布包安装器都晚于这个远端提交。
 
-### 方式一 · 当前源码
+在 macOS 或 Linux 上准备 Bun、curl 和 tar。Linux 还需要可用的 Bubblewrap（`bwrap`）。这份源码和本地新版发布包都要通过命令隔离检查，才能保存模型密钥或发起 ChatGPT 登录。若「设备」里提示「凭据没藏住」，先修好隔离，再重启测试实例。
 
-确认有[中枢入口](../backend-ts/src/core/web/main.ts)。Linux 上检查是否装有 Bubblewrap（`bwrap`），缺少命令隔离会影响登录和密钥设置。在仓库根目录启动，保持终端打开。
+**终端一**和**终端二**都从同一个新建的空临时目录开始。确认 13570 和 13572 空闲。整段复制，命令会在当前目录新建私有的 `xuanwu-test`，已有同名目录时停止。用临时 HOME 和独立数据目录启动真实功能，别接真实账号或派活。
 
-```sh
-cd backend-ts
-bun install --frozen-lockfile --production
-bun run src/core/web/main.ts --real
-```
+The commands pin the full revision of `916afc4e` on `feat/matter-session`. The default branch `main` and release `v0.4.5` still contain the old Xuanwu.
+The trial screenshots show a newer local build. First-run setup, the unified Settings page, daily reports and the new release installer all came after the pinned revision.
 
-让用户另开终端，在仓库根目录运行 `bun run backend-ts/src/core/web/code.ts`。
-只想试用时，在 `backend-ts` 改用 `bun run src/core/web/main.ts`。试用数据放在 `~/.xuanwu/core-lab/`，不用登录码，对外动作是模拟的，模型调用仍可能收费。
+Use macOS or Linux with Bun, curl and tar. Linux also needs working Bubblewrap (`bwrap`). Both the source hub and the newer local release build must pass the command isolation check before saving model keys or starting ChatGPT sign-in. If Devices shows 凭据没藏住, fix isolation and restart the test instance.
 
-### 方式二 · 新版发布包
+Start **both terminals in the same new, empty temporary directory**. Check that ports 13570 and 13572 are free. Copy each block in full. The first creates a private `xuanwu-test` directory and stops if it already exists. This runs real functionality with a temporary HOME and separate data. Keep real accounts and tasks out of this test.
 
-只支持 ARM64 和 x86_64，需 Bash、curl、tar、awk、sha256sum 或 shasum，以及 launchd 或 systemd 用户服务。
-查看[最新发布清单](https://github.com/williamnie/xuanwu/releases/latest/download/release.json)。仅当 `storage_compatibility` 为 `core-home` 时，从这份源码的根目录运行下列命令。否则选方式一。
+**终端一**下载、安装并启动中枢。保持它开着。
+
+**Terminal 1** downloads, installs and starts the hub. Leave it running.
 
 ```sh
-bash scripts/install-release.sh hub
+(
+  set -eu
+  box="$(pwd -P)/xuanwu-test"
+  mkdir -m 700 "$box"
+  mkdir "$box/home" "$box/src"
+  rev=916afc4e835d4c50071fb75702b7a3d9d44f75b3
+  curl -q -fsSL "https://codeload.github.com/williamnie/xuanwu/tar.gz/$rev" -o "$box/src.tgz"
+  tar -xzf "$box/src.tgz" --strip-components=1 -C "$box/src"
+  cd "$box/src/backend-ts"
+  env -i HOME="$box/home" PATH="$PATH" bun install --frozen-lockfile --production
+  exec env -i HOME="$box/home" PATH="$PATH" bun run src/core/web/main.ts --real --dir "$box/data" --port 13570 --door 13572
+)
 ```
 
-切换提示意味着要停掉老服务和自启。旧数据保留，不自动导入，设备要重配。让用户决定是否切换。
-成功后让用户运行 `~/.xuanwu/core-release/app/xuanwu code`。
+**终端二**等终端一打印测试地址后再取码。打开[测试网页](http://127.0.0.1:13570/)，十分钟内自己填入一次性码。再取码也用这整段，别改用网页显示的简写命令。
 
-### 验收和交接
-
-1. 在中枢上运行 `curl -fsS http://127.0.0.1:3570/api/alive`，应返回 `{"ok":true}`。打开[本机网页](http://127.0.0.1:3570/)。独立测试用临时 HOME，源码启动可加 `--port 13570 --door 13572`，检查和网页地址也换成 13570。
-2. 登录码一次有效，十分钟过期。让用户在网页里选 ChatGPT 登录、接口密钥或沿用 Codex，试问成功后再配设备、确认项目和选插件。只打开网页时，汇报「中枢已启动，模型待接入」。
-3. 「设置 → 设备」里点「配手机」或「配桌宠」，起名、出码。首次重新取登录码，之后可用已有设备确认。十分钟内用[手机 App](../mobile/README.md) 扫码或粘贴配对串，或在目标电脑运行网页给出的[桌宠命令](../desktop/pet/README.md)。确认设备在线，丢失时点「撤掉」。
-4. 手机只能在局域网里用，在外面要自备 VPN 连回该局域网。设备走明文 HTTP，默认端口为 3572（试用时为 3573），限可信网络，别开放公网。本文未真机验证手机或桌宠。交接时分开说明哪些设备实际连过。
-5. 「设置 → 插件」里默认接上项目、issue 看板、日报和遥控。钉钉需另行登录 `dws`，按提示填写本人 `openDingTalkId`。派活前确认执行电脑上已有可用的代码工具。
-
-### 数据、升级和卸载
-
-- 中枢数据在 `~/.xuanwu/core-home/`，干活端在 `~/.xuanwu/core-node/`。日常[备份](../backend-ts/src/core/backup/README.md)在 `~/.xuanwu/backups/core/`，每个中枢数据目录留最近 7 份，不含代码仓库、模型登录和配对。
-- 前台源码用 Ctrl+C 停止。升级先备份，换新版源码重跑方式一。卸载时停止进程即可，保留用户的源码和数据。
-- 发布包升级先核对清单，再重跑方式二。上一版程序、服务配置和完整数据在 `~/.xuanwu/core-release/previous/`，可能含密钥。若启动失败，检查自动回退结果。
-- 卸载发布包用 `bash ~/.xuanwu/core-release/app/install-release.sh uninstall`，数据和备份保留。
-- 若要恢复安装时停掉的老服务，先断开新玄武的钉钉，直接用 `bash ~/.xuanwu/core-release/app/install-release.sh restore-old` 代替卸载。需要有切换记录。
-
-## English
-
-The hub runs on the user's computer. It tracks requests, schedules reminders, delegates coding work and checks results. The web page, phone and desktop pet share one conversation.
-Use a fictional example such as “Lan found duplicate orders in the Starbridge export. Find the cause and leave the code alone.” Keep the user's projects out of the installation test.
-
-### Check first
-
-- Start at the repository root as a regular macOS or Linux user. Check for an existing hub and make sure port 3570 is free. Report any existing service before stopping, replacing or switching it, and get permission first.
-- Pick one method. Source needs Bun and runs in the foreground. A release registers a user service at login, so get consent first. Keep verification enabled, leave shell startup files alone and avoid unrelated installs.
-- Have the user generate codes, sign in, scan the QR code or run the pairing command privately on their own machine. Keep codes, keys and pairing details out of chat, logs and screenshots.
-
-### Option 1 · Current source
-
-Check for the [hub entry point](../backend-ts/src/core/web/main.ts). On Linux, check for Bubblewrap (`bwrap`). Without command isolation, sign-in and key setup can be blocked. Start at the repository root and leave the terminal open.
+**Terminal 2** gets the code after terminal 1 prints the test address. Open the [test page](http://127.0.0.1:13570/) and enter the single-use code yourself within ten minutes. Repeat this whole block for another code. Avoid the shorter command shown by the page.
 
 ```sh
-cd backend-ts
-bun install --frozen-lockfile --production
-bun run src/core/web/main.ts --real
+(
+  set -eu
+  box="$(pwd -P)/xuanwu-test"
+  test -f "$box/data/xuanwu.db"
+  cd "$box/src/backend-ts"
+  exec env -i HOME="$box/home" PATH="$PATH" bun run src/core/web/code.ts --dir "$box/data"
+)
 ```
 
-Have the user run `bun run backend-ts/src/core/web/code.ts` in a second terminal at the repository root.
-For a trial, run `bun run src/core/web/main.ts` in `backend-ts` instead. Trial data lives in `~/.xuanwu/core-lab/`. There is no browser code. External actions are simulated and model calls may still incur charges.
+用 `curl -fsS http://127.0.0.1:13570/api/alive` 检查启动，应返回 `{"ok":true}`。不要记录登录码、密钥或配对信息。
+在对话右侧点「模型 → 接口密钥 → 自填地址 → 添加」，填可信的本地模拟服务名称、兼容 OpenAI 的接口地址和模型名。无需密钥的服务可留空密钥。点「试问并保存」，把「主脑」「帮手」都选成它，再点「试问并保存」。发一句「星桥测试」，收到模拟回复才算对话验证通过。模拟服务需另备。
 
-### Option 2 · New release package
+测试数据在 `xuanwu-test/data`，临时 HOME 是 `xuanwu-test/home`，源码在 `xuanwu-test/src`。日常使用可在独立的正式环境配置 ChatGPT、模型密钥或已有 Codex 登录。模型调用可能收费。派代码活还需在执行电脑上装好并登录对应工具。
 
-Supported architectures are ARM64 and x86_64. Check for Bash, curl, tar, awk, either sha256sum or shasum, and launchd or a systemd user service.
-Read the [latest release manifest](https://github.com/williamnie/xuanwu/releases/latest/download/release.json). Run the following from this checkout's root only when `storage_compatibility` is `core-home`. Otherwise use option 1.
+Run `curl -fsS http://127.0.0.1:13570/api/alive` and expect `{"ok":true}`. Keep codes, keys and pairing details out of logs.
+Supply your own trusted local mock model. In the conversation sidebar, open 模型 → 接口密钥 → 自填地址 → 添加. Enter a name, the OpenAI-compatible base URL and model ID. Leave the key blank if the mock needs none. Click 试问并保存, select that model for both 主脑 and 帮手, then click 试问并保存 again. Send “星桥测试” and verify that the mock replies.
 
-```sh
-bash scripts/install-release.sh hub
-```
+Test data lives in `xuanwu-test/data`, the temporary HOME in `xuanwu-test/home` and the source in `xuanwu-test/src`. For everyday use, configure ChatGPT, a model key or an existing Codex login in a separate regular environment. Model calls may cost money. Delegating code also requires a signed-in coding tool on the worker computer.
 
-A switch prompt means the installer will stop the old services and disable their autostart. Old data stays in place without automatic import. Devices need pairing again. Let the user decide whether to switch.
-After success, have them run `~/.xuanwu/core-release/app/xuanwu code`.
+## 设备和插件 / Devices and plugins
 
-### Verify and hand over
+**手机只能在局域网里用。** 在外面要自备 VPN 连回中枢所在的局域网。设备走明文 HTTP，只在可信网络使用，别开放公网。**点击「出码」并通过确认就开始监听，即使还没扫码。** 设备端口默认 3572，试用模式 3573，上面的测试实例为 13572。撤掉最后一个设备和待用码，或等最后一个未用码过期且没有其他设备后，监听才会关闭。
 
-1. Run `curl -fsS http://127.0.0.1:3570/api/alive` on the hub. Expect `{"ok":true}`. Open the [local page](http://127.0.0.1:3570/). For an isolated test, use a temporary HOME, append `--port 13570 --door 13572` to the source start command and use 13570 for both checks.
-2. The sign-in code works once for ten minutes. Have the user choose ChatGPT, an API key or their Codex login. After the model replies, proceed to devices, projects and plugins. If only the page loads, report “Hub running, model setup pending.”
-3. Under Settings → Devices (设置 → 设备), choose 配手机 or 配桌宠, enter a name and click 出码. Generate a fresh sign-in code for the first device. Later, approve on a paired device. Within ten minutes, scan or paste the pairing string in the [phone app](../mobile/README.md), or run the displayed [pet command](../desktop/pet/README.md) on the target computer. Verify online status. Revoke lost devices with 撤掉.
-4. The phone is LAN-only. Away from home, the user must supply a VPN back to the LAN. Devices use plain HTTP, normally on port 3572 (3573 in trial mode). Stay on trusted networks and keep ports private. We have not tested phone or pet pairing on physical devices for this guide. Report separately which devices you connected.
-5. Under Settings → Plugins (设置 → 插件), Projects, Issue board, Daily report and Remote control are enabled by default. DingTalk needs a separate `dws` login and the user's own `openDingTalkId` when prompted. Check the worker computer for a usable coding tool before delegation.
+在远端版的对话侧栏点「设备」，本地新版用「设置 → 设备」。选「配手机」或「配桌宠」，起名后点「出码」。首次配对按提示重新取一次登录码。已有配好的手机或桌宠时，在那台设备上确认。
 
-### Data, upgrades and removal
+用[手机 App](../mobile/README.md)扫码或粘贴配对串，或在目标电脑上运行网页给出的[桌宠命令](../desktop/pet/README.md)。配对信息只显示一次，十分钟未用即过期。核对设备是否在线，丢失时点「撤掉」。本文未真机验证手机或桌宠。
 
-- Hub data lives in `~/.xuanwu/core-home/` and worker data in `~/.xuanwu/core-node/`. Daily [backups](../backend-ts/src/core/backup/README.md) in `~/.xuanwu/backups/core/` retain the latest seven per hub data directory. They exclude repositories, model logins and pairings.
-- Stop the foreground process with Ctrl+C. To upgrade, back up, switch to the newer source and repeat option 1. To uninstall, stop the process and leave the user's source and data intact.
-- To upgrade a release, recheck the manifest and repeat option 2. The previous program, service configuration and full data copy in `~/.xuanwu/core-release/previous/` may contain secrets. If startup fails, verify the rollback outcome.
-- Remove a release with `bash ~/.xuanwu/core-release/app/install-release.sh uninstall`. This retains data and backups.
-- To restore old services stopped during installation, disconnect DingTalk in the new hub first and run `bash ~/.xuanwu/core-release/app/install-release.sh restore-old` instead of uninstalling. This requires the switch record.
+远端版在对话侧栏点「插件」，本地新版用「设置 → 插件」。拔掉会保留记录。真用时项目、issue 看板和遥控默认开启，钉钉按需接入。日报仅本地新版有，默认开启。
+
+### 老玄武的钉钉能接上什么
+
+以 `--real` 启动或使用新版发布包时，中枢只在当前 HOME 的 `~/Library/Application Support/xuanwu-bun-live/state/runner.db` 查找旧库。库可读、表结构兼容且设置能解析时，沿用旧钉钉设置，新端已填的值优先。临时 HOME 不会读取原账号的旧库。
+先停掉旧端，再手动接上钉钉。若本机 3008 的健康检查仍有响应，新端会拒绝开启。还要有可用的 `dws` 登录和本人的 `openDingTalkId`。
+首次接上时，插件从旧库接续已知会话和最后收信时间，尝试补收中断期间的消息。旧库的 `inbox_chats` 和 `inbox_people` 表中，非空的 `tier_override` 分别决定会话和联系人的收信规则。各项规则只导入一次，早期只接过会话的会补导规则。不会整库搬迁、复制全部消息或持续同步旧设置。
+
+**The phone is LAN-only.** Away from home, use your own VPN back to the hub's LAN. Devices use plain HTTP. Stay on trusted networks and keep ports private. **Clicking 出码 and confirming opens the listener immediately, even before anyone scans the code.** The device port defaults to 3572, or 3573 in trial mode. The test above uses 13572. The listener closes once all devices and pending codes are revoked or the last unused code expires with no other devices left.
+
+Open Devices (设备) in the remote revision's conversation sidebar, or 设置 → 设备 in the local build. Choose 配手机 or 配桌宠, name it and select 出码. For the first device, generate a fresh sign-in code when prompted. If you already have a paired phone or pet, approve there.
+
+Scan or paste the pairing string in the [phone app](../mobile/README.md), or run the displayed [pet command](../desktop/pet/README.md) on the target computer. Pairing details appear once and expire after ten minutes if unused. Verify online status and revoke lost devices with 撤掉. Phone and pet pairing have not been verified on physical devices for this guide.
+
+Open Plugins (插件) in the remote revision's conversation sidebar, or 设置 → 插件 in the local build. Disconnecting preserves records. In real mode, Projects, Issue board and Remote control are on by default. DingTalk is opt-in. Daily report is available only in the newer local build and defaults to on.
+
+### What carries over from DingTalk
+
+When started with `--real` or from the newer release package, the hub looks for the old database only at `~/Library/Application Support/xuanwu-bun-live/state/runner.db` under the active HOME. It inherits readable, compatible DingTalk settings if they parse. Values already set on the new hub win. The temporary HOME cannot pick up the usual account's database.
+Stop the old hub before enabling DingTalk manually. The new hub refuses to enable it if the local health check on port 3008 still responds. You also need a working `dws` login and your own `openDingTalkId`.
+On first connection, the plugin picks up known chats and the last message timestamp, then tries to fill gaps. It imports nonempty `tier_override` values from `inbox_chats` and `inbox_people` for chat and contact rules where available. This runs once, including for earlier installations that imported only the chats. This excludes full database migration, a complete message archive and ongoing synchronization of old settings.
+
+## 数据、升级和卸载 / Data, upgrades and removal
+
+中枢默认用 `~/.xuanwu/core-home/`，试用数据在 `~/.xuanwu/core-lab/`，干活端在 `~/.xuanwu/core-node/`。日常[备份](../backend-ts/src/core/backup/README.md)在 `~/.xuanwu/backups/core/`，每个中枢数据目录留最近 7 份，不含代码仓库、模型登录和配对。
+
+**源码**按 Ctrl+C 停止，无自启。升级先停机备份，再用新版源码安装依赖，沿用原来的 HOME 和数据目录。上面的下载命令固定版本，重复运行不会升级。卸载时停止进程，按需移走源码。整个测试目录包含数据和备份，清理前先确认不再需要。
+
+### 仅本地新版支持的发布包安装器
+
+下述新版流程使用本地提交 `dd212a80` 中的 `scripts/install-release.sh`。**不要在下载的 `916afc4e` 或 `main` 上运行发布包安装命令**，其中的同名脚本会走旧版流程。必须同时具备新版脚本和标有 `storage_compatibility` 为 `core-home` 的[最新发布清单](https://github.com/williamnie/xuanwu/releases/latest/download/release.json)。`v0.4.5` 不满足条件。
+
+支持 macOS 和 Linux 的 ARM64、x86_64，需要 Bash、curl、tar、awk、sha256sum 或 shasum，以及 launchd 或 systemd 用户服务。Linux 发布包同样需要可用的 `bwrap` 才能保存模型密钥或登录 ChatGPT。
+满足条件并获准切换后，才可从新版源码根目录用 `bash scripts/install-release.sh hub` 安装或升级常驻服务。它使用当前用户的正式 HOME 和网页端口 3570，与上面的测试无关。让用户自己在正式环境取码。
+
+- 确认切换会停用旧服务和自启。旧数据原地保留，钉钉接续条件见上文，设备要重配。
+- 升级前停服，上一版程序、服务配置和完整数据留在 `~/.xuanwu/core-release/previous/`，可能含密钥。启动失败时检查自动回退结果。
+- 卸载用 `bash ~/.xuanwu/core-release/app/install-release.sh uninstall`，保留数据和备份。
+- 有切换记录且要恢复老服务时，先断开新玄武的钉钉，直接用 `bash ~/.xuanwu/core-release/app/install-release.sh restore-old` 代替卸载。
+
+The hub defaults to `~/.xuanwu/core-home/`, trial mode to `~/.xuanwu/core-lab/` and workers to `~/.xuanwu/core-node/`. Daily [backups](../backend-ts/src/core/backup/README.md) in `~/.xuanwu/backups/core/` retain the latest seven per hub data directory. They exclude repositories, model logins and pairings.
+
+**Source** — Press Ctrl+C to stop. No service is registered. Before upgrading, stop the hub and back up. Install dependencies in the new source and reuse the same HOME and data directory. Repeating the pinned download will not upgrade it. To uninstall, stop the process and remove the source if appropriate. The test directory also contains data and backups. Check before deleting it.
+
+### Release installer available only in the newer local build
+
+The following workflow requires the new `scripts/install-release.sh` found in local commit `dd212a80`. **Do not run release installation commands on the downloaded `916afc4e` or `main`**. Their scripts with the same name use the old workflow. You need both the updated script and a [latest release manifest](https://github.com/williamnie/xuanwu/releases/latest/download/release.json) with `storage_compatibility` set to `core-home`. Release `v0.4.5` fails that check.
+
+Supported systems are macOS and Linux on ARM64 and x86_64 with Bash, curl, tar, awk, either sha256sum or shasum, and launchd or a systemd user service. The Linux package also requires working `bwrap` to save model keys or sign in to ChatGPT.
+Only after both checks and permission to switch, run `bash scripts/install-release.sh hub` at the newer source root to install or upgrade the background service. It uses the current user's regular HOME and web port 3570, separate from the test above. Have the user obtain the code privately in that environment.
+
+- Confirming the switch stops old services and disables their autostart. Old data stays in place. See the DingTalk conditions above and pair devices again.
+- Upgrades stop the service and save the previous program, service configuration and full data in `~/.xuanwu/core-release/previous/`. This copy may contain secrets. If startup fails, check the rollback result.
+- Remove the release with `bash ~/.xuanwu/core-release/app/install-release.sh uninstall`. Data and backups remain.
+- To restore old services when a switch record exists, disconnect DingTalk in the new hub and run `bash ~/.xuanwu/core-release/app/install-release.sh restore-old` instead of uninstalling.
