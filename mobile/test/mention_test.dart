@@ -38,7 +38,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(menu, findsOneWidget);
     expect(find.text('Antigravity'), findsOneWidget);
-    expect(find.textContaining('要先在终端里开一次 agy 验证账号'), findsOneWidget);
+    expect(find.textContaining('要先在终端里开一次 agy 验证账号'), findsNothing); // 只写一行，用不了的变灰
+    expect(tester.getSize(row('agy')).height, tester.getSize(row('codex')).height);
     await tester.enterText(find.byType(TextField), '@c');
     await tester.pumpAndSettle();
     expect(row('codex'), findsOneWidget);

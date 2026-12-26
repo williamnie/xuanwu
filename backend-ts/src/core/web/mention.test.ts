@@ -13,8 +13,9 @@ test("打 @ 出全部，AI 在前项目在后；接着打就筛；编号、名�
   expect(names("先说一句 @cl 后面还有", 8)).toEqual(["claude"]);
 });
 
-test("看得出哪个是项目、在哪；用不了的 AI 写明为什么", () => {
-  expect(all.map(one => [one.name, one.project, one.note])).toEqual([["Codex", false, ""], ["Claude", false, ""], ["Antigravity", false, "现在用不了：没登录"], ["moka", true, "项目，默认 linux"]]);
+test("看得出哪个是项目、在哪；AI 只有名字，用不了的变灰、不写原因", () => {
+  expect(all.map(one => [one.name, one.project, one.note])).toEqual([["Codex", false, ""], ["Claude", false, ""], ["Antigravity", false, ""], ["moka", true, "项目，默认 linux"]]);
+  expect(all.filter(one => one.off).map(one => one.id)).toEqual(["agy"]);
   expect(optionsOf({ agents: [] })).toEqual([]); // 老玄武没有项目这一栏
 });
 

@@ -20,7 +20,7 @@ test("选中以后换掉正在打的那一截，光标停在后面", () => {
 
 test("AI 在前项目在后，看得出哪个是项目；老玄武没有项目这一栏也照常", () => {
   expect(options.at(-1)).toEqual({ id: "site.js", name: "site.js", also: [], project: true, off: false, note: "项目，本机" });
-  expect(options.find((one) => one.id === "agy")).toMatchObject({ project: false, off: true, note: "现在用不了：要先在终端里开一次 agy 验证账号" });
+  expect(options.find((one) => one.id === "agy")).toMatchObject({ project: false, off: true, note: "" });
   expect(mentionOptions({ agents: [{ id: "codex", name: "Codex", problem: null }] }).length).toBe(1);
   expect(mentionOptions({})).toEqual([]);
 });
