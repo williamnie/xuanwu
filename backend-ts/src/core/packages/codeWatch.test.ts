@@ -1,0 +1,184 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ExecutorProvider, ProviderEvent, ProviderRunInput, SessionRef } from "../../providers/types.ts";
+import { MINUTE } from "../clock.ts";
+import { bench } from "../exam/bench.ts";
+import { type Coder, codePackage } from "./code.ts";
+import { coderOf } from "./coders.ts";
+import { type Board, issuesPackage } from "./issues/issues.ts";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => { for (const clean of cleanups.splice(0).reverse()) clean(); });
+const temp = () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-watch-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+
+// 真看板、真派活，只换钟和代码 AI。拨钟时让每个到期的检查都跑完。
+async function open(then?: "push" | "deploy", other?: Coder) {
+  const dir = temp(), project = mkdtempSync(join(dir, "项目"));
+  let now = Date.now(), stops = 0, sure = true;
+  const timers = new Map<() => void, number>();
+  const watchClock = { now: () => now, after(ms: number, fn: () => void) {
+    timers.set(fn, now + ms);
+    return () => { timers.delete(fn); };
+  } };
+  const runs: Array<Parameters<Coder["run"]>[0] & { end(): void }> = [];
+  const fake: Coder = { id: "codex", name: "Codex", run(input) {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    runs.push({ ...input, end: resolve });
+    input.step({ thread: "原对话", said: "正在核对清单" });
+    return { done: promise, async stop() { stops++; if (sure) resolve(); return sure; } };
+  } };
+  const code = codePackage({ dir: join(dir, "code"), home: dir, rules: () => ({}), coders: () => [other ?? fake], watchClock });
+  const issues = issuesPackage({ dir, now: watchClock.now, home: () => dir, own: () => undefined });
+  const lab = await bench({ packages: [code, issues] });
+  cleanups.push(() => lab.dispose());
+  await issues.outside!({ act: "create", by: "Codex", session: "s", issues: [1, 2].map(i => ({
+    key: "k" + i, machine: "本机", project, title: "第" + i + "件", body: "修好\n## 验收标准\n测过", ...(i === 1 && then ? { then } : {}),
+  })) } as never, "本机");
+  await issues.page!.press({ act: "move", issues: [1, 2], to: "queued" });
+  await lab.settle();
+  const pass = async (minutes: number) => {
+    const end = now + minutes * MINUTE;
+    for (;;) {
+      const first = [...timers].sort((a, b) => a[1] - b[1])[0];
+      if (!first || first[1] > end) break;
+      now = first[1];
+      timers.delete(first[0]);
+      first[0]();
+      await lab.settle();
+    }
+    now = end;
+    await lab.settle();
+  };
+  const card = (id = 1) => (issues.page!.view() as Board).issues.find(one => one.id === id)!;
+  return { runs, card, pass, code, stops: () => stops, unsure: () => { sure = false; }, job: () => lab.core.jobs.state(1)! };
+}
+
+test("静默满 15 分钟才停，原对话重来一次成功，迟到的旧事件不串单", async () => {
+  const l = await open();
+  await l.pass(14);
+  expect(l.stops()).toBe(0);
+  await l.pass(1);
+  expect(l.runs.map(r => [r.job, r.thread])).toEqual([["J1", undefined], ["J1", "原对话"]]);
+  l.runs[1].step({ said: "修好了" });
+  l.runs[0].step({ said: "迟到的旧话" });
+  l.runs[1].end();
+  await l.pass(30);
+  expect(l.job().state).toBe("done");
+  expect(l.job().result).toContain("修好了");
+  expect(l.stops()).toBe(1);
+});
+
+test("又卡住就写明停在哪，放到等你，同项目下一件开工", async () => {
+  const l = await open();
+  await l.pass(30);
+  expect(l.card().status).toBe("needs_user");
+  expect(l.card().note).toContain("核对清单");
+  expect(l.card(2).running).toBe(true);
+  expect(l.runs.map(r => r.issueId)).toEqual([1, 1, 2]);
+});
+
+for (const then of ["push", "deploy"] as const) test(then + " 卡住不自动重做", async () => {
+  const l = await open(then);
+  await l.pass(15);
+  expect(l.card().status).toBe("needs_user");
+  expect(l.runs.map(r => r.issueId)).toEqual([1, 2]);
+});
+
+test("停不干净，既不重试也不放行", async () => {
+  const l = await open();
+  l.unsure();
+  await l.pass(31);
+  expect(l.stops()).toBeGreaterThan(0);
+  expect(l.runs).toHaveLength(1);
+  expect(l.card(2).status).toBe("queued");
+  expect(l.code.busy()).toBe(1);
+});
+
+test("并行的同名命令还有一个没跑完，半小时没输出也不停，等人点也不停", async () => {
+  const l = await open(), { step } = l.runs[0];
+  const command = "bun test";
+  step({ command }); step({ command }); step({ ran: { command, code: 0 } });
+  await l.pass(30);
+  step({ ran: { command, code: 0 } }); step({ stuck: "在等你点" });
+  await l.pass(30);
+  expect(l.stops()).toBe(0);
+  step({ said: "接着做" });
+  await l.pass(15);
+  expect(l.stops()).toBe(1);
+});
+
+test("重复失败、40 条命令没改文件只标在看板上，同一条成功、文件变化后消除", async () => {
+  const l = await open(), { step } = l.runs[0];
+  await l.pass(10);
+  step({ said: "在查" });
+  await l.pass(10);
+  for (let i = 0; i < 4; i++) step({ ran: { command: i % 2 ? "bun test" : "bun  test", code: 1 } });
+  expect(l.card().note).toContain("4 次");
+  step({ ran: { command: "bun test", code: 0 } });
+  expect(l.card().note).not.toContain("4 次");
+  for (let i = 0; i < 35; i++) step({ ran: { command: "ls", code: 0 } });
+  expect(l.card().note).toContain("40 条");
+  step({ changed: true });
+  expect(l.card().note).not.toContain("40 条");
+  expect(l.stops()).toBe(0);
+  expect(l.card().running).toBe(true);
+});
+
+async function providerLab(id: "codex" | "claude", readSession: NonNullable<ExecutorProvider["readSession"]>, sessionId = "s") {
+  let emit!: (event: Partial<ProviderEvent>) => void, stops = 0;
+  const session: SessionRef = { provider: id, sessionId, turnId: "t" };
+  const run = async (input: ProviderRunInput) => {
+    emit = event => input.onEvent!({ provider: id, type: "raw", session, ...event });
+    return { session, runId: "r" };
+  };
+  const provider: ExecutorProvider = { id, capabilities: [], run, recover: run, readSession, async interrupt() { stops++; } };
+  return { ...await open(undefined, coderOf(provider, () => ({}))), emit, cuts: () => stops };
+}
+
+test("Claude 漏了结束消息，从会话拿到完成结果，不打断不重做", async () => {
+  const l = await providerLab("claude", async () => ({ isRunning: false, status: "idle", turns: [{ id: "消息编号", items: [{ type: "agentMessage", text: "验过了" }] }] }));
+  await l.pass(15);
+  expect(l.job().state).toBe("done");
+  expect(l.job().result).toContain("验过了");
+  expect(l.cuts()).toBe(0);
+});
+
+test("Codex 记录已完成，RPC 还显示在跑，也按完成收尾", async () => {
+  const id = "01a25ddd-7b51-7210-af0c-e4b5f5712133", home = temp(), old = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = home;
+  cleanups.push(() => { if (old === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = old; });
+  const dir = join(home, "sessions/2026/12/10");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "rollout-" + id + ".jsonl");
+  writeFileSync(file, JSON.stringify({ type: "event_msg", payload: { type: "task_complete", turn_id: "t" } }));
+  utimesSync(file, 1, 1);
+  const l = await providerLab("codex", async () => ({ turns: [{ id: "t", status: "inProgress", items: [{ type: "agentMessage", text: "全部通过" }] }] }), id);
+  await l.pass(15);
+  expect(l.job().state).toBe("done");
+  expect(l.job().result).toContain("全部通过");
+  expect(l.cuts()).toBe(0);
+});
+
+test("原始事件也算动静，查会话时来了新消息就撤回判断，等额度或授权不打断", async () => {
+  let reads = 0;
+  const l = await providerLab("claude", async () => {
+    reads++;
+    if (reads === 1) l.emit({ type: "provider.message", text: "还在做" });
+    return { status: reads === 2 ? "waiting_quota" : "running" };
+  });
+  await l.pass(14);
+  l.emit({ raw: { method: "heartbeat" } });
+  await l.pass(14);
+  expect(reads).toBe(0);
+  await l.pass(16);
+  expect(reads).toBe(2);
+  l.emit({ raw: { method: "herdr/permission_request" } });
+  await l.pass(16);
+  expect(l.cuts()).toBe(0);
+});
