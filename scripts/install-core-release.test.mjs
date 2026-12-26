@@ -28,7 +28,7 @@ function machine(t, os) {
   fake('uname', 'if [ "$1" = -m ]; then echo arm64; else echo ' + os + '; fi');
   fake('sleep', 'exit 0');
   fake('loginctl', 'echo yes');
-  fake('plutil', '[ "$1" = -lint ]');
+  fake('plutil', process.platform === 'darwin' ? 'exec /usr/bin/plutil "$@"' : '[ "$1" = -lint ]');
   fake('curl', `
     while [ "$#" -gt 0 ]; do
       case "$1" in
@@ -45,12 +45,14 @@ function machine(t, os) {
     for last in "$@"; do :; done
     name=$(basename "$last" .plist | sed 's/[.]service$//')
     case "$1" in
+      print-disabled) echo '"com.xiaobei.xuanwu" => disabled' ;;
       print|is-active|is-enabled) test -f "$HOME/on-$name" || exit 1; echo 'pid = 123' ;;
       disable|bootout|stop)
         rm -f "$HOME/on-$name"
         if [ "$name" = "$HUB" ]; then rm -f "$HOME/healthy"; fi ;;
       bootstrap|enable|start)
         if [ "$1" = enable ] && [ "$2" != --now ]; then exit; fi
+        if [ "$name" = "$HUB" ] && grep -q "$FAIL" "$APP/xuanwu.release"; then exit 1; fi
         touch "$HOME/on-$name"
         case "$name" in
           "$HUB")
@@ -85,7 +87,7 @@ function machine(t, os) {
   function run(args = [], extra = {}, input = '', success = true) {
     const result = spawnSync('/bin/bash', [installer, ...args], {
       env: { HOME: home, USER: 'tester', PATH: bin + ':/usr/bin:/bin', TMPDIR: home,
-        APP: app, HUB: hub, BROKEN: 'never', XUANWU_VERIFY_ATTESTATION: 'skip', ...extra },
+        APP: app, HUB: hub, BROKEN: 'never', FAIL: 'never', XUANWU_VERIFY_ATTESTATION: 'skip', ...extra },
       cwd: home, input, encoding: 'utf8', timeout: 20000
     });
     const output = result.stdout + result.stderr;
@@ -111,11 +113,15 @@ for (const os of ['Darwin', 'Linux']) {
     release('v1.1.0');
     assert.match(run(), /v1\.1\.0/);
     assert.equal(read(data), 'original');
+    assert.equal(read(path('.xuanwu/core-release/previous/data/xuanwu.db')), 'original');
+    assert.match(read(path('.xuanwu/core-release/previous/app/xuanwu.release')), /^v1\.0\.0/);
     release('v1.2.0');
     assert.match(run([], { BROKEN: 'v1.2.0' }, '', false), /退回/);
     assert.match(read(path('starts')), /v1\.2\.0\nxuanwu v1\.1\.0\n$/);
     assert.equal(read(join(app, 'skills/issue-loop/SKILL.md')), 'v1.1.0');
     assert.equal(read(data), 'original');
+    assert.ok(existsSync(path('healthy')));
+    assert.match(run([], { FAIL: 'v1.2.0' }, '', false), /退回/);
     assert.ok(existsSync(path('healthy')));
     rmSync(path('release'), { recursive: true });
     run(['uninstall']);
@@ -131,6 +137,8 @@ for (const os of ['Darwin', 'Linux']) {
       write(unit(name), 'serve --role core');
       write(path('on-' + name), '');
     }
+    const retired = os === 'Darwin' ? 'com.xiaobei.xuanwu' : 'xuanwu';
+    write(unit(retired), 'disabled before migration');
     write(path('.local/bin/xuanwu'), '#!/bin/sh\necho xuanwu v0.4.3\n');
     const db = path('.local/state/xuanwu/runner.db');
     write(db, 'old');
@@ -150,6 +158,7 @@ for (const os of ['Darwin', 'Linux']) {
       assert.equal(read(unit(name)), 'serve --role core');
     }
     assert.equal(read(db), 'old');
+    assert.ok(!existsSync(path('on-' + retired)));
     assert.match(read(path('.local/bin/xuanwu')), /v0\.4\.3/);
     assert.ok(!existsSync(path('healthy')));
   });
