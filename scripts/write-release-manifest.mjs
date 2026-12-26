@@ -34,11 +34,13 @@ const manifest = {
   revision: required(options.revision, '--revision'),
   build_stamp: required(options.buildStamp, '--build-stamp'),
   generated_at: new Date().toISOString(),
-  source_of_truth: 'runner.db',
-  storage_compatibility: 'xuanwu.storage-compat.v1',
+  source_of_truth: options.core ? 'xuanwu.db' : 'runner.db',
+  storage_compatibility: options.core ? 'core-home' : 'xuanwu.storage-compat.v1',
   qoder_cli_version: qoderCliVersion,
-  migration_notes: 'docs/runbooks/release-upgrade-rollback.md#migration-notes',
-  rollback: 'Restore release-owned files from a release snapshot; restore runner.db only from a separately verified backup when migrations require it.',
+  migration_notes: options.core ? 'backend-ts/src/core/backup/README.md' : 'docs/runbooks/release-upgrade-rollback.md#migration-notes',
+  rollback: options.core
+    ? '程序包不含数据。恢复前先关掉玄武，按新玄武备份说明核对整个数据目录的备份。'
+    : 'Restore release-owned files from a release snapshot; restore runner.db only from a separately verified backup when migrations require it.',
   targets,
 };
 
@@ -48,7 +50,8 @@ function parseArgs(args) {
   const result = { buildStamp: '', output: '', requireChangelog: false, revision: '', targets: [], version: '' };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
-    if (arg === '--require-changelog') result.requireChangelog = true;
+    if (arg === '--core') result.core = true;
+    else if (arg === '--require-changelog') result.requireChangelog = true;
     else if (arg === '--target') result.targets.push(required(args[++index], arg));
     else if (arg === '--version') result.version = required(args[++index], arg);
     else if (arg === '--revision') result.revision = required(args[++index], arg);

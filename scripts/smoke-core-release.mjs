@@ -1,7 +1,7 @@
 // 从空目录启动解包后的中枢和节点。不给凭据、开发工具或源码路径，也不调用模型。
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -50,6 +50,15 @@ try {
   for (const name of ['web', 'src', 'node_modules']) assert.ok(!existsSync(join(pkg, name)), name);
   for (const name of ['manifest.json', 'run.ts']) assert.ok(existsSync(join(pkg, 'xuanwu.source-plugins/dingtalk', name)), name);
   const hub = options('hub');
+  // 和来源插件宿主一样，借打进程序里的 Bun 跑脚本。只给它一个假的 dws。
+  writeFileSync(join(hub.cwd, 'dws'), `#!/bin/sh
+echo '{"authenticated":true}'
+`, { mode: 0o700 });
+  const auth = execFileSync(binary, ['auth.ts', 'check'], {
+    cwd: join(pkg, 'xuanwu.source-plugins/dingtalk'), encoding: 'utf8', timeout: 10000,
+    env: { ...hub.env, PATH: hub.cwd, BUN_BE_BUN: '1' },
+  });
+  assert.match(auth, /已登录/);
   const service = start(['hub', '--port', '0', '--door', '0'], hub);
   const url = await until('中枢没有启动', () => service.output.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]);
   let cookie = '';
@@ -72,7 +81,7 @@ try {
   }
   const locked = await request('/api/state');
   assert.equal(locked.status, 401);
-  assert.match((await locked.json()).command, /xuanwu.\s+code$/);
+  assert.match((await locked.json()).command, /xuanwu' code$/);
   const code = () => execFileSync(binary, ['code'], { ...hub, encoding: 'utf8', timeout: 10000 }).split('\n')[0];
   const entered = await request('/api/enter', { code: code() });
   assert.equal(entered.status, 200);
@@ -83,7 +92,8 @@ try {
   assert.ok(first.skills.some(skill => skill.name === 'issue-loop' && skill.files.includes('references/planning.md')));
   const paired = await request('/api/pair', { name: '打包验收', kind: 'node', code: code() });
   assert.equal(paired.status, 200);
-  const { uri } = await paired.json();
+  const { uri, packaged } = await paired.json();
+  assert.equal(packaged, true);
   const worker = options('worker');
   worker.env.XUANWU_PAIR = uri.replace(/hub=http:\/\/[^:]+:/, 'hub=http://127.0.0.1:');
   start(['node'], worker);

@@ -46,7 +46,7 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
   let current: Tab | "projects" | undefined;
   let editing = "";
   /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
-  let pairing: { name: string; kind: State["devices"][number]["kind"]; uri: string } | undefined;
+  let pairing: { name: string; kind: State["devices"][number]["kind"]; uri: string; packaged: boolean } | undefined;
   const world = worldForms();
   const deviceInfo = tag("div"), deviceForm = tag("div");
   const makePanel = (first: boolean) => modelPanel(
@@ -244,7 +244,7 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
       const answer = await ask("pair", { name, kind });
       if (!answer) return;
       editing = "";
-      pairing = { name, kind, uri: String(answer.uri) };
+      pairing = { name, kind, uri: String(answer.uri), packaged: !!answer.packaged };
       render();
     };
     const naming = (kind: State["devices"][number]["kind"], title: string, value: string) => {
@@ -258,14 +258,17 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
     const free = (name: string, gap = " ") => { for (let i = 1; ; i++) { const one = i > 1 ? `${name}${gap}${i}` : name; if (!s.devices.some(device => device.name === one)) return one; } };
     const code = () => {
       if (!pairing) return null;
-      const { kind, name, uri } = pairing;
+      const { kind, name, uri, packaged } = pairing;
       const given = `XUANWU_PAIR='${uri}'`;
+      const nodeTitle = packaged ? `在那台电脑的解压目录里运行，配好“${name}”`
+        : `在那台电脑的玄武代码目录里运行，配好“${name}”，以后开机自己连`;
       const lines: Array<[string, string]> = kind === "pet" ? [["Mac，在玄武代码目录里", `${given} desktop/pet/build-mac.sh --install`], ["Linux", `${given} xuanwu-pet`]]
-        : [["", kind === "node" ? `${given} scripts/core-service.sh install node` : uri]];
-      return section(kind === "node" ? `在那台电脑的玄武代码目录里运行，配好“${name}”，以后开机自己连` : kind === "pet" ? `在那台电脑上运行，配好“${name}”` : `用玄武 App 扫，配好“${name}”`, [
+        : [["", kind === "node" ? `${given} ${packaged ? "./xuanwu node" : "scripts/core-service.sh install node"}` : uri]];
+      return section(kind === "node" ? nodeTitle : kind === "pet" ? `在那台电脑上运行，配好“${name}”` : `用玄武 App 扫，配好“${name}”`, [
         ...(kind === "phone" ? [tag("div", "lab-qr", { role: "img", "aria-label": "配对二维码" }, qrCode(uri))] : []),
         ...lines.flatMap(([where, text]) => [...(where ? [note(where)] : []), tag("code", "lab-code", {}, text), tag("div", "lab-actions", {}, button("复制", () => navigator.clipboard.writeText(text), { small: true }))]),
         tag("div", "lab-actions", {}, button("收起", async () => { pairing = undefined; render(); }, { icon: "x", small: true })),
+        ...(kind === "node" && packaged ? [note("以后要重连，在同一个目录运行 ./xuanwu node 就行。")] : []),
         note(kind === "node" ? "只显示这一次，十分钟没人用就作废。连上以后玄武就能在那台看文件、派代码活，规矩跟这台一样；那台不能替你说话。" : "只显示这一次，十分钟没人用就作废。谁拿到它谁就能替你说话，别发给别人。"),
       ], "");
     };

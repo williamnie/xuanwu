@@ -1,6 +1,7 @@
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Type } from "typebox";
 import { parseSessionTitle, sessionTitleSystemPrompt, type SessionTitleContext } from "../../../pi/runtime/sessionTitlePrompt.ts";
+import { packaged } from "../../release.ts";
 import { usageFrom } from "../../usage.ts";
 import type { Brain } from "../../model.ts";
 import type { Attachments } from "../../attachments.ts";
@@ -390,7 +391,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   return {
     id: "issues",
     finished: (from, to) => book.where("status='done' and updated_at>=? and updated_at<?", from, to).map(one => ({ ...one, ...seen(one) })),
-    skills: [join(import.meta.dir, "issue-loop")],
+    skills: [packaged ? join(dirname(process.execPath), "skills/issue-loop") : join(import.meta.dir, "issue-loop")],
     open: given => { host = given; nextLook = 0; },
     close: () => { host = undefined; },
     tick() {

@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { dayKey, MINUTE } from "../clock.ts";
+import { packaged } from "../release.ts";
 import { archive, type Location } from "./archive.ts";
 
 export interface BackupStatus { last?: number; error?: string; /** 像是带着密钥，没备的文件。 */ skipped?: string[] }
@@ -30,7 +31,7 @@ export class DailyBackup {
       const finish = (status: BackupStatus) => { worker?.terminate(); resolve(status); };
       const failed = () => finish({ error: "备份程序没跑完，稍后会再试" });
       try {
-        worker = new Worker(new URL("./worker.ts", import.meta.url).href);
+        worker = new Worker(packaged ? join(dirname(Bun.main), "backup/worker.js") : new URL("./worker.ts", import.meta.url).href);
         worker.onmessage = event => finish(event.data);
         worker.onerror = failed;
         worker.postMessage({ where: this.where, now });

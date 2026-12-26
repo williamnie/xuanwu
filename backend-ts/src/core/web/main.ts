@@ -11,16 +11,17 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { FcmClient } from "../../app/fcm.ts";
+import { packaged } from "../release.ts";
 import { startLab } from "./server.ts";
 import { ensureUserBinOnPath } from "../../util/userBin.ts";
 
 // dws、herdr 这些一键装的工具在 ~/.local/bin，服务的 PATH 里不一定有。
 ensureUserBinOnPath();
 const option = (name: string, fallback: string) => { const at = process.argv.indexOf(`--${name}`); return at < 0 ? fallback : process.argv[at + 1] ?? fallback; };
-const real = process.argv.includes("--real");
+const real = packaged || process.argv.includes("--real");
 const dir = resolve(option("dir", join(homedir(), real ? ".xuanwu/core-home" : ".xuanwu/core-lab")));
 // Bun 按启动时的目录给页面里的文件起地址，从别处启动会白屏。
-process.chdir(join(import.meta.dir, "../../.."));
+if (!packaged) process.chdir(join(import.meta.dir, "../../.."));
 const models = { main: option("model", "gpt-6.2-astra"), helper: option("helper", "gpt-6.2-sol") };
 const key = process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE ?? join(homedir(), ".xuanwu/fcm-service-account.json");
 const lab = await startLab({ dir, secrets: [key, ...["fcm-service-account.json", "core-node/node.json"].map(name => join(homedir(), ".xuanwu", name)),

@@ -31,6 +31,24 @@ const backendProductionRoots = backendGraphRoot ? [
     test: 'backend-ts/src/mainWiring.test.ts',
   },
   {
+    path: 'backend-ts/src/core/main.ts',
+    owner: 'release-package',
+    purpose: '新玄武中枢、干活端和网页登录码',
+    invocation: 'scripts/package-release.sh',
+    test: 'scripts/smoke-core-release.mjs',
+  },
+  ...[
+    ['run', '按场景跑考题', 'crossday', 'exam/days'],
+    ['sort', '单独检查信件分拣', '', 'sort'],
+    ['recheckProbe', '单独检查授权核对', '', 'gate'],
+  ].map(([name, purpose, args, test]) => ({
+    path: `backend-ts/src/core/exam/${name}.ts`,
+    owner: 'core-exam',
+    purpose,
+    invocation: `cd backend-ts && TZ=Asia/Shanghai bun run src/core/exam/${name}.ts ${args}`.trim(),
+    test: `backend-ts/src/core/${test}.test.ts`,
+  })),
+  {
     path: 'backend-ts/src/textAssets.d.ts',
     owner: 'typescript',
     purpose: 'ambient Markdown text imports used by the shared Issue planning policy',
@@ -150,7 +168,7 @@ function unreachableRuntimeFiles(directory, entry, extensions) {
 }
 
 function unreachableBackendFiles() {
-  const extensions = new Set(['.ts', '.js', '.mjs']);
+  const extensions = new Set(['.ts', '.js', '.mjs', '.html']);
   const backendFiles = sourceFiles(['backend-ts/src'], extensions);
   const scriptFiles = sourceFiles(['scripts'], extensions);
   const candidates = new Set([...backendFiles, ...scriptFiles].map((path) => resolve(path)));
@@ -166,7 +184,7 @@ function unreachableBackendFiles() {
     const path = pending.pop();
     if (!path || seen.has(path) || !candidates.has(path)) continue;
     seen.add(path);
-    for (const specifier of importSpecifiers(readFileSync(path, 'utf8'))) {
+    for (const specifier of backendSpecifiers(path)) {
       const dependency = resolveImport(path, specifier, extensions);
       if (dependency && candidates.has(dependency)) pending.push(dependency);
     }
@@ -190,6 +208,20 @@ function invalidBackendRootMetadata() {
     if (entry.test && !existsSync(join(root, entry.test))) findings.push(`${entry.path}: test does not exist: ${entry.test}`);
   }
   return findings;
+}
+
+function backendSpecifiers(path) {
+  const source = readFileSync(path, 'utf8');
+  if (extname(path) === '.html') {
+    return [...source.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map(match => match[1]);
+  }
+  const specs = importSpecifiers(source);
+  // Worker 的 URL 和测试拉起的独立进程不会经过 import。
+  for (const [, file] of source.matchAll(/new URL\(\s*['"]([^'"]+\.ts)['"]\s*,\s*import\.meta\.url\s*\)/g)) specs.push(file);
+  if (isTestFile(path)) {
+    for (const [, file] of source.matchAll(/join\(\s*import\.meta\.dir\s*,\s*['"]([^'"]+\.ts)['"]\s*\)/g)) specs.push(`./${file}`);
+  }
+  return specs;
 }
 
 function importSpecifiers(source) {

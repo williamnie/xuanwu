@@ -38,6 +38,7 @@ import { Asks, NeedsCode } from "./asks.ts";
 import { Browsers, cookieOf } from "./browsers.ts";
 import { modelSorter } from "../packages/sorter.ts";
 import { parseRef, Refused } from "../turn.ts";
+import { packaged } from "../release.ts";
 import page from "./index.html";
 import { type ModelDefaults, openModels } from "./models.ts";
 import { preferences, type Settings, settingsOf } from "./preferences.ts";
@@ -437,7 +438,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       if (!door.url) { devices.remove(device.id); throw new Refused(door.problem || "门没开起来"); }
       core.journal.add("did", { text: `主人配了一台新设备：${device.name}` });
       core.changed();
-      return { uri: `xuanwu://pair?hub=${door.url}&token=${token}` };
+      return { packaged, uri: `xuanwu://pair?hub=${door.url}&token=${token}` };
     },
     forget: body => {
       const id = text(body, "id", 40);
@@ -484,7 +485,9 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   };
 
   /** 主人在自己的终端里拿一次性码的那一行。 */
-  const command = `bun run ${join(import.meta.dir, "code.ts")}${dir === join(homedir(), ".xuanwu/core-home") ? "" : ` --dir ${dir}`}`;
+  const quote = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
+  const getCode = packaged ? `${quote(process.execPath)} code` : `bun run ${quote(join(import.meta.dir, "code.ts"))}`;
+  const command = dir === join(homedir(), ".xuanwu/core-home") ? getCode : `${getCode} --dir ${quote(dir)}`;
   /** 这台电脑上的 Codex、Claude 用的窄凭据，每次开机换一个。 */
   const key = real ? `xn_${randomBytes(32).toString("base64url")}` : "";
   const server = Bun.serve({

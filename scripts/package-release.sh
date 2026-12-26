@@ -141,6 +141,7 @@ smoke_host_binary() {
     tar -xzf "$OUT_DIR/$asset.tar.gz" -C "$WORK_DIR/$asset"
   fi
   run_step "packaged host binary smoke" "$binary" --version
+  run_step "unpacked core smoke" node "$ROOT_DIR/scripts/smoke-core-release.mjs" "$OUT_DIR/$asset.tar.gz"
 }
 
 cleanup_target_work() {
@@ -200,8 +201,11 @@ package_target() {
   esac
   asset="xuanwu_${arch}"
   if [ "${XUANWU_RELEASE_RESUME:-0}" = "1" ] && [ -s "$OUT_DIR/$asset.tar.gz" ]; then
-    log "reusing completed $target archive"
-    return 0
+    # 旧版的文件名相同，断点续打不能把旧服务混进这次的包。
+    if tar -tzf "$OUT_DIR/$asset.tar.gz" | grep -Fx './skills/issue-loop/SKILL.md' >/dev/null; then
+      log "reusing completed $target archive"
+      return 0
+    fi
   fi
   pkg_dir="$WORK_DIR/$asset"
   outfile="$pkg_dir/xuanwu"
@@ -212,10 +216,9 @@ package_target() {
     cd "$ROOT_DIR/backend-ts"
     XUANWU_BUILD_VERSION="$APP_VERSION" \
     XUANWU_BUILD_STAMP="$BUILD_STAMP" \
-      bun build ./src/main.ts --compile --target="$target" '--env=XUANWU_BUILD_*' --outfile "$outfile"
+      bun build ./src/core/main.ts ./src/core/backup/worker.ts --compile --target="$target" '--env=XUANWU_BUILD_*' --outfile "$outfile"
   )
   printf '%s\n' "$BUILD_STAMP" > "$pkg_dir/xuanwu.build.stamp"
-  cp -R "$ROOT_DIR/frontend/dist" "$pkg_dir/web"
   cp "$ROOT_DIR/README.md" "$pkg_dir/README.md"
   cp "$ROOT_DIR/README.zh-CN.md" "$pkg_dir/README.zh-CN.md"
   cp "$ROOT_DIR/CHANGELOG.md" "$pkg_dir/CHANGELOG.md"
@@ -226,6 +229,7 @@ package_target() {
   cp "$ROOT_DIR/scripts/daemon.sh" "$pkg_dir/daemon.sh"
   mkdir -p "$pkg_dir/scripts" "$pkg_dir/skills"
   cp "$ROOT_DIR/scripts/install-agent-skill.sh" "$pkg_dir/scripts/install-agent-skill.sh"
+  cp -R "$ROOT_DIR/backend-ts/src/core/packages/issues/issue-loop" "$pkg_dir/skills/issue-loop"
   cp -R "$ROOT_DIR/skills/xuanwu" "$pkg_dir/skills/xuanwu"
   if [ -d "$ROOT_DIR/skills/jev-assist" ]; then
     cp -R "$ROOT_DIR/skills/jev-assist" "$pkg_dir/skills/jev-assist"
@@ -279,6 +283,7 @@ main() {
   done
   local manifest_args=(
     "$ROOT_DIR/scripts/write-release-manifest.mjs"
+    --core
     --version "$APP_VERSION"
     --revision "$REVISION"
     --build-stamp "$BUILD_STAMP"
