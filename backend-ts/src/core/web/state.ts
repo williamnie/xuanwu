@@ -24,7 +24,7 @@ export interface State {
   alarms: Array<{ ref: string; at: number; text: string; repeat: string | null; paused: boolean }>;
   /** 新的在前。 */
   memory: Array<{ ref: string; kind: "owner" | "fact"; text: string; source: string; at: number }>;
-  skills: Array<{ name: string; when: string; steps: string; dir: string; files: string[]; from: string; commit: string; at: number | null; off: boolean }>;
+  skills: Array<{ name: string; when: string; steps: string; dir: string; files: string[]; from: string; commit: string; at: number | null; off: boolean; /** 哪个插件带的。 */ plugin: string }>;
   /** 接着的 MCP 服务。密钥只写名字，不带值。试用时没有。 */
   mcp?: McpView[];
   habits: string;
@@ -44,12 +44,14 @@ export interface State {
   /** 倒计时要在哪个入口露面才开始数：主人刚说话的那个。 */
   spokeIn: string | null;
   devices: Array<{ id: string; name: string; kind: "phone" | "pet" | "node"; online: boolean; waiting: boolean; usedAt: number | null; /** 能收锁屏提醒。 */ push: boolean }>;
-  /** 能接的聊天软件。filled 是本人的号填好了；state 是现在连没连着。 */
-  chats: Array<{ id: string; name: string; on: boolean; filled: boolean; state: string }>;
+  /** 能插能拔的。asks 是接上之前还要主人填什么；state 是现在连没连着。 */
+  plugins: Array<{ id: string; name: string; about: string; on: boolean; asks: string | null; state: string }>;
+  /** 插件自己的页面，摆什么由它定。 */
+  pages: Array<{ id: string; name: string; view: unknown }>;
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "chats" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
+export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "plugins" | "pages" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop } = core;
   const now = clock.now();
   const turn = loop.current;
@@ -75,7 +77,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "a
     grants: gate.grants().map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row), state: row.state, seen: !!row.shown_at })),
     alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat, paused: row.state === "paused" })),
     memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source, at: row.at })),
-    skills: core.skills.list(true).map(({ name, when }) => { const { dir, files, from = "", commit = "", at = null, off = false } = core.skills.about(name); return { name, when, steps: core.skills.steps(name), dir, files: files.slice(0, 300), from, commit: commit.slice(0, 8), at, off }; }),
+    skills: core.skills.list(true).map(({ name, when }) => { const { dir, files, from = "", commit = "", at = null, off = false, plugin = "" } = core.skills.about(name); return { name, when, steps: core.skills.steps(name), dir, files: files.slice(0, 300), from, commit: commit.slice(0, 8), at, off, plugin }; }),
     habits: core.habits().trim(),
     letters: core.sorting.on ? { care: core.memory.care(), list: store.all("select * from inbox where route is not null or state='sorting' order by id desc limit 100")
       .map(row => ({ id: row.id, at: row.said_at, name: row.name, from: row.channel, text: row.body.length > 300 ? `${row.body.slice(0, 300)}…` : row.body, to: row.route ?? "sorting", why: row.why ?? "" })) } : undefined,

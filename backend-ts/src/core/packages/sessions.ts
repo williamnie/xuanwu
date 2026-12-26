@@ -13,6 +13,7 @@ const MAX = 40_000_000;
 const STUFFED = /^\s*(<[a-z_-]+[\s>]|#+ AGENTS\.md|\[ocs wake\]|\[Request interrupted|Caveat: )/i;
 
 interface Session { agent: string; id: string; cwd: string; promptAt: number; stopAt: number; seenAt: number; file?: string }
+export interface Working { id: string; who: string; cwd: string; title: string }
 interface Said { at: number; owner: boolean; text: string }
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
 const oneLine = (text: string) => clip(redactSensitiveText(text).replace(/\s+/g, " ").trim(), 60);
@@ -45,7 +46,7 @@ function talk(agent: string, all: Array<Record<string, any>>): Said[] {
  * 主人自己在 Codex、Claude 里干的活。只读：靠装好的 hook 在本机留的记录知道有哪些会话，再读它们自己存的对话。
  * 玄武派出去的不在里面，hook 不记那些。
  */
-export function sessionsPackage(options: { home: string; rules(): FileRules; now(): number }): Package {
+export function sessionsPackage(options: { home: string; rules(): FileRules; now(): number }): Package & { /** 他现在正在哪几个目录里干活。 */ working(): Working[] } {
   const { home } = options;
   const hooks = join(home, ".xuanwu/agent-hooks"), claudes = join(home, ".claude/projects"), codexes = join(home, ".codex/sessions");
   const door = new FileDoor({ home, work: hooks, backup: hooks, rules: options.rules });
@@ -90,14 +91,16 @@ export function sessionsPackage(options: { home: string; rules(): FileRules; now
       return text;
     } catch { return "对话读不出来"; }
   }
+  const busy = (one: Session) => one.promptAt > one.stopAt && options.now() - one.seenAt < 15 * MINUTE;
   function state(one: Session): string {
     if (one.promptAt <= one.stopAt) return `${stamp(one.stopAt)} 答完，停着`;
-    return options.now() - one.seenAt < 15 * MINUTE ? `正在干活，主人 ${stamp(one.promptAt)} 说的` : `主人 ${stamp(one.promptAt)} 说完就没了动静，可能关了`;
+    return busy(one) ? `正在干活，主人 ${stamp(one.promptAt)} 说的` : `主人 ${stamp(one.promptAt)} 说完就没了动静，可能关了`;
   }
   const line = (one: Session) => `${NAMES[one.agent]} ${one.id.slice(0, 13)}｜${door.short(one.cwd)}｜${state(one)}｜${title(one)}`;
 
   return {
     id: "sessions",
+    working: () => recent(1).filter(busy).map(one => ({ id: one.id, who: NAMES[one.agent], cwd: one.cwd, title: title(one) })),
     now: () => ({ label: "主人自己的 AI 会话（他自己开的，不归你管，具体的用 look_sessions 看）", rows: recent(1).slice(0, 6).map(line) }),
     actions: [{ name: "look_sessions", level: "look", description: "看主人自己在这台电脑的 Codex、Claude 里做了什么。不写 session 就列出最近的会话；写了就翻那一个，看他说了什么、AI 最后怎么答的。他问“我上午在弄什么”“那边做到哪了”，或者要接着他自己没做完的事时用。",
       params: Type.Object({ session: Type.Optional(Type.String({ description: "会话编号，写开头一段就行" })), project: Type.Optional(Type.String({ description: "只列哪个项目的，写目录名" })), days: Type.Optional(Type.Integer({ description: "往回看几天，不写是 7 天", minimum: 1, maximum: 60 })) }),

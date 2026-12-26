@@ -10,6 +10,7 @@ import { parseRef, Refused } from "../turn.ts";
 import { type Device, type Devices, lanAddress } from "./devices.ts";
 import type { Nodes } from "../packages/node/nodes.ts";
 import { feedOf } from "./feed.ts";
+import { fromOutside, OUTSIDE } from "./outside.ts";
 import type { Sender } from "./push.ts";
 
 export interface DoorOptions {
@@ -84,6 +85,8 @@ export class Door {
     const path = new URL(request.url).pathname;
     // 手机和桌宠都不是网页，带着来源的一定是别的网站借浏览器发来的。
     if (request.headers.has("origin")) return refusal(403, "不收网页发来的请求");
+    const side = this.o.devices.side(request);
+    if (side && path.startsWith(OUTSIDE)) return fromOutside(this.o.core, request, path, side.name);
     const device = this.o.devices.owner(request);
     if (!device) {
       this.refused(request.headers.has("authorization") ? "凭据不对" : "没有凭据");

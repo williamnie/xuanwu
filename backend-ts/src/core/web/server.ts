@@ -1,10 +1,12 @@
 import { Database } from "bun:sqlite";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Door } from "../app/door.ts";
 import { type PushSettings, Pusher } from "../app/push.ts";
-import { Devices } from "../app/devices.ts";
+import { carries, Devices } from "../app/devices.ts";
+import { fromOutside, keepKey, OUTSIDE } from "../app/outside.ts";
 import { DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
 import { MAX_FILE } from "../attachments.ts";
 import { Core } from "../core.ts";
@@ -14,8 +16,9 @@ import { installPackage } from "../packages/install.ts";
 import { Mcp } from "../packages/mcp.ts";
 import { openHands } from "../packages/node/hands.ts";
 import { Skills } from "../skills.ts";
-import type { Level } from "../package.ts";
-import { Nodes } from "../packages/node/nodes.ts";
+import type { Level, Package } from "../package.ts";
+import { issuesPackage } from "../packages/issues/issues.ts";
+import { HERE, Nodes } from "../packages/node/nodes.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { type ChatSettings, chatPackage } from "../packages/chat.ts";
 import type { FileRules } from "../packages/files.ts";
@@ -39,7 +42,9 @@ const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
 /** 目录下的 settings.json，随时改随时生效。 */
-interface Settings { search?: SearchSettings; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings } }
+interface Settings { search?: SearchSettings; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings }; /** 别的插件开没开。不写就是开着。 */ plugins?: Record<string, { on: boolean }> }
+/** 能插能拔的一个。make 是接上时现做，save 是记进设置里的样子。 */
+interface Plug { name: string; about: string; on(): boolean; make(): Package; save(on: boolean): Partial<Settings>; /** 接上之前还差主人填什么。 */ asks?(): string | null; before?(body: Body, signal: AbortSignal): Promise<void>; after?(): void }
 function settingsOf(dir: string): Settings {
   const file = join(dir, "settings.json");
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Settings : {};
@@ -82,7 +87,6 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   const cover = real ? await veil(dir, ["work", "skills"], options.secrets ?? []) : undefined;
   if (real && !cover) console.error("[core] 这台电脑藏不住凭据，玄武跑的命令读得到");
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
-  const { chats } = settingsOf(dir);
   const dingtalk = (settings: ChatSettings) => chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings });
   /** 老玄武里填过的，接过来就不用再填。 */
   const before = (): Partial<ChatSettings> => {
@@ -99,14 +103,39 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   // 动手的本事，这台一份，别的电脑各一份。
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
   const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ veil: cover, dir, home, rules, now: () => clock.now(), coders: coders.list, onUsage: spent }) }) : undefined;
+  const plugs: Record<string, Plug> = {
+    issues: {
+      name: "issue 看板", about: "把要做的事排成队，一个一个派给 Codex、Claude，做完验过才算。Codex、Claude 也能往里提，你说做才开始", on: () => settingsOf(dir).plugins?.issues?.on !== false,
+      make: () => issuesPackage({ dir: join(dir, "plugins/issues"), here: HERE, now: () => clock.now(), home: name => nodes ? nodes.homeOf(name) : home, own: (name, project) => nodes?.own(name, project) }),
+      save: on => ({ plugins: { ...settingsOf(dir).plugins, issues: { on } } }),
+    },
+    ...(real ? { dingtalk: {
+      name: "钉钉", about: "有人找你它会先看，要回的先给你过目", on: () => !!settingsOf(dir).chats?.dingtalk?.on, make: () => dingtalk({ ...chatSettings(), on: true }),
+      asks: () => chatSettings().set.DWS_SELF_ID ? null : "你自己的 openDingTalkId，用来认出哪句是你说的",
+      save: on => ({ chats: { ...settingsOf(dir).chats, dingtalk: { ...chatSettings(), on } } }), after: () => { chatOff = Date.now(); },
+      before: async (body, signal) => {
+        const settings = chatSettings(), self = body.self === undefined ? undefined : text(body, "self", 200);
+        if (self) settings.set.DWS_SELF_ID = self;
+        if (!settings.set.DWS_SELF_ID) throw new Refused("先填你自己的 openDingTalkId，不然分不清哪句是你说的");
+        if (self) await nod(`接上钉钉，以后把这个号说的话当成你说的：${self}`, body, signal);
+        // 同一个号两边一起收，会各收一半，还会重复回。
+        if (options.old && await fetch(options.old.url, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) throw new Refused("这台上的老玄武还开着，先停掉它，再打开这里的钉钉");
+        if (Date.now() - chatOff < 30_000) throw new Refused("刚关掉，它还在跟钉钉断开，过半分钟再开");
+        if (self) keep({ chats: { ...settingsOf(dir).chats, dingtalk: { ...settings, on: false } } });
+      },
+    } satisfies Plug } : {}),
+  };
+  const plugged = (id: string) => core.packages.some(pack => pack.id === id);
+  const keep = (change: Partial<Settings>) => writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...settingsOf(dir), ...change }, null, 1), { mode: 0o600 });
   let port = options.port;
   const mcp = real ? new Mcp({ veil: cover, dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
   const core: Core = new Core({
-    dir, clock, brain: options.brain, packages: lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), agentPackage({ brain: real!, core: () => core, web: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), mcp!.package(), installPackage({ skills: new Skills(join(dir, "skills")) }), ...(chats?.dingtalk?.on ? [dingtalk(chats.dingtalk)] : [])], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
+    dir, clock, brain: options.brain, packages: [...(lab ? lab.world.packages() : [researchPackage({ brain: real!, source: () => sourceOf(searchSettings(dir)) }), agentPackage({ brain: real!, core: () => core, web: () => sourceOf(searchSettings(dir)) }), ...nodes!.packages(), mcp!.package(), installPackage({ skills: new Skills(join(dir, "skills")) })]), ...Object.values(plugs).filter(one => one.on()).map(one => one.make())], dailyTokenAlert: options.dailyTokenAlert, sorter: options.sorter && modelSorter(options.sorter),
     entrance: {
       show: item => {
         const ref = `${item.kind === "standing" ? "G" : "A"}${item.id}`;
-        const where = spokeIn();
+        // 在页面上亲手点的，就看那个页面。
+        const where = (JSON.parse(item.cause) as { hand?: string }).hand ?? spokeIn();
         // 倒计时要在他刚说话的那个入口露过面才算，别处开着没人看的不算。
         return !!seen.get(ref) && (item.state !== "counting" || !where || seen.get(ref)!.has(where)) && seen.delete(ref);
       },
@@ -162,7 +191,8 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
     asks: () => asks.all().map(ask => ask.ref),
     here: tap => !(real && tap) && clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
   const state = (): State => stateOf(core, { real: !!real, approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
-    chats: real ? [{ id: "dingtalk", name: "钉钉", on: core.actions.has("dingtalk_send"), filled: !!chatSettings().set.DWS_SELF_ID, state: core.packages.find(pack => pack.id === "dingtalk")?.now?.().rows[0] ?? "" }] : [], devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
+    plugins: Object.entries(plugs).map(([id, one]) => ({ id, name: one.name, about: one.about, on: plugged(id), asks: one.asks?.() ?? null, state: id === "dingtalk" ? core.packages.find(pack => pack.id === id)?.now?.().rows[0] ?? "" : "" })),
+    pages: core.packages.flatMap(({ id, page }) => page ? [{ id, name: page.name, view: page.view() }] : []), devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
     if (queued) return;
@@ -260,28 +290,31 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
       const next = { block: paths("block"), allow: paths("allow") }, old = settingsOf(dir).files ?? {};
       const looser = [...next.allow.filter(path => !old.allow?.includes(path)).map(path => `放行 ${path}`), ...(old.block ?? []).filter(path => !next.block.includes(path)).map(path => `不再拦 ${path}`)];
       if (looser.length) await nod(`让玄武能看：${looser.join("；")}`, body, signal);
-      writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...settingsOf(dir), files: next }, null, 1));
+      keep({ files: next });
       core.journal.add("did", { text: "主人改了哪些文件能看" });
       core.changed();
     },
-    /** 接上或断开一个聊天软件，马上生效。 */
-    chat: async (body, signal) => {
-      if (!real || body.id !== "dingtalk") throw new Refused("没有这个聊天软件");
-      const on = body.on === true, settings = chatSettings();
-      if (on === core.actions.has("dingtalk_send")) return;
+    /** 接上或拔掉一个插件，马上生效。 */
+    plug: async (body, signal) => {
+      const id = text(body, "id", 40), one = Object.hasOwn(plugs, id) ? plugs[id] : undefined, on = body.on === true;
+      if (!one) throw new Refused("没有这个插件");
+      if (on === plugged(id)) return;
       if (on) {
-        if (body.self !== undefined) settings.set.DWS_SELF_ID = text(body, "self", 200);
-        if (!settings.set.DWS_SELF_ID) throw new Refused("先填你自己的 openDingTalkId，不然分不清哪句是你说的");
-        if (body.self !== undefined) await nod(`接上钉钉，以后把这个号说的话当成你说的：${settings.set.DWS_SELF_ID}`, body, signal);
-        // 同一个号两边一起收，会各收一半，还会重复回。
-        if (options.old && await fetch(options.old.url, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) throw new Refused("这台上的老玄武还开着，先停掉它，再打开这里的钉钉");
-        if (Date.now() - chatOff < 30_000) throw new Refused("刚关掉，它还在跟钉钉断开，过半分钟再开");
-        if (core.actions.has("dingtalk_send")) return;
-        core.plug(dingtalk({ ...settings, on }));
-      } else { core.pull("dingtalk"); chatOff = Date.now(); }
-      const all = settingsOf(dir);
-      writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...all, chats: { ...all.chats, dingtalk: { ...settings, on } } }, null, 1), { mode: 0o600 });
-      core.journal.add("did", { text: `主人${on ? "接上了" : "断开了"}钉钉` });
+        await one.before?.(body, signal);
+        if (plugged(id)) return;
+        core.plug(one.make());
+      } else { core.pull(id); one.after?.(); }
+      keep(one.save(on));
+      core.journal.add("did", { text: `主人${on ? "接上了" : "拔掉了"}${one.name}` });
+      core.changed();
+    },
+    /** 在插件自己那一页上做的，算主人亲手做的。 */
+    page: async body => {
+      halt(); useNow(WEB);
+      const page = core.packages.find(pack => pack.id === body.id)?.page;
+      if (!page) throw new Refused("没有这一页，插件可能刚拔掉");
+      const { id: _id, ...rest } = body;
+      await page.press(rest);
       core.changed();
     },
     /** 不带 act 是删，旧的有留底。 */
@@ -368,6 +401,8 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
 
   /** 主人在自己的终端里拿一次性码的那一行。 */
   const command = `bun run ${join(import.meta.dir, "code.ts")}${dir === join(homedir(), ".xuanwu/core-home") ? "" : ` --dir ${dir}`}`;
+  /** 这台电脑上的 Codex、Claude 用的窄凭据，每次开机换一个。 */
+  const key = real ? `xn_${randomBytes(32).toString("base64url")}` : "";
   const server = Bun.serve({
     hostname: "127.0.0.1", port: options.port, development: false, maxRequestBodySize: MAX_FILE + 64 * 1024,
     routes: { "/": page },
@@ -378,6 +413,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
       // 只认本机自己的页面。别的网站借浏览器发来的、换了主机名绕进来的都不收。
       if (![`127.0.0.1:${server.port}`, `localhost:${server.port}`].includes(host) || (origin && origin !== `http://${host}`)) return new Response("不收", { status: 403 });
       if (request.method === "GET" && url.pathname === "/api/alive") return Response.json({ ok: true });
+      if (key && url.pathname.startsWith(OUTSIDE) && !origin) return carries(request, key) ? fromOutside(core, request, url.pathname, HERE) : Response.json({ message: "凭据不对" }, { status: 401 });
       // 真用时还要认是不是主人的浏览器：同一台电脑上别的程序也发得出上面那些头。
       const mine = browsers.owner(request, server.port!);
       if (real && request.method === "POST" && url.pathname === "/api/enter") {
@@ -399,6 +435,10 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
       // 技能里的一个文件，点开看。
       if (request.method === "GET" && url.pathname === "/api/skill") {
         try { return new Response(core.skills.read(url.searchParams.get("name") ?? "", url.searchParams.get("file") ?? ""), { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "no-store" } }); } catch (error) { return new Response(error instanceof Refused ? error.message : "读不出来", { status: 404 }); }
+      }
+      // 插件那一页上点开的一个。
+      if (request.method === "GET" && url.pathname === "/api/page") {
+        try { return Response.json(core.packages.find(pack => pack.id === url.searchParams.get("id"))?.page?.show?.(url.searchParams.get("item") ?? "") ?? {}, { headers: { "cache-control": "no-store" } }); } catch (error) { if (error instanceof Refused) return Response.json({ error: error.message }, { status: 404 }); throw error; }
       }
       // 输入框里 @ 得到的：这台电脑上装了的代码 AI。
       if (request.method === "GET" && url.pathname === "/api/agents") return Response.json(agents());
@@ -435,6 +475,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   });
 
   port = server.port!;
+  if (key) keepKey(home, `http://127.0.0.1:${port}`, key);
   mcp?.start();
 
   const events = (signal: AbortSignal, browser?: string) => eventStream(signal, 15_000, (send, close) => {

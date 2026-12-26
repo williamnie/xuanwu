@@ -5,13 +5,18 @@ import { join } from "node:path";
 import { type Clock, MINUTE } from "../clock.ts";
 import { Refused } from "../turn.ts";
 
-export interface Device { id: string; name: string; kind: "phone" | "pet" | "node"; hash: string; pairedAt: number; /** 第一次连上的时间。空着就是码还没人用。 */ firstAt?: number;
+export interface Device { id: string; name: string; kind: "phone" | "pet" | "node"; hash: string; pairedAt: number; /** 第一次连上的时间。空着就是码还没人用。 */ firstAt?: number; /** 只有电脑有：从它的凭据推出来的那个窄凭据的指纹。 */ side?: string;
   /** 锁屏提醒：手机的推送地址，提到哪一刻为止，提过哪几件。 */ push?: { token: string; at: number; told: string[] } }
 /** 配对码多久没人用就作废。 */
 const CODE_LIFE = 10 * MINUTE;
 /** 对话里别处已经用掉的名字，设备不能叫这个。 */
 const TAKEN = ["网页", "提醒", "程序", "关口", "停止按钮", "主人", "玄武", "闹钟", "巡视", "本机"];
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
+/** 从电脑的凭据推出一个窄的：只能找插件说话，例如提 issue。推得过去，推不回来，所以拿到它冒充不了那台电脑。 */
+export const narrow = (token: string) => `xn_${createHash("sha256").update(`outside:${token}`).digest("base64url")}`;
+const bearer = (request: Request) => /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+/** 这个请求带的是不是这个凭据。 */
+export const carries = (request: Request, token: string) => { const given = bearer(request); return !!given && hashOf(given) === hashOf(token); };
 
 /** 主人自己的设备，一台一个凭据。node 是干活的电脑，它的凭据只能领活，不能替主人说话。这里只存凭据的指纹，原文只在配对那一刻给一次。 */
 export class Devices {
@@ -46,12 +51,17 @@ export class Devices {
 
   /** 凭据对得上才是主人。 */
   owner(request: Request): Device | undefined {
-    const token = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+    const token = bearer(request);
     if (!token) return undefined;
     const hash = hashOf(token);
     const device = this.all().find(one => one.hash === hash);
-    if (device && device.firstAt === undefined) { device.firstAt = this.clock.now(); this.save(this.list); }
+    if (device && (device.firstAt === undefined || (device.kind === "node" && !device.side))) { device.firstAt ??= this.clock.now(); if (device.kind === "node") device.side = hashOf(narrow(token)); this.save(this.list); }
     return device;
+  }
+  /** 带的是哪台电脑的窄凭据。那台撤掉了，这个也不算数。 */
+  side(request: Request): Device | undefined {
+    const token = bearer(request), hash = token && hashOf(token);
+    return hash ? this.all().find(one => one.side === hash) : undefined;
   }
 
   /** 记下推送地址；不给就是不提醒了。一个地址只属于一台。 */

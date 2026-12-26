@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { Used } from "../model.ts";
 import type { Package, Worker } from "../package.ts";
-import { Refused } from "../turn.ts";
+import { Busy, Refused } from "../turn.ts";
 import { FileDoor, type FileRules } from "./files.ts";
 
 /** 干活时一步步看得出来的事。 */
@@ -156,7 +156,7 @@ export function codePackage(options: CodeOptions): Package {
     if (mode === "look" && coder.looks === false) throw new Refused(`管不住 ${coder.name} 只看不改。要派它就用 job_code，在交代里写明别改；不是非它不可就换一个`);
     const broken = coder.problem?.();
     if (broken) throw new Refused(`${coder.name} 现在用不了：${broken}`);
-    if (busy.size >= MOST) throw new Refused("已经有两个代码活在跑了，等一个做完再派");
+    if (busy.size >= MOST) throw new Busy("已经有两个代码活在跑了，等一个做完再派");
     if (!args.project && !last) throw new Refused("没有写哪个项目");
     let cwd: string;
     try { cwd = door.enter(String(args.project ?? last!.cwd), "code", log); } catch (error) { throw new Refused(error instanceof Error ? error.message : String(error)); }
@@ -165,7 +165,7 @@ export function codePackage(options: CodeOptions): Package {
     const top = git(cwd, "rev-parse", "--show-toplevel");
     const project = top.ok ? top.out : cwd;
     const other = [...busy.values()].find(one => one.project === project && one.mode === "change");
-    if (mode === "change" && other) throw new Refused(`${other.id} 正在 ${door.short(project)} 里改，两个一起改会打架。等它做完，或者先叫停`);
+    if (mode === "change" && other) throw new Busy(`${other.id} 正在 ${door.short(project)} 里改，两个一起改会打架。等它做完，或者先叫停`);
 
     const base = top.ok ? git(project, "rev-parse", "-q", "--verify", "HEAD").out || undefined : undefined;
     const before = last ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。\n当时的交代：\n${last.task}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";

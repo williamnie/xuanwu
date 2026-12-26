@@ -2,7 +2,7 @@ import { APP_CONTRACT, type AppCard, type AppFeedItem, type AppFeedPage } from "
 import { filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
 import { levelOf } from "../package.ts";
-import type { Pending } from "../gate.ts";
+import type { Pending } from "../gateRows.ts";
 import type { Ask } from "../web/asks.ts";
 
 const KEEP = 100;

@@ -1,4 +1,4 @@
-import type { GrantSpec } from "../gate.ts";
+import type { GrantSpec } from "../gateRows.ts";
 import type { Turn } from "../turn.ts";
 import type { Rig } from "./sim.ts";
 

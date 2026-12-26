@@ -12,7 +12,8 @@ import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
 import { type Action, levelOf, type Log, type Package, type Worker } from "../../package.ts";
 import type { FileRules } from "../files.ts";
-import { filesIn } from "../../skills.ts";
+import type { Working } from "../sessions.ts";
+import { filesIn, inside } from "../../skills.ts";
 import { Refused } from "../../turn.ts";
 import { type About, CHUNK, type Hands } from "./hands.ts";
 import type { JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
@@ -330,6 +331,13 @@ export class Nodes {
     if (!about) return `${name}｜没连着`;
     const coders = about.coders.map(one => `${one.id}${one.problem ? "（现在用不了）" : ""}`).join("、");
     return `${name}${more}｜${about.os === "darwin" ? "Mac" : about.os}｜主目录 ${about.home}｜你在那里的目录 ${about.work}｜${about.shell ? "有隔离环境" : "没有隔离环境"}｜代码 AI：${coders || "没有"}`;
+  }
+  private aboutOf(name: string): About | undefined { if (name === HERE) return this.o.hands.about(); const one = this.all().find(device => device.name === name); return one && this.abouts.get(one.id); }
+  homeOf(name: string): string | undefined { return name === HERE ? this.o.hands.home : this.aboutOf(name)?.home; }
+  /** 主人自己的 AI 正在那台的那个项目里干活。没连着的不知道，当没有。 */
+  own(name: string, project: string): Working | undefined {
+    const about = this.aboutOf(name);
+    return about?.working?.find(one => inside(project.replace(/^~/, about.home), one.cwd));
   }
   /** 输入框里能 @ 的。别的电脑上的写成 codex@名字。 */
   agents(): Array<{ id: string; name: string; problem: string | null }> {

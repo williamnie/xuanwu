@@ -105,7 +105,8 @@ export function openCommand({ command, cwd, env, logs, cover = [] }: { command: 
   const id = crypto.randomUUID(), mark = `${MARK}=${id}`, file = join(logs, `${id}.txt`);
   mkdirSync(logs, { recursive: true });
   const out = openSync(file, "a", 0o600);
-  const [program, ...words] = [...cover, "bash", "-c", command];
+  // 不写明去哪，bwrap 找不到那个目录时会自己退回主目录接着跑。
+  const [program, ...words] = [...(cover[0] === "bwrap" ? ["bwrap", "--chdir", cwd, ...cover.slice(1)] : cover), "bash", "-c", command];
   const child = spawn(program, words, { cwd, detached: true, stdio: ["ignore", out, out], env: { ...clean(env), TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1", [MARK]: id } });
   closeSync(out);
   let stopped = false, over = false, kept: string | undefined;

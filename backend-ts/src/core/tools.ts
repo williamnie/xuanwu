@@ -3,7 +3,7 @@ import { type Static, type TObject, Type } from "typebox";
 import { fileLine, filesOf } from "./attachments.ts";
 import { parseTime, stamp } from "./clock.ts";
 import { type Core, TASK } from "./core.ts";
-import { type GrantSpec, printOf } from "./gate.ts";
+import { type GrantSpec, printOf } from "./gateRows.ts";
 import type { Receipt } from "./journal.ts";
 import { type Action, levelOf } from "./package.ts";
 import { idOf as memoryId } from "./memory.ts";

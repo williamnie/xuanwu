@@ -111,7 +111,7 @@ describe("Xuanwu PI runtime prompt", () => {
           promptProfile: "chat",
           channelContext: "CHANNEL_SENTINEL"
         }, db);
-        const sharedPolicy = readFileSync(new URL("../../../../skills/xuanwu/references/issue-planning.md", import.meta.url), "utf8").trim();
+        const sharedPolicy = readFileSync(new URL("../../pi/issues/issue-planning.md", import.meta.url), "utf8").trim();
         expect(ISSUE_PLANNING_POLICY).toBe(sharedPolicy);
         // 规划契约不再每回合放进对话提示词，放在 issue_planning 手册里，建 issue 前用 playbook_read 读。
         expect(chat).not.toContain(sharedPolicy);

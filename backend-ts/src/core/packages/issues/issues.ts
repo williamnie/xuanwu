@@ -32,6 +32,8 @@ const UNCHECKED = 30 * MINUTE;
 const LOOK = 15_000;
 const SELF = "玄武";
 const SHIP: Record<Then, string> = { push: "做完推送", deploy: "做完上线" };
+/** 卡片上的一句：正文去掉小标题，压成一行。 */
+const gist = (body: string) => clip(body.replace(/^#+ .*$/gm, "").replace(/\s+/g, " ").trim(), 160);
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
 
 /** issue：谁都能提，只有主人能开始。排队、派活归这里，干活的是代码插件，验收是玄武。见 plugins-and-issues.md。 */
@@ -204,7 +206,7 @@ export function issuesPackage(o: IssuesOptions): Package {
     },
     page: {
       name: "看板",
-      view: (): Board => ({ issues: [...book.live(), ...book.where("status='done' order by updated_at desc limit 20"), ...book.where("status='cancelled' order by updated_at desc limit 20")].map(one => ({
+      view: (): Board => ({ issues: [...book.where("status not in ('done','cancelled') order by case when status='queued' then queued_at end, id"), ...book.where("status='done' order by updated_at desc limit 20"), ...book.where("status='cancelled' order by updated_at desc limit 20")].map(one => ({
         id: one.id, ref: refOf(one.id), title: one.title, status: one.status, machine: one.machine, project: one.project, by: one.by, agent: one.agent, then: one.then, after: one.after.map(refOf), note: clip(reason(one), 200), job: one.job, running: running(one), at: one.updated })) }),
       show: (item): BoardDetail => { const one = book.get(idOf(item)); return { body: one.body, result: one.result, history: book.history(one.id) }; },
       async press(body) {
@@ -274,7 +276,7 @@ export function issuesPackage(o: IssuesOptions): Package {
         preview: args => {
           const list = (args.issues as unknown[]).flatMap(one => book.find(idOf(one)) ?? []), note = args.note ? `\n${args.note}` : "";
           if (args.to !== "queued") return `${list.map(one => `${refOf(one.id)} ${one.title}`).join("、")} 挪到“${STATUS[args.to as Status]}”${note}`;
-          return list.length === 1 ? `开始做 ${line(list[0])}${note}\n${clip(list[0].body, 600)}` : `开始做 ${list.length} 个 issue${list.some(one => one.then === "deploy") ? "，有的做完会上线" : list.some(one => one.then) ? "，有的做完会推送" : ""}${note}\n${list.map(line).join("\n")}`;
+          return list.length === 1 ? `开始做 ${line(list[0])}${note}\n${gist(list[0].body)}` : `开始做 ${list.length} 个 issue${list.some(one => one.then === "deploy") ? "，有的做完会上线" : list.some(one => one.then) ? "，有的做完会推送" : ""}${note}\n${list.map(line).join("\n")}`;
         },
         run: (args, act) => move(args as Move, act) },
     ],

@@ -1,15 +1,16 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
-import { button, clockText, dayText, icon, type Kid, note, prose, tag } from "./dom.ts";
+import type { Board } from "../packages/issues/issues.ts";
+import { boardPanel } from "./board.ts";
+import { button, clockText, dayText, icon, type Kid, note, prose, qrCode, tag } from "./dom.ts";
 import { mentionAt, pick } from "./mention.ts";
-import { qr } from "./qr.ts";
 import type { State } from "./state.ts";
 
 /** 页面不记事：来一份快照就照着摆一遍，按钮都是发一个请求。 */
 let state: State | undefined;
 let linked = false;
 let sending = false;
-let tab: "todo" | "letters" | "memory" | "skills" | "mcp" | "files" | "devices" | "grant" | "journal" | "world" = "todo";
+let tab: "todo" | "letters" | "memory" | "skills" | "mcp" | "files" | "plugins" | "devices" | "grant" | "journal" | "world" = "todo";
 /** 正在改的那一条。改的时候这一栏不重画，免得把写到一半的字冲掉。 */
 let editing = "";
 /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
@@ -60,6 +61,27 @@ const composer = tag("form", "ds-composer lab-composer", {}, menu, picks, input,
 const tabs = tag("nav", "ds-tabs", { "aria-label": "看哪些" });
 const side = tag("div", "lab-side-body");
 const world = worldForms();
+/** 现在看的是对话还是看板。记在网址里，刷新还在原处。 */
+let where = location.hash.slice(1);
+const views = tag("nav", "ds-tabs lab-views", { "aria-label": "看对话还是看板" });
+const board = boardPanel({
+  move: (id, to) => post("page", { id: "issues", act: "move", issues: [id], to }),
+  detail: item => fetch(`/api/page?id=issues&item=${item}`).then(answer => answer.ok ? answer.json() : undefined, () => undefined),
+  picked: () => layout(),
+});
+/** 在看板上时，它最后说的那句，点了回到对话。 */
+const last = tag("button", "lab-last", { type: "button" });
+last.onclick = () => go("");
+function go(to: string): void { where = to; history.replaceState(null, "", to ? `#${to}` : location.pathname); render(); if (!to) talk.scrollTop = talk.scrollHeight; }
+/** 看板要地方，没点开哪个的时候右边整栏让出来。 */
+function layout(): void {
+  const on = !board.root.hidden;
+  talk.hidden = tabs.hidden = side.hidden = on;
+  last.hidden = !on || !last.textContent;
+  aside.hidden = on && !board.open();
+  board.side.hidden = !on;
+  document.getElementById("app")!.dataset.wide = String(aside.hidden);
+}
 
 const theme = tag("button", "ds-icon-btn", { type: "button", "aria-label": "切换深浅色" });
 function paintTheme(value: string): void {
@@ -69,14 +91,16 @@ function paintTheme(value: string): void {
 paintTheme(localStorage.getItem("lab-theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 theme.onclick = () => { const value = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; localStorage.setItem("lab-theme", value); paintTheme(value); };
 
+const aside = tag("aside", "lab-side", {}, tabs, side, board.side);
+board.root.hidden = true;
 document.getElementById("app")!.className = "lab";
 document.getElementById("app")!.append(
   tag("header", "lab-top", {},
-    tag("div", "lab-brand", {}, tag("strong", "", {}, "玄武"), about),
+    tag("div", "lab-brand", {}, tag("strong", "", {}, "玄武"), about), views,
     clock, status, tag("span", "spacer"), speed,
     button("全停", () => post("stop", { ref: "all" }), { icon: "circle-stop", danger: true, title: "停下所有在办的事，不经过模型" }), theme),
-  tag("main", "lab-main bg-grid-tech", {}, talk, tag("div", "lab-bottom", {}, desk, problem, composer)),
-  tag("aside", "lab-side", {}, tabs, side));
+  tag("main", "lab-main bg-grid-tech", {}, talk, board.root, tag("div", "lab-bottom", {}, last, desk, problem, composer)), aside);
+layout();
 
 composer.onsubmit = async event => {
   event.preventDefault();
@@ -193,9 +217,21 @@ function render(): void {
   speed.hidden = s.real;
   paint(speed, "speed", s.forwarding, () => ([["10 分钟", { minutes: 10 }], ["1 小时", { minutes: 60 }], ["1 天", { minutes: 1440 }], ["下一件事", { to: "next" }]] as const)
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
+  const page = s.pages.find(one => one.id === "issues");
+  views.hidden = !page;
+  if (page) paint(views, "views", [where, page.name], () => [["", "对话"], [page.id, page.name]].map(([id, text]) => {
+    const one = tag("button", "", { type: "button", ...(where === id ? { "aria-current": "page" } : {}) }, text);
+    one.onclick = () => go(id);
+    return one;
+  }));
+  board.root.hidden = !page || where !== page.id;
+  if (page && !board.root.hidden) board.show(page.view as Board);
+  const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 200) ?? "";
+  last.textContent = s.thinking?.from === "owner" ? "玄武正在想" : heard?.how === "system" ? said : said && `玄武：${said}`;
+  layout();
   if (paint(talk, "talk", [s.talk, s.thinking, s.problem], () => talkLines(s)) && follow) talk.scrollTop = talk.scrollHeight;
   if (paint(desk, "desk", [s.asks, s.approvers, s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s)) && follow) talk.scrollTop = talk.scrollHeight;
-  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["skills", "技能"], ["mcp", "MCP"], ["files", "文件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "files" || s.files) && (id !== "letters" || s.letters) && (id !== "mcp" || s.mcp)).map(([id, text]) => {
+  paint(tabs, "tabs", [tab, s.todos.filter(t => t.state === "open").length], () => ([["todo", "在办"], ["letters", "来信"], ["memory", "记忆"], ["skills", "技能"], ["mcp", "MCP"], ["files", "文件"], ["plugins", "插件"], ["devices", "设备"], ["grant", "授权"], ["journal", "流水"], ["world", "模拟外面"]] as const).filter(([id]) => id === "world" ? !s.real : (id !== "files" || s.files) && (id !== "letters" || s.letters) && (id !== "mcp" || s.mcp)).map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(tab === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => { tab = id; editing = ""; render(); };
     return one;
@@ -207,7 +243,8 @@ function render(): void {
   else if (tab === "skills") paint(side, "side", [tab, s.skills], () => skillsTab(s.skills));
   else if (tab === "mcp" && s.mcp) paint(side, "side", editing ? [tab, editing] : [tab, s.mcp], () => mcpTab(s.mcp!));
   else if (tab === "files" && s.files) paint(side, "side", editing ? [tab, editing] : [tab, s.files], () => filesTab(s.files!));
-  else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices, s.chats], () => devicesTab(s));
+  else if (tab === "devices") paint(side, "side", [tab, editing, pairing, s.devices], () => devicesTab(s));
+  else if (tab === "plugins") paint(side, "side", editing ? [tab, editing] : [tab, s.plugins], () => pluginsTab(s));
   else if (tab === "grant") paint(side, "side", [tab, s.grants], () => grantTab(s));
   else paint(side, "side", [tab, s.journal, s.tokensToday], () => journalTab(s));
   if (pairing && s.devices.some(device => device.name === pairing!.name && !device.waiting)) { pairing = undefined; if (tab === "devices") return render(); }
@@ -346,10 +383,10 @@ function fileOf(skill: string, file: string): HTMLElement {
 }
 const skillsTab = (skills: State["skills"]): Kid[] => [section(`会的技能 ${skills.filter(skill => !skill.off).length}`, skills.map(skill => {
   const act = (title: string, name: string, icon: string, hint: string) => button(title, () => post("skill", { name: skill.name, act: name }), { icon, small: true, title: hint });
-  return row(skill.name, [note(skill.when), note(skill.from ? `从 ${skill.from} 装的${skill.commit ? `，版本 ${skill.commit}` : ""}${skill.at ? `，${dayText(skill.at)}` : ""}` : "你教的"),
+  return row(skill.name, [note(skill.when), note(skill.plugin ? "插件带的，跟着插件走" : skill.from ? `从 ${skill.from} 装的${skill.commit ? `，版本 ${skill.commit}` : ""}${skill.at ? `，${dayText(skill.at)}` : ""}` : "你教的"),
     tag("details", "lab-did", {}, tag("summary", "", {}, "看步骤"), tag("div", "lab-habits", {}, prose(skill.steps))),
     tag("details", "lab-did", {}, tag("summary", "", {}, `看文件 ${skill.files.length}`), tag("div", "lab-files", {}, ...skill.files.map(file => fileOf(skill.name, file)))),
-    tag("div", "lab-actions", {}, skill.off ? act("启用", "on", "play", "它又看得到这个技能") : act("停用", "off", "pause", "留着，但它看不到"), skill.from ? act("更新", "update", "fast-forward", "照原来的地址再拿一次，旧的留底") : null,
+    skill.plugin ? null : tag("div", "lab-actions", {}, skill.off ? act("启用", "on", "play", "它又看得到这个技能") : act("停用", "off", "pause", "留着，但它看不到"), skill.from ? act("更新", "update", "fast-forward", "照原来的地址再拿一次，旧的留底") : null,
       button("删", () => post("skill", { name: skill.name }), { icon: "x", small: true }))], [], skill.off);
 }), "还没有。把技能的 GitHub 地址发给它，它就自己装好；或者教它一遍做法，它会存下来")];
 
@@ -408,6 +445,19 @@ function filesTab(files: NonNullable<State["files"]>): Kid[] {
   ];
 }
 
+/** 能插能拔的。拔掉只是不用了，它记的东西都留着。 */
+function pluginsTab(s: State): Kid[] {
+  return [section("插件", s.plugins.map(one => {
+    const flip = (on: boolean, self?: string) => async () => { if (await post("plug", { id: one.id, on, ...(self ? { self } : {}) })) { editing = ""; render(); } };
+    if (editing === `plug:${one.id}`) {
+      const box = tag("input", "ds-input", { maxlength: "200", "aria-label": one.asks ?? "" });
+      return tag("div", "lab-field", {}, tag("span", "ds-mono-label", {}, one.asks ?? ""), box, tag("div", "lab-actions", {},
+        button("接上", async () => flip(true, box.value.trim())(), { icon: "check", small: true }), button("取消", async () => { editing = ""; render(); }, { icon: "x", small: true })));
+    }
+    return row(one.name, [note(one.on && one.state ? one.state : one.about)], [one.on ? button("拔掉", flip(false), { icon: "x", small: true, title: "它记的东西留着，接回来还在" }) : button("接上", one.asks ? async () => { editing = `plug:${one.id}`; render(); } : flip(true), { icon: "play", small: true })], !one.on);
+  }), "")];
+}
+
 function devicesTab(s: State): Kid[] {
   const start = (kind: State["devices"][number]["kind"], name: string) => async () => {
     const answer = await ask("pair", { name, kind });
@@ -437,20 +487,8 @@ function devicesTab(s: State): Kid[] {
       note(kind === "node" ? "只显示这一次，十分钟没人用就作废。连上以后玄武就能在那台看文件、派代码活，规矩跟这台一样；那台不能替你说话。" : "只显示这一次，十分钟没人用就作废。谁拿到它谁就能替你说话，别发给别人。"),
     ], "");
   };
-  /** 接聊天软件。用的是主人自己的号，所以要知道哪个号是他。 */
-  const chat = (one: State["chats"][number]) => {
-    const flip = (on: boolean, self?: string) => async () => { if (await post("chat", { id: one.id, on, ...(self ? { self } : {}) })) { editing = ""; render(); } };
-    if (editing === `chat:${one.id}`) {
-      const box = tag("input", "ds-input", { maxlength: "200", "aria-label": "你自己的 openDingTalkId" });
-      return tag("div", "lab-field", {}, tag("span", "ds-mono-label", {}, "你自己的 openDingTalkId，用来认出哪句是你说的"), box, tag("div", "lab-actions", {},
-        button("接上", async () => flip(true, box.value.trim())(), { icon: "check", small: true }), button("取消", async () => { editing = ""; render(); }, { icon: "x", small: true })));
-    }
-    return row(one.name, [note(one.on ? one.state : "没接。接上以后，有人找你它会先看，要回的先给你过目")],
-      [one.on ? button("断开", flip(false), { icon: "x", small: true }) : button("接上", one.filled ? flip(true) : async () => { editing = `chat:${one.id}`; render(); }, { icon: "play", small: true })], !one.on);
-  };
   return [
     code(),
-    ...(s.chats.length ? [section("聊天软件", s.chats.map(chat), "")] : []),
     ...(s.bare ? [section("凭据没藏住", [note("这台电脑没有能用的隔离工具，玄武跑的命令读得到它自己的凭据。Linux 上装好 bwrap 再重启它")], "")] : []),
     ...(s.real ? [section("认过的浏览器", s.browsers.map(one => row(one.name, [note(`${dayText(one.at)} ${clockText(one.at)} 认的`)], [button("撤掉", () => post("forget", { id: one.id }), { icon: "x", small: true, title: "它马上看不到也动不了" })])), "")] : []),
     section("你的设备", s.devices.map(device => row(device.name, [note(`${device.kind === "node" ? "干活的电脑，" : ""}${device.waiting ? "码还没人用" : device.online ? "开着" : "没连着"}${device.waiting || device.usedAt === null ? "" : `，${dayText(device.usedAt)} ${clockText(device.usedAt)} 用过`}${device.push ? "；锁屏时会提醒" : ""}`)],
@@ -458,15 +496,6 @@ function devicesTab(s: State): Kid[] {
     section("配一台", [naming("phone", "配手机", free("手机")), naming("pet", "配桌宠", free("桌宠")), naming("node", "配电脑", free("电脑", "-"))], ""),
     tag("section", "lab-section", {}, note("它们要跟这台电脑在同一个局域网里。传输没有加密，别在外面的公共网络上用。一台都没配的时候，这台电脑不对局域网开口。")),
   ];
-}
-function qrCode(text: string): SVGSVGElement {
-  const cells = qr(text);
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", `-4 -4 ${cells.length + 8} ${cells.length + 8}`);
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", cells.flatMap((line, y) => line.flatMap((dark, x) => dark ? [`M${x} ${y}h1v1h-1z`] : [])).join(""));
-  svg.append(path);
-  return svg;
 }
 
 function grantTab(s: State): Kid[] {

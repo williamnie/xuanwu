@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { qr } from "./qr.ts";
 export type Kid = Node | string | null | undefined | false;
 export type { State } from "./state.ts";
 
@@ -73,3 +74,13 @@ export function prose(text: string): HTMLElement {
 const pad = (n: number) => String(n).padStart(2, "0");
 export const clockText = (at: number, seconds = false) => { const d = new Date(at); return `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? `:${pad(d.getSeconds())}` : ""}`; };
 export const dayText = (at: number) => { const d = new Date(at); return `${d.getMonth() + 1} 月 ${d.getDate()} 日 周${"日一二三四五六"[d.getDay()]}`; };
+
+export function qrCode(text: string): SVGSVGElement {
+  const cells = qr(text);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `-4 -4 ${cells.length + 8} ${cells.length + 8}`);
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", cells.flatMap((line, y) => line.flatMap((dark, x) => dark ? [`M${x} ${y}h1v1h-1z`] : [])).join(""));
+  svg.append(path);
+  return svg;
+}
