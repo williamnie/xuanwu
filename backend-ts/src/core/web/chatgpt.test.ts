@@ -31,7 +31,7 @@ function seed(dir: string) {
 const codex = { provider: "openai-codex", model: "gpt-6-astra" };
 
 /** 只换掉 Pi 跟外面说话的三处。登录、上锁续期、写盘、实际取用凭据都走装着的 Pi。 */
-async function open(dir = temp(), real = false) {
+async function open(dir = temp(), real = false, exchange?: () => Promise<void>) {
   const fake = fauxProvider({ provider: "openai" });
   const sent: string[] = [], devices: string[] = [], refreshed: string[] = [];
   let signal: AbortSignal | undefined, pasted = "", finish!: () => void;
@@ -44,6 +44,8 @@ async function open(dir = temp(), real = false) {
       const automatic = new Promise<void>(yes => { finish = yes; });
       const manual = interaction.prompt({ type: "manual_code", message: secret, signal });
       await Promise.race([automatic, manual.then(value => { pasted = value; })]);
+      interaction.notify({ type: "progress", message: "Exchanging authorization code for tokens..." });
+      await exchange?.();
       if (pasted && pasted !== callback) throw new Error("token exchange: " + secret);
       return credential();
     },
@@ -110,6 +112,47 @@ test("浏览器跳回，登录和退出都不擅自换模型，只有认过的�
   expect(readFileSync(file, "utf8")).not.toContain(secret);
   await web.get("trace");
 }, 15_000);
+
+test("浏览器回跳成功后还得等换取凭据，不能重复打开或提交；失败后可重新登录", async () => {
+  let reject!: (error: Error) => void;
+  const token = new Promise<void>((_, no) => { reject = no; });
+  let first = true;
+  const web = await open(temp(), false, async () => {
+    if (first) { first = false; await token; }
+  });
+  const attempt = await web.begin();
+  web.finish();
+  const waiting = await web.state();
+  expect(waiting.chatgpt).toMatchObject({ status: "pending", manual: false });
+  expect(waiting.chatgpt.message).toMatch(/已收到.*授权.*凭据/);
+  expect((await web.post({ act: "open", attempt })).status).toBe(409);
+  expect((await web.post({ act: "paste", attempt, url: callback })).status).toBe(409);
+  reject(new Error('OpenAI OAuth token request failed (400): {"error":"invalid_grant","error_description":"' + secret + '"}'));
+  const failed = await web.until("failed");
+  expect(failed.chatgpt.message).toMatch(/授权码.*OpenAI.*账号.*工作空间.*套餐.*重新登录/);
+  expect(failed.choices.some(one => one.provider === "openai")).toBe(false);
+  expect(readFileSync(at(web.dir), "utf8")).not.toContain(secret);
+  await web.get("trace");
+  await web.begin();
+  web.finish();
+  await web.until("ready");
+});
+
+for (const [reason, expected] of [
+  [new Error('OpenAI OAuth token request failed (403): {"error":{"code":"' + secret + '"}}'), /OpenAI.*403/],
+  [new Error("OpenAI OAuth token response has invalid refresh_token"), /凭据.*不完整/],
+  [new Error("OpenAI OAuth grant did not include chatgpt.tokens.use.direct"), /订阅.*权限/],
+  [new Error("ChatGPT authorization failed: access_denied"), /未获授权.*工作空间.*套餐/],
+  [new Error("fetch failed", { cause: Object.assign(new Error(secret), { code: "ECONNRESET" }) }), /网络/],
+  [new Error("Credential store modify failed for openai", { cause: new Error(secret) }), /保存.*目录/],
+] as const) {
+  test("授权回跳后只告诉网页失败原因，不带原文 " + expected, async () => {
+    const web = await open(temp(), false, async () => { throw reason; });
+    await web.begin();
+    web.finish();
+    expect((await web.until("failed")).chatgpt.message).toMatch(expected);
+  });
+}
 
 test("取消会中止 Pi，迟到的回调和上一轮贴的网址不能完成新登录；安装编号保持不变", async () => {
   const web = await open();
