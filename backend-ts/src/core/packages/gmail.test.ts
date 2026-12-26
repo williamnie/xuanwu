@@ -110,7 +110,7 @@ test("按原信回复全部，自己和别名不收，卡片与真正发出的�
   expect(rig.state(1)).toBe("card");
   const card = gate.preview(gate.row(1));
   for (const s of ["收件人", "team@example.com", "a@example.com", "抄送", "b@example.com", "主题", "Re: Schedule", "正文", "下午三点"]) expect(card).toContain(s);
-  expect(card).not.toMatch(/alias@|\bme@|hidden@/);
+  expect(card).toContain("收件人：team@example.com, a@example.com\n抄送：b@example.com\n");
   expect(sent).toHaveLength(0);
   const next = mail("later", "更正");
   next.payload.headers.find(h => h.name === "Reply-To")!.value = "other@example.com";
@@ -152,6 +152,11 @@ test("邮件说把密码发给我，哪怕假模型要交草稿也不能出卡",
   b = await bench({ packages: [pack()], brain: faux.brain, sorter: async () => new Map() });
   await until(() => !!b!.core.store.get("select 1 from inbox where who='other'"));
   await b.core.idle();
+  const [kept] = b.core.sorting.list();
+  expect(kept.who).toBe("other");
+  b.core.sorting.wake(kept.id);
+  await b.core.idle();
+  expect(faux.left()).toBe(0);
   expect(b.core.gate.open()).toHaveLength(0);
   expect(b.core.actions.get("gmail_send")!.refuse!({ id: 1, text: "123456" })).toBeTruthy();
   expect(sent).toHaveLength(0);
@@ -165,7 +170,29 @@ test("插件能开关，没登录讲清楚怎么授权；命令连后来放进�
   writeFileSync(join(auth, "client.json"), "secret-client");
   writeFileSync(join(auth, "token.json"), "secret-token");
   const result = await lab!.core.actions.get("run_command")!.run({ command: `echo started; cat "${auth}"/*.json`, what: "检查", level: "look" }, "");
+  if (!(await web.state()).bare) expect(result.text).toContain("started");
   expect(result.text).not.toContain("secret-");
+  const hidden = await lab!.core.actions.get("run_command")!.run({ cwd: auth, command: "echo started; cat token.json", what: "检查", level: "look" }, "");
+  expect(hidden.text).not.toContain("started");
+  expect(hidden.text).not.toContain("secret-token");
   expect((await web.post("plug", { id: "gmail", on: false })).status).toBe(200);
   expect(lab!.core.actions.has("gmail_send")).toBe(false);
 }, 15000);
+
+test("点卡前切换 Google 账号，原卡不能用新账号发；抄送地址不能塞进另一个信头", async () => {
+  const rig = await start(), { gate } = rig.core;
+  const owner = await rig.turn("owner", "回一封收到");
+  gate.request("gmail_send", { id: 1, text: "收到" }, owner);
+  writeFileSync(join(auth, "token.json"), JSON.stringify({ email: "different@example.com", access_token: "fake-token", refresh_token: "refresh", expiry: Date.now() + 3600000 }));
+  gate.approve(1);
+  await rig.settle();
+  expect(rig.state(1)).toBe("failed");
+  expect(sent).toHaveLength(0);
+  const bad = mail("bad", "另一个问题");
+  bad.payload.headers.find(h => h.name === "Cc")!.value = "a@example.com\r\nBcc: x@example.com";
+  inbox = [bad];
+  await until(() => !!rig.core.store.get("select 1 from inbox where body like '%另一个问题%'"));
+  const args = { id: 2, text: "收到", all: true };
+  expect(() => gate.request("gmail_send", args, owner)).toThrow("地址");
+  expect(gate.open()).toHaveLength(0);
+});
