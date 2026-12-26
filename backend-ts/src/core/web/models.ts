@@ -1,3 +1,4 @@
+import { type ChatGPTMock, type ChatGPTView, openChatGPT } from "../chatgpt.ts";
 import { type Brain, codexBrain, type Used } from "../model.ts";
 import { modelFailure } from "../modelFailure.ts";
 import { Refused } from "../turn.ts";
@@ -8,9 +9,9 @@ const label = { main: "主脑", helper: "帮手" };
 const CODEX = "openai-codex";
 interface Choice { provider: string; model: string }
 export type ModelSettings = Record<Role, Choice>;
-export interface ModelView extends ModelSettings { choices: Choice[] }
+export interface ModelView extends ModelSettings { choices: Choice[]; chatgpt: ChatGPTView }
 type Make = (model: string, dir: string) => Promise<Brain>;
-export interface ModelDefaults { main: string; helper: string; make?: Make }
+export interface ModelDefaults { main: string; helper: string; make?: Make; chatgpt?: ChatGPTMock }
 
 const matches = (one: Choice, other: unknown) => !!other && typeof other === "object"
   && "provider" in other && one.provider === other.provider && "model" in other && one.model === other.model;
@@ -36,7 +37,8 @@ async function probe(brain: Brain, signal: AbortSignal): Promise<void> {
 
 /** 正在跑的回合和活各自留着原来的 Brain。只有接新活时才读这里的选择。 */
 export async function openModels(dir: string, defaults: ModelDefaults, saved: Partial<ModelSettings> | undefined, real: boolean) {
-  const providers = new Map<string, Make>([[CODEX, defaults.make ?? codexBrain]]);
+  const chatgpt = await openChatGPT(dir, defaults.chatgpt);
+  const providers = new Map<string, Make>([[CODEX, defaults.make ?? codexBrain], ["openai", chatgpt.make]]);
   const make = (choice: Choice) => providers.get(choice.provider)!(choice.model, dir);
   async function initial(role: Role) {
     const previous = saved?.[role];
@@ -50,14 +52,16 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
   }
   let active = { main: await initial("main"), helper: await initial("helper") };
   const { runtime } = active.main.brain;
-  const choices = [...providers.keys()].flatMap(provider => runtime.getModels(provider).map(({ id }) => ({ provider, model: id })));
+  const codex = runtime.getModels(CODEX).map(({ id }) => ({ provider: CODEX, model: id }));
+  const both = [...codex, ...chatgpt.models.map(model => ({ provider: "openai", model }))];
+  const choices = () => chatgpt.view().status === "ready" ? both : codex;
   let saving = false;
 
   /** 两格一起改时，先核对整张表，全部试通并写进设置以后才一起换。 */
   async function save(body: Record<string, unknown>, signal: AbortSignal, keep: (change: { models: ModelSettings }) => void, spent: (usage: Used) => void) {
     if (saving) throw new Refused("还在试上次选的模型，等它答完再改。");
     const changes = roles.filter(role => role in body && !matches(active[role].choice, body[role])).map(role => {
-      const choice = choices.find(one => matches(one, body[role]));
+      const choice = choices().find(one => matches(one, body[role]));
       if (!choice) throw new Refused(`没换。${label[role]}只能选列表里的模型。`);
       return { role, choice };
     });
@@ -89,6 +93,13 @@ export async function openModels(dir: string, defaults: ModelDefaults, saved: Pa
     get brain() { return active.main.brain; },
     get sorter() { return active.helper.brain; },
     get researcher() { return real ? active.helper.brain : undefined; },
-    models: { view: (): ModelView => ({ main: active.main.choice, helper: active.helper.choice, choices }), save },
+    models: {
+      view: (): ModelView => ({ main: active.main.choice, helper: active.helper.choice, choices: choices(), chatgpt: chatgpt.view() }),
+      save, start: chatgpt.start, close: chatgpt.close,
+      chatgpt(body: Record<string, unknown>) {
+        if (saving) throw new Refused("还在试问模型，等它答完再改登录。");
+        return chatgpt.act(body);
+      },
+    },
   };
 }

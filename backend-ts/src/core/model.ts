@@ -11,6 +11,8 @@ export interface Brain {
   thinking: "low" | "medium" | "high";
   /** 每次调用的用量。 */
   onUsage?: (used: Used) => void;
+  /** 订阅额度已用完，等主人恢复使用。 */
+  quotaPaused?(): boolean;
   /** 测试用：假装断线。 */
   online: boolean;
   failures: number;

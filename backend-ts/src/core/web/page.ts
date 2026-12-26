@@ -62,7 +62,7 @@ const composer = tag("form", "ds-composer lab-composer", {}, menu.root, picks, i
 const tabs = tag("nav", "ds-tabs", { "aria-label": "看哪些" });
 const side = tag("div", "lab-side-body");
 const world = worldForms();
-const models = modelPanel(async (change, report) => !!await ask("models", change, report));
+const models = modelPanel(async (change, report) => !!await ask("models", change, report), (body, report) => ask("chatgpt", body, report));
 /** 现在看的是对话还是插件的哪一页。记在网址里，刷新还在原处。 */
 let where = location.hash.slice(1);
 const views = tag("nav", "ds-tabs lab-views", { "aria-label": "看对话还是别的页" });

@@ -31,6 +31,7 @@ export class Loop {
   private failures = 0;
   /** 模型连不上时，到这个时间再试。 */
   private retryAt = 0;
+  private paused?: Brain;
   private toldOutage = false;
 
   constructor(private readonly core: Core) {}
@@ -85,6 +86,8 @@ export class Loop {
 
   private async drain(): Promise<void> {
     while (!this.core.dead) {
+      if (this.paused && this.paused === this.core.options.brain && this.paused.quotaPaused?.()) return;
+      this.paused = undefined;
       if (this.retryAt > this.core.clock.now()) return;
       const mails = this.core.inbox.next();
       if (!mails.length) return;
@@ -158,7 +161,9 @@ export class Loop {
 
   private modelFailed(turn: Turn, why: string): void {
     this.failures++;
-    this.retryAt = this.core.clock.now() + Math.min(30, 2 ** (this.failures - 1)) * MINUTE;
+    // 订阅明确用完时把信留着，等主人点继续或换模型。其他断线仍按原来的间隔再试。
+    if (this.sessionBrain?.quotaPaused?.()) this.paused = this.sessionBrain;
+    this.retryAt = this.paused ? 0 : this.core.clock.now() + Math.min(30, 2 ** (this.failures - 1)) * MINUTE;
     const failure = modelFailure(why);
     this.core.journal.add("model_error", { turn: turn.id, status: failure.kind, text: redactSensitiveText(why) });
     this.core.options.onModelError?.(why, failure.text);

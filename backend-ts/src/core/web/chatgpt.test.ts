@@ -123,6 +123,8 @@ test("取消会中止 Pi，迟到的回调和上一轮贴的网址不能完成�
   expect(web.devices[0]).toMatch(/^[a-f0-9-]{36}$/);
   expect(web.devices[1]).toBe(web.devices[0]);
   expect((await web.post({ act: "paste", attempt, url: callback })).status).toBe(409);
+  expect((await web.post({ act: "paste", attempt: next, url: callback.replace("fake-state", "wrong") })).status).toBe(409);
+  expect(web.pasted()).toBe("");
   expect((await web.post({ act: "paste", attempt: next, url: callback })).status).toBe(200);
   await web.until("ready");
   expect(web.pasted()).toBe(callback);
@@ -191,19 +193,29 @@ test("用完额度、退出及退出后重开，都不转去付费；错误中�
     await web.begin();
     web.finish();
     const main = (await web.until("ready")).choices.find(one => one.provider === "openai")!;
-    web.fake.setResponses([say("好"), say("", { stopReason: "error", errorMessage: "insufficient_quota " + credential().access })]);
+    web.fake.setResponses([say("好"), say("", { stopReason: "error", errorMessage: "OpenAI API error (429): subscription_sharing_usage_limit_exceeded " + credential().access })]);
     expect((await web.post({ main }, "models")).status).toBe(200);
     web.core.ownerSays("在吗", "网页");
     await web.core.idle();
     expect(await web.get("state")).toContain("额度");
+    expect((await web.state()).chatgpt.status).toBe("limited");
+    expect(web.core.loop.nextAt()).toBeUndefined();
+    web.core.ownerSays("还有个问题", "网页");
+    await web.core.idle();
     await web.get("trace");
     expect(web.sent).toEqual([credential().access, credential().access]);
+    web.fake.appendResponses([say("恢复了")]);
+    expect((await web.post({ act: "resume" })).status).toBe(200);
+    await web.until("ready");
+    web.core.tick();
+    await web.core.idle();
+    expect(web.sent).toEqual([credential().access, credential().access, credential().access]);
     await web.post({ act: "logout" });
     await web.until("off");
     web.core.ownerSays("再试", "网页");
     await web.core.idle();
     expect(await web.get("state")).toContain("登录 ChatGPT");
-    expect(web.sent).toHaveLength(2);
+    expect(web.sent).toHaveLength(3);
     await web.stop();
     const again = await open(web.dir);
     expect((await again.state()).main).toEqual(main);
@@ -215,6 +227,22 @@ test("用完额度、退出及退出后重开，都不转去付费；错误中�
     if (old === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = old;
   }
+});
+
+test("试问遇到 Pi 的 401，提示重登 ChatGPT，原来的 Codex 仍可用", async () => {
+  const web = await open();
+  await web.begin();
+  web.finish();
+  const helper = (await web.until("ready")).choices.find(one => one.provider === "openai")!;
+  web.fake.setResponses([say("", { stopReason: "error", errorMessage: "OpenAI API error (401): " + credential().access })]);
+  const answer = await web.post({ helper }, "models");
+  expect(answer.status).toBe(409);
+  expect(answer.error).toContain("重新登录 ChatGPT");
+  expect((await web.until("relogin")).helper).toEqual(codex);
+  await web.begin();
+  web.finish();
+  await web.until("ready");
+  await web.get("trace");
 });
 
 test("升级前只有 Codex，照用本机只读登录和原来的选择，过期也不写回", async () => {

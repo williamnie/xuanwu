@@ -95,6 +95,8 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
 
   // 玄武跑的命令看不到它自己的凭据：不然读得到、改得了，还能自己给自己出一个进网页的码。
   const cover = real ? await veil(dir, ["work", "skills"], options.secrets ?? []) : undefined;
+  // 上次能隔离，这次隔离工具坏了：有订阅凭据时不能裸跑命令或本地 MCP。
+  const guard = real && !cover && brains.models?.view().chatgpt.status === "checking" ? ["/usr/bin/false"] : cover;
   if (real && !cover) console.error("[core] 这台电脑藏不住凭据，玄武跑的命令读得到");
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
   const dingtalk = (settings: ChatSettings) => chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings });
@@ -116,7 +118,7 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
   const projects: Projects = new Projects(join(dir, "plugins/projects"), { now: () => clock.now(), here: HERE, reserved: () => (nodes?.kindsOf() ?? []).flatMap(one => [one.id, one.name]), look: () => nodes?.survey(true) });
   /** 拔掉了就当没有。 */
   const known = () => plugged("projects") ? projects : undefined;
-  const nodes: Nodes | undefined = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), projects: known, most, hands: await openHands({ most: () => most(HERE), veil: cover, dir, home, rules, now: () => clock.now(), coders: coders.list, speakers: coders.speakers, onUsage: spent }) }) : undefined;
+  const nodes: Nodes | undefined = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), projects: known, most, hands: await openHands({ most: () => most(HERE), veil: guard, dir, home, rules, now: () => clock.now(), coders: coders.list, speakers: coders.speakers, onUsage: spent }) }) : undefined;
   const sites = options.sites ?? (nodes && (() => nodes.sites()));
   const plugs: Record<string, Plug> = {
     projects: {
@@ -157,7 +159,7 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
     renameSync(`${file}.new`, file);
   };
   let port = options.port;
-  const mcp = real ? new Mcp({ veil: cover, dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
+  const mcp = real ? new Mcp({ veil: guard, dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
   const core: Core = new Core({
     dir, clock, get brain() { return brains.brain; },
     packages: [...(lab ? lab.world.packages() : [
@@ -288,6 +290,11 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
 
   /** 主人在网页上能做的事。按钮都直接绑定那一件，不经过模型。 */
   const doors: Record<string, (body: Body, signal: AbortSignal) => unknown> = {
+    chatgpt: body => {
+      if (!brains.models) throw new Refused("这里不能改登录。");
+      if (real && !cover && body.act === "login") throw new Refused("这台电脑藏不住登录信息，请先修好命令隔离。");
+      return brains.models.chatgpt(body);
+    },
     models: async (body, signal) => {
       if (!brains.models) throw new Refused("这里不能换模型");
       await brains.models.save(body, signal, keep, spent);
@@ -504,8 +511,10 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
         const body: unknown = await request.json();
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Refused("内容没写对");
         server.timeout(request, 0); // 有的要等主人去别处点
-        return Response.json(await doors[name](body as Body, request.signal) ?? {});
+        const answer = await doors[name](body as Body, request.signal);
+        return Response.json(answer ?? {}, name === "chatgpt" ? { headers: { "cache-control": "no-store" } } : {});
       } catch (error) {
+        if (name === "chatgpt") return Response.json({ error: error instanceof Refused ? error.message : "登录请求没办成，请重试。" }, { status: 409 });
         if (error instanceof NeedsCode) return Response.json({ error: error.message, command }, { status: 428 });
         if (error instanceof Refused || error instanceof SyntaxError) return Response.json({ error: error.message }, { status: 409 });
         console.error("[core] 网页请求出错", error);
@@ -516,6 +525,7 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
 
   port = server.port!;
   if (key) keepKey(home, `http://127.0.0.1:${port}`, key);
+  brains.models?.start(push);
   mcp?.start();
 
   const events = (signal: AbortSignal, browser?: string) => eventStream(signal, 15_000, (send, close) => {
@@ -537,6 +547,6 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
   core.tick();
   return {
     url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world, projects,
-    async stop() { clearInterval(timer); asks.close(); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); projects.close(); void mcp?.close(); void server.stop(true); await coders?.stop(); },
+    async stop() { clearInterval(timer); asks.close(); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); projects.close(); void mcp?.close(); void server.stop(true); await Promise.all([coders?.stop(), brains.models?.close()]); },
   };
 }
