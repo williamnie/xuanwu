@@ -77,7 +77,7 @@ test("新目录只试问一次自填接口，主脑和帮手都接上；可跳�
 
 test("沿用默认 Codex 也必须收到回答，试通后能马上对话", async () => {
   const answers = [say(""), say("好"), say("收到")];
-  const make = async () => (await fauxBrain([() => answers.shift()!])).brain;
+  const make = async () => (await fauxBrain([() => answers.shift()!, () => answers.shift()!])).brain;
   const web = await open(temp(), { make });
   const connect = () => web.post({ step: "models", choice: codex });
   expect((await connect()).status).toBe(409);
@@ -101,4 +101,17 @@ test("老目录只有对话库或只有设置都不出引导", async () => {
   const other = temp();
   writeFileSync(join(other, "settings.json"), '{"dailyUsdAlert":12}');
   expect((await (await open(other)).state()).onboarding).toBeUndefined();
+});
+
+test("上手时接口不认密钥，不能进入下一步、存下密钥或把它带回网页", async () => {
+  const secret = "fake-" + crypto.randomUUID();
+  const dir = temp();
+  const web = await open(dir, { keyFetch: async () => Response.json({ error: { message: secret } }, { status: 401 }) });
+  const response = await web.post({ step: "models", key: { act: "save", provider: "openai", apiKey: secret } });
+  expect(response.status).toBe(409);
+  expect(await response.text()).not.toContain(secret);
+  const state = await web.state();
+  expect(state.onboarding).toBe("models");
+  expect(JSON.stringify(state)).not.toContain(secret);
+  expect(await Bun.file(join(dir, "chatgpt/api-keys.json")).exists()).toBe(false);
 });

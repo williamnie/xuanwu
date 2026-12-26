@@ -8,3 +8,7 @@ const script = readFileSync(new URL("./core-service.sh", import.meta.url), "utf8
 test("Mac 上装的服务写明不限速", () => {
   assert.match(script, /<key>ProcessType<\/key><string>Interactive<\/string>/);
 });
+
+test("装玄武本体不要求先登录 Codex", () => {
+  assert.doesNotMatch(script, /auth\.json|codex login/i);
+});
