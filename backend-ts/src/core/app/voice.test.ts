@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openKeys } from "../apiKeys.ts";
@@ -11,7 +11,8 @@ import { startLab } from "../web/server.ts";
 
 const secret = "voice-" + crypto.randomUUID();
 const recording = "recording-" + crypto.randomUUID();
-const mp3 = new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0]);
+// 用 ffmpeg 编出的 0.1 秒静音，包含五个完整的 MP3 帧。
+const mp3 = new Uint8Array(Buffer.from("//MoxAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVV//MoxDsAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//MoxHYAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//MoxLEAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//MoxMQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV", "base64"));
 let service: Bun.Server<undefined>;
 afterEach(() => { closeWeb(); void service?.stop(true); });
 
@@ -19,12 +20,13 @@ async function open() {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-voice-"));
   dirs.push(dir);
   const calls: { path: string; key: string | null; body: unknown }[] = [];
-  const fake = { fail: false, slow: false, echo: false, plain: false, echoHeader: false };
+  const fake = { fail: false, slow: false, echo: false, plain: false, echoHeader: false, reply: undefined as (() => Response) | undefined };
   service = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
     const path = new URL(req.url).pathname, key = req.headers.get("authorization");
     const asr = path.endsWith("transcriptions");
     const body = asr ? await req.formData() : await req.json();
     calls.push({ path, key, body });
+    if (fake.reply) return fake.reply();
     if (fake.slow) await Bun.sleep(500);
     if (fake.fail || key?.endsWith("-bad")) return new Response("denied " + key, { status: 401 });
     if (asr) return fake.plain ? new Response(" 好 ") : Response.json({ text: fake.echo ? key : " 你好 " });
@@ -32,7 +34,7 @@ async function open() {
   } });
   const baseUrl = service.url.href + "v1/";
   const asr = { act: "save", kind: "asr", baseUrl, model: "listen", apiKey: secret };
-  const tts = { act: "save", kind: "tts", baseUrl: baseUrl + "audio/speech", model: "read", apiKey: secret + "-two", voice: "nova" };
+  const tts = { act: "save", kind: "tts", baseUrl: baseUrl + "audio/speech", model: "read", apiKey: "other-" + crypto.randomUUID(), voice: "nova" };
   const start = () => startLab({ dir, home: dir, port: 0, real: false,
     models: { main: "main", helper: "helper", make: async () => (await fauxBrain([])).brain, voiceTimeoutMs: 150 } }).then(keepLab);
   let lab = await start();
@@ -143,10 +145,90 @@ test("密钥错了或超时不覆盖旧值，不能把旧密钥转发到别处�
     }
     fake.echoHeader = true;
     const speech = await phone("speak", { text: "你好" });
-    expect(speech.headers.get("content-type")).not.toContain(secret);
+    expect(speech.headers.get("content-type")).not.toContain(tts.apiKey);
     expect((await phone("transcribe", audio())).status).toBe(200);
     expect(calls.at(-1)?.key).toBe("Bearer " + secret);
     expect((calls.at(-1)?.body as FormData).get("model")).toBe("listen");
     expect(Bun.inspect(logs.map(log => log.mock.calls))).not.toContain(secret);
   } finally { for (const log of logs) log.mockRestore(); }
+});
+
+test("已存语音密钥不能当另一家的模型名、音色或地址，试用前就要挡住", async () => {
+  const { post, phone, asr, tts, calls, get, dir, restart } = await open();
+  const logs = [spyOn(console, "warn"), spyOn(console, "log"), spyOn(console, "error")];
+  try {
+    for (const body of [asr, tts]) expect((await post(body)).status).toBe(200);
+    await restart();
+    const count = calls.length;
+    for (const body of [
+      { ...tts, model: asr.apiKey }, { ...asr, model: "test-" + tts.apiKey, apiKey: undefined },
+      { ...tts, voice: asr.apiKey }, { ...tts, baseUrl: asr.baseUrl + asr.apiKey },
+      { ...asr, model: asr.apiKey, apiKey: "replacement" },
+    ]) {
+      const result = await post(body);
+      expect(result.status).toBe(409);
+      for (const key of [asr.apiKey, tts.apiKey]) expect(await result.clone().text()).not.toContain(key);
+    }
+    const custom = { act: "save", provider: "custom", name: "另一家", model: asr.apiKey, baseUrl: asr.baseUrl };
+    expect(() => openKeys(dir).prepare(custom)).toThrow("密钥");
+    expect((await post(custom, "api-keys")).status).toBe(409);
+    expect(calls).toHaveLength(count);
+    const output = [await get("state"), await get("trace"), await (await phone("status")).text(), Bun.inspect(logs.map(log => log.mock.calls))];
+    snapshot({ dir, home: dir }, Date.now());
+    for (const name of readdirSync(dir, { recursive: true })) {
+      const path = join(dir, String(name));
+      if (path !== join(dir, "chatgpt/api-keys.json") && statSync(path).isFile()) output.push(readFileSync(path, "utf8"));
+    }
+    for (const key of [asr.apiKey, tts.apiKey]) expect(output.some(item => item.includes(key))).toBe(false);
+  } finally { for (const log of logs) log.mockRestore(); }
+});
+
+test("旧文件有误填时，不管条目顺序，重启也不向网页或手机展示密钥", async () => {
+  const { post, phone, asr, tts, get, dir, restart } = await open();
+  for (const body of [tts, asr]) expect((await post(body)).status).toBe(200);
+  const file = join(dir, "chatgpt/api-keys.json");
+  const rows = JSON.parse(readFileSync(file, "utf8"));
+  rows[0].model = asr.apiKey;
+  writeFileSync(file, JSON.stringify(rows));
+  await restart();
+  expect(await get("state")).not.toContain(asr.apiKey);
+  expect(await (await phone("status")).json()).toMatchObject({ asr_enabled: true, tts_enabled: false, tts_model: "" });
+});
+
+for (const kind of ["asr", "tts"] as const) test(kind + " 不能把错格式的 200 当作试通，失败保留原配置", async () => {
+  const web = await open(), { fake, post, phone, dir } = web;
+  const file = join(dir, "chatgpt/api-keys.json");
+  expect((await post(web[kind])).status).toBe(200);
+  const before = readFileSync(file, "utf8");
+  const replies = kind === "asr" ? [
+    () => new Response(mp3, { headers: { "content-type": "audio/mpeg" } }),
+    () => new Response(new Uint8Array([0xff, 0x00]), { headers: { "content-type": "text/plain" } }),
+    () => new Response("<html>登录</html>"), () => Response.json({ text: 1 }), () => new Response('{"error":"bad"}'),
+  ] : [
+    () => new Response("not audio", { headers: { "content-type": "audio/mpeg" } }),
+    () => new Response(new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0]), { headers: { "content-type": "audio/mpeg" } }),
+    () => new Response(mp3.slice(0, 60)), () => new Response("error"), () => Response.json({ error: "bad" }),
+  ];
+  for (const reply of replies) {
+    fake.reply = reply;
+    expect((await post({ ...web[kind], model: "bad" })).status).toBe(409);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect((await (kind === "asr" ? phone("transcribe", audio()) : phone("speak", { text: "你好" }))).status).toBe(502);
+  }
+});
+
+test("自动朗读只收已配对设备发的布尔值，刷新、换模型和重启仍记得开关", async () => {
+  const { post, phone, tts, restart } = await open();
+  expect((await post(tts)).status).toBe(200);
+  const status = async () => (await phone("status")).json();
+  expect(await status()).toMatchObject({ asr_enabled: false, tts_enabled: true, auto_speak: true });
+  expect((await phone("preferences", { auto_speak: false }, "wrong")).status).toBe(401);
+  for (const value of [null, 1, "false"]) expect((await phone("preferences", { auto_speak: value })).status).toBe(400);
+  for (const value of [false, true]) {
+    expect(await (await phone("preferences", { auto_speak: value })).json()).toEqual({ ok: true, auto_speak: value });
+    expect(await status()).toMatchObject({ auto_speak: value });
+    expect((await post({ ...tts, model: "new" })).status).toBe(200);
+    await restart();
+    expect(await status()).toMatchObject({ auto_speak: value, tts_model: "new" });
+  }
 });
