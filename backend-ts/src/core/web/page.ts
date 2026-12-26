@@ -69,7 +69,7 @@ const settings = settingsPanel({ ask, post, go, render });
 let where = location.hash.slice(1);
 let conversationPage = "";
 const views = tag("nav", "ds-tabs lab-views", { "aria-label": "看对话还是别的页" });
-const itemOf = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${item}`, { signal: AbortSignal.timeout(10_000) }).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
+const itemOf = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${encodeURIComponent(item)}`, { signal: AbortSignal.timeout(10_000) }).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
 const board = boardPanel({
   projects: () => state?.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined,
   create: async (draft, report) => {
@@ -79,7 +79,9 @@ const board = boardPanel({
     return Number(result.created);
   },
   retry: agent => post("page", { id: "issues", act: "retry", agent }),
-  move: (id, to) => post("page", { id: "issues", act: "move", issues: [id], to }),
+  move: (issues, to, from) => post("page", { id: "issues", act: "move", issues, to, from }),
+  reorder: (issue, target, side) => post("page", { id: "issues", act: "reorder", issue, target, side }),
+  archive: params => itemOf("issues", "archive?" + params),
   detail: item => itemOf("issues", item),
   picked: () => layout(),
 });

@@ -591,9 +591,9 @@ test("同一刻排的也能挪到前后，派活照新顺序，排第一的仍�
   expect(lab.why(3)).toContain("Issue #2");
   delete lab.own["~/项目甲"];
   await lab.bench.pass(16);
-  expect(lab.jobs.get("J1")!.args.issueId).toBe(2);
+  expect(lab.jobs.get("J1")!.args!.issueId).toBe(2);
   await expect(reorder(4, 2, "before")).rejects.toThrow("排队");
   await lab.finish("J1");
   await lab.drag([2], "done");
-  expect(lab.jobs.get("J2")!.args.issueId).toBe(3);
+  expect(lab.jobs.get("J2")!.args!.issueId).toBe(3);
 });

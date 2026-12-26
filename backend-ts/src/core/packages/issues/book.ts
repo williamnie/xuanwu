@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Refused } from "../../turn.ts";
 import type { Projects } from "../projects/book.ts";
+import { issueNumber } from "./number.ts";
 import type { Wait } from "./quota.ts";
 
 export const STATUS = { triage: "待定", queued: "排队", doing: "在做", needs_user: "等你", done: "完成", cancelled: "取消" } as const;
@@ -43,9 +44,9 @@ const column = (key: string) => COLUMNS[key] ?? key;
 
 /** 显示 Issue #3，旧的 I3、#3 和纯数字仍可用。 */
 export function idOf(text: unknown): number {
-  const id = /^\s*(?:issue\s*#|I|#)?\s*(\d+)\s*$/i.exec(String(text))?.[1];
-  if (!id) throw new Refused(`编号要写成 Issue #3 这样，看不懂 ${String(text)}`);
-  return Number(id);
+  const id = issueNumber(String(text));
+  if (id === undefined) throw new Refused(`编号要写成 Issue #3 这样，看不懂 ${String(text)}`);
+  return id;
 }
 export const refOf = (id: number) => `Issue #${id}`;
 
@@ -91,6 +92,29 @@ export class Book {
   set(id: number, values: Partial<Omit<Issue, "id">>): void {
     const entries = Object.entries({ ...values, updated: this.now() });
     this.db.query(`update issues set ${entries.map(([key]) => `${column(key)}=?`).join(",")} where id=?`).run(...entries.map(([, value]) => (Array.isArray(value) ? JSON.stringify(value) : value) as SQLQueryBindings), id);
+  }
+
+  /** queued_at 同时是队位。钟没走时也接在队尾，给限额退回的活留着原位。 */
+  queueTail(): number {
+    const row = this.db.query("select max(queued_at) last from issues where status in ('queued','doing')").get() as { last: number | null };
+    return Math.max(this.now(), (row.last ?? 0) + 1);
+  }
+  /** 只换排队的位子，不碰开工凭据、补充和续做的活号。老数据里同一毫秒可能挤了好几张。 */
+  reorder(issue: number, target: number, side: "before" | "after"): boolean {
+    return this.tx(() => {
+      const rows = this.db.query("select id, queued_at from issues where status='queued' order by queued_at, id").all() as Array<{ id: number; queued_at: number }>;
+      const list = rows.filter(row => row.id !== issue);
+      const at = list.findIndex(row => row.id === target), moved = rows.find(row => row.id === issue);
+      if (!moved || at < 0) return false;
+      list.splice(side === "before" ? at : at + 1, 0, moved);
+      let slot = -1;
+      list.forEach((row, i) => {
+        slot = Math.max(slot + 1, rows[i].queued_at);
+        if (slot !== row.queued_at) this.set(row.id, { queued: slot });
+      });
+      this.log(issue, "主人", `排到 ${refOf(target)} ${side === "before" ? "前面" : "后面"}`);
+      return true;
+    });
   }
 
   /** 同一个目录只留一种写法。 */

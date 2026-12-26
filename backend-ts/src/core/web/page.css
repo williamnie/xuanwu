@@ -114,7 +114,16 @@
 .lab-last:hover { color: var(--text-primary); }
 .lab-board { display: flex; flex: 1; flex-direction: column; gap: var(--space-2-5); min-height: 0; padding: var(--space-3) var(--page-gutter); }
 .lab-board-bar { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.lab-board-bar .ds-input { box-sizing: border-box; flex: 1; height: var(--button-height); max-width: 200px; min-width: min(120px, 100%); }
+.lab-board-bar > .lab-actions { align-items: center; flex: 1 1 auto; min-width: 0; }
 .lab-board-bar .spacer { flex: 1; }
+.lab-bulk { align-items: center; border-bottom: 1px solid var(--border-color); display: grid; gap: var(--space-2); grid-template-columns: 1fr 1fr; padding: var(--space-2) var(--space-3); }
+.lab-bulk .lab-limit { grid-column: 1 / -1; }
+.lab-bulk label, .lab-card-head .lab-issue-ref { align-items: center; display: flex; gap: var(--space-1-5); }
+.lab-board input[type="checkbox"] { accent-color: var(--primary); cursor: pointer; margin: 0; }
+.lab-column-list > .ds-btn { flex-shrink: 0; }
+.lab-card[data-insert="before"] { box-shadow: inset 0 2px 0 var(--primary); }
+.lab-card[data-insert="after"] { box-shadow: inset 0 -2px 0 var(--primary); }
 .lab-issue-dialog { background: var(--bg-card); border: 0; border-radius: var(--radius-md); box-shadow: var(--shadow-lg); color: var(--text-primary); max-height: calc(100dvh - var(--space-6)); padding: 0; width: min(540px, 100% - var(--space-6)); }
 .lab-issue-dialog::backdrop { background: color-mix(in srgb, var(--bg-primary) 80%, transparent); }
 .lab-issue-dialog .lab-gate { max-width: none; }

@@ -216,7 +216,7 @@ test("网页一次排十个，按编号派，只记一次主人操作", async ()
   const { post, state } = await open();
   const ids = Array.from({ length: 10 }, (_, i) => i + 1);
   lab!.core.packages.find(p => p.id === "issues")!.outside!({ act: "create", issues: ids.map(id => plan(`第 ${id} 件`)) }, "本机");
-  expect((await post("page", { id: "issues", act: "move", issues: ids.toReversed(), to: "queued", from: "triage" })).status).toBe(200);
+  expect((await post("page", { id: "issues", act: "move", issues: [...ids].reverse(), to: "queued", from: "triage" })).status).toBe(200);
   const rows = issuesOf(await state());
   expect(rows.filter(one => one.status === "doing").map(one => one.id)).toEqual([1]);
   expect(rows.filter(one => one.status === "queued").map(one => one.id)).toEqual(ids.slice(1));
@@ -259,7 +259,7 @@ test("完成、取消各翻过同一刻的前二十个，编号和标题直接�
     const last = recent.at(-1)!;
     const older = await read({ at: String(last.at), id: String(last.id) });
     expect(older.more).toBe(false);
-    expect([...recent, ...older.issues].map(one => one.id)).toEqual(group.toReversed());
+    expect([...recent, ...older.issues].map(one => one.id)).toEqual([...group].reverse());
     for (const q of [`#${group[0]}`, `web & #${group[0]} 修`]) {
       expect((await read({ q })).issues.map((one: { id: number }) => one.id)).toEqual([group[0]]);
     }
