@@ -13,6 +13,7 @@ import { buildTools } from "../../tools.ts";
 import { Busy, Refused } from "../../turn.ts";
 import { viewText } from "../../view.ts";
 import { type Board, type Issue, issuesPackage } from "./issues.ts";
+import { type Coder, codePackage } from "../code.ts";
 import { Projects } from "../projects/book.ts";
 
 /** issue 插件的考题，见 plugins-and-issues.md。派出去的活由考题自己收尾，不花钱。 */
@@ -21,7 +22,7 @@ const dirs: string[] = [];
 afterEach(() => { now?.dispose(); now = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 type Job = Parameters<Worker["start"]>[0];
-interface Lab { brain?: () => Brain; dir?: string; /** 开工时报的错。 */ broken?: () => Error | undefined; /** 主人自己正在哪些项目里干活。 */ own?: Record<string, string>; coder?: boolean; /** 一台电脑上同时最多几个。 */ most?: Record<string, number>; /** 有没有接项目插件。 */ projects?: boolean }
+interface Lab { brain?: () => Brain; dir?: string; /** 开工时报的错。 */ broken?: () => Error | undefined; /** 主人自己正在哪些项目里干活。 */ own?: Record<string, string>; coder?: false | Package; /** 一台电脑上同时最多几个。 */ most?: Record<string, number>; /** 有没有接项目插件。 */ projects?: boolean }
 async function open(o: Lab = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "xuanwu-issues-"));
   if (!o.dir) dirs.push(dir);
@@ -35,7 +36,7 @@ async function open(o: Lab = {}) {
   const most = o.most ?? {}, plugged = { projects: true };
   const mine = now = await bench(clock => {
     book = o.projects ? new Projects(dir, { now: () => clock.now(), here: "本机", reserved: () => [] }) : undefined;
-    return { packages: [...(o.coder === false ? [] : [code]), issuesPackage({ dir, brain: o.brain, now: () => clock.now(), home: () => "/home/me", projects: () => plugged.projects ? book : undefined, most: machine => most[machine] ?? 2, own: (_machine, project) => own[project] ? { id: own[project], who: "Codex", title: "在改排序" } : undefined })] };
+    return { packages: [...(o.coder === false ? [] : [o.coder ?? code]), issuesPackage({ dir, brain: o.brain, now: () => clock.now(), home: () => "/home/me", projects: () => plugged.projects ? book : undefined, most: machine => most[machine] ?? 2, own: (_machine, project) => own[project] ? { id: own[project], who: "Codex", title: "在改排序" } : undefined })] };
   });
   const seen = (machine: string, ...names: string[]) => book!.report(machine, "/home/me", names.map(name => ({ path: `/home/me/${name}`, remote: `github.com/me/${name}`, usedAt: 1 })), []);
   const pack = () => mine.core.packages.find(one => one.id === "issues")!;
@@ -147,6 +148,49 @@ test("做完要推送、上线的：拖过去先倒数 5 秒，能取消；看�
   lab.bench.core.gate.cancel(lab.bench.core.gate.open()[0].id, "主人点了取消");
   await lab.bench.pass(6);
   expect(lab.at(2)).toBe("triage");
+});
+
+test("补漏只给原对话发补充；换 AI、没拿到会话或接不上时，新对话拿到完整交代", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-issue-code-"));
+  dirs.push(dir);
+  const project = mkdtempSync(join(dir, "项目"));
+  const runs: Array<Parameters<Coder["run"]>[0]> = [];
+  const coders: Coder[] = ["codex", "claude"].map(id => ({ id, name: id, run(input) {
+    runs.push(input);
+    input.step({ said: "改好了", thread: id === "codex" ? "对话甲" : undefined });
+    return { done: Promise.resolve(), stop: async () => true };
+  } }));
+  const lab = await open({ dir, coder: codePackage({ dir: join(dir, "code"), home: dir, rules: () => ({}), coders: () => coders }) });
+  const body = "修复排序\n## 验收标准\n- 日期从新到旧";
+  await lab.plan({ project, machine: "本机", agent: "codex", body });
+  const queue = async (note: string) => {
+    const count = runs.length;
+    await lab.pack().page!.press({ act: "move", issues: [1], to: "queued", note });
+    await lab.bench.settle();
+    expect(runs).toHaveLength(count + 1);
+    return runs.at(-1)!;
+  };
+  expect((await queue("")).prompt).toContain(body);
+  const again = await queue("空数组还是报错");
+  expect(again.thread).toBe("对话甲");
+  expect(again.prompt).toContain("空数组还是报错");
+  expect(again.prompt).not.toContain(body);
+  expect(again.prompt).not.toContain("第 1 件");
+  expect(again.whole.split(body)).toHaveLength(2);
+  expect(again.whole).toContain("空数组还是报错");
+
+  await lab.drag([1], "triage");
+  await lab.outside({ act: "edit", issue: 1, body: body + "，空日期排最后" });
+  expect((await queue("按新要求改")).prompt).toContain("空日期排最后");
+
+  await lab.drag([1], "triage");
+  await lab.outside({ act: "edit", issue: 1, agent: "claude" });
+  for (const note of ["补一个测试", "再测空日期"]) {
+    const fresh = await queue(note);
+    expect(fresh.thread).toBeUndefined();
+    expect(fresh.prompt.split(body)).toHaveLength(2);
+    expect(fresh.prompt).toContain(note);
+  }
 });
 
 test("漏了的挪回排队，写上要补什么：同一个活接着做，排在最前；推送的不再问，上线的再出一次卡", async () => {
