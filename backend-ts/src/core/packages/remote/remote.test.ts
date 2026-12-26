@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AppAgentSession, type AppCard, checkAppContract } from "../../../app/appContract.ts";
+import { type AppCard, checkAppContract } from "../../../app/appContract.ts";
+import type { AppAgentSession } from "../../../app/appSessionContract.ts";
 import type { ContinuationCapability, ContinuationInput, ContinuationUpdate } from "../../../app/sessionContinuationTypes.ts";
 import type { FileRules } from "../files.ts";
 import { openEar, type Mouth } from "./ear.ts";
@@ -225,6 +226,7 @@ test("主人自己那个窗口正在干活时，Claude 也算忙；他按 Esc �
 
 test("送的时候断了：不重发，去问那台收到没有；没收到就说没送到；玄武重启后接着看结果", async () => {
   const o = await stopped();
+  clock = START + 4 * MIN;
   await o.beat();
   o.mouth.fail = true;
   o.mouth.now = null;

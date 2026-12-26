@@ -8,11 +8,13 @@ import type { Used } from "../../model.ts";
 import type { Log } from "../../package.ts";
 import type { Coder } from "../code.ts";
 import type { FileRules } from "../files.ts";
+import type { Ask } from "../remote/ear.ts";
 import { type HandsOptions, openHands } from "./hands.ts";
 
 /** 中枢和干活的电脑之间说的话。 */
 export interface RunAsk { name: string; args: Record<string, unknown>; /** 动作编号；只是看的没有。 */ id: string; call: string; block: string[] }
 export interface RunAnswer { receipt: Receipt; logs: Array<Parameters<Log>> }
+export interface EarAsk { ask: Ask; block: string[] }
 export interface JobAsk { ref: string; id: string; kind: string; task: string; args?: Record<string, unknown>; /** 上次断了，接着干。 */ again?: boolean; block: string[] }
 export type JobNews = { type: "progress" | "note"; text: string } | { type: "log"; log: Parameters<Log> } | { type: "used"; used: Used } | { type: "finish"; ok: boolean; text: string };
 
@@ -121,6 +123,8 @@ export async function startNode(o: NodeOptions) {
       writeFileSync(seal, stamp);
       return true;
     },
+    /** 主人自己在这台上开的会话：看、送话、批准。 */
+    "core.ear"(params) { const { ask, block: more } = params as EarAsk; block = more; return hands.ear.ask(ask); },
     "core.put": params => Promise.resolve(hands.put(params as Parameters<typeof hands.put>[0])),
   };
   const agent: NodeAgent = new NodeAgent({ hubUrl: o.hub, token: o.token, allowedRoots: [], handlers, fetch: o.fetch, log: o.log, info: () => ({ hostname: hostname(), os: process.platform, providers: [], version: "" }) });

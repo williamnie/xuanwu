@@ -12,11 +12,13 @@ import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
 import { type Action, levelOf, type Log, type Package, type Worker } from "../../package.ts";
 import type { FileRules } from "../files.ts";
+import type { Answer } from "../remote/ear.ts";
+import type { Site } from "../remote/remote.ts";
 import type { Working } from "../sessions.ts";
 import { filesIn, inside } from "../../skills.ts";
 import { Refused } from "../../turn.ts";
 import { type About, CHUNK, type Hands } from "./hands.ts";
-import type { JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
+import type { EarAsk, JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
 
 export interface NodesOptions { dir: string; devices: Devices; hands: Hands; rules(): FileRules; used(used: Used): void; changed(): void }
 type Args = Record<string, any>;
@@ -110,6 +112,12 @@ export class Nodes {
     if (!about || this.closed || JSON.stringify(about) === JSON.stringify(this.abouts.get(id))) return;
     this.abouts.set(id, about);
     this.o.changed();
+  }
+  /** 现在连着的每一台，问得到主人自己在上面开的会话。 */
+  sites(): Site[] {
+    return [{ name: HERE, ask: ask => this.o.hands.ear.ask(ask) }, ...this.all().filter(one => this.online(one.id)).map(({ id, name }): Site => ({
+      name, ask: (ask, ms = MINUTE) => this.hub.request(id, "core.ear", { ask, block: this.o.rules().block ?? [] } satisfies EarAsk, ms) as Promise<Answer>,
+    }))];
   }
   /** 撤掉的马上断，它那边的活先叫停。 */
   refresh(): void {

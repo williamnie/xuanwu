@@ -23,7 +23,7 @@ const { hub, token } = (pair ? { hub: pair[1], token: pair[2] } : read(file)) as
 if (!hub || !token) { console.error("还没配过。在玄武网页的“设备”里点“配电脑”，把那一行拿到这里运行"); process.exit(2); }
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const coders = await openCoders({ dir: join(dir, "code"), settings: () => (read(join(dir, "settings.json")).code ?? {}) as CoderSettings });
-const node = await startNode({ hub, token, dir, home: homedir(), coders: coders.list, log: event => { if (event.event === "node.connected") { writeFileSync(file, JSON.stringify({ hub, token }), { mode: 0o600 }); keepKey(homedir(), hub, narrow(token)); } console.log(JSON.stringify(event)); } })
+const node = await startNode({ hub, token, dir, home: homedir(), coders: coders.list, speakers: coders.speakers, log: event => { if (event.event === "node.connected") { writeFileSync(file, JSON.stringify({ hub, token }), { mode: 0o600 }); keepKey(homedir(), hub, narrow(token)); } console.log(JSON.stringify(event)); } })
   .catch(async (error: unknown) => { console.error(error instanceof Error ? error.message : error); await Promise.race([coders.stop(), Bun.sleep(8000)]); process.exit(1); });
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void node.stop());
 const problem = await node.done.then(() => undefined, (error: unknown) => error instanceof Error ? error.message : String(error));

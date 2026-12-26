@@ -1,0 +1,260 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { agentReplyAsksUser, summarizeAgentReply } from "../../../app/agentSessionSummary.ts";
+import type { AppCard } from "../../../app/appContract.ts";
+import type { AppAgentSession, AppAgentSessionList } from "../../../app/appSessionContract.ts";
+import { type ContinuationUpdate, isContinuationUpdate } from "../../../app/sessionContinuationTypes.ts";
+import type { ApprovalPrompt } from "../../../providers/core/approvalPrompt.ts";
+import { redactSensitiveText } from "../../../util/redact.ts";
+import { DAY, MINUTE } from "../../clock.ts";
+import type { Host, Package } from "../../package.ts";
+import { Refused } from "../../turn.ts";
+import type { Answer, Ask, Exchange, Heard } from "./ear.ts";
+
+/** 一台连着的电脑，问得到它上面的会话。 */
+export interface Site { name: string; ask(ask: Ask, ms?: number): Promise<Answer> }
+/** 主人从手机、桌宠送进会话的一句。 */
+interface Note { id: string; client: string; key: string; site: string; heard: Heard; text: string; status: ContinuationUpdate["status"]; reason?: string; said?: string; approval?: ApprovalPrompt; /** 点过的那条授权。 */ answered?: string; /** 已经交给那台电脑，再也不重发。 */ handed: boolean; at: number; changed: number }
+interface Book { /** 插件什么时候接上的，之前停着的不补提。 */ since: number; /** 每个会话看到哪一刻了。 */ seen: Record<string, number>; notes: Note[] }
+interface Options { dir: string; now(): number; sites(): Site[]; /** 多久问一遍各台电脑，毫秒。 */ pace?: number; /** 第几次没成，隔多久再试。 */ wait?(tries: number): number }
+
+const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex" };
+const QUIET = 2 * MINUTE, PATIENT = 10 * MINUTE;
+const over = (note: Note) => note.status === "completed" || note.status === "failed";
+const words = (error: unknown) => error instanceof Error ? error.message : String(error);
+const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+const keyOf = (one: Heard) => `${one.agent}:${one.id}`;
+const resume = (one: Heard) => one.agent === "claude" ? `claude --resume ${one.id}` : `codex resume ${one.id}`;
+
+/** 拔掉时忘掉“从什么时候算起”，下次接上从那时起算。 */
+export function forget(dir: string): void {
+  const file = join(dir, "book.json");
+  if (existsSync(file)) writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")) as Book, since: undefined }), { mode: 0o600 });
+}
+
+/**
+ * 遥控：主人自己开的 Codex、Claude 停下来，手机和桌宠告诉他一声；他回一句，原话送进那个会话。不经过模型，玄武也插不进话。
+ * 设计见 docs/architecture/xuanwu/remote-control.md。
+ */
+export function remotePackage(o: Options): Package {
+  const file = join(o.dir, "book.json"), wait = o.wait ?? (tries => Math.min(3000 * 2 ** tries, 15_000));
+  mkdirSync(o.dir, { recursive: true, mode: 0o700 });
+  const book: Book = { seen: {}, notes: [], ...(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Partial<Book> : {}) } as Book;
+  book.since ??= o.now();
+  const save = () => {
+    book.notes = book.notes.slice(-200);
+    for (const [key, at] of Object.entries(book.seen)) if (o.now() - at > 30 * DAY) delete book.seen[key];
+    writeFileSync(`${file}.new`, JSON.stringify(book), { mode: 0o600 });
+    renameSync(`${file}.new`, file);
+  };
+  save();
+  let host: Host | undefined, closed = false, last = 0, asking: Promise<void> | undefined, shown = "";
+  /** 每台上次说的。 */
+  let known = new Map<string, Heard[]>();
+  /** 正在办的那句：什么时候再试，试了几次，连着几次说没收到。 */
+  const going = new Map<string, { next: number; tries: number; lost: number; on: boolean }>();
+
+  const site = (name: string) => o.sites().find(one => one.name === name);
+  const all = () => [...known].flatMap(([name, list]) => list.map(heard => ({ site: name, heard })));
+  const latest = (key: string) => book.notes.findLast(note => note.key === key);
+  function refresh(): Promise<void> {
+    return asking ??= Promise.all(o.sites().map(async one => [one.name, await one.ask({ do: "list" }, 8000).catch(() => []) as Heard[]] as const))
+      .then(lists => { known = new Map(lists); }).finally(() => { asking = undefined; last = Date.now(); });
+  }
+  async function find(key: string) {
+    const hit = () => all().find(one => keyOf(one.heard) === key);
+    if (!hit()) await refresh();
+    return hit();
+  }
+
+  // —— 送话 ——
+
+  function apply(note: Note, update: Omit<ContinuationUpdate, "message_id">): void {
+    if (over(note)) return;
+    const approval = update.status === "waiting_approval" && update.approval?.id !== note.answered ? update.approval : undefined;
+    // 刚点过的那条，它还没反应过来，别又弹一次。
+    const status = update.status === "waiting_approval" && update.approval && !approval ? "running" : update.status;
+    const reason = update.reason ? redactSensitiveText(update.reason).slice(0, 300) : undefined;
+    if (status === note.status && reason === note.reason && JSON.stringify(approval) === JSON.stringify(note.approval)) return;
+    Object.assign(note, { status, reason, approval, said: update.text ? redactSensitiveText(update.text).slice(-4000) : note.said, changed: o.now() });
+    save();
+    host?.changed();
+  }
+  async function step(note: Note, turn: { next: number; tries: number; lost: number }): Promise<void> {
+    const there = site(note.site), again = () => { turn.next = Date.now() + wait(turn.tries++); };
+    const target = { agent: note.heard.agent as "claude", session_id: note.heard.id, cwd: note.heard.cwd };
+    if (note.handed) {
+      turn.next = Date.now() + Math.min(wait(0), 2000);
+      const update = there && await there.ask({ do: "status", message_id: note.id }, 5000).catch(() => undefined) as ContinuationUpdate | null | undefined;
+      // 没连着就等它回来，不当成没送到。
+      if (update === null) { if (++turn.lost >= 3) apply(note, { status: "failed", reason: `没送到：${note.reason ?? "那台电脑说没收到"}` }); }
+      else if (update && isContinuationUpdate(update)) { turn.lost = 0; apply(note, update); }
+      return;
+    }
+    if (o.now() - note.at > PATIENT) return apply(note, { status: "failed", reason: `等了 10 分钟，${there ? "它一直没停下" : "那台电脑一直没连上"}，这句没送` });
+    if (!there) { apply(note, { status: "sending", reason: "那台电脑没连着，连上就送" }); return again(); }
+    const can = await there.ask({ do: "inspect", target }, 8000).catch(() => undefined) as { can_reply: boolean; busy?: boolean; reason?: string } | undefined;
+    if (closed) return;
+    if (can && !can.can_reply) return apply(note, { status: "failed", reason: can.reason || "现在送不进去" });
+    if (!can || can.busy) { apply(note, { status: "sending", reason: can ? "它还在干活，停下就送" : "那台电脑没回音，再问问" }); return again(); }
+    // 先记下再送：送到一半断了，只去问，不重发。
+    note.handed = true;
+    save();
+    try {
+      const update = await there.ask({ do: "send", input: { ...target, message_id: note.id, text: note.text } }, 45_000) as ContinuationUpdate;
+      if (update.status === "sending" && update.reason) { note.handed = false; save(); apply(note, { status: "sending", reason: "它还在干活，停下就送" }); return again(); }
+      apply(note, update);
+    } catch (error) { note.reason = words(error); save(); }
+  }
+  async function say(key: string, body: Record<string, unknown>) {
+    const { text, client_message_id: client } = body;
+    if (typeof text !== "string" || !text.trim() || text.length > 4000 || typeof client !== "string" || !/^[\w-]{8,100}$/.test(client)) throw new SyntaxError("话是空的，或者太长");
+    const said = text.trim(), before = book.notes.find(note => note.key === key && note.client === client);
+    const answer = (note: Note) => ({ value: viewOf(note), did: before ? undefined : `主人给自己的 ${NAMES[note.heard.agent]} 回了一句（${note.heard.project}）${note.status === "failed" ? "，没送到" : ""}` });
+    if (before) { if (before.text !== said) throw new Refused("这句的编号用过了"); return answer(before); }
+    if (said.startsWith("/")) throw new Refused("/ 开头的是命令，要在电脑上打");
+    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(said)) throw new Refused("里面有终端不认的字符");
+    const hit = await find(key), there = hit && site(hit.site);
+    if (!hit || !there) throw new Refused("那台电脑没连着，或者没有这个会话了");
+    const pending = latest(key);
+    if (pending && !over(pending)) throw new Refused("上一句它还没办完，等它停下再说");
+    const { heard } = hit, note: Note = { id: crypto.randomUUID(), client, key, site: hit.site, heard, text: said, status: "sending", handed: false, at: o.now(), changed: o.now() };
+    // 先占住位置，两台设备一起按也只有一句。
+    book.notes.push(note);
+    const turn = { next: Infinity, tries: 0, lost: 0, on: false };
+    going.set(note.id, turn);
+    const can = await there.ask({ do: "inspect", target: { agent: heard.agent as "claude", session_id: heard.id, cwd: heard.cwd } }, 8000).catch(() => undefined) as { can_reply: boolean; reason?: string } | undefined;
+    if (can && !can.can_reply) apply(note, { status: "failed", reason: can.reason || "现在送不进去" });
+    else { book.seen[key] = Math.max(book.seen[key] ?? 0, heard.stopAt); turn.next = 0; }
+    save();
+    host?.changed();
+    return answer(note);
+  }
+
+  // —— 卡 ——
+
+  function cardsOf(time: (at: number) => string): AppCard[] {
+    const live = new Map(all().map(({ heard }) => [keyOf(heard), heard])), now = o.now();
+    // 那台断开了，送话的结果照样要说。
+    for (const note of book.notes) if (!live.has(note.key) && now - note.changed < DAY) live.set(note.key, { ...note.heard, ended: true });
+    return [...live].flatMap(([key, heard]): AppCard[] => {
+      const note = latest(key), name = NAMES[heard.agent] ?? heard.agent;
+      const base = { schema: "app.card.v1" as const, id: `agent_session:${key}`, subject_ref: { type: "agent_session" as const, id: key }, headline: heard.title, source: [heard.project, heard.branch, heard.host].filter(Boolean).join(" · "), risk: "low" as const,
+        primary_navigation: { label: "看会话", action: "open_session" as const }, resume_command: resume(heard) };
+      if (note && !over(note)) {
+        if (note.status !== "waiting_approval") return [];
+        const { approval } = note;
+        if (!approval) return [{ ...base, kind: "decide", tone: "problem", label: `${name} · 在等你批准`, body: note.reason || "要到电脑上它自己的终端里点", secondary: [], updated_at: time(note.changed) }];
+        if (approval.expires_at && Date.parse(approval.expires_at) <= Date.now() && Date.parse(approval.expires_at) <= now) return [];
+        const allows = approval.options.filter(option => option.kind !== "deny"), once = allows.find(option => option.kind === "allow_once");
+        return [{ schema: "app.card.v1", id: `approval:session:${note.id}:${approval.id}`.slice(0, 500), kind: "decide", tone: "problem", intent: "session_approval", label: `${name} · 要你批准`, subject_ref: base.subject_ref,
+          headline: /^(bash|command|exec|execute|shell|run_command)/i.test(approval.tool) ? `${name} 想跑一条命令` : /^(edit|write|multiedit|notebookedit|file|apply_patch)/i.test(approval.tool) ? `${name} 想改文件` : `${name} 想用 ${approval.tool || "一个工具"}`,
+          source: base.source, ...(approval.detail ? { body: approval.detail } : {}),
+          choices: allows.map(({ id, kind, rule }) => ({ id, label: { allow_once: "只这一次", allow_session: "这个会话都行", allow_always: "以后都行", deny: "" }[kind], ...(rule ? { detail: rule } : {}), risk: kind === "allow_once" ? "low" as const : "high" as const })),
+          ...(once ? { default_choice: once.id } : {}), risk: "high", primary: { label: "同意", decision: "approve" }, secondary: approval.options.some(option => option.kind === "deny") ? [{ label: "不同意", decision: "reject" }] : [],
+          ...(approval.expires_at ? { expires_at: approval.expires_at } : {}), updated_at: time(note.changed) }];
+      }
+      const seen = book.seen[key] ?? 0, later: AppCard["secondary"] = [{ label: "先不看", decision: "approve" }];
+      // 从手机送进去的那一轮，做完马上说。hook 记的停下时间会差一点，算同一次。
+      if (note && note.changed > heard.promptAt && heard.stopAt < note.changed + MINUTE && now - note.changed < DAY) {
+        if (note.changed <= seen) return [];
+        return note.status === "failed" ? [{ ...base, kind: "decide", tone: "problem", label: `${name} · 没送到`, body: `${note.reason ?? "没说原因"}\n你说的是：${note.text.slice(0, 300)}`, secondary: later, updated_at: time(note.changed) }]
+          : [stopped(base, name, note.said ?? heard.said, later, time(note.changed))];
+      }
+      const { stopAt } = heard;
+      if (heard.ended || stopAt <= heard.promptAt || stopAt <= book.since || stopAt <= seen || now - stopAt < QUIET || now - stopAt >= DAY) return [];
+      return [stopped(base, name, heard.said, later, time(stopAt))];
+    });
+  }
+  function stopped(base: Omit<AppCard, "kind" | "tone" | "label" | "secondary" | "updated_at">, name: string, said: string, secondary: AppCard["secondary"], updated_at: string): AppCard {
+    const asks = agentReplyAsksUser(said), body = summarizeAgentReply(said);
+    return { ...base, kind: asks ? "decide" : "delivered", tone: asks ? "wait" : "done", label: `${name} · ${asks ? "在问你" : "跑完了"}`, ...(body && body !== base.headline ? { body } : {}), secondary, updated_at };
+  }
+
+  // —— 页面 ——
+
+  const iso = (at: number) => new Date(at).toISOString();
+  function viewOf(note: Note, turn?: number) {
+    return { message_id: note.id, client_message_id: note.client, status: note.status, ...(note.reason ? { reason: note.reason } : {}), ...(turn ? { turn_seq: turn } : { text: note.text }), ...(note.approval ? { approval: note.approval } : {}), created_at: iso(note.at), updated_at: iso(note.changed) };
+  }
+  async function detail(key: string): Promise<AppAgentSession | undefined> {
+    const hit = await find(key), there = hit && site(hit.site);
+    if (!hit || !there) return undefined;
+    const { heard } = hit, pending = latest(key), waiting = pending && !over(pending);
+    const [turns, can] = await Promise.all([
+      there.ask({ do: "read", agent: heard.agent, id: heard.id }, 20_000) as Promise<Exchange[] | null>,
+      waiting ? { can_reply: false, reason: pending.reason ?? "上一句它还在办，等它停下再说" } : (there.ask({ do: "inspect", target: { agent: heard.agent as "claude", session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<AppAgentSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
+    ]);
+    if (!turns) return undefined;
+    const notes = book.notes.filter(note => note.key === key).slice(-20), taken = new Map<number, string>();
+    // 送进去的话已经在对话里了，认出是哪一轮，页面上就不会出现两遍。
+    const messages = notes.map(note => {
+      const at = turns.findLastIndex((turn, i) => !taken.has(i) && !!turn.user && same(turn.user, redactSensitiveText(note.text)) && turn.at >= note.at - MINUTE);
+      if (at >= 0) taken.set(at, note.id);
+      return viewOf(note, at + 1);
+    });
+    return {
+      contract: "app.agent_session.v1", id: key, agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, open: !heard.ended, last_active_at: iso(Math.max(heard.promptAt, heard.stopAt)), resume_command: resume(heard),
+      continuation: can, messages, turns: turns.map((turn, i) => ({ seq: i + 1, ...(taken.has(i) ? { message_id: taken.get(i)! } : {}), ...(turn.user ? { user: turn.user } : {}), ...(turn.assistant ? { assistant: turn.assistant } : {}), at: iso(turn.at) })),
+    };
+  }
+  async function list(): Promise<AppAgentSessionList> {
+    if (!known.size) await refresh();
+    return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard }) => ({ heard, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, at }) => {
+      const summary = summarizeAgentReply(heard.said), idle = !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > (book.seen[keyOf(heard)] ?? 0);
+      return { id: keyOf(heard), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: idle && agentReplyAsksUser(heard.said), last_active_at: iso(at) };
+    }) };
+  }
+
+  return {
+    id: "remote", actions: [],
+    open(given) {
+      host = given;
+      // 上次还没交出去的不替他补送：过了这么久，他可能已经改主意了。
+      for (const note of book.notes) if (!over(note)) { if (note.handed) going.set(note.id, { next: 0, tries: 0, lost: 0, on: false }); else apply(note, { status: "failed", reason: "玄武中途重启了，这句没送出去" }); }
+    },
+    tick() {
+      if (Date.now() - last >= (o.pace ?? 10_000) && !asking) void refresh();
+      for (const [id, turn] of going) {
+        const note = book.notes.find(one => one.id === id);
+        if (!note || over(note)) { going.delete(id); continue; }
+        if (turn.on || Date.now() < turn.next) continue;
+        turn.on = true;
+        void step(note, turn).catch(error => { turn.next = Date.now() + 5000; console.error("[core] 往会话里送话出错", error); }).finally(() => { turn.on = false; });
+      }
+      // 满两分钟、过一天，都没有别的动静来叫。
+      const now = JSON.stringify(cardsOf(iso));
+      if (now !== shown) { shown = now; host?.changed(); }
+    },
+    close() { closed = true; },
+    phone: {
+      cards: cardsOf,
+      async press(card, { decision, choice_id }) {
+        const key = card.subject_ref.id, note = latest(key), name = NAMES[key.split(":")[0]];
+        if (card.intent !== "session_approval") {
+          if (decision !== "approve") throw new Refused("这张卡没有这个选项");
+          book.seen[key] = Math.max(o.now(), note?.changed ?? 0);
+          save();
+          return `主人看过了 ${name} 那个会话的提醒`;
+        }
+        const approval = note?.approval, option = decision === "reject" ? approval?.options.find(one => one.kind === "deny") : approval?.options.find(one => one.kind !== "deny" && (choice_id === undefined ? one.kind === "allow_once" : one.id === choice_id));
+        const there = note && site(note.site);
+        if (!note || !approval || !there) throw new Refused("这个批准已经过去了，或者那台电脑没连着");
+        if (!option || (decision !== "approve" && decision !== "reject")) throw new Refused("这张卡没有这个选项");
+        try { await there.ask({ do: "approve", answer: { message_id: note.id, approval_id: approval.id, option: option.id } }, 10_000); } catch (error) { throw new Refused(words(error)); }
+        note.answered = approval.id;
+        apply(note, { status: "running" });
+        return `主人${option.kind === "deny" ? "没同意" : "同意了"} ${name} 在自己会话里要做的：${approval.detail.slice(0, 200)}`;
+      },
+      async ask(path, body) {
+        if (path === "agent-sessions" && !body) return { value: await list() };
+        const [, id, act] = /^agent-sessions\/([^/]+)(\/messages)?$/.exec(path) ?? [];
+        if (!id || !!act !== !!body) return undefined;
+        const key = decodeURIComponent(id);
+        if (body) return await say(key, body);
+        const value = await detail(key);
+        return value && { value };
+      },
+    },
+  };
+}

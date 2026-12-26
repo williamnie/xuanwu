@@ -113,6 +113,8 @@ export class Door {
       const file = /^uploads\/([^/]+)\/content$/.exec(path);
       if (file) return this.o.core.attachments.response(decodeURIComponent(file[1])) ?? refusal(404, "没有这个附件");
       if (path === "events") return this.events(request.signal, device);
+      const got = await this.plugged(path, device);
+      if (got) return got;
       return refusal(404, "新的玄武还没有这一项");
     }
     if (request.method !== "POST") return refusal(404, "没有这个地址");
@@ -141,11 +143,23 @@ export class Door {
       return Response.json({ result: !sender ? "NOT_CONFIGURED" : !device.push ? "UNREGISTERED" : await sender.send(device.push.token, "push-test", 1, "push-test", "这是一条测试通知") });
     }
     const card = /^cards\/([^/]+)\/(decision|shown)$/.exec(path);
-    if (!card) return refusal(404, "新的玄武还没有这一项");
+    if (!card) return await this.plugged(path, device, body as Record<string, unknown>) ?? refusal(404, "新的玄武还没有这一项");
     const ref = decodeURIComponent(card[1]);
     if (card[2] === "shown") { this.o.seen(ref, device.name); this.o.core.tick(); return Response.json({ ok: true, server_time: new Date().toISOString() }); }
     await this.decide(ref, body as Record<string, unknown>, device);
     return Response.json({ ok: true });
+  }
+
+  /** 插件自己的几页。 */
+  private async plugged(path: string, device: Device, body?: Record<string, unknown>): Promise<Response | undefined> {
+    for (const { phone } of this.o.core.packages) {
+      const got = await phone?.ask(path, body);
+      if (!got) continue;
+      if (body) this.o.used(device.name);
+      if (got.did) this.o.core.journal.add("did", { text: `${got.did}，在${device.name}上` });
+      return Response.json(got.value);
+    }
+    return undefined;
   }
 
   private async decide(ref: string, body: Record<string, unknown>, device: Device): Promise<void> {
@@ -155,6 +169,8 @@ export class Door {
     const ok = body.decision === "approve";
     if (!ok && body.decision !== "reject") throw new Refused("这张卡没有这个选项");
     this.o.used(device.name);
+    const owner = this.o.core.packages.find(pack => pack.phone?.cards(() => "").some(card => card.id === ref));
+    if (owner) { this.o.core.journal.add("did", { text: `${await owner.phone!.press(item.card, body)}，在${device.name}上` }); this.o.changed(); return; }
     if (item.card.intent === "confirm") return this.o.press.card(ref, ok, device.name);
     if (ok) throw new Refused("这一件不用点同意");
     if (item.card.intent === "countdown") return this.o.press.cancel(ref, device.name);

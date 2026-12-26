@@ -24,6 +24,8 @@ const SECRET_PHRASE_PATTERN =
   /\b(token|secret|password|api[_-]?key|access[_-]?key)\b\s+(?:is\s+|was\s+)?(?!\[redacted\])[^\s,;]+/gi;
 const SECRET_QUERY_PATTERN = /([?&](?:access_token|token|secret|password|api[_-]?key|access[_-]?key)=)(?!\[redacted\])[^&#\s]*/gi;
 const BEARER_PATTERN = /Bearer\s+(?!\[redacted\])[A-Za-z0-9._~+/=-]+/gi;
+/** 单独出现、一看样子就知道是密钥的，前后没有“token=”也要盖住。 */
+const BARE_SECRET_PATTERN = /(?<![A-Za-z0-9_-])(?:sk-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}|(?:rk|pk)[-_](?:live|prod)[-_][A-Za-z0-9_-]{12,}|gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})(?![A-Za-z0-9_-])/g;
 const SECRET_VALUE_PATTERNS = [
   /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/i,
   /\bBearer\s+(?!\[redacted\])\S+/i,
@@ -59,6 +61,7 @@ export class RedactionRegistry {
     for (const value of [...this.values].sort((left, right) => right.length - left.length)) {
       output = output.split(value).join(REDACTED);
     }
+    output = output.replace(BARE_SECRET_PATTERN, REDACTED);
     return output.split(/\r?\n/).map(redactLine).join("\n");
   }
 

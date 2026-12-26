@@ -30,10 +30,11 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
     schema: "app.card.v1", id: `J${job.id}`, kind: "running", tone: "run", label: "在办", intent: "task", subject_ref: { type: "work", id: `J${job.id}` },
     headline: clip(job.task, 200), risk: "low", secondary: [{ label: "停下", decision: "reject" }], progress: { stage: job.progress || "在办" }, updated_at: time(job.started_at),
   }));
+  const plugged = core.packages.flatMap(pack => pack.phone?.cards(time) ?? []);
   return {
     contract: APP_CONTRACT,
-    items: [...talk, ...[...jobs, ...open].map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
-    status: { waiting: open.length, running: jobs.length, ...(loop.current ? { state_text: "正在想" } : {}) },
+    items: [...talk, ...[...jobs, ...open, ...plugged].map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
+    status: { waiting: open.length + plugged.filter(card => card.kind === "decide").length, running: jobs.length, ...(loop.current ? { state_text: "正在想" } : {}) },
   };
 }
 

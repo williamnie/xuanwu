@@ -16,6 +16,7 @@ import { piFactory } from "../../providers/pi/factory.ts";
 import { QODER_EXECUTION_POLICY_CAPABILITIES, qoderExecutionPolicyAdapter } from "../../providers/qoder/executionPolicy.ts";
 import { qoderFactory } from "../../providers/qoder/factory.ts";
 import { asProviderId, type ExecutorProvider, type ProviderEvent, type ProviderRunInput, type SessionRef } from "../../providers/types.ts";
+import type { ExternalSessionProvider } from "../../app/sessionContinuationExecutor.ts";
 import type { Coder, Mode } from "./code.ts";
 import { clean, herdr, installed, KINDS, ownPath, sweeper, terminalCoder } from "./terminals.ts";
 
@@ -41,7 +42,7 @@ const wait = (ms: number) => new Promise<void>(yes => { setTimeout(yes, ms).unre
  * herdr 认得的其余几个，装了就能派，见 terminals.ts。
  * 台账放在自己的目录，跟线上玄武共用一个 herdr 会话也不会认错对方的终端。
  */
-export async function openCoders(options: { dir: string; settings(): CoderSettings }): Promise<{ list(): Coder[]; stop(): Promise<void> }> {
+export async function openCoders(options: { dir: string; settings(): CoderSettings }): Promise<{ list(): Coder[]; /** 起来了的那几家，往主人自己的会话里送话用。 */ speakers(): Partial<Record<string, ExternalSessionProvider>>; stop(): Promise<void> }> {
   const { dir, settings } = options;
   mkdirSync(dir, { recursive: true });
   const ownershipFile = join(dir, "codex-process.json");
@@ -76,6 +77,7 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
       const more = others.map(([id, { name, args = [] }]): Coder => ({ ...terminalCoder({ id, name, dir, rpc, args: () => pickedOf(settings(), id).args ?? args }), problem }));
       return [...old, ...more].sort((a, b) => Number(b.id === prefer) - Number(a.id === prefer));
     },
+    speakers: () => registry.readyProviders(),
     stop: () => { clearInterval(timer); return registry.stopAll(); },
   };
 }

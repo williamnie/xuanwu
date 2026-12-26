@@ -17,6 +17,7 @@ import { Mcp } from "../packages/mcp.ts";
 import { openHands } from "../packages/node/hands.ts";
 import { Skills } from "../skills.ts";
 import type { Level, Package } from "../package.ts";
+import { forget, remotePackage, type Site } from "../packages/remote/remote.ts";
 import { issuesPackage } from "../packages/issues/issues.ts";
 import { HERE, Nodes } from "../packages/node/nodes.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
@@ -59,7 +60,7 @@ function searchSettings(dir: string): SearchSettings {
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 别人的来信先由它分。不给就全部直接叫醒 agent。 */ sorter?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
+export async function startLab(options: { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; brain: Brain; researcher?: Brain; /** 别人的来信先由它分。不给就全部直接叫醒 agent。 */ sorter?: Brain; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 问得到主人自己的会话的电脑，测试用。 */ sites?(): Site[]; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyTokenAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
   // 拨快过的钟，重启后不能倒回去。
@@ -102,13 +103,19 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   let chatOff = 0;
   // 动手的本事，这台一份，别的电脑各一份。
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
-  const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ veil: cover, dir, home, rules, now: () => clock.now(), coders: coders.list, onUsage: spent }) }) : undefined;
+  const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ veil: cover, dir, home, rules, now: () => clock.now(), coders: coders.list, speakers: coders.speakers, onUsage: spent }) }) : undefined;
+  const sites = options.sites ?? (nodes && (() => nodes.sites()));
   const plugs: Record<string, Plug> = {
     issues: {
       name: "issue 看板", about: "把要做的事排成队，一个一个派给 Codex、Claude，做完验过才算。Codex、Claude 也能往里提，你说做才开始", on: () => settingsOf(dir).plugins?.issues?.on !== false,
       make: () => issuesPackage({ dir: join(dir, "plugins/issues"), here: HERE, now: () => clock.now(), home: name => nodes ? nodes.homeOf(name) : home, own: (name, project) => nodes?.own(name, project) }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, issues: { on } } }),
     },
+    ...(sites ? { remote: {
+      name: "遥控", about: "你自己开的 Codex、Claude 停下来，手机和桌宠告诉你一声，还能直接回它一句", on: () => settingsOf(dir).plugins?.remote?.on !== false,
+      make: () => remotePackage({ dir: join(dir, "plugins/remote"), now: () => clock.now(), sites }),
+      save: on => ({ plugins: { ...settingsOf(dir).plugins, remote: { on } } }), after: () => forget(join(dir, "plugins/remote")),
+    } satisfies Plug } : {}),
     ...(real ? { dingtalk: {
       name: "钉钉", about: "有人找你它会先看，要回的先给你过目", on: () => !!settingsOf(dir).chats?.dingtalk?.on, make: () => dingtalk({ ...chatSettings(), on: true }),
       asks: () => chatSettings().set.DWS_SELF_ID ? null : "你自己的 openDingTalkId，用来认出哪句是你说的",
@@ -188,7 +195,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   const door: Door = new Door({ core, devices, nodes, agents, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, asks: () => asks.all(), used: useNow, seen: sawIn, press, changed: () => push() });
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
-    asks: () => asks.all().map(ask => ask.ref),
+    asks: () => asks.all().map(ask => ask.ref), plugged: () => core.packages.flatMap(pack => pack.phone?.cards(at => new Date(at).toISOString()) ?? []).map(card => ({ id: card.id, at: card.updated_at })),
     here: tap => !(real && tap) && clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
   const state = (): State => stateOf(core, { real: !!real, approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
     plugins: Object.entries(plugs).map(([id, one]) => ({ id, name: one.name, about: one.about, on: plugged(id), asks: one.asks?.() ?? null, state: id === "dingtalk" ? core.packages.find(pack => pack.id === id)?.now?.().rows[0] ?? "" : "" })),

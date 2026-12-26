@@ -1,4 +1,5 @@
 import type { TObject } from "typebox";
+import type { AppCard } from "../app/appContract.ts";
 import type { Receipt } from "./journal.ts";
 import type { Letter, Mail } from "./inbox.ts";
 
@@ -73,6 +74,8 @@ export interface Package {
   skills?: string[];
   /** 网页上它自己的一页。 */
   page?: Page;
+  /** 手机和桌宠上它自己的卡和页面。 */
+  phone?: Phone;
   /** 主人的 Codex、Claude 从命令行找它。from 是哪台电脑，按凭据认的。说的都不算主人说的。 */
   outside?(body: Record<string, unknown>, from: string): unknown;
   /** 接上时给它几个把手。 */
@@ -95,6 +98,15 @@ export interface Page {
   /** 点开一个才拿的。 */
   show?(item: string): unknown;
   press(body: Record<string, unknown>): Promise<void>;
+}
+/** 插件在手机和桌宠上的样子。只有配过对的设备进得来，在上面做的算主人亲手做的。只给自带的插件开。 */
+export interface Phone {
+  /** 现在要摆的卡。变了要叫一声 Host.changed。 */
+  cards(time: (at: number) => string): AppCard[];
+  /** 主人点了其中一张。返回记进流水的一句。 */
+  press(card: AppCard, choice: { decision?: unknown; choice_id?: unknown }): Promise<string>;
+  /** App 里它自己那几页要的。带 body 的是在上面做了什么。不是它的地址就不返回。 */
+  ask(path: string, body?: Record<string, unknown>): Promise<{ value: unknown; /** 记进流水的一句。 */ did?: string } | undefined>;
 }
 export interface JobState { ref: string; state: string; ok: boolean; progress: string; result: string }
 /** 核心给插件的几个把手。 */

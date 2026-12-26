@@ -49,4 +49,10 @@ describe("repository text redaction", () => {
     expect(registry.redactText(`${prefix}_TOKEN=credential-value`)).toBe(`${prefix}_TOKEN=[redacted]`);
     expect(registry.redactText("start\nfirst-private-line\nsecond-private-line\nend")).toBe("start\n[redacted]\nend");
   });
+
+  test("redacts bare keys that are recognisable by shape, and leaves lookalike words alone", () => {
+    const registry = new RedactionRegistry(), body = "abcdefghij0123456789";
+    for (const key of [`sk-ant-api03-${body}`, `sk-proj-${body}`, `ghp_${body}`, `github_pat_${body}`, `glpat-${body}`, "AKIAABCDEFGHIJKLMNOP"]) expect(registry.redactText(`密钥是 ${key}，改好了`)).toBe("密钥是 [redacted]，改好了");
+    for (const plain of ["sk-learn-is-a-python-library-name", "disk-usage-report-20261225-final-version", "ghp_short"]) expect(registry.redactText(plain)).toBe(plain);
+  });
 });

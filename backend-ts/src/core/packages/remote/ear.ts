@@ -1,0 +1,94 @@
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { hostname } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import type { ContinuationApprovalAnswer, ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "../../../app/sessionContinuationTypes.ts";
+import { redactSensitiveText } from "../../../util/redact.ts";
+import { type Session, type SessionsOptions, openSessions } from "../sessions.ts";
+
+/** 主人自己开的一个会话，现在什么样。 */
+export interface Heard { agent: string; id: string; cwd: string; project: string; branch: string; host: string; title: string; /** 最后答的那段。 */ said: string; promptAt: number; stopAt: number; ended: boolean }
+export interface Exchange { user?: string; assistant?: string; at: number }
+/** 往会话里送话的那一层，用的是老玄武测过的。 */
+export type Mouth = Required<Pick<SessionContinuationExecutor, "inspect" | "send" | "status" | "approve">>;
+export type Ask = { do: "list" } | { do: "read"; agent: string; id: string } | { do: "inspect"; target: SessionTarget } | { do: "send"; input: ContinuationInput } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
+export type Answer = Heard[] | Exchange[] | ContinuationCapability | ContinuationUpdate | null;
+
+const DAYS = 7, MOST = 50, TURNS = 30;
+/** 主人按 Esc 打断的那一轮不会有“停下”的记录。 */
+const CUT = /\[Request interrupted by user/;
+
+/** 会话在哪个项目、哪个分支。直接看 .git，不跑命令。 */
+function place(cwd: string): { project: string; branch: string } {
+  for (let at = cwd; ; at = dirname(at)) {
+    const git = join(at, ".git");
+    if (existsSync(git)) {
+      try {
+        const inside = statSync(git).isDirectory() ? git : resolve(at, readFileSync(git, "utf8").replace(/^gitdir:\s*/, "").trim());
+        return { project: basename(at), branch: /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(inside, "HEAD"), "utf8"))?.[1] ?? "" };
+      } catch { return { project: basename(at), branch: "" }; }
+    }
+    if (dirname(at) === at) return { project: basename(cwd), branch: "" };
+  }
+}
+
+/** 每台电脑上一份：看主人自己开的会话，替他把话送进去。遥控插件在玄武那台，隔着连接来问。 */
+export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined }) {
+  const sessions = openSessions(options), host = hostname();
+  /** 对话文件没变就不重读。 */
+  const known = new Map<string, { size: number; own: boolean; said: string }>();
+  /** 主人自己聊的，和它最后说了什么。程序起的、没他说过话的不算。 */
+  function look(one: Session): { own: boolean; said: string } {
+    const size = one.file ? statSync(one.file).size : 0, before = known.get(one.id);
+    if (before?.size === size) return before;
+    const own = size > 0 && (before?.own || sessions.byOwner(one)), said = own ? sessions.said(one, "tail").findLast(row => !row.owner)?.text ?? "" : "";
+    known.set(one.id, { size, own, said });
+    return { own, said };
+  }
+  const mine = (days = DAYS) => sessions.recent(days).filter(one => { try { return look(one).own; } catch { return false; } });
+  const find = (agent: string, id: string) => mine().find(one => one.agent === agent && one.id === id);
+  const heard = (one: Session): Heard => ({ agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host, title: sessions.title(one), said: redactSensitiveText(look(one).said).slice(-4000), promptAt: one.promptAt, stopAt: one.stopAt, ended: one.endAt > Math.max(one.promptAt, one.stopAt) });
+  /** Codex 忙不忙，送话那一层自己看得准。Claude 开在普通终端里的它看不见，靠 hook 记的。 */
+  const busy = (one: Session) => one.agent === "claude" && sessions.busy(one) && !CUT.test(sessions.lastRow(one));
+  function read(agent: string, id: string): Exchange[] | null {
+    const one = find(agent, id);
+    if (!one) return null;
+    const turns: Exchange[] = [];
+    for (const row of sessions.said(one, "all")) {
+      const last = turns.at(-1), text = redactSensitiveText(row.text);
+      if (row.owner) { if (last && !last.assistant) last.user = `${last.user ?? ""}\n${text}`.trim().slice(0, 4000); else turns.push({ user: text.slice(0, 4000), at: row.at }); }
+      else if (last) { last.assistant = text.slice(-16_000); last.at = row.at; } else turns.push({ assistant: text.slice(-16_000), at: row.at });
+    }
+    return turns.slice(-TURNS);
+  }
+  function target({ agent, session_id, cwd }: SessionTarget): { one: Session; mouth: Mouth } {
+    const one = find(agent, session_id), mouth = options.mouth?.();
+    if (!one || one.cwd !== cwd) throw new Error("没有这个会话，或者这个项目不让看");
+    if (!mouth) throw new Error("这台电脑上现在送不了话");
+    return { one, mouth };
+  }
+  const BUSY = "它还在干活，等它停下";
+  return {
+    /** 送话那一层要的：这个目录是不是主人自己的会话开着的那个。 */
+    allowed(path: string): Promise<string> {
+      if (!isAbsolute(path) || !mine().some(one => one.cwd === path || one.cwd.startsWith(`${path}/`))) return Promise.reject(new Error("这个目录里没有主人自己的会话"));
+      return Promise.resolve(realpathSync(path));
+    },
+    async ask(ask: Ask): Promise<Answer> {
+      if (ask.do === "list") return mine().slice(0, MOST).map(heard);
+      if (ask.do === "read") return read(ask.agent, ask.id);
+      if (ask.do === "inspect") {
+        const { one, mouth } = target(ask.target);
+        return busy(one) ? { can_reply: true, busy: true, reason: BUSY } : await mouth.inspect(ask.target);
+      }
+      if (ask.do === "send") {
+        const { one, mouth } = target(ask.input);
+        return busy(one) ? { message_id: ask.input.message_id, status: "sending", reason: BUSY } : await mouth.send(ask.input, () => undefined);
+      }
+      const mouth = options.mouth?.();
+      if (!mouth) throw new Error("这台电脑上现在送不了话");
+      if (ask.do === "status") return await mouth.status(ask.message_id);
+      await mouth.approve(ask.answer);
+      return null;
+    },
+  };
+}

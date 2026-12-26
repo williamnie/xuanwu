@@ -1,16 +1,18 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
+import { type ExternalSessionProvider, NativeSessionContinuationExecutor } from "../../../app/sessionContinuationExecutor.ts";
 import type { Used } from "../../model.ts";
 import type { Log, Package } from "../../package.ts";
 import { Skills } from "../../skills.ts";
 import { type Coder, codePackage } from "../code.ts";
 import { FileDoor, type FileRules, filesPackage, holdsKey } from "../files.ts";
+import { type Mouth, openEar } from "../remote/ear.ts";
 import { sessionsPackage, type Working } from "../sessions.ts";
 import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
 
 export interface HandsOptions {
   /** 放底账、留底和玄武自己那个目录的地方。 */
-  dir: string; home: string; now(): number; rules(): FileRules; coders(): Coder[];
+  dir: string; home: string; now(): number; rules(): FileRules; coders(): Coder[]; /** 能往主人自己的会话里送话的那几家。 */ speakers?(): Partial<Record<string, ExternalSessionProvider>>;
   /** 命令前面套的那层，玄武自己这台才有。 */ veil?: string[];
   onUsage?(used: Used): void; isolate?(): Promise<boolean>; /** 测试用。 */ shell?: Pick<ShellOptions, "env" | "limits">;
 }
@@ -27,6 +29,8 @@ export async function openHands(o: HandsOptions) {
   const shell = await (o.isolate ?? (() => canIsolate(work)))();
   const door = new FileDoor({ home, work, backup: join(o.dir, "backup"), rules });
   const sessions = sessionsPackage({ home, rules, now: o.now });
+  const mouth: Mouth | undefined = o.speakers && new NativeSessionContinuationExecutor({ providers: o.speakers, stateDir: join(o.dir, "remote"), resolveAllowedPath: path => ear.allowed(path) });
+  const ear = openEar({ home, rules, now: o.now, mouth: () => mouth });
   const packages: Package[] = [
     await shellPackage({ work, skills, isolate: () => Promise.resolve(shell), veil: o.veil, ...o.shell }),
     filesPackage({ home, work, backup: join(o.dir, "backup"), rules }),
@@ -36,7 +40,7 @@ export async function openHands(o: HandsOptions) {
   const actions = new Map(packages.flatMap(pack => pack.actions).map(action => [action.name, action]));
   const workers = new Map(packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker]));
   return {
-    work, home, packages, actions, workers,
+    work, home, packages, actions, workers, ear,
     /** 这台做不了的原因。 */
     lacks(name: string): string | undefined {
       return ["code", "code_look", "look_code"].includes(name) && !o.coders().length ? "没装能派的代码 AI" : undefined;
