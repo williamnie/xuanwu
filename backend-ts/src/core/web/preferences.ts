@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChatSettings } from "../packages/chat.ts";
@@ -16,11 +17,21 @@ export interface Settings {
   /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */
   code?: CoderSettings;
   /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */
-  chats?: { dingtalk?: ChatSettings };
+  chats?: Record<string, ChatSettings>;
   /** 别的插件开没开。不写就是开着。 */
   plugins?: Record<string, { on: boolean }>;
   /** 每台电脑同时最多几个代码活，不写是两个。 */
   parallel?: Record<string, number>;
+}
+
+/** 只有钉钉沿用老玄武的设置和会话。 */
+export function inheritedDing(old?: { db: string }): Partial<ChatSettings> {
+  if (!old || !existsSync(old.db)) return {};
+  const db = new Database(old.db, { readonly: true });
+  try {
+    const row = db.query("select settings_json from source_plugins where id='dingtalk'").get() as { settings_json: string } | null;
+    return { handover: old.db, set: JSON.parse(row?.settings_json ?? "{}") as ChatSettings["set"] };
+  } catch { return {}; } finally { db.close(); }
 }
 
 export function settingsOf(dir: string): Settings {

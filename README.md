@@ -74,7 +74,7 @@ In normal use, use the phone or pet to approve actions that require confirmation
 
 ## Plugins
 
-Open Plugins (插件) in the remote revision's conversation sidebar, or 设置 → 插件 in the local build. Disconnecting preserves records. In real mode, Projects, Issue board and Remote control are on by default. DingTalk is opt-in. Daily report is available only in the newer local build and defaults to on.
+Open Plugins (插件) in the remote revision's conversation sidebar, or 设置 → 插件 in the local build. Disconnecting preserves records. In real mode, Projects, Issue board and Remote control are on by default. DingTalk and Feishu are opt-in. Daily report is available only in the newer local build and defaults to on.
 
 | Plugin | What it does |
 | --- | --- |
@@ -83,6 +83,7 @@ Open Plugins (插件) in the remote revision's conversation sidebar, or 设置 �
 | Daily report (日报, local build only) | Summarizes your work and Xuanwu's by project each evening. |
 | Remote control (遥控) | Get a notification when one of your Codex or Claude sessions pauses, then reply from the phone or pet. Xuanwu must be able to detect the session. |
 | DingTalk (钉钉) | Receives messages, searches history and drafts replies. Install and sign in to `dws`, then enter your own `openDingTalkId` when prompted. Connect each account to only one hub at a time. |
+| Feishu (飞书, local build only) | Install with `npm install -g @larksuite/cli` and follow the plugin page to sign in as yourself. Polls every minute, triages direct messages and group mentions, and keeps other group messages for context. Supports history and shows a confirmation card before sending a text reply. Catch-up overlaps the last successful poll by 5 minutes, with a 24-hour window and up to 5 pages of 50 messages per search. No native quotes, image or file transfers, or migration of old Feishu settings. |
 
 ### What carries over from DingTalk
 

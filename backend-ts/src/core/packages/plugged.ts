@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { USER_SCOPES } from "../../../plugins/feishu-user/map.ts";
 import { LocalPluginHost, type PluginProcess } from "../../integrations/sourcePlugins/localPluginHost.ts";
 import { type ActionCommand, runOneShot, runSend, type SendOutcome } from "../../integrations/sourcePlugins/pluginActions.ts";
 import { loadPluginDir, officialPluginsDir } from "../../integrations/sourcePlugins/pluginCatalog.ts";
@@ -16,6 +17,8 @@ const STABLE = 10 * MINUTE;
 
 export interface Target { key: string; type: "direct" | "group"; label: string; target: Record<string, unknown> | null }
 interface Hooks {
+  cursor(): string | undefined;
+  saveCursor(value: string): void;
   event(line: SourceEventLine): void;
   label(key: string, name: string): void;
   up(): void;
@@ -24,12 +27,16 @@ interface Hooks {
 }
 
 /** 老玄武那套来源插件的外壳：起进程、断了重连、一次性的命令。收发本身都在插件里，这里不碰。 */
-export function plugged(id: string, set: Record<string, string | string[] | boolean>, backoff = BACKOFF) {
+export function plugged(id: string, set: Record<string, string | string[] | boolean>, dir: string, backoff = BACKOFF, pollEvery?: number) {
   const loaded = loadPluginDir(join(officialPluginsDir(), id), "catalog");
   if ("reason" in loaded) throw new Error(`插件 ${id} 读不出来：${loaded.reason}`);
   const plugin = loaded, { source } = plugin.manifest;
   const host = new LocalPluginHost();
-  const env = () => ({ ...hostBaseEnv(), ...settingsEnv(plugin.manifest.settings ?? [], set), XUANWU_CURSOR: "", XUANWU_SOURCE: id });
+  const poll = source.mode === "poll", feishu = id === "feishu-user";
+  const env = (cursor = "") => ({
+    ...hostBaseEnv(), ...settingsEnv(plugin.manifest.settings ?? [], set), XUANWU_CURSOR: cursor, XUANWU_SOURCE: id,
+    ...(feishu ? { FEISHU_STATE_DIR: resolve(dir, id) } : {}),
+  });
   const command = (kind: "history" | "send" | "media" | "directory"): ActionCommand => {
     const spec = source[kind];
     if (!spec) throw new Error(`${id} 不支持 ${kind}`);
@@ -43,15 +50,24 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
     const empty = (plugin.manifest.settings ?? []).filter(one => one.required && !set[one.key]?.toString().trim());
     if (empty.length) return { why: `设置里还没填 ${empty.map(one => `${one.key}（${one.label}）`).join("、")}`, sure: true };
     const missing = await missingRequirements(plugin);
+    if (feishu && missing.includes("lark-cli")) {
+      const why = whichOnPath("lark-cli") ? "lark-cli 装了，但跑不起来" : "没找到 lark-cli";
+      return { why: why + "，请在终端运行 npm install -g @larksuite/cli", sure: true };
+    }
     if (missing.length) return { why: missing.map(bin => whichOnPath(bin) ? `${bin} 装了，但跑不起来` : `没找到 ${bin}，多半是还没装`).join("；"), sure: missing.some(bin => !whichOnPath(bin)) };
     const check = plugin.manifest.auth?.check;
     if (!check) return undefined;
     const got = await runPluginCommand(plugin, check, { timeoutMs: 30_000 });
     if (got.status === null) return { why: `查登录没查成：${got.error || "太久没回音"}`, sure: false };
+    if (feishu && got.status !== 0) {
+      const setup = got.stderr.includes("还没配置") ? "还没配置飞书应用，先运行 lark-cli config init --new，再运行" : "飞书还没登录或缺权限，请在终端运行";
+      return { sure: true, why: `${setup} lark-cli auth login --scope="${USER_SCOPES.join(" ")}"` };
+    }
     return got.status === 0 ? undefined : { sure: true, why: `登录不对：${(got.stderr || got.stdout || got.error || "查不出原因").split("\n")[0]}` };
   }
 
   return {
+    source,
     /** 一直连着收，断了隔一会儿重连，越连不上隔得越久。 */
     listen(hooks: Hooks): () => void {
       let stopped = false, tries = 0, told = false;
@@ -68,20 +84,38 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
         if (stopped) return;
         if (trouble) return fail(trouble.why, trouble.sure);
         const tail = new TailBuffer(2048), startedAt = Date.now();
-        let signedOut = "";
-        const lines = new JsonlSplitter({ oversize: () => undefined, line: text => {
+        let signedOut = "", cursor = "", invalid = false, timedOut = false;
+        const lines = new JsonlSplitter({ oversize: () => { invalid = true; }, line: text => {
           if (stopped) return;
           const row = parse(text);
-          if (row.type === "chat_label") hooks.label(String(row.key), String(row.name));
+          if (row.type === "cursor" && typeof row.cursor === "string") cursor = row.cursor;
+          else if (row.type === "chat_label") hooks.label(String(row.key), String(row.name));
           else if (row.type === "status" && row.state === "auth_required") { signedOut = `登录不对：${String(row.detail ?? "要重新登录")}`; void child?.stop(source.stop_grace_ms ?? 20_000); }
-          else { const checked = validateSourceEventLine(row); if (checked.ok) hooks.event(checked.event); }
+          else { const checked = validateSourceEventLine(row); if (checked.ok) hooks.event(checked.event); else invalid = true; }
         } });
-        child = host.launch({ cwd: plugin.dir, command: source.command, env: env(), keepStdinOpen: true, onStdout: chunk => lines.push(chunk), onStderr: chunk => tail.push(chunk) });
-        hooks.up();
+        child = host.launch({ cwd: plugin.dir, command: source.command, env: env(hooks.cursor()), keepStdinOpen: !poll, onStdout: chunk => lines.push(chunk), onStderr: chunk => tail.push(chunk) });
+        if (!poll) hooks.up();
+        const timeout = poll ? setTimeout(() => { timedOut = true; void child?.stop(5000); }, source.timeout_ms ?? 120_000) : undefined;
         const exit = await child.exited;
+        clearTimeout(timeout);
         lines.end();
         child = undefined;
         if (stopped) return;
+        if (poll) {
+          // 正常退出才算这一轮收完。失败时保留旧游标，已收到的按消息编号去重。
+          if (timedOut) return fail("拉取消息太久没回音", false);
+          if (signedOut || exit.code !== 0 || exit.signal) {
+            const why = tail.text().trim().split("\n").at(-1) ?? "";
+            if (feishu && why.includes("open_id")) return fail("没认出飞书本人账号，请在终端运行 lark-cli auth login 重新登录", true);
+            return fail(signedOut || `拉取消息失败（退出码 ${exit.code}），请检查网络和登录`, !!signedOut);
+          }
+          if (invalid || !cursor) return fail("这次消息没收全", false);
+          hooks.saveCursor(cursor);
+          tries = 0; told = false;
+          hooks.up();
+          timer = setTimeout(() => void connect(), pollEvery ?? source.interval_ms ?? MINUTE);
+          return;
+        }
         if (Date.now() - startedAt >= STABLE) { tries = 0; told = false; }
         fail(signedOut || `连接断了：${exit.error ?? (tail.text().trim().split("\n").at(-1) || `退出码 ${exit.code}`)}`, !!signedOut);
       };

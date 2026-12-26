@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -41,7 +40,7 @@ import { parseRef, Refused } from "../turn.ts";
 import { packaged } from "../release.ts";
 import page from "./index.html";
 import { type ModelDefaults, openModels } from "./models.ts";
-import { preferences, type Settings, settingsOf } from "./preferences.ts";
+import { inheritedDing, preferences, type Settings, settingsOf } from "./preferences.ts";
 import { labWorld } from "./seed.ts";
 import { historyOf } from "./history.ts";
 import { type State, stateOf } from "./state.ts";
@@ -52,7 +51,7 @@ const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
 /** 能插能拔的一个。make 是接上时现做，save 是记进设置里的样子。 */
-interface Plug { name: string; about: string; on(): boolean; make(): Package; save(on: boolean): Partial<Settings>; /** 接上之前还差主人填什么。 */ asks?(): string | null; before?(body: Body, signal: AbortSignal): Promise<void>; after?(): void }
+interface Plug { state?(): string; name: string; about: string; on(): boolean; make(): Package; save(on: boolean): Partial<Settings>; /** 接上之前还差主人填什么。 */ asks?(): string | null; before?(body: Body, signal: AbortSignal): Promise<void>; after?(): void }
 /** 从启动参数和设置里选模型，或像考题那样直接接上给定的模型。 */
 type LabModels = { models: ModelDefaults; real: boolean }
   | { models?: never; brain: Brain; researcher?: Brain; /** 别人的来信先由它分。不给就全部直接叫醒 agent。 */ sorter?: Brain };
@@ -109,19 +108,18 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const guard = real && !cover && (accounts?.chatgpt.status === "checking" || accounts?.keys.some(one => one.hasKey) || accounts?.search.saved.length) ? ["/usr/bin/false"] : cover;
   if (real && !cover) console.error("[core] 这台电脑藏不住凭据，玄武跑的命令读得到");
   const coders = real ? await openCoders({ dir: join(dir, "code"), settings: () => settingsOf(dir).code ?? {} }) : undefined;
-  const dingtalk = (settings: ChatSettings) => chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "chats"), work: join(dir, "work"), clock, settings });
-  /** 老玄武里填过的，接过来就不用再填。 */
-  const before = (): Partial<ChatSettings> => {
-    if (!options.old || !existsSync(options.old.db)) return {};
-    const db = new Database(options.old.db, { readonly: true });
-    try {
-      const row = db.query("select settings_json from source_plugins where id='dingtalk'").get() as { settings_json: string } | null;
-      return { handover: options.old.db, set: JSON.parse(row?.settings_json ?? "{}") as ChatSettings["set"] };
-    } catch { return {}; } finally { db.close(); }
+  const inherited: Record<string, Partial<ChatSettings>> = real ? { dingtalk: inheritedDing(options.old) } : {};
+  const chatSettings = (id: string): ChatSettings => {
+    const base = inherited[id] ?? {}, own = settingsOf(dir).chats?.[id];
+    return { ...base, ...own, set: { ...base.set, ...own?.set } };
   };
-  const inherited = real ? before() : {};
-  const chatSettings = (): ChatSettings => { const own = settingsOf(dir).chats?.dingtalk; return { ...inherited, ...own, set: { ...inherited.set, ...own?.set } }; };
-  let chatOff = 0;
+  const chat = (id: string, name: string, about: string): Plug => ({
+    name, about, on: () => !!settingsOf(dir).chats?.[id]?.on,
+    make: () => chatPackage({ plugin: id, name, dir: join(dir, "chats"), work: join(dir, "work"), clock, settings: { ...chatSettings(id), on: true } }),
+    save: on => ({ chats: { ...settingsOf(dir).chats, [id]: { ...chatSettings(id), on } } }),
+    state: () => core.packages.find(pack => pack.id === id)?.now?.().rows[0] ?? "",
+  });
+  let dingOff = 0;
   // 动手的本事，这台一份，别的电脑各一份。
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
   const most = (machine: string) => settingsOf(dir).parallel?.[machine] ?? MOST;
@@ -151,21 +149,24 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       make: () => remotePackage({ dir: join(dir, "plugins/remote"), now: () => clock.now(), sites }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, remote: { on } } }), after: () => forget(join(dir, "plugins/remote")),
     } satisfies Plug } : {}),
-    ...(real ? { dingtalk: {
-      name: "钉钉", about: "有人找你它会先看，要回的先给你过目", on: () => !!settingsOf(dir).chats?.dingtalk?.on, make: () => dingtalk({ ...chatSettings(), on: true }),
-      asks: () => chatSettings().set.DWS_SELF_ID ? null : "你自己的 openDingTalkId，用来认出哪句是你说的",
-      save: on => ({ chats: { ...settingsOf(dir).chats, dingtalk: { ...chatSettings(), on } } }), after: () => { chatOff = Date.now(); },
-      before: async (body, signal) => {
-        const settings = chatSettings(), self = body.self === undefined ? undefined : text(body, "self", 200);
-        if (self) settings.set.DWS_SELF_ID = self;
-        if (!settings.set.DWS_SELF_ID) throw new Refused("先填你自己的 openDingTalkId，不然分不清哪句是你说的");
-        if (self) await nod(`接上钉钉，以后把这个号说的话当成你说的：${self}`, body, signal);
-        // 同一个号两边一起收，会各收一半，还会重复回。
-        if (options.old && await fetch(options.old.url, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) throw new Refused("这台上的老玄武还开着，先停掉它，再打开这里的钉钉");
-        if (Date.now() - chatOff < 30_000) throw new Refused("刚关掉，它还在跟钉钉断开，过半分钟再开");
-        if (self) keep({ chats: { ...settingsOf(dir).chats, dingtalk: { ...settings, on: false } } });
-      },
-    } satisfies Plug } : {}),
+    ...(real ? {
+      "feishu-user": chat("feishu-user", "飞书", "用 lark-cli 登录的本人账号，每分钟查一次消息。私聊和群里 @ 你的消息先分拣，其他群消息留作上下文。回复先给你看。只支持文字，不支持引用回复、图片和文件"),
+      dingtalk: {
+        ...chat("dingtalk", "钉钉", "有人找你它会先看，要回的先给你过目"),
+        asks: () => chatSettings("dingtalk").set.DWS_SELF_ID ? null : "你自己的 openDingTalkId，用来认出哪句是你说的",
+        after: () => { dingOff = Date.now(); },
+        before: async (body, signal) => {
+          const settings = chatSettings("dingtalk"), self = body.self === undefined ? undefined : text(body, "self", 200);
+          if (self) settings.set.DWS_SELF_ID = self;
+          if (!settings.set.DWS_SELF_ID) throw new Refused("先填你自己的 openDingTalkId，不然分不清哪句是你说的");
+          if (self) await nod(`接上钉钉，以后把这个号说的话当成你说的：${self}`, body, signal);
+          // 同一个号两边一起收，会各收一半，还会重复回。
+          if (options.old && await fetch(options.old.url, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) throw new Refused("这台上的老玄武还开着，先停掉它，再打开这里的钉钉");
+          if (Date.now() - dingOff < 30_000) throw new Refused("刚关掉，它还在跟钉钉断开，过半分钟再开");
+          if (self) keep({ chats: { ...settingsOf(dir).chats, dingtalk: { ...settings, on: false } } });
+        },
+      } satisfies Plug,
+    } : {}),
   };
   const plugged = (id: string) => core.packages.some(pack => pack.id === id);
   let port = options.port;
@@ -234,7 +235,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     asks: () => asks.all().map(ask => ask.ref), plugged: () => core.packages.flatMap(pack => pack.phone?.cards(at => new Date(at).toISOString()) ?? []).map(card => ({ id: card.id, at: card.updated_at })),
     here: tap => !(real && tap) && clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
   const state = (): State => stateOf(core, { real, onboarding: guide.step, backup: backup?.status, models: brains.models?.view(), approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
-    plugins: Object.entries(plugs).map(([id, one]) => ({ id, name: one.name, about: one.about, on: plugged(id), asks: one.asks?.() ?? null, state: id === "dingtalk" ? core.packages.find(pack => pack.id === id)?.now?.().rows[0] ?? "" : "" })),
+    plugins: Object.entries(plugs).map(([id, one]) => ({ id, name: one.name, about: one.about, on: plugged(id), asks: one.asks?.() ?? null, state: one.state?.() ?? "" })),
     pages: core.packages.flatMap(({ id, page }) => page ? [{ id, name: page.name, view: page.view() }] : []), devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
   function push(): void {
