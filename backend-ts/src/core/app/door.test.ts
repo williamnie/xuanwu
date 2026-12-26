@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
@@ -437,3 +437,51 @@ test("电脑的凭据推得出一个只能提 issue 的：说不了话、领不�
   await post("unpair", { id });
   expect((await at("/api/outside/issues", side)).status).toBe(401);
 });
+
+// ---- 主人自己开的 Codex、Claude ----
+
+test("会话卡从这道门出去：手机看得到、点得了、回得了；锁屏提醒只响一次，又停下再响；凭据不对进不来；拔掉就没了", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-door-"));
+  dirs.push(dir);
+  const at = (ago: number) => Date.now() - ago * 60_000, id = "11111111-aaaa-4aaa-8aaa-111111111111", sent: string[] = [], asked: string[] = [];
+  const one = { agent: "claude", id, cwd: "/srv/网站", project: "网站", branch: "main", host: "linux", title: "改按钮", said: "改好了。", promptAt: at(5), stopAt: at(3), ended: false };
+  // 接上过，三分钟前停的才算新的。
+  mkdirSync(join(dir, "plugins/remote"), { recursive: true });
+  writeFileSync(join(dir, "plugins/remote/book.json"), JSON.stringify({ since: at(60), seen: {}, notes: [] }));
+  const ask = async (what: { do: string; input?: { message_id: string; text: string } }) => {
+    if (what.do === "list") return [one];
+    if (what.do === "read") return [{ user: "改按钮", assistant: "改好了。", at: one.stopAt }];
+    if (what.do === "inspect") return { can_reply: true, busy: false };
+    if (what.do === "send") { asked.push(what.input!.text); return { message_id: what.input!.message_id, status: "running" }; }
+    return null;
+  };
+  const sender = { health: { status: "ready" as const, last_failure_at: null, next_attempt_at: null }, async send(_token: string, card: string, _count: number, _group: string, line = "") { sent.push(`${card} ${line}`); return "OK" as PushResult; } };
+  const { brain } = await fauxBrain();
+  lab = await startLab({ dir, port: 0, doorPort: 0, brain, home: dir, push: { sender, settle: 5, gap: 5 }, sites: () => [{ name: "本机", ask }] });
+  const { uri } = await (await fetch(`${lab.url}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "手机", kind: "phone" }) })).json() as { uri: string };
+  const link = new URL(uri), phone = new Device(`http://127.0.0.1:${new URL(link.searchParams.get("hub")!).port}`, link.searchParams.get("token")!);
+  expect((await phone.ask("push-token", { token: "tok-1" })).status).toBe(200);
+  const [card] = await until(() => phone.cards(), cards => cards.length > 0, 15);
+  expect(card).toMatchObject({ id: `agent_session:claude:${id}`, headline: "改按钮", source: "网站 · main · linux" });
+  expect(checkAppContract("app.feed_page.v1", await phone.feed())).toEqual([]);
+  await until(() => sent.length, n => n > 0);
+  await Bun.sleep(100);
+  expect(sent).toEqual([`${card.id} 有 1 件等你`]);
+  const path = `agent-sessions/${encodeURIComponent(`claude:${id}`)}`;
+  expect(checkAppContract("app.agent_session.v1", await (await phone.ask(path)).json())).toEqual([]);
+  expect((await fetch(`${phone.base}/api/app/${path}`)).status).toBe(401);
+  expect((await phone.ask("agent-sessions/claude%3Anope")).status).toBe(404);
+  expect((await phone.decide({ ...card, updated_at: new Date().toISOString() }, "approve")).status).toBe(409);
+  expect((await phone.decide(card, "approve")).status).toBe(200);
+  expect(await phone.cards()).toEqual([]);
+  Object.assign(one, { promptAt: at(2.9), stopAt: at(2.5) });
+  await until(() => sent.length, n => n === 2, 15);
+
+  expect((await phone.ask(`${path}/messages`, { text: "再大一点", client_message_id: "phone-0001" })).status).toBe(200);
+  expect((await phone.ask(`${path}/messages`, { text: "", client_message_id: "phone-0002" })).status).toBe(400);
+  await until(() => asked.length, n => n > 0);
+  expect(asked).toEqual(["再大一点"]);
+  expect(JSON.stringify(lab.core.store.all("select * from journal"))).toContain("网站");
+  await fetch(`${lab.url}/api/plug`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "remote", on: false }) });
+  expect((await phone.ask(path)).status).toBe(404);
+}, 40_000);

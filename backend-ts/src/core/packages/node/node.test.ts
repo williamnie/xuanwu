@@ -381,3 +381,22 @@ test("玄武换过库，编号从头数：不会拿那台的旧账当成这次�
   expect(old.length).toBe(1);
   expect(old[0][0]).not.toBe("A1");
 });
+
+test("主人在那台电脑上自己开的会话，从这边问得到；两边不让看的项目都不给；断了就不在里面", async () => {
+  const devices = await setup({ rules: () => ({ block: [at("far/私事")] }) });
+  const id = "11111111-aaaa-4aaa-8aaa-111111111111", now = new Date().toISOString();
+  for (const dir of ["far/.xuanwu/agent-hooks", "far/.claude/projects/-x", "far/私事"]) mkdirSync(at(dir), { recursive: true });
+  writeFileSync(at(`far/.claude/projects/-x/${id}.jsonl`), [["user", "把按钮改成蓝色"], ["assistant", "改好了"]].map(([role, content]) => `${JSON.stringify({ type: role, timestamp: now, message: { role, content } })}\n`).join(""));
+  const hook = (dir: string) => writeFileSync(at(`far/.xuanwu/agent-hooks/state-claude-${id}.json`), JSON.stringify({ session_id: id, cwd: at(dir), prompt_at: now, stop_at: now }));
+  hook("far/网站");
+  expect(nodes!.sites().map(site => site.name)).toEqual(["本机"]);
+  await join2(devices);
+  await until(nodesOnline);
+  const site = nodes!.sites().find(one => one.name === "linux")!;
+  expect(await site.ask({ do: "list" })).toMatchObject([{ agent: "claude", id, project: "网站", title: "把按钮改成蓝色", said: "改好了" }]);
+  expect(await site.ask({ do: "read", agent: "claude", id })).toMatchObject([{ user: "把按钮改成蓝色", assistant: "改好了" }]);
+  hook("far/私事");
+  expect(await site.ask({ do: "list" })).toEqual([]);
+  expect(await site.ask({ do: "read", agent: "claude", id })).toBeNull();
+  await expect(site.ask({ do: "send", input: { agent: "claude", session_id: id, cwd: at("far/私事"), message_id: id, text: "偷看" } })).rejects.toThrow();
+});

@@ -1,0 +1,276 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type AppAgentSession, type AppCard, checkAppContract } from "../../../app/appContract.ts";
+import type { ContinuationCapability, ContinuationInput, ContinuationUpdate } from "../../../app/sessionContinuationTypes.ts";
+import type { FileRules } from "../files.ts";
+import { openEar, type Mouth } from "./ear.ts";
+import { forget, remotePackage } from "./remote.ts";
+
+/** 考题：主人自己的 Codex、Claude 停下来，手机和桌宠告诉他一声；他回一句，原话进那个会话。对话文件是真格式，送话的那一头是假的。 */
+const CLAUDE = "11111111-aaaa-4aaa-8aaa-111111111111", CODEX = "01a2a1c7-87c5-7e23-b056-43fb3a0ced27";
+const MIN = 60_000, START = Date.parse("2026-12-25T10:00:00Z");
+let root = "", clock = START;
+const packs: Array<{ close?(): void }> = [];
+afterEach(() => { for (const pack of packs.splice(0)) pack.close?.(); if (root) rmSync(root, { recursive: true, force: true }); root = ""; clock = START; });
+const iso = (at: number) => new Date(at).toISOString();
+
+function computer() {
+  root ||= mkdtempSync(join(tmpdir(), "xuanwu-remote-"));
+  const home = join(root, "home");
+  for (const dir of [".xuanwu/agent-hooks", ".claude/projects/-x", ".codex/sessions/2026/12/25", "网站/.git", "私事"]) mkdirSync(join(home, dir), { recursive: true });
+  writeFileSync(join(home, "网站/.git/HEAD"), "ref: refs/heads/feat/按钮\n");
+  const hook = (agent: string, id: string, cwd: string, prompt: number, stop?: number, end?: number) => writeFileSync(join(home, `.xuanwu/agent-hooks/state-${agent}-${id}.json`),
+    JSON.stringify({ session_id: id, cwd: join(home, cwd), prompt_at: iso(prompt), ...(stop ? { stop_at: iso(stop) } : {}), ...(end ? { end_at: iso(end) } : {}) }));
+  const claude = (turns: Array<[number, string, string?]>, more: object = {}, id = CLAUDE) => writeFileSync(join(home, `.claude/projects/-x/${id}.jsonl`), turns.flatMap(([at, said, answer]) => [
+    { type: "user", entrypoint: "cli", timestamp: iso(at), message: { role: "user", content: said }, ...more },
+    ...(answer ? [{ type: "assistant", entrypoint: "cli", timestamp: iso(at + 1000), message: { role: "assistant", content: [{ type: "text", text: answer }] }, ...more }] : []),
+  ]).map(row => `${JSON.stringify(row)}\n`).join(""));
+  const codex = (said: string, answer: string, meta: object = {}) => writeFileSync(join(home, `.codex/sessions/2026/12/25/rollout-2026-12-25T10-00-00-${CODEX}.jsonl`), [
+    { type: "session_meta", timestamp: iso(clock), payload: { id: CODEX, originator: "codex_cli_rs", source: "cli", thread_source: "user", ...meta } },
+    { type: "response_item", timestamp: iso(clock), payload: { type: "message", role: "user", content: [{ type: "input_text", text: said }] } },
+    { type: "response_item", timestamp: iso(clock + 1000), payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: answer }] } },
+  ].map(row => `${JSON.stringify(row)}\n`).join(""));
+  return { home, hook, claude, codex };
+}
+
+/** 假的送话那一头：记下收到什么，状态由考题摆。 */
+function fakeMouth() {
+  const sent: ContinuationInput[] = [], answered: unknown[] = [];
+  const mouth = {
+    can: { can_reply: true, busy: false } as ContinuationCapability, now: undefined as Omit<ContinuationUpdate, "message_id"> | null | undefined, fail: false, sent, answered,
+    inspect: async () => mouth.can,
+    send: async (input: ContinuationInput) => { sent.push(input); if (mouth.fail) throw new Error("断了"); return { message_id: input.message_id, status: "running" as const }; },
+    status: async (id: string) => mouth.now === null ? null : { message_id: id, status: "running" as const, ...mouth.now },
+    approve: async (answer: unknown) => { answered.push(answer); mouth.now = { status: "running" }; },
+  };
+  return mouth satisfies Mouth;
+}
+
+async function open(rules: () => FileRules = () => ({}), mouth = fakeMouth()) {
+  const pc = computer();
+  const ear = openEar({ home: pc.home, rules, now: () => clock, mouth: () => mouth });
+  let up = true, changed = 0;
+  const start = () => {
+    const pack = remotePackage({ dir: join(root, "plugin"), now: () => clock, pace: 0, wait: () => 1, sites: () => up ? [{ name: "本机", ask: ear.ask }] : [] });
+    packs.push(pack);
+    pack.open!({ changed: () => { changed++; } } as never);
+    return pack;
+  };
+  let pack = start();
+  const beat = async (n = 3) => { for (; n > 0; n--) { pack.tick!(); await Bun.sleep(8); } };
+  const cards = async () => { await beat(); const all = pack.phone!.cards(iso); for (const card of all) expect(checkAppContract("app.feed_item.v1", { type: "card", id: card.id, card, at: card.updated_at })).toEqual([]); return all; };
+  const session = async (id = `claude:${CLAUDE}`) => { const got = (await pack.phone!.ask(`agent-sessions/${encodeURIComponent(id)}`))?.value as AppAgentSession; expect(checkAppContract("app.agent_session.v1", got)).toEqual([]); return got; };
+  const say = async (text: string, key = `phone-${text.length}-${Math.random().toString(36).slice(2, 10)}`, id = `claude:${CLAUDE}`) =>
+    (await pack.phone!.ask(`agent-sessions/${encodeURIComponent(id)}/messages`, { text, client_message_id: key }))!.value as { message_id: string; status: string; reason?: string };
+  return { ...pc, mouth, beat, cards, session, say, press: (card: AppCard, decision: string, choice_id?: string) => pack.phone!.press(card, { decision, choice_id }), changes: () => changed,
+    unplug: (yes: boolean) => { up = !yes; }, restart: () => { pack.close?.(); pack = start(); }, phone: () => pack.phone! };
+}
+/** 主人十点说了一句，一分钟后答完。 */
+async function stopped(answer = "改好了，按钮现在是蓝色。") {
+  const o = await open();
+  await o.beat();
+  o.claude([[START + 1000, "把按钮改成蓝色", answer]]);
+  o.hook("claude", CLAUDE, "网站", START + 1000, START + MIN);
+  return o;
+}
+
+test("停下满两分钟没人接着说，出一张卡：哪个 AI、哪个项目、说了什么；在问你的写在问你", async () => {
+  const o = await stopped();
+  clock = START + 2 * MIN;
+  expect(await o.cards()).toEqual([]);
+  clock = START + 3 * MIN + 1;
+  const before = o.changes();
+  const [card, ...more] = await o.cards();
+  expect(o.changes()).toBeGreaterThan(before);
+  expect(more).toEqual([]);
+  expect(card).toMatchObject({ id: `agent_session:claude:${CLAUDE}`, kind: "delivered", label: "Claude · 跑完了", headline: "把按钮改成蓝色", body: "改好了，按钮现在是蓝色。", subject_ref: { type: "agent_session", id: `claude:${CLAUDE}` }, updated_at: iso(START + MIN), primary_navigation: { action: "open_session" } });
+  expect(card.source).toStartWith("网站 · feat/按钮 · ");
+  o.claude([[START + 1000, "把按钮改成蓝色", "两种蓝都行，你要深的还是浅的？"]]);
+  expect((await o.cards())[0]).toMatchObject({ kind: "decide", tone: "wait", label: "Claude · 在问你" });
+});
+
+test("他接着说了、关掉了、点了先不看，卡就没了；又停一次再提；一天前的不提", async () => {
+  const o = await stopped();
+  clock = START + 4 * MIN;
+  const [card] = await o.cards();
+  await o.press(card, "approve");
+  expect(await o.cards()).toEqual([]);
+  o.restart();
+  expect(await o.cards()).toEqual([]);
+  o.hook("claude", CLAUDE, "网站", START + 5 * MIN, START + 6 * MIN);
+  clock = START + 9 * MIN;
+  expect((await o.cards()).length).toBe(1);
+  o.hook("claude", CLAUDE, "网站", START + 10 * MIN, START + 6 * MIN);
+  expect(await o.cards()).toEqual([]);
+  o.hook("claude", CLAUDE, "网站", START + 10 * MIN, START + 11 * MIN);
+  clock = START + 14 * MIN;
+  expect((await o.cards()).length).toBe(1);
+  o.unplug(true);
+  expect(await o.cards()).toEqual([]);
+  o.unplug(false);
+  expect((await o.cards()).length).toBe(1);
+  clock = START + 25 * 60 * MIN;
+  expect(await o.cards()).toEqual([]);
+  clock = START + 14 * MIN;
+  o.hook("claude", CLAUDE, "网站", START + 10 * MIN, START + 11 * MIN, START + 12 * MIN);
+  expect(await o.cards()).toEqual([]);
+});
+
+test("不是他自己聊的不提：程序起的、没他说过话的；不让看的项目不提；插件接上之前就停着的不补提", async () => {
+  const o = await open(() => ({ block: [join(root, "home/私事")] }));
+  await o.beat();
+  clock = START + 10 * MIN;
+  o.codex("跑一下", "好了", { originator: "codex_exec", source: "exec" });
+  o.hook("codex", CODEX, "网站", START + MIN, START + 2 * MIN);
+  o.claude([[START, "跑一下", "好了"]], { entrypoint: "sdk-cli" });
+  o.hook("claude", CLAUDE, "网站", START + MIN, START + 2 * MIN);
+  expect(await o.cards()).toEqual([]);
+  o.codex("跑一下", "好了", { source: { subagent: "review" }, thread_source: "subagent" });
+  o.claude([[START, "[ocs wake] 别的 AI 叫它的", "好了"]]);
+  o.restart();
+  expect(await o.cards()).toEqual([]);
+  o.codex("真是我说的", "好了");
+  o.hook("codex", CODEX, "私事", START + MIN, START + 2 * MIN);
+  expect(await o.cards()).toEqual([]);
+  o.hook("codex", CODEX, "网站", START + MIN, START + 2 * MIN);
+  expect((await o.cards()).map(card => card.headline)).toEqual(["真是我说的"]);
+  // 拔掉再接上，之前停着的就算了；只是重启的，照样提。
+  o.restart();
+  expect((await o.cards()).length).toBe(1);
+  forget(join(root, "plugin"));
+  o.restart();
+  expect(await o.cards()).toEqual([]);
+});
+
+test("点开看得到他说的和它答的；列表里也有；没有的会话、别的地址不答", async () => {
+  const o = await stopped();
+  o.claude([[START - MIN, "先看看登录页", "看完了"], [START + 1000, "把按钮改成蓝色", "密钥是 sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789，改好了"]]);
+  await o.beat();
+  const got = await o.session();
+  expect(got.turns.map(turn => turn.user)).toEqual(["先看看登录页", "把按钮改成蓝色"]);
+  expect(got.turns[1].assistant).toContain("改好了");
+  expect(JSON.stringify(got)).not.toContain("abcdefghijklmnopqrstuvwxyz0123456789");
+  expect(got).toMatchObject({ agent: "claude", project: "网站", branch: "feat/按钮", open: true, resume_command: `claude --resume ${CLAUDE}`, continuation: { can_reply: true }, messages: [] });
+  const list = (await o.phone().ask("agent-sessions"))!.value;
+  expect(checkAppContract("app.agent_session_list.v1", list)).toEqual([]);
+  expect(list).toMatchObject({ sessions: [{ id: `claude:${CLAUDE}`, title: "先看看登录页" }] });
+  expect(await o.phone().ask("agent-sessions/claude%3Anope")).toBeUndefined();
+  expect(await o.phone().ask("别的")).toBeUndefined();
+});
+
+test("回一句：原话送进那个会话，卡收起来，做完马上告诉他；同一句只送一次", async () => {
+  const o = await stopped();
+  clock = START + 4 * MIN;
+  expect((await o.cards()).length).toBe(1);
+  const first = await o.say("  再大一点\n用深蓝  ", "phone-0001");
+  expect((await o.say("  再大一点\n用深蓝  ", "phone-0001")).message_id).toBe(first.message_id);
+  await expect(o.say("换一句", "phone-0001")).rejects.toThrow();
+  expect(await o.cards()).toEqual([]);
+  expect(o.mouth.sent.map(one => [one.agent, one.session_id, one.text, one.cwd])).toEqual([["claude", CLAUDE, "再大一点\n用深蓝", join(o.home, "网站")]]);
+  await expect(o.say("再来一句")).rejects.toThrow("上一句");
+  expect((await o.session()).messages).toMatchObject([{ message_id: first.message_id, client_message_id: "phone-0001", status: "running" }]);
+  o.claude([[START + 1000, "把按钮改成蓝色", "改好了"], [clock + 500, "再大一点\n用深蓝", "加大了，换成深蓝"]]);
+  clock += 5000;
+  o.mouth.now = { status: "completed", text: "加大了，换成深蓝" };
+  const [card] = await o.cards();
+  expect(card).toMatchObject({ id: `agent_session:claude:${CLAUDE}`, label: "Claude · 跑完了", body: "加大了，换成深蓝", updated_at: iso(clock) });
+  const got = await o.session();
+  // 这句话已经在对话里了，页面上不能出现两遍。
+  expect([got.turns.at(-1)!.message_id, got.messages![0].turn_seq, got.messages![0].text]).toEqual([first.message_id, got.turns.at(-1)!.seq, undefined]);
+  await o.press(card, "approve");
+  expect(await o.cards()).toEqual([]);
+});
+
+test("它正忙就等它停下再送；等太久、电脑上占着，说没送到和为什么，不换路子", async () => {
+  const o = await stopped();
+  await o.beat();
+  o.mouth.can = { can_reply: true, busy: true };
+  expect((await o.say("好了叫我")).status).toBe("sending");
+  await o.beat(6);
+  expect(o.mouth.sent).toEqual([]);
+  o.mouth.can = { can_reply: true, busy: false };
+  await o.beat(6);
+  expect(o.mouth.sent.length).toBe(1);
+  o.mouth.now = { status: "completed", text: "好" };
+  await o.beat();
+
+  o.mouth.can = { can_reply: true, busy: true };
+  await o.say("再等等");
+  await o.beat();
+  clock += 11 * MIN;
+  await o.beat(6);
+  const card = (await o.cards())[0];
+  expect([card.label, card.tone, o.mouth.sent.length]).toEqual(["Claude · 没送到", "problem", 1]);
+  expect(card.body).toContain("再等等");
+
+  o.mouth.can = { can_reply: false, held_by: "terminal", reason: "终端里开着" };
+  expect(await o.say("那现在呢")).toMatchObject({ status: "failed", reason: "终端里开着" });
+  await expect(o.say("/clear")).rejects.toThrow("命令");
+  expect(o.mouth.sent.length).toBe(1);
+});
+
+test("主人自己那个窗口正在干活时，Claude 也算忙；他按 Esc 打断过的不算", async () => {
+  const o = await stopped();
+  o.claude([[START + 1000, "把按钮改成蓝色", "改好了"], [START + 5 * MIN, "接着做"]]);
+  o.hook("claude", CLAUDE, "网站", START + 5 * MIN, START + MIN);
+  clock = Date.now(); // 文件刚写过
+  o.hook("claude", CLAUDE, "网站", clock - 1000, clock - MIN);
+  await o.beat();
+  expect((await o.session()).continuation).toMatchObject({ can_reply: true, busy: true });
+  o.claude([[clock - 1000, "接着做"], [clock, "[Request interrupted by user]"]]);
+  expect((await o.session()).continuation).toMatchObject({ can_reply: true, busy: false });
+});
+
+test("送的时候断了：不重发，去问那台收到没有；没收到就说没送到；玄武重启后接着看结果", async () => {
+  const o = await stopped();
+  await o.beat();
+  o.mouth.fail = true;
+  o.mouth.now = null;
+  await o.say("修一下");
+  await o.beat(12);
+  expect(o.mouth.sent.length).toBe(1);
+  expect((await o.cards())[0].label).toBe("Claude · 没送到");
+
+  o.mouth.fail = false;
+  o.mouth.now = { status: "running" };
+  await o.say("再修一下");
+  await o.beat();
+  o.restart();
+  o.mouth.now = { status: "completed", text: "修好了" };
+  expect((await o.cards())[0]).toMatchObject({ label: "Claude · 跑完了", body: "修好了" });
+  expect(o.mouth.sent.length).toBe(2);
+
+  o.mouth.can = { can_reply: true, busy: true };
+  await o.say("还没送出去的");
+  await o.beat();
+  o.restart();
+  o.mouth.can = { can_reply: true, busy: false };
+  expect((await o.cards())[0].label).toBe("Claude · 没送到");
+  expect(o.mouth.sent.length).toBe(2);
+});
+
+test("要批准的弹成加急卡，选项是它自己给的；点了才放行，点拒绝就是拒绝；只能在电脑上点的说清楚", async () => {
+  const o = await stopped();
+  await o.beat();
+  await o.say("推上去");
+  await o.beat();
+  o.mouth.now = { status: "waiting_approval", approval: { id: "ap1", tool: "Bash", detail: "git push", options: [{ id: "once", kind: "allow_once" }, { id: "all", kind: "allow_always", rule: "git push:*" }, { id: "deny", kind: "deny" }], expires_at: iso(clock + 5 * MIN) } };
+  let [card] = await o.cards();
+  expect(card).toMatchObject({ kind: "decide", intent: "session_approval", body: "git push", default_choice: "once", choices: [{ id: "once" }, { id: "all", detail: "git push:*", risk: "high" }], expires_at: iso(clock + 5 * MIN), secondary: [{ decision: "reject" }] });
+  await expect(o.press(card, "approve", "没有的")).rejects.toThrow();
+  await o.press(card, "approve", "all");
+  expect(o.mouth.answered).toMatchObject([{ approval_id: "ap1", option: "all" }]);
+  expect(await o.cards()).toEqual([]);
+
+  o.mouth.now = { status: "waiting_approval", approval: { id: "ap2", tool: "Bash", detail: "rm x", options: [{ id: "once", kind: "allow_once" }, { id: "deny", kind: "deny" }] } };
+  [card] = await o.cards();
+  await o.press(card, "reject");
+  expect(o.mouth.answered[1]).toMatchObject({ approval_id: "ap2", option: "deny" });
+
+  o.mouth.now = { status: "waiting_approval", reason: "在它自己的终端里等着" };
+  [card] = await o.cards();
+  expect([card.label, card.choices, card.intent]).toEqual(["Claude · 在等你批准", undefined, undefined]);
+  expect(card.body).toContain("终端");
+});
