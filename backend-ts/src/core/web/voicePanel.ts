@@ -1,25 +1,26 @@
 /// <reference lib="dom" />
+import { t } from "./i18n.ts";
 import type { VoiceView } from "../app/voice.ts";
 import type { LoginRequest } from "./chatgptPanel.ts";
 import { note, tag } from "./dom.ts";
 
 /** 两项各自试通才保存。密钥只留在密码框里，提交或离开设置时清掉。 */
 export function voicePanel(kind: keyof VoiceView, request: LoginRequest) {
-  const listen = kind === "asr", title = listen ? "语音识别" : "朗读回复";
+  const listen = kind === "asr", title = listen ? t("asr") : t("tts");
   const address = tag("input", "ds-input", { type: "url", required: "", placeholder: "https://api.openai.com/v1" });
   const model = tag("input", "ds-input", { required: "", spellcheck: "false" });
   const voice = tag("input", "ds-input", { placeholder: "alloy", spellcheck: "false" });
   const key = tag("input", "ds-input", { type: "password", autocomplete: "new-password" });
   const field = (label: string, input: HTMLInputElement) => tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, label), input);
-  const save = tag("button", "ds-btn", { type: "submit" }, "试用并保存");
-  const remove = tag("button", "ds-btn ds-btn--danger", { type: "button" }, "移除服务");
+  const save = tag("button", "ds-btn", { type: "submit" }, t("testVoice"));
+  const remove = tag("button", "ds-btn ds-btn--danger", { type: "button" }, t("removeService"));
   const message = tag("div", "lab-note", { role: "status" });
   const status = note("");
   const root = tag("form", "lab-section", { "aria-label": title, autocomplete: "off" },
     tag("h2", "", {}, title), status,
-    field("服务地址", address), field("模型", model), !listen && field("音色", voice), field("密钥", key),
-    note(listen ? "用一秒静音试识别。手机录音转成文字后，玄武不留录音。" : "用“你好，我是玄武。”试朗读。"),
-    note("试用可能收费。密钥只存在这台电脑上。"),
+    field(t("serviceUrl"), address), field(t("models"), model), !listen && field(t("voice"), voice), field(t("key"), key),
+    note(listen ? t("asrHint") : t("ttsHint")),
+    note(t("voiceBilling")),
     tag("div", "lab-actions", {}, save, remove), message);
   let current: VoiceView[typeof kind], ready = false, busy = false;
   function reset() {
@@ -27,8 +28,8 @@ export function voicePanel(kind: keyof VoiceView, request: LoginRequest) {
     model.value = current?.model ?? (listen ? "whisper-1" : "tts-1");
     voice.value = current?.voice ?? "alloy";
     key.value = "";
-    key.placeholder = current?.hasKey ? "留空沿用原密钥，换地址请重填" : "服务不需要密钥时留空";
-    status.textContent = (current ? "已接上。" : "还没接上。") + "请用兼容 OpenAI 的接口。";
+    key.placeholder = current?.hasKey ? t("keyOnChange") : t("optionalHint");
+    status.textContent = (current ? t("configured") : t("notConfigured")) + t("openaiHint");
     remove.hidden = !current;
   }
   function show(next: VoiceView) {
@@ -45,9 +46,9 @@ export function voicePanel(kind: keyof VoiceView, request: LoginRequest) {
     key.value = "";
     busy = true;
     for (const box of fields) box.disabled = true;
-    message.replaceChildren(tag("span", "ds-spinner"), act === "save" ? " 正在试用…" : " 正在移除…");
+    message.replaceChildren(tag("span", "ds-spinner"), act === "save" ? t("testing") : t("removing"));
     const answer = await request(body, error => message.replaceChildren(tag("span", "lab-problem", {}, error)));
-    if (answer) message.textContent = act === "save" ? "试通了，已保存。重新打开手机 App 就能用。" : "已移除服务和密钥。";
+    if (answer) message.textContent = act === "save" ? t("voiceSaved") : t("voiceRemoved");
     for (const box of fields) box.disabled = false;
     busy = false;
   }

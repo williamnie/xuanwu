@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
+import { t, zh, localize, locale, preference, setLanguage } from "./i18n.ts";
 import type { Board } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { boardPanel } from "./board.ts";
@@ -32,20 +33,20 @@ async function ask(path: string, body: unknown, report = say): Promise<Record<st
       const given = await codeFrom(answer.command ?? "", answer.error ?? "");
       return given ? await ask(path, { ...body as object, code: given }, report) : undefined;
     }
-    report(response.ok ? "" : answer.error ?? "没办成");
+    report(response.ok ? "" : answer.error ?? t("failed"));
     return response.ok ? answer : undefined;
-  } catch { report("连不上玄武，看看它还在不在跑"); return undefined; }
+  } catch { report(t("unreachable")); return undefined; }
 }
 const say = (text: string) => { problem.textContent = text; problem.hidden = !text; };
 
 // —— 固定的骨架，输入框都在这里，重画时不会动到它们 ——
-const about = note("对外动作全是假的");
+const about = note("");
 const date = tag("span", "lab-date-label");
 const time = tag("span");
 const clock = tag("time", "lab-clock", {}, date, time);
 const status = tag("span", "ds-status-pill");
 const speed = tag("div", "lab-speed");
-const trial = tag("button", "ds-btn ds-btn--sm lab-trial", { type: "button", "aria-expanded": "false", "aria-controls": "lab-speed" }, "试用");
+const trial = tag("button", "ds-btn ds-btn--sm lab-trial", { type: "button", "aria-expanded": "false", "aria-controls": "lab-speed" });
 const tools = tag("div", "lab-tools", { id: "lab-speed" }, about, speed);
 trial.onclick = () => trial.setAttribute("aria-expanded", String(trial.getAttribute("aria-expanded") !== "true"));
 document.addEventListener("click", event => {
@@ -53,23 +54,24 @@ document.addEventListener("click", event => {
 });
 trial.hidden = tools.hidden = clock.hidden = true;
 const chat = conversation(say);
-const desk = tag("section", "lab-desk", { "aria-label": "等着你的" });
+const desk = tag("section", "lab-desk");
 const problem = tag("p", "lab-problem", { role: "alert" });
 problem.hidden = true;
-const input = tag("textarea", "", { "data-draft": "对话", placeholder: "跟玄武说点什么", "aria-label": "跟玄武说点什么", rows: "2", role: "combobox", "aria-autocomplete": "list", "aria-controls": "lab-mention", "aria-expanded": "false" });
-const send = tag("button", "ds-send", { type: "submit", "aria-label": "发送" }, icon("send", 14));
+const input = tag("textarea", "", { "data-draft": "chat", rows: "2", role: "combobox", "aria-autocomplete": "list", "aria-controls": "lab-mention", "aria-expanded": "false" });
+const send = tag("button", "ds-send", { type: "submit" }, icon("send", 14));
 const files = uploads({ report: say });
-const attach = tag("button", "ds-icon-btn", { type: "button", title: "加图片或文件，也可以直接粘贴、拖进来", "aria-label": "加图片或文件" }, icon("paperclip", 14));
+const attach = tag("button", "ds-icon-btn", { type: "button" }, icon("paperclip", 14));
 /** 打 @ 弹出来的：点名派给哪个代码 AI、说的是哪个项目。 */
 const menu = mentionMenu(input);
-const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, note("Enter 发送，Shift+Enter 换行，@ 点名 AI 或项目"), tag("span", "spacer"), send));
-const tabs = tag("nav", "ds-tabs", { "aria-label": "看哪些" });
+const hint = note("");
+const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, hint, tag("span", "spacer"), send));
+const tabs = tag("nav", "ds-tabs");
 const side = tag("div", "lab-side-body");
 const settings = settingsPanel({ ask, post, go, render });
 /** 顶栏、设置分类和来信都能从网址直接打开。 */
 let where = location.hash.slice(1);
 let conversationPage = "";
-const views = tag("nav", "ds-tabs lab-views", { "aria-label": "看对话还是别的页" });
+const views = tag("nav", "ds-tabs lab-views");
 const itemOf = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${encodeURIComponent(item)}`, { signal: AbortSignal.timeout(10_000) }).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
 const board = boardPanel({
   projects: () => state?.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined,
@@ -110,7 +112,7 @@ function layout(): void {
   app.dataset.wide = String(aside.hidden);
 }
 
-const theme = tag("button", "ds-icon-btn", { type: "button", "aria-label": "切换深浅色" });
+const theme = tag("button", "ds-icon-btn", { type: "button" });
 function paintTheme(value: string): void {
   document.documentElement.dataset.theme = value;
   theme.replaceChildren(icon(value === "dark" ? "sun" : "moon", 15));
@@ -121,23 +123,46 @@ theme.onclick = () => { const value = document.documentElement.dataset.theme ===
 const app = document.getElementById("app")!;
 const aside = tag("aside", "lab-side", {}, tabs, side, ...Object.values(panels).map(one => one.side));
 for (const one of Object.values(panels)) one.root.hidden = true;
-const stopAll = button("全停", () => post("stop", { ref: "all" }), { icon: "circle-stop", danger: true, title: "停下所有在办的事，不经过模型" });
+const stopAll = button("", () => post("stop", { ref: "all" }), { danger: true });
+const brand = tag("strong");
 app.className = "lab";
 app.hidden = true;
 app.append(
   tag("header", "lab-top", {},
-    tag("div", "lab-brand", {}, tag("strong", "", {}, "玄武")), views,
+    tag("div", "lab-brand", {}, brand), views,
     clock, status, tag("span", "spacer"), trial, tools,
     stopAll, theme),
   tag("main", "lab-main bg-grid-tech", {}, chat.search, chat.root, settings.root, ...Object.values(panels).map(one => one.root), tag("div", "lab-bottom", {}, last, desk, problem, composer)), aside);
 layout();
+
+localize(() => {
+  document.documentElement.lang = locale();
+  document.title = brand.textContent = t("brand");
+  about.textContent = t("simulated");
+  trial.textContent = t("trial");
+  desk.ariaLabel = t("pending");
+  input.placeholder = input.ariaLabel = t("prompt");
+  send.ariaLabel = t("send");
+  attach.title = t("attachHint");
+  attach.ariaLabel = t("attach");
+  files.localize();
+  hint.textContent = t("composerHint");
+  tabs.ariaLabel = t("sidebar");
+  views.ariaLabel = t("navigation");
+  theme.ariaLabel = t("theme");
+  stopAll.title = t("stopAllHint");
+  stopAll.replaceChildren(icon("circle-stop", 13), t("stopAll"));
+});
+window.addEventListener("languagechange", () => {
+  if (preference === "auto") { setLanguage("auto"); render(); }
+});
 
 composer.onsubmit = async event => {
   event.preventDefault();
   const text = input.value.trim();
   const mine = files.drafts;
   if ((!text && !mine.length) || sending) return;
-  if (mine.some(draft => !draft.id)) return say(mine.some(draft => draft.problem) ? "有附件没传上去，去掉它再发" : "附件还在传，传完再发");
+  if (mine.some(draft => !draft.id)) return say(mine.some(draft => draft.problem) ? t("removeFailed") : t("waitUploads"));
   sending = true;
   const ok = await post("say", { text, files: mine.map(draft => draft.id), key: crypto.randomUUID() });
   sending = false;
@@ -160,7 +185,7 @@ function render(): void {
   const s = state;
   if (!s) return;
   const tone = !linked || s.problem ? "error" : s.thinking || s.forwarding ? "running" : "idle";
-  const word = !linked ? "断开了" : s.problem ? "模型出错" : s.thinking ? `在想${s.thinking.from === "owner" ? "" : `：${s.thinking.name}`}` : s.forwarding ? "在拨钟" : "闲着";
+  const word = !linked ? t("disconnected") : s.problem ? t("modelError") : s.thinking ? t("thinking", s.thinking.from === "owner" ? "" : t("colonValue", s.thinking.name)) : s.forwarding ? t("advancing") : t("idle");
   paint(status, [tone, word], () => { status.dataset.tone = tone; return [tag("span", "", { title: word }, word)]; });
   app.hidden = false;
   clock.hidden = trial.hidden = tools.hidden = s.real || !!s.onboarding;
@@ -173,18 +198,19 @@ function render(): void {
     if (draft) { restore(draft); draft = undefined; }
     return;
   }
-  paint(speed, s.forwarding, () => ([["10 分钟", { minutes: 10 }], ["1 小时", { minutes: 60 }], ["1 天", { minutes: 1440 }], ["下一件事", { to: "next" }]] as const)
-    .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
+  paint(speed, s.forwarding, () => ([[t("tenMinutes"), { minutes: 10 }], [t("hour"), { minutes: 60 }], [t("day"), { minutes: 1440 }], [t("nextEvent"), { to: "next" }]] as const)
+    .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? t("nextEventHint") : t("forwardHint", text) })));
+  const names: Record<string, string> = { projects: t("projects"), issues: t("board"), diary: t("diary") };
   const pages = s.pages.filter(one => panels[one.id]);
   const category = settingsRoute(where, s);
   const active = category ? "settings" : pages.find(page => page.id === where)?.id ?? "";
   if (!active) conversationPage = where === "letters" && s.letters ? "letters" : "";
   const attention = needsAttention(s);
-  paint(views, [active, attention, pages.map(one => [one.id, one.name])], () =>
-    [["", "对话"], ...pages.map(one => [one.id, one.name]), ["settings", "设置"]].map(([id, text]) => {
+  paint(views, [active, attention, pages.map(one => one.id)], () =>
+    [["", t("chat")], ...pages.map(one => [one.id, names[one.id]]), ["settings", t("settings")]].map(([id, text]) => {
       const dot = id === "settings" && attention && tag("span", "lab-dot", { "aria-hidden": "true" });
       const one = tag("button", "", { type: "button", ...(active === id ? { "aria-current": "page" } : {}) }, text, dot);
-      if (dot) one.title = "有事等你处理";
+      if (dot) one.title = t("attention");
       one.onclick = () => { if (active !== id) go(id || conversationPage); };
       return one;
     }));
@@ -195,7 +221,7 @@ function render(): void {
     if (page && !one.root.hidden) one.show(page.view);
   }
   const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 200) ?? "";
-  last.textContent = s.thinking?.from === "owner" ? "玄武正在想" : heard?.how === "system" ? said : said && `玄武：${said}`;
+  last.textContent = s.thinking?.from === "owner" ? t("thinkingNow") : heard?.how === "system" ? said : said && t("lastReply", said);
   layout();
   chat.show(s);
   if (paint(desk, [s.asks, s.approvers, s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s))) chat.resized();
@@ -207,7 +233,7 @@ function render(): void {
         one.onclick = () => { if (id !== conversationPage) go(id); };
         return one;
       };
-      return [tab("", "在办"), s.letters && tab("letters", "来信")];
+      return [tab("", t("active")), s.letters && tab("letters", t("inbox"))];
     });
     if (letters) {
       if (draft?.edit === "care") editingCare = true;
@@ -232,7 +258,7 @@ function tickClock(): void {
   }
   for (const at of desk.querySelectorAll<HTMLElement>("[data-due]")) {
     const left = Math.max(0, Math.ceil((Number(at.dataset.due) - now()) / 1000));
-    at.textContent = left ? `${left} 秒后开始` : "马上开始";
+    at.textContent = left ? t("startsIn", left) : t("imminent");
   }
 }
 
@@ -256,62 +282,62 @@ function card(ref: string, tone: string, kind: string, title: string, details: K
 const detail = (text: string) => text ? tag("div", "detail", {}, text) : null;
 
 /** 真用时网页上点不了同意：玄武能用主人的 Chrome，网页上的按钮它也按得到。 */
-const agree = (s: State, ref: string) => s.approvers ? null : button("同意", () => post("card", { ref, ok: true }), { icon: "check", small: true });
-const elsewhere = (s: State) => s.approvers && detail(s.approvers.length ? `同意要在${s.approvers.join("、")}上点` : "同意要在桌宠或手机上点。还没配，先到“设备”里配一台");
+const agree = (s: State, ref: string) => s.approvers ? null : button(t("approve"), () => post("card", { ref, ok: true }), { icon: "check", small: true });
+const elsewhere = (s: State) => s.approvers && detail(s.approvers.length ? t("approveOn", s.approvers.join(t("listSeparator"))) : t("pairFirst"));
 
 function deskCards(s: State): Kid[] {
   const cards = s.waiting.map(item => {
-    const stop = (text = "取消") => button(text, () => post("cancel", { ref: item.ref }), { icon: "x", danger: true, small: true });
+    const stop = (text = t("cancel")) => button(text, () => post("cancel", { ref: item.ref }), { icon: "x", danger: true, small: true });
     const why = [detail(item.cause), detail(item.note)];
     if (item.kind === "countdown") {
-      const left = tag("strong", "lab-left", item.dueAt === null ? {} : { "data-due": String(item.dueAt) }, s.spokeIn && s.spokeIn !== "网页" ? `你是在${s.spokeIn}上说的，那边看到了才开始数` : "准备开始");
-      return card(item.ref, "warn", "倒计时", item.text, [left, ...why], [stop()]);
+      const left = tag("strong", "lab-left", item.dueAt === null ? {} : { "data-due": String(item.dueAt) }, s.spokeIn && s.spokeIn !== zh.web ? t("countdownOn", s.spokeIn) : t("readyToStart"));
+      return card(item.ref, "warn", t("countdown"), item.text, [left, ...why], [stop()]);
     }
-    if (item.kind === "card") return card(item.ref, "warn", "等你点", item.text, [...why, elsewhere(s)], [
-      agree(s, item.ref), button("不做", () => post("card", { ref: item.ref, ok: false }), { icon: "x", small: true })]);
-    if (item.kind === "held") return card(item.ref, "idle", "按住了", item.text, [detail("你说了话，它读完再决定。还没有做"), ...why], [stop()]);
-    if (item.kind === "later") return card(item.ref, "idle", "先定好的", item.text, [detail(item.when || (item.dueAt ? `${dayText(item.dueAt)} ${clockText(item.dueAt)} 自动做` : "")), ...why], [stop()]);
-    if (item.kind === "started") return card(item.ref, "warn", "在做", item.text, why, []);
-    return card(item.ref, "error", "结果不清楚", item.text, [detail("动手了，没拿到回执。它会去查，查不清会问你"), ...why], []);
+    if (item.kind === "card") return card(item.ref, "warn", t("approval"), item.text, [...why, elsewhere(s)], [
+      agree(s, item.ref), button(t("decline"), () => post("card", { ref: item.ref, ok: false }), { icon: "x", small: true })]);
+    if (item.kind === "held") return card(item.ref, "idle", t("held"), item.text, [detail(t("heldReason")), ...why], [stop()]);
+    if (item.kind === "later") return card(item.ref, "idle", t("scheduled"), item.text, [detail(item.when || (item.dueAt ? t("autoAt", dayText(item.dueAt), clockText(item.dueAt)) : "")), ...why], [stop()]);
+    if (item.kind === "started") return card(item.ref, "warn", t("working"), item.text, why, []);
+    return card(item.ref, "error", t("unknownResult"), item.text, [detail(t("noReceipt")), ...why], []);
   });
-  return [...s.asks.map(row => card(row.ref, "warn", "网页上要改", row.text, [elsewhere(s)], [button("算了", () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })])), ...cards, ...s.grants.filter(row => row.state === "card").map(row => card(row.ref, "warn", "长期授权，点了才生效", row.text, [elsewhere(s)], [
-    agree(s, row.ref), button("不要", () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })]))];
+  return [...s.asks.map(row => card(row.ref, "warn", t("webChange"), row.text, [elsewhere(s)], [button(t("dismiss"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })])), ...cards, ...s.grants.filter(row => row.state === "card").map(row => card(row.ref, "warn", t("grantRequest"), row.text, [elsewhere(s)], [
+    agree(s, row.ref), button(t("reject"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })]))];
 }
 
-const stopOf = (ref: string) => button("停", () => post("stop", { ref }), { icon: "circle-stop", small: true, title: `停掉 ${ref} 和它下面的事，不经过模型` });
+const stopOf = (ref: string) => button(t("stop"), () => post("stop", { ref }), { icon: "circle-stop", small: true, title: t("stopHint", ref) });
 
 function todoTab(s: State): Kid[] {
   const open = s.todos.filter(todo => todo.state === "open");
   return [
-    section(`在办 ${open.length}`, open.map(todo => row(`${todo.ref} ${todo.title}`, [
-      note(`${todo.by === "主人" ? "你交代的" : `${todo.by}提的`}${todo.nextAt ? `，${dayText(todo.nextAt)} ${clockText(todo.nextAt)} 再看` : ""}`), todo.next ? note(`下一步：${todo.next}`) : null, todo.known ? note(`知道的：${todo.known}`) : null,
-    ], [stopOf(todo.ref)])), "没有在办的事"),
-    section("派出去的活", s.jobs.map(job => row(`${job.ref} ${job.task}`, [note(`${dayText(job.startedAt)} ${clockText(job.startedAt)} 开始${job.progress ? `，${job.progress}` : ""}${s.real ? "" : "。活是假的，结果到“模拟外面”里填"}`)], [stopOf(job.ref)])), "没有在跑的活"),
-    section("闹钟和提醒", s.alarms.map(alarm => row(`${dayText(alarm.at)} ${clockText(alarm.at)}`, [note(`${alarm.text}${alarm.repeat ? `（${{ daily: "每天", weekly: "每周", monthly: "每月" }[alarm.repeat] ?? alarm.repeat}）` : ""}${alarm.paused ? "（暂停了）" : ""}`)], [button("取消", () => post("stop", { ref: alarm.ref }), { icon: "x", small: true })], alarm.paused)), "没有定好的闹钟"),
-    section("办完的和停掉的", s.todos.filter(todo => todo.state !== "open").map(todo => row(`${todo.ref} ${todo.title}`, [note(todo.state === "done" ? "办完了" : "停了，要接着办就跟它说")], [], true)), "还没有"),
+    section(t("activeCount", open.length), open.map(todo => row(`${todo.ref} ${todo.title}`, [
+      note(`${todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by)}${todo.nextAt ? t("revisit", dayText(todo.nextAt), clockText(todo.nextAt)) : ""}`), todo.next ? note(t("nextStep", todo.next)) : null, todo.known ? note(t("known", todo.known)) : null,
+    ], [stopOf(todo.ref)])), t("noActive")),
+    section(t("jobs"), s.jobs.map(job => row(`${job.ref} ${job.task}`, [note(t("jobStarted", dayText(job.startedAt), clockText(job.startedAt), job.progress ? t("commaValue", job.progress) : "", s.real ? "" : t("demoJob")))], [stopOf(job.ref)])), t("noJobs")),
+    section(t("alarms"), s.alarms.map(alarm => row(`${dayText(alarm.at)} ${clockText(alarm.at)}`, [note(`${alarm.text}${alarm.repeat ? t("parenthetical", { daily: t("daily"), weekly: t("weekly"), monthly: t("monthly") }[alarm.repeat] ?? alarm.repeat) : ""}${alarm.paused ? t("pausedSuffix") : ""}`)], [button(t("cancel"), () => post("stop", { ref: alarm.ref }), { icon: "x", small: true })], alarm.paused)), t("noAlarms")),
+    section(t("closed"), s.todos.filter(todo => todo.state !== "open").map(todo => row(`${todo.ref} ${todo.title}`, [note(todo.state === "done" ? t("finished") : t("stopped"))], [], true)), t("nothingYet")),
   ];
 }
 
-const ROUTE: Record<string, string> = { sorting: "在分", wake: "叫醒了它", report: "等着进汇报", reported: "汇报过了", keep: "只存着" };
 function lettersTab(letters: NonNullable<State["letters"]>): Kid[] {
-  const line = (item: typeof letters.list[number]) => row(`${item.name}：${item.text}`, [note(`${dayText(item.at)} ${clockText(item.at)}，${item.from}；${ROUTE[item.to]}${item.why ? `，${item.why}` : ""}`)],
-    item.to === "wake" || item.to === "sorting" ? [] : [button("叫它看", () => post("wake", { id: item.id }), { small: true, title: "这封还是交给它办" })], item.to === "keep");
+  const ROUTE: Record<string, string> = { sorting: t("sorting"), wake: t("woke"), report: t("forReport"), reported: t("reported"), keep: t("filed") };
+  const line = (item: typeof letters.list[number]) => row(t("attributed", item.name, item.text), [note(t("letterMeta", dayText(item.at), clockText(item.at), item.from, ROUTE[item.to], item.why ? t("commaValue", item.why) : ""))],
+    item.to === "wake" || item.to === "sorting" ? [] : [button(t("wake"), () => post("wake", { id: item.id }), { small: true, title: t("wakeHint") })], item.to === "keep");
   return [
-    section("什么该叫我", [editingCare ? editor("care", "改什么该叫我", letters.care, 8, text => post("care", { text }), () => { editingCare = false; render(); })
-      : tag("div", "lab-habits", {}, letters.care ? prose(letters.care) : note("还没写。例如：客户 A 的任何变化都告诉我；项目丙我不管了。也可以直接跟它说"), button("改", async () => { editingCare = true; render(); }, { small: true }))], ""),
-    section("别人的来信", letters.list.map(line), "还没有。别人说的话先分一遍：该办的叫醒它，不急的攒进早晚 8 点的汇报，别的只存着"),
+    section(t("notifyWhen"), [editingCare ? editor("care", t("editNotifications"), letters.care, 8, text => post("care", { text }), () => { editingCare = false; render(); })
+      : tag("div", "lab-habits", {}, letters.care ? prose(letters.care) : note(t("notifyHint")), button(t("edit"), async () => { editingCare = true; render(); }, { small: true }))], ""),
+    section(t("incoming"), letters.list.map(line), t("emptyInbox")),
   ];
 }
 
 /** 填码的一栏。send 返回要告诉主人的毛病，空着就是成了。 */
 function codeForm(title: string, words: string, command: string, go: string, send: (code: string) => Promise<string>, cancel?: () => void): { form: HTMLFormElement; box: HTMLInputElement } {
-  const box = tag("input", "ds-input", { maxlength: "20", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", "aria-label": "一次性的码" });
+  const box = tag("input", "ds-input", { maxlength: "20", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", "aria-label": t("oneTimeCode") });
   const wrong = tag("p", "lab-problem", { role: "alert" });
   wrong.hidden = true;
   const form = tag("form", "lab-gate", {}, tag("h1", "", {}, title), note(words),
-    tag("code", "lab-code", {}, command), tag("div", "lab-actions", {}, button("复制", () => navigator.clipboard.writeText(command), { small: true })),
-    tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, "一次性的码"), box), wrong,
-    tag("div", "lab-actions", {}, tag("button", "ds-btn ds-btn--primary", { type: "submit" }, go), cancel ? button("取消", async () => cancel(), {}) : null));
+    tag("code", "lab-code", {}, command), tag("div", "lab-actions", {}, button(t("copy"), () => navigator.clipboard.writeText(command), { small: true })),
+    tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, t("oneTimeCode")), box), wrong,
+    tag("div", "lab-actions", {}, tag("button", "ds-btn ds-btn--primary", { type: "submit" }, go), cancel ? button(t("cancel"), async () => cancel(), {}) : null));
   form.onsubmit = async event => { event.preventDefault(); wrong.textContent = await send(box.value); wrong.hidden = !wrong.textContent; };
   return { form, box };
 }
@@ -320,8 +346,8 @@ function codeForm(title: string, words: string, command: string, go: string, sen
 function codeFrom(command: string, why: string): Promise<string | undefined> {
   return new Promise(yes => {
     const end = (code?: string) => { over.remove(); yes(code); };
-    const { form, box } = codeForm("要确认是你本人", `${why}。在玄武这台电脑上打开你自己的终端，运行下面这行，把出来的码填进来。`, command, "继续", async code => { if (!code.trim()) return "还没填"; end(code); return ""; }, () => end());
-    const over = tag("div", "lab-gate-page lab-over", { role: "dialog", "aria-modal": "true", "aria-label": "要确认是你本人" }, form);
+    const { form, box } = codeForm(t("verify"), t("verifyHint", why), command, t("proceed"), async code => { if (!code.trim()) return t("enterCode"); end(code); return ""; }, () => end());
+    const over = tag("div", "lab-gate-page lab-over", { role: "dialog", "aria-modal": "true", "aria-label": t("verify") }, form);
     over.onkeydown = event => { if (event.key === "Escape") end(); };
     document.body.append(over);
     box.focus();
@@ -331,10 +357,10 @@ function codeFrom(command: string, why: string): Promise<string | undefined> {
 /** 还没认过这个浏览器：整页只有填码的一栏。 */
 function gate(command: string): void {
   draft = undefined;
-  const { form, box } = codeForm("这个浏览器还没认过", "在玄武这台电脑上打开你自己的终端，运行下面这行，把出来的码填进来。认一次就记住了。", command, "进入", async code => {
+  const { form, box } = codeForm(t("newBrowser"), t("browserHint"), command, t("enter"), async code => {
     const answer = await fetch("/api/enter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => undefined);
     if (answer?.ok) { location.reload(); return ""; }
-    return (await answer?.json().catch(() => undefined) as { error?: string } | undefined)?.error ?? "连不上玄武，看看它还在不在跑";
+    return (await answer?.json().catch(() => undefined) as { error?: string } | undefined)?.error ?? t("unreachable");
   });
   app.querySelector<HTMLDialogElement>("dialog[open]")?.close();
   app.hidden = false;

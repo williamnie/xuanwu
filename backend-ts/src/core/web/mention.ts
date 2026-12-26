@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { t, localize } from "./i18n.ts";
 import { note, tag } from "./dom.ts";
 
 /** 光标前面正在打的 @。前面紧挨着字母数字的不算，那是邮箱。 */
@@ -17,16 +18,18 @@ export interface Option { id: string; name: string; /** 打这些也找得到。
 /** AI 在前，项目在后。用不了的 AI 只变灰，点了名玄武会说为什么。 */
 export const optionsOf = ({ agents = [], projects = [] }: Mentions): Option[] => [
   ...agents.map(({ id, name, problem }) => ({ id, name, also: [], project: false, off: !!problem, note: "" })),
-  ...projects.map(({ id, aliases, note }) => ({ id, name: id, also: aliases, project: true, off: false, note: `项目，${note}` })),
+  ...projects.map(({ id, aliases, note }) => ({ id, name: id, also: aliases, project: true, off: false, note: t("projectNote", note) })),
 ];
 /** 编号、名字、别名的开头对得上的。 */
 export const pick = <T extends { id: string; name: string; also: string[] }>(all: T[], word: string): T[] => all.filter(one => [one.id, one.name, ...one.also].some(name => name.toLowerCase().startsWith(word.toLowerCase())));
 
 /** 输入框上面弹出来的名单。key 先问它要不要这个键。 */
 export function mentionMenu(input: HTMLTextAreaElement): { root: HTMLElement; key(event: KeyboardEvent): boolean } {
-  const root = tag("div", "lab-mention", { role: "listbox", id: "lab-mention", "aria-label": "派给谁、哪个项目" });
+  const root = tag("div", "lab-mention", { role: "listbox", id: "lab-mention" });
   root.hidden = true;
   let all: Option[] = [], shown: Option[] = [], chosen = 0, asked = false;
+  let source: Mentions = {};
+  localize(() => { root.ariaLabel = t("mention"); all = optionsOf(source); });
   function close(): void { root.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
   function choose(one: Option): void {
     const next = mentionAt(input.value, input.selectionStart)?.put(one.id);
@@ -40,7 +43,7 @@ export function mentionMenu(input: HTMLTextAreaElement): { root: HTMLElement; ke
     chosen = Math.min(chosen, shown.length - 1);
     root.replaceChildren(...shown.map((one, i) => {
       const row = tag("div", "lab-mention-row", { role: "option", id: `lab-mention-${i}`, "aria-selected": String(i === chosen), "aria-disabled": String(one.off) },
-        tag("strong", "", {}, one.name), one.project ? null : tag("code", "", {}, `@${one.id}`), one.note ? note([one.note, one.also.length && `也叫 ${one.also.join("、")}`].filter(Boolean).join("，")) : null);
+        tag("strong", "", {}, one.name), one.project ? null : tag("code", "", {}, `@${one.id}`), one.note ? note([one.note, one.also.length && t("aliases", one.also.join(t("listSeparator")))].filter(Boolean).join(t("comma"))) : null);
       row.onpointerdown = event => { event.preventDefault(); choose(one); };
       return row;
     }));
@@ -52,7 +55,7 @@ export function mentionMenu(input: HTMLTextAreaElement): { root: HTMLElement; ke
   input.oninput = () => {
     const open = !!mentionAt(input.value, input.selectionStart);
     // 每次重新打 @ 都问一遍，刚装上、刚登记的也看得到。
-    if (open && !asked) void fetch("/api/agents").then(answer => answer.json()).then(list => { all = optionsOf(list as Mentions); paint(); }, () => undefined);
+    if (open && !asked) void fetch("/api/agents").then(answer => answer.json()).then(list => { source = list as Mentions; all = optionsOf(source); paint(); }, () => undefined);
     asked = open;
     chosen = 0;
     paint();

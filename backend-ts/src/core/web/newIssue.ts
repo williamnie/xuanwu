@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { t, machineName } from "./i18n.ts";
 import type { ManualIssue } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { icon, note, tag } from "./dom.ts";
@@ -11,51 +12,51 @@ export function newIssue(filter: string, view: ProjectsView | undefined, create:
   const field = (label: string, control: HTMLElement) => tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, label), control);
   const option = (value: string, text: string) => tag("option", "", { value }, text);
   const projects = view?.projects.filter(one => !one.hidden || one.name === filter) ?? [];
-  const project = tag("select", "ds-input", {}, ...projects.map(one => option(one.name, one.name)), option("", "手动填写目录"));
+  const project = tag("select", "ds-input", {}, ...projects.map(one => option(one.name, one.name)), option("", t("manualPath")));
   const previous = localStorage.getItem("lab-issue-project");
   const current = filter || projects.find(one => one.name === previous)?.name || projects[0]?.name;
-  const path = tag("input", "ds-input", { placeholder: "例如 ~/代码/网站 或 /srv/site", maxlength: "1000" });
-  const folder = field("项目目录", path);
+  const path = tag("input", "ds-input", { placeholder: t("pathExample"), maxlength: "1000" });
+  const folder = field(t("projectPath"), path);
   if (current && projects.some(one => one.name === current)) project.value = current;
   else if (current) { project.value = ""; if (/^[~/]/.test(current)) path.value = current; }
 
-  const goal = tag("textarea", "ds-textarea", { rows: "6", required: "", maxlength: "20000", placeholder: "要做什么，怎样算完成？例如，刷新消息页后，同一条消息只显示一次。" });
-  const title = tag("input", "ds-input", { maxlength: "200", placeholder: "留空时取描述的第一行" });
-  const agent = tag("select", "ds-input", {}, option("", "跟随项目设置"), ...(view?.agents ?? []).map(one => option(one.id, one.name)));
+  const goal = tag("textarea", "ds-textarea", { rows: "6", required: "", maxlength: "20000", placeholder: t("goalHint") });
+  const title = tag("input", "ds-input", { maxlength: "200", placeholder: t("titleHint") });
+  const agent = tag("select", "ds-input", {}, option("", t("projectDefault")), ...(view?.agents ?? []).map(one => option(one.id, one.name)));
   const machine = tag("select", "ds-input");
-  const where = field("执行电脑", machine);
+  const where = field(t("machine"), machine);
   function chooseProject() {
     folder.hidden = path.disabled = !!project.value;
     path.required = !project.value;
     const selected = projects.find(one => one.name === project.value);
     const choices = (view?.machines ?? []).filter(one => !selected || selected.places.some(place => place.machine === one.name));
-    machine.replaceChildren(...selected ? [option("", "跟随项目设置")] : [], ...choices.map(one => option(one.name, one.name + (one.online ? "" : "（离线）"))));
+    machine.replaceChildren(...selected ? [option("", t("projectDefault"))] : [], ...choices.map(one => option(one.name, machineName(one.name) + (one.online ? "" : t("offlineSuffix")))));
     where.hidden = !choices.length || (choices.length === 1 && (!selected || !!selected.place));
   }
   project.onchange = chooseProject;
   chooseProject();
 
   const queue = tag("input", "", { type: "checkbox" });
-  const submit = tag("button", "ds-btn ds-btn--primary", { type: "submit" }, "创建 Issue");
-  const cancel = tag("button", "ds-btn", { type: "button" }, "取消");
-  const close = tag("button", "ds-icon-btn", { type: "button", "aria-label": "关闭" }, icon("x", 14));
+  const submit = tag("button", "ds-btn ds-btn--primary", { type: "submit" }, t("createIssue"));
+  const cancel = tag("button", "ds-btn", { type: "button" }, t("cancel"));
+  const close = tag("button", "ds-icon-btn", { type: "button", "aria-label": t("close") }, icon("x", 14));
   const wrong = tag("div", "lab-problem", { role: "alert", hidden: "" });
   const report = (text: string) => { wrong.textContent = text; wrong.hidden = !text; };
-  const attach = tag("button", "ds-btn ds-btn--sm", { type: "button" }, icon("paperclip", 13), "添加图片");
-  const hint = tag("span", "lab-note", { role: "status" }, "可直接粘贴或拖入，最多 10 张");
+  const attach = tag("button", "ds-btn ds-btn--sm", { type: "button" }, icon("paperclip", 13), t("attachImages"));
+  const hint = tag("span", "lab-note", { role: "status" }, t("imageHint"));
   const files = uploads({ imagesOnly: true, report, changed(pending, problem) {
     submit.disabled = pending || !!problem;
     hint.className = problem ? "lab-problem" : "lab-note";
-    hint.textContent = problem ? `${problem}，请移除后重试` : pending ? "正在上传图片…" : "可直接粘贴或拖入，最多 10 张";
+    hint.textContent = problem ? t("removeAndRetry", problem) : pending ? t("uploading") : t("imageHint");
   } });
   attach.onclick = () => files.picker.click();
   const form = tag("form", "lab-gate", {},
-    tag("header", "lab-row", {}, tag("h1", "lab-row-main", { id: "lab-new-title" }, "新建 Issue"), close),
-    projects.length ? field("项目", project) : null, folder, field("目标与验收标准", goal),
+    tag("header", "lab-row", {}, tag("h1", "lab-row-main", { id: "lab-new-title" }, t("newIssue")), close),
+    projects.length ? field(t("projects"), project) : null, folder, field(t("goal"), goal),
     tag("div", "lab-issue-images", {}, attach, files.picker, hint), files.picks,
-    tag("details", "lab-issue-more", {}, tag("summary", "", {}, "更多选项"),
-      field("标题（可选）", title), where, view?.agents.length ? field("执行助手", agent) : null),
-    tag("label", "lab-issue-queue", {}, queue, tag("span", "", {}, "加入执行队列", note("默认放在待定。勾选后，轮到它就会开始。"))),
+    tag("details", "lab-issue-more", {}, tag("summary", "", {}, t("moreOptions")),
+      field(t("title"), title), where, view?.agents.length ? field(t("agent"), agent) : null),
+    tag("label", "lab-issue-queue", {}, queue, tag("span", "", {}, t("enqueue"), note(t("queueHint")))),
     wrong, tag("footer", "lab-actions", {}, cancel, submit));
   const dialog = tag("dialog", "lab-issue-dialog", { "aria-labelledby": "lab-new-title" }, form);
   dialog.onpaste = event => { if (!form.inert) files.paste(event); };
@@ -72,11 +73,11 @@ export function newIssue(filter: string, view: ProjectsView | undefined, create:
     event.preventDefault();
     if (submit.disabled) return;
     const chosen = project.value || path.value.trim();
-    if (!chosen) { report("请填写项目目录"); path.focus(); return; }
-    if (!project.value && !/^[~/]/.test(chosen)) { report("目录要从 ~ 或 / 开头"); path.focus(); return; }
-    if (!goal.value.trim()) { report("请写下要做的事和验收标准"); goal.focus(); return; }
+    if (!chosen) { report(t("missingFolder")); path.focus(); return; }
+    if (!project.value && !/^[~/]/.test(chosen)) { report(t("invalidFolder")); path.focus(); return; }
+    if (!goal.value.trim()) { report(t("missingGoal")); goal.focus(); return; }
     form.inert = submit.disabled = true;
-    submit.textContent = "创建中…";
+    submit.textContent = t("creating");
     report("");
     try {
       const images = files.drafts.map(draft => draft.id!);
@@ -89,7 +90,7 @@ export function newIssue(filter: string, view: ProjectsView | undefined, create:
       created(id);
     } finally {
       form.inert = submit.disabled = false;
-      submit.textContent = "创建 Issue";
+      submit.textContent = t("createIssue");
     }
   };
   document.getElementById("app")!.append(dialog);

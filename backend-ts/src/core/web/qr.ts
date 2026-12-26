@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 /**
  * 把一小段文字画成二维码。只做一种规格（版本 6、纠错 M、掩码 0），最多 106 个字节，配对码够用。
  * 返回 41×41 的格子，真是黑。
@@ -9,7 +10,7 @@ const EC = 16;
 
 export function qr(text: string): boolean[][] {
   const bytes = [...new TextEncoder().encode(text)];
-  if (bytes.length > DATA - 2) throw new Error("太长了，画不下");
+  if (bytes.length > DATA - 2) throw new Error(t("qrTooLong"));
   // 模式 0100、长度、正文、结束 0000，不够的用两个固定字节轮着补。
   const nibbles = [4, bytes.length >> 4, bytes.length & 15, ...bytes.flatMap(byte => [byte >> 4, byte & 15]), 0];
   const data = Array.from({ length: nibbles.length / 2 }, (_, i) => nibbles[i * 2] << 4 | nibbles[i * 2 + 1]);

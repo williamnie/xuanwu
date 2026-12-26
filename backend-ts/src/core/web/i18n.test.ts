@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { zh, en, resolveLanguage, setLanguage, calendarDate, usd, numberText, t } from "./i18n.ts";
 import { settingsItems } from "./settings.ts";
 import type { State } from "./state.ts";
@@ -9,6 +9,7 @@ test("中英文词条一一对应，插入的内容也一样多", () => {
   const slots = (text: string) => [...text.matchAll(/\{\d+\}/g)].map(match => match[0]).sort();
   for (const key of Object.keys(zh) as (keyof typeof zh)[]) {
     expect(en[key].trim()).toBeTruthy();
+    if (key !== "chinese") expect(en[key]).not.toMatch(/\p{Script=Han}/u);
     expect(slots(en[key])).toEqual(slots(zh[key]));
   }
 });
@@ -16,7 +17,7 @@ test("中英文词条一一对应，插入的内容也一样多", () => {
 test("检查网页入口实际引用的源码，词表以外不写中文，注释不算", async () => {
   const root = import.meta.dir;
   const result = await Bun.build({ root, entrypoints: [join(root, "page.ts")], target: "browser", metafile: true });
-  const files = Object.keys(result.metafile!.inputs).filter(file => !file.startsWith("../") && !["zh.ts", "en.ts"].includes(file));
+  const files = Object.keys(result.metafile!.inputs).map(file => relative(root, resolve(file))).filter(file => !file.startsWith("../") && !["zh.ts", "en.ts", "zhSettings.ts", "enSettings.ts"].includes(file));
   expect(files).toContain("settings.ts");
   const ts = new Bun.Transpiler({ loader: "ts" });
   for (const file of [...files, "index.html", "page.css"]) {

@@ -1,13 +1,13 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
+import { t, calendarDate, localize } from "./i18n.ts";
 import { button, clockText, icon, note, prose, tag } from "./dom.ts";
 import type { Hit, Line, TalkDay } from "./history.ts";
 import type { State } from "./state.ts";
 import { transcript } from "./talk.ts";
 
 function label(day: string, today: string) {
-  const [year, month, date] = day.split("-");
-  return (today.startsWith(year) ? "" : year + " 年 ") + Number(month) + " 月 " + Number(date) + " 日";
+  return calendarDate(day, !today.startsWith(day.slice(0, 4)));
 }
 
 async function read<T>(params: Record<string, string>): Promise<T | undefined> {
@@ -20,7 +20,7 @@ async function read<T>(params: Record<string, string>): Promise<T | undefined> {
 export function conversation(report: (error: string) => void) {
   const view = transcript();
   const past = tag("div", "lab-past"), current = tag("div", "lab-lines", { "aria-live": "polite" }), tail = tag("div", "lab-lines", { "aria-live": "polite" });
-  const root = tag("section", "lab-talk", { "aria-label": "对话" }, past, current, tail);
+  const root = tag("section", "lab-talk", {}, past, current, tail);
   const search = finder(jump);
   const days = new Map<string, number>(), opened = new Map<string, Line[]>();
   const today = new Map<number, Line>();
@@ -43,11 +43,11 @@ export function conversation(report: (error: string) => void) {
 
   function paintPast() {
     past.replaceChildren();
-    if (more) past.append(button("看更早的", () => dates(cursor), { small: true }));
+    if (more) past.append(button(t("earlier"), () => dates(cursor), { small: true }));
     for (const [day, count] of [...days].sort(([a], [b]) => a.localeCompare(b))) {
       const lines = opened.get(day);
       const row = tag("button", "lab-date", { type: "button", "data-day": day, "aria-expanded": String(!!lines) },
-        label(day, state.today) + "，" + count + " 句", tag("span", "lab-note", {}, lines ? "收起" : "展开"));
+        t("messages", label(day, state.today), count), tag("span", "lab-note", {}, lines ? t("collapse") : t("expand")));
       row.onclick = async () => {
         if (lines) opened.delete(day);
         else {
@@ -72,7 +72,7 @@ export function conversation(report: (error: string) => void) {
     if (date !== state.today) return;
     if (!result) {
       more = true;
-      report("没读到以前的日期，点“看更早的”再试一次");
+      report(t("earlierFailed"));
     } else {
       for (const { day, count } of result.days) days.set(day, count);
       cursor = result.days.at(-1)?.day ?? "";
@@ -83,7 +83,7 @@ export function conversation(report: (error: string) => void) {
 
   async function load(day: string) {
     const result = await read<{ talk: Line[] }>({ day });
-    if (!result) { report("没读到那天的对话，请再试一次"); return false; }
+    if (!result) { report(t("dayFailed")); return false; }
     report("");
     if (day === state.today) {
       for (const line of result.talk) if (!today.has(line.id)) today.set(line.id, line);
@@ -98,8 +98,8 @@ export function conversation(report: (error: string) => void) {
     const lines = [...today.values()].sort((a, b) => a.at - b.at || a.id - b.id);
     const last = lines.at(-1);
     const error = state.problem && last?.how === "system" && last.text.startsWith(state.problem) ? last : undefined;
-    current.replaceChildren(tag("div", "lab-day ds-mono-label", {}, "今天 · " + label(state.today, state.today)));
-    if (state.talkCount > lines.length) current.append(button("看今天更早的对话", async () => {
+    current.replaceChildren(tag("div", "lab-day ds-mono-label", {}, t("todayPrefix") + label(state.today, state.today)));
+    if (state.talkCount > lines.length) current.append(button(t("earlierToday"), async () => {
       if (await load(state.today)) {
         follow = false;
         keep(paintToday);
@@ -108,10 +108,10 @@ export function conversation(report: (error: string) => void) {
     }, { small: true }));
     current.append(...view.draw(lines, error));
     if (!lines.length) current.append(tag("div", "lab-empty", {}, icon("message-square", 34), tag("p", "", {},
-      state.real ? "跟它说件事，它会记着、去查、到点来找你" : "说一件要跟几天的事，再把钟拨快，看它自己回来")));
+      state.real ? t("chatHint") : t("demoChat"))));
     tail.replaceChildren();
     if (state.thinking?.from === "owner") tail.append(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"),
-      note(state.thinking.tools ? `正在想，已用 ${state.thinking.tools} 个工具` : "正在想")));
+      note(state.thinking.tools ? t("toolsUsed", state.thinking.tools) : t("thinkingShort"))));
     if (state.problem && !error) tail.append(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(state.problem)));
     view.measure(current);
     if (selected) current.querySelector(`[data-line="${selected}"]`)?.classList.add("lab-found");
@@ -125,7 +125,7 @@ export function conversation(report: (error: string) => void) {
     paintPast();
     paintToday();
     const target = root.querySelector<HTMLElement>(`[data-line="${hit.id}"]`);
-    if (!target) return report("没找到这句话，请重新搜一次");
+    if (!target) return report(t("missingLine"));
     follow = false;
     target.tabIndex = -1;
     target.focus({ preventScroll: true });
@@ -160,6 +160,10 @@ export function conversation(report: (error: string) => void) {
     }, follow);
   }
 
+  localize(() => {
+    root.ariaLabel = t("chat");
+    if (state) { key = ""; paintPast(); }
+  });
   let width = 0;
   new ResizeObserver(() => {
     if (!root.clientWidth || width === root.clientWidth) return;
@@ -170,31 +174,38 @@ export function conversation(report: (error: string) => void) {
 }
 
 function finder(jump: (hit: Hit) => Promise<void>) {
-  const input = tag("input", "ds-input", { type: "search", placeholder: "搜对话", "aria-label": "搜对话" });
+  const input = tag("input", "ds-input", { type: "search" });
   const results = tag("div", "lab-results", { "aria-live": "polite" });
-  const dismiss = tag("button", "ds-btn ds-btn--sm", { type: "button", hidden: "" }, "关闭");
-  const root = tag("form", "lab-find", { role: "search" },
-    tag("div", "lab-query", {}, input, tag("button", "ds-btn ds-btn--sm", { type: "submit" }, "搜索"), dismiss), results);
+  const dismiss = tag("button", "ds-btn ds-btn--sm", { type: "button", hidden: "" });
   let request = 0;
+  const submit = tag("button", "ds-btn ds-btn--sm", { type: "submit" });
+  localize(() => {
+    input.placeholder = input.ariaLabel = t("searchChat");
+    dismiss.textContent = t("close");
+    submit.textContent = t("search");
+    if (input.value) close();
+  });
+  const root = tag("form", "lab-find", { role: "search" },
+    tag("div", "lab-query", {}, input, submit, dismiss), results);
   function close() { request++; results.replaceChildren(); dismiss.hidden = true; }
   async function find(before = "") {
     const q = input.value.trim();
     if (!q) return close();
     const mine = ++request;
     dismiss.hidden = false;
-    if (!before) results.replaceChildren(note("正在找…"));
+    if (!before) results.replaceChildren(note(t("searching")));
     const page = await read<{ hits: Hit[]; more: boolean }>({ q, before });
     if (request !== mine) return;
-    if (!page) return results.replaceChildren(note("没搜成，请再试一次"));
+    if (!page) return results.replaceChildren(note(t("searchFailed")));
     if (!before) results.replaceChildren();
-    if (!page.hits.length) return results.append(note("没有找到这句话"));
+    if (!page.hits.length) return results.append(note(t("noMatches")));
     for (const hit of page.hits) {
-      const row = tag("button", "lab-preview", { type: "button" }, hit.day + " " + clockText(hit.at) + " · " + hit.text);
+      const row = tag("button", "lab-preview", { type: "button" }, calendarDate(hit.day) + " " + clockText(hit.at) + " · " + hit.text);
       row.onclick = () => jump(hit);
       results.append(row);
     }
     if (page.more) {
-      const more = button("看更多结果", async () => { more.remove(); await find(String(page.hits.at(-1)!.id)); }, { small: true });
+      const more = button(t("moreResults"), async () => { more.remove(); await find(String(page.hits.at(-1)!.id)); }, { small: true });
       results.append(more);
     }
   }

@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { t, locale } from "./i18n.ts";
 import { qr } from "./qr.ts";
 export type Kid = Node | string | null | undefined | false;
 export type { State } from "./state.ts";
@@ -72,9 +73,12 @@ export function prose(text: string): HTMLElement {
   return box;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-export const clockText = (at: number, seconds = false) => { const d = new Date(at); return `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? `:${pad(d.getSeconds())}` : ""}`; };
-export const dayText = (at: number) => { const d = new Date(at); return `${d.getMonth() + 1} 月 ${d.getDate()} 日 周${"日一二三四五六"[d.getDay()]}`; };
+export const clockText = (at: number, seconds = false) => new Date(at).toLocaleTimeString(locale(), {
+  hour: "numeric", minute: "2-digit", second: seconds ? "2-digit" : undefined,
+});
+export const dayText = (at: number) => new Date(at).toLocaleDateString(locale(), {
+  month: "short", day: "numeric", weekday: "short",
+});
 
 export function qrCode(text: string): SVGSVGElement {
   const cells = qr(text);
@@ -94,7 +98,7 @@ export const code = (text: string) => tag("pre", "lab-code lab-code--lines", {},
 const painted = new WeakMap<HTMLElement, string>();
 /** 内容没变就不重画，免得点到一半按钮没了。 */
 export function paint(where: HTMLElement, data: unknown, draw: () => Kid[]): boolean {
-  const text = JSON.stringify(data);
+  const text = locale() + JSON.stringify(data);
   if (painted.get(where) === text) return false;
   painted.set(where, text);
   where.replaceChildren(...draw().filter((kid): kid is Node | string => !!kid));
@@ -107,5 +111,5 @@ export function editor(id: string, title: string, value: string, rows: number, s
   box.value = value;
   box.dataset.edit = id;
   return tag("div", "lab-field", {}, box, tag("div", "lab-actions", {},
-    button("保存", async () => { if (await save(box.value)) done(); }, { icon: "check", small: true }), button("取消", async () => done(), { icon: "x", small: true })));
+    button(t("save"), async () => { if (await save(box.value)) done(); }, { icon: "check", small: true }), button(t("cancel"), async () => done(), { icon: "x", small: true })));
 }

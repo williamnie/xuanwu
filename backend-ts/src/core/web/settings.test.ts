@@ -10,7 +10,7 @@ test("网页标题只写产品名", async () => {
 
 test("设置按顺序列出可用的分类，每个分类的网址都能直接打开", () => {
   const items = settingsItems(real);
-  expect(items.map(([, name]) => name)).toEqual(["模型", "插件", "设备", "授权", "记忆和习惯", "技能", "MCP", "文件", "用量", "流水"]);
+  expect(items.map(([, name]) => name)).toEqual(["模型", "插件", "设备", "语言", "授权", "记忆和习惯", "技能", "MCP", "文件", "用量", "流水"]);
   for (const [id] of items) expect(settingsRoute("settings/" + id, real)).toBe(id);
   expect(settingsRoute("settings", real)).toBe("models");
   expect(settingsRoute("settings/world", real)).toBe("models");
@@ -19,7 +19,7 @@ test("设置按顺序列出可用的分类，每个分类的网址都能直接�
 
 test("试用里的模拟外面也搬进设置，没有的功能不出入口", () => {
   const trial = { real: false } as State;
-  expect(settingsItems(trial).map(([, name]) => name)).toEqual(["插件", "设备", "授权", "记忆和习惯", "技能", "用量", "流水", "模拟外面"]);
+  expect(settingsItems(trial).map(([, name]) => name)).toEqual(["插件", "设备", "语言", "授权", "记忆和习惯", "技能", "用量", "流水", "模拟外面"]);
   expect(settingsRoute("settings/world", trial)).toBe("world");
   expect(settingsRoute("settings/mcp", trial)).toBe("plugins");
 });

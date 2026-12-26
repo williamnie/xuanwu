@@ -1,27 +1,27 @@
 /// <reference lib="dom" />
+import { t, zh, calendarDate, numberText as number, usd } from "./i18n.ts";
 import { button, note, section, tag, type Kid } from "./dom.ts";
 import type { Totals, UsageReport } from "./usage.ts";
 
-const number = (n: number) => n.toLocaleString("zh-CN");
-const rate = (one: Totals) => one.cacheRate === null ? "—" : (one.cacheRate * 100).toFixed(1) + "%";
+const rate = (one: Totals) => one.cacheRate === null ? "—" : number(one.cacheRate, {
+  style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1,
+});
 function money(one: Totals) {
-  if (one.usd === null) return one.unpriced ? "没有价格" : "—";
-  const usd = one.usd;
-  const value = usd > 0 && usd < 0.0001 ? "<$0.0001" : "$" + usd.toFixed(usd > 0 && usd < 0.01 ? 4 : 2);
-  return (one.estimated ? "约 " : "") + value;
+  if (one.usd === null) return one.unpriced ? t("noPrice") : "—";
+  return (one.estimated ? t("approx") : "") + usd(one.usd);
 }
 function caveats(one: Totals) {
-  return [one.estimated && `${number(one.estimated)} 笔为估算`, one.unpriced && `${number(one.unpriced)} 笔没有价格，未计入金额`,
-    one.unsplit && `${number(one.unsplit)} token 只报了总数，未计入缓存率`].filter(Boolean).join("。");
+  return [one.estimated && t("estimated", number(one.estimated)), one.unpriced && t("unpriced", number(one.unpriced)),
+    one.unsplit && t("unsplit", number(one.unsplit))].filter(Boolean).join(t("period"));
 }
 
 function summary(total: Totals) {
   const fact = (title: string, value: string) => tag("div", "ds-fact", {}, tag("small", "", {}, title), tag("strong", "", {}, value));
-  return tag("div", "ds-facts", {}, fact("折算花费（美元）", money(total)), fact("Token 总数", number(total.tokens)), fact("缓存率", rate(total)));
+  return tag("div", "ds-facts", {}, fact(t("spend"), money(total)), fact(t("tokens"), number(total.tokens)), fact(t("cacheRate"), rate(total)));
 }
 
-const parts = [["main", "主脑"], ["code", "代码活"], ["other", "其他"]] as const;
 function chart(days: UsageReport["days"]) {
+  const parts = [["main", t("main")], ["code", t("coding")], ["other", t("other")]] as const;
   const bars = tag("div", "usage-bars");
   const detail = tag("div", "usage-detail", { "aria-live": "polite" });
   const priced = days.some(day => day.usd !== null);
@@ -44,7 +44,7 @@ function chart(days: UsageReport["days"]) {
       rect.setAttribute("y", String(top));
       svg.append(rect);
     }
-    const label = `${day.day} · ${money(day)} · ${number(day.tokens)} token · 缓存率 ${rate(day)}`;
+    const label = t("usageLabel", calendarDate(day.day), money(day), number(day.tokens), rate(day));
     const bar = tag("button", "", { type: "button", "aria-label": label, "aria-pressed": "false" }, svg);
     const select = () => {
       active?.setAttribute("aria-pressed", "false");
@@ -60,35 +60,40 @@ function chart(days: UsageReport["days"]) {
     if (day === days.at(-1)) select();
   }
   const dates = days.length === 1 ? days : [days[0], days[Math.floor(days.length / 2)], days.at(-1)!];
-  return section(priced ? "每天折算花费（美元）" : "每天用量（token）", [
-    bars, tag("div", "usage-dates ds-mono-label", {}, ...dates.map(d => tag("span", "", {}, d.day.slice(5).replace("-", "/")))), detail,
+  return section(priced ? t("dailyCost") : t("dailyTokens"), [
+    bars, tag("div", "usage-dates ds-mono-label", {}, ...dates.map(d => tag("span", "", {}, calendarDate(d.day, false)))), detail,
   ], "");
 }
 
 function breakdown(title: string, list: UsageReport["sources"]) {
   const line = (name: Kid, tokens: string, cost: string) => tag("div", "usage-line", {},
     tag("div", "", {}, name), tag("span", "", {}, tokens), tag("span", "", {}, cost));
-  const rows = list.map(one => line(tag("div", "", {}, one.name, one.unpriced > 0 && one.usd !== null && note(`${one.unpriced} 笔没有价格`)),
+  const rows = list.map(one => line(tag("div", "", {}, one.name, one.unpriced > 0 && one.usd !== null && note(t("missingPrices", one.unpriced))),
     number(one.tokens), money(one)));
   if (rows.length) {
-    const head = line(title, "Token", "折算花费");
+    const head = line(title, t("tokensColumn"), t("cost"));
     head.classList.add("ds-mono-label");
     return tag("section", "lab-section", {}, head, ...rows);
   }
-  return section(title, [], "还没有能计价的 issue。");
+  return section(title, [], t("noPricedIssues"));
+}
+
+function sourceName(value: string) {
+  const key = (["main", "helper", "coding", "sortSource", "titleSource", "legacySource"] as const).find(key => zh[key] === value);
+  return key ? t(key) : value;
 }
 
 function content(data: UsageReport) {
   const { total, days, sources, models, projects, issues } = data;
-  const notes = tag("div", "lab-section", {}, note("按接口价折算，用 ChatGPT 订阅不会真扣这笔钱。缓存率 = 缓存读 ÷ 全部输入。"),
-    caveats(total) && note(caveats(total) + "。"));
-  if (!sources.length) return [summary(total), notes, tag("section", "lab-section", {}, note("这段时间还没有用量。"))];
-  return [summary(total), notes, chart(days), breakdown("按来源", sources), breakdown("按模型", models), breakdown("按项目", projects),
-    breakdown("花费最高的 10 个 issue", issues.map(one => ({ ...one, name: [`Issue #${one.id}`, one.title].filter(Boolean).join(" · ") })))];
+  const notes = tag("div", "lab-section", {}, note(t("pricingHint")),
+    caveats(total) && note(caveats(total) + t("period")));
+  if (!sources.length) return [summary(total), notes, tag("section", "lab-section", {}, note(t("noUsage")))];
+  return [summary(total), notes, chart(days), breakdown(t("bySource"), sources.map(one => ({ ...one, name: sourceName(one.name) }))), breakdown(t("byModel"), models), breakdown(t("byProject"), projects),
+    breakdown(t("topIssues"), issues.map(one => ({ ...one, name: [`Issue #${one.id}`, one.title].filter(Boolean).join(" · ") })))];
 }
 
 export function usagePanel() {
-  const tabs = tag("div", "ds-tabs", { "aria-label": "用量时间范围" }), body = tag("div");
+  const tabs = tag("div", "ds-tabs", { "aria-label": t("usagePeriod") }), body = tag("div");
   const root = tag("div", "lab-usage", {}, tabs, body);
   let today = "", days = 7, request = 0;
   async function load() {
@@ -97,22 +102,22 @@ export function usagePanel() {
       if (tab.value === String(days)) tab.setAttribute("aria-current", "page");
       else tab.removeAttribute("aria-current");
     }
-    body.replaceChildren(tag("div", "lab-section", {}, note("正在读用量…")));
+    body.replaceChildren(tag("div", "lab-section", {}, note(t("loadingUsage"))));
     try {
       const answer = await fetch("/api/usage?days=" + days, { signal: AbortSignal.timeout(10000) });
       if (!answer.ok) throw new Error();
       const data = await answer.json() as UsageReport;
       if (id === request) body.replaceChildren(...content(data));
     } catch {
-      if (id === request) body.replaceChildren(tag("div", "lab-section", {}, note("没读到用量，请重试。"), button("重试", load)));
+      if (id === request) body.replaceChildren(tag("div", "lab-section", {}, note(t("usageFailed")), button(t("retry"), load)));
     }
   }
   const periods = [1, 7, 30].map(n => {
-    const tab = tag("button", "", { type: "button", value: String(n) }, n === 1 ? "今天" : n + " 天");
+    const tab = tag("button", "", { type: "button", value: String(n) }, n === 1 ? t("today") : n + t("daysSuffix"));
     tab.onclick = () => { days = n; void load(); };
     return tab;
   });
-  tabs.append(...periods, button("刷新", load));
+  tabs.append(...periods, button(t("refresh"), load));
   return {
     root,
     show(day: string) { if (day !== today) { today = day; void load(); } },
