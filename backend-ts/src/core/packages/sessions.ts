@@ -108,7 +108,7 @@ export function openSessions(options: SessionsOptions) {
   };
 }
 
-export function sessionsPackage(options: SessionsOptions): Package & { /** 他现在正在哪几个目录里干活。 */ working(): Working[] } {
+export function sessionsPackage(options: SessionsOptions): Package & { /** 他现在正在哪几个目录里干活。 */ working(): Working[]; /** 他最近在哪些目录里干过，最后一次是什么时候。 */ worked(days: number): Array<{ cwd: string; at: number }> } {
   const { recent, title, busy, said: read, short } = openSessions(options);
   function state(one: Session): string {
     if (one.promptAt <= one.stopAt) return `${stamp(one.stopAt)} 答完，停着`;
@@ -119,6 +119,7 @@ export function sessionsPackage(options: SessionsOptions): Package & { /** 他�
   return {
     id: "sessions",
     working: () => recent(1).filter(busy).map(one => ({ id: one.id, who: NAMES[one.agent], cwd: one.cwd, title: title(one) })),
+    worked: days => recent(days).map(one => ({ cwd: one.cwd, at: Math.max(one.promptAt, one.stopAt) })),
     now: () => ({ label: "主人自己的 AI 会话（他自己开的，不归你管，具体的用 look_sessions 看）", rows: recent(1).slice(0, 6).map(line) }),
     actions: [{ name: "look_sessions", level: "look", description: "看主人自己在这台电脑的 Codex、Claude 里做了什么。不写 session 就列出最近的会话；写了就翻那一个，看他说了什么、AI 最后怎么答的。他问“我上午在弄什么”“那边做到哪了”，或者要接着他自己没做完的事时用。",
       params: Type.Object({ session: Type.Optional(Type.String({ description: "会话编号，写开头一段就行" })), project: Type.Optional(Type.String({ description: "只列哪个项目的，写目录名" })), days: Type.Optional(Type.Integer({ description: "往回看几天，不写是 7 天", minimum: 1, maximum: 60 })) }),

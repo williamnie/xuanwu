@@ -6,7 +6,7 @@ import { NodeAgent, type NodeCommandHandler } from "../../../nodes/agent.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
 import type { Log } from "../../package.ts";
-import type { Coder } from "../code.ts";
+import { type Coder, MOST } from "../code.ts";
 import type { FileRules } from "../files.ts";
 import type { Ask } from "../remote/ear.ts";
 import { type HandsOptions, openHands } from "./hands.ts";
@@ -15,7 +15,9 @@ import { type HandsOptions, openHands } from "./hands.ts";
 export interface RunAsk { name: string; args: Record<string, unknown>; /** 动作编号；只是看的没有。 */ id: string; call: string; block: string[] }
 export interface RunAnswer { receipt: Receipt; logs: Array<Parameters<Log>> }
 export interface EarAsk { ask: Ask; block: string[] }
-export interface JobAsk { ref: string; id: string; kind: string; task: string; args?: Record<string, unknown>; /** 上次断了，接着干。 */ again?: boolean; block: string[] }
+export interface JobAsk { ref: string; id: string; kind: string; task: string; args?: Record<string, unknown>; /** 上次断了，接着干。 */ again?: boolean; block: string[]; /** 这台同时最多几个代码活。 */ most?: number }
+/** folders 是登记过的项目目录，顺便问问还在不在。 */
+export interface AboutAsk { folders?: string[]; block?: string[] }
 export type JobNews = { type: "progress" | "note"; text: string } | { type: "log"; log: Parameters<Log> } | { type: "used"; used: Used } | { type: "finish"; ok: boolean; text: string };
 
 /** 一次答复最多这么大，再大会撑破一次请求的上限，一直重发。 */
@@ -35,7 +37,7 @@ export async function startNode(o: NodeOptions) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const lock = new Database(join(dir, "node.lock"), { create: true });
   try { lock.run("pragma busy_timeout=0"); lock.run("pragma locking_mode=exclusive"); lock.run("begin exclusive"); } catch { lock.close(); throw new Error("这台电脑上已经有一个在跑了"); }
-  let block: string[] = [], stopped = false;
+  let block: string[] = [], stopped = false, most: number | undefined;
   const rules = (): FileRules => {
     const file = join(dir, "settings.json");
     const own = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { files?: FileRules }).files ?? {} : {};
@@ -43,7 +45,7 @@ export async function startNode(o: NodeOptions) {
   };
   /** 在跑的活。 */
   const jobs = new Map<string, { id: string; stop(): Promise<number | string> }>();
-  const hands = await openHands({ ...o, now: () => Date.now(), rules, onUsage: used => { const [ref] = [...jobs.keys()].slice(-1); if (ref) tell(ref, { type: "used", used }); } });
+  const hands = await openHands({ ...o, now: () => Date.now(), rules, most: () => most ?? MOST, onUsage: used => { const [ref] = [...jobs.keys()].slice(-1); if (ref) tell(ref, { type: "used", used }); } });
   const trace = (kind: string, status: string, detail: object) => appendFileSync(join(dir, "trace.jsonl"), `${JSON.stringify({ at: Date.now(), kind, status, ...detail })}\n`, { mode: 0o600 });
   const tell = (ref: string, news: JobNews) => { if (!stopped) agent.emitRunEvent(ref, news); };
 
@@ -58,7 +60,7 @@ export async function startNode(o: NodeOptions) {
   const looking = new Map<string, AbortController>();
 
   const handlers: Record<string, NodeCommandHandler> = {
-    "core.about": () => Promise.resolve(hands.about()),
+    "core.about": params => { const { folders, block: more } = params as AboutAsk; if (more) block = more; return Promise.resolve({ ...hands.about(), ...(folders ? { repos: hands.repos(folders) } : {}) }); },
     async "core.run"(params): Promise<RunAnswer> {
       const { name, args, id, call, block: more } = params as RunAsk;
       block = more;
@@ -78,8 +80,8 @@ export async function startNode(o: NodeOptions) {
     "core.cancel": params => { looking.get((params as { call: string }).call)?.abort(); return Promise.resolve(null); },
     "core.check": params => Promise.resolve(({ done: "done", started: "unknown" } as Record<string, string>)[acts.get((params as { call: string }).call) ?? ""] ?? "not_done"),
     "core.job"(params, agent) {
-      const { ref, id, kind, task, args, again, block: more } = params as JobAsk;
-      block = more;
+      const { ref, id, kind, task, args, again, block: more, most: limit } = params as JobAsk;
+      block = more; most = limit;
       const worker = hands.workers.get(kind);
       if (!worker) throw new Error(`这台没有 ${kind} 这种活`);
       let over = false;

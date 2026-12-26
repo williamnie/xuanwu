@@ -32,18 +32,40 @@ Mention? mentionAt(String text, int caret) {
   return found == null ? null : Mention._(found[1]!, text, caret);
 }
 
-/// 编号、名字的开头对得上的。
-List<AppAgent> pickAgents(List<AppAgent> all, String word) {
-  final start = word.toLowerCase();
-  return [for (final one in all) if (one.id.toLowerCase().startsWith(start) || one.name.toLowerCase().startsWith(start)) one];
+/// 名单里的一行：一个 AI，或者一个项目。
+class MentionOption {
+  const MentionOption({required this.id, required this.name, this.also = const [], this.project = false, this.problem, this.where = ''});
+  final String id, name;
+
+  /// 打这些也找得到。
+  final List<String> also;
+  final bool project;
+
+  /// 现在用不了的原因。
+  final String? problem;
+
+  /// 项目在哪台电脑上。
+  final String where;
 }
 
-/// 能 @ 谁。问不到（老玄武没有这一项、断网）就是空的，输入框照常用。
-final agentListProvider = NotifierProvider<AgentListController, List<AppAgent>>(AgentListController.new);
+/// AI 在前，项目在后。
+List<MentionOption> mentionOptions(AppAgentList list) => [
+  for (final one in list.agents) MentionOption(id: one.id, name: one.name, problem: one.problem),
+  for (final one in list.projects ?? const <AppProject>[]) MentionOption(id: one.id, name: one.id, also: one.aliases, project: true, where: one.note),
+];
 
-class AgentListController extends Notifier<List<AppAgent>> {
+/// 编号、名字、别名的开头对得上的。
+List<MentionOption> pickMentions(List<MentionOption> all, String word) {
+  final start = word.toLowerCase();
+  return [for (final one in all) if ([one.id, one.name, ...one.also].any((name) => name.toLowerCase().startsWith(start))) one];
+}
+
+/// 能 @ 谁、哪些项目。问不到（老玄武没有这一项、断网）就是空的，输入框照常用。
+final agentListProvider = NotifierProvider<AgentListController, List<MentionOption>>(AgentListController.new);
+
+class AgentListController extends Notifier<List<MentionOption>> {
   @override
-  List<AppAgent> build() {
+  List<MentionOption> build() {
     ref.watch(feedRepositoryProvider);
     return const [];
   }
@@ -51,9 +73,9 @@ class AgentListController extends Notifier<List<AppAgent>> {
   Future<void> refresh() async {
     final repo = ref.read(feedRepositoryProvider);
     if (repo is! AgentListRepository) return;
-    var next = const <AppAgent>[];
+    var next = const <MentionOption>[];
     try {
-      next = (await (repo as AgentListRepository).agents()).agents;
+      next = mentionOptions(await (repo as AgentListRepository).agents());
     } on Object {
       // 不弹就是了，不打扰主人打字。
     }

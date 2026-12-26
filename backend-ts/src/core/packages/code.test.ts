@@ -276,7 +276,7 @@ test("主人设了不让看的、放密钥的、没有的目录，当场说做�
 });
 
 test("Codex 和 Claude 都没装，就不开放", () => {
-  expect(codePackage({ dir: join(root, "没有"), home: root, rules: () => ({}), coders: () => [] })).toEqual({ id: "code", actions: [] });
+  expect(codePackage({ dir: join(root, "没有"), home: root, rules: () => ({}), coders: () => [] })).toMatchObject({ id: "code", actions: [] });
 });
 
 test("干到一半停下来等人点：马上来信说一声，活还在跑，做完再来一封", async () => {

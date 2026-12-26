@@ -11,25 +11,32 @@ import { MINUTE } from "../../clock.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
 import { type Action, levelOf, type Log, type Package, type Worker } from "../../package.ts";
+import { MOST, several } from "../code.ts";
 import type { FileRules } from "../files.ts";
+import type { Projects } from "../projects/book.ts";
+import { shorten } from "../projects/repos.ts";
 import type { Answer } from "../remote/ear.ts";
 import type { Site } from "../remote/remote.ts";
 import type { Working } from "../sessions.ts";
 import { filesIn, inside } from "../../skills.ts";
-import { Refused } from "../../turn.ts";
+import { Busy, Refused } from "../../turn.ts";
 import { type About, CHUNK, type Hands } from "./hands.ts";
-import type { EarAsk, JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
+import type { AboutAsk, EarAsk, JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
 
-export interface NodesOptions { dir: string; devices: Devices; hands: Hands; rules(): FileRules; used(used: Used): void; changed(): void }
+export interface NodesOptions { dir: string; devices: Devices; hands: Hands; rules(): FileRules; used(used: Used): void; changed(): void;
+  /** 项目名对着哪台的哪个目录、主人定的做法。插件拔掉了就不返回。 */ projects?(): Projects | undefined;
+  /** 一台电脑同时最多几个代码活。 */ most?(machine: string): number }
 type Args = Record<string, any>;
 type Job = Parameters<Worker["start"]>[0];
-interface Live { job: Job; node: string; ref: string; off(): void; told?: ReturnType<typeof setTimeout> }
+interface Live { job: Job; node: string; ref: string; /** 在哪个目录里干。重启过的不知道。 */ project?: string; off(): void; told?: ReturnType<typeof setTimeout> }
 /** 哪个动作、哪个活是在哪台做的。ref 是这一趟的编号，那台重启过就换新的。 */
 interface Book { acts: Array<[act: string, node: string, call: string]>; jobs: Record<string, { node: string; ref: string }> }
 
 export const HERE = "本机";
 /** 带到别的电脑去的技能最多这么大。 */
 const SKILL_MOST = 20_000_000;
+/** 占代码活名额的。 */
+const CODE = ["code", "code_look"];
 const text = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /**
@@ -108,11 +115,35 @@ export class Nodes {
     this.o.changed();
   }
   private async ask(id: string): Promise<void> {
-    const about = await this.hub.request(id, "core.about", {}).catch(() => undefined) as About | undefined;
-    if (!about || this.closed || JSON.stringify(about) === JSON.stringify(this.abouts.get(id))) return;
+    const book = this.o.projects?.(), name = this.nameOf(id), folders = book?.folders(name);
+    const got = await this.hub.request(id, "core.about", { folders, block: this.o.rules().block ?? [] } satisfies AboutAsk).catch(() => undefined) as About | undefined;
+    if (!got || this.closed || !this.all().some(one => one.id === id)) return;
+    const { repos, ...about } = got;
+    if (book && folders && repos && book.report(name, about.home, repos, folders)) this.o.changed();
+    if (JSON.stringify(about) === JSON.stringify(this.abouts.get(id))) return;
     this.abouts.set(id, about);
     this.o.changed();
   }
+  /** 看看这台有哪些仓库。别的电脑平时每 20 秒自己问一遍，all 是现在就都问。 */
+  survey(all = false): void {
+    const book = this.o.projects?.();
+    if (!book) return;
+    const folders = book.folders(HERE);
+    if (book.report(HERE, this.o.hands.home, this.o.hands.repos(folders), folders)) this.o.changed();
+    if (all) for (const id of this.hub.onlineNodeIDs()) void this.ask(id);
+  }
+  /** 那台还派不派得下。派不下就说为什么。 */
+  room(name: string): string | undefined {
+    const node = this.all().find(one => one.name === name), most = this.o.most?.(name) ?? MOST;
+    const count = name === HERE ? this.o.hands.busy() : [...this.live.values()].filter(one => one.node === node?.id && CODE.includes(this.kinds.get(one.job.id) ?? "")).length;
+    return count >= most ? `${name === HERE ? "" : `${name} 上`}已经有${several(count)}个代码活在跑了，等一个做完再派` : undefined;
+  }
+  /** 能派的 AI，几台上一样的只算一个。 */
+  kindsOf(): Array<{ id: string; name: string; models?: boolean }> {
+    return [...new Map([HERE, ...this.all().map(one => one.name)].flatMap(name => this.aboutOf(name)?.coders ?? []).map(({ id, name, models }) => [id, { id, name, models }])).values()];
+  }
+  /** 能干活的电脑。 */
+  machines(): Array<{ name: string; online: boolean }> { return [{ name: HERE, online: true }, ...this.all().map(one => ({ name: one.name, online: this.online(one.id) }))]; }
   /** 现在连着的每一台，问得到主人自己在上面开的会话。 */
   sites(): Site[] {
     return [{ name: HERE, ask: ask => this.o.hands.ear.ask(ask) }, ...this.all().filter(one => this.online(one.id)).map(({ id, name }): Site => ({
@@ -256,16 +287,31 @@ export class Nodes {
       ...base,
       get params() { return nodes.params(base.params!, "项目在哪台电脑上。点名写成 codex@名字 也一样，接着之前的活不用写"); },
       offered: () => base.offered?.() !== false && this.offered(base.name),
-      tidy: args => this.tidy(base.tidy?.(args) ?? args),
-      refuse: args => this.trouble(base.name, args),
-      preview: args => { const { machine, ...rest } = this.tidy(args); return `${machine ? `在 ${machine} 上：` : ""}${base.preview?.(rest as { task: string }) ?? args.task}`; },
+      tidy: args => { const mine = base.tidy?.(args) ?? args; try { return this.tidy(this.spot(mine)); } catch { return this.tidy(mine); } },
+      refuse: args => {
+        try { args = this.spot(args); } catch (error) { return text(error); }
+        const why = this.trouble(base.name, args);
+        return why?.includes("没连着") && base.level === "change" ? `${why}。别自己换一台：直接告诉主人；他想排着等，就建成 issue 挪到排队，它一连上就开始` : why;
+      },
+      preview: args => {
+        const { machine, ...rest } = this.tidy(args), usual = rest.continue ? undefined : this.usual(String(machine ?? HERE), rest.project);
+        const mine = !rest.agent || rest.agent === usual?.agent ? { ...usual, ...rest } : rest;
+        return `${machine ? `在 ${machine} 上：` : ""}${base.preview?.(mine as { task: string }) ?? args.task}`;
+      },
       start: job => {
-        const trouble = this.trouble(base.name, job.args ?? {});
+        const placed = this.spot(job.args ?? {}), trouble = this.trouble(base.name, placed);
         if (trouble) throw new Refused(trouble);
-        const { node, rest: args } = this.pick(job.args ?? {});
-        if (!node) return base.start({ ...job, args });
+        const { node, rest } = this.pick(placed), usual = this.usual(node?.name ?? HERE, rest.project);
+        const args = usual && !rest.continue ? { ...rest, usual: { agent: usual.agent, model: usual.model, effort: usual.effort } } : rest;
+        const task = usual?.card && !rest.continue ? `${job.task}\n\n${usual.card}` : job.task;
+        if (!node) return base.start({ ...job, task, args });
+        const full = CODE.includes(base.name) ? this.room(node.name) : undefined;
+        if (full) throw new Busy(full);
+        const project = this.shortOn(node.name, rest.project), other = base.level === "change" && project && [...this.live.values()].find(one => one.node === node.id && one.project === project && this.kinds.get(one.job.id) === base.name);
+        if (other) throw new Busy(`${other.job.id} 正在 ${node.name} 的 ${project} 里改，两个一起改会打架。等它做完，或者先叫停`);
         const one = this.follow(job, node.id, `${job.id}/1/${crypto.randomUUID().slice(0, 8)}`);
-        this.send(one, { ref: one.ref, id: job.id, kind: base.name, task: job.task, args, block: this.o.rules().block ?? [] });
+        one.project = project;
+        this.send(one, { ref: one.ref, id: job.id, kind: base.name, task, args, block: this.o.rules().block ?? [], most: this.o.most?.(node.name) });
         return this.running(one);
       },
       resume: job => {
@@ -277,6 +323,18 @@ export class Nodes {
       },
     };
   }
+
+  /** 写的是项目名，就换成哪台的哪个目录；接着之前的活，原来在哪就在哪。 */
+  private spot(args: Args): Args {
+    const book = this.o.projects?.(), project = String(args.project ?? "").trim();
+    if (!project || /^[~/]/.test(project)) return args;
+    if (args.continue) { const { project: _project, ...rest } = args; return rest; }
+    if (!book) throw new Refused("项目要写目录，从 ~ 或 / 开头");
+    const [agent, where] = String(args.agent ?? "").replace(/^@/, "").split("@");
+    return { ...args, ...(where ? { agent } : {}), ...book.place(project, String(args.machine ?? where ?? "").trim() || undefined) };
+  }
+  private shortOn(name: string, project: unknown): string | undefined { const home = this.homeOf(name); return typeof project === "string" ? home ? shorten(project.replace(/(.)\/+$/, "$1"), home) : project : undefined; }
+  private usual(name: string, project: unknown): ReturnType<Projects["how"]> { const path = this.shortOn(name, project); return path === undefined ? undefined : this.o.projects?.()?.how(name, path); }
 
   private readonly kinds = new Map<string, string>();
   private follow(job: Job, node: string, ref: string, kind?: string): Live {
@@ -316,7 +374,7 @@ export class Nodes {
     const turn = Number(one.ref.split("/")[1]) + 1;
     this.listen(one, `${one.job.id}/${turn}/${crypto.randomUUID().slice(0, 8)}`);
     one.job.progress(`${this.nameOf(one.node)} 重启过，让它接着干`);
-    this.send(one, { ref: one.ref, id: one.job.id, kind: this.kinds.get(one.job.id) ?? "code", task: one.job.task, again: true, block: this.o.rules().block ?? [] });
+    this.send(one, { ref: one.ref, id: one.job.id, kind: this.kinds.get(one.job.id) ?? "code", task: one.job.task, again: true, block: this.o.rules().block ?? [], most: this.o.most?.(this.nameOf(one.node)) });
   }
   private running(one: Live): ReturnType<Worker["start"]> {
     return { stop: async () => {

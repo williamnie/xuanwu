@@ -150,7 +150,7 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
       const AppAgent(id: 'codex', name: 'Codex'),
       const AppAgent(id: 'claude', name: 'Claude'),
       AppAgent(id: 'agy', name: 'Antigravity', problem: tr('m.mention.demo_problem')),
-    ]);
+    ], projects: const [AppProject(id: 'moka', note: 'linux'), AppProject(id: 'site.js', note: 'linux')]);
   }
 
   @override

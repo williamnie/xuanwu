@@ -103,7 +103,7 @@ function payload(event: ProviderEvent): Record<string, any> {
 /** 老执行层的一家，换成派活要的样子。 */
 export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles = new Map<number, string>()): Coder {
   const id = String(provider.id), known = OLD.find(one => one.provider === id)!;
-  return { id: known.id, name: known.name, looks: !("looks" in known), run({ job, title, cwd, mode, prompt, whole, thread, step }) {
+  return { id: known.id, name: known.name, looks: !("looks" in known), run({ job, title, cwd, mode, prompt, whole, thread, step, ...asked }) {
     let session: SessionRef | undefined, over = false;
     let begun!: () => void, good!: () => void, bad!: (error: Error) => void;
     const started = new Promise<void>(yes => { begun = yes; });
@@ -166,7 +166,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       if (event.type === "error" || event.runEvent?.terminal) finish(event.type !== "error" && event.runEvent?.outcome === "succeeded" ? undefined : event.error || event.status || "没说原因");
     };
     const go = async () => {
-      const { model, effort } = picked(), issueId = Number(job.replace(/\D/g, ""));
+      const usual = picked(), model = asked.model ?? usual.model, effort = asked.effort ?? usual.effort, issueId = Number(job.replace(/\D/g, ""));
       if (title) titles.set(issueId, title);
       const input: ProviderRunInput = { issueId, projectId: "xuanwu-core", cwd, prompt: clean(prompt), model, reasoningEffort: effort, onEvent, policy: policyOf(id, mode, cwd, job, provider.runtimeStatus?.().version ?? "") };
       know((await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread }, freshSessionPrompt: clean(whole) }) : provider.run(input))).session);

@@ -4,6 +4,8 @@ import { MINUTE, stamp } from "../../clock.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Host, JobState, Level, Package } from "../../package.ts";
 import { Busy, Refused } from "../../turn.ts";
+import { MOST, several } from "../code.ts";
+import type { Projects } from "../projects/book.ts";
 import { Book, type Draft, idOf, type Issue, refOf, type Status, STATUS, type Then } from "./book.ts";
 
 export type { Issue, Status, Then } from "./book.ts";
@@ -15,17 +17,21 @@ export interface IssuesOptions {
   home(machine: string): string | undefined;
   /** 主人自己的 AI 正在那个项目里干活，就说是哪个会话。 */
   own(machine: string, project: string): { id: string; who: string; title: string } | undefined;
+  /** 项目插件记的。拔掉了就不返回，issue 按最后知道的目录做。 */
+  projects?(): Projects | undefined;
+  /** 一台电脑同时最多几个代码活。不给就是两个。 */
+  most?(machine: string): number;
+  /** 那台还派不派得下，派不下说为什么。不给就只数自己派出去的。 */
+  room?(machine: string): string | undefined;
   /** 玄武自己这台叫什么。 */
   here?: string;
 }
 /** 看板上的一张卡。正文点开才拿。 */
-export interface BoardIssue { id: number; ref: string; title: string; status: Status; machine: string; project: string; by: string; agent: string | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
+export interface BoardIssue { id: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; by: string; agent: string | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
 export interface Board { issues: BoardIssue[] }
 export interface BoardDetail { body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
 interface Move { issues: number[]; to: Status; note?: string; seen?: string }
 
-/** 一共同时跑几个，跟代码插件一样。 */
-const MOST = 2;
 /** 做完这么久没人验，就放到“等你”，别堵着后面的。 */
 const UNCHECKED = 30 * MINUTE;
 /** 隔多久看一眼主人自己在不在那个项目里、轮没轮到下一个。 */
@@ -39,10 +45,19 @@ const clip = (text: string, max: number) => text.length > max ? `${text.slice(0,
 /** issue：谁都能提，只有主人能开始。排队、派活归这里，干活的是代码插件，验收是玄武。见 plugins-and-issues.md。 */
 export function issuesPackage(o: IssuesOptions): Package {
   const here = o.here ?? "本机";
-  const book = new Book(o.dir, o.now, o.home);
+  const book = new Book(o.dir, o.now, o.home, () => o.projects?.());
   let host: Host | undefined, nextLook = 0;
 
-  const place = (one: Issue) => `${one.project}${one.machine === here ? "" : `（${one.machine}）`}`;
+  /** 现在开始的话，在哪台的哪个目录做。定不下来就抛 Refused。 */
+  const spot = (one: Issue): { machine: string; project: string } => { const projects = o.projects?.(); return one.bind && !one.pin && projects ? projects.place(one.bind) : { machine: one.machine, project: one.project }; };
+  /** 摆给人看的：项目叫什么，在哪台。 */
+  const seen = (one: Issue): { machine: string; project: string } => {
+    const name = one.bind ? o.projects?.()?.get(one.bind).name : o.projects?.()?.at(one.machine, one.project)?.name;
+    let at = { machine: one.machine, project: one.project };
+    if (["triage", "queued", "needs_user"].includes(one.status)) try { at = spot(one); } catch { /* 还没定在哪做 */ }
+    return { machine: at.machine, project: name ?? at.project };
+  };
+  const place = (one: Issue) => { const { machine, project } = seen(one); return `${project}${machine === here ? "" : `（${machine}）`}`; };
   const line = (one: Issue) => `${refOf(one.id)} ${one.title}｜${place(one)}${one.then ? `｜${SHIP[one.then]}` : ""}`;
   const jobOf = (one: Issue): JobState | undefined => one.job ? host?.job(one.job) : undefined;
   const running = (one: Issue) => one.status === "doing" && !one.checking && jobOf(one)?.state === "running";
@@ -53,30 +68,35 @@ export function issuesPackage(o: IssuesOptions): Package {
   // —— 排队和派活 ——
 
   const task = (one: Issue) => `${refOf(one.id)} ${one.title}\n\n${one.body}${one.note ? `\n\n这一次要补的，或者主人另外说的：\n${one.note}` : ""}`;
-  const argsOf = (one: Issue): Record<string, unknown> => ({
-    project: one.project, ...(one.machine === here ? {} : { machine: one.machine }), ...(one.agent ? { agent: one.agent } : {}), ...(one.then ? { then: one.then } : {}),
-    // 开过工的才接得上。
-    ...(jobOf(one)?.progress ? { continue: one.job } : {}),
+  const argsOf = (one: Issue, at: { machine: string; project: string }): Record<string, unknown> => ({
+    project: at.project, ...(at.machine === here ? {} : { machine: at.machine }), ...(one.agent ? { agent: one.agent } : {}), ...(one.then ? { then: one.then } : {}),
+    // 开过工的才接得上；换了地方的接不上。
+    ...(jobOf(one)?.progress && at.machine === one.machine && at.project === one.project ? { continue: one.job } : {}),
   });
   /** 现在还轮不到它的原因。 */
-  function blocked(one: Issue): string | undefined {
+  function blocked(one: Issue, at: { machine: string; project: string }): string | undefined {
     const before = one.after.map(id => book.find(id)).filter(it => it?.status !== "done");
     const gone = before.filter(it => !it || it.status === "cancelled"), names = (list: typeof before) => list.map(it => it ? refOf(it.id) : "删掉的那个").join("、");
     if (gone.length) return `依赖的 ${names(gone)} 取消了，看看它还要不要做`;
     if (before.length) return `等 ${names(before)} 完成`;
-    const other = book.where("status='doing' and machine=? and project=?", one.machine, one.project)[0];
+    const other = book.where("status='doing' and machine=? and project=?", at.machine, at.project)[0];
     if (other) return `同一个项目里 ${refOf(other.id)} 还在做`;
-    const own = o.own(one.machine, one.project);
+    const own = o.own(at.machine, at.project);
     if (own) return `你自己的 ${own.who} 正在那里干活（${own.title}），等它停下`;
-    return host!.lacks("code", { ...argsOf(one), task: task(one) }) ?? (host!.running("code") >= MOST ? "已经有两个代码活在跑，等一个做完" : undefined);
+    return host!.lacks("code", { ...argsOf(one, at), task: task(one) }) ?? (o.room ? o.room(at.machine) : packed(at.machine));
+  }
+  function packed(machine: string): string | undefined {
+    const count = book.where("status='doing' and machine=?", machine).filter(running).length;
+    return count >= (o.most?.(machine) ?? MOST) ? `${machine} 上已经有${several(count)}个代码活在跑，等一个做完` : undefined;
   }
   function pump(): void {
     if (!host) return;
     for (const one of book.where("status='queued' order by queued_at, id")) {
-      let why = blocked(one);
+      let at = { machine: one.machine, project: one.project }, why: string | undefined;
+      try { at = spot(one); why = blocked(one, at); } catch (error) { if (!(error instanceof Refused)) throw error; why = error.message; }
       if (!why) try {
-        const job = host.start("code", task(one), argsOf(one), one.act ?? "");
-        book.set(one.id, { status: "doing", job, checking: null, waiting: "", result: "" });
+        const job = host.start("code", task(one), argsOf(one, at), one.act ?? "");
+        book.set(one.id, { ...at, status: "doing", job, checking: null, waiting: "", result: "" });
         book.log(one.id, "程序", `派出去了，${job}`);
         continue;
       } catch (error) {
@@ -104,10 +124,16 @@ export function issuesPackage(o: IssuesOptions): Package {
   }
   /** 玄武建的，主人自己在同一个地方开工了：让它对一下是不是同一件。 */
   function watchOwn(): void {
-    const places = Map.groupBy(book.where("made_by=? and status in ('triage','queued','needs_user')", SELF), one => `${one.machine}:${one.project}`);
-    for (const [key, list] of places) {
-      const own = o.own(list[0].machine, list[0].project);
-      if (own) host!.tell(`主人自己的 ${own.who} 正在 ${place(list[0])} 里干活：${own.title}\n你在那里建的、还没做的：\n${list.map(one => `- ${line(one)}（${STATUS[one.status]}）`).join("\n")}\n用 look_sessions 对一下。是同一件就取消那个 issue，告诉主人；不是就直接结束，不用说`, `own:${own.id}:${key}`);
+    const projects = o.projects?.();
+    // 项目在几台上都有的，每一处都看：他在另一台上开工，多半也是同一件。
+    const places = new Map<string, { at: { machine: string; project: string }; list: Issue[] }>();
+    for (const one of book.where("made_by=? and status in ('triage','queued','needs_user')", SELF)) {
+      const spots = one.bind && projects ? projects.get(one.bind).places.map(row => ({ machine: row.machine, project: row.path })) : [{ machine: one.machine, project: one.project }];
+      for (const at of spots) { const key = `${at.machine}:${at.project}`, had = places.get(key); if (had) had.list.push(one); else places.set(key, { at, list: [one] }); }
+    }
+    for (const [key, { at, list }] of places) {
+      const own = o.own(at.machine, at.project);
+      if (own) host!.tell(`主人自己的 ${own.who} 正在 ${at.project}${at.machine === here ? "" : `（${at.machine}）`} 里干活：${own.title}\n你给这个项目建的、还没做的：\n${list.map(one => `- ${line(one)}（${STATUS[one.status]}）`).join("\n")}\n用 look_sessions 对一下。是同一件就取消那个 issue，告诉主人；不是就直接结束，不用说`, `own:${own.id}:${key}`);
     }
   }
 
@@ -124,6 +150,7 @@ export function issuesPackage(o: IssuesOptions): Package {
       if (one.status === to) return `${it}已经是“${STATUS[to]}”了，去掉它再来`;
       if (to === "queued" && (one.status === "done" || one.status === "cancelled")) return `${it}是“${STATUS[one.status]}”，要重新做先挪回待定`;
       if (running(one) && to !== "cancelled" && to !== "triage") return `${it}的活 ${one.job} 还在跑。等它做完，或者先挪到取消、待定，活会停下`;
+      if (to === "queued") try { spot(one); } catch (error) { if (!(error instanceof Refused)) throw error; return `${it}还开始不了：${error.message}`; }
       if (to === "queued" && one.status === "doing" && !note?.trim()) return `${it}做过一遍了，再做要在 note 里写要补什么`;
     }
     return undefined;
@@ -160,7 +187,7 @@ export function issuesPackage(o: IssuesOptions): Package {
   }
   function lines(status?: string, project?: string): string {
     if (status && !(status in STATUS)) throw new Refused(`没有 ${status} 这个状态`);
-    const list = (status ? book.where("status=? order by id desc limit 100", status) : book.live()).filter(one => !project || one.project.includes(project.replace(/\/+$/, "")));
+    const list = (status ? book.where("status=? order by id desc limit 100", status) : book.live()).filter(one => !project || one.project.includes(project.replace(/\/+$/, "")) || seen(one).project.toLowerCase() === project.trim().toLowerCase());
     return list.map(one => `${line(one)}｜${STATUS[one.status]}${reason(one) ? `：${clip(reason(one), 120)}` : ""}${one.after.length ? `｜依赖 ${one.after.map(refOf).join("、")}` : ""}`).join("\n") || "没有";
   }
   const S = (description: string) => Type.String({ description });
@@ -207,7 +234,7 @@ export function issuesPackage(o: IssuesOptions): Package {
     page: {
       name: "看板",
       view: (): Board => ({ issues: [...book.where("status not in ('done','cancelled') order by case when status='queued' then queued_at end, id"), ...book.where("status='done' order by updated_at desc limit 20"), ...book.where("status='cancelled' order by updated_at desc limit 20")].map(one => ({
-        id: one.id, ref: refOf(one.id), title: one.title, status: one.status, machine: one.machine, project: one.project, by: one.by, agent: one.agent, then: one.then, after: one.after.map(refOf), note: clip(reason(one), 200), job: one.job, running: running(one), at: one.updated })) }),
+        id: one.id, ref: refOf(one.id), title: one.title, status: one.status, ...seen(one), by: one.by, agent: one.agent, then: one.then, after: one.after.map(refOf), note: clip(reason(one), 200), job: one.job, running: running(one), at: one.updated })) }),
       show: (item): BoardDetail => { const one = book.get(idOf(item)); return { body: one.body, result: one.result, history: book.history(one.id) }; },
       async press(body) {
         if (body.act !== "move" || !Array.isArray(body.issues) || !body.issues.length || body.issues.length > 200) throw new Refused("看板上没有这种事");
@@ -249,12 +276,12 @@ export function issuesPackage(o: IssuesOptions): Package {
     },
     actions: [
       { name: "look_issues", level: "look", description: "看 issue 看板。不写 issue 就列没完的；写了就看那一个的全文、来龙去脉和最近的结果。",
-        params: Type.Object({ issue: O("看哪一个，例如 I3"), status: Type.Optional(Type.Unsafe<Status>({ type: "string", enum: Object.keys(STATUS), description: "只列哪种：triage 待定，queued 排队，doing 在做，needs_user 等主人，done 完成，cancelled 取消" })), project: O("只列哪个项目的，写目录的一部分") }),
+        params: Type.Object({ issue: O("看哪一个，例如 I3"), status: Type.Optional(Type.Unsafe<Status>({ type: "string", enum: Object.keys(STATUS), description: "只列哪种：triage 待定，queued 排队，doing 在做，needs_user 等主人，done 完成，cancelled 取消" })), project: O("只列哪个项目的，写项目名，或者目录的一部分") }),
         preview: args => args.issue ? `看 ${args.issue}` : "看 issue 看板",
         run: async args => { try { return { ok: true, text: args.issue ? full(book.get(idOf(args.issue))) : lines(args.status, args.project) }; } catch (error) { if (error instanceof Refused) return { ok: false, text: error.message }; throw error; } } },
       { name: "save_issue", level: "look", mainOnly: true, own: () => true,
         description: "把一个项目里要做的事建成 issue，或者改一个待定的。建出来停在待定，主人说做才会开始。用在：主人要攒着、要排着做的；一件大事拆成几个；别人提的、你自己看到的，值得做但主人还没说做。主人当面叫你马上做的一件事，直接用 job_code，不用建。建之前先看主人是不是已经在弄了（look_sessions），看有没有一样的。怎么拆、正文怎么写，看技能 issue-loop。",
-        params: Type.Object({ id: O("改哪一个，例如 I3；新建就不填"), title: O("一行，写做完以后看得到的结果，新建必填"), project: O("哪个项目，写目录，例如 ~/代码/网站，新建必填"), machine: O("项目在哪台电脑上，写眼前情况里的名字，不写就是玄武自己这台"),
+        params: Type.Object({ id: O("改哪一个，例如 I3；新建就不填"), title: O("一行，写做完以后看得到的结果，新建必填"), project: O("哪个项目，新建必填。写眼前情况里的项目名；没登记的写目录，例如 ~/代码/网站"), machine: O("主人点名要在哪台电脑上做才写，写眼前情况里的名字。写项目名的不写它，就在主人定的那台做；写目录的不写它，就是玄武自己这台"),
           body: O("正文，新建必填，一定要有验收标准。做的人看不到你的对话，要知道的都写进去"), after: Type.Optional(Type.Array(Type.String(), { description: "要等哪几个完成，例如 [\"I3\"]" })), agent: O("主人点名要谁做才写，例如 codex"),
           then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。跟 job_code 的 then 一样，主人或提的人要的才写" })), for_todo: O("属于哪件待办，例如 T3") }),
         preview: args => `${args.id ? `改 ${args.id}` : "建 issue"}：${args.title ?? ""}`, trace: args => args.id ? `改了 ${args.id}` : `建 issue：${args.title ?? ""}`,

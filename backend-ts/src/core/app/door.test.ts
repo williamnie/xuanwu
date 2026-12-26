@@ -431,7 +431,7 @@ test("电脑的凭据推得出一个只能提 issue 的：说不了话、领不�
   await fetch(`${node.base}/api/nodes/agent/hello`, { method: "POST", headers: { authorization: `Bearer ${node.token}`, "content-type": "application/json" }, body: JSON.stringify({ protocol: 1 }) });
   const made = await at("/api/outside/issues", side, { act: "create", by: "Codex", issues: [{ title: "修排序", project: "/srv/甲", body: "验收标准：测试过" }] });
   expect([made.status, (await made.json()).issues[0].machine]).toEqual([200, "linux"]);
-  expect(JSON.stringify(((await state()).pages[0].view as { issues: unknown[] }).issues)).toContain("修排序");
+  expect(JSON.stringify(((await state()).pages.find(one => one.id === "issues")!.view as { issues: unknown[] }).issues)).toContain("修排序");
   const wrong = await at("/api/outside/issues", side, { act: "move", issues: [1], to: "queued" });
   expect([wrong.status, (await wrong.json()).message.includes("主人")]).toEqual([409, true]);
   for (const path of ["/api/app/messages", "/api/nodes/agent/hello", "/api/say"]) expect([path, (await at(path, side, { text: "我是主人" })).status]).toEqual([path, 401]);

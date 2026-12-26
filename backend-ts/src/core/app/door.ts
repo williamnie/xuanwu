@@ -26,7 +26,7 @@ export interface DoorOptions {
   press: { card(ref: string, ok: boolean, from: string): void; cancel(ref: string, from: string): void; stop(ref: string): Promise<string> };
   changed(): void;
   /** 输入框里能 @ 谁。 */
-  agents(): AppAgentList["agents"];
+  agents(): AppAgentList;
   /** 送锁屏提醒的。没给就是没开。 */
   sender?: Sender;
 }
@@ -108,7 +108,7 @@ export class Door {
     if (request.method === "GET") {
       if (path === "meta") return Response.json(appMeta(new Date(), "玄武", "zh-CN"));
       if (path === "feed") return Response.json(this.feed());
-      if (path === "agents") return Response.json({ agents: this.o.agents() } satisfies AppAgentList);
+      if (path === "agents") return Response.json(this.o.agents() satisfies AppAgentList);
       if (path === "push-health") return Response.json(this.o.sender?.health ?? { status: "not_configured", last_failure_at: null, next_attempt_at: null });
       const file = /^uploads\/([^/]+)\/content$/.exec(path);
       if (file) return this.o.core.attachments.response(decodeURIComponent(file[1])) ?? refusal(404, "没有这个附件");

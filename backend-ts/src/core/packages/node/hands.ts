@@ -1,11 +1,13 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { type ExternalSessionProvider, NativeSessionContinuationExecutor } from "../../../app/sessionContinuationExecutor.ts";
+import { DAY } from "../../clock.ts";
 import type { Used } from "../../model.ts";
 import type { Log, Package } from "../../package.ts";
 import { Skills } from "../../skills.ts";
 import { type Coder, codePackage } from "../code.ts";
 import { FileDoor, type FileRules, filesPackage, holdsKey } from "../files.ts";
+import { openRepos, type Repo } from "../projects/repos.ts";
 import { type Mouth, openEar } from "../remote/ear.ts";
 import { sessionsPackage, type Working } from "../sessions.ts";
 import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
@@ -13,14 +15,17 @@ import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
 export interface HandsOptions {
   /** 放底账、留底和玄武自己那个目录的地方。 */
   dir: string; home: string; now(): number; rules(): FileRules; coders(): Coder[]; /** 能往主人自己的会话里送话的那几家。 */ speakers?(): Partial<Record<string, ExternalSessionProvider>>;
+  /** 同时最多跑几个代码活。 */ most?(): number;
   /** 命令前面套的那层，玄武自己这台才有。 */ veil?: string[];
   onUsage?(used: Used): void; isolate?(): Promise<boolean>; /** 测试用。 */ shell?: Pick<ShellOptions, "env" | "limits">;
 }
 /** 一台电脑说自己有什么。 */
-export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[] }
+export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[] }
 export type Hands = Awaited<ReturnType<typeof openHands>>;
 export const CHUNK = 1_000_000;
 const MOST = 200_000_000;
+/** 多久没碰过的仓库就不报了。 */
+const RECENT = 60;
 
 /** 在一台电脑上动手的全部本事：文件、命令、派活、看主人的会话。玄武自己这台和别的电脑用的是同一份。 */
 export async function openHands(o: HandsOptions) {
@@ -31,21 +36,23 @@ export async function openHands(o: HandsOptions) {
   const sessions = sessionsPackage({ home, rules, now: o.now });
   const mouth: Mouth | undefined = o.speakers && new NativeSessionContinuationExecutor({ providers: o.speakers, stateDir: join(o.dir, "remote"), resolveAllowedPath: path => ear.allowed(path) });
   const ear = openEar({ home, rules, now: o.now, mouth: () => mouth });
+  const code = codePackage({ dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, most: o.most, always: true });
+  const repos = openRepos({ home: door.home, now: o.now, skip: path => !!door.why(path) || path === o.dir || path.startsWith(`${o.dir}/`), worked: () => [...sessions.worked(RECENT), ...code.worked(o.now() - RECENT * DAY)] });
   const packages: Package[] = [
     await shellPackage({ work, skills, isolate: () => Promise.resolve(shell), veil: o.veil, ...o.shell }),
     filesPackage({ home, work, backup: join(o.dir, "backup"), rules }),
-    codePackage({ dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, always: true }),
+    code,
     sessions,
   ];
   const actions = new Map(packages.flatMap(pack => pack.actions).map(action => [action.name, action]));
   const workers = new Map(packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker]));
   return {
-    work, home, packages, actions, workers, ear,
+    work, home, packages, actions, workers, ear, repos, busy: code.busy,
     /** 这台做不了的原因。 */
     lacks(name: string): string | undefined {
       return ["code", "code_look", "look_code"].includes(name) && !o.coders().length ? "没装能派的代码 AI" : undefined;
     },
-    about: (): About => ({ os: process.platform, home, work, shell, coders: o.coders().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })), sessions: sessions.now!().rows, working: sessions.working() }),
+    about: (): About => ({ os: process.platform, home, work, shell, coders: o.coders().map(({ id, name, problem, models }) => ({ id, name, problem: problem?.() ?? null, ...(models === false ? { models } : {}) })), sessions: sessions.now!().rows, working: sessions.working() }),
 
     skills,
     /** 从这台拿走一份文件，一段一段的。过的是同一个门。 */

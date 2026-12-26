@@ -70,6 +70,8 @@ export interface Package {
   workers?: Worker[];
   /** 每次都摆在它眼前的几行，只写事实。 */
   now?(): { label: string; rows: string[] };
+  /** 主人的一句话里点到了它管的东西，例如 @ 了一个项目：补在信上给玄武看的几行。 */
+  named?(text: string): string | undefined;
   /** 它带的技能，每个写装着 SKILL.md 的目录。接上就有，拔掉就没，主人存过同名的用主人的。 */
   skills?: string[];
   /** 网页上它自己的一页。 */

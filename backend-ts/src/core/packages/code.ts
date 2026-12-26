@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import type { Used } from "../model.ts";
@@ -19,8 +19,10 @@ export interface Coder {
   problem?(): string | undefined;
   /** false 是管不住它只看不改，查东西不派它。 */
   looks?: boolean;
+  /** false 是模型要在它自己那里定，派活时说了不算。 */
+  models?: boolean;
   /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
-  run(job: { job: string; title?: string; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; step(step: Step): void }): { done: Promise<void>; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
+  run(job: { job: string; title?: string; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; /** 不写就是平时用的。 */ model?: string; effort?: string; step(step: Step): void }): { done: Promise<void>; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
 }
 export interface CodeOptions {
   /** 记每个活的地方。 */
@@ -28,12 +30,15 @@ export interface CodeOptions {
   /** 每次派活时现问，排在前面的先用。 */
   coders(): Coder[];
   onUsage?(used: Used): void;
+  /** 同时最多跑几个，每次派活时现问。不给就是两个。 */
+  most?(): number;
   /** 这台没装也把工具列出来，因为别的电脑可能装了。 */
   always?: boolean;
 }
 
 const MINUTES = { change: 120, look: 30 };
-const MOST = 2;
+export const MOST = 2;
+export const several = (count: number) => ["零", "一", "两", "三", "四", "五", "六", "七", "八"][count] ?? String(count);
 const SHOW = 12_000;
 /** 准不准推送、上线，照过了关口的那一栏写，不照交代单：玄武漏填了，最坏是没推。 */
 const SHIP: Record<Then | "none", string> = {
@@ -55,7 +60,7 @@ const PROMPT = {
 const AGAIN = "玄武刚才重启过，你这边可能被打断了。没做完就接着做完，做完了就把结果再说一遍。推送、上线这类，先查清楚做没做成，别再来一遍。";
 
 /** 一个活的底账。 */
-interface Sheet { id: string; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string }
+interface Sheet { id: string; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string }
 
 /** 只看不写主人的仓库，也不跑仓库里设的外部程序。 */
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
@@ -67,10 +72,12 @@ function looseIn(top: string): Record<string, string> {
   const paths = git(top, "status", "--porcelain", "-z", "-uall", "--no-renames").out.split("\0").filter(Boolean).map(line => line.slice(3));
   return Object.fromEntries(paths.map(path => { const at = statSync(join(top, path), { throwIfNoEntry: false }); return [path, at ? `${at.mtimeMs}/${at.size}` : "没了"]; }));
 }
+/** 主人给这个项目定的：派给谁、什么模型、想多深。 */
+export interface Usual { agent?: string; model?: string; effort?: string }
 /** 给主人电脑上的 Codex、Claude 派活。就在主人的项目目录里干，跟他自己开一个没有两样。 */
-export function codePackage(options: CodeOptions): Package {
+export function codePackage(options: CodeOptions): Package & { /** 正在跑几个。 */ busy(): number; /** 从什么时候起，在哪些项目里派过活。 */ worked(since: number): Array<{ cwd: string; at: number }> } {
   const { dir, home } = options;
-  if (!options.always && !options.coders().length) return { id: "code", actions: [] };
+  if (!options.always && !options.coders().length) return { id: "code", actions: [], busy: () => 0, worked: () => [] };
   mkdirSync(dir, { recursive: true });
   const door = new FileDoor({ home, work: dir, backup: dir, rules: options.rules });
   /** 正在跑的：活的编号对着项目。 */
@@ -111,7 +118,7 @@ export function codePackage(options: CodeOptions): Package {
     busy.set(id, sheet);
     let said = "", late = false, stopped = false;
     progress(`${coder.name} 开工了`);
-    const going = coder.run({ job: id, title: `玄武 ${id}：${sheet.task.split("\n")[0].slice(0, 40)}`, cwd: sheet.cwd, mode, prompt, whole: sheet.whole, thread: sheet.thread, step(step) {
+    const going = coder.run({ job: id, title: `玄武 ${id}：${sheet.task.split("\n")[0].slice(0, 40)}`, cwd: sheet.cwd, mode, prompt, whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, step(step) {
       if (busy.get(id) !== sheet) return;
       if (step.thread && step.thread !== sheet.thread) { sheet.thread = step.thread; save(sheet); }
       if (step.used) options.onUsage?.(step.used);
@@ -149,14 +156,19 @@ export function codePackage(options: CodeOptions): Package {
     const last = args.continue ? find(String(args.continue)) : undefined;
     const all = options.coders();
     const name = String(args.agent ?? "").replace(/^@/, "").trim().toLowerCase();
-    const want = name || last?.agent;
+    const usual = args.usual as Usual | undefined;
+    // 只是查东西，项目上定的那家查不了就换一家；要动手的不悄悄换。
+    const want = name || last?.agent || (mode === "change" ? usual?.agent : undefined);
     const fit = all.filter(one => mode === "change" || one.looks !== false);
-    const coder = want ? all.find(one => one.id === want || one.name.toLowerCase() === want) : fit.find(one => !one.problem?.()) ?? fit[0];
+    const coder = want ? all.find(one => one.id === want || one.name.toLowerCase() === want) : fit.find(one => one.id === usual?.agent && !one.problem?.()) ?? fit.find(one => !one.problem?.()) ?? fit[0];
     if (!coder) throw new Refused(`这台电脑上没装 ${nameOf(want) ?? "能派的代码 AI"}`);
     if (mode === "look" && coder.looks === false) throw new Refused(`管不住 ${coder.name} 只看不改。要派它就用 job_code，在交代里写明别改；不是非它不可就换一个`);
     const broken = coder.problem?.();
     if (broken) throw new Refused(`${coder.name} 现在用不了：${broken}`);
-    if (busy.size >= MOST) throw new Busy("已经有两个代码活在跑了，等一个做完再派");
+    const same = last?.agent === coder.id ? last : usual?.agent === coder.id ? usual : undefined, word = (key: "model" | "effort") => String(args[key] ?? "").trim() || same?.[key];
+    if (word("model") && coder.models === false) throw new Refused(`${coder.name} 用什么模型要在它自己那里定，派活时说了不算`);
+    const most = options.most?.() ?? MOST;
+    if (busy.size >= most) throw new Busy(`已经有${several(busy.size)}个代码活在跑了，等一个做完再派`);
     if (!args.project && !last) throw new Refused("没有写哪个项目");
     let cwd: string;
     try { cwd = door.enter(String(args.project ?? last!.cwd), "code", log); } catch (error) { throw new Refused(error instanceof Error ? error.message : String(error)); }
@@ -172,7 +184,7 @@ export function codePackage(options: CodeOptions): Package {
     const ship = mode === "change" ? `\n\n${SHIP[args.then as Then] ?? SHIP.none}` : "";
     const whole = `${PROMPT[mode]}${ship}${before}\n\n交代单：\n${task}`;
     const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;
-    return go({ id, mode, agent: coder.id, project, cwd, task, whole, base, loose: base ? looseIn(project) : {}, thread }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${task}` : whole, job);
+    return go({ id, mode, agent: coder.id, project, cwd, task, whole, base, loose: base ? looseIn(project) : {}, thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${task}` : whole, job);
   };
   /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
   const resume: Worker["resume"] = job => {
@@ -184,19 +196,25 @@ export function codePackage(options: CodeOptions): Package {
     return coder && !coder.problem?.() && sheet.thread ? go(sheet, coder, AGAIN, job) : undefined;
   };
 
-  const Project = Type.Optional(Type.String({ description: "主人的哪个项目，写目录，例如 ~/代码/网站。不知道在哪就先用 look_sessions 或者找文件。写了 continue 可以不写", maxLength: 1000 }));
+  const Project = Type.Optional(Type.String({ description: "主人的哪个项目，写眼前情况里的项目名；那里没有的写目录，例如 ~/代码/网站，不知道在哪就先用 look_sessions 或者找文件。写了 continue 可以不写", maxLength: 1000 }));
   const Agent = Type.Optional(Type.String({ description: `派给谁：${options.coders().map(one => one.id).join("、") || "看眼前情况里那台装了哪些"}。主人点了名（话里写着 @谁 也是点名）才写，没点名就不写` }));
-  const who = (args: Record<string, any>) => nameOf(args.agent) ?? "代码 agent";
+  const Model = { model: Type.Optional(Type.String({ description: "主人说了这一次用哪个模型才写，照他说的写", maxLength: 100 })), effort: Type.Optional(Type.String({ description: "主人说了这一次想多深才写，例如 high", maxLength: 20 })) };
+  const who = (args: Record<string, any>) => { const how = [args.model, args.effort].filter(Boolean).join(" "); return `${nameOf(args.agent) ?? "代码 agent"}${how ? `（${how}）` : ""}`; };
   const where = (args: Record<string, any>) => `${args.project ?? ""}${args.continue ? `（接着 ${args.continue}）` : ""}`;
   return {
     id: "code",
+    busy: () => busy.size,
+    worked: since => readdirSync(dir).filter(name => /^J\d+\.json$/.test(name)).flatMap(name => {
+      const at = statSync(join(dir, name)).mtimeMs;
+      try { return at < since ? [] : [{ cwd: (JSON.parse(readFileSync(join(dir, name), "utf8")) as Sheet).project, at }]; } catch { return []; }
+    }),
     workers: [
       { name: "code", level: "change", levelOf: args => args.then ? "irreversible" : "change", start: start("change"), resume,
         tidy: ({ then, ...rest }) => then && then !== "none" ? { ...rest, then: then in SHIP ? then : "deploy" } : rest,
-        params: Type.Object({ project: Project, agent: Agent, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。none 不推送也不上线（默认）；push 推送、提合并请求；deploy 合并、发布、部署、改线上的东西，推上去会自动上线的也算。只填主人或提的人要的，没说就不填。它只照这一栏做，交代单里写了、这里没填，它不会推" })), continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
+        params: Type.Object({ project: Project, agent: Agent, ...Model, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。none 不推送也不上线（默认）；push 推送、提合并请求；deploy 合并、发布、部署、改线上的东西，推上去会自动上线的也算。只填主人或提的人要的，没说就不填。它只照这一栏做，交代单里写了、这里没填，它不会推" })), continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
         preview: args => `派 ${who(args)} 做 ${where(args)}${args.then ? `，${args.then === "push" ? "做完推送" : "会上线"}` : ""}：${args.task}`,
         description: "派主人电脑上的代码 AI（Codex、Claude 这些）去做一个项目里的事：修毛病、加功能、补测试、提交、推送、发布、部署、处理线上的服务。跟代码项目有关、要动手的都派给它，只部署不改代码的也是；别自己用 edit_file 改，也别自己跑命令去提交、推送、部署。它就在主人的项目目录里干，跟他自己开一个一样。你要做的是先弄明白，再把交代写清楚：它看不到你的对话，要什么结果、现在知道什么、哪个版本哪个环境、做到什么算完、不许动什么，都写进交代单；你会的技能里有步骤的，把步骤和脚本放在哪也写进去。怎么做让它自己定。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，漏了就接着派，再告诉主人。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
-      { name: "code_look", level: "look", start: start("look"), resume, params: Type.Object({ project: Project, agent: Agent }), preview: args => `派 ${who(args)} 看 ${where(args)}：${args.task}`,
+      { name: "code_look", level: "look", start: start("look"), resume, params: Type.Object({ project: Project, agent: Agent, ...Model }), preview: args => `派 ${who(args)} 看 ${where(args)}：${args.task}`,
         description: "派主人电脑上的代码 AI 去查主人的一个项目，只查不改：为什么出错、某处怎么实现的。别人说有问题时，先用它弄清楚。要几分钟，结果另外来信。只是看一两个文件，用 read_file 更快。" },
     ],
     actions: [

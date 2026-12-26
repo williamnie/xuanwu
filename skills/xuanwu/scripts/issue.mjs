@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 const HELP = `用法：
-  node issue.mjs list [--status triage|queued|doing|needs_user|done|cancelled] [--project 目录的一部分]
+  node issue.mjs list [--status triage|queued|doing|needs_user|done|cancelled] [--project 项目名或目录的一部分]
   node issue.mjs show I3
   node issue.mjs create plan.json      一批一起建，写 - 就从标准输入读
   node issue.mjs edit I3 change.json   只能改待定的，没写到的不动
@@ -17,8 +17,8 @@ plan.json 是一个列表，每个写：
   key      可选，自己起的代号，给这一批里别的 issue 依赖用
   after    可选，要等哪几个完成，写代号或 I3
   then     可选，做完以后：push 推送，deploy 上线。用户要的才写
-  project  可选，项目目录，不写就是现在这个仓库
-  machine  可选，项目在哪台电脑上，不写就是这台
+  project  可选，项目名或目录，不写就是现在这个仓库
+  machine  可选，用户点名要在哪台电脑上做才写
   agent    可选，点名谁做，例如 codex`;
 const die = (code, text) => { console.error(text); process.exit(code); };
 const [act, ...rest] = process.argv.slice(2);

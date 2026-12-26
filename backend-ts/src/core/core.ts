@@ -171,7 +171,8 @@ export class Core {
   /** 主人从自己的入口说话。凭据由入口核对过才走到这里。返回这句话在对话里的编号，重复的没有。 */
   ownerSays(text: string, channel: string, key?: string, note?: string, files: Attached[] = []): number | undefined {
     if (key && this.store.get("select 1 from inbox where key=?", key)) return undefined;
-    const id = this.loop.ownerSays({ who: "owner", name: "主人", channel, body: text, key, note, files: this.attachments.hand(files) });
+    const notes = [note, ...this.each(pack => pack.named?.(text))].filter(Boolean).join("\n") || undefined;
+    const id = this.loop.ownerSays({ who: "owner", name: "主人", channel, body: text, key, note: notes, files: this.attachments.hand(files) });
     this.changed();
     return id;
   }

@@ -112,7 +112,12 @@
 .lab-last { background: transparent; border: 0; color: var(--text-secondary); cursor: pointer; font-family: inherit; font-size: var(--text-sm); overflow: hidden; padding: 0; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .lab-last:hover { color: var(--text-primary); }
 .lab-board { display: flex; flex: 1; flex-direction: column; gap: var(--space-2-5); min-height: 0; padding: var(--space-3) var(--page-gutter); }
-.lab-board-bar { display: flex; }
+.lab-board-bar { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.lab-board-bar .spacer { flex: 1; }
+.lab-most { align-items: center; display: inline-flex; gap: var(--space-2); }
+.lab-projects { align-content: start; display: grid; flex: 1; gap: var(--space-2-5); grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.lab-project { cursor: default; }
+.lab-hint { border-left: 2px solid var(--warning); display: flex; flex-direction: column; gap: var(--space-2); padding-left: var(--space-3); }
 .lab-columns { display: grid; flex: 1; gap: var(--space-2-5); grid-template-columns: repeat(6, minmax(200px, 1fr)); min-height: 0; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .lab-column { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-md); display: flex; flex-direction: column; min-height: 0; transition: background-color 140ms ease, border-color 140ms ease; }
 .lab-column[data-drop='yes'] { border-color: color-mix(in srgb, var(--primary) 58%, var(--border-color)); }

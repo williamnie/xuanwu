@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../contract/app_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../l10n/l10n.dart';
@@ -52,8 +51,8 @@ class _MentionMenuState extends ConsumerState<MentionMenu> {
     setState(() {});
   }
 
-  void _choose(AppAgent agent) {
-    final next = _now?.put(agent.id);
+  void _choose(MentionOption one) {
+    final next = _now?.put(one.id);
     if (next != null) widget.input.value = next;
   }
 
@@ -62,7 +61,7 @@ class _MentionMenuState extends ConsumerState<MentionMenu> {
     final p = context.xw;
     final all = ref.watch(agentListProvider);
     final at = _now;
-    final shown = at == null ? const <AppAgent>[] : pickAgents(all, at.word);
+    final shown = at == null ? const <MentionOption>[] : pickMentions(all, at.word);
     if (shown.isEmpty) return const SizedBox.shrink();
     return Align(
       alignment: Alignment.bottomCenter,
@@ -84,11 +83,11 @@ class _MentionMenuState extends ConsumerState<MentionMenu> {
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(vertical: 6),
               children: [
-                for (final agent in shown)
+                for (final one in shown)
                   InkWell(
-                    key: ValueKey('mention-${agent.id}'),
+                    key: ValueKey('mention-${one.id}'),
                     canRequestFocus: false,
-                    onTap: () => _choose(agent),
+                    onTap: () => _choose(one),
                     child: Container(
                       constraints: const BoxConstraints(minHeight: XwSize.touch),
                       alignment: Alignment.centerLeft,
@@ -97,11 +96,16 @@ class _MentionMenuState extends ConsumerState<MentionMenu> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                            Text(agent.name, style: xwText(XwText.body, color: agent.problem == null ? p.tx : p.tx3, weight: FontWeight.w600)),
-                            Text('@${agent.id}', style: xwText(XwText.sub, color: agent.problem == null ? p.run : p.tx3, mono: true)),
+                            Text(one.name, style: xwText(XwText.body, color: one.problem == null ? p.tx : p.tx3, weight: FontWeight.w600)),
+                            if (!one.project) Text('@${one.id}', style: xwText(XwText.sub, color: one.problem == null ? p.run : p.tx3, mono: true)),
                           ]),
-                          if (agent.problem case final why?)
+                          if (one.problem case final why?)
                             Text(tr('m.mention.unusable', {'why': why}), style: xwText(XwText.cap, color: p.tx3)),
+                          if (one.project)
+                            Text(
+                              [tr('m.mention.project', {'where': one.where}), if (one.also.isNotEmpty) tr('m.mention.also', {'names': one.also.join(tr('m.mention.join'))})].join(tr('m.mention.comma')),
+                              style: xwText(XwText.cap, color: p.tx3),
+                            ),
                         ],
                       ),
                     ),

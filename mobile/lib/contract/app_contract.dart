@@ -939,12 +939,33 @@ class AppAgent {
   Json toJson() => {'id': id, 'name': name, 'problem': problem};
 }
 
+/// 能 @ 的项目。[note] 是在哪台电脑上。
+class AppProject {
+  const AppProject({required this.id, this.aliases = const [], this.note = ''});
+  final String id, note;
+  final List<String> aliases;
+  factory AppProject.fromJson(Json json) => AppProject(
+    id: json['id']! as String,
+    aliases: (json['aliases']! as List).cast<String>(),
+    note: json['note']! as String,
+  );
+  Json toJson() => {'id': id, 'aliases': aliases, 'note': note};
+}
+
 class AppAgentList {
-  const AppAgentList(this.agents);
+  const AppAgentList(this.agents, {this.projects});
   final List<AppAgent> agents;
-  factory AppAgentList.fromJson(Json json) =>
-      AppAgentList([for (final item in json['agents']! as List) AppAgent.fromJson(item as Json)]);
-  Json toJson() => {'agents': [for (final item in agents) item.toJson()]};
+
+  /// 老玄武没有这一栏。
+  final List<AppProject>? projects;
+  factory AppAgentList.fromJson(Json json) => AppAgentList(
+    [for (final item in json['agents']! as List) AppAgent.fromJson(item as Json)],
+    projects: json['projects'] == null ? null : [for (final item in json['projects']! as List) AppProject.fromJson(item as Json)],
+  );
+  Json toJson() => {
+    'agents': [for (final item in agents) item.toJson()],
+    if (projects != null) 'projects': [for (final item in projects!) item.toJson()],
+  };
 }
 
 class AppTodoList {

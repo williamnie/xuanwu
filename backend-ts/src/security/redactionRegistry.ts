@@ -61,8 +61,8 @@ export class RedactionRegistry {
     for (const value of [...this.values].sort((left, right) => right.length - left.length)) {
       output = output.split(value).join(REDACTED);
     }
-    output = output.replace(BARE_SECRET_PATTERN, REDACTED);
-    return output.split(/\r?\n/).map(redactLine).join("\n");
+    // 放在后面：先盖的话，“token is …”会把 is 也当成密钥再盖一次。
+    return output.split(/\r?\n/).map(redactLine).join("\n").replace(BARE_SECRET_PATTERN, REDACTED);
   }
 
   redactValue(value: unknown, key = ""): unknown {

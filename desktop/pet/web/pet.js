@@ -1688,8 +1688,8 @@ $("i-text").addEventListener("input", () => {
   lookMention();
 });
 
-// ---------- 打 @ 点名派给谁 ----------
-const mention = { agents: [], shown: [], chosen: 0, asked: false };
+// ---------- 打 @ 点名派给谁、哪个项目 ----------
+const mention = { all: [], shown: [], chosen: 0, asked: false };
 
 /** 输入框里这句话是跟哪张卡有关的；带附件时一律是跟玄武说。 */
 const inputCard = () => (state.attachments.length || $("bubble").dataset.mode !== "card" ? null : visiblePendingCard());
@@ -1709,29 +1709,32 @@ function closeMentions() {
 }
 function paintMentions() {
   const at = mentionNow();
-  mention.shown = at ? pickAgents(mention.agents, at.word) : [];
+  mention.shown = at ? pickMentions(mention.all, at.word) : [];
   const box = $("mentions");
   if (!mention.shown.length) { if (!box.classList.contains("hidden")) closeMentions(); return; }
   mention.chosen = Math.min(mention.chosen, mention.shown.length - 1);
-  box.replaceChildren(...mention.shown.map((agent, i) => {
+  box.replaceChildren(...mention.shown.map((one, i) => {
     const row = document.createElement("div");
     row.className = "m-row";
     row.id = `mention-${i}`;
     row.setAttribute("role", "option");
     row.setAttribute("aria-selected", String(i === mention.chosen));
-    row.setAttribute("aria-disabled", String(!!agent.problem));
+    row.setAttribute("aria-disabled", String(one.off));
     const name = document.createElement("strong");
-    name.textContent = agent.name;
-    const id = document.createElement("code");
-    id.textContent = `@${agent.id}`;
-    row.append(name, id);
-    if (agent.problem) {
-      const why = document.createElement("small");
-      why.textContent = `现在用不了：${agent.problem}`;
-      row.append(why);
+    name.textContent = one.name;
+    row.append(name);
+    if (!one.project) {
+      const id = document.createElement("code");
+      id.textContent = `@${one.id}`;
+      row.append(id);
+    }
+    if (one.note) {
+      const more = document.createElement("small");
+      more.textContent = [one.note, one.also.length && `也叫 ${one.also.join("、")}`].filter(Boolean).join("，");
+      row.append(more);
     }
     // 按下就选，输入框不丢焦点。
-    row.onpointerdown = (e) => { e.preventDefault(); chooseMention(agent); };
+    row.onpointerdown = (e) => { e.preventDefault(); chooseMention(one); };
     row.onmousedown = (e) => e.preventDefault();
     return row;
   }));
@@ -1743,9 +1746,9 @@ function paintMentions() {
   box.children[mention.chosen].scrollIntoView({ block: "nearest" });
   queueRegions();
 }
-function chooseMention(agent) {
+function chooseMention(one) {
   const input = $("i-text");
-  const next = mentionNow()?.put(agent.id);
+  const next = mentionNow()?.put(one.id);
   if (next) { input.value = next.text; input.setSelectionRange(next.caret, next.caret); }
   mention.asked = false;
   noteAttention();
@@ -1755,7 +1758,7 @@ function lookMention() {
   const open = !!mentionNow();
   // 每次重新打 @ 都问一遍，刚装上、刚修好的也看得到。问不到就不弹。
   if (open && !mention.asked) {
-    go.call("Agents").then((raw) => { mention.agents = JSON.parse(raw).agents || []; }, () => { mention.agents = []; }).then(paintMentions);
+    go.call("Agents").then((raw) => { mention.all = mentionOptions(JSON.parse(raw)); }, () => { mention.all = []; }).then(paintMentions);
   }
   mention.asked = open;
   mention.chosen = 0;
@@ -2216,7 +2219,7 @@ function demoBackend() {
     on: (name, fn) => { listeners[name] = fn; },
     call: async (method, ...args) => {
       if (method === "Feed") return JSON.stringify(feed);
-      if (method === "Agents") return JSON.stringify({ agents: [{ id: "codex", name: "Codex", problem: null }, { id: "claude", name: "Claude", problem: null }, { id: "agy", name: "Antigravity", problem: "要先在终端里开一次 agy 验证账号" }, { id: "hermes", name: "Hermes", problem: null }] });
+      if (method === "Agents") return JSON.stringify({ agents: [{ id: "codex", name: "Codex", problem: null }, { id: "claude", name: "Claude", problem: null }, { id: "agy", name: "Antigravity", problem: "要先在终端里开一次 agy 验证账号" }, { id: "hermes", name: "Hermes", problem: null }], projects: [{ id: "moka", aliases: ["记账"], note: "默认 linux" }, { id: "site.js", aliases: [], note: "本机" }] });
       if (method === "Meta") return JSON.stringify({ assistant_name: "玄武" });
       if (method === "Connection") return { state: "online", message: "" };
       if (method === "IsQuiet") return false;

@@ -20,10 +20,12 @@ import type { Level, Package } from "../package.ts";
 import { forget, remotePackage, type Site } from "../packages/remote/remote.ts";
 import { issuesPackage } from "../packages/issues/issues.ts";
 import { HERE, Nodes } from "../packages/node/nodes.ts";
+import { Projects } from "../packages/projects/book.ts";
+import { mentioned, projectsPackage } from "../packages/projects/projects.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { type ChatSettings, chatPackage } from "../packages/chat.ts";
 import type { FileRules } from "../packages/files.ts";
-import type { Coder } from "../packages/code.ts";
+import { type Coder, MOST } from "../packages/code.ts";
 import { type CoderSettings, openCoders } from "../packages/coders.ts";
 import { researchPackage } from "../packages/research.ts";
 import { type SearchSettings, sourceOf } from "../packages/web.ts";
@@ -37,13 +39,13 @@ import page from "./index.html";
 import { labWorld } from "./seed.ts";
 import { type State, stateOf } from "./state.ts";
 
-export interface Lab { url: string; /** 手机和桌宠进来的门，没配过设备就没有。 */ doorUrl(): string | undefined; core: Core; world?: FakeWorld; stop(): Promise<void> }
+export interface Lab { url: string; /** 手机和桌宠进来的门，没配过设备就没有。 */ doorUrl(): string | undefined; core: Core; world?: FakeWorld; projects: Projects; stop(): Promise<void> }
 const WEB = "网页";
 const HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
 
 /** 目录下的 settings.json，随时改随时生效。 */
-interface Settings { search?: SearchSettings; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings }; /** 别的插件开没开。不写就是开着。 */ plugins?: Record<string, { on: boolean }> }
+interface Settings { search?: SearchSettings; files?: FileRules; /** 派活时先用谁、用哪个模型。不写就跟主人平时用的一样。 */ code?: CoderSettings; /** 接哪些聊天软件。同一个号不能两个玄武一起收，开之前先停掉老的。 */ chats?: { dingtalk?: ChatSettings }; /** 别的插件开没开。不写就是开着。 */ plugins?: Record<string, { on: boolean }>; /** 每台电脑同时最多几个代码活，不写是两个。 */ parallel?: Record<string, number> }
 /** 能插能拔的一个。make 是接上时现做，save 是记进设置里的样子。 */
 interface Plug { name: string; about: string; on(): boolean; make(): Package; save(on: boolean): Partial<Settings>; /** 接上之前还差主人填什么。 */ asks?(): string | null; before?(body: Body, signal: AbortSignal): Promise<void>; after?(): void }
 function settingsOf(dir: string): Settings {
@@ -103,12 +105,21 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   let chatOff = 0;
   // 动手的本事，这台一份，别的电脑各一份。
   const rules = () => settingsOf(dir).files ?? {}, spent = (used: Used) => usedBefore?.(used);
-  const nodes = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), hands: await openHands({ veil: cover, dir, home, rules, now: () => clock.now(), coders: coders.list, speakers: coders.speakers, onUsage: spent }) }) : undefined;
+  const most = (machine: string) => settingsOf(dir).parallel?.[machine] ?? MOST;
+  const projects: Projects = new Projects(join(dir, "plugins/projects"), { now: () => clock.now(), here: HERE, reserved: () => (nodes?.kindsOf() ?? []).flatMap(one => [one.id, one.name]) });
+  /** 拔掉了就当没有。 */
+  const known = () => plugged("projects") ? projects : undefined;
+  const nodes: Nodes | undefined = coders ? new Nodes({ dir, devices, rules, used: spent, changed: () => push(), projects: known, most, hands: await openHands({ most: () => most(HERE), veil: cover, dir, home, rules, now: () => clock.now(), coders: coders.list, speakers: coders.speakers, onUsage: spent }) }) : undefined;
   const sites = options.sites ?? (nodes && (() => nodes.sites()));
   const plugs: Record<string, Plug> = {
+    projects: {
+      name: "项目", about: "你在哪几台电脑上有哪些项目，自动登记。说名字就能派活，输入框里能 @；默认在哪做、用谁做由你定", on: () => settingsOf(dir).plugins?.projects?.on !== false,
+      make: () => projectsPackage({ book: projects, now: () => clock.now(), survey: () => nodes?.survey(), machines: () => nodes?.machines() ?? [{ name: HERE, online: true }], agents: () => nodes?.kindsOf() ?? [], most, setMost: (machine, count) => keep({ parallel: { ...settingsOf(dir).parallel, [machine]: count } }) }),
+      save: on => ({ plugins: { ...settingsOf(dir).plugins, projects: { on } } }),
+    },
     issues: {
       name: "issue 看板", about: "把要做的事排成队，一个一个派给 Codex、Claude，做完验过才算。Codex、Claude 也能往里提，你说做才开始", on: () => settingsOf(dir).plugins?.issues?.on !== false,
-      make: () => issuesPackage({ dir: join(dir, "plugins/issues"), here: HERE, now: () => clock.now(), home: name => nodes ? nodes.homeOf(name) : home, own: (name, project) => nodes?.own(name, project) }),
+      make: () => issuesPackage({ dir: join(dir, "plugins/issues"), here: HERE, now: () => clock.now(), home: name => nodes ? nodes.homeOf(name) : home, own: (name, project) => nodes?.own(name, project), projects: known, most, ...(nodes ? { room: (machine: string) => nodes.room(machine) } : {}) }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, issues: { on } } }),
     },
     ...(sites ? { remote: {
@@ -191,7 +202,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
     stop(ref: string): Promise<string> { halt(); return core.pressStop(ref); },
   };
   /** 输入框里能 @ 谁。网页、手机、桌宠问的是同一份。 */
-  const agents = () => options.agents ? options.agents().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })) : nodes?.agents() ?? [];
+  const agents = () => ({ agents: options.agents ? options.agents().map(({ id, name, problem }) => ({ id, name, problem: problem?.() ?? null })) : nodes?.agents() ?? [], projects: mentioned(known()) });
   const door: Door = new Door({ core, devices, nodes, agents, port: options.doorPort ?? 0, sender: options.push?.sender, skew: () => clock.skew, asks: () => asks.all(), used: useNow, seen: sawIn, press, changed: () => push() });
   const pusher = new Pusher({ core, devices, settings: options.push, online: device => door.watching(device),
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
@@ -447,7 +458,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
       if (request.method === "GET" && url.pathname === "/api/page") {
         try { return Response.json(core.packages.find(pack => pack.id === url.searchParams.get("id"))?.page?.show?.(url.searchParams.get("item") ?? "") ?? {}, { headers: { "cache-control": "no-store" } }); } catch (error) { if (error instanceof Refused) return Response.json({ error: error.message }, { status: 404 }); throw error; }
       }
-      // 输入框里 @ 得到的：这台电脑上装了的代码 AI。
+      // 输入框里 @ 得到的：代码 AI 和项目。
       if (request.method === "GET" && url.pathname === "/api/agents") return Response.json(agents());
       // 全部记录，一行一条，带上是谁的哪封信引起的。
       if (request.method === "GET" && url.pathname === "/api/trace") {
@@ -496,7 +507,7 @@ export async function startLab(options: { /** 数据目录以外，也不让命�
   door.refresh();
   core.tick();
   return {
-    url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world,
-    async stop() { clearInterval(timer); asks.close(); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); void mcp?.close(); void server.stop(true); await coders?.stop(); },
+    url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world, projects,
+    async stop() { clearInterval(timer); asks.close(); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); projects.close(); void mcp?.close(); void server.stop(true); await coders?.stop(); },
   };
 }

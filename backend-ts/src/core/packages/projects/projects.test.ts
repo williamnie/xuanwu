@@ -100,7 +100,7 @@ test("只在一台上，就在那台；两台都有又没定过，说清楚要�
   lab.seen("本机", ["code/moka", MOKA]);
   expect(lab.book.place("moka")).toEqual({ machine: "本机", project: "~/code/moka" });
   lab.seen("linux", ["moka", MOKA]);
-  expect(() => lab.book.place("moka")).toThrow(/本机.*linux.*还没定/s);
+  expect(() => lab.book.place("moka")).toThrow(/(?=.*本机)(?=.*linux).*还没定/s);
   expect(lab.book.place("moka", "linux")).toEqual({ machine: "linux", project: "~/moka" });
   expect(() => lab.book.place("moka")).toThrow();
   await lab.say("owner");
@@ -213,7 +213,7 @@ test("眼前情况里有项目：名字、别名、在哪、谁做；多的只�
   await lab.say("owner");
   await lab.use("set_project", { project: "moka", machine: "linux", agent: "codex", aliases: "记账", about: "记账的小程序" });
   const text = viewText(lab.bench.core, await lab.say("owner"));
-  const row = text.split("\n").find(line => line.includes("moka"))!;
+  const row = text.split("\n").find(line => line.includes("moka（"))!;
   for (const part of ["记账", "默认 linux", "codex", "记账的小程序"]) expect(row).toContain(part);
   expect(text).toContain("p11");
   const full = await lab.use("look_projects", { project: "记账" });

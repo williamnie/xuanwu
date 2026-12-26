@@ -12,7 +12,8 @@ issue 停在待定，主人说做才开始。你管的是：建得对、验得�
 1. 先看主人是不是已经在弄了：`look_sessions` 看他自己的 Codex、Claude 在干什么；别人提的事，看主人回没回过。他已经在弄，就别建
 2. `look_issues` 看有没有一样的，有就改那个
 3. 不清楚的先查。代码里的事派 `job_code_look`，别凭猜的写
-4. 照 `references/planning.md` 写，再 `save_issue`。几个一起建，先建被依赖的
+4. 是哪个项目写名字，在哪台做、用谁做主人定过，不用写。看眼前情况里的项目，要知道环境、怎么上线就 `look_projects`
+5. 照 `references/planning.md` 写，再 `save_issue`。几个一起建，先建被依赖的
 
 建完告诉主人建了哪几个、要不要做。别人提的事要主人点头才做的，直接把 `move_issue` 挪到 queued 交上去，会出卡，他点了就开始；不用再问一遍。
 

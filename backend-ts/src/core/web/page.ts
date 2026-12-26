@@ -1,9 +1,11 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
 import type { Board } from "../packages/issues/issues.ts";
+import type { ProjectsView } from "../packages/projects/projects.ts";
 import { boardPanel } from "./board.ts";
 import { button, clockText, dayText, icon, type Kid, note, prose, qrCode, tag } from "./dom.ts";
-import { mentionAt, pick } from "./mention.ts";
+import { mentionMenu } from "./mention.ts";
+import { projectsPanel } from "./projects.ts";
 import type { State } from "./state.ts";
 
 /** 页面不记事：来一份快照就照着摆一遍，按钮都是发一个请求。 */
@@ -52,34 +54,35 @@ const picks = tag("div", "lab-picks", { "aria-label": "要发的附件" });
 picks.hidden = true;
 const picker = tag("input", "", { type: "file", multiple: "", hidden: "" });
 const attach = tag("button", "ds-icon-btn", { type: "button", title: "加图片或文件，也可以直接粘贴、拖进来", "aria-label": "加图片或文件" }, icon("paperclip", 14));
-/** 打 @ 弹出来的：点名派给哪个代码 AI。 */
-interface Agent { id: string; name: string; problem: string | null }
-const menu = tag("div", "lab-mention", { role: "listbox", id: "lab-mention", "aria-label": "派给谁" });
-menu.hidden = true;
-let agents: Agent[] = [], shown: Agent[] = [], chosen = 0;
-const composer = tag("form", "ds-composer lab-composer", {}, menu, picks, input, tag("div", "ds-composer-foot", {}, attach, picker, note("Enter 发送，Shift+Enter 换行，@ 点名派给谁"), tag("span", "spacer"), send));
+/** 打 @ 弹出来的：点名派给哪个代码 AI、说的是哪个项目。 */
+const menu = mentionMenu(input);
+const composer = tag("form", "ds-composer lab-composer", {}, menu.root, picks, input, tag("div", "ds-composer-foot", {}, attach, picker, note("Enter 发送，Shift+Enter 换行，@ 点名 AI 或项目"), tag("span", "spacer"), send));
 const tabs = tag("nav", "ds-tabs", { "aria-label": "看哪些" });
 const side = tag("div", "lab-side-body");
 const world = worldForms();
-/** 现在看的是对话还是看板。记在网址里，刷新还在原处。 */
+/** 现在看的是对话还是插件的哪一页。记在网址里，刷新还在原处。 */
 let where = location.hash.slice(1);
-const views = tag("nav", "ds-tabs lab-views", { "aria-label": "看对话还是看板" });
+const views = tag("nav", "ds-tabs lab-views", { "aria-label": "看对话还是别的页" });
+const itemOf = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${item}`).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
 const board = boardPanel({
   move: (id, to) => post("page", { id: "issues", act: "move", issues: [id], to }),
-  detail: item => fetch(`/api/page?id=issues&item=${item}`).then(answer => answer.ok ? answer.json() : undefined, () => undefined),
+  detail: item => itemOf("issues", item),
   picked: () => layout(),
 });
-/** 在看板上时，它最后说的那句，点了回到对话。 */
+const projects = projectsPanel({ send: body => post("page", { id: "projects", ...body }), detail: id => itemOf("projects", id), picked: () => layout() });
+/** 插件的页，按编号。 */
+const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown): void }> = { projects: { ...projects, show: view => projects.show(view as ProjectsView) }, issues: { ...board, show: view => board.show(view as Board) } };
+/** 在别的页上时，它最后说的那句，点了回到对话。 */
 const last = tag("button", "lab-last", { type: "button" });
 last.onclick = () => go("");
 function go(to: string): void { where = to; history.replaceState(null, "", to ? `#${to}` : location.pathname); render(); if (!to) talk.scrollTop = talk.scrollHeight; }
-/** 看板要地方，没点开哪个的时候右边整栏让出来。 */
+/** 插件的页要地方，没点开哪个的时候右边整栏让出来。 */
 function layout(): void {
-  const on = !board.root.hidden;
+  const panel = Object.values(panels).find(one => !one.root.hidden), on = !!panel;
   talk.hidden = tabs.hidden = side.hidden = on;
   last.hidden = !on || !last.textContent;
-  aside.hidden = on && !board.open();
-  board.side.hidden = !on;
+  aside.hidden = !!panel && !panel.open();
+  for (const one of Object.values(panels)) one.side.hidden = one !== panel;
   document.getElementById("app")!.dataset.wide = String(aside.hidden);
 }
 
@@ -91,15 +94,15 @@ function paintTheme(value: string): void {
 paintTheme(localStorage.getItem("lab-theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 theme.onclick = () => { const value = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; localStorage.setItem("lab-theme", value); paintTheme(value); };
 
-const aside = tag("aside", "lab-side", {}, tabs, side, board.side);
-board.root.hidden = true;
+const aside = tag("aside", "lab-side", {}, tabs, side, ...Object.values(panels).map(one => one.side));
+for (const one of Object.values(panels)) one.root.hidden = true;
 document.getElementById("app")!.className = "lab";
 document.getElementById("app")!.append(
   tag("header", "lab-top", {},
     tag("div", "lab-brand", {}, tag("strong", "", {}, "玄武"), about), views,
     clock, status, tag("span", "spacer"), speed,
     button("全停", () => post("stop", { ref: "all" }), { icon: "circle-stop", danger: true, title: "停下所有在办的事，不经过模型" }), theme),
-  tag("main", "lab-main bg-grid-tech", {}, talk, board.root, tag("div", "lab-bottom", {}, last, desk, problem, composer)), aside);
+  tag("main", "lab-main bg-grid-tech", {}, talk, ...Object.values(panels).map(one => one.root), tag("div", "lab-bottom", {}, last, desk, problem, composer)), aside);
 layout();
 
 composer.onsubmit = async event => {
@@ -150,51 +153,7 @@ picker.onchange = () => { add(picker.files ?? []); picker.value = ""; };
 input.onpaste = event => { const files = event.clipboardData?.files; if (files?.length) { event.preventDefault(); add(files); } };
 document.ondragover = event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
 document.ondrop = event => { if (event.dataTransfer?.files.length) { event.preventDefault(); add(event.dataTransfer.files); } };
-function closeMenu(): void { menu.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
-function paintMenu(): void {
-  const at = mentionAt(input.value, input.selectionStart);
-  shown = at ? pick(agents, at.word) : [];
-  if (!shown.length) return closeMenu();
-  chosen = Math.min(chosen, shown.length - 1);
-  menu.replaceChildren(...shown.map((agent, i) => {
-    const row = tag("div", "lab-mention-row", { role: "option", id: `lab-mention-${i}`, "aria-selected": String(i === chosen), "aria-disabled": String(!!agent.problem) },
-      tag("strong", "", {}, agent.name), tag("code", "", {}, `@${agent.id}`), agent.problem ? note(`现在用不了：${agent.problem}`) : null);
-    row.onpointerdown = event => { event.preventDefault(); choose(agent); };
-    return row;
-  }));
-  menu.hidden = false;
-  input.setAttribute("aria-expanded", "true");
-  input.setAttribute("aria-activedescendant", `lab-mention-${chosen}`);
-  menu.children[chosen].scrollIntoView({ block: "nearest" });
-}
-function choose(agent: Agent): void {
-  const next = mentionAt(input.value, input.selectionStart)?.put(agent.id);
-  if (next) { input.value = next.text; input.setSelectionRange(next.caret, next.caret); }
-  closeMenu();
-}
-let asked = false;
-input.oninput = () => {
-  const open = !!mentionAt(input.value, input.selectionStart);
-  // 每次重新打 @ 都问一遍，刚装上、刚修好的也看得到。
-  if (open && !asked) void fetch("/api/agents").then(answer => answer.json()).then(list => { agents = list as Agent[]; paintMenu(); }, () => undefined);
-  asked = open;
-  chosen = 0;
-  paintMenu();
-};
-input.onblur = closeMenu;
-input.onclick = () => { if (!menu.hidden) paintMenu(); };
-/** 选单开着时，上下、回车、Tab、Esc 归它管。 */
-function menuKey(event: KeyboardEvent): boolean {
-  if (menu.hidden || event.isComposing) return false;
-  const move = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-  if (move) { chosen = (chosen + move + shown.length) % shown.length; paintMenu(); }
-  else if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") choose(shown[chosen]);
-  else if (event.key === "Escape") closeMenu();
-  else return false;
-  event.preventDefault();
-  return true;
-}
-input.onkeydown = event => { if (menuKey(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); } };
+input.onkeydown = event => { if (menu.key(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); } };
 let follow = true;
 talk.onscroll = () => { follow = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 80; };
 
@@ -217,15 +176,18 @@ function render(): void {
   speed.hidden = s.real;
   paint(speed, "speed", s.forwarding, () => ([["10 分钟", { minutes: 10 }], ["1 小时", { minutes: 60 }], ["1 天", { minutes: 1440 }], ["下一件事", { to: "next" }]] as const)
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? "一直拨到有新动静，最多 7 天" : `把玄武的钟拨快 ${text}` })));
-  const page = s.pages.find(one => one.id === "issues");
-  views.hidden = !page;
-  if (page) paint(views, "views", [where, page.name], () => [["", "对话"], [page.id, page.name]].map(([id, text]) => {
+  const pages = s.pages.filter(one => panels[one.id]);
+  views.hidden = !pages.length;
+  paint(views, "views", [where, pages.map(one => one.name)], () => [["", "对话"], ...pages.map(one => [one.id, one.name])].map(([id, text]) => {
     const one = tag("button", "", { type: "button", ...(where === id ? { "aria-current": "page" } : {}) }, text);
     one.onclick = () => go(id);
     return one;
   }));
-  board.root.hidden = !page || where !== page.id;
-  if (page && !board.root.hidden) board.show(page.view as Board);
+  for (const [id, one] of Object.entries(panels)) {
+    const page = pages.find(row => row.id === id);
+    one.root.hidden = !page || where !== id;
+    if (page && !one.root.hidden) one.show(page.view);
+  }
   const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 200) ?? "";
   last.textContent = s.thinking?.from === "owner" ? "玄武正在想" : heard?.how === "system" ? said : said && `玄武：${said}`;
   layout();
