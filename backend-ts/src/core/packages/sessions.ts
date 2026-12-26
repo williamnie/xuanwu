@@ -146,7 +146,11 @@ export function openSessions(options: SessionsOptions) {
       return text;
     } catch { return "对话读不出来"; }
   }
-  const busy = (one: Session) => one.promptAt > one.stopAt && options.now() - one.seenAt < 15 * MINUTE;
+  /**
+   * Codex 桌面版每答完一轮，会在同一个目录里另起一个临时会话，只有开工、没有停下，也不存对话文件。
+   * 把它算成在干活，主人的 Codex 一答完，这个项目反而要白等 15 分钟才能派活。
+   */
+  const busy = (one: Session) => !!one.file && one.promptAt > one.stopAt && options.now() - one.seenAt < 15 * MINUTE;
   return {
     recent, title, busy, short: (path: string) => door.short(path),
     said: ({ agent, file }: Session, from: "head" | "tail" | "all") => file ? talk(agent, rows(part(file, from))) : [],
@@ -178,6 +182,7 @@ export function sessionsPackage(options: SessionsOptions): Package & { /** 他�
   const { recent, title, busy, said: read, short } = openSessions(options);
   function state(one: Session): string {
     if (one.promptAt <= one.stopAt) return `${stamp(one.stopAt)} 答完，停着`;
+    if (!one.file) return "没有对话文件，多半是 Codex 自己临时起的，不算在干活";
     return busy(one) ? `正在干活，主人 ${stamp(one.promptAt)} 说的` : `主人 ${stamp(one.promptAt)} 说完就没了动静，可能关了`;
   }
   const line = (one: Session) => `${NAMES[one.agent]} ${one.id.slice(0, 13)}｜${short(one.cwd)}｜${state(one)}｜${title(one)}`;
@@ -186,7 +191,7 @@ export function sessionsPackage(options: SessionsOptions): Package & { /** 他�
     id: "sessions",
     working: () => recent(1).filter(busy).map(one => ({ id: one.id, who: NAMES[one.agent], cwd: one.cwd, title: title(one) })),
     worked: days => recent(days).map(one => ({ cwd: one.cwd, at: Math.max(one.promptAt, one.stopAt) })),
-    now: () => ({ label: "主人自己的 AI 会话（他自己开的，不归你管，具体的用 look_sessions 看）", rows: recent(1).slice(0, 6).map(line) }),
+    now: () => ({ label: "主人自己的 AI 会话（他自己开的，不归你管，具体的用 look_sessions 看）", rows: recent(1).filter(one => one.file).slice(0, 6).map(line) }),
     actions: [{ name: "look_sessions", level: "look", description: "看主人自己在这台电脑的 Codex、Claude 里做了什么。不写 session 就列出最近的会话；写了就翻那一个，看他说了什么、AI 最后怎么答的。他问“我上午在弄什么”“那边做到哪了”，或者要接着他自己没做完的事时用。",
       params: Type.Object({ session: Type.Optional(Type.String({ description: "会话编号，写开头一段就行" })), project: Type.Optional(Type.String({ description: "只列哪个项目的，写目录名" })), days: Type.Optional(Type.Integer({ description: "往回看几天，不写是 7 天", minimum: 1, maximum: 60 })) }),
       preview: args => args.session ? `看主人的会话 ${args.session}` : "看主人自己的 AI 会话",
