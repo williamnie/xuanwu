@@ -87,12 +87,14 @@ test("模型报错仍按一分、两分重试，同一次只说一遍，恢复�
   core().ownerSays("帮我记一下", "手机");
   await core().idle();
   expect(errors).toEqual([limit]);
+  expect(core().loop.quotaPaused).toBe(true);
   expect(core().loop.nextAt()).toBe(new Date("2027-03-08T20:11").getTime());
   await sim.advance("2027-03-08T20:11");
   expect(errors).toEqual([limit, limit]);
   expect(core().loop.nextAt()).toBe(new Date("2027-03-08T20:13").getTime());
   expect(sim.said()).toMatchObject([{ how: "system", text: expect.stringMatching(/额度.*37\s*分钟/) }]);
   await sim.advance("2027-03-08T20:13");
+  expect(core().loop.quotaPaused).toBe(false);
   expect(sim.said().at(-1)?.text).toBe("办好了");
   core().ownerSays("还有一件事", "手机");
   await core().idle();

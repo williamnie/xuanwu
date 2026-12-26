@@ -6,7 +6,10 @@ test("只认额度错误，读出代码 AI 给的重置时刻或等待时长", (
   for (const raw of [
     "You've hit your usage limit. Please try again at 2:00 PM.",
     "You have hit your ChatGPT usage limit (pro plan). Try again in ~240 min.",
+    "You've hit your usage limit. Try again at Mar 8th, 2027 2:00 PM.",
+    "You've hit your limit · resets 2:00pm",
     "模型额度用完了，约 240 分钟后恢复。",
+    JSON.stringify({ type: "usage_limit_reached", resets_at: new Date(at).toISOString() }),
     JSON.stringify({ error: { type: "usage_limit_reached", resets_at: at / 1000 } }),
     "usage_limit_reached: resets_in_seconds=14400",
   ]) expect(quota(raw, now)).toEqual({ at });

@@ -532,9 +532,9 @@ test("没说恢复时间每半小时只派一个，别家照常做，看板可�
   expect(lab.why(2)).toContain("30 分钟");
   await lab.finish("J2");
   lab.most.linux = 3;
-  await lab.bench.pass(29 * 60);
+  await lab.bench.pass(30 * 60 - 1);
   expect(lab.jobs.size).toBe(2);
-  await lab.bench.pass(60);
+  await lab.bench.pass(1);
   expect(lab.jobs.size).toBe(3);
   expect(lab.jobs.get("J3")!.args).toMatchObject({ issueId: 1, continue: "J1" });
   await lab.bench.pass(20);

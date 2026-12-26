@@ -563,3 +563,26 @@ test("传图时断线或叫停，远端不会开工，重试不会误续不存�
   await until(() => job(3).state === "done");
   expect(runs).toEqual(["J3"]);
 });
+
+test("远端默认用 Claude，额度用完只拦 Claude，试派接回同一台的原对话", async () => {
+  const runs: Array<[number | undefined, string | undefined]> = [];
+  const devices = await setup();
+  await join2(devices, { id: "claude", name: "Claude", run({ issueId, thread, step }) {
+    runs.push([issueId, thread]);
+    step({ thread: "原对话", said: "测试里出现过 usage_limit_reached" });
+    const done = runs.length === 1 ? Promise.reject(new Error("服务拒绝了请求\ninsufficient_quota")) : Promise.reject(new Error("fetch failed"));
+    return { done, stop: async () => true };
+  } });
+  const pack = issuesPackage({ dir: at("hub/issues"), now: Date.now, own: () => undefined, home: machine => nodes!.homeOf(machine) });
+  b!.core.plug(pack);
+  const board = () => pack.page!.view() as Board;
+  await pack.page!.press({ act: "create", machine: "linux", project: "~/网站", goal: "修复排序", queue: true });
+  await until(() => job(1).state !== "running");
+  expect(board().waits).toEqual([{ agent: "claude", name: "Claude" }]);
+  await pack.page!.press({ act: "create", machine: "linux", project: "~/网站", goal: "改标题", queue: true });
+  expect(board().issues.map(one => one.status)).toEqual(["queued", "queued"]);
+  await pack.page!.press({ act: "retry", agent: "claude" });
+  await until(() => job(2).state !== "running");
+  expect(runs).toEqual([[1, undefined], [1, "原对话"]]);
+  expect(board().issues.find(one => one.id === 1)?.note).toContain("没做成");
+});
