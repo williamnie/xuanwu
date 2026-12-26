@@ -4,5 +4,10 @@
     { "id": "claude", "name": "Claude", "problem": null },
     { "id": "agy", "name": "Antigravity", "problem": "要先在终端里开一次 agy 验证账号" },
     { "id": "hermes", "name": "Hermes", "problem": null }
+  ],
+  "projects": [
+    { "id": "moka", "aliases": ["记账", "codebook"], "note": "默认 linux" },
+    { "id": "网站", "aliases": ["Landing"], "note": "本机" },
+    { "id": "site.js", "aliases": [], "note": "本机" }
   ]
 }

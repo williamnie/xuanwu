@@ -18,11 +18,11 @@ String typed(WidgetTester tester) => tester.widget<TextField>(find.byType(TextFi
 
 void main() {
   test('什么时候弹、弹哪几个、选中以后变成什么，跟网页和桌宠同一份题面', () {
-    final agents = AppAgentList.fromJson(mentionFixture('agent_list')).agents;
+    final options = mentionOptions(AppAgentList.fromJson(mentionFixture('agent_list')));
     final cases = mentionFixture('mention_cases');
     for (final one in (cases['shows']! as List).cast<Json>()) {
       final at = mentionAt(one['text']! as String, one['caret']! as int);
-      expect(at == null ? const <String>[] : [for (final a in pickAgents(agents, at.word)) a.id], one['ids'], reason: one['text'] as String);
+      expect(at == null ? const <String>[] : [for (final a in pickMentions(options, at.word)) a.id], one['ids'], reason: one['text'] as String);
     }
     for (final one in (cases['puts']! as List).cast<Json>()) {
       final next = mentionAt(one['text']! as String, one['caret']! as int)!.put(one['id']! as String);
@@ -52,6 +52,26 @@ void main() {
     await speakToXuanwu(tester, '@codex 修一下登录');
     expect(repo.said, ['@codex 修一下登录']);
     expect(menu, findsNothing);
+  });
+
+  testWidgets('项目也在名单里，排在 AI 后面，写明是项目、在哪；打别名也找得到，写进去的是名字', (tester) async {
+    final repo = MentionFeed();
+    await pumpThread(tester, repo);
+    await tester.enterText(find.byType(TextField), '让@记账');
+    await tester.pumpAndSettle();
+    expect(row('moka'), findsOneWidget);
+    expect(find.descendant(of: row('moka'), matching: find.textContaining('默认 linux')), findsOneWidget);
+    expect(find.descendant(of: row('moka'), matching: find.textContaining('项目')), findsOneWidget);
+    await tester.tap(row('moka'));
+    await tester.pumpAndSettle();
+    expect(typed(tester), '让@moka ');
+    expect(menu, findsNothing);
+    expect(repo.said, isEmpty);
+  });
+
+  test('老玄武没有项目这一栏，照样读得出 AI', () {
+    final list = AppAgentList.fromJson({'agents': [{'id': 'codex', 'name': 'Codex', 'problem': null}]});
+    expect(mentionOptions(list).map((one) => (one.id, one.project)), [('codex', false)]);
   });
 
   testWidgets('每次重新打 @ 都问一遍，接着打字不再问', (tester) async {

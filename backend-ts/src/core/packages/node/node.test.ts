@@ -15,6 +15,7 @@ import { viewText } from "../../view.ts";
 import { openHands } from "./hands.ts";
 import { startNode } from "./node.ts";
 import { Nodes } from "./nodes.ts";
+import { Projects } from "../projects/book.ts";
 
 /**
  * 远程节点的考题。主人 2026-12-25 定的：玄武放在一台常开的电脑上，别的电脑连过来干活，尽量用老玄武测过的代码。
@@ -36,9 +37,9 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** 照脚本干活的 AI。$THREAD 是上一次那段对话，$TASK 是给它的话。 */
-const scripted = (id: string, script: string): Coder => ({ id, name: id === "codex" ? "Codex" : "Claude", run({ cwd, prompt, thread, step }) {
-  const child = spawn("bash", ["-c", `say() { printf 'SAY %s\\n' "$1"; }; ${script}`], { cwd, detached: true, env: { ...process.env, THREAD: thread ?? "", TASK: prompt }, stdio: ["ignore", "pipe", "ignore"] });
+/** 照脚本干活的 AI。$THREAD 是上一次那段对话，$TASK 是给它的话，$HOW 是用哪个模型。 */
+const scripted = (id: string, script: string): Coder => ({ id, name: id === "codex" ? "Codex" : "Claude", run({ cwd, prompt, thread, model, effort, step }) {
+  const child = spawn("bash", ["-c", `say() { printf 'SAY %s\\n' "$1"; }; ${script}`], { cwd, detached: true, env: { ...process.env, THREAD: thread ?? "", TASK: prompt, HOW: `${model ?? ""}/${effort ?? ""}` }, stdio: ["ignore", "pipe", "ignore"] });
   children.add(child);
   createInterface({ input: child.stdout! }).on("line", line => {
     const [, word, rest] = /^(\w+) (.*)$/.exec(line) ?? [];
@@ -55,15 +56,18 @@ const FIX = "echo THREAD t1; echo RUN 跑测试; echo USED 700; echo 修好了 >
 let used = 0;
 const at = (...parts: string[]) => join(root, ...parts);
 /** 玄武这边：主目录 near，没有代码 AI，跑不了隔离的命令，像一台 Mac。 */
-async function openHub(more: { rules?: () => FileRules; coders?: () => Coder[] } = {}) {
+let book: Projects | undefined, most: Record<string, number> = {};
+async function openHub(more: { rules?: () => FileRules; coders?: () => Coder[]; projects?: boolean } = {}) {
   if (!root) throw new Error("先 setup");
   const devices = new Devices(at("hub"), { now: () => Date.now() });
   const rules = more.rules ?? (() => ({}));
   const hands = await openHands({ dir: at("hub"), home: at("near"), now: () => Date.now(), rules, coders: more.coders ?? (() => []), isolate: () => Promise.resolve(false), shell: { env: () => Promise.resolve({ PATH: process.env.PATH!, HOME: at("near"), WHERE: "玄武这台" }) } });
-  nodes = new Nodes({ dir: at("hub"), devices, hands, rules, used: one => { used += one.input; }, changed: () => undefined });
+  book = more.projects ? new Projects(at("hub"), { now: () => Date.now(), here: "本机", reserved: () => ["codex"] }) : undefined;
+  most = {};
+  nodes = new Nodes({ dir: at("hub"), devices, hands, rules, used: one => { used += one.input; }, changed: () => undefined, projects: () => book, most: name => most[name] ?? 2 });
   const packages = nodes.packages();
   b = await bench({ packages });
-  door = new Door({ core: b.core, devices, nodes, port: 0, agents: () => nodes!.agents(), skew: () => 0, used: () => undefined, seen: () => undefined, press: { card: () => undefined, cancel: () => undefined, stop: () => Promise.resolve("") }, changed: () => undefined });
+  door = new Door({ core: b.core, devices, nodes, port: 0, agents: () => ({ agents: nodes!.agents() }), skew: () => 0, used: () => undefined, seen: () => undefined, press: { card: () => undefined, cancel: () => undefined, stop: () => Promise.resolve("") }, changed: () => undefined });
   door.refresh();
   return devices;
 }
@@ -279,7 +283,7 @@ async function reopen(devices: Devices) {
   nodes = new Nodes({ dir: at("hub"), devices, hands, rules: () => ({}), used: () => undefined, changed: () => undefined });
   b!.swap({ packages: nodes.packages() });
   await b!.reboot();
-  door = new Door({ core: b!.core, devices, nodes, port, agents: () => [], skew: () => 0, used: () => undefined, seen: () => undefined, press: { card: () => undefined, cancel: () => undefined, stop: () => Promise.resolve("") }, changed: () => undefined });
+  door = new Door({ core: b!.core, devices, nodes, port, agents: () => ({ agents: [] }), skew: () => 0, used: () => undefined, seen: () => undefined, press: { card: () => undefined, cancel: () => undefined, stop: () => Promise.resolve("") }, changed: () => undefined });
   door.refresh();
 }
 
@@ -399,4 +403,76 @@ test("主人在那台电脑上自己开的会话，从这边问得到；两边�
   expect(await site.ask({ do: "list" })).toEqual([]);
   expect(await site.ask({ do: "read", agent: "claude", id })).toBeNull();
   await expect(site.ask({ do: "send", input: { agent: "claude", session_id: id, cwd: at("far/私事"), message_id: id, text: "偷看" } })).rejects.toThrow();
+});
+
+// —— 项目：名字换成哪台的哪个目录 ——
+
+const repo = (path: string, remote: string) => { mkdirSync(path, { recursive: true }); for (const args of [["init", "-q", "-b", "main"], ["remote", "add", "origin", remote], ["-c", "user.name=a", "-c", "user.email=a@example.test", "commit", "-q", "--allow-empty", "-m", "开头"]]) Bun.spawnSync(["git", ...args], { cwd: path }); };
+/** 主人在那台的这个目录里开过 Codex。 */
+const worked = (home: string, cwd: string, id: string) => { const dir = join(home, ".xuanwu/agent-hooks"), when = new Date().toISOString(); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `state-codex-${id}.json`), JSON.stringify({ session_id: id, cwd, prompt_at: when, stop_at: when })); };
+const MOKA = "git@github.com:me/moka.git";
+async function two(script: string) {
+  const devices = await setup({ projects: true, coders: () => [scripted("codex", script)] });
+  repo(at("near/code/moka"), MOKA); worked(at("near"), at("near/code/moka"), "s-near");
+  repo(at("far/work/moka"), MOKA); worked(at("far"), at("far/work/moka"), "s-far");
+  await join2(devices, script);
+  nodes!.survey();
+  await until(() => book!.find("moka")?.places.length === 2);
+}
+const start = (args: Record<string, unknown>, kind = "code") => b!.core.jobs.start(kind, "登录页改一下", { byOwner: true }, args);
+const over = async (id: number) => { await until(() => job(id).state !== "running"); return job(id); };
+
+test("两台电脑各报各的仓库，同一个合成一个项目；拔掉那台的目录，过后自己去掉", async () => {
+  await two("say 好了");
+  expect(book!.find("moka")!.places.map(one => `${one.machine}:${one.path}`).sort()).toEqual(["linux:~/work/moka", "本机:~/code/moka"].sort());
+  rmSync(at("far/work/moka"), { recursive: true });
+  nodes!.survey(true);
+  await until(() => book!.find("moka")?.places.length === 1);
+});
+
+test("派活写项目名就行：没定默认的退回来；定了就去那台那个目录，用定好的 AI 和模型，带上名片；点名哪台只管这一次", async () => {
+  await two(`echo RUN 在干; say "$(pwd) $HOW $(echo "$TASK" | tr '\\n' ' ')"`);
+  expect(b!.core.actions.get("job_code")!.refuse!({ project: "moka", task: "改" })).toContain("还没定");
+  book!.set(book!.find("moka")!.id, { machine: "linux", agent: "codex", model: "gpt-x", effort: "high", notes: "别动 legacy 目录" });
+  const args = b!.core.actions.get("job_code")!.tidy!({ project: "moka", task: "改" });
+  expect(args).toMatchObject({ project: "~/work/moka", machine: "linux" });
+  expect(args).not.toHaveProperty("model"); // 默认的开工时才取，不进授权要比的那几栏
+  const preview = b!.core.actions.get("job_code")!.preview(args);
+  for (const part of ["linux", "~/work/moka", "Codex", "gpt-x"]) expect(preview).toContain(part);
+  const far = (await over(start({ project: "moka" }))).result;
+  for (const part of [at("far/work/moka"), "gpt-x/high", "别动 legacy 目录"]) expect(far).toContain(part);
+  const near = (await over(start({ project: "MOKA", machine: "本机" }))).result;
+  expect(near).toContain(at("near/code/moka"));
+  expect((await over(start({ project: "moka", agent: "codex@linux" }))).result).toContain(at("far/work/moka"));
+  // 写目录的照旧，也认得是哪个项目。
+  expect((await over(start({ project: "~/code/moka" }))).result).toContain("gpt-x/high");
+  expect(() => start({ project: "没有这个" })).toThrow("没有叫");
+});
+
+test("默认的那台没开机：说清楚，不换到别的电脑", async () => {
+  await two("say 好了");
+  book!.set(book!.find("moka")!.id, { machine: "linux" });
+  cut();
+  await until(() => !nodes!.ready("linux"));
+  expect(b!.core.actions.get("job_code")!.refuse!({ project: "moka", task: "改" })).toMatch(/linux 没连着.*issue/s);
+  expect(() => start({ project: "moka" })).toThrow("没连着");
+});
+
+test("每台电脑各算各的：这台满了，那台照样派；上限改了那台也认", async () => {
+  await two("sleep 1; say 好了");
+  for (const dir of ["甲", "乙", "丙"]) for (const home of ["near", "far"]) mkdirSync(at(home, dir));
+  for (const dir of ["甲", "乙"]) start({ project: `~/${dir}` });
+  expect(nodes!.room("本机")).toContain("两个");
+  expect(nodes!.room("linux")).toBeUndefined();
+  for (const dir of ["甲", "乙"]) start({ project: `~/${dir}`, machine: "linux" });
+  expect(() => start({ project: "~/丙", machine: "linux" })).toThrow("两个");
+  most.linux = 3;
+  const id = start({ project: "~/丙", machine: "linux" });
+  expect((await over(id)).state).toBe("done");
+});
+
+test("那台上同一个项目正在改，当场说，不派过去再失败", async () => {
+  await two("sleep 1; say 好了");
+  start({ project: "moka", machine: "linux" });
+  expect(() => start({ project: "~/work/moka", machine: "linux" })).toThrow("J1");
 });

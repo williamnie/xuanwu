@@ -404,8 +404,16 @@ test("手机和桌宠也问得到能 @ 谁，跟网页是同一份；没配过�
   const phone = await pair("手机");
   const first = await (await phone.ask("agents")).json();
   expect(checkAppContract("app.agent_list.v1", first)).toEqual([]);
-  expect(first).toEqual({ agents: [{ id: "codex", name: "Codex", problem: null }, { id: "agy", name: "Antigravity", problem: "没登录" }] });
-  expect(await (await fetch(`${lab.url}/api/agents`)).json()).toEqual(first.agents);
+  expect(first).toEqual({ agents: [{ id: "codex", name: "Codex", problem: null }, { id: "agy", name: "Antigravity", problem: "没登录" }], projects: [] });
+  expect(await (await fetch(`${lab.url}/api/agents`)).json()).toEqual(first);
+  // 项目也在里面，隐藏的不在。
+  const book = lab.projects;
+  book.report("本机", "/home/me", [{ path: "/home/me/moka", remote: "github.com/me/moka", usedAt: 2 }, { path: "/home/me/玩", remote: null, usedAt: 1 }], []);
+  book.set(book.find("moka")!.id, { aliases: "记账、landing" });
+  book.set(book.find("玩")!.id, { hidden: true });
+  const second = await (await phone.ask("agents")).json();
+  expect(checkAppContract("app.agent_list.v1", second)).toEqual([]);
+  expect(second.projects).toEqual([{ id: "moka", aliases: ["记账", "landing"], note: "本机" }]);
   // 刚修好的，再问就看得到。
   broken = undefined;
   expect((await (await phone.ask("agents")).json()).agents[1].problem).toBeNull();

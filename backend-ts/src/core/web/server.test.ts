@@ -253,7 +253,7 @@ test("文件：网页上看得到看过哪些、拦了哪些，能加减不让�
 
 test("输入框里能 @ 谁，问得到；试用时没有", async () => {
   const { url } = await open();
-  expect(await (await fetch(`${url}/api/agents`)).json()).toEqual([]);
+  expect(await (await fetch(`${url}/api/agents`)).json()).toEqual({ agents: [], projects: [] });
 });
 
 test("钉钉不写就不接；写了 on 才接，没填全的自己说缺什么", async () => {

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { closeWeb, lab, openWeb as open } from "../exam/web.ts";
 import type { Board } from "../packages/issues/issues.ts";
+import type { ProjectsView } from "../packages/projects/projects.ts";
 import type { State } from "./state.ts";
 
 /** 考题：能插能拔的插件、看板这一页、外面的 AI 提 issue 的那道门。 */
@@ -28,7 +29,7 @@ test("看板：拖到排队就开始，做完推送的先倒数；详情点开�
   expect(issuesOf(await state())[1].status).toBe("triage");
 
   expect((await post("plug", { id: "issues", on: false })).status).toBe(200);
-  expect([(await state()).pages, lab!.core.actions.has("move_issue"), (await state()).skills.some(one => one.name === "issue-loop")]).toEqual([[], false, false]);
+  expect([(await state()).pages.filter(one => one.id === "issues"), lab!.core.actions.has("move_issue"), (await state()).skills.some(one => one.name === "issue-loop")]).toEqual([[], false, false]);
   expect((await post("page", { id: "issues", act: "move", issues: [1], to: "triage" })).status).toBe(409);
   await post("plug", { id: "issues", on: true });
   expect(issuesOf(await state()).length).toBe(2);
@@ -41,7 +42,7 @@ test("关掉的插件重启后还是关的；试用时不接钉钉", async () =>
   expect((await first.post("plug", { id: "dingtalk", on: true })).status).toBe(409);
   await lab!.stop();
   const again = await open([], first.dir);
-  expect((await again.state()).plugins.map(one => [one.id, one.on])).toEqual([["issues", false]]);
+  expect((await again.state()).plugins.map(one => [one.id, one.on])).toEqual([["projects", true], ["issues", false]]);
 });
 
 test("这台电脑上的 Codex：凭据写在主目录里，只能提 issue；拿它进不了网页", async () => {
@@ -78,4 +79,22 @@ test("技能里的脚本：一批建好，项目和会话自己认；出错说�
   expect((await run(["start", "I1"])).code).toBe(2);
   writeFileSync(join(dir, ".xuanwu/issues.json"), JSON.stringify({ hub: url.replace(/\d+$/, "1"), token: "x" }));
   expect((await run(["list"])).err).toContain("连不上玄武");
+});
+
+test("项目这一页：改了留得住，点开看得到名片；拔掉项目，看板还能用，名单里也没有项目", async () => {
+  const { post, get, state, dir } = await open();
+  const book = lab!.projects;
+  book.report("本机", "/home/me", [{ path: "/home/me/moka", remote: "github.com/me/moka", usedAt: 1 }], []);
+  const { id } = book.find("moka")!;
+  expect((await post("page", { id: "projects", act: "set", project: id, set: { about: "记账的小程序" } })).status).toBe(200);
+  expect((await post("page", { id: "projects", act: "set", project: id, set: { model: "只写模型" } })).status).toBe(409);
+  expect((await post("page", { id: "projects", act: "most", machine: "本机", count: 3 })).status).toBe(200);
+  expect(JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")).parallel).toEqual({ 本机: 3 });
+  expect(await (await get(`/api/page?id=projects&item=${id}`)).json()).toMatchObject({ card: { about: { text: "记账的小程序", by: "主人" } } });
+  const view = async () => (await state()).pages.find(page => page.id === "projects")?.view as ProjectsView | undefined;
+  expect((await view())!.projects.map(one => [one.name, one.about])).toEqual([["moka", "记账的小程序"]]);
+  await post("plug", { id: "projects", on: false });
+  expect([await view(), (await (await get("/api/agents")).json()).projects]).toEqual([undefined, []]);
+  await post("plug", { id: "projects", on: true });
+  expect((await view())!.projects.length).toBe(1);
 });

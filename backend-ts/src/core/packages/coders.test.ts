@@ -5,7 +5,7 @@ import { coderOf } from "./coders.ts";
 
 /** 考题：老版本的执行层（Codex 走 RPC，Claude 走 herdr）说的话，翻成派活这边要的几样。事件的样子照真的抄。 */
 const TOTAL = (input: number, cached: number, output: number) => ({ runEvent: { cost: { usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } } });
-function fake(id: "codex" | "claude" | "antigravity" | "pi-coding-agent", events: Array<Record<string, unknown>>, more: Partial<ExecutorProvider> = {}) {
+function fake(id: "codex" | "claude" | "antigravity" | "pi-coding-agent", events: Array<Record<string, unknown>>, more: Partial<ExecutorProvider> = {}, picked: () => { model?: string; effort?: string } = () => ({})) {
   const asked: Array<ProviderRecoveryInput & { how: string }> = [];
   const steps: Step[] = [];
   const play = (how: string) => async (input: ProviderRecoveryInput) => {
@@ -14,7 +14,7 @@ function fake(id: "codex" | "claude" | "antigravity" | "pi-coding-agent", events
     return { runId: "r", session: { provider: id, sessionId: "s1", turnId: "t1" } };
   };
   const provider = { id, capabilities: [], run: play("run"), recover: play("recover"), ...more } as unknown as ExecutorProvider;
-  const start = (job: { mode?: "change" | "look"; thread?: string } = {}) => coderOf(provider, () => ({})).run({ job: "J1", cwd: "/tmp", mode: "change", prompt: "接着\r\n改\u001b", whole: "完整交代", step: one => { steps.push(one); }, ...job });
+  const start = (job: { mode?: "change" | "look"; thread?: string; model?: string; effort?: string } = {}) => coderOf(provider, picked).run({ job: "J1", cwd: "/tmp", mode: "change", prompt: "接着\r\n改\u001b", whole: "完整交代", step: one => { steps.push(one); }, ...job });
   return { start, asked, steps };
 }
 const item = (method: string, one: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ type: "raw", raw: { method, payload: JSON.stringify({ item: one }) }, ...more });
@@ -105,4 +105,12 @@ test("agy 和 Pi：说的话是一截一截来的，拼成最后一句；叫停�
   await Bun.sleep(20);
   await long.stop();
   expect(cut).toBe(1);
+});
+
+test("这一次写了用哪个模型就用它，没写的照全局设的", async () => {
+  const { start, asked } = fake("codex", [DONE], {}, () => ({ model: "平时用的", effort: "medium" }));
+  await start().done;
+  await start({ model: "gpt-x", effort: "high" }).done;
+  await start({ model: "gpt-x", thread: "s0" }).done;
+  expect(asked.map(one => [one.model, one.reasoningEffort])).toEqual([["平时用的", "medium"], ["gpt-x", "high"], ["gpt-x", "medium"]]);
 });

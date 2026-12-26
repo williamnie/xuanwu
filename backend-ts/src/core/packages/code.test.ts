@@ -38,8 +38,8 @@ function owner() {
 }
 /** 照脚本干活的 AI。$THREAD 是上一次那段对话，$TASK 是给它的话。真的那两个是 Codex 的 RPC 和 herdr 里的 Claude，见 coders.ts。 */
 function scripted(id: "codex" | "claude", script: string): Coder {
-  return { id, name: id === "codex" ? "Codex" : "Claude", run({ cwd, mode, prompt, thread, step }) {
-    const child = spawn("bash", ["-c", `say() { printf 'SAY %s\\n' "$1"; }; ${script}`], { cwd, detached: true, env: { ...process.env, THREAD: thread ?? "", MODE: mode, TASK: prompt }, stdio: ["ignore", "pipe", "ignore"] });
+  return { id, name: id === "codex" ? "Codex" : "Claude", run({ cwd, mode, prompt, thread, model, effort, step }) {
+    const child = spawn("bash", ["-c", `say() { printf 'SAY %s\\n' "$1"; }; ${script}`], { cwd, detached: true, env: { ...process.env, THREAD: thread ?? "", MODE: mode, TASK: prompt, HOW: `${model ?? "随便"}/${effort ?? "随便"}` }, stdio: ["ignore", "pipe", "ignore"] });
     children.add(child);
     createInterface({ input: child.stdout! }).on("line", line => {
       const [, word, rest] = /^(\w+) (.*)$/.exec(line) ?? [];
@@ -59,10 +59,10 @@ const children = new Set<ChildProcess>();
 const end = (child: ChildProcess) => { try { process.kill(-child.pid!, "SIGKILL"); } catch { /* 已经退了 */ } };
 const FIX = "sed -i.bak 's/a - b/a + b/' add.js; rm add.js.bak; say 改好了";
 
-async function open(scripts: { codex?: string; claude?: string }, at = owner(), rules: () => FileRules = () => ({})) {
+async function open(scripts: { codex?: string; claude?: string }, at = owner(), rules: () => FileRules = () => ({}), most?: () => number) {
   const dir = join(at.home, ".xuanwu/core/code");
   const used: number[] = [];
-  const pack = codePackage({ dir, home: at.home, rules, onUsage: one => { used.push(one.input); },
+  const pack = codePackage({ dir, home: at.home, rules, most, onUsage: one => { used.push(one.input); },
     coders: () => (["codex", "claude"] as const).filter(id => scripts[id] !== undefined).map(id => scripted(id, scripts[id]!)) });
   const mine = now = await bench({ packages: [pack] });
   const row = (id: number) => mine.core.jobs.row(id) as unknown as { state: string; result: string; progress: string } | undefined;
@@ -301,4 +301,43 @@ test("只管得住“能改”的 AI，不派它去只查不改；点名带着 @
     for (let i = 0; i < 200 && core.jobs.row(id).state === "running"; i++) await Bun.sleep(20);
     expect(core.jobs.row(id).result).toContain("看完了");
   }
+});
+
+test("用谁、用哪个模型：主人这次说的，先于项目上定的，先于全局的；模型只跟着它自己那家", async () => {
+  const lab = await open({ codex: 'echo THREAD t; say "甲 $HOW"', claude: 'say "乙 $HOW"' });
+  const usual = { agent: "claude", model: "opus-x", effort: "high" };
+  const go = async (id: number, args: Record<string, unknown>) => { lab.bench.core.jobs.start("code", "改", { byOwner: true }, { project: lab.project, ...args }); return (await lab.done(id)).result; };
+  expect(await go(1, {})).toContain("甲 随便/随便");
+  expect(await go(2, { usual })).toContain("乙 opus-x/high");
+  expect(await go(3, { usual, model: "opus-y" })).toContain("乙 opus-y/high");
+  expect(await go(4, { usual, agent: "codex" })).toContain("甲 随便/随便");
+  expect(await go(5, { agent: "codex", model: "gpt-x", effort: "low" })).toContain("甲 gpt-x/low");
+  // 接着做的，还是原来那家、原来那个模型。
+  expect(await go(6, { project: undefined, continue: "J5", usual })).toContain("甲 gpt-x/low");
+  const preview = lab.bench.core.actions.get("job_code")!.preview({ project: "~/项目甲", task: "改", agent: "codex", model: "gpt-x" });
+  expect(preview).toContain("gpt-x");
+});
+
+test("项目上定的那家没装：要动手的不悄悄换别家；只是查东西、它又管不住只看不改的，换一家查", async () => {
+  const at = owner();
+  const coders = () => [{ ...scripted("claude", "say 我查的") }, { ...scripted("codex", "say 不该是我"), id: "hermes", name: "Hermes", looks: false }];
+  now = await bench({ packages: [codePackage({ dir: join(at.home, "code"), home: at.home, rules: () => ({}), coders })] });
+  const start = (kind: string, agent: string) => now!.core.jobs.start(kind, "看", { byOwner: true }, { project: at.project, usual: { agent } });
+  expect(() => start("code", "codex")).toThrow("Codex");
+  const id = start("code_look", "hermes");
+  for (const end = Date.now() + 5000; now.core.jobs.row(id).state === "running" && Date.now() < end;) await Bun.sleep(20);
+  expect(now.core.jobs.row(id).result).toContain("我查的");
+});
+
+test("同时跑几个能改，改了马上算", async () => {
+  const at = owner();
+  for (const name of ["乙", "丙"]) mkdirSync(join(at.home, name));
+  let most = 1;
+  const lab = await open({ codex: "sleep 1; say 好了" }, at, undefined, () => most);
+  await lab.act({});
+  const second = await lab.act({ project: "~/乙" });
+  expect([second.ok, second.text.includes("一个")]).toEqual([false, true]);
+  most = 3;
+  expect((await lab.act({ project: "~/乙", task: "再来" })).ok).toBe(true);
+  expect((await lab.act({ project: "~/丙" })).ok).toBe(true);
 });

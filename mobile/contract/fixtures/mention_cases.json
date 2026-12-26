@@ -1,21 +1,27 @@
 {
   "shows": [
-    { "text": "@", "caret": 1, "ids": ["codex", "claude", "agy", "hermes"] },
-    { "text": "@c", "caret": 2, "ids": ["codex", "claude"] },
+    { "text": "@", "caret": 1, "ids": ["codex", "claude", "agy", "hermes", "moka", "网站", "site.js"] },
+    { "text": "@c", "caret": 2, "ids": ["codex", "claude", "moka"] },
     { "text": "@AN", "caret": 3, "ids": ["agy"] },
     { "text": "让@her", "caret": 5, "ids": ["hermes"] },
     { "text": "先说一句 @cl 后面还有", "caret": 8, "ids": ["claude"] },
-    { "text": "第一行\n@co", "caret": 7, "ids": ["codex"] },
+    { "text": "第一行\n@co", "caret": 7, "ids": ["codex", "moka"] },
     { "text": "😀@her", "caret": 6, "ids": ["hermes"] },
     { "text": "发给 someone@c", "caret": 12, "ids": [] },
     { "text": "@codex 修一下", "caret": 10, "ids": [] },
     { "text": "@codex 修一下", "caret": 0, "ids": [] },
     { "text": "没有", "caret": 2, "ids": [] },
-    { "text": "@小王", "caret": 3, "ids": [] }
+    { "text": "@小王", "caret": 3, "ids": [] },
+    { "text": "@mo", "caret": 3, "ids": ["moka"] },
+    { "text": "让@记账", "caret": 4, "ids": ["moka"] },
+    { "text": "@网", "caret": 2, "ids": ["网站"] },
+    { "text": "@land", "caret": 5, "ids": ["网站"] }
   ],
   "puts": [
     { "text": "@co", "caret": 3, "id": "codex", "after": "@codex ", "at": 7 },
     { "text": "让 @cl修一下", "caret": 5, "id": "claude", "after": "让 @claude 修一下", "at": 10 },
-    { "text": "让 @cl 修一下", "caret": 5, "id": "claude", "after": "让 @claude 修一下", "at": 10 }
+    { "text": "让 @cl 修一下", "caret": 5, "id": "claude", "after": "让 @claude 修一下", "at": 10 },
+    { "text": "让@记账 改登录页", "caret": 4, "id": "moka", "after": "让@moka 改登录页", "at": 7 },
+    { "text": "@s", "caret": 2, "id": "site.js", "after": "@site.js ", "at": 9 }
   ]
 }

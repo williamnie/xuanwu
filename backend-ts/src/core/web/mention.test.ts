@@ -1,16 +1,21 @@
 import { expect, test } from "bun:test";
-import { mentionAt, pick } from "./mention.ts";
+import { type Mentions, mentionAt, optionsOf, pick } from "./mention.ts";
 
-/** 考题：输入框里打 @，点名派给谁。 */
-const all = [{ id: "codex", name: "Codex" }, { id: "claude", name: "Claude" }, { id: "agy", name: "Antigravity" }, { id: "hermes", name: "Hermes" }];
+/** 考题：输入框里打 @，点名派给谁、说的是哪个项目。 */
+const all = optionsOf({ agents: [{ id: "codex", name: "Codex", problem: null }, { id: "claude", name: "Claude", problem: null }, { id: "agy", name: "Antigravity", problem: "没登录" }], projects: [{ id: "moka", aliases: ["记账"], note: "默认 linux" }] });
 const names = (text: string, caret = text.length) => { const at = mentionAt(text, caret); return at ? pick(all, at.word).map(one => one.id) : null; };
 
-test("打 @ 出全部，接着打就筛；编号和名字都认，不分大小写", () => {
-  expect(names("@")).toEqual(["codex", "claude", "agy", "hermes"]);
+test("打 @ 出全部，AI 在前项目在后；接着打就筛；编号、名字、别名都认，不分大小写", () => {
+  expect(names("@")).toEqual(["codex", "claude", "agy", "moka"]);
   expect(names("@c")).toEqual(["codex", "claude"]);
   expect(names("@AN")).toEqual(["agy"]);
-  expect(names("让@her")).toEqual(["hermes"]);
+  expect(names("让@记")).toEqual(["moka"]);
   expect(names("先说一句 @cl 后面还有", 8)).toEqual(["claude"]);
+});
+
+test("看得出哪个是项目、在哪；用不了的 AI 写明为什么", () => {
+  expect(all.map(one => [one.name, one.project, one.note])).toEqual([["Codex", false, ""], ["Claude", false, ""], ["Antigravity", false, "现在用不了：没登录"], ["moka", true, "项目，默认 linux"]]);
+  expect(optionsOf({ agents: [] })).toEqual([]); // 老玄武没有项目这一栏
 });
 
 test("邮箱、已经选完的、对不上的都不弹", () => {
@@ -20,19 +25,13 @@ test("邮箱、已经选完的、对不上的都不弹", () => {
   expect(names("@小王")).toEqual([]);
 });
 
-test("选中以后换掉正在打的那一截，光标停在后面", () => {
-  const at = mentionAt("让 @cl修一下", 5)!;
-  expect(at.put("claude")).toEqual({ text: "让 @claude 修一下", caret: 10 });
-  expect(mentionAt("@co", 3)!.put("codex")).toEqual({ text: "@codex ", caret: 7 });
-});
-
 const shared = async (name: string) => await Bun.file(new URL(`../../../../mobile/contract/fixtures/${name}.json`, import.meta.url)).json();
 test("网页、手机、桌宠用同一份题面", async () => {
-  const { agents } = await shared("agent_list") as { agents: typeof all };
+  const options = optionsOf(await shared("agent_list") as Mentions);
   const { shows, puts } = await shared("mention_cases");
   for (const { text, caret, ids } of shows) {
     const at = mentionAt(text, caret);
-    expect([text, at ? pick(agents, at.word).map(one => one.id) : []]).toEqual([text, ids]);
+    expect([text, at ? pick(options, at.word).map(one => one.id) : []]).toEqual([text, ids]);
   }
   for (const { text, caret, id, after, at } of puts) expect(mentionAt(text, caret)!.put(id)).toEqual({ text: after, caret: at });
 });

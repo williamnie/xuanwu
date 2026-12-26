@@ -10,6 +10,7 @@ import { buildTools } from "../../tools.ts";
 import { Busy, Refused } from "../../turn.ts";
 import { viewText } from "../../view.ts";
 import { type Board, type Issue, issuesPackage } from "./issues.ts";
+import { Projects } from "../projects/book.ts";
 
 /** issue 插件的考题，见 plugins-and-issues.md。派出去的活由考题自己收尾，不花钱。 */
 let now: Bench | undefined;
@@ -17,7 +18,7 @@ const dirs: string[] = [];
 afterEach(() => { now?.dispose(); now = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 type Job = Parameters<Worker["start"]>[0];
-interface Lab { dir?: string; /** 开工时报的错。 */ broken?: () => Error | undefined; /** 主人自己正在哪些项目里干活。 */ own?: Record<string, string>; coder?: boolean }
+interface Lab { dir?: string; /** 开工时报的错。 */ broken?: () => Error | undefined; /** 主人自己正在哪些项目里干活。 */ own?: Record<string, string>; coder?: boolean; /** 一台电脑上同时最多几个。 */ most?: Record<string, number>; /** 有没有接项目插件。 */ projects?: boolean }
 async function open(o: Lab = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "xuanwu-issues-"));
   if (!o.dir) dirs.push(dir);
@@ -27,7 +28,13 @@ async function open(o: Lab = {}) {
     start: job => { const error = o.broken?.(); if (error) throw error; jobs.set(job.id, job); job.progress("开工了"); return { stop: () => { stopped.push(job.id); return Promise.resolve(0); } }; },
     resume: job => { jobs.set(job.id, job); return { stop: () => { stopped.push(job.id); return Promise.resolve(0); } }; },
   }] };
-  const mine = now = await bench(clock => ({ packages: [...(o.coder === false ? [] : [code]), issuesPackage({ dir, now: () => clock.now(), home: () => "/home/me", own: (_machine, project) => own[project] ? { id: own[project], who: "Codex", title: "在改排序" } : undefined })] }));
+  let book: Projects | undefined;
+  const most = o.most ?? {}, plugged = { projects: true };
+  const mine = now = await bench(clock => {
+    book = o.projects ? new Projects(dir, { now: () => clock.now(), here: "本机", reserved: () => [] }) : undefined;
+    return { packages: [...(o.coder === false ? [] : [code]), issuesPackage({ dir, now: () => clock.now(), home: () => "/home/me", projects: () => plugged.projects ? book : undefined, most: machine => most[machine] ?? 2, own: (_machine, project) => own[project] ? { id: own[project], who: "Codex", title: "在改排序" } : undefined })] };
+  });
+  const seen = (machine: string, ...names: string[]) => book!.report(machine, "/home/me", names.map(name => ({ path: `/home/me/${name}`, remote: `github.com/me/${name}`, usedAt: 1 })), []);
   const pack = () => mine.core.packages.find(one => one.id === "issues")!;
   const outside = async (body: object, from = "linux") => await pack().outside!(body as never, from) as { text: string; issues?: Issue[] };
   const use = async (name: string, args: object) => ((await buildTools(mine.core).find(tool => tool.name === name)!.execute("", args as never, undefined, undefined, undefined as never)).content[0] as { text: string }).text;
@@ -39,7 +46,7 @@ async function open(o: Lab = {}) {
   const plan = (...list: Array<Record<string, unknown>>) => outside({ act: "create", by: "Codex", session: "codex-1", issues: list.map((one, i) => ({ key: `k${i + 1}`, project: "/home/me/项目甲", title: `第 ${i + 1} 件`, body: "改对\n## 验收标准\n- 测试过", ...one })) });
   const say = async (from: Who, more: Parameters<Bench["turn"]>[2] = {}) => { await mine.turn(from, "办这件", more); };
   const finish = async (job: string, ok = true, text = "改好了，测试过了") => { jobs.get(job)!.finish(ok, text); await mine.settle(); };
-  return { bench: mine, dir, jobs, stopped, own, pack, outside, use, board, at, why, drag, plan, say, finish };
+  return { bench: mine, dir, jobs, stopped, own, most, plugged, book: book!, seen, pack, outside, use, board, at, why, drag, plan, say, finish };
 }
 
 test("外面的 Codex 只能建和改待定的；开始、取消、改别的状态都没有门", async () => {
@@ -295,4 +302,91 @@ test("改和重名：排上的不能改，要先挪回待定；一样的不重�
 test("两边讲拆分方法的是同一份文字", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
   expect(read("./issue-loop/references/planning.md")).toBe(read("../../../../../skills/xuanwu/references/planning.md"));
+});
+
+// —— 绑项目 ——
+
+test("同时做几个，每台电脑各算各的，能改", async () => {
+  const lab = await open();
+  await lab.plan(...["甲", "乙", "丙"].map(name => ({ project: `/home/me/${name}` })), ...["甲", "乙", "丙"].map(name => ({ project: `/home/me/${name}`, machine: "本机", title: `本机的${name}` })));
+  await lab.drag([1, 2, 3, 4, 5, 6], "queued");
+  expect([1, 2, 3, 4, 5, 6].map(lab.at)).toEqual(["doing", "doing", "queued", "doing", "doing", "queued"]);
+  expect(lab.why(3)).toMatch(/linux.*两个/);
+  lab.most.linux = 3;
+  await lab.bench.pass(20);
+  expect([lab.at(3), lab.at(6)]).toEqual(["doing", "queued"]);
+});
+
+test("只写项目名就建得成，开始时才定目录：中间改了默认，按新的去；点名哪台的钉在那台", async () => {
+  const lab = await open({ projects: true });
+  lab.seen("本机", "moka"); lab.seen("linux", "moka");
+  const moka = lab.book.find("moka")!.id;
+  await lab.plan({ project: "moka" }, { project: "moka", machine: "本机" });
+  expect(lab.board().issues.map(one => one.project)).toEqual(["moka", "moka"]);
+  await expect(lab.drag([1], "queued")).rejects.toThrow("还没定");
+  expect(lab.at(1)).toBe("triage");
+  lab.book.set(moka, { machine: "本机" });
+  await lab.drag([2], "queued");
+  expect(lab.jobs.get("J1")!.args).toMatchObject({ project: "~/moka" });
+  expect(lab.jobs.get("J1")!.args).not.toHaveProperty("machine");
+  lab.book.set(moka, { machine: "linux" });
+  await lab.drag([1], "queued"); // 不在同一个目录，不用等
+  expect(lab.jobs.get("J2")!.args).toMatchObject({ project: "~/moka", machine: "linux" });
+  await expect(lab.plan({ project: "没有这个" })).rejects.toThrow("没有叫");
+});
+
+test("外面的 Codex 在仓库里提的，认得出是哪个项目，照默认的电脑做；没登记的目录照旧；一样的不重复建", async () => {
+  const lab = await open({ projects: true });
+  lab.seen("本机", "moka"); lab.seen("linux", "moka");
+  lab.book.set(lab.book.find("moka")!.id, { machine: "本机" });
+  await lab.plan({ project: "/home/me/moka" }, { project: "/home/me/随手" });
+  expect(lab.board().issues.map(one => [one.project, one.machine])).toEqual([["moka", "本机"], ["~/随手", "linux"]]);
+  await expect(lab.plan({ project: "moka" })).rejects.toThrow("I1");
+  expect((await lab.outside({ act: "list", project: "moka" })).text).not.toContain("随手");
+  await lab.drag([1, 2], "queued");
+  expect([lab.jobs.get("J1")!.args, lab.jobs.get("J2")!.args]).toMatchObject([{ project: "~/moka" }, { project: "~/随手", machine: "linux" }]);
+});
+
+test("以前建的写着目录的，归到那个项目，还在原来的目录做；项目改了名，看板跟着变", async () => {
+  const lab = await open({ projects: true });
+  await lab.plan({ project: "/home/me/moka" });
+  expect(lab.board().issues[0].project).toBe("~/moka");
+  lab.seen("本机", "moka"); lab.seen("linux", "moka");
+  lab.book.set(lab.book.find("moka")!.id, { machine: "本机", new_name: "记账" });
+  expect(lab.board().issues[0]).toMatchObject({ project: "记账", machine: "linux" });
+  await lab.drag([1], "queued");
+  expect(lab.jobs.get("J1")!.args).toMatchObject({ project: "~/moka", machine: "linux" });
+});
+
+test("换了电脑再做，不接着原来那台上的活；拔掉项目插件，绑了项目的按最后知道的目录做", async () => {
+  const lab = await open({ projects: true });
+  lab.seen("本机", "moka"); lab.seen("linux", "moka");
+  const moka = lab.book.find("moka")!.id;
+  lab.book.set(moka, { machine: "本机" });
+  await lab.plan({ project: "moka" });
+  await lab.drag([1], "queued");
+  await lab.drag([1], "triage");
+  lab.book.set(moka, { machine: "linux" });
+  await lab.drag([1], "queued");
+  expect(lab.jobs.get("J2")!.args).toMatchObject({ machine: "linux" });
+  expect(lab.jobs.get("J2")!.args).not.toHaveProperty("continue");
+  await lab.drag([1], "triage");
+  lab.plugged.projects = false;
+  expect(lab.board().issues[0]).toMatchObject({ project: "~/moka", machine: "linux" });
+  await lab.drag([1], "queued");
+  expect(lab.jobs.get("J3")!.args).toMatchObject({ project: "~/moka", machine: "linux", continue: "J2" });
+});
+
+test("主人自己在另一台的同一个项目里开工了，也提醒对一下；但不在同一个目录，不耽误做", async () => {
+  const lab = await open({ projects: true, own: {} });
+  lab.seen("本机", "moka");
+  lab.book.report("linux", "/home/me", [{ path: "/home/me/work/moka", remote: "github.com/me/moka", usedAt: 1 }], []);
+  lab.book.set(lab.book.find("moka")!.id, { machine: "本机" });
+  await lab.say("owner");
+  await lab.use("save_issue", { project: "moka", title: "修排序", body: "改对\n## 验收标准\n- 测试过" });
+  lab.own["~/work/moka"] = "s1";
+  await lab.bench.pass(20);
+  expect(lab.bench.core.store.all("select body from inbox where who='feed'").length).toBe(1);
+  await lab.drag([1], "queued");
+  expect(lab.at(1)).toBe("doing");
 });
