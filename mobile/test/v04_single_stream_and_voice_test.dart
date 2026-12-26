@@ -10,7 +10,12 @@ import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
 import 'package:xuanwu_mobile/state/voice_state.dart';
 
+import 'fixtures/countdown_feed.dart';
+import 'fixtures/thread_screen_harness.dart';
+
 class _FakeVoiceApi implements VoiceApi {
+  bool asrEnabled = true;
+  bool ttsEnabled = true;
   int transcribeCalls = 0;
   int speakCalls = 0;
   bool autoSpeak = true;
@@ -18,7 +23,7 @@ class _FakeVoiceApi implements VoiceApi {
   String nextText = '把客厅鱼缸灯调暗一点';
 
   @override
-  Future<VoiceStatus> status() async => VoiceStatus(asrEnabled: true, ttsEnabled: true, autoSpeak: autoSpeak);
+  Future<VoiceStatus> status() async => VoiceStatus(asrEnabled: asrEnabled, ttsEnabled: ttsEnabled, autoSpeak: autoSpeak);
 
   @override
   Future<bool> setAutoSpeak(bool value) async {
@@ -89,6 +94,37 @@ class _FakePlayer implements VoicePlayerAdapter {
 }
 
 void main() {
+  for (final (asr, tts) in [(false, false), (true, false), (false, true), (true, true)]) {
+    testWidgets('语音入口按配置显示，识别 $asr，朗读 $tts', (tester) async {
+      final api = _FakeVoiceApi()
+        ..asrEnabled = asr
+        ..ttsEnabled = tts
+        ..autoSpeak = false;
+      final player = _FakePlayer();
+      addTearDown(player.dispose);
+      await pumpThread(tester, CountdownFeed(empty: true), overrides: [
+        voiceApiProvider.overrideWithValue(api),
+        voicePlayerProvider.overrideWithValue(player),
+      ]);
+
+      final toggle = find.byKey(const ValueKey('voice-mode-toggle'));
+      final speak = find.byIcon(Icons.volume_up_outlined);
+      expect(toggle, asr ? findsOneWidget : findsNothing);
+      expect(speak, tts ? findsOneWidget : findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
+      if (tts) {
+        await tester.tap(speak);
+        await tester.pumpAndSettle();
+        expect(player.playCount, 1);
+      }
+      if (asr) {
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('voice-hold-bar')), findsOneWidget);
+      }
+    });
+  }
+
   testWidgets('0-Tab 单信息流首页无底栏，顶栏待定胶囊可拉起并手势下滑关闭事项抽屉', (tester) async {
     final repo = ThreadDemoRepository(decisionDelay: Duration.zero);
     addTearDown(repo.dispose);
