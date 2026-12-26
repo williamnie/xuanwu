@@ -77,6 +77,14 @@ test("页面上亲手做的跟当面说的一样走关口：改的当场做，�
   expect(core.store.all("select id from inbox")).toEqual([]);
 });
 
+test("当场等到结果的，“做了什么”里写结果，不写还没有回执", async () => {
+  now = await bench({ packages: [parts().pack] });
+  const turn = await now.turn("owner", "做一下甲和坏的");
+  await use("demo_do", { what: "甲" });
+  await use("demo_do", { what: "坏的" });
+  expect(turn.did).toEqual(["A1 做 甲：做成了", "A2 做 坏的：没做成"]);
+});
+
 test("主人在对话里说了话还没看，不耽误他在页面上亲手做的", async () => {
   const mine = parts();
   now = await bench({ packages: [mine.pack] });

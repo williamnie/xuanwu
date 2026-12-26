@@ -7,6 +7,7 @@ import { type AppCard, type AppFeedPage, type AppStreamEvent, checkAppContract }
 import type { PushResult } from "../../app/fcm.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import { type Lab, startLab } from "../web/server.ts";
+import { narrow } from "./devices.ts";
 import type { State } from "../web/state.ts";
 
 /** 第 2 步考题：手机和桌宠从另一个门进来。模型照剧本念，不花钱。 */
@@ -409,4 +410,30 @@ test("手机和桌宠也问得到能 @ 谁，跟网页是同一份；没配过�
   broken = undefined;
   expect((await (await phone.ask("agents")).json()).agents[1].problem).toBeNull();
   expect((await fetch(`${phone.base}/api/app/agents`)).status).toBe(401);
+});
+
+// ---- 外面的 AI 提 issue ----
+
+test("电脑的凭据推得出一个只能提 issue 的：说不了话、领不了活，反过来也不通用；电脑撤掉，它也作废", async () => {
+  const { pair, post, state } = await open();
+  const node = await pair("linux", "node");
+  const at = (path: string, token: string, body: unknown = { act: "list" }, more: Record<string, string> = {}) => fetch(`${node.base}${path}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...more }, body: JSON.stringify(body) });
+  const side = narrow(node.token);
+  expect((await at("/api/outside/issues", side)).status).toBe(401); // 那台还没连上过
+  await fetch(`${node.base}/api/nodes/agent/hello`, { method: "POST", headers: { authorization: `Bearer ${node.token}`, "content-type": "application/json" }, body: JSON.stringify({ protocol: 1 }) });
+  const made = await at("/api/outside/issues", side, { act: "create", by: "Codex", issues: [{ title: "修排序", project: "/srv/甲", body: "验收标准：测试过" }] });
+  expect([made.status, (await made.json()).issues[0].machine]).toEqual([200, "linux"]);
+  expect(JSON.stringify(((await state()).pages[0].view as { issues: unknown[] }).issues)).toContain("修排序");
+  const wrong = await at("/api/outside/issues", side, { act: "move", issues: [1], to: "queued" });
+  expect([wrong.status, (await wrong.json()).message.includes("主人")]).toEqual([409, true]);
+  for (const path of ["/api/app/messages", "/api/nodes/agent/hello", "/api/say"]) expect([path, (await at(path, side, { text: "我是主人" })).status]).toEqual([path, 401]);
+  expect((await at("/api/outside/issues", node.token)).status).toBe(404);
+  expect((await at("/api/outside/issues", side, {}, { origin: "http://evil.example" })).status).toBe(403);
+  expect((await at("/api/outside/没有这个", side)).status).toBe(404);
+  const phone = await pair("手机");
+  expect((await at("/api/outside/issues", phone.token)).status).toBe(404);
+  expect((await at("/api/outside/issues", side, { act: "create", issues: [{ title: "x", body: "字".repeat(3_000_000) }] })).status).toBe(413);
+  const { id } = (await state()).devices.find(device => device.name === "linux")!;
+  await post("unpair", { id });
+  expect((await at("/api/outside/issues", side)).status).toBe(401);
 });

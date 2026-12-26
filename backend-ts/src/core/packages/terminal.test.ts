@@ -209,6 +209,14 @@ test.if(hides)("命令看不到、改不了玄武自己的凭据，也造不出�
   expect(await run("ssh -G example.com")).not.toContain("Bad owner");
 });
 
+test.if(hides)("要去的目录被藏住了就报错，不会换个地方接着跑", async () => {
+  const cover = await hidden();
+  mkdirSync(at("core/里面"));
+  const running = openCommand({ command: "pwd; echo 跑了", cwd: at("core/里面"), env: { PATH: "/usr/bin:/bin" }, logs: at("logs"), cover });
+  const { code } = await running.done;
+  expect([code === 0, running.output().includes("跑了")]).toEqual([false, false]);
+});
+
 test("主命令已经退了，留在后台的系统程序也叫得停", async () => {
   root = mkdtempSync(join(tmpdir(), "xuanwu-term-"));
   const running = openCommand({ command: "sleep 53181 & sleep 53182 & echo 开了", cwd: root, env: { PATH: "/usr/bin:/bin" }, logs: at("logs") });

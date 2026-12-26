@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep, getCurrentTools } from "@earendil-works/pi-ai";
@@ -8,62 +8,17 @@ import { Type } from "typebox";
 import { bench } from "../exam/bench.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import { newCode } from "./browsers.ts";
-import { type Lab, startLab } from "./server.ts";
+import { startLab } from "./server.ts";
+import { closeWeb, dirs, enter, keepLab, lab, openWeb as open, talk } from "../exam/web.ts";
 import type { State } from "./state.ts";
 
 /** 第 4 关考题：网页背后的每个接口。模型照剧本念，不花钱；网页长什么样另外用浏览器走一遍。 */
 const uses = (...calls: ReturnType<typeof call>[]) => say(calls, { stopReason: "toolUse" });
 const prod = { project: "项目甲", version: "1.2.3" };
-const dirs: string[] = [];
-let lab: Lab | undefined;
-afterEach(() => { lab?.stop(); lab = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+afterEach(closeWeb);
 
-async function open(steps: FauxResponseStep[] = [], dir = mkdtempSync(join(tmpdir(), "xuanwu-web-")), real = false, home = dir, old?: { db: string; url: string }) {
-  if (!dirs.includes(dir)) dirs.push(dir);
-  const faux = await fauxBrain(steps);
-  lab = await startLab({ dir, port: 0, brain: faux.brain, researcher: real ? faux.brain : undefined, home, old });
-  const url = lab.url;
-  // 真用时先认浏览器：拿一次性的码换凭据。
-  const cookie = real ? await enter(url, newCode(dir)) : "";
-  const get = (path: string, init: { signal?: AbortSignal } = {}) => fetch(`${url}${path}`, { ...init, headers: { cookie } });
-  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-    fetch(`${url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", cookie, ...headers }, body: JSON.stringify(body) });
-  const state = async () => await (await get("/api/state")).json() as State;
-  const until = async (good: (state: State) => boolean, seconds = 8): Promise<State> => {
-    for (const end = Date.now() + seconds * 1000; ;) {
-      const now = await state();
-      if (good(now)) return now;
-      if (Date.now() > end) throw new Error(`等不到：${good} ${JSON.stringify(now).slice(0, 1500)}`);
-      await Bun.sleep(30);
-    }
-  };
-  /** 像网页那样：开着页面，但不自动报告“摆出来了”。 */
-  const watch = async () => {
-    const stop = new AbortController();
-    const response = await get("/api/events", { signal: stop.signal });
-    const reader = response.body!.getReader();
-    const seen: State[] = [];
-    void (async () => {
-      let rest = "";
-      for (;;) {
-        const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
-        if (done || !value) return;
-        rest += new TextDecoder().decode(value);
-        const parts = rest.split("\n\n");
-        rest = parts.pop()!;
-        for (const part of parts) if (part.startsWith("data: ")) seen.push(JSON.parse(part.slice(6)));
-      }
-    })();
-    return { seen, close: () => stop.abort() };
-  };
-  return { ...faux, dir, url, cookie, get, post, state, until, watch, world: lab.world!, stop: lab.stop };
-}
-/** 填码，换回浏览器以后带着的凭据。 */
-async function enter(url: string, code: string): Promise<string> {
-  const answer = await fetch(`${url}/api/enter`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
-  return answer.ok ? answer.headers.get("set-cookie")!.split(";")[0] : "";
-}
-const talk = (state: State, how: string) => state.talk.filter(line => line.how === how).map(line => line.text);
+/** 主人自己的技能，不算插件带的。 */
+const own = (state: State) => state.skills.filter(one => !one.plugin);
 
 test("能对话：说一句，有回话，看得到待办、下次什么时候看和流水", async () => {
   const lab = await open([
@@ -263,7 +218,7 @@ test("记忆和技能：主人在网页上看得到、改得了、删得掉，�
   await lab.post("say", { text: "记几件事" });
   const before = await lab.until(s => talk(s, "reply").length === 1);
   expect(before.memory.map(row => [row.ref, row.kind, row.text])).toEqual([["M2", "fact", "护照在抽屉里"], ["M1", "owner", "每天 7 点起床"]]);
-  expect(before.skills).toMatchObject([{ name: "周报", when: "说写周报时", steps: "写三条", files: ["SKILL.md"], from: "" }]);
+  expect(own(before)).toMatchObject([{ name: "周报", when: "说写周报时", steps: "写三条", files: ["SKILL.md"], from: "" }]);
   expect(before.habits.length).toBeGreaterThan(50);
   expect((await lab.post("memory", { ref: "M1", text: "每天 8 点起床" })).status).toBe(200);
   expect((await lab.post("memory", { ref: "M2" })).status).toBe(200);
@@ -273,7 +228,7 @@ test("记忆和技能：主人在网页上看得到、改得了、删得掉，�
   const after = await lab.state();
   expect(after.memory.map(row => row.text)).toEqual(["每天 8 点起床"]);
   expect(after.habits).toBe("- 只在上午找我。");
-  expect(after.skills).toEqual([]);
+  expect(own(after)).toEqual([]);
 });
 
 test("文件：网页上看得到看过哪些、拦了哪些，能加减不让看的地方，能导出全部记录", async () => {
@@ -327,26 +282,26 @@ test("网页上开关钉钉：没填本人的号不让开，开了马上有，�
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-web-"));
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ files: { block: ["~/私"] } }));
   const { post, state } = await open([], dir, true);
-  expect((await state()).chats).toEqual([{ id: "dingtalk", name: "钉钉", on: false, filled: false, state: "" }]);
-  const empty = await post("chat", { id: "dingtalk", on: true });
+  expect((await state()).plugins.find(one => one.id === "dingtalk")).toMatchObject({ name: "钉钉", on: false, asks: "你自己的 openDingTalkId，用来认出哪句是你说的", state: "" });
+  const empty = await post("plug", { id: "dingtalk", on: true });
   expect(empty.status).toBe(409);
   expect((await empty.json()).error).toContain("openDingTalkId");
   expect(lab!.core.actions.has("dingtalk_send")).toBe(false);
 
-  expect((await post("chat", { id: "dingtalk", on: true, self: "od-self-1", code: newCode(dir) })).status).toBe(200);
+  expect((await post("plug", { id: "dingtalk", on: true, self: "od-self-1", code: newCode(dir) })).status).toBe(200);
   expect(lab!.core.actions.has("dingtalk_send")).toBe(true);
   expect(saved(dir)).toMatchObject({ files: { block: ["~/私"] }, chats: { dingtalk: { on: true, set: { DWS_SELF_ID: "od-self-1" } } } });
-  expect((await state()).chats[0]).toMatchObject({ on: true, filled: true });
+  expect((await state()).plugins.find(one => one.id === "dingtalk")!).toMatchObject({ on: true, asks: null });
   expect(JSON.stringify(await state())).not.toContain("od-self-1");
   await lab!.stop();
 
   const again = await open([], dir, true);
   expect(lab!.core.actions.has("dingtalk_send")).toBe(true);
-  expect((await again.post("chat", { id: "dingtalk", on: false })).status).toBe(200);
+  expect((await again.post("plug", { id: "dingtalk", on: false })).status).toBe(200);
   expect(lab!.core.actions.has("dingtalk_send")).toBe(false);
   expect(saved(dir).chats.dingtalk).toMatchObject({ on: false, set: { DWS_SELF_ID: "od-self-1" } });
   // 旧的那条线还在跟钉钉断开，马上再开会收两遍。
-  expect((await (await again.post("chat", { id: "dingtalk", on: true })).json()).error).toContain("半分钟");
+  expect((await (await again.post("plug", { id: "dingtalk", on: true })).json()).error).toContain("半分钟");
 }));
 
 test("老玄武在这台上用过：打开时把它的钉钉设置和会话接过来，不用再填；它还开着就不让开", () => deafDws(async () => {
@@ -360,11 +315,11 @@ test("老玄武在这台上用过：打开时把它的钉钉设置和会话接�
   old.close();
   const alive = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
   const { post, state } = await open([], dir, true, dir, { db, url: `http://127.0.0.1:${alive.port}/health` });
-  expect((await state()).chats[0].filled).toBe(true);
-  expect((await (await post("chat", { id: "dingtalk", on: true })).json()).error).toContain("老玄武还开着");
+  expect((await state()).plugins.find(one => one.id === "dingtalk")!.asks).toBeNull();
+  expect((await (await post("plug", { id: "dingtalk", on: true })).json()).error).toContain("老玄武还开着");
   expect(lab!.core.actions.has("dingtalk_send")).toBe(false);
   await alive.stop(true);
-  expect((await post("chat", { id: "dingtalk", on: true })).status).toBe(200);
+  expect((await post("plug", { id: "dingtalk", on: true })).status).toBe(200);
   expect(saved(dir).chats.dingtalk).toMatchObject({ on: true, handover: db, set: { DWS_SELF_ID: "od-self-2", DWS_BLOCKED_CHATS: ["钉钉电话"] } });
   expect((await lab!.core.actions.get("dingtalk_chats")!.run({}, "")).text).toContain("张三");
 }));
@@ -373,8 +328,8 @@ test("来信：分去了哪、为什么都看得到；点一下改成叫醒；�
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-web-"));
   dirs.push(dir);
   const [main, sorter] = [await fauxBrain([say("")]), await fauxBrain([context => say(JSON.stringify([{ id: 1, asks: "无", to: "keep", why: "随手分享" }]) + (JSON.stringify(context.messages).includes("客户 A") ? "" : " "))])];
-  lab = await startLab({ dir, port: 0, brain: main.brain, sorter: sorter.brain, home: dir });
-  const url = lab.url;
+  const mine = keepLab(await startLab({ dir, port: 0, brain: main.brain, sorter: sorter.brain, home: dir }));
+  const url = mine.url;
   const post = (path: string, body: unknown) => fetch(`${url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const until = async (good: (state: State) => boolean): Promise<State> => { for (let i = 0; i < 200; i++) { const now = await (await fetch(`${url}/api/state`)).json() as State; if (good(now)) return now; await Bun.sleep(20); } throw new Error("等不到"); };
   expect((await post("care", { text: "客户 A 的都告诉我" })).ok).toBe(true);
@@ -397,17 +352,17 @@ test("技能页：从哪来、每个文件都点得开；停用了它就看不�
   mkdirSync(join(from, "scripts"), { recursive: true });
   writeFileSync(join(from, "SKILL.md"), "---\nname: pdf\ndescription: 处理 PDF 时用\n---\n第一版"); writeFileSync(join(from, "scripts/a.py"), "print('<b>1</b>')");
   await lab!.core.actions.get("install_skill")!.run({ from }, "");
-  expect((await web.state()).skills).toMatchObject([{ name: "pdf", from, files: ["SKILL.md", "scripts/a.py"], off: false }]);
+  expect(own(await web.state())).toMatchObject([{ name: "pdf", from, files: ["SKILL.md", "scripts/a.py"], off: false }]);
   const file = await web.get(`/api/skill?name=pdf&file=${encodeURIComponent("scripts/a.py")}`);
   expect([file.headers.get("content-type"), await file.text()]).toEqual(["text/plain; charset=utf-8", "print('<b>1</b>')"]);
   expect((await web.get("/api/skill?name=pdf&file=../../xuanwu.db")).status).toBe(404);
   await web.post("skill", { name: "pdf", act: "off" });
-  expect(lab!.core.skills.list()).toEqual([]);
-  expect((await web.state()).skills[0].off).toBe(true);
+  expect(lab!.core.skills.list().some(one => one.name === "pdf")).toBe(false);
+  expect(own(await web.state())[0].off).toBe(true);
   await web.post("skill", { name: "pdf", act: "on" });
   writeFileSync(join(from, "SKILL.md"), "---\nname: pdf\ndescription: 处理 PDF 时用\n---\n第二版");
   expect((await web.post("skill", { name: "pdf", act: "update" })).status).toBe(200);
-  expect((await web.state()).skills[0].steps).toBe("第二版");
+  expect(own(await web.state())[0].steps).toBe("第二版");
 });
 
 test("MCP 页：差的密钥在这里填，级别改得了，停用、删都行；密钥不回到网页上；乱来的授权回调不认", async () => {
@@ -434,7 +389,7 @@ test("真用时只认主人的浏览器：没认过的什么都看不到、什�
   const web = await open([], undefined, true);
   for (const path of ["state", "events", "trace", "agents", "skill?name=a&file=SKILL.md", "file/x"]) expect([path, (await fetch(`${web.url}/api/${path}`)).status]).toEqual([path, 401]);
   const bare = (path: string, headers: Record<string, string> = {}) => fetch(`${web.url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}" });
-  for (const path of ["say", "press", "grant", "pair", "mcp", "skill", "upload", "stop", "chat"]) expect([path, (await bare(path, { origin: web.url })).status]).toEqual([path, 401]);
+  for (const path of ["say", "press", "grant", "pair", "mcp", "skill", "upload", "stop", "plug", "page"]) expect([path, (await bare(path, { origin: web.url })).status]).toEqual([path, 401]);
   expect((await bare("say", { cookie: `${web.cookie}x` })).status).toBe(401);
   // 告诉来的人怎么认，但不给码。
   const words = await (await fetch(`${web.url}/api/state`)).text();
@@ -553,7 +508,7 @@ test("网页上放权的事也要在手机或桌宠上点：配设备、放行�
     expect((await asking).status).toBe(200);
     expect(now(id)).toBe(state);
   }
-  const chat = web.post("chat", { id: "dingtalk", on: true, self: "别人的号" });
+  const chat = web.post("plug", { id: "dingtalk", on: true, self: "别人的号" });
   expect(await phone.tap("reject", "别人的号")).toBe(200);
   expect((await chat).status).toBe(409);
   expect(lab!.core.actions.has("dingtalk_send")).toBe(false);
@@ -571,9 +526,9 @@ test("网页开着也点不了，所以有卡要点时照样提醒手机；只�
   dirs.push(dir);
   const faux = await fauxBrain([say("在"), uses(call("mail", { text: "一" })), say("等你点")]);
   const sender = { health: { status: "ok", last_failure_at: null, next_attempt_at: null } as never, send: (_token: string, _card: string, _count: number, _group: string, line = "") => { sent.push(line); return Promise.resolve("OK" as const); } };
-  lab = await startLab({ dir, port: 0, brain: faux.brain, researcher: faux.brain, home: dir, push: { sender, settle: 20, gap: 100 } });
-  lab.core.plug({ id: "mail", actions: [{ name: "mail", level: "send", description: "发信", params: Type.Object({ text: Type.String() }), preview: () => "发信", run: () => Promise.resolve({ ok: true, text: "发了" }) }] });
-  const cookie = await enter(lab.url, newCode(dir));
+  const mine = keepLab(await startLab({ dir, port: 0, brain: faux.brain, researcher: faux.brain, home: dir, push: { sender, settle: 20, gap: 100 } }));
+  mine.core.plug({ id: "mail", actions: [{ name: "mail", level: "send", description: "发信", params: Type.Object({ text: Type.String() }), preview: () => "发信", run: () => Promise.resolve({ ok: true, text: "发了" }) }] });
+  const cookie = await enter(mine.url, newCode(dir));
   const post = (path: string, body: object) => fetch(`${lab!.url}/api/${path}`, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
   const { searchParams } = new URL((await (await post("pair", { name: "手机", kind: "phone", code: newCode(dir) })).json() as { uri: string }).uri);
   expect((await fetch(`${searchParams.get("hub")}/api/app/push-token`, { method: "POST", headers: { authorization: `Bearer ${searchParams.get("token")}`, "content-type": "application/json" }, body: JSON.stringify({ token: "t".repeat(40) }) })).status).toBe(200);

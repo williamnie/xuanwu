@@ -18,7 +18,8 @@ let count = 0;
 async function owner(rules: () => FileRules = () => ({})) {
   const home = join(root, `home${++count}`);
   for (const dir of [".xuanwu/agent-hooks", ".claude/projects/-x", ".codex/sessions/2026/12/22"]) mkdirSync(join(home, dir), { recursive: true });
-  now = await bench({ packages: [sessionsPackage({ home, rules, now: () => now!.core.clock.now() })] });
+  const pack = sessionsPackage({ home, rules, now: () => now!.core.clock.now() });
+  now = await bench({ packages: [pack] });
   const { core } = now;
   const at = (minutes: number) => new Date(core.clock.now() - minutes * 60_000).toISOString();
   const claude = join(home, `.claude/projects/-x/${CLAUDE}.jsonl`), codex = join(home, `.codex/sessions/2026/12/22/rollout-2026-12-22T23-22-19-${CODEX}.jsonl`);
@@ -40,7 +41,7 @@ async function owner(rules: () => FileRules = () => ({})) {
   state("claude", CLAUDE, join(home, "网站"), 60, 50);
   state("codex", CODEX, join(home, "后台"), 8);
   const look = async (args: Record<string, unknown> = {}) => (await core.actions.get("look_sessions")!.run(args, "", undefined, core.journal.log({}))).text;
-  return { home, core, look, claude, codex, state };
+  return { home, core, look, claude, codex, state, pack };
 }
 
 test("眼前就看得到主人最近在哪几个会话里干活：哪个 AI、哪个项目、在说什么、还在不在跑", async () => {
@@ -91,4 +92,15 @@ test("记录坏了一行、对话找不到，别的照样列；没装过 hook �
   for (const part of ["登录页按钮改色", "~/后台"]) expect(all).toContain(part);
   rmSync(join(home, ".xuanwu"), { recursive: true });
   expect(viewText(core, await now!.turn("owner", "在吗", {}))).not.toContain("主人自己的 AI 会话");
+});
+
+test("主人现在正在哪几个目录里干活：停着的、早就没动静的、不让看的都不算", async () => {
+  let block: string[] = [];
+  const { pack, home, state } = await owner(() => ({ block }));
+  expect(pack.working()).toEqual([{ id: CODEX, who: "Codex", cwd: join(home, "后台"), title: "查一下为什么部署失败" }]);
+  state("codex", CODEX, join(home, "后台"), 8, 1);
+  expect(pack.working()).toEqual([]);
+  state("codex", CODEX, join(home, "后台"), 8);
+  block = ["~/后台"];
+  expect(pack.working()).toEqual([]);
 });
