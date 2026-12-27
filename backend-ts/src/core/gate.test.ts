@@ -454,3 +454,21 @@ test("倒计时中途重启：卡换一个新版本，手机和桌宠才会再�
   expect(b.state(1)).toBe("counting");
   expect(version()).not.toBe(before);
 });
+
+test("未露面的倒计时被主人按住，放行后仍要等真正看见才数满五秒", async () => {
+  b = await bench();
+  b.setShown(false);
+  b.core.gate.request("deploy_production", prod, await b.turn("owner", "把项目甲上生产"));
+  const next = await b.turn("owner", "继续刚才的事");
+  expect(b.core.gate.row(1)).toMatchObject({ held: 1, shown_at: null });
+  b.core.gate.release(1, next);
+  await b.pass(6);
+  expect(b.world.effects()).toEqual([]);
+  expect(b.core.gate.row(1)).toMatchObject({ held: 0, due_at: null });
+  b.setShown(true);
+  await b.pass(1);
+  await b.pass(4);
+  expect(b.world.effects()).toEqual([]);
+  await b.pass(1);
+  expect(b.world.effects().map(one => one.action)).toEqual(["deploy_production"]);
+});

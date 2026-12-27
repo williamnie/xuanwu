@@ -237,7 +237,7 @@ test("带图片的远端看板任务丢了开工回执仍能取证，补做收�
     writeFileSync(join(repo, "export.md"), "编辑 " + starts.length);
     git(repo, "add", "export.md");
     git(repo, "commit", "-qm", "edit " + starts.length);
-    job.step({ thread: "author", ran: { command: "bun test export.test.ts", code: starts.length === 1 ? 1 : 0 } });
+    job.step({ thread: "author", said: "已返回检查结果", ran: { command: "bun test export.test.ts", code: starts.length === 1 ? 1 : 0 } });
     return { done: Promise.resolve(), stop: async () => true };
   } };
   remote = await startNode({ dir: join(dir, "node"), home, hub: "http://127.0.0.1:" + new URL(door.url!).port, token,
@@ -258,7 +258,7 @@ test("带图片的远端看板任务丢了开工回执仍能取证，补做收�
   await b.pass(6);
   const changes = b.core.changes!;
   for (const job of [1, 2]) {
-    await until(() => expect(["checking", "blocked", "failed"]).toContain(changes.forJob(job)?.phase));
+    await until(() => expect(["checking", "blocked", "failed"]).toContain(changes.forJob(job)?.phase ?? ""));
     const view = changes.forJob(job)!;
     expect(view).toMatchObject({ phase: "checking", evidence: [expect.objectContaining({ coversCandidate: true })] });
     const run = starts[job - 1];

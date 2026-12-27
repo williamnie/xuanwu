@@ -320,7 +320,7 @@ for (const commit of [false, true]) test(`补做验收从第一次开工算起�
   core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
   await opened.pass(6);
   for (const job of [1, 2]) {
-    await wait(() => { core.tick(); expect(["checking", "blocked"]).toContain(changes.forJob(job)?.phase); });
+    await wait(() => { core.tick(); expect(["checking", "blocked"]).toContain(changes.forJob(job)?.phase ?? ""); });
     const view = changes.forJob(job)!;
     expect(view.candidate?.mixed).toEqual([]);
     expect(view.phase).toBe("checking");
@@ -340,7 +340,7 @@ test("看板同一个 Issue 补充后重新排队能交回原作者，旧的验�
   await wait(() => { core.tick(); expect(changes.forJob(1)?.phase).toBe("checking"); });
   await issues.page!.press({ act: "move", issues: [1], to: "queued", note: "还需要校对导出总时长" });
   await opened.pass(6);
-  await wait(() => { core.tick(); expect(["checking", "blocked"]).toContain(changes.forJob(2)?.phase); });
+  await wait(() => { core.tick(); expect(["checking", "blocked"]).toContain(changes.forJob(2)?.phase ?? ""); });
   expect(changes.forJob(2)?.phase).toBe("checking");
   expect(changes.forJob(1)?.phase).toBe("stopped");
   expect(starts[1].thread).toBe("author-fictional-session");
@@ -351,7 +351,7 @@ test("超过能一次核对的验收项数，开工之前说明原因，不能�
   const { opened, issues, cwd, starts } = await open();
   const goal = "修复导出\n## 验收标准\n" + Array.from({ length: 13 }, (_, i) => "- 核对第" + (i + 1) + "项").join("\n");
   await issues.page!.press({ act: "create", project: cwd, goal, queue: true });
-  await wait(() => { opened.core.tick(); expect(["checking", "blocked"]).toContain(opened.core.changes!.forJob(1)?.phase); });
+  await wait(() => { opened.core.tick(); expect(["checking", "blocked"]).toContain(opened.core.changes!.forJob(1)?.phase ?? ""); });
   expect(starts).toHaveLength(0);
   expect(opened.core.changes!.forJob(1)?.reason).toContain("12");
 });
