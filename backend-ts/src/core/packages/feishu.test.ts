@@ -10,6 +10,7 @@ import { fauxBrain } from "../exam/faux.ts";
 import { closeWeb, lab, openWeb } from "../exam/web.ts";
 import type { Unsorted } from "../sort.ts";
 import { chatPackage } from "./chat.ts";
+import { readSubjects, writeSubject } from "../subjectRoutes.ts";
 
 const { PATH, HOME } = process.env;
 let dir: string, b: Bench | undefined;
@@ -34,7 +35,7 @@ cd "$HOME" || exit 1
 case "$1 $2" in
   "--version "|"config show") exit 0 ;;
   "auth check") [ ! -e logout ] ;;
-  "auth status") echo '{"identities":{"user":{"openId":"ou_me"}}}' ;;
+  "auth status") if [ -e switched ]; then echo '{"identities":{"user":{"openId":"ou_new_account"}}}'; else echo '{"identities":{"user":{"openId":"ou_me"}}}'; fi ;;
   "api GET") echo '{}' ;;
   "im +messages-search")
     case "$*" in
@@ -68,6 +69,33 @@ async function until(ok: () => boolean) {
     await Bun.sleep(15);
   }
 }
+
+test("飞书没点名的群信仍能确认已跟进的事，换账号后不能补查旧群", async () => {
+  messages("group", said("om_group", "之前的群消息", true));
+  b = await bench(clock => ({ packages: [pack(clock)] }));
+  const rig = b;
+  await until(() => rig.core.watches.sources().length > 0);
+  const [source] = rig.core.watches.sources(), [actor] = source.actors;
+  const turn = await rig.turn("owner", "等项目群小陈确认时间单位，只起草。");
+  const todo = rig.core.watches.open({ title: "时间单位", waitingFor: "等时间单位", sourceKeys: [source.key], objectKey: source.objectKey!,
+    reportBy: rig.clock.now() + 120_000, finishWhen: "确认后交还草稿", criteria: [
+      { id: "unit", label: "时间单位", actorKey: actor.key, accepted: ["确认用秒", "确认用毫秒"] },
+    ], ownerStep: { title: "交付说明", day: "2027-03-12" } }, turn);
+  rig.end();
+  messages("group", { ...said("om_in_watch", "确认用秒", true), create_time: String(rig.clock.now() + 1000) });
+  await rig.pass(1);
+  await until(() => rig.core.store.get("select who from todos where id=?", todo)?.who === "owner");
+  expect(rig.core.store.get("select key from inbox where key like '%om_in_watch%'")).toBeUndefined();
+  flag("switched");
+  await until(() => rig.core.watches.sources(source.key).length === 0);
+  messages("history", { ...said("om_other_account", "确认用毫秒", true), create_time: String(rig.clock.now() + 1000) });
+  const owner = { actor: "browser:fixture", current: () => true };
+  const detail = await (await readSubjects(rig.core, "subjects", new URL(`http://localhost/api/subjects?key=todo:${todo}&view=watch`), owner)).json();
+  await writeSubject(rig.core, { op: "checkNow", subjectKey: `todo:${todo}`, version: detail.version, requestId: "feishu-new-account" }, owner);
+  expect(rig.core.store.get("select count(*) n from todo_events where todo=? and applied_at is not null", todo)?.n).toBe(1);
+  expect(read("lookups")).toBe("");
+  expect(read("sent")).toBe("");
+}, 9000);
 
 test("飞书私聊先分拣，草稿点头才往原会话发，结果不明只查不重发", async () => {
   const faux = await fauxBrain([
