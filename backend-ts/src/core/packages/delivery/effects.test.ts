@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { bench, type Bench } from "../../exam/bench.ts";
 import { Type } from "typebox";
 import type { Worker } from "../../package.ts";
+import { buildTools } from "../../tools.ts";
 import { subjectsOf } from "../../subjects.ts";
 import type { EffectObservation, EffectPlan, EffectSource, ReleaseObservation, ReleaseProfile } from "./effectTypes.ts";
 
@@ -281,4 +282,31 @@ for (const scenario of ["ok", "moved", "stop", "noPermission"] as const) test(`�
   expect(writes).toHaveLength(1);
   expect(world.core.effects!.available(source.deliveryId)).toBeUndefined();
   expect(world.core.watches.read(`todo:${id}`)?.summary.lastObservation).toContain("本地");
+});
+
+test("check_action 查自动上线按原动作回报推送成功和验证失败，重复问不会重做", async () => {
+  const { world, plan, counters, release } = await open("auto");
+  const { actionRef } = await plan();
+  expect(world.core.gate.approve(Number(actionRef.slice(1)), "phone-fixture")).toBe(true);
+  await world.settle();
+  const check = async () => {
+    await world.turn("owner", "刚才那次推送和部署到底怎么样？");
+    const tool = buildTools(world.core).find(one => one.name === "check_action")!;
+    const answer = await tool.execute("check", { id: actionRef } as never, undefined, undefined, undefined as never);
+    world.end();
+    return (answer.content[0] as { text: string }).text;
+  };
+  expect(await check()).toContain("正在核对这次自动上线");
+  release({ runId: "run-b", sourceOid: B, state: "failed", servedVersion: A, checks: { export: false } });
+  for (let i = 0; i < 2; i++) {
+    const answer = await check();
+    expect(answer).toContain("推送已核实");
+    expect(answer).toContain("自动上线未通过");
+    expect(answer).toContain(A);
+    expect(answer).toContain(B);
+    expect(answer).toContain("run-b");
+  }
+  expect(counters.push).toBe(1);
+  expect(counters.deploy).toBe(0);
+  expect(world.core.store.all("select id from inbox where key like 'effect:%:final'")).toHaveLength(1);
 });
