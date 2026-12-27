@@ -13,6 +13,10 @@ import { type HandsOptions, openHands } from "./hands.ts";
 import { INSPECT_METHOD, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
 import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewQuery, isReviewStart } from "./deliveryReviewWire.ts";
 import { CHANGE_START, CHANGE_STATUS, CHANGE_STOP, isChangeStart, isChangeQuery } from "./deliveryChangeWire.ts";
+import {
+  REMOTE_FACTS, EFFECT_FACTS, EFFECT_PREPARE, EFFECT_START, EFFECT_STATUS, EFFECT_STOP, EFFECT_RELEASE,
+  isRemoteFacts, isEffectFacts, isEffectPrepare, isEffectQuery, isEffectStart,
+} from "./deliveryEffectWire.ts";
 
 /** 中枢和干活的电脑之间说的话。 */
 export interface RunAsk { name: string; args: Record<string, unknown>; /** 动作编号；只是看的没有。 */ id: string; call: string; block: string[] }
@@ -115,6 +119,36 @@ export async function startNode(o: NodeOptions) {
     async [CHANGE_STOP](params, agent) {
       if (!isChangeQuery(params) || params.link.nodeId !== agent.nodeId) throw new Error("改动的编号或设备对不上");
       return await hands.changes.stop(params.link);
+    },
+    async [REMOTE_FACTS](params, agent) {
+      if (!isRemoteFacts(params) || params.nodeId !== agent.nodeId) throw new Error("取证的设备对不上");
+      const { v: _v, ...ask } = params;
+      return await hands.remoteFacts(ask);
+    },
+    async [EFFECT_FACTS](params, agent) {
+      if (!isEffectFacts(params) || params.source.nodeId !== agent.nodeId) throw new Error("交付的设备对不上");
+      return await hands.effectFacts(params.source, params.profile, params.mode, params.block);
+    },
+    async [EFFECT_PREPARE](params, agent) {
+      if (!isEffectPrepare(params) || params.plan.nodeId !== agent.nodeId) throw new Error("交付的设备对不上");
+      return await hands.prepareEffect({ ...params.plan, nodeBlock: params.block });
+    },
+    async [EFFECT_START](params, agent) {
+      if (!isEffectStart(params) || params.nodeId !== agent.nodeId) throw new Error("交付的设备对不上");
+      const stream = agent.stream;
+      return await hands.startEffect(params, async () => !!stream && stream === agent.stream && await agent.authorizeEffect(params));
+    },
+    async [EFFECT_STATUS](params, agent) {
+      if (!isEffectQuery(params) || params.nodeId !== agent.nodeId) throw new Error("交付的设备对不上");
+      return hands.effectStatus(params.effectId, params.nodeId);
+    },
+    async [EFFECT_STOP](params, agent) {
+      if (!isEffectQuery(params) || params.nodeId !== agent.nodeId) throw new Error("交付的设备对不上");
+      return await hands.stopEffect(params.effectId, params.nodeId);
+    },
+    async [EFFECT_RELEASE](params, agent) {
+      if (!isEffectPrepare(params) || params.plan.nodeId !== agent.nodeId) throw new Error("交付的设备对不上");
+      return await hands.release(params.plan);
     },
     "core.title"(params) {
       const { ref, title } = params as { ref: string; title: string | null };

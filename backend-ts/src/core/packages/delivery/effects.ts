@@ -13,6 +13,7 @@ interface EffectRow {
   effect_id: string; delivery_id: string; rev: number; candidate_id: string; kind: EffectKind; action_id: number | null;
   state: State; version: number; plan_json: string; source_json: string; occurred: Occurred; verified: Verified;
   release_json: string | null; message: string | null; created_at: number; updated_at: number;
+  stop_requested: number;
 }
 const SCHEMA = `create table if not exists delivery_effects (
   effect_id text primary key not null, delivery_id text not null, rev integer not null, candidate_id text not null, kind text not null,
@@ -32,6 +33,9 @@ export class Effects {
   private readonly inFlight = new Set<string>();
   constructor(private readonly core: Core, private readonly transport: EffectsOptions) {
     core.store.run(SCHEMA);
+    if (!core.store.get("select 1 from pragma_table_info('delivery_effects') where name='stop_requested'")) {
+      core.store.run("alter table delivery_effects add column stop_requested integer not null default 0");
+    }
   }
 
   action(): Action<{ effectId: string; version: number }> {
@@ -169,6 +173,7 @@ export class Effects {
       return { confirmed: true, text: `J${id} 开始前已取消` };
     }
     this.outcome(effect, "unclear", row.occurred, row.verified, "已要求停，仍须核对实际影响");
+    this.core.store.run("update delivery_effects set stop_requested=1 where effect_id=?", effect);
     const receipt = await this.transport.stop(effect, plan.nodeId).catch(() => undefined);
     if (!this.core.dead) await this.observe(effect, receipt);
     return { confirmed: receipt?.stopped === true, text: receipt?.stopped ? `J${id} 已确认停下，仍须核对实际影响` : `J${id} 尚未确认停下` };
@@ -227,20 +232,30 @@ export class Effects {
     }
     if (this.core.dead) throw new Error("玄武关机，先保留原动作");
     const current = this.row(effectId)!;
-    if (signal?.aborted || !this.allowed(current, gateRef, "authorized") || this.core.clock.now() >= prepared.expiresAt ||
+    if (signal?.aborted || !this.allowed(current, gateRef, "authorized") || (plan.nodeId === "local" ? this.core.clock.now() >= prepared.expiresAt :
+      prepared.nodeNow === undefined || prepared.nodeNow >= prepared.expiresAt || prepared.expiresAt - prepared.nodeNow > 30_000) ||
         !this.transition(current, "dispatching")) {
       this.outcome(effectId, "notStarted", "no", "fail", "准许收回了、版本变了或准备过期，这次没开始");
       return { ok: false, silent: true, text: "这次没开始" };
     }
     const frozen = this.row(effectId)!;
-    const stop = () => { void this.transport.stop(effectId, plan.nodeId).catch(() => undefined); };
+    const stop = () => {
+      if (!this.core.dead) this.core.store.run("update delivery_effects set stop_requested=1 where effect_id=?", effectId);
+      void this.transport.stop(effectId, plan.nodeId).catch(() => undefined);
+    };
     signal?.addEventListener("abort", stop, { once: true });
     this.inFlight.add(effectId);
     try {
-      const expiresAt = Math.min(prepared.expiresAt, this.core.gate.row(frozen.action_id!)?.latest_at ?? Infinity);
-      const receipt = await this.transport.start({
+      const expiresAt = plan.nodeId === "local" ? Math.min(prepared.expiresAt, this.core.gate.row(frozen.action_id!)?.latest_at ?? Infinity) : prepared.expiresAt;
+      const allow = () => !signal?.aborted && this.allowed(frozen, gateRef, "dispatching");
+      let receipt = await this.transport.start({
         effectId, nodeId: plan.nodeId, prepareId: prepared.prepareId, factsDigest: prepared.factsDigest, gateRef, expiresAt,
-      }, () => !signal?.aborted && this.allowed(frozen, gateRef, "dispatching"));
+      }, allow).catch(() => undefined);
+      const waitUntil = Date.now() + Math.min(25_000, prepared.expiresAt - (prepared.nodeNow ?? this.core.clock.now()));
+      while (allow() && Date.now() < waitUntil && !receipt?.permitted && receipt?.state !== "ended" && receipt?.state !== "notStarted") {
+        await Bun.sleep(150);
+        receipt = await this.transport.status(effectId, plan.nodeId).catch(() => undefined);
+      }
       await this.observe(effectId, receipt);
       const result = !this.core.dead && this.row(effectId);
       if (result && result.occurred !== "unknown") return { ok: result.occurred === "yes", silent: true, text: result.message ?? "" };
@@ -259,7 +274,8 @@ export class Effects {
     if (!row || !["dispatching", "verifying", "unclear"].includes(row.state) || this.inFlight.has(id)) return;
     this.inFlight.add(id);
     try {
-      const receipt = await this.transport.status(id, planOf(row).nodeId).catch(() => undefined);
+      const node = planOf(row).nodeId;
+      const receipt = await (row.stop_requested ? this.transport.stop(id, node) : this.transport.status(id, node)).catch(() => undefined);
       await this.observe(id, receipt);
     } finally { this.inFlight.delete(id); }
   }
@@ -287,7 +303,8 @@ export class Effects {
       const facts = await this.transport.facts(source, plan.profile, "verify").catch(() => undefined);
       if (this.core.dead) return;
       if (!facts || facts.target.targetKey !== plan.target.targetKey || facts.target.ref !== plan.target.ref || facts.remoteBefore !== plan.oid) {
-        if (receipt?.state === "notStarted" && facts?.target.targetKey === plan.target.targetKey && facts.remoteBefore === plan.remoteBefore) {
+        if ((receipt?.state === "notStarted" || receipt?.state === "ended" && receipt.permitted === false) &&
+          facts?.target.targetKey === plan.target.targetKey && facts.remoteBefore === plan.remoteBefore) {
           this.outcome(id, "notStarted", "no", "fail", receipt.reason ?? "确认没有开始推送");
         } else this.outcome(id, "verifying", "unknown", "pending", "还没核实到这次推送");
         return;
@@ -311,7 +328,7 @@ export class Effects {
       this.outcome(id, "verifying", pushed ? "yes" : "unknown", "unknown", "查到了不同的运行，原来的上线结果还没核清", JSON.parse(previous) as ReleaseObservation);
       return;
     }
-    if (!found && receipt?.state === "notStarted" && !pushed) {
+    if (!found && (receipt?.state === "notStarted" || receipt?.state === "ended" && receipt.permitted === false) && !pushed) {
       this.outcome(id, "notStarted", "no", "fail", receipt.reason ?? "确认没有开始上线");
       return;
     }

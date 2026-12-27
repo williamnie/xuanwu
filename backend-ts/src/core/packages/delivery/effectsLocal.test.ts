@@ -21,7 +21,8 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-for (const machine of ["本机", "假交付节点"]) test(`${machine}：配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好`, async () => {
+for (const [machine, revoke] of [["本机", false], ["假交付节点", false], ["假交付节点", true]] as const) test(
+  revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零" : `${machine}：配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好`, async () => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-local-effect-")));
   const repo = join(dir, "repo"), far = join(dir, "bare.git"), hub = join(dir, "hub");
   mkdirSync(repo);
@@ -41,6 +42,7 @@ for (const machine of ["本机", "假交付节点"]) test(`${machine}：配对�
   git(repo, "remote", "add", "origin", far);
   git(repo, "push", "origin", ref);
   let edits = 0, pushes = 0;
+  const waiting = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const coder: Coder = { id: "codex", name: "Fixture", strictResume: true, managedWrite: true, run(job) {
     if (job.requireExistingSession) {
       expect(job.thread).toBe("author-of-export");
@@ -48,7 +50,8 @@ for (const machine of ["本机", "假交付节点"]) test(`${machine}：配对�
       const current = git(repo, "rev-parse", "HEAD");
       expect(job.prompt).toContain(current);
       expect(job.prompt).toContain(ref);
-      return { done: Bun.sleep(120).then(async () => {
+      waiting.resolve();
+      return { done: (revoke ? release.promise : Bun.sleep(120)).then(async () => {
         await job.beforeContinuation?.();
         git(repo, "push", "origin", `${current}:${ref}`);
         pushes++;
@@ -78,7 +81,7 @@ for (const machine of ["本机", "假交付节点"]) test(`${machine}：配对�
     effects: there.effectOptions(id => opened.core.changes?.effectSource(id)) });
   door = new Door({ core: opened.core, devices, nodes, port: 0, agents: () => ({ agents: [] }), skew: () => 0, used() {}, seen() {},
     press: { card() { throw new Error("普通卡的批准不能代替交付批准"); }, cancel() {}, stop: async () => "" }, changed() {} });
-  const token = devices.add("测试手机", "phone").token;
+  const { token, device } = devices.add("测试手机", "phone");
   const nodeToken = onHub ? undefined : devices.add(machine, "node").token;
   door.refresh();
   const post = (path: string, value: unknown) => {
@@ -125,6 +128,16 @@ for (const machine of ["本机", "假交付节点"]) test(`${machine}：配对�
   expect(feed.items.some(one => one.card?.intent === "delivery_ready")).toBe(false);
   const card = feed.items.find(one => one.card?.id === result.actionRef)!.card!;
   expect((await post(`cards/${card.id}/decision`, { decision: "approve", expected_updated_at: card.updated_at })).status).toBe(200);
+  if (revoke) {
+    await waiting.promise;
+    devices.remove(device.id);
+    door.refresh();
+    release.resolve();
+    await wait(() => opened.core.effects!.get(result.effectId)?.state === "notStarted");
+    expect([edits, pushes]).toEqual([1, 0]);
+    expect(git(far, "rev-parse", ref)).toBe(a);
+    return;
+  }
   await wait(() => opened.core.effects!.get(result.effectId)?.verified === "pass");
   expect([edits, pushes]).toEqual([1, 1]);
   expect(git(far, "rev-parse", ref)).toBe(git(repo, "rev-parse", "HEAD"));

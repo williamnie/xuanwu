@@ -23,13 +23,14 @@ export interface EffectPlan {
   author: ChangeAuthor; kind: EffectKind; oid: string; target: RemoteTarget;
   remoteName: string; remoteBefore: string | null; range: string[]; authorRange: string[];
   profile: ReleaseProfile;
+  nodeBlock?: string[];
 }
 export interface EffectObservation {
   target: RemoteTarget; repository: EffectRepo; head: string | null; remoteBefore: string | null;
   range: string[]; fastForward: boolean; strictAuthor: boolean;
   build?: { clean: boolean; inputs: string[]; extras: string[]; digest: string };
 }
-export interface EffectPrepared { prepareId: string; factsDigest: string; expiresAt: number }
+export interface EffectPrepared { prepareId: string; factsDigest: string; expiresAt: number; nodeNow?: number }
 export interface EffectStart {
   effectId: string; nodeId: string; prepareId: string; factsDigest: string; gateRef: string; expiresAt: number;
 }
@@ -37,6 +38,7 @@ export interface EffectReceipt {
   effectId: string; nodeId: string;
   state: "notStarted" | "accepted" | "running" | "ended" | "unknown";
   observedAt: number; stopped?: boolean; reason?: string;
+  permitted?: boolean;
 }
 export interface ReleaseObservation {
   runId?: string; sourceOid?: string; state: "pending" | "running" | "failed" | "succeeded" | "unknown";

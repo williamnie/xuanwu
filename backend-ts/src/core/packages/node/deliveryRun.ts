@@ -9,8 +9,8 @@ interface RunnerOptions {
   path: string;
   now(): number;
   inspect(plan: EffectPlan): Promise<EffectObservation>;
-  authorized?(plan: EffectPlan, gateRef: string): boolean;
-  launch(plan: EffectPlan, finish: (reason?: string) => void, allow: () => boolean): { stop(): Promise<number | string> };
+  authorized?(plan: EffectPlan, gateRef: string): boolean | Promise<boolean>;
+  launch(plan: EffectPlan, finish: (reason?: string) => void, allow: () => Promise<boolean>): { stop(): Promise<number | string> };
 }
 interface Ready extends EffectPrepared { plan: EffectPlan }
 interface Saved { node_id: string; gate_ref: string | null; prepare_id: string | null; digest: string | null; receipt_json: string; stop_requested: number }
@@ -39,7 +39,7 @@ function validate(plan: EffectPlan, facts: EffectObservation): string {
   }
   return key([plan.effectId, plan.deliveryId, plan.rev, plan.attemptId, plan.candidateId, plan.nodeId, plan.kind,
     plan.author, plan.oid, plan.remoteName, plan.target.targetKey, plan.target.ref,
-    facts.remoteBefore, ordered(facts.range), repoOf(facts.repository), profile, facts.build?.digest ?? null]);
+    facts.remoteBefore, ordered(facts.range), repoOf(facts.repository), profile, plan.nodeBlock, facts.build?.digest ?? null]);
 }
 
 /** 准备只取证，开始才领取一次。进程或回执不明时，不把旧动作变成新动作。 */
@@ -97,9 +97,9 @@ export function openDeliveryRun(options: RunnerOptions) {
       for (const [id, ready] of prepared) if (ready.expiresAt <= now) prepared.delete(id);
       if (prepared.size >= 200) throw new Refused("待核对的动作太多，请等一会");
       prepared.set(prepareId, { plan: draft, prepareId, expiresAt, factsDigest });
-      return { prepareId, expiresAt, factsDigest };
+      return { prepareId, expiresAt, factsDigest, nodeNow: now };
     },
-    async start(ask: EffectStart, authorize?: () => boolean): Promise<EffectReceipt> {
+    async start(ask: EffectStart, authorize?: () => boolean | Promise<boolean>): Promise<EffectReceipt> {
       const { effectId, nodeId, prepareId, factsDigest, gateRef, expiresAt } = ask;
       const found = replay(ask);
       if (found) return found;
@@ -111,9 +111,10 @@ export function openDeliveryRun(options: RunnerOptions) {
         return insert(ask, state, ask, plan) ? state : replay(ask) ?? state;
       };
       if (!ready || !plan || plan.effectId !== effectId || plan.nodeId !== nodeId || ready.factsDigest !== factsDigest) return notStarted("这次准备号或动作版本对不上");
-      const valid = () => Number.isSafeInteger(expiresAt) && options.now() < expiresAt && expiresAt <= ready.expiresAt
-        && /^A[1-9][0-9]{0,15}$/.test(gateRef) && (authorize?.() ?? options.authorized?.(plan, gateRef)) === true;
-      if (!valid()) return notStarted("准许收回了，或者准备已过期");
+      const fresh = () => !closed && Number.isSafeInteger(expiresAt) && options.now() < expiresAt && expiresAt <= ready.expiresAt
+        && /^A[1-9][0-9]{0,15}$/.test(gateRef);
+      const valid = async () => fresh() && (await (authorize?.() ?? options.authorized?.(plan, gateRef))) === true && fresh();
+      if (!await valid()) return notStarted("准许收回了，或者准备已过期");
       try {
         if (validate(plan, await options.inspect(plan)) !== factsDigest) return notStarted("重新核对时，实际范围变了");
       } catch (error) {
@@ -122,19 +123,26 @@ export function openDeliveryRun(options: RunnerOptions) {
       if (closed) return receipt(effectId, nodeId, "unknown");
       const current = replay(ask);
       if (current) return current;
-      if (prepared.get(prepareId) !== ready || !valid()) return notStarted("准许收回了，或者准备已过期");
+      if (prepared.get(prepareId) !== ready || !await valid() || prepared.get(prepareId) !== ready || saved(effectId)) {
+        return replay(ask) ?? notStarted("准许收回了，或者准备已过期");
+      }
       prepared.delete(prepareId);
       const accepted = receipt(effectId, nodeId, "accepted");
       if (!insert(ask, accepted, ask, plan)) return replay(ask) ?? receipt(effectId, nodeId, "unknown");
-      let ended = false;
+      let ended = false, permitted = false;
       const finish = (reason?: string) => {
         if (closed || ended) return;
         ended = true;
         running.delete(effectId);
-        write(receipt(effectId, nodeId, "ended", reason && short(reason)));
+        write({ ...receipt(effectId, nodeId, "ended", reason && short(reason)), permitted });
       };
       try {
-        const active = options.launch(plan, finish, () => !closed && valid() && !saved(effectId)?.stop_requested);
+        const active = options.launch(plan, finish, async () => {
+          if (closed || ended || !await valid() || closed || ended || saved(effectId)?.stop_requested) return false;
+          permitted = true;
+          write({ ...receipt(effectId, nodeId, "running"), permitted });
+          return true;
+        });
         if (!ended) { running.set(effectId, active); write(receipt(effectId, nodeId, "running")); }
       } catch { write(receipt(effectId, nodeId, "unknown", "没法确认是否已经开始")); }
       return status(effectId, nodeId);

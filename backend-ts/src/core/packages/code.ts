@@ -40,7 +40,7 @@ export interface Coder {
   /** false 是模型要在它自己那里定，派活时说了不算。 */
   models?: boolean;
   /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
-  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; managedEdit?: boolean; beforeContinuation?(): void; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
+  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; managedEdit?: boolean; beforeContinuation?(): void | Promise<void>; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
 }
 export interface CodeOptions {
   watchClock?: WatchClock;
@@ -131,7 +131,7 @@ export function splitCodeResult(result: string): { result: string; commits: Code
 export interface Usual { agent?: string; model?: string; effort?: string; speed?: Speed }
 /** 给主人电脑上的 Codex、Claude 派活。就在主人的项目目录里干，跟他自己开一个没有两样。 */
 export function codePackage(options: CodeOptions): Package & { /** 正在跑几个。 */ busy(): number; /** 一个活的过程，读干活那家自己存的对话。 */ steps(job: string): Promise<RunSteps>; /** 从什么时候起，在哪些项目里派过活。 */ worked(since: number): Array<{ cwd: string; at: number }>; startReview(task: ReviewTask, cwd: string, prompt: string, job: Parameters<Worker["start"]>[0]): ReturnType<Worker["start"]>;
-  strictAuthor(plan: EffectPlan): boolean; startEffect(plan: EffectPlan, allow: () => boolean, finish: (why?: string) => void): ReturnType<Worker["start"]> } {
+  strictAuthor(plan: EffectPlan): boolean; startEffect(plan: EffectPlan, allow: () => boolean | Promise<boolean>, finish: (why?: string) => void): ReturnType<Worker["start"]> } {
   const { dir, home } = options;
   if (!options.always && !options.coders().length) return { id: "code", actions: [], busy: () => 0, worked: () => [], steps: () => Promise.reject(new Refused("这台电脑上没有代码活")), strictAuthor: () => false, startEffect() { throw new Refused("这台电脑上没有代码活"); }, startReview() { throw new Refused("这台电脑上没有代码活"); } };
   mkdirSync(dir, { recursive: true });
@@ -246,10 +246,10 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     return undefined;
   }
 
-  function startEffect(plan: EffectPlan, allow: () => boolean, finish: (why?: string) => void) {
+  function startEffect(plan: EffectPlan, allow: () => boolean | Promise<boolean>, finish: (why?: string) => void) {
     const author = effectAuthor(plan);
     if (!author || !allow()) throw new Refused("原作者会话或这次批准已经失效");
-    const beforeContinuation = () => { if (!allow()) throw new Refused("继续前这次批准已经失效"); };
+    const beforeContinuation = async () => { if (!await allow()) throw new Refused("继续前这次批准已经失效"); };
     const action = plan.kind === "push"
       ? `只把 ${plan.oid} 推到已核对的远端 ${plan.remoteName} 的 ${plan.target.ref}。只允许快进。不要强推、合并、变基、改文件或另外上线。如果条件变了就停。`
       : `只把 ${plan.oid} 上线到 ${plan.profile.environment}。按项目现有步骤执行这一项。不要再推送、改文件或切换环境。如果条件变了就停。`;

@@ -159,6 +159,17 @@ export class NodeAgent {
     this.emitRunEvent(NODE_APP_EVENT_STREAM, event);
   }
 
+  /** 在执行已准备的交付前，向仍在线的原中枢核对这一张批准。 */
+  async authorizeEffect(input: unknown): Promise<boolean> {
+    const stream = this.streamIdentity;
+    if (!stream || this.stopped) return false;
+    try {
+      const response = await this.post(NODE_MESSAGES_PATH, { effectAuthorization: input }, AbortSignal.timeout(2500));
+      const decision = await response.json() as { allowed?: unknown };
+      return stream === this.streamIdentity && decision.allowed === true;
+    } catch { return false; }
+  }
+
   /** 运行被接受即登记：握手时上报未结束（或事件未确认完）的运行，供中心重新接上。 */
   trackRun(runRef: string): void {
     if (!this.runEvents.has(runRef)) this.runEvents.set(runRef, { finished: false, nextSeq: 1, pending: [] });
@@ -333,14 +344,14 @@ export class NodeAgent {
     return events;
   }
 
-  private async post(path: string, body: unknown): Promise<Response> {
+  private async post(path: string, body: unknown, limit?: AbortSignal): Promise<Response> {
     const response = await this.fetchImpl(`${this.hubUrl}${path}`, {
       body: JSON.stringify(body),
       headers: { ...this.headers(), "content-type": "application/json" },
       // 上报频率低，不复用连接：Bun 1.3.14 同进程复用 keep-alive 连接时第二个 POST 会被服务端以 400 拒收。
       keepalive: false,
       method: "POST",
-      signal: this.abort.signal
+      signal: limit ? AbortSignal.any([this.abort.signal, limit]) : this.abort.signal
     });
     await assertOk(response);
     return response;

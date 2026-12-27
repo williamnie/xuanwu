@@ -28,9 +28,7 @@ import type { AboutAsk, EarAsk, JobAsk, JobNews, RunAnswer, RunAsk } from "./nod
 import { INSPECT_METHOD, INSPECT_TIMEOUT, type InspectResult, inspectAnswer, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
 import { remoteChangeClient } from "./remoteChangeClient.ts";
 import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewReceipt, isReviewStart, reviewStart } from "./deliveryReviewWire.ts";
-import { detectReleaseTarget, localEffects, preflightChange } from "./deliveryClient.ts";
-import type { ChangeFacts, ChangeTarget } from "../delivery/changeTypes.ts";
-import type { EffectSource } from "../delivery/effectTypes.ts";
+import { deliveryClient } from "./deliveryClient.ts";
 
 export interface NodesOptions { dir: string; devices: Devices; hands: Hands; rules(): FileRules; used(used: Used): void; changed(): void;
   /** 项目名对着哪台的哪个目录、主人定的做法。插件拔掉了就不返回。 */ projects?(): Projects | undefined;
@@ -86,7 +84,10 @@ export class Nodes {
     if (request.method === "GET" && path === NODE_STREAM_PATH) return this.stream(request.signal, device);
     if (request.method !== "POST") return Response.json({ message: "没有这个地址" }, { status: 404 });
     const body = await request.json() as Record<string, unknown>;
-    if (path === NODE_MESSAGES_PATH) return Response.json({ acks: this.hub.receive(device.id, parseUpstreamMessages(body)) });
+    if (path === NODE_MESSAGES_PATH) {
+      const allowed = this.releases.guard(device.id, body);
+      return Response.json(allowed === undefined ? { acks: this.hub.receive(device.id, parseUpstreamMessages(body)) } : { allowed });
+    }
     if (path !== NODE_HELLO_PATH) return Response.json({ message: "没有这个地址" }, { status: 404 });
     if (body.protocol !== NODE_PROTOCOL_VERSION) return new Response("两边的版本对不上，把那台电脑上的玄武更新一下", { status: 409 });
     this.hub.reportHello(device.id, Array.isArray(body.active_runs) ? body.active_runs.filter(one => typeof one === "string") : []);
@@ -290,23 +291,17 @@ export class Nodes {
     if (typeof rest.project !== "string" || !rest.project) throw new Refused("请先明确要改哪个项目");
     return { nodeId: node?.id ?? "local", cwd: rest.project };
   }
-  private releaseProfile(root: string, ref: string | null) {
-    const book = this.o.projects?.(), project = book?.at(HERE, this.shortOn(HERE, root) ?? root, true);
-    const profiles = project && ref ? book?.releaseProfiles(project.id, ref) : undefined;
-    return profiles?.length === 1 ? profiles[0] : undefined;
-  }
-  changePreflight(target: ChangeTarget, before: ChangeFacts) {
-    return preflightChange(this.o.hands, target, before, this.releaseProfile(before.root, before.branch));
-  }
-  effectOptions(source: (id: string) => EffectSource | undefined) {
-    return localEffects({ hands: this.o.hands, source, trusted: id => this.o.devices.all().some(one => one.id === id && one.kind !== "node"),
-      profile: (root, ref) => this.releaseProfile(root, ref), acknowledgeRisk: (profile, device) => this.o.projects?.()?.acknowledgeReleaseRisk(profile, device) === true });
-  }
-  resolveReleaseTarget(project: number, remote: string) {
-    const at = this.o.projects?.()?.place(project);
-    if (!at || at.machine !== HERE) throw new Refused("先在本机项目目录里核对推送地址");
-    return detectReleaseTarget(this.o.hands, at.project, remote);
-  }
+  private readonly releases = deliveryClient({
+    hands: () => this.o.hands, projects: () => this.o.projects?.(), block: () => this.o.rules().block ?? [],
+    device: name => name === HERE ? "local" : this.all().find(one => one.name === name)?.id,
+    resolve: (id, root) => { const machine = id === "local" ? HERE : this.all().find(one => one.id === id)?.name; return machine ? { machine, path: this.shortOn(machine, root) ?? root } : undefined; },
+    connection: id => { const generation = this.connections.get(id); return generation && this.all().some(one => one.id === id) ? { generation, about: this.abouts.get(id) } : undefined; },
+    trusted: id => this.o.devices.all().some(one => one.id === id && one.kind !== "node" && one.firstAt !== undefined),
+    inspect: input => this.inspectTarget(input), send: (...args) => this.deliveryCall(...args),
+  });
+  readonly changePreflight = this.releases.preflight;
+  readonly effectOptions = this.releases.effects;
+  readonly resolveReleaseTarget = this.releases.resolve;
   private tidy(args: Args): Args {
     try { const { node, rest } = this.pick(args); return node ? { ...rest, machine: node.name } : rest; } catch { return args; }
   }

@@ -42,7 +42,7 @@ async function boundedJson(response: Response): Promise<unknown> {
 /** 地址来自执行机的 XUANWU_RELEASE_VERIFIERS，项目策略只能引用已经登记的名字。 */
 export function openReleaseProbe(config?: string, request: (url: URL, init: RequestInit) => Promise<Response> = fetch) {
   const resources = readResources(config);
-  return async (verify: ReleaseProfile["verify"], environment: string | undefined, oid: string): Promise<ReleaseObservation> => {
+  const run = async (verify: ReleaseProfile["verify"], environment: string | undefined, oid: string): Promise<ReleaseObservation> => {
     if (!verify || verify.adapter !== "version-json" || !OID.test(oid)) return unknown();
     const target = resources.get(verify.resource);
     if (!target || target.environment !== environment) return unknown();
@@ -61,4 +61,6 @@ export function openReleaseProbe(config?: string, request: (url: URL, init: Requ
         ...(typeof served === "string" && OID.test(served) ? { servedVersion: served } : {}) };
     } catch { return unknown(); }
   };
+  return Object.assign(run, { configured: resources.size > 0, supports: (verify: ReleaseProfile["verify"], environment: string | undefined) =>
+    !!verify && verify.adapter === "version-json" && !!environment && resources.get(verify.resource)?.environment === environment });
 }
