@@ -1,0 +1,68 @@
+import { afterEach, expect, test } from "bun:test";
+import { fauxAssistantMessage as say, fauxToolCall as call } from "@earendil-works/pi-ai";
+import { feedOf } from "../app/feed.ts";
+import { closeWeb, lab, openWeb, talk } from "../exam/web.ts";
+import { CHATGPT_QUOTA, KEY_QUOTA } from "../modelFailure.ts";
+
+afterEach(closeWeb);
+const english = (data: unknown) => expect(JSON.stringify(data)).not.toMatch(/\p{Script=Han}/u);
+const deploy = (version: string) => say([call("deploy_production", { project: "Demo", version })], { stopReason: "toolUse" });
+
+test("网页切英文，待点的卡、倒计时、手机和桌宠、停止都跟着切，重开保留，旧对话不翻", async () => {
+  const web = await openWeb([deploy("1.0"), say(""), deploy("2.0"), say("OK")]);
+  lab!.core.record("system", "已存的提醒", "程序");
+  await web.post("world", { kind: "message", name: "Sam", text: "Deploy Demo 1.0" });
+  const before = await web.until(s => s.waiting.length === 1 && !s.thinking);
+  expect(before.waiting[0].text).toContain("上生产");
+  expect((await web.post("language", { language: "en" })).ok).toBe(true);
+  english((await web.state()).waiting);
+  const cards = () => feedOf(lab!.core, 0).items.filter(item => item.type === "card");
+  english(cards());
+  await web.post("say", { text: "Deploy Demo 2.0" });
+  const state = await web.until(s => s.waiting.some(row => row.kind === "countdown") && !s.thinking);
+  english([state.waiting, cards(), state.talk.at(-1)?.did]);
+  expect(JSON.stringify(cards())).toContain("Demo 2.0");
+  const stopped = await web.post("stop", { ref: "all" });
+  expect(stopped.ok).toBe(true);
+  english(await stopped.json());
+  const lines = talk(await web.state(), "system");
+  expect(lines[0]).toBe("已存的提醒");
+  expect(lines.at(-1)).toContain("Demo");
+  english(lines.slice(1));
+  await web.stop();
+  const again = await openWeb([], web.dir);
+  english(await (await again.post("stop", { ref: "all" })).json());
+  expect(talk(await again.state(), "system").slice(0, lines.length)).toEqual(lines);
+});
+
+for (const why of ["model_not_found", "codex_login_expired", CHATGPT_QUOTA, KEY_QUOTA, "ChatGPT usage limit. Try again in ~42 min."]) {
+  test("英文模型停用或额度提醒 " + why, async () => {
+    const web = await openWeb([say("", { stopReason: "error", errorMessage: why })]);
+    lab!.core.options.simulated = true;
+    await web.post("language", { language: "en" });
+    await web.post("say", { text: "Hi" });
+    const state = await web.until(s => !!s.problem && talk(s, "system").length > 0);
+    english([state.problem, talk(state, "system"), feedOf(lab!.core, 0)]);
+    expect(talk(state, "system")[0]).toContain(state.problem!);
+    if (why.includes("42")) expect(state.problem).toContain("42");
+    if (why === CHATGPT_QUOTA) expect(state.problem).toMatch(/resume/i);
+  });
+}
+
+test("英文设置下中文来信，提示词和眼前情况仍用中文，主人收到英文，对方草稿保留中文", async () => {
+  let seen = "";
+  const web = await openWeb([context => {
+    seen = JSON.stringify(context.messages);
+    return say([call("tell_owner", { text: "Lin needs a decision.", reply: "draft", reply_text: "明天下午三点可以。" })], { stopReason: "toolUse" });
+  }, say("")]);
+  await web.post("language", { language: "en" });
+  await web.post("world", { kind: "message", name: "小林", text: "明天下午三点可以吗？" });
+  await lab!.core.idle();
+  expect(seen).toContain("眼前情况");
+  expect(seen).toMatch(/主人.{0,30}英文/);
+  expect(seen).toMatch(/对方.{0,15}语言/);
+  const state = await web.state();
+  expect(talk(state, "proactive")).toEqual(["Lin needs a decision."]);
+  expect(state.waiting[0].text).toContain("明天下午三点可以。");
+  expect(web.world.effects()).toEqual([]);
+});

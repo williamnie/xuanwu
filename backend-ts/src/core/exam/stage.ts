@@ -7,6 +7,7 @@ export class Stage {
   private mark = 0;
   constructor(private readonly rig: Rig) {}
   private get core() { return this.rig.core(); }
+  language(value: "zh" | "en") { this.core.options.language = value; }
   private time(text: string): number { return new Date(text.length > 5 ? text : `${this.rig.sim.now().toLocaleDateString("sv")}T${text}`).getTime(); }
 
   said(at: string, who: "owner" | "reply" | "proactive" | "system", text: string, channel = "手机"): void {
