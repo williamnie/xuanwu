@@ -234,3 +234,19 @@ test("全停把已经改完但还在验收的事也冻结，重启后旧验收�
   }, current.attemptId)).toThrow();
   expect(starts).toHaveLength(1);
 });
+
+test("每个指定的测试文件都要有对应回执，不能拿导出测试替导入验收", async () => {
+  const { opened, cwd } = await open({ ran: { command: "bun test ./export.test.ts", code: 0 } });
+  const task = "修复导入和导出\n## 验收标准\n- 运行 export.test.ts\n- 运行 import.test.ts";
+  opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
+  await opened.pass(6);
+  const changes = opened.core.changes!;
+  await wait(() => { opened.core.tick(); expect(changes.forJob(1)?.phase).toBe("checking"); });
+  const view = changes.forJob(1)!;
+  expect(view.requirements).toHaveLength(2);
+  expect(() => changes.check({
+    deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
+    items: view.requirements.map(one => ({ requirementId: one.id, verdict: "pass", refs: [view.evidence[0].id], reason: "测试通过" })),
+  }, view.attemptId)).toThrow("import.test.ts");
+  expect(changes.forJob(1)?.phase).toBe("checking");
+});
