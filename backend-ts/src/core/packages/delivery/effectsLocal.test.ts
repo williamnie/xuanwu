@@ -10,15 +10,18 @@ import { openHands } from "../node/hands.ts";
 import { Nodes } from "../node/nodes.ts";
 import { readRemoteFacts } from "../node/remoteFacts.ts";
 import { Projects } from "../projects/book.ts";
+import { startNode } from "../node/node.ts";
 
 let dir = "", lab: Bench | undefined, door: Door | undefined, nodes: Nodes | undefined, projects: Projects | undefined;
-afterEach(() => {
+let remoteNode: Awaited<ReturnType<typeof startNode>> | undefined;
+afterEach(async () => {
+  await remoteNode?.stop(); remoteNode = undefined;
   door?.close(); lab?.dispose(); nodes?.close(); projects?.close();
   lab = door = nodes = projects = undefined;
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-test("配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好", async () => {
+for (const machine of ["本机", "假交付节点"]) test(`${machine}：配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好`, async () => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-local-effect-")));
   const repo = join(dir, "repo"), far = join(dir, "bare.git"), hub = join(dir, "hub");
   mkdirSync(repo);
@@ -38,16 +41,19 @@ test("配对手机点了以后，只有原作者续接推到假远端，核对�
   git(repo, "remote", "add", "origin", far);
   git(repo, "push", "origin", ref);
   let edits = 0, pushes = 0;
-  const coder: Coder = { id: "codex", name: "Fixture", strictResume: true, run(job) {
+  const coder: Coder = { id: "codex", name: "Fixture", strictResume: true, managedWrite: true, run(job) {
     if (job.requireExistingSession) {
       expect(job.thread).toBe("author-of-export");
       expect(job.cwd).toBe(repo);
       const current = git(repo, "rev-parse", "HEAD");
       expect(job.prompt).toContain(current);
       expect(job.prompt).toContain(ref);
-      git(repo, "push", "origin", `${current}:${ref}`);
-      pushes++;
-      job.step({ said: "返回了" });
+      return { done: Bun.sleep(120).then(async () => {
+        await job.beforeContinuation?.();
+        git(repo, "push", "origin", `${current}:${ref}`);
+        pushes++;
+        job.step({ said: "返回了" });
+      }), stop: async () => true };
     } else {
       edits++;
       writeFileSync(join(repo, "export.md"), "时间单位是秒\n");
@@ -57,13 +63,14 @@ test("配对手机点了以后，只有原作者续接推到假远端，核对�
     }
     return { done: Promise.resolve(), stop: async () => true };
   } };
-  const hands = await openHands({ dir: hub, home: dir, now: () => lab?.clock.now() ?? Date.now(), rules: () => ({}), coders: () => [coder], isolate: async () => false,
+  const onHub = machine === "本机";
+  const hands = await openHands({ dir: hub, home: dir, now: () => lab?.clock.now() ?? Date.now(), rules: () => ({}), coders: () => onHub ? [coder] : [], isolate: async () => false,
     remoteFixture: path => path === far });
   const found = await readRemoteFacts({ nodeId: "local", cwd: "~/repo", block: [], ref, remoteName: "origin", oid: a, resolveOnly: true },
     { inspect: input => hands.inspectTarget(input, () => undefined), fixture: path => path === far });
   if (!found.ok) throw new Error("没有识别出假远端");
   const devices = new Devices(hub, { now: Date.now }), pairs = projects = new Projects(hub, { now: Date.now, here: "本机", reserved: () => [] });
-  pairs.report("本机", dir, [{ path: repo, remote: null, usedAt: Date.now() }], []);
+  pairs.report(machine, dir, [{ path: repo, remote: null, usedAt: Date.now() }], []);
   pairs.setReleaseProfile(pairs.all()[0].id, { remoteName: "origin", targetKey: found.target.targetKey, ref, trigger: "none" }, "fixture");
   const there = nodes = new Nodes({ dir: hub, hands, devices, projects: () => pairs, rules: () => ({}), used() {}, changed() {} });
   let opened: Bench;
@@ -72,6 +79,7 @@ test("配对手机点了以后，只有原作者续接推到假远端，核对�
   door = new Door({ core: opened.core, devices, nodes, port: 0, agents: () => ({ agents: [] }), skew: () => 0, used() {}, seen() {},
     press: { card() { throw new Error("普通卡的批准不能代替交付批准"); }, cancel() {}, stop: async () => "" }, changed() {} });
   const token = devices.add("测试手机", "phone").token;
+  const nodeToken = onHub ? undefined : devices.add(machine, "node").token;
   door.refresh();
   const post = (path: string, value: unknown) => {
     const body = JSON.stringify(value);
@@ -83,8 +91,14 @@ test("配对手机点了以后，只有原作者续接推到假远端，核对�
     const end = Date.now() + 6000;
     while (!check()) { if (Date.now() > end) throw new Error("等不到这次交付"); opened.core.tick(); await Bun.sleep(20); }
   };
+  if (nodeToken) {
+    remoteNode = await startNode({ dir: join(dir, "node"), home: dir, hub: `http://127.0.0.1:${new URL(door.url!).port}`, token: nodeToken,
+      coders: () => [coder], isolate: async () => false, remoteFixture: path => path === far, log() {} });
+    await wait(() => there.ready(machine));
+    expect(await there.resolveReleaseTarget(pairs.all()[0].id, "origin")).toEqual(found.target);
+  }
   const task = "修复导出说明；验收：检查导出时间测试；推上去";
-  opened.core.gate.request("job_code", { project: repo, task, then: "push" }, await opened.turn("owner", task));
+  opened.core.gate.request("job_code", { project: repo, machine, task, then: "push" }, await opened.turn("owner", task));
   await opened.pass(6);
   await wait(() => opened.core.changes!.forJob(1)?.phase === "checking");
   const change = opened.core.changes!.forJob(1)!;
