@@ -110,11 +110,11 @@ func (Pet) Decide(ctx context.Context, cardID, decision, updatedAt, reason, inst
 }
 
 // Shown 倒计时卡真的摆到眼前了，玄武才开始数。返回中心的时间，两边的钟差几秒也不会数错。
-func (Pet) Shown(ctx context.Context, cardID string) (string, error) {
+func (Pet) Shown(ctx context.Context, cardID, updatedAt string) (string, error) {
 	if !app.win.IsVisible() {
 		return "", errors.New("桌宠藏着，没人看得见")
 	}
-	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/cards/"+url.PathEscape(cardID)+"/shown", map[string]any{})
+	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/cards/"+url.PathEscape(cardID)+"/shown", map[string]any{"expected_updated_at": updatedAt})
 	return string(data), err
 }
 

@@ -145,6 +145,7 @@ class HubClient {
     Json body, {
     Duration? handshakeTimeout,
     Duration? idleTimeout,
+    String? idempotencyKey,
     String Function(int, String) failureMessage = hubFailureMessage,
   }) async* {
     final abort = Completer<void>();
@@ -156,6 +157,7 @@ class HubClient {
         'Content-Type': 'application/json',
         'Accept': 'text/event-stream, application/json',
         'Cache-Control': 'no-cache',
+        'Idempotency-Key': ?idempotencyKey,
       })
       ..body = jsonEncode(body);
     final http.StreamedResponse response;

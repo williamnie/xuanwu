@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/services.dart' show rootBundle;
@@ -8,6 +9,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../contract/app_contract.dart';
 import 'hub_client.dart';
 import '../l10n/l10n.dart';
+
+final _random = Random.secure();
 
 /// 对话流的数据来源。界面和状态只依赖这个接口。
 abstract interface class FeedRepository {
@@ -130,6 +133,10 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
   final ValueNotifier<bool> online = ValueNotifier(false);
   int _streamGeneration = 0;
 
+  /// 没确认送到的那一句。原样再发时用同一个编号，玄武只记一次。
+  ({String body, String key, DateTime at})? _unsure;
+  static const _unsureFor = Duration(minutes: 10);
+
   @override
   Future<void> markBriefRead(int briefId) => client.postJson('/api/app/briefs/$briefId/read', {});
 
@@ -202,6 +209,12 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
 
   @override
   Future<void> sayWithAttachments(String text, List<AppAttachment> attachments, {AppCard? card}) async {
+    final body = SayRequest(text, card: card, attachments: attachments).toJson();
+    final spoken = jsonEncode(body);
+    final last = _unsure;
+    final key = last != null && last.body == spoken && DateTime.now().difference(last.at) < _unsureFor
+        ? last.key
+        : List.generate(16, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
     var accepted = false;
     var replyId = '';
     String? replyAt;
@@ -216,7 +229,8 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
     try {
       await for (final data in client.postEventStream(
         '/api/app/messages',
-        SayRequest(text, card: card, attachments: attachments).toJson(),
+        body,
+        idempotencyKey: key,
         handshakeTimeout: const Duration(seconds: 20),
         idleTimeout: const Duration(seconds: 45),
       )) {
@@ -256,6 +270,11 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
       if (accepted) return;
       rethrow;
     } finally {
+      if (!accepted) {
+        _unsure = (body: spoken, key: key, at: last?.key == key ? last!.at : DateTime.now());
+      } else if (_unsure?.key == key) {
+        _unsure = null;
+      }
       emit(done: true);
     }
   }

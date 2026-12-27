@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,13 @@ type Hub struct {
 	stream *http.Client
 	// refused 中心说已经作废的那个令牌，不再拿它去试。
 	refused string
+	// unsure 上一句没确认送到的话。
+	unsure unsureSay
+}
+
+type unsureSay struct {
+	body, key string
+	at        time.Time
 }
 
 // configDir 配置目录。XUANWU_PET_DIR 可以另指一个，两个玄武各用各的桌宠。
@@ -308,13 +316,32 @@ func hubError(status int, data []byte) error {
 // say 发一句话给玄武：中心收下（accepted）就返回，回话从信息流里来。
 // 不等整个回合跑完，玄武想得久也不会超时报错。
 func (h *Hub) say(ctx context.Context, payload any) error {
-	hub, token := h.base()
-	if token == "" {
-		return errors.New("还没连上玄武中心")
-	}
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
+	}
+	// 没等到回音又原样再发，用同一个编号，玄武只记一次。
+	h.mu.Lock()
+	last := h.unsure
+	h.mu.Unlock()
+	if last.body != string(data) || time.Since(last.at) > 10*time.Minute {
+		last = unsureSay{body: string(data), key: rand.Text(), at: time.Now()}
+	}
+	err = h.post(ctx, data, last.key)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err != nil {
+		h.unsure = last
+	} else {
+		h.unsure = unsureSay{}
+	}
+	return err
+}
+
+func (h *Hub) post(ctx context.Context, data []byte, key string) error {
+	hub, token := h.base()
+	if token == "" {
+		return errors.New("还没连上玄武中心")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -326,6 +353,7 @@ func (h *Hub) say(ctx context.Context, payload any) error {
 	req.Header.Set("x-runner-actor", "user:desktop-pet")
 	req.Header.Set("content-type", "application/json")
 	req.Header.Set("accept", "text/event-stream")
+	req.Header.Set("idempotency-key", key)
 	res, err := h.stream.Do(req)
 	if err != nil {
 		return fmt.Errorf("连不上玄武中心：%w", err)

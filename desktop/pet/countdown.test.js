@@ -12,6 +12,7 @@ function display(language, seconds, current) {
   const render = new Function("state", "document", "makeChip", "decideCard", `
     const $ = () => document.createElement(), makeTopBar = () => document.createElement(), fillPanel = () => {};
     const isCountdown = card => card.intent === "countdown";
+    const dismissKey = card => card.id + "@" + card.updated_at;
     const setInterval = () => 0, Date = { now: () => 0, parse: s => Number(s) };
     ${urgent}
     return renderUrgent;

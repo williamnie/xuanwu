@@ -1090,23 +1090,23 @@ function fillPanel(el, nodes, headCount) {
 }
 
 // ---------- 加急授权 ----------
-// 已经报过「看见了」的倒计时；中心的钟比这台电脑快多少毫秒。
+// 已经报过「看见了」的倒计时，记到哪个版本：玄武重启过会重新数，要再报一次；中心的钟比这台电脑快多少毫秒。
 const shownCountdowns = new Set();
 let hubAhead = 0;
 function reportCountdowns(cards) {
-  const live = new Set(cards.filter(isCountdown).map((c) => c.id));
-  for (const id of [...shownCountdowns]) if (!live.has(id)) shownCountdowns.delete(id);
+  const live = new Map(cards.filter(isCountdown).map((c) => [dismissKey(c), c]));
+  for (const key of [...shownCountdowns]) if (!live.has(key)) shownCountdowns.delete(key);
   if (document.visibilityState !== "visible") return;
   // 一次只画出一张，画出来的那张才算。
-  const id = state.urgentCursor;
-  if (!live.has(id) || shownCountdowns.has(id)) return;
-  shownCountdowns.add(id);
+  const [key, card] = [...live].find(([, c]) => c.id === state.urgentCursor) ?? [];
+  if (!card || shownCountdowns.has(key)) return;
+  shownCountdowns.add(key);
   requestAnimationFrame(() => requestAnimationFrame(async () => {
     try {
-      const at = Date.parse(JSON.parse(await go.call("Shown", id))?.server_time);
+      const at = Date.parse(JSON.parse(await go.call("Shown", card.id, card.updated_at))?.server_time);
       if (at) hubAhead = at - Date.now();
       render();
-    } catch { setTimeout(() => { shownCountdowns.delete(id); render(); }, 1000); }
+    } catch { setTimeout(() => { shownCountdowns.delete(key); render(); }, 1000); }
   }));
 }
 // 老中心只在握手时给语言；新中心切换语言时会推来新的 status。
