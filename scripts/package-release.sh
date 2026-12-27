@@ -133,10 +133,10 @@ smoke_host_binary() {
   host_target="$(host_bun_target)"
   [ -n "$host_target" ] && [ "$target" = "$host_target" ] || return 0
   case "$target" in
-    bun-darwin-arm64) asset="xuanwu_darwin_arm64" ;;
-    bun-darwin-x64) asset="xuanwu_darwin_amd64" ;;
-    bun-linux-arm64) asset="xuanwu_linux_arm64" ;;
-    bun-linux-x64) asset="xuanwu_linux_amd64" ;;
+    bun-darwin-arm64) asset="xuanwu-core_darwin_arm64" ;;
+    bun-darwin-x64) asset="xuanwu-core_darwin_amd64" ;;
+    bun-linux-arm64) asset="xuanwu-core_linux_arm64" ;;
+    bun-linux-x64) asset="xuanwu-core_linux_amd64" ;;
   esac
   binary="$WORK_DIR/$asset/xuanwu"
   if [ ! -x "$binary" ] && [ -s "$OUT_DIR/$asset.tar.gz" ]; then
@@ -150,10 +150,10 @@ smoke_host_binary() {
 cleanup_target_work() {
   local target="$1" asset
   case "$target" in
-    bun-darwin-arm64) asset="xuanwu_darwin_arm64" ;;
-    bun-darwin-x64) asset="xuanwu_darwin_amd64" ;;
-    bun-linux-arm64) asset="xuanwu_linux_arm64" ;;
-    bun-linux-x64) asset="xuanwu_linux_amd64" ;;
+    bun-darwin-arm64) asset="xuanwu-core_darwin_arm64" ;;
+    bun-darwin-x64) asset="xuanwu-core_darwin_amd64" ;;
+    bun-linux-arm64) asset="xuanwu-core_linux_arm64" ;;
+    bun-linux-x64) asset="xuanwu-core_linux_amd64" ;;
     *) fail "unsupported Bun target: $target" ;;
   esac
   rm -rf "$WORK_DIR/$asset"
@@ -207,7 +207,8 @@ package_target() {
     bun-linux-x64) arch="linux_amd64" ;;
     *) fail "unsupported Bun target: $target" ;;
   esac
-  asset="xuanwu_${arch}"
+  # 不和老玄武的包同名：v0.4.5 及更早的升级脚本认不出新包，要让它在下载时就停下。
+  asset="xuanwu-core_${arch}"
   ARCHIVES+=("$asset.tar.gz")
   if [ "${XUANWU_RELEASE_RESUME:-0}" = "1" ] && [ -s "$OUT_DIR/$asset.tar.gz" ]; then
     if [ "$REVISION" != nogit ] && [ "$ARCHIVE_REVISION" = "$REVISION" ] &&

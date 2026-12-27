@@ -76,5 +76,6 @@ function assetName(target) {
     'bun-linux-x64': 'xuanwu_linux_amd64.tar.gz',
   };
   if (!mapping[target]) throw new Error(`unsupported target: ${target}`);
-  return mapping[target];
+  // 新玄武的包另起名字，老玄武的升级脚本才不会把它当老包装上。
+  return options.core ? mapping[target].replace('xuanwu_', 'xuanwu-core_') : mapping[target];
 }

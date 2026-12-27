@@ -8,6 +8,8 @@
 - 当前 release 文件没有双写/双读窗口。数据库 migration 仍由既有 forward-only `schema_migrations` 执行，兼容合同是 `xuanwu.storage-compat.v1`；不能以 release snapshot 替代数据库备份。
 - 新发布清单的可选 `qoder_cli_version` 声明包内冻结的 Qoder CLI 版本，安装器必须验证其与可执行文件一致；字段缺失的历史发布包继续校验 `1.1.23`。非法字段或版本不匹配均拒绝安装，升级/回滚继续保留各自完整的 Qoder runtime。
 
+- 新玄武的压缩包叫 `xuanwu-core_<系统>_<架构>.tar.gz`，老玄武（v0.4.5 及更早）的叫 `xuanwu_<系统>_<架构>.tar.gz`。老的 `xuanwu-update` 认不出新包，会在下载时报 404 停下，原来的程序和服务不动。从老玄武升级要重新运行 README 里的安装命令，用新的安装脚本。不要再用老名字发布新玄武。
+
 ## 2. 发布人操作
 
 1. 确认依赖 issue、focused tests、六条 Golden Journey 和容量门禁已通过，工作区只包含本次 release 内容。
@@ -18,14 +20,14 @@
    XUANWU_VERSION=v0.2.0 XUANWU_ENFORCE_RELEASE=1 \
      XUANWU_DEFER_BACKEND_TESTS=1 ./scripts/package-release.sh bun-darwin-arm64
    (cd dist/release && shasum -a 256 -c checksums.txt)
-   tar -xOf dist/release/xuanwu_darwin_arm64.tar.gz ./xuanwu.build.stamp
+   tar -xOf dist/release/xuanwu-core_darwin_arm64.tar.gz ./xuanwu.build.stamp
    ```
 
 4. 经非 LLM 发布审批后创建并 push `v*` tag。`.github/workflows/release.yml` 会固定标签对应的 commit，并行运行四个 Bun 测试分片和四平台打包。全部成功后，发布任务重新核对标签、清单版本、commit 和 SHA-256；公开仓库使用 GitHub OIDC/Sigstore 生成 signed provenance，私有仓库明确跳过该不可用能力，最后写 GitHub Release。该外部写操作由 GitHub Actions run、tag 和 release event 审计；不要从 issue agent 自动 push tag。
 5. 下载一个匹配平台的资产并验证：
 
    ```bash
-   gh attestation verify xuanwu_darwin_arm64.tar.gz \
+   gh attestation verify xuanwu-core_darwin_arm64.tar.gz \
      --repo williamnie/xuanwu \
      --signer-workflow williamnie/xuanwu/.github/workflows/release.yml
    shasum -a 256 -c checksums.txt

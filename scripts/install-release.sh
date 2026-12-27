@@ -667,21 +667,23 @@ core_release() (
 )
 
 download_binary() {
-  local os="$1" arch="$2" asset url tmp archive checksums metadata staged sdk_staged qoder_staged qoder_previous pi_policy_staged daemon_staged installer_staged updater_staged binary_version qoder_version expected_qoder_version
-  asset="xuanwu_${os}_${arch}.tar.gz"
-  url="$(release_asset_url "$asset")"
+  local os="$1" arch="$2" core asset url tmp archive checksums metadata staged sdk_staged qoder_staged qoder_previous pi_policy_staged daemon_staged installer_staged updater_staged binary_version qoder_version expected_qoder_version
   tmp="$(mktemp -d)"
   download_dir="$tmp"
   trap 'rm -rf "$download_dir"' EXIT
   archive="$tmp/xuanwu.tar.gz"
   checksums="$tmp/checksums.txt"
   metadata="$tmp/release.json"
-  log "downloading $url"
-  curl -fL --retry 3 -o "$archive" "$url"
   curl -fsSL --retry 3 -o "$checksums" "$(release_asset_url checksums.txt)"
   curl -fsSL --retry 3 -o "$metadata" "$(release_asset_url release.json)"
-  verify_download "$archive" "$asset" "$checksums"
   verify_download "$metadata" release.json "$checksums"
+  # 先看清单是新玄武还是老玄武，两种包的名字不一样。
+  if grep -Eq '"storage_compatibility"[[:space:]]*:[[:space:]]*"core-home"' "$metadata"; then core=yes; asset="xuanwu-core_${os}_${arch}.tar.gz"
+  else core=no; asset="xuanwu_${os}_${arch}.tar.gz"; fi
+  url="$(release_asset_url "$asset")"
+  log "downloading $url"
+  curl -fL --retry 3 -o "$archive" "$url"
+  verify_download "$archive" "$asset" "$checksums"
   RESOLVED_VERSION="$(release_version "$metadata")"
   [ -n "$RESOLVED_VERSION" ] || fail "release.json does not contain a version"
   if [ "$VERSION" != "latest" ] && [ "$RESOLVED_VERSION" != "$VERSION" ]; then
@@ -690,7 +692,7 @@ download_binary() {
   verify_attestation "$archive"
   mkdir "$tmp/package"
   LC_ALL=C tar -xzf "$archive" -C "$tmp/package"
-  if grep -Eq '"storage_compatibility"[[:space:]]*:[[:space:]]*"core-home"' "$metadata"; then
+  if [ "$core" = yes ]; then
     [ -x "$tmp/package/xuanwu" ] || fail "新包缺少玄武程序"
     binary_version="$("$tmp/package/xuanwu" --version | awk 'NR == 1 { print $2 }')"
     [ "$binary_version" = "$RESOLVED_VERSION" ] || fail "程序版本和发布清单不一致"
