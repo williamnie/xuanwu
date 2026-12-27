@@ -8,6 +8,7 @@ import { dayAt, validDay } from "./time.ts";
 import { firstSlot, nextSlot } from "./watchPeriods.ts";
 import { todoVersion } from "./todos.ts";
 import { todoIntent } from "./todoStore.ts";
+import { RetestRepairs, checkRepairWords } from "./retest.ts";
 import { WatchReleases } from "./watchReleases.ts";
 import type { FollowupRule, ReadWatchPage, WatchRecord, WatchSource } from "./watchTypes.ts";
 
@@ -29,10 +30,12 @@ const idOf = (key: string) => Number(/^todo:([1-9]\d{0,15})$/.exec(key)?.[1]) ||
 
 /** 业务事实单独关联事项。当下收到的和后来补查的原信按同一编号认领。 */
 export class WatchEvents {
+  readonly repairs: RetestRepairs;
   readonly releases: WatchReleases;
   private readonly reading = new Map<string, { todo: number; abort: AbortController }>();
   private readonly checking = new Set<string>();
   constructor(private readonly core: Core) {
+    this.repairs = new RetestRepairs(core);
     this.releases = new WatchReleases(core);
     core.store.sqlite.run(`
       create table if not exists todo_sources (
@@ -108,6 +111,7 @@ export class WatchEvents {
     }
     if (input.releaseAfter && (mode !== "once" || input.ownerStep || input.draftTemplate)) throw new Refused("请把等复测后准备正式版单独登记");
     const words = turn.mails.filter(mail => mail.who === "owner").map(mail => mail.body).join("\n");
+    checkRepairWords(input, words);
     const want = mode === "reminder" ? input.waitingFor : `在${sources.map(one => one!.label).join("、")}等${input.waitingFor}`;
     const rule: WatchRule = { ...input, since: now, words: compact(words, 2000), v: 1, healthSources };
     return store.tx(() => {
@@ -222,8 +226,10 @@ export class WatchEvents {
     const header = rule.targetVersion !== undefined && record.targetVersion === undefined ? versionLine.exec(body) : null;
     const text = header ? statement(body.slice(header[0].length)) : body;
     const valid = text.length <= 800 && this.inScope(rule, record, header?.[1].toLowerCase() ?? record.targetVersion);
-    const criterion = valid && basis.ref && rule.criteria.find(one => one.actorKey === record.actorKey && one.accepted.some(value => statement(value) === text));
-    const evidence: Evidence = criterion ? { ...basis, criterion: criterion.id, value: compact(text, 800) } : basis;
+    const failed = !!rule.releaseAfter && /^(?:复测|测试)(?:未通过|不通过|失败)[。！!]?$/u.test(text);
+    const criterion = valid && basis.ref && rule.criteria.find(one => one.actorKey === record.actorKey &&
+      (failed || one.accepted.some(value => statement(value) === text)));
+    const evidence: Evidence = criterion ? { ...basis, criterion: failed ? "!failed" : criterion.id, value: compact(text, 800) } : basis;
     const fact = criterion ? subjectVersion([row.period_key, record.objectKey, rule.targetVersion, criterion.id, text]) : `ignored/${key}`;
     const duplicate = !!store.get("select 1 from todo_events where todo=? and rev=? and fact_key=? and applied_at is not null", row.id, row.rev, fact);
     store.insert("todo_events", { todo: row.id, rev: row.rev, event_key: key, fact_key: fact, source_key: record.sourceKey, evidence: JSON.stringify(evidence),
@@ -245,6 +251,10 @@ export class WatchEvents {
     const unavailable = this.sourcesOf(row).filter(one => one.error).map(one => one.label);
     const known = [good.length ? `已确认 ${good.join("、")}` : "", unresolved.length ? `还差 ${unresolved.join("、")}` : "",
       unavailable.length ? `${unavailable.join("、")}暂时查不全` : ""].filter(Boolean).join("。");
+    if (rule.releaseAfter && this.evidence(row).some(one => one.criterion === "!failed")) {
+      this.releases.failed(row.id, rule);
+      return;
+    }
     if (rule.releaseAfter && this.releases.evidence(row.id, known, pending.length > 0, rule.reportBy)) return;
     if (pending.length) {
       if (row.who === "owner") {

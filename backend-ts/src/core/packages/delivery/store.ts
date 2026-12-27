@@ -29,3 +29,31 @@ export function createDeliveryStore(store: Store): void {
     }
   });
 }
+
+export function createChangeStore(store: Store) {
+  store.tx(() => {
+    store.sqlite.run(`
+    create table if not exists delivery_claims (
+      node_id text not null, root text not null, delivery_id text not null, attempt_id text not null,
+      primary key(node_id, root)
+    );
+    create table if not exists delivery_evidence (
+      id integer primary key autoincrement, attempt_id text not null, candidate_id text,
+      command text not null, exit_code integer, observed_at integer not null
+    );
+    create index if not exists delivery_evidence_attempt on delivery_evidence(attempt_id);
+  `);
+    if (!store.get("select 1 from pragma_table_info('delivery_evidence') where name='observed_key'")) {
+      store.run("alter table delivery_evidence add column observed_key text");
+    }
+    if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='repair_json'")) {
+      store.run("alter table delivery_attempts add column repair_json text");
+    }
+    if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='profile_json'")) {
+      store.run("alter table delivery_attempts add column profile_json text");
+    }
+    if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='stop_requested'")) {
+      store.run("alter table delivery_attempts add column stop_requested integer not null default 0");
+    }
+  });
+}

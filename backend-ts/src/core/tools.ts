@@ -132,7 +132,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const sources = core.watches.sources(args.key).map(({ key, label, objectKey, actors, read }) => ({ key, label, objectKey, actors, history: !!read }));
       return sources.length ? JSON.stringify(sources) : "还没有能核实的跟进来源";
     }),
-    tool("watch_followup", "按主人本轮交代跟进。等一次用 once，持续看状态用 ongoing，按期用 periodic。来源看不到而主人要提醒时用 reminder，来源、条件都填空数组。accepted 是指定人明确确认的原话。主人说复测通过后问正式上线时，releaseAfter 填已核实推送的交付编号，targetVersion 填完整提交号。群信或邮件请让测试人第一行写‘复测版本：完整提交号’，下一行写约定的确认原话。", FollowupRuleSchema, (args, turn) => {
+    tool("watch_followup", "按主人本轮交代跟进。等一次用 once，持续看状态用 ongoing，按期用 periodic。来源看不到而主人要提醒时用 reminder，来源、条件都填空数组。accepted 是指定人明确确认的原话。主人说复测通过后问正式上线时，releaseAfter 填已核实推送的交付编号，targetVersion 填完整提交号。主人明确要失败后修复时，repair 只填主人指定本地修改的原话，复测失败后另请设备核准。群信或邮件请让测试人第一行写‘复测版本：完整提交号’，下一行写约定的确认原话。", FollowupRuleSchema, (args, turn) => {
       const id = core.watches.open(args, turn);
       return did(turn, `已登记 T${id}，等确认，按时报告`);
     }),

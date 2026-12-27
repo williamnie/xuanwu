@@ -122,6 +122,8 @@ export class Core {
     this.profileId = createOwnerRequests(this);
     if (options.changes) {
       this.changes = new Changes(this, options.changes);
+      const repair = this.watches.repairs.action();
+      this.actions.set(repair.name, repair);
       this.takeovers = new Takeovers(this, options.changes);
       const action = this.takeovers.action();
       this.actions.set(action.name, action);

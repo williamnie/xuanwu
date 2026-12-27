@@ -5,7 +5,7 @@ import type { JobState } from "../../package.ts";
 import { Refused } from "../../turn.ts";
 import { forbidsCommit } from "../code.ts";
 import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport, OriginalSessionGuard } from "./changeTypes.ts";
-import { createDeliveryStore } from "./store.ts";
+import { createDeliveryStore, createChangeStore } from "./store.ts";
 import { type ChangeCheck, checkCoverage, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
 import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
@@ -23,6 +23,7 @@ interface ChangeRow {
 }
 interface Request {
   source: "chat" | "issue" | "followup"; act: string; limit: ChangeLimit; original: string; task: string; error?: string;
+  retest?: { source: EffectSource; rev: number; action: number };
   takeover?: { fingerprint: string; actionId: number; session: OriginalSessionGuard; owns?: string[] };
   target: ChangeTarget; args: Record<string, unknown>; issue?: { id: number; rev: number };
   from: { todo?: number; byOwner: boolean; turn?: number };
@@ -47,31 +48,7 @@ export class Changes {
     const { store } = core;
     createDeliveryStore(store);
     this.extensions = new ResultExtensions(core, transport);
-    store.tx(() => {
-      store.sqlite.run(`
-      create table if not exists delivery_claims (
-        node_id text not null, root text not null, delivery_id text not null, attempt_id text not null,
-        primary key(node_id, root)
-      );
-      create table if not exists delivery_evidence (
-        id integer primary key autoincrement, attempt_id text not null, candidate_id text,
-        command text not null, exit_code integer, observed_at integer not null
-      );
-      create index if not exists delivery_evidence_attempt on delivery_evidence(attempt_id);
-    `);
-      if (!store.get("select 1 from pragma_table_info('delivery_evidence') where name='observed_key'")) {
-        store.run("alter table delivery_evidence add column observed_key text");
-      }
-      if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='repair_json'")) {
-        store.run("alter table delivery_attempts add column repair_json text");
-      }
-      if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='profile_json'")) {
-        store.run("alter table delivery_attempts add column profile_json text");
-      }
-      if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='stop_requested'")) {
-        store.run("alter table delivery_attempts add column stop_requested integer not null default 0");
-      }
-    });
+    createChangeStore(store);
   }
 
   open(task: string, args: Record<string, unknown>, act: string, from: Request["from"]): number {
@@ -103,6 +80,15 @@ export class Changes {
     });
     queueMicrotask(() => this.kick(row));
     return row.job_id;
+  }
+  openRetest(todo: number, rev: number, action: number, task: string, source: EffectSource) {
+    if (!this.core.watches.repairs.active(todo, rev, action, source)) throw new Refused("原复测或批准已经失效");
+    const row = this.reserve('change:retest/' + todo + '/' + rev, {
+      source: "followup", act: 'A' + action, ...parseTask(task), original: task, limit: "local",
+      target: { nodeId: source.nodeId, cwd: source.cwd }, args: {}, from: { todo, byOwner: false }, retest: { source, rev, action },
+    });
+    queueMicrotask(() => this.kick(row));
+    return row.delivery_id;
   }
   private reserve(key: string, request: Request): ChangeRow {
     const { core } = this, { store, clock } = core, { target, original, from } = request, content = JSON.stringify(request);
@@ -294,11 +280,13 @@ export class Changes {
     if (!store.run("update deliveries set phase=?,reason=?,version=version+1,updated_at=? where delivery_id=? and rev=? and version=? and attempt_id=?",
       phase, reason, now, row.delivery_id, row.rev, row.version, row.attempt_id)) return false;
     store.run("update delivery_attempts set state=?,updated_at=? where attempt_id=?", phase, now, row.attempt_id);
+    if (terminal(phase) && requestOf(row).retest) this.core.watches.repairs.finish(row.delivery_id, phase === "delivered", reason ?? "已停止");
     return true;
   }
 
   private currentIssue(row: ChangeRow, request: Request): boolean {
-    const { issue, takeover, from } = request;
+    const { issue, takeover, from, retest } = request;
+    if (retest && (!from.todo || !this.core.watches.repairs.active(from.todo, retest.rev, retest.action, retest.source))) return false;
     if (takeover && (!from.todo || !this.core.takeovers?.isActive(from.todo, takeover.actionId))) return false;
     return !issue || this.core.packages.some(pack => pack.changeIssueCurrent?.({ ...issue, act: request.act, job: `J${row.job_id}`, deliveryId: row.delivery_id }) === true);
   }
@@ -324,6 +312,10 @@ export class Changes {
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
     if (before.hasRemote && !preflight) return this.end(row, "blocked", "还没核清推上去会不会自动上线，先把风险说清再改");
     if (target.nodeId !== "local" && !this.transport.remoteChanges) return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
+    const retest = request.retest?.source;
+    if (retest && (preflight?.remoteBefore !== retest.oid || !repair && (before.dirty.length || before.head !== retest.oid ||
+      !sameRepository(before, { ...before, ...retest.repository })))) return this.end(row, "blocked", "复测版本或工作区已变，没开始补做");
+    const author = repair?.author ?? retest?.author;
     const takeover = request.takeover;
     if (takeover && (!repair && changeSnapshot(before) !== takeover.fingerprint || !request.from.todo ||
       !await core.takeovers?.mayLaunch(request.from.todo, takeover.actionId, takeover.session.checkpoint))) {
@@ -344,12 +336,12 @@ export class Changes {
     if (!reserved) return;
     if (!this.attempt(reserved)?.baseline_json) return this.end(reserved, "blocked", "同一个项目上还有一件事没核清，暂时不派第二个");
     if (target.nodeId !== "local") {
-      const start = editStart(this.link(reserved), target, request.args, before, limit, request.act, request.task, repair?.author, takeover?.session);
+      const start = editStart(this.link(reserved), target, request.args, before, limit, request.act, request.task, author, takeover?.session);
       const outcome = await this.transport.remoteChanges!.start(start).catch(() => undefined);
       if (outcome) this.remoteResult(reserved, outcome);
       return;
     }
-    const bound = { deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: target.nodeId, before, limit, author: repair?.author };
+    const bound = { deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: target.nodeId, before, limit, author };
     const args = { ...request.args, project: target.cwd, ...(repair && request.issue ? { issueTitle: async () => null } : this.args.get(row.delivery_id)) };
     this.args.delete(row.delivery_id);
     try {

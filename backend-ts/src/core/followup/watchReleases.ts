@@ -1,9 +1,10 @@
+import type { FollowupRule } from "./watchTypes.ts";
 import type { Core } from "../core.ts";
 import type { EffectSource, ReleaseProfile } from "../packages/delivery/effectTypes.ts";
 import { subjectVersion } from "../subjects.ts";
 import { Refused } from "../turn.ts";
 
-type Stage = "waiting" | "asking" | "ready" | "declined" | "finished";
+type Stage = "waiting" | "asking" | "ready" | "declined" | "finished" | "failed";
 type Link = { todo: number; rev: number; stage: Stage; delivery_id: string; oid: string; candidate_id: string; profile: string;
   effect_id: string | null; state: string; todo_rev: number; question_rev: number; report_by: number | null; reported_at: number | null; known: string };
 const proceed = "去核对正式上线范围", decline = "这次不上线";
@@ -60,6 +61,20 @@ export class WatchReleases {
       ...(link.reported_at === null && link.report_by !== null && now < link.report_by ? { report_by: null } : {}) });
     core.record("system", `T${id} 复测已确认，等你决定这版要不要准备正式上线。`, "跟进");
     return true;
+  }
+
+  failed(id: number, rule: FollowupRule) {
+    const link = this.byTodo(id);
+    if (!link || !this.active(link) || link.stage === "failed") return;
+    const { core } = this;
+    core.store.run("update watch_releases set stage='failed' where todo=? and rev=?", id, link.rev);
+    const work = link.effect_id && core.effects?.get(link.effect_id);
+    if (work) queueMicrotask(() => { if (!core.dead) void core.pressStop(work.actionRef).catch(() => undefined); });
+    const proposed = !work && core.watches.repairs.propose(id, link.rev, rule);
+    const known = proposed ? "复测未通过，等你核对本地补做范围" : "复测未通过，先停下核实";
+    core.todos.updateFollowup(id, link.rev, { known, next_kind: "wait_for", next_text: known, next_at: null,
+      question_choices: "[]", question_rev: link.question_rev + 1 });
+    core.record("reminder", 'T' + id + ' ' + known, "跟进");
   }
 
   answer(id: number, text: string): boolean {
