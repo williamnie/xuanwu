@@ -166,3 +166,22 @@ test("原报告时刻过后收到矛盾确认，马上告诉主人暂停使用�
   expect(alerts[0].text).toContain("数量上限");
   expect(state.summary.reportBy).toBeNull();
 });
+
+test("来源查不到且下一次补查会错过承诺，提前告诉主人一次，报告时间照旧", async () => {
+  const { b, create, get, check } = await open();
+  const deadline = b.clock.now() + 15 * 60_000;
+  const id = await create("接口确认报告", deadline);
+  const notices = () => b.core.store.all<{ text: string }>("select text from conversation where channel='跟进' and text like '%下次补查%'");
+  await b.pass(10 * 60);
+  await until(() => expect(notices()).toHaveLength(1));
+  expect(notices()[0].text).toContain("假后端群");
+  const before = await get(id);
+  expect(before.summary.reportBy).toBe(deadline);
+  expect(before.summary.nextAt).toBeGreaterThan(deadline);
+  expect((await check(id, before.version, "recheck-unavailable")).status).toBe(200);
+  await until(() => expect(b.core.store.get("select scan_no from todo_sources where todo=?", id)?.scan_no).toBe(2));
+  await b.reboot();
+  await b.pass(5 * 60);
+  expect(notices()).toHaveLength(1);
+  expect(b.core.store.all("select text from conversation where channel='承诺报告'")).toHaveLength(1);
+});
