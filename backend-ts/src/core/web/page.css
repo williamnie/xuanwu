@@ -423,7 +423,7 @@
 .lab-settings-body .ds-input { box-sizing: border-box; min-width: 0; }
 
 @media (max-width: 760px) {
-  .lab-settings { grid-template-columns: 100px minmax(0, 1fr); margin: var(--space-3) 0; width: calc(100% - 2 * var(--space-3)); }
+  .lab-settings { margin: var(--space-3) 0; width: calc(100% - 2 * var(--space-3)); }
   .lab-categories { padding: var(--space-1); }
   .lab-categories .ds-nav-item { padding-inline: var(--space-1-5); }
   .lab-settings-body .lab-section { padding: var(--space-3); }

@@ -4,6 +4,7 @@ import { t, calendarDate, localize } from "./i18n.ts";
 import { button, clockText, icon, note, prose, tag } from "./dom.ts";
 import type { Hit, Line, TalkDay } from "./history.ts";
 import type { State } from "./state.ts";
+import { stepWords } from "./steps.ts";
 import { transcript } from "./talk.ts";
 
 function label(day: string, today: string) {
@@ -111,7 +112,7 @@ export function conversation(report: (error: string) => void) {
       state.real ? t("chatHint") : t("demoChat"))));
     tail.replaceChildren();
     if (state.thinking?.from === "owner") tail.append(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"),
-      note(state.thinking.tools ? t("toolsUsed", state.thinking.tools) : t("thinkingShort"))));
+      note(state.thinking.doing ? stepWords(state.thinking.doing) : t("thinkingShort"))));
     if (state.problem && !error) tail.append(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(state.problem)));
     view.measure(current);
     if (selected) current.querySelector(`[data-line="${selected}"]`)?.classList.add("lab-found");

@@ -57,7 +57,7 @@
 .lab-float-brand > svg { color: var(--text-muted); }
 .lab-last { -webkit-box-orient: vertical; -webkit-line-clamp: 4; background: transparent; border: 0; color: var(--text-secondary); cursor: pointer; display: -webkit-box; flex: none; font-family: inherit; font-size: var(--text-sm); line-height: 1.6; overflow: hidden; overflow-wrap: anywhere; padding: 0; text-align: left; }
 .lab-last:hover, .lab-float-brand:hover { color: var(--primary); }
-:is(.lab-home, .lab-projects, .lab-column-list, .lab-settings:not(.lab-guide) > .lab-settings-body, .lab-talk[aria-label])::after { content: ""; display: block; flex: none; grid-column: 1 / -1; height: 72px; }
+:is(.lab-home, .lab-projects, .lab-column-list, .lab-settings:not(.lab-guide) .lab-settings-body, .lab-talk[aria-label])::after { content: ""; display: block; flex: none; grid-column: 1 / -1; height: 72px; }
 
 /* 首页 */
 .lab-home { display: flex; flex: 1; flex-direction: column; gap: var(--space-5); min-height: 0; overflow-y: auto; padding: var(--space-6) var(--page-gutter); scrollbar-width: thin; }
@@ -123,4 +123,60 @@ button.lab-home-name:hover { color: var(--primary); }
   .lab-launcher { max-width: 280px; }
   .lab-home .ds-request-card { grid-template-columns: 7px minmax(0, 1fr); }
   .lab-home .ds-request-card .actions { grid-column: 2; justify-content: flex-start; }
+}
+
+/* 设置：左边六组，组里的分类排在正文上头。窄屏时六组横在顶上。 */
+.lab-settings-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.lab-settings-main > .lab-settings-body { flex: 1; min-height: 0; }
+.lab-settings-tabs { flex-shrink: 0; padding-inline: var(--space-2); }
+.lab-settings-tabs[hidden] { display: none; }
+
+/* 单独一张 issue：左边是结果和经过，右边是状态和历史。 */
+.lab-board > [hidden] { display: none; }
+.lab-issue { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.lab-issue > * { box-sizing: border-box; margin: 0 auto; max-width: var(--content-max-width); }
+.lab-issue::after, .lab-session::after { content: ""; display: block; height: 72px; }
+.lab-issue-top, .lab-session-top { align-items: flex-start; display: flex; flex-direction: column; gap: var(--space-2); padding-bottom: var(--space-4); }
+.lab-issue-top h1, .lab-session-top h1 { font-size: var(--text-3xl); font-weight: 650; margin: 0; overflow-wrap: anywhere; }
+.lab-issue-cols { align-items: start; display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr) 320px; }
+.lab-issue-main, .lab-issue-rail { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); min-width: 0; }
+.lab-issue-cols .lab-section:last-child { border-bottom: 0; }
+
+/* 自己的会话：左边名单，右边对话。 */
+.lab-sessions { display: grid; flex: 1; grid-template: minmax(0, 1fr) / 320px minmax(0, 1fr); min-height: 0; }
+.lab-sessions[hidden] { display: none; }
+.lab-session-list { border-right: 1px solid var(--border-color); display: flex; flex-direction: column; min-height: 0; }
+.lab-session-list > .ds-input { box-sizing: border-box; flex: none; margin: var(--space-3); width: auto; }
+.lab-session-rows { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.lab-session-rows > .lab-note { padding: var(--space-1) var(--space-3); }
+.lab-session-row { background: transparent; border: 0; border-top: 1px solid var(--border-light); box-sizing: border-box; color: var(--text-primary); cursor: pointer; display: flex; flex-direction: column; font-family: inherit; gap: var(--space-1); padding: var(--space-2-5) var(--space-3); text-align: left; width: 100%; }
+.lab-session-row:hover { background: var(--nav-hover); }
+.lab-session-row[aria-current] { background: var(--nav-active); box-shadow: inset 2px 0 0 var(--primary); }
+.lab-session-row strong { font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
+.lab-session-row small { color: var(--text-muted); font-size: var(--text-xs); }
+.lab-session-head { align-items: center; display: flex; gap: var(--space-2); justify-content: space-between; }
+.lab-session-head > .ds-mono-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-session-head > .ds-status-pill { flex: none; }
+.lab-session-said { -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text-secondary); display: -webkit-box; font-size: var(--text-sm); line-height: 1.5; overflow: hidden; overflow-wrap: anywhere; }
+.lab-session { box-sizing: border-box; min-height: 0; overflow-y: auto; padding: var(--space-4) var(--page-gutter); scrollbar-width: thin; }
+.lab-session > * { box-sizing: border-box; margin: 0 auto; max-width: var(--composer-max-width); }
+.lab-session .lab-code { min-width: 0; }
+.lab-session-back { display: none; }
+.lab-turn { border-top: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3) 0; }
+.lab-turn-said { min-width: 0; overflow-wrap: anywhere; }
+.lab-turn-said[data-who='owner'] { background: var(--bg-secondary); border-left: 2px solid var(--primary); padding: var(--space-2) var(--space-3); }
+
+@media (max-width: 980px) {
+  .lab-issue-cols { grid-template-columns: minmax(0, 1fr); }
+  .lab-sessions { grid-template-columns: 260px minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .lab-settings:not(.lab-guide) { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .lab-categories { border-bottom: 1px solid var(--border-color); border-right: 0; display: flex; flex-wrap: wrap; }
+  .lab-categories .ds-nav-item { width: auto; }
+  .lab-sessions { grid-template-columns: minmax(0, 1fr); }
+  .lab-session-list { border-right: 0; }
+  .lab-sessions[data-open='true'] > .lab-session-list, .lab-sessions[data-open='false'] > .lab-session { display: none; }
+  .lab-session { padding: var(--space-3); }
+  .lab-session-back { display: inline-flex; }
 }

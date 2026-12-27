@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
 import { closeWeb, openWeb } from "../exam/web.ts";
-import { Setup, type SetupDeps } from "./setup.ts";
+import { type AccountId, Setup, type SetupDeps } from "./setup.ts";
 
 /** 考题：引导里装工具、登录消息账号、认出本人。程序和账号都是假的，什么都不真装、不真登。 */
 afterEach(closeWeb);
@@ -21,7 +21,7 @@ function make(more: Partial<SetupDeps> = {}) {
     self: () => "", ...more,
   });
   const until = async (good: () => unknown) => { for (let i = 0; i < 400; i++) { if (good()) return; await Bun.sleep(5); } throw new Error("等不到 " + JSON.stringify(setup.view())); };
-  const account = (id = "dingtalk") => setup.view().accounts[id];
+  const account = (id: AccountId = "dingtalk") => setup.view().accounts[id]!;
   const tool = (id: string) => setup.view().tools!.find(one => one.id === id)!;
   return { setup, have, ran, log, until, account, tool, hear: (one: SourceEventLine) => hear?.(one), listening: () => !!hear, finish: (ok: boolean) => finish!(ok), sign: () => { signed = true; }, noNpm: () => { npm = false; } };
 }

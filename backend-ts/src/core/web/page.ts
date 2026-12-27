@@ -7,8 +7,9 @@ import { boardPanel } from "./board.ts";
 import { keepLinked, type Wire } from "./link.ts";
 import { button, clockText, dayText, editor, icon, type Kid, note, paint, prose, requestCard as card, row, section, tag } from "./dom.ts";
 import { composerDock } from "./float.ts";
+import { sessionsPanel } from "./sessions.ts";
 import { homePanel } from "./home.ts";
-import { cardsOn, pageOf, waitingCount } from "./homeRows.ts";
+import { cardsOn, itemOf, jobTitle, pageOf, waitingCount } from "./homeRows.ts";
 import { sidebar } from "./nav.ts";
 import { type CreateIssue, newIssue } from "./newIssue.ts";
 import { needsAttention, settingsPanel, settingsRoute } from "./settings.ts";
@@ -84,7 +85,7 @@ const settings = settingsPanel({ ask, post, go, render, syncLanguage, begin() {
 let where = location.hash.slice(1);
 let page = "";
 let conversationPage = "chat";
-const itemOf = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${encodeURIComponent(item)}`, { signal: AbortSignal.timeout(10_000) }).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
+const fetchItem = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${encodeURIComponent(item)}`, { signal: AbortSignal.timeout(10_000) }).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
 const projectsView = () => state?.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined;
 const createIssue: CreateIssue = async (draft, report) => {
   const result = await ask("page", { id: "issues", act: "create", ...draft }, report);
@@ -98,26 +99,29 @@ const board = boardPanel({
   retry: agent => post("page", { id: "issues", act: "retry", agent }),
   move: (issues, to, from) => post("page", { id: "issues", act: "move", issues, to, from }),
   reorder: (issue, target, side) => post("page", { id: "issues", act: "reorder", issue, target, side }),
-  archive: params => itemOf("issues", "archive?" + params),
-  detail: item => itemOf("issues", item),
+  archive: params => fetchItem("issues", "archive?" + params),
+  detail: item => fetchItem("issues", item),
   steps: (issue, job) => fetch(`/api/page?id=issues&item=${encodeURIComponent(`run?issue=${issue}&job=${job}`)}`, { signal: AbortSignal.timeout(12_000) })
     .then(async answer => answer.ok ? await answer.json() : { problem: String((await answer.json()).error ?? "") }).catch(() => ({ problem: "" })),
   picked: () => layout(),
+  go: item => go(item ? `issues/${item}` : "issues"),
 });
-const projects = projectsPanel({ send: body => post("page", { id: "projects", ...body }), detail: id => itemOf("projects", id), picked: () => layout() });
+const sessions = sessionsPanel({ list: () => fetchItem("remote", ""), one: id => fetchItem("remote", id), go });
+const projects = projectsPanel({ send: body => post("page", { id: "projects", ...body }), detail: id => fetchItem("projects", id), picked: () => layout() });
 /** 插件的页，按编号。 */
-const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown): void }> = { diary: dailyPanel(day => itemOf("diary", day)), projects: { ...projects, show: view => projects.show(view as ProjectsView) }, issues: { ...board, show: view => board.show(view as Board) } };
+const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown, item: string): void }> = { remote: sessions, diary: dailyPanel(day => fetchItem("diary", day)), projects: { ...projects, show: view => projects.show(view as ProjectsView) }, issues: { ...board, show: (view, item) => board.show(view as Board, item) } };
 const dock = composerDock({ composer, input, drafted: () => !!input.value.trim() || !!files.drafts.length, desk, problem, chat: () => go(conversationPage) });
-const openIssue = (id: number) => { go("issues"); board.reveal(id); };
+const openIssue = (id: number) => go(`issues/${id}`);
 const home = homePanel({
   go, issue: openIssue, stop: ref => post("stop", { ref }),
   create: () => newIssue("", projectsView(), createIssue, openIssue),
   answer: ref => { if (!input.value.trim()) input.value = t("answerTo", ref); dock.expand(true); },
 });
 function go(to: string): void {
-  const returning = chat.root.hidden;
+  // 每到一处留一步，浏览器的后退就能用。
+  const returning = chat.root.hidden, changed = to !== where;
   where = to;
-  history.replaceState(null, "", location.pathname + location.search + (to ? `#${to}` : ""));
+  history[changed ? "pushState" : "replaceState"](null, "", location.pathname + location.search + (to ? `#${to}` : ""));
   render();
   if (returning && !chat.root.hidden) chat.bottom();
 }
@@ -230,20 +234,20 @@ function render(): void {
   }
   paint(speed, s.forwarding, () => ([[t("tenMinutes"), { minutes: 10 }], [t("hour"), { minutes: 60 }], [t("day"), { minutes: 1440 }], [t("nextEvent"), { to: "next" }]] as const)
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? t("nextEventHint") : t("forwardHint", text) })));
-  const places: Record<string, [string, string]> = { issues: ["square-kanban", t("board")], projects: ["folder-git-2", t("projects")], diary: ["notebook-text", t("diary")] };
+  const places: Record<string, [string, string]> = { issues: ["square-kanban", t("board")], remote: ["square-terminal", t("sessions")], projects: ["folder-git-2", t("projects")], diary: ["notebook-text", t("diary")] };
   const pages = s.pages.filter(one => panels[one.id]);
   page = pageOf(where, { ...s, pages });
   if (page === "chat") conversationPage = where === "letters" && s.letters ? "letters" : "chat";
   nav.show(page, [
     { id: "home", text: t("home"), icon: "layout-dashboard", count: waitingCount(s) }, { id: "chat", text: t("chat"), icon: "message-square" },
-    ...Object.entries(places).filter(([id]) => pages.some(one => one.id === id)).map(([id, [icon, text]]) => ({ id, icon, text })),
+    ...Object.entries(places).filter(([id]) => pages.some(one => one.id === id)).map(([id, [icon, text]]) => ({ id, icon, text, ...(id === "remote" ? { count: (pages.find(one => one.id === id)!.view as { asking: number }).asking } : {}) })),
   ], { id: "settings", text: t("settings"), icon: "settings", attention: needsAttention(s) });
   dock.move(page, home.slot);
   const category = settingsRoute(where, s);
   settings.show(s, category, draft?.edit);
   for (const [id, one] of Object.entries(panels)) {
     one.root.hidden = page !== id;
-    if (page === id) one.show(pages.find(row => row.id === id)!.view);
+    if (page === id) one.show(pages.find(row => row.id === id)!.view, itemOf(where));
   }
   const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 300) ?? "";
   if (page === "home") home.show(s, now());
@@ -266,7 +270,7 @@ function render(): void {
       paint(side, ["letters", editingCare || letters], () => lettersTab(letters));
     } else {
       editingCare = false;
-      paint(side, ["todo", s.todos, s.jobs, s.alarms], () => todoTab(s));
+      paint(side, ["todo", s.todos, s.jobs, s.jobs.map(job => jobTitle(s, job)), s.alarms], () => todoTab(s));
     }
   }
   if (draft) { restore(draft); draft = undefined; }
@@ -333,7 +337,7 @@ function todoTab(s: State): Kid[] {
     section(t("activeCount", open.length), open.map(todo => row(`${todo.ref} ${todo.title}`, [
       note(`${todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by)}${todo.nextAt ? t("revisit", dayText(todo.nextAt), clockText(todo.nextAt)) : ""}`), todo.next ? note(t("nextStep", todo.next)) : null, todo.known ? note(t("known", todo.known)) : null,
     ], [stopOf(todo.ref)])), t("noActive")),
-    section(t("jobs"), s.jobs.map(job => row(`${job.ref} ${job.task}`, [note(t("jobStarted", dayText(job.startedAt), clockText(job.startedAt), job.progress ? t("commaValue", job.progress) : "", s.real ? "" : t("demoJob")))], [stopOf(job.ref)])), t("noJobs")),
+    section(t("jobs"), s.jobs.map(job => row(`${job.ref} ${jobTitle(s, job)}`, [note(t("jobStarted", dayText(job.startedAt), clockText(job.startedAt), job.progress ? t("commaValue", job.progress) : "", s.real ? "" : t("demoJob")))], [stopOf(job.ref)])), t("noJobs")),
     section(t("alarms"), s.alarms.map(alarm => row(`${dayText(alarm.at)} ${clockText(alarm.at)}`, [note(`${alarm.text}${alarm.repeat ? t("parenthetical", { daily: t("daily"), weekly: t("weekly"), monthly: t("monthly") }[alarm.repeat] ?? alarm.repeat) : ""}${alarm.paused ? t("pausedSuffix") : ""}`)], [button(t("cancel"), () => post("stop", { ref: alarm.ref }), { icon: "x", small: true })], alarm.paused)), t("noAlarms")),
     section(t("closed"), s.todos.filter(todo => todo.state !== "open").map(todo => row(`${todo.ref} ${todo.title}`, [note(todo.state === "done" ? t("finished") : t("stopped"))], [], true)), t("nothingYet")),
   ];

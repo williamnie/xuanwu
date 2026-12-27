@@ -48,7 +48,7 @@ export type ArchiveStatus = "done" | "cancelled";
 export interface ArchivePage { issues: BoardIssue[]; more: boolean }
 export interface Board { issues: BoardIssue[]; more?: Record<ArchiveStatus, boolean>; waits?: Array<{ agent: string; name: string }> }
 export interface ManualIssue { files?: string[]; project: string; goal: string; title?: string; agent?: string; machine?: string; queue?: boolean }
-export interface BoardDetail { commits: CodeCommit[]; /** 派出去过几次。 */ runs: IssueRun[]; files?: Issue["files"]; body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
+export interface BoardDetail { /** 看板上只摆最近的，单独打开很早以前那张时靠它。 */ issue: BoardIssue; commits: CodeCommit[]; /** 派出去过几次。 */ runs: IssueRun[]; files?: Issue["files"]; body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
 interface Move { issues: number[]; to: Status; note?: string; seen?: string; basis?: string; retryOnPhone?: boolean; from?: "triage" }
 
 /** 做完这么久没人验，就放到“等你”，别堵着后面的。 */
@@ -353,7 +353,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     };
   }
 
-  const detail = (one: Issue): BoardDetail => detailOf(one, book.history(one.id), job => host?.job(job));
+  const detail = (one: Issue): BoardDetail => ({ issue: card(one), ...detailOf(one, book.history(one.id), job => host?.job(job)) });
 
   async function byHand(issues: unknown[], to: Status, device?: PhoneDevice, from?: unknown, said?: string) {
     const list = pick({ issues }).sort((a, b) => a.id - b.id);

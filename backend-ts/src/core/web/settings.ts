@@ -23,6 +23,14 @@ export function settingsItems(s: State) {
   });
 }
 
+/** 左边只摆六组，组里的分类排在正文上头。每个分类的网址不变。 */
+export function settingsGroups(s: State) {
+  const items = settingsItems(s);
+  const groups: Array<[string, string, Tab[]]> = [["model", t("groupModels"), ["models", "usage"]], ["connect", t("groupConnect"), ["plugins", "tools", "devices"]], ["rules", t("groupRules"), ["grant", "files"]],
+    ["memory", t("groupMemory"), ["memory", "skills"]], ["general", t("groupGeneral"), ["language"]], ["advanced", t("groupAdvanced"), ["mcp", "journal", "world"]]];
+  return groups.map(([id, name, tabs]) => ({ id, name, items: tabs.flatMap(tab => items.filter(([one]) => one === tab)) })).filter(one => one.items.length);
+}
+
 export function settingsRoute(where: string, s: State): Tab | undefined {
   const [page, tab] = where.split("/");
   if (page !== "settings") return;
@@ -49,7 +57,8 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin }: Ac
   const body = tag("div", "lab-settings-body");
   const heading = tag("header", "lab-section", { "aria-live": "polite" });
   const next = tag("footer", "lab-actions");
-  const root = tag("section", "lab-settings", {}, nav, heading, body, next);
+  const within = tag("nav", "ds-tabs lab-settings-tabs");
+  const root = tag("section", "lab-settings", {}, nav, heading, tag("div", "lab-settings-main", {}, within, body), next);
   root.hidden = true;
   let current: Tab | "projects" | undefined;
   let editing = "";
@@ -153,13 +162,20 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin }: Ac
       paint(body, null, () => []);
       return;
     }
-    const available = settingsItems(s);
-    paint(nav, [tab, available], () => available.map(([id, name]) => {
-      const active = tab === id;
+    const groups = settingsGroups(s), group = groups.find(one => one.items.some(([id]) => id === tab));
+    paint(nav, [group?.id, groups], () => groups.map(one => {
+      const active = one === group;
       const item = tag("button", active ? "ds-nav-item active" : "ds-nav-item",
-        { type: "button", ...(active ? { "aria-current": "page" } : {}) }, tag("span", "t", {}, name));
-      item.onclick = () => go("settings/" + id);
+        { type: "button", ...(active ? { "aria-current": "page" } : {}) }, tag("span", "t", {}, one.name));
+      item.onclick = () => go("settings/" + one.items[0][0]);
       return item;
+    }));
+    const kinds = s.onboarding ? [] : group?.items ?? [];
+    within.hidden = kinds.length < 2;
+    paint(within, [tab, kinds], () => kinds.map(([id, name]) => {
+      const one = tag("button", "", { type: "button", ...(id === tab ? { "aria-current": "page" } : {}) }, name);
+      one.onclick = () => go("settings/" + id);
+      return one;
     }));
 
     // 编辑时保留原来的输入框和光标。其它栏的快照仍能照常更新。

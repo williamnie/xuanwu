@@ -40,11 +40,21 @@ export function homeOf(s: State, now: number): Home {
   };
 }
 
+/** 活叫什么：替 issue 干的用 issue 的标题。 */
+export const jobTitle = (s: State, job: State["jobs"][number]): string => issuesOf(s).find(one => one.job === job.ref)?.title ?? headline(job.task);
+
+/** 网址里斜杠后面那一截：哪张 issue、哪个会话。 */
+export function itemOf(where: string): string {
+  const at = where.indexOf("/");
+  try { return at < 0 ? "" : decodeURIComponent(where.slice(at + 1)); } catch { return ""; }
+}
+
 /** 网址说的是哪一页。不认识的、插件关了的都回首页。 */
 export function pageOf(where: string, s: State): string {
   if (where === "chat" || where === "letters") return "chat";
   if (settingsRoute(where, s)) return "settings";
-  return s.pages.some(page => page.id === where) ? where : "home";
+  const [id] = where.split("/");
+  return s.pages.some(page => page.id === id) ? id : "home";
 }
 
 /** 这一页上真摆出来的卡。别的页只弹会自己往下走的，要点的去首页点，侧栏上有数。 */

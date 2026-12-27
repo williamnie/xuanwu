@@ -96,6 +96,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           if (helper) { const why = helper.full(); if (why) return why; signal = signal ? AbortSignal.any([signal, helper.signal]) : helper.signal; }
           else if (++turn.tools > MAX_TOOLS) return "这一回合用工具的次数到上限了，先收尾";
           journal.add("call", { turn: turn.id, status: name, text: JSON.stringify(args) });
+          if (!helper) { turn.step = name; core.changed(); }
           // 先检查来源，再走只读、动态级别和派活等分支。命令的 level 是模型填的。
           const blocked = blockedByMail(turn, name);
           if (blocked) return `没做：${blocked}`;

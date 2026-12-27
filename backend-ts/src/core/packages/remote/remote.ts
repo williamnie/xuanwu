@@ -205,11 +205,13 @@ export function remotePackage(o: Options): Package {
       continuation: can, messages, turns: turns.map((turn, i) => ({ seq: i + 1, ...(taken.has(i) ? { message_id: taken.get(i)! } : {}), ...(turn.user ? { user: turn.user } : {}), ...(turn.assistant ? { assistant: turn.assistant } : {}), at: iso(turn.at) })),
     };
   }
+  /** 停下来了，最后一句在问主人，主人还没看过。 */
+  const asksOwner = (heard: Heard) => !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > (book.seen[keyOf(heard)] ?? 0) && agentReplyAsksUser(heard.said);
   async function list(): Promise<AppAgentSessionList> {
     if (!known.size) await refresh();
     return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard }) => ({ heard, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, at }) => {
-      const summary = summarizeAgentReply(heard.said), idle = !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > (book.seen[keyOf(heard)] ?? 0);
-      return { id: keyOf(heard), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: idle && agentReplyAsksUser(heard.said), last_active_at: iso(at) };
+      const summary = summarizeAgentReply(heard.said);
+      return { id: keyOf(heard), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: asksOwner(heard), last_active_at: iso(at) };
     }) };
   }
 
@@ -234,6 +236,18 @@ export function remotePackage(o: Options): Package {
       if (now !== shown) { shown = now; host?.changed(); }
     },
     close() { closed = true; },
+    page: {
+      name: "会话",
+      // 名单有几十条，点开这一页才拿。
+      view: () => ({ asking: all().filter(({ heard }) => asksOwner(heard)).length }),
+      async show(item) {
+        if (!item) return await list();
+        const got = await detail(item);
+        if (!got) throw new Refused("那台电脑没连着，或者没有这个会话了");
+        return got;
+      },
+      async press() { throw new Refused("网页上只能看。要回一句，用手机、桌宠，或者到那台电脑上接着说"); },
+    },
     phone: {
       cards: cardsOf,
       async press(card, { decision, choice_id }) {

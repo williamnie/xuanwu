@@ -15,7 +15,7 @@ const runsOf = (history: BoardDetail["history"], jobOf: JobOf): IssueRun[] => hi
   return job ? [{ job, at: row.at, state: jobOf(job)?.state ?? "gone" }] : [];
 });
 
-export function detailOf(one: Issue, history: BoardDetail["history"], jobOf: JobOf): BoardDetail {
+export function detailOf(one: Issue, history: BoardDetail["history"], jobOf: JobOf): Omit<BoardDetail, "issue"> {
   // 补做会覆盖最近一次的结果，点开时再拿每一轮的完整结果。
   const commits = new Map<string, CodeCommit>(), latest = splitCodeResult(one.result), runs = runsOf(history, jobOf);
   for (const { job } of runs) {

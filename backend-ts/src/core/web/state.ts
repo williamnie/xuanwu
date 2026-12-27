@@ -26,7 +26,7 @@ export interface State {
   /** 玄武的钟比真钟快多少毫秒。 */
   skew: number;
   forwarding: boolean;
-  thinking: { from: string; name: string; tools: number } | null;
+  thinking: { from: string; name: string; tools: number; /** 最近用的工具。 */ doing?: string } | null;
   /** 给主人看的提示，模型恢复了就是空的。 */
   problem: string | null;
   model: string;
@@ -79,7 +79,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
       chatgpt: { ...extra.models.chatgpt, message: extra.models.chatgpt.message && ownerError(core.language, extra.models.chatgpt.message) },
       search: { ...extra.models.search, problem: extra.models.search.problem && ownerError(core.language, extra.models.search.problem) },
     },
-    thinking: turn ? { from: turn.from, name: turn.from === "owner" ? t("主人") : turn.from === "self" ? fixed(t, turn.name) : turn.name, tools: turn.tools } : null,
+    thinking: turn ? { from: turn.from, name: turn.from === "owner" ? t("主人") : turn.from === "self" ? fixed(t, turn.name) : turn.name, tools: turn.tools, ...(turn.step ? { doing: turn.step } : {}) } : null,
     model: core.options.brain.model.id,
     dailyUsdAlert: core.dailyUsdAlert,
     ...todayTalk(store, now),
