@@ -217,7 +217,12 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     tool("release_action", "主人说了话以后，正在倒数的动作会先按住。读完主人的话，确定他还要做，就用这个放行；不要了就用 stop。", Type.Object({ id: S("例如 A5") }),
       (args, turn) => { const text = gate.release(idOf(args.id, "A"), turn); journal.add("did", { turn: turn.id, text }); return text; }, false),
 
-    tool("check_action", "查一个结果不清楚的动作，到底做成了没有。", Type.Object({ id: S("例如 A5") }), (args, turn) => gate.check(idOf(args.id, "A"), turn), false),
+    tool("check_action", "查原动作的实际结果。推送是否发生和上线是否通过分别报告。", Type.Object({ id: S("例如 A5") }), (args, turn) => {
+      const id = idOf(args.id, "A");
+      if (gate.row(id)?.action !== "delivery_effect") return gate.check(id, turn);
+      if (!core.effects) throw new Refused("暂时不能核对原交付");
+      return core.effects.checkAction(id);
+    }, false),
 
     tool("tell_owner", "主动找主人说一句（主人的回合里用不着，直接回话就行）。用它说办到哪了、差他哪一句话。你手上的工具查得到的、能先起草交上去的，先做完再来说，别拿来问他。", Type.Object({
       reply: Type.Optional(oneOf(["draft", "wants_action", "only_owner_knows", "just_fyi"], "这一回合是别人来信，或者别人提的事有了结果，就必填，先定这个。wants_action 他要主人这边做一件事，差主人点头：先把那个动作交上去（部署、改代码就是派活，项目在哪先自己找），卡出来了再填这个；不许光在 text 里问主人要不要做。draft 能写出一句回他的话，写进 reply_text；程序做成卡，主人点了才发，所以要主人点头的、替他答应或改时间的都用这个，不合适他会改。only_owner_knows 写不出来，因为答案是主人自己的看法或决定，哪里都没写着；可能写在文件、文档、聊天里的不算，先去翻。just_fyi 只是让主人知道，不用回他，也没有要主人点头、回答的；回他的卡已经交过了也填它")),

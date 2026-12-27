@@ -188,6 +188,23 @@ export class Effects {
     return planned;
   }
 
+  /** 对账只查原执行和目标，不能把推送的成功当作自动上线通过。 */
+  async checkAction(action: number) {
+    const { core } = this;
+    const row = core.store.get<EffectRow>("select * from delivery_effects where action_id=?", action);
+    if (!row) throw new Refused("查不到这次交付对应的原动作");
+    const plan = planOf(row);
+    await this.reconcile(row.effect_id);
+    if (core.dead) throw new Refused("正在重启，请稍后核对");
+    const result = this.get(row.effect_id)!;
+    const release = result.release;
+    const message = result.message ?? core.gate.describe(core.gate.row(action));
+    return [message, `本次提交 ${plan.oid}`,
+      release?.runId && `运行 ${release.runId}`, release?.servedVersion && `实际版本 ${release.servedVersion}`,
+      `发生情况 ${result.occurred}，验证结果 ${result.verified}，原回执 ${result.effectId}`,
+    ].filter(Boolean).join("\n");
+  }
+
   get(id: string) {
     const row = this.row(id);
     return row && { ...this.handle(row), deliveryId: row.delivery_id, version: row.version, state: row.state, occurred: row.occurred, verified: row.verified, message: row.message,
