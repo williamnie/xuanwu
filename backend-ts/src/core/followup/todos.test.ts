@@ -82,6 +82,24 @@ test("个人待办明天才出现，完成重复期后不会建出第二个 T", 
   expect(b.core.todos.mine("upcoming")[0].day).toBe("2027-03-10");
 });
 
+test("本人待办从可见日期算三天，提示一天，改期后可以再次提示", async () => {
+  const b = lab = await bench({ timeZone: "Asia/Shanghai" });
+  b.clock.set(Date.UTC(2027, 2, 10, 2));
+  const one = b.core.todos.change("todo:new", "0", { op: "create", title: "和小陈确认", day: "2027-03-13" });
+  b.clock.set(Date.UTC(2027, 2, 15, 2));
+  expect(b.core.todos.mine("today")[0].nudge).toBe(false);
+  b.clock.set(Date.UTC(2027, 2, 16, 2));
+  expect(b.core.todos.mine("today")[0].nudge).toBe(true);
+  await b.reboot();
+  expect(b.core.todos.mine("today")[0].nudge).toBe(true);
+  b.clock.set(Date.UTC(2027, 2, 17, 2));
+  expect(b.core.todos.mine("today")[0].nudge).toBe(false);
+  b.core.todos.change(one.subjectKey, one.version, { op: "edit", day: "2027-03-20" });
+  b.clock.set(Date.UTC(2027, 2, 23, 2));
+  expect(b.core.todos.mine("today")[0].nudge).toBe(true);
+  expect(b.core.store.all("select * from conversation")).toHaveLength(0);
+});
+
 test("稍后只藏这一张批准，另一张照常显示，重启后按原时刻取回", async () => {
   const b = lab = await bench();
   const id = b.todo(true), turn = await b.turn("other", "两个环境的批准", { todo: id });
