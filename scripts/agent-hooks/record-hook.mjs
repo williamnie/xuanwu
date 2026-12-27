@@ -16,7 +16,7 @@ const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const COMMIT = /^git\s+commit\s+(?:-m|--message)\s+("[^"\r\n$`\\|&;<>]+"|'[^'\r\n$`\\|&;<>]+')$/;
 const env = { PATH: process.env.PATH, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0" };
-const git = (cwd, ...args) => execFileSync("git", ["--no-optional-locks", "--no-replace-objects", "--no-lazy-fetch", ...args],
+const git = (cwd, ...args) => execFileSync("git", ["--no-optional-locks", "--no-replace-objects", "-c", "protocol.allow=never", ...args],
   { cwd, env, stdio: ["ignore", "pipe", "ignore"], encoding: "utf8", timeout: 700, maxBuffer: 8192 }).trimEnd();
 
 function snapshot(cwd) {

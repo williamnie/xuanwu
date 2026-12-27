@@ -21,7 +21,7 @@ const decode = (bytes: Buffer) => {
 };
 const splitZ = (text: string) => text ? text.slice(0, -1).split("\0") : [];
 const HEX = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-const gitPrefix = ["--no-optional-locks", "--no-replace-objects", "--no-lazy-fetch", "--literal-pathspecs", "-c", "core.fsmonitor=false"];
+const gitPrefix = ["--no-optional-locks", "--no-replace-objects", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never"];
 const gitEnv = {
   PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, LC_ALL: "C",
   GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0",
@@ -89,11 +89,17 @@ function checkMetadata(metadata: string): void {
   for (const entry of readdirSync(objects, { withFileTypes: true })) {
     if (entry.isSymbolicLink()) refuse("denied");
     if (!entry.isDirectory() || (entry.name !== "pack" && !/^[0-9a-f]{2}$/.test(entry.name))) continue;
-    if (readdirSync(join(objects, entry.name), { withFileTypes: true }).some(file => !file.isFile())) refuse("denied");
+    const files = readdirSync(join(objects, entry.name), { withFileTypes: true });
+    if (files.some(file => !file.isFile())) refuse("denied");
+    if (entry.name === "pack" && files.some(file => file.name.endsWith(".promisor"))) refuse("unsupported");
   }
 }
 
 async function gitIdentity(git: Git, root: string, metadata: string): Promise<GitIdentity> {
+  // 旧版 Git 不认识 --no-lazy-fetch。只读取证也不接受可能缺对象的部分克隆。
+  if ((await git(["config", "--get-regexp", "^(extensions\\.partialclone|remote\\..*\\.promisor)$"], "unknown", true))?.length) {
+    return refuse("unsupported");
+  }
   const top = await line(git, ["rev-parse", "--show-toplevel"], "notGit");
   const gitDir = await line(git, ["rev-parse", "--absolute-git-dir"]);
   const commonDir = await line(git, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
