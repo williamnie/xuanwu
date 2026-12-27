@@ -6,6 +6,7 @@ import { Refused } from "../../turn.ts";
 import { forbidsCommit } from "../code.ts";
 import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport, OriginalSessionGuard } from "./changeTypes.ts";
 import { createDeliveryStore, createChangeStore } from "./store.ts";
+import { REVIEW_UNCHECKED } from "../node/reviewRunner.ts";
 import { type ChangeCheck, checkCoverage, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
 import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
@@ -456,6 +457,9 @@ export class Changes {
         this.repair(row, candidate, review.result.findings.map(one => `${one.path}:${one.line} ${one.text}`).join("\n"));
         return;
       }
+      // 只读复查本身不运行测试，运行证据已经在逐项验收时核过。
+      const missing = review.result.unchecked.filter(item => item !== REVIEW_UNCHECKED);
+      if (missing.length) return this.finalize(row, "blocked", "独立复查还有未验项：" + note(missing.join("；")));
     }
     const after = viewFacts(await this.transport.inspectTarget({ ...this.ask(row, input.target), kind: "local", includeDirty: true }, this.abort.signal));
     if (this.core.dead) return;
