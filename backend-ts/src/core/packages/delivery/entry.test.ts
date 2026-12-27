@@ -12,7 +12,7 @@ import { Nodes } from "../node/nodes.ts";
 let dir = "", lab: Bench | undefined, nodes: Nodes | undefined;
 afterEach(() => { lab?.dispose(); nodes?.close(); lab = nodes = undefined; if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-async function open(options: { commit?: boolean; remote?: boolean; ran?: { command: string; code: number | null }; changeAfterTest?: boolean } = {}) {
+async function open(options: { commit?: boolean; remote?: boolean; ran?: { command: string; code: number | null }; changeAfterTest?: boolean; repairs?: boolean } = {}) {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-change-")));
   const cwd = join(dir, "repo"), hub = join(dir, "hub");
   mkdirSync(cwd);
@@ -31,10 +31,10 @@ async function open(options: { commit?: boolean; remote?: boolean; ran?: { comma
   const starts: Array<Parameters<Coder["run"]>[0]> = [];
   let offeredToShip = 0;
   if (options.remote) git("remote", "add", "origin", join(dir, "fake-remote.git"));
-  const coder: Coder = { id: "codex", name: "假执行器", run(job) {
+  const coder: Coder = { id: "codex", name: "假执行器", strictResume: true, run(job) {
     starts.push(job);
     if (job.prompt.includes("主人同意了这一次推送")) offeredToShip++;
-    writeFileSync(join(cwd, "export.txt"), "单位为秒\n");
+    writeFileSync(join(cwd, "export.txt"), options.repairs ? `第 ${starts.length} 次改动\n` : "单位为秒\n");
     if (options.changeAfterTest) {
       job.step({ ran: options.ran, thread: "author-fictional-session" });
       const done = Bun.sleep(700).then(() => {
@@ -186,4 +186,31 @@ test("实际通过的测试不能覆盖测试之后又变了的内容", async ()
     deliveryId: change.deliveryId, rev: change.rev, candidateId: change.candidateId!, attemptId: change.attemptId,
     items: [{ requirementId: "r1", verdict: "pass", refs: [change.evidence[0].id], reason: "测试确实通过过" }],
   }, change.attemptId)).toThrow("不是待交付版本");
+});
+
+test("实际失败的验收交回同一作者，修后重验，第三次失败停住", async () => {
+  const { opened, cwd, starts } = await open({ ran: { command: "bun test ./export.test.ts", code: 1 }, repairs: true });
+  const task = "修好导出时间；验收：检查导出测试";
+  opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
+  await opened.pass(6);
+  const candidates: string[] = [];
+  for (const job of [1, 2, 3]) {
+    await wait(() => {
+      opened.core.tick();
+      expect(opened.core.changes!.forJob(job)).toMatchObject({ phase: "checking", evidence: [{ exitCode: 1 }] });
+    });
+    const view = opened.core.changes!.forJob(job)!;
+    candidates.push(view.candidateId!);
+    opened.core.changes!.check({
+      deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
+      items: [{ requirementId: "r1", verdict: "fail", refs: [view.evidence[0].id], reason: "导出时间的测试没通过" }],
+    }, view.attemptId);
+  }
+  expect(new Set(candidates).size).toBe(3);
+  expect(starts.map(one => [one.thread, one.requireExistingSession])).toEqual([
+    [undefined, undefined], ["author-fictional-session", true], ["author-fictional-session", true],
+  ]);
+  expect(opened.core.changes!.forJob(3)).toMatchObject({ phase: "blocked", reason: expect.stringContaining("两次") });
+  await Bun.sleep(40);
+  expect(starts).toHaveLength(3);
 });
