@@ -12,7 +12,7 @@ import { Nodes } from "../node/nodes.ts";
 let dir = "", lab: Bench | undefined, nodes: Nodes | undefined;
 afterEach(() => { lab?.dispose(); nodes?.close(); lab = nodes = undefined; if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-async function open(options: { commit?: boolean; remote?: boolean; ran?: { command: string; code: number | null }; changeAfterTest?: boolean; repairs?: boolean } = {}) {
+async function open(options: { unchecked?: string[]; commit?: boolean; remote?: boolean; ran?: { command: string; code: number | null }; changeAfterTest?: boolean; repairs?: boolean } = {}) {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-change-")));
   const cwd = join(dir, "repo"), hub = join(dir, "hub");
   mkdirSync(cwd);
@@ -52,7 +52,11 @@ async function open(options: { commit?: boolean; remote?: boolean; ran?: { comma
     job.step({ thread: "author-fictional-session", said: "已经全部测过，一切通过", ran: options.ran });
     return { done: Promise.resolve(), async stop() { return true; } };
   } };
-  const hands = await openHands({ dir: hub, home: dir, now: Date.now, rules: () => ({}), coders: () => [coder], isolate: async () => false });
+  const reviewer: Coder = { id: "review", name: "独立检查", readOnly: () => true, run(job) {
+    job.step({ said: JSON.stringify({ findings: [], unchecked: options.unchecked }) });
+    return { done: Promise.resolve(), stop: async () => true };
+  } };
+  const hands = await openHands({ dir: hub, home: dir, now: Date.now, rules: () => ({}), coders: () => options.unchecked ? [coder, reviewer] : [coder], isolate: async () => false });
   nodes = new Nodes({ dir: hub, hands, devices: new Devices(hub, { now: Date.now }), rules: () => ({}), used() {}, changed() {} });
   const issues = issuesPackage({ dir: join(dir, "issues"), now: Date.now, home: () => dir, own: () => undefined });
   const opened = lab = await bench({ packages: [...nodes.packages(), issues], review: nodes, changes: nodes });
@@ -268,3 +272,22 @@ test("不同要求按实际检查分配证据，重复跑同一命令和帮助�
   records[0].command = "bun test export.test.ts # import.test.ts";
   expect(() => check([[1], [1]])).toThrow();
 });
+
+for (const missed of [true, false]) test(`独立复查有未核实的要求时不交付，作者已有的运行证据仍有效 ${missed}`, async () => {
+  const { opened, cwd } = await open({ ran: { command: "bun test export.test.ts", code: 0 }, unchecked: missed ? ["没能核实单位"] : [] });
+  const task = "修好并独立复查，验收：检查导出时间单位";
+  opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
+  await opened.pass(6);
+  const changes = opened.core.changes!;
+  await wait(() => { opened.core.tick(); expect(changes.forJob(1)?.phase).toBe("checking"); });
+  const view = changes.forJob(1)!;
+  changes.check({ deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
+    items: [{ requirementId: "r1", verdict: "pass", refs: [view.evidence[0].id], reason: "导出测试通过" }] }, view.attemptId);
+  await wait(() => {
+    opened.core.tick();
+    expect(["blocked", "delivered"]).toContain(changes.forJob(1)?.phase);
+  });
+  const result = changes.forJob(1)!;
+  expect(result.phase).toBe(missed ? "blocked" : "delivered");
+  if (missed) expect(result.reason).toContain("没能核实单位");
+}, 12_000);
