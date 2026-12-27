@@ -8,7 +8,7 @@ import { dayAt, validDay } from "./time.ts";
 import { firstSlot, nextSlot } from "./watchPeriods.ts";
 import { todoVersion } from "./todos.ts";
 import { todoIntent } from "./todoStore.ts";
-import { RetestRepairs, checkRepairWords } from "./retest.ts";
+import { RetestRepairs, checkRepairWords, retestReply } from "./retest.ts";
 import { WatchReleases } from "./watchReleases.ts";
 import type { FollowupRule, ReadWatchPage, WatchRecord, WatchSource } from "./watchTypes.ts";
 
@@ -251,12 +251,14 @@ export class WatchEvents {
     const body = record.text.length <= 900 ? statement(record.text) : "";
     const header = rule.targetVersion !== undefined && record.targetVersion === undefined ? versionLine.exec(body) : null;
     const text = header ? statement(body.slice(header[0].length)) : body;
-    const valid = text.length <= 800 && this.inScope(rule, record, header?.[1].toLowerCase() ?? record.targetVersion);
-    const failed = !!rule.releaseAfter && /^(?:复测|测试)(?:未通过|不通过|失败)[。！!]?$/u.test(text);
+    const version = header?.[1].toLowerCase() ?? record.targetVersion;
+    const reply = rule.releaseAfter && text.length <= 800 ? retestReply(text, version) : undefined;
+    const valid = text.length <= 800 && this.inScope(rule, record, reply?.oid ?? version);
+    const failed = reply?.failed === true;
     const criterion = valid && basis.ref && rule.criteria.find(one => one.actorKey === record.actorKey &&
-      (failed || one.accepted.some(value => statement(value) === text)));
+      (failed || one.accepted.some(value => statement(value) === text || reply && /^(复测|测试|验证)通过$/.test(value))));
     const evidence: Evidence = criterion ? { ...basis, criterion: failed ? "!failed" : criterion.id, value: compact(text, 800) } : basis;
-    const fact = criterion ? subjectVersion([row.period_key, record.objectKey, rule.targetVersion, criterion.id, text]) : `ignored/${key}`;
+    const fact = criterion ? subjectVersion([row.period_key, record.objectKey, rule.targetVersion, criterion.id, reply ? failed ? "failed" : "passed" : text]) : `ignored/${key}`;
     const duplicate = !!store.get("select 1 from todo_events where todo=? and rev=? and fact_key=? and applied_at is not null", row.id, row.rev, fact);
     store.insert("todo_events", { todo: row.id, rev: row.rev, event_key: key, fact_key: fact, source_key: record.sourceKey, evidence: JSON.stringify(evidence),
       seen_at: at, applied_at: criterion && !duplicate ? at : null });

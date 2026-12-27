@@ -88,3 +88,18 @@ export function checkRepairWords(rule: FollowupRule, words: string) {
     throw new Refused("请用主人这次的原话指定只在本地补做的内容");
   }
 }
+
+// 只认完整单句和唯一的版本。引用、疑问、推测和附加指令都不能变成复测结论。
+const fullId = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/i;
+export function retestReply(body: string, version?: string) {
+  const given = body.match(/[a-f0-9]{40,}/gi) ?? [];
+  if (given.length > 1 || given.some(id => !fullId.test(id) || version && version !== id.toLowerCase())) return;
+  const oid = given[0]?.toLowerCase() ?? version;
+  if (!oid || !fullId.test(oid)) return;
+  const message = (given.length ? body.replace(given[0], "◇") : body).replace(/\s+/g, "").replace(/[。！!]+$/, "");
+  const tried = /^(?:我|我们)?(?:已经|刚刚|刚)?(?:试过|测过|试了|测了|验证过|复测过|复测了)(?:了)?(?:版本)?◇?[，,、。]?(?:没有问题|没问题|通过了?|正常|好了|不行|没通过|还是不行|还有问题|仍有问题)(?:了)?$/;
+  const verdict = /^(?:(?:版本|复测版本|提交)[:：]?)?◇?[，,：:]?(?:我|我们)?(?:已经|刚)?(?:测试|复测|验证)(?:已)?(?:通过|没通过|不通过|未通过|失败)(?:了)?$/;
+  const after = /^◇(?:这个版本|这版)?[，,]?(?:我|我们)?(?:已|已经)?(?:试过|测过|复测过)(?:了)?[，,。]?(?:没问题|通过|正常|还是不行|还有问题)(?:了)?$/;
+  if (!tried.test(message) && !verdict.test(message) && !after.test(message)) return;
+  return { oid, failed: /没通过|未通过|不通过|不行|有问题|失败/.test(message.replace("没有问题", "")) };
+}
