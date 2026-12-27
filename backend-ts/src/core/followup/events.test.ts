@@ -185,3 +185,22 @@ test("来源查不到且下一次补查会错过承诺，提前告诉主人一�
   expect(notices()).toHaveLength(1);
   expect(b.core.store.all("select text from conversation where channel='承诺报告'")).toHaveLength(1);
 });
+
+test("补查第一页凑齐字段也要等后页核实，冲突时不先交回一份错误草稿", async () => {
+  const { b, create, event, get, check, mock, checks } = await open();
+  const id = await create("后页还有不同确认");
+  const end = Promise.withResolvers<Frame>();
+  mock(async ({ cursor }) => cursor ? end.promise : {
+    sourceKey: source.key, records: [event("u", "时间单位确认为秒"), event("ten", "数量上限确认为 10")],
+    through: null, nextCursor: "next", coverage: "partial",
+  });
+  await check(id, (await get(id)).version, "check-pages-order");
+  await until(() => expect(checks.length).toBe(2));
+  const premature = b.core.store.all("select text from conversation where text like '%草稿已整理%'");
+  end.resolve({ sourceKey: source.key, records: [event("twenty", "数量上限确认为 20")],
+    through: b.clock.now(), nextCursor: null, coverage: "complete" });
+  await until(() => expect(b.core.store.get("select last_ok_at from todo_sources where todo=?", id)?.last_ok_at).toBe(b.clock.now()));
+  expect(premature).toHaveLength(0);
+  expect((await get(id)).conflicts).toHaveLength(1);
+  expect(b.core.store.get("select who,state from todos where id=?", id)).toMatchObject({ who: "agent", state: "open" });
+});
