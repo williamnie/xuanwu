@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { bench, type Bench } from "../../exam/bench.ts";
+import { subjectsOf } from "../../subjects.ts";
 import type { EffectObservation, EffectPlan, EffectSource, ReleaseObservation, ReleaseProfile } from "./effectTypes.ts";
 
 const A = "a".repeat(40), P = "c".repeat(40), B = "b".repeat(40);
@@ -10,12 +11,13 @@ afterEach(() => { lab?.dispose(); lab = undefined; });
 async function open(trigger: ReleaseProfile["trigger"] = "none") {
   const source: EffectSource = {
     deliveryId: "delivery-one", version: "owner-view-one", rev: 1, candidateId: "candidate-b", attemptId: "attempt-one",
-    nodeId: "local", cwd: "~/project", oid: B, basis: A, limit: trigger === "auto" ? "deploy" : "push",
+    nodeId: "local", cwd: "~/project", oid: B, basis: A, limit: trigger === "none" ? "push" : "deploy",
     author: { jobRef: "J1", agent: "codex", thread: "same-thread" },
     repository: { root: "/fixture/project", gitDir: "/fixture/project/.git", commonDir: "/fixture/project/.git", branch: target.ref, objectFormat: "sha1" },
   };
   const profile: ReleaseProfile = { projectId: 1, revision: 3, remoteName: "origin", targetKey: target.targetKey, ref: target.ref, trigger,
-    ...(trigger === "none" ? {} : { environment: "dev", riskAcknowledged: true, verify: { adapter: "fixture", resource: "dev", checks: ["export"] } }) };
+    ...(trigger === "none" ? {} : { environment: "dev", riskAcknowledged: true, verify: { adapter: "fixture", resource: "dev", checks: ["export"] } }),
+    ...(trigger === "manual" ? { build: { paths: ["export.md"] } } : {}) };
   const facts: EffectObservation & { authorRange: string[] } = {
     repository: source.repository, target, head: B, remoteBefore: A, range: [B], authorRange: [B], strictAuthor: true, fastForward: true,
   };
@@ -24,6 +26,7 @@ async function open(trigger: ReleaseProfile["trigger"] = "none") {
   let preparing: (() => void) | undefined;
   let originalPlan: EffectPlan | undefined;
   const world: Bench = lab = await bench({
+    packages: [{ id: "release-fixture", actions: [], watchSources: () => [{ key: "fixture:qa", label: "假测试群", actors: [{ key: "tester:1", label: "测试同事" }] }] }],
     effects: {
       source: id => id === source.deliveryId ? source : undefined,
       profile: () => profile,
@@ -122,4 +125,47 @@ test("推送即上线只跟这次流水线，重启后上线失败也不再推�
   expect(world.core.effects!.get(first.effectId)).toMatchObject({ occurred: "yes", verified: "fail" });
   expect(counters.push).toBe(1);
   expect(counters.deploy).toBe(0);
+});
+
+test("复测通过只问主人，待正式环境核实对应版本后才结束原待办", async () => {
+  const { world, source, plan, counters, release } = await open("manual");
+  const actor = { id: "phone-fixture", name: "测试手机" };
+  const deploy = () => world.core.effects!.plan(source.deliveryId, source.version, "deploy", actor);
+  const pushed = await plan();
+  expect(world.core.gate.approve(Number(pushed.actionRef.slice(1)), actor.id)).toBe(true);
+  await world.settle();
+  const owner = await world.turn("owner", "等测试同事试过这版，再问我是否上线正式版");
+  const id = world.core.watches.open({ title: "等复测再问上线", waitingFor: "复测 B", sourceKeys: ["fixture:qa"],
+    objectKey: "test-export", targetVersion: B, reportBy: world.clock.now() + 30 * 60_000, finishWhen: "问过主人并核实上线结果",
+    criteria: [{ id: "qa", label: "测试同事试过", actorKey: "tester:1", accepted: ["复测通过"] }],
+    releaseAfter: { deliveryId: source.deliveryId },
+  }, owner);
+  world.end();
+  const row = () => world.core.store.get("select state, next_kind from todos where id=?", id);
+  const tell = (seq: string, oid: string, body: string) => world.core.deliver({ who: "other", name: "测试同事", channel: "假测试群", body,
+    observed: [{ sourceKey: "fixture:qa", sourceId: seq, actorKey: "tester:1", objectKey: "test-export", targetVersion: oid,
+      occurredAt: world.clock.now(), evidenceRef: seq, text: body }] });
+
+  tell("old", A, "复测通过");
+  tell("received", B, "收到");
+  expect(row()).toMatchObject({ state: "open", next_kind: "wait_for" });
+  await expect(deploy()).rejects.toThrow("复测");
+  tell("current", B, "复测通过");
+  expect(row()).toMatchObject({ state: "open", next_kind: "ask_owner" });
+  expect(counters.deploy).toBe(0);
+  await expect(deploy()).rejects.toThrow("主人");
+  const decision = subjectsOf(world.core).rows.find(one => one.subjectKey === `todo:${id}`)!.pending[0];
+  world.core.todos.answer(decision.subjectKey, decision.version, { choiceId: decision.choices![0].id }, actor.name);
+  expect(row()).toMatchObject({ state: "open", next_kind: "wait_for" });
+  expect(counters.deploy).toBe(0);
+  const scheduled = await deploy();
+  expect(world.core.gate.approve(Number(scheduled.actionRef.slice(1)), actor.id)).toBe(true);
+  await world.settle();
+  expect(counters.deploy).toBe(1);
+  expect(row()?.state).toBe("open");
+  await world.reboot();
+  release({ runId: "run-b", sourceOid: B, state: "succeeded", servedVersion: B, checks: { export: true } });
+  await world.core.effects!.reconcile(scheduled.effectId);
+  expect(row()?.state).toBe("done");
+  expect(counters.deploy).toBe(1);
 });
