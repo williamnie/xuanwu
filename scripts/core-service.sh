@@ -34,9 +34,12 @@ load() { # 刚停完马上装，launchd 有时会说忙，多试几次
 
 copy_code() {
   local bun="$1" new="$APP.new"
-  git -C "$ROOT" diff --quiet HEAD -- backend-ts docs/design-system scripts/agent-hooks skills || say "注意：没提交的改动不会装上去"
+  # 网页和桌宠共用 Markdown 渲染器，Bun 在服务启动后才会打包网页。
+  local paths=(backend-ts docs/design-system scripts/agent-hooks skills
+    desktop/pet/web/markdown.js desktop/pet/web/markdown.d.ts desktop/pet/web/vendor)
+  git -C "$ROOT" diff --quiet HEAD -- "${paths[@]}" || say "注意：没提交的改动不会装上去"
   rm -rf "$new"; mkdir -p "$new"
-  git -C "$ROOT" archive HEAD backend-ts docs/design-system scripts/agent-hooks skills | tar -x -C "$new"
+  git -C "$ROOT" archive HEAD "${paths[@]}" | tar -x -C "$new"
   git -C "$ROOT" rev-parse --short HEAD > "$new/COMMIT"
   (cd "$new/backend-ts" && "$bun" install --frozen-lockfile --production >/dev/null) || die "依赖没装上"
 }
