@@ -12,7 +12,7 @@ import { Nodes } from "../node/nodes.ts";
 let dir = "", lab: Bench | undefined, nodes: Nodes | undefined;
 afterEach(() => { lab?.dispose(); nodes?.close(); lab = nodes = undefined; if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-async function open(options: { commit?: boolean; remote?: boolean } = {}) {
+async function open(options: { commit?: boolean; remote?: boolean; ran?: { command: string; code: number | null } } = {}) {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-change-")));
   const cwd = join(dir, "repo"), hub = join(dir, "hub");
   mkdirSync(cwd);
@@ -39,7 +39,7 @@ async function open(options: { commit?: boolean; remote?: boolean } = {}) {
       git("add", "--", "export.txt");
       git("commit", "-qm", "B");
     }
-    job.step({ thread: "author-fictional-session", said: "已经全部测过，一切通过" });
+    job.step({ thread: "author-fictional-session", said: "已经全部测过，一切通过", ran: options.ran });
     return { done: Promise.resolve(), async stop() { return true; } };
   } };
   const hands = await openHands({ dir: hub, home: dir, now: Date.now, rules: () => ({}), coders: () => [coder], isolate: async () => false });
@@ -111,4 +111,53 @@ test("真实推送会不会上线还没核清时，编辑阶段也先停下", as
     expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "blocked", reason: expect.stringContaining("上线") });
   });
   expect(starts).toHaveLength(0);
+});
+
+test("缺退出码不能盖验收章，原候选的真实通过证据才可交回本地结果", async () => {
+  for (const code of [null, 0]) {
+    const { opened, cwd } = await open({ ran: { command: "bun test ./export.test.ts", code } });
+    try {
+      const task = "修好导出时间；验收：检查导出测试";
+      opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
+      await opened.pass(6);
+      await wait(() => {
+        opened.core.tick();
+        expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "checking", evidence: [{ exitCode: code }] });
+      });
+      const change = opened.core.changes!.forJob(1)!;
+      const check = { deliveryId: change.deliveryId, rev: change.rev, candidateId: change.candidateId!, attemptId: change.attemptId,
+        items: [{ requirementId: "r1", verdict: "pass" as const, refs: [change.evidence[0].id], reason: "导出测试通过，覆盖时间说明" }] };
+      expect(() => opened.core.changes!.check({ ...check, candidateId: "另一个版本" }, change.attemptId)).toThrow();
+      if (code === null) {
+        expect(() => opened.core.changes!.check(check, change.attemptId)).toThrow("退出码");
+        expect(opened.core.changes!.forJob(1)?.phase).toBe("checking");
+      } else {
+        opened.core.changes!.check(check, change.attemptId);
+        await wait(() => {
+          opened.core.tick();
+          expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "delivered", limit: "commit" });
+        });
+      }
+    } finally {
+      opened.dispose();
+      nodes?.close();
+      rmSync(dir, { recursive: true, force: true });
+      lab = nodes = undefined;
+    }
+  }
+});
+
+test("看板模型不能凭一段自报结束，主人亲手结单保留手工结论", async () => {
+  const { opened, issues, cwd } = await open();
+  await issues.page!.press({ act: "create", project: cwd, goal: "修复导出时间", queue: true });
+  await wait(() => {
+    opened.core.tick();
+    expect(opened.core.changes!.forJob(1)?.phase).toBe("checking");
+  });
+  const action = issues.actions.find(one => one.name === "move_issue")!;
+  expect(await action.run({ issues: [1], to: "done", note: "它说测过了" }, "")).toMatchObject({ ok: false });
+  expect((issues.page!.view() as Board).issues[0].status).toBe("doing");
+  await issues.page!.press({ act: "move", issues: [1], to: "done" });
+  expect((issues.page!.view() as Board).issues[0]).toMatchObject({ status: "done", note: expect.stringContaining("自己定的") });
+  expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "manual", evidence: [] });
 });
