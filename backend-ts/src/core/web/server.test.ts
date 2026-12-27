@@ -558,3 +558,13 @@ test("流水标清以前没分的用量；每日美元提醒能在网页改，�
   expect(after.dailyUsdAlert).toBe(1.25);
   expect(talk(after, "system").join("")).toContain("1.25 美元");
 });
+
+test("它在想的时候说得出正在做哪一步，做完就没了", async () => {
+  const web = await openWeb([call("read_file", { path: "没有.txt" }), async () => { await Bun.sleep(150); return say("没找到"); }].map(step => typeof step === "function" ? step : say([step], { stopReason: "toolUse" })) as never);
+  const live = await web.watch();
+  await web.post("say", { text: "看看那个文件" });
+  await web.until(s => s.talk.some(line => line.text.includes("没找到")));
+  expect(live.seen.some(s => s.thinking?.doing === "read_file")).toBe(true);
+  expect((await web.state()).thinking).toBeNull();
+  live.close();
+});

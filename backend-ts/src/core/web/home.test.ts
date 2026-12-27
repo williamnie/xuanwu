@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { fauxAssistantMessage as say } from "@earendil-works/pi-ai";
 import { closeWeb, lab, openWeb } from "../exam/web.ts";
 import type { BoardIssue } from "../packages/issues/issues.ts";
-import { cardsOn, homeOf, pageOf, waitingCount } from "./homeRows.ts";
+import { cardsOn, homeOf, itemOf, jobTitle, pageOf, waitingCount } from "./homeRows.ts";
 import type { State } from "./state.ts";
 
 afterEach(closeWeb);
@@ -90,4 +90,21 @@ test("网页拿到的待办说清楚是不是在等主人回答，还有最后�
   const { todos } = await web.state();
   expect(todos.find(one => one.title === "问你的")).toMatchObject({ asking: true, at });
   expect(todos.find(one => one.title === "自己接着做的")).toMatchObject({ asking: false, at });
+});
+
+test("网址能指到一张 issue、一个会话，刷新还在；乱写的编号当没写，插件关了回首页", () => {
+  const s = make({}, [issue(12, {})]);
+  s.pages.push({ id: "remote", name: "会话", view: {} });
+  expect([pageOf("issues/12", s), itemOf("issues/12")]).toEqual(["issues", "12"]);
+  const session = "remote/" + encodeURIComponent("claude:ab/c-1");
+  expect([pageOf(session, s), itemOf(session)]).toEqual(["remote", "claude:ab/c-1"]);
+  expect(itemOf("issues")).toBe("");
+  expect(itemOf("remote/%E0%A4%A")).toBe("");
+  expect(pageOf("issues/12", make())).toBe("home");
+});
+
+test("派出去的活用 issue 的标题；不是 issue 的取交代的第一行，不把整篇交代摆出来", () => {
+  const job = (ref: string, task: string) => ({ ref, kind: "code", task, progress: "", startedAt: NOW });
+  const s = make({ jobs: [job("J1", "很长的交代"), job("J2", "\n## 修登录按钮\n\n背景：一大段")] }, [issue(3, { title: "加导出", job: "J1" })]);
+  expect(s.jobs.map(one => jobTitle(s, one))).toEqual(["加导出", "修登录按钮"]);
 });

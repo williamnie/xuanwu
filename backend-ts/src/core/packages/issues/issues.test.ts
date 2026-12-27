@@ -174,6 +174,8 @@ test("看板详情列出同一单多轮实际提交，忽略口头汇报和其�
   const second = git("rev-parse", "--short", "HEAD");
   await lab.drag([1], "done");
   await lab.drag([2], "queued");
+  // 单独一页要能直接打开很早以前做完的，所以详情里带着那张卡。
+  expect(lab.pack().page!.show!("1")).toMatchObject({ issue: { id: 1, ref: "Issue #1" } });
   expect(lab.pack().page!.show!("1")).toMatchObject({ commits: [
     { hash: first, subject: "完成 J1" }, { hash: second, subject: "完成 J2" },
   ] });

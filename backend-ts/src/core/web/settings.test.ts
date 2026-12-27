@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { settingsItems, settingsRoute, needsAttention } from "./settings.ts";
+import { settingsGroups, settingsItems, settingsRoute, needsAttention } from "./settings.ts";
 import type { State } from "./state.ts";
 
 const real = { real: true, models: {}, files: {}, mcp: [] } as unknown as State;
@@ -38,4 +38,13 @@ test("差密钥、模型出错或备份失败时设置有点，恢复后点消�
   state.backup = { last: 2 };
   expect(needsAttention(state)).toBe(false);
   expect(needsAttention({ real: false } as State)).toBe(false);
+});
+
+test("设置归成六组，每个分类正好在一组里，没有能用的分类就不摆那一组", () => {
+  const full = { ...real, setup: { accounts: {} } } as State;
+  const groups = settingsGroups(full);
+  expect(groups.map(one => one.name)).toEqual(["模型和用量", "连接", "权限", "记忆和技能", "通用", "高级"]);
+  expect(groups.flatMap(one => one.items.map(([id]) => id)).sort()).toEqual(settingsItems(full).map(([id]) => id).sort());
+  for (const { items } of groups) expect(items.length).toBeGreaterThan(0);
+  expect(settingsGroups({ real: false } as State).flatMap(one => one.items.map(([id]) => id))).toContain("world");
 });

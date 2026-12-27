@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AppCard, checkAppContract } from "../../../app/appContract.ts";
-import type { AppAgentSession } from "../../../app/appSessionContract.ts";
+import type { AppAgentSession, AppAgentSessionList } from "../../../app/appSessionContract.ts";
 import type { ContinuationCapability, ContinuationInput, ContinuationUpdate } from "../../../app/sessionContinuationTypes.ts";
 import type { FileRules } from "../files.ts";
 import { openEar, type Mouth } from "./ear.ts";
@@ -66,7 +66,7 @@ async function open(rules: () => FileRules = () => ({}), mouth = fakeMouth()) {
   const say = async (text: string, key = `phone-${text.length}-${Math.random().toString(36).slice(2, 10)}`, id = `claude:${CLAUDE}`) =>
     (await pack.phone!.ask(`agent-sessions/${encodeURIComponent(id)}/messages`, { text, client_message_id: key }))!.value as { message_id: string; status: string; reason?: string };
   return { ...pc, mouth, beat, cards, session, say, press: (card: AppCard, decision: string, choice_id?: string) => pack.phone!.press(card, { decision, choice_id }), changes: () => changed,
-    unplug: (yes: boolean) => { up = !yes; }, restart: () => { pack.close?.(); pack = start(); }, phone: () => pack.phone! };
+    unplug: (yes: boolean) => { up = !yes; }, restart: () => { pack.close?.(); pack = start(); }, phone: () => pack.phone!, page: () => pack.page! };
 }
 /** 主人十点说了一句，一分钟后答完。 */
 async function stopped(answer = "改好了，按钮现在是蓝色。") {
@@ -294,4 +294,20 @@ test("要批准的弹成加急卡，选项是它自己给的；点了才放行�
   [card] = await o.cards();
   expect([card.label, card.choices, card.intent]).toEqual(["Claude · 在等你批准", undefined, undefined]);
   expect(card.body).toContain("终端");
+});
+
+test("网页上也能看自己的会话：一份名单、点开一个看每轮说了什么；只能看，不能从网页往里说话", async () => {
+  const o = await stopped();
+  await o.beat();
+  const page = o.page();
+  const list = await page.show!("") as AppAgentSessionList;
+  expect(list.sessions[0]).toMatchObject({ id: `claude:${CLAUDE}`, agent: "claude", open: true });
+  const one = await page.show!(`claude:${CLAUDE}`) as AppAgentSession;
+  expect(one.turns.at(-1)).toMatchObject({ user: "把按钮改成蓝色", assistant: "改好了，按钮现在是蓝色。" });
+  expect(one.resume_command).toContain(CLAUDE);
+  await expect((async () => await page.show!("claude:没有这个"))()).rejects.toThrow("没有这个会话");
+  await expect((async () => await page.press({ act: "say", text: "推上去" }))()).rejects.toThrow();
+  expect(o.mouth.sent).toEqual([]);
+  // 一直推给网页的那份只有一个数，名单点开才拿。
+  expect(JSON.stringify(page.view()).length).toBeLessThan(60);
 });
