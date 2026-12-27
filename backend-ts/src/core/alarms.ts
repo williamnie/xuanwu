@@ -1,17 +1,22 @@
 import type { Clock } from "./clock.ts";
+import { cronOf, cronText, nextCron } from "./cron.ts";
 import type { Row, Store } from "./db.ts";
 import { Refused } from "./turn.ts";
 
 export interface Alarm extends Row {
-  id: number; at: number; why: string; say: string | null; repeat: Repeat | null; todo: number | null; from_todo: number; by_owner: number; state: string; day: number | null;
+  id: number; at: number; why: string; say: string | null; repeat: string | null; todo: number | null; from_todo: number; by_owner: number; state: string; day: number | null;
 }
-export type Repeat = "daily" | "weekly" | "monthly";
+const PLAIN: Record<string, { zh: string; en: string }> = { daily: { zh: "每天", en: "Daily" }, weekly: { zh: "每周", en: "Weekly" }, monthly: { zh: "每月", en: "Monthly" } };
+/** 重复写成 daily、weekly、monthly，或者五段 cron。存进库之前先过这里。 */
+export const repeatOf = (text: string): string => Object.hasOwn(PLAIN, text.trim()) ? text.trim() : cronOf(text);
+export const isCron = (repeat: string): boolean => !Object.hasOwn(PLAIN, repeat);
+export const repeatText = (repeat: string, language: "zh" | "en"): string => PLAIN[repeat]?.[language] ?? cronText(repeat, language);
 
 /** 闹钟：到点叫醒它，或者把写好的文字原样送给主人（不经过模型）。 */
 export class Alarms {
   constructor(private readonly store: Store, private readonly clock: Clock) {}
 
-  set(input: { at: number; why: string; say?: string; repeat?: Repeat; todo?: number; fromTodo?: boolean; byOwner: boolean }): number {
+  set(input: { at: number; why: string; say?: string; repeat?: string; todo?: number; fromTodo?: boolean; byOwner: boolean }): number {
     return this.store.insert("alarms", { at: input.at, why: input.why, say: input.say, repeat: input.repeat, day: input.repeat === "monthly" ? new Date(input.at).getDate() : undefined, todo: input.todo, from_todo: input.fromTodo ? 1 : 0, by_owner: input.byOwner ? 1 : 0 });
   }
 
@@ -39,6 +44,12 @@ export class Alarms {
   /** 响过了。要重复的直接定到下一次；停机错过的那几次不补响。 */
   fired(alarm: Alarm): void {
     if (!alarm.repeat) { this.store.run("update alarms set state='fired' where id=?", alarm.id); return; }
+    if (isCron(alarm.repeat)) {
+      const at = nextCron(alarm.repeat, Math.max(alarm.at, this.clock.now()));
+      if (at === undefined) this.store.run("update alarms set state='fired' where id=?", alarm.id);
+      else this.store.run("update alarms set at=? where id=?", at, alarm.id);
+      return;
+    }
     const next = new Date(alarm.at);
     const day = alarm.day ?? next.getDate();
     let step = 0;

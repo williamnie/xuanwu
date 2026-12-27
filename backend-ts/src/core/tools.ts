@@ -1,9 +1,11 @@
 import { chinese, type Translate } from "./words.ts";
+import { isCron, repeatOf, repeatText } from "./alarms.ts";
 import { type AgentSession, createToolSearchExtension, type ExtensionFactory, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Static, type TObject, Type } from "typebox";
 import { fileLine, filesOf } from "./attachments.ts";
-import { parseTime, stamp } from "./clock.ts";
+import { MINUTE, parseTime, stamp } from "./clock.ts";
 import { type Core, TASK } from "./core.ts";
+import { nextCron } from "./cron.ts";
 import { type GrantSpec, printOf } from "./gateRows.ts";
 import type { Receipt } from "./journal.ts";
 import { type Action, levelOf } from "./package.ts";
@@ -162,12 +164,18 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }, false),
 
     tool("set_alarm", "定一个闹钟。写了 say 就是给主人的提醒，到点原样送到，不经过你；没写 say 就是到点叫醒你做 why 里写的事。跟某件待办有关的下次再看，用 save_todo 的 next_at 就行。", Type.Object({
-      at: S("几点响"), why: S("为什么定、到时候要做什么"), say: O("到点原样说给主人的话"),
-      repeat: Type.Optional(oneOf(["daily", "weekly", "monthly"], "要重复才填")),
+      at: O("几点响，YYYY-MM-DD HH:mm。repeat 写了 cron 就不用填，要从以后某个时间起算才填"), why: S("为什么定、到时候要做什么"), say: O("到点原样说给主人的话"),
+      repeat: O("要重复才填。从 at 起每天、每周、每月同一时间写 daily、weekly、monthly（每月最后一天用 monthly，at 写 31 号）；别的写标准五段 cron“分 时 日 月 周”，按当地时间，例如工作日九点 0 9 * * 1-5，每两小时 0 */2 * * *。两次至少隔 10 分钟"),
     }), (args, turn) => {
-      const at = future(core, args.at);
-      const id = alarms.set({ at, why: args.why, say: args.say, repeat: args.repeat, byOwner: byOwner(turn) });
-      return did(turn, t => t("定了{0} R{1}：{2} {3}", t(args.say ? "提醒" : "闹钟"), id, stamp(at, t === chinese ? "zh" : "en"), args.say ?? args.why));
+      const repeat = args.repeat?.trim() ? repeatOf(args.repeat) : undefined, cron = repeat && isCron(repeat) ? repeat : undefined;
+      if (!args.at && !cron) throw new Refused("要写 at：几点响");
+      const from = args.at ? future(core, args.at) : undefined;
+      const at = cron ? nextCron(cron, from === undefined ? core.clock.now() : from - MINUTE)! : from!;
+      const id = alarms.set({ at, why: args.why, say: args.say, repeat, byOwner: byOwner(turn) });
+      return did(turn, t => {
+        const language = t === chinese ? "zh" : "en";
+        return t("定了{0} R{1}：{2} {3}", t(args.say ? "提醒" : "闹钟"), id, stamp(at, language) + (repeat ? t("（{0}）", repeatText(repeat, language)) : ""), args.say ?? args.why);
+      });
     }),
 
     tool("stop", "停掉、取消、收起或暂停：待办 T、等着执行的动作或卡片 A、闹钟 R、活 J、长期授权 G。停一件待办，它名下的动作、活和闹钟一起停。主人说全都停，就传 all，长期授权也一起暂停。返回真正停到了哪一步，照着告诉主人。", Type.Object({

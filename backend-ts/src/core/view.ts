@@ -1,4 +1,5 @@
 import { fileLine, filesOf } from "./attachments.ts";
+import { isCron, repeatText } from "./alarms.ts";
 import { atHour, DAY, hm, stamp } from "./clock.ts";
 import type { Row } from "./db.ts";
 import type { Mail } from "./inbox.ts";
@@ -67,7 +68,7 @@ export function viewText(core: Core, turn: Turn): string {
   const overdue = open.filter(row => row.next_at && row.next_at <= now);
   lines.push(...list("说好的时间过了、还没更新的", overdue.map(row => `T${row.id} ${row.title}，本来说好 ${stamp(row.next_at)} ${row.next_text}`)));
   const alarmRows = alarms.waiting().filter(alarm => !alarm.from_todo);
-  lines.push(...list("定好的闹钟和提醒", alarmRows.map(a => `R${a.id} ${stamp(a.at)}${a.repeat ? `（${{ daily: "每天", weekly: "每周", monthly: "每月" }[a.repeat]}）` : ""} ${a.say ? `提醒主人“${a.say}”` : a.why}${a.state === "paused" ? "（暂停了）" : ""}`)));
+  lines.push(...list("定好的闹钟和提醒", alarmRows.map(a => `R${a.id} ${stamp(a.at)}${a.repeat ? `（${repeatText(a.repeat, "zh")}${isCron(a.repeat) ? `，cron ${a.repeat}` : ""}）` : ""} ${a.say ? `提醒主人“${a.say}”` : a.why}${a.state === "paused" ? "（暂停了）" : ""}`)));
 
   const did = journal.actions(today).filter(row => row.outcome === "done" || row.outcome === "failed");
   lines.push(...list("今天做过", did.reverse().map(row => `${hm(row.started)} A${row.id} ${gate.preview(row as never)}，${row.outcome === "done" ? "成功" : `没成（${clip(row.receipt ?? "", 200)}）`}`)));

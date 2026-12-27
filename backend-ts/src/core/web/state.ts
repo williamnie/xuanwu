@@ -8,6 +8,7 @@ import type { McpView } from "../packages/mcp.ts";
 import { type Line, todayTalk } from "./history.ts";
 import type { Core } from "../core.ts";
 import { DAY } from "../clock.ts";
+import { isCron, repeatText } from "../alarms.ts";
 import { usageLine } from "../usage.ts";
 import type { Row } from "../db.ts";
 
@@ -33,6 +34,7 @@ export interface State {
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
   waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null }>;
   grants: Array<{ ref: string; ban: boolean; text: string; state: string; seen: boolean }>;
+  /** repeat 是 daily、weekly、monthly，或者已经写成人话的 cron。 */
   alarms: Array<{ ref: string; at: number; text: string; repeat: string | null; paused: boolean }>;
   /** 新的在前。 */
   memory: Array<{ ref: string; kind: "owner" | "fact"; text: string; source: string; at: number }>;
@@ -92,7 +94,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
       };
     }),
     grants: gate.grants().map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row, t), state: row.state, seen: !!row.shown_at })),
-    alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat, paused: row.state === "paused" })),
+    alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat && isCron(row.repeat) ? repeatText(row.repeat, core.language) : row.repeat, paused: row.state === "paused" })),
     memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source === "主人说的" ? t("主人说的") : row.source, at: row.at })),
     skills: core.skills.list(true).map(({ name, when }) => { const { dir, files, from = "", commit = "", at = null, off = false, plugin = "" } = core.skills.about(name); return { name, when, steps: core.skills.steps(name), dir, files: files.slice(0, 300), from, commit: commit.slice(0, 8), at, off, plugin }; }),
     habits: core.habits().trim(),

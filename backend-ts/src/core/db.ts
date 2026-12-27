@@ -49,7 +49,7 @@ create table if not exists jobs (
 );
 create table if not exists alarms (
   id integer primary key autoincrement,
-  at integer not null, why text not null, say text, repeat text,
+  at integer not null, why text not null, say text, repeat text, -- daily | weekly | monthly | 五段 cron
   todo integer, from_todo integer not null default 0, by_owner integer not null,
   state text not null default 'set', -- set | paused | fired | void
   day integer                     -- 每月几号，短的月份过了还回到这天
