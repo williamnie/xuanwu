@@ -172,7 +172,20 @@ for (const [machine, revoke, extend, automatic, deployExisting, escaped] of [
   const getFeed = () => fetch(`http://127.0.0.1:${new URL(door!.url!).port}/api/app/feed`, { headers: { authorization: `Bearer ${token}` } })
     .then(answer => answer.json() as Promise<{ items: Array<{ card?: { id: string; updated_at: string; intent?: string; choices?: Array<{ id: string }> } }> }>);
   if (!extend) {
-    const before = await getFeed(), ready = before.items.find(one => one.card?.intent === "delivery_ready")?.card;
+    const before = await getFeed();
+    let ready = before.items.find(one => one.card?.intent === "delivery_ready")?.card;
+    if (onHub) {
+      const hidden = opened.core.snoozes.options(ready!.id)?.decision;
+      expect(hidden?.subjectKey).toBe(`delivery:${change.deliveryId}:prepare`);
+      const earlier = ready!;
+      const item = opened.core.snoozes.change(hidden!.subjectKey, hidden!.version, opened.clock.now() + 60_000);
+      expect((await getFeed()).items.some(one => one.card?.intent === "delivery_ready")).toBe(false);
+      opened.core.snoozes.change(item.subjectKey, item.version, null);
+      ready = (await getFeed()).items.find(one => one.card?.intent === "delivery_ready")?.card;
+      expect(ready!.id).not.toBe(earlier.id);
+      expect((await post(`cards/${earlier.id}/decision`, { decision: "approve", choice_id: "push", expected_updated_at: earlier.updated_at })).status).toBe(409);
+      expect(pushes).toBe(0);
+    }
     expect(ready?.choices?.map(one => one.id)).toEqual(["push"]);
     expect((await post(`cards/${ready!.id}/decision`, { decision: "approve", choice_id: "deploy", expected_updated_at: ready!.updated_at })).status).toBe(409);
     expect((await post(`cards/${ready!.id}/decision`, { decision: "approve", choice_id: "push", expected_updated_at: ready!.updated_at })).status).toBe(200);
