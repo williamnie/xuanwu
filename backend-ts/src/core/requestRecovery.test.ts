@@ -26,3 +26,14 @@ test("断网丢请求后只由原配对设备查回执或作废，迟到的原�
     expect(lab.core.store.all("select * from todos")).toHaveLength(1);
   } finally { lab.dispose(); }
 });
+
+test("撤回没收到的表单不适用于推送或部署请求", async () => {
+  const lab = await bench();
+  try {
+    const owner = { actor: "device:a", device: { id: "a", name: "甲" }, current: () => true };
+    const close = { op: "closeUnreceived", subjectKey: "delivery:" + crypto.randomUUID(), requestId: "effect-plan" };
+    expect((await writeSubject(lab.core, close, owner)).status).toBe(400);
+    expect(lab.core.store.all("select * from owner_requests")).toHaveLength(0);
+    expect((await writeSubject(lab.core, { ...close, subjectKey: close.subjectKey + ":prepare" }, owner)).status).toBe(200);
+  } finally { lab.dispose(); }
+});

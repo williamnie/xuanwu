@@ -313,3 +313,19 @@ test("选版未填路径时取实际变更，新增与删除各自标出所在�
   expect(starts[0].input.prompt).toContain("单位是秒");
   expect(starts[0].input.prompt).not.toContain("未提交内容");
 });
+
+test("老评审还在进行时，新产生的一百条历史记录不能把它从事项里挤掉", async () => {
+  const lab = await open([reviewer("other", true, true)]);
+  const { deliveryId } = lab.core.delivery!.openReview(input());
+  await until(() => { lab.core.tick(); expect(lab.core.delivery!.get(deliveryId)?.phase).toBe("running"); });
+  const now = lab.clock.now() + 1;
+  lab.core.store.tx(() => {
+    for (let i = 1; i <= 100; i++) lab.core.store.run(`insert into deliveries
+      (delivery_id,source_key,request_json,rev,version,phase,attempt_id,job_id,created_at,updated_at,kind)
+      values (?,?,?,1,1,'done',?,?,?,?, 'review')`,
+      "review-" + i, "chat:" + i + ":new", JSON.stringify(input()), "attempt-" + i, 1000 + i, now, now);
+  });
+  try {
+    expect(lab.core.delivery!.list().find(one => one.deliveryId === deliveryId)?.phase).toBe("running");
+  } finally { release?.(); }
+});
