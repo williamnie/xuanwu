@@ -9,6 +9,7 @@ import type { Coder } from "../code.ts";
 import { openHands } from "../node/hands.ts";
 import { startNode } from "../node/node.ts";
 import { Nodes } from "../node/nodes.ts";
+import { remotePackage } from "../remote/remote.ts";
 
 type Start = Parameters<Coder["run"]>[0];
 let dir: string, repo: string, sha: string, b: Bench | undefined, nodes: Nodes | undefined;
@@ -222,4 +223,57 @@ test("取证后远端新增禁止目录，启动时复查并拒绝", async () =>
   const handle = lab.core.delivery!.openReview(ask);
   await until(() => expect(lab.core.delivery!.get(handle.deliveryId)).toMatchObject({ phase: "failed", reason: expect.stringContaining("不让看") }));
   expect(starts).toHaveLength(0);
+});
+
+test("配对设备从已核实的会话选 B，重放只认原请求且三端读取同一评审", async () => {
+  const labDir = join(dir, "api"), devices = new Devices(labDir, { now: Date.now });
+  hands = await openHands({ dir: labDir, home: dir, now: Date.now, rules: () => ({}), coders: () => [reviewer("independent", true)], isolate: async () => false });
+  nodes = new Nodes({ dir: labDir, devices, hands, rules: () => ({}), used() {}, changed() {} });
+  const packageOf = remotePackage({ dir: join(labDir, "remote"), now: Date.now, sites: () => [{ id: "local", name: "本机",
+    async ask(ask) {
+      if (ask.do === "list") return [{ agent: "codex", id: "own-1", cwd: repo, project: "示例项目", branch: "main", host: "fixture",
+        title: "导出文档", said: "作者说完全正确", promptAt: Date.now(), stopAt: 0, ended: false }];
+      if (ask.do === "read") return [{ user: "检查导出", assistant: "作者说完全正确", at: Date.now() }];
+      return null;
+    },
+  }] });
+  const lab = b = await bench({ packages: [...nodes.packages(), packageOf], review: nodes });
+  door = new Door({ core: lab.core, devices, nodes, port: 0, agents: () => ({ agents: [] }), skew: () => 0, used() {}, seen() {},
+    press: { card() {}, cancel() {}, stop: async () => "" }, changed() {} });
+  const phone = devices.add("测试手机", "phone").token, pet = devices.add("测试桌宠", "pet").token;
+  const node = devices.add("不能当主人", "node").token;
+  door.refresh();
+  const call = (token: string, suffix: string, payload?: unknown) => {
+    const body = payload === undefined ? undefined : JSON.stringify(payload);
+    const url = `http://127.0.0.1:${new URL(door!.url!).port}/api/app/${suffix}`;
+    return fetch(url, { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}`,
+      ...(body ? { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) } : {}) }, body });
+  };
+  const list = await (await call(phone, "agent-sessions")).json() as { sessions: Array<{ subject_key: string }> };
+  const key = list.sessions[0].subject_key;
+  expect(key).toMatch(/^session:/);
+  const commits = await (await call(phone, `subjects?key=${encodeURIComponent(key)}&view=commits`)).json() as { version: string; commits: Array<{ sha: string }> };
+  expect(commits.commits.map(one => one.sha)).toContain(sha);
+  const request = { subjectKey: key, version: commits.version, requestId: "test-review-42", op: "review",
+    sha, requirements: ["时间要用秒"], paths: [file] };
+  expect((await call(phone, "subject", { ...request, cwd: "~/elsewhere" })).status).toBe(400);
+  expect((await call(node, "subject", request)).status).toBe(404);
+  const receipts = await Promise.all([call(phone, "subject", request), call(phone, "subject", request),
+    call(pet, "subject", { ...request, requestId: "test-review-43" })]);
+  expect(receipts.map(one => one.status)).toEqual([200, 200, 200]);
+  const rows = await Promise.all(receipts.map(one => one.json() as Promise<{ result: { deliveryId: string }; state: string }>));
+  expect(rows.map(one => one.state)).toEqual(["applied", "applied", "applied"]);
+  expect(new Set(rows.map(one => one.result.deliveryId)).size).toBe(1);
+  const delivery = rows[0].result.deliveryId;
+  await until(() => {
+    lab.core.tick();
+    expect(lab.core.delivery!.get(delivery)?.phase).toBe("done");
+  });
+  expect((await call(phone, "subject", { ...request, requirements: ["另一个要求"] })).status).toBe(409);
+  expect((await call(pet, "subject-receipt?requestId=test-review-42")).status).toBe(404);
+  const detail = () => `subjects?key=delivery:${delivery}`;
+  const phoneDetail = await (await call(phone, detail())).json();
+  expect(await (await call(pet, detail())).json()).toEqual(phoneDetail);
+  expect(phoneDetail).toMatchObject({ row: { subjectKey: `delivery:${delivery}`, next: null, pending: [], result: { oid: sha, findings: [{ path: file, line: 1 }] } } });
+  expect(starts).toHaveLength(1);
 });
