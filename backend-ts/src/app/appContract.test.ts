@@ -18,6 +18,8 @@ describe("app.v1 contract", () => {
     expect(checkAppContract("app.subject_commits.v1", review.commits)).toEqual([]);
     expect(checkAppContract("app.subject_review.v1", review.request)).toEqual([]);
     expect(checkAppContract("app.subject_receipt.v1", review.receipt)).toEqual([]);
+    expect(checkAppContract("app.subject_receipt.v1", review.takeoverReceipt)).toEqual([]);
+    expect(checkAppContract("app.subject_receipt.v1", review.watchReceipt)).toEqual([]);
     expect(checkAppContract("app.status.v1", review.status)).toEqual([]);
     expect(checkAppContract("app.push_test.v1", fixture("push_test.json"))).toEqual([]);
     expect(checkAppContract("app.push_health.v1", fixture("push_health.json"))).toEqual([]);

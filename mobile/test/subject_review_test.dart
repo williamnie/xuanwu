@@ -93,6 +93,36 @@ Future<ReviewFixture> openReviewSheet(
 }
 
 void main() {
+  testWidgets('接手不需要选评审提交，登记之后要再确认', (tester) async {
+    final repo = await openReviewSheet(tester);
+    await tester.tap(find.text('接手修改'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '补全导出时间的说明');
+    await tester.tap(find.text('登记接手'));
+    await tester.pumpAndSettle();
+    expect(repo.posts, 1);
+    expect(find.textContaining('等待你确认'), findsOneWidget);
+  });
+
+  testWidgets('等下一版需选基线和将来的报告时间', (tester) async {
+    final repo = await openReviewSheet(tester);
+    await tester.tap(find.text('等下一版'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始等版'));
+    await tester.pumpAndSettle();
+    expect(repo.posts, 0);
+    await tester.tap(find.text('从哪个提交往后等'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('123456789012  导出时间说明').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'docs/export.md');
+    await tester.enterText(find.byType(TextField).at(1), '2099-03-12 09:30');
+    await tester.tap(find.text('开始等版'));
+    await tester.pumpAndSettle();
+    expect(repo.posts, 1);
+    expect(find.textContaining('已开始等下一版'), findsOneWidget);
+  });
+
   testWidgets('手机选出全长提交号，丢了回复时查询原编号', (tester) async {
     final repo = await openReviewSheet(tester, dropResponse: true);
     await tester.tap(find.text('选一个提交'));

@@ -30,6 +30,11 @@ void main() {
     expect(SubjectReview.fromJson(request).toJson(), request);
     expect(SubjectReceipt.fromJson(receipt).applied, isTrue);
     expect(SubjectReceipt.fromJson(receipt).toJson(), receipt);
+    for (final key in ['takeoverReceipt', 'watchReceipt']) {
+      final json = flow[key] as Json;
+      expect(SubjectReceipt.fromJson(json).applied, isTrue);
+      expect(SubjectReceipt.fromJson(json).toJson(), json);
+    }
     expect(AppStatus.fromJson(status).toJson(), status);
   });
   test('倒数露面带上这一轮的版本', () {

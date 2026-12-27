@@ -22,6 +22,18 @@
     "state": "applied",
     "result": { "deliveryId": "d-example", "rev": 1 }
   },
+  "takeoverReceipt": {
+    "subjectKey": "session:1111111111111111111111111111111111111111111111111111111111111111",
+    "requestId": "fixture-takeover-1",
+    "state": "applied",
+    "result": { "todoId": 32, "rev": 1, "actionRef": "A12" }
+  },
+  "watchReceipt": {
+    "subjectKey": "session:1111111111111111111111111111111111111111111111111111111111111111",
+    "requestId": "fixture-watch-1",
+    "state": "applied",
+    "result": { "todoId": 42, "rev": 1 }
+  },
   "status": {
     "waiting": 0,
     "running": 1,
