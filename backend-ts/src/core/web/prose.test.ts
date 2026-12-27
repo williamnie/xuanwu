@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { prose } from "./dom.ts";
+import { canFold } from "./talk.ts";
 
 // 两端用同一段原文。只记录生成的节点和属性，布局另用浏览器检查。
 class Element {
@@ -28,7 +29,7 @@ function web(text: string) {
 function pet(text: string) {
   const read = (name: string) => readFileSync(new URL("../../../../desktop/pet/web/" + name, import.meta.url), "utf8");
   const root = new Element("div");
-  const context = { document, root, text };
+  const context = { document, root, text, URL };
   for (const [, file] of read("index.html").matchAll(/<script src="([^"]+)"/g)) {
     if (file === "pet.js") break;
     runInNewContext(read(file), context);
@@ -55,8 +56,20 @@ for (const [name, render] of Object.entries({ web, pet })) {
     expect(box.find("h2")[0].textContent).toBe("验收");
     expect(box.find("blockquote")[0].find("strong")[0].textContent).toBe("进展");
     expect(box.find("li")).toHaveLength(2);
+    expect(box.find("input").map(el => "checked" in el.attrs)).toEqual([true, false]);
+    expect(box.find("input").every(el => "disabled" in el.attrs)).toBe(true);
     expect(box.find("table")).toHaveLength(0);
     expect(box.find("pre")[0].textContent).toContain("**原文**");
+  });
+
+  test(name + " 中文序号和裸链接保留，代码块里的序号不变", () => {
+    const box = render("下一步\n3、 核对 **结果**\n4、 见 https://example.org/r，稍后确认。\n\n~~~\n1、 原文\n~~~");
+    expect(box.find("ol")[0].attrs.start).toBe("3");
+    expect(box.find("li")).toHaveLength(2);
+    expect(box.find("strong")[0].textContent).toBe("结果");
+    expect(box.find("a")[0].textContent).toBe("https://example.org/r");
+    expect(box.textContent).toContain("，稍后确认。");
+    expect(box.find("pre")[0].textContent).toBe("1、 原文");
   });
 
   test(name + " 只有网页链接可以打开，不加载图片也不解释 HTML", () => {
@@ -69,3 +82,7 @@ for (const [name, render] of Object.entries({ web, pet })) {
     if (name === "web") expect(links[0].attrs.rel).toContain("noreferrer");
   });
 }
+
+test("主动消息里的问题加粗后仍显示全文", () => {
+  expect(canFold({ how: "proactive", id: 1, at: 0, from: "", text: "**同意验收吗？**", did: [], files: [] })).toBe(false);
+});
