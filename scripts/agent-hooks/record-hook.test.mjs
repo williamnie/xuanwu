@@ -40,6 +40,43 @@ test("玄武自己派的不记；编号不对、内容不对的不记；写不�
   assert.deepEqual([got.status, got.stdout, got.stderr], [0, "", ""]);
 });
 
+test("会话中确实跑过提交才记完整版本，失败和同名人后来改的版本不算", () => {
+  const dir = fresh(), cwd = join(dir, "repo");
+  mkdirSync(cwd);
+  const git = (...args) => {
+    const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  git("init", "-qb", "main");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
+  writeFileSync(join(cwd, "guide.md"), "A");
+  git("add", "--", "guide.md");
+  git("commit", "-qm", "A");
+  const base = git("rev-parse", "HEAD");
+  const native = (kind, id, extra = {}) => run(dir, "codex", { session_id: "s1", turn_id: "t1", cwd, tool_name: "Bash",
+    hook_event_name: kind, tool_use_id: id, tool_input: { command: "git commit -m 'next'" }, ...extra });
+  native("PreToolUse", "committed");
+  writeFileSync(join(cwd, "guide.md"), "B");
+  git("add", "--", "guide.md");
+  const output = git("commit", "-m", "next"), oid = git("rev-parse", "HEAD");
+  native("PostToolUse", "committed", { tool_response: { exit_code: 0, stdout: output } });
+  const proof = readdirSync(dir).find(one => /^commit-codex-s1-/.test(one));
+  assert.ok(proof);
+  const { at, ...binding } = JSON.parse(readFileSync(join(dir, proof), "utf8"));
+  assert.equal(typeof at, "number");
+  assert.deepEqual(binding, { v: 1, agent: "codex", sessionId: "s1", cwd, root: cwd, branch: "refs/heads/main", before: base, oid });
+
+  native("PreToolUse", "another");
+  writeFileSync(join(cwd, "guide.md"), "C");
+  git("add", "--", "guide.md");
+  git("commit", "-qm", "next");
+  native("PostToolUse", "another", { tool_response: { exit_code: 1, stdout: output } });
+  native("PostToolUse", "untagged", { tool_response: { exit_code: 0, stdout: output } });
+  assert.equal(readdirSync(dir).filter(one => /^commit-codex-s1-/.test(one)).length, 1);
+});
+
 test("Antigravity 要一个空对象的回话；一轮里重复来的只算第一次", () => {
   const dir = fresh();
   const ask = more => run(dir, "antigravity", { conversationId: "c1", cwd: "/", ...more });
