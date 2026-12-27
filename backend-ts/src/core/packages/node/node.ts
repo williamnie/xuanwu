@@ -10,6 +10,7 @@ import { type Coder, MOST } from "../code.ts";
 import type { FileRules } from "../files.ts";
 import type { Ask } from "../remote/ear.ts";
 import { type HandsOptions, openHands } from "./hands.ts";
+import { INSPECT_METHOD, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
 
 /** 中枢和干活的电脑之间说的话。 */
 export interface RunAsk { name: string; args: Record<string, unknown>; /** 动作编号；只是看的没有。 */ id: string; call: string; block: string[] }
@@ -38,9 +39,12 @@ export async function startNode(o: NodeOptions) {
   const lock = new Database(join(dir, "node.lock"), { create: true });
   try { lock.run("pragma busy_timeout=0"); lock.run("pragma locking_mode=exclusive"); lock.run("begin exclusive"); } catch { lock.close(); throw new Error("这台电脑上已经有一个在跑了"); }
   let block: string[] = [], stopped = false, most: number | undefined;
-  const rules = (): FileRules => {
+  const ownRules = (): FileRules => {
     const file = join(dir, "settings.json");
-    const own = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { files?: FileRules }).files ?? {} : {};
+    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { files?: FileRules }).files ?? {} : {};
+  };
+  const rules = (): FileRules => {
+    const own = ownRules();
     return { allow: own.allow, block: [...own.block ?? [], ...block] };
   };
   /** 在跑的活。 */
@@ -81,6 +85,10 @@ export async function startNode(o: NodeOptions) {
   }
 
   const handlers: Record<string, NodeCommandHandler> = {
+    async [INSPECT_METHOD](params, agent) {
+      if (isInspectAsk(params) && params.nodeId !== agent.nodeId) return inspectFailure(inspectLink(params), "denied");
+      return hands.inspectTarget(params, trace, undefined, ownRules());
+    },
     "core.title"(params) {
       const { ref, title } = params as { ref: string; title: string | null };
       titles.get(ref)?.(title);

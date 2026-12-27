@@ -11,6 +11,7 @@ import { openRepos, type Repo } from "../projects/repos.ts";
 import { type Mouth, openEar } from "../remote/ear.ts";
 import { sessionsPackage, type Working } from "../sessions.ts";
 import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
+import { inspectTarget } from "./inspectTarget.ts";
 
 export interface HandsOptions {
   watchClock?: CodeOptions["watchClock"];
@@ -21,7 +22,7 @@ export interface HandsOptions {
   onUsage?(used: Used): void; isolate?(): Promise<boolean>; /** 测试用。 */ shell?: Pick<ShellOptions, "env" | "limits">;
 }
 /** 一台电脑说自己有什么。 */
-export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[] }
+export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; delivery?: { v: 1; inspect: Array<"local" | "candidate"> } }
 export type Hands = Awaited<ReturnType<typeof openHands>>;
 export const CHUNK = 1_000_000;
 const MOST = 200_000_000;
@@ -53,7 +54,9 @@ export async function openHands(o: HandsOptions) {
     lacks(name: string): string | undefined {
       return ["code", "code_look", "look_code"].includes(name) && !o.coders().length ? "没装能派的代码 AI" : undefined;
     },
-    about: (): About => ({ os: process.platform, home, work, shell, coders: o.coders().map(({ id, name, problem, models }) => ({ id, name, problem: problem?.() ?? null, ...(models === false ? { models } : {}) })), sessions: sessions.now!().rows, working: sessions.working() }),
+    about: (): About => ({ os: process.platform, home, work, shell, coders: o.coders().map(({ id, name, problem, models }) => ({ id, name, problem: problem?.() ?? null, ...(models === false ? { models } : {}) })), sessions: sessions.now!().rows, working: sessions.working(), delivery: { v: 1, inspect: ["local", "candidate"] } }),
+    inspectTarget: (ask: unknown, log: Log, signal?: AbortSignal, current = rules()) =>
+      inspectTarget(ask, { home, work, rules: current, now: o.now, log, signal }),
 
     skills,
     /** 从这台拿走一份文件，一段一段的。过的是同一个门。 */

@@ -24,6 +24,7 @@ import { filesIn, inside } from "../../skills.ts";
 import { Busy, Refused } from "../../turn.ts";
 import { type About, CHUNK, type Hands } from "./hands.ts";
 import type { AboutAsk, EarAsk, JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
+import { INSPECT_METHOD, INSPECT_TIMEOUT, type InspectResult, inspectAnswer, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
 
 export interface NodesOptions { dir: string; devices: Devices; hands: Hands; rules(): FileRules; used(used: Used): void; changed(): void;
   /** 项目名对着哪台的哪个目录、主人定的做法。插件拔掉了就不返回。 */ projects?(): Projects | undefined;
@@ -50,6 +51,7 @@ const text = (error: unknown) => error instanceof Error ? error.message : String
 export class Nodes {
   private readonly hub = new NodeHub();
   private readonly abouts = new Map<string, About>();
+  private readonly connections = new Map<string, symbol>();
   private readonly live = new Map<string, Live>();
   private readonly active = new Map<string, string[]>();
   private readonly file: string;
@@ -101,6 +103,8 @@ export class Nodes {
 
   /** 连上了：问它有什么，把两边在跑的活对一遍。 */
   private joined(id: string): void {
+    this.connections.set(id, Symbol());
+    this.abouts.delete(id);
     const active = new Set(this.active.get(id));
     for (const one of [...this.live.values()].filter(live => live.node === id)) {
       if (this.book.jobs[one.job.id]?.uploading) continue;
@@ -113,6 +117,12 @@ export class Nodes {
     void this.ask(id);
   }
   private left(id: string): void {
+    this.connections.delete(id);
+    const cached = this.abouts.get(id);
+    if (cached?.delivery) {
+      const { delivery: _expired, ...about } = cached;
+      this.abouts.set(id, about);
+    }
     if (this.closed) return;
     for (const one of this.live.values()) if (one.node === id) {
       // 传图时还没有派活，不能记成已经开工，否则重试会去续一个不存在的会话。
@@ -123,9 +133,10 @@ export class Nodes {
     this.o.changed();
   }
   private async ask(id: string, scan = true): Promise<void> {
+    const generation = this.connections.get(id);
     const book = this.o.projects?.(), name = this.nameOf(id), folders = scan ? book?.folders(name) : undefined;
     const got = await this.hub.request(id, "core.about", { folders, block: this.o.rules().block ?? [] } satisfies AboutAsk).catch(() => undefined) as About | undefined;
-    if (!got || this.closed || !this.all().some(one => one.id === id)) return;
+    if (!got || this.closed || !generation || generation !== this.connections.get(id) || !this.all().some(one => one.id === id)) return;
     const { repos, ...about } = got;
     if (repos) this.scanned.set(id, Date.now());
     if (book && folders && repos && book.report(name, about.home, repos, folders)) this.o.changed();
@@ -158,6 +169,28 @@ export class Nodes {
     return [{ name: HERE, ask: ask => this.o.hands.ear.ask(ask) }, ...this.all().filter(one => this.online(one.id)).map(({ id, name }): Site => ({
       name, ask: (ask, ms = MINUTE) => this.hub.request(id, "core.ear", { ask, block: this.o.rules().block ?? [] } satisfies EarAsk, ms) as Promise<Answer>,
     }))];
+  }
+  /** 从指定设备取 Git 事实。旧节点没有能力时不改用通用命令。 */
+  async inspectTarget(input: unknown, signal?: AbortSignal, log: Log = () => undefined): Promise<InspectResult> {
+    if (!isInspectAsk(input)) return this.o.hands.inspectTarget(input, log, signal);
+    const link = inspectLink(input), id = input.nodeId;
+    if (signal?.aborted) return inspectFailure(link, "timeout");
+    const rules = this.o.rules();
+    const ask = { ...input, block: [...rules.block ?? [], ...input.block] };
+    if (!isInspectAsk(ask)) return inspectFailure(link, "denied");
+    if (id === "local") return await this.o.hands.inspectTarget(ask, log, signal, { allow: rules.allow });
+    if (this.closed || !this.all().some(one => one.id === id) || !this.online(id)) return inspectFailure(link, "offline");
+    const generation = this.connections.get(id), capability = this.abouts.get(id)?.delivery;
+    if (!generation || capability?.v !== 1 || !Array.isArray(capability.inspect) || !capability.inspect.includes(ask.kind)) return inspectFailure(link, "unsupported");
+    try {
+      const result = await this.hub.request(id, INSPECT_METHOD, ask, INSPECT_TIMEOUT);
+      if (signal?.aborted) return inspectFailure(link, "timeout");
+      if (generation !== this.connections.get(id) || !this.all().some(one => one.id === id)) return inspectFailure(link, "offline");
+      return inspectAnswer(result, ask) ? result : inspectFailure(link, "unknown");
+    } catch (error) {
+      const why = text(error);
+      return inspectFailure(link, why.startsWith("unknown method") ? "unsupported" : /is offline|channel closed/.test(why) ? "offline" : /did not answer/.test(why) ? "timeout" : "unknown");
+    }
   }
   /** 一个代码活的过程，在哪台做的就去哪台拿。 */
   async steps(job: string): Promise<RunSteps> {

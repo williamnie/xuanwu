@@ -100,7 +100,10 @@ export class NodeAgent {
   private flushAgain = false;
   private flushRetry: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
+  private pairedNodeId?: string;
   private readonly abort = new AbortController();
+
+  get nodeId(): string | undefined { return this.pairedNodeId; }
 
   constructor(private readonly options: NodeAgentOptions) {
     this.allowedRoots = options.allowedRoots.map((root) => resolve(root));
@@ -116,6 +119,7 @@ export class NodeAgent {
     while (!this.stopped) {
       try {
         const hello = await this.hello();
+        this.pairedNodeId = hello.node_id;
         this.log({ event: "node.connected", name: hello.name, node_id: hello.node_id, private_network: hello.private_network });
         if (!hello.private_network) {
           this.log({ event: "node.public_network_warning", message: "hub sees this node on a non-private address; use Tailscale or another private network" });

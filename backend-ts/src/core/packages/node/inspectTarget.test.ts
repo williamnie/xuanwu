@@ -59,7 +59,7 @@ test("查 B 的完整内容与对象号，工作区和索引仍是原样", async
   expect(readFileSync(join(repo, "docs/[unit].md"), "utf8")).toBe("还没提交\n");
   expect(readFileSync(join(repo, "new.txt"), "utf8")).toBe("未跟踪");
 
-  const listed = await hands.inspectTarget({ ...candidate(), kind: "local", oid: undefined }, log);
+  const listed = await hands.inspectTarget({ ...ask, block: [], kind: "local", paths: ["docs/[unit].md"] }, log);
   expect(listed).toMatchObject({ ok: true, facts: { recent: [{ oid: c, subject: "C" }, { oid: b, subject: "B" }, { subject: "A" }] } });
 });
 

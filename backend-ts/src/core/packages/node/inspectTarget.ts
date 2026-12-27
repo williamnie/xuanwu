@@ -1,0 +1,199 @@
+import { execFile } from "node:child_process";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import type { Log } from "../../package.ts";
+import { FileDoor, type FileRules, holdsKey } from "../files.ts";
+import { type GitIdentity, INSPECT_TIMEOUT, type InspectAsk, type InspectFile, type InspectReason, type InspectResult, MATERIAL_BYTES, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
+
+class InspectionError extends Error {
+  constructor(readonly reason: InspectReason) { super(reason); }
+}
+const refuse = (reason: InspectReason): never => { throw new InspectionError(reason); };
+const contains = (root: string, path: string) => {
+  const tail = relative(root, path);
+  return tail !== ".." && !tail.startsWith(".." + sep) && !isAbsolute(tail);
+};
+const relativeFile = (path: string) => !path.includes("\\") && path.split("/").every(part => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git");
+const decode = (bytes: Buffer) => {
+  try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch { return refuse("unsupported"); }
+};
+const splitZ = (text: string) => text ? text.slice(0, -1).split("\0") : [];
+const HEX = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const gitPrefix = ["--no-optional-locks", "--no-replace-objects", "--no-lazy-fetch", "--literal-pathspecs", "-c", "core.fsmonitor=false"];
+const gitEnv = {
+  PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, LC_ALL: "C",
+  GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0",
+  GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "",
+};
+
+function gitAt(root: string, metadata: string, signal: AbortSignal | undefined) {
+  const deadline = Date.now() + INSPECT_TIMEOUT - 1000;
+  return (args: string[], missing: InspectReason = "missingObject", allowOne = false): Promise<Buffer | undefined> => {
+    const timeout = deadline - Date.now();
+    if (timeout <= 0 || signal?.aborted) return Promise.reject(new InspectionError("timeout"));
+    return new Promise((resolve, reject) => {
+      execFile("git", [...gitPrefix, `--git-dir=${metadata}`, `--work-tree=${root}`, ...args], {
+        cwd: root, env: gitEnv, encoding: "buffer", timeout, maxBuffer: MATERIAL_BYTES + 4096, signal, killSignal: "SIGKILL",
+      }, (error, output, stderr) => {
+        if (!error) return resolve(output);
+        if (allowOne && error.code === 1) return resolve(undefined);
+        const details = stderr.toString("utf8");
+        const reason = error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "tooLarge"
+          : error.killed || signal?.aborted ? "timeout"
+          : error.code === "ENOENT" || error.code === 129 ? "unsupported"
+          : /dubious ownership|permission denied/i.test(details) ? "denied" : missing;
+        reject(new InspectionError(reason));
+      });
+    });
+  };
+}
+type Git = ReturnType<typeof gitAt>;
+const line = async (git: Git, args: string[], missing?: InspectReason, allowOne?: boolean) =>
+  decode(await git(args, missing, allowOne) ?? Buffer.alloc(0)).replace(/\n$/, "");
+
+function enter(door: FileDoor, path: string, log: Log, block: FileRules): string {
+  if (door.blocked(path, block)) refuse("denied");
+  try { return door.enter(path, "inspect", log); } catch { return refuse("denied"); }
+}
+
+/** 找到仓库后再运行 Git，外置或共用元数据还无法绑定时按缺能力处理。 */
+function locate(door: FileDoor, cwd: string, log: Log, rules: FileRules) {
+  const dir = enter(door, cwd, log, rules);
+  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return refuse("notGit");
+  for (let root = dir; ; root = dirname(root)) {
+    const metadata = join(root, ".git");
+    const found = lstatSync(metadata, { throwIfNoEntry: false });
+    if (found) {
+      enter(door, root, log, rules);
+      if (door.blocked(metadata, rules) || rules.block?.some(path => contains(metadata, door.full(path)))) return refuse("denied");
+      if (!found.isDirectory() || realpathSync(metadata) !== metadata) return refuse("unsupported");
+      checkMetadata(metadata);
+      return { root, metadata, found };
+    }
+    if (dirname(root) === root) return refuse("notGit");
+  }
+}
+
+function checkMetadata(metadata: string): void {
+  for (const path of ["commondir", "objects/info/alternates", "objects/info/http-alternates", "info/grafts"]) {
+    if (lstatSync(join(metadata, path), { throwIfNoEntry: false })) refuse("unsupported");
+  }
+  for (const path of ["HEAD", "config", "packed-refs", "shallow", "refs", "objects", "objects/info", "objects/pack", "info"]) {
+    const entry = lstatSync(join(metadata, path), { throwIfNoEntry: false });
+    if (entry && !entry.isFile() && !entry.isDirectory()) refuse("denied");
+  }
+  // Git 可以从松散对象或 pack 读，检查对象目录里的链接，不把它们当成仓库里的内容。
+  const objects = join(metadata, "objects");
+  for (const entry of readdirSync(objects, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) refuse("denied");
+    if (!entry.isDirectory() || (entry.name !== "pack" && !/^[0-9a-f]{2}$/.test(entry.name))) continue;
+    if (readdirSync(join(objects, entry.name), { withFileTypes: true }).some(file => !file.isFile())) refuse("denied");
+  }
+}
+
+async function gitIdentity(git: Git, root: string, metadata: string): Promise<GitIdentity> {
+  const top = await line(git, ["rev-parse", "--show-toplevel"], "notGit");
+  const gitDir = await line(git, ["rev-parse", "--absolute-git-dir"]);
+  const commonDir = await line(git, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (top !== root || gitDir !== metadata || commonDir !== metadata) return refuse("changed");
+  const branch = await line(git, ["symbolic-ref", "-q", "HEAD"], "unknown", true) || null;
+  if (branch) {
+    if (!branch.startsWith("refs/heads/") || !relativeFile(branch)) return refuse("unsupported");
+    const target = join(metadata, branch);
+    for (let part = target; part !== metadata; part = dirname(part)) {
+      const entry = lstatSync(part, { throwIfNoEntry: false });
+      if (entry && !entry.isFile() && !entry.isDirectory()) return refuse("denied");
+    }
+  }
+  const head = await line(git, ["rev-parse", "-q", "--verify", "HEAD"], "missingObject", true) || null;
+  if (!head && !branch || head && !HEX.test(head)) return refuse("missingObject");
+  const objectFormat = await line(git, ["rev-parse", "--show-object-format"]);
+  if (objectFormat !== "sha1" && objectFormat !== "sha256") return refuse("unsupported");
+  return { root, gitDir, commonDir, branch, head, objectFormat };
+}
+
+async function commitOf(git: Git, input: string, format: GitIdentity["objectFormat"]) {
+  const prefix = input.toLowerCase(), length = format === "sha1" ? 40 : 64;
+  if (prefix.length > length) return refuse("missingObject");
+  const objects = (await line(git, ["rev-parse", `--disambiguate=${prefix}`])).split("\n").filter(Boolean);
+  if (objects.length > 1) return refuse("ambiguous");
+  const oid = objects[0];
+  if (!oid || !(HEX.test(oid) && oid.length === length && oid.startsWith(prefix))) return refuse("missingObject");
+  if (await line(git, ["cat-file", "-t", oid]) !== "commit") return refuse("missingObject");
+  return oid;
+}
+
+async function filesAt(git: Git, oid: string, paths: string[]): Promise<InspectFile[]> {
+  const listing = decode((await git(["ls-tree", "-rz", "--full-tree", oid, "--", ...paths]))!);
+  const entries = new Map(splitZ(listing).map(entry => {
+    const tab = entry.indexOf("\t");
+    return [entry.slice(tab + 1), entry.slice(0, tab).split(" ")] as const;
+  }));
+  let bytes = 0;
+  const files: InspectFile[] = [];
+  for (const path of paths) {
+    const entry = entries.get(path);
+    if (!entry) return refuse("missingObject");
+    const [mode, type, blob] = entry;
+    if (type !== "blob" || (mode !== "100644" && mode !== "100755") || !HEX.test(blob)) return refuse("unsupported");
+    const size = Number(await line(git, ["cat-file", "-s", blob]));
+    if (!Number.isSafeInteger(size) || size < 0) return refuse("unknown");
+    bytes += size;
+    if (bytes > MATERIAL_BYTES) return refuse("tooLarge");
+    const data = (await git(["cat-file", "blob", blob]))!;
+    if (data.length !== size) return refuse("changed");
+    const text = decode(data);
+    if (holdsKey(text)) return refuse("denied");
+    if (text.includes("\0")) return refuse("unsupported");
+    files.push({ path, mode, blob, text });
+  }
+  return files;
+}
+
+export async function inspectTarget(input: unknown, options: {
+  home: string; work: string; rules: FileRules; now(): number; log: Log; signal?: AbortSignal;
+}): Promise<InspectResult> {
+  if (!isInspectAsk(input)) {
+    // 畸形报文不回显对方提供的字段。
+    return inspectFailure({ v: 1, probeId: "invalid", nodeId: "local", kind: "local" }, "denied");
+  }
+  const link = inspectLink(input);
+  try {
+    const { home, work, log, signal } = options, { cwd, paths, kind } = input;
+    if ((!isAbsolute(cwd) && cwd !== "~" && !cwd.startsWith("~/")) || paths?.some(path => !relativeFile(path))) return refuse("denied");
+    const rules = { allow: options.rules.allow, block: [...options.rules.block ?? [], ...input.block] };
+    const door = new FileDoor({ home, work, backup: work, rules: () => rules });
+    const { root, metadata, found } = locate(door, cwd, log, rules);
+    for (const path of paths ?? []) {
+      if (!contains(root, enter(door, join(root, path), log, rules))) return refuse("denied");
+    }
+    const git = gitAt(root, metadata, signal), identity = await gitIdentity(git, root, metadata);
+    const check = () => {
+      const current = lstatSync(metadata, { throwIfNoEntry: false });
+      if (current?.ino !== found.ino || current.dev !== found.dev) return refuse("changed");
+      checkMetadata(metadata);
+    };
+    if (kind === "local") {
+      const log = identity.head ? decode((await git(["log", "-25", "-z", "--format=%H%x00%ct%x00%s", identity.head, "--", ...paths ?? []]))!) : "";
+      const rows = splitZ(log), recent = [];
+      for (let i = 0; i < rows.length; i += 3) {
+        const [oid, stamp, subject] = rows.slice(i, i + 3), committedAt = Number(stamp) * 1000;
+        if (!HEX.test(oid) || !Number.isSafeInteger(committedAt) || committedAt < 0 || subject === undefined) return refuse("unknown");
+        recent.push({ oid, subject: holdsKey(subject) ? "标题含私钥，已隐藏" : subject.slice(0, 600), committedAt });
+      }
+      check();
+      return { ...link, kind, ok: true, observedAt: options.now(), facts: { ...identity, recent } };
+    }
+    const oid = await commitOf(git, input.oid, identity.objectFormat);
+    const base = input.base ? await commitOf(git, input.base, identity.objectFormat) : undefined;
+    const headers = decode((await git(["cat-file", "commit", oid]))!).split("\n\n", 1)[0].split("\n");
+    const tree = headers[0]?.slice(5), parents = headers.filter(row => row.startsWith("parent ")).map(row => row.slice(7));
+    if (!headers[0]?.startsWith("tree ") || !HEX.test(tree) || parents.length > 64 || parents.some(parent => !HEX.test(parent))) return refuse("missingObject");
+    const files = await filesAt(git, oid, paths);
+    check();
+    return { ...link, kind, ok: true, observedAt: options.now(), facts: { ...identity, oid, tree, parents, ...(base ? { base } : {}), files } };
+  } catch (error) {
+    return inspectFailure(link, error instanceof InspectionError ? error.reason : "unknown");
+  }
+}
