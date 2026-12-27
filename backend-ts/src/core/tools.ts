@@ -1,3 +1,4 @@
+import { chinese, type Translate } from "./words.ts";
 import { type AgentSession, createToolSearchExtension, type ExtensionFactory, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type Static, type TObject, Type } from "typebox";
 import { fileLine, filesOf } from "./attachments.ts";
@@ -74,7 +75,13 @@ export interface Helper {
 /** 给了 helper 就是子 agent 的那一套：同一双手，没有主人的对话、待办和记忆，也不再往下派活。 */
 export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
   const { store, clock, alarms, gate, journal } = core;
-  const did = (turn: Turn, text: string) => { turn.did.push(text); journal.add("did", { turn: turn.id, text, status: turn.call }); return text; };
+  // 工具回执和断线重试仍读中文。对话下的操作记录在生成时按当前语言保存。
+  const did = (turn: Turn, line: string | ((t: Translate) => string)) => {
+    const text = typeof line === "string" ? line : line(chinese);
+    turn.did.push(typeof line === "string" || core.t === chinese ? text : line(core.t));
+    journal.add("did", { turn: turn.id, text, status: turn.call });
+    return text;
+  };
 
   /** atomic：做的事和流水在一个事务里，断电时要么都有要么都没有。要等外面的、过关口的不能包在事务里。 */
   function tool<P extends TObject>(name: string, description: string, parameters: P, work: (args: Static<P>, turn: Turn, signal?: AbortSignal) => Answer | Promise<Answer>, atomic = true): ToolDefinition {
@@ -149,7 +156,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       alarms.voidForTodo(id, state === "open");
       if (at) alarms.set({ at, why: args.next_step!, todo: id, fromTodo: true, byOwner: old ? !!old.by_owner : byOwner(turn) });
       const row = store.get("select * from todos where id=?", id)!;
-      return did(turn, `${old ? "更新" : "记下"}待办 T${id} ${row.title}：${state === "open" ? `${at ? `${stamp(at)} ` : ""}${args.next_step}` : state === "done" ? "办完了" : "停了"}`);
+      return did(turn, t => t("{0}待办 T{1} {2}：{3}", t(old ? "更新" : "记下"), id, row.title, state === "open" ? (at ? stamp(at, t === chinese ? "zh" : "en") + " " : "") + args.next_step : t(state === "done" ? "办完了" : "停了")));
       });
       return args.state === "stopped" && args.id ? `${saved}\n${await core.stop([args.id], "待办停了", turn)}` : saved;
     }, false),
@@ -160,7 +167,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }), (args, turn) => {
       const at = future(core, args.at);
       const id = alarms.set({ at, why: args.why, say: args.say, repeat: args.repeat, byOwner: byOwner(turn) });
-      return did(turn, `定了${args.say ? "提醒" : "闹钟"} R${id}：${stamp(at)} ${args.say ?? args.why}`);
+      return did(turn, t => t("定了{0} R{1}：{2} {3}", t(args.say ? "提醒" : "闹钟"), id, stamp(at, t === chinese ? "zh" : "en"), args.say ?? args.why));
     }),
 
     tool("stop", "停掉、取消、收起或暂停：待办 T、等着执行的动作或卡片 A、闹钟 R、活 J、长期授权 G。停一件待办，它名下的动作、活和闹钟一起停。主人说全都停，就传 all，长期授权也一起暂停。返回真正停到了哪一步，照着告诉主人。", Type.Object({
@@ -174,7 +181,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const ref = parseRef(args.id);
       if (turn.from !== "owner") throw new Refused("只有主人说继续才能恢复");
       if (ref?.kind === "G") return did(turn, gate.setGrant(ref.id, "on", turn));
-      if (ref?.kind === "R") return did(turn, alarms.resume(ref.id));
+      if (ref?.kind === "R") { alarms.resume(ref.id); return did(turn, t => t("R{0} 恢复了", ref.id)); }
       throw new Refused("只能恢复 G 和 R");
     }),
 
@@ -217,7 +224,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const later = args.when === "next_report" && !ready;
       core.record("proactive", args.text, "主动", turn, later);
       core.changed();
-      return [did(turn, `${later ? "放进下次汇报" : "告诉主人"}：${args.text}`), card].filter(Boolean).join("\n");
+      return [did(turn, t => t("{0}：{1}", t(later ? "放进下次汇报" : "告诉主人"), args.text)), card].filter(Boolean).join("\n");
     }, false),
 
     tool("remember", "记一条以后用得上的事。kind 用 owner 的会一直放在你眼前，只放主人本人的作息、家人、偏好这类；其他用 fact，要用时再搜。主人的偏好只从他本人说的和做的来。跟旧的对不上就用 replace 换掉旧的，别两条都留。", Type.Object({
@@ -225,18 +232,18 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }), (args, turn) => {
       if (args.kind === "owner" && turn.from !== "owner" && turn.from !== "self") throw new Refused("关于主人的只能从他本人那里来。这条要记就用 fact，写明是谁说的");
       core.memory.save(args.kind, args.text, turn.from === "owner" ? "主人说的" : `来自${turn.name}`, (args.replace ?? "").split(/[,，、\s]+/).filter(Boolean).map(memoryId));
-      return did(turn, `记住了：${args.text}`);
+      return did(turn, t => t("记住了：{0}", args.text));
     }),
     tool("forget", "忘掉一条记忆：主人让你忘的，或者已经不对、没用了的。", Type.Object({ id: S("记忆编号，例如 M3；不知道就先用 look_history 找") }), (args, turn) => {
       core.memory.drop(args.id, turn.from === "owner");
-      return did(turn, `忘掉了 ${args.id}`);
+      return did(turn, t => t("忘掉了 {0}", args.id));
     }),
 
     ...(core.sorting.on ? [
       tool("set_care", "主人说以后哪种来信该叫他、哪种不用叫时，改“什么该叫我”那一页。来信的分拣照这页办。整页重写，原来写的没让改的要留着。", Type.Object({ text: S("整页的新内容，照主人的意思写，一条一行") }), (args, turn) => {
         if (turn.from !== "owner") throw new Refused("只有主人能定什么该叫他");
         core.memory.setCare(args.text);
-        return did(turn, `改了“什么该叫我”：${args.text}`);
+        return did(turn, t => t("改了“什么该叫我”：{0}", args.text));
       }),
       tool("look_letters", "翻最近没叫醒你的来信：攒进汇报的和只存着的，新的在前。", Type.Object({ name: O("只看谁的，写来信里程序标的名字"), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 60 })) }), args =>
         core.sorting.list(args.limit ?? 30, args.name ?? "").map(row => `#${row.id} ${stamp(row.said_at)} ${row.name}（${row.channel}）：${row.body}｜${row.route === "keep" ? "只存着" : row.route === "report" ? "等着进汇报" : "汇报过了"}，${row.why}`).join("\n") || "没有"),
@@ -251,7 +258,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (coming && coming !== "内容没变" && turn.outside?.length) return gate.request("change_skill", { name, when, steps, files, changed: coming }, turn, { ask: `这一回合它看过外面的东西：${turn.outside.slice(0, 3).join("、")}${turn.outside.length > 3 ? " 等" : ""}。看看加的是不是你要的` });
       const changed = core.skills.save(name, when, steps, files);
       gate.replaced("change_skill", name);
-      return did(turn, changed ? `改了技能：${args.name}。${changed}` : `学会了技能：${args.name}`);
+      return did(turn, t => changed ? t("改了技能：{0}。{1}", args.name, changed) : t("学会了技能：{0}", args.name));
     }, false),
     tool("use_skill", "用一个技能前先看它：给你说明全文、放在哪、有哪些文件。再带上 file，就看里面的那个文件。", Type.Object({ name: S("技能名字"), file: O("看里面哪个文件，例如 reference/api.md") }), args => args.file ? core.skills.read(args.name, args.file) : core.skills.show(args.name)),
 
@@ -277,7 +284,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
   const look = async (action: Action, args: Record<string, unknown>, turn: Turn, signal?: AbortSignal) => {
     saw(action, args, turn);
     // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
-    if (action.trace) { turn.did.push(action.trace(args)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
+    if (action.trace) { turn.did.push(action.trace(args, core.t)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
     return await core.jobs.carryOn(await action.run(args, "", signal, journal.log({ turn: turn.id, job: turn.job })), { todo: turn.todo, byOwner: byOwner(turn), turn: turn.id, job: turn.job, signal });
   };
   const outside = [...core.actions.values()].filter(action => action.offered?.() !== false && !(helper && (action.mainOnly || action.name.startsWith("job_")))).map((action): ToolDefinition => {
@@ -305,7 +312,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     tool(`job_${worker.name}`, worker.description, Type.Object({ ...worker.params?.properties, task: S(TASK), todo: O("属于哪件待办，例如 T3") }), (given, turn) => {
       const args = given as { task: string; todo?: string };
       const id = core.jobs.start(worker.name, args.task, { todo: args.todo ? idOf(args.todo, "T") : turn.todo, byOwner: byOwner(turn), turn: turn.id }, given);
-      return did(turn, `派出去了 J${id}：${worker.preview?.(given) ?? args.task}。做完会另外来信`);
+      return did(turn, t => t("派出去了 J{0}：{1}。做完会另外来信", id, worker.preview?.(given, t) ?? args.task));
     }, false));
   return [...base, ...outside, ...lookers];
 }

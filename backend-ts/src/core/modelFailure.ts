@@ -25,10 +25,15 @@ export function forPi(text: string, raw: string): string {
 export const withoutMark = (text: string) => text.endsWith(RETRY) ? text.slice(0, -RETRY.length) : text.endsWith(LONG) ? text.slice(0, -LONG.length) : text;
 
 /** Pi 的报错可能带请求内容。给主人只说原因和办法，原文里只取明确的等待分钟数。 */
-export function modelFailure(raw: string, retry = true): ModelFailure {
+export function modelFailure(raw: string, retry = true, language: "zh" | "en" = "zh"): ModelFailure {
+  const failure = classify(raw, retry);
+  return language === "en" ? { ...failure, text: modelNotice(failure.text, retry) } : failure;
+}
+function classify(raw: string, retry: boolean): ModelFailure {
   const why = withoutMark(raw);
   const later = retry ? "我会稍后再试" : "请稍后再试";
   // 接口和 ChatGPT 的错误在进会话前就换成了安全提示。主循环再看到它时，仍要认得原来的原因。
+  if (/model_not_found|model has been (?:disabled|deprecated)|model is not supported/i.test(why)) return { kind: "other", text: KEY_REPLY };
   if (why === KEY_DENIED || why === KEY_ADDRESS || why === KEY_REPLY || why === TOO_LONG) return { kind: "other", text: why };
   if (why === KEY_QUOTA) return { kind: "quota", text: why };
   if (why === CHATGPT_LOGIN) return { kind: "login", text: CHATGPT_LOGIN };
@@ -58,4 +63,33 @@ export function modelFailure(raw: string, retry = true): ModelFailure {
     return { kind: "network", text: `连不上模型服务。请检查玄武那台电脑的网络，${later}。` };
   }
   return { kind: "other", text: "模型暂时连不上。" };
+}
+
+const notices = new Map([
+  [KEY_DENIED, "The API rejected this key. Check the key and permissions in Models."],
+  [KEY_ADDRESS, "Check that the API address supports OpenAI-compatible chat."],
+  [KEY_REPLY, "This model isn’t available. Check its name and access permissions."],
+  [KEY_QUOTA, "This API key is out of credit or quota. Top up with your provider or switch keys in Models."],
+  [TOO_LONG, "This conversation is too long. Choose a model with a larger context window in Models."],
+  [CHATGPT_LOGIN, "Sign in to ChatGPT again in Models."],
+  [CHATGPT_QUOTA, "ChatGPT quota exhausted. ChatGPT is paused. Select Resume in Models when your quota resets."],
+  ["模型暂时连不上。", "The model is temporarily unavailable."],
+  ["登录已过期", "Your sign-in expired."], ["还没登录", "You’re not signed in."], ["登录信息用不了", "Your sign-in is invalid."],
+]);
+
+/** 只翻已经归类的安全提示，不把供应商原文带给主人。 */
+export function modelNotice(text: string, retry = true): string {
+  const known = notices.get(text);
+  if (known) return known;
+  const later = retry ? "I’ll retry shortly." : "Please try again later.";
+  const login = text.split("。请在运行玄武的那台电脑上重新登录 Codex。");
+  if (login.length === 2) return `${notices.get(login[0]) ?? ""} Sign in to Codex again on the computer running Xuanwu.`;
+  if (text.startsWith("模型额度用完了")) {
+    const minutes = text.match(/约 (\d+) 分钟/)?.[1];
+    return `Model quota exhausted. It resets in ${minutes ? `about ${minutes} minutes` : "less than a minute"}.${retry ? " I’ll retry automatically." : ""}`;
+  }
+  if (text.startsWith("模型额度可能用完了")) return `The model may be out of quota or rate limited. ${later}`;
+  if (text.startsWith("模型服务暂时出了问题")) return `The model service is temporarily unavailable. ${later}`;
+  if (text.startsWith("连不上模型服务")) return `Can’t reach the model. Check the network on the computer running Xuanwu. ${later}`;
+  return text;
 }

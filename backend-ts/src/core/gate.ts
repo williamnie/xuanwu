@@ -1,7 +1,9 @@
+import { chinese, fixed, type Translate } from "./words.ts";
+import { ownerAction, ownerNote, permission } from "./ownerActions.ts";
 import { atHour, dayKey, hm, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
 import type { Store } from "./db.ts";
 import { amountOf, brief, type Cause, fits, type GrantSpec, ONE_COMMAND, type Pending, plain, printOf } from "./gateRows.ts";
-import { bindSenders, grantPeople, senderMatches, stillBound, tighter } from "./grantSender.ts";
+import { bindSenders, senderMatches, stillBound, tighter } from "./grantSender.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Journal, Receipt } from "./journal.ts";
 import { type Action, type Level, levelOf } from "./package.ts";
@@ -12,6 +14,7 @@ export type ReallyAsked = (input: { said: string; before: string; action: string
 export interface GateDeps {
   store: Store; clock: Clock; inbox: Inbox; journal: Journal;
   actions: Map<string, Action>;
+  translate?(): Translate;
   simulated?: boolean;
   currentTurn(): Turn | undefined;
   /** 把倒计时或卡片摆到主人眼前；摆不出来返回 false，那就不开始数。 */
@@ -58,7 +61,7 @@ export class Gate {
     const receipt = await this.outcome(id, slot, more);
     if (this.d.dead()) return receipt;
     const at = turn.did.findIndex(one => one.startsWith(`A${id} `));
-    if (at >= 0) turn.did[at] = this.describe(this.row(id)); // 交上去时记的是“在做了”
+    if (at >= 0) turn.did[at] = this.forOwner(this.row(id)); // 交上去时记的是“在做了”
     return receipt;
   }
   private slot(): Slot { const slot = {} as Slot; slot.ended = new Promise<void>(yes => { slot.end = yes; }); return slot; }
@@ -181,7 +184,7 @@ export class Gate {
     this.d.changed();
     const row = this.row(id);
     const line = `${this.describe(row)}${row.note ? `（${row.note}）` : ""}`;
-    turn.did.push(line);
+    turn.did.push(this.t === chinese ? line : this.forOwner(row) + (row.note ? this.t("（{0}）", this.ownerNote(row)) : ""));
     this.d.journal.add("did", { turn: turn.id, action: id, text: line });
     return row.state === "card" ? `${line}。卡已经在他眼前了，不用再另外问他。` : `${line}。结果会另外来信。`;
   }
@@ -306,7 +309,7 @@ export class Gate {
       if (direct) this.set(old.id, { state: "off" });
       this.advance(this.row(id));
       const line = `${this.describeGrant(this.row(id))}`;
-      turn.did.push(line);
+      turn.did.push(this.describeGrant(this.row(id), this.t));
       this.d.journal.add("did", { turn: turn.id, text: line });
       return direct ? `${line}。只是收紧，已经生效` : `${line}。主人在卡上点了才生效，聊天里说好不算`;
     });
@@ -324,7 +327,7 @@ export class Gate {
     if (row.state === "off" || row.state === "card" && state === "on" || row.state === "late") throw new Refused(`G${id} 现在不能这样改`);
     this.set(id, { state });
     this.d.changed();
-    return this.describeGrant(this.row(id));
+    return this.describeGrant(this.row(id), this.t);
   }
 
   /** 主人说以后都不许做的。只有主人说了算，马上生效。 */
@@ -335,19 +338,14 @@ export class Gate {
     const now = this.d.clock.now();
     const id = this.d.store.insert("grants", { kind: "ban", action: name, args: JSON.stringify(args), state: "on", note: why, created_at: now, updated_at: now });
     const line = this.describeGrant(this.row(id));
-    turn.did.push(line);
+    turn.did.push(this.describeGrant(this.row(id), this.t));
     return line;
   }
 
-  describeGrant(row: Pending): string {
-    const args = Object.entries(JSON.parse(row.args) as Record<string, string>).map(([key, value]) => `${key}=${this.d.actions.get(row.action)?.show?.(key, value) ?? value}`).join("，");
-    const state = { on: "生效中", paused: "暂停了", off: "关掉了", card: "等主人点", late: "没点，过期了" }[row.state] ?? row.state;
-    if (row.kind === "ban") return `G${row.id} 禁止：${row.action}（${args || "全部"}），${state}`;
-    const spec = JSON.parse(row.spec) as GrantSpec;
-    const each = { day: "每天", week: "每周", month: "每月" }[spec.period];
-    const money = spec.amount_total === undefined ? "" : `，单次不超过 ${spec.amount_max}、${each}一共不超过 ${spec.amount_total}`;
-    return `G${row.id} 长期授权（${spec.why}）：${grantPeople(spec)} 可以触发 ${row.action}（${args}），${each}最多 ${spec.times} 次${money}，到 ${spec.until}，${state}`;
-  }
+  describeGrant(row: Pending, t = chinese): string { return permission(row, this.d.actions.get(row.action), t); }
+  private get t() { return this.d.translate?.() ?? chinese; }
+  ownerNote(row: Pending) { return this.t === chinese ? row.note : ownerNote(row, this.t); }
+  private forOwner(row: Pending) { return this.t === chinese ? this.describe(row) : ownerAction(this, row, this.t, this.d.clock.now()); }
   grants(): Pending[] { return this.d.store.all<Pending>("select * from grants where kind in ('standing','ban') and state in ('on','paused','card') order by id"); }
 
   /** 每次钟走一格都来看一遍：该做的做，过时的作废。 */
@@ -404,7 +402,7 @@ export class Gate {
           : grant.state !== "on" ? "授权停了" : !stillBound(store, JSON.parse(grant.spec), this.causeOf(fresh)) ? "来信账号和授权对不上"
           : this.overQuota(grant, amountOf(action, args));
         if (over) { this.toCard(row.id, over); this.set(row.id, { root: null }); return false; }
-        this.d.announce(`按长期授权 G${grant.id}（${this.causeOf(fresh).name}提的）：${this.preview(row)}`);
+        this.d.announce(this.t("按长期授权 G{0}（{1}提的）：{2}", grant.id, this.causeOf(fresh).name, this.preview(row, this.t)));
       }
       this.set(row.id, { state: "started" });
       this.d.journal.add("start", { action: row.id, turn: this.causeOf(row).turn, grantRoot: fresh.root ?? undefined, amount: amountOf(action, args) });
@@ -432,7 +430,7 @@ export class Gate {
       // 主人在卡上点过的，做成没做成要让他看到。
       if (slot && !this.causeOf(this.row(id)).approved) return;
       if (receipt.ok && receipt.silent) return;
-      this.d.announce(`${receipt.ok ? "做成了" : "没做成"}：${this.preview(row)}${receipt.text ? `（${brief(receipt.text)}）` : ""}`);
+      this.d.announce(this.t("{0}：{1}", this.t(receipt.ok ? "做成了" : "没做成"), this.preview(row, this.t)) + (receipt.text ? this.t("（{0}）", brief(fixed(this.t, receipt.text))) : ""));
       if (!turn && !slot) this.report(row, `${receipt.ok ? "做成了" : "没做成"}：${receipt.text}`, true);
     });
     this.d.changed();
@@ -467,7 +465,7 @@ export class Gate {
     this.alive(turn);
     if (result === "unknown") return `A${id} 还是查不清：${this.preview(row)}。照实告诉主人，由主人决定`;
     this.settle(id, { ok: result === "done", text: result === "done" ? "事后查到，确实做成了" : "事后查到，没有做成" }, turn);
-    turn.did.push(`查清了 A${id}：${result === "done" ? "做成了" : "没做成"}`);
+    turn.did.push(this.t("查清了 A{0}：{1}", id, this.t(result === "done" ? "做成了" : "没做成")));
     return this.describe(this.row(id));
   }
 
@@ -488,7 +486,7 @@ export class Gate {
     } : { due_at: now + wait(levelOf(action, JSON.parse(row.args))) };
     this.set(id, { held: this.d.inbox.ownerUnread() ? 1 : 0, ...timing });
     this.advance(this.row(id));
-    turn.did.push(`放行 A${id}`);
+    turn.did.push(this.t("放行 A{0}", id));
     return this.describe(this.row(id));
   }
 
@@ -496,12 +494,12 @@ export class Gate {
   cancel(id: number, why: string): string {
     const row = this.find(id);
     const cut = row.state === "started" ? this.cuts.get(id) : undefined;
-    if (cut) { cut.abort(); return `A${id} 正在做，叫停了，可能已经做了一半：${this.preview(row)}`; }
-    if (row.state === "started" || row.state === "unclear") return `A${id} 已经在路上了，拦不住，可能已经做成。先用 check_action 查结果`;
-    if (!["counting", "card", "waiting"].includes(row.state)) return `A${id} 用不着取消：${this.describe(row)}`;
+    if (cut) { cut.abort(); return this.t("A{0} 正在做，叫停了，可能已经做了一半：{1}", id, this.preview(row, this.t)); }
+    if (row.state === "started" || row.state === "unclear") return this.t("A{0} 已经在路上了，拦不住，可能已经做成。先用 check_action 查结果", id);
+    if (!["counting", "card", "waiting"].includes(row.state)) return this.t("A{0} 用不着取消：{1}", id, this.forOwner(row));
     this.set(id, { state: "void", note: why });
     this.d.changed();
-    return `A${id} 取消了，没有做：${this.preview(row)}`;
+    return this.t("A{0} 取消了，没有做：{1}", id, this.preview(row, this.t));
   }
 
   /** 主人在卡上点了。只管卡上写明的这一次。 */
@@ -512,7 +510,7 @@ export class Gate {
     if (row.kind === "standing") {
       const { replaces } = JSON.parse(row.spec) as { replaces?: number };
       this.d.store.tx(() => { this.set(id, { state: "on" }); if (replaces !== undefined) this.set(replaces, { state: "off" }); });
-      this.d.announce(`生效了：${this.describeGrant(this.row(id))}`);
+      this.d.announce(this.t("生效了：{0}", this.describeGrant(this.row(id), this.t)));
       this.d.changed();
       return true;
     }
@@ -562,7 +560,7 @@ export class Gate {
     return `A${row.id} ${text}：${state[row.state] ?? row.state}`;
   }
 
-  preview(row: { action: string; args: string }): string { return this.d.actions.get(row.action)?.preview(JSON.parse(row.args)) ?? row.action; }
+  preview(row: { action: string; args: string }, t = chinese): string { return this.d.actions.get(row.action)?.preview(JSON.parse(row.args), t) ?? row.action; }
   open(): Pending[] { return this.d.store.all<Pending>("select * from grants where kind in ('once','later') and state in ('counting','card','started','unclear','waiting') order by id"); }
   private causeOf(row: Pending): Cause { return JSON.parse(row.cause) as Cause; }
   private about(action: Action, args: Record<string, unknown>): string { return action.about?.(args) ?? printOf(action.name, args); }

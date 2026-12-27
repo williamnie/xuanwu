@@ -1,3 +1,6 @@
+import { fixed, progressText } from "../words.ts";
+import { brief } from "../gateRows.ts";
+import { ownerError } from "../ownerError.ts";
 import type { BackupStatus } from "../backup/daily.ts";
 import type { Step } from "./preferences.ts";
 import type { ModelView } from "./models.ts";
@@ -10,6 +13,8 @@ import type { Row } from "../db.ts";
 
 /** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
 export interface State {
+  language?: "zh" | "en";
+  followBrowser?: boolean;
   /** 真用，还是外面全是编的试用。 */
   real: boolean;
   onboarding?: Step;
@@ -59,30 +64,36 @@ export interface State {
 }
 
 export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "onboarding" | "backup" | "models" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "plugins" | "pages" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
-  const { store, gate, clock, loop } = core;
+  const { store, gate, clock, loop, t } = core;
   const now = clock.now();
   const turn = loop.current;
   return {
-    ...extra,
-    thinking: turn ? { from: turn.from, name: turn.name, tools: turn.tools } : null,
+    ...extra, language: core.options.language, followBrowser: core.options.followBrowser,
+    models: extra.models && {
+      ...extra.models,
+      chatgpt: { ...extra.models.chatgpt, message: extra.models.chatgpt.message && ownerError(core.language, extra.models.chatgpt.message) },
+      search: { ...extra.models.search, problem: extra.models.search.problem && ownerError(core.language, extra.models.search.problem) },
+    },
+    thinking: turn ? { from: turn.from, name: turn.from === "owner" ? t("主人") : turn.from === "self" ? fixed(t, turn.name) : turn.name, tools: turn.tools } : null,
     model: core.options.brain.model.id,
     dailyUsdAlert: core.dailyUsdAlert,
     ...todayTalk(store, now),
     todos: store.all("select * from todos where state='open' or updated_at>=? order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60", now - 7 * DAY)
       .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known })),
-    jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: row.progress, startedAt: row.started_at })),
+    jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: progressText(t, row.progress), startedAt: row.started_at })),
     waiting: gate.open().map(row => {
       const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
-      const cause = JSON.parse(row.cause) as { name: string; words: string };
+      const cause = JSON.parse(row.cause) as { from: string; name: string; words: string };
+      const name = cause.from === "owner" ? t("主人") : cause.name;
       const kind = row.state === "waiting" ? "later" : row.state === "counting" ? row.held ? "held" : "countdown" : row.state as "card" | "started" | "unclear";
       return {
-        ref: `A${row.id}`, kind, text: gate.preview(row), note: row.note, cause: cause.words ? `${cause.name}：${cause.words.slice(0, 200)}` : cause.name, when: plan.condition ? `等“${plan.condition}”` : "",
+        ref: `A${row.id}`, kind, text: gate.preview(row, t), note: gate.ownerNote(row), cause: cause.words ? t("{0}：{1}", name, cause.words.slice(0, 200)) : name, when: plan.condition ? t("等“{0}”", plan.condition) : "",
         seen: !!row.shown_at, dueAt: row.due_at, latestAt: row.latest_at,
       };
     }),
-    grants: gate.grants().map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row), state: row.state, seen: !!row.shown_at })),
+    grants: gate.grants().map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row, t), state: row.state, seen: !!row.shown_at })),
     alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat, paused: row.state === "paused" })),
-    memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source, at: row.at })),
+    memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source === "主人说的" ? t("主人说的") : row.source, at: row.at })),
     skills: core.skills.list(true).map(({ name, when }) => { const { dir, files, from = "", commit = "", at = null, off = false, plugin = "" } = core.skills.about(name); return { name, when, steps: core.skills.steps(name), dir, files: files.slice(0, 300), from, commit: commit.slice(0, 8), at, off, plugin }; }),
     habits: core.habits().trim(),
     letters: core.sorting.on ? { care: core.memory.care(), list: store.all("select * from inbox where route is not null or state='sorting' order by id desc limit 100")
@@ -99,18 +110,26 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
 }
 
 function journalLine(core: Core, row: Row): Pick<State["journal"][number], "text" | "tone"> {
-  const what = () => `A${row.action} ${core.gate.preview(core.gate.row(row.action))}`;
+  const { t } = core;
+  const what = () => `A${row.action} ${core.gate.preview(core.gate.row(row.action), core.t)}`;
   switch (row.kind) {
-    case "turn": return { text: `开始看 ${row.text}`, tone: "faint" };
-    case "model_error": return { text: `模型出错：${row.text}`, tone: "error" };
-    case "start": return { text: `动手：${what()}${row.grant_root ? `（按长期授权 G${row.grant_root}）` : ""}`, tone: "" };
-    case "receipt": return { text: `${row.status === "done" ? "做成了" : "没做成"}：${what()}${row.text ? `，${row.text.length > 300 ? `${row.text.slice(0, 300)}……` : row.text}` : ""}`, tone: row.status === "done" ? "ok" : "error" };
-    case "unclear": return { text: `结果不清楚：${what()}，${row.text}`, tone: "error" };
-    case "stop": return { text: `停止：${row.text}`, tone: "" };
-    case "web": { const { url, query } = JSON.parse(row.text) as { url?: string; query?: string }; return { text: `${row.status === "search" ? "搜" : row.status === "denied" ? "拦下，没登记的地址" : "连网"}：${url ?? query}`, tone: row.status === "denied" ? "error" : "faint" }; }
-    case "command": { const { code, why, what, job, files } = JSON.parse(row.text) as { code: number | null; why?: string; what?: string; job?: string; files?: string[] }; if (row.status === "mended") return { text: `技能的文件被改了，已经换回原样：${(files ?? []).join("、")}`, tone: "error" }; return { text: `${job ? `${job} 的` : ""}命令${what ? `（${what}）` : ""}${why ? `：${why}` : code === 0 ? "跑完了" : `没成，退出码 ${code}`}`, tone: "faint" }; }
-    case "sort": return row.status === "error" ? { text: `分拣没分成：${row.text}`, tone: "error" } : { text: `分拣：${row.text}，${({ wake: "叫醒", report: "进汇报", keep: "只存着" } as Record<string, string>)[row.status]}`, tone: "faint" };
-    case "usage": return { text: usageLine(row.text, row.amount), tone: "faint" };
+    case "turn": return { text: t("开始看 {0}", row.text.replace(/^(#\d+(?: #\d+)*) 主人$/, "$1 " + t("主人"))), tone: "faint" };
+    case "model_error": return { text: t("模型出错：{0}", row.text), tone: "error" };
+    case "start": return { text: t("动手：{0}{1}", what(), row.grant_root ? t("（{0}）", t("按长期授权 G{0}", row.grant_root)) : ""), tone: "" };
+    case "receipt": return { text: t("{0}：{1}", t(row.status === "done" ? "做成了" : "没做成"), what()) + (row.text ? t("，") + brief(fixed(t, row.text)) : ""), tone: row.status === "done" ? "ok" : "error" };
+    case "unclear": return { text: t("结果不清楚：{0}，{1}", what(), row.text), tone: "error" };
+    case "stop": return { text: t("停止：{0}", row.text), tone: "" };
+    case "web": { const { url, query } = JSON.parse(row.text) as { url?: string; query?: string }; return { text: t("{0}：{1}", t(row.status === "search" ? "搜" : row.status === "denied" ? "拦下，没登记的地址" : "连网"), url ?? query ?? ""), tone: row.status === "denied" ? "error" : "faint" }; }
+    case "command": {
+      const { code, why, what, job, files } = JSON.parse(row.text) as { code: number | null; why?: string; what?: string; job?: string; files?: string[] };
+      if (row.status === "mended") return { text: t("技能的文件被改了，已经换回原样：{0}", (files ?? []).join(t("、"))), tone: "error" };
+      const detail = what ? t("（{0}）", what) : "";
+      const command = job ? t("{0} 的命令{1}", job, detail) : t("命令{0}", detail);
+      const result = code === 0 ? t("跑完了") : t("没成，退出码 {0}", String(code));
+      return { text: why ? t("{0}：{1}", command, why) : t("{0}{1}", command, result), tone: "faint" };
+    }
+    case "sort": return row.status === "error" ? { text: t("分拣没分成：{0}", row.text), tone: "error" } : { text: t("分拣：{0}，{1}", row.text, ({ wake: t("叫醒"), report: t("进汇报"), keep: t("只存着") } as Record<string, string>)[row.status]), tone: "faint" };
+    case "usage": return { text: usageLine(row.text, row.amount, t), tone: "faint" };
     default: return { text: row.text, tone: "" };
   }
 }

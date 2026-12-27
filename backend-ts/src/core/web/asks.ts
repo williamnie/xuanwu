@@ -13,14 +13,14 @@ export class NeedsCode extends Error {}
  * 玄武能用主人的 Chrome，网页上的按钮它也按得到，所以网页自己说了不算。
  */
 export class Asks {
-  private readonly list = new Map<string, Ask & { end(problem?: string): void }>();
+  private readonly list = new Map<string, Omit<Ask, "text"> & { text(): string; end(problem?: string): void }>();
   private count = 0;
   constructor(private readonly o: { now(): number; changed(): void }) {}
 
-  all(): Ask[] { return [...this.list.values()].map(({ ref, text, at }) => ({ ref, text, at })); }
+  all(): Ask[] { return [...this.list.values()].map(({ ref, text, at }) => ({ ref, text: text(), at })); }
 
   /** 点了同意才往下走，别的都抛 Refused。网页关掉就收走。 */
-  async wait(text: string, signal: AbortSignal): Promise<void> {
+  async wait(text: () => string, signal: AbortSignal): Promise<void> {
     if (this.list.size >= MOST) throw new Refused("已经有好几件等着点了，先去桌宠或手机上点掉");
     if (signal.aborted) throw new Refused("网页关了，没有改");
     const ref = `W${++this.count}`;

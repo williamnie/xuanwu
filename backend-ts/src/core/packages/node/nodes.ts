@@ -1,3 +1,4 @@
+import { chinese, fixed } from "../../words.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -223,16 +224,16 @@ export class Nodes {
   private wrap(base: Action): Action {
     const nodes = this, byJob = base.name === "look_code";
     const at = (args: Args) => { try { return this.pick(args); } catch { return { node: undefined, rest: args }; } };
-    const on = (args: Args) => args.machine && args.machine !== HERE ? `在 ${args.machine} 上：` : "";
+    const on = (args: Args, t = chinese) => args.machine && args.machine !== HERE ? t("在 {0} 上：", args.machine) : "";
     return {
       ...base,
       get params() { return byJob ? base.params : nodes.params(base.params, "在哪台电脑上"); },
       offered: () => this.offered(base.name),
       tidy: args => this.tidy(args),
       refuse: args => this.trouble(base.name, args) ?? base.refuse?.(at(args).rest),
-      preview: args => `${on(args)}${base.preview(at(args).rest)}`,
+      preview: (args, t) => `${on(args, t)}${base.preview(at(args).rest, t)}`,
       about: base.about && (args => `${on(args)}${base.about!(at(args).rest)}`),
-      trace: base.trace && (args => `${on(args)}${base.trace!(at(args).rest)}`),
+      trace: base.trace && ((args, t) => `${on(args, t)}${base.trace!(at(args).rest, t)}`),
       run: async (args, id, signal, log) => {
         const trouble = this.trouble(base.name, args);
         if (trouble) return { ok: false, text: trouble };
@@ -301,10 +302,10 @@ export class Nodes {
         const why = this.trouble(base.name, args);
         return why?.includes("没连着") && base.level === "change" ? `${why}。别自己换一台：直接告诉主人；他想排着等，就建成 issue 挪到排队，它一连上就开始` : why;
       },
-      preview: args => {
+      preview: (args, t = chinese) => {
         const { machine, ...rest } = this.tidy(args), usual = rest.continue ? undefined : this.usual(String(machine ?? HERE), rest.project);
         const mine = !rest.agent || rest.agent === usual?.agent ? { ...usual, ...rest } : rest;
-        return `${machine ? `在 ${machine} 上：` : ""}${base.preview?.(mine as { task: string }) ?? args.task}`;
+        return `${machine ? t("在 {0} 上：", fixed(t, machine)) : ""}${base.preview?.(mine as { task: string }, t) ?? args.task}`;
       },
       start: job => {
         const placed = this.spot(job.args ?? {}), trouble = this.trouble(base.name, placed);
@@ -476,7 +477,7 @@ export class Nodes {
       name: "carry_file", level: "look", offered: () => this.all().length > 0,
       description: "把一台电脑上的一个文件拿一份到另一台，放进你在那台的目录，原件不动。要放到主人那台的别处，拿过去以后再用 move_files。",
       params: Type.Object({ path: Type.String({ description: "哪个文件" }), from: Where("在哪台"), to: Where("拿到哪台") }),
-      preview: args => `从 ${args.from} 拿 ${args.path} 到 ${args.to}`, trace: args => `从 ${args.from} 拿了 ${args.path} 到 ${args.to}`, refuse: trouble,
+      preview: (args, t = chinese) => t("从 {0} 拿 {1} 到 {2}", fixed(t, args.from), args.path, fixed(t, args.to)), trace: (args, t = chinese) => t("从 {0} 拿了 {1} 到 {2}", fixed(t, args.from), args.path, fixed(t, args.to)), refuse: trouble,
       run: async (args, _id, signal, log) => {
         const why = trouble(args);
         if (why) return { ok: false, text: why };

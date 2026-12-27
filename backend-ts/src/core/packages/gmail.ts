@@ -1,3 +1,4 @@
+import { chinese } from "../words.ts";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
@@ -153,10 +154,10 @@ export function gmailPackage(options: Options): Package {
     refuse(args) {
       try { draft(args); } catch (error) { return error instanceof Error ? error.message : "回信内容不对"; }
     },
-    preview(args) {
-      if (this.refuse?.(args)) return "Gmail 原信已无法核对，请撤销这张卡";
+    preview(args, t = chinese) {
+      if (this.refuse?.(args)) return t("Gmail 原信已无法核对，请撤销这张卡");
       const { plan } = draft(args);
-      return `Gmail 回信（${plan.account}）\n收件人：${plan.to}\n抄送：${plan.cc || "无"}\n主题：${plan.subject}\n正文：\n${plan.text}`;
+      return t("Gmail 回信（{0}）\n收件人：{1}\n抄送：{2}\n主题：{3}\n正文：\n{4}", plan.account ?? "", plan.to, plan.cc || t("无"), plan.subject ?? "", plan.text);
     },
     async run(args, action) {
       if (args.origin !== cardOrigin(args.id, args.all)) return { ok: false, text: "原信或邮箱别名已变，请重新起草" };

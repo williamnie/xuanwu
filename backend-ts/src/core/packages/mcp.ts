@@ -1,3 +1,4 @@
+import { chinese } from "../words.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -70,16 +71,16 @@ export class Mcp {
           url: Type.Optional(Type.String({ description: "远程服务的网址" })), headers: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "请求头，例如 {\"Authorization\":\"Bearer ${GITHUB_TOKEN}\"}" })),
           type: Type.Optional(Type.Unsafe<ServerConfig["type"]>({ type: "string", enum: ["stdio", "http", "sse"], description: "不写就自动认" })),
         }),
-        preview: args => `接上 MCP 服务 ${args.name}：${howOf(args)}`, about: args => String(args.name),
+        preview: (args, t = chinese) => t("接上 MCP 服务 {0}：{1}", args.name, howOf(args, t)), about: args => String(args.name),
         refuse: args => !/^[a-z0-9][a-z0-9-]{0,29}$/.test(String(args.name)) ? "名字只能用小写字母、数字、横线，30 个字以内" : !args.command === !args.url ? "command 和 url 要填一个，只填一个" : undefined,
         run: args => this.add(args as ServerConfig & { name: string }) },
       { name: "mcp_grade", level: "change", waits: true, repeats: true, mainOnly: true,
         description: "给一个 MCP 服务的工具定级，看它的说明、参数和服务自己标的只读，照真用起来的后果定。没定的一律当撤不回，用一次出一次卡。",
         params: Type.Object({ name: Name, levels: Type.Array(Type.Object({ tool: Type.String({ description: "工具原来的名字" }), level: Type.Unsafe<Level>({ type: "string", enum: Object.keys(LEVELS), description: Object.entries(LEVELS).map(([key, what]) => `${key} ${what}`).join("；") }) }), { minItems: 1 }) }),
-        preview: args => `给 MCP 服务 ${args.name} 定级：${(args.levels as Array<{ tool: string; level: Level }>).map(one => `${one.tool} ${one.level}`).join("、")}`,
+        preview: (args, t = chinese) => t("给 MCP 服务 {0} 定级：{1}", args.name, (args.levels as Array<{ tool: string; level: Level }>).map(one => `${one.tool} ${one.level}`).join(t("、"))),
         run: args => { try { for (const one of args.levels) this.setLevel(args.name, one.tool, one.level, "玄武"); } catch (error) { return Promise.resolve({ ok: false, text: text(error) }); } const left = this.ungraded(args.name); return Promise.resolve({ ok: true, text: `定好了。${left.length ? `还没定的：${left.join("、")}` : "全定过了，真的试一次"}` }); } },
       { name: "mcp_remove", level: "change", waits: true, mainOnly: true, description: "断开并删掉一个 MCP 服务，它的配置和密钥一起删。", params: Type.Object({ name: Name }),
-        preview: args => `删掉 MCP 服务 ${args.name}`, run: async args => { try { await this.remove(args.name); return { ok: true, text: "删掉了" }; } catch (error) { return { ok: false, text: text(error) }; } } },
+        preview: (args, t = chinese) => t("删掉 MCP 服务 {0}", args.name), run: async args => { try { await this.remove(args.name); return { ok: true, text: "删掉了" }; } catch (error) { return { ok: false, text: text(error) }; } } },
     ], now: () => ({ label: `接着的 MCP 服务（工具名是 mcp__服务__工具${this.many() ? "；工具太多没全摆出来，用 tool_search 找" : ""}）`, rows: this.view().map(one => `${one.name}${one.about ? `（${one.about.slice(0, 80)}）` : ""}：${one.problem || `${one.tools.length} 个工具`}${one.tools.some(tool => !tool.level) ? `，${one.tools.filter(tool => !tool.level).length} 个没定级` : ""}`) }) };
   }
 
@@ -232,8 +233,8 @@ export class Mcp {
       name: toolName(name, tool.name), level: "change", levelOf: () => this.levelOf(name, tool) ?? "irreversible", waits: true, repeats: true, stamp: tool.print,
       get deferred() { return mcp.many(); },
       description: `${tool.description.slice(0, 2000)}（${name} 的工具）`, params,
-      preview: args => `用 ${name} 的 ${tool.title ?? tool.name}：${JSON.stringify(back(args)).slice(0, 1500)}`,
-      trace: args => `用了 ${name} 的 ${tool.title ?? tool.name}：${JSON.stringify(back(args)).slice(0, 200)}`,
+      preview: (args, t = chinese) => t("用 {0} 的 {1}：{2}", name, tool.title ?? tool.name, JSON.stringify(back(args)).slice(0, 1500)),
+      trace: (args, t = chinese) => t("用了 {0} 的 {1}：{2}", name, tool.title ?? tool.name, JSON.stringify(back(args)).slice(0, 200)),
       // 分不清哪个参数是给人看的字，要发出去的都给主人看一眼；嫌烦可以给长期授权。
       words: () => "",
       run: async (args, _id, signal) => await this.call(name, tool.name, back(args), signal),
@@ -298,9 +299,9 @@ export class Mcp {
 }
 
 /** 给主人看的：怎么连。环境变量和请求头里可能有密钥，只写名字。 */
-function howOf({ command, args, url, env, headers }: ServerConfig): string {
+function howOf({ command, args, url, env, headers }: ServerConfig, t = chinese): string {
   const names = [...Object.keys(env ?? {}), ...Object.keys(headers ?? {})];
-  return `${url ?? [command, ...(args ?? [])].join(" ")}${names.length ? `（带 ${names.join("、")}）` : ""}`;
+  return `${url ?? [command, ...(args ?? [])].join(" ")}${names.length ? t("（带 {0}）", names.join(t("、"))) : ""}`;
 }
 function explain(error: unknown): string {
   const stderr = error instanceof McpClientError ? String(error.details.stderr ?? "").trim().slice(-800) : "";

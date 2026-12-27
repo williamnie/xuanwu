@@ -1,3 +1,4 @@
+import { chinese } from "../words.ts";
 import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
@@ -218,9 +219,9 @@ export function filesPackage(options: FileOptions): Package {
       return `拿到了：${to}`;
     }).join("\n")),
 
-    action<{ path: string; text: string }>({ name: "write_file", level: "change", description: "在主人的电脑上写一个文件，已有的会整个换掉（旧的留底）。只改几处就用 edit_file。", params: Type.Object({ path: Path("写到哪"), text: Type.String({ description: "全部内容", maxLength: 200_000 }) }), preview: args => `写文件：${args.path}\n${clip(args.text)}`, about: args => args.path }, ({ path, text }, log, id) => replace(door.enter(path, "write", log), text, id, log)),
+    action<{ path: string; text: string }>({ name: "write_file", level: "change", description: "在主人的电脑上写一个文件，已有的会整个换掉（旧的留底）。只改几处就用 edit_file。", params: Type.Object({ path: Path("写到哪"), text: Type.String({ description: "全部内容", maxLength: 200_000 }) }), preview: (args, t = chinese) => t("写文件：{0}\n{1}", args.path, clip(args.text)), about: args => args.path }, ({ path, text }, log, id) => replace(door.enter(path, "write", log), text, id, log)),
 
-    action<{ path: string; old: string; new: string }>({ name: "edit_file", level: "change", description: "改主人一个文字文件里的一处，其他不动，旧的留底。先 read_file 看过再改。", params: Edit, preview: args => `改文件：${args.path}\n原来：${clip(args.old)}\n改成：${clip(args.new)}`, about: args => args.path }, ({ path, old, new: fresh }, log, id) => {
+    action<{ path: string; old: string; new: string }>({ name: "edit_file", level: "change", description: "改主人一个文字文件里的一处，其他不动，旧的留底。先 read_file 看过再改。", params: Edit, preview: (args, t = chinese) => t("改文件：{0}\n原来：{1}\n改成：{2}", args.path, clip(args.old), clip(args.new)), about: args => args.path }, ({ path, old, new: fresh }, log, id) => {
       const file = door.enter(path, "edit", log);
       const text = readFileSync(file, "utf8");
       const count = text.split(old).length - 1;
@@ -228,7 +229,7 @@ export function filesPackage(options: FileOptions): Package {
       return replace(file, text.replace(old, () => fresh), id, log);
     }),
 
-    action<{ moves: Array<{ from: string; to: string }> }>({ name: "move_files", level: "change", description: "给主人的文件挪地方或改名，一次可以很多个。那里已经有同名的就一个都不挪。你自己目录里做好的文件，也用它交到主人那边。", params: Moves, preview: args => `挪 ${args.moves.length} 个文件：\n${args.moves.slice(0, 15).map(move => `${move.from} → ${move.to}`).join("\n")}${args.moves.length > 15 ? `\n还有 ${args.moves.length - 15} 个` : ""}` }, ({ moves }, log) => {
+    action<{ moves: Array<{ from: string; to: string }> }>({ name: "move_files", level: "change", description: "给主人的文件挪地方或改名，一次可以很多个。那里已经有同名的就一个都不挪。你自己目录里做好的文件，也用它交到主人那边。", params: Moves, preview: (args, t = chinese) => t("挪 {0} 个文件：\n{1}{2}", args.moves.length, args.moves.slice(0, 15).map(move => `${move.from} → ${move.to}`).join("\n"), args.moves.length > 15 ? t("\n还有 {0} 个", args.moves.length - 15) : "") }, ({ moves }, log) => {
       const plan = moves.map(move => ({ from: door.enter(move.from, "move", log, { to: door.full(move.to) }), to: door.enter(move.to, "write", log) }));
       for (const { from, to } of plan) {
         if (from === home || from === work) refuse("这个目录不能挪");
@@ -243,7 +244,7 @@ export function filesPackage(options: FileOptions): Package {
       return `挪好了 ${done.length} 个`;
     }),
 
-    action<{ paths: string[] }>({ name: "delete_files", level: "irreversible", description: "把主人的文件放进回收站，他能自己找回来。", params: Paths("要删的文件或目录", 100), preview: args => `放进回收站 ${args.paths.length} 个：\n${args.paths.slice(0, 15).join("\n")}${args.paths.length > 15 ? `\n还有 ${args.paths.length - 15} 个` : ""}`, about: args => [...args.paths].sort().join("\n") }, async ({ paths }, log) => {
+    action<{ paths: string[] }>({ name: "delete_files", level: "irreversible", description: "把主人的文件放进回收站，他能自己找回来。", params: Paths("要删的文件或目录", 100), preview: (args, t = chinese) => t("放进回收站 {0} 个：\n{1}{2}", args.paths.length, args.paths.slice(0, 15).join("\n"), args.paths.length > 15 ? t("\n还有 {0} 个", args.paths.length - 15) : ""), about: args => [...args.paths].sort().join("\n") }, async ({ paths }, log) => {
       const all = paths.map(path => {
         // 删的是链接本身，不是它指着的东西。
         const plain = door.full(path);

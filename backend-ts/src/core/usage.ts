@@ -1,3 +1,4 @@
+import { chinese, fixed } from "./words.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { Brain, Used } from "./model.ts";
@@ -39,11 +40,11 @@ export function entryOf(brain: Brain, used: Used) {
 }
 
 /** 老流水的 input 已经包含缓存写入，不能再拆，也不能拿现在的价补算。 */
-export function usageLine(text: string, amount: number): string {
+export function usageLine(text: string, amount: number, t = chinese): string {
   const one = JSON.parse(text) as ReturnType<typeof entryOf>;
-  if (!one.source) return `${sourceNames.legacy} · ${amount} token · 没有价格`;
-  const who = [sourceNames[one.source], one.job, one.issueId && `Issue #${one.issueId}`, one.machine, one.provider, one.model ?? "模型未知"].filter(Boolean).join(" · ");
-  const cost = one.usd === null ? "没有价格" : `${one.estimated ? "估算 " : ""}${one.usd > 0 && one.usd < 0.0001 ? "不到 0.0001" : one.usd.toFixed(4)} 美元`;
-  if (one.unsplit) return `${who} · ${amount} token（只报了总数${one.estimated ? "，按输入价估" : ""}）· ${cost}`;
-  return `${who} · ${amount} token（新输入 ${one.input}，缓存读 ${one.cached}、写 ${one.cacheWrite}，输出 ${one.output}）· ${cost}`;
+  if (!one.source) return `${t("以前没分")} · ${amount} token · ${t("没有价格")}`;
+  const who = [fixed(t, sourceNames[one.source]), one.job, one.issueId && `Issue #${one.issueId}`, one.machine === "本机" ? t("本机") : one.machine, one.provider, one.model ?? t("模型未知")].filter(Boolean).join(" · ");
+  const cost = one.usd === null ? t("没有价格") : (one.estimated ? t("估算 ") : "") + t("{0} 美元", one.usd > 0 && one.usd < 0.0001 ? t("不到 0.0001") : one.usd.toFixed(4));
+  if (one.unsplit) return `${who} · ${amount} token${t("（只报了总数{0}）", one.estimated ? t("，按输入价估") : "")}· ${cost}`;
+  return `${who} · ${amount} token${t("（新输入 {0}，缓存读 {1}、写 {2}，输出 {3}）", one.input, one.cached, one.cacheWrite, one.output)}· ${cost}`;
 }

@@ -1,3 +1,4 @@
+import { chinese } from "../words.ts";
 import { mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -142,12 +143,12 @@ export async function shellPackage(options: ShellOptions): Promise<Package> {
       cwd: Type.Optional(Type.String({ description: "在哪个目录跑，不填就是你自己的目录；填了 skill 就是技能里的子目录" })),
       isolated: Type.Optional(Type.Boolean({ description: "先在隔离环境里试跑来路不明的脚本：不联网、看不到主人的文件。只有部分电脑有" })),
     }),
-    preview: ({ what, command, says }: Args) => `${what || "跑命令"}${says ? `\n“${says}”` : ""}\n$ ${command.length > 1500 ? `${command.slice(0, 1500)}……` : command}`,
+    preview: ({ what, command, says }: Args, t = chinese) => `${what || t("跑命令")}${says ? `\n“${says}”` : ""}\n$ ${command.length > 1500 ? `${command.slice(0, 1500)}……` : command}`,
     about: ({ what, command }: Args) => what || command,
     // 试跑技能自己的脚本，出来的是自己的东西；命令里写着网址的不算。
     own: ({ skill, command }: Args) => !!skill && !/\bhttps?:\/\//i.test(command),
     words: ({ says }: Args) => says ?? "",
-    trace: ({ what, command }: Args) => `${what || "跑了命令"}：${command.length > 200 ? `${command.slice(0, 200)}……` : command}`,
+    trace: ({ what, command }: Args, t = chinese) => `${what || t("跑了命令")}：${command.length > 200 ? `${command.slice(0, 200)}……` : command}`,
     run,
   }], workers: [{
     // 不给它派，只接上面转过来的。

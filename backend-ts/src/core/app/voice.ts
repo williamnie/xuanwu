@@ -13,7 +13,6 @@ type View = Omit<VoiceAccount, "apiKey" | "provider"> & { hasKey: boolean };
 export interface VoiceView { asr?: View; tts?: View }
 const MAX_AUDIO = 25 * 1024 * 1024;
 const headers = { "cache-control": "no-store" };
-const bad = (status: number, message: string) => Response.json({ message }, { status, headers });
 
 export function voiceAccount(kind: Kind, body: Record<string, unknown>, old?: VoiceAccount): VoiceAccount {
   const raw = typeof body.baseUrl === "string" ? body.baseUrl.trim() : "";
@@ -88,7 +87,8 @@ export function openVoice(keys: {
   checkPublic(body: Record<string, unknown>): void;
   get(kind: Kind): VoiceAccount | undefined;
   keep(kind: Kind, one?: VoiceAccount): void;
-}, timeout = 45_000) {
+}, timeout = 45_000, human = (text: string) => text) {
+  const bad = (status: number, message: string) => Response.json({ message: human(message) }, { status, headers });
   const until = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
   const view = (one?: VoiceAccount) => one && ({ baseUrl: one.baseUrl, model: one.model, voice: one.voice, hasKey: !!one.apiKey });
   const problem = (error: unknown, signal: AbortSignal) => signal.aborted ? "语音服务等了太久或连接已断开。"

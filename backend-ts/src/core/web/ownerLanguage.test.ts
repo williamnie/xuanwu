@@ -1,3 +1,5 @@
+import { phrases, words } from "../words.ts";
+import { waiting } from "../packages/issues/quota.ts";
 import { afterEach, expect, test } from "bun:test";
 import { fauxAssistantMessage as say, fauxToolCall as call } from "@earendil-works/pi-ai";
 import { feedOf } from "../app/feed.ts";
@@ -60,9 +62,38 @@ test("英文设置下中文来信，提示词和眼前情况仍用中文，主�
   await lab!.core.idle();
   expect(seen).toContain("眼前情况");
   expect(seen).toMatch(/主人.{0,30}英文/);
+  expect(seen).toContain("主人本人换了语言");
   expect(seen).toMatch(/对方.{0,15}语言/);
   const state = await web.state();
   expect(talk(state, "proactive")).toEqual(["Lin needs a decision."]);
   expect(state.waiting[0].text).toContain("明天下午三点可以。");
   expect(web.world.effects()).toEqual([]);
+});
+
+test("词条不丢参数，原文里的占位符不再替换", () => {
+  const slots = (value: string) => value.match(/\{\d+\}/g)?.sort() ?? [];
+  for (const [key, value] of Object.entries(phrases)) {
+    english(value);
+    expect(slots(value), key).toEqual(slots(key));
+  }
+  expect(words("en")("发给{0}：“{1}”", "{1}", "原文 $&")).toBe("Send to {1}: “原文 $&”");
+});
+
+test("英文提醒保留正文，花费、按钮错误和插件额度提示走同一语言", async () => {
+  const web = await openWeb();
+  expect((await web.post("language", { language: "fr" })).status).toBe(409);
+  await web.post("language", { language: "en", followBrowser: true });
+  const core = lab!.core;
+  core.alarms.set({ at: core.clock.now() - 10 * 60_000, why: "test", say: "Check in", byOwner: true });
+  core.tick();
+  core.options.brain.onUsage!({ input: 1, cached: 0, output: 2, calls: 1, usd: 21 });
+  const state = await web.state();
+  expect(state.followBrowser).toBe(true);
+  expect(talk(state, "reminder")[0]).toContain("Check in");
+  expect(talk(state, "system")[0]).toContain("21.00");
+  const gone = await web.post("card", { ref: "A99", ok: false });
+  expect(gone.status).toBe(409);
+  const quota = waiting({ agent: "codex", probe: null, known: 0, until: Date.now() }, Date.now(), core.t);
+  expect(quota).toContain("30 minutes");
+  english([quota, await gone.json(), feedOf(core, 0)]);
 });

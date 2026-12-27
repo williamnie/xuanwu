@@ -1,3 +1,4 @@
+import { words, chinese, type Language } from "./words.ts";
 import { join } from "node:path";
 import { Alarms } from "./alarms.ts";
 import { type Attached, Attachments } from "./attachments.ts";
@@ -27,6 +28,8 @@ export interface Entrance {
 }
 export interface CoreOptions {
   dir: string;
+  language?: Language;
+  followBrowser?: boolean;
   clock: Clock;
   brain: Brain;
   packages: Package[];
@@ -64,6 +67,8 @@ export class Core {
   readonly sorting: Sorting;
   readonly attachments: Attachments;
   readonly actions = new Map<string, Action>();
+  get language(): Language { return this.options.language === "en" ? "en" : "zh"; }
+  get t() { return words(this.language); }
   dead = false;
   /** 现在接着的包。 */
   readonly packages: Package[] = [];
@@ -83,7 +88,7 @@ export class Core {
     // 要改东西的活也是一个对外动作，照样过关口。
     for (const worker of this.jobs.workers.values()) if (worker.level === "change") this.actions.set(`job_${worker.name}`, {
       name: `job_${worker.name}`, level: "change", levelOf: worker.levelOf, description: worker.description, get params() { return Type.Object({ ...worker.params?.properties, task: Type.String({ description: TASK }) }); }, offered: worker.offered, tidy: worker.tidy, refuse: worker.refuse,
-      preview: args => worker.preview?.(args) ?? `派活（${worker.name}）：${args.task}`,
+      preview: (args, t = chinese) => worker.preview?.(args, t) ?? t("派活（{0}）：{1}", worker.name, args.task),
       run: async (args, id) => {
         try { return { ok: true, silent: true, text: `${this.launch(worker.name, args.task, args, id)} 开工了` }; } catch (error) {
           if (error instanceof Refused) return { ok: false, text: error.message };
@@ -94,7 +99,7 @@ export class Core {
     // 不直接摆给它用：save_skill 在这一回合看过外面的东西时，才走这里等主人点。
     this.actions.set("change_skill", {
       name: "change_skill", level: "change", description: "改技能", params: Type.Object({}), offered: () => false, about: ({ name }) => name,
-      preview: ({ name, changed }) => `改技能“${name}”\n${changed}`,
+      preview: ({ name, changed }, t = chinese) => t("改技能“{0}”\n{1}", name, changed),
       run: ({ name, when, steps, files, changed }) => {
         if (this.skills.changes(name, when, steps, files) !== changed) return Promise.resolve({ ok: false, text: "这张卡放着的时候，技能又改过了。看看现在的，要改重新交" });
         this.skills.save(name, when, steps, files);
@@ -105,7 +110,7 @@ export class Core {
     this.sorting = new Sorting(this, options.sorter);
     this.gate = new Gate({
       store: this.store, clock: this.clock, inbox: this.inbox, journal: this.journal, actions: this.actions,
-      simulated: options.simulated, currentTurn: () => this.loop.current, show: item => options.entrance.show(item),
+      translate: () => this.t, simulated: options.simulated, currentTurn: () => this.loop.current, show: item => options.entrance.show(item),
       announce: text => this.record("system", text, "程序"), changed: () => this.changed(), dead: () => this.dead, carryOn: (receipt, from) => this.jobs.carryOn(receipt, from), reallyAsked: options.reallyAsked,
     });
     options.brain.onUsage = used => this.used(used);
@@ -125,6 +130,7 @@ export class Core {
 
   private host(pack: Package): Host {
     return {
+      translate: () => this.t,
       start: (kind, task, args, act) => this.launch(kind, task, this.jobs.workers.get(kind)?.tidy?.(args) ?? args, act),
       stop: job => this.jobs.stopResult(parseRef(job)?.id ?? 0),
       job: job => this.jobs.state(parseRef(job)?.id ?? 0),
@@ -211,7 +217,7 @@ export class Core {
     const now = this.clock.now();
     for (const alarm of this.alarms.due()) this.store.tx(() => {
       this.alarms.fired(alarm);
-      const late = now - alarm.at > 5 * 60_000 ? `（原定 ${stamp(alarm.at)}，当时没在运行）` : "";
+      const late = now - alarm.at > 5 * 60_000 ? this.t("（原定 {0}，当时没在运行）", stamp(alarm.at, this.language)) : "";
       if (alarm.say) this.record("reminder", `${alarm.say}${late}`, "提醒");
       else this.inbox.put({ who: "self", name: "闹钟", channel: `R${alarm.id}`, body: alarm.why, saidAt: alarm.at, todo: alarm.todo ?? undefined, followsUp: !!alarm.by_owner, note: alarm.todo ? `属于待办 T${alarm.todo}，内容见眼前情况` : undefined });
     });
@@ -297,9 +303,9 @@ export class Core {
     const today = this.journal.usage(atHour(now, 0)), limit = this.dailyUsdAlert;
     if (today.usd === null || today.usd < limit) return;
     this.journal.add("mark", { text: key });
-    const money = (usd: number | null) => usd === null ? "暂无计价" : `${usd.toFixed(2)} 美元`;
-    const missing = today.unpriced ? `还有 ${today.unpriced} 笔没有价格，没算在钱里。` : "";
-    this.record("system", `今天已折合 ${money(today.usd)}，达到你定的 ${limit} 美元提醒线。主脑 ${money(today.main)}，代码活${today.code === null ? "" : "估算"} ${money(today.code)}。${missing}我照常办事，要停就按停止。`, "程序");
+    const t = this.t, money = (usd: number | null) => usd === null ? t("暂无计价") : t("{0} 美元", usd.toFixed(2));
+    const missing = today.unpriced ? t("还有 {0} 笔没有价格，没算在钱里。", today.unpriced) : "";
+    this.record("system", t("今天已折合 {0}，达到你定的 {1} 美元提醒线。主脑 {2}，代码活{3} {4}。{5}我照常办事，要停就按停止。", money(today.usd), limit, money(today.main), today.code === null ? "" : t("估算"), money(today.code), missing), "程序");
   }
 
   habits(): string { return this.memory.habits(); }

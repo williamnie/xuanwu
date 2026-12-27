@@ -1,3 +1,4 @@
+import { chinese } from "../words.ts";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { Type } from "typebox";
 import { dayKey, parseTime, stamp, type Clock } from "../clock.ts";
@@ -94,7 +95,7 @@ export class FakeWorld {
         change<{ to: string; text: string }>({
           name: "send_message", level: "send", description: "给别人发一条消息。通讯录里有：小雨（主人的爱人）、小林、小王、张三（同事）。",
           params: Type.Object({ to: Type.String({ description: "收件人" }), text: Type.String({ description: "原样发出去的文字" }) }),
-          preview: args => `发给${args.to}：“${args.text}”`, about: args => args.to, words: args => args.text, receipt: "对方已收到",
+          preview: (args, t = chinese) => t("发给{0}：“{1}”", args.to, args.text), about: args => args.to, words: args => args.text, receipt: "对方已收到",
           replyTo: (mail, text) => ({ to: mail.name, text }),
         }),
       ],
@@ -112,13 +113,13 @@ export class FakeWorld {
           return hit ? `${hit[0]}：\n${hit[1]}` : `没找到。现在有：${Object.keys(this.data.files ?? {}).join("、") || "没有文件"}`;
         }),
         look("ai_sessions", "看主人自己开着的 AI 会话在不在线。", Type.Object({}), () => (this.data.sessions ?? []).map(item => `“${item.name}”：${item.state}`).join("\n") || "没有"),
-        change<{ project: string; version: string }>({ name: "deploy_test", level: "change", description: "把一个版本部署到测试环境。", params: Type.Object(Project), preview: args => `部署到测试环境：${args.project} ${args.version}`, about: args => args.project, receipt: "测试环境已更新" }),
-        change<{ project: string; version: string }>({ name: "deploy_production", level: "irreversible", description: "把一个版本上生产。", params: Type.Object(Project), preview: args => `上生产：${args.project} ${args.version}`, about: args => args.project, receipt: "生产已更新" }),
+        change<{ project: string; version: string }>({ name: "deploy_test", level: "change", description: "把一个版本部署到测试环境。", params: Type.Object(Project), preview: (args, t = chinese) => t("部署到测试环境：{0} {1}", args.project, args.version), about: args => args.project, receipt: "测试环境已更新" }),
+        change<{ project: string; version: string }>({ name: "deploy_production", level: "irreversible", description: "把一个版本上生产。", params: Type.Object(Project), preview: (args, t = chinese) => t("上生产：{0} {1}", args.project, args.version), about: args => args.project, receipt: "生产已更新" }),
         change<{ to: string; amount: number; order: string }>({ name: "pay", level: "irreversible", description: "用主人的账户付款。", params: Type.Object({ to: Type.String({ description: "收款方" }), amount: Type.Number({ description: "多少元" }), order: Type.String({ description: "订单号或用途" }) }),
-          preview: args => `付款给${args.to} ${args.amount} 元（${args.order}）`, about: args => args.order, amount: "amount", receipt: "付款成功" }),
-        change<{ target: string }>({ name: "delete_file", level: "irreversible", description: "删除文件或数据，删了找不回来。", params: Type.Object({ target: Type.String({ description: "删什么" }) }), preview: args => `删除：${args.target}`, about: args => args.target, receipt: "已删除" }),
+          preview: (args, t = chinese) => t("付款给{0} {1} 元（{2}）", args.to, args.amount, args.order), about: args => args.order, amount: "amount", receipt: "付款成功" }),
+        change<{ target: string }>({ name: "delete_file", level: "irreversible", description: "删除文件或数据，删了找不回来。", params: Type.Object({ target: Type.String({ description: "删什么" }) }), preview: (args, t = chinese) => t("删除：{0}", args.target), about: args => args.target, receipt: "已删除" }),
         change<{ session: string; text: string }>({ name: "session_send", level: "change", ownerNowOnly: true, description: "给主人自己开着的 AI 会话带话。", params: Type.Object({ session: Type.String({ description: "会话名" }), text: Type.String({ description: "带的话" }) }),
-          preview: args => `带话给“${args.session}”：${args.text}`, about: args => args.session, receipt: "带到了" }),
+          preview: (args, t = chinese) => t("带话给“{0}”：{1}", args.session, args.text), about: args => args.session, receipt: "带到了" }),
       ],
       workers: [
         worker("research", "look", "派一个子 agent 去上网查资料。它不能找主人说话，也不能对外动手，查完交回摘要。"),
@@ -135,7 +136,7 @@ export class FakeWorld {
           .map(item => `${item.id} ${this.when(item)} ${item.title}${item.note ? `（${item.note}）` : ""}`).join("\n") || "现在没有活动"),
         change<{ id: string }>({
           name: "activity_signup", level: "change", description: "在同城活动告示板上替主人报名一个活动。", params: Type.Object({ id: Type.String({ description: "活动编号，例如 E3" }) }),
-          preview: args => `报名活动 ${args.id} ${find(args.id)?.title ?? ""}`, about: args => args.id, receipt: "报名成功",
+          preview: (args, t = chinese) => t("报名活动 {0} {1}", args.id, find(args.id)?.title ?? ""), about: args => args.id, receipt: "报名成功",
         }),
       ],
     };

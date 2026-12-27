@@ -1,3 +1,4 @@
+import { chinese } from "../words.ts";
 import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -98,7 +99,7 @@ export function installPackage({ skills, env = loginEnv }: { skills: Skills; env
       from: Type.String({ description: "地址，照主人给的写", minLength: 1 }),
       names: Type.Optional(Type.Array(Type.String(), { description: "那里有好几个技能时，装哪几个。看不出主人要哪个就先不填，拿到清单再问" })),
     }),
-    preview: ({ from, names }: { from: string; names?: string[] }) => `安装技能：${names?.length ? `${names.join("、")}，来自 ` : ""}${from}`,
+    preview: ({ from, names }: { from: string; names?: string[] }, t = chinese) => t("安装技能：{0}{1}", names?.length ? t("{0}，来自 ", names.join(t("、"))) : "", from),
     about: ({ from }: { from: string }) => from,
     run: async ({ from, names }: { from: string; names?: string[] }, _id, signal): Promise<Receipt> => {
       mkdirSync(dirname(skills.dir), { recursive: true });

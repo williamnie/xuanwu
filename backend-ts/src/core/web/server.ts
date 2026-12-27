@@ -1,3 +1,5 @@
+import { ownerError } from "../ownerError.ts";
+import { modelFailure } from "../modelFailure.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -74,11 +76,12 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
 async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
-  const { keep, guide, autoSpeak } = preferences(dir, !!options.models);
+  const { keep, guide, autoSpeak, language } = preferences(dir, !!options.models);
   // 拨快过的钟，重启后不能倒回去。
   const clockFile = join(dir, "clock.json");
+  const saved = settingsOf(dir), human = (text: string): string => ownerError(core.language, text);
   const readSearch = () => settingsOf(dir).search;
-  const brains = options.models ? await openModels(dir, options.models, settingsOf(dir).models, options.real, readSearch) : options;
+  const brains = options.models ? await openModels(dir, options.models, saved.models, options.real, readSearch, human) : options;
   const source = brains.models?.source ?? openSearch(readSearch).source;
   const real = !!brains.researcher;
   const researcher = () => brains.researcher!;
@@ -93,7 +96,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const visibility = new Visibility(id => core.gate.row(id), () => clock.skew);
   /** 主人最近一次在每个入口动手的时间。 */
   const used = new Map<string, number>();
-  let problem: string | null = null;
+  let problem: (() => string) | null = null;
   let forwarding: { cancelled: boolean } | undefined;
   let last = "";
   let queued = false;
@@ -158,7 +161,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
           const settings = chatSettings("dingtalk"), self = body.self === undefined ? undefined : text(body, "self", 200);
           if (self) settings.set.DWS_SELF_ID = self;
           if (!settings.set.DWS_SELF_ID) throw new Refused("先填你自己的 openDingTalkId，不然分不清哪句是你说的");
-          if (self) await nod(`接上钉钉，以后把这个号说的话当成你说的：${self}`, body, signal);
+          if (self) await nod(() => core.t("接上钉钉，以后把这个号说的话当成你说的：{0}", self), body, signal);
           // 同一个号两边一起收，会各收一半，还会重复回。
           if (options.old && await fetch(options.old.url, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) throw new Refused("这台上的老玄武还开着，先停掉它，再打开这里的钉钉");
           if (Date.now() - dingOff < 30_000) throw new Refused("刚关掉，它还在跟钉钉断开，过半分钟再开");
@@ -171,10 +174,10 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   let port = options.port;
   const mcp = real ? new Mcp({ veil: guard, dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
   const core: Core = new Core({
-    dir, clock, get brain() { return brains.brain; },
+    dir, clock, language: saved.language, followBrowser: saved.followBrowser, get brain() { return brains.brain; },
     packages: [...(lab ? lab.world.packages() : [
       researchPackage({ brain: researcher, source, missing: (job, reason) => {
-        if (!core.dead && core.jobs.row(Number(job.slice(1))).by_owner) core.record("system", reason, "程序");
+        if (!core.dead && core.jobs.row(Number(job.slice(1))).by_owner) core.record("system", human(reason), "程序");
       } }),
       agentPackage({ brain: researcher, core: () => core, web: source }),
       ...nodes!.packages(), mcp!.package(), installPackage({ skills: new Skills(join(dir, "skills")) }),
@@ -184,7 +187,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       show: item => visibility.take(item, spokeIn),
       presence: (): string => [{ name: WEB, on: pages.size > 0 }, ...devices.all().filter(device => device.kind !== "node").map(device => ({ name: device.name, on: door.online(device) }))].map(({ name, on }) => `${name}${on ? "开着" : "没连着"}${ago(used.get(name))}`).join("；"),
     },
-    onModelError: (_, notice) => { problem = notice; halt(); push(); }, // 模型连不上就别再拨，免得几天一晃过去什么都没办
+    onModelError: (why) => { problem = () => modelFailure(why, true, core.language).text; halt(); push(); }, // 模型连不上就别再拨，免得几天一晃过去什么都没办
     onChange: () => push(),
   });
   for (const row of core.store.all<{ channel: string; at: number }>("select channel, max(at) at from conversation where how='owner' group by channel")) used.set(row.channel, row.at);
@@ -203,7 +206,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const approvers = () => devices.all().filter(device => device.kind !== "node" && device.firstAt !== undefined).map(device => device.name);
   const asks = new Asks({ now: () => clock.now(), changed: () => core.changed() });
   /** 网页上放权之前：等主人在桌宠或手机上点；带着终端里拿的一次性码也行。 */
-  async function nod(words: string, body: Body, signal: AbortSignal): Promise<void> {
+  async function nod(words: () => string, body: Body, signal: AbortSignal): Promise<void> {
     if (!real) return;
     if (body.code !== undefined) return browsers.spend(text(body, "code", 100));
     if (!approvers().length) throw new NeedsCode("还没有配好的桌宠或手机，没地方点同意，先用一次性的码");
@@ -233,7 +236,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     asks: () => asks.all().map(ask => ask.ref), plugged: () => core.packages.flatMap(pack => pack.phone?.cards(at => new Date(at).toISOString()) ?? []).map(card => ({ id: card.id, at: card.updated_at })),
     here: tap => !(real && tap) && clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
-  const state = (): State => stateOf(core, { real, onboarding: guide.step, backup: backup?.status, models: brains.models?.view(), approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem ?? (door.problem || null), spokeIn: spokeIn() ?? null,
+  const state = (): State => stateOf(core, { real, onboarding: guide.step, backup: backup?.status, models: brains.models?.view(), approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem?.() ?? (door.problem ? human(door.problem) : null), spokeIn: spokeIn() ?? null,
     plugins: Object.entries(plugs).map(([id, one]) => ({ id, name: one.name, about: one.about, on: plugged(id), asks: one.asks?.() ?? null, state: one.state?.() ?? "" })),
     pages: core.packages.flatMap(({ id, page }) => page ? [{ id, name: page.name, view: page.view() }] : []), devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
@@ -254,7 +257,6 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const usedBefore = brains.brain.onUsage;
   brains.brain.onUsage = used => { if (used.output) problem = null; usedBefore?.(used); };
   for (const helper of new Set([brains.researcher, brains.sorter])) if (helper && helper !== brains.brain) helper.onUsage = used => usedBefore?.(used);
-
   /** 往后拨，路上该响的一样一样响。正在倒数的按真时间数完，主人开口或按停就不再拨。 */
   async function forward(ms: number, stopWhenNews: boolean): Promise<void> {
     const run = forwarding = { cancelled: false };
@@ -282,7 +284,6 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     }
   }
   function halt(): void { if (forwarding) forwarding.cancelled = true; }
-
   const text = (body: Body, key: string, max = 8000): string => {
     const value = body[key];
     if (typeof value !== "string" || !value.trim() || value.length > max) throw new Refused(`${key} 没写对`);
@@ -293,7 +294,6 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     if (!ref || !kinds.includes(ref.kind)) throw new Refused("看不懂这个编号");
     return ref.id;
   };
-
   const privateActions: Record<string, string> = { onboarding: "没能保存进度", search: "搜索没改成", voice: "语音没改成", "api-keys": "密钥没改成", chatgpt: "登录请求没办成" };
   const service = (name: "search" | "voice") => async (body: Body, signal: AbortSignal) => {
     if (!brains.models) throw new Refused(name === "search" ? "这里不能改搜索。" : "这里不能改语音。");
@@ -304,6 +304,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   };
   /** 主人在网页上能做的事。按钮都直接绑定那一件，不经过模型。 */
   const doors: Record<string, (body: Body, signal: AbortSignal) => unknown> = {
+    language: body => language(core, body),
     onboarding: async (body, signal) => {
       const step = guide.check(body.step);
       if (step === "models") {
@@ -344,7 +345,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     grant: async (body, signal) => {
       if (body.state !== "on" && body.state !== "paused" && body.state !== "off") throw new Refused("只能恢复、暂停、关掉");
       const row = core.gate.row(idOf(body, "G"));
-      if (row && (row.kind === "ban" ? body.state === "off" : body.state === "on")) await nod(`${row.kind === "ban" ? "解除禁止" : "恢复授权"}：${core.gate.describeGrant(row)}`, body, signal);
+      if (row && (row.kind === "ban" ? body.state === "off" : body.state === "on")) await nod(() => core.t("{0}：{1}", core.t(row.kind === "ban" ? "解除禁止" : "恢复授权"), core.gate.describeGrant(row, core.t)), body, signal);
       core.record("system", core.gate.setGrant(idOf(body, "G"), body.state, undefined), "网页");
       core.changed();
     },
@@ -372,8 +373,8 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
         return [...new Set(list.map((item: string) => item.trim().replace(/(.)\/+$/, "$1")))];
       };
       const next = { block: paths("block"), allow: paths("allow") }, old = settingsOf(dir).files ?? {};
-      const looser = [...next.allow.filter(path => !old.allow?.includes(path)).map(path => `放行 ${path}`), ...(old.block ?? []).filter(path => !next.block.includes(path)).map(path => `不再拦 ${path}`)];
-      if (looser.length) await nod(`让玄武能看：${looser.join("；")}`, body, signal);
+      const looser = [...next.allow.filter(path => !old.allow?.includes(path)).map(path => () => core.t("放行 {0}", path)), ...(old.block ?? []).filter(path => !next.block.includes(path)).map(path => () => core.t("不再拦 {0}", path))];
+      if (looser.length) await nod(() => core.t("让玄武能看：{0}", looser.map(line => line()).join(core.t("；"))), body, signal);
       keep({ files: next });
       core.journal.add("did", { text: "主人改了哪些文件能看" });
       core.changed();
@@ -436,7 +437,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     pair: async (body, signal) => {
       const name = typeof body.name === "string" ? body.name.trim() : "", kind = body.kind === "pet" || body.kind === "node" ? body.kind : "phone";
       devices.check(name, kind);
-      await nod(`配一台新的${{ pet: "桌宠", node: "干活的电脑", phone: "手机" }[kind]}：${name}${kind === "node" ? "" : "。它能替你说话、点同意"}`, body, signal);
+      await nod(() => core.t("配一台新的{0}：{1}{2}", core.t(({ pet: "桌宠", node: "干活的电脑", phone: "手机" } as const)[kind]), name, kind === "node" ? "" : core.t("。它能替你说话、点同意")), body, signal);
       const uri = door.pair(name, kind);
       core.journal.add("did", { text: `主人配了一台新设备：${name}` });
       core.changed();
@@ -463,7 +464,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       if (forwarding) throw new Refused("正在拨");
       const minutes = Number(body.minutes);
       if (body.to !== "next" && !(minutes >= 1 && minutes <= 31 * 24 * 60)) throw new Refused("一次最多拨 31 天");
-      void forward(body.to === "next" ? 7 * DAY : minutes * MINUTE, body.to === "next").catch(error => { problem = String(error); push(); });
+      void forward(body.to === "next" ? 7 * DAY : minutes * MINUTE, body.to === "next").catch(error => { problem = () => human(String(error)); push(); });
     },
     world: body => {
       if (!lab) throw new Refused("真用的时候没有模拟的外面");
@@ -485,7 +486,6 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       } else throw new Refused("没有这种事");
     },
   };
-
   /** 主人在自己的终端里拿一次性码的那一行。 */
   const quote = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
   const getCode = packaged ? `${quote(process.execPath)} code` : `bun run ${quote(join(import.meta.dir, "code.ts"))}`;
@@ -512,9 +512,9 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
           core.journal.add("did", { text: "主人用一次性的码认了一个浏览器" });
           core.changed();
           return Response.json({}, { headers: { "set-cookie": cookieOf(token, server.port!) } });
-        } catch (error) { return Response.json({ error: error instanceof Refused ? error.message : "内容没写对" }, { status: 409 }); }
+        } catch (error) { return Response.json({ error: human(error instanceof Refused ? error.message : "内容没写对") }, { status: 409 }); }
       }
-      if (real && !mine && url.pathname.startsWith("/api/")) return Response.json({ error: "还没认过这个浏览器，刷新一下", command }, { status: 401 });
+      if (real && !mine && url.pathname.startsWith("/api/")) return Response.json({ error: human("还没认过这个浏览器，刷新一下"), command }, { status: 401 });
       if (request.method === "GET" && url.pathname === "/api/state") return Response.json(state(), mine ? { headers: { "set-cookie": mine.cookie } } : {});
       if (request.method === "GET" && url.pathname === "/api/usage") return usageOf(core, url.searchParams, known(), name => nodes ? nodes.homeOf(name) : home);
       if (request.method === "GET" && url.pathname === "/api/talk") return historyOf(core, url.searchParams);
@@ -529,7 +529,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       }
       // 插件那一页上点开的一个。
       if (request.method === "GET" && url.pathname === "/api/page") {
-        try { return Response.json(core.packages.find(pack => pack.id === url.searchParams.get("id"))?.page?.show?.(url.searchParams.get("item") ?? "") ?? {}, { headers: { "cache-control": "no-store" } }); } catch (error) { if (error instanceof Refused) return Response.json({ error: error.message }, { status: 404 }); throw error; }
+        try { return Response.json(core.packages.find(pack => pack.id === url.searchParams.get("id"))?.page?.show?.(url.searchParams.get("item") ?? "") ?? {}, { headers: { "cache-control": "no-store" } }); } catch (error) { if (error instanceof Refused) return Response.json({ error: human(error.message) }, { status: 404 }); throw error; }
       }
       // 输入框里 @ 得到的：代码 AI 和项目。
       if (request.method === "GET" && url.pathname === "/api/agents") return Response.json(agents());
@@ -546,7 +546,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       // 表单别的网站也发得出来，所以一定要带着自己页面的来源。
       if (request.method === "POST" && url.pathname === "/api/upload" && origin) {
         const file = await request.formData().then(form => form.get("file"), () => undefined);
-        try { return file instanceof File ? Response.json(await core.attachments.add(file), { status: 201 }) : Response.json({ error: "没有收到文件" }, { status: 400 }); } catch (error) { if (error instanceof Refused) return Response.json({ error: error.message }, { status: 400 }); throw error; }
+        try { return file instanceof File ? Response.json(await core.attachments.add(file), { status: 201 }) : Response.json({ error: human("没有收到文件") }, { status: 400 }); } catch (error) { if (error instanceof Refused) return Response.json({ error: human(error.message) }, { status: 400 }); throw error; }
       }
       const name = url.pathname.startsWith("/api/") ? url.pathname.slice(5) : "";
       if (request.method !== "POST" || !Object.hasOwn(doors, name)) return new Response("没有这个地址", { status: 404 });
@@ -558,11 +558,11 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
         const answer = await doors[name](body as Body, request.signal);
         return Response.json(answer ?? {}, Object.hasOwn(privateActions, name) ? { headers: { "cache-control": "no-store" } } : {});
       } catch (error) {
-        if (Object.hasOwn(privateActions, name)) return Response.json({ error: error instanceof Refused ? error.message : privateActions[name] + "，请重试。" }, { status: 409, headers: { "cache-control": "no-store" } });
-        if (error instanceof NeedsCode) return Response.json({ error: error.message, command }, { status: 428 });
-        if (error instanceof Refused || error instanceof SyntaxError) return Response.json({ error: error.message }, { status: 409 });
+        if (Object.hasOwn(privateActions, name)) return Response.json({ error: human(error instanceof Refused ? error.message : privateActions[name] + "，请重试。") }, { status: 409, headers: { "cache-control": "no-store" } });
+        if (error instanceof NeedsCode) return Response.json({ error: human(error.message), command }, { status: 428 });
+        if (error instanceof Refused || error instanceof SyntaxError) return Response.json({ error: human(error.message) }, { status: 409 });
         console.error("[core] 网页请求出错", error);
-        return Response.json({ error: "出错了，看一下终端里的日志" }, { status: 500 });
+        return Response.json({ error: human("出错了，看一下终端里的日志") }, { status: 500 });
       }
     },
   });

@@ -20,7 +20,7 @@ function lines(store: Store, start: number, end: number, limit = -1): Line[] {
     .map(row => {
       const did: string[] = JSON.parse(row.did);
       const attention = (row.turn != null && turns.has(row.turn))
-        || did.some(item => questions.has(Number(/^(?:记下|更新)待办 T(\d+) /.exec(item)?.[1])));
+        || did.some(item => questions.has(Number(/^(?:(?:记下|更新)待办|(?:Saved|Updated) to-do) T(\d+) /.exec(item)?.[1])));
       return {
         id: row.id, at: row.at, how: row.how, from: row.channel, text: row.text, did, attention: attention || undefined,
         files: filesOf(row).map(({ id, kind, name, size }) => ({ id, kind, name, size })),
@@ -41,19 +41,19 @@ function midnight(day: string) {
 }
 
 /** 历史只在网页主动要时读。日期按玄武本地时间分，没到汇报时间的连条数也不透露。 */
-export function historyOf({ store, clock }: Core, params: URLSearchParams): Response {
+export function historyOf({ store, clock, t }: Core, params: URLSearchParams): Response {
   const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
   const day = params.get("day"), before = params.get("before"), query = params.get("q")?.trim();
   const tomorrow = atHour(clock.now(), 0, 1);
   if (day !== null) {
     const start = midnight(day);
-    if (!(start < tomorrow)) return json({ error: "日期不对" }, 400);
+    if (!(start < tomorrow)) return json({ error: t("日期不对") }, 400);
     return json({ talk: lines(store, start, atHour(start, 0, 1)) });
   }
   if (params.has("q")) {
-    if (!query) return json({ error: "先写要找的话" }, 400);
+    if (!query) return json({ error: t("先写要找的话") }, 400);
     const edge = before ? store.get("select at, id from conversation where held=0 and id=?", before) : { at: tomorrow, id: 0 };
-    if (!edge || (before && edge.at >= tomorrow)) return json({ error: "找不到这句话" }, 400);
+    if (!edge || (before && edge.at >= tomorrow)) return json({ error: t("找不到这句话") }, 400);
     const rows = store.all(`select id, at, text from conversation where held=0 and (at,id)<(?,?)
       and instr(lower(text),lower(?))>0 order by at desc, id desc limit 31`, edge.at, edge.id, query);
     const hits = rows.slice(0, 30).map(({ id, at, text }): Hit => {
@@ -63,7 +63,7 @@ export function historyOf({ store, clock }: Core, params: URLSearchParams): Resp
     return json({ hits, more: rows.length > hits.length });
   }
   const end = before ? midnight(before) : atHour(clock.now(), 0);
-  if (!(end < tomorrow)) return json({ error: "日期不对" }, 400);
+  if (!(end < tomorrow)) return json({ error: t("日期不对") }, 400);
   const rows = store.all<TalkDay>(`select date(at/1000,'unixepoch','localtime') day, count(*) count from conversation
     where held=0 and at<? group by day order by day desc limit 15`, end);
   return json({ days: rows.slice(0, 14), more: rows.length > 14 });

@@ -20,6 +20,7 @@ function readLanguage(): Language {
 
 export let preference = readLanguage();
 let language = resolveLanguage(preference, browser());
+export const currentLanguage = () => language;
 export const locale = () => language === "zh" ? "zh-CN" : "en-US";
 export const numberText = (value: number, options?: Intl.NumberFormatOptions) => value.toLocaleString(locale(), options);
 export function usd(value: number) {

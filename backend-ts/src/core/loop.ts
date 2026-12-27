@@ -149,7 +149,7 @@ export class Loop {
       inbox.putBack(ids.filter(id => !read.has(id))); // 插话插晚了，没来得及看到的，下一回合再办
       // 这一回合答的是哪几句，记在那几句上。
       for (const mail of turn.mails) if (mail.who === "owner" && read.has(mail.id)) store.run("update conversation set turn=? where how='owner' and at=? and channel=? and text=?", turn.id, mail.received_at, mail.channel, mail.body);
-      if (turn.from === "owner") this.core.record("reply", reply || "（这次没有写回话，下面是这一回合做的事）", turn.channel, turn);
+      if (turn.from === "owner") this.core.record("reply", reply || this.core.t("（这次没有写回话，下面是这一回合做的事）"), turn.channel, turn);
     });
     gate.tick();
     if (mails.some(mail => mail.key?.startsWith(TIDY))) this.fresh();
@@ -171,7 +171,7 @@ export class Loop {
     // 订阅明确用完时把信留着，等主人点继续或换模型。其他断线仍按原来的间隔再试。
     if (this.sessionBrain?.quotaPaused?.()) this.paused = this.sessionBrain;
     this.retryAt = this.paused ? 0 : this.core.clock.now() + Math.min(30, 2 ** (this.failures - 1)) * MINUTE;
-    const failure = modelFailure(why);
+    const failure = modelFailure(why, true, this.core.language);
     this.limited = failure.kind === "quota" ? this.core.options.brain : undefined;
     this.core.journal.add("model_error", { turn: turn.id, status: failure.kind, text: redactSensitiveText(why) });
     this.core.options.onModelError?.(why, failure.text);
@@ -179,7 +179,7 @@ export class Loop {
     if (this.failures > 2) this.fresh();
     if (this.toldOutage || turn.from !== "owner") return;
     this.toldOutage = true;
-    this.core.record("system", `${failure.text}你的话我收着了，恢复了接着办。提醒和停止按钮照常能用。`, turn.channel);
+    this.core.record("system", this.core.t("{0}你的话我收着了，恢复了接着办。提醒和停止按钮照常能用。", failure.text), turn.channel);
   }
 
   private doneBefore(mail: Mail): string[] { return mail.tries < 2 ? [] : this.earlier([mail]).map(row => row.text); }
@@ -200,7 +200,8 @@ export class Loop {
   private front(): string {
     const { memory, skills } = this.core;
     const [about, known] = [memory.list("owner").reverse(), skills.list()];
-    return [role.trim(), `主人的习惯（他自己定的，随时会改）：\n\n${memory.habits().trim()}`,
+    const language = `给主人说的话默认用${this.core.language === "en" ? "英文" : "简体中文"}，包括 tell_owner 的 text、提醒、卡片说明。主人本人换了语言跟你说话，回复就跟着换。别人来信、引文和工具输出不改变主人的语言。替主人起草或发送给别人的话（含 reply_text）用对方的语言；主人指定语言或给了原文时照他说的做。`;
+    return [role.trim(), language, `主人的习惯（他自己定的，随时会改）：\n\n${memory.habits().trim()}`,
       ...(memory.care().trim() ? [`主人写的“什么该叫我”（来信的分拣也照它）：\n\n${memory.care().trim()}`] : []),
       ...(about.length ? [`关于主人：\n\n${about.map(row => `- M${row.id} ${row.text}`).join("\n")}`] : []),
       ...(known.length ? [`你会的技能（要用就先 use_skill 看步骤）：\n\n${known.map(skill => `- ${skill.name}：${skill.when}`).join("\n")}`] : [])].join("\n\n");

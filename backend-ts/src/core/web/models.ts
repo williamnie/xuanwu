@@ -42,10 +42,10 @@ async function probe(brain: Brain, signal: AbortSignal): Promise<void> {
 }
 
 /** 正在跑的回合和活各自留着原来的 Brain。只有接新活时才读这里的选择。 */
-export async function openModels(dir: string, defaults: ModelDefaults, saved: Partial<ModelSettings> | undefined, real: boolean, readSearch: () => SearchChoice | undefined) {
+export async function openModels(dir: string, defaults: ModelDefaults, saved: Partial<ModelSettings> | undefined, real: boolean, readSearch: () => SearchChoice | undefined, human?: (text: string) => string) {
   const chatgpt = await openChatGPT(dir, defaults.chatgpt);
   const keys = openKeys(dir, defaults.keyFetch);
-  const voice = openVoice(keys.voice, defaults.voiceTimeoutMs);
+  const voice = openVoice(keys.voice, defaults.voiceTimeoutMs, human);
   const search = openSearch(readSearch, keys.search);
   const providers = new Map<string, Make>([[CODEX, defaults.make ?? codexBrain], ["openai", chatgpt.make]]);
   const make = (choice: Choice) => choice.provider.startsWith("key:")

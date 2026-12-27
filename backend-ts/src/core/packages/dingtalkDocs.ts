@@ -1,3 +1,4 @@
+import { chinese } from "../words.ts";
 import { mkdirSync } from "node:fs";
 import { Type } from "typebox";
 import { dwsErrorSummary } from "../../../plugins/dingtalk/map.ts";
@@ -42,7 +43,7 @@ export function dingtalkDocs(work: string): Action {
       from: Type.Optional(Type.Integer({ minimum: 0, description: "长文档接着读，从第几个字开始" })),
     }),
     preview: ({ link, query }) => link ? "读钉钉文档" : `搜钉钉文档：${query}`,
-    trace: ({ link, query }) => link ? "读了一份钉钉文档" : `搜了钉钉文档：“${query}”`,
+    trace: ({ link, query }, t = chinese) => link ? t("读了一份钉钉文档") : t("搜了钉钉文档：“{0}”", query ?? ""),
     async run({ link, query, from = 0 }, _id, signal) {
       if (!link) {
         if (!query?.trim()) return { ok: false, text: "link 和 query 至少写一个" };

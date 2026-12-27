@@ -1,3 +1,4 @@
+import { chinese, fixed } from "../../words.ts";
 import { Type } from "typebox";
 import { DAY, MINUTE, stamp } from "../../clock.ts";
 import type { Host, Package } from "../../package.ts";
@@ -76,8 +77,8 @@ export function projectsPackage(o: ProjectsOptions): Package {
     return one;
   }
   const WORD: Record<string, string> = { new_name: "改名叫", machine: "默认在哪台做", folder: "默认的目录", agent: "默认派给", model: "模型", effort: "想多深", ...CARD };
-  const told = (args: Record<string, unknown>) => Object.entries(args).filter(([key, value]) => key !== "project" && value !== undefined)
-    .map(([key, value]) => key === "hidden" ? value ? "以后不列出来" : "重新列出来" : `${WORD[key] ?? key}：${value === "" || /^none$/i.test(String(value)) ? "去掉" : key === "agent" ? nameOf(String(value).replace(/^@/, "")) : String(value)}`);
+  const told = (args: Record<string, unknown>, t = chinese) => Object.entries(args).filter(([key, value]) => key !== "project" && value !== undefined)
+    .map(([key, value]) => key === "hidden" ? t(value ? "以后不列出来" : "重新列出来") : t("{0}：{1}", fixed(t, WORD[key] ?? key), value === "" || /^none$/i.test(String(value)) ? t("去掉") : key === "agent" ? nameOf(String(value).replace(/^@/, "")) : key === "machine" ? fixed(t, String(value)) : String(value)));
   const refusal = (args: Record<string, unknown>) => { try { wish(args); return undefined; } catch (error) { return error instanceof Error ? error.message : String(error); } };
   const title = (ref: unknown) => { try { return (typeof ref === "number" ? book.get(ref) : book.need(String(ref))).name; } catch { return String(ref); } };
 
@@ -165,7 +166,7 @@ export function projectsPackage(o: ProjectsOptions): Package {
         description: "照主人说的改一个项目：“moka 以后都在 linux 上做”“这个项目默认用 Codex”“它也叫官网”“测试环境是这个网址”。只改他说到的。他说的只是这一次，就别改这里，派活时写上就行。",
         params: Type.Object({ project: S("哪个项目，写名字"), new_name: O("改成什么名字"), machine: O("以后默认在哪台电脑做，写眼前情况里的名字；none 是不定"), folder: O("那台上不止一份时，默认用哪个目录"), agent: O("以后默认派给谁，例如 codex；none 是照全局的"), model: O("默认用什么模型，照主人说的写；要一起定 agent，或者已经定过"), effort: O("默认想多深，例如 high"), hidden: Type.Optional(Type.Boolean({ description: "true 是以后别列出来" })), ...Card }),
         refuse: refusal, about: args => title(args.project),
-        preview: args => `改项目 ${title(args.project)}\n${told(args).join("\n")}`, trace: args => `改了项目 ${title(args.project)}：${told(args).join("；")}`,
+        preview: (args, t = chinese) => t("改项目 {0}\n{1}", title(args.project), told(args, t).join("\n")), trace: (args, t = chinese) => t("改了项目 {0}：{1}", title(args.project), told(args, t).join(t("；"))),
         run: args => {
           try { return Promise.resolve({ ok: true, silent: true, text: `改好了。${line(apply(args))}` }); }
           catch (error) { if (error instanceof Refused) return Promise.resolve({ ok: false, text: error.message }); throw error; }

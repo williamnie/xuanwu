@@ -1,3 +1,4 @@
+import { chinese, fixed } from "../../words.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentReplyAsksUser, summarizeAgentReply } from "../../../app/agentSessionSummary.ts";
@@ -49,6 +50,10 @@ export function remotePackage(o: Options): Package {
   };
   save();
   let host: Host | undefined, closed = false, last = 0, asking: Promise<void> | undefined, shown = "";
+  const reasonOf = (text: string) => {
+    const t = host?.translate?.() ?? chinese;
+    return text.startsWith("没送到：") ? t("{0}：{1}", t("没送到"), fixed(t, text.slice(4))) : fixed(t, text);
+  };
   /** 每台上次说的。 */
   let known = new Map<string, Heard[]>();
   /** 正在办的那句：什么时候再试，试了几次，连着几次说没收到。 */
@@ -134,31 +139,32 @@ export function remotePackage(o: Options): Package {
   // —— 卡 ——
 
   function cardsOf(time: (at: number) => string): AppCard[] {
+    const t = host?.translate?.() ?? chinese;
     const live = new Map(all().map(({ heard }) => [keyOf(heard), heard])), now = o.now();
     // 那台断开了，送话的结果照样要说。
     for (const note of book.notes) if (!live.has(note.key) && now - note.changed < DAY) live.set(note.key, { ...note.heard, ended: true });
     return [...live].flatMap(([key, heard]): AppCard[] => {
       const note = latest(key), name = NAMES[heard.agent] ?? heard.agent;
-      const base = { schema: "app.card.v1" as const, id: `agent_session:${key}`, subject_ref: { type: "agent_session" as const, id: key }, headline: heard.title, source: [heard.project, heard.branch, heard.host].filter(Boolean).join(" · "), facts: [{ key: "project", label: "项目", value: heard.project }], risk: "low" as const,
-        primary_navigation: { label: "看会话", action: "open_session" as const }, resume_command: resume(heard) };
+      const base = { schema: "app.card.v1" as const, id: `agent_session:${key}`, subject_ref: { type: "agent_session" as const, id: key }, headline: heard.title, source: [heard.project, heard.branch, fixed(t, heard.host)].filter(Boolean).join(" · "), facts: [{ key: "project", label: t("项目"), value: heard.project }], risk: "low" as const,
+        primary_navigation: { label: t("看会话"), action: "open_session" as const }, resume_command: resume(heard) };
       if (note && !over(note)) {
         if (note.status !== "waiting_approval") return [];
         const { approval } = note;
-        if (!approval) return [{ ...base, kind: "decide", tone: "problem", label: `${name} · 在等你批准`, body: note.reason || "要到电脑上它自己的终端里点", secondary: [], updated_at: time(note.changed) }];
+        if (!approval) return [{ ...base, kind: "decide", tone: "problem", label: `${name} · ${t("在等你批准")}`, body: reasonOf(note.reason ?? "") || t("要到电脑上它自己的终端里点"), secondary: [], updated_at: time(note.changed) }];
         if (approval.expires_at && Date.parse(approval.expires_at) <= Date.now() && Date.parse(approval.expires_at) <= now) return [];
         const allows = approval.options.filter(option => option.kind !== "deny"), once = allows.find(option => option.kind === "allow_once");
-        return [{ schema: "app.card.v1", id: `approval:session:${note.id}:${approval.id}`.slice(0, 500), kind: "decide", tone: "problem", intent: "session_approval", label: `${name} · 要你批准`, subject_ref: base.subject_ref,
-          headline: /^(bash|command|exec|execute|shell|run_command)/i.test(approval.tool) ? `${name} 想跑一条命令` : /^(edit|write|multiedit|notebookedit|file|apply_patch)/i.test(approval.tool) ? `${name} 想改文件` : `${name} 想用 ${approval.tool || "一个工具"}`,
+        return [{ schema: "app.card.v1", id: `approval:session:${note.id}:${approval.id}`.slice(0, 500), kind: "decide", tone: "problem", intent: "session_approval", label: `${name} · ${t("要你批准")}`, subject_ref: base.subject_ref,
+          headline: /^(bash|command|exec|execute|shell|run_command)/i.test(approval.tool) ? t("{0} 想跑一条命令", name) : /^(edit|write|multiedit|notebookedit|file|apply_patch)/i.test(approval.tool) ? t("{0} 想改文件", name) : t("{0} 想用 {1}", name, approval.tool || t("一个工具")),
           source: base.source, ...(approval.detail ? { body: approval.detail } : {}),
-          choices: allows.map(({ id, kind, rule }) => ({ id, label: { allow_once: "只这一次", allow_session: "这个会话都行", allow_always: "以后都行", deny: "" }[kind], ...(rule ? { detail: rule } : {}), risk: kind === "allow_once" ? "low" as const : "high" as const })),
-          ...(once ? { default_choice: once.id } : {}), risk: "high", primary: { label: "同意", decision: "approve" }, secondary: approval.options.some(option => option.kind === "deny") ? [{ label: "不同意", decision: "reject" }] : [],
+          choices: allows.map(({ id, kind, rule }) => ({ id, label: { allow_once: t("只这一次"), allow_session: t("这个会话都行"), allow_always: t("以后都行"), deny: "" }[kind], ...(rule ? { detail: rule } : {}), risk: kind === "allow_once" ? "low" as const : "high" as const })),
+          ...(once ? { default_choice: once.id } : {}), risk: "high", primary: { label: t("同意"), decision: "approve" }, secondary: approval.options.some(option => option.kind === "deny") ? [{ label: t("不同意"), decision: "reject" }] : [],
           ...(approval.expires_at ? { expires_at: approval.expires_at } : {}), updated_at: time(note.changed) }];
       }
-      const seen = book.seen[key] ?? 0, later: AppCard["secondary"] = [{ label: "先不看", decision: "approve" }];
+      const seen = book.seen[key] ?? 0, later: AppCard["secondary"] = [{ label: t("先不看"), decision: "approve" }];
       // 从手机送进去的那一轮，做完马上说。hook 记的停下时间会差一点，算同一次。
       if (note && note.changed > heard.promptAt && heard.stopAt < note.changed + MINUTE && now - note.changed < DAY) {
         if (note.changed <= seen) return [];
-        return note.status === "failed" ? [{ ...base, kind: "decide", tone: "problem", label: `${name} · 没送到`, body: `${note.reason ?? "没说原因"}\n你说的是：${note.text.slice(0, 300)}`, secondary: later, updated_at: time(note.changed) }]
+        return note.status === "failed" ? [{ ...base, kind: "decide", tone: "problem", label: `${name} · ${t("没送到")}`, body: `${reasonOf(note.reason ?? t("没说原因"))}\n${t("你说的是：{0}", note.text.slice(0, 300))}`, secondary: later, updated_at: time(note.changed) }]
           : [stopped(base, name, note.said ?? heard.said, later, time(note.changed))];
       }
       const { stopAt } = heard;
@@ -167,15 +173,16 @@ export function remotePackage(o: Options): Package {
     });
   }
   function stopped(base: Omit<AppCard, "kind" | "tone" | "label" | "secondary" | "updated_at">, name: string, said: string, secondary: AppCard["secondary"], updated_at: string): AppCard {
+    const t = host?.translate?.() ?? chinese;
     const asks = agentReplyAsksUser(said), body = summarizeAgentReply(said);
-    return { ...base, kind: asks ? "decide" : "delivered", tone: asks ? "wait" : "done", label: `${name} · ${asks ? "在问你" : "跑完了"}`, ...(body && body !== base.headline ? { body } : {}), secondary, updated_at };
+    return { ...base, kind: asks ? "decide" : "delivered", tone: asks ? "wait" : "done", label: `${name} · ${asks ? t("在问你") : t("跑完了")}`, ...(body && body !== base.headline ? { body } : {}), secondary, updated_at };
   }
 
   // —— 页面 ——
 
   const iso = (at: number) => new Date(at).toISOString();
   function viewOf(note: Note, turn?: number) {
-    return { message_id: note.id, client_message_id: note.client, status: note.status, ...(note.reason ? { reason: note.reason } : {}), ...(turn ? { turn_seq: turn } : { text: note.text }), ...(note.approval ? { approval: note.approval } : {}), created_at: iso(note.at), updated_at: iso(note.changed) };
+    return { message_id: note.id, client_message_id: note.client, status: note.status, ...(note.reason ? { reason: reasonOf(note.reason) } : {}), ...(turn ? { turn_seq: turn } : { text: note.text }), ...(note.approval ? { approval: note.approval } : {}), created_at: iso(note.at), updated_at: iso(note.changed) };
   }
   async function detail(key: string): Promise<AppAgentSession | undefined> {
     const hit = await find(key), there = hit && site(hit.site);
@@ -183,7 +190,7 @@ export function remotePackage(o: Options): Package {
     const { heard } = hit, pending = latest(key), waiting = pending && !over(pending);
     const [turns, can] = await Promise.all([
       there.ask({ do: "read", agent: heard.agent, id: heard.id }, 20_000) as Promise<Exchange[] | null>,
-      waiting ? { can_reply: false, reason: pending.reason ?? "上一句它还在办，请等它停下再说" } : (there.ask({ do: "inspect", target: { agent: heard.agent as "claude", session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<AppAgentSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
+      waiting ? { can_reply: false, reason: reasonOf(pending.reason ?? "上一句它还在办，请等它停下再说") } : (there.ask({ do: "inspect", target: { agent: heard.agent as "claude", session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<AppAgentSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
     ]);
     if (!turns) return undefined;
     const notes = book.notes.filter(note => note.key === key).slice(-20), taken = new Map<number, string>();

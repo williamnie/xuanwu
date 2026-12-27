@@ -35,11 +35,12 @@ export function needsAttention(s: State): boolean {
 interface Actions {
   ask(path: string, body: unknown, report?: (text: string) => void): Promise<Record<string, unknown> | undefined>;
   post(path: string, body: unknown): Promise<boolean>;
+  syncLanguage(): void;
   go(to: string): void;
   render(): void;
 }
 
-export function settingsPanel({ ask, post, go, render }: Actions) {
+export function settingsPanel({ ask, post, go, render, syncLanguage }: Actions) {
   const nav = tag("nav", "lab-categories");
   const body = tag("div", "lab-settings-body");
   const heading = tag("header", "lab-section", { "aria-live": "polite" });
@@ -70,6 +71,7 @@ export function settingsPanel({ ask, post, go, render }: Actions) {
     select.value = preference;
     select.onchange = () => {
       setLanguage(select.value as Language);
+      syncLanguage();
       render();
       body.querySelector("select")?.focus();
     };

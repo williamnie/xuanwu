@@ -446,4 +446,4 @@ export const zh = {
 };
 
 // 服务端消息的折叠判断与当前界面语言无关。
-export const needsAttention = /出错|错误|失败|没做成|没办成|结果不清楚|异常|等主人点|倒数中|倒计时|秒后开始|马上开始|请你|需要你|等你|要你|请确认|请处理|请点|待确认|待审批|[？?](?:\s|$)/;
+export const needsAttention = /Failed|Outcome unknown|Waiting for approval|Starting shortly|Starting in \d+ seconds|出错|错误|失败|没做成|没办成|结果不清楚|异常|等主人点|倒数中|倒计时|秒后开始|马上开始|请你|需要你|等你|要你|请确认|请处理|请点|待确认|待审批|[？?](?:\s|$)/;

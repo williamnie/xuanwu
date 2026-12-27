@@ -1,3 +1,4 @@
+import { progressText } from "./words.ts";
 import type { Core } from "./core.ts";
 import type { Row } from "./db.ts";
 import type { Receipt } from "./journal.ts";
@@ -56,15 +57,16 @@ export class Jobs {
   async stopResult(id: number): Promise<{ confirmed: boolean; text: string }> {
     const row = this.row(id);
     if (!row) throw new Refused(`没有 J${id}`);
-    if (row.state !== "running") return { confirmed: true, text: `J${id} 本来就没在跑` };
+    const { t } = this.core;
+    if (row.state !== "running") return { confirmed: true, text: t("J{0} 本来就没在跑", id) };
     this.core.store.run("update jobs set state='stopped', ended_at=? where id=?", this.core.clock.now(), id);
     let left: number | string;
-    try { left = await this.running.get(id)?.stop() ?? "没收到执行器的回话"; }
-    catch { left = "执行器没有回话，可能还在跑"; }
+    try { left = await this.running.get(id)?.stop() ?? t("没收到执行器的回话"); }
+    catch { left = t("执行器没有回话，可能还在跑"); }
     finally { this.running.delete(id); }
-    if (left === 0) return { confirmed: true, text: `J${id} 停了${row.progress ? `，停在：${row.progress}` : ""}` };
-    const why = typeof left === "string" ? left : `还剩 ${left} 个进程没退出`;
-    const text = `J${id} 未确认停下：${why.replace(/[\r\n]+/g, " ").slice(0, 150)}`;
+    if (left === 0) return { confirmed: true, text: t("J{0} 停了{1}", id, row.progress ? t("，停在：{0}", progressText(t, row.progress)) : "") };
+    const why = typeof left === "string" ? left : t("还剩 {0} 个进程没退出", left);
+    const text = t("J{0} 未确认停下：{1}", id, why.replace(/[\r\n]+/g, " ").slice(0, 150));
     if (!this.core.dead) this.core.store.run("update jobs set progress=? where id=?", text, id);
     return { confirmed: false, text };
   }

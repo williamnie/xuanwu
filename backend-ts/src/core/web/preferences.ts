@@ -1,3 +1,4 @@
+import type { Core } from "../core.ts";
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,6 +11,8 @@ import type { SearchChoice } from "./search.ts";
 
 /** 目录下的 settings.json，随时改随时生效。 */
 export interface Settings {
+  language?: "en" | "zh";
+  followBrowser?: boolean;
   dailyUsdAlert?: number;
   autoSpeak?: boolean;
   models?: Partial<ModelSettings>;
@@ -87,7 +90,15 @@ export function preferences(dir: string, configurable: boolean) {
     read: () => settingsOf(dir).autoSpeak !== false,
     save: (value: boolean) => keep({ autoSpeak: value }),
   };
-  return { keep, guide, autoSpeak };
+  function language(core: Core, body: Record<string, unknown>) {
+    const { language, followBrowser = false } = body;
+    if ((language !== "zh" && language !== "en") || typeof followBrowser !== "boolean") throw new Refused("Choose English or Chinese.");
+    if (core.options.language === language && core.options.followBrowser === followBrowser) return;
+    keep({ language, followBrowser });
+    Object.assign(core.options, { language, followBrowser });
+    core.changed();
+  }
+  return { keep, guide, autoSpeak, language };
 }
 
 const steps = ["models", "devices", "projects", "plugins"] as const;

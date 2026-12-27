@@ -1,3 +1,4 @@
+import { ownerError } from "../ownerError.ts";
 import type { AppAgentList } from "../../app/appAgentsContract.ts";
 import { appMeta, type AppFeedPage, type AppStreamEvent, checkAppContract } from "../../app/appContract.ts";
 import { NODE_AGENT_PATH_PREFIX } from "../../nodes/protocol.ts";
@@ -40,13 +41,13 @@ const BEAT = 8_000;
 const LEASE = 90_000;
 /** 除了传文件，一次请求最多这么大。 */
 const BODY_MAX = 64 * 1024;
-const refusal = (status: number, message: string) => Response.json({ message }, { status });
 
 /**
  * 手机和桌宠进来的门，开在局域网上。只认配过对的设备，一台一个凭据；一台都没有就不开。
  * 走现成 App 的接口，只有对话、卡片、活和倒计时。管设备、管文件、管授权这些只能在本机网页上做。
  */
 export class Door {
+  private refusal(status: number, text: string) { return Response.json({ message: ownerError(this.o.core.language, text) }, { status }); }
   private server?: Bun.Server<undefined>;
   private readonly links = new Map<string, Set<{ push(): void; close(): void }>>();
   /** 每台最近一次确定开在眼前是什么时候。 */
@@ -105,66 +106,66 @@ export class Door {
   private async answer(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     // 手机和桌宠都不是网页，带着来源的一定是别的网站借浏览器发来的。
-    if (request.headers.has("origin")) return refusal(403, "不收网页发来的请求");
+    if (request.headers.has("origin")) return this.refusal(403, "不收网页发来的请求");
     const side = this.o.devices.side(request);
     if (side && path.startsWith(OUTSIDE)) return fromOutside(this.o.core, request, path, side.name);
     const device = this.o.devices.owner(request);
     if (!device) {
       this.refused(request.headers.has("authorization") ? "凭据不对" : "没有凭据");
-      return refusal(401, "这台设备没配过对，或者已经撤掉了");
+      return this.refusal(401, "这台设备没配过对，或者已经撤掉了");
     }
     const node = path.startsWith(NODE_AGENT_PATH_PREFIX) ? this.o.nodes : undefined;
     // 两种凭据各走各的：干活的电脑说的话，不能当成主人说的。
-    if (node ? device.kind !== "node" : device.kind === "node" || !path.startsWith("/api/app/")) return refusal(404, "没有这个地址");
+    if (node ? device.kind !== "node" : device.kind === "node" || !path.startsWith("/api/app/")) return this.refusal(404, "没有这个地址");
     try { return node ? await node.answer(request, path, device) : await this.route(request, path.slice("/api/app/".length), device); }
     catch (error) {
-      if (error instanceof Refused) return refusal(409, error.message);
-      if (error instanceof SyntaxError || error instanceof URIError) return refusal(400, "内容没写对");
+      if (error instanceof Refused) return this.refusal(409, error.message);
+      if (error instanceof SyntaxError || error instanceof URIError) return this.refusal(400, "内容没写对");
       console.error("[core] 设备请求出错", error);
-      return refusal(500, "出错了，看一下玄武那边的日志");
+      return this.refusal(500, "出错了，看一下玄武那边的日志");
     }
   }
 
   private async route(request: Request, path: string, device: Device): Promise<Response> {
     if (request.method === "GET") {
-      if (path === "voice/status") return this.o.voice?.status(this.o.autoSpeak?.read()) ?? refusal(404, "还没设置手机语音");
+      if (path === "voice/status") return this.o.voice?.status(this.o.autoSpeak?.read()) ?? this.refusal(404, "还没设置手机语音");
       if (path === "meta") return Response.json(appMeta(new Date(), "玄武", "zh-CN"));
       if (path === "feed") return Response.json(this.feed());
       if (path === "agents") return Response.json(this.o.agents() satisfies AppAgentList);
       if (path === "push-health") return Response.json(this.o.sender?.health ?? { status: "not_configured", last_failure_at: null, next_attempt_at: null });
       const file = /^uploads\/([^/]+)\/content$/.exec(path);
-      if (file) return this.o.core.attachments.response(decodeURIComponent(file[1])) ?? refusal(404, "没有这个附件");
+      if (file) return this.o.core.attachments.response(decodeURIComponent(file[1])) ?? this.refusal(404, "没有这个附件");
       if (path === "events") return this.events(request.signal, device);
       const got = await this.plugged(path, device);
       if (got) return got;
-      return refusal(404, "新的玄武还没有这一项");
+      return this.refusal(404, "新的玄武还没有这一项");
     }
-    if (request.method !== "POST") return refusal(404, "没有这个地址");
-    if (path === "voice/transcribe") return this.o.voice?.transcribe(request, () => !!this.o.devices.owner(request)) ?? refusal(503, "还没设置语音识别");
+    if (request.method !== "POST") return this.refusal(404, "没有这个地址");
+    if (path === "voice/transcribe") return this.o.voice?.transcribe(request, () => !!this.o.devices.owner(request)) ?? this.refusal(503, "还没设置语音识别");
     if (path === "uploads") {
       const file = await request.formData().then(form => form.get("file"), () => undefined);
-      if (!(file instanceof File)) return refusal(400, "没有收到文件");
-      try { return Response.json(await this.o.core.attachments.add(file), { status: 201 }); } catch (error) { if (error instanceof Refused) return refusal(400, error.message); throw error; }
+      if (!(file instanceof File)) return this.refusal(400, "没有收到文件");
+      try { return Response.json(await this.o.core.attachments.add(file), { status: 201 }); } catch (error) { if (error instanceof Refused) return this.refusal(400, error.message); throw error; }
     }
-    if (!(Number(request.headers.get("content-length") ?? Infinity) <= BODY_MAX)) return refusal(413, "太长了");
+    if (!(Number(request.headers.get("content-length") ?? Infinity) <= BODY_MAX)) return this.refusal(413, "太长了");
     const body: unknown = await request.json();
-    if (!body || typeof body !== "object" || Array.isArray(body)) return refusal(400, "内容没写对");
-    if (!this.o.devices.owner(request)) return refusal(401, "这台设备已经撤掉了");
+    if (!body || typeof body !== "object" || Array.isArray(body)) return this.refusal(400, "内容没写对");
+    if (!this.o.devices.owner(request)) return this.refusal(401, "这台设备已经撤掉了");
     if (path === "voice/preferences") {
       const value = (body as { auto_speak?: unknown }).auto_speak;
-      if (typeof value !== "boolean") return refusal(400, "自动朗读只能选开或关");
-      if (!this.o.autoSpeak) return refusal(503, "这里不能保存朗读设置");
+      if (typeof value !== "boolean") return this.refusal(400, "自动朗读只能选开或关");
+      if (!this.o.autoSpeak) return this.refusal(503, "这里不能保存朗读设置");
       this.o.autoSpeak.save(value);
       return Response.json({ ok: true, auto_speak: value }, { headers: { "cache-control": "no-store" } });
     }
-    if (path === "voice/speak") return this.o.voice?.speak(body as Record<string, unknown>, request.signal) ?? refusal(503, "还没设置朗读");
+    if (path === "voice/speak") return this.o.voice?.speak(body as Record<string, unknown>, request.signal) ?? this.refusal(503, "还没设置朗读");
     if (path === "messages") return this.say(request, body as Record<string, unknown>, device);
     if (path === "presence") {
       if ((body as { online?: unknown }).online === true) this.alive.set(device.id, Date.now()); else this.alive.delete(device.id);
       return Response.json({ ok: true });
     }
     if (path === "push-token") {
-      if (checkAppContract("app.push_token.v1", body).length) return refusal(400, "推送地址没写对");
+      if (checkAppContract("app.push_token.v1", body).length) return this.refusal(400, "推送地址没写对");
       const { token } = body as { token: string | null };
       // 登记之前的事不补提。
       if (token !== (device.push?.token ?? null)) this.o.devices.setPush(device.id, token ? { token, at: this.o.core.clock.now(), told: [] } : undefined);
@@ -175,10 +176,10 @@ export class Door {
       return Response.json({ result: !sender ? "NOT_CONFIGURED" : !device.push ? "UNREGISTERED" : await sender.send(device.push.token, "push-test", 1, "push-test", "这是一条测试通知") });
     }
     const card = /^cards\/([^/]+)\/(decision|shown)$/.exec(path);
-    if (!card) return await this.plugged(path, device, body as Record<string, unknown>) ?? refusal(404, "新的玄武还没有这一项");
+    if (!card) return await this.plugged(path, device, body as Record<string, unknown>) ?? this.refusal(404, "新的玄武还没有这一项");
     const ref = decodeURIComponent(card[1]);
     if (card[2] === "shown") {
-      if (checkAppContract("app.card_shown.v1", body).length) return refusal(400, "卡片版本没写对");
+      if (checkAppContract("app.card_shown.v1", body).length) return this.refusal(400, "卡片版本没写对");
       this.o.seen(ref, device.name, device.id, (body as { expected_updated_at?: string }).expected_updated_at);
       this.o.core.tick();
       return Response.json({ ok: true, server_time: new Date().toISOString() });
@@ -218,8 +219,8 @@ export class Door {
     const text = typeof body.text === "string" ? body.text.trim() : "";
     const { core } = this.o;
     let files: Attached[];
-    try { files = core.attachments.pick(body.attachments); } catch (error) { if (error instanceof Refused) return refusal(400, error.message); throw error; }
-    if ((!text && !files.length) || text.length > TEXT_MAX) return refusal(400, "一句话最多 4000 字，也不能是空的");
+    try { files = core.attachments.pick(body.attachments); } catch (error) { if (error instanceof Refused) return this.refusal(400, error.message); throw error; }
+    if ((!text && !files.length) || text.length > TEXT_MAX) return this.refusal(400, "一句话最多 4000 字，也不能是空的");
     const ref = parseRef(String((body.card_ref as { id?: unknown } | undefined)?.id ?? ""));
     const about = ref?.kind === "A" ? core.gate.row(ref.id) : undefined;
     const id = core.ownerSays(text, device.name, undefined, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`, files);

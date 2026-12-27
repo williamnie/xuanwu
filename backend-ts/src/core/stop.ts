@@ -5,18 +5,18 @@ type Ref = NonNullable<ReturnType<typeof parseRef>>;
 
 /** 停止：先关上关口，再停闹钟和授权，最后结束活，照实说停到了哪。按钮和 agent 走的是同一条路。 */
 export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): Promise<string> {
-  const { store, gate, clock, alarms, jobs } = core;
+  const { t, store, gate, clock, alarms, jobs } = core;
   if (ref.kind === "A") return gate.cancel(ref.id, why);
   if (ref.kind === "J") return jobs.stop(ref.id);
   if (ref.kind === "G") return gate.setGrant(ref.id, "paused", turn);
   if (ref.kind === "R") {
     if (!store.run("update alarms set state='void' where id=? and state in ('set','paused')", ref.id)) throw new Refused(`没有还在等的 R${ref.id}`);
-    return `R${ref.id} 取消了，不会再响`;
+    return t("R{0} 取消了，不会再响", ref.id);
   }
   const todo = store.get("select * from todos where id=?", ref.id);
   if (!todo) throw new Refused(`没有 T${ref.id}`);
-  if (todo.state === "done") return `T${ref.id} 已经办完了，没有要停的`;
-  const lines = [`T${ref.id} ${todo.title} 停了`, ...core.halt(ref.id)];
+  if (todo.state === "done") return t("T{0} 已经办完了，没有要停的", ref.id);
+  const lines = [t("T{0} {1} 停了", ref.id, todo.title), ...core.halt(ref.id)];
   store.tx(() => {
     store.run("update todos set state='stopped', updated_at=? where id=? and state='open'", clock.now(), ref.id);
     for (const row of gate.open().filter(row => row.todo === ref.id)) lines.push(gate.cancel(row.id, why));
@@ -26,12 +26,12 @@ export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): P
     core.journal.add("stop", { text: `T${ref.id}：${why}` });
   });
   for (const job of store.all("select id from jobs where state='running' and todo=?", ref.id)) lines.push(await jobs.stop(job.id));
-  return lines.join("；");
+  return lines.join(core.language === "en" ? "; " : "；");
 }
 
 /** 全停。长期授权只是暂停，主人说继续才恢复；写好文字的提醒照响。 */
 export async function stopAll(core: Core, why: string): Promise<string> {
-  const { store, gate, clock, jobs, journal } = core;
+  const { t, store, gate, clock, jobs, journal } = core;
   const lines: string[] = core.halt();
   store.tx(() => {
     for (const row of gate.open()) lines.push(gate.cancel(row.id, why));
@@ -40,13 +40,13 @@ export async function stopAll(core: Core, why: string): Promise<string> {
       else if (row.state === "on") lines.push(gate.setGrant(row.id, "paused", undefined));
     }
     const alarms = store.run("update alarms set state='paused' where state='set' and say is null");
-    if (alarms) lines.push(`${alarms} 个闹钟暂停了，写好文字的提醒照响`);
+    if (alarms) lines.push(t("{0} 个闹钟暂停了，写好文字的提醒照响", alarms));
     const todos = store.all("select id, title from todos where state='open'");
-    for (const row of todos) lines.push(`T${row.id} ${row.title} 停了`);
+    for (const row of todos) lines.push(t("T{0} {1} 停了", row.id, row.title));
     store.run("update todos set state='stopped', updated_at=? where state='open'", clock.now());
     store.run("update inbox set state='done', done_at=? where who='self' and state='new'", clock.now());
     journal.add("stop", { text: `全停：${why}` });
   });
   for (const job of store.all("select id from jobs where state='running'")) lines.push(await jobs.stop(job.id));
-  return `全停了。${lines.length ? lines.join("；") : "本来也没有在办的事"}`;
+  return t("全停了。{0}", lines.length ? lines.join(core.language === "en" ? "; " : "；") : t("本来也没有在办的事"));
 }

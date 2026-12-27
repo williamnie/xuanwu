@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
-import { t, zh, localize, locale, preference, setLanguage } from "./i18n.ts";
+import { t, zh, localize, locale, preference, currentLanguage, setLanguage } from "./i18n.ts";
 import type { Board } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { boardPanel } from "./board.ts";
@@ -67,7 +67,7 @@ const hint = note("");
 const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, hint, tag("span", "spacer"), send));
 const tabs = tag("nav", "ds-tabs");
 const side = tag("div", "lab-side-body");
-const settings = settingsPanel({ ask, post, go, render });
+const settings = settingsPanel({ ask, post, go, render, syncLanguage });
 /** 顶栏、设置分类和来信都能从网址直接打开。 */
 let where = location.hash.slice(1);
 let conversationPage = "";
@@ -153,8 +153,17 @@ localize(() => {
   stopAll.title = t("stopAllHint");
   stopAll.replaceChildren(icon("circle-stop", 13), t("stopAll"));
 });
+let savingLanguage = Promise.resolve();
+let pending = 0;
+function syncLanguage() {
+  const choice = { language: currentLanguage(), followBrowser: preference === "auto" };
+  pending++;
+  savingLanguage = savingLanguage.then(async () => {
+    try { await post("language", choice); } finally { pending--; }
+  });
+}
 window.addEventListener("languagechange", () => {
-  if (preference === "auto") { setLanguage("auto"); render(); }
+  if (preference === "auto") { setLanguage("auto"); syncLanguage(); render(); }
 });
 
 composer.onsubmit = async event => {
@@ -373,7 +382,18 @@ const link = keepLinked({
   seen: () => document.visibilityState === "visible",
   ask: async () => { const answer = await fetch("/api/state").catch(() => undefined); return answer?.status === 401 ? (await answer.json() as { command: string }).command : undefined; },
   open: () => { const source = new EventSource("/api/events"); return Object.assign(source, { over: () => source.readyState === EventSource.CLOSED }) as Wire; },
-  got: text => { linked = true; state = JSON.parse(text) as State; render(); },
+  got: text => {
+    const connecting = !linked;
+    linked = true;
+    state = JSON.parse(text) as State;
+    if (!pending) {
+      // 老目录第一次连接沿用浏览器原来的选择。以后别的标签页也跟着改。
+      const choice = state.followBrowser ? "auto" : state.language;
+      if (choice && choice !== preference) setLanguage(choice);
+      if (connecting && state.language !== currentLanguage()) syncLanguage();
+    }
+    render();
+  },
   // 玄武重启过的话，摆出来的要重新报一遍。
   lost: () => { linked = false; reported.clear(); render(); },
   stranger: gate,

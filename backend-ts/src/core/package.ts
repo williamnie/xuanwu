@@ -1,3 +1,4 @@
+import type { Translate } from "./words.ts";
 import type { TObject } from "typebox";
 import type { AppCard } from "../app/appContract.ts";
 import type { Used } from "./model.ts";
@@ -42,9 +43,9 @@ export interface Action<A = any> {
   /** 参数一看就做不了的，说出原因，当场退回，不拿去问主人。 */
   refuse?(args: A): string | undefined;
   /** 卡片和倒计时上给主人看的几行。 */
-  preview(args: A): string;
+  preview(args: A, t?: Translate): string;
   /** 长期授权的卡上，一个参数怎么写主人才看得懂，例如会话编号写成是谁。 */
-  show?(key: string, value: string): string;
+  show?(key: string, value: string, t?: Translate): string;
   /** 要送到别人眼前的文字，关口拿它比是不是主人的原文、主人看没看过。 */
   words?(args: A): string;
   /** 说的是哪一件，例如哪个项目、哪个订单。同一件事内容变了，旧卡换新卡。 */
@@ -54,7 +55,7 @@ export interface Action<A = any> {
   /** 哪个参数是花多少钱，长期授权的额度按它算。 */
   amount?: string;
   /** 只看不改、但也该让主人在流水里看到的，写一句做了什么。 */
-  trace?(args: A): string;
+  trace?(args: A, t?: Translate): string;
   /** 密钥在这里面，agent 拿不到。抛错表示不知道做成了没有；确定没做成就返回 ok: false。看的动作会收到 signal，回合被打断时要马上停。 */
   run(args: A, id: string, signal?: AbortSignal, log?: Log): Promise<Receipt>;
   /** 这一次的结果里没有外面来的字，例如试跑技能自己的脚本。不写就当有。 */
@@ -120,6 +121,7 @@ export interface WorkerFailure { agent: string; problem: string; stalled?: boole
 export interface JobState { failure?: WorkerFailure; ref: string; state: string; ok: boolean; progress: string; result: string }
 /** 核心给插件的几个把手。 */
 export interface Host {
+  translate?(): Translate;
   /** 派一个活，返回编号。只能凭一个过了关口、正在做的动作，写它的编号。 */
   start(kind: string, task: string, args: Record<string, unknown>, act: string): string;
   stop(job: string): Promise<{ confirmed: boolean; text: string }>;
@@ -157,7 +159,7 @@ export interface Worker {
   tidy?(args: Record<string, any>): Record<string, any>;
   refuse?(args: Record<string, any>): string | undefined;
   /** 卡片上给主人看的，不写就是交代单。 */
-  preview?(args: Record<string, any>): string;
+  preview?(args: Record<string, any>, t?: Translate): string;
   /** 做不了就当场抛 Refused，不算派出去过。 */
   start(job: WorkerJob): Running;
   /** 没点名、项目也没指定时会用谁。 */

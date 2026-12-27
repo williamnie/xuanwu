@@ -21,7 +21,7 @@ export const dayKey = (ms: number) => { const d = new Date(ms); return `${d.getF
 export const hm = (ms: number) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 export const weekday = (ms: number) => `周${"日一二三四五六"[new Date(ms).getDay()]}`;
 /** 给人和模型看的时间：2027-03-08 周一 20:10 */
-export const stamp = (ms: number) => `${dayKey(ms)} ${weekday(ms)} ${hm(ms)}`;
+export const stamp = (ms: number, language = "zh") => `${dayKey(ms)} ${language === "en" ? new Date(ms).toLocaleDateString("en", { weekday: "short" }) : weekday(ms)} ${hm(ms)}`;
 /** 当天某个整点；days 是往后几天。 */
 export function atHour(ms: number, hour: number, days = 0): number {
   const d = new Date(ms);

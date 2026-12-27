@@ -1,3 +1,4 @@
+import { chinese, fixed } from "../words.ts";
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -282,11 +283,11 @@ export function chatPackage(options: Options): Package {
       const to = find(chat);
       return !to ? `没有 ${chat} 这个会话，先用 ${plugin}_chats 找` : !to.target ? `${chat} 还不知道往哪发，要等对方先说一句` : !text?.trim() ? "没写要发什么" : [...text].length > MAX_TEXT ? `一条最多 ${MAX_TEXT} 个字` : undefined;
     },
-    preview: ({ chat, text }) => `${name}发给${where(chat)}：“${text}”`,
+    preview: ({ chat, text }, t = chinese) => t("{0}发给{1}：“{2}”", fixed(t, name), where(chat, t), text),
     words: args => args.text, about: feishu ? undefined : args => args.chat,
     // 编号写在群名前面，群名里写什么都冒充不了。
     replyTo: (mail, text) => { const ref = mail.channel.startsWith(name) && /^(?:单聊|群)\d+/.exec(mail.channel.slice(name.length))?.[0]; return ref && find(ref) ? { chat: ref, text } : undefined; },
-    show: (key, value) => key === "chat" ? where(value) : key === "text" && value === "*" ? "任何内容" : value,
+    show: (key, value, t = chinese) => key === "chat" ? where(value, t) : key === "text" && value === "*" ? t("任何内容") : value,
     async run({ chat, text }, id) {
       const to = find(chat);
       if (!to?.target) return { ok: false, text: `没有 ${chat} 这个会话了` };
@@ -321,9 +322,9 @@ export function chatPackage(options: Options): Package {
     },
   };
   /** 给主人看的：写得出是谁。带 * 的是一类会话。 */
-  function where(ref: string): string {
-    const chat = find(ref);
-    return chat ? `${titleOf(chat)}（${name}${chat.ref}）` : ref === "单聊*" ? `${name}里任何一个单聊` : ref === "群*" ? `${name}里任何一个群` : ref === "*" ? `${name}里任何人和群` : ref;
+  function where(ref: string, t = chinese): string {
+    const chat = find(ref), service = fixed(t, name);
+    return chat ? `${chat.label || t("还不知道名字")}（${service}${chat.ref.replace(/^(单聊|群)/, part => fixed(t, part))}）` : ref === "单聊*" ? t("{0}里任何一个单聊", service) : ref === "群*" ? t("{0}里任何一个群", service) : ref === "*" ? t("{0}里任何人和群", service) : ref;
   }
 
   // —— 翻 ——
@@ -334,7 +335,7 @@ export function chatPackage(options: Options): Package {
     name: `${plugin}_read`, level: "look", description: `翻${name}聊天记录。写 chat 看一个会话最近说了什么；只写 query 就在所有会话里搜。来信里提到前面的事、不清楚在说什么时先翻一翻。`,
     params: Type.Object({ chat: Type.Optional(Type.String({ description: "会话编号，例如 单聊3、群2" })), query: Type.Optional(Type.String({ description: "只要含这个词的" })), before: Type.Optional(Type.String({ description: "看这个时间以前的，YYYY-MM-DD HH:mm；不写就是最近的" })), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "最多几条，不写是 30" })) }),
     preview: ({ chat }) => `翻${name}聊天${chat ? ` ${chat}` : ""}`,
-    trace: ({ chat, query }) => `翻了${name}聊天：${chat ? where(chat) : `搜“${query}”`}`,
+    trace: ({ chat, query }, t = chinese) => t("翻了{0}聊天：{1}", fixed(t, name), chat ? where(chat, t) : t("搜“{0}”", query ?? "")),
     async run({ chat: ref, query, before, limit = 30 }) {
       const chat = ref ? find(ref) : undefined;
       if (ref && !chat) return { ok: false, text: `没有 ${ref} 这个会话，先用 ${plugin}_chats 找` };
@@ -361,7 +362,7 @@ export function chatPackage(options: Options): Package {
   }];
   if (link.source.directory) looks.push({
     name: `${plugin}_person`, level: "look", description: `在${name}通讯录里查一个人的职位和部门。`,
-    params: Type.Object({ name: Type.String({ description: "来信里写的名字" }) }), preview: args => `查${args.name}`, trace: args => `查了${name}通讯录：${args.name}`,
+    params: Type.Object({ name: Type.String({ description: "来信里写的名字" }) }), preview: args => `查${args.name}`, trace: (args, t = chinese) => t("查了{0}通讯录：{1}", fixed(t, name), args.name),
     async run(args) {
       const key = get<{ sender: string }>("select sender from messages where name=? and mine=0 order by at desc limit 1", args.name)?.sender ?? get<{ key: string }>("select key from people where name=?", args.name)?.key;
       if (!key) return { ok: false, text: `没见过${args.name}说话，查不了` };
@@ -373,7 +374,7 @@ export function chatPackage(options: Options): Package {
   });
   if (link.source.media) looks.push({
     name: `${plugin}_file`, level: "look", description: `取${name}消息里的附件。图片直接给你看，文件放进你自己的目录，再用读文件的工具看。`,
-    params: Type.Object({ id: Type.String({ description: "附件编号，例如 12.1" }) }), preview: ({ id }) => `取附件 ${id}`, trace: ({ id }) => `取了${name}附件 ${id}`,
+    params: Type.Object({ id: Type.String({ description: "附件编号，例如 12.1" }) }), preview: ({ id }) => `取附件 ${id}`, trace: ({ id }, t = chinese) => t("取了{0}附件 {1}", fixed(t, name), id),
     async run({ id }, _id, _signal, log) {
       const [message, index] = String(id).split(".").map(Number);
       const row = get<Said>("select * from messages where id=?", message || 0);

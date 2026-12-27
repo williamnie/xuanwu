@@ -1,3 +1,4 @@
+import { chinese } from "./words.ts";
 import type { Store } from "./db.ts";
 import { type Cause, fits, type GrantSpec } from "./gateRows.ts";
 import type { Mail } from "./inbox.ts";
@@ -35,13 +36,14 @@ export function stillBound(store: Store, spec: GrantSpec, cause: Cause): boolean
   return mails.length === cause.mails.length && senderMatches(spec, { from: cause.from, name: cause.name, mails });
 }
 
-export function grantPeople(spec: GrantSpec): string {
+export function grantPeople(spec: GrantSpec, t = chinese): string {
   return spec.who.map((name, i) => {
     const id = spec.accounts?.[i];
-    if (!id) return name === "闹钟" ? name : `${name}（账号未核实，不能自动执行）`;
-    if (id === alarm || id.startsWith("fake:")) return name;
-    return `${name}（${id.replace(/^dingtalk:/, "钉钉 ").replace(/^feishu-user:/, "飞书 ")}）`;
-  }).join("、");
+    if (!id) return name === "闹钟" ? t("闹钟") : t("{0}（账号未核实，不能自动执行）", name);
+    if (id === alarm) return t("闹钟");
+    if (id.startsWith("fake:")) return name;
+    return `${name}（${id.replace(/^dingtalk:/, t("钉钉") + " ").replace(/^feishu-user:/, t("飞书") + " ")}）`;
+  }).join(t("、"));
 }
 
 export function tighter(old: GrantSpec, next: GrantSpec): boolean {

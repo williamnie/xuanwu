@@ -51,7 +51,7 @@ export class Pusher {
     if (online || this.o.here(fresh.some(ref => cards.includes(ref)))) { if (online || news) devices.setPush(device.id, { ...mine, at: Math.max(mine.at, said), told: online ? waiting : mine.told }); return; }
     const slot = this.wait.get(device.id) ?? { until: 0, failed: 0 };
     if (Date.now() < slot.until) return;
-    const line = fresh.length ? `有 ${waiting.length} 件等你` : "玄武有话跟你说";
+    const line = fresh.length ? core.t("有 {0} 件等你", waiting.length) : core.t("玄武有话跟你说");
     const result = await sender.send(mine.token, fresh.find(ref => cards.includes(ref)) ?? fresh.find(ref => ref.includes("@"))?.split("@")[0] ?? "chat", Math.max(1, waiting.length), "xuanwu", line);
     if (core.dead) return;
     const now = devices.all().find(one => one.id === device.id)?.push;
