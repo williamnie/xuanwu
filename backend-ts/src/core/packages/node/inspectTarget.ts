@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Log } from "../../package.ts";
 import { FileDoor, type FileRules, holdsKey } from "../files.ts";
 import { type GitIdentity, INSPECT_TIMEOUT, type InspectAsk, type InspectFile, type InspectReason, type InspectResult, MATERIAL_BYTES, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
+import { workingFiles } from "./workingFiles.ts";
 
 class InspectionError extends Error {
   constructor(readonly reason: InspectReason) { super(reason); }
@@ -201,8 +202,9 @@ export async function inspectTarget(input: unknown, options: {
         if (!HEX.test(oid) || !Number.isSafeInteger(committedAt) || committedAt < 0 || subject === undefined) return refuse("unknown");
         recent.push({ oid, subject: holdsKey(subject) ? "标题含私钥，已隐藏" : subject.slice(0, 600), committedAt });
       }
+      const dirty = input.includeDirty ? await workingFiles({ git, root, head: identity.head, door, log: options.log, refuse, allowedPath: relativeFile }) : undefined;
       check();
-      return { ...link, kind, ok: true, observedAt: options.now(), facts: { ...identity, recent } };
+      return { ...link, kind, ok: true, observedAt: options.now(), facts: { ...identity, recent, ...(dirty ? { dirty } : {}) } };
     }
     const oid = await commitOf(git, input.oid, identity.objectFormat);
     const base = input.base ? await commitOf(git, input.base, identity.objectFormat) : undefined;

@@ -15,7 +15,7 @@ const attempt = Type.Object({
 });
 const paths = Type.Array(location, { minItems: 1, maxItems: 32, uniqueItems: true });
 const input = { cwd: location, block: Type.Array(location, { maxItems: 256 }) };
-const local = Type.Object({ ...input, kind: Type.Literal("local"), paths: Type.Optional(paths) });
+const local = Type.Object({ ...input, kind: Type.Literal("local"), paths: Type.Optional(paths), includeDirty: Type.Optional(Type.Literal(true)) });
 const candidate = Type.Object({ ...input, kind: Type.Literal("candidate"), oid: oidInput, base: Type.Optional(oidInput), paths: Type.Optional(paths), allowMissing: Type.Optional(Type.Literal(true)) });
 const strict = { additionalProperties: false };
 const request = Type.Union([
@@ -34,7 +34,17 @@ const identity = {
 };
 const file = Type.Object({ path: location, mode: Type.Union([Type.Literal("100644"), Type.Literal("100755")]), blob: oid, text: Type.String({ maxLength: 262144 }) }, strict);
 export type InspectFile = Static<typeof file>;
-const localFacts = Type.Object({ ...identity, recent }, strict);
+const dirty = Type.Object({
+  path: location, index: Type.String({ pattern: "^[.MTADRCU?]$" }), worktree: Type.String({ pattern: "^[.MTADRCU?]$" }),
+  kind: Type.Union([Type.Literal("file"), Type.Literal("symlink"), Type.Literal("deleted")]),
+  mode: Type.Union([Type.Literal("100644"), Type.Literal("100755"), Type.Literal("120000"), Type.Literal("000000")]),
+  indexOid: Type.Optional(oid), indexMode: Type.Optional(Type.String({ pattern: "^[0-7]{6}$" })),
+  digest: Type.Optional(Type.String({ pattern: "^[0-9a-f]{64}$" })),
+  conflict: Type.Optional(Type.Array(Type.Object({ mode: Type.String({ pattern: "^[0-7]{6}$" }), oid }, strict), { minItems: 3, maxItems: 3 })),
+}, strict);
+export type DirtyFile = Static<typeof dirty>;
+export const DIRTY_LIMIT = 512;
+const localFacts = Type.Object({ ...identity, recent, dirty: Type.Optional(Type.Array(dirty, { maxItems: DIRTY_LIMIT })) }, strict);
 const candidateFacts = Type.Object({
   ...identity, oid, tree: oid, parents: Type.Array(oid, { maxItems: 64 }), base: Type.Optional(oid),
   scope: paths, missingPaths: Type.Array(location, { maxItems: 32, uniqueItems: true }),
@@ -76,7 +86,8 @@ export function inspectAnswer(value: unknown, ask: InspectAsk): value is Inspect
   const result = value as InspectResult;
   const link = inspectLink(ask);
   if (JSON.stringify(inspectLink(result)) !== JSON.stringify(link)) return false;
-  if (!result.ok || result.kind === "local") return true;
+  if (!result.ok) return true;
+  if (result.kind === "local") return ask.kind === "local" && (ask.includeDirty ? result.facts.dirty !== undefined : result.facts.dirty === undefined);
   const { files, oid, base, scope, missingPaths } = result.facts;
   if (ask.kind !== "candidate" || !oid.startsWith(ask.oid.toLowerCase())) return false;
   if (ask.paths && (scope.length !== ask.paths.length || !ask.paths.every((path, i) => scope[i] === path))) return false;
