@@ -355,6 +355,10 @@
 - 气泡头部：头像 + mono 大写角色名（`var(--text-2xs)`）。
 - 错误/中断：`--error` 色系，左侧 error 色边条。
 
+新玄武 Web 对话页（`core/web`）单独采用以下排版。用户气泡沿用上面的规则，消息列表里的网格用 60% 的 `--bg-primary` 淡化。
+玄武回复靠左，使用 `--bg-card`、1px `--border-color` 和 `--radius-md`，表格可占满阅读区。主动通知和提醒使用 `--surface-raised`、2px `--primary` 左边线和 `--radius-sm`，成组通知共用一条边线。
+头部仅保留 mono 角色名（`--text-xs`）和时间。操作记录放在正文下方，默认折叠，没有操作时省略。
+
 ### 5.8 终端 / 工具输出
 
 - 终端卡：固定 `--terminal-bg` 深底、等宽字体、`var(--radius-md)`、头部一条 `mono var(--text-2xs)` 标题栏；文本与语义色同样使用 `--terminal-*` 令牌。

@@ -47,18 +47,20 @@ export function transcript() {
     const text = prose(line.text);
     if (line.how === "system") return tag("article", current ? "lab-system ds-bubble ds-bubble--error" : "lab-system", attrs, time, text);
     const head = tag("div", "ds-msg-head", {}, tag("span", "ds-role", {}, { reply: t("brand"), proactive: t("proactive"), reminder: t("reminder") }[line.how]),
-      time, line.how === "reminder" ? null : did(line));
-    const article = tag("article", "lab-line", attrs, head, text);
+      time);
+    const log = line.how === "reminder" ? null : did(line);
+    const article = tag("article", "lab-line", { ...attrs, "data-how": line.how }, head, text, log);
     // 表格不能按行截一半。成组的提醒仍可逐条展开，预览只读排版后的文字。
     if (!canFold(line) || (!grouped && text.querySelector("table"))) return article;
     const preview = grouped ? [...text.children].map(el => el.textContent).join(" ").replace(/\s+/g, " ").trim() : "";
     const toggle = tag("button", grouped ? "lab-preview" : "ds-btn ds-btn--sm", { type: "button" });
     if (grouped) article.prepend(toggle);
-    else article.append(toggle);
+    else text.after(toggle);
     function show(open: boolean) {
       toggle.setAttribute("aria-expanded", String(open));
       if (grouped) {
         head.hidden = text.hidden = !open;
+        if (log) log.hidden = !open;
         toggle.textContent = open ? t("collapse") : clockText(line.at) + " · " + (preview || text.textContent);
       } else {
         text.classList.toggle("lab-clamped", !open);
