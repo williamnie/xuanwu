@@ -1,0 +1,122 @@
+import { afterEach, expect, test } from "bun:test";
+import { bench, type Bench } from "../exam/bench.ts";
+import type { Letter } from "../inbox.ts";
+import { readSubjects, writeSubject } from "../subjectRoutes.ts";
+import { buildTools } from "../tools.ts";
+
+let lab: Bench | undefined;
+afterEach(() => { lab?.dispose(); lab = undefined; });
+const owner = { actor: "device:fixture", current: () => true };
+const source = { key: "fixture:team", label: "假后端群", actors: [{ key: "engineer:42", label: "后端负责人" }] };
+type Evidence = { sourceKey: string; sourceId: string; actorKey: string; objectKey: string; occurredAt: number; evidenceRef: string; text: string; targetVersion?: string };
+type Frame = { sourceKey: string; records: Evidence[]; through: number | null; nextCursor: string | null; coverage: "complete" | "partial" | "unknown"; reason?: string };
+
+async function open() {
+  const checks: Array<{ cursor: string | null; through: number | null }> = [];
+  let read = async (_input: { cursor: string | null; through: number | null; signal: AbortSignal }): Promise<Frame> =>
+    ({ sourceKey: source.key, records: [], through: null, nextCursor: null, coverage: "unknown", reason: "fixture offline" });
+  const b = lab = await bench({ packages: [{ id: "fixture", actions: [],
+    watchSources: () => [{ ...source, read: input => { checks.push({ cursor: input.cursor, through: input.through }); return read(input); } }],
+  }] });
+  const tool = (name: string) => buildTools(b.core).find(one => one.name === name)!;
+  async function use(name: string, args: object) {
+    return (await tool(name).execute("test", args as never, undefined, undefined, undefined as never)).content[0] as { text: string };
+  }
+  const create = async (title: string, reportBy = b.clock.now() + 15 * 60_000) => {
+    await b.turn("owner", `在假后端群确认两个接口字段，${title}。只起草，周五我自己发。`);
+    const answer = await use("watch_followup", {
+      title, waitingFor: "确认接口字段", sourceKeys: [source.key], objectKey: "api-v4", targetVersion: "B",
+      criteria: [
+        { id: "unit", label: "时间单位", actorKey: "engineer:42", accepted: ["时间单位确认为秒"] },
+        { id: "count", label: "数量上限", actorKey: "engineer:42", accepted: ["数量上限确认为 10", "数量上限确认为 20"] },
+      ],
+      reportBy, finishWhen: "确认两项后交还草稿", ownerStep: { title: "把接口稿发给对方", day: "2027-03-12" },
+    });
+    b.end();
+    expect(answer.text).toMatch(/T\d+/);
+    return Number(/T(\d+)/.exec(answer.text)![1]);
+  };
+  const event = (id: string, text: string, more: Partial<Evidence> = {}): Evidence => ({
+    sourceKey: source.key, sourceId: id, actorKey: "engineer:42", objectKey: "api-v4", occurredAt: b.clock.now(), evidenceRef: `群原信 ${id}`,
+    text, targetVersion: "B", ...more,
+  });
+  const deliver = (message: Evidence) => b.core.deliver({
+    who: "other", body: message.text, name: "假群成员", channel: "假后端群", key: `mail/${message.sourceId}`, keep: "保留给任务查证",
+    observed: [message],
+  } as Letter);
+  const get = async (id: number) => (await readSubjects(b.core, "subjects", new URL(`http://localhost/api/subjects?view=watch&key=todo:${id}`), owner)).json();
+  const check = (id: number, version: string, requestId: string) => writeSubject(b.core, { op: "checkNow", subjectKey: `todo:${id}`, version, requestId }, owner);
+  return { b, use, create, event, deliver, get, check, checks, mock: (next: typeof read) => { read = next; } };
+}
+
+async function until(run: () => void) {
+  const end = Date.now() + 4000;
+  for (;;) {
+    try { run(); return; }
+    catch (error) { if (Date.now() >= end) throw error; await Bun.sleep(25); lab!.core.tick(); }
+  }
+}
+
+test("同一封信可同时关联 41 件，猜测、旧版和同名他人不算确认", async () => {
+  const { b, create, event, deliver, get } = await open();
+  const oldest = await create("最早的接口稿");
+  for (let i = 0; i < 40; i++) await create(`其他接口稿 ${i}`);
+  deliver(event("guess", "我猜时间单位确认为秒"));
+  deliver(event("old", "时间单位确认为秒", { targetVersion: "A" }));
+  deliver(event("other", "时间单位确认为秒", { actorKey: "engineer:wrong" }));
+  deliver(event("unit", "时间单位确认为秒"));
+  deliver(event("unit", "时间单位确认为秒"));
+  const first = await get(oldest);
+  expect(first.confirmed.map((one: { criterion: string }) => one.criterion)).toEqual(["unit"]);
+  expect(first.summary.waitingFor).toContain("数量上限");
+  expect(b.core.store.get("select count(*) n from todo_events where applied_at is not null")!.n).toBe(41);
+  expect(b.core.store.get("select count(*) n from inbox where key='mail/unit'")!.n).toBe(1);
+  expect(b.core.store.get("select todo from inbox where key='mail/unit'")!.todo).toBeNull();
+  expect(b.core.store.get("select count(*) n from grants")!.n).toBe(0);
+});
+
+test("补查缺页保留水位，实时与历史证据合并，按时报告未定项，草稿只交给主人", async () => {
+  const { b, create, event, deliver, get, check, mock } = await open();
+  const id = await create("接口说明");
+  const first = event("unit", "时间单位确认为秒");
+  let fail = true;
+  mock(async ({ cursor }) => {
+    if (cursor === "page-2" && fail) throw new Error("fixture timeout");
+    return { sourceKey: source.key, records: cursor ? [event("count", "数量上限确认为 10")] : [first],
+      through: cursor ? b.clock.now() : null, nextCursor: cursor ? null : "page-2", coverage: cursor ? "complete" : "partial" };
+  });
+  const before = await get(id);
+  expect((await check(id, before.version, "manual-first")).status).toBe(200);
+  await until(() => expect(b.core.store.get("select error,last_ok_at from todo_sources where todo=?", id)).toMatchObject({ error: expect.any(String), last_ok_at: null }));
+  deliver(first);
+  expect((await get(id)).confirmed).toHaveLength(1);
+  await b.pass(15 * 60);
+  expect(b.core.store.get("select text from conversation where channel='承诺报告'")!.text).toContain("数量上限");
+  fail = false;
+  const now = await get(id);
+  expect((await check(id, now.version, "manual-second")).status).toBe(200);
+  await until(() => expect(b.core.store.get("select who,day,owner_step from todos where id=?", id)).toMatchObject({ who: "owner", day: "2027-03-12", owner_step: expect.any(String) }));
+  const after = await get(id);
+  expect(after.confirmed).toHaveLength(2);
+  expect(after.summary.lastSuccessAt).not.toBeNull();
+  expect(b.core.store.get("select count(*) n from jobs")!.n).toBe(0);
+  expect(b.core.store.get("select count(*) n from grants")!.n).toBe(0);
+});
+
+test("扫描中停掉一件事，晚回的证据不会让它继续，另一件照常收信", async () => {
+  const { b, create, event, get, check, mock, deliver } = await open();
+  const id = await create("随后停止"), other = await create("还在等的");
+  const hold = Promise.withResolvers<Frame>();
+  let aborted = false;
+  mock(async ({ signal }) => { signal.addEventListener("abort", () => { aborted = true; }); return hold.promise; });
+  expect((await check(id, (await get(id)).version, "stop-race")).status).toBe(200);
+  await b.core.pressStop(`T${id}`);
+  const message = event("unit", "时间单位确认为秒");
+  hold.resolve({ sourceKey: source.key, records: [message], through: b.clock.now(), nextCursor: null, coverage: "complete" });
+  deliver(message);
+  await b.reboot();
+  expect(aborted).toBe(true);
+  expect((await get(id)).confirmed).toHaveLength(0);
+  expect((await get(other)).confirmed).toHaveLength(1);
+  expect(b.core.store.get("select state from todos where id=?", id)!.state).toBe("stopped");
+});
