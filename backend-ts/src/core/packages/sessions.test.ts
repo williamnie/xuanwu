@@ -154,6 +154,19 @@ test("主人按 Esc 打断、直接关掉的，不算还在干活；再说一句
   expect(busy()).toEqual([]);
 });
 
+test("hook 原地等长改写、文件时间没变，也能认出 Codex 再开工和再次停下", async () => {
+  const { home, pack, state } = await owner();
+  const file = join(home, `.xuanwu/agent-hooks/state-codex-${CODEX}.json`), when = new Date();
+  const working = (prompt: number, stop: number) => {
+    state("codex", CODEX, join(home, "后台"), prompt, stop);
+    utimesSync(file, when, when);
+    return pack.working().map(one => one.id);
+  };
+  expect(working(8, 5)).toEqual([]);
+  expect(working(4, 5)).toEqual([CODEX]);
+  expect(working(4, 1)).toEqual([]);
+});
+
 test("会话再多也不把目录翻来翻去：按编号里的日期直接找；没有对话文件的，也不会每次都把全部翻一遍", async () => {
   const { home, pack, core } = await owner();
   const id = (i: number) => { const t = (core.clock.now() - (i + 1) * 60_000).toString(16).padStart(12, "0"); return `${t.slice(0, 8)}-${t.slice(8)}-7000-8000-${String(i).padStart(12, "0")}`; };
