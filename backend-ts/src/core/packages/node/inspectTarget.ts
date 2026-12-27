@@ -6,7 +6,7 @@ import { FileDoor, type FileRules, holdsKey } from "../files.ts";
 import { type GitIdentity, INSPECT_TIMEOUT, type InspectAsk, type InspectFile, type InspectReason, type InspectResult, MATERIAL_BYTES, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
 import { workingFiles } from "./workingFiles.ts";
 
-class InspectionError extends Error {
+export class InspectionError extends Error {
   constructor(readonly reason: InspectReason) { super(reason); }
 }
 const refuse = (reason: InspectReason): never => { throw new InspectionError(reason); };
@@ -28,7 +28,7 @@ const gitEnv = {
   GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "",
 };
 
-function gitAt(root: string, metadata: string, signal: AbortSignal | undefined) {
+export function gitAt(root: string, metadata: string, signal?: AbortSignal) {
   const deadline = Date.now() + INSPECT_TIMEOUT - 1000;
   return (args: string[], missing: InspectReason = "missingObject", allowOne = false): Promise<Buffer | undefined> => {
     const timeout = deadline - Date.now();
