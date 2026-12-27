@@ -100,6 +100,19 @@ test("本人待办从可见日期算三天，提示一天，改期后可以再�
   expect(b.core.store.all("select * from conversation")).toHaveLength(0);
 });
 
+test("模型重放同一封交代时认回原待办，另一次新的交代仍可新建", async () => {
+  const b = lab = await bench();
+  const turn = await b.turn("owner", "记成个人待办，核对登记单");
+  const patch = { title: "核对登记单", want: "核对登记单", who: "owner" as const };
+  const first = b.core.todos.save(undefined, patch, turn);
+  await b.reboot();
+  const replay = await b.turn("owner", "模型恢复上一轮");
+  replay.mails = turn.mails;
+  expect(b.core.todos.save(undefined, patch, replay).id).toBe(first.id);
+  expect(b.core.store.all("select id from todos")).toHaveLength(1);
+  expect(b.core.todos.save(undefined, patch, await b.turn("owner", "再记一件核对登记单")).id).not.toBe(first.id);
+});
+
 test("稍后只藏这一张批准，另一张照常显示，重启后按原时刻取回", async () => {
   const b = lab = await bench();
   const id = b.todo(true), turn = await b.turn("other", "两个环境的批准", { todo: id });
