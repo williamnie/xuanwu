@@ -14,7 +14,9 @@ import { AppAgentListSchema } from "./appAgentsContract.ts";
 import { AppTodoListSchema, AppTodoSchema } from "./appTodosContract.ts";
 import { AppAgentSessionListSchema, AppAgentSessionSchema, AppSessionMessageSchema, AppSessionSaySchema } from "./appSessionContract.ts";
 import { AppPresenceSchema, AppPushHealthSchema, AppPushTestSchema, AppPushTokenSchema } from "./appPushContract.ts";
-import { AppAnswerSubjectSchema, AppOwnerTodosSchema, AppPrepareEffectReceiptSchema, AppPrepareEffectSchema, AppSnoozeSubjectSchema, AppSubjectCommitsSchema, AppSubjectDetailSchema, AppSubjectReceiptSchema, AppSubjectReviewSchema, AppSubjectsSchema, AppTodoChangeSchema } from "./appSubjectsContract.ts";
+import { AppAnswerSubjectSchema, AppCheckWatchSchema, AppOwnerTodosSchema, AppPickWatchCommitSchema, AppPrepareEffectReceiptSchema, AppPrepareEffectSchema, AppReplySessionSchema,
+  AppSnoozeSubjectSchema, AppSubjectCommitsSchema, AppSubjectDetailSchema, AppSubjectReceiptSchema, AppSubjectReviewSchema, AppSubjectsSchema,
+  AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema, AppWatchSummarySchema } from "./appSubjectsContract.ts";
 import { Value } from "@sinclair/typebox/value";
 /** RFC 3339 时间，必须带时区（Z 或 ±hh:mm）。 */
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -308,6 +310,8 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.prepare_effect.v1": AppPrepareEffectSchema, "app.prepare_effect_receipt.v1": AppPrepareEffectReceiptSchema,
   "app.subject_todo_change.v1": AppTodoChangeSchema, "app.subject_snooze.v1": AppSnoozeSubjectSchema, "app.owner_todos.v1": AppOwnerTodosSchema,
   "app.subject_answer.v1": AppAnswerSubjectSchema,
+  "app.reply_session.v1": AppReplySessionSchema, "app.watch_next.v1": AppWatchNextSchema, "app.pick_watch_commit.v1": AppPickWatchCommitSchema,
+  "app.takeover_session.v1": AppTakeoverSchema, "app.watch_summary.v1": AppWatchSummarySchema, "app.check_watch.v1": AppCheckWatchSchema,
   "app.run_event.v1": AppRunEventSchema,
   "app.card.v1": AppCardSchema,
   "app.feed_item.v1": AppFeedItemSchema,

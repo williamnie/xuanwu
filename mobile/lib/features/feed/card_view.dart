@@ -53,7 +53,7 @@ class _CardViewState extends State<CardView> {
     final p = context.xw;
     final card = widget.card;
     if (card.isAgentSession) return SessionCard(card: card, onDecision: (action) => widget.onDecision(card, action));
-    if (card.kind == CardKind.running && !widget.large) {
+    if (card.kind == CardKind.running && card.intent != 'followup' && !widget.large) {
       final progress = card.progress;
       final count = progress?.total == null ? '' : ' ${progress?.done ?? 0} / ${progress!.total}';
       return Semantics(

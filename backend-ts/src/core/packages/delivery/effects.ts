@@ -129,6 +129,23 @@ export class Effects {
       release: row.release_json ? JSON.parse(row.release_json) as ReleaseObservation : undefined };
   }
 
+  available(deliveryId: string) {
+    const source = this.transport.source(deliveryId);
+    if (!source) return undefined;
+    const { store } = this.core;
+    const existing = store.all<EffectRow>("select * from delivery_effects where delivery_id=? and rev=? and candidate_id=?",
+      deliveryId, source.rev, source.candidateId);
+    const kinds = (["push", "deploy"] as const).flatMap(kind => {
+      if (existing.some(row => row.kind === kind)) return [];
+      try {
+        const profile = this.profile(source, kind);
+        if (kind === "deploy" && !existing.some(row => row.kind === "push" && row.state === "confirmed" && eq(planOf(row).profile, profile))) return [];
+        return [{ kind, profile }];
+      } catch (error) { if (error instanceof Refused) return []; throw error; }
+    });
+    return kinds.length ? { source, kinds } : undefined;
+  }
+
   private handle(row: EffectRow) { return { effectId: row.effect_id, actionRef: `A${row.action_id}` }; }
   private row(id: string) { return this.core.store.get<EffectRow>("select * from delivery_effects where effect_id=?", id); }
   private job(id: number) { return this.core.store.get<EffectRow>("select * from delivery_effects where json_extract(plan_json,'$.nodeJobRef')=?", `J${id}`); }

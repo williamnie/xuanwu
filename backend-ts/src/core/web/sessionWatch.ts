@@ -52,13 +52,13 @@ interface WatchView {
   candidates: Array<{ oid: string; merge: boolean; subject?: string; committedAt?: number }>;
 }
 
-export function watchResultPanel(version: () => string | undefined, go: (to: string) => void, stop: (ref: string) => Promise<unknown>) {
+export function watchResultPanel(version: () => string | undefined, zone: () => string | undefined, go: (to: string) => void, stop: (ref: string) => Promise<unknown>) {
   const root = tag("section", "lab-home"), body = tag("article", "lab-home-box");
-  const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone() });
   root.append(tag("header", "lab-home-head", {}, tag("h1", "", {}, t("watchNext")), button(t("home"), async () => go(""), { small: true })), body);
   let last = "", generation = 0;
   function show(_view: unknown, id: string) {
-    const key = `${id}:${version() ?? ""}`;
+    const key = `${id}:${version() ?? ""}:${zone() ?? ""}`;
     if (!/^\d+$/.test(id) || key === last) return;
     last = key;
     const mine = ++generation, subjectKey = `todo:${id}`;

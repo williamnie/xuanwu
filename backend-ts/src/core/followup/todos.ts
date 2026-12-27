@@ -139,14 +139,14 @@ export class Todos {
     return true;
   }
 
-  answer(key: string, version: string, selected: { choiceId: string } | { text: string }, channel: string, before?: (answer: { subjectKey: string; rev: number }) => void) {
+  answer(key: string, version: string, selected: { choiceId: string } | { text: string }, channel: string, before?: (answer: { subjectKey: string; rev: number }) => void, mailKey?: string) {
     const id = /^todo:([1-9]\d*):question$/.exec(key)?.[1];
     const core = this.core, old = id && this.row(Number(id));
     const found = core.snoozes.options(key)?.decision;
     if (!old || old.state !== "open" || old.next_kind !== "ask_owner" || found?.version !== version) throw new Refused("这个问题已经变了，请重新读取");
     const text = "choiceId" in selected ? found.choices?.find(one => one.id === selected.choiceId)?.label : selected.text;
     if (!text?.trim() || text.length > 4000 || /[\x00-\x08\x0b-\x1f\x7f]/.test(text)) throw new Refused("这条答复没写对");
-    const token = `answer/${old.id}/${old.question_rev}`;
+    const token = mailKey ?? `answer/${old.id}/${old.question_rev}`;
     const result = { subjectKey: `todo:${old.id}`, rev: old.rev };
     const accepted = core.ownerSays(text, channel, token, `主人回答待办 T${old.id} 的这个问题：${old.next_text}`, [], {
       todo: old.id, before: () => {
@@ -312,7 +312,7 @@ export class Todos {
   private view(row: TodoRow) {
     return { subjectKey: `todo:${row.id}`, id: row.id, version: this.version(row), rev: row.rev, who: row.who, state: row.state, title: row.title,
       day: row.day, dayEnd: row.day_end, remindAt: row.remind_at, repeat: row.repeat_rule, nextAt: row.next_at, nextStep: row.next_text,
-      reportBy: row.report_by, reportedAt: row.reported_at, linked: row.owner_step !== null, known: row.known,
+      reportBy: row.report_by, reportedAt: row.reported_at, linked: row.owner_step !== null, known: row.known, watch: row.watch_mode !== null,
       remindWall: row.remind_at === null ? undefined : `${dayAt(row.remind_at, this.zone)} ${clockAt(row.remind_at, this.zone)}` };
   }
 }

@@ -7,6 +7,15 @@ const version = Type.String({ pattern: "^[0-9a-f]{64}$" });
 const time = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const count = Type.Integer({ minimum: 0 });
 const text = (maxLength: number) => Type.String({ minLength: 1, maxLength });
+export const AppWatchSummarySchema = Type.Object({
+  mode: Type.Union([Type.Literal("once"), Type.Literal("ongoing"), Type.Literal("periodic"), Type.Literal("nextCommit"), Type.Literal("reminder")]),
+  waitingFor: Type.String(), sourceLabel: Type.String(), lastSuccessAt: Type.Union([time, Type.Null()]),
+  lastObservation: Type.String(), nextAt: Type.Union([time, Type.Null()]), reportBy: Type.Union([time, Type.Null()]),
+  finishWhen: Type.String(), unavailableReason: Type.Optional(Type.String()),
+  sources: Type.Optional(Type.Array(Type.Object({ label: Type.String(), lastSuccessAt: Type.Union([time, Type.Null()]),
+    reason: Type.Union([Type.String(), Type.Null()]) }, strict))),
+}, { ...strict, $id: "app.watch_summary.v1" });
+export type AppWatchSummary = Static<typeof AppWatchSummarySchema>;
 const result = Type.Object({
   oid: sha, base: Type.Optional(sha), requirements: Type.Array(text(1000), { maxItems: 12 }), paths: Type.Array(text(2048), { maxItems: 32 }),
   findings: Type.Array(Type.Object({ text: text(500), path: text(2048), line: Type.Integer({ minimum: 1 }), side: Type.Optional(Type.Literal("base")) }, strict), { maxItems: 20 }),
@@ -19,6 +28,7 @@ const row = Type.Object({
   jobRef: Type.Optional(Type.String()), sourceKey: Type.Optional(key), uncertainReason: Type.Optional(text(500)),
   todoId: Type.Optional(Type.Integer({ minimum: 1 })), issueId: Type.Optional(Type.Integer({ minimum: 1 })), projectId: Type.Optional(Type.Integer({ minimum: 1 })),
   queued: Type.Optional(Type.Boolean()),
+  watchSummary: Type.Optional(AppWatchSummarySchema),
   pending: Type.Array(Type.Object({
     subjectKey: Type.String(), version, kind: Type.Union([Type.Literal("question"), Type.Literal("approval")]),
     question: text(1000), cardId: Type.Optional(Type.String()), expiresAt: Type.Optional(time), snoozedUntil: Type.Optional(time),
@@ -108,7 +118,7 @@ const todo = Type.Object({
   state: Type.Union([Type.Literal("open"), Type.Literal("done"), Type.Literal("stopped")]),
   day: nullableDay, dayEnd: nullableDay, remindAt: timestamp, repeat, nextAt: timestamp,
   nextStep: Type.Union([Type.Null(), Type.String()]), reportBy: timestamp, reportedAt: timestamp,
-  linked: Type.Boolean(), known: Type.String(), remindWall: Type.Optional(Type.String()),
+  linked: Type.Boolean(), known: Type.String(), remindWall: Type.Optional(Type.String()), watch: Type.Optional(Type.Boolean()),
 }, strict);
 export const AppOwnerTodosSchema = Type.Object({
   zone: Type.String(), today: day, todos: Type.Array(todo), snapshotVersion: version,

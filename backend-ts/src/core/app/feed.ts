@@ -6,6 +6,7 @@ import { levelOf } from "../package.ts";
 import type { Pending } from "../gateRows.ts";
 import type { Ask } from "../web/asks.ts";
 import { subjectProjection } from "../subjects.ts";
+import { clockAt, dayAt } from "../followup/time.ts";
 
 const KEEP = 100;
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
@@ -16,6 +17,7 @@ const clip = (text: string, max: number) => text.length > max ? `${text.slice(0,
  */
 export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage {
   const time = (at: number) => new Date(at - skew).toISOString();
+  const due = (at: number) => `${dayAt(at, core.todos.zone)} ${clockAt(at, core.todos.zone)}`;
   const { store, gate, loop, t } = core;
   // 回话跟它回的那句配成一对（:0 和 :1），一回合答了几句的，挂在最后一句上。
   const talk = store.all(`select c.*, case when c.how='reply' then (select max(id) from conversation o where o.how='owner' and o.turn=c.turn) end said
@@ -34,6 +36,49 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
   }));
   const plugged = core.packages.flatMap(pack => pack.phone?.cards(time) ?? []);
   const { snapshot: subjects, hiddenCards } = subjectProjection(core, asks);
+  const questions = subjects.rows.flatMap(row => row.pending.flatMap((pending): AppCard[] => {
+    if (pending.kind !== "question" || !/^todo:\d+:question$/.test(pending.subjectKey)) return [];
+    const id = `T${row.todoId}`, options = pending.choices ?? [];
+    return [{ schema: "app.card.v1", id: `subject-question:${id}:${pending.version}`, kind: "decide", tone: "wait", label: fixed(t, "在问你"),
+      intent: "subject_question", subject_ref: { type: "work", id }, headline: row.title, body: pending.question,
+      risk: "low", ...(options.length ? { choices: options, default_choice: options[0].id, primary: { label: fixed(t, "回答"), decision: "approve" as const } } : {}),
+      secondary: [], updated_at: time(row.updatedAt),
+    }];
+  }));
+  const followups = subjects.rows.flatMap((row): AppCard[] => {
+    const watch = row.todoId ? core.sessionTasks?.read(`todo:${row.todoId}`) : undefined;
+    if (watch?.canPick && watch.candidates.length) return [{
+      schema: "app.card.v1", id: `watch-pick:T${row.todoId}:${watch.version}`, kind: "decide", tone: "wait", label: fixed(t, "要你定"),
+      intent: "watch_pick", subject_ref: { type: "work", id: `T${row.todoId}` }, headline: row.title, body: watch.known,
+      risk: "low", primary: { label: fixed(t, "看这一版"), decision: "approve" }, secondary: [],
+      choices: watch.candidates.map(one => ({ id: one.oid, label: `${one.oid.slice(0, 12)} ${one.subject ?? ""}`.trim() })),
+      updated_at: time(row.updatedAt),
+    }];
+    if (!row.todoId || !row.watchSummary) return [];
+    const { watchSummary: facts } = row;
+    return [{ schema: "app.card.v1", id: `T${row.todoId}`, kind: "running", tone: "wait", label: fixed(t, "在跟进"),
+      intent: "followup", subject_ref: { type: "work", id: `T${row.todoId}` }, headline: row.title,
+      source: facts.sourceLabel || undefined, body: [facts.lastObservation, facts.unavailableReason].filter(Boolean).join("\n") || undefined,
+      facts: [{ label: fixed(t, "在等"), value: facts.waitingFor }, ...(facts.lastSuccessAt === null ? [] : [{ label: fixed(t, "上次查全"), value: due(facts.lastSuccessAt) }]),
+        ...(facts.nextAt === null ? [] : [{ label: fixed(t, "下次看"), value: due(facts.nextAt) }]),
+        ...(facts.reportBy === null ? [] : [{ label: fixed(t, "最晚报告"), value: due(facts.reportBy) }]), { label: fixed(t, "何时结束"), value: facts.finishWhen }],
+      risk: "low", ...(facts.mode === "reminder" ? {} : { primary: { label: fixed(t, "现在看一眼"), decision: "approve" as const } }),
+      secondary: [{ label: t("停下"), decision: "reject" }], updated_at: time(row.updatedAt),
+    }];
+  });
+  const ready = (core.changes?.subjects() ?? []).flatMap((row): AppCard[] => {
+    const available = core.effects?.available(row.deliveryId);
+    if (!available) return [];
+    const { source, kinds } = available;
+    return [{ schema: "app.card.v1", id: `delivery-ready:${row.deliveryId}:${source.version}`, kind: "decide", tone: "wait", label: fixed(t, "可以准备交付"),
+      intent: "delivery_ready", subject_ref: { type: "work", id: row.jobRef }, headline: row.title.slice(0, 200),
+      body: fixed(t, "先核对这次的版本和目标。准备好之后还会请你确认。"),
+      facts: [{ key: "version", label: fixed(t, "版本"), value: source.oid }],
+      risk: "high", primary: { label: fixed(t, "核对交付范围"), decision: "approve" }, secondary: [],
+      choices: kinds.map(({ kind, profile }) => ({ id: kind, label: fixed(t, kind === "deploy" ? "准备上线" : profile.trigger === "auto" ? "准备推送并自动上线" : "准备推送") })),
+      updated_at: time(row.updatedAt),
+    }];
+  });
   const reviewed = subjects.rows.flatMap((row): AppCard[] => {
     const { result } = row;
     if (!result || !row.jobRef) return [];
@@ -48,7 +93,7 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
   });
   return {
     contract: APP_CONTRACT,
-    items: [...talk, ...[...jobs, ...open, ...plugged, ...reviewed].filter(card => !hiddenCards.has(card.id)).map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
+    items: [...talk, ...[...jobs, ...open, ...plugged, ...reviewed, ...questions, ...followups, ...ready].filter(card => !hiddenCards.has(card.id)).map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
     status: { language: deviceLocale(core.language), waiting: subjects.counts.waiting, running: subjects.counts.running, queued: subjects.counts.queued,
       today: subjects.counts.today, subjects_version: subjects.snapshotVersion, ...(loop.current ? { state_text: t("正在想") } : {}) },
   };

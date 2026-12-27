@@ -216,6 +216,35 @@ export class Door {
     const ok = body.decision === "approve";
     if (!ok && body.decision !== "reject") throw new Refused("这张卡没有这个选项");
     this.o.used(device.name);
+    const core = this.o.core;
+    if (item.card.intent === "subject_question") {
+      const match = /^subject-question:T([1-9]\d*):([a-f0-9]{64})$/.exec(ref), choiceId = body.choice_id;
+      if (!ok || !match || typeof choiceId !== "string" || !item.card.choices?.some(one => one.id === choiceId)) throw new Refused("请选择一个答案");
+      core.todos.answer(`todo:${match[1]}:question`, match[2], { choiceId }, device.name);
+      return;
+    }
+    if (item.card.intent === "delivery_ready") {
+      const match = /^delivery-ready:([a-f0-9-]{36}):([a-f0-9]{64})$/.exec(ref), kind = body.choice_id;
+      if (!ok || !match || (kind !== "push" && kind !== "deploy") || !item.card.choices?.some(one => one.id === kind) || !core.effects) throw new Refused("请选择这次要准备的操作");
+      await core.effects.plan(match[1], match[2], kind, { id: device.id, name: device.name });
+      this.o.changed();
+      return;
+    }
+    if (item.card.intent === "watch_pick") {
+      const match = /^watch-pick:T([1-9]\d*):([a-f0-9]{64})$/.exec(ref), sha = body.choice_id;
+      if (!ok || !match || typeof sha !== "string" || !item.card.choices?.some(one => one.id === sha) || !core.sessionTasks) throw new Refused("请选择这一张卡里的提交");
+      const found = await core.sessionTasks.preparePick({ op: "pickWatchCommit", subjectKey: `todo:${match[1]}`, version: match[2], sha, requestId: ref });
+      if (!this.o.devices.all().some(one => one.id === device.id && one.firstAt !== undefined)) throw new Refused("这台设备已经撤掉了");
+      core.sessionTasks.select(found);
+      core.tick();
+      return;
+    }
+    if (item.card.intent === "followup" && ok && item.card.primary) {
+      const id = parseRef(ref), key = `todo:${id?.id}`, view = id?.kind === "T" ? core.watches.read(key) : undefined;
+      if (!view) throw new Refused("这件跟进已经不在了");
+      core.watches.check(core.watches.canCheck(key, view.version));
+      return;
+    }
     const owner = this.o.core.packages.find(pack => pack.phone?.cards(() => "").some(card => card.id === ref));
     if (owner) { this.o.core.journal.add("did", { text: `${await owner.phone!.press(item.card, body)}，在${device.name}上` }); this.o.changed(); return; }
     const id = parseRef(ref);
@@ -241,9 +270,17 @@ export class Door {
     let files: Attached[];
     try { files = mailOf() ? [] : core.attachments.pick(body.attachments); } catch (error) { if (error instanceof Refused) return this.refusal(400, error.message); throw error; }
     if ((!text && !files.length) || text.length > TEXT_MAX) return this.refusal(400, "一句话最多 4000 字，也不能是空的");
-    const ref = parseRef(String((body.card_ref as { id?: unknown } | undefined)?.id ?? ""));
+    const card = body.card_ref as { id?: unknown; updated_at?: unknown } | undefined;
+    const cardId = typeof card?.id === "string" ? card.id : "";
+    const question = /^subject-question:T([1-9]\d*):([a-f0-9]{64})$/.exec(cardId);
+    const ref = parseRef(cardId);
     const about = ref?.kind === "A" ? core.gate.row(ref.id) : undefined;
-    core.ownerSays(text, device.name, key, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`, files);
+    if (question) {
+      if (!text || files.length) return this.refusal(400, "这张问题卡只收文字答复");
+      const old = mailOf();
+      if (old && (old.body !== text || old.todo !== Number(question[1]))) return this.refusal(409, "这句的编号已经用过");
+      if (!old) core.todos.answer(`todo:${question[1]}:question`, question[2], { text }, device.name, undefined, key);
+    } else core.ownerSays(text, device.name, key, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`, files);
     this.o.used(device.name);
     const mail = mailOf()!;
     const id = core.store.get("select id from conversation where how='owner' and at=? and channel=? and text=?", mail.received_at, mail.channel, mail.body)?.id;

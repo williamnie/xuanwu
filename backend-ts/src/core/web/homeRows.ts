@@ -5,7 +5,7 @@ import type { State } from "./state.ts";
 
 /** 首页摆哪些、角标数几件、哪一页露哪些卡。只算，不画。 */
 type Todo = State["todos"][number];
-export interface Delivered { ref: string; title: string; result: string; at: number; issue?: number; review?: string }
+export interface Delivered { ref: string; title: string; result: string; at: number; issue?: number; review?: string; watch?: boolean }
 export interface Doing { ref: string; title: string; note: string; at: number; issue?: number; /** 能单独停的活。 */ job?: string }
 export interface Home { questions: Todo[]; issues: BoardIssue[]; delivered: Delivered[]; todos: Todo[]; doing: Doing[]; queued: number }
 
@@ -25,7 +25,7 @@ export function homeOf(s: State, now: number): Home {
   const delivered: Delivered[] = [
     ...(s.subjectResults ?? []).map(one => ({ ref: one.jobRef ?? "", title: one.title, result: one.summary, at: one.updatedAt, review: one.deliveryId })),
     ...issues.filter(one => one.status === "done").map(one => ({ ref: one.ref, title: one.title, result: one.note, at: one.at, issue: one.id })),
-    ...s.todos.filter(todo => todo.state === "done" && todo.who !== "owner").map(todo => ({ ref: todo.ref, title: todo.title, result: todo.known, at: todo.at })),
+    ...s.todos.filter(todo => todo.state === "done" && todo.who !== "owner").map(todo => ({ ref: todo.ref, title: todo.title, result: todo.known, at: todo.at, watch: todo.watch })),
   ];
   const doing: Doing[] = s.jobs.map(job => {
     const issue = issues.find(one => one.job === job.ref);
@@ -55,6 +55,7 @@ export function pageOf(where: string, s: State): string {
   if (where === "chat" || where === "letters") return "chat";
   if (where.startsWith("review/") && s.subjectsVersion) return "review";
   if (where.startsWith("watch/") && s.subjectsVersion) return "watch";
+  if (where.startsWith("followup/") && s.subjectsVersion) return "followup";
   if (settingsRoute(where, s)) return "settings";
   const [id] = where.split("/");
   return s.pages.some(page => page.id === id) ? id : "home";

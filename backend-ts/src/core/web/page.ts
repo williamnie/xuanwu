@@ -11,6 +11,7 @@ import { sessionsPanel } from "./sessions.ts";
 import { homePanel } from "./home.ts";
 import { reviewResultPanel } from "./reviewPanel.ts";
 import { watchResultPanel } from "./sessionWatch.ts";
+import { followupPanel } from "./followup.ts";
 import { snoozeButton } from "./snooze.ts";
 import { cardsOn, itemOf, jobTitle, pageOf, waitingCount } from "./homeRows.ts";
 import { sidebar } from "./nav.ts";
@@ -115,7 +116,8 @@ const projects = projectsPanel({ send: body => post("page", { id: "projects", ..
 /** 插件的页，按编号。 */
 const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown, item: string): void }> = {
   remote: sessions, review: reviewResultPanel(() => state?.subjectsVersion, go),
-  watch: watchResultPanel(() => state?.subjectsVersion, go, ref => post("stop", { ref })),
+  watch: watchResultPanel(() => state?.subjectsVersion, () => state?.timeZone, go, ref => post("stop", { ref })),
+  followup: followupPanel(() => state?.subjectsVersion, () => state?.timeZone, go, ref => post("stop", { ref })),
   diary: dailyPanel(day => fetchItem("diary", day)), projects: { ...projects, show: view => projects.show(view as ProjectsView) },
   issues: { ...board, show: (view, item) => board.show(view as Board, item) },
 };

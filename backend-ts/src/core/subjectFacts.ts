@@ -23,11 +23,13 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
   for (const change of changes) {
     const root = change.todo ? todoKey(change.todo) : deliveryKey(change.deliveryId);
     jobs.set(change.jobRef, root);
+    const ready = change.phase === "ready" && core.effects?.available(change.deliveryId);
     const next: Next = ["preparing", "editing", "capturing", "checking", "verifying", "reviewing"].includes(change.phase) ? "agent"
-      : change.phase === "unknown" || change.phase === "ready" ? "wait" : null;
+      : ready ? "decision" : change.phase === "unknown" || change.phase === "ready" ? "wait" : null;
     add(root, change.title, change.updatedAt, next, {
       deliveryId: change.deliveryId, rev: change.rev, jobRef: change.jobRef, issueId: change.issue, todoId: change.todo,
       basis: [change.deliveryId, change.rev, change.version], summary: change.reason ?? "",
+      pending: ready ? [decision(`${deliveryKey(change.deliveryId)}:prepare`, "在手机或桌宠核对交付范围", ready.source.version)] : [],
     });
   }
   for (const review of reviews) jobs.set(review.jobRef, review.todoId ? todoKey(review.todoId) : deliveryKey(review.deliveryId));
@@ -42,7 +44,7 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
     });
   }
 
-  for (const todo of store.all("select id,title,next_text,next_kind,updated_at,rev,version,who,day,question_rev,question_choices,session_task from todos where state='open'")) {
+  for (const todo of store.all("select id,title,next_text,next_kind,updated_at,rev,version,who,day,question_rev,question_choices,session_task,watch_mode from todos where state='open'")) {
     const { id, title, next_text: text, next_kind: kind, updated_at: at } = todo;
     const root = todoKey(id), basis = [id, todo.rev, todo.version, kind, text];
     const watch = todo.session_task ? core.sessionTasks?.read(root) : undefined;
@@ -55,7 +57,9 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
       : kind === "ask_owner" ? "decision" : kind === "do_now" ? "agent" : kind === "wait_for" || kind === "check_at" ? "wait" : null;
     const choices = (JSON.parse(todo.question_choices) as string[]).map((label, i) => ({ id: `q${todo.question_rev}-${i + 1}`, label }));
     const question = decision(`${root}:question`, text || title, [id, todo.rev, todo.question_rev, text, choices]);
-    add(root, title, at, next, { basis, todoId: id, summary: clip(text ?? "", 1000), pending: next === "decision" ? [{ ...question, choices }] : [] });
+    const watchSummary = todo.watch_mode ? core.watches.summaryFor(id) : undefined;
+    add(root, title, at, next, { basis, todoId: id, watchSummary, summary: clip(watchSummary?.lastObservation || text || "", 1000),
+      pending: next === "decision" ? [{ ...question, choices }] : [] });
   }
 
   for (const job of store.all("select id,task,todo,started_at from jobs where state='running' and kind!='delivery_effect'")) {

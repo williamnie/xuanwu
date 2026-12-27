@@ -2,6 +2,7 @@
 import type { AppOwnerTodos, AppTodoChange } from "../../app/appSubjectsContract.ts";
 import { button, note, tag } from "./dom.ts";
 import { pendingId, subject, subjectError } from "./reviewPanel.ts";
+import { t } from "./i18n.ts";
 
 const tabs = [["today", "今天要做"], ["upcoming", "往后几天"], ["undated", "没定日子"]] as const;
 type View = typeof tabs[number][0];
@@ -11,7 +12,7 @@ const field = (text: string, input: HTMLElement) => tag("label", "lab-field", {}
 const localStamp = (at: number, zone: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short", timeStyle: "short" })
   .format(at).replace(" ", "T");
 
-export function ownerTodosPanel() {
+export function ownerTodosPanel(openWatch?: (id: number) => void) {
   const title = tag("h2", "ds-mono-label", {}, "今天要做"), status = note(""), list = tag("div");
   const input = tag("input", "ds-input", { placeholder: "记一件今天要做的事", maxlength: "200", "aria-label": "记一件今天要做的事" });
   status.setAttribute("role", "status");
@@ -79,6 +80,7 @@ export function ownerTodosPanel() {
     pane.ontoggle = () => { if (pane.open) openId = row.id; else if (openId === row.id) openId = undefined; };
     return tag("div", "lab-row", {},
       tag("div", "lab-row-main", {}, pane, note([row.day ?? "没定日子", row.remindAt ? localStamp(row.remindAt, zone).slice(11) + " 响" : ""].filter(Boolean).join(" · "))),
+      row.watch && openWatch ? button(t("watchOpen"), async () => openWatch(row.id), { small: true }) : null,
       button("勾掉", () => change(row.subjectKey, row.version, { op: "complete" }), { small: true }));
   }
 

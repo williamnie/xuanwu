@@ -37,7 +37,8 @@ export function projectSubjects(reviews: Review[], facts: SubjectFact[] = [], pr
     const pending = [...new Map(list.flatMap(one => one.pending).map(one => [one.subjectKey, one])).values()];
     const next = precedence.find(next => list.some(one => one.next === next)) ?? null;
     const hasWork = list.filter(one => one.next === "agent");
-    return { ...first, projectId: list.find(one => one.projectId !== undefined)?.projectId, pending, next, version: subjectVersion([first.subjectKey, list.map(one => one.basis), pending]),
+    return { ...first, projectId: list.find(one => one.projectId !== undefined)?.projectId, watchSummary: list.find(one => one.watchSummary)?.watchSummary,
+      pending, next, version: subjectVersion([first.subjectKey, list.map(one => one.basis), pending]),
       updatedAt: Math.max(...list.map(one => one.updatedAt)), summary: first.summary || list.find(one => one.summary)?.summary || "",
       ...(hasWork.length && hasWork.every(one => one.queued) ? { queued: true } : {}),
     };

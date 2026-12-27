@@ -1927,6 +1927,10 @@
           "pattern": "^session:[0-9a-f]{64}$",
           "type": "string"
         },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
         "agent": {
           "anyOf": [
             {
@@ -2256,10 +2260,20 @@
               "summary": {
                 "type": "string"
               },
+              "machine_key": {
+                "type": "string"
+              },
+              "project_id": {
+                "minimum": 1,
+                "type": "integer"
+              },
               "open": {
                 "type": "boolean"
               },
               "asking": {
+                "type": "boolean"
+              },
+              "busy": {
                 "type": "boolean"
               },
               "last_active_at": {
@@ -2557,8 +2571,143 @@
                 "minimum": 1,
                 "type": "integer"
               },
+              "projectId": {
+                "minimum": 1,
+                "type": "integer"
+              },
               "queued": {
                 "type": "boolean"
+              },
+              "watchSummary": {
+                "additionalProperties": false,
+                "$id": "app.watch_summary.v1",
+                "type": "object",
+                "required": [
+                  "mode",
+                  "waitingFor",
+                  "sourceLabel",
+                  "lastSuccessAt",
+                  "lastObservation",
+                  "nextAt",
+                  "reportBy",
+                  "finishWhen"
+                ],
+                "properties": {
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "const": "once",
+                        "type": "string"
+                      },
+                      {
+                        "const": "ongoing",
+                        "type": "string"
+                      },
+                      {
+                        "const": "periodic",
+                        "type": "string"
+                      },
+                      {
+                        "const": "nextCommit",
+                        "type": "string"
+                      },
+                      {
+                        "const": "reminder",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "waitingFor": {
+                    "type": "string"
+                  },
+                  "sourceLabel": {
+                    "type": "string"
+                  },
+                  "lastSuccessAt": {
+                    "anyOf": [
+                      {
+                        "minimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "lastObservation": {
+                    "type": "string"
+                  },
+                  "nextAt": {
+                    "anyOf": [
+                      {
+                        "minimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reportBy": {
+                    "anyOf": [
+                      {
+                        "minimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "finishWhen": {
+                    "type": "string"
+                  },
+                  "unavailableReason": {
+                    "type": "string"
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "label",
+                        "lastSuccessAt",
+                        "reason"
+                      ],
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "lastSuccessAt": {
+                          "anyOf": [
+                            {
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
               },
               "pending": {
                 "type": "array",
@@ -2819,8 +2968,143 @@
               "minimum": 1,
               "type": "integer"
             },
+            "projectId": {
+              "minimum": 1,
+              "type": "integer"
+            },
             "queued": {
               "type": "boolean"
+            },
+            "watchSummary": {
+              "additionalProperties": false,
+              "$id": "app.watch_summary.v1",
+              "type": "object",
+              "required": [
+                "mode",
+                "waitingFor",
+                "sourceLabel",
+                "lastSuccessAt",
+                "lastObservation",
+                "nextAt",
+                "reportBy",
+                "finishWhen"
+              ],
+              "properties": {
+                "mode": {
+                  "anyOf": [
+                    {
+                      "const": "once",
+                      "type": "string"
+                    },
+                    {
+                      "const": "ongoing",
+                      "type": "string"
+                    },
+                    {
+                      "const": "periodic",
+                      "type": "string"
+                    },
+                    {
+                      "const": "nextCommit",
+                      "type": "string"
+                    },
+                    {
+                      "const": "reminder",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "waitingFor": {
+                  "type": "string"
+                },
+                "sourceLabel": {
+                  "type": "string"
+                },
+                "lastSuccessAt": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "lastObservation": {
+                  "type": "string"
+                },
+                "nextAt": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reportBy": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "finishWhen": {
+                  "type": "string"
+                },
+                "unavailableReason": {
+                  "type": "string"
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "label",
+                      "lastSuccessAt",
+                      "reason"
+                    ],
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "lastSuccessAt": {
+                        "anyOf": [
+                          {
+                            "minimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
             },
             "pending": {
               "type": "array",
@@ -3732,6 +4016,9 @@
               },
               "remindWall": {
                 "type": "string"
+              },
+              "watch": {
+                "type": "boolean"
               }
             }
           }
@@ -3842,6 +4129,326 @@
           }
         }
       ]
+    },
+    "app.reply_session.v1": {
+      "additionalProperties": false,
+      "$id": "app.reply_session.v1",
+      "type": "object",
+      "required": [
+        "op",
+        "subjectKey",
+        "version",
+        "requestId",
+        "text"
+      ],
+      "properties": {
+        "op": {
+          "const": "replySession",
+          "type": "string"
+        },
+        "subjectKey": {
+          "pattern": "^session:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "maxLength": 4000,
+          "type": "string"
+        }
+      }
+    },
+    "app.watch_next.v1": {
+      "additionalProperties": false,
+      "$id": "app.watch_next.v1",
+      "type": "object",
+      "required": [
+        "op",
+        "subjectKey",
+        "version",
+        "requestId",
+        "path",
+        "baseSha",
+        "reportBy"
+      ],
+      "properties": {
+        "op": {
+          "const": "watchNext",
+          "type": "string"
+        },
+        "subjectKey": {
+          "pattern": "^session:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "maxLength": 2048,
+          "type": "string"
+        },
+        "baseSha": {
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+          "type": "string"
+        },
+        "reportBy": {
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "requirements": {
+          "minItems": 1,
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "minLength": 1,
+            "maxLength": 1000,
+            "type": "string"
+          }
+        }
+      }
+    },
+    "app.pick_watch_commit.v1": {
+      "additionalProperties": false,
+      "$id": "app.pick_watch_commit.v1",
+      "type": "object",
+      "required": [
+        "op",
+        "subjectKey",
+        "version",
+        "requestId",
+        "sha"
+      ],
+      "properties": {
+        "op": {
+          "const": "pickWatchCommit",
+          "type": "string"
+        },
+        "subjectKey": {
+          "pattern": "^todo:[1-9][0-9]{0,15}$",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        },
+        "sha": {
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+          "type": "string"
+        }
+      }
+    },
+    "app.takeover_session.v1": {
+      "additionalProperties": false,
+      "$id": "app.takeover_session.v1",
+      "type": "object",
+      "required": [
+        "op",
+        "subjectKey",
+        "version",
+        "requestId",
+        "instruction"
+      ],
+      "properties": {
+        "op": {
+          "const": "takeover",
+          "type": "string"
+        },
+        "subjectKey": {
+          "pattern": "^session:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        },
+        "instruction": {
+          "minLength": 1,
+          "maxLength": 2000,
+          "type": "string"
+        }
+      }
+    },
+    "app.watch_summary.v1": {
+      "additionalProperties": false,
+      "$id": "app.watch_summary.v1",
+      "type": "object",
+      "required": [
+        "mode",
+        "waitingFor",
+        "sourceLabel",
+        "lastSuccessAt",
+        "lastObservation",
+        "nextAt",
+        "reportBy",
+        "finishWhen"
+      ],
+      "properties": {
+        "mode": {
+          "anyOf": [
+            {
+              "const": "once",
+              "type": "string"
+            },
+            {
+              "const": "ongoing",
+              "type": "string"
+            },
+            {
+              "const": "periodic",
+              "type": "string"
+            },
+            {
+              "const": "nextCommit",
+              "type": "string"
+            },
+            {
+              "const": "reminder",
+              "type": "string"
+            }
+          ]
+        },
+        "waitingFor": {
+          "type": "string"
+        },
+        "sourceLabel": {
+          "type": "string"
+        },
+        "lastSuccessAt": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastObservation": {
+          "type": "string"
+        },
+        "nextAt": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reportBy": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finishWhen": {
+          "type": "string"
+        },
+        "unavailableReason": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "label",
+              "lastSuccessAt",
+              "reason"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "lastSuccessAt": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "app.check_watch.v1": {
+      "additionalProperties": false,
+      "$id": "app.check_watch.v1",
+      "type": "object",
+      "required": [
+        "op",
+        "subjectKey",
+        "version",
+        "requestId"
+      ],
+      "properties": {
+        "op": {
+          "const": "checkNow",
+          "type": "string"
+        },
+        "subjectKey": {
+          "pattern": "^todo:[1-9][0-9]{0,15}$",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        }
+      }
     },
     "app.run_event.v1": {
       "$id": "app.run_event.v1",

@@ -1,4 +1,5 @@
 import { redactSensitiveText } from "../../util/redact.ts";
+import type { AppWatchSummary } from "../../app/appSubjectsContract.ts";
 import { MINUTE } from "../clock.ts";
 import type { Core } from "../core.ts";
 import { subjectVersion } from "../subjects.ts";
@@ -9,7 +10,7 @@ import { todoVersion } from "./todos.ts";
 import type { FollowupRule, ReadWatchPage, WatchRecord, WatchSource } from "./watchTypes.ts";
 
 type WatchRule = FollowupRule & { v: 1; since: number; words: string };
-type Row = { id: number; rev: number; version: number; state: string; who: string; watch_mode: string; watch_rule: string;
+type Row = { id: number; rev: number; version: number; title: string; state: string; who: string; watch_mode: AppWatchSummary["mode"]; watch_rule: string;
   period_key: string | null; next_at: number | null; report_by: number | null; reported_at: number | null; known: string };
 type SourceRow = { todo: number; rev: number; source_key: string; cursor: string | null;
   last_try_at: number | null; last_ok_at: number | null; error: string | null; scan_no: number; failure_count: number };
@@ -208,19 +209,35 @@ export class WatchEvents {
   read(key: string) {
     const id = idOf(key), row = id && this.row(id);
     if (!row) return undefined;
-    const rule = ruleOf(row), fact = this.progress(row, rule), sources = this.sourcesOf(row);
+    const effective = row.state === "open" ? row : {
+      ...row, next_at: null, rev: this.core.store.get<{ rev: number | null }>("select max(rev) as rev from todo_sources where todo=?", row.id)?.rev ?? row.rev,
+    };
+    const rule = ruleOf(row), fact = this.progress(effective, rule);
     const confirmed = fact.filter(one => one.confirmed).flatMap(one => one.references.slice(0, 1));
-    const open = fact.filter(one => !one.confirmed).map(one => one.criterion.label);
-    const statuses = sources.map(one => ({ label: this.source(one.source_key)?.label ?? "原来源",
-      lastSuccessAt: one.last_ok_at, reason: one.error ?? (!this.source(one.source_key)?.read ? "只能等新消息，历史记录还查不全" : null) }));
-    return { subjectKey: key, version: versionOf(row), state: row.state, confirmed, periodKey: row.period_key, health: this.healthOf(row)?.status,
+    return { subjectKey: key, version: versionOf(row), title: row.title, state: row.state, confirmed, periodKey: row.period_key, health: this.healthOf(effective)?.status,
       conflicts: fact.filter(one => one.conflict).map(({ criterion, references }) => ({ criterion: criterion.id, alternatives: references })),
-      summary: { mode: row.watch_mode, waitingFor: open.join("、") || rule.waitingFor,
+      summary: this.summary(effective, rule, fact),
+    };
+  }
+  summaryFor(id: number): AppWatchSummary | undefined {
+    const row = this.row(id);
+    if (!row) return undefined;
+    const rule = ruleOf(row);
+    return this.summary(row, rule, this.progress(row, rule));
+  }
+  private summary(row: Row, rule: WatchRule, fact: ReturnType<WatchEvents["progress"]>): AppWatchSummary {
+    const open = fact.filter(one => !one.confirmed).map(one => one.criterion.label);
+    const statuses = this.sourcesOf(row).map(one => {
+      const source = this.source(one.source_key);
+      return { label: source?.label ?? "原来源", lastSuccessAt: one.last_ok_at,
+        reason: one.error ?? (!source ? "现在看不到来源" : !source.read ? "只能等新消息，历史记录还查不全" : null) };
+    });
+    return { mode: row.watch_mode, waitingFor: open.join("、") || rule.waitingFor,
         sourceLabel: statuses.map(one => one.label).join("、"), lastSuccessAt: statuses.length && statuses.every(one => one.lastSuccessAt !== null)
           ? Math.min(...statuses.map(one => one.lastSuccessAt!)) : null, lastObservation: row.known,
         nextAt: row.next_at, reportBy: row.report_by, finishWhen: rule.finishWhen,
         unavailableReason: statuses.filter(one => one.reason).map(one => `${one.label}：${one.reason}`).join("；") || undefined, sources: statuses,
-      } };
+    };
   }
 
   canCheck(key: string, version: string) {

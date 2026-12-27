@@ -15,7 +15,7 @@ export function homePanel(tools: Tools) {
   const add = tag("button", "ds-btn ds-btn--primary", { type: "button" });
   add.onclick = tools.create;
   const slot = tag("div"), count = tag("span", "ds-mono-label"), decide = tag("h2"), rest = tag("div", "lab-home-cards"), lists = tag("div", "lab-home-lists");
-  const ownerTodos = ownerTodosPanel();
+  const ownerTodos = ownerTodosPanel(id => tools.go(`followup/${id}`));
   const snoozed = snoozedSubjectsPanel();
   const root = tag("section", "lab-home", {},
     tag("header", "lab-home-head", {}, tag("div", "", {}, date, title, about), add),
@@ -69,15 +69,17 @@ export function homePanel(tools: Tools) {
     ]);
     paint(lists, [home.delivered, home.todos, home.doing, home.queued, hasBoard, s.alarms], () => [
       box(t("delivered"), home.delivered.map(one => line("ok", one.title, `${one.ref} · ${when(one.at)}`, one.result, one.issue,
-        one.review ? button("看依据", async () => tools.go(`review/${one.review}`), { small: true }) : null)), "", hasBoard ? board(t("board")) : undefined),
+        one.review ? button("看依据", async () => tools.go(`review/${one.review}`), { small: true }) :
+          one.watch ? button(t("watchOpen"), async () => tools.go(`followup/${one.ref.slice(1)}`), { small: true }) : null)), "", hasBoard ? board(t("board")) : undefined),
       box(t("doingNow"), [
         ...home.doing.map(one => line("running", one.title, `${one.ref} · ${when(one.at)}`, one.note, one.issue, one.job && stop(one.job))),
         home.queued ? tag("div", "lab-home-row", {}, note(t("queuedMore", numberText(home.queued)))) : null,
       ].filter(Boolean), t("noJobs")),
       box(t("todoList"), home.todos.filter(todo => !picking.includes(todo)).map(todo => line("idle", todo.title,
         [todo.ref, todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by), todo.nextAt ? t("lookAgain", when(todo.nextAt)) : ""].filter(Boolean).join(" · "),
-        [todo.sessionTask ? todo.known : "", todo.next ? t("nextStep", todo.next) : ""].filter(Boolean).join(" · "), undefined,
-        todo.sessionTask ? tag("div", "lab-actions", {}, button(t("watchOpen"), async () => tools.go(`watch/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)) : stop(todo.ref)))),
+        [todo.sessionTask || todo.watch ? todo.known : "", todo.next ? t("nextStep", todo.next) : ""].filter(Boolean).join(" · "), undefined,
+        todo.sessionTask || todo.watch ? tag("div", "lab-actions", {},
+          button(t("watchOpen"), async () => tools.go(`${todo.watch ? "followup" : "watch"}/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)) : stop(todo.ref)))),
       box(t("alarms"), s.alarms.filter(alarm => !alarm.paused).slice(0, 5).map(alarm => line("idle", alarm.text, when(alarm.at), "", undefined,
         button(t("cancel"), () => tools.stop(alarm.ref), { icon: "x", small: true })))),
     ]);

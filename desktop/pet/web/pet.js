@@ -695,6 +695,27 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     nodes.push(makeTopBar("ok", "最近对话", "", {
       onClose: () => { state.historyOpen = false; render(); },
     }));
+    const followups = [...state.items.values()].filter((item) => item.type === "card" && item.card.intent === "followup").slice(-8);
+    for (const { card } of followups) {
+      const item = document.createElement("div");
+      item.className = "hist-item";
+      const title = document.createElement("div");
+      title.className = "hist-n";
+      title.textContent = card.headline;
+      const body = document.createElement("div");
+      body.className = "hist-a";
+      body.textContent = [card.source, card.body, ...(card.facts || []).map((fact) => `${fact.label} ${fact.value}`)].filter(Boolean).join(" · ");
+      item.append(title, body);
+      const actions = document.createElement("div");
+      actions.className = "chips";
+      for (const action of [card.primary, ...card.secondary].filter(Boolean)) {
+        const btn = makeChip(action.label, { primary: action === card.primary });
+        btn.onclick = () => decideCard(card, action.decision, { okTitle: action.label });
+        actions.append(btn);
+      }
+      item.append(actions);
+      nodes.push(item);
+    }
     const msgs = [...recentMessages(10), ...state.noticeLog.map((n) => ({ ...n, role: "notice" }))]
       .sort((a, b) => (a.at || "").localeCompare(b.at || ""))
       .slice(-14);
@@ -1559,6 +1580,7 @@ const APPROVE_WORDS = /^(好|好的|好啊|行|可以|ok|okay|嗯|同意|去吧|
  */
 function defaultChoiceId(card) {
   const choices = Array.isArray(card?.choices) ? card.choices : [];
+  if (card?.intent === "watch_pick" || card?.intent === "delivery_ready") return "";
   if (card?.default_choice) return card.default_choice;
   if (choices.length && choices.every((c) => String(c.id || "").startsWith("project:"))) return "";
   return choices[0]?.id || "";

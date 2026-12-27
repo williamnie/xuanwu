@@ -14,6 +14,8 @@ import { blockedByMail, byOwner, parseRef, Refused, type Turn } from "./turn.ts"
 import { todoLine } from "./view.ts";
 import { ChangeCheckSchema } from "./packages/delivery/changeChecks.ts";
 import { FollowupRuleSchema } from "./followup/watchTypes.ts";
+import { subjectVersion } from "./subjects.ts";
+import { parseLocal } from "./followup/time.ts";
 
 /** 一个回合最多用这么多次工具，防它原地打转。 */
 const MAX_TOOLS = 100;
@@ -325,6 +327,35 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const rows = await core.packages.find(one => one.reviewSessions)?.reviewSessions?.();
       return rows?.length ? JSON.stringify(rows) : "没有看到可选版的本人会话";
     }, false),
+    tool("watch_next_commit", "主人要等本人会话里一个文件的下一版时用。会话键从 review_sessions 取得，没指定基线就从当前提交等。不要用它代替看已经指定的一版。", Type.Object({
+      subjectKey: S("本人会话定位键"), path: S("仓库内的文件路径"), baseSha: O("完整基线提交号"),
+      reportBy: S("主人约定的报告时刻，以中枢时区填写 YYYY-MM-DD HH:mm"),
+      requirements: Type.Optional(Type.Array(S("主人交代核对的要求"), { minItems: 1, maxItems: 12 })),
+    }), async (args, turn, signal) => {
+      const mail = turn.from === "owner" && turn.mails.findLast(one => one.who === "owner"), tasks = core.sessionTasks;
+      if (!mail || !tasks) throw new Refused("只有主人这次的话能登记等版");
+      const found = await core.delivery!.selection(args.subjectKey, signal);
+      const baseSha = args.baseSha ?? found?.recent[0]?.oid;
+      if (!found || !baseSha || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha)) throw new Refused("先确认原会话和完整基线");
+      const prepared = await tasks.prepare({ ...args, op: "watchNext", baseSha, requestId: `mail-${mail.id}-watch`,
+        version: subjectVersion([args.subjectKey, found.target, found.identity]), reportBy: parseLocal(args.reportBy, core.todos.zone) });
+      if (turn.void || signal?.aborted) throw new Refused("这一回合已经作废，没登记等版");
+      const result = core.store.tx(() => tasks.register(prepared));
+      return did(turn, `已登记 T${result.todoId}，等 ${args.path} 的下一版`);
+    }, false),
+    ...core.takeovers ? [tool("takeover_session", "主人本轮明确要接手本人会话时用。会话键先从 review_sessions 取得。接手前会在手机或桌宠核对一次。", Type.Object({
+      subjectKey: S("本人会话定位键"),
+    }), async (args, turn, signal) => {
+      const mail = turn.from === "owner" && turn.mails.findLast(one => one.who === "owner"), takeovers = core.takeovers!;
+      if (!mail) throw new Refused("这次接手需要主人明确交代");
+      const found = await core.delivery!.selection(args.subjectKey, signal);
+      if (!found) throw new Refused("没确认是哪段会话，请重新选");
+      const prepared = await takeovers.prepare({ ...args, op: "takeover", instruction: mail.body, requestId: `mail-${mail.id}-takeover`,
+        version: subjectVersion([args.subjectKey, found.target, found.identity]) });
+      if (turn.void || signal?.aborted) throw new Refused("这一回合已经作废，没登记接手");
+      const result = core.store.tx(() => takeovers.register(prepared, turn.channel));
+      return did(turn, `已登记 T${result.todoId}，请在手机或桌宠看 ${result.actionRef}`);
+    }, false)] : [],
     tool("review_commit", "帮主人独立看一个已提交版本。先从 review_sessions 取定位键。没明确指定版本号时不填 sha，只报候选给主人挑。", Type.Object({
       subjectKey: S("review_sessions 给出的会话定位键"), sha: O("主人明确指定的提交号"), baseSha: O("主人指定的比较基线"),
       paths: Type.Optional(Type.Array(S("仓库内要看的相对路径"), { maxItems: 32 })),

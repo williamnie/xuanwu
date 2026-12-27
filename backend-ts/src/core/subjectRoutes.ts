@@ -13,7 +13,15 @@ const REQUESTS = `create table if not exists owner_requests (
   state text not null, result_json text not null, created_at integer not null, updated_at integer not null,
   primary key(actor_id, request_id)
 )`;
-export const createOwnerRequests = (core: Core) => core.store.run(REQUESTS);
+export function createOwnerRequests(core: Core): string {
+  const { store } = core;
+  store.run(REQUESTS);
+  return store.tx(() => {
+    store.run("create table if not exists owner_profile (slot integer primary key, id text not null)");
+    store.run("insert or ignore into owner_profile values (1,?)", crypto.randomUUID());
+    return store.get<{ id: string }>("select id from owner_profile where slot=1")!.id;
+  });
+}
 export const subjectGET = (path: string) => path === "subjects" || path === "subject-receipt";
 export type SubjectOwner = { actor: string; device?: PhoneDevice; current(): boolean };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "cache-control": "no-store" } });
