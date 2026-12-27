@@ -19,9 +19,9 @@ export interface Target { key: string; type: "direct" | "group"; label: string; 
 interface Hooks {
   cursor(account?: string): string | undefined;
   saveCursor(value: string, account?: string): void;
-  event(line: SourceEventLine): void;
+  event(line: SourceEventLine, account?: string): void;
   label(key: string, name: string): void;
-  up(): void;
+  up(account?: string): void;
   /** 断了，或者没连上。tell 是该让主人知道了。 */
   down(why: string, tell: boolean): void;
 }
@@ -99,10 +99,10 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
           if (row.type === "cursor" && typeof row.cursor === "string") cursor = row.cursor;
           else if (row.type === "chat_label") hooks.label(String(row.key), String(row.name));
           else if (row.type === "status" && row.state === "auth_required") { signedOut = `登录不对：${String(row.detail ?? "要重新登录")}`; void child?.stop(source.stop_grace_ms ?? 20_000); }
-          else { const checked = validateSourceEventLine(row); if (checked.ok) hooks.event(checked.event); else invalid = true; }
+          else { const checked = validateSourceEventLine(row); if (checked.ok) hooks.event(checked.event, account); else invalid = true; }
         } });
         child = host.launch({ cwd: plugin.dir, command: source.command, env: environment, keepStdinOpen: !poll, onStdout: chunk => lines.push(chunk), onStderr: chunk => tail.push(chunk) });
-        if (!poll) hooks.up();
+        if (!poll) hooks.up(account);
         const timeout = poll ? setTimeout(() => { timedOut = true; void child?.stop(5000); }, source.timeout_ms ?? 120_000) : undefined;
         const exit = await child.exited;
         clearTimeout(timeout);
@@ -121,7 +121,7 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
           if (invalid || !cursor) return fail("这次消息没收全", false);
           hooks.saveCursor(cursor, account);
           tries = 0; told = false;
-          hooks.up();
+          hooks.up(account);
           timer = setTimeout(() => void connect(), pollEvery ?? source.interval_ms ?? MINUTE);
           return;
         }
@@ -142,7 +142,7 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
       lines.sort((a, b) => a.occurred_at < b.occurred_at ? -1 : 1);
       return timedOut ? { lines, error: "太久没回音" } : exit.code === 0 ? { lines } : { lines, error: exit.error ?? (stderr.split("\n").at(-1) || `退出码 ${exit.code}`) };
     },
-    async readMail(request: { query: string } | { thread: string; account: string }): Promise<SourceEventLine[]> {
+    async readMail(request: { query: string } | { thread: string; account: string; watch?: boolean }, signal?: AbortSignal): Promise<SourceEventLine[]> {
       if (!gmail) throw new Error("没有接上 Gmail");
       const lines: SourceEventLine[] = [];
       let invalid = false;
@@ -151,7 +151,7 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
         const checked = validateSourceEventLine(parse(text));
         if (checked.ok) lines.push(checked.event);
         else invalid = true;
-      });
+      }, signal);
       if (invalid || result.timedOut || result.exit.code !== 0) throw new Error("邮件没查全，请检查登录和网络");
       return lines;
     },

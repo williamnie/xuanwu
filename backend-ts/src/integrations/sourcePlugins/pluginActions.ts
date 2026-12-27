@@ -52,8 +52,9 @@ type OneShotResult = { exit: PluginExit; timedOut: boolean; stderr: string };
 
 /** 起一个一次性插件进程：写 stdin、逐行回调 stdout、超时走停止序列。 */
 export async function runOneShot(
-  host: PluginHost, spec: ActionCommand, input: string, onLine: (text: string) => void
+  host: PluginHost, spec: ActionCommand, input: string, onLine: (text: string) => void, signal?: AbortSignal
 ): Promise<OneShotResult> {
+  signal?.throwIfAborted();
   const stderr = new TailBuffer(2048);
   const splitter = new JsonlSplitter({ line: onLine, oversize: () => onLine("") });
   const child = host.launch({
@@ -63,8 +64,12 @@ export async function runOneShot(
   });
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; void child.stop(ACTION_STOP_GRACE_MS); }, spec.timeoutMs);
-  const exit = await child.exited.finally(() => clearTimeout(timer));
+  const cancel = () => { void child.stop(ACTION_STOP_GRACE_MS); };
+  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal?.aborted) cancel();
+  const exit = await child.exited.finally(() => { clearTimeout(timer); signal?.removeEventListener("abort", cancel); });
   splitter.end();
+  signal?.throwIfAborted();
   return { exit, timedOut, stderr: stderr.text().trim() };
 }
 

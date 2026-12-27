@@ -9,6 +9,7 @@ import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
 import type { Action, Package } from "../package.ts";
 import type { ChatSettings } from "./chat.ts";
 import { plugged } from "./plugged.ts";
+import { sourceKeyOf, type WatchRecord, type WatchSource } from "../followup/watchTypes.ts";
 
 interface Options {
   dir: string; home: string; work: string; settings: ChatSettings;
@@ -37,11 +38,13 @@ export function gmailPackage(options: Options): Package {
   db.run(`pragma journal_mode=wal;
     create table if not exists meta (key text primary key, value text not null);
     create table if not exists mail (id integer primary key, account text, source text, event text, unique(account,source));
+    create table if not exists watch_threads (key text primary key, account text not null, thread text not null, label text not null, last_at integer not null);
     create table if not exists sent (action text primary key, receipt text);`);
   const meta = (key: string) => (db.query("select value from meta where key=?").get(key) as { value: string } | null)?.value;
   const save = (key: string, value: string) => db.run("insert or replace into meta values (?,?)", [key, value]);
   if (!meta("salt")) save("salt", crypto.randomUUID());
   const salt = meta("salt")!;
+  let watchAccount: string | undefined;
   // 旧游标没有绑定账号，升级时各自从最近一天补收，已投递的信仍按原编号去重。
   function cursor(account?: string) {
     if (!account) throw new Error("没有认出 Gmail 账号");
@@ -54,7 +57,48 @@ export function gmailPackage(options: Options): Package {
   function store(line: SourceEventLine): number {
     const { account } = info(line);
     db.run("insert or ignore into mail(account,source,event) values (?,?,?)", [account, line.id, JSON.stringify(line)]);
+    if (account && line.chat.key) db.run(`insert into watch_threads values (?,?,?,?,?)
+      on conflict(key) do update set last_at=max(last_at,excluded.last_at)`,
+      [sourceKeyOf("gmail", account, line.chat.key), account, line.chat.key, flat(line.chat.label).slice(0, 160), Date.parse(line.occurred_at)]);
     return (db.query("select id from mail where account=? and source=?").get(account, line.id) as { id: number }).id;
+  }
+  const addressKey = (account: string, address: string) => sourceKeyOf("gmail-person", account, address);
+  function observe(line: SourceEventLine): WatchRecord | undefined {
+    const details = info(line), { account, subject } = details, occurredAt = Date.parse(line.occurred_at);
+    if (line.is_self || line.truncated || line.hints.truncated || sensitive(line.text) || !Number.isSafeInteger(occurredAt)) return undefined;
+    const sourceKey = sourceKeyOf("gmail", account, line.chat.key), prefix = subject ? `${subject}\n\n` : "";
+    return { sourceKey, sourceId: line.id, actorKey: addressKey(account, line.sender.key), objectKey: sourceKey,
+      occurredAt, evidenceRef: `Gmail 邮件 ${store(line)}`, text: prefix && line.text.startsWith(prefix) ? line.text.slice(prefix.length) : line.text };
+  }
+  function watchSources(key?: string): WatchSource[] {
+    const account = watchAccount;
+    if (!account) return [];
+    const rows = db.query(`select key,thread,label from watch_threads where account=?${key ? " and key=?" : " order by last_at desc limit 100"}`)
+      .all(...(key ? [account, key] : [account])) as Array<{ key: string; thread: string; label: string }>;
+    return rows.map(row => {
+      const mail = db.query(`select distinct json_extract(event,'$.sender.key') as address from mail
+        where account=? and json_extract(event,'$.chat.key')=? and json_extract(event,'$.is_self')=0 limit 100`).all(account, row.thread) as Array<{ address: string }>;
+      return { key: row.key, label: `Gmail ${row.label}`, objectKey: row.key,
+        actors: mail.map(({ address }) => ({ key: addressKey(account, address), label: flat(address).slice(0, 160) })),
+        async read({ cursor, since, signal }) {
+          if (watchAccount !== account) throw new Error("Gmail 账号已变");
+          const [through, afterAt, afterId] = cursor ? JSON.parse(cursor) as [number, number, string] : [Date.now(), 0, ""] as const;
+          const lines = await link.readMail({ thread: row.thread, account, watch: true }, signal);
+          if (watchAccount !== account || lines.some(one => info(one).account !== account || one.chat.key !== row.thread)) throw new Error("Gmail 账号或邮件往来已变");
+          const items = lines.flatMap(one => {
+            const at = Date.parse(one.occurred_at);
+            return at >= since && at <= through && (at > afterAt || at === afterAt && one.id > afterId) ? [one] : [];
+          }).sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at) || (a.id < b.id ? -1 : Number(a.id !== b.id)));
+          const page = items.slice(0, 200), last = page.at(-1), nextCursor = items.length > page.length && last ?
+            JSON.stringify([through, Date.parse(last.occurred_at), last.id]) : null;
+          const incomplete = lines.some(one => Date.parse(one.occurred_at) >= since && Date.parse(one.occurred_at) <= through &&
+            !one.is_self && (one.truncated || one.hints.truncated));
+          const complete = nextCursor === null && !incomplete;
+          return { sourceKey: row.key, records: page.flatMap(one => observe(one) ?? []), through: complete ? through : null,
+            nextCursor, coverage: complete ? "complete" : "partial", ...(incomplete ? { reason: "有邮件正文没读全" } : {}) };
+        },
+      };
+    });
   }
   function find(id: number): SourceEventLine | undefined {
     if (!Number.isSafeInteger(id)) return;
@@ -177,22 +221,25 @@ export function gmailPackage(options: Options): Package {
   let state = "正在连", changed: (() => void) | undefined;
   return {
     id: "gmail", actions: [search, read, thread, file, send],
+    watchSources,
     open(host) { changed = host.changed; },
     now: () => ({ label: "Gmail", rows: [state] }),
     receive(deliver) {
       return link.listen({
         cursor, saveCursor: (value, account) => save(`cursor:${account}`, value), label() {},
-        event(line) {
+        event(line, account) {
+          if (account && info(line).account === account) watchAccount = account;
           const id = store(line);
           if (line.is_self) return;
           const details = info(line);
           const keep = sensitive(line.text) ? "来信索要密码等敏感信息" : details.quiet ? "广告或自动通知" : undefined;
           deliver({ who: "other", key: originOf(id), channel: `Gmail ${details.account} 往来 ${line.chat.key}`, name: flat(line.sender.key).replace(/[｜│「」]/g, "").slice(0, 160),
             saidAt: Date.parse(line.occurred_at), keep, note: `邮件 ${id}。要看往来用 gmail_thread。${outside}`,
-            body: [line.text, files(line)].filter(Boolean).join("\n") });
+            body: [line.text, files(line)].filter(Boolean).join("\n"), observed: account === details.account ? [observe(line)].filter((one): one is WatchRecord => !!one) : undefined });
         },
-        up() { state = "连着"; changed?.(); },
+        up(account) { watchAccount = account; state = "连着"; changed?.(); },
         down(why, tell) {
+          watchAccount = undefined;
           state = "没连上，" + why;
           changed?.();
           if (tell) deliver({ who: "feed", name: "Gmail", channel: "程序", body: state });

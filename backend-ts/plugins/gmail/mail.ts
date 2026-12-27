@@ -12,6 +12,7 @@ export interface Details {
   account: string; to: string[]; cc: string[]; more: string[]; copies: string[];
   files: { name: string; size: number }[];
   quiet: boolean;
+  subject?: string;
 }
 
 /** 原信和回复全部分开算，不能把抄送的人放进收件人，也不拿 Bcc。 */
@@ -29,7 +30,7 @@ export function mailEvent(message: GmailMessage, selves: string[]): MapResult {
   };
   const labels = message.labelIds ?? [];
   line.hints.mail = {
-    account: selves[0], to, cc, more: to.filter(other), copies: cc.filter(other),
+    account: selves[0], to, cc, more: to.filter(other), copies: cc.filter(other), subject: header(message, "Subject").trim(),
     files: files(message).map(part => ({ name: part.filename || "附件", size: part.body?.size ?? Buffer.byteLength(part.body?.data ?? "", "base64url") })),
     quiet: labels.some(label => ["CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"].includes(label))
       || !!header(message, "List-Unsubscribe") || /^(bulk|list|junk)$/i.test(header(message, "Precedence"))

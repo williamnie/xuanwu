@@ -11,6 +11,7 @@ import type { Unsorted } from "../sort.ts";
 import { shellPackage } from "./shell.ts";
 import { gmailPackage } from "./gmail.ts";
 import { readSubjects, writeSubject } from "../subjectRoutes.ts";
+import { FakeClock } from "../clock.ts";
 
 const me = "me@example.com";
 const data = (s: string) => Buffer.from(s).toString("base64url");
@@ -71,18 +72,19 @@ async function start(seen: Unsorted[] = []) {
 }
 
 test("跟进从同一 Gmail 账号的原往来补查，未投递的原信也能确认", async () => {
-  const rig = await start();
-  rig.clock.set(Date.now() - 1000);
+  const clock = new FakeClock(Date.now() - 1000);
+  const rig = b = await bench({ packages: [pack()], clock });
+  await until(() => rig.core.watches.sources().length > 0);
   const sources = rig.core.watches.sources();
   expect(sources).toHaveLength(1);
   const source = sources[0], actor = source.actors.find(one => one.label === "chen@example.com")!;
   const turn = await rig.turn("owner", "只等这封往来的时间确认，交还我看");
   const id = rig.core.watches.open({ title: "等确认开会时间", waitingFor: "开会时间", sourceKeys: [source.key], objectKey: source.objectKey!,
-    criteria: [{ id: "time", label: "时间", actorKey: actor.key, accepted: ["确认下午三点"] }], reportBy: rig.clock.now() + 60_000,
+    criteria: [{ id: "time", label: "时间", actorKey: actor.key, accepted: ["确认下午三点"] }], reportBy: clock.now() + 60_000,
     finishWhen: "已明确时间" }, turn);
   rig.end();
   historyOnly.push(mail("only-history", "确认下午三点"));
-  rig.clock.set(Date.now() + 1000);
+  clock.set(Date.now() + 1000);
   const owner = { actor: "browser:fixture", current: () => true };
   const detail = await (await readSubjects(rig.core, "subjects", new URL(`http://localhost/api/subjects?key=todo:${id}&view=watch`), owner)).json();
   expect((await writeSubject(rig.core, { op: "checkNow", subjectKey: `todo:${id}`, version: detail.version, requestId: "gmail-history-1" }, owner)).status).toBe(200);

@@ -11,10 +11,14 @@ try {
   const show = (message: GmailMessage) => {
     const result = mailEvent(message, selves);
     if (result.kind === "event") console.log(JSON.stringify(result.line));
+    else if (request.watch && !["spam", "trash", "draft"].includes(result.reason)) throw new Error("这串邮件有一封没能核实");
   };
   if (request.thread) {
     const thread = await api<{ messages: GmailMessage[] }>(`/users/me/threads/${encodeURIComponent(request.thread)}?format=full`, token);
-    for (const message of thread.messages) if (message.threadId === request.thread) show(message);
+    for (const message of thread.messages) {
+      if (message.threadId === request.thread) show(message);
+      else if (request.watch) throw new Error("邮件往来标识不对");
+    }
   } else {
     const params = new URLSearchParams({ q: request.query, maxResults: "20" });
     const page = await api<{ messages?: { id: string }[] }>(`/users/me/messages?${params}`, token);
