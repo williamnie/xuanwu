@@ -34,18 +34,41 @@ function bytes(file: string, from: number, length: number): Buffer {
   const buffer = Buffer.alloc(length), fd = openSync(file, "r");
   try { return buffer.subarray(0, readSync(fd, buffer, 0, length, from)); } finally { closeSync(fd); }
 }
-/** 大会话按块读，保留断在块尾的半行和半个汉字。 */
+/** 日报只需要文字。按字节找换行，跨块的行只拼一次，超出单次读取上限的行跳到下个换行。 */
 async function* chunks(file: string, archive?: string) {
   if (archive !== undefined) { yield archive; return; }
-  const decoder = new TextDecoder();
-  let tail = "";
-  for await (const chunk of Bun.file(file).stream()) {
-    const text = tail + decoder.decode(chunk, { stream: true });
-    const end = text.lastIndexOf("\n") + 1;
-    if (end) yield text.slice(0, end);
-    tail = text.slice(end);
+  const fd = openSync(file, "r");
+  const block = Buffer.allocUnsafe(TAIL);
+  let pending: Buffer[] = [], length = 0, read = 0;
+  function keep(part: Buffer) {
+    length += part.length;
+    if (length > MAX) pending = [];
+    else if (part.length) pending.push(Buffer.from(part));
   }
-  if (tail) yield tail + decoder.decode();
+  try {
+    for (;;) {
+      // 文件流在本机可能一直同步返回。定期让出主线程，网页和设备才能收到响应。
+      if (read >= 4 * 1024 * 1024) { await Bun.sleep(1); read = 0; }
+      const n = readSync(fd, block, 0, block.length, null);
+      if (!n) break;
+      read += n;
+      const data = block.subarray(0, n);
+      let start = 0;
+      if (length) {
+        const end = data.indexOf(10);
+        if (end < 0) { keep(data); continue; }
+        keep(data.subarray(0, end));
+        if (length <= MAX) yield Buffer.concat(pending, length).toString("utf8");
+        pending = [];
+        length = 0;
+        start = end + 1;
+      }
+      const end = data.lastIndexOf(10) + 1;
+      if (end > start) yield data.toString("utf8", start, end);
+      keep(data.subarray(end));
+    }
+    if (length && length <= MAX) yield Buffer.concat(pending, length).toString("utf8");
+  } finally { closeSync(fd); }
 }
 function rows(text: string): Array<Record<string, any>> {
   return text.split("\n").flatMap(line => { if (!line.startsWith("{")) return []; try { return [JSON.parse(line)]; } catch { return []; } });
