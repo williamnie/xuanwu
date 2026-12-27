@@ -250,3 +250,21 @@ test("每个指定的测试文件都要有对应回执，不能拿导出测试�
   }, view.attemptId)).toThrow("import.test.ts");
   expect(changes.forJob(1)?.phase).toBe("checking");
 });
+
+test("不同要求按实际检查分配证据，重复跑同一命令和帮助页不能增加覆盖", async () => {
+  const { checkCoverage } = await import("./changeChecks.ts");
+  const requirements = [{ id: "a", text: "导出" }, { id: "b", text: "导入" }];
+  const records = ["bun test export.test.ts", "bun test export.test.ts", "bun test --help", "bun test import.test.ts"]
+    .map((command, id) => ({ id: id + 1, command, exitCode: 0, coversCandidate: true }));
+  const check = (refs: number[][]) => checkCoverage(requirements, records, requirements.map((one, i) =>
+    ({ requirementId: one.id, verdict: "pass", refs: refs[i], reason: one.text })));
+  expect(() => check([[1], [2, 3]])).toThrow();
+  expect(() => check([[1, 4], [1]])).not.toThrow();
+  expect(() => check([[1], [1]])).toThrow();
+  requirements[0].text = "export.test.ts";
+  requirements[1].text = "import.test.ts";
+  records[0].command = "bun test export.test.ts import.test.ts";
+  expect(() => check([[1], [1]])).not.toThrow();
+  records[0].command = "bun test export.test.ts # import.test.ts";
+  expect(() => check([[1], [1]])).toThrow();
+});
