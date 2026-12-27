@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
+import { createHash } from "node:crypto";
 import { bench, type Bench } from "../exam/bench.ts";
 import type { Worker } from "../package.ts";
 import { inspectTarget } from "../packages/node/inspectTarget.ts";
@@ -25,7 +26,8 @@ async function open() {
   git("commit", "-qm", "旧版");
   const starts: Array<Parameters<Worker["start"]>[0]> = [], stops: string[] = [];
   const target = { nodeId: "local", cwd: repo, authorAgent: "codex" };
-  const activity = { ...target, agent: "codex", id: "owner-session", promptAt: 100, stopAt: 200, busy: true, pending: false, lastOwner: "最后一个要求" };
+  const createdFiles: Array<{ root: string; path: string; head: string; digest: string; at: number }> = [];
+  const activity = { ...target, agent: "codex", id: "owner-session", promptAt: 100, stopAt: 200, busy: true, pending: false, lastOwner: "最后一个要求", createdFiles };
   const b = lab = await bench(clock => {
     const inspect = (value: unknown, signal?: AbortSignal) => inspectTarget(value, { home: repo, work: repo, rules: {}, now: () => clock.now(), log() {}, signal });
     return {
@@ -92,3 +94,21 @@ test("无法确认改动归属时保留暂存区，接手授权也不能开工",
   expect(starts).toHaveLength(0);
   expect(Bun.file(join(repo, "plan.md")).size).toBe(Buffer.byteLength("没认出是谁改的"));
 }, 8000);
+
+test("接手范围只带原会话已核实的新文件，别的暂存内容不交给编辑器修改", async () => {
+  const { b, starts, activity, device, request, put } = await open();
+  activity.busy = false;
+  const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: repo }).stdout.toString().trim();
+  writeFileSync(join(repo, "owner-notes.md"), "本人会话创建");
+  activity.createdFiles.push({ root: repo, path: "owner-notes.md", head, at: 150, digest: createHash("sha256").update("本人会话创建").digest("hex") });
+  writeFileSync(join(repo, "plan.md"), "别的来源已经暂存");
+  git("add", "--", "plan.md");
+  const reply = await put({ ...request, instruction: "把 owner-notes.md 的剩余说明补完整" });
+  expect(reply.status).toBe(200);
+  const { result } = await reply.json();
+  expect(b.core.gate.approve(Number(result.actionRef.slice(1)), device.id)).toBe(true);
+  await b.pass(5); await b.pass(31);
+  await until(() => expect(starts).toHaveLength(1));
+  expect(starts[0].task).toContain('只改这些文件：["owner-notes.md"]');
+  expect(await Bun.file(join(repo, "plan.md")).text()).toBe("别的来源已经暂存");
+}, 12_000);
