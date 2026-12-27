@@ -24,6 +24,7 @@ const versionOf = (row: Row) => todoVersion(row.id, row.rev, row.version);
 const ruleOf = (row: Row) => JSON.parse(row.watch_rule) as WatchRule;
 const compact = (text: string, limit: number) => redactSensitiveText(text).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, limit);
 const statement = (text: string) => text.trim().normalize("NFC");
+const versionLine = /^(?:复测版本|版本|提交|version|commit)[ \t]*[:：][ \t]*([a-f0-9]{40}|[a-f0-9]{64})[ \t]*\r?\n/i;
 const idOf = (key: string) => Number(/^todo:([1-9]\d{0,15})$/.exec(key)?.[1]) || undefined;
 
 /** 业务事实单独关联事项。当下收到的和后来补查的原信按同一编号认领。 */
@@ -203,8 +204,8 @@ export class WatchEvents {
     }
   }
 
-  private inScope(rule: WatchRule, record: WatchRecord) {
-    return !record.mine && record.objectKey === rule.objectKey && (rule.targetVersion === undefined || rule.targetVersion === record.targetVersion);
+  private inScope(rule: WatchRule, record: WatchRecord, version = record.targetVersion) {
+    return !record.mine && record.objectKey === rule.objectKey && (rule.targetVersion === undefined || rule.targetVersion === version);
   }
 
   private record(row: Row, rule: WatchRule, record: WatchRecord) {
@@ -217,8 +218,10 @@ export class WatchEvents {
     const key = subjectVersion([record.sourceKey, record.sourceId, record.revision]);
     if (store.get("select 1 from todo_events where todo=? and rev=? and event_key=?", row.id, row.rev, key)) return false;
     const basis = { source: record.sourceKey, observedAt: record.occurredAt, ref: compact(record.evidenceRef, 400), period: row.period_key };
-    const valid = this.inScope(rule, record);
-    const text = record.text.length <= 800 ? statement(record.text) : "";
+    const body = record.text.length <= 900 ? statement(record.text) : "";
+    const header = rule.targetVersion !== undefined && record.targetVersion === undefined ? versionLine.exec(body) : null;
+    const text = header ? statement(body.slice(header[0].length)) : body;
+    const valid = text.length <= 800 && this.inScope(rule, record, header?.[1].toLowerCase() ?? record.targetVersion);
     const criterion = valid && basis.ref && rule.criteria.find(one => one.actorKey === record.actorKey && one.accepted.some(value => statement(value) === text));
     const evidence: Evidence = criterion ? { ...basis, criterion: criterion.id, value: compact(text, 800) } : basis;
     const fact = criterion ? subjectVersion([row.period_key, record.objectKey, rule.targetVersion, criterion.id, text]) : `ignored/${key}`;
