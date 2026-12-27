@@ -49,12 +49,13 @@ function fakeMouth() {
   return mouth satisfies Mouth;
 }
 
-async function open(rules: () => FileRules = () => ({}), mouth = fakeMouth()) {
+async function open(rules: () => FileRules = () => ({}), mouth = fakeMouth(), deviceId?: string) {
   const pc = computer();
   const ear = openEar({ home: pc.home, rules, now: () => clock, mouth: () => mouth });
   let up = true, changed = 0;
   const start = () => {
-    const pack = remotePackage({ dir: join(root, "plugin"), now: () => clock, pace: 0, wait: () => 1, sites: () => up ? [{ name: "本机", ask: ear.ask }] : [] });
+    const pack = remotePackage({ dir: join(root, "plugin"), now: () => clock, pace: 0, wait: () => 1,
+      sites: () => up ? [{ name: "本机", id: deviceId, commitEvidence: deviceId ? true : undefined, ask: ear.ask }] : [] });
     packs.push(pack);
     pack.open!({ changed: () => { changed++; } } as never);
     return pack;
@@ -68,6 +69,24 @@ async function open(rules: () => FileRules = () => ({}), mouth = fakeMouth()) {
   return { ...pc, mouth, beat, cards, session, say, press: (card: AppCard, decision: string, choice_id?: string) => pack.phone!.press(card, { decision, choice_id }), changes: () => changed,
     unplug: (yes: boolean) => { up = !yes; }, restart: () => { pack.close?.(); pack = start(); }, phone: () => pack.phone!, page: () => pack.page! };
 }
+
+test("本人会话停稳半小时后只给静默建议，不替他发起接手", async () => {
+  const o = await open(() => ({}), fakeMouth(), "fixture-device");
+  o.claude([[START + 1000, "改蓝色", "这一轮做完"]]);
+  o.hook("claude", CLAUDE, "网站", START + 1000, START + MIN);
+  const hints = () => (o.page().view() as { takeoverHints: Array<{ key: string; project: string }> }).takeoverHints;
+  clock = START + 30 * MIN;
+  await o.beat();
+  expect(hints()).toEqual([]);
+  clock = START + 31 * MIN;
+  await o.beat();
+  expect(hints()).toMatchObject([{ key: expect.stringMatching(/^session:/), project: "网站" }]);
+  expect(o.mouth.sent).toHaveLength(0);
+  o.hook("claude", CLAUDE, "网站", clock + 1, START + MIN);
+  clock += 1000;
+  await o.beat();
+  expect(hints()).toEqual([]);
+});
 /** 主人十点说了一句，一分钟后答完。 */
 async function stopped(answer = "改好了，按钮现在是蓝色。") {
   const o = await open();
