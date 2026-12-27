@@ -279,4 +279,11 @@ test("带图片的远端看板任务丢了开工回执仍能取证，补做收�
   await until(() => expect(changes.forJob(2)?.phase).toBe("delivered"));
   expect(starts).toHaveLength(2);
   expect(lost).toBe(true);
-}, 25_000);
+  await page.press({ act: "move", issues: [1], to: "triage" });
+  await page.press({ act: "move", issues: [1], to: "queued", note: "再核对日期" });
+  await b.pass(6);
+  await until(() => expect(changes.forJob(3)?.phase).toBe("checking"));
+  expect(starts).toHaveLength(3);
+  expect(starts[2].thread).toBe("author");
+  expect(starts[2].prompt).toContain("再核对日期");
+}, 30_000);

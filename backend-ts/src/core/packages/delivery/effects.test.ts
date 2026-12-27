@@ -329,3 +329,18 @@ test("自动上线核对断线后仍只认原流水线", async () => {
   expect(restored.get(first.effectId)?.verified).toBe("fail");
   expect(counters.push).toBe(1);
 });
+
+test("更早的 30 张卡都还在等，同一轮也能处理刚被拒绝的交付", async () => {
+  const { world, source, plan, counters } = await open();
+  const pending = [];
+  for (let i = 1; i <= 31; i++) {
+    source.deliveryId = "request-" + i;
+    pending.push(await plan());
+  }
+  const last = pending[30];
+  expect(world.core.gate.decline(Number(last.actionRef.slice(1)))).toBe(true);
+  world.core.effects!.tick();
+  expect(world.core.effects!.get(last.effectId)).toMatchObject({ occurred: "no", state: "void" });
+  expect(world.core.gate.open()).toHaveLength(30);
+  expect(counters.push).toBe(0);
+});

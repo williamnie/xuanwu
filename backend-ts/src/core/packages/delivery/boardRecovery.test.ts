@@ -9,12 +9,14 @@ import type { ReleaseProfile } from "./effectTypes.ts";
 const a = "a".repeat(40), b = "b".repeat(40), ref = "refs/heads/main";
 const repository = { root: "/fixture", gitDir: "/fixture/.git", commonDir: "/fixture/.git", branch: ref, objectFormat: "sha1" as const };
 const target = { targetKey: "c".repeat(64), displayAddress: "测试仓库", ref };
-const profile: ReleaseProfile = { projectId: 1, revision: 1, remoteName: "origin", targetKey: target.targetKey, ref, trigger: "none" };
+const basic: ReleaseProfile = { projectId: 1, revision: 1, remoteName: "origin", targetKey: target.targetKey, ref, trigger: "none" };
 const actor = { id: "phone", name: "测试手机" };
 let world: Bench;
 afterEach(() => world?.dispose());
 
-async function ready() {
+async function ready(manual = false) {
+  const profile: ReleaseProfile = manual ? { ...basic, trigger: "manual", environment: "dev", riskAcknowledged: true,
+    verify: { adapter: "fixture", resource: "dev", checks: ["export"] }, build: { paths: ["export.txt"] } } : basic;
   let head = a, pushes = 0;
   const preparing = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
   world = await bench({
@@ -61,7 +63,7 @@ async function ready() {
   const page = board.page!, card = () => (page.view() as Board).issues.find(one => one.id === 1)!;
   const drain = async () => { for (let i = 0; i < 6; i++) { core.tick(); await Bun.sleep(0); } };
   await board.outside!({ act: "create", by: "假同事", issues: [{ key: "export", title: "改时间", project: "~/repo",
-    body: "修复导出时间\n## 验收标准\n- 通过导出测试", then: "push" }] }, "本机");
+    body: "修复导出时间" + (manual ? "，问我再上线" : "") + "\n## 验收标准\n- 通过导出测试", then: manual ? "deploy" : "push" }] }, "本机");
   await page.press({ act: "move", issues: [1], to: "queued" });
   await world.pass(6);
   await drain();
@@ -123,4 +125,46 @@ test("拒绝推送后原操作永不重发，不挡住下一单，明确重试�
   await drain();
   expect((page.view() as Board).issues.find(one => one.id === 2)?.job).toBeTruthy();
   expect(pushes()).toBe(0);
+});
+
+test("推送被拒再申请后仍要单独问过主人才能上线，不能改用长期授权", async () => {
+  const { core, source, effects, plan, resume, drain, pushes } = await ready(true);
+  expect(source.askBeforeShip).toBe(true);
+  const scope = await effects.draftScope(source.deliveryId, source.version, "deploy", { times: 3, period: "week", until: "2027-04-01" }, actor.name);
+  expect(core.gate.approve(Number(scope.actionRef.slice(1)), actor.id)).toBe(true);
+  const first = await plan();
+  core.gate.decline(Number(first.actionRef.slice(1)));
+  await drain();
+  const offer = effects.optionalDelivery(source.deliveryId)!;
+  expect(offer.kinds).toEqual(["push"]);
+  const retry = await effects.plan(source.deliveryId, offer.version, "push", actor);
+  resume.resolve();
+  expect(core.gate.approve(Number(retry.actionRef.slice(1)), actor.id)).toBe(true);
+  await world.settle();
+  await drain();
+  expect(pushes()).toBe(1);
+  const next = effects.available(source.deliveryId, actor.id)!;
+  expect(next.kinds.map(one => one.kind)).toEqual(["deploy"]);
+  expect(next.kinds[0].scopes).toEqual([]);
+  await expect(effects.plan(source.deliveryId, next.source.version, "deploy", actor, scope.actionRef)).rejects.toThrow("单独确认");
+  expect(pushes()).toBe(1);
+});
+
+test("升级前断线落在等你的那张单，重新接到同一任务后继续核实；主人改过的不动", async () => {
+  const { Book } = await import("../issues/book.ts");
+  world = await bench();
+  const book = new Book(join(world.dir, "issues"), () => world.clock.now(), () => world.dir);
+  const tickets = book.create(["旧单", "本人处理的单"].map(title => ({ title, body: "修复导出\n## 验收标准\n- 时间正确", project: "~/repo" })),
+    { by: "主人", machine: "本机" });
+  for (const ticket of tickets) {
+    const deliveryId = "delivery-" + ticket.id, job = "J" + ticket.id;
+    const reason = "原电脑还没回改动结果";
+    book.set(ticket.id, { status: "needs_user", deliveryId, deliveryVersion: 3, job, act: "A1", note: ticket.id === 1 ? reason : "等我看" });
+    const live = book.get(ticket.id);
+    const current = { deliveryId, rev: 1, version: 3, phase: "unknown", reason, reconnecting: true, jobRef: job,
+      issue: { id: ticket.id, rev: ticket.rev, act: "A1" } };
+    book.syncDelivery(live, current);
+  }
+  expect(book.get(1).status).toBe("doing");
+  expect(book.get(2).status).toBe("needs_user");
 });
