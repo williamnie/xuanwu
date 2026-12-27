@@ -11,7 +11,7 @@ import { todoIntent } from "./todoStore.ts";
 import { WatchReleases } from "./watchReleases.ts";
 import type { FollowupRule, ReadWatchPage, WatchRecord, WatchSource } from "./watchTypes.ts";
 
-type WatchRule = FollowupRule & { v: 1; since: number; words: string };
+type WatchRule = FollowupRule & { v: 1; since: number; words: string; healthSources?: string[] };
 type Row = { id: number; rev: number; version: number; title: string; state: string; who: string; watch_mode: AppWatchSummary["mode"]; watch_rule: string;
   period_key: string | null; next_at: number | null; report_by: number | null; reported_at: number | null; known: string };
 type SourceRow = { todo: number; rev: number; source_key: string; label: string; cursor: string | null;
@@ -94,7 +94,8 @@ export class WatchEvents {
     if (first && first.at <= now) throw new Refused("第一期检查已经过了，请定下次时间");
     const sources = input.sourceKeys.map(key => this.source(key));
     if (sources.some(one => !one || one.objectKey && one.objectKey !== input.objectKey)) throw new Refused("现在看不到指定来源，只能另定提醒");
-    if (input.health && !sources.some(one => one?.read && one.actors.some(actor => actor.key === input.health?.actorKey))) {
+    const healthSources = input.health && sources.flatMap(one => one?.read && one.actors.some(actor => actor.key === input.health?.actorKey) ? [one.key] : []);
+    if (healthSources && !healthSources.length) {
       throw new Refused("没有能核实故障和恢复的只读来源");
     }
     if (new Set(input.criteria.map(one => one.id)).size !== input.criteria.length || input.criteria.some(one =>
@@ -107,7 +108,7 @@ export class WatchEvents {
     if (input.releaseAfter && (mode !== "once" || input.ownerStep || input.draftTemplate)) throw new Refused("请把等复测后准备正式版单独登记");
     const words = turn.mails.filter(mail => mail.who === "owner").map(mail => mail.body).join("\n");
     const want = mode === "reminder" ? input.waitingFor : `在${sources.map(one => one!.label).join("、")}等${input.waitingFor}`;
-    const rule: WatchRule = { ...input, since: now, words: compact(words, 2000), v: 1 };
+    const rule: WatchRule = { ...input, since: now, words: compact(words, 2000), v: 1, healthSources };
     return store.tx(() => {
       const id = core.todos.addFollowup(input.title, want, input.finishWhen, rule,
         first?.at ?? (sources.some(one => one?.read) ? now + interval : null), input.reportBy ?? null, mode);
@@ -227,11 +228,11 @@ export class WatchEvents {
     return !!criterion && !duplicate;
   }
 
-  private updateSummary(row: Row, rule: WatchRule) {
+  private updateSummary(row: Row, rule: WatchRule, healthConflict = false) {
     if (row.watch_mode === "ongoing") {
       const health = this.healthOf(row), unavailable = this.sourcesOf(row).some(one => one.error !== null);
       const known = [health ? health.status === "fault" ? "最后核实有故障" : "最后核实正常" : "还没核实状态",
-        unavailable ? "有来源暂时查不全" : ""].filter(Boolean).join("。");
+        unavailable ? "有来源暂时查不全" : "", healthConflict ? "各来源给出的状态有冲突" : ""].filter(Boolean).join("。");
       if (known !== row.known) this.core.todos.updateFollowup(row.id, row.rev, { known });
       return;
     }
@@ -352,7 +353,7 @@ export class WatchEvents {
   private async runCheck(row: Row) {
     if (!this.live(row.id, row.rev)) return;
     const rule = ruleOf(row);
-    await Promise.all(this.sourcesOf(row).map(async item => {
+    const frames = await Promise.all(this.sourcesOf(row).map(async item => {
       const source = this.source(item.source_key);
       const key = `${row.id}/${row.rev}/${item.source_key}`;
       if (this.reading.has(key)) return;
@@ -363,12 +364,13 @@ export class WatchEvents {
       }
       const abort = new AbortController();
       this.reading.set(key, { todo: row.id, abort });
-      try { await this.scan(row, rule, item, source, abort.signal); }
+      try { return await this.scan(row, rule, item, source, abort.signal); }
       finally { this.reading.delete(key); }
     }));
     const live = this.live(row.id, row.rev);
     if (live && live.period_key === row.period_key) this.core.store.tx(() => {
-      this.updateSummary(live, rule);
+      const conflict = live.watch_mode === "ongoing" && this.applyHealth(live, rule, frames.flatMap(page => page ?? []));
+      this.updateSummary(live, rule, conflict);
       this.warnUnavailable(this.live(row.id, row.rev));
     });
   }
@@ -400,21 +402,21 @@ export class WatchEvents {
         const page = await source.read!({ cursor, through: initial.last_ok_at, since: rule.since, signal });
         if (signal.aborted || core.dead || !currentPeriod() || !this.source(source.key)) return;
         this.validatePage(page, source, seen);
-        store.tx(() => {
+        const samples = store.tx(() => {
           const live = this.live(row.id, row.rev);
           const current = live && this.sourceRow(row.id, row.rev, initial.source_key);
           if (!live || live.period_key !== row.period_key || !current || current.scan_no !== no || current.cursor !== cursor || !this.source(source.key)) return;
           const complete = page.coverage === "complete" && page.through !== null && page.nextCursor === null &&
             page.through >= (current.last_ok_at ?? rule.since) && page.through <= clock.now();
           if (live.watch_mode !== "ongoing") for (const record of page.records) this.record(live, rule, record);
-          else if (complete) this.applyHealth(live, rule, page);
           store.run("update todo_sources set cursor=?,last_ok_at=?,error=?,failure_count=case when ? then 0 else failure_count+? end where todo=? and rev=? and source_key=? and scan_no=?",
             page.nextCursor ?? (complete ? null : cursor), complete ? page.through : current.last_ok_at,
             complete ? null : compact(page.reason ?? "历史记录还没有查全", 300), Number(complete), Number(page.nextCursor === null),
             row.id, row.rev, initial.source_key, no);
-          this.updateSummary(live, rule);
+          if (live.watch_mode !== "ongoing") this.updateSummary(live, rule);
+          else if (complete) return this.healthSamples(rule, page);
         });
-        if (page.nextCursor === null || !this.live(row.id, row.rev) || !matched()) return;
+        if (page.nextCursor === null || !this.live(row.id, row.rev) || !matched()) return samples;
         seen.add(page.nextCursor);
         cursor = page.nextCursor;
       }
@@ -426,7 +428,7 @@ export class WatchEvents {
         if (!live || live.period_key !== row.period_key || !matched()) return;
         store.run("update todo_sources set error=?,failure_count=failure_count+1 where todo=? and rev=? and source_key=? and scan_no=?",
           "这次没能查全，已保留上次读到的位置", row.id, row.rev, initial.source_key, no);
-        this.updateSummary(live, rule);
+        if (live.watch_mode !== "ongoing") this.updateSummary(live, rule);
       });
     }
   }
@@ -435,29 +437,39 @@ export class WatchEvents {
     return this.core.store.get<Health>("select status,last_at,cycle from watch_health where todo=? and rev=?", row.id, row.rev);
   }
 
-  private applyHealth(row: Row, rule: WatchRule, page: ReadWatchPage) {
-    const now = this.core.clock.now(), store = this.core.store;
-    const samples = page.records.filter(one => one.verified && this.inScope(rule, one) && one.actorKey === rule.health?.actorKey
+  private healthSamples(rule: WatchRule, page: ReadWatchPage) {
+    const now = this.core.clock.now();
+    return page.records.filter(one => one.verified && this.inScope(rule, one) && one.actorKey === rule.health?.actorKey
+      && (!rule.healthSources || rule.healthSources.includes(one.sourceKey))
       && (one.health === "healthy" || one.health === "fault") && Number.isSafeInteger(one.occurredAt)
       && one.occurredAt >= rule.since && one.occurredAt >= now - interval && one.occurredAt <= page.through!);
-    const lastAt = Math.max(...samples.map(one => one.occurredAt));
-    const latest = samples.filter(one => one.occurredAt === lastAt);
-    if (new Set(latest.map(one => one.health)).size !== 1) return;
+  }
+
+  private applyHealth(row: Row, rule: WatchRule, samples: WatchRecord[]): boolean {
+    const { store, clock } = this.core, now = clock.now();
+    const times = new Map<string, number>();
+    for (const sample of samples) times.set(sample.sourceKey, Math.max(times.get(sample.sourceKey) ?? 0, sample.occurredAt));
+    const latest = samples.filter(one => one.occurredAt === times.get(one.sourceKey));
+    if (!latest.length) return false;
+    const conflict = new Set(latest.map(one => one.health)).size > 1;
     const sample = latest[0], old = this.healthOf(row);
-    if (old && lastAt <= old.last_at) return;
+    const lastAt = Math.max(...times.values());
+    const missing = (rule.healthSources ?? rule.sourceKeys).some(key => !times.has(key));
+    if (!conflict && (old && lastAt <= old.last_at || sample.health === "healthy" && missing)) return false;
     const cycle = (old?.cycle ?? 0) + Number(sample.health === "fault" && old?.status !== "fault");
-    store.run("insert or replace into watch_health values (?,?,?,?,?)", row.id, row.rev, sample.health!, lastAt, cycle);
+    if (!conflict) store.run("insert or replace into watch_health values (?,?,?,?,?)", row.id, row.rev, sample.health!, lastAt, cycle);
     const fact = subjectVersion([sample.objectKey, rule.targetVersion, "health", cycle, sample.health]);
     for (const one of latest) {
       const key = subjectVersion([one.sourceKey, one.sourceId, one.revision]);
       const duplicate = store.get("select 1 from todo_events where todo=? and rev=? and fact_key=? and applied_at is not null", row.id, row.rev, fact);
-      store.run("insert or ignore into todo_events values (?,?,?,?,?,?,?,?)", row.id, row.rev, key, fact, one.sourceKey,
-        JSON.stringify({ ref: compact(one.evidenceRef, 400), observedAt: lastAt, source: one.sourceKey, value: one.health }),
-        now, duplicate ? null : now);
+      store.run("insert or ignore into todo_events values (?,?,?,?,?,?,?,?)", row.id, row.rev, key, conflict ? `uncertain/${key}` : fact, one.sourceKey,
+        JSON.stringify({ ref: compact(one.evidenceRef, 400), observedAt: one.occurredAt, source: one.sourceKey, value: one.health }),
+        now, conflict || duplicate ? null : now);
     }
-    if (sample.health === "fault" && old?.status !== "fault") {
-      this.core.record("system", `T${row.id} 核实到故障。依据：${compact(sample.evidenceRef, 300)}`, "持续观察");
+    if (!conflict && sample.health === "fault" && old?.status !== "fault") {
+      this.core.record("reminder", `T${row.id} 核实到故障。依据：${compact(sample.evidenceRef, 300)}`, "持续观察");
     }
+    return conflict;
   }
 
   private validatePage(page: ReadWatchPage, source: WatchSource, seen: Set<string>) {

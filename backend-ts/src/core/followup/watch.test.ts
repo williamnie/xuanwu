@@ -14,7 +14,7 @@ async function open() {
   const readAt: number[] = [];
   let health: "healthy" | "fault" = "healthy", cacheAt: number | undefined, fail = false;
   const mirrorKey = "fixture:mirror";
-  let mirrorHealth: typeof health | undefined;
+  let mirrorHealth: typeof health | undefined, mirrorOffline = false;
   let held: Promise<void> | undefined;
   const b = lab = await bench(clock => ({ packages: [{
     id: "fixture", actions: [],
@@ -28,7 +28,7 @@ async function open() {
           occurredAt: cacheAt ?? now, evidenceRef: `假观测 ${now}`, text: "按期检查", health, verified: true, targetVersion: "B" }],
           through: cacheAt ?? now, nextCursor: null, coverage: cacheAt === undefined ? "complete" : "partial" };
       },
-    }, ...(mirrorHealth === undefined ? [] : [{ key: mirrorKey, label: "假备用状态页", actors: [{ key: actorKey, label: "状态检查" }],
+    }, ...(mirrorHealth === undefined || mirrorOffline ? [] : [{ key: mirrorKey, label: "假备用状态页", actors: [{ key: actorKey, label: "状态检查" }],
       async read() {
         const now = clock.now();
         return { sourceKey: mirrorKey, records: [{ sourceKey: mirrorKey, sourceId: `mirror-${now}`, objectKey, actorKey, occurredAt: now,
@@ -55,7 +55,7 @@ async function open() {
     return writeSubject(b.core, { op: "checkNow", subjectKey: `todo:${id}`, version, requestId: `manual-watch-${++request}` }, owner);
   };
   return { b, readAt, start, detail, check, set: (value: typeof health, cached?: number) => { health = value; cacheAt = cached; },
-    mirrorKey, mirror: (value: typeof health) => { mirrorHealth = value; },
+    mirrorKey, mirror: (value: typeof health) => { mirrorHealth = value; }, mirrorOffline: (value: boolean) => { mirrorOffline = value; },
     fail: (value: boolean) => { fail = value; }, hold: (value?: Promise<void>) => { held = value; } };
 }
 
@@ -86,7 +86,7 @@ test("故障只提一次，旧缓存和失败不当恢复，恢复后再故障�
 });
 
 test("多个已授权来源状态冲突不当成故障或恢复，保留两处证据", async () => {
-  const { b, start, check, set, mirror, mirrorKey, detail } = await open();
+  const { b, start, check, set, mirror, mirrorOffline, mirrorKey, detail } = await open();
   mirror("healthy");
   const id = await start("ongoing", { health: { actorKey }, sourceKeys: [sourceKey, mirrorKey] });
   const sample = async () => { await b.pass(1); expect((await check(id)).status).toBe(200); await b.settle(); };
@@ -100,6 +100,9 @@ test("多个已授权来源状态冲突不当成故障或恢复，保留两处�
   expect(alerts()).toHaveLength(1);
   set("healthy"); await sample();
   expect((await detail(id)).health).toBe("fault");
+  mirrorOffline(true); await sample();
+  expect((await detail(id)).health).toBe("fault");
+  mirrorOffline(false);
   set("fault"); await sample();
   expect(alerts()).toHaveLength(1);
   mirror("healthy"); set("healthy"); await sample();
