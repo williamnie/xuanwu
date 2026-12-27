@@ -31,6 +31,7 @@ async function open() {
         { id: "count", label: "数量上限", actorKey: "engineer:42", accepted: ["数量上限确认为 10", "数量上限确认为 20"] },
       ],
       reportBy, finishWhen: "确认两项后交还草稿", ownerStep: { title: "把接口稿发给对方", day: "2027-03-12" },
+      draftTemplate: "接口说明\n时间单位：{{unit}}\n数量上限：{{count}}",
     });
     b.end();
     expect(answer.text).toMatch(/T\d+/);
@@ -68,6 +69,8 @@ test("同一封信可同时关联 41 件，猜测、旧版和同名他人不算�
   deliver(event("unit", "时间单位确认为秒"));
   const first = await get(oldest);
   expect(first.confirmed.map((one: { criterion: string }) => one.criterion)).toEqual(["unit"]);
+  expect(first.draft.text).toContain("数量上限：待确认");
+  expect(first.draft.text).toContain("群原信 unit");
   expect(first.summary.waitingFor).toContain("数量上限");
   expect(b.core.store.get("select count(*) n from todo_events where applied_at is not null")!.n).toBe(41);
   expect(b.core.store.get("select count(*) n from inbox where key='mail/unit'")!.n).toBe(1);
@@ -98,6 +101,7 @@ test("补查缺页保留水位，实时与历史证据合并，按时报告未�
   await until(() => expect(b.core.store.get("select who,day,owner_step from todos where id=?", id)).toMatchObject({ who: "owner", day: "2027-03-12", owner_step: expect.any(String) }));
   const after = await get(id);
   expect(after.confirmed).toHaveLength(2);
+  expect(after.draft).toMatchObject({ waiting: [], text: expect.stringContaining("群原信 count") });
   expect(after.summary.lastSuccessAt).not.toBeNull();
   expect(b.core.store.get("select count(*) n from jobs")!.n).toBe(0);
   expect(b.core.store.get("select count(*) n from grants")!.n).toBe(0);
