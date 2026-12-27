@@ -11,10 +11,10 @@ import { redactSensitiveText } from "../../../util/redact.ts";
 import { DAY, MINUTE } from "../../clock.ts";
 import type { Host, Package } from "../../package.ts";
 import { Refused } from "../../turn.ts";
-import type { Answer, Ask, CommitEvidence, Exchange, Heard } from "./ear.ts";
+import { type Answer, type Ask, type Exchange, type Heard, isCommitEvidence, isCreatedFileEvidence } from "./ear.ts";
 
 /** 一台连着的电脑，问得到它上面的会话。 */
-export interface Site { name: string; id?: string; ask(ask: Ask, ms?: number): Promise<Answer>; commitEvidence?: true }
+export interface Site { name: string; id?: string; ask(ask: Ask, ms?: number): Promise<Answer>; commitEvidence?: true; createdFileEvidence?: true }
 /** 主人从手机、桌宠送进会话的一句。 */
 interface Note { id: string; client: string; key: string; site: string; deviceId?: string; actor?: string; version?: string; heard: Heard; text: string; status: ContinuationUpdate["status"]; reason?: string; said?: string; approval?: ApprovalPrompt; /** 点过的那条授权。 */ answered?: string; /** 已经交给那台电脑，再也不重发。 */ handed: boolean; at: number; changed: number }
 interface Book { /** 插件什么时候接上的，之前停着的不补提。 */ since: number; /** 每个会话看到哪一刻了。 */ seen: Record<string, number>; notes: Note[] }
@@ -311,7 +311,8 @@ export function remotePackage(o: Options): Package {
       if (!/^session:[0-9a-f]{64}$/.test(key)) return [];
       await refresh();
       const hit = match(key), there = hit && locate(hit);
-      return hit && there?.commitEvidence ? await there.ask({ do: "commitEvidence", agent: hit.heard.agent, id: hit.heard.id }, 8000).catch(() => []) as CommitEvidence[] : [];
+      const evidence = hit && there?.commitEvidence ? await there.ask({ do: "commitEvidence", agent: hit.heard.agent, id: hit.heard.id }, 8000).catch(() => []) : [];
+      return Array.isArray(evidence) ? evidence.filter(isCommitEvidence).slice(0, 128) : [];
     },
     async takeoverSession(key) {
       if (!/^session:[0-9a-f]{64}$/.test(key)) return undefined;
@@ -324,8 +325,11 @@ export function remotePackage(o: Options): Package {
       const transcript = !pending && heard.busy === false && heard.stopAt >= heard.promptAt
         ? await there.ask({ do: "read", agent: heard.agent, id: heard.id }, 8000).catch(() => null) as Exchange[] | null : null;
       const lastOwner = transcript?.findLast(one => one.user)?.user;
+      const evidence = lastOwner && there.createdFileEvidence
+        ? await there.ask({ do: "createdFileEvidence", agent: heard.agent, id: heard.id }, 8000).catch(() => []) : undefined;
+      const createdFiles = Array.isArray(evidence) ? evidence.filter(isCreatedFileEvidence).slice(0, 128) : undefined;
       return { nodeId: there.id, cwd: heard.cwd, authorAgent: heard.agent, agent: heard.agent, id: heard.id,
-        promptAt: heard.promptAt, stopAt: heard.stopAt, busy: heard.busy, pending, lastOwner, version: turnVersion(key, heard) };
+        promptAt: heard.promptAt, stopAt: heard.stopAt, busy: heard.busy, pending, lastOwner, createdFiles, version: turnVersion(key, heard) };
     },
     open(given) {
       host = given;

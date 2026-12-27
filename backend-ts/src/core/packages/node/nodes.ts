@@ -170,8 +170,8 @@ export class Nodes {
   machines(): Array<{ name: string; online: boolean }> { return [{ name: HERE, online: true }, ...this.all().map(one => ({ name: one.name, online: this.online(one.id) }))]; }
   /** 现在连着的每一台，问得到主人自己在上面开的会话。 */
   sites(): Site[] {
-    return [{ name: HERE, id: "local", commitEvidence: true, ask: ask => this.o.hands.ear.ask(ask) }, ...this.all().filter(one => this.online(one.id)).map(({ id, name }): Site => ({
-      id, name, commitEvidence: this.abouts.get(id)?.delivery?.commitEvidence,
+    return [{ name: HERE, id: "local", commitEvidence: true, createdFileEvidence: true, ask: ask => this.o.hands.ear.ask(ask) }, ...this.all().filter(one => this.online(one.id)).map(({ id, name }): Site => ({
+      id, name, commitEvidence: this.abouts.get(id)?.delivery?.commitEvidence, createdFileEvidence: this.abouts.get(id)?.delivery?.createdFileEvidence,
       ask: (ask, ms = MINUTE) => this.hub.request(id, "core.ear", { ask, block: this.o.rules().block ?? [] } satisfies EarAsk, ms) as Promise<Answer>,
     }))];
   }

@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 
 const DIR = process.env.XUANWU_AGENT_HOOK_DIR || join(homedir(), ".xuanwu", "agent-hooks");
 const EVENTS = { UserPromptSubmit: "prompt_at", PreInvocation: "prompt_at", Stop: "stop_at", SessionEnd: "end_at" };
@@ -74,13 +74,49 @@ function recordCommit(event, id, input) {
     { mode: 0o600, flag: "wx" });
 }
 
+function recordNewFile(event, id, input) {
+  if (agent !== "claude" || input.tool_name !== "Write" || typeof input.tool_use_id !== "string" ||
+    !/^[\w-]{1,200}$/.test(input.tool_use_id) || typeof input.cwd !== "string" || !isAbsolute(input.cwd)) return;
+  const requested = input.tool_input?.file_path, content = input.tool_input?.content;
+  if (typeof requested !== "string" || !isAbsolute(requested) || typeof content !== "string" || Buffer.byteLength(content) > 262_144) return;
+  const cwd = realpathSync(input.cwd), repo = snapshot(cwd);
+  if (!repo) return;
+  const real = join(realpathSync(dirname(requested)), basename(requested)), path = relative(repo.root, real);
+  if (!path || isAbsolute(path) || /[\u0000-\u001f\u007f]/.test(path) || path.split("/").some(part => part.startsWith("."))) return;
+  const hash = value => createHash("sha256").update(value).digest("hex");
+  const pending = join(DIR, `newfile-pending-${hash(JSON.stringify([id, input.tool_use_id]))}.json`);
+  const proof = { v: 1, agent, sessionId: id, cwd, root: repo.root, head: repo.head, path, digest: hash(content) };
+  if (event === "PreToolUse") {
+    if (lstatSync(real, { throwIfNoEntry: false }) || git(repo.root, "ls-files", "--stage", "--", path)) return;
+    mkdirSync(DIR, { recursive: true, mode: 0o700 });
+    writeFileSync(pending, JSON.stringify({ ...proof, at: Date.now() }), { mode: 0o600, flag: "wx" });
+    return;
+  }
+  let previous;
+  try {
+    if (!lstatSync(pending).isFile()) return;
+    previous = JSON.parse(readFileSync(pending, "utf8"));
+  } finally { rmSync(pending, { force: true }); }
+  const { at, ...before } = previous, response = input.tool_response;
+  if (Date.now() - at > 120_000 || JSON.stringify(before) !== JSON.stringify(proof)
+    || response?.type !== "create" || response.filePath !== requested) return;
+  const stat = lstatSync(real, { throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.size > 262_144 || hash(readFileSync(real)) !== proof.digest) return;
+  const output = join(DIR, `newfile-${agent}-${id}-${hash([repo.root, path].join("\0"))}.json`);
+  const temporary = `${output}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify({ ...proof, at: Date.now() }), { mode: 0o600, flag: "wx" });
+  renameSync(temporary, output);
+}
+
 function record() {
   if (process.env.XUANWU_MANAGED_EXECUTION === "1") return; // 玄武派出去的，它自己知道
   if (!["claude", "codex", "pi-coding-agent", "antigravity"].includes(agent)) return;
   const input = JSON.parse(readFileSync(0, "utf8"));
   const kind = input.hook_event_name ?? input.hookEventName, event = EVENTS[kind], id = String(input.session_id ?? input.thread_id ?? input.conversationId ?? "");
   if (!/^[A-Za-z0-9._:-]{1,200}$/.test(id)) return;
-  if (kind === "PreToolUse" || kind === "PostToolUse") return recordCommit(kind, id, input);
+  if (kind === "PreToolUse" || kind === "PostToolUse") {
+    return input.tool_name === "Write" ? recordNewFile(kind, id, input) : recordCommit(kind, id, input);
+  }
   if (!event) return;
   if (event === "stop_at" && input.continuationActive === true) return;
   const file = join(DIR, `state-${agent}-${id}.json`);

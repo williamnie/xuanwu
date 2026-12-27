@@ -15,3 +15,12 @@ export function viewFacts(got: InspectResult): ChangeFacts {
 }
 export const factsKey = ({ root, gitDir, commonDir, branch, objectFormat, head, dirty, hasRemote }: ChangeFacts) =>
   createHash("sha256").update(JSON.stringify([root, gitDir, commonDir, branch, objectFormat, head, dirty, hasRemote])).digest("hex");
+
+export function candidateOf(before: ChangeFacts, after: ChangeFacts, paths: Set<string>, owned?: string[]) {
+  const current = new Map(after.dirty.map(file => [file.path, file]));
+  const old = new Map(before.dirty.map(file => [file.path, file]));
+  const mixed = before.dirty.filter(file => !owned?.includes(file.path) &&
+    (paths.has(file.path) || JSON.stringify(file) !== JSON.stringify(current.get(file.path)))).map(file => file.path);
+  for (const file of after.dirty) if (JSON.stringify(file) !== JSON.stringify(old.get(file.path))) paths.add(file.path);
+  return { ...after, paths: [...paths].sort(), mixed };
+}

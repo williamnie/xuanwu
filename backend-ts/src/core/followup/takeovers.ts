@@ -11,7 +11,9 @@ import { todoVersion } from "./todos.ts";
 
 export interface SessionActivity extends ReviewTarget {
   agent: string; id: string; promptAt: number; stopAt: number; busy?: boolean; pending: boolean; lastOwner?: string; version?: string;
+  createdFiles?: CreatedFileEvidence[];
 }
+export interface CreatedFileEvidence { root: string; path: string; head: string; digest: string; at: number }
 type Repository = NonNullable<ReviewInput["expected"]>;
 type Takeover = {
   v: 1; kind: "takeover"; key: string; binding: string; target: ReviewTarget; repository: Repository; instruction: string;
@@ -19,7 +21,7 @@ type Takeover = {
   deliveryId?: string; approvedDevice?: string;
 };
 type Row = { id: number; rev: number; version: number; session_task: string; next_at: number | null; known: string; state: string };
-type Proof = { session: OriginalSessionGuard; fingerprint: string };
+type Proof = { session: OriginalSessionGuard; fingerprint: string; owns?: string[] };
 
 const project = ({ root, gitDir, commonDir, branch, objectFormat }: Repository): Repository => ({ root, gitDir, commonDir, branch, objectFormat });
 const versionOf = (row: Row) => todoVersion(row.id, row.rev, row.version);
@@ -172,8 +174,13 @@ export class Takeovers {
     if (!this.current(row)) return;
     if (!got.ok || got.kind !== "local" || !got.facts.head || !got.facts.dirty || typeof got.facts.hasRemote !== "boolean"
       || subjectVersion(project(got.facts)) !== subjectVersion(task.repository)) return this.finish(row, "仓库或分支已经变了，先保留现场");
-    if (got.facts.dirty.length) return this.finish(row, "工作区或暂存区有改动，归属还没核实。现有改动都保留");
+    const folders = seen.createdFiles ?? [];
+    const owns = got.facts.dirty.filter(file => file.kind === "file" && file.index === "?" && file.worktree === "?" &&
+      !!file.digest && !/[\x00-\x1f\x7f]/.test(file.path) && folders.some(proof => proof.root === got.facts.root && proof.head === got.facts.head &&
+        proof.at >= seen.promptAt && proof.at <= seen.stopAt && proof.path === file.path && proof.digest === file.digest)).map(file => file.path);
+    if (got.facts.dirty.length && !owns.length) return this.finish(row, "工作区或暂存区有改动，归属还没核实。现有改动都保留");
     const proof: Proof = { session: { id: seen.id, agent: seen.agent, checkpoint },
+      ...(owns.length ? { owns } : {}),
       fingerprint: changeSnapshot({ ...got.facts, dirty: got.facts.dirty, hasRemote: got.facts.hasRemote }) };
     const again = await this.activity(task.key);
     if (!this.current(row)) return;
@@ -186,7 +193,7 @@ export class Takeovers {
       this.core.todos.updateSessionTask(row.id, versionOf(row), {
         session_task: JSON.stringify({ ...task, stage: "editing", checkpoint, job, deliveryId: changes.forJob(job)?.deliveryId }),
         next_kind: "do_now", next_text: "在新会话里修改并核对",
-        next_at: this.core.clock.now() + 3000, known: "我接了，先在新会话里改，改动留在本机",
+        next_at: this.core.clock.now() + 3000, known: owns.length ? "我接了，只改已核实归属的文件，其他改动保留" : "我接了，先在新会话里改，改动留在本机",
       });
       this.core.record("system", "我接了，先在新会话里改。改动留在本机。", "接手");
     });

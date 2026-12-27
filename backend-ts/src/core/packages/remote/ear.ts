@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { ContinuationApprovalAnswer, ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "../../../app/sessionContinuationTypes.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
 import { type DailySession, type Session, type SessionsOptions, openSessions } from "../sessions.ts";
+import type { CreatedFileEvidence } from "../../followup/takeovers.ts";
 
 /** 主人自己开的一个会话，现在什么样。 */
 export interface Heard { agent: string; id: string; cwd: string; project: string; branch: string; host: string; title: string; /** 最后答的那段。 */ said: string; promptAt: number; stopAt: number; ended: boolean; busy?: boolean }
@@ -11,10 +12,24 @@ export interface Exchange { user?: string; assistant?: string; at: number }
 export interface CommitEvidence { root: string; branch: string; before: string; oid: string; at: number }
 /** 往会话里送话的那一层，用的是老玄武测过的。 */
 export type Mouth = Required<Pick<SessionContinuationExecutor, "inspect" | "send" | "status" | "approve">>;
-export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | { do: "read" | "commitEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
-export type Answer = DailySession[] | Heard[] | Exchange[] | CommitEvidence[] | ContinuationCapability | ContinuationUpdate | null;
+export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | { do: "read" | "commitEvidence" | "createdFileEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
+export type Answer = DailySession[] | Heard[] | Exchange[] | CommitEvidence[] | CreatedFileEvidence[] | ContinuationCapability | ContinuationUpdate | null;
 
 const DAYS = 7, MOST = 50, TURNS = 30;
+const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+export function isCommitEvidence(value: unknown): value is CommitEvidence {
+  const row = value as Partial<CommitEvidence> | undefined;
+  return !!row && typeof row.root === "string" && isAbsolute(row.root) && typeof row.branch === "string" &&
+    /^refs\/heads\/.+/.test(row.branch) && typeof row.oid === "string" && OID.test(row.oid) &&
+    typeof row.before === "string" && OID.test(row.before) && typeof row.at === "number" && Number.isSafeInteger(row.at) && row.at > 0;
+}
+export function isCreatedFileEvidence(value: unknown): value is CreatedFileEvidence {
+  const row = value as Partial<CreatedFileEvidence> | undefined;
+  return !!row && typeof row.root === "string" && isAbsolute(row.root) && typeof row.head === "string" && OID.test(row.head) &&
+    typeof row.digest === "string" && /^[a-f0-9]{64}$/.test(row.digest) && typeof row.path === "string" && row.path.length <= 2048 &&
+    !isAbsolute(row.path) && !/[\x00-\x1f\x7f]/.test(row.path) && row.path.split("/").every(one => one && !one.startsWith(".")) &&
+    typeof row.at === "number" && Number.isSafeInteger(row.at) && row.at > 0;
+}
 
 /** 会话在哪个项目、哪个分支。直接看 .git，不跑命令。 */
 function place(cwd: string): { project: string; branch: string } {
@@ -59,25 +74,31 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
     }
     return turns.slice(-TURNS);
   }
-  function commits(agent: string, id: string): CommitEvidence[] {
+  type Proof = { v: number; agent: string; sessionId: string; cwd: string; root: string; at: number };
+  function proofs<T extends Proof>(agent: string, id: string, kind: "commit" | "newfile"): T[] {
     const one = find(agent, id);
     if (!one || !["codex", "claude"].includes(agent) || !/^[\w.:-]{1,200}$/.test(id)) return [];
-    const dir = join(options.home, ".xuanwu/agent-hooks"), prefix = `commit-${agent}-${id}-`;
-    const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+    const dir = join(options.home, ".xuanwu/agent-hooks"), prefix = `${kind}-${agent}-${id}-`;
     const path = realpathSync(one.cwd);
-    return readdirSync(dir).filter(name => name.startsWith(prefix) && name.endsWith(".json") && oid.test(name.slice(prefix.length, -5)))
+    return readdirSync(dir).filter(name => name.startsWith(prefix) && name.endsWith(".json") && OID.test(name.slice(prefix.length, -5)))
       .flatMap(name => {
         try {
           const file = join(dir, name), info = lstatSync(file);
           if (!info.isFile() || info.size > 4096 || info.mode & 0o077) return [];
-          const record = JSON.parse(readFileSync(file, "utf8")) as CommitEvidence & { v: number; agent: string; sessionId: string; cwd: string };
+          const record = JSON.parse(readFileSync(file, "utf8")) as T;
           if (record.v !== 1 || record.agent !== agent || record.sessionId !== id || record.cwd !== path || !isAbsolute(record.root)
-            || !/^refs\/heads\/.+/.test(record.branch) || !oid.test(record.before) || record.oid !== name.slice(prefix.length, -5)
             || !Number.isSafeInteger(record.at) || record.at <= 0) return [];
-          return [{ oid: record.oid, before: record.before, root: record.root, branch: record.branch, at: record.at }];
+          if (kind === "commit" && (record as Partial<CommitEvidence>).oid !== name.slice(prefix.length, -5)) return [];
+          return [record];
         } catch { return []; }
       }).sort((a, b) => b.at - a.at).slice(0, 128);
   }
+  const commits = (agent: string, id: string): CommitEvidence[] => proofs<Proof & CommitEvidence>(agent, id, "commit").flatMap(record =>
+    isCommitEvidence(record)
+      ? [{ oid: record.oid, before: record.before, root: record.root, branch: record.branch, at: record.at }] : []);
+  const created = (agent: string, id: string): CreatedFileEvidence[] => proofs<Proof & CreatedFileEvidence>(agent, id, "newfile").flatMap(record =>
+    isCreatedFileEvidence(record)
+      ? [{ root: record.root, path: record.path, head: record.head, digest: record.digest, at: record.at }] : []);
   function target({ agent, session_id, cwd }: SessionTarget): { one: Session; mouth: Mouth } {
     const one = find(agent, session_id), mouth = options.mouth?.();
     if (!one || one.cwd !== cwd) throw new Error("没有这个会话，或者这个项目不让看");
@@ -96,6 +117,7 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
       if (ask.do === "list") return mine().slice(0, MOST).map(heard);
       if (ask.do === "read") return read(ask.agent, ask.id);
       if (ask.do === "commitEvidence") return commits(ask.agent, ask.id);
+      if (ask.do === "createdFileEvidence") return created(ask.agent, ask.id);
       if (ask.do === "inspect") {
         const { one, mouth } = target(ask.target);
         return busy(one) ? { can_reply: true, busy: true, reason: BUSY } : await mouth.inspect(ask.target);

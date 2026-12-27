@@ -197,7 +197,8 @@ export function installLocal({ home, node, source, commitEvidence = false }) {
     if (!existsSync(dirname(paths[agent]))) continue;
     const value = settings(paths[agent]);
     const wanted = [...EVENTS[agent].map(event => ({ event, matcher: undefined })),
-      ...(commitEvidence ? ["PreToolUse", "PostToolUse"].map(event => ({ event, matcher: "Bash" })) : [])];
+      ...(commitEvidence ? ["PreToolUse", "PostToolUse"].flatMap(event => (agent === "claude" ? ["Bash", "Write"] : ["Bash"])
+        .map(matcher => ({ event, matcher }))) : [])];
     const missing = wanted.filter(({ event, matcher }) => !value.hooks?.[event]?.some(group => (group.matcher || undefined) === matcher && group.hooks?.some(one => runs(one, agent))));
     if (!missing.length) continue;
     value.hooks ??= {};

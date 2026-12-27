@@ -10,7 +10,7 @@ import { type ChangeCheck, isChangeCheck, requirementsOf, reviewNeeded, testComm
 import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { changeSnapshot } from "../../followup/takeovers.ts";
-import { factsKey, sameRepository, viewFacts, type Candidate } from "./changeEvidence.ts";
+import { candidateOf, factsKey, sameRepository, viewFacts, type Candidate } from "./changeEvidence.ts";
 import type { ChangeReceipt, ChangeReport } from "../node/deliveryChangeWire.ts";
 import { editStart } from "./remoteChanges.ts";
 import { ResultExtensions } from "./resultExtension.ts";
@@ -23,7 +23,7 @@ interface ChangeRow {
 }
 interface Request {
   source: "chat" | "issue" | "followup"; act: string; limit: ChangeLimit; original: string; task: string; error?: string;
-  takeover?: { fingerprint: string; actionId: number; session: OriginalSessionGuard };
+  takeover?: { fingerprint: string; actionId: number; session: OriginalSessionGuard; owns?: string[] };
   target: ChangeTarget; args: Record<string, unknown>; issue?: { id: number; rev: number };
   from: { todo?: number; byOwner: boolean; turn?: number };
 }
@@ -90,12 +90,13 @@ export class Changes {
     queueMicrotask(() => this.kick(row));
     return row.job_id;
   }
-  openTakeover(task: string, target: ChangeTarget, actionId: number, todo: number, rev: number, proof: { session: OriginalSessionGuard; fingerprint: string }): number {
+  openTakeover(task: string, target: ChangeTarget, actionId: number, todo: number, rev: number, proof: { session: OriginalSessionGuard; fingerprint: string; owns?: string[] }): number {
     const gate = this.core.gate.row(actionId);
     if (!gate || gate.state !== "done" || gate.action !== "takeover_edit" || gate.todo !== todo || JSON.parse(gate.args).rev !== rev) {
       throw new Refused("接手的开工批准已经失效");
     }
     const parsed = parseTask(task);
+    if (proof.owns && !parsed.error) parsed.task += `\n\n只改这些文件：${JSON.stringify(proof.owns)}。其余文件和原暂存区保持原样。`;
     const row = this.reserve(`change:followup:takeover/${todo}/${rev}`, {
       source: "followup", act: `A${actionId}`, ...parsed, original: task, target, limit: "local", args: {},
       from: { todo, byOwner: true }, takeover: { ...proof, actionId },
@@ -437,17 +438,15 @@ export class Changes {
         return this.end(row, "blocked", "没能完整核对新增提交");
       got.facts.scope.forEach(path => paths.add(path));
     }
-    const current = new Map(after.dirty.map(file => [file.path, file]));
-    const old = new Map(before.dirty.map(file => [file.path, file]));
-    const mixed = before.dirty.filter(file => paths.has(file.path) || JSON.stringify(file) !== JSON.stringify(current.get(file.path))).map(file => file.path);
-    for (const file of after.dirty) if (JSON.stringify(file) !== JSON.stringify(old.get(file.path))) paths.add(file.path);
     const outbound = await checkEditedRemote(this.transport, target, after, attempt.profile_json);
     if (this.core.dead) return;
-    const candidate: Candidate = { ...after, paths: [...paths].sort(), mixed, outbound };
+    const owned = request.takeover?.owns, candidate: Candidate = { ...candidateOf(before, after, paths, owned), outbound };
     const reason = outbound === "changed" ? "编辑期间远端分支或推送目标已变化，交付先停下"
-      : !receipt.ok ? receipt.failure?.problem || "原执行者说没做成" : mixed.length ? "和主人原有改动混在一起，不能交付"
+      : !receipt.ok ? receipt.failure?.problem || "原执行者说没做成" : candidate.mixed.length ? "和主人原有改动混在一起，不能交付"
+      : owned && candidate.paths.some(path => !owned.includes(path)) ? "改动超出已核实的接手范围，先保留现场"
       : limit === "local" && before.head !== after.head ? "主人说不要提交，但提交号变了"
-      : limit !== "local" && candidate.paths.length && (!after.head || after.head === before.head || after.dirty.some(file => !old.has(file.path))) ? "有改动还没提交，只保留在这台"
+      : limit !== "local" && candidate.paths.length && (!after.head || after.head === before.head ||
+        after.dirty.some(file => !before.dirty.some(old => old.path === file.path))) ? "有改动还没提交，只保留在这台"
       : undefined;
     const { store, clock } = this.core, now = clock.now(), candidateId = randomUUID();
     const saved = store.tx(() => {
