@@ -284,7 +284,7 @@ export function remotePackage(o: Options): Package {
     }).sort((a, b) => b.at - a.at).slice(0, 3);
   }
   async function list(): Promise<AppAgentSessionList> {
-    if (!known.length) await refresh();
+    await refresh();
     return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard, site, deviceId }) => ({ heard, site, deviceId, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, site, deviceId, at }) => {
       const summary = summarizeAgentReply(heard.said);
       return { id: keyOf(heard), subject_key: subjectOf(deviceId, heard), agent: heard.agent as "claude", project: heard.project, project_id: o.project?.(site, heard.cwd), branch: heard.branch, machine: heard.host, machine_key: deviceId, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: asksOwner(deviceId, heard), busy: heard.busy, last_active_at: iso(at) };
