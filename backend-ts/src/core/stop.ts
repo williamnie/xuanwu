@@ -13,7 +13,7 @@ export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): P
   if (ref.kind === "J") return jobs.stop(ref.id);
   if (ref.kind === "G") return gate.setGrant(ref.id, "paused", turn);
   if (ref.kind === "R") {
-    if (!store.run("update alarms set state='void' where id=? and state in ('set','paused')", ref.id)) throw new Refused(`没有还在等的 R${ref.id}`);
+    if (!core.todos.cancelAlarm(ref.id)) throw new Refused(`没有还在等的 R${ref.id}`);
     return t("R{0} 取消了，不会再响", ref.id);
   }
   const todo = store.get("select * from todos where id=?", ref.id);

@@ -288,6 +288,22 @@ export class Todos {
     return true;
   }
 
+  cancelAlarm(id: number): boolean {
+    const { store } = this.core;
+    return store.tx(() => {
+      const alarm = store.get<Alarm>("select * from alarms where id=? and state in ('set','paused')", id);
+      if (!alarm || !store.run("update alarms set state='void' where id=? and state in ('set','paused')", id)) return false;
+      if (!alarm.purpose || alarm.todo === null) return true;
+      const field = fieldsOf[alarm.purpose as Purpose], todo = this.row(alarm.todo);
+      if (!field || !todo || todo.state !== "open" || todo.rev !== alarm.todo_rev || todo[field] !== alarm.at) return true;
+      this.update(todo, { [field]: null,
+        ...(alarm.purpose === "check" && todo.next_kind === "check_at" ? { next_kind: "wait_for" } : {}),
+        ...(alarm.purpose === "remind" ? { remind_local: null, remind_zone: null } : {}),
+      }, todo.rev);
+      return true;
+    });
+  }
+
   stop(todoId?: number): void {
     const { store, clock } = this.core;
     const tail = todoId === undefined ? "" : " and id=?";
