@@ -108,7 +108,7 @@ Daily backups exclude project source files, model logins and device pairings. Ke
 
 ### Release installer available only in the newer local build
 
-The following workflow requires the new `scripts/install-release.sh` found in local commit `dd212a80`. **Do not run release installation commands on the downloaded `916afc4e` or `main`**. Their scripts with the same name use the old workflow. You need both the updated script and a [latest release manifest](https://github.com/williamnie/xuanwu/releases/latest/download/release.json) with `storage_compatibility` set to `core-home`. Release `v0.4.5` fails that check.
+The following workflow requires the new `scripts/install-release.sh` found in local commit `d9b1d0e8`. **Do not run release installation commands on the downloaded `916afc4e` or `main`**. Their scripts with the same name use the old workflow. You need both the updated script and a [latest release manifest](https://github.com/williamnie/xuanwu/releases/latest/download/release.json) with `storage_compatibility` set to `core-home`. Release `v0.4.5` fails that check.
 
 Supported systems are macOS and Linux on ARM64 and x86_64 with Bash, curl, tar, awk, either sha256sum or shasum, and launchd or a systemd user service. The Linux package also requires working `bwrap` to save model keys or sign in to ChatGPT.
 Only after both checks and permission to switch, run `bash scripts/install-release.sh hub` at the newer source root to install or upgrade the background service. It uses the current user's regular HOME and web port 3570, separate from the test above. Have the user obtain the code privately in that environment.

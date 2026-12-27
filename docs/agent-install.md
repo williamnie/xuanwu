@@ -103,7 +103,7 @@ On first connection, the plugin picks up known chats and the last message timest
 
 ### 仅本地新版支持的发布包安装器
 
-下述新版流程使用本地提交 `dd212a80` 中的 `scripts/install-release.sh`。**不要在下载的 `916afc4e` 或 `main` 上运行发布包安装命令**，其中的同名脚本会走旧版流程。必须同时具备新版脚本和标有 `storage_compatibility` 为 `core-home` 的[最新发布清单](https://github.com/williamnie/xuanwu/releases/latest/download/release.json)。`v0.4.5` 不满足条件。
+下述新版流程使用本地提交 `d9b1d0e8` 中的 `scripts/install-release.sh`。**不要在下载的 `916afc4e` 或 `main` 上运行发布包安装命令**，其中的同名脚本会走旧版流程。必须同时具备新版脚本和标有 `storage_compatibility` 为 `core-home` 的[最新发布清单](https://github.com/williamnie/xuanwu/releases/latest/download/release.json)。`v0.4.5` 不满足条件。
 
 支持 macOS 和 Linux 的 ARM64、x86_64，需要 Bash、curl、tar、awk、sha256sum 或 shasum，以及 launchd 或 systemd 用户服务。Linux 发布包同样需要可用的 `bwrap` 才能保存模型密钥或登录 ChatGPT。
 满足条件并获准切换后，才可从新版源码根目录用 `bash scripts/install-release.sh hub` 安装或升级常驻服务。它使用当前用户的正式 HOME 和网页端口 3570，与上面的测试无关。让用户自己在正式环境取码。
@@ -119,7 +119,7 @@ The hub defaults to `~/.xuanwu/core-home/`, trial mode to `~/.xuanwu/core-lab/` 
 
 ### Release installer available only in the newer local build
 
-The following workflow requires the new `scripts/install-release.sh` found in local commit `dd212a80`. **Do not run release installation commands on the downloaded `916afc4e` or `main`**. Their scripts with the same name use the old workflow. You need both the updated script and a [latest release manifest](https://github.com/williamnie/xuanwu/releases/latest/download/release.json) with `storage_compatibility` set to `core-home`. Release `v0.4.5` fails that check.
+The following workflow requires the new `scripts/install-release.sh` found in local commit `d9b1d0e8`. **Do not run release installation commands on the downloaded `916afc4e` or `main`**. Their scripts with the same name use the old workflow. You need both the updated script and a [latest release manifest](https://github.com/williamnie/xuanwu/releases/latest/download/release.json) with `storage_compatibility` set to `core-home`. Release `v0.4.5` fails that check.
 
 Supported systems are macOS and Linux on ARM64 and x86_64 with Bash, curl, tar, awk, either sha256sum or shasum, and launchd or a systemd user service. The Linux package also requires working `bwrap` to save model keys or sign in to ChatGPT.
 Only after both checks and permission to switch, run `bash scripts/install-release.sh hub` at the newer source root to install or upgrade the background service. It uses the current user's regular HOME and web port 3570, separate from the test above. Have the user obtain the code privately in that environment.

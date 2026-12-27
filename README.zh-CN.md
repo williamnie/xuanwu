@@ -108,7 +108,7 @@
 
 ### 仅本地新版支持的发布包安装器
 
-下述新版流程使用本地提交 `dd212a80` 中的 `scripts/install-release.sh`。**不要在下载的 `916afc4e` 或 `main` 上运行发布包安装命令**，其中的同名脚本会走旧版流程。必须同时具备新版脚本和标有 `storage_compatibility` 为 `core-home` 的[最新发布清单](https://github.com/williamnie/xuanwu/releases/latest/download/release.json)。`v0.4.5` 不满足条件。
+下述新版流程使用本地提交 `d9b1d0e8` 中的 `scripts/install-release.sh`。**不要在下载的 `916afc4e` 或 `main` 上运行发布包安装命令**，其中的同名脚本会走旧版流程。必须同时具备新版脚本和标有 `storage_compatibility` 为 `core-home` 的[最新发布清单](https://github.com/williamnie/xuanwu/releases/latest/download/release.json)。`v0.4.5` 不满足条件。
 
 支持 macOS 和 Linux 的 ARM64、x86_64，需要 Bash、curl、tar、awk、sha256sum 或 shasum，以及 launchd 或 systemd 用户服务。Linux 发布包同样需要可用的 `bwrap` 才能保存模型密钥或登录 ChatGPT。
 满足条件并获准切换后，才可从新版源码根目录用 `bash scripts/install-release.sh hub` 安装或升级常驻服务。它使用当前用户的正式 HOME 和网页端口 3570，与上面的测试无关。让用户自己在正式环境取码。
