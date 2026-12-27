@@ -134,7 +134,15 @@ function payload(event: ProviderEvent): Record<string, any> {
 /** 老执行层的一家，换成派活要的样子。 */
 export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles = threadTitles()): Coder {
   const id = String(provider.id), known = OLD.find(one => one.provider === id)!;
-  return { id: known.id, name: known.name, looks: !("looks" in known), run({ job, title, cwd, mode, prompt, whole, thread, step, ...asked }) {
+  return { id: known.id, name: known.name, looks: !("looks" in known),
+    readOnly(cwd, job) {
+      if (id !== "codex" || provider.runtimeStatus?.().ready === false) return false;
+      try {
+        const policy = policyOf(id, "look", cwd, job, provider.runtimeStatus?.().version ?? "");
+        return policy.isolation === "os-sandbox" && policy.nativeSummary.sandbox === "read-only" && policy.nativeSummary.approvalPolicy === "never";
+      } catch { return false; }
+    },
+    run({ job, title, cwd, mode, prompt, whole, thread, step, ...asked }) {
     let session: SessionRef | undefined, over = false;
     let begun!: () => void, good!: () => void, bad!: (error: Error) => void;
     const started = new Promise<void>(yes => { begun = yes; });

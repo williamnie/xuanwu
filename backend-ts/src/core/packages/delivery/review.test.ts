@@ -74,7 +74,7 @@ async function open(coders: Coder[]) {
 }
 
 async function until(assert: () => unknown) {
-  const end = Date.now() + 5000;
+  const end = Date.now() + 3500;
   for (;;) {
     try { assert(); return; }
     catch (error) { if (Date.now() >= end) throw error; await Bun.sleep(15); }
@@ -89,9 +89,12 @@ test("只读新会话确实拿到 B 和父版，重复意图只交一份带版�
   const same = lab.core.delivery!.openReview(ask);
   expect(first.deliveryId).toBe(same.deliveryId);
   expect(() => lab.core.delivery!.openReview({ ...ask, requirements: ["另一个要求"] })).toThrow();
-  await until(() => expect(lab.core.delivery!.get(first.deliveryId)).toMatchObject({
-    phase: "done", oid: sha, result: { findings: [{ text: "这里用了毫秒", path: file, line: 1 }], unchecked: ["没有实际调用接口", "没有运行测试"] },
-  }));
+  await until(() => {
+    lab.core.tick();
+    expect(lab.core.delivery!.get(first.deliveryId)).toMatchObject({
+      phase: "done", oid: sha, result: { findings: [{ text: "这里用了毫秒", path: file, line: 1 }], unchecked: ["没有实际调用接口", "没有运行测试"] },
+    });
+  });
   expect(starts).toHaveLength(1);
   const [{ agent, input: started }] = starts;
   expect(agent).toBe("independent");

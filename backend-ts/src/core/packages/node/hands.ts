@@ -12,6 +12,7 @@ import { type Mouth, openEar } from "../remote/ear.ts";
 import { sessionsPackage, type Working } from "../sessions.ts";
 import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
 import { inspectTarget } from "./inspectTarget.ts";
+import { openReviewRunner } from "./reviewRunner.ts";
 
 export interface HandsOptions {
   watchClock?: CodeOptions["watchClock"];
@@ -39,6 +40,7 @@ export async function openHands(o: HandsOptions) {
   const mouth: Mouth | undefined = o.speakers && new NativeSessionContinuationExecutor({ providers: o.speakers, stateDir: join(o.dir, "remote"), resolveAllowedPath: path => ear.allowed(path) });
   const ear = openEar({ home, rules, now: o.now, mouth: () => mouth });
   const code = codePackage({ watchClock: o.watchClock, dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, most: o.most, always: true, fileOf: sessions.fileOf });
+  const reviews = openReviewRunner(join(o.dir, "review-attempts.db"), work, code.startReview, o.now);
   const repos = openRepos({ home: door.home, now: o.now, skip: path => !!door.why(path) || path === o.dir || path.startsWith(`${o.dir}/`), worked: () => [...sessions.worked(RECENT), ...code.worked(o.now() - RECENT * DAY)] });
   const packages: Package[] = [
     await shellPackage({ work, skills, isolate: () => Promise.resolve(shell), veil: o.veil, ...o.shell }),
@@ -57,6 +59,7 @@ export async function openHands(o: HandsOptions) {
     about: (): About => ({ os: process.platform, home, work, shell, coders: o.coders().map(({ id, name, problem, models }) => ({ id, name, problem: problem?.() ?? null, ...(models === false ? { models } : {}) })), sessions: sessions.now!().rows, working: sessions.working(), delivery: { v: 1, inspect: ["local", "candidate"] } }),
     inspectTarget: (ask: unknown, log: Log, signal?: AbortSignal, current = rules()) =>
       inspectTarget(ask, { home, work, rules: current, now: o.now, log, signal }),
+    startReview: reviews.start, reviewStatus: reviews.status, stopReview: reviews.stop, closeReviews: reviews.close,
 
     skills,
     /** 从这台拿走一份文件，一段一段的。过的是同一个门。 */

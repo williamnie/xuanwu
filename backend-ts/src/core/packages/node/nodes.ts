@@ -11,6 +11,7 @@ import type { Device, Devices } from "../../app/devices.ts";
 import { MINUTE } from "../../clock.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
+import type { ReviewLink, ReviewReceipt, ReviewTask } from "../delivery/reviewTypes.ts";
 import { type Action, levelOf, type Log, type Package, type Worker } from "../../package.ts";
 import { MOST, several, withIssueImages } from "../code.ts";
 import type { RunSteps } from "../codeSteps.ts";
@@ -191,6 +192,16 @@ export class Nodes {
       const why = text(error);
       return inspectFailure(link, why.startsWith("unknown method") ? "unsupported" : /is offline|channel closed/.test(why) ? "offline" : /did not answer/.test(why) ? "timeout" : "unknown");
     }
+  }
+  async startReview(task: ReviewTask): Promise<ReviewReceipt> {
+    if (task.link.nodeId !== "local") return { link: task.link, state: "failed", reason: "这台电脑还不能接独立评审" };
+    return this.o.hands.startReview(task);
+  }
+  async reviewStatus(link: ReviewLink): Promise<ReviewReceipt> {
+    return link.nodeId === "local" ? this.o.hands.reviewStatus(link) : { link, state: "unknown" };
+  }
+  async stopReview(link: ReviewLink): Promise<ReviewReceipt> {
+    return link.nodeId === "local" ? this.o.hands.stopReview(link) : { link, state: "unknown" };
   }
   /** 一个代码活的过程，在哪台做的就去哪台拿。 */
   async steps(job: string): Promise<RunSteps> {

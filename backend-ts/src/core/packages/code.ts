@@ -9,6 +9,7 @@ import { Busy, Refused } from "../turn.ts";
 import { readSteps, type RunSteps } from "./codeSteps.ts";
 import { type Check, type WatchClock, watchCode } from "./codeWatch.ts";
 import { FileDoor, type FileRules } from "./files.ts";
+import type { ReviewTask } from "./delivery/reviewTypes.ts";
 
 /** 干活时一步步看得出来的事。 */
 export interface Step { waiting?: boolean; changed?: boolean; commandId?: string; said?: string; command?: string; ran?: { command: string; code: number | null }; thread?: string; used?: Used; /** 停下来等人点，点完它自己接着。 */ stuck?: string }
@@ -31,6 +32,8 @@ export interface Coder {
   problem?(): string | undefined;
   /** false 是管不住它只看不改，查东西不派它。 */
   looks?: boolean;
+  /** 指定版本评审必须能实际强制只读。普通查问能力不能代替。 */
+  readOnly?(cwd: string, job: string): boolean;
   /** false 是模型要在它自己那里定，派活时说了不算。 */
   models?: boolean;
   /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
@@ -85,7 +88,7 @@ export const withIssueImages = (task: string, paths: string[]) => `${task}\n\n�
 const AGAIN = "玄武刚才重启过，你这边可能被打断了。没做完就接着做完，做完了就把结果再说一遍。推送、上线这类，先查清楚做没做成，别再来一遍。";
 
 /** 一个活的底账。 */
-interface Sheet { /** 这一次从什么时候干到什么时候，看过程时靠它从整段对话里挑出来。以前的没记。 */ began?: number; ended?: number; speed?: Speed; retried?: boolean; ship?: boolean; stalled?: string; id: string; issueId?: number; issueRev?: number; issueNote?: string; images?: string[]; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string }
+interface Sheet { /** 这一次从什么时候干到什么时候，看过程时靠它从整段对话里挑出来。以前的没记。 */ began?: number; ended?: number; speed?: Speed; retried?: boolean; ship?: boolean; stalled?: string; id: string; issueId?: number; issueRev?: number; issueNote?: string; images?: string[]; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string; fixedReview?: boolean }
 
 /** 只看不写主人的仓库，也不跑仓库里设的外部程序。 */
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
@@ -121,9 +124,9 @@ export function splitCodeResult(result: string): { result: string; commits: Code
 /** 主人给这个项目定的：派给谁、什么模型、想多深。 */
 export interface Usual { agent?: string; model?: string; effort?: string; speed?: Speed }
 /** 给主人电脑上的 Codex、Claude 派活。就在主人的项目目录里干，跟他自己开一个没有两样。 */
-export function codePackage(options: CodeOptions): Package & { /** 正在跑几个。 */ busy(): number; /** 一个活的过程，读干活那家自己存的对话。 */ steps(job: string): Promise<RunSteps>; /** 从什么时候起，在哪些项目里派过活。 */ worked(since: number): Array<{ cwd: string; at: number }> } {
+export function codePackage(options: CodeOptions): Package & { /** 正在跑几个。 */ busy(): number; /** 一个活的过程，读干活那家自己存的对话。 */ steps(job: string): Promise<RunSteps>; /** 从什么时候起，在哪些项目里派过活。 */ worked(since: number): Array<{ cwd: string; at: number }>; startReview(task: ReviewTask, cwd: string, prompt: string, job: Parameters<Worker["start"]>[0]): ReturnType<Worker["start"]> } {
   const { dir, home } = options;
-  if (!options.always && !options.coders().length) return { id: "code", actions: [], busy: () => 0, worked: () => [], steps: () => Promise.reject(new Refused("这台电脑上没有代码活")) };
+  if (!options.always && !options.coders().length) return { id: "code", actions: [], busy: () => 0, worked: () => [], steps: () => Promise.reject(new Refused("这台电脑上没有代码活")), startReview() { throw new Refused("这台电脑上没有代码活"); } };
   mkdirSync(dir, { recursive: true });
   const door = new FileDoor({ home, work: dir, backup: dir, rules: options.rules });
   /** 正在跑的：活的编号对着项目。 */
@@ -180,7 +183,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, speed: sheet.speed, step,
         }),
         retry() {
-          if (sheet.retried || sheet.ship || !sheet.thread) return false;
+          if (sheet.fixedReview || sheet.retried || sheet.ship || !sheet.thread) return false;
           sheet.retried = true;
           save(sheet);
           return true;
@@ -205,6 +208,21 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
         },
       });
     } catch (error) { busy.delete(id); throw error; }
+  }
+
+  function startReview(task: ReviewTask, cwd: string, prompt: string, job: Job): ReturnType<Worker["start"]> {
+    const all = options.coders();
+    const want = task.requestedAgent?.replace(/^@/, "").trim().toLowerCase();
+    const eligible = (coder: Coder) => coder.looks !== false && !coder.problem?.() && coder.readOnly?.(cwd, job.id) === true;
+    const fit = all.filter(eligible);
+    const coder = want ? fit.find(one => one.id === want || one.name.toLowerCase() === want)
+      : fit.find(one => one.id !== task.authorAgent) ?? fit[0];
+    if (!coder) throw new Refused(want ? `${want} 现在不能只读评审` : "这台电脑没有能只读评审的代码 AI");
+    if (busy.size >= (options.most?.() ?? MOST)) throw new Busy("这台电脑的代码 AI 正忙，稍后重新发起");
+    return go({
+      id: job.id, began: Date.now(), mode: "look", fixedReview: true, agent: coder.id, project: cwd, cwd,
+      task: "指定版本独立评审", whole: "指定版本独立评审只读取已选材料", loose: {},
+    }, coder, prompt, job);
   }
 
   const start = (mode: Mode): Worker["start"] => job => {
@@ -262,6 +280,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   const resume: Worker["resume"] = job => {
     if (!existsSync(join(dir, `${job.id}.json`))) return undefined;
     const sheet = find(job.id);
+    if (sheet.fixedReview) return undefined;
     // 做完了，只是还没来得及送回去。
     if (sheet.done !== undefined) { const { done } = sheet; setTimeout(() => job.finish(true, done)); return { stop: () => Promise.resolve(0) }; }
     if (sheet.stalled) {
@@ -282,6 +301,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   const who = (args: Record<string, any>, t = chinese) => { const how = [args.model, args.effort, args.speed === "fast" && "fast"].filter(Boolean).join(" "); return `${nameOf(args.agent) ?? t("代码 agent")}${how ? `（${how}）` : ""}`; };
   const where = (args: Record<string, any>, t = chinese) => `${args.project ?? ""}${args.continue ? t("（接着 {0}）", args.continue) : ""}`;
   return {
+    startReview,
     id: "code",
     busy: () => busy.size,
     async steps(job) {

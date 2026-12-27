@@ -10,11 +10,16 @@ export class Jobs {
   private readonly running = new Map<number, ReturnType<Worker["start"]>>();
   constructor(private readonly core: Core, readonly workers: Map<string, Worker>) {}
 
+  reserve(name: string, task: string, from: { todo?: number; byOwner: boolean }): number {
+    const { store, clock } = this.core;
+    return store.insert("jobs", { kind: name, task, todo: from.todo, by_owner: from.byOwner ? 1 : 0, started_at: clock.now() });
+  }
+
   start(name: string, task: string, from: { todo?: number; byOwner: boolean; turn?: number }, args: Record<string, unknown> = {}): number {
     const worker = this.workers.get(name);
     if (!worker) throw new Refused(`没有 ${name} 这种活`);
     const { store, clock } = this.core;
-    const id = store.insert("jobs", { kind: name, task, todo: from.todo, by_owner: from.byOwner ? 1 : 0, started_at: clock.now() });
+    const id = this.reserve(name, task, from);
     try { this.running.set(id, worker.start({ ...this.wires(id, from.turn), task, args })); } catch (error) {
       if (error instanceof Busy) store.run("delete from jobs where id=?", id); // 还会再试，不留一串没派成的
       else store.run("update jobs set state='failed', result=?, ended_at=? where id=?", error instanceof Error ? error.message : String(error), clock.now(), id);
@@ -55,6 +60,7 @@ export class Jobs {
   async stop(id: number): Promise<string> { return (await this.stopResult(id)).text; }
 
   async stopResult(id: number): Promise<{ confirmed: boolean; text: string }> {
+    if (this.core.delivery?.owns(id)) return await this.core.delivery.stopJob(id);
     const row = this.row(id);
     if (!row) throw new Refused(`没有 J${id}`);
     const { t } = this.core;
@@ -77,6 +83,7 @@ export class Jobs {
   /** 开机时：接得上的接着干；接不上的写信告诉它，不悄悄没了。 */
   recover(): void {
     for (const row of this.core.store.all("select * from jobs where state='running'")) {
+      if (this.core.delivery?.owns(row.id)) continue;
       const again = this.workers.get(row.kind)?.resume?.({ ...this.wires(row.id), task: row.task });
       if (again) this.running.set(row.id, again); else this.end(row.id, "failed", "机器重启，活断了，没有做完");
     }
