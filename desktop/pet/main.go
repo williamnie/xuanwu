@@ -163,6 +163,23 @@ func (Pet) StartReview(ctx context.Context, key, version, requestID, sha, base, 
 	if base != "" {
 		body["baseSha"] = base
 	}
+	return submitSessionTask(ctx, requestID, body)
+}
+
+func (Pet) TakeoverSession(ctx context.Context, key, version, requestID, instruction string) (string, error) {
+	return submitSessionTask(ctx, requestID, map[string]any{
+		"op": "takeover", "subjectKey": key, "version": version, "requestId": requestID, "instruction": instruction,
+	})
+}
+
+func (Pet) WatchNext(ctx context.Context, key, version, requestID, path, base string, reportBy int64) (string, error) {
+	return submitSessionTask(ctx, requestID, map[string]any{
+		"op": "watchNext", "subjectKey": key, "version": version, "requestId": requestID,
+		"path": path, "baseSha": base, "reportBy": reportBy,
+	})
+}
+
+func submitSessionTask(ctx context.Context, requestID string, body map[string]any) (string, error) {
 	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", body)
 	var rejected *HubError
 	if errors.As(err, &rejected) && rejected.Status >= 400 && rejected.Status < 500 && rejected.Status != http.StatusRequestTimeout {

@@ -1117,12 +1117,15 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     if (session) {
       const key = session.data?.subject_key;
       if (key && state.status.subjects_version) {
-        const btn = makeChip(state.reviewForm?.key === key ? "收起评审" : "帮我独立看看");
-        btn.onclick = () => {
-          state.reviewForm = state.reviewForm?.key === key ? null : { key, root: createReviewForm(key) };
-          render();
-        };
-        extras.push(btn);
+        for (const [mode, label] of [["review", "帮我独立看看"], ["watch", "等下一版"], ["takeover", "接手修改"]]) {
+          const open = state.reviewForm?.key === key && state.reviewForm.mode === mode;
+          const btn = makeChip(open ? "收起" : label);
+          btn.onclick = () => {
+            state.reviewForm = open ? null : { key, mode, root: createReviewForm(key, mode) };
+            render();
+          };
+          extras.push(btn);
+        }
       }
       if (session.data?.continuation?.can_reply !== false) {
         const asking = state.askXuanwuFor === pending.id;
@@ -1684,7 +1687,8 @@ function directReplyTarget(card) {
   return id;
 }
 
-function createReviewForm(key) {
+function createReviewForm(key, mode = "review") {
+  const watch = mode === "watch", takeover = mode === "takeover";
   const root = document.createElement("div");
   root.className = "b-review";
   const control = (tag, label, placeholder = "") => {
@@ -1694,28 +1698,36 @@ function createReviewForm(key) {
     if (placeholder) el.placeholder = placeholder;
     return el;
   };
-  const commits = control("select", "选一个提交");
-  const want = control("textarea", "要核对什么", "要核对什么");
+  const commits = control("select", watch ? "从哪个提交往后等" : "选一个提交");
+  const purpose = takeover ? "接下来要改什么" : "要核对什么";
+  const want = control("textarea", purpose, purpose);
+  const path = control("input", "要等的文件", "仓库内的文件路径");
+  const deadline = control("input", "最晚报告时间");
+  deadline.type = "datetime-local";
   const files = control("textarea", "要看的文件", "留空就看提交改过的文件");
   const base = control("input", "比较基线", "比较基线（合并提交需填）");
   const status = document.createElement("div");
   status.className = "b-meta";
   status.setAttribute("role", "status");
   status.textContent = "正在找提交…";
-  const send = makeChip("开始评审", { primary: true });
+  const send = makeChip(watch ? "开始等版" : takeover ? "登记接手" : "开始评审", { primary: true });
   send.disabled = true;
   const actions = document.createElement("div");
   actions.className = "chips";
   actions.append(send);
-  root.append(commits, want, files, base, actions, status);
+  if (takeover) root.append(want);
+  else if (watch) root.append(commits, path, "最晚报告时间（本机）", deadline);
+  else root.append(commits, want, files, base);
+  root.append(actions, status);
   let scope = "", version = "", pending = "";
   const current = async () => scope === await go.call("ReviewScope");
   const storeKey = () => `xuanwu.review.${scope}.${key}`;
   const sync = (receipt) => {
-    if (receipt?.state !== "applied" || receipt.subjectKey !== key || receipt.requestId !== pending || !receipt.result?.deliveryId) return false;
+    if (receipt?.state !== "applied" || receipt.subjectKey !== key || receipt.requestId !== pending || !(receipt.result?.deliveryId || receipt.result?.todoId && receipt.result.rev)) return false;
     localStorage.removeItem(storeKey());
     pending = "";
-    status.textContent = "已登记评审，结果会另行送来。";
+    status.textContent = receipt.result.deliveryId ? "已登记评审，结果会另行送来。"
+      : receipt.result.actionRef ? "已登记接手，等你核对范围并确认。" : "已开始等下一版。";
     send.hidden = true;
     return true;
   };
@@ -1725,7 +1737,7 @@ function createReviewForm(key) {
     return false;
   };
   send.onclick = async () => {
-    if (send.disabled || state.conn.state !== "online") { status.textContent = "连上玄武再试。"; return; }
+    if (send.hidden || send.disabled || state.conn.state !== "online") { status.textContent = "连上玄武再试。"; return; }
     send.disabled = true;
     try {
       if (!await current()) { status.textContent = "设备连接换了，请重新打开。"; return; }
@@ -1734,12 +1746,20 @@ function createReviewForm(key) {
         return;
       }
       const paths = [...new Set(files.value.split(/\r?\n/).map((one) => one.trim()).filter(Boolean))];
-      if (!commits.value || !want.value.trim()) { status.textContent = "请选版，并填写要求。"; return; }
+      const reportBy = new Date(deadline.value).getTime();
+      if (!takeover && !commits.value) { status.textContent = "请先选提交。"; return; }
+      if (!watch && !want.value.trim()) { status.textContent = "请填写要求。"; return; }
+      if (watch && (!path.value.trim() || !Number.isFinite(reportBy) || reportBy <= Date.now())) {
+        status.textContent = "请填文件和将来的报告时间。";
+        return;
+      }
       const requestId = newMessageId();
       localStorage.setItem(storeKey(), requestId);
       pending = requestId;
       status.textContent = "正在登记…";
-      const raw = await go.call("StartReview", key, version, pending, commits.value, base.value.trim(), want.value.trim(), paths);
+      const raw = takeover ? await go.call("TakeoverSession", key, version, pending, want.value.trim())
+        : watch ? await go.call("WatchNext", key, version, pending, path.value.trim(), commits.value, reportBy)
+        : await go.call("StartReview", key, version, pending, commits.value, base.value.trim(), want.value.trim(), paths);
       if (!await current()) return;
       const receipt = JSON.parse(raw);
       if (receipt.state === "rejected" && receipt.requestId === pending) {
@@ -1762,15 +1782,15 @@ function createReviewForm(key) {
     if (pending) {
       send.textContent = "查这次请求";
       send.disabled = false;
-      status.textContent = "上次的评审请求还没确认。";
+      status.textContent = "上次的会话操作还没确认。";
       return;
     }
     const page = JSON.parse(await go.call("ReviewCommits", key));
     if (!await current() || page.subjectKey !== key) return;
     version = page.version;
-    commits.append(new Option("选一个提交", ""), ...page.commits.map((one) => new Option(`${one.sha.slice(0, 12)} ${one.title}`, one.sha)));
-    status.textContent = page.commits.length ? "" : "还没有可选的提交";
-    send.disabled = !page.commits.length;
+    commits.append(new Option(watch ? "从哪个提交往后等" : "选一个提交", ""), ...page.commits.map((one) => new Option(`${one.sha.slice(0, 12)} ${one.title}`, one.sha)));
+    status.textContent = takeover ? "确认后等原会话停下，另开会话修改，只留在本机。" : page.commits.length ? "" : "还没有可选的提交";
+    send.disabled = !takeover && !page.commits.length;
   }).catch((error) => { status.textContent = String(error); });
   return root;
 }
