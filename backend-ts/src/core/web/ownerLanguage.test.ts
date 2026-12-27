@@ -97,3 +97,11 @@ test("英文提醒保留正文，花费、按钮错误和插件额度提示走�
   expect(quota).toContain("30 minutes");
   english([quota, await gone.json(), feedOf(core, 0)]);
 });
+
+test("cron 闹钟在网页上说成人话，跟着语言走", async () => {
+  const web = await openWeb([]);
+  lab!.core.alarms.set({ at: new Date("2099-01-01T09:00").getTime(), why: "看报表", repeat: "0 9 * * 1-5", byOwner: true });
+  expect((await web.state()).alarms[0].repeat).toBe("周一到周五 09:00");
+  await web.post("language", { language: "en" });
+  expect((await web.state()).alarms[0].repeat).toBe("Mon–Fri 09:00");
+});
