@@ -265,3 +265,12 @@ test("完成、取消各翻过同一刻的前二十个，编号和标题直接�
     }
   }
 });
+
+test("看过程拿不到时，网页收到的是说得清的原因，不是空的", async () => {
+  const { post, get, until } = await open();
+  await post("page", { id: "issues", act: "create", project: "~/甲", goal: "修好", queue: true });
+  await until(s => issuesOf(s)[0]?.status === "doing");
+  const answer = await get(`/api/page?id=issues&item=${encodeURIComponent("run?issue=1&job=J1")}`);
+  expect(answer.status).toBe(404);
+  expect((await answer.json()).error).toContain("过程");
+});
