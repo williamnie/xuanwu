@@ -178,7 +178,13 @@ for (const [fate, title] of [
   tell("abbreviated", B.slice(0, 12), "复测通过");
   expect(row()).toMatchObject({ state: "open", next_kind: "wait_for" });
   await expect(deploy()).rejects.toThrow("复测");
-  tell("current", B, "复测通过");
+  tell("question", "", `我试过 ${B}，复测通过了？`);
+  tell("only-guess", "", `我猜 ${B} 已经测过了，没问题。`);
+  tell("mixed", "", `${B} 和 ${A} 都试过了，没问题。`);
+  tell("unclear", "", `${B} 收到了。`);
+  expect(row()?.next_kind).toBe("wait_for");
+  if (fate === "finish") tell("current", "", `我试过 ${B}，没问题了。`);
+  else tell("current", B, "复测通过");
   expect(row()).toMatchObject({ state: "open", next_kind: "ask_owner" });
   expect(counters.deploy).toBe(0);
   await expect(deploy()).rejects.toThrow("主人");
