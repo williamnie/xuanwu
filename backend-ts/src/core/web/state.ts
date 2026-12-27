@@ -83,6 +83,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
   const now = clock.now();
   const turn = loop.current;
   const { snapshot: subjects, hiddenCards } = subjectProjection(core, extra.asks);
+  const pendingTodos = subjects.rows.flatMap(row => row.todoId && row.pending.length ? [row.todoId] : []);
   return {
     ...extra, instanceId: core.profileId, language: core.options.language, followBrowser: core.options.followBrowser,
     subjectsVersion: subjects.snapshotVersion, subjectCounts: subjects.counts, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3),
@@ -98,7 +99,10 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
     model: core.options.brain.model.id,
     dailyUsdAlert: core.dailyUsdAlert,
     ...todayTalk(store, now),
-    todos: store.all("select * from todos where state='open' or updated_at>=? order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60", now - 7 * DAY)
+    todos: store.all(`select * from todos where id in (select value from json_each(?)) or id in (
+      select id from todos where state='open' or updated_at>=?
+      order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60
+    ) order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc`, JSON.stringify(pendingTodos), now - 7 * DAY)
       .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, who: row.who, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known,
         sessionTask: !!row.session_task, takeover: !!row.takeover_key, watch: !!row.watch_mode, asking: row.next_kind === "ask_owner", at: row.updated_at })),
     jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: progressText(t, row.progress), startedAt: row.started_at })),

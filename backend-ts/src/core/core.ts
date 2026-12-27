@@ -172,7 +172,8 @@ export class Core {
     for (const pack of options.packages) this.plug(pack);
     this.delivery?.tick();
     this.changes?.tick();
-    this.effects?.tick();
+    // 恢复可能同步查询调用方绑定的实例，等构造函数返回、完成赋值再查。
+    if (this.effects) queueMicrotask(() => this.effects?.tick());
   }
 
   /** 派一个活，凭一个过了关口的动作：算不算主人交代的、属于哪件待办，都照那个动作的。 */

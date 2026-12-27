@@ -69,3 +69,24 @@ export function cardsOn(page: string, s: State): Pick<State, "asks" | "waiting" 
   if (page === "home" || page === "chat") return { asks: s.asks, waiting: s.waiting, grants: s.grants.filter(row => row.state === "card") };
   return { asks: [], waiting: s.waiting.filter(row => row.kind === "countdown" || row.kind === "held"), grants: [] };
 }
+
+const readTitles = new WeakSet<HTMLElement>();
+/** 既要看得到要做什么，也要点得到取消。命中检查同时覆盖滚动裁切和浮窗遮挡。 */
+export function canReportCard(card: HTMLElement): boolean {
+  const doc = card.ownerDocument;
+  if (!card.isConnected || doc.visibilityState !== "visible" || doc.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return false;
+  const title = card.querySelector<HTMLElement>(".title"), action = card.querySelector<HTMLButtonElement>(".actions button");
+  if (!title || !action || action.disabled) return false;
+  const start = title.getBoundingClientRect(), end = action.getBoundingClientRect();
+  function exposed(node: HTMLElement, rect: DOMRect, y = rect.height / 2) {
+    return rect.width > 0 && rect.height > 0 && node.contains(doc.elementFromPoint(rect.left + rect.width / 2, rect.top + y));
+  }
+  const visible = exposed(title, start, Math.min(10, start.height / 2));
+  if (visible) readTitles.add(card);
+  if (!readTitles.has(card) || !exposed(action, end)) return false;
+  if (visible) return true;
+  // 小屏长卡放不下两端时，允许从标题滚到按钮。重画的新卡必须重新看过。
+  let room = doc.documentElement?.clientHeight ?? Infinity;
+  for (let box = card.parentElement; box; box = box.parentElement) if (box.clientHeight) room = Math.min(room, box.clientHeight);
+  return end.top + end.height - start.top > room;
+}

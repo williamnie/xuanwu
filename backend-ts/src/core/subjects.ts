@@ -49,7 +49,8 @@ export function projectSubjects(reviews: Review[], facts: SubjectFact[] = [], pr
     running: rows.filter(one => one.next === "agent").length,
     queued: rows.filter(one => one.next === "agent" && one.queued).length,
   };
-  const shown = rows.filter(one => project === undefined || (one.projectId ?? null) === project).slice(0, 100);
+  // 详情、各端待决卡和角标都从全量事项读取，只有对外列表在返回时截页。
+  const shown = rows.filter(one => project === undefined || (one.projectId ?? null) === project);
   return { rows: shown, counts, snapshotVersion: subjectVersion({ rows, counts }) };
 }
 

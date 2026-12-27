@@ -491,7 +491,8 @@ export class Gate {
     const action = this.action(row.action);
     const cause = this.causeOf(row), now = this.d.clock.now();
     if (cause.hand && cause.hand !== "网页" && !cause.deviceId) throw new Refused("旧倒数找不到发起设备，请取消后重新操作");
-    const timing = cause.deviceId ? again(row, now) : { due_at: now + wait(levelOf(action, JSON.parse(row.args))) };
+    const delay = wait(levelOf(action, JSON.parse(row.args)));
+    const timing = cause.deviceId || (row.kind === "once" && !row.root && delay > 0) ? again(row, now) : { due_at: now + delay };
     this.set(id, { held: this.d.inbox.ownerUnread() ? 1 : 0, ...timing });
     this.advance(this.row(id));
     turn.did.push(this.t("放行 A{0}", id));

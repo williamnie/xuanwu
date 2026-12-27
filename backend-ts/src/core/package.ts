@@ -76,7 +76,8 @@ export interface Package {
   watchSources?(key?: string): import("./followup/watchTypes.ts").WatchSource[];
   replySession?(key: string, version: string, text: string, requestId: string, actor: string, current: () => boolean): Promise<import("../app/appSessionContract.ts").AppSessionMessage>;
   reviewSessions?(): Promise<Array<{ key: string; title: string; project: string; machine: string }>>;
-  changeIssueCurrent?(target: { id: number; rev: number; act: string; job: string; deliveryId: string }): boolean;
+  changeIssueCurrent?(target: import("./packages/delivery/issueChange.ts").IssueBinding, retry?: boolean): boolean;
+  changeIssueMaterials?(id: number, job: string): { issueTitle(signal: AbortSignal): Promise<string | null>; issueImages?: () => string[] };
   bindIssueRepair?(target: { id: number; rev: number; act: string; previousJob: string; job: string; deliveryId: string }): boolean;
   subjectIssues?(): Array<Pick<import("./packages/issues/book.ts").Issue, "id" | "rev" | "status" | "todo" | "job" | "deliveryId" | "title" | "note" | "updated" | "bind">>;
   id: string;

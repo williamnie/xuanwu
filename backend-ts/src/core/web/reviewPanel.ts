@@ -17,13 +17,26 @@ const commitsUrl = (key: string) => `/api/subjects?view=commits&key=${encodeURIC
 const detailUrl = (id: string) => `/api/subjects?key=${encodeURIComponent(`delivery:${id}`)}`;
 const labeled = (label: string, control: HTMLElement) => tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, label), control);
 
-export async function pendingId(key: string, payload: object): Promise<string> {
+type PendingStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+async function pendingIntent(key: string, payload: object, storage: PendingStorage) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(payload)));
   const fingerprint = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
   const storeKey = `xuanwu:review:${key}:${fingerprint}`;
-  const id = sessionStorage.getItem(storeKey) ?? crypto.randomUUID();
-  sessionStorage.setItem(storeKey, id);
-  return id;
+  const id = storage.getItem(storeKey) ?? crypto.randomUUID();
+  storage.setItem(storeKey, id);
+  return { id, storeKey };
+}
+
+export async function pendingId(key: string, payload: object): Promise<string> {
+  return (await pendingIntent(key, payload, sessionStorage)).id;
+}
+
+/** 没收到回执时保留原编号；已收下后再发同一句，就是新的请求。 */
+export async function submitIntent<T>(key: string, payload: object, submit: (id: string) => Promise<T>, storage: PendingStorage = sessionStorage): Promise<T> {
+  const { id, storeKey } = await pendingIntent(key, payload, storage);
+  const result = await submit(id);
+  if (storage.getItem(storeKey) === id) storage.removeItem(storeKey);
+  return result;
 }
 
 /** 会话转录刷新时，同一个选版表单保留焦点和输入。 */

@@ -300,6 +300,11 @@ export class Nodes {
     trusted: id => this.o.devices.all().some(one => one.id === id && one.kind !== "node" && one.firstAt !== undefined),
     inspect: input => this.inspectTarget(input), send: (...args) => this.deliveryCall(...args),
   });
+  transferIssueImage(nodeId: string, path: string, log: Log, active: () => boolean) {
+    if (!this.abouts.get(nodeId)?.delivery?.issueImages) throw new Refused("请先更新执行机，再派带图片的任务");
+    const generation = this.connections.get(nodeId);
+    return this.transfer(path, undefined, nodeId, log, () => !!generation && generation === this.connections.get(nodeId) && active());
+  }
   readonly changePreflight = this.releases.preflight;
   readonly effectOptions = this.releases.effects;
   readonly resolveReleaseTarget = this.releases.resolve;
@@ -557,7 +562,6 @@ export class Nodes {
     return [...this.o.hands.about().coders, ...this.all().flatMap(one => (this.abouts.get(one.id)?.coders ?? []).map(({ id, name, problem }) => ({ id: `${id}@${one.name}`, name: `${name}（${one.name}）`, problem: this.online(one.id) ? problem : `${one.name} 没连着` })))];
   }
 
-  /** 搬文件和给远端派带图的活共用分片传输；返回目标电脑实际保存的路径。 */
   private async transfer(path: string, from: string | undefined, to: string | undefined, log: Log, active: () => boolean): Promise<string> {
     const call = crypto.randomUUID();
     for (let offset = 0; ;) {

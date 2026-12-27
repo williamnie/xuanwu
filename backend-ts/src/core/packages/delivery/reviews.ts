@@ -80,7 +80,10 @@ export class Reviews {
   }
 
   list() {
-    return this.core.store.all<DeliveryRow>("select * from deliveries where kind='review' and source_key not like 'change:%' order by updated_at desc, delivery_id limit 100").map(row => this.view(row));
+    return this.core.store.all<DeliveryRow>(`select * from deliveries where kind='review' and source_key not like 'change:%'
+      and (phase not in ('done','failed','stopped') or delivery_id in
+        (select delivery_id from deliveries where kind='review' and source_key not like 'change:%' order by updated_at desc, delivery_id limit 100))
+      order by updated_at desc, delivery_id`).map(row => this.view(row));
   }
 
   private view(row: DeliveryRow) {

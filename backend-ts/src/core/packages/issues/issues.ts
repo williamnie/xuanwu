@@ -124,7 +124,8 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     // 明确图片要送到看板确认的那台，避免助手名里的 @电脑 改变去向。
     project: at.project, ...(at.machine === here && !one.files.length ? {} : { machine: at.machine }), ...(one.agent ? { agent: one.agent } : {}), ...(one.speed ? { speed: one.speed } : {}), ...(one.then ? { then: one.then } : {}),
     // 开过工的才接得上；换了地方的接不上。
-    ...((jobOf(one)?.progress || resuming(one)) && at.machine === one.machine && at.project === one.project ? { continue: one.job } : {}),
+    ...(one.job && at.machine === one.machine && at.project === one.project
+      ? host?.changeJob(one.job) ? { resumeIssueJob: one.job } : jobOf(one)?.progress || resuming(one) ? { continue: one.job } : {} : {}),
   });
   /** 现在还轮不到它的原因。 */
   function blocked(one: Issue, at: { machine: string; project: string }): string | undefined {
@@ -243,7 +244,6 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   }
 
   // —— 挪状态 ——
-
   const pick = (args: { issues: unknown[] }) => args.issues.map(one => book.get(idOf(one)));
   // 已发出的确认卡也要能比对版本，内部标记不跟显示名走。
   const versions = (list: Issue[]) => list.map(one => `I${one.id}@${one.rev}`).join(" ");
@@ -285,7 +285,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     book.tx(() => {
       let tail = to === "queued" ? book.queueTail() : 0;
       for (const one of list) {
-        if (running(one)) stops.push(one);
+        if (running(one) || to !== "done" && one.job && host!.changeJob(one.job)) stops.push(one);
         book.set(one.id, to === "queued" ? { status: to, note, waiting: "", act, nodded: one.rev, checking: null, queued: one.status === "doing" ? 0 : tail++ } : { status: to, note, waiting: "", checking: null, queued: null });
         book.log(one.id, who, `${STATUS[one.status]} → ${STATUS[to]}${note ? `：${note}` : ""}`);
       }
@@ -378,7 +378,12 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   return {
     id: "issues",
     subjectIssues: () => book.live().map(one => ({ ...one, bind: projectId(one.bind) })),
-    changeIssueCurrent({ id, rev, act, job, deliveryId }) { const one = book.find(id); return one?.rev === rev && one.act === act && one.job === job && one.deliveryId === deliveryId && one.status === "doing"; },
+    changeIssueCurrent: (target, retry) => book.isCurrent(target, retry),
+    changeIssueMaterials(id, job) {
+      const one = book.get(id);
+      return { issueTitle: signal => usageFrom.run({ source: "title", job, issueId: id }, () => issueTitle(one, signal)),
+        ...(one.files.length ? { issueImages: () => handImages(one) } : {}) };
+    },
     bindIssueRepair: target => book.bindRepair(target),
     forUsage(id) {
       const one = book.find(id);
@@ -386,15 +391,16 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     },
     finished: (from, to) => book.where("status='done' and updated_at>=? and updated_at<?", from, to).map(one => ({ ...one, ...seen(one) })),
     skills: [packaged ? join(dirname(process.execPath), "skills/issue-loop") : join(import.meta.dir, "issue-loop")],
-    open: given => { host = given; nextLook = 0; },
+    open: given => { host = given; nextLook = 0; book.recoverOffline(given); },
     close: () => { host = undefined; },
     tick() {
       if (!host) return;
       const now = o.now();
       const limited = paused();
-      for (const one of book.where("status='doing'")) {
+      for (const one of book.where("status='doing' or (status='needs_user' and delivery_id is not null)")) {
         const managed = one.job && host.changeJob(one.job);
         if (managed) { book.syncDelivery(one, managed); continue; }
+        if (one.status === "needs_user") continue;
         const job = jobOf(one);
         if (!one.checking && job?.state !== "running") {
           if (!job || !defer(one, job)) over(one, job);

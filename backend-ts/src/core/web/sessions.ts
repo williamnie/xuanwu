@@ -4,7 +4,7 @@ import type { AppAgentSession, AppAgentSessionList, AppAgentSessionSummary, AppS
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { button, clockText, dayText, icon, type Kid, note, paint, prose, tag } from "./dom.ts";
 import { localize, t } from "./i18n.ts";
-import { pendingId, reviewRequestPanel, subject, subjectError } from "./reviewPanel.ts";
+import { reviewRequestPanel, subject, subjectError, submitIntent } from "./reviewPanel.ts";
 import { watchRequestPanel } from "./sessionWatch.ts";
 import { takeoverRequestPanel } from "./takeover.ts";
 
@@ -141,8 +141,11 @@ function sessionReply(subjectKey: string, reload: () => Promise<void>) {
     refresh();
     const payload = { op: "replySession", subjectKey, version: bound, text: input.value };
     try {
-      const receipt = await subject<{ result: AppSessionMessage }>("/api/subject", { ...payload, requestId: await pendingId(subjectKey, payload) });
-      accepted = receipt.result.message_id;
+      accepted = await submitIntent(subjectKey, payload, async requestId => {
+        const receipt = await subject<{ result: AppSessionMessage }>("/api/subject", { ...payload, requestId });
+        if (!receipt?.result?.message_id || receipt.result.client_message_id !== requestId) throw new Error();
+        return receipt.result.message_id;
+      });
       input.value = "";
       bound = "";
       await reload();

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Refused } from "../../turn.ts";
 import type { InspectResult } from "../node/deliveryWire.ts";
+import type { Store } from "../../db.ts";
 import type { ChangeFacts } from "./changeTypes.ts";
 
 export interface Candidate extends ChangeFacts { paths: string[]; mixed: string[]; outbound?: "changed" | "unknown" | "unchanged" }
@@ -23,4 +24,10 @@ export function candidateOf(before: ChangeFacts, after: ChangeFacts, paths: Set<
     (paths.has(file.path) || JSON.stringify(file) !== JSON.stringify(current.get(file.path)))).map(file => file.path);
   for (const file of after.dirty) if (JSON.stringify(file) !== JSON.stringify(old.get(file.path))) paths.add(file.path);
   return { ...after, paths: [...paths].sort(), mixed };
+}
+
+/** 补做前用最近一版防止覆盖，验收范围和主人原有的改动始终从本轮第一次开工算。 */
+export function originalFacts(store: Store, row: { delivery_id: string; rev: number }): ChangeFacts | undefined {
+  const initial = store.get("select baseline_json from delivery_attempts where delivery_id=? and rev=? order by rowid limit 1", row.delivery_id, row.rev);
+  return initial?.baseline_json ? JSON.parse(initial.baseline_json) : undefined;
 }

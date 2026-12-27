@@ -7,6 +7,7 @@ export type ChangeLimit = "local" | "commit" | "push" | "deploy";
 export type ChangeFacts = GitIdentity & { dirty: DirtyFile[]; hasRemote: boolean };
 export interface ChangeTarget { nodeId: string; cwd: string }
 export interface ChangeTransport {
+  transferIssueImage?(nodeId: string, path: string, log: import("../../package.ts").Log, active: () => boolean): Promise<string>;
   changeTarget(args: Record<string, unknown>): ChangeTarget;
   inspectTarget(input: unknown, signal?: AbortSignal): Promise<InspectResult>;
   changePreflight?(target: ChangeTarget, before: ChangeFacts): Promise<{ profile: ReleaseProfile; remoteBefore: string | null } | undefined>;

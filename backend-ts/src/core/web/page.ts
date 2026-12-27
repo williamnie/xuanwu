@@ -14,7 +14,7 @@ import { watchResultPanel } from "./sessionWatch.ts";
 import { followupPanel } from "./followup.ts";
 import { takeoverResultPanel } from "./takeover.ts";
 import { snoozeButton } from "./snooze.ts";
-import { cardsOn, itemOf, jobTitle, pageOf, waitingCount } from "./homeRows.ts";
+import { canReportCard, cardsOn, itemOf, jobTitle, pageOf, waitingCount } from "./homeRows.ts";
 import { sidebar } from "./nav.ts";
 import { type CreateIssue, newIssue } from "./newIssue.ts";
 import { needsAttention, settingsPanel, settingsRoute } from "./settings.ts";
@@ -35,6 +35,7 @@ const sayKey = sendKey();
 let draft = onReload();
 let editingCare = false;
 const reported = new Set<string>();
+let unseen = new Set<string>();
 
 const post = async (path: string, body: unknown): Promise<boolean> => !!await ask(path, body);
 async function ask(path: string, body: unknown, report = say): Promise<Record<string, unknown> | undefined> {
@@ -288,8 +289,10 @@ function render(): void {
   }
   if (draft) { restore(draft); draft = undefined; }
   dock.say(heard?.how === "system" ? said : said && t("lastReply", said), s.thinking?.from === "owner");
+  const showable = cards.waiting.filter(item => item.kind === "countdown" || item.kind === "card" || item.kind === "later");
+  unseen = new Set([...showable, ...cards.grants].filter(item => !item.seen).map(item => item.ref));
+  for (const ref of reported) if (!unseen.has(ref)) reported.delete(ref);
   tickClock();
-  reportSeen(cards);
 }
 
 const now = () => Date.now() + (state?.skew ?? 0);
@@ -304,17 +307,28 @@ function tickClock(): void {
     const left = Math.max(0, Math.ceil((Number(at.dataset.due) - now()) / 1000));
     at.textContent = left ? t("startsIn", left) : t("imminent");
   }
+  // 滚进画面、关掉弹窗后不一定有新快照，随已有的倒计时更新再看一次。
+  if (unseen.size > reported.size) reportSeen();
 }
 
 /** 真画到屏幕上、页面也开在眼前，才告诉玄武“看见了”，倒计时从这时起数。 */
-function reportSeen(s: ReturnType<typeof cardsOn>): void {
-  if (document.visibilityState !== "visible") return;
-  const fresh = [...s.waiting, ...s.grants].filter(item => !item.seen).map(item => item.ref);
-  for (const ref of [...reported]) if (!fresh.includes(ref)) reported.delete(ref);
-  const refs = fresh.filter(ref => !reported.has(ref));
-  if (!refs.length) return;
-  for (const ref of refs) reported.add(ref);
-  requestAnimationFrame(() => requestAnimationFrame(async () => { if (!await post("shown", { refs })) for (const ref of refs) reported.delete(ref); }));
+let framePending = false;
+function reportSeen(): void {
+  if (framePending || !linked || document.visibilityState !== "visible") return;
+  framePending = true;
+  requestAnimationFrame(() => requestAnimationFrame(async () => {
+    framePending = false;
+    if (!linked || state?.onboarding) return;
+    const refs: string[] = [];
+    for (const card of desk.querySelectorAll<HTMLElement>("[data-ref]")) {
+      const ref = card.dataset.ref;
+      if (!ref || !unseen.has(ref) || reported.has(ref) || !canReportCard(card)) continue;
+      refs.push(ref);
+      reported.add(ref);
+      if (refs.length === 100) break;
+    }
+    if (refs.length && !await post("shown", { refs })) for (const ref of refs) reported.delete(ref);
+  }));
 }
 
 const detail = (text: string) => text ? tag("div", "detail", {}, text) : null;

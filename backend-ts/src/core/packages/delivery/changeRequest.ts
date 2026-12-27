@@ -36,3 +36,8 @@ export function changeScope(task: string, ownerWords: string, requested: unknown
   }
   return { limit: requested };
 }
+
+/** 新请求及同一候选重新申请，都保留主人要求“先问我”的限制。 */
+export function askBeforeShip(task: string, owner = "") {
+  return /(?:问我|我确认|我同意|我批准|我点头).{0,8}(?:再|才)(?:推|上线|发布|部署)|(?:推|上线|发布|部署).{0,8}先问我/.test(owner + "\n" + task);
+}

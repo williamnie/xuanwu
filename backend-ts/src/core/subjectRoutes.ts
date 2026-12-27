@@ -1,5 +1,5 @@
 import { Value } from "@sinclair/typebox/value";
-import { AppAnswerSubjectSchema, AppCheckWatchSchema, AppDraftReleaseScopeSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema,
+import { AppAnswerSubjectSchema, AppCloseUnreceivedSchema, AppCheckWatchSchema, AppDraftReleaseScopeSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema,
   type AppAnswerSubject, type AppCheckWatch, type AppDraftReleaseScope, type AppPickWatchCommit, type AppPrepareEffect, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTakeover, type AppTodoChange, type AppWatchNext } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import { projectSubjects, subjectProjection, subjectVersion } from "./subjects.ts";
@@ -82,13 +82,13 @@ export async function readSubjects(core: Core, path: string, url: URL, owner: Su
   if (filter && filter !== "other" && (!/^[1-9]\d*$/.test(filter) || !Number.isSafeInteger(Number(filter)))) return problem(400, "项目编号不对");
   const project = filter === "other" ? null : filter ? Number(filter) : undefined;
   const { snapshot, later } = subjectProjection(core, [], key ? undefined : project);
-  if (view === "snoozed") return json({ ...snapshot, rows: projectSubjects([], later, project).rows });
+  if (view === "snoozed") return json({ ...snapshot, rows: projectSubjects([], later, project).rows.slice(0, 100) });
   if (view === "today" || view === "upcoming" || view === "undated") return json({
     zone: core.todos.zone, today: core.todos.today, todos: core.todos.mine(view),
     counts: snapshot.counts, snapshotVersion: snapshot.snapshotVersion,
   });
   if (view !== null) return problem(400, "没有这个视图");
-  if (!key) return json(snapshot);
+  if (!key) return json({ ...snapshot, rows: snapshot.rows.slice(0, 100) });
   const matched = snapshot.rows.find(one => one.subjectKey === key || one.deliveryId && `delivery:${one.deliveryId}` === key);
   if (matched) return json({ snapshotVersion: snapshot.snapshotVersion, row: matched });
   const id = /^delivery:([a-f0-9-]{36})$/.exec(key)?.[1], found = id && delivery?.get(id);
@@ -107,6 +107,27 @@ function reviewFields(args: AppSubjectReview) {
 }
 
 export async function writeSubject(core: Core, body: unknown, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
+  if (Value.Check(AppCloseUnreceivedSchema, body)) {
+    if (!owner.current()) return unauthorized();
+    if (!owner.device) return problem(403, "请用原来那台设备核对请求");
+    const { requestId, subjectKey } = body;
+    // 只处理能在同一事务里核对并登记的表单。已有外发计划不能当作丢失的表单撤回。
+    if (!/^(?:todo:(?:new|[1-9]\d*(?::question|:pickCommit)?)|session:[0-9a-f]{64}|action:A[1-9]\d*|grant:G[1-9]\d*|card:.+|delivery:[a-f0-9-]{36}:prepare)$/.test(subjectKey)) {
+      return problem(400, "只有待办、稍后和会话表单可以这样撤回");
+    }
+    // 与原操作共用设备、编号和写事务。先到的那一方决定结果，迟到的提交不能生效。
+    return core.store.tx(() => {
+      const previous = receipt(core, owner.actor, requestId);
+      if (previous) {
+        const answer = JSON.parse(previous.result_json);
+        return answer.subjectKey === subjectKey ? json(answer) : problem(409, "这个编号属于另一件事");
+      }
+      const answer = { requestId, subjectKey, state: "rejected" }, now = core.clock.now();
+      core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)",
+        owner.actor, requestId, subjectKey, body.op, "", "", answer.state, JSON.stringify(answer), now, now);
+      return json(answer);
+    });
+  }
   if (Value.Check(AppCheckWatchSchema, body)) return checkWatch(core, body, owner);
   if (Value.Check(AppWatchNextSchema, body) || Value.Check(AppPickWatchCommitSchema, body) || Value.Check(AppTakeoverSchema, body)) return await updateSessionTask(core, body, owner);
   if (Value.Check(AppReplySessionSchema, body)) {

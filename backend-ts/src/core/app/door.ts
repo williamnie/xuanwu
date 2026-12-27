@@ -3,7 +3,7 @@ import { ownerError } from "../ownerError.ts";
 import type { AppAgentList } from "../../app/appAgentsContract.ts";
 import { appMeta, type AppFeedPage, type AppStreamEvent, checkAppContract } from "../../app/appContract.ts";
 import { NODE_AGENT_PATH_PREFIX } from "../../nodes/protocol.ts";
-import { type Attached, MAX_FILE } from "../attachments.ts";
+import { type Attached, filesOf, MAX_FILE } from "../attachments.ts";
 import { MINUTE } from "../clock.ts";
 import type { Core } from "../core.ts";
 import type { Mail } from "../inbox.ts";
@@ -281,24 +281,34 @@ export class Door {
     // 没等到回音又发来的，编号一样，只记一句，照样答原来那一句。放在请求头里，老玄武不认也不会拒收。
     const key = `app:${device.id}:${given ?? crypto.randomUUID()}`;
     const mailOf = () => core.store.get<Mail>("select * from inbox where key=?", key);
-    let files: Attached[];
-    try { files = mailOf() ? [] : core.attachments.pick(body.attachments); } catch (error) { if (error instanceof Refused) return this.refusal(400, error.message); throw error; }
-    if ((!text && !files.length) || text.length > TEXT_MAX) return this.refusal(400, "一句话最多 4000 字，也不能是空的");
     const card = body.card_ref as { id?: unknown; updated_at?: unknown } | undefined;
     const cardId = typeof card?.id === "string" ? card.id : "";
     const question = /^subject-question:T([1-9]\d*):([a-f0-9]{64})$/.exec(cardId);
-    const ref = parseRef(cardId);
-    const about = ref?.kind === "A" ? core.gate.row(ref.id) : undefined;
-    if (question) {
-      if (!text || files.length) return this.refusal(400, "这张问题卡只收文字答复");
-      const old = mailOf();
-      if (old && (old.body !== text || old.todo !== Number(question[1]))) return this.refusal(409, "这句的编号已经用过");
-      if (!old) core.todos.answer(`todo:${question[1]}:question`, question[2], { text }, device.name, undefined, key);
-    } else core.ownerSays(text, device.name, key, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`, files, undefined, device.id);
+    const old = mailOf();
+    if (old) {
+      // 原件可能已不在了。重试只核对当时收下的附件编号，不能再交一份给模型。
+      const ids = body.attachments ?? [];
+      if (old.body !== text || old.todo !== (question ? Number(question[1]) : null) || !Array.isArray(ids)
+        || JSON.stringify([...new Set(ids)]) !== JSON.stringify(filesOf(old).map(file => file.id))) {
+        return this.refusal(409, "这句的编号已经用过");
+      }
+    } else {
+      let files: Attached[];
+      try { files = core.attachments.pick(body.attachments); } catch (error) { if (error instanceof Refused) return this.refusal(400, error.message); throw error; }
+      if ((!text && !files.length) || text.length > TEXT_MAX) return this.refusal(400, "一句话最多 4000 字，也不能是空的");
+      if (question) {
+        if (!text || files.length) return this.refusal(400, "这张问题卡只收文字答复");
+        core.todos.answer(`todo:${question[1]}:question`, question[2], { text }, device.name, undefined, key);
+      } else {
+        const ref = parseRef(cardId);
+        const about = ref?.kind === "A" ? core.gate.row(ref.id) : undefined;
+        core.ownerSays(text, device.name, key, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`, files, undefined, device.id);
+      }
+    }
     this.o.used(device.name);
-    const mail = mailOf()!;
-    const id = core.store.get("select id from conversation where how='owner' and at=? and channel=? and text=?", mail.received_at, mail.channel, mail.body)?.id;
-    const accepted = { ok: true, turn_id: `c${id}`, at: new Date(core.clock.now() - this.o.skew()).toISOString() };
+    const mail = old ?? mailOf()!;
+    const id = core.store.get("select id from conversation where how='owner' and at=? and channel=? and text=? and files=?", mail.received_at, mail.channel, mail.body, mail.files)?.id;
+    const accepted = { ok: true, turn_id: `c${id}`, at: new Date(mail.received_at - this.o.skew()).toISOString() };
     if (!request.headers.get("accept")?.includes("text/event-stream")) return Response.json(accepted);
     // 收下就先答一声，手机上显示“正在想”；答完、作废或等太久再收尾。回话本身从事件流走。
     return eventStream(request.signal, BEAT, (send, close) => {

@@ -4243,6 +4243,56 @@
         }
       ]
     },
+    "app.close_unreceived.v1": {
+      "additionalProperties": false,
+      "$id": "app.close_unreceived.v1",
+      "type": "object",
+      "required": [
+        "op",
+        "requestId",
+        "subjectKey"
+      ],
+      "properties": {
+        "op": {
+          "const": "closeUnreceived",
+          "type": "string"
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        },
+        "subjectKey": {
+          "minLength": 1,
+          "maxLength": 200,
+          "type": "string"
+        }
+      }
+    },
+    "app.subject_rejected.v1": {
+      "additionalProperties": false,
+      "$id": "app.subject_rejected.v1",
+      "type": "object",
+      "required": [
+        "requestId",
+        "subjectKey",
+        "state"
+      ],
+      "properties": {
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        },
+        "subjectKey": {
+          "minLength": 1,
+          "maxLength": 200,
+          "type": "string"
+        },
+        "state": {
+          "const": "rejected",
+          "type": "string"
+        }
+      }
+    },
     "app.reply_session.v1": {
       "additionalProperties": false,
       "$id": "app.reply_session.v1",

@@ -96,15 +96,39 @@ export class Book {
   log(id: number, who: string, text: string): void { this.db.query("insert into history (issue, at, who, text) values (?,?,?,?)").run(id, this.now(), who, text); }
   tx<T>(work: () => T): T { return this.db.transaction(work)(); }
 
-  syncDelivery(one: Issue, delivery: { deliveryId: string; version: number; phase: string; reason?: string }): void {
-    if (one.deliveryId !== delivery.deliveryId || one.deliveryVersion >= delivery.version) return;
+  isCurrent({ id, rev, act, job, deliveryId }: import("../delivery/issueChange.ts").IssueBinding, retry = false): boolean {
+    const one = this.find(id);
+    return one?.rev === rev && one.act === act && one.job === job && one.deliveryId === deliveryId &&
+      (one.status === "doing" || retry && (one.status === "needs_user" || one.status === "done"));
+  }
+
+  recoverOffline(host: import("../../package.ts").Host) {
+    for (const one of this.where("status='needs_user' and delivery_id is not null")) {
+      const delivery = one.job ? host.changeJob(one.job) : undefined;
+      if (delivery?.reconnecting) this.syncDelivery(one, delivery);
+    }
+  }
+
+  syncDelivery(one: Issue, delivery: { deliveryId: string; version: number; rev: number; phase: string; reason?: string;
+    reconnecting?: boolean; jobRef: string; issue?: { id: number; rev: number; act: string } }): void {
+    const { issue } = delivery;
+    if (one.deliveryId !== delivery.deliveryId || one.job !== delivery.jobRef || !issue || one.id !== issue.id ||
+      one.act !== issue.act || one.rev !== issue.rev) return;
+    if (one.status === "needs_user" && delivery.rev === 1) {
+      // 旧版把失联当成要主人处理。只接回原来那一版原话仍在的单，主人已经改过的不碰。
+      if (delivery.reconnecting && one.deliveryVersion === delivery.version && one.note === delivery.reason) {
+        this.set(one.id, { status: "doing" });
+      }
+      return;
+    }
+    if (one.deliveryVersion >= delivery.version) return;
     const status = delivery.phase === "delivered" || delivery.phase === "manual" ? "done"
-      : delivery.phase === "blocked" || delivery.phase === "failed" || delivery.phase === "unknown" ? "needs_user"
+      : delivery.phase === "blocked" || delivery.phase === "failed" || delivery.phase === "unknown" && !delivery.reconnecting ? "needs_user"
       : delivery.phase === "stopped" ? "triage" : "doing";
     const note = delivery.reason ?? (delivery.phase === "checking" ? "改动已取证，等逐条验收" : "");
     this.tx(() => {
       const { changes } = this.db.run(`update issues set status=?, delivery_version=?, note=?, checking_at=null, updated_at=max(updated_at+1,?)
-        where id=? and rev=? and job=? and delivery_id=? and delivery_version<? and status='doing'`,
+        where id=? and rev=? and job=? and delivery_id=? and delivery_version<? and status in ('doing','needs_user')`,
       [status, delivery.version, note, this.now(), one.id, one.rev, one.job, delivery.deliveryId, delivery.version]);
       if (changes && (status !== "doing" || note && note !== one.note)) this.log(one.id, "程序", note || STATUS[status]);
     });

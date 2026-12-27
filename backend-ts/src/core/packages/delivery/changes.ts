@@ -7,15 +7,16 @@ import type { Cause } from "../../gateRows.ts";
 import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport, OriginalSessionGuard } from "./changeTypes.ts";
 import { createDeliveryStore, createChangeStore } from "./store.ts";
 import { REVIEW_UNCHECKED } from "../node/reviewRunner.ts";
-import { type ChangeCheck, checkCoverage, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
+import { type ChangeCheck, checkCoverage, isChangeCheck, MAX_REQUIREMENTS, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
 import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { changeSnapshot } from "../../followup/takeovers.ts";
-import { candidateOf, factsKey, sameRepository, viewFacts, type Candidate } from "./changeEvidence.ts";
+import { candidateOf, originalFacts, factsKey, sameRepository, viewFacts, type Candidate } from "./changeEvidence.ts";
 import type { ChangeReceipt, ChangeReport } from "../node/deliveryChangeWire.ts";
+import { issueContinuation, sendIssueImages } from "./issueChange.ts";
 import { editStart } from "./remoteChanges.ts";
 import { ResultExtensions } from "./resultExtension.ts";
-import { changeScope, checkEditedRemote, parseTask } from "./changeRequest.ts";
+import { askBeforeShip, changeScope, checkEditedRemote, parseTask } from "./changeRequest.ts";
 
 type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
 interface ChangeRow {
@@ -24,6 +25,7 @@ interface ChangeRow {
 }
 interface Request {
   source: "chat" | "issue" | "followup"; act: string; limit: ChangeLimit; original: string; task: string; error?: string;
+  resume?: ChangeAuthor; askBeforeShip?: boolean;
   retest?: { source: EffectSource; rev: number; action: number };
   takeover?: { fingerprint: string; actionId: number; session: OriginalSessionGuard; owns?: string[] };
   target: ChangeTarget; args: Record<string, unknown>; issue?: { id: number; rev: number };
@@ -41,7 +43,6 @@ const editKeys = ["project", "machine", "agent", "model", "effort", "speed", "is
 export class Changes {
   private readonly pending = new Set<string>();
   private readonly observations = new Map<string, Set<Promise<void>>>();
-  private readonly args = new Map<string, Pick<Record<string, unknown>, "issueTitle" | "issueImages">>();
   private readonly abort = new AbortController();
   private readonly polled = new Map<string, number>();
   readonly extensions: ResultExtensions;
@@ -63,11 +64,12 @@ export class Changes {
     const { limit, error } = changeScope(task, cause?.from === "owner" ? cause.words : "", args.then);
     const parsed = parseTask(task);
     if (error) parsed.error = error;
-    if (args.continue) parsed.error = "请先核对原来的交付和作者会话，这次还没有续派";
+    if (args.continue && !issue) parsed.error = "请先核对原来的交付和作者会话，这次还没有续派";
     const workerArgs = Object.fromEntries(editKeys.flatMap(key => typeof args[key] === "string" || typeof args[key] === "number" ? [[key, args[key]]] : []));
-    const request: Request = { source, act, limit, original: task, ...parsed, target, args: workerArgs, from, issue };
+    const resume = issue && issueContinuation(this.core, args.resumeIssueJob, issue.id, target, args.agent);
+    const request: Request = { source, act, limit, original: task, ...parsed, target, args: workerArgs, from, issue, resume,
+      askBeforeShip: askBeforeShip(task, cause?.from === "owner" ? cause.words : "") || undefined };
     const row = this.reserve(key, request);
-    if (issue && row.phase === "preparing") this.args.set(row.delivery_id, { issueTitle: args.issueTitle, issueImages: args.issueImages });
     queueMicrotask(() => this.kick(row));
     return row.job_id;
   }
@@ -121,6 +123,7 @@ export class Changes {
     const row = this.row(id);
     if (!row || row.phase !== "ready" || !row.candidate_id) return undefined;
     const extended = this.extensions.current(id, row.rev, row.version);
+    if (!this.currentIssue(row, requestOf(row), !!extended)) return undefined;
     if (extended) return extended;
     const input = requestOf(row), view = this.forJob(row.job_id), raw = this.attempt(row)?.receipt_json;
     const initial = this.core.store.get<{ baseline_json: string | null; profile_json: string | null }>(
@@ -133,7 +136,7 @@ export class Changes {
     return { deliveryId: id, version: subjectVersion([id, row.rev, row.version]), rev: row.rev, candidateId: row.candidate_id,
       attemptId: row.attempt_id, nodeId: input.target.nodeId, cwd: input.target.cwd, oid, basis: before.head,
       repository: { root, gitDir, commonDir, branch, objectFormat }, limit: input.limit, profileRevision: profile.revision, todoId: input.from.todo,
-      askBeforeShip: /(?:问我|我确认|我同意|我批准|我点头).{0,8}(?:再|才)(?:推|上线|发布|部署)|(?:推|上线|发布|部署).{0,8}先问我/.test(input.original),
+      askBeforeShip: input.askBeforeShip ?? askBeforeShip(input.original),
       author: { jobRef: `J${row.job_id}`, agent: author.agent, thread: author.thread } };
   }
   effectFinished(plan: EffectPlan, passed: boolean, message: string) {
@@ -144,7 +147,8 @@ export class Changes {
   }
   subjects() {
     return this.core.store.all<ChangeRow & { updated_at: number }>(
-      "select * from deliveries where kind='change' order by updated_at desc limit 100").map(row => {
+      `select * from deliveries where kind='change' and (phase not in ('delivered','manual','failed','stopped','blocked')
+        or delivery_id in (select delivery_id from deliveries where kind='change' order by updated_at desc limit 100)) order by updated_at desc`).map(row => {
       const input = requestOf(row);
       return { deliveryId: row.delivery_id, rev: row.rev, version: row.version, phase: row.phase, reason: row.reason,
         title: input.original.split("\n", 1)[0], todo: input.from.todo, issue: input.issue?.id,
@@ -171,7 +175,9 @@ export class Changes {
       deliveryId: row.delivery_id, rev: row.rev, version: row.version, attemptId: row.attempt_id, phase: row.phase, limit: input.limit, source: input.source,
       reason: row.reason ?? undefined, candidateId: row.candidate_id,
       requirements: requirementsOf(input.task), verdict: row.outcome_json ? JSON.parse(row.outcome_json) as Verdict : undefined,
-      before: attempt?.baseline_json ? JSON.parse(attempt.baseline_json) as ChangeFacts : undefined,
+      issue: input.issue && { ...input.issue, act: input.act }, jobRef: `J${id}`,
+      reconnecting: row.phase === "unknown" && input.target.nodeId !== "local",
+      before: originalFacts(this.core.store, row),
       candidate,
       evidence: evidence.map(({ id, command, exit_code, observed_at, observed_key }): Evidence =>
         ({ id, command, exitCode: exit_code, at: observed_at, coversCandidate: observed_key !== null && observed_key === fingerprint })),
@@ -288,11 +294,11 @@ export class Changes {
     return true;
   }
 
-  private currentIssue(row: ChangeRow, request: Request): boolean {
+  private currentIssue(row: ChangeRow, request: Request, retry = false): boolean {
     const { issue, takeover, from, retest } = request;
     if (retest && (!from.todo || !this.core.watches.repairs.active(from.todo, retest.rev, retest.action, retest.source))) return false;
     if (takeover && (!from.todo || !this.core.takeovers?.isActive(from.todo, takeover.actionId))) return false;
-    return !issue || this.core.packages.some(pack => pack.changeIssueCurrent?.({ ...issue, act: request.act, job: `J${row.job_id}`, deliveryId: row.delivery_id }) === true);
+    return !issue || this.core.packages.some(pack => pack.changeIssueCurrent?.({ ...issue, act: request.act, job: `J${row.job_id}`, deliveryId: row.delivery_id }, retry) === true);
   }
 
   private ask(row: ChangeRow, target: ChangeTarget) {
@@ -303,6 +309,7 @@ export class Changes {
     const request = requestOf(row), { core } = this, { target, limit } = request;
     const rawRepair = this.attempt(row)?.repair_json, repair = rawRepair ? JSON.parse(rawRepair) as Repair : undefined;
     if (request.error) return this.end(row, "blocked", request.error);
+    if (requirementsOf(request.task).length > MAX_REQUIREMENTS) return this.end(row, "blocked", `一次最多能核对 ${MAX_REQUIREMENTS} 条验收要求，请分成几件再开工`);
     if (repair && request.issue && !core.packages.some(pack => pack.bindIssueRepair?.({
       ...request.issue!, act: request.act, previousJob: repair.author.jobRef, job: `J${row.job_id}`, deliveryId: row.delivery_id,
     }) === true)) return this.end(row, "blocked", "看板的补做单已经变了");
@@ -319,7 +326,7 @@ export class Changes {
     const retest = request.retest?.source;
     if (retest && (preflight?.remoteBefore !== retest.oid || !repair && (before.dirty.length || before.head !== retest.oid ||
       !sameRepository(before, { ...before, ...retest.repository })))) return this.end(row, "blocked", "复测版本或工作区已变，没开始补做");
-    const author = repair?.author ?? retest?.author;
+    const author = repair?.author ?? retest?.author ?? request.resume;
     const takeover = request.takeover;
     if (takeover && (!repair && changeSnapshot(before) !== takeover.fingerprint || !request.from.todo ||
       !await core.takeovers?.mayLaunch(request.from.todo, takeover.actionId, takeover.session.checkpoint))) {
@@ -327,6 +334,12 @@ export class Changes {
       return;
     }
     if (core.dead || !this.currentIssue(row, request)) return;
+    const materials = request.issue && core.packages.find(pack => pack.changeIssueMaterials)?.changeIssueMaterials?.(request.issue.id, `J${row.job_id}`);
+    const active = () => !core.dead && this.row(row.delivery_id)?.version === row.version && this.currentIssue(row, request);
+    const issue = target.nodeId !== "local" && request.issue && materials?.issueImages
+      ? await sendIssueImages(core, this.transport, target.nodeId, request.issue.id, `J${row.job_id}`, materials.issueImages, active) : undefined;
+    if (!active()) return;
+    const task = repair ? `${request.task}\n\n验收没过，要补的是：${repair.reason}` : request.task;
     const { store } = core;
     const reserved = store.tx(() => {
       if (!this.update(row, "editing")) return undefined;
@@ -340,16 +353,16 @@ export class Changes {
     if (!reserved) return;
     if (!this.attempt(reserved)?.baseline_json) return this.end(reserved, "blocked", "同一个项目上还有一件事没核清，暂时不派第二个");
     if (target.nodeId !== "local") {
-      const start = editStart(this.link(reserved), target, request.args, before, limit, request.act, request.task, author, takeover?.session);
+      const start = editStart(this.link(reserved), target, request.args, before, limit, request.act, task, author, takeover?.session);
+      if (issue) start.issue = issue;
       const outcome = await this.transport.remoteChanges!.start(start).catch(() => undefined);
       if (outcome) this.remoteResult(reserved, outcome);
       return;
     }
     const bound = { deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: target.nodeId, before, limit, author };
-    const args = { ...request.args, project: target.cwd, ...(repair && request.issue ? { issueTitle: async () => null } : this.args.get(row.delivery_id)) };
-    this.args.delete(row.delivery_id);
+    const args = { ...request.args, project: target.cwd, ...materials };
     try {
-      core.jobs.launchReserved(row.job_id, { task: repair ? `${request.task}\n\n验收没过，要补的是：${repair.reason}` : request.task, args, turn: request.from.turn, change: bound,
+      core.jobs.launchReserved(row.job_id, { task, args, turn: request.from.turn, change: bound,
         observe: fact => this.observe(reserved, fact), finish: (ok, result, failure) => this.completed(reserved, ok, result, failure) });
     } catch (error) { this.end(reserved, "failed", message(error, "编辑器没能开工")); }
     core.changed();
@@ -407,15 +420,15 @@ export class Changes {
     const request = requestOf(row), { target, limit } = request;
     const attempt = this.attempt(row);
     if (!attempt?.baseline_json || !attempt.receipt_json) return this.end(row, "blocked", "没有原执行者的完整回执");
-    const before = JSON.parse(attempt.baseline_json) as ChangeFacts;
+    const before = originalFacts(this.core.store, row);
+    if (!before) return this.end(row, "blocked", "第一次开工时的工作区记录找不到了");
     const receipt = JSON.parse(attempt.receipt_json) as EditReceipt;
     const ask = this.ask(row, target);
     const after = viewFacts(await this.transport.inspectTarget({ ...ask, kind: "local", includeDirty: true }, this.abort.signal));
     if (this.core.dead) return;
     if (!this.currentIssue(row, request) || !sameRepository(before, after) || after.hasRemote !== before.hasRemote)
       return this.end(row, "blocked", "开工单、仓库、分支或远端已变化，需要重新核对");
-    const repair = attempt.repair_json ? JSON.parse(attempt.repair_json) as Repair : undefined;
-    const paths = new Set<string>(repair?.expected.paths ?? []);
+    const paths = new Set<string>();
     if (before.head !== after.head && after.head) {
       const got = await this.transport.inspectTarget({ ...ask, kind: "candidate", oid: after.head, ...(before.head ? { base: before.head } : {}) }, this.abort.signal);
       if (this.core.dead) return;
@@ -555,7 +568,6 @@ export class Changes {
       this.mail(row, reason);
       return true;
     })) return;
-    this.args.delete(row.delivery_id);
     core.changed();
     core.loop.kick();
   }
@@ -573,6 +585,7 @@ export class Changes {
     if (row.phase === "unknown") return { confirmed: false, text: `J${id} 尚未确认停下` };
     const asking = this.core.store.tx(() => this.update(row, "stopped") ? this.row(row.delivery_id) : undefined);
     if (!asking) return { confirmed: false, text: `J${id} 状态变了，请重新核对` };
+    if (row.phase === "ready" && this.core.effects) return this.core.effects.stopDelivery(row.delivery_id, id);
     const child = row.phase === "reviewing" ? (JSON.parse(row.outcome_json ?? "{}") as Verdict).reviewId : undefined;
     const result = row.phase === "editing" ? await this.core.jobs.stopRegistered(id)
       : child ? await this.stopReview(child) : { confirmed: true, text: `J${id} 已停` };

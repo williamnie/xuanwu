@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { type ExternalSessionProvider, NativeSessionContinuationExecutor } from "../../../app/sessionContinuationExecutor.ts";
 import { DAY } from "../../clock.ts";
@@ -37,7 +37,7 @@ export interface HandsOptions {
   releaseVerifier?: ReturnType<typeof openReleaseProbe>;
 }
 /** 一台电脑说自己有什么。 */
-export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; attemptReceipts?: true; managedWrite?: string[]; effects?: Array<"push" | "deploy">; remoteFacts?: true; commitEvidence?: true; createdFileEvidence?: true } }
+export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; attemptReceipts?: true; managedWrite?: string[]; issueImages?: true; effects?: Array<"push" | "deploy">; remoteFacts?: true; commitEvidence?: true; createdFileEvidence?: true } }
 export type Hands = Awaited<ReturnType<typeof openHands>>;
 export const CHUNK = 1_000_000;
 const MOST = 200_000_000;
@@ -94,7 +94,16 @@ export async function openHands(o: HandsOptions) {
         one.id === wanted.toLowerCase() || one.name.toLowerCase() === wanted.toLowerCase()));
       if (!coder) throw new Refused("没有能安全接手这次修改的编辑器");
       const { deliveryId, rev, attemptId, nodeId, jobRef } = ask.link;
-      return workers.get("code")!.start({ id: jobRef, task: ask.task, args: { ...ask.options, agent: coder.id, project: ask.cwd },
+      const issue = ask.issue;
+      const images = issue?.images.map(name => {
+        const file = join(work, name);
+        if (!name.startsWith("issue-" + issue.id + "-") || basename(name) !== name || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+          throw new Refused("这张单的图片没有收齐，没开工");
+        }
+        return file;
+      });
+      return workers.get("code")!.start({ id: jobRef, task: ask.task, args: { ...ask.options, agent: coder.id, project: ask.cwd,
+        ...(issue && images ? { issueId: issue.id, issueTitle: async () => null, issueImages: () => images } : {}) },
         change: { deliveryId, rev, attemptId, nodeId, before, limit: ask.limit, author: ask.author }, observe, finish, log, progress() {} });
     },
   });
@@ -110,7 +119,7 @@ export async function openHands(o: HandsOptions) {
         sessions: sessions.now!().rows, working: sessions.working(), delivery: { v: 1, inspect: ["local", "candidate"], attemptReceipts: true,
           readOnly: coders.filter(one => one.looks !== false && !one.problem?.() && one.readOnly?.(work, "review-check") === true).map(one => one.id),
           managedWrite: coders.filter(one => one.managedWrite && !one.problem?.()).map(one => one.id),
-          remoteFacts: true, commitEvidence: true, createdFileEvidence: true,
+          issueImages: true, remoteFacts: true, commitEvidence: true, createdFileEvidence: true,
           effects: coders.some(one => one.strictResume && !one.problem?.()) ? ["push", ...(verifyRelease.configured ? ["deploy" as const] : [])] : [] } };
     },
     inspectTarget: (ask: unknown, log: Log, signal?: AbortSignal, current = rules()) =>

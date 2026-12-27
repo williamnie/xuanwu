@@ -19,6 +19,9 @@ const start = Type.Object({
   limit: Type.Union([Type.Literal("local"), Type.Literal("commit"), Type.Literal("push"), Type.Literal("deploy")]),
   expiresAt: time, block: Type.Array(text(2048), { maxItems: 256 }), options,
   author: Type.Optional(author),
+  issue: Type.Optional(Type.Object({ id: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+    images: Type.Array(Type.String({ pattern: "^issue-[0-9]+-[0-9]+(?:-[0-9]+)*[.](?:png|jpeg|gif|webp)$", maxLength: 128 }),
+      { minItems: 1, maxItems: 10, uniqueItems: true }) }, strict)),
   originalSession: Type.Optional(Type.Object({ id: text(240), agent: token, checkpoint: factKey }, strict)),
 }, strict);
 const evidence = Type.Object({ command: text(1200), code: Type.Union([Type.Integer({ minimum: -65535, maximum: 65535 }), Type.Null()]),

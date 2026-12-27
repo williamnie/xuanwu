@@ -84,6 +84,13 @@ export const AppPrepareEffectReceiptSchema = Type.Object({
   result: Type.Object({ effectId: Type.String(), actionRef: Type.String() }, strict),
 }, { ...strict, $id: "app.prepare_effect_receipt.v1" });
 const requestId = Type.String({ pattern: "^[A-Za-z0-9_-]{8,100}$" });
+const recoverableRequest = { requestId, subjectKey: text(200) };
+export const AppCloseUnreceivedSchema = Type.Object({
+  op: Type.Literal("closeUnreceived"), ...recoverableRequest,
+}, { ...strict, $id: "app.close_unreceived.v1" });
+export const AppSubjectRejectedSchema = Type.Object({
+  ...recoverableRequest, state: Type.Literal("rejected"),
+}, { ...strict, $id: "app.subject_rejected.v1" });
 export const AppReplySessionSchema = Type.Object({
   op: Type.Literal("replySession"), subjectKey: key, version, requestId, text: text(4000),
 }, { ...strict, $id: "app.reply_session.v1" });

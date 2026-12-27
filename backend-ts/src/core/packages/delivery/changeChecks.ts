@@ -3,13 +3,14 @@ import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
 const id = Type.String({ minLength: 1, maxLength: 100 });
+export const MAX_REQUIREMENTS = 12;
 export const ChangeCheckSchema = Type.Object({
   deliveryId: id, rev: Type.Integer({ minimum: 1 }), candidateId: id, attemptId: id,
   items: Type.Array(Type.Object({
     requirementId: id, verdict: Type.Union([Type.Literal("pass"), Type.Literal("fail"), Type.Literal("unknown")]),
     refs: Type.Array(Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }), { maxItems: 12, uniqueItems: true }),
     reason: Type.String({ minLength: 1, maxLength: 500 }),
-  }, { additionalProperties: false }), { minItems: 1, maxItems: 12 }),
+  }, { additionalProperties: false }), { minItems: 1, maxItems: MAX_REQUIREMENTS }),
 }, { additionalProperties: false });
 export type ChangeCheck = Static<typeof ChangeCheckSchema>;
 export const isChangeCheck = (input: unknown): input is ChangeCheck => Value.Check(ChangeCheckSchema, input);

@@ -50,6 +50,11 @@ export class Effects {
     }
     this.scopes = new ReleaseScopes(core, id => transport.trusted(id));
     this.conditional = new ConditionalPush(core, id => transport.trusted(id));
+    // 旧版在明确未执行时只结束了动作，交付和看板可能还一直占着队列。
+    if (core.changes) for (const row of core.store.all<EffectRow>(`
+      select e.* from delivery_effects e join deliveries d on d.delivery_id=e.delivery_id and d.rev=e.rev
+      where d.phase='ready' and d.candidate_id=e.candidate_id and e.occurred='no' and e.state in ('void','notStarted')
+    `)) core.changes.effectFinished(planOf(row), false, row.message ?? "这次交付没有开始");
   }
 
   action(): Action<{ effectId: string; version: number }> {
@@ -256,6 +261,14 @@ export class Effects {
   private row(id: string) { return this.core.store.get<EffectRow>("select * from delivery_effects where effect_id=?", id); }
   private job(id: number) { return this.core.store.get<EffectRow>("select * from delivery_effects where json_extract(plan_json,'$.nodeJobRef')=?", `J${id}`); }
   ownsJob(id: number): boolean { return !!this.job(id); }
+  activeFor(deliveryId: string): number[] {
+    return this.core.store.all<EffectRow>("select * from delivery_effects where delivery_id=? and state not in ('confirmed','void','notStarted','failed')", deliveryId)
+      .map(row => Number(planOf(row).nodeJobRef.slice(1)));
+  }
+  async stopDelivery(deliveryId: string, job: number) {
+    const stopped = await Promise.all(this.activeFor(deliveryId).map(id => this.stopJob(id)));
+    return { confirmed: stopped.every(one => one.confirmed), text: [`J${job} 已停`, ...stopped.map(one => one.text)].join("，") };
+  }
   stoppable(todo?: number): number[] {
     return this.core.store.all<EffectRow>("select * from delivery_effects where state not in ('confirmed','void','notStarted','failed')")
       .filter(row => todo === undefined || sourceOf(row).todoId === todo || this.core.watches.releases.byEffect(row.effect_id)?.todo === todo)
@@ -408,7 +421,8 @@ export class Effects {
   tick(): void {
     if (this.core.dead) return;
     const { store } = this.core;
-    for (const row of store.all<EffectRow>("select * from delivery_effects where state in ('planned','authorized') limit 30")) {
+    for (const row of store.all<EffectRow>(`select e.* from delivery_effects e join grants g on e.action_id=g.id
+      where e.state in ('planned','authorized') and g.state in ('void','late','failed','unclear') limit 30`)) {
       const gate = row.action_id && this.core.gate.row(row.action_id);
       if (gate && ["void", "late", "failed"].includes(gate.state)) this.outcome(row.effect_id, "void", "no", "fail", "这次批准已经取消");
       if (gate && gate.state === "unclear") this.outcome(row.effect_id, "notStarted", "no", "fail", "重启前还没发出执行请求");
@@ -487,7 +501,8 @@ export class Effects {
     store.tx(() => {
       const row = this.row(id);
       if (!row || FINAL.has(row.state) || row.occurred === "yes" && occurred !== "yes") return;
-      const releaseJSON = release ? JSON.stringify(release) : null;
+      // 网络超时和停止请求都不能抹掉已认领的流水线，否则下一次可能认错同一提交的重跑。
+      const releaseJSON = release ? JSON.stringify(release) : row.release_json;
       if (row.state === state && row.occurred === occurred && row.verified === verified && row.message === message && row.release_json === releaseJSON) return;
       if (!this.transition(row, state)) return;
       store.run("update delivery_effects set occurred=?,verified=?,message=?,release_json=? where effect_id=?", occurred, verified, message, releaseJSON, id);
@@ -500,7 +515,8 @@ export class Effects {
         if (occurred === "yes") core.changes?.effectFinished(planOf(row), verified === "pass", message);
         else if (occurred === "no") {
           this.scopes.returnUnused(id);
-          core.changes?.extensions.cancel(planOf(row));
+          const plan = planOf(row);
+          if (!core.changes?.extensions.cancel(plan)) core.changes?.effectFinished(plan, false, message);
         }
       }
       if (row.action_id && occurred !== "unknown" && store.run("update grants set state=?, updated_at=? where id=? and action=? and state='unclear'",

@@ -1,6 +1,7 @@
 import type { PushHealth, PushResult } from "../../app/fcm.ts";
 import { MINUTE } from "../clock.ts";
 import type { Core } from "../core.ts";
+import { subjectProjection } from "../subjects.ts";
 import type { Device, Devices } from "./devices.ts";
 
 /** 把一声提醒送到手机。真的走 Firebase，测试用假的。 */
@@ -41,18 +42,27 @@ export class Pusher {
   private async tell(sender: Sender, device: Device, mine: NonNullable<Device["push"]>): Promise<void> {
     const { core, devices } = this.o;
     const said = core.store.get<{ at: number | null }>("select max(at) at from conversation where held=0 and how!='owner'")?.at ?? 0;
-    const cards = core.gate.open().filter(row => row.state === "card").map(row => `A${row.id}`).concat(this.o.asks());
+    // 稍后与取回共用信息流的可见性。去重认决定版本，点通知仍用原卡号。
+    const { snapshot, hiddenCards } = subjectProjection(core);
+    const versions = new Map(snapshot.rows.flatMap(row => row.pending.flatMap(one => one.cardId ? [[one.cardId, one.version] as const] : [])));
+    const open = core.gate.open();
+    const cards = open.filter(row => row.state === "card").map(row => `A${row.id}`).concat(this.o.asks());
     // 倒计时没露面就一直不数，得叫他来看一眼。
-    const waiting = [...cards, ...core.gate.open().filter(row => row.state === "counting" && !row.held && !row.shown_at).map(row => `A${row.id}`), ...this.o.plugged().map(({ id, at }) => `${id}@${at}`)];
+    const items = [
+      ...cards.map(id => ({ id, key: versions.has(id) ? `${id}@${versions.get(id)}` : id, tap: true })),
+      ...open.filter(row => row.state === "counting" && !row.held && !row.shown_at).map(row => ({ id: `A${row.id}`, key: `A${row.id}`, tap: false })),
+      ...this.o.plugged().map(({ id, at }) => ({ id, key: `${id}@${versions.get(id) ?? at}`, tap: false })),
+    ].filter(one => !hiddenCards.has(one.id));
+    const waiting = items.map(one => one.key);
     const online = this.o.online(device);
     const news = said > mine.at;
-    const fresh = waiting.filter(ref => !mine.told.includes(ref));
+    const fresh = items.filter(one => !mine.told.includes(one.key));
     if (!news && !fresh.length) return;
-    if (online || this.o.here(fresh.some(ref => cards.includes(ref)))) { if (online || news) devices.setPush(device.id, { ...mine, at: Math.max(mine.at, said), told: online ? waiting : mine.told }); return; }
+    if (online || this.o.here(fresh.some(one => one.tap))) { if (online || news) devices.setPush(device.id, { ...mine, at: Math.max(mine.at, said), told: online ? waiting : mine.told }); return; }
     const slot = this.wait.get(device.id) ?? { until: 0, failed: 0 };
     if (Date.now() < slot.until) return;
     const line = fresh.length ? core.t("有 {0} 件等你", waiting.length) : core.t("玄武有话跟你说");
-    const result = await sender.send(mine.token, fresh.find(ref => cards.includes(ref)) ?? fresh.find(ref => ref.includes("@"))?.split("@")[0] ?? "chat", Math.max(1, waiting.length), "xuanwu", line);
+    const result = await sender.send(mine.token, fresh.find(one => one.tap)?.id ?? fresh.find(one => one.id !== one.key)?.id ?? "chat", Math.max(1, waiting.length), "xuanwu", line);
     if (core.dead) return;
     const now = devices.all().find(one => one.id === device.id)?.push;
     const same = now?.token === mine.token;

@@ -164,4 +164,3 @@ export async function shellPackage(options: ShellOptions): Promise<Package> {
     },
   }] };
 }
-
