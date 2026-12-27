@@ -108,3 +108,13 @@ test("派出去的活用 issue 的标题；不是 issue 的取交代的第一行
   const s = make({ jobs: [job("J1", "很长的交代"), job("J2", "\n## 修登录按钮\n\n背景：一大段")] }, [issue(3, { title: "加导出", job: "J1" })]);
   expect(s.jobs.map(one => jobTitle(s, one))).toEqual(["加导出", "修登录按钮"]);
 });
+
+test("等版卡从稍后拿回时只在待决定区出现一次", () => {
+  const target = todo("T42", { sessionTask: true });
+  const state = make({ todos: [target], sessionChoices: [] });
+  expect(homeOf(state, NOW).todos).toEqual([target]);
+  state.sessionChoices = [42];
+  const restored = homeOf(state, NOW);
+  expect(restored.todos).toEqual([]);
+  expect(restored.picking).toEqual([target]);
+});
