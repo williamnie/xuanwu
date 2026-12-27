@@ -110,6 +110,19 @@ export class Book {
     });
   }
 
+  bindRepair(target: { id: number; rev: number; act: string; previousJob: string; job: string; deliveryId: string }): boolean {
+    const { id, rev, act, previousJob, job, deliveryId } = target;
+    const one = this.find(id);
+    if (one?.rev !== rev || one.act !== act || one.deliveryId !== deliveryId || one.status !== "doing") return false;
+    if (one.job === job) return true;
+    return this.tx(() => {
+      const result = this.db.run(`update issues set job=?, checking_at=null, note='正在补做', updated_at=max(updated_at+1,?)
+        where id=? and rev=? and act=? and job=? and delivery_id=? and status='doing'`, [job, this.now(), id, rev, act, previousJob, deliveryId]);
+      if (result.changes) this.log(id, "程序", `把验收问题交回原来的会话，${job}`);
+      return result.changes === 1;
+    });
+  }
+
   set(id: number, values: Partial<Omit<Issue, "id">>): void {
     // 撤回和重新打开可能在同一毫秒。旧详情里的版本不能再用，也不改变正文的版本号。
     const entries = Object.entries({ ...values, updated: this.now() });

@@ -368,7 +368,8 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   return {
     id: "issues",
-    changeIssueCurrent({ id, rev, act, job }) { const one = book.find(id); return one?.rev === rev && one.act === act && one.job === job && !!one.deliveryId && one.status === "doing"; },
+    changeIssueCurrent({ id, rev, act, job, deliveryId }) { const one = book.find(id); return one?.rev === rev && one.act === act && one.job === job && one.deliveryId === deliveryId && one.status === "doing"; },
+    bindIssueRepair: target => book.bindRepair(target),
     forUsage(id) {
       const one = book.find(id);
       return one && { title: one.title, project: seen(one).project };

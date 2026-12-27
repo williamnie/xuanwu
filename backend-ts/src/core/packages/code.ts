@@ -185,6 +185,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           job: id, issueId: sheet.issueId, images: sheet.images, title, cwd: sheet.cwd, mode,
           prompt: retry ? "刚才长时间没动静，玄武停掉了那一轮。请先核对已经做过的事，按之前的交代接着做；做完了就把结果说一遍。" : prompt,
           whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, speed: sheet.speed, step,
+          ...(job.change?.author ? { requireExistingSession: true } : {}),
         }),
         retry() {
           if (job.change || sheet.fixedReview || sheet.retried || sheet.ship || !sheet.thread) return false;
@@ -232,12 +233,13 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
 
   const start = (mode: Mode): Worker["start"] => job => {
     const { id, args = {}, log, change } = job;
-    const last = args.continue ? find(String(args.continue)) : undefined;
+    const author = change?.author;
+    const last = author ? find(author.jobRef) : args.continue ? find(String(args.continue)) : undefined;
     const all = options.coders();
     const name = String(args.agent ?? "").replace(/^@/, "").trim().toLowerCase();
     const usual = args.usual as Usual | undefined;
     // 只是查东西，项目上定的那家查不了就换一家；要动手的不悄悄换。
-    const want = name || last?.agent || (mode === "change" ? usual?.agent : undefined);
+    const want = author?.agent || name || last?.agent || (mode === "change" ? usual?.agent : undefined);
     const fit = all.filter(one => mode === "change" || one.looks !== false);
     const coder = want ? all.find(one => one.id === want || one.name.toLowerCase() === want) : fit.find(one => one.id === usual?.agent && !one.problem?.()) ?? fit.find(one => !one.problem?.()) ?? fit[0];
     if (!coder) throw new Refused(`这台电脑上没装 ${nameOf(want) ?? "能派的代码 AI"}`);
@@ -257,6 +259,9 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     // 在仓库的哪一层派都行，算账按整个仓库。
     const top = change ? undefined : git(cwd, "rev-parse", "--show-toplevel");
     const project = change?.before.root ?? (top?.ok ? top.out : cwd);
+    if (author && (!coder.strictResume || last?.thread !== author.thread || last.agent !== author.agent || last.project !== project || last.cwd !== cwd || last.mode !== mode)) {
+      throw new Refused("接不上原作者的那段会话，没派补做");
+    }
     const other = [...busy.values()].find(one => one.project === project && one.mode === "change");
     if (mode === "change" && other) throw new Busy(`${other.id} 正在 ${door.short(project)} 里改，两个一起改会打架。等它做完，或者先叫停`);
 
@@ -272,7 +277,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     // 同一张单的正文已经在这次的交代里，只带上次的补充和结果。
     const sameIssue = issueId !== undefined && last?.issueId === issueId;
     const previous = sameIssue ? last.issueNote : last?.task;
-    const before = last ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。${previous ? `\n当时的交代：\n${previous}` : ""}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
+    const before = last && !change ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。${previous ? `\n当时的交代：\n${previous}` : ""}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
     const ship = mode === "change" ? `\n\n${change?.limit === "local" ? "这次不要提交。" : commitRule(job.task)}\n${change ? SHIP.none : SHIP[args.then as Then] ?? SHIP.none}` : "";
     const whole = `${PROMPT[mode]}${ship}${before}\n\n交代单：\n${task}`;
     const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;

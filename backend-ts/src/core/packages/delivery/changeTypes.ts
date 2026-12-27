@@ -14,7 +14,9 @@ export interface ChangeBinding {
   nodeId: string;
   before: ChangeFacts;
   limit: ChangeLimit;
+  author?: ChangeAuthor;
 }
+export interface ChangeAuthor { jobRef: string; agent: string; thread: string }
 export interface ChangeObservation {
   thread?: string;
   agent?: string;

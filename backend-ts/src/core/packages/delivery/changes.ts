@@ -5,7 +5,7 @@ import type { JobState } from "../../package.ts";
 import { Refused } from "../../turn.ts";
 import { forbidsCommit } from "../code.ts";
 import type { InspectResult } from "../node/deliveryWire.ts";
-import type { ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
+import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
 import { createDeliveryStore } from "./store.ts";
 import { type ChangeCheck, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
 
@@ -22,6 +22,7 @@ interface Request {
 interface Evidence { id: number; command: string; exitCode: number | null; at: number; coversCandidate: boolean }
 interface EditReceipt { ok: boolean; said: string; failure?: JobState["failure"]; agent?: string; thread?: string }
 interface Candidate extends ChangeFacts { paths: string[]; mixed: string[] }
+interface Repair { author: ChangeAuthor; expected: Candidate; reason: string }
 interface Verdict { items: ChangeCheck["items"]; reviewId?: string }
 const requestOf = (row: ChangeRow): Request => JSON.parse(row.request_json) as Request;
 const message = (err: unknown, fallback: string) => err instanceof Refused ? err.message : fallback;
@@ -72,6 +73,9 @@ export class Changes {
       if (!store.get("select 1 from pragma_table_info('delivery_evidence') where name='observed_key'")) {
         store.run("alter table delivery_evidence add column observed_key text");
       }
+      if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='repair_json'")) {
+        store.run("alter table delivery_attempts add column repair_json text");
+      }
     });
   }
 
@@ -109,7 +113,8 @@ export class Changes {
   private row(id: string) { return this.core.store.get<ChangeRow>("select * from deliveries where delivery_id=? and kind='change'", id); }
   private job(id: number) { return this.core.store.get<ChangeRow>("select * from deliveries where job_id=? and kind='change'", id); }
   private attempt(row: ChangeRow) {
-    return this.core.store.get<{ baseline_json: string | null; receipt_json: string | null }>("select baseline_json,receipt_json from delivery_attempts where attempt_id=?", row.attempt_id);
+    return this.core.store.get<{ baseline_json: string | null; receipt_json: string | null; repair_json: string | null }>(
+      "select baseline_json,receipt_json,repair_json from delivery_attempts where attempt_id=?", row.attempt_id);
   }
   owns(id: number): boolean { return !!this.job(id); }
   forJob(id: number) {
@@ -157,6 +162,11 @@ export class Changes {
     }
     const ok = input.items.every(one => one.verdict === "pass");
     const verdict: Verdict = { items: input.items.map(one => ({ ...one, reason: note(one.reason).slice(0, 500) })) };
+    const failed = verdict.items.filter(one => one.verdict === "fail" && one.refs.some(ref => {
+      const found = evidence.get(ref);
+      return found?.coversCandidate && found.exitCode !== null && found.exitCode !== 0 && testCommand(found.command);
+    }));
+    if (failed.length) return this.repair(row, view.candidate!, failed.map(one => one.reason).join("\n"));
     const { core } = this;
     const changed = core.store.tx(() => {
       if (!this.update(row, ok ? "verifying" : "checking", ok ? null : "还有要求没通过验收")) return false;
@@ -217,7 +227,7 @@ export class Changes {
 
   private currentIssue(row: ChangeRow, request: Request): boolean {
     const { issue } = request;
-    return !issue || this.core.packages.some(pack => pack.changeIssueCurrent?.({ ...issue, act: request.act, job: `J${row.job_id}` }) === true);
+    return !issue || this.core.packages.some(pack => pack.changeIssueCurrent?.({ ...issue, act: request.act, job: `J${row.job_id}`, deliveryId: row.delivery_id }) === true);
   }
 
   private ask(row: ChangeRow, target: ChangeTarget) {
@@ -226,10 +236,15 @@ export class Changes {
 
   private async prepare(row: ChangeRow): Promise<void> {
     const request = requestOf(row), { core } = this, { target, limit } = request;
+    const rawRepair = this.attempt(row)?.repair_json, repair = rawRepair ? JSON.parse(rawRepair) as Repair : undefined;
     if (request.error) return this.end(row, "blocked", request.error);
+    if (repair && request.issue && !core.packages.some(pack => pack.bindIssueRepair?.({
+      ...request.issue!, act: request.act, previousJob: repair.author.jobRef, job: `J${row.job_id}`, deliveryId: row.delivery_id,
+    }) === true)) return this.end(row, "blocked", "看板的补做单已经变了");
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
     const before = viewFacts(await this.transport.inspectTarget({ ...this.ask(row, target), kind: "local", includeDirty: true }, this.abort.signal));
     if (core.dead) return;
+    if (repair && factsKey(repair.expected) !== factsKey(before)) return this.end(row, "blocked", "补做前工作区已经变了，需要重新核对");
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
     if (before.hasRemote) return this.end(row, "blocked", "还没核清推上去会不会自动上线，先把风险说清再改");
     if (target.nodeId !== "local") return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
@@ -244,18 +259,20 @@ export class Changes {
     });
     if (!reserved) return;
     if (!this.attempt(reserved)?.baseline_json) return this.end(reserved, "blocked", "同一个项目上还有一件事没核清，暂时不派第二个");
-    const bound = { deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: target.nodeId, before, limit };
-    const args = { ...request.args, project: target.cwd, ...this.args.get(row.delivery_id) };
+    const bound = { deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: target.nodeId, before, limit, author: repair?.author };
+    const args = { ...request.args, project: target.cwd, ...(repair && request.issue ? { issueTitle: async () => null } : this.args.get(row.delivery_id)) };
     this.args.delete(row.delivery_id);
     try {
-      core.jobs.launchReserved(row.job_id, { task: request.task, args, turn: request.from.turn, change: bound,
+      core.jobs.launchReserved(row.job_id, { task: repair ? `${request.task}\n\n验收没过，要补的是：${repair.reason}` : request.task, args, turn: request.from.turn, change: bound,
         observe: fact => this.observe(reserved, fact), finish: (ok, result, failure) => this.completed(reserved, ok, result, failure) });
     } catch (error) { this.end(reserved, "failed", message(error, "编辑器没能开工")); }
     core.changed();
   }
 
   private observe(row: ChangeRow, fact: ChangeObservation) {
-    if (this.core.dead || this.row(row.delivery_id)?.phase !== "editing") return;
+    if (this.core.dead) return;
+    const current = this.row(row.delivery_id);
+    if (current?.phase !== "editing" || current.attempt_id !== row.attempt_id) return;
     const { store, clock } = this.core;
     if (fact.thread || fact.agent) {
       const receipt = JSON.parse(this.attempt(row)?.receipt_json ?? "{}") as Partial<EditReceipt>;
@@ -265,7 +282,7 @@ export class Changes {
     if (!fact.ran || store.get<{ n: number }>("select count(*) n from delivery_evidence where attempt_id=?", row.attempt_id)!.n >= 100) return;
     const command = note(fact.ran.command);
     const evidence = store.insert("delivery_evidence", { attempt_id: row.attempt_id, command, exit_code: fact.ran.code, observed_at: clock.now() });
-    if (fact.ran.code !== 0 || !testCommand(command)) return;
+    if (fact.ran.code === null || !testCommand(command)) return;
     const pending = this.observations.get(row.attempt_id) ?? new Set();
     this.observations.set(row.attempt_id, pending);
     const ask = this.ask(row, requestOf(row).target);
@@ -308,7 +325,8 @@ export class Changes {
     if (this.core.dead) return;
     if (!this.currentIssue(row, request) || !matches(before, after) || after.hasRemote !== before.hasRemote)
       return this.end(row, "blocked", "开工单、仓库、分支或远端已变化，需要重新核对");
-    const paths = new Set<string>();
+    const repair = attempt.repair_json ? JSON.parse(attempt.repair_json) as Repair : undefined;
+    const paths = new Set<string>(repair?.expected.paths ?? []);
     if (before.head !== after.head && after.head) {
       const got = await this.transport.inspectTarget({ ...ask, kind: "candidate", oid: after.head, ...(before.head ? { base: before.head } : {}) }, this.abort.signal);
       if (this.core.dead) return;
@@ -349,7 +367,10 @@ export class Changes {
       if (!review || review.phase === "failed" || review.phase === "stopped") return this.finalize(row, "blocked", "独立复查没验成，请看原因");
       if (review.phase !== "done") return;
       if (review.oid !== candidate.head || !review.result) return this.finalize(row, "blocked", "复查的版本和候选对不上");
-      if (review.result.findings.length) return this.finalize(row, "blocked", `独立复查发现问题：${review.result.findings[0].text}`);
+      if (review.result.findings.length) {
+        this.repair(row, candidate, review.result.findings.map(one => `${one.path}:${one.line} ${one.text}`).join("\n"));
+        return;
+      }
     }
     const after = viewFacts(await this.transport.inspectTarget({ ...this.ask(row, input.target), kind: "local", includeDirty: true }, this.abort.signal));
     if (this.core.dead) return;
@@ -377,6 +398,32 @@ export class Changes {
     }
     const external = input.limit === "push" || input.limit === "deploy";
     this.finalize(row, external ? "ready" : "delivered", external ? "已检查，等核对对外范围。" : "已验收，改动留在这台。");
+  }
+
+  private repair(row: ChangeRow, expected: Candidate, reason: string): string {
+    const { store, clock } = this.core, input = requestOf(row);
+    const count = store.get<{ n: number }>("select count(*) n from delivery_attempts where delivery_id=? and rev=?", row.delivery_id, row.rev)!.n;
+    const rawAuthor = this.attempt(row)?.receipt_json, author = JSON.parse(rawAuthor ?? "{}") as Partial<EditReceipt>;
+    const safe = parseTask(reason);
+    const stop = count >= 3 ? "已经补做两次，这次验收仍有问题"
+      : !author.agent || !author.thread ? "找不到原作者的会话，没派补做"
+      : safe.error ? "补做内容和对外动作分不开，没派补做"
+      : !this.currentIssue(row, input) ? "看板的补做单已经变了" : undefined;
+    if (stop) { this.finalize(row, "blocked", stop); return stop; }
+    const result = store.tx(() => {
+      if (!this.update(row, "preparing", "验收发现问题，准备让原作者补做")) return undefined;
+      const id = randomUUID(), now = clock.now(), job = this.core.jobs.reserve("code", "补做验收发现的问题", input.from);
+      const repair: Repair = { author: { jobRef: `J${row.job_id}`, agent: author.agent!, thread: author.thread! }, expected, reason: safe.task };
+      store.run("insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,created_at,updated_at,repair_json) values (?,?,?,?,?,'preparing',?,?,?)",
+        id, row.delivery_id, row.rev, input.target.nodeId, `J${job}`, now, now, JSON.stringify(repair));
+      store.run("update deliveries set attempt_id=?,job_id=?,candidate_id=null,outcome_json=null where delivery_id=?",
+        id, job, row.delivery_id);
+      return this.row(row.delivery_id);
+    });
+    if (!result) throw new Refused("要补做的版本已经变了");
+    queueMicrotask(() => this.kick(result));
+    this.core.changed();
+    return "已登记补做，修完会取新候选重新验";
   }
 
   private finalize(row: ChangeRow, phase: "blocked" | "ready" | "delivered" | "manual", text: string): void {

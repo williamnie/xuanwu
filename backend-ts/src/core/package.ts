@@ -70,7 +70,8 @@ export const levelOf = (action: Action, args: Record<string, unknown>): Level =>
 export interface Package {
   reviewTarget?(key: string): Promise<import("./packages/delivery/reviewTypes.ts").ReviewTarget | undefined>;
   reviewSessions?(): Promise<Array<{ key: string; title: string; project: string; machine: string }>>;
-  changeIssueCurrent?(target: { id: number; rev: number; act: string; job: string }): boolean;
+  changeIssueCurrent?(target: { id: number; rev: number; act: string; job: string; deliveryId: string }): boolean;
+  bindIssueRepair?(target: { id: number; rev: number; act: string; previousJob: string; job: string; deliveryId: string }): boolean;
   id: string;
   receive?(deliver: (letter: Letter & { who: "other" | "ai" | "feed" }) => void): () => void;
   actions: Action[];
