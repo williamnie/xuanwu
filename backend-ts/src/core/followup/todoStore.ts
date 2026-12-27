@@ -3,8 +3,24 @@ import { printOf } from "../gateRows.ts";
 import { subjectVersion } from "../subjects.ts";
 import type { Turn } from "../turn.ts";
 
-export const todoIntent = (turn: Turn, kind: string, args: Record<string, unknown>) =>
-  turn.mails.length ? subjectVersion([turn.from, turn.mails.map(one => one.id).sort((a, b) => a - b), printOf(kind, args)]) : undefined;
+/** 回合重启后可能多带或少带信。保留原批次键兼容旧库，并为具体来信各记一次。 */
+export function todoIntent(store: Store, turn: Turn, kind: string, args: Record<string, unknown>) {
+  const ids = turn.mails.map(one => one.id).sort((a, b) => a - b);
+  const request = printOf(kind, args);
+  const key = (batch: number[]) => subjectVersion([turn.from, batch, request]);
+  const keys = new Set(ids.length ? [key(ids), ...ids.map(id => key([id]))] : []);
+  let prior: number | undefined;
+  for (const intent of keys) {
+    const row = store.get<{ todo: number }>("select todo from todo_intents where intent=?", intent);
+    if (row) { prior = row.todo; break; }
+  }
+  return {
+    prior,
+    remember(todo: number) {
+      for (const intent of keys) store.run("insert into todo_intents values (?,?)", intent, todo);
+    },
+  };
+}
 
 export function migrateTodos(store: Store, now: number): void {
   store.tx(() => {

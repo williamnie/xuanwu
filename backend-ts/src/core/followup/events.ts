@@ -87,9 +87,8 @@ export class WatchEvents {
   open(input: FollowupRule, turn: Turn) {
     const { core } = this, { store, clock } = core, now = clock.now();
     if (turn.from !== "owner" || turn.void || !turn.mails.some(mail => mail.who === "owner")) throw new Refused("要照主人这次交代登记来源和要等的事");
-    const intent = todoIntent(turn, "watch_followup", { ...input });
-    const old = intent && store.get<{ todo: number }>("select todo from todo_intents where intent=?", intent);
-    if (old) return old.todo;
+    const intent = todoIntent(store, turn, "watch_followup", { ...input });
+    if (intent.prior) return intent.prior;
     const mode = input.mode ?? "once";
     if ((mode === "once" || mode === "reminder") && input.reportBy === undefined || input.reportBy !== undefined && input.reportBy <= now ||
       input.ownerStep && (mode !== "once" || !validDay(input.ownerStep.day))) throw new Refused("请定未来的报告时刻和有效的交付日期");
@@ -125,7 +124,7 @@ export class WatchEvents {
       const id = core.todos.addFollowup(input.title, want, input.finishWhen, rule,
         first?.at ?? (sources.some(one => one?.read) ? now + intervalOf(rule) : null), input.reportBy ?? null, mode);
       if (rule.releaseAfter) this.releases.bind(id, rule.releaseAfter.deliveryId, rule.targetVersion);
-      if (intent) store.run("insert into todo_intents values (?,?)", intent, id);
+      intent.remember(id);
       for (const source of sources) store.insert("todo_sources", { todo: id, rev: 1, source_key: source!.key, label: source!.label });
       if (mode === "reminder") core.todos.updateFollowup(id, 1, { known: "看不到原来源，只能提醒" });
       else this.updateSummary(this.row(id)!, rule);

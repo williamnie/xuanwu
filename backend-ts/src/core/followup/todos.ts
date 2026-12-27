@@ -58,10 +58,9 @@ export class Todos {
   save(id: number | undefined, args: ProgressPatch, turn: Turn) {
     const { core } = this, { store, clock } = core, now = clock.now();
     return store.tx(() => {
-      const intent = id === undefined ? todoIntent(turn, "save_todo", { ...args }) : undefined;
-      const prior = intent && store.get<{ todo: number }>("select todo from todo_intents where intent=?", intent);
-      if (prior) {
-        const saved = this.row(prior.todo);
+      const intent = id === undefined ? todoIntent(store, turn, "save_todo", { ...args }) : undefined;
+      if (intent?.prior) {
+        const saved = this.row(intent.prior);
         if (saved) return this.view(saved);
       }
       const old = id === undefined ? undefined : this.row(id);
@@ -106,7 +105,7 @@ export class Todos {
         return this.view(this.row(old.id)!);
       }
       const newId = store.insert("todos", { ...fields, by_owner: byOwner(turn) ? 1 : 0, by_name: turn.name, created_at: now, updated_at: now });
-      if (intent) store.run("insert into todo_intents values (?,?)", intent, newId);
+      intent?.remember(newId);
       const current = this.row(newId)!;
       this.sync(current);
       return this.view(current);
