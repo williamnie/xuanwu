@@ -121,6 +121,9 @@ for (const [machine, revoke, extend] of [["本机", false, false], ["假交付�
     expect(ready?.choices?.map(one => one.id)).toEqual(["push"]);
     expect((await post(`cards/${ready!.id}/decision`, { decision: "approve", choice_id: "deploy", expected_updated_at: ready!.updated_at })).status).toBe(409);
     expect((await post(`cards/${ready!.id}/decision`, { decision: "approve", choice_id: "push", expected_updated_at: ready!.updated_at })).status).toBe(200);
+  } else {
+    const optional = (await getFeed()).items.find(one => one.card?.intent === "delivery_next")!.card!;
+    expect((await post(`cards/${optional.id}/decision`, { decision: "approve", expected_updated_at: optional.updated_at })).status).toBe(200);
   }
   expect(git(far, "rev-parse", ref)).toBe(a);
   const prepared = await post("subject", { op: "prepareEffect", subjectKey: `delivery:${change.deliveryId}`, version, requestId: "prepare-fixture-1", kind: "push" });

@@ -1,0 +1,108 @@
+import type { Core } from "../../core.ts";
+import { subjectVersion } from "../../subjects.ts";
+import { Refused } from "../../turn.ts";
+import { factsKey, viewFacts } from "./changeEvidence.ts";
+import type { ChangeFacts, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
+import type { EffectKind, EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
+
+type Prior = {
+  delivery_id: string; rev: number; version: number; job_id: number; attempt_id: string; candidate_id: string;
+  reason: string | null; outcome_json: string; request_json: string; snapshot_json: string;
+  baseline_json: string; profile_json: string; receipt_json: string;
+};
+type History = { source_json: string; local_reason: string | null };
+type Candidate = ChangeFacts & { paths: string[]; mixed: string[] };
+export interface ResultExtension {
+  source: EffectSource;
+  recheck(): Promise<void>;
+  commit(): boolean;
+}
+
+/** 本地交付后再次要求推送。旧验收保留在原版，另存这次只读重核的依据。 */
+export class ResultExtensions {
+  constructor(private readonly core: Core, private readonly transport: ChangeTransport) {
+    core.store.run(`create table if not exists delivery_extensions (
+      delivery_id text not null, rev integer not null, parent_version text not null, local_reason text,
+      parent_json text not null, source_json text not null, primary key(delivery_id,rev)
+    )`);
+  }
+
+  current(id: string, rev: number, version: number): EffectSource | undefined {
+    const row = this.core.store.get<History>("select source_json from delivery_extensions where delivery_id=? and rev=?", id, rev);
+    return row ? { ...JSON.parse(row.source_json) as EffectSource, version: subjectVersion([id, rev, version]) } : undefined;
+  }
+
+  offer(id: string) {
+    const row = this.core.store.get<Prior>(`
+      select d.*, c.snapshot_json, a.baseline_json, a.profile_json, a.receipt_json
+      from deliveries d join delivery_candidates c on c.candidate_id=d.candidate_id
+      join delivery_attempts a on a.attempt_id=d.attempt_id
+      where d.delivery_id=? and d.kind='change' and d.phase='delivered' and c.rev=d.rev and a.rev=d.rev
+    `, id);
+    if (!row?.snapshot_json || !row.profile_json || !row.baseline_json || !row.receipt_json) return undefined;
+    const input = JSON.parse(row.request_json) as { target: ChangeTarget; limit: string; from: { todo?: number } };
+    const candidate = JSON.parse(row.snapshot_json) as Candidate, baseline = JSON.parse(row.baseline_json) as ChangeFacts;
+    const author = JSON.parse(row.receipt_json) as { agent?: string; thread?: string };
+    const { profile } = JSON.parse(row.profile_json) as { profile: ReleaseProfile };
+    if (input.limit !== "commit" || !author.thread || !author.agent || !baseline.head || !candidate.head || baseline.head === candidate.head
+      || candidate.dirty.length || candidate.mixed.length || !candidate.paths.length) return undefined;
+    const { root, gitDir, commonDir, branch, objectFormat, head: oid } = candidate;
+    const revision = row.rev + 1, version = subjectVersion([id, row.rev, row.version]);
+    const source: EffectSource = {
+      deliveryId: id, version: subjectVersion([id, revision, row.version + 1]), rev: revision,
+      attemptId: subjectVersion([id, revision, version, "effect-probe"]), candidateId: subjectVersion([id, revision, version, "effect-candidate"]),
+      nodeId: input.target.nodeId, cwd: input.target.cwd, oid, basis: baseline.head,
+      limit: "push", profileRevision: profile.revision, todoId: input.from.todo, repository: { root, gitDir, commonDir, branch, objectFormat },
+      author: { agent: author.agent, thread: author.thread, jobRef: `J${row.job_id}` },
+    };
+    return { version, source, row, candidate };
+  }
+
+  prepare(id: string, version: string, kind: EffectKind): ResultExtension | undefined {
+    if (kind !== "push") return undefined;
+    const offer = this.offer(id);
+    if (!offer || offer.version !== version) return undefined;
+    const { source, row, candidate } = offer, { store, clock } = this.core;
+    const unchanged = () => this.offer(id)?.version === version;
+    return {
+      source,
+      recheck: async () => {
+        if (!unchanged()) throw new Refused("本地交付已经变了，请重新打开");
+        const seen = viewFacts(await this.transport.inspectTarget({ v: 1, deliveryId: id, rev: source.rev, attemptId: source.attemptId,
+          nodeId: source.nodeId, cwd: source.cwd, block: [], kind: "local", includeDirty: true }));
+        if (this.core.dead || !unchanged() || factsKey(seen) !== factsKey(candidate)) throw new Refused("待交付的本地版本已经变了，请重新验收");
+      },
+      commit: () => {
+        if (!unchanged()) return false;
+        const now = clock.now();
+        if (!store.run(`update deliveries set rev=?,version=version+1,phase='ready',attempt_id=?,candidate_id=?,outcome_json=null,reason=?,updated_at=?
+          where delivery_id=? and rev=? and version=? and phase='delivered'`, source.rev, source.attemptId, source.candidateId,
+          "已重新核对本地版本，等批准推送", now, id, row.rev, row.version)) return false;
+        const check = this.core.jobs.reserve("delivery_check", "重新核对待推的本地版本", { todo: source.todoId, byOwner: true });
+        store.run("update jobs set state='done',ended_at=? where id=?", now, check);
+        store.run(`insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,candidate_id,created_at,updated_at,baseline_json,profile_json,receipt_json)
+          values (?,?,?,?,?,'ready',?,?,?,?,?,?)`, source.attemptId, id, source.rev, source.nodeId, `J${check}`, source.candidateId,
+          now, now, row.baseline_json, row.profile_json, row.receipt_json);
+        store.run("insert into delivery_candidates values (?,?,?,?,?,?)", source.candidateId, id, source.rev, source.attemptId, row.snapshot_json, now);
+        store.run("insert into delivery_extensions values (?,?,?,?,?,?)", id, source.rev, version, row.reason,
+          JSON.stringify({ rev: row.rev, version: row.version, attemptId: row.attempt_id, candidateId: row.candidate_id, verdict: JSON.parse(row.outcome_json ?? "null") }),
+          JSON.stringify(source));
+        return true;
+      },
+    };
+  }
+
+  replay(id: string, parentVersion: string): EffectSource | undefined {
+    const row = this.core.store.get<History>(`select e.source_json,e.local_reason from delivery_extensions e join deliveries d on e.delivery_id=d.delivery_id
+      and e.rev=d.rev where e.delivery_id=? and e.parent_version=? and d.phase='ready'`, id, parentVersion);
+    return row && JSON.parse(row.source_json) as EffectSource;
+  }
+
+  cancel(plan: EffectPlan) {
+    const { store, clock } = this.core;
+    const row = store.get<History>("select source_json,local_reason from delivery_extensions where delivery_id=? and rev=?", plan.deliveryId, plan.rev);
+    if (!row) return;
+    store.run("update deliveries set phase='delivered',reason=?,version=version+1,updated_at=? where delivery_id=? and rev=? and candidate_id=? and phase='ready'",
+      row.local_reason ?? "本地交付已核实", clock.now(), plan.deliveryId, plan.rev, plan.candidateId);
+  }
+}

@@ -695,7 +695,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     nodes.push(makeTopBar("ok", "最近对话", "", {
       onClose: () => { state.historyOpen = false; render(); },
     }));
-    const followups = [...state.items.values()].filter((item) => item.type === "card" && item.card.intent === "followup").slice(-8);
+    const followups = [...state.items.values()].filter((item) => item.type === "card" && ["followup", "delivery_next"].includes(item.card.intent)).slice(-8);
     for (const { card } of followups) {
       const item = document.createElement("div");
       item.className = "hist-item";

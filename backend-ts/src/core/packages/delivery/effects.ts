@@ -89,26 +89,32 @@ export class Effects {
   async plan(deliveryId: string, version: string, kind: EffectKind, actor: PhoneDevice) {
     const { core } = this, { store, clock } = core;
     if (!this.transport.trusted(actor.id)) throw new Refused("需要已配对的手机或桌宠");
-    const source = this.transport.source(deliveryId);
-    if (!source || source.version !== version) throw new Refused("交付版本变了，或者还没验收");
+    const current = this.transport.source(deliveryId), extensions = core.changes?.extensions;
+    const replayed = kind === "push" && extensions?.replay(deliveryId, version);
+    const extension = !replayed && current?.version !== version ? extensions?.prepare(deliveryId, version, kind) : undefined;
+    const source = extension?.source ?? (replayed || current);
+    if (!source || !replayed && !extension && source.version !== version) throw new Refused("交付版本变了，或者还没验收");
     const profile = this.profile(source, kind);
     const previous = () => store.get<EffectRow>(
       "select * from delivery_effects where delivery_id=? and rev=? and candidate_id=? and kind=?", source.deliveryId, source.rev, source.candidateId, kind);
     const old = previous();
     if (old) return this.handle(old);
+    if (replayed) throw new Refused("这次续交付已经变了，请重新打开");
     if (kind === "deploy") {
       const pushed = store.get<EffectRow>("select * from delivery_effects where delivery_id=? and rev=? and candidate_id=? and kind='push' and state='confirmed'",
         deliveryId, source.rev, source.candidateId);
       if (!pushed || !eq(planOf(pushed).profile, profile)) throw new Refused("这版还没有在同一目标上核实过推送");
     }
+    await extension?.recheck();
     const observed = await this.transport.facts(source, profile, "plan");
-    if (core.dead || !this.transport.trusted(actor.id) || !eq(source, this.transport.source(deliveryId)) || !eq(profile, this.profile(source, kind))) {
+    if (core.dead || !this.transport.trusted(actor.id) || !extension && !eq(source, this.transport.source(deliveryId)) || !eq(profile, this.profile(source, kind))) {
       throw new Refused("配对、待交付版本或上线方式已经变了");
     }
     this.validatePlan(source, profile, kind, observed);
     return store.tx(() => {
       const existing = previous();
       if (existing) return this.handle(existing);
+      if (extension && !extension.commit()) throw new Refused("本地版本已经变了，请重新打开");
       const effectId = randomUUID(), now = clock.now(), nodeJob = core.jobs.reserve("delivery_effect", "核对并交付", { byOwner: true });
       const plan: EffectPlan = {
         effectId, deliveryId, rev: source.rev, attemptId: source.attemptId, candidateId: source.candidateId,
@@ -148,6 +154,15 @@ export class Effects {
       } catch (error) { if (error instanceof Refused) return []; throw error; }
     });
     return kinds.length ? { source, kinds } : undefined;
+  }
+
+  optionalPush(deliveryId: string) {
+    const offer = this.core.changes?.extensions.offer(deliveryId);
+    if (!offer) return undefined;
+    try {
+      this.profile(offer.source, "push");
+      return { version: offer.version, oid: offer.source.oid };
+    } catch (error) { if (error instanceof Refused) return undefined; throw error; }
   }
 
   private handle(row: EffectRow) { return { effectId: row.effect_id, actionRef: `A${row.action_id}` }; }
@@ -363,6 +378,7 @@ export class Effects {
           verified === "pass" ? "done" : "failed", message, clock.now(), job);
         core.inbox.put({ who: "result", name: "交付", channel: "程序", key: `effect:${id}:final`, body: message, followsUp: true });
         if (occurred === "yes") core.changes?.effectFinished(planOf(row), verified === "pass", message);
+        else if (occurred === "no") core.changes?.extensions.cancel(planOf(row));
       }
       if (row.action_id && occurred !== "unknown" && store.run("update grants set state=?, updated_at=? where id=? and action=? and state='unclear'",
         occurred === "yes" ? "done" : "failed", clock.now(), row.action_id, actionName)) {

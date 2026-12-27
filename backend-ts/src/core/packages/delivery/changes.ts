@@ -13,6 +13,8 @@ import { changeSnapshot } from "../../followup/takeovers.ts";
 import { factsKey, viewFacts } from "./changeEvidence.ts";
 import type { ChangeReceipt, ChangeReport } from "../node/deliveryChangeWire.ts";
 import { editStart } from "./remoteChanges.ts";
+import { ResultExtensions } from "./resultExtension.ts";
+import { parseTask } from "./changeRequest.ts";
 
 type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
 interface ChangeRow {
@@ -35,13 +37,6 @@ const message = (err: unknown, fallback: string) => err instanceof Refused ? err
 const note = (text: string) => redactSensitiveText(text).slice(0, 4000);
 const terminal = (state: Phase) => state === "stopped" || state === "failed" || state === "blocked" || state === "delivered" || state === "manual";
 const editKeys = ["project", "machine", "agent", "model", "effort", "speed", "issueId", "issueRev"] as const;
-function parseTask(original: string): { task: string; error?: string } {
-  const parts = original.split(/(?<=[，。；,;\n])/);
-  const removal = /^(?:(?:修完|改完|做完|完成后)[，、\s]*)?(?:请)?(?:先|直接|就)?(?:推上去|推送|上线|部署|发布|发版|提(?:个)?(?:PR|MR))$/i;
-  const mentions = /(?:\bgit\s+push\b|\b(?:gh|glab)\s+(?:pr|mr)\s+(?:create|merge)\b|推上去|推到(?:远端|分支|线上)|推送到|部署到|上线到|发到生产|合并到(?:主分支|main)|发布到)/i;
-  const safe = parts.filter(part => !removal.test(part.trim().replace(/[，。；,;]+$/, "").trim())).join("").trim().replace(/[，。；,;]+$/, "");
-  return safe && !mentions.test(safe) ? { task: safe } : { task: "", error: "没法把修改要求和对外操作分清，请先说明只改什么" };
-}
 const matches = (old: ChangeFacts, after: ChangeFacts) => old.root === after.root && old.gitDir === after.gitDir
   && old.commonDir === after.commonDir && old.branch === after.branch && old.objectFormat === after.objectFormat;
 export class Changes {
@@ -50,9 +45,11 @@ export class Changes {
   private readonly args = new Map<string, Pick<Record<string, unknown>, "issueTitle" | "issueImages">>();
   private readonly abort = new AbortController();
   private readonly polled = new Map<string, number>();
+  readonly extensions: ResultExtensions;
   constructor(private readonly core: Core, private readonly transport: ChangeTransport) {
     const { store } = core;
     createDeliveryStore(store);
+    this.extensions = new ResultExtensions(core, transport);
     store.tx(() => {
       store.sqlite.run(`
       create table if not exists delivery_claims (
@@ -135,6 +132,8 @@ export class Changes {
   effectSource(id: string): EffectSource | undefined {
     const row = this.row(id);
     if (!row || row.phase !== "ready" || !row.candidate_id) return undefined;
+    const extended = this.extensions.current(id, row.rev, row.version);
+    if (extended) return extended;
     const input = requestOf(row), view = this.forJob(row.job_id), raw = this.attempt(row)?.receipt_json;
     const initial = this.core.store.get<{ baseline_json: string | null; profile_json: string | null }>(
       "select baseline_json,profile_json from delivery_attempts where delivery_id=? and rev=? order by rowid limit 1", id, row.rev);

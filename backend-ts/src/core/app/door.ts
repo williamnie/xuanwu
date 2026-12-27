@@ -230,6 +230,13 @@ export class Door {
       this.o.changed();
       return;
     }
+    if (item.card.intent === "delivery_next") {
+      const match = /^delivery-next:([a-f0-9-]{36}):([a-f0-9]{64})$/.exec(ref);
+      if (!ok || !match || !core.effects) throw new Refused("这张结果卡只能核对推送范围");
+      await core.effects.plan(match[1], match[2], "push", { id: device.id, name: device.name });
+      this.o.changed();
+      return;
+    }
     if (item.card.intent === "watch_pick") {
       const match = /^watch-pick:T([1-9]\d*):([a-f0-9]{64})$/.exec(ref), sha = body.choice_id;
       if (!ok || !match || typeof sha !== "string" || !item.card.choices?.some(one => one.id === sha) || !core.sessionTasks) throw new Refused("请选择这一张卡里的提交");

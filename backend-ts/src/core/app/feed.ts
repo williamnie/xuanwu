@@ -68,7 +68,13 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
   });
   const ready = (core.changes?.subjects() ?? []).flatMap((row): AppCard[] => {
     const available = core.effects?.available(row.deliveryId);
-    if (!available) return [];
+    if (!available) {
+      const optional = core.effects?.optionalPush(row.deliveryId);
+      return optional ? [{ schema: "app.card.v1", id: `delivery-next:${row.deliveryId}:${optional.version}`, kind: "delivered", tone: "done",
+        label: fixed(t, "本地已交付"), intent: "delivery_next", subject_ref: { type: "work", id: row.jobRef },
+        headline: row.title.slice(0, 200), body: row.reason || undefined, facts: [{ key: "version", label: fixed(t, "已核对的版本"), value: optional.oid }],
+        risk: "low", primary: { label: fixed(t, "核对推送范围"), decision: "approve" }, secondary: [], updated_at: time(row.updatedAt) }] : [];
+    }
     const { source, kinds } = available;
     return [{ schema: "app.card.v1", id: `delivery-ready:${row.deliveryId}:${source.version}`, kind: "decide", tone: "wait", label: fixed(t, "可以准备交付"),
       intent: "delivery_ready", subject_ref: { type: "work", id: row.jobRef }, headline: row.title.slice(0, 200),
