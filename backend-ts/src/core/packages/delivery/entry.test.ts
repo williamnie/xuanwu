@@ -291,3 +291,23 @@ for (const missed of [true, false]) test(`独立复查有未核实的要求时�
   expect(result.phase).toBe(missed ? "blocked" : "delivered");
   if (missed) expect(result.reason).toContain("没能核实单位");
 }, 12_000);
+
+for (const [words, limit] of [
+  ["修复导出时间，先别提交", "local"],
+  ["修好导出时间，这次先别推", "commit"],
+  ["修复导出时间，只推送，不上线", "push"],
+  ["修复导出时间，只看不改", "blocked"],
+] as const) test(`模型漏掉主人原话里的限制时仍沿用：${words}`, async () => {
+  const { opened, cwd, starts } = await open({ commit: limit !== "local" });
+  const task = "修复导出时间；验收：检查导出时间";
+  opened.core.gate.request("job_code", { project: cwd, task, then: "deploy" }, await opened.turn("owner", words));
+  await opened.pass(6);
+  await wait(() => {
+    opened.core.tick();
+    const change = opened.core.changes!.forJob(1);
+    if (limit === "blocked") expect(change?.phase).toBe("blocked");
+    else expect(change?.phase).toBe("checking");
+  });
+  if (limit === "blocked") expect(starts).toHaveLength(0);
+  else expect(opened.core.changes!.forJob(1)?.limit).toBe(limit);
+});
