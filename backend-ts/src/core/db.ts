@@ -113,7 +113,7 @@ export class Store {
     this.sqlite.run("pragma synchronous=full");
     this.sqlite.run(SCHEMA);
     // 早先建的库没有这几列，补上。
-    for (const [table, column, type] of [["inbox", "sender", "text"], ["inbox", "files", "text not null default '[]'"], ["conversation", "files", "text not null default '[]'"], ["inbox", "route", "text"], ["inbox", "why", "text"], ["alarms", "day", "integer"]]) if (!this.get("select 1 from pragma_table_info(?) where name=?", table, column)) this.sqlite.run(`alter table ${table} add column ${column} ${type}`);
+    for (const [table, column, type] of [["inbox", "sender", "text"], ["inbox", "owner_device", "text"], ["inbox", "files", "text not null default '[]'"], ["conversation", "files", "text not null default '[]'"], ["inbox", "route", "text"], ["inbox", "why", "text"], ["alarms", "day", "integer"]]) if (!this.get("select 1 from pragma_table_info(?) where name=?", table, column)) this.sqlite.run(`alter table ${table} add column ${column} ${type}`);
   }
 
   all<T extends Row = Row>(sql: string, ...args: SQLQueryBindings[]): T[] { return this.sqlite.query(sql).all(...args) as T[]; }

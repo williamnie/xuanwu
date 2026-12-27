@@ -13,6 +13,8 @@ export interface Letter {
   keep?: string;
   /** 插件名加稳定账号。只有名字时留空，不参与长期授权。 */
   sender?: string;
+  /** 由已认证的主人入口填入，只有来信本身被核过的设备才有。 */
+  ownerDevice?: string;
   /** 插件从原始消息提取的引用，独立于普通收件箱的正文和分拣。 */
   observed?: WatchRecord[];
 }
@@ -20,6 +22,7 @@ export interface Mail extends Row {
   id: number; who: Who; name: string; channel: string; body: string; note: string | null;
   said_at: number; received_at: number; todo: number | null; follows_up: number; tries: number; key: string | null; files: string;
   sender?: string | null;
+  owner_device?: string | null;
   /** 分拣送去了哪：wake | report | reported（汇报过了）| keep；没过分拣的是空的。 */
   route?: string | null; why?: string | null;
 }
@@ -33,7 +36,7 @@ export class Inbox {
     if (letter.key && this.store.get("select 1 from inbox where key=?", letter.key)) return undefined;
     const now = this.clock.now();
     return this.store.insert("inbox", {
-      who: letter.who, sender: letter.sender, name: letter.name, channel: letter.channel, body: letter.body, note: letter.note,
+      who: letter.who, sender: letter.sender, owner_device: letter.who === "owner" ? letter.ownerDevice : undefined, name: letter.name, channel: letter.channel, body: letter.body, note: letter.note,
       said_at: letter.saidAt ?? now, received_at: now, todo: letter.todo, follows_up: letter.followsUp ? 1 : 0, key: letter.key, files: JSON.stringify(letter.files ?? []), state: letter.keep ? "done" : sorting ? "sorting" : "new",
       ...(letter.keep ? { route: "keep", why: letter.keep } : {}),
     });

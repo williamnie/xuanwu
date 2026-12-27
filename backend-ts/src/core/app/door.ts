@@ -288,7 +288,7 @@ export class Door {
       const old = mailOf();
       if (old && (old.body !== text || old.todo !== Number(question[1]))) return this.refusal(409, "这句的编号已经用过");
       if (!old) core.todos.answer(`todo:${question[1]}:question`, question[2], { text }, device.name, undefined, key);
-    } else core.ownerSays(text, device.name, key, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`, files);
+    } else core.ownerSays(text, device.name, key, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`, files, undefined, device.id);
     this.o.used(device.name);
     const mail = mailOf()!;
     const id = core.store.get("select id from conversation where how='owner' and at=? and channel=? and text=?", mail.received_at, mail.channel, mail.body)?.id;

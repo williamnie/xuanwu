@@ -6,6 +6,7 @@ import type { Action, PhoneDevice } from "../../package.ts";
 import { parseRef, Refused, type Turn } from "../../turn.ts";
 import type { EffectKind, EffectObservation, EffectPlan, EffectReceipt, EffectSource, EffectsOptions, ReleaseObservation, ReleaseProfile } from "./effectTypes.ts";
 import { ReleaseScopes, type ScopeLimit } from "./releaseScopes.ts";
+import { ConditionalPush, type ConditionalGrant } from "./conditionalPush.ts";
 
 type Occurred = "yes" | "no" | "unknown";
 type Verified = "pass" | "fail" | "pending" | "unknown";
@@ -16,6 +17,7 @@ interface EffectRow {
   release_json: string | null; message: string | null; created_at: number; updated_at: number;
   stop_requested: number;
   scope_id: number | null;
+  conditional_origin: number | null;
 }
 const SCHEMA = `create table if not exists delivery_effects (
   effect_id text primary key not null, delivery_id text not null, rev integer not null, candidate_id text not null, kind text not null,
@@ -34,6 +36,7 @@ const sourceOf = (row: EffectRow) => JSON.parse(row.source_json) as EffectSource
 export class Effects {
   private readonly inFlight = new Set<string>();
   readonly scopes: ReleaseScopes;
+  private readonly conditional: ConditionalPush;
   constructor(private readonly core: Core, private readonly transport: EffectsOptions) {
     core.store.run(SCHEMA);
     if (!core.store.get("select 1 from pragma_table_info('delivery_effects') where name='stop_requested'")) {
@@ -42,7 +45,11 @@ export class Effects {
     if (!core.store.get("select 1 from pragma_table_info('delivery_effects') where name='scope_id'")) {
       core.store.run("alter table delivery_effects add column scope_id integer");
     }
+    if (!core.store.get("select 1 from pragma_table_info('delivery_effects') where name='conditional_origin'")) {
+      core.store.run("alter table delivery_effects add column conditional_origin integer");
+    }
     this.scopes = new ReleaseScopes(core, id => transport.trusted(id));
+    this.conditional = new ConditionalPush(core, id => transport.trusted(id));
   }
 
   action(): Action<{ effectId: string; version: number }> {
@@ -103,7 +110,7 @@ export class Effects {
     return this.scopes.draft(source, profile, kind, limit, channel, observed.target.displayAddress);
   }
 
-  async plan(deliveryId: string, version: string, kind: EffectKind, actor: PhoneDevice, scopeRef?: string) {
+  async plan(deliveryId: string, version: string, kind: EffectKind, actor: PhoneDevice, scopeRef?: string, conditional?: ConditionalGrant) {
     const { core } = this, { store, clock } = core;
     if (!this.transport.trusted(actor.id)) throw new Refused("需要已配对的手机或桌宠");
     const current = this.transport.source(deliveryId), extensions = core.changes?.extensions;
@@ -126,6 +133,9 @@ export class Effects {
       if (why) throw new Refused(why);
     };
     checkScope();
+    if (conditional && (scopeId || extension || kind !== "push" || !this.conditional.valid(source, profile, conditional.originId))) {
+      throw new Refused("最初的推送交代或核对范围已经变了");
+    }
     if (kind === "deploy") {
       const pushed = store.get<EffectRow>("select * from delivery_effects where delivery_id=? and rev=? and candidate_id=? and kind='push' and state='confirmed'",
         deliveryId, source.rev, source.candidateId);
@@ -149,18 +159,21 @@ export class Effects {
         author: source.author, kind, oid: source.oid, remoteName: profile.remoteName, profile,
         target: observed.target, remoteBefore: observed.remoteBefore, range: observed.range, authorRange: observed.authorRange,
       };
-      store.run("insert into delivery_effects (effect_id,delivery_id,rev,candidate_id,kind,state,plan_json,source_json,created_at,updated_at,scope_id) values (?,?,?,?,?,'planned',?,?,?,?,?)",
-        effectId, deliveryId, source.rev, source.candidateId, kind, JSON.stringify(plan), JSON.stringify(source), now, now, scopeId || null);
-      const turn: Turn = { id: core.journal.newTurn(`主人在${actor.name}上要核对交付范围`), from: "owner", name: "主人",
-        channel: actor.name, hand: actor.name, deviceId: actor.id, followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
-      core.gate.requestLinked(actionName, { effectId, version: 1 }, turn, id => {
-        store.run("update delivery_effects set action_id=? where effect_id=?", id, effectId);
-      });
+      store.run("insert into delivery_effects (effect_id,delivery_id,rev,candidate_id,kind,state,plan_json,source_json,created_at,updated_at,scope_id,conditional_origin) values (?,?,?,?,?,'planned',?,?,?,?,?,?)",
+        effectId, deliveryId, source.rev, source.candidateId, kind, JSON.stringify(plan), JSON.stringify(source), now, now, scopeId || null, conditional?.originId ?? null);
+      const bind = (id: number) => store.run("update delivery_effects set action_id=? where effect_id=?", id, effectId);
+      if (conditional) bind(this.conditional.link(conditional, source, profile, effectId));
+      else {
+        const turn: Turn = { id: core.journal.newTurn(`主人在${actor.name}上要核对交付范围`), from: "owner", name: "主人",
+          channel: actor.name, hand: actor.name, deviceId: actor.id, followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
+        core.gate.requestLinked(actionName, { effectId, version: 1 }, turn, bind);
+      }
       return this.handle(this.row(effectId)!);
     });
     if (scopeId && this.row(planned.effectId)?.scope_id === scopeId && this.transport.trusted(actor.id)) {
       core.gate.approve(Number(planned.actionRef.slice(1)), actor.id);
     }
+    if (conditional) core.changed();
     return planned;
   }
 
@@ -260,6 +273,7 @@ export class Effects {
         || !this.transport.trusted(cause.approvedDevice) || action.latest_at !== null && core.clock.now() >= action.latest_at) return false;
     const source = sourceOf(row), plan = planOf(row), current = this.transport.source(source.deliveryId);
     if (!eq(current, source) || !eq(this.transport.profile(source, plan.kind), plan.profile)) return false;
+    if (row.conditional_origin && !this.conditional.valid(source, plan.profile, row.conditional_origin, row.effect_id)) return false;
     if (row.scope_id && this.scopes.check(row.scope_id, source, plan.profile, plan.kind, cause.approvedDevice, false)) return false;
     return !core.gate.grants().some(grant => grant.kind === "ban" && grant.state === "on" &&
       ["job_code", "move_issue", actionName].includes(grant.action));
@@ -354,6 +368,15 @@ export class Effects {
     }
     for (const row of store.all<EffectRow>("select * from delivery_effects where state in ('dispatching','verifying','unclear') order by updated_at limit 20")) {
       void this.reconcile(row.effect_id).catch(() => undefined);
+    }
+    for (const row of this.core.changes?.subjects() ?? []) {
+      if (row.phase !== "ready") continue;
+      const { source, kinds } = this.available(row.deliveryId) ?? {};
+      const profile = kinds?.find(one => one.kind === "push")?.profile;
+      const approval = source && profile && this.conditional.eligible(source, profile);
+      if (source && approval && this.conditional.reserve(approval, source)) {
+        void this.plan(source.deliveryId, source.version, "push", approval.device, undefined, approval).catch(() => undefined);
+      }
     }
   }
 
