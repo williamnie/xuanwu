@@ -149,3 +149,20 @@ test("草稿提前交回后出现冲突，收回交付步骤并恢复补查和�
   expect(reports).toHaveLength(1);
   expect(reports[0].text).toContain("数量上限：有冲突，待核实");
 });
+
+test("原报告时刻过后收到矛盾确认，马上告诉主人暂停使用已交回的草稿", async () => {
+  const { b, create, event, deliver, get } = await open();
+  const deadline = b.clock.now() + 15 * 60_000;
+  const id = await create("已提早交回的接口稿", deadline);
+  deliver(event("unit", "时间单位确认为秒"));
+  deliver(event("count-10", "数量上限确认为 10"));
+  await b.pass(16 * 60);
+  deliver(event("count-20", "数量上限确认为 20"));
+  deliver(event("count-20", "数量上限确认为 20"));
+  const state = await get(id);
+  expect(state.ownerStep).toBeUndefined();
+  const alerts = b.core.store.all<{ text: string }>("select text from conversation where channel='跟进' and text like '%先别用%'");
+  expect(alerts).toHaveLength(1);
+  expect(alerts[0].text).toContain("数量上限");
+  expect(state.summary.reportBy).toBeNull();
+});
