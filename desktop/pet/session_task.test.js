@@ -33,3 +33,22 @@ for (const mode of ["takeover", "watch"]) test("桌宠本人会话收下原回�
   expect(records.size).toBe(0);
   expect(submit.hidden).toBe(true);
 });
+
+test("已跑完的会话从记录打开跟版和接手，不增加待决定数字", () => {
+  const state = { items: new Map(), conn: { state: "online" }, status: { subjects_version: "v" }, noticeLog: [], todayTodos: [] };
+  const entry = { id: "session:one", kind: "delivered", headline: "导出说明", subject_ref: { type: "agent_session", id: "session:" + "a".repeat(64) } };
+  state.items.set("one", { type: "card", card: entry });
+  const node = () => ({ children: [], classList: { add() {} }, append(...children) { this.children.push(...children); }, querySelector() {} });
+  const document = { createElement: node };
+  const render = source.slice(source.indexOf("function renderBubble("), source.indexOf("function fillPanel("));
+  const chips = [];
+  const draw = new Function("state", "document", "makeChip", "sessionActions", `
+    const $ = () => ({ querySelector() {} }), makeTopBar = () => ({}), recentMessages = () => [];
+    const fillPanel = () => ({ querySelector() {} });
+    const sessionIdOf = card => card.subject_ref.id;
+    ${render}
+    return renderBubble;`)(state, document, label => { chips.push(label); return node(); },
+      key => { chips.push(key); return [node()]; });
+  draw("history", {});
+  expect(chips).toContain(entry.subject_ref.id);
+});
