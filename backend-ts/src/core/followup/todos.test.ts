@@ -130,3 +130,17 @@ test("稍后只藏这一张批准，另一张照常显示，重启后按原时�
   expect(subjectsOf(b.core).rows.find(row => row.subjectKey === initial.subjectKey)?.pending).toHaveLength(2);
   expect(() => b.core.snoozes.change(first.subjectKey, first.version, b.clock.now() + 30_000)).toThrow("变了");
 });
+
+test("重启后同一封信被拆开或和新信合批，不重复建待办，也不吞下一封独立交代", async () => {
+  const b = lab = await bench();
+  const patch = { title: "核对登记单", want: "核对登记单", who: "owner" as const };
+  const a = await b.turn("owner", "记一下核对登记单");
+  const unrelated = await b.turn("owner", "顺便看一下明天的天气");
+  const first = b.core.todos.save(undefined, patch, { ...a, mails: [...a.mails, ...unrelated.mails] });
+  await b.reboot();
+  expect(b.core.todos.save(undefined, patch, a).id).toBe(first.id);
+  const next = await b.turn("owner", "再记一次核对登记单");
+  expect(b.core.todos.save(undefined, patch, { ...next, mails: [...a.mails, ...next.mails] }).id).toBe(first.id);
+  expect(b.core.todos.save(undefined, patch, next).id).not.toBe(first.id);
+  expect(b.core.store.all("select id from todos")).toHaveLength(2);
+});
