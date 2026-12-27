@@ -3,7 +3,7 @@ import { redactSensitiveText } from "../../../util/redact.ts";
 import type { Core } from "../../core.ts";
 import type { JobState } from "../../package.ts";
 import { Refused } from "../../turn.ts";
-import { forbidsCommit } from "../code.ts";
+import type { Cause } from "../../gateRows.ts";
 import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport, OriginalSessionGuard } from "./changeTypes.ts";
 import { createDeliveryStore, createChangeStore } from "./store.ts";
 import { REVIEW_UNCHECKED } from "../node/reviewRunner.ts";
@@ -15,7 +15,7 @@ import { candidateOf, factsKey, sameRepository, viewFacts, type Candidate } from
 import type { ChangeReceipt, ChangeReport } from "../node/deliveryChangeWire.ts";
 import { editStart } from "./remoteChanges.ts";
 import { ResultExtensions } from "./resultExtension.ts";
-import { checkEditedRemote, parseTask } from "./changeRequest.ts";
+import { changeScope, checkEditedRemote, parseTask } from "./changeRequest.ts";
 
 type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
 interface ChangeRow {
@@ -58,8 +58,11 @@ export class Changes {
       ? { id: args.issueId, rev: args.issueRev } : undefined;
     const source = issue ? "issue" : "chat";
     const key = issue ? `change:issue:${issue.id}:${issue.rev}:${act}` : `change:chat:${act}`;
-    const limit = forbidsCommit(task) ? "local" : args.then === "push" || args.then === "deploy" ? args.then : "commit";
+    const gate = this.core.gate.row(Number(act.slice(1)));
+    const cause = gate && JSON.parse(gate.cause) as Cause;
+    const { limit, error } = changeScope(task, cause?.from === "owner" ? cause.words : "", args.then);
     const parsed = parseTask(task);
+    if (error) parsed.error = error;
     if (args.continue) parsed.error = "请先核对原来的交付和作者会话，这次还没有续派";
     const workerArgs = Object.fromEntries(editKeys.flatMap(key => typeof args[key] === "string" || typeof args[key] === "number" ? [[key, args[key]]] : []));
     const request: Request = { source, act, limit, original: task, ...parsed, target, args: workerArgs, from, issue };

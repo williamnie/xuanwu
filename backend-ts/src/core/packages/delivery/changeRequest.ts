@@ -1,4 +1,5 @@
-import type { ChangeFacts, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
+import { forbidsCommit } from "../code.ts";
+import type { ChangeFacts, ChangeLimit, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
 import type { ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 
@@ -18,4 +19,20 @@ export async function checkEditedRemote(transport: ChangeTransport, target: Chan
   const found = await transport.changePreflight?.(target, after).catch(() => undefined);
   if (!found) return "unknown" as const;
   return found.remoteBefore === before.remoteBefore && subjectVersion(found.profile) === subjectVersion(before.profile) ? "unchanged" as const : "changed" as const;
+}
+
+/** 模型可以把原话整理为任务，但不能漏掉更窄的当次范围。 */
+export function changeScope(task: string, ownerWords: string, requested: unknown): { limit: ChangeLimit; error?: string } {
+  const words = ownerWords + "\n" + task.split(/\n\n项目 [^\n]+ 的名片，只是参考/, 1)[0];
+  if (/只(?:读|看|查|做评审|做检查)(?:[，、,\s]*不(?:改|写|动手))?(?:[，。；、！,;!\s]|$)|(?:先别|不要|禁止|不许)(?:改代码|改文件|修改文件|动手修改|写入)/.test(words)) {
+    return { limit: "local", error: "主人说只看或不改，这次没有派修改" };
+  }
+  const deny = "(?:别|不要|不用|无需|禁止|不允许|不许|暂不|不)(?:自行|自动|直接)?\\s*";
+  if (forbidsCommit(words) || new RegExp(deny + "(?:提交(?:代码|改动)?|(?:git\\s+)?commit\\b)", "i").test(words)) return { limit: "local" };
+  if (requested !== "push" && requested !== "deploy" || /只(?:做|改|留在)?本地|提交就停/.test(words) ||
+    new RegExp(deny + "(?:推(?:送|上去|到远端)?|(?:git\\s+)?push\\b)", "i").test(words)) return { limit: "commit" };
+  if (requested === "deploy" && (new RegExp(deny + "(?:部署|上线|发布|发版|deploy\\b)", "i").test(words) || /只推(?:送|上去)?[，。；、！,;!\s]/.test(words))) {
+    return { limit: "push" };
+  }
+  return { limit: requested };
 }
