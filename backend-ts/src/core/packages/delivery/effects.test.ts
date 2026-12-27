@@ -127,8 +127,13 @@ test("推送即上线只跟这次流水线，重启后上线失败也不再推�
   expect(counters.deploy).toBe(0);
 });
 
-test("复测通过只问主人，待正式环境核实对应版本后才结束原待办", async () => {
-  const { world, source, plan, counters, release } = await open("manual");
+for (const [fate, title] of [
+  ["finish", "复测通过只问主人，待正式环境核实对应版本后才结束原待办"],
+  ["decline", "主人决定不上线后收尾，旧版交付入口仍无法准备上线"],
+  ["conflict", "复测冲突使已出正式版批准失效，发布次数为零"],
+  ["stop", "正式版核对期间停止原待办，未授权原作者执行"],
+] as const) test(title, async () => {
+  const { world, source, plan, counters, release, duringPrepare } = await open("manual");
   const actor = { id: "phone-fixture", name: "测试手机" };
   const deploy = () => world.core.effects!.plan(source.deliveryId, source.version, "deploy", actor);
   const pushed = await plan();
@@ -137,7 +142,7 @@ test("复测通过只问主人，待正式环境核实对应版本后才结束�
   const owner = await world.turn("owner", "等测试同事试过这版，再问我是否上线正式版");
   const id = world.core.watches.open({ title: "等复测再问上线", waitingFor: "复测 B", sourceKeys: ["fixture:qa"],
     objectKey: "test-export", targetVersion: B, reportBy: world.clock.now() + 30 * 60_000, finishWhen: "问过主人并核实上线结果",
-    criteria: [{ id: "qa", label: "测试同事试过", actorKey: "tester:1", accepted: ["复测通过"] }],
+    criteria: [{ id: "qa", label: "测试同事试过", actorKey: "tester:1", accepted: fate === "conflict" ? ["复测通过", "仅复测另一项"] : ["复测通过"] }],
     releaseAfter: { deliveryId: source.deliveryId },
   }, owner);
   world.end();
@@ -155,12 +160,35 @@ test("复测通过只问主人，待正式环境核实对应版本后才结束�
   expect(counters.deploy).toBe(0);
   await expect(deploy()).rejects.toThrow("主人");
   const decision = subjectsOf(world.core).rows.find(one => one.subjectKey === `todo:${id}`)!.pending[0];
-  world.core.todos.answer(decision.subjectKey, decision.version, { choiceId: decision.choices![0].id }, actor.name);
+  world.core.todos.answer(decision.subjectKey, decision.version, { choiceId: decision.choices![fate === "decline" ? 1 : 0].id }, actor.name);
+  if (fate === "decline") {
+    expect(row()?.state).toBe("done");
+    await expect(deploy()).rejects.toThrow("复测事项");
+    expect(counters.deploy).toBe(0);
+    return;
+  }
   expect(row()).toMatchObject({ state: "open", next_kind: "wait_for" });
   expect(counters.deploy).toBe(0);
   const scheduled = await deploy();
+  if (fate === "conflict") {
+    tell("conflict", B, "仅复测另一项");
+    await world.settle();
+    expect(world.core.gate.approve(Number(scheduled.actionRef.slice(1)), actor.id)).toBe(false);
+    expect(row()).toMatchObject({ state: "open", next_kind: "wait_for" });
+    expect(counters.deploy).toBe(0);
+    return;
+  }
+  let stopped: Promise<string> | undefined;
+  if (fate === "stop") duringPrepare(() => { stopped = world.core.pressStop(`T${id}`); });
   expect(world.core.gate.approve(Number(scheduled.actionRef.slice(1)), actor.id)).toBe(true);
   await world.settle();
+  if (fate === "stop") {
+    expect(stopped).toBeDefined();
+    await stopped;
+    expect(row()?.state).toBe("stopped");
+    expect(counters.deploy).toBe(0);
+    return;
+  }
   expect({ deployed: counters.deploy, effect: world.core.effects!.get(scheduled.effectId), gate: world.core.gate.row(Number(scheduled.actionRef.slice(1))) })
     .toMatchObject({ deployed: 1 });
   expect(row()?.state).toBe("open");
