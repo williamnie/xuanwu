@@ -13,6 +13,8 @@ const owner = { actor: "browser:fixture", current: () => true };
 async function open() {
   const readAt: number[] = [];
   let health: "healthy" | "fault" = "healthy", cacheAt: number | undefined, fail = false;
+  const mirrorKey = "fixture:mirror";
+  let mirrorHealth: typeof health | undefined;
   let held: Promise<void> | undefined;
   const b = lab = await bench(clock => ({ packages: [{
     id: "fixture", actions: [],
@@ -26,7 +28,14 @@ async function open() {
           occurredAt: cacheAt ?? now, evidenceRef: `假观测 ${now}`, text: "按期检查", health, verified: true, targetVersion: "B" }],
           through: cacheAt ?? now, nextCursor: null, coverage: cacheAt === undefined ? "complete" : "partial" };
       },
-    }],
+    }, ...(mirrorHealth === undefined ? [] : [{ key: mirrorKey, label: "假备用状态页", actors: [{ key: actorKey, label: "状态检查" }],
+      async read() {
+        const now = clock.now();
+        return { sourceKey: mirrorKey, records: [{ sourceKey: mirrorKey, sourceId: `mirror-${now}`, objectKey, actorKey, occurredAt: now,
+          evidenceRef: `备用观测 ${now}`, text: "按期检查", health: mirrorHealth, verified: true, targetVersion: "B" }],
+          through: now, nextCursor: null, coverage: "complete" as const };
+      },
+    }])],
   }] }));
   const start = async (mode: "ongoing" | "periodic", options: object = {}) => {
     await b.turn("owner", "持续看这个状态，只按确认结果记下，别对外操作。");
@@ -46,6 +55,7 @@ async function open() {
     return writeSubject(b.core, { op: "checkNow", subjectKey: `todo:${id}`, version, requestId: `manual-watch-${++request}` }, owner);
   };
   return { b, readAt, start, detail, check, set: (value: typeof health, cached?: number) => { health = value; cacheAt = cached; },
+    mirrorKey, mirror: (value: typeof health) => { mirrorHealth = value; },
     fail: (value: boolean) => { fail = value; }, hold: (value?: Promise<void>) => { held = value; } };
 }
 
@@ -73,6 +83,28 @@ test("故障只提一次，旧缓存和失败不当恢复，恢复后再故障�
   await b.pass(86_400);
   expect(alerts()).toHaveLength(2);
   expect(b.core.store.get("select count(*) n from grants")!.n).toBe(0);
+});
+
+test("多个已授权来源状态冲突不当成故障或恢复，保留两处证据", async () => {
+  const { b, start, check, set, mirror, mirrorKey, detail } = await open();
+  mirror("healthy");
+  const id = await start("ongoing", { health: { actorKey }, sourceKeys: [sourceKey, mirrorKey] });
+  const sample = async () => { await b.pass(1); expect((await check(id)).status).toBe(200); await b.settle(); };
+  const alerts = () => b.core.store.all("select text from conversation where channel='持续观察' and text like '%核实到故障%'");
+  set("fault"); await sample();
+  expect(alerts()).toHaveLength(0);
+  expect((await detail(id)).summary.lastObservation).toContain("状态有冲突");
+  expect(b.core.store.all("select source_key from todo_events where todo=? and fact_key like 'uncertain/%' order by source_key", id))
+    .toEqual([{ source_key: mirrorKey }, { source_key: sourceKey }]);
+  mirror("fault"); await sample();
+  expect(alerts()).toHaveLength(1);
+  set("healthy"); await sample();
+  expect((await detail(id)).health).toBe("fault");
+  set("fault"); await sample();
+  expect(alerts()).toHaveLength(1);
+  mirror("healthy"); set("healthy"); await sample();
+  mirror("fault"); set("fault"); await sample();
+  expect(alerts()).toHaveLength(2);
 });
 
 test("按时区跨三周都各查一次，跨期离线只报漏期，下一期仍然排着", async () => {
