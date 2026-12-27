@@ -236,10 +236,15 @@ export class WatchEvents {
     const known = [good.length ? `已确认 ${good.join("、")}` : "", unresolved.length ? `还差 ${unresolved.join("、")}` : "",
       unavailable.length ? `${unavailable.join("、")}暂时查不全` : ""].filter(Boolean).join("。");
     if (pending.length) {
-      if (row.who === "owner") this.core.todos.updateFollowup(row.id, row.rev, { known, who: "agent", owner_step: null, day: null,
-        report_by: row.reported_at === null ? rule.reportBy ?? null : row.report_by,
-        next_at: rule.sourceKeys.some(key => this.source(key)?.read) ? this.core.clock.now() + interval : null,
-        next_kind: "wait_for", next_text: "有新的冲突，先核实再交回" });
+      if (row.who === "owner") {
+        const { core } = this, now = core.clock.now();
+        const deadline = row.reported_at === null && rule.reportBy !== undefined && rule.reportBy > now ? rule.reportBy : row.report_by;
+        if (core.todos.updateFollowup(row.id, row.rev, { known, who: "agent", owner_step: null, day: null, report_by: deadline,
+          next_at: rule.sourceKeys.some(key => this.source(key)?.read) ? now + interval : null,
+          next_kind: "wait_for", next_text: "有新的冲突，先核实再交回" })) {
+          core.record("reminder", `T${row.id} ${row.title}：${unresolved.join("、")}。先别用刚才的草稿，我会继续核实。`, "跟进");
+        }
+      }
       else if (known !== row.known) this.core.todos.updateFollowup(row.id, row.rev, { known });
       return;
     }
