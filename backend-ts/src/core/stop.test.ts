@@ -88,3 +88,42 @@ test("重启时正在跑的活标成断了，来一封信，不会悄悄没了",
   expect(b.core.jobs.row(job).state).toBe("failed");
   expect(b.core.store.get("select body, todo, follows_up from inbox where who='result'")).toMatchObject({ todo, follows_up: 1 });
 });
+
+const agreedLate = { name: "deploy_production", staleAfter: 5 * 60_000 };
+/** 出一张卡，放旧了主人才点：点过的同意还等着重新看一眼。 */
+async function lateYes(todo?: number) {
+  Object.assign(b.core.actions.get(agreedLate.name)!, agreedLate);
+  const turn = await b.turn("other", "上一下", { name: "李四" });
+  b.core.gate.request("deploy_production", prod, turn, { todo });
+  b.end();
+  b.clock.set(b.clock.now() + 6 * 60_000);
+  expect(b.core.gate.approve(1)).toBe(true);
+  expect(b.state(1)).toBe("agreed");
+}
+const unread = () => b.core.store.all("select who from inbox where state='new' order by id").map(row => row.who);
+
+for (const ref of ["all", "T1", "A1"]) test(`点晚了的同意还没用上就按停止（${ref}）：同意作废，叫它再交一次的信也收走`, async () => {
+  b = await bench();
+  await lateYes(b.todo(true, "上线"));
+  await b.core.pressStop(ref);
+  expect(b.state(1)).toBe("void");
+  expect(unread()).toEqual([]);
+  const turn = await b.turn("self", "看看");
+  b.core.gate.request("deploy_production", prod, turn);
+  await b.pass(30);
+  expect(b.world.effects()).toEqual([]);
+});
+
+test("按全停时还没看的话也不办了，照实说有几句；停了以后说的照办", async () => {
+  b = await bench();
+  b.core.ownerSays("把项目甲 1.2.3 上生产", "手机");
+  await b.core.idle(); // 模型连不上，话放回了信箱
+  b.core.ownerSays("顺便把项目乙也上了", "手机");
+  await b.core.idle();
+  expect(unread()).toEqual(["owner", "owner"]);
+  expect(await b.core.pressStop("all")).toContain("2 句");
+  expect(unread()).toEqual([]);
+  b.core.ownerSays("在吗", "手机");
+  await b.core.idle();
+  expect(unread()).toEqual(["owner"]);
+});

@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ExecutorProvider, ProviderEvent, ProviderRecoveryInput } from "../../providers/types.ts";
 import type { Step } from "./code.ts";
 import { coderOf, threadTitles } from "./coders.ts";
 import { CodexExecutorProvider } from "../../providers/codex/provider.ts";
+import { transcriptTurnUsage } from "../../providers/claude/herdrTranscriptUsage.ts";
 import { FakeCodexIssueAdapter } from "../../providers/codex/providerTestFixtures.ts";
 
 /** 考题：老版本的执行层（Codex 走 RPC，Claude 走 herdr）说的话，翻成派活这边要的几样。事件的样子照真的抄。 */
@@ -211,4 +215,33 @@ test("用 Pi 做代码活时，按每条回答带回模型和用量，不把后�
   const entries = steps.flatMap(one => one.used ?? []);
   expect(entries.map(one => one.input)).toEqual([21, 30]);
   expect(entries[0]).toMatchObject({ model: "claude-sonnet-4-6", provider: "anthropic", cached: 8, cacheWrite: 1, output: 2 });
+});
+
+test("叫停时清理命令失败了一次：再停一次要重新清理，不能因为它已经结束就算停干净", async () => {
+  let cleans = 0;
+  const { start, asked } = fake("codex", [], {
+    interrupt: async ({ session }) => asked[0].onEvent!({ provider: session.provider, session, type: "error", error: "已中断" }),
+    cleanTerminals: async () => { if (cleans++ < 2) throw new Error("清理失败"); },
+  });
+  const run = start();
+  run.done.catch(() => undefined);
+  await Bun.sleep(20);
+  expect([await run.stop(), await run.stop(), await run.stop()]).toEqual([false, false, true]);
+  expect(cleans).toBe(3);
+});
+
+test("Claude 一轮里换过模型，按模型分开报用量，合起来不多不少", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-usage-")), file = join(dir, "talk.jsonl");
+  const line = (id: string, model: string, input: number, output: number) => JSON.stringify({ type: "assistant", message: { id, model, usage: { input_tokens: input, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: output } } });
+  writeFileSync(file, [line("m1", "claude-fable-5", 1, 2), line("m2", "claude-fable-5-1", 3, 4), line("m3", "claude-fable-5", 5, 6),
+    JSON.stringify({ type: "assistant", message: { id: "m4", model: "<synthetic>", usage: { input_tokens: 0, output_tokens: 0 } } })].join("\n"));
+  try {
+    const { cost, metadata } = transcriptTurnUsage(file, 0, { provider: "claude", sessionId: "s1" } as never)!;
+    const { start, steps } = fake("claude", [{ type: "done", runEvent: { cost, metadata, terminal: true, outcome: "succeeded" } }]);
+    await start().done;
+    expect(steps.flatMap(one => one.used ?? [])).toEqual([
+      { model: "claude-fable-5", input: 6, cached: 200, cacheWrite: 20, output: 8, calls: 1 },
+      { model: "claude-fable-5-1", input: 3, cached: 100, cacheWrite: 10, output: 4, calls: 0 },
+    ]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

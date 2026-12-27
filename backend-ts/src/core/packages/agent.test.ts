@@ -92,6 +92,13 @@ test("叫停：正在跑的命令一起停，它出的卡一起收掉，不再�
   expect(letters()).toEqual([]);
 });
 
+test("叫停时手上那一步不理会：照实说没确认停下，不说停了", async () => {
+  await open([send("甲"), say("派了")], [async () => { await Bun.sleep(6500); return say("完"); }]);
+  core!.ownerSays("办甲", "网页");
+  await until(() => core!.jobs.row(1)?.progress === "开工了");
+  expect(await core!.stop(["J1"], "主人叫停")).toContain("未确认");
+}, 15_000);
+
 test("最多三个一起跑，第四个排队", async () => {
   let now = 0, most = 0;
   const step: Step = async () => { most = Math.max(most, ++now); await Bun.sleep(80); now--; return say("完"); };

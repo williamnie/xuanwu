@@ -61,7 +61,7 @@ async function open(then?: "push" | "deploy", other?: Coder) {
     await lab.settle();
   };
   const card = (id = 1) => (issues.page!.view() as Board).issues.find(one => one.id === id)!;
-  return { runs, card, pass, code, reboot: () => lab.reboot(), stops: () => stops, unsure: () => { sure = false; }, job: () => lab.core.jobs.state(1)! };
+  return { runs, card, pass, code, reboot: () => lab.reboot(), stops: () => stops, unsure: () => { sure = false; }, sure: () => { sure = true; }, halt: () => lab.core.jobs.stop(1), next: () => lab.pass(60), job: () => lab.core.jobs.state(1)! };
 }
 
 test("静默满 15 分钟才停，原对话重来一次成功，迟到的旧事件不串单", async () => {
@@ -103,6 +103,31 @@ test("停不干净，既不重试也不放行", async () => {
   expect(l.runs).toHaveLength(1);
   expect(l.card(2).status).toBe("queued");
   expect(l.code.busy()).toBe(1);
+});
+
+for (const [how, minutes] of [["它自己退出了", 0], ["过一会儿再停一次才停住", 2]] as const) test(`叫停时没确认停下，${how}：不用重启玄武就放行`, async () => {
+  const l = await open();
+  l.unsure();
+  expect(await l.halt()).toContain("未确认");
+  await l.pass(3);
+  expect(l.code.busy()).toBe(1);
+  expect(l.runs).toHaveLength(1);
+  l.sure();
+  if (!minutes) l.runs[0].end();
+  await l.pass(minutes);
+  await l.next();
+  expect(l.runs.map(run => run.issueId)).toEqual([1, 2]);
+  expect(l.job().state).toBe("stopped");
+});
+
+test("卡住时没停干净，后来停住了，照样接着原来的对话再试一次", async () => {
+  const l = await open();
+  l.unsure();
+  await l.pass(16);
+  expect(l.runs).toHaveLength(1);
+  l.sure();
+  await l.pass(2);
+  expect(l.runs.map(run => run.thread)).toEqual([undefined, "原对话"]);
 });
 
 test("并行的同名命令还有一个没跑完，半小时没输出也不停，等人点也不停", async () => {

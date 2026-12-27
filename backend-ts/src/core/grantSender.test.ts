@@ -71,3 +71,17 @@ test("早先靠长期授权排队的动作，执行时无法核实原账号就�
   expect(b.state(2)).toBe("card");
   expect(b.world.effects()).toEqual([]);
 });
+
+test("改授权时夹进第二条命令，不算只是收紧，要主人点；真收紧的照样马上生效", async () => {
+  b = await bench();
+  const action = b.core.actions.get("deploy_production")!;
+  action.strict = ["version"];
+  const id = put("dingtalk:od_1"), gate = b.core.gate, owner = await b.turn("owner", "授权");
+  const grant = (version: string) => ({ ...spec, who: [`#${id}`], args: { project: "甲", version } });
+  gate.draftGrant(grant("git *"), owner);
+  gate.approve(1);
+  gate.draftGrant(grant("git status; rm -rf build*"), owner, 1);
+  expect([b.state(1), b.state(2)]).toEqual(["on", "card"]);
+  gate.draftGrant(grant("git status*"), owner, 1);
+  expect([b.state(1), b.state(3)]).toEqual(["off", "on"]);
+});

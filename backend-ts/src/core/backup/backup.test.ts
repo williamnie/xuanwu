@@ -250,3 +250,28 @@ test("整个数据目录被误删也能按日期恢复", () => {
   expect(existsSync(join(data.dir, "settings.json"))).toBe(false);
   expect(check(join(data.dir, "xuanwu.db"), "select title from todos")).toEqual([["交电费"]]);
 });
+
+test("语言、提醒线、朗读、邮箱和飞书的开关，还有邮件、飞书消息和日报，恢复后都在", () => {
+  const data = setup(), { dir } = data;
+  const chats = {
+    gmail: { on: true, mute: ["广告"], set: { GMAIL_QUERY: "in:inbox", GMAIL_INCLUDE_SENT: true, GMAIL_SELF_ADDRESSES: ["a@example.com"] } },
+    "feishu-user": { on: true, set: { FEISHU_KINDS: ["direct"], FEISHU_GROUPS: ["oc_1"], FEISHU_SELF_OPEN_ID: "ou_1", FEISHU_BOT_CHATS: ["oc_2"], FEISHU_SEND_AS_USER: false } },
+  };
+  const settings = { language: "en", followBrowser: false, dailyUsdAlert: 5, autoSpeak: false, chats };
+  put(join(dir, "settings.json"), JSON.stringify({ ...settings, chats: { ...chats, gmail: { ...chats.gmail, handover: "/别处", set: { ...chats.gmail.set, GMAIL_CLIENT_FILE: "/别处", OTHER: secret } } } }));
+  const rows = { "chats/gmail.db": "mail", "chats/feishu-user.db": "messages", "plugins/daily/daily.db": "entries" };
+  for (const [path, table] of Object.entries(rows)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    const db = new Database(join(dir, path), { create: true });
+    db.run(`create table ${table}(body text); insert into ${table} values ('${table} 还在'); create table meta(key text, value text); insert into meta values ('cursor', '42')`);
+    db.close();
+  }
+  snapshot(data, day(1));
+  rmSync(dir, { recursive: true });
+  const result = data.restore();
+  expect(result.code).toBe(0);
+  expect(result.text).toContain("Gmail");
+  expect(result.text).toContain("飞书");
+  expect(JSON.parse(read(join(dir, "settings.json")))).toEqual(settings);
+  for (const [path, table] of Object.entries(rows)) expect(check(join(dir, path), `select body, value from ${table}, meta`)).toEqual([[`${table} 还在`, "42"]]);
+});

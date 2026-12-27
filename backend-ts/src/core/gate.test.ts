@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { MINUTE, stamp } from "./clock.ts";
 import { viewText } from "./view.ts";
+import { feedOf } from "./app/feed.ts";
 import { bench, type Bench } from "./exam/bench.ts";
 
 let b: Bench;
@@ -426,4 +427,30 @@ test("眼前情况写得清：没授权的人，交上去是出卡；有长期�
   b.core.gate.approve(1);
   expect(viewText(b.core, await b.turn("other", "上 1.2.3"))).toContain("没有卡可拦");
   expect(viewText(b.core, await b.turn("other", "上 1.2.3", { name: "李四" }))).not.toContain("没有卡可拦");
+});
+
+test("先定好时间的，没开网页、手机上也没露过面，到点照做", async () => {
+  b = await bench();
+  b.setShown(false);
+  const turn = await b.turn("owner", "今晚十点把这句发给小林：明天上午十点开会");
+  b.core.gate.request("send_message", message, turn, { runAt: new Date("2027-03-08T22:00").getTime() });
+  b.end();
+  await b.pass(11 * 3600);
+  expect(b.world.effects()).toEqual([]);
+  await b.pass(3600);
+  expect(b.world.effects().map(e => e.action)).toEqual(["send_message"]);
+});
+
+test("倒计时中途重启：卡换一个新版本，手机和桌宠才会再报一次看见了", async () => {
+  b = await bench();
+  const turn = await b.turn("owner", "把这句发给小林：明天上午十点开会");
+  b.core.gate.request("send_message", message, turn);
+  b.end();
+  const version = () => feedOf(b.core, 0).items.flatMap(item => item.type === "card" ? [item.card.updated_at] : [])[0];
+  const before = version();
+  expect(before).toBeDefined();
+  b.setShown(false);
+  await b.reboot(2);
+  expect(b.state(1)).toBe("counting");
+  expect(version()).not.toBe(before);
 });
