@@ -322,6 +322,19 @@ describe("Codex executor provider", () => {
       ]);
     });
 
+  test("strict recovery refuses a different thread or directory before submitting a turn", async () => {
+    const adapter = new FakeCodexIssueAdapter();
+    adapter.readThreadResult = {
+      id: "thread-1", provider: "codex", provider_session_id: "thread-1", sessionId: "thread-1",
+      ephemeral: false, cwd: "/tmp/elsewhere", status: { type: "idle" },
+    };
+    await expect(new CodexExecutorProvider(adapter).recover({
+      issueId: 161, projectId: "demo", cwd: "/tmp/demo", prompt: "author-only continuation",
+      requireExistingSession: true, session: { provider: "codex", sessionId: "thread-1" },
+    })).rejects.toThrow("cwd");
+    expect(adapter.calls.some(one => one.method === "turn/start")).toBe(false);
+  });
+
   test("interrupts a Codex turn through the adapter", async () => {
       const adapter = new FakeCodexIssueAdapter();
 
