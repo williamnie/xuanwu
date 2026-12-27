@@ -181,13 +181,14 @@ function checkWatch(core: Core, body: AppCheckWatch, owner: SubjectOwner) {
       const previous = receipt(core, actor, requestId);
       if (previous) return previous.payload_hash === hash ? json(JSON.parse(previous.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上");
       row = core.watches.canCheck(subjectKey, version);
+      core.watches.queue(row);
       const answer = { requestId, subjectKey, state: "applied", result: { todoId: row.id, rev: row.rev } };
       const now = core.clock.now();
       core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)",
         actor, requestId, subjectKey, op, version, hash, answer.state, JSON.stringify(answer), now, now);
       return json(answer);
     });
-    if (row) core.watches.check(row);
+    if (row) core.watches.kick();
     return response;
   } catch (error) {
     if (error instanceof Refused) return problem(409, error.message);

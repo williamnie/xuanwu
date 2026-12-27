@@ -12,7 +12,7 @@ type WatchRule = FollowupRule & { v: 1; since: number; words: string };
 type Row = { id: number; rev: number; version: number; state: string; who: string; watch_mode: string; watch_rule: string;
   period_key: string | null; next_at: number | null; report_by: number | null; reported_at: number | null; known: string };
 type SourceRow = { todo: number; rev: number; source_key: string; cursor: string | null;
-  last_try_at: number | null; last_ok_at: number | null; error: string | null; scan_no: number };
+  last_try_at: number | null; last_ok_at: number | null; error: string | null; scan_no: number; failure_count: number };
 type Evidence = { criterion?: string; value?: string; ref: string; observedAt: number; source: string };
 type Health = { status: "healthy" | "fault"; last_at: number; cycle: number };
 type EventRow = { event_key: string; evidence: string; fact_key: string | null; applied_at: number | null };
@@ -26,6 +26,7 @@ const idOf = (key: string) => Number(/^todo:([1-9]\d{0,15})$/.exec(key)?.[1]) ||
 /** 业务事实单独关联事项。当下收到的和后来补查的原信按同一编号认领。 */
 export class WatchEvents {
   private readonly reading = new Map<string, { todo: number; abort: AbortController }>();
+  private readonly checking = new Set<string>();
   constructor(private readonly core: Core) {
     core.store.sqlite.run(`
       create table if not exists todo_sources (
@@ -44,7 +45,13 @@ export class WatchEvents {
       create table if not exists watch_periods (
         todo integer not null, rev integer not null, period text not null, opened_at integer not null, completed_at integer, primary key(todo,rev,period)
       );
+      create table if not exists watch_checks (
+        todo integer not null, rev integer not null, requested_at integer not null, primary key(todo,rev)
+      );
     `);
+    if (!core.store.get("select 1 from pragma_table_info('todo_sources') where name='failure_count'")) {
+      core.store.run("alter table todo_sources add column failure_count integer not null default 0");
+    }
   }
 
   sources(key?: string) {
@@ -221,25 +228,55 @@ export class WatchEvents {
     if (!row || row.state !== "open" || versionOf(row) !== version) throw new Refused("这件事已经变了，请重新打开");
     return row;
   }
+  queue(row: Row) {
+    if (!this.live(row.id, row.rev)) return;
+    this.core.store.run("insert or ignore into watch_checks values (?,?,?)", row.id, row.rev, this.core.clock.now());
+  }
+
   check(row: Row) {
+    this.queue(row);
+    this.kick();
+  }
+
+  kick() {
+    const { store } = this.core;
+    if (this.core.dead) return;
+    const queued = store.all<{ todo: number; rev: number }>("select todo,rev from watch_checks order by requested_at,todo");
+    for (const item of queued) {
+      if (this.checking.size >= 12) return;
+      const row = this.live(item.todo, item.rev), key = `${item.todo}/${item.rev}`;
+      if (this.checking.has(key)) continue;
+      if (!row) { store.run("delete from watch_checks where todo=? and rev=?", item.todo, item.rev); continue; }
+      this.checking.add(key);
+      void this.runCheck(row).finally(() => {
+        this.checking.delete(key);
+        if (this.core.dead) return;
+        store.run("delete from watch_checks where todo=? and rev=?", item.todo, item.rev);
+        this.kick();
+        this.core.changed();
+      });
+    }
+  }
+
+  private async runCheck(row: Row) {
     if (!this.live(row.id, row.rev)) return;
     const rule = ruleOf(row);
-    for (const item of this.sourcesOf(row)) {
+    await Promise.all(this.sourcesOf(row).map(async item => {
       const source = this.source(item.source_key);
       const key = `${row.id}/${row.rev}/${item.source_key}`;
-      if (this.reading.has(key)) continue;
+      if (this.reading.has(key)) return;
       if (!source?.read) {
         this.core.store.run("update todo_sources set error=? where todo=? and rev=? and source_key=?",
           source ? "只能等新消息" : "来源暂时不可用", row.id, row.rev, item.source_key);
-        continue;
+        return;
       }
       const abort = new AbortController();
       this.reading.set(key, { todo: row.id, abort });
-      void this.scan(row, rule, item, source, abort.signal).finally(() => {
-        this.reading.delete(key);
-        if (!this.core.dead) this.core.changed();
-      });
-    }
+      try { await this.scan(row, rule, item, source, abort.signal); }
+      finally { this.reading.delete(key); }
+    }));
+    const live = this.live(row.id, row.rev);
+    if (live) this.core.store.tx(() => this.updateSummary(live, rule));
   }
 
   private async scan(row: Row, rule: WatchRule, initial: SourceRow, source: WatchSource, signal: AbortSignal) {
@@ -262,9 +299,10 @@ export class WatchEvents {
             page.through >= (current.last_ok_at ?? rule.since) && page.through <= clock.now();
           if (live.watch_mode !== "ongoing") for (const record of page.records) this.record(live, rule, record);
           else if (complete) this.applyHealth(live, rule, page);
-          store.run("update todo_sources set cursor=?,last_ok_at=?,error=? where todo=? and rev=? and source_key=? and scan_no=?",
+          store.run("update todo_sources set cursor=?,last_ok_at=?,error=?,failure_count=case when ? then 0 else failure_count+? end where todo=? and rev=? and source_key=? and scan_no=?",
             page.nextCursor ?? (complete ? null : cursor), complete ? page.through : current.last_ok_at,
-            complete ? null : compact(page.reason ?? "历史记录还没有查全", 300), row.id, row.rev, initial.source_key, no);
+            complete ? null : compact(page.reason ?? "历史记录还没有查全", 300), Number(complete), Number(page.nextCursor === null),
+            row.id, row.rev, initial.source_key, no);
           this.updateSummary(live, rule);
         });
         if (page.nextCursor === null || !this.live(row.id, row.rev) || !matched()) return;
@@ -277,7 +315,7 @@ export class WatchEvents {
       store.tx(() => {
         const live = this.live(row.id, row.rev);
         if (!live || !matched()) return;
-        store.run("update todo_sources set error=? where todo=? and rev=? and source_key=? and scan_no=?",
+        store.run("update todo_sources set error=?,failure_count=failure_count+1 where todo=? and rev=? and source_key=? and scan_no=?",
           "这次没能查全，已保留上次读到的位置", row.id, row.rev, initial.source_key, no);
         this.updateSummary(live, rule);
       });
@@ -326,11 +364,14 @@ export class WatchEvents {
     const { store, clock } = this.core, now = clock.now();
     for (const row of store.all<Row>("select * from todos where watch_mode is not null and state='open' and who='agent' and next_at<=? order by next_at,id", now)) {
       if (row.watch_mode === "periodic") this.rollPeriod(row);
-      else {
-        this.core.todos.updateFollowup(row.id, row.rev, { next_at: now + interval });
-        this.check(row);
-      }
+      else store.tx(() => {
+        const failures = this.sourcesOf(row).map(one => one.failure_count);
+        const retry = interval * 2 ** Math.min(5, ...(failures.length ? failures : [0]));
+        this.core.todos.updateFollowup(row.id, row.rev, { next_at: now + retry });
+        this.queue(row);
+      });
     }
+    this.kick();
   }
   private rollPeriod(row: Row) {
     const rule = ruleOf(row), plan = rule.period, { store, clock } = this.core, now = clock.now();
@@ -344,14 +385,19 @@ export class WatchEvents {
         return false;
       }
       if (!store.run("insert or ignore into watch_periods(todo,rev,period,opened_at) values (?,?,?,?)", row.id, row.rev, day, row.next_at)) return false;
-      return this.core.todos.updateFollowup(row.id, row.rev, { period_key: day, next_at: next.at, known: "正在查这一期" });
+      if (!this.core.todos.updateFollowup(row.id, row.rev, { period_key: day, next_at: next.at, known: "正在查这一期" })) return false;
+      this.queue(row);
+      return true;
     });
-    if (run) this.check(this.row(row.id)!);
+    if (run) this.kick();
   }
   nextAt() {
     return this.core.store.get<{ at: number | null }>("select min(next_at) at from todos where watch_mode is not null and state='open' and who='agent'")?.at ?? undefined;
   }
   stop(id?: number) {
     for (const entry of this.reading.values()) if (id === undefined || id === entry.todo) entry.abort.abort();
+  }
+  discard(id?: number) {
+    this.core.store.run(`delete from watch_checks${id === undefined ? "" : " where todo=?"}`, ...(id === undefined ? [] : [id]));
   }
 }
