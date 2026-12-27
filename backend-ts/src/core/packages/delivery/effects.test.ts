@@ -1,0 +1,98 @@
+import { afterEach, expect, test } from "bun:test";
+import { bench, type Bench } from "../../exam/bench.ts";
+import type { EffectObservation, EffectPlan, EffectSource, ReleaseObservation, ReleaseProfile } from "./effectTypes.ts";
+
+const A = "a".repeat(40), P = "c".repeat(40), B = "b".repeat(40);
+const target = { targetKey: "e".repeat(64), displayAddress: "https://example.invalid/fixture", ref: "refs/heads/main" };
+let lab: Bench | undefined;
+afterEach(() => { lab?.dispose(); lab = undefined; });
+
+async function open(trigger: ReleaseProfile["trigger"] = "none") {
+  const source: EffectSource = {
+    deliveryId: "delivery-one", version: "owner-view-one", rev: 1, candidateId: "candidate-b", attemptId: "attempt-one",
+    nodeId: "local", cwd: "~/project", oid: B, basis: A, limit: trigger === "auto" ? "deploy" : "push",
+    author: { jobRef: "J1", agent: "codex", thread: "same-thread" },
+    repository: { root: "/fixture/project", gitDir: "/fixture/project/.git", commonDir: "/fixture/project/.git", branch: target.ref, objectFormat: "sha1" },
+  };
+  const profile: ReleaseProfile = { projectId: 1, revision: 3, remoteName: "origin", targetKey: target.targetKey, ref: target.ref, trigger,
+    ...(trigger === "none" ? {} : { environment: "dev", riskAcknowledged: true, verify: { adapter: "fixture", resource: "dev", checks: ["export"] } }) };
+  const facts: EffectObservation & { authorRange: string[] } = {
+    repository: source.repository, target, head: B, remoteBefore: A, range: [B], authorRange: [B], strictAuthor: true, fastForward: true,
+  };
+  const counters = { push: 0, deploy: 0, releaseReads: 0, trusted: true };
+  let release: ReleaseObservation = { runId: "run-b", state: "running", sourceOid: B, checks: {} };
+  let preparing: (() => void) | undefined;
+  let originalPlan: EffectPlan | undefined;
+  const world = lab = await bench({
+    effects: {
+      source: id => id === source.deliveryId ? source : undefined,
+      profile: () => profile,
+      trusted: id => id === "phone-fixture" && counters.trusted,
+      facts: async () => facts,
+      prepare: async plan => {
+        originalPlan = plan;
+        preparing?.();
+        return { prepareId: "prepare-fixture", factsDigest: "facts-fixture", expiresAt: world.clock.now() + 20_000 };
+      },
+      start: async (ask, allow) => {
+        if (!allow()) throw new Error("被叫停的动作不能开始");
+        const kind = originalPlan!.kind;
+        counters[kind]++;
+        if (kind === "push") facts.remoteBefore = B;
+        return { effectId: ask.effectId, nodeId: ask.nodeId, state: "ended", observedAt: world.clock.now() };
+      },
+      status: async (effectId, nodeId) => ({ effectId, nodeId, state: "unknown", observedAt: world.clock.now() }),
+      stop: async (effectId, nodeId) => ({ effectId, nodeId, state: "unknown", observedAt: world.clock.now() }),
+      release: async () => { counters.releaseReads++; return release; },
+    },
+  });
+  const plan = () => world.core.effects!.plan(source.deliveryId, source.version, "push", { id: "phone-fixture", name: "测试手机" });
+  return { world, plan, facts, source, counters, release(got: ReleaseObservation) { release = got; }, duringPrepare(work: () => void) { preparing = work; } };
+}
+
+test("有额外出站提交就不出批准卡", async () => {
+  const { world, plan, facts, counters } = await open();
+  facts.range = [P, B];
+  await expect(plan()).rejects.toThrow("出站");
+  expect(world.core.gate.open()).toHaveLength(0);
+  expect(counters.push).toBe(0);
+});
+
+test("网页不能批准，设备双点只推一次，再按实际分支验证", async () => {
+  const { world, plan, counters } = await open();
+  const first = await plan(), second = await plan();
+  expect(first).toEqual(second);
+  const card = world.core.gate.open()[0];
+  expect(world.core.gate.preview(card)).toContain(B);
+  expect(world.core.gate.approve(card.id)).toBe(false);
+  expect(world.core.gate.approve(card.id, "phone-fixture")).toBe(true);
+  expect(world.core.gate.approve(card.id, "phone-fixture")).toBe(false);
+  await world.settle();
+  expect(counters.push).toBe(1);
+  expect(world.core.effects!.get(first.effectId)).toMatchObject({ occurred: "yes", verified: "pass" });
+});
+
+test("准备期间设备撤掉，不能把原作者唤醒", async () => {
+  const { world, plan, counters, duringPrepare } = await open();
+  const first = await plan();
+  duringPrepare(() => { counters.trusted = false; });
+  const card = world.core.gate.open()[0];
+  expect(world.core.gate.approve(card.id, "phone-fixture")).toBe(true);
+  await world.settle();
+  expect(counters.push).toBe(0);
+  expect(world.core.effects!.get(first.effectId)).toMatchObject({ occurred: "no" });
+});
+
+test("推送即上线只跟这次流水线，重启后上线失败也不再推或另行部署", async () => {
+  const { world, plan, counters, release } = await open("auto");
+  const first = await plan(), card = world.core.gate.open()[0];
+  expect(world.core.gate.approve(card.id, "phone-fixture")).toBe(true);
+  await world.settle();
+  expect(world.core.effects!.get(first.effectId)).toMatchObject({ occurred: "yes", verified: "pending" });
+  release({ runId: "run-b", sourceOid: B, state: "failed", servedVersion: A, checks: { export: false } });
+  await world.reboot();
+  await world.core.effects!.reconcile(first.effectId);
+  expect(world.core.effects!.get(first.effectId)).toMatchObject({ occurred: "yes", verified: "fail" });
+  expect(counters.push).toBe(1);
+  expect(counters.deploy).toBe(0);
+});
