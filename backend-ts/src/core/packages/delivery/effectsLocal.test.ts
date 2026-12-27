@@ -23,8 +23,12 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-for (const [machine, revoke, extend, automatic] of [["本机", false, false, false], ["假交付节点", false, false, false], ["假交付节点", true, false, false], ["本机", false, true, false], ["本机", false, false, true]] as const) test(
-  automatic ? "配对设备一次交代当前仓库只推，验收通过后无需再点一次" : extend ? "先本地交付后再要求推送，同一交付另立新版本并重新过关" : revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零"
+for (const [machine, revoke, extend, automatic, deployExisting] of [
+  ["本机", false, false, false, false], ["假交付节点", false, false, false, false], ["假交付节点", true, false, false, false],
+  ["本机", false, true, false, false], ["本机", false, false, true, false], ["本机", false, true, false, true],
+] as const) test(
+  deployExisting ? "只上线已经在目标远端的验收版，独立核实后没有另推一次" :
+    automatic ? "配对设备一次交代当前仓库只推，验收通过后无需再点一次" : extend ? "先本地交付后再要求推送，同一交付另立新版本并重新过关" : revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零"
     : `${machine}：配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好`, async () => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-local-effect-")));
   const repo = join(dir, "repo"), far = join(dir, "bare.git"), hub = join(dir, "hub");
@@ -44,7 +48,7 @@ for (const [machine, revoke, extend, automatic] of [["本机", false, false, fal
   const ref = "refs/heads/main", a = git(repo, "rev-parse", "HEAD");
   git(repo, "remote", "add", "origin", far);
   git(repo, "push", "origin", ref);
-  let edits = 0, pushes = 0;
+  let edits = 0, pushes = 0, deployed = "";
   const waiting = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const coder: Coder = { id: "codex", name: "Fixture", strictResume: true, managedWrite: true, run(job) {
     if (job.requireExistingSession) {
@@ -52,12 +56,17 @@ for (const [machine, revoke, extend, automatic] of [["本机", false, false, fal
       expect(job.cwd).toBe(repo);
       const current = git(repo, "rev-parse", "HEAD");
       expect(job.prompt).toContain(current);
-      expect(job.prompt).toContain(ref);
+      if (!deployExisting) expect(job.prompt).toContain(ref);
       waiting.resolve();
       return { done: (revoke ? release.promise : Bun.sleep(120)).then(async () => {
         await job.beforeContinuation?.();
-        git(repo, "push", "origin", `${current}:${ref}`);
-        pushes++;
+        if (deployExisting) {
+          expect(job.prompt).toContain("dev");
+          deployed = current;
+        } else {
+          git(repo, "push", "origin", `${current}:${ref}`);
+          pushes++;
+        }
         job.step({ said: "返回了" });
       }), stop: async () => true };
     } else {
@@ -70,14 +79,20 @@ for (const [machine, revoke, extend, automatic] of [["本机", false, false, fal
     return { done: Promise.resolve(), stop: async () => true };
   } };
   const onHub = machine === "本机";
+  const verifier = Object.assign(async (_verify: unknown, _environment: unknown, sha: string) => ({
+    runId: "fake-build", sourceOid: sha, state: deployed ? "succeeded" as const : "pending" as const, servedVersion: deployed, checks: { export: !!deployed },
+  }), { configured: true, supports: () => true });
   const hands = await openHands({ dir: hub, home: dir, now: () => lab?.clock.now() ?? Date.now(), rules: () => ({}), coders: () => onHub ? [coder] : [], isolate: async () => false,
+    ...(deployExisting ? { releaseVerifier: verifier } : {}),
     remoteFixture: path => path === far });
   const found = await readRemoteFacts({ nodeId: "local", cwd: "~/repo", block: [], ref, remoteName: "origin", oid: a, resolveOnly: true },
     { inspect: input => hands.inspectTarget(input, () => undefined), fixture: path => path === far });
   if (!found.ok) throw new Error("没有识别出假远端");
   const devices = new Devices(hub, { now: Date.now }), pairs = projects = new Projects(hub, { now: Date.now, here: "本机", reserved: () => [] });
   pairs.report(machine, dir, [{ path: repo, remote: null, usedAt: Date.now() }], []);
-  pairs.setReleaseProfile(pairs.all()[0].id, { remoteName: "origin", targetKey: found.target.targetKey, ref, trigger: "none" }, "fixture");
+  const releaseProfile = pairs.setReleaseProfile(pairs.all()[0].id, { remoteName: "origin", targetKey: found.target.targetKey, ref,
+    ...(deployExisting ? { trigger: "manual", environment: "dev", build: { paths: ["export.md"] }, verify: { adapter: "version-json", resource: "fixture", checks: ["export"] } } : { trigger: "none" }),
+  }, "fixture");
   const there = nodes = new Nodes({ dir: hub, hands, devices, projects: () => pairs, rules: () => ({}), used() {}, changed() {} });
   let opened: Bench;
   opened = lab = await bench({ packages: there.packages(), review: there, changes: there,
@@ -85,6 +100,7 @@ for (const [machine, revoke, extend, automatic] of [["本机", false, false, fal
   door = new Door({ core: opened.core, devices, nodes, port: 0, agents: () => ({ agents: [] }), skew: () => 0, used() {}, seen() {},
     press: { card() { throw new Error("普通卡的批准不能代替交付批准"); }, cancel() {}, stop: async () => "" }, changed() {} });
   const { token, device } = devices.add("测试手机", "phone");
+  if (deployExisting) expect(pairs.acknowledgeReleaseRisk(releaseProfile, device.id)).toBe(true);
   const nodeToken = onHub ? undefined : devices.add(machine, "node").token;
   door.refresh();
   const post = (path: string, value: unknown) => {
@@ -130,6 +146,21 @@ for (const [machine, revoke, extend, automatic] of [["本机", false, false, fal
   }
   const local = opened.core.changes!.forJob(1)!;
   const version = subjectVersion([change.deliveryId, local.rev, local.version]);
+  if (deployExisting) {
+    const candidate = git(repo, "rev-parse", "HEAD");
+    git(repo, "push", "origin", `${candidate}:${ref}`);
+    const ask = await post("subject", { op: "prepareEffect", subjectKey: `delivery:${change.deliveryId}`, version, requestId: "deploy-preexisting", kind: "deploy" });
+    expect(ask.status).toBe(200);
+    const { result } = await ask.json() as { result: { effectId: string; actionRef: string } };
+    const action = opened.core.gate.row(Number(result.actionRef.slice(1)));
+    expect(opened.core.gate.preview(action)).toContain("dev");
+    expect((await post(`cards/${result.actionRef}/decision`, { decision: "approve", expected_updated_at: new Date(action.updated_at).toISOString() })).status).toBe(200);
+    await wait(() => opened.core.effects!.get(result.effectId)?.verified === "pass");
+    expect(deployed).toBe(candidate);
+    expect(pushes).toBe(0);
+    expect(git(far, "rev-parse", ref)).toBe(candidate);
+    return;
+  }
   const getFeed = () => fetch(`http://127.0.0.1:${new URL(door!.url!).port}/api/app/feed`, { headers: { authorization: `Bearer ${token}` } })
     .then(answer => answer.json() as Promise<{ items: Array<{ card?: { id: string; updated_at: string; intent?: string; choices?: Array<{ id: string }> } }> }>);
   if (!extend) {
