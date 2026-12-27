@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { redactSensitiveText } from "../../../util/redact.ts";
 import type { Core } from "../../core.ts";
 import type { JobState } from "../../package.ts";
@@ -19,7 +19,7 @@ interface Request {
   target: ChangeTarget; args: Record<string, unknown>; issue?: { id: number; rev: number };
   from: { todo?: number; byOwner: boolean; turn?: number };
 }
-interface Evidence { id: number; command: string; exitCode: number | null; at: number }
+interface Evidence { id: number; command: string; exitCode: number | null; at: number; coversCandidate: boolean }
 interface EditReceipt { ok: boolean; said: string; failure?: JobState["failure"]; agent?: string; thread?: string }
 interface Candidate extends ChangeFacts { paths: string[]; mixed: string[] }
 interface Verdict { items: ChangeCheck["items"]; reviewId?: string }
@@ -46,15 +46,19 @@ const viewFacts = (got: InspectResult): ChangeFacts => {
 
 const matches = (old: ChangeFacts, after: ChangeFacts) => old.root === after.root && old.gitDir === after.gitDir
   && old.commonDir === after.commonDir && old.branch === after.branch && old.objectFormat === after.objectFormat;
+const factsKey = ({ root, gitDir, commonDir, branch, objectFormat, head, dirty, hasRemote }: ChangeFacts) =>
+  createHash("sha256").update(JSON.stringify([root, gitDir, commonDir, branch, objectFormat, head, dirty, hasRemote])).digest("hex");
 
 export class Changes {
   private readonly pending = new Set<string>();
+  private readonly observations = new Map<string, Set<Promise<void>>>();
   private readonly args = new Map<string, Pick<Record<string, unknown>, "issueTitle" | "issueImages">>();
   private readonly abort = new AbortController();
   constructor(private readonly core: Core, private readonly transport: ChangeTransport) {
     const { store } = core;
     createDeliveryStore(store);
-    store.tx(() => store.sqlite.run(`
+    store.tx(() => {
+      store.sqlite.run(`
       create table if not exists delivery_claims (
         node_id text not null, root text not null, delivery_id text not null, attempt_id text not null,
         primary key(node_id, root)
@@ -64,7 +68,11 @@ export class Changes {
         command text not null, exit_code integer, observed_at integer not null
       );
       create index if not exists delivery_evidence_attempt on delivery_evidence(attempt_id);
-    `));
+    `);
+      if (!store.get("select 1 from pragma_table_info('delivery_evidence') where name='observed_key'")) {
+        store.run("alter table delivery_evidence add column observed_key text");
+      }
+    });
   }
 
   open(task: string, args: Record<string, unknown>, act: string, from: Request["from"]): number {
@@ -109,15 +117,18 @@ export class Changes {
     if (!row) return undefined;
     const input = requestOf(row), attempt = this.attempt(row);
     const saved = row.candidate_id && this.core.store.get<{ snapshot_json: string }>("select snapshot_json from delivery_candidates where candidate_id=?", row.candidate_id);
-    const evidence = this.core.store.all<{ id: number; command: string; exit_code: number | null; observed_at: number }>(
-      "select id,command,exit_code,observed_at from delivery_evidence where attempt_id=? and candidate_id=? order by id", row.attempt_id, row.candidate_id);
+    const candidate = saved ? JSON.parse(saved.snapshot_json) as Candidate : undefined;
+    const fingerprint = candidate && factsKey(candidate);
+    const evidence = this.core.store.all<{ id: number; command: string; exit_code: number | null; observed_at: number; observed_key: string | null }>(
+      "select id,command,exit_code,observed_at,observed_key from delivery_evidence where attempt_id=? and candidate_id=? order by id", row.attempt_id, row.candidate_id);
     return {
       deliveryId: row.delivery_id, rev: row.rev, version: row.version, attemptId: row.attempt_id, phase: row.phase, limit: input.limit, source: input.source,
       reason: row.reason ?? undefined, candidateId: row.candidate_id,
       requirements: requirementsOf(input.task), verdict: row.outcome_json ? JSON.parse(row.outcome_json) as Verdict : undefined,
       before: attempt?.baseline_json ? JSON.parse(attempt.baseline_json) as ChangeFacts : undefined,
-      candidate: saved ? JSON.parse(saved.snapshot_json) as Candidate : undefined,
-      evidence: evidence.map(({ id, command, exit_code, observed_at }): Evidence => ({ id, command, exitCode: exit_code, at: observed_at })),
+      candidate,
+      evidence: evidence.map(({ id, command, exit_code, observed_at, observed_key }): Evidence =>
+        ({ id, command, exitCode: exit_code, at: observed_at, coversCandidate: observed_key !== null && observed_key === fingerprint })),
     };
   }
 
@@ -136,9 +147,11 @@ export class Changes {
     for (const item of input.items) {
       if (item.refs.some(ref => !evidence.has(ref))) throw new Refused("这条证据不属于当前待验版本");
       if (item.verdict !== "pass") continue;
-      if (!item.refs.some(ref => evidence.get(ref)?.exitCode === 0 && testCommand(evidence.get(ref)!.command))) {
+      const passes = item.refs.map(ref => evidence.get(ref)!).filter(one => one.exitCode === 0 && testCommand(one.command));
+      if (!passes.length) {
         throw new Refused("没有这版检查命令通过的退出码，不能填通过");
       }
+      if (!passes.some(one => one.coversCandidate)) throw new Refused("测试通过时看到的不是待交付版本，不能填通过");
       const requirement = view.requirements.find(one => one.id === item.requirementId)!;
       if (/真机|人工确认|客户确认|线上复测/.test(requirement.text)) throw new Refused("这条要求要本人或指定环境确认，不能用命令结果代替");
     }
@@ -249,8 +262,22 @@ export class Changes {
       store.run("update delivery_attempts set receipt_json=? where attempt_id=?",
         JSON.stringify({ ...receipt, ...(fact.thread ? { thread: fact.thread } : {}), ...(fact.agent ? { agent: fact.agent } : {}) }), row.attempt_id);
     }
-    if (fact.ran && store.get<{ n: number }>("select count(*) n from delivery_evidence where attempt_id=?", row.attempt_id)!.n < 100)
-      store.insert("delivery_evidence", { attempt_id: row.attempt_id, command: note(fact.ran.command), exit_code: fact.ran.code, observed_at: clock.now() });
+    if (!fact.ran || store.get<{ n: number }>("select count(*) n from delivery_evidence where attempt_id=?", row.attempt_id)!.n >= 100) return;
+    const command = note(fact.ran.command);
+    const evidence = store.insert("delivery_evidence", { attempt_id: row.attempt_id, command, exit_code: fact.ran.code, observed_at: clock.now() });
+    if (fact.ran.code !== 0 || !testCommand(command)) return;
+    const pending = this.observations.get(row.attempt_id) ?? new Set();
+    this.observations.set(row.attempt_id, pending);
+    const ask = this.ask(row, requestOf(row).target);
+    const seen = this.transport.inspectTarget({ ...ask, kind: "local", includeDirty: true }, this.abort.signal).then(result => {
+      if (this.core.dead) return;
+      const key = factsKey(viewFacts(result));
+      store.run("update delivery_evidence set observed_key=? where id=? and attempt_id=? and candidate_id is null", key, evidence, row.attempt_id);
+    }).catch(() => undefined).finally(() => {
+      pending.delete(seen);
+      if (!pending.size) this.observations.delete(row.attempt_id);
+    });
+    pending.add(seen);
   }
 
   private completed(row: ChangeRow, ok: boolean, text: string, failure?: JobState["failure"]) {
@@ -269,6 +296,8 @@ export class Changes {
   }
 
   private async capture(row: ChangeRow): Promise<void> {
+    await Promise.all(this.observations.get(row.attempt_id) ?? []);
+    if (this.core.dead) return;
     const request = requestOf(row), { target, limit } = request;
     const attempt = this.attempt(row);
     if (!attempt?.baseline_json || !attempt.receipt_json) return this.end(row, "blocked", "没有原执行者的完整回执");
