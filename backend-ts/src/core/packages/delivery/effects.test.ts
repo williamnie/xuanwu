@@ -161,7 +161,8 @@ test("复测通过只问主人，待正式环境核实对应版本后才结束�
   const scheduled = await deploy();
   expect(world.core.gate.approve(Number(scheduled.actionRef.slice(1)), actor.id)).toBe(true);
   await world.settle();
-  expect(counters.deploy).toBe(1);
+  expect({ deployed: counters.deploy, effect: world.core.effects!.get(scheduled.effectId), gate: world.core.gate.row(Number(scheduled.actionRef.slice(1))) })
+    .toMatchObject({ deployed: 1 });
   expect(row()?.state).toBe("open");
   await world.reboot();
   release({ runId: "run-b", sourceOid: B, state: "succeeded", servedVersion: B, checks: { export: true } });

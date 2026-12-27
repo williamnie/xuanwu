@@ -103,6 +103,7 @@ export class Effects {
   async draftScope(deliveryId: string, version: string, kind: EffectKind, limit: ScopeLimit, channel: string, current: () => boolean = () => true) {
     const source = this.transport.source(deliveryId);
     if (!source || source.version !== version) throw new Refused("请从已核对的待交付版本选授权范围");
+    if (kind === "deploy" && this.core.watches.releases.bySource(source)) throw new Refused("等复测的正式版须单独确认");
     const profile = this.profile(source, kind);
     const observed = await this.transport.facts(source, profile, "plan");
     if (this.core.dead || !current() || !eq(source, this.transport.source(deliveryId)) || !eq(profile, this.profile(source, kind))
@@ -119,6 +120,14 @@ export class Effects {
     const source = extension?.source ?? (replayed || current);
     if (!source || !replayed && !extension && source.version !== version) throw new Refused("交付版本变了，或者还没验收");
     const profile = this.profile(source, kind);
+    const followup = () => {
+      const watch = kind === "deploy" ? core.watches.releases.bySource(source) : undefined;
+      if (!watch) return undefined;
+      const why = core.watches.releases.reason(watch, source, profile);
+      if (why || scopeRef) throw new Refused(why ?? "等复测的正式版须单独确认");
+      return watch;
+    };
+    followup();
     const previous = () => store.get<EffectRow>(
       "select * from delivery_effects where delivery_id=? and rev=? and candidate_id=? and kind=?", source.deliveryId, source.rev, source.candidateId, kind);
     const old = previous();
@@ -148,6 +157,7 @@ export class Effects {
     }
     this.validatePlan(source, profile, kind, observed);
     const planned = store.tx(() => {
+      const watch = followup();
       const existing = previous();
       if (existing) return this.handle(existing);
       checkScope();
@@ -161,11 +171,12 @@ export class Effects {
       };
       store.run("insert into delivery_effects (effect_id,delivery_id,rev,candidate_id,kind,state,plan_json,source_json,created_at,updated_at,scope_id,conditional_origin) values (?,?,?,?,?,'planned',?,?,?,?,?,?)",
         effectId, deliveryId, source.rev, source.candidateId, kind, JSON.stringify(plan), JSON.stringify(source), now, now, scopeId || null, conditional?.originId ?? null);
+      if (watch) core.watches.releases.attach(watch, effectId);
       const bind = (id: number) => store.run("update delivery_effects set action_id=? where effect_id=?", id, effectId);
       if (conditional) bind(this.conditional.link(conditional, source, profile, effectId));
       else {
         const turn: Turn = { id: core.journal.newTurn(`主人在${actor.name}上要核对交付范围`), from: "owner", name: "主人",
-          channel: actor.name, hand: actor.name, deviceId: actor.id, followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
+          channel: actor.name, hand: actor.name, deviceId: actor.id, todo: watch?.todo, followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
         core.gate.requestLinked(actionName, { effectId, version: 1 }, turn, bind);
       }
       return this.handle(this.row(effectId)!);
@@ -183,6 +194,18 @@ export class Effects {
       release: row.release_json ? JSON.parse(row.release_json) as ReleaseObservation : undefined };
   }
 
+  followupTarget(deliveryId: string) {
+    const source = this.transport.source(deliveryId);
+    if (!source) return undefined;
+    try {
+      const profile = this.profile(source, "deploy");
+      const effects = this.core.store.all<EffectRow>("select * from delivery_effects where delivery_id=? and rev=? and candidate_id=?", deliveryId, source.rev, source.candidateId);
+      if (!effects.some(row => row.kind === "deploy") && effects.some(row => row.kind === "push" && row.state === "confirmed" && eq(planOf(row).profile, profile))) {
+        return { source, profile };
+      }
+    } catch (error) { if (!(error instanceof Refused)) throw error; }
+  }
+
   available(deliveryId: string, deviceId?: string) {
     const source = this.transport.source(deliveryId);
     if (!source) return undefined;
@@ -193,8 +216,10 @@ export class Effects {
       if (existing.some(row => row.kind === kind)) return [];
       try {
         const profile = this.profile(source, kind);
+        const watch = kind === "deploy" ? this.core.watches.releases.bySource(source) : undefined;
+        if (watch && this.core.watches.releases.reason(watch, source, profile)) return [];
         if (kind === "deploy" && !existing.some(row => row.kind === "push" && row.state === "confirmed" && eq(planOf(row).profile, profile))) return [];
-        return [{ kind, profile, scopes: deviceId && !source.askBeforeShip ? this.scopes.active(source, profile, kind, deviceId) : [] }];
+        return [{ kind, profile, scopes: deviceId && !source.askBeforeShip && !watch ? this.scopes.active(source, profile, kind, deviceId) : [] }];
       } catch (error) { if (error instanceof Refused) return []; throw error; }
     });
     return kinds.length ? { source, kinds } : undefined;
@@ -216,7 +241,8 @@ export class Effects {
   ownsJob(id: number): boolean { return !!this.job(id); }
   stoppable(todo?: number): number[] {
     return this.core.store.all<EffectRow>("select * from delivery_effects where state not in ('confirmed','void','notStarted','failed')")
-      .filter(row => todo === undefined || sourceOf(row).todoId === todo).map(row => Number(planOf(row).nodeJobRef.slice(1)));
+      .filter(row => todo === undefined || sourceOf(row).todoId === todo || this.core.watches.releases.byEffect(row.effect_id)?.todo === todo)
+      .map(row => Number(planOf(row).nodeJobRef.slice(1)));
   }
   stopAction(id: number): Promise<{ confirmed: boolean; text: string }> | undefined {
     const row = this.core.store.get<EffectRow>("select * from delivery_effects where action_id=?", id);
@@ -275,6 +301,8 @@ export class Effects {
         || !this.transport.trusted(cause.approvedDevice) || action.latest_at !== null && core.clock.now() >= action.latest_at) return false;
     const source = sourceOf(row), plan = planOf(row), current = this.transport.source(source.deliveryId);
     if (!eq(current, source) || !eq(this.transport.profile(source, plan.kind), plan.profile)) return false;
+    const watch = plan.kind === "deploy" ? core.watches.releases.bySource(source) : undefined;
+    if (watch && core.watches.releases.reason(watch, source, plan.profile, row.effect_id)) return false;
     if (row.conditional_origin && !this.conditional.valid(source, plan.profile, row.conditional_origin, row.effect_id)) return false;
     if (row.scope_id && this.scopes.check(row.scope_id, source, plan.profile, plan.kind, cause.approvedDevice, false)) return false;
     return !core.gate.grants().some(grant => grant.kind === "ban" && grant.state === "on" &&
@@ -448,6 +476,7 @@ export class Effects {
       store.run("update delivery_effects set occurred=?,verified=?,message=?,release_json=? where effect_id=?", occurred, verified, message, releaseJSON, id);
       const job = Number(planOf(row).nodeJobRef.slice(1));
       if (FINAL.has(state)) {
+        core.watches.releases.outcome(id, verified === "pass", message);
         store.run("update jobs set state=?,result=?,ended_at=? where id=? and state='running'",
           verified === "pass" ? "done" : "failed", message, clock.now(), job);
         core.inbox.put({ who: "result", name: "交付", channel: "程序", key: `effect:${id}:final`, body: message, followsUp: true });

@@ -57,7 +57,7 @@ export class Loop {
   nextAt(): number | undefined { return this.retryAt > this.core.clock.now() && this.core.inbox.unfinished() ? this.retryAt : undefined; }
 
   /** 主人说话。正在想主人的上一句就插进去一起想，正在处理别的就打断它。 */
-  ownerSays(letter: Letter, before?: () => void): number | undefined {
+  ownerSays(letter: Letter, before?: () => void, handled = false): number | undefined {
     const { inbox, store, gate } = this.core;
     let said: number | undefined;
     const id = store.tx(() => {
@@ -66,11 +66,12 @@ export class Loop {
         before?.();
         // 答完要按时间找回这一句，两处记的必须是同一刻。
         said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at, letter.files);
+        if (handled) inbox.done([mail]);
         gate.ownerSpoke();
       }
       return mail;
     });
-    if (id === undefined) return undefined;
+    if (id === undefined || handled) return said;
     const wake = () => {
       if (this.core.dead) return;
       this.retryAt = 0;

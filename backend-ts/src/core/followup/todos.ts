@@ -163,9 +163,13 @@ export class Todos {
     if (!text?.trim() || text.length > 4000 || /[\x00-\x08\x0b-\x1f\x7f]/.test(text)) throw new Refused("这条答复没写对");
     const token = mailKey ?? `answer/${old.id}/${old.question_rev}`;
     const result = { subjectKey: `todo:${old.id}`, rev: old.rev };
+    const release = core.watches.releases.byTodo(old.id);
     const accepted = core.ownerSays(text, channel, token, `主人回答待办 T${old.id} 的这个问题：${old.next_text}`, [], {
-      todo: old.id, before: () => {
-        this.update(old, { next_kind: "do_now", next_text: "按主人刚才的答复继续", question_choices: "[]", question_rev: old.question_rev + 1 }, old.rev);
+      todo: old.id, handled: !!release, before: () => {
+        if (release) core.watches.releases.answer(old.id, text);
+        else {
+          this.update(old, { next_kind: "do_now", next_text: "按主人刚才的答复继续", question_choices: "[]", question_rev: old.question_rev + 1 }, old.rev);
+        }
         before?.(result);
       },
     });
