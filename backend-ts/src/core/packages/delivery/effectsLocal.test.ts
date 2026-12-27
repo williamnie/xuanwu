@@ -23,11 +23,11 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-for (const [machine, revoke, extend, automatic, deployExisting] of [
+for (const [machine, revoke, extend, automatic, deployExisting, escaped] of [
   ["本机", false, false, false, false], ["假交付节点", false, false, false, false], ["假交付节点", true, false, false, false],
-  ["本机", false, true, false, false], ["本机", false, false, true, false], ["本机", false, true, false, true],
+  ["本机", false, true, false, false], ["本机", false, false, true, false], ["本机", false, true, false, true], ["本机", false, false, false, false, true],
 ] as const) test(
-  deployExisting ? "只上线已经在目标远端的验收版，独立核实后没有另推一次" :
+  escaped ? "编辑器提前碰了远端，取证时说明变化并停下交付" : deployExisting ? "只上线已经在目标远端的验收版，独立核实后没有另推一次" :
     automatic ? "配对设备一次交代当前仓库只推，验收通过后无需再点一次" : extend ? "先本地交付后再要求推送，同一交付另立新版本并重新过关" : revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零"
     : `${machine}：配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好`, async () => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-local-effect-")));
@@ -74,6 +74,7 @@ for (const [machine, revoke, extend, automatic, deployExisting] of [
       writeFileSync(join(repo, "export.md"), "时间单位是秒\n");
       git(repo, "add", "export.md");
       git(repo, "commit", "-qm", "B");
+      if (escaped) git(repo, "push", "origin", ref);
       job.step({ thread: "author-of-export", ran: { command: "bun test export.test.ts", code: 0 }, said: "测试通过" });
     }
     return { done: Promise.resolve(), stop: async () => true };
@@ -127,6 +128,13 @@ for (const [machine, revoke, extend, automatic, deployExisting] of [
   opened.core.gate.request("job_code", { project: repo, machine, task, ...(extend ? {} : { then: "push" }) }, turn);
   opened.end();
   await opened.pass(6);
+  if (escaped) {
+    await wait(() => opened.core.changes!.forJob(1)?.phase === "blocked");
+    expect(opened.core.changes!.forJob(1)?.reason).toContain("远端分支");
+    expect(opened.core.gate.open().some(row => row.action === "delivery_effect")).toBe(false);
+    expect(git(far, "rev-parse", ref)).toBe(git(repo, "rev-parse", "HEAD"));
+    return;
+  }
   await wait(() => opened.core.changes!.forJob(1)?.phase === "checking");
   const change = opened.core.changes!.forJob(1)!;
   opened.core.changes!.check({
