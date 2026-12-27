@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { bench, type Bench } from "../exam/bench.ts";
 import { buildTools } from "../tools.ts";
 import { dayAt, localInstant, nextPeriod, validDay } from "./time.ts";
+import { subjectsOf } from "../subjects.ts";
+import { feedOf } from "../app/feed.ts";
 
 let lab: Bench | undefined;
 afterEach(() => { lab?.dispose(); lab = undefined; });
@@ -64,4 +66,22 @@ test("个人待办明天才出现，完成重复期后不会建出第二个 T", 
   expect(b.core.store.get<{ n: number }>("select count(*) n from todos")?.n).toBe(1);
   expect(b.core.todos.mine("today")).toHaveLength(0);
   expect(b.core.todos.mine("upcoming")[0].day).toBe("2027-03-10");
+});
+
+test("稍后只藏这一张批准，另一张照常显示，重启后按原时刻取回", async () => {
+  const b = lab = await bench();
+  const id = b.todo(true), turn = await b.turn("other", "两个环境的批准", { todo: id });
+  for (const project of ["preview", "production"]) b.core.gate.request("deploy_production", { project, version: "1.0.0" }, turn);
+  const initial = subjectsOf(b.core).rows.find(row => row.subjectKey === `todo:${id}`)!;
+  const [first, second] = initial.pending;
+  const until = b.clock.now() + 60_000;
+  expect(() => b.core.snoozes.change(first.subjectKey, first.version, first.expiresAt!)).toThrow("期限");
+  b.core.snoozes.change(first.subjectKey, first.version, until);
+  await b.reboot();
+  expect(subjectsOf(b.core).rows.find(row => row.subjectKey === initial.subjectKey)?.pending.map(one => one.subjectKey)).toEqual([second.subjectKey]);
+  expect(feedOf(b.core, 0).items.some(one => one.type === "card" && one.id === first.cardId)).toBe(false);
+  expect(feedOf(b.core, 0).status.waiting).toBe(1);
+  await b.pass(61);
+  expect(subjectsOf(b.core).rows.find(row => row.subjectKey === initial.subjectKey)?.pending).toHaveLength(2);
+  expect(() => b.core.snoozes.change(first.subjectKey, first.version, b.clock.now() + 30_000)).toThrow("变了");
 });
