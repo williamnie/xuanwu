@@ -62,7 +62,18 @@ export const AppPrepareEffectSchema = Type.Object({
   subjectKey: Type.String({ pattern: "^delivery:[a-f0-9-]{36}$" }), version,
   requestId: Type.String({ pattern: "^[A-Za-z0-9_-]{8,100}$" }),
   op: Type.Literal("prepareEffect"), kind: Type.Union([Type.Literal("push"), Type.Literal("deploy")]),
+  scopeRef: Type.Optional(Type.String({ pattern: "^G[1-9][0-9]{0,15}$" })),
 }, { ...strict, $id: "app.prepare_effect.v1" });
+export const AppDraftReleaseScopeSchema = Type.Object({
+  op: Type.Literal("draftReleaseScope"),
+  subjectKey: Type.String({ pattern: "^delivery:[a-f0-9-]{36}$" }), version,
+  requestId: Type.String({ pattern: "^[A-Za-z0-9_-]{8,100}$" }),
+  kind: Type.Union([Type.Literal("push"), Type.Literal("deploy")]),
+  times: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+  period: Type.Union([Type.Literal("day"), Type.Literal("week"), Type.Literal("month")]),
+  until: Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" }),
+}, { ...strict, $id: "app.draft_release_scope.v1" });
+export type AppDraftReleaseScope = Static<typeof AppDraftReleaseScopeSchema>;
 export const AppPrepareEffectReceiptSchema = Type.Object({
   requestId: Type.String(), subjectKey: Type.String(), state: Type.Literal("applied"),
   result: Type.Object({ effectId: Type.String(), actionRef: Type.String() }, strict),

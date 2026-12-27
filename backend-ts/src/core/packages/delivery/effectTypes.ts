@@ -50,6 +50,7 @@ export interface EffectSource {
   limit: ChangeLimit; author: ChangeAuthor; repository: EffectRepo;
   profileRevision?: number;
   todoId?: number;
+  askBeforeShip?: boolean;
 }
 export interface EffectsOptions {
   source(id: string): EffectSource | undefined;

@@ -135,7 +135,7 @@ export class Door {
       if (subjectGET(path)) return await readSubjects(this.o.core, path, new URL(request.url), owner, request.signal);
       if (path === "voice/status") return this.o.voice?.status(this.o.autoSpeak?.read()) ?? this.refusal(404, "还没设置手机语音");
       if (path === "meta") return Response.json(appMeta(new Date(), this.o.core.t("玄武"), deviceLocale(this.o.core.language)));
-      if (path === "feed") return Response.json(this.feed());
+      if (path === "feed") return Response.json(this.feed(device.id));
       if (path === "agents") return Response.json(this.o.agents() satisfies AppAgentList);
       if (path === "push-health") return Response.json(this.o.sender?.health ?? { status: "not_configured", last_failure_at: null, next_attempt_at: null });
       const file = /^uploads\/([^/]+)\/content$/.exec(path);
@@ -210,7 +210,7 @@ export class Door {
   }
 
   private async decide(ref: string, body: Record<string, unknown>, device: Device): Promise<void> {
-    const item = this.feed().items.find(one => one.type === "card" && one.card.id === ref);
+    const item = this.feed(device.id).items.find(one => one.type === "card" && one.card.id === ref);
     // 点的必须是现在这张，不是手机上还没刷新的旧的。
     if (item?.type !== "card" || item.card.updated_at !== body.expected_updated_at) throw new Refused("这张卡已经不在了");
     const ok = body.decision === "approve";
@@ -224,9 +224,10 @@ export class Door {
       return;
     }
     if (item.card.intent === "delivery_ready") {
-      const match = /^delivery-ready:([a-f0-9-]{36}):([a-f0-9]{64})$/.exec(ref), kind = body.choice_id;
-      if (!ok || !match || (kind !== "push" && kind !== "deploy") || !item.card.choices?.some(one => one.id === kind) || !core.effects) throw new Refused("请选择这次要准备的操作");
-      await core.effects.plan(match[1], match[2], kind, { id: device.id, name: device.name });
+      const match = /^delivery-ready:([a-f0-9-]{36}):([a-f0-9]{64})$/.exec(ref);
+      const choice = body.choice_id, picked = typeof choice === "string" && /^(push|deploy)(?::(G[1-9]\d{0,15}))?$/.exec(choice);
+      if (!ok || !match || !picked || !item.card.choices?.some(one => one.id === choice) || !core.effects) throw new Refused("请选择这次要准备的操作");
+      await core.effects.plan(match[1], match[2], picked[1] as "push" | "deploy", { id: device.id, name: device.name }, picked[2]);
       this.o.changed();
       return;
     }
@@ -255,7 +256,7 @@ export class Door {
     const owner = this.o.core.packages.find(pack => pack.phone?.cards(() => "").some(card => card.id === ref));
     if (owner) { this.o.core.journal.add("did", { text: `${await owner.phone!.press(item.card, body)}，在${device.name}上` }); this.o.changed(); return; }
     const id = parseRef(ref);
-    const gated = id?.kind === "A" ? this.o.core.gate.row(id.id) : undefined;
+    const gated = id?.kind === "A" || id?.kind === "G" ? this.o.core.gate.row(id.id) : undefined;
     if (id && gated && this.o.core.actions.get(gated.action)?.deviceApproval) {
       if (!(ok ? this.o.core.gate.approve(id.id, device.id) : this.o.core.gate.decline(id.id))) throw new Refused("这张交付批准已经失效");
       this.o.core.journal.add("did", { text: `主人在${device.name}上处理了交付批准 ${ref}` });
@@ -305,7 +306,7 @@ export class Door {
     });
   }
 
-  private feed(): AppFeedPage { return feedOf(this.o.core, this.o.skew(), this.o.asks?.()); }
+  private feed(deviceId?: string): AppFeedPage { return feedOf(this.o.core, this.o.skew(), this.o.asks?.(), deviceId); }
 
   private events(signal: AbortSignal, device: Device): Response {
     return eventStream(signal, BEAT, (send, close) => {
@@ -313,7 +314,7 @@ export class Door {
       let sent = new Map<string, string>();
       let status = "";
       const push = (first = false) => {
-        const page = this.feed();
+        const page = this.feed(device.id);
         // App 收到第一条就去取一遍全的，所以先发状态。
         if (JSON.stringify(page.status) !== status) { status = JSON.stringify(page.status); event({ type: "status", status: page.status }); }
         const next = new Map(page.items.map(item => [item.id, JSON.stringify(item)]));

@@ -5,6 +5,7 @@ import type { Cause } from "../../gateRows.ts";
 import type { Action, PhoneDevice } from "../../package.ts";
 import { parseRef, Refused, type Turn } from "../../turn.ts";
 import type { EffectKind, EffectObservation, EffectPlan, EffectReceipt, EffectSource, EffectsOptions, ReleaseObservation, ReleaseProfile } from "./effectTypes.ts";
+import { ReleaseScopes, type ScopeLimit } from "./releaseScopes.ts";
 
 type Occurred = "yes" | "no" | "unknown";
 type Verified = "pass" | "fail" | "pending" | "unknown";
@@ -14,6 +15,7 @@ interface EffectRow {
   state: State; version: number; plan_json: string; source_json: string; occurred: Occurred; verified: Verified;
   release_json: string | null; message: string | null; created_at: number; updated_at: number;
   stop_requested: number;
+  scope_id: number | null;
 }
 const SCHEMA = `create table if not exists delivery_effects (
   effect_id text primary key not null, delivery_id text not null, rev integer not null, candidate_id text not null, kind text not null,
@@ -31,11 +33,16 @@ const sourceOf = (row: EffectRow) => JSON.parse(row.source_json) as EffectSource
 
 export class Effects {
   private readonly inFlight = new Set<string>();
+  readonly scopes: ReleaseScopes;
   constructor(private readonly core: Core, private readonly transport: EffectsOptions) {
     core.store.run(SCHEMA);
     if (!core.store.get("select 1 from pragma_table_info('delivery_effects') where name='stop_requested'")) {
       core.store.run("alter table delivery_effects add column stop_requested integer not null default 0");
     }
+    if (!core.store.get("select 1 from pragma_table_info('delivery_effects') where name='scope_id'")) {
+      core.store.run("alter table delivery_effects add column scope_id integer");
+    }
+    this.scopes = new ReleaseScopes(core, id => transport.trusted(id));
   }
 
   action(): Action<{ effectId: string; version: number }> {
@@ -86,7 +93,17 @@ export class Effects {
     core.gate.requestLinked("delivery_risk", { profile, project }, turn, () => undefined);
   }
 
-  async plan(deliveryId: string, version: string, kind: EffectKind, actor: PhoneDevice) {
+  async draftScope(deliveryId: string, version: string, kind: EffectKind, limit: ScopeLimit, channel: string, current: () => boolean = () => true) {
+    const source = this.transport.source(deliveryId);
+    if (!source || source.version !== version) throw new Refused("请从已核对的待交付版本选授权范围");
+    const profile = this.profile(source, kind);
+    const observed = await this.transport.facts(source, profile, "plan");
+    if (this.core.dead || !current() || !eq(source, this.transport.source(deliveryId)) || !eq(profile, this.profile(source, kind))
+      || observed.target.targetKey !== profile.targetKey || observed.target.ref !== profile.ref) throw new Refused("项目或版本已经变了");
+    return this.scopes.draft(source, profile, kind, limit, channel, observed.target.displayAddress);
+  }
+
+  async plan(deliveryId: string, version: string, kind: EffectKind, actor: PhoneDevice, scopeRef?: string) {
     const { core } = this, { store, clock } = core;
     if (!this.transport.trusted(actor.id)) throw new Refused("需要已配对的手机或桌宠");
     const current = this.transport.source(deliveryId), extensions = core.changes?.extensions;
@@ -100,6 +117,15 @@ export class Effects {
     const old = previous();
     if (old) return this.handle(old);
     if (replayed) throw new Refused("这次续交付已经变了，请重新打开");
+    const scope = scopeRef === undefined ? undefined : /^G([1-9]\d{0,15})$/.exec(scopeRef)?.[1];
+    const scopeId = scope && Number(scope);
+    if (scopeRef !== undefined && (!scopeId || extension || source.askBeforeShip)) throw new Refused("这次交付要单独确认");
+    const checkScope = () => {
+      if (!scopeId) return;
+      const why = this.scopes.check(scopeId, source, profile, kind, actor.id, true);
+      if (why) throw new Refused(why);
+    };
+    checkScope();
     if (kind === "deploy") {
       const pushed = store.get<EffectRow>("select * from delivery_effects where delivery_id=? and rev=? and candidate_id=? and kind='push' and state='confirmed'",
         deliveryId, source.rev, source.candidateId);
@@ -111,9 +137,10 @@ export class Effects {
       throw new Refused("配对、待交付版本或上线方式已经变了");
     }
     this.validatePlan(source, profile, kind, observed);
-    return store.tx(() => {
+    const planned = store.tx(() => {
       const existing = previous();
       if (existing) return this.handle(existing);
+      checkScope();
       if (extension && !extension.commit()) throw new Refused("本地版本已经变了，请重新打开");
       const effectId = randomUUID(), now = clock.now(), nodeJob = core.jobs.reserve("delivery_effect", "核对并交付", { byOwner: true });
       const plan: EffectPlan = {
@@ -122,8 +149,8 @@ export class Effects {
         author: source.author, kind, oid: source.oid, remoteName: profile.remoteName, profile,
         target: observed.target, remoteBefore: observed.remoteBefore, range: observed.range, authorRange: observed.authorRange,
       };
-      store.run("insert into delivery_effects (effect_id,delivery_id,rev,candidate_id,kind,state,plan_json,source_json,created_at,updated_at) values (?,?,?,?,?,'planned',?,?,?,?)",
-        effectId, deliveryId, source.rev, source.candidateId, kind, JSON.stringify(plan), JSON.stringify(source), now, now);
+      store.run("insert into delivery_effects (effect_id,delivery_id,rev,candidate_id,kind,state,plan_json,source_json,created_at,updated_at,scope_id) values (?,?,?,?,?,'planned',?,?,?,?,?)",
+        effectId, deliveryId, source.rev, source.candidateId, kind, JSON.stringify(plan), JSON.stringify(source), now, now, scopeId || null);
       const turn: Turn = { id: core.journal.newTurn(`主人在${actor.name}上要核对交付范围`), from: "owner", name: "主人",
         channel: actor.name, hand: actor.name, deviceId: actor.id, followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
       core.gate.requestLinked(actionName, { effectId, version: 1 }, turn, id => {
@@ -131,6 +158,10 @@ export class Effects {
       });
       return this.handle(this.row(effectId)!);
     });
+    if (scopeId && this.row(planned.effectId)?.scope_id === scopeId && this.transport.trusted(actor.id)) {
+      core.gate.approve(Number(planned.actionRef.slice(1)), actor.id);
+    }
+    return planned;
   }
 
   get(id: string) {
@@ -139,7 +170,7 @@ export class Effects {
       release: row.release_json ? JSON.parse(row.release_json) as ReleaseObservation : undefined };
   }
 
-  available(deliveryId: string) {
+  available(deliveryId: string, deviceId?: string) {
     const source = this.transport.source(deliveryId);
     if (!source) return undefined;
     const { store } = this.core;
@@ -150,7 +181,7 @@ export class Effects {
       try {
         const profile = this.profile(source, kind);
         if (kind === "deploy" && !existing.some(row => row.kind === "push" && row.state === "confirmed" && eq(planOf(row).profile, profile))) return [];
-        return [{ kind, profile }];
+        return [{ kind, profile, scopes: deviceId && !source.askBeforeShip ? this.scopes.active(source, profile, kind, deviceId) : [] }];
       } catch (error) { if (error instanceof Refused) return []; throw error; }
     });
     return kinds.length ? { source, kinds } : undefined;
@@ -229,6 +260,7 @@ export class Effects {
         || !this.transport.trusted(cause.approvedDevice) || action.latest_at !== null && core.clock.now() >= action.latest_at) return false;
     const source = sourceOf(row), plan = planOf(row), current = this.transport.source(source.deliveryId);
     if (!eq(current, source) || !eq(this.transport.profile(source, plan.kind), plan.profile)) return false;
+    if (row.scope_id && this.scopes.check(row.scope_id, source, plan.profile, plan.kind, cause.approvedDevice, false)) return false;
     return !core.gate.grants().some(grant => grant.kind === "ban" && grant.state === "on" &&
       ["job_code", "move_issue", actionName].includes(grant.action));
   }
@@ -249,7 +281,7 @@ export class Effects {
     const current = this.row(effectId)!;
     if (signal?.aborted || !this.allowed(current, gateRef, "authorized") || (plan.nodeId === "local" ? this.core.clock.now() >= prepared.expiresAt :
       prepared.nodeNow === undefined || prepared.nodeNow >= prepared.expiresAt || prepared.expiresAt - prepared.nodeNow > 30_000) ||
-        !this.transition(current, "dispatching")) {
+        !this.claim(current, gateRef)) {
       this.outcome(effectId, "notStarted", "no", "fail", "准许收回了、版本变了或准备过期，这次没开始");
       return { ok: false, silent: true, text: "这次没开始" };
     }
@@ -281,6 +313,23 @@ export class Effects {
     } finally {
       signal?.removeEventListener("abort", stop);
       this.inFlight.delete(effectId);
+    }
+  }
+
+  private claim(row: EffectRow, gateRef: string) {
+    try {
+      return this.core.store.tx(() => {
+        if (!this.transition(row, "dispatching")) return false;
+        if (row.scope_id) {
+          const cause = JSON.parse(this.core.gate.row(row.action_id!).cause) as Cause;
+          if (!cause.approvedDevice || gateRef !== `A${row.action_id}`) throw new Refused("交付批准已经变了");
+          this.scopes.claim(row.scope_id, planOf(row), sourceOf(row), cause.approvedDevice);
+        }
+        return true;
+      });
+    } catch (error) {
+      if (error instanceof Refused) return false;
+      throw error;
     }
   }
 
@@ -378,7 +427,10 @@ export class Effects {
           verified === "pass" ? "done" : "failed", message, clock.now(), job);
         core.inbox.put({ who: "result", name: "交付", channel: "程序", key: `effect:${id}:final`, body: message, followsUp: true });
         if (occurred === "yes") core.changes?.effectFinished(planOf(row), verified === "pass", message);
-        else if (occurred === "no") core.changes?.extensions.cancel(planOf(row));
+        else if (occurred === "no") {
+          this.scopes.returnUnused(id);
+          core.changes?.extensions.cancel(planOf(row));
+        }
       }
       if (row.action_id && occurred !== "unknown" && store.run("update grants set state=?, updated_at=? where id=? and action=? and state='unclear'",
         occurred === "yes" ? "done" : "failed", clock.now(), row.action_id, actionName)) {

@@ -28,7 +28,8 @@ const profile = Type.Object({
 }, strict);
 const author = Type.Object({ jobRef: job, agent: token, thread: text(240) }, strict);
 const origin = { deliveryId: token, rev: pos, attemptId: token, candidateId: token, nodeId: token, cwd: text(2048), oid, author, repository };
-const source = Type.Object({ ...origin, version: hash, basis: oid, limit: literal("local", "commit", "push", "deploy"), profileRevision: optional(pos), todoId: optional(pos) }, strict);
+const source = Type.Object({ ...origin, version: hash, basis: oid, limit: literal("local", "commit", "push", "deploy"),
+  profileRevision: optional(pos), todoId: optional(pos), askBeforeShip: optional(Type.Boolean()) }, strict);
 const plan = Type.Object({ ...origin, effectId: token, nodeJobRef: job, kind: literal("push", "deploy"), target, remoteName,
   remoteBefore: nullableOid, range: list, authorRange: list, profile }, strict);
 const header = { v: Type.Literal(1) };

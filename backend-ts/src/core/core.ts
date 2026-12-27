@@ -132,6 +132,8 @@ export class Core {
       this.actions.set(action.name, action);
       const risk = this.effects.riskAction();
       this.actions.set(risk.name, risk);
+      const scope = this.effects.scopes.action();
+      this.actions.set(scope.name, scope);
     }
     // 要改东西的活也是一个对外动作，照样过关口。
     for (const worker of this.jobs.workers.values()) if (worker.level === "change") this.actions.set(`job_${worker.name}`, {

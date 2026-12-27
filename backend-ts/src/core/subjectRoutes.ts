@@ -1,6 +1,6 @@
 import { Value } from "@sinclair/typebox/value";
-import { AppAnswerSubjectSchema, AppCheckWatchSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema,
-  type AppAnswerSubject, type AppCheckWatch, type AppPickWatchCommit, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTakeover, type AppTodoChange, type AppWatchNext } from "../app/appSubjectsContract.ts";
+import { AppAnswerSubjectSchema, AppCheckWatchSchema, AppDraftReleaseScopeSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema,
+  type AppAnswerSubject, type AppCheckWatch, type AppDraftReleaseScope, type AppPickWatchCommit, type AppPrepareEffect, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTakeover, type AppTodoChange, type AppWatchNext } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import { projectSubjects, subjectProjection, subjectVersion } from "./subjects.ts";
 import { localInstant } from "./followup/time.ts";
@@ -143,7 +143,7 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
     }
   }
   if ((body as { op?: unknown } | null)?.op === "replySession") return problem(400, "回话请求没写对");
-  if (Value.Check(AppPrepareEffectSchema, body)) return await prepareEffect(core, body, owner);
+  if (Value.Check(AppPrepareEffectSchema, body) || Value.Check(AppDraftReleaseScopeSchema, body)) return await prepareEffect(core, body, owner);
   if (Value.Check(AppTodoChangeSchema, body) || Value.Check(AppSnoozeSubjectSchema, body) || Value.Check(AppAnswerSubjectSchema, body)) return updateSubject(core, body, owner);
   const delivery = core.delivery;
   if (!delivery) return notFound();
@@ -283,12 +283,13 @@ function updateSubject(core: Core, body: AppTodoChange | AppSnoozeSubject | AppA
   }
 }
 
-async function prepareEffect(core: Core, body: AppPrepareEffect, owner: SubjectOwner): Promise<Response> {
+async function prepareEffect(core: Core, body: AppPrepareEffect | AppDraftReleaseScope, owner: SubjectOwner): Promise<Response> {
   if (!core.effects) return notFound();
   if (!owner.device) return problem(403, "请在已配对的手机或桌宠上准备对外操作");
   if (!owner.current()) return unauthorized();
   const { requestId, subjectKey, version, op, kind } = body, { actor, device } = owner;
-  const hash = subjectVersion([subjectKey, version, op, kind]);
+  const hash = subjectVersion(op === "draftReleaseScope" ? [subjectKey, version, op, kind, body.times, body.period, body.until]
+    : body.scopeRef ? [subjectKey, version, op, kind, body.scopeRef] : [subjectKey, version, op, kind]);
   const replay = () => {
     const before = receipt(core, actor, requestId);
     return before && (before.payload_hash === hash ? json(JSON.parse(before.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上"));
@@ -296,12 +297,14 @@ async function prepareEffect(core: Core, body: AppPrepareEffect, owner: SubjectO
   const before = replay();
   if (before) return before;
   try {
-    const result = await core.effects.plan(subjectKey.slice("delivery:".length), version, kind, device);
+    const id = subjectKey.slice("delivery:".length);
+    const result = op === "draftReleaseScope" ? await core.effects.draftScope(id, version, kind, body, device.name, owner.current)
+      : await core.effects.plan(id, version, kind, device, body.scopeRef);
     if (!owner.current()) return unauthorized();
     return core.store.tx(() => {
       const already = replay();
       if (already) return already;
-      const answer: AppPrepareEffectReceipt = { requestId, subjectKey, state: "applied", result };
+      const answer = { requestId, subjectKey, state: "applied", result };
       const now = core.clock.now();
       core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)", actor, requestId, subjectKey, op, version, hash, "applied", JSON.stringify(answer), now, now);
       return json(answer);

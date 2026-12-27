@@ -386,5 +386,15 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (!attempt) throw new Refused("这封信没有这次改动的验收依据");
       return did(turn, core.changes!.check(args, args.attemptId));
     }, false)] : [];
-  return [...base, ...outside, ...lookers, ...reviews, ...changes];
+  const scopes = core.effects && core.changes ? [tool("draft_release_scope", "主人本轮明确要求给同一项目和环境定有限期的交付授权时，按待交付编号起草。次数和到期日照主人说的。只出卡，设备上确认后才能使用。", Type.Object({
+    deliveryId: S("已核对的待交付编号"), kind: oneOf(["push", "deploy"], "只选一种操作"),
+    times: Type.Integer({ minimum: 1 }), period: oneOf(["day", "week", "month"], "次数的周期"), until: S("到期日期 YYYY-MM-DD"),
+  }), async (args, turn, signal) => {
+    if (turn.from !== "owner" || !turn.mails.some(mail => mail.who === "owner")) throw new Refused("只按主人这次的话登记交付授权");
+    const source = core.changes!.effectSource(args.deliveryId);
+    if (!source) throw new Refused("请先确认是哪一件待交付结果");
+    const scope = await core.effects!.draftScope(args.deliveryId, source.version, args.kind, args, turn.channel, () => !turn.void && !signal?.aborted);
+    return did(turn, `请用手机或桌宠确认 ${scope.actionRef} 的范围`);
+  }, false)] : [];
+  return [...base, ...outside, ...lookers, ...reviews, ...changes, ...scopes];
 }

@@ -14,7 +14,7 @@ import { AppAgentListSchema } from "./appAgentsContract.ts";
 import { AppTodoListSchema, AppTodoSchema } from "./appTodosContract.ts";
 import { AppAgentSessionListSchema, AppAgentSessionSchema, AppSessionMessageSchema, AppSessionSaySchema } from "./appSessionContract.ts";
 import { AppPresenceSchema, AppPushHealthSchema, AppPushTestSchema, AppPushTokenSchema } from "./appPushContract.ts";
-import { AppAnswerSubjectSchema, AppCheckWatchSchema, AppOwnerTodosSchema, AppPickWatchCommitSchema, AppPrepareEffectReceiptSchema, AppPrepareEffectSchema, AppReplySessionSchema,
+import { AppAnswerSubjectSchema, AppCheckWatchSchema, AppDraftReleaseScopeSchema, AppOwnerTodosSchema, AppPickWatchCommitSchema, AppPrepareEffectReceiptSchema, AppPrepareEffectSchema, AppReplySessionSchema,
   AppSnoozeSubjectSchema, AppSubjectCommitsSchema, AppSubjectDetailSchema, AppSubjectReceiptSchema, AppSubjectReviewSchema, AppSubjectsSchema,
   AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema, AppWatchSummarySchema } from "./appSubjectsContract.ts";
 import { Value } from "@sinclair/typebox/value";
@@ -308,6 +308,7 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.subjects.v1": AppSubjectsSchema, "app.subject_detail.v1": AppSubjectDetailSchema, "app.subject_commits.v1": AppSubjectCommitsSchema,
   "app.subject_review.v1": AppSubjectReviewSchema, "app.subject_receipt.v1": AppSubjectReceiptSchema,
   "app.prepare_effect.v1": AppPrepareEffectSchema, "app.prepare_effect_receipt.v1": AppPrepareEffectReceiptSchema,
+  "app.draft_release_scope.v1": AppDraftReleaseScopeSchema,
   "app.subject_todo_change.v1": AppTodoChangeSchema, "app.subject_snooze.v1": AppSnoozeSubjectSchema, "app.owner_todos.v1": AppOwnerTodosSchema,
   "app.subject_answer.v1": AppAnswerSubjectSchema,
   "app.reply_session.v1": AppReplySessionSchema, "app.watch_next.v1": AppWatchNextSchema, "app.pick_watch_commit.v1": AppPickWatchCommitSchema,

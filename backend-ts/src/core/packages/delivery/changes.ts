@@ -145,6 +145,7 @@ export class Changes {
     return { deliveryId: id, version: subjectVersion([id, row.rev, row.version]), rev: row.rev, candidateId: row.candidate_id,
       attemptId: row.attempt_id, nodeId: input.target.nodeId, cwd: input.target.cwd, oid, basis: before.head,
       repository: { root, gitDir, commonDir, branch, objectFormat }, limit: input.limit, profileRevision: profile.revision, todoId: input.from.todo,
+      askBeforeShip: /(?:问我|我确认|我同意|我批准|我点头).{0,8}(?:再|才)(?:推|上线|发布|部署)|(?:推|上线|发布|部署).{0,8}先问我/.test(input.original),
       author: { jobRef: `J${row.job_id}`, agent: author.agent, thread: author.thread } };
   }
   effectFinished(plan: EffectPlan, passed: boolean, message: string) {

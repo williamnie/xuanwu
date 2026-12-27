@@ -86,7 +86,7 @@ test("准备期间设备撤掉，不能把原作者唤醒", async () => {
 test("长期交付只认已配对手机确认的仓库分支范围，重放只占一次额度", async () => {
   const { world, source, profile, facts, counters } = await open();
   const effects = world.core.effects!, owner = { id: "phone-fixture", name: "测试手机" };
-  const scope = effects.draftScope(source.deliveryId, source.version, "push",
+  const scope = await effects.draftScope(source.deliveryId, source.version, "push",
     { times: 1, period: "week", until: "2027-03-31" }, owner.name);
   const grantId = Number(scope.actionRef.slice(1));
   expect(world.core.gate.approve(grantId)).toBe(false);

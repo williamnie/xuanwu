@@ -3471,6 +3471,10 @@
               "type": "string"
             }
           ]
+        },
+        "scopeRef": {
+          "pattern": "^G[1-9][0-9]{0,15}$",
+          "type": "string"
         }
       }
     },
@@ -3510,6 +3514,76 @@
               "type": "string"
             }
           }
+        }
+      }
+    },
+    "app.draft_release_scope.v1": {
+      "additionalProperties": false,
+      "$id": "app.draft_release_scope.v1",
+      "type": "object",
+      "required": [
+        "op",
+        "subjectKey",
+        "version",
+        "requestId",
+        "kind",
+        "times",
+        "period",
+        "until"
+      ],
+      "properties": {
+        "op": {
+          "const": "draftReleaseScope",
+          "type": "string"
+        },
+        "subjectKey": {
+          "pattern": "^delivery:[a-f0-9-]{36}$",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "const": "push",
+              "type": "string"
+            },
+            {
+              "const": "deploy",
+              "type": "string"
+            }
+          ]
+        },
+        "times": {
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "const": "day",
+              "type": "string"
+            },
+            {
+              "const": "week",
+              "type": "string"
+            },
+            {
+              "const": "month",
+              "type": "string"
+            }
+          ]
+        },
+        "until": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "type": "string"
         }
       }
     },

@@ -294,7 +294,7 @@ export class Gate {
     if (!byOwner(turn)) throw new Refused("长期授权只能由主人提出来");
     const action = this.action(spec.action);
     if (action.level === "look") throw new Refused("只是看，用不着授权");
-    if (action.confirmEach) throw new Refused("这个动作要逐条确认，不能长期授权");
+    if (action.confirmEach || action.deviceApproval) throw new Refused("这个动作要逐条确认，不能在这里开长期授权");
     const missing = (action.params.required ?? Object.keys(action.params.properties)).filter(key => key !== action.amount && !spec.args?.[key]);
     if (!spec.who?.length) missing.push("who");
     if (!(spec.times >= 1)) missing.push("times");
@@ -333,6 +333,7 @@ export class Gate {
       if (row.kind === "ban") throw new Refused("解除禁止项要主人自己点");
     }
     if (row.state === "off" || row.state === "card" && state === "on" || row.state === "late") throw new Refused(`G${id} 现在不能这样改`);
+    if (state === "on" && this.d.actions.get(row.action)?.deviceApproval) throw new Refused("恢复这类权限需要在已配对设备上重新确认");
     this.set(id, { state });
     this.d.changed();
     return this.describeGrant(this.row(id), this.t);
@@ -515,15 +516,17 @@ export class Gate {
     const row = this.row(id);
     if (row?.state !== "card") return false;
     const now = this.d.clock.now();
+    const action = this.action(row.action);
+    if (action.deviceApproval && (!approvedDevice || row.latest_at !== null && now >= row.latest_at)) return false;
     if (row.kind === "standing") {
       const { replaces } = JSON.parse(row.spec) as { replaces?: number };
-      this.d.store.tx(() => { this.set(id, { state: "on" }); if (replaces !== undefined) this.set(replaces, { state: "off" }); });
+      const cause = action.deviceApproval ? JSON.stringify({ ...this.causeOf(row), approved: true, approvedDevice }) : row.cause;
+      this.d.store.tx(() => { this.set(id, { state: "on", cause }); if (replaces !== undefined) this.set(replaces, { state: "off" }); });
       this.d.announce(this.t("生效了：{0}", this.describeGrant(this.row(id), this.t)));
       this.d.changed();
       return true;
     }
-    const action = this.action(row.action), level = levelOf(action, JSON.parse(row.args));
-    if (action.deviceApproval && (!approvedDevice || row.latest_at !== null && now >= row.latest_at)) return false;
+    const level = levelOf(action, JSON.parse(row.args));
     const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
     if (row.kind === "once" && action.staleAfter && now - row.created_at > action.staleAfter) {
       const text = `主人点了同意。不过这张卡放了 ${Math.round((now - row.created_at) / MINUTE)} 分钟，情况可能变了，没有照搬。先重新看一眼，还是这件事，就用同样的 what 和 level 再交一次，会直接做，只这一次`;

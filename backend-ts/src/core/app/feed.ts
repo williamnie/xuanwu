@@ -15,7 +15,7 @@ const clip = (text: string, max: number) => text.length > max ? `${text.slice(0,
  * 手机和桌宠看到的：同一段对话，加上等主人点的卡、倒计时和在跑的活。
  * 用的是现成 App 的合同（app.v1），多了两种卡：intent=countdown 数完就做，只能取消；intent=confirm 点了才做。
  */
-export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage {
+export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: string): AppFeedPage {
   const time = (at: number) => new Date(at - skew).toISOString();
   const due = (at: number) => `${dayAt(at, core.todos.zone)} ${clockAt(at, core.todos.zone)}`;
   const { store, gate, loop, t } = core;
@@ -67,7 +67,7 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
     }];
   });
   const ready = (core.changes?.subjects() ?? []).flatMap((row): AppCard[] => {
-    const available = core.effects?.available(row.deliveryId);
+    const available = core.effects?.available(row.deliveryId, deviceId);
     if (!available) {
       const optional = core.effects?.optionalPush(row.deliveryId);
       return optional ? [{ schema: "app.card.v1", id: `delivery-next:${row.deliveryId}:${optional.version}`, kind: "delivered", tone: "done",
@@ -81,7 +81,8 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
       body: fixed(t, "先核对这次的版本和目标。准备好之后还会请你确认。"),
       facts: [{ key: "version", label: fixed(t, "版本"), value: source.oid }],
       risk: "high", primary: { label: fixed(t, "核对交付范围"), decision: "approve" }, secondary: [],
-      choices: kinds.map(({ kind, profile }) => ({ id: kind, label: fixed(t, kind === "deploy" ? "准备上线" : profile.trigger === "auto" ? "准备推送并自动上线" : "准备推送") })),
+      choices: kinds.flatMap(({ kind, profile, scopes }) => [{ id: kind, label: fixed(t, kind === "deploy" ? "准备上线" : profile.trigger === "auto" ? "准备推送并自动上线" : "准备推送") },
+        ...scopes.map(scope => ({ id: `${kind}:${scope}`, label: `${fixed(t, kind === "deploy" ? "按已批准范围上线" : "按已批准范围推送")} · ${scope}` }))]),
       updated_at: time(row.updatedAt),
     }];
   });
