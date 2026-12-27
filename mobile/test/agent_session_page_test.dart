@@ -12,6 +12,7 @@ import 'package:xuanwu_mobile/data/agent_session_repository.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/feed/card_view.dart';
 import 'package:xuanwu_mobile/features/session/agent_session_page.dart';
+import 'package:xuanwu_mobile/features/session/agent_sessions_page.dart';
 import 'package:xuanwu_mobile/state/agent_session_state.dart';
 
 Json _fixture(String name) =>
@@ -20,8 +21,9 @@ Json _fixture(String name) =>
 class _Repo implements AgentSessionRepository {
   final requested = <String>[];
   AgentSession session = AgentSession.fromJson(_fixture('agent_session.json'));
+  List<AgentSessionSummary> recent = [];
   @override
-  Future<List<AgentSessionSummary>> listRecent() async => const [];
+  Future<List<AgentSessionSummary>> listRecent() async => recent;
   @override
   Future<SessionMessage> send(String id, {required String text, required String clientMessageId}) async => SessionMessage(messageId: 'message-$clientMessageId', clientMessageId: clientMessageId, status: 'running', createdAt: '2026-11-07T00:00:00Z', updatedAt: '2026-11-07T00:00:00Z');
   @override
@@ -89,6 +91,30 @@ Future<(GoRouter, _Repo)> _pump(
 }
 
 void main() {
+  testWidgets('同名会话从手机列表用稳定设备键打开', (tester) async {
+    final now = DateTime.utc(2026, 11, 6, 9, 14).toIso8601String();
+    final far = 'session:${List.filled(64, 'f').join()}';
+    final near = 'session:${List.filled(64, 'a').join()}';
+    final repo = _Repo()
+      ..recent = [
+        AgentSessionSummary(id: 'codex:same', subjectKey: far, title: '远端会话', agent: 'codex',
+          project: '同名项目', branch: 'main', machine: '远端', open: true, asking: true, lastActiveAt: now),
+        AgentSessionSummary(id: 'codex:same', subjectKey: near, title: '本机会话', agent: 'codex',
+          project: '同名项目', branch: 'main', machine: '本机', open: true, asking: false, lastActiveAt: now),
+      ];
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => const AgentSessionsPage()),
+      GoRoute(path: '/session/:id', builder: (_, state) => Scaffold(body: Text(state.pathParameters['id']!))),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(overrides: [agentSessionRepositoryProvider.overrideWithValue(repo)],
+      child: MaterialApp.router(theme: buildXwTheme(Brightness.dark), routerConfig: router)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('远端会话'));
+    await tester.pumpAndSettle();
+    expect(find.text(far), findsOneWidget);
+  });
+
   testWidgets('question card reply enters session and focuses composer', (tester) async {
     await _pump(tester, fixture: 'agent_session_question_card.json');
     await tester.tap(find.text('回复')); await tester.pumpAndSettle();
