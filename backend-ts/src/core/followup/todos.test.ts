@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { bench, type Bench } from "../exam/bench.ts";
 import { buildTools } from "../tools.ts";
-import { dayAt, localInstant, nextPeriod, validDay } from "./time.ts";
+import { addDate, dayAt, localInstant, nextPeriod, validDay } from "./time.ts";
 import { subjectsOf } from "../subjects.ts";
 import { feedOf } from "../app/feed.ts";
 
@@ -66,20 +66,20 @@ test("单停复查钟后保存普通进度、重启都不重建它，原报告�
 });
 
 test("个人待办明天才出现，完成重复期后不会建出第二个 T", async () => {
-  const b = lab = await bench({ timeZone: "Asia/Shanghai" });
-  b.clock.set(Date.UTC(2027, 2, 8, 2));
-  const first = b.core.todos.change("todo:new", "0", { op: "create", title: "核对发票", day: "2027-03-09", repeat: "daily" });
+  const zone = "Asia/Shanghai", b = lab = await bench({ timeZone: zone });
+  const tomorrow = addDate(dayAt(b.clock.now(), zone), 1);
+  const first = b.core.todos.change("todo:new", "0", { op: "create", title: "核对发票", day: tomorrow, repeat: "daily" });
   expect(b.core.todos.mine("today")).toHaveLength(0);
   expect(b.core.todos.mine("upcoming")).toHaveLength(1);
   expect(b.core.store.get<{ n: number }>("select count(*) n from alarms where todo=1")?.n).toBe(0);
-  b.clock.set(Date.UTC(2027, 2, 8, 18));
+  b.clock.set(localInstant(tomorrow, "02:00", zone));
   const [now] = b.core.todos.mine("today");
   expect(now.subjectKey).toBe(first.subjectKey);
   b.core.todos.change(now.subjectKey, now.version, { op: "complete" });
   expect(() => b.core.todos.change(now.subjectKey, now.version, { op: "complete" })).toThrow("变了");
   expect(b.core.store.get<{ n: number }>("select count(*) n from todos")?.n).toBe(1);
   expect(b.core.todos.mine("today")).toHaveLength(0);
-  expect(b.core.todos.mine("upcoming")[0].day).toBe("2027-03-10");
+  expect(b.core.todos.mine("upcoming")[0].day).toBe(addDate(tomorrow, 1));
 });
 
 test("本人待办从可见日期算三天，提示一天，改期后可以再次提示", async () => {

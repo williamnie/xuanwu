@@ -8,7 +8,6 @@ import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/session/agent_sessions_page.dart';
 import 'package:xuanwu_mobile/state/agent_session_state.dart';
-import 'package:xuanwu_mobile/state/thread_state.dart';
 
 import 'golden_fonts.dart';
 
