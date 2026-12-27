@@ -10,6 +10,7 @@ import type { Mail } from "../inbox.ts";
 import type { Unsorted } from "../sort.ts";
 import { shellPackage } from "./shell.ts";
 import { gmailPackage } from "./gmail.ts";
+import { readSubjects, writeSubject } from "../subjectRoutes.ts";
 
 const me = "me@example.com";
 const data = (s: string) => Buffer.from(s).toString("base64url");
@@ -26,13 +27,14 @@ function mail(id: string, body: string, label = "INBOX") {
 }
 let dir: string, auth: string, server: ReturnType<typeof Bun.serve>, b: Bench | undefined;
 let inbox: ReturnType<typeof mail>[], queries: string[], sent: { raw: string; threadId: string }[], downloads: number;
+let historyOnly: ReturnType<typeof mail>[];
 let offline: boolean, lost: boolean;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "xw-gmail-"));
   auth = join(dir, ".config/xuanwu-gmail");
   mkdirSync(auth, { recursive: true });
   writeFileSync(join(auth, "token.json"), JSON.stringify({ email: me, access_token: "fake-token", refresh_token: "fake-refresh", expiry: Date.now() + 3600000 }));
-  inbox = [mail("q", "几点开会？")]; queries = []; sent = []; downloads = 0; offline = lost = false;
+  inbox = [mail("q", "几点开会？")]; historyOnly = []; queries = []; sent = []; downloads = 0; offline = lost = false;
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
     const url = new URL(req.url), path = url.pathname.slice("/users/me/".length);
     if (req.headers.get("authorization") !== "Bearer fake-token") return new Response("", { status: 403 });
@@ -46,7 +48,7 @@ beforeEach(() => {
       if (offline) return new Response("", { status: 503 });
       return Response.json({ messages: q === "from:old" ? [{ id: "old" }] : inbox.map(({ id }) => ({ id })) });
     }
-    if (path === "threads/chain") return Response.json({ messages: [mail("old", "之前的信"), ...inbox, mail("mine", "自己回过", "SENT")] });
+    if (path === "threads/chain") return Response.json({ messages: [mail("old", "之前的信"), ...inbox, ...historyOnly, mail("mine", "自己回过", "SENT")] });
     if (path === "messages/q/attachments/pdf") { downloads++; return Response.json({ data: data("hello") }); }
     if (path === "messages/old") return Response.json(mail("old", "之前的信"));
     const found = inbox.find(row => path === "messages/" + row.id);
@@ -67,6 +69,28 @@ async function start(seen: Unsorted[] = []) {
   await until(() => seen.length > 0);
   return b;
 }
+
+test("跟进从同一 Gmail 账号的原往来补查，未投递的原信也能确认", async () => {
+  const rig = await start();
+  rig.clock.set(Date.now() - 1000);
+  const sources = rig.core.watches.sources();
+  expect(sources).toHaveLength(1);
+  const source = sources[0], actor = source.actors.find(one => one.label === "chen@example.com")!;
+  const turn = await rig.turn("owner", "只等这封往来的时间确认，交还我看");
+  const id = rig.core.watches.open({ title: "等确认开会时间", waitingFor: "开会时间", sourceKeys: [source.key], objectKey: source.objectKey!,
+    criteria: [{ id: "time", label: "时间", actorKey: actor.key, accepted: ["确认下午三点"] }], reportBy: rig.clock.now() + 60_000,
+    finishWhen: "已明确时间" }, turn);
+  rig.end();
+  historyOnly.push(mail("only-history", "确认下午三点"));
+  rig.clock.set(Date.now() + 1000);
+  const owner = { actor: "browser:fixture", current: () => true };
+  const detail = await (await readSubjects(rig.core, "subjects", new URL(`http://localhost/api/subjects?key=todo:${id}&view=watch`), owner)).json();
+  expect((await writeSubject(rig.core, { op: "checkNow", subjectKey: `todo:${id}`, version: detail.version, requestId: "gmail-history-1" }, owner)).status).toBe(200);
+  await until(() => rig.core.store.get("select state from todos where id=?", id)?.state === "done");
+  expect(rig.core.store.get("select known from todos where id=?", id)?.known).toContain("确认下午三点");
+  expect(sent).toHaveLength(0);
+  expect(downloads).toBe(0);
+});
 
 test("空邮箱也能连；断网补收只分一次，广告、通知只留底，翻历史不冒充新邮件，点了附件才下载", async () => {
   const rows = inbox; inbox = [];
