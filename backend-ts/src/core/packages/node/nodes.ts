@@ -170,8 +170,9 @@ export class Nodes {
   machines(): Array<{ name: string; online: boolean }> { return [{ name: HERE, online: true }, ...this.all().map(one => ({ name: one.name, online: this.online(one.id) }))]; }
   /** 现在连着的每一台，问得到主人自己在上面开的会话。 */
   sites(): Site[] {
-    return [{ name: HERE, id: "local", ask: ask => this.o.hands.ear.ask(ask) }, ...this.all().filter(one => this.online(one.id)).map(({ id, name }): Site => ({
-      id, name, ask: (ask, ms = MINUTE) => this.hub.request(id, "core.ear", { ask, block: this.o.rules().block ?? [] } satisfies EarAsk, ms) as Promise<Answer>,
+    return [{ name: HERE, id: "local", commitEvidence: true, ask: ask => this.o.hands.ear.ask(ask) }, ...this.all().filter(one => this.online(one.id)).map(({ id, name }): Site => ({
+      id, name, commitEvidence: this.abouts.get(id)?.delivery?.commitEvidence,
+      ask: (ask, ms = MINUTE) => this.hub.request(id, "core.ear", { ask, block: this.o.rules().block ?? [] } satisfies EarAsk, ms) as Promise<Answer>,
     }))];
   }
   /** 从指定设备取 Git 事实。旧节点没有能力时不改用通用命令。 */

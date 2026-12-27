@@ -3,6 +3,7 @@ import { MINUTE } from "../clock.ts";
 import type { Core } from "../core.ts";
 import type { ReviewInput, ReviewTarget, ReviewTransport } from "../packages/delivery/reviewTypes.ts";
 import type { GitIdentity, HistoryPage, InspectAsk } from "../packages/node/deliveryWire.ts";
+import type { CommitEvidence } from "../packages/remote/ear.ts";
 import { subjectVersion } from "../subjects.ts";
 import { Refused } from "../turn.ts";
 import { todoVersion } from "./todos.ts";
@@ -13,6 +14,7 @@ type Watch = {
   v: 1; kind: "nextCommit"; key: string; target: ReviewTarget; repository: Identity;
   path: string; base: string; requirements: string[]; binding: string; reportBy: number;
   candidates: Candidate[]; tip?: string; offset?: number; selected?: string; deliveryId?: string;
+  since?: number; provenance?: CommitEvidence;
 };
 type Row = { id: number; rev: number; version: number; next_at: number | null; report_by: number; reported_at: number | null; known: string; session_task: string };
 const interval = MINUTE;
@@ -60,7 +62,7 @@ export class SessionTasks {
     const existing = store.get<Row>("select * from todos where state='open' and json_extract(session_task,'$.binding')=?", task.binding);
     if (existing) return { todoId: existing.id, rev: existing.rev };
     const made = this.core.todos.addSessionTask(`等 ${task.path.slice(-160)} 的下一版`, "等这个文件的新提交，核实归属后看这一版",
-      task, Math.min(now + interval, task.reportBy), task.reportBy);
+      { ...task, since: now }, Math.min(now + interval, task.reportBy), task.reportBy);
     return { todoId: made.id, rev: made.rev };
   }
 
@@ -74,7 +76,7 @@ export class SessionTasks {
     const task = sessionOf(row), open = this.openRow(row.id);
     return { subjectKey: key, version: versionOf(row), sessionKey: task.key, path: task.path, baseSha: task.base,
       candidates: task.candidates, reportBy: task.reportBy, known: row.known, nextAt: row.next_at,
-      selected: task.selected, deliveryId: task.deliveryId, canPick: !!open && !task.selected && task.reportBy > this.core.clock.now() };
+      selected: task.selected, deliveryId: task.deliveryId, provenance: task.provenance, canPick: !!open && !task.selected && task.reportBy > this.core.clock.now() };
   }
   private openRow(id: number) {
     return this.core.store.get<Row>("select * from todos where id=? and state='open' and json_extract(session_task,'$.kind')='nextCommit'", id);
@@ -104,7 +106,7 @@ export class SessionTasks {
   select({ row, task, candidate }: Awaited<ReturnType<SessionTasks["preparePick"]>>) {
     if (task.reportBy <= this.core.clock.now() || !this.core.todos.updateSessionTask(row.id, versionOf(row), {
       session_task: JSON.stringify({ ...task, selected: candidate.oid }), next_at: null,
-      next_kind: "do_now", next_text: `独立看看 ${candidate.oid.slice(0, 12)}`, known: "主人已选定这版",
+      next_kind: "do_now", next_text: `独立看看 ${candidate.oid.slice(0, 12)}`, known: task.provenance ? "已核实这是原会话的提交" : "主人已选定这版",
     })) throw new Refused("等版事项已经改了，请重新打开");
     return { todoId: row.id, rev: row.rev, sha: candidate.oid };
   }
@@ -176,6 +178,20 @@ export class SessionTasks {
     const earlier = task.tip === page.tip ? task.candidates : [];
     const candidates = [...new Map([...earlier, ...page.commits].map(one => [one.oid, one])).values()].slice(0, 25);
     const next = { ...task, candidates, tip: page.tip, offset: page.next ?? undefined };
+    const first = candidates[0];
+    if (first && !first.merge && first.change === "M" && task.since !== undefined) {
+      const proofs = await this.core.packages.find(one => one.reviewCommitEvidence)?.reviewCommitEvidence?.(task.key) ?? [];
+      const proof = Array.isArray(proofs) && proofs.find(one => one.root === task.repository.root && one.branch === task.repository.branch
+        && one.at >= task.since! && one.at <= this.core.clock.now() && one.oid === first.oid && one.before === first.parent);
+      if (proof && !signal.aborted && this.active(row) && task.reportBy > this.core.clock.now()) {
+        const checked = await this.transport.inspectTarget({ ...attach(task.target), kind: "candidate", oid: first.oid, base: first.parent, paths: [task.path] }, signal);
+        if (!signal.aborted && this.active(row) && checked.ok && checked.kind === "candidate" && sameRepo(task.repository, checked.facts)
+          && checked.facts.oid === first.oid && checked.facts.parents[0] === first.parent) {
+          this.select({ row, task: { ...next, provenance: proof }, candidate: first });
+          return;
+        }
+      }
+    }
     const label = candidates.length ? "找到了这个文件的提交，但归属还不能确定"
       : page.next === null ? "已查完这一版，还没有这个文件的新提交" : "正在查这个文件的提交";
     this.observed(row, next, label, page.next !== null && candidates.length < 25);
@@ -192,7 +208,7 @@ export class SessionTasks {
             todoId: row.id, todoRev: row.rev, target: task.target, expected: task.repository,
             oid: candidate.oid, base: candidate.parent, paths: [task.path], requirements: task.requirements });
           this.core.todos.updateSessionTask(row.id, versionOf(row), { session_task: JSON.stringify({ ...task, deliveryId: start.deliveryId }),
-            known: `正在核对主人选定的 ${candidate.oid.slice(0, 12)}` });
+            known: `正在核对 ${candidate.oid.slice(0, 12)}${task.provenance ? "（原会话的提交）" : "（主人选定）"}` });
           return;
         }
         const result = delivery.get(task.deliveryId);
