@@ -264,7 +264,7 @@ export class WatchEvents {
     return !!criterion && !duplicate;
   }
 
-  private updateSummary(row: Row, rule: WatchRule, healthConflict = false) {
+  private updateSummary(row: Row, rule: WatchRule, healthConflict = false, scanFinished = false) {
     if (row.watch_mode === "ongoing") {
       const health = this.healthOf(row), unavailable = this.sourcesOf(row).some(one => one.error !== null);
       const known = [health ? health.status === "fault" ? "最后核实有故障" : "最后核实正常" : "还没核实状态",
@@ -280,6 +280,13 @@ export class WatchEvents {
       unavailable.length ? `${unavailable.join("、")}暂时查不全` : ""].filter(Boolean).join("。");
     if (rule.releaseAfter && this.evidence(row).some(one => one.criterion === "!failed")) {
       this.releases.failed(row.id, rule);
+      return;
+    }
+    // 分页或多来源尚未读完时，后面仍可能有矛盾的确认。先存依据，不交稿或出上线决定。
+    if (!pending.length && row.who !== "owner" && ((!scanFinished && this.checking.has(row.id + "/" + row.rev)) ||
+      this.sourcesOf(row).some(one => one.cursor !== null || one.error !== null && one.scan_no > 0))) {
+      const progressOnly = "已收到确认，等补查完整再核实";
+      if (row.known !== progressOnly) this.core.todos.updateFollowup(row.id, row.rev, { known: progressOnly });
       return;
     }
     if (rule.releaseAfter && this.releases.evidence(row.id, known, pending.length > 0, rule.reportBy)) return;
@@ -411,7 +418,7 @@ export class WatchEvents {
     const live = this.live(row.id, row.rev);
     if (live && live.period_key === row.period_key) this.core.store.tx(() => {
       const conflict = live.watch_mode === "ongoing" && this.applyHealth(live, rule, frames.flatMap(page => page ?? []));
-      this.updateSummary(live, rule, conflict);
+      this.updateSummary(live, rule, conflict, true);
       this.warnUnavailable(this.live(row.id, row.rev));
     });
   }
