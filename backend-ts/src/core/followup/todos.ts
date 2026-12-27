@@ -3,7 +3,7 @@ import type { Core } from "../core.ts";
 import type { SQLQueryBindings } from "bun:sqlite";
 import { subjectVersion } from "../subjects.ts";
 import { byOwner, Refused, type Turn } from "../turn.ts";
-import { migrateTodos } from "./todoStore.ts";
+import { migrateTodos, todoIntent } from "./todoStore.ts";
 import { addDate, clockAt, dayAt, localInstant, nextPeriod, parseLocal, type RepeatTodo, timeZone, validDay } from "./time.ts";
 
 type Purpose = "check" | "remind" | "report";
@@ -58,6 +58,12 @@ export class Todos {
   save(id: number | undefined, args: ProgressPatch, turn: Turn) {
     const { core } = this, { store, clock } = core, now = clock.now();
     return store.tx(() => {
+      const intent = id === undefined ? todoIntent(turn, "save_todo", { ...args }) : undefined;
+      const prior = intent && store.get<{ todo: number }>("select todo from todo_intents where intent=?", intent);
+      if (prior) {
+        const saved = this.row(prior.todo);
+        if (saved) return this.view(saved);
+      }
       const old = id === undefined ? undefined : this.row(id);
       if (id !== undefined && !old) throw new Refused(`没有 T${id}`);
       if (old?.session_task || old?.watch_mode) throw new Refused("这件事记录着原来源和范围，请用它的详情操作");
@@ -100,6 +106,7 @@ export class Todos {
         return this.view(this.row(old.id)!);
       }
       const newId = store.insert("todos", { ...fields, by_owner: byOwner(turn) ? 1 : 0, by_name: turn.name, created_at: now, updated_at: now });
+      if (intent) store.run("insert into todo_intents values (?,?)", intent, newId);
       const current = this.row(newId)!;
       this.sync(current);
       return this.view(current);

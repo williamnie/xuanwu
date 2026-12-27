@@ -1,4 +1,10 @@
 import type { Store } from "../db.ts";
+import { printOf } from "../gateRows.ts";
+import { subjectVersion } from "../subjects.ts";
+import type { Turn } from "../turn.ts";
+
+export const todoIntent = (turn: Turn, kind: string, args: Record<string, unknown>) =>
+  turn.mails.length ? subjectVersion([turn.from, turn.mails.map(one => one.id).sort((a, b) => a - b), printOf(kind, args)]) : undefined;
 
 export function migrateTodos(store: Store, now: number): void {
   store.tx(() => {
@@ -44,6 +50,7 @@ export function migrateTodos(store: Store, now: number): void {
         where todo is not null and purpose in ('check','remind','report') and state in ('set','paused');
       create table if not exists todo_periods (todo_id integer not null, rev integer not null, day text not null, completed_at integer not null,
         primary key(todo_id,rev));
+      create table if not exists todo_intents (intent text primary key, todo integer not null);
       create table if not exists snoozes (subject_key text primary key, basis text not null, until_at integer, version integer not null default 1);
       create index if not exists snoozes_until on snoozes(until_at);
     `);
