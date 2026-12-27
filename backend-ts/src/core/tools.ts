@@ -333,6 +333,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     tool("watch_next_commit", "主人要等本人会话里一个文件的下一版时用。会话键从 review_sessions 取得，没指定基线就从当前提交等。不要用它代替看已经指定的一版。", Type.Object({
       subjectKey: S("本人会话定位键"), path: S("仓库内的文件路径"), baseSha: O("完整基线提交号"),
       reportBy: S("主人约定的报告时刻，以中枢时区填写 YYYY-MM-DD HH:mm"),
+      count: Type.Optional(Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: "只有主人明确约了几版才填写，默认看一版" })),
       requirements: Type.Optional(Type.Array(S("主人交代核对的要求"), { minItems: 1, maxItems: 12 })),
     }), async (args, turn, signal) => {
       const mail = turn.from === "owner" && turn.mails.findLast(one => one.who === "owner"), tasks = core.sessionTasks;
@@ -344,7 +345,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         version: subjectVersion([args.subjectKey, found.target, found.identity]), reportBy: parseLocal(args.reportBy, core.todos.zone) });
       if (turn.void || signal?.aborted) throw new Refused("这一回合已经作废，没登记等版");
       const result = core.store.tx(() => tasks.register(prepared));
-      return did(turn, `已登记 T${result.todoId}，等 ${args.path} 的下一版`);
+      return did(turn, `已登记 T${result.todoId}，等 ${args.path} 的${args.count && args.count > 1 ? `接下来的 ${args.count} 版` : "下一版"}`);
     }, false),
     ...core.takeovers ? [tool("takeover_session", "主人本轮明确要接手本人会话时用。会话键先从 review_sessions 取得。接手前会在手机或桌宠核对一次。", Type.Object({
       subjectKey: S("本人会话定位键"),

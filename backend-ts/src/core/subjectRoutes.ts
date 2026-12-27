@@ -213,7 +213,8 @@ async function updateSessionTask(core: Core, body: AppWatchNext | AppPickWatchCo
   if (!tasks) return notFound();
   if (!owner.current()) return unauthorized();
   const { requestId, subjectKey, version, op } = body, { actor } = owner;
-  const payload = body.op === "watchNext" ? [body.path, body.baseSha, body.reportBy, body.requirements] : body.op === "takeover" ? body.instruction : body.sha;
+  const payload = body.op === "watchNext" ? [body.path, body.baseSha, body.reportBy, body.requirements, ...(body.count && body.count > 1 ? [body.count] : [])]
+    : body.op === "takeover" ? body.instruction : body.sha;
   const hash = subjectVersion([op, subjectKey, version, payload]);
   const replay = () => {
     const found = receipt(core, actor, requestId);

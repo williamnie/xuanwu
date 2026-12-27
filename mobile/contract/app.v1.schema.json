@@ -4295,6 +4295,11 @@
             "maxLength": 1000,
             "type": "string"
           }
+        },
+        "count": {
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "type": "integer"
         }
       }
     },

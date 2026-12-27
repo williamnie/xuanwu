@@ -91,6 +91,7 @@ const todoKey = Type.String({ pattern: "^todo:[1-9][0-9]{0,15}$" });
 export const AppWatchNextSchema = Type.Object({
   op: Type.Literal("watchNext"), subjectKey: key, version, requestId,
   path: text(2048), baseSha: sha, reportBy: time, requirements: Type.Optional(Type.Array(text(1000), { minItems: 1, maxItems: 12 })),
+  count: Type.Optional(Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
 }, { ...strict, $id: "app.watch_next.v1" });
 export const AppPickWatchCommitSchema = Type.Object({
   op: Type.Literal("pickWatchCommit"), subjectKey: todoKey, version, requestId, sha,

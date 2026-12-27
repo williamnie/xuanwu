@@ -15,6 +15,7 @@ type Watch = {
   path: string; base: string; requirements: string[]; binding: string; reportBy: number;
   candidates: Candidate[]; tip?: string; offset?: number; selected?: string; deliveryId?: string;
   since?: number; provenance?: CommitEvidence;
+  count?: number; completed?: number;
 };
 type Row = { id: number; rev: number; version: number; next_at: number | null; report_by: number; reported_at: number | null; known: string; session_task: string };
 const interval = MINUTE;
@@ -51,9 +52,10 @@ export class SessionTasks {
     const live = await delivery.selection(input.subjectKey, this.closed.signal);
     if (!live || input.version !== subjectVersion([input.subjectKey, live.target, live.identity])) throw new Refused("查证时会话的仓库或分支变了");
     const requirements = input.requirements ?? ["检查这个文件在选定提交中实际改了什么，指出可能的问题"];
-    const binding = subjectVersion([input.subjectKey, target, repository, input.path, input.baseSha, input.reportBy, requirements]);
+    const count = input.count && input.count > 1 ? input.count : undefined;
+    const binding = subjectVersion([input.subjectKey, target, repository, input.path, input.baseSha, input.reportBy, requirements, ...(count ? [count] : [])]);
     return { v: 1, kind: "nextCommit", key: input.subjectKey, target, repository, path: input.path,
-      base: input.baseSha, reportBy: input.reportBy, requirements, binding, candidates: [] } satisfies Watch;
+      base: input.baseSha, reportBy: input.reportBy, requirements, binding, candidates: [], count } satisfies Watch;
   }
 
   register(task: Watch) {
@@ -61,7 +63,9 @@ export class SessionTasks {
     if (task.reportBy <= now) throw new Refused("报告时间已经过了");
     const existing = store.get<Row>("select * from todos where state='open' and json_extract(session_task,'$.binding')=?", task.binding);
     if (existing) return { todoId: existing.id, rev: existing.rev };
-    const made = this.core.todos.addSessionTask(`等 ${task.path.slice(-160)} 的下一版`, "等这个文件的新提交，核实归属后看这一版",
+    const amount = task.count ? `接下来的 ${task.count} 版` : "下一版";
+    const made = this.core.todos.addSessionTask(`等 ${task.path.slice(-160)} 的${amount}`,
+      task.count ? "等这个文件的新提交，核实归属后逐版看" : "等这个文件的新提交，核实归属后看这一版",
       { ...task, since: now }, Math.min(now + interval, task.reportBy), task.reportBy);
     return { todoId: made.id, rev: made.rev };
   }
@@ -76,6 +80,7 @@ export class SessionTasks {
     const task = sessionOf(row), open = this.openRow(row.id);
     return { subjectKey: key, version: versionOf(row), sessionKey: task.key, path: task.path, baseSha: task.base,
       candidates: task.candidates, reportBy: task.reportBy, known: row.known, nextAt: row.next_at,
+      count: task.count ?? 1, completed: task.completed,
       selected: task.selected, deliveryId: task.deliveryId, provenance: task.provenance, canPick: !!open && !task.selected && task.reportBy > this.core.clock.now() };
   }
   private openRow(id: number) {
@@ -159,7 +164,7 @@ export class SessionTasks {
     if (!this.active(row) || task.reportBy <= this.core.clock.now()) return;
     this.core.todos.updateSessionTask(row.id, versionOf(row), {
       next_at: Math.min(this.core.clock.now() + (more ? 1000 : interval), task.reportBy),
-      known, session_task: JSON.stringify(task),
+      known: task.completed ? `已看 ${task.completed} 版。${known}` : known, session_task: JSON.stringify(task),
       next_text: task.candidates.length ? "请选你要看的提交" : "继续等这个文件的提交",
     });
   }
@@ -213,13 +218,28 @@ export class SessionTasks {
         }
         const result = delivery.get(task.deliveryId);
         if (result && ["done", "failed", "stopped"].includes(result.phase)) {
-          this.core.todos.updateSessionTask(row.id, versionOf(row), { state: "done", next_kind: null, next_text: null,
-            known: result.phase === "done" ? `看了 ${candidate.oid.slice(0, 12)}，其他版还没看` : result.reason ?? "选定的这版没能看完" });
+          this.finishReview(row, task, candidate, result.phase === "done", result.reason);
         }
       });
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       this.core.todos.updateSessionTask(row.id, versionOf(row), { state: "done", next_kind: null, next_text: null, known: error.message });
     }
+  }
+
+  private finishReview(row: Row, task: Watch, candidate: Candidate, passed: boolean, reason?: string) {
+    const count = task.count ?? 1, completed = (task.completed ?? 0) + Number(passed);
+    const now = this.core.clock.now(), bits = candidate.oid.slice(0, 12);
+    if (passed && completed < count && now < task.reportBy) {
+      this.core.todos.updateSessionTask(row.id, versionOf(row), { next_kind: "wait_for", next_at: Math.min(now + 1, task.reportBy),
+        next_text: "继续等这个文件的新提交", known: `已看 ${completed} 版，最近核对 ${bits}，继续等下一版`,
+        session_task: JSON.stringify({ ...task, completed, base: candidate.oid, selected: undefined, deliveryId: undefined,
+          provenance: undefined, tip: undefined, offset: undefined, candidates: [] }) });
+      return;
+    }
+    const known = !passed ? reason ?? "选定的这版没能看完" : count === 1 ? `看了 ${bits}，其他版还没看`
+      : `已看 ${completed}/${count} 版，最近核对 ${bits}${completed < count ? "，等版时间到了" : ""}`;
+    this.core.todos.updateSessionTask(row.id, versionOf(row), { state: "done", next_kind: null, next_text: null,
+      known, session_task: JSON.stringify({ ...task, completed }) });
   }
 }
