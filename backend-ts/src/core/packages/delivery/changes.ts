@@ -6,7 +6,7 @@ import { Refused } from "../../turn.ts";
 import { forbidsCommit } from "../code.ts";
 import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport, OriginalSessionGuard } from "./changeTypes.ts";
 import { createDeliveryStore } from "./store.ts";
-import { type ChangeCheck, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
+import { type ChangeCheck, checkCoverage, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
 import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { changeSnapshot } from "../../followup/takeovers.ts";
@@ -199,18 +199,7 @@ export class Changes {
     if (ids.size !== input.items.length || ids.size !== view.requirements.length || !view.requirements.every(one => ids.has(one.id))) {
       throw new Refused("每条验收要求都要写明结果，没验到的写未知");
     }
-    const evidence = new Map(view.evidence.map(one => [one.id, one]));
-    for (const item of input.items) {
-      if (item.refs.some(ref => !evidence.has(ref))) throw new Refused("这条证据不属于当前待验版本");
-      if (item.verdict !== "pass") continue;
-      const passes = item.refs.map(ref => evidence.get(ref)!).filter(one => one.exitCode === 0 && testCommand(one.command));
-      if (!passes.length) {
-        throw new Refused("没有这版检查命令通过的退出码，不能填通过");
-      }
-      if (!passes.some(one => one.coversCandidate)) throw new Refused("测试通过时看到的不是待交付版本，不能填通过");
-      const requirement = view.requirements.find(one => one.id === item.requirementId)!;
-      if (/真机|人工确认|客户确认|线上复测/.test(requirement.text)) throw new Refused("这条要求要本人或指定环境确认，不能用命令结果代替");
-    }
+    const evidence = checkCoverage(view.requirements, view.evidence, input.items);
     const ok = input.items.every(one => one.verdict === "pass");
     const verdict: Verdict = { items: input.items.map(one => ({ ...one, reason: note(one.reason).slice(0, 500) })) };
     const failed = verdict.items.filter(one => one.verdict === "fail" && one.refs.some(ref => {

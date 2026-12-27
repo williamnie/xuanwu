@@ -1,3 +1,4 @@
+import { Refused } from "../../turn.ts";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
@@ -24,9 +25,64 @@ export function requirementsOf(task: string): Array<{ id: string; text: string }
 /** 命令退出码证明执行完成，只有确系验证命令的回执可以作为通过依据。 */
 export const testCommand = (command: string): boolean =>
   /^(?:bun\s+test|node\s+--test|(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:test|lint|typecheck)|pytest|python3?\s+-m\s+(?:pytest|unittest)|go\s+test|cargo\s+test|flutter\s+(?:test|analyze)|make\s+test)(?:\s|$)/.test(command.trim())
-  && !/[;&|\x60\n]/.test(command) && !command.includes("$(");
+  && command.length < 4000 && !/(?:^|\s)(?:--help|--version|--dry-run|--collect-only|--listTests|--list|--no-run|-h)(?:\s|$)/.test(command)
+  && !/[#<>;&|\x60\n]/.test(command) && !command.includes("$(");
 
 export function reviewNeeded(task: string, paths: string[]): boolean {
   return paths.length > 20 || /(?:复查|独立评审|登录|权限|密钥|关口|资金|付款|迁移|备份|外部接口)/.test(task)
     || paths.some(path => /(?:^|[/_.-])(?:auth|security|payment|secrets?|gate|migrations?|backup|deploy|api)(?:[/_.-]|$)/i.test(path));
+}
+
+type RecordOfCheck = { id: number; command: string; exitCode: number | null; coversCandidate: boolean };
+
+function testFiles(text: string) {
+  const names = text.match(/(?:[\w.-]+\/)*(?:[\w.-]+\.(?:test|spec)\.[cm]?[jt]sx?|(?:test_[\w.-]+|[\w.-]+_test)\.(?:py|go|dart))\b/g) ?? [];
+  return [...new Set(names.map(name => name.replace(/^\.\//, "")))];
+}
+
+export function checkCoverage(requirements: { id: string; text: string }[], records: RecordOfCheck[], items: ChangeCheck["items"]) {
+  const groups: string[][] = [];
+  const named = new Set<string>();
+  const evidence = new Map(records.map(one => [one.id, one]));
+  for (const item of items) {
+    if (item.refs.some(ref => !evidence.has(ref))) throw new Refused("这条证据不属于当前待验版本");
+    if (item.verdict !== "pass") continue;
+    const passes = item.refs.map(ref => evidence.get(ref)!).filter(one => one.exitCode === 0 && testCommand(one.command));
+    if (!passes.length) {
+      throw new Refused("没有这版检查命令通过的退出码，不能填通过");
+    }
+    if (!passes.some(one => one.coversCandidate)) throw new Refused("测试通过时看到的不是待交付版本，不能填通过");
+    const requirement = requirements.find(one => one.id === item.requirementId)!;
+    const targets = testFiles(requirement.text);
+    const covered = passes.filter(one => one.coversCandidate);
+    const commands = covered.map(one => one.command.trim().replace(/\s+/g, " "));
+    if (!targets.length) groups.push(commands);
+    for (const target of targets) {
+      const runs = commands.filter(command => command.split(" ").some(arg => {
+        const path = arg.replace(/^(['"])(.*)\1$/, "$2").replace(/^\.\//, "");
+        return path === target || !target.includes("/") && path.endsWith("/" + target);
+      }));
+      if (!runs.length) throw new Refused("没有对应的测试回执：" + target);
+      for (const run of runs) named.add(run);
+    }
+    if (/真机|人工确认|客户确认|线上复测/.test(requirement.text)) throw new Refused("这条要求要本人或指定环境确认，不能用命令结果代替");
+  }
+  // 明确点名的多个文件可以一起跑。其他要求逐项匹配独立命令，避免受引用顺序影响。
+  const chosen = new Map<string, number>();
+  function match(index: number, seen: Set<string>): boolean {
+    for (const command of groups[index]) {
+      if (named.has(command) || seen.has(command)) continue;
+      seen.add(command);
+      const previous = chosen.get(command);
+      if (previous === undefined || match(previous, seen)) {
+        chosen.set(command, index);
+        return true;
+      }
+    }
+    return false;
+  }
+  if (!groups.every((_, index) => match(index, new Set()))) {
+    throw new Refused("同一份测试回执不能重复证明不同要求，请补充对应的检查");
+  }
+  return evidence;
 }
