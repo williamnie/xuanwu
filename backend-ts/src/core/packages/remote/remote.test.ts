@@ -330,3 +330,12 @@ test("网页上也能看自己的会话：一份名单、点开一个看每轮�
   // 一直推给网页的那份只有一个数，名单点开才拿。
   expect(JSON.stringify(page.view()).length).toBeLessThan(60);
 });
+
+test("主动打开会话列表要等本次刷新，不把上次空名单继续给网页和手机", async () => {
+  const o = await stopped();
+  const web = await o.page().show!("") as AppAgentSessionList;
+  expect(web.sessions.map(one => one.id)).toContain(`claude:${CLAUDE}`);
+  o.unplug(true);
+  const phone = await o.phone().ask("agent-sessions");
+  expect((phone?.value as AppAgentSessionList).sessions).toEqual([]);
+});
