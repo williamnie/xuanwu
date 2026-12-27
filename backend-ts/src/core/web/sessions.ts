@@ -1,10 +1,12 @@
 /// <reference lib="dom" />
+/// <reference lib="dom.iterable" />
 import type { AppAgentSession, AppAgentSessionList, AppAgentSessionSummary, AppSessionMessage } from "../../app/appSessionContract.ts";
+import type { ProjectsView } from "../packages/projects/projects.ts";
 import { button, clockText, dayText, icon, type Kid, note, paint, prose, tag } from "./dom.ts";
 import { localize, t } from "./i18n.ts";
 import { pendingId, reviewRequestPanel, subject, subjectError } from "./reviewPanel.ts";
 
-interface Tools { list(): Promise<AppAgentSessionList | undefined>; one(id: string): Promise<AppAgentSession | undefined>; go(to: string): void }
+interface Tools { list(): Promise<AppAgentSessionList | undefined>; one(id: string): Promise<AppAgentSession | undefined>; projects(): ProjectsView | undefined; go(to: string): void }
 /** 开着这一页时，隔这么久再问一遍各台电脑。 */
 const AGAIN = 10_000;
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
@@ -16,7 +18,8 @@ export function sessionsPanel(tools: Tools) {
   const root = tag("section", "lab-sessions"), rows = tag("div", "lab-session-rows"), reading = tag("article", "lab-session");
   const search = tag("input", "ds-input", { type: "search", maxlength: "200" });
   const machines = tag("select", "ds-input");
-  root.append(tag("div", "lab-session-list", {}, search, machines, rows), reading);
+  const projects = tag("select", "ds-input", { hidden: "" });
+  root.append(tag("div", "lab-session-list", {}, search, machines, projects, rows), reading);
   let list: AppAgentSessionSummary[] | undefined, one: AppAgentSession | undefined, picked = "", missed = false, lost = false, asked = 0, turn = 0;
   let reviewKey = "", review: HTMLElement | undefined;
   let composerKey = "", composer: ReturnType<typeof sessionReply> | undefined;
@@ -41,7 +44,15 @@ export function sessionsPanel(tools: Tools) {
       tag("option", "", { value: "" }, t("sessionAllMachines")),
       ...[...available].map(([id, name]) => tag("option", "", { value: id }, [...available.values()].filter(value => value === name).length > 1 ? `${name} · ${id.slice(0, 8)}` : name)),
     ]) && available.has(selected)) machines.value = selected;
+    const projectList = tools.projects()?.projects.filter(row => !row.hidden) ?? [], currentProject = projects.value;
+    projects.hidden = !projectList.length;
+    if (paint(projects, [projectList, t("allProjects"), t("otherProjects")], () => [
+      tag("option", "", { value: "" }, t("allProjects")),
+      ...projectList.map(row => tag("option", "", { value: String(row.id) }, row.name)),
+      tag("option", "", { value: "other" }, t("otherProjects")),
+    ]) && [...projects.options].some(option => option.value === currentProject)) projects.value = currentProject;
     const hits = list?.filter(row => (!machines.value || machineOf(row) === machines.value) &&
+      (projects.hidden || !projects.value || (row.project_id ? String(row.project_id) : "other") === projects.value) &&
       [row.title, row.project, row.machine, nameOf(row.agent)].some(text => text.toLowerCase().includes(words)));
     paint(rows, [hits, picked, lost, !!words, machines.value, t("sessions")], (): Kid[] => [
       lost ? note(t("sessionsFailed")) : null,
@@ -92,10 +103,12 @@ export function sessionsPanel(tools: Tools) {
   }
   search.oninput = drawList;
   machines.onchange = drawList;
+  projects.onchange = drawList;
   localize(() => {
     root.ariaLabel = t("sessions");
     search.placeholder = search.ariaLabel = t("searchSessions");
     machines.ariaLabel = t("sessionAllMachines");
+    projects.ariaLabel = t("filterProjects");
     drawList();
     drawOne();
   });

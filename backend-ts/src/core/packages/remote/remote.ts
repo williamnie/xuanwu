@@ -18,7 +18,7 @@ export interface Site { name: string; id?: string; ask(ask: Ask, ms?: number): P
 /** 主人从手机、桌宠送进会话的一句。 */
 interface Note { id: string; client: string; key: string; site: string; deviceId?: string; actor?: string; version?: string; heard: Heard; text: string; status: ContinuationUpdate["status"]; reason?: string; said?: string; approval?: ApprovalPrompt; /** 点过的那条授权。 */ answered?: string; /** 已经交给那台电脑，再也不重发。 */ handed: boolean; at: number; changed: number }
 interface Book { /** 插件什么时候接上的，之前停着的不补提。 */ since: number; /** 每个会话看到哪一刻了。 */ seen: Record<string, number>; notes: Note[] }
-interface Options { dir: string; now(): number; sites(): Site[]; /** 多久问一遍各台电脑，毫秒。 */ pace?: number; /** 第几次没成，隔多久再试。 */ wait?(tries: number): number }
+interface Options { dir: string; now(): number; sites(): Site[]; project?(machine: string, cwd: string): number | undefined; /** 多久问一遍各台电脑，毫秒。 */ pace?: number; /** 第几次没成，隔多久再试。 */ wait?(tries: number): number }
 
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex" };
 const QUIET = 2 * MINUTE, PATIENT = 10 * MINUTE;
@@ -265,9 +265,9 @@ export function remotePackage(o: Options): Package {
   const asksOwner = (id: string | undefined, heard: Heard) => !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > (book.seen[stableKey(id, heard)] ?? 0) && agentReplyAsksUser(heard.said);
   async function list(): Promise<AppAgentSessionList> {
     if (!known.length) await refresh();
-    return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard, deviceId }) => ({ heard, deviceId, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, deviceId, at }) => {
+    return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard, site, deviceId }) => ({ heard, site, deviceId, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, site, deviceId, at }) => {
       const summary = summarizeAgentReply(heard.said);
-      return { id: keyOf(heard), subject_key: subjectOf(deviceId, heard), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, machine_key: deviceId, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: asksOwner(deviceId, heard), busy: heard.busy, last_active_at: iso(at) };
+      return { id: keyOf(heard), subject_key: subjectOf(deviceId, heard), agent: heard.agent as "claude", project: heard.project, project_id: o.project?.(site, heard.cwd), branch: heard.branch, machine: heard.host, machine_key: deviceId, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: asksOwner(deviceId, heard), busy: heard.busy, last_active_at: iso(at) };
     }) };
   }
 

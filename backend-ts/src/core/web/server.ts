@@ -26,6 +26,7 @@ import { dailyPackage } from "../packages/daily/daily.ts";
 import { issuesPackage } from "../packages/issues/issues.ts";
 import { HERE, Nodes } from "../packages/node/nodes.ts";
 import { Projects } from "../packages/projects/book.ts";
+import { shorten } from "../packages/projects/repos.ts";
 import { mentioned, projectsPackage } from "../packages/projects/projects.ts";
 import type { FakeWorld } from "../packages/fakeWorld.ts";
 import { type ChatSettings, chatPackage } from "../packages/chat.ts";
@@ -53,7 +54,6 @@ import { readSubjects, subjectGET, writeSubject } from "../subjectRoutes.ts";
 export interface Lab { url: string; /** 手机和桌宠进来的门，没配过设备就没有。 */ doorUrl(): string | undefined; core: Core; world?: FakeWorld; projects: Projects; stop(): Promise<void> }
 const WEB = "网页", HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
-
 /** 能插能拔的一个。make 是接上时现做，save 是记进设置里的样子。 */
 interface Plug { state?(): string; name: string; about: string; on(): boolean; make(): Package; save(on: boolean): Partial<Settings>; /** 接上之前还差主人填什么。 */ asks?(): string | null; before?(body: Body, signal: AbortSignal): Promise<void>; after?(): void }
 /** 从启动参数和设置里选模型，或像考题那样直接接上给定的模型。 */
@@ -150,7 +150,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     } satisfies Plug } : {}),
     ...(sites ? { remote: {
       name: "遥控", about: "你自己开的 Codex、Claude 停下来，手机和桌宠告诉你一声，还能直接回它一句", on: () => settingsOf(dir).plugins?.remote?.on !== false,
-      make: () => remotePackage({ dir: join(dir, "plugins/remote"), now: () => clock.now(), sites }),
+      make: () => remotePackage({ dir: join(dir, "plugins/remote"), now: () => clock.now(), sites, project: (name, path) => known()?.at(name, shorten(path, name === HERE ? home : nodes?.homeOf(name)))?.id }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, remote: { on } } }), after: () => forget(join(dir, "plugins/remote")),
     } satisfies Plug } : {}),
     ...(real ? {

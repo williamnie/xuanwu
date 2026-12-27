@@ -251,6 +251,7 @@ export const en: Record<keyof typeof zh, string> = {
   noIssues: "No matching issues",
   filterProjects: "Filter by project",
   allProjects: "All projects",
+  otherProjects: "Other work",
   quotaWaiting: "Waiting for {0}’s quota to reset",
   retryNow: "Retry now",
   retryHint: "Assign the next queued issue to {0}",

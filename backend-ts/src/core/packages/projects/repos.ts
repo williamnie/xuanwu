@@ -56,4 +56,4 @@ export function openRepos(o: { home: string; now(): number; /** 主人不让看�
     return [...found.values()].sort((a, b) => b.usedAt - a.usedAt || a.path.localeCompare(b.path));
   };
 }
-export const shorten = (path: string, home: string) => inside(path, home) ? join("~", path.slice(home.length)).replace(/\/$/, "") : path;
+export const shorten = (path: string, home?: string) => home && inside(path, home) ? join("~", path.slice(home.length)).replace(/\/$/, "") : path;

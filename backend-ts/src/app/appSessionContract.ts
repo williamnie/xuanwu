@@ -70,6 +70,7 @@ export const AppAgentSessionSummarySchema = Type.Object({
   title: Type.String(),
   summary: Type.Optional(Type.String()),
   machine_key: Type.Optional(Type.String()),
+  project_id: Type.Optional(Type.Integer({ minimum: 1 })),
   open: Type.Boolean(),
   asking: Type.Boolean(),
   busy: Type.Optional(Type.Boolean()),

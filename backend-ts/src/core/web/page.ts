@@ -96,7 +96,7 @@ const createIssue: CreateIssue = async (draft, report) => {
   return Number(result.created);
 };
 const board = boardPanel({
-  projects: projectsView,
+  projects: projectsView, instance: () => state?.instanceId,
   create: createIssue,
   retry: agent => post("page", { id: "issues", act: "retry", agent }),
   move: (issues, to, from) => post("page", { id: "issues", act: "move", issues, to, from }),
@@ -108,7 +108,7 @@ const board = boardPanel({
   picked: () => layout(),
   go: item => go(item ? `issues/${item}` : "issues"),
 });
-const sessions = sessionsPanel({ list: () => fetchItem("remote", ""), one: id => fetchItem("remote", id), go });
+const sessions = sessionsPanel({ list: () => fetchItem("remote", ""), one: id => fetchItem("remote", id), projects: projectsView, go });
 const projects = projectsPanel({ send: body => post("page", { id: "projects", ...body }), release: body => ask("page", { id: "projects", ...body }),
   detail: id => fetchItem("projects", id), picked: () => layout() });
 /** 插件的页，按编号。 */

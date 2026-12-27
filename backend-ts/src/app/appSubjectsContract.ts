@@ -17,7 +17,7 @@ const row = Type.Object({
   next: Type.Union([Type.Null(), Type.Literal("agent"), Type.Literal("wait"), Type.Literal("decision"), Type.Literal("owner")]),
   title: text(200), summary: Type.String({ maxLength: 1000 }), updatedAt: time,
   jobRef: Type.Optional(Type.String()), sourceKey: Type.Optional(key), uncertainReason: Type.Optional(text(500)),
-  todoId: Type.Optional(Type.Integer({ minimum: 1 })), issueId: Type.Optional(Type.Integer({ minimum: 1 })),
+  todoId: Type.Optional(Type.Integer({ minimum: 1 })), issueId: Type.Optional(Type.Integer({ minimum: 1 })), projectId: Type.Optional(Type.Integer({ minimum: 1 })),
   queued: Type.Optional(Type.Boolean()),
   pending: Type.Array(Type.Object({
     subjectKey: Type.String(), version, kind: Type.Union([Type.Literal("question"), Type.Literal("approval")]),

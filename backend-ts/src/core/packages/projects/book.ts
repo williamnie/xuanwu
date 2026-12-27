@@ -71,6 +71,14 @@ export class Projects {
     if (!one) throw new Refused("没有这个项目");
     return one;
   }
+  /** 直接绑定和历次合并前的绑定都指向现在这个项目。 */
+  bindings(id: number): number[] {
+    const root = this.get(id).id;
+    const rows = this.db.query(`with recursive ids(id) as (
+      select ? union select projects.id from projects join ids on moved=ids.id
+    ) select id from ids`).all(root) as Array<{ id: number }>;
+    return rows.map(row => row.id);
+  }
   /** 按名字、别名找。 */
   find(text: string): Project | undefined {
     const word = text.trim().replace(/^@/, ""), all = this.all();

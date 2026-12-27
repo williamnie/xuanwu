@@ -45,7 +45,7 @@ export interface IssuesOptions {
   here?: string;
 }
 /** 看板上的一张卡。正文点开才拿。 */
-export interface BoardIssue { id: number; imageCount?: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; by: string; agent: string | null; speed: Speed | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
+export interface BoardIssue { id: number; imageCount?: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; projectId?: number; by: string; agent: string | null; speed: Speed | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
 export type ArchiveStatus = "done" | "cancelled";
 export interface ArchivePage { issues: BoardIssue[]; more: boolean }
 export interface Board { issues: BoardIssue[]; more?: Record<ArchiveStatus, boolean>; waits?: Array<{ agent: string; name: string }> }
@@ -311,12 +311,21 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   // —— 给人看的 ——
 
+  const projectId = (bind: number | null) => bind && o.projects?.()?.get(bind).id || bind;
   const card = (one: Issue): BoardIssue => ({
-    id: one.id, ref: refOf(one.id), ...(one.files.length ? { imageCount: one.files.length } : {}), title: one.title, status: one.status, ...seen(one), by: one.by, agent: one.agent, speed: one.speed, then: one.then, after: one.after.map(refOf), note: clip(ownerReason(one, reason(one), translate(), () => book.waits(), o.now()), 200), job: one.job, running: running(one), at: one.updated,
+    id: one.id, ref: refOf(one.id), ...(one.files.length ? { imageCount: one.files.length } : {}), title: one.title, status: one.status, ...seen(one), projectId: projectId(one.bind) ?? undefined, by: one.by, agent: one.agent, speed: one.speed, then: one.then, after: one.after.map(refOf), note: clip(ownerReason(one, reason(one), translate(), () => book.waits(), o.now()), 200), job: one.job, running: running(one), at: one.updated,
   });
   /** 每栏单独往前翻。同一批的时间可能一样，再按编号断开。 */
   function archive(status: ArchiveStatus, params = new URLSearchParams()): ArchivePage {
     const q = params.get("q")?.trim() ?? "", conditions = ["status=?"], values: Array<string | number> = [status];
+    const project = params.get("project");
+    if (project === "other") conditions.push("bind is null");
+    else if (project) {
+      if (!/^[1-9]\d*$/.test(project) || !Number.isSafeInteger(Number(project))) throw new Refused("项目编号不对");
+      const ids = o.projects?.()?.bindings(Number(project)) ?? [Number(project)];
+      conditions.push("bind in (select value from json_each(?))");
+      values.push(JSON.stringify(ids));
+    }
     if (params.has("at") || params.has("id")) {
       const at = Number(params.get("at")), id = Number(params.get("id"));
       if (!params.has("at") || !Number.isSafeInteger(at) || !Number.isSafeInteger(id) || id <= 0) throw new Refused("翻页位置不对");
@@ -368,7 +377,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   return {
     id: "issues",
-    subjectIssues: () => book.live(),
+    subjectIssues: () => book.live().map(one => ({ ...one, bind: projectId(one.bind) })),
     changeIssueCurrent({ id, rev, act, job, deliveryId }) { const one = book.find(id); return one?.rev === rev && one.act === act && one.job === job && one.deliveryId === deliveryId && one.status === "doing"; },
     bindIssueRepair: target => book.bindRepair(target),
     forUsage(id) {

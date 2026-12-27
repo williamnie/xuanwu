@@ -17,6 +17,7 @@ import type { AppSubjectCounts, AppSubjectRow, AppSubjects } from "../../app/app
 
 /** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
 export interface State {
+  instanceId?: string;
   language?: "zh" | "en";
   followBrowser?: boolean;
   subjectsVersion?: string;
@@ -81,7 +82,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
   const turn = loop.current;
   const { snapshot: subjects, hiddenCards } = subjectProjection(core, extra.asks);
   return {
-    ...extra, language: core.options.language, followBrowser: core.options.followBrowser,
+    ...extra, instanceId: core.instanceId, language: core.options.language, followBrowser: core.options.followBrowser,
     subjectsVersion: subjects.snapshotVersion, subjectCounts: subjects.counts, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3),
     subjectQuestions: subjects.rows.flatMap(row => row.pending).filter(one => one.kind === "question" && one.subjectKey.endsWith(":question")),
     timeZone: core.todos.zone,

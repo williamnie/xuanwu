@@ -9,7 +9,7 @@ import type { Ask } from "./web/asks.ts";
 export const subjectVersion = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 type Review = ReturnType<Reviews["list"]>[number];
 
-export function projectSubjects(reviews: Review[], facts: SubjectFact[] = []): AppSubjects {
+export function projectSubjects(reviews: Review[], facts: SubjectFact[] = [], project?: number | null): AppSubjects {
   const reviewed = reviews.map((review): SubjectFact => {
     const running = review.phase === "preparing" || review.phase === "dispatching" || review.phase === "running";
     const waiting = review.phase === "unknown" || review.phase === "stopping";
@@ -36,7 +36,7 @@ export function projectSubjects(reviews: Review[], facts: SubjectFact[] = []): A
     const pending = [...new Map(list.flatMap(one => one.pending).map(one => [one.subjectKey, one])).values()];
     const next = precedence.find(next => list.some(one => one.next === next)) ?? null;
     const hasWork = list.filter(one => one.next === "agent");
-    return { ...first, pending, next, version: subjectVersion([first.subjectKey, list.map(one => one.basis), pending]),
+    return { ...first, projectId: list.find(one => one.projectId !== undefined)?.projectId, pending, next, version: subjectVersion([first.subjectKey, list.map(one => one.basis), pending]),
       updatedAt: Math.max(...list.map(one => one.updatedAt)), summary: first.summary || list.find(one => one.summary)?.summary || "",
       ...(hasWork.length && hasWork.every(one => one.queued) ? { queued: true } : {}),
     };
@@ -47,12 +47,12 @@ export function projectSubjects(reviews: Review[], facts: SubjectFact[] = []): A
     running: rows.filter(one => one.next === "agent").length,
     queued: rows.filter(one => one.next === "agent" && one.queued).length,
   };
-  const shown = rows.slice(0, 100);
+  const shown = rows.filter(one => project === undefined || (one.projectId ?? null) === project).slice(0, 100);
   return { rows: shown, counts, snapshotVersion: subjectVersion({ rows, counts }) };
 }
 
-export function subjectProjection(core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = []) {
+export function subjectProjection(core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = [], project?: number | null) {
   const { active, later, hiddenCards } = core.snoozes.project(collectSubjectFacts(core, asks, subjectVersion));
-  return { snapshot: projectSubjects(core.delivery?.list() ?? [], active), later, hiddenCards };
+  return { snapshot: projectSubjects(core.delivery?.list() ?? [], active, project), later, hiddenCards };
 }
 export const subjectsOf = (core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = []): AppSubjects => subjectProjection(core, asks).snapshot;

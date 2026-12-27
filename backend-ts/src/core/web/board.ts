@@ -11,7 +11,7 @@ import { type LoadSteps, runsPanel } from "./runs.ts";
 
 /** 看板：六栏，拖过去就算主人说了。能不能挪由插件定，这里只是先把明显不行的灰掉。 */
 interface Tools {
-  retry(agent: string): Promise<boolean>; create: CreateIssue; projects(): ProjectsView | undefined;
+  retry(agent: string): Promise<boolean>; create: CreateIssue; projects(): ProjectsView | undefined; instance(): string | undefined;
   move(issues: number[], to: Status, from?: "triage"): Promise<boolean>;
   reorder(issue: number, target: number, side: "before" | "after"): Promise<boolean>;
   archive(params: URLSearchParams): Promise<ArchivePage | undefined>;
@@ -35,22 +35,26 @@ export function boardPanel(tools: Tools): BoardPanel {
   const selected = new Set<number>(), runs = runsPanel(tools.steps);
   let busy = false, query = "", timer: ReturnType<typeof setTimeout> | undefined;
   const archived = ["done", "cancelled"] as const;
+  let scope = "";
   type Older = ArchivePage & { loading?: boolean; failed?: boolean };
   let older: Partial<Record<ArchiveStatus, Older>> = {};
   function cards() {
     // 老卡退回待定时，以刚推来的状态为准，旧页里不要再摆一次。
-    const live = new Set(board.issues.map(one => one.id));
-    return [...board.issues, ...archived.flatMap(status => older[status]?.issues.filter(one => !live.has(one.id)) ?? [])];
+    const visible = query || project ? board.issues.filter(one => one.status !== "done" && one.status !== "cancelled") : board.issues;
+    const live = new Set(visible.map(one => one.id));
+    return [...visible, ...archived.flatMap(status => older[status]?.issues.filter(one => !live.has(one.id)) ?? [])];
   }
 
   // 快照只带最近的，按该栏末张的时间和编号接着翻。换了搜索词就丢掉旧请求的回信。
   async function more(status: ArchiveStatus) {
     const page: Older = older[status] ??= { issues: [], more: true };
-    const last = page.issues.at(-1) ?? board.issues.filter(one => one.status === status).at(-1);
-    if (!last || page.loading) return;
+    const last = page.issues.at(-1) ?? (!project && !query ? board.issues.filter(one => one.status === status).at(-1) : undefined);
+    if (page.loading) return;
     page.loading = true;
     draw();
-    const result = await tools.archive(new URLSearchParams({ status, q: query, at: String(last.at), id: String(last.id) }));
+    const params = new URLSearchParams({ status, q: query, project });
+    if (last) { params.set("at", String(last.at)); params.set("id", String(last.id)); }
+    const result = await tools.archive(params);
     if (older[status] !== page) return;
     page.loading = false;
     page.failed = !result;
@@ -60,8 +64,8 @@ export function boardPanel(tools: Tools): BoardPanel {
   function resetArchive() {
     older = {};
     clearTimeout(timer);
-    if (query) timer = setTimeout(() => {
-      for (const status of archived) if (board.more?.[status]) void more(status);
+    if (query || project) timer = setTimeout(() => {
+      for (const status of archived) void more(status);
     }, 180);
   }
   search.oninput = () => {
@@ -112,7 +116,7 @@ export function boardPanel(tools: Tools): BoardPanel {
     if (!made) return draw();
     reveal = 0;
     if (query) { search.value = query = ""; resetArchive(); selected.clear(); }
-    if (project) project = made.project;
+    if (project) chooseProject(made.projectId ? String(made.projectId) : "other");
     pick(made.id);
     root.querySelector<HTMLElement>(`[data-id="${made.id}"] .lab-card-open`)?.focus();
   }
@@ -123,7 +127,7 @@ export function boardPanel(tools: Tools): BoardPanel {
     search.placeholder = search.ariaLabel = t("searchIssues");
     add.replaceChildren(icon("plus", 14), t("newIssue"));
   });
-  add.onclick = () => newIssue(project, tools.projects(), tools.create, id => { reveal = id; refresh(); });
+  add.onclick = () => newIssue(tools.projects()?.projects.find(one => String(one.id) === project)?.name ?? "", tools.projects(), tools.create, id => { reveal = id; refresh(); });
 
   function card(one: BoardIssue): HTMLElement {
     const open = tag("button", "lab-card-open", { type: "button", ...(one.id === picked ? { "aria-current": "true" } : {}) }, one.title);
@@ -201,16 +205,25 @@ export function boardPanel(tools: Tools): BoardPanel {
     return node;
   }
   function filter(): HTMLElement | null {
-    const all = [...new Set(cards().map(one => one.project))].sort();
-    if (project && !all.includes(project)) project = "";
-    if (all.length < 2) return null;
-    const choose = tag("select", "", { "aria-label": t("filterProjects") }, ...["", ...all].map(one => tag("option", "", { value: one, ...(one === project ? { selected: "" } : {}) }, one || t("allProjects"))));
-    choose.onchange = () => { project = choose.value; selected.clear(); draw(); };
-    return tag("span", "ds-chip-select", {}, project || t("allProjects"), choose);
+    const entries = tools.projects()?.projects ?? [];
+    if (!entries.length && !project) return null;
+    const labels = new Map([["", t("allProjects")], ...entries.filter(one => !one.hidden).map(one => [String(one.id), one.name] as const), ["other", t("otherProjects")]]);
+    const choose = tag("select", "", { "aria-label": t("filterProjects") }, ...[...labels].map(([key, name]) =>
+      tag("option", "", { value: key, ...(key === project ? { selected: "" } : {}) }, name)));
+    choose.onchange = () => { chooseProject(choose.value); draw(); };
+    return tag("span", "ds-chip-select", {}, labels.get(project) ?? t("allProjects"), choose);
+  }
+  function chooseProject(value: string) {
+    if (project === value) return;
+    project = value;
+    if (scope) try { localStorage.setItem(scope, value); } catch { /* 当前页面仍可筛选。 */ }
+    selected.clear();
+    resetArchive();
   }
   function draw(): void {
     if (held) return; // 拖到一半重画，手里那张就没了
-    const text = JSON.stringify([locale(), board, project, picked, query, older, [...selected], busy]);
+    const projects = tools.projects()?.projects.map(({ id, name, hidden }) => [id, name, hidden]);
+    const text = JSON.stringify([locale(), board, projects, project, picked, query, older, [...selected], busy]);
     if (text !== drawn) {
       drawn = text;
       const at = [...columns.querySelectorAll(".lab-column-list")].map(node => node.scrollTop);
@@ -219,7 +232,7 @@ export function boardPanel(tools: Tools): BoardPanel {
       const choose = filter();
       controls.replaceChildren(...(choose ? [choose] : []), ...retries, tag("span", "spacer"), add);
       const id = issueNumber(query);
-      const issues = cards().filter(one => (!project || one.project === project) &&
+      const issues = cards().filter(one => (!project || (one.projectId ? String(one.projectId) : "other") === project) &&
         (id === undefined ? one.title.toLowerCase().includes(query.toLowerCase()) : one.id === id));
       const available = new Set(issues.filter(one => one.status === "triage").map(one => one.id));
       for (const id of selected) if (!available.has(id)) selected.delete(id);
@@ -279,6 +292,15 @@ export function boardPanel(tools: Tools): BoardPanel {
   }
   return { root, side, open: () => !!picked && !full, close: () => { if (picked && !full) pick(0); }, show(next, item) {
     route(item);
+    const instance = tools.instance(), key = instance ? `xuanwu:${instance}:board-project` : "";
+    if (key !== scope) {
+      scope = key;
+      let saved = "";
+      try { saved = key ? localStorage.getItem(key) ?? "" : ""; } catch { /* 当前页面仍可筛选。 */ }
+      chooseProject(saved);
+    }
+    const registered = tools.projects();
+    if (project && project !== "other" && registered && !registered.projects.some(one => !one.hidden && String(one.id) === project)) chooseProject("");
     const recent = (data: Board) => data.issues.filter(one => one.status === "done" || one.status === "cancelled");
     const changed = JSON.stringify(recent(board)) !== JSON.stringify(recent(next)) || JSON.stringify(board.more) !== JSON.stringify(next.more);
     board = next;

@@ -58,8 +58,11 @@ export async function readSubjects(core: Core, path: string, url: URL, owner: Su
       throw error;
     }
   }
-  const { snapshot, later } = subjectProjection(core);
-  if (view === "snoozed") return json({ ...snapshot, rows: projectSubjects([], later).rows });
+  const filter = url.searchParams.get("project");
+  if (filter && filter !== "other" && (!/^[1-9]\d*$/.test(filter) || !Number.isSafeInteger(Number(filter)))) return problem(400, "项目编号不对");
+  const project = filter === "other" ? null : filter ? Number(filter) : undefined;
+  const { snapshot, later } = subjectProjection(core, [], key ? undefined : project);
+  if (view === "snoozed") return json({ ...snapshot, rows: projectSubjects([], later, project).rows });
   if (view === "today" || view === "upcoming" || view === "undated") return json({
     zone: core.todos.zone, today: core.todos.today, todos: core.todos.mine(view),
     counts: snapshot.counts, snapshotVersion: snapshot.snapshotVersion,

@@ -250,6 +250,7 @@ export const zh = {
   noIssues: "没有匹配的任务",
   filterProjects: "只看哪个项目",
   allProjects: "全部项目",
+  otherProjects: "别的",
   quotaWaiting: "等 {0} 额度恢复",
   retryNow: "现在再试",
   retryHint: "按排队顺序再派一个给 {0}",

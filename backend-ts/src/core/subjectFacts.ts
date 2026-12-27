@@ -36,7 +36,7 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
     if (issue.job && !jobs.has(issue.job)) jobs.set(issue.job, root);
     const basis = [issue.id, issue.rev, issue.status, issue.updated];
     add(root, issue.title, issue.updated, issue.status === "needs_user" ? "decision" : issue.status === "queued" || issue.status === "doing" ? "agent" : null, {
-      basis, todoId: issue.todo ?? undefined, issueId: issue.id, jobRef: issue.job ?? undefined, summary: clip(issue.note, 1000),
+      basis, todoId: issue.todo ?? undefined, issueId: issue.id, projectId: issue.bind ?? undefined, jobRef: issue.job ?? undefined, summary: clip(issue.note, 1000),
       queued: issue.status === "queued",
       pending: issue.status === "needs_user" ? [decision(`issue:${issue.id}:question`, issue.note || issue.title, basis)] : [],
     });
