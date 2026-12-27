@@ -3,6 +3,10 @@ import { Refused } from "../../turn.ts";
 import type { InspectResult } from "../node/deliveryWire.ts";
 import type { ChangeFacts } from "./changeTypes.ts";
 
+export interface Candidate extends ChangeFacts { paths: string[]; mixed: string[]; outbound?: "changed" | "unknown" | "unchanged" }
+export const sameRepository = (one: ChangeFacts, other: ChangeFacts) => one.root === other.root && one.gitDir === other.gitDir
+  && one.commonDir === other.commonDir && one.branch === other.branch && one.objectFormat === other.objectFormat;
+
 export function viewFacts(got: InspectResult): ChangeFacts {
   if (!got.ok) throw new Refused(got.reason === "notGit" ? "这里没有可核对的 Git 版本" : "没能完整核对工作区和暂存区");
   if (got.kind !== "local" || got.facts.dirty === undefined || got.facts.hasRemote === undefined) throw new Refused("没有完整的工作区快照");

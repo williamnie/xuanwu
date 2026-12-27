@@ -10,11 +10,11 @@ import { type ChangeCheck, isChangeCheck, requirementsOf, reviewNeeded, testComm
 import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { changeSnapshot } from "../../followup/takeovers.ts";
-import { factsKey, viewFacts } from "./changeEvidence.ts";
+import { factsKey, sameRepository, viewFacts, type Candidate } from "./changeEvidence.ts";
 import type { ChangeReceipt, ChangeReport } from "../node/deliveryChangeWire.ts";
 import { editStart } from "./remoteChanges.ts";
 import { ResultExtensions } from "./resultExtension.ts";
-import { parseTask } from "./changeRequest.ts";
+import { checkEditedRemote, parseTask } from "./changeRequest.ts";
 
 type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
 interface ChangeRow {
@@ -29,7 +29,6 @@ interface Request {
 }
 interface Evidence { id: number; command: string; exitCode: number | null; at: number; coversCandidate: boolean }
 interface EditReceipt { ok: boolean; said: string; failure?: JobState["failure"]; agent?: string; thread?: string }
-interface Candidate extends ChangeFacts { paths: string[]; mixed: string[] }
 interface Repair { author: ChangeAuthor; expected: Candidate; reason: string }
 interface Verdict { items: ChangeCheck["items"]; reviewId?: string }
 const requestOf = (row: ChangeRow): Request => JSON.parse(row.request_json) as Request;
@@ -37,8 +36,6 @@ const message = (err: unknown, fallback: string) => err instanceof Refused ? err
 const note = (text: string) => redactSensitiveText(text).slice(0, 4000);
 const terminal = (state: Phase) => state === "stopped" || state === "failed" || state === "blocked" || state === "delivered" || state === "manual";
 const editKeys = ["project", "machine", "agent", "model", "effort", "speed", "issueId", "issueRev"] as const;
-const matches = (old: ChangeFacts, after: ChangeFacts) => old.root === after.root && old.gitDir === after.gitDir
-  && old.commonDir === after.commonDir && old.branch === after.branch && old.objectFormat === after.objectFormat;
 export class Changes {
   private readonly pending = new Set<string>();
   private readonly observations = new Map<string, Set<Promise<void>>>();
@@ -126,8 +123,8 @@ export class Changes {
   private row(id: string) { return this.core.store.get<ChangeRow>("select * from deliveries where delivery_id=? and kind='change'", id); }
   private job(id: number) { return this.core.store.get<ChangeRow>("select * from deliveries where job_id=? and kind='change'", id); }
   private attempt(row: ChangeRow) {
-    return this.core.store.get<{ baseline_json: string | null; receipt_json: string | null; repair_json: string | null; stop_requested: number }>(
-      "select baseline_json,receipt_json,repair_json,stop_requested from delivery_attempts where attempt_id=?", row.attempt_id);
+    return this.core.store.get<{ baseline_json: string | null; receipt_json: string | null; repair_json: string | null; stop_requested: number; profile_json: string | null }>(
+      "select baseline_json,receipt_json,repair_json,stop_requested,profile_json from delivery_attempts where attempt_id=?", row.attempt_id);
   }
   effectSource(id: string): EffectSource | undefined {
     const row = this.row(id);
@@ -429,14 +426,14 @@ export class Changes {
     const ask = this.ask(row, target);
     const after = viewFacts(await this.transport.inspectTarget({ ...ask, kind: "local", includeDirty: true }, this.abort.signal));
     if (this.core.dead) return;
-    if (!this.currentIssue(row, request) || !matches(before, after) || after.hasRemote !== before.hasRemote)
+    if (!this.currentIssue(row, request) || !sameRepository(before, after) || after.hasRemote !== before.hasRemote)
       return this.end(row, "blocked", "开工单、仓库、分支或远端已变化，需要重新核对");
     const repair = attempt.repair_json ? JSON.parse(attempt.repair_json) as Repair : undefined;
     const paths = new Set<string>(repair?.expected.paths ?? []);
     if (before.head !== after.head && after.head) {
       const got = await this.transport.inspectTarget({ ...ask, kind: "candidate", oid: after.head, ...(before.head ? { base: before.head } : {}) }, this.abort.signal);
       if (this.core.dead) return;
-      if (!got.ok || got.kind !== "candidate" || got.facts.head !== after.head || !matches(after, { ...after, ...got.facts }))
+      if (!got.ok || got.kind !== "candidate" || got.facts.head !== after.head || !sameRepository(after, { ...after, ...got.facts }))
         return this.end(row, "blocked", "没能完整核对新增提交");
       got.facts.scope.forEach(path => paths.add(path));
     }
@@ -444,8 +441,11 @@ export class Changes {
     const old = new Map(before.dirty.map(file => [file.path, file]));
     const mixed = before.dirty.filter(file => paths.has(file.path) || JSON.stringify(file) !== JSON.stringify(current.get(file.path))).map(file => file.path);
     for (const file of after.dirty) if (JSON.stringify(file) !== JSON.stringify(old.get(file.path))) paths.add(file.path);
-    const candidate: Candidate = { ...after, paths: [...paths].sort(), mixed };
-    const reason = !receipt.ok ? receipt.failure?.problem || "原执行者说没做成" : mixed.length ? "和主人原有改动混在一起，不能交付"
+    const outbound = await checkEditedRemote(this.transport, target, after, attempt.profile_json);
+    if (this.core.dead) return;
+    const candidate: Candidate = { ...after, paths: [...paths].sort(), mixed, outbound };
+    const reason = outbound === "changed" ? "编辑期间远端分支或推送目标已变化，交付先停下"
+      : !receipt.ok ? receipt.failure?.problem || "原执行者说没做成" : mixed.length ? "和主人原有改动混在一起，不能交付"
       : limit === "local" && before.head !== after.head ? "主人说不要提交，但提交号变了"
       : limit !== "local" && candidate.paths.length && (!after.head || after.head === before.head || after.dirty.some(file => !old.has(file.path))) ? "有改动还没提交，只保留在这台"
       : undefined;
@@ -457,12 +457,11 @@ export class Changes {
       store.run("update delivery_attempts set candidate_id=? where attempt_id=?", candidateId, row.attempt_id);
       store.run("update delivery_evidence set candidate_id=? where attempt_id=? and candidate_id is null", candidateId, row.attempt_id);
       store.run("delete from delivery_claims where attempt_id=?", row.attempt_id);
-      this.mail(row, reason ?? "改动已取证，等逐条验收。尚未推送或上线。", receipt.said);
+      this.mail(row, reason ?? (outbound === "unknown" ? "改动已取证，等逐条验收。暂时核实不了实际远端。" : "改动已取证，等逐条验收。"), receipt.said);
       return true;
     });
     if (saved) { this.core.changed(); this.core.loop.kick(); }
   }
-
   private async verify(row: ChangeRow): Promise<void> {
     const input = requestOf(row), view = this.forJob(row.job_id), receipt = this.attempt(row)?.receipt_json;
     if (!view?.candidate || !view.before || !view.verdict || !receipt) return this.finalize(row, "blocked", "找不到本次验收要对应的版本");
@@ -480,7 +479,7 @@ export class Changes {
     }
     const after = viewFacts(await this.transport.inspectTarget({ ...this.ask(row, input.target), kind: "local", includeDirty: true }, this.abort.signal));
     if (this.core.dead) return;
-    if (!this.currentIssue(row, input) || !matches(candidate, after) || after.head !== candidate.head
+    if (!this.currentIssue(row, input) || !sameRepository(candidate, after) || after.head !== candidate.head
         || after.hasRemote !== candidate.hasRemote || JSON.stringify(after.dirty) !== JSON.stringify(candidate.dirty)) {
       return this.finalize(row, "blocked", "核对时待交付版本已经变了，旧验收不能沿用");
     }
@@ -503,7 +502,8 @@ export class Changes {
       return;
     }
     const external = input.limit === "push" || input.limit === "deploy";
-    this.finalize(row, external ? "ready" : "delivered", external ? "已检查，等核对对外范围。" : "已验收，改动留在这台。");
+    this.finalize(row, external ? "ready" : "delivered", external ? "已检查，等核对对外范围。" :
+      candidate.outbound === "unknown" ? "本地改动已验收，暂时核实不了实际远端。" : "已验收，改动留在这台。");
   }
 
   private repair(row: ChangeRow, expected: Candidate, reason: string): string {
