@@ -91,6 +91,28 @@ test("坏掉的对象不会回退到当前文件", async () => {
   expect(existsSync(join(repo, "docs/[unit].md"))).toBe(true);
 });
 
+test("下一版从完整基线逐页按顺序核实路径，近期列表之外的提交也看得到", async () => {
+  const base = git("rev-parse", b + "^");
+  for (let i = 0; i < 25; i++) {
+    writeFileSync(join(repo, "elsewhere"), String(i));
+    git("add", "--", "elsewhere");
+    git("commit", "-qm", `别的文件 ${i}`);
+  }
+  git("add", "--", "docs");
+  git("commit", "-qm", "最后一次这个文件的改动");
+  const tip = git("rev-parse", "HEAD");
+  const hands = await makeHands(), scope = ["docs/[unit].md"];
+  const first = { ...ask, block: [], kind: "local", paths: scope, history: { base } };
+  const got = await hands.inspectTarget(first, log);
+  expect(got).toMatchObject({ ok: true, facts: { history: { base, tip, next: 25, commits: [{ oid: b, parent: base }, { oid: c, parent: b }] } } });
+  const page = { ...first, history: { base, tip, offset: 25 } };
+  expect(await hands.inspectTarget(page, log)).toMatchObject({ ok: true, facts: { history: { base, tip, next: null, commits: [{ oid: tip, change: "M" }] } } });
+  expect(await hands.inspectTarget({ ...first, history: { base: base.slice(0, 12) } }, log)).toMatchObject({ ok: false, reason: "denied" });
+  expect(await hands.inspectTarget({ ...first, paths: ["../elsewhere"] }, log)).toMatchObject({ ok: false, reason: "denied" });
+  git("update-ref", "refs/heads/main", c, tip);
+  expect(await hands.inspectTarget(page, log)).toMatchObject({ ok: false, reason: "changed" });
+});
+
 test("模拟节点从自己的目录读取 B，使用配对设备号与独立文件规则", async () => {
   const hands = await makeHands(), devices = new Devices(join(dir, "hub"), { now: Date.now });
   const nodes = new Nodes({ dir: join(dir, "hub"), devices, hands, rules: () => ({}), used() {}, changed() {} });
