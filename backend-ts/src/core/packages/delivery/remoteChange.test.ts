@@ -260,7 +260,9 @@ test("带图片的远端看板任务丢了开工回执仍能取证，补做收�
   for (const job of [1, 2]) {
     await until(() => expect(["checking", "blocked", "failed"]).toContain(changes.forJob(job)?.phase ?? ""));
     const view = changes.forJob(job)!;
-    expect(view).toMatchObject({ phase: "checking", evidence: [expect.objectContaining({ coversCandidate: true })] });
+    expect(view.phase).toBe("checking");
+    expect(view.evidence).toHaveLength(1);
+    expect(view.evidence[0]).toMatchObject({ coversCandidate: true, exitCode: job === 1 ? 1 : 0 });
     const run = starts[job - 1];
     expect(run.images).toHaveLength(1);
     expect(run.images![0].startsWith(join(dir, "node/work/"))).toBe(true);

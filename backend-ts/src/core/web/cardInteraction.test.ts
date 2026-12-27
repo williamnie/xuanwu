@@ -46,3 +46,20 @@ test("网页回复同一会话：回执不明原号重试，已受理后再次�
   expect(sent[1]).not.toBe(sent[2]);
   expect(saved.size).toBe(0);
 });
+
+test("长卡在小屏上无法同时露出两端，须在同一张卡上先看到标题、再滚到可点的取消按钮", async () => {
+  const { canReportCard } = await import("./homeRows.ts");
+  let scroll = 0;
+  const rect = (y: number) => ({ left: 16, top: y - scroll, width: 100, height: 20 });
+  const title = { getBoundingClientRect: () => rect(10), contains: (node: unknown) => node === title };
+  const action = { disabled: false, getBoundingClientRect: () => rect(750), contains: (node: unknown) => node === action };
+  const doc = { visibilityState: "visible", querySelector: () => null, documentElement: { clientHeight: 820 },
+    elementFromPoint: (_x: number, y: number) => y < 0 || y > 300 ? null : y + scroll < 100 ? title : action };
+  const make = () => ({ ownerDocument: doc, isConnected: true, parentElement: { clientHeight: 300 },
+    querySelector: (q: string) => q === ".title" ? title : action } as unknown as HTMLElement);
+  const card = make();
+  expect(canReportCard(card)).toBe(false);
+  scroll = 600;
+  expect(canReportCard(make())).toBe(false);
+  expect(canReportCard(card)).toBe(true);
+});
