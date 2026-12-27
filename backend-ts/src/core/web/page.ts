@@ -88,6 +88,8 @@ const board = boardPanel({
   reorder: (issue, target, side) => post("page", { id: "issues", act: "reorder", issue, target, side }),
   archive: params => itemOf("issues", "archive?" + params),
   detail: item => itemOf("issues", item),
+  steps: (issue, job) => fetch(`/api/page?id=issues&item=${encodeURIComponent(`run?issue=${issue}&job=${job}`)}`, { signal: AbortSignal.timeout(12_000) })
+    .then(async answer => answer.ok ? await answer.json() : { problem: String((await answer.json()).error ?? "") }).catch(() => ({ problem: "" })),
   picked: () => layout(),
 });
 const projects = projectsPanel({ send: body => post("page", { id: "projects", ...body }), detail: id => itemOf("projects", id), picked: () => layout() });

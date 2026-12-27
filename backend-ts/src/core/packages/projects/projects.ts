@@ -3,6 +3,7 @@ import { Type } from "typebox";
 import { DAY, MINUTE, stamp } from "../../clock.ts";
 import type { Host, Package } from "../../package.ts";
 import { Refused } from "../../turn.ts";
+import { ONLY_CODEX, speedOf, speedy } from "../code.ts";
 import { CARD, type Field, FIELDS, type Project, type ProjectCard, type Projects, type Settings } from "./book.ts";
 
 export type { Field, Project, ProjectCard } from "./book.ts";
@@ -18,7 +19,7 @@ export interface ProjectsOptions {
   /** 去看看各台电脑上有哪些仓库。 */
   survey?(): void;
 }
-export interface ProjectRow extends Pick<Project, "id" | "name" | "remote" | "aliases" | "agent" | "model" | "effort" | "place" | "places" | "hidden" | "used"> { about: string; /** 有几条建议等主人看。 */ hints: number; /** 名片最后一次改是什么时候，页面靠它知道要重新拿。 */ noted: number }
+export interface ProjectRow extends Pick<Project, "id" | "name" | "remote" | "aliases" | "agent" | "model" | "effort" | "speed" | "place" | "places" | "hidden" | "used"> { about: string; /** 有几条建议等主人看。 */ hints: number; /** 名片最后一次改是什么时候，页面靠它知道要重新拿。 */ noted: number }
 export interface ProjectsView { projects: ProjectRow[]; machines: Array<{ name: string; online: boolean; most: number }>; agents: Array<{ id: string; name: string; models: boolean }> }
 export interface ProjectDetail { card: ProjectCard }
 
@@ -39,8 +40,8 @@ export function projectsPackage(o: ProjectsOptions): Package {
   const whereOf = (one: Project) => one.place ? `默认 ${one.place.machine}` : [...new Set(one.places.map(row => row.machine))].join("、") || "没有能用的目录";
   /** 好几份，主人还没说平时在哪做。 */
   const unset = (one: Project) => one.places.length > 1 && !one.place;
-  const howOf = (one: Project) => one.agent ? [nameOf(one.agent), one.model, one.effort].filter(Boolean).join(" ") : "";
-  const line = (one: Project) => [`${one.name}${one.aliases.length ? `（也叫 ${one.aliases.join("、")}）` : ""}`, `${whereOf(one)}${unset(one) ? " 都有，没定默认" : ""}`, one.agent ? `用 ${[one.agent, one.model, one.effort].filter(Boolean).join(" ")}` : "", clip(one.card.about?.text ?? "", 80)].filter(Boolean).join("｜");
+  const howOf = (one: Project) => one.agent ? [nameOf(one.agent), one.model, one.effort, one.speed].filter(Boolean).join(" ") : "";
+  const line = (one: Project) => [`${one.name}${one.aliases.length ? `（也叫 ${one.aliases.join("、")}）` : ""}`, `${whereOf(one)}${unset(one) ? " 都有，没定默认" : ""}`, one.agent ? `用 ${[one.agent, one.model, one.effort, one.speed].filter(Boolean).join(" ")}` : "", clip(one.card.about?.text ?? "", 80)].filter(Boolean).join("｜");
   const names = (list: Project[]) => list.map(one => `${one.name}${one.aliases.length ? `（${one.aliases.join("、")}）` : ""}`).join("、");
   function full(one: Project): string {
     const card = FIELDS.flatMap(key => { const entry = one.card[key]; return entry?.text ? [`${CARD[key]}（${entry.by === "主人" ? "主人写的，你改不了，只能提建议" : `你记的，来自 ${entry.from}`}，${stamp(entry.at)}）：${entry.text}`, ...(entry.hint ? [`  你提过建议，等主人看：${entry.hint.text}`] : [])] : []; });
@@ -53,7 +54,7 @@ export function projectsPackage(o: ProjectsOptions): Package {
   /** 写法收拾齐，看得出错的当场说。 */
   function wish(args: Record<string, unknown>): { id: number; change: Settings } {
     const { project, hidden, ...given } = args, one = typeof project === "number" ? book.get(project) : book.need(String(project ?? "")), change: Record<string, unknown> = {};
-    const known = ["new_name", "machine", "folder", "agent", "model", "effort", ...FIELDS];
+    const known = ["new_name", "machine", "folder", "agent", "model", "effort", "speed", ...FIELDS];
     for (const [key, value] of Object.entries(given)) {
       if (value === undefined) continue;
       if (!known.includes(key) || typeof value !== "string" || value.length > 4000) throw new Refused(`${key} 没写对`);
@@ -68,6 +69,7 @@ export function projectsPackage(o: ProjectsOptions): Package {
     }
     const agent = change.agent === undefined ? one.agent : change.agent as string | null;
     if ((change.model || change.effort) && o.agents().find(row => row.id === agent)?.models === false) throw new Refused(`${nameOf(agent!)} 用什么模型要在它自己那里定，这里管不了`);
+    if (change.speed) { if (!agent) throw new Refused("速度是跟着 AI 走的，要先定用谁（agent）"); speedOf(change.speed); if (!speedy(agent)) throw new Refused(ONLY_CODEX); }
     if (change.machine && !o.machines().some(row => row.name === change.machine)) throw new Refused(`没有叫 ${String(change.machine)} 的电脑，有：${o.machines().map(row => row.name).join("、")}`);
     return { id: one.id, change: change as Settings };
   }
@@ -76,7 +78,7 @@ export function projectsPackage(o: ProjectsOptions): Package {
     host?.changed();
     return one;
   }
-  const WORD: Record<string, string> = { new_name: "改名叫", machine: "默认在哪台做", folder: "默认的目录", agent: "默认派给", model: "模型", effort: "想多深", ...CARD };
+  const WORD: Record<string, string> = { new_name: "改名叫", machine: "默认在哪台做", folder: "默认的目录", agent: "默认派给", model: "模型", effort: "想多深", speed: "速度", ...CARD };
   const told = (args: Record<string, unknown>, t = chinese) => Object.entries(args).filter(([key, value]) => key !== "project" && value !== undefined)
     .map(([key, value]) => key === "hidden" ? t(value ? "以后不列出来" : "重新列出来") : t("{0}：{1}", fixed(t, WORD[key] ?? key), value === "" || /^none$/i.test(String(value)) ? t("去掉") : key === "agent" ? nameOf(String(value).replace(/^@/, "")) : key === "machine" ? fixed(t, String(value)) : String(value)));
   const refusal = (args: Record<string, unknown>) => { try { wish(args); return undefined; } catch (error) { return error instanceof Error ? error.message : String(error); } };
@@ -120,7 +122,7 @@ export function projectsPackage(o: ProjectsOptions): Package {
     page: {
       name: "项目",
       view: (): ProjectsView => ({
-        projects: book.all().map(({ id, name, remote, aliases, agent, model, effort, place, places, hidden, used, card }) => ({ id, name, remote, aliases, agent, model, effort, place, places, hidden, used, about: clip(card.about?.text ?? "", 160), hints: FIELDS.filter(key => card[key]?.hint).length, noted: Math.max(0, ...FIELDS.flatMap(key => [card[key]?.at ?? 0, card[key]?.hint?.at ?? 0])) })),
+        projects: book.all().map(({ id, name, remote, aliases, agent, model, effort, speed, place, places, hidden, used, card }) => ({ id, name, remote, aliases, agent, model, effort, speed, place, places, hidden, used, about: clip(card.about?.text ?? "", 160), hints: FIELDS.filter(key => card[key]?.hint).length, noted: Math.max(0, ...FIELDS.flatMap(key => [card[key]?.at ?? 0, card[key]?.hint?.at ?? 0])) })),
         machines: o.machines().map(row => ({ ...row, most: o.most(row.name) })), agents: o.agents().map(({ id, name, models }) => ({ id, name, models: models !== false })),
       }),
       show: (item): ProjectDetail => ({ card: book.get(Number(item)).card }),
@@ -164,7 +166,7 @@ export function projectsPackage(o: ProjectsOptions): Package {
         } },
       { name: "set_project", level: "change", repeats: true, waits: true, mainOnly: true, ownerNowOnly: true, own: () => true,
         description: "照主人说的改一个项目：“moka 以后都在 linux 上做”“这个项目默认用 Codex”“它也叫官网”“测试环境是这个网址”。只改他说到的。他说的只是这一次，就别改这里，派活时写上就行。",
-        params: Type.Object({ project: S("哪个项目，写名字"), new_name: O("改成什么名字"), machine: O("以后默认在哪台电脑做，写眼前情况里的名字；none 是不定"), folder: O("那台上不止一份时，默认用哪个目录"), agent: O("以后默认派给谁，例如 codex；none 是照全局的"), model: O("默认用什么模型，照主人说的写；要一起定 agent，或者已经定过"), effort: O("默认想多深，例如 high"), hidden: Type.Optional(Type.Boolean({ description: "true 是以后别列出来" })), ...Card }),
+        params: Type.Object({ project: S("哪个项目，写名字"), new_name: O("改成什么名字"), machine: O("以后默认在哪台电脑做，写眼前情况里的名字；none 是不定"), folder: O("那台上不止一份时，默认用哪个目录"), agent: O("以后默认派给谁，例如 codex；none 是照全局的"), model: O("默认用什么模型，照主人说的写；要一起定 agent，或者已经定过"), effort: O("默认想多深，例如 high"), speed: O("默认速度：fast 更快也更费额度，standard 是标准，none 是照 Codex 自己的设置。只有 Codex 有"), hidden: Type.Optional(Type.Boolean({ description: "true 是以后别列出来" })), ...Card }),
         refuse: refusal, about: args => title(args.project),
         preview: (args, t = chinese) => t("改项目 {0}\n{1}", title(args.project), told(args, t).join("\n")), trace: (args, t = chinese) => t("改了项目 {0}：{1}", title(args.project), told(args, t).join(t("；"))),
         run: args => {

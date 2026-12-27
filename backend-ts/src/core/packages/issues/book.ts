@@ -2,6 +2,7 @@ import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Refused } from "../../turn.ts";
+import { type Speed, speedOf } from "../code.ts";
 import type { Projects } from "../projects/book.ts";
 import { issueNumber } from "./number.ts";
 import type { Wait } from "./quota.ts";
@@ -15,7 +16,7 @@ export interface Issue {
   machine: string; project: string;
   /** 绑着哪个项目，没登记的没有。pin 是 1 就钉死在上面写的那台那个目录；不是的，开始时才看项目默认在哪做，上面写的是最后一次知道的。 */
   bind: number | null; pin: number;
-  agent: string | null; /** 做完以后。 */ then: Then | null;
+  agent: string | null; /** 这一张单独定的速度，没定照项目的。 */ speed: Speed | null; /** 做完以后。 */ then: Then | null;
   /** 要等哪几个完成。 */
   after: number[];
   /** 已验证的图片，原件留在 uploads，派活时才生成执行机上的副本。 */
@@ -34,7 +35,7 @@ export interface Issue {
   queued: number | null; created: number; updated: number;
 }
 /** 建一个或者改一个时能写的。 */
-export interface Draft { title?: string; body?: string; project?: string; machine?: string; agent?: string | null; then?: Then | null; after?: number[] }
+export interface Draft { title?: string; body?: string; project?: string; machine?: string; agent?: string | null; speed?: Speed | null; then?: Then | null; after?: number[] }
 export interface Origin { by: string; machine: string; session?: string; todo?: number }
 
 const TITLE = 200, BODY = 20_000, BATCH = 200;
@@ -66,6 +67,7 @@ export class Book {
     for (const column of ["bind integer", "pin integer not null default 1"]) try { this.db.run(`alter table issues add column ${column}`); } catch { /* 已经有了 */ }
     if (!this.db.query("select 1 from pragma_table_info('issues') where name='files'").get()) this.db.run("alter table issues add column files text not null default '[]'");
     if (!this.db.query("select 1 from pragma_table_info('issues') where name='assigned'").get()) this.db.run("alter table issues add column assigned text");
+    if (!this.db.query("select 1 from pragma_table_info('issues') where name='speed'").get()) this.db.run("alter table issues add column speed text");
     this.db.run("create table if not exists quota_wait (agent text primary key, until integer not null, known integer not null, probe text)");
     this.db.run("create table if not exists history (id integer primary key autoincrement, issue integer not null, at integer not null, who text not null, text text not null)");
     this.db.run("create index if not exists issues_status on issues(status)");
@@ -78,7 +80,7 @@ export class Book {
   tried(job: string): void { this.db.query("delete from quota_wait where probe=?").run(job); }
 
   private read(row: Record<string, any>): Issue {
-    return { ...Object.fromEntries(["id", "title", "body", "status", "machine", "project", "agent", "note", "waiting", "session", "bind", "pin", "todo", "rev", "act", "nodded", "assigned", "job", "result", "then", "by", "queued", "created", "updated", "checking"].map(key => [key, row[column(key)]])), after: JSON.parse(row.after_ids) as number[], files: JSON.parse(row.files) } as Issue;
+    return { ...Object.fromEntries(["id", "title", "body", "status", "machine", "project", "agent", "speed", "note", "waiting", "session", "bind", "pin", "todo", "rev", "act", "nodded", "assigned", "job", "result", "then", "by", "queued", "created", "updated", "checking"].map(key => [key, row[column(key)]])), after: JSON.parse(row.after_ids) as number[], files: JSON.parse(row.files) } as Issue;
   }
   where(sql: string, ...values: SQLQueryBindings[]): Issue[] { return this.db.query(`select * from issues where ${sql}`).all(...values).map(row => this.read(row as Record<string, any>)); }
   find(id: number): Issue | undefined { return this.where("id=?", id)[0]; }
@@ -137,7 +139,8 @@ export class Book {
     try { at = projects.place(id); } catch (error) { if (!(error instanceof Refused)) throw error; }
     return { ...at, bind: id, pin: 0 };
   }
-  private check(one: Pick<Issue, "title" | "body" | "then">): void {
+  private check(one: Pick<Issue, "title" | "body" | "then"> & Pick<Draft, "speed">): void {
+    if (one.speed) speedOf(one.speed);
     if (!one.title || one.title.length > TITLE || /\n/.test(one.title)) throw new Refused(`标题要写一行，${TITLE} 个字以内`);
     if (!/验收|acceptance/i.test(one.body)) throw new Refused("正文里没写验收标准，做完没法验");
     if (one.body.length > BODY) throw new Refused(`正文太长，最多 ${BODY} 个字，细节写在仓库的文件里再指过去`);
@@ -161,13 +164,13 @@ export class Book {
       list.forEach((draft, i) => {
         const where = list.length > 1 ? `第 ${i + 1} 个：` : "";
         try {
-          const one = { title: (draft.title ?? "").trim(), body: (draft.body ?? "").trim(), then: draft.then || null };
+          const one = { title: (draft.title ?? "").trim(), body: (draft.body ?? "").trim(), then: draft.then || null, speed: draft.speed || null };
           this.check(one);
           const { machine, project, bind, pin } = this.spot(draft.project ?? "", draft.machine?.trim() || undefined, from.machine);
           const twin = this.where(`status in ${LIVE} and title=? and ((machine=? and project=?) or bind=?)`, one.title, machine, project, bind)[0];
           if (twin) throw new Refused(`已经有一个一样的：${refOf(twin.id)} ${twin.title}（${STATUS[twin.status]}）。要改就改它`);
-          const id = Number(this.db.query("insert into issues (title, body, machine, project, bind, pin, agent, then_what, made_by, session, todo, created_at, updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-            .run(one.title, one.body, machine, project, bind, pin, draft.agent?.trim() || null, one.then, from.by, from.session ?? null, from.todo ?? null, this.now(), this.now()).lastInsertRowid);
+          const id = Number(this.db.query("insert into issues (title, body, machine, project, bind, pin, agent, speed, then_what, made_by, session, todo, created_at, updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            .run(one.title, one.body, machine, project, bind, pin, draft.agent?.trim() || null, one.speed, one.then, from.by, from.session ?? null, from.todo ?? null, this.now(), this.now()).lastInsertRowid);
           if (draft.key !== undefined) { if (keys.has(draft.key)) throw new Refused(`代号 ${draft.key} 写了两遍`); keys.set(draft.key, id); }
           made.push(id);
           this.log(id, from.by, `在 ${from.machine} 上建的`);
@@ -189,15 +192,15 @@ export class Book {
       const old = this.get(id);
       if (old.status !== "triage" && old.status !== "needs_user") throw new Refused(`${refOf(id)} 现在是“${STATUS[old.status]}”，内容不能改。要改先挪回待定`);
       const next = { ...old, ...Object.fromEntries(Object.entries(draft).filter(([, value]) => value !== undefined)) } as Issue;
-      next.title = next.title.trim(); next.body = next.body.trim(); next.then ||= null; next.agent = next.agent?.trim() || null;
+      next.title = next.title.trim(); next.body = next.body.trim(); next.then ||= null; next.speed ||= null; next.agent = next.agent?.trim() || null;
       this.check(next);
       const { machine: said, project: where } = { machine: draft.machine?.trim() || undefined, project: draft.project };
       if (where !== undefined) Object.assign(next, this.spot(where, said ?? (old.pin && /^\s*[~/]/.test(where) ? old.machine : undefined), old.machine));
       else if (said) Object.assign(next, this.spot(old.bind && this.projects()?.get(old.bind).name || old.project, said, old.machine));
       for (const one of next.after) this.get(one);
       this.circle(id, next.after);
-      const { title, body, then, agent, machine, project, bind, pin, after } = next;
-      this.set(id, { title, body, then, agent, machine, project, bind, pin, after, rev: old.rev + 1, ...(machine !== old.machine || project !== old.project ? { job: null } : {}) });
+      const { title, body, then, agent, speed, machine, project, bind, pin, after } = next;
+      this.set(id, { title, body, then, agent, speed, machine, project, bind, pin, after, rev: old.rev + 1, ...(machine !== old.machine || project !== old.project ? { job: null } : {}) });
       this.log(id, who, "改了内容");
       return this.get(id);
     });

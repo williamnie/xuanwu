@@ -21,7 +21,7 @@ import { qoderFactory } from "../../providers/qoder/factory.ts";
 import { asProviderId, type ExecutorProvider, type ProviderEvent, type ProviderRunInput, type SessionRef } from "../../providers/types.ts";
 import type { ExternalSessionProvider } from "../../app/sessionContinuationExecutor.ts";
 import type { CodexThreadTitleGenerator } from "../../providers/codex/threadNaming.ts";
-import type { Coder, MakeTitle, Mode } from "./code.ts";
+import type { Coder, MakeTitle, Mode, Speed } from "./code.ts";
 import { inspectSession, waitingStatus } from "./codeSession.ts";
 import { quota } from "./issues/quota.ts";
 import { clean, herdr, installed, KINDS, ownPath, sweeper, terminalCoder } from "./terminals.ts";
@@ -36,6 +36,8 @@ export function threadTitles() {
   return { pending, generate };
 }
 
+/** Codex 自己的叫法。不写就照它自己的设置。 */
+const TIER: Record<Speed, string> = { fast: "priority", standard: "default" };
 interface Picked { model?: string; effort?: string; /** 只给走 herdr 的：开它时带的参数。 */ args?: string[] }
 /** prefer 是没点名时先用谁；别的键是 AI 的编号，写它用什么模型。 */
 export interface CoderSettings { prefer?: string; [id: string]: Picked | string | undefined }
@@ -263,7 +265,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
     const go = async () => {
       const usual = picked(), model = asked.model ?? usual.model, effort = asked.effort ?? usual.effort, issueId = asked.issueId ?? Number(job.replace(/\D/g, ""));
       selected = model;
-      const input: ProviderRunInput = { issueId, projectId: "xuanwu-core", cwd, prompt: clean(prompt), model, reasoningEffort: effort, onEvent, policy: policyOf(id, mode, cwd, job, provider.runtimeStatus?.().version ?? "") };
+      const input: ProviderRunInput = { issueId, projectId: "xuanwu-core", cwd, prompt: clean(prompt), model, reasoningEffort: effort, ...(id === "codex" && asked.speed ? { serviceTier: TIER[asked.speed] } : {}), onEvent, policy: policyOf(id, mode, cwd, job, provider.runtimeStatus?.().version ?? "") };
       if ((id === "codex" || id === "antigravity") && asked.images?.length) {
         input.images = asked.images.map(path => ({ type: "localImage", path, detail: "high" }));
       }

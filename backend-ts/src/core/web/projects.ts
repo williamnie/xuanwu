@@ -32,7 +32,7 @@ export function projectsPanel(tools: Tools): ProjectsPanel {
     const where = one.place ? t("defaultMachine", machineName(one.place.machine)) : [...new Set(one.places.map(row => machineName(row.machine)))].join(t("listSeparator")) || t("noFolder");
     const ask = one.places.length > 1 && !one.place;
     return tag("article", "lab-card lab-project", {}, open, one.aliases.length ? note(t("aliases", one.aliases.join(t("listSeparator")))) : null, one.about ? note(one.about) : null,
-      note([where, one.agent && [view.agents.find(row => row.id === one.agent)?.name ?? one.agent, one.model, one.effort].filter(Boolean).join(" "), one.hidden && t("hidden")].filter(Boolean).join(t("comma"))),
+      note([where, one.agent && [view.agents.find(row => row.id === one.agent)?.name ?? one.agent, one.model, one.effort, one.speed].filter(Boolean).join(" "), one.hidden && t("hidden")].filter(Boolean).join(t("comma"))),
       ask || one.hints ? tag("p", "lab-card-why", { "data-tone": "needs_user" }, [ask && t("ambiguous"), one.hints && t("suggestions", one.hints)].filter(Boolean).join(t("separator"))) : null);
   }
   function draw(): void {
@@ -76,7 +76,8 @@ export function projectsPanel(tools: Tools): ProjectsPanel {
     if (one.agent && !agent) named.push([one.agent, one.agent]);
     const efforts: Array<[string, string]> = [["", t("defaultEffort")], ...[...new Set([...EFFORTS, ...(one.effort ? [one.effort] : [])])].map(value => [value, t("effortLevel", value)] as [string, string])];
     return section(t("execution"), tag("div", "lab-actions", {}, choice(t("chooseAgent"), one.agent ?? "", named, value => void set(one, { agent: value || "none" })),
-      one.agent && agent?.models !== false ? choice(t("effort"), one.effort ?? "", efforts, value => void set(one, { effort: value || "none" })) : null),
+      one.agent && agent?.models !== false ? choice(t("effort"), one.effort ?? "", efforts, value => void set(one, { effort: value || "none" })) : null,
+      one.agent === "codex" ? choice(t("speed"), one.speed ?? "", [["", t("defaultSpeed")], ["fast", t("fastSpeed")], ["standard", t("standardSpeed")]], value => void set(one, { speed: value || "none" })) : null),
       !one.agent ? note(t("agentFirst")) : agent?.models === false ? note(t("agentSettings", agent.name))
         : editing === "model" ? editor(t("modelName"), one.model ?? "", 1, text => set(one, { model: text.trim() || "none" })) : tag("div", "lab-row", {}, tag("div", "lab-row-main", {}, note(t("modelLabel", one.model ?? t("defaultValue")))), edit("model")));
   }

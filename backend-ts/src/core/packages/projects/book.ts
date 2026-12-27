@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { redactSensitiveText } from "../../../util/redact.ts";
 import { Refused } from "../../turn.ts";
+import { ONLY_CODEX, type Speed, speedOf, speedy } from "../code.ts";
 import { type Repo, shorten } from "./repos.ts";
 
 /** 名片上的几栏。每一栏就是一段字，写成什么样都行。 */
@@ -15,13 +16,13 @@ export type ProjectCard = Partial<Record<Field, Entry>>;
 export interface Place { machine: string; path: string; used: number }
 export interface Project {
   id: number; name: string; /** git 的远程地址，没有就是空的。 */ remote: string | null; card: ProjectCard; aliases: string[];
-  /** 主人定的：派给谁、什么模型、想多深。 */ agent: string | null; model: string | null; effort: string | null;
+  /** 主人定的：派给谁、什么模型、想多深、要不要 fast。 */ agent: string | null; model: string | null; effort: string | null; speed: Speed | null;
   /** 主人定的默认在哪做。 */ place: { machine: string; path: string } | null;
   hidden: boolean; used: number; places: Place[];
 }
 /** 主人能改的。写 null 是去掉。 */
-export interface Settings extends Partial<Record<Field, string>> { new_name?: string; machine?: string | null; folder?: string; agent?: string | null; model?: string | null; effort?: string | null; hidden?: boolean }
-export interface Usual { agent?: string; model?: string; effort?: string }
+export interface Settings extends Partial<Record<Field, string>> { new_name?: string; machine?: string | null; folder?: string; agent?: string | null; model?: string | null; effort?: string | null; speed?: string | null; hidden?: boolean }
+export interface Usual { agent?: string; model?: string; effort?: string; speed?: Speed }
 
 const TEXT = 2000;
 const NAME = /^[\p{L}\p{N}_.-]{1,40}$/u;
@@ -39,6 +40,7 @@ export class Projects {
     this.db.run("pragma journal_mode=wal");
     this.db.run(`create table if not exists projects (id integer primary key autoincrement, name text not null, remote text, card text not null default '{}',
       agent text, model text, effort text, machine text, folder text, hidden integer not null default 0, moved integer, drafted integer, created_at integer not null)`);
+    if (!this.db.query("select 1 from pragma_table_info('projects') where name='speed'").get()) this.db.run("alter table projects add column speed text");
     this.db.run("create table if not exists places (machine text not null, path text not null, project integer not null, used integer not null, off integer not null default 0, primary key (machine, path))");
   }
 
@@ -48,7 +50,7 @@ export class Projects {
     return this.db.query(`select * from projects where moved is null and ${sql}`).all(...values).map(raw => {
       const row = raw as Record<string, any>, card = JSON.parse(row.card) as ProjectCard;
       const places = this.db.query("select machine, path, used from places where project=? and off=0 order by used desc, machine, path").all(row.id) as Place[];
-      return { id: row.id, name: row.name, remote: row.remote, card, aliases: split(card.aliases?.text), agent: row.agent, model: row.model, effort: row.effort, place: row.machine ? { machine: row.machine, path: row.folder } : null, hidden: !!row.hidden, used: places[0]?.used ?? 0, places };
+      return { id: row.id, name: row.name, remote: row.remote, card, aliases: split(card.aliases?.text), agent: row.agent, model: row.model, effort: row.effort, speed: row.speed, place: row.machine ? { machine: row.machine, path: row.folder } : null, hidden: !!row.hidden, used: places[0]?.used ?? 0, places };
     }).sort((a, b) => b.used - a.used || a.id - b.id);
   }
   /** 连隐藏的一起，最近用过的在前。 */
@@ -110,7 +112,7 @@ export class Projects {
     if (!one) return undefined;
     // 谁负责什么是人的事，做的人用不着。
     const rows = (["about", "envs", "deploy", "notes"] as const).flatMap(key => { const entry = one.card[key]; return entry?.text ? [`${CARD[key]}${entry.by === "主人" ? "" : `（玄武记的，来自：${entry.from}）`}：${entry.text}`] : []; });
-    return { name: one.name, agent: one.agent ?? undefined, model: one.model ?? undefined, effort: one.effort ?? undefined, card: rows.length ? `项目 ${one.name} 的名片，只是参考，跟仓库里写的对不上就以仓库为准；这上面写了怎么上线，不等于准你上线：\n${rows.join("\n")}` : "" };
+    return { name: one.name, agent: one.agent ?? undefined, model: one.model ?? undefined, effort: one.effort ?? undefined, speed: one.speed ?? undefined, card: rows.length ? `项目 ${one.name} 的名片，只是参考，跟仓库里写的对不上就以仓库为准；这上面写了怎么上线，不等于准你上线：\n${rows.join("\n")}` : "" };
   }
 
   // —— 自动登记 ——
@@ -159,7 +161,7 @@ export class Projects {
   private merge(from: Project, to: Project): void {
     const set = (key: string, value: SQLQueryBindings) => this.db.query(`update projects set ${key}=? where id=?`).run(value, to.id);
     set("card", JSON.stringify({ ...from.card, ...to.card }));
-    if (!to.agent && from.agent) { set("agent", from.agent); set("model", from.model); set("effort", from.effort); }
+    if (!to.agent && from.agent) { set("agent", from.agent); set("model", from.model); set("effort", from.effort); set("speed", from.speed); }
     if (!to.place && from.place) { set("machine", from.place.machine); set("folder", from.place.path); }
     this.db.query("update places set project=? where project=?").run(to.id, from.id);
     this.db.query("update projects set moved=? where id=?").run(to.id, from.id);
@@ -183,10 +185,17 @@ export class Projects {
         if (!spot) throw new Refused(here.length ? `${machine} 上有这几份：${here.map(row => row.path).join("、")}，写清楚默认用哪个（folder）` : `${machine || "没写哪台电脑，"}${machine ? " 上" : ""}没有 ${one.name}，它在 ${one.places.map(row => `${row.machine} 的 ${row.path}`).join("、") || "哪都没有"}`);
         put("machine", spot.machine); put("folder", spot.path);
       }
-      if (change.agent !== undefined && change.agent !== one.agent) { put("agent", change.agent); put("model", null); put("effort", null); }
+      if (change.agent !== undefined && change.agent !== one.agent) { put("agent", change.agent); put("model", null); put("effort", null); put("speed", null); }
+      const agent = change.agent === undefined ? one.agent : change.agent;
       for (const key of ["model", "effort"] as const) if (change[key] !== undefined) {
-        if (change[key] && !(change.agent === undefined ? one.agent : change.agent)) throw new Refused("模型是跟着 AI 走的，要先定用谁（agent）");
+        if (change[key] && !agent) throw new Refused("模型是跟着 AI 走的，要先定用谁（agent）");
         put(key, change[key]?.trim() || null);
+      }
+      if (change.speed !== undefined) {
+        if (change.speed && !agent) throw new Refused("速度是跟着 AI 走的，要先定用谁（agent）");
+        const speed = change.speed ? speedOf(change.speed) : null;
+        if (speed && !speedy(agent)) throw new Refused(ONLY_CODEX);
+        put("speed", speed);
       }
       if (change.hidden !== undefined) put("hidden", change.hidden ? 1 : 0);
       const card = { ...one.card };

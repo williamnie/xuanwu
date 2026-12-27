@@ -13,6 +13,7 @@ import type { Receipt } from "../../journal.ts";
 import type { Used } from "../../model.ts";
 import { type Action, levelOf, type Log, type Package, type Worker } from "../../package.ts";
 import { MOST, several, withIssueImages } from "../code.ts";
+import type { RunSteps } from "../codeSteps.ts";
 import type { FileRules } from "../files.ts";
 import type { Projects } from "../projects/book.ts";
 import { shorten } from "../projects/repos.ts";
@@ -157,6 +158,18 @@ export class Nodes {
     return [{ name: HERE, ask: ask => this.o.hands.ear.ask(ask) }, ...this.all().filter(one => this.online(one.id)).map(({ id, name }): Site => ({
       name, ask: (ask, ms = MINUTE) => this.hub.request(id, "core.ear", { ask, block: this.o.rules().block ?? [] } satisfies EarAsk, ms) as Promise<Answer>,
     }))];
+  }
+  /** 一个代码活的过程，在哪台做的就去哪台拿。 */
+  async steps(job: string): Promise<RunSteps> {
+    const known = this.book.jobs[job], node = known && this.o.devices.all().find(one => one.id === known.node);
+    if (!known) return await this.o.hands.steps(job);
+    if (!node) throw new Refused("做那个活的电脑已经撤掉了，过程看不了");
+    if (!this.online(node.id)) throw new Refused(`${node.name} 没连着，过程存在那台上，连上再看`);
+    try { return await this.hub.request(node.id, "core.steps", { job, block: this.o.rules().block ?? [] }, 9000) as RunSteps; }
+    catch (error) {
+      const why = text(error);
+      throw new Refused(why.startsWith("unknown method") ? `${node.name} 上的玄武是老版本，更新以后才看得到过程` : /did not answer|is offline/.test(why) ? `${node.name} 没回音，过一会儿再看` : why);
+    }
   }
   /** 撤掉的马上断，它那边的活先叫停。 */
   refresh(): void {
@@ -311,7 +324,7 @@ export class Nodes {
         const placed = this.spot(job.args ?? {}), trouble = this.trouble(base.name, placed);
         if (trouble) throw new Refused(trouble);
         const { node, rest } = this.pick(placed), usual = this.usual(node?.name ?? HERE, rest.project);
-        const args = usual && !rest.continue ? { ...rest, usual: { agent: usual.agent, model: usual.model, effort: usual.effort } } : rest;
+        const args = usual && !rest.continue ? { ...rest, usual: { agent: usual.agent, model: usual.model, effort: usual.effort, speed: usual.speed } } : rest;
         const task = usual?.card && !rest.continue ? `${job.task}\n\n${usual.card}` : job.task;
         if (!node) return base.start({ ...job, task, args });
         const full = CODE.includes(base.name) ? this.room(node.name) : undefined;

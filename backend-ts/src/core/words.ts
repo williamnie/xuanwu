@@ -97,7 +97,7 @@ export const phrases = {
   "安装技能：{0}{1}": "Install skills: {0}{1}", "{0}，来自 ": "{0} from ",
   "接上 MCP 服务 {0}：{1}": "Connect MCP server {0}: {1}", "（带 {0}）": " (with {0})", "给 MCP 服务 {0} 定级：{1}": "Set permissions for MCP server {0}: {1}",
   "删掉 MCP 服务 {0}": "Remove MCP server {0}", "用 {0} 的 {1}：{2}": "Use {0} tool {1}: {2}", "用了 {0} 的 {1}：{2}": "Used {0} tool {1}: {2}",
-  "改名叫": "Rename to", "默认在哪台做": "Default machine", "默认的目录": "Default folder", "默认派给": "Default agent", "模型": "Model", "想多深": "Reasoning effort",
+  "改名叫": "Rename to", "默认在哪台做": "Default machine", "默认的目录": "Default folder", "默认派给": "Default agent", "模型": "Model", "想多深": "Reasoning effort", "速度": "Speed",
   "做什么的": "Purpose", "环境和网址": "Environments and URLs", "怎么上线": "Deployment", "谁负责什么": "Responsibilities", "要留意的": "Notes", "别名": "Aliases",
   "以后不列出来": "Hide", "重新列出来": "Show", "去掉": "Remove", "改项目 {0}\n{1}": "Edit project {0}\n{1}", "改了项目 {0}：{1}": "Edited project {0}: {1}",
   "待定": "Triage", "排队": "Queued", "在做": "In progress", "等你": "Waiting for you", "完成": "Done",

@@ -162,6 +162,7 @@ export async function startNode(o: NodeOptions) {
     },
     /** 主人自己在这台上开的会话：看、送话、批准。 */
     "core.ear"(params) { const { ask, block: more } = params as EarAsk; block = more; return hands.ear.ask(ask); },
+    "core.steps"(params) { const { job, block: more } = params as { job: string; block: string[] }; block = more; return hands.steps(job); },
     "core.put": params => Promise.resolve(hands.put(params as Parameters<typeof hands.put>[0])),
   };
   const agent: NodeAgent = new NodeAgent({ hubUrl: o.hub, token: o.token, allowedRoots: [], handlers, fetch: o.fetch, log: o.log, info: () => ({ hostname: hostname(), os: process.platform, providers: [], version: "" }) });

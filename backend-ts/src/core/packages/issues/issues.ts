@@ -10,10 +10,12 @@ import { MINUTE, stamp } from "../../clock.ts";
 import type { Receipt } from "../../journal.ts";
 import type { Host, JobState, Level, Package, PhoneDevice } from "../../package.ts";
 import { Busy, Refused } from "../../turn.ts";
-import { type CodeCommit, MOST, several, splitCodeResult } from "../code.ts";
+import { type CodeCommit, MOST, several, type Speed } from "../code.ts";
+import type { RunSteps } from "../codeSteps.ts";
 import type { Projects } from "../projects/book.ts";
 import { Book, type Draft, idOf, type Issue, refOf, type Status, STATUS, type Then } from "./book.ts";
 import { issuePhone } from "./phone.ts";
+import { detailOf, type IssueRun, stepsOf } from "./runs.ts";
 import { issueNumber } from "./number.ts";
 import { nameOf, ownerReason, quota, type Wait, waiting } from "./quota.ts";
 
@@ -35,16 +37,18 @@ export interface IssuesOptions {
   most?(machine: string): number;
   /** 那台还派不派得下，派不下说为什么。不给就只数自己派出去的。 */
   room?(machine: string): string | undefined;
+  /** 一个代码活的过程。不给就看不了。 */
+  steps?(job: string): Promise<RunSteps>;
   /** 玄武自己这台叫什么。 */
   here?: string;
 }
 /** 看板上的一张卡。正文点开才拿。 */
-export interface BoardIssue { id: number; imageCount?: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; by: string; agent: string | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
+export interface BoardIssue { id: number; imageCount?: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; by: string; agent: string | null; speed: Speed | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
 export type ArchiveStatus = "done" | "cancelled";
 export interface ArchivePage { issues: BoardIssue[]; more: boolean }
 export interface Board { issues: BoardIssue[]; more?: Record<ArchiveStatus, boolean>; waits?: Array<{ agent: string; name: string }> }
 export interface ManualIssue { files?: string[]; project: string; goal: string; title?: string; agent?: string; machine?: string; queue?: boolean }
-export interface BoardDetail { commits: CodeCommit[]; files?: Issue["files"]; body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
+export interface BoardDetail { commits: CodeCommit[]; /** 派出去过几次。 */ runs: IssueRun[]; files?: Issue["files"]; body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
 interface Move { issues: number[]; to: Status; note?: string; seen?: string; basis?: string; retryOnPhone?: boolean; from?: "triage" }
 
 /** 做完这么久没人验，就放到“等你”，别堵着后面的。 */
@@ -133,7 +137,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     ...task(one), issueId: one.id, issueTitle: (signal: AbortSignal) => issueTitle(one, signal),
     ...(one.files.length ? { issueImages: () => handImages(one) } : {}),
     // 明确图片要送到看板确认的那台，避免助手名里的 @电脑 改变去向。
-    project: at.project, ...(at.machine === here && !one.files.length ? {} : { machine: at.machine }), ...(one.agent ? { agent: one.agent } : {}), ...(one.then ? { then: one.then } : {}),
+    project: at.project, ...(at.machine === here && !one.files.length ? {} : { machine: at.machine }), ...(one.agent ? { agent: one.agent } : {}), ...(one.speed ? { speed: one.speed } : {}), ...(one.then ? { then: one.then } : {}),
     // 开过工的才接得上；换了地方的接不上。
     ...((jobOf(one)?.progress || resuming(one)) && at.machine === one.machine && at.project === one.project ? { continue: one.job } : {}),
   });
@@ -320,7 +324,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   // —— 给人看的 ——
 
   const card = (one: Issue): BoardIssue => ({
-    id: one.id, ref: refOf(one.id), ...(one.files.length ? { imageCount: one.files.length } : {}), title: one.title, status: one.status, ...seen(one), by: one.by, agent: one.agent, then: one.then, after: one.after.map(refOf), note: clip(ownerReason(one, reason(one), translate(), () => book.waits(), o.now()), 200), job: one.job, running: running(one), at: one.updated,
+    id: one.id, ref: refOf(one.id), ...(one.files.length ? { imageCount: one.files.length } : {}), title: one.title, status: one.status, ...seen(one), by: one.by, agent: one.agent, speed: one.speed, then: one.then, after: one.after.map(refOf), note: clip(ownerReason(one, reason(one), translate(), () => book.waits(), o.now()), 200), job: one.job, running: running(one), at: one.updated,
   });
   /** 每栏单独往前翻。同一批的时间可能一样，再按编号断开。 */
   function archive(status: ArchiveStatus, params = new URLSearchParams()): ArchivePage {
@@ -349,20 +353,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     };
   }
 
-  function detail(one: Issue): BoardDetail {
-    const history = book.history(one.id);
-    // 补做会覆盖最近一次的结果。按程序留下的派活记录，点开时再拿每一轮的完整结果。
-    const commits = new Map<string, CodeCommit>();
-    const latest = splitCodeResult(one.result);
-    for (const row of history) {
-      const job = row.who === "程序" && /^派出去了，(J\d+)$/.exec(row.text)?.[1];
-      if (!job) continue;
-      const full = host?.job(job)?.result;
-      if (full) for (const commit of splitCodeResult(full).commits) commits.set(commit.hash, commit);
-    }
-    for (const commit of latest.commits) if (!commits.has(commit.hash)) commits.set(commit.hash, commit);
-    return { body: one.body, result: latest.result, history, commits: [...commits.values()], ...(one.files.length ? { files: one.files } : {}) };
-  }
+  const detail = (one: Issue): BoardDetail => detailOf(one, book.history(one.id), job => host?.job(job));
 
   async function byHand(issues: unknown[], to: Status, device?: PhoneDevice, from?: unknown, said?: string) {
     const list = pick({ issues }).sort((a, b) => a.id - b.id);
@@ -373,7 +364,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     t("把 {0} 排到 {1} {2}", refOf(issue), refOf(target), t(side === "before" ? "前面" : "后面"));
 
   function full(one: Issue): string {
-    return [line(one), `${STATUS[one.status]}${reason(one) ? `：${reason(one)}` : ""}｜${one.by} 建的${one.session ? `，会话 ${one.session}` : ""}｜第 ${one.rev} 版${one.after.length ? `｜依赖 ${one.after.map(refOf).join("、")}` : ""}${one.agent ? `｜点名 ${one.agent}` : ""}`,
+    return [line(one), `${STATUS[one.status]}${reason(one) ? `：${reason(one)}` : ""}｜${one.by} 建的${one.session ? `，会话 ${one.session}` : ""}｜第 ${one.rev} 版${one.after.length ? `｜依赖 ${one.after.map(refOf).join("、")}` : ""}${one.agent ? `｜点名 ${one.agent}` : ""}${one.speed ? `｜速度 ${one.speed}` : ""}`,
       "", one.body, "", "来龙去脉：", ...book.history(one.id).map(row => `- ${stamp(row.at)} ${row.who}：${row.text}`), ...(one.result ? ["", `最近一次的结果（${one.job}）：`, clip(one.result, 3000)] : [])].join("\n");
   }
   function lines(status?: string, project?: string): string {
@@ -447,7 +438,8 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     page: {
       name: "看板",
       view: board,
-      show: (item): BoardDetail | ArchivePage => {
+      show: (item): BoardDetail | ArchivePage | Promise<RunSteps> => {
+        if (item.startsWith("run?")) return stepsOf(new URLSearchParams(item.slice(4)), book, o.steps);
         if (item.startsWith("archive?")) {
           const params = new URLSearchParams(item.slice(8)), status = params.get("status");
           if (status !== "done" && status !== "cancelled") throw new Refused("只能翻完成或取消的记录");
@@ -561,11 +553,12 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
         description: "把一个项目里要做的事建成 issue，或者改一个待定的。建出来停在待定，主人说做才会开始。用在：主人要攒着、要排着做的；一件大事拆成几个；别人提的、你自己看到的，值得做但主人还没说做。主人当面叫你马上做的一件事，直接用 job_code，不用建。建之前先看主人是不是已经在弄了（look_sessions），看有没有一样的。怎么拆、正文怎么写，看技能 issue-loop。",
         params: Type.Object({ id: O("改哪一个，例如 Issue #3；新建就不填"), title: O("一行，写做完以后看得到的结果，新建必填"), project: O("哪个项目，新建必填。写眼前情况里的项目名；没登记的写目录，例如 ~/代码/网站"), machine: O("主人点名要在哪台电脑上做才写，写眼前情况里的名字。写项目名的不写它，就在主人定的那台做；写目录的不写它，就是玄武自己这台"),
           body: O("正文，新建必填，一定要有验收标准。做的人看不到你的对话，要知道的都写进去"), after: Type.Optional(Type.Array(Type.String(), { description: "要等哪几个完成，例如 [\"Issue #3\"]" })), agent: O("主人点名要谁做才写，例如 codex"),
+          speed: Type.Optional(Type.Unsafe<Speed | "none">({ type: "string", enum: ["fast", "standard", "none"], description: "主人说这一个要快、用 fast 才写 fast，更费额度，只有 Codex 有；none 是照项目的" })),
           then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。跟 job_code 的 then 一样，主人或提的人要的才写" })), for_todo: O("属于哪件待办，例如 T3") }),
         preview: (args, t = chinese) => t("{0}：{1}", args.id ? t("改 {0}", display(args.id)) : t("建 issue"), args.title ?? ""), trace: args => args.id ? `改了 ${display(args.id)}` : `建 issue：${args.title ?? ""}`,
-        async run({ id, for_todo, then, after, ...rest }) {
+        async run({ id, for_todo, then, speed, after, ...rest }) {
           try {
-            const draft = { ...rest, ...(then === undefined ? {} : { then: then === "none" ? null : then as Then }) }, todo = /^\s*T?\s*(\d+)\s*$/i.exec(for_todo ?? "")?.[1];
+            const draft = { ...rest, ...(speed === undefined ? {} : { speed: speed === "none" ? null : speed }), ...(then === undefined ? {} : { then: then === "none" ? null : then as Then }) }, todo = /^\s*T?\s*(\d+)\s*$/i.exec(for_todo ?? "")?.[1];
             const one = id ? book.edit(idOf(id), { ...draft, ...(after ? { after: after.map(idOf) } : {}) }, SELF) : book.create([{ ...draft, after }], { by: SELF, machine: here, todo: todo ? Number(todo) : undefined })[0];
             host?.changed();
             return { ok: true, text: `${id ? "改好了" : "建好了"}：${line(one)}，在${STATUS[one.status]}` };

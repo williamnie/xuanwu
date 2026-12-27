@@ -37,7 +37,7 @@ export async function openHands(o: HandsOptions) {
   const sessions = sessionsPackage({ home, rules, now: o.now });
   const mouth: Mouth | undefined = o.speakers && new NativeSessionContinuationExecutor({ providers: o.speakers, stateDir: join(o.dir, "remote"), resolveAllowedPath: path => ear.allowed(path) });
   const ear = openEar({ home, rules, now: o.now, mouth: () => mouth });
-  const code = codePackage({ watchClock: o.watchClock, dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, most: o.most, always: true });
+  const code = codePackage({ watchClock: o.watchClock, dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, most: o.most, always: true, fileOf: sessions.fileOf });
   const repos = openRepos({ home: door.home, now: o.now, skip: path => !!door.why(path) || path === o.dir || path.startsWith(`${o.dir}/`), worked: () => [...sessions.worked(RECENT), ...code.worked(o.now() - RECENT * DAY)] });
   const packages: Package[] = [
     await shellPackage({ work, skills, isolate: () => Promise.resolve(shell), veil: o.veil, ...o.shell }),
@@ -48,7 +48,7 @@ export async function openHands(o: HandsOptions) {
   const actions = new Map(packages.flatMap(pack => pack.actions).map(action => [action.name, action]));
   const workers = new Map(packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker]));
   return {
-    work, home, packages, actions, workers, ear, repos, busy: code.busy,
+    work, home, packages, actions, workers, ear, repos, busy: code.busy, steps: code.steps,
     /** 这台做不了的原因。 */
     lacks(name: string): string | undefined {
       return ["code", "code_look", "look_code"].includes(name) && !o.coders().length ? "没装能派的代码 AI" : undefined;

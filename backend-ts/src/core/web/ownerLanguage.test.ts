@@ -2,12 +2,21 @@ import { phrases, words } from "../words.ts";
 import { waiting } from "../packages/issues/quota.ts";
 import { afterEach, expect, test } from "bun:test";
 import { fauxAssistantMessage as say, fauxToolCall as call } from "@earendil-works/pi-ai";
+import { ownerError } from "../ownerError.ts";
 import { feedOf } from "../app/feed.ts";
 import { closeWeb, lab, openWeb, talk } from "../exam/web.ts";
 import { CHATGPT_QUOTA, KEY_QUOTA } from "../modelFailure.ts";
 
 afterEach(closeWeb);
 const english = (data: unknown) => expect(JSON.stringify(data)).not.toMatch(/\p{Script=Han}/u);
+test("英文设置下，看不了过程的原因也是英文，带着电脑的名字", () => {
+  for (const why of ["linux 没连着，过程存在那台上，连上再看", "linux 上的玄武是老版本，更新以后才看得到过程", "linux 没回音，过一会儿再看"]) {
+    expect(ownerError("en", why)).toContain("linux");
+    english(ownerError("en", why));
+  }
+  expect(ownerError("en", "这次的对话记录找不到了，过程看不了，结果还在")).toContain("transcript");
+});
+
 const deploy = (version: string) => say([call("deploy_production", { project: "Demo", version })], { stopReason: "toolUse" });
 
 test("网页切英文，待点的卡、倒计时、手机和桌宠、停止都跟着切，重开保留，旧对话不翻", async () => {

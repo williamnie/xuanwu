@@ -97,6 +97,11 @@ const errors: Record<string, string> = {
   "密钥里有空格或不支持的字符。": "The key contains spaces or unsupported characters.",
   "密钥只能填在密钥框里。": "Enter the key only in the key field.",
   "请填 http 或 https 开头的接口地址，不要带账号、密钥或查询参数。": "Enter an HTTP or HTTPS API address without credentials or query parameters.",
+  "这个项目现在不让看，过程也不给看": "This project is blocked, so its steps are hidden.",
+  "这次的对话记录找不到了，过程看不了，结果还在": "The session transcript is gone. The result is still available.",
+  "做那个活的电脑已经撤掉了，过程看不了": "The computer that ran this was removed, so its steps are unavailable.",
+  "这里没有接代码 AI，看不了过程": "No coding agent is connected here, so steps are unavailable.",
+  "只有 Codex 有 fast，别家没有这一档": "Only Codex has a fast mode.",
   "看板上没有这张卡": "This card isn’t on the board.",
   "这件事变过了，请刷新后再决定": "This issue changed. Refresh before deciding.",
   "只能挪到排队、待定或取消": "Choose Queued, Triage or Cancelled.",
@@ -111,12 +116,22 @@ const prefixes: Record<string, string> = {
   "手机和桌宠连不进来：": "Phone and desktop pet can’t connect: ",
 };
 
+/** 带着电脑名、AI 名的。 */
+const named: Array<[RegExp, (name: string) => string]> = [
+  [/^(.+) 没连着，过程存在那台上，连上再看$/, name => `${name} is offline. Its steps are stored there, so reconnect it to view them.`],
+  [/^(.+) 上的玄武是老版本，更新以后才看得到过程$/, name => `Update Xuanwu on ${name} to view its steps.`],
+  [/^(.+) 没回音，过一会儿再看$/, name => `${name} didn’t respond. Try again shortly.`],
+  [/^(.+) 的过程读不了，只看得到结果$/, name => `Steps aren’t available for ${name}. Only the result is.`],
+  [/^没有 (J\d+) 这个代码活$/, name => `${name} not found.`],
+];
+
 export function ownerError(language: Language, message: string): string {
   if (language === "zh" || !/\p{Script=Han}/u.test(message)) return message;
   if (Object.hasOwn(errors, message)) return errors[message];
   for (const [start, label] of Object.entries(prefixes)) {
     if (message.startsWith(start)) return label + ownerError(language, message.slice(start.length));
   }
+  for (const [shape, say] of named) { const hit = shape.exec(message); if (hit) return say(hit[1]); }
   const ref = /^(?:没有(?:还在等的)? |看不懂编号 )([ATJRG]\d+)$/.exec(message);
   if (ref) return `No matching item for ${ref[1]}.`;
   if (message.endsWith(" 没写对")) return `Invalid field: ${message.slice(0, -4)}.`;

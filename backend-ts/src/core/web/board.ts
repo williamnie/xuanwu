@@ -6,6 +6,7 @@ import type { ArchivePage, ArchiveStatus, Board, BoardDetail, BoardIssue, Status
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { button, clockText, dayText, icon, note, prose, tag } from "./dom.ts";
 import { type CreateIssue, newIssue } from "./newIssue.ts";
+import { type LoadSteps, runsPanel } from "./runs.ts";
 import { fileLink } from "./uploads.ts";
 
 /** 看板：六栏，拖过去就算主人说了。能不能挪由插件定，这里只是先把明显不行的灰掉。 */
@@ -25,6 +26,7 @@ interface Tools {
   reorder(issue: number, target: number, side: "before" | "after"): Promise<boolean>;
   archive(params: URLSearchParams): Promise<ArchivePage | undefined>;
   detail(id: number): Promise<BoardDetail | undefined>;
+  steps: LoadSteps;
   /** 开了或关了详情，外面要重排。 */
   picked(): void;
 }
@@ -37,7 +39,7 @@ export function boardPanel(tools: Tools): BoardPanel {
   const search = tag("input", "ds-input", { type: "search", maxlength: "200" });
   const controls = tag("div", "lab-actions"), columns = tag("div", "lab-columns");
   root.append(tag("div", "lab-board-bar", {}, search, controls), columns);
-  const selected = new Set<number>();
+  const selected = new Set<number>(), runs = runsPanel(tools.steps);
   let busy = false, query = "", timer: ReturnType<typeof setTimeout> | undefined;
   const archived = ["done", "cancelled"] as const;
   type Older = ArchivePage & { loading?: boolean; failed?: boolean };
@@ -255,7 +257,7 @@ export function boardPanel(tools: Tools): BoardPanel {
     side.replaceChildren(
       tag("section", "lab-section", {}, tag("div", "lab-row", {}, tag("div", "lab-row-main", {}, tag("strong", "lab-issue-ref", {}, one.ref), tag("div", "lab-row-title", {}, one.title)), close),
         tag("div", "lab-actions", {}, tag("span", "ds-status-pill", { "data-tone": TONE[one.status] }, t(COLUMNS.find(([id]) => id === one.status)![1])), one.job ? tag("span", "ds-mono-label", {}, one.job) : null),
-        one.note ? note(one.note) : null, note([`${one.project}${one.machine === zh.localMachine ? "" : t("parenthetical", one.machine)}`, t("author", author(one.by)), one.agent && t("assignedTo", one.agent), one.then && t(THEN[one.then]), one.after.length && t("depends", one.after.join(t("listSeparator")))].filter(Boolean).join(t("comma"))),
+        one.note ? note(one.note) : null, note([`${one.project}${one.machine === zh.localMachine ? "" : t("parenthetical", one.machine)}`, t("author", author(one.by)), one.agent && t("assignedTo", one.agent), one.speed && `${t("speed")} ${one.speed}`, one.then && t(THEN[one.then]), one.after.length && t("depends", one.after.join(t("listSeparator")))].filter(Boolean).join(t("comma"))),
         tag("div", "lab-actions", {}, ...WORD.filter(([to]) => can(one, to)).map(([to, word, sign]) => button(word(one), () => move(one, to), { icon: sign, small: true })))),
       ...(detail ? [
         tag("section", "lab-section", {}, prose(detail.body),
@@ -263,6 +265,7 @@ export function boardPanel(tools: Tools): BoardPanel {
         ...(detail.commits?.length ? [tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, t("commits")),
           ...detail.commits.map(({ hash, subject }) => tag("div", "lab-journal", {}, tag("code", "", {}, hash), tag("span", "", {}, subject))))] : []),
         ...(detail.result ? [tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, t("latestResult")), prose(detail.result))] : []),
+        ...[runs.show(one.id, detail.runs)].filter(kid => !!kid),
         tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, t("history")), ...detail.history.map(row => tag("div", "lab-journal", {}, tag("time", "ds-mono-label", {}, `${dayText(row.at)} ${clockText(row.at)}`), tag("span", "", {}, t("attributed", author(row.who), row.text))))),
       ] : [tag("section", "lab-section", {}, note(missed ? t("issueFailed") : t("loadingIssue")), missed ? button(t("reload"), async () => { load(one, asked); fill(one); }, { small: true }) : null)]));
   }

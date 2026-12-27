@@ -177,6 +177,18 @@
 .lab-qr svg { display: block; }
 .lab-code { background: var(--bg-secondary); border-radius: var(--radius-xs); font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; padding: var(--space-2); }
 .lab-code--lines { box-sizing: border-box; margin: var(--space-1) 0; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.lab-run summary { align-items: center; display: flex; gap: var(--space-1-5); list-style: none; }
+.lab-run summary::-webkit-details-marker { display: none; }
+.lab-run summary > svg { color: var(--text-faint); flex: none; }
+.lab-run details[open] > summary > svg, .lab-run[open] > summary > svg { transform: rotate(90deg); }
+.lab-run summary > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-run .lab-did { margin-top: 0; }
+.lab-run [data-kind='said'] .lab-prose { color: var(--text-primary); }
+.lab-run [data-kind='ran'] .lab-did summary { font-family: var(--font-mono); }
+.lab-steps { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0; max-height: 480px; overflow-y: auto; }
+.lab-step { display: flex; gap: var(--space-2-5); }
+.lab-step > time { flex-shrink: 0; line-height: 1.8; }
+.lab-step > :last-child { flex: 1; min-width: 0; }
 .lab-files { display: flex; flex-direction: column; gap: var(--space-0-5); }
 .lab-files details summary { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .lab-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

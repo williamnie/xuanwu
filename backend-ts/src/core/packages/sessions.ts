@@ -12,7 +12,7 @@ const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex" };
 const TAIL = 256 * 1024;
 const MAX = 40_000_000;
 /** 程序替他塞进去的，不是他打的字。 */
-const STUFFED = /^\s*(<[a-z_-]+[\s>]|#+ AGENTS\.md|\[ocs wake\]|\[Request interrupted|Caveat: )/i;
+export const STUFFED = /^\s*(<[a-z_-]+[\s>]|#+ AGENTS\.md|\[ocs wake\]|\[Request interrupted|Caveat: )/i;
 
 export interface Session { agent: string; id: string; cwd: string; promptAt: number; stopAt: number; /** 关掉的时间，没关是 0。 */ endAt: number; seenAt: number; file?: string }
 export interface SessionsOptions { home: string; rules(): FileRules; now(): number }
@@ -23,7 +23,7 @@ const clip = (text: string, max: number) => text.length > max ? `${text.slice(0,
 const oneLine = (text: string) => clip(redactSensitiveText(text).replace(/\s+/g, " ").trim(), 60);
 
 /** 从对话文件里读一段。大文件只读头或尾。 */
-function part(file: string, from: "head" | "tail" | "all"): string {
+export function part(file: string, from: "head" | "tail" | "all"): string {
   if (file.endsWith(".zst")) return Buffer.from(Bun.zstdDecompressSync(readFileSync(file))).toString("utf8");
   const size = statSync(file).size, length = Math.min(size, from === "all" ? MAX : TAIL);
   const buffer = Buffer.alloc(length), fd = openSync(file, "r");
@@ -35,7 +35,7 @@ function bytes(file: string, from: number, length: number): Buffer {
   try { return buffer.subarray(0, readSync(fd, buffer, 0, length, from)); } finally { closeSync(fd); }
 }
 /** 日报只需要文字。按字节找换行，跨块的行只拼一次，超出单次读取上限的行跳到下个换行。 */
-async function* chunks(file: string, archive?: string) {
+export async function* chunks(file: string, archive?: string) {
   if (archive !== undefined) { yield archive; return; }
   const fd = openSync(file, "r");
   const block = Buffer.allocUnsafe(TAIL);
@@ -254,7 +254,7 @@ export function openSessions(options: SessionsOptions) {
     return list;
   }
   return {
-    daily, recent, title, busy, cut, short: (path: string) => door.short(path),
+    daily, recent, title, busy, cut, /** 一段对话存在哪个文件里，不管是谁开的。 */ fileOf: (agent: string, id: string, cwd: string) => fileOf(agent, id, cwd, false), short: (path: string) => door.short(path),
     said: ({ agent, file }: Session, from: "head" | "tail" | "all") => file ? talk(agent, rows(part(file, from))) : [],
     /** 是主人自己开着聊的：不是 codex exec、claude -p、子 agent、玄武派的，也不是全程只有别的 AI 在叫它。 */
     byOwner(one: Session): boolean {
@@ -278,8 +278,8 @@ export function openSessions(options: SessionsOptions) {
   };
 }
 
-export function sessionsPackage(options: SessionsOptions): Package & { /** 他现在正在哪几个目录里干活。 */ working(): Working[]; /** 他最近在哪些目录里干过，最后一次是什么时候。 */ worked(days: number): Array<{ cwd: string; at: number }> } {
-  const { recent, title, busy, cut, said: read, short } = openSessions(options);
+export function sessionsPackage(options: SessionsOptions): Package & Pick<ReturnType<typeof openSessions>, "fileOf"> & { /** 他现在正在哪几个目录里干活。 */ working(): Working[]; /** 他最近在哪些目录里干过，最后一次是什么时候。 */ worked(days: number): Array<{ cwd: string; at: number }> } {
+  const { recent, title, busy, cut, said: read, short, fileOf } = openSessions(options);
   function state(one: Session): string {
     if (one.promptAt <= one.stopAt) return `${stamp(one.stopAt)} 答完，停着`;
     if (!one.file) return "没有对话文件，多半是 Codex 自己临时起的，不算在干活";
@@ -289,7 +289,7 @@ export function sessionsPackage(options: SessionsOptions): Package & { /** 他�
   const line = (one: Session) => `${NAMES[one.agent]} ${one.id.slice(0, 13)}｜${short(one.cwd)}｜${state(one)}｜${title(one)}`;
 
   return {
-    id: "sessions",
+    id: "sessions", fileOf,
     working: () => recent(1).filter(busy).map(one => ({ id: one.id, who: NAMES[one.agent], cwd: one.cwd, title: title(one) })),
     worked: days => recent(days).map(one => ({ cwd: one.cwd, at: Math.max(one.promptAt, one.stopAt) })),
     now: () => ({ label: "主人自己的 AI 会话（他自己开的，不归你管，具体的用 look_sessions 看）", rows: recent(1).filter(one => one.file).slice(0, 6).map(line) }),

@@ -137,7 +137,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     },
     issues: {
       name: "issue 看板", about: "把要做的事排成队，一个一个派给 Codex、Claude，做完验过才算。Codex、Claude 也能往里提，你说做才开始", on: () => settingsOf(dir).plugins?.issues?.on !== false,
-      make: () => issuesPackage({ dir: join(dir, "plugins/issues"), here: HERE, brain: () => brains.brain, attachments: () => core.attachments, now: () => clock.now(), home: name => nodes ? nodes.homeOf(name) : home, own: (name, project) => nodes?.own(name, project), projects: known, most, ...(nodes ? { room: (machine: string) => nodes.room(machine) } : {}) }),
+      make: () => issuesPackage({ dir: join(dir, "plugins/issues"), here: HERE, brain: () => brains.brain, attachments: () => core.attachments, now: () => clock.now(), home: name => nodes ? nodes.homeOf(name) : home, own: (name, project) => nodes?.own(name, project), projects: known, most, ...(nodes ? { room: (machine: string) => nodes.room(machine), steps: (job: string) => nodes.steps(job) } : {}) }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, issues: { on } } }),
     },
     ...(brains.sorter || brains.researcher ? { diary: {
@@ -529,7 +529,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       }
       // 插件那一页上点开的一个。
       if (request.method === "GET" && url.pathname === "/api/page") {
-        try { return Response.json(core.packages.find(pack => pack.id === url.searchParams.get("id"))?.page?.show?.(url.searchParams.get("item") ?? "") ?? {}, { headers: { "cache-control": "no-store" } }); } catch (error) { if (error instanceof Refused) return Response.json({ error: human(error.message) }, { status: 404 }); throw error; }
+        try { return Response.json(await core.packages.find(pack => pack.id === url.searchParams.get("id"))?.page?.show?.(url.searchParams.get("item") ?? "") ?? {}, { headers: { "cache-control": "no-store" } }); } catch (error) { if (error instanceof Refused) return Response.json({ error: human(error.message) }, { status: 404 }); throw error; }
       }
       // 输入框里 @ 得到的：代码 AI 和项目。
       if (request.method === "GET" && url.pathname === "/api/agents") return Response.json(agents());
