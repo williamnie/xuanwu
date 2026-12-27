@@ -20,7 +20,7 @@ test("检查网页入口实际引用的源码，词表以外不写中文，注�
   const files = Object.keys(result.metafile!.inputs).map(file => relative(root, resolve(file))).filter(file => !file.startsWith("../") && !["zh.ts", "en.ts", "zhSettings.ts", "enSettings.ts"].includes(file));
   expect(files).toContain("settings.ts");
   const ts = new Bun.Transpiler({ loader: "ts" });
-  for (const file of [...files, "index.html", "page.css"]) {
+  for (const file of [...files, "index.html", "page.css", "shell.css"]) {
     const source = await Bun.file(join(root, file)).text();
     const code = file.endsWith(".ts") ? ts.transformSync(source) : source.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(code.match(/.*\p{Script=Han}.*/gu) ?? [], file).toEqual([]);

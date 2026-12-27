@@ -5,7 +5,12 @@ import type { Board } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { boardPanel } from "./board.ts";
 import { keepLinked, type Wire } from "./link.ts";
-import { button, clockText, code, dayText, editor, icon, type Kid, note, paint, prose, row, section, tag } from "./dom.ts";
+import { button, clockText, dayText, editor, icon, type Kid, note, paint, prose, requestCard as card, row, section, tag } from "./dom.ts";
+import { composerDock } from "./float.ts";
+import { homePanel } from "./home.ts";
+import { cardsOn, pageOf, waitingCount } from "./homeRows.ts";
+import { sidebar } from "./nav.ts";
+import { type CreateIssue, newIssue } from "./newIssue.ts";
 import { needsAttention, settingsPanel, settingsRoute } from "./settings.ts";
 import { onReload, restore } from "./drafts.ts";
 import { mentionMenu } from "./mention.ts";
@@ -70,19 +75,21 @@ const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.pi
 const tabs = tag("nav", "ds-tabs");
 const side = tag("div", "lab-side-body");
 const settings = settingsPanel({ ask, post, go, render, syncLanguage });
-/** 顶栏、设置分类和来信都能从网址直接打开。 */
+/** 每一页、设置分类和来信都能从网址直接打开。空的是首页。 */
 let where = location.hash.slice(1);
-let conversationPage = "";
-const views = tag("nav", "ds-tabs lab-views");
+let page = "";
+let conversationPage = "chat";
 const itemOf = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${encodeURIComponent(item)}`, { signal: AbortSignal.timeout(10_000) }).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
+const projectsView = () => state?.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined;
+const createIssue: CreateIssue = async (draft, report) => {
+  const result = await ask("page", { id: "issues", act: "create", ...draft }, report);
+  if (!result) return;
+  say(typeof result.warning === "string" ? result.warning : "");
+  return Number(result.created);
+};
 const board = boardPanel({
-  projects: () => state?.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined,
-  create: async (draft, report) => {
-    const result = await ask("page", { id: "issues", act: "create", ...draft }, report);
-    if (!result) return;
-    say(typeof result.warning === "string" ? result.warning : "");
-    return Number(result.created);
-  },
+  projects: projectsView,
+  create: createIssue,
   retry: agent => post("page", { id: "issues", act: "retry", agent }),
   move: (issues, to, from) => post("page", { id: "issues", act: "move", issues, to, from }),
   reorder: (issue, target, side) => post("page", { id: "issues", act: "reorder", issue, target, side }),
@@ -95,9 +102,13 @@ const board = boardPanel({
 const projects = projectsPanel({ send: body => post("page", { id: "projects", ...body }), detail: id => itemOf("projects", id), picked: () => layout() });
 /** 插件的页，按编号。 */
 const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown): void }> = { diary: dailyPanel(day => itemOf("diary", day)), projects: { ...projects, show: view => projects.show(view as ProjectsView) }, issues: { ...board, show: view => board.show(view as Board) } };
-/** 在别的页上时，它最后说的那句，点了回到对话。 */
-const last = tag("button", "lab-last", { type: "button" });
-last.onclick = () => go(conversationPage);
+const dock = composerDock({ composer, input, drafted: () => !!input.value.trim() || !!files.drafts.length, desk, problem, chat: () => go(conversationPage) });
+const openIssue = (id: number) => { go("issues"); board.reveal(id); };
+const home = homePanel({
+  go, issue: openIssue, stop: ref => post("stop", { ref }),
+  create: () => newIssue("", projectsView(), createIssue, openIssue),
+  answer: ref => { if (!input.value.trim()) input.value = t("answerTo", ref); dock.expand(true); },
+});
 function go(to: string): void {
   const returning = chat.root.hidden;
   where = to;
@@ -106,12 +117,12 @@ function go(to: string): void {
   if (returning && !chat.root.hidden) chat.bottom();
 }
 window.addEventListener("hashchange", () => { where = location.hash.slice(1); render(); });
-/** 插件的页要地方，没点开哪个的时候右边整栏让出来。 */
+/** 右边那一栏只有对话页和点开了详情的插件页才有。 */
 function layout(): void {
-  const panel = Object.values(panels).find(one => !one.root.hidden), on = !!panel || !settings.root.hidden;
-  chat.root.hidden = chat.search.hidden = tabs.hidden = side.hidden = on;
-  last.hidden = !on || !last.textContent;
-  aside.hidden = !settings.root.hidden || (!!panel && !panel.open());
+  const panel = panels[page];
+  chat.root.hidden = chat.search.hidden = tabs.hidden = side.hidden = page !== "chat";
+  home.root.hidden = page !== "home";
+  aside.hidden = page !== "chat" && !panel?.open();
   for (const one of Object.values(panels)) one.side.hidden = one !== panel;
   app.dataset.wide = String(aside.hidden);
 }
@@ -127,16 +138,12 @@ theme.onclick = () => { const value = document.documentElement.dataset.theme ===
 const app = document.getElementById("app")!;
 const aside = tag("aside", "lab-side", {}, tabs, side, ...Object.values(panels).map(one => one.side));
 for (const one of Object.values(panels)) one.root.hidden = true;
-const stopAll = button("", () => post("stop", { ref: "all" }), { danger: true });
+const stopAll = button("", () => post("stop", { ref: "all" }), { danger: true, small: true });
 const brand = tag("strong");
 app.className = "lab";
 app.hidden = true;
-app.append(
-  tag("header", "lab-top", {},
-    tag("div", "lab-brand", {}, brand), views,
-    clock, status, tag("span", "spacer"), trial, tools,
-    stopAll, theme),
-  tag("main", "lab-main bg-grid-tech", {}, chat.search, chat.root, settings.root, ...Object.values(panels).map(one => one.root), tag("div", "lab-bottom", {}, last, desk, problem, composer)), aside);
+const nav = sidebar({ go: id => { if (id !== page) go(id === "home" ? "" : id === "chat" ? conversationPage : id); }, brand: tag("div", "lab-brand", {}, brand), status, stopAll, theme, trial: [clock, trial, tools] });
+app.append(nav.root, tag("main", "lab-main bg-grid-tech", {}, chat.search, chat.root, home.root, settings.root, ...Object.values(panels).map(one => one.root), dock.bottom, dock.root), aside);
 layout();
 
 localize(() => {
@@ -152,7 +159,7 @@ localize(() => {
   files.localize();
   hint.textContent = t("composerHint");
   tabs.ariaLabel = t("sidebar");
-  views.ariaLabel = t("navigation");
+  nav.root.ariaLabel = t("navigation");
   theme.ariaLabel = t("theme");
   stopAll.title = t("stopAllHint");
   stopAll.replaceChildren(icon("circle-stop", 13), t("stopAll"));
@@ -192,7 +199,9 @@ document.ondragover = event => { if (event.dataTransfer?.types.includes("Files")
 document.ondrop = event => {
   if (!event.dataTransfer?.files.length) return;
   event.preventDefault();
-  if (!composer.hidden && !document.querySelector("dialog[open]")) files.add(event.dataTransfer.files);
+  if (state?.onboarding || document.querySelector("dialog[open]")) return;
+  files.add(event.dataTransfer.files);
+  dock.expand(true);
 };
 input.onkeydown = event => { if (menu.key(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); } };
 
@@ -204,43 +213,40 @@ function render(): void {
   paint(status, [tone, word], () => { status.dataset.tone = tone; return [tag("span", "", { title: word }, word)]; });
   app.hidden = false;
   clock.hidden = trial.hidden = tools.hidden = s.real || !!s.onboarding;
-  views.hidden = stopAll.hidden = composer.hidden = desk.hidden = !!s.onboarding;
+  nav.quiet(!!s.onboarding);
   if (s.onboarding) {
+    page = "settings";
+    dock.hide();
     settings.show(s, undefined, draft?.edit);
     for (const panel of Object.values(panels)) panel.root.hidden = true;
     layout();
-    last.hidden = true;
     if (draft) { restore(draft); draft = undefined; }
     return;
   }
   paint(speed, s.forwarding, () => ([[t("tenMinutes"), { minutes: 10 }], [t("hour"), { minutes: 60 }], [t("day"), { minutes: 1440 }], [t("nextEvent"), { to: "next" }]] as const)
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? t("nextEventHint") : t("forwardHint", text) })));
-  const names: Record<string, string> = { projects: t("projects"), issues: t("board"), diary: t("diary") };
+  const places: Record<string, [string, string]> = { issues: ["square-kanban", t("board")], projects: ["folder-git-2", t("projects")], diary: ["notebook-text", t("diary")] };
   const pages = s.pages.filter(one => panels[one.id]);
+  page = pageOf(where, { ...s, pages });
+  if (page === "chat") conversationPage = where === "letters" && s.letters ? "letters" : "chat";
+  nav.show(page, [
+    { id: "home", text: t("home"), icon: "layout-dashboard", count: waitingCount(s) }, { id: "chat", text: t("chat"), icon: "message-square" },
+    ...Object.entries(places).filter(([id]) => pages.some(one => one.id === id)).map(([id, [icon, text]]) => ({ id, icon, text })),
+  ], { id: "settings", text: t("settings"), icon: "settings", attention: needsAttention(s) });
+  dock.move(page, home.slot);
   const category = settingsRoute(where, s);
-  const active = category ? "settings" : pages.find(page => page.id === where)?.id ?? "";
-  if (!active) conversationPage = where === "letters" && s.letters ? "letters" : "";
-  const attention = needsAttention(s);
-  paint(views, [active, attention, pages.map(one => one.id)], () =>
-    [["", t("chat")], ...pages.map(one => [one.id, names[one.id]]), ["settings", t("settings")]].map(([id, text]) => {
-      const dot = id === "settings" && attention && tag("span", "lab-dot", { "aria-hidden": "true" });
-      const one = tag("button", "", { type: "button", ...(active === id ? { "aria-current": "page" } : {}) }, text, dot);
-      if (dot) one.title = t("attention");
-      one.onclick = () => { if (active !== id) go(id || conversationPage); };
-      return one;
-    }));
   settings.show(s, category, draft?.edit);
   for (const [id, one] of Object.entries(panels)) {
-    const page = pages.find(row => row.id === id);
-    one.root.hidden = !page || where !== id;
-    if (page && !one.root.hidden) one.show(page.view);
+    one.root.hidden = page !== id;
+    if (page === id) one.show(pages.find(row => row.id === id)!.view);
   }
-  const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 200) ?? "";
-  last.textContent = s.thinking?.from === "owner" ? t("thinkingNow") : heard?.how === "system" ? said : said && t("lastReply", said);
+  const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 300) ?? "";
+  if (page === "home") home.show(s, now());
   layout();
   chat.show(s);
-  if (paint(desk, [s.asks, s.approvers, s.waiting, s.spokeIn, s.grants.filter(row => row.state === "card")], () => deskCards(s))) chat.resized();
-  if (!active) {
+  const cards = cardsOn(page, s);
+  if (paint(desk, [cards, s.approvers, s.spokeIn], () => deskCards({ ...s, ...cards }))) chat.resized();
+  if (page === "chat") {
     const letters = conversationPage === "letters" && s.letters;
     paint(tabs, [conversationPage, !!s.letters], () => {
       const tab = (id: string, text: string) => {
@@ -248,7 +254,7 @@ function render(): void {
         one.onclick = () => { if (id !== conversationPage) go(id); };
         return one;
       };
-      return [tab("", t("active")), s.letters && tab("letters", t("inbox"))];
+      return [tab("chat", t("active")), s.letters && tab("letters", t("inbox"))];
     });
     if (letters) {
       if (draft?.edit === "care") editingCare = true;
@@ -259,8 +265,9 @@ function render(): void {
     }
   }
   if (draft) { restore(draft); draft = undefined; }
+  dock.say(heard?.how === "system" ? said : said && t("lastReply", said), s.thinking?.from === "owner");
   tickClock();
-  reportSeen(s);
+  reportSeen(cards);
 }
 
 const now = () => Date.now() + (state?.skew ?? 0);
@@ -278,9 +285,9 @@ function tickClock(): void {
 }
 
 /** 真画到屏幕上、页面也开在眼前，才告诉玄武“看见了”，倒计时从这时起数。 */
-function reportSeen(s: State): void {
+function reportSeen(s: ReturnType<typeof cardsOn>): void {
   if (document.visibilityState !== "visible") return;
-  const fresh = [...s.waiting, ...s.grants.filter(row => row.state === "card")].filter(item => !item.seen).map(item => item.ref);
+  const fresh = [...s.waiting, ...s.grants].filter(item => !item.seen).map(item => item.ref);
   for (const ref of [...reported]) if (!fresh.includes(ref)) reported.delete(ref);
   const refs = fresh.filter(ref => !reported.has(ref));
   if (!refs.length) return;
@@ -288,12 +295,6 @@ function reportSeen(s: State): void {
   requestAnimationFrame(() => requestAnimationFrame(async () => { if (!await post("shown", { refs })) for (const ref of refs) reported.delete(ref); }));
 }
 
-function card(ref: string, tone: string, kind: string, title: string, details: Kid[], actions: Kid[]): HTMLElement {
-  // 第一行是大白话，后面跟着的是原文和命令。
-  const [first, ...rest] = title.split("\n");
-  return tag("article", "ds-request-card", { "data-tone": tone, "data-ref": ref },
-    tag("span", "dot"), tag("div", "", {}, tag("div", "kind", {}, `${kind} · ${ref}`), tag("div", "title", {}, first), rest.length ? code(rest.join("\n")) : null, ...details), tag("div", "actions", {}, ...actions));
-}
 const detail = (text: string) => text ? tag("div", "detail", {}, text) : null;
 
 /** 真用时网页上点不了同意：玄武能用主人的 Chrome，网页上的按钮它也按得到。 */
@@ -315,7 +316,7 @@ function deskCards(s: State): Kid[] {
     if (item.kind === "started") return card(item.ref, "warn", t("working"), item.text, why, []);
     return card(item.ref, "error", t("unknownResult"), item.text, [detail(t("noReceipt")), ...why], []);
   });
-  return [...s.asks.map(row => card(row.ref, "warn", t("webChange"), row.text, [elsewhere(s)], [button(t("dismiss"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })])), ...cards, ...s.grants.filter(row => row.state === "card").map(row => card(row.ref, "warn", t("grantRequest"), row.text, [elsewhere(s)], [
+  return [...s.asks.map(row => card(row.ref, "warn", t("webChange"), row.text, [elsewhere(s)], [button(t("dismiss"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })])), ...cards, ...s.grants.map(row => card(row.ref, "warn", t("grantRequest"), row.text, [elsewhere(s)], [
     agree(s, row.ref), button(t("reject"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })]))];
 }
 

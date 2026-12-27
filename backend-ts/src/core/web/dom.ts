@@ -30,6 +30,15 @@ const PATHS: Record<string, Array<[string, Record<string, string>]>> = {
   "file-text": [["path", { d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" }], ...["M14 2v5a1 1 0 0 0 1 1h5", "M10 9H8", "M16 13H8", "M16 17H8"].map(d => ["path", { d }] as [string, Record<string, string>])],
   "message-square": [["path", { d: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" }]],
   "chevron-right": [["path", { d: "m9 18 6-6-6-6" }]],
+  "chevron-up": [["path", { d: "m18 15-6-6-6 6" }]],
+  "arrow-right": [["path", { d: "M5 12h14" }], ["path", { d: "m12 5 7 7-7 7" }]],
+  "minimize-2": [["path", { d: "m14 10 7-7" }], ["path", { d: "M20 10h-6V4" }], ["path", { d: "m3 21 7-7" }], ["path", { d: "M4 14h6v6" }]],
+  "message-circle-more": [["path", { d: "M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" }], ["path", { d: "M8 12h.01" }], ["path", { d: "M12 12h.01" }], ["path", { d: "M16 12h.01" }]],
+  "layout-dashboard": [["rect", { width: "7", height: "9", x: "3", y: "3", rx: "1" }], ["rect", { width: "7", height: "5", x: "14", y: "3", rx: "1" }], ["rect", { width: "7", height: "9", x: "14", y: "12", rx: "1" }], ["rect", { width: "7", height: "5", x: "3", y: "16", rx: "1" }]],
+  "square-kanban": [["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }], ["path", { d: "M8 7v7" }], ["path", { d: "M12 7v4" }], ["path", { d: "M16 7v9" }]],
+  "folder-git-2": [["path", { d: "M18 19a5 5 0 0 1-5-5v8" }], ["path", { d: "M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5" }], ["circle", { cx: "13", cy: "12", r: "2" }], ["circle", { cx: "20", cy: "19", r: "2" }]],
+  "notebook-text": [...["M2 6h4", "M2 10h4", "M2 14h4", "M2 18h4", "M9.5 8h5", "M9.5 12H16", "M9.5 16H14"].map(d => ["path", { d }] as [string, Record<string, string>]), ["rect", { width: "16", height: "20", x: "4", y: "2", rx: "2" }]],
+  settings: [["path", { d: "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" }], ["circle", { cx: "12", cy: "12", r: "3" }]],
 };
 export function icon(name: string, size: 13 | 14 | 15 | 16 | 34): SVGSVGElement {
   const make = <K extends keyof SVGElementTagNameMap>(kind: K, attributes: Record<string, string>) => {
@@ -78,6 +87,13 @@ export const section = (title: string, rows: HTMLElement[], empty: string) => ta
 export const row = (title: string, details: Kid[], actions: HTMLElement[] = [], faint = false) =>
   tag("div", faint ? "lab-row lab-row--faint" : "lab-row", {}, tag("div", "lab-row-main", {}, tag("div", "lab-row-title", {}, title), ...details), ...actions);
 export const code = (text: string) => tag("pre", "lab-code lab-code--lines", {}, text);
+
+/** 等主人的一张卡：第一行是大白话，后面跟着的是原文和命令。 */
+export function requestCard(ref: string, tone: string, kind: string, title: string, details: Kid[], actions: Kid[]): HTMLElement {
+  const [first, ...rest] = title.split("\n");
+  return tag("article", "ds-request-card", { "data-tone": tone, "data-ref": ref },
+    tag("span", "dot"), tag("div", "", {}, tag("div", "kind", {}, `${kind} · ${ref}`), tag("div", "title", {}, first), rest.length ? code(rest.join("\n")) : null, ...details), tag("div", "actions", {}, ...actions));
+}
 
 const painted = new WeakMap<HTMLElement, string>();
 /** 内容没变就不重画，免得点到一半按钮没了。 */

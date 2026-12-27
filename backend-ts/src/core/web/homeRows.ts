@@ -1,0 +1,54 @@
+import type { Board, BoardIssue } from "../packages/issues/issues.ts";
+import { DAY } from "../clock.ts";
+import { settingsRoute } from "./settings.ts";
+import type { State } from "./state.ts";
+
+/** 首页摆哪些、角标数几件、哪一页露哪些卡。只算，不画。 */
+type Todo = State["todos"][number];
+export interface Delivered { ref: string; title: string; result: string; at: number; issue?: number }
+export interface Doing { ref: string; title: string; note: string; at: number; issue?: number; /** 能单独停的活。 */ job?: string }
+export interface Home { questions: Todo[]; issues: BoardIssue[]; delivered: Delivered[]; todos: Todo[]; doing: Doing[]; queued: number }
+
+const issuesOf = (s: State) => (s.pages.find(page => page.id === "issues")?.view as Board | undefined)?.issues ?? [];
+const asked = (s: State) => s.todos.filter(todo => todo.state === "open" && todo.asking);
+const undecided = (s: State) => issuesOf(s).filter(one => one.status === "needs_user");
+
+/** 要主人动手才能往下走的有几件。自己会往下走的（倒计时、定好时间的）不算。 */
+export const waitingCount = (s: State): number =>
+  s.asks.length + s.waiting.filter(row => row.kind === "card").length + s.grants.filter(row => row.state === "card").length + asked(s).length + undecided(s).length;
+
+/** 交代往往很长，只要第一行有字的，去掉标题的井号。 */
+const headline = (task: string) => (task.split("\n").map(line => line.replace(/^#+\s*/, "").trim()).find(Boolean) ?? "").slice(0, 120);
+
+export function homeOf(s: State, now: number): Home {
+  const issues = issuesOf(s);
+  const delivered: Delivered[] = [
+    ...issues.filter(one => one.status === "done").map(one => ({ ref: one.ref, title: one.title, result: one.note, at: one.at, issue: one.id })),
+    ...s.todos.filter(todo => todo.state === "done").map(todo => ({ ref: todo.ref, title: todo.title, result: "", at: todo.at })),
+  ];
+  const doing: Doing[] = s.jobs.map(job => {
+    const issue = issues.find(one => one.job === job.ref);
+    return { ref: job.ref, title: issue?.title ?? headline(job.task), ...(issue ? { issue: issue.id } : {}), note: job.progress, at: job.startedAt, job: job.ref };
+  });
+  const running = new Set(s.jobs.map(job => job.ref));
+  return {
+    questions: asked(s), issues: undecided(s),
+    delivered: delivered.filter(one => one.at > now - 7 * DAY).sort((a, b) => b.at - a.at).slice(0, 3),
+    todos: s.todos.filter(todo => todo.state === "open" && !todo.asking),
+    doing: [...doing, ...issues.filter(one => one.status === "doing" && !(one.job && running.has(one.job))).map(one => ({ ref: one.ref, title: one.title, issue: one.id, note: one.note, at: one.at }))],
+    queued: issues.filter(one => one.status === "queued").length,
+  };
+}
+
+/** 网址说的是哪一页。不认识的、插件关了的都回首页。 */
+export function pageOf(where: string, s: State): string {
+  if (where === "chat" || where === "letters") return "chat";
+  if (settingsRoute(where, s)) return "settings";
+  return s.pages.some(page => page.id === where) ? where : "home";
+}
+
+/** 这一页上真摆出来的卡。别的页只弹会自己往下走的，要点的去首页点，侧栏上有数。 */
+export function cardsOn(page: string, s: State): Pick<State, "asks" | "waiting" | "grants"> {
+  if (page === "home" || page === "chat") return { asks: s.asks, waiting: s.waiting, grants: s.grants.filter(row => row.state === "card") };
+  return { asks: [], waiting: s.waiting.filter(row => row.kind === "countdown" || row.kind === "held"), grants: [] };
+}

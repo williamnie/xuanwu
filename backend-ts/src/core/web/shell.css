@@ -1,0 +1,122 @@
+/* 外框：左边导航、中间一页、右边详情；输入框在对话页贴底，别的页浮在右下角。还有首页。 */
+.lab { display: grid; grid-template: minmax(0, 1fr) / var(--sidebar-width) minmax(0, 1fr) clamp(320px, 28vw, 400px); height: 100dvh; }
+.lab[data-wide='true'] { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+.lab-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
+
+.lab-nav { background: var(--bg-sidebar); border-right: 1px solid var(--border-color); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-4); min-height: 0; padding: var(--space-4) var(--space-2-5) var(--space-3); }
+.lab-nav-head { display: flex; flex-direction: column; gap: var(--space-2-5); padding: 0 var(--space-2-5); }
+.lab-brand strong { font-size: var(--text-2xl); font-weight: 650; }
+.lab-nav-now { align-items: center; display: flex; gap: var(--space-2); justify-content: space-between; }
+.lab-nav-now .ds-btn { flex: none; }
+.lab-nav .ds-status-pill { min-width: 0; }
+.lab-nav .ds-status-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-nav .ds-status-pill::before { flex: none; }
+.lab-clock { display: flex; font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 700; gap: var(--space-1); white-space: nowrap; }
+.lab-trial { display: none; }
+.lab-tools { display: flex; flex-direction: column; gap: var(--space-2); }
+.lab-speed { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.lab-speed .ds-btn { padding-inline: var(--space-1-5); }
+.lab-views { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.lab-nav-item { align-items: center; display: flex; font-family: inherit; gap: var(--space-2); }
+.lab-nav-item svg { flex: none; }
+.lab-nav-item .t { flex: 1; font-size: var(--text-base); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-nav-code { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 700; letter-spacing: 0.06em; }
+.lab-nav-item.active .lab-nav-code { color: var(--primary); }
+.lab-badge { background: var(--primary-glow); border-radius: var(--radius-xs); color: var(--primary); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 700; padding: var(--space-0-5) var(--space-1-5); }
+.lab-nav-foot { align-items: center; display: flex; flex-shrink: 0; gap: var(--space-1-5); margin-top: auto; }
+.lab-nav-set { flex: 1; min-width: 0; }
+.lab-nav-foot > .ds-icon-btn { flex: none; margin-left: auto; }
+.lab-dot { background: var(--warning); border-radius: 50%; flex: none; height: 7px; width: 7px; }
+/* 首次设置没有别处可去，导航只剩名字和状态，横在顶上。 */
+.lab:has(> .lab-main > .lab-guide) { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+.lab:has(> .lab-main > .lab-guide) .lab-nav { align-items: center; border-bottom: 1px solid var(--border-color); border-right: 0; flex-direction: row; padding: var(--space-2) var(--page-gutter); }
+.lab:has(> .lab-main > .lab-guide) .lab-nav-head { align-items: center; flex-direction: row; padding: 0; }
+.lab:has(> .lab-main > .lab-guide) .lab-nav-foot { margin: 0 0 0 auto; }
+
+/* 悬浮的输入框。滚动的地方都多留一段，最后一行能滚到它上面来。 */
+.lab-float { align-items: flex-end; bottom: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); max-height: 100%; max-width: 100%; padding: var(--space-2) var(--page-gutter) var(--space-4); pointer-events: none; position: absolute; right: 0; width: 520px; z-index: 2; }
+.lab-float > * { pointer-events: auto; }
+.lab-float > .lab-desk { overflow-y: auto; width: 100%; }
+.lab-float > .lab-desk:empty { display: none; }
+.lab-float > .lab-desk .ds-request-card { box-shadow: var(--shadow-lg); }
+.lab-float > .lab-problem { background: var(--bg-card); border: 1px solid color-mix(in srgb, var(--error) 45%, transparent); border-radius: var(--radius-md); box-sizing: border-box; margin: 0; overflow-wrap: anywhere; padding: var(--space-2) var(--space-3); width: 100%; }
+.lab-launcher { align-items: center; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--button-radius); box-shadow: var(--shadow-lg); box-sizing: border-box; color: var(--text-primary); cursor: pointer; display: flex; font-family: inherit; gap: var(--space-2); max-width: 320px; padding: var(--space-2) var(--space-2-5); text-align: left; transition: border-color 140ms ease; width: 100%; }
+.lab-launcher:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border-color)); }
+.lab-launcher > svg { color: var(--text-muted); flex: none; }
+.lab-launcher-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.lab-launcher-text strong, .lab-float-brand strong { font-size: var(--text-md); }
+.lab-launcher-text small { color: var(--text-muted); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-float-mark { align-items: center; background: var(--primary-glow); border-radius: var(--radius-md); color: var(--primary); display: inline-flex; flex: none; height: 28px; justify-content: center; width: 28px; }
+.lab-float-card { background: var(--bg-card); border: 1px solid color-mix(in srgb, var(--border-color) 78%, var(--primary)); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-2-5) var(--space-2-5); width: 100%; }
+.lab-float-card > header { align-items: center; border-bottom: 1px solid var(--border-light); display: flex; justify-content: space-between; padding: var(--space-1-5) 0; }
+.lab-float-brand { align-items: center; background: transparent; border: 0; color: var(--text-primary); cursor: pointer; display: inline-flex; font-family: inherit; gap: var(--space-2); padding: 0; }
+.lab-float-brand > svg { color: var(--text-muted); }
+.lab-last { -webkit-box-orient: vertical; -webkit-line-clamp: 4; background: transparent; border: 0; color: var(--text-secondary); cursor: pointer; display: -webkit-box; flex: none; font-family: inherit; font-size: var(--text-sm); line-height: 1.6; overflow: hidden; overflow-wrap: anywhere; padding: 0; text-align: left; }
+.lab-last:hover, .lab-float-brand:hover { color: var(--primary); }
+:is(.lab-home, .lab-projects, .lab-column-list, .lab-settings:not(.lab-guide) > .lab-settings-body, .lab-talk[aria-label])::after { content: ""; display: block; flex: none; grid-column: 1 / -1; height: 72px; }
+
+/* 首页 */
+.lab-home { display: flex; flex: 1; flex-direction: column; gap: var(--space-5); min-height: 0; overflow-y: auto; padding: var(--space-6) var(--page-gutter); scrollbar-width: thin; }
+.lab-home > *, .lab-home-lists { box-sizing: border-box; flex: none; margin: 0 auto; max-width: var(--content-max-width); width: 100%; }
+.lab-home-lists { display: flex; flex-direction: column; gap: var(--space-5); }
+.lab-home-head { align-items: flex-end; display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: space-between; }
+.lab-home h1 { font-size: var(--text-page); font-weight: 650; letter-spacing: -0.02em; margin: var(--space-1) 0; }
+.lab-home-box { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+.lab-home-box > header { align-items: center; background: var(--surface-raised); border-bottom: 1px solid var(--border-color); display: flex; gap: var(--space-2-5); justify-content: space-between; padding: var(--space-2-5) var(--space-3-5); }
+.lab-home-box h2 { margin: 0; }
+.lab-home-box h2:not(.ds-mono-label) { font-size: var(--text-xl); font-weight: 650; }
+.lab-home-box > .lab-note { padding: var(--space-3) var(--space-3-5); }
+.lab-home-desk, .lab-home-cards { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.lab-home-desk { padding: var(--space-3); }
+.lab-home-desk .lab-desk { max-height: none; }
+.lab-home-desk > div:empty, .lab-home-desk > div:has(> .lab-desk:empty) { display: none; }
+.lab-home-cards > .lab-note { padding: var(--space-1) var(--space-0-5); }
+.lab-home .ds-request-card .title, .lab-home .ds-request-card .detail { overflow-wrap: anywhere; }
+.lab-home-row { align-items: flex-start; border-top: 1px solid var(--border-light); display: flex; gap: var(--space-2-5); padding: var(--space-3) var(--space-3-5); }
+.lab-home-box > header + .lab-home-row { border-top: 0; }
+.lab-home-row > div { flex: 1; min-width: 0; }
+.lab-home-row > .ds-btn { flex: none; }
+.lab-state { background: var(--text-faint); border-radius: 50%; flex: none; height: 7px; margin-top: var(--space-1-5); width: 7px; }
+.lab-state[data-tone='ok'] { background: var(--success); }
+.lab-state[data-tone='running'] { background: var(--info); box-shadow: 0 0 0 3px var(--info-glow); }
+.lab-home-name { background: transparent; border: 0; color: var(--text-primary); display: block; font-family: inherit; font-size: var(--text-base); font-weight: 600; overflow-wrap: anywhere; padding: 0; text-align: left; }
+button.lab-home-name { cursor: pointer; }
+button.lab-home-name:hover { color: var(--primary); }
+.lab-home-meta { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: 0.06em; text-transform: uppercase; }
+.lab-home-result { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+.lab-home-link { align-items: center; background: transparent; border: 0; color: var(--primary); cursor: pointer; display: inline-flex; font-family: inherit; font-size: var(--text-sm); font-weight: 600; gap: var(--space-1); padding: 0; }
+/* 一屏只留一处实底：输入框点开以后，发送是主操作。 */
+.lab-main:has(.lab-float-card:not([hidden])) .lab-home-head .ds-btn--primary { background: transparent; border-color: var(--border-color); color: var(--text-primary); }
+
+@media (max-width: 980px) {
+  .lab { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 320px; }
+  .lab[data-wide='true'] { grid-template-columns: minmax(0, 1fr); }
+  .lab-nav { align-items: center; border-bottom: 1px solid var(--border-color); border-right: 0; flex-flow: row wrap; gap: var(--space-2); grid-column: 1 / -1; padding: var(--space-2) var(--page-gutter); position: relative; }
+  .lab-nav-head { align-items: center; flex: 1; flex-direction: row; min-width: 0; padding: 0; }
+  .lab-nav-now { min-width: 0; }
+  .lab-nav-foot { margin: 0; }
+  .lab-nav-set { flex: none; }
+  .lab-views { flex: 1 0 100%; flex-flow: row wrap; order: 1; overflow: visible; }
+  .lab-nav-item { padding: var(--space-1-5) var(--space-2); width: auto; }
+  .lab-nav-item .t { font-size: var(--text-md); }
+  .lab-nav-item.active { box-shadow: inset 0 -2px 0 var(--primary); }
+  .lab-nav-code { display: none; }
+  .lab-trial { display: inline-flex; }
+  .lab-trial[aria-expanded='false'] + .lab-tools { display: none; }
+  .lab-tools { background: var(--surface-overlay); border: 1px solid var(--border-color); box-shadow: var(--shadow-sm); left: var(--space-3); padding: var(--space-3); position: absolute; top: 100%; z-index: 3; }
+}
+@media (max-width: 760px) {
+  .lab[data-wide='false'] { display: block; height: auto; }
+  .lab[data-wide='false'] .lab-main { height: 78dvh; }
+  .lab-nav { padding: var(--space-2) var(--space-3); }
+  .lab-nav-head { flex-wrap: wrap; }
+  .lab-nav-set .t, .lab-date-label { display: none; }
+  .lab-views { justify-content: space-between; }
+  .lab-views .lab-nav-item { gap: var(--space-1); padding-inline: var(--space-1); }
+  .lab-views .lab-nav-item svg { display: none; }
+  .lab-home { padding: var(--space-4) var(--space-3); }
+  .lab-float { padding: var(--space-1) var(--space-3) var(--space-3); }
+  .lab-launcher { max-width: 280px; }
+  .lab-home .ds-request-card { grid-template-columns: 7px minmax(0, 1fr); }
+  .lab-home .ds-request-card .actions { grid-column: 2; justify-content: flex-start; }
+}

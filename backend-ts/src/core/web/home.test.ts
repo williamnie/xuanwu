@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { say } from "../exam/faux.ts";
+import { fauxAssistantMessage as say } from "@earendil-works/pi-ai";
 import { closeWeb, lab, openWeb } from "../exam/web.ts";
 import type { BoardIssue } from "../packages/issues/issues.ts";
 import { cardsOn, homeOf, pageOf, waitingCount } from "./homeRows.ts";

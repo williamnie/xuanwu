@@ -30,7 +30,7 @@ interface Tools {
   /** 开了或关了详情，外面要重排。 */
   picked(): void;
 }
-export interface BoardPanel { root: HTMLElement; side: HTMLElement; open(): boolean; close(): void; show(board: Board): void }
+export interface BoardPanel { root: HTMLElement; side: HTMLElement; open(): boolean; close(): void; /** 从别处点过来，看这一张。 */ reveal(id: number): void; show(board: Board): void }
 
 export function boardPanel(tools: Tools): BoardPanel {
   const root = tag("section", "lab-board"), side = tag("div", "lab-side-body");
@@ -269,7 +269,7 @@ export function boardPanel(tools: Tools): BoardPanel {
         tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, t("history")), ...detail.history.map(row => tag("div", "lab-journal", {}, tag("time", "ds-mono-label", {}, `${dayText(row.at)} ${clockText(row.at)}`), tag("span", "", {}, t("attributed", author(row.who), row.text))))),
       ] : [tag("section", "lab-section", {}, note(missed ? t("issueFailed") : t("loadingIssue")), missed ? button(t("reload"), async () => { load(one, asked); fill(one); }, { small: true }) : null)]));
   }
-  return { root, side, open: () => !!picked, close: () => { if (picked) pick(0); }, show(next) {
+  return { root, side, open: () => !!picked, close: () => { if (picked) pick(0); }, reveal: id => { reveal = id; refresh(); }, show(next) {
     const recent = (data: Board) => data.issues.filter(one => one.status === "done" || one.status === "cancelled");
     const changed = JSON.stringify(recent(board)) !== JSON.stringify(recent(next)) || JSON.stringify(board.more) !== JSON.stringify(next.more);
     board = next;

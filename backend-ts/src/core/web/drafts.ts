@@ -5,8 +5,9 @@ type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 interface Draft { hash: string; edit?: string; values: Record<string, string> }
 const key = "lab-draft";
 const fieldName = (box: Field) => box.dataset.draft ?? box.dataset.edit!;
+// 对话的草稿收起来也算，别的看不见的框不算。
 const fields = () => [...document.querySelectorAll<Field>("#app [data-edit], #app [data-draft]")]
-  .filter(box => !box.closest("[hidden]") && !box.disabled && box.type !== "password");
+  .filter(box => (box.dataset.draft === "chat" || !box.closest("[hidden]")) && !box.disabled && box.type !== "password");
 
 /** 只接回这个标签页刷新前的普通输入。密钥、登录网址、配对码不登记。 */
 export function onReload(): Draft | undefined {

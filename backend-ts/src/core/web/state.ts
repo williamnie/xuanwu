@@ -30,7 +30,7 @@ export interface State {
   models?: ModelView;
   dailyUsdAlert: number;
   today: string; talkCount: number; talk: Line[];
-  todos: Array<{ ref: string; title: string; by: string; state: string; next: string; nextAt: number | null; known: string }>;
+  todos: Array<{ ref: string; title: string; by: string; state: string; next: string; nextAt: number | null; known: string; /** 在等主人回答。 */ asking: boolean; /** 最后一次动它。 */ at: number }>;
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
   waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null }>;
   grants: Array<{ ref: string; ban: boolean; text: string; state: string; seen: boolean }>;
@@ -81,7 +81,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
     dailyUsdAlert: core.dailyUsdAlert,
     ...todayTalk(store, now),
     todos: store.all("select * from todos where state='open' or updated_at>=? order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60", now - 7 * DAY)
-      .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known })),
+      .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known, asking: row.next_kind === "ask_owner", at: row.updated_at })),
     jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: progressText(t, row.progress), startedAt: row.started_at })),
     waiting: gate.open().map(row => {
       const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };

@@ -1,30 +1,7 @@
-/* 试用网页的排布。颜色、字号、间距、按钮、卡片都用 docs/design-system 的，这里只管摆在哪。 */
-.lab {
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 400px;
-  height: 100dvh;
-}
+/* 各页里面的排布。颜色、字号、间距、按钮、卡片都用 docs/design-system 的，这里只管摆在哪。外框在 shell.css。 */
 .lab [hidden] { display: none; }
-.lab-top {
-  align-items: center;
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border-color);
-  display: flex;
-  gap: var(--space-2);
-  position: relative;
-  white-space: nowrap;
-  grid-column: 1 / -1;
-  padding: var(--space-2) var(--page-gutter);
-}
-.lab-top .spacer { flex: 1; }
-.lab-brand { align-items: baseline; display: flex; gap: var(--space-2); }
-.lab-brand strong { font-size: var(--text-xl); font-weight: 650; }
-.lab-date-label { overflow: hidden; text-overflow: ellipsis; }
-.lab-clock { display: flex; gap: var(--space-1); min-width: 0; font-family: var(--font-mono); font-size: var(--text-md); font-weight: 700; }
-.lab-speed { display: flex; gap: var(--space-1); }
 .lab-note { color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
 
-.lab-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .lab-talk { container-type: inline-size; display: flex; flex: 1; flex-direction: column; gap: var(--space-4); min-height: 0; overflow-y: auto; padding: var(--space-5) var(--page-gutter); scrollbar-width: thin; }
 .lab-talk > * { margin-left: auto; margin-right: auto; max-width: var(--content-max-width); width: 100%; }
 .lab-find + .lab-talk { background: color-mix(in srgb, var(--bg-primary) 60%, transparent); }
@@ -201,10 +178,6 @@
 .lab-gate [hidden] { display: none; }
 .lab-over { background: color-mix(in srgb, var(--bg-primary) 80%, transparent); inset: 0; position: fixed; z-index: 10; }
 
-.lab[data-wide='true'] { grid-template-columns: minmax(0, 1fr); }
-.lab-views { border-bottom: 0; flex: none; padding: 0; }
-.lab-last { background: transparent; border: 0; color: var(--text-secondary); cursor: pointer; font-family: inherit; font-size: var(--text-sm); overflow: hidden; padding: 0; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.lab-last:hover { color: var(--text-primary); }
 .lab-board { display: flex; flex: 1; flex-direction: column; gap: var(--space-2-5); min-height: 0; padding: var(--space-3) var(--page-gutter); }
 .lab-board-bar { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .lab-board-bar .ds-input { box-sizing: border-box; flex: 1; height: var(--button-height); max-width: 200px; min-width: min(120px, 100%); }
@@ -249,13 +222,7 @@
 .lab-card-why { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
 .lab-card-why[data-tone='needs_user'] { color: var(--warning); }
 
-@media (max-width: 980px) {
-  .lab { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 320px; }
-}
 @media (max-width: 760px) {
-  .lab { display: block; height: auto; }
-  .lab-top { padding: var(--space-2) var(--space-3); }
-  .lab-main { height: 78dvh; }
   .lab-talk { padding: var(--space-3); }
   .lab-bottom { padding: 0 var(--space-3) var(--space-3); }
   .lab-side { border-left: 0; border-top: 1px solid var(--border-color); }
@@ -434,13 +401,6 @@
   .lab-away > .lab-line > .lab-did { padding: var(--space-2) var(--space-3) var(--space-2-5); }
 }
 
-.lab-top .ds-status-pill { min-width: 0; }
-.lab-top .ds-status-pill span { overflow: hidden; text-overflow: ellipsis; }
-.lab-speed .ds-btn, .lab-views button { padding-inline: var(--space-1-5); }
-.lab-top .ds-status-pill::before { flex: none; }
-.lab-tools { align-items: center; display: flex; gap: var(--space-2); }
-.lab-trial { display: none; }
-.lab-dot { background: var(--warning); border-radius: 50%; height: 7px; position: absolute; right: 0; top: 0; width: 7px; }
 
 .lab-settings {
   align-self: center;
@@ -462,31 +422,7 @@
 .lab-settings-body > .lab-section:last-child { border-bottom: 0; }
 .lab-settings-body .ds-input { box-sizing: border-box; min-width: 0; }
 
-@media (max-width: 980px) {
-  .lab-trial { display: inline-flex; }
-  .lab-trial[aria-expanded='false'] + .lab-tools { display: none; }
-  .lab-tools {
-    align-items: flex-start;
-    background: var(--surface-overlay);
-    border: 1px solid var(--border-color);
-    box-shadow: var(--shadow-sm);
-    flex-direction: column;
-    padding: var(--space-3);
-    position: absolute;
-    right: var(--space-3);
-    top: 100%;
-    z-index: 3;
-  }
-}
 @media (max-width: 760px) {
-  .lab:has(.lab-settings:not([hidden])) { display: grid; height: 100dvh; }
-  .lab-main:has(.lab-settings:not([hidden])) { height: auto; }
-  .lab-top { gap: var(--space-1); }
-  .lab-top .ds-btn, .lab-views button { padding-inline: var(--space-1); }
-  .lab-top .ds-status-pill { padding-inline: var(--space-1); }
-  .lab-top .ds-btn svg, .lab-date-label { display: none; }
-  .lab-clock { flex: none; font-size: var(--text-xs); }
-  .lab-views { padding: 0; }
   .lab-settings { grid-template-columns: 100px minmax(0, 1fr); margin: var(--space-3) 0; width: calc(100% - 2 * var(--space-3)); }
   .lab-categories { padding: var(--space-1); }
   .lab-categories .ds-nav-item { padding-inline: var(--space-1-5); }
@@ -532,8 +468,7 @@
 }
 
 /* 英文导航和操作在窄屏分行，按钮不缩短，长项目名允许折行。 */
-.lab-top, .lab-speed, .lab-usage .ds-tabs, .lab-guide .ds-tabs, .lab-journal-head { flex-wrap: wrap; }
-.lab-views { max-width: 100%; flex-wrap: wrap; }
+.lab-usage .ds-tabs, .lab-guide .ds-tabs, .lab-journal-head { flex-wrap: wrap; }
 .lab-categories .t { white-space: normal; overflow-wrap: anywhere; }
 .lab-settings-body .lab-row { flex-wrap: wrap; }
 .lab-settings-body .lab-row-main { flex-basis: 120px; }
@@ -542,7 +477,6 @@
 .lab-board .ds-chip-select, .lab-side .ds-chip-select { max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 .lab-bulk .ds-btn { white-space: nowrap; padding-inline: var(--space-1-5); }
 @media (max-width: 760px) {
-  .lab-views { order: 1; flex-basis: 100%; justify-content: space-between; }
   .lab-composer .lab-note { flex: 1; min-width: 0; }
   .lab-composer .spacer { display: none; }  .lab-settings-body .lab-row > .lab-actions { flex-basis: 100%; }
   .lab-usage .ds-tabs button { padding-inline: var(--space-1); }
