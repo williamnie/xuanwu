@@ -45,3 +45,15 @@ test("三档断点跟规范一致", () => {
   expect(widths).toContain(760);
   expect(widths.filter(width => ![980, 760, 680].includes(width))).toEqual([]);
 });
+
+test("对话消息卡片和搜索高亮不使用左侧色条", () => {
+  const rules = [...css().matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+    selector: selector.replace(/\s+/g, " ").trim(),
+    body,
+  }));
+  const chatLeftBars = rules.filter(({ selector, body }) =>
+    /\.(?:lab-line|lab-away|lab-system|lab-found)\b/.test(selector)
+    && /\bborder-left\s*:/.test(body),
+  );
+  expect(chatLeftBars).toEqual([]);
+});

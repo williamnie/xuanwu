@@ -8,6 +8,7 @@ import { canFold, transcript } from "./talk.ts";
 class Element {
   children: Array<string | Element> = [];
   attrs: Record<string, string> = {};
+  className = "";
   hidden = false;
   open = false;
   onclick?: () => void;
@@ -21,7 +22,10 @@ class Element {
     return this.children.flatMap(child => typeof child === "string" ? [] : [...(child.localName === name ? [child] : []), ...child.find(name)]);
   }
 }
-const document = { createElement: (name: string) => new Element(name) };
+const document = {
+  createElement: (name: string) => new Element(name),
+  createElementNS: (_ns: string, name: string) => new Element(name),
+};
 function withDocument<T>(draw: () => T): T {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
   Object.defineProperty(globalThis, "document", { value: document, configurable: true });
@@ -95,16 +99,28 @@ test("主动消息里的问题加粗后仍显示全文", () => {
   expect(canFold({ how: "proactive", id: 1, at: 0, from: "", text: "**同意验收吗？**", did: [], files: [] })).toBe(false);
 });
 
-test("Web 回复和主动通知的操作记录默认折叠，放在正文之后", () => {
+test("Web 回复和主动通知的操作记录默认折叠，放在正文之后且带展开图标", () => {
   for (const how of ["reply", "proactive"] as const) {
     const [article] = withDocument(() => transcript().draw([
       { id: 1, how, at: 0, from: "", text: "同意验收吗？", did: ["核对了报告"], files: [] },
     ])) as unknown as Element[];
     const [details] = article.find("details");
+    const [summary] = details.find("summary");
     expect(details.open).toBe(false);
     expect(article.children.at(-1)).toBe(details);
     expect(article.attrs["data-how"]).toBe(how);
+    expect(summary.find("svg")).toHaveLength(1);
   }
+});
+
+test("主人气泡把时间和来源收进消息头", () => {
+  const [article] = withDocument(() => transcript().draw([
+    { id: 1, how: "owner", at: 0, from: "手机", text: "进展如何", did: [], files: [] },
+  ])) as unknown as Element[];
+  const head = article.find("div").find(node => node.className === "ds-msg-head");
+  expect(head).toBeTruthy();
+  expect(head!.find("time")).toHaveLength(1);
+  expect(head!.textContent).toContain("手机");
 });
 
 test("成组的主动通知只在展开该条后显示操作记录入口", () => {
