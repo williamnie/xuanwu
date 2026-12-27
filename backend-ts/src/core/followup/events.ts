@@ -20,7 +20,10 @@ type SourceRow = { todo: number; rev: number; source_key: string; label: string;
 type Evidence = { criterion?: string; value?: string; ref: string; observedAt: number; source: string };
 type Health = { status: "healthy" | "fault"; last_at: number; cycle: number };
 type EventRow = { event_key: string; evidence: string; fact_key: string | null; applied_at: number | null };
-const interval = 10 * MINUTE;
+const intervalOf = (rule: FollowupRule) => (rule.intervalMinutes ?? 10) * MINUTE;
+function validInterval(minutes: number) {
+  if (!Number.isSafeInteger(minutes) || minutes < 10 || minutes > 525600) throw new Refused("补查间隔请填 10 到 525600 分钟");
+}
 const versionOf = (row: Row) => todoVersion(row.id, row.rev, row.version);
 const ruleOf = (row: Row) => JSON.parse(row.watch_rule) as WatchRule;
 const compact = (text: string, limit: number) => redactSensitiveText(text).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, limit);
@@ -98,6 +101,10 @@ export class WatchEvents {
     if (first && first.at <= now) throw new Refused("第一期检查已经过了，请定下次时间");
     const sources = input.sourceKeys.map(key => this.source(key));
     if (sources.some(one => !one || one.objectKey && one.objectKey !== input.objectKey)) throw new Refused("现在看不到指定来源，只能另定提醒");
+    if (input.intervalMinutes !== undefined) {
+      validInterval(input.intervalMinutes);
+      if (mode === "periodic" || !sources.some(source => source?.read)) throw new Refused("只有能主动读取的非周期跟进才能调整补查间隔");
+    }
     const healthSources = input.health && sources.flatMap(one => one?.read && one.actors.some(actor => actor.key === input.health?.actorKey) ? [one.key] : []);
     if (healthSources && !healthSources.length) {
       throw new Refused("没有能核实故障和恢复的只读来源");
@@ -116,13 +123,32 @@ export class WatchEvents {
     const rule: WatchRule = { ...input, since: now, words: compact(words, 2000), v: 1, healthSources };
     return store.tx(() => {
       const id = core.todos.addFollowup(input.title, want, input.finishWhen, rule,
-        first?.at ?? (sources.some(one => one?.read) ? now + interval : null), input.reportBy ?? null, mode);
+        first?.at ?? (sources.some(one => one?.read) ? now + intervalOf(rule) : null), input.reportBy ?? null, mode);
       if (rule.releaseAfter) this.releases.bind(id, rule.releaseAfter.deliveryId, rule.targetVersion);
       if (intent) store.run("insert into todo_intents values (?,?)", intent, id);
       for (const source of sources) store.insert("todo_sources", { todo: id, rev: 1, source_key: source!.key, label: source!.label });
       if (mode === "reminder") core.todos.updateFollowup(id, 1, { known: "看不到原来源，只能提醒" });
       else this.updateSummary(this.row(id)!, rule);
       return id;
+    });
+  }
+
+  setInterval(id: number, minutes: number, turn: Turn) {
+    if (turn.from !== "owner" || turn.void || !turn.mails.some(mail => mail.who === "owner")) throw new Refused("只有主人能调整补查间隔");
+    validInterval(minutes);
+    const { core } = this;
+    return core.store.tx(() => {
+      const row = this.row(id);
+      if (!row || row.state !== "open" || row.who !== "agent" || row.next_at === null ||
+        !["once", "ongoing"].includes(row.watch_mode)) throw new Refused("这件事没有可调整的自动补查");
+      const rule = ruleOf(row);
+      if (rule.intervalMinutes === minutes) return;
+      rule.intervalMinutes = minutes;
+      if (!core.todos.updateFollowup(id, row.rev, { watch_rule: JSON.stringify(rule), next_at: core.clock.now() + intervalOf(rule) })) {
+        throw new Refused("跟进事项已经变了，请重新核对");
+      }
+      this.warnUnavailable(this.live(id, row.rev));
+      core.changed();
     });
   }
 
@@ -139,7 +165,7 @@ export class WatchEvents {
     }
     const first = rule.period && firstSlot(rule.period);
     const next = rule.period && first ? (first.at > now ? first.at : nextSlot(rule.period, first.day, now).at)
-      : sources.some(one => one?.read) ? now + interval : null;
+      : sources.some(one => one?.read) ? now + intervalOf(rule) : null;
     return core.store.tx(() => {
       const nextRev = core.todos.resumeFollowup(id, row.rev, { watch_rule: JSON.stringify({ ...rule, reportBy: deadline }), report_by: deadline ?? null,
         next_at: next, next_text: rule.waitingFor, known: row.watch_mode === "reminder" ? "只能提醒" : "已继续，重新等这次开始后的消息" });
@@ -261,7 +287,7 @@ export class WatchEvents {
         const { core } = this, now = core.clock.now();
         const deadline = row.reported_at === null && rule.reportBy !== undefined && rule.reportBy > now ? rule.reportBy : row.report_by;
         if (core.todos.updateFollowup(row.id, row.rev, { known, who: "agent", owner_step: null, day: null, report_by: deadline,
-          next_at: rule.sourceKeys.some(key => this.source(key)?.read) ? now + interval : null,
+          next_at: rule.sourceKeys.some(key => this.source(key)?.read) ? now + intervalOf(rule) : null,
           next_kind: "wait_for", next_text: "有新的冲突，先核实再交回" })) {
           core.record("reminder", `T${row.id} ${row.title}：${unresolved.join("、")}。先别用刚才的草稿，我会继续核实。`, "跟进");
         }
@@ -319,6 +345,7 @@ export class WatchEvents {
     return { mode: row.watch_mode, waitingFor: open.join("、") || rule.waitingFor,
         sourceLabel: statuses.map(one => one.label).join("、"), lastSuccessAt: statuses.length && statuses.every(one => one.lastSuccessAt !== null)
           ? Math.min(...statuses.map(one => one.lastSuccessAt!)) : null, lastObservation: row.known,
+        ...(row.next_at !== null && row.watch_mode !== "periodic" ? { intervalMinutes: intervalOf(rule) / MINUTE } : {}),
         nextAt: row.next_at, reportBy: row.report_by, finishWhen: rule.finishWhen,
         unavailableReason: statuses.filter(one => one.reason).map(one => `${one.label}：${one.reason}`).join("；") || undefined, sources: statuses,
     };
@@ -455,7 +482,7 @@ export class WatchEvents {
     return page.records.filter(one => one.verified && this.inScope(rule, one) && one.actorKey === rule.health?.actorKey
       && (!rule.healthSources || rule.healthSources.includes(one.sourceKey))
       && (one.health === "healthy" || one.health === "fault") && Number.isSafeInteger(one.occurredAt)
-      && one.occurredAt >= rule.since && one.occurredAt >= now - interval && one.occurredAt <= page.through!);
+      && one.occurredAt >= rule.since && one.occurredAt >= now - 10 * MINUTE && one.occurredAt <= page.through!);
   }
 
   private applyHealth(row: Row, rule: WatchRule, samples: WatchRecord[]): boolean {
@@ -500,7 +527,7 @@ export class WatchEvents {
       if (row.watch_mode === "periodic") this.rollPeriod(row);
       else store.tx(() => {
         const failures = this.sourcesOf(row).map(one => one.failure_count);
-        const retry = interval * 2 ** Math.min(5, ...(failures.length ? failures : [0]));
+        const retry = intervalOf(ruleOf(row)) * 2 ** Math.min(5, ...(failures.length ? failures : [0]));
         this.core.todos.updateFollowup(row.id, row.rev, { next_at: now + retry });
         this.queue(row);
       });

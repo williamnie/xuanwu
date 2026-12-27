@@ -23,6 +23,7 @@ export const FollowupRuleSchema = Type.Object({
     id: Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" }), label: text(160), actorKey: text(180),
     accepted: Type.Array(text(800), { minItems: 1, maxItems: 5, uniqueItems: true }),
   }, { additionalProperties: false }), { maxItems: 12 }),
+  intervalMinutes: Type.Optional(Type.Integer({ minimum: 10, maximum: 525600 })),
   reportBy: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
   mode: Type.Optional(Type.Union([Type.Literal("once"), Type.Literal("ongoing"), Type.Literal("periodic"), Type.Literal("reminder")])),
   health: Type.Optional(Type.Object({ actorKey: text(180) }, { additionalProperties: false })),

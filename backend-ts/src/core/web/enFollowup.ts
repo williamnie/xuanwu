@@ -24,6 +24,7 @@ export const followup = {
   followupWaitingFor: "Waiting for {0}",
   followupSource: "Source {0}",
   followupLastChecked: "Last complete check {0}",
+  followupFrequency: "Check every {0} minutes",
   followupFinish: "Finish when · {0}",
   followupEvidence: "Confirmed evidence",
   followupDraft: "Current draft",

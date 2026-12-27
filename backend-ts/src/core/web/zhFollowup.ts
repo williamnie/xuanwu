@@ -24,6 +24,7 @@ export const followup = {
   followupWaitingFor: "在等 {0}",
   followupSource: "来源 {0}",
   followupLastChecked: "上次查全 {0}",
+  followupFrequency: "每 {0} 分钟补查一次",
   followupFinish: "何时结束 · {0}",
   followupEvidence: "已确认的依据",
   followupDraft: "当前草稿",

@@ -43,6 +43,7 @@ export function followupPanel(version: () => string | undefined, zone: () => str
           summary.lastSuccessAt === null ? null : note(t("followupLastChecked", at(summary.lastSuccessAt))),
           summary.lastObservation ? note(summary.lastObservation) : null,
           summary.unavailableReason ? note(summary.unavailableReason) : null,
+          summary.intervalMinutes ? note(t("followupFrequency", summary.intervalMinutes)) : null,
           summary.nextAt ? note(t("lookAgain", at(summary.nextAt))) : null,
           view.state === "open" && summary.reportBy ? note(t("watchReportTime", at(summary.reportBy))) : null, note(t("followupFinish", summary.finishWhen)),
           view.ownerStep ? note(t("followupOwnerStep", view.ownerStep.title, view.ownerStep.day)) : null,

@@ -60,6 +60,7 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: st
       intent: "followup", subject_ref: { type: "work", id: `T${row.todoId}` }, headline: row.title,
       source: facts.sourceLabel || undefined, body: [facts.lastObservation, facts.unavailableReason].filter(Boolean).join("\n") || undefined,
       facts: [{ label: fixed(t, "在等"), value: facts.waitingFor }, ...(facts.lastSuccessAt === null ? [] : [{ label: fixed(t, "上次查全"), value: due(facts.lastSuccessAt) }]),
+        ...(facts.intervalMinutes ? [{ label: fixed(t, "补查间隔"), value: t("{0} 分钟", facts.intervalMinutes) }] : []),
         ...(facts.nextAt === null ? [] : [{ label: fixed(t, "下次看"), value: due(facts.nextAt) }]),
         ...(facts.reportBy === null ? [] : [{ label: fixed(t, "最晚报告"), value: due(facts.reportBy) }]), { label: fixed(t, "何时结束"), value: facts.finishWhen }],
       risk: "low", ...(facts.mode === "reminder" ? {} : { primary: { label: fixed(t, "现在看一眼"), decision: "approve" as const } }),

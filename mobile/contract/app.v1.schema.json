@@ -2617,6 +2617,11 @@
                       }
                     ]
                   },
+                  "intervalMinutes": {
+                    "minimum": 10,
+                    "maximum": 525600,
+                    "type": "integer"
+                  },
                   "waitingFor": {
                     "type": "string"
                   },
@@ -3013,6 +3018,11 @@
                       "type": "string"
                     }
                   ]
+                },
+                "intervalMinutes": {
+                  "minimum": 10,
+                  "maximum": 525600,
+                  "type": "integer"
                 },
                 "waitingFor": {
                   "type": "string"
@@ -4410,6 +4420,11 @@
               "type": "string"
             }
           ]
+        },
+        "intervalMinutes": {
+          "minimum": 10,
+          "maximum": 525600,
+          "type": "integer"
         },
         "waitingFor": {
           "type": "string"

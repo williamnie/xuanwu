@@ -9,6 +9,7 @@ const count = Type.Integer({ minimum: 0 });
 const text = (maxLength: number) => Type.String({ minLength: 1, maxLength });
 export const AppWatchSummarySchema = Type.Object({
   mode: Type.Union([Type.Literal("once"), Type.Literal("ongoing"), Type.Literal("periodic"), Type.Literal("nextCommit"), Type.Literal("reminder")]),
+  intervalMinutes: Type.Optional(Type.Integer({ minimum: 10, maximum: 525600 })),
   waitingFor: Type.String(), sourceLabel: Type.String(), lastSuccessAt: Type.Union([time, Type.Null()]),
   lastObservation: Type.String(), nextAt: Type.Union([time, Type.Null()]), reportBy: Type.Union([time, Type.Null()]),
   finishWhen: Type.String(), unavailableReason: Type.Optional(Type.String()),
