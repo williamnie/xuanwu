@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { feedOf } from "../app/feed.ts";
 import { bench, type Bench } from "../exam/bench.ts";
 import type { ReviewTask } from "../packages/delivery/reviewTypes.ts";
 import { inspectTarget } from "../packages/node/inspectTarget.ts";
@@ -131,4 +132,27 @@ test("明确等两版时在同一待办顺序核对，重启后也不看第三�
   await until(() => expect(b.core.store.get("select state from todos where id=?", result.todoId)?.state).toBe("done"));
   await b.pass(300);
   expect(starts.map(one => one.oid)).toEqual(versions.slice(0, 2));
+}, 12_000);
+
+test("等版选择卡可稍后，原地补查不改变版本或提前弹回", async () => {
+  const { b, put, watch, starts } = await open();
+  const { result } = await (await put(watch)).json();
+  commit("tracked.md", "B");
+  await b.pass(60);
+  const card = () => feedOf(b.core, 0).items.find(one => one.type === "card" && one.card.intent === "watch_pick");
+  await until(() => expect(card()).toBeDefined());
+  const before = card()!;
+  const pick = b.core.snoozes.options(before.id)?.decision;
+  expect(pick?.subjectKey).toBe(`todo:${result.todoId}:pickCommit`);
+  expect(pick?.expiresAt).toBe(watch.reportBy);
+  b.core.snoozes.change(pick!.subjectKey, pick!.version, b.clock.now() + 90_000);
+  expect(card()).toBeUndefined();
+  await b.pass(61);
+  await until(() => expect(b.core.sessionTasks!.read(`todo:${result.todoId}`)!.nextAt).toBeGreaterThan(b.clock.now()));
+  expect(card()).toBeUndefined();
+  expect(feedOf(b.core, 0).status.waiting).toBe(0);
+  await b.pass(30);
+  expect(card()?.id).not.toBe(before.id);
+  expect(feedOf(b.core, 0).status.waiting).toBe(1);
+  expect(starts).toHaveLength(0);
 }, 12_000);
