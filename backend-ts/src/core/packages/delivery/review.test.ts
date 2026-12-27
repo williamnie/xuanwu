@@ -255,7 +255,7 @@ test("配对设备从已核实的会话选 B，重放只认原请求且三端读
   const commits = await (await call(phone, `subjects?key=${encodeURIComponent(key)}&view=commits`)).json() as { version: string; commits: Array<{ sha: string }> };
   expect(commits.commits.map(one => one.sha)).toContain(sha);
   const request = { subjectKey: key, version: commits.version, requestId: "test-review-42", op: "review",
-    sha, requirements: ["时间要用秒"], paths: [file] };
+    sha, requirements: ["时间要用秒"] };
   expect((await call(phone, "subject", { ...request, cwd: "~/elsewhere" })).status).toBe(400);
   expect((await call(node, "subject", request)).status).toBe(404);
   const receipts = await Promise.all([call(phone, "subject", request), call(phone, "subject", request),
@@ -281,4 +281,35 @@ test("配对设备从已核实的会话选 B，重放只认原请求且三端读
     expect.objectContaining({ card: expect.objectContaining({ kind: "delivered", headline: `看完了 · ${sha.slice(0, 12)}`, evidence: [{ label: `${file}:1`, text: "这里用了毫秒" }] }) }),
   ]) });
   expect(starts).toHaveLength(1);
+});
+
+test("选版未填路径时取实际变更，新增与删除各自标出所在的一版", async () => {
+  const added = "docs/next.md";
+  writeFileSync(join(repo, added), "这次新加的说明");
+  rmSync(join(repo, file));
+  git("add", "--", file, added);
+  git("commit", "-qm", "新增并删除");
+  const picked = git("rev-parse", "HEAD");
+  const fake = reviewer("independent", true);
+  fake.run = (job) => {
+    starts.push({ agent: "independent", input: job });
+    job.step({ said: JSON.stringify({ findings: [
+      { text: "删除了原先的说明", path: file, side: "base", line: 1 },
+      { text: "新文件的解释太短", path: added, line: 1 },
+    ], unchecked: [] }) });
+    return { done: Promise.resolve(), stop: async () => true };
+  };
+  const lab = await open([fake]);
+  const handle = lab.core.delivery!.openReview({ ...input(), oid: picked, paths: [] });
+  await until(() => {
+    lab.core.tick();
+    expect(lab.core.delivery!.get(handle.deliveryId)).toMatchObject({
+      phase: "done", oid: picked, paths: [file, added],
+      result: { findings: [{ path: file, side: "base", line: 1 }, { path: added, line: 1 }] },
+    });
+  });
+  expect(starts).toHaveLength(1);
+  expect(starts[0].input.prompt).toContain("这次新加的说明");
+  expect(starts[0].input.prompt).toContain("单位是秒");
+  expect(starts[0].input.prompt).not.toContain("未提交内容");
 });
