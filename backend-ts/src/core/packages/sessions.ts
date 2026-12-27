@@ -120,16 +120,19 @@ export function openSessions(options: SessionsOptions) {
     if (found) files.set(id, found); else if (old) gone.add(id); // 早就停了还找不到的，不用次次再找
     return found;
   }
-  const notes = new Map<string, { mark: string; at: number; state: Record<string, string> }>();
+  const notes = new Map<string, { mark?: string; raw?: string; at: number; state: Record<string, string> }>();
   /** hook 记的一条。有几千条，没变过的不重读。 */
   function noted(name: string): Record<string, string> {
     const had = notes.get(name), at = performance.now();
     // 两天没动静的多半不会再动，一分钟才看一眼。
-    if (had && at - had.at < MINUTE && options.now() - Math.max(Date.parse(had.state.prompt_at) || 0, Date.parse(had.state.stop_at) || 0) > 2 * DAY) return had.state;
-    const path = join(hooks, name), { mtimeMs, size, ino } = statSync(path), mark = `${mtimeMs}:${size}:${ino}`;
+    if (had?.mark && at - had.at < MINUTE && options.now() - Math.max(Date.parse(had.state.prompt_at) || 0, Date.parse(had.state.stop_at) || 0) > 2 * DAY) return had.state;
+    const path = join(hooks, name), { mtimeMs, ctimeMs, size, ino } = statSync(path), mark = `${mtimeMs}:${ctimeMs}:${size}:${ino}`;
     if (had?.mark === mark) { had.at = at; return had.state; }
-    const state = JSON.parse(readFileSync(path, "utf8")) as Record<string, string>;
-    notes.set(name, { mark, at, state });
+    // 连续等长改写时，文件系统给出的 ctime 也可能相同。刚写过的先比原文，满一秒后再读一次才缓存文件标记。
+    const stable = Date.now() - ctimeMs >= 1000;
+    const raw = readFileSync(path, "utf8");
+    const state = had?.raw === raw ? had.state : JSON.parse(raw) as Record<string, string>;
+    notes.set(name, stable ? { mark, at, state } : { raw, at, state });
     return state;
   }
   /** 最近几天的，新的在前。主人不让看的项目不算。 */
