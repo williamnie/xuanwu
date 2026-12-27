@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from "node:path";
 import { agentReplyAsksUser, summarizeAgentReply } from "../../../app/agentSessionSummary.ts";
 import type { AppCard } from "../../../app/appContract.ts";
-import type { AppAgentSession, AppAgentSessionList } from "../../../app/appSessionContract.ts";
+import type { AppAgentSession, AppAgentSessionList, AppSessionMessage } from "../../../app/appSessionContract.ts";
 import { type ContinuationUpdate, isContinuationUpdate } from "../../../app/sessionContinuationTypes.ts";
 import type { ApprovalPrompt } from "../../../providers/core/approvalPrompt.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
@@ -16,7 +16,7 @@ import type { Answer, Ask, Exchange, Heard } from "./ear.ts";
 /** 一台连着的电脑，问得到它上面的会话。 */
 export interface Site { name: string; id?: string; ask(ask: Ask, ms?: number): Promise<Answer> }
 /** 主人从手机、桌宠送进会话的一句。 */
-interface Note { id: string; client: string; key: string; site: string; heard: Heard; text: string; status: ContinuationUpdate["status"]; reason?: string; said?: string; approval?: ApprovalPrompt; /** 点过的那条授权。 */ answered?: string; /** 已经交给那台电脑，再也不重发。 */ handed: boolean; at: number; changed: number }
+interface Note { id: string; client: string; key: string; site: string; deviceId?: string; actor?: string; version?: string; heard: Heard; text: string; status: ContinuationUpdate["status"]; reason?: string; said?: string; approval?: ApprovalPrompt; /** 点过的那条授权。 */ answered?: string; /** 已经交给那台电脑，再也不重发。 */ handed: boolean; at: number; changed: number }
 interface Book { /** 插件什么时候接上的，之前停着的不补提。 */ since: number; /** 每个会话看到哪一刻了。 */ seen: Record<string, number>; notes: Note[] }
 interface Options { dir: string; now(): number; sites(): Site[]; /** 多久问一遍各台电脑，毫秒。 */ pace?: number; /** 第几次没成，隔多久再试。 */ wait?(tries: number): number }
 
@@ -44,7 +44,7 @@ export function remotePackage(o: Options): Package {
   const book: Book = { seen: {}, notes: [], ...(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Partial<Book> : {}) } as Book;
   book.since ??= o.now();
   const save = () => {
-    book.notes = book.notes.slice(-200);
+    book.notes = book.notes.filter((note, index) => !over(note) || index >= book.notes.length - 200);
     for (const [key, at] of Object.entries(book.seen)) if (o.now() - at > 30 * DAY) delete book.seen[key];
     writeFileSync(`${file}.new`, JSON.stringify(book), { mode: 0o600 });
     renameSync(`${file}.new`, file);
@@ -56,28 +56,31 @@ export function remotePackage(o: Options): Package {
     return text.startsWith("没送到：") ? t("{0}：{1}", t("没送到"), fixed(t, text.slice(4))) : fixed(t, text);
   };
   /** 每台上次说的。 */
-  let known = new Map<string, Heard[]>();
+  let known: Array<{ site: string; deviceId?: string; list: Heard[] }> = [];
   /** 正在办的那句：什么时候再试，试了几次，连着几次说没收到。 */
-  const going = new Map<string, { next: number; tries: number; lost: number; on: boolean }>();
+  const going = new Map<string, { next: number; tries: number; lost: number; on: boolean; current?: () => boolean }>();
 
   const site = (name: string) => o.sites().find(one => one.name === name);
-  const all = () => [...known].flatMap(([name, list]) => list.map(heard => ({ site: name, heard })));
-  const subjectOf = (siteName: string, heard: Heard) => {
-    const id = site(siteName)?.id;
-    return id ? "session:" + createHash("sha256").update(JSON.stringify([id, heard.agent, heard.id])).digest("hex") : undefined;
-  };
+  const noteSite = (note: Note) => note.deviceId ? o.sites().find(one => one.id === note.deviceId) : site(note.site);
+  const all = () => known.flatMap(({ site, deviceId, list }) => list.map(heard => ({ site, deviceId, heard })));
+  const subjectOf = (deviceId: string | undefined, heard: Heard) =>
+    deviceId ? "session:" + createHash("sha256").update(JSON.stringify([deviceId, heard.agent, heard.id])).digest("hex") : undefined;
+  const turnVersion = (key: string, heard: Heard) => createHash("sha256").update(JSON.stringify([key, heard.cwd, heard.promptAt, heard.ended])).digest("hex");
+  const stableKey = (id: string | undefined, heard: Heard) => subjectOf(id, heard) ?? keyOf(heard);
+  const locate = (found: { site: string; deviceId?: string }) => found.deviceId ? o.sites().find(one => one.id === found.deviceId) : site(found.site);
   const latest = (key: string) => book.notes.findLast(note => note.key === key);
   function refresh(): Promise<void> {
-    return asking ??= Promise.all(o.sites().map(async one => [one.name, await one.ask({ do: "list" }, 8000).catch(() => []) as Heard[]] as const))
-      .then(lists => { known = new Map(lists); }).finally(() => { asking = undefined; last = Date.now(); });
+    return asking ??= Promise.all(o.sites().map(async one => ({ site: one.name, deviceId: one.id,
+      list: await one.ask({ do: "list" }, 8000).catch(() => []) as Heard[] })))
+      .then(lists => { known = lists; }).finally(() => { asking = undefined; last = Date.now(); });
+  }
+  function match(key: string) {
+    const matches = all().filter(one => key.startsWith("session:") ? subjectOf(one.deviceId, one.heard) === key : keyOf(one.heard) === key);
+    return matches.length === 1 ? matches[0] : undefined;
   }
   async function find(key: string) {
-    const hit = () => {
-      const matches = all().filter(one => key.startsWith("session:") ? subjectOf(one.site, one.heard) === key : keyOf(one.heard) === key);
-      return matches.length === 1 ? matches[0] : undefined;
-    };
-    if (!hit()) await refresh();
-    return hit();
+    if (!match(key)) await refresh();
+    return match(key);
   }
 
   // —— 送话 ——
@@ -93,14 +96,16 @@ export function remotePackage(o: Options): Package {
     save();
     host?.changed();
   }
-  async function step(note: Note, turn: { next: number; tries: number; lost: number }): Promise<void> {
-    const there = site(note.site), again = () => { turn.next = Date.now() + wait(turn.tries++); };
+  async function step(note: Note, turn: { next: number; tries: number; lost: number; current?: () => boolean }): Promise<void> {
+    const there = noteSite(note), again = () => { turn.next = Date.now() + wait(turn.tries++); };
     const target = { agent: note.heard.agent as "claude", session_id: note.heard.id, cwd: note.heard.cwd };
     if (note.handed) {
       turn.next = Date.now() + Math.min(wait(0), 2000);
       const update = there && await there.ask({ do: "status", message_id: note.id }, 5000).catch(() => undefined) as ContinuationUpdate | null | undefined;
       // 没连着就等它回来，不当成没送到。
-      if (update === null) { if (++turn.lost >= 3) apply(note, { status: "failed", reason: `没送到：${note.reason ?? "那台电脑说没收到"}` }); }
+      if (update === null && ++turn.lost >= 3) apply(note, note.actor
+        ? { status: "sending", reason: "这句可能已经送到，正在向原电脑核查" }
+        : { status: "failed", reason: `没送到：${note.reason ?? "那台电脑说没收到"}` });
       else if (update && isContinuationUpdate(update)) { turn.lost = 0; apply(note, update); }
       return;
     }
@@ -110,28 +115,45 @@ export function remotePackage(o: Options): Package {
     if (closed) return;
     if (can && !can.can_reply) return apply(note, { status: "failed", reason: can.reason || "现在送不进去" });
     if (!can || can.busy) { apply(note, { status: "sending", reason: can ? "它还在干活，停下就送" : "那台电脑没回音，再问问" }); return again(); }
+    if (note.version) {
+      const list = await there.ask({ do: "list" }, 8000).catch(() => undefined);
+      if (closed) return;
+      if (!turn.current?.()) return apply(note, { status: "failed", reason: "回话入口已经失效，这句没送" });
+      if (!Array.isArray(list)) return again();
+      const found = (list as Heard[]).find(one => one.agent === note.heard.agent && one.id === note.heard.id);
+      if (!found || turnVersion(note.key, found) !== note.version || noteSite(note)?.id !== note.deviceId) {
+        return apply(note, { status: "failed", reason: "原会话已经变了，这句没送" });
+      }
+    }
     // 先记下再送：送到一半断了，只去问，不重发。
     note.handed = true;
     save();
     try {
-      const update = await there.ask({ do: "send", input: { ...target, message_id: note.id, text: note.text } }, 45_000) as ContinuationUpdate;
+      const update = await there.ask({ do: "send", ...(note.version ? { expectedPromptAt: note.heard.promptAt } : {}), input: { ...target, message_id: note.id, text: note.text } }, 45_000) as ContinuationUpdate;
       if (update.status === "sending" && update.reason) { note.handed = false; save(); apply(note, { status: "sending", reason: "它还在干活，停下就送" }); return again(); }
       apply(note, update);
     } catch (error) { note.reason = words(error); save(); }
   }
+  const checkText = (text: string) => {
+    if (!text.trim() || text.length > 4000) throw new Refused("话是空的，或者太长");
+    if (text.trimStart().startsWith("/")) throw new Refused("/ 开头的是命令，要在电脑上打");
+    if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) throw new Refused("里面有终端不认的字符");
+  };
   async function say(key: string, body: Record<string, unknown>) {
     const { text, client_message_id: client } = body;
     if (typeof text !== "string" || !text.trim() || text.length > 4000 || typeof client !== "string" || !/^[\w-]{8,100}$/.test(client)) throw new SyntaxError("话是空的，或者太长");
-    const said = text.trim(), before = book.notes.find(note => note.key === key && note.client === client);
+    const said = text.trim();
+    const hit = await find(key), there = hit && locate(hit);
+    if (!hit || !there) throw new Refused("那台电脑没连着，或者没有这个会话了");
+    const original = keyOf(hit.heard);
+    key = stableKey(hit.deviceId, hit.heard);
+    const before = book.notes.find(note => !note.actor && (note.key === key || note.key === original && note.site === hit.site) && note.client === client);
     const answer = (note: Note) => ({ value: viewOf(note), did: before ? undefined : `主人给自己的 ${NAMES[note.heard.agent]} 回了一句（${note.heard.project}）${note.status === "failed" ? "，没送到" : ""}` });
     if (before) { if (before.text !== said) throw new Refused("这句的编号用过了"); return answer(before); }
-    if (said.startsWith("/")) throw new Refused("/ 开头的是命令，要在电脑上打");
-    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(said)) throw new Refused("里面有终端不认的字符");
-    const hit = await find(key), there = hit && site(hit.site);
-    if (!hit || !there) throw new Refused("那台电脑没连着，或者没有这个会话了");
-    const pending = latest(key);
+    checkText(said);
+    const pending = latest(key) ?? book.notes.findLast(note => note.key === original && note.site === hit.site);
     if (pending && !over(pending)) throw new Refused("上一句它还没办完，等它停下再说");
-    const { heard } = hit, note: Note = { id: crypto.randomUUID(), client, key, site: hit.site, heard, text: said, status: "sending", handed: false, at: o.now(), changed: o.now() };
+    const { heard } = hit, note: Note = { id: crypto.randomUUID(), client, key, site: hit.site, deviceId: there.id, heard, text: said, status: "sending", handed: false, at: o.now(), changed: o.now() };
     // 先占住位置，两台设备一起按也只有一句。
     book.notes.push(note);
     const turn = { next: Infinity, tries: 0, lost: 0, on: false };
@@ -144,11 +166,35 @@ export function remotePackage(o: Options): Package {
     return answer(note);
   }
 
+  async function replySession(key: string, version: string, text: string, client: string, actor: string, current: () => boolean): Promise<AppSessionMessage> {
+    checkText(text);
+    await refresh();
+    if (!current()) throw new Refused("这个入口的凭据已经失效");
+    const before = book.notes.find(note => note.actor === actor && note.client === client);
+    if (before) {
+      if (before.key !== key || before.text !== text || before.version !== version) throw new Refused("这句的编号用过了");
+      return viewOf(before);
+    }
+    const hit = match(key);
+    const there = hit && locate(hit);
+    if (!hit || !there?.id || hit.heard.ended || version !== turnVersion(key, hit.heard)) throw new Refused("原会话已经变了，请重新打开");
+    const pending = latest(key) ?? book.notes.findLast(note => note.site === hit.site && note.key === keyOf(hit.heard));
+    if (pending && !over(pending)) throw new Refused("上一句它还没办完，等它停下再说");
+    const note: Note = { id: crypto.randomUUID(), actor, client, key, version, site: hit.site, deviceId: there.id, heard: hit.heard,
+      text, status: "sending", handed: false, at: o.now(), changed: o.now() };
+    book.notes.push(note);
+    book.seen[key] = Math.max(book.seen[key] ?? 0, hit.heard.stopAt);
+    save();
+    going.set(note.id, { next: 0, tries: 0, lost: 0, on: false, current });
+    host?.changed();
+    return viewOf(note);
+  }
+
   // —— 卡 ——
 
   function cardsOf(time: (at: number) => string): AppCard[] {
     const t = host?.translate?.() ?? chinese;
-    const live = new Map(all().map(({ heard }) => [keyOf(heard), heard])), now = o.now();
+    const live = new Map(all().map(({ deviceId, heard }) => [stableKey(deviceId, heard), heard])), now = o.now();
     // 那台断开了，送话的结果照样要说。
     for (const note of book.notes) if (!live.has(note.key) && now - note.changed < DAY) live.set(note.key, { ...note.heard, ended: true });
     return [...live].flatMap(([key, heard]): AppCard[] => {
@@ -193,15 +239,17 @@ export function remotePackage(o: Options): Package {
     return { message_id: note.id, client_message_id: note.client, status: note.status, ...(note.reason ? { reason: reasonOf(note.reason) } : {}), ...(turn ? { turn_seq: turn } : { text: note.text }), ...(note.approval ? { approval: note.approval } : {}), created_at: iso(note.at), updated_at: iso(note.changed) };
   }
   async function detail(key: string): Promise<AppAgentSession | undefined> {
-    const hit = await find(key), there = hit && site(hit.site);
+    const hit = await find(key), there = hit && locate(hit);
     if (!hit || !there) return undefined;
-    const { heard } = hit, originalKey = keyOf(heard), pending = latest(originalKey), waiting = pending && !over(pending);
+    const { heard } = hit, originalKey = keyOf(heard), subjectKey = subjectOf(hit.deviceId, heard);
+    const notes = book.notes.filter(note => note.key === subjectKey || note.key === originalKey && note.site === hit.site).slice(-20);
+    const pending = notes.at(-1), waiting = pending && !over(pending);
     const [turns, can] = await Promise.all([
       there.ask({ do: "read", agent: heard.agent, id: heard.id }, 20_000) as Promise<Exchange[] | null>,
       waiting ? { can_reply: false, reason: reasonOf(pending.reason ?? "上一句它还在办，请等它停下再说") } : (there.ask({ do: "inspect", target: { agent: heard.agent as "claude", session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<AppAgentSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
     ]);
     if (!turns) return undefined;
-    const notes = book.notes.filter(note => note.key === originalKey).slice(-20), taken = new Map<number, string>();
+    const taken = new Map<number, string>();
     // 送进去的话已经在对话里了，认出是哪一轮，页面上就不会出现两遍。
     const messages = notes.toReversed().map(note => {
       const at = turns.findLastIndex((turn, i) => !taken.has(i) && !!turn.user && same(turn.user, redactSensitiveText(note.text)) && turn.at >= note.at - 5 * MINUTE);
@@ -209,34 +257,34 @@ export function remotePackage(o: Options): Package {
       return viewOf(note, at + 1);
     }).reverse();
     return {
-      contract: "app.agent_session.v1", id: key, subject_key: subjectOf(hit.site, heard), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, open: !heard.ended, last_active_at: iso(Math.max(heard.promptAt, heard.stopAt)), resume_command: resume(heard),
+      contract: "app.agent_session.v1", id: key, ...(subjectKey ? { subject_key: subjectKey, version: turnVersion(subjectKey, heard) } : {}), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, open: !heard.ended, last_active_at: iso(Math.max(heard.promptAt, heard.stopAt)), resume_command: resume(heard),
       continuation: can, messages, turns: turns.map((turn, i) => ({ seq: i + 1, ...(taken.has(i) ? { message_id: taken.get(i)! } : {}), ...(turn.user ? { user: turn.user } : {}), ...(turn.assistant ? { assistant: turn.assistant } : {}), at: iso(turn.at) })),
     };
   }
   /** 停下来了，最后一句在问主人，主人还没看过。 */
-  const asksOwner = (heard: Heard) => !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > (book.seen[keyOf(heard)] ?? 0) && agentReplyAsksUser(heard.said);
+  const asksOwner = (id: string | undefined, heard: Heard) => !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > (book.seen[stableKey(id, heard)] ?? 0) && agentReplyAsksUser(heard.said);
   async function list(): Promise<AppAgentSessionList> {
-    if (!known.size) await refresh();
-    return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard, site }) => ({ heard, site, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, site, at }) => {
+    if (!known.length) await refresh();
+    return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard, deviceId }) => ({ heard, deviceId, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, deviceId, at }) => {
       const summary = summarizeAgentReply(heard.said);
-      return { id: keyOf(heard), subject_key: subjectOf(site, heard), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: asksOwner(heard), last_active_at: iso(at) };
+      return { id: keyOf(heard), subject_key: subjectOf(deviceId, heard), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, machine_key: deviceId, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: asksOwner(deviceId, heard), busy: heard.busy, last_active_at: iso(at) };
     }) };
   }
 
   return {
-    id: "remote", actions: [],
+    id: "remote", actions: [], replySession,
     async reviewSessions() {
       await refresh();
-      return all().flatMap(({ site, heard }) => {
-        const key = subjectOf(site, heard);
+      return all().flatMap(({ site, deviceId, heard }) => {
+        const key = subjectOf(deviceId, heard);
         return key ? [{ key, title: heard.title, project: heard.project, machine: site }] : [];
       }).slice(0, 50);
     },
     async reviewTarget(key) {
       if (!/^session:[0-9a-f]{64}$/.test(key)) return undefined;
       await refresh();
-      const hit = all().find(one => subjectOf(one.site, one.heard) === key);
-      const nodeId = hit && site(hit.site)?.id;
+      const hit = all().find(one => subjectOf(one.deviceId, one.heard) === key);
+      const nodeId = hit && locate(hit)?.id;
       return hit && nodeId ? { nodeId, cwd: hit.heard.cwd, authorAgent: hit.heard.agent } : undefined;
     },
     open(given) {
@@ -261,7 +309,7 @@ export function remotePackage(o: Options): Package {
     page: {
       name: "会话",
       // 名单有几十条，点开这一页才拿。
-      view: () => ({ asking: all().filter(({ heard }) => asksOwner(heard)).length }),
+      view: () => ({ asking: all().filter(({ deviceId, heard }) => asksOwner(deviceId, heard)).length }),
       async show(item) {
         if (!item) return await list();
         const got = await detail(item);
@@ -273,7 +321,7 @@ export function remotePackage(o: Options): Package {
     phone: {
       cards: cardsOf,
       async press(card, { decision, choice_id }) {
-        const key = card.subject_ref.id, note = latest(key), name = NAMES[key.split(":")[0]];
+        const key = card.subject_ref.id, note = latest(key), name = NAMES[note?.heard.agent ?? (await find(key))?.heard.agent ?? key.split(":")[0]];
         if (card.intent !== "session_approval") {
           if (decision !== "approve") throw new Refused("这张卡没有这个选项");
           book.seen[key] = Math.max(o.now(), note?.changed ?? 0);
@@ -281,7 +329,7 @@ export function remotePackage(o: Options): Package {
           return `主人看过了 ${name} 那个会话的提醒`;
         }
         const approval = note?.approval, option = decision === "reject" ? approval?.options.find(one => one.kind === "deny") : approval?.options.find(one => one.kind !== "deny" && (choice_id === undefined ? one.kind === "allow_once" : one.id === choice_id));
-        const there = note && site(note.site);
+        const there = note && noteSite(note);
         if (!note || !approval || !there) throw new Refused("这个批准已经过去了，或者那台电脑没连着");
         if (!option || (decision !== "approve" && decision !== "reject")) throw new Refused("这张卡没有这个选项");
         try { await there.ask({ do: "approve", answer: { message_id: note.id, approval_id: approval.id, option: option.id } }, 10_000); } catch (error) { throw new Refused(words(error)); }
@@ -294,7 +342,7 @@ export function remotePackage(o: Options): Package {
         const [, id, act] = /^agent-sessions\/([^/]+)(\/messages)?$/.exec(path) ?? [];
         if (!id || !!act !== !!body) return undefined;
         const key = decodeURIComponent(id);
-        if (body) return key.startsWith("session:") ? undefined : await say(key, body);
+        if (body) return await say(key, body);
         const value = await detail(key);
         return value && { value };
       },

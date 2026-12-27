@@ -1,5 +1,5 @@
 import { Value } from "@sinclair/typebox/value";
-import { AppAnswerSubjectSchema, AppPrepareEffectSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTodoChangeSchema,
+import { AppAnswerSubjectSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTodoChangeSchema,
   type AppAnswerSubject, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTodoChange } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import { projectSubjects, subjectProjection, subjectVersion } from "./subjects.ts";
@@ -84,6 +84,40 @@ function reviewFields(args: AppSubjectReview) {
 }
 
 export async function writeSubject(core: Core, body: unknown, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
+  if (Value.Check(AppReplySessionSchema, body)) {
+    if (!owner.current()) return unauthorized();
+    const { subjectKey, version, text, requestId } = body, { actor } = owner;
+    const hash = subjectVersion([body.op, subjectKey, version, text]);
+    const replay = () => {
+      const found = receipt(core, actor, requestId);
+      return found && (found.payload_hash === hash ? json(JSON.parse(found.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上"));
+    };
+    const previous = replay();
+    if (previous) return previous;
+    const remote = core.packages.find(one => one.replySession);
+    if (!remote?.replySession) return notFound();
+    try {
+      const result = await remote.replySession(subjectKey, version, text, requestId, actor, () => {
+        if (!owner.current()) return false;
+        const found = receipt(core, actor, requestId);
+        return !found || found.payload_hash === hash;
+      });
+      if (!owner.current()) return unauthorized();
+      return core.store.tx(() => {
+        const before = replay();
+        if (before) return before;
+        const answer = { requestId, subjectKey, state: "applied", result };
+        const now = core.clock.now();
+        core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)",
+          actor, requestId, subjectKey, body.op, version, hash, answer.state, JSON.stringify(answer), now, now);
+        return json(answer);
+      });
+    } catch (error) {
+      if (error instanceof Refused) return problem(409, error.message);
+      throw error;
+    }
+  }
+  if ((body as { op?: unknown } | null)?.op === "replySession") return problem(400, "回话请求没写对");
   if (Value.Check(AppPrepareEffectSchema, body)) return await prepareEffect(core, body, owner);
   if (Value.Check(AppTodoChangeSchema, body) || Value.Check(AppSnoozeSubjectSchema, body) || Value.Check(AppAnswerSubjectSchema, body)) return updateSubject(core, body, owner);
   const delivery = core.delivery;

@@ -58,6 +58,9 @@ export const AppPrepareEffectReceiptSchema = Type.Object({
   result: Type.Object({ effectId: Type.String(), actionRef: Type.String() }, strict),
 }, { ...strict, $id: "app.prepare_effect_receipt.v1" });
 const requestId = Type.String({ pattern: "^[A-Za-z0-9_-]{8,100}$" });
+export const AppReplySessionSchema = Type.Object({
+  op: Type.Literal("replySession"), subjectKey: key, version, requestId, text: text(4000),
+}, { ...strict, $id: "app.reply_session.v1" });
 const day = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
 const nullableDay = Type.Union([Type.Null(), day]);
 const timestamp = Type.Union([Type.Null(), time]);

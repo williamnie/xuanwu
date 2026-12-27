@@ -11,7 +11,7 @@ export const AppSessionMessageSchema = Type.Object({
   status: literals(["sending", "delivered", "running", "completed", "failed", "waiting_approval"] as const),
   reason: Type.Optional(Type.String()), turn_seq: Type.Optional(Type.Integer({ minimum: 1 })),
   text: Type.Optional(Type.String({ maxLength: 4000 })),
-  /** 在等你授权时 agent 给的原生选项（网页会话页直接点；App / 桌宠走加急卡）。 */
+  /** 在等你授权时 agent 给的原生选项，由 App 和桌宠的加急卡处理。 */
   approval: Type.Optional(Type.Object({
     id: text, tool: Type.String(), detail: Type.String(),
     options: Type.Array(Type.Object({
@@ -21,6 +21,7 @@ export const AppSessionMessageSchema = Type.Object({
   }, { additionalProperties: false })),
   created_at: isoTime, updated_at: isoTime
 }, { $id: "app.session_message.v1", additionalProperties: false });
+export type AppSessionMessage = Static<typeof AppSessionMessageSchema>;
 export const AppSessionSaySchema = Type.Object({
   text: Type.String({ minLength: 1, maxLength: 4000 }),
   client_message_id: Type.String({ minLength: 8, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$" })
@@ -30,6 +31,7 @@ export const AppAgentSessionSchema = Type.Object({
   contract: Type.Literal("app.agent_session.v1"),
   id: text,
   subject_key: Type.Optional(Type.String({ pattern: "^session:[0-9a-f]{64}$" })),
+  version: Type.Optional(Type.String({ pattern: "^[0-9a-f]{64}$" })),
   agent: literals(EXTERNAL_AGENTS),
   /** 工作目录最后一段。 */
   project: Type.String(),
@@ -67,8 +69,10 @@ export const AppAgentSessionSummarySchema = Type.Object({
   machine: Type.String(),
   title: Type.String(),
   summary: Type.Optional(Type.String()),
+  machine_key: Type.Optional(Type.String()),
   open: Type.Boolean(),
   asking: Type.Boolean(),
+  busy: Type.Optional(Type.Boolean()),
   last_active_at: isoTime
 }, { additionalProperties: false });
 export type AppAgentSessionSummary = Static<typeof AppAgentSessionSummarySchema>;

@@ -6,11 +6,11 @@ import { redactSensitiveText } from "../../../util/redact.ts";
 import { type DailySession, type Session, type SessionsOptions, openSessions } from "../sessions.ts";
 
 /** 主人自己开的一个会话，现在什么样。 */
-export interface Heard { agent: string; id: string; cwd: string; project: string; branch: string; host: string; title: string; /** 最后答的那段。 */ said: string; promptAt: number; stopAt: number; ended: boolean }
+export interface Heard { agent: string; id: string; cwd: string; project: string; branch: string; host: string; title: string; /** 最后答的那段。 */ said: string; promptAt: number; stopAt: number; ended: boolean; busy?: boolean }
 export interface Exchange { user?: string; assistant?: string; at: number }
 /** 往会话里送话的那一层，用的是老玄武测过的。 */
 export type Mouth = Required<Pick<SessionContinuationExecutor, "inspect" | "send" | "status" | "approve">>;
-export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | { do: "read"; agent: string; id: string } | { do: "inspect"; target: SessionTarget } | { do: "send"; input: ContinuationInput } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
+export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | { do: "read"; agent: string; id: string } | { do: "inspect"; target: SessionTarget } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
 export type Answer = DailySession[] | Heard[] | Exchange[] | ContinuationCapability | ContinuationUpdate | null;
 
 const DAYS = 7, MOST = 50, TURNS = 30;
@@ -44,7 +44,7 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
   }
   const mine = (days = DAYS) => sessions.recent(days).filter(one => { try { return look(one).own; } catch { return false; } });
   const find = (agent: string, id: string) => mine().find(one => one.agent === agent && one.id === id);
-  const heard = (one: Session): Heard => ({ agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host, title: sessions.title(one), said: redactSensitiveText(look(one).said).slice(-4000), promptAt: one.promptAt, stopAt: one.stopAt, ended: one.endAt > Math.max(one.promptAt, one.stopAt) });
+  const heard = (one: Session): Heard => ({ agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host, title: sessions.title(one), said: redactSensitiveText(look(one).said).slice(-4000), promptAt: one.promptAt, stopAt: one.stopAt, ended: one.endAt > Math.max(one.promptAt, one.stopAt), busy: sessions.busy(one) });
   /** Codex 忙不忙，送话那一层自己看得准。Claude 开在普通终端里的它看不见，靠 hook 记的。 */
   const busy = (one: Session) => one.agent === "claude" && sessions.busy(one);
   function read(agent: string, id: string): Exchange[] | null {
@@ -81,6 +81,9 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
       }
       if (ask.do === "send") {
         const { one, mouth } = target(ask.input);
+        if (ask.expectedPromptAt !== undefined && (one.promptAt !== ask.expectedPromptAt || one.endAt > Math.max(one.promptAt, one.stopAt))) {
+          return { message_id: ask.input.message_id, status: "failed", reason: "原会话已经变了，这句没送" };
+        }
         return busy(one) ? { message_id: ask.input.message_id, status: "sending", reason: BUSY } : await mouth.send(ask.input, () => undefined);
       }
       const mouth = options.mouth?.();
