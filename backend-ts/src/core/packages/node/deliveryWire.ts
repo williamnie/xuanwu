@@ -15,7 +15,8 @@ const attempt = Type.Object({
 });
 const paths = Type.Array(location, { minItems: 1, maxItems: 32, uniqueItems: true });
 const input = { cwd: location, block: Type.Array(location, { maxItems: 256 }) };
-const local = Type.Object({ ...input, kind: Type.Literal("local"), paths: Type.Optional(paths), includeDirty: Type.Optional(Type.Literal(true)) });
+const history = Type.Object({ base: oid, tip: Type.Optional(oid), offset: Type.Optional(time) }, { additionalProperties: false });
+const local = Type.Object({ ...input, kind: Type.Literal("local"), paths: Type.Optional(paths), includeDirty: Type.Optional(Type.Literal(true)), history: Type.Optional(history) });
 const candidate = Type.Object({ ...input, kind: Type.Literal("candidate"), oid: oidInput, base: Type.Optional(oidInput), paths: Type.Optional(paths), allowMissing: Type.Optional(Type.Literal(true)) });
 const strict = { additionalProperties: false };
 const request = Type.Union([
@@ -44,7 +45,10 @@ const dirty = Type.Object({
 }, strict);
 export type DirtyFile = Static<typeof dirty>;
 export const DIRTY_LIMIT = 512;
-const localFacts = Type.Object({ ...identity, recent, dirty: Type.Optional(Type.Array(dirty, { maxItems: DIRTY_LIMIT })), hasRemote: Type.Optional(Type.Boolean()) }, strict);
+const historyCommit = Type.Object({ oid, parent: oid, merge: Type.Boolean(), change: Type.Union([Type.Literal("A"), Type.Literal("M"), Type.Literal("D"), Type.Literal("T")]) }, strict);
+const historyPage = Type.Object({ base: oid, tip: oid, offset: time, next: Type.Union([time, Type.Null()]), commits: Type.Array(historyCommit, { maxItems: 25 }) }, strict);
+export type HistoryPage = Static<typeof historyPage>;
+const localFacts = Type.Object({ ...identity, recent, dirty: Type.Optional(Type.Array(dirty, { maxItems: DIRTY_LIMIT })), hasRemote: Type.Optional(Type.Boolean()), history: Type.Optional(historyPage) }, strict);
 const candidateFacts = Type.Object({
   ...identity, oid, tree: oid, parents: Type.Array(oid, { maxItems: 64 }), base: Type.Optional(oid),
   scope: paths, missingPaths: Type.Array(location, { maxItems: 32, uniqueItems: true }),
@@ -87,9 +91,14 @@ export function inspectAnswer(value: unknown, ask: InspectAsk): value is Inspect
   const link = inspectLink(ask);
   if (JSON.stringify(inspectLink(result)) !== JSON.stringify(link)) return false;
   if (!result.ok) return true;
-  if (result.kind === "local") return ask.kind === "local" && (ask.includeDirty
-    ? result.facts.dirty !== undefined && typeof result.facts.hasRemote === "boolean"
-    : result.facts.dirty === undefined && result.facts.hasRemote === undefined);
+  if (result.kind === "local") {
+    if (ask.kind !== "local") return false;
+    const page = result.facts.history, requested = ask.history;
+    if (requested ? !page || page.base !== requested.base || requested.tip && page.tip !== requested.tip ||
+      page.offset !== (requested.offset ?? 0) || page.next !== null && page.next !== page.offset + 25 : page !== undefined) return false;
+    return ask.includeDirty ? result.facts.dirty !== undefined && typeof result.facts.hasRemote === "boolean"
+      : result.facts.dirty === undefined && result.facts.hasRemote === undefined;
+  }
   const { files, oid, base, scope, missingPaths } = result.facts;
   if (ask.kind !== "candidate" || !oid.startsWith(ask.oid.toLowerCase())) return false;
   if (ask.paths && (scope.length !== ask.paths.length || !ask.paths.every((path, i) => scope[i] === path))) return false;

@@ -3,7 +3,7 @@ import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Log } from "../../package.ts";
 import { FileDoor, type FileRules, holdsKey } from "../files.ts";
-import { type GitIdentity, INSPECT_TIMEOUT, type InspectAsk, type InspectFile, type InspectReason, type InspectResult, MATERIAL_BYTES, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
+import { type GitIdentity, type HistoryPage, INSPECT_TIMEOUT, type InspectAsk, type InspectFile, type InspectReason, type InspectResult, MATERIAL_BYTES, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
 import { workingFiles } from "./workingFiles.ts";
 
 export class InspectionError extends Error {
@@ -168,6 +168,43 @@ async function changedPaths(git: Git, oid: string, base: string | undefined, par
   return paths;
 }
 
+type HistoryRequest = NonNullable<Extract<InspectAsk, { kind: "local" }>["history"]>;
+const HISTORY_PAGE = 25;
+
+async function firstParentDistance(git: Git, base: string, tip: string): Promise<number> {
+  const count = Number(await line(git, ["rev-list", "--count", "--first-parent", `${base}..${tip}`]));
+  if (!Number.isSafeInteger(count) || count < 0) return refuse("unknown");
+  const at = await line(git, ["rev-list", "--first-parent", "--max-count=1", `--skip=${count}`, tip]);
+  if (at !== base) return refuse("changed");
+  return count;
+}
+
+async function historyAt(git: Git, identity: GitIdentity, path: string, request: HistoryRequest): Promise<HistoryPage> {
+  const { base, offset = 0 } = request, { head, branch, objectFormat, gitDir } = identity;
+  if (!head || !branch || lstatSync(join(gitDir, "shallow"), { throwIfNoEntry: false })) return refuse("unsupported");
+  const tip = request.tip ?? head;
+  if (await commitOf(git, base, objectFormat) !== base || await commitOf(git, tip, objectFormat) !== tip) return refuse("missingObject");
+  if (head !== tip) await firstParentDistance(git, tip, head);
+  const distance = await firstParentDistance(git, base, tip);
+  if (offset > distance || offset > 0 && !request.tip) return refuse("changed");
+  const size = Math.min(HISTORY_PAGE, distance - offset), commits: HistoryPage["commits"] = [];
+  if (size) {
+    const rows = await line(git, ["rev-list", "--first-parent", "--parents", `--max-count=${size}`, `--skip=${distance - offset - size}`, tip]);
+    const entries = rows.split("\n").reverse();
+    if (entries.length !== size) return refuse("changed");
+    for (const entry of entries) {
+      const [oid, parent, ...others] = entry.split(" ");
+      if (![oid, parent, ...others].every(one => HEX.test(one))) return refuse("missingObject");
+      const data = decode((await git(["diff-tree", "-r", "--no-commit-id", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", parent, oid, "--", path]))!);
+      if (!data) continue;
+      const [change, actual, ...extra] = splitZ(data);
+      if (actual !== path || extra.length || change !== "A" && change !== "M" && change !== "D" && change !== "T") return refuse("ambiguous");
+      commits.push({ oid, parent, merge: others.length > 0, change });
+    }
+  }
+  return { base, tip, offset, next: offset + size < distance ? offset + size : null, commits };
+}
+
 export async function inspectTarget(input: unknown, options: {
   home: string; work: string; rules: FileRules; now(): number; log: Log; signal?: AbortSignal;
 }): Promise<InspectResult> {
@@ -195,6 +232,7 @@ export async function inspectTarget(input: unknown, options: {
       checkMetadata(metadata);
     };
     if (kind === "local") {
+      if (input.history && (paths?.length !== 1 || input.includeDirty)) return refuse("denied");
       const log = identity.head ? decode((await git(["log", "-25", "-z", "--format=%H%x00%ct%x00%s", identity.head, "--", ...paths ?? []]))!) : "";
       const rows = splitZ(log), recent = [];
       for (let i = 0; i < rows.length; i += 3) {
@@ -204,8 +242,13 @@ export async function inspectTarget(input: unknown, options: {
       }
       const dirty = input.includeDirty ? await workingFiles({ git, root, head: identity.head, door, log: options.log, refuse, allowedPath: relativeFile }) : undefined;
       const remotes = dirty && await git(["config", "--null", "--name-only", "--get-regexp", "^remote\\..*\\.(url|pushurl)$"], "unknown", true);
+      const history = input.history ? await historyAt(git, identity, paths![0], input.history) : undefined;
       check();
-      return { ...link, kind, ok: true, observedAt: options.now(), facts: { ...identity, recent, ...(dirty ? { dirty, hasRemote: !!remotes?.length } : {}) } };
+      if (history) {
+        const current = await gitIdentity(git, root, metadata);
+        if (current.branch !== identity.branch || current.head !== identity.head) return refuse("changed");
+      }
+      return { ...link, kind, ok: true, observedAt: options.now(), facts: { ...identity, recent, ...(dirty ? { dirty, hasRemote: !!remotes?.length } : {}), ...(history ? { history } : {}) } };
     }
     const oid = await commitOf(git, input.oid, identity.objectFormat);
     const base = input.base ? await commitOf(git, input.base, identity.objectFormat) : undefined;
