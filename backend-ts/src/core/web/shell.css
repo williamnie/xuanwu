@@ -33,6 +33,10 @@
 .lab:has(> .lab-main > .lab-guide) .lab-nav-head { align-items: center; flex-direction: row; padding: 0; }
 .lab:has(> .lab-main > .lab-guide) .lab-nav-foot { margin: 0 0 0 auto; }
 
+.lab-guide-top { align-items: center; display: flex; gap: var(--space-2); justify-content: space-between; }
+.lab-guide-top .ds-input { height: 28px; padding-block: 0; width: auto; }
+.lab-guide > footer .spacer { flex: 1; }
+
 /* 悬浮的输入框。滚动的地方都多留一段，最后一行能滚到它上面来。 */
 .lab-float { align-items: flex-end; bottom: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); max-height: 100%; max-width: 100%; padding: var(--space-2) var(--page-gutter) var(--space-4); pointer-events: none; position: absolute; right: 0; width: 520px; z-index: 2; }
 .lab-float > * { pointer-events: auto; }

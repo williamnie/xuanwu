@@ -273,15 +273,15 @@ test("引导保存：普通设置已选好不同的主脑和帮手，过期的�
   const stale = await web.post({ step: "models", key: { ...key, apiKey: secret + "-new" } }, "onboarding");
   expect(stale.status).toBe(409);
   expect(web.calls).toHaveLength(before);
-  expect(await web.state()).toMatchObject({ onboarding: "devices", models: pair });
+  expect(await web.state()).toMatchObject({ onboarding: "tools", models: pair });
   await web.stop();
   const again = await open(web.dir);
-  expect(await again.state()).toMatchObject({ onboarding: "devices", models: pair });
+  expect(await again.state()).toMatchObject({ onboarding: "tools", models: pair });
   await again.send();
   expect(again.calls.at(-1)!.headers.get("authorization")).toBe("Bearer " + secret);
 });
 
-test("引导保存：模型已接上但进度文件还停在第一步，重启直接配设备，不重复试问", async () => {
+test("引导保存：模型已接上但进度文件还停在第一步，重启直接装工具，不重复试问", async () => {
   const web = await open();
   const blocked = join(web.dir, "onboarding.new");
   mkdirSync(blocked);
@@ -295,16 +295,16 @@ test("引导保存：模型已接上但进度文件还停在第一步，重启�
   await web.stop();
   rmdirSync(blocked);
   const again = await open(web.dir);
-  expect(await again.state()).toMatchObject({ onboarding: "devices", models: pair });
+  expect(await again.state()).toMatchObject({ onboarding: "tools", models: pair });
   expect(again.calls).toHaveLength(0);
   expect((await again.post({ step: "models", choice }, "onboarding")).status).toBe(409);
-  expect((await again.post({ step: "devices" }, "onboarding")).status).toBe(200);
-  expect((await again.state()).onboarding).toBe("projects");
+  expect((await again.post({ step: "tools" }, "onboarding")).status).toBe(200);
+  expect((await again.state()).onboarding).toBe("devices");
   expect(talk(await again.send(), "reply")).toContain("模型回答了");
   expect(again.calls).toHaveLength(1);
   expect(again.calls[0].headers.get("authorization")).toBe("Bearer " + secret);
   expect(result.status).toBe(200);
-  expect(before.onboarding).toBe("devices");
+  expect(before.onboarding).toBe("tools");
 });
 
 for (const replace of [false, true]) {

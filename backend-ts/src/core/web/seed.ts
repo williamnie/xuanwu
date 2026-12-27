@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DAY, dayKey, type Clock } from "../clock.ts";
+import { DAY, dayKey, parseTime, type Clock } from "../clock.ts";
+import { Refused } from "../turn.ts";
 import { FakeWorld, type FakeWorldData } from "../packages/fakeWorld.ts";
 
 /** 试用时的外部世界：日历、天气、活动、文件全是编的，从今天往后铺。 */
@@ -39,4 +40,23 @@ export function labWorld(dir: string, clock: Clock): { world: FakeWorld; save():
   const save = () => writeFileSync(file, JSON.stringify(data, null, 1));
   save();
   return { world: new FakeWorld(data, clock, join(dir, "world.jsonl")), save };
+}
+
+/** 试用页“模拟外面”里主人编的一件事。 */
+export function outside({ world, save }: ReturnType<typeof labWorld>, body: Record<string, unknown>, text: (body: Record<string, unknown>, key: string, max?: number) => string): void {
+  if (body.kind === "message") {
+    const name = text(body, "name", 20);
+    if (["主人", "闹钟", "巡视", "玄武"].includes(name)) throw new Refused("别人不能用这个名字");
+    world.message(name, "工作单聊", text(body, "text"), body.ai === true ? "ai" : "other");
+  } else if (body.kind === "calendar") {
+    const [from, to] = [text(body, "from"), text(body, "to")];
+    if (parseTime(from) === undefined || parseTime(to) === undefined || to <= from) throw new Refused("时间没写对");
+    world.addCalendar({ id: crypto.randomUUID(), from: from.replace(" ", "T"), to: to.replace(" ", "T"), title: text(body, "text", 200) });
+    save();
+  } else if (body.kind === "job") {
+    const job = world.jobs.get(text(body, "ref"));
+    if (!job) throw new Refused("这个活已经不在跑了");
+    job.finish(body.ok === true, text(body, "text"));
+    world.jobs.delete(text(body, "ref"));
+  } else throw new Refused("没有这种事");
 }

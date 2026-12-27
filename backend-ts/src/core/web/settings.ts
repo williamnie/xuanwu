@@ -6,9 +6,10 @@ import { usagePanel } from "./usagePanel.ts";
 import { voicePanel } from "./voicePanel.ts";
 import { modelPanel } from "./modelPanel.ts";
 import type { State } from "./state.ts";
+import { accountFlow, isAccount, toolsTab } from "./setupPanel.ts";
 
 const items = () => [
-  ["models", t("models")], ["plugins", t("plugins")], ["devices", t("devices")], ["language", t("language")], ["grant", t("permissions")], ["memory", t("memory")],
+  ["models", t("models")], ["tools", t("tools")], ["plugins", t("plugins")], ["devices", t("devices")], ["language", t("language")], ["grant", t("permissions")], ["memory", t("memory")],
   ["skills", t("skills")], ["mcp", "MCP"], ["files", t("files")], ["usage", t("usage")], ["journal", t("journal")], ["world", t("world")],
 ] as const;
 type Tab = ReturnType<typeof items>[number][0];
@@ -16,6 +17,7 @@ type Tab = ReturnType<typeof items>[number][0];
 export function settingsItems(s: State) {
   return items().filter(([id]) => {
     if (id === "world") return !s.real;
+    if (id === "tools") return !!s.setup;
     if (id === "models" || id === "mcp" || id === "files") return !!s[id];
     return true;
   });
@@ -38,9 +40,11 @@ interface Actions {
   syncLanguage(): void;
   go(to: string): void;
   render(): void;
+  /** 引导走完：去对话页，备好第一句话。 */
+  begin(): void;
 }
 
-export function settingsPanel({ ask, post, go, render, syncLanguage }: Actions) {
+export function settingsPanel({ ask, post, go, render, syncLanguage, begin }: Actions) {
   const nav = tag("nav", "lab-categories");
   const body = tag("div", "lab-settings-body");
   const heading = tag("header", "lab-section", { "aria-live": "polite" });
@@ -49,6 +53,7 @@ export function settingsPanel({ ask, post, go, render, syncLanguage }: Actions) 
   root.hidden = true;
   let current: Tab | "projects" | undefined;
   let editing = "";
+  let looked = false;
   /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
   let pairing: { name: string; kind: State["devices"][number]["kind"]; uri: string; packaged: boolean } | undefined;
   const world = worldForms();
@@ -73,9 +78,10 @@ export function settingsPanel({ ask, post, go, render, syncLanguage }: Actions) 
       setLanguage(select.value as Language);
       syncLanguage();
       render();
-      body.querySelector("select")?.focus();
+      root.querySelector<HTMLElement>("select.lab-language")?.focus();
     };
-    return section(t("language"), [select], "");
+    select.classList.add("lab-language");
+    return select;
   }
 
   let panelLanguage = locale();
@@ -99,18 +105,29 @@ export function settingsPanel({ ask, post, go, render, syncLanguage }: Actions) 
     if (!step) return;
     const [number, title, hint] = ({
       models: [1, t("connectModel"), t("modelGuide")],
-      devices: [2, t("pairDevice"), t("deviceGuide")],
-      projects: [3, t("reviewProjects"), t("projectGuide")],
-      plugins: [4, t("pickPlugins"), t("pluginGuide")],
+      tools: [2, t("installTools"), t("toolGuide")],
+      devices: [3, t("pairDevice"), t("deviceGuide")],
+      projects: [4, t("reviewProjects"), t("projectGuide")],
+      plugins: [5, t("pickPlugins"), t("pluginGuide")],
     } as const)[step];
-    paint(heading, step, () => [tag("span", "ds-mono-label", {}, t("step", number)),
+    paint(heading, step, () => [tag("div", "lab-guide-top", {}, tag("span", "ds-mono-label", {}, t("step", number)), languagePicker()),
       tag("h1", "", {}, title), note(hint)]);
     paint(next, step, () => {
-      const advance = () => post("onboarding", { step });
-      const proceed = button(step === "plugins" ? t("start") : step === "projects" ? t("confirm") : t("next"), advance);
+      const last = step === "plugins";
+      const proceed = button(last ? t("start") : t("next"), async () => { if (await post("onboarding", { step }) && last) begin(); });
       proceed.classList.add("ds-btn--primary");
-      return [button(t("skip"), advance), proceed];
+      return [step === "tools" ? null : button(t("back"), () => post("onboarding", { step, back: true })), tag("span", "spacer"),
+        last ? null : button(t("leaveGuide"), () => post("onboarding", { step, leave: true }), { title: t("leaveHint") }), proceed];
     });
+  }
+
+  /** 这个项目默认交给谁。 */
+  function agentPicker(one: ProjectsView["projects"][number], view: ProjectsView): HTMLElement {
+    const names: Array<[string, string]> = [["", t("defaultAgent")], ...view.agents.map(row => [row.id, row.name] as [string, string])];
+    const select = tag("select", "", { "aria-label": t("chooseAgent") }, ...names.map(([value, text]) => tag("option", "", { value }, text)));
+    select.value = one.agent ?? "";
+    select.onchange = () => void post("page", { id: "projects", act: "set", project: one.id, set: { agent: select.value || "none" } });
+    return tag("span", "ds-chip-select", {}, names.find(([id]) => id === (one.agent ?? ""))?.[1] ?? one.agent, select);
   }
 
   const edit = (id: string) => button(t("edit"), async () => { editing = id; render(); }, { small: true });
@@ -148,7 +165,7 @@ export function settingsPanel({ ask, post, go, render, syncLanguage }: Actions) 
     // 编辑时保留原来的输入框和光标。其它栏的快照仍能照常更新。
     const draw = (data: unknown, children: () => Kid[]) => paint(body, [tab, editing || data], children);
     switch (tab) {
-      case "language": draw(null, () => [languagePicker()]); break;
+      case "language": draw(null, () => [section(t("language"), [languagePicker()], "")]); break;
       case "models": {
         const panel = s.onboarding ? (firstModel ??= makePanel(true)) : models;
         panel.show(s.models!, draft);
@@ -160,11 +177,15 @@ export function settingsPanel({ ask, post, go, render, syncLanguage }: Actions) 
         const view = s.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined;
         draw(view, () => [section(t("projects"), (view?.projects ?? []).map(one =>
           row(one.name, one.places.map(place => note(machineName(place.machine) + " · " + place.path)),
-            [button(one.hidden ? t("unhide") : t("hide"), () => post("page", { id: "projects", act: "set", project: one.id, set: { hidden: !one.hidden } }), { small: true })], one.hidden)),
+            [...(view!.agents.length && !one.hidden ? [agentPicker(one, view!)] : []), button(one.hidden ? t("unhide") : t("hide"), () => post("page", { id: "projects", act: "set", project: one.id, set: { hidden: !one.hidden } }), { small: true })], one.hidden)),
           t("discoverProjects"))]);
         break;
       }
-      case "plugins": draw(s.plugins, () => pluginsTab(s)); break;
+      case "tools":
+        if (s.setup && !s.setup.tools && !looked) { looked = true; void post("setup", { act: "look" }); }
+        draw([s.setup?.tools, !!s.setup, s.onboarding], () => [...toolsTab(s, post), ...(s.onboarding ? [] : [section(t("firstRun"), [note(t("againHint")), button(t("runAgain"), () => post("onboarding", { again: true }), { small: true })], "")])]);
+        break;
+      case "plugins": draw([s.plugins, s.setup], () => pluginsTab(s)); break;
       case "devices":
         paint(body, tab, () => [deviceInfo, deviceForm]);
         devicesTab(s);
@@ -271,7 +292,11 @@ export function settingsPanel({ ask, post, go, render, syncLanguage }: Actions) 
 
   /** 能插能拔的。拔掉只是不用了，它记的东西都留着。 */
   function pluginsTab(s: State): Kid[] {
-    return [section(t("plugins"), s.plugins.map(one => {
+    // 引导里先摆还没接的，要做的事都在上面。
+    const rows = s.onboarding ? [...s.plugins].sort((a, b) => Number(a.on) - Number(b.on)) : s.plugins;
+    return [section(t("plugins"), rows.map(one => {
+      const guided = !!s.setup && isAccount(one.id) && !one.on;
+      const flow = guided && isAccount(one.id) && accountFlow(one.id, one.name, s, post, one.asks ? () => { editing = `plug:${one.id}`; render(); } : undefined);
       const flip = (on: boolean, self?: string) => async () => { if (await post("plug", { id: one.id, on, ...(self ? { self } : {}) })) { editing = ""; render(); } };
       if (editing === `plug:${one.id}`) {
         const box = tag("input", "ds-input", { "data-edit": editing, maxlength: "200", "aria-label": one.asks ?? "" });
@@ -279,7 +304,7 @@ export function settingsPanel({ ask, post, go, render, syncLanguage }: Actions) 
           button(t("connect"), async () => flip(true, box.value.trim())(), { icon: "check", small: true }), button(t("cancel"), async () => { editing = ""; render(); }, { icon: "x", small: true })));
       }
       const open = one.id === "projects" && one.on && !s.onboarding ? [button(t("viewProjects"), async () => go("projects"), { small: true })] : [];
-      return row(one.name, [note(one.on && one.state ? one.state : one.about)], [...open, one.on ? button(t("disconnect"), flip(false), { icon: "x", small: true, title: t("disconnectHint") }) : button(t("connect"), one.asks ? async () => { editing = `plug:${one.id}`; render(); } : flip(true), { icon: "play", small: true })], !one.on);
+      return row(one.name, [note(one.on && one.state ? one.state : one.about), flow], [...open, flow ? tag("span") : one.on ? button(t("disconnect"), flip(false), { icon: "x", small: true, title: t("disconnectHint") }) : button(t("connect"), guided ? () => post("setup", { act: "sign", id: one.id }) : one.asks ? async () => { editing = `plug:${one.id}`; render(); } : flip(true), { icon: "play", small: true })], !one.on);
     }), "")];
   }
 

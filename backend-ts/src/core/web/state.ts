@@ -3,6 +3,7 @@ import { brief } from "../gateRows.ts";
 import { ownerError } from "../ownerError.ts";
 import type { BackupStatus } from "../backup/daily.ts";
 import type { Step } from "./preferences.ts";
+import type { SetupView } from "./setup.ts";
 import type { ModelView } from "./models.ts";
 import type { McpView } from "../packages/mcp.ts";
 import { type Line, todayTalk } from "./history.ts";
@@ -19,6 +20,8 @@ export interface State {
   /** 真用，还是外面全是编的试用。 */
   real: boolean;
   onboarding?: Step;
+  /** 装工具、登录消息账号。试用时没有。 */
+  setup?: SetupView;
   backup?: BackupStatus;
   /** 玄武的钟比真钟快多少毫秒。 */
   skew: number;
@@ -65,7 +68,7 @@ export interface State {
   journal: Array<{ id: number; at: number; text: string; tone: "" | "ok" | "error" | "faint" }>;
 }
 
-export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "onboarding" | "backup" | "models" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "plugins" | "pages" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
+export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "onboarding" | "setup" | "backup" | "models" | "approvers" | "asks" | "bare" | "browsers" | "mcp" | "skew" | "forwarding" | "problem" | "devices" | "plugins" | "pages" | "spokeIn"> & { files?: { home: string; rules: { block?: string[]; allow?: string[] } } }): State {
   const { store, gate, clock, loop, t } = core;
   const now = clock.now();
   const turn = loop.current;

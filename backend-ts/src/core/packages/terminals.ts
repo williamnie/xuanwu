@@ -93,13 +93,15 @@ export function terminalCoder({ id, name, dir, rpc, args, pace = 1000 }: Options
 }
 
 /** 真的 herdr：跟线上玄武、Claude 用同一个叫 xuanwu 的会话，没开就在后台开起来。 */
-export function herdr(): { problem(): string | undefined; rpc: HerdrRpc } {
+export function herdr(): { problem(): string | undefined; /** 刚装上或刚更新，重新认一遍。 */ look(): void; rpc: HerdrRpc } {
   const env: Record<string, string | undefined> = { ...Bun.env, PATH: ownPath(), XUANWU_SEARCH_KEY: undefined };
-  const bin = installed("herdr"), socket = herdrSocket(env);
+  const socket = herdrSocket(env);
+  let bin: ReturnType<typeof installed>, old = false;
   const run = (...args: string[]) => Bun.spawnSync([bin!, ...args], { env: { ...env, HERDR_SOCKET_PATH: socket }, timeout: 3000, stderr: "ignore" });
-  const old = !!bin && !herdrVersionSupported(herdrVersion(run("--version").stdout.toString()));
+  const look = () => { bin = installed("herdr"); old = !!bin && !herdrVersionSupported(herdrVersion(run("--version").stdout.toString())); };
+  look();
   const problem = () => !bin ? "它要靠 herdr 开终端，这台电脑上没装 herdr" : old ? "herdr 太旧，要 0.9.5 以上" : undefined;
-  return { problem, async rpc(method, params) {
+  return { problem, look, async rpc(method, params) {
     const why = problem() ?? (existsSync(socket) ? undefined : ensureHerdrServer(bin!, socket, herdrSession(env), env, () => run("api", "snapshot").exitCode === 0).reason);
     if (why) throw new Error(why);
     return await herdrRequest(socket, method, params);

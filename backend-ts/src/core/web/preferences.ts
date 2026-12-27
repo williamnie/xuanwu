@@ -62,13 +62,20 @@ export function preferences(dir: string, configurable: boolean) {
     }
   }
   // 第一步以两格模型设置落盘为准。普通设置也能接好模型，无须再写一次进度。
-  // 旧版本如果在这两次写入之间中断，也能从配设备接着走。
+  // 旧版本如果在这两次写入之间中断，也能从装工具接着走。
   function currentStep() {
     if (step === "models") {
       const models = settingsOf(dir).models;
-      if (models?.main?.provider && models.main.model && models.helper?.provider && models.helper.model) step = "devices";
+      if (models?.main?.provider && models.main.model && models.helper?.provider && models.helper.model) step = "tools";
     }
     return step;
+  }
+  function move(to: Step | undefined): void {
+    if (to) {
+      writeFileSync(file + ".new", to, { mode: 0o600 });
+      renameSync(file + ".new", file);
+    } else if (existsSync(file)) unlinkSync(file);
+    step = to;
   }
   const guide = {
     get step() { return currentStep(); },
@@ -77,13 +84,21 @@ export function preferences(dir: string, configurable: boolean) {
       if (!current || given !== current) throw new Refused("这一步已经变了，请刷新网页。");
       return current;
     },
-    advance(current: Exclude<Step, "models">) {
-      const next = steps[steps.indexOf(current) + 1];
-      if (next) {
-        writeFileSync(file + ".new", next, { mode: 0o600 });
-        renameSync(file + ".new", file);
-      } else unlinkSync(file);
-      step = next;
+    advance(current: Exclude<Step, "models">) { move(steps[steps.indexOf(current) + 1]); },
+    /** 往回走、先用起来、以后重走一遍。模型没接上之前哪都去不了，接上了也不用回去。 */
+    turn(body: { step?: unknown; back?: unknown; leave?: unknown; again?: unknown }): boolean {
+      if (body.again === true) {
+        if (!configurable || currentStep()) throw new Refused("引导已经开着了，请刷新网页。");
+        move("tools");
+        return true;
+      }
+      if (body.back !== true && body.leave !== true) return false;
+      const current = guide.check(body.step), before = steps[steps.indexOf(current) - 1];
+      if (current === "models") throw new Refused("先接上模型。");
+      if (body.leave === true) move(undefined);
+      else if (before === "models") throw new Refused("已经是第一步了，换模型到设置里换。");
+      else move(before);
+      return true;
     },
   };
   const autoSpeak = {
@@ -101,5 +116,5 @@ export function preferences(dir: string, configurable: boolean) {
   return { keep, guide, autoSpeak, language };
 }
 
-const steps = ["models", "devices", "projects", "plugins"] as const;
+const steps = ["models", "tools", "devices", "projects", "plugins"] as const;
 export type Step = typeof steps[number];

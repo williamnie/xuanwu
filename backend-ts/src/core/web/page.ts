@@ -74,7 +74,12 @@ const hint = note("");
 const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, hint, tag("span", "spacer"), send));
 const tabs = tag("nav", "ds-tabs");
 const side = tag("div", "lab-side-body");
-const settings = settingsPanel({ ask, post, go, render, syncLanguage });
+const settings = settingsPanel({ ask, post, go, render, syncLanguage, begin() {
+  // 第一句话只是备好，发不发由主人定。
+  if (!input.value && !state?.talkCount) input.value = t("helloDraft");
+  go("chat");
+  input.focus();
+} });
 /** 每一页、设置分类和来信都能从网址直接打开。空的是首页。 */
 let where = location.hash.slice(1);
 let page = "";

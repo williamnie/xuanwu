@@ -105,6 +105,13 @@ test("登过的不再登，认过的不再问；飞书登好就能接，不用�
   expect(known.log).not.toContain("listen");
 });
 
+test("登录时先后给两条链接，用最新那条", async () => {
+  const one = make({ login: (_id, say) => { say(LINK); say("再打开 https://login.example.com/second"); return { done: new Promise(() => {}), stop() {} }; } });
+  one.have.set("lark-cli", "1.0.0");
+  await one.setup.signIn("feishu-user");
+  expect(one.account("feishu-user").link).toBe("https://login.example.com/second");
+});
+
 test("没装工具先说要装哪个；登录没成说原因；中途取消要停干净", async () => {
   const one = make();
   await one.setup.signIn("dingtalk");

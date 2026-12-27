@@ -60,7 +60,7 @@ const wait = (ms: number) => new Promise<void>(yes => { setTimeout(yes, ms).unre
  * herdr 认得的其余几个，装了就能派，见 terminals.ts。
  * 台账放在自己的目录，跟线上玄武共用一个 herdr 会话也不会认错对方的终端。
  */
-export async function openCoders(options: { dir: string; settings(): CoderSettings }): Promise<{ list(): Coder[]; /** 起来了的那几家，往主人自己的会话里送话用。 */ speakers(): Partial<Record<string, ExternalSessionProvider>>; stop(): Promise<void> }> {
+export async function openCoders(options: { dir: string; settings(): CoderSettings }): Promise<{ list(): Coder[]; /** 起来了的那几家，往主人自己的会话里送话用。 */ speakers(): Partial<Record<string, ExternalSessionProvider>>; /** 刚装上新的，重新认一遍，不用重启。 */ refresh(): Promise<void>; stop(): Promise<void> }> {
   const { dir, settings } = options;
   mkdirSync(dir, { recursive: true });
   const ownershipFile = join(dir, "codex-process.json");
@@ -82,8 +82,9 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
     qoder: buildQoderRuntimeConfig({ qoderCommand: at("qodercli"), qoderTimeoutMs: HOURS_2 }),
   };
   // 没装的不去碰；玄武自己的密钥不给它们。
-  await registry.startConfigured(Object.fromEntries(Object.entries(configs).map(([id, config]) => [id, { ...config, enabled: !!installed(OLD.find(one => one.provider === id)!.bin), env: { ...config.env, PATH: ownPath(), XUANWU_SEARCH_KEY: "" } }])));
-  const { problem, rpc } = herdr();
+  const configured = () => Object.fromEntries(Object.entries(configs).map(([id, config]) => [id, { ...config, enabled: !!installed(OLD.find(one => one.provider === id)!.bin), env: { ...config.env, PATH: ownPath(), XUANWU_SEARCH_KEY: "" } }]));
+  await registry.startConfigured(configured());
+  const { problem, rpc, look } = herdr();
   const sweep = sweeper(dir, rpc);
   const others = Object.entries(KINDS).filter(([id, { bin = id }]) => installed(bin));
   const timer = others.length && !problem() ? setInterval(() => void sweep().catch(() => undefined), 5 * 60_000) : undefined;
@@ -103,6 +104,11 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
       return [...old, ...more].sort((a, b) => Number(b.id === prefer) - Number(a.id === prefer));
     },
     speakers: () => registry.readyProviders(),
+    // 在跑的不碰，只把刚装上的起起来。
+    async refresh() {
+      look();
+      await Promise.all(Object.entries(configured()).map(async ([name, config]) => { const id = asProviderId(name); if (config.enabled && !registry.describe(id).instance) await registry.setEnabled(id, true, config); }));
+    },
     stop: () => { clearInterval(timer); return registry.stopAll(); },
   };
 }

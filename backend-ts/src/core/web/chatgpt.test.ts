@@ -387,6 +387,6 @@ test("上手时登录 ChatGPT，试问通过才接上主脑和帮手", async () 
   expect(choice).toBeDefined();
   web.fake.setResponses([say("好")]);
   expect((await web.post({ step: "models", choice }, "onboarding")).status).toBe(200);
-  expect(JSON.parse(await web.get("state"))).toMatchObject({ onboarding: "devices", models: { main: choice, helper: choice } });
+  expect(JSON.parse(await web.get("state"))).toMatchObject({ onboarding: "tools", models: { main: choice, helper: choice } });
   expect(web.sent).toHaveLength(1);
 });

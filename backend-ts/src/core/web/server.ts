@@ -11,7 +11,7 @@ import { Door } from "../app/door.ts";
 import { type PushSettings, Pusher } from "../app/push.ts";
 import { carries, Devices } from "../app/devices.ts";
 import { fromOutside, keepKey, OUTSIDE } from "../app/outside.ts";
-import { dayKey, DAY, MINUTE, parseTime, RealClock } from "../clock.ts";
+import { dayKey, DAY, MINUTE, RealClock } from "../clock.ts";
 import { MAX_FILE } from "../attachments.ts";
 import { Core } from "../core.ts";
 import type { Brain, Used } from "../model.ts";
@@ -43,9 +43,11 @@ import { packaged } from "../release.ts";
 import page from "./index.html";
 import { type ModelDefaults, openModels } from "./models.ts";
 import { inheritedDing, preferences, type Settings, settingsOf } from "./preferences.ts";
-import { labWorld } from "./seed.ts";
+import { labWorld, outside } from "./seed.ts";
 import { historyOf } from "./history.ts";
 import { usageOf } from "./usage.ts";
+import { Setup } from "./setup.ts";
+import { realSetup } from "./setupReal.ts";
 import { type State, stateOf } from "./state.ts";
 export interface Lab { url: string; /** 手机和桌宠进来的门，没配过设备就没有。 */ doorUrl(): string | undefined; core: Core; world?: FakeWorld; projects: Projects; stop(): Promise<void> }
 const WEB = "网页", HOUR = 60 * MINUTE;
@@ -61,7 +63,7 @@ type LabModels = { models: ModelDefaults; real: boolean }
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: LabModels & { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 问得到主人自己的会话的电脑，测试用。 */ sites?(): Site[]; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyUsdAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
+export async function startLab(options: LabModels & { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 考题里换成假的安装和登录。 */ setup?: typeof realSetup; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 问得到主人自己的会话的电脑，测试用。 */ sites?(): Site[]; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyUsdAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
   const real = options.models ? options.real : !!options.researcher;
   mkdirSync(dirname(options.dir), { recursive: true });
   const guard = real ? lockHome({ dir: options.dir, home: options.home ?? homedir() }) : undefined;
@@ -171,6 +173,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     } : {}),
   };
   const plugged = (id: string) => core.packages.some(pack => pack.id === id);
+  const setup = (options.setup || coders) && new Setup((options.setup ?? realSetup)({ changed: () => push(), refresh: async () => { await coders?.refresh(); }, self: id => id === "dingtalk" ? String(chatSettings(id).set.DWS_SELF_ID ?? "") : "" }));
   let port = options.port;
   const mcp = real ? new Mcp({ veil: guard, dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
   const core: Core = new Core({
@@ -236,7 +239,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     // 桌宠三分钟没人动键鼠会自己断开；网页看他多久前动过手。
     asks: () => asks.all().map(ask => ask.ref), plugged: () => core.packages.flatMap(pack => pack.phone?.cards(at => new Date(at).toISOString()) ?? []).map(card => ({ id: card.id, at: card.updated_at })),
     here: tap => !(real && tap) && clock.now() - (used.get(WEB) ?? 0) < 3 * MINUTE || devices.all().some(device => device.kind === "pet" && door.online(device)) });
-  const state = (): State => stateOf(core, { real, onboarding: guide.step, backup: backup?.status, models: brains.models?.view(), approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem?.() ?? (door.problem ? human(door.problem) : null), spokeIn: spokeIn() ?? null,
+  const state = (): State => stateOf(core, { real, onboarding: guide.step, setup: setup?.view(), backup: backup?.status, models: brains.models?.view(), approvers: real ? approvers() : undefined, asks: asks.all().map(({ ref, text }) => ({ ref, text })), browsers: browsers.all(), bare: !!real && !cover, mcp: mcp?.view(), files: real ? { home, rules: settingsOf(dir).files ?? {} } : undefined, skew: clock.skew, forwarding: !!forwarding, problem: problem?.() ?? (door.problem ? human(door.problem) : null), spokeIn: spokeIn() ?? null,
     plugins: Object.entries(plugs).map(([id, one]) => ({ id, name: one.name, about: one.about, on: plugged(id), asks: one.asks?.() ?? null, state: one.state?.() ?? "" })),
     pages: core.packages.flatMap(({ id, page }) => page ? [{ id, name: page.name, view: page.view() }] : []), devices: devices.all().map(device => ({ id: device.id, name: device.name, kind: device.kind, online: door.online(device), waiting: device.firstAt === undefined, usedAt: used.get(device.name) ?? null, push: !!options.push && !!device.push })) });
   /** 变了才推，一阵子里的变化合成一次。 */
@@ -306,6 +309,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const doors: Record<string, (body: Body, signal: AbortSignal) => unknown> = {
     language: body => language(core, body),
     onboarding: async (body, signal) => {
+      if (guide.turn(body)) return core.changed();
       const step = guide.check(body.step);
       if (step === "models") {
         if (real && !cover && body.key) throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
@@ -317,6 +321,11 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       core.changed();
     },
     search: service("search"), voice: service("voice"),
+    setup: body => {
+      if (!setup) throw new Refused("试用时不装东西，也不登录。");
+      if (body.act === "sign" && plugged(String(body.id))) throw new Refused("已经接上了，要换号先断开");
+      return setup.press(body);
+    },
     "api-keys": async (body, signal) => {
       if (!brains.models) throw new Refused("这里不能改密钥。");
       if (real && !cover && body.act === "save") throw new Refused("这台电脑藏不住密钥，请先修好命令隔离。");
@@ -466,25 +475,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       if (body.to !== "next" && !(minutes >= 1 && minutes <= 31 * 24 * 60)) throw new Refused("一次最多拨 31 天");
       void forward(body.to === "next" ? 7 * DAY : minutes * MINUTE, body.to === "next").catch(error => { problem = () => human(String(error)); push(); });
     },
-    world: body => {
-      if (!lab) throw new Refused("真用的时候没有模拟的外面");
-      const { world, save } = lab;
-      if (body.kind === "message") {
-        const name = text(body, "name", 20);
-        if (["主人", "闹钟", "巡视", "玄武"].includes(name)) throw new Refused("别人不能用这个名字");
-        world.message(name, "工作单聊", text(body, "text"), body.ai === true ? "ai" : "other");
-      } else if (body.kind === "calendar") {
-        const [from, to] = [text(body, "from"), text(body, "to")];
-        if (parseTime(from) === undefined || parseTime(to) === undefined || to <= from) throw new Refused("时间没写对");
-        world.addCalendar({ id: crypto.randomUUID(), from: from.replace(" ", "T"), to: to.replace(" ", "T"), title: text(body, "text", 200) });
-        save();
-      } else if (body.kind === "job") {
-        const job = world.jobs.get(text(body, "ref"));
-        if (!job) throw new Refused("这个活已经不在跑了");
-        job.finish(body.ok === true, text(body, "text"));
-        world.jobs.delete(text(body, "ref"));
-      } else throw new Refused("没有这种事");
-    },
+    world: body => { if (!lab) throw new Refused("真用的时候没有模拟的外面"); outside(lab, body, text); },
   };
   /** 主人在自己的终端里拿一次性码的那一行。 */
   const quote = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
@@ -595,6 +586,6 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   core.tick();
   return {
     url: `http://127.0.0.1:${server.port}`, doorUrl: () => door.url, core, world: lab?.world, projects,
-    async stop() { clearInterval(daily); clearInterval(timer); asks.close(); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); projects.close(); void mcp?.close(); void server.stop(true); await Promise.all([backup?.stop(), coders?.stop(), brains.models?.close()]); },
+    async stop() { clearInterval(daily); clearInterval(timer); asks.close(); setup?.stop(); halt(); pusher.close(); door.close(); nodes?.close(); core.close(); projects.close(); void mcp?.close(); void server.stop(true); await Promise.all([backup?.stop(), coders?.stop(), brains.models?.close()]); },
   };
 }
