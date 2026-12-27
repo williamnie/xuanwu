@@ -123,6 +123,30 @@ const quiet = () => Bun.sleep(450);
 const look = async (name: string, args: Record<string, unknown> = {}) => b!.core.actions.get(name)!.run(args, "", undefined, () => undefined);
 const act = (args: Record<string, unknown>, turn: Parameters<Bench["core"]["gate"]["request"]>[2]) => b!.core.gate.request("dingtalk_send", args, turn);
 
+test("钉钉跟进用已核实的组织账号，只补查选定群的原消息", async () => {
+  world = fakeDws();
+  world.flag("watch-account");
+  const rig = await plug();
+  await until(() => world!.lines("listens").length >= 3);
+  group({ id: "before-watch", text: "讨论开始" });
+  const source = await until(() => rig.core.watches.sources()[0]);
+  const owner = await rig.turn("owner", "等群里张三确认，只整理记录。");
+  const todo = rig.core.watches.open({
+    title: "群确认", waitingFor: "等张三", criteria: [{ id: "unit", label: "时间", actorKey: source.actors[0].key, accepted: ["确认用秒"] }],
+    objectKey: source.objectKey!, sourceKeys: [source.key], reportBy: rig.clock.now() + 60_000, finishWhen: "收到确认",
+  }, owner);
+  rig.end();
+  const at = rig.clock.now() + 1000;
+  writeFileSync(world.at("history-cid-group"), JSON.stringify({ complete: true, hasMore: false, failedCount: 0,
+    messages: [{ messageId: "history-watch", conversationId: "cid-group", sender: "张三", senderId: "od-zhang", text: "确认用秒", createTime: at }] }));
+  rig.clock.set(at + 1000);
+  rig.core.watches.check(rig.core.watches.canCheck(`todo:${todo}`, rig.core.watches.read(`todo:${todo}`)!.version));
+  await until(() => rig.core.store.get("select state from todos where id=?", todo)?.state === "done");
+  expect(world.lines("history-args").at(-1)).toContain("--group=cid-group");
+  expect(mails()).toHaveLength(0);
+  expect(world.lines("sent")).toEqual([]);
+}, 9000);
+
 test("单聊：连着说的几句合成一封信，谁、哪个会话、几点都由程序写；同一条推两次只算一次", async () => {
   await open();
   direct({ id: "d1", text: "在吗" });
