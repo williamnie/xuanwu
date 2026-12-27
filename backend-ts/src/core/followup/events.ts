@@ -3,7 +3,8 @@ import { MINUTE } from "../clock.ts";
 import type { Core } from "../core.ts";
 import { subjectVersion } from "../subjects.ts";
 import { Refused, type Turn } from "../turn.ts";
-import { validDay } from "./time.ts";
+import { dayAt, validDay } from "./time.ts";
+import { firstSlot, nextSlot } from "./watchPeriods.ts";
 import { todoVersion } from "./todos.ts";
 import type { FollowupRule, ReadWatchPage, WatchRecord, WatchSource } from "./watchTypes.ts";
 
@@ -13,6 +14,7 @@ type Row = { id: number; rev: number; version: number; state: string; who: strin
 type SourceRow = { todo: number; rev: number; source_key: string; cursor: string | null;
   last_try_at: number | null; last_ok_at: number | null; error: string | null; scan_no: number };
 type Evidence = { criterion?: string; value?: string; ref: string; observedAt: number; source: string };
+type Health = { status: "healthy" | "fault"; last_at: number; cycle: number };
 type EventRow = { event_key: string; evidence: string; fact_key: string | null; applied_at: number | null };
 const interval = 10 * MINUTE;
 const versionOf = (row: Row) => todoVersion(row.id, row.rev, row.version);
@@ -36,6 +38,12 @@ export class WatchEvents {
         evidence text not null, seen_at integer not null, applied_at integer, primary key(todo,rev,event_key)
       );
       create unique index if not exists todo_events_fact on todo_events(todo,rev,fact_key) where applied_at is not null and fact_key is not null;
+      create table if not exists watch_health (
+        todo integer not null, rev integer not null, status text not null, last_at integer not null, cycle integer not null, primary key(todo,rev)
+      );
+      create table if not exists watch_periods (
+        todo integer not null, rev integer not null, period text not null, opened_at integer not null, completed_at integer, primary key(todo,rev,period)
+      );
     `);
   }
 
@@ -49,9 +57,17 @@ export class WatchEvents {
   open(input: FollowupRule, turn: Turn) {
     const { core } = this, { store, clock } = core, now = clock.now();
     if (turn.from !== "owner" || turn.void || !turn.mails.some(mail => mail.who === "owner")) throw new Refused("要照主人这次交代登记来源和要等的事");
-    if (input.reportBy <= now || input.ownerStep && !validDay(input.ownerStep.day)) throw new Refused("请定未来的报告时刻和有效的交付日期");
+    const mode = input.mode ?? "once";
+    if (mode === "once" && input.reportBy === undefined || input.reportBy !== undefined && input.reportBy <= now ||
+      input.ownerStep && (mode !== "once" || !validDay(input.ownerStep.day))) throw new Refused("请定未来的报告时刻和有效的交付日期");
+    if ((mode === "periodic") !== !!input.period || (mode === "ongoing") !== !!input.health) throw new Refused("请说清按期查什么，或哪个来源能确认状态");
+    const first = input.period && firstSlot(input.period);
+    if (first && first.at <= now) throw new Refused("第一期检查已经过了，请定下次时间");
     const sources = input.sourceKeys.map(key => this.source(key));
     if (sources.some(one => !one || one.objectKey && one.objectKey !== input.objectKey)) throw new Refused("现在看不到指定来源，只能另定提醒");
+    if (input.health && !sources.some(one => one?.read && one.actors.some(actor => actor.key === input.health?.actorKey))) {
+      throw new Refused("没有能核实故障和恢复的只读来源");
+    }
     if (new Set(input.criteria.map(one => one.id)).size !== input.criteria.length || input.criteria.some(one =>
       !sources.some(source => source?.actors.some(actor => actor.key === one.actorKey)) || one.accepted.some(text => !statement(text)))) {
       throw new Refused("确认人或确认条件还没有核实");
@@ -61,7 +77,7 @@ export class WatchEvents {
     const rule: WatchRule = { ...input, since: now, words: compact(words, 2000), v: 1 };
     return store.tx(() => {
       const id = core.todos.addFollowup(input.title, want, input.finishWhen, rule,
-        sources.some(one => one?.read) ? now + interval : null, input.reportBy);
+        first?.at ?? (sources.some(one => one?.read) ? now + interval : null), input.reportBy ?? null, mode);
       for (const source of sources) store.insert("todo_sources", { todo: id, rev: 1, source_key: source!.key });
       this.updateSummary(this.row(id)!, rule);
       return id;
@@ -81,7 +97,10 @@ export class WatchEvents {
     return this.core.store.all<SourceRow>("select * from todo_sources where todo=? and rev=? order by source_key", row.id, row.rev);
   }
   private evidence(row: Row) {
-    const rows = this.core.store.all<EventRow>("select event_key,evidence,fact_key,applied_at from todo_events where todo=? and rev=? and applied_at is not null order by seen_at,event_key", row.id, row.rev);
+    const rows = this.core.store.all<EventRow>(`select event_key,evidence,fact_key,applied_at from todo_events
+      where todo=? and rev=? and applied_at is not null
+      ${row.watch_mode === "periodic" ? "and json_extract(evidence,'$.period') is ?" : ""} order by seen_at,event_key`,
+      row.id, row.rev, ...(row.watch_mode === "periodic" ? [row.period_key] : []));
     return rows.map(one => JSON.parse(one.evidence) as Evidence);
   }
   private progress(row: Row, rule: WatchRule) {
@@ -103,18 +122,32 @@ export class WatchEvents {
         where s.source_key=? and t.state='open' order by t.id`, record.sourceKey);
       for (const row of rows) {
         const rule = ruleOf(row);
+        if (row.watch_mode === "ongoing") {
+          if (this.inScope(rule, record) && rule.health?.actorKey === record.actorKey) {
+            queueMicrotask(() => { const live = this.live(row.id, row.rev); if (live) this.check(live); });
+          }
+          continue;
+        }
         if (this.record(row, rule, record)) this.updateSummary(row, rule);
       }
     }
   }
 
+  private inScope(rule: WatchRule, record: WatchRecord) {
+    return !record.mine && record.objectKey === rule.objectKey && (rule.targetVersion === undefined || rule.targetVersion === record.targetVersion);
+  }
+
   private record(row: Row, rule: WatchRule, record: WatchRecord) {
     if (!Number.isSafeInteger(record.occurredAt) || record.occurredAt < rule.since || !record.sourceId || record.sourceId.length > 512 || record.revision && record.revision.length > 200) return false;
+    if (row.watch_mode === "periodic") {
+      const current = this.core.store.get<{ opened_at: number }>("select opened_at from watch_periods where todo=? and rev=? and period=?", row.id, row.rev, row.period_key);
+      if (!current || record.occurredAt < current.opened_at || row.next_at !== null && record.occurredAt >= row.next_at) return false;
+    }
     const { store, clock } = this.core, at = clock.now();
     const key = subjectVersion([record.sourceKey, record.sourceId, record.revision]);
     if (store.get("select 1 from todo_events where todo=? and rev=? and event_key=?", row.id, row.rev, key)) return false;
-    const basis = { source: record.sourceKey, observedAt: record.occurredAt, ref: compact(record.evidenceRef, 400) };
-    const valid = !record.mine && record.objectKey === rule.objectKey && (rule.targetVersion === undefined || rule.targetVersion === record.targetVersion);
+    const basis = { source: record.sourceKey, observedAt: record.occurredAt, ref: compact(record.evidenceRef, 400), period: row.period_key };
+    const valid = this.inScope(rule, record);
     const text = record.text.length <= 800 ? statement(record.text) : "";
     const criterion = valid && basis.ref && rule.criteria.find(one => one.actorKey === record.actorKey && one.accepted.some(value => statement(value) === text));
     const evidence: Evidence = criterion ? { ...basis, criterion: criterion.id, value: compact(text, 800) } : basis;
@@ -126,6 +159,13 @@ export class WatchEvents {
   }
 
   private updateSummary(row: Row, rule: WatchRule) {
+    if (row.watch_mode === "ongoing") {
+      const health = this.healthOf(row), unavailable = this.sourcesOf(row).some(one => one.error !== null);
+      const known = [health ? health.status === "fault" ? "最后核实有故障" : "最后核实正常" : "还没核实状态",
+        unavailable ? "有来源暂时查不全" : ""].filter(Boolean).join("。");
+      if (known !== row.known) this.core.todos.updateFollowup(row.id, row.rev, { known });
+      return;
+    }
     const progress = this.progress(row, rule), pending = progress.filter(one => !one.confirmed);
     const good = progress.filter(one => one.confirmed).map(one => `${one.criterion.label}：${one.references[0].value}（${one.references[0].ref}）`);
     const unresolved = pending.map(one => `${one.criterion.label}${one.conflict ? "的确认互相冲突" : ""}`);
@@ -138,11 +178,21 @@ export class WatchEvents {
       else if (known !== row.known) this.core.todos.updateFollowup(row.id, row.rev, { known });
       return;
     }
+    if (row.watch_mode === "periodic") {
+      const now = this.core.clock.now();
+      if (this.core.store.run("update watch_periods set completed_at=? where todo=? and rev=? and period=? and completed_at is null",
+        now, row.id, row.rev, row.period_key)) this.core.record("system", `${row.period_key} 这一期查完了。\n${good.join("\n")}`, "周期跟进");
+      if (known !== row.known) this.core.todos.updateFollowup(row.id, row.rev, { known });
+      return;
+    }
     if (row.who === "owner") return;
     const draft = good.join("\n"), { core } = this;
-    core.record("system", `T${row.id} 草稿已整理：\n${draft}${rule.ownerStep ? `\n接下来由你做：${rule.ownerStep.title}` : ""}`, "跟进");
+    const late = row.reported_at === null && row.report_by !== null && core.clock.now() >= row.report_by;
+    const note = `T${row.id} 草稿已整理：\n${draft}${rule.ownerStep ? `\n接下来由你做：${rule.ownerStep.title}` : ""}`;
+    core.record(late ? "reminder" : "system", late ? `原定报告时间已过。${note}` : note, late ? "承诺报告" : "跟进");
     core.todos.updateFollowup(row.id, row.rev, { known, next_at: null,
       ...(row.reported_at === null && row.report_by !== null && core.clock.now() < row.report_by ? { report_by: null } : {}),
+      ...(late ? { reported_at: core.clock.now() } : {}),
       next_kind: null, next_text: null,
       ...(rule.ownerStep ? { who: "owner", day: rule.ownerStep.day, owner_step: JSON.stringify(rule.ownerStep), owner_step_at: core.clock.now() } : { state: "done" }),
     });
@@ -156,7 +206,7 @@ export class WatchEvents {
     const open = fact.filter(one => !one.confirmed).map(one => one.criterion.label);
     const statuses = sources.map(one => ({ label: this.source(one.source_key)?.label ?? "原来源",
       lastSuccessAt: one.last_ok_at, reason: one.error ?? (!this.source(one.source_key)?.read ? "只能等新消息，历史记录还查不全" : null) }));
-    return { subjectKey: key, version: versionOf(row), state: row.state, confirmed,
+    return { subjectKey: key, version: versionOf(row), state: row.state, confirmed, periodKey: row.period_key, health: this.healthOf(row)?.status,
       conflicts: fact.filter(one => one.conflict).map(({ criterion, references }) => ({ criterion: criterion.id, alternatives: references })),
       summary: { mode: row.watch_mode, waitingFor: open.join("、") || rule.waitingFor,
         sourceLabel: statuses.map(one => one.label).join("、"), lastSuccessAt: statuses.length && statuses.every(one => one.lastSuccessAt !== null)
@@ -208,9 +258,10 @@ export class WatchEvents {
           const live = this.live(row.id, row.rev);
           const current = live && this.sourceRow(row.id, row.rev, initial.source_key);
           if (!live || !current || current.scan_no !== no || current.cursor !== cursor || !this.source(source.key)) return;
-          for (const record of page.records) this.record(live, rule, record);
           const complete = page.coverage === "complete" && page.through !== null && page.nextCursor === null &&
             page.through >= (current.last_ok_at ?? rule.since) && page.through <= clock.now();
+          if (live.watch_mode !== "ongoing") for (const record of page.records) this.record(live, rule, record);
+          else if (complete) this.applyHealth(live, rule, page);
           store.run("update todo_sources set cursor=?,last_ok_at=?,error=? where todo=? and rev=? and source_key=? and scan_no=?",
             page.nextCursor ?? (complete ? null : cursor), complete ? page.through : current.last_ok_at,
             complete ? null : compact(page.reason ?? "历史记录还没有查全", 300), row.id, row.rev, initial.source_key, no);
@@ -233,6 +284,35 @@ export class WatchEvents {
     }
   }
 
+  private healthOf(row: Row) {
+    return this.core.store.get<Health>("select status,last_at,cycle from watch_health where todo=? and rev=?", row.id, row.rev);
+  }
+
+  private applyHealth(row: Row, rule: WatchRule, page: ReadWatchPage) {
+    const now = this.core.clock.now(), store = this.core.store;
+    const samples = page.records.filter(one => one.verified && this.inScope(rule, one) && one.actorKey === rule.health?.actorKey
+      && (one.health === "healthy" || one.health === "fault") && Number.isSafeInteger(one.occurredAt)
+      && one.occurredAt >= rule.since && one.occurredAt >= now - interval && one.occurredAt <= page.through!);
+    const lastAt = Math.max(...samples.map(one => one.occurredAt));
+    const latest = samples.filter(one => one.occurredAt === lastAt);
+    if (new Set(latest.map(one => one.health)).size !== 1) return;
+    const sample = latest[0], old = this.healthOf(row);
+    if (old && lastAt <= old.last_at) return;
+    const cycle = (old?.cycle ?? 0) + Number(sample.health === "fault" && old?.status !== "fault");
+    store.run("insert or replace into watch_health values (?,?,?,?,?)", row.id, row.rev, sample.health!, lastAt, cycle);
+    const fact = subjectVersion([sample.objectKey, rule.targetVersion, "health", cycle, sample.health]);
+    for (const one of latest) {
+      const key = subjectVersion([one.sourceKey, one.sourceId, one.revision]);
+      const duplicate = store.get("select 1 from todo_events where todo=? and rev=? and fact_key=? and applied_at is not null", row.id, row.rev, fact);
+      store.run("insert or ignore into todo_events values (?,?,?,?,?,?,?,?)", row.id, row.rev, key, fact, one.sourceKey,
+        JSON.stringify({ ref: compact(one.evidenceRef, 400), observedAt: lastAt, source: one.sourceKey, value: one.health }),
+        now, duplicate ? null : now);
+    }
+    if (sample.health === "fault" && old?.status !== "fault") {
+      this.core.record("system", `T${row.id} 核实到故障。依据：${compact(sample.evidenceRef, 300)}`, "持续观察");
+    }
+  }
+
   private validatePage(page: ReadWatchPage, source: WatchSource, seen: Set<string>) {
     if (page.sourceKey !== source.key || !["complete", "partial", "unknown"].includes(page.coverage) ||
       !Array.isArray(page.records) || page.records.length > 250 || page.records.some(one => one.sourceKey !== source.key) ||
@@ -244,13 +324,32 @@ export class WatchEvents {
 
   tick() {
     const { store, clock } = this.core, now = clock.now();
-    for (const row of store.all<Row>("select * from todos where watch_mode='once' and state='open' and who='agent' and next_at<=? order by next_at,id", now)) {
-      this.core.todos.updateFollowup(row.id, row.rev, { next_at: now + interval });
-      this.check(row);
+    for (const row of store.all<Row>("select * from todos where watch_mode is not null and state='open' and who='agent' and next_at<=? order by next_at,id", now)) {
+      if (row.watch_mode === "periodic") this.rollPeriod(row);
+      else {
+        this.core.todos.updateFollowup(row.id, row.rev, { next_at: now + interval });
+        this.check(row);
+      }
     }
   }
+  private rollPeriod(row: Row) {
+    const rule = ruleOf(row), plan = rule.period, { store, clock } = this.core, now = clock.now();
+    if (!plan || row.next_at === null) return;
+    const day = dayAt(row.next_at, plan.zone), next = nextSlot(plan, day, now), due = day === dayAt(now, plan.zone);
+    const run = store.tx(() => {
+      if (!this.live(row.id, row.rev) || this.row(row.id)?.next_at !== row.next_at) return false;
+      if (!due) {
+        this.core.todos.updateFollowup(row.id, row.rev, { next_at: next.at });
+        this.core.record("reminder", `T${row.id} 错过了原定 ${day} 起的检查。下一期是 ${next.day}。`, "周期跟进");
+        return false;
+      }
+      if (!store.run("insert or ignore into watch_periods(todo,rev,period,opened_at) values (?,?,?,?)", row.id, row.rev, day, row.next_at)) return false;
+      return this.core.todos.updateFollowup(row.id, row.rev, { period_key: day, next_at: next.at, known: "正在查这一期" });
+    });
+    if (run) this.check(this.row(row.id)!);
+  }
   nextAt() {
-    return this.core.store.get<{ at: number | null }>("select min(next_at) at from todos where watch_mode='once' and state='open' and who='agent'")?.at ?? undefined;
+    return this.core.store.get<{ at: number | null }>("select min(next_at) at from todos where watch_mode is not null and state='open' and who='agent'")?.at ?? undefined;
   }
   stop(id?: number) {
     for (const entry of this.reading.values()) if (id === undefined || id === entry.todo) entry.abort.abort();

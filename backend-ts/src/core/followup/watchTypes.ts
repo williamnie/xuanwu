@@ -4,6 +4,7 @@ import { subjectVersion } from "../subjects.ts";
 export interface WatchRecord {
   sourceKey: string; sourceId: string; revision?: string; actorKey?: string; objectKey: string; targetVersion?: string;
   occurredAt: number; evidenceRef: string; text: string; mine?: boolean;
+  health?: "healthy" | "fault"; verified?: boolean;
 }
 export interface ReadWatchPage {
   sourceKey: string; records: WatchRecord[]; through: number | null; nextCursor: string | null;
@@ -22,7 +23,13 @@ export const FollowupRuleSchema = Type.Object({
     id: Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" }), label: text(160), actorKey: text(180),
     accepted: Type.Array(text(800), { minItems: 1, maxItems: 5, uniqueItems: true }),
   }, { additionalProperties: false }), { minItems: 1, maxItems: 12 }),
-  reportBy: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+  reportBy: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+  mode: Type.Optional(Type.Union([Type.Literal("once"), Type.Literal("ongoing"), Type.Literal("periodic")])),
+  health: Type.Optional(Type.Object({ actorKey: text(180) }, { additionalProperties: false })),
+  period: Type.Optional(Type.Object({
+    repeat: Type.Union([Type.Literal("daily"), Type.Literal("weekly"), Type.Literal("monthly")]),
+    firstDay: Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" }), at: Type.String({ pattern: "^\\d{2}:\\d{2}$" }), zone: text(100),
+  }, { additionalProperties: false })),
   finishWhen: text(1000), ownerStep: Type.Optional(Type.Object({ title: text(200), day: Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" }) }, { additionalProperties: false })),
 }, { additionalProperties: false });
 export type FollowupRule = Static<typeof FollowupRuleSchema>;
