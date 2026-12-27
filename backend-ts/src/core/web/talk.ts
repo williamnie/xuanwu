@@ -2,7 +2,7 @@
 /// <reference lib="dom.iterable" />
 import { t, zh } from "./i18n.ts";
 import { needsAttention } from "./zh.ts";
-import { clockText, tag, note, prose } from "./dom.ts";
+import { clockText, icon, tag, note, prose } from "./dom.ts";
 import type { Line } from "./history.ts";
 import { fileLink } from "./uploads.ts";
 
@@ -32,7 +32,8 @@ export function transcript() {
   const full = new Set<number>(), actions = new Set<number>();
   function did(line: Line) {
     if (!line.did.length) return null;
-    const details = tag("details", "lab-did", {}, tag("summary", "", {}, t("actionsTaken", line.did.length)),
+    const details = tag("details", "lab-did", {},
+      tag("summary", "", {}, icon("chevron-right", 13), tag("span", "", {}, t("actionsTaken", line.did.length))),
       tag("ul", "", {}, ...line.did.map(text => tag("li", "", {}, text))));
     details.open = actions.has(line.id);
     details.ontoggle = () => { if (details.open) actions.add(line.id); else actions.delete(line.id); };
@@ -42,7 +43,8 @@ export function transcript() {
     const attrs = { "data-line": String(line.id) };
     const time = tag("time", "ds-mono-label", {}, clockText(line.at));
     if (line.how === "owner") return tag("article", "lab-mine", attrs,
-      tag("div", "ds-bubble ds-bubble--user", {}, time, line.from === zh.web ? null : tag("span", "ds-mono-label lab-from", {}, line.from),
+      tag("div", "ds-bubble ds-bubble--user", {},
+        tag("div", "ds-msg-head", {}, time, line.from === zh.web ? null : tag("span", "ds-mono-label lab-from", {}, line.from)),
         line.files.length ? tag("div", "lab-picks", {}, ...line.files.map(fileLink)) : null, line.text ? prose(line.text) : null));
     const text = prose(line.text);
     if (line.how === "system") return tag("article", current ? "lab-system ds-bubble ds-bubble--error" : "lab-system", attrs, time, text);

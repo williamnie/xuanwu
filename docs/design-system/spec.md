@@ -355,9 +355,10 @@
 - 气泡头部：头像 + mono 大写角色名（`var(--text-2xs)`）。
 - 错误/中断：`--error` 色系，左侧 error 色边条。
 
-新玄武 Web 对话页（`core/web`）单独采用以下排版。用户气泡沿用上面的规则，消息列表里的网格用 60% 的 `--bg-primary` 淡化。
-玄武回复靠左，使用 `--bg-card`、1px `--border-color` 和 `--radius-md`，表格可占满阅读区。主动通知和提醒使用 `--surface-raised`、2px `--primary` 左边线和 `--radius-sm`，成组通知共用一条边线。
-头部仅保留 mono 角色名（`--text-xs`）和时间。操作记录放在正文下方，默认折叠，没有操作时省略。
+新玄武 Web 对话页（`core/web`）单独采用以下排版。用户气泡沿用上面的规则，头部由 `.ds-msg-head` 排时间与来源，消息列表里的网格用 60% 的 `--bg-primary` 淡化。
+玄武回复、主动通知、提醒与成组通知统一采用四边 1px `--border-color`、`--bg-card` 底、`--radius-md` 与 `--shadow-sm` 卡片，不再使用左侧彩色边条；表格可占满阅读区。
+玄武回复头部为行内 mono 角色名（`--text-xs`）和时间；主动通知与提醒采用 `--surface-raised` 顶栏（`--border-light` 底线分隔）、带 6px 状态点的 mono 微标（主动通知用 `--primary`，提醒用 `--warning`）及右对齐时间；成组通知共用同一个卡片外壳与 `--surface-raised` 顶栏，内部按细线逐条折叠展开。
+系统消息为无左边线的轻量状态点行，搜索命中改用 `--primary` 边框与 `--primary-glow` 聚焦环。操作记录放在正文下方，默认折叠并用 13px lucide `chevron-right` 图标展开，没有操作时省略。
 
 ### 5.8 终端 / 工具输出
 

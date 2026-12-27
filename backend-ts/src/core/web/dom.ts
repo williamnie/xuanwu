@@ -29,6 +29,7 @@ const PATHS: Record<string, Array<[string, Record<string, string>]>> = {
   paperclip: [["path", { d: "m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" }]],
   "file-text": [["path", { d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" }], ...["M14 2v5a1 1 0 0 0 1 1h5", "M10 9H8", "M16 13H8", "M16 17H8"].map(d => ["path", { d }] as [string, Record<string, string>])],
   "message-square": [["path", { d: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" }]],
+  "chevron-right": [["path", { d: "m9 18 6-6-6-6" }]],
 };
 export function icon(name: string, size: 13 | 14 | 15 | 16 | 34): SVGSVGElement {
   const make = <K extends keyof SVGElementTagNameMap>(kind: K, attributes: Record<string, string>) => {
