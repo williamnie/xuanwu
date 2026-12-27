@@ -17,7 +17,9 @@ test("中英文词条一一对应，插入的内容也一样多", () => {
 test("检查网页入口实际引用的源码，词表以外不写中文，注释不算", async () => {
   const root = import.meta.dir;
   const result = await Bun.build({ root, entrypoints: [join(root, "page.ts")], target: "browser", metafile: true });
-  const files = Object.keys(result.metafile!.inputs).map(file => relative(root, resolve(file))).filter(file => !file.startsWith("../") && !["zh.ts", "en.ts", "zhSettings.ts", "enSettings.ts"].includes(file));
+  const dictionaries = ["zh.ts", "en.ts", "zhSettings.ts", "enSettings.ts", "zhFollowup.ts", "enFollowup.ts"];
+  const files = Object.keys(result.metafile!.inputs).map(file => relative(root, resolve(file)))
+    .filter(file => !file.startsWith("../") && !dictionaries.includes(file));
   expect(files).toContain("settings.ts");
   const ts = new Bun.Transpiler({ loader: "ts" });
   for (const file of [...files, "index.html", "page.css", "shell.css"]) {

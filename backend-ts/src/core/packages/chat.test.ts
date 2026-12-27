@@ -1,7 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { type Bench, bench } from "../exam/bench.ts";
@@ -9,13 +8,13 @@ import { fauxBrain } from "../exam/faux.ts";
 import type { Mail } from "../inbox.ts";
 import { letterText, viewText } from "../view.ts";
 import { type ChatSettings, chatPackage } from "./chat.ts";
+import { fakeDws } from "./chatFixture.ts";
 
 /**
  * 接钉钉的考题。主人 2026-12-25 定的：先接钉钉，开发时只用编的消息，哪天切换由他点头。
  * 收发用老玄武测过的那个插件（plugins/dingtalk），这里的 dws 是一段假脚本，不连钉钉，也不请求模型。
  */
 const ME = "od-self";
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 let b: Bench | undefined;
 let world: ReturnType<typeof fakeDws> | undefined;
 let n = 0;
@@ -27,62 +26,6 @@ afterEach(async () => {
   world?.remove(); world = undefined;
   n = 0;
 });
-
-/** 假的 dws：live-<范围> 里写一行就是来了一条；history-<会话> 是能翻到的记录；其余开关都是一个文件。 */
-function fakeDws() {
-  const dir = mkdtempSync(join(tmpdir(), "xuanwu-chat-"));
-  const at = (name: string) => join(dir, name);
-  mkdirSync(at("bin"));
-  for (const kind of ["at-me", "all-direct", "all-group"]) writeFileSync(at(`live-${kind}`), "");
-  writeFileSync(at("bin/dws"), `#!/bin/bash
-D='${dir}'
-[ "$1" = "--profile" ] && shift 2
-case "$1 $2" in
-  "version ") [ -e $D/slow-start ] && { rm $D/slow-start; exit 3; }; [ -e $D/broken ] && { echo "坏了" >&2; exit 3; }; echo 1.0 ;;
-  "auth status") if [ -e $D/logged-out ]; then echo '{"authenticated":false}'; elif [ -e $D/watch-account ]; then echo '{"authenticated":true,"corp_id":"fake-org","user_id":"fake-user"}'; else echo '{"authenticated":true}'; fi ;;
-  "event +listen-im")
-    echo "$4" >> $D/listens
-    tail -n +1 -f "$D/live-$4" & T=$!
-    trap 'kill $T; exit 0' TERM
-    while kill -0 $T 2>/dev/null; do [ -e $D/drop ] && { kill $T; exit 1; }; sleep 0.02; done ;;
-  "chat +conversation-info") echo '{"success":true,"result":{"conversationInfo":{"title":"项目群"}}}' ;;
-  "chat +chat-messages")
-    K="\${3#*=}"; echo "$@" >> $D/history-args
-    [ -e "$D/history-fail-$K" ] && { echo '{"code":"Forbidden","message":"没有权限"}'; exit 1; }
-    [ -e "$D/many" ] && { bun $D/page.js "$@"; exit 0; }
-    [ -e "$D/history-slow" ] && { R="$(cat "$D/history-$K" 2>/dev/null || echo '{"messages":[]}')"; sleep 0.8; echo "$R"; exit 0; }
-    [ -e "$D/history-$K" ] && cat "$D/history-$K" || echo '{"messages":[]}' ;;
-  "chat +messages-mget") for a in "$@"; do case "$a" in --msg-ids=*) echo "$a" >> $D/media-args ;; esac; done; cp $D/pic.png ./截图.png; echo '{}' ;;
-  "chat message")
-    printf '%s\\n' "$@" >> $D/sent; echo --- >> $D/sent
-    [ -e $D/send-hang ] && kill -9 $$
-    [ -e $D/send-fail ] && { echo '{"success":false,"code":"Denied","message":"不是好友"}'; exit 1; }
-    echo '{"result":{"messageId":"sent-1"}}' ;;
-  "doc read") printf '%s\\n' "$@" >> $D/doc-args
-    [ -e $D/doc-denied ] && { echo '{"error":{"message":"没有阅读权限"}}' >&2; exit 1; }
-    [ -e $D/doc-long ] && { bun -e 'process.stdout.write(JSON.stringify({ success: true, title: "长的", markdown: "字".repeat(30000) + "结尾" }))'; exit 0; }
-    echo '{"docUrl":"https://alidocs.dingtalk.com/i/nodes/abc","logId":"log-1","markdown":"# 说明\\n第 2 节 回调地址换成 /v2/callback","nodeId":"abc","success":true,"title":"对接指南"}' ;;
-  "doc search") printf '%s\\n' "$@" >> $D/doc-args; echo '{"documents":[{"name":"对接指南","docUrl":"https://alidocs.dingtalk.com/i/nodes/abc","nodeId":"abc","creatorUid":"u-9"}],"hasMore":true,"logId":"log-2","nextPageToken":"tok","success":true}' ;;
-  "contact user") case "$3" in
-    get-by-open-dingtalk-id) echo '{"result":{"userId":"u-zhang"}}' ;;
-    get) echo '{"result":[{"userId":"u-zhang","name":"张三","title":"后端工程师","deptList":[{"deptId":1,"name":"交付组"}]}]}' ;;
-    *) echo '{}' ;; esac ;;
-  *) echo '{}' ;;
-esac
-`);
-  chmodSync(at("bin/dws"), 0o755);
-  writeFileSync(at("page.js"), `const arg = name => process.argv.find(one => one.startsWith("--" + name + "=")).split("=")[1];
-const rows = JSON.parse(await Bun.file(${JSON.stringify(at("many"))}).text()).filter(row => row.createTime >= Date.parse(arg("start")) && row.createTime < Date.parse(arg("end")));
-console.log(JSON.stringify({ messages: rows.reverse().slice(0, Number(arg("max-results"))) }));`);
-  writeFileSync(at("pic.png"), PNG);
-  process.env.PATH = `${at("bin")}:${oldPath}`;
-  return {
-    dir, at,
-    flag(name: string, on = true) { if (on) writeFileSync(at(name), ""); else rmSync(at(name), { force: true }); },
-    lines: (name: string) => existsSync(at(name)) ? readFileSync(at(name), "utf8").trim().split("\n") : [],
-    remove: () => rmSync(dir, { recursive: true, force: true }),
-  };
-}
 
 type Said = { id: string; text: string; from?: string; name?: string; chat?: string; at?: number };
 const START = new Date("2027-03-08T10:00").getTime();
@@ -104,7 +47,7 @@ async function plug(more: Partial<ChatSettings> = {}, quiet = 150) {
   return b;
 }
 async function open(more: Partial<ChatSettings> = {}, quiet = 150) {
-  world = fakeDws();
+  world = fakeDws(oldPath);
   await plug(more, quiet);
   await until(() => world!.lines("listens").length >= 3);
   return b!;
@@ -125,7 +68,7 @@ const look = async (name: string, args: Record<string, unknown> = {}) => b!.core
 const act = (args: Record<string, unknown>, turn: Parameters<Bench["core"]["gate"]["request"]>[2]) => b!.core.gate.request("dingtalk_send", args, turn);
 
 test("钉钉跟进用已核实的组织账号，只补查选定群的原消息", async () => {
-  world = fakeDws();
+  world = fakeDws(oldPath);
   world.flag("watch-account");
   const rig = await plug();
   await until(() => world!.lines("listens").length >= 3);
@@ -365,7 +308,7 @@ test("没来得及送的，重启后接着送；关着的时候来的也补上",
 });
 
 test("钉钉没登录：告诉一次，眼前情况里看得到；登上了自己接着收", async () => {
-  world = fakeDws();
+  world = fakeDws(oldPath);
   world.flag("logged-out");
   await plug();
   const [mail] = await letters(1);
@@ -380,7 +323,7 @@ test("钉钉没登录：告诉一次，眼前情况里看得到；登上了自�
 });
 
 test("不想被打扰的会话只存不叫；老玄武认识的人接过来就能用", async () => {
-  world = fakeDws();
+  world = fakeDws(oldPath);
   const old = join(world.dir, "old.db");
   const db = new Database(old);
   db.run("create table inbox_chats (id integer primary key, source text, chat_key text, thread_key text, chat_type text, label text, reply_target_json text, last_event_at text)");
@@ -400,7 +343,7 @@ test("不想被打扰的会话只存不叫；老玄武认识的人接过来就�
 });
 
 test("没填哪个号是主人本人就不开工：分不清谁是主人，宁可不收", async () => {
-  world = fakeDws();
+  world = fakeDws(oldPath);
   await plug({ set: {} });
   const [mail] = await letters(1);
   expect(mail).toMatchObject({ who: "feed", name: "钉钉" });
@@ -453,7 +396,7 @@ test("走完整一遍：同事来问，玄武起草出卡，主人点了才发�
     fauxAssistantMessage(""),
     fauxAssistantMessage(""),
   ]);
-  world = fakeDws();
+  world = fakeDws(oldPath);
   const { dir } = world;
   b = await bench(clock => ({ brain: faux.brain, packages: [chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "data"), work: join(dir, "work"), clock, quiet: [100, 1000], backoff: [50], catchUpAfter: 50, settings: { on: true, set: { DWS_SELF_ID: ME } } })] }));
   await until(() => world!.lines("listens").length >= 3);
@@ -472,7 +415,7 @@ test("走完整一遍：同事来问，玄武起草出卡，主人点了才发�
 test("写好的回话由程序摆成卡，发回来信的那个会话：单聊回单聊，群里问的回群里；太长的当场退回，主人看不到半截话", async () => {
   const tell = (reply_text: string) => fauxAssistantMessage(fauxToolCall("tell_owner", { text: "他问下午有没有空", reply: "draft", reply_text }), { stopReason: "toolUse" });
   const faux = await fauxBrain([tell("字".repeat(5000)), tell("三点以后有空"), fauxAssistantMessage(""), tell("群里也说一声，三点以后"), fauxAssistantMessage("")]);
-  world = fakeDws();
+  world = fakeDws(oldPath);
   const { dir } = world;
   b = await bench(clock => ({ brain: faux.brain, packages: [chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(dir, "data"), work: join(dir, "work"), clock, quiet: [100, 1000], backoff: [50], catchUpAfter: 50, settings: { on: true, set: { DWS_SELF_ID: ME } } })] }));
   await until(() => world!.lines("listens").length >= 3);
@@ -501,7 +444,7 @@ function oldHub(chats: Array<[key: string, type: string, label: string, tier: st
 }
 
 test("老玄武里设过的照旧：不看的不存也不叫，只当背景的存着不叫，要看的群没 @ 也叫；人上设的也算", async () => {
-  world = fakeDws();
+  world = fakeDws(oldPath);
   const handover = oldHub([["cid-no", "direct", "推销的", "excluded"], ["cid-bg", "direct", "话多的", "context_only"], ["cid-group", "group", "项目群", "triage"]], [["od-quiet", "excluded"]]);
   await plug({ handover });
   await until(() => world!.lines("listens").length >= 3);
@@ -521,7 +464,7 @@ test("老玄武里设过的照旧：不看的不存也不叫，只当背景的�
 });
 
 test("已经接上过的，升级以后也把老玄武设过的补接过来，只接一次", async () => {
-  world = fakeDws();
+  world = fakeDws(oldPath);
   const handover = oldHub([["cid-zhang", "direct", "张三", "context_only"]]);
   mkdirSync(join(world.dir, "data"));
   await plug({ handover });
@@ -538,7 +481,7 @@ test("已经接上过的，升级以后也把老玄武设过的补接过来，�
 });
 
 test("钉钉自己的通知号默认不看：没人在等回话；主人设过要看的除外", async () => {
-  world = fakeDws();
+  world = fakeDws(oldPath);
   await plug({ handover: oldHub([["cid-ok", "direct", "钉钉审批", "triage"]]) });
   await until(() => world!.lines("listens").length >= 3);
   direct({ id: "s1", text: "你有一个未接来电", from: "od-phone", name: "钉钉电话", chat: "cid-phone" });
@@ -549,7 +492,7 @@ test("钉钉自己的通知号默认不看：没人在等回话；主人设过�
 });
 
 test("说过没连上，后来连上了也要说一声，不留着过时的话；装了但跑不起来，不说成没装", async () => {
-  world = fakeDws();
+  world = fakeDws(oldPath);
   world.flag("broken");
   await plug();
   const [down] = await letters(1);
@@ -565,7 +508,7 @@ test("说过没连上，后来连上了也要说一声，不留着过时的话�
 });
 
 test("刚开机那一下没检查成，自己就好了的，不拿去打扰", async () => {
-  world = fakeDws();
+  world = fakeDws(oldPath);
   world.flag("slow-start");
   await plug();
   await until(() => world!.lines("listens").length >= 3);
