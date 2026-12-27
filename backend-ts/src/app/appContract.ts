@@ -192,6 +192,8 @@ export const AppStatusSchema = Type.Object({
   queued: Type.Optional(Type.Integer({ minimum: 0 })),
   /** 开着的待办数（你自己要做的事，不算进 waiting）。旧 hub 没有。 */
   todos: Type.Optional(Type.Integer({ minimum: 0 })),
+  /** 同握手的界面语言，切换时随状态推送。旧中心没有。 */
+  language: Type.Optional(Type.String()),
   /** 玄武名字旁的一句状态，如「刚汇报完」。 */
   state_text: Type.Optional(Type.String())
 }, { $id: "app.status.v1", additionalProperties: false });

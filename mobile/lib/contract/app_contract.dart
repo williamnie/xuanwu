@@ -586,12 +586,13 @@ final class BriefItem extends FeedItem {
 }
 
 class AppStatus {
-  const AppStatus({required this.waiting, required this.running, this.queued, this.todos, this.stateText});
+  const AppStatus({required this.waiting, required this.running, this.queued, this.todos, this.language, this.stateText});
   factory AppStatus.fromJson(Json json) => AppStatus(
         waiting: (json['waiting'] as num).toInt(),
         running: (json['running'] as num).toInt(),
         queued: (json['queued'] as num?)?.toInt(),
         todos: (json['todos'] as num?)?.toInt(),
+        language: _optStr(json, 'language'),
         stateText: _optStr(json, 'state_text'),
       );
 
@@ -603,9 +604,10 @@ class AppStatus {
 
   /// 开着的待办数，不算进 [waiting]；旧 hub 没有。
   final int? todos;
+  final String? language;
   final String? stateText;
 
-  Json toJson() => _compact({'waiting': waiting, 'running': running, 'queued': queued, 'todos': todos, 'state_text': stateText});
+  Json toJson() => _compact({'waiting': waiting, 'running': running, 'queued': queued, 'todos': todos, 'language': language, 'state_text': stateText});
 }
 
 /// 逐项解析信息流；新版 hub 增加的卡片类型（旧 App 不认识的枚举值）只跳过那一项，不让整页加载失败。

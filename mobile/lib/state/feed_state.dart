@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
+import 'assistant_name.dart';
 import 'foreground_notice.dart';
 import 'queued_work.dart';
 import '../contract/app_contract.dart';
@@ -217,6 +218,14 @@ class FeedController extends Notifier<FeedState> {
     return event;
   }
 
+  // 只接收当前连接的语言。重新读握手里的名字，避免把用户起的名字当成默认名翻译。
+  void _syncLanguage(AppStatus status) {
+    final language = status.language;
+    if (language == null || language.isEmpty || normalizeLanguage(language) == appLanguage.value) return;
+    unawaited(applyHubLanguage(language));
+    ref.invalidate(assistantNameProvider);
+  }
+
   Future<void> _start(FeedRepository repo, int generation) async {
     // 首屏失败（hub 忙、网络抖动）时按退避重试，不让对话页停在一条错误上。
     final isCurrent = _currentSession();
@@ -225,6 +234,7 @@ class FeedController extends Notifier<FeedState> {
       try {
         final page = await repo.load();
         if (!isCurrent() || generation != _generation) return;
+        _syncLanguage(page.status);
         final items = [...page.items]..sort(compareFeedItems);
         // 在后台时收不到「答完了」那一声，重新取过就从头算；还在答的，下一个字会再标上。
         state = state.copyWith(items: _latestBriefOnly(items), status: page.status, loading: false, liveReplies: const {});
@@ -236,6 +246,7 @@ class FeedController extends Notifier<FeedState> {
         _subscription = repo.events().listen(
           (raw) {
             if (!isCurrent() || generation != _generation) return;
+            if (raw is StatusUpdate) _syncLanguage(raw.status);
             final event = _keepLiveText(raw);
             final before = state;
             state = _alignPendingLiveReplyAfterUser(applyStreamEvent(before, event), event);

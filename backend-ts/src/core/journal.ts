@@ -1,7 +1,9 @@
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { Clock } from "./clock.ts";
 import type { Row, Store } from "./db.ts";
+import type { Pending } from "./gateRows.ts";
 import type { Log } from "./package.ts";
+import { chinese, fixed, type Translate, writeReceipt } from "./words.ts";
 
 export type Outcome = "done" | "failed" | "unclear" | "running";
 /** silent：结果会另外来，这张回执不用再说，例如活开工了。 */
@@ -46,6 +48,18 @@ export class Journal {
     if (rows.some(row => row.kind === "receipt" && row.status === "done")) return "done";
     const last = rows.at(-1)!;
     return last.kind === "receipt" ? "failed" : last.kind === "unclear" ? "unclear" : "running";
+  }
+
+  /** 给人展示时用写入记录里的路径，不拆回执原文。模型和重试仍读原始回执。 */
+  ownerReceipt({ id, action }: Pick<Pending, "id" | "action">, text: string, t: Translate): string {
+    if (t !== chinese && (action === "write_file" || action === "edit_file")) {
+      const written = this.store.get("select text from journal where action=? and kind='file' and status='written' order by id desc limit 1", id);
+      if (written) {
+        const { file, original } = JSON.parse(written.text);
+        if (file && writeReceipt(chinese, file, original) === text) return writeReceipt(t, file, original);
+      }
+    }
+    return fixed(t, text);
   }
 
   /** 最近一张回执写了什么。 */

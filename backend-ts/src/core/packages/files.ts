@@ -1,4 +1,4 @@
-import { chinese } from "../words.ts";
+import { chinese, writeReceipt } from "../words.ts";
 import { spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
@@ -139,8 +139,9 @@ export function filesPackage(options: FileOptions): Package {
     writeFileSync(beside, text, { flag: "wx" });
     if (old) chmodSync(beside, old.mode);
     renameSync(beside, path);
-    log?.("file", "written", { path, bytes: Buffer.byteLength(text), ...(kept ? { backup: kept } : {}) });
-    return `${door.short(path)} ${old ? `改好了，原来的留在 ${door.short(kept)}` : "写好了"}`;
+    const file = door.short(path), original = kept && door.short(kept);
+    log?.("file", "written", { path, bytes: Buffer.byteLength(text), file, ...(kept ? { backup: kept, original } : {}) });
+    return writeReceipt(chinese, file, original);
   }
 
   const Edit = Type.Object({ path: Path("哪个文件"), old: Type.String({ description: "要换掉的原文，连标点空格都一样，在文件里只能出现一次", minLength: 1 }), new: Type.String({ description: "换成什么" }) });

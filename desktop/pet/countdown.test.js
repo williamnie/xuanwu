@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 // 直接跑桌宠的倒计时渲染和按钮回调，固定钟，假设备不回报 shown。
 const source = readFileSync(new URL("web/pet.js", import.meta.url), "utf8");
 const urgent = source.slice(source.indexOf("// ---------- 加急授权"), source.indexOf("function makeTopBar"));
-function display(language, seconds) {
+function display(language, seconds, current) {
   const node = () => ({ classList: { toggle() {}, add() {} }, append() {} });
   const elements = [];
   let result;
-  const state = { language, status: { language } };
+  const state = { language, status: { language: current } };
   const render = new Function("state", "document", "makeChip", "decideCard", `
     const $ = () => document.createElement(), makeTopBar = () => document.createElement(), fillPanel = () => {};
     const isCountdown = card => card.intent === "countdown";
@@ -31,4 +31,9 @@ test("倒计时未开始、正在数、数完和取消反馈按设备语言显�
     expect(display(language, 5)).toEqual({ left, title: "原文 {0}", result: ["A1", "reject", cancelled] });
     expect(display(language, 0).left).toBe(soon);
   }
+});
+
+test("开着的桌宠优先使用刚推来的语言，不用重新握手", () => {
+  expect(display("zh-CN", 3, "en-US").left).toBe("Starts in 3s");
+  expect(display("en-US", 3, "zh-CN").left).toBe("3 秒后开始");
 });

@@ -111,12 +111,16 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
 
 function journalLine(core: Core, row: Row): Pick<State["journal"][number], "text" | "tone"> {
   const { t } = core;
-  const what = () => `A${row.action} ${core.gate.preview(core.gate.row(row.action), core.t)}`;
+  const what = (action = core.gate.row(row.action)) => `A${row.action} ${core.gate.preview(action, t)}`;
   switch (row.kind) {
     case "turn": return { text: t("开始看 {0}", row.text.replace(/^(#\d+(?: #\d+)*) 主人$/, "$1 " + t("主人"))), tone: "faint" };
     case "model_error": return { text: t("模型出错：{0}", row.text), tone: "error" };
     case "start": return { text: t("动手：{0}{1}", what(), row.grant_root ? t("（{0}）", t("按长期授权 G{0}", row.grant_root)) : ""), tone: "" };
-    case "receipt": return { text: t("{0}：{1}", t(row.status === "done" ? "做成了" : "没做成"), what()) + (row.text ? t("，") + brief(fixed(t, row.text)) : ""), tone: row.status === "done" ? "ok" : "error" };
+    case "receipt": {
+      const action = core.gate.row(row.action), done = row.status === "done";
+      const detail = core.journal.ownerReceipt(action, row.text, t);
+      return { text: t("{0}：{1}", t(done ? "做成了" : "没做成"), what(action)) + (detail ? t("，") + brief(detail) : ""), tone: done ? "ok" : "error" };
+    }
     case "unclear": return { text: t("结果不清楚：{0}，{1}", what(), row.text), tone: "error" };
     case "stop": return { text: t("停止：{0}", row.text), tone: "" };
     case "web": { const { url, query } = JSON.parse(row.text) as { url?: string; query?: string }; return { text: t("{0}：{1}", t(row.status === "search" ? "搜" : row.status === "denied" ? "拦下，没登记的地址" : "连网"), url ?? query ?? ""), tone: row.status === "denied" ? "error" : "faint" }; }

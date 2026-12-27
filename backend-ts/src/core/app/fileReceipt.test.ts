@@ -28,7 +28,8 @@ test("写文件和替换文件的回执用点头时的语言，路径、正文�
     expect((await web.post("card", { ref: card.ref, ok: true })).ok).toBe(true);
     await core.idle();
     expect(readFileSync(join(home, path.slice(2)), "utf8")).toBe(text);
-    const lines = talk(await web.state(), "system");
+    const state = await web.state();
+    const lines = talk(state, "system");
     expect(lines.slice(0, -1)).toEqual(saved);
     const line = lines.at(-1)!;
     saved.push(line);
@@ -41,7 +42,10 @@ test("写文件和替换文件的回执用点头时的语言，路径、正文�
     else {
       const backup = index ? raw.slice((path + " 改好了，原来的留在 ").length) : "";
       if (index) expect(line).toContain(backup);
-      expect(line.replace(backup, "").replaceAll(path, "").replace(text, "")).not.toMatch(/\p{Script=Han}/u);
+      const log = state.journal.find(row => row.tone === "ok" && row.text.includes(card.ref))!.text;
+      for (const message of [line, log]) {
+        expect(message.replace(backup, "").replaceAll(path, "").replace(text, "")).not.toMatch(/\p{Script=Han}/u);
+      }
       expect(line).toMatch(index ? /backup/i : /wrote|written|saved/i);
     }
   }

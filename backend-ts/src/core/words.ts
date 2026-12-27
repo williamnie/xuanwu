@@ -1,6 +1,10 @@
 /** 只给人看。词条以中文原句为键，参数（原话、草稿、路径等）只插一次。 */
 export type Language = "zh" | "en";
+export const deviceLocale = (language: Language) => language === "en" ? "en-US" : "zh-CN";
 export const phrases = {
+  "这是一条测试通知": "This is a test notification",
+  "{0} 写好了": "Wrote {0}",
+  "{0} 改好了，原来的留在 {1}": "Updated {0}. Backup saved at {1}",
   "，": ", ", "；": "; ", "、": ", ",
   "A{0} 做过一次，结果不明，再做可能会重复": "A{0} was attempted before. The outcome is unknown. Retrying may duplicate it.",
   "一模一样的动作 {0} 做成过一次": "This action already succeeded at {0}.",
@@ -123,6 +127,9 @@ const render = (text: string, args: (number | string)[]) => text.replace(/\{(\d+
 export const chinese: Translate = (key, ...args) => render(key, args);
 const english: Translate = (key, ...args) => render(phrases[key], args);
 export const words = (language: Language = "zh") => language === "en" ? english : chinese;
+export function writeReceipt(t: Translate, file: string, original?: string) {
+  return original ? t("{0} 改好了，原来的留在 {1}", file, original) : t("{0} 写好了", file);
+}
 export function fixed(t: Translate, text: string) {
   return Object.hasOwn(phrases, text) && !text.includes("{") ? t(text as keyof typeof phrases) : text;
 }

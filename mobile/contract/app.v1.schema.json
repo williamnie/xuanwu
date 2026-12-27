@@ -4639,6 +4639,9 @@
           "minimum": 0,
           "type": "integer"
         },
+        "language": {
+          "type": "string"
+        },
         "state_text": {
           "type": "string"
         }
@@ -5538,6 +5541,9 @@
             "todos": {
               "minimum": 0,
               "type": "integer"
+            },
+            "language": {
+              "type": "string"
             },
             "state_text": {
               "type": "string"
@@ -6473,6 +6479,9 @@
                 "todos": {
                   "minimum": 0,
                   "type": "integer"
+                },
+                "language": {
+                  "type": "string"
                 },
                 "state_text": {
                   "type": "string"

@@ -1,3 +1,4 @@
+import { deviceLocale } from "../words.ts";
 import { ownerError } from "../ownerError.ts";
 import type { AppAgentList } from "../../app/appAgentsContract.ts";
 import { appMeta, type AppFeedPage, type AppStreamEvent, checkAppContract } from "../../app/appContract.ts";
@@ -129,7 +130,7 @@ export class Door {
   private async route(request: Request, path: string, device: Device): Promise<Response> {
     if (request.method === "GET") {
       if (path === "voice/status") return this.o.voice?.status(this.o.autoSpeak?.read()) ?? this.refusal(404, "还没设置手机语音");
-      if (path === "meta") return Response.json(appMeta(new Date(), "玄武", "zh-CN"));
+      if (path === "meta") return Response.json(appMeta(new Date(), this.o.core.t("玄武"), deviceLocale(this.o.core.language)));
       if (path === "feed") return Response.json(this.feed());
       if (path === "agents") return Response.json(this.o.agents() satisfies AppAgentList);
       if (path === "push-health") return Response.json(this.o.sender?.health ?? { status: "not_configured", last_failure_at: null, next_attempt_at: null });
@@ -173,7 +174,7 @@ export class Door {
     }
     if (path === "push-test") {
       const { sender } = this.o;
-      return Response.json({ result: !sender ? "NOT_CONFIGURED" : !device.push ? "UNREGISTERED" : await sender.send(device.push.token, "push-test", 1, "push-test", "这是一条测试通知") });
+      return Response.json({ result: !sender ? "NOT_CONFIGURED" : !device.push ? "UNREGISTERED" : await sender.send(device.push.token, "push-test", 1, "push-test", this.o.core.t("这是一条测试通知")) });
     }
     const card = /^cards\/([^/]+)\/(decision|shown)$/.exec(path);
     if (!card) return await this.plugged(path, device, body as Record<string, unknown>) ?? this.refusal(404, "新的玄武还没有这一项");

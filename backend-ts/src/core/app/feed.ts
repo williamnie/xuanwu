@@ -1,4 +1,4 @@
-import { progressText } from "../words.ts";
+import { deviceLocale, progressText } from "../words.ts";
 import { APP_CONTRACT, type AppCard, type AppFeedItem, type AppFeedPage } from "../../app/appContract.ts";
 import { filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
@@ -35,7 +35,7 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
   return {
     contract: APP_CONTRACT,
     items: [...talk, ...[...jobs, ...open, ...plugged].map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
-    status: { waiting: open.length + plugged.filter(card => card.kind === "decide").length, running: jobs.length, ...(loop.current ? { state_text: t("正在想") } : {}) },
+    status: { language: deviceLocale(core.language), waiting: open.length + plugged.filter(card => card.kind === "decide").length, running: jobs.length, ...(loop.current ? { state_text: t("正在想") } : {}) },
   };
 }
 

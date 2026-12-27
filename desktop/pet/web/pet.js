@@ -22,6 +22,7 @@ const SKINS = [
 
 const state = {
   name: "玄武",
+  language: "zh-CN",
   host: "",
   skin: SKINS[0].id,
   previewSkin: null,
@@ -1134,6 +1135,17 @@ function reportCountdowns(cards) {
     } catch { setTimeout(() => { shownCountdowns.delete(id); render(); }, 1000); }
   }));
 }
+// 老中心只在握手时给语言；新中心切换语言时会推来新的 status。
+const urgentWords = {
+  "zh-CN": {
+    approval: "要你授权", ready: "准备开始", soon: "马上开始", left: s => `${s} 秒后开始`,
+    denyIn: time => `${time} 后自动拒绝`, expired: "已过期", reject: "拒绝", denied: "已拒绝", cancelled: "取消了，没有做",
+  },
+  "en-US": {
+    approval: "Approval required", ready: "Getting ready", soon: "Starting now", left: s => `Starts in ${s}s`,
+    denyIn: time => `Auto-deny in ${time}`, expired: "Expired", reject: "Deny", denied: "Denied", cancelled: "Cancelled before starting",
+  },
+};
 let urgentTimer = 0;
 const countdown = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -1150,7 +1162,9 @@ function renderUrgent(cards) {
   if (!card) return;
   const nodes = [];
   const index = cards.indexOf(card);
-  const top = makeTopBar("err", card.label || "要你授权", "", {
+  const words = urgentWords[/^en(?:-|$)/i.test(state.status.language || state.language) ? "en-US" : "zh-CN"];
+  el.ariaLabel = card.label || words.approval;
+  const top = makeTopBar("err", card.label || words.approval, "", {
     nav: cards.length > 1 ? {
       index, total: cards.length,
       onStep: (d) => { state.urgentCursor = cards[(index + d + cards.length) % cards.length].id; render(); },
@@ -1161,7 +1175,7 @@ function renderUrgent(cards) {
     left.className = "u-left";
     const tick = () => {
       const s = Math.ceil((Date.parse(card.expires_at) - Date.now() - hubAhead) / 1000);
-      left.textContent = !card.expires_at ? card.progress?.stage || "准备开始" : s > 0 ? `${s} 秒后开始` : "马上开始";
+      left.textContent = !card.expires_at ? card.progress?.stage || words.ready : s > 0 ? words.left(s) : words.soon;
       left.classList.toggle("soon", !!card.expires_at);
     };
     tick();
@@ -1172,7 +1186,7 @@ function renderUrgent(cards) {
     left.className = "u-left";
     const tick = () => {
       const ms = Date.parse(card.expires_at) - Date.now();
-      left.textContent = ms > 0 ? `${countdown(ms)} 后自动拒绝` : "已过期";
+      left.textContent = ms > 0 ? words.denyIn(countdown(ms)) : words.expired;
       left.classList.toggle("soon", ms < 60_000);
       if (ms <= 0) { clearInterval(urgentTimer); urgentTimer = 0; render(); }
     };
@@ -1217,9 +1231,9 @@ function renderUrgent(cards) {
   }
   for (const action of (card.secondary || [])) {
     if (action.decision !== "reject") continue;
-    const btn = makeChip(action.label || "拒绝");
+    const btn = makeChip(action.label || words.reject);
     btn.classList.add("deny");
-    btn.onclick = () => decideCard(card, "reject", { okTitle: isCountdown(card) ? "取消了，没有做" : action.label || "已拒绝" });
+    btn.onclick = () => decideCard(card, "reject", { okTitle: isCountdown(card) ? words.cancelled : action.label || words.denied });
     chips.append(btn);
   }
   nodes.push(chips);
@@ -2154,6 +2168,7 @@ go.on("focusInput", () => {
   try {
     const meta = JSON.parse(await go.call("Meta"));
     if (meta.assistant_name) state.name = meta.assistant_name;
+    if (meta.language) state.language = meta.language;
   } catch {}
   await loadFeed();
   state.booted = true;

@@ -1,4 +1,4 @@
-import { chinese, fixed, type Translate } from "./words.ts";
+import { chinese, type Translate } from "./words.ts";
 import { ownerAction, ownerNote, permission } from "./ownerActions.ts";
 import { atHour, dayKey, hm, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
 import type { Store } from "./db.ts";
@@ -430,7 +430,8 @@ export class Gate {
       // 主人在卡上点过的，做成没做成要让他看到。
       if (slot && !this.causeOf(this.row(id)).approved) return;
       if (receipt.ok && receipt.silent) return;
-      this.d.announce(this.t("{0}：{1}", this.t(receipt.ok ? "做成了" : "没做成"), this.preview(row, this.t)) + (receipt.text ? this.t("（{0}）", brief(fixed(this.t, receipt.text))) : ""));
+      const detail = this.d.journal.ownerReceipt(row, receipt.text, this.t);
+      this.d.announce(this.t("{0}：{1}", this.t(receipt.ok ? "做成了" : "没做成"), this.preview(row, this.t)) + (detail ? this.t("（{0}）", brief(detail)) : ""));
       if (!turn && !slot) this.report(row, `${receipt.ok ? "做成了" : "没做成"}：${receipt.text}`, true);
     });
     this.d.changed();
