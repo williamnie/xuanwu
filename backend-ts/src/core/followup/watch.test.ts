@@ -95,3 +95,46 @@ test("按时区跨三周都各查一次，跨期离线只报漏期，下一期�
   expect((await detail(id)).summary.nextAt).toBe(localInstant("2027-04-16", "16:00", zone));
   expect(b.core.store.get("select count(*) n from grants")!.n).toBe(0);
 });
+
+test("停过的观察只按主人新交代恢复，停用期间的旧消息不能补触发", async () => {
+  const { b, start, set, check, detail } = await open();
+  const id = await start("ongoing", { health: { actorKey } });
+  await b.core.pressStop(`T${id}`);
+  const offlineAt = b.clock.now() + 1000;
+  await b.pass(20);
+  const resume = async (from: "owner" | "other") => {
+    await b.turn(from, `继续 T${id} 的观察`);
+    const reply = await buildTools(b.core).find(tool => tool.name === "resume")!.execute("resume-watch", { id: `T${id}` } as never, undefined, undefined, undefined as never);
+    b.end();
+    return (reply.content[0] as { text: string }).text;
+  };
+  expect(await resume("other")).toContain("只有主人");
+  expect((await detail(id)).state).toBe("stopped");
+  expect(await resume("owner")).toContain(`T${id}`);
+  expect((await detail(id)).state).toBe("open");
+  set("fault", offlineAt);
+  expect((await check(id)).status).toBe(200);
+  await b.settle();
+  expect((await detail(id)).health).toBeUndefined();
+  await b.pass(10);
+  set("fault");
+  await check(id);
+  await b.settle();
+  expect((await detail(id)).health).toBe("fault");
+  expect(b.core.store.all("select * from conversation where channel='持续观察'")).toHaveLength(1);
+});
+
+test("没有可授权的来源时，可以按原时刻只提醒一次", async () => {
+  const b = lab = await bench({ packages: [] });
+  await b.turn("owner", "看不到那个群就下午提醒我自己问一次。");
+  const result = await buildTools(b.core).find(tool => tool.name === "watch_followup")!.execute("remind", {
+    mode: "reminder", title: "自己问群进度", waitingFor: "你自己去群里问", sourceKeys: [], criteria: [], objectKey: "unavailable-group",
+    reportBy: b.clock.now() + 60_000, finishWhen: "提醒一次",
+  } as never, undefined, undefined, undefined as never);
+  const id = Number(/T(\d+)/.exec((result.content[0] as { text: string }).text)![1]);
+  b.end();
+  await b.reboot(80);
+  expect(b.core.store.get("select state from todos where id=?", id)?.state).toBe("done");
+  expect(b.core.store.all("select text from conversation where channel='承诺报告'")).toEqual([{ text: expect.stringContaining("只能提醒") }]);
+  expect(b.core.store.all("select * from todo_sources")).toHaveLength(0);
+});
