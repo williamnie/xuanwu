@@ -1,4 +1,4 @@
-import type { InspectFile, InspectResult } from "../node/deliveryWire.ts";
+import type { GitIdentity, InspectFile, InspectResult } from "../node/deliveryWire.ts";
 
 export interface ReviewTarget { nodeId: string; cwd: string; authorAgent?: string }
 export interface ReviewInput {
@@ -20,6 +20,9 @@ export interface ReviewLink {
 }
 export interface ReviewTask {
   link: ReviewLink;
+  candidateId: string;
+  cwd: string;
+  repository: Pick<GitIdentity, "root" | "gitDir" | "commonDir" | "objectFormat">;
   oid: string;
   base?: string;
   files: InspectFile[];

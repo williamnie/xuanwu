@@ -1,0 +1,33 @@
+import type { ReviewReceipt, ReviewTask } from "../delivery/reviewTypes.ts";
+import type { CandidateFacts, InspectResult } from "./deliveryWire.ts";
+import type { ReviewStart } from "./deliveryReviewWire.ts";
+
+const messages = {
+  offline: "那台电脑没连着", unsupported: "这台电脑暂时不能只读核对这个仓库", denied: "这个位置或文件不让看",
+  notGit: "这里没有 Git 仓库", ambiguous: "提交号对不上唯一对象", missingObject: "缺少这版的提交、文件或对象",
+  changed: "取证时仓库变了", tooLarge: "要看的材料太多，请缩小文件范围", timeout: "这次没等到取证回话", unknown: "这次没能核实版本",
+};
+
+/** 在最后一次开工前重读对象和文件门。模型只接到取证所得的材料。 */
+export async function startBoundReview(input: ReviewStart, inspect: (ask: unknown) => Promise<InspectResult>,
+  run: (task: ReviewTask) => ReviewReceipt): Promise<ReviewReceipt> {
+  const { link, candidateId, cwd, repository, oid, base, requirements, requestedAgent, authorAgent, block } = input;
+  const ask = { v: 1, deliveryId: link.deliveryId, rev: link.rev, attemptId: link.attemptId, candidateId, nodeId: link.nodeId, cwd, block, kind: "candidate" };
+  const fail = (reason: string): ReviewReceipt => ({ link, state: "failed", reason });
+  const matches = (facts: CandidateFacts, sha: string, files: ReviewStart["files"]) =>
+    facts.oid === sha && facts.root === repository.root && facts.gitDir === repository.gitDir
+    && facts.commonDir === repository.commonDir && facts.objectFormat === repository.objectFormat
+    && facts.files.length === files.length && files.every(({ path, mode, blob }, i) =>
+      facts.files[i].path === path && facts.files[i].mode === mode && facts.files[i].blob === blob);
+  const candidate = await inspect({ ...ask, oid, paths: input.files.map(file => file.path) });
+  if (!candidate.ok) return fail(messages[candidate.reason]);
+  if (candidate.kind !== "candidate" || !matches(candidate.facts, oid, input.files)) return fail("选定提交的材料已经变了");
+  let before: ReviewTask["before"] = [];
+  if (base) {
+    const previous = await inspect({ ...ask, oid: base, paths: input.before.map(file => file.path) });
+    if (!previous.ok) return fail(messages[previous.reason]);
+    if (previous.kind !== "candidate" || !matches(previous.facts, base, input.before)) return fail("比较基线的材料已经变了");
+    before = previous.facts.files;
+  } else if (input.before.length || candidate.facts.parents.length) return fail("这次评审缺少比较基线");
+  return run({ link, candidateId, cwd, repository, oid, base, files: candidate.facts.files, before, requirements, requestedAgent, authorAgent });
+}

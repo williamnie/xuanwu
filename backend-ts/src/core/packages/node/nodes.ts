@@ -26,6 +26,7 @@ import { Busy, Refused } from "../../turn.ts";
 import { type About, CHUNK, type Hands } from "./hands.ts";
 import type { AboutAsk, EarAsk, JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
 import { INSPECT_METHOD, INSPECT_TIMEOUT, type InspectResult, inspectAnswer, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
+import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewReceipt, isReviewStart, reviewStart } from "./deliveryReviewWire.ts";
 
 export interface NodesOptions { dir: string; devices: Devices; hands: Hands; rules(): FileRules; used(used: Used): void; changed(): void;
   /** 项目名对着哪台的哪个目录、主人定的做法。插件拔掉了就不返回。 */ projects?(): Projects | undefined;
@@ -194,14 +195,31 @@ export class Nodes {
     }
   }
   async startReview(task: ReviewTask): Promise<ReviewReceipt> {
-    if (task.link.nodeId !== "local") return { link: task.link, state: "failed", reason: "这台电脑还不能接独立评审" };
-    return this.o.hands.startReview(task);
+    const { link } = task;
+    const current = this.o.rules, args = reviewStart(task, current().block ?? []);
+    if (!isReviewStart(args)) return { link, state: "failed", reason: "评审的版本或范围有误" };
+    if (link.nodeId === "local") return await this.o.hands.startReview(args, () => undefined, current);
+    const capability = this.abouts.get(link.nodeId)?.delivery;
+    if (!this.online(link.nodeId) || !this.all().some(one => one.id === link.nodeId)) return { link, state: "failed", reason: "那台电脑没连着" };
+    if (capability?.v !== 1 || capability.attemptReceipts !== true || !Array.isArray(capability.readOnly) || !capability.readOnly.length) {
+      return { link, state: "failed", reason: "这台电脑还不能接独立评审" };
+    }
+    return await this.reviewRequest(link, REVIEW_START, args, 2 * INSPECT_TIMEOUT);
   }
   async reviewStatus(link: ReviewLink): Promise<ReviewReceipt> {
-    return link.nodeId === "local" ? this.o.hands.reviewStatus(link) : { link, state: "unknown" };
+    return link.nodeId === "local" ? this.o.hands.reviewStatus(link) : await this.reviewRequest(link, REVIEW_STATUS, { v: 1, link });
   }
   async stopReview(link: ReviewLink): Promise<ReviewReceipt> {
-    return link.nodeId === "local" ? this.o.hands.stopReview(link) : { link, state: "unknown" };
+    return link.nodeId === "local" ? this.o.hands.stopReview(link) : await this.reviewRequest(link, REVIEW_STOP, { v: 1, link });
+  }
+  private async reviewRequest(link: ReviewLink, method: string, args: unknown, timeout = INSPECT_TIMEOUT): Promise<ReviewReceipt> {
+    const id = link.nodeId, generation = this.connections.get(id);
+    const matches = () => !this.closed && generation === this.connections.get(id) && this.all().some(one => one.id === id);
+    if (generation && matches()) {
+      const result = await this.hub.request(id, method, args, timeout).catch(() => undefined);
+      if (matches() && isReviewReceipt(result, link)) return result;
+    }
+    return { link, state: "unknown" };
   }
   /** 一个代码活的过程，在哪台做的就去哪台拿。 */
   async steps(job: string): Promise<RunSteps> {

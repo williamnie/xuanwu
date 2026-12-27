@@ -11,6 +11,7 @@ import type { FileRules } from "../files.ts";
 import type { Ask } from "../remote/ear.ts";
 import { type HandsOptions, openHands } from "./hands.ts";
 import { INSPECT_METHOD, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
+import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewQuery, isReviewStart } from "./deliveryReviewWire.ts";
 
 /** 中枢和干活的电脑之间说的话。 */
 export interface RunAsk { name: string; args: Record<string, unknown>; /** 动作编号；只是看的没有。 */ id: string; call: string; block: string[] }
@@ -88,6 +89,18 @@ export async function startNode(o: NodeOptions) {
     async [INSPECT_METHOD](params, agent) {
       if (isInspectAsk(params) && params.nodeId !== agent.nodeId) return inspectFailure(inspectLink(params), "denied");
       return hands.inspectTarget(params, trace, undefined, ownRules());
+    },
+    async [REVIEW_START](params, agent) {
+      if (!isReviewStart(params) || params.link.nodeId !== agent.nodeId) throw new Error("评审的编号或设备对不上");
+      return await hands.startReview(params, trace, ownRules);
+    },
+    async [REVIEW_STATUS](params, agent) {
+      if (!isReviewQuery(params) || params.link.nodeId !== agent.nodeId) throw new Error("评审的编号或设备对不上");
+      return hands.reviewStatus(params.link);
+    },
+    async [REVIEW_STOP](params, agent) {
+      if (!isReviewQuery(params) || params.link.nodeId !== agent.nodeId) throw new Error("评审的编号或设备对不上");
+      return await hands.stopReview(params.link);
     },
     "core.title"(params) {
       const { ref, title } = params as { ref: string; title: string | null };
@@ -176,5 +189,5 @@ export async function startNode(o: NodeOptions) {
   const agent: NodeAgent = new NodeAgent({ hubUrl: o.hub, token: o.token, allowedRoots: [], handlers, fetch: o.fetch, log: o.log, info: () => ({ hostname: hostname(), os: process.platform, providers: [], version: "" }) });
   const done = agent.run();
   done.catch(() => undefined);
-  return { done, /** 断开。干着的活不停，下次开起来接着。 */ async stop() { if (stopped) return; stopped = true; agent.stop(); await done.catch(() => undefined); lock.close(); } };
+  return { done, /** 普通活留给重启对账。指定版本评审停在原尝试，不能另开。 */ async stop() { if (stopped) return; stopped = true; agent.stop(); await done.catch(() => undefined); hands.closeReviews(); lock.close(); } };
 }

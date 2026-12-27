@@ -190,7 +190,9 @@ export class Reviews {
       return this.row(row.delivery_id);
     });
     if (!dispatched) return;
-    const task: ReviewTask = { link, oid: current.oid, base: previous?.oid, files, before: previous?.files ?? [],
+    const { root, gitDir, commonDir, objectFormat } = current;
+    const task: ReviewTask = { link, candidateId, cwd: target.cwd, repository: { root, gitDir, commonDir, objectFormat },
+      oid: current.oid, base: previous?.oid, files, before: previous?.files ?? [],
       requirements: input.requirements, authorAgent: target.authorAgent, requestedAgent: input.requestedAgent };
     this.apply(dispatched, link, await this.transport.startReview(task));
   }
@@ -225,7 +227,7 @@ export class Reviews {
       store.run("update delivery_attempts set state=?, receipt_json=?, updated_at=? where attempt_id=?",
         receipt.state, JSON.stringify(receipt), now, row.attempt_id);
       store.run("update jobs set state=?, result=?, ended_at=? where id=? and state='running'",
-        receipt.state, result ?? reason, now, row.job_id);
+        receipt.state, result ?? reason ?? "", now, row.job_id);
       if (receipt.state === "stopped") return false;
       const view = this.get(row.delivery_id)!;
       const body = receipt.state === "done"
