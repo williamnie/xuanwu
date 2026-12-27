@@ -1,7 +1,7 @@
 // node --test scripts/agent-hooks/record-hook.test.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -40,8 +40,9 @@ test("玄武自己派的不记；编号不对、内容不对的不记；写不�
   assert.deepEqual([got.status, got.stdout, got.stderr], [0, "", ""]);
 });
 
-test("会话中确实跑过提交才记完整版本，失败和同名人后来改的版本不算", () => {
-  const dir = fresh(), cwd = join(dir, "repo");
+test("会话中确实跑过提交才记完整版本，失败和同名人后来改的版本不算", t => {
+  const dir = realpathSync(fresh()), cwd = join(dir, "repo");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(cwd);
   const git = (...args) => {
     const result = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -109,4 +110,11 @@ test("装：原来登记过的命令一字不动，只换脚本；没登记的�
   const before = readFileSync(at(".claude/settings.json"), "utf8");
   install();
   assert.equal(readFileSync(at(".claude/settings.json"), "utf8"), before);
+  const optIn = spawnSync(process.execPath, [INSTALL, "--local", "--commit-evidence"], { env: { ...process.env, XUANWU_INSTALL_HOME: home } });
+  assert.equal(optIn.status, 0);
+  const added = read(".codex/hooks.json").hooks;
+  assert.deepEqual(added.UserPromptSubmit, codex.hooks.UserPromptSubmit);
+  assert.equal(added.PostToolUse[0].matcher, "Bash");
+  install();
+  assert.deepEqual(read(".codex/hooks.json").hooks, added);
 });

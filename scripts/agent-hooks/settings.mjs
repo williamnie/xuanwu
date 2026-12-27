@@ -186,7 +186,7 @@ export function installHooks({ home, node, hub, token, source }) {
 }
 
 /** 新玄武的装法：只在本机记，不要 hub 和凭据。登记过、还能跑的一字不动，不然 Codex 要主人重新信任一次。 */
-export function installLocal({ home, node, source }) {
+export function installLocal({ home, node, source, commitEvidence = false }) {
   const { hook, paths } = layout(home);
   const runs = (one, agent) => {
     const [, program, rest] = /^'([^']+)' (.*)$/.exec(one?.command ?? "") ?? [];
@@ -196,10 +196,20 @@ export function installLocal({ home, node, source }) {
   for (const agent of ["claude", "codex"]) {
     if (!existsSync(dirname(paths[agent]))) continue;
     const value = settings(paths[agent]);
-    if (EVENTS[agent].every(event => value.hooks?.[event]?.some(group => !group.matcher && group.hooks?.some(one => runs(one, agent))))) continue;
-    strip(value);
+    const wanted = [...EVENTS[agent].map(event => ({ event, matcher: undefined })),
+      ...(commitEvidence ? ["PreToolUse", "PostToolUse"].map(event => ({ event, matcher: "Bash" })) : [])];
+    const missing = wanted.filter(({ event, matcher }) => !value.hooks?.[event]?.some(group => (group.matcher || undefined) === matcher && group.hooks?.some(one => runs(one, agent))));
+    if (!missing.length) continue;
     value.hooks ??= {};
-    for (const event of EVENTS[agent]) (value.hooks[event] ??= []).push({ hooks: [{ type: "command", command: command(node, hook, agent), timeout: 5 }] });
+    for (const { event, matcher } of missing) {
+      const current = value.hooks[event] ?? [];
+      const kept = current.flatMap(group => {
+        if ((group.matcher || undefined) !== matcher || !Array.isArray(group.hooks)) return [group];
+        const hooks = group.hooks.filter(one => !own(one));
+        return hooks.length ? [{ ...group, hooks }] : [];
+      });
+      value.hooks[event] = [...kept, { ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command: command(node, hook, agent), timeout: 5 }] }];
+    }
     plans.push([agent, value]);
   }
   if (read(hook) !== source) atomicWrite(hook, source, 0o600);

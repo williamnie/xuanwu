@@ -13,7 +13,8 @@ async function main() {
     return;
   }
   if (args.includes("--local")) {
-    const added = installLocal({ home, node: process.execPath, source: readFileSync(new URL("record-hook.mjs", import.meta.url), "utf8") });
+    const added = installLocal({ home, node: process.execPath, source: readFileSync(new URL("record-hook.mjs", import.meta.url), "utf8"),
+      commitEvidence: args.includes("--commit-evidence") });
     console.log(`会话记录的 hook 是新的了${added.length ? `；给 ${added.join("、")} 新登记了，重开会话才生效${added.includes("codex") ? "，Codex 里要信任一次" : ""}` : ""}`);
     return;
   }
