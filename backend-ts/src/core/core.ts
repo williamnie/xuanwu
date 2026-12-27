@@ -108,6 +108,8 @@ export class Core {
       if (!options.review) createOwnerRequests(this);
       const action = this.effects.action();
       this.actions.set(action.name, action);
+      const risk = this.effects.riskAction();
+      this.actions.set(risk.name, risk);
     }
     // 要改东西的活也是一个对外动作，照样过关口。
     for (const worker of this.jobs.workers.values()) if (worker.level === "change") this.actions.set(`job_${worker.name}`, {

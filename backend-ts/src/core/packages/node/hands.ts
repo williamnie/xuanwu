@@ -19,6 +19,7 @@ import { openDeliveryRun } from "./deliveryRun.ts";
 import { effectFacts, prepareEffectFacts } from "./boundEffects.ts";
 import type { EffectPlan, EffectSource, ReleaseProfile } from "../delivery/effectTypes.ts";
 import { readRemoteFacts } from "./remoteFacts.ts";
+import { openReleaseProbe } from "./releaseProbe.ts";
 
 export interface HandsOptions {
   watchClock?: CodeOptions["watchClock"];
@@ -29,6 +30,7 @@ export interface HandsOptions {
   onUsage?(used: Used): void; isolate?(): Promise<boolean>; /** 测试用。 */ shell?: Pick<ShellOptions, "env" | "limits">;
   /** 本地裸仓库只给隔离夹具放行。 */
   remoteFixture?(path: string): boolean;
+  releaseVerifier?: ReturnType<typeof openReleaseProbe>;
 }
 /** 一台电脑说自己有什么。 */
 export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; attemptReceipts?: true } }
@@ -58,6 +60,7 @@ export async function openHands(o: HandsOptions) {
     inspect: plan => prepareEffectFacts(plan, effectFactsOptions),
     launch: (plan, finish, allow) => code.startEffect(plan, allow, finish),
   });
+  const verifyRelease = o.releaseVerifier ?? openReleaseProbe(process.env.XUANWU_RELEASE_VERIFIERS);
   const repos = openRepos({ home: door.home, now: o.now, skip: path => !!door.why(path) || path === o.dir || path.startsWith(`${o.dir}/`), worked: () => [...sessions.worked(RECENT), ...code.worked(o.now() - RECENT * DAY)] });
   const packages: Package[] = [
     await shellPackage({ work, skills, isolate: () => Promise.resolve(shell), veil: o.veil, ...o.shell }),
@@ -88,6 +91,7 @@ export async function openHands(o: HandsOptions) {
     effectFacts: (source: EffectSource, profile: ReleaseProfile, mode: "plan" | "verify") => effectFacts(source, profile, effectFactsOptions, mode),
     prepareEffect: (plan: EffectPlan) => effects.prepare(plan),
     startEffect: effects.start, effectStatus: effects.status, stopEffect: effects.stop, closeEffects: effects.close,
+    release: (plan: EffectPlan) => verifyRelease(plan.profile.verify, plan.profile.environment, plan.oid),
 
     skills,
     /** 从这台拿走一份文件，一段一段的。过的是同一个门。 */

@@ -8,7 +8,7 @@ import type { InspectResult } from "../node/deliveryWire.ts";
 import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
 import { createDeliveryStore } from "./store.ts";
 import { type ChangeCheck, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
-import type { EffectSource, ReleaseProfile } from "./effectTypes.ts";
+import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 
 type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
@@ -136,6 +136,12 @@ export class Changes {
       attemptId: row.attempt_id, nodeId: input.target.nodeId, cwd: input.target.cwd, oid, basis: before.head,
       repository: { root, gitDir, commonDir, branch, objectFormat }, limit: input.limit, profileRevision: profile.revision,
       author: { jobRef: `J${row.job_id}`, agent: author.agent, thread: author.thread } };
+  }
+  effectFinished(plan: EffectPlan, passed: boolean, message: string) {
+    const row = this.row(plan.deliveryId);
+    if (row?.phase !== "ready" || row.rev !== plan.rev || row.attempt_id !== plan.attemptId || row.candidate_id !== plan.candidateId) return;
+    const another = plan.kind === "push" && plan.profile.trigger === "manual" && requestOf(row).limit === "deploy";
+    this.update(row, !passed ? "blocked" : another ? "ready" : "delivered", message);
   }
   owns(id: number): boolean { return !!this.job(id); }
   forJob(id: number) {

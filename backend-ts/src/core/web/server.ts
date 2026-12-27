@@ -64,7 +64,7 @@ type LabModels = { models: ModelDefaults; real: boolean }
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
  */
-export async function startLab(options: LabModels & { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 考题里换成假的安装和登录。 */ setup?: typeof realSetup; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 问得到主人自己的会话的电脑，测试用。 */ sites?(): Site[]; /** 隔离试用的假执行器。 */ review?: import("../packages/delivery/reviewTypes.ts").ReviewTransport; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyUsdAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
+export async function startLab(options: LabModels & { /** 数据目录以外，也不让命令看到的凭据文件。 */ secrets?: string[]; dir: string; port: number; /** 手机和桌宠的门开在哪个口。 */ doorPort?: number; /** 主人的主目录，测试时换成假的。 */ home?: string; /** 考题里换成假的安装和登录。 */ setup?: typeof realSetup; /** 这台上的老玄武：它的库，和问它还开没开着的地址。 */ old?: { db: string; url: string }; /** 问得到主人自己的会话的电脑，测试用。 */ sites?(): Site[]; /** 隔离试用的假执行器。 */ review?: import("../packages/delivery/reviewTypes.ts").ReviewTransport; releaseTarget?: import("../packages/projects/projects.ts").ProjectsOptions["releaseTarget"]; /** 手机的锁屏提醒，不给就不提。 */ push?: PushSettings; dailyUsdAlert?: number; /** 能 @ 谁，测试时换成假的。 */ agents?: () => Pick<Coder, "id" | "name" | "problem">[] }): Promise<Lab> {
   const real = options.models ? options.real : !!options.researcher;
   mkdirSync(dirname(options.dir), { recursive: true });
   const guard = real ? lockHome({ dir: options.dir, home: options.home ?? homedir() }) : undefined;
@@ -135,7 +135,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const plugs: Record<string, Plug> = {
     projects: {
       name: "项目", about: "你在哪几台电脑上有哪些项目，自动登记。说名字就能派活，输入框里能 @；默认在哪做、用谁做由你定", on: () => settingsOf(dir).plugins?.projects?.on !== false,
-      make: () => projectsPackage({ book: projects, now: () => clock.now(), survey: () => nodes?.survey(), machines: () => nodes?.machines() ?? [{ name: HERE, online: true }], agents: () => nodes?.kindsOf() ?? [], most, setMost: (machine, count) => keep({ parallel: { ...settingsOf(dir).parallel, [machine]: count } }) }),
+      make: () => projectsPackage({ book: projects, now: () => clock.now(), survey: () => nodes?.survey(), releaseTarget: options.releaseTarget ?? (nodes && ((id, remote) => nodes.resolveReleaseTarget(id, remote))), releaseRisk: (profile, project) => core.effects?.requestRisk(profile, project), machines: () => nodes?.machines() ?? [{ name: HERE, online: true }], agents: () => nodes?.kindsOf() ?? [], most, setMost: (machine, count) => keep({ parallel: { ...settingsOf(dir).parallel, [machine]: count } }) }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, projects: { on } } }),
     },
     issues: {

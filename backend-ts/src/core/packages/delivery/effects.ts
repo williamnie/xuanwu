@@ -54,6 +54,34 @@ export class Effects {
     };
   }
 
+  riskAction(): Action<{ profile: ReleaseProfile; project: string }> {
+    return {
+      name: "delivery_risk", level: "change", confirmEach: true, deviceApproval: true, waits: true, offered: () => false,
+      description: "知晓这版改动可能连着上线",
+      params: Type.Object({}),
+      preview: ({ profile, project }) => [
+        `${project} · ${profile.remoteName} · ${profile.ref}`,
+        profile.trigger === "auto" ? `推上去会自动上线到 ${profile.environment}` : "推送和上线的关系还要另外核清",
+        "这次只确认已经知道风险。推送和上线仍要看本次批准。",
+      ].join("\n"),
+      run: async ({ profile }, act) => {
+        const id = parseRef(act)?.id, action = id && this.core.gate.row(id), cause = action && JSON.parse(action.cause) as Cause;
+        const device = cause && cause.approvedDevice;
+        const ok = !!(action && action.action === "delivery_risk" && action.state === "started" && device && this.transport.trusted(device)
+          && this.transport.acknowledgeRisk?.(profile, device));
+        return { ok, text: ok ? "已记下这版风险确认" : "配对或上线资料变了，这次没有记下" };
+      },
+    };
+  }
+
+  requestRisk(profile: ReleaseProfile, project: string): void {
+    if (profile.trigger === "none" || profile.riskAcknowledged || !this.transport.acknowledgeRisk) return;
+    const { core } = this;
+    const now = core.clock.now(), turn: Turn = { id: core.journal.newTurn("主人刚登记了项目的上线资料"), from: "owner", name: "主人",
+      channel: "网页", hand: "网页", followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
+    core.gate.requestLinked("delivery_risk", { profile, project }, turn, () => undefined);
+  }
+
   async plan(deliveryId: string, version: string, kind: EffectKind, actor: PhoneDevice) {
     const { core } = this, { store, clock } = core;
     if (!this.transport.trusted(actor.id)) throw new Refused("需要已配对的手机或桌宠");
@@ -64,6 +92,11 @@ export class Effects {
       "select * from delivery_effects where delivery_id=? and rev=? and candidate_id=? and kind=?", source.deliveryId, source.rev, source.candidateId, kind);
     const old = previous();
     if (old) return this.handle(old);
+    if (kind === "deploy") {
+      const pushed = store.get<EffectRow>("select * from delivery_effects where delivery_id=? and rev=? and candidate_id=? and kind='push' and state='confirmed'",
+        deliveryId, source.rev, source.candidateId);
+      if (!pushed || !eq(planOf(pushed).profile, profile)) throw new Refused("这版还没有在同一目标上核实过推送");
+    }
     const observed = await this.transport.facts(source, profile, "plan");
     if (core.dead || !this.transport.trusted(actor.id) || !eq(source, this.transport.source(deliveryId)) || !eq(profile, this.profile(source, kind))) {
       throw new Refused("配对、待交付版本或上线方式已经变了");
@@ -248,6 +281,11 @@ export class Effects {
     if (this.core.dead) return;
     const found = release?.sourceOid === plan.oid && !!release.runId ? release : undefined;
     const pushed = plan.kind === "push";
+    const previous = this.row(id)?.release_json;
+    if (found && previous && (JSON.parse(previous) as ReleaseObservation).runId !== found.runId) {
+      this.outcome(id, "verifying", pushed ? "yes" : "unknown", "unknown", "查到了不同的运行，原来的上线结果还没核清", JSON.parse(previous) as ReleaseObservation);
+      return;
+    }
     if (!found && receipt?.state === "notStarted" && !pushed) {
       this.outcome(id, "notStarted", "no", "fail", receipt.reason ?? "确认没有开始上线");
       return;
@@ -282,6 +320,7 @@ export class Effects {
         store.run("update jobs set state=?,result=?,ended_at=? where id=? and state='running'",
           verified === "pass" ? "done" : "failed", message, clock.now(), job);
         core.inbox.put({ who: "result", name: "交付", channel: "程序", key: `effect:${id}:final`, body: message, followsUp: true });
+        if (occurred === "yes") core.changes?.effectFinished(planOf(row), verified === "pass", message);
       }
       if (row.action_id && occurred !== "unknown" && store.run("update grants set state=?, updated_at=? where id=? and action=? and state='unclear'",
         occurred === "yes" ? "done" : "failed", clock.now(), row.action_id, actionName)) {

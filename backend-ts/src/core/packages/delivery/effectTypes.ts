@@ -58,4 +58,5 @@ export interface EffectsOptions {
   status(effectId: string, nodeId: string): Promise<EffectReceipt>;
   stop(effectId: string, nodeId: string): Promise<EffectReceipt>;
   release?(plan: EffectPlan): Promise<ReleaseObservation>;
+  acknowledgeRisk?(profile: Pick<ReleaseProfile, "projectId" | "ref" | "targetKey" | "environment" | "revision">, device: string): boolean;
 }

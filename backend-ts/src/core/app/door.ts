@@ -219,7 +219,8 @@ export class Door {
     const owner = this.o.core.packages.find(pack => pack.phone?.cards(() => "").some(card => card.id === ref));
     if (owner) { this.o.core.journal.add("did", { text: `${await owner.phone!.press(item.card, body)}，在${device.name}上` }); this.o.changed(); return; }
     const id = parseRef(ref);
-    if (id?.kind === "A" && this.o.core.gate.row(id.id)?.action === "delivery_effect") {
+    const gated = id?.kind === "A" ? this.o.core.gate.row(id.id) : undefined;
+    if (id && gated && this.o.core.actions.get(gated.action)?.deviceApproval) {
       if (!(ok ? this.o.core.gate.approve(id.id, device.id) : this.o.core.gate.decline(id.id))) throw new Refused("这张交付批准已经失效");
       this.o.core.journal.add("did", { text: `主人在${device.name}上处理了交付批准 ${ref}` });
       return;

@@ -27,7 +27,7 @@ import { type About, CHUNK, type Hands } from "./hands.ts";
 import type { AboutAsk, EarAsk, JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
 import { INSPECT_METHOD, INSPECT_TIMEOUT, type InspectResult, inspectAnswer, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
 import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewReceipt, isReviewStart, reviewStart } from "./deliveryReviewWire.ts";
-import { localEffects, preflightChange } from "./deliveryClient.ts";
+import { detectReleaseTarget, localEffects, preflightChange } from "./deliveryClient.ts";
 import type { ChangeFacts, ChangeTarget } from "../delivery/changeTypes.ts";
 import type { EffectSource } from "../delivery/effectTypes.ts";
 
@@ -297,7 +297,12 @@ export class Nodes {
   }
   effectOptions(source: (id: string) => EffectSource | undefined) {
     return localEffects({ hands: this.o.hands, source, trusted: id => this.o.devices.all().some(one => one.id === id && one.kind !== "node"),
-      profile: (root, ref) => this.releaseProfile(root, ref) });
+      profile: (root, ref) => this.releaseProfile(root, ref), acknowledgeRisk: (profile, device) => this.o.projects?.()?.acknowledgeReleaseRisk(profile, device) === true });
+  }
+  resolveReleaseTarget(project: number, remote: string) {
+    const at = this.o.projects?.()?.place(project);
+    if (!at || at.machine !== HERE) throw new Refused("先在本机项目目录里核对推送地址");
+    return detectReleaseTarget(this.o.hands, at.project, remote);
   }
   private tidy(args: Args): Args {
     try { const { node, rest } = this.pick(args); return node ? { ...rest, machine: node.name } : rest; } catch { return args; }

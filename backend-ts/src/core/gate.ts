@@ -108,7 +108,7 @@ export class Gate {
   /** 仅用于程序已经建好的、必须由设备同意的动作。先绑定业务记录再摆出卡。 */
   requestLinked(name: string, args: Record<string, unknown>, turn: Turn, link: (id: number) => void): number {
     const action = this.action(name);
-    if (!action.deviceApproval || !action.confirmEach || !turn.deviceId) throw new Refused("这件事要用已配对设备确认");
+    if (!action.deviceApproval || !action.confirmEach || !turn.hand) throw new Refused("这件事要用已配对设备确认");
     const made = this.submit(name, args, turn, {}, link);
     if (!made.id) throw new Refused("这张确认卡已经登记过");
     return made.id;

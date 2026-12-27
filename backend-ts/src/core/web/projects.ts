@@ -3,12 +3,14 @@
 import { t, zh, locale, machineName } from "./i18n.ts";
 import type { Field, ProjectCard, ProjectDetail, ProjectRow, ProjectsView } from "../packages/projects/projects.ts";
 import { button, clockText, dayText, icon, type Kid, note, prose, tag } from "./dom.ts";
+import { releaseSettings } from "./releaseSettings.ts";
+import type { ReleaseProfile } from "../packages/delivery/effectTypes.ts";
 
 /** 项目这一页：左边列出来，点开一个在右边改。能不能改由插件定，这里只管摆。 */
 const fields = (): Array<[Field, string, string]> => [["about", t("aboutProject"), t("shortDescription")], ["aliases", t("aliasNames"), t("aliasHint")], ["envs", t("environments"), t("perLine")], ["deploy", t("deployment"), t("deploymentHint")], ["people", t("people"), t("privateNote")], ["notes", t("notes"), t("notesHint")]];
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
-interface Tools { send(body: Record<string, unknown>): Promise<boolean>; detail(id: number): Promise<ProjectDetail | undefined>; /** 开了或关了详情，外面要重排。 */ picked(): void }
+interface Tools { send(body: Record<string, unknown>): Promise<boolean>; detail(id: number): Promise<ProjectDetail | undefined>; release?(body: Record<string, unknown>): Promise<Record<string, unknown> | undefined>; /** 开了或关了详情，外面要重排。 */ picked(): void }
 export interface ProjectsPanel { root: HTMLElement; side: HTMLElement; open(): boolean; close(): void; show(view: ProjectsView): void }
 
 export function projectsPanel(tools: Tools): ProjectsPanel {
@@ -16,10 +18,11 @@ export function projectsPanel(tools: Tools): ProjectsPanel {
   let view: ProjectsView = { projects: [], machines: [], agents: [] }, picked = 0, drawn = "", filled = "", card: ProjectCard | undefined, all = false;
   /** 正在改的那一栏。改的时候右边不重画，免得把写到一半的字冲掉。 */
   let editing = "";
+  let release: HTMLElement | undefined, profiles: ReleaseProfile[] | undefined;
 
   const set = async (one: ProjectRow, change: Record<string, unknown>) => { if (await tools.send({ act: "set", project: one.id, set: change })) { editing = ""; again(); } };
   function again(): void { filled = ""; fill(); }
-  function pick(id: number): void { picked = id; editing = ""; card = undefined; filled = ""; tools.picked(); draw(); load(); }
+  function pick(id: number): void { picked = id; editing = ""; card = undefined; release = profiles = undefined; filled = ""; tools.picked(); draw(); load(); }
   function choice(label: string, now: string, options: Array<[string, string]>, change: (value: string) => void): HTMLElement {
     const select = tag("select", "", { "aria-label": label }, ...options.map(([value, text]) => tag("option", "", { value, ...(value === now ? { selected: "" } : {}) }, text)));
     select.onchange = () => change(select.value);
@@ -91,7 +94,7 @@ export function projectsPanel(tools: Tools): ProjectsPanel {
   function fill(): void {
     const one = view.projects.find(row => row.id === picked);
     if (!one) { if (picked) { picked = 0; tools.picked(); } return; }
-    const text = locale() + JSON.stringify([one, view.agents, editing, card]);
+    const text = locale() + JSON.stringify([one, view.agents, editing, card, profiles]);
     // 切语言时保留未保存的输入；同语言的快照不打断编辑。
     if (text === filled || (editing && filled.startsWith(locale()))) return;
     const draft = editing && filled ? side.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea")?.value : undefined;
@@ -103,7 +106,7 @@ export function projectsPanel(tools: Tools): ProjectsPanel {
         editing === "name" ? editor(t("rename"), one.name, 1, value => set(one, { new_name: value.trim() })) : tag("div", "lab-actions", {}, edit("name", t("rename")),
           button(one.hidden ? t("showAgain") : t("hide"), () => set(one, { hidden: !one.hidden }), { small: true, title: t("hideHint") }),
           button(t("draftProfile"), () => tools.send({ act: "draft", project: one.id }), { small: true, title: t("draftHint") }))),
-      places(one), how(one), ...(card ? fields().map(row => entry(one, row)) : [note(t("loadingProfile"))]));
+      places(one), how(one), ...(release ? [release] : []), ...(card ? fields().map(row => entry(one, row)) : [note(t("loadingProfile"))]));
     if (draft !== undefined) {
       const box = side.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
       if (box) box.value = draft;
@@ -113,7 +116,11 @@ export function projectsPanel(tools: Tools): ProjectsPanel {
   /** 名片点开才拿，变了再拿。 */
   function load(): void {
     const id = picked, turn = ++asking;
-    if (id) void tools.detail(id).then(got => { if (got && turn === asking && id === picked) { card = got.card; fill(); } });
+    if (id) void tools.detail(id).then(got => { if (got && turn === asking && id === picked) {
+      card = got.card; profiles = got.releaseProfiles;
+      if (!release && profiles && tools.release) release = releaseSettings(id, profiles, tools.release);
+      fill();
+    } });
   }
   return { root, side, open: () => !!picked, close: () => { if (picked) pick(0); }, show(next) { const fresh = JSON.stringify(next) !== JSON.stringify(view) || (picked && !card); view = next; draw(); if (fresh) load(); } };
 }
