@@ -6,6 +6,7 @@ import { NODE_AGENT_PATH_PREFIX } from "../../nodes/protocol.ts";
 import { type Attached, MAX_FILE } from "../attachments.ts";
 import { MINUTE } from "../clock.ts";
 import type { Core } from "../core.ts";
+import type { Mail } from "../inbox.ts";
 import type { Ask } from "../web/asks.ts";
 import { eventStream } from "../sse.ts";
 import { parseRef, Refused } from "../turn.ts";
@@ -218,14 +219,20 @@ export class Door {
 
   private say(request: Request, body: Record<string, unknown>, device: Device): Response {
     const text = typeof body.text === "string" ? body.text.trim() : "";
-    const { core } = this.o;
+    const { core } = this.o, given = request.headers.get("idempotency-key");
+    if (given !== null && !/^[\w-]{1,100}$/.test(given)) return this.refusal(400, "这句话的编号不对");
+    // 没等到回音又发来的，编号一样，只记一句，照样答原来那一句。放在请求头里，老玄武不认也不会拒收。
+    const key = `app:${device.id}:${given ?? crypto.randomUUID()}`;
+    const mailOf = () => core.store.get<Mail>("select * from inbox where key=?", key);
     let files: Attached[];
-    try { files = core.attachments.pick(body.attachments); } catch (error) { if (error instanceof Refused) return this.refusal(400, error.message); throw error; }
+    try { files = mailOf() ? [] : core.attachments.pick(body.attachments); } catch (error) { if (error instanceof Refused) return this.refusal(400, error.message); throw error; }
     if ((!text && !files.length) || text.length > TEXT_MAX) return this.refusal(400, "一句话最多 4000 字，也不能是空的");
     const ref = parseRef(String((body.card_ref as { id?: unknown } | undefined)?.id ?? ""));
     const about = ref?.kind === "A" ? core.gate.row(ref.id) : undefined;
-    const id = core.ownerSays(text, device.name, undefined, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`, files);
+    core.ownerSays(text, device.name, key, about && `主人指着 A${about.id} 说的：${core.gate.preview(about)}`, files);
     this.o.used(device.name);
+    const mail = mailOf()!;
+    const id = core.store.get("select id from conversation where how='owner' and at=? and channel=? and text=?", mail.received_at, mail.channel, mail.body)?.id;
     const accepted = { ok: true, turn_id: `c${id}`, at: new Date(core.clock.now() - this.o.skew()).toISOString() };
     if (!request.headers.get("accept")?.includes("text/event-stream")) return Response.json(accepted);
     // 收下就先答一声，手机上显示“正在想”；答完、作废或等太久再收尾。回话本身从事件流走。
@@ -233,7 +240,7 @@ export class Door {
       const event = (type: string, data: object = {}) => send(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
       event("accepted", accepted);
       const until = Date.now() + 10 * MINUTE;
-      const check = () => { if (core.dead || Date.now() > until || core.store.get("select 1 from conversation where id=? and turn is not null", id!)) { event("completed"); close(); } };
+      const check = () => { if (core.dead || Date.now() > until || core.store.get("select 1 from inbox where id=? and state='done'", mail.id)) { event("completed"); close(); } };
       this.watchers.add(check);
       check();
       return () => { this.watchers.delete(check); };

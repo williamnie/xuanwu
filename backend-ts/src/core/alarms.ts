@@ -3,7 +3,7 @@ import type { Row, Store } from "./db.ts";
 import { Refused } from "./turn.ts";
 
 export interface Alarm extends Row {
-  id: number; at: number; why: string; say: string | null; repeat: Repeat | null; todo: number | null; from_todo: number; by_owner: number; state: string;
+  id: number; at: number; why: string; say: string | null; repeat: Repeat | null; todo: number | null; from_todo: number; by_owner: number; state: string; day: number | null;
 }
 export type Repeat = "daily" | "weekly" | "monthly";
 
@@ -12,7 +12,7 @@ export class Alarms {
   constructor(private readonly store: Store, private readonly clock: Clock) {}
 
   set(input: { at: number; why: string; say?: string; repeat?: Repeat; todo?: number; fromTodo?: boolean; byOwner: boolean }): number {
-    return this.store.insert("alarms", { at: input.at, why: input.why, say: input.say, repeat: input.repeat, todo: input.todo, from_todo: input.fromTodo ? 1 : 0, by_owner: input.byOwner ? 1 : 0 });
+    return this.store.insert("alarms", { at: input.at, why: input.why, say: input.say, repeat: input.repeat, day: input.repeat === "monthly" ? new Date(input.at).getDate() : undefined, todo: input.todo, from_todo: input.fromTodo ? 1 : 0, by_owner: input.byOwner ? 1 : 0 });
   }
 
   /** 待办改了安排，它原来的那个闹钟作废。 */
@@ -40,7 +40,7 @@ export class Alarms {
   fired(alarm: Alarm): void {
     if (!alarm.repeat) { this.store.run("update alarms set state='fired' where id=?", alarm.id); return; }
     const next = new Date(alarm.at);
-    const day = next.getDate();
+    const day = alarm.day ?? next.getDate();
     let step = 0;
     while (next.getTime() <= this.clock.now()) {
       step++;
@@ -51,6 +51,6 @@ export class Alarms {
         next.setDate(Math.min(day, new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()));
       } else next.setDate(next.getDate() + (alarm.repeat === "weekly" ? 7 : 1));
     }
-    this.store.run("update alarms set at=? where id=?", next.getTime(), alarm.id);
+    this.store.run("update alarms set at=?, day=? where id=?", next.getTime(), alarm.repeat === "monthly" ? day : null, alarm.id); // 早先定的没记过几号，这时记下
   }
 }

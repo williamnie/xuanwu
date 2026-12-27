@@ -19,7 +19,7 @@ export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): P
   const lines = [t("T{0} {1} 停了", ref.id, todo.title), ...core.halt(ref.id)];
   store.tx(() => {
     store.run("update todos set state='stopped', updated_at=? where id=? and state='open'", clock.now(), ref.id);
-    for (const row of gate.open().filter(row => row.todo === ref.id)) lines.push(gate.cancel(row.id, why));
+    for (const row of [...gate.open(), ...agreed(core)].filter(row => row.todo === ref.id)) lines.push(gate.cancel(row.id, why));
     alarms.voidForTodo(ref.id);
     // 还没看的闹钟和巡视也不用看了；动作和活的结果照看。
     store.run("update inbox set state='done', done_at=? where todo=? and who='self' and state='new'", clock.now(), ref.id);
@@ -29,12 +29,16 @@ export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): P
   return lines.join(core.language === "en" ? "; " : "；");
 }
 
-/** 全停。长期授权只是暂停，主人说继续才恢复；写好文字的提醒照响。 */
-export async function stopAll(core: Core, why: string): Promise<string> {
+/** 点晚了的同意：要么还能凭它做一次，要么叫它再交一次的信还没看。 */
+const agreed = ({ store, clock }: Core) => store.all<{ id: number; todo: number | null }>(`select id, todo from grants g where kind in ('once','later') and state='agreed'
+  and (latest_at>? or exists (select 1 from inbox where who='result' and state='new' and name='动作 A'||g.id)) order by id`, clock.now());
+
+/** 全停。长期授权只是暂停，主人说继续才恢复；写好文字的提醒照响。turn 是主人在哪一回合里说的，那之后又说的话照看。 */
+export async function stopAll(core: Core, why: string, turn?: Turn): Promise<string> {
   const { t, store, gate, clock, jobs, journal } = core;
   const lines: string[] = core.halt();
   store.tx(() => {
-    for (const row of gate.open()) lines.push(gate.cancel(row.id, why));
+    for (const row of [...gate.open(), ...agreed(core)]) lines.push(gate.cancel(row.id, why));
     for (const row of gate.grants()) if (row.kind === "standing") {
       if (row.state === "card") gate.decline(row.id);
       else if (row.state === "on") lines.push(gate.setGrant(row.id, "paused", undefined));
@@ -45,6 +49,9 @@ export async function stopAll(core: Core, why: string): Promise<string> {
     for (const row of todos) lines.push(t("T{0} {1} 停了", row.id, row.title));
     store.run("update todos set state='stopped', updated_at=? where state='open'", clock.now());
     store.run("update inbox set state='done', done_at=? where who='self' and state='new'", clock.now());
+    const before = turn?.mails.length ? Math.min(...turn.mails.map(mail => mail.id)) : Number.MAX_SAFE_INTEGER;
+    const unread = store.run("update inbox set state='done', done_at=? where who='owner' and state='new' and id<?", clock.now(), before);
+    if (unread) lines.push(t("你有 {0} 句话我还没看，也不办了", unread));
     journal.add("stop", { text: `全停：${why}` });
   });
   for (const job of store.all("select id from jobs where state='running'")) lines.push(await jobs.stop(job.id));

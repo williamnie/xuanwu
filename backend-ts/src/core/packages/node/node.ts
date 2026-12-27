@@ -15,7 +15,7 @@ import { type HandsOptions, openHands } from "./hands.ts";
 export interface RunAsk { name: string; args: Record<string, unknown>; /** 动作编号；只是看的没有。 */ id: string; call: string; block: string[] }
 export interface RunAnswer { receipt: Receipt; logs: Array<Parameters<Log>> }
 export interface EarAsk { ask: Ask; block: string[] }
-export interface JobAsk { ref: string; id: string; kind: string; task: string; args?: Record<string, unknown>; /** 上次断了，接着干。 */ again?: boolean; block: string[]; /** 这台同时最多几个代码活。 */ most?: number }
+export interface JobAsk { ref: string; id: string; kind: string; task: string; args?: Record<string, unknown>; /** 上次断了，接着干。 */ again?: boolean; /** 这个活的编号，重送也不变。这台没见过它，就是上次根本没送到。 */ call?: string; block: string[]; /** 这台同时最多几个代码活。 */ most?: number }
 /** folders 是登记过的项目目录，顺便问问还在不在。 */
 export interface AboutAsk { folders?: string[]; block?: string[] }
 export type JobNews = { type: "title" } | { type: "progress" | "note"; text: string } | { type: "log"; log: Parameters<Log> } | { type: "used"; used: Used } | { type: "finish"; ok: boolean; text: string; failure?: WorkerFailure };
@@ -54,7 +54,11 @@ export async function startNode(o: NodeOptions) {
   const acts = new Map<string, string>(existsSync(book) ? JSON.parse(readFileSync(book, "utf8")) as Array<[string, string]> : []);
   const mark = (call: string, state: string) => {
     acts.delete(call); acts.set(call, state);
-    writeFileSync(`${book}.new`, JSON.stringify([...acts].slice(-500)));
+    save();
+  };
+  /** 收到过的活另外留够，别被零碎动作挤掉。 */
+  const save = () => {
+    writeFileSync(`${book}.new`, JSON.stringify([...[...acts].filter(one => one[1] === "job").slice(-500), ...[...acts].filter(one => one[1] !== "job").slice(-500)]));
     renameSync(`${book}.new`, book);
   };
   const looking = new Map<string, AbortController>();
@@ -102,7 +106,7 @@ export async function startNode(o: NodeOptions) {
     "core.cancel": params => { looking.get((params as { call: string }).call)?.abort(); return Promise.resolve(null); },
     "core.check": params => Promise.resolve(({ done: "done", started: "unknown" } as Record<string, string>)[acts.get((params as { call: string }).call) ?? ""] ?? "not_done"),
     "core.job"(params, agent) {
-      const { ref, id, kind, task, args, again, block: more, most: limit } = params as JobAsk;
+      const { ref, id, kind, task, args, again, call, block: more, most: limit } = params as JobAsk;
       block = more; most = limit;
       if (kind === "code" && args?.issueId) args.issueTitle = (signal: AbortSignal) => askTitle(ref, signal);
       const worker = hands.workers.get(kind);
@@ -115,11 +119,18 @@ export async function startNode(o: NodeOptions) {
         finish: (ok: boolean, text: string, failure?: WorkerFailure) => { over = true; tell(ref, { type: "finish", ok, text, failure }); jobs.delete(ref); agent.finishRun(ref); },
       };
       agent.trackRun(ref);
+      // 先记下收到了再开工：送到过的只接着干，绝不从头再来。
+      const lost = again && !!call && !!args && !acts.has(call), fresh = !!call && !acts.has(call);
+      if (fresh) mark(call, "job");
       try {
-        const running = again ? worker.resume?.(wires) : worker.start(wires);
+        const running = again && !lost ? worker.resume?.(wires) : worker.start(wires);
         if (!running) throw new Error("之前的对话接不上了");
         if (!over) jobs.set(ref, { id, stop: running.stop });
-      } catch (error) { agent.finishRun(ref); throw error; }
+      } catch (error) {
+        if (fresh) { acts.delete(call); save(); } // 根本没开工
+        agent.finishRun(ref);
+        throw error;
+      }
       return Promise.resolve(null);
     },
     async "core.stop"(params) {

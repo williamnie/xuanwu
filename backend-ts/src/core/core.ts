@@ -273,7 +273,7 @@ export class Core {
     for (const text of refs) {
       const ref = parseRef(text);
       if (!ref && text !== "all") throw new Refused(`看不懂编号 ${text}`);
-      lines.push(ref ? await stopOne(this, ref, why, turn) : await stopAll(this, why));
+      lines.push(ref ? await stopOne(this, ref, why, turn) : await stopAll(this, why, turn));
     }
     return lines.join("\n");
   }

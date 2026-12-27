@@ -47,12 +47,12 @@ interface Watch {
 export function watchCode(o: Watch): ReturnType<Worker["start"]> {
   const { clock = real, job, name } = o;
   const began = clock.now();
-  let current: Run, cancelCheck = () => {}, cancelLimit = () => {}, cancelMark = () => {};
-  let closed = false, stopped = false, late = false, cutting: Promise<boolean> | undefined;
+  let current: Run, cancelCheck = () => {}, cancelLimit = () => {}, cancelMark = () => {}, cancelAgain = () => {};
+  let closed = false, stopped = false, late = false, unsure = false, cutting: Promise<boolean> | undefined;
   let said = "", last = `${name} 开工了`;
   const close = () => {
     closed = true;
-    cancelCheck(); cancelLimit(); cancelMark();
+    cancelCheck(); cancelLimit(); cancelMark(); cancelAgain();
     current?.detach?.();
   };
   function end(problem: string, stalled = false) {
@@ -75,11 +75,14 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
   }
   async function interrupt() {
     const sure = await cut();
-    if (closed || stopped) return;
+    if (closed) return;
     if (!sure) {
-      job.progress(`还不能确定 ${name} 停干净了，同项目的活先等着。停在：${last}`);
+      if (!stopped) job.progress(`还不能确定 ${name} 停干净了，同项目的活先等着。停在：${last}`);
+      // 过一分钟再停一次，直到确认。不然这个项目要等玄武重启才放行。
+      if (!unsure) { unsure = true; cancelAgain = clock.after(MINUTE, recut); }
       return;
     }
+    if (stopped) return end("");
     if (late) return end(`跑了 ${o.minutes} 分钟还没完，停掉了`);
     try {
       if (!o.retry()) return end(`${name} 15 分钟没动静，已停下，不再自动重试。停在：${last}`, true);
@@ -89,6 +92,15 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
     } catch (error) {
       end(`卡住后没能接着做：${message(error)}。停在：${last}`, true);
     }
+  }
+
+  /** 上次没确认停下，再停一次。 */
+  function recut() {
+    if (closed || !unsure) return;
+    cancelAgain();
+    unsure = false;
+    cutting = undefined;
+    void interrupt();
   }
 
   function launch(retry: boolean) {
@@ -148,7 +160,8 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
     });
     current = run;
     const finished = (why: string) => {
-      if (closed || run !== current || cutting) return;
+      if (closed || run !== current) return;
+      if (cutting) return recut();
       end(why || (said ? "" : `${name} 什么都没说就结束了`));
     };
     run.done.then(() => finished(""), error => finished(message(error)));
@@ -182,6 +195,7 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
   return { pause: close, async stop() {
     stopped = true;
     if (closed) return 0;
+    if (unsure) recut(); else void interrupt();
     const result = cut().then(sure => {
       if (!sure) return 1;
       end("");

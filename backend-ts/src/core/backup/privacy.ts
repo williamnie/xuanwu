@@ -12,6 +12,13 @@ const words = (value: unknown) => typeof value === "string" ? value : undefined;
 const strings = (value: unknown) => Array.isArray(value) ? value.filter(item => typeof item === "string") : undefined;
 const flag = (value: unknown) => typeof value === "boolean" ? value : undefined;
 
+/** 每个收信插件只带这几项设置。Gmail 的应用凭据放在哪不带。 */
+const CHATS: Record<string, Record<string, (value: unknown) => unknown>> = {
+  dingtalk: { DWS_SELF_ID: words, DWS_KINDS: strings, DWS_GROUPS: strings, DWS_BLOCKED_CHATS: strings },
+  "feishu-user": { FEISHU_KINDS: strings, FEISHU_GROUPS: strings, FEISHU_SELF_OPEN_ID: words, FEISHU_BOT_CHATS: strings, FEISHU_SEND_AS_USER: flag },
+  gmail: { GMAIL_QUERY: words, GMAIL_INCLUDE_SENT: flag, GMAIL_SELF_ADDRESSES: strings },
+};
+
 /** 只带已知的设置字段。命令行参数、插件的任意环境变量和老库位置不要。 */
 export function safeSettings(text: string) {
   let raw: Fields;
@@ -47,14 +54,16 @@ export function safeSettings(text: string) {
         return [id, { model: words(pick.model), effort: words(pick.effort) }];
       })) };
   }
-  const chat = record(raw.chats).dingtalk;
-  if (object(chat)) {
+  if (raw.language === "zh" || raw.language === "en") clean.language = raw.language;
+  for (const key of ["followBrowser", "autoSpeak"]) clean[key] = flag(raw[key]);
+  if (Number.isFinite(raw.dailyUsdAlert) && raw.dailyUsdAlert as number > 0) clean.dailyUsdAlert = raw.dailyUsdAlert;
+  const chats = Object.entries(CHATS).flatMap(([id, known]) => {
+    const chat = record(raw.chats)[id];
+    if (!object(chat)) return [];
     const set = record(chat.set);
-    clean.chats = { dingtalk: {
-      on: flag(chat.on), mute: strings(chat.mute), set: { DWS_SELF_ID: words(set.DWS_SELF_ID),
-        DWS_KINDS: strings(set.DWS_KINDS), DWS_GROUPS: strings(set.DWS_GROUPS), DWS_BLOCKED_CHATS: strings(set.DWS_BLOCKED_CHATS) },
-    } };
-  }
+    return [[id, { on: flag(chat.on), mute: strings(chat.mute), set: Object.fromEntries(Object.entries(known).map(([key, keep]) => [key, keep(set[key])])) }]];
+  });
+  if (chats.length) clean.chats = Object.fromEntries(chats);
   return JSON.stringify(clean, null, 1);
 }
 

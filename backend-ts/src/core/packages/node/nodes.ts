@@ -29,7 +29,7 @@ export interface NodesOptions { dir: string; devices: Devices; hands: Hands; rul
   /** 一台电脑同时最多几个代码活。 */ most?(machine: string): number }
 type Args = Record<string, any>;
 type Job = Parameters<Worker["start"]>[0];
-interface Live { job: Job; node: string; ref: string; /** 在哪个目录里干。重启过的不知道。 */ project?: string; off(): void; told?: ReturnType<typeof setTimeout> }
+interface Live { job: Job; node: string; ref: string; /** 在哪个目录里干。重启过的不知道。 */ project?: string; /** 派的时候说的，没送到就照它重送。玄武重启过就没有了。 */ ask?: JobAsk; off(): void; told?: ReturnType<typeof setTimeout> }
 /** 哪个动作、哪个活是在哪台做的。ref 是这一趟的编号，那台重启过就换新的。 */
 interface Book { acts: Array<[act: string, node: string, call: string]>; jobs: Record<string, { node: string; ref: string; uploading?: boolean }> }
 
@@ -326,7 +326,7 @@ export class Nodes {
           delete args.issueTitle;
           delete args.issueImages; // 只用下面从中枢传过去的副本，不收调用者写的路径
         }
-        this.send(one, { ref: one.ref, id: job.id, kind: base.name, task, args, block: this.o.rules().block ?? [], most: this.o.most?.(node.name) });
+        this.send(one, { ref: one.ref, call: crypto.randomUUID(), id: job.id, kind: base.name, task, args, block: this.o.rules().block ?? [], most: this.o.most?.(node.name) });
         return this.running(one);
       },
       resume: job => {
@@ -386,11 +386,12 @@ export class Nodes {
   private over(one: Live): void { one.off(); clearTimeout(one.told); this.live.delete(one.ref); }
   private send(one: Live, ask: JobAsk): void {
     this.kinds.set(one.job.id, ask.kind);
+    one.ask = ask;
     const alive = () => !this.closed && this.live.get(ask.ref) === one;
     let sent = false;
     const deliver = async () => {
       const source = one.job.args?.issueImages;
-      if (ask.kind === "code" && ask.args?.issueId && typeof source === "function") {
+      if (!ask.again && ask.kind === "code" && ask.args?.issueId && typeof source === "function") {
         const paths: string[] = [];
         for (const path of source()) {
           if (!one.job.log) throw new Error("没有地方记，不能传图片");
@@ -418,7 +419,7 @@ export class Nodes {
     const turn = Number(one.ref.split("/")[1]) + 1;
     this.listen(one, `${one.job.id}/${turn}/${crypto.randomUUID().slice(0, 8)}`);
     one.job.progress(`${this.nameOf(one.node)} 重启过，让它接着干`);
-    this.send(one, { ref: one.ref, id: one.job.id, kind: this.kinds.get(one.job.id) ?? "code", task: one.job.task, again: true, block: this.o.rules().block ?? [], most: this.o.most?.(this.nameOf(one.node)) });
+    this.send(one, { id: one.job.id, kind: this.kinds.get(one.job.id) ?? "code", task: one.job.task, ...one.ask, ref: one.ref, again: true, block: this.o.rules().block ?? [], most: this.o.most?.(this.nameOf(one.node)) });
   }
   private running(one: Live): ReturnType<Worker["start"]> {
     return { stop: async () => {

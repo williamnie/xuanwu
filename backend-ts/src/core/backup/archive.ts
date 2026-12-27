@@ -11,7 +11,10 @@ export const databases = new Map([
   ["xuanwu.db", { name: "玄武", tables: ["inbox", "conversation", "todos", "jobs", "alarms", "grants", "journal", "memory"] }],
   ["plugins/issues/issues.db", { name: "待做的任务", tables: ["issues", "history"] }],
   ["plugins/projects/projects.db", { name: "项目", tables: ["projects", "places"] }],
+  ["plugins/daily/daily.db", { name: "日报", tables: ["entries"] }],
   ["chats/dingtalk.db", { name: "钉钉", tables: ["messages"] }],
+  ["chats/feishu-user.db", { name: "飞书", tables: ["messages"] }],
+  ["chats/gmail.db", { name: "Gmail", tables: ["mail"] }],
 ]);
 export const info = (file: string) => lstatSync(file, { throwIfNoEntry: false });
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex");

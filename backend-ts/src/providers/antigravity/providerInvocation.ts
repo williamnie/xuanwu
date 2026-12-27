@@ -4,6 +4,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { AcpRemoteError, type AcpAgentRequest, type AcpNotification, type AcpTransport } from "./acpTransport.ts";
 import {
+  AGY_PROMPT_SETTLED,
   agyCompletedEvent,
   agyErrorEvent,
   agyInterruptedEvent,
@@ -92,16 +93,15 @@ export async function executeAgyPrompt(
     forceInterrupt: () => failLocal?.(new ProviderInterruptedError(active.interruptReason || "Antigravity session interrupted by host"))
   };
   let promptEnded = false;
+  let prompt: Promise<unknown> | undefined;
   const offExit = transport.onExit((reason) => failLocal?.(new Error(reason)));
   host.active.set(sessionId, active);
   active.touch();
   try {
     await applyAgySettings(transport, sessionId, input, host);
     const blocks = [{ type: "text", text: input.prompt }, ...promptImages(input.images)];
-    const result = objectValue(await Promise.race([
-      transport.requestUntilSettled("session/prompt", { sessionId, prompt: blocks }),
-      localFailure
-    ]));
+    prompt = transport.requestUntilSettled("session/prompt", { sessionId, prompt: blocks });
+    const result = objectValue(await Promise.race([prompt, localFailure]));
     promptEnded = true;
     const stopReason = cleanString(result.stopReason) || "end_turn";
     if (active.interrupted || stopReason === "cancelled") {
@@ -117,6 +117,11 @@ export async function executeAgyPrompt(
       const reason = active.interruptReason || (error instanceof Error ? error.message : "interrupted");
       // 本地等待超时也会抛中断，只有收到 ACP 回复才能确认它不会接着改文件。
       sink?.({ ...agyInterruptedEvent(session, reason), payload: { promptEnded } });
+      // 等不及先收了尾的，它后来真停了（或进程退了）再补一声。
+      if (!promptEnded) {
+        const settled = () => sink?.({ provider: PROVIDER, raw: { method: AGY_PROMPT_SETTLED }, session, type: "raw" });
+        void prompt?.then(settled, settled);
+      }
       throw error instanceof ProviderInterruptedError ? error : new ProviderInterruptedError(reason);
     }
     const message = redactSensitiveText(error instanceof Error ? error.message : String(error));

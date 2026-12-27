@@ -55,7 +55,7 @@ export function agentPackage({ brain: source, core: coreOf, web: webOf, limits =
     queueMicrotask(() => { next(); if (queue.includes(begin)) job.progress("排队，前面还有活在办"); });
     const leave = () => { const at = queue.indexOf(begin); if (at >= 0) { queue.splice(at, 1); over(); } cut.abort(); };
     return {
-      async stop() { leave(); coreOf().gate.dropJob(job.id, "活停了"); await Promise.race([ended, Bun.sleep(5000)]); return 0; },
+      async stop() { leave(); coreOf().gate.dropJob(job.id, "活停了"); return Promise.race([ended.then(() => 0), Bun.sleep(5000).then(() => coreOf().t("手上那一步还没停下来，做完那一步才会停"))]); },
       pause() { paused = true; leave(); },
     };
   };

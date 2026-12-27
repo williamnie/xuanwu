@@ -1,6 +1,6 @@
 import { chinese } from "./words.ts";
 import type { Store } from "./db.ts";
-import { type Cause, fits, type GrantSpec } from "./gateRows.ts";
+import { type Cause, fits, type GrantSpec, ONE_COMMAND } from "./gateRows.ts";
 import type { Mail } from "./inbox.ts";
 import { Refused, type Turn } from "./turn.ts";
 
@@ -46,7 +46,8 @@ export function grantPeople(spec: GrantSpec, t = chinese): string {
   }).join(t("、"));
 }
 
-export function tighter(old: GrantSpec, next: GrantSpec): boolean {
-  return old.action === next.action && Array.isArray(old.accounts) && !!next.accounts?.every(id => old.accounts!.includes(id)) && Object.entries(next.args).every(([key, pattern]) => fits(old.args[key] ?? "", pattern))
+/** strict 是命令这样的参数：新样子里多接了一条命令，不算收紧。 */
+export function tighter(old: GrantSpec, next: GrantSpec, strict: string[] = []): boolean {
+  return old.action === next.action && Array.isArray(old.accounts) && !!next.accounts?.every(id => old.accounts!.includes(id)) && Object.entries(next.args).every(([key, pattern]) => fits(old.args[key] ?? "", pattern, strict.includes(key) ? ONE_COMMAND : undefined))
     && old.period === next.period && next.times <= old.times && next.until <= old.until && (next.amount_max ?? 0) <= (old.amount_max ?? 0) && (next.amount_total ?? 0) <= (old.amount_total ?? 0);
 }

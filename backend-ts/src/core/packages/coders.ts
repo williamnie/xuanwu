@@ -3,9 +3,11 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildAntigravityRuntimeConfig, buildClaudeRuntimeConfig, buildCodexRuntimeConfig, buildPiRuntimeConfig, buildQoderRuntimeConfig } from "../../config/envSources.ts";
 import { ANTIGRAVITY_EXECUTION_POLICY_CAPABILITIES, antigravityExecutionPolicyAdapter } from "../../providers/antigravity/executionPolicy.ts";
+import { AGY_PROMPT_SETTLED } from "../../providers/antigravity/events.ts";
 import { antigravityFactory } from "../../providers/antigravity/factory.ts";
 import { CLAUDE_EXECUTION_POLICY_CAPABILITIES, claudeExecutionPolicyAdapter } from "../../providers/claude/executionPolicy.ts";
 import { claudeFactory } from "../../providers/claude/factory.ts";
+import type { TurnModelUsage } from "../../providers/claude/herdrTranscriptUsage.ts";
 import { CODEX_EXECUTION_POLICY_CAPABILITIES, codexExecutionPolicyAdapter } from "../../providers/codex/executionPolicy.ts";
 import { codexDynamicExecObservation } from "../../providers/codex/dynamicExec.ts";
 import { codexFactory } from "../../providers/codex/factory.ts";
@@ -139,6 +141,8 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
     let selected: string | undefined;
     // Codex 报整段会话的累计值，Claude 报本轮合计，Pi 每条回答单独报。
     let first: number[] | undefined, latest: number[] | undefined;
+    /** Claude 这一轮换过模型的，每个模型各用了多少。 */
+    let split: TurnModelUsage[] | undefined;
     const count = (event: ProviderEvent) => {
       const meta = event.runEvent?.metadata;
       const model = meta?.model || meta?.models;
@@ -155,6 +159,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       }
       const unsplit = usage.input_tokens == null && usage.output_tokens == null ? usage.total_tokens ?? 0 : 0;
       latest = [input, cached, output, cacheWrite, unsplit];
+      try { split = typeof meta?.usage_by_model === "string" ? JSON.parse(meta.usage_by_model) as TurnModelUsage[] : undefined; } catch { split = undefined; }
       const last = payload(event).tokenUsage?.last;
       first ??= last ? [input - (last.inputTokens ?? input), cached - (last.cachedInputTokens ?? cached),
         output - (last.outputTokens ?? output), 0, unsplit ? unsplit - (last.totalTokens ?? unsplit) : 0] : [0, 0, 0, 0, 0];
@@ -163,6 +168,11 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       if (!first || !latest) return;
       const [input, cached, output, cacheWrite, unsplit] = latest.map((value, i) => Math.max(0, value - first![i]));
       latest = undefined;
+      if (split) {
+        split.forEach(({ model, ...used }, i) => step({ used: { ...used, calls: i ? 0 : 1, ...(model ? { model } : {}) } }));
+        split = undefined;
+        return;
+      }
       step({ used: { input: Math.max(0, input - cached - cacheWrite), cached, output, calls: 1,
         ...(cacheWrite ? { cacheWrite } : {}), ...(unsplit ? { unsplit } : {}), ...(selected ? { model: selected } : {}) } });
     };
@@ -190,17 +200,19 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       }
     };
     let naming: string | undefined;
-    let shells = 0, unconfirmed = false;
+    let shells = 0, unconfirmed = false, uncleaned = false;
     const startedCommands = new Set<string>();
     // 这些工具只有调用编号，不能把屏幕上的字当作命令或退出码。
     const pendingTools = new Set<string>();
     const onEvent = (event: ProviderEvent) => {
+      // 已经结束的也可能再停一次，确认停没停下的回话照收。
+      if (id === "antigravity" && event.type === "interrupted") unconfirmed = (event.payload as { promptEnded?: boolean } | undefined)?.promptEnded !== true;
+      if (event.raw?.method === AGY_PROMPT_SETTLED) unconfirmed = false;
       if (over) return;
       if (id === "codex" && !thread && title && !naming && event.type === "provider.session_started" && event.session?.sessionId) {
         naming = event.session.sessionId;
         titles.pending.set(naming, title);
       }
-      if (id === "antigravity" && event.type === "interrupted") unconfirmed = (event.payload as { promptEnded?: boolean } | undefined)?.promptEnded !== true;
       know(event.session);
       count(event);
       const { method = "" } = event.raw ?? {}, data = payload(event);
@@ -268,10 +280,12 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       async stop() {
         // 还没开起来的，等它一开起来就打断。收到结束消息也要等清理终端成功。
         const cut = Promise.race([started, ended.catch(() => {})]).then(async () => {
-          if (over) return true;
+          if (over && !uncleaned && !unconfirmed) return true;
           if (!provider.interrupt || !session) return false;
-          await provider.interrupt({ session, reason: "玄武叫停" });
+          uncleaned = !!provider.cleanTerminals;
+          if (!over || unconfirmed) await provider.interrupt({ session, reason: "玄武叫停" });
           await provider.cleanTerminals?.(session.sessionId);
+          uncleaned = false;
           // ACP 的 cancel 只是发出了请求，等它确认退出。
           if (id === "antigravity" || id === "qoder") await ended.catch(() => {});
           return !unconfirmed;

@@ -4,6 +4,9 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { agyToolCall, agyToolCommand, agyToolPaths, PROVIDER } from "./permissions.ts";
 
+/** 本地等不及先收了尾之后，它那一轮后来真的结束了。 */
+export const AGY_PROMPT_SETTLED = "antigravity/prompt_settled";
+
 export type AgyToolState = {
   call: ReturnType<typeof agyToolCall>;
   locations?: unknown;

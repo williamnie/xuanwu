@@ -25,6 +25,11 @@ export interface GrantSpec {
   until: string;
   why: string;
 }
+/** 倒计时重新摆出来再数，卡换一个新版本：手机和桌宠要再报一次看见了，旧的回报晚到也接不上。 */
+export function again(row: Pending, now: number) {
+  const cause = JSON.parse(row.cause) as Cause;
+  return { shown_at: null, due_at: null, cause: JSON.stringify({ ...cause, releasedAt: Math.max(now, (cause.releasedAt ?? row.created_at) + 1) }) };
+}
 export const amountOf = (action: Action, args: Record<string, unknown>) => action.amount ? Number(args[action.amount]) : undefined;
 export const plain = (text: string) => text.replace(/[\s“”"'‘’「」『』`]/g, "").replace(/[。.!！~]+$/, "");
 

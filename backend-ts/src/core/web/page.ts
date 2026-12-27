@@ -14,11 +14,13 @@ import { projectsPanel } from "./projects.ts";
 import type { State } from "./state.ts";
 import { conversation } from "./conversation.ts";
 import { uploads } from "./uploads.ts";
+import { sendKey } from "./sendKey.ts";
 
 /** 页面不记事：来一份快照就照着摆一遍，按钮都是发一个请求。 */
 let state: State | undefined;
 let linked = false;
 let sending = false;
+const sayKey = sendKey();
 let draft = onReload();
 let editingCare = false;
 const reported = new Set<string>();
@@ -173,9 +175,11 @@ composer.onsubmit = async event => {
   if ((!text && !mine.length) || sending) return;
   if (mine.some(draft => !draft.id)) return say(mine.some(draft => draft.problem) ? t("removeFailed") : t("waitUploads"));
   sending = true;
-  const ok = await post("say", { text, files: mine.map(draft => draft.id), key: crypto.randomUUID() });
+  const spoken = { text, files: mine.map(draft => draft.id) };
+  const ok = await post("say", { ...spoken, key: sayKey.of(JSON.stringify(spoken)) });
   sending = false;
   if (!ok) return;
+  sayKey.sent();
   if (input.value.trim() === text) input.value = "";
   chat.bottom();
   files.drop(...mine);

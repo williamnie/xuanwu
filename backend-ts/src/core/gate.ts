@@ -2,7 +2,7 @@ import { chinese, type Translate } from "./words.ts";
 import { ownerAction, ownerNote, permission } from "./ownerActions.ts";
 import { atHour, dayKey, hm, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
 import type { Store } from "./db.ts";
-import { amountOf, brief, type Cause, fits, type GrantSpec, ONE_COMMAND, type Pending, plain, printOf } from "./gateRows.ts";
+import { again, amountOf, brief, type Cause, fits, type GrantSpec, ONE_COMMAND, type Pending, plain, printOf } from "./gateRows.ts";
 import { bindSenders, senderMatches, stillBound, tighter } from "./grantSender.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Journal, Receipt } from "./journal.ts";
@@ -298,7 +298,7 @@ export class Gate {
     const old = replaces === undefined ? undefined : this.row(replaces);
     if (replaces !== undefined && (old?.kind !== "standing" || !["on", "paused"].includes(old.state))) throw new Refused(`没有还在用的 G${replaces}`);
     const now = this.d.clock.now();
-    const direct = !!old && turn.from === "owner" && tighter(JSON.parse(old.spec), spec);
+    const direct = !!old && turn.from === "owner" && tighter(JSON.parse(old.spec), spec, action.strict);
     return this.d.store.tx(() => {
       const id = this.d.store.insert("grants", {
         kind: "standing", action: spec.action, args: JSON.stringify(spec.args), spec: JSON.stringify({ ...spec, replaces }), state: direct ? "on" : "card", note: spec.why,
@@ -381,7 +381,8 @@ export class Gate {
       if (seen || starts) this.set(row.id, { ...(seen ? { shown_at: now } : {}), ...(starts ? { due_at: now + delay } : {}) });
       row = this.row(row.id);
     }
-    if (row.state === "waiting" && row.shown_at && row.asked === "yes" && row.due_at !== null && now >= row.due_at) {
+    // 先定好的说的时候就摆出来过，到点照做，不管这会儿有没有人看着。
+    if (row.state === "waiting" && row.asked === "yes" && row.due_at !== null && now >= row.due_at) {
       this.set(row.id, { state: "counting" });
       row = this.row(row.id);
     }
@@ -390,7 +391,7 @@ export class Gate {
     const args = JSON.parse(row.args) as Record<string, unknown>;
     // 子 agent 在后台改的、主人在页面上亲手点的不按：他说的话多半跟它无关，要停有停止。
     const { job, hand, deviceId } = this.causeOf(row);
-    if (deviceId && wait(levelOf(action, args)) && !row.shown_at) return;
+    if (deviceId && row.kind === "once" && wait(levelOf(action, args)) && !row.shown_at) return;
     if (this.d.inbox.ownerUnread() && !((job || hand) && levelOf(action, args) === "change")) { this.set(row.id, { held: 1 }); return; }
     // 一个短事务：没取消、没叫停、额度够，才记下“开始”并占住额度。
     const claimed = store.tx(() => {
@@ -455,8 +456,8 @@ export class Gate {
     for (const row of this.d.store.all<Pending>("select * from grants where state='started'")) this.lost(row.id, "中途断电重启");
     // 核对到一半断了，当作没答上来。
     for (const row of this.d.store.all<Pending>("select * from grants where state in ('counting','waiting') and asked is null")) this.toCard(row.id, "没来得及核对那句话");
-    // 倒计时期间断过电，主人眼前那个倒数已经没了，重新摆出来再数；最晚开始时间不往后推。先定好的早就摆出来过，到点照做。
-    this.d.store.run("update grants set shown_at=null, due_at=null where kind='once' and state='counting'");
+    // 倒计时期间断过电，主人眼前那个倒数已经没了，重新摆出来再数；最晚开始时间不往后推。
+    for (const row of this.d.store.all<Pending>("select * from grants where kind='once' and state='counting'")) this.set(row.id, again(row, this.d.clock.now()));
   }
 
   async check(id: number, turn: Turn): Promise<string> {
@@ -480,11 +481,8 @@ export class Gate {
     if (row.state !== "counting") throw new Refused(this.describe(row));
     const action = this.action(row.action);
     const cause = this.causeOf(row), now = this.d.clock.now();
-    // 手机上的倒数暂停后，必须在同一次配对上重新露面。旧的回报即使晚到也不能接上。
     if (cause.hand && cause.hand !== "网页" && !cause.deviceId) throw new Refused("旧倒数找不到发起设备，请取消后重新操作");
-    const timing: Record<string, string | number | null> = cause.deviceId ? { shown_at: null, due_at: null,
-      cause: JSON.stringify({ ...cause, releasedAt: Math.max(now, (cause.releasedAt ?? row.created_at) + 1) }),
-    } : { due_at: now + wait(levelOf(action, JSON.parse(row.args))) };
+    const timing = cause.deviceId ? again(row, now) : { due_at: now + wait(levelOf(action, JSON.parse(row.args))) };
     this.set(id, { held: this.d.inbox.ownerUnread() ? 1 : 0, ...timing });
     this.advance(this.row(id));
     turn.did.push(this.t("放行 A{0}", id));
@@ -497,8 +495,9 @@ export class Gate {
     const cut = row.state === "started" ? this.cuts.get(id) : undefined;
     if (cut) { cut.abort(); return this.t("A{0} 正在做，叫停了，可能已经做了一半：{1}", id, this.preview(row, this.t)); }
     if (row.state === "started" || row.state === "unclear") return this.t("A{0} 已经在路上了，拦不住，可能已经做成。先用 check_action 查结果", id);
-    if (!["counting", "card", "waiting"].includes(row.state)) return this.t("A{0} 用不着取消：{1}", id, this.forOwner(row));
+    if (!["counting", "card", "waiting", "agreed"].includes(row.state)) return this.t("A{0} 用不着取消：{1}", id, this.forOwner(row));
     this.set(id, { state: "void", note: why });
+    if (row.state === "agreed") this.d.store.run("update inbox set state='done', done_at=? where who='result' and state='new' and name=?", this.d.clock.now(), `动作 A${id}`); // 叫它再交一次的那封信
     this.d.changed();
     return this.t("A{0} 取消了，没有做：{1}", id, this.preview(row, this.t));
   }
