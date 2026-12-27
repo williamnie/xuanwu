@@ -120,3 +120,28 @@ test("节点在取证时先收停止，开工重放和重启仍回原停止记�
     expect(starts).toBe(0);
   } finally { restarted.close(); }
 });
+
+test("中枢断线后，节点仍会按原本人会话的新输入叫停接手修改", async () => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-owner-resumes-")));
+  const facts: ChangeFacts = { root: dir, gitDir: join(dir, ".git"), commonDir: join(dir, ".git"),
+    head: "a".repeat(40), branch: "refs/heads/main", objectFormat: "sha1", dirty: [], hasRemote: false };
+  const link = { nodeId: "fake-node", jobRef: "J8", deliveryId: "takeover", rev: 1, attemptId: "first" };
+  const request: ChangeStart = { v: 1, link, cwd: dir, task: "接手说明", gateRef: "A10", beforeKey: factsKey(facts),
+    limit: "local", options: {}, block: [], expiresAt: Date.now() + 20_000,
+    originalSession: { id: "owner-context", agent: "codex", checkpoint: "1".repeat(64) } };
+  let online = true, originalIdle = true, stops = 0;
+  const make = () => openBoundChanges({ path: join(dir, "change.sqlite"), now: Date.now,
+    inspect: async () => facts, originalIdle: async () => originalIdle,
+    launch: () => ({ stop: async () => { stops++; return 0; } }) });
+  const runner = make();
+  try {
+    expect(await runner.start(request, () => online, () => {})).toMatchObject({ state: "running" });
+    online = false;
+    originalIdle = false;
+    const end = Date.now() + 5000;
+    while (!stops && Date.now() < end) await Bun.sleep(30);
+    expect(stops).toBe(1);
+    expect(runner.status(link)).toMatchObject({ state: "stopped" });
+    expect(await runner.start(request, () => true, () => {})).toMatchObject({ state: "stopped" });
+  } finally { runner.close(); }
+}, 8000);

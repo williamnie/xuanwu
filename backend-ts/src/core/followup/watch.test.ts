@@ -13,12 +13,14 @@ const owner = { actor: "browser:fixture", current: () => true };
 async function open() {
   const readAt: number[] = [];
   let health: "healthy" | "fault" = "healthy", cacheAt: number | undefined, fail = false;
+  let held: Promise<void> | undefined;
   const b = lab = await bench(clock => ({ packages: [{
     id: "fixture", actions: [],
     watchSources: () => [{ key: sourceKey, label: "假状态页", actors: [{ key: actorKey, label: "状态检查" }],
       async read() {
         const now = clock.now();
         readAt.push(now);
+        if (held) await held;
         if (fail) throw new Error("fixture offline");
         return { sourceKey, records: [{ sourceKey, sourceId: `sample-${now}`, objectKey, actorKey,
           occurredAt: cacheAt ?? now, evidenceRef: `假观测 ${now}`, text: "按期检查", health, verified: true, targetVersion: "B" }],
@@ -43,7 +45,8 @@ async function open() {
     const { version } = await detail(id);
     return writeSubject(b.core, { op: "checkNow", subjectKey: `todo:${id}`, version, requestId: `manual-watch-${++request}` }, owner);
   };
-  return { b, readAt, start, detail, check, set: (value: typeof health, cached?: number) => { health = value; cacheAt = cached; }, fail: (value: boolean) => { fail = value; } };
+  return { b, readAt, start, detail, check, set: (value: typeof health, cached?: number) => { health = value; cacheAt = cached; },
+    fail: (value: boolean) => { fail = value; }, hold: (value?: Promise<void>) => { held = value; } };
 }
 
 test("故障只提一次，旧缓存和失败不当恢复，恢复后再故障会再提一次", async () => {
@@ -137,4 +140,24 @@ test("没有可授权的来源时，可以按原时刻只提醒一次", async ()
   expect(b.core.store.get("select state from todos where id=?", id)?.state).toBe("done");
   expect(b.core.store.all("select text from conversation where channel='承诺报告'")).toEqual([{ text: expect.stringContaining("只能提醒") }]);
   expect(b.core.store.all("select * from todo_sources")).toHaveLength(0);
+});
+
+test("上一期迟到的页面不能盖住下一期，本期仍会自己查", async () => {
+  const { b, start, readAt, hold } = await open();
+  const zone = "America/New_York";
+  const id = await start("periodic", { period: { repeat: "weekly", firstDay: "2027-03-12", at: "16:00", zone } });
+  const slow = Promise.withResolvers<void>();
+  hold(slow.promise);
+  b.clock.set(localInstant("2027-03-12", "16:00", zone));
+  b.core.tick();
+  expect(readAt).toHaveLength(1);
+  b.clock.set(localInstant("2027-03-19", "16:00", zone));
+  b.core.tick();
+  hold();
+  slow.resolve();
+  await b.settle();
+  expect(readAt).toHaveLength(2);
+  expect(b.core.store.all("select period,completed_at from watch_periods where todo=? order by period", id)).toEqual([
+    { period: "2027-03-12", completed_at: null }, { period: "2027-03-19", completed_at: b.clock.now() },
+  ]);
 });
