@@ -3,14 +3,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Devices } from "../../app/devices.ts";
+import { Door } from "../../app/door.ts";
 import { type Bench, bench } from "../../exam/bench.ts";
 import type { Coder } from "../code.ts";
 import { openHands } from "../node/hands.ts";
+import { startNode } from "../node/node.ts";
 import { Nodes } from "../node/nodes.ts";
 
 type Start = Parameters<Coder["run"]>[0];
 let dir: string, repo: string, sha: string, b: Bench | undefined, nodes: Nodes | undefined;
 let hands: Awaited<ReturnType<typeof openHands>> | undefined;
+let door: Door | undefined, remote: Awaited<ReturnType<typeof startNode>> | undefined;
 let starts: Array<{ agent: string; input: Start }>;
 let release: (() => void) | undefined;
 const file = "docs/export.md";
@@ -41,11 +44,14 @@ beforeEach(() => {
   starts = [];
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await remote?.stop();
+  door?.close();
   b?.dispose();
   nodes?.close();
   hands?.closeReviews();
   b = nodes = hands = release = undefined;
+  remote = door = undefined;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -71,6 +77,27 @@ async function open(coders: Coder[]) {
   nodes = new Nodes({ dir: hub, devices: new Devices(hub, { now: Date.now }), hands, rules: () => ({}), used() {}, changed() {} });
   b = await bench({ packages: nodes.packages(), review: nodes });
   return b;
+}
+
+async function openRemote(coders: Coder[]) {
+  const hub = join(dir, "hub"), far = join(dir, "far");
+  mkdirSync(far);
+  git("clone", "--no-hardlinks", "-q", repo, join(far, "repo"));
+  writeFileSync(join(far, "repo", file), "远端未提交内容");
+  const devices = new Devices(hub, { now: Date.now });
+  hands = await openHands({ dir: hub, home: dir, now: Date.now, rules: () => ({}), coders: () => [], isolate: async () => false });
+  nodes = new Nodes({ dir: hub, devices, hands, rules: () => ({}), used() {}, changed() {} });
+  const lab = b = await bench({ packages: nodes.packages(), review: nodes });
+  door = new Door({ get core() { return lab.core; }, devices, nodes, port: 0, agents: () => ({ agents: [] }), skew: () => 0,
+    used() {}, seen() {}, press: { card() {}, cancel() {}, stop: async () => "" }, changed() {} });
+  const token = devices.add("测试节点", "node").token;
+  const id = devices.all().find(one => one.name === "测试节点")!.id;
+  door.refresh();
+  remote = await startNode({ hub: `http://127.0.0.1:${new URL(door.url!).port}`, token, dir: join(dir, "node"), home: far,
+    coders: () => coders, isolate: async () => false, log() {} });
+  await until(() => expect(nodes!.ready("测试节点")).toBe(true));
+  const wire = (nodes as unknown as { hub: { request(id: string, method: string, params: unknown, timeout?: number): Promise<unknown> } }).hub;
+  return { lab, wire, ask: { ...input(), target: { ...input().target, nodeId: id } } };
 }
 
 async function until(assert: () => unknown) {
@@ -133,4 +160,66 @@ test("中枢重启后查原评审回执，原结果最多收一次", async () =>
   await lab.reboot();
   expect(starts).toHaveLength(1);
   expect(lab.core.store.get<{ n: number }>("select count(*) n from inbox where key=?", `delivery:${handle.deliveryId}:1`)?.n).toBe(1);
+});
+
+test("远端接到评审但启动回音丢了，中枢重启仍只收一次原结果", async () => {
+  const { lab, wire, ask } = await openRemote([reviewer("independent", true, true)]);
+  const request = wire.request.bind(wire);
+  let dispatched = 0;
+  wire.request = async (id, method, params, timeout) => {
+    const result = await request(id, method, params, timeout);
+    if (method === "core.deliveryJob") {
+      dispatched++;
+      throw new Error("测试丢弃启动回包");
+    }
+    return result;
+  };
+  const handle = lab.core.delivery!.openReview(ask);
+  await until(() => expect(dispatched).toBe(1));
+  await lab.reboot();
+  release!();
+  await until(() => {
+    lab.core.tick();
+    expect(lab.core.delivery!.get(handle.deliveryId)).toMatchObject({ phase: "done", oid: sha });
+  });
+  expect(dispatched).toBe(1);
+  expect(starts).toHaveLength(1);
+  expect(starts[0].input.prompt).not.toContain("远端未提交内容");
+  expect(readFileSync(join(dir, "far/repo", file), "utf8")).toBe("远端未提交内容");
+  expect(lab.core.store.get<{ n: number }>("select count(*) n from inbox where key=?", `delivery:${handle.deliveryId}:1`)?.n).toBe(1);
+});
+
+test("节点先收到停止，迟到的启动请求不会新开评审", async () => {
+  const { lab, wire, ask } = await openRemote([reviewer("independent", true)]);
+  const transport = Promise.withResolvers<void>(), request = wire.request.bind(wire);
+  let stalled = false, delivered = false;
+  wire.request = async (id, method, params, timeout) => {
+    if (method !== "core.deliveryJob") return request(id, method, params, timeout);
+    stalled = true;
+    await transport.promise;
+    const got = await request(id, method, params, timeout);
+    delivered = true;
+    return got;
+  };
+  const handle = lab.core.delivery!.openReview(ask);
+  try {
+    await until(() => expect(stalled).toBe(true));
+    const job = lab.core.delivery!.get(handle.deliveryId)!.jobRef;
+    expect((await lab.core.jobs.stopResult(Number(job.slice(1)))).confirmed).toBe(true);
+  } finally { transport.resolve(); }
+  await until(() => expect(delivered).toBe(true));
+  expect(starts).toHaveLength(0);
+  expect(lab.core.delivery!.get(handle.deliveryId)?.phase).toBe("stopped");
+});
+
+test("取证后远端新增禁止目录，启动时复查并拒绝", async () => {
+  const { lab, wire, ask } = await openRemote([reviewer("independent", true)]);
+  const request = wire.request.bind(wire);
+  wire.request = (id, method, params, timeout) => {
+    if (method === "core.deliveryJob") writeFileSync(join(dir, "node", "settings.json"), JSON.stringify({ files: { block: ["~/repo/docs"] } }));
+    return request(id, method, params, timeout);
+  };
+  const handle = lab.core.delivery!.openReview(ask);
+  await until(() => expect(lab.core.delivery!.get(handle.deliveryId)).toMatchObject({ phase: "failed", reason: expect.stringContaining("不让看") }));
+  expect(starts).toHaveLength(0);
 });
