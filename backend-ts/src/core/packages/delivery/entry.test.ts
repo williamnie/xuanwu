@@ -285,7 +285,7 @@ for (const missed of [true, false]) test(`独立复查有未核实的要求时�
     items: [{ requirementId: "r1", verdict: "pass", refs: [view.evidence[0].id], reason: "导出测试通过" }] }, view.attemptId);
   await wait(() => {
     opened.core.tick();
-    expect(["blocked", "delivered"]).toContain(changes.forJob(1)?.phase);
+    expect(["blocked", "delivered"]).toContain(changes.forJob(1)!.phase);
   });
   const result = changes.forJob(1)!;
   expect(result.phase).toBe(missed ? "blocked" : "delivered");
