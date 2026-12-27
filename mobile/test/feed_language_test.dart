@@ -30,6 +30,17 @@ class _Device extends CountdownFeed {
 }
 
 void main() {
+  testWidgets('英文握手后同时有确认卡和倒计时，390 宽的顶栏能放下', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    appLanguage.value = 'en-US';
+    addTearDown(() => appLanguage.value = 'zh-CN');
+    await pumpThread(tester, EnglishCountdownFeed());
+    expect(find.text('Xuanwu'), findsWidgets);
+    expect(find.byKey(const ValueKey('header-pending-pill')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('手机首屏和开着时都跟网页语言，旧中心不带语言时保持当前选择', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     appLanguage.value = 'zh-CN';

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
+import 'package:xuanwu_mobile/l10n/l10n.dart';
 import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
 import 'package:xuanwu_mobile/app/providers.dart';
 import 'package:xuanwu_mobile/features/notifications/foreground_notice_banner.dart';
@@ -142,6 +143,13 @@ void main() {
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/voice-$kind-$theme.png'));
       }, skip: cjk == null);
     }
+
+    testWidgets('英文待确认计数与倒计时 ($theme)', (tester) async {
+      appLanguage.value = 'en-US';
+      addTearDown(() => appLanguage.value = 'zh-CN');
+      await pumpThread(tester, EnglishCountdownFeed(), brightness: brightness, overrides: [_noVoice]);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/40-countdown-en-$theme.png'));
+    });
 
     testWidgets('输入框上方的倒计时 ($theme)', (tester) async {
       await pumpThread(tester, CountdownFeed(), brightness: brightness, overrides: [_noVoice]);

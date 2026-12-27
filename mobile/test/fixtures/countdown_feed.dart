@@ -49,3 +49,29 @@ class CountdownFeed extends DemoFeedRepository implements CountdownRepository {
   @override
   Future<void> decide(AppCard card, CardDecisionRequest request) async => decisions.add((card.id, request.decision, request.reason));
 }
+
+/// 英文握手后，顶栏有待确认计数，同时显示一张倒计时卡。
+class EnglishCountdownFeed extends CountdownFeed {
+  @override
+  Future<FeedPage> load() async {
+    CardItem item(String id, bool counting) {
+      final card = AppCard.fromJson({
+        ...countdownCard(),
+        'id': id,
+        'intent': counting ? 'countdown' : 'confirm',
+        'label': counting ? 'Starting soon' : 'Waiting for approval',
+        'headline': 'Deploy Demo ${counting ? "2.0" : "1.0"} to production',
+        'subject_ref': {'type': 'action_proposal', 'id': id},
+        'progress': {'stage': 'Getting ready'},
+        if (!counting) 'primary': {'label': 'Approve', 'decision': 'approve'},
+        'secondary': [{'label': counting ? 'Cancel' : 'Decline', 'decision': 'reject'}],
+      });
+      return CardItem(id: id, at: card.updatedAt, card: card);
+    }
+
+    return FeedPage(
+      status: AppStatus.fromJson({'waiting': 2, 'running': 0, 'language': 'en-US'}),
+      items: [item('A1', false), item('A2', true)],
+    );
+  }
+}
