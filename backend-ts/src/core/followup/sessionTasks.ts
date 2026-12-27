@@ -66,7 +66,7 @@ export class SessionTasks {
 
   private row(key: string) {
     const id = /^todo:([1-9]\d*)$/.exec(key)?.[1];
-    return id ? this.core.store.get<Row>("select * from todos where id=? and session_task is not null", Number(id)) : undefined;
+    return id ? this.core.store.get<Row>("select * from todos where id=? and json_extract(session_task,'$.kind')='nextCommit'", Number(id)) : undefined;
   }
   read(key: string) {
     const row = this.row(key);

@@ -1,6 +1,6 @@
 import { Value } from "@sinclair/typebox/value";
-import { AppAnswerSubjectSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTodoChangeSchema, AppWatchNextSchema,
-  type AppAnswerSubject, type AppPickWatchCommit, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTodoChange, type AppWatchNext } from "../app/appSubjectsContract.ts";
+import { AppAnswerSubjectSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema,
+  type AppAnswerSubject, type AppPickWatchCommit, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTakeover, type AppTodoChange, type AppWatchNext } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import { projectSubjects, subjectProjection, subjectVersion } from "./subjects.ts";
 import { localInstant } from "./followup/time.ts";
@@ -91,7 +91,7 @@ function reviewFields(args: AppSubjectReview) {
 }
 
 export async function writeSubject(core: Core, body: unknown, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
-  if (Value.Check(AppWatchNextSchema, body) || Value.Check(AppPickWatchCommitSchema, body)) return await updateSessionTask(core, body, owner);
+  if (Value.Check(AppWatchNextSchema, body) || Value.Check(AppPickWatchCommitSchema, body) || Value.Check(AppTakeoverSchema, body)) return await updateSessionTask(core, body, owner);
   if (Value.Check(AppReplySessionSchema, body)) {
     if (!owner.current()) return unauthorized();
     const { subjectKey, version, text, requestId } = body, { actor } = owner;
@@ -166,12 +166,13 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
   }
 }
 
-async function updateSessionTask(core: Core, body: AppWatchNext | AppPickWatchCommit, owner: SubjectOwner): Promise<Response> {
+async function updateSessionTask(core: Core, body: AppWatchNext | AppPickWatchCommit | AppTakeover, owner: SubjectOwner): Promise<Response> {
   const tasks = core.sessionTasks;
   if (!tasks) return notFound();
   if (!owner.current()) return unauthorized();
   const { requestId, subjectKey, version, op } = body, { actor } = owner;
-  const hash = subjectVersion([op, subjectKey, version, body.op === "watchNext" ? [body.path, body.baseSha, body.reportBy, body.requirements] : body.sha]);
+  const payload = body.op === "watchNext" ? [body.path, body.baseSha, body.reportBy, body.requirements] : body.op === "takeover" ? body.instruction : body.sha;
+  const hash = subjectVersion([op, subjectKey, version, payload]);
   const replay = () => {
     const found = receipt(core, actor, requestId);
     return found && (found.payload_hash === hash ? json(JSON.parse(found.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上"));
@@ -180,7 +181,12 @@ async function updateSessionTask(core: Core, body: AppWatchNext | AppPickWatchCo
   if (previous) return previous;
   try {
     let apply: () => { todoId: number; rev: number };
-    if (body.op === "watchNext") { const prepared = await tasks.prepare(body); apply = () => tasks.register(prepared); }
+    if (body.op === "takeover") {
+      const takeovers = core.takeovers;
+      if (!takeovers) return notFound();
+      const prepared = await takeovers.prepare(body);
+      apply = () => takeovers.register(prepared, owner.device?.name ?? "网页");
+    } else if (body.op === "watchNext") { const prepared = await tasks.prepare(body); apply = () => tasks.register(prepared); }
     else { const prepared = await tasks.preparePick(body); apply = () => tasks.select(prepared); }
     if (!owner.current()) return unauthorized();
     const result = core.store.tx(() => {

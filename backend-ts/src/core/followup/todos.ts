@@ -105,7 +105,7 @@ export class Todos {
     });
   }
 
-  addSessionTask(title: string, want: string, task: object, firstCheck: number, reportBy: number | null, takeoverKey?: string) {
+  addSessionTask(title: string, want: string, task: object, firstCheck: number | null, reportBy: number | null, takeoverKey?: string) {
     const { store, clock } = this.core, now = clock.now();
     const id = store.insert("todos", { title, want, by_owner: 1, by_name: "主人", state: "open",
       next_kind: "wait_for", next_text: want, next_at: firstCheck, report_by: reportBy,

@@ -19,6 +19,7 @@ import { Skills } from "./skills.ts";
 import { type Sorter, Sorting } from "./sort.ts";
 import { stopAll, stopOne } from "./stop.ts";
 import { SessionTasks } from "./followup/sessionTasks.ts";
+import { Takeovers } from "./followup/takeovers.ts";
 import { parseRef, Refused, type Turn } from "./turn.ts";
 import { Reviews } from "./packages/delivery/reviews.ts";
 import type { ReviewTransport } from "./packages/delivery/reviewTypes.ts";
@@ -45,6 +46,7 @@ export interface CoreOptions {
   packages: Package[];
   review?: ReviewTransport;
   changes?: ChangeTransport;
+  takeoverDevice?(id: string): boolean;
   effects?: EffectsOptions;
   timeZone?: string;
   entrance: Entrance;
@@ -84,6 +86,7 @@ export class Core {
   readonly delivery?: Reviews;
   readonly sessionTasks?: SessionTasks;
   readonly changes?: Changes;
+  readonly takeovers?: Takeovers;
   readonly effects?: Effects;
   readonly sorting: Sorting;
   readonly attachments: Attachments;
@@ -113,7 +116,12 @@ export class Core {
       this.sessionTasks = new SessionTasks(this, options.review);
     }
     createOwnerRequests(this);
-    if (options.changes) this.changes = new Changes(this, options.changes);
+    if (options.changes) {
+      this.changes = new Changes(this, options.changes);
+      this.takeovers = new Takeovers(this, options.changes);
+      const action = this.takeovers.action();
+      this.actions.set(action.name, action);
+    }
     if (options.effects) {
       this.effects = new Effects(this, options.effects);
       const action = this.effects.action();
@@ -280,6 +288,7 @@ export class Core {
     if (this.dead) return;
     this.snoozes.tick();
     this.sessionTasks?.tick();
+    this.takeovers?.tick();
     this.delivery?.tick();
     this.changes?.tick();
     this.effects?.tick();
@@ -322,7 +331,7 @@ export class Core {
   nextAt(): number {
     const now = this.clock.now();
     const hours = [TIDY_HOUR, ...PATROL_HOURS].flatMap(hour => [atHour(now, hour), atHour(now, hour, 1)]).filter(at => at > now);
-    return Math.min(...[this.alarms.nextAt(), this.todos.nextAt(), this.sessionTasks?.nextAt(), this.snoozes.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
+    return Math.min(...[this.alarms.nextAt(), this.todos.nextAt(), this.sessionTasks?.nextAt(), this.takeovers?.nextAt(), this.snoozes.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
   }
 
   /** 叫停。turn 空着表示主人自己按的。 */
@@ -377,6 +386,7 @@ export class Core {
     this.dead = true;
     this.delivery?.close();
     this.sessionTasks?.close();
+    this.takeovers?.close();
     this.changes?.close();
     for (const off of this.unplug.values()) off();
     this.each(pack => pack.close?.());

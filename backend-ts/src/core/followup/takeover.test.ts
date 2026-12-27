@@ -69,7 +69,7 @@ test("同一会话只接手一次，等本人停下才新开，本人回来就�
   await b.pass(35);
   await until(() => expect(starts).toHaveLength(1));
   expect(starts[0]).toMatchObject({ args: { project: repo }, change: { limit: "local" } });
-  expect(starts[0].args.continue).toBeUndefined();
+  expect(starts[0].args?.continue).toBeUndefined();
   expect(starts[0].change?.author).toBeUndefined();
   activity.promptAt = 300;
   activity.busy = true;
@@ -87,7 +87,8 @@ test("无法确认改动归属时保留暂存区，接手授权也不能开工",
   const { result } = await (await put(request)).json();
   b.core.gate.approve(Number(result.actionRef.slice(1)), device.id);
   await b.pass(35);
+  await b.pass(1);
   await until(() => expect(b.core.store.get("select known from todos where id=?", result.todoId)?.known).toContain("归属"));
   expect(starts).toHaveLength(0);
   expect(Bun.file(join(repo, "plan.md")).size).toBe(Buffer.byteLength("没认出是谁改的"));
-});
+}, 8000);

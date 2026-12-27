@@ -10,6 +10,7 @@ import { createDeliveryStore } from "./store.ts";
 import { type ChangeCheck, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
 import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
+import { changeSnapshot } from "../../followup/takeovers.ts";
 
 type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
 interface ChangeRow {
@@ -17,7 +18,8 @@ interface ChangeRow {
   request_json: string; candidate_id: string | null; reason: string | null; outcome_json: string | null;
 }
 interface Request {
-  source: "chat" | "issue"; act: string; limit: ChangeLimit; original: string; task: string; error?: string;
+  source: "chat" | "issue" | "followup"; act: string; limit: ChangeLimit; original: string; task: string; error?: string;
+  takeover?: { checkpoint: string; fingerprint: string; actionId: number };
   target: ChangeTarget; args: Record<string, unknown>; issue?: { id: number; rev: number };
   from: { todo?: number; byOwner: boolean; turn?: number };
 }
@@ -85,7 +87,6 @@ export class Changes {
   }
 
   open(task: string, args: Record<string, unknown>, act: string, from: Request["from"]): number {
-    const { core } = this, { store, clock } = core;
     const target = this.transport.changeTarget(args);
     const issue = typeof args.issueId === "number" && typeof args.issueRev === "number" && typeof args.issueTitle === "function"
       ? { id: args.issueId, rev: args.issueRev } : undefined;
@@ -96,23 +97,42 @@ export class Changes {
     if (args.continue) parsed.error = "请先核对原来的交付和作者会话，这次还没有续派";
     const workerArgs = Object.fromEntries(editKeys.flatMap(key => typeof args[key] === "string" || typeof args[key] === "number" ? [[key, args[key]]] : []));
     const request: Request = { source, act, limit, original: task, ...parsed, target, args: workerArgs, from, issue };
-    const content = JSON.stringify(request);
+    const row = this.reserve(key, request);
+    if (issue && row.phase === "preparing") this.args.set(row.delivery_id, { issueTitle: args.issueTitle, issueImages: args.issueImages });
+    queueMicrotask(() => this.kick(row));
+    return row.job_id;
+  }
+
+  openTakeover(task: string, target: ChangeTarget, actionId: number, todo: number, rev: number, proof: { checkpoint: string; fingerprint: string }): number {
+    const gate = this.core.gate.row(actionId);
+    if (!gate || gate.state !== "done" || gate.action !== "takeover_edit" || gate.todo !== todo || JSON.parse(gate.args).rev !== rev) {
+      throw new Refused("接手的开工批准已经失效");
+    }
+    const parsed = parseTask(task);
+    const row = this.reserve(`change:followup:takeover/${todo}/${rev}`, {
+      source: "followup", act: `A${actionId}`, ...parsed, original: task, target, limit: "local", args: {},
+      from: { todo, byOwner: true }, takeover: { ...proof, actionId },
+    });
+    queueMicrotask(() => this.kick(row));
+    return row.job_id;
+  }
+
+  private reserve(key: string, request: Request): ChangeRow {
+    const { core } = this, { store, clock } = core, { target, original, from } = request, content = JSON.stringify(request);
     const row = store.tx(() => {
       const before = store.get<ChangeRow>("select * from deliveries where source_key=?", key);
       if (before) {
         if (before.request_json !== content) throw new Refused("这次开工的范围已经变了，请重新交代");
         return before;
       }
-      const id = randomUUID(), attempt = randomUUID(), now = clock.now(), job = core.jobs.reserve("code", task, from);
+      const id = randomUUID(), attempt = randomUUID(), now = clock.now(), job = core.jobs.reserve("code", original, from);
       store.run("insert into deliveries (delivery_id,source_key,request_json,rev,version,phase,attempt_id,job_id,created_at,updated_at,kind) values (?,?,?,1,1,'preparing',?,?,?,?,'change')",
         id, key, content, attempt, job, now, now);
       store.run("insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,created_at,updated_at) values (?,?,1,?,?,'preparing',?,?)",
         attempt, id, target.nodeId, `J${job}`, now, now);
       return this.row(id)!;
     });
-    if (issue && row.phase === "preparing") this.args.set(row.delivery_id, { issueTitle: args.issueTitle, issueImages: args.issueImages });
-    queueMicrotask(() => this.kick(row));
-    return row.job_id;
+    return row;
   }
 
   private row(id: string) { return this.core.store.get<ChangeRow>("select * from deliveries where delivery_id=? and kind='change'", id); }
@@ -267,7 +287,8 @@ export class Changes {
   }
 
   private currentIssue(row: ChangeRow, request: Request): boolean {
-    const { issue } = request;
+    const { issue, takeover, from } = request;
+    if (takeover && (!from.todo || !this.core.takeovers?.isActive(from.todo, takeover.actionId))) return false;
     return !issue || this.core.packages.some(pack => pack.changeIssueCurrent?.({ ...issue, act: request.act, job: `J${row.job_id}`, deliveryId: row.delivery_id }) === true);
   }
 
@@ -292,6 +313,13 @@ export class Changes {
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
     if (before.hasRemote && !preflight) return this.end(row, "blocked", "还没核清推上去会不会自动上线，先把风险说清再改");
     if (target.nodeId !== "local") return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
+    const takeover = request.takeover;
+    if (takeover && (changeSnapshot(before) !== takeover.fingerprint || !request.from.todo ||
+      !await core.takeovers?.mayLaunch(request.from.todo, takeover.actionId, takeover.checkpoint))) {
+      if (!core.dead) this.end(row, "blocked", "接手前工作区或本人会话已经变了，没有开工");
+      return;
+    }
+    if (core.dead || !this.currentIssue(row, request)) return;
     const { store } = core;
     const reserved = store.tx(() => {
       if (!this.update(row, "editing")) return undefined;

@@ -287,6 +287,20 @@ export function remotePackage(o: Options): Package {
       const nodeId = hit && locate(hit)?.id;
       return hit && nodeId ? { nodeId, cwd: hit.heard.cwd, authorAgent: hit.heard.agent } : undefined;
     },
+    async takeoverSession(key) {
+      if (!/^session:[0-9a-f]{64}$/.test(key)) return undefined;
+      await refresh();
+      const hit = match(key), there = hit && locate(hit);
+      if (!hit || !there?.id) return undefined;
+      const { heard } = hit;
+      const note = latest(key) ?? book.notes.findLast(note => note.site === hit.site && note.key === keyOf(heard));
+      const pending = !!note && !over(note);
+      const transcript = !pending && heard.busy === false && heard.stopAt >= heard.promptAt
+        ? await there.ask({ do: "read", agent: heard.agent, id: heard.id }, 8000).catch(() => null) as Exchange[] | null : null;
+      const lastOwner = transcript?.findLast(one => one.user)?.user;
+      return { nodeId: there.id, cwd: heard.cwd, authorAgent: heard.agent, agent: heard.agent, id: heard.id,
+        promptAt: heard.promptAt, stopAt: heard.stopAt, busy: heard.busy, pending, lastOwner };
+    },
     open(given) {
       host = given;
       // 上次还没交出去的不替他补送：过了这么久，他可能已经改主意了。
