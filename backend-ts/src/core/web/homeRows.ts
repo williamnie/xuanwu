@@ -7,7 +7,7 @@ import type { State } from "./state.ts";
 type Todo = State["todos"][number];
 export interface Delivered { ref: string; title: string; result: string; at: number; issue?: number; review?: string; watch?: boolean }
 export interface Doing { ref: string; title: string; note: string; at: number; issue?: number; /** 能单独停的活。 */ job?: string }
-export interface Home { questions: Todo[]; issues: BoardIssue[]; delivered: Delivered[]; todos: Todo[]; doing: Doing[]; queued: number }
+export interface Home { picking: Todo[]; questions: Todo[]; issues: BoardIssue[]; delivered: Delivered[]; todos: Todo[]; doing: Doing[]; queued: number }
 
 const issuesOf = (s: State) => (s.pages.find(page => page.id === "issues")?.view as Board | undefined)?.issues ?? [];
 const asked = (s: State) => s.todos.filter(todo => todo.state === "open" && todo.asking);
@@ -31,11 +31,13 @@ export function homeOf(s: State, now: number): Home {
     const issue = issues.find(one => one.job === job.ref);
     return { ref: job.ref, title: issue?.title ?? headline(job.task), ...(issue ? { issue: issue.id } : {}), note: job.progress, at: job.startedAt, job: job.ref };
   });
+  const tasks = s.todos.filter(todo => todo.state === "open" && !todo.asking && todo.who !== "owner");
+  const picking = tasks.filter(todo => s.sessionChoices?.includes(Number(todo.ref.slice(1))));
   const running = new Set(s.jobs.map(job => job.ref));
   return {
     questions: asked(s), issues: undecided(s),
     delivered: delivered.filter(one => one.at > now - 7 * DAY).sort((a, b) => b.at - a.at).slice(0, 3),
-    todos: s.todos.filter(todo => todo.state === "open" && !todo.asking && todo.who !== "owner"),
+    picking, todos: tasks.filter(todo => !picking.includes(todo)),
     doing: [...doing, ...issues.filter(one => one.status === "doing" && !(one.job && running.has(one.job))).map(one => ({ ref: one.ref, title: one.title, issue: one.id, note: one.note, at: one.at }))],
     queued: issues.filter(one => one.status === "queued").length,
   };

@@ -35,7 +35,7 @@ test("首页分清楚：问主人的不混进待办，等你的 issue 单独列�
   expect(home.todos.map(one => one.ref)).toEqual(["T2"]);
   expect(home.issues.map(one => one.id)).toEqual([1]);
   expect(home.queued).toBe(2);
-  expect(homeOf(make(), NOW)).toEqual({ questions: [], issues: [], delivered: [], todos: [], doing: [], queued: 0 });
+  expect(homeOf(make(), NOW)).toEqual({ picking: [], questions: [], issues: [], delivered: [], todos: [], doing: [], queued: 0 });
 });
 
 test("最近交付：issue 和待办合在一起，新的在前，最多三件，一周以前的和取消的不要", () => {

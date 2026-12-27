@@ -4,7 +4,7 @@ import { button, clockText, dayText, icon, type Kid, note, paint, requestCard, t
 import { homeOf, waitingCount } from "./homeRows.ts";
 import type { State } from "./state.ts";
 import { ownerTodosPanel } from "./ownerTodos.ts";
-import { snoozedSubjectsPanel } from "./snooze.ts";
+import { snoozedSubjectsPanel, snoozeButton } from "./snooze.ts";
 import { answerSubject } from "./answerSubject.ts";
 
 interface Tools { go(page: string): void; issue(id: number): void; create(): void; stop(ref: string): Promise<unknown>; /** 打开输入框，回答这一件。 */ answer(ref: string): void }
@@ -55,11 +55,11 @@ export function homePanel(tools: Tools) {
     const quiet = !s.waiting.length && !waiting;
     const questions = new Map(s.subjectQuestions?.map(one => [one.subjectKey, one]));
     const visibleQuestions = home.questions.filter(todo => !s.subjectsVersion || questions.has(`todo:${todo.ref.slice(1)}:question`));
-    const picking = home.todos.filter(todo => s.sessionChoices?.includes(Number(todo.ref.slice(1))));
+    const { picking } = home;
     const remote = s.pages.find(page => page.id === "remote")?.view as { takeoverHints?: Array<{ key: string; title: string; machine: string; project: string }> } | undefined;
     const hints = remote?.takeoverHints ?? [];
     paint(rest, [visibleQuestions, home.issues, quiet, s.subjectQuestions, picking], () => quiet ? [note(t("nothingToDecide"))] : [
-      ...picking.map(todo => requestCard(todo.ref, "warn", t("watchPick"), todo.title, [note(todo.known)],
+      ...picking.map(todo => requestCard(todo.ref, "warn", t("watchPick"), todo.title, [note(todo.known), snoozeButton(`todo:${todo.ref.slice(1)}:pickCommit`)],
         [button(t("watchOpen"), async () => tools.go(`watch/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)])),
       ...visibleQuestions.map(todo => {
         const question = questions.get(`todo:${todo.ref.slice(1)}:question`);
@@ -77,7 +77,7 @@ export function homePanel(tools: Tools) {
         ...home.doing.map(one => line("running", one.title, `${one.ref} · ${when(one.at)}`, one.note, one.issue, one.job && stop(one.job))),
         home.queued ? tag("div", "lab-home-row", {}, note(t("queuedMore", numberText(home.queued)))) : null,
       ].filter(Boolean), t("noJobs")),
-      box(t("todoList"), home.todos.filter(todo => !picking.includes(todo)).map(todo => line("idle", todo.title,
+      box(t("todoList"), home.todos.map(todo => line("idle", todo.title,
         [todo.ref, todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by), todo.nextAt ? t("lookAgain", when(todo.nextAt)) : ""].filter(Boolean).join(" · "),
         [todo.sessionTask || todo.watch ? todo.known : "", todo.next ? t("nextStep", todo.next) : ""].filter(Boolean).join(" · "), undefined,
         todo.sessionTask || todo.watch ? tag("div", "lab-actions", {},
