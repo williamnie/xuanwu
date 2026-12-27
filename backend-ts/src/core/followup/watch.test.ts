@@ -197,3 +197,31 @@ test("上一期迟到的页面不能盖住下一期，本期仍会自己查", as
     { period: "2027-03-12", completed_at: null }, { period: "2027-03-19", completed_at: b.clock.now() },
   ]);
 });
+
+test("每件事单独设补查频率，只有主人能改，重启和手查不顺延报告", async () => {
+  const { b, start, readAt, detail, check } = await open();
+  const reportBy = b.clock.now() + 4 * 60 * 60_000;
+  const id = await start("ongoing", { health: { actorKey }, reportBy, intervalMinutes: 45 });
+  expect((await detail(id)).summary.nextAt).toBe(b.clock.now() + 45 * 60_000);
+  await b.pass(30 * 60);
+  expect(readAt).toHaveLength(0);
+  const change = async (from: "owner" | "other", minutes: number) => {
+    await b.turn(from, `把 T${id} 改成每 ${minutes} 分钟查`);
+    const answer = await buildTools(b.core).find(tool => tool.name === "set_watch_interval")!.execute("change-watch",
+      { id: `T${id}`, minutes } as never, undefined, undefined, undefined as never);
+    b.end();
+    return (answer.content[0] as { text: string }).text;
+  };
+  expect(await change("other", 25)).toContain("主人");
+  expect(await change("owner", 5)).toContain("10");
+  expect(await change("owner", 25)).toContain("25");
+  const due = b.clock.now() + 25 * 60_000;
+  await b.reboot(60);
+  await check(id);
+  await b.settle();
+  expect((await detail(id)).summary).toMatchObject({ nextAt: due, reportBy, intervalMinutes: 25 });
+  await b.pass(24 * 60);
+  await b.settle();
+  expect(readAt).toHaveLength(2);
+  expect((await detail(id)).summary.nextAt).toBe(due + 25 * 60_000);
+});
