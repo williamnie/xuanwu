@@ -108,3 +108,27 @@ test("原会话有完整提交依据时只自动评最早那一版", async () =>
   await b.reboot();
   expect(starts).toHaveLength(1);
 }, 12_000);
+
+test("明确等两版时在同一待办顺序核对，重启后也不看第三版", async () => {
+  const { b, base, put, watch, starts, proofs } = await open();
+  const request = { ...watch, count: 2 };
+  const response = await put(request);
+  expect(response.status).toBe(200);
+  const { result } = await response.json();
+  expect((await put({ ...request, count: 3 })).status).toBe(409);
+  await b.pass(1);
+  let parent = base;
+  const versions = ["B", "C", "D"].map(text => {
+    const oid = commit("tracked.md", text);
+    proofs.push({ root: repo, branch: "refs/heads/main", before: parent, oid, at: b.clock.now() });
+    parent = oid;
+    return oid;
+  });
+  await b.pass(60);
+  await until(() => expect(starts.map(one => one.oid)).toEqual(versions.slice(0, 1)));
+  await b.reboot(3);
+  await until(() => expect(starts.map(one => one.oid)).toEqual(versions.slice(0, 2)));
+  await until(() => expect(b.core.store.get("select state from todos where id=?", result.todoId)?.state).toBe("done"));
+  await b.pass(300);
+  expect(starts.map(one => one.oid)).toEqual(versions.slice(0, 2));
+}, 12_000);
