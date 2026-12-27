@@ -148,6 +148,8 @@ void main() {
       appLanguage.value = 'en-US';
       addTearDown(() => appLanguage.value = 'zh-CN');
       await pumpThread(tester, EnglishCountdownFeed(), brightness: brightness, overrides: [_noVoice]);
+      await tester.pump(const Duration(seconds: 1)); // 等首张卡的防连点保护结束。
+      await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/40-countdown-en-$theme.png'));
     });
 

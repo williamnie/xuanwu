@@ -57,6 +57,7 @@ class EnglishCountdownFeed extends CountdownFeed {
     CardItem item(String id, bool counting) {
       final card = AppCard.fromJson({
         ...countdownCard(),
+        'updated_at': DateTime(2026, 12, 24, 10).toUtc().toIso8601String(),
         'id': id,
         'intent': counting ? 'countdown' : 'confirm',
         'label': counting ? 'Starting soon' : 'Waiting for approval',

@@ -322,7 +322,8 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         else
           const XwOrb(),
         const SizedBox(width: 8),
-        if (showBoard)
+        // 英文待处理计数较宽，名字和状态沿用带看板入口时的双行排法。
+        if (showBoard || (waiting > 0 && appLanguage.value == 'en-US'))
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
