@@ -38,6 +38,8 @@ export interface Action<A = any> {
   ownerNowOnly?: boolean;
   /** 每次都要点确认卡，原话和长期授权也不例外。 */
   confirmEach?: boolean;
+  /** 只接受实际配对设备点下的按钮。 */
+  deviceApproval?: boolean;
   /** 同一个意思只留一种写法，授权和重复都按它比，例如 codex@linux 就是在 linux 上派给 codex。 */
   tidy?(args: A): A;
   /** 参数一看就做不了的，说出原因，当场退回，不拿去问主人。 */

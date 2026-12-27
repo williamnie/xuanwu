@@ -1,4 +1,5 @@
 import type { ChangeAuthor } from "./changeTypes.ts";
+import type { ChangeLimit } from "./changeTypes.ts";
 import type { GitIdentity } from "../node/deliveryWire.ts";
 import type { RemoteTarget } from "../node/remoteFacts.ts";
 
@@ -40,4 +41,20 @@ export interface EffectReceipt {
 export interface ReleaseObservation {
   runId?: string; sourceOid?: string; state: "pending" | "running" | "failed" | "succeeded" | "unknown";
   servedVersion?: string; checks: Record<string, boolean>;
+}
+export interface EffectSource {
+  deliveryId: string; version: string; rev: number; candidateId: string; attemptId: string;
+  nodeId: string; cwd: string; oid: string; basis: string;
+  limit: ChangeLimit; author: ChangeAuthor; repository: EffectRepo;
+}
+export interface EffectsOptions {
+  source(id: string): EffectSource | undefined;
+  profile(source: EffectSource, kind: EffectKind): ReleaseProfile | undefined;
+  trusted(device: string): boolean;
+  facts(source: EffectSource, profile: ReleaseProfile, mode: "plan" | "verify"): Promise<EffectObservation & { authorRange: string[] }>;
+  prepare(plan: EffectPlan): Promise<EffectPrepared>;
+  start(ask: EffectStart, allow: () => boolean): Promise<EffectReceipt>;
+  status(effectId: string, nodeId: string): Promise<EffectReceipt>;
+  stop(effectId: string, nodeId: string): Promise<EffectReceipt>;
+  release?(plan: EffectPlan): Promise<ReleaseObservation>;
 }

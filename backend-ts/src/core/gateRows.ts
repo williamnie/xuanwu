@@ -1,5 +1,6 @@
 import type { Row } from "./db.ts";
 import type { Action } from "./package.ts";
+import { hm, stamp } from "./clock.ts";
 
 /** 关口记的账长什么样，和比对参数用的几个小工具。 */
 export interface Pending extends Row {
@@ -7,7 +8,19 @@ export interface Pending extends Row {
   spec: string; root: number | null; asked: string | null; shown_at: number | null; due_at: number | null; latest_at: number | null; held: number; note: string; created_at: number;
 }
 /** 记在动作上的起因：是哪几封信引起的、算不算主人交代的。 */
-export interface Cause { turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string; deviceId?: string; /** 放行后的新一轮露面时间戳。 */ releasedAt?: number }
+export interface Cause { turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string; deviceId?: string; approvedDevice?: string; /** 放行后的新一轮露面时间戳。 */ releasedAt?: number }
+
+export function describePending(row: Pending, text: string, now: number, confirmEach = false): string {
+  const clock = (at: number) => new Date(at).toLocaleTimeString("sv");
+  const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
+  const left = row.due_at === null ? 0 : Math.max(0, Math.ceil((row.due_at - now) / 1000));
+  const state: Record<string, string> = {
+    card: confirmEach ? "出了卡，等主人逐条点确认" : "出了卡，等主人点；他要是在对话里说了同意，你就用同样的参数再交一次", started: "在做了，还没有回执", done: "做成了", failed: "没做成", unclear: "动手了，结果不清楚", void: `取消了（${row.note}）`, late: "过了时间，没有做", agreed: "主人点了同意，等着重新看一眼再做",
+    waiting: `先定好的，${plan.runAt === undefined ? `等“${plan.condition}”成立后，你用同样的参数再交一次就会做` : `${stamp(plan.runAt)} 自动做`}，之前都能取消`,
+    counting: row.held ? `按住了，没有做：${row.shown_at ? `${clock(row.shown_at)} 刚在主人眼前开始倒数，` : ""}没数完主人就说了话。他还要做才放行（release_action），最晚 ${hm(row.latest_at!)} 前` : left ? `倒数中，${left} 秒后开始，可以取消` : "马上开始",
+  };
+  return `A${row.id} ${text}：${state[row.state] ?? row.state}`;
+}
 
 /** 长期授权写明的字段。少一项就不能生效。 */
 export interface GrantSpec {

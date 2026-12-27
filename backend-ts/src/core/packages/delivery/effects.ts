@@ -1,0 +1,293 @@
+import { randomUUID } from "node:crypto";
+import { Type } from "typebox";
+import type { Core } from "../../core.ts";
+import type { Cause } from "../../gateRows.ts";
+import type { Action, PhoneDevice } from "../../package.ts";
+import { parseRef, Refused, type Turn } from "../../turn.ts";
+import type { EffectKind, EffectObservation, EffectPlan, EffectReceipt, EffectSource, EffectsOptions, ReleaseObservation, ReleaseProfile } from "./effectTypes.ts";
+
+type Occurred = "yes" | "no" | "unknown";
+type Verified = "pass" | "fail" | "pending" | "unknown";
+type State = "planned" | "authorized" | "dispatching" | "verifying" | "confirmed" | "void" | "notStarted" | "failed" | "unclear";
+interface EffectRow {
+  effect_id: string; delivery_id: string; rev: number; candidate_id: string; kind: EffectKind; action_id: number | null;
+  state: State; version: number; plan_json: string; source_json: string; occurred: Occurred; verified: Verified;
+  release_json: string | null; message: string | null; created_at: number; updated_at: number;
+}
+const SCHEMA = `create table if not exists delivery_effects (
+  effect_id text primary key not null, delivery_id text not null, rev integer not null, candidate_id text not null, kind text not null,
+  action_id integer unique, state text not null, version integer not null default 1,
+  plan_json text not null, source_json text not null, occurred text not null default 'unknown', verified text not null default 'pending',
+  release_json text, message text, created_at integer not null, updated_at integer not null,
+  unique(delivery_id,rev,candidate_id,kind)
+)`;
+const FINAL = new Set<State>(["confirmed", "void", "notStarted", "failed"]);
+const actionName = "delivery_effect";
+const eq = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+const setsMatch = (a: string[], b: string[]) => eq([...a].sort(), [...b].sort());
+const planOf = (row: EffectRow) => JSON.parse(row.plan_json) as EffectPlan;
+const sourceOf = (row: EffectRow) => JSON.parse(row.source_json) as EffectSource;
+
+export class Effects {
+  private readonly inFlight = new Set<string>();
+  constructor(private readonly core: Core, private readonly transport: EffectsOptions) {
+    core.store.run(SCHEMA);
+  }
+
+  action(): Action<{ effectId: string; version: number }> {
+    return {
+      name: actionName, level: "irreversible", confirmEach: true, deviceApproval: true, waits: true,
+      offered: () => false,
+      description: "核对并执行已经批准范围内的交付",
+      params: Type.Object({ effectId: Type.String(), version: Type.Integer({ minimum: 1 }) }),
+      preview: ({ effectId }) => {
+        const row = this.row(effectId);
+        if (!row) return "没有这次对外操作";
+        const plan = planOf(row), whether = plan.kind === "deploy" ? "上线" : plan.profile.trigger === "auto" ? "推送后自动上线" : "只推送";
+        return [
+          `${whether}到 ${plan.target.displayAddress}`, plan.target.ref,
+          ...(plan.profile.environment ? [`环境：${plan.profile.environment}`] : []),
+          ...(plan.kind === "push" ? [`这次推出去的 ${plan.range.length} 个提交：`, ...plan.range] : [`只上线 ${plan.oid}`]),
+        ].join("\n");
+      },
+      run: async ({ effectId, version }, action, signal) => this.dispatch(effectId, version, action, signal),
+    };
+  }
+
+  async plan(deliveryId: string, version: string, kind: EffectKind, actor: PhoneDevice) {
+    const { core } = this, { store, clock } = core;
+    if (!this.transport.trusted(actor.id)) throw new Refused("需要已配对的手机或桌宠");
+    const source = this.transport.source(deliveryId);
+    if (!source || source.version !== version) throw new Refused("交付版本变了，或者还没验收");
+    const profile = this.profile(source, kind);
+    const previous = () => store.get<EffectRow>(
+      "select * from delivery_effects where delivery_id=? and rev=? and candidate_id=? and kind=?", source.deliveryId, source.rev, source.candidateId, kind);
+    const old = previous();
+    if (old) return this.handle(old);
+    const observed = await this.transport.facts(source, profile, "plan");
+    if (core.dead || !this.transport.trusted(actor.id) || !eq(source, this.transport.source(deliveryId)) || !eq(profile, this.profile(source, kind))) {
+      throw new Refused("配对、待交付版本或上线方式已经变了");
+    }
+    this.validatePlan(source, profile, kind, observed);
+    return store.tx(() => {
+      const existing = previous();
+      if (existing) return this.handle(existing);
+      const effectId = randomUUID(), now = clock.now(), nodeJob = core.jobs.reserve("delivery_effect", "核对并交付", { byOwner: true });
+      const plan: EffectPlan = {
+        effectId, deliveryId, rev: source.rev, attemptId: source.attemptId, candidateId: source.candidateId,
+        nodeId: source.nodeId, nodeJobRef: `J${nodeJob}`, cwd: source.cwd, repository: source.repository,
+        author: source.author, kind, oid: source.oid, remoteName: profile.remoteName, profile,
+        target: observed.target, remoteBefore: observed.remoteBefore, range: observed.range, authorRange: observed.authorRange,
+      };
+      store.run("insert into delivery_effects (effect_id,delivery_id,rev,candidate_id,kind,state,plan_json,source_json,created_at,updated_at) values (?,?,?,?,?,'planned',?,?,?,?)",
+        effectId, deliveryId, source.rev, source.candidateId, kind, JSON.stringify(plan), JSON.stringify(source), now, now);
+      const turn: Turn = { id: core.journal.newTurn(`主人在${actor.name}上要核对交付范围`), from: "owner", name: "主人",
+        channel: actor.name, hand: actor.name, deviceId: actor.id, followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
+      core.gate.requestLinked(actionName, { effectId, version: 1 }, turn, id => {
+        store.run("update delivery_effects set action_id=? where effect_id=?", id, effectId);
+      });
+      return this.handle(this.row(effectId)!);
+    });
+  }
+
+  get(id: string) {
+    const row = this.row(id);
+    return row && { ...this.handle(row), state: row.state, occurred: row.occurred, verified: row.verified, message: row.message,
+      release: row.release_json ? JSON.parse(row.release_json) as ReleaseObservation : undefined };
+  }
+
+  private handle(row: EffectRow) { return { effectId: row.effect_id, actionRef: `A${row.action_id}` }; }
+  private row(id: string) { return this.core.store.get<EffectRow>("select * from delivery_effects where effect_id=?", id); }
+  private job(id: number) { return this.core.store.get<EffectRow>("select * from delivery_effects where json_extract(plan_json,'$.nodeJobRef')=?", `J${id}`); }
+  ownsJob(id: number): boolean { return !!this.job(id); }
+
+  async stopJob(id: number): Promise<{ confirmed: boolean; text: string }> {
+    const row = this.job(id);
+    if (!row || FINAL.has(row.state)) return { confirmed: true, text: `J${id} 已结束` };
+    const plan = planOf(row), effect = row.effect_id;
+    if (row.action_id) this.core.gate.cancel(row.action_id, "主人叫停交付");
+    if (row.state === "planned" || row.state === "authorized") {
+      this.outcome(effect, "void", "no", "fail", "开始前已取消");
+      return { confirmed: true, text: `J${id} 开始前已取消` };
+    }
+    this.outcome(effect, "unclear", row.occurred, row.verified, "已要求停，仍须核对实际影响");
+    const receipt = await this.transport.stop(effect, plan.nodeId).catch(() => undefined);
+    if (!this.core.dead) await this.observe(effect, receipt);
+    return { confirmed: receipt?.stopped === true, text: receipt?.stopped ? `J${id} 已确认停下，仍须核对实际影响` : `J${id} 尚未确认停下` };
+  }
+
+  private profile(source: EffectSource, kind: EffectKind): ReleaseProfile {
+    const profile = this.transport.profile(source, kind);
+    if (!profile || profile.trigger === "unknown" || profile.ref !== source.repository.branch) throw new Refused("还没核清这个目标的上线方式");
+    if ((kind === "push" && source.limit !== "push" && source.limit !== "deploy") || (kind === "deploy" && source.limit !== "deploy")) {
+      throw new Refused("这次主人准许的范围没有这一步");
+    }
+    if ((profile.trigger === "auto" || kind === "deploy") && (source.limit !== "deploy" || !profile.environment || !profile.riskAcknowledged || !profile.verify)) {
+      throw new Refused("上线目标、这次的范围或确认办法还没对清");
+    }
+    if (kind === "deploy" && (profile.trigger !== "manual" || !profile.build)) throw new Refused("这次没有已核对的单独上线办法");
+    return profile;
+  }
+
+  private validatePlan(source: EffectSource, profile: ReleaseProfile, kind: EffectKind, facts: EffectObservation & { authorRange: string[] }): void {
+    if (!eq(source.repository, facts.repository) || facts.head !== source.oid || facts.target.targetKey !== profile.targetKey
+        || facts.target.ref !== profile.ref) throw new Refused("工作目录、分支或实际推送地址已经变了");
+    if (!facts.strictAuthor) throw new Refused("不能确认可以接回原作者会话");
+    if (kind === "push" && (!facts.fastForward || facts.remoteBefore !== source.basis || !facts.range.length ||
+        facts.range.length > 24 || !setsMatch(facts.range, facts.authorRange))) {
+      throw new Refused("实际出站提交没有全部落在这次验收范围");
+    }
+    if (kind === "deploy" && facts.remoteBefore !== source.oid) throw new Refused("待上线版本还没在指定远端");
+  }
+
+  private allowed(row: EffectRow, gateRef: string, phase: State): boolean {
+    const { core } = this;
+    if (core.dead) return false;
+    const live = this.row(row.effect_id), id = parseRef(gateRef)?.id;
+    if (!id || live?.action_id !== id || live.state !== phase) return false;
+    const action = core.gate.row(id), cause = action && JSON.parse(action.cause) as Cause;
+    if (action?.action !== actionName || action.state !== "started" || !cause?.approved || !cause.approvedDevice
+        || !this.transport.trusted(cause.approvedDevice) || action.latest_at !== null && core.clock.now() >= action.latest_at) return false;
+    const source = sourceOf(row), plan = planOf(row), current = this.transport.source(source.deliveryId);
+    if (!eq(current, source) || !eq(this.transport.profile(source, plan.kind), plan.profile)) return false;
+    return !core.gate.grants().some(grant => grant.kind === "ban" && grant.state === "on" &&
+      ["job_code", "move_issue", actionName].includes(grant.action));
+  }
+
+  private async dispatch(effectId: string, version: number, gateRef: string, signal?: AbortSignal) {
+    const row = this.row(effectId);
+    if (!row || row.version !== version || !this.allowed(row, gateRef, "planned")) return { ok: false, silent: true, text: "这次交付的准许已经失效" };
+    const plan = planOf(row);
+    if (!this.transition(row, "authorized")) return { ok: false, silent: true, text: "这次交付已经处理过" };
+    let prepared;
+    try { prepared = await this.transport.prepare(plan); }
+    catch (error) {
+      const text = error instanceof Refused ? error.message : "未能重新核对执行机的交付范围";
+      this.outcome(effectId, "notStarted", "no", "fail", text);
+      return { ok: false, silent: true, text };
+    }
+    if (this.core.dead) throw new Error("玄武关机，先保留原动作");
+    const current = this.row(effectId)!;
+    if (signal?.aborted || !this.allowed(current, gateRef, "authorized") || this.core.clock.now() >= prepared.expiresAt ||
+        !this.transition(current, "dispatching")) {
+      this.outcome(effectId, "notStarted", "no", "fail", "准许收回了、版本变了或准备过期，这次没开始");
+      return { ok: false, silent: true, text: "这次没开始" };
+    }
+    const frozen = this.row(effectId)!;
+    const stop = () => { void this.transport.stop(effectId, plan.nodeId).catch(() => undefined); };
+    signal?.addEventListener("abort", stop, { once: true });
+    this.inFlight.add(effectId);
+    try {
+      const expiresAt = Math.min(prepared.expiresAt, this.core.gate.row(frozen.action_id!)?.latest_at ?? Infinity);
+      const receipt = await this.transport.start({
+        effectId, nodeId: plan.nodeId, prepareId: prepared.prepareId, factsDigest: prepared.factsDigest, gateRef, expiresAt,
+      }, () => !signal?.aborted && this.allowed(frozen, gateRef, "dispatching"));
+      await this.observe(effectId, receipt);
+      const result = !this.core.dead && this.row(effectId);
+      if (result && result.occurred !== "unknown") return { ok: result.occurred === "yes", silent: true, text: result.message ?? "" };
+      throw new Error("动作的实际结果还没核清");
+    } catch {
+      if (!this.core.dead) this.outcome(effectId, "unclear", "unknown", "unknown", "已登记对外动作，实际结果还没核清");
+      throw new Error("动作的实际结果还没核清");
+    } finally {
+      signal?.removeEventListener("abort", stop);
+      this.inFlight.delete(effectId);
+    }
+  }
+
+  async reconcile(id: string): Promise<void> {
+    const row = this.row(id);
+    if (!row || !["dispatching", "verifying", "unclear"].includes(row.state) || this.inFlight.has(id)) return;
+    this.inFlight.add(id);
+    try {
+      const receipt = await this.transport.status(id, planOf(row).nodeId).catch(() => undefined);
+      await this.observe(id, receipt);
+    } finally { this.inFlight.delete(id); }
+  }
+
+  tick(): void {
+    if (this.core.dead) return;
+    const { store } = this.core;
+    for (const row of store.all<EffectRow>("select * from delivery_effects where state in ('planned','authorized') limit 30")) {
+      const gate = row.action_id && this.core.gate.row(row.action_id);
+      if (gate && ["void", "late", "failed"].includes(gate.state)) this.outcome(row.effect_id, "void", "no", "fail", "这次批准已经取消");
+      if (gate && gate.state === "unclear") this.outcome(row.effect_id, "notStarted", "no", "fail", "重启前还没发出执行请求");
+    }
+    for (const row of store.all<EffectRow>("select * from delivery_effects where state in ('dispatching','verifying','unclear') order by updated_at limit 20")) {
+      void this.reconcile(row.effect_id).catch(() => undefined);
+    }
+  }
+
+  private async observe(id: string, receipt?: EffectReceipt): Promise<void> {
+    if (this.core.dead) return;
+    const row = this.row(id);
+    if (!row || FINAL.has(row.state)) return;
+    const plan = planOf(row), source = sourceOf(row);
+    if (receipt && (receipt.effectId !== id || receipt.nodeId !== plan.nodeId)) receipt = undefined;
+    if (plan.kind === "push" && row.occurred !== "yes") {
+      const facts = await this.transport.facts(source, plan.profile, "verify").catch(() => undefined);
+      if (this.core.dead) return;
+      if (!facts || facts.target.targetKey !== plan.target.targetKey || facts.target.ref !== plan.target.ref || facts.remoteBefore !== plan.oid) {
+        if (receipt?.state === "notStarted" && facts?.target.targetKey === plan.target.targetKey && facts.remoteBefore === plan.remoteBefore) {
+          this.outcome(id, "notStarted", "no", "fail", receipt.reason ?? "确认没有开始推送");
+        } else this.outcome(id, "verifying", "unknown", "pending", "还没核实到这次推送");
+        return;
+      }
+      if (plan.profile.trigger !== "auto") {
+        this.outcome(id, "confirmed", "yes", "pass", `已推送 ${plan.oid.slice(0, 12)}，远端分支已核对`);
+        return;
+      }
+      this.outcome(id, "verifying", "yes", "pending", "已经推送，正在核对这次自动上线");
+    }
+    await this.observeRelease(id, plan, receipt);
+  }
+
+  private async observeRelease(id: string, plan: EffectPlan, receipt?: EffectReceipt): Promise<void> {
+    const release = await this.transport.release?.(plan).catch(() => undefined);
+    if (this.core.dead) return;
+    const found = release?.sourceOid === plan.oid && !!release.runId ? release : undefined;
+    const pushed = plan.kind === "push";
+    if (!found && receipt?.state === "notStarted" && !pushed) {
+      this.outcome(id, "notStarted", "no", "fail", receipt.reason ?? "确认没有开始上线");
+      return;
+    }
+    if (found?.state === "failed" || found?.state === "succeeded") {
+      const ok = found.state === "succeeded" && found.servedVersion === plan.oid &&
+        !!plan.profile.verify?.checks.length && plan.profile.verify.checks.every(name => found.checks[name] === true);
+      this.outcome(id, ok ? "confirmed" : "failed", "yes", ok ? "pass" : "fail",
+        ok ? `已核实 ${plan.profile.environment} 正在使用 ${plan.oid.slice(0, 12)}`
+          : pushed ? "推送已核实，这次自动上线未通过" : "这次另行上线未通过核验", found);
+    } else this.outcome(id, "verifying", pushed || found ? "yes" : "unknown", "pending",
+      pushed ? "已经推送，正在核对这次自动上线" : "正在核对另行上线的结果", found);
+  }
+
+  private transition(row: EffectRow, state: State): boolean {
+    return this.core.store.run("update delivery_effects set state=?,version=version+1,updated_at=? where effect_id=? and state=? and version=?",
+      state, this.core.clock.now(), row.effect_id, row.state, row.version) === 1;
+  }
+
+  private outcome(id: string, state: State, occurred: Occurred, verified: Verified, message: string, release?: ReleaseObservation): void {
+    const { core } = this, { store, clock } = core;
+    if (core.dead) return;
+    store.tx(() => {
+      const row = this.row(id);
+      if (!row || FINAL.has(row.state) || row.occurred === "yes" && occurred !== "yes") return;
+      const releaseJSON = release ? JSON.stringify(release) : null;
+      if (row.state === state && row.occurred === occurred && row.verified === verified && row.message === message && row.release_json === releaseJSON) return;
+      if (!this.transition(row, state)) return;
+      store.run("update delivery_effects set occurred=?,verified=?,message=?,release_json=? where effect_id=?", occurred, verified, message, releaseJSON, id);
+      const job = Number(planOf(row).nodeJobRef.slice(1));
+      if (FINAL.has(state)) {
+        store.run("update jobs set state=?,result=?,ended_at=? where id=? and state='running'",
+          verified === "pass" ? "done" : "failed", message, clock.now(), job);
+        core.inbox.put({ who: "result", name: "交付", channel: "程序", key: `effect:${id}:final`, body: message, followsUp: true });
+      }
+      if (row.action_id && occurred !== "unknown" && store.run("update grants set state=?, updated_at=? where id=? and action=? and state='unclear'",
+        occurred === "yes" ? "done" : "failed", clock.now(), row.action_id, actionName)) {
+        core.journal.receipt(row.action_id, undefined, { ok: occurred === "yes", text: message });
+      }
+    });
+    core.changed();
+    core.loop.kick();
+  }
+}

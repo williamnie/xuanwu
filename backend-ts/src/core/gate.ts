@@ -1,8 +1,8 @@
 import { chinese, type Translate } from "./words.ts";
 import { ownerAction, ownerNote, permission } from "./ownerActions.ts";
-import { atHour, dayKey, hm, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
+import { atHour, dayKey, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
 import type { Store } from "./db.ts";
-import { again, amountOf, brief, type Cause, fits, type GrantSpec, ONE_COMMAND, type Pending, plain, printOf } from "./gateRows.ts";
+import { again, amountOf, brief, type Cause, describePending, fits, type GrantSpec, ONE_COMMAND, type Pending, plain, printOf } from "./gateRows.ts";
 import { bindSenders, senderMatches, stillBound, tighter } from "./grantSender.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Journal, Receipt } from "./journal.ts";
@@ -105,6 +105,14 @@ export class Gate {
 
   /** agent 想动手就到这里，马上给回音。runAt、condition 是主人先定好、到时候再做的。 */
   request(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string; /** 不管表上怎么写都要主人点，写明为什么。 */ ask?: string } = {}): string { return this.submit(name, args, turn, options).text; }
+  /** 仅用于程序已经建好的、必须由设备同意的动作。先绑定业务记录再摆出卡。 */
+  requestLinked(name: string, args: Record<string, unknown>, turn: Turn, link: (id: number) => void): number {
+    const action = this.action(name);
+    if (!action.deviceApproval || !action.confirmEach || !turn.deviceId) throw new Refused("这件事要用已配对设备确认");
+    const made = this.submit(name, args, turn, {}, link);
+    if (!made.id) throw new Refused("这张确认卡已经登记过");
+    return made.id;
+  }
 
   private submit(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string; ask?: string }, made?: (id: number) => void): { text: string; id?: number } {
     const action = this.action(name);
@@ -503,7 +511,7 @@ export class Gate {
   }
 
   /** 主人在卡上点了。只管卡上写明的这一次。 */
-  approve(id: number): boolean {
+  approve(id: number, approvedDevice?: string): boolean {
     const row = this.row(id);
     if (row?.state !== "card") return false;
     const now = this.d.clock.now();
@@ -515,6 +523,7 @@ export class Gate {
       return true;
     }
     const action = this.action(row.action), level = levelOf(action, JSON.parse(row.args));
+    if (action.deviceApproval && (!approvedDevice || row.latest_at !== null && now >= row.latest_at)) return false;
     const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
     if (row.kind === "once" && action.staleAfter && now - row.created_at > action.staleAfter) {
       const text = `主人点了同意。不过这张卡放了 ${Math.round((now - row.created_at) / MINUTE)} 分钟，情况可能变了，没有照搬。先重新看一眼，还是这件事，就用同样的 what 和 level 再交一次，会直接做，只这一次`;
@@ -525,7 +534,7 @@ export class Gate {
       return true;
     }
     this.d.store.tx(() => {
-      const cause = { ...this.causeOf(row), byOwner: true, approved: true };
+      const cause = { ...this.causeOf(row), byOwner: true, approved: true, ...(action.deviceApproval && approvedDevice ? { approvedDevice } : {}) };
       this.set(id, { cause: JSON.stringify(cause), asked: "yes", held: 0, shown_at: now, ...(row.kind === "later" && (plan.condition || (plan.runAt ?? 0) > now)
         ? { state: "waiting", due_at: plan.runAt ?? null, latest_at: plan.runAt === undefined ? null : plan.runAt + window(level) }
         : { state: "counting", due_at: now, latest_at: now + window(level) }) });
@@ -547,18 +556,7 @@ export class Gate {
     return true;
   }
 
-  describe(row: Pending): string {
-    const clock = (at: number) => new Date(at).toLocaleTimeString("sv");
-    const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
-    const text = this.preview(row);
-    const left = row.due_at === null ? 0 : Math.max(0, Math.ceil((row.due_at - this.d.clock.now()) / 1000));
-    const state: Record<string, string> = {
-      card: this.d.actions.get(row.action)?.confirmEach ? "出了卡，等主人逐条点确认" : "出了卡，等主人点；他要是在对话里说了同意，你就用同样的参数再交一次", started: "在做了，还没有回执", done: "做成了", failed: "没做成", unclear: "动手了，结果不清楚", void: `取消了（${row.note}）`, late: "过了时间，没有做", agreed: "主人点了同意，等着重新看一眼再做",
-      waiting: `先定好的，${plan.runAt === undefined ? `等“${plan.condition}”成立后，你用同样的参数再交一次就会做` : `${stamp(plan.runAt)} 自动做`}，之前都能取消`,
-      counting: row.held ? `按住了，没有做：${row.shown_at ? `${clock(row.shown_at)} 刚在主人眼前开始倒数，` : ""}没数完主人就说了话。他还要做才放行（release_action），最晚 ${hm(row.latest_at!)} 前` : left ? `倒数中，${left} 秒后开始，可以取消` : "马上开始",
-    };
-    return `A${row.id} ${text}：${state[row.state] ?? row.state}`;
-  }
+  describe(row: Pending): string { return describePending(row, this.preview(row), this.d.clock.now(), this.d.actions.get(row.action)?.confirmEach); }
 
   preview(row: { action: string; args: string }, t = chinese): string { return this.d.actions.get(row.action)?.preview(JSON.parse(row.args), t) ?? row.action; }
   open(): Pending[] { return this.d.store.all<Pending>("select * from grants where kind in ('once','later') and state in ('counting','card','started','unclear','waiting') order by id"); }

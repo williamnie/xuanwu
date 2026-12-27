@@ -79,6 +79,7 @@ export class Jobs {
   async stopResult(id: number): Promise<{ confirmed: boolean; text: string }> {
     if (this.core.delivery?.owns(id)) return await this.core.delivery.stopJob(id);
     if (this.core.changes?.owns(id)) return await this.core.changes.stopJob(id);
+    if (this.core.effects?.ownsJob(id)) return await this.core.effects.stopJob(id);
     return await this.stopRegistered(id);
   }
 
@@ -107,6 +108,7 @@ export class Jobs {
     for (const row of this.core.store.all("select * from jobs where state='running'")) {
       if (this.core.delivery?.owns(row.id)) continue;
       if (this.core.changes?.owns(row.id)) continue;
+      if (this.core.effects?.ownsJob(row.id)) continue;
       const again = this.workers.get(row.kind)?.resume?.({ ...this.wires(row.id), task: row.task });
       if (again) this.running.set(row.id, again); else this.end(row.id, "failed", "机器重启，活断了，没有做完");
     }

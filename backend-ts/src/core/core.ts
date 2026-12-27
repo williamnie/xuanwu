@@ -24,6 +24,8 @@ import type { ReviewTransport } from "./packages/delivery/reviewTypes.ts";
 import { createOwnerRequests } from "./subjectRoutes.ts";
 import { Changes } from "./packages/delivery/changes.ts";
 import type { ChangeTransport } from "./packages/delivery/changeTypes.ts";
+import { Effects } from "./packages/delivery/effects.ts";
+import type { EffectsOptions } from "./packages/delivery/effectTypes.ts";
 
 export type How = "owner" | "reply" | "proactive" | "reminder" | "system";
 export interface Entrance {
@@ -40,6 +42,7 @@ export interface CoreOptions {
   packages: Package[];
   review?: ReviewTransport;
   changes?: ChangeTransport;
+  effects?: EffectsOptions;
   entrance: Entrance;
   /** 别人说的话先由它分。不给就全部直接进。 */
   sorter?: Sorter;
@@ -73,6 +76,7 @@ export class Core {
   readonly jobs: Jobs;
   readonly delivery?: Reviews;
   readonly changes?: Changes;
+  readonly effects?: Effects;
   readonly sorting: Sorting;
   readonly attachments: Attachments;
   readonly actions = new Map<string, Action>();
@@ -99,6 +103,11 @@ export class Core {
       createOwnerRequests(this);
     }
     if (options.changes) this.changes = new Changes(this, options.changes);
+    if (options.effects) {
+      this.effects = new Effects(this, options.effects);
+      const action = this.effects.action();
+      this.actions.set(action.name, action);
+    }
     // 要改东西的活也是一个对外动作，照样过关口。
     for (const worker of this.jobs.workers.values()) if (worker.level === "change") this.actions.set(`job_${worker.name}`, {
       name: `job_${worker.name}`, level: "change", levelOf: worker.levelOf, description: worker.description, get params() { return Type.Object({ ...worker.params?.properties, task: Type.String({ description: TASK }) }); }, offered: worker.offered, tidy: worker.tidy, refuse: worker.refuse,
@@ -134,6 +143,7 @@ export class Core {
     for (const pack of options.packages) this.plug(pack);
     this.delivery?.tick();
     this.changes?.tick();
+    this.effects?.tick();
   }
 
   /** 派一个活，凭一个过了关口的动作：算不算主人交代的、属于哪件待办，都照那个动作的。 */
@@ -254,6 +264,7 @@ export class Core {
     this.gate.tick();
     this.delivery?.tick();
     this.changes?.tick();
+    this.effects?.tick();
     this.each(pack => pack.tick?.());
     this.changed();
     this.sorting.kick();

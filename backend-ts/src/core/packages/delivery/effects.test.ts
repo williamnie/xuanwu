@@ -23,7 +23,7 @@ async function open(trigger: ReleaseProfile["trigger"] = "none") {
   let release: ReleaseObservation = { runId: "run-b", state: "running", sourceOid: B, checks: {} };
   let preparing: (() => void) | undefined;
   let originalPlan: EffectPlan | undefined;
-  const world = lab = await bench({
+  const world: Bench = lab = await bench({
     effects: {
       source: id => id === source.deliveryId ? source : undefined,
       profile: () => profile,
