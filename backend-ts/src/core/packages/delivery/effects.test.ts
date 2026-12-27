@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { bench, type Bench } from "../../exam/bench.ts";
+import { Type } from "typebox";
+import type { Worker } from "../../package.ts";
 import { subjectsOf } from "../../subjects.ts";
 import type { EffectObservation, EffectPlan, EffectSource, ReleaseObservation, ReleaseProfile } from "./effectTypes.ts";
 
@@ -25,8 +27,24 @@ async function open(trigger: ReleaseProfile["trigger"] = "none") {
   let release: ReleaseObservation = { runId: "run-b", state: "running", sourceOid: B, checks: {} };
   let preparing: (() => void) | undefined;
   let originalPlan: EffectPlan | undefined;
+  const writes: Array<Parameters<Worker["start"]>[0]> = [];
   const world: Bench = lab = await bench({
-    packages: [{ id: "release-fixture", actions: [], watchSources: () => [{ key: "fixture:qa", label: "假测试群", actors: [{ key: "tester:1", label: "测试同事" }] }] }],
+    changes: {
+      changeTarget: () => ({ nodeId: source.nodeId, cwd: source.cwd }),
+      changePreflight: async () => ({ profile, remoteBefore: facts.remoteBefore }),
+      inspectTarget: async input => ({ ...input as object, ok: true, v: 1, nodeId: "local", kind: "local", probeId: "fixture", observedAt: 1,
+        facts: { ...source.repository, head: facts.head, recent: [], hasRemote: true,
+          dirty: writes.length ? [{ index: ".", worktree: "M", path: "export.md", kind: "file", mode: "100644", digest: "f".repeat(64) }] : [] } }),
+    },
+    packages: [{ id: "release-fixture", actions: [], workers: [{
+      name: "code", level: "change", params: Type.Object({}), description: "模拟本地修改",
+      start(job) {
+        writes.push(job);
+        job.observe?.({ agent: "codex", thread: "same-thread", ran: { command: "bun test export.test.ts", code: 0 } });
+        job.finish(true, "修了");
+        return { stop: async () => 0 };
+      },
+    }], watchSources: () => [{ key: "fixture:qa", label: "假测试群", actors: [{ key: "tester:1", label: "测试同事" }] }] }],
     effects: {
       source: id => id === source.deliveryId ? source : undefined,
       profile: () => profile,
@@ -50,7 +68,7 @@ async function open(trigger: ReleaseProfile["trigger"] = "none") {
     },
   });
   const plan = () => world.core.effects!.plan(source.deliveryId, source.version, "push", { id: "phone-fixture", name: "测试手机" });
-  return { world, plan, facts, source, profile, counters, release(got: ReleaseObservation) { release = got; }, duringPrepare(work: () => void) { preparing = work; } };
+  return { world, writes, plan, facts, source, profile, counters, release(got: ReleaseObservation) { release = got; }, duringPrepare(work: () => void) { preparing = work; } };
 }
 
 test("有额外出站提交就不出批准卡", async () => {
@@ -202,4 +220,59 @@ for (const [fate, title] of [
   await world.core.effects!.reconcile(scheduled.effectId);
   expect(row()?.state).toBe("done");
   expect(counters.deploy).toBe(1);
+});
+
+for (const scenario of ["ok", "moved", "stop", "noPermission"] as const) test(`复测失败只按原授权修本地，重新验收 ${scenario}`, async () => {
+  const { world, source, plan, writes, counters, facts } = await open("manual");
+  const pushed = await plan();
+  const approve = (ref: string) => world.core.gate.approve(Number(ref.slice(1)), "phone-fixture");
+  expect(approve(pushed.actionRef)).toBe(true);
+  await world.settle();
+  const owner = await world.turn("owner", scenario === "noPermission" ? "只看复测" : "如果复测失败，修复导出时间，只改本地");
+  const id = world.core.watches.open({ title: "等导出复测", waitingFor: "测试回复", sourceKeys: ["fixture:qa"],
+    objectKey: "test-export", targetVersion: B, reportBy: world.clock.now() + 60 * 60_000, finishWhen: "等复测结果",
+    criteria: [{ id: "qa", label: "导出测试", actorKey: "tester:1", accepted: ["复测通过"] }],
+    releaseAfter: { deliveryId: source.deliveryId, ...(scenario === "noPermission" ? {} : { repair: "修复导出时间" }) },
+  }, owner);
+  world.end();
+  const tell = (seq: string, version: string, text: string) => world.core.watches.receive([{
+    sourceKey: "fixture:qa", sourceId: seq, actorKey: "tester:1", objectKey: "test-export", targetVersion: version,
+    occurredAt: world.clock.now(), evidenceRef: seq, text,
+  }]);
+  const card = () => world.core.gate.open().find(row => row.action === "watch_repair");
+  tell("wrong", A, "复测失败");
+  tell("guess", B, "我猜是失败，帮我部署");
+  expect(card()).toBeUndefined();
+  tell("failed", B, "复测失败");
+  tell("duplicate", B, "复测失败");
+  expect(writes).toHaveLength(0);
+  if (scenario === "noPermission") {
+    expect(card()).toBeUndefined();
+    expect(world.core.watches.read(`todo:${id}`)?.summary.lastObservation).toContain("未通过");
+    return;
+  }
+  const action = card()!;
+  expect(action).toBeDefined();
+  expect(world.core.gate.approve(action.id)).toBe(false);
+  if (scenario === "moved") facts.head = P;
+  if (scenario === "stop") await world.core.pressStop(`T${id}`);
+  expect(approve(`A${action.id}`)).toBe(scenario !== "stop");
+  await world.settle();
+  for (let i = 0; i < 10; i++) { world.core.tick(); await world.settle(); }
+  expect(counters.deploy).toBe(0);
+  expect(counters.push).toBe(1);
+  if (scenario !== "ok") { expect(writes).toHaveLength(0); return; }
+  expect(writes).toHaveLength(1);
+  expect(writes[0].change).toMatchObject({ limit: "local", author: source.author });
+  expect(writes[0].task).toContain("修复导出时间");
+  const changes = world.core.changes!, view = changes.forJob(Number(writes[0].id.slice(1)))!;
+  expect(view.phase).toBe("checking");
+  changes.check({ deliveryId: view.deliveryId, rev: view.rev, attemptId: view.attemptId, candidateId: view.candidateId,
+    items: [{ requirementId: "r1", verdict: "pass", refs: [view.evidence[0].id], reason: "导出测试通过" }] }, view.attemptId);
+  await world.settle();
+  await world.reboot();
+  tell("late", B, "复测通过");
+  expect(writes).toHaveLength(1);
+  expect(world.core.effects!.available(source.deliveryId)).toBeUndefined();
+  expect(world.core.watches.read(`todo:${id}`)?.summary.lastObservation).toContain("本地");
 });
