@@ -226,6 +226,8 @@ export const zh = {
   followupLastChecked: "上次查全 {0}",
   followupFinish: "何时结束 · {0}",
   followupEvidence: "已确认的依据",
+  followupDraft: "当前草稿",
+  followupOwnerStep: "接下来你做 · {0} · {1}",
   followupConflict: "还需核实的冲突",
   followupCheckNow: "现在看一眼",
   followupCheckQueued: "已登记这次查证，结果会更新在这里。",

@@ -297,7 +297,9 @@ export class Todos {
     } else if (kind === "report") {
       this.update(todo, { reported_at: now, ...(todo.watch_mode === "reminder" ? { state: "done", next_kind: null, next_text: null } : {}) }, todo.rev);
       const prefix = late ? `${lateText}（${dayAt(alarm.at, this.zone)} ${clockAt(alarm.at, this.zone)}）。` : "";
-      core.record("reminder", `${prefix}${todo.title}：${todo.known || "目前还查不到结果"}。${todo.next_text ? `接下来：${todo.next_text}` : ""}`, "承诺报告");
+      const draft = todo.watch_mode ? core.watches.read(`todo:${todo.id}`)?.draft : undefined;
+      const content = draft ? `${draft.text}${draft.waiting.length ? `\n请确认：${draft.waiting.join("、")}。` : ""}` : todo.known || "目前还查不到结果";
+      core.record("reminder", `${prefix}${todo.title}：${content}。${todo.next_text ? `接下来：${todo.next_text}` : ""}`, "承诺报告");
     } else core.record("reminder", late ? `${todo.title}（原定 ${clockAt(alarm.at, this.zone)}）` : todo.title, "提醒");
     core.journal.add("mark", { text: `T${todo.id} 的 ${kind} 已记入玄武，R${alarm.id}` });
     return true;

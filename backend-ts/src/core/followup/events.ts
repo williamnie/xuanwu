@@ -98,6 +98,9 @@ export class WatchEvents {
       !sources.some(source => source?.actors.some(actor => actor.key === one.actorKey)) || one.accepted.some(text => !statement(text)))) {
       throw new Refused("确认人或确认条件还没有核实");
     }
+    if (input.draftTemplate && [...input.draftTemplate.matchAll(/\{\{([^{}]+)\}\}/g)].some(match => !input.criteria.some(one => one.id === match[1]))) {
+      throw new Refused("草稿里有没登记的待确认字段");
+    }
     const words = turn.mails.filter(mail => mail.who === "owner").map(mail => mail.body).join("\n");
     const want = mode === "reminder" ? input.waitingFor : `在${sources.map(one => one!.label).join("、")}等${input.waitingFor}`;
     const rule: WatchRule = { ...input, since: now, words: compact(words, 2000), v: 1 };
@@ -160,6 +163,16 @@ export class WatchEvents {
       const values = new Set(references.map(one => one.value));
       return { criterion, references, conflict: values.size > 1, confirmed: values.size === 1 };
     });
+  }
+  private draft(rule: WatchRule, progress: ReturnType<WatchEvents["progress"]>) {
+    if (!rule.draftTemplate) return undefined;
+    const parts = new Map(progress.map(one => {
+      const best = one.confirmed ? one.references[0] : undefined;
+      return [one.criterion.id, best ? `${best.value}（${best.ref}）` : one.conflict ? "有冲突，待核实" : "待确认"];
+    }));
+    const waiting = progress.filter(one => !one.confirmed).map(one => one.criterion.label);
+    const text = redactSensitiveText(rule.draftTemplate).replace(/\{\{([^{}]+)\}\}/g, (_token, id) => parts.get(id) ?? "待确认");
+    return { text: text.slice(0, 8000), waiting };
   }
 
   /** 调用者可以和原始信箱投递放在同一个短事务内。 */
@@ -236,7 +249,7 @@ export class WatchEvents {
       return;
     }
     if (row.who === "owner") return;
-    const draft = good.join("\n"), { core } = this;
+    const draft = this.draft(rule, progress)?.text ?? good.join("\n"), { core } = this;
     const late = row.reported_at === null && row.report_by !== null && core.clock.now() >= row.report_by;
     const note = `T${row.id} 草稿已整理：\n${draft}${rule.ownerStep ? `\n接下来由你做：${rule.ownerStep.title}` : ""}`;
     core.record(late ? "reminder" : "system", late ? `原定报告时间已过。${note}` : note, late ? "承诺报告" : "跟进");
@@ -257,6 +270,7 @@ export class WatchEvents {
     const rule = ruleOf(row), fact = this.progress(effective, rule);
     const confirmed = fact.filter(one => one.confirmed).flatMap(one => one.references.slice(0, 1));
     return { subjectKey: key, version: versionOf(row), title: row.title, state: row.state, confirmed, periodKey: row.period_key, health: this.healthOf(effective)?.status,
+      draft: this.draft(rule, fact), ownerStep: row.who === "owner" && row.state === "open" ? rule.ownerStep : undefined,
       conflicts: fact.filter(one => one.conflict).map(({ criterion, references }) => ({ criterion: criterion.id, alternatives: references })),
       summary: this.summary(effective, rule, fact),
     };

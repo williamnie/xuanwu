@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import type { AppWatchSummary } from "../../app/appSubjectsContract.ts";
-import { button, note, tag } from "./dom.ts";
+import { button, note, prose, tag } from "./dom.ts";
 import { localize, t } from "./i18n.ts";
 import { subject, subjectError } from "./reviewPanel.ts";
 
@@ -8,6 +8,8 @@ type Evidence = { criterion: string; value: string; ref: string };
 type Detail = {
   subjectKey: string; version: string; title: string; state: string; summary: AppWatchSummary;
   confirmed: Evidence[]; conflicts: Array<{ criterion: string; alternatives: Evidence[] }>;
+  draft?: { text: string; waiting: string[] };
+  ownerStep?: { title: string; day: string };
 };
 const labels = { once: "followupOnce", ongoing: "followupOngoing", periodic: "followupPeriodic", nextCommit: "watchNext", reminder: "followupReminder" } as const;
 export function followupPanel(version: () => string | undefined, zone: () => string | undefined, go: (route: string) => void, stop: (ref: string) => Promise<unknown>) {
@@ -43,6 +45,9 @@ export function followupPanel(version: () => string | undefined, zone: () => str
           summary.unavailableReason ? note(summary.unavailableReason) : null,
           summary.nextAt ? note(t("lookAgain", at(summary.nextAt))) : null,
           view.state === "open" && summary.reportBy ? note(t("watchReportTime", at(summary.reportBy))) : null, note(t("followupFinish", summary.finishWhen)),
+          view.ownerStep ? note(t("followupOwnerStep", view.ownerStep.title, view.ownerStep.day)) : null,
+          view.draft ? tag("section", "", {}, tag("h3", "ds-mono-label", {}, t("followupDraft")), prose(view.draft.text),
+            button(t("copy"), () => navigator.clipboard.writeText(view.draft!.text), { small: true })) : null,
           view.confirmed.length ? tag("details", "", {}, tag("summary", "lab-home-name", {}, t("followupEvidence")), ...view.confirmed.map(evidence)) : null,
           view.conflicts.length ? tag("section", "", {}, tag("h3", "ds-mono-label", {}, t("followupConflict")), ...view.conflicts.flatMap(one => one.alternatives.map(evidence))) : null,
           view.state === "open" ? tag("div", "lab-actions", {},

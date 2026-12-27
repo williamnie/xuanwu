@@ -31,5 +31,6 @@ export const FollowupRuleSchema = Type.Object({
     firstDay: Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" }), at: Type.String({ pattern: "^\\d{2}:\\d{2}$" }), zone: text(100),
   }, { additionalProperties: false })),
   finishWhen: text(1000), ownerStep: Type.Optional(Type.Object({ title: text(200), day: Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" }) }, { additionalProperties: false })),
+  draftTemplate: Type.Optional(text(4000)),
 }, { additionalProperties: false });
 export type FollowupRule = Static<typeof FollowupRuleSchema>;

@@ -227,6 +227,8 @@ export const en: Record<keyof typeof zh, string> = {
   followupLastChecked: "Last complete check {0}",
   followupFinish: "Finish when · {0}",
   followupEvidence: "Confirmed evidence",
+  followupDraft: "Current draft",
+  followupOwnerStep: "Over to you · {0} · {1}",
   followupConflict: "Evidence to reconcile",
   followupCheckNow: "Check now",
   followupCheckQueued: "Check queued. The result will appear here.",
