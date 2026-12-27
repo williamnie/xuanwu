@@ -28,8 +28,10 @@ async function open() {
   git("config", "user.email", "fixture@example.invalid");
   const base = commit("tracked.md", "A");
   const starts: ReviewTask[] = [];
+  const proofs: Array<{ root: string; branch: string; before: string; oid: string; at: number }> = [];
   const b = lab = await bench(clock => ({
-    packages: [{ id: "remote", actions: [], reviewTarget: async key => key === sessionKey ? { nodeId: "local", cwd: repo, authorAgent: "codex" } : undefined }],
+    packages: [{ id: "remote", actions: [], reviewTarget: async key => key === sessionKey ? { nodeId: "local", cwd: repo, authorAgent: "codex" } : undefined,
+      reviewCommitEvidence: async key => key === sessionKey ? proofs : [] }],
     review: {
       inspectTarget: (value, signal) => inspectTarget(value, { home: repo, work: repo, rules: {}, now: () => clock.now(), log() {}, signal }),
       startReview: async task => { starts.push(task); return { link: task.link, state: "done", result: { findings: [], unchecked: [] } }; },
@@ -41,7 +43,7 @@ async function open() {
   const put = (body: object) => writeSubject(b.core, body, owner);
   const { version } = await (await get(`view=commits&key=${sessionKey}`)).json();
   const watch = { op: "watchNext", requestId: "watch-base", subjectKey: sessionKey, version, path: "tracked.md", baseSha: base, reportBy: b.clock.now() + 300_000 };
-  return { b, base, put, get, watch, starts };
+  return { b, base, put, get, watch, starts, proofs };
 }
 
 async function until(assert: () => void) {
@@ -91,3 +93,18 @@ test("到期先报告并结束本次等版，掉线后的新提交不能补启�
   expect(b.core.store.all("select * from conversation where channel='承诺报告'")).toHaveLength(1);
   expect(starts).toHaveLength(0);
 });
+
+test("原会话有完整提交依据时只自动评最早那一版", async () => {
+  const { b, base, put, watch, starts, proofs } = await open();
+  expect((await put(watch)).status).toBe(200);
+  await b.pass(1);
+  const first = commit("tracked.md", "B");
+  proofs.push({ root: repo, branch: "refs/heads/main", before: base, oid: first, at: b.clock.now() });
+  const later = commit("tracked.md", "C");
+  proofs.push({ root: repo, branch: "refs/heads/main", before: first, oid: later, at: b.clock.now() });
+  await b.pass(60);
+  await until(() => expect(starts).toHaveLength(1));
+  expect(starts[0].oid).toBe(first);
+  await b.reboot();
+  expect(starts).toHaveLength(1);
+}, 12_000);
