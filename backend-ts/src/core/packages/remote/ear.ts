@@ -26,6 +26,7 @@ export function isCommitEvidence(value: unknown): value is CommitEvidence {
 export function isCreatedFileEvidence(value: unknown): value is CreatedFileEvidence {
   const row = value as Partial<CreatedFileEvidence> | undefined;
   return !!row && typeof row.root === "string" && isAbsolute(row.root) && typeof row.head === "string" && OID.test(row.head) &&
+    (row.base === undefined || typeof row.base === "string" && OID.test(row.base)) &&
     typeof row.digest === "string" && /^[a-f0-9]{64}$/.test(row.digest) && typeof row.path === "string" && row.path.length <= 2048 &&
     !isAbsolute(row.path) && !/[\x00-\x1f\x7f]/.test(row.path) && row.path.split("/").every(one => one && !one.startsWith(".")) &&
     typeof row.at === "number" && Number.isSafeInteger(row.at) && row.at > 0;
@@ -98,7 +99,7 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
       ? [{ oid: record.oid, before: record.before, root: record.root, branch: record.branch, at: record.at }] : []);
   const created = (agent: string, id: string): CreatedFileEvidence[] => proofs<Proof & CreatedFileEvidence>(agent, id, "newfile").flatMap(record =>
     isCreatedFileEvidence(record)
-      ? [{ root: record.root, path: record.path, head: record.head, digest: record.digest, at: record.at }] : []);
+      ? [{ root: record.root, path: record.path, head: record.head, digest: record.digest, at: record.at, ...(record.base ? { base: record.base } : {}) }] : []);
   function target({ agent, session_id, cwd }: SessionTarget): { one: Session; mouth: Mouth } {
     const one = find(agent, session_id), mouth = options.mouth?.();
     if (!one || one.cwd !== cwd) throw new Error("没有这个会话，或者这个项目不让看");

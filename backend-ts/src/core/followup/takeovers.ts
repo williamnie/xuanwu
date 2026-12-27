@@ -13,7 +13,7 @@ export interface SessionActivity extends ReviewTarget {
   agent: string; id: string; promptAt: number; stopAt: number; busy?: boolean; pending: boolean; lastOwner?: string; version?: string;
   createdFiles?: CreatedFileEvidence[];
 }
-export interface CreatedFileEvidence { root: string; path: string; head: string; digest: string; at: number }
+export interface CreatedFileEvidence { root: string; path: string; head: string; digest: string; at: number; base?: string }
 type Repository = NonNullable<ReviewInput["expected"]>;
 type Takeover = {
   v: 1; kind: "takeover"; key: string; binding: string; target: ReviewTarget; repository: Repository; instruction: string;
@@ -174,10 +174,11 @@ export class Takeovers {
     if (!this.current(row)) return;
     if (!got.ok || got.kind !== "local" || !got.facts.head || !got.facts.dirty || typeof got.facts.hasRemote !== "boolean"
       || subjectVersion(project(got.facts)) !== subjectVersion(task.repository)) return this.finish(row, "仓库或分支已经变了，先保留现场");
-    const folders = seen.createdFiles ?? [];
-    const owns = got.facts.dirty.filter(file => file.kind === "file" && file.index === "?" && file.worktree === "?" &&
-      !!file.digest && !/[\x00-\x1f\x7f]/.test(file.path) && folders.some(proof => proof.root === got.facts.root && proof.head === got.facts.head &&
-        proof.at >= seen.promptAt && proof.at <= seen.stopAt && proof.path === file.path && proof.digest === file.digest)).map(file => file.path);
+    const writes = seen.createdFiles ?? [];
+    const owns = got.facts.dirty.filter(file => file.kind === "file" && !!file.digest && !/[\x00-\x1f\x7f]/.test(file.path) &&
+      writes.some(proof => proof.root === got.facts.root && proof.head === got.facts.head && proof.at >= seen.promptAt && proof.at <= seen.stopAt &&
+        proof.path === file.path && proof.digest === file.digest && (proof.base === undefined ? file.index === "?" && file.worktree === "?" :
+          file.index === "." && file.worktree === "M" && file.indexOid === proof.base && file.indexMode === file.mode))).map(file => file.path);
     if (got.facts.dirty.length && !owns.length) return this.finish(row, "工作区或暂存区有改动，归属还没核实。现有改动都保留");
     const proof: Proof = { session: { id: seen.id, agent: seen.agent, checkpoint },
       ...(owns.length ? { owns } : {}),

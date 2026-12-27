@@ -16,7 +16,7 @@ const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const COMMIT = /^git\s+commit\s+(?:-m|--message)\s+("[^"\r\n$`\\|&;<>]+"|'[^'\r\n$`\\|&;<>]+')$/;
 const env = { PATH: process.env.PATH, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0" };
-const git = (cwd, ...args) => execFileSync("git", ["--no-optional-locks", "--no-replace-objects", "-c", "protocol.allow=never", ...args],
+const git = (cwd, ...args) => execFileSync("git", ["--no-optional-locks", "--no-replace-objects", "--literal-pathspecs", "-c", "protocol.allow=never", ...args],
   { cwd, env, stdio: ["ignore", "pipe", "ignore"], encoding: "utf8", timeout: 700, maxBuffer: 8192 }).trimEnd();
 
 function snapshot(cwd) {
@@ -74,7 +74,7 @@ function recordCommit(event, id, input) {
     { mode: 0o600, flag: "wx" });
 }
 
-function recordNewFile(event, id, input) {
+function recordFileWrite(event, id, input) {
   if (agent !== "claude" || input.tool_name !== "Write" || typeof input.tool_use_id !== "string" ||
     !/^[\w-]{1,200}$/.test(input.tool_use_id) || typeof input.cwd !== "string" || !isAbsolute(input.cwd)) return;
   const requested = input.tool_input?.file_path, content = input.tool_input?.content;
@@ -87,9 +87,20 @@ function recordNewFile(event, id, input) {
   const pending = join(DIR, `newfile-pending-${hash(JSON.stringify([id, input.tool_use_id]))}.json`);
   const proof = { v: 1, agent, sessionId: id, cwd, root: repo.root, head: repo.head, path, digest: hash(content) };
   if (event === "PreToolUse") {
-    if (lstatSync(real, { throwIfNoEntry: false }) || git(repo.root, "ls-files", "--stage", "--", path)) return;
+    const stat = lstatSync(real, { throwIfNoEntry: false });
+    const indexed = git(repo.root, "ls-files", "--stage", "-z", "--", path);
+    let base;
+    if (stat) {
+      if (!stat.isFile() || stat.size > 262_144) return;
+      const mode = stat.mode & 0o111 ? "100755" : "100644";
+      const entry = /^(?:100644|100755) ([a-f0-9]{40}|[a-f0-9]{64}) 0\t/.exec(indexed);
+      if (!entry || indexed !== `${mode} ${entry[1]} 0\t${path}\0` ||
+        git(repo.root, "ls-tree", "-z", repo.head, "--", path) !== `${mode} blob ${entry[1]}\t${path}\0` ||
+        git(repo.root, "hash-object", "--no-filters", "--", path) !== entry[1]) return;
+      base = entry[1];
+    } else if (indexed) return;
     mkdirSync(DIR, { recursive: true, mode: 0o700 });
-    writeFileSync(pending, JSON.stringify({ ...proof, at: Date.now() }), { mode: 0o600, flag: "wx" });
+    writeFileSync(pending, JSON.stringify({ ...proof, ...(base ? { base } : {}), at: Date.now() }), { mode: 0o600, flag: "wx" });
     return;
   }
   let previous;
@@ -97,14 +108,16 @@ function recordNewFile(event, id, input) {
     if (!lstatSync(pending).isFile()) return;
     previous = JSON.parse(readFileSync(pending, "utf8"));
   } finally { rmSync(pending, { force: true }); }
-  const { at, ...before } = previous, response = input.tool_response;
+  const { at, base, ...before } = previous, response = input.tool_response;
   if (Date.now() - at > 120_000 || JSON.stringify(before) !== JSON.stringify(proof)
-    || response?.type !== "create" || response.filePath !== requested) return;
+    || response?.type !== (base ? "update" : "create") || response.filePath !== requested) return;
   const stat = lstatSync(real, { throwIfNoEntry: false });
   if (!stat?.isFile() || stat.size > 262_144 || hash(readFileSync(real)) !== proof.digest) return;
+  const mode = stat.mode & 0o111 ? "100755" : "100644";
+  if (git(repo.root, "ls-files", "--stage", "-z", "--", path) !== (base ? `${mode} ${base} 0\t${path}\0` : "")) return;
   const output = join(DIR, `newfile-${agent}-${id}-${hash([repo.root, path].join("\0"))}.json`);
   const temporary = `${output}.${process.pid}.tmp`;
-  writeFileSync(temporary, JSON.stringify({ ...proof, at: Date.now() }), { mode: 0o600, flag: "wx" });
+  writeFileSync(temporary, JSON.stringify({ ...proof, ...(base ? { base } : {}), at: Date.now() }), { mode: 0o600, flag: "wx" });
   renameSync(temporary, output);
 }
 
@@ -115,7 +128,7 @@ function record() {
   const kind = input.hook_event_name ?? input.hookEventName, event = EVENTS[kind], id = String(input.session_id ?? input.thread_id ?? input.conversationId ?? "");
   if (!/^[A-Za-z0-9._:-]{1,200}$/.test(id)) return;
   if (kind === "PreToolUse" || kind === "PostToolUse") {
-    return input.tool_name === "Write" ? recordNewFile(kind, id, input) : recordCommit(kind, id, input);
+    return input.tool_name === "Write" ? recordFileWrite(kind, id, input) : recordCommit(kind, id, input);
   }
   if (!event) return;
   if (event === "stop_at" && input.continuationActive === true) return;
