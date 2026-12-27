@@ -142,7 +142,7 @@ export function chatPackage(options: Options): Package {
         const now = clock.now(), [start, end] = cursor ? JSON.parse(cursor) as [number, number] : [Math.max(since, (through ?? since) - MINUTE), now];
         let upper = Math.min(end, start + DAY);
         for (;;) {
-          const got = await link.history(targetOf(chat), start, upper, 50, { account, signal });
+          const got = await link.history(targetOf(chat), start, upper + 1, 50, { account, signal });
           if (got.error || watchAccount !== account || !allowedWatch(chat)) throw new Error("账号已变或暂时查不到群记录");
           const records = got.lines.filter(line => line.chat.key === chat.key && Date.parse(line.occurred_at) >= start && Date.parse(line.occurred_at) <= upper)
             .flatMap(line => observedLine(line, chat, account) ?? []);

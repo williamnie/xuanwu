@@ -4,6 +4,7 @@
  * 退出码：0 成功；非 0 失败（宿主退回只用本地记录）。
  */
 import { dwsErrorSummary, historyArgs, mapHistory, settingList, type HistoryRequest } from "./map.ts";
+import { currentWatchAccount, watchProfile } from "./watchAccount.ts";
 
 const input = (await new Response(Bun.stdin.stream()).text()).trim();
 let request: HistoryRequest;
@@ -20,13 +21,16 @@ try {
   process.stderr.write(`dingtalk history: ${caught instanceof Error ? caught.message : String(caught)}\n`);
   process.exit(2);
 }
-const proc = Bun.spawn(["dws", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+const account = request.watch_account;
+if (account && (!watchProfile.test(account) || account !== await currentWatchAccount())) process.exit(1);
+const proc = Bun.spawn(["dws", ...(account ? ["--profile", account] : []), ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
 const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
 if (code !== 0) {
   // dws 出错时常把多行 JSON 写到 stdout；宿主只留最后一行（往往只是 "}"），所以先压成一行可读的原因。
   process.stderr.write(`${dwsErrorSummary(stderr, stdout, code)}\n`);
   process.exit(1);
 }
+if (account && account !== await currentWatchAccount()) process.exit(1);
 let output: unknown;
 try {
   output = JSON.parse(stdout);

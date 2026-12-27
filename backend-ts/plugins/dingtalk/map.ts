@@ -294,6 +294,7 @@ export type HistoryRequest = {
   end: string;
   limit: number;
   require_complete?: boolean;
+  watch_account?: string;
 };
 
 function isoArg(value: unknown, field: string): string {

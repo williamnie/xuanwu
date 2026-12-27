@@ -8,6 +8,7 @@
  * 发 SIGTERM，等它们都退出了自己再退。任何一个 dws 意外退出，就整体退出，交给宿主退避重启。
  */
 import { GROUP_FALLBACK_PREFIX, groupInfoArgs, groupTitleFromInfo, listenSubscriptions, mapEvent, PeerBook, settingList, type Subscription } from "./map.ts";
+import { watchProfile } from "./watchAccount.ts";
 
 function fail(message: string): never {
   process.stderr.write(`dingtalk: ${message}\n`);
@@ -24,6 +25,8 @@ if (subscriptions.length === 0) fail("没有选择监听范围");
 const selfId = (process.env.DWS_SELF_ID ?? "").trim();
 if (selfId === "") process.stderr.write("dingtalk: DWS_SELF_ID 未设置，本人消息只能靠宿主校验\n");
 const selfIds = selfId === "" ? [] : [selfId];
+const account = (process.env.XUANWU_DING_WATCH_ACCOUNT ?? "").trim();
+const dws = ["dws", ...(watchProfile.test(account) ? ["--profile", account] : [])];
 const peers = new PeerBook();
 
 // 多个订阅可能同时收到同一群的第一条消息，共享查询结果，失败后留出重试间隔。
@@ -48,7 +51,7 @@ function groupLabel(key: string): string {
 
 async function readGroupTitle(key: string): Promise<string> {
   try {
-    const proc = Bun.spawn(["dws", ...groupInfoArgs(key)], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const proc = Bun.spawn([...dws, ...groupInfoArgs(key)], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
     const timer = setTimeout(() => proc.kill(), 5_000);
     try {
       const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -60,7 +63,7 @@ async function readGroupTitle(key: string): Promise<string> {
 let shuttingDown = false;
 const children = subscriptions.map((subscription) =>
   // 不加 -f：+listen-im 默认就是扁平 NDJSON。stdin 保持打开，dws 把 stdin EOF 当成退出信号。
-  Bun.spawn(["dws", "event", "+listen-im", ...subscription.args], { stdin: "pipe", stdout: "pipe", stderr: "pipe" })
+  Bun.spawn([...dws, "event", "+listen-im", ...subscription.args], { stdin: "pipe", stdout: "pipe", stderr: "pipe" })
 );
 
 function handleLine(line: string, subscription: Subscription): void {

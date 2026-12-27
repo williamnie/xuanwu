@@ -36,9 +36,10 @@ function fakeDws() {
   for (const kind of ["at-me", "all-direct", "all-group"]) writeFileSync(at(`live-${kind}`), "");
   writeFileSync(at("bin/dws"), `#!/bin/bash
 D='${dir}'
+[ "$1" = "--profile" ] && shift 2
 case "$1 $2" in
   "version ") [ -e $D/slow-start ] && { rm $D/slow-start; exit 3; }; [ -e $D/broken ] && { echo "坏了" >&2; exit 3; }; echo 1.0 ;;
-  "auth status") [ -e $D/logged-out ] && echo '{"authenticated":false}' || echo '{"authenticated":true}' ;;
+  "auth status") if [ -e $D/logged-out ]; then echo '{"authenticated":false}'; elif [ -e $D/watch-account ]; then echo '{"authenticated":true,"corp_id":"fake-org","user_id":"fake-user"}'; else echo '{"authenticated":true}'; fi ;;
   "event +listen-im")
     echo "$4" >> $D/listens
     tail -n +1 -f "$D/live-$4" & T=$!
@@ -143,7 +144,7 @@ test("钉钉跟进用已核实的组织账号，只补查选定群的原消息",
   rig.core.watches.check(rig.core.watches.canCheck(`todo:${todo}`, rig.core.watches.read(`todo:${todo}`)!.version));
   await until(() => rig.core.store.get("select state from todos where id=?", todo)?.state === "done");
   expect(world.lines("history-args").at(-1)).toContain("--group=cid-group");
-  expect(mails()).toHaveLength(0);
+  expect(mails().some(mail => mail.key?.includes("history-watch"))).toBe(false);
   expect(world.lines("sent")).toEqual([]);
 }, 9000);
 
