@@ -51,6 +51,7 @@ import { Setup } from "./setup.ts";
 import { realSetup } from "./setupReal.ts";
 import { type State, stateOf } from "./state.ts";
 import { readSubjects, subjectGET, writeSubject } from "../subjectRoutes.ts";
+import { statusWatchPackage } from "../followup/statusWatch.ts";
 export interface Lab { url: string; /** 手机和桌宠进来的门，没配过设备就没有。 */ doorUrl(): string | undefined; core: Core; world?: FakeWorld; projects: Projects; stop(): Promise<void> }
 const WEB = "网页", HOUR = 60 * MINUTE;
 type Body = Record<string, unknown>;
@@ -59,7 +60,6 @@ interface Plug { state?(): string; name: string; about: string; on(): boolean; m
 /** 从启动参数和设置里选模型，或像考题那样直接接上给定的模型。 */
 type LabModels = { models: ModelDefaults; real: boolean }
   | { models?: never; brain: Brain; researcher?: Brain; /** 别人的来信先由它分。不给就全部直接叫醒 agent。 */ sorter?: Brain };
-
 /**
  * 网页：一个进程、一个目录，只听本机。
  * 给了 researcher 就是真用：只接真的能力，没有编的世界，也不能拨钟。没给就是试用，外面的世界全是编的。
@@ -183,7 +183,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       researchPackage({ brain: researcher, source, missing: (job, reason) => {
         if (!core.dead && core.jobs.row(Number(job.slice(1))).by_owner) core.record("system", human(reason), "程序");
       } }),
-      agentPackage({ brain: researcher, core: () => core, web: source }),
+      agentPackage({ brain: researcher, core: () => core, web: source }), statusWatchPackage({ profiles: () => settingsOf(dir).statusWatch ?? [], now: () => clock.now() }),
       ...nodes!.packages(), mcp!.package(), installPackage({ skills: new Skills(join(dir, "skills")) }),
     ]), ...Object.values(plugs).filter(one => one.on()).map(one => one.make())],
     get dailyUsdAlert() { return settingsOf(dir).dailyUsdAlert ?? options.dailyUsdAlert; }, sorter: brains.sorter && modelSorter(() => brains.sorter!),

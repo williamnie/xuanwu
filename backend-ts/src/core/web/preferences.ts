@@ -9,12 +9,14 @@ import { Refused } from "../turn.ts";
 import type { ModelSettings } from "./models.ts";
 import type { SearchChoice } from "./search.ts";
 import { timeZone } from "../followup/time.ts";
+import type { StatusProfile } from "../followup/statusWatch.ts";
 
 /** 目录下的 settings.json，随时改随时生效。 */
 export interface Settings {
   language?: "en" | "zh";
   followBrowser?: boolean;
   timeZone?: string;
+  statusWatch?: StatusProfile[];
   dailyUsdAlert?: number;
   autoSpeak?: boolean;
   models?: Partial<ModelSettings>;
