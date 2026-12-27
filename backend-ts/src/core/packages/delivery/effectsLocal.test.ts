@@ -11,6 +11,7 @@ import { Nodes } from "../node/nodes.ts";
 import { readRemoteFacts } from "../node/remoteFacts.ts";
 import { Projects } from "../projects/book.ts";
 import { startNode } from "../node/node.ts";
+import { subjectVersion } from "../../subjects.ts";
 
 let dir = "", lab: Bench | undefined, door: Door | undefined, nodes: Nodes | undefined, projects: Projects | undefined;
 let remoteNode: Awaited<ReturnType<typeof startNode>> | undefined;
@@ -21,8 +22,9 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-for (const [machine, revoke] of [["本机", false], ["假交付节点", false], ["假交付节点", true]] as const) test(
-  revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零" : `${machine}：配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好`, async () => {
+for (const [machine, revoke, extend] of [["本机", false, false], ["假交付节点", false, false], ["假交付节点", true, false], ["本机", false, true]] as const) test(
+  extend ? "先本地交付后再要求推送，同一交付另立新版本并重新过关" : revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零"
+    : `${machine}：配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好`, async () => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-local-effect-")));
   const repo = join(dir, "repo"), far = join(dir, "bare.git"), hub = join(dir, "hub");
   mkdirSync(repo);
@@ -100,8 +102,8 @@ for (const [machine, revoke] of [["本机", false], ["假交付节点", false], 
     await wait(() => there.ready(machine));
     expect(await there.resolveReleaseTarget(pairs.all()[0].id, "origin")).toEqual(found.target);
   }
-  const task = "修复导出说明；验收：检查导出时间测试；推上去";
-  opened.core.gate.request("job_code", { project: repo, machine, task, then: "push" }, await opened.turn("owner", task));
+  const task = extend ? "修复导出说明；验收：检查导出时间测试" : "修复导出说明；验收：检查导出时间测试；推上去";
+  opened.core.gate.request("job_code", { project: repo, machine, task, ...(extend ? {} : { then: "push" }) }, await opened.turn("owner", task));
   await opened.pass(6);
   await wait(() => opened.core.changes!.forJob(1)?.phase === "checking");
   const change = opened.core.changes!.forJob(1)!;
@@ -109,21 +111,27 @@ for (const [machine, revoke] of [["本机", false], ["假交付节点", false], 
     deliveryId: change.deliveryId, rev: change.rev, candidateId: change.candidateId!, attemptId: change.attemptId,
     items: [{ requirementId: "r1", verdict: "pass", reason: "导出测试已覆盖时间单位", refs: [change.evidence[0].id] }],
   }, change.attemptId);
-  await wait(() => opened.core.changes!.forJob(1)?.phase === "ready");
-  const source = opened.core.changes!.effectSource(change.deliveryId)!;
+  await wait(() => opened.core.changes!.forJob(1)?.phase === (extend ? "delivered" : "ready"));
+  const local = opened.core.changes!.forJob(1)!;
+  const version = subjectVersion([change.deliveryId, local.rev, local.version]);
   const getFeed = () => fetch(`http://127.0.0.1:${new URL(door!.url!).port}/api/app/feed`, { headers: { authorization: `Bearer ${token}` } })
     .then(answer => answer.json() as Promise<{ items: Array<{ card?: { id: string; updated_at: string; intent?: string; choices?: Array<{ id: string }> } }> }>);
-  const before = await getFeed();
-  const ready = before.items.find(one => one.card?.intent === "delivery_ready")?.card;
-  expect(ready?.choices?.map(one => one.id)).toEqual(["push"]);
-  expect((await post(`cards/${ready!.id}/decision`, { decision: "approve", choice_id: "deploy", expected_updated_at: ready!.updated_at })).status).toBe(409);
-  expect((await post(`cards/${ready!.id}/decision`, { decision: "approve", choice_id: "push", expected_updated_at: ready!.updated_at })).status).toBe(200);
+  if (!extend) {
+    const before = await getFeed(), ready = before.items.find(one => one.card?.intent === "delivery_ready")?.card;
+    expect(ready?.choices?.map(one => one.id)).toEqual(["push"]);
+    expect((await post(`cards/${ready!.id}/decision`, { decision: "approve", choice_id: "deploy", expected_updated_at: ready!.updated_at })).status).toBe(409);
+    expect((await post(`cards/${ready!.id}/decision`, { decision: "approve", choice_id: "push", expected_updated_at: ready!.updated_at })).status).toBe(200);
+  }
   expect(git(far, "rev-parse", ref)).toBe(a);
-  const prepared = await post("subject", { op: "prepareEffect", subjectKey: `delivery:${change.deliveryId}`,
-    version: source.version, requestId: "prepare-fixture-1", kind: "push" });
+  const prepared = await post("subject", { op: "prepareEffect", subjectKey: `delivery:${change.deliveryId}`, version, requestId: "prepare-fixture-1", kind: "push" });
   expect(prepared.status).toBe(200);
   const { result } = await prepared.json() as { result: { effectId: string; actionRef: string } };
   expect(git(far, "rev-parse", ref)).toBe(a);
+  if (extend) {
+    expect(opened.core.changes!.forJob(1)).toMatchObject({ rev: local.rev + 1, deliveryId: change.deliveryId });
+    expect(opened.core.changes!.forJob(1)!.attemptId).not.toBe(local.attemptId);
+    expect(opened.core.changes!.forJob(1)!.candidateId).not.toBe(local.candidateId);
+  }
   const feed = await getFeed();
   expect(feed.items.some(one => one.card?.intent === "delivery_ready")).toBe(false);
   const card = feed.items.find(one => one.card?.id === result.actionRef)!.card!;
