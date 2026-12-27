@@ -96,7 +96,12 @@ const rejectNeedsReason = (card) => !isSkill(card) && !card.review_kind && (
   || card.id.startsWith("work:")
 );
 const sessionIdOf = (card) => (card?.subject_ref?.type === "agent_session" ? String(card.subject_ref.id || "") : "");
-const agentOf = (card) => sessionIdOf(card).split(":")[0] || "会话";
+function agentOf(card) {
+  const name = card?.facts?.find((one) => one.key === "agent")?.value;
+  if (name) return name;
+  const [prefix] = sessionIdOf(card).split(":");
+  return prefix && prefix !== "session" ? prefix : "会话";
+}
 const isSwitchChoice = (c) => typeof c?.id === "string" && c.id.startsWith("continue:");
 const isProjectChoice = (c) => typeof c?.id === "string" && c.id.startsWith("project:");
 const dismissKey = (card) => card.id + "@" + card.updated_at;

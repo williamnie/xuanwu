@@ -48,7 +48,7 @@ class _AgentSessionsPageState extends ConsumerState<AgentSessionsPage> {
         if (item is CardItem && item.card.isAgentSession)
           AgentSessionSummary(
             id: item.card.subject.id,
-            agent: item.card.subject.id.split(':').first,
+            agent: item.card.fact('AI', key: 'agent') ?? item.card.subject.id.split(':').first,
             project: item.card.sessionProject ?? '',
             branch: '',
             machine: '',
@@ -281,10 +281,11 @@ class _SessionRowCard extends StatelessWidget {
     final p = context.xw;
     final meta = [
       if (session.project.isNotEmpty) session.project,
+      if (session.machine.isNotEmpty) session.machine,
       session.agent,
       sessionRelativeTime(session.lastActiveAtTime, now),
     ].join(' · ');
-    final path = '/session/${Uri.encodeComponent(session.id)}';
+    final path = '/session/${Uri.encodeComponent(session.subjectKey ?? session.id)}';
 
     return XwCard(
       padding: const EdgeInsets.symmetric(horizontal: XwSpace.cardPad, vertical: 12),
@@ -371,6 +372,7 @@ class _ProjectGroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
+    final showMachine = sessions.map((session) => session.machine).toSet().length > 1;
     return XwCard(
       padding: const EdgeInsets.symmetric(horizontal: XwSpace.cardPad, vertical: XwSpace.gap / 2),
       child: Column(
@@ -408,7 +410,7 @@ class _ProjectGroupCard extends StatelessWidget {
           if (expanded)
             for (final s in sessions)
               InkWell(
-                onTap: () => context.push('/session/${Uri.encodeComponent(s.id)}'),
+                onTap: () => context.push('/session/${Uri.encodeComponent(s.subjectKey ?? s.id)}'),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: XwSize.touch),
                   child: Row(
@@ -424,6 +426,9 @@ class _ProjectGroupCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: xwText(XwText.sub, color: p.tx),
                             ),
+                            if (showMachine && s.machine.isNotEmpty)
+                              Text(s.machine, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: xwText(XwText.cap, color: p.tx3)),
                             if (s.summary case final summary? when summary.isNotEmpty)
                               Text(
                                 summary,

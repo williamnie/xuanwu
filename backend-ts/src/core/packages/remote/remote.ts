@@ -209,7 +209,7 @@ export function remotePackage(o: Options): Package {
     for (const note of book.notes) if (!live.has(note.key) && now - note.changed < DAY) live.set(note.key, { ...note.heard, ended: true });
     return [...live].flatMap(([key, heard]): AppCard[] => {
       const note = latest(key), name = NAMES[heard.agent] ?? heard.agent;
-      const base = { schema: "app.card.v1" as const, id: `agent_session:${key}`, subject_ref: { type: "agent_session" as const, id: key }, headline: heard.title, source: [heard.project, heard.branch, fixed(t, heard.host)].filter(Boolean).join(" · "), facts: [{ key: "project", label: t("项目"), value: heard.project }], risk: "low" as const,
+      const base = { schema: "app.card.v1" as const, id: `agent_session:${key}`, subject_ref: { type: "agent_session" as const, id: key }, headline: heard.title, source: [heard.project, heard.branch, fixed(t, heard.host)].filter(Boolean).join(" · "), facts: [{ key: "project", label: t("项目"), value: heard.project }, { key: "agent", label: "AI", value: name }], risk: "low" as const,
         primary_navigation: { label: t("看会话"), action: "open_session" as const }, resume_command: resume(heard) };
       if (note && !over(note)) {
         if (note.status !== "waiting_approval") return [];
@@ -219,7 +219,7 @@ export function remotePackage(o: Options): Package {
         const allows = approval.options.filter(option => option.kind !== "deny"), once = allows.find(option => option.kind === "allow_once");
         return [{ schema: "app.card.v1", id: `approval:session:${note.id}:${approval.id}`.slice(0, 500), kind: "decide", tone: "problem", intent: "session_approval", label: `${name} · ${t("要你批准")}`, subject_ref: base.subject_ref,
           headline: /^(bash|command|exec|execute|shell|run_command)/i.test(approval.tool) ? t("{0} 想跑一条命令", name) : /^(edit|write|multiedit|notebookedit|file|apply_patch)/i.test(approval.tool) ? t("{0} 想改文件", name) : t("{0} 想用 {1}", name, approval.tool || t("一个工具")),
-          source: base.source, ...(approval.detail ? { body: approval.detail } : {}),
+          source: base.source, facts: base.facts, ...(approval.detail ? { body: approval.detail } : {}),
           choices: allows.map(({ id, kind, rule }) => ({ id, label: { allow_once: t("只这一次"), allow_session: t("这个会话都行"), allow_always: t("以后都行"), deny: "" }[kind], ...(rule ? { detail: rule } : {}), risk: kind === "allow_once" ? "low" as const : "high" as const })),
           ...(once ? { default_choice: once.id } : {}), risk: "high", primary: { label: t("同意"), decision: "approve" }, secondary: approval.options.some(option => option.kind === "deny") ? [{ label: t("不同意"), decision: "reject" }] : [],
           ...(approval.expires_at ? { expires_at: approval.expires_at } : {}), updated_at: time(note.changed) }];
