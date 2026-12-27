@@ -13,6 +13,7 @@ import type { Action, Package } from "../package.ts";
 import { gmailPackage } from "./gmail.ts";
 import { dingtalkDocs } from "./dingtalkDocs.ts";
 import { plugged, type Target } from "./plugged.ts";
+import { sourceKeyOf, type WatchRecord, type WatchSource } from "../followup/watchTypes.ts";
 
 /** settings.json 里 chats 下每个插件的设置。改了要重启玄武才生效。 */
 export interface ChatSettings {
@@ -47,7 +48,9 @@ create index if not exists messages_chat on messages(chat, at);
 create table if not exists sent (action text primary key, chat integer not null, body text not null, at integer not null, source text);
 create table if not exists people (name text primary key, key text not null);
 create table if not exists tiers (kind text not null, key text not null, tier text not null, primary key (kind, key));
-create table if not exists meta (key text primary key, value text not null);`;
+create table if not exists meta (key text primary key, value text not null);
+create table if not exists watch_chats (key text primary key, account text not null, chat integer not null);
+create table if not exists watch_people (key text not null, actor text not null, name text not null, primary key(key,actor));`;
 // 飞书先翻历史可能看到下一轮才会收到的消息。单独标记，等正式收信时再决定要不要分拣。
 const HISTORY_ONLY = 2;
 const KEEP = 90 * DAY;
@@ -84,6 +87,7 @@ export function chatPackage(options: Options): Package {
   run("delete from messages where at<?", clock.now() - KEEP);
 
   let deliver: Deliver | undefined;
+  let observe: ((records: WatchRecord[]) => void) | undefined, watchAccount: string | undefined;
   let state = "正在连", changed: (() => void) | undefined;
   const timers = new Map<number, { timer: ReturnType<typeof setTimeout>; since: number }>();
 
@@ -114,6 +118,45 @@ export function chatPackage(options: Options): Package {
   /** 主人在老玄武里给会话、给人设过的：triage 都看，context_only 只存着，excluded 不看也不存。没设过的，钉钉自己的通知号不看。 */
   const tierOf = (chat: Chat, sender = "", said = "") => get<{ tier: string }>("select tier from tiers where (kind='chat' and key=?) or (kind='person' and key=?) order by kind limit 1", chat.key, sender)?.tier
     ?? (plugin === "dingtalk" && isSystemAccountChat(chat.type, chat.label, said) ? "excluded" : "");
+  const allowedWatch = (chat: Chat) => !muted(chat) && tierOf(chat) !== "excluded";
+  const actorOf = (account: string, sender: string) => sourceKeyOf(`${plugin}-person`, account, sender);
+  function observedLine(line: SourceEventLine, chat: Chat, account: string): WatchRecord | undefined {
+    if (line.is_self || line.truncated || line.hints.truncated || /^name:/.test(line.sender.key) ||
+      line.hints.sender_type && line.hints.sender_type !== "user" || tierOf(chat, line.sender.key, line.sender.name) === "excluded" || !allowedWatch(chat)) return undefined;
+    const key = sourceKeyOf(plugin, account, chat.key);
+    return { sourceKey: key, sourceId: line.id, actorKey: actorOf(account, line.sender.key), objectKey: key,
+      occurredAt: Date.parse(line.occurred_at), evidenceRef: `${name} 消息 ${line.id}`, text: line.text };
+  }
+  function watchSources(key?: string): WatchSource[] {
+    const account = watchAccount;
+    if (!account) return [];
+    const rows = all<Chat & { watch: string }>(`select c.*,w.key watch from watch_chats w join chats c on w.chat=c.id
+      where w.account=?${key ? " and w.key=?" : " order by c.last_at desc limit 100"}`, account, ...(key ? [key] : []));
+    return rows.filter(allowedWatch).map(chat => ({
+      key: chat.watch, label: channelOf(chat), objectKey: chat.watch,
+      actors: all<{ actor: string; name: string }>("select actor,name from watch_people where key=? limit 100", chat.watch)
+        .filter(row => tierOf(chat, row.actor, row.name) !== "excluded")
+        .map(row => ({ key: actorOf(account, row.actor), label: row.name })),
+      async read({ cursor, through, since, signal }) {
+        if (watchAccount !== account || !allowedWatch(chat)) throw new Error("账号或会话权限有变");
+        const now = clock.now(), [start, end] = cursor ? JSON.parse(cursor) as [number, number] : [Math.max(since, (through ?? since) - MINUTE), now];
+        let upper = Math.min(end, start + DAY);
+        for (;;) {
+          const got = await link.history(targetOf(chat), start, upper, 50, { account, signal });
+          if (got.error || watchAccount !== account || !allowedWatch(chat)) throw new Error("账号已变或暂时查不到群记录");
+          const records = got.lines.filter(line => line.chat.key === chat.key && Date.parse(line.occurred_at) >= start && Date.parse(line.occurred_at) <= upper)
+            .flatMap(line => observedLine(line, chat, account) ?? []);
+          if (got.complete && got.lines.every(line => line.chat.key === chat.key && !line.truncated && !line.hints.truncated)) {
+            const nextCursor = upper < end ? JSON.stringify([upper + 1, end]) : null;
+            return { sourceKey: chat.watch, records, nextCursor, through: nextCursor ? null : end, coverage: nextCursor ? "partial" : "complete" };
+          }
+          if (upper - start < 2 * MINUTE) return { sourceKey: chat.watch, records, nextCursor: null, through: null,
+            coverage: "partial", reason: "来源没有确认这段历史已查全" };
+          upper = start + Math.floor((upper - start) / 2);
+        }
+      },
+    }));
+  }
   /** 接一次就够，以后老的库不在了也不影响。早先接上时没有这一步的，这时候补。 */
   function takeTiers(old: Database): void {
     if (meta("tiers")) return;
@@ -129,7 +172,7 @@ export function chatPackage(options: Options): Package {
   // —— 收 ——
 
   /** 记下一条。live 刚推来的；gap 断线后补的，只有 since 以后的才算新；look 翻出来的，不算新来信。 */
-  function take(line: SourceEventLine, from: "live" | "gap" | "look", since = 0): void {
+  function take(line: SourceEventLine, from: "live" | "gap" | "look", since = 0, account?: string): void {
     const at = Date.parse(line.occurred_at);
     const chat = chatOf(line.chat.key, line.chat.type, line.chat.label, line.reply_target, at);
     const mine = line.is_self ? byUs(chat, line) ? 2 : 1 : 0;
@@ -141,6 +184,14 @@ export function chatPackage(options: Options): Package {
     const tier = tierOf(chat, other, mine ? "" : line.sender.name), toMe = line.hints.mentions_self === true || (from !== "live" && !!self && line.text.includes(`@${self}`));
     // 主人自己要翻的时候还是给翻。
     if (tier === "excluded" && from !== "look") return;
+    if (from === "live" && account && allowedWatch(chat)) {
+      const record = observedLine(line, chat, account);
+      if (record) {
+        run("insert or ignore into watch_chats values (?,?,?)", record.sourceKey, account, chat.id);
+        run("insert or replace into watch_people values (?,?,?)", record.sourceKey, line.sender.key, clean(line.sender.name));
+        observe?.([record]);
+      }
+    }
     const called = mine !== 0 || muted(chat) || tier === "excluded" ? 0 : toMe || (chat.type === "direct" && tier !== "context_only") ? 1 : tier === "triage" ? 2 : 0;
     const fresh = from === "live" || (from === "gap" && at >= since);
     const sender = line.sender.key, waits = fresh && (called > 0 || (mine === 1 && !muted(chat)));
@@ -400,7 +451,8 @@ export function chatPackage(options: Options): Package {
 
   return {
     id: plugin,
-    open(host) { changed = host.changed; },
+    open(host) { changed = host.changed; observe = host.observe; },
+    watchSources,
     actions: [send as Action, ...looks, ...(plugin === "dingtalk" ? [dingtalkDocs(options.work)] : [])],
     now: () => ({ label: name, rows: [state] }),
     receive(give) {
@@ -419,9 +471,10 @@ export function chatPackage(options: Options): Package {
       const unplug = link.listen({
         cursor: () => meta("cursor"),
         saveCursor: value => setMeta("cursor", value),
-        event: line => { take(line, "live"); beat(); },
+        event: (line, account) => { watchAccount = account; take(line, "live", 0, account); beat(); },
         label: (key, label) => { run("update chats set label=? where key=?", clean(label), key); },
-        up: () => {
+        up: account => {
+          watchAccount = account;
           if (connected) return;
           connected = true; state = "连着"; beat(); changed?.();
           if (told) deliver?.({ who: "feed", name, channel: name, body: `${name}连上了，收发都好了，之前说的没连上不算数了。` });
@@ -431,6 +484,7 @@ export function chatPackage(options: Options): Package {
           later = setTimeout(() => void fill(), options.catchUpAfter ?? 3000); // 等它真的订阅上，中间来的也在补的范围里
         },
         down: (why, tell) => {
+          watchAccount = undefined;
           if (byHistory && connected) drops++;
           if (byHistory && connected && !meta("gap")) setMeta("gap", meta("alive"));
           connected = false; state = `没连上，收不到新消息（${clean(why, 400)}）。会自己再试`;

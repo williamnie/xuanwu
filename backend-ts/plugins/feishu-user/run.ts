@@ -38,8 +38,10 @@ try {
 }
 if (runs.length === 0) fail(2, "没有选择读哪些消息");
 
+const verified = process.env.XUANWU_CORE_WATCH === "1";
+const active = verified ? selfOpenIdFromStatus((await lark(["auth", "status", "--json"])).stdout) : "";
 let selfId = (process.env.FEISHU_SELF_OPEN_ID ?? "").trim();
-if (selfId === "") selfId = selfOpenIdFromStatus((await lark(["auth", "status", "--json"])).stdout);
+if (selfId === "") selfId = verified ? active : selfOpenIdFromStatus((await lark(["auth", "status", "--json"])).stdout);
 if (selfId === "") fail(1, "不知道你本人的 open_id：lark-cli 还没以你本人身份登录，或在设置里填「你的 open_id」");
 const bot = botOpenIdFromInfo((await lark(["api", "GET", "/open-apis/bot/v3/info", "--as=bot", "--format=json"])).stdout);
 const identity = { selfIds: [selfId], botChats, botOpenIds: bot === "" ? [] : [bot] };
@@ -82,8 +84,12 @@ for (const run of runs) {
 const book = loadBook();
 const { lines, skipped } = mapSearchRuns(results, identity, book);
 saveBook(book);
-for (const line of lines) process.stdout.write(`${JSON.stringify(line)}\n`);
+const account = active && selfId === active && active === selfOpenIdFromStatus((await lark(["auth", "status", "--json"])).stdout) ? active : undefined;
+for (const line of lines) {
+  if (account) line.hints.watch_account = account;
+  process.stdout.write(`${JSON.stringify(line)}\n`);
+}
 for (const reason of ["missing_chat_id", "missing_sender", "invalid_time", "unconfirmed_direct"]) {
   if (skipped[reason]) process.stderr.write(`feishu-user: 丢弃 ${skipped[reason]} 条消息（${reason}）\n`);
 }
-process.stdout.write(`${JSON.stringify({ type: "cursor", cursor: span.end.toISOString() })}\n`);
+process.stdout.write(`${JSON.stringify({ type: "cursor", cursor: span.end.toISOString(), ...(account ? { watch_account: account } : {}) })}\n`);

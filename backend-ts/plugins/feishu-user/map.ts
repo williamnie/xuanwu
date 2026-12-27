@@ -332,7 +332,13 @@ export type HistoryRequest = {
   start: string;
   end: string;
   limit: number;
+  watch_account?: string;
 };
+export function completeHistory(data: Json, lines: EventLine[], request: HistoryRequest): boolean {
+  const raw = messagesOf(data);
+  return data.has_more === false && raw.length === lines.length && raw.length < Math.min(request.limit, HISTORY_PAGE_MAX) &&
+    raw.every(one => str(obj(one.message ?? one).chat_id) === request.chat.key);
+}
 
 function isoArg(value: unknown, field: string): Date {
   const parsed = typeof value === "string" ? Date.parse(value) : Number.NaN;

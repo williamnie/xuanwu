@@ -152,6 +152,7 @@ export interface Host {
   announce(text: string): void;
   /** 给玄武写封信。同一个 key 只收一次。 */
   tell(text: string, key?: string): void;
+  observe?(records: import("./followup/watchTypes.ts").WatchRecord[]): void;
   changed(): void;
 }
 

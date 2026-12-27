@@ -36,7 +36,7 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
   const env = (cursor = "") => ({
     ...hostBaseEnv(), ...settingsEnv(plugin.manifest.settings ?? [], set), XUANWU_CURSOR: cursor, XUANWU_SOURCE: id,
     ...(gmail ? { HOME: gmail.home, XUANWU_GMAIL_CORE: "1", ...(gmail.apiBase ? { GMAIL_API_BASE: gmail.apiBase } : {}) } : {}),
-    ...(feishu ? { FEISHU_STATE_DIR: resolve(dir, id) } : {}),
+    ...(feishu ? { FEISHU_STATE_DIR: resolve(dir, id), XUANWU_CORE_WATCH: "1" } : {}),
   });
   const command = (kind: "history" | "send" | "media" | "directory"): ActionCommand => {
     const spec = source[kind];
@@ -92,14 +92,21 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
         const environment = env(hooks.cursor(account));
         if (account) Object.assign(environment, { XUANWU_GMAIL_ACCOUNT: account });
         const tail = new TailBuffer(2048), startedAt = Date.now();
-        let signedOut = "", cursor = "", invalid = false, timedOut = false;
+        let signedOut = "", cursor = "", watchAccount = "", invalid = false, timedOut = false;
         const lines = new JsonlSplitter({ oversize: () => { invalid = true; }, line: text => {
           if (stopped) return;
           const row = parse(text);
-          if (row.type === "cursor" && typeof row.cursor === "string") cursor = row.cursor;
+          if (row.type === "cursor" && typeof row.cursor === "string") {
+            cursor = row.cursor;
+            if (feishu && typeof row.watch_account === "string") watchAccount = row.watch_account;
+          }
           else if (row.type === "chat_label") hooks.label(String(row.key), String(row.name));
           else if (row.type === "status" && row.state === "auth_required") { signedOut = `登录不对：${String(row.detail ?? "要重新登录")}`; void child?.stop(source.stop_grace_ms ?? 20_000); }
-          else { const checked = validateSourceEventLine(row); if (checked.ok) hooks.event(checked.event, account); else invalid = true; }
+          else {
+            const checked = validateSourceEventLine(row);
+            if (checked.ok) hooks.event(checked.event, feishu && typeof checked.event.hints.watch_account === "string" ? checked.event.hints.watch_account : account);
+            else invalid = true;
+          }
         } });
         child = host.launch({ cwd: plugin.dir, command: source.command, env: environment, keepStdinOpen: !poll, onStdout: chunk => lines.push(chunk), onStderr: chunk => tail.push(chunk) });
         if (!poll) hooks.up(account);
@@ -121,7 +128,7 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
           if (invalid || !cursor) return fail("这次消息没收全", false);
           hooks.saveCursor(cursor, account);
           tries = 0; told = false;
-          hooks.up(account);
+          hooks.up(account ?? (watchAccount || undefined));
           timer = setTimeout(() => void connect(), pollEvery ?? source.interval_ms ?? MINUTE);
           return;
         }
@@ -134,13 +141,20 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
     },
 
     /** 翻一个会话在这段时间里最近的几条，旧的在前。 */
-    async history(chat: Target, start: number, end: number, limit = 100): Promise<{ lines: SourceEventLine[]; error?: string }> {
+    async history(chat: Target, start: number, end: number, limit = 100, watch?: { account: string; signal: AbortSignal }): Promise<{ lines: SourceEventLine[]; error?: string; complete?: boolean }> {
       const lines: SourceEventLine[] = [];
       const spec = command("history");
-      const request = { chat: { key: chat.key, type: chat.type, label: chat.label }, reply_target: chat.target, start: new Date(start).toISOString(), end: new Date(end).toISOString(), limit };
-      const { exit, timedOut, stderr } = await runOneShot(host, spec, `${JSON.stringify(request)}\n`, text => { const checked = validateSourceEventLine(parse(text)); if (checked.ok) lines.push(checked.event); });
+      const request = { chat: { key: chat.key, type: chat.type, label: chat.label }, reply_target: chat.target, start: new Date(start).toISOString(), end: new Date(end).toISOString(), limit,
+        ...(watch ? { watch_account: watch.account } : {}) };
+      let complete = false, malformed = false;
+      const { exit, timedOut, stderr } = await runOneShot(host, spec, `${JSON.stringify(request)}\n`, text => {
+        if (watch && text === '{"type":"history_complete"}') { complete = true; return; }
+        const checked = validateSourceEventLine(parse(text));
+        if (checked.ok) lines.push(checked.event);
+        else malformed = true;
+      }, watch?.signal);
       lines.sort((a, b) => a.occurred_at < b.occurred_at ? -1 : 1);
-      return timedOut ? { lines, error: "太久没回音" } : exit.code === 0 ? { lines } : { lines, error: exit.error ?? (stderr.split("\n").at(-1) || `退出码 ${exit.code}`) };
+      return timedOut ? { lines, error: "太久没回音" } : exit.code === 0 ? { lines, ...(watch ? { complete: complete && !malformed } : {}) } : { lines, error: exit.error ?? (stderr.split("\n").at(-1) || `退出码 ${exit.code}`) };
     },
     async readMail(request: { query: string } | { thread: string; account: string; watch?: boolean }, signal?: AbortSignal): Promise<SourceEventLine[]> {
       if (!gmail) throw new Error("没有接上 Gmail");
