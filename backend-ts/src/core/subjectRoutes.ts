@@ -1,0 +1,102 @@
+import { Value } from "@sinclair/typebox/value";
+import { AppSubjectReviewSchema, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview } from "../app/appSubjectsContract.ts";
+import type { Core } from "./core.ts";
+import { projectSubjects, subjectsOf, subjectVersion } from "./subjects.ts";
+import { Refused } from "./turn.ts";
+
+const REQUESTS = `create table if not exists owner_requests (
+  actor_id text not null, request_id text not null, subject_key text not null,
+  op_key text not null, version text not null, payload_hash text not null,
+  state text not null, result_json text not null, created_at integer not null, updated_at integer not null,
+  primary key(actor_id, request_id)
+)`;
+export const createOwnerRequests = (core: Core) => core.store.run(REQUESTS);
+export const subjectGET = (path: string) => path === "subjects" || path === "subject-receipt";
+export type SubjectOwner = { actor: string; current(): boolean };
+const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "cache-control": "no-store" } });
+const problem = (status: number, message: string) => json({ error: message, message }, status);
+const notFound = () => problem(404, "没有这件事，或者现在看不到");
+const unauthorized = () => problem(401, "这个入口的凭据已经失效");
+
+export async function readSubjects(core: Core, path: string, url: URL, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
+  const delivery = core.delivery;
+  if (!delivery) return notFound();
+  if (!owner.current()) return unauthorized();
+  if (path === "subject-receipt") {
+    const requestId = url.searchParams.get("requestId") ?? "";
+    if (!/^[A-Za-z0-9_-]{8,100}$/.test(requestId)) return problem(400, "请求编号不对");
+    const found = receipt(core, owner.actor, requestId);
+    return found ? json(JSON.parse(found.result_json)) : notFound();
+  }
+  const key = url.searchParams.get("key"), view = url.searchParams.get("view");
+  if (view === "commits") {
+    if (!key || !/^session:[0-9a-f]{64}$/.test(key)) return notFound();
+    try {
+      const found = await delivery.selection(key, signal);
+      if (!owner.current()) return unauthorized();
+      if (!found) return notFound();
+      return json({
+        subjectKey: key, version: subjectVersion([key, found.target, found.identity]), branch: found.identity.branch,
+        commits: found.recent.map(one => ({ sha: one.oid, title: one.subject, at: one.committedAt })),
+      } satisfies AppSubjectCommits);
+    } catch (error) {
+      if (error instanceof Refused) return problem(409, error.message);
+      throw error;
+    }
+  }
+  if (view !== null) return problem(400, "没有这个视图");
+  const snapshot = subjectsOf(core);
+  if (!key) return json(snapshot);
+  const id = /^delivery:([a-f0-9-]{36})$/.exec(key)?.[1], found = id && delivery.get(id);
+  if (!found) return notFound();
+  return json({ snapshotVersion: snapshot.snapshotVersion, row: projectSubjects([found]).rows[0] });
+}
+
+function receipt(core: Core, actor: string, requestId: string) {
+  return core.store.get<{ payload_hash: string; result_json: string }>(
+    "select payload_hash, result_json from owner_requests where actor_id=? and request_id=?", actor, requestId);
+}
+
+function reviewFields(args: AppSubjectReview) {
+  const { subjectKey, version, sha, baseSha, paths, requirements, requestedAgent } = args;
+  return { subjectKey, version, sha, baseSha, paths: paths.slice().sort(), requirements: requirements.map(one => one.trim()), requestedAgent: requestedAgent?.trim() };
+}
+
+export async function writeSubject(core: Core, body: unknown, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
+  const delivery = core.delivery;
+  if (!delivery) return notFound();
+  if (!owner.current()) return unauthorized();
+  if (!Value.Check(AppSubjectReviewSchema, body)) return problem(400, "选版请求没写对");
+  const { requestId } = body, { actor } = owner, fields = reviewFields(body);
+  const { subjectKey, version, sha, baseSha, paths, requirements, requestedAgent } = fields;
+  const hash = subjectVersion(fields);
+  const replay = () => {
+    const before = receipt(core, actor, requestId);
+    if (!before) return undefined;
+    return before.payload_hash === hash ? json(JSON.parse(before.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上");
+  };
+  const previous = replay();
+  if (previous) return previous;
+  try {
+    const found = await delivery.selection(subjectKey, signal);
+    if (!owner.current()) return unauthorized();
+    if (!found) return notFound();
+    return core.store.tx(() => {
+      const before = replay();
+      if (before) return before;
+      if (version !== subjectVersion([subjectKey, found.target, found.identity])) return problem(409, "会话的仓库或分支变了，请重新选版");
+      const result = delivery.openReview({
+        source: "session", sourceKey: hash, subjectKey, target: found.target, expected: found.identity,
+        oid: sha, base: baseSha, paths, requirements, requestedAgent,
+      });
+      const answer: AppSubjectReceipt = { requestId, subjectKey, state: "applied", result };
+      const now = core.clock.now();
+      core.store.run("insert into owner_requests values (?,?,?,?,?,?,?, ?,?,?)",
+        actor, requestId, subjectKey, "review", version, hash, "applied", JSON.stringify(answer), now, now);
+      return json(answer);
+    });
+  } catch (error) {
+    if (error instanceof Refused) return problem(409, error.message);
+    throw error;
+  }
+}

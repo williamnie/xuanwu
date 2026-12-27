@@ -12,11 +12,15 @@ import { DAY } from "../clock.ts";
 import { isCron, repeatText } from "../alarms.ts";
 import { usageLine } from "../usage.ts";
 import type { Row } from "../db.ts";
+import { subjectsOf } from "../subjects.ts";
+import type { AppSubjects } from "../../app/appSubjectsContract.ts";
 
 /** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
 export interface State {
   language?: "zh" | "en";
   followBrowser?: boolean;
+  subjectsVersion?: string;
+  subjectResults?: AppSubjects["rows"];
   /** 真用，还是外面全是编的试用。 */
   real: boolean;
   onboarding?: Step;
@@ -72,8 +76,10 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
   const { store, gate, clock, loop, t } = core;
   const now = clock.now();
   const turn = loop.current;
+  const subjects = core.delivery && subjectsOf(core);
   return {
     ...extra, language: core.options.language, followBrowser: core.options.followBrowser,
+    ...(subjects ? { subjectsVersion: subjects.snapshotVersion, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3) } : {}),
     models: extra.models && {
       ...extra.models,
       chatgpt: { ...extra.models.chatgpt, message: extra.models.chatgpt.message && ownerError(core.language, extra.models.chatgpt.message) },

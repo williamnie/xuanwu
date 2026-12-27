@@ -48,6 +48,7 @@ const state = {
   projectOpenFor: null,  // 哪个待定卡展开了「其他项目」选择器
   projectQuery: "",      // 「其他项目」搜索过滤关键词
   sessions: new Map(),   // 会话卡对应的会话详情（原文、能否直接续聊）：id → { key, loading, data, error }
+  reviewForm: null,
   rawOpenFor: null,      // 哪张会话卡展开了原文
   askXuanwuFor: null,    // 哪张会话卡改成「问玄武」（默认直接回原会话）
   rejectingFor: null,    // 哪张审阅卡正在写拒绝意见（审阅卡拒绝必须带一句话，下面的输入框发出去就是拒绝）
@@ -844,6 +845,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
       note.textContent = `没法直接回${agentOf(pending)}：${cont.reason || "中心没说原因"}。下面说的话交给${state.name}。`;
       nodes.push(note);
     }
+    if (state.reviewForm?.key === session.data?.subject_key && state.reviewForm) nodes.push(state.reviewForm.root);
   }
 
   const metaParts = [
@@ -1038,6 +1040,15 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     }
     const extras = [];
     if (session) {
+      const key = session.data?.subject_key;
+      if (key && state.status.subjects_version) {
+        const btn = makeChip(state.reviewForm?.key === key ? "收起评审" : "帮我独立看看");
+        btn.onclick = () => {
+          state.reviewForm = state.reviewForm?.key === key ? null : { key, root: createReviewForm(key) };
+          render();
+        };
+        extras.push(btn);
+      }
       if (session.data?.continuation?.can_reply !== false) {
         const asking = state.askXuanwuFor === pending.id;
         const btn = makeChip(asking ? `改回直接回 ${agentOf(pending)}` : `改问${state.name}`);
@@ -1420,8 +1431,10 @@ function onHubEvent(raw) {
     if (state.quiet) { render(); return; }
     maybeApproach();
     nod();
-    const facts = (item.card.facts || []).map((f) => f.value);
-    flashNotice("办完了 · " + (item.card.headline || ""), [item.card.body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000, completed: true, log: true });
+    const review = item.card.facts?.some((fact) => fact.key === "review");
+    const facts = review ? (item.card.evidence || []).map((one) => `${one.label} · ${one.text}`) : (item.card.facts || []).map((f) => f.value);
+    const title = (review ? "" : "办完了 · ") + (item.card.headline || "");
+    flashNotice(title, [item.card.body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000, completed: true, log: true });
     return;
   } else if (state.booted && !before && item.type === "brief" && !item.read_at) {
     const briefTitle = { morning: "早报", evening: "晚报", manual: "简报" }[item.kind] || item.title || "简报";
@@ -1593,6 +1606,97 @@ function directReplyTarget(card) {
   const info = state.sessions.get(id);
   if (info?.data?.continuation && info.data.continuation.can_reply === false) return "";
   return id;
+}
+
+function createReviewForm(key) {
+  const root = document.createElement("div");
+  root.className = "b-review";
+  const control = (tag, label, placeholder = "") => {
+    const el = document.createElement(tag);
+    el.className = "project-search";
+    el.setAttribute("aria-label", label);
+    if (placeholder) el.placeholder = placeholder;
+    return el;
+  };
+  const commits = control("select", "选一个提交");
+  const want = control("textarea", "要核对什么", "要核对什么");
+  const files = control("textarea", "要看的文件", "要看的文件，每行一个");
+  const base = control("input", "比较基线", "比较基线（合并提交需填）");
+  const status = document.createElement("div");
+  status.className = "b-meta";
+  status.setAttribute("role", "status");
+  status.textContent = "正在找提交…";
+  const send = makeChip("开始评审", { primary: true });
+  send.disabled = true;
+  const actions = document.createElement("div");
+  actions.className = "chips";
+  actions.append(send);
+  root.append(commits, want, files, base, actions, status);
+  let scope = "", version = "", pending = "";
+  const current = async () => scope === await go.call("ReviewScope");
+  const storeKey = () => `xuanwu.review.${scope}.${key}`;
+  const sync = (receipt) => {
+    if (receipt?.state !== "applied" || receipt.subjectKey !== key || receipt.requestId !== pending || !receipt.result?.deliveryId) return false;
+    localStorage.removeItem(storeKey());
+    pending = "";
+    status.textContent = "已登记评审，结果会另行送来。";
+    send.hidden = true;
+    return true;
+  };
+  const lookup = async () => {
+    const raw = await go.call("ReviewReceipt", pending).catch(() => null);
+    if (raw && await current()) return sync(JSON.parse(raw));
+    return false;
+  };
+  send.onclick = async () => {
+    if (send.disabled || state.conn.state !== "online") { status.textContent = "连上玄武再试。"; return; }
+    send.disabled = true;
+    try {
+      if (!await current()) { status.textContent = "设备连接换了，请重新打开。"; return; }
+      if (pending) {
+        if (!await lookup()) status.textContent = "还没确认是否登记，可以再查。";
+        return;
+      }
+      const paths = [...new Set(files.value.split(/\r?\n/).map((one) => one.trim()).filter(Boolean))];
+      if (!commits.value || !want.value.trim() || !paths.length) { status.textContent = "请选版，并填写要求和文件。"; return; }
+      const requestId = newMessageId();
+      localStorage.setItem(storeKey(), requestId);
+      pending = requestId;
+      status.textContent = "正在登记…";
+      const raw = await go.call("StartReview", key, version, pending, commits.value, base.value.trim(), want.value.trim(), paths);
+      if (!await current()) return;
+      const receipt = JSON.parse(raw);
+      if (receipt.state === "rejected" && receipt.requestId === pending) {
+        localStorage.removeItem(storeKey());
+        pending = "";
+        status.textContent = receipt.reason || "这次没登记。";
+      } else if (!sync(receipt)) status.textContent = "还没确认是否登记，可以再查。";
+    } catch (error) {
+      if (pending && !await lookup().catch(() => false)) status.textContent = "还没确认是否登记，可以再查。";
+      else if (!pending && !send.hidden) status.textContent = String(error);
+    } finally {
+      if (pending) send.textContent = "查这次请求";
+      send.disabled = false;
+    }
+  };
+  go.call("ReviewScope").then(async (binding) => {
+    if (!binding) throw Error("还没连上玄武");
+    scope = binding;
+    pending = localStorage.getItem(storeKey()) || "";
+    if (pending) {
+      send.textContent = "查这次请求";
+      send.disabled = false;
+      status.textContent = "上次的评审请求还没确认。";
+      return;
+    }
+    const page = JSON.parse(await go.call("ReviewCommits", key));
+    if (!await current() || page.subjectKey !== key) return;
+    version = page.version;
+    commits.append(new Option("选一个提交", ""), ...page.commits.map((one) => new Option(`${one.sha.slice(0, 12)} ${one.title}`, one.sha)));
+    status.textContent = page.commits.length ? "" : "还没有可选的提交";
+    send.disabled = !page.commits.length;
+  }).catch((error) => { status.textContent = String(error); });
+  return root;
 }
 
 // 会话最近三轮，你说的和它答的。

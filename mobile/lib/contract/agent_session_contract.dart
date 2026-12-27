@@ -40,6 +40,7 @@ class AgentSession {
     required this.lastActiveAt,
     required this.resumeCommand,
     required this.turns,
+    this.subjectKey,
     this.continuation,
     this.messages,
   });
@@ -49,6 +50,7 @@ class AgentSession {
     }
     return AgentSession(
       id: json['id'] as String,
+      subjectKey: json['subject_key'] as String?,
       agent: json['agent'] as String,
       project: json['project'] as String,
       branch: json['branch'] as String,
@@ -81,12 +83,14 @@ class AgentSession {
       lastActiveAt,
       resumeCommand;
   final bool open;
+  final String? subjectKey;
   final List<AgentSessionTurn> turns;
   final SessionContinuation? continuation;
   final List<SessionMessage>? messages;
   Json toJson() => {
     'contract': 'app.agent_session.v1',
     'id': id,
+    if (subjectKey != null) 'subject_key': subjectKey,
     'agent': agent,
     'project': project,
     'branch': branch,
@@ -178,10 +182,12 @@ class AgentSessionSummary {
     required this.asking,
     required this.lastActiveAt,
     this.summary,
+    this.subjectKey,
   });
 
   factory AgentSessionSummary.fromJson(Json json) => AgentSessionSummary(
     id: json['id'] as String,
+    subjectKey: json['subject_key'] as String?,
     agent: json['agent'] as String,
     project: json['project'] as String? ?? '',
     branch: json['branch'] as String? ?? '',
@@ -194,7 +200,7 @@ class AgentSessionSummary {
   );
 
   final String id, agent, project, branch, machine, title, lastActiveAt;
-  final String? summary;
+  final String? summary, subjectKey;
   final bool open, asking;
 
   DateTime get lastActiveAtTime =>

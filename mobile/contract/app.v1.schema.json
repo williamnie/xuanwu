@@ -1923,6 +1923,10 @@
           "minLength": 1,
           "type": "string"
         },
+        "subject_key": {
+          "pattern": "^session:[0-9a-f]{64}$",
+          "type": "string"
+        },
         "agent": {
           "anyOf": [
             {
@@ -2213,6 +2217,10 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "subject_key": {
+                "pattern": "^session:[0-9a-f]{64}$",
+                "type": "string"
+              },
               "agent": {
                 "anyOf": [
                   {
@@ -2417,6 +2425,549 @@
           "maxLength": 100,
           "pattern": "^[A-Za-z0-9_-]+$",
           "type": "string"
+        }
+      }
+    },
+    "app.subjects.v1": {
+      "additionalProperties": false,
+      "$id": "app.subjects.v1",
+      "type": "object",
+      "required": [
+        "snapshotVersion",
+        "counts",
+        "rows"
+      ],
+      "properties": {
+        "snapshotVersion": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "counts": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "waiting",
+            "today",
+            "running",
+            "queued"
+          ],
+          "properties": {
+            "waiting": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "today": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "running": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "queued": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        },
+        "rows": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "subjectKey",
+              "version",
+              "deliveryId",
+              "rev",
+              "next",
+              "title",
+              "summary",
+              "updatedAt",
+              "jobRef",
+              "pending"
+            ],
+            "properties": {
+              "subjectKey": {
+                "type": "string"
+              },
+              "version": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "deliveryId": {
+                "type": "string"
+              },
+              "rev": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "next": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "const": "agent",
+                    "type": "string"
+                  },
+                  {
+                    "const": "wait",
+                    "type": "string"
+                  }
+                ]
+              },
+              "title": {
+                "minLength": 1,
+                "maxLength": 200,
+                "type": "string"
+              },
+              "summary": {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              "updatedAt": {
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "jobRef": {
+                "type": "string"
+              },
+              "sourceKey": {
+                "pattern": "^session:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "uncertainReason": {
+                "minLength": 1,
+                "maxLength": 500,
+                "type": "string"
+              },
+              "pending": {
+                "maxItems": 0,
+                "type": "array",
+                "items": {
+                  "not": {}
+                }
+              },
+              "result": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "oid",
+                  "requirements",
+                  "paths",
+                  "findings",
+                  "unchecked"
+                ],
+                "properties": {
+                  "oid": {
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                    "type": "string"
+                  },
+                  "base": {
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                    "type": "string"
+                  },
+                  "requirements": {
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 1000,
+                      "type": "string"
+                    }
+                  },
+                  "paths": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 2048,
+                      "type": "string"
+                    }
+                  },
+                  "findings": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "text",
+                        "path",
+                        "line"
+                      ],
+                      "properties": {
+                        "text": {
+                          "minLength": 1,
+                          "maxLength": 500,
+                          "type": "string"
+                        },
+                        "path": {
+                          "minLength": 1,
+                          "maxLength": 2048,
+                          "type": "string"
+                        },
+                        "line": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  },
+                  "unchecked": {
+                    "maxItems": 13,
+                    "type": "array",
+                    "items": {
+                      "minLength": 1,
+                      "maxLength": 500,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "app.subject_detail.v1": {
+      "additionalProperties": false,
+      "$id": "app.subject_detail.v1",
+      "type": "object",
+      "required": [
+        "snapshotVersion",
+        "row"
+      ],
+      "properties": {
+        "snapshotVersion": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "row": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "subjectKey",
+            "version",
+            "deliveryId",
+            "rev",
+            "next",
+            "title",
+            "summary",
+            "updatedAt",
+            "jobRef",
+            "pending"
+          ],
+          "properties": {
+            "subjectKey": {
+              "type": "string"
+            },
+            "version": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "deliveryId": {
+              "type": "string"
+            },
+            "rev": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "next": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "const": "agent",
+                  "type": "string"
+                },
+                {
+                  "const": "wait",
+                  "type": "string"
+                }
+              ]
+            },
+            "title": {
+              "minLength": 1,
+              "maxLength": 200,
+              "type": "string"
+            },
+            "summary": {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "updatedAt": {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            "jobRef": {
+              "type": "string"
+            },
+            "sourceKey": {
+              "pattern": "^session:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "uncertainReason": {
+              "minLength": 1,
+              "maxLength": 500,
+              "type": "string"
+            },
+            "pending": {
+              "maxItems": 0,
+              "type": "array",
+              "items": {
+                "not": {}
+              }
+            },
+            "result": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "oid",
+                "requirements",
+                "paths",
+                "findings",
+                "unchecked"
+              ],
+              "properties": {
+                "oid": {
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                  "type": "string"
+                },
+                "base": {
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                  "type": "string"
+                },
+                "requirements": {
+                  "maxItems": 12,
+                  "type": "array",
+                  "items": {
+                    "minLength": 1,
+                    "maxLength": 1000,
+                    "type": "string"
+                  }
+                },
+                "paths": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "findings": {
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "text",
+                      "path",
+                      "line"
+                    ],
+                    "properties": {
+                      "text": {
+                        "minLength": 1,
+                        "maxLength": 500,
+                        "type": "string"
+                      },
+                      "path": {
+                        "minLength": 1,
+                        "maxLength": 2048,
+                        "type": "string"
+                      },
+                      "line": {
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "unchecked": {
+                  "maxItems": 13,
+                  "type": "array",
+                  "items": {
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "app.subject_commits.v1": {
+      "additionalProperties": false,
+      "$id": "app.subject_commits.v1",
+      "type": "object",
+      "required": [
+        "subjectKey",
+        "version",
+        "branch",
+        "commits"
+      ],
+      "properties": {
+        "subjectKey": {
+          "pattern": "^session:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commits": {
+          "maxItems": 25,
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "sha",
+              "title",
+              "at"
+            ],
+            "properties": {
+              "sha": {
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 600,
+                "type": "string"
+              },
+              "at": {
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    },
+    "app.subject_review.v1": {
+      "additionalProperties": false,
+      "$id": "app.subject_review.v1",
+      "type": "object",
+      "required": [
+        "subjectKey",
+        "version",
+        "requestId",
+        "op",
+        "sha",
+        "requirements",
+        "paths"
+      ],
+      "properties": {
+        "subjectKey": {
+          "pattern": "^session:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        },
+        "op": {
+          "const": "review",
+          "type": "string"
+        },
+        "sha": {
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+          "type": "string"
+        },
+        "baseSha": {
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+          "type": "string"
+        },
+        "requirements": {
+          "minItems": 1,
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "minLength": 1,
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "paths": {
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "type": "array",
+          "items": {
+            "minLength": 1,
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "requestedAgent": {
+          "minLength": 1,
+          "maxLength": 80,
+          "type": "string"
+        }
+      }
+    },
+    "app.subject_receipt.v1": {
+      "additionalProperties": false,
+      "$id": "app.subject_receipt.v1",
+      "type": "object",
+      "required": [
+        "requestId",
+        "subjectKey",
+        "state",
+        "result"
+      ],
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "subjectKey": {
+          "pattern": "^session:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "state": {
+          "const": "applied",
+          "type": "string"
+        },
+        "result": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "deliveryId",
+            "rev"
+          ],
+          "properties": {
+            "deliveryId": {
+              "type": "string"
+            },
+            "rev": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
         }
       }
     },
@@ -4635,6 +5186,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "subjects_version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
         "todos": {
           "minimum": 0,
           "type": "integer"
@@ -5537,6 +6092,10 @@
             "queued": {
               "minimum": 0,
               "type": "integer"
+            },
+            "subjects_version": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
             },
             "todos": {
               "minimum": 0,
@@ -6475,6 +7034,10 @@
                 "queued": {
                   "minimum": 0,
                   "type": "integer"
+                },
+                "subjects_version": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
                 },
                 "todos": {
                   "minimum": 0,

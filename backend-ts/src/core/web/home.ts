@@ -52,7 +52,8 @@ export function homePanel(tools: Tools) {
         [button(t("answer"), async () => tools.answer(`${one.ref} ${one.title}`), { small: true }), button(t("seeIssue"), async () => tools.issue(one.id), { small: true })])),
     ]);
     paint(lists, [home.delivered, home.todos, home.doing, home.queued, hasBoard, s.alarms], () => [
-      box(t("delivered"), home.delivered.map(one => line("ok", one.title, `${one.ref} · ${when(one.at)}`, one.result, one.issue)), "", hasBoard ? board(t("board")) : undefined),
+      box(t("delivered"), home.delivered.map(one => line("ok", one.title, `${one.ref} · ${when(one.at)}`, one.result, one.issue,
+        one.review ? button("看依据", async () => tools.go(`review/${one.review}`), { small: true }) : null)), "", hasBoard ? board(t("board")) : undefined),
       box(t("doingNow"), [
         ...home.doing.map(one => line("running", one.title, `${one.ref} · ${when(one.at)}`, one.note, one.issue, one.job && stop(one.job))),
         home.queued ? tag("div", "lab-home-row", {}, note(t("queuedMore", numberText(home.queued)))) : null,

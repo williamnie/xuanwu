@@ -29,6 +29,7 @@ export const AppSessionSaySchema = Type.Object({
 export const AppAgentSessionSchema = Type.Object({
   contract: Type.Literal("app.agent_session.v1"),
   id: text,
+  subject_key: Type.Optional(Type.String({ pattern: "^session:[0-9a-f]{64}$" })),
   agent: literals(EXTERNAL_AGENTS),
   /** 工作目录最后一段。 */
   project: Type.String(),
@@ -59,6 +60,7 @@ export type AppAgentSession = Static<typeof AppAgentSessionSchema>;
 /** `GET /api/app/agent-sessions` 列表项：独立会话页按需拉取，不依赖主信息流。 */
 export const AppAgentSessionSummarySchema = Type.Object({
   id: text,
+  subject_key: Type.Optional(Type.String({ pattern: "^session:[0-9a-f]{64}$" })),
   agent: literals(EXTERNAL_AGENTS),
   project: Type.String(),
   branch: Type.String(),

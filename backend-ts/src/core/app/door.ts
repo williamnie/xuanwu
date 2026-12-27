@@ -9,6 +9,7 @@ import type { Core } from "../core.ts";
 import type { Mail } from "../inbox.ts";
 import type { Ask } from "../web/asks.ts";
 import { eventStream } from "../sse.ts";
+import { readSubjects, subjectGET, writeSubject } from "../subjectRoutes.ts";
 import { parseRef, Refused } from "../turn.ts";
 import { type Device, type Devices, lanAddress } from "./devices.ts";
 import type { Nodes } from "../packages/node/nodes.ts";
@@ -129,7 +130,9 @@ export class Door {
   }
 
   private async route(request: Request, path: string, device: Device): Promise<Response> {
+    const owner = { actor: `device:${device.id}`, current: () => this.o.devices.owner(request)?.id === device.id };
     if (request.method === "GET") {
+      if (subjectGET(path)) return await readSubjects(this.o.core, path, new URL(request.url), owner, request.signal);
       if (path === "voice/status") return this.o.voice?.status(this.o.autoSpeak?.read()) ?? this.refusal(404, "还没设置手机语音");
       if (path === "meta") return Response.json(appMeta(new Date(), this.o.core.t("玄武"), deviceLocale(this.o.core.language)));
       if (path === "feed") return Response.json(this.feed());
@@ -153,6 +156,10 @@ export class Door {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) return this.refusal(400, "内容没写对");
     if (!this.o.devices.owner(request)) return this.refusal(401, "这台设备已经撤掉了");
+    if (path === "subject") {
+      if (!request.headers.get("content-type")?.startsWith("application/json")) return this.refusal(415, "只收 JSON");
+      return await writeSubject(this.o.core, body, owner, request.signal);
+    }
     if (path === "voice/preferences") {
       const value = (body as { auto_speak?: unknown }).auto_speak;
       if (typeof value !== "boolean") return this.refusal(400, "自动朗读只能选开或关");

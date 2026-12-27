@@ -57,7 +57,7 @@ export class Reviews {
   }
 
   openReview(input: ReviewInput): { deliveryId: string; rev: number } {
-    const { source, sourceKey, target, oid, base, paths, requirements, requestedAgent } = input;
+    const { source, sourceKey, subjectKey, target, expected, oid, base, paths, requirements, requestedAgent } = input;
     if (!(source === "chat" || source === "session") || typeof sourceKey !== "string" || !sourceKey || sourceKey.length > 300
       || !target || typeof target.cwd !== "string" || !target.cwd || target.cwd.length > 2048
       || !/^[\w-]{1,100}$/.test(target.nodeId) || !oidInput(oid) || base !== undefined && !oidInput(base)
@@ -69,7 +69,7 @@ export class Reviews {
     }
     const { core } = this;
     const request = JSON.stringify({
-      source, sourceKey, target: { nodeId: target.nodeId, cwd: target.cwd, authorAgent: target.authorAgent },
+      source, sourceKey, subjectKey, target: { nodeId: target.nodeId, cwd: target.cwd, authorAgent: target.authorAgent }, expected,
       oid: oid.toLowerCase(), base: base?.toLowerCase(), paths, requirements, requestedAgent,
     });
     const key = `${source}:${sourceKey}`;
@@ -85,8 +85,7 @@ export class Reviews {
       core.store.run("insert into delivery_attempts values (?,?,1,?,?,'preparing',null,?,?,null)", attempt, deliveryId, target.nodeId, `J${job}`, now, now);
       return this.row(deliveryId)!;
     });
-    this.kick(row);
-    core.changed();
+    queueMicrotask(() => { if (!core.dead) { this.kick(row); core.changed(); } });
     return { deliveryId: row.delivery_id, rev: row.rev };
   }
 
@@ -105,13 +104,24 @@ export class Reviews {
     const origin = candidate ? JSON.parse(candidate.snapshot_json) as { oid: string; base?: string } : undefined;
     return {
       deliveryId: row.delivery_id, rev: row.rev, version: row.version, phase: row.phase, oid: origin?.oid ?? input.oid,
-      source: input.source, sourceKey: input.sourceKey, nodeId: input.target.nodeId, jobRef: `J${row.job_id}`,
+      source: input.source, sourceKey: input.sourceKey, subjectKey: input.subjectKey, nodeId: input.target.nodeId, jobRef: `J${row.job_id}`,
       base: origin?.base, paths: input.paths, requirements: input.requirements, updatedAt: row.updated_at,
       result: row.outcome_json ? JSON.parse(row.outcome_json) as ReviewReport : undefined, reason: row.reason ?? undefined,
     };
   }
 
   owns(job: number): boolean { return !!this.core.store.get("select 1 from deliveries where job_id=?", job); }
+  async selection(subjectKey: string, signal?: AbortSignal) {
+    const target = await this.core.packages.find(one => one.reviewTarget)?.reviewTarget?.(subjectKey);
+    if (!target) return undefined;
+    const got = await this.transport.inspectTarget({
+      v: 1, probeId: randomUUID(), nodeId: target.nodeId, cwd: target.cwd, block: [], kind: "local",
+    }, signal);
+    if (!got.ok) throw new Refused(knownReason[got.reason]);
+    if (got.kind !== "local") throw new Refused("没有拿到这次选版的列表");
+    const { recent, head: _, ...identity } = got.facts;
+    return { target, identity, recent };
+  }
   tick(): void {
     for (const row of this.core.store.all<DeliveryRow>("select * from deliveries where phase not in ('done','failed','stopped') order by updated_at limit 50")) this.kick(row);
   }
@@ -164,6 +174,9 @@ export class Reviews {
     const signal = this.abort.signal;
     try {
       current = verified(await this.transport.inspectTarget({ ...factsAsk, oid, ...(base ? { base } : {}) }, signal));
+      const expected = input.expected;
+      if (expected && (current.root !== expected.root || current.gitDir !== expected.gitDir || current.commonDir !== expected.commonDir
+          || current.objectFormat !== expected.objectFormat || current.branch !== expected.branch)) throw new Refused("会话的仓库或分支已经变了，请重新选版");
       const baseline = current.base ?? (current.parents.length === 1 ? current.parents[0] : undefined);
       if (!baseline && current.parents.length > 1) throw new Refused("这次合并有多个父提交，请指定比较基线");
       if (baseline) {

@@ -5,7 +5,7 @@ import type { State } from "./state.ts";
 
 /** 首页摆哪些、角标数几件、哪一页露哪些卡。只算，不画。 */
 type Todo = State["todos"][number];
-export interface Delivered { ref: string; title: string; result: string; at: number; issue?: number }
+export interface Delivered { ref: string; title: string; result: string; at: number; issue?: number; review?: string }
 export interface Doing { ref: string; title: string; note: string; at: number; issue?: number; /** 能单独停的活。 */ job?: string }
 export interface Home { questions: Todo[]; issues: BoardIssue[]; delivered: Delivered[]; todos: Todo[]; doing: Doing[]; queued: number }
 
@@ -23,6 +23,7 @@ const headline = (task: string) => (task.split("\n").map(line => line.replace(/^
 export function homeOf(s: State, now: number): Home {
   const issues = issuesOf(s);
   const delivered: Delivered[] = [
+    ...(s.subjectResults ?? []).map(one => ({ ref: one.jobRef, title: one.title, result: one.summary, at: one.updatedAt, review: one.deliveryId })),
     ...issues.filter(one => one.status === "done").map(one => ({ ref: one.ref, title: one.title, result: one.note, at: one.at, issue: one.id })),
     ...s.todos.filter(todo => todo.state === "done").map(todo => ({ ref: todo.ref, title: todo.title, result: "", at: todo.at })),
   ];
@@ -52,6 +53,7 @@ export function itemOf(where: string): string {
 /** 网址说的是哪一页。不认识的、插件关了的都回首页。 */
 export function pageOf(where: string, s: State): string {
   if (where === "chat" || where === "letters") return "chat";
+  if (where.startsWith("review/") && s.subjectsVersion) return "review";
   if (settingsRoute(where, s)) return "settings";
   const [id] = where.split("/");
   return s.pages.some(page => page.id === id) ? id : "home";

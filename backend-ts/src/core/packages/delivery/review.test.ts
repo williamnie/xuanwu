@@ -275,5 +275,10 @@ test("配对设备从已核实的会话选 B，重放只认原请求且三端读
   const phoneDetail = await (await call(phone, detail())).json();
   expect(await (await call(pet, detail())).json()).toEqual(phoneDetail);
   expect(phoneDetail).toMatchObject({ row: { subjectKey: `delivery:${delivery}`, next: null, pending: [], result: { oid: sha, findings: [{ path: file, line: 1 }] } } });
+  const phoneFeed = await (await call(phone, "feed")).json();
+  expect(await (await call(pet, "feed")).json()).toEqual(phoneFeed);
+  expect(phoneFeed).toMatchObject({ status: { waiting: 0, running: 0 }, items: expect.arrayContaining([
+    expect.objectContaining({ card: expect.objectContaining({ kind: "delivered", headline: `看完了 · ${sha.slice(0, 12)}`, evidence: [{ label: `${file}:1`, text: "这里用了毫秒" }] }) }),
+  ]) });
   expect(starts).toHaveLength(1);
 });

@@ -4,7 +4,9 @@ export interface ReviewTarget { nodeId: string; cwd: string; authorAgent?: strin
 export interface ReviewInput {
   source: "chat" | "session";
   sourceKey: string;
+  subjectKey?: string;
   target: ReviewTarget;
+  expected?: Pick<GitIdentity, "root" | "gitDir" | "commonDir" | "branch" | "objectFormat">;
   oid: string;
   base?: string;
   paths: string[];

@@ -5,7 +5,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"html"
@@ -130,6 +132,46 @@ func (Pet) Say(ctx context.Context, text, cardID, updatedAt string) error {
 // Session 读一个你自己开的 codex / claude 会话（原文、能不能直接续聊），原样 JSON。
 func (Pet) Session(ctx context.Context, sessionID string) (string, error) {
 	data, err := app.hub.call(ctx, http.MethodGet, "/api/app/agent-sessions/"+url.PathEscape(sessionID), nil)
+	return string(data), err
+}
+
+// ReviewScope 只用于让旧配对的待查编号与新配对分开。
+func (Pet) ReviewScope() string {
+	origin, token := app.hub.base()
+	if token == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(origin + "\x00" + token))
+	return hex.EncodeToString(sum[:])
+}
+
+// ReviewCommits 只查这段已识别会话的提交。
+func (Pet) ReviewCommits(ctx context.Context, key string) (string, error) {
+	query := url.Values{"view": {"commits"}, "key": {key}}
+	data, err := app.hub.call(ctx, http.MethodGet, "/api/app/subjects?"+query.Encode(), nil)
+	return string(data), err
+}
+
+func (Pet) StartReview(ctx context.Context, key, version, requestID, sha, base, requirement string, paths []string) (string, error) {
+	body := map[string]any{
+		"op": "review", "subjectKey": key, "version": version, "requestId": requestID,
+		"sha": sha, "requirements": []string{requirement}, "paths": paths,
+	}
+	if base != "" {
+		body["baseSha"] = base
+	}
+	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", body)
+	var rejected *HubError
+	if errors.As(err, &rejected) && rejected.Status >= 400 && rejected.Status < 500 && rejected.Status != http.StatusRequestTimeout {
+		value, marshalErr := json.Marshal(map[string]string{"state": "rejected", "requestId": requestID, "reason": rejected.Message})
+		return string(value), marshalErr
+	}
+	return string(data), err
+}
+
+func (Pet) ReviewReceipt(ctx context.Context, id string) (string, error) {
+	query := url.Values{"requestId": {id}}
+	data, err := app.hub.call(ctx, http.MethodGet, "/api/app/subject-receipt?"+query.Encode(), nil)
 	return string(data), err
 }
 

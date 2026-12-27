@@ -251,6 +251,8 @@ button:disabled { opacity: .45; cursor: default; }
   background: var(--glass); color: var(--text); font-size: 12px; outline: none;
 }
 .project-search:focus { border-color: var(--primary); }
+.b-review { display: grid; gap: 6px; }
+.b-review textarea { min-height: 44px; resize: vertical; }
 .project-list {
   display: flex; flex-direction: column; gap: 2px;
   max-height: 144px; overflow-y: auto;

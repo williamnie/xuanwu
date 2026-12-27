@@ -21,6 +21,7 @@ import { stopAll, stopOne } from "./stop.ts";
 import { parseRef, Refused, type Turn } from "./turn.ts";
 import { Reviews } from "./packages/delivery/reviews.ts";
 import type { ReviewTransport } from "./packages/delivery/reviewTypes.ts";
+import { createOwnerRequests } from "./subjectRoutes.ts";
 
 export type How = "owner" | "reply" | "proactive" | "reminder" | "system";
 export interface Entrance {
@@ -89,7 +90,10 @@ export class Core {
     this.alarms = new Alarms(this.store, this.clock);
     for (const action of options.packages.flatMap(pack => pack.actions)) this.actions.set(action.name, action);
     this.jobs = new Jobs(this, new Map(options.packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker])));
-    if (options.review) this.delivery = new Reviews(this, options.review);
+    if (options.review) {
+      this.delivery = new Reviews(this, options.review);
+      createOwnerRequests(this);
+    }
     // 要改东西的活也是一个对外动作，照样过关口。
     for (const worker of this.jobs.workers.values()) if (worker.level === "change") this.actions.set(`job_${worker.name}`, {
       name: `job_${worker.name}`, level: "change", levelOf: worker.levelOf, description: worker.description, get params() { return Type.Object({ ...worker.params?.properties, task: Type.String({ description: TASK }) }); }, offered: worker.offered, tidy: worker.tidy, refuse: worker.refuse,

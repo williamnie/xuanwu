@@ -1,4 +1,5 @@
 import { chinese, fixed } from "../../words.ts";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentReplyAsksUser, summarizeAgentReply } from "../../../app/agentSessionSummary.ts";
@@ -13,7 +14,7 @@ import { Refused } from "../../turn.ts";
 import type { Answer, Ask, Exchange, Heard } from "./ear.ts";
 
 /** 一台连着的电脑，问得到它上面的会话。 */
-export interface Site { name: string; ask(ask: Ask, ms?: number): Promise<Answer> }
+export interface Site { name: string; id?: string; ask(ask: Ask, ms?: number): Promise<Answer> }
 /** 主人从手机、桌宠送进会话的一句。 */
 interface Note { id: string; client: string; key: string; site: string; heard: Heard; text: string; status: ContinuationUpdate["status"]; reason?: string; said?: string; approval?: ApprovalPrompt; /** 点过的那条授权。 */ answered?: string; /** 已经交给那台电脑，再也不重发。 */ handed: boolean; at: number; changed: number }
 interface Book { /** 插件什么时候接上的，之前停着的不补提。 */ since: number; /** 每个会话看到哪一刻了。 */ seen: Record<string, number>; notes: Note[] }
@@ -61,13 +62,20 @@ export function remotePackage(o: Options): Package {
 
   const site = (name: string) => o.sites().find(one => one.name === name);
   const all = () => [...known].flatMap(([name, list]) => list.map(heard => ({ site: name, heard })));
+  const subjectOf = (siteName: string, heard: Heard) => {
+    const id = site(siteName)?.id;
+    return id ? "session:" + createHash("sha256").update(JSON.stringify([id, heard.agent, heard.id])).digest("hex") : undefined;
+  };
   const latest = (key: string) => book.notes.findLast(note => note.key === key);
   function refresh(): Promise<void> {
     return asking ??= Promise.all(o.sites().map(async one => [one.name, await one.ask({ do: "list" }, 8000).catch(() => []) as Heard[]] as const))
       .then(lists => { known = new Map(lists); }).finally(() => { asking = undefined; last = Date.now(); });
   }
   async function find(key: string) {
-    const hit = () => all().find(one => keyOf(one.heard) === key);
+    const hit = () => {
+      const matches = all().filter(one => key.startsWith("session:") ? subjectOf(one.site, one.heard) === key : keyOf(one.heard) === key);
+      return matches.length === 1 ? matches[0] : undefined;
+    };
     if (!hit()) await refresh();
     return hit();
   }
@@ -187,13 +195,13 @@ export function remotePackage(o: Options): Package {
   async function detail(key: string): Promise<AppAgentSession | undefined> {
     const hit = await find(key), there = hit && site(hit.site);
     if (!hit || !there) return undefined;
-    const { heard } = hit, pending = latest(key), waiting = pending && !over(pending);
+    const { heard } = hit, originalKey = keyOf(heard), pending = latest(originalKey), waiting = pending && !over(pending);
     const [turns, can] = await Promise.all([
       there.ask({ do: "read", agent: heard.agent, id: heard.id }, 20_000) as Promise<Exchange[] | null>,
       waiting ? { can_reply: false, reason: reasonOf(pending.reason ?? "上一句它还在办，请等它停下再说") } : (there.ask({ do: "inspect", target: { agent: heard.agent as "claude", session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<AppAgentSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
     ]);
     if (!turns) return undefined;
-    const notes = book.notes.filter(note => note.key === key).slice(-20), taken = new Map<number, string>();
+    const notes = book.notes.filter(note => note.key === originalKey).slice(-20), taken = new Map<number, string>();
     // 送进去的话已经在对话里了，认出是哪一轮，页面上就不会出现两遍。
     const messages = notes.toReversed().map(note => {
       const at = turns.findLastIndex((turn, i) => !taken.has(i) && !!turn.user && same(turn.user, redactSensitiveText(note.text)) && turn.at >= note.at - 5 * MINUTE);
@@ -201,7 +209,7 @@ export function remotePackage(o: Options): Package {
       return viewOf(note, at + 1);
     }).reverse();
     return {
-      contract: "app.agent_session.v1", id: key, agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, open: !heard.ended, last_active_at: iso(Math.max(heard.promptAt, heard.stopAt)), resume_command: resume(heard),
+      contract: "app.agent_session.v1", id: key, subject_key: subjectOf(hit.site, heard), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, open: !heard.ended, last_active_at: iso(Math.max(heard.promptAt, heard.stopAt)), resume_command: resume(heard),
       continuation: can, messages, turns: turns.map((turn, i) => ({ seq: i + 1, ...(taken.has(i) ? { message_id: taken.get(i)! } : {}), ...(turn.user ? { user: turn.user } : {}), ...(turn.assistant ? { assistant: turn.assistant } : {}), at: iso(turn.at) })),
     };
   }
@@ -209,14 +217,28 @@ export function remotePackage(o: Options): Package {
   const asksOwner = (heard: Heard) => !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > (book.seen[keyOf(heard)] ?? 0) && agentReplyAsksUser(heard.said);
   async function list(): Promise<AppAgentSessionList> {
     if (!known.size) await refresh();
-    return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard }) => ({ heard, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, at }) => {
+    return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard, site }) => ({ heard, site, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, site, at }) => {
       const summary = summarizeAgentReply(heard.said);
-      return { id: keyOf(heard), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: asksOwner(heard), last_active_at: iso(at) };
+      return { id: keyOf(heard), subject_key: subjectOf(site, heard), agent: heard.agent as "claude", project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: asksOwner(heard), last_active_at: iso(at) };
     }) };
   }
 
   return {
     id: "remote", actions: [],
+    async reviewSessions() {
+      await refresh();
+      return all().flatMap(({ site, heard }) => {
+        const key = subjectOf(site, heard);
+        return key ? [{ key, title: heard.title, project: heard.project, machine: site }] : [];
+      }).slice(0, 50);
+    },
+    async reviewTarget(key) {
+      if (!/^session:[0-9a-f]{64}$/.test(key)) return undefined;
+      await refresh();
+      const hit = all().find(one => subjectOf(one.site, one.heard) === key);
+      const nodeId = hit && site(hit.site)?.id;
+      return hit && nodeId ? { nodeId, cwd: hit.heard.cwd, authorAgent: hit.heard.agent } : undefined;
+    },
     open(given) {
       host = given;
       // 上次还没交出去的不替他补送：过了这么久，他可能已经改主意了。
@@ -272,7 +294,7 @@ export function remotePackage(o: Options): Package {
         const [, id, act] = /^agent-sessions\/([^/]+)(\/messages)?$/.exec(path) ?? [];
         if (!id || !!act !== !!body) return undefined;
         const key = decodeURIComponent(id);
-        if (body) return await say(key, body);
+        if (body) return key.startsWith("session:") ? undefined : await say(key, body);
         const value = await detail(key);
         return value && { value };
       },

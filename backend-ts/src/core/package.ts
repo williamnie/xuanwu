@@ -68,6 +68,8 @@ export const levelOf = (action: Action, args: Record<string, unknown>): Level =>
 
 /** 接一个新系统，写一个包就行。收到的信由包核实账号、会话和时间，但不能自称主人。 */
 export interface Package {
+  reviewTarget?(key: string): Promise<import("./packages/delivery/reviewTypes.ts").ReviewTarget | undefined>;
+  reviewSessions?(): Promise<Array<{ key: string; title: string; project: string; machine: string }>>;
   id: string;
   receive?(deliver: (letter: Letter & { who: "other" | "ai" | "feed" }) => void): () => void;
   actions: Action[];

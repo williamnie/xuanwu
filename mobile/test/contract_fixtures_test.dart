@@ -6,12 +6,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/contract/run_contract.dart';
 import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
+import 'package:xuanwu_mobile/contract/app_subjects.dart';
 
 /// 与后端 `backend-ts/src/app/appContract.test.ts` 共用 `contract/fixtures/`：
 /// 后端校验 fixtures 符合 JSON Schema，这里校验 Dart 模型能无损往返。任何一边漂移都会失败。
 Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync());
 
 void main() {
+  test('会话选版、提交、回执和快照版本按同一份合同往返', () {
+    final flow = fixture('subject_review_flow.json')! as Json;
+    final commits = flow['commits']! as Json, request = flow['request']! as Json;
+    final receipt = flow['receipt']! as Json, status = flow['status']! as Json;
+    expect(SubjectCommits.fromJson(commits).toJson(), commits);
+    expect(SubjectReview.fromJson(request).toJson(), request);
+    expect(SubjectReceipt.fromJson(receipt).applied, isTrue);
+    expect(SubjectReceipt.fromJson(receipt).toJson(), receipt);
+    expect(AppStatus.fromJson(status).toJson(), status);
+  });
   test('倒数露面带上这一轮的版本', () {
     final shown = fixture('card_shown.json')! as Json;
     expect(AppCardShown.fromJson(shown).toJson(), shown);

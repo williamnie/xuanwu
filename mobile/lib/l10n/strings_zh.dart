@@ -1,5 +1,18 @@
 // 界面文案（简体中文，默认语言）。键名 m.<文件路径>.<序号>，由抽取脚本生成后人工维护。
 const Map<String, String> stringsZh = {
+  'm.subject_review.title': '帮我独立看看',
+  'm.subject_review.offline': '电脑还没连上，请连上再试',
+  'm.subject_review.accepted': '已登记评审，结果会出现在动态里。',
+  'm.subject_review.unconfirmed': '还没确认是否登记，可以查这次请求。',
+  'm.subject_review.complete_form': '请选一个提交，并填写要求和文件。',
+  'm.subject_review.lookup': '查这次请求',
+  'm.subject_review.refresh': '重新读取',
+  'm.subject_review.empty': '没有可选的提交。',
+  'm.subject_review.commit': '选一个提交',
+  'm.subject_review.requirements': '要核对什么',
+  'm.subject_review.paths': '要看的文件，每行一个',
+  'm.subject_review.base': '比较基线（合并提交需填）',
+  'm.subject_review.start': '开始评审',
   'm.board.title': '看板',
   'm.board.needs_user': '等你',
   'm.board.doing': '在做',

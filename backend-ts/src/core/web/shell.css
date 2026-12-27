@@ -163,6 +163,12 @@ button.lab-home-name:hover { color: var(--primary); }
 .lab-session .lab-code { min-width: 0; }
 .lab-session-back { display: none; }
 .lab-turn { border-top: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3) 0; }
+.lab-review-fields, .lab-review-body { display: grid; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
+.lab-review-fields { margin-top: var(--space-2); }
+.lab-review-body { padding: var(--space-3) var(--space-3-5); }
+.lab-review-body > section { display: grid; gap: var(--space-1); min-width: 0; }
+.lab-review-body h3, .lab-review-body p { margin: 0; }
+.lab-review-body code { padding: var(--space-0-5) var(--space-1); }
 .lab-turn-said { min-width: 0; overflow-wrap: anywhere; }
 .lab-turn-said[data-who='owner'] { background: var(--bg-secondary); border-left: 2px solid var(--primary); padding: var(--space-2) var(--space-3); }
 

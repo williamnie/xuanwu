@@ -8,21 +8,28 @@ import '../l10n/l10n.dart';
 /// 对外决定在发 POST 之前先占位。程序在写出请求后退出也不会误发第二遍。
 /// 安全存储只保留 hub origin、卡片 ID 和版本，不保存令牌、正文或去向。
 class ThreadDecisionGuard {
-  ThreadDecisionGuard._(this._origin, this._storage) : _generation = _pairingGeneration;
+  ThreadDecisionGuard._(this._origin, this._storage, this._storageKey) : _generation = _pairingGeneration;
 
   static const _key = 'xuanwu.thread.pending_decisions.v1';
+  static const _reviewKey = 'xuanwu.thread.pending_reviews.v1';
   static final _byRepo = Expando<ThreadDecisionGuard>();
+  static final _reviewsByRepo = Expando<ThreadDecisionGuard>();
   static int _pairingGeneration = 0;
   static Future<void>? _tail;
 
   final int _generation;
   final String? _origin;
   final FlutterSecureStorage? _storage;
+  final String _storageKey;
   Map<String, String> _memory = {};
 
   static ThreadDecisionGuard forRepository(FeedRepository repo) => _byRepo[repo] ??= repo is HubFeedRepository
-      ? ThreadDecisionGuard._(repo.client.connection.baseUrl.origin, const FlutterSecureStorage())
-      : ThreadDecisionGuard._(null, null);
+      ? ThreadDecisionGuard._(repo.client.connection.baseUrl.origin, const FlutterSecureStorage(), _key)
+      : ThreadDecisionGuard._(null, null, _key);
+
+  static ThreadDecisionGuard forReviews(FeedRepository repo) => _reviewsByRepo[repo] ??= repo is HubFeedRepository
+      ? ThreadDecisionGuard._(repo.client.connection.baseUrl.origin, const FlutterSecureStorage(), _reviewKey)
+      : ThreadDecisionGuard._(null, null, _reviewKey);
 
   // 同一进程的 guard 和配对更新共享一个队列，迟到的旧请求不能覆盖新配对的标记。
   static Future<T> _serial<T>(Future<T> Function() body) {
@@ -43,6 +50,7 @@ class ThreadDecisionGuard {
       await change();
       _pairingGeneration++;
       await storage.delete(key: _key);
+      await storage.delete(key: _reviewKey);
     });
   }
 
@@ -50,7 +58,7 @@ class ThreadDecisionGuard {
     final storage = _storage;
     if (storage == null) return Map.of(_memory);
     if (_generation != _pairingGeneration) throw StateError(tr('m.data.thread_decision_guard.1'));
-    final raw = await storage.read(key: _key);
+    final raw = await storage.read(key: _storageKey);
     if (raw == null) return {};
     final ledger = jsonDecode(raw) as Map<String, dynamic>;
     if (ledger['origin'] != _origin) return {};
@@ -62,9 +70,9 @@ class ThreadDecisionGuard {
     if (storage == null) {
       _memory = cards;
     } else if (cards.isEmpty) {
-      await storage.delete(key: _key);
+      await storage.delete(key: _storageKey);
     } else {
-      await storage.write(key: _key, value: jsonEncode({'origin': _origin, 'cards': cards}));
+      await storage.write(key: _storageKey, value: jsonEncode({'origin': _origin, 'cards': cards}));
     }
   }
 

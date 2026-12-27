@@ -9,6 +9,7 @@ import { button, clockText, dayText, editor, icon, type Kid, note, paint, prose,
 import { composerDock } from "./float.ts";
 import { sessionsPanel } from "./sessions.ts";
 import { homePanel } from "./home.ts";
+import { reviewResultPanel } from "./reviewPanel.ts";
 import { cardsOn, itemOf, jobTitle, pageOf, waitingCount } from "./homeRows.ts";
 import { sidebar } from "./nav.ts";
 import { type CreateIssue, newIssue } from "./newIssue.ts";
@@ -109,7 +110,7 @@ const board = boardPanel({
 const sessions = sessionsPanel({ list: () => fetchItem("remote", ""), one: id => fetchItem("remote", id), go });
 const projects = projectsPanel({ send: body => post("page", { id: "projects", ...body }), detail: id => fetchItem("projects", id), picked: () => layout() });
 /** 插件的页，按编号。 */
-const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown, item: string): void }> = { remote: sessions, diary: dailyPanel(day => fetchItem("diary", day)), projects: { ...projects, show: view => projects.show(view as ProjectsView) }, issues: { ...board, show: (view, item) => board.show(view as Board, item) } };
+const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown, item: string): void }> = { remote: sessions, review: reviewResultPanel(() => state?.subjectsVersion, go), diary: dailyPanel(day => fetchItem("diary", day)), projects: { ...projects, show: view => projects.show(view as ProjectsView) }, issues: { ...board, show: (view, item) => board.show(view as Board, item) } };
 const dock = composerDock({ composer, input, drafted: () => !!input.value.trim() || !!files.drafts.length, desk, problem, chat: () => go(conversationPage) });
 const openIssue = (id: number) => go(`issues/${id}`);
 const home = homePanel({
@@ -247,7 +248,7 @@ function render(): void {
   settings.show(s, category, draft?.edit);
   for (const [id, one] of Object.entries(panels)) {
     one.root.hidden = page !== id;
-    if (page === id) one.show(pages.find(row => row.id === id)!.view, itemOf(where));
+    if (page === id) one.show(pages.find(row => row.id === id)?.view, itemOf(where));
   }
   const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 300) ?? "";
   if (page === "home") home.show(s, now());

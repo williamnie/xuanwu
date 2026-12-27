@@ -2,6 +2,7 @@
 import type { AppAgentSession, AppAgentSessionList, AppAgentSessionSummary } from "../../app/appSessionContract.ts";
 import { button, clockText, dayText, icon, type Kid, note, paint, prose, tag } from "./dom.ts";
 import { localize, t } from "./i18n.ts";
+import { reviewRequestPanel } from "./reviewPanel.ts";
 
 interface Tools { list(): Promise<AppAgentSessionList | undefined>; one(id: string): Promise<AppAgentSession | undefined>; go(to: string): void }
 /** 开着这一页时，隔这么久再问一遍各台电脑。 */
@@ -16,6 +17,7 @@ export function sessionsPanel(tools: Tools) {
   const search = tag("input", "ds-input", { type: "search", maxlength: "200" });
   root.append(tag("div", "lab-session-list", {}, search, rows), reading);
   let list: AppAgentSessionSummary[] | undefined, one: AppAgentSession | undefined, picked = "", missed = false, lost = false, asked = 0, turn = 0;
+  let reviewKey = "", review: HTMLElement | undefined;
 
   async function load(): Promise<void> {
     const mine = ++turn, id = picked;
@@ -35,11 +37,12 @@ export function sessionsPanel(tools: Tools) {
     paint(rows, [hits, picked, lost, !!words], (): Kid[] => [
       lost ? note(t("sessionsFailed")) : null,
       ...(hits ? hits.length ? hits.map(row => {
-        const node = tag("button", "lab-session-row", { type: "button", ...(row.id === picked ? { "aria-current": "true" } : {}) },
+        const target = row.subject_key ?? row.id;
+        const node = tag("button", "lab-session-row", { type: "button", ...(target === picked ? { "aria-current": "true" } : {}) },
           tag("span", "lab-session-head", {}, tag("span", "ds-mono-label", {}, `${nameOf(row.agent)} · ${row.project}`), pill(row)),
           tag("strong", "", {}, row.title), row.summary ? tag("span", "lab-session-said", {}, row.summary) : null,
           tag("small", "", {}, `${row.machine} · ${when(row.last_active_at)}`));
-        node.onclick = () => tools.go(`remote/${encodeURIComponent(row.id)}`);
+        node.onclick = () => tools.go(`remote/${encodeURIComponent(target)}`);
         return node;
       }) : [note(words ? t("noMatches") : t("noSessions"))] : lost ? [] : [note(t("loadingSessions"))]),
     ]);
@@ -47,6 +50,8 @@ export function sessionsPanel(tools: Tools) {
   function drawOne(): void {
     root.dataset.open = String(!!picked);
     const shown = one?.id === picked ? one : undefined;
+    const key = shown?.subject_key ?? "";
+    if (key !== reviewKey) { reviewKey = key; review = key ? reviewRequestPanel(key, id => tools.go(`review/${id}`)) : undefined; }
     const fresh = reading.dataset.id !== picked || !reading.querySelector(".lab-turn");
     // 停在底下的跟着往下走，翻上去看的不动。
     const low = fresh || reading.scrollHeight - reading.scrollTop - reading.clientHeight < 40, top = reading.scrollTop;
@@ -59,6 +64,7 @@ export function sessionsPanel(tools: Tools) {
           note([nameOf(shown.agent), shown.project, shown.branch, shown.machine].filter(Boolean).join(" · ")),
           tag("div", "lab-actions", {}, tag("code", "lab-code", {}, shown.resume_command), button(t("copy"), () => navigator.clipboard.writeText(shown.resume_command), { small: true })),
           note(t("sessionReadOnly")), missed ? note(t("sessionGone")) : null),
+        review,
         ...shown.turns.map(row => tag("section", "lab-turn", {}, tag("time", "ds-mono-label", {}, when(row.at)),
           row.user ? tag("div", "lab-turn-said", { "data-who": "owner" }, tag("span", "ds-mono-label", {}, t("owner")), prose(row.user)) : null,
           row.assistant ? tag("div", "lab-turn-said", {}, tag("span", "ds-mono-label", {}, nameOf(shown.agent)), prose(row.assistant)) : null)),

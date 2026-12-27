@@ -15,6 +15,8 @@ import '../../state/session_reply_state.dart';
 import '../../data/hub_client.dart' show HubRequestFailed, userFacingError;
 import '../../state/assistant_name.dart';
 import '../../l10n/l10n.dart';
+import '../../state/subject_review_state.dart';
+import 'subject_review_sheet.dart';
 
 class AgentSessionPage extends ConsumerStatefulWidget {
   const AgentSessionPage({
@@ -149,6 +151,13 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                         ],
                       ),
                     ),
+                    if (session?.subjectKey case final key?)
+                      if (ref.watch(subjectRepositoryProvider) != null)
+                        IconButton(
+                          tooltip: tr('m.subject_review.title'),
+                          icon: Icon(Icons.fact_check_outlined, color: p.run),
+                          onPressed: () => showSubjectReview(context, key),
+                        ),
                   ],
                 ),
               ),

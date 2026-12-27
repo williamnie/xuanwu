@@ -1,10 +1,11 @@
-import { deviceLocale, progressText } from "../words.ts";
+import { deviceLocale, fixed, progressText } from "../words.ts";
 import { APP_CONTRACT, type AppCard, type AppFeedItem, type AppFeedPage } from "../../app/appContract.ts";
 import { filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
 import { levelOf } from "../package.ts";
 import type { Pending } from "../gateRows.ts";
 import type { Ask } from "../web/asks.ts";
+import { subjectsOf } from "../subjects.ts";
 
 const KEEP = 100;
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
@@ -32,10 +33,24 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
     headline: clip(job.task, 200), risk: "low", secondary: [{ label: t("停下"), decision: "reject" }], progress: { stage: progressText(t, job.progress) || t("在办") }, updated_at: time(job.started_at),
   }));
   const plugged = core.packages.flatMap(pack => pack.phone?.cards(time) ?? []);
+  const subjects = core.delivery && subjectsOf(core);
+  const reviewed = subjects?.rows.flatMap((row): AppCard[] => {
+    const { result } = row;
+    if (!result) return [];
+    const id = row.jobRef;
+    return [{
+      schema: "app.card.v1", id, kind: "delivered", tone: "done", label: fixed(t, "看完了"), subject_ref: { type: "work", id },
+      headline: row.title, body: [row.summary, `看的是 ${result.oid.slice(0, 12)}`, `没验：${result.unchecked.join("；")}`].filter(Boolean).join("\n"),
+      evidence: result.findings.map(one => ({ label: `${one.path}:${one.line}`.slice(0, 200), text: one.text })),
+      facts: [{ key: "review", label: "版本", value: result.oid }],
+      risk: "low", secondary: [], updated_at: time(row.updatedAt),
+    }];
+  }) ?? [];
   return {
     contract: APP_CONTRACT,
-    items: [...talk, ...[...jobs, ...open, ...plugged].map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
-    status: { language: deviceLocale(core.language), waiting: open.length + plugged.filter(card => card.kind === "decide").length, running: jobs.length, ...(loop.current ? { state_text: t("正在想") } : {}) },
+    items: [...talk, ...[...jobs, ...open, ...plugged, ...reviewed].map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
+    status: { language: deviceLocale(core.language), waiting: open.length + plugged.filter(card => card.kind === "decide").length, running: jobs.length,
+      ...(subjects ? { subjects_version: subjects.snapshotVersion } : {}), ...(loop.current ? { state_text: t("正在想") } : {}) },
   };
 }
 

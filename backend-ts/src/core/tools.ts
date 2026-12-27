@@ -323,5 +323,32 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const id = core.jobs.start(worker.name, args.task, { todo: args.todo ? idOf(args.todo, "T") : turn.todo, byOwner: byOwner(turn), turn: turn.id }, given);
       return did(turn, t => t("派出去了 J{0}：{1}。做完会另外来信", id, worker.preview?.(given, t) ?? args.task));
     }, false));
-  return [...base, ...outside, ...lookers];
+  const reviews = core.delivery ? [
+    tool("review_sessions", "列出可独立评审的本人会话和定位键。先弄清是哪台、哪段，不根据标题猜。", Type.Object({}), async (_args, turn) => {
+      if (turn.from !== "owner") throw new Refused("只有主人这次的话能发起独立评审");
+      const rows = await core.packages.find(one => one.reviewSessions)?.reviewSessions?.();
+      return rows?.length ? JSON.stringify(rows) : "没有看到可选版的本人会话";
+    }, false),
+    tool("review_commit", "帮主人独立看一个已提交版本。先从 review_sessions 取定位键。没明确指定版本号时不填 sha，只报候选给主人挑。", Type.Object({
+      subjectKey: S("review_sessions 给出的会话定位键"), sha: O("主人明确指定的提交号"), baseSha: O("主人指定的比较基线"),
+      paths: Type.Optional(Type.Array(S("仓库内要看的相对路径"), { maxItems: 32 })),
+      requirements: Type.Optional(Type.Array(S("主人原话要核对的要求"), { maxItems: 12 })), requestedAgent: O("主人点名的只读执行者"),
+    }), async (args, turn, signal) => {
+      const mail = turn.from === "owner" && turn.mails.findLast(one => one.who === "owner");
+      if (!mail) throw new Refused("只有主人这次的话能发起独立评审");
+      const delivery = core.delivery!, found = await delivery.selection(args.subjectKey, signal);
+      if (!found) throw new Refused("没有这个本人会话，请重新选");
+      if (!args.sha) return JSON.stringify(found.recent.map(({ oid, subject }) => ({ sha: oid, title: subject })));
+      const chosen = new Set(mail.body.toLowerCase().match(/\b[0-9a-f]{4,64}\b/g) ?? []);
+      if (!chosen.has(args.sha.toLowerCase())) throw new Refused("请主人先选一个明确的提交号");
+      if (args.baseSha && !chosen.has(args.baseSha.toLowerCase())) throw new Refused("请主人先指定比较基线");
+      if (turn.void || signal?.aborted) throw new Refused("这一回合已经作废，这次没有开审");
+      const handle = delivery.openReview({
+        source: "chat", sourceKey: `${mail.id}:${args.subjectKey}`, subjectKey: args.subjectKey, target: found.target, expected: found.identity,
+        oid: args.sha, base: args.baseSha, paths: args.paths ?? [], requirements: args.requirements ?? [mail.body], requestedAgent: args.requestedAgent,
+      });
+      return did(turn, `已登记独立评审 ${handle.deliveryId}，看完会另外来信`);
+    }, false),
+  ] : [];
+  return [...base, ...outside, ...lookers, ...reviews];
 }

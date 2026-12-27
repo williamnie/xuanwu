@@ -1,5 +1,18 @@
 // UI strings (English). Keys match strings_zh.dart.
 const Map<String, String> stringsEn = {
+  'm.subject_review.title': 'Get an independent review',
+  'm.subject_review.offline': 'Connect to the hub before trying again',
+  'm.subject_review.accepted': 'Review requested. The result will appear in Activity.',
+  'm.subject_review.unconfirmed': 'Request unconfirmed. You can check its status.',
+  'm.subject_review.complete_form': 'Select a commit and enter requirements and files.',
+  'm.subject_review.lookup': 'Check request',
+  'm.subject_review.refresh': 'Reload',
+  'm.subject_review.empty': 'No commits are available.',
+  'm.subject_review.commit': 'Select a commit',
+  'm.subject_review.requirements': 'What should be checked?',
+  'm.subject_review.paths': 'Files to review, one per line',
+  'm.subject_review.base': 'Base commit (required for merges)',
+  'm.subject_review.start': 'Start review',
   'm.board.title': 'Board',
   'm.board.needs_user': 'Your call',
   'm.board.doing': 'In progress',
