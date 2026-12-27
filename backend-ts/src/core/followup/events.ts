@@ -360,7 +360,23 @@ export class WatchEvents {
       finally { this.reading.delete(key); }
     }));
     const live = this.live(row.id, row.rev);
-    if (live && live.period_key === row.period_key) this.core.store.tx(() => this.updateSummary(live, rule));
+    if (live && live.period_key === row.period_key) this.core.store.tx(() => {
+      this.updateSummary(live, rule);
+      this.warnUnavailable(this.live(row.id, row.rev));
+    });
+  }
+
+  private warnUnavailable(row: Row | undefined) {
+    const { core } = this, now = core.clock.now();
+    if (!row || row.report_by === null || row.reported_at !== null || now >= row.report_by ||
+      row.next_at !== null && row.next_at < row.report_by) return;
+    const missing = this.sourcesOf(row).filter(source => source.error !== null);
+    if (!missing.length) return;
+    const marker = `notice/report/${row.report_by}`;
+    if (core.store.run("insert or ignore into todo_events(todo,rev,event_key,fact_key,source_key,evidence,seen_at) values (?,?,?,?,?,'{}',?)",
+      row.id, row.rev, marker, `ignored/${marker}`, missing[0].source_key, now)) {
+      core.record("reminder", `T${row.id} ${row.title}：${missing.map(source => source.label).join("、")}暂时查不全，下次补查赶不上报告。我会按原时间告诉你进展。`, "跟进");
+    }
   }
 
   private async scan(row: Row, rule: WatchRule, initial: SourceRow, source: WatchSource, signal: AbortSignal) {
