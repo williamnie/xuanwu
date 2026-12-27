@@ -556,3 +556,34 @@ test("手机看板的推送和上线都等原手机看见才倒数，能撤销",
     expect((await (await phone.ask(path)).json()).issue.status).toBe("triage");
   }
 });
+
+test("手机和桌宠握手、已连设备的状态都跟网页切换，协议不变", async () => {
+  const { pair, post } = await open();
+  const devices = [await (await pair("Phone")).connect(), await (await pair("Buddy", "pet")).connect()];
+  try {
+    for (const [language, locale, name] of [["en", "en-US", "Xuanwu"], ["zh", "zh-CN", "玄武"], ["en", "en-US", "Xuanwu"]]) {
+      expect((await post("language", { language })).status).toBe(200);
+      for (const device of devices) {
+        const meta = await (await device.ask("meta")).json();
+        expect(checkAppContract("app.meta.v1", meta)).toEqual([]);
+        expect(meta).toMatchObject({ contract: "app.v1", assistant_name: name, language: locale });
+        expect((await device.feed()).status).toMatchObject({ language: locale });
+        const event = await until(() => device.events.at(-1), e => e?.type === "status" && e.status.language === locale, 2);
+        expect(checkAppContract("app.stream_event.v1", event)).toEqual([]);
+      }
+    }
+  } finally { for (const device of devices) device.leave(); }
+});
+
+test("测试推送只换标题，收件设备和推送标识不变", async () => {
+  const box = mailbox();
+  const { pair, post } = await open([], quick(box));
+  const phone = await pair("Phone");
+  expect((await phone.ask("push-token", { token: "test-device" })).ok).toBe(true);
+  for (const language of ["zh", "en", "zh"]) {
+    await post("language", { language });
+    expect(await (await phone.ask("push-test", {})).json()).toEqual({ result: "OK" });
+  }
+  expect(box.sent).toEqual(["这是一条测试通知", "This is a test notification", "这是一条测试通知"].map(line =>
+    ({ token: "test-device", id: "push-test", line })));
+});

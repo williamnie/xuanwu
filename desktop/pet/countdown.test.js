@@ -1,0 +1,34 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+
+// 直接跑桌宠的倒计时渲染和按钮回调，固定钟，假设备不回报 shown。
+const source = readFileSync(new URL("web/pet.js", import.meta.url), "utf8");
+const urgent = source.slice(source.indexOf("// ---------- 加急授权"), source.indexOf("function makeTopBar"));
+function display(language, seconds) {
+  const node = () => ({ classList: { toggle() {}, add() {} }, append() {} });
+  const elements = [];
+  let result;
+  const state = { language, status: { language } };
+  const render = new Function("state", "document", "makeChip", "decideCard", `
+    const $ = () => document.createElement(), makeTopBar = () => document.createElement(), fillPanel = () => {};
+    const isCountdown = card => card.intent === "countdown";
+    const setInterval = () => 0, Date = { now: () => 0, parse: s => Number(s) };
+    ${urgent}
+    return renderUrgent;
+  `)(state, { visibilityState: "hidden", createElement() { const el = node(); elements.push(el); return el; } },
+    () => { const el = node(); elements.push(el); return el; },
+    (card, decision, options) => { result = [card.id, decision, options.okTitle]; });
+  render([{ id: "A1", intent: "countdown", headline: "原文 {0}", expires_at: seconds == null ? null : String(seconds * 1000), secondary: [{ decision: "reject" }] }]);
+  elements.find(el => el.onclick).onclick();
+  return { left: elements.find(el => el.className === "u-left").textContent, title: elements.find(el => el.className === "b-title").textContent, result };
+}
+test("倒计时未开始、正在数、数完和取消反馈按设备语言显示，不动正文和决定", () => {
+  for (const [language, ready, left, soon, cancelled] of [
+    ["zh-CN", "准备开始", "5 秒后开始", "马上开始", "取消了，没有做"],
+    ["en-US", "Getting ready", "Starts in 5s", "Starting now", "Cancelled before starting"],
+  ]) {
+    expect(display(language, null).left).toBe(ready);
+    expect(display(language, 5)).toEqual({ left, title: "原文 {0}", result: ["A1", "reject", cancelled] });
+    expect(display(language, 0).left).toBe(soon);
+  }
+});
