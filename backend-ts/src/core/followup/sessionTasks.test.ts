@@ -28,15 +28,15 @@ async function open() {
   git("config", "user.email", "fixture@example.invalid");
   const base = commit("tracked.md", "A");
   const starts: ReviewTask[] = [];
-  const b = lab = await bench({
+  const b = lab = await bench(clock => ({
     packages: [{ id: "remote", actions: [], reviewTarget: async key => key === sessionKey ? { nodeId: "local", cwd: repo, authorAgent: "codex" } : undefined }],
     review: {
-      inspectTarget: (value, signal) => inspectTarget(value, { home: repo, work: repo, rules: {}, now: () => b.clock.now(), log() {}, signal }),
+      inspectTarget: (value, signal) => inspectTarget(value, { home: repo, work: repo, rules: {}, now: () => clock.now(), log() {}, signal }),
       startReview: async task => { starts.push(task); return { link: task.link, state: "done", result: { findings: [], unchecked: [] } }; },
       reviewStatus: async link => ({ link, state: "unknown" }),
       stopReview: async link => ({ link, state: "stopped" }),
     },
-  });
+  }));
   const get = (params: string) => readSubjects(b.core, "subjects", new URL("http://localhost/api/subjects?" + params), owner);
   const put = (body: object) => writeSubject(b.core, body, owner);
   const { version } = await (await get(`view=commits&key=${sessionKey}`)).json();
@@ -88,6 +88,6 @@ test("到期先报告并结束本次等版，掉线后的新提交不能补启�
   commit("tracked.md", "关机才出现的版本");
   await b.reboot(360);
   expect(b.core.store.get("select state,reported_at from todos where id=?", result.todoId)).toMatchObject({ state: "done", reported_at: b.clock.now() });
-  expect(b.core.store.all("select * from journal where kind='reminder'")).toHaveLength(1);
+  expect(b.core.store.all("select * from conversation where channel='承诺报告'")).toHaveLength(1);
   expect(starts).toHaveLength(0);
 });

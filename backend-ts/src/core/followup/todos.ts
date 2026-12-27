@@ -31,6 +31,7 @@ interface TodoRow {
   owner_step: string | null; owner_step_at: number | null;
   report_by: number | null; reported_at: number | null; finish_when: string | null;
   question_rev: number; question_choices: string;
+  session_task: string | null;
   updated_at: number; created_at: number;
 }
 type Fields = Record<string, SQLQueryBindings>;
@@ -58,6 +59,7 @@ export class Todos {
     return store.tx(() => {
       const old = id === undefined ? undefined : this.row(id);
       if (id !== undefined && !old) throw new Refused(`没有 T${id}`);
+      if (old?.session_task) throw new Refused("这件事记录着原会话和版本，请用它的详情操作");
       const title = bounded(args.title, 200) ?? old?.title, want = bounded(args.want, 4000) ?? old?.want;
       if (!title || !want) throw new Refused("新建要写 title 和 want");
       const state = args.state ?? old?.state ?? "open", who = args.who ?? old?.who ?? "agent";
@@ -101,6 +103,23 @@ export class Todos {
       this.sync(current);
       return this.view(current);
     });
+  }
+
+  addSessionTask(title: string, want: string, task: object, firstCheck: number, reportBy: number | null, takeoverKey?: string) {
+    const { store, clock } = this.core, now = clock.now();
+    const id = store.insert("todos", { title, want, by_owner: 1, by_name: "主人", state: "open",
+      next_kind: "wait_for", next_text: want, next_at: firstCheck, report_by: reportBy,
+      session_task: JSON.stringify(task), takeover_key: takeoverKey ?? null, created_at: now, updated_at: now });
+    const current = this.row(id)!;
+    this.sync(current);
+    return this.view(current);
+  }
+
+  updateSessionTask(id: number, version: string, fields: Fields): boolean {
+    const old = this.row(id);
+    if (!old?.session_task || old.state !== "open" || version !== this.version(old)) return false;
+    this.update(old, fields, old.rev);
+    return true;
   }
 
   answer(key: string, version: string, selected: { choiceId: string } | { text: string }, channel: string, before?: (answer: { subjectKey: string; rev: number }) => void) {
@@ -237,6 +256,7 @@ export class Todos {
     if (!store.run("update alarms set state='fired' where id=? and state='set' and todo_rev=? and at=?", alarm.id, todo.rev, alarm.at)) return true;
     const kind = alarm.purpose as Purpose, late = now - alarm.at > 300_000;
     if (kind === "check") {
+      if (todo.session_task) return true;
       this.update(todo, { next_at: null }, todo.rev);
       core.inbox.put({ who: "self", name: "复查", channel: `R${alarm.id}`, body: todo.next_text ?? todo.title, todo: todo.id,
         key: `check/${todo.id}/${todo.rev}/${alarm.id}/${alarm.at}`, note: "说好的时间过了，按保存的范围核对现况。这个时钟本身不授予对外操作权限。" });

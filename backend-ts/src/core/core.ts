@@ -18,6 +18,7 @@ import type { Action, Host, Package } from "./package.ts";
 import { Skills } from "./skills.ts";
 import { type Sorter, Sorting } from "./sort.ts";
 import { stopAll, stopOne } from "./stop.ts";
+import { SessionTasks } from "./followup/sessionTasks.ts";
 import { parseRef, Refused, type Turn } from "./turn.ts";
 import { Reviews } from "./packages/delivery/reviews.ts";
 import type { ReviewTransport } from "./packages/delivery/reviewTypes.ts";
@@ -81,6 +82,7 @@ export class Core {
   readonly loop: Loop;
   readonly jobs: Jobs;
   readonly delivery?: Reviews;
+  readonly sessionTasks?: SessionTasks;
   readonly changes?: Changes;
   readonly effects?: Effects;
   readonly sorting: Sorting;
@@ -108,6 +110,7 @@ export class Core {
     this.jobs = new Jobs(this, new Map(options.packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker])));
     if (options.review) {
       this.delivery = new Reviews(this, options.review);
+      this.sessionTasks = new SessionTasks(this, options.review);
     }
     createOwnerRequests(this);
     if (options.changes) this.changes = new Changes(this, options.changes);
@@ -276,6 +279,7 @@ export class Core {
     this.gate.tick();
     if (this.dead) return;
     this.snoozes.tick();
+    this.sessionTasks?.tick();
     this.delivery?.tick();
     this.changes?.tick();
     this.effects?.tick();
@@ -318,7 +322,7 @@ export class Core {
   nextAt(): number {
     const now = this.clock.now();
     const hours = [TIDY_HOUR, ...PATROL_HOURS].flatMap(hour => [atHour(now, hour), atHour(now, hour, 1)]).filter(at => at > now);
-    return Math.min(...[this.alarms.nextAt(), this.todos.nextAt(), this.snoozes.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
+    return Math.min(...[this.alarms.nextAt(), this.todos.nextAt(), this.sessionTasks?.nextAt(), this.snoozes.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
   }
 
   /** 叫停。turn 空着表示主人自己按的。 */
@@ -372,6 +376,7 @@ export class Core {
     if (this.dead) return;
     this.dead = true;
     this.delivery?.close();
+    this.sessionTasks?.close();
     this.changes?.close();
     for (const off of this.unplug.values()) off();
     this.each(pack => pack.close?.());

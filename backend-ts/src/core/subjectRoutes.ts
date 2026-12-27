@@ -1,6 +1,6 @@
 import { Value } from "@sinclair/typebox/value";
-import { AppAnswerSubjectSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTodoChangeSchema,
-  type AppAnswerSubject, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTodoChange } from "../app/appSubjectsContract.ts";
+import { AppAnswerSubjectSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTodoChangeSchema, AppWatchNextSchema,
+  type AppAnswerSubject, type AppPickWatchCommit, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTodoChange, type AppWatchNext } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import { projectSubjects, subjectProjection, subjectVersion } from "./subjects.ts";
 import { localInstant } from "./followup/time.ts";
@@ -31,6 +31,10 @@ export async function readSubjects(core: Core, path: string, url: URL, owner: Su
     return found ? json(JSON.parse(found.result_json)) : notFound();
   }
   const key = url.searchParams.get("key"), view = url.searchParams.get("view");
+  if (view === "sessionTask") {
+    const detail = key && core.sessionTasks?.read(key);
+    return detail ? json(detail) : notFound();
+  }
   if (view === "snoozeOptions") {
     const options = core.snoozes.options(url.searchParams.get("cardId") ?? key ?? "");
     return options ? json(options) : notFound();
@@ -87,6 +91,7 @@ function reviewFields(args: AppSubjectReview) {
 }
 
 export async function writeSubject(core: Core, body: unknown, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
+  if (Value.Check(AppWatchNextSchema, body) || Value.Check(AppPickWatchCommitSchema, body)) return await updateSessionTask(core, body, owner);
   if (Value.Check(AppReplySessionSchema, body)) {
     if (!owner.current()) return unauthorized();
     const { subjectKey, version, text, requestId } = body, { actor } = owner;
@@ -157,6 +162,40 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
     });
   } catch (error) {
     if (error instanceof Refused) return problem(409, error.message);
+    throw error;
+  }
+}
+
+async function updateSessionTask(core: Core, body: AppWatchNext | AppPickWatchCommit, owner: SubjectOwner): Promise<Response> {
+  const tasks = core.sessionTasks;
+  if (!tasks) return notFound();
+  if (!owner.current()) return unauthorized();
+  const { requestId, subjectKey, version, op } = body, { actor } = owner;
+  const hash = subjectVersion([op, subjectKey, version, body.op === "watchNext" ? [body.path, body.baseSha, body.reportBy, body.requirements] : body.sha]);
+  const replay = () => {
+    const found = receipt(core, actor, requestId);
+    return found && (found.payload_hash === hash ? json(JSON.parse(found.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上"));
+  };
+  const previous = replay();
+  if (previous) return previous;
+  try {
+    let apply: () => { todoId: number; rev: number };
+    if (body.op === "watchNext") { const prepared = await tasks.prepare(body); apply = () => tasks.register(prepared); }
+    else { const prepared = await tasks.preparePick(body); apply = () => tasks.select(prepared); }
+    if (!owner.current()) return unauthorized();
+    const result = core.store.tx(() => {
+      const before = replay();
+      if (before) return before;
+      const answer = { requestId, subjectKey, state: "applied", result: apply() };
+      const now = core.clock.now();
+      core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)",
+        actor, requestId, subjectKey, op, version, hash, "applied", JSON.stringify(answer), now, now);
+      return json(answer);
+    });
+    core.tick();
+    return result;
+  } catch (error) {
+    if (error instanceof Refused) return replay() ?? problem(409, error.message);
     throw error;
   }
 }

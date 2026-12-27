@@ -13,6 +13,7 @@ export function migrateTodos(store: Store, now: number): void {
       remind_local: "text", remind_zone: "text", nudge_day: "text", owner_step: "text", owner_step_at: "integer",
       report_by: "integer", reported_at: "integer", finish_when: "text",
       question_rev: "integer not null default 0", question_choices: "text not null default '[]'",
+      session_task: "text", takeover_key: "text",
     })) add("todos", name, value);
     const migrate = add("alarms", "purpose", "text");
     add("alarms", "todo_rev", "integer");
@@ -37,6 +38,7 @@ export function migrateTodos(store: Store, now: number): void {
     }
     store.sqlite.run(`
       create index if not exists todo_who_day on todos(who,state,day);
+      create unique index if not exists todo_open_takeover on todos(takeover_key) where state='open' and takeover_key is not null;
       create unique index if not exists alarms_todo_purpose on alarms(todo,purpose)
         where todo is not null and purpose in ('check','remind','report') and state in ('set','paused');
       create table if not exists todo_periods (todo_id integer not null, rev integer not null, day text not null, completed_at integer not null,

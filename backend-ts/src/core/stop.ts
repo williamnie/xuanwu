@@ -28,6 +28,7 @@ export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): P
     store.run("update inbox set state='done', done_at=? where todo=? and who='self' and state='new'", clock.now(), ref.id);
     core.journal.add("stop", { text: `T${ref.id}：${why}` });
   });
+  core.sessionTasks?.stop(ref.id);
   const managed = stopManaged(core, ref.id);
   lines.push(...await managed.results);
   for (const job of store.all("select id from jobs where state='running' and todo=?", ref.id)) if (!managed.ids.has(job.id)) lines.push(await jobs.stop(job.id));
@@ -40,7 +41,7 @@ const agreed = ({ store, clock }: Core) => store.all<{ id: number; todo: number 
 
 function stopManaged(core: Core, todo?: number) {
   const ids = new Set([...(core.changes?.stoppable(todo) ?? []), ...(core.effects?.stoppable(todo) ?? []),
-    ...(todo === undefined ? core.delivery?.stoppable() ?? [] : [])]);
+    ...(core.delivery?.stoppable(todo) ?? [])]);
   return { ids, results: Promise.all([...ids].map(id => core.jobs.stop(id))) };
 }
 
@@ -65,6 +66,7 @@ export async function stopAll(core: Core, why: string, turn?: Turn): Promise<str
     if (unread) lines.push(t("你有 {0} 句话我还没看，也不办了", unread));
     journal.add("stop", { text: `全停：${why}` });
   });
+  core.sessionTasks?.stop();
   const managed = stopManaged(core);
   lines.push(...await managed.results);
   for (const job of store.all("select id from jobs where state='running'")) if (!managed.ids.has(job.id)) lines.push(await jobs.stop(job.id));

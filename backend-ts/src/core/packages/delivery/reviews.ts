@@ -41,8 +41,9 @@ export class Reviews {
   }
 
   openReview(input: ReviewInput): { deliveryId: string; rev: number } {
-    const { source, sourceKey, subjectKey, target, expected, oid, base, paths, requirements, requestedAgent } = input;
-    if (!(source === "chat" || source === "session" || source === "change") || typeof sourceKey !== "string" || !sourceKey || sourceKey.length > 300
+    const { source, sourceKey, subjectKey, todoId, todoRev, target, expected, oid, base, paths, requirements, requestedAgent } = input;
+    if (!(source === "chat" || source === "session" || source === "change" || source === "followup") || typeof sourceKey !== "string" || !sourceKey || sourceKey.length > 300
+      || source === "followup" && (!Number.isSafeInteger(todoId) || !Number.isSafeInteger(todoRev) || todoId! < 1 || todoRev! < 1)
       || !target || typeof target.cwd !== "string" || !target.cwd || target.cwd.length > 2048
       || !/^[\w-]{1,100}$/.test(target.nodeId) || !oidInput(oid) || base !== undefined && !oidInput(base)
       || !Array.isArray(paths) || paths.length > 32 || paths.some(path => typeof path !== "string" || !path || path.length > 2048)
@@ -53,7 +54,7 @@ export class Reviews {
     }
     const { core } = this;
     const request = JSON.stringify({
-      source, sourceKey, subjectKey, target: { nodeId: target.nodeId, cwd: target.cwd, authorAgent: target.authorAgent }, expected,
+      source, sourceKey, subjectKey, todoId, todoRev, target: { nodeId: target.nodeId, cwd: target.cwd, authorAgent: target.authorAgent }, expected,
       oid: oid.toLowerCase(), base: base?.toLowerCase(), paths, requirements, requestedAgent,
     });
     const key = `${source}:${sourceKey}`;
@@ -64,7 +65,7 @@ export class Reviews {
         return before;
       }
       const deliveryId = randomUUID(), attempt = randomUUID(), now = core.clock.now();
-      const job = core.jobs.reserve("code_look", "指定版本独立评审", { byOwner: true });
+      const job = core.jobs.reserve("code_look", "指定版本独立评审", { byOwner: true, todo: todoId });
       core.store.run("insert into deliveries (delivery_id,source_key,request_json,rev,version,phase,attempt_id,job_id,created_at,updated_at) values (?,?,?,1,1,'preparing',?,?,?,?)", deliveryId, key, request, attempt, job, now, now);
       core.store.run("insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,created_at,updated_at) values (?,?,1,?,?,'preparing',?,?)", attempt, deliveryId, target.nodeId, `J${job}`, now, now);
       return this.row(deliveryId)!;
@@ -95,9 +96,11 @@ export class Reviews {
   }
 
   owns(job: number): boolean { return !!this.core.store.get("select 1 from deliveries where job_id=? and kind='review'", job); }
-  stoppable(): number[] {
+  stoppable(todo?: number): number[] {
     return this.core.store.all<{ job_id: number }>(
-      "select job_id from deliveries where kind='review' and source_key not like 'change:%' and phase not in ('done','failed','stopped')",
+      "select job_id from deliveries where kind='review' and source_key not like 'change:%' and phase not in ('done','failed','stopped')" +
+        (todo === undefined ? "" : " and json_extract(request_json,'$.todoId')=?"),
+      ...(todo === undefined ? [] : [todo]),
     ).map(row => row.job_id);
   }
   async selection(subjectKey: string, signal?: AbortSignal) {

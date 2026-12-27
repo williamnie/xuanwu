@@ -67,6 +67,15 @@ const timestamp = Type.Union([Type.Null(), time]);
 const repeat = Type.Union([Type.Null(), Type.Literal("daily"), Type.Literal("weekly"), Type.Literal("monthly")]);
 const todoTimes = { day: Type.Optional(nullableDay), dayEnd: Type.Optional(nullableDay), remindAt: Type.Optional(timestamp), repeat: Type.Optional(repeat) };
 const todoKey = Type.String({ pattern: "^todo:[1-9][0-9]{0,15}$" });
+export const AppWatchNextSchema = Type.Object({
+  op: Type.Literal("watchNext"), subjectKey: key, version, requestId,
+  path: text(2048), baseSha: sha, reportBy: time, requirements: Type.Optional(Type.Array(text(1000), { minItems: 1, maxItems: 12 })),
+}, { ...strict, $id: "app.watch_next.v1" });
+export const AppPickWatchCommitSchema = Type.Object({
+  op: Type.Literal("pickWatchCommit"), subjectKey: todoKey, version, requestId, sha,
+}, { ...strict, $id: "app.pick_watch_commit.v1" });
+export type AppWatchNext = Static<typeof AppWatchNextSchema>;
+export type AppPickWatchCommit = Static<typeof AppPickWatchCommitSchema>;
 const todoEdit = Type.Union([
   Type.Object({ op: Type.Literal("edit"), title: Type.Optional(text(200)), ...todoTimes }, strict),
   Type.Object({ op: Type.Union([Type.Literal("complete"), Type.Literal("delegate"), Type.Literal("stop")]) }, strict),

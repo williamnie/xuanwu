@@ -2,9 +2,11 @@ import type { GitIdentity, InspectFile, InspectResult } from "../node/deliveryWi
 
 export interface ReviewTarget { nodeId: string; cwd: string; authorAgent?: string }
 export interface ReviewInput {
-  source: "chat" | "session" | "change";
+  source: "chat" | "session" | "change" | "followup";
   sourceKey: string;
   subjectKey?: string;
+  todoId?: number;
+  todoRev?: number;
   target: ReviewTarget;
   expected?: Pick<GitIdentity, "root" | "gitDir" | "commonDir" | "branch" | "objectFormat">;
   oid: string;
