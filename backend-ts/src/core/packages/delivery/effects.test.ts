@@ -147,12 +147,17 @@ for (const [fate, title] of [
   }, owner);
   world.end();
   const row = () => world.core.store.get("select state, next_kind from todos where id=?", id);
-  const tell = (seq: string, oid: string, body: string) => world.core.deliver({ who: "other", name: "测试同事", channel: "假测试群", body,
-    observed: [{ sourceKey: "fixture:qa", sourceId: seq, actorKey: "tester:1", objectKey: "test-export", targetVersion: oid,
-      occurredAt: world.clock.now(), evidenceRef: seq, text: body }] });
+  const tell = (seq: string, oid: string, statement: string) => {
+    const body = oid ? `复测版本：${oid}\n${statement}` : statement;
+    world.core.deliver({ who: "other", name: "测试同事", channel: "假测试群", body,
+      observed: [{ sourceKey: "fixture:qa", sourceId: seq, actorKey: "tester:1", objectKey: "test-export",
+        occurredAt: world.clock.now(), evidenceRef: seq, text: body }] });
+  };
 
   tell("old", A, "复测通过");
   tell("received", B, "收到");
+  tell("ambiguous", "", "复测通过");
+  tell("abbreviated", B.slice(0, 12), "复测通过");
   expect(row()).toMatchObject({ state: "open", next_kind: "wait_for" });
   await expect(deploy()).rejects.toThrow("复测");
   tell("current", B, "复测通过");
