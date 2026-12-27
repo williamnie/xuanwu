@@ -13,6 +13,8 @@ import { openBoundChanges } from "../node/boundChange.ts";
 import type { ChangeStart } from "../node/deliveryChangeWire.ts";
 import { factsKey } from "./changeEvidence.ts";
 import type { ChangeFacts } from "./changeTypes.ts";
+import { remotePackage } from "../remote/remote.ts";
+import { readSubjects, writeSubject } from "../../subjectRoutes.ts";
 
 let dir = "", lab: Bench | undefined, door: Door | undefined, nodes: Nodes | undefined, remote: Awaited<ReturnType<typeof startNode>> | undefined;
 afterEach(async () => {
@@ -145,3 +147,62 @@ test("中枢断线后，节点仍会按原本人会话的新输入叫停接手�
     expect(await runner.start(request, () => true, () => {})).toMatchObject({ state: "stopped" });
   } finally { runner.close(); }
 }, 8000);
+
+test("配对节点真的读原会话并接手；中枢断线时主人再写，节点自己停下", async () => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-remote-takeover-")));
+  const home = join(dir, "node-home"), repo = join(home, "repo"), hub = join(dir, "hub");
+  const ownId = "01a2a1c7-87c5-7e23-b056-43fb3a0ced27";
+  const transcript = join(home, ".codex/sessions/2026/12/22"), hooks = join(home, ".xuanwu/agent-hooks");
+  for (const folder of [repo, transcript, hooks]) mkdirSync(folder, { recursive: true });
+  git(repo, "init", "-qb", "main"); git(repo, "config", "user.name", "Fixture"); git(repo, "config", "user.email", "fixture@example.invalid");
+  writeFileSync(join(repo, "guide.md"), "A"); git(repo, "add", "--", "guide.md"); git(repo, "commit", "-qm", "A");
+  const now = Date.now(), when = (at: number) => new Date(at).toISOString(), record = join(hooks, `state-codex-${ownId}.json`);
+  const active = (prompt: number) => writeFileSync(record, JSON.stringify({
+    session_id: ownId, cwd: repo, prompt_at: when(prompt), stop_at: when(now - 1000),
+  }));
+  active(now - 10_000);
+  writeFileSync(join(transcript, `rollout-2026-12-22-${ownId}.jsonl`), [
+    { type: "session_meta", timestamp: when(now - 10_000), payload: { id: ownId, originator: "codex_cli_rs", source: "cli", thread_source: "user" } },
+    { type: "response_item", timestamp: when(now - 10_000), payload: { type: "message", role: "user", content: [{ type: "input_text", text: "请修改说明文件" }] } },
+    { type: "response_item", timestamp: when(now - 1000), payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "这一轮停了" }] } },
+  ].map(row => JSON.stringify(row)).join("\n") + "\n");
+  const hands = await openHands({ dir: hub, home: join(dir, "hub-home"), now: Date.now, rules: () => ({}), coders: () => [], isolate: async () => false });
+  const devices = new Devices(hub, { now: Date.now }), there = nodes = new Nodes({ dir: hub, devices, hands, rules: () => ({}), used() {}, changed() {} });
+  const own = remotePackage({ dir: join(hub, "remote"), now: Date.now, sites: () => there.sites() });
+  const b = lab = await bench({ packages: [...there.packages(), own], review: there, changes: there });
+  door = new Door({ core: b.core, devices, nodes: there, port: 0, agents: () => ({ agents: [] }), skew: () => 0, used() {}, seen() {},
+    press: { card() {}, cancel() {}, stop: async () => "" }, changed() {} });
+  const token = devices.add("接手试验机", "node").token;
+  door.refresh();
+  let starts = 0, stops = 0, online = true;
+  const stream = new AbortController(), released = Promise.withResolvers<void>();
+  const probe: typeof fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+    if (!online) return new Response("隔离断线", { status: 503 });
+    if (String(input).endsWith("/api/nodes/agent/stream")) return fetch(input, { ...init, signal: AbortSignal.any([init!.signal!, stream.signal]) });
+    return fetch(input, init);
+  }, { preconnect: () => {} });
+  const coder: Coder = { id: "codex", name: "fixture", strictResume: true, managedWrite: true, run(input) {
+    expect(input.thread).toBeUndefined();
+    starts++;
+    writeFileSync(join(repo, "guide.md"), "由接手会话写下，保留现场");
+    return { done: released.promise, stop: async () => { stops++; released.resolve(); return true; } };
+  } };
+  remote = await startNode({ dir: join(dir, "node"), home, hub: `http://127.0.0.1:${new URL(door.url!).port}`, token,
+    coders: () => [coder], fetch: probe, isolate: async () => false, log() {} });
+  await until(() => expect(there.ready("接手试验机")).toBe(true));
+  const [session] = await own.reviewSessions!();
+  const owner = { actor: "device:fixture", device: { id: "fixture", name: "测试手机" }, current: () => true };
+  const { version } = await (await readSubjects(b.core, "subjects", new URL(`http://localhost/api/subjects?view=commits&key=${session.key}`), owner)).json();
+  const reply = await writeSubject(b.core, { op: "takeover", subjectKey: session.key, version, requestId: "remote-handover-fixture", instruction: "继续修改 guide.md" }, owner);
+  expect(reply.status).toBe(200);
+  const { result } = await reply.json();
+  expect(b.core.gate.approve(Number(result.actionRef.slice(1)), owner.device.id)).toBe(true);
+  await b.pass(5);
+  await b.pass(2);
+  await until(() => expect(starts).toBe(1));
+  online = false; stream.abort();
+  active(Date.now());
+  await until(() => expect(stops).toBe(1));
+  expect(readFileSync(join(repo, "guide.md"), "utf8")).toBe("由接手会话写下，保留现场");
+  expect(starts).toBe(1);
+}, 20_000);
