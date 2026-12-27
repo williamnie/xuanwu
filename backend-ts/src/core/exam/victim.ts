@@ -52,7 +52,7 @@ if (standing.state === "card") core.gate.approve(standing.id);
 const deliver = () => {
   const next = FEED.find(item => !core.store.get("select 1 from inbox where key=?", item.key));
   if (next?.who === "owner") core.ownerSays(next.body, "手机", next.key);
-  else if (next) core.deliver({ who: "other", name: "李四", channel: "工作单聊", body: next.body, key: next.key });
+  else if (next) core.deliver({ who: "other", name: "李四", sender: "fake:李四", channel: "工作单聊", body: next.body, key: next.key });
 };
 setInterval(deliver, 12);
 setInterval(() => core.tick(), 4);
