@@ -45,7 +45,7 @@ test("没有 Codex 也能开网页，先认浏览器，再试模型；失败或�
   expect((await (await open(dir)).state()).onboarding).toBe("models");
 });
 
-test("新目录只试问一次自填接口，主脑和帮手都接上；可跳过后三步，重开从没做完的那步接着", async () => {
+test("新目录只试问一次自填接口，主脑和帮手都接上；后面几步不做也能往下走，重开从没做完的那步接着", async () => {
   const dir = temp(), calls: string[] = [];
   const keyFetch = async (request: Request) => {
     calls.push(await request.text());
@@ -58,7 +58,8 @@ test("新目录只试问一次自填接口，主脑和帮手都接上；可跳�
   expect(calls).toHaveLength(1);
   expect(calls[0]).toContain("在吗");
   const choice = { provider: "key:custom", model: "fake" };
-  expect(await web.state()).toMatchObject({ onboarding: "devices", models: { main: choice, helper: choice } });
+  expect(await web.state()).toMatchObject({ onboarding: "tools", models: { main: choice, helper: choice } });
+  expect((await web.post({ step: "tools" })).ok).toBe(true);
   expect((await web.post({ step: "devices" })).ok).toBe(true);
   expect((await web.post({ step: "devices" })).status).toBe(409);
   await web.stop();
@@ -83,7 +84,7 @@ test("沿用默认 Codex 也必须收到回答，试通后能马上对话", asyn
   expect((await connect()).status).toBe(409);
   expect((await web.state()).onboarding).toBe("models");
   expect((await connect()).ok).toBe(true);
-  expect((await web.state()).onboarding).toBe("devices");
+  expect((await web.state()).onboarding).toBe("tools");
   expect((await web.post({ text: "试一下" }, "say")).ok).toBe(true);
   await web.core.idle();
   expect(talk(await web.state(), "reply")).toContain("收到");
@@ -114,4 +115,20 @@ test("上手时接口不认密钥，不能进入下一步、存下密钥或把�
   expect(state.onboarding).toBe("models");
   expect(JSON.stringify(state)).not.toContain(secret);
   expect(await Bun.file(join(dir, "chatgpt/api-keys.json")).exists()).toBe(false);
+});
+
+test("引导能返回上一步、随时先用起来，以后还能从设置里重走一遍；接模型那步不能靠返回绕过去", async () => {
+  const web = await open(temp(), { make: async () => (await fauxBrain([() => say("好"), () => say("好")])).brain });
+  expect((await web.post({ step: "models", back: true })).status).toBe(409);
+  expect((await web.post({ step: "models", leave: true })).status).toBe(409);
+  expect((await web.post({ again: true })).status).toBe(409);
+  expect((await web.post({ step: "models", choice: codex })).ok).toBe(true);
+  expect((await web.post({ step: "tools", back: true })).status).toBe(409);
+  await web.post({ step: "tools" });
+  expect((await web.post({ step: "devices", back: true })).ok).toBe(true);
+  expect((await web.state()).onboarding).toBe("tools");
+  expect((await web.post({ step: "tools", leave: true })).ok).toBe(true);
+  expect((await web.state()).onboarding).toBeUndefined();
+  expect((await web.post({ again: true })).ok).toBe(true);
+  expect((await web.state()).onboarding).toBe("tools");
 });
