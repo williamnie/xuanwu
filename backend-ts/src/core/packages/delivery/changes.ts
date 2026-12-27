@@ -134,7 +134,7 @@ export class Changes {
     const { root, gitDir, commonDir, branch, objectFormat, head: oid } = view.candidate;
     return { deliveryId: id, version: subjectVersion([id, row.rev, row.version]), rev: row.rev, candidateId: row.candidate_id,
       attemptId: row.attempt_id, nodeId: input.target.nodeId, cwd: input.target.cwd, oid, basis: before.head,
-      repository: { root, gitDir, commonDir, branch, objectFormat }, limit: input.limit, profileRevision: profile.revision,
+      repository: { root, gitDir, commonDir, branch, objectFormat }, limit: input.limit, profileRevision: profile.revision, todoId: input.from.todo,
       author: { jobRef: `J${row.job_id}`, agent: author.agent, thread: author.thread } };
   }
   effectFinished(plan: EffectPlan, passed: boolean, message: string) {
@@ -153,6 +153,10 @@ export class Changes {
     });
   }
   owns(id: number): boolean { return !!this.job(id); }
+  stoppable(todo?: number): number[] {
+    return this.core.store.all<ChangeRow>("select * from deliveries where kind='change' and phase not in ('stopped','failed','blocked','delivered','manual')")
+      .filter(row => todo === undefined || requestOf(row).from.todo === todo).map(row => row.job_id);
+  }
   forJob(id: number) {
     const row = this.job(id);
     if (!row) return undefined;
@@ -227,7 +231,8 @@ export class Changes {
 
   private async stopReview(reviewId: string) {
     const ref = this.core.delivery?.get(reviewId)?.jobRef;
-    if (ref) await this.core.jobs.stopResult(Number(ref.slice(1))).catch(() => undefined);
+    return ref ? await this.core.jobs.stopResult(Number(ref.slice(1))).catch(() => ({ confirmed: false, text: "尚未确认独立复查停下" }))
+      : { confirmed: false, text: "找不到这次独立复查的回执" };
   }
 
   tick(): void {
@@ -513,7 +518,9 @@ export class Changes {
     if (row.phase === "unknown") return { confirmed: false, text: `J${id} 尚未确认停下` };
     const asking = this.core.store.tx(() => this.update(row, "stopped") ? this.row(row.delivery_id) : undefined);
     if (!asking) return { confirmed: false, text: `J${id} 状态变了，请重新核对` };
-    const result = row.phase === "editing" ? await this.core.jobs.stopRegistered(id) : { confirmed: true, text: `J${id} 已停` };
+    const child = row.phase === "reviewing" ? (JSON.parse(row.outcome_json ?? "{}") as Verdict).reviewId : undefined;
+    const result = row.phase === "editing" ? await this.core.jobs.stopRegistered(id)
+      : child ? await this.stopReview(child) : { confirmed: true, text: `J${id} 已停` };
     if (!this.core.dead) this.core.store.tx(() => {
       if (result.confirmed) {
         this.core.store.run("update jobs set state='stopped',ended_at=? where id=? and state='running'", this.core.clock.now(), id);

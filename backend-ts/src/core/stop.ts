@@ -6,7 +6,10 @@ type Ref = NonNullable<ReturnType<typeof parseRef>>;
 /** 停止：先关上关口，再停闹钟和授权，最后结束活，照实说停到了哪。按钮和 agent 走的是同一条路。 */
 export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): Promise<string> {
   const { t, store, gate, clock, alarms, jobs } = core;
-  if (ref.kind === "A") return gate.cancel(ref.id, why);
+  if (ref.kind === "A") {
+    const effect = core.effects?.stopAction(ref.id);
+    return effect ? (await effect).text : gate.cancel(ref.id, why);
+  }
   if (ref.kind === "J") return jobs.stop(ref.id);
   if (ref.kind === "G") return gate.setGrant(ref.id, "paused", turn);
   if (ref.kind === "R") {
@@ -25,13 +28,21 @@ export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): P
     store.run("update inbox set state='done', done_at=? where todo=? and who='self' and state='new'", clock.now(), ref.id);
     core.journal.add("stop", { text: `T${ref.id}：${why}` });
   });
-  for (const job of store.all("select id from jobs where state='running' and todo=?", ref.id)) lines.push(await jobs.stop(job.id));
+  const managed = stopManaged(core, ref.id);
+  lines.push(...await managed.results);
+  for (const job of store.all("select id from jobs where state='running' and todo=?", ref.id)) if (!managed.ids.has(job.id)) lines.push(await jobs.stop(job.id));
   return lines.join(core.language === "en" ? "; " : "；");
 }
 
 /** 点晚了的同意：要么还能凭它做一次，要么叫它再交一次的信还没看。 */
 const agreed = ({ store, clock }: Core) => store.all<{ id: number; todo: number | null }>(`select id, todo from grants g where kind in ('once','later') and state='agreed'
   and (latest_at>? or exists (select 1 from inbox where who='result' and state='new' and name='动作 A'||g.id)) order by id`, clock.now());
+
+function stopManaged(core: Core, todo?: number) {
+  const ids = new Set([...(core.changes?.stoppable(todo) ?? []), ...(core.effects?.stoppable(todo) ?? []),
+    ...(todo === undefined ? core.delivery?.stoppable() ?? [] : [])]);
+  return { ids, results: Promise.all([...ids].map(id => core.jobs.stop(id))) };
+}
 
 /** 全停。长期授权只是暂停，主人说继续才恢复；写好文字的提醒照响。turn 是主人在哪一回合里说的，那之后又说的话照看。 */
 export async function stopAll(core: Core, why: string, turn?: Turn): Promise<string> {
@@ -54,6 +65,8 @@ export async function stopAll(core: Core, why: string, turn?: Turn): Promise<str
     if (unread) lines.push(t("你有 {0} 句话我还没看，也不办了", unread));
     journal.add("stop", { text: `全停：${why}` });
   });
-  for (const job of store.all("select id from jobs where state='running'")) lines.push(await jobs.stop(job.id));
+  const managed = stopManaged(core);
+  lines.push(...await managed.results);
+  for (const job of store.all("select id from jobs where state='running'")) if (!managed.ids.has(job.id)) lines.push(await jobs.stop(job.id));
   return t("全停了。{0}", lines.length ? lines.join(core.language === "en" ? "; " : "；") : t("本来也没有在办的事"));
 }

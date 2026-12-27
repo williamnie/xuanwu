@@ -133,6 +133,14 @@ export class Effects {
   private row(id: string) { return this.core.store.get<EffectRow>("select * from delivery_effects where effect_id=?", id); }
   private job(id: number) { return this.core.store.get<EffectRow>("select * from delivery_effects where json_extract(plan_json,'$.nodeJobRef')=?", `J${id}`); }
   ownsJob(id: number): boolean { return !!this.job(id); }
+  stoppable(todo?: number): number[] {
+    return this.core.store.all<EffectRow>("select * from delivery_effects where state not in ('confirmed','void','notStarted','failed')")
+      .filter(row => todo === undefined || sourceOf(row).todoId === todo).map(row => Number(planOf(row).nodeJobRef.slice(1)));
+  }
+  stopAction(id: number): Promise<{ confirmed: boolean; text: string }> | undefined {
+    const row = this.core.store.get<EffectRow>("select * from delivery_effects where action_id=?", id);
+    return row ? this.stopJob(Number(planOf(row).nodeJobRef.slice(1))) : undefined;
+  }
 
   async stopJob(id: number): Promise<{ confirmed: boolean; text: string }> {
     const row = this.job(id);

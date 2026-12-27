@@ -95,6 +95,11 @@ export class Reviews {
   }
 
   owns(job: number): boolean { return !!this.core.store.get("select 1 from deliveries where job_id=? and kind='review'", job); }
+  stoppable(): number[] {
+    return this.core.store.all<{ job_id: number }>(
+      "select job_id from deliveries where kind='review' and source_key not like 'change:%' and phase not in ('done','failed','stopped')",
+    ).map(row => row.job_id);
+  }
   async selection(subjectKey: string, signal?: AbortSignal) {
     const target = await this.core.packages.find(one => one.reviewTarget)?.reviewTarget?.(subjectKey);
     if (!target) return undefined;

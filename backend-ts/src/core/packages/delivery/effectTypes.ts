@@ -47,6 +47,7 @@ export interface EffectSource {
   nodeId: string; cwd: string; oid: string; basis: string;
   limit: ChangeLimit; author: ChangeAuthor; repository: EffectRepo;
   profileRevision?: number;
+  todoId?: number;
 }
 export interface EffectsOptions {
   source(id: string): EffectSource | undefined;
