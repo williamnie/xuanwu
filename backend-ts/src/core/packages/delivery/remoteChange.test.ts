@@ -9,6 +9,10 @@ import type { Coder } from "../code.ts";
 import { openHands } from "../node/hands.ts";
 import { startNode } from "../node/node.ts";
 import { Nodes } from "../node/nodes.ts";
+import { openBoundChanges } from "../node/boundChange.ts";
+import type { ChangeStart } from "../node/deliveryChangeWire.ts";
+import { factsKey } from "./changeEvidence.ts";
+import type { ChangeFacts } from "./changeTypes.ts";
 
 let dir = "", lab: Bench | undefined, door: Door | undefined, nodes: Nodes | undefined, remote: Awaited<ReturnType<typeof startNode>> | undefined;
 afterEach(async () => {
@@ -52,9 +56,9 @@ test("受管改动只在指定节点开一次，丢启动回执且中枢重启�
     skew: () => 0, used() {}, seen() {}, press: { card() {}, cancel() {}, stop: async () => "" }, changed() {} });
   const token = devices.add("隔离执行机", "node").token;
   door.refresh();
-  let starts = 0, dropped = false;
+  let starts = 0, dropped = false, startReply: unknown;
   const complete = Promise.withResolvers<void>();
-  const coder: Coder = { id: "codex", name: "Fake Editor", strictResume: true, run(input) {
+  const coder: Coder = { id: "codex", name: "Fake Editor", strictResume: true, managedWrite: true, run(input) {
     starts++;
     expect(input.cwd).toBe(repo);
     expect(input.thread).toBeUndefined();
@@ -71,13 +75,17 @@ test("受管改动只在指定节点开一次，丢启动回执且中枢重启�
   const call = wire.request.bind(wire);
   wire.request = async (...args) => {
     const result = await call(...args);
-    if (args[1] === "core.change.start" && !dropped) { dropped = true; throw new Error("模拟丢掉启动回复"); }
+    if (args[1] === "core.change.start" && !dropped) { startReply = result; dropped = true; throw new Error("模拟丢掉启动回复"); }
     return result;
   };
   const task = "按要求修复文件说明。验收：运行 fixture.test.ts";
   workspace.core.gate.request("job_code", { task, project: "~/repo", machine: "隔离执行机" }, await workspace.turn("owner", task));
   await workspace.pass(6);
-  await until(() => { expect(starts).toBe(1); expect(dropped).toBe(true); });
+  await until(() => {
+    expect({ starts, dropped, startReply, phase: workspace.core.changes?.forJob(1)?.phase,
+      reason: workspace.core.changes?.forJob(1)?.reason, gate: workspace.core.gate.open().map(row => [row.state, row.note]) })
+      .toMatchObject({ starts: 1, dropped: true });
+  });
   await workspace.reboot();
   complete.resolve();
   await until(() => expect(workspace.core.changes!.forJob(1)?.phase).toBe("checking"));
@@ -87,3 +95,28 @@ test("受管改动只在指定节点开一次，丢启动回执且中枢重启�
   expect(readFileSync(join(repo, "file.md"), "utf8")).toBe("B");
   expect(starts).toBe(1);
 }, 20_000);
+
+test("节点在取证时先收停止，开工重放和重启仍回原停止记录", async () => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-change-stop-")));
+  const facts: ChangeFacts = { root: dir, gitDir: join(dir, ".git"), commonDir: join(dir, ".git"),
+    head: "a".repeat(40), branch: "refs/heads/main", objectFormat: "sha1", dirty: [], hasRemote: false };
+  const link = { nodeId: "fake-node", jobRef: "J7", deliveryId: "delivery", rev: 2, attemptId: "attempt" };
+  const request: ChangeStart = { v: 1, link, cwd: dir, task: "修改说明", gateRef: "A9", beforeKey: factsKey(facts),
+    limit: "local", options: {}, block: [], expiresAt: Date.now() + 20_000 };
+  const held = Promise.withResolvers<ChangeFacts>();
+  let starts = 0;
+  const make = () => openBoundChanges({ path: join(dir, "change.sqlite"), now: Date.now,
+    inspect: () => held.promise, launch: () => { starts++; return { stop: async () => 0 }; } });
+  const first = make();
+  const opening = first.start(request, () => true, () => {});
+  expect(await first.stop(link)).toMatchObject({ state: "stopped" });
+  held.resolve(facts);
+  expect(await opening).toMatchObject({ state: "stopped" });
+  first.close();
+  const restarted = make();
+  try {
+    expect(await restarted.start(request, () => true, () => {})).toMatchObject({ state: "stopped" });
+    expect(await restarted.start({ ...request, link: { ...link, rev: 3 } }, () => true, () => {})).toMatchObject({ state: "unknown" });
+    expect(starts).toBe(0);
+  } finally { restarted.close(); }
+});

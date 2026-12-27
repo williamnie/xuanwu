@@ -20,6 +20,9 @@ import { effectFacts, prepareEffectFacts } from "./boundEffects.ts";
 import type { EffectPlan, EffectSource, ReleaseProfile } from "../delivery/effectTypes.ts";
 import { readRemoteFacts } from "./remoteFacts.ts";
 import { openReleaseProbe } from "./releaseProbe.ts";
+import { Refused } from "../../turn.ts";
+import { openBoundChanges } from "./boundChange.ts";
+import { viewFacts } from "../delivery/changeEvidence.ts";
 
 export interface HandsOptions {
   watchClock?: CodeOptions["watchClock"];
@@ -33,7 +36,7 @@ export interface HandsOptions {
   releaseVerifier?: ReturnType<typeof openReleaseProbe>;
 }
 /** 一台电脑说自己有什么。 */
-export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; attemptReceipts?: true } }
+export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; attemptReceipts?: true; managedWrite?: string[] } }
 export type Hands = Awaited<ReturnType<typeof openHands>>;
 export const CHUNK = 1_000_000;
 const MOST = 200_000_000;
@@ -70,6 +73,20 @@ export async function openHands(o: HandsOptions) {
   ];
   const actions = new Map(packages.flatMap(pack => pack.actions).map(action => [action.name, action]));
   const workers = new Map(packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker]));
+  const changes = openBoundChanges({ path: join(o.dir, "change-receipts.db"), now: o.now,
+    inspect: async (ask, log) => viewFacts(await inspectTarget({ v: 1, kind: "local", includeDirty: true,
+      nodeId: ask.link.nodeId, deliveryId: ask.link.deliveryId, rev: ask.link.rev, attemptId: ask.link.attemptId, cwd: ask.cwd, block: ask.block,
+    }, { home, work, now: o.now, rules: rules(), log })),
+    launch(ask, before, observe, finish, log) {
+      const wanted = ask.author?.agent ?? ask.options.agent;
+      const coder = o.coders().find(one => one.managedWrite && !one.problem?.() && (!wanted ||
+        one.id === wanted.toLowerCase() || one.name.toLowerCase() === wanted.toLowerCase()));
+      if (!coder) throw new Refused("没有能安全接手这次修改的编辑器");
+      const { deliveryId, rev, attemptId, nodeId, jobRef } = ask.link;
+      return workers.get("code")!.start({ id: jobRef, task: ask.task, args: { ...ask.options, agent: coder.id, project: ask.cwd },
+        change: { deliveryId, rev, attemptId, nodeId, before, limit: ask.limit, author: ask.author }, observe, finish, log, progress() {} });
+    },
+  });
   return {
     work, home, packages, actions, workers, ear, repos, busy: code.busy, steps: code.steps,
     /** 这台做不了的原因。 */
@@ -80,13 +97,15 @@ export async function openHands(o: HandsOptions) {
       const coders = o.coders();
       return { os: process.platform, home, work, shell, coders: coders.map(({ id, name, problem, models }) => ({ id, name, problem: problem?.() ?? null, ...(models === false ? { models } : {}) })),
         sessions: sessions.now!().rows, working: sessions.working(), delivery: { v: 1, inspect: ["local", "candidate"], attemptReceipts: true,
-          readOnly: coders.filter(one => one.looks !== false && !one.problem?.() && one.readOnly?.(work, "review-check") === true).map(one => one.id) } };
+          readOnly: coders.filter(one => one.looks !== false && !one.problem?.() && one.readOnly?.(work, "review-check") === true).map(one => one.id),
+          managedWrite: coders.filter(one => one.managedWrite && !one.problem?.()).map(one => one.id) } };
     },
     inspectTarget: (ask: unknown, log: Log, signal?: AbortSignal, current = rules()) =>
       inspectTarget(ask, { home, work, rules: current, now: o.now, log, signal }),
     startReview: (ask: ReviewStart, log: Log, current = rules) => startBoundReview(ask,
       probe => inspectTarget(probe, { home, work, rules: current(), now: o.now, log }), reviews.start),
     reviewStatus: reviews.status, stopReview: reviews.stop, closeReviews: reviews.close,
+    changes,
     remoteFacts: (input: unknown) => readRemoteFacts(input, effectFactsOptions),
     effectFacts: (source: EffectSource, profile: ReleaseProfile, mode: "plan" | "verify") => effectFacts(source, profile, effectFactsOptions, mode),
     prepareEffect: (plan: EffectPlan) => effects.prepare(plan),

@@ -36,10 +36,11 @@ export interface Coder {
   /** 指定版本评审必须能实际强制只读。普通查问能力不能代替。 */
   readOnly?(cwd: string, job: string): boolean;
   strictResume?: boolean;
+  managedWrite?: boolean;
   /** false 是模型要在它自己那里定，派活时说了不算。 */
   models?: boolean;
   /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
-  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; beforeContinuation?(): void; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
+  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; managedEdit?: boolean; beforeContinuation?(): void; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
 }
 export interface CodeOptions {
   watchClock?: WatchClock;
@@ -187,6 +188,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           job: id, issueId: sheet.issueId, images: sheet.images, title, cwd: sheet.cwd, mode,
           prompt: retry ? "刚才长时间没动静，玄武停掉了那一轮。请先核对已经做过的事，按之前的交代接着做；做完了就把结果说一遍。" : prompt,
           whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, speed: sheet.speed, step,
+          ...(job.change && coder.managedWrite ? { managedEdit: true } : {}),
           ...(job.change?.author || job.effect ? { requireExistingSession: true, beforeContinuation: job.effect?.beforeContinuation } : {}),
         }),
         retry() {

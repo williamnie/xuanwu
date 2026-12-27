@@ -113,9 +113,9 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
   };
 }
 
-function policyOf(id: string, mode: Mode, cwd: string, job: string, version: string) {
+function policyOf(id: string, mode: Mode, cwd: string, job: string, version: string, managedEdit = false) {
   const { provider, transport, can, adapter } = OLD.find(one => one.provider === id)!;
-  return resolveExecutionPolicy({ contract: "xw.execution-policy.v1", access: mode === "look" ? "read-only" : "unrestricted-host", approval: "unattended" },
+  return resolveExecutionPolicy({ contract: "xw.execution-policy.v1", access: mode === "look" ? "read-only" : managedEdit ? "provider-native-development" : "unrestricted-host", approval: "unattended" },
     { cwd, invocationRef: `core:${job}`, projectId: "", providerId: asProviderId(provider), providerVersion: version, source: "local-user", transport }, can, adapter);
 }
 
@@ -134,7 +134,7 @@ function payload(event: ProviderEvent): Record<string, any> {
 /** 老执行层的一家，换成派活要的样子。 */
 export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles = threadTitles()): Coder {
   const id = String(provider.id), known = OLD.find(one => one.provider === id)!;
-  return { id: known.id, name: known.name, looks: !("looks" in known), strictResume: id === "codex" && typeof provider.recover === "function",
+  return { id: known.id, name: known.name, looks: !("looks" in known), strictResume: id === "codex" && typeof provider.recover === "function", managedWrite: id === "codex",
     readOnly(cwd, job) {
       if (id !== "codex" || provider.runtimeStatus?.().ready === false) return false;
       try {
@@ -280,7 +280,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       if (asked.requireExistingSession && (id !== "codex" || !thread || !provider.recover)) throw new Error("无法确认接回原来的代码会话");
       const usual = picked(), model = asked.model ?? usual.model, effort = asked.effort ?? usual.effort, issueId = asked.issueId ?? Number(job.replace(/\D/g, ""));
       selected = model;
-      const input: ProviderRunInput = { issueId, projectId: "xuanwu-core", cwd, prompt: clean(prompt), model, reasoningEffort: effort, ...(id === "codex" && asked.speed ? { serviceTier: TIER[asked.speed] } : {}), onEvent, policy: policyOf(id, mode, cwd, job, provider.runtimeStatus?.().version ?? "") };
+      const input: ProviderRunInput = { issueId, projectId: "xuanwu-core", cwd, prompt: clean(prompt), model, reasoningEffort: effort, ...(id === "codex" && asked.speed ? { serviceTier: TIER[asked.speed] } : {}), onEvent, policy: policyOf(id, mode, cwd, job, provider.runtimeStatus?.().version ?? "", asked.managedEdit) };
       if ((id === "codex" || id === "antigravity") && asked.images?.length) {
         input.images = asked.images.map(path => ({ type: "localImage", path, detail: "high" }));
       }

@@ -26,6 +26,7 @@ import { Busy, Refused } from "../../turn.ts";
 import { type About, CHUNK, type Hands } from "./hands.ts";
 import type { AboutAsk, EarAsk, JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
 import { INSPECT_METHOD, INSPECT_TIMEOUT, type InspectResult, inspectAnswer, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
+import { remoteChangeClient } from "./remoteChangeClient.ts";
 import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewReceipt, isReviewStart, reviewStart } from "./deliveryReviewWire.ts";
 import { detectReleaseTarget, localEffects, preflightChange } from "./deliveryClient.ts";
 import type { ChangeFacts, ChangeTarget } from "../delivery/changeTypes.ts";
@@ -41,14 +42,11 @@ interface Live { job: Job; node: string; ref: string; /** 在哪个目录里干�
 interface Book { acts: Array<[act: string, node: string, call: string]>; jobs: Record<string, { node: string; ref: string; uploading?: boolean }> }
 
 export const HERE = "本机";
-/** 带到别的电脑去的技能最多这么大。 */
 const SKILL_MOST = 20_000_000;
-/** 占代码活名额的。 */
 const CODE = ["code", "code_look"];
 /** 别的电脑隔多久扫一遍有哪些仓库。别的情况 20 秒问一次。 */
 const SCAN = 30 * MINUTE;
 const text = (error: unknown) => error instanceof Error ? error.message : String(error);
-
 /**
  * 别的电脑。它们主动连过来，这里只管把动作和活送到写明的那一台，把过程和结果接回来。
  * 要不要做、谁点过头，跟在本机做一样，都先过关口。
@@ -216,15 +214,21 @@ export class Nodes {
     return link.nodeId === "local" ? this.o.hands.stopReview(link) : await this.reviewRequest(link, REVIEW_STOP, { v: 1, link });
   }
   private async reviewRequest(link: ReviewLink, method: string, args: unknown, timeout = INSPECT_TIMEOUT): Promise<ReviewReceipt> {
-    const id = link.nodeId, generation = this.connections.get(id);
+    const result = await this.deliveryCall(link.nodeId, method, args, timeout);
+    return isReviewReceipt(result, link) ? result : { link, state: "unknown" };
+  }
+  private async deliveryCall(id: string, method: string, args: unknown, timeout: number) {
+    const generation = this.connections.get(id);
     const matches = () => !this.closed && generation === this.connections.get(id) && this.all().some(one => one.id === id);
     if (generation && matches()) {
       const result = await this.hub.request(id, method, args, timeout).catch(() => undefined);
-      if (matches() && isReviewReceipt(result, link)) return result;
+      if (matches()) return result;
     }
-    return { link, state: "unknown" };
   }
-  /** 一个代码活的过程，在哪台做的就去哪台拿。 */
+  readonly remoteChanges = remoteChangeClient((...args) => this.deliveryCall(...args), id => {
+    const cap = this.abouts.get(id)?.delivery;
+    return this.online(id) && !!this.connections.get(id) && cap?.v === 1 && cap.attemptReceipts === true && Array.isArray(cap.managedWrite) && !!cap.managedWrite.length;
+  });
   async steps(job: string): Promise<RunSteps> {
     const known = this.book.jobs[job], node = known && this.o.devices.all().find(one => one.id === known.node);
     if (!known) return await this.o.hands.steps(job);
@@ -236,7 +240,6 @@ export class Nodes {
       throw new Refused(why.startsWith("unknown method") ? `${node.name} 上的玄武是老版本，更新以后才看得到过程` : /did not answer|is offline/.test(why) ? `${node.name} 没回音，过一会儿再看` : why);
     }
   }
-  /** 撤掉的马上断，它那边的活先叫停。 */
   refresh(): void {
     const good = new Set(this.all().map(device => device.id));
     for (const one of [...this.live.values()]) if (!good.has(one.node)) {

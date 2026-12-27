@@ -1,0 +1,13 @@
+import { createHash } from "node:crypto";
+import { Refused } from "../../turn.ts";
+import type { InspectResult } from "../node/deliveryWire.ts";
+import type { ChangeFacts } from "./changeTypes.ts";
+
+export function viewFacts(got: InspectResult): ChangeFacts {
+  if (!got.ok) throw new Refused(got.reason === "notGit" ? "这里没有可核对的 Git 版本" : "没能完整核对工作区和暂存区");
+  if (got.kind !== "local" || got.facts.dirty === undefined || got.facts.hasRemote === undefined) throw new Refused("没有完整的工作区快照");
+  const { recent: _recent, history: _history, ...facts } = got.facts;
+  return { ...facts, dirty: got.facts.dirty, hasRemote: got.facts.hasRemote };
+}
+export const factsKey = ({ root, gitDir, commonDir, branch, objectFormat, head, dirty, hasRemote }: ChangeFacts) =>
+  createHash("sha256").update(JSON.stringify([root, gitDir, commonDir, branch, objectFormat, head, dirty, hasRemote])).digest("hex");

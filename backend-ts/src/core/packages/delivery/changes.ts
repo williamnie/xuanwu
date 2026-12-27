@@ -1,16 +1,18 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { redactSensitiveText } from "../../../util/redact.ts";
 import type { Core } from "../../core.ts";
 import type { JobState } from "../../package.ts";
 import { Refused } from "../../turn.ts";
 import { forbidsCommit } from "../code.ts";
-import type { InspectResult } from "../node/deliveryWire.ts";
 import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
 import { createDeliveryStore } from "./store.ts";
 import { type ChangeCheck, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
 import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { changeSnapshot } from "../../followup/takeovers.ts";
+import { factsKey, viewFacts } from "./changeEvidence.ts";
+import type { ChangeReceipt, ChangeReport } from "../node/deliveryChangeWire.ts";
+import { editStart } from "./remoteChanges.ts";
 
 type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
 interface ChangeRow {
@@ -33,7 +35,6 @@ const message = (err: unknown, fallback: string) => err instanceof Refused ? err
 const note = (text: string) => redactSensitiveText(text).slice(0, 4000);
 const terminal = (state: Phase) => state === "stopped" || state === "failed" || state === "blocked" || state === "delivered" || state === "manual";
 const editKeys = ["project", "machine", "agent", "model", "effort", "speed", "issueId", "issueRev"] as const;
-
 function parseTask(original: string): { task: string; error?: string } {
   const parts = original.split(/(?<=[，。；,;\n])/);
   const removal = /^(?:(?:修完|改完|做完|完成后)[，、\s]*)?(?:请)?(?:先|直接|就)?(?:推上去|推送|上线|部署|发布|发版|提(?:个)?(?:PR|MR))$/i;
@@ -41,24 +42,15 @@ function parseTask(original: string): { task: string; error?: string } {
   const safe = parts.filter(part => !removal.test(part.trim().replace(/[，。；,;]+$/, "").trim())).join("").trim().replace(/[，。；,;]+$/, "");
   return safe && !mentions.test(safe) ? { task: safe } : { task: "", error: "没法把修改要求和对外操作分清，请先说明只改什么" };
 }
-
-const viewFacts = (got: InspectResult): ChangeFacts => {
-  if (!got.ok) throw new Refused(got.reason === "notGit" ? "这里没有可核对的 Git 版本" : "没能完整核对工作区和暂存区");
-  if (got.kind !== "local" || got.facts.dirty === undefined || got.facts.hasRemote === undefined) throw new Refused("没有完整的工作区快照");
-  const { recent: _recent, ...facts } = got.facts;
-  return { ...facts, dirty: got.facts.dirty, hasRemote: got.facts.hasRemote };
-};
-
 const matches = (old: ChangeFacts, after: ChangeFacts) => old.root === after.root && old.gitDir === after.gitDir
   && old.commonDir === after.commonDir && old.branch === after.branch && old.objectFormat === after.objectFormat;
-const factsKey = ({ root, gitDir, commonDir, branch, objectFormat, head, dirty, hasRemote }: ChangeFacts) =>
-  createHash("sha256").update(JSON.stringify([root, gitDir, commonDir, branch, objectFormat, head, dirty, hasRemote])).digest("hex");
 
 export class Changes {
   private readonly pending = new Set<string>();
   private readonly observations = new Map<string, Set<Promise<void>>>();
   private readonly args = new Map<string, Pick<Record<string, unknown>, "issueTitle" | "issueImages">>();
   private readonly abort = new AbortController();
+  private readonly polled = new Map<string, number>();
   constructor(private readonly core: Core, private readonly transport: ChangeTransport) {
     const { store } = core;
     createDeliveryStore(store);
@@ -83,6 +75,9 @@ export class Changes {
       if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='profile_json'")) {
         store.run("alter table delivery_attempts add column profile_json text");
       }
+      if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='stop_requested'")) {
+        store.run("alter table delivery_attempts add column stop_requested integer not null default 0");
+      }
     });
   }
 
@@ -102,7 +97,6 @@ export class Changes {
     queueMicrotask(() => this.kick(row));
     return row.job_id;
   }
-
   openTakeover(task: string, target: ChangeTarget, actionId: number, todo: number, rev: number, proof: { checkpoint: string; fingerprint: string }): number {
     const gate = this.core.gate.row(actionId);
     if (!gate || gate.state !== "done" || gate.action !== "takeover_edit" || gate.todo !== todo || JSON.parse(gate.args).rev !== rev) {
@@ -116,7 +110,6 @@ export class Changes {
     queueMicrotask(() => this.kick(row));
     return row.job_id;
   }
-
   private reserve(key: string, request: Request): ChangeRow {
     const { core } = this, { store, clock } = core, { target, original, from } = request, content = JSON.stringify(request);
     const row = store.tx(() => {
@@ -134,12 +127,11 @@ export class Changes {
     });
     return row;
   }
-
   private row(id: string) { return this.core.store.get<ChangeRow>("select * from deliveries where delivery_id=? and kind='change'", id); }
   private job(id: number) { return this.core.store.get<ChangeRow>("select * from deliveries where job_id=? and kind='change'", id); }
   private attempt(row: ChangeRow) {
-    return this.core.store.get<{ baseline_json: string | null; receipt_json: string | null; repair_json: string | null }>(
-      "select baseline_json,receipt_json,repair_json from delivery_attempts where attempt_id=?", row.attempt_id);
+    return this.core.store.get<{ baseline_json: string | null; receipt_json: string | null; repair_json: string | null; stop_requested: number }>(
+      "select baseline_json,receipt_json,repair_json,stop_requested from delivery_attempts where attempt_id=?", row.attempt_id);
   }
   effectSource(id: string): EffectSource | undefined {
     const row = this.row(id);
@@ -256,12 +248,13 @@ export class Changes {
   }
 
   tick(): void {
-    for (const row of this.core.store.all<ChangeRow>("select * from deliveries where kind='change' and phase in ('preparing','editing','capturing','verifying','reviewing') order by updated_at limit 50")) this.kick(row);
+    for (const row of this.core.store.all<ChangeRow>("select * from deliveries where kind='change' and phase in ('preparing','editing','unknown','capturing','verifying','reviewing') order by updated_at limit 50")) this.kick(row);
   }
   close(): void { this.abort.abort(); }
 
   private kick(row: ChangeRow): void {
     if (this.core.dead || this.pending.has(row.delivery_id)) return;
+    if ((row.phase === "editing" || row.phase === "unknown") && requestOf(row).target.nodeId !== "local") { this.poll(row); return; }
     if (row.phase === "editing") {
       if (!this.core.jobs.active(row.job_id)) this.update(row, "unknown", "没有确认上次改动是否停下，先保留原记录");
       return;
@@ -276,6 +269,37 @@ export class Changes {
       if (now?.phase === "preparing" || now?.phase === "capturing") this.end(now, "blocked", message(error, "这次没能核对改动范围"));
       else if (now?.phase === "verifying" || now?.phase === "reviewing") this.finalize(now, "blocked", message(error, "最后没能核对待交付版本"));
     }).finally(() => this.pending.delete(id));
+  }
+  private link(row: ChangeRow) {
+    return { deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: requestOf(row).target.nodeId, jobRef: `J${row.job_id}` };
+  }
+  private poll(row: ChangeRow) {
+    const remote = this.transport.remoteChanges, then = this.polled.get(row.attempt_id) ?? 0;
+    if (!remote || Date.now() - then < 2000) return;
+    this.polled.set(row.attempt_id, Date.now());
+    const stopping = !!this.attempt(row)?.stop_requested, link = this.link(row);
+    this.pending.add(row.delivery_id);
+    void (stopping ? remote.stop(link) : remote.status(link)).then(outcome => this.remoteResult(row, outcome)).catch(() => undefined)
+      .finally(() => this.pending.delete(row.delivery_id));
+  }
+  private remoteResult(row: ChangeRow, receipt: ChangeReceipt) {
+    if (this.core.dead) return;
+    const current = this.row(row.delivery_id), { store, clock } = this.core;
+    if (!current || current.attempt_id !== row.attempt_id || current.rev !== row.rev || !["editing", "unknown"].includes(current.phase)) return;
+    const stopping = !!this.attempt(current)?.stop_requested;
+    if (receipt.state === "unknown" || stopping && receipt.state === "running") {
+      if (current.phase === "editing") this.update(current, "unknown", receipt.state === "unknown" ? receipt.reason ?? "原电脑还没回改动结果" : "还没确认停下");
+    } else if (stopping || receipt.state === "stopped") {
+      store.tx(() => {
+        if (!this.update(current, "stopped", "原电脑已回话，工作区保留")) return;
+        store.run("update jobs set state='stopped',ended_at=? where id=? and state='running'", clock.now(), row.job_id);
+        store.run("delete from delivery_claims where attempt_id=?", row.attempt_id);
+      });
+    } else if (receipt.state === "notStarted") this.end(current, "blocked", receipt.reason ?? "执行机没有开工");
+    else if (receipt.state === "done") this.completed(current, receipt.ok, receipt.said, undefined, receipt);
+    else if (current.phase === "unknown") this.update(current, "editing");
+    if (receipt.state === "done" || receipt.state === "notStarted" || receipt.state === "stopped") this.polled.delete(row.attempt_id);
+    this.core.changed();
   }
 
   private update(row: ChangeRow, phase: Phase, reason: string | null = null): boolean {
@@ -312,7 +336,7 @@ export class Changes {
     if (core.dead) return;
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
     if (before.hasRemote && !preflight) return this.end(row, "blocked", "还没核清推上去会不会自动上线，先把风险说清再改");
-    if (target.nodeId !== "local") return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
+    if (target.nodeId !== "local" && !this.transport.remoteChanges) return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
     const takeover = request.takeover;
     if (takeover && (changeSnapshot(before) !== takeover.fingerprint || !request.from.todo ||
       !await core.takeovers?.mayLaunch(request.from.todo, takeover.actionId, takeover.checkpoint))) {
@@ -332,6 +356,12 @@ export class Changes {
     });
     if (!reserved) return;
     if (!this.attempt(reserved)?.baseline_json) return this.end(reserved, "blocked", "同一个项目上还有一件事没核清，暂时不派第二个");
+    if (target.nodeId !== "local") {
+      const start = editStart(this.link(reserved), target, request.args, before, limit, request.act, request.task, repair?.author);
+      const outcome = await this.transport.remoteChanges!.start(start).catch(() => undefined);
+      if (outcome) this.remoteResult(reserved, outcome);
+      return;
+    }
     const bound = { deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: target.nodeId, before, limit, author: repair?.author };
     const args = { ...request.args, project: target.cwd, ...(repair && request.issue ? { issueTitle: async () => null } : this.args.get(row.delivery_id)) };
     this.args.delete(row.delivery_id);
@@ -370,14 +400,17 @@ export class Changes {
     pending.add(seen);
   }
 
-  private completed(row: ChangeRow, ok: boolean, text: string, failure?: JobState["failure"]) {
+  private completed(row: ChangeRow, ok: boolean, text: string, failure?: JobState["failure"], remote?: ChangeReport) {
     if (this.core.dead) return;
     const { store } = this.core;
     const changed = store.tx(() => {
       if (!this.update(row, "capturing")) return false;
       const author = JSON.parse(this.attempt(row)?.receipt_json ?? "{}") as Partial<EditReceipt>;
+      if (remote) for (const fact of remote.evidence) store.insert("delivery_evidence", { attempt_id: row.attempt_id, command: fact.command,
+        exit_code: fact.code, observed_at: remote.observedAt, observed_key: fact.observedKey });
       store.run("update delivery_attempts set receipt_json=? where attempt_id=?",
-        JSON.stringify({ ...author, ok, said: note(text), failure: failure && { agent: failure.agent, problem: note(failure.problem), stalled: failure.stalled } }), row.attempt_id);
+        JSON.stringify({ ...author, ...(remote ? { agent: remote.agent, thread: remote.thread } : {}), ok, said: note(text),
+          failure: failure && { agent: failure.agent, problem: note(failure.problem), stalled: failure.stalled } }), row.attempt_id);
       return true;
     });
     if (!changed) return;
@@ -543,6 +576,13 @@ export class Changes {
   async stopJob(id: number): Promise<{ confirmed: boolean; text: string }> {
     const row = this.job(id);
     if (!row || terminal(row.phase)) return { confirmed: true, text: `J${id} 已结束` };
+    if (requestOf(row).target.nodeId !== "local" && (row.phase === "editing" || row.phase === "unknown") && this.transport.remoteChanges) {
+      this.core.store.run("update delivery_attempts set stop_requested=1 where attempt_id=?", row.attempt_id);
+      const found = await this.transport.remoteChanges.stop(this.link(row)).catch(() => undefined);
+      if (found) this.remoteResult(row, found);
+      const confirmed = !this.core.dead && this.row(row.delivery_id)?.phase === "stopped";
+      return { confirmed, text: confirmed ? `J${id} 已确认停下，原目录保留` : `J${id} 尚未确认停下，连到原机再查` };
+    }
     if (row.phase === "unknown") return { confirmed: false, text: `J${id} 尚未确认停下` };
     const asking = this.core.store.tx(() => this.update(row, "stopped") ? this.row(row.delivery_id) : undefined);
     if (!asking) return { confirmed: false, text: `J${id} 状态变了，请重新核对` };

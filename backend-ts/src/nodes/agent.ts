@@ -101,9 +101,11 @@ export class NodeAgent {
   private flushRetry: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private pairedNodeId?: string;
+  private streamIdentity?: symbol;
   private readonly abort = new AbortController();
 
   get nodeId(): string | undefined { return this.pairedNodeId; }
+  get stream(): symbol | undefined { return this.streamIdentity; }
 
   constructor(private readonly options: NodeAgentOptions) {
     this.allowedRoots = options.allowedRoots.map((root) => resolve(root));
@@ -126,7 +128,9 @@ export class NodeAgent {
         }
         backoff = RECONNECT_MIN_MS;
         void this.flush();
-        await this.consumeStream();
+        this.streamIdentity = Symbol();
+        try { await this.consumeStream(); }
+        finally { this.streamIdentity = undefined; }
       } catch (error) {
         if (error instanceof NodeAgentFatalError || this.stopped) {
           if (!this.stopped) throw error;
@@ -142,6 +146,7 @@ export class NodeAgent {
 
   stop(): void {
     this.stopped = true;
+    this.streamIdentity = undefined;
     clearTimeout(this.flushRetry);
     this.abort.abort();
   }
