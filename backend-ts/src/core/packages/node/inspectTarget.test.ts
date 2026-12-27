@@ -91,6 +91,15 @@ test("坏掉的对象不会回退到当前文件", async () => {
   expect(existsSync(join(repo, "docs/[unit].md"))).toBe(true);
 });
 
+test("部分克隆或承诺对象不能给交付盖完整证据章", async () => {
+  const hands = await makeHands();
+  git("config", "remote.fixture.promisor", "true");
+  expect(await hands.inspectTarget(candidate(), log)).toMatchObject({ ok: false, reason: "unsupported" });
+  git("config", "--unset", "remote.fixture.promisor");
+  writeFileSync(join(repo, ".git/objects/pack/pack-fixture.promisor"), "");
+  expect(await hands.inspectTarget(candidate(), log)).toMatchObject({ ok: false, reason: "unsupported" });
+});
+
 test("下一版从完整基线逐页按顺序核实路径，近期列表之外的提交也看得到", async () => {
   const base = git("rev-parse", b + "^");
   for (let i = 0; i < 25; i++) {
