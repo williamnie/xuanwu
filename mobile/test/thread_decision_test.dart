@@ -40,6 +40,29 @@ class _Recorder extends DemoFeedRepository {
 }
 
 void main() {
+  testWidgets('等版未选提交时显示提示，选中后才可提交', (tester) async {
+    final target = AppCard.fromJson({
+      ...card().toJson(),
+      'intent': 'watch_pick',
+      'primary': {'label': '看这一版', 'decision': 'approve'},
+      'secondary': [],
+      'choices': [{'id': 'candidate-B', 'label': '候选 B'}],
+    });
+    final repo = _Recorder(target);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [feedRepositoryProvider.overrideWithValue(repo)],
+      child: MaterialApp(theme: buildXwTheme(Brightness.light), home: const ThreadScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('请先选一个提交'), findsOneWidget);
+    expect(repo.requests, isEmpty);
+    await tester.tap(find.text('候选 B'));
+    await tester.pumpAndSettle();
+    expect(find.text('看这一版'), findsOneWidget);
+    await tester.tap(find.text('看这一版'));
+    await tester.pumpAndSettle();
+    expect(repo.requests.single.choiceId, 'candidate-B');
+  });
   test('真实回复只拆 source 最末的平台段，保留群名并拦住空去向', () {
     expect(card(reply: true, source: '支付 · 夜班 · dingtalk').destination, '支付 · 夜班');
     expect(card(reply: true, source: '孟浩 · 钉钉').primaryLabel, '发到 孟浩');
