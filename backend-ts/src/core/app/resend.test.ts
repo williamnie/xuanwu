@@ -17,7 +17,7 @@ async function open(steps: FauxResponseStep[]) {
   const pair = async (name: string) => {
     const uri = new URL((await (await post("pair", { name, kind: "phone" })).json() as { uri: string }).uri);
     const base = `http://127.0.0.1:${new URL(uri.searchParams.get("hub")!).port}/api/app/messages`, authorization = `Bearer ${uri.searchParams.get("token")}`;
-    return (text: string, key?: string, accept = "application/json") => fetch(base, { method: "POST", headers: { authorization, accept, "content-type": "application/json", ...(key ? { "idempotency-key": key } : {}) }, body: JSON.stringify({ text }) });
+    return (text: string, key?: string, accept = "application/json", attachments?: string[]) => fetch(base, { method: "POST", headers: { authorization, accept, "content-type": "application/json", ...(key ? { "idempotency-key": key } : {}) }, body: JSON.stringify({ text, attachments }) });
   };
   return { post, pair };
 }
@@ -62,4 +62,21 @@ test("网页：没发成又原样再发用同一个编号；发成了、改过�
   expect(later).not.toBe(next);
   now += 11 * 60_000;
   expect(key.of("继续")).not.toBe(later);
+});
+
+test("只发附件丢了回执后原样重试，返回原消息；同号换附件或正文要拒绝", async () => {
+  const { pair } = await open([say("已收到")]);
+  const phone = await pair("手机");
+  const file = await lab!.core.attachments.add(new File(["示例"], "资料.txt"));
+  const send = (text: string, id: string) => phone(text, "file-only", "application/json", [id]);
+  const first = await send("", file.id);
+  expect(first.status).toBe(200);
+  const { turn_id } = await first.json() as { turn_id: string };
+  await lab!.core.idle();
+  const retry = await send("", file.id);
+  expect(retry.status).toBe(200);
+  expect(await retry.json()).toMatchObject({ ok: true, turn_id });
+  expect((await send("换了正文", file.id)).status).toBe(409);
+  expect((await send("", crypto.randomUUID())).status).toBe(409);
+  expect(spoken()).toEqual([""]);
 });

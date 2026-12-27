@@ -46,3 +46,23 @@ test("已经在倒数的动作不计入待决事项", async () => {
   expect(subjectsOf(core).counts.waiting).toBe(0);
   expect(feedOf(core, 0).status.waiting).toBe(0);
 });
+
+test("待回答的老问题排到第 101 条，也能从手机、网页和详情打开，列表仍按合同限 100 条", async () => {
+  const { core, todo, clock } = lab = await bench();
+  const id = todo(true, "该发给谁");
+  core.store.run("update todos set next_kind='ask_owner',next_text='发给哪个团队？' where id=?", id);
+  clock.set(clock.now() + 1000);
+  for (let i = 0; i < 100; i++) core.todos.change("todo:new", "0", { op: "create", title: "后来记的事 " + i });
+  const phone = feedOf(core, 0);
+  expect(phone.status.waiting).toBe(1);
+  expect(phone.items.some(one => one.type === "card" && one.card.intent === "subject_question" && one.card.headline === "该发给谁")).toBe(true);
+  const web = stateOf(core, { real: true, asks: [], bare: false, browsers: [], skew: 0, forwarding: false,
+    problem: null, devices: [], plugins: [], pages: [], spokeIn: null });
+  expect(web.todos.find(one => one.ref === "T" + id)?.asking).toBe(true);
+  expect(web.subjectQuestions?.[0].subjectKey).toBe(`todo:${id}:question`);
+  const { readSubjects } = await import("./subjectRoutes.ts");
+  const query = async (suffix: string) => await (await readSubjects(core, "subjects", new URL("http://localhost/api/subjects" + suffix),
+    { actor: "fixture", current: () => true })).json();
+  expect(await query("?key=todo:" + id)).toMatchObject({ row: { title: "该发给谁" } });
+  expect((await query("") as { rows: unknown[] }).rows).toHaveLength(100);
+});
