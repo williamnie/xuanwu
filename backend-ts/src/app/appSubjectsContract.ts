@@ -77,6 +77,10 @@ export const AppPickWatchCommitSchema = Type.Object({
 export const AppTakeoverSchema = Type.Object({
   op: Type.Literal("takeover"), subjectKey: key, version, requestId, instruction: text(2000),
 }, { ...strict, $id: "app.takeover_session.v1" });
+export const AppCheckWatchSchema = Type.Object({
+  op: Type.Literal("checkNow"), subjectKey: todoKey, version, requestId,
+}, { ...strict, $id: "app.check_watch.v1" });
+export type AppCheckWatch = Static<typeof AppCheckWatchSchema>;
 export type AppWatchNext = Static<typeof AppWatchNextSchema>;
 export type AppPickWatchCommit = Static<typeof AppPickWatchCommitSchema>;
 export type AppTakeover = Static<typeof AppTakeoverSchema>;

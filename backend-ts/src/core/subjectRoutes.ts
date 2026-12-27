@@ -1,6 +1,6 @@
 import { Value } from "@sinclair/typebox/value";
-import { AppAnswerSubjectSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema,
-  type AppAnswerSubject, type AppPickWatchCommit, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTakeover, type AppTodoChange, type AppWatchNext } from "../app/appSubjectsContract.ts";
+import { AppAnswerSubjectSchema, AppCheckWatchSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema,
+  type AppAnswerSubject, type AppCheckWatch, type AppPickWatchCommit, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTakeover, type AppTodoChange, type AppWatchNext } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import { projectSubjects, subjectProjection, subjectVersion } from "./subjects.ts";
 import { localInstant } from "./followup/time.ts";
@@ -31,6 +31,10 @@ export async function readSubjects(core: Core, path: string, url: URL, owner: Su
     return found ? json(JSON.parse(found.result_json)) : notFound();
   }
   const key = url.searchParams.get("key"), view = url.searchParams.get("view");
+  if (view === "watch") {
+    const detail = key && core.watches.read(key);
+    return detail ? json(detail) : notFound();
+  }
   if (view === "sessionTask") {
     const detail = key && core.sessionTasks?.read(key);
     return detail ? json(detail) : notFound();
@@ -91,6 +95,7 @@ function reviewFields(args: AppSubjectReview) {
 }
 
 export async function writeSubject(core: Core, body: unknown, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
+  if (Value.Check(AppCheckWatchSchema, body)) return checkWatch(core, body, owner);
   if (Value.Check(AppWatchNextSchema, body) || Value.Check(AppPickWatchCommitSchema, body) || Value.Check(AppTakeoverSchema, body)) return await updateSessionTask(core, body, owner);
   if (Value.Check(AppReplySessionSchema, body)) {
     if (!owner.current()) return unauthorized();
@@ -160,6 +165,30 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
         actor, requestId, subjectKey, "review", version, hash, "applied", JSON.stringify(answer), now, now);
       return json(answer);
     });
+  } catch (error) {
+    if (error instanceof Refused) return problem(409, error.message);
+    throw error;
+  }
+}
+
+function checkWatch(core: Core, body: AppCheckWatch, owner: SubjectOwner) {
+  if (!owner.current()) return unauthorized();
+  const { subjectKey, version, op, requestId } = body, { actor } = owner;
+  const hash = subjectVersion([op, subjectKey, version]);
+  let row: ReturnType<Core["watches"]["canCheck"]> | undefined;
+  try {
+    const response = core.store.tx(() => {
+      const previous = receipt(core, actor, requestId);
+      if (previous) return previous.payload_hash === hash ? json(JSON.parse(previous.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上");
+      row = core.watches.canCheck(subjectKey, version);
+      const answer = { requestId, subjectKey, state: "applied", result: { todoId: row.id, rev: row.rev } };
+      const now = core.clock.now();
+      core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)",
+        actor, requestId, subjectKey, op, version, hash, answer.state, JSON.stringify(answer), now, now);
+      return json(answer);
+    });
+    if (row) core.watches.check(row);
+    return response;
   } catch (error) {
     if (error instanceof Refused) return problem(409, error.message);
     throw error;

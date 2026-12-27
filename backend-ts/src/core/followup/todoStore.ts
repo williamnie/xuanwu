@@ -14,6 +14,7 @@ export function migrateTodos(store: Store, now: number): void {
       report_by: "integer", reported_at: "integer", finish_when: "text",
       question_rev: "integer not null default 0", question_choices: "text not null default '[]'",
       session_task: "text", takeover_key: "text",
+      watch_mode: "text", watch_rule: "text", period_key: "text",
     })) add("todos", name, value);
     const migrate = add("alarms", "purpose", "text");
     add("alarms", "todo_rev", "integer");

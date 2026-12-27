@@ -1,6 +1,7 @@
 import type { Row, Store } from "./db.ts";
 import type { Attached } from "./attachments.ts";
 import type { Clock } from "./clock.ts";
+import type { WatchRecord } from "./followup/watchTypes.ts";
 
 export type Who = "owner" | "other" | "ai" | "self" | "result" | "feed";
 export interface Letter {
@@ -12,6 +13,8 @@ export interface Letter {
   keep?: string;
   /** 插件名加稳定账号。只有名字时留空，不参与长期授权。 */
   sender?: string;
+  /** 插件从原始消息提取的引用，独立于普通收件箱的正文和分拣。 */
+  observed?: WatchRecord[];
 }
 export interface Mail extends Row {
   id: number; who: Who; name: string; channel: string; body: string; note: string | null;

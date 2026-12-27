@@ -20,6 +20,7 @@ import { type Sorter, Sorting } from "./sort.ts";
 import { stopAll, stopOne } from "./stop.ts";
 import { SessionTasks } from "./followup/sessionTasks.ts";
 import { Takeovers } from "./followup/takeovers.ts";
+import { WatchEvents } from "./followup/events.ts";
 import { parseRef, Refused, type Turn } from "./turn.ts";
 import { Reviews } from "./packages/delivery/reviews.ts";
 import type { ReviewTransport } from "./packages/delivery/reviewTypes.ts";
@@ -87,6 +88,7 @@ export class Core {
   readonly sessionTasks?: SessionTasks;
   readonly changes?: Changes;
   readonly takeovers?: Takeovers;
+  readonly watches: WatchEvents;
   readonly effects?: Effects;
   readonly sorting: Sorting;
   readonly attachments: Attachments;
@@ -108,6 +110,7 @@ export class Core {
     this.attachments = new Attachments(join(options.dir, "uploads"), join(options.dir, "work"), this.store);
     this.alarms = new Alarms(this.store, this.clock);
     this.todos = new Todos(this);
+    this.watches = new WatchEvents(this);
     this.snoozes = new Snoozes(this);
     for (const action of options.packages.flatMap(pack => pack.actions)) this.actions.set(action.name, action);
     this.jobs = new Jobs(this, new Map(options.packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker])));
@@ -259,7 +262,10 @@ export class Core {
   deliver(letter: Letter): void {
     if (this.dead) return;
     if (letter.who === "owner") throw new Error("只有主人的入口能标成主人");
-    this.inbox.put(letter, this.sorting.takes(letter));
+    this.store.tx(() => {
+      this.inbox.put(letter, this.sorting.takes(letter));
+      if (letter.observed?.length) this.watches.receive(letter.observed);
+    });
     this.changed();
     this.sorting.kick();
     this.loop.kick();
@@ -289,6 +295,7 @@ export class Core {
     this.snoozes.tick();
     this.sessionTasks?.tick();
     this.takeovers?.tick();
+    this.watches.tick();
     this.delivery?.tick();
     this.changes?.tick();
     this.effects?.tick();
@@ -331,7 +338,7 @@ export class Core {
   nextAt(): number {
     const now = this.clock.now();
     const hours = [TIDY_HOUR, ...PATROL_HOURS].flatMap(hour => [atHour(now, hour), atHour(now, hour, 1)]).filter(at => at > now);
-    return Math.min(...[this.alarms.nextAt(), this.todos.nextAt(), this.sessionTasks?.nextAt(), this.takeovers?.nextAt(), this.snoozes.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
+    return Math.min(...[this.alarms.nextAt(), this.todos.nextAt(), this.sessionTasks?.nextAt(), this.takeovers?.nextAt(), this.watches.nextAt(), this.snoozes.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
   }
 
   /** 叫停。turn 空着表示主人自己按的。 */
@@ -387,6 +394,7 @@ export class Core {
     this.delivery?.close();
     this.sessionTasks?.close();
     this.takeovers?.close();
+    this.watches.stop();
     this.changes?.close();
     for (const off of this.unplug.values()) off();
     this.each(pack => pack.close?.());

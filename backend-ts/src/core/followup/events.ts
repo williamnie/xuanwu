@@ -1,0 +1,258 @@
+import { redactSensitiveText } from "../../util/redact.ts";
+import { MINUTE } from "../clock.ts";
+import type { Core } from "../core.ts";
+import { subjectVersion } from "../subjects.ts";
+import { Refused, type Turn } from "../turn.ts";
+import { validDay } from "./time.ts";
+import { todoVersion } from "./todos.ts";
+import type { FollowupRule, ReadWatchPage, WatchRecord, WatchSource } from "./watchTypes.ts";
+
+type WatchRule = FollowupRule & { v: 1; since: number; words: string };
+type Row = { id: number; rev: number; version: number; state: string; who: string; watch_mode: string; watch_rule: string;
+  period_key: string | null; next_at: number | null; report_by: number | null; reported_at: number | null; known: string };
+type SourceRow = { todo: number; rev: number; source_key: string; cursor: string | null;
+  last_try_at: number | null; last_ok_at: number | null; error: string | null; scan_no: number };
+type Evidence = { criterion?: string; value?: string; ref: string; observedAt: number; source: string };
+type EventRow = { event_key: string; evidence: string; fact_key: string | null; applied_at: number | null };
+const interval = 10 * MINUTE;
+const versionOf = (row: Row) => todoVersion(row.id, row.rev, row.version);
+const ruleOf = (row: Row) => JSON.parse(row.watch_rule) as WatchRule;
+const compact = (text: string, limit: number) => redactSensitiveText(text).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, limit);
+const statement = (text: string) => text.trim().normalize("NFC");
+const idOf = (key: string) => Number(/^todo:([1-9]\d{0,15})$/.exec(key)?.[1]) || undefined;
+
+/** 业务事实单独关联事项。当下收到的和后来补查的原信按同一编号认领。 */
+export class WatchEvents {
+  private readonly reading = new Map<string, { todo: number; abort: AbortController }>();
+  constructor(private readonly core: Core) {
+    core.store.sqlite.run(`
+      create table if not exists todo_sources (
+        todo integer not null, rev integer not null, source_key text not null, cursor text, last_try_at integer,
+        last_ok_at integer, error text, scan_no integer not null default 0, primary key(todo,rev,source_key)
+      );
+      create index if not exists todo_sources_key on todo_sources(source_key,todo,rev);
+      create table if not exists todo_events (
+        todo integer not null, rev integer not null, event_key text not null, fact_key text, source_key text not null,
+        evidence text not null, seen_at integer not null, applied_at integer, primary key(todo,rev,event_key)
+      );
+      create unique index if not exists todo_events_fact on todo_events(todo,rev,fact_key) where applied_at is not null and fact_key is not null;
+    `);
+  }
+
+  sources(key?: string) {
+    return this.core.each(pack => pack.watchSources?.(key)).flat().filter(one => !key || one.key === key);
+  }
+  private source(key: string) {
+    const candidates = this.sources(key);
+    return candidates.length === 1 ? candidates[0] : undefined;
+  }
+  open(input: FollowupRule, turn: Turn) {
+    const { core } = this, { store, clock } = core, now = clock.now();
+    if (turn.from !== "owner" || turn.void || !turn.mails.some(mail => mail.who === "owner")) throw new Refused("要照主人这次交代登记来源和要等的事");
+    if (input.reportBy <= now || input.ownerStep && !validDay(input.ownerStep.day)) throw new Refused("请定未来的报告时刻和有效的交付日期");
+    const sources = input.sourceKeys.map(key => this.source(key));
+    if (sources.some(one => !one || one.objectKey && one.objectKey !== input.objectKey)) throw new Refused("现在看不到指定来源，只能另定提醒");
+    if (new Set(input.criteria.map(one => one.id)).size !== input.criteria.length || input.criteria.some(one =>
+      !sources.some(source => source?.actors.some(actor => actor.key === one.actorKey)) || one.accepted.some(text => !statement(text)))) {
+      throw new Refused("确认人或确认条件还没有核实");
+    }
+    const words = turn.mails.filter(mail => mail.who === "owner").map(mail => mail.body).join("\n");
+    const want = `在${sources.map(one => one!.label).join("、")}等${input.waitingFor}`;
+    const rule: WatchRule = { ...input, since: now, words: compact(words, 2000), v: 1 };
+    return store.tx(() => {
+      const id = core.todos.addFollowup(input.title, want, input.finishWhen, rule,
+        sources.some(one => one?.read) ? now + interval : null, input.reportBy);
+      for (const source of sources) store.insert("todo_sources", { todo: id, rev: 1, source_key: source!.key });
+      this.updateSummary(this.row(id)!, rule);
+      return id;
+    });
+  }
+
+  private row(id: number) { return this.core.store.get<Row>("select * from todos where id=? and watch_mode is not null", id); }
+  private live(id: number, rev: number) {
+    if (this.core.dead) return undefined;
+    const row = this.row(id);
+    return row?.state === "open" && row.rev === rev ? row : undefined;
+  }
+  private sourceRow(id: number, rev: number, key: string) {
+    return this.core.store.get<SourceRow>("select * from todo_sources where todo=? and rev=? and source_key=?", id, rev, key);
+  }
+  private sourcesOf(row: Row) {
+    return this.core.store.all<SourceRow>("select * from todo_sources where todo=? and rev=? order by source_key", row.id, row.rev);
+  }
+  private evidence(row: Row) {
+    const rows = this.core.store.all<EventRow>("select event_key,evidence,fact_key,applied_at from todo_events where todo=? and rev=? and applied_at is not null order by seen_at,event_key", row.id, row.rev);
+    return rows.map(one => JSON.parse(one.evidence) as Evidence);
+  }
+  private progress(row: Row, rule: WatchRule) {
+    const evidence = this.evidence(row);
+    return rule.criteria.map(criterion => {
+      const references = evidence.filter(one => one.criterion === criterion.id);
+      const values = new Set(references.map(one => one.value));
+      return { criterion, references, conflict: values.size > 1, confirmed: values.size === 1 };
+    });
+  }
+
+  /** 调用者可以和原始信箱投递放在同一个短事务内。 */
+  receive(records: WatchRecord[]) {
+    const store = this.core.store;
+    for (const record of records) {
+      if (!this.source(record.sourceKey)) continue;
+      const rows = store.all<Row>(`
+        select t.* from todo_sources s join todos t on t.id=s.todo and t.rev=s.rev
+        where s.source_key=? and t.state='open' order by t.id`, record.sourceKey);
+      for (const row of rows) {
+        const rule = ruleOf(row);
+        if (this.record(row, rule, record)) this.updateSummary(row, rule);
+      }
+    }
+  }
+
+  private record(row: Row, rule: WatchRule, record: WatchRecord) {
+    if (!Number.isSafeInteger(record.occurredAt) || record.occurredAt < rule.since || !record.sourceId || record.sourceId.length > 512 || record.revision && record.revision.length > 200) return false;
+    const { store, clock } = this.core, at = clock.now();
+    const key = subjectVersion([record.sourceKey, record.sourceId, record.revision]);
+    if (store.get("select 1 from todo_events where todo=? and rev=? and event_key=?", row.id, row.rev, key)) return false;
+    const basis = { source: record.sourceKey, observedAt: record.occurredAt, ref: compact(record.evidenceRef, 400) };
+    const valid = !record.mine && record.objectKey === rule.objectKey && (rule.targetVersion === undefined || rule.targetVersion === record.targetVersion);
+    const text = record.text.length <= 800 ? statement(record.text) : "";
+    const criterion = valid && basis.ref && rule.criteria.find(one => one.actorKey === record.actorKey && one.accepted.some(value => statement(value) === text));
+    const evidence: Evidence = criterion ? { ...basis, criterion: criterion.id, value: compact(text, 800) } : basis;
+    const fact = criterion ? subjectVersion([row.period_key, record.objectKey, rule.targetVersion, criterion.id, text]) : `ignored/${key}`;
+    const duplicate = !!store.get("select 1 from todo_events where todo=? and rev=? and fact_key=? and applied_at is not null", row.id, row.rev, fact);
+    store.insert("todo_events", { todo: row.id, rev: row.rev, event_key: key, fact_key: fact, source_key: record.sourceKey, evidence: JSON.stringify(evidence),
+      seen_at: at, applied_at: criterion && !duplicate ? at : null });
+    return !!criterion && !duplicate;
+  }
+
+  private updateSummary(row: Row, rule: WatchRule) {
+    const progress = this.progress(row, rule), pending = progress.filter(one => !one.confirmed);
+    const good = progress.filter(one => one.confirmed).map(one => `${one.criterion.label}：${one.references[0].value}（${one.references[0].ref}）`);
+    const unresolved = pending.map(one => `${one.criterion.label}${one.conflict ? "的确认互相冲突" : ""}`);
+    const unavailable = this.sourcesOf(row).filter(one => one.error).map(one => this.source(one.source_key)?.label ?? "原来源");
+    const known = [good.length ? `已确认 ${good.join("、")}` : "", unresolved.length ? `还差 ${unresolved.join("、")}` : "",
+      unavailable.length ? `${unavailable.join("、")}暂时查不全` : ""].filter(Boolean).join("。");
+    if (pending.length) {
+      if (row.who === "owner") this.core.todos.updateFollowup(row.id, row.rev, { known, who: "agent", owner_step: null, day: null,
+        next_kind: "wait_for", next_text: "有新的冲突，先核实再交回" });
+      else if (known !== row.known) this.core.todos.updateFollowup(row.id, row.rev, { known });
+      return;
+    }
+    if (row.who === "owner") return;
+    const draft = good.join("\n"), { core } = this;
+    core.record("system", `T${row.id} 草稿已整理：\n${draft}${rule.ownerStep ? `\n接下来由你做：${rule.ownerStep.title}` : ""}`, "跟进");
+    core.todos.updateFollowup(row.id, row.rev, { known, next_at: null,
+      ...(row.reported_at === null && row.report_by !== null && core.clock.now() < row.report_by ? { report_by: null } : {}),
+      next_kind: null, next_text: null,
+      ...(rule.ownerStep ? { who: "owner", day: rule.ownerStep.day, owner_step: JSON.stringify(rule.ownerStep), owner_step_at: core.clock.now() } : { state: "done" }),
+    });
+  }
+
+  read(key: string) {
+    const id = idOf(key), row = id && this.row(id);
+    if (!row) return undefined;
+    const rule = ruleOf(row), fact = this.progress(row, rule), sources = this.sourcesOf(row);
+    const confirmed = fact.filter(one => one.confirmed).flatMap(one => one.references.slice(0, 1));
+    const open = fact.filter(one => !one.confirmed).map(one => one.criterion.label);
+    const statuses = sources.map(one => ({ label: this.source(one.source_key)?.label ?? "原来源",
+      lastSuccessAt: one.last_ok_at, reason: one.error ?? (!this.source(one.source_key)?.read ? "只能等新消息，历史记录还查不全" : null) }));
+    return { subjectKey: key, version: versionOf(row), state: row.state, confirmed,
+      conflicts: fact.filter(one => one.conflict).map(({ criterion, references }) => ({ criterion: criterion.id, alternatives: references })),
+      summary: { mode: row.watch_mode, waitingFor: open.join("、") || rule.waitingFor,
+        sourceLabel: statuses.map(one => one.label).join("、"), lastSuccessAt: statuses.length && statuses.every(one => one.lastSuccessAt !== null)
+          ? Math.min(...statuses.map(one => one.lastSuccessAt!)) : null, lastObservation: row.known,
+        nextAt: row.next_at, reportBy: row.report_by, finishWhen: rule.finishWhen,
+        unavailableReason: statuses.filter(one => one.reason).map(one => `${one.label}：${one.reason}`).join("；") || undefined, sources: statuses,
+      } };
+  }
+
+  canCheck(key: string, version: string) {
+    const id = idOf(key), row = id && this.row(id);
+    if (!row || row.state !== "open" || versionOf(row) !== version) throw new Refused("这件事已经变了，请重新打开");
+    return row;
+  }
+  check(row: Row) {
+    if (!this.live(row.id, row.rev)) return;
+    const rule = ruleOf(row);
+    for (const item of this.sourcesOf(row)) {
+      const source = this.source(item.source_key);
+      const key = `${row.id}/${row.rev}/${item.source_key}`;
+      if (this.reading.has(key)) continue;
+      if (!source?.read) {
+        this.core.store.run("update todo_sources set error=? where todo=? and rev=? and source_key=?",
+          source ? "只能等新消息" : "来源暂时不可用", row.id, row.rev, item.source_key);
+        continue;
+      }
+      const abort = new AbortController();
+      this.reading.set(key, { todo: row.id, abort });
+      void this.scan(row, rule, item, source, abort.signal).finally(() => {
+        this.reading.delete(key);
+        if (!this.core.dead) this.core.changed();
+      });
+    }
+  }
+
+  private async scan(row: Row, rule: WatchRule, initial: SourceRow, source: WatchSource, signal: AbortSignal) {
+    const { core } = this, { store, clock } = core, no = initial.scan_no + 1;
+    const matched = () => this.sourceRow(row.id, row.rev, initial.source_key)?.scan_no === no;
+    if (!store.run("update todo_sources set scan_no=?,last_try_at=? where todo=? and rev=? and source_key=? and scan_no=?",
+      no, clock.now(), row.id, row.rev, initial.source_key, initial.scan_no)) return;
+    let cursor = initial.cursor;
+    try {
+      const seen = new Set<string>();
+      for (let pages = 0; pages < 30; pages++) {
+        const page = await source.read!({ cursor, through: initial.last_ok_at, since: rule.since, signal });
+        if (signal.aborted || core.dead) return;
+        this.validatePage(page, source, seen);
+        store.tx(() => {
+          const live = this.live(row.id, row.rev);
+          const current = live && this.sourceRow(row.id, row.rev, initial.source_key);
+          if (!live || !current || current.scan_no !== no || current.cursor !== cursor || !this.source(source.key)) return;
+          for (const record of page.records) this.record(live, rule, record);
+          const complete = page.coverage === "complete" && page.through !== null && page.nextCursor === null &&
+            page.through >= (current.last_ok_at ?? rule.since) && page.through <= clock.now();
+          store.run("update todo_sources set cursor=?,last_ok_at=?,error=? where todo=? and rev=? and source_key=? and scan_no=?",
+            page.nextCursor ?? (complete ? null : cursor), complete ? page.through : current.last_ok_at,
+            complete ? null : compact(page.reason ?? "历史记录还没有查全", 300), row.id, row.rev, initial.source_key, no);
+          this.updateSummary(live, rule);
+        });
+        if (page.nextCursor === null || !this.live(row.id, row.rev) || !matched()) return;
+        seen.add(page.nextCursor);
+        cursor = page.nextCursor;
+      }
+      throw new Error("记录还没翻完，下次接着查");
+    } catch {
+      if (signal.aborted || core.dead) return;
+      store.tx(() => {
+        const live = this.live(row.id, row.rev);
+        if (!live || !matched()) return;
+        store.run("update todo_sources set error=? where todo=? and rev=? and source_key=? and scan_no=?",
+          "这次没能查全，已保留上次读到的位置", row.id, row.rev, initial.source_key, no);
+        this.updateSummary(live, rule);
+      });
+    }
+  }
+
+  private validatePage(page: ReadWatchPage, source: WatchSource, seen: Set<string>) {
+    if (page.sourceKey !== source.key || !["complete", "partial", "unknown"].includes(page.coverage) ||
+      !Array.isArray(page.records) || page.records.length > 250 || page.records.some(one => one.sourceKey !== source.key) ||
+      page.through !== null && !Number.isSafeInteger(page.through) ||
+      page.nextCursor !== null && (typeof page.nextCursor !== "string" || page.nextCursor.length > 1000 || seen.has(page.nextCursor))) {
+      throw new Error("没能核实这页来源");
+    }
+  }
+
+  tick() {
+    const { store, clock } = this.core, now = clock.now();
+    for (const row of store.all<Row>("select * from todos where watch_mode='once' and state='open' and who='agent' and next_at<=? order by next_at,id", now)) {
+      this.core.todos.updateFollowup(row.id, row.rev, { next_at: now + interval });
+      this.check(row);
+    }
+  }
+  nextAt() {
+    return this.core.store.get<{ at: number | null }>("select min(next_at) at from todos where watch_mode='once' and state='open' and who='agent'")?.at ?? undefined;
+  }
+  stop(id?: number) {
+    for (const entry of this.reading.values()) if (id === undefined || id === entry.todo) entry.abort.abort();
+  }
+}

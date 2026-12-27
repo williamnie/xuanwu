@@ -29,6 +29,7 @@ export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): P
     core.journal.add("stop", { text: `T${ref.id}：${why}` });
   });
   core.sessionTasks?.stop(ref.id);
+  core.watches.stop(ref.id);
   const managed = stopManaged(core, ref.id);
   lines.push(...await managed.results);
   for (const job of store.all("select id from jobs where state='running' and todo=?", ref.id)) if (!managed.ids.has(job.id)) lines.push(await jobs.stop(job.id));
@@ -67,6 +68,7 @@ export async function stopAll(core: Core, why: string, turn?: Turn): Promise<str
     journal.add("stop", { text: `全停：${why}` });
   });
   core.sessionTasks?.stop();
+  core.watches.stop();
   const managed = stopManaged(core);
   lines.push(...await managed.results);
   for (const job of store.all("select id from jobs where state='running'")) if (!managed.ids.has(job.id)) lines.push(await jobs.stop(job.id));

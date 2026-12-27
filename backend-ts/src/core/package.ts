@@ -72,6 +72,7 @@ export const levelOf = (action: Action, args: Record<string, unknown>): Level =>
 export interface Package {
   reviewTarget?(key: string): Promise<import("./packages/delivery/reviewTypes.ts").ReviewTarget | undefined>;
   takeoverSession?(key: string): Promise<import("./followup/takeovers.ts").SessionActivity | undefined>;
+  watchSources?(key?: string): import("./followup/watchTypes.ts").WatchSource[];
   replySession?(key: string, version: string, text: string, requestId: string, actor: string, current: () => boolean): Promise<import("../app/appSessionContract.ts").AppSessionMessage>;
   reviewSessions?(): Promise<Array<{ key: string; title: string; project: string; machine: string }>>;
   changeIssueCurrent?(target: { id: number; rev: number; act: string; job: string; deliveryId: string }): boolean;

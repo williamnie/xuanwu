@@ -13,6 +13,7 @@ import { idOf as memoryId } from "./memory.ts";
 import { blockedByMail, byOwner, parseRef, Refused, type Turn } from "./turn.ts";
 import { todoLine } from "./view.ts";
 import { ChangeCheckSchema } from "./packages/delivery/changeChecks.ts";
+import { FollowupRuleSchema } from "./followup/watchTypes.ts";
 
 /** 一个回合最多用这么多次工具，防它原地打转。 */
 const MAX_TOOLS = 100;
@@ -125,6 +126,14 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
   };
 
   const base = [
+    tool("list_watch_sources", "列出主人已接好的跟进来源和可核实的确认人。来源编号只能从这里取。", Type.Object({ key: O("只看一个已知来源，可以省略") }), args => {
+      const sources = core.watches.sources(args.key).map(({ key, label, objectKey, actors, read }) => ({ key, label, objectKey, actors, history: !!read }));
+      return sources.length ? JSON.stringify(sources) : "还没有能核实的跟进来源";
+    }),
+    tool("watch_followup", "按主人本轮交代等指定来源的确认。accepted 是授权确认人的确定原话，猜测不匹配。只更新本地草稿和待办，不能代发。", FollowupRuleSchema, (args, turn) => {
+      const id = core.watches.open(args, turn);
+      return did(turn, `已登记 T${id}，等确认，按时报告`);
+    }),
     tool("save_todo", "新建或更新待办。省略的字段沿用原值。下次复查、个人响铃和最晚答复各自独立。", Type.Object({
       id: O("更新哪一件，例如 T3；新建就不填"),
       title: O("几个字的名字，新建必填"),

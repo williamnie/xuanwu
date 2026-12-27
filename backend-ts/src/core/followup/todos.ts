@@ -32,6 +32,7 @@ interface TodoRow {
   report_by: number | null; reported_at: number | null; finish_when: string | null;
   question_rev: number; question_choices: string;
   session_task: string | null;
+  watch_mode: string | null;
   updated_at: number; created_at: number;
 }
 type Fields = Record<string, SQLQueryBindings>;
@@ -59,7 +60,7 @@ export class Todos {
     return store.tx(() => {
       const old = id === undefined ? undefined : this.row(id);
       if (id !== undefined && !old) throw new Refused(`没有 T${id}`);
-      if (old?.session_task) throw new Refused("这件事记录着原会话和版本，请用它的详情操作");
+      if (old?.session_task || old?.watch_mode) throw new Refused("这件事记录着原来源和范围，请用它的详情操作");
       const title = bounded(args.title, 200) ?? old?.title, want = bounded(args.want, 4000) ?? old?.want;
       if (!title || !want) throw new Refused("新建要写 title 和 want");
       const state = args.state ?? old?.state ?? "open", who = args.who ?? old?.who ?? "agent";
@@ -119,6 +120,22 @@ export class Todos {
     const old = this.row(id);
     if (!old?.session_task || old.state !== "open" || version !== this.version(old)) return false;
     this.update(old, fields, old.rev);
+    return true;
+  }
+
+  addFollowup(title: string, waitingFor: string, finishWhen: string, rule: object, firstCheck: number | null, reportBy: number | null, mode = "once") {
+    const { store, clock } = this.core, now = clock.now();
+    const id = store.insert("todos", { title, want: waitingFor, by_owner: 1, by_name: "主人", state: "open",
+      next_kind: "wait_for", next_text: waitingFor, next_at: firstCheck, report_by: reportBy,
+      watch_mode: mode, watch_rule: JSON.stringify(rule), finish_when: finishWhen, created_at: now, updated_at: now });
+    this.sync(this.row(id)!);
+    return id;
+  }
+
+  updateFollowup(id: number, rev: number, fields: Fields, advance = false): boolean {
+    const old = this.row(id);
+    if (!old?.watch_mode || old.state !== "open" || old.rev !== rev) return false;
+    this.update(old, fields, rev + Number(advance));
     return true;
   }
 
@@ -205,7 +222,9 @@ export class Todos {
   }
 
   private complete(old: TodoRow, now: number): Fields {
-    if (old.owner_step) return { who: "agent", owner_step: null, next_kind: "wait_for", next_text: "主人已确认转交，等对方回复", remind_at: null };
+    if (old.owner_step) return old.watch_mode === "once"
+      ? { state: "done", owner_step: null, remind_at: null, next_at: null }
+      : { who: "agent", owner_step: null, next_kind: "wait_for", next_text: "主人已确认转交，等对方回复", remind_at: null };
     if (!old.repeat_rule || !old.day) return { state: "done", remind_at: null, next_at: null, report_by: null };
     this.core.store.run("insert into todo_periods values (?,?,?,?)", old.id, old.rev, old.day, now);
     const day = nextPeriod(old.repeat_rule, old.repeat_anchor ?? old.day, old.day, this.today);
@@ -256,7 +275,7 @@ export class Todos {
     if (!store.run("update alarms set state='fired' where id=? and state='set' and todo_rev=? and at=?", alarm.id, todo.rev, alarm.at)) return true;
     const kind = alarm.purpose as Purpose, late = now - alarm.at > 300_000;
     if (kind === "check") {
-      if (todo.session_task) return true;
+      if (todo.session_task || todo.watch_mode) return true;
       this.update(todo, { next_at: null }, todo.rev);
       core.inbox.put({ who: "self", name: "复查", channel: `R${alarm.id}`, body: todo.next_text ?? todo.title, todo: todo.id,
         key: `check/${todo.id}/${todo.rev}/${alarm.id}/${alarm.at}`, note: "说好的时间过了，按保存的范围核对现况。这个时钟本身不授予对外操作权限。" });
