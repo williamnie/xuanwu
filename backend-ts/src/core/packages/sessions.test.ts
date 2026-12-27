@@ -220,7 +220,8 @@ test("几千条会话记录，没变过的不重读；变了的马上看得到",
 });
 
 test("日报读到超长工具输出时网页仍能响应，跨块的首问和末尾无换行的答复保留", async () => {
-  const { home, codex, core } = await owner();
+  const { home, codex, core, state } = await owner();
+  state("codex", CODEX, join(home, "后台"), 8, 0);
   const end = core.clock.now(), sessions = openSessions({ home, rules: () => ({}), now: () => end });
   const row = (role: string, text: string) => JSON.stringify({ type: "response_item", timestamp: new Date(end - 1000),
     payload: { type: "message", role, phase: "final_answer", content: [{ type: "text", text }] } });
