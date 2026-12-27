@@ -13,6 +13,7 @@ import '../../state/thread_state.dart';
 import 'thread_controls.dart';
 import '../../state/assistant_name.dart';
 import '../../l10n/l10n.dart';
+import 'subject_snooze.dart';
 
 class ThreadDock extends StatefulWidget {
   const ThreadDock({
@@ -488,7 +489,12 @@ class _ThreadDockState extends State<ThreadDock> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [bodyContent, footer],
+            children: [
+              bodyContent,
+              if (model.feed.status.subjectsVersion != null && card.kind == CardKind.decide && !card.isCountdown && model.online)
+                SubjectSnooze(cardId: card.id),
+              footer,
+            ],
           ),
         ),
       );
@@ -523,6 +529,8 @@ class _ThreadDockState extends State<ThreadDock> {
                     child: bodyContent,
                   ),
                 ),
+                if (model.feed.status.subjectsVersion != null && card.kind == CardKind.decide && !card.isCountdown && model.online)
+                  SubjectSnooze(cardId: card.id),
                 footer,
               ],
             ),

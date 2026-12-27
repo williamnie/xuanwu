@@ -19,6 +19,7 @@ import '../../state/voice_state.dart';
 import 'attachment_views.dart';
 import 'matter_drawer_sheet.dart';
 import 'thread_controls.dart';
+import 'owner_todo_sheet.dart';
 import 'countdown_strip.dart';
 import 'mention_menu.dart';
 import 'thread_flow.dart';
@@ -357,6 +358,12 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
               ref.invalidate(issueListProvider);
               context.push('/issues');
             },
+          ),
+        if (model.feed.status.today != null)
+          IconButton(
+            tooltip: tr('m.owner_todos.today_count', {'n': model.feed.status.today}),
+            icon: Icon(Icons.checklist_rounded, size: 20, color: p.tx2),
+            onPressed: model.locked ? null : () => showOwnerTodos(context),
           ),
         Tooltip(
           message: tr('m.v04.header.sessions'),

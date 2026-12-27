@@ -51,5 +51,8 @@ export function projectSubjects(reviews: Review[], facts: SubjectFact[] = []): A
   return { rows: shown, counts, snapshotVersion: subjectVersion({ rows, counts }) };
 }
 
-export const subjectsOf = (core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = []): AppSubjects =>
-  projectSubjects(core.delivery?.list() ?? [], collectSubjectFacts(core, asks, subjectVersion));
+export function subjectProjection(core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = []) {
+  const { active, later, hiddenCards } = core.snoozes.project(collectSubjectFacts(core, asks, subjectVersion));
+  return { snapshot: projectSubjects(core.delivery?.list() ?? [], active), later, hiddenCards };
+}
+export const subjectsOf = (core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = []): AppSubjects => subjectProjection(core, asks).snapshot;

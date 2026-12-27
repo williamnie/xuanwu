@@ -1,0 +1,14 @@
+{
+  "zone": "Asia/Shanghai",
+  "today": "2027-03-08",
+  "snapshotVersion": "1111111111111111111111111111111111111111111111111111111111111111",
+  "counts": { "waiting": 0, "today": 1, "running": 0, "queued": 0 },
+  "todos": [
+    {
+      "id": 7, "subjectKey": "todo:7", "version": "2222222222222222222222222222222222222222222222222222222222222222",
+      "rev": 1, "title": "核对导出说明", "who": "owner", "state": "open", "day": "2027-03-08", "dayEnd": null,
+      "remindAt": 1804489200000, "remindWall": "2027-03-08 15:00", "repeat": null,
+      "nextAt": null, "nextStep": null, "reportBy": null, "reportedAt": null, "linked": false, "known": ""
+    }
+  ]
+}

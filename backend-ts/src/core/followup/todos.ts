@@ -243,6 +243,7 @@ export class Todos {
   private view(row: TodoRow) {
     return { subjectKey: `todo:${row.id}`, id: row.id, version: this.version(row), rev: row.rev, who: row.who, state: row.state, title: row.title,
       day: row.day, dayEnd: row.day_end, remindAt: row.remind_at, repeat: row.repeat_rule, nextAt: row.next_at, nextStep: row.next_text,
-      reportBy: row.report_by, reportedAt: row.reported_at, linked: row.owner_step !== null, known: row.known };
+      reportBy: row.report_by, reportedAt: row.reported_at, linked: row.owner_step !== null, known: row.known,
+      remindWall: row.remind_at === null ? undefined : `${dayAt(row.remind_at, this.zone)} ${clockAt(row.remind_at, this.zone)}` };
   }
 }

@@ -2603,6 +2603,11 @@
                       "minimum": 0,
                       "maximum": 9007199254740991,
                       "type": "integer"
+                    },
+                    "snoozedUntil": {
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
                     }
                   }
                 }
@@ -2833,6 +2838,11 @@
                     "type": "string"
                   },
                   "expiresAt": {
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "snoozedUntil": {
                     "minimum": 0,
                     "maximum": 9007199254740991,
                     "type": "integer"
@@ -3166,6 +3176,547 @@
             },
             "actionRef": {
               "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "app.subject_todo_change.v1": {
+      "$id": "app.subject_todo_change.v1",
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "op",
+            "requestId",
+            "subjectKey",
+            "version",
+            "patch"
+          ],
+          "properties": {
+            "op": {
+              "const": "todo",
+              "type": "string"
+            },
+            "requestId": {
+              "pattern": "^[A-Za-z0-9_-]{8,100}$",
+              "type": "string"
+            },
+            "subjectKey": {
+              "const": "todo:new",
+              "type": "string"
+            },
+            "version": {
+              "const": "0",
+              "type": "string"
+            },
+            "patch": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "op",
+                "title"
+              ],
+              "properties": {
+                "op": {
+                  "const": "create",
+                  "type": "string"
+                },
+                "title": {
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "day": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "dayEnd": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "remindAt": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "repeat": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "const": "daily",
+                      "type": "string"
+                    },
+                    {
+                      "const": "weekly",
+                      "type": "string"
+                    },
+                    {
+                      "const": "monthly",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "op",
+            "requestId",
+            "subjectKey",
+            "version",
+            "patch"
+          ],
+          "properties": {
+            "op": {
+              "const": "todo",
+              "type": "string"
+            },
+            "requestId": {
+              "pattern": "^[A-Za-z0-9_-]{8,100}$",
+              "type": "string"
+            },
+            "subjectKey": {
+              "pattern": "^todo:[1-9][0-9]{0,15}$",
+              "type": "string"
+            },
+            "version": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "patch": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "op"
+                  ],
+                  "properties": {
+                    "op": {
+                      "const": "edit",
+                      "type": "string"
+                    },
+                    "title": {
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "day": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "dayEnd": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "remindAt": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        }
+                      ]
+                    },
+                    "repeat": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "const": "daily",
+                          "type": "string"
+                        },
+                        {
+                          "const": "weekly",
+                          "type": "string"
+                        },
+                        {
+                          "const": "monthly",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "op"
+                  ],
+                  "properties": {
+                    "op": {
+                      "anyOf": [
+                        {
+                          "const": "complete",
+                          "type": "string"
+                        },
+                        {
+                          "const": "delegate",
+                          "type": "string"
+                        },
+                        {
+                          "const": "stop",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "op"
+                  ],
+                  "properties": {
+                    "op": {
+                      "const": "remove",
+                      "type": "string"
+                    },
+                    "scope": {
+                      "anyOf": [
+                        {
+                          "const": "step",
+                          "type": "string"
+                        },
+                        {
+                          "const": "all",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "app.subject_snooze.v1": {
+      "additionalProperties": false,
+      "$id": "app.subject_snooze.v1",
+      "type": "object",
+      "required": [
+        "op",
+        "requestId",
+        "subjectKey",
+        "version",
+        "until"
+      ],
+      "properties": {
+        "op": {
+          "const": "snooze",
+          "type": "string"
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        },
+        "subjectKey": {
+          "minLength": 1,
+          "maxLength": 200,
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            }
+          ]
+        }
+      }
+    },
+    "app.owner_todos.v1": {
+      "additionalProperties": false,
+      "$id": "app.owner_todos.v1",
+      "type": "object",
+      "required": [
+        "zone",
+        "today",
+        "todos",
+        "snapshotVersion",
+        "counts"
+      ],
+      "properties": {
+        "zone": {
+          "type": "string"
+        },
+        "today": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "type": "string"
+        },
+        "todos": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "id",
+              "subjectKey",
+              "version",
+              "rev",
+              "title",
+              "who",
+              "state",
+              "day",
+              "dayEnd",
+              "remindAt",
+              "repeat",
+              "nextAt",
+              "nextStep",
+              "reportBy",
+              "reportedAt",
+              "linked",
+              "known"
+            ],
+            "properties": {
+              "id": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "subjectKey": {
+                "pattern": "^todo:[1-9][0-9]{0,15}$",
+                "type": "string"
+              },
+              "version": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "rev": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "title": {
+                "minLength": 1,
+                "maxLength": 200,
+                "type": "string"
+              },
+              "who": {
+                "anyOf": [
+                  {
+                    "const": "owner",
+                    "type": "string"
+                  },
+                  {
+                    "const": "agent",
+                    "type": "string"
+                  }
+                ]
+              },
+              "state": {
+                "anyOf": [
+                  {
+                    "const": "open",
+                    "type": "string"
+                  },
+                  {
+                    "const": "done",
+                    "type": "string"
+                  },
+                  {
+                    "const": "stopped",
+                    "type": "string"
+                  }
+                ]
+              },
+              "day": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  }
+                ]
+              },
+              "dayEnd": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  }
+                ]
+              },
+              "remindAt": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  }
+                ]
+              },
+              "repeat": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "const": "daily",
+                    "type": "string"
+                  },
+                  {
+                    "const": "weekly",
+                    "type": "string"
+                  },
+                  {
+                    "const": "monthly",
+                    "type": "string"
+                  }
+                ]
+              },
+              "nextAt": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  }
+                ]
+              },
+              "nextStep": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "reportBy": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  }
+                ]
+              },
+              "reportedAt": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  }
+                ]
+              },
+              "linked": {
+                "type": "boolean"
+              },
+              "known": {
+                "type": "string"
+              },
+              "remindWall": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "snapshotVersion": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "counts": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "waiting",
+            "today",
+            "running",
+            "queued"
+          ],
+          "properties": {
+            "waiting": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "today": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "running": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "queued": {
+              "minimum": 0,
+              "type": "integer"
             }
           }
         }
@@ -5390,6 +5941,10 @@
           "pattern": "^[0-9a-f]{64}$",
           "type": "string"
         },
+        "today": {
+          "minimum": 0,
+          "type": "integer"
+        },
         "todos": {
           "minimum": 0,
           "type": "integer"
@@ -6296,6 +6851,10 @@
             "subjects_version": {
               "pattern": "^[0-9a-f]{64}$",
               "type": "string"
+            },
+            "today": {
+              "minimum": 0,
+              "type": "integer"
             },
             "todos": {
               "minimum": 0,
@@ -7238,6 +7797,10 @@
                 "subjects_version": {
                   "pattern": "^[0-9a-f]{64}$",
                   "type": "string"
+                },
+                "today": {
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "todos": {
                   "minimum": 0,

@@ -14,7 +14,7 @@ import { AppAgentListSchema } from "./appAgentsContract.ts";
 import { AppTodoListSchema, AppTodoSchema } from "./appTodosContract.ts";
 import { AppAgentSessionListSchema, AppAgentSessionSchema, AppSessionMessageSchema, AppSessionSaySchema } from "./appSessionContract.ts";
 import { AppPresenceSchema, AppPushHealthSchema, AppPushTestSchema, AppPushTokenSchema } from "./appPushContract.ts";
-import { AppPrepareEffectReceiptSchema, AppPrepareEffectSchema, AppSubjectCommitsSchema, AppSubjectDetailSchema, AppSubjectReceiptSchema, AppSubjectReviewSchema, AppSubjectsSchema } from "./appSubjectsContract.ts";
+import { AppOwnerTodosSchema, AppPrepareEffectReceiptSchema, AppPrepareEffectSchema, AppSnoozeSubjectSchema, AppSubjectCommitsSchema, AppSubjectDetailSchema, AppSubjectReceiptSchema, AppSubjectReviewSchema, AppSubjectsSchema, AppTodoChangeSchema } from "./appSubjectsContract.ts";
 import { Value } from "@sinclair/typebox/value";
 /** RFC 3339 时间，必须带时区（Z 或 ±hh:mm）。 */
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -192,6 +192,7 @@ export const AppStatusSchema = Type.Object({
   running: Type.Integer({ minimum: 0 }),
   queued: Type.Optional(Type.Integer({ minimum: 0 })),
   subjects_version: Type.Optional(Type.String({ pattern: "^[0-9a-f]{64}$" })),
+  today: Type.Optional(Type.Integer({ minimum: 0 })),
   /** 开着的待办数（你自己要做的事，不算进 waiting）。旧 hub 没有。 */
   todos: Type.Optional(Type.Integer({ minimum: 0 })),
   /** 同握手的界面语言，切换时随状态推送。旧中心没有。 */
@@ -305,6 +306,7 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.subjects.v1": AppSubjectsSchema, "app.subject_detail.v1": AppSubjectDetailSchema, "app.subject_commits.v1": AppSubjectCommitsSchema,
   "app.subject_review.v1": AppSubjectReviewSchema, "app.subject_receipt.v1": AppSubjectReceiptSchema,
   "app.prepare_effect.v1": AppPrepareEffectSchema, "app.prepare_effect_receipt.v1": AppPrepareEffectReceiptSchema,
+  "app.subject_todo_change.v1": AppTodoChangeSchema, "app.subject_snooze.v1": AppSnoozeSubjectSchema, "app.owner_todos.v1": AppOwnerTodosSchema,
   "app.run_event.v1": AppRunEventSchema,
   "app.card.v1": AppCardSchema,
   "app.feed_item.v1": AppFeedItemSchema,

@@ -21,7 +21,7 @@ const row = Type.Object({
   queued: Type.Optional(Type.Boolean()),
   pending: Type.Array(Type.Object({
     subjectKey: Type.String(), version, kind: Type.Union([Type.Literal("question"), Type.Literal("approval")]),
-    question: text(1000), cardId: Type.Optional(Type.String()), expiresAt: Type.Optional(time),
+    question: text(1000), cardId: Type.Optional(Type.String()), expiresAt: Type.Optional(time), snoozedUntil: Type.Optional(time),
   }, strict)),
   result: Type.Optional(result),
 }, strict);
@@ -56,6 +56,38 @@ export const AppPrepareEffectReceiptSchema = Type.Object({
   requestId: Type.String(), subjectKey: Type.String(), state: Type.Literal("applied"),
   result: Type.Object({ effectId: Type.String(), actionRef: Type.String() }, strict),
 }, { ...strict, $id: "app.prepare_effect_receipt.v1" });
+const requestId = Type.String({ pattern: "^[A-Za-z0-9_-]{8,100}$" });
+const day = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
+const nullableDay = Type.Union([Type.Null(), day]);
+const timestamp = Type.Union([Type.Null(), time]);
+const repeat = Type.Union([Type.Null(), Type.Literal("daily"), Type.Literal("weekly"), Type.Literal("monthly")]);
+const todoTimes = { day: Type.Optional(nullableDay), dayEnd: Type.Optional(nullableDay), remindAt: Type.Optional(timestamp), repeat: Type.Optional(repeat) };
+const todoKey = Type.String({ pattern: "^todo:[1-9][0-9]{0,15}$" });
+const todoEdit = Type.Union([
+  Type.Object({ op: Type.Literal("edit"), title: Type.Optional(text(200)), ...todoTimes }, strict),
+  Type.Object({ op: Type.Union([Type.Literal("complete"), Type.Literal("delegate"), Type.Literal("stop")]) }, strict),
+  Type.Object({ op: Type.Literal("remove"), scope: Type.Optional(Type.Union([Type.Literal("step"), Type.Literal("all")])) }, strict),
+]);
+export const AppTodoChangeSchema = Type.Union([
+  Type.Object({ op: Type.Literal("todo"), requestId, subjectKey: Type.Literal("todo:new"), version: Type.Literal("0"),
+    patch: Type.Object({ op: Type.Literal("create"), title: text(200), ...todoTimes }, strict) }, strict),
+  Type.Object({ op: Type.Literal("todo"), requestId, subjectKey: todoKey, version, patch: todoEdit }, strict),
+], { $id: "app.subject_todo_change.v1" });
+export const AppSnoozeSubjectSchema = Type.Object({
+  op: Type.Literal("snooze"), requestId, subjectKey: text(200), version, until: timestamp,
+}, { ...strict, $id: "app.subject_snooze.v1" });
+const todo = Type.Object({
+  id: Type.Integer({ minimum: 1 }), subjectKey: todoKey, version, rev: Type.Integer({ minimum: 1 }), title: text(200),
+  who: Type.Union([Type.Literal("owner"), Type.Literal("agent")]),
+  state: Type.Union([Type.Literal("open"), Type.Literal("done"), Type.Literal("stopped")]),
+  day: nullableDay, dayEnd: nullableDay, remindAt: timestamp, repeat, nextAt: timestamp,
+  nextStep: Type.Union([Type.Null(), Type.String()]), reportBy: timestamp, reportedAt: timestamp,
+  linked: Type.Boolean(), known: Type.String(), remindWall: Type.Optional(Type.String()),
+}, strict);
+export const AppOwnerTodosSchema = Type.Object({
+  zone: Type.String(), today: day, todos: Type.Array(todo), snapshotVersion: version,
+  counts: Type.Object({ waiting: count, today: count, running: count, queued: count }, strict),
+}, { ...strict, $id: "app.owner_todos.v1" });
 export type AppSubjects = Static<typeof AppSubjectsSchema>;
 export type AppSubjectRow = Static<typeof row>;
 export type AppSubjectCounts = AppSubjects["counts"];
@@ -65,3 +97,6 @@ export type AppSubjectReview = Static<typeof AppSubjectReviewSchema>;
 export type AppSubjectReceipt = Static<typeof AppSubjectReceiptSchema>;
 export type AppPrepareEffect = Static<typeof AppPrepareEffectSchema>;
 export type AppPrepareEffectReceipt = Static<typeof AppPrepareEffectReceiptSchema>;
+export type AppTodoChange = Static<typeof AppTodoChangeSchema>;
+export type AppSnoozeSubject = Static<typeof AppSnoozeSubjectSchema>;
+export type AppOwnerTodos = Static<typeof AppOwnerTodosSchema>;

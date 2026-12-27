@@ -178,6 +178,19 @@ func (Pet) ReviewReceipt(ctx context.Context, id string) (string, error) {
 	return string(data), err
 }
 
+func (Pet) SnoozeOptions(ctx context.Context, card string) (string, error) {
+	query := url.Values{"view": {"snoozeOptions"}, "cardId": {card}}
+	data, err := app.hub.call(ctx, http.MethodGet, "/api/app/subjects?"+query.Encode(), nil)
+	return string(data), err
+}
+
+func (Pet) Snooze(ctx context.Context, key, version, requestID string, until int64) (string, error) {
+	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", map[string]any{
+		"op": "snooze", "subjectKey": key, "version": version, "requestId": requestID, "until": until,
+	})
+	return string(data), err
+}
+
 // ReplySession 直接回那个会话，让它接着干；不经过玄武（和手机 App 会话页同一个接口）。
 func (Pet) ReplySession(ctx context.Context, sessionID, text, clientMessageID string) (string, error) {
 	body := map[string]string{"text": text, "client_message_id": clientMessageID}

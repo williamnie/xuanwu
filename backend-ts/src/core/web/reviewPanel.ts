@@ -2,7 +2,7 @@
 import type { AppSubjectCommits, AppSubjectDetail, AppSubjectReceipt, AppSubjectReview } from "../../app/appSubjectsContract.ts";
 import { button, note, tag } from "./dom.ts";
 
-async function subject<T>(url: string, body?: AppSubjectReview): Promise<T> {
+export async function subject<T>(url: string, body?: object): Promise<T> {
   const answer = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(18_000), ...(body ? {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   } : {}) });
@@ -11,12 +11,12 @@ async function subject<T>(url: string, body?: AppSubjectReview): Promise<T> {
   return data as T;
 }
 class ResponseError extends Error {}
-const words = (error: unknown) => error instanceof ResponseError ? error.message : "没收到回话。可以用原请求再查一次。";
+export const subjectError = (error: unknown) => error instanceof ResponseError ? error.message : "没收到回话。可以用原请求再查一次。";
 const commitsUrl = (key: string) => `/api/subjects?view=commits&key=${encodeURIComponent(key)}`;
 const detailUrl = (id: string) => `/api/subjects?key=${encodeURIComponent(`delivery:${id}`)}`;
 const labeled = (label: string, control: HTMLElement) => tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, label), control);
 
-async function pendingId(key: string, payload: Omit<AppSubjectReview, "requestId">): Promise<string> {
+export async function pendingId(key: string, payload: object): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(payload)));
   const fingerprint = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
   const storeKey = `xuanwu:review:${key}:${fingerprint}`;
@@ -50,7 +50,7 @@ export function reviewRequestPanel(key: string, go: (id: string) => void): HTMLE
         tag("option", "", { value: one.sha }, `${one.sha.slice(0, 12)}  ${one.title}`)));
       status.textContent = got.commits.length ? "" : "这个仓库还没有可选的提交";
       send.disabled = !got.commits.length;
-    } catch (error) { status.textContent = words(error); }
+    } catch (error) { status.textContent = subjectError(error); }
     finally { loading = false; }
   };
   const send = button("开始评审", async () => {
@@ -71,7 +71,7 @@ export function reviewRequestPanel(key: string, go: (id: string) => void): HTMLE
       }
       status.textContent = "已登记评审";
       if (panel.isConnected) go(receipt.result.deliveryId);
-    } catch (error) { status.textContent = words(error); }
+    } catch (error) { status.textContent = subjectError(error); }
   }, { small: true });
   send.disabled = true;
   panel.append(tag("div", "lab-review-fields", {}, branch, labeled("选一个提交", commits), labeled("要核对什么", requirements), labeled("要看的文件", paths),
@@ -107,7 +107,7 @@ export function reviewResultPanel(version: () => string | undefined, go: (to: st
           result.findings.length ? null : note("所看材料里没有报告问题")) : null,
         result ? tag("section", "", {}, tag("h3", "ds-mono-label", {}, "还没验"), ...result.unchecked.map(note)) : null));
     }).catch(error => {
-      if (mine === generation) body.replaceChildren(note(words(error)), button("重新读取", async () => { last = ""; this.show(undefined, id); }, { small: true }));
+      if (mine === generation) body.replaceChildren(note(subjectError(error)), button("重新读取", async () => { last = ""; this.show(undefined, id); }, { small: true }));
     });
   } };
 }

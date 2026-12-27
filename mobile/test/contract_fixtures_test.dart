@@ -7,12 +7,21 @@ import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/contract/run_contract.dart';
 import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
 import 'package:xuanwu_mobile/contract/app_subjects.dart';
+import 'package:xuanwu_mobile/contract/owner_todos.dart';
 
 /// 与后端 `backend-ts/src/app/appContract.test.ts` 共用 `contract/fixtures/`：
 /// 后端校验 fixtures 符合 JSON Schema，这里校验 Dart 模型能无损往返。任何一边漂移都会失败。
 Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync());
 
 void main() {
+  test('本人待办使用中枢日期和提醒时刻，不读旧版待办模型', () {
+    final json = fixture('owner_todos.json')! as Json;
+    final page = OwnerTodoList.fromJson(json);
+    expect(page.zone, 'Asia/Shanghai');
+    expect(page.today, '2027-03-08');
+    expect(page.todos.single.remindWall, '2027-03-08 15:00');
+    expect(page.todos.single.key, 'todo:7');
+  });
   test('会话选版、提交、回执和快照版本按同一份合同往返', () {
     final flow = fixture('subject_review_flow.json')! as Json;
     final commits = flow['commits']! as Json, request = flow['request']! as Json;

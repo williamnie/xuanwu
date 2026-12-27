@@ -586,7 +586,7 @@ final class BriefItem extends FeedItem {
 }
 
 class AppStatus {
-  const AppStatus({required this.waiting, required this.running, this.queued, this.todos, this.language, this.stateText, this.subjectsVersion});
+  const AppStatus({required this.waiting, required this.running, this.queued, this.todos, this.language, this.stateText, this.subjectsVersion, this.today});
   factory AppStatus.fromJson(Json json) => AppStatus(
         waiting: (json['waiting'] as num).toInt(),
         running: (json['running'] as num).toInt(),
@@ -595,6 +595,7 @@ class AppStatus {
         language: _optStr(json, 'language'),
         stateText: _optStr(json, 'state_text'),
         subjectsVersion: _optStr(json, 'subjects_version'),
+        today: (json['today'] as num?)?.toInt(),
       );
 
   static const empty = AppStatus(waiting: 0, running: 0);
@@ -608,8 +609,9 @@ class AppStatus {
   final String? language;
   final String? stateText;
   final String? subjectsVersion;
+  final int? today;
 
-  Json toJson() => _compact({'waiting': waiting, 'running': running, 'queued': queued, 'todos': todos, 'language': language, 'state_text': stateText, 'subjects_version': subjectsVersion});
+  Json toJson() => _compact({'waiting': waiting, 'running': running, 'queued': queued, 'todos': todos, 'language': language, 'state_text': stateText, 'subjects_version': subjectsVersion, 'today': today});
 }
 
 /// 逐项解析信息流；新版 hub 增加的卡片类型（旧 App 不认识的枚举值）只跳过那一项，不让整页加载失败。

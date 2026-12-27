@@ -42,10 +42,11 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
     });
   }
 
-  for (const todo of store.all("select id,title,next_text,next_kind,updated_at,by_owner from todos where state='open'")) {
+  for (const todo of store.all("select id,title,next_text,next_kind,updated_at,rev,version,who,day from todos where state='open'")) {
     const { id, title, next_text: text, next_kind: kind, updated_at: at } = todo;
-    const root = todoKey(id), basis = [id, kind, at, text];
-    const next = kind === "ask_owner" ? "decision" : kind === "do_now" ? "agent" : kind === "wait_for" || kind === "check_at" ? "wait" : null;
+    const root = todoKey(id), basis = [id, todo.rev, todo.version, kind, text];
+    const next = todo.who === "owner" ? todo.day && todo.day <= core.todos.today ? "owner" : null
+      : kind === "ask_owner" ? "decision" : kind === "do_now" ? "agent" : kind === "wait_for" || kind === "check_at" ? "wait" : null;
     add(root, title, at, next, { basis, todoId: id, summary: clip(text ?? "", 1000), pending: kind === "ask_owner" ? [decision(`${root}:question`, text || title, basis)] : [] });
   }
 
@@ -61,12 +62,12 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
     const effect = effectId ? core.effects?.get(effectId) : undefined;
     const root = row.todo ? todoKey(row.todo) : effect ? deliveryKey(effect.deliveryId) : action;
     const title = grant ? gate.describeGrant(row) : gate.preview(row).split("\n", 1)[0];
-    const basis = [ref, row.print, row.state, row.latest_at, row.shown_at, row.updated_at];
+    const basis = [ref, row.print, row.state, row.latest_at, title];
     add(root, title, row.created_at, "decision", { basis, todoId: row.todo ?? undefined, deliveryId: effect?.deliveryId,
       pending: [decision(action, title, basis, ref, row.latest_at ?? undefined)],
     });
   }
-  for (const row of [...gate.open(), ...gate.grants()]) if (row.state === "card") gateFact(row);
+  for (const row of [...gate.open(), ...gate.grants()]) if (row.state === "card" && (row.latest_at === null || row.latest_at > now)) gateFact(row);
   for (const ask of asks) {
     const key = `ask:${core.instanceId}:${ask.ref}`, basis = [ask.ref, ask.text, ask.at];
     add(key, ask.text, ask.at ?? 0, "decision", { basis, pending: [decision(key, ask.text, basis, ask.ref)] });

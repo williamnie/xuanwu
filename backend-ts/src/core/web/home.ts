@@ -3,6 +3,8 @@ import { localize, numberText, t, zh } from "./i18n.ts";
 import { button, clockText, dayText, icon, type Kid, note, paint, requestCard, tag } from "./dom.ts";
 import { homeOf, waitingCount } from "./homeRows.ts";
 import type { State } from "./state.ts";
+import { ownerTodosPanel } from "./ownerTodos.ts";
+import { snoozedSubjectsPanel } from "./snooze.ts";
 
 interface Tools { go(page: string): void; issue(id: number): void; create(): void; stop(ref: string): Promise<unknown>; /** 打开输入框，回答这一件。 */ answer(ref: string): void }
 
@@ -12,9 +14,11 @@ export function homePanel(tools: Tools) {
   const add = tag("button", "ds-btn ds-btn--primary", { type: "button" });
   add.onclick = tools.create;
   const slot = tag("div"), count = tag("span", "ds-mono-label"), decide = tag("h2"), rest = tag("div", "lab-home-cards"), lists = tag("div", "lab-home-lists");
+  const ownerTodos = ownerTodosPanel();
+  const snoozed = snoozedSubjectsPanel();
   const root = tag("section", "lab-home", {},
     tag("header", "lab-home-head", {}, tag("div", "", {}, date, title, about), add),
-    tag("section", "lab-home-box", {}, tag("header", "", {}, decide, count), tag("div", "lab-home-desk", {}, slot, rest)), lists);
+    tag("section", "lab-home-box", {}, tag("header", "", {}, decide, count), tag("div", "lab-home-desk", {}, slot, rest)), ownerTodos.root, lists, snoozed.root);
   localize(() => {
     root.ariaLabel = title.textContent = t("home");
     about.textContent = t("homeHint");
@@ -40,6 +44,9 @@ export function homePanel(tools: Tools) {
 
   return { root, slot, show(s: State, now: number): void {
     const home = homeOf(s, now), hasBoard = s.pages.some(page => page.id === "issues");
+    ownerTodos.root.hidden = !s.subjectsVersion;
+    ownerTodos.show(s.subjectsVersion);
+    snoozed.show(s.subjectsVersion);
     date.textContent = dayText(now);
     add.hidden = !hasBoard;
     const waiting = waitingCount(s);

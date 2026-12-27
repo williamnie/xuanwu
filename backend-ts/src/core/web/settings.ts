@@ -181,7 +181,9 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin }: Ac
     // 编辑时保留原来的输入框和光标。其它栏的快照仍能照常更新。
     const draw = (data: unknown, children: () => Kid[]) => paint(body, [tab, editing || data], children);
     switch (tab) {
-      case "language": draw(null, () => [section(t("language"), [languagePicker()], "")]); break;
+      case "language": draw(s.timeZone, () => [section(t("language"), [languagePicker()], ""), section("中枢时区", [
+        fieldEditor("core-time-zone", "IANA 时区", s.timeZone ?? "", 1, value => post("language", { timeZone: value.trim() }), () => undefined),
+      ], "")]); break;
       case "models": {
         const panel = s.onboarding ? (firstModel ??= makePanel(true)) : models;
         panel.show(s.models!, draft);

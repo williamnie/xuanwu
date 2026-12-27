@@ -10,6 +10,7 @@ import { composerDock } from "./float.ts";
 import { sessionsPanel } from "./sessions.ts";
 import { homePanel } from "./home.ts";
 import { reviewResultPanel } from "./reviewPanel.ts";
+import { snoozeButton } from "./snooze.ts";
 import { cardsOn, itemOf, jobTitle, pageOf, waitingCount } from "./homeRows.ts";
 import { sidebar } from "./nav.ts";
 import { type CreateIssue, newIssue } from "./newIssue.ts";
@@ -320,7 +321,7 @@ function deskCards(s: State): Kid[] {
       const left = tag("strong", "lab-left", item.dueAt === null ? {} : { "data-due": String(item.dueAt) }, s.spokeIn && s.spokeIn !== zh.web ? t("countdownOn", s.spokeIn) : t("readyToStart"));
       return card(item.ref, "warn", t("countdown"), item.text, [left, ...why], [stop()]);
     }
-    if (item.kind === "card") return card(item.ref, "warn", t("approval"), item.text, [...why, elsewhere(s)], [
+    if (item.kind === "card") return card(item.ref, "warn", t("approval"), item.text, [...why, elsewhere(s), s.subjectsVersion ? snoozeButton(item.ref) : null], [
       agree(s, item.ref), button(t("decline"), () => post("card", { ref: item.ref, ok: false }), { icon: "x", small: true })]);
     if (item.kind === "held") return card(item.ref, "idle", t("held"), item.text, [detail(t("heldReason")), ...why], [stop()]);
     if (item.kind === "later") return card(item.ref, "idle", t("scheduled"), item.text, [detail(item.when || (item.dueAt ? t("autoAt", dayText(item.dueAt), clockText(item.dueAt)) : "")), ...why], [stop()]);
@@ -334,7 +335,7 @@ function deskCards(s: State): Kid[] {
 const stopOf = (ref: string) => button(t("stop"), () => post("stop", { ref }), { icon: "circle-stop", small: true, title: t("stopHint", ref) });
 
 function todoTab(s: State): Kid[] {
-  const open = s.todos.filter(todo => todo.state === "open");
+  const open = s.todos.filter(todo => todo.state === "open" && todo.who !== "owner");
   return [
     section(t("activeCount", open.length), open.map(todo => row(`${todo.ref} ${todo.title}`, [
       note(`${todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by)}${todo.nextAt ? t("revisit", dayText(todo.nextAt), clockText(todo.nextAt)) : ""}`), todo.next ? note(t("nextStep", todo.next)) : null, todo.known ? note(t("known", todo.known)) : null,

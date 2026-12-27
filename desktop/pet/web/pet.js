@@ -49,6 +49,7 @@ const state = {
   projectQuery: "",      // 「其他项目」搜索过滤关键词
   sessions: new Map(),   // 会话卡对应的会话详情（原文、能否直接续聊）：id → { key, loading, data, error }
   reviewForm: null,
+  snoozeMenu: null,
   rawOpenFor: null,      // 哪张会话卡展开了原文
   askXuanwuFor: null,    // 哪张会话卡改成「问玄武」（默认直接回原会话）
   rejectingFor: null,    // 哪张审阅卡正在写拒绝意见（审阅卡拒绝必须带一句话，下面的输入框发出去就是拒绝）
@@ -459,6 +460,7 @@ function render() {
     state.switchOpenFor = null;
     state.projectOpenFor = null;
     state.projectQuery = "";
+    state.snoozeMenu = null;
   }
   // 另一件事的回复与待定卡并存时，允许在顶部切换；单边消失后清掉切换状态。
   const canSwitch = hasReply && !linkedCard && openCards.length > 0 && !state.quiet;
@@ -513,6 +515,7 @@ function render() {
   const statusParts = [state.name + " · " + connLabel];
   if (state.quiet) statusParts.push(quietLabel());
   if (count) statusParts.push(`${count} 待定`);
+  if (state.status.today) statusParts.push(`今天 ${state.status.today} 件`);
   if (state.status.running) statusParts.push(`${state.status.running} 在跑`);
   $("t-status").textContent = statusParts.join(" · ");
   $("t-history").classList.toggle("active", state.historyOpen);
@@ -861,6 +864,32 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
 
   const chips = document.createElement("div");
   chips.className = "chips";
+  if (pending.kind === "decide" && !isCountdown(pending) && state.status.subjects_version) {
+    const snooze = makeChip("稍后");
+    snooze.onclick = () => {
+      if (state.snoozeMenu?.cardId === pending.id) { state.snoozeMenu = null; render(); return; }
+      void panelAction("snooze", "不能稍后", async () => {
+        const data = JSON.parse(await go.call("SnoozeOptions", pending.id));
+        if (state.cursor === pending.id) { state.snoozeMenu = { cardId: pending.id, data, ids: new Map() }; render(); }
+      });
+    };
+    const menu = document.createElement("div");
+    menu.className = "chips";
+    menu.append(snooze);
+    const current = state.snoozeMenu;
+    if (current?.cardId === pending.id) for (const option of current.data.choices ?? []) {
+      const button = makeChip(option.label);
+      button.onclick = () => panelAction("snooze", "没能稍后", async () => {
+        const one = current.data.decision, id = current.ids.get(option.id) ?? newMessageId();
+        current.ids.set(option.id, id);
+        await go.call("Snooze", one.subjectKey, one.version, id, option.until);
+        state.snoozeMenu = null;
+        await loadFeed();
+      });
+      menu.append(button);
+    }
+    nodes.push(menu);
+  }
   const choices = Array.isArray(pending.choices) ? pending.choices : [];
 
   if (choices.length) {

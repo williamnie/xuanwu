@@ -1,7 +1,9 @@
 import { Value } from "@sinclair/typebox/value";
-import { AppPrepareEffectSchema, AppSubjectReviewSchema, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview } from "../app/appSubjectsContract.ts";
+import { AppPrepareEffectSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTodoChangeSchema,
+  type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTodoChange } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
-import { projectSubjects, subjectsOf, subjectVersion } from "./subjects.ts";
+import { projectSubjects, subjectProjection, subjectVersion } from "./subjects.ts";
+import { localInstant } from "./followup/time.ts";
 import { Refused } from "./turn.ts";
 import type { PhoneDevice } from "./package.ts";
 
@@ -29,6 +31,18 @@ export async function readSubjects(core: Core, path: string, url: URL, owner: Su
     return found ? json(JSON.parse(found.result_json)) : notFound();
   }
   const key = url.searchParams.get("key"), view = url.searchParams.get("view");
+  if (view === "snoozeOptions") {
+    const options = core.snoozes.options(url.searchParams.get("cardId") ?? key ?? "");
+    return options ? json(options) : notFound();
+  }
+  if (view === "wallTime") {
+    try {
+      return json({ at: localInstant(url.searchParams.get("day") ?? "", url.searchParams.get("time") ?? "", core.todos.zone) });
+    } catch (error) {
+      if (error instanceof Refused) return problem(400, error.message);
+      throw error;
+    }
+  }
   if (view === "commits") {
     if (!key || !/^session:[0-9a-f]{64}$/.test(key)) return notFound();
     try {
@@ -44,8 +58,13 @@ export async function readSubjects(core: Core, path: string, url: URL, owner: Su
       throw error;
     }
   }
+  const { snapshot, later } = subjectProjection(core);
+  if (view === "snoozed") return json({ ...snapshot, rows: projectSubjects([], later).rows });
+  if (view === "today" || view === "upcoming" || view === "undated") return json({
+    zone: core.todos.zone, today: core.todos.today, todos: core.todos.mine(view),
+    counts: snapshot.counts, snapshotVersion: snapshot.snapshotVersion,
+  });
   if (view !== null) return problem(400, "没有这个视图");
-  const snapshot = subjectsOf(core);
   if (!key) return json(snapshot);
   const matched = snapshot.rows.find(one => one.subjectKey === key || one.deliveryId && `delivery:${one.deliveryId}` === key);
   if (matched) return json({ snapshotVersion: snapshot.snapshotVersion, row: matched });
@@ -66,6 +85,7 @@ function reviewFields(args: AppSubjectReview) {
 
 export async function writeSubject(core: Core, body: unknown, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
   if (Value.Check(AppPrepareEffectSchema, body)) return await prepareEffect(core, body, owner);
+  if (Value.Check(AppTodoChangeSchema, body) || Value.Check(AppSnoozeSubjectSchema, body)) return updateSubject(core, body, owner);
   const delivery = core.delivery;
   if (!delivery) return notFound();
   if (!owner.current()) return unauthorized();
@@ -98,6 +118,30 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
         actor, requestId, subjectKey, "review", version, hash, "applied", JSON.stringify(answer), now, now);
       return json(answer);
     });
+  } catch (error) {
+    if (error instanceof Refused) return problem(409, error.message);
+    throw error;
+  }
+}
+
+function updateSubject(core: Core, body: AppTodoChange | AppSnoozeSubject, owner: SubjectOwner): Response {
+  if (!owner.current()) return unauthorized();
+  const { requestId, subjectKey, version, op } = body, { actor } = owner;
+  const payload = op === "todo" ? Object.fromEntries(Object.entries(body.patch).sort(([a], [b]) => a.localeCompare(b))) : body.until;
+  const hash = subjectVersion([subjectKey, version, op, payload]);
+  try {
+    const result = core.store.tx(() => {
+      const prev = receipt(core, actor, requestId);
+      if (prev) return prev.payload_hash === hash ? json(JSON.parse(prev.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上");
+      const value = op === "todo" ? core.todos.change(subjectKey, version, body.patch) : core.snoozes.change(subjectKey, version, body.until);
+      const answer = { requestId, subjectKey, state: "applied", result: value };
+      const now = core.clock.now();
+      core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)",
+        actor, requestId, subjectKey, op, version, hash, "applied", JSON.stringify(answer), now, now);
+      return json(answer);
+    });
+    if (result.ok) { core.changed(); core.loop.kick(); }
+    return result;
   } catch (error) {
     if (error instanceof Refused) return problem(409, error.message);
     throw error;

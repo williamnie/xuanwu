@@ -5,7 +5,7 @@ import type { Core } from "../core.ts";
 import { levelOf } from "../package.ts";
 import type { Pending } from "../gateRows.ts";
 import type { Ask } from "../web/asks.ts";
-import { subjectsOf } from "../subjects.ts";
+import { subjectProjection } from "../subjects.ts";
 
 const KEEP = 100;
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
@@ -33,7 +33,7 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
     headline: clip(job.task, 200), risk: "low", secondary: [{ label: t("停下"), decision: "reject" }], progress: { stage: progressText(t, job.progress) || t("在办") }, updated_at: time(job.started_at),
   }));
   const plugged = core.packages.flatMap(pack => pack.phone?.cards(time) ?? []);
-  const subjects = subjectsOf(core, asks);
+  const { snapshot: subjects, hiddenCards } = subjectProjection(core, asks);
   const reviewed = subjects.rows.flatMap((row): AppCard[] => {
     const { result } = row;
     if (!result || !row.jobRef) return [];
@@ -48,9 +48,9 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
   });
   return {
     contract: APP_CONTRACT,
-    items: [...talk, ...[...jobs, ...open, ...plugged, ...reviewed].map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
+    items: [...talk, ...[...jobs, ...open, ...plugged, ...reviewed].filter(card => !hiddenCards.has(card.id)).map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
     status: { language: deviceLocale(core.language), waiting: subjects.counts.waiting, running: subjects.counts.running, queued: subjects.counts.queued,
-      subjects_version: subjects.snapshotVersion, ...(loop.current ? { state_text: t("正在想") } : {}) },
+      today: subjects.counts.today, subjects_version: subjects.snapshotVersion, ...(loop.current ? { state_text: t("正在想") } : {}) },
   };
 }
 

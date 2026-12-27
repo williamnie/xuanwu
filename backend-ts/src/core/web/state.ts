@@ -12,7 +12,7 @@ import { DAY } from "../clock.ts";
 import { isCron, repeatText } from "../alarms.ts";
 import { usageLine } from "../usage.ts";
 import type { Row } from "../db.ts";
-import { subjectsOf } from "../subjects.ts";
+import { subjectProjection } from "../subjects.ts";
 import type { AppSubjectCounts, AppSubjects } from "../../app/appSubjectsContract.ts";
 
 /** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
@@ -22,6 +22,7 @@ export interface State {
   subjectsVersion?: string;
   subjectCounts?: AppSubjectCounts;
   subjectResults?: AppSubjects["rows"];
+  timeZone?: string;
   /** 真用，还是外面全是编的试用。 */
   real: boolean;
   onboarding?: Step;
@@ -38,7 +39,7 @@ export interface State {
   models?: ModelView;
   dailyUsdAlert: number;
   today: string; talkCount: number; talk: Line[];
-  todos: Array<{ ref: string; title: string; by: string; state: string; next: string; nextAt: number | null; known: string; /** 在等主人回答。 */ asking: boolean; /** 最后一次动它。 */ at: number }>;
+  todos: Array<{ ref: string; title: string; by: string; who?: "owner" | "agent"; state: string; next: string; nextAt: number | null; known: string; /** 在等主人回答。 */ asking: boolean; /** 最后一次动它。 */ at: number }>;
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
   waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null }>;
   grants: Array<{ ref: string; ban: boolean; text: string; state: string; seen: boolean }>;
@@ -77,10 +78,11 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
   const { store, gate, clock, loop, t } = core;
   const now = clock.now();
   const turn = loop.current;
-  const subjects = subjectsOf(core, extra.asks);
+  const { snapshot: subjects, hiddenCards } = subjectProjection(core, extra.asks);
   return {
     ...extra, language: core.options.language, followBrowser: core.options.followBrowser,
     subjectsVersion: subjects.snapshotVersion, subjectCounts: subjects.counts, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3),
+    timeZone: core.todos.zone,
     models: extra.models && {
       ...extra.models,
       chatgpt: { ...extra.models.chatgpt, message: extra.models.chatgpt.message && ownerError(core.language, extra.models.chatgpt.message) },
@@ -91,9 +93,9 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
     dailyUsdAlert: core.dailyUsdAlert,
     ...todayTalk(store, now),
     todos: store.all("select * from todos where state='open' or updated_at>=? order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60", now - 7 * DAY)
-      .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known, asking: row.next_kind === "ask_owner", at: row.updated_at })),
+      .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, who: row.who, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known, asking: row.next_kind === "ask_owner", at: row.updated_at })),
     jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: progressText(t, row.progress), startedAt: row.started_at })),
-    waiting: gate.open().map(row => {
+    waiting: gate.open().filter(row => !hiddenCards.has(`A${row.id}`)).map(row => {
       const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
       const cause = JSON.parse(row.cause) as { from: string; name: string; words: string };
       const name = cause.from === "owner" ? t("主人") : cause.name;
@@ -103,7 +105,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
         seen: !!row.shown_at, dueAt: row.due_at, latestAt: row.latest_at,
       };
     }),
-    grants: gate.grants().map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row, t), state: row.state, seen: !!row.shown_at })),
+    grants: gate.grants().filter(row => !hiddenCards.has(`G${row.id}`)).map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row, t), state: row.state, seen: !!row.shown_at })),
     alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat && isCron(row.repeat) ? repeatText(row.repeat, core.language) : row.repeat, paused: row.state === "paused" })),
     memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source === "主人说的" ? t("主人说的") : row.source, at: row.at })),
     skills: core.skills.list(true).map(({ name, when }) => { const { dir, files, from = "", commit = "", at = null, off = false, plugin = "" } = core.skills.about(name); return { name, when, steps: core.skills.steps(name), dir, files: files.slice(0, 300), from, commit: commit.slice(0, 8), at, off, plugin }; }),

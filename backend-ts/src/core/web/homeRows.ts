@@ -25,7 +25,7 @@ export function homeOf(s: State, now: number): Home {
   const delivered: Delivered[] = [
     ...(s.subjectResults ?? []).map(one => ({ ref: one.jobRef ?? "", title: one.title, result: one.summary, at: one.updatedAt, review: one.deliveryId })),
     ...issues.filter(one => one.status === "done").map(one => ({ ref: one.ref, title: one.title, result: one.note, at: one.at, issue: one.id })),
-    ...s.todos.filter(todo => todo.state === "done").map(todo => ({ ref: todo.ref, title: todo.title, result: "", at: todo.at })),
+    ...s.todos.filter(todo => todo.state === "done" && todo.who !== "owner").map(todo => ({ ref: todo.ref, title: todo.title, result: "", at: todo.at })),
   ];
   const doing: Doing[] = s.jobs.map(job => {
     const issue = issues.find(one => one.job === job.ref);
@@ -35,7 +35,7 @@ export function homeOf(s: State, now: number): Home {
   return {
     questions: asked(s), issues: undecided(s),
     delivered: delivered.filter(one => one.at > now - 7 * DAY).sort((a, b) => b.at - a.at).slice(0, 3),
-    todos: s.todos.filter(todo => todo.state === "open" && !todo.asking),
+    todos: s.todos.filter(todo => todo.state === "open" && !todo.asking && todo.who !== "owner"),
     doing: [...doing, ...issues.filter(one => one.status === "doing" && !(one.job && running.has(one.job))).map(one => ({ ref: one.ref, title: one.title, issue: one.id, note: one.note, at: one.at }))],
     queued: issues.filter(one => one.status === "queued").length,
   };

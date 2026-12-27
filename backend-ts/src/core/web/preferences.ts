@@ -8,6 +8,7 @@ import type { FileRules } from "../packages/files.ts";
 import { Refused } from "../turn.ts";
 import type { ModelSettings } from "./models.ts";
 import type { SearchChoice } from "./search.ts";
+import { timeZone } from "../followup/time.ts";
 
 /** 目录下的 settings.json，随时改随时生效。 */
 export interface Settings {
@@ -107,6 +108,12 @@ export function preferences(dir: string, configurable: boolean) {
     save: (value: boolean) => keep({ autoSpeak: value }),
   };
   function language(core: Core, body: Record<string, unknown>) {
+    if (Object.hasOwn(body, "timeZone")) {
+      if (typeof body.timeZone !== "string" || body.timeZone.length > 100) throw new Refused("请填 IANA 时区名称");
+      keep({ timeZone: timeZone(body.timeZone.trim()) });
+      core.changed();
+      return;
+    }
     const { language, followBrowser = false } = body;
     if ((language !== "zh" && language !== "en") || typeof followBrowser !== "boolean") throw new Refused("Choose English or Chinese.");
     if (core.options.language === language && core.options.followBrowser === followBrowser) return;

@@ -13,6 +13,7 @@ describe("app.v1 contract", () => {
   });
 
   test("shared fixtures satisfy the contract", () => {
+    expect(checkAppContract("app.owner_todos.v1", fixture("owner_todos.json"))).toEqual([]);
     const review = fixture("subject_review_flow.json") as Record<string, unknown>;
     expect(checkAppContract("app.subject_commits.v1", review.commits)).toEqual([]);
     expect(checkAppContract("app.subject_review.v1", review.request)).toEqual([]);
