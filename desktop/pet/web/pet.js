@@ -717,6 +717,24 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
       }
       nodes.push(today);
     }
+    if (state.status.subjects_version && state.conn.state === "online") {
+      const sessions = [...state.items.values()].filter(one => one.type === "card" && one.card.kind === "delivered" &&
+        /^session:[a-f0-9]{64}$/.test(sessionIdOf(one.card)));
+      for (const { card } of sessions.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)) {
+        const key = sessionIdOf(card);
+        const item = document.createElement("div");
+        item.className = "hist-item";
+        const title = document.createElement("div");
+        title.className = "hist-n";
+        title.textContent = [card.headline, card.source].filter(Boolean).join(" · ");
+        const actions = document.createElement("div");
+        actions.className = "chips";
+        actions.append(...sessionActions(key));
+        item.append(title, actions);
+        if (state.reviewForm?.key === key) item.append(state.reviewForm.root);
+        nodes.push(item);
+      }
+    }
     const followups = [...state.items.values()].filter((item) => item.type === "card" && ["followup", "delivery_next"].includes(item.card.intent)).slice(-8);
     for (const { card } of followups) {
       const item = document.createElement("div");
@@ -744,7 +762,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     const msgs = [...recentMessages(10), ...state.noticeLog.map((n) => ({ ...n, role: "notice" }))]
       .sort((a, b) => (a.at || "").localeCompare(b.at || ""))
       .slice(-14);
-    if (!msgs.length) {
+    if (!msgs.length && nodes.length === 1) {
       const empty = document.createElement("div");
       empty.className = "b-meta";
       empty.textContent = "还没有对话和提示。";
@@ -799,7 +817,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     const top = previous?.scrollTop;
     const scroll = fillPanel(el, nodes, 1);
     // 首次翻记录时定位到最新一条的开头，避免长回复只剩最后几行。
-    const last = scroll.querySelector(".hist-item:last-child");
+    const last = scroll.querySelector(".hist .hist-item:last-child");
     if (last) scroll.scrollTop = top ?? last.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
     return;
   }
@@ -1117,15 +1135,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     if (session) {
       const key = session.data?.subject_key;
       if (key && state.status.subjects_version) {
-        for (const [mode, label] of [["review", "帮我独立看看"], ["watch", "等下一版"], ["takeover", "接手修改"]]) {
-          const open = state.reviewForm?.key === key && state.reviewForm.mode === mode;
-          const btn = makeChip(open ? "收起" : label);
-          btn.onclick = () => {
-            state.reviewForm = open ? null : { key, mode, root: createReviewForm(key, mode) };
-            render();
-          };
-          extras.push(btn);
-        }
+        extras.push(...sessionActions(key));
       }
       if (session.data?.continuation?.can_reply !== false) {
         const asking = state.askXuanwuFor === pending.id;
@@ -1685,6 +1695,20 @@ function directReplyTarget(card) {
   const info = state.sessions.get(id);
   if (info?.data?.continuation && info.data.continuation.can_reply === false) return "";
   return id;
+}
+
+function sessionActions(key) {
+  const extras = [];
+  for (const [mode, label] of [["review", "帮我独立看看"], ["watch", "等下一版"], ["takeover", "接手修改"]]) {
+    const open = state.reviewForm?.key === key && state.reviewForm.mode === mode;
+    const btn = makeChip(open ? "收起" : label);
+    btn.onclick = () => {
+      state.reviewForm = open ? null : { key, mode, root: createReviewForm(key, mode) };
+      render();
+    };
+    extras.push(btn);
+  }
+  return extras;
 }
 
 function createReviewForm(key, mode = "review") {
