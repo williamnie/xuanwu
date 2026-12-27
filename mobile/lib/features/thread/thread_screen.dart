@@ -280,7 +280,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     if (_awaitingAutoSpeak && !stillStreaming && latest.id != _lastSpokenReplyId) {
       _awaitingAutoSpeak = false;
       _lastSpokenReplyId = latest.id;
-      if (voice.autoSpeakOnVoice) {
+      if (voice.supported && voice.status.ttsEnabled && voice.autoSpeakOnVoice) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             ref.read(voiceControllerProvider.notifier).toggleSpeak(latest.id, latest.text);
