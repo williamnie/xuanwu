@@ -80,7 +80,9 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: st
         secondary: [], updated_at: time(row.updatedAt) }] : [];
     }
     const { source, kinds } = available;
-    return [{ schema: "app.card.v1", id: `delivery-ready:${row.deliveryId}:${source.version}`, kind: "decide", tone: "wait", label: fixed(t, "可以准备交付"),
+    const pending = subjects.rows.flatMap(one => one.pending).find(item => item.subjectKey === `delivery:${row.deliveryId}:prepare`);
+    if (!pending) return [];
+    return [{ schema: "app.card.v1", id: `delivery-ready:${row.deliveryId}:${pending.version}`, kind: "decide", tone: "wait", label: fixed(t, "可以准备交付"),
       intent: "delivery_ready", subject_ref: { type: "work", id: row.jobRef }, headline: row.title.slice(0, 200),
       body: fixed(t, "先核对这次的版本和目标。准备好之后还会请你确认。"),
       facts: [{ key: "version", label: fixed(t, "版本"), value: source.oid }],

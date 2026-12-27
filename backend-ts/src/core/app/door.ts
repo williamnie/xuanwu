@@ -227,7 +227,9 @@ export class Door {
       const match = /^delivery-ready:([a-f0-9-]{36}):([a-f0-9]{64})$/.exec(ref);
       const choice = body.choice_id, picked = typeof choice === "string" && /^(push|deploy)(?::(G[1-9]\d{0,15}))?$/.exec(choice);
       if (!ok || !match || !picked || !item.card.choices?.some(one => one.id === choice) || !core.effects) throw new Refused("请选择这次要准备的操作");
-      await core.effects.plan(match[1], match[2], picked[1] as "push" | "deploy", { id: device.id, name: device.name }, picked[2]);
+      const current = core.effects.available(match[1], device.id);
+      if (!current || core.snoozes.options(ref)?.decision.version !== match[2]) throw new Refused("这次交付准备卡已经变了");
+      await core.effects.plan(match[1], current.source.version, picked[1] as "push" | "deploy", { id: device.id, name: device.name }, picked[2]);
       this.o.changed();
       return;
     }
