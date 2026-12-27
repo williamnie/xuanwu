@@ -236,10 +236,10 @@ export class Core {
   }
 
   /** 主人从自己的入口说话。凭据由入口核对过才走到这里。返回这句话在对话里的编号，重复的没有。 */
-  ownerSays(text: string, channel: string, key?: string, note?: string, files: Attached[] = []): number | undefined {
+  ownerSays(text: string, channel: string, key?: string, note?: string, files: Attached[] = [], link?: { todo: number; before(): void }): number | undefined {
     if (key && this.store.get("select 1 from inbox where key=?", key)) return undefined;
     const notes = [note, ...this.each(pack => pack.named?.(text))].filter(Boolean).join("\n") || undefined;
-    const id = this.loop.ownerSays({ who: "owner", name: "主人", channel, body: text, key, note: notes, files: this.attachments.hand(files) });
+    const id = this.loop.ownerSays({ who: "owner", name: "主人", channel, body: text, key, note: notes, files: this.attachments.hand(files), todo: link?.todo }, link?.before);
     this.changed();
     return id;
   }
@@ -274,6 +274,7 @@ export class Core {
     if (hour !== undefined) this.patrol(hour);
     if (now >= atHour(now, TIDY_HOUR)) this.tidy();
     this.gate.tick();
+    if (this.dead) return;
     this.snoozes.tick();
     this.delivery?.tick();
     this.changes?.tick();

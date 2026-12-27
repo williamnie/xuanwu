@@ -5,6 +5,7 @@ import { homeOf, waitingCount } from "./homeRows.ts";
 import type { State } from "./state.ts";
 import { ownerTodosPanel } from "./ownerTodos.ts";
 import { snoozedSubjectsPanel } from "./snooze.ts";
+import { answerSubject } from "./answerSubject.ts";
 
 interface Tools { go(page: string): void; issue(id: number): void; create(): void; stop(ref: string): Promise<unknown>; /** 打开输入框，回答这一件。 */ answer(ref: string): void }
 
@@ -52,9 +53,14 @@ export function homePanel(tools: Tools) {
     const waiting = waitingCount(s);
     count.textContent = waiting ? t("waitingForYou", waiting) : "";
     const quiet = !s.waiting.length && !waiting;
-    paint(rest, [home.questions, home.issues, quiet], () => quiet ? [note(t("nothingToDecide"))] : [
-      ...home.questions.map(todo => requestCard(todo.ref, "warn", t("askingYou"), todo.title, [todo.next ? tag("div", "detail", {}, todo.next) : null],
-        [button(t("answer"), async () => tools.answer(`${todo.ref} ${todo.title}`), { small: true }), stop(todo.ref)])),
+    const questions = new Map(s.subjectQuestions?.map(one => [one.subjectKey, one]));
+    const visibleQuestions = home.questions.filter(todo => !s.subjectsVersion || questions.has(`todo:${todo.ref.slice(1)}:question`));
+    paint(rest, [visibleQuestions, home.issues, quiet, s.subjectQuestions], () => quiet ? [note(t("nothingToDecide"))] : [
+      ...visibleQuestions.map(todo => {
+        const question = questions.get(`todo:${todo.ref.slice(1)}:question`);
+        return requestCard(todo.ref, "warn", t("askingYou"), todo.title, [todo.next ? tag("div", "detail", {}, todo.next) : null, question ? answerSubject(question) : null],
+          [question ? null : button(t("answer"), async () => tools.answer(`${todo.ref} ${todo.title}`), { small: true }), stop(todo.ref)]);
+      }),
       ...home.issues.map(one => requestCard(one.ref, "warn", t("needsYou"), one.title, [one.note ? tag("div", "detail", {}, one.note) : null, note(one.project)],
         [button(t("answer"), async () => tools.answer(`${one.ref} ${one.title}`), { small: true }), button(t("seeIssue"), async () => tools.issue(one.id), { small: true })])),
     ]);

@@ -22,6 +22,7 @@ const row = Type.Object({
   pending: Type.Array(Type.Object({
     subjectKey: Type.String(), version, kind: Type.Union([Type.Literal("question"), Type.Literal("approval")]),
     question: text(1000), cardId: Type.Optional(Type.String()), expiresAt: Type.Optional(time), snoozedUntil: Type.Optional(time),
+    choices: Type.Optional(Type.Array(Type.Object({ id: text(100), label: text(160) }, strict), { maxItems: 3 })),
   }, strict)),
   result: Type.Optional(result),
 }, strict);
@@ -76,6 +77,11 @@ export const AppTodoChangeSchema = Type.Union([
 export const AppSnoozeSubjectSchema = Type.Object({
   op: Type.Literal("snooze"), requestId, subjectKey: text(200), version, until: timestamp,
 }, { ...strict, $id: "app.subject_snooze.v1" });
+const answer = { op: Type.Literal("answer"), subjectKey: Type.String({ pattern: "^todo:[1-9][0-9]*:question$" }), version, requestId };
+export const AppAnswerSubjectSchema = Type.Union([
+  Type.Object({ ...answer, choiceId: text(100) }, strict),
+  Type.Object({ ...answer, text: text(4000) }, strict),
+], { $id: "app.subject_answer.v1" });
 const todo = Type.Object({
   id: Type.Integer({ minimum: 1 }), subjectKey: todoKey, version, rev: Type.Integer({ minimum: 1 }), title: text(200),
   who: Type.Union([Type.Literal("owner"), Type.Literal("agent")]),
@@ -99,4 +105,5 @@ export type AppPrepareEffect = Static<typeof AppPrepareEffectSchema>;
 export type AppPrepareEffectReceipt = Static<typeof AppPrepareEffectReceiptSchema>;
 export type AppTodoChange = Static<typeof AppTodoChangeSchema>;
 export type AppSnoozeSubject = Static<typeof AppSnoozeSubjectSchema>;
+export type AppAnswerSubject = Static<typeof AppAnswerSubjectSchema>;
 export type AppOwnerTodos = Static<typeof AppOwnerTodosSchema>;

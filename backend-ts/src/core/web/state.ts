@@ -13,7 +13,7 @@ import { isCron, repeatText } from "../alarms.ts";
 import { usageLine } from "../usage.ts";
 import type { Row } from "../db.ts";
 import { subjectProjection } from "../subjects.ts";
-import type { AppSubjectCounts, AppSubjects } from "../../app/appSubjectsContract.ts";
+import type { AppSubjectCounts, AppSubjectRow, AppSubjects } from "../../app/appSubjectsContract.ts";
 
 /** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
 export interface State {
@@ -22,6 +22,7 @@ export interface State {
   subjectsVersion?: string;
   subjectCounts?: AppSubjectCounts;
   subjectResults?: AppSubjects["rows"];
+  subjectQuestions?: AppSubjectRow["pending"];
   timeZone?: string;
   /** 真用，还是外面全是编的试用。 */
   real: boolean;
@@ -82,6 +83,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
   return {
     ...extra, language: core.options.language, followBrowser: core.options.followBrowser,
     subjectsVersion: subjects.snapshotVersion, subjectCounts: subjects.counts, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3),
+    subjectQuestions: subjects.rows.flatMap(row => row.pending).filter(one => one.kind === "question" && one.subjectKey.endsWith(":question")),
     timeZone: core.todos.zone,
     models: extra.models && {
       ...extra.models,

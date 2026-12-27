@@ -57,12 +57,13 @@ export class Loop {
   nextAt(): number | undefined { return this.retryAt > this.core.clock.now() && this.core.inbox.unfinished() ? this.retryAt : undefined; }
 
   /** 主人说话。正在想主人的上一句就插进去一起想，正在处理别的就打断它。 */
-  ownerSays(letter: Letter): number | undefined {
+  ownerSays(letter: Letter, before?: () => void): number | undefined {
     const { inbox, store, gate } = this.core;
     let said: number | undefined;
     const id = store.tx(() => {
       const mail = inbox.put(letter);
       if (mail !== undefined) {
+        before?.();
         // 答完要按时间找回这一句，两处记的必须是同一刻。
         said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at, letter.files);
         gate.ownerSpoke();
@@ -70,15 +71,19 @@ export class Loop {
       return mail;
     });
     if (id === undefined) return undefined;
-    this.retryAt = 0;
-    const turn = this.current;
-    if (turn?.from === "owner" && !turn.void && turn.channel === letter.channel && this.session?.isStreaming) {
-      const mail = store.get<Mail>("select * from inbox where id=?", id)!;
-      inbox.take([id]);
-      turn.mails.push(mail);
-      void this.session.sendCustomMessage({ customType: LETTER, content: this.letters([mail]), display: true, details: { mails: [id] } }, { triggerTurn: true, deliverAs: "steer" });
-    } else if (turn && turn.from !== "owner") this.interrupt("主人说了新的话，这一回合作废，等会儿接着办");
-    this.kick();
+    const wake = () => {
+      if (this.core.dead) return;
+      this.retryAt = 0;
+      const turn = this.current;
+      if (turn?.from === "owner" && !turn.void && turn.channel === letter.channel && this.session?.isStreaming) {
+        const mail = store.get<Mail>("select * from inbox where id=?", id)!;
+        inbox.take([id]);
+        turn.mails.push(mail);
+        void this.session.sendCustomMessage({ customType: LETTER, content: this.letters([mail]), display: true, details: { mails: [id] } }, { triggerTurn: true, deliverAs: "steer" });
+      } else if (turn && turn.from !== "owner") this.interrupt("主人说了新的话，这一回合作废，等会儿接着办");
+      this.kick();
+    };
+    if (before) queueMicrotask(wake); else wake();
     return said;
   }
 

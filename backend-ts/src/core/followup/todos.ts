@@ -19,6 +19,7 @@ export interface ProgressPatch {
   title?: string; want?: string; known?: string; state?: State; next?: Next; next_step?: string;
   next_at?: string | null; look_first?: string; report_by?: string | null; finish_when?: string; who?: "owner" | "agent";
   day?: string | null; day_end?: string | null; remind_at?: string | null; repeat?: RepeatTodo | null;
+  choices?: string[];
 }
 interface TodoRow {
   id: number; rev: number; version: number;
@@ -29,6 +30,7 @@ interface TodoRow {
   repeat_rule: RepeatTodo | null; repeat_anchor: string | null; remind_local: string | null; remind_zone: string | null; nudge_day: string | null;
   owner_step: string | null; owner_step_at: number | null;
   report_by: number | null; reported_at: number | null; finish_when: string | null;
+  question_rev: number; question_choices: string;
   updated_at: number; created_at: number;
 }
 type Fields = Record<string, SQLQueryBindings>;
@@ -73,11 +75,20 @@ export class Todos {
       const schedule = this.personalFields(old, args.day, args.day_end, this.at(args.remind_at, old?.remind_at ?? null), args.remind_at !== undefined, args.repeat);
       const reportBy = this.at(args.report_by, old?.report_by ?? null);
       const finishWhen = bounded(args.finish_when, 2000) ?? old?.finish_when ?? null;
+      const asking = state === "open" && next === "ask_owner";
+      if (args.choices && (!asking || args.choices.length > 3 || args.choices.some(one => typeof one !== "string" || !one.trim() || one.length > 160))) {
+        throw new Refused("提问时可以给一到三个简短选项");
+      }
+      const choices = asking ? args.choices ? JSON.stringify([...new Set(args.choices.map(one => one.trim()))])
+        : old?.next_text === nextStep ? old.question_choices : "[]" : "[]";
+      const questionRev = (old?.question_rev ?? 0) + Number(asking !== (old?.state === "open" && old.next_kind === "ask_owner")
+        || asking && (choices !== old?.question_choices || old?.next_text !== nextStep));
       const fields: Fields = {
         title, want, who, state, words: JSON.stringify(words), known: bounded(args.known, 4000) ?? old?.known ?? "",
         look_first: bounded(args.look_first, 2000) ?? old?.look_first ?? "", finish_when: finishWhen,
         next_kind: state === "open" ? next : null, next_text: state === "open" ? nextStep : null, next_at: at, report_by: reportBy,
         reported_at: reportBy === (old?.report_by ?? null) ? old?.reported_at ?? null : null,
+        question_choices: choices, question_rev: questionRev,
         ...schedule, owner_step_at: turn.from === "owner" ? now : old?.owner_step_at ?? null,
       };
       if (old) {
@@ -90,6 +101,25 @@ export class Todos {
       this.sync(current);
       return this.view(current);
     });
+  }
+
+  answer(key: string, version: string, selected: { choiceId: string } | { text: string }, channel: string, before?: (answer: { subjectKey: string; rev: number }) => void) {
+    const id = /^todo:([1-9]\d*):question$/.exec(key)?.[1];
+    const core = this.core, old = id && this.row(Number(id));
+    const found = core.snoozes.options(key)?.decision;
+    if (!old || old.state !== "open" || old.next_kind !== "ask_owner" || found?.version !== version) throw new Refused("这个问题已经变了，请重新读取");
+    const text = "choiceId" in selected ? found.choices?.find(one => one.id === selected.choiceId)?.label : selected.text;
+    if (!text?.trim() || text.length > 4000 || /[\x00-\x08\x0b-\x1f\x7f]/.test(text)) throw new Refused("这条答复没写对");
+    const token = `answer/${old.id}/${old.question_rev}`;
+    const result = { subjectKey: `todo:${old.id}`, rev: old.rev };
+    const accepted = core.ownerSays(text, channel, token, `主人回答待办 T${old.id} 的这个问题：${old.next_text}`, [], {
+      todo: old.id, before: () => {
+        this.update(old, { next_kind: "do_now", next_text: "按主人刚才的答复继续", question_choices: "[]", question_rev: old.question_rev + 1 }, old.rev);
+        before?.(result);
+      },
+    });
+    if (accepted === undefined) throw new Refused("这个问题已经答过了");
+    return result;
   }
 
   change(key: string, version: string, patch: TodoPatch) {

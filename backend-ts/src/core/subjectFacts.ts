@@ -42,12 +42,14 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
     });
   }
 
-  for (const todo of store.all("select id,title,next_text,next_kind,updated_at,rev,version,who,day from todos where state='open'")) {
+  for (const todo of store.all("select id,title,next_text,next_kind,updated_at,rev,version,who,day,question_rev,question_choices from todos where state='open'")) {
     const { id, title, next_text: text, next_kind: kind, updated_at: at } = todo;
     const root = todoKey(id), basis = [id, todo.rev, todo.version, kind, text];
     const next = todo.who === "owner" ? todo.day && todo.day <= core.todos.today ? "owner" : null
       : kind === "ask_owner" ? "decision" : kind === "do_now" ? "agent" : kind === "wait_for" || kind === "check_at" ? "wait" : null;
-    add(root, title, at, next, { basis, todoId: id, summary: clip(text ?? "", 1000), pending: kind === "ask_owner" ? [decision(`${root}:question`, text || title, basis)] : [] });
+    const choices = (JSON.parse(todo.question_choices) as string[]).map((label, i) => ({ id: `q${todo.question_rev}-${i + 1}`, label }));
+    const question = decision(`${root}:question`, text || title, [id, todo.rev, todo.question_rev, text, choices]);
+    add(root, title, at, next, { basis, todoId: id, summary: clip(text ?? "", 1000), pending: next === "decision" ? [{ ...question, choices }] : [] });
   }
 
   for (const job of store.all("select id,task,todo,started_at from jobs where state='running' and kind!='delivery_effect'")) {

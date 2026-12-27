@@ -133,6 +133,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       state: Type.Optional(oneOf(["open", "done", "stopped"], "open 还在办，done 办完了，stopped 不办了")),
       next: Type.Optional(oneOf(["do_now", "ask_owner", "check_at", "wait_for"], "do_now 接着做，ask_owner 等回答，check_at 到点看，wait_for 等结果")),
       next_step: O("具体做什么、问什么、等谁"),
+      choices: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 160 }), { maxItems: 3, description: "ask_owner 时给一到三个可直接说出的回答，推荐的放第一。只能由主人点。没合适选项才省略。" })),
       next_at: Type.Optional(Type.Union([S("玄武下次复查，YYYY-MM-DD HH:mm"), Type.Null()])),
       report_by: Type.Optional(Type.Union([S("主人同意的最晚答复时间，YYYY-MM-DD HH:mm"), Type.Null()])),
       look_first: O("到时候先看哪些可能变了的东西"),

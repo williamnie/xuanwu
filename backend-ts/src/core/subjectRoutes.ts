@@ -1,6 +1,6 @@
 import { Value } from "@sinclair/typebox/value";
-import { AppPrepareEffectSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTodoChangeSchema,
-  type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTodoChange } from "../app/appSubjectsContract.ts";
+import { AppAnswerSubjectSchema, AppPrepareEffectSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTodoChangeSchema,
+  type AppAnswerSubject, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTodoChange } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import { projectSubjects, subjectProjection, subjectVersion } from "./subjects.ts";
 import { localInstant } from "./followup/time.ts";
@@ -85,7 +85,7 @@ function reviewFields(args: AppSubjectReview) {
 
 export async function writeSubject(core: Core, body: unknown, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
   if (Value.Check(AppPrepareEffectSchema, body)) return await prepareEffect(core, body, owner);
-  if (Value.Check(AppTodoChangeSchema, body) || Value.Check(AppSnoozeSubjectSchema, body)) return updateSubject(core, body, owner);
+  if (Value.Check(AppTodoChangeSchema, body) || Value.Check(AppSnoozeSubjectSchema, body) || Value.Check(AppAnswerSubjectSchema, body)) return updateSubject(core, body, owner);
   const delivery = core.delivery;
   if (!delivery) return notFound();
   if (!owner.current()) return unauthorized();
@@ -124,20 +124,31 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
   }
 }
 
-function updateSubject(core: Core, body: AppTodoChange | AppSnoozeSubject, owner: SubjectOwner): Response {
+function updateSubject(core: Core, body: AppTodoChange | AppSnoozeSubject | AppAnswerSubject, owner: SubjectOwner): Response {
   if (!owner.current()) return unauthorized();
   const { requestId, subjectKey, version, op } = body, { actor } = owner;
-  const payload = op === "todo" ? Object.fromEntries(Object.entries(body.patch).sort(([a], [b]) => a.localeCompare(b))) : body.until;
+  const payload = body.op === "todo" ? Object.fromEntries(Object.entries(body.patch).sort(([a], [b]) => a.localeCompare(b)))
+    : body.op === "snooze" ? body.until : "choiceId" in body ? { choiceId: body.choiceId } : { text: body.text };
   const hash = subjectVersion([subjectKey, version, op, payload]);
   try {
     const result = core.store.tx(() => {
       const prev = receipt(core, actor, requestId);
       if (prev) return prev.payload_hash === hash ? json(JSON.parse(prev.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上");
-      const value = op === "todo" ? core.todos.change(subjectKey, version, body.patch) : core.snoozes.change(subjectKey, version, body.until);
-      const answer = { requestId, subjectKey, state: "applied", result: value };
-      const now = core.clock.now();
-      core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)",
-        actor, requestId, subjectKey, op, version, hash, "applied", JSON.stringify(answer), now, now);
+      const save = (value: unknown) => {
+        const answer = { requestId, subjectKey, state: "applied", result: value };
+        const now = core.clock.now();
+        core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)",
+          actor, requestId, subjectKey, op, version, hash, "applied", JSON.stringify(answer), now, now);
+        return answer;
+      };
+      if (body.op === "answer") {
+        let answered: ReturnType<typeof save> | undefined;
+        core.todos.answer(subjectKey, version, "choiceId" in body ? { choiceId: body.choiceId } : { text: body.text },
+          owner.device?.name ?? "网页", value => { answered = save(value); });
+        return json(answered);
+      }
+      const value = body.op === "todo" ? core.todos.change(subjectKey, version, body.patch) : core.snoozes.change(subjectKey, version, body.until);
+      const answer = save(value);
       return json(answer);
     });
     if (result.ok) { core.changed(); core.loop.kick(); }
