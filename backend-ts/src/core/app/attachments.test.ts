@@ -15,7 +15,7 @@ let lab: Lab | undefined;
 /** 认过的浏览器带着的凭据。 */
 let lastCookie = "";
 const dirs: string[] = [];
-afterEach(() => { lab?.stop(); lab = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+afterEach(async () => { await lab?.stop(); lab = undefined; for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 /** 一张真能解开的图。 */
 function png(size = 8): Uint8Array<ArrayBuffer> {
@@ -182,7 +182,7 @@ test("换了新的一段对话，还知道那张图放在哪，能自己再打�
   await phone.say("看这张", [await idOf(await phone.upload(png(), "院子.png"))]);
   await first.answered();
   const at = pathIn(first.asked[0].text, "院子.png")!;
-  first.stop();
+  await first.stop();
   rmSync(join(dir, "core/sessions"), { recursive: true, force: true });
   const lab = await open([say(call("read_file", { path: at }), { stopReason: "toolUse" }), say("院子里有棵树")], dir);
   await lab.post("say", { text: "刚才那张图里有什么" });

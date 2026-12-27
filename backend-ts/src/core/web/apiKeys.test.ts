@@ -216,6 +216,14 @@ test("失败原文、坏 JSON 和密钥不进网页、流水、日志或命令�
     web.service.status = 401;
     expect((await web.send()).problem).toContain("密钥");
     await web.get("trace");
+    // 启动备份会创建并移走 SQLite 临时文件，等它完成再逐个检查落盘内容。
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const { backup } = await web.state();
+      if (!backup || backup.last || backup.error) break;
+      if (Date.now() >= deadline) throw new Error("等不到隔离备份完成");
+      await Bun.sleep(25);
+    }
     const dir = web.dir, file = keyFile(dir);
     expect(statSync(join(dir, "chatgpt")).mode & 0o777).toBe(0o700);
     expect(statSync(file).mode & 0o777).toBe(0o600);
