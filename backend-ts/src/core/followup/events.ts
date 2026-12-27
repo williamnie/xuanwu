@@ -12,7 +12,7 @@ import type { FollowupRule, ReadWatchPage, WatchRecord, WatchSource } from "./wa
 type WatchRule = FollowupRule & { v: 1; since: number; words: string };
 type Row = { id: number; rev: number; version: number; title: string; state: string; who: string; watch_mode: AppWatchSummary["mode"]; watch_rule: string;
   period_key: string | null; next_at: number | null; report_by: number | null; reported_at: number | null; known: string };
-type SourceRow = { todo: number; rev: number; source_key: string; cursor: string | null;
+type SourceRow = { todo: number; rev: number; source_key: string; label: string; cursor: string | null;
   last_try_at: number | null; last_ok_at: number | null; error: string | null; scan_no: number; failure_count: number };
 type Evidence = { criterion?: string; value?: string; ref: string; observedAt: number; source: string };
 type Health = { status: "healthy" | "fault"; last_at: number; cycle: number };
@@ -47,12 +47,23 @@ export class WatchEvents {
         todo integer not null, rev integer not null, period text not null, opened_at integer not null, completed_at integer, primary key(todo,rev,period)
       );
       create table if not exists watch_checks (
-        todo integer not null, rev integer not null, requested_at integer not null, primary key(todo,rev)
+        todo integer not null, rev integer not null, requested_at integer not null, period text not null default '',
+        generation integer not null default 1, primary key(todo,rev)
       );
     `);
     if (!core.store.get("select 1 from pragma_table_info('todo_sources') where name='failure_count'")) {
       core.store.run("alter table todo_sources add column failure_count integer not null default 0");
     }
+    if (!core.store.get("select 1 from pragma_table_info('todo_sources') where name='label'")) {
+      core.store.run("alter table todo_sources add column label text not null default '原来源'");
+    }
+    core.store.tx(() => {
+      if (!core.store.get("select 1 from pragma_table_info('watch_checks') where name='period'")) {
+        core.store.run("alter table watch_checks add column period text not null default ''");
+        core.store.run("alter table watch_checks add column generation integer not null default 1");
+        core.store.run("update watch_checks set period=coalesce((select period_key from todos where id=watch_checks.todo and rev=watch_checks.rev),'')");
+      }
+    });
   }
 
   sources(key?: string) {
@@ -66,8 +77,11 @@ export class WatchEvents {
     const { core } = this, { store, clock } = core, now = clock.now();
     if (turn.from !== "owner" || turn.void || !turn.mails.some(mail => mail.who === "owner")) throw new Refused("要照主人这次交代登记来源和要等的事");
     const mode = input.mode ?? "once";
-    if (mode === "once" && input.reportBy === undefined || input.reportBy !== undefined && input.reportBy <= now ||
+    if ((mode === "once" || mode === "reminder") && input.reportBy === undefined || input.reportBy !== undefined && input.reportBy <= now ||
       input.ownerStep && (mode !== "once" || !validDay(input.ownerStep.day))) throw new Refused("请定未来的报告时刻和有效的交付日期");
+    if (mode === "reminder" ? input.sourceKeys.length > 0 || input.criteria.length > 0 : !input.sourceKeys.length || mode !== "ongoing" && !input.criteria.length) {
+      throw new Refused("请选要跟进的来源与条件，或者只定提醒");
+    }
     if ((mode === "periodic") !== !!input.period || (mode === "ongoing") !== !!input.health) throw new Refused("请说清按期查什么，或哪个来源能确认状态");
     const first = input.period && firstSlot(input.period);
     if (first && first.at <= now) throw new Refused("第一期检查已经过了，请定下次时间");
@@ -81,13 +95,36 @@ export class WatchEvents {
       throw new Refused("确认人或确认条件还没有核实");
     }
     const words = turn.mails.filter(mail => mail.who === "owner").map(mail => mail.body).join("\n");
-    const want = `在${sources.map(one => one!.label).join("、")}等${input.waitingFor}`;
+    const want = mode === "reminder" ? input.waitingFor : `在${sources.map(one => one!.label).join("、")}等${input.waitingFor}`;
     const rule: WatchRule = { ...input, since: now, words: compact(words, 2000), v: 1 };
     return store.tx(() => {
       const id = core.todos.addFollowup(input.title, want, input.finishWhen, rule,
         first?.at ?? (sources.some(one => one?.read) ? now + interval : null), input.reportBy ?? null, mode);
-      for (const source of sources) store.insert("todo_sources", { todo: id, rev: 1, source_key: source!.key });
-      this.updateSummary(this.row(id)!, rule);
+      for (const source of sources) store.insert("todo_sources", { todo: id, rev: 1, source_key: source!.key, label: source!.label });
+      if (mode === "reminder") core.todos.updateFollowup(id, 1, { known: "看不到原来源，只能提醒" });
+      else this.updateSummary(this.row(id)!, rule);
+      return id;
+    });
+  }
+
+  resume(id: number, turn: Turn, reportBy?: number) {
+    const { core } = this, row = this.row(id), now = core.clock.now();
+    if (!row || row.state !== "stopped") throw new Refused("没有这个已停的跟进事项");
+    if (turn.from !== "owner" || !turn.mails.some(mail => mail.who === "owner")) throw new Refused("只有主人说继续才能恢复");
+    const last = ruleOf(row), rule: WatchRule = { ...last, since: now, words: compact(core.inbox.words(turn.mails.map(mail => mail.id)), 2000) };
+    const sources = rule.sourceKeys.map(key => this.source(key));
+    if (sources.some(one => !one)) throw new Refused("现在看不到原来源，等连回后再继续，或者定一个提醒");
+    const deadline = reportBy ?? (row.reported_at === null && row.report_by !== null && row.report_by > now ? row.report_by : undefined);
+    if (deadline !== undefined && deadline <= now || (row.watch_mode === "once" || row.watch_mode === "reminder") && deadline === undefined) {
+      throw new Refused("请给这次继续约一个新的报告时刻");
+    }
+    const first = rule.period && firstSlot(rule.period);
+    const next = rule.period && first ? (first.at > now ? first.at : nextSlot(rule.period, first.day, now).at)
+      : sources.some(one => one?.read) ? now + interval : null;
+    return core.store.tx(() => {
+      const nextRev = core.todos.resumeFollowup(id, row.rev, { watch_rule: JSON.stringify({ ...rule, reportBy: deadline }), report_by: deadline ?? null,
+        next_at: next, next_text: rule.waitingFor, known: row.watch_mode === "reminder" ? "只能提醒" : "已继续，重新等这次开始后的消息" });
+      for (const source of sources) core.store.insert("todo_sources", { todo: id, rev: nextRev, source_key: source!.key, label: source!.label });
       return id;
     });
   }
@@ -177,7 +214,7 @@ export class WatchEvents {
     const progress = this.progress(row, rule), pending = progress.filter(one => !one.confirmed);
     const good = progress.filter(one => one.confirmed).map(one => `${one.criterion.label}：${one.references[0].value}（${one.references[0].ref}）`);
     const unresolved = pending.map(one => `${one.criterion.label}${one.conflict ? "的确认互相冲突" : ""}`);
-    const unavailable = this.sourcesOf(row).filter(one => one.error).map(one => this.source(one.source_key)?.label ?? "原来源");
+    const unavailable = this.sourcesOf(row).filter(one => one.error).map(one => one.label);
     const known = [good.length ? `已确认 ${good.join("、")}` : "", unresolved.length ? `还差 ${unresolved.join("、")}` : "",
       unavailable.length ? `${unavailable.join("、")}暂时查不全` : ""].filter(Boolean).join("。");
     if (pending.length) {
@@ -229,7 +266,7 @@ export class WatchEvents {
     const open = fact.filter(one => !one.confirmed).map(one => one.criterion.label);
     const statuses = this.sourcesOf(row).map(one => {
       const source = this.source(one.source_key);
-      return { label: source?.label ?? "原来源", lastSuccessAt: one.last_ok_at,
+      return { label: source?.label ?? one.label, lastSuccessAt: one.last_ok_at,
         reason: one.error ?? (!source ? "现在看不到来源" : !source.read ? "只能等新消息，历史记录还查不全" : null) };
     });
     return { mode: row.watch_mode, waitingFor: open.join("、") || rule.waitingFor,
@@ -243,11 +280,14 @@ export class WatchEvents {
   canCheck(key: string, version: string) {
     const id = idOf(key), row = id && this.row(id);
     if (!row || row.state !== "open" || versionOf(row) !== version) throw new Refused("这件事已经变了，请重新打开");
+    if (row.watch_mode === "reminder") throw new Refused("现在看不到来源，这件事只会按时提醒");
     return row;
   }
   queue(row: Row) {
     if (!this.live(row.id, row.rev)) return;
-    this.core.store.run("insert or ignore into watch_checks values (?,?,?)", row.id, row.rev, this.core.clock.now());
+    this.core.store.run(`insert into watch_checks(todo,rev,requested_at,period) values (?,?,?,?)
+      on conflict(todo,rev) do update set requested_at=excluded.requested_at,period=excluded.period,generation=generation+1
+      where watch_checks.period!=excluded.period`, row.id, row.rev, this.core.clock.now(), row.period_key ?? "");
   }
 
   check(row: Row) {
@@ -258,17 +298,18 @@ export class WatchEvents {
   kick() {
     const { store } = this.core;
     if (this.core.dead) return;
-    const queued = store.all<{ todo: number; rev: number }>("select todo,rev from watch_checks order by requested_at,todo");
+    const queued = store.all<{ todo: number; rev: number; period: string; generation: number }>("select * from watch_checks order by requested_at,todo");
     for (const item of queued) {
       if (this.checking.size >= 12) return;
       const row = this.live(item.todo, item.rev), key = `${item.todo}/${item.rev}`;
       if (this.checking.has(key)) continue;
-      if (!row) { store.run("delete from watch_checks where todo=? and rev=?", item.todo, item.rev); continue; }
+      const discard = () => store.run("delete from watch_checks where todo=? and rev=? and generation=?", item.todo, item.rev, item.generation);
+      if (!row || (row.period_key ?? "") !== item.period) { discard(); continue; }
       this.checking.add(key);
       void this.runCheck(row).finally(() => {
         this.checking.delete(key);
         if (this.core.dead) return;
-        store.run("delete from watch_checks where todo=? and rev=?", item.todo, item.rev);
+        discard();
         this.kick();
         this.core.changed();
       });
@@ -293,25 +334,27 @@ export class WatchEvents {
       finally { this.reading.delete(key); }
     }));
     const live = this.live(row.id, row.rev);
-    if (live) this.core.store.tx(() => this.updateSummary(live, rule));
+    if (live && live.period_key === row.period_key) this.core.store.tx(() => this.updateSummary(live, rule));
   }
 
   private async scan(row: Row, rule: WatchRule, initial: SourceRow, source: WatchSource, signal: AbortSignal) {
     const { core } = this, { store, clock } = core, no = initial.scan_no + 1;
     const matched = () => this.sourceRow(row.id, row.rev, initial.source_key)?.scan_no === no;
+    const currentPeriod = () => this.live(row.id, row.rev)?.period_key === row.period_key;
     if (!store.run("update todo_sources set scan_no=?,last_try_at=? where todo=? and rev=? and source_key=? and scan_no=?",
       no, clock.now(), row.id, row.rev, initial.source_key, initial.scan_no)) return;
     let cursor = initial.cursor;
     try {
       const seen = new Set<string>();
       for (let pages = 0; pages < 30; pages++) {
+        if (!currentPeriod() || !this.source(source.key)) return;
         const page = await source.read!({ cursor, through: initial.last_ok_at, since: rule.since, signal });
-        if (signal.aborted || core.dead) return;
+        if (signal.aborted || core.dead || !currentPeriod() || !this.source(source.key)) return;
         this.validatePage(page, source, seen);
         store.tx(() => {
           const live = this.live(row.id, row.rev);
           const current = live && this.sourceRow(row.id, row.rev, initial.source_key);
-          if (!live || !current || current.scan_no !== no || current.cursor !== cursor || !this.source(source.key)) return;
+          if (!live || live.period_key !== row.period_key || !current || current.scan_no !== no || current.cursor !== cursor || !this.source(source.key)) return;
           const complete = page.coverage === "complete" && page.through !== null && page.nextCursor === null &&
             page.through >= (current.last_ok_at ?? rule.since) && page.through <= clock.now();
           if (live.watch_mode !== "ongoing") for (const record of page.records) this.record(live, rule, record);
@@ -331,7 +374,7 @@ export class WatchEvents {
       if (signal.aborted || core.dead) return;
       store.tx(() => {
         const live = this.live(row.id, row.rev);
-        if (!live || !matched()) return;
+        if (!live || live.period_key !== row.period_key || !matched()) return;
         store.run("update todo_sources set error=?,failure_count=failure_count+1 where todo=? and rev=? and source_key=? and scan_no=?",
           "这次没能查全，已保留上次读到的位置", row.id, row.rev, initial.source_key, no);
         this.updateSummary(live, rule);
@@ -397,16 +440,17 @@ export class WatchEvents {
     const run = store.tx(() => {
       if (!this.live(row.id, row.rev) || this.row(row.id)?.next_at !== row.next_at) return false;
       if (!due) {
-        this.core.todos.updateFollowup(row.id, row.rev, { next_at: next.at });
+        this.core.todos.updateFollowup(row.id, row.rev, { next_at: next.at, period_key: null, known: "错过了上次检查，下一期照常" });
+        this.discard(row.id);
         this.core.record("reminder", `T${row.id} 错过了原定 ${day} 起的检查。下一期是 ${next.day}。`, "周期跟进");
-        return false;
+        return true;
       }
       if (!store.run("insert or ignore into watch_periods(todo,rev,period,opened_at) values (?,?,?,?)", row.id, row.rev, day, row.next_at)) return false;
       if (!this.core.todos.updateFollowup(row.id, row.rev, { period_key: day, next_at: next.at, known: "正在查这一期" })) return false;
-      this.queue(row);
+      this.queue(this.row(row.id)!);
       return true;
     });
-    if (run) this.kick();
+    if (run) { this.stop(row.id); this.kick(); }
   }
   nextAt() {
     return this.core.store.get<{ at: number | null }>("select min(next_at) at from todos where watch_mode is not null and state='open' and who='agent'")?.at ?? undefined;

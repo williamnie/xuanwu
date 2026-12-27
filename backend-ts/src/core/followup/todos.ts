@@ -139,6 +139,14 @@ export class Todos {
     return true;
   }
 
+  resumeFollowup(id: number, rev: number, fields: Fields): number {
+    const old = this.row(id);
+    if (!old?.watch_mode || old.state !== "stopped" || old.rev !== rev) throw new Refused("停下的跟进事项已经变了");
+    this.update(old, { ...fields, state: "open", who: "agent", owner_step: null, day: null, day_end: null, remind_at: null,
+      next_kind: "wait_for", period_key: null, reported_at: null }, rev + 1);
+    return rev + 1;
+  }
+
   answer(key: string, version: string, selected: { choiceId: string } | { text: string }, channel: string, before?: (answer: { subjectKey: string; rev: number }) => void, mailKey?: string) {
     const id = /^todo:([1-9]\d*):question$/.exec(key)?.[1];
     const core = this.core, old = id && this.row(Number(id));
@@ -280,7 +288,7 @@ export class Todos {
       core.inbox.put({ who: "self", name: "复查", channel: `R${alarm.id}`, body: todo.next_text ?? todo.title, todo: todo.id,
         key: `check/${todo.id}/${todo.rev}/${alarm.id}/${alarm.at}`, note: "说好的时间过了，按保存的范围核对现况。这个时钟本身不授予对外操作权限。" });
     } else if (kind === "report") {
-      this.update(todo, { reported_at: now }, todo.rev);
+      this.update(todo, { reported_at: now, ...(todo.watch_mode === "reminder" ? { state: "done", next_kind: null, next_text: null } : {}) }, todo.rev);
       const prefix = late ? `${lateText}（${dayAt(alarm.at, this.zone)} ${clockAt(alarm.at, this.zone)}）。` : "";
       core.record("reminder", `${prefix}${todo.title}：${todo.known || "目前还查不到结果"}。${todo.next_text ? `接下来：${todo.next_text}` : ""}`, "承诺报告");
     } else core.record("reminder", late ? `${todo.title}（原定 ${clockAt(alarm.at, this.zone)}）` : todo.title, "提醒");

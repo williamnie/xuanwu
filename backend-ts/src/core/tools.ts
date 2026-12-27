@@ -132,7 +132,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const sources = core.watches.sources(args.key).map(({ key, label, objectKey, actors, read }) => ({ key, label, objectKey, actors, history: !!read }));
       return sources.length ? JSON.stringify(sources) : "还没有能核实的跟进来源";
     }),
-    tool("watch_followup", "按主人本轮交代等指定来源的确认。accepted 是授权确认人的确定原话，猜测不匹配。只更新本地草稿和待办，不能代发。", FollowupRuleSchema, (args, turn) => {
+    tool("watch_followup", "按主人本轮交代跟进。等一次用 once，持续看状态用 ongoing，按期用 periodic。来源看不到而主人要提醒时用 reminder，来源、条件都填空数组。accepted 是指定人明确确认的原话。", FollowupRuleSchema, (args, turn) => {
       const id = core.watches.open(args, turn);
       return did(turn, `已登记 T${id}，等确认，按时报告`);
     }),
@@ -184,12 +184,15 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       return did(turn, await core.stop(args.ids, turn.from === "owner" ? "主人叫停" : "你自己收起的", turn));
     }, false),
 
-    tool("resume", "主人明确说继续时，恢复暂停的长期授权 G 或闹钟 R。停掉的待办用 save_todo 改回 open。作废的动作不会恢复，要做就重新交。", Type.Object({ id: S("例如 G2") }), (args, turn) => {
+    tool("resume", "主人明确说继续时，恢复暂停的长期授权 G、闹钟 R 或已停的跟进 T。普通待办用 save_todo 改回 open。重新观察只从现在开始。", Type.Object({
+      id: S("例如 G2 或 T3"), report_by: O("跟进需要新的报告时刻时才填写，按中枢时区 YYYY-MM-DD HH:mm"),
+    }), (args, turn) => {
       const ref = parseRef(args.id);
       if (turn.from !== "owner") throw new Refused("只有主人说继续才能恢复");
       if (ref?.kind === "G") return did(turn, gate.setGrant(ref.id, "on", turn));
       if (ref?.kind === "R") { alarms.resume(ref.id); return did(turn, t => t("R{0} 恢复了", ref.id)); }
-      throw new Refused("只能恢复 G 和 R");
+      if (ref?.kind === "T") return did(turn, `已继续 T${core.watches.resume(ref.id, turn, args.report_by ? parseLocal(args.report_by, core.todos.zone) : undefined)}`);
+      throw new Refused("请写清要恢复哪个授权、闹钟或跟进");
     }),
 
     tool("draft_grant", "主人说“以后这种直接做”时，起草一条长期授权。字段要写全，拿不准的问主人；主人在卡上点了才生效。只是把已有的收紧，主人说了马上生效。", Type.Object({

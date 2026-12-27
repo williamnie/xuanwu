@@ -17,14 +17,14 @@ export interface WatchSource {
 export const sourceKeyOf = (provider: string, account: string, source: string) => `watch:${subjectVersion([provider, account, source])}`;
 const text = (limit: number) => Type.String({ minLength: 1, maxLength: limit });
 export const FollowupRuleSchema = Type.Object({
-  title: text(200), waitingFor: text(1000), sourceKeys: Type.Array(text(180), { minItems: 1, maxItems: 12, uniqueItems: true }),
+  title: text(200), waitingFor: text(1000), sourceKeys: Type.Array(text(180), { maxItems: 12, uniqueItems: true }),
   objectKey: text(180), targetVersion: Type.Optional(text(180)),
   criteria: Type.Array(Type.Object({
     id: Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" }), label: text(160), actorKey: text(180),
     accepted: Type.Array(text(800), { minItems: 1, maxItems: 5, uniqueItems: true }),
-  }, { additionalProperties: false }), { minItems: 1, maxItems: 12 }),
+  }, { additionalProperties: false }), { maxItems: 12 }),
   reportBy: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
-  mode: Type.Optional(Type.Union([Type.Literal("once"), Type.Literal("ongoing"), Type.Literal("periodic")])),
+  mode: Type.Optional(Type.Union([Type.Literal("once"), Type.Literal("ongoing"), Type.Literal("periodic"), Type.Literal("reminder")])),
   health: Type.Optional(Type.Object({ actorKey: text(180) }, { additionalProperties: false })),
   period: Type.Optional(Type.Object({
     repeat: Type.Union([Type.Literal("daily"), Type.Literal("weekly"), Type.Literal("monthly")]),
