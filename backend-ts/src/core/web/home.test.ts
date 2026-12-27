@@ -1,0 +1,93 @@
+import { afterEach, expect, test } from "bun:test";
+import { say } from "../exam/faux.ts";
+import { closeWeb, lab, openWeb } from "../exam/web.ts";
+import type { BoardIssue } from "../packages/issues/issues.ts";
+import { cardsOn, homeOf, pageOf, waitingCount } from "./homeRows.ts";
+import type { State } from "./state.ts";
+
+afterEach(closeWeb);
+
+const NOW = Date.parse("2026-12-26T12:00:00Z"), HOUR = 3_600_000;
+const issue = (id: number, more: Partial<BoardIssue>): BoardIssue => ({
+  id, ref: `Issue #${id}`, title: `事 ${id}`, status: "triage", machine: "本机", project: "报表", by: "主人", agent: null, speed: null, then: null, after: [], note: "", job: null, running: false, at: NOW - HOUR, ...more,
+});
+const todo = (ref: string, more: Partial<State["todos"][number]> = {}) => ({ ref, title: `待办 ${ref}`, by: "主人", state: "open", next: "", nextAt: null, known: "", asking: false, at: NOW - HOUR, ...more });
+const waits = (ref: string, kind: State["waiting"][number]["kind"]) => ({ ref, kind, text: ref, note: "", cause: "", when: "", seen: false, dueAt: null, latestAt: null });
+const make = (more: Partial<State> = {}, issues?: BoardIssue[]) => ({
+  thinking: null, todos: [], jobs: [], waiting: [], grants: [], asks: [], alarms: [],
+  pages: issues ? [{ id: "issues", name: "看板", view: { issues } }] : [], ...more,
+}) as unknown as State;
+
+test("角标只数要主人动手的：等点的卡、授权、网页上要改的、问主人的待办、等你的 issue", () => {
+  const s = make({
+    waiting: [waits("A1", "card"), waits("A2", "countdown"), waits("A3", "later"), waits("A4", "started"), waits("A5", "held"), waits("A6", "unclear")],
+    grants: [{ ref: "G1", ban: false, text: "", state: "card", seen: false }, { ref: "G2", ban: false, text: "", state: "on", seen: true }],
+    asks: [{ ref: "W1", text: "" }],
+    todos: [todo("T1", { asking: true }), todo("T2"), todo("T3", { asking: true, state: "done" })],
+  }, [issue(1, { status: "needs_user" }), issue(2, { status: "doing" }), issue(3, { status: "done" })]);
+  expect(waitingCount(s)).toBe(5);
+  expect(waitingCount(make())).toBe(0);
+});
+
+test("首页分清楚：问主人的不混进待办，等你的 issue 单独列出来，没装看板也能开", () => {
+  const home = homeOf(make({ todos: [todo("T1", { asking: true }), todo("T2"), todo("T3", { state: "stopped" })] }, [issue(1, { status: "needs_user", note: "选哪个" }), issue(2, { status: "queued" }), issue(4, { status: "queued" })]), NOW);
+  expect(home.questions.map(one => one.ref)).toEqual(["T1"]);
+  expect(home.todos.map(one => one.ref)).toEqual(["T2"]);
+  expect(home.issues.map(one => one.id)).toEqual([1]);
+  expect(home.queued).toBe(2);
+  expect(homeOf(make(), NOW)).toEqual({ questions: [], issues: [], delivered: [], todos: [], doing: [], queued: 0 });
+});
+
+test("最近交付：issue 和待办合在一起，新的在前，最多三件，一周以前的和取消的不要", () => {
+  const home = homeOf(make({ todos: [todo("T9", { state: "done", at: NOW - 2 * HOUR }), todo("T8", { state: "stopped" })] }, [
+    issue(1, { status: "done", note: "考题全过", at: NOW - HOUR }), issue(2, { status: "done", at: NOW - 8 * 24 * HOUR }),
+    issue(3, { status: "cancelled" }), issue(4, { status: "done", at: NOW - 3 * HOUR }), issue(5, { status: "done", at: NOW - 4 * HOUR }),
+  ]), NOW);
+  expect(home.delivered.map(one => one.ref)).toEqual(["Issue #1", "T9", "Issue #4"]);
+  expect(home.delivered[0]).toMatchObject({ issue: 1, title: "事 1", result: "考题全过" });
+  expect(home.delivered[1].issue).toBeUndefined();
+});
+
+test("在做的只露一行标题：issue 的活用 issue 的标题，别的取第一行；在验收的 issue 也算在做", () => {
+  const home = homeOf(make({
+    jobs: [{ ref: "J1", kind: "code", task: "很长的交代\n第二行", progress: "在跑考题", startedAt: NOW - HOUR }, { ref: "J2", kind: "research", task: "\n# 查一下汇率\n正文", progress: "", startedAt: NOW }],
+  }, [issue(1, { status: "doing", job: "J1", running: true }), issue(2, { status: "doing", job: "J0", note: "在验收" })]), NOW);
+  expect(home.doing).toEqual([
+    { ref: "J1", title: "事 1", issue: 1, note: "在跑考题", at: NOW - HOUR, job: "J1" },
+    { ref: "J2", title: "查一下汇率", note: "", at: NOW, job: "J2" },
+    { ref: "Issue #2", title: "事 2", issue: 2, note: "在验收", at: NOW - HOUR },
+  ]);
+});
+
+test("网址：空的是首页，对话和来信有自己的网址，设置和插件页照旧，不认识的回首页", () => {
+  const s = make({ letters: { care: "", list: [] } }, []);
+  expect(pageOf("", s)).toBe("home");
+  expect(pageOf("chat", s)).toBe("chat");
+  expect(pageOf("letters", s)).toBe("chat");
+  expect(pageOf("issues", s)).toBe("issues");
+  expect(pageOf("settings/plugins", s)).toBe("settings");
+  expect(pageOf("projects", s)).toBe("home");
+  expect(pageOf("constructor", s)).toBe("home");
+});
+
+test("首页和对话页摆全部的卡；别的页只弹倒计时和按住的，没露面的不能报成看见了", () => {
+  const s = make({
+    waiting: [waits("A1", "card"), waits("A2", "countdown"), waits("A3", "held"), waits("A4", "later")],
+    grants: [{ ref: "G1", ban: false, text: "", state: "card", seen: false }], asks: [{ ref: "W1", text: "" }],
+  });
+  const refs = (page: string) => { const on = cardsOn(page, s); return [...on.asks, ...on.waiting, ...on.grants].map(one => one.ref); };
+  expect(refs("home")).toEqual(["W1", "A1", "A2", "A3", "A4", "G1"]);
+  expect(refs("chat")).toEqual(refs("home"));
+  for (const page of ["issues", "projects", "diary", "settings"]) expect(refs(page)).toEqual(["A2", "A3"]);
+});
+
+test("网页拿到的待办说清楚是不是在等主人回答，还有最后动它的时间", async () => {
+  const web = await openWeb([say("好")]);
+  const at = Date.now();
+  const add = (title: string, next_kind: string) => lab!.core.store.insert("todos", { title, want: title, by_owner: 1, by_name: "主人", next_kind, created_at: at, updated_at: at });
+  add("问你的", "ask_owner");
+  add("自己接着做的", "do_now");
+  const { todos } = await web.state();
+  expect(todos.find(one => one.title === "问你的")).toMatchObject({ asking: true, at });
+  expect(todos.find(one => one.title === "自己接着做的")).toMatchObject({ asking: false, at });
+});
