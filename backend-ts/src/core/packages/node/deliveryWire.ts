@@ -45,7 +45,8 @@ const dirty = Type.Object({
 }, strict);
 export type DirtyFile = Static<typeof dirty>;
 export const DIRTY_LIMIT = 512;
-const historyCommit = Type.Object({ oid, parent: oid, merge: Type.Boolean(), change: Type.Union([Type.Literal("A"), Type.Literal("M"), Type.Literal("D"), Type.Literal("T")]) }, strict);
+const historyCommit = Type.Object({ oid, parent: oid, merge: Type.Boolean(), subject: Type.String({ maxLength: 600 }), committedAt: time,
+  change: Type.Union([Type.Literal("A"), Type.Literal("M"), Type.Literal("D"), Type.Literal("T")]) }, strict);
 const historyPage = Type.Object({ base: oid, tip: oid, offset: time, next: Type.Union([time, Type.Null()]), commits: Type.Array(historyCommit, { maxItems: 25 }) }, strict);
 export type HistoryPage = Static<typeof historyPage>;
 const localFacts = Type.Object({ ...identity, recent, dirty: Type.Optional(Type.Array(dirty, { maxItems: DIRTY_LIMIT })), hasRemote: Type.Optional(Type.Boolean()), history: Type.Optional(historyPage) }, strict);

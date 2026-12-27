@@ -55,7 +55,10 @@ export function homePanel(tools: Tools) {
     const quiet = !s.waiting.length && !waiting;
     const questions = new Map(s.subjectQuestions?.map(one => [one.subjectKey, one]));
     const visibleQuestions = home.questions.filter(todo => !s.subjectsVersion || questions.has(`todo:${todo.ref.slice(1)}:question`));
-    paint(rest, [visibleQuestions, home.issues, quiet, s.subjectQuestions], () => quiet ? [note(t("nothingToDecide"))] : [
+    const picking = home.todos.filter(todo => s.sessionChoices?.includes(Number(todo.ref.slice(1))));
+    paint(rest, [visibleQuestions, home.issues, quiet, s.subjectQuestions, picking], () => quiet ? [note(t("nothingToDecide"))] : [
+      ...picking.map(todo => requestCard(todo.ref, "warn", t("watchPick"), todo.title, [note(todo.known)],
+        [button(t("watchOpen"), async () => tools.go(`watch/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)])),
       ...visibleQuestions.map(todo => {
         const question = questions.get(`todo:${todo.ref.slice(1)}:question`);
         return requestCard(todo.ref, "warn", t("askingYou"), todo.title, [todo.next ? tag("div", "detail", {}, todo.next) : null, question ? answerSubject(question) : null],
@@ -71,8 +74,10 @@ export function homePanel(tools: Tools) {
         ...home.doing.map(one => line("running", one.title, `${one.ref} · ${when(one.at)}`, one.note, one.issue, one.job && stop(one.job))),
         home.queued ? tag("div", "lab-home-row", {}, note(t("queuedMore", numberText(home.queued)))) : null,
       ].filter(Boolean), t("noJobs")),
-      box(t("todoList"), home.todos.map(todo => line("idle", todo.title,
-        [todo.ref, todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by), todo.nextAt ? t("lookAgain", when(todo.nextAt)) : ""].filter(Boolean).join(" · "), todo.next ? t("nextStep", todo.next) : "", undefined, stop(todo.ref)))),
+      box(t("todoList"), home.todos.filter(todo => !picking.includes(todo)).map(todo => line("idle", todo.title,
+        [todo.ref, todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by), todo.nextAt ? t("lookAgain", when(todo.nextAt)) : ""].filter(Boolean).join(" · "),
+        [todo.sessionTask ? todo.known : "", todo.next ? t("nextStep", todo.next) : ""].filter(Boolean).join(" · "), undefined,
+        todo.sessionTask ? tag("div", "lab-actions", {}, button(t("watchOpen"), async () => tools.go(`watch/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)) : stop(todo.ref)))),
       box(t("alarms"), s.alarms.filter(alarm => !alarm.paused).slice(0, 5).map(alarm => line("idle", alarm.text, when(alarm.at), "", undefined,
         button(t("cancel"), () => tools.stop(alarm.ref), { icon: "x", small: true })))),
     ]);

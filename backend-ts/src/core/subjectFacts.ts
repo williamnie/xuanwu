@@ -30,7 +30,7 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
       basis: [change.deliveryId, change.rev, change.version], summary: change.reason ?? "",
     });
   }
-  for (const review of reviews) jobs.set(review.jobRef, deliveryKey(review.deliveryId));
+  for (const review of reviews) jobs.set(review.jobRef, review.todoId ? todoKey(review.todoId) : deliveryKey(review.deliveryId));
   for (const issue of core.each(pack => pack.subjectIssues?.()).flat()) {
     const root = issue.todo ? todoKey(issue.todo) : issue.deliveryId ? deliveryKey(issue.deliveryId) : `issue:${issue.id}`;
     if (issue.job && !jobs.has(issue.job)) jobs.set(issue.job, root);
@@ -42,9 +42,15 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
     });
   }
 
-  for (const todo of store.all("select id,title,next_text,next_kind,updated_at,rev,version,who,day,question_rev,question_choices from todos where state='open'")) {
+  for (const todo of store.all("select id,title,next_text,next_kind,updated_at,rev,version,who,day,question_rev,question_choices,session_task from todos where state='open'")) {
     const { id, title, next_text: text, next_kind: kind, updated_at: at } = todo;
     const root = todoKey(id), basis = [id, todo.rev, todo.version, kind, text];
+    const watch = todo.session_task ? core.sessionTasks?.read(root) : undefined;
+    if (watch?.canPick && watch.candidates.length) {
+      add(root, title, at, "decision", { basis, todoId: id, summary: watch.known,
+        pending: [decision(`${root}:pickCommit`, "请选要看的提交", [watch.version, watch.candidates.map(one => one.oid)])] });
+      continue;
+    }
     const next = todo.who === "owner" ? todo.day && todo.day <= core.todos.today ? "owner" : null
       : kind === "ask_owner" ? "decision" : kind === "do_now" ? "agent" : kind === "wait_for" || kind === "check_at" ? "wait" : null;
     const choices = (JSON.parse(todo.question_choices) as string[]).map((label, i) => ({ id: `q${todo.question_rev}-${i + 1}`, label }));

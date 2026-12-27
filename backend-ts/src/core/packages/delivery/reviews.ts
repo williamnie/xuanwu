@@ -91,7 +91,7 @@ export class Reviews {
       deliveryId: row.delivery_id, rev: row.rev, version: row.version, phase: row.phase, oid: origin?.oid ?? input.oid,
       source: input.source, sourceKey: input.sourceKey, subjectKey: input.subjectKey, nodeId: input.target.nodeId, jobRef: `J${row.job_id}`,
       base: origin?.base, paths: origin?.scope ?? input.paths, requirements: input.requirements, updatedAt: row.updated_at,
-      result: row.outcome_json ? JSON.parse(row.outcome_json) as ReviewReport : undefined, reason: row.reason ?? undefined,
+      todoId: input.todoId, result: row.outcome_json ? JSON.parse(row.outcome_json) as ReviewReport : undefined, reason: row.reason ?? undefined,
     };
   }
 

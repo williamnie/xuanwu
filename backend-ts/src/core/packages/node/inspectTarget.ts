@@ -189,17 +189,18 @@ async function historyAt(git: Git, identity: GitIdentity, path: string, request:
   if (offset > distance || offset > 0 && !request.tip) return refuse("changed");
   const size = Math.min(HISTORY_PAGE, distance - offset), commits: HistoryPage["commits"] = [];
   if (size) {
-    const rows = await line(git, ["rev-list", "--first-parent", "--parents", `--max-count=${size}`, `--skip=${distance - offset - size}`, tip]);
-    const entries = rows.split("\n").reverse();
-    if (entries.length !== size) return refuse("changed");
-    for (const entry of entries) {
-      const [oid, parent, ...others] = entry.split(" ");
-      if (![oid, parent, ...others].every(one => HEX.test(one))) return refuse("missingObject");
+    const raw = decode((await git(["log", "--first-parent", "--no-show-signature", "--no-decorate", "-z",
+      "--format=%H%x00%P%x00%ct%x00%s", `--max-count=${size}`, `--skip=${distance - offset - size}`, tip, "--"]))!);
+    const entries = splitZ(raw);
+    if (entries.length !== size * 4) return refuse("changed");
+    for (let at = entries.length - 4; at >= 0; at -= 4) {
+      const [oid, parents, stamp, subject] = entries.slice(at, at + 4), [parent, ...others] = parents.split(" "), committedAt = Number(stamp) * 1000;
+      if (![oid, parent, ...others].every(one => HEX.test(one)) || !Number.isSafeInteger(committedAt) || committedAt < 0) return refuse("missingObject");
       const data = decode((await git(["diff-tree", "-r", "--no-commit-id", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", parent, oid, "--", path]))!);
       if (!data) continue;
       const [change, actual, ...extra] = splitZ(data);
       if (actual !== path || extra.length || change !== "A" && change !== "M" && change !== "D" && change !== "T") return refuse("ambiguous");
-      commits.push({ oid, parent, merge: others.length > 0, change });
+      commits.push({ oid, parent, merge: others.length > 0, change, committedAt, subject: holdsKey(subject) ? "标题含私钥，已隐藏" : subject.slice(0, 600) });
     }
   }
   return { base, tip, offset, next: offset + size < distance ? offset + size : null, commits };

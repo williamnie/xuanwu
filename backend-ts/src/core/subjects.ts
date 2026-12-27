@@ -17,7 +17,8 @@ export function projectSubjects(reviews: Review[], facts: SubjectFact[] = [], pr
       : review.phase === "unknown" ? "还没收到评审回执" : review.phase === "stopping" ? "已要求停，尚未确认" : "正在看";
     const sourceKey = /^session:[0-9a-f]{64}$/.test(review.subjectKey ?? "") ? review.subjectKey : undefined;
     return {
-      subjectKey: `delivery:${review.deliveryId}`, basis: [review.deliveryId, review.rev, review.version],
+      subjectKey: review.todoId ? `todo:${review.todoId}` : `delivery:${review.deliveryId}`, basis: [review.deliveryId, review.rev, review.version],
+      todoId: review.todoId,
       deliveryId: review.deliveryId, rev: review.rev, next: running ? "agent" : waiting ? "wait" : null,
       title: `${status} · ${review.oid.slice(0, 12)}`, summary: review.reason ?? review.result?.findings[0]?.text ?? "",
       updatedAt: review.updatedAt, jobRef: review.jobRef, sourceKey, pending: [],

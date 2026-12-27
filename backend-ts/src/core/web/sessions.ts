@@ -5,6 +5,7 @@ import type { ProjectsView } from "../packages/projects/projects.ts";
 import { button, clockText, dayText, icon, type Kid, note, paint, prose, tag } from "./dom.ts";
 import { localize, t } from "./i18n.ts";
 import { pendingId, reviewRequestPanel, subject, subjectError } from "./reviewPanel.ts";
+import { watchRequestPanel } from "./sessionWatch.ts";
 
 interface Tools { list(): Promise<AppAgentSessionList | undefined>; one(id: string): Promise<AppAgentSession | undefined>; projects(): ProjectsView | undefined; go(to: string): void }
 /** 开着这一页时，隔这么久再问一遍各台电脑。 */
@@ -21,7 +22,7 @@ export function sessionsPanel(tools: Tools) {
   const projects = tag("select", "ds-input", { hidden: "" });
   root.append(tag("div", "lab-session-list", {}, search, machines, projects, rows), reading);
   let list: AppAgentSessionSummary[] | undefined, one: AppAgentSession | undefined, picked = "", missed = false, lost = false, asked = 0, turn = 0;
-  let reviewKey = "", review: HTMLElement | undefined;
+  let reviewKey = "", review: HTMLElement | undefined, watch: HTMLElement | undefined;
   let composerKey = "", composer: ReturnType<typeof sessionReply> | undefined;
 
   async function load(): Promise<void> {
@@ -76,7 +77,11 @@ export function sessionsPanel(tools: Tools) {
     root.dataset.open = String(!!picked);
     const shown = one?.id === picked ? one : undefined;
     const key = shown?.subject_key ?? "";
-    if (key !== reviewKey) { reviewKey = key; review = key ? reviewRequestPanel(key, id => tools.go(`review/${id}`)) : undefined; }
+    if (key !== reviewKey) {
+      reviewKey = key;
+      review = key ? reviewRequestPanel(key, id => tools.go(`review/${id}`)) : undefined;
+      watch = key ? watchRequestPanel(key, tools.go) : undefined;
+    }
     if (key !== composerKey) { composerKey = key; composer = key ? sessionReply(key, load) : undefined; }
     composer?.show(missed ? undefined : shown);
     const fresh = reading.dataset.id !== picked || !reading.querySelector(".lab-turn");
@@ -91,7 +96,7 @@ export function sessionsPanel(tools: Tools) {
           note([nameOf(shown.agent), shown.project, shown.branch, shown.machine].filter(Boolean).join(" · ")),
           tag("div", "lab-actions", {}, tag("code", "lab-code", {}, shown.resume_command), button(t("copy"), () => navigator.clipboard.writeText(shown.resume_command), { small: true })),
           missed ? note(t("sessionGone")) : null),
-        review,
+        review, watch,
         ...shown.turns.map(row => tag("section", "lab-turn", {}, tag("time", "ds-mono-label", {}, when(row.at)),
           row.user ? tag("div", "lab-turn-said", { "data-who": "owner" }, tag("span", "ds-mono-label", {}, t("owner")), prose(row.user)) : null,
           row.assistant ? tag("div", "lab-turn-said", {}, tag("span", "ds-mono-label", {}, nameOf(shown.agent)), prose(row.assistant)) : null)),

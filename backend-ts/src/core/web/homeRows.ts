@@ -25,7 +25,7 @@ export function homeOf(s: State, now: number): Home {
   const delivered: Delivered[] = [
     ...(s.subjectResults ?? []).map(one => ({ ref: one.jobRef ?? "", title: one.title, result: one.summary, at: one.updatedAt, review: one.deliveryId })),
     ...issues.filter(one => one.status === "done").map(one => ({ ref: one.ref, title: one.title, result: one.note, at: one.at, issue: one.id })),
-    ...s.todos.filter(todo => todo.state === "done" && todo.who !== "owner").map(todo => ({ ref: todo.ref, title: todo.title, result: "", at: todo.at })),
+    ...s.todos.filter(todo => todo.state === "done" && todo.who !== "owner").map(todo => ({ ref: todo.ref, title: todo.title, result: todo.known, at: todo.at })),
   ];
   const doing: Doing[] = s.jobs.map(job => {
     const issue = issues.find(one => one.job === job.ref);
@@ -54,6 +54,7 @@ export function itemOf(where: string): string {
 export function pageOf(where: string, s: State): string {
   if (where === "chat" || where === "letters") return "chat";
   if (where.startsWith("review/") && s.subjectsVersion) return "review";
+  if (where.startsWith("watch/") && s.subjectsVersion) return "watch";
   if (settingsRoute(where, s)) return "settings";
   const [id] = where.split("/");
   return s.pages.some(page => page.id === id) ? id : "home";

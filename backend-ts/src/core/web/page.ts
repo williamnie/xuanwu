@@ -10,6 +10,7 @@ import { composerDock } from "./float.ts";
 import { sessionsPanel } from "./sessions.ts";
 import { homePanel } from "./home.ts";
 import { reviewResultPanel } from "./reviewPanel.ts";
+import { watchResultPanel } from "./sessionWatch.ts";
 import { snoozeButton } from "./snooze.ts";
 import { cardsOn, itemOf, jobTitle, pageOf, waitingCount } from "./homeRows.ts";
 import { sidebar } from "./nav.ts";
@@ -112,7 +113,12 @@ const sessions = sessionsPanel({ list: () => fetchItem("remote", ""), one: id =>
 const projects = projectsPanel({ send: body => post("page", { id: "projects", ...body }), release: body => ask("page", { id: "projects", ...body }),
   detail: id => fetchItem("projects", id), picked: () => layout() });
 /** 插件的页，按编号。 */
-const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown, item: string): void }> = { remote: sessions, review: reviewResultPanel(() => state?.subjectsVersion, go), diary: dailyPanel(day => fetchItem("diary", day)), projects: { ...projects, show: view => projects.show(view as ProjectsView) }, issues: { ...board, show: (view, item) => board.show(view as Board, item) } };
+const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown, item: string): void }> = {
+  remote: sessions, review: reviewResultPanel(() => state?.subjectsVersion, go),
+  watch: watchResultPanel(() => state?.subjectsVersion, go, ref => post("stop", { ref })),
+  diary: dailyPanel(day => fetchItem("diary", day)), projects: { ...projects, show: view => projects.show(view as ProjectsView) },
+  issues: { ...board, show: (view, item) => board.show(view as Board, item) },
+};
 const dock = composerDock({ composer, input, drafted: () => !!input.value.trim() || !!files.drafts.length, desk, problem, chat: () => go(conversationPage) });
 const openIssue = (id: number) => go(`issues/${id}`);
 const home = homePanel({
