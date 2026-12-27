@@ -64,6 +64,7 @@ const TIDY_HOUR = 3;
 
 /** 把各部分接在一起。钟每走一格来一次 tick，该响的响，该做的做，然后让循环看信箱。 */
 export class Core {
+  readonly instanceId = crypto.randomUUID();
   readonly store: Store;
   readonly clock: Clock;
   readonly inbox: Inbox;
@@ -100,12 +101,11 @@ export class Core {
     this.jobs = new Jobs(this, new Map(options.packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker])));
     if (options.review) {
       this.delivery = new Reviews(this, options.review);
-      createOwnerRequests(this);
     }
+    createOwnerRequests(this);
     if (options.changes) this.changes = new Changes(this, options.changes);
     if (options.effects) {
       this.effects = new Effects(this, options.effects);
-      if (!options.review) createOwnerRequests(this);
       const action = this.effects.action();
       this.actions.set(action.name, action);
       const risk = this.effects.riskAction();

@@ -15,7 +15,7 @@ const undecided = (s: State) => issuesOf(s).filter(one => one.status === "needs_
 
 /** 要主人动手才能往下走的有几件。自己会往下走的（倒计时、定好时间的）不算。 */
 export const waitingCount = (s: State): number =>
-  s.asks.length + s.waiting.filter(row => row.kind === "card").length + s.grants.filter(row => row.state === "card").length + asked(s).length + undecided(s).length;
+  s.subjectCounts?.waiting ?? (s.asks.length + s.waiting.filter(row => row.kind === "card").length + s.grants.filter(row => row.state === "card").length + asked(s).length + undecided(s).length);
 
 /** 交代往往很长，只要第一行有字的，去掉标题的井号。 */
 const headline = (task: string) => (task.split("\n").map(line => line.replace(/^#+\s*/, "").trim()).find(Boolean) ?? "").slice(0, 120);
@@ -23,7 +23,7 @@ const headline = (task: string) => (task.split("\n").map(line => line.replace(/^
 export function homeOf(s: State, now: number): Home {
   const issues = issuesOf(s);
   const delivered: Delivered[] = [
-    ...(s.subjectResults ?? []).map(one => ({ ref: one.jobRef, title: one.title, result: one.summary, at: one.updatedAt, review: one.deliveryId })),
+    ...(s.subjectResults ?? []).map(one => ({ ref: one.jobRef ?? "", title: one.title, result: one.summary, at: one.updatedAt, review: one.deliveryId })),
     ...issues.filter(one => one.status === "done").map(one => ({ ref: one.ref, title: one.title, result: one.note, at: one.at, issue: one.id })),
     ...s.todos.filter(todo => todo.state === "done").map(todo => ({ ref: todo.ref, title: todo.title, result: "", at: todo.at })),
   ];

@@ -2479,13 +2479,10 @@
             "required": [
               "subjectKey",
               "version",
-              "deliveryId",
-              "rev",
               "next",
               "title",
               "summary",
               "updatedAt",
-              "jobRef",
               "pending"
             ],
             "properties": {
@@ -2514,6 +2511,14 @@
                   },
                   {
                     "const": "wait",
+                    "type": "string"
+                  },
+                  {
+                    "const": "decision",
+                    "type": "string"
+                  },
+                  {
+                    "const": "owner",
                     "type": "string"
                   }
                 ]
@@ -2544,11 +2549,62 @@
                 "maxLength": 500,
                 "type": "string"
               },
+              "todoId": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "issueId": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "queued": {
+                "type": "boolean"
+              },
               "pending": {
-                "maxItems": 0,
                 "type": "array",
                 "items": {
-                  "not": {}
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "subjectKey",
+                    "version",
+                    "kind",
+                    "question"
+                  ],
+                  "properties": {
+                    "subjectKey": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "anyOf": [
+                        {
+                          "const": "question",
+                          "type": "string"
+                        },
+                        {
+                          "const": "approval",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "question": {
+                      "minLength": 1,
+                      "maxLength": 1000,
+                      "type": "string"
+                    },
+                    "cardId": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    }
+                  }
                 }
               },
               "result": {
@@ -2656,13 +2712,10 @@
           "required": [
             "subjectKey",
             "version",
-            "deliveryId",
-            "rev",
             "next",
             "title",
             "summary",
             "updatedAt",
-            "jobRef",
             "pending"
           ],
           "properties": {
@@ -2691,6 +2744,14 @@
                 },
                 {
                   "const": "wait",
+                  "type": "string"
+                },
+                {
+                  "const": "decision",
+                  "type": "string"
+                },
+                {
+                  "const": "owner",
                   "type": "string"
                 }
               ]
@@ -2721,11 +2782,62 @@
               "maxLength": 500,
               "type": "string"
             },
+            "todoId": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "issueId": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "queued": {
+              "type": "boolean"
+            },
             "pending": {
-              "maxItems": 0,
               "type": "array",
               "items": {
-                "not": {}
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "subjectKey",
+                  "version",
+                  "kind",
+                  "question"
+                ],
+                "properties": {
+                  "subjectKey": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "const": "question",
+                        "type": "string"
+                      },
+                      {
+                        "const": "approval",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "question": {
+                    "minLength": 1,
+                    "maxLength": 1000,
+                    "type": "string"
+                  },
+                  "cardId": {
+                    "type": "string"
+                  },
+                  "expiresAt": {
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  }
+                }
               }
             },
             "result": {

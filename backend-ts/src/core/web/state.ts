@@ -13,13 +13,14 @@ import { isCron, repeatText } from "../alarms.ts";
 import { usageLine } from "../usage.ts";
 import type { Row } from "../db.ts";
 import { subjectsOf } from "../subjects.ts";
-import type { AppSubjects } from "../../app/appSubjectsContract.ts";
+import type { AppSubjectCounts, AppSubjects } from "../../app/appSubjectsContract.ts";
 
 /** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
 export interface State {
   language?: "zh" | "en";
   followBrowser?: boolean;
   subjectsVersion?: string;
+  subjectCounts?: AppSubjectCounts;
   subjectResults?: AppSubjects["rows"];
   /** 真用，还是外面全是编的试用。 */
   real: boolean;
@@ -58,7 +59,7 @@ export interface State {
   /** 能点同意的桌宠和手机，空着就是还没配。试用时没有这一项，网页上直接点。 */
   approvers?: string[];
   /** 网页上放权、等着在桌宠或手机上点的。 */
-  asks: Array<{ ref: string; text: string }>;
+  asks: Array<{ ref: string; text: string; at?: number }>;
   /** 认过的浏览器，凭据不在这里。 */
   browsers: Array<{ id: string; name: string; at: number }>;
   /** 主人自己的手机、桌宠和干活的电脑。waiting 是码还没人用。 */
@@ -76,10 +77,10 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
   const { store, gate, clock, loop, t } = core;
   const now = clock.now();
   const turn = loop.current;
-  const subjects = core.delivery && subjectsOf(core);
+  const subjects = subjectsOf(core, extra.asks);
   return {
     ...extra, language: core.options.language, followBrowser: core.options.followBrowser,
-    ...(subjects ? { subjectsVersion: subjects.snapshotVersion, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3) } : {}),
+    subjectsVersion: subjects.snapshotVersion, subjectCounts: subjects.counts, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3),
     models: extra.models && {
       ...extra.models,
       chatgpt: { ...extra.models.chatgpt, message: extra.models.chatgpt.message && ownerError(core.language, extra.models.chatgpt.message) },

@@ -2,20 +2,22 @@ import { createHash } from "node:crypto";
 import type { AppSubjects } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import type { Reviews } from "./packages/delivery/reviews.ts";
+import { collectSubjectFacts, type SubjectFact } from "./subjectFacts.ts";
+import type { Ask } from "./web/asks.ts";
 
 /** 按实际可见数据生成版本。快照版本不承担授权。 */
 export const subjectVersion = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 type Review = ReturnType<Reviews["list"]>[number];
 
-export function projectSubjects(reviews: Review[]): AppSubjects {
-  const rows = reviews.map((review): AppSubjects["rows"][number] => {
+export function projectSubjects(reviews: Review[], facts: SubjectFact[] = []): AppSubjects {
+  const reviewed = reviews.map((review): SubjectFact => {
     const running = review.phase === "preparing" || review.phase === "dispatching" || review.phase === "running";
     const waiting = review.phase === "unknown" || review.phase === "stopping";
     const status = review.phase === "done" ? "看完了" : review.phase === "failed" ? "没能看完" : review.phase === "stopped" ? "已停"
       : review.phase === "unknown" ? "还没收到评审回执" : review.phase === "stopping" ? "已要求停，尚未确认" : "正在看";
     const sourceKey = /^session:[0-9a-f]{64}$/.test(review.subjectKey ?? "") ? review.subjectKey : undefined;
     return {
-      subjectKey: `delivery:${review.deliveryId}`, version: subjectVersion([review.deliveryId, review.rev, review.version]),
+      subjectKey: `delivery:${review.deliveryId}`, basis: [review.deliveryId, review.rev, review.version],
       deliveryId: review.deliveryId, rev: review.rev, next: running ? "agent" : waiting ? "wait" : null,
       title: `${status} · ${review.oid.slice(0, 12)}`, summary: review.reason ?? review.result?.findings[0]?.text ?? "",
       updatedAt: review.updatedAt, jobRef: review.jobRef, sourceKey, pending: [],
@@ -23,8 +25,31 @@ export function projectSubjects(reviews: Review[]): AppSubjects {
       ...(review.result ? { result: { oid: review.oid, base: review.base, requirements: review.requirements, paths: review.paths, ...review.result } } : {}),
     };
   });
-  const counts = { waiting: 0, today: 0, running: rows.filter(one => one.next === "agent").length, queued: 0 };
-  return { rows, counts, snapshotVersion: subjectVersion({ rows, counts }) };
+  const lists = new Map<string, SubjectFact[]>();
+  for (const fact of [...reviewed, ...facts]) {
+    const list = lists.get(fact.subjectKey);
+    if (list) list.push(fact); else lists.set(fact.subjectKey, [fact]);
+  }
+  const precedence = ["decision", "owner", "agent", "wait", null] as const;
+  const rows = [...lists.values()].map((list): AppSubjects["rows"][number] => {
+    const { basis: _, ...first } = list[0];
+    const pending = [...new Map(list.flatMap(one => one.pending).map(one => [one.subjectKey, one])).values()];
+    const next = precedence.find(next => list.some(one => one.next === next)) ?? null;
+    const hasWork = list.filter(one => one.next === "agent");
+    return { ...first, pending, next, version: subjectVersion([first.subjectKey, list.map(one => one.basis), pending]),
+      updatedAt: Math.max(...list.map(one => one.updatedAt)), summary: first.summary || list.find(one => one.summary)?.summary || "",
+      ...(hasWork.length && hasWork.every(one => one.queued) ? { queued: true } : {}),
+    };
+  }).sort((a, b) => b.updatedAt - a.updatedAt || a.subjectKey.localeCompare(b.subjectKey));
+  const counts = {
+    waiting: rows.filter(one => one.next === "decision").length,
+    today: rows.filter(one => one.next === "owner").length,
+    running: rows.filter(one => one.next === "agent").length,
+    queued: rows.filter(one => one.next === "agent" && one.queued).length,
+  };
+  const shown = rows.slice(0, 100);
+  return { rows: shown, counts, snapshotVersion: subjectVersion({ rows, counts }) };
 }
 
-export const subjectsOf = (core: Core): AppSubjects => projectSubjects(core.delivery?.list() ?? []);
+export const subjectsOf = (core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = []): AppSubjects =>
+  projectSubjects(core.delivery?.list() ?? [], collectSubjectFacts(core, asks, subjectVersion));

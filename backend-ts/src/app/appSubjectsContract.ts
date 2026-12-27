@@ -13,11 +13,16 @@ const result = Type.Object({
   unchecked: Type.Array(text(500), { maxItems: 13 }),
 }, strict);
 const row = Type.Object({
-  subjectKey: Type.String(), version, deliveryId: Type.String(), rev: Type.Integer({ minimum: 1 }),
-  next: Type.Union([Type.Null(), Type.Literal("agent"), Type.Literal("wait")]),
+  subjectKey: Type.String(), version, deliveryId: Type.Optional(Type.String()), rev: Type.Optional(Type.Integer({ minimum: 1 })),
+  next: Type.Union([Type.Null(), Type.Literal("agent"), Type.Literal("wait"), Type.Literal("decision"), Type.Literal("owner")]),
   title: text(200), summary: Type.String({ maxLength: 1000 }), updatedAt: time,
-  jobRef: Type.String(), sourceKey: Type.Optional(key), uncertainReason: Type.Optional(text(500)),
-  pending: Type.Array(Type.Never(), { maxItems: 0 }),
+  jobRef: Type.Optional(Type.String()), sourceKey: Type.Optional(key), uncertainReason: Type.Optional(text(500)),
+  todoId: Type.Optional(Type.Integer({ minimum: 1 })), issueId: Type.Optional(Type.Integer({ minimum: 1 })),
+  queued: Type.Optional(Type.Boolean()),
+  pending: Type.Array(Type.Object({
+    subjectKey: Type.String(), version, kind: Type.Union([Type.Literal("question"), Type.Literal("approval")]),
+    question: text(1000), cardId: Type.Optional(Type.String()), expiresAt: Type.Optional(time),
+  }, strict)),
   result: Type.Optional(result),
 }, strict);
 export const AppSubjectsSchema = Type.Object({
@@ -52,6 +57,8 @@ export const AppPrepareEffectReceiptSchema = Type.Object({
   result: Type.Object({ effectId: Type.String(), actionRef: Type.String() }, strict),
 }, { ...strict, $id: "app.prepare_effect_receipt.v1" });
 export type AppSubjects = Static<typeof AppSubjectsSchema>;
+export type AppSubjectRow = Static<typeof row>;
+export type AppSubjectCounts = AppSubjects["counts"];
 export type AppSubjectDetail = Static<typeof AppSubjectDetailSchema>;
 export type AppSubjectCommits = Static<typeof AppSubjectCommitsSchema>;
 export type AppSubjectReview = Static<typeof AppSubjectReviewSchema>;

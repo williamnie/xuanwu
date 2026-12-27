@@ -21,7 +21,6 @@ const unauthorized = () => problem(401, "这个入口的凭据已经失效");
 
 export async function readSubjects(core: Core, path: string, url: URL, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
   const delivery = core.delivery;
-  if (!delivery) return notFound();
   if (!owner.current()) return unauthorized();
   if (path === "subject-receipt") {
     const requestId = url.searchParams.get("requestId") ?? "";
@@ -33,7 +32,7 @@ export async function readSubjects(core: Core, path: string, url: URL, owner: Su
   if (view === "commits") {
     if (!key || !/^session:[0-9a-f]{64}$/.test(key)) return notFound();
     try {
-      const found = await delivery.selection(key, signal);
+      const found = await delivery?.selection(key, signal);
       if (!owner.current()) return unauthorized();
       if (!found) return notFound();
       return json({
@@ -48,7 +47,9 @@ export async function readSubjects(core: Core, path: string, url: URL, owner: Su
   if (view !== null) return problem(400, "没有这个视图");
   const snapshot = subjectsOf(core);
   if (!key) return json(snapshot);
-  const id = /^delivery:([a-f0-9-]{36})$/.exec(key)?.[1], found = id && delivery.get(id);
+  const matched = snapshot.rows.find(one => one.subjectKey === key || one.deliveryId && `delivery:${one.deliveryId}` === key);
+  if (matched) return json({ snapshotVersion: snapshot.snapshotVersion, row: matched });
+  const id = /^delivery:([a-f0-9-]{36})$/.exec(key)?.[1], found = id && delivery?.get(id);
   if (!found) return notFound();
   return json({ snapshotVersion: snapshot.snapshotVersion, row: projectSubjects([found]).rows[0] });
 }

@@ -74,6 +74,7 @@ export interface Package {
   reviewSessions?(): Promise<Array<{ key: string; title: string; project: string; machine: string }>>;
   changeIssueCurrent?(target: { id: number; rev: number; act: string; job: string; deliveryId: string }): boolean;
   bindIssueRepair?(target: { id: number; rev: number; act: string; previousJob: string; job: string; deliveryId: string }): boolean;
+  subjectIssues?(): Array<Pick<import("./packages/issues/book.ts").Issue, "id" | "rev" | "status" | "todo" | "job" | "deliveryId" | "title" | "note" | "updated">>;
   id: string;
   receive?(deliver: (letter: Letter & { who: "other" | "ai" | "feed" }) => void): () => void;
   actions: Action[];

@@ -125,7 +125,7 @@ export class Effects {
 
   get(id: string) {
     const row = this.row(id);
-    return row && { ...this.handle(row), state: row.state, occurred: row.occurred, verified: row.verified, message: row.message,
+    return row && { ...this.handle(row), deliveryId: row.delivery_id, version: row.version, state: row.state, occurred: row.occurred, verified: row.verified, message: row.message,
       release: row.release_json ? JSON.parse(row.release_json) as ReleaseObservation : undefined };
   }
 

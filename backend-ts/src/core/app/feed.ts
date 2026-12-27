@@ -28,15 +28,15 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
     schema: "app.card.v1", id: ref, kind: "decide", tone: "wait", label: t("网页上要改"), intent: "confirm", subject_ref: { type: "action_proposal", id: ref }, headline: text,
     body: t("有人在玄武的网页上按了这个。不是你按的就点不做。"), risk: "high", primary: { label: t("同意"), decision: "approve" }, secondary: [{ label: t("不做"), decision: "reject" }], updated_at: time(at),
   })));
-  const jobs = store.all("select * from jobs where state='running' order by id").map((job): AppCard => ({
+  const jobs = store.all("select * from jobs where state='running' and kind!='delivery_effect' order by id").map((job): AppCard => ({
     schema: "app.card.v1", id: `J${job.id}`, kind: "running", tone: "run", label: t("在办"), intent: "task", subject_ref: { type: "work", id: `J${job.id}` },
     headline: clip(job.task, 200), risk: "low", secondary: [{ label: t("停下"), decision: "reject" }], progress: { stage: progressText(t, job.progress) || t("在办") }, updated_at: time(job.started_at),
   }));
   const plugged = core.packages.flatMap(pack => pack.phone?.cards(time) ?? []);
-  const subjects = core.delivery && subjectsOf(core);
-  const reviewed = subjects?.rows.flatMap((row): AppCard[] => {
+  const subjects = subjectsOf(core, asks);
+  const reviewed = subjects.rows.flatMap((row): AppCard[] => {
     const { result } = row;
-    if (!result) return [];
+    if (!result || !row.jobRef) return [];
     const id = row.jobRef;
     return [{
       schema: "app.card.v1", id, kind: "delivered", tone: "done", label: fixed(t, "看完了"), subject_ref: { type: "work", id },
@@ -45,12 +45,12 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = []): AppFeedPage 
       facts: [{ key: "review", label: "版本", value: result.oid }],
       risk: "low", secondary: [], updated_at: time(row.updatedAt),
     }];
-  }) ?? [];
+  });
   return {
     contract: APP_CONTRACT,
     items: [...talk, ...[...jobs, ...open, ...plugged, ...reviewed].map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
-    status: { language: deviceLocale(core.language), waiting: open.length + plugged.filter(card => card.kind === "decide").length, running: jobs.length,
-      ...(subjects ? { subjects_version: subjects.snapshotVersion } : {}), ...(loop.current ? { state_text: t("正在想") } : {}) },
+    status: { language: deviceLocale(core.language), waiting: subjects.counts.waiting, running: subjects.counts.running, queued: subjects.counts.queued,
+      subjects_version: subjects.snapshotVersion, ...(loop.current ? { state_text: t("正在想") } : {}) },
   };
 }
 

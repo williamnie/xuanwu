@@ -143,6 +143,15 @@ export class Changes {
     const another = plan.kind === "push" && plan.profile.trigger === "manual" && requestOf(row).limit === "deploy";
     this.update(row, !passed ? "blocked" : another ? "ready" : "delivered", message);
   }
+  subjects() {
+    return this.core.store.all<ChangeRow & { updated_at: number }>(
+      "select * from deliveries where kind='change' order by updated_at desc limit 100").map(row => {
+      const input = requestOf(row);
+      return { deliveryId: row.delivery_id, rev: row.rev, version: row.version, phase: row.phase, reason: row.reason,
+        title: input.original.split("\n", 1)[0], todo: input.from.todo, issue: input.issue?.id,
+        jobRef: `J${row.job_id}`, updatedAt: row.updated_at };
+    });
+  }
   owns(id: number): boolean { return !!this.job(id); }
   forJob(id: number) {
     const row = this.job(id);

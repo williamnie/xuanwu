@@ -232,7 +232,9 @@ class ThreadController extends ChangeNotifier {
   ];
 
   /// 「等你」的件数：待办不算。
-  int get waiting => decisions.length + questions.length;
+  int get waiting => feed.status.subjectsVersion == null
+      ? decisions.length + questions.length
+      : feed.status.waiting;
   List<AppCard> get decisions => [for (final card in cards) if (!card.isTodo) card];
 
   AppCard? get current => cards.where((c) => c.id == selected).firstOrNull;

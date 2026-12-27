@@ -443,7 +443,7 @@ function render() {
   for (const s of ["away", "error", "connecting"]) pet.classList.toggle(s, state.conn.state === s);
 
   const badge = $("badge");
-  const count = cards.length + urgent.length;
+  const count = state.status.subjects_version ? state.status.waiting : cards.length + urgent.length;
   badge.textContent = count > 9 ? "9+" : String(count);
   badge.classList.toggle("hidden", count === 0);
   badge.classList.toggle("hot", urgent.length > 0);
@@ -512,7 +512,7 @@ function render() {
   const connLabel = { online: "在线", away: "离开了", connecting: "连接中", error: "没连上" }[state.conn.state] || "";
   const statusParts = [state.name + " · " + connLabel];
   if (state.quiet) statusParts.push(quietLabel());
-  if (cards.length) statusParts.push(`${cards.length} 待定`);
+  if (count) statusParts.push(`${count} 待定`);
   if (state.status.running) statusParts.push(`${state.status.running} 在跑`);
   $("t-status").textContent = statusParts.join(" · ");
   $("t-history").classList.toggle("active", state.historyOpen);

@@ -1,0 +1,84 @@
+import type { AppSubjectRow } from "../app/appSubjectsContract.ts";
+import type { Core } from "./core.ts";
+import type { Pending } from "./gateRows.ts";
+import type { Ask } from "./web/asks.ts";
+
+export type SubjectFact = Omit<AppSubjectRow, "version"> & { basis: unknown };
+type Next = AppSubjectRow["next"];
+type Decision = AppSubjectRow["pending"][number];
+const todoKey = (id: number) => `todo:${id}`;
+const deliveryKey = (id: string) => `delivery:${id}`;
+const clip = (value: string, max: number) => value.trim().slice(0, max);
+
+/** 只读数据库和插件已缓存的状态，不在列表里查 Git、模型或节点。 */
+export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }>, versionOf: (value: unknown) => string): SubjectFact[] {
+  const { store, gate } = core, now = core.clock.now();
+  const facts: SubjectFact[] = [], jobs = new Map<string, string>();
+  const add = (subjectKey: string, title: string, updatedAt: number, next: Next, extra: Partial<SubjectFact> = {}) =>
+    facts.push({ subjectKey, title: clip(title, 200) || "进行中的事", updatedAt, next, summary: "", pending: [], basis: null, ...extra });
+  const decision = (subjectKey: string, question: string, basis: unknown, cardId?: string, expiresAt?: number): Decision =>
+    ({ subjectKey, kind: cardId ? "approval" : "question", question: clip(question, 1000) || "要你决定", cardId, expiresAt, version: versionOf([subjectKey, basis]) });
+
+  const changes = core.changes?.subjects() ?? [], reviews = core.delivery?.list() ?? [];
+  for (const change of changes) {
+    const root = change.todo ? todoKey(change.todo) : deliveryKey(change.deliveryId);
+    jobs.set(change.jobRef, root);
+    const next: Next = ["preparing", "editing", "capturing", "checking", "verifying", "reviewing"].includes(change.phase) ? "agent"
+      : change.phase === "unknown" || change.phase === "ready" ? "wait" : null;
+    add(root, change.title, change.updatedAt, next, {
+      deliveryId: change.deliveryId, rev: change.rev, jobRef: change.jobRef, issueId: change.issue, todoId: change.todo,
+      basis: [change.deliveryId, change.rev, change.version], summary: change.reason ?? "",
+    });
+  }
+  for (const review of reviews) jobs.set(review.jobRef, deliveryKey(review.deliveryId));
+  for (const issue of core.each(pack => pack.subjectIssues?.()).flat()) {
+    const root = issue.todo ? todoKey(issue.todo) : issue.deliveryId ? deliveryKey(issue.deliveryId) : `issue:${issue.id}`;
+    if (issue.job && !jobs.has(issue.job)) jobs.set(issue.job, root);
+    const basis = [issue.id, issue.rev, issue.status, issue.updated];
+    add(root, issue.title, issue.updated, issue.status === "needs_user" ? "decision" : issue.status === "queued" || issue.status === "doing" ? "agent" : null, {
+      basis, todoId: issue.todo ?? undefined, issueId: issue.id, jobRef: issue.job ?? undefined, summary: clip(issue.note, 1000),
+      queued: issue.status === "queued",
+      pending: issue.status === "needs_user" ? [decision(`issue:${issue.id}:question`, issue.note || issue.title, basis)] : [],
+    });
+  }
+
+  for (const todo of store.all("select id,title,next_text,next_kind,updated_at,by_owner from todos where state='open'")) {
+    const { id, title, next_text: text, next_kind: kind, updated_at: at } = todo;
+    const root = todoKey(id), basis = [id, kind, at, text];
+    const next = kind === "ask_owner" ? "decision" : kind === "do_now" ? "agent" : kind === "wait_for" || kind === "check_at" ? "wait" : null;
+    add(root, title, at, next, { basis, todoId: id, summary: clip(text ?? "", 1000), pending: kind === "ask_owner" ? [decision(`${root}:question`, text || title, basis)] : [] });
+  }
+
+  for (const job of store.all("select id,task,todo,started_at from jobs where state='running' and kind!='delivery_effect'")) {
+    const ref = `J${job.id}`, root = jobs.get(ref) ?? (job.todo ? todoKey(job.todo) : `job:${ref}`);
+    if (jobs.has(ref)) continue;
+    add(root, job.task.split("\n", 1)[0], job.started_at, "agent", { jobRef: ref, todoId: job.todo ?? undefined, basis: ref });
+  }
+
+  function gateFact(row: Pending): void {
+    const grant = row.kind === "standing", ref = `${grant ? "G" : "A"}${row.id}`, action = `${grant ? "grant" : "action"}:${ref}`;
+    const effectId = row.action === "delivery_effect" ? (JSON.parse(row.args) as { effectId?: string }).effectId : undefined;
+    const effect = effectId ? core.effects?.get(effectId) : undefined;
+    const root = row.todo ? todoKey(row.todo) : effect ? deliveryKey(effect.deliveryId) : action;
+    const title = grant ? gate.describeGrant(row) : gate.preview(row).split("\n", 1)[0];
+    const basis = [ref, row.print, row.state, row.latest_at, row.shown_at, row.updated_at];
+    add(root, title, row.created_at, "decision", { basis, todoId: row.todo ?? undefined, deliveryId: effect?.deliveryId,
+      pending: [decision(action, title, basis, ref, row.latest_at ?? undefined)],
+    });
+  }
+  for (const row of [...gate.open(), ...gate.grants()]) if (row.state === "card") gateFact(row);
+  for (const ask of asks) {
+    const key = `ask:${core.instanceId}:${ask.ref}`, basis = [ask.ref, ask.text, ask.at];
+    add(key, ask.text, ask.at ?? 0, "decision", { basis, pending: [decision(key, ask.text, basis, ask.ref)] });
+  }
+  for (const card of core.each(pack => pack.phone?.cards(at => new Date(at).toISOString())).flat()) {
+    if (card.kind !== "decide" || card.intent === "countdown" || card.intent === "todo") continue;
+    if (card.expires_at && Date.parse(card.expires_at) <= now) continue;
+    const root = card.subject_ref.type === "agent_session" ? `session-card:${card.subject_ref.id}` : `card:${card.id}`;
+    const basis = [card.id, card.updated_at, card.primary, card.choices, card.body];
+    add(root, card.headline, Date.parse(card.updated_at) || 0, "decision", { basis,
+      pending: [decision(`card:${card.id}`, card.body || card.headline, basis, card.id, card.expires_at ? Date.parse(card.expires_at) : undefined)],
+    });
+  }
+  return facts;
+}

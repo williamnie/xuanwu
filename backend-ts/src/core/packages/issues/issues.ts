@@ -368,6 +368,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   return {
     id: "issues",
+    subjectIssues: () => book.live(),
     changeIssueCurrent({ id, rev, act, job, deliveryId }) { const one = book.find(id); return one?.rev === rev && one.act === act && one.job === job && one.deliveryId === deliveryId && one.status === "doing"; },
     bindIssueRepair: target => book.bindRepair(target),
     forUsage(id) {
