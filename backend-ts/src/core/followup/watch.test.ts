@@ -12,9 +12,10 @@ const owner = { actor: "browser:fixture", current: () => true };
 
 async function open() {
   const readAt: number[] = [];
-  let health: "healthy" | "fault" = "healthy", cacheAt: number | undefined, fail = false;
+  type Health = "healthy" | "fault";
+  let health: Health = "healthy", cacheAt: number | undefined, fail = false;
   const mirrorKey = "fixture:mirror";
-  let mirrorHealth: typeof health | undefined, mirrorOffline = false;
+  let mirrorHealth: Health | undefined, mirrorOffline = false;
   let held: Promise<void> | undefined;
   const b = lab = await bench(clock => ({ packages: [{
     id: "fixture", actions: [],
@@ -54,8 +55,8 @@ async function open() {
     const { version } = await detail(id);
     return writeSubject(b.core, { op: "checkNow", subjectKey: `todo:${id}`, version, requestId: `manual-watch-${++request}` }, owner);
   };
-  return { b, readAt, start, detail, check, set: (value: typeof health, cached?: number) => { health = value; cacheAt = cached; },
-    mirrorKey, mirror: (value: typeof health) => { mirrorHealth = value; }, mirrorOffline: (value: boolean) => { mirrorOffline = value; },
+  return { b, readAt, start, detail, check, set: (value: Health, cached?: number) => { health = value; cacheAt = cached; },
+    mirrorKey, mirror: (value: Health) => { mirrorHealth = value; }, mirrorOffline: (value: boolean) => { mirrorOffline = value; },
     fail: (value: boolean) => { fail = value; }, hold: (value?: Promise<void>) => { held = value; } };
 }
 
