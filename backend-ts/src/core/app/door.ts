@@ -242,7 +242,10 @@ export class Door {
     if (item.card.intent === "watch_pick") {
       const match = /^watch-pick:T([1-9]\d*):([a-f0-9]{64})$/.exec(ref), sha = body.choice_id;
       if (!ok || !match || typeof sha !== "string" || !item.card.choices?.some(one => one.id === sha) || !core.sessionTasks) throw new Refused("请选择这一张卡里的提交");
-      const found = await core.sessionTasks.preparePick({ op: "pickWatchCommit", subjectKey: `todo:${match[1]}`, version: match[2], sha, requestId: ref });
+      const subjectKey = `todo:${match[1]}`, current = core.sessionTasks.read(subjectKey);
+      if (!current || core.snoozes.options(ref)?.decision.version !== match[2]) throw new Refused("这次选版已经变了");
+      const found = await core.sessionTasks.preparePick({ op: "pickWatchCommit", subjectKey, version: current.version, sha, requestId: ref });
+      if (core.snoozes.options(ref)?.decision.version !== match[2]) throw new Refused("这次选版已经变了");
       if (!this.o.devices.all().some(one => one.id === device.id && one.firstAt !== undefined)) throw new Refused("这台设备已经撤掉了");
       core.sessionTasks.select(found);
       core.tick();

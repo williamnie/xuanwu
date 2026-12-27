@@ -15,7 +15,7 @@ type Watch = {
   path: string; base: string; requirements: string[]; binding: string; reportBy: number;
   candidates: Candidate[]; tip?: string; offset?: number; selected?: string; deliveryId?: string;
   since?: number; provenance?: CommitEvidence;
-  count?: number; completed?: number;
+  count?: number; completed?: number; choicesAt?: number;
 };
 type Row = { id: number; rev: number; version: number; next_at: number | null; report_by: number; reported_at: number | null; known: string; session_task: string };
 const interval = MINUTE;
@@ -78,10 +78,13 @@ export class SessionTasks {
     const row = this.row(key);
     if (!row) return undefined;
     const task = sessionOf(row), open = this.openRow(row.id);
-    return { subjectKey: key, version: versionOf(row), sessionKey: task.key, path: task.path, baseSha: task.base,
+    return { subjectKey: key, version: this.selectionVersion(row, task), choicesAt: task.choicesAt, sessionKey: task.key, path: task.path, baseSha: task.base,
       candidates: task.candidates, reportBy: task.reportBy, known: row.known, nextAt: row.next_at,
       count: task.count ?? 1, completed: task.completed,
       selected: task.selected, deliveryId: task.deliveryId, provenance: task.provenance, canPick: !!open && !task.selected && task.reportBy > this.core.clock.now() };
+  }
+  private selectionVersion(row: Row, task: Watch) {
+    return subjectVersion([row.id, row.rev, task.binding, task.base, task.selected, task.candidates, task.choicesAt]);
   }
   private openRow(id: number) {
     return this.core.store.get<Row>("select * from todos where id=? and state='open' and json_extract(session_task,'$.kind')='nextCommit'", id);
@@ -94,7 +97,7 @@ export class SessionTasks {
 
   async preparePick(input: AppPickWatchCommit) {
     const found = this.row(input.subjectKey), row = found && this.active(found), task = row && sessionOf(row);
-    if (!row || !task || task.selected || task.reportBy <= this.core.clock.now() || input.version !== versionOf(row)) throw new Refused("等版事项已经变了");
+    if (!row || !task || task.selected || task.reportBy <= this.core.clock.now() || input.version !== this.selectionVersion(row, task)) throw new Refused("等版事项已经变了");
     const candidate = task.candidates.find(one => one.oid === input.sha);
     if (!candidate || !task.tip) throw new Refused("这版不在已经核实的候选里");
     const proof = await this.transport.inspectTarget({
@@ -182,7 +185,8 @@ export class SessionTasks {
     const page = got.facts.history;
     const earlier = task.tip === page.tip ? task.candidates : [];
     const candidates = [...new Map([...earlier, ...page.commits].map(one => [one.oid, one])).values()].slice(0, 25);
-    const next = { ...task, candidates, tip: page.tip, offset: page.next ?? undefined };
+    const choicesAt = task.choicesAt && subjectVersion(task.candidates) === subjectVersion(candidates) ? task.choicesAt : this.core.clock.now();
+    const next = { ...task, candidates, choicesAt: candidates.length ? choicesAt : undefined, tip: page.tip, offset: page.next ?? undefined };
     const first = candidates[0];
     if (first && !first.merge && first.change === "M" && task.since !== undefined) {
       const proofs = await this.core.packages.find(one => one.reviewCommitEvidence)?.reviewCommitEvidence?.(task.key) ?? [];

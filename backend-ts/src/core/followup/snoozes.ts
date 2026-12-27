@@ -49,7 +49,10 @@ export class Snoozes {
   options(cardId: string) {
     const { core } = this, now = core.clock.now(), { today, zone } = core.todos;
     const facts = this.project(collectSubjectFacts(core, [], subjectVersion)).active;
-    const decision = facts.flatMap(one => one.pending).find(one => one.cardId === cardId || one.subjectKey === cardId);
+    const generated = /^(watch-pick|subject-question):T([1-9]\d*):([a-f0-9]{64})$/.exec(cardId);
+    const taskKey = generated && `todo:${generated[2]}:${generated[1] === "watch-pick" ? "pickCommit" : "question"}`;
+    const decision = facts.flatMap(one => one.pending).find(one => one.cardId === cardId || one.subjectKey === cardId ||
+      one.subjectKey === taskKey && one.version === generated?.[3]);
     if (!decision) return undefined;
     const offset = new Date(`${today}T00:00:00Z`).getUTCDay(), monday = addDate(today, (8 - offset) % 7 || 7);
     const when = (day: string, time: string) => {

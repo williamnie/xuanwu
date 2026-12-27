@@ -50,7 +50,7 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
     const watch = todo.session_task ? core.sessionTasks?.read(root) : undefined;
     if (watch?.canPick && watch.candidates.length) {
       add(root, title, at, "decision", { basis, todoId: id, summary: watch.known,
-        pending: [decision(`${root}:pickCommit`, "请选要看的提交", [watch.version, watch.candidates.map(one => one.oid)])] });
+        pending: [decision(`${root}:pickCommit`, "请选要看的提交", watch.version, undefined, watch.reportBy)] });
       continue;
     }
     const next = todo.who === "owner" ? todo.day && todo.day <= core.todos.today ? "owner" : null

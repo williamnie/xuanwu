@@ -47,12 +47,13 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: st
   }));
   const followups = subjects.rows.flatMap((row): AppCard[] => {
     const watch = row.todoId ? core.sessionTasks?.read(`todo:${row.todoId}`) : undefined;
-    if (watch?.canPick && watch.candidates.length) return [{
-      schema: "app.card.v1", id: `watch-pick:T${row.todoId}:${watch.version}`, kind: "decide", tone: "wait", label: fixed(t, "要你定"),
+    const pick = row.pending.find(one => one.subjectKey === row.subjectKey + ":pickCommit");
+    if (pick && watch?.canPick && watch.candidates.length) return [{
+      schema: "app.card.v1", id: `watch-pick:T${row.todoId}:${pick.version}`, kind: "decide", tone: "wait", label: fixed(t, "要你定"),
       intent: "watch_pick", subject_ref: { type: "work", id: `T${row.todoId}` }, headline: row.title, body: watch.known,
       risk: "low", primary: { label: fixed(t, "看这一版"), decision: "approve" }, secondary: [],
       choices: watch.candidates.map(one => ({ id: one.oid, label: `${one.oid.slice(0, 12)} ${one.subject ?? ""}`.trim() })),
-      updated_at: time(row.updatedAt),
+      updated_at: time(watch.choicesAt ?? row.updatedAt),
     }];
     if (!row.todoId || !row.watchSummary) return [];
     const { watchSummary: facts } = row;
