@@ -214,3 +214,23 @@ test("实际失败的验收交回同一作者，修后重验，第三次失败�
   await Bun.sleep(40);
   expect(starts).toHaveLength(3);
 });
+
+test("全停把已经改完但还在验收的事也冻结，重启后旧验收不能再让它做", async () => {
+  const { opened, cwd, starts } = await open({ ran: { command: "bun test ./export.test.ts", code: 1 } });
+  const task = "修好导出时间；验收：检查导出测试";
+  opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
+  await opened.pass(6);
+  await wait(() => {
+    opened.core.tick();
+    expect(opened.core.changes!.forJob(1)?.phase).toBe("checking");
+  });
+  const current = opened.core.changes!.forJob(1)!;
+  await opened.core.pressStop("all");
+  await opened.reboot();
+  expect(opened.core.changes!.forJob(1)?.phase).toBe("stopped");
+  expect(() => opened.core.changes!.check({
+    deliveryId: current.deliveryId, rev: current.rev, candidateId: current.candidateId!, attemptId: current.attemptId,
+    items: [{ requirementId: "r1", verdict: "fail", refs: [current.evidence[0].id], reason: "旧回信" }],
+  }, current.attemptId)).toThrow();
+  expect(starts).toHaveLength(1);
+});
