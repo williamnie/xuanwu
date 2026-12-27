@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/app/providers.dart';
+import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
+import 'package:xuanwu_mobile/features/thread/voice_hold_button.dart';
 import 'package:xuanwu_mobile/state/voice_state.dart';
 
 import 'fixtures/countdown_feed.dart';
@@ -18,6 +20,7 @@ class _FakeVoiceApi implements VoiceApi {
   bool ttsEnabled = true;
   int transcribeCalls = 0;
   int speakCalls = 0;
+  String? spoken;
   bool autoSpeak = true;
   final List<bool> setAutoSpeakCalls = [];
   String nextText = '把客厅鱼缸灯调暗一点';
@@ -41,6 +44,7 @@ class _FakeVoiceApi implements VoiceApi {
   @override
   Future<Uint8List> speak(String text) async {
     speakCalls++;
+    spoken = text;
     return Uint8List.fromList([0x49, 0x44, 0x33, 0x03]);
   }
 }
@@ -93,7 +97,60 @@ class _FakePlayer implements VoicePlayerAdapter {
   Future<void> dispose() => _done.close();
 }
 
+class _ReplyFeed extends CountdownFeed implements LiveReplyRepository {
+  _ReplyFeed() : super(empty: true);
+  final replies = StreamController<LiveReply>.broadcast();
+
+  @override
+  Stream<LiveReply> get liveReplies => replies.stream;
+}
+
 void main() {
+  for (final (tts, auto) in [(false, true), (true, true), (true, false)]) {
+    testWidgets('语音提问只在回复完成后按能力和偏好朗读，朗读 $tts，自动 $auto', (tester) async {
+      final repo = _ReplyFeed();
+      final api = _FakeVoiceApi()
+        ..ttsEnabled = tts
+        ..autoSpeak = auto;
+      final player = _FakePlayer();
+      addTearDown(repo.replies.close);
+      addTearDown(player.dispose);
+      await pumpThread(tester, repo, overrides: [
+        voiceApiProvider.overrideWithValue(api),
+        voicePlayerProvider.overrideWithValue(player),
+      ]);
+      final container = ProviderScope.containerOf(tester.element(find.byType(ThreadScreen)));
+      final errors = <String>[];
+      final sub = container.listen(voiceControllerProvider, (_, voice) {
+        if (voice.error != null) errors.add(voice.error!);
+      });
+      addTearDown(sub.close);
+      await tester.tap(find.byKey(const ValueKey('voice-mode-toggle')));
+      await tester.pumpAndSettle();
+      await tester.widget<VoiceHoldBar>(find.byType(VoiceHoldBar)).onTranscribed(api.nextText);
+      repo.replies.add(const LiveReply('c2:1', '鱼缸灯'));
+      await tester.pump();
+      repo.replies.add(const LiveReply('c2:1', '鱼缸灯已关闭'));
+      await tester.pump();
+      expect(api.speakCalls, 0);
+      repo.replies.add(const LiveReply('c2:1', '鱼缸灯已关闭', done: true));
+      await tester.pumpAndSettle();
+      expect(errors, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(api.spoken, tts && auto ? '鱼缸灯已关闭' : null);
+      expect(api.speakCalls, tts && auto ? 1 : 0);
+      expect(player.playCount, api.speakCalls);
+      expect(container.read(voiceControllerProvider).autoSpeakOnVoice, auto);
+      expect(api.setAutoSpeakCalls, isEmpty);
+
+      // 之后才接上朗读，不能补读之前那条回复。
+      api.ttsEnabled = true;
+      await container.read(voiceControllerProvider.notifier).refreshStatus();
+      await tester.pumpAndSettle();
+      expect(api.speakCalls, tts && auto ? 1 : 0);
+    });
+  }
+
   for (final (asr, tts) in [(false, false), (true, false), (false, true), (true, true)]) {
     testWidgets('语音入口按配置显示，识别 $asr，朗读 $tts', (tester) async {
       final api = _FakeVoiceApi()
