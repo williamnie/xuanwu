@@ -51,6 +51,20 @@ test("日历日期按中枢时区，夏令时缺失拒绝、重叠取首次，�
   expect(nextPeriod("monthly", "2027-01-31", "2027-02-28", "2027-03-01")).toBe("2027-03-31");
 });
 
+test("单停复查钟后保存普通进度、重启都不重建它，原报告钟继续", async () => {
+  const b = lab = await bench({ timeZone: "Asia/Shanghai" });
+  b.clock.set(Date.UTC(2027, 2, 10, 2));
+  await b.turn("owner", "下午看一次，明早一定告诉我结果");
+  await call(b, { title: "等复测", want: "核对复测", next: "check_at", next_step: "看测试", next_at: "2027-03-10 14:00", report_by: "2027-03-11 09:00" });
+  const alarm = b.core.store.get("select id from alarms where purpose='check'")!;
+  const report = b.core.store.get("select id from alarms where purpose='report'")!;
+  await b.core.pressStop(`R${alarm.id}`);
+  await call(b, { id: "T1", known: "本人随后看了一部分" });
+  await b.reboot();
+  expect(b.core.store.get("select next_at,next_kind from todos where id=1")).toMatchObject({ next_at: null, next_kind: "wait_for" });
+  expect(b.core.store.all("select id,purpose from alarms where state='set'")).toEqual([{ id: report.id, purpose: "report" }]);
+});
+
 test("个人待办明天才出现，完成重复期后不会建出第二个 T", async () => {
   const b = lab = await bench({ timeZone: "Asia/Shanghai" });
   b.clock.set(Date.UTC(2027, 2, 8, 2));
