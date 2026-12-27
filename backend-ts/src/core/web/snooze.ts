@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { t } from "./i18n.ts";
 import type { AppSubjectRow, AppSubjects } from "../../app/appSubjectsContract.ts";
 import { button, note, tag } from "./dom.ts";
 import { pendingId, subject, subjectError } from "./reviewPanel.ts";
@@ -12,12 +13,12 @@ async function move(decision: Decision, until: number | null) {
 }
 
 export function snoozeButton(cardId: string): HTMLElement {
-  const box = tag("div", "lab-review-fields"), details = tag("details", "", {}, tag("summary", "lab-home-name", {}, "稍后"), box);
+  const box = tag("div", "lab-review-fields"), details = tag("details", "", {}, tag("summary", "lab-home-name", {}, t("snoozeLater")), box);
   const status = note("");
   status.setAttribute("role", "status");
   details.ontoggle = () => {
     if (!details.open) return;
-    box.replaceChildren(note("正在核对期限…"));
+    box.replaceChildren(note(t("snoozeChecking")));
     void subject<Choices>(`/api/subjects?view=snoozeOptions&cardId=${encodeURIComponent(cardId)}`).then(({ decision, choices, zone }) => {
       if (!details.isConnected || !details.open) return;
       const pick = localStorage.getItem("xuanwu-last-snooze");
@@ -26,12 +27,12 @@ export function snoozeButton(cardId: string): HTMLElement {
         try { await move(decision, until); localStorage.setItem("xuanwu-last-snooze", key); }
         catch (error) { status.textContent = subjectError(error); }
       };
-      const wall = tag("input", "ds-input", { type: "datetime-local", "aria-label": `自选时间 · ${zone}` });
-      box.replaceChildren(...(decision.expiresAt ? [note(`最晚到 ${atText(decision.expiresAt, zone)}`)] : []),
+      const wall = tag("input", "ds-input", { type: "datetime-local", "aria-label": t("snoozeWallTime", zone) });
+      box.replaceChildren(...(decision.expiresAt ? [note(t("snoozeLatest", atText(decision.expiresAt, zone)))] : []),
         tag("div", "lab-actions", {}, ...ordered.map(one => button(one.label, () => pickTime(one.until, one.id), { title: atText(one.until, zone), small: true }))),
-        tag("div", "lab-actions", {}, wall, button("定这个时间", async () => {
+        tag("div", "lab-actions", {}, wall, button(t("snoozeSetTime"), async () => {
           const [day, time] = wall.value.split("T");
-          if (!day || !time) { status.textContent = "请选一个时间。"; return; }
+          if (!day || !time) { status.textContent = t("snoozeNeedsTime"); return; }
           try {
             const got = await subject<{ at: number }>(`/api/subjects?view=wallTime&day=${encodeURIComponent(day)}&time=${encodeURIComponent(time)}`);
             await pickTime(got.at, "custom");
@@ -44,7 +45,7 @@ export function snoozeButton(cardId: string): HTMLElement {
 
 export function snoozedSubjectsPanel() {
   const body = tag("div", "lab-review-body"),
-    root = tag("section", "lab-home-box", {}, tag("header", "", {}, tag("h2", "ds-mono-label", {}, "过会儿再说的")), body);
+    root = tag("section", "lab-home-box", {}, tag("header", "", {}, tag("h2", "ds-mono-label", {}, t("snoozeHidden"))), body);
   root.hidden = true;
   let version: string | undefined;
   return { root, show(next?: string) {
@@ -57,7 +58,7 @@ export function snoozedSubjectsPanel() {
       body.replaceChildren(...rows.map(({ row, decision }) => {
         const status = note("");
         return tag("div", "", {}, note(decision.question || row.title),
-          button("提前拿回", async () => {
+          button(t("snoozeRestore"), async () => {
             try { await move(decision, null); }
             catch (error) { status.textContent = subjectError(error); }
           }, { small: true }), status);

@@ -2,9 +2,9 @@
 import type { AppOwnerTodos, AppTodoChange } from "../../app/appSubjectsContract.ts";
 import { button, note, tag } from "./dom.ts";
 import { pendingId, subject, subjectError } from "./reviewPanel.ts";
-import { t } from "./i18n.ts";
+import { localize, t } from "./i18n.ts";
 
-const tabs = [["today", "今天要做"], ["upcoming", "往后几天"], ["undated", "没定日子"]] as const;
+const tabs = [["today", "ownerToday"], ["upcoming", "ownerUpcoming"], ["undated", "ownerUndated"]] as const;
 type View = typeof tabs[number][0];
 type Row = AppOwnerTodos["todos"][number];
 type Patch = AppTodoChange["patch"];
@@ -13,15 +13,16 @@ const localStamp = (at: number, zone: string) => new Intl.DateTimeFormat("sv-SE"
   .format(at).replace(" ", "T");
 
 export function ownerTodosPanel(openWatch?: (id: number) => void) {
-  const title = tag("h2", "ds-mono-label", {}, "今天要做"), status = note(""), list = tag("div");
-  const input = tag("input", "ds-input", { placeholder: "记一件今天要做的事", maxlength: "200", "aria-label": "记一件今天要做的事" });
+  const title = tag("h2", "ds-mono-label", {}, t("ownerToday")), status = note(""), list = tag("div");
+  const input = tag("input", "ds-input", { placeholder: t("ownerNew"), maxlength: "200", "aria-label": t("ownerNew") });
   status.setAttribute("role", "status");
   const choices = tag("div", "lab-actions");
+  const add = button(t("ownerAdd"), create, { small: true });
   const root = tag("section", "lab-home-box", {}, tag("header", "", {}, title, choices), tag("div", "lab-review-body", {},
-    tag("div", "lab-actions", {}, input, button("记下", create, { small: true })), status, list));
+    tag("div", "lab-actions", {}, input, add), status, list));
   let view: View = "today", version = "", ticket = 0, data: AppOwnerTodos | undefined;
   let busy = false, openId: number | undefined;
-  const tabButtons = tabs.map(([name, label]) => button(label, async () => { view = name; title.textContent = label; openId = undefined; await load(); }, { small: true }));
+  const tabButtons = tabs.map(([name, label]) => button(t(label), async () => { view = name; title.textContent = t(label); openId = undefined; await load(); }, { small: true }));
   choices.append(...tabButtons);
 
   async function change(key: string, basis: string, patch: Patch, requestId?: string) {
@@ -55,12 +56,12 @@ export function ownerTodosPanel(openWatch?: (id: number) => void) {
     const day = tag("input", "ds-input", { type: "date", value: row.day ?? "" });
     const time = tag("input", "ds-input", { type: "datetime-local", value: row.remindAt ? localStamp(row.remindAt, zone) : "" });
     const original = time.value;
-    const repeat = tag("select", "ds-input", {}, ...[["", "不重复"], ["daily", "每天"], ["weekly", "每周"], ["monthly", "每月"]].map(([key, label]) =>
+    const repeat = tag("select", "ds-input", {}, ...[["", t("ownerNoRepeat")], ["daily", t("daily")], ["weekly", t("weekly")], ["monthly", t("monthly")]].map(([key, label]) =>
       tag("option", "", { value: key, ...((row.repeat ?? "") === key ? { selected: "" } : {}) }, label)));
     const pane = tag("details", "", {}, tag("summary", "lab-home-name", {}, row.title), tag("div", "lab-review-fields", {},
-      field("要做的事", name), field("哪天做", day), field(`几点响 · ${zone}`, time), field("重复", repeat),
+      field(t("ownerTitle"), name), field(t("ownerDay"), day), field(t("ownerReminderZone", zone), time), field(t("ownerRepeat"), repeat),
       tag("div", "lab-actions", {},
-        button("保存", async () => {
+        button(t("save"), async () => {
           let remindAt: number | null | undefined;
           if (time.value !== original) {
             if (!time.value) remindAt = null;
@@ -73,16 +74,16 @@ export function ownerTodosPanel(openWatch?: (id: number) => void) {
           await change(row.subjectKey, row.version, { op: "edit", title: name.value, day: day.value || null,
             ...(remindAt !== undefined ? { remindAt } : {}), repeat: (repeat.value || null) as Row["repeat"] });
         }, { small: true }),
-        button("交给玄武", () => change(row.subjectKey, row.version, { op: "delegate" }), { small: true }),
-        button(row.linked ? "取消这一步" : "删掉", () => change(row.subjectKey, row.version, { op: "remove", ...(row.linked ? { scope: "step" } : {}) }), { small: true }),
+        button(t("ownerDelegate"), () => change(row.subjectKey, row.version, { op: "delegate" }), { small: true }),
+        button(row.linked ? t("ownerRemoveStep") : t("ownerRemove"), () => change(row.subjectKey, row.version, { op: "remove", ...(row.linked ? { scope: "step" } : {}) }), { small: true }),
       )));
     pane.open = row.id === openId;
     pane.ontoggle = () => { if (pane.open) openId = row.id; else if (openId === row.id) openId = undefined; };
     return tag("div", "lab-row", {},
-      tag("div", "lab-row-main", {}, pane, note([row.day ?? "没定日子", row.remindAt ? localStamp(row.remindAt, zone).slice(11) + " 响" : "",
+      tag("div", "lab-row-main", {}, pane, note([row.day ?? t("ownerUndated"), row.remindAt ? t("ownerReminderAt", localStamp(row.remindAt, zone).slice(11)) : "",
         row.nudge ? t("todoNudge") : ""].filter(Boolean).join(" · "))),
       row.watch && openWatch ? button(t("watchOpen"), async () => openWatch(row.id), { small: true }) : null,
-      button("勾掉", () => change(row.subjectKey, row.version, { op: "complete" }), { small: true }));
+      button(t("ownerComplete"), () => change(row.subjectKey, row.version, { op: "complete" }), { small: true }));
   }
 
   async function load() {
@@ -93,9 +94,17 @@ export function ownerTodosPanel(openWatch?: (id: number) => void) {
       if (mine !== ticket) return;
       const was = data && JSON.stringify([data.zone, data.todos]);
       data = result;
-      if (was !== JSON.stringify([result.zone, result.todos])) list.replaceChildren(...(result.todos.length ? result.todos.map(row => edit(row, result.zone)) : [note("没有待办")]));
+      if (was !== JSON.stringify([result.zone, result.todos])) draw(result);
     } catch (error) { if (mine === ticket) status.textContent = subjectError(error); }
   }
+  const draw = (result: AppOwnerTodos) => list.replaceChildren(...(result.todos.length ? result.todos.map(row => edit(row, result.zone)) : [note(t("ownerEmpty"))]));
+  localize(() => {
+    title.textContent = t(tabs.find(([name]) => name === view)![1]);
+    tabButtons.forEach((btn, i) => { btn.textContent = t(tabs[i][1]); });
+    input.placeholder = input.ariaLabel = t("ownerNew");
+    add.textContent = t("ownerAdd");
+    if (data) draw(data);
+  });
   return { root, show(next: string | undefined) {
     if (!next || next === version) return;
     version = next;

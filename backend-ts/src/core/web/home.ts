@@ -56,6 +56,8 @@ export function homePanel(tools: Tools) {
     const questions = new Map(s.subjectQuestions?.map(one => [one.subjectKey, one]));
     const visibleQuestions = home.questions.filter(todo => !s.subjectsVersion || questions.has(`todo:${todo.ref.slice(1)}:question`));
     const picking = home.todos.filter(todo => s.sessionChoices?.includes(Number(todo.ref.slice(1))));
+    const remote = s.pages.find(page => page.id === "remote")?.view as { takeoverHints?: Array<{ key: string; title: string; machine: string; project: string }> } | undefined;
+    const hints = remote?.takeoverHints ?? [];
     paint(rest, [visibleQuestions, home.issues, quiet, s.subjectQuestions, picking], () => quiet ? [note(t("nothingToDecide"))] : [
       ...picking.map(todo => requestCard(todo.ref, "warn", t("watchPick"), todo.title, [note(todo.known)],
         [button(t("watchOpen"), async () => tools.go(`watch/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)])),
@@ -67,9 +69,9 @@ export function homePanel(tools: Tools) {
       ...home.issues.map(one => requestCard(one.ref, "warn", t("needsYou"), one.title, [one.note ? tag("div", "detail", {}, one.note) : null, note(one.project)],
         [button(t("answer"), async () => tools.answer(`${one.ref} ${one.title}`), { small: true }), button(t("seeIssue"), async () => tools.issue(one.id), { small: true })])),
     ]);
-    paint(lists, [home.delivered, home.todos, home.doing, home.queued, hasBoard, s.alarms], () => [
+    paint(lists, [home.delivered, home.todos, home.doing, home.queued, hasBoard, s.alarms, hints], () => [
       box(t("delivered"), home.delivered.map(one => line("ok", one.title, `${one.ref} · ${when(one.at)}`, one.result, one.issue,
-        one.review ? button("看依据", async () => tools.go(`review/${one.review}`), { small: true }) :
+        one.review ? button(t("followupEvidence"), async () => tools.go(`review/${one.review}`), { small: true }) :
           one.watch ? button(t("watchOpen"), async () => tools.go(`followup/${one.ref.slice(1)}`), { small: true }) : null)), "", hasBoard ? board(t("board")) : undefined),
       box(t("doingNow"), [
         ...home.doing.map(one => line("running", one.title, `${one.ref} · ${when(one.at)}`, one.note, one.issue, one.job && stop(one.job))),
@@ -82,6 +84,8 @@ export function homePanel(tools: Tools) {
           button(t("watchOpen"), async () => tools.go(`${todo.watch ? "followup" : todo.takeover ? "takeover" : "watch"}/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)) : stop(todo.ref)))),
       box(t("alarms"), s.alarms.filter(alarm => !alarm.paused).slice(0, 5).map(alarm => line("idle", alarm.text, when(alarm.at), "", undefined,
         button(t("cancel"), () => tools.stop(alarm.ref), { icon: "x", small: true })))),
+      box(t("takeoverHints"), hints.map(one => line("idle", one.title, [one.project, one.machine].filter(Boolean).join(" · "), "", undefined,
+        button(t("watchSource"), async () => tools.go(`remote/${encodeURIComponent(one.key)}`), { small: true })))),
     ]);
   } };
 }

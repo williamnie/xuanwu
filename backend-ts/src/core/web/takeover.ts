@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { button, note, tag } from "./dom.ts";
-import { t } from "./i18n.ts";
+import { localize, t } from "./i18n.ts";
 import { pendingId, subject, subjectError } from "./reviewPanel.ts";
 
 export function takeoverRequestPanel(subjectKey: string, version: () => string | undefined, go: (route: string) => void) {
@@ -29,7 +29,9 @@ const stages = { proposed: "takeoverProposed", waiting: "takeoverWaiting", editi
 
 export function takeoverResultPanel(version: () => string | undefined, go: (route: string) => void, stop: (ref: string) => Promise<unknown>) {
   const root = tag("section", "lab-home"), body = tag("article", "lab-home-box");
-  root.append(tag("header", "lab-home-head", {}, tag("h1", "", {}, t("takeoverEdit")), button(t("home"), async () => go(""), { small: true })), body);
+  const title = tag("h1"), back = button("", async () => go(""), { small: true });
+  root.append(tag("header", "lab-home-head", {}, title, back), body);
+  localize(() => { title.textContent = t("takeoverEdit"); back.textContent = t("home"); });
   let last = "", generation = 0;
   function show(_view: unknown, id: string) {
     const key = `${id}:${version() ?? ""}`;

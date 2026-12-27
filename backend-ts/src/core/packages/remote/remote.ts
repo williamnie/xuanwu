@@ -273,6 +273,16 @@ export function remotePackage(o: Options): Package {
   }
   /** 停下来了，最后一句在问主人，主人还没看过。 */
   const asksOwner = (id: string | undefined, heard: Heard) => !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > (book.seen[stableKey(id, heard)] ?? 0) && agentReplyAsksUser(heard.said);
+  function takeoverHints() {
+    const now = o.now(), sessions = all();
+    return sessions.flatMap(({ site, deviceId, heard }) => {
+      const key = subjectOf(deviceId, heard);
+      if (!key || heard.ended || heard.busy !== false || heard.stopAt <= heard.promptAt || now - heard.stopAt < 30 * MINUTE || now - heard.stopAt >= DAY) return [];
+      const last = latest(key) ?? book.notes.findLast(note => note.site === site && note.key === keyOf(heard));
+      if (last && !over(last) || sessions.some(one => one.deviceId === deviceId && one.heard.cwd === heard.cwd && one.heard.busy)) return [];
+      return [{ key, title: heard.title, project: heard.project, machine: heard.host, at: heard.stopAt }];
+    }).sort((a, b) => b.at - a.at).slice(0, 3);
+  }
   async function list(): Promise<AppAgentSessionList> {
     if (!known.length) await refresh();
     return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard, site, deviceId }) => ({ heard, site, deviceId, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, site, deviceId, at }) => {
@@ -339,7 +349,7 @@ export function remotePackage(o: Options): Package {
     page: {
       name: "会话",
       // 名单有几十条，点开这一页才拿。
-      view: () => ({ asking: all().filter(({ deviceId, heard }) => asksOwner(deviceId, heard)).length }),
+      view: () => ({ asking: all().filter(({ deviceId, heard }) => asksOwner(deviceId, heard)).length, takeoverHints: takeoverHints() }),
       async show(item) {
         if (!item) return await list();
         const got = await detail(item);

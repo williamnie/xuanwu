@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import type { AppSubjectCommits } from "../../app/appSubjectsContract.ts";
 import { button, note, tag } from "./dom.ts";
-import { t } from "./i18n.ts";
+import { localize, t } from "./i18n.ts";
 import { pendingId, subject, subjectError } from "./reviewPanel.ts";
 
 const field = (label: string, input: HTMLElement) => tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, label), input);
@@ -55,7 +55,9 @@ interface WatchView {
 export function watchResultPanel(version: () => string | undefined, zone: () => string | undefined, go: (to: string) => void, stop: (ref: string) => Promise<unknown>) {
   const root = tag("section", "lab-home"), body = tag("article", "lab-home-box");
   const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone() });
-  root.append(tag("header", "lab-home-head", {}, tag("h1", "", {}, t("watchNext")), button(t("home"), async () => go(""), { small: true })), body);
+  const title = tag("h1"), back = button("", async () => go(""), { small: true });
+  root.append(tag("header", "lab-home-head", {}, title, back), body);
+  localize(() => { title.textContent = t("watchNext"); back.textContent = t("home"); });
   let last = "", generation = 0;
   function show(_view: unknown, id: string) {
     const key = `${id}:${version() ?? ""}:${zone() ?? ""}`;
