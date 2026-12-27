@@ -32,6 +32,7 @@ export interface Issue {
   act: string | null; nodded: number | null;
   /** 排到哪家 AI、最近一次派的活。checking 是等验的起点，-1 表示主脑没额度，暂不计时。 */
   assigned: string | null; job: string | null; checking: number | null; result: string;
+  deliveryId: string | null; deliveryVersion: number;
   queued: number | null; created: number; updated: number;
 }
 /** 建一个或者改一个时能写的。 */
@@ -40,7 +41,7 @@ export interface Origin { by: string; machine: string; session?: string; todo?: 
 
 const TITLE = 200, BODY = 20_000, BATCH = 200;
 const LIVE = "('triage','queued','doing','needs_user')";
-const COLUMNS = { after: "after_ids", then: "then_what", by: "made_by", queued: "queued_at", created: "created_at", updated: "updated_at", checking: "checking_at" } as Record<string, string>;
+const COLUMNS = { after: "after_ids", then: "then_what", by: "made_by", queued: "queued_at", created: "created_at", updated: "updated_at", checking: "checking_at", deliveryId: "delivery_id", deliveryVersion: "delivery_version" } as Record<string, string>;
 const column = (key: string) => COLUMNS[key] ?? key;
 
 /** 显示 Issue #3，旧的 I3、#3 和纯数字仍可用。 */
@@ -68,6 +69,10 @@ export class Book {
     if (!this.db.query("select 1 from pragma_table_info('issues') where name='files'").get()) this.db.run("alter table issues add column files text not null default '[]'");
     if (!this.db.query("select 1 from pragma_table_info('issues') where name='assigned'").get()) this.db.run("alter table issues add column assigned text");
     if (!this.db.query("select 1 from pragma_table_info('issues') where name='speed'").get()) this.db.run("alter table issues add column speed text");
+    this.tx(() => {
+      if (!this.db.query("select 1 from pragma_table_info('issues') where name='delivery_id'").get()) this.db.run("alter table issues add column delivery_id text");
+      if (!this.db.query("select 1 from pragma_table_info('issues') where name='delivery_version'").get()) this.db.run("alter table issues add column delivery_version integer not null default 0");
+    });
     this.db.run("create table if not exists quota_wait (agent text primary key, until integer not null, known integer not null, probe text)");
     this.db.run("create table if not exists history (id integer primary key autoincrement, issue integer not null, at integer not null, who text not null, text text not null)");
     this.db.run("create index if not exists issues_status on issues(status)");
@@ -80,7 +85,7 @@ export class Book {
   tried(job: string): void { this.db.query("delete from quota_wait where probe=?").run(job); }
 
   private read(row: Record<string, any>): Issue {
-    return { ...Object.fromEntries(["id", "title", "body", "status", "machine", "project", "agent", "speed", "note", "waiting", "session", "bind", "pin", "todo", "rev", "act", "nodded", "assigned", "job", "result", "then", "by", "queued", "created", "updated", "checking"].map(key => [key, row[column(key)]])), after: JSON.parse(row.after_ids) as number[], files: JSON.parse(row.files) } as Issue;
+    return { ...Object.fromEntries(["id", "title", "body", "status", "machine", "project", "agent", "speed", "note", "waiting", "session", "bind", "pin", "todo", "rev", "act", "nodded", "assigned", "job", "result", "then", "by", "queued", "created", "updated", "checking", "deliveryId", "deliveryVersion"].map(key => [key, row[column(key)]])), after: JSON.parse(row.after_ids) as number[], files: JSON.parse(row.files) } as Issue;
   }
   where(sql: string, ...values: SQLQueryBindings[]): Issue[] { return this.db.query(`select * from issues where ${sql}`).all(...values).map(row => this.read(row as Record<string, any>)); }
   find(id: number): Issue | undefined { return this.where("id=?", id)[0]; }
@@ -90,6 +95,20 @@ export class Book {
   history(id: number): Array<{ at: number; who: string; text: string }> { return this.db.query("select at, who, text from history where issue=? order by id").all(id) as Array<{ at: number; who: string; text: string }>; }
   log(id: number, who: string, text: string): void { this.db.query("insert into history (issue, at, who, text) values (?,?,?,?)").run(id, this.now(), who, text); }
   tx<T>(work: () => T): T { return this.db.transaction(work)(); }
+
+  syncDelivery(one: Issue, delivery: { deliveryId: string; version: number; phase: string; reason?: string }): void {
+    if (one.deliveryId !== delivery.deliveryId || one.deliveryVersion >= delivery.version) return;
+    const status = delivery.phase === "delivered" || delivery.phase === "manual" ? "done"
+      : delivery.phase === "blocked" || delivery.phase === "failed" || delivery.phase === "unknown" ? "needs_user"
+      : delivery.phase === "stopped" ? "triage" : "doing";
+    const note = delivery.reason ?? (delivery.phase === "checking" ? "改动已取证，等逐条验收" : "");
+    this.tx(() => {
+      const { changes } = this.db.run(`update issues set status=?, delivery_version=?, note=?, checking_at=null, updated_at=max(updated_at+1,?)
+        where id=? and rev=? and job=? and delivery_id=? and delivery_version<? and status='doing'`,
+      [status, delivery.version, note, this.now(), one.id, one.rev, one.job, delivery.deliveryId, delivery.version]);
+      if (changes && (status !== "doing" || note && note !== one.note)) this.log(one.id, "程序", note || STATUS[status]);
+    });
+  }
 
   set(id: number, values: Partial<Omit<Issue, "id">>): void {
     // 撤回和重新打开可能在同一毫秒。旧详情里的版本不能再用，也不改变正文的版本号。

@@ -2,7 +2,7 @@ import type { GitIdentity, InspectFile, InspectResult } from "../node/deliveryWi
 
 export interface ReviewTarget { nodeId: string; cwd: string; authorAgent?: string }
 export interface ReviewInput {
-  source: "chat" | "session";
+  source: "chat" | "session" | "change";
   sourceKey: string;
   subjectKey?: string;
   target: ReviewTarget;

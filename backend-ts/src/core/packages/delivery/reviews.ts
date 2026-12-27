@@ -42,7 +42,7 @@ export class Reviews {
 
   openReview(input: ReviewInput): { deliveryId: string; rev: number } {
     const { source, sourceKey, subjectKey, target, expected, oid, base, paths, requirements, requestedAgent } = input;
-    if (!(source === "chat" || source === "session") || typeof sourceKey !== "string" || !sourceKey || sourceKey.length > 300
+    if (!(source === "chat" || source === "session" || source === "change") || typeof sourceKey !== "string" || !sourceKey || sourceKey.length > 300
       || !target || typeof target.cwd !== "string" || !target.cwd || target.cwd.length > 2048
       || !/^[\w-]{1,100}$/.test(target.nodeId) || !oidInput(oid) || base !== undefined && !oidInput(base)
       || !Array.isArray(paths) || paths.length > 32 || paths.some(path => typeof path !== "string" || !path || path.length > 2048)
@@ -79,7 +79,7 @@ export class Reviews {
   }
 
   list() {
-    return this.core.store.all<DeliveryRow>("select * from deliveries where kind='review' order by updated_at desc, delivery_id limit 100").map(row => this.view(row));
+    return this.core.store.all<DeliveryRow>("select * from deliveries where kind='review' and source_key not like 'change:%' order by updated_at desc, delivery_id limit 100").map(row => this.view(row));
   }
 
   private view(row: DeliveryRow) {
@@ -226,7 +226,7 @@ export class Reviews {
         receipt.state, JSON.stringify(receipt), now, row.attempt_id);
       store.run("update jobs set state=?, result=?, ended_at=? where id=? and state='running'",
         receipt.state, result ?? reason ?? "", now, row.job_id);
-      if (receipt.state === "stopped") return false;
+      if (receipt.state === "stopped" || requestOf(row).source === "change") return false;
       const view = this.get(row.delivery_id)!;
       const body = receipt.state === "done"
         ? `看完了 ${view.oid}。发现：${receipt.result.findings.map(one => `${one.path}:${one.line} ${one.text}`).join("；") || "没有"}。没验：${receipt.result.unchecked.join("；")}`

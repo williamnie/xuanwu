@@ -12,6 +12,7 @@ import { type Action, levelOf } from "./package.ts";
 import { idOf as memoryId } from "./memory.ts";
 import { blockedByMail, byOwner, parseRef, Refused, type Turn } from "./turn.ts";
 import { todoLine } from "./view.ts";
+import { ChangeCheckSchema } from "./packages/delivery/changeChecks.ts";
 
 /** 一个回合最多用这么多次工具，防它原地打转。 */
 const MAX_TOOLS = 100;
@@ -350,5 +351,11 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       return did(turn, `已登记独立评审 ${handle.deliveryId}，看完会另外来信`);
     }, false),
   ] : [];
-  return [...base, ...outside, ...lookers, ...reviews];
+  const changes = core.changes ? [tool("record_delivery_check", "按改动回信里的程序证据逐条验收。报告没验、没退出码和不覆盖的项。只能用本次回信、当前版本的证据编号。",
+    ChangeCheckSchema, (args, turn) => {
+      const attempt = turn.from === "result" && turn.mails.find(mail => mail.key === `change:${args.attemptId}`);
+      if (!attempt) throw new Refused("这封信没有这次改动的验收依据");
+      return did(turn, core.changes!.check(args, args.attemptId));
+    }, false)] : [];
+  return [...base, ...outside, ...lookers, ...reviews, ...changes];
 }

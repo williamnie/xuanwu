@@ -164,6 +164,12 @@ export class Core {
         if (!ok) throw new Refused(text);
         return text;
       },
+      changeJob: job => this.changes?.forJob(parseRef(job)?.id ?? 0),
+      finishChangeIssue: (job, act) => {
+        const row = act ? this.gate.row(parseRef(act)?.id ?? 0) : undefined;
+        const cause = row && JSON.parse(row.cause) as Cause;
+        this.changes?.finishIssue(parseRef(job)?.id ?? 0, !!(row?.action === "move_issue" && cause?.from === "owner" && cause.hand));
+      },
       cancelPending: (action, matches) => {
         if (!pack.actions.some(one => one.name === action)) return;
         for (const row of this.gate.open()) {

@@ -18,8 +18,10 @@ import { issuePhone } from "./phone.ts";
 import { detailOf, type IssueRun, stepsOf } from "./runs.ts";
 import { issueNumber } from "./number.ts";
 import { nameOf, ownerReason, quota, type Wait, waiting } from "./quota.ts";
+import { manualDraft } from "./issueDraft.ts";
 
 export type { Issue, Status, Then } from "./book.ts";
+export type { ManualIssue } from "./issueDraft.ts";
 
 export interface IssuesOptions {
   /** 放它自己的库。 */
@@ -47,7 +49,6 @@ export interface BoardIssue { id: number; imageCount?: number; ref: string; titl
 export type ArchiveStatus = "done" | "cancelled";
 export interface ArchivePage { issues: BoardIssue[]; more: boolean }
 export interface Board { issues: BoardIssue[]; more?: Record<ArchiveStatus, boolean>; waits?: Array<{ agent: string; name: string }> }
-export interface ManualIssue { files?: string[]; project: string; goal: string; title?: string; agent?: string; machine?: string; queue?: boolean }
 export interface BoardDetail { /** 看板上只摆最近的，单独打开很早以前那张时靠它。 */ issue: BoardIssue; commits: CodeCommit[]; /** 派出去过几次。 */ runs: IssueRun[]; files?: Issue["files"]; body: string; result: string; history: Array<{ at: number; who: string; text: string }> }
 interface Move { issues: number[]; to: Status; note?: string; seen?: string; basis?: string; retryOnPhone?: boolean; from?: "triage" }
 
@@ -60,22 +61,6 @@ const SHIP: Record<Then, string> = { push: "做完推送", deploy: "做完上线
 /** 卡片上的一句：正文去掉小标题，压成一行。 */
 const gist = (body: string) => clip(body.replace(/^#+ .*$/gm, "").replace(/\s+/g, " ").trim(), 160);
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
-
-/** 网页只收主人写的目标和执行选项，不从请求里取身份、状态或推送权限。 */
-function manualDraft(input: Record<string, unknown>, here: string): Draft {
-  for (const [key, value] of Object.entries(input)) {
-    if (!["act", "project", "goal", "title", "agent", "machine", "queue"].includes(key) || typeof value !== (key === "queue" ? "boolean" : "string")) throw new Refused(`新建 Issue 的 ${key} 没写对`);
-  }
-  const { project, goal, title, agent, machine } = input as Partial<ManualIssue>;
-  if (!project?.trim()) throw new Refused("请选择项目或填写目录");
-  if (!goal?.trim()) throw new Refused("请写下要做的事和验收标准");
-  const text = goal.trim(), first = [...text.split(/\r?\n/, 1)[0].trim()];
-  // 旧版手动单的标题取首个非空行，最多 50 个字符，省略号也算一个。
-  const heading = title?.trim() || (first.length > 50 ? first.slice(0, 49).join("") + "…" : first.join(""));
-  // 写目录就固定在那台电脑上，只有选项目时才跟随项目默认。
-  const target = machine?.trim() || (/^[~/]/.test(project.trim()) ? here : undefined);
-  return { project, title: heading, body: /验收|acceptance/i.test(text) ? text : `## 目标与验收标准\n${text}`, agent, machine: target };
-}
 
 /** issue：谁都能提，只有主人能开始。排队、派活归这里，干活的是代码插件，验收是玄武。见 plugins-and-issues.md。 */
 export function issuesPackage(o: IssuesOptions): Package & { finished(from: number, to: number): Issue[]; forUsage(id: number): { title: string; project: string } | undefined } {
@@ -187,8 +172,9 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
         // 开工时才有活号。即使执行器同步要名字，也等 start 返回再记账。
         const job = host.start("code", task, { ...args, issueTitle: (signal: AbortSignal) => Promise.resolve().then(() =>
           usageFrom.run({ source: "title", job, issueId: one.id }, () => args.issueTitle(signal))) }, one.act ?? "");
+        const change = host.changeJob(job);
         book.tx(() => {
-          book.set(one.id, { ...at, assigned: agent, status: "doing", job, checking: null, waiting: "", result: "" });
+          book.set(one.id, { ...at, assigned: agent, status: "doing", job, checking: null, waiting: "", result: "", deliveryId: change?.deliveryId ?? null, deliveryVersion: 0 });
           if (wait) { wait.probe = job; book.wait(wait); }
           book.log(one.id, "程序", `派出去了，${job}`);
         });
@@ -293,6 +279,8 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     if (args.basis && args.basis !== basis(list)) return { ok: false, text: "看板已经变了，这次没有排队" };
     const why = wrong(args);
     if (why) return { ok: false, text: why };
+    if (to === "done") try { for (const one of list) if (one.job) host!.finishChangeIssue(one.job, act); }
+    catch (error) { if (error instanceof Refused) return { ok: false, text: error.message }; throw error; }
     const stops: Issue[] = [];
     book.tx(() => {
       let tail = to === "queued" ? book.queueTail() : 0;
@@ -380,7 +368,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   return {
     id: "issues",
-    changeIssueCurrent({ id, rev, act, job }) { const one = book.find(id); return one?.rev === rev && one.act === act && one.job === job && one.status === "doing"; },
+    changeIssueCurrent({ id, rev, act, job }) { const one = book.find(id); return one?.rev === rev && one.act === act && one.job === job && !!one.deliveryId && one.status === "doing"; },
     forUsage(id) {
       const one = book.find(id);
       return one && { title: one.title, project: seen(one).project };
@@ -394,6 +382,8 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
       const now = o.now();
       const limited = paused();
       for (const one of book.where("status='doing'")) {
+        const managed = one.job && host.changeJob(one.job);
+        if (managed) { book.syncDelivery(one, managed); continue; }
         const job = jobOf(one);
         if (!one.checking && job?.state !== "running") {
           if (!job || !defer(one, job)) over(one, job);
