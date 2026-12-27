@@ -2,13 +2,18 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { prose } from "./dom.ts";
-import { canFold } from "./talk.ts";
+import { canFold, transcript } from "./talk.ts";
 
 // 两端用同一段原文。只记录生成的节点和属性，布局另用浏览器检查。
 class Element {
   children: Array<string | Element> = [];
   attrs: Record<string, string> = {};
+  hidden = false;
+  open = false;
+  onclick?: () => void;
   constructor(public localName: string) {}
+  prepend(child: Element) { this.children.unshift(child); }
+  set textContent(value: string) { this.children = [value]; }
   append(...kids: Array<string | Element>) { this.children.push(...kids); }
   setAttribute(key: string, value: string) { this.attrs[key] = value; }
   get textContent(): string { return this.children.map(child => typeof child === "string" ? child : child.textContent).join(""); }
@@ -17,14 +22,17 @@ class Element {
   }
 }
 const document = { createElement: (name: string) => new Element(name) };
-function web(text: string) {
+function withDocument<T>(draw: () => T): T {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
   Object.defineProperty(globalThis, "document", { value: document, configurable: true });
-  try { return prose(text) as unknown as Element; }
+  try { return draw(); }
   finally {
     if (previous) Object.defineProperty(globalThis, "document", previous);
     else Reflect.deleteProperty(globalThis, "document");
   }
+}
+function web(text: string) {
+  return withDocument(() => prose(text)) as unknown as Element;
 }
 function pet(text: string) {
   const read = (name: string) => readFileSync(new URL("../../../../desktop/pet/web/" + name, import.meta.url), "utf8");
@@ -85,4 +93,30 @@ for (const [name, render] of Object.entries({ web, pet })) {
 
 test("主动消息里的问题加粗后仍显示全文", () => {
   expect(canFold({ how: "proactive", id: 1, at: 0, from: "", text: "**同意验收吗？**", did: [], files: [] })).toBe(false);
+});
+
+test("Web 回复和主动通知的操作记录默认折叠，放在正文之后", () => {
+  for (const how of ["reply", "proactive"] as const) {
+    const [article] = withDocument(() => transcript().draw([
+      { id: 1, how, at: 0, from: "", text: "同意验收吗？", did: ["核对了报告"], files: [] },
+    ])) as unknown as Element[];
+    const [details] = article.find("details");
+    expect(details.open).toBe(false);
+    expect(article.children.at(-1)).toBe(details);
+    expect(article.attrs["data-how"]).toBe(how);
+  }
+});
+
+test("成组的主动通知只在展开该条后显示操作记录入口", () => {
+  const [group] = withDocument(() => transcript().draw([1, 2].map(id => ({
+    id, at: id, how: "proactive", from: "", text: "已记录", did: ["核对了报告"], files: [],
+  })))) as unknown as Element[];
+  const [first, second] = group.find("details");
+  const [toggle] = group.find("button");
+  expect(first.hidden).toBe(true);
+  toggle.onclick!();
+  expect(first.hidden).toBe(false);
+  expect(second.hidden).toBe(true);
+  toggle.onclick!();
+  expect(first.hidden).toBe(true);
 });
