@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { bench, type Bench } from "../exam/bench.ts";
 import { buildTools } from "../tools.ts";
 import { subjectsOf } from "../subjects.ts";
+import { feedOf } from "../app/feed.ts";
 
 let lab: Bench | undefined;
 afterEach(() => { lab?.dispose(); lab = undefined; });
@@ -23,6 +24,8 @@ test("同一个普通问题只接受一条答复，进度变化不换选项，�
   expect(question.choices).toEqual([
     { id: expect.any(String), label: "放在网关" }, { id: expect.any(String), label: "放在客户端" },
   ]);
+  const card = feedOf(core, 0).items.find(item => item.type === "card" && item.card.intent === "subject_question");
+  expect(card).toMatchObject({ card: { risk: "low", choices: question.choices, primary: { label: "回答" } } });
   await b.turn("result", "刚看了超时日志", { followsUp: true });
   expect(await save({ id: "T1", known: "超时都发生在同一个网关" })).toContain("T1");
   expect(current().choices).toEqual(question.choices);
