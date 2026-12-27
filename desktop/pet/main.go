@@ -155,7 +155,10 @@ func (Pet) ReviewCommits(ctx context.Context, key string) (string, error) {
 func (Pet) StartReview(ctx context.Context, key, version, requestID, sha, base, requirement string, paths []string) (string, error) {
 	body := map[string]any{
 		"op": "review", "subjectKey": key, "version": version, "requestId": requestID,
-		"sha": sha, "requirements": []string{requirement}, "paths": paths,
+		"sha": sha, "requirements": []string{requirement},
+	}
+	if len(paths) > 0 {
+		body["paths"] = paths
 	}
 	if base != "" {
 		body["baseSha"] = base

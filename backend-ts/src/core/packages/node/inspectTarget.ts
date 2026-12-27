@@ -124,7 +124,7 @@ async function commitOf(git: Git, input: string, format: GitIdentity["objectForm
   return oid;
 }
 
-async function filesAt(git: Git, oid: string, paths: string[]): Promise<InspectFile[]> {
+async function filesAt(git: Git, oid: string, paths: string[], allowMissing: boolean) {
   const listing = decode((await git(["ls-tree", "-rz", "--full-tree", oid, "--", ...paths]))!);
   const entries = new Map(splitZ(listing).map(entry => {
     const tab = entry.indexOf("\t");
@@ -132,9 +132,14 @@ async function filesAt(git: Git, oid: string, paths: string[]): Promise<InspectF
   }));
   let bytes = 0;
   const files: InspectFile[] = [];
+  const missingPaths: string[] = [];
   for (const path of paths) {
     const entry = entries.get(path);
-    if (!entry) return refuse("missingObject");
+    if (!entry) {
+      if (!allowMissing || [...entries.keys()].some(one => one.startsWith(path + "/"))) return refuse("missingObject");
+      missingPaths.push(path);
+      continue;
+    }
     const [mode, type, blob] = entry;
     if (type !== "blob" || (mode !== "100644" && mode !== "100755") || !HEX.test(blob)) return refuse("unsupported");
     const size = Number(await line(git, ["cat-file", "-s", blob]));
@@ -148,7 +153,18 @@ async function filesAt(git: Git, oid: string, paths: string[]): Promise<InspectF
     if (text.includes("\0")) return refuse("unsupported");
     files.push({ path, mode, blob, text });
   }
-  return files;
+  return { files, missingPaths };
+}
+
+async function changedPaths(git: Git, oid: string, base: string | undefined, parents: string[]): Promise<string[]> {
+  const previous = base ?? parents[0];
+  if (!base && parents.length > 1) return refuse("ambiguous");
+  const args = ["diff-tree", "-r", "--no-commit-id", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv"];
+  const output = (await git([...args, ...previous ? [previous, oid] : ["--root", oid], "--"]))!;
+  const paths = splitZ(decode(output));
+  if (paths.length > 32) return refuse("tooLarge");
+  if (!paths.length) return refuse("missingObject");
+  return paths;
 }
 
 export async function inspectTarget(input: unknown, options: {
@@ -165,9 +181,12 @@ export async function inspectTarget(input: unknown, options: {
     const rules = { allow: options.rules.allow, block: [...options.rules.block ?? [], ...input.block] };
     const door = new FileDoor({ home, work, backup: work, rules: () => rules });
     const { root, metadata, found } = locate(door, cwd, log, rules);
-    for (const path of paths ?? []) {
-      if (!contains(root, enter(door, join(root, path), log, rules))) return refuse("denied");
-    }
+    const checkPaths = (paths: string[]) => {
+      for (const path of paths) {
+        if (!relativeFile(path) || !contains(root, enter(door, join(root, path), log, rules))) return refuse("denied");
+      }
+    };
+    checkPaths(paths ?? []);
     const git = gitAt(root, metadata, signal), identity = await gitIdentity(git, root, metadata);
     const check = () => {
       const current = lstatSync(metadata, { throwIfNoEntry: false });
@@ -190,9 +209,11 @@ export async function inspectTarget(input: unknown, options: {
     const headers = decode((await git(["cat-file", "commit", oid]))!).split("\n\n", 1)[0].split("\n");
     const tree = headers[0]?.slice(5), parents = headers.filter(row => row.startsWith("parent ")).map(row => row.slice(7));
     if (!headers[0]?.startsWith("tree ") || !HEX.test(tree) || parents.length > 64 || parents.some(parent => !HEX.test(parent))) return refuse("missingObject");
-    const files = await filesAt(git, oid, paths);
+    const scope = paths ?? await changedPaths(git, oid, base, parents);
+    if (!paths) checkPaths(scope);
+    const material = await filesAt(git, oid, scope, !paths || input.allowMissing === true);
     check();
-    return { ...link, kind, ok: true, observedAt: options.now(), facts: { ...identity, oid, tree, parents, ...(base ? { base } : {}), files } };
+    return { ...link, kind, ok: true, observedAt: options.now(), facts: { ...identity, oid, tree, parents, ...(base ? { base } : {}), scope, ...material } };
   } catch (error) {
     return inspectFailure(link, error instanceof InspectionError ? error.reason : "unknown");
   }

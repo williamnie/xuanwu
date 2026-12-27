@@ -9,7 +9,7 @@ const count = Type.Integer({ minimum: 0 });
 const text = (maxLength: number) => Type.String({ minLength: 1, maxLength });
 const result = Type.Object({
   oid: sha, base: Type.Optional(sha), requirements: Type.Array(text(1000), { maxItems: 12 }), paths: Type.Array(text(2048), { maxItems: 32 }),
-  findings: Type.Array(Type.Object({ text: text(500), path: text(2048), line: Type.Integer({ minimum: 1 }) }, strict), { maxItems: 20 }),
+  findings: Type.Array(Type.Object({ text: text(500), path: text(2048), line: Type.Integer({ minimum: 1 }), side: Type.Optional(Type.Literal("base")) }, strict), { maxItems: 20 }),
   unchecked: Type.Array(text(500), { maxItems: 13 }),
 }, strict);
 const row = Type.Object({
@@ -35,7 +35,7 @@ export const AppSubjectReviewSchema = Type.Object({
   subjectKey: key, version, requestId: Type.String({ pattern: "^[A-Za-z0-9_-]{8,100}$" }),
   op: Type.Literal("review"), sha, baseSha: Type.Optional(sha),
   requirements: Type.Array(text(1000), { minItems: 1, maxItems: 12 }),
-  paths: Type.Array(text(2048), { minItems: 1, maxItems: 32, uniqueItems: true }),
+  paths: Type.Optional(Type.Array(text(2048), { minItems: 1, maxItems: 32, uniqueItems: true })),
   requestedAgent: Type.Optional(text(80)),
 }, { ...strict, $id: "app.subject_review.v1" });
 export const AppSubjectReceiptSchema = Type.Object({

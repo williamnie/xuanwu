@@ -16,7 +16,7 @@ const attempt = Type.Object({
 const paths = Type.Array(location, { minItems: 1, maxItems: 32, uniqueItems: true });
 const input = { cwd: location, block: Type.Array(location, { maxItems: 256 }) };
 const local = Type.Object({ ...input, kind: Type.Literal("local"), paths: Type.Optional(paths) });
-const candidate = Type.Object({ ...input, kind: Type.Literal("candidate"), oid: oidInput, base: Type.Optional(oidInput), paths });
+const candidate = Type.Object({ ...input, kind: Type.Literal("candidate"), oid: oidInput, base: Type.Optional(oidInput), paths: Type.Optional(paths), allowMissing: Type.Optional(Type.Literal(true)) });
 const strict = { additionalProperties: false };
 const request = Type.Union([
   Type.Object({ ...probe.properties, ...local.properties }, strict),
@@ -37,7 +37,8 @@ export type InspectFile = Static<typeof file>;
 const localFacts = Type.Object({ ...identity, recent }, strict);
 const candidateFacts = Type.Object({
   ...identity, oid, tree: oid, parents: Type.Array(oid, { maxItems: 64 }), base: Type.Optional(oid),
-  files: Type.Array(file, { minItems: 1, maxItems: 32 }),
+  scope: paths, missingPaths: Type.Array(location, { maxItems: 32, uniqueItems: true }),
+  files: Type.Array(file, { maxItems: 32 }),
 }, strict);
 export type LocalFacts = Static<typeof localFacts>;
 export type CandidateFacts = Static<typeof candidateFacts>;
@@ -76,8 +77,12 @@ export function inspectAnswer(value: unknown, ask: InspectAsk): value is Inspect
   const link = inspectLink(ask);
   if (JSON.stringify(inspectLink(result)) !== JSON.stringify(link)) return false;
   if (!result.ok || result.kind === "local") return true;
-  const { files, oid, base } = result.facts;
-  if (ask.kind !== "candidate" || !oid.startsWith(ask.oid.toLowerCase()) || !ask.paths.every((path, i) => files[i]?.path === path) || files.length !== ask.paths.length) return false;
+  const { files, oid, base, scope, missingPaths } = result.facts;
+  if (ask.kind !== "candidate" || !oid.startsWith(ask.oid.toLowerCase())) return false;
+  if (ask.paths && (scope.length !== ask.paths.length || !ask.paths.every((path, i) => scope[i] === path))) return false;
+  if (ask.paths && !ask.allowMissing && missingPaths.length) return false;
+  const present = scope.filter(path => !missingPaths.includes(path));
+  if (present.length + missingPaths.length !== scope.length || present.length !== files.length || !present.every((path, i) => files[i].path === path)) return false;
   if (ask.base ? !base?.startsWith(ask.base.toLowerCase()) : base !== undefined) return false;
   return files.reduce((total, file) => total + Buffer.byteLength(file.text), 0) <= MATERIAL_BYTES;
 }

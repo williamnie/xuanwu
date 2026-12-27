@@ -11,23 +11,24 @@ const messages = {
 /** 在最后一次开工前重读对象和文件门。模型只接到取证所得的材料。 */
 export async function startBoundReview(input: ReviewStart, inspect: (ask: unknown) => Promise<InspectResult>,
   run: (task: ReviewTask) => ReviewReceipt): Promise<ReviewReceipt> {
-  const { link, candidateId, cwd, repository, oid, base, requirements, requestedAgent, authorAgent, block } = input;
-  const ask = { v: 1, deliveryId: link.deliveryId, rev: link.rev, attemptId: link.attemptId, candidateId, nodeId: link.nodeId, cwd, block, kind: "candidate" };
+  const { link, candidateId, cwd, repository, oid, base, requirements, requestedAgent, authorAgent, block, scope } = input;
+  const ask = { v: 1, deliveryId: link.deliveryId, rev: link.rev, attemptId: link.attemptId, candidateId, nodeId: link.nodeId, cwd, block, kind: "candidate", paths: scope, allowMissing: true };
   const fail = (reason: string): ReviewReceipt => ({ link, state: "failed", reason });
   const matches = (facts: CandidateFacts, sha: string, files: ReviewStart["files"]) =>
     facts.oid === sha && facts.root === repository.root && facts.gitDir === repository.gitDir
     && facts.commonDir === repository.commonDir && facts.objectFormat === repository.objectFormat
     && facts.files.length === files.length && files.every(({ path, mode, blob }, i) =>
       facts.files[i].path === path && facts.files[i].mode === mode && facts.files[i].blob === blob);
-  const candidate = await inspect({ ...ask, oid, paths: input.files.map(file => file.path) });
+  const candidate = await inspect({ ...ask, oid });
   if (!candidate.ok) return fail(messages[candidate.reason]);
   if (candidate.kind !== "candidate" || !matches(candidate.facts, oid, input.files)) return fail("选定提交的材料已经变了");
   let before: ReviewTask["before"] = [];
   if (base) {
-    const previous = await inspect({ ...ask, oid: base, paths: input.before.map(file => file.path) });
+    const previous = await inspect({ ...ask, oid: base });
     if (!previous.ok) return fail(messages[previous.reason]);
     if (previous.kind !== "candidate" || !matches(previous.facts, base, input.before)) return fail("比较基线的材料已经变了");
     before = previous.facts.files;
   } else if (input.before.length || candidate.facts.parents.length) return fail("这次评审缺少比较基线");
-  return run({ link, candidateId, cwd, repository, oid, base, files: candidate.facts.files, before, requirements, requestedAgent, authorAgent });
+  if (scope.some(path => !candidate.facts.files.some(file => file.path === path) && !before.some(file => file.path === path))) return fail("有文件在两版都没有找到");
+  return run({ link, candidateId, cwd, repository, oid, base, scope, files: candidate.facts.files, before, requirements, requestedAgent, authorAgent });
 }

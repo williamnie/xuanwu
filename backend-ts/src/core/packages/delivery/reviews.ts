@@ -61,11 +61,11 @@ export class Reviews {
     if (!(source === "chat" || source === "session") || typeof sourceKey !== "string" || !sourceKey || sourceKey.length > 300
       || !target || typeof target.cwd !== "string" || !target.cwd || target.cwd.length > 2048
       || !/^[\w-]{1,100}$/.test(target.nodeId) || !oidInput(oid) || base !== undefined && !oidInput(base)
-      || !Array.isArray(paths) || !paths.length || paths.length > 32 || paths.some(path => typeof path !== "string" || !path || path.length > 2048)
+      || !Array.isArray(paths) || paths.length > 32 || paths.some(path => typeof path !== "string" || !path || path.length > 2048)
       || !Array.isArray(requirements) || !requirements.length || requirements.length > 12
       || requirements.some(rule => typeof rule !== "string" || !rule.trim() || rule.length > 1000)
       || requestedAgent !== undefined && (typeof requestedAgent !== "string" || requestedAgent.length > 80)) {
-      throw new Refused("请给出一个确切提交、要看的文件和要核对的要求");
+      throw new Refused("请给出一个确切提交和要核对的要求");
     }
     const { core } = this;
     const request = JSON.stringify({
@@ -101,11 +101,11 @@ export class Reviews {
   private view(row: DeliveryRow) {
     const input = requestOf(row);
     const candidate = row.candidate_id && this.core.store.get<{ snapshot_json: string }>("select snapshot_json from delivery_candidates where candidate_id=?", row.candidate_id);
-    const origin = candidate ? JSON.parse(candidate.snapshot_json) as { oid: string; base?: string } : undefined;
+    const origin = candidate ? JSON.parse(candidate.snapshot_json) as { oid: string; base?: string; scope?: string[] } : undefined;
     return {
       deliveryId: row.delivery_id, rev: row.rev, version: row.version, phase: row.phase, oid: origin?.oid ?? input.oid,
       source: input.source, sourceKey: input.sourceKey, subjectKey: input.subjectKey, nodeId: input.target.nodeId, jobRef: `J${row.job_id}`,
-      base: origin?.base, paths: input.paths, requirements: input.requirements, updatedAt: row.updated_at,
+      base: origin?.base, paths: origin?.scope ?? input.paths, requirements: input.requirements, updatedAt: row.updated_at,
       result: row.outcome_json ? JSON.parse(row.outcome_json) as ReviewReport : undefined, reason: row.reason ?? undefined,
     };
   }
@@ -169,20 +169,21 @@ export class Reviews {
   private async prepare(row: DeliveryRow): Promise<void> {
     const input = requestOf(row), { target, paths, oid, base } = input;
     const link = linkOf(row, target.nodeId);
-    const factsAsk = { v: 1, deliveryId: link.deliveryId, attemptId: link.attemptId, rev: link.rev, nodeId: link.nodeId, cwd: target.cwd, block: [], kind: "candidate", paths };
+    const factsAsk = { v: 1, deliveryId: link.deliveryId, attemptId: link.attemptId, rev: link.rev, nodeId: link.nodeId, cwd: target.cwd, block: [], kind: "candidate", allowMissing: true };
     let current: CandidateFacts, previous: CandidateFacts | undefined;
     const signal = this.abort.signal;
     try {
-      current = verified(await this.transport.inspectTarget({ ...factsAsk, oid, ...(base ? { base } : {}) }, signal));
+      current = verified(await this.transport.inspectTarget({ ...factsAsk, oid, ...(paths.length ? { paths } : {}), ...(base ? { base } : {}) }, signal));
       const expected = input.expected;
       if (expected && (current.root !== expected.root || current.gitDir !== expected.gitDir || current.commonDir !== expected.commonDir
           || current.objectFormat !== expected.objectFormat || current.branch !== expected.branch)) throw new Refused("会话的仓库或分支已经变了，请重新选版");
       const baseline = current.base ?? (current.parents.length === 1 ? current.parents[0] : undefined);
       if (!baseline && current.parents.length > 1) throw new Refused("这次合并有多个父提交，请指定比较基线");
       if (baseline) {
-        previous = verified(await this.transport.inspectTarget({ ...factsAsk, oid: baseline }, signal));
+        previous = verified(await this.transport.inspectTarget({ ...factsAsk, oid: baseline, paths: current.scope }, signal));
         if (!sameRepo(current, previous) || previous.oid !== baseline) throw new Refused("比较基线不在同一仓库或已经变化");
       }
+      if (current.missingPaths.some(path => !previous?.files.some(file => file.path === path))) throw new Refused("有文件在目标和基线两版都没有找到");
     } catch (error) {
       if (!this.core.dead) this.finish(row, { link, state: "failed", reason: error instanceof Refused ? error.message : "没能读到指定版本" });
       return;
@@ -205,7 +206,7 @@ export class Reviews {
     if (!dispatched) return;
     const { root, gitDir, commonDir, objectFormat } = current;
     const task: ReviewTask = { link, candidateId, cwd: target.cwd, repository: { root, gitDir, commonDir, objectFormat },
-      oid: current.oid, base: previous?.oid, files, before: previous?.files ?? [],
+      oid: current.oid, base: previous?.oid, scope: current.scope, files, before: previous?.files ?? [],
       requirements: input.requirements, authorAgent: target.authorAgent, requestedAgent: input.requestedAgent };
     this.apply(dispatched, link, await this.transport.startReview(task));
   }

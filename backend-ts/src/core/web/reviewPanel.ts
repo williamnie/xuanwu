@@ -31,7 +31,7 @@ export function reviewRequestPanel(key: string, go: (id: string) => void): HTMLE
   const panel = tag("details", "lab-turn", {}, summary);
   const commits = tag("select", "ds-input"), base = tag("input", "ds-input", { maxlength: "64", autocomplete: "off" });
   const requirements = tag("textarea", "ds-input", { rows: "2", maxlength: "1000" });
-  const paths = tag("textarea", "ds-input", { rows: "2", maxlength: "4000", placeholder: "例如 docs/export.md，每行一个" });
+  const paths = tag("textarea", "ds-input", { rows: "2", maxlength: "4000", placeholder: "留空就看这个提交动过的文件" });
   const status = note(""), branch = note("");
   status.setAttribute("role", "status");
   let loading = false, version = "";
@@ -55,9 +55,10 @@ export function reviewRequestPanel(key: string, go: (id: string) => void): HTMLE
   };
   const send = button("开始评审", async () => {
     const sha = commits.value, want = requirements.value.trim(), files = paths.value.split(/\r?\n/).map(one => one.trim()).filter(Boolean);
-    if (!version || !sha || !want || !files.length) { status.textContent = "请选版，并填写要核对的要求和文件。"; return; }
+    if (!version || !sha || !want) { status.textContent = "请选版，并填写要核对的要求。"; return; }
     const body: Omit<AppSubjectReview, "requestId"> = {
-      op: "review", subjectKey: key, version, sha, paths: [...new Set(files)], requirements: [want], ...(base.value.trim() ? { baseSha: base.value.trim() } : {}),
+      op: "review", subjectKey: key, version, sha, requirements: [want],
+      ...(files.length ? { paths: [...new Set(files)] } : {}), ...(base.value.trim() ? { baseSha: base.value.trim() } : {}),
     };
     status.textContent = "正在登记…";
     try {
@@ -102,7 +103,7 @@ export function reviewResultPanel(version: () => string | undefined, go: (to: st
           tag("p", "", {}, result.base ? "比较基线 " : "这是初始提交", result.base ? tag("code", "lab-code", {}, result.base) : null)) : null,
         result ? tag("section", "", {}, tag("h3", "ds-mono-label", {}, "你要核对的"), ...result.requirements.map(note)) : null,
         result ? tag("section", "", {}, tag("h3", "ds-mono-label", {}, "发现和依据"),
-          ...result.findings.map(one => tag("p", "", {}, tag("code", "lab-code", {}, `${one.path}:${one.line}`), " ", one.text)),
+          ...result.findings.map(one => tag("p", "", {}, one.side === "base" ? "基线 " : null, tag("code", "lab-code", {}, `${one.path}:${one.line}`), " ", one.text)),
           result.findings.length ? null : note("所看材料里没有报告问题")) : null,
         result ? tag("section", "", {}, tag("h3", "ds-mono-label", {}, "还没验"), ...result.unchecked.map(note)) : null));
     }).catch(error => {

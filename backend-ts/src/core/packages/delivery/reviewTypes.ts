@@ -27,13 +27,14 @@ export interface ReviewTask {
   repository: Pick<GitIdentity, "root" | "gitDir" | "commonDir" | "objectFormat">;
   oid: string;
   base?: string;
+  scope: string[];
   files: InspectFile[];
   before: InspectFile[];
   requirements: string[];
   authorAgent?: string;
   requestedAgent?: string;
 }
-export interface ReviewFinding { text: string; path: string; line: number }
+export interface ReviewFinding { text: string; path: string; line: number; side?: "base" }
 export interface ReviewReport { findings: ReviewFinding[]; unchecked: string[] }
 export type ReviewReceipt = { link: ReviewLink } & (
   | { state: "running" | "unknown" | "stopped" }

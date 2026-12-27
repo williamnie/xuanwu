@@ -15,13 +15,14 @@ const file = Type.Object({ path, mode: Type.Union([Type.Literal("100644"), Type.
 const repo = Type.Object({ root: path, gitDir: path, commonDir: path, objectFormat: Type.Union([Type.Literal("sha1"), Type.Literal("sha256")]) }, strict);
 const start = Type.Object({
   v: Type.Literal(1), link, candidateId: id, cwd: path, repository: repo, oid, base: Type.Optional(oid),
-  files: Type.Array(file, { minItems: 1, maxItems: 32 }), before: Type.Array(file, { maxItems: 32 }),
+  scope: Type.Array(path, { minItems: 1, maxItems: 32, uniqueItems: true }),
+  files: Type.Array(file, { maxItems: 32 }), before: Type.Array(file, { maxItems: 32 }),
   requirements: Type.Array(text(1000), { minItems: 1, maxItems: 12 }),
   authorAgent: Type.Optional(id), requestedAgent: Type.Optional(text(80)),
   block: Type.Array(path, { maxItems: 256 }),
 }, strict);
 const query = Type.Object({ v: Type.Literal(1), link }, strict);
-const finding = Type.Object({ path, text: text(500), line: Type.Integer({ minimum: 1, maximum: 262144 }) }, strict);
+const finding = Type.Object({ path, text: text(500), line: Type.Integer({ minimum: 1, maximum: 262144 }), side: Type.Optional(Type.Literal("base")) }, strict);
 const report = Type.Object({ findings: Type.Array(finding, { maxItems: 20 }), unchecked: Type.Array(text(500), { minItems: 1, maxItems: 13 }) }, strict);
 const receipt = Type.Union([
   Type.Object({ link, state: Type.Union([Type.Literal("running"), Type.Literal("stopped"), Type.Literal("unknown")]) }, strict),

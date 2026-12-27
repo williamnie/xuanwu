@@ -115,7 +115,7 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
         .toSet()
         .toList();
     final base = _base.text.trim();
-    if (sha == null || want.isEmpty || paths.isEmpty) {
+    if (sha == null || want.isEmpty) {
       setState(() => _message = tr('m.subject_review.complete_form'));
       return;
     }

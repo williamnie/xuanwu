@@ -59,7 +59,7 @@ function receipt(core: Core, actor: string, requestId: string) {
 
 function reviewFields(args: AppSubjectReview) {
   const { subjectKey, version, sha, baseSha, paths, requirements, requestedAgent } = args;
-  return { subjectKey, version, sha, baseSha, paths: paths.slice().sort(), requirements: requirements.map(one => one.trim()), requestedAgent: requestedAgent?.trim() };
+  return { subjectKey, version, sha, baseSha, paths: paths?.slice().sort() ?? [], requirements: requirements.map(one => one.trim()), requestedAgent: requestedAgent?.trim() };
 }
 
 export async function writeSubject(core: Core, body: unknown, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {

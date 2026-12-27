@@ -1620,7 +1620,7 @@ function createReviewForm(key) {
   };
   const commits = control("select", "选一个提交");
   const want = control("textarea", "要核对什么", "要核对什么");
-  const files = control("textarea", "要看的文件", "要看的文件，每行一个");
+  const files = control("textarea", "要看的文件", "留空就看提交改过的文件");
   const base = control("input", "比较基线", "比较基线（合并提交需填）");
   const status = document.createElement("div");
   status.className = "b-meta";
@@ -1658,7 +1658,7 @@ function createReviewForm(key) {
         return;
       }
       const paths = [...new Set(files.value.split(/\r?\n/).map((one) => one.trim()).filter(Boolean))];
-      if (!commits.value || !want.value.trim() || !paths.length) { status.textContent = "请选版，并填写要求和文件。"; return; }
+      if (!commits.value || !want.value.trim()) { status.textContent = "请选版，并填写要求。"; return; }
       const requestId = newMessageId();
       localStorage.setItem(storeKey(), requestId);
       pending = requestId;

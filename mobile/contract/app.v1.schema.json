@@ -2613,6 +2613,10 @@
                         "line": {
                           "minimum": 1,
                           "type": "integer"
+                        },
+                        "side": {
+                          "const": "base",
+                          "type": "string"
                         }
                       }
                     }
@@ -2786,6 +2790,10 @@
                       "line": {
                         "minimum": 1,
                         "type": "integer"
+                      },
+                      "side": {
+                        "const": "base",
+                        "type": "string"
                       }
                     }
                   }
@@ -2874,8 +2882,7 @@
         "requestId",
         "op",
         "sha",
-        "requirements",
-        "paths"
+        "requirements"
       ],
       "properties": {
         "subjectKey": {

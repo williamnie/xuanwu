@@ -68,7 +68,7 @@ class SubjectReview {
       baseSha: json['baseSha'] as String?,
       requestedAgent: json['requestedAgent'] as String?,
       requirements: List<String>.from(json['requirements'] as List),
-      paths: List<String>.from(json['paths'] as List),
+      paths: List<String>.from(json['paths'] as List? ?? const []),
     );
   }
 
@@ -83,7 +83,7 @@ class SubjectReview {
     'requestId': requestId,
     'sha': sha,
     'requirements': requirements,
-    'paths': paths,
+    if (paths.isNotEmpty) 'paths': paths,
     if (baseSha != null) 'baseSha': baseSha,
     if (requestedAgent != null) 'requestedAgent': requestedAgent,
   };
