@@ -59,6 +59,41 @@ class SubjectReviewActions {
     List<String> requirements,
     List<String> paths,
     String? baseSha,
+  ) => _send(
+    target,
+    (id) => SubjectReview(
+      subjectKey: target.subjectKey,
+      version: target.version,
+      requestId: id,
+      sha: sha,
+      requirements: requirements,
+      paths: paths,
+      baseSha: baseSha,
+    ),
+  );
+
+  Future<SubjectReceipt?> takeover(SubjectCommits target, String instruction) =>
+      _send(target, (id) => SessionFollowup.takeover(target, id, instruction));
+
+  Future<SubjectReceipt?> watch(
+    SubjectCommits target,
+    String path,
+    String base,
+    DateTime reportBy,
+  ) => _send(
+    target,
+    (id) => SessionFollowup.watch(
+      target,
+      id,
+      path,
+      base,
+      reportBy.millisecondsSinceEpoch,
+    ),
+  );
+
+  Future<SubjectReceipt?> _send(
+    SubjectCommits target,
+    SessionRequest Function(String) build,
   ) async {
     if (!online()) throw StateError(tr('m.subject_review.offline'));
     final requestId = List.generate(
@@ -67,17 +102,7 @@ class SubjectReviewActions {
     ).join();
     await guard.reserve(target.subjectKey, requestId);
     try {
-      final got = await repository.submit(
-        SubjectReview(
-          subjectKey: target.subjectKey,
-          version: target.version,
-          requestId: requestId,
-          sha: sha,
-          requirements: requirements,
-          paths: paths,
-          baseSha: baseSha,
-        ),
-      );
+      final got = await repository.submit(build(requestId));
       if (!got.applied ||
           got.subjectKey != target.subjectKey ||
           got.requestId != requestId)

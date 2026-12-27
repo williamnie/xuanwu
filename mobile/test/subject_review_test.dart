@@ -15,6 +15,7 @@ const reviewCommit = '1234567890123456789012345678901234567890';
 
 class ReviewFixture implements SubjectRepository {
   SubjectReview? sent;
+  SessionFollowup? followup;
   bool dropResponse = false;
   int posts = 0, reads = 0;
 
@@ -27,9 +28,21 @@ class ReviewFixture implements SubjectRepository {
   );
 
   @override
-  Future<SubjectReceipt> submit(SubjectReview review) async {
+  Future<SubjectReceipt> submit(SessionRequest review) async {
     posts++;
-    sent = review;
+    if (review is SessionFollowup) {
+      followup = review;
+      return SubjectReceipt(
+        review.requestId,
+        review.subjectKey,
+        'applied',
+        null,
+        1,
+        todoId: 42,
+        actionRef: review.instruction == null ? null : 'A5',
+      );
+    }
+    sent = review as SubjectReview;
     if (dropResponse) throw StateError('fixture lost response');
     return SubjectReceipt(
       review.requestId,
@@ -101,6 +114,7 @@ void main() {
     await tester.tap(find.text('登记接手'));
     await tester.pumpAndSettle();
     expect(repo.posts, 1);
+    expect(repo.followup?.toJson()['instruction'], '补全导出时间的说明');
     expect(find.textContaining('等待你确认'), findsOneWidget);
   });
 
@@ -120,6 +134,8 @@ void main() {
     await tester.tap(find.text('开始等版'));
     await tester.pumpAndSettle();
     expect(repo.posts, 1);
+    expect(repo.followup?.toJson()['baseSha'], reviewCommit);
+    expect(repo.followup?.toJson()['path'], 'docs/export.md');
     expect(find.textContaining('已开始等下一版'), findsOneWidget);
   });
 

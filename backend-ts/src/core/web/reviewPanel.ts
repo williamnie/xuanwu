@@ -71,7 +71,7 @@ export function reviewRequestPanel(key: string, go: (id: string) => void): HTMLE
         receipt = await subject<AppSubjectReceipt>(`/api/subject-receipt?requestId=${encodeURIComponent(requestId)}`).catch(() => { throw error; });
       }
       status.textContent = t("reviewSubmitted");
-      if (panel.isConnected) go(receipt.result.deliveryId);
+      if (panel.isConnected && "deliveryId" in receipt.result) go(receipt.result.deliveryId);
     } catch (error) { status.textContent = subjectError(error); }
   }, { small: true });
   send.disabled = true;

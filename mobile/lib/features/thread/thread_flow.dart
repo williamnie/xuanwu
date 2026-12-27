@@ -15,6 +15,7 @@ import '../../state/matter_state.dart';
 import '../../state/queued_work.dart';
 import '../../state/thread_state.dart';
 import '../feed/brief_card.dart';
+import '../session/subject_review_sheet.dart';
 import '../feed/session_card.dart' show sessionRelativeTime;
 import 'thread_controls.dart';
 import 'thread_dock.dart';
@@ -825,6 +826,12 @@ class _WorkRow extends StatelessWidget {
                 step.text,
                 style: xwText(XwText.sub, color: p.tx2, height: 1.55),
               ),
+            if (card.isAgentSession && card.kind == CardKind.delivered && card.subject.id.startsWith('session:'))
+              Wrap(spacing: XwSpace.gap, children: [
+                for (final mode in [SessionAction.watch, SessionAction.takeover])
+                  XwLink(run: true, label: tr('m.subject_review.${mode.name}'),
+                    onTap: () => showSubjectReview(context, card.subject.id, initial: mode)),
+              ]),
             if (run != null || card.isAgentSession)
               XwLink(
                 run: true,
@@ -988,7 +995,14 @@ class _ProjectSessions extends StatelessWidget {
                             sessionRelativeTime(item.card.updatedAtTime, now),
                             style: xwText(XwText.cap, color: p.tx3),
                           ),
-                          Icon(Icons.chevron_right_rounded, size: XwText.h, color: p.tx3),
+                          if (item.card.subject.id.startsWith('session:'))
+                            IconButton(
+                              tooltip: tr('m.subject_review.title'),
+                              icon: Icon(Icons.fact_check_outlined, color: p.run),
+                              onPressed: () => showSubjectReview(context, item.card.subject.id),
+                            )
+                          else
+                            Icon(Icons.chevron_right_rounded, size: XwText.h, color: p.tx3),
                         ],
                       ),
                     ),

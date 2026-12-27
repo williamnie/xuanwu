@@ -9,22 +9,30 @@ import '../../design/widgets.dart';
 import '../../l10n/l10n.dart';
 import '../../state/subject_review_state.dart';
 
-Future<void> showSubjectReview(BuildContext context, String key) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: context.xw.s1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(XwRadius.card),
-        ),
-      ),
-      builder: (_) => SubjectReviewSheet(subjectKey: key),
-    );
+enum SessionAction { review, watch, takeover }
+
+Future<void> showSubjectReview(
+  BuildContext context,
+  String key, {
+  SessionAction initial = SessionAction.review,
+}) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  backgroundColor: context.xw.s1,
+  shape: RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(XwRadius.card)),
+  ),
+  builder: (_) => SubjectReviewSheet(subjectKey: key, initial: initial),
+);
 
 class SubjectReviewSheet extends ConsumerStatefulWidget {
-  const SubjectReviewSheet({super.key, required this.subjectKey});
+  const SubjectReviewSheet({
+    super.key,
+    required this.subjectKey,
+    required this.initial,
+  });
+  final SessionAction initial;
   final String subjectKey;
 
   @override
@@ -35,7 +43,23 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
   final _requirements = TextEditingController(),
       _paths = TextEditingController(),
       _base = TextEditingController();
+  late SessionAction _mode = widget.initial;
+  bool get _watch => _mode == SessionAction.watch;
+  bool get _takeover => _mode == SessionAction.takeover;
   String? _selection, _message;
+
+  void _switch(SessionAction next) {
+    if (next == _mode) return;
+    setState(() {
+      _mode = next;
+      _message = null;
+      _selection = null;
+      _base.clear();
+      _requirements.clear();
+      _paths.clear();
+    });
+  }
+
   bool _busy = true, _pending = false, _done = false;
 
   @override
@@ -86,7 +110,13 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
         _done = receipt?.applied == true;
         _pending = !_done;
         _message = tr(
-          _done ? 'm.subject_review.accepted' : 'm.subject_review.unconfirmed',
+          !_done
+              ? 'm.subject_review.unconfirmed'
+              : receipt!.actionRef != null
+              ? 'm.subject_review.takeover_ok'
+              : receipt.todoId != null
+              ? 'm.subject_review.watch_ok'
+              : 'm.subject_review.accepted',
         );
       });
     } catch (error) {
@@ -115,8 +145,32 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
         .toSet()
         .toList();
     final base = _base.text.trim();
+    if (_takeover && want.isNotEmpty) {
+      _act(() => actions.takeover(target, want), actions);
+      return;
+    }
+    if (_watch) {
+      final when = DateTime.tryParse(base);
+      if (sha == null ||
+          paths.length != 1 ||
+          when == null ||
+          !RegExp(r'^\d{4}-\d\d-\d\d \d\d:\d\d$').hasMatch(base) ||
+          when.toString().substring(0, 16) != base ||
+          !when.isAfter(DateTime.now())) {
+        setState(() => _message = tr('m.subject_review.watch_missing'));
+        return;
+      }
+      _act(() => actions.watch(target, paths.single, sha, when), actions);
+      return;
+    }
     if (sha == null || want.isEmpty) {
-      setState(() => _message = tr('m.subject_review.complete_form'));
+      setState(
+        () => _message = tr(
+          _takeover
+              ? 'm.subject_review.instruction'
+              : 'm.subject_review.complete_form',
+        ),
+      );
       return;
     }
     FocusScope.of(context).unfocus();
@@ -163,9 +217,20 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: XwSpace.gap,
         children: [
-          Text(
-            tr('m.subject_review.title'),
-            style: xwText(XwText.h, weight: FontWeight.w800, color: p.tx),
+          Wrap(
+            spacing: XwSpace.gap,
+            runSpacing: XwSpace.gap,
+            children: [
+              for (final mode in SessionAction.values)
+                XwButton(
+                  label: tr('m.subject_review.${mode.name}'),
+                  variant: mode == _mode
+                      ? XwButtonVariant.run
+                      : XwButtonVariant.ghost,
+                  expand: false,
+                  onPressed: disabled ? null : () => _switch(mode),
+                ),
+            ],
           ),
           if (_message != null)
             Text(
@@ -199,7 +264,8 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
                   ),
                 ],
               ),
-              data: (target) => target == null || target.commits.isEmpty
+              data: (target) =>
+                  target == null || !_takeover && target.commits.isEmpty
                   ? Text(
                       tr('m.subject_review.empty'),
                       style: xwText(XwText.sub, color: p.tx2),
@@ -208,56 +274,94 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: XwSpace.gap,
                       children: [
-                        DropdownButtonFormField<String>(
-                          initialValue:
-                              target.commits.any(
-                                (commit) => commit.sha == _selection,
-                              )
-                              ? _selection
-                              : null,
-                          isExpanded: true,
-                          style: fieldStyle,
-                          decoration: field(tr('m.subject_review.commit')),
-                          items: [
-                            for (final commit in target.commits)
-                              DropdownMenuItem(
-                                value: commit.sha,
-                                child: Text(
-                                  '${commit.sha.substring(0, 12)}  ${commit.title}',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: disabled
-                              ? null
-                              : (value) => setState(() => _selection = value),
-                        ),
-                        TextField(
-                          controller: _requirements,
-                          enabled: !disabled,
-                          maxLength: 1000,
-                          maxLines: 2,
-                          style: fieldStyle,
-                          decoration: field(
-                            tr('m.subject_review.requirements'),
+                        if (_takeover)
+                          Text(
+                            tr('m.subject_review.scope'),
+                            style: xwText(XwText.sub, color: p.tx2),
                           ),
-                        ),
-                        TextField(
-                          controller: _paths,
-                          enabled: !disabled,
-                          maxLines: 2,
-                          style: fieldStyle,
-                          decoration: field(tr('m.subject_review.paths')),
-                        ),
-                        TextField(
-                          controller: _base,
-                          enabled: !disabled,
-                          maxLength: 64,
-                          style: fieldStyle,
-                          decoration: field(tr('m.subject_review.base')),
-                        ),
+                        if (!_takeover)
+                          DropdownButtonFormField<String>(
+                            key: ValueKey(_mode),
+                            initialValue:
+                                target.commits.any(
+                                  (commit) => commit.sha == _selection,
+                                )
+                                ? _selection
+                                : null,
+                            isExpanded: true,
+                            style: fieldStyle,
+                            decoration: field(
+                              tr(
+                                _watch
+                                    ? 'm.subject_review.from'
+                                    : 'm.subject_review.commit',
+                              ),
+                            ),
+                            items: [
+                              for (final commit in target.commits)
+                                DropdownMenuItem(
+                                  value: commit.sha,
+                                  child: Text(
+                                    '${commit.sha.substring(0, 12)}  ${commit.title}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: disabled
+                                ? null
+                                : (value) => setState(() => _selection = value),
+                          ),
+                        if (!_watch)
+                          TextField(
+                            controller: _requirements,
+                            enabled: !disabled,
+                            maxLength: 1000,
+                            maxLines: 2,
+                            style: fieldStyle,
+                            decoration: field(
+                              tr(
+                                _takeover
+                                    ? 'm.subject_review.instruction'
+                                    : 'm.subject_review.requirements',
+                              ),
+                            ),
+                          ),
+                        if (!_takeover)
+                          TextField(
+                            controller: _paths,
+                            enabled: !disabled,
+                            maxLines: 2,
+                            style: fieldStyle,
+                            decoration: field(
+                              tr(
+                                _watch
+                                    ? 'm.subject_review.path'
+                                    : 'm.subject_review.paths',
+                              ),
+                            ),
+                          ),
+                        if (!_takeover)
+                          TextField(
+                            controller: _base,
+                            enabled: !disabled,
+                            maxLength: 64,
+                            style: fieldStyle,
+                            decoration: field(
+                              tr(
+                                _watch
+                                    ? 'm.subject_review.deadline'
+                                    : 'm.subject_review.base',
+                              ),
+                            ),
+                          ),
                         XwButton(
-                          label: tr('m.subject_review.start'),
+                          label: tr(
+                            _watch
+                                ? 'm.subject_review.start_watch'
+                                : _takeover
+                                ? 'm.subject_review.start_takeover'
+                                : 'm.subject_review.start',
+                          ),
                           variant: XwButtonVariant.run,
                           expand: false,
                           onPressed: disabled || actions == null

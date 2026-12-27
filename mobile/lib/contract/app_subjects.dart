@@ -45,7 +45,49 @@ class SubjectCommits {
   };
 }
 
-class SubjectReview {
+sealed class SessionRequest {
+  const SessionRequest();
+  String get subjectKey;
+  String get requestId;
+  Json toJson();
+}
+
+class SessionFollowup extends SessionRequest {
+  const SessionFollowup.takeover(this.target, this.requestId, this.instruction)
+    : path = null,
+      baseSha = null,
+      reportBy = null;
+  const SessionFollowup.watch(
+    this.target,
+    this.requestId,
+    this.path,
+    this.baseSha,
+    this.reportBy,
+  ) : instruction = null;
+  final SubjectCommits target;
+  @override
+  final String requestId;
+  final String? instruction, path, baseSha;
+  final int? reportBy;
+  @override
+  String get subjectKey => target.subjectKey;
+  @override
+  Json toJson() => {
+    'op': instruction != null ? 'takeover' : 'watchNext',
+    'subjectKey': subjectKey,
+    'version': target.version,
+    'requestId': requestId,
+    if (instruction != null)
+      'instruction': instruction
+    else ...{
+      'path': path,
+      'baseSha': baseSha,
+      'reportBy': reportBy,
+    },
+  };
+}
+
+class SubjectReview extends SessionRequest {
   const SubjectReview({
     required this.subjectKey,
     required this.version,
@@ -72,10 +114,13 @@ class SubjectReview {
     );
   }
 
-  final String subjectKey, version, requestId, sha;
+  @override
+  final String subjectKey, requestId;
+  final String version, sha;
   final String? baseSha, requestedAgent;
   final List<String> requirements, paths;
 
+  @override
   Json toJson() => {
     'op': 'review',
     'subjectKey': subjectKey,
@@ -95,8 +140,10 @@ class SubjectReceipt {
     this.subjectKey,
     this.state,
     this.deliveryId,
-    this.rev,
-  );
+    this.rev, {
+    this.todoId,
+    this.actionRef,
+  });
 
   factory SubjectReceipt.fromJson(Json json) {
     final result = json['result'] as Json?;
@@ -106,18 +153,36 @@ class SubjectReceipt {
       json['state'] as String,
       result?['deliveryId'] as String?,
       result?['rev'] as int?,
+      todoId: result?['todoId'] as int?,
+      actionRef: result?['actionRef'] as String?,
     );
   }
 
   final String requestId, subjectKey, state;
   final String? deliveryId;
-  final int? rev;
-  bool get applied => state == 'applied' && deliveryId != null && rev != null;
+  final int? rev, todoId;
+  final String? actionRef;
+  bool get applied =>
+      state == 'applied' &&
+      (rev ?? 0) > 0 &&
+      ((deliveryId?.isNotEmpty == true &&
+              todoId == null &&
+              actionRef == null) ||
+          (deliveryId == null &&
+              (todoId ?? 0) > 0 &&
+              (actionRef == null ||
+                  RegExp(r'^A[1-9][0-9]*$').hasMatch(actionRef!))));
 
   Json toJson() => {
     'requestId': requestId,
     'subjectKey': subjectKey,
     'state': state,
     if (deliveryId != null) 'result': {'deliveryId': deliveryId, 'rev': rev},
+    if (todoId != null)
+      'result': {
+        'todoId': todoId,
+        'rev': rev,
+        if (actionRef != null) 'actionRef': actionRef,
+      },
   };
 }

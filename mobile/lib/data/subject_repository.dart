@@ -3,7 +3,7 @@ import 'hub_client.dart';
 
 abstract interface class SubjectRepository {
   Future<SubjectCommits> commits(String key);
-  Future<SubjectReceipt> submit(SubjectReview review);
+  Future<SubjectReceipt> submit(SessionRequest review);
   Future<SubjectReceipt?> receipt(String requestId);
 }
 
@@ -23,7 +23,7 @@ class HubSubjectRepository implements SubjectRepository {
   );
 
   @override
-  Future<SubjectReceipt> submit(SubjectReview review) async =>
+  Future<SubjectReceipt> submit(SessionRequest review) async =>
       SubjectReceipt.fromJson(
         await client
             .postJson('/api/app/subject', review.toJson())

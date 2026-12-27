@@ -3424,21 +3424,47 @@
           "type": "string"
         },
         "result": {
-          "additionalProperties": false,
-          "type": "object",
-          "required": [
-            "deliveryId",
-            "rev"
-          ],
-          "properties": {
-            "deliveryId": {
-              "type": "string"
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "deliveryId",
+                "rev"
+              ],
+              "properties": {
+                "deliveryId": {
+                  "type": "string"
+                },
+                "rev": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
             },
-            "rev": {
-              "minimum": 1,
-              "type": "integer"
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "todoId",
+                "rev"
+              ],
+              "properties": {
+                "todoId": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "rev": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "actionRef": {
+                  "pattern": "^A[1-9][0-9]*$",
+                  "type": "string"
+                }
+              }
             }
-          }
+          ]
         }
       }
     },

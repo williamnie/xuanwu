@@ -57,7 +57,11 @@ export const AppSubjectReviewSchema = Type.Object({
 }, { ...strict, $id: "app.subject_review.v1" });
 export const AppSubjectReceiptSchema = Type.Object({
   requestId: Type.String(), subjectKey: key, state: Type.Literal("applied"),
-  result: Type.Object({ deliveryId: Type.String(), rev: Type.Integer({ minimum: 1 }) }, strict),
+  result: Type.Union([
+    Type.Object({ deliveryId: Type.String(), rev: Type.Integer({ minimum: 1 }) }, strict),
+    Type.Object({ todoId: Type.Integer({ minimum: 1 }), rev: Type.Integer({ minimum: 1 }),
+      actionRef: Type.Optional(Type.String({ pattern: "^A[1-9][0-9]*$" })) }, strict),
+  ]),
 }, { ...strict, $id: "app.subject_receipt.v1" });
 export const AppPrepareEffectSchema = Type.Object({
   subjectKey: Type.String({ pattern: "^delivery:[a-f0-9-]{36}$" }), version,
