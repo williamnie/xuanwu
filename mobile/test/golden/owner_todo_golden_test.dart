@@ -37,6 +37,7 @@ void main() {
                     day: '2027-03-08',
                     remindWall: '2027-03-08 15:00',
                     linked: false,
+                    nudge: true,
                   ),
                 ],
               ),
@@ -60,6 +61,7 @@ void main() {
       await tester.tap(find.text('今天要做'));
       await tester.pumpAndSettle();
       expect(find.text('核对导出接口说明'), findsOneWidget);
+      expect(find.textContaining('三天没动了'), findsOneWidget);
       await expectLater(
         find.byType(WidgetsApp),
         matchesGoldenFile('goldens/44-owner-todos-$theme.png'),

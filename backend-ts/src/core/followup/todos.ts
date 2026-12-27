@@ -225,7 +225,7 @@ export class Todos {
       repeat_rule: repeat, repeat_anchor: repeat ? day !== old?.day || repeat !== old?.repeat_rule ? day : old?.repeat_anchor ?? day : null,
       remind_local: remindAt === null ? null : changedReminder ? clockAt(remindAt, this.zone) : old?.remind_local ?? null,
       remind_zone: remindAt === null ? null : changedReminder ? this.zone : old?.remind_zone ?? null,
-      nudge_day: day !== old?.day ? null : old?.nudge_day ?? null,
+      nudge_day: day !== old?.day || end !== old?.day_end || repeat !== old?.repeat_rule ? null : old?.nudge_day ?? null,
     };
   }
 
@@ -329,7 +329,14 @@ export class Todos {
     const condition = view === "today" ? "day<=?" : view === "upcoming" ? "day>?" : "day is null";
     const rows = this.core.store.all<TodoRow>(`select * from todos where state='open' and who='owner' and ${condition} order by day, id`,
       ...view === "undated" ? [] : [this.today]);
-    return rows.map(row => this.view(row));
+    const today = this.today;
+    return rows.map(row => {
+      const eligible = view !== "upcoming" && row.nudge_day === null &&
+        addDate([row.day ?? "", dayAt(row.owner_step_at ?? row.created_at, this.zone)].sort()[1], 3) <= today;
+      if (eligible && this.core.store.run("update todos set nudge_day=? where id=? and state='open' and who='owner' and nudge_day is null and version=?",
+        today, row.id, row.version)) row.nudge_day = today;
+      return this.view(row);
+    });
   }
 
   private version(row: TodoRow) { return todoVersion(row.id, row.rev, row.version); }
@@ -337,6 +344,7 @@ export class Todos {
     return { subjectKey: `todo:${row.id}`, id: row.id, version: this.version(row), rev: row.rev, who: row.who, state: row.state, title: row.title,
       day: row.day, dayEnd: row.day_end, remindAt: row.remind_at, repeat: row.repeat_rule, nextAt: row.next_at, nextStep: row.next_text,
       reportBy: row.report_by, reportedAt: row.reported_at, linked: row.owner_step !== null, known: row.known, watch: row.watch_mode !== null,
+      nudge: row.nudge_day === this.today,
       remindWall: row.remind_at === null ? undefined : `${dayAt(row.remind_at, this.zone)} ${clockAt(row.remind_at, this.zone)}` };
   }
 }

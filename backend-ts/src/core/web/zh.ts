@@ -237,6 +237,7 @@ export const zh = {
   takeoverProposed: "等你确认",
   takeoverWaiting: "等原会话停下",
   takeoverStarted: "正在接手",
+  todoNudge: "三天没动了",
   noTurns: "还没说过话",
   backToBoard: "回看板",
   backToList: "回名单",

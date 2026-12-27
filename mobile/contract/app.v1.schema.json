@@ -4093,6 +4093,9 @@
               },
               "watch": {
                 "type": "boolean"
+              },
+              "nudge": {
+                "type": "boolean"
               }
             }
           }

@@ -42,6 +42,8 @@ const state = {
   toolsOpen: false,      // 轻量状态/设置条（记录 / 巡游 / 换宠 / 网页）
   skinOpen: false,       // 换宠浮层
   historyOpen: false,    // 用户主动点了「记录」查看历史
+  todayTodos: [],
+  todayTicket: 0,
 
   cursor: null,          // 当前聚焦的待定卡片 id
   switchOpenFor: null,   // 哪个待定卡展开了「换个会话」
@@ -693,8 +695,23 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
 
   if (mode === "history") {
     nodes.push(makeTopBar("ok", "最近对话", "", {
-      onClose: () => { state.historyOpen = false; render(); },
+      onClose: () => { state.historyOpen = false; state.todayTodos = []; state.todayTicket++; render(); },
     }));
+    if (state.conn.state === "online" && state.todayTodos.length) {
+      const today = document.createElement("div");
+      today.className = "hist-item";
+      const title = document.createElement("div");
+      title.className = "hist-n";
+      title.textContent = "今天要做";
+      today.append(title);
+      for (const task of state.todayTodos.slice(0, 12)) {
+        const line = document.createElement("div");
+        line.className = "hist-a";
+        line.textContent = task.nudge ? `${task.title} · 三天没动了` : task.title;
+        today.append(line);
+      }
+      nodes.push(today);
+    }
     const followups = [...state.items.values()].filter((item) => item.type === "card" && ["followup", "delivery_next"].includes(item.card.intent)).slice(-8);
     for (const { card } of followups) {
       const item = document.createElement("div");
@@ -2072,7 +2089,17 @@ $("i-menu").onclick = () => {
 };
 $("t-history").onclick = () => {
   state.historyOpen = !state.historyOpen;
-  if (state.historyOpen) state.unseenNotices = false;
+  const ticket = ++state.todayTicket;
+  state.todayTodos = [];
+  if (state.historyOpen) {
+    state.unseenNotices = false;
+    go.call("TodayTodos").then((raw) => {
+      if (!state.historyOpen || ticket !== state.todayTicket) return;
+      const { todos } = JSON.parse(raw);
+      state.todayTodos = Array.isArray(todos) ? todos : [];
+      render();
+    }).catch(() => {});
+  }
   state.activeReplyId = null;
   state.notice = null;
   render();

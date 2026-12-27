@@ -22,6 +22,7 @@ const Map<String, String> stringsEn = {
   'm.owner_todos.cancel': 'Cancel',
   'm.owner_todos.create': 'Add',
   'm.owner_todos.complete': 'Done',
+  'm.owner_todos.nudge': 'Untouched for three days',
   'm.owner_todos.edit': 'Reschedule',
   'm.owner_todos.delegate': 'Give to {agent}',
   'm.owner_todos.remove': 'Remove',

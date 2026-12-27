@@ -79,7 +79,8 @@ export function ownerTodosPanel(openWatch?: (id: number) => void) {
     pane.open = row.id === openId;
     pane.ontoggle = () => { if (pane.open) openId = row.id; else if (openId === row.id) openId = undefined; };
     return tag("div", "lab-row", {},
-      tag("div", "lab-row-main", {}, pane, note([row.day ?? "没定日子", row.remindAt ? localStamp(row.remindAt, zone).slice(11) + " 响" : ""].filter(Boolean).join(" · "))),
+      tag("div", "lab-row-main", {}, pane, note([row.day ?? "没定日子", row.remindAt ? localStamp(row.remindAt, zone).slice(11) + " 响" : "",
+        row.nudge ? t("todoNudge") : ""].filter(Boolean).join(" · "))),
       row.watch && openWatch ? button(t("watchOpen"), async () => openWatch(row.id), { small: true }) : null,
       button("勾掉", () => change(row.subjectKey, row.version, { op: "complete" }), { small: true }));
   }

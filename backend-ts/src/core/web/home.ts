@@ -46,7 +46,7 @@ export function homePanel(tools: Tools) {
   return { root, slot, show(s: State, now: number): void {
     const home = homeOf(s, now), hasBoard = s.pages.some(page => page.id === "issues");
     ownerTodos.root.hidden = !s.subjectsVersion;
-    ownerTodos.show(s.subjectsVersion);
+    ownerTodos.show(s.subjectsVersion && `${s.subjectsVersion}:${s.ownerDay ?? ""}`);
     snoozed.show(s.subjectsVersion);
     date.textContent = dayText(now);
     add.hidden = !hasBoard;

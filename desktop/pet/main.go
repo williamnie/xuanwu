@@ -184,6 +184,11 @@ func (Pet) SnoozeOptions(ctx context.Context, card string) (string, error) {
 	return string(data), err
 }
 
+func (Pet) TodayTodos(ctx context.Context) (string, error) {
+	data, err := app.hub.call(ctx, http.MethodGet, "/api/app/subjects?view=today", nil)
+	return string(data), err
+}
+
 func (Pet) Snooze(ctx context.Context, key, version, requestID string, until int64) (string, error) {
 	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", map[string]any{
 		"op": "snooze", "subjectKey": key, "version": version, "requestId": requestID, "until": until,

@@ -129,7 +129,7 @@ const todo = Type.Object({
   state: Type.Union([Type.Literal("open"), Type.Literal("done"), Type.Literal("stopped")]),
   day: nullableDay, dayEnd: nullableDay, remindAt: timestamp, repeat, nextAt: timestamp,
   nextStep: Type.Union([Type.Null(), Type.String()]), reportBy: timestamp, reportedAt: timestamp,
-  linked: Type.Boolean(), known: Type.String(), remindWall: Type.Optional(Type.String()), watch: Type.Optional(Type.Boolean()),
+  linked: Type.Boolean(), known: Type.String(), remindWall: Type.Optional(Type.String()), watch: Type.Optional(Type.Boolean()), nudge: Type.Optional(Type.Boolean()),
 }, strict);
 export const AppOwnerTodosSchema = Type.Object({
   zone: Type.String(), today: day, todos: Type.Array(todo), snapshotVersion: version,

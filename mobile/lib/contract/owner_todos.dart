@@ -10,6 +10,7 @@ class OwnerTodo {
     this.dayEnd,
     this.remindWall,
     this.repeat,
+    this.nudge = false,
   });
   factory OwnerTodo.fromJson(Json json) => OwnerTodo(
     key: json['subjectKey'] as String,
@@ -20,9 +21,10 @@ class OwnerTodo {
     dayEnd: json['dayEnd'] as String?,
     remindWall: json['remindWall'] as String?,
     repeat: json['repeat'] as String?,
+    nudge: json['nudge'] == true,
   );
   final String key, version, title;
-  final bool linked;
+  final bool linked, nudge;
   final String? day, dayEnd, remindWall, repeat;
 }
 

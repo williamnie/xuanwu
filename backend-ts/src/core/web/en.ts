@@ -238,6 +238,7 @@ export const en: Record<keyof typeof zh, string> = {
   takeoverProposed: "Awaiting confirmation",
   takeoverWaiting: "Waiting for the original session to stop",
   takeoverStarted: "Takeover in progress",
+  todoNudge: "Untouched for three days",
   noTurns: "No messages yet",
   backToBoard: "Back to board",
   backToList: "Back to list",

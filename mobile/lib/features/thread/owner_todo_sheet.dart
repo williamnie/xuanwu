@@ -271,6 +271,7 @@ class _OwnerTodoSheetState extends ConsumerState<OwnerTodoSheet> {
                       todo.day,
                       todo.dayEnd,
                       todo.remindWall,
+                      if (todo.nudge) tr('m.owner_todos.nudge'),
                     ].whereType<String>().join(' · '),
                     style: style,
                   ),

@@ -22,6 +22,7 @@ const Map<String, String> stringsZh = {
   'm.owner_todos.cancel': '取消',
   'm.owner_todos.create': '记下',
   'm.owner_todos.complete': '勾掉',
+  'm.owner_todos.nudge': '三天没动了',
   'm.owner_todos.edit': '改时间',
   'm.owner_todos.delegate': '交给{agent}',
   'm.owner_todos.remove': '删掉',

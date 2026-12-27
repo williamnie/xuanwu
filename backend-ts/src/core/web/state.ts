@@ -26,6 +26,7 @@ export interface State {
   subjectQuestions?: AppSubjectRow["pending"];
   sessionChoices?: number[];
   timeZone?: string;
+  ownerDay?: string;
   /** 真用，还是外面全是编的试用。 */
   real: boolean;
   onboarding?: Step;
@@ -87,7 +88,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
     subjectsVersion: subjects.snapshotVersion, subjectCounts: subjects.counts, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3),
     subjectQuestions: subjects.rows.flatMap(row => row.pending).filter(one => one.kind === "question" && one.subjectKey.endsWith(":question")),
     sessionChoices: subjects.rows.filter(row => row.pending.some(one => one.subjectKey.endsWith(":pickCommit"))).flatMap(row => row.todoId ? [row.todoId] : []),
-    timeZone: core.todos.zone,
+    timeZone: core.todos.zone, ownerDay: core.todos.today,
     models: extra.models && {
       ...extra.models,
       chatgpt: { ...extra.models.chatgpt, message: extra.models.chatgpt.message && ownerError(core.language, extra.models.chatgpt.message) },
