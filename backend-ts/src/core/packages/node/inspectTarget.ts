@@ -203,8 +203,9 @@ export async function inspectTarget(input: unknown, options: {
         recent.push({ oid, subject: holdsKey(subject) ? "标题含私钥，已隐藏" : subject.slice(0, 600), committedAt });
       }
       const dirty = input.includeDirty ? await workingFiles({ git, root, head: identity.head, door, log: options.log, refuse, allowedPath: relativeFile }) : undefined;
+      const remotes = dirty && await git(["config", "--null", "--name-only", "--get-regexp", "^remote\\..*\\.(url|pushurl)$"], "unknown", true);
       check();
-      return { ...link, kind, ok: true, observedAt: options.now(), facts: { ...identity, recent, ...(dirty ? { dirty } : {}) } };
+      return { ...link, kind, ok: true, observedAt: options.now(), facts: { ...identity, recent, ...(dirty ? { dirty, hasRemote: !!remotes?.length } : {}) } };
     }
     const oid = await commitOf(git, input.oid, identity.objectFormat);
     const base = input.base ? await commitOf(git, input.base, identity.objectFormat) : undefined;

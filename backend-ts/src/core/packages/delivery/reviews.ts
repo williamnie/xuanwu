@@ -3,6 +3,7 @@ import type { Core } from "../../core.ts";
 import { Refused } from "../../turn.ts";
 import type { CandidateFacts, InspectResult } from "../node/deliveryWire.ts";
 import type { ReviewInput, ReviewLink, ReviewReceipt, ReviewReport, ReviewTask, ReviewTransport } from "./reviewTypes.ts";
+import { createDeliveryStore } from "./store.ts";
 
 type Phase = "preparing" | "dispatching" | "running" | "unknown" | "stopping" | "stopped" | "failed" | "done";
 interface DeliveryRow {
@@ -10,23 +11,6 @@ interface DeliveryRow {
   attempt_id: string; candidate_id: string | null; job_id: number; created_at: number; updated_at: number;
   outcome_json: string | null; reason: string | null;
 }
-const SCHEMA = `
-create table if not exists deliveries (
-  delivery_id text primary key not null, source_key text not null unique, request_json text not null,
-  rev integer not null, version integer not null, phase text not null,
-  attempt_id text not null, candidate_id text, job_id integer not null unique,
-  outcome_json text, reason text, created_at integer not null, updated_at integer not null
-);
-create table if not exists delivery_attempts (
-  attempt_id text primary key not null, delivery_id text not null, rev integer not null,
-  node_id text not null, job_ref text not null unique, state text not null, candidate_id text,
-  created_at integer not null, updated_at integer not null, receipt_json text
-);
-create table if not exists delivery_candidates (
-  candidate_id text primary key not null, delivery_id text not null, rev integer not null,
-  attempt_id text not null, snapshot_json text not null, created_at integer not null
-);
-`;
 const knownReason = {
   offline: "那台电脑没连着", unsupported: "这台电脑暂时不能只读核对这个仓库", denied: "这个位置或文件不让看",
   notGit: "这里没有 Git 仓库", ambiguous: "短提交号对得上不止一个，请选完整提交号", missingObject: "缺少这版的提交、文件或对象",
@@ -53,7 +37,7 @@ export class Reviews {
   private readonly pending = new Set<string>();
   private readonly abort = new AbortController();
   constructor(private readonly core: Core, private readonly transport: ReviewTransport) {
-    core.store.tx(() => core.store.sqlite.run(SCHEMA));
+    createDeliveryStore(core.store);
   }
 
   openReview(input: ReviewInput): { deliveryId: string; rev: number } {
@@ -81,8 +65,8 @@ export class Reviews {
       }
       const deliveryId = randomUUID(), attempt = randomUUID(), now = core.clock.now();
       const job = core.jobs.reserve("code_look", "指定版本独立评审", { byOwner: true });
-      core.store.run("insert into deliveries values (?,?,?,1,1,'preparing',?,?,?,null,null,?,?)", deliveryId, key, request, attempt, null, job, now, now);
-      core.store.run("insert into delivery_attempts values (?,?,1,?,?,'preparing',null,?,?,null)", attempt, deliveryId, target.nodeId, `J${job}`, now, now);
+      core.store.run("insert into deliveries (delivery_id,source_key,request_json,rev,version,phase,attempt_id,job_id,created_at,updated_at) values (?,?,?,1,1,'preparing',?,?,?,?)", deliveryId, key, request, attempt, job, now, now);
+      core.store.run("insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,created_at,updated_at) values (?,?,1,?,?,'preparing',?,?)", attempt, deliveryId, target.nodeId, `J${job}`, now, now);
       return this.row(deliveryId)!;
     });
     queueMicrotask(() => { if (!core.dead) { this.kick(row); core.changed(); } });
@@ -95,7 +79,7 @@ export class Reviews {
   }
 
   list() {
-    return this.core.store.all<DeliveryRow>("select * from deliveries order by updated_at desc, delivery_id limit 100").map(row => this.view(row));
+    return this.core.store.all<DeliveryRow>("select * from deliveries where kind='review' order by updated_at desc, delivery_id limit 100").map(row => this.view(row));
   }
 
   private view(row: DeliveryRow) {
@@ -110,7 +94,7 @@ export class Reviews {
     };
   }
 
-  owns(job: number): boolean { return !!this.core.store.get("select 1 from deliveries where job_id=?", job); }
+  owns(job: number): boolean { return !!this.core.store.get("select 1 from deliveries where job_id=? and kind='review'", job); }
   async selection(subjectKey: string, signal?: AbortSignal) {
     const target = await this.core.packages.find(one => one.reviewTarget)?.reviewTarget?.(subjectKey);
     if (!target) return undefined;
@@ -123,7 +107,7 @@ export class Reviews {
     return { target, identity, recent };
   }
   tick(): void {
-    for (const row of this.core.store.all<DeliveryRow>("select * from deliveries where phase not in ('done','failed','stopped') order by updated_at limit 50")) this.kick(row);
+    for (const row of this.core.store.all<DeliveryRow>("select * from deliveries where kind='review' and phase not in ('done','failed','stopped') order by updated_at limit 50")) this.kick(row);
   }
   close(): void { this.abort.abort(); }
 
@@ -140,7 +124,7 @@ export class Reviews {
     return { confirmed, text: confirmed ? `J${job} 已停` : `J${job} 已要求停，尚未确认` };
   }
 
-  private row(id: string) { return this.core.store.get<DeliveryRow>("select * from deliveries where delivery_id=?", id); }
+  private row(id: string) { return this.core.store.get<DeliveryRow>("select * from deliveries where delivery_id=? and kind='review'", id); }
 
   private advance(row: DeliveryRow, phase: Phase): DeliveryRow | undefined {
     const { store, clock } = this.core, now = clock.now();

@@ -4,6 +4,7 @@ import type { Row } from "./db.ts";
 import type { Receipt } from "./journal.ts";
 import type { JobState, Log, Worker } from "./package.ts";
 import { Busy, Refused } from "./turn.ts";
+import type { ChangeBinding, ChangeObservation } from "./packages/delivery/changeTypes.ts";
 
 /** 派出去的活。只拿到交代单，干完像一封新信一样回来；带回来的话不算主人说的。 */
 export class Jobs {
@@ -16,17 +17,32 @@ export class Jobs {
   }
 
   start(name: string, task: string, from: { todo?: number; byOwner: boolean; turn?: number }, args: Record<string, unknown> = {}): number {
-    const worker = this.workers.get(name);
-    if (!worker) throw new Refused(`没有 ${name} 这种活`);
+    if (name === "code" && this.core.changes) throw new Refused("改代码需要经过验收流程和本次开工单");
+    if (!this.workers.has(name)) throw new Refused(`没有 ${name} 这种活`);
     const { store, clock } = this.core;
     const id = this.reserve(name, task, from);
-    try { this.running.set(id, worker.start({ ...this.wires(id, from.turn), task, args })); } catch (error) {
+    try { this.launchReserved(id, { task, args, turn: from.turn }); } catch (error) {
       if (error instanceof Busy) store.run("delete from jobs where id=?", id); // 还会再试，不留一串没派成的
       else store.run("update jobs set state='failed', result=?, ended_at=? where id=?", error instanceof Error ? error.message : String(error), clock.now(), id);
       throw error;
     }
     return id;
   }
+
+  launchReserved(id: number, options: {
+    task: string; args: Record<string, unknown>; turn?: number; change?: ChangeBinding;
+    observe?(fact: ChangeObservation): void; finish?(ok: boolean, result: string, failure?: JobState["failure"]): void;
+  }): void {
+    const row = this.row(id), worker = row && this.workers.get(row.kind);
+    if (!worker) throw new Refused("这次派活没有可用执行器");
+    if (row.state !== "running" || this.running.has(id)) throw new Refused("这次派活已用过");
+    const { turn, finish, ...given } = options, wires = this.wires(id, turn);
+    const active = worker.start({ ...wires, ...given, ...(finish ? { finish } : {}) });
+    if (this.live(id)) this.running.set(id, active);
+  }
+
+  active(id: number): boolean { return this.running.has(id); }
+  forget(id: number): void { this.running.delete(id); }
 
   /** 活跟程序之间的几根线。 */
   private wires(id: number, turn?: number) {
@@ -43,6 +59,7 @@ export class Jobs {
   carryOn(receipt: Receipt, from: { todo?: number; byOwner: boolean; turn?: number; job?: string; signal?: AbortSignal }): Receipt | Promise<Receipt> {
     const { going, ...rest } = receipt;
     if (!going) return receipt;
+    if (going.kind === "code" && this.core.changes) throw new Refused("改代码需要经过验收流程和本次开工单");
     if (from.job) return this.stay(going, from.job, from.signal);
     const id = this.start(going.kind, going.task, from, going.args);
     return { ...rest, ok: true, silent: true, text: `${receipt.text}\n转到后台接着跑，编号 J${id}，做完另外来信。要停就 stop J${id}` };
@@ -61,6 +78,11 @@ export class Jobs {
 
   async stopResult(id: number): Promise<{ confirmed: boolean; text: string }> {
     if (this.core.delivery?.owns(id)) return await this.core.delivery.stopJob(id);
+    if (this.core.changes?.owns(id)) return await this.core.changes.stopJob(id);
+    return await this.stopRegistered(id);
+  }
+
+  async stopRegistered(id: number): Promise<{ confirmed: boolean; text: string }> {
     const row = this.row(id);
     if (!row) throw new Refused(`没有 J${id}`);
     const { t } = this.core;
@@ -84,6 +106,7 @@ export class Jobs {
   recover(): void {
     for (const row of this.core.store.all("select * from jobs where state='running'")) {
       if (this.core.delivery?.owns(row.id)) continue;
+      if (this.core.changes?.owns(row.id)) continue;
       const again = this.workers.get(row.kind)?.resume?.({ ...this.wires(row.id), task: row.task });
       if (again) this.running.set(row.id, again); else this.end(row.id, "failed", "机器重启，活断了，没有做完");
     }

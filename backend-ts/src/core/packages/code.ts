@@ -65,10 +65,13 @@ const SHIP: Record<Then | "none", string> = {
   deploy: "主人同意了这一次上线：照交代单和仓库里的部署说明来，只上交代单写的这一次。版本、环境跟交代单对不上，或者测试没过，就停下别上，写清楚卡在哪。上完要确认真的好了，看版本、看服务。中途出错别反复重试，写清楚停在哪一步、线上现在是什么样。",
 };
 // 只给独立的禁令换成短句。引用、局部限制和其他说法由执行者按交代单原意判断。
-function commitRule(task: string): string {
+export function forbidsCommit(task: string): boolean {
   const no = /^(?:这次|本次|改完|做完|完成后)?请?(?:先|暂时|暂)?(?:别|不要|不用|无需|禁止|不允许|不)(?:自行|自动|直接)?\s*(?:提交(?:代码|改动)?|(?:git\s+)?commit)$/i;
   const clauses = task.split(/\n\n项目 [^\n]+ 的名片，只是参考/, 1)[0].split(/[\n，。！、；：,.!;:]/);
-  if (clauses.some(part => no.test(part.trim().replace(/^[-*]\s+/, "")))) return "这次不要提交。";
+  return clauses.some(part => no.test(part.trim().replace(/^[-*]\s+/, "")));
+}
+function commitRule(task: string): string {
+  if (forbidsCommit(task)) return "这次不要提交。";
   return "交代单明说不提交就不要提交。否则有改动就在当前分支提交，只提交自己改的。提交信息照仓库习惯，不写看板编号。";
 }
 const PROMPT = {
@@ -183,13 +186,14 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, speed: sheet.speed, step,
         }),
         retry() {
-          if (sheet.fixedReview || sheet.retried || sheet.ship || !sheet.thread) return false;
+          if (job.change || sheet.fixedReview || sheet.retried || sheet.ship || !sheet.thread) return false;
           sheet.retried = true;
           save(sheet);
           return true;
         },
         step(step) {
           if (step.thread && step.thread !== sheet.thread) { sheet.thread = step.thread; save(sheet); }
+          if (step.thread || step.ran) job.observe?.({ agent: coder.id, thread: step.thread, ran: step.ran });
           if (step.used) (job.onUsage ?? options.onUsage)?.({
             ...step.used, source: "code", provider: step.used.provider ?? coder.id, model: step.used.model ?? sheet.model, job: id, issueId: sheet.issueId,
           });
@@ -200,7 +204,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           sheet.ended = Date.now();
           const answer = [problem, said.slice(0, 4000)].filter(Boolean).join("\n");
           sheet.result = answer;
-          const text = mode === "look" ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
+          const text = mode === "look" || job.change ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
           if (!problem && !stopped) sheet.done = text;
           if (stalled) sheet.stalled = problem;
           try { save(sheet); } catch { /* 底账记不下，结果也要带回去 */ }
@@ -226,7 +230,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   }
 
   const start = (mode: Mode): Worker["start"] => job => {
-    const { id, args = {}, log } = job;
+    const { id, args = {}, log, change } = job;
     const last = args.continue ? find(String(args.continue)) : undefined;
     const all = options.coders();
     const name = String(args.agent ?? "").replace(/^@/, "").trim().toLowerCase();
@@ -250,8 +254,8 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     try { cwd = door.enter(String(args.project ?? last!.cwd), "code", log); } catch (error) { throw new Refused(error instanceof Error ? error.message : String(error)); }
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Refused(`没有 ${door.short(cwd)} 这个目录`);
     // 在仓库的哪一层派都行，算账按整个仓库。
-    const top = git(cwd, "rev-parse", "--show-toplevel");
-    const project = top.ok ? top.out : cwd;
+    const top = change ? undefined : git(cwd, "rev-parse", "--show-toplevel");
+    const project = change?.before.root ?? (top?.ok ? top.out : cwd);
     const other = [...busy.values()].find(one => one.project === project && one.mode === "change");
     if (mode === "change" && other) throw new Busy(`${other.id} 正在 ${door.short(project)} 里改，两个一起改会打架。等它做完，或者先叫停`);
 
@@ -261,20 +265,20 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const images: string[] | undefined = typeof source === "function" ? source() : Array.isArray(source) ? source : undefined;
     const task = images?.length && typeof source === "function" ? withIssueImages(job.task, images) : job.task;
     // 空字符串表示刚建的仓库，第一次提交也算在这个活里。
-    const base = top.ok ? git(project, "rev-parse", "-q", "--verify", "HEAD").out : undefined;
+    const base = change ? change.before.head ?? "" : top?.ok ? git(project, "rev-parse", "-q", "--verify", "HEAD").out : undefined;
     const issueRev = issueId && typeof args.issueRev === "number" ? args.issueRev : undefined;
     const issueNote = issueId && typeof args.issueNote === "string" ? args.issueNote : undefined;
     // 同一张单的正文已经在这次的交代里，只带上次的补充和结果。
     const sameIssue = issueId !== undefined && last?.issueId === issueId;
     const previous = sameIssue ? last.issueNote : last?.task;
     const before = last ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。${previous ? `\n当时的交代：\n${previous}` : ""}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
-    const ship = mode === "change" ? `\n\n${commitRule(job.task)}\n${SHIP[args.then as Then] ?? SHIP.none}` : "";
+    const ship = mode === "change" ? `\n\n${change?.limit === "local" ? "这次不要提交。" : commitRule(job.task)}\n${change ? SHIP.none : SHIP[args.then as Then] ?? SHIP.none}` : "";
     const whole = `${PROMPT[mode]}${ship}${before}\n\n交代单：\n${task}`;
     const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;
     // 改过单子就重新交代。旧记录没有版号时，只有从未改过的第一版能确定相同。
     const note = sameIssue && (last.issueRev ?? 1) === issueRev ? issueNote : undefined;
     const followUp = note ? (images?.length ? withIssueImages(note, images) : note) : task;
-    return go({ id, began: Date.now(), speed, ship: args.then === "push" || args.then === "deploy", issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: top.ok ? looseIn(project) : {}, thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${followUp}` : whole, job);
+    return go({ id, began: Date.now(), speed, ship: !change && (args.then === "push" || args.then === "deploy"), issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: top?.ok ? looseIn(project) : {}, thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${followUp}` : whole, job);
   };
   /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
   const resume: Worker["resume"] = job => {

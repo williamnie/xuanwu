@@ -44,7 +44,7 @@ const dirty = Type.Object({
 }, strict);
 export type DirtyFile = Static<typeof dirty>;
 export const DIRTY_LIMIT = 512;
-const localFacts = Type.Object({ ...identity, recent, dirty: Type.Optional(Type.Array(dirty, { maxItems: DIRTY_LIMIT })) }, strict);
+const localFacts = Type.Object({ ...identity, recent, dirty: Type.Optional(Type.Array(dirty, { maxItems: DIRTY_LIMIT })), hasRemote: Type.Optional(Type.Boolean()) }, strict);
 const candidateFacts = Type.Object({
   ...identity, oid, tree: oid, parents: Type.Array(oid, { maxItems: 64 }), base: Type.Optional(oid),
   scope: paths, missingPaths: Type.Array(location, { maxItems: 32, uniqueItems: true }),
@@ -87,7 +87,9 @@ export function inspectAnswer(value: unknown, ask: InspectAsk): value is Inspect
   const link = inspectLink(ask);
   if (JSON.stringify(inspectLink(result)) !== JSON.stringify(link)) return false;
   if (!result.ok) return true;
-  if (result.kind === "local") return ask.kind === "local" && (ask.includeDirty ? result.facts.dirty !== undefined : result.facts.dirty === undefined);
+  if (result.kind === "local") return ask.kind === "local" && (ask.includeDirty
+    ? result.facts.dirty !== undefined && typeof result.facts.hasRemote === "boolean"
+    : result.facts.dirty === undefined && result.facts.hasRemote === undefined);
   const { files, oid, base, scope, missingPaths } = result.facts;
   if (ask.kind !== "candidate" || !oid.startsWith(ask.oid.toLowerCase())) return false;
   if (ask.paths && (scope.length !== ask.paths.length || !ask.paths.every((path, i) => scope[i] === path))) return false;

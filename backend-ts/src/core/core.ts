@@ -22,6 +22,8 @@ import { parseRef, Refused, type Turn } from "./turn.ts";
 import { Reviews } from "./packages/delivery/reviews.ts";
 import type { ReviewTransport } from "./packages/delivery/reviewTypes.ts";
 import { createOwnerRequests } from "./subjectRoutes.ts";
+import { Changes } from "./packages/delivery/changes.ts";
+import type { ChangeTransport } from "./packages/delivery/changeTypes.ts";
 
 export type How = "owner" | "reply" | "proactive" | "reminder" | "system";
 export interface Entrance {
@@ -37,6 +39,7 @@ export interface CoreOptions {
   brain: Brain;
   packages: Package[];
   review?: ReviewTransport;
+  changes?: ChangeTransport;
   entrance: Entrance;
   /** 别人说的话先由它分。不给就全部直接进。 */
   sorter?: Sorter;
@@ -69,6 +72,7 @@ export class Core {
   readonly loop: Loop;
   readonly jobs: Jobs;
   readonly delivery?: Reviews;
+  readonly changes?: Changes;
   readonly sorting: Sorting;
   readonly attachments: Attachments;
   readonly actions = new Map<string, Action>();
@@ -94,6 +98,7 @@ export class Core {
       this.delivery = new Reviews(this, options.review);
       createOwnerRequests(this);
     }
+    if (options.changes) this.changes = new Changes(this, options.changes);
     // 要改东西的活也是一个对外动作，照样过关口。
     for (const worker of this.jobs.workers.values()) if (worker.level === "change") this.actions.set(`job_${worker.name}`, {
       name: `job_${worker.name}`, level: "change", levelOf: worker.levelOf, description: worker.description, get params() { return Type.Object({ ...worker.params?.properties, task: Type.String({ description: TASK }) }); }, offered: worker.offered, tidy: worker.tidy, refuse: worker.refuse,
@@ -128,6 +133,7 @@ export class Core {
     this.jobs.recover();
     for (const pack of options.packages) this.plug(pack);
     this.delivery?.tick();
+    this.changes?.tick();
   }
 
   /** 派一个活，凭一个过了关口的动作：算不算主人交代的、属于哪件待办，都照那个动作的。 */
@@ -135,7 +141,12 @@ export class Core {
     const row = this.gate.row(parseRef(act)?.id ?? 0);
     if (!row || !["started", "done"].includes(row.state)) throw new Error(`派活要凭一个过了关口的动作，${act || "这里"}没有`);
     const cause = JSON.parse(row.cause) as Cause;
-    return `J${this.jobs.start(kind, task, { todo: row.todo ?? undefined, byOwner: cause.byOwner, turn: cause.turn }, args)}`;
+    const from = { todo: row.todo ?? undefined, byOwner: cause.byOwner, turn: cause.turn };
+    if (kind === "code" && this.changes) {
+      if (!["job_code", "move_issue"].includes(row.action)) throw new Refused("这次没有可核对的开工单");
+      return `J${this.changes.open(task, args, act, from)}`;
+    }
+    return `J${this.jobs.start(kind, task, from, args)}`;
   }
 
   private host(pack: Package): Host {
@@ -236,6 +247,7 @@ export class Core {
     if (now >= atHour(now, TIDY_HOUR)) this.tidy();
     this.gate.tick();
     this.delivery?.tick();
+    this.changes?.tick();
     this.each(pack => pack.tick?.());
     this.changed();
     this.sorting.kick();
@@ -329,6 +341,7 @@ export class Core {
     if (this.dead) return;
     this.dead = true;
     this.delivery?.close();
+    this.changes?.close();
     for (const off of this.unplug.values()) off();
     this.each(pack => pack.close?.());
     this.sorting.close();

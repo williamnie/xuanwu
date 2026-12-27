@@ -278,6 +278,11 @@ export class Nodes {
     if (!node) throw new Refused(`没有叫 ${said} 的电脑，有：${[HERE, ...this.all().map(one => one.name)].join("、")}`);
     return { node, rest };
   }
+  changeTarget(args: Record<string, unknown>): { nodeId: string; cwd: string } {
+    const { node, rest } = this.pick(this.spot(args));
+    if (typeof rest.project !== "string" || !rest.project) throw new Refused("请先明确要改哪个项目");
+    return { nodeId: node?.id ?? "local", cwd: rest.project };
+  }
   private tidy(args: Args): Args {
     try { const { node, rest } = this.pick(args); return node ? { ...rest, machine: node.name } : rest; } catch { return args; }
   }
@@ -388,8 +393,9 @@ export class Nodes {
         if (trouble) throw new Refused(trouble);
         const { node, rest } = this.pick(placed), usual = this.usual(node?.name ?? HERE, rest.project);
         const args = usual && !rest.continue ? { ...rest, usual: { agent: usual.agent, model: usual.model, effort: usual.effort, speed: usual.speed } } : rest;
-        const task = usual?.card && !rest.continue ? `${job.task}\n\n${usual.card}` : job.task;
+        const task = !job.change && usual?.card && !rest.continue ? `${job.task}\n\n${usual.card}` : job.task;
         if (!node) return base.start({ ...job, task, args });
+        if (job.change) throw new Refused("这台节点还不能接经过验收的改动");
         const full = CODE.includes(base.name) ? this.room(node.name) : undefined;
         if (full) throw new Busy(full);
         const project = this.shortOn(node.name, rest.project), other = base.level === "change" && project && [...this.live.values()].find(one => one.node === node.id && one.project === project && this.kinds.get(one.job.id) === base.name);

@@ -380,6 +380,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   return {
     id: "issues",
+    changeIssueCurrent({ id, rev, act, job }) { const one = book.find(id); return one?.rev === rev && one.act === act && one.job === job && one.status === "doing"; },
     forUsage(id) {
       const one = book.find(id);
       return one && { title: one.title, project: seen(one).project };

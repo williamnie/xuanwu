@@ -70,6 +70,7 @@ export const levelOf = (action: Action, args: Record<string, unknown>): Level =>
 export interface Package {
   reviewTarget?(key: string): Promise<import("./packages/delivery/reviewTypes.ts").ReviewTarget | undefined>;
   reviewSessions?(): Promise<Array<{ key: string; title: string; project: string; machine: string }>>;
+  changeIssueCurrent?(target: { id: number; rev: number; act: string; job: string }): boolean;
   id: string;
   receive?(deliver: (letter: Letter & { who: "other" | "ai" | "feed" }) => void): () => void;
   actions: Action[];
@@ -169,7 +170,8 @@ export interface Worker {
   /** 上次跑到一半玄武重启了，接着干。接不上就不返回，算断了。有这个的，关机时不叫停。 */
   resume?(job: WorkerJob): Running | undefined;
 }
-interface WorkerJob { id: string; onUsage?(used: Used): void; task: string; args?: Record<string, unknown>; progress(text: string): void; finish(ok: boolean, result: string, failure?: WorkerFailure): void; /** 还没做完，先说一声。 */ note?(text: string): void; log?: Log }
+interface WorkerJob { id: string; onUsage?(used: Used): void; task: string; args?: Record<string, unknown>; progress(text: string): void; finish(ok: boolean, result: string, failure?: WorkerFailure): void; /** 还没做完，先说一声。 */ note?(text: string): void; log?: Log;
+  change?: import("./packages/delivery/changeTypes.ts").ChangeBinding; observe?(fact: import("./packages/delivery/changeTypes.ts").ChangeObservation): void }
 interface Running {
   /** 先断网，再连子进程一起结束；返回还剩几个没退出的进程；停没停说不准的，返回为什么。 */
   stop(): Promise<number | string>;
