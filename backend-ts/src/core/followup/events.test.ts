@@ -124,3 +124,28 @@ test("扫描中停掉一件事，晚回的证据不会让它继续，另一件�
   expect((await get(other)).confirmed).toHaveLength(1);
   expect(b.core.store.get("select state from todos where id=?", id)!.state).toBe("stopped");
 });
+
+test("草稿提前交回后出现冲突，收回交付步骤并恢复补查和原报告", async () => {
+  const { b, create, event, deliver, get } = await open();
+  const deadline = b.clock.now() + 30 * 60_000;
+  const id = await create("待核实的接口稿", deadline);
+  deliver(event("unit", "时间单位确认为秒"));
+  deliver(event("count-10", "数量上限确认为 10"));
+  const ready = await get(id);
+  expect(ready.ownerStep).toMatchObject({ title: "把接口稿发给对方" });
+  expect(ready.summary.reportBy).toBeNull();
+
+  deliver(event("count-20", "数量上限确认为 20"));
+  const disputed = await get(id);
+  expect(disputed.ownerStep).toBeUndefined();
+  expect(disputed.conflicts[0].alternatives.map((one: { ref: string }) => one.ref)).toEqual(["群原信 count-10", "群原信 count-20"]);
+  expect(disputed.draft.text).toContain("数量上限：有冲突，待核实");
+  expect(disputed.summary.reportBy).toBe(deadline);
+  expect(disputed.summary.nextAt).toBeGreaterThan(b.clock.now());
+  expect(disputed.summary.nextAt).toBeLessThan(deadline);
+
+  await b.pass(30 * 60);
+  const reports = b.core.store.all<{ text: string }>("select text from conversation where channel='承诺报告'");
+  expect(reports).toHaveLength(1);
+  expect(reports[0].text).toContain("数量上限的确认互相冲突");
+});
