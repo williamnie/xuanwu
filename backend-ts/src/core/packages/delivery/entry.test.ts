@@ -12,7 +12,7 @@ import { Nodes } from "../node/nodes.ts";
 let dir = "", lab: Bench | undefined, nodes: Nodes | undefined;
 afterEach(() => { lab?.dispose(); nodes?.close(); lab = nodes = undefined; if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-async function open(options: { commit?: boolean; remote?: boolean; ran?: { command: string; code: number | null } } = {}) {
+async function open(options: { commit?: boolean; remote?: boolean; ran?: { command: string; code: number | null }; changeAfterTest?: boolean } = {}) {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-change-")));
   const cwd = join(dir, "repo"), hub = join(dir, "hub");
   mkdirSync(cwd);
@@ -35,6 +35,16 @@ async function open(options: { commit?: boolean; remote?: boolean; ran?: { comma
     starts.push(job);
     if (job.prompt.includes("主人同意了这一次推送")) offeredToShip++;
     writeFileSync(join(cwd, "export.txt"), "单位为秒\n");
+    if (options.changeAfterTest) {
+      job.step({ ran: options.ran, thread: "author-fictional-session" });
+      const done = Bun.sleep(700).then(() => {
+        writeFileSync(join(cwd, "export.txt"), "后来又改了\n");
+        git("add", "--", "export.txt");
+        git("commit", "-qm", "C");
+        job.step({ said: "已经全部测过，一切通过" });
+      });
+      return { done, async stop() { return true; } };
+    }
     if (options.commit !== false) {
       git("add", "--", "export.txt");
       git("commit", "-qm", "B");
@@ -160,4 +170,20 @@ test("看板模型不能凭一段自报结束，主人亲手结单保留手工�
   await issues.page!.press({ act: "move", issues: [1], to: "done" });
   expect((issues.page!.view() as Board).issues[0]).toMatchObject({ status: "done", note: expect.stringContaining("自己定的") });
   expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "manual", evidence: [] });
+});
+
+test("实际通过的测试不能覆盖测试之后又变了的内容", async () => {
+  const { opened, cwd } = await open({ ran: { command: "bun test ./export.test.ts", code: 0 }, changeAfterTest: true });
+  const task = "修好导出时间；验收：检查导出测试";
+  opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
+  await opened.pass(6);
+  await wait(() => {
+    opened.core.tick();
+    expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "checking", evidence: [{ exitCode: 0 }] });
+  });
+  const change = opened.core.changes!.forJob(1)!;
+  expect(() => opened.core.changes!.check({
+    deliveryId: change.deliveryId, rev: change.rev, candidateId: change.candidateId!, attemptId: change.attemptId,
+    items: [{ requirementId: "r1", verdict: "pass", refs: [change.evidence[0].id], reason: "测试确实通过过" }],
+  }, change.attemptId)).toThrow("不是待交付版本");
 });
