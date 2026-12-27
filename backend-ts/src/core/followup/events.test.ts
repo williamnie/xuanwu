@@ -147,5 +147,5 @@ test("草稿提前交回后出现冲突，收回交付步骤并恢复补查和�
   await b.pass(30 * 60);
   const reports = b.core.store.all<{ text: string }>("select text from conversation where channel='承诺报告'");
   expect(reports).toHaveLength(1);
-  expect(reports[0].text).toContain("数量上限的确认互相冲突");
+  expect(reports[0].text).toContain("数量上限：有冲突，待核实");
 });

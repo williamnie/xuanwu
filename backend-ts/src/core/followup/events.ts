@@ -237,6 +237,8 @@ export class WatchEvents {
       unavailable.length ? `${unavailable.join("、")}暂时查不全` : ""].filter(Boolean).join("。");
     if (pending.length) {
       if (row.who === "owner") this.core.todos.updateFollowup(row.id, row.rev, { known, who: "agent", owner_step: null, day: null,
+        report_by: row.reported_at === null ? rule.reportBy ?? null : row.report_by,
+        next_at: rule.sourceKeys.some(key => this.source(key)?.read) ? this.core.clock.now() + interval : null,
         next_kind: "wait_for", next_text: "有新的冲突，先核实再交回" });
       else if (known !== row.known) this.core.todos.updateFollowup(row.id, row.rev, { known });
       return;
