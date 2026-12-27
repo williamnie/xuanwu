@@ -14,6 +14,7 @@ type Running = { stop(): Promise<number | string> };
 interface Options {
   path: string; now(): number;
   inspect(start: ChangeStart, log: Log): Promise<ChangeFacts>;
+  originalIdle?(start: ChangeStart): Promise<boolean>;
   launch(input: ChangeStart, before: ChangeFacts, observe: (fact: ChangeObservation) => void, finish: (ok: boolean, text: string) => void, log: Log): Running;
 }
 interface Saved { binding: string; start_key: string | null; root: string | null; stop_requested: number; receipt: string }
@@ -22,7 +23,7 @@ const clipped = (value: string, limit: number) => redactSensitiveText(value).rep
 
 /** 节点把本次受管修改独立记账，通用派工的重送路径碰不到这里。 */
 export function openBoundChanges(options: Options) {
-  const running = new Map<string, Running>(), starting = new Set<string>();
+  const running = new Map<string, Running>(), starting = new Set<string>(), checks = new Map<string, ReturnType<typeof setTimeout>>();
   let closed = false, sqlite: Database | undefined;
   const db = () => {
     if (closed) throw new Error("执行机已经关闭");
@@ -52,6 +53,17 @@ export function openBoundChanges(options: Options) {
     db().query("update change_receipts set receipt=?,root=case when ? then null else root end where attempt=? and binding=?")
       .run(JSON.stringify(next), Number(release), link.attemptId, keyOf(link));
   };
+  const unwatch = (id: string) => { clearTimeout(checks.get(id)); checks.delete(id); };
+  const originalIdle = async (ask: ChangeStart) => !ask.originalSession || (await options.originalIdle?.(ask).catch(() => false)) === true;
+  function watchOriginal(input: ChangeStart) {
+    if (!input.originalSession || closed || !running.has(input.link.attemptId)) return;
+    const timer = setTimeout(async () => {
+      if (await originalIdle(input)) watchOriginal(input);
+      else if (!closed) await stop(input.link);
+    }, 2500);
+    timer.unref?.();
+    checks.set(input.link.attemptId, timer);
+  }
   async function start(input: ChangeStart, connected: () => boolean, log: Log) {
     const { link } = input, startKey = subjectVersion(input), at = options.now();
     const before = get(link);
@@ -71,10 +83,11 @@ export function openBoundChanges(options: Options) {
       let facts: ChangeFacts;
       try { facts = await options.inspect(input, log); }
       catch { if (!closed) save(fail("开工前没有核实到同一工作区"), true); return closed ? receipt(link, "unknown") : status(link); }
+      const idle = await originalIdle(input);
       if (closed) return receipt(link, "unknown");
       const live = get(link);
       if (!live || live.stop_requested) return status(link);
-      if (!allowed() || factsKey(facts) !== input.beforeKey) {
+      if (!allowed() || !idle || factsKey(facts) !== input.beforeKey) {
         save(fail("开工前目录或版本已经变了"), true);
         return status(link);
       }
@@ -102,9 +115,13 @@ export function openBoundChanges(options: Options) {
           const row = get(link);
           if (row && !row.stop_requested) save({ ...report, ok, said: clipped(said, 4000), observedAt: options.now() }, true);
           running.delete(link.attemptId);
+          unwatch(link.attemptId);
         });
       };
-      try { running.set(link.attemptId, options.launch(input, facts, seen, ended, log)); }
+      try {
+        running.set(link.attemptId, options.launch(input, facts, seen, ended, log));
+        watchOriginal(input);
+      }
       catch (error) {
         if (error instanceof Refused) save(fail(error.message), true);
         else save(receipt(link, "unknown", "执行器启动回报不明，先保留现场"), false);
@@ -120,6 +137,7 @@ export function openBoundChanges(options: Options) {
       return status(link);
     }
     if (row.binding !== keyOf(link)) return receipt(link, "unknown");
+    unwatch(link.attemptId);
     const before = status(link);
     if (["done", "notStarted", "stopped"].includes(before.state)) return before;
     db().query("update change_receipts set stop_requested=1 where attempt=?").run(link.attemptId);
@@ -134,5 +152,11 @@ export function openBoundChanges(options: Options) {
     if (!closed) save(uncertain, false);
     return uncertain;
   }
-  return { start, stop, status, close: () => { closed = true; sqlite?.close(); } };
+  return { start, stop, status, close: () => {
+    closed = true;
+    for (const id of checks.keys()) unwatch(id);
+    for (const active of running.values()) void active.stop().catch(() => undefined);
+    running.clear();
+    sqlite?.close();
+  } };
 }

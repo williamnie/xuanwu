@@ -19,6 +19,7 @@ const start = Type.Object({
   limit: Type.Union([Type.Literal("local"), Type.Literal("commit"), Type.Literal("push"), Type.Literal("deploy")]),
   expiresAt: time, block: Type.Array(text(2048), { maxItems: 256 }), options,
   author: Type.Optional(author),
+  originalSession: Type.Optional(Type.Object({ id: text(240), agent: token, checkpoint: factKey }, strict)),
 }, strict);
 const evidence = Type.Object({ command: text(1200), code: Type.Union([Type.Integer({ minimum: -65535, maximum: 65535 }), Type.Null()]),
   observedKey: Type.Optional(factKey) }, strict);

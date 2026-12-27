@@ -56,6 +56,7 @@ export function pageOf(where: string, s: State): string {
   if (where.startsWith("review/") && s.subjectsVersion) return "review";
   if (where.startsWith("watch/") && s.subjectsVersion) return "watch";
   if (where.startsWith("followup/") && s.subjectsVersion) return "followup";
+  if (where.startsWith("takeover/") && s.subjectsVersion) return "takeover";
   if (settingsRoute(where, s)) return "settings";
   const [id] = where.split("/");
   return s.pages.some(page => page.id === id) ? id : "home";

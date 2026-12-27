@@ -111,6 +111,14 @@ export class SessionTasks {
 
   private rows() { return this.core.store.all<Row>("select * from todos where state='open' and json_extract(session_task,'$.kind')='nextCommit' order by id"); }
 
+  nudge(key: string) {
+    const now = this.core.clock.now();
+    const rows = this.core.store.all<Row>(`select * from todos where state='open' and json_extract(session_task,'$.kind')='nextCommit'
+      and json_extract(session_task,'$.key')=? and json_extract(session_task,'$.selected') is null and report_by>? and next_at>?`, key, now, now + 1000);
+    for (const row of rows) if (!this.pending.has(row.id)) this.core.todos.updateSessionTask(row.id, versionOf(row), { next_at: now + 1 });
+    if (rows.length) this.core.changed();
+  }
+
   tick() {
     const now = this.core.clock.now();
     for (const row of this.rows()) {

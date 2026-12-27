@@ -42,7 +42,7 @@ export interface State {
   models?: ModelView;
   dailyUsdAlert: number;
   today: string; talkCount: number; talk: Line[];
-  todos: Array<{ ref: string; title: string; by: string; who?: "owner" | "agent"; state: string; next: string; nextAt: number | null; known: string; sessionTask?: boolean; watch?: boolean; /** 在等主人回答。 */ asking: boolean; /** 最后一次动它。 */ at: number }>;
+  todos: Array<{ ref: string; title: string; by: string; who?: "owner" | "agent"; state: string; next: string; nextAt: number | null; known: string; sessionTask?: boolean; takeover?: boolean; watch?: boolean; /** 在等主人回答。 */ asking: boolean; /** 最后一次动它。 */ at: number }>;
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
   waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null }>;
   grants: Array<{ ref: string; ban: boolean; text: string; state: string; seen: boolean }>;
@@ -99,7 +99,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
     ...todayTalk(store, now),
     todos: store.all("select * from todos where state='open' or updated_at>=? order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60", now - 7 * DAY)
       .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, who: row.who, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known,
-        sessionTask: !!row.session_task, watch: !!row.watch_mode, asking: row.next_kind === "ask_owner", at: row.updated_at })),
+        sessionTask: !!row.session_task, takeover: !!row.takeover_key, watch: !!row.watch_mode, asking: row.next_kind === "ask_owner", at: row.updated_at })),
     jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: progressText(t, row.progress), startedAt: row.started_at })),
     waiting: gate.open().filter(row => !hiddenCards.has(`A${row.id}`)).map(row => {
       const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };

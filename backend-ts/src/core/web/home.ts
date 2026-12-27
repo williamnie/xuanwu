@@ -79,7 +79,7 @@ export function homePanel(tools: Tools) {
         [todo.ref, todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by), todo.nextAt ? t("lookAgain", when(todo.nextAt)) : ""].filter(Boolean).join(" · "),
         [todo.sessionTask || todo.watch ? todo.known : "", todo.next ? t("nextStep", todo.next) : ""].filter(Boolean).join(" · "), undefined,
         todo.sessionTask || todo.watch ? tag("div", "lab-actions", {},
-          button(t("watchOpen"), async () => tools.go(`${todo.watch ? "followup" : "watch"}/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)) : stop(todo.ref)))),
+          button(t("watchOpen"), async () => tools.go(`${todo.watch ? "followup" : todo.takeover ? "takeover" : "watch"}/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)) : stop(todo.ref)))),
       box(t("alarms"), s.alarms.filter(alarm => !alarm.paused).slice(0, 5).map(alarm => line("idle", alarm.text, when(alarm.at), "", undefined,
         button(t("cancel"), () => tools.stop(alarm.ref), { icon: "x", small: true })))),
     ]);

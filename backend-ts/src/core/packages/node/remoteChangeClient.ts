@@ -13,6 +13,7 @@ export function remoteChangeClient(
     return matchingChange(value, link) ? value : unknown(link);
   }
   return {
+    supports: canWrite,
     start(input) {
       if (!isChangeStart(input) || !canWrite(input.link.nodeId)) {
         return Promise.resolve({ ...unknown(input.link), state: "notStarted", reason: "这台节点还不能接这次受管修改" });

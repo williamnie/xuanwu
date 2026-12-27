@@ -72,7 +72,17 @@ export function remotePackage(o: Options): Package {
   function refresh(): Promise<void> {
     return asking ??= Promise.all(o.sites().map(async one => ({ site: one.name, deviceId: one.id,
       list: await one.ask({ do: "list" }, 8000).catch(() => []) as Heard[] })))
-      .then(lists => { known = lists; }).finally(() => { asking = undefined; last = Date.now(); });
+      .then(lists => {
+        const previous = new Map(all().flatMap(({ deviceId, heard }) => {
+          const key = subjectOf(deviceId, heard);
+          return key ? [[key, heard] as const] : [];
+        }));
+        known = lists;
+        for (const { deviceId, heard } of all()) {
+          const key = subjectOf(deviceId, heard), before = key && previous.get(key);
+          if (key && before && (heard.stopAt > before.stopAt || heard.ended && !before.ended)) host?.sessionStopped?.(key);
+        }
+      }).finally(() => { asking = undefined; last = Date.now(); });
   }
   function match(key: string) {
     const matches = all().filter(one => key.startsWith("session:") ? subjectOf(one.deviceId, one.heard) === key : keyOf(one.heard) === key);
@@ -299,7 +309,7 @@ export function remotePackage(o: Options): Package {
         ? await there.ask({ do: "read", agent: heard.agent, id: heard.id }, 8000).catch(() => null) as Exchange[] | null : null;
       const lastOwner = transcript?.findLast(one => one.user)?.user;
       return { nodeId: there.id, cwd: heard.cwd, authorAgent: heard.agent, agent: heard.agent, id: heard.id,
-        promptAt: heard.promptAt, stopAt: heard.stopAt, busy: heard.busy, pending, lastOwner };
+        promptAt: heard.promptAt, stopAt: heard.stopAt, busy: heard.busy, pending, lastOwner, version: turnVersion(key, heard) };
     },
     open(given) {
       host = given;

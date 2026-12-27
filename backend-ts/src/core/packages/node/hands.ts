@@ -8,7 +8,7 @@ import { Skills } from "../../skills.ts";
 import { type Coder, type CodeOptions, codePackage } from "../code.ts";
 import { FileDoor, type FileRules, filesPackage, holdsKey } from "../files.ts";
 import { openRepos, type Repo } from "../projects/repos.ts";
-import { type Mouth, openEar } from "../remote/ear.ts";
+import { type Exchange, type Heard, type Mouth, openEar } from "../remote/ear.ts";
 import { sessionsPackage, type Working } from "../sessions.ts";
 import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
 import { inspectTarget } from "./inspectTarget.ts";
@@ -21,6 +21,7 @@ import type { EffectPlan, EffectSource, ReleaseProfile } from "../delivery/effec
 import { readRemoteFacts } from "./remoteFacts.ts";
 import { openReleaseProbe } from "./releaseProbe.ts";
 import { Refused } from "../../turn.ts";
+import { checkpointOf } from "../../followup/takeovers.ts";
 import { openBoundChanges } from "./boundChange.ts";
 import { viewFacts } from "../delivery/changeEvidence.ts";
 
@@ -74,6 +75,16 @@ export async function openHands(o: HandsOptions) {
   const actions = new Map(packages.flatMap(pack => pack.actions).map(action => [action.name, action]));
   const workers = new Map(packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker]));
   const changes = openBoundChanges({ path: join(o.dir, "change-receipts.db"), now: o.now,
+    async originalIdle(ask) {
+      const original = ask.originalSession;
+      if (!original) return true;
+      const hits = await ear.ask({ do: "list" }) as Heard[];
+      const one = hits.find(item => item.agent === original.agent && item.id === original.id && item.cwd === ask.cwd);
+      if (!one || one.busy !== false || one.stopAt < one.promptAt) return false;
+      const transcript = await ear.ask({ do: "read", agent: original.agent, id: original.id }) as Exchange[] | null;
+      const lastOwner = transcript?.findLast(turn => turn.user)?.user;
+      return !!lastOwner && checkpointOf({ ...one, lastOwner }) === original.checkpoint;
+    },
     inspect: async (ask, log) => viewFacts(await inspectTarget({ v: 1, kind: "local", includeDirty: true,
       nodeId: ask.link.nodeId, deliveryId: ask.link.deliveryId, rev: ask.link.rev, attemptId: ask.link.attemptId, cwd: ask.cwd, block: ask.block,
     }, { home, work, now: o.now, rules: rules(), log })),

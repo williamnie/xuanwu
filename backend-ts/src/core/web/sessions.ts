@@ -6,6 +6,7 @@ import { button, clockText, dayText, icon, type Kid, note, paint, prose, tag } f
 import { localize, t } from "./i18n.ts";
 import { pendingId, reviewRequestPanel, subject, subjectError } from "./reviewPanel.ts";
 import { watchRequestPanel } from "./sessionWatch.ts";
+import { takeoverRequestPanel } from "./takeover.ts";
 
 interface Tools { list(): Promise<AppAgentSessionList | undefined>; one(id: string): Promise<AppAgentSession | undefined>; projects(): ProjectsView | undefined; go(to: string): void }
 /** 开着这一页时，隔这么久再问一遍各台电脑。 */
@@ -22,7 +23,7 @@ export function sessionsPanel(tools: Tools) {
   const projects = tag("select", "ds-input", { hidden: "" });
   root.append(tag("div", "lab-session-list", {}, search, machines, projects, rows), reading);
   let list: AppAgentSessionSummary[] | undefined, one: AppAgentSession | undefined, picked = "", missed = false, lost = false, asked = 0, turn = 0;
-  let reviewKey = "", review: HTMLElement | undefined, watch: HTMLElement | undefined;
+  let reviewKey = "", review: HTMLElement | undefined, watch: HTMLElement | undefined, takeover: HTMLElement | undefined;
   let composerKey = "", composer: ReturnType<typeof sessionReply> | undefined;
 
   async function load(): Promise<void> {
@@ -81,6 +82,7 @@ export function sessionsPanel(tools: Tools) {
       reviewKey = key;
       review = key ? reviewRequestPanel(key, id => tools.go(`review/${id}`)) : undefined;
       watch = key ? watchRequestPanel(key, tools.go) : undefined;
+      takeover = key ? takeoverRequestPanel(key, () => one?.subject_key === key ? one.version : undefined, tools.go) : undefined;
     }
     if (key !== composerKey) { composerKey = key; composer = key ? sessionReply(key, load) : undefined; }
     composer?.show(missed ? undefined : shown);
@@ -96,7 +98,7 @@ export function sessionsPanel(tools: Tools) {
           note([nameOf(shown.agent), shown.project, shown.branch, shown.machine].filter(Boolean).join(" · ")),
           tag("div", "lab-actions", {}, tag("code", "lab-code", {}, shown.resume_command), button(t("copy"), () => navigator.clipboard.writeText(shown.resume_command), { small: true })),
           missed ? note(t("sessionGone")) : null),
-        review, watch,
+        review, watch, takeover,
         ...shown.turns.map(row => tag("section", "lab-turn", {}, tag("time", "ds-mono-label", {}, when(row.at)),
           row.user ? tag("div", "lab-turn-said", { "data-who": "owner" }, tag("span", "ds-mono-label", {}, t("owner")), prose(row.user)) : null,
           row.assistant ? tag("div", "lab-turn-said", {}, tag("span", "ds-mono-label", {}, nameOf(shown.agent)), prose(row.assistant)) : null)),

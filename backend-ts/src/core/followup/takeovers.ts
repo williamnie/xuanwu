@@ -3,28 +3,30 @@ import type { AppTakeover } from "../../app/appSubjectsContract.ts";
 import type { Core } from "../core.ts";
 import type { Cause } from "../gateRows.ts";
 import type { Action } from "../package.ts";
-import type { ChangeFacts, ChangeTransport } from "../packages/delivery/changeTypes.ts";
+import type { ChangeFacts, ChangeTransport, OriginalSessionGuard } from "../packages/delivery/changeTypes.ts";
 import type { ReviewInput, ReviewTarget } from "../packages/delivery/reviewTypes.ts";
 import { subjectVersion } from "../subjects.ts";
 import { parseRef, Refused, type Turn } from "../turn.ts";
 import { todoVersion } from "./todos.ts";
 
 export interface SessionActivity extends ReviewTarget {
-  agent: string; id: string; promptAt: number; stopAt: number; busy?: boolean; pending: boolean; lastOwner?: string;
+  agent: string; id: string; promptAt: number; stopAt: number; busy?: boolean; pending: boolean; lastOwner?: string; version?: string;
 }
 type Repository = NonNullable<ReviewInput["expected"]>;
 type Takeover = {
   v: 1; kind: "takeover"; key: string; binding: string; target: ReviewTarget; repository: Repository; instruction: string;
-  actionId?: number; stage: "proposed" | "waiting" | "editing"; checkpoint?: string; job?: number; approvedDevice?: string;
+  actionId?: number; stage: "proposed" | "waiting" | "editing"; openedPromptAt?: number; checkpoint?: string; job?: number;
+  deliveryId?: string; approvedDevice?: string;
 };
 type Row = { id: number; rev: number; version: number; session_task: string; next_at: number | null; known: string; state: string };
-type Proof = { checkpoint: string; fingerprint: string };
+type Proof = { session: OriginalSessionGuard; fingerprint: string };
 
 const project = ({ root, gitDir, commonDir, branch, objectFormat }: Repository): Repository => ({ root, gitDir, commonDir, branch, objectFormat });
 const versionOf = (row: Row) => todoVersion(row.id, row.rev, row.version);
 const taskOf = (row: Row) => JSON.parse(row.session_task) as Takeover;
 const bindingOf = (seen: SessionActivity) => subjectVersion([seen.nodeId, seen.agent, seen.id]);
-const checkpointOf = (seen: SessionActivity) => subjectVersion([seen.cwd, seen.promptAt, seen.stopAt, seen.lastOwner]);
+export const checkpointOf = (seen: Pick<SessionActivity, "cwd" | "promptAt" | "stopAt" | "lastOwner">) =>
+  subjectVersion([seen.cwd, seen.promptAt, seen.stopAt, seen.lastOwner]);
 const ready = (seen: SessionActivity) => !seen.pending && seen.busy === false && seen.promptAt > 0 && seen.stopAt >= seen.promptAt && !!seen.lastOwner;
 const localOnly = /(?:\bgit\s+(?:push|commit)\b|\b(?:gh|glab)\s+(?:pr|mr)\s+(?:create|merge)\b|(?:推送|部署|上线|发布|提交)(?:到|给)|推上去)/i;
 
@@ -42,10 +44,10 @@ export class Takeovers {
     const found = await this.core.delivery?.selection(input.subjectKey, this.shutdown.signal);
     const seen = await this.activity(input.subjectKey);
     if (!found || !seen || found.target.nodeId !== seen.nodeId || found.target.cwd !== seen.cwd ||
-      input.version !== subjectVersion([input.subjectKey, found.target, found.identity])) throw new Refused("没能确认你原来的会话和仓库");
-    if (seen.nodeId !== "local") throw new Refused("这台远端电脑还不能安全接手修改");
+      input.version !== seen.version && input.version !== subjectVersion([input.subjectKey, found.target, found.identity])) throw new Refused("没能确认你原来的会话和仓库");
+    if (!this.core.changes?.canTakeover(seen.nodeId)) throw new Refused("这台电脑还不能安全接手修改");
     return { v: 1, kind: "takeover", key: input.subjectKey, binding: bindingOf(seen),
-      target: found.target, repository: found.identity, instruction, stage: "proposed" } satisfies Takeover;
+      target: found.target, repository: found.identity, instruction, openedPromptAt: seen.promptAt, stage: "proposed" } satisfies Takeover;
   }
 
   register(task: Takeover, channel: string) {
@@ -92,6 +94,15 @@ export class Takeovers {
     return this.core.store.get<Row>("select * from todos where id=? and state='open' and takeover_key is not null", id);
   }
   private rows() { return this.core.store.all<Row>("select * from todos where state='open' and takeover_key is not null order by id"); }
+  read(key: string) {
+    const id = /^todo:([1-9]\d{0,15})$/.exec(key)?.[1];
+    const row = id && this.core.store.get<Row>("select * from todos where id=? and takeover_key is not null", Number(id));
+    if (!row) return undefined;
+    const task = taskOf(row), job = task.deliveryId ? this.core.changes?.currentJob(task.deliveryId) : task.job;
+    return { state: row.state, stage: task.stage, instruction: task.instruction, sessionKey: task.key, known: row.known,
+      nextAt: row.state === "open" ? row.next_at : null, job: job ? `J${job}` : undefined,
+      action: task.actionId ? `A${task.actionId}` : undefined };
+  }
   private current(row: Row) {
     if (this.core.dead) return undefined;
     const found = this.row(row.id);
@@ -153,6 +164,7 @@ export class Takeovers {
     const seen = await this.activity(task.key);
     if (!this.current(row)) return;
     if (!seen || bindingOf(seen) !== task.binding || seen.cwd !== task.target.cwd) return this.defer(row, "暂时看不到原会话，一会儿再查");
+    if (task.openedPromptAt !== undefined && task.openedPromptAt !== seen.promptAt) return this.finish(row, "主人已给原会话新的交代，这次接手还没开始");
     if (!ready(seen)) return this.defer(row, seen.busy || seen.pending ? "正在等你的原会话停下" : "还没确认最后一句交代和停下的状态");
     const checkpoint = checkpointOf(seen);
     const got = await this.transport.inspectTarget({ v: 1, probeId: crypto.randomUUID(), nodeId: task.target.nodeId, cwd: task.target.cwd, block: [],
@@ -161,7 +173,8 @@ export class Takeovers {
     if (!got.ok || got.kind !== "local" || !got.facts.head || !got.facts.dirty || typeof got.facts.hasRemote !== "boolean"
       || subjectVersion(project(got.facts)) !== subjectVersion(task.repository)) return this.finish(row, "仓库或分支已经变了，先保留现场");
     if (got.facts.dirty.length) return this.finish(row, "工作区或暂存区有改动，归属还没核实。现有改动都保留");
-    const proof: Proof = { checkpoint, fingerprint: changeSnapshot({ ...got.facts, dirty: got.facts.dirty, hasRemote: got.facts.hasRemote }) };
+    const proof: Proof = { session: { id: seen.id, agent: seen.agent, checkpoint },
+      fingerprint: changeSnapshot({ ...got.facts, dirty: got.facts.dirty, hasRemote: got.facts.hasRemote }) };
     const again = await this.activity(task.key);
     if (!this.current(row)) return;
     if (!again || bindingOf(again) !== task.binding || !ready(again) || checkpointOf(again) !== checkpoint) return this.defer(row, "你刚动过原会话，继续等它停下");
@@ -171,7 +184,8 @@ export class Takeovers {
       if (!this.current(row)) return;
       const job = changes.openTakeover(task.instruction, task.target, act.id, row.id, row.rev, proof);
       this.core.todos.updateSessionTask(row.id, versionOf(row), {
-        session_task: JSON.stringify({ ...task, stage: "editing", checkpoint, job }), next_kind: "do_now", next_text: "在新会话里修改并核对",
+        session_task: JSON.stringify({ ...task, stage: "editing", checkpoint, job, deliveryId: changes.forJob(job)?.deliveryId }),
+        next_kind: "do_now", next_text: "在新会话里修改并核对",
         next_at: this.core.clock.now() + 3000, known: "我接了，先在新会话里改，改动留在本机",
       });
       this.core.record("system", "我接了，先在新会话里改。改动留在本机。", "接手");
@@ -179,8 +193,9 @@ export class Takeovers {
   }
 
   private async monitor(row: Row, task: Takeover) {
-    if (!task.job) return this.finish(row, "找不到当时的编辑器，先保留现场");
-    const view = this.core.changes?.forJob(task.job);
+    const job = task.deliveryId ? this.core.changes?.currentJob(task.deliveryId) : task.job;
+    if (!job) return this.finish(row, "找不到当时的编辑器，先保留现场");
+    const view = this.core.changes?.forJob(job);
     if (view && ["blocked", "failed", "delivered", "stopped", "manual"].includes(view.phase)) {
       return this.finish(row, view.reason ?? "这次修改已交回", view.phase === "delivered" ? "done" : "stopped");
     }
@@ -192,7 +207,7 @@ export class Takeovers {
     }
     const note = seen ? "主人回到了原会话，接手已收回" : "暂时核实不了原会话，接手已收回";
     this.finish(row, note);
-    const stopped = await this.core.jobs.stopResult(task.job);
+    const stopped = await this.core.jobs.stopResult(job);
     if (!this.core.dead) this.core.record("system", `${note}。${stopped.text}。现场保留。`, "接手");
   }
 }

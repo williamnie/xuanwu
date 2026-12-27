@@ -4,7 +4,7 @@ import type { Core } from "../../core.ts";
 import type { JobState } from "../../package.ts";
 import { Refused } from "../../turn.ts";
 import { forbidsCommit } from "../code.ts";
-import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
+import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport, OriginalSessionGuard } from "./changeTypes.ts";
 import { createDeliveryStore } from "./store.ts";
 import { type ChangeCheck, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
 import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
@@ -21,7 +21,7 @@ interface ChangeRow {
 }
 interface Request {
   source: "chat" | "issue" | "followup"; act: string; limit: ChangeLimit; original: string; task: string; error?: string;
-  takeover?: { checkpoint: string; fingerprint: string; actionId: number };
+  takeover?: { fingerprint: string; actionId: number; session: OriginalSessionGuard };
   target: ChangeTarget; args: Record<string, unknown>; issue?: { id: number; rev: number };
   from: { todo?: number; byOwner: boolean; turn?: number };
 }
@@ -44,7 +44,6 @@ function parseTask(original: string): { task: string; error?: string } {
 }
 const matches = (old: ChangeFacts, after: ChangeFacts) => old.root === after.root && old.gitDir === after.gitDir
   && old.commonDir === after.commonDir && old.branch === after.branch && old.objectFormat === after.objectFormat;
-
 export class Changes {
   private readonly pending = new Set<string>();
   private readonly observations = new Map<string, Set<Promise<void>>>();
@@ -97,7 +96,7 @@ export class Changes {
     queueMicrotask(() => this.kick(row));
     return row.job_id;
   }
-  openTakeover(task: string, target: ChangeTarget, actionId: number, todo: number, rev: number, proof: { checkpoint: string; fingerprint: string }): number {
+  openTakeover(task: string, target: ChangeTarget, actionId: number, todo: number, rev: number, proof: { session: OriginalSessionGuard; fingerprint: string }): number {
     const gate = this.core.gate.row(actionId);
     if (!gate || gate.state !== "done" || gate.action !== "takeover_edit" || gate.todo !== todo || JSON.parse(gate.args).rev !== rev) {
       throw new Refused("接手的开工批准已经失效");
@@ -165,6 +164,8 @@ export class Changes {
     });
   }
   owns(id: number): boolean { return !!this.job(id); }
+  currentJob(deliveryId: string) { return this.row(deliveryId)?.job_id; }
+  canTakeover(nodeId: string) { return nodeId === "local" || this.transport.remoteChanges?.supports(nodeId) === true; }
   stoppable(todo?: number): number[] {
     return this.core.store.all<ChangeRow>("select * from deliveries where kind='change' and phase not in ('stopped','failed','blocked','delivered','manual')")
       .filter(row => todo === undefined || requestOf(row).from.todo === todo).map(row => row.job_id);
@@ -251,7 +252,6 @@ export class Changes {
     for (const row of this.core.store.all<ChangeRow>("select * from deliveries where kind='change' and phase in ('preparing','editing','unknown','capturing','verifying','reviewing') order by updated_at limit 50")) this.kick(row);
   }
   close(): void { this.abort.abort(); }
-
   private kick(row: ChangeRow): void {
     if (this.core.dead || this.pending.has(row.delivery_id)) return;
     if ((row.phase === "editing" || row.phase === "unknown") && requestOf(row).target.nodeId !== "local") { this.poll(row); return; }
@@ -338,8 +338,8 @@ export class Changes {
     if (before.hasRemote && !preflight) return this.end(row, "blocked", "还没核清推上去会不会自动上线，先把风险说清再改");
     if (target.nodeId !== "local" && !this.transport.remoteChanges) return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
     const takeover = request.takeover;
-    if (takeover && (changeSnapshot(before) !== takeover.fingerprint || !request.from.todo ||
-      !await core.takeovers?.mayLaunch(request.from.todo, takeover.actionId, takeover.checkpoint))) {
+    if (takeover && (!repair && changeSnapshot(before) !== takeover.fingerprint || !request.from.todo ||
+      !await core.takeovers?.mayLaunch(request.from.todo, takeover.actionId, takeover.session.checkpoint))) {
       if (!core.dead) this.end(row, "blocked", "接手前工作区或本人会话已经变了，没有开工");
       return;
     }
@@ -357,7 +357,7 @@ export class Changes {
     if (!reserved) return;
     if (!this.attempt(reserved)?.baseline_json) return this.end(reserved, "blocked", "同一个项目上还有一件事没核清，暂时不派第二个");
     if (target.nodeId !== "local") {
-      const start = editStart(this.link(reserved), target, request.args, before, limit, request.act, request.task, repair?.author);
+      const start = editStart(this.link(reserved), target, request.args, before, limit, request.act, request.task, repair?.author, takeover?.session);
       const outcome = await this.transport.remoteChanges!.start(start).catch(() => undefined);
       if (outcome) this.remoteResult(reserved, outcome);
       return;

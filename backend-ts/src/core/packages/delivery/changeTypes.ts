@@ -11,6 +11,7 @@ export interface ChangeTransport {
   inspectTarget(input: unknown, signal?: AbortSignal): Promise<InspectResult>;
   changePreflight?(target: ChangeTarget, before: ChangeFacts): Promise<{ profile: ReleaseProfile; remoteBefore: string | null } | undefined>;
   remoteChanges?: {
+    supports(nodeId: string): boolean;
     start(input: ChangeStart): Promise<ChangeReceipt>;
     status(link: ReviewLink): Promise<ChangeReceipt>;
     stop(link: ReviewLink): Promise<ChangeReceipt>;
@@ -25,6 +26,7 @@ export interface ChangeBinding {
   limit: ChangeLimit;
   author?: ChangeAuthor;
 }
+export interface OriginalSessionGuard { id: string; agent: string; checkpoint: string }
 export interface ChangeAuthor { jobRef: string; agent: string; thread: string }
 export interface ChangeObservation {
   thread?: string;

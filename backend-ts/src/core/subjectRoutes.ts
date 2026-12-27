@@ -47,6 +47,10 @@ export async function readSubjects(core: Core, path: string, url: URL, owner: Su
     const detail = key && core.sessionTasks?.read(key);
     return detail ? json(detail) : notFound();
   }
+  if (view === "takeover") {
+    const detail = key && core.takeovers?.read(key);
+    return detail ? json(detail) : notFound();
+  }
   if (view === "snoozeOptions") {
     const options = core.snoozes.options(url.searchParams.get("cardId") ?? key ?? "");
     return options ? json(options) : notFound();

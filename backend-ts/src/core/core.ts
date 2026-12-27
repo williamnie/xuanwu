@@ -218,6 +218,7 @@ export class Core {
       announce: text => { this.record("system", text, "程序"); this.changed(); },
       tell: (text, key) => { if (this.packages.includes(pack)) this.deliver({ who: "feed", name: pack.page?.name ?? pack.id, channel: "程序", body: text, key }); },
       observe: records => { if (!this.dead && this.packages.includes(pack)) { this.store.tx(() => this.watches.receive(records)); this.changed(); } },
+      sessionStopped: key => { if (!this.dead && this.packages.includes(pack)) this.sessionTasks?.nudge(key); },
       changed: () => this.changed(),
     };
   }
