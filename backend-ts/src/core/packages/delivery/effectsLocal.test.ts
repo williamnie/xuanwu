@@ -94,12 +94,21 @@ test("配对手机点了以后，只有原作者续接推到假远端，核对�
   }, change.attemptId);
   await wait(() => opened.core.changes!.forJob(1)?.phase === "ready");
   const source = opened.core.changes!.effectSource(change.deliveryId)!;
+  const getFeed = () => fetch(`http://127.0.0.1:${new URL(door!.url!).port}/api/app/feed`, { headers: { authorization: `Bearer ${token}` } })
+    .then(answer => answer.json() as Promise<{ items: Array<{ card?: { id: string; updated_at: string; intent?: string; choices?: Array<{ id: string }> } }> }>);
+  const before = await getFeed();
+  const ready = before.items.find(one => one.card?.intent === "delivery_ready")?.card;
+  expect(ready?.choices?.map(one => one.id)).toEqual(["push"]);
+  expect((await post(`cards/${ready!.id}/decision`, { decision: "approve", choice_id: "deploy", expected_updated_at: ready!.updated_at })).status).toBe(409);
+  expect((await post(`cards/${ready!.id}/decision`, { decision: "approve", choice_id: "push", expected_updated_at: ready!.updated_at })).status).toBe(200);
+  expect(git(far, "rev-parse", ref)).toBe(a);
   const prepared = await post("subject", { op: "prepareEffect", subjectKey: `delivery:${change.deliveryId}`,
     version: source.version, requestId: "prepare-fixture-1", kind: "push" });
   expect(prepared.status).toBe(200);
   const { result } = await prepared.json() as { result: { effectId: string; actionRef: string } };
   expect(git(far, "rev-parse", ref)).toBe(a);
-  const feed = await (await fetch(`http://127.0.0.1:${new URL(door!.url!).port}/api/app/feed`, { headers: { authorization: `Bearer ${token}` } })).json() as { items: Array<{ card?: { id: string; updated_at: string } }> };
+  const feed = await getFeed();
+  expect(feed.items.some(one => one.card?.intent === "delivery_ready")).toBe(false);
   const card = feed.items.find(one => one.card?.id === result.actionRef)!.card!;
   expect((await post(`cards/${card.id}/decision`, { decision: "approve", expected_updated_at: card.updated_at })).status).toBe(200);
   await wait(() => opened.core.effects!.get(result.effectId)?.verified === "pass");
