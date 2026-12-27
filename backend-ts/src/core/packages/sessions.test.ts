@@ -218,3 +218,21 @@ test("几千条会话记录，没变过的不重读；变了的马上看得到",
   put(7, at(1));
   expect(sessions.recent(7)[0].id).toBe("many-7");
 });
+
+test("日报读到超长工具输出时网页仍能响应，跨块的首问和末尾无换行的答复保留", async () => {
+  const { home, codex, core } = await owner();
+  const end = core.clock.now(), sessions = openSessions({ home, rules: () => ({}), now: () => end });
+  const row = (role: string, text: string) => JSON.stringify({ type: "response_item", timestamp: new Date(end - 1000),
+    payload: { type: "message", role, phase: "final_answer", content: [{ type: "text", text }] } });
+  writeFileSync(codex, row("user", "查验收结果").replace('"message"', '"message"' + " ".repeat(300_000)) + '\n{"type":"tool","output":"');
+  const part = "a".repeat(1024 * 1024);
+  for (let i = 0; i < 41; i++) appendFileSync(codex, part);
+  appendFileSync(codex, '"}\n' + row("assistant", "已核实"));
+  let served = false;
+  const timer = setTimeout(() => { served = true; }, 0);
+  try {
+    const rows = await sessions.daily([end - 3600_000, end + 1]);
+    expect(served).toBe(true);
+    expect(rows.find(one => one.id === CODEX)).toMatchObject({ request: "查验收结果", result: "已核实" });
+  } finally { clearTimeout(timer); }
+});
