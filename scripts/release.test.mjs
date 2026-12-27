@@ -329,7 +329,8 @@ test('release manifest enforces tag format, changelog, and target metadata', asy
     ], { encoding: 'utf8' });
     assert.equal(core.status, 0, core.stderr);
     const packaged = JSON.parse(await readFile(output, 'utf8'));
-    assert.deepEqual(packaged.targets, manifest.targets);
+    // 名字不能和老玄武的包一样：v0.4.5 的安装脚本认不出新包，会照老办法装坏。
+    assert.deepEqual(packaged.targets, [{ asset: 'xuanwu-core_darwin_arm64.tar.gz', target: 'bun-darwin-arm64' }]);
     assert.equal(packaged.source_of_truth, 'xuanwu.db');
     assert.doesNotMatch(packaged.rollback, /runner\.db/);
   } finally {

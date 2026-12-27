@@ -92,7 +92,7 @@ function machine(t, os) {
   fake('launchctl', service);
   fake('systemctl', service);
   function release(version) {
-    const asset = 'xuanwu_' + os.toLowerCase() + '_arm64.tar.gz';
+    const asset = 'xuanwu-core_' + os.toLowerCase() + '_arm64.tar.gz';
     const pkg = path('pkg');
     write(join(pkg, 'xuanwu'), '#!/bin/sh\necho xuanwu ' + version + '\n');
     write(join(pkg, 'xuanwu.release'), version + '\nrevision\nbun-' + os.toLowerCase() + '-arm64\n');

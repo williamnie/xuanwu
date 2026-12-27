@@ -287,4 +287,7 @@ test("ACP 发取消没有回音，不能拿本地超时当成确认停干净", a
   run.done.catch(() => {});
   await waitFor(() => started && provider.runtimeStatus().active_sessions === 1);
   expect(await run.stop()).toBe(false);
+  expect(await run.stop()).toBe(false);
+  await provider.stop!(); // 进程真退了，再停一次就算停干净
+  expect(await run.stop()).toBe(true);
 });

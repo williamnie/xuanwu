@@ -131,6 +131,27 @@ void main() {
       addTearDown(legacy.close);
       await HubFeedRepository(legacy).say('旧版兼容');
     });
+
+    test('没等到回音原样再发，编号不变；发成了再说一遍是新的一句', () async {
+      final keys = <String?>[];
+      var fail = true;
+      final hub = client((r) {
+        keys.add(r.headers['Idempotency-Key']);
+        return fail ? http.Response('{"message":"busy"}', 503) : http.Response('{"ok":true}', 200, headers: {'content-type': 'application/json'});
+      });
+      addTearDown(hub.close);
+      final repo = HubFeedRepository(hub);
+      await expectLater(repo.say('继续'), throwsA(isA<HubRequestFailed>()));
+      await expectLater(repo.say('先停下'), throwsA(isA<HubRequestFailed>()));
+      await expectLater(repo.say('继续'), throwsA(isA<HubRequestFailed>()));
+      fail = false;
+      await repo.say('继续');
+      await repo.say('继续');
+      expect(keys[0], isNotEmpty);
+      expect(keys[1], isNot(keys[0]));
+      expect(keys[3], keys[2]);
+      expect(keys[4], isNot(keys[3]));
+    });
   });
 
   group('hub failure messages', () {

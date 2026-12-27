@@ -6,11 +6,10 @@ let b: Bench;
 afterEach(() => b?.dispose());
 
 for (const [first, days] of [
-  ["2027-01-31T09:00", ["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"]],
-  ["2027-01-30T09:00", ["2027-02-28", "2027-03-30", "2027-04-30", "2027-05-30"]],
+  ["2027-12-31T09:00", ["2028-01-31", "2028-02-29", "2028-03-31", "2028-04-30"]],
+  ["2027-12-30T09:00", ["2028-01-30", "2028-02-29", "2028-03-30", "2028-04-30"]],
 ] as const) test(`每月 ${first.slice(8, 10)} 号的提醒，过了短的月份还回到原来那天`, async () => {
   b = await bench();
-  b.clock.set(new Date("2027-01-15T09:00").getTime());
   const { alarms } = b.core;
   alarms.set({ at: new Date(first).getTime(), why: "交房租", say: "交房租", repeat: "monthly", byOwner: true });
   const seen: string[] = [];

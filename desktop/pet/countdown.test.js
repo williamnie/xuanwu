@@ -37,3 +37,15 @@ test("开着的桌宠优先使用刚推来的语言，不用重新握手", () =>
   expect(display("zh-CN", 3, "en-US").left).toBe("Starts in 3s");
   expect(display("en-US", 3, "zh-CN").left).toBe("3 秒后开始");
 });
+
+test("玄武重启后倒计时换了新版本，桌宠要再报一次看见了，带上是哪个版本", async () => {
+  const calls = [], state = { urgentCursor: "A1", status: {} };
+  const report = new Function("state", "document", "go", "requestAnimationFrame", `
+    const isCountdown = card => card.intent === "countdown", render = () => {}, dismissKey = card => card.id + "@" + card.updated_at;
+    ${urgent}
+    return reportCountdowns;
+  `)(state, { visibilityState: "visible" }, { call: async (...args) => { calls.push(args); return "{}"; } }, run => run());
+  const card = updated_at => [{ id: "A1", intent: "countdown", updated_at }];
+  for (const version of ["v1", "v1", "v2", "v2"]) report(card(version));
+  expect(calls).toEqual([["Shown", "A1", "v1"], ["Shown", "A1", "v2"]]);
+});

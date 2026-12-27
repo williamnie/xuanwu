@@ -17,7 +17,7 @@ async function open(steps: FauxResponseStep[]) {
   const pair = async (name: string) => {
     const uri = new URL((await (await post("pair", { name, kind: "phone" })).json() as { uri: string }).uri);
     const base = `http://127.0.0.1:${new URL(uri.searchParams.get("hub")!).port}/api/app/messages`, authorization = `Bearer ${uri.searchParams.get("token")}`;
-    return (body: object, accept = "application/json") => fetch(base, { method: "POST", headers: { authorization, accept, "content-type": "application/json" }, body: JSON.stringify(body) });
+    return (text: string, key?: string, accept = "application/json") => fetch(base, { method: "POST", headers: { authorization, accept, "content-type": "application/json", ...(key ? { "idempotency-key": key } : {}) }, body: JSON.stringify({ text }) });
   };
   return { post, pair };
 }
@@ -26,24 +26,24 @@ const spoken = () => lab!.core.store.all("select text from conversation where ho
 test("手机没等到回音，同一个编号再发一次：只记一句，还是答原来那句；别的设备用了同样的编号不受影响", async () => {
   const { pair } = await open([say("好"), say("好"), say("好")]);
   const [phone, other] = [await pair("手机"), await pair("平板")];
-  const text = "跟小林说我晚到十分钟", client_message_id = "m1";
-  const first = await (await phone({ text, client_message_id })).json() as { turn_id: string };
+  const text = "跟小林说我晚到十分钟";
+  const first = await (await phone(text, "m1")).json() as { turn_id: string };
   await lab!.core.idle();
-  const again = await phone({ text, client_message_id });
+  const again = await phone(text, "m1");
   expect(again.status).toBe(200);
   expect(await again.json()).toMatchObject({ ok: true, turn_id: first.turn_id });
-  expect(await (await phone({ text, client_message_id }, "text/event-stream")).text()).toContain("event: completed");
+  expect(await (await phone(text, "m1", "text/event-stream")).text()).toContain("event: completed");
   expect(spoken()).toEqual([text]);
-  await other({ text, client_message_id });
-  await phone({ text, client_message_id: "m2" });
-  await phone({ text });
+  await other(text, "m1");
+  await phone(text, "m2");
+  await phone(text);
   expect(spoken()).toHaveLength(4);
-  expect((await phone({ text, client_message_id: "x".repeat(200) })).status).toBe(400);
+  expect((await phone(text, "x".repeat(200))).status).toBe(400);
 });
 
 test("正在想的时候在网页上按全停：手机那边马上收尾，不再转十分钟", async () => {
   const { post, pair } = await open([async () => { await Bun.sleep(500); return say("晚了"); }]);
-  const stream = await (await pair("手机"))({ text: "慢慢想" }, "text/event-stream");
+  const stream = await (await pair("手机"))("慢慢想", undefined, "text/event-stream");
   await Bun.sleep(100);
   await post("stop", { ref: "all" });
   expect(await stream.text()).toContain("event: completed");
