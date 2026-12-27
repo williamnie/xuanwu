@@ -1,0 +1,108 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Devices } from "../../app/devices.ts";
+import { Door } from "../../app/door.ts";
+import { bench, type Bench } from "../../exam/bench.ts";
+import type { Coder } from "../code.ts";
+import { openHands } from "../node/hands.ts";
+import { Nodes } from "../node/nodes.ts";
+import { readRemoteFacts } from "../node/remoteFacts.ts";
+import { Projects } from "../projects/book.ts";
+
+let dir = "", lab: Bench | undefined, door: Door | undefined, nodes: Nodes | undefined, projects: Projects | undefined;
+afterEach(() => {
+  door?.close(); lab?.dispose(); nodes?.close(); projects?.close();
+  lab = door = nodes = projects = undefined;
+  if (dir) rmSync(dir, { recursive: true, force: true });
+});
+
+test("配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好", async () => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-local-effect-")));
+  const repo = join(dir, "repo"), far = join(dir, "bare.git"), hub = join(dir, "hub");
+  mkdirSync(repo);
+  const git = (cwd: string, ...args: string[]) => {
+    const got = Bun.spawnSync(["git", ...args], { cwd, stderr: "pipe" });
+    if (got.exitCode) throw new Error(got.stderr.toString());
+    return got.stdout.toString().trim();
+  };
+  git(dir, "init", "-q", "--bare", far);
+  git(repo, "init", "-qb", "main");
+  git(repo, "config", "user.name", "Fixture");
+  git(repo, "config", "user.email", "fixture@example.invalid");
+  writeFileSync(join(repo, "export.md"), "没定义时间单位\n");
+  git(repo, "add", "export.md");
+  git(repo, "commit", "-qm", "A");
+  const ref = "refs/heads/main", a = git(repo, "rev-parse", "HEAD");
+  git(repo, "remote", "add", "origin", far);
+  git(repo, "push", "origin", ref);
+  let edits = 0, pushes = 0;
+  const coder: Coder = { id: "codex", name: "Fixture", strictResume: true, run(job) {
+    if (job.requireExistingSession) {
+      expect(job.thread).toBe("author-of-export");
+      expect(job.cwd).toBe(repo);
+      const current = git(repo, "rev-parse", "HEAD");
+      expect(job.prompt).toContain(current);
+      expect(job.prompt).toContain(ref);
+      git(repo, "push", "origin", `${current}:${ref}`);
+      pushes++;
+      job.step({ said: "返回了" });
+    } else {
+      edits++;
+      writeFileSync(join(repo, "export.md"), "时间单位是秒\n");
+      git(repo, "add", "export.md");
+      git(repo, "commit", "-qm", "B");
+      job.step({ thread: "author-of-export", ran: { command: "bun test export.test.ts", code: 0 }, said: "测试通过" });
+    }
+    return { done: Promise.resolve(), stop: async () => true };
+  } };
+  const hands = await openHands({ dir: hub, home: dir, now: Date.now, rules: () => ({}), coders: () => [coder], isolate: async () => false,
+    remoteFixture: path => path === far });
+  const found = await readRemoteFacts({ nodeId: "local", cwd: "~/repo", block: [], ref, remoteName: "origin", oid: a, resolveOnly: true },
+    { inspect: input => hands.inspectTarget(input, () => undefined), fixture: path => path === far });
+  if (!found.ok) throw new Error("没有识别出假远端");
+  const devices = new Devices(hub, { now: Date.now }), pairs = projects = new Projects(hub, { now: Date.now, here: "本机", reserved: () => [] });
+  pairs.report("本机", dir, [{ path: repo, remote: null, usedAt: Date.now() }], []);
+  pairs.setReleaseProfile(pairs.all()[0].id, { remoteName: "origin", targetKey: found.target.targetKey, ref, trigger: "none" }, "fixture");
+  const there = nodes = new Nodes({ dir: hub, hands, devices, projects: () => pairs, rules: () => ({}), used() {}, changed() {} });
+  let opened: Bench;
+  opened = lab = await bench({ packages: there.packages(), review: there, changes: there,
+    effects: there.effectOptions(id => opened.core.changes?.effectSource(id)) });
+  door = new Door({ core: opened.core, devices, nodes, port: 0, agents: () => ({ agents: [] }), skew: () => 0, used() {}, seen() {},
+    press: { card() { throw new Error("普通卡的批准不能代替交付批准"); }, cancel() {}, stop: async () => "" }, changed() {} });
+  const token = devices.add("测试手机", "phone").token;
+  door.refresh();
+  const post = (path: string, value: unknown) => {
+    const body = JSON.stringify(value);
+    return fetch(`http://127.0.0.1:${new URL(door!.url!).port}/api/app/${path}`, {
+      method: "POST", body, headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) },
+    });
+  };
+  const wait = async (check: () => boolean) => {
+    const end = Date.now() + 6000;
+    while (!check()) { if (Date.now() > end) throw new Error("等不到这次交付"); opened.core.tick(); await Bun.sleep(20); }
+  };
+  const task = "修复导出说明；验收：检查导出时间测试；推上去";
+  opened.core.gate.request("job_code", { project: repo, task, then: "push" }, await opened.turn("owner", task));
+  await opened.pass(6);
+  await wait(() => opened.core.changes!.forJob(1)?.phase === "checking");
+  const change = opened.core.changes!.forJob(1)!;
+  opened.core.changes!.check({
+    deliveryId: change.deliveryId, rev: change.rev, candidateId: change.candidateId!, attemptId: change.attemptId,
+    items: [{ requirementId: "r1", verdict: "pass", reason: "导出测试已覆盖时间单位", refs: [change.evidence[0].id] }],
+  }, change.attemptId);
+  await wait(() => opened.core.changes!.forJob(1)?.phase === "ready");
+  const source = opened.core.changes!.effectSource(change.deliveryId)!;
+  const prepared = await post("subject", { op: "prepareEffect", subjectKey: `delivery:${change.deliveryId}`,
+    version: source.version, requestId: "prepare-fixture-1", kind: "push" });
+  expect(prepared.status).toBe(200);
+  const { result } = await prepared.json() as { result: { effectId: string; actionRef: string } };
+  expect(git(far, "rev-parse", ref)).toBe(a);
+  const feed = await (await fetch(`http://127.0.0.1:${new URL(door!.url!).port}/api/app/feed`, { headers: { authorization: `Bearer ${token}` } })).json() as { items: Array<{ card?: { id: string; updated_at: string } }> };
+  const card = feed.items.find(one => one.card?.id === result.actionRef)!.card!;
+  expect((await post(`cards/${card.id}/decision`, { decision: "approve", expected_updated_at: card.updated_at })).status).toBe(200);
+  await wait(() => opened.core.effects!.get(result.effectId)?.verified === "pass");
+  expect([edits, pushes]).toEqual([1, 1]);
+  expect(git(far, "rev-parse", ref)).toBe(git(repo, "rev-parse", "HEAD"));
+}, 20_000);
