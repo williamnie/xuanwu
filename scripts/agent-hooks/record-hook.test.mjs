@@ -116,6 +116,37 @@ test("本人会话新建文件的原生写入回执只留下路径和内容指�
   assert.equal(parsed.digest, createHash("sha256").update(content).digest("hex"));
 });
 
+test("原生覆盖干净的已跟踪文件可以取证，写前已有未知改动的同类文件不能", t => {
+  const dir = realpathSync(fresh()), cwd = join(dir, "repo"), clean = "clean.md", mixed = "mixed.md";
+  mkdirSync(cwd);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => {
+    const got = spawnSync("git", args, { cwd, encoding: "utf8" });
+    assert.equal(got.status, 0, got.stderr);
+    return got.stdout.trim();
+  };
+  git("init", "-qb", "main");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
+  for (const path of [clean, mixed]) writeFileSync(join(cwd, path), "原版\n");
+  git("add", "--", clean, mixed);
+  git("commit", "-qm", "A");
+  writeFileSync(join(cwd, mixed), "写前已经有别的改动\n");
+  for (const path of [clean, mixed]) {
+    const file = join(cwd, path), content = "本人会话覆盖后的内容\n";
+    const native = (hook_event_name, tool_response) => run(dir, "claude", { session_id: "s1", cwd, hook_event_name, tool_name: "Write",
+      tool_use_id: path.replace(".md", ""), tool_input: { file_path: file, content }, tool_response });
+    native("PreToolUse");
+    writeFileSync(file, content);
+    native("PostToolUse", { type: "update", filePath: file });
+  }
+  const files = readdirSync(dir).filter(one => one.startsWith("newfile-claude-s1-"));
+  assert.equal(files.length, 1);
+  const proof = JSON.parse(readFileSync(join(dir, files[0]), "utf8"));
+  assert.equal(proof.path, clean);
+  assert.equal(proof.base, git("rev-parse", `HEAD:${clean}`));
+});
+
 test("装：原来登记过的命令一字不动，只换脚本；没登记的补上，别人的 hook 不碰", () => {
   const home = fresh(), at = path => join(home, path), read = path => JSON.parse(readFileSync(at(path), "utf8"));
   for (const dir of [".claude", ".codex", ".xuanwu/agent-hooks"]) mkdirSync(at(dir), { recursive: true });
