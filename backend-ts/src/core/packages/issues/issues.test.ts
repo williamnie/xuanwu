@@ -70,6 +70,28 @@ test("外面的 Codex 只能建和改待定的；开始、取消、改别的状�
   expect(lab.jobs.size).toBe(1);
 });
 
+test("项目按登记编号筛选，归档先筛项目再翻页，全局数字照旧", async () => {
+  const lab = await open({ projects: true });
+  lab.seen("linux", "moka", "other");
+  const moka = lab.book.find("moka")!.id;
+  await lab.plan({ project: "/home/me/moka", title: "最早的归档" },
+    { project: "/home/me/moka", title: "在做的任务" }, { project: "/tmp/moka", title: "同名未绑定" },
+    ...Array.from({ length: 22 }, (_, i) => ({ project: "/home/me/other", title: `其他归档 ${i}` })));
+  await lab.drag([1, ...Array.from({ length: 22 }, (_, i) => i + 4)], "cancelled");
+  await lab.drag([2, 3], "queued");
+  const load = async (item: string) => await lab.pack().page!.show!(item) as Board;
+  const archive = await load(`archive?status=cancelled&project=${moka}`);
+  expect(archive.issues.map(one => one.id)).toEqual([1]);
+  expect(archive).toMatchObject({ more: false });
+  const get = async (query: string) => (await (await import("../../subjectRoutes.ts")).readSubjects(lab.bench.core, "subjects",
+    new URL(`http://localhost/api/subjects${query}`), { actor: "fixture", current: () => true })).json();
+  const all = await get(""), bound = await get(`?project=${moka}`);
+  expect(bound.counts).toEqual(all.counts);
+  expect(bound.rows.map((one: { issueId?: number }) => one.issueId)).toContain(2);
+  expect(bound.rows.map((one: { issueId?: number }) => one.issueId)).not.toContain(3);
+  expect((await get("?project=other")).rows.map((one: { issueId?: number }) => one.issueId)).toContain(3);
+});
+
 test("一批要么全建上，要么一个都不建：依赖写错、绕成圈、重名、没写验收，都说清楚哪一个", async () => {
   const lab = await open();
   for (const [bad, word] of [[[{}, { after: ["没有这个"] }], "没有这个"], [[{ after: ["k2"] }, { after: ["k1"] }], "绕成圈"], [[{ title: "一样" }, { title: "一样" }], "一样"], [[{}, { title: "" }], "第 2 个"], [[{ body: "随便写写" }], "验收标准"], [[{ project: "" }], "项目"]] as const) await expect(lab.plan(...bad)).rejects.toThrow(word);
