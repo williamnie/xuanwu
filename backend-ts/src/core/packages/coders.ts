@@ -134,7 +134,7 @@ function payload(event: ProviderEvent): Record<string, any> {
 /** 老执行层的一家，换成派活要的样子。 */
 export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles = threadTitles()): Coder {
   const id = String(provider.id), known = OLD.find(one => one.provider === id)!;
-  return { id: known.id, name: known.name, looks: !("looks" in known),
+  return { id: known.id, name: known.name, looks: !("looks" in known), strictResume: id === "codex" && typeof provider.recover === "function",
     readOnly(cwd, job) {
       if (id !== "codex" || provider.runtimeStatus?.().ready === false) return false;
       try {
@@ -277,6 +277,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       if (event.type === "error" || event.runEvent?.terminal) finish(event.type !== "error" && event.runEvent?.outcome === "succeeded" ? undefined : event.error || event.status || "没说原因");
     };
     const go = async () => {
+      if (asked.requireExistingSession && (id !== "codex" || !thread || !provider.recover)) throw new Error("无法确认接回原来的代码会话");
       const usual = picked(), model = asked.model ?? usual.model, effort = asked.effort ?? usual.effort, issueId = asked.issueId ?? Number(job.replace(/\D/g, ""));
       selected = model;
       const input: ProviderRunInput = { issueId, projectId: "xuanwu-core", cwd, prompt: clean(prompt), model, reasoningEffort: effort, ...(id === "codex" && asked.speed ? { serviceTier: TIER[asked.speed] } : {}), onEvent, policy: policyOf(id, mode, cwd, job, provider.runtimeStatus?.().version ?? "") };
@@ -284,7 +285,8 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
         input.images = asked.images.map(path => ({ type: "localImage", path, detail: "high" }));
       }
       try {
-        know((await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread }, freshSessionPrompt: clean(whole) }) : provider.run(input))).session);
+        know((await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread },
+          ...(asked.requireExistingSession ? { requireExistingSession: true } : { freshSessionPrompt: clean(whole) }) }) : provider.run(input))).session);
       } finally { if (naming) titles.pending.delete(naming); }
     };
     go().catch(error => finish(`${error instanceof Error ? error.message : String(error)}${id === "claude" && !session?.turnId && !trusted(cwd) ? "\nClaude 还没在这个目录里用过，多半是停在“是否信任这个文件夹”。请主人自己在那里打开一次 Claude 点信任，再派" : ""}`));

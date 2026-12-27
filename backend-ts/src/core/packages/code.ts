@@ -34,10 +34,11 @@ export interface Coder {
   looks?: boolean;
   /** 指定版本评审必须能实际强制只读。普通查问能力不能代替。 */
   readOnly?(cwd: string, job: string): boolean;
+  strictResume?: boolean;
   /** false 是模型要在它自己那里定，派活时说了不算。 */
   models?: boolean;
   /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
-  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
+  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
 }
 export interface CodeOptions {
   watchClock?: WatchClock;

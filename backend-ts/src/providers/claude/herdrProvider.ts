@@ -51,7 +51,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
   async recover(input: ProviderRecoveryInput) {
     await this.adopting;
     if (input.images?.length) throw new Error(bt("b.providers.claude.herdrProvider.1"));
-    const { terminal, turn } = await this.submit({ ...input, sessionId: input.session.sessionId }, input.onEvent, input.freshSessionPrompt);
+    const { terminal, turn } = await this.submit({ ...input, sessionId: input.session.sessionId }, input.onEvent, input.freshSessionPrompt, input.requireExistingSession);
     await turn.done;
     return { runId: `herdr:${terminal.id}:${turn.id}`, session: { provider: this.id, sessionId: terminal.id, turnId: turn.id } };
   }
@@ -271,10 +271,11 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     } finally { this.reservations.delete(id); }
   }
 
-  private async submit(input: SessionMessageInput, onEvent?: (event: ProviderEvent) => void, freshSessionPrompt?: string) {
+  private async submit(input: SessionMessageInput, onEvent?: (event: ProviderEvent) => void, freshSessionPrompt?: string, requireExistingSession = false) {
     // 当前只保证原生终端输入，尚未验收运行中输入的消费时机，不把它宣称为 live steer。
     if (input.mode === "steer") throw new Error(bt("b.providers.claude.herdrProvider.14"));
     let terminal = this.terminals.get(input.sessionId);
+    if (requireExistingSession && (!terminal?.ready || terminal.turn || terminal.cwd !== input.cwd)) throw new Error("Claude author session is unavailable, busy or has a different cwd");
     // 重启前就在进行的一轮没有调用方；续跑等它按 Stop + idle 收尾（或超时关闭）后再输入，不并发写终端。
     if (terminal?.turn?.adopted) {
       await terminal.turn.done.catch(() => {});

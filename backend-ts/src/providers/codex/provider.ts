@@ -1,4 +1,5 @@
 import { CodexLoginError } from "../../pi/runtime/codexLoginCredentials.ts";
+import { realpathSync } from "node:fs";
 import { CodexAdapter } from "./adapter.ts";
 import { providerSessionStartedEvent } from "../core/sessionLifecycle.ts";
 import type { ExecutorProvider, ApprovalDecision, InterruptInput, ProviderRecoveryInput, ProviderRunInput, ProviderRunResult, SessionCreateInput, SessionCreateResult, SessionListInput, SessionListResult, SessionMessageInput, SessionMessageResult, ProviderEvent } from "../types.ts";
@@ -173,7 +174,12 @@ export class CodexExecutorProvider implements ExecutorProvider {
     let forwarding: ReturnType<CodexExecutorProvider["forwardRunEvents"]>;
     try {
       const initialized = await this.adapter.initialize();
+      if (input.requireExistingSession) {
+        if (input.session.provider !== this.id) throw new Error("Codex strict recovery provider does not match");
+        this.assertOriginalThread(input, await this.adapter.readThread(input.session.sessionId, { includeTurns: false }));
+      }
       const session = await this.adapter.resumeThread(input.session.sessionId);
+      if (input.requireExistingSession) this.assertOriginalThread(input, session);
       const threadID = session.provider_session_id || input.session.sessionId;
       lease.bind(threadID);
       input.onEvent?.(providerSessionStartedEvent(this.id, threadID, {
@@ -197,6 +203,17 @@ export class CodexExecutorProvider implements ExecutorProvider {
       lease.release();
       throw error;
     }
+  }
+
+  private assertOriginalThread(input: ProviderRecoveryInput, thread: ThreadSummary): void {
+    if (thread.provider_session_id !== input.session.sessionId || thread.ephemeral) throw new Error("Codex strict recovery thread does not match");
+    let same = false;
+    if (typeof thread.cwd === "string") {
+      try { same = realpathSync(thread.cwd) === realpathSync(input.cwd); } catch { /* 原目录已不可核对。 */ }
+    }
+    if (!same) throw new Error("Codex strict recovery cwd does not match");
+    const state = typeof thread.status === "object" && thread.status ? (thread.status as { type?: string }).type : thread.status;
+    if (state !== "idle" && state !== "notLoaded") throw new Error("Codex author session is busy or its status is unknown");
   }
 
   async listModels(): Promise<unknown> {
