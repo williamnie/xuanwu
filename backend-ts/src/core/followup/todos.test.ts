@@ -13,17 +13,17 @@ const call = async (b: Bench, args: object) => {
 
 test("只记进度不会丢检查和报告，清检查也只清那一项", async () => {
   const b = lab = await bench({ timeZone: "Asia/Shanghai" });
-  b.clock.set(Date.UTC(2027, 2, 8, 2));
+  b.clock.set(Date.UTC(2027, 2, 10, 2));
   await b.turn("owner", "下午看看复测，明早不管怎样都告诉我");
   expect(await call(b, {
     title: "跟复测", want: "对方试新版", next: "wait_for", next_step: "等复测",
-    next_at: "2027-03-08 14:00", report_by: "2027-03-09 09:00",
+    next_at: "2027-03-10 14:00", report_by: "2027-03-11 09:00",
   })).toContain("T1");
   const clocks = () => b.core.store.all("select id,purpose,at,state from alarms where todo=1 and state='set' order by purpose");
   const original = clocks();
   expect(original).toEqual([
-    { id: expect.any(Number), purpose: "check", at: Date.UTC(2027, 2, 8, 6), state: "set" },
-    { id: expect.any(Number), purpose: "report", at: Date.UTC(2027, 2, 9, 1), state: "set" },
+    { id: expect.any(Number), purpose: "check", at: Date.UTC(2027, 2, 10, 6), state: "set" },
+    { id: expect.any(Number), purpose: "report", at: Date.UTC(2027, 2, 11, 1), state: "set" },
   ]);
   await b.turn("result", "对方收到测试包", { followsUp: true });
   expect(await call(b, { id: "T1", known: "对方已收，没试完" })).toContain("T1");
@@ -32,7 +32,7 @@ test("只记进度不会丢检查和报告，清检查也只清那一项", async
   expect(clocks()).toEqual([original[1]]);
   await b.reboot();
   expect(clocks()).toEqual([original[1]]);
-  b.clock.set(Date.UTC(2027, 2, 9, 1, 0, 1));
+  b.clock.set(Date.UTC(2027, 2, 11, 1, 0, 1));
   b.core.tick();
   await b.reboot();
   const rows = b.core.store.all("select text from conversation where channel='承诺报告'");

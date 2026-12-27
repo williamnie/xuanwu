@@ -21,7 +21,7 @@ export async function stopOne(core: Core, ref: Ref, why: string, turn?: Turn): P
   if (todo.state === "done") return t("T{0} 已经办完了，没有要停的", ref.id);
   const lines = [t("T{0} {1} 停了", ref.id, todo.title), ...core.halt(ref.id)];
   store.tx(() => {
-    store.run("update todos set state='stopped', updated_at=? where id=? and state='open'", clock.now(), ref.id);
+    core.todos.stop(ref.id);
     for (const row of [...gate.open(), ...agreed(core)].filter(row => row.todo === ref.id)) lines.push(gate.cancel(row.id, why));
     alarms.voidForTodo(ref.id);
     // 还没看的闹钟和巡视也不用看了；动作和活的结果照看。
@@ -58,7 +58,7 @@ export async function stopAll(core: Core, why: string, turn?: Turn): Promise<str
     if (alarms) lines.push(t("{0} 个闹钟暂停了，写好文字的提醒照响", alarms));
     const todos = store.all("select id, title from todos where state='open'");
     for (const row of todos) lines.push(t("T{0} {1} 停了", row.id, row.title));
-    store.run("update todos set state='stopped', updated_at=? where state='open'", clock.now());
+    core.todos.stop();
     store.run("update inbox set state='done', done_at=? where who='self' and state='new'", clock.now());
     const before = turn?.mails.length ? Math.min(...turn.mails.map(mail => mail.id)) : Number.MAX_SAFE_INTEGER;
     const unread = store.run("update inbox set state='done', done_at=? where who='owner' and state='new' and id<?", clock.now(), before);

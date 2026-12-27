@@ -125,44 +125,29 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
   };
 
   const base = [
-    tool("save_todo", "新建或更新一件待办。没完的事必须写下一步；定了时间，到点程序会叫醒你。改了下一步，旧的时间自动作废。", Type.Object({
+    tool("save_todo", "新建或更新待办。省略的字段沿用原值。下次复查、个人响铃和最晚答复各自独立。", Type.Object({
       id: O("更新哪一件，例如 T3；新建就不填"),
       title: O("几个字的名字，新建必填"),
-      want: O("主人（或提的人）要的结果和要求，新建必填；要求变了就整段改写"),
+      want: O("要的结果和要求，新建必填"),
       known: O("现在知道的情况，整段改写"),
-      state: Type.Optional(oneOf(["open", "done", "stopped"], "open 还在办（默认），done 办完了，stopped 不办了")),
-      next: Type.Optional(oneOf(["do_now", "ask_owner", "check_at", "wait_for"], "没完必填。do_now 接着做；ask_owner 等主人回答；check_at 到时再看；wait_for 等别人或等一个结果")),
-      next_step: O("没完必填。下一步具体做什么、问什么、等谁"),
-      next_at: O("几点叫醒你。check_at 必填；另外几种填了，就是到时还没动静便叫醒你"),
-      look_first: O("到时候回来，先看哪些可能变了的东西"),
+      state: Type.Optional(oneOf(["open", "done", "stopped"], "open 还在办，done 办完了，stopped 不办了")),
+      next: Type.Optional(oneOf(["do_now", "ask_owner", "check_at", "wait_for"], "do_now 接着做，ask_owner 等回答，check_at 到点看，wait_for 等结果")),
+      next_step: O("具体做什么、问什么、等谁"),
+      next_at: Type.Optional(Type.Union([S("玄武下次复查，YYYY-MM-DD HH:mm"), Type.Null()])),
+      report_by: Type.Optional(Type.Union([S("主人同意的最晚答复时间，YYYY-MM-DD HH:mm"), Type.Null()])),
+      look_first: O("到时候先看哪些可能变了的东西"),
+      finish_when: O("这件事到什么条件算完"),
+      who: Type.Optional(oneOf(["owner", "agent"], "自己去做的待办填 owner，玄武负责填 agent")),
+      day: Type.Optional(Type.Union([S("本人哪天做，YYYY-MM-DD"), Type.Null()])),
+      day_end: Type.Optional(Type.Union([S("最晚归属日，YYYY-MM-DD"), Type.Null()])),
+      remind_at: Type.Optional(Type.Union([S("主人几点响铃，YYYY-MM-DD HH:mm"), Type.Null()])),
+      repeat: Type.Optional(Type.Union([oneOf(["daily", "weekly", "monthly"], "个人待办重复方式"), Type.Null()])),
     }), async (args, turn) => {
-      const saved = store.tx(() => {
-      const now = clock.now();
-      const state = args.state ?? "open";
-      const old = args.id ? store.get("select * from todos where id=?", idOf(args.id, "T")) : undefined;
-      if (args.id && !old) throw new Refused(`没有 ${args.id}`);
-      if (!old && (!args.title?.trim() || !args.want?.trim())) throw new Refused("新建要写 title 和 want");
-      if (old?.state === "stopped" && state === "open" && turn.from !== "owner") throw new Refused(`T${old.id} 是停掉的，只有主人说继续才能继续`);
-      let at: number | undefined;
-      if (state === "open") {
-        if (!args.next || !args.next_step?.trim()) throw new Refused("还没完的事必须写 next 和 next_step");
-        if (args.next === "check_at" && !args.next_at) throw new Refused("check_at 要写 next_at");
-        if (args.next_at) at = future(core, args.next_at);
-      }
-      const words = old ? JSON.parse(old.words) as Array<{ at: number; text: string }> : [];
-      if (turn.from === "owner") for (const mail of turn.mails) if (mail.body && !words.some(w => w.at === mail.said_at && w.text === mail.body)) words.push({ at: mail.said_at, text: mail.body });
-      const fields = {
-        title: args.title ?? old?.title, want: args.want ?? old?.want, known: args.known ?? old?.known ?? "", look_first: args.look_first ?? old?.look_first ?? "",
-        words: JSON.stringify(words), state, next_kind: state === "open" ? args.next! : null, next_text: state === "open" ? args.next_step! : null, next_at: at ?? null, updated_at: now,
-      };
-      const id = old ? old.id as number : store.insert("todos", { ...fields, by_owner: byOwner(turn) ? 1 : 0, by_name: turn.name, created_at: now });
-      if (old) store.run(`update todos set ${Object.keys(fields).map(key => `${key}=?`).join(",")} where id=?`, ...Object.values(fields), id);
-      alarms.voidForTodo(id, state === "open");
-      if (at) alarms.set({ at, why: args.next_step!, todo: id, fromTodo: true, byOwner: old ? !!old.by_owner : byOwner(turn) });
-      const row = store.get("select * from todos where id=?", id)!;
-      return did(turn, t => t("{0}待办 T{1} {2}：{3}", t(old ? "更新" : "记下"), id, row.title, state === "open" ? (at ? stamp(at, t === chinese ? "zh" : "en") + " " : "") + args.next_step : t(state === "done" ? "办完了" : "停了")));
-      });
-      return args.state === "stopped" && args.id ? `${saved}\n${await core.stop([args.id], "待办停了", turn)}` : saved;
+      const id = args.id ? idOf(args.id, "T") : undefined;
+      const saved = core.todos.save(id, args, turn);
+      const text = did(turn, t => t("{0}待办 T{1} {2}：{3}", t(id ? "更新" : "记下"), saved.id, saved.title,
+        saved.state === "open" ? saved.nextStep ?? saved.day ?? saved.title : t(saved.state === "done" ? "办完了" : "停了")));
+      return args.state === "stopped" && args.id ? `${text}\n${await core.stop([args.id], "待办停了", turn)}` : text;
     }, false),
 
     tool("set_alarm", "定一个闹钟。写了 say 就是给主人的提醒，到点原样送到，不经过你；没写 say 就是到点叫醒你做 why 里写的事。跟某件待办有关的下次再看，用 save_todo 的 next_at 就行。", Type.Object({

@@ -82,7 +82,7 @@ export class Sorting {
   private desk(): Desk {
     const { store, gate, clock, memory } = this.core;
     return { now: clock.now(), care: memory.care(), cards: gate.open().map(row => gate.describe(row)),
-      doing: store.all("select * from todos where state='open' order by updated_at desc limit 20").map(row => todoLine(this.core, row, false)) };
+      doing: store.all("select * from todos where state='open' and who='agent' order by updated_at desc limit 20").map(row => todoLine(this.core, row, false)) };
   }
   private before(mail: Mail): string[] {
     return this.core.store.all<Mail>("select * from inbox where channel=? and who in ('other','feed') and id<? and received_at>? order by id desc limit 5", mail.channel, mail.id, mail.received_at - DAY).reverse().map(row => line(row));

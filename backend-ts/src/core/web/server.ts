@@ -178,7 +178,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   let port = options.port;
   const mcp = real ? new Mcp({ veil: guard, dir, work: join(dir, "work"), core: () => core, redirect: () => `http://127.0.0.1:${port}/oauth/mcp` }) : undefined;
   const core: Core = new Core({
-    dir, clock, review: options.review ?? nodes, changes: nodes, effects: nodes?.effectOptions((id): import("../packages/delivery/effectTypes.ts").EffectSource | undefined => core.changes?.effectSource(id)), language: saved.language, followBrowser: saved.followBrowser, get brain() { return brains.brain; },
+    dir, clock, review: options.review ?? nodes, changes: nodes, effects: nodes?.effectOptions((id): import("../packages/delivery/effectTypes.ts").EffectSource | undefined => core.changes?.effectSource(id)), language: saved.language, followBrowser: saved.followBrowser, get timeZone() { return settingsOf(dir).timeZone; }, get brain() { return brains.brain; },
     packages: [...(lab ? lab.world.packages() : [
       researchPackage({ brain: researcher, source, missing: (job, reason) => {
         if (!core.dead && core.jobs.row(Number(job.slice(1))).by_owner) core.record("system", human(reason), "程序");

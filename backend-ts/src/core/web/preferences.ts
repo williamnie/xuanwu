@@ -13,6 +13,7 @@ import type { SearchChoice } from "./search.ts";
 export interface Settings {
   language?: "en" | "zh";
   followBrowser?: boolean;
+  timeZone?: string;
   dailyUsdAlert?: number;
   autoSpeak?: boolean;
   models?: Partial<ModelSettings>;

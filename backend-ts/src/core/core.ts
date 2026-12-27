@@ -26,6 +26,7 @@ import { Changes } from "./packages/delivery/changes.ts";
 import type { ChangeTransport } from "./packages/delivery/changeTypes.ts";
 import { Effects } from "./packages/delivery/effects.ts";
 import type { EffectsOptions } from "./packages/delivery/effectTypes.ts";
+import { Todos } from "./followup/todos.ts";
 
 export type How = "owner" | "reply" | "proactive" | "reminder" | "system";
 export interface Entrance {
@@ -43,6 +44,7 @@ export interface CoreOptions {
   review?: ReviewTransport;
   changes?: ChangeTransport;
   effects?: EffectsOptions;
+  timeZone?: string;
   entrance: Entrance;
   /** 别人说的话先由它分。不给就全部直接进。 */
   sorter?: Sorter;
@@ -72,6 +74,7 @@ export class Core {
   readonly memory: Memory;
   readonly skills: Skills;
   readonly alarms: Alarms;
+  readonly todos: Todos;
   readonly gate: Gate;
   readonly loop: Loop;
   readonly jobs: Jobs;
@@ -97,6 +100,7 @@ export class Core {
     this.skills = new Skills(join(options.dir, "skills"));
     this.attachments = new Attachments(join(options.dir, "uploads"), join(options.dir, "work"), this.store);
     this.alarms = new Alarms(this.store, this.clock);
+    this.todos = new Todos(this);
     for (const action of options.packages.flatMap(pack => pack.actions)) this.actions.set(action.name, action);
     this.jobs = new Jobs(this, new Map(options.packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker])));
     if (options.review) {
@@ -255,7 +259,9 @@ export class Core {
   tick(): void {
     if (this.dead) return;
     const now = this.clock.now();
-    for (const alarm of this.alarms.due()) this.store.tx(() => {
+    const due = this.alarms.due().sort((a, b) => a.at - b.at || Number(b.purpose === "report") - Number(a.purpose === "report") || a.id - b.id);
+    for (const alarm of due) this.store.tx(() => {
+      if (this.todos.ring(alarm)) return;
       this.alarms.fired(alarm);
       const late = now - alarm.at > 5 * 60_000 ? this.t("（原定 {0}，当时没在运行）", stamp(alarm.at, this.language)) : "";
       if (alarm.say) this.record("reminder", `${alarm.say}${late}`, "提醒");
@@ -283,7 +289,7 @@ export class Core {
       this.journal.add("mark", { text: key });
       this.store.run("update conversation set held=0, at=? where held=1", now);
       this.sorting.report(`${dayKey(now)}:${hour}`);
-      const loose = this.store.all(`select * from todos t where state='open' and not exists (select 1 from alarms a where a.todo=t.id and a.state='set' and a.at>?)
+      const loose = this.store.all(`select * from todos t where state='open' and who='agent' and not exists (select 1 from alarms a where a.todo=t.id and a.state='set' and a.at>?)
         and not exists (select 1 from inbox i where i.todo=t.id and i.state!='done')`, now);
       if (loose.length) this.inbox.put({ who: "self", name: "巡视", channel: hour < 12 ? "早上" : "晚上", body: `这几件没完，也没定好什么时候再看：${loose.map(row => `T${row.id} ${row.title}`).join("；")}`, key });
     });
@@ -307,7 +313,7 @@ export class Core {
   nextAt(): number {
     const now = this.clock.now();
     const hours = [TIDY_HOUR, ...PATROL_HOURS].flatMap(hour => [atHour(now, hour), atHour(now, hour, 1)]).filter(at => at > now);
-    return Math.min(...[this.alarms.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
+    return Math.min(...[this.alarms.nextAt(), this.todos.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
   }
 
   /** 叫停。turn 空着表示主人自己按的。 */

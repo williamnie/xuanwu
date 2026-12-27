@@ -5,6 +5,7 @@ import { Refused } from "./turn.ts";
 
 export interface Alarm extends Row {
   id: number; at: number; why: string; say: string | null; repeat: string | null; todo: number | null; from_todo: number; by_owner: number; state: string; day: number | null;
+  purpose?: string | null; todo_rev?: number | null;
 }
 const PLAIN: Record<string, { zh: string; en: string }> = { daily: { zh: "每天", en: "Daily" }, weekly: { zh: "每周", en: "Weekly" }, monthly: { zh: "每月", en: "Monthly" } };
 /** 重复写成 daily、weekly、monthly，或者五段 cron。存进库之前先过这里。 */
@@ -33,6 +34,9 @@ export class Alarms {
   resume(id: number): string {
     const alarm = this.store.get<Alarm>("select * from alarms where id=? and state='paused'", id);
     if (!alarm) throw new Refused(`没有暂停着的 R${id}`);
+    if (alarm.purpose && (alarm.purpose === "legacy" || !this.store.get("select 1 from todos where id=? and rev=? and state='open'", alarm.todo, alarm.todo_rev ?? null))) {
+      throw new Refused("原待办或时刻已经变了，请重新核对再定闹钟");
+    }
     if (alarm.at <= this.clock.now()) {
       if (!alarm.repeat) throw new Refused(`R${id} 的时间已经过了，要的话重新定一个`);
       this.fired(alarm);

@@ -1,0 +1,248 @@
+import type { Alarm } from "../alarms.ts";
+import type { Core } from "../core.ts";
+import type { SQLQueryBindings } from "bun:sqlite";
+import { subjectVersion } from "../subjects.ts";
+import { byOwner, Refused, type Turn } from "../turn.ts";
+import { migrateTodos } from "./todoStore.ts";
+import { addDate, clockAt, dayAt, localInstant, nextPeriod, parseLocal, type RepeatTodo, timeZone, validDay } from "./time.ts";
+
+type Purpose = "check" | "remind" | "report";
+type Next = "do_now" | "ask_owner" | "check_at" | "wait_for";
+type State = "open" | "done" | "stopped";
+export type TodoView = "today" | "upcoming" | "undated";
+export interface TodoPatch {
+  op: "create" | "edit" | "complete" | "delegate" | "remove" | "stop";
+  title?: string; day?: string | null; dayEnd?: string | null; remindAt?: number | null; repeat?: RepeatTodo | null;
+  scope?: "step" | "all";
+}
+export interface ProgressPatch {
+  title?: string; want?: string; known?: string; state?: State; next?: Next; next_step?: string;
+  next_at?: string | null; look_first?: string; report_by?: string | null; finish_when?: string; who?: "owner" | "agent";
+  day?: string | null; day_end?: string | null; remind_at?: string | null; repeat?: RepeatTodo | null;
+}
+interface TodoRow {
+  id: number; rev: number; version: number;
+  title: string; want: string; words: string; known: string; look_first: string; state: State;
+  by_owner: number; by_name: string; who: "owner" | "agent";
+  next_kind: Next | null; next_text: string | null; next_at: number | null;
+  day: string | null; day_end: string | null; remind_at: number | null;
+  repeat_rule: RepeatTodo | null; repeat_anchor: string | null; remind_local: string | null; remind_zone: string | null; nudge_day: string | null;
+  owner_step: string | null; owner_step_at: number | null;
+  report_by: number | null; reported_at: number | null; finish_when: string | null;
+  updated_at: number; created_at: number;
+}
+type Fields = Record<string, SQLQueryBindings>;
+const fieldsOf = { check: "next_at", remind: "remind_at", report: "report_by" } as const;
+export const todoVersion = (id: number, rev: number, version: number) => subjectVersion([id, rev, version]);
+const bounded = (text: string | undefined, max: number) => text?.trim().slice(0, max);
+const lateText = "原定时间已过";
+
+/** 个人待办、玄武复查和承诺报告分开排钟，同一件事共用一个版本。 */
+export class Todos {
+  constructor(private readonly core: Core) { migrateTodos(core.store, core.clock.now()); }
+  get zone(): string { return timeZone(this.core.options.timeZone); }
+  get today(): string { return dayAt(this.core.clock.now(), this.zone); }
+  private row(id: number) { return this.core.store.get<TodoRow>("select * from todos where id=?", id); }
+  private at(value: string | null | undefined, old: number | null): number | null {
+    if (value === undefined) return old;
+    if (value === null) return null;
+    const at = parseLocal(value, this.zone);
+    if (at <= this.core.clock.now()) throw new Refused("这个时刻已经过了，请重新定一个");
+    return at;
+  }
+
+  save(id: number | undefined, args: ProgressPatch, turn: Turn) {
+    const { core } = this, { store, clock } = core, now = clock.now();
+    return store.tx(() => {
+      const old = id === undefined ? undefined : this.row(id);
+      if (id !== undefined && !old) throw new Refused(`没有 T${id}`);
+      const title = bounded(args.title, 200) ?? old?.title, want = bounded(args.want, 4000) ?? old?.want;
+      if (!title || !want) throw new Refused("新建要写 title 和 want");
+      const state = args.state ?? old?.state ?? "open", who = args.who ?? old?.who ?? "agent";
+      if (state === "open" && old?.state === "stopped" && turn.from !== "owner") throw new Refused(`T${old.id} 已经停了，只有主人说继续才能继续`);
+      if ((args.report_by !== undefined || args.who === "owner" || args.day !== undefined || args.remind_at !== undefined
+        || args.day_end !== undefined || args.repeat !== undefined) && turn.from !== "owner") throw new Refused("这个时间或本人待办要照主人这次的话记");
+      const next = args.next ?? old?.next_kind ?? null, nextStep = bounded(args.next_step, 2000) ?? old?.next_text ?? null;
+      const at = state === "open" ? this.at(args.next_at, old?.next_at ?? null) : null;
+      if (state === "open" && who === "agent" && (!next || !nextStep)) throw new Refused("还没完的事必须写 next 和 next_step");
+      if (state === "open" && next === "check_at" && at === null) throw new Refused("check_at 要写下一次看的时间");
+      const words = old ? JSON.parse(old.words) as Array<{ at: number; text: string }> : [];
+      if (turn.from === "owner") for (const mail of turn.mails) if (mail.who === "owner" && mail.body && !words.some(one => one.at === mail.said_at && one.text === mail.body)) {
+        words.push({ at: mail.said_at, text: mail.body });
+      }
+      const schedule = this.personalFields(old, args.day, args.day_end, this.at(args.remind_at, old?.remind_at ?? null), args.remind_at !== undefined, args.repeat);
+      const reportBy = this.at(args.report_by, old?.report_by ?? null);
+      const finishWhen = bounded(args.finish_when, 2000) ?? old?.finish_when ?? null;
+      const fields: Fields = {
+        title, want, who, state, words: JSON.stringify(words), known: bounded(args.known, 4000) ?? old?.known ?? "",
+        look_first: bounded(args.look_first, 2000) ?? old?.look_first ?? "", finish_when: finishWhen,
+        next_kind: state === "open" ? next : null, next_text: state === "open" ? nextStep : null, next_at: at, report_by: reportBy,
+        reported_at: reportBy === (old?.report_by ?? null) ? old?.reported_at ?? null : null,
+        ...schedule, owner_step_at: turn.from === "owner" ? now : old?.owner_step_at ?? null,
+      };
+      if (old) {
+        const revision = old.rev + Number(old.want !== want || old.who !== who || old.state !== state || old.finish_when !== finishWhen);
+        this.update(old, fields, revision);
+        return this.view(this.row(old.id)!);
+      }
+      const newId = store.insert("todos", { ...fields, by_owner: byOwner(turn) ? 1 : 0, by_name: turn.name, created_at: now, updated_at: now });
+      const current = this.row(newId)!;
+      this.sync(current);
+      return this.view(current);
+    });
+  }
+
+  change(key: string, version: string, patch: TodoPatch) {
+    const { store, clock, inbox } = this.core;
+    return store.tx(() => {
+      const now = clock.now();
+      if (patch.op === "create") {
+        if (key !== "todo:new" || version !== "0" || !bounded(patch.title, 200)) throw new Refused("请写下要做的事");
+        const title = bounded(patch.title, 200)!;
+        const fields = this.personalFields(undefined, patch.day, patch.dayEnd, patch.remindAt ?? null, patch.remindAt !== undefined, patch.repeat);
+        const id = store.insert("todos", { ...fields, title, want: title, by_owner: 1, who: "owner", by_name: "主人",
+          created_at: now, updated_at: now, owner_step_at: now });
+        const current = this.row(id)!;
+        this.sync(current);
+        return this.view(current);
+      }
+      const id = /^todo:([1-9]\d*)$/.exec(key)?.[1], old = id && this.row(Number(id));
+      if (!old || old.state !== "open" || old.who !== "owner" || version !== this.version(old)) throw new Refused("待办已经变了，请重新读取");
+      let values: Fields, revision = old.rev;
+      if (patch.op === "edit") {
+        const title = bounded(patch.title, 200) ?? old.title;
+        if (!title) throw new Refused("待办标题不能为空");
+        values = { ...this.personalFields(old, patch.day, patch.dayEnd, patch.remindAt === undefined ? old.remind_at : patch.remindAt, patch.remindAt !== undefined, patch.repeat),
+          title, owner_step_at: now };
+      } else if (patch.op === "complete") {
+        revision++;
+        values = this.complete(old, now);
+      } else if (patch.op === "delegate") {
+        revision++;
+        values = { who: "agent", next_kind: "do_now", next_text: old.owner_step ? old.next_text ?? old.title : old.title, owner_step: null, remind_at: null, owner_step_at: now };
+        inbox.put({ who: "self", name: "主人交回待办", channel: "待办", todo: old.id,
+          body: `主人把 T${old.id} ${old.title} 交回玄武。检查能否代办；需要本人亲办的照实说明。对外动作仍走关口。`,
+          key: `todo:${old.id}:${revision}:delegated` });
+      } else {
+        revision++;
+        if (old.owner_step && patch.op === "remove" && !patch.scope) throw new Refused("请选择只删转交这一步，还是停止整件事");
+        values = old.owner_step && patch.scope === "step" ? {
+          who: "agent", owner_step: null, remind_at: null, next_kind: "ask_owner", next_text: "转交取消了，接下来怎么办？",
+        } : { state: "stopped", next_at: null, remind_at: null, report_by: null };
+      }
+      this.update(old, values, revision);
+      return this.view(this.row(old.id)!);
+    });
+  }
+
+  private personalFields(old: TodoRow | undefined, dayInput: string | null | undefined, endInput: string | null | undefined, remindAt: number | null,
+    changedReminder: boolean, repeatInput: RepeatTodo | null | undefined): Fields {
+    const day = dayInput === undefined ? old?.day ?? (remindAt !== null ? dayAt(remindAt, this.zone) : null) : dayInput;
+    const end = endInput === undefined ? old?.day_end ?? null : endInput;
+    if (day !== null && !validDay(day) || end !== null && (!day || !validDay(end) || end < day)) throw new Refused("日期或日期范围写错了");
+    if (dayInput !== undefined && day !== old?.day && old?.remind_at && !changedReminder) throw new Refused("改日子时请一起改响铃时间，或者明确清除原来的提醒");
+    if (remindAt !== null && (!Number.isSafeInteger(remindAt) || !day || changedReminder && (dayAt(remindAt, this.zone) < day || remindAt <= this.core.clock.now()))) {
+      throw new Refused("响铃时间要在归属日的未来");
+    }
+    const repeat = repeatInput === undefined ? old?.repeat_rule ?? null : repeatInput;
+    if (repeat && (!day || !["daily", "weekly", "monthly"].includes(repeat))) throw new Refused("重复待办先选日期和重复方式");
+    return {
+      day, day_end: end, remind_at: remindAt,
+      repeat_rule: repeat, repeat_anchor: repeat ? day !== old?.day || repeat !== old?.repeat_rule ? day : old?.repeat_anchor ?? day : null,
+      remind_local: remindAt === null ? null : changedReminder ? clockAt(remindAt, this.zone) : old?.remind_local ?? null,
+      remind_zone: remindAt === null ? null : changedReminder ? this.zone : old?.remind_zone ?? null,
+      nudge_day: day !== old?.day ? null : old?.nudge_day ?? null,
+    };
+  }
+
+  private complete(old: TodoRow, now: number): Fields {
+    if (old.owner_step) return { who: "agent", owner_step: null, next_kind: "wait_for", next_text: "主人已确认转交，等对方回复", remind_at: null };
+    if (!old.repeat_rule || !old.day) return { state: "done", remind_at: null, next_at: null, report_by: null };
+    this.core.store.run("insert into todo_periods values (?,?,?,?)", old.id, old.rev, old.day, now);
+    const day = nextPeriod(old.repeat_rule, old.repeat_anchor ?? old.day, old.day, this.today);
+    const remindAt = old.remind_local && old.remind_zone ? this.nextReminder(day, old.remind_local, old.remind_zone, now) : null;
+    return { day, day_end: null, nudge_day: null, remind_at: remindAt, owner_step_at: now };
+  }
+
+  private nextReminder(day: string, local: string, zone: string, now: number): number | null {
+    try { const instant = localInstant(day, local, zone); return instant > now ? instant : null; }
+    catch (error) { if (error instanceof Refused) return null; throw error; }
+  }
+
+  private update(old: TodoRow, fields: Fields, rev: number) {
+    const { store, clock } = this.core;
+    const values = Object.entries(fields);
+    if (!store.run(`update todos set ${values.map(([key]) => `${key}=?`).join(",")},rev=?,version=version+1,updated_at=? where id=? and rev=? and version=?`,
+      ...values.map(([, value]) => value), rev, clock.now(), old.id, old.rev, old.version)) throw new Refused("待办已经变了，请重新读取");
+    this.sync(this.row(old.id)!);
+  }
+
+  private sync(todo: TodoRow): void {
+    const { store, clock } = this.core;
+    if (todo.state !== "open") { this.core.alarms.voidForTodo(todo.id); return; }
+    for (const [kind, field] of Object.entries(fieldsOf) as Array<[Purpose, (typeof fieldsOf)[Purpose]]>) {
+      const at = kind === "report" && todo.reported_at !== null ? null : todo[field];
+      const old = store.get<{ id: number; at: number; todo_rev: number }>(
+        "select id,at,todo_rev from alarms where todo=? and purpose=? and state in ('set','paused')", todo.id, kind);
+      if (old && at === old.at) {
+        if (old.todo_rev !== todo.rev) store.run("update alarms set todo_rev=? where id=?", todo.rev, old.id);
+        continue;
+      }
+      if (old) store.run("update alarms set state='void' where id=?", old.id);
+      if (at !== null && at > clock.now()) store.insert("alarms", {
+        at, why: todo.title, todo: todo.id, from_todo: 1, by_owner: todo.by_owner, purpose: kind, todo_rev: todo.rev,
+      });
+    }
+  }
+
+  ring(alarm: Alarm): boolean {
+    if (!alarm.purpose) return false;
+    const { core } = this, { store, clock } = core, now = clock.now();
+    const todo = alarm.todo === null ? undefined : this.row(alarm.todo);
+    const field = fieldsOf[alarm.purpose as Purpose];
+    if (!todo || !field || todo.state !== "open" || alarm.todo_rev !== todo.rev || todo[field] !== alarm.at) {
+      store.run("update alarms set state='void' where id=? and state='set'", alarm.id);
+      return true;
+    }
+    if (!store.run("update alarms set state='fired' where id=? and state='set' and todo_rev=? and at=?", alarm.id, todo.rev, alarm.at)) return true;
+    const kind = alarm.purpose as Purpose, late = now - alarm.at > 300_000;
+    if (kind === "check") {
+      this.update(todo, { next_at: null }, todo.rev);
+      core.inbox.put({ who: "self", name: "复查", channel: `R${alarm.id}`, body: todo.next_text ?? todo.title, todo: todo.id,
+        key: `check/${todo.id}/${todo.rev}/${alarm.id}/${alarm.at}`, note: "说好的时间过了，按保存的范围核对现况。这个时钟本身不授予对外操作权限。" });
+    } else if (kind === "report") {
+      this.update(todo, { reported_at: now }, todo.rev);
+      const prefix = late ? `${lateText}（${dayAt(alarm.at, this.zone)} ${clockAt(alarm.at, this.zone)}）。` : "";
+      core.record("reminder", `${prefix}${todo.title}：${todo.known || "目前还查不到结果"}。${todo.next_text ? `接下来：${todo.next_text}` : ""}`, "承诺报告");
+    } else core.record("reminder", late ? `${todo.title}（原定 ${clockAt(alarm.at, this.zone)}）` : todo.title, "提醒");
+    core.journal.add("mark", { text: `T${todo.id} 的 ${kind} 已记入玄武，R${alarm.id}` });
+    return true;
+  }
+
+  stop(todoId?: number): void {
+    const { store, clock } = this.core;
+    const tail = todoId === undefined ? "" : " and id=?";
+    const params = todoId === undefined ? [] : [todoId];
+    store.run(`update alarms set state='void' where purpose in ('check','report','remind') and state in ('set','paused') and todo in (select id from todos where state='open'${tail})`, ...params);
+    store.run(`update todos set state='stopped',rev=rev+1,version=version+1,updated_at=? where state='open'${tail}`, clock.now(), ...params);
+  }
+
+  nextAt(): number | undefined {
+    try { return localInstant(addDate(this.today, 1), "00:00", this.zone); }
+    catch (error) { if (error instanceof Refused) return undefined; throw error; }
+  }
+
+  mine(view: TodoView) {
+    const condition = view === "today" ? "day<=?" : view === "upcoming" ? "day>?" : "day is null";
+    const rows = this.core.store.all<TodoRow>(`select * from todos where state='open' and who='owner' and ${condition} order by day, id`,
+      ...view === "undated" ? [] : [this.today]);
+    return rows.map(row => this.view(row));
+  }
+
+  private version(row: TodoRow) { return todoVersion(row.id, row.rev, row.version); }
+  private view(row: TodoRow) {
+    return { subjectKey: `todo:${row.id}`, id: row.id, version: this.version(row), rev: row.rev, who: row.who, state: row.state, title: row.title,
+      day: row.day, dayEnd: row.day_end, remindAt: row.remind_at, repeat: row.repeat_rule, nextAt: row.next_at, nextStep: row.next_text,
+      reportBy: row.report_by, reportedAt: row.reported_at, linked: row.owner_step !== null, known: row.known };
+  }
+}
