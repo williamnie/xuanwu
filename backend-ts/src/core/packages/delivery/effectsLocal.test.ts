@@ -12,6 +12,7 @@ import { readRemoteFacts } from "../node/remoteFacts.ts";
 import { Projects } from "../projects/book.ts";
 import { startNode } from "../node/node.ts";
 import { subjectVersion } from "../../subjects.ts";
+import type { Mail } from "../../inbox.ts";
 
 let dir = "", lab: Bench | undefined, door: Door | undefined, nodes: Nodes | undefined, projects: Projects | undefined;
 let remoteNode: Awaited<ReturnType<typeof startNode>> | undefined;
@@ -22,8 +23,8 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-for (const [machine, revoke, extend] of [["本机", false, false], ["假交付节点", false, false], ["假交付节点", true, false], ["本机", false, true]] as const) test(
-  extend ? "先本地交付后再要求推送，同一交付另立新版本并重新过关" : revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零"
+for (const [machine, revoke, extend, automatic] of [["本机", false, false, false], ["假交付节点", false, false, false], ["假交付节点", true, false, false], ["本机", false, true, false], ["本机", false, false, true]] as const) test(
+  automatic ? "配对设备一次交代当前仓库只推，验收通过后无需再点一次" : extend ? "先本地交付后再要求推送，同一交付另立新版本并重新过关" : revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零"
     : `${machine}：配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好`, async () => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-local-effect-")));
   const repo = join(dir, "repo"), far = join(dir, "bare.git"), hub = join(dir, "hub");
@@ -103,7 +104,12 @@ for (const [machine, revoke, extend] of [["本机", false, false], ["假交付�
     expect(await there.resolveReleaseTarget(pairs.all()[0].id, "origin")).toEqual(found.target);
   }
   const task = extend ? "修复导出说明；验收：检查导出时间测试" : "修复导出说明；验收：检查导出时间测试；推上去";
-  opened.core.gate.request("job_code", { project: repo, machine, task, ...(extend ? {} : { then: "push" }) }, await opened.turn("owner", task));
+  const words = automatic ? `在 ${repo} 修复导出说明，测试通过修好就推 origin/main，不用再问我。` : task;
+  if (automatic) expect((await post("messages", { text: words })).status).toBe(200);
+  const turn = await opened.turn("owner", words);
+  if (automatic) turn.mails = opened.core.store.all<Mail>("select * from inbox where key like 'app:%' and body=?", words);
+  opened.core.gate.request("job_code", { project: repo, machine, task, ...(extend ? {} : { then: "push" }) }, turn);
+  opened.end();
   await opened.pass(6);
   await wait(() => opened.core.changes!.forJob(1)?.phase === "checking");
   const change = opened.core.changes!.forJob(1)!;
@@ -112,6 +118,16 @@ for (const [machine, revoke, extend] of [["本机", false, false], ["假交付�
     items: [{ requirementId: "r1", verdict: "pass", reason: "导出测试已覆盖时间单位", refs: [change.evidence[0].id] }],
   }, change.attemptId);
   await wait(() => opened.core.changes!.forJob(1)?.phase === (extend ? "delivered" : "ready"));
+  if (automatic) {
+    await wait(() => opened.core.gate.open().some(row => row.action === "delivery_effect" && row.state === "counting" && row.due_at !== null));
+    expect(git(far, "rev-parse", ref)).toBe(a);
+    expect(opened.core.gate.open().filter(row => row.action === "delivery_effect" && row.state === "card")).toHaveLength(0);
+    await opened.pass(6);
+    await wait(() => opened.core.changes!.forJob(1)?.phase === "delivered");
+    expect(pushes).toBe(1);
+    expect(git(far, "rev-parse", ref)).toBe(git(repo, "rev-parse", "HEAD"));
+    return;
+  }
   const local = opened.core.changes!.forJob(1)!;
   const version = subjectVersion([change.deliveryId, local.rev, local.version]);
   const getFeed = () => fetch(`http://127.0.0.1:${new URL(door!.url!).port}/api/app/feed`, { headers: { authorization: `Bearer ${token}` } })
