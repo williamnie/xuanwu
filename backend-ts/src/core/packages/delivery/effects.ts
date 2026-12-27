@@ -119,6 +119,7 @@ export class Effects {
   private profile(source: EffectSource, kind: EffectKind): ReleaseProfile {
     const profile = this.transport.profile(source, kind);
     if (!profile || profile.trigger === "unknown" || profile.ref !== source.repository.branch) throw new Refused("还没核清这个目标的上线方式");
+    if (source.profileRevision !== undefined && profile.revision !== source.profileRevision) throw new Refused("开工时的上线资料已经变了");
     if ((kind === "push" && source.limit !== "push" && source.limit !== "deploy") || (kind === "deploy" && source.limit !== "deploy")) {
       throw new Refused("这次主人准许的范围没有这一步");
     }

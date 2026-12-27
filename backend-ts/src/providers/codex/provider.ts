@@ -187,6 +187,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
         metadata: { protocol_version: initialized.protocolVersion, model: typeof session.model === "string" ? session.model : undefined }
       }));
       forwarding = this.forwardRunEvents(input, session, () => lease.release());
+      input.beforeContinuation?.();
       const turn = await this.adapter.startTurn(threadID, codexUserInputs(input), {
         model: input.model,
         reasoningEffort: input.reasoningEffort,

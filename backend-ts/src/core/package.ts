@@ -176,7 +176,7 @@ export interface Worker {
   resume?(job: WorkerJob): Running | undefined;
 }
 interface WorkerJob { id: string; onUsage?(used: Used): void; task: string; args?: Record<string, unknown>; progress(text: string): void; finish(ok: boolean, result: string, failure?: WorkerFailure): void; /** 还没做完，先说一声。 */ note?(text: string): void; log?: Log;
-  change?: import("./packages/delivery/changeTypes.ts").ChangeBinding; observe?(fact: import("./packages/delivery/changeTypes.ts").ChangeObservation): void }
+  change?: import("./packages/delivery/changeTypes.ts").ChangeBinding; effect?: { beforeContinuation(): void }; observe?(fact: import("./packages/delivery/changeTypes.ts").ChangeObservation): void }
 interface Running {
   /** 先断网，再连子进程一起结束；返回还剩几个没退出的进程；停没停说不准的，返回为什么。 */
   stop(): Promise<number | string>;

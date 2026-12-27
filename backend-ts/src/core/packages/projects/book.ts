@@ -5,6 +5,8 @@ import { redactSensitiveText } from "../../../util/redact.ts";
 import { Refused } from "../../turn.ts";
 import { ONLY_CODEX, type Speed, speedOf, speedy } from "../code.ts";
 import { type Repo, shorten } from "./repos.ts";
+import type { ReleaseProfile } from "../delivery/effectTypes.ts";
+import { checkedReleaseProfile, type ReleaseProfileInput } from "./releaseProfile.ts";
 
 /** 名片上的几栏。每一栏就是一段字，写成什么样都行。 */
 export const CARD = { about: "做什么的", envs: "环境和网址", deploy: "怎么上线", people: "谁负责什么", notes: "要留意的", aliases: "别名" } as const;
@@ -42,6 +44,11 @@ export class Projects {
       agent text, model text, effort text, machine text, folder text, hidden integer not null default 0, moved integer, drafted integer, created_at integer not null)`);
     if (!this.db.query("select 1 from pragma_table_info('projects') where name='speed'").get()) this.db.run("alter table projects add column speed text");
     this.db.run("create table if not exists places (machine text not null, path text not null, project integer not null, used integer not null, off integer not null default 0, primary key (machine, path))");
+    this.db.run(`create table if not exists release_profiles (
+      project_id integer not null, ref text not null, target_key text not null, environment text not null,
+      revision integer not null, spec text not null, confirmed_by text not null, confirmed_at integer not null,
+      risk_at integer, risk_by text, primary key (project_id, ref, target_key, environment)
+    )`);
   }
 
   // —— 找 ——
@@ -84,6 +91,26 @@ export class Projects {
     const rows = this.db.query("select path, project from places where machine=? and off=0").all(machine) as Array<{ path: string; project: number }>;
     const hit = rows.filter(row => row.path === path || (!exact && path.startsWith(`${row.path}/`))).sort((a, b) => b.path.length - a.path.length)[0];
     return hit && this.get(hit.project);
+  }
+
+  releaseProfiles(id: number, ref?: string): ReleaseProfile[] {
+    const rows = (ref === undefined ? this.db.query("select * from release_profiles where project_id=?").all(id)
+      : this.db.query("select * from release_profiles where project_id=? and ref=?").all(id, ref)) as Array<{ revision: number; spec: string; risk_at: number | null }>;
+    return rows.map(row => ({ ...JSON.parse(row.spec) as ReleaseProfileInput, projectId: id, revision: row.revision, riskAcknowledged: row.risk_at !== null }));
+  }
+
+  setReleaseProfile(id: number, input: unknown, confirmedBy: string): ReleaseProfile {
+    const project = this.get(id), spec = checkedReleaseProfile(input);
+    const row = this.db.query(`insert into release_profiles (project_id,ref,target_key,environment,revision,spec,confirmed_by,confirmed_at)
+      values (?,?,?,?,1,?,?,?) on conflict(project_id,ref,target_key,environment) do update
+      set revision=revision+1,spec=excluded.spec,confirmed_by=excluded.confirmed_by,confirmed_at=excluded.confirmed_at,risk_at=null,risk_by=null
+      returning revision`).get(project.id, spec.ref, spec.targetKey, spec.environment ?? "", JSON.stringify(spec), confirmedBy, this.o.now()) as { revision: number };
+    return { ...spec, projectId: project.id, revision: row.revision, riskAcknowledged: false };
+  }
+
+  acknowledgeReleaseRisk(profile: Pick<ReleaseProfile, "projectId" | "ref" | "targetKey" | "environment" | "revision">, device: string): boolean {
+    return this.db.run("update release_profiles set risk_at=?,risk_by=? where project_id=? and ref=? and target_key=? and environment=? and revision=?",
+      [this.o.now(), device, profile.projectId, profile.ref, profile.targetKey, profile.environment ?? "", profile.revision]).changes === 1;
   }
 
   // —— 在哪做、怎么做 ——

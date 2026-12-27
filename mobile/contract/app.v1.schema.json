@@ -2978,6 +2978,87 @@
         }
       }
     },
+    "app.prepare_effect.v1": {
+      "additionalProperties": false,
+      "$id": "app.prepare_effect.v1",
+      "type": "object",
+      "required": [
+        "subjectKey",
+        "version",
+        "requestId",
+        "op",
+        "kind"
+      ],
+      "properties": {
+        "subjectKey": {
+          "pattern": "^delivery:[a-f0-9-]{36}$",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{8,100}$",
+          "type": "string"
+        },
+        "op": {
+          "const": "prepareEffect",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "const": "push",
+              "type": "string"
+            },
+            {
+              "const": "deploy",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    "app.prepare_effect_receipt.v1": {
+      "additionalProperties": false,
+      "$id": "app.prepare_effect_receipt.v1",
+      "type": "object",
+      "required": [
+        "requestId",
+        "subjectKey",
+        "state",
+        "result"
+      ],
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "subjectKey": {
+          "type": "string"
+        },
+        "state": {
+          "const": "applied",
+          "type": "string"
+        },
+        "result": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "effectId",
+            "actionRef"
+          ],
+          "properties": {
+            "effectId": {
+              "type": "string"
+            },
+            "actionRef": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
     "app.run_event.v1": {
       "$id": "app.run_event.v1",
       "anyOf": [

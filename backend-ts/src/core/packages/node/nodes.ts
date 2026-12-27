@@ -27,6 +27,9 @@ import { type About, CHUNK, type Hands } from "./hands.ts";
 import type { AboutAsk, EarAsk, JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
 import { INSPECT_METHOD, INSPECT_TIMEOUT, type InspectResult, inspectAnswer, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
 import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewReceipt, isReviewStart, reviewStart } from "./deliveryReviewWire.ts";
+import { localEffects, preflightChange } from "./deliveryClient.ts";
+import type { ChangeFacts, ChangeTarget } from "../delivery/changeTypes.ts";
+import type { EffectSource } from "../delivery/effectTypes.ts";
 
 export interface NodesOptions { dir: string; devices: Devices; hands: Hands; rules(): FileRules; used(used: Used): void; changed(): void;
   /** 项目名对着哪台的哪个目录、主人定的做法。插件拔掉了就不返回。 */ projects?(): Projects | undefined;
@@ -247,6 +250,7 @@ export class Nodes {
   close(): void {
     this.closed = true;
     this.o.hands.closeReviews();
+    this.o.hands.closeEffects();
     clearInterval(this.timer);
     for (const one of this.live.values()) { one.off(); clearTimeout(one.told); }
     for (const id of this.hub.onlineNodeIDs()) this.hub.disconnect(id);
@@ -282,6 +286,18 @@ export class Nodes {
     const { node, rest } = this.pick(this.spot(args));
     if (typeof rest.project !== "string" || !rest.project) throw new Refused("请先明确要改哪个项目");
     return { nodeId: node?.id ?? "local", cwd: rest.project };
+  }
+  private releaseProfile(root: string, ref: string | null) {
+    const book = this.o.projects?.(), project = book?.at(HERE, this.shortOn(HERE, root) ?? root, true);
+    const profiles = project && ref ? book?.releaseProfiles(project.id, ref) : undefined;
+    return profiles?.length === 1 ? profiles[0] : undefined;
+  }
+  changePreflight(target: ChangeTarget, before: ChangeFacts) {
+    return preflightChange(this.o.hands, target, before, this.releaseProfile(before.root, before.branch));
+  }
+  effectOptions(source: (id: string) => EffectSource | undefined) {
+    return localEffects({ hands: this.o.hands, source, trusted: id => this.o.devices.all().some(one => one.id === id && one.kind !== "node"),
+      profile: (root, ref) => this.releaseProfile(root, ref) });
   }
   private tidy(args: Args): Args {
     try { const { node, rest } = this.pick(args); return node ? { ...rest, machine: node.name } : rest; } catch { return args; }

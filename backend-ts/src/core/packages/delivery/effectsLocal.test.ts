@@ -57,7 +57,7 @@ test("配对手机点了以后，只有原作者续接推到假远端，核对�
     }
     return { done: Promise.resolve(), stop: async () => true };
   } };
-  const hands = await openHands({ dir: hub, home: dir, now: Date.now, rules: () => ({}), coders: () => [coder], isolate: async () => false,
+  const hands = await openHands({ dir: hub, home: dir, now: () => lab?.clock.now() ?? Date.now(), rules: () => ({}), coders: () => [coder], isolate: async () => false,
     remoteFixture: path => path === far });
   const found = await readRemoteFacts({ nodeId: "local", cwd: "~/repo", block: [], ref, remoteName: "origin", oid: a, resolveOnly: true },
     { inspect: input => hands.inspectTarget(input, () => undefined), fixture: path => path === far });

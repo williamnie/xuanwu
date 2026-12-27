@@ -105,6 +105,7 @@ export class Core {
     if (options.changes) this.changes = new Changes(this, options.changes);
     if (options.effects) {
       this.effects = new Effects(this, options.effects);
+      if (!options.review) createOwnerRequests(this);
       const action = this.effects.action();
       this.actions.set(action.name, action);
     }

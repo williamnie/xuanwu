@@ -286,7 +286,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       }
       try {
         know((await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread },
-          ...(asked.requireExistingSession ? { requireExistingSession: true } : { freshSessionPrompt: clean(whole) }) }) : provider.run(input))).session);
+          ...(asked.requireExistingSession ? { requireExistingSession: true, beforeContinuation: asked.beforeContinuation } : { freshSessionPrompt: clean(whole) }) }) : provider.run(input))).session);
       } finally { if (naming) titles.pending.delete(naming); }
     };
     go().catch(error => finish(`${error instanceof Error ? error.message : String(error)}${id === "claude" && !session?.turnId && !trusted(cwd) ? "\nClaude 还没在这个目录里用过，多半是停在“是否信任这个文件夹”。请主人自己在那里打开一次 Claude 点信任，再派" : ""}`));

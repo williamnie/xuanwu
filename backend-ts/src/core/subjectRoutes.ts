@@ -1,8 +1,9 @@
 import { Value } from "@sinclair/typebox/value";
-import { AppSubjectReviewSchema, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview } from "../app/appSubjectsContract.ts";
+import { AppPrepareEffectSchema, AppSubjectReviewSchema, type AppPrepareEffect, type AppPrepareEffectReceipt, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import { projectSubjects, subjectsOf, subjectVersion } from "./subjects.ts";
 import { Refused } from "./turn.ts";
+import type { PhoneDevice } from "./package.ts";
 
 const REQUESTS = `create table if not exists owner_requests (
   actor_id text not null, request_id text not null, subject_key text not null,
@@ -12,7 +13,7 @@ const REQUESTS = `create table if not exists owner_requests (
 )`;
 export const createOwnerRequests = (core: Core) => core.store.run(REQUESTS);
 export const subjectGET = (path: string) => path === "subjects" || path === "subject-receipt";
-export type SubjectOwner = { actor: string; current(): boolean };
+export type SubjectOwner = { actor: string; device?: PhoneDevice; current(): boolean };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "cache-control": "no-store" } });
 const problem = (status: number, message: string) => json({ error: message, message }, status);
 const notFound = () => problem(404, "没有这件事，或者现在看不到");
@@ -63,6 +64,7 @@ function reviewFields(args: AppSubjectReview) {
 }
 
 export async function writeSubject(core: Core, body: unknown, owner: SubjectOwner, signal?: AbortSignal): Promise<Response> {
+  if (Value.Check(AppPrepareEffectSchema, body)) return await prepareEffect(core, body, owner);
   const delivery = core.delivery;
   if (!delivery) return notFound();
   if (!owner.current()) return unauthorized();
@@ -93,6 +95,35 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
       const now = core.clock.now();
       core.store.run("insert into owner_requests values (?,?,?,?,?,?,?, ?,?,?)",
         actor, requestId, subjectKey, "review", version, hash, "applied", JSON.stringify(answer), now, now);
+      return json(answer);
+    });
+  } catch (error) {
+    if (error instanceof Refused) return problem(409, error.message);
+    throw error;
+  }
+}
+
+async function prepareEffect(core: Core, body: AppPrepareEffect, owner: SubjectOwner): Promise<Response> {
+  if (!core.effects) return notFound();
+  if (!owner.device) return problem(403, "请在已配对的手机或桌宠上准备对外操作");
+  if (!owner.current()) return unauthorized();
+  const { requestId, subjectKey, version, op, kind } = body, { actor, device } = owner;
+  const hash = subjectVersion([subjectKey, version, op, kind]);
+  const replay = () => {
+    const before = receipt(core, actor, requestId);
+    return before && (before.payload_hash === hash ? json(JSON.parse(before.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上"));
+  };
+  const before = replay();
+  if (before) return before;
+  try {
+    const result = await core.effects.plan(subjectKey.slice("delivery:".length), version, kind, device);
+    if (!owner.current()) return unauthorized();
+    return core.store.tx(() => {
+      const already = replay();
+      if (already) return already;
+      const answer: AppPrepareEffectReceipt = { requestId, subjectKey, state: "applied", result };
+      const now = core.clock.now();
+      core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)", actor, requestId, subjectKey, op, version, hash, "applied", JSON.stringify(answer), now, now);
       return json(answer);
     });
   } catch (error) {

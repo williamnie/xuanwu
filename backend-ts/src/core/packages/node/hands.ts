@@ -15,6 +15,10 @@ import { inspectTarget } from "./inspectTarget.ts";
 import { openReviewRunner } from "./reviewRunner.ts";
 import { startBoundReview } from "./boundReview.ts";
 import type { ReviewStart } from "./deliveryReviewWire.ts";
+import { openDeliveryRun } from "./deliveryRun.ts";
+import { effectFacts, prepareEffectFacts } from "./boundEffects.ts";
+import type { EffectPlan, EffectSource, ReleaseProfile } from "../delivery/effectTypes.ts";
+import { readRemoteFacts } from "./remoteFacts.ts";
 
 export interface HandsOptions {
   watchClock?: CodeOptions["watchClock"];
@@ -23,6 +27,8 @@ export interface HandsOptions {
   /** 同时最多跑几个代码活。 */ most?(): number;
   /** 命令前面套的那层，玄武自己这台才有。 */ veil?: string[];
   onUsage?(used: Used): void; isolate?(): Promise<boolean>; /** 测试用。 */ shell?: Pick<ShellOptions, "env" | "limits">;
+  /** 本地裸仓库只给隔离夹具放行。 */
+  remoteFixture?(path: string): boolean;
 }
 /** 一台电脑说自己有什么。 */
 export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; attemptReceipts?: true } }
@@ -43,6 +49,15 @@ export async function openHands(o: HandsOptions) {
   const ear = openEar({ home, rules, now: o.now, mouth: () => mouth });
   const code = codePackage({ watchClock: o.watchClock, dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, most: o.most, always: true, fileOf: sessions.fileOf });
   const reviews = openReviewRunner(join(o.dir, "review-attempts.db"), work, code.startReview, o.now);
+  const effectFactsOptions = {
+    inspect: (input: unknown) => inspectTarget(input, { home, work, rules: rules(), now: o.now, log: () => undefined }),
+    fixture: o.remoteFixture, networkHome: home, block: () => rules().block ?? [], strictAuthor: code.strictAuthor,
+  };
+  const effects = openDeliveryRun({
+    path: join(o.dir, "delivery-receipts.db"), now: o.now,
+    inspect: plan => prepareEffectFacts(plan, effectFactsOptions),
+    launch: (plan, finish, allow) => code.startEffect(plan, allow, finish),
+  });
   const repos = openRepos({ home: door.home, now: o.now, skip: path => !!door.why(path) || path === o.dir || path.startsWith(`${o.dir}/`), worked: () => [...sessions.worked(RECENT), ...code.worked(o.now() - RECENT * DAY)] });
   const packages: Package[] = [
     await shellPackage({ work, skills, isolate: () => Promise.resolve(shell), veil: o.veil, ...o.shell }),
@@ -69,6 +84,10 @@ export async function openHands(o: HandsOptions) {
     startReview: (ask: ReviewStart, log: Log, current = rules) => startBoundReview(ask,
       probe => inspectTarget(probe, { home, work, rules: current(), now: o.now, log }), reviews.start),
     reviewStatus: reviews.status, stopReview: reviews.stop, closeReviews: reviews.close,
+    remoteFacts: (input: unknown) => readRemoteFacts(input, effectFactsOptions),
+    effectFacts: (source: EffectSource, profile: ReleaseProfile, mode: "plan" | "verify") => effectFacts(source, profile, effectFactsOptions, mode),
+    prepareEffect: (plan: EffectPlan) => effects.prepare(plan),
+    startEffect: effects.start, effectStatus: effects.status, stopEffect: effects.stop, closeEffects: effects.close,
 
     skills,
     /** 从这台拿走一份文件，一段一段的。过的是同一个门。 */

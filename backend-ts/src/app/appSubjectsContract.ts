@@ -42,8 +42,19 @@ export const AppSubjectReceiptSchema = Type.Object({
   requestId: Type.String(), subjectKey: key, state: Type.Literal("applied"),
   result: Type.Object({ deliveryId: Type.String(), rev: Type.Integer({ minimum: 1 }) }, strict),
 }, { ...strict, $id: "app.subject_receipt.v1" });
+export const AppPrepareEffectSchema = Type.Object({
+  subjectKey: Type.String({ pattern: "^delivery:[a-f0-9-]{36}$" }), version,
+  requestId: Type.String({ pattern: "^[A-Za-z0-9_-]{8,100}$" }),
+  op: Type.Literal("prepareEffect"), kind: Type.Union([Type.Literal("push"), Type.Literal("deploy")]),
+}, { ...strict, $id: "app.prepare_effect.v1" });
+export const AppPrepareEffectReceiptSchema = Type.Object({
+  requestId: Type.String(), subjectKey: Type.String(), state: Type.Literal("applied"),
+  result: Type.Object({ effectId: Type.String(), actionRef: Type.String() }, strict),
+}, { ...strict, $id: "app.prepare_effect_receipt.v1" });
 export type AppSubjects = Static<typeof AppSubjectsSchema>;
 export type AppSubjectDetail = Static<typeof AppSubjectDetailSchema>;
 export type AppSubjectCommits = Static<typeof AppSubjectCommitsSchema>;
 export type AppSubjectReview = Static<typeof AppSubjectReviewSchema>;
 export type AppSubjectReceipt = Static<typeof AppSubjectReceiptSchema>;
+export type AppPrepareEffect = Static<typeof AppPrepareEffectSchema>;
+export type AppPrepareEffectReceipt = Static<typeof AppPrepareEffectReceiptSchema>;

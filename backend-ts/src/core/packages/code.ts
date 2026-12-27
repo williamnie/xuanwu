@@ -10,6 +10,7 @@ import { readSteps, type RunSteps } from "./codeSteps.ts";
 import { type Check, type WatchClock, watchCode } from "./codeWatch.ts";
 import { FileDoor, type FileRules } from "./files.ts";
 import type { ReviewTask } from "./delivery/reviewTypes.ts";
+import type { EffectPlan } from "./delivery/effectTypes.ts";
 
 /** 干活时一步步看得出来的事。 */
 export interface Step { waiting?: boolean; changed?: boolean; commandId?: string; said?: string; command?: string; ran?: { command: string; code: number | null }; thread?: string; used?: Used; /** 停下来等人点，点完它自己接着。 */ stuck?: string }
@@ -38,7 +39,7 @@ export interface Coder {
   /** false 是模型要在它自己那里定，派活时说了不算。 */
   models?: boolean;
   /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
-  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
+  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; beforeContinuation?(): void; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
 }
 export interface CodeOptions {
   watchClock?: WatchClock;
@@ -128,9 +129,10 @@ export function splitCodeResult(result: string): { result: string; commits: Code
 /** 主人给这个项目定的：派给谁、什么模型、想多深。 */
 export interface Usual { agent?: string; model?: string; effort?: string; speed?: Speed }
 /** 给主人电脑上的 Codex、Claude 派活。就在主人的项目目录里干，跟他自己开一个没有两样。 */
-export function codePackage(options: CodeOptions): Package & { /** 正在跑几个。 */ busy(): number; /** 一个活的过程，读干活那家自己存的对话。 */ steps(job: string): Promise<RunSteps>; /** 从什么时候起，在哪些项目里派过活。 */ worked(since: number): Array<{ cwd: string; at: number }>; startReview(task: ReviewTask, cwd: string, prompt: string, job: Parameters<Worker["start"]>[0]): ReturnType<Worker["start"]> } {
+export function codePackage(options: CodeOptions): Package & { /** 正在跑几个。 */ busy(): number; /** 一个活的过程，读干活那家自己存的对话。 */ steps(job: string): Promise<RunSteps>; /** 从什么时候起，在哪些项目里派过活。 */ worked(since: number): Array<{ cwd: string; at: number }>; startReview(task: ReviewTask, cwd: string, prompt: string, job: Parameters<Worker["start"]>[0]): ReturnType<Worker["start"]>;
+  strictAuthor(plan: EffectPlan): boolean; startEffect(plan: EffectPlan, allow: () => boolean, finish: (why?: string) => void): ReturnType<Worker["start"]> } {
   const { dir, home } = options;
-  if (!options.always && !options.coders().length) return { id: "code", actions: [], busy: () => 0, worked: () => [], steps: () => Promise.reject(new Refused("这台电脑上没有代码活")), startReview() { throw new Refused("这台电脑上没有代码活"); } };
+  if (!options.always && !options.coders().length) return { id: "code", actions: [], busy: () => 0, worked: () => [], steps: () => Promise.reject(new Refused("这台电脑上没有代码活")), strictAuthor: () => false, startEffect() { throw new Refused("这台电脑上没有代码活"); }, startReview() { throw new Refused("这台电脑上没有代码活"); } };
   mkdirSync(dir, { recursive: true });
   const door = new FileDoor({ home, work: dir, backup: dir, rules: options.rules });
   /** 正在跑的：活的编号对着项目。 */
@@ -185,10 +187,10 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           job: id, issueId: sheet.issueId, images: sheet.images, title, cwd: sheet.cwd, mode,
           prompt: retry ? "刚才长时间没动静，玄武停掉了那一轮。请先核对已经做过的事，按之前的交代接着做；做完了就把结果说一遍。" : prompt,
           whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, speed: sheet.speed, step,
-          ...(job.change?.author ? { requireExistingSession: true } : {}),
+          ...(job.change?.author || job.effect ? { requireExistingSession: true, beforeContinuation: job.effect?.beforeContinuation } : {}),
         }),
         retry() {
-          if (job.change || sheet.fixedReview || sheet.retried || sheet.ship || !sheet.thread) return false;
+          if (job.change || job.effect || sheet.fixedReview || sheet.retried || sheet.ship || !sheet.thread) return false;
           sheet.retried = true;
           save(sheet);
           return true;
@@ -206,7 +208,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           sheet.ended = Date.now();
           const answer = [problem, said.slice(0, 4000)].filter(Boolean).join("\n");
           sheet.result = answer;
-          const text = mode === "look" || job.change ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
+          const text = mode === "look" || job.change || job.effect ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
           if (!problem && !stopped) sheet.done = text;
           if (stalled) sheet.stalled = problem;
           try { save(sheet); } catch { /* 底账记不下，结果也要带回去 */ }
@@ -229,6 +231,32 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
       id: job.id, began: Date.now(), mode: "look", fixedReview: true, agent: coder.id, project: cwd, cwd,
       task: "指定版本独立评审", whole: "指定版本独立评审只读取已选材料", loose: {},
     }, coder, prompt, job);
+  }
+
+  function effectAuthor(plan: EffectPlan) {
+    const { author, repository } = plan;
+    try {
+      const sheet = find(author.jobRef);
+      const coder = options.coders().find(one => one.id === author.agent && one.strictResume && !one.problem?.());
+      if (coder && !busy.has(author.jobRef) && sheet.mode === "change" && sheet.agent === author.agent && sheet.thread === author.thread
+          && sheet.project === repository.root && door.enter(plan.cwd, "code", () => undefined) === sheet.cwd) return { sheet, coder };
+    } catch { /* 原会话、路径或本机能力无法确认。 */ }
+    return undefined;
+  }
+
+  function startEffect(plan: EffectPlan, allow: () => boolean, finish: (why?: string) => void) {
+    const author = effectAuthor(plan);
+    if (!author || !allow()) throw new Refused("原作者会话或这次批准已经失效");
+    const beforeContinuation = () => { if (!allow()) throw new Refused("继续前这次批准已经失效"); };
+    const action = plan.kind === "push"
+      ? `只把 ${plan.oid} 推到已核对的远端 ${plan.remoteName} 的 ${plan.target.ref}。只允许快进。不要强推、合并、变基、改文件或另外上线。如果条件变了就停。`
+      : `只把 ${plan.oid} 上线到 ${plan.profile.environment}。按项目现有步骤执行这一项。不要再推送、改文件或切换环境。如果条件变了就停。`;
+    const prompt = `这次唯一批准的操作：\n${action}\n预期目标：${plan.target.displayAddress}\n做完或卡住就回报，别重试。`;
+    const { sheet, coder } = author, id = plan.nodeJobRef, noop = () => undefined;
+    if (busy.size >= (options.most?.() ?? MOST)) throw new Busy("原作者现在正忙");
+    return go({ id, mode: "change", ship: true, fixedReview: true, agent: coder.id, cwd: sheet.cwd, project: sheet.project,
+      task: "已批准的对外交付", whole: "固定范围的对外交付", loose: {}, thread: sheet.thread, model: sheet.model, effort: sheet.effort },
+    coder, prompt, { id, task: "已批准的对外交付", progress: noop, effect: { beforeContinuation }, finish: (ok, why) => finish(ok ? undefined : why) });
   }
 
   const start = (mode: Mode): Worker["start"] => job => {
@@ -312,6 +340,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   const where = (args: Record<string, any>, t = chinese) => `${args.project ?? ""}${args.continue ? t("（接着 {0}）", args.continue) : ""}`;
   return {
     startReview,
+    startEffect, strictAuthor: plan => !!effectAuthor(plan),
     id: "code",
     busy: () => busy.size,
     async steps(job) {

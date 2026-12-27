@@ -130,7 +130,7 @@ export class Door {
   }
 
   private async route(request: Request, path: string, device: Device): Promise<Response> {
-    const owner = { actor: `device:${device.id}`, current: () => this.o.devices.owner(request)?.id === device.id };
+    const owner = { actor: `device:${device.id}`, device: { id: device.id, name: device.name }, current: () => this.o.devices.owner(request)?.id === device.id };
     if (request.method === "GET") {
       if (subjectGET(path)) return await readSubjects(this.o.core, path, new URL(request.url), owner, request.signal);
       if (path === "voice/status") return this.o.voice?.status(this.o.autoSpeak?.read()) ?? this.refusal(404, "还没设置手机语音");
@@ -218,6 +218,12 @@ export class Door {
     this.o.used(device.name);
     const owner = this.o.core.packages.find(pack => pack.phone?.cards(() => "").some(card => card.id === ref));
     if (owner) { this.o.core.journal.add("did", { text: `${await owner.phone!.press(item.card, body)}，在${device.name}上` }); this.o.changed(); return; }
+    const id = parseRef(ref);
+    if (id?.kind === "A" && this.o.core.gate.row(id.id)?.action === "delivery_effect") {
+      if (!(ok ? this.o.core.gate.approve(id.id, device.id) : this.o.core.gate.decline(id.id))) throw new Refused("这张交付批准已经失效");
+      this.o.core.journal.add("did", { text: `主人在${device.name}上处理了交付批准 ${ref}` });
+      return;
+    }
     if (item.card.intent === "confirm") return this.o.press.card(ref, ok, device.name);
     if (ok) throw new Refused("这一件不用点同意");
     if (item.card.intent === "countdown") return this.o.press.cancel(ref, device.name);

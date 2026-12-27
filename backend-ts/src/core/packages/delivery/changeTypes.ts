@@ -1,4 +1,5 @@
 import type { DirtyFile, GitIdentity, InspectResult } from "../node/deliveryWire.ts";
+import type { ReleaseProfile } from "./effectTypes.ts";
 
 export type ChangeLimit = "local" | "commit" | "push" | "deploy";
 export type ChangeFacts = GitIdentity & { dirty: DirtyFile[]; hasRemote: boolean };
@@ -6,6 +7,7 @@ export interface ChangeTarget { nodeId: string; cwd: string }
 export interface ChangeTransport {
   changeTarget(args: Record<string, unknown>): ChangeTarget;
   inspectTarget(input: unknown, signal?: AbortSignal): Promise<InspectResult>;
+  changePreflight?(target: ChangeTarget, before: ChangeFacts): Promise<{ profile: ReleaseProfile; remoteBefore: string | null } | undefined>;
 }
 export interface ChangeBinding {
   deliveryId: string;

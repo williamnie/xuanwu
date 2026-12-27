@@ -8,6 +8,8 @@ import type { InspectResult } from "../node/deliveryWire.ts";
 import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
 import { createDeliveryStore } from "./store.ts";
 import { type ChangeCheck, isChangeCheck, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
+import type { EffectSource, ReleaseProfile } from "./effectTypes.ts";
+import { subjectVersion } from "../../subjects.ts";
 
 type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
 interface ChangeRow {
@@ -76,6 +78,9 @@ export class Changes {
       if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='repair_json'")) {
         store.run("alter table delivery_attempts add column repair_json text");
       }
+      if (!store.get("select 1 from pragma_table_info('delivery_attempts') where name='profile_json'")) {
+        store.run("alter table delivery_attempts add column profile_json text");
+      }
     });
   }
 
@@ -115,6 +120,22 @@ export class Changes {
   private attempt(row: ChangeRow) {
     return this.core.store.get<{ baseline_json: string | null; receipt_json: string | null; repair_json: string | null }>(
       "select baseline_json,receipt_json,repair_json from delivery_attempts where attempt_id=?", row.attempt_id);
+  }
+  effectSource(id: string): EffectSource | undefined {
+    const row = this.row(id);
+    if (!row || row.phase !== "ready" || !row.candidate_id) return undefined;
+    const input = requestOf(row), view = this.forJob(row.job_id), raw = this.attempt(row)?.receipt_json;
+    const initial = this.core.store.get<{ baseline_json: string | null; profile_json: string | null }>(
+      "select baseline_json,profile_json from delivery_attempts where delivery_id=? and rev=? order by rowid limit 1", id, row.rev);
+    if (!initial?.baseline_json || !initial.profile_json || !raw || !view?.candidate?.head || view.candidate.mixed.length || view.candidate.dirty.length) return undefined;
+    const author = JSON.parse(raw) as EditReceipt, before = JSON.parse(initial.baseline_json) as ChangeFacts;
+    const { profile } = JSON.parse(initial.profile_json) as { profile: ReleaseProfile; remoteBefore: string | null };
+    if (!before.head || !author.agent || !author.thread) return undefined;
+    const { root, gitDir, commonDir, branch, objectFormat, head: oid } = view.candidate;
+    return { deliveryId: id, version: subjectVersion([id, row.rev, row.version]), rev: row.rev, candidateId: row.candidate_id,
+      attemptId: row.attempt_id, nodeId: input.target.nodeId, cwd: input.target.cwd, oid, basis: before.head,
+      repository: { root, gitDir, commonDir, branch, objectFormat }, limit: input.limit, profileRevision: profile.revision,
+      author: { jobRef: `J${row.job_id}`, agent: author.agent, thread: author.thread } };
   }
   owns(id: number): boolean { return !!this.job(id); }
   forJob(id: number) {
@@ -246,7 +267,10 @@ export class Changes {
     if (core.dead) return;
     if (repair && factsKey(repair.expected) !== factsKey(before)) return this.end(row, "blocked", "补做前工作区已经变了，需要重新核对");
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
-    if (before.hasRemote) return this.end(row, "blocked", "还没核清推上去会不会自动上线，先把风险说清再改");
+    const preflight = before.hasRemote ? await this.transport.changePreflight?.(target, before) : undefined;
+    if (core.dead) return;
+    if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
+    if (before.hasRemote && !preflight) return this.end(row, "blocked", "还没核清推上去会不会自动上线，先把风险说清再改");
     if (target.nodeId !== "local") return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
     const { store } = core;
     const reserved = store.tx(() => {
@@ -254,7 +278,8 @@ export class Changes {
       if (!store.run("insert or ignore into delivery_claims values (?,?,?,?)", target.nodeId, before.root, row.delivery_id, row.attempt_id)) {
         return this.row(row.delivery_id);
       }
-      store.run("update delivery_attempts set baseline_json=? where attempt_id=?", JSON.stringify(before), row.attempt_id);
+      store.run("update delivery_attempts set baseline_json=?, profile_json=? where attempt_id=?",
+        JSON.stringify(before), preflight ? JSON.stringify(preflight) : null, row.attempt_id);
       return this.row(row.delivery_id);
     });
     if (!reserved) return;

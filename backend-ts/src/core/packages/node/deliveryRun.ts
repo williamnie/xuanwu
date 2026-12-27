@@ -9,8 +9,8 @@ interface RunnerOptions {
   path: string;
   now(): number;
   inspect(plan: EffectPlan): Promise<EffectObservation>;
-  authorized(plan: EffectPlan, gateRef: string): boolean;
-  launch(plan: EffectPlan, finish: (reason?: string) => void): { stop(): Promise<number | string> };
+  authorized?(plan: EffectPlan, gateRef: string): boolean;
+  launch(plan: EffectPlan, finish: (reason?: string) => void, allow: () => boolean): { stop(): Promise<number | string> };
 }
 interface Ready extends EffectPrepared { plan: EffectPlan }
 interface Saved { node_id: string; gate_ref: string | null; prepare_id: string | null; digest: string | null; receipt_json: string; stop_requested: number }
@@ -99,7 +99,7 @@ export function openDeliveryRun(options: RunnerOptions) {
       prepared.set(prepareId, { plan: draft, prepareId, expiresAt, factsDigest });
       return { prepareId, expiresAt, factsDigest };
     },
-    async start(ask: EffectStart): Promise<EffectReceipt> {
+    async start(ask: EffectStart, authorize?: () => boolean): Promise<EffectReceipt> {
       const { effectId, nodeId, prepareId, factsDigest, gateRef, expiresAt } = ask;
       const found = replay(ask);
       if (found) return found;
@@ -112,7 +112,7 @@ export function openDeliveryRun(options: RunnerOptions) {
       };
       if (!ready || !plan || plan.effectId !== effectId || plan.nodeId !== nodeId || ready.factsDigest !== factsDigest) return notStarted("这次准备号或动作版本对不上");
       const valid = () => Number.isSafeInteger(expiresAt) && options.now() < expiresAt && expiresAt <= ready.expiresAt
-        && /^A[1-9][0-9]{0,15}$/.test(gateRef) && options.authorized(plan, gateRef);
+        && /^A[1-9][0-9]{0,15}$/.test(gateRef) && (authorize?.() ?? options.authorized?.(plan, gateRef)) === true;
       if (!valid()) return notStarted("准许收回了，或者准备已过期");
       try {
         if (validate(plan, await options.inspect(plan)) !== factsDigest) return notStarted("重新核对时，实际范围变了");
@@ -134,7 +134,7 @@ export function openDeliveryRun(options: RunnerOptions) {
         write(receipt(effectId, nodeId, "ended", reason && short(reason)));
       };
       try {
-        const active = options.launch(plan, finish);
+        const active = options.launch(plan, finish, () => !closed && valid() && !saved(effectId)?.stop_requested);
         if (!ended) { running.set(effectId, active); write(receipt(effectId, nodeId, "running")); }
       } catch { write(receipt(effectId, nodeId, "unknown", "没法确认是否已经开始")); }
       return status(effectId, nodeId);

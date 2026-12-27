@@ -5,11 +5,11 @@ import { isAbsolute, join } from "node:path";
 import type { GitIdentity, InspectReason, InspectResult } from "./deliveryWire.ts";
 import { gitAt, InspectionError } from "./inspectTarget.ts";
 
-interface Input { nodeId: string; cwd: string; block: string[]; remoteName: string; ref: string; oid: string; resolveOnly?: true; expectedTargetKey?: string }
+interface Input { nodeId: string; cwd: string; block: string[]; remoteName: string; ref: string; oid: string; resolveOnly?: true; expectedTargetKey?: string; originOid?: string; observeOnly?: true }
 export interface RemoteTarget { targetKey: string; displayAddress: string; ref: string }
 export type RemoteFacts =
   | { ok: false; reason: InspectReason }
-  | { ok: true; target: RemoteTarget; identity: GitIdentity; remoteBefore?: string | null; range?: string[]; fastForward?: boolean };
+  | { ok: true; target: RemoteTarget; identity: GitIdentity; remoteBefore?: string | null; range?: string[]; authorRange?: string[]; fastForward?: boolean };
 export interface RemoteFactsOptions {
   inspect(input: unknown): Promise<InspectResult>;
   /** 只有隔离夹具能使用本机裸仓库。生产调用方不传。 */
@@ -22,7 +22,7 @@ const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const MAX_RANGE = 1024;
 const fail = (reason: InspectReason): never => { throw new InspectionError(reason); };
 const keyOf = (fields: unknown) => createHash("sha256").update(JSON.stringify(fields)).digest("hex");
-const keys = new Set(["nodeId", "cwd", "block", "remoteName", "ref", "oid", "resolveOnly", "expectedTargetKey"]);
+const keys = new Set(["nodeId", "cwd", "block", "remoteName", "ref", "oid", "resolveOnly", "expectedTargetKey", "originOid", "observeOnly"]);
 function parse(value: unknown): Input {
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(one => !keys.has(one))) return fail("denied");
   const input = value as Input;
@@ -33,6 +33,8 @@ function parse(value: unknown): Input {
       || typeof input.ref !== "string" || !/^refs\/heads\/[\w./-]{1,500}$/.test(input.ref)
       || typeof input.oid !== "string" || !OID.test(input.oid)
       || input.resolveOnly !== undefined && input.resolveOnly !== true
+      || input.observeOnly !== undefined && input.observeOnly !== true
+      || input.originOid !== undefined && !OID.test(input.originOid)
       || input.expectedTargetKey !== undefined && !/^[0-9a-f]{64}$/.test(input.expectedTargetKey)) return fail("denied");
   return input;
 }
@@ -84,13 +86,13 @@ async function tip(target: Address, ref: string, options: RemoteFactsOptions): P
 export async function readRemoteFacts(value: unknown, options: RemoteFactsOptions): Promise<RemoteFacts> {
   try {
     const input = parse(value);
-    const { nodeId, cwd, block, remoteName, ref, oid, resolveOnly, expectedTargetKey } = input;
+    const { nodeId, cwd, block, remoteName, ref, oid, resolveOnly, expectedTargetKey, originOid, observeOnly } = input;
     const got = await options.inspect({ v: 1, probeId: randomUUID(), nodeId, cwd, block, kind: "local" });
     if (!got.ok) return fail(got.reason);
     if (got.kind !== "local") return fail("unknown");
     const { root, gitDir, commonDir, branch, head, objectFormat } = got.facts;
     const identity = { root, gitDir, commonDir, branch, head, objectFormat };
-    if (branch !== ref || (!resolveOnly && head !== oid)) return fail("changed");
+    if (!observeOnly && (branch !== ref || (!resolveOnly && head !== oid))) return fail("changed");
     const git = gitAt(root, gitDir, options.signal);
     await git(["check-ref-format", ref], "denied");
     const get = async (key: string) => (await git(["config", "--null", "--get-all", key], "unknown", true))
@@ -107,16 +109,23 @@ export async function readRemoteFacts(value: unknown, options: RemoteFactsOption
     if (expectedTargetKey && target.targetKey !== expectedTargetKey) return fail("changed");
     if (resolveOnly) return { ok: true, target, identity };
     if (!expectedTargetKey) return fail("denied");
-    if (existsSync(join(gitDir, "shallow"))) return fail("missingObject");
     const remoteBefore = await tip(address, ref, options);
+    if (observeOnly) return { ok: true, target, identity, remoteBefore };
+    if (existsSync(join(gitDir, "shallow"))) return fail("missingObject");
     if (remoteBefore && !await git(["merge-base", "--is-ancestor", remoteBefore, oid], "missingObject", true)) {
       return { ok: true, target, identity, remoteBefore, range: [], fastForward: false };
     }
-    const rev = remoteBefore ? `${remoteBefore}..${oid}` : oid;
-    const log = (await git(["rev-list", "--topo-order", "--reverse", `--max-count=${MAX_RANGE + 1}`, rev, "--"]))!.toString("utf8").trim();
-    const range = log ? log.split("\n") : [];
-    if (range.length > MAX_RANGE) return fail("tooLarge");
-    if (range.some(one => !OID.test(one))) return fail("unknown");
-    return { ok: true, target, identity, remoteBefore, range, fastForward: true };
+    const list = async (start: string | null) => {
+      const rev = start ? `${start}..${oid}` : oid;
+      const log = (await git(["rev-list", "--topo-order", "--reverse", `--max-count=${MAX_RANGE + 1}`, rev, "--"]))!.toString("utf8").trim();
+      const range = log ? log.split("\n") : [];
+      if (range.length > MAX_RANGE) return fail("tooLarge");
+      if (range.some(one => !OID.test(one))) return fail("unknown");
+      return range;
+    };
+    const range = await list(remoteBefore);
+    if (originOid && !await git(["merge-base", "--is-ancestor", originOid, oid], "missingObject", true)) return fail("changed");
+    const authorRange = originOid ? await list(originOid) : undefined;
+    return { ok: true, target, identity, remoteBefore, range, authorRange, fastForward: true };
   } catch (error) { return { ok: false, reason: error instanceof InspectionError ? error.reason : "unknown" }; }
 }
