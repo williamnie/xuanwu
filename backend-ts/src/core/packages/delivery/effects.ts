@@ -114,7 +114,7 @@ export class Effects {
     const { core } = this, { store, clock } = core;
     if (!this.transport.trusted(actor.id)) throw new Refused("需要已配对的手机或桌宠");
     const current = this.transport.source(deliveryId), extensions = core.changes?.extensions;
-    const replayed = kind === "push" && extensions?.replay(deliveryId, version);
+    const replayed = extensions?.replay(deliveryId, version, kind);
     const extension = !replayed && current?.version !== version ? extensions?.prepare(deliveryId, version, kind) : undefined;
     const source = extension?.source ?? (replayed || current);
     if (!source || !replayed && !extension && source.version !== version) throw new Refused("交付版本变了，或者还没验收");
@@ -136,7 +136,7 @@ export class Effects {
     if (conditional && (scopeId || extension || kind !== "push" || !this.conditional.valid(source, profile, conditional.originId))) {
       throw new Refused("最初的推送交代或核对范围已经变了");
     }
-    if (kind === "deploy") {
+    if (kind === "deploy" && !extension) {
       const pushed = store.get<EffectRow>("select * from delivery_effects where delivery_id=? and rev=? and candidate_id=? and kind='push' and state='confirmed'",
         deliveryId, source.rev, source.candidateId);
       if (!pushed || !eq(planOf(pushed).profile, profile)) throw new Refused("这版还没有在同一目标上核实过推送");
@@ -200,13 +200,14 @@ export class Effects {
     return kinds.length ? { source, kinds } : undefined;
   }
 
-  optionalPush(deliveryId: string) {
-    const offer = this.core.changes?.extensions.offer(deliveryId);
-    if (!offer) return undefined;
-    try {
-      this.profile(offer.source, "push");
-      return { version: offer.version, oid: offer.source.oid };
-    } catch (error) { if (error instanceof Refused) return undefined; throw error; }
+  optionalDelivery(deliveryId: string) {
+    const options = (["push", "deploy"] as const).flatMap(kind => {
+      const offer = this.core.changes?.extensions.offer(deliveryId, kind);
+      if (!offer) return [];
+      try { this.profile(offer.source, kind); return [{ kind, version: offer.version, oid: offer.source.oid }]; }
+      catch (error) { if (error instanceof Refused) return []; throw error; }
+    });
+    return options.length ? { version: options[0].version, oid: options[0].oid, kinds: options.map(one => one.kind) } : undefined;
   }
 
   private handle(row: EffectRow) { return { effectId: row.effect_id, actionRef: `A${row.action_id}` }; }
@@ -239,6 +240,7 @@ export class Effects {
   }
 
   private profile(source: EffectSource, kind: EffectKind): ReleaseProfile {
+    if (source.onlyEffect && source.onlyEffect !== kind) throw new Refused("这轮重新核验只覆盖选定的操作");
     const profile = this.transport.profile(source, kind);
     if (!profile || profile.trigger === "unknown" || profile.ref !== source.repository.branch) throw new Refused("还没核清这个目标的上线方式");
     if (source.profileRevision !== undefined && profile.revision !== source.profileRevision) throw new Refused("开工时的上线资料已经变了");

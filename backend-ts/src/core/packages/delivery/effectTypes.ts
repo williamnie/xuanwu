@@ -51,6 +51,7 @@ export interface EffectSource {
   profileRevision?: number;
   todoId?: number;
   askBeforeShip?: boolean;
+  onlyEffect?: EffectKind;
 }
 export interface EffectsOptions {
   source(id: string): EffectSource | undefined;

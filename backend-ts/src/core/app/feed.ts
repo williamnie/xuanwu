@@ -69,11 +69,13 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: st
   const ready = (core.changes?.subjects() ?? []).flatMap((row): AppCard[] => {
     const available = core.effects?.available(row.deliveryId, deviceId);
     if (!available) {
-      const optional = core.effects?.optionalPush(row.deliveryId);
+      const optional = core.effects?.optionalDelivery(row.deliveryId);
       return optional ? [{ schema: "app.card.v1", id: `delivery-next:${row.deliveryId}:${optional.version}`, kind: "delivered", tone: "done",
         label: fixed(t, "本地已交付"), intent: "delivery_next", subject_ref: { type: "work", id: row.jobRef },
         headline: row.title.slice(0, 200), body: row.reason || undefined, facts: [{ key: "version", label: fixed(t, "已核对的版本"), value: optional.oid }],
-        risk: "low", primary: { label: fixed(t, "核对推送范围"), decision: "approve" }, secondary: [], updated_at: time(row.updatedAt) }] : [];
+        risk: "low", primary: { label: fixed(t, optional.kinds.length > 1 ? "核对交付范围" : optional.kinds[0] === "push" ? "核对推送范围" : "核对上线范围"), decision: "approve" },
+        choices: optional.kinds.map(id => ({ id, label: fixed(t, id === "push" ? "准备推送" : "准备上线已推的版本") })),
+        secondary: [], updated_at: time(row.updatedAt) }] : [];
     }
     const { source, kinds } = available;
     return [{ schema: "app.card.v1", id: `delivery-ready:${row.deliveryId}:${source.version}`, kind: "decide", tone: "wait", label: fixed(t, "可以准备交付"),

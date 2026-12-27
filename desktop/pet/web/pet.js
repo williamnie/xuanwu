@@ -708,9 +708,12 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
       item.append(title, body);
       const actions = document.createElement("div");
       actions.className = "chips";
-      for (const action of [card.primary, ...card.secondary].filter(Boolean)) {
+      const picks = card.choices?.length > 1
+        ? card.choices.map((choice) => ({ label: choice.label, decision: card.primary.decision, choiceId: choice.id }))
+        : [card.primary];
+      for (const action of [...picks, ...card.secondary].filter(Boolean)) {
         const btn = makeChip(action.label, { primary: action === card.primary });
-        btn.onclick = () => decideCard(card, action.decision, { okTitle: action.label });
+        btn.onclick = () => decideCard(card, action.decision, { okTitle: action.label, choiceId: action.choiceId });
         actions.append(btn);
       }
       item.append(actions);

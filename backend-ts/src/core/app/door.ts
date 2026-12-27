@@ -233,8 +233,9 @@ export class Door {
     }
     if (item.card.intent === "delivery_next") {
       const match = /^delivery-next:([a-f0-9-]{36}):([a-f0-9]{64})$/.exec(ref);
-      if (!ok || !match || !core.effects) throw new Refused("这张结果卡只能核对推送范围");
-      await core.effects.plan(match[1], match[2], "push", { id: device.id, name: device.name });
+      const options = item.card.choices ?? [], kind = body.choice_id ?? (options.length === 1 ? options[0].id : undefined);
+      if (!ok || !match || !core.effects || (kind !== "push" && kind !== "deploy") || !options.some(one => one.id === kind)) throw new Refused("请选择要重新核对的交付操作");
+      await core.effects.plan(match[1], match[2], kind, { id: device.id, name: device.name });
       this.o.changed();
       return;
     }

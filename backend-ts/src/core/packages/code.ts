@@ -248,7 +248,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
 
   function startEffect(plan: EffectPlan, allow: () => boolean | Promise<boolean>, finish: (why?: string) => void) {
     const author = effectAuthor(plan);
-    if (!author || !allow()) throw new Refused("原作者会话或这次批准已经失效");
+    if (!author) throw new Refused("原作者会话已经失效");
     const beforeContinuation = async () => { if (!await allow()) throw new Refused("继续前这次批准已经失效"); };
     const action = plan.kind === "push"
       ? `只把 ${plan.oid} 推到已核对的远端 ${plan.remoteName} 的 ${plan.target.ref}。只允许快进。不要强推、合并、变基、改文件或另外上线。如果条件变了就停。`

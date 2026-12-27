@@ -32,7 +32,7 @@ export class ResultExtensions {
     return row ? { ...JSON.parse(row.source_json) as EffectSource, version: subjectVersion([id, rev, version]) } : undefined;
   }
 
-  offer(id: string) {
+  offer(id: string, kind: EffectKind) {
     const row = this.core.store.get<Prior>(`
       select d.*, c.snapshot_json, a.baseline_json, a.profile_json, a.receipt_json
       from deliveries d join delivery_candidates c on c.candidate_id=d.candidate_id
@@ -50,20 +50,19 @@ export class ResultExtensions {
     const revision = row.rev + 1, version = subjectVersion([id, row.rev, row.version]);
     const source: EffectSource = {
       deliveryId: id, version: subjectVersion([id, revision, row.version + 1]), rev: revision,
-      attemptId: subjectVersion([id, revision, version, "effect-probe"]), candidateId: subjectVersion([id, revision, version, "effect-candidate"]),
+      attemptId: subjectVersion([id, revision, version, kind, "effect-probe"]), candidateId: subjectVersion([id, revision, version, kind, "effect-candidate"]),
       nodeId: input.target.nodeId, cwd: input.target.cwd, oid, basis: baseline.head,
-      limit: "push", profileRevision: profile.revision, todoId: input.from.todo, repository: { root, gitDir, commonDir, branch, objectFormat },
+      limit: kind, onlyEffect: kind, profileRevision: profile.revision, todoId: input.from.todo, repository: { root, gitDir, commonDir, branch, objectFormat },
       author: { agent: author.agent, thread: author.thread, jobRef: `J${row.job_id}` },
     };
     return { version, source, row, candidate };
   }
 
   prepare(id: string, version: string, kind: EffectKind): ResultExtension | undefined {
-    if (kind !== "push") return undefined;
-    const offer = this.offer(id);
+    const offer = this.offer(id, kind);
     if (!offer || offer.version !== version) return undefined;
     const { source, row, candidate } = offer, { store, clock } = this.core;
-    const unchanged = () => this.offer(id)?.version === version;
+    const unchanged = () => this.offer(id, kind)?.version === version;
     return {
       source,
       recheck: async () => {
@@ -77,7 +76,7 @@ export class ResultExtensions {
         const now = clock.now();
         if (!store.run(`update deliveries set rev=?,version=version+1,phase='ready',attempt_id=?,candidate_id=?,outcome_json=null,reason=?,updated_at=?
           where delivery_id=? and rev=? and version=? and phase='delivered'`, source.rev, source.attemptId, source.candidateId,
-          "已重新核对本地版本，等批准推送", now, id, row.rev, row.version)) return false;
+          kind === "push" ? "已重新核对本地版本，等批准推送" : "已重新核对版本和远端，等批准上线", now, id, row.rev, row.version)) return false;
         const check = this.core.jobs.reserve("delivery_check", "重新核对待推的本地版本", { todo: source.todoId, byOwner: true });
         store.run("update jobs set state='done',ended_at=? where id=?", now, check);
         store.run(`insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,candidate_id,created_at,updated_at,baseline_json,profile_json,receipt_json)
@@ -92,10 +91,11 @@ export class ResultExtensions {
     };
   }
 
-  replay(id: string, parentVersion: string): EffectSource | undefined {
+  replay(id: string, parentVersion: string, kind: EffectKind): EffectSource | undefined {
     const row = this.core.store.get<History>(`select e.source_json,e.local_reason from delivery_extensions e join deliveries d on e.delivery_id=d.delivery_id
       and e.rev=d.rev where e.delivery_id=? and e.parent_version=? and d.phase='ready'`, id, parentVersion);
-    return row && JSON.parse(row.source_json) as EffectSource;
+    const source = row && JSON.parse(row.source_json) as EffectSource;
+    return source?.onlyEffect === kind ? source : undefined;
   }
 
   cancel(plan: EffectPlan) {
