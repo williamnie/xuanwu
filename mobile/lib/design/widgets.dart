@@ -69,6 +69,8 @@ class XwButton extends StatelessWidget {
         style: TextButton.styleFrom(
           backgroundColor: bg,
           foregroundColor: fg,
+          disabledForegroundColor: p.tx,
+          disabledBackgroundColor: p.s2,
           shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 18),
           textStyle: xwText(XwText.body, weight: FontWeight.w700),

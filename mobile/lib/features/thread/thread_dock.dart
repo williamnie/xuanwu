@@ -106,6 +106,8 @@ class _ThreadDockState extends State<ThreadDock> {
       actionLabel = '✓ ${model.success}';
     } else if (busy) {
       actionLabel = model.status?.startsWith('${tr('m.state.thread_state.19')}：') == true ? tr('m.features.thread.thread_dock.4') : tr('m.features.thread.thread_dock.5');
+    } else if (choice == null && (card.choices ?? []).isNotEmpty && card.intent == 'watch_pick') {
+      actionLabel = tr('m.subject_review.pick_first');
     } else if (n.error != null && n.failedDecision != null) {
       final retryLabel = switch (n.failedDecision) {
         Decision.reject => tr('m.features.thread.thread_dock.6', {'shortTitle': card.shortTitle}),

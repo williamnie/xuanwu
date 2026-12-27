@@ -30,6 +30,7 @@ const Map<String, String> stringsZh = {
   'm.owner_todos.empty': '没有待办',
   'm.owner_todos.pending': '没确认这次是否保存，可以查看原请求。',
   'm.owner_todos.accepted': '已查到这次修改。',
+  'm.subject_review.pick_first': '请先选一个提交',
   'm.subject_review.title': '会话操作',
   'm.subject_review.review': '独立评审',
   'm.subject_review.takeover': '接手修改',

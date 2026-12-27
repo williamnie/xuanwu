@@ -30,6 +30,7 @@ const Map<String, String> stringsEn = {
   'm.owner_todos.empty': 'No to-dos',
   'm.owner_todos.pending': 'Save unconfirmed. You can check the original request.',
   'm.owner_todos.accepted': 'The change was saved.',
+  'm.subject_review.pick_first': 'Choose a commit first',
   'm.subject_review.title': 'Session actions',
   'm.subject_review.review': 'Review',
   'm.subject_review.takeover': 'Take over',
