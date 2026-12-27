@@ -1,0 +1,126 @@
+import { afterEach, expect, test } from "bun:test";
+import { join } from "node:path";
+import { Type } from "typebox";
+import { Core } from "../../core.ts";
+import { bench, type Bench } from "../../exam/bench.ts";
+import { issuesPackage, type Board } from "../issues/issues.ts";
+import type { ReleaseProfile } from "./effectTypes.ts";
+
+const a = "a".repeat(40), b = "b".repeat(40), ref = "refs/heads/main";
+const repository = { root: "/fixture", gitDir: "/fixture/.git", commonDir: "/fixture/.git", branch: ref, objectFormat: "sha1" as const };
+const target = { targetKey: "c".repeat(64), displayAddress: "测试仓库", ref };
+const profile: ReleaseProfile = { projectId: 1, revision: 1, remoteName: "origin", targetKey: target.targetKey, ref, trigger: "none" };
+const actor = { id: "phone", name: "测试手机" };
+let world: Bench;
+afterEach(() => world?.dispose());
+
+async function ready() {
+  let head = a, pushes = 0;
+  const preparing = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  world = await bench({
+    packages: [{ id: "fake", actions: [], workers: [{
+      name: "code", level: "change", params: Type.Object({}), description: "假执行器",
+      start(job) {
+        head = b;
+        job.progress("改导出时间");
+        job.observe!({ agent: "codex", thread: "author", ran: { command: "bun test export.test.ts", code: 0 } });
+        job.finish(true, "改完了");
+        return { stop: async () => 0 };
+      },
+    }] }],
+    changes: {
+      changeTarget: () => ({ nodeId: "local", cwd: "~/repo" }), changePreflight: async () => ({ profile, remoteBefore: a }),
+      inspectTarget: async ask => {
+        const base = { ok: true as const, v: 1 as const, nodeId: "local", probeId: "fixture", observedAt: 1 };
+        const facts = { ...repository, head };
+        return (ask as { kind: string }).kind === "candidate"
+          ? { ...base, kind: "candidate", facts: { ...facts, scope: ["export.txt"], oid: b, parents: [a], tree: b, files: [], missingPaths: [] } }
+          : { ...base, kind: "local", facts: { ...facts, recent: [], dirty: [], hasRemote: true } };
+      },
+    },
+    effects: {
+      source: id => world.core.changes?.effectSource(id), profile: () => profile, trusted: id => id === actor.id,
+      facts: async () => ({ repository, target, head, range: [b], authorRange: [b], strictAuthor: true, fastForward: true, remoteBefore: pushes ? b : a }),
+      prepare: async () => {
+        preparing.resolve();
+        await resume.promise;
+        return { prepareId: "fake", factsDigest: "fake", expiresAt: world.clock.now() + 20_000 };
+      },
+      start: async (ask, allow) => {
+        if (!allow()) throw new Error("已取消");
+        pushes++;
+        return { effectId: ask.effectId, nodeId: ask.nodeId, state: "ended", observedAt: 1 };
+      },
+      status: async (effectId, nodeId) => ({ effectId, nodeId, state: "unknown", observedAt: 1 }),
+      stop: async (effectId, nodeId) => ({ effectId, nodeId, state: "notStarted", observedAt: 1, stopped: true }),
+    },
+  });
+  const { core } = world, changes = core.changes!, effects = core.effects!;
+  const board = issuesPackage({ dir: join(world.dir, "issues"), now: () => world.clock.now(), home: () => world.dir, own: () => undefined });
+  core.plug(board);
+  const page = board.page!, card = () => (page.view() as Board).issues.find(one => one.id === 1)!;
+  const drain = async () => { for (let i = 0; i < 6; i++) { core.tick(); await Bun.sleep(0); } };
+  await board.outside!({ act: "create", by: "假同事", issues: [{ key: "export", title: "改时间", project: "~/repo",
+    body: "修复导出时间\n## 验收标准\n- 通过导出测试", then: "push" }] }, "本机");
+  await page.press({ act: "move", issues: [1], to: "queued" });
+  await world.pass(6);
+  await drain();
+  const view = changes.forJob(1)!;
+  changes.check({ deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
+    items: [{ requirementId: "r1", verdict: "pass", refs: [view.evidence[0].id], reason: "单位测试通过" }] }, view.attemptId);
+  await drain();
+  const source = changes.effectSource(view.deliveryId)!;
+  expect(changes.forJob(1)?.phase).toBe("ready");
+  return { core, page, card, effects, changes, source, preparing, resume, drain, pushes: () => pushes,
+    plan: () => effects.plan(source.deliveryId, source.version, "push", actor) };
+}
+
+test("已验收、等推送时重启，实例构造完成才能调用查交付的回调", async () => {
+  const { core, source } = await ready();
+  core.close();
+  const restored: Core = new Core({ ...core.options, effects: { ...core.options.effects!,
+    source: id => restored.changes?.effectSource(id) } });
+  try {
+    restored.tick();
+    expect(restored.changes?.forJob(1)?.deliveryId).toBe(source.deliveryId);
+    expect(restored.changes?.forJob(1)?.phase).toBe("ready");
+  } finally { restored.close(); }
+});
+
+for (const to of ["cancelled", "triage"] as const) test("交付准备中主人把 Issue 挪到 " + to + "，不再推送", async () => {
+  const { core, page, card, plan, effects, changes, preparing, resume, drain, pushes } = await ready();
+  const action = await plan();
+  expect(core.gate.approve(Number(action.actionRef.slice(1)), actor.id)).toBe(true);
+  await preparing.promise;
+  try { await page.press({ act: "move", issues: [1], to }); } finally { resume.resolve(); }
+  await world.settle();
+  await drain();
+  expect(card().status).toBe(to);
+  expect(pushes()).toBe(0);
+  expect(changes.forJob(1)?.phase).toBe("stopped");
+  expect(effects.get(action.effectId)?.occurred).toBe("no");
+  await expect(plan()).rejects.toThrow();
+});
+
+test("拒绝推送后原操作永不重发，不挡住下一单，明确重试必须重新点头", async () => {
+  const { core, page, card, plan, effects, source, drain, pushes } = await ready();
+  const first = await plan();
+  expect(core.gate.decline(Number(first.actionRef.slice(1)))).toBe(true);
+  await drain();
+  expect(effects.get(first.effectId)?.occurred).toBe("no");
+  expect(card().status).toBe("needs_user");
+  await expect(plan()).rejects.toThrow();
+  const next = effects.optionalDelivery(source.deliveryId);
+  expect(next?.kinds).toEqual(["push"]);
+  const retry = await effects.plan(source.deliveryId, next!.version, "push", actor);
+  expect(retry.effectId).not.toBe(first.effectId);
+  expect(core.gate.row(Number(retry.actionRef.slice(1))).state).toBe("card");
+  expect(core.gate.decline(Number(retry.actionRef.slice(1)))).toBe(true);
+  await drain();
+  expect(effects.optionalDelivery(source.deliveryId)?.kinds).toEqual(["push"]);
+  await page.press({ act: "create", project: "~/repo", goal: "处理第二个问题", queue: true });
+  await world.pass(6);
+  await drain();
+  expect((page.view() as Board).issues.find(one => one.id === 2)?.job).toBeTruthy();
+  expect(pushes()).toBe(0);
+});

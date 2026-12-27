@@ -34,6 +34,16 @@
     "state": "applied",
     "result": { "todoId": 42, "rev": 1 }
   },
+  "closeUnreceived": {
+    "op": "closeUnreceived",
+    "subjectKey": "session:1111111111111111111111111111111111111111111111111111111111111111",
+    "requestId": "fixture-missing-1"
+  },
+  "rejectedReceipt": {
+    "subjectKey": "session:1111111111111111111111111111111111111111111111111111111111111111",
+    "requestId": "fixture-missing-1",
+    "state": "rejected"
+  },
   "status": {
     "waiting": 0,
     "running": 1,

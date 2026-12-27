@@ -310,3 +310,22 @@ test("check_action 查自动上线按原动作回报推送成功和验证失败�
   expect(counters.deploy).toBe(0);
   expect(world.core.store.all("select id from inbox where key like 'effect:%:final'")).toHaveLength(1);
 });
+
+test("自动上线核对断线后仍只认原流水线", async () => {
+  const { world, plan, release, counters } = await open("auto");
+  const first = await plan(), service = world.core.effects!;
+  expect(world.core.gate.approve(Number(first.actionRef.slice(1)), "phone-fixture")).toBe(true);
+  await world.settle();
+  expect(service.get(first.effectId)?.release?.runId).toBe("run-b");
+  release({ state: "unknown", checks: {} });
+  await service.reconcile(first.effectId);
+  release({ runId: "other", state: "succeeded", sourceOid: B, servedVersion: B, checks: { export: true } });
+  await world.reboot();
+  const restored = world.core.effects!;
+  await restored.reconcile(first.effectId);
+  expect(restored.get(first.effectId)).toMatchObject({ state: "verifying", release: { runId: "run-b" } });
+  release({ runId: "run-b", state: "failed", sourceOid: B, checks: {} });
+  await restored.reconcile(first.effectId);
+  expect(restored.get(first.effectId)?.verified).toBe("fail");
+  expect(counters.push).toBe(1);
+});

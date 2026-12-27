@@ -206,3 +206,75 @@ test("配对节点真的读原会话并接手；中枢断线时主人再写，�
   expect(readFileSync(join(repo, "guide.md"), "utf8")).toBe("由接手会话写下，保留现场");
   expect(starts).toBe(1);
 }, 20_000);
+
+test("带图片的远端看板任务丢了开工回执仍能取证，补做收到失败项和原图", async () => {
+  const { issuesPackage } = await import("../issues/issues.ts");
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "issue-remote-repair-")));
+  const home = join(dir, "far"), repo = join(home, "repo"), hub = join(dir, "hub"), near = join(dir, "near");
+  mkdirSync(repo, { recursive: true });
+  mkdirSync(near);
+  git(repo, "init", "-qb", "main");
+  git(repo, "config", "user.name", "Fake Editor");
+  git(repo, "config", "user.email", "fixture@example.invalid");
+  writeFileSync(join(repo, "export.md"), "A");
+  git(repo, "add", "export.md");
+  git(repo, "commit", "-qm", "A");
+  const devices = new Devices(hub, { now: Date.now });
+  const hands = await openHands({ dir: hub, home: near, now: Date.now, rules: () => ({}), coders: () => [], isolate: async () => false });
+  const there = nodes = new Nodes({ dir: hub, hands, devices, rules: () => ({}), used() {}, changed() {} });
+  const b = lab = await bench({ packages: there.packages(), changes: there, review: there });
+  const { Attachments } = await import("../../attachments.ts");
+  const uploads = new Attachments(join(hub, "uploads"), join(hub, "work"), b.core.store);
+  const pack = issuesPackage({ dir: join(hub, "issues"), now: Date.now, attachments: () => uploads, own: () => undefined, home: name => there.homeOf(name) });
+  b.core.plug(pack);
+  door = new Door({ core: b.core, devices, nodes, port: 0, agents: () => ({ agents: [] }), skew: () => 0, used() {}, seen() {},
+    press: { card() {}, cancel() {}, stop: async () => "" }, changed() {} });
+  const token = devices.add("图片节点", "node").token;
+  door.refresh();
+  const starts: Array<Parameters<Coder["run"]>[0]> = [];
+  const coder: Coder = { id: "codex", name: "假编辑", strictResume: true, managedWrite: true, run(job) {
+    starts.push(job);
+    writeFileSync(join(repo, "export.md"), "编辑 " + starts.length);
+    git(repo, "add", "export.md");
+    git(repo, "commit", "-qm", "edit " + starts.length);
+    job.step({ thread: "author", ran: { command: "bun test export.test.ts", code: starts.length === 1 ? 1 : 0 } });
+    return { done: Promise.resolve(), stop: async () => true };
+  } };
+  remote = await startNode({ dir: join(dir, "node"), home, hub: "http://127.0.0.1:" + new URL(door.url!).port, token,
+    coders: () => [coder], isolate: async () => false, log() {} });
+  await until(() => expect(there.ready("图片节点")).toBe(true));
+  const wire = (there as unknown as { hub: { request(id: string, method: string, args: unknown, wait?: number): Promise<unknown> } }).hub;
+  const call = wire.request.bind(wire);
+  let lost = false;
+  wire.request = async (...args) => {
+    const result = await call(...args);
+    if (args[1] === "core.change.start" && !lost) { lost = true; throw new Error("模拟开工回执丢失"); }
+    return result;
+  };
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const file = await uploads.add(new File([png], "image.png"));
+  const page = pack.page!;
+  await page.press({ act: "create", project: "~/repo", machine: "图片节点", goal: "按截图修复导出时间", files: [file.id], queue: true });
+  await b.pass(6);
+  const changes = b.core.changes!;
+  for (const job of [1, 2]) {
+    await until(() => expect(["checking", "blocked", "failed"]).toContain(changes.forJob(job)?.phase));
+    const view = changes.forJob(job)!;
+    expect(view).toMatchObject({ phase: "checking", evidence: [expect.objectContaining({ coversCandidate: true })] });
+    const run = starts[job - 1];
+    expect(run.images).toHaveLength(1);
+    expect(run.images![0].startsWith(join(dir, "node/work/"))).toBe(true);
+    expect(readFileSync(run.images![0]).equals(png)).toBe(true);
+    expect(run.prompt).toContain(run.images![0]);
+    expect(run.prompt).not.toContain(hub);
+    if (job === 2) {
+      expect(run.prompt).toContain("末尾多了两位小数");
+      expect(run.thread).toBe("author");
+    }
+    changes.check({ deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
+      items: [{ requirementId: "r1", verdict: job === 1 ? "fail" : "pass", refs: [view.evidence[0].id], reason: job === 1 ? "末尾多了两位小数" : "格式正确" }] }, view.attemptId);
+  }
+  await until(() => expect(changes.forJob(2)?.phase).toBe("delivered"));
+  expect(starts).toHaveLength(2);
+  expect(lost).toBe(true);
+}, 25_000);

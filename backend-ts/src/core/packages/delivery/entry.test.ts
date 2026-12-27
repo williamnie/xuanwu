@@ -311,3 +311,47 @@ for (const [words, limit] of [
   if (limit === "blocked") expect(starts).toHaveLength(0);
   else expect(opened.core.changes!.forJob(1)?.limit).toBe(limit);
 });
+
+for (const commit of [false, true]) test(`补做验收从第一次开工算起，提交=${commit}`, async () => {
+  const ran = { command: "bun test export.test.ts", code: 1 };
+  const { opened, cwd, base, starts } = await open({ commit, ran, repairs: true, unchecked: [] });
+  const task = commit ? "修复导出并独立复查；验收：导出正确" : "修复导出，不要提交；验收：导出正确";
+  const { core } = opened, changes = core.changes!;
+  core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
+  await opened.pass(6);
+  for (const job of [1, 2]) {
+    await wait(() => { core.tick(); expect(["checking", "blocked"]).toContain(changes.forJob(job)?.phase); });
+    const view = changes.forJob(job)!;
+    expect(view.candidate?.mixed).toEqual([]);
+    expect(view.phase).toBe("checking");
+    ran.code = 0;
+    changes.check({ deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
+      items: [{ requirementId: "r1", verdict: job === 1 ? "fail" : "pass", refs: [view.evidence[0].id], reason: "导出单位检查" }] }, view.attemptId);
+  }
+  await wait(() => { core.tick(); expect(changes.forJob(2)?.phase).toBe("delivered"); });
+  expect(starts[1].thread).toBe("author-fictional-session");
+  if (commit) expect(core.delivery!.get(changes.forJob(2)!.verdict!.reviewId!)?.base).toBe(base);
+}, 12_000);
+
+test("看板同一个 Issue 补充后重新排队能交回原作者，旧的验收回信不能再用", async () => {
+  const { opened, issues, cwd, starts } = await open({ repairs: true });
+  const { core } = opened, changes = core.changes!;
+  await issues.page!.press({ act: "create", project: cwd, goal: "修复导出时间", queue: true });
+  await wait(() => { core.tick(); expect(changes.forJob(1)?.phase).toBe("checking"); });
+  await issues.page!.press({ act: "move", issues: [1], to: "queued", note: "还需要校对导出总时长" });
+  await opened.pass(6);
+  await wait(() => { core.tick(); expect(["checking", "blocked"]).toContain(changes.forJob(2)?.phase); });
+  expect(changes.forJob(2)?.phase).toBe("checking");
+  expect(changes.forJob(1)?.phase).toBe("stopped");
+  expect(starts[1].thread).toBe("author-fictional-session");
+  expect(starts[1].prompt).toContain("校对导出总时长");
+}, 12_000);
+
+test("超过能一次核对的验收项数，开工之前说明原因，不能让改完的活卡住", async () => {
+  const { opened, issues, cwd, starts } = await open();
+  const goal = "修复导出\n## 验收标准\n" + Array.from({ length: 13 }, (_, i) => "- 核对第" + (i + 1) + "项").join("\n");
+  await issues.page!.press({ act: "create", project: cwd, goal, queue: true });
+  await wait(() => { opened.core.tick(); expect(["checking", "blocked"]).toContain(opened.core.changes!.forJob(1)?.phase); });
+  expect(starts).toHaveLength(0);
+  expect(opened.core.changes!.forJob(1)?.reason).toContain("12");
+});
