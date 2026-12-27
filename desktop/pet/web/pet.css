@@ -136,20 +136,31 @@ button:disabled { opacity: .45; cursor: default; }
   padding: 6px 9px; border-radius: 10px;
   background: var(--primary-soft); color: var(--text); font-size: 12.5px;
 }
-.b-body p { margin: 0 0 5px; }
-.b-body p:last-child { margin-bottom: 0; }
-.b-body h4 { margin: 6px 0 3px; font-size: 13px; font-weight: 600; color: var(--text); }
-.b-body ul, .b-body ol { margin: 0 0 5px; padding-left: 16px; }
-.b-body li { margin: 2px 0; }
+:is(.b-body, .hist-a) { min-width: 0; overflow-wrap: anywhere; line-height: 1.65; }
+:is(.b-body, .hist-a) :is(p, ul, ol, blockquote) { margin: 0 0 8px; }
+:is(.b-body, .hist-a) :is(h1, h2, h3, h4, h5, h6) { margin: 10px 0 4px; font-size: inherit; font-weight: 650; color: var(--text); }
+:is(.b-body, .hist-a) :is(ul, ol) { padding-left: 18px; }
+:is(.b-body, .hist-a) li + li { margin-top: 4px; }
+:is(.b-body, .hist-a) li:has(> input[type=checkbox]) { list-style: none; }
+:is(.b-body, .hist-a) input[type=checkbox] { margin: 0 6px 0 0; vertical-align: middle; }
+:is(.b-body, .hist-a) hr { margin: 8px 0; border: 0; border-top: 1px solid var(--sep); }
 .b-body code, .hist-a code { font: 11.5px ui-monospace, 'SF Mono', monospace; background: var(--chip-bg); padding: 1px 4px; border-radius: 5px; }
 .md-pre {
   margin: 4px 0 6px; padding: 7px 9px; border-radius: 10px; background: var(--chip-bg);
-  max-height: 160px; overflow: auto; white-space: pre; color: var(--text);
+  max-height: 160px; overflow: auto; white-space: pre; color: var(--text); font: 11.5px/1.5 ui-monospace, 'SF Mono', monospace;
 }
-.md-pre code { background: none; padding: 0; font: 11.5px/1.5 ui-monospace, 'SF Mono', monospace; }
-.b-body blockquote, .hist-a blockquote { margin: 0 0 5px; padding-left: 8px; border-left: 2px solid var(--sep); color: var(--muted); }
+.b-body blockquote, .hist-a blockquote { padding-left: 8px; border-left: 2px solid var(--sep); color: var(--text-2); }
 .b-body a, .hist-a a { color: var(--primary); text-decoration: none; word-break: break-all; }
 .b-body a:hover, .hist-a a:hover { text-decoration: underline; }
+.md-table { margin: 8px 0; border-bottom: 1px solid var(--sep); }
+.md-table :is(table, tbody, tr) { display: block; }
+.md-table thead:has(+ tbody > tr) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.md-table tbody tr { border-top: 1px solid var(--sep); padding: 7px 0; }
+.md-table td { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 2px 0; }
+.md-table td::before { content: attr(data-label); color: var(--text-2); font-size: 11.5px; font-weight: 500; }
+.md-table td:first-child { font-weight: 650; color: var(--text); }
+:is(.b-body, .hist-a) > :first-child { margin-top: 0; }
+:is(.b-body, .hist-a) > :last-child { margin-bottom: 0; }
 .b-done { background: var(--chip-bg); color: var(--ok); }
 
 .b-raw {
@@ -257,16 +268,15 @@ button:disabled { opacity: .45; cursor: default; }
 
 /* 极简历史记录视图 */
 .hist { display: flex; flex-direction: column; gap: 9px; }
-.hist-item { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--sep); }
+.hist-item { display: flex; flex-direction: column; gap: 5px; padding-top: 8px; border-top: 1px solid var(--sep); }
 .hist-item:first-child { padding-top: 0; border-top: 0; }
 .hist-q { font-size: 12px; font-weight: 500; color: var(--muted); user-select: text; -webkit-user-select: text; }
 .hist-q::before { content: "我："; font-weight: 600; }
-.hist-a { font-size: 12.5px; line-height: 1.5; color: var(--text); user-select: text; -webkit-user-select: text; word-break: break-word; }
-.hist-a p { margin: 0 0 4px; }
+.hist-a { font-size: 12.5px; color: var(--text); user-select: text; -webkit-user-select: text; word-break: break-word; }
+.hist-item time { color: var(--text-2); font: 11.5px ui-monospace, monospace; }
 .hist-n { font-size: 11.5px; color: var(--muted); }
 .hist-n::before { content: "● "; color: var(--ok); }
 .hist-n.err::before { color: var(--warn); }
-.hist-a p:last-child { margin-bottom: 0; }
 
 /* ---------- 悬浮输入胶囊 & 轻量工具栏 ---------- */
 .dock { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }

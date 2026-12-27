@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { t, locale } from "./i18n.ts";
+import { renderMarkdown } from "../../../../desktop/pet/web/markdown.js";
 import { qr } from "./qr.ts";
 export type Kid = Node | string | null | undefined | false;
 export type { State } from "./state.ts";
@@ -49,27 +50,9 @@ export function button(text: string, act: () => Promise<unknown>, more: { icon?:
 }
 export const note = (text: string) => tag("p", "lab-note", {}, text);
 
-/** 回话里常见的几样：加粗、代码、代码块、列表、小标题。别的照原样。 */
 export function prose(text: string): HTMLElement {
-  const inline = (line: string): Kid[] => line.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map(part =>
-    part.startsWith("**") && part.length > 4 ? tag("strong", "", {}, part.slice(2, -2)) : part.startsWith("`") && part.length > 2 ? tag("code", "", {}, part.slice(1, -1)) : part);
   const box = tag("div", "lab-prose");
-  let list: HTMLElement | undefined, block: string[] | undefined;
-  const close = () => { if (block) box.append(tag("pre", "lab-code lab-code--lines", {}, block.join("\n"))); block = undefined; };
-  for (const line of text.split("\n")) {
-    if (/^\s*```/.test(line)) { if (block) close(); else { block = []; list = undefined; } continue; }
-    if (block) { block.push(line); continue; }
-    const item = /^\s*(?:[-*]|(\d+)[.、])\s+(.*)$/.exec(line);
-    if (item) {
-      const kind = item[1] ? "ol" : "ul";
-      if (list?.localName !== kind) box.append(list = tag(kind, "", item[1] ? { start: item[1] } : {}));
-      list.append(tag("li", "", {}, ...inline(item[2])));
-      continue;
-    }
-    list = undefined;
-    if (line.trim()) box.append(tag("p", "", {}, ...inline(line.replace(/^#{1,4}\s+/, ""))));
-  }
-  close();
+  renderMarkdown(box, text);
   return box;
 }
 

@@ -423,52 +423,6 @@ function syncRoamPause() {
   go.call("SetRoamPaused", paused).catch(() => {});
 }
 
-// ---------- Markdown ----------
-// 只认回复里常见的几种：标题、列表、引用、粗体、行内代码、``` 代码块和链接；其余原样当文字。
-const LINK_RE = /`([^`]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'，。；）)\]]+)/g;
-function markdown(text) {
-  const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const plain = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  const link = (href, label) => `<a href="#" data-href="${esc(href)}" title="${esc(href)}">${label}</a>`;
-  const inline = (t) => {
-    let out = "", last = 0;
-    for (const m of t.matchAll(LINK_RE)) {
-      out += plain(t.slice(last, m.index));
-      if (m[1] !== undefined) out += `<code>${esc(m[1])}</code>`;
-      else if (m[3]) out += link(m[3], plain(m[2]));
-      else out += link(m[4], esc(m[4]));
-      last = m.index + m[0].length;
-    }
-    return out + plain(t.slice(last));
-  };
-  const out = [];
-  let list = null;
-  let fence = null;
-  const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
-  for (const raw of String(text || "").split("\n")) {
-    const line = raw.trimEnd();
-    if (fence) {
-      if (/^\s*```/.test(line)) { out.push(`<pre class="md-pre"><code>${esc(fence.join("\n"))}</code></pre>`); fence = null; }
-      else fence.push(raw);
-      continue;
-    }
-    let m;
-    if (/^\s*```/.test(line)) { close(); fence = []; }
-    else if ((m = line.match(/^#{1,6}\s+(.*)$/))) { close(); out.push(`<h4>${inline(m[1])}</h4>`); }
-    else if ((m = line.match(/^\s*>\s?(.*)$/))) { close(); out.push(`<blockquote>${inline(m[1])}</blockquote>`); }
-    else if ((m = line.match(/^\s*(?:[-*]|\d+[.)])\s+(.*)$/))) {
-      const tag = /^\s*\d/.test(line) ? "ol" : "ul";
-      if (list !== tag) { close(); out.push(`<${tag}>`); list = tag; }
-      out.push(`<li>${inline(m[1].replace(/^\[[ x]\]\s*/, ""))}</li>`);
-    } else if (line === "") { close(); }
-    else { close(); out.push(`<p>${inline(line)}</p>`); }
-  }
-  close();
-  // 没写完的代码块（流式回复还在路上）也照样显示出来。
-  if (fence) out.push(`<pre class="md-pre"><code>${esc(fence.join("\n"))}</code></pre>`);
-  return out.join("");
-}
-
 // 回复里的链接用系统浏览器打开，不在桌宠窗口里跳走。
 document.addEventListener("click", (e) => {
   const a = e.target.closest?.("a[data-href]");
@@ -722,10 +676,14 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     const head = nodes.length;
     const body = document.createElement("div");
     body.className = "b-body b-reply";
-    body.innerHTML = markdown(activeReply.text);
+    renderMarkdown(body, activeReply.text, true);
     nodes.push(body);
+    // 新回复先看开头，同一条在刷新时保留读到的位置。
+    const previous = el.querySelector(".b-scroll");
+    const top = previous?.dataset.reply === activeReply.id ? previous.scrollTop : 0;
     const scroll = fillPanel(el, nodes, head);
-    requestAnimationFrame(() => { scroll.scrollTop = scroll.scrollHeight; });
+    scroll.dataset.reply = activeReply.id;
+    scroll.scrollTop = top;
     return;
   }
 
@@ -748,12 +706,24 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
         const m = msgs[i];
         const item = document.createElement("div");
         item.className = "hist-item";
+        if (m.at) {
+          const time = document.createElement("time");
+          time.dateTime = m.at;
+          time.textContent = hhmm(m.at);
+          item.append(time);
+        }
         if (m.role === "notice") {
           m.seen = true;
           const n = document.createElement("div");
           n.className = "hist-n" + (m.ok === false ? " err" : "");
-          n.textContent = m.title + (m.body ? " — " + m.body.split("\n")[0].slice(0, 80) : "");
+          n.textContent = m.title;
           item.append(n);
+          if (m.body) {
+            const body = document.createElement("div");
+            body.className = "hist-a";
+            renderMarkdown(body, m.body, true);
+            item.append(body);
+          }
         } else if (m.role === "user") {
           const q = document.createElement("div");
           q.className = "hist-q";
@@ -762,21 +732,25 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
           if (msgs[i + 1]?.role === "xuanwu") {
             const a = document.createElement("div");
             a.className = "hist-a";
-            a.innerHTML = markdown(msgs[++i].text);
+            renderMarkdown(a, msgs[++i].text, true);
             item.append(a);
           }
         } else {
           const a = document.createElement("div");
           a.className = "hist-a";
-          a.innerHTML = markdown(m.text);
+          renderMarkdown(a, m.text, true);
           item.append(a);
         }
         list.append(item);
       }
       nodes.push(list);
     }
+    const previous = el.querySelector(".b-scroll:has(.hist)");
+    const top = previous?.scrollTop;
     const scroll = fillPanel(el, nodes, 1);
-    requestAnimationFrame(() => { scroll.scrollTop = scroll.scrollHeight; });
+    // 首次翻记录时定位到最新一条的开头，避免长回复只剩最后几行。
+    const last = scroll.querySelector(".hist-item:last-child");
+    if (last) scroll.scrollTop = top ?? last.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
     return;
   }
 
@@ -787,7 +761,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     if (state.notice.body) {
       const body = document.createElement("div");
       body.className = "b-body";
-      body.innerHTML = markdown(state.notice.body);
+      renderMarkdown(body, state.notice.body, true);
       nodes.push(body);
     }
     fillPanel(el, nodes, 1);
@@ -827,7 +801,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
   if (linkedReply?.text) {
     const ctx = document.createElement("div");
     ctx.className = "b-body b-context";
-    ctx.innerHTML = markdown(linkedReply.text);
+    renderMarkdown(ctx, linkedReply.text, true);
     nodes.push(ctx);
   }
 
@@ -849,7 +823,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     } else {
       const body = document.createElement("div");
       body.className = "b-body";
-      body.innerHTML = markdown(bodyText);
+      renderMarkdown(body, bodyText, true);
       nodes.push(body);
     }
   }
@@ -860,7 +834,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     if (raw && state.rawOpenFor === pending.id) {
       const box = document.createElement("div");
       box.className = "b-body b-raw";
-      box.innerHTML = markdown(raw);
+      renderMarkdown(box, raw, true);
       nodes.push(box);
     }
     const cont = session.data?.continuation;

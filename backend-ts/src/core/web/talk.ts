@@ -31,7 +31,7 @@ export function batches(lines: Line[]): Line[][] {
 export function transcript() {
   const full = new Set<number>(), actions = new Set<number>();
   function did(line: Line) {
-    if (!line.did.length) return line.how === "reply" ? note(t("noActions")) : null;
+    if (!line.did.length) return null;
     const details = tag("details", "lab-did", {}, tag("summary", "", {}, t("actionsTaken", line.did.length)),
       tag("ul", "", {}, ...line.did.map(text => tag("li", "", {}, text))));
     details.open = actions.has(line.id);
@@ -49,7 +49,9 @@ export function transcript() {
     const head = tag("div", "ds-msg-head", {}, tag("span", "ds-role", {}, { reply: t("brand"), proactive: t("proactive"), reminder: t("reminder") }[line.how]),
       time, line.how === "reminder" ? null : did(line));
     const article = tag("article", "lab-line", attrs, head, text);
-    if (!canFold(line)) return article;
+    // 表格不能按行截一半。成组的提醒仍可逐条展开，预览只读排版后的文字。
+    if (!canFold(line) || (!grouped && text.querySelector("table"))) return article;
+    const preview = grouped ? [...text.children].map(el => el.textContent).join(" ").replace(/\s+/g, " ").trim() : "";
     const toggle = tag("button", grouped ? "lab-preview" : "ds-btn ds-btn--sm", { type: "button" });
     if (grouped) article.prepend(toggle);
     else article.append(toggle);
@@ -57,7 +59,7 @@ export function transcript() {
       toggle.setAttribute("aria-expanded", String(open));
       if (grouped) {
         head.hidden = text.hidden = !open;
-        toggle.textContent = open ? t("collapse") : clockText(line.at) + " · " + line.text.replace(/\s+/g, " ");
+        toggle.textContent = open ? t("collapse") : clockText(line.at) + " · " + (preview || text.textContent);
       } else {
         text.classList.toggle("lab-clamped", !open);
         toggle.textContent = open ? t("collapse") : t("expand");

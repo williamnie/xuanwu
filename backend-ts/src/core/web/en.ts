@@ -145,7 +145,6 @@ export const en: Record<keyof typeof zh, string> = {
   searchFailed: "Search failed. Try again.",
   noMatches: "No matching messages",
   moreResults: "More results",
-  noActions: "No actions taken",
   actionsTaken: "Actions taken: {0}",
   proactive: "Update from Xuanwu",
   reminder: "Reminder",
