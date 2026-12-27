@@ -1,5 +1,6 @@
 // node --test scripts/agent-hooks/record-hook.test.mjs
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -87,6 +88,32 @@ test("Antigravity 要一个空对象的回话；一轮里重复来的只算第�
   ask({ hookEventName: "Stop", continuationActive: true });
   assert.deepEqual([state(dir, "antigravity", "c1").prompt_at, state(dir, "antigravity", "c1").stop_at], [first, undefined]);
   assert.equal(run(dir, "antigravity", {}, { XUANWU_MANAGED_EXECUTION: "1" }).stdout, "{}\n");
+});
+
+test("本人会话新建文件的原生写入回执只留下路径和内容指纹", t => {
+  const dir = realpathSync(fresh()), cwd = join(dir, "repo"), file = join(cwd, "notes.md");
+  mkdirSync(cwd);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => {
+    const got = spawnSync("git", args, { cwd, encoding: "utf8" });
+    assert.equal(got.status, 0, got.stderr);
+  };
+  git("init", "-qb", "main");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
+  git("commit", "--allow-empty", "-qm", "A");
+  const content = "本人写的初版";
+  const native = hook_event_name => run(dir, "claude", { session_id: "s1", cwd, hook_event_name, tool_name: "Write", tool_use_id: "tool1",
+    tool_input: { file_path: file, content }, ...(hook_event_name === "PostToolUse" ? { tool_response: { type: "create", filePath: file } } : {}) });
+  native("PreToolUse");
+  writeFileSync(file, content);
+  native("PostToolUse");
+  const proof = readdirSync(dir).find(one => one.startsWith("newfile-claude-s1-"));
+  assert.ok(proof);
+  const text = readFileSync(join(dir, proof), "utf8"), parsed = JSON.parse(text);
+  assert.ok(!text.includes(content));
+  assert.equal(parsed.path, "notes.md");
+  assert.equal(parsed.digest, createHash("sha256").update(content).digest("hex"));
 });
 
 test("装：原来登记过的命令一字不动，只换脚本；没登记的补上，别人的 hook 不碰", () => {
