@@ -3,7 +3,7 @@ import type { Board } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { localize, numberText, t } from "./i18n.ts";
 import { icon, type Kid, note, paint, tag } from "./dom.ts";
-import { brandMark, landscape } from "./identity.ts";
+import { brandMark } from "./identity.ts";
 import { workspaceMatches } from "./workspace.ts";
 
 export interface Place { id: string; text: string; icon: string; count?: number }
@@ -16,11 +16,10 @@ export function sidebar(tools: { go(id: string): void; searchTalk(query: string)
   const close = tag("button", "ds-icon-btn", { type: "button" }, icon("x", 16));
   const hits = tag("div", "lab-matches"), talk = tag("button", "ds-nav-item lab-nav-item", { type: "button" });
   const dialog = tag("dialog", "lab-issue-dialog lab-work-search", {}, tag("div", "lab-query", {}, query, close), hits, talk);
-  const art = tag("div", "lab-land", {}, landscape());
   const root = tag("header", "lab-nav", {},
     tag("div", "lab-nav-head", {}, tag("div", "lab-wordmark", {}, tag("div", "lab-brand", {}, brandMark(), tools.brand), toggle),
       tag("div", "lab-nav-now", {}, tools.status, tools.stopAll), ...tools.trial),
-    views, art, tag("div", "lab-nav-foot", {}, set, tools.theme), dialog);
+    views, tag("div", "lab-nav-foot", {}, set, tools.theme), dialog);
   const narrow = matchMedia("(max-width: 980px)");
   let folded = false, open = false, quiet = false;
   let issues: Board["issues"] = [], projects: ProjectsView["projects"] = [];
@@ -95,7 +94,7 @@ export function sidebar(tools: { go(id: string): void; searchTalk(query: string)
       if (quiet === on) return;
       quiet = on;
       if (on) { dialog.close(); open = false; }
-      set.hidden = tools.stopAll.hidden = art.hidden = toggle.hidden = on;
+      set.hidden = tools.stopAll.hidden = toggle.hidden = on;
       sync();
     },
   };

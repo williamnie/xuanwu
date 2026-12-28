@@ -12,8 +12,6 @@
 .lab-nav-projects .lab-nav-item:not(:first-child) svg, .lab-search kbd { color: var(--text-muted); }
 .lab-search kbd { font-family: inherit; }
 .lab-nav-foot { border-top: 1px solid var(--border-color); padding-top: var(--space-2); }
-.lab-land { align-items: flex-end; color: var(--primary); display: flex; flex: 1 2 120px; min-height: 0; overflow: hidden; }
-.lab-land svg { flex: none; width: 100%; }
 .lab-work-search { box-sizing: border-box; padding: var(--space-4); }
 .lab-matches { border-block: 1px solid var(--border-color); margin-block: var(--space-2); max-height: 50dvh; overflow-y: auto; padding-block: var(--space-2); }
 .lab-matches .ds-nav-item { font-family: inherit; overflow-wrap: anywhere; }
@@ -22,7 +20,7 @@
 .lab[data-wide="true"]:has(.lab-folded) { grid-template-columns: 60px minmax(0, 1fr); }
 .lab-folded .lab-nav-head { padding: 0; }
 .lab-folded .lab-wordmark { justify-content: center; }
-.lab-folded :is(.lab-brand, .lab-land, .lab-nav-foot, .lab-clock, .lab-tools, .lab-trial, .lab-nav-now .ds-status-pill) { display: none; }
+.lab-folded :is(.lab-brand, .lab-nav-foot, .lab-clock, .lab-tools, .lab-trial, .lab-nav-now .ds-status-pill) { display: none; }
 .lab-folded .lab-nav-now .ds-btn { gap: 0; width: 100%; }
 .lab-folded .lab-nav-now .ds-btn svg { flex: none; }
 
@@ -137,7 +135,6 @@
   .lab-wordmark { flex-direction: row-reverse; }
   .lab-brand .lab-mark { width: 23px; }
   .lab-brand strong { font-size: var(--text-2xl); }
-  .lab-land { display: none; }
   .lab-nav-foot { border-top: 0; padding: 0; }
   .lab-today > *, .lab-issue > * { width: 100%; }
   .lab-issue-cols, .lab-today-grid { gap: var(--space-5); }
