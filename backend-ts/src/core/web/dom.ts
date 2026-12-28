@@ -113,6 +113,12 @@ export function requestCard(ref: string, tone: string, kind: string, title: stri
     tag("span", "dot"), tag("div", "", {}, tag("div", "kind", {}, `${kind} · ${ref}`), tag("div", "title", {}, first), rest.length ? code(rest.join("\n")) : null, ...details), tag("div", "actions", {}, ...actions));
 }
 
+/** 玄武在跟主人说话，按钮跟在话后面。要做的动作原样写在话下面。 */
+export function spokenCard(ref: string, said: string, exact: string, details: Kid[], actions: Kid[]): HTMLElement {
+  return tag("article", "ds-request-card lab-spoken", { "data-ref": ref },
+    tag("span", "dot"), tag("div", "", {}, tag("div", "kind", {}, t("brand")), tag("div", "title", {}, said), exact ? code(exact) : null, ...details), tag("div", "actions", {}, ...actions));
+}
+
 const painted = new WeakMap<HTMLElement, string>();
 /** 内容没变就不重画，免得点到一半按钮没了。 */
 export function paint(where: HTMLElement, data: unknown, draw: () => Kid[]): boolean {

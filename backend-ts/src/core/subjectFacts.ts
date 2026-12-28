@@ -1,6 +1,7 @@
 import type { AppSubjectRow } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import type { Pending } from "./gateRows.ts";
+import { unsaid } from "./spoken.ts";
 import type { Ask } from "./web/asks.ts";
 
 export type SubjectFact = Omit<AppSubjectRow, "version"> & { basis: unknown };
@@ -79,7 +80,7 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
       pending: [decision(action, title, basis, ref, row.latest_at ?? undefined)],
     });
   }
-  for (const row of [...gate.open(), ...gate.grants()]) if (row.state === "card" && (row.latest_at === null || row.latest_at > now)) gateFact(row);
+  for (const row of [...gate.open(), ...gate.grants()]) if (row.state === "card" && !unsaid(core, row) && (row.latest_at === null || row.latest_at > now)) gateFact(row);
   for (const ask of asks) {
     const key = `ask:${core.instanceId}:${ask.ref}`, basis = [ask.ref, ask.text, ask.at];
     add(key, ask.text, ask.at ?? 0, "decision", { basis, pending: [decision(key, ask.text, basis, ask.ref)] });

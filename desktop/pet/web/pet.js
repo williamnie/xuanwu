@@ -72,6 +72,7 @@ const state = {
   replySeen: false,
   waitingReply: false,
   activeReplyId: null,   // 本次新收到的玄武回复 id
+  shownSaid: new Set(),  // 摆在按钮上面、你已经看到的话
   bubbleTab: null,       // 另一件事的回复与待定卡并存时，顶部切换当前看 "reply" 还是 "card"
   notice: null,          // 临时提示（办完了 / 已执行）
   errors: new Map(),
@@ -838,7 +839,8 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
 
   // mode === "card"：待你拍板的事（一键快捷回复）
   const idx = cards.findIndex((c) => c.id === pending.id);
-  nodes.push(makeTopBar("ask", pending.label || "要你定", pending.source || "", {
+  const spoken = pending.tone === "xuanwu";
+  nodes.push(makeTopBar(spoken ? "" : "ask", pending.label || "要你定", pending.source || "", {
     switchTab: canSwitch ? {
       label: "回复",
       title: "切回看玄武的回复",
@@ -860,9 +862,10 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
   }));
   if (state.doneNote) nodes.push(doneNoteEl());
 
-  const title = document.createElement("h3");
-  title.className = "b-title";
-  title.textContent = pending.headline;
+  // 玄武在跟你说话：按正文排，不当标题。
+  const title = document.createElement(spoken ? "div" : "h3");
+  title.className = spoken ? "b-body" : "b-title";
+  if (spoken) renderMarkdown(title, pending.headline, true); else title.textContent = pending.headline;
   nodes.push(title);
   const head = nodes.length;
 
@@ -883,7 +886,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
 
   const bodyText = (pending.body || "").trim();
   if (bodyText) {
-    if (pending.intent === "reply") {
+    if (pending.intent === "reply" || spoken) {
       const draft = document.createElement("div");
       draft.className = "b-draft";
       draft.textContent = bodyText;
@@ -1449,6 +1452,7 @@ async function loadFeed() {
   try {
     const page = JSON.parse(await go.call("Feed"));
     state.items = new Map(page.items.map((it) => [it.id, it]));
+    for (const it of page.items) noteSaid(it);
     state.status = page.status || state.status;
     state.errors.delete("feed");
   } catch (err) {
@@ -1467,6 +1471,11 @@ function isPendingReply(item) {
   return asked?.type === "message" && asked.role === "user" && (asked.text || "") === state.lastPrompt;
 }
 
+/** 记下已经摆在按钮上面的话，点完回到对话里就不再弹一次。 */
+function noteSaid(item) {
+  if (item.type === "card" && item.card.tone === "xuanwu") state.shownSaid.add(item.card.headline);
+}
+
 function onHubEvent(raw) {
   let ev;
   try { ev = JSON.parse(raw); } catch { return; }
@@ -1478,12 +1487,15 @@ function onHubEvent(raw) {
   const before = state.items.get(item.id);
   state.items.set(item.id, item);
 
+  noteSaid(item);
   const isXuanwuMsg = item.type === "message" && item.role === "xuanwu";
   if (state.booted && isXuanwuMsg) {
     const prevText = before?.type === "message" ? (before.text || "") : "";
     const nextText = item.text || "";
     // 只有真正新到达或正在流式更新的回复才展示，不把历史旧消息顶出来
     const isReply = isPendingReply(item);
+    // 刚才已经摆在按钮上面看过了，点完回到对话里，不再弹一次。
+    if (!isReply && !before && state.shownSaid.has(nextText)) { render(); return; }
     if (nextText && nextText !== prevText && (isReply || state.activeReplyId === item.id || !before || !prevText)) {
       const isProactive = !isReply && state.activeReplyId !== item.id;
       // 正等着回答时来的别的消息（主动提醒、完成通知）不抢气泡、不顶掉提问标题，记成没看的提醒；免打扰时同样。
@@ -2440,6 +2452,22 @@ function demoBackend() {
       schema: "app.card.v1", id: "A1", kind: "decide", tone: "wait", intent: "countdown", label: "马上要做", subject_ref: { type: "action_proposal", id: "A1" },
       headline: "发给 小雨：我晚到十分钟", risk: "high", secondary: [{ label: "取消", decision: "reject" }], progress: { stage: "准备开始" },
       ...(location.search.includes("waiting") ? {} : { expires_at: new Date(now + 10_000).toISOString() }), updated_at: iso(0) } });
+  }
+  // index.html?spoken：玄武来商量一件事；加 approve 看只剩点头的那种。
+  if (location.search.includes("spoken")) {
+    const approve = location.search.includes("approve");
+    feed.items.push({ type: "card", id: "c:spoken", at: iso(0), card: {
+      schema: "app.card.v1", id: approve ? "A1" : "subject-question:T1:v", kind: "decide", tone: "xuanwu", label: "玄武", updated_at: iso(0),
+      ...(approve ? {
+        intent: "confirm", subject_ref: { type: "action_proposal", id: "A1" }, risk: "high",
+        headline: "李四说项目甲 1.2.5 测过了，想今晚上线。上线后老用户要重新登录一次，出问题能退回 1.2.4。现在上吗？",
+        body: "上生产：项目甲 1.2.5\n李四：1.2.5 测过了，今晚上线吧", primary: { label: "同意", decision: "approve" }, secondary: [{ label: "不做", decision: "reject" }],
+      } : {
+        intent: "subject_question", subject_ref: { type: "work", id: "T1" }, risk: "low",
+        headline: "下午你反馈的 480p 那个问题，张三说修好了，让你再测一下。是我直接去测，还是先在群里问问怎么测？自己测会花一点积分。",
+        choices: [{ id: "q1-1", label: "你直接去测" }, { id: "q1-2", label: "先在群里问问" }], default_choice: "q1-1",
+        primary: { label: "回答", decision: "approve" }, secondary: [],
+      }) } });
   }
   // index.html?long：看内容超过气泡高度时，顶栏和标题固定、只滚下面的样子。
   if (location.search.includes("long")) {

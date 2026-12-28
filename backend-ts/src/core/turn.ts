@@ -31,6 +31,11 @@ export interface Turn {
   drop?: boolean;
 }
 
+/** 主人回答玄武的问题时，程序写在信上的开头。 */
+export const ANSWERED = "主人回答待办";
+/** 主人刚挑了一条路，或者答了它问的那句：照着办就是他吩咐的。 */
+export const answering = (turn: Turn): boolean => turn.from === "owner" && turn.mails.some(mail => mail.who === "owner" && !!mail.note?.startsWith(ANSWERED));
+
 export const byOwner = (turn: Turn): boolean => turn.from === "owner" || turn.followsUp;
 
 /** 邮件转交分拣或汇报时也要保留来源。只认程序写的标记，不从正文里猜。 */

@@ -12,6 +12,7 @@ import type { Brain } from "./model.ts";
 import { modelFailure } from "./modelFailure.ts";
 import role from "./role.md" with { type: "text" };
 import { buildTools, handing, toolKey } from "./tools.ts";
+import { unsaid } from "./spoken.ts";
 import type { Turn } from "./turn.ts";
 import { letterText, recap, viewText } from "./view.ts";
 
@@ -130,7 +131,9 @@ export class Loop {
       // 别人的来信、活的结果办完，写在最后的话没人看得到。主人什么都没看到时，照实告诉它一次，说不说由它定。
       // 它自己定时醒来的（夜里收尾、巡视、闹钟）不提：一提它就半夜找人。
       const unseen = lastSaid();
-      if (!turn.void && turn.from !== "owner" && turn.from !== "self" && unseen?.stopReason === "stop" && textOf(unseen) && !this.reachedOwner(turn, shown)) {
+      if (!turn.void && unseen?.stopReason === "stop" && gate.open().some(row => unsaid(this.core, row))) {
+        await session.sendCustomMessage({ customType: "unseen", content: "【程序】你交上去的动作，还没跟主人说是什么事，他只看得到一个动作，看不懂为什么。用 tell_owner 说一句：谁要的、你查到了什么、点了会怎样。", display: true, details: {} }, { triggerTurn: true });
+      } else if (!turn.void && turn.from !== "owner" && turn.from !== "self" && unseen?.stopReason === "stop" && textOf(unseen) && !this.reachedOwner(turn, shown)) {
         await session.sendCustomMessage({ customType: "unseen", content: `【程序】你刚才最后写的那段话没有发给任何人，主人这一回合什么都没看到。${turn.from === "other" ? "原来那条消息他自己看得到。里面有他从消息里看不出来又该现在知道的" : "里面有该让他知道的"}、或者要他回答的，就用 tell_owner 告诉他${turn.from === "other" ? "，要回对方的话也写在里面" : ""}；没有就直接结束。`, display: true, details: {} }, { triggerTurn: true });
       }
       const last = lastSaid();

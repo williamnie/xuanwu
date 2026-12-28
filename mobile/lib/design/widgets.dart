@@ -190,6 +190,7 @@ IconData cardTypeIcon(AppCard card) {
   switch (card.intent) {
     case 'acceptance': return Icons.fact_check_outlined;
     case 'reply' || 'review': return Icons.chat_bubble_outline;
+    case _ when card.isSpoken: return Icons.chat_bubble_outline;
     case 'todo': return Icons.checklist_rounded;
     case 'reminder': return Icons.notifications_none_rounded;
     case 'skill_run': return Icons.auto_awesome_outlined;

@@ -2,6 +2,9 @@ import type { Row, Store } from "./db.ts";
 import type { Action } from "./package.ts";
 import { hm, stamp } from "./clock.ts";
 
+/** 出了卡以后给 agent 的回音：说清楚了主人才看得到。 */
+export const SEEN = "卡已经在他眼前了，不用再另外问他。", UNSAID = "你还没跟主人说是什么事，用 tell_owner 说清楚，他才看得到按钮。";
+
 /** 关口记的账长什么样，和比对参数用的几个小工具。 */
 export interface Pending extends Row {
   id: number; kind: string; action: string; args: string; print: string; state: string; cause: string; todo: number | null;
