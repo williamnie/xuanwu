@@ -26,7 +26,8 @@ export function dailyPackage(o: Options) {
   db.run("create table if not exists entries(day text, item text, fingerprint text, project text, line text, primary key(day,item))");
   // 摘要是可重建的缓存，原有 entries 仍能单独读，不迁移也不覆盖旧记录。
   db.run("create table if not exists digests(day text primary key, body text)");
-  const cached = db.query("select body from digests where day=?");
+  // 旧版 SQL NULL 是空摘要，升级后允许补写。新结果用 JSON 存，无法安全归纳时记为 JSON null，避免每次启动反复计费。
+  const cached = db.query("select body from digests where day=? and body is not null");
   const days = () => (db.query("select distinct day from entries order by day desc").all() as { day: string }[]).map(row => row.day);
   const revision = db.query("select coalesce(max(rowid),0)+(select coalesce(max(rowid),0) from digests) n from entries");
   const view = (): DailyView => ({ days: days(), revision: (revision.get() as { n: number }).n });
@@ -39,7 +40,7 @@ export function dailyPackage(o: Options) {
     const rows = entries(day);
     const groups = Array.from(Map.groupBy(rows, row => row.project), ([project, list]) => ({ project, lines: list.map(row => row.line) }));
     const saved = cached.get(day) as { body: string | null } | null;
-    const digest = saved?.body ? JSON.parse(saved.body) as Digest : undefined;
+    const digest = saved?.body ? (JSON.parse(saved.body) as Digest | null) ?? undefined : undefined;
     return { day, groups, report: reportOf(rows, digest) };
   }
 
@@ -102,7 +103,7 @@ export function dailyPackage(o: Options) {
       db.transaction(() => {
         for (const row of changes) save.run(day, row.key, row.fingerprint, row.project, record(row));
         if (failed) db.query("delete from digests where day=?").run(day);
-        else db.query("insert or replace into digests(day,body) values(?,?)").run(day, digest ? JSON.stringify(digest) : null);
+        else db.query("insert or replace into digests(day,body) values(?,?)").run(day, JSON.stringify(digest ?? null));
       })();
       host?.changed();
     }
