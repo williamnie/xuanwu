@@ -402,3 +402,26 @@ test("重启时补写空摘要，不覆盖有效摘要，也不重复写当天�
   await s.boot().tick();
   expect(s.sent).toHaveLength(2);
 });
+
+test("补入旧记录时不在摘要拼接截断片段，部署限制和原明细保留", async () => {
+  const s = setup(() => [{ title: "网站入口已更新", lead: "", ids: [0] },
+    { kind: "progress", label: "首页", text: "入口已更新。", ids: [0] }]);
+  const pad = "过程记录".repeat(36);
+  s.session("本机", "网站", "codex", "a", s.yesterday, ["改入口", "入口已更新"]);
+  s.connect("本机");
+  const pack = s.boot();
+  await pack.tick();
+  pack.close();
+  const db = new Database(join(s.dir, "daily/daily.db"));
+  const insert = db.query("insert into entries values(?,?,?,?,?)");
+  insert.run(dayKey(s.yesterday), "session:旧机:codex:x", "x", "网站", "Codex · 看看 — " + pad + "…还有一段");
+  insert.run(dayKey(s.yesterday), "session:旧机:claude:y", "y", "网站", "Claude · 定时 — 已推送。" + pad + "…提醒还没部署，远端仍是旧版。接下来…要更新吗？");
+  db.run("update digests set body=null");
+  db.close();
+  const again = s.boot();
+  await again.tick();
+  const { report, groups } = again.page.show(dayKey(s.yesterday));
+  expect(report.progress).toEqual([{ label: "首页", text: "入口已更新。" }]);
+  expect(report.pending).toEqual([{ label: "网站", text: "提醒还没部署，远端仍是旧版。" }]);
+  expect(JSON.stringify(groups)).toContain("还有一段");
+});
