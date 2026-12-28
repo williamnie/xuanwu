@@ -40,6 +40,15 @@ const uncertain = (text: string) => risk.test(text
 const unique = (points: Point[], limit: number) =>
   [...new Map(points.map(p => [p.label + "\n" + p.text, p])).values()].slice(0, limit);
 
+// 离线机器补回的旧摘录可能已经截了几段。只在明细保留原样，不把片段拼成新的结论。
+// 读旧缓存也走这里；限制尽量保留到句末，免得略去未发布或没实测的条件。
+function pendingPoint(point: Point): Point {
+  if (!point.text.includes("…")) return point;
+  const clauses = point.text.split(/…|(?<=[。！？；])/u).map(part => part.trim())
+    .filter(part => uncertain(part) && /[。！？；]$/.test(part));
+  return { ...point, text: clauses.join("") || "有一条待确认的记录，详见项目记录。" };
+}
+
 /** 旧库、离线和帮手回答不可靠时也能读。没有结果的记录始终由程序标为待确认。 */
 export function reportOf(rows: Entry[], digest?: Digest): Report {
   const issues: Report["issues"] = [], exceptions: string[] = [];
@@ -71,8 +80,8 @@ export function reportOf(rows: Entry[], digest?: Digest): Report {
   const title = issues.length ? "通过 " + issues.length + " 项验收" : "当天记录";
   return {
     title: digest?.title || title, lead: digest?.lead ?? "",
-    progress: digest?.progress ?? unique(progress, 6),
-    pending: unique([...(digest?.pending ?? []), ...pending], 6),
+    progress: unique((digest?.progress ?? progress).filter(point => !point.text.includes("…")), 6),
+    pending: unique([...(digest?.pending ?? []), ...pending].map(pendingPoint), 6),
     routine: digest?.routine ?? [], issues, exceptions,
   };
 }
