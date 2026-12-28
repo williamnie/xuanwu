@@ -1,3 +1,4 @@
+import { WorkspaceReply, replyExtras } from "./packages/remote/reply.ts";
 import { Value } from "@sinclair/typebox/value";
 import { AppAnswerSubjectSchema, AppCloseUnreceivedSchema, AppCheckWatchSchema, AppDraftReleaseScopeSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema,
   type AppAnswerSubject, type AppCheckWatch, type AppDraftReleaseScope, type AppPickWatchCommit, type AppPrepareEffect, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTakeover, type AppTodoChange, type AppWatchNext } from "../app/appSubjectsContract.ts";
@@ -130,10 +131,11 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
   }
   if (Value.Check(AppCheckWatchSchema, body)) return checkWatch(core, body, owner);
   if (Value.Check(AppWatchNextSchema, body) || Value.Check(AppPickWatchCommitSchema, body) || Value.Check(AppTakeoverSchema, body)) return await updateSessionTask(core, body, owner);
-  if (Value.Check(AppReplySessionSchema, body)) {
+  if (Value.Check(WorkspaceReply, body) && (!owner.device || Value.Check(AppReplySessionSchema, body))) {
     if (!owner.current()) return unauthorized();
     const { subjectKey, version, text, requestId } = body, { actor } = owner;
-    const hash = subjectVersion([body.op, subjectKey, version, text]);
+    const extras = replyExtras(body);
+    const hash = subjectVersion([body.op, subjectKey, version, text, ...(extras ? [extras] : [])]);
     const replay = () => {
       const found = receipt(core, actor, requestId);
       return found && (found.payload_hash === hash ? json(JSON.parse(found.result_json)) : problem(409, "这次请求的编号已经用过，内容对不上"));
@@ -147,7 +149,7 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
         if (!owner.current()) return false;
         const found = receipt(core, actor, requestId);
         return !found || found.payload_hash === hash;
-      });
+      }, extras);
       if (!owner.current()) return unauthorized();
       return core.store.tx(() => {
         const before = replay();

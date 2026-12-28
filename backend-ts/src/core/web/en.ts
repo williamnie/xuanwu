@@ -212,7 +212,6 @@ export const en: Record<keyof typeof zh, string> = {
   sessionStopped: "Stopped",
   sessionReplySend: "Send",
   sessionReplyQueued: "Reply queued. Checking with the original device.",
-  sessionReplyDone: "This turn is complete.",
   sessionReplyApproval: "Approval is pending. Use your phone, desktop pet, or the original device.",
   sessionReplyUnavailable: "Replies are unavailable for this session.",
   sessionReplyChanged: "The session has a new turn. Read it, clear the draft, and write your reply.",

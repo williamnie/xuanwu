@@ -5,7 +5,7 @@ import { createConnection, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { objectValue } from "../../util/values.ts";
-import { textInput } from "./threadLifecycle.ts";
+import { textInput, localImageInput, turnStartParams } from "./threadLifecycle.ts";
 import { bt } from "../../i18n/text.ts";
 
 const discovery = "thread-owner-discovery";
@@ -24,6 +24,10 @@ type Input = {
   sessionId: string;
   cwd: string;
   prompt: string;
+  images?: string[];
+  model?: string;
+  reasoningEffort?: string;
+  serviceTier?: string;
   messageId: string;
   codexHome?: string;
   beforeSend?: () => Promise<void>;
@@ -203,7 +207,8 @@ export async function startDesktopContinuation(input: Input): Promise<{ turn_id:
     const reply = await client.request(startTurn, 2, {
       conversationId: input.sessionId,
       turnStart: {
-        request: { threadId: input.sessionId, clientUserMessageId: input.messageId, input: [textInput(input.prompt)] },
+        request: { ...turnStartParams(input.sessionId, [textInput(input.prompt), ...(input.images ?? []).map(path => localImageInput(path))],
+          { model: input.model, reasoningEffort: input.reasoningEffort, serviceTier: input.serviceTier }), clientUserMessageId: input.messageId },
         context: { inheritThreadSettings: true },
       },
     }, 25_000, owner);

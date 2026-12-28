@@ -33,7 +33,7 @@ export function popup(trigger: HTMLButtonElement, panel: HTMLElement) {
     }
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
-      const items = Array.from(panel.querySelectorAll("button"));
+      const items = Array.from(panel.querySelectorAll("button")).filter((item) => !item.disabled && !item.closest("[hidden]"));
       const i = items.indexOf(document.activeElement as HTMLButtonElement);
       items[(i + (e.key === "ArrowUp" ? -1 : 1) + items.length) % items.length]?.focus();
     }

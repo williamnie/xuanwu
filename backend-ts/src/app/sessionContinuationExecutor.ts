@@ -1,7 +1,8 @@
+import { lockedSettings, replyModels, settingsProblem } from "./sessionReplySettings.ts";
 import { nativeClaudeStop } from "../providers/claude/herdrExternalSessions.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { ExecutorProvider, ProviderEvent, SessionMessageInput } from "../providers/types.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { startDesktopContinuation, desktopOwnsConversation, DesktopContinuationError } from "../providers/codex/desktopContinuationIpc.ts";
@@ -23,6 +24,7 @@ type Options = {
   providers: () => Partial<Record<string, ExternalSessionProvider>>;
   resolveAllowedPath: (path: string) => Promise<string>;
   stateDir: string;
+  attachmentWork?: string;
   pathFailureReason?: string;
   verifyCodex?: (target: SessionTarget, detail: Record<string, unknown>, home?: string) => Promise<boolean>;
   startDesktop?: typeof startDesktopContinuation;
@@ -87,13 +89,18 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
     await provider.resolveApproval(answer.approval_id, { decision: answer.option === "deny" ? "deny" : "approve", option: answer.option });
   }
 
-  async inspect(target: SessionTarget): Promise<ContinuationCapability> {
-    const { nativeCwd: _cwd, ...capability } = await this.inspectTarget(target);
+  async inspect(target: SessionTarget, composer = false): Promise<ContinuationCapability> {
+    const { nativeCwd: _cwd, ...capability } = await this.inspectTarget(target, false, false, composer);
+    const provider = this.options.providers()[target.agent];
+    if (composer && provider && capability.can_reply && !capability.busy && capability.delivery !== "live" &&
+        (target.agent === "codex" || target.agent === "claude" && capability.delivery === "resume")) {
+      capability.models = await replyModels(provider, target.agent);
+    }
     return capability;
   }
 
   /** viaDesktop：正经由桌面 App 投递，App 自己占着锁是正常的，不再探测写锁。 */
-  private async inspectTarget(target: SessionTarget, reserved = false, viaDesktop = false): Promise<ContinuationCapability & { nativeCwd?: string }> {
+  private async inspectTarget(target: SessionTarget, reserved = false, viaDesktop = false, composer = false): Promise<ContinuationCapability & { nativeCwd?: string }> {
     try {
       await this.validate(target);
       if (!reserved && this.active.has(`${target.agent}:${target.session_id}`)) return { can_reply: false, reason: bt("b.app.sessionContinuationExecutor.10") };
@@ -129,8 +136,11 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         // 写锁被别的进程占着时 resume 必然失败：App 认领了就交给 App 自己续，否则不发，直接说明是谁开着。
         const holder = await (this.options.writerHolder ?? codexWriterHolder)(target.session_id, provider.codexCredentialHome);
         // App 或终端里开着时用官方 codex queue 排进去，开着的那个自己取出来跑（终端里的 2026-12-25 实测）；旧桌面 IPC 仍兼容老版本 App。
-        if (holder && !(await this.canQueue(provider) || holder === "app" && await (this.options.desktopOwns ?? desktopOwnsConversation)(target.session_id, provider.codexCredentialHome))) {
-          return { can_reply: false, held_by: holder, reason: codexHeldReason(holder) };
+        if (holder) {
+          const queue = await this.canQueue(provider);
+          const desktop = holder === "app" && (composer || !queue) && await (this.options.desktopOwns ?? desktopOwnsConversation)(target.session_id, provider.codexCredentialHome);
+          if (!queue && !desktop) return { can_reply: false, held_by: holder, reason: codexHeldReason(holder) };
+          if (composer && !desktop) return { can_reply: true, busy: false, delivery: "live" };
         }
       }
       const lockedAt = this.writerLocked.get(`${target.agent}:${target.session_id}`);
@@ -194,11 +204,31 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       await this.validate(input);
       const provider = this.options.providers()[input.agent];
       if (!provider?.readSession || !provider.sendSessionMessage) throw new Error(bt("b.app.sessionContinuationExecutor.23"));
+      // 只接收当前节点工作目录里的上传副本，老版续聊入口不能指定本机图片路径。
+      if (input.images) {
+        const work = this.options.attachmentWork && await realpath(this.options.attachmentWork);
+        if (!work || !Array.isArray(input.images) || input.images.length > 10) throw new Error("图片没有上传到原电脑");
+        for (const path of input.images) {
+          const parent = dirname(await realpath(path).catch(() => ""));
+          if (parent !== work && parent !== join(work, "received")) throw new Error("没有找到上传的图片");
+        }
+      }
+      const { settings } = input;
+      if (settings) {
+        const problem = settingsProblem(input.agent, settings, await replyModels(provider, input.agent));
+        if (problem) throw new Error(problem);
+      }
+      const options = {
+        ...(settings?.model ? { model: settings.model } : {}),
+        ...(settings?.effort ? { reasoningEffort: settings.effort } : {}),
+        ...(settings?.speed ? { serviceTier: settings.speed === "fast" ? "priority" : "default" } : {}),
+      };
       // 发现桌面 owner 可能耗时；在选定投递目标后、真正写入前重新校验。
       const admit = async (viaDesktop = false) => {
         const capability = await this.inspectTarget(input, true, viaDesktop);
         if (!capability.can_reply) throw new Error(capability.reason || bt("b.app.sessionContinuationExecutor.24"));
         if (capability.busy) throw new BusyBeforeInput();
+        if (settings && input.agent === "claude" && capability.delivery !== "resume") throw new Error(lockedSettings);
         await write({ message_id: input.message_id, status: "sending" });
         possibleInput = true;
         return capability.nativeCwd ?? input.cwd;
@@ -207,6 +237,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         let monitor: DesktopTurnMonitor | undefined;
         const started = await (this.options.startDesktop ?? startDesktopContinuation)({
           sessionId: input.session_id, cwd: input.cwd, prompt: input.text, messageId: input.message_id, codexHome: provider.codexCredentialHome,
+          ...options, images: input.images,
           beforeSend: async () => {
             const detail = await provider.readSession!(input.session_id, { includeTurns: false });
             monitor = await prepareDesktopTurnMonitor(input, detail, provider.codexCredentialHome);
@@ -223,6 +254,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         if (started) throw new DesktopContinuationError(bt("b.app.sessionContinuationExecutor.25"), true);
         const holder = await (this.options.writerHolder ?? codexWriterHolder)(input.session_id, provider.codexCredentialHome);
         if (holder && await this.canQueue(provider)) {
+          if (settings) throw new Error(lockedSettings);
           // 有人占着写锁、旧 IPC 不可用：排进会话队列，由开着它的那个自己开这一轮，不撞锁、不打断。
           const detail = await provider.readSession(input.session_id, { includeTurns: false });
           const queueMonitor = await prepareDesktopTurnMonitor(input, detail, provider.codexCredentialHome);
@@ -260,7 +292,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       const send = input.agent === "claude" ? provider.sendExternalSessionMessage!.bind(provider) : provider.sendSessionMessage.bind(provider);
       // Pi / Antigravity 的 sendSessionMessage 会 await 到整轮结束，先标 running 让界面即时可见。
       if (input.agent !== "claude" && input.agent !== "codex") publish({ status: "running" });
-      const result = await send({ sessionId: input.session_id, cwd, prompt: input.text, onEvent }) as { turn_id?: string };
+      const images = input.agent === "codex" && input.images?.map(path => ({ type: "localImage" as const, path }));
+      const result = await send({ sessionId: input.session_id, cwd, prompt: input.text, onEvent, ...options, ...(images ? { images } : {}) }) as { turn_id?: string };
       if (finished && latest) {
         await updates;
         this.writerLocked.delete(key);

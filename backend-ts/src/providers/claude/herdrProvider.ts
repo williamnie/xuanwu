@@ -85,6 +85,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     const owned = this.terminals.get(input.sessionId);
     if (owned?.turn) await owned.turn.done;
     const pane = owned ? undefined : await this.externalPane(input.sessionId);
+    if ((pane || owned) && (input.model || input.reasoningEffort)) throw new Error("原会话已经打开，无法更改模型或思考强度");
     if (pane) {
       if (pane.busy) throw new Error(bt("b.providers.claude.herdrProvider.busy"));
       const rpc = this.externalRpc(pane.socket);

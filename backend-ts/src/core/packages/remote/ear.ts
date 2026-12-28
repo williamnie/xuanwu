@@ -13,7 +13,7 @@ export interface Exchange { user?: string; assistant?: string; at: number }
 export interface CommitEvidence { root: string; branch: string; before: string; oid: string; at: number }
 /** 往会话里送话的那一层，用的是老玄武测过的。 */
 export type Mouth = Required<Pick<SessionContinuationExecutor, "inspect" | "send" | "status" | "approve">>;
-export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | { do: "read" | "commitEvidence" | "createdFileEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
+export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | { do: "read" | "commitEvidence" | "createdFileEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget; composer?: boolean } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
 export type Answer = DailySession[] | Heard[] | Exchange[] | CommitEvidence[] | CreatedFileEvidence[] | ContinuationCapability | ContinuationUpdate | null;
 
 const DAYS = 7, MOST = 50, TURNS = 30;
@@ -123,7 +123,7 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
       if (ask.do === "createdFileEvidence") return created(ask.agent, ask.id);
       if (ask.do === "inspect") {
         const { one, mouth } = target(ask.target);
-        return busy(one) ? { can_reply: true, busy: true, reason: BUSY } : await mouth.inspect(ask.target);
+        return busy(one) ? { can_reply: true, busy: true, reason: BUSY } : await mouth.inspect(ask.target, ask.composer);
       }
       if (ask.do === "send") {
         const { one, mouth } = target(ask.input);

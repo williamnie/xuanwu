@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
 import type { AppAgentSession, AppAgentSessionList, AppAgentSessionSummary, AppSessionMessage } from "../../app/appSessionContract.ts";
+import type { ReplyExtras } from "../../app/sessionReplySettings.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { button, clockText, dayText, icon, type Kid, note, paint, prose, tag } from "./dom.ts";
 import { localize, t } from "./i18n.ts";
@@ -128,18 +129,21 @@ export function sessionsPanel(tools: Tools) {
   } };
 }
 
-export function sessionReply(subjectKey: string, reload: () => Promise<void>) {
+export function sessionReply(subjectKey: string, reload: () => Promise<void>, lock?: (sending: boolean) => void) {
+  let extras: ReplyExtras = {}, blocked = false;
+  const hasContent = () => !!input.value.trim() || !!extras.files?.length;
   const input = tag("textarea", "ds-input", { rows: "3", maxlength: "4000" });
   const label = tag("span", "ds-mono-label"), status = note(""), result = note("");
   status.setAttribute("role", "status");
   let active: AppAgentSession | undefined, bound = "", sending = false, accepted = "";
   const send = tag("button", "ds-btn ds-btn--sm", { type: "button" });
   send.onclick = async () => {
-    if (!active?.version || bound !== active.version || !input.value.trim() || sending) return;
+    if (send.disabled || !active?.version || bound !== active.version || !hasContent() || sending) return;
     sending = true;
+    lock?.(true);
     status.textContent = "";
     refresh();
-    const payload = { op: "replySession", subjectKey, version: bound, text: input.value };
+    const payload = { op: "replySession", subjectKey, version: bound, text: input.value.trim() ? input.value : "", ...extras };
     try {
       accepted = await submitIntent(subjectKey, payload, async requestId => {
         const receipt = await subject<{ result: AppSessionMessage }>("/api/subject", { ...payload, requestId });
@@ -147,10 +151,11 @@ export function sessionReply(subjectKey: string, reload: () => Promise<void>) {
         return receipt.result.message_id;
       });
       input.value = "";
+      extras = {};
       bound = "";
       await reload();
     } catch (error) { status.textContent = subjectError(error); }
-    finally { sending = false; refresh(); }
+    finally { sending = false; lock?.(false); refresh(); }
   };
   const explanation = note("");
   const root = tag("section", "lab-turn", {}, tag("label", "lab-field", {}, label, input), explanation, send, status, result);
@@ -159,17 +164,25 @@ export function sessionReply(subjectKey: string, reload: () => Promise<void>) {
     const changed = !!bound && bound !== active?.version;
     const occupied = latest && !["completed", "failed"].includes(latest.status);
     input.disabled = sending || !active?.open || !active?.version;
-    send.disabled = input.disabled || changed || !active?.continuation?.can_reply || !input.value.trim() || !!occupied;
+    send.disabled = input.disabled || changed || !active?.continuation?.can_reply || blocked || !hasContent() || !!occupied;
     result.textContent = changed ? t("sessionReplyChanged")
       : latest?.status === "waiting_approval" ? t("sessionReplyApproval")
-      : latest?.reason ?? (occupied ? t("sessionReplyQueued") : latest?.status === "completed" ? t("sessionReplyDone")
-        : accepted && !latest ? t("sessionReplyQueued") : !active?.continuation?.can_reply ? active?.continuation?.reason ?? t("sessionReplyUnavailable") : "");
+      : latest?.status === "failed" && latest.reason ? latest.reason
+      : occupied ? latest.reason ?? t("sessionReplyQueued")
+      : accepted && !latest ? t("sessionReplyQueued")
+      : !active?.continuation?.can_reply ? active?.continuation?.reason ?? t("sessionReplyUnavailable") : "";
   }
-  input.oninput = () => {
-    if (!input.value.trim()) bound = "";
+  function changed() {
+    if (!hasContent() && !blocked) bound = "";
     else bound ||= active?.version ?? "";
     refresh();
-  };
+  }
+  input.oninput = changed;
+  function configure(next: ReplyExtras, wait: boolean) {
+    extras = next;
+    blocked = wait;
+    changed();
+  }
   function show(one: AppAgentSession | undefined) {
     active = one;
     label.textContent = t("sessionReplyLabel");
@@ -177,5 +190,5 @@ export function sessionReply(subjectKey: string, reload: () => Promise<void>) {
     if (!send.childElementCount) send.textContent = t("sessionReplySend");
     refresh();
   }
-  return { root, input, send, status, result, explanation, show };
+  return { root, input, send, status, result, explanation, show, configure };
 }

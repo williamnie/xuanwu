@@ -150,7 +150,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     } satisfies Plug } : {}),
     ...(sites ? { remote: {
       name: "遥控", about: "你自己开的 Codex、Claude 停下来，手机和桌宠告诉你一声，还能直接回它一句", on: () => settingsOf(dir).plugins?.remote?.on !== false,
-      make: () => remotePackage({ dir: join(dir, "plugins/remote"), now: () => clock.now(), sites, project: (name, path) => known()?.at(name, shorten(path, name === HERE ? home : nodes?.homeOf(name)))?.id }),
+      make: () => remotePackage({ dir: join(dir, "plugins/remote"), attachments: () => core.attachments, now: () => clock.now(), sites, project: (name, path) => known()?.at(name, shorten(path, name === HERE ? home : nodes?.homeOf(name)))?.id }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, remote: { on } } }), after: () => forget(join(dir, "plugins/remote")),
     } satisfies Plug } : {}),
     ...(real ? {

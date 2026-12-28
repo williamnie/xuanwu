@@ -180,6 +180,7 @@ export class Nodes {
   sites(): Site[] {
     return [{ name: HERE, id: "local", commitEvidence: true, createdFileEvidence: true, ask: ask => this.o.hands.ear.ask(ask) }, ...this.all().filter(one => this.online(one.id)).map(({ id, name }): Site => ({
       id, name, commitEvidence: this.abouts.get(id)?.delivery?.commitEvidence, createdFileEvidence: this.abouts.get(id)?.delivery?.createdFileEvidence,
+      transfer: (path, active) => this.transfer(path, undefined, id, () => {}, active),
       ask: (ask, ms = MINUTE) => this.hub.request(id, "core.ear", { ask, block: this.o.rules().block ?? [] } satisfies EarAsk, ms) as Promise<Answer>,
     }))];
   }

@@ -211,7 +211,6 @@ export const zh = {
   sessionStopped: "停着",
   sessionReplySend: "发送",
   sessionReplyQueued: "已登记，正在向原电脑确认。",
-  sessionReplyDone: "这一轮已完成。",
   sessionReplyApproval: "这一步在等批准。请用手机、桌宠或原电脑处理。",
   sessionReplyUnavailable: "现在无法回复这个会话。",
   sessionReplyChanged: "会话已经有了新一轮。看完后清空输入，再写要回的话。",

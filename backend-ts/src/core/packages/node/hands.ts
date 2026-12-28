@@ -53,7 +53,7 @@ export async function openHands(o: HandsOptions) {
   const shell = await (o.isolate ?? (() => canIsolate(work)))();
   const door = new FileDoor({ home, work, backup: join(o.dir, "backup"), rules });
   const sessions = sessionsPackage({ home, rules, now: o.now });
-  const mouth: Mouth | undefined = o.speakers && new NativeSessionContinuationExecutor({ providers: o.speakers, stateDir: join(o.dir, "remote"), resolveAllowedPath: path => ear.allowed(path) });
+  const mouth: Mouth | undefined = o.speakers && new NativeSessionContinuationExecutor({ providers: o.speakers, stateDir: join(o.dir, "remote"), attachmentWork: work, resolveAllowedPath: path => ear.allowed(path) });
   const ear = openEar({ home, rules, now: o.now, mouth: () => mouth });
   const code = codePackage({ watchClock: o.watchClock, dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, most: o.most, always: true, fileOf: sessions.fileOf });
   const reviews = openReviewRunner(join(o.dir, "review-attempts.db"), work, code.startReview, o.now);
