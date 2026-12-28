@@ -7,7 +7,6 @@ import { releaseSettings } from "./releaseSettings.ts";
 
 /** 项目资料和设置共用原有的编辑与授权操作。 */
 const fields = (): Array<[Field, string, string]> => [["about", t("aboutProject"), t("shortDescription")], ["aliases", t("aliasNames"), t("aliasHint")], ["envs", t("environments"), t("perLine")], ["deploy", t("deployment"), t("deploymentHint")], ["people", t("people"), t("privateNote")], ["notes", t("notes"), t("notesHint")]];
-const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 export interface ProjectTools {
   send(body: Record<string, unknown>): Promise<boolean>;
@@ -29,12 +28,6 @@ export function projectEditor(tools: ProjectTools) {
     }
   };
   function again(): void { filled = ""; fill(); }
-  function choice(label: string, now: string, options: Array<[string, string]>, change: (value: string) => void): HTMLElement {
-    const select = tag("select", "", { "aria-label": label }, ...options.map(([value, text]) => tag("option", "", { value, ...(value === now ? { selected: "" } : {}) }, text)));
-    select.onchange = () => change(select.value);
-    return tag("span", "ds-chip-select", {}, options.find(([value]) => value === now)?.[1] ?? now, select);
-  }
-
   /** 点“改”以后换成输入框。 */
   function editor(label: string, value: string, rows: number, save: (text: string) => Promise<void>): HTMLElement {
     const box = rows > 1 ? tag("textarea", "ds-textarea", { rows: String(rows), "aria-label": label }) : tag("input", "ds-input", { "aria-label": label });
@@ -44,30 +37,19 @@ export function projectEditor(tools: ProjectTools) {
   const edit = (key: string, text = t("edit")) => button(text, async () => {
     editing = key;
     again();
-    const box = (key === "model" || key === "name" ? settings : profile).querySelector<HTMLElement>(".lab-field > .ds-input, .lab-field > textarea");
+    const box = (key === "name" ? settings : profile).querySelector<HTMLElement>(".lab-field > .ds-input, .lab-field > textarea");
     box?.focus();
   }, { small: true });
   const section = (title: string, ...kids: Kid[]) => tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, title), ...kids);
 
   function places(one: ProjectRow): HTMLElement {
-    return section(t("locations"), ...(one.places.length ? one.places.map(row => {
+    return section(t("registeredFolders"), ...(one.places.length ? one.places.map(row => {
       const main = one.place?.machine === row.machine && one.place.path === row.path;
       return tag("div", "lab-row", {}, tag("div", "lab-row-main", {}, tag("div", "lab-row-title", {}, machineName(row.machine)), note(`${row.path}${row.used ? t("usedDay", dayText(row.used)) : ""}`)),
-        main ? tag("span", "ds-status-pill", { "data-tone": "ok" }, t("defaultLabel")) : button(t("makeDefault"), () => set(one, { machine: row.machine, folder: row.path }), { small: true }),
-        one.places.length > 1 ? button(t("remove"), () => tools.send({ act: "drop", project: one.id, machine: row.machine, path: row.path }), { icon: "x", small: true, title: t("removeFolder") }) : null);
+        main ? tag("span", "ds-status-pill", { "data-tone": "ok" }, t("defaultLabel")) : null,
+        one.places.length > 1 && !main ? button(t("remove"), () => tools.send({ act: "drop", project: one.id, machine: row.machine, path: row.path }), { icon: "x", small: true, title: t("removeFolder") }) : null);
     }) : [note(t("missingLocation"))]),
-      one.place && one.places.length > 1 ? tag("div", "lab-actions", {}, button(t("clearDefault"), () => set(one, { machine: "none" }), { small: true })) : null,
       one.places.length > 1 && !one.place ? note(t("chooseDefault")) : null);
-  }
-  function how(one: ProjectRow): HTMLElement {
-    const agent = view.agents.find(row => row.id === one.agent), named: Array<[string, string]> = [["", t("defaultAgent")], ...view.agents.map(row => [row.id, row.name] as [string, string])];
-    if (one.agent && !agent) named.push([one.agent, one.agent]);
-    const efforts: Array<[string, string]> = [["", t("defaultEffort")], ...[...new Set([...EFFORTS, ...(one.effort ? [one.effort] : [])])].map(value => [value, t("effortLevel", value)] as [string, string])];
-    return section(t("execution"), tag("div", "lab-actions", {}, choice(t("chooseAgent"), one.agent ?? "", named, value => void set(one, { agent: value || "none" })),
-      one.agent && agent?.models !== false ? choice(t("effort"), one.effort ?? "", efforts, value => void set(one, { effort: value || "none" })) : null,
-      one.agent === "codex" ? choice(t("speed"), one.speed ?? "", [["", t("defaultSpeed")], ["fast", t("fastSpeed")], ["standard", t("standardSpeed")]], value => void set(one, { speed: value || "none" })) : null),
-      !one.agent ? note(t("agentFirst")) : agent?.models === false ? note(t("agentSettings", agent.name))
-        : editing === "model" ? editor(t("modelName"), one.model ?? "", 1, text => set(one, { model: text.trim() || "none" })) : tag("div", "lab-row", {}, tag("div", "lab-row-main", {}, note(t("modelLabel", one.model ?? t("defaultValue")))), edit("model")));
   }
   function entry(one: ProjectRow, [key, title, hint]: [Field, string, string]): HTMLElement {
     const has = card?.[key];
@@ -82,7 +64,7 @@ export function projectEditor(tools: ProjectTools) {
     const text = locale() + JSON.stringify([one, view.agents, editing, card, !!release, failed]);
     if (text === filled || (editing && filled.startsWith(locale()) && !profile.hasAttribute("aria-busy"))) return;
     if (card || failed) profile.removeAttribute("aria-busy"); else profile.setAttribute("aria-busy", "true");
-    const active = editing === "name" || editing === "model" ? settings : profile;
+    const active = editing === "name" ? settings : profile;
     const selector = ".lab-field > input, .lab-field > textarea";
     const draft = editing && filled ? active.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value : undefined;
     filled = text;
@@ -90,7 +72,7 @@ export function projectEditor(tools: ProjectTools) {
       section(t("spaceManage"), editing === "name" ? editor(t("rename"), one.name, 1, value => set(one, { new_name: value.trim() }))
         : tag("div", "lab-actions", {}, edit("name", t("rename")),
           button(one.hidden ? t("showAgain") : t("hide"), () => set(one, { hidden: !one.hidden }), { small: true, title: t("hideHint") }))),
-      places(one), how(one), ...(release ? [release] : []));
+      ...(one.places.length === 1 ? [] : [places(one)]), ...(release ? [release] : []));
     profile.replaceChildren(tag("div", "lab-actions", {}, tag("h2", "", {}, t("spaceProfile")),
       button(t("draftProfile"), () => tools.send({ act: "draft", project: one.id }), { small: true, title: t("draftHint") })),
       ...(card ? fields().map(row => entry(one, row)) : failed ? [] : [note(t("loadingProfile"))]));

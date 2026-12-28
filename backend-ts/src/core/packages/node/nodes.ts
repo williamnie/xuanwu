@@ -18,6 +18,7 @@ import type { RunSteps } from "../codeSteps.ts";
 import type { FileRules } from "../files.ts";
 import type { Projects } from "../projects/book.ts";
 import { shorten, type Repo } from "../projects/repos.ts";
+import { projectAgents } from "../projects/execution.ts";
 import type { Answer } from "../remote/ear.ts";
 import type { Site } from "../remote/remote.ts";
 import type { Working } from "../sessions.ts";
@@ -172,9 +173,7 @@ export class Nodes {
     return count >= most ? `${name === HERE ? "" : `${name} 上`}已经有${several(count)}个代码活在跑了，等一个做完再派` : undefined;
   }
   /** 能派的 AI，几台上一样的只算一个。 */
-  kindsOf(): Array<{ id: string; name: string; models?: boolean }> {
-    return [...new Map([HERE, ...this.all().map(one => one.name)].flatMap(name => this.aboutOf(name)?.coders ?? []).map(({ id, name, models }) => [id, { id, name, models }])).values()];
-  }
+  kindsOf() { return projectAgents([HERE, ...this.all().map(one => one.name)], name => this.aboutOf(name)?.coders); }
   /** 能干活的电脑。 */
   machines(): Array<{ name: string; online: boolean }> { return [{ name: HERE, online: true }, ...this.all().map(one => ({ name: one.name, online: this.online(one.id) }))]; }
   /** 现在连着的每一台，问得到主人自己在上面开的会话。 */

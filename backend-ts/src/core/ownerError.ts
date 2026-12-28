@@ -3,6 +3,10 @@ import type { Language } from "./words.ts";
 
 // 这些也是模型工具、插件和旧设备返回的错误。只在发给主人时查词表，保留原来的内部约定。
 const errors: Record<string, string> = {
+  "所选电脑上没有这个执行助手，请换一个": "Choose an agent installed on this computer.",
+  "思考深度没选对": "Choose a supported reasoning effort.",
+  "模型名称请写一行，最多 100 个字": "Use one line and up to 100 characters for the model name.",
+  "这是已有项目，请清空新项目配置后添加目录，再到项目里修改默认值": "This project already exists. Clear the new project options, add the folder, then edit defaults in project settings.",
   "请选一台在线的电脑": "Choose an online computer.",
   "请填写完整项目目录，例如 ~/代码/网站，不能选根目录或主目录": "Enter a project folder such as ~/code/site, not the root or home folder.",
   "没能确认这个目录，请检查路径、读取权限和执行端版本": "Could not verify this folder. Check its path, read permissions and worker version.",

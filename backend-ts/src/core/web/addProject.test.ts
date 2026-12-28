@@ -93,6 +93,7 @@ test("项目表单使用服务提供的 Agent 名单，添加后状态与派活�
     agents: () => [{ id: "codex", name: "Codex" }, { id: "terminal", name: "Terminal", models: false }] });
   try {
     const view = async () => (await (await fetch(web.url + "/api/state")).json()).pages.find((one: { id: string }) => one.id === "projects").view;
+    expect((await view()).canAddWithDefaults).toBe(true);
     expect((await view()).agents).toEqual([{ id: "codex", name: "Codex", models: true }, { id: "terminal", name: "Terminal", models: false }]);
     const response = await fetch(web.url + "/api/page", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ id: "projects", act: "add", machine: "本机", folder: "~/shop", defaults: { agent: "codex", effort: "high", makeDefault: true } }) });

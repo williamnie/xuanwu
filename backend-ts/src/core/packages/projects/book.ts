@@ -154,7 +154,7 @@ export class Projects {
   }
 
   /** 手动添加只写入已核实的目录。名字冲突不得留下半个项目，也不改已有项目的默认位置。 */
-  register(machine: string, repo: Pick<Repo, "path" | "remote">, name: string): Project {
+  register(machine: string, repo: Pick<Repo, "path" | "remote">, name: string, defaults: Pick<Settings, "agent" | "model" | "effort" | "speed" | "about" | "aliases"> & { makeDefault?: boolean } = {}): Project {
     return this.db.transaction(() => {
       const { path, remote } = repo;
       const old = this.db.query("select project, off from places where machine=? and path=?").get(machine, path) as { project: number; off: number } | null;
@@ -162,14 +162,15 @@ export class Projects {
       if (existing?.hidden) throw new Refused("项目已隐藏，请在项目列表显示隐藏项目后恢复");
       if (old && !old.off) throw new Refused("这个目录已经登记过了");
       if (old && existing?.remote !== remote) throw new Refused("这个目录的仓库已经变了，请核对目录");
+      if (existing && Object.keys(defaults).length) throw new Refused("这是已有项目，请清空新项目配置后添加目录，再到项目里修改默认值");
       if (existing && name && !same(existing.name, name)) throw new Refused("这个仓库已有项目，留空名字可以把目录加到原项目");
       if (name && !NAME.test(name)) throw new Refused("项目名限 40 个字，只能用文字、数字、点、横线和下划线");
       if (name && this.taken(name, existing?.id)) throw new Refused("名字已被项目、别名或助手占用，请换一个");
       const project = existing ?? this.add(path, remote);
-      if (!existing && name) this.set(project.id, { new_name: name });
       this.db.query(`insert into places(machine,path,project,used,manual) values(?,?,?,?,1)
         on conflict(machine,path) do update set off=0,manual=1,used=excluded.used`).run(machine, path, project.id, this.o.now());
-      return this.get(project.id);
+      const { makeDefault, ...settings } = defaults;
+      return existing ? this.get(project.id) : this.set(project.id, { ...settings, ...(name && { new_name: name }), ...(makeDefault && { machine, folder: path }) });
     }).immediate();
   }
 

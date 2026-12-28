@@ -345,3 +345,13 @@ test("添加已有仓库的副本不能顺带覆盖项目配置", async () => {
   expect(lab.book.get(id)).toMatchObject({ agent: "codex", model: "custom" });
   expect(lab.book.get(id).places).toHaveLength(1);
 });
+
+test("执行电脑以实际报告的 Agent 为准，未安装的不能设成默认", async () => {
+  const { checkExecution, projectAgents } = await import("./execution.ts");
+  const agents = projectAgents(["本机", "linux"], machine => machine === "linux"
+    ? [{ id: "claude", name: "Claude" }] : [{ id: "codex", name: "Codex" }, { id: "claude", name: "Claude" }]);
+  expect(agents.map(row => [row.id, row.machines])).toEqual([["codex", ["本机"]], ["claude", ["本机", "linux"]]]);
+  expect(() => checkExecution({ agent: "codex" }, agents, undefined, "linux")).toThrow("所选电脑");
+  expect(() => checkExecution({ machine: "linux" }, agents, "codex", "linux")).toThrow("所选电脑");
+  expect(() => checkExecution({ agent: "claude" }, agents, undefined, "linux")).not.toThrow();
+});

@@ -65,6 +65,7 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin, proj
   root.hidden = true;
   const directory = projectSettings({
     go, detail: projectDetail,
+    saveDefaults: async (project, set, report) => !!await ask("page", { id: "projects", act: "set", project, set }, report),
     async add(draft, report) {
       const result = await ask("page", { id: "projects", act: "add", ...draft }, report);
       return result ? Number(result.created) : undefined;

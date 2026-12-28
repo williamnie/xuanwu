@@ -5,7 +5,7 @@ import type { Repo } from "./repos.ts";
 import { DAY, MINUTE, stamp } from "../../clock.ts";
 import type { Host, Package } from "../../package.ts";
 import { Refused } from "../../turn.ts";
-import { ONLY_CODEX, speedOf, speedy } from "../code.ts";
+import { checkExecution, initialSettings, type ProjectAgent } from "./execution.ts";
 import { CARD, type Field, FIELDS, type Project, type ProjectCard, type Projects, type Settings } from "./book.ts";
 import type { RemoteTarget } from "../node/remoteFacts.ts";
 import type { ReleaseProfile } from "../delivery/effectTypes.ts";
@@ -18,7 +18,7 @@ export interface ProjectsOptions {
   /** 能干活的电脑，玄武自己这台在最前。 */
   machines(): Array<{ name: string; online: boolean }>;
   /** 能派的代码 AI。models 是 false 的，模型要在它自己那里定。 */
-  agents(): Array<{ id: string; name: string; models?: boolean }>;
+  agents(): ProjectAgent[];
   /** 一台电脑同时最多几个代码活。 */
   most(machine: string): number; setMost(machine: string, count: number): void;
   /** 去看看各台电脑上有哪些仓库。 */
@@ -29,7 +29,7 @@ export interface ProjectsOptions {
   releaseRisk?(profile: ReleaseProfile, project: string): void;
 }
 export interface ProjectRow extends Pick<Project, "id" | "name" | "remote" | "aliases" | "agent" | "model" | "effort" | "speed" | "place" | "places" | "hidden" | "used"> { about: string; /** 有几条建议等主人看。 */ hints: number; /** 名片最后一次改是什么时候，页面靠它知道要重新拿。 */ noted: number }
-export interface ProjectsView { projects: ProjectRow[]; machines: Array<{ name: string; online: boolean; most: number }>; agents: Array<{ id: string; name: string; models: boolean }> }
+export interface ProjectsView { canAddWithDefaults?: boolean; projects: ProjectRow[]; machines: Array<{ name: string; online: boolean; most: number }>; agents: Array<ProjectAgent & { models: boolean }> }
 export interface ProjectDetail { card: ProjectCard; releaseProfiles?: ReleaseProfile[] }
 
 /** 隔多久扫一遍有哪些仓库。说到不认识的会当场扫，不用等。 */
@@ -71,14 +71,9 @@ export function projectsPackage(o: ProjectsOptions): Package {
     }
     if (hidden !== undefined) change.hidden = hidden === true;
     if (!Object.keys(change).length) throw new Refused("没说要改什么");
-    if (typeof change.agent === "string") {
-      const word = change.agent.replace(/^@/, "").split("@")[0].toLowerCase(), hit = o.agents().find(row => [row.id, row.name.toLowerCase()].includes(word));
-      if (!hit) throw new Refused(`没有 ${change.agent} 这个 AI，有：${o.agents().map(row => row.id).join("、") || "一个都没装"}`);
-      change.agent = hit.id;
-    }
-    const agent = change.agent === undefined ? one.agent : change.agent as string | null;
-    if ((change.model || change.effort) && o.agents().find(row => row.id === agent)?.models === false) throw new Refused(`${nameOf(agent!)} 用什么模型要在它自己那里定，这里管不了`);
-    if (change.speed) { if (!agent) throw new Refused("速度是跟着 AI 走的，要先定用谁（agent）"); speedOf(change.speed); if (!speedy(agent)) throw new Refused(ONLY_CODEX); }
+    const location = change.machine === null ? undefined : change.machine ?? one.place?.machine ?? (one.places.length === 1 ? one.places[0].machine : undefined);
+    if (["agent", "machine", "folder", "model", "effort", "speed"].some(key => key in change))
+      checkExecution(change as Settings, o.agents(), one.agent, location as string | undefined);
     if (change.machine && !o.machines().some(row => row.name === change.machine)) throw new Refused(`没有叫 ${String(change.machine)} 的电脑，有：${o.machines().map(row => row.name).join("、")}`);
     return { id: one.id, change: change as Settings };
   }
@@ -95,13 +90,13 @@ export function projectsPackage(o: ProjectsOptions): Package {
 
   function manual(body: Record<string, unknown>) {
     const { act, folder, machine, name = "" } = body;
-    if (act !== "add" || Object.keys(body).some(key => !["act", "name", "machine", "folder"].includes(key))
+    if (act !== "add" || Object.keys(body).some(key => !["act", "name", "machine", "folder", "defaults"].includes(key))
       || typeof name !== "string" || typeof folder !== "string" || typeof machine !== "string") throw new Refused("内容没写对");
     if (!o.machines().some(row => row.name === machine && row.online)) throw new Refused("请选一台在线的电脑");
     const path = normalize(folder.trim()).replace(/\/+$/, "");
     if (!/^(?:~)?\//.test(path) || path.length > 1000 || /[\x00-\x1f]/.test(folder) || folder.split("/").includes(".."))
       throw new Refused("请填写完整项目目录，例如 ~/代码/网站，不能选根目录或主目录");
-    return { machine, folder: path, name: name.trim() };
+    return { machine, folder: path, name: name.trim(), defaults: initialSettings(body.defaults, o.agents(), machine) };
   }
 
   const askDraft = (one: Project, key: string) => {
@@ -142,8 +137,9 @@ export function projectsPackage(o: ProjectsOptions): Package {
     page: {
       name: "项目",
       view: (): ProjectsView => ({
+        canAddWithDefaults: true,
         projects: book.all().map(({ id, name, remote, aliases, agent, model, effort, speed, place, places, hidden, used, card }) => ({ id, name, remote, aliases, agent, model, effort, speed, place, places, hidden, used, about: clip(card.about?.text ?? "", 160), hints: FIELDS.filter(key => card[key]?.hint).length, noted: Math.max(0, ...FIELDS.flatMap(key => [card[key]?.at ?? 0, card[key]?.hint?.at ?? 0])) })),
-        machines: o.machines().map(row => ({ ...row, most: o.most(row.name) })), agents: o.agents().map(({ id, name, models }) => ({ id, name, models: models !== false })),
+        machines: o.machines().map(row => ({ ...row, most: o.most(row.name) })), agents: o.agents().map(({ id, name, models, machines }) => ({ id, name, models: models !== false, ...(machines && { machines }) })),
       }),
       show: (item): ProjectDetail => {
         const project = book.get(Number(item));
@@ -189,10 +185,10 @@ export function projectsPackage(o: ProjectsOptions): Package {
         preview: args => `添加项目：${args.machine} · ${args.folder}`,
         async run(args) {
           try {
-            const { machine, folder, name } = manual({ ...args, act: "add" });
+            const { machine, folder, name, defaults } = manual({ ...args, act: "add" });
             const repo = o.checkFolder ? await o.checkFolder(machine, folder) : { path: folder, remote: null };
             if (!repo || !host) throw new Refused("没能确认这个目录，请检查路径、读取权限和执行端版本");
-            return { ok: true, silent: true, text: String(book.register(machine, repo, name).id) };
+            return { ok: true, silent: true, text: String(book.register(machine, repo, name, defaults).id) };
           } catch (error) {
             if (error instanceof Refused) return { ok: false, text: error.message };
             throw error;
