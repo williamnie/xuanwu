@@ -46,6 +46,16 @@ test("三档断点跟规范一致", () => {
   expect(widths.filter(width => ![980, 760, 680].includes(width))).toEqual([]);
 });
 
+test("会话详情保留恢复命令和原会话回复，不再显示评审、等版和接手入口", async () => {
+  const build = await Bun.build({ entrypoints: [import.meta.dir + "/sessions.ts"], target: "browser" });
+  const page = await build.outputs[0].text();
+  // 词表和其他页面共用，只检查会话详情实际调用的文案。
+  const labels = [...page.matchAll(/\bt\("(\w+)"/g)].map(match => match[1]);
+  expect(page).toContain(".resume_command");
+  expect(labels).toContain("sessionReplyLabel");
+  for (const label of ["reviewRequest", "watchNext", "takeoverEdit"]) expect(labels).not.toContain(label);
+});
+
 test("对话消息卡片和搜索高亮不使用左侧色条", () => {
   const rules = [...css().matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
     selector: selector.replace(/\s+/g, " ").trim(),
