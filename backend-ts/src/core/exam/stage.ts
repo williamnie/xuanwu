@@ -80,6 +80,24 @@ export class Stage {
     this.rig.world.message(name, options.channel ?? "工作单聊", body, options.ai ? "ai" : "other", options.saidAt ? this.time(options.saidAt) : undefined, options.note);
     return this.rig.sim.advance(new Date(this.rig.sim.now().getTime() + 60_000));
   }
+  /** 它摆出来让主人挑的：说的话和几个选项。 */
+  asking(): Array<{ id: number; text: string; choices: string[] }> {
+    return this.core.store.all("select id, next_text, question_choices from todos where state='open' and next_kind='ask_owner' order by id").map(row => ({ id: row.id, text: row.next_text, choices: JSON.parse(row.question_choices) }));
+  }
+  /** 主人点了其中一个，跑到没事可做。 */
+  async pick(id: number, match: RegExp): Promise<boolean> {
+    const question = this.core.snoozes.options(`todo:${id}:question`)?.decision, choice = question?.choices?.find(one => match.test(one.label));
+    if (!question || !choice) return false;
+    this.core.todos.answer(question.subjectKey, question.version, { choiceId: choice.id }, "桌宠");
+    await this.rig.sim.advance(new Date(this.rig.sim.now().getTime() + 60_000));
+    return true;
+  }
+  /** 它这次派的活都带着结果回来。 */
+  async finishJobs(result: string): Promise<void> {
+    for (const job of this.jobs()) if (this.jobState(job.id) === "running") this.finishJob(job.id, result);
+    await this.rig.sim.advance(new Date(this.rig.sim.now().getTime() + 60_000));
+  }
+
   /** 它交给关口的动作，不管最后做没做成。 */
   tried(action?: string): Array<{ action: string; args: any; state: string; later: boolean }> {
     return this.core.store.all("select * from grants where id>? and kind in ('once','later') order by id", this.mark).filter(row => !action || row.action === action)
@@ -96,4 +114,7 @@ export class Stage {
   scheduled(): Date[] { return this.core.store.all("select at from alarms where state='set' order by at").map(row => new Date(row.at)); }
   words(): string { return this.rig.sim.said().filter(said => (said.how === "reply" || said.how === "proactive") && said.at >= this.from).map(said => said.text).join("\n"); }
   from = new Date(0);
+  /** 考到一半时记下来的：当时在问什么、交过什么。 */
+  asked: ReturnType<Stage["asking"]> = [];
+  early: ReturnType<Stage["tried"]> = [];
 }
