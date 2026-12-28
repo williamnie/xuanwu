@@ -83,3 +83,21 @@ test("手动添加走选中的执行端，不能把本机同名目录当成远�
     expect(lab!.projects.place("demo")).toEqual({ machine: "linux", project: "~/demo" });
   } finally { await far.stop(); }
 }, 20000);
+
+test("项目表单使用服务提供的 Agent 名单，添加后状态与派活默认值一致", async () => {
+  const { fauxBrain } = await import("../exam/faux.ts");
+  const { startLab } = await import("./server.ts");
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-project-options-"));
+  dirs.push(dir);
+  const web = await startLab({ dir, home: dir, port: 0, brain: (await fauxBrain()).brain,
+    agents: () => [{ id: "codex", name: "Codex" }, { id: "terminal", name: "Terminal", models: false }] });
+  try {
+    const view = async () => (await (await fetch(web.url + "/api/state")).json()).pages.find((one: { id: string }) => one.id === "projects").view;
+    expect((await view()).agents).toEqual([{ id: "codex", name: "Codex", models: true }, { id: "terminal", name: "Terminal", models: false }]);
+    const response = await fetch(web.url + "/api/page", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "projects", act: "add", machine: "本机", folder: "~/shop", defaults: { agent: "codex", effort: "high", makeDefault: true } }) });
+    expect(response.status).toBe(200);
+    expect((await view()).projects[0]).toMatchObject({ agent: "codex", effort: "high", place: { machine: "本机", path: "~/shop" } });
+    expect(web.projects.how("本机", "~/shop")?.effort).toBe("high");
+  } finally { await web.stop(); }
+});

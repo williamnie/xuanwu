@@ -304,3 +304,44 @@ test("旧项目库升级后自动发现的目录仍按老规则移除，手动�
   book.report("本机", "/home/me", [], folders, book.manualFolders("本机"));
   expect(book.folders("本机")).toEqual([]);
 });
+
+test("手动添加能一次写入执行位置、助手及常用资料，派活和重开都读到同一份", async () => {
+  const lab = await open();
+  const result = await lab.page().press({ act: "add", machine: "linux", folder: "~/work/shop", name: "shop",
+    defaults: { agent: "codex", model: "example-model", effort: "high", speed: "fast", about: "小店", aliases: "商店、商城", makeDefault: true } });
+  const id = Number(result?.created);
+  const expected = { agent: "codex", model: "example-model", effort: "high", speed: "fast" };
+  expect(lab.book.get(id)).toMatchObject({ ...expected, place: { machine: "linux", path: "~/work/shop" }, aliases: ["商店", "商城"] });
+  expect(lab.book.how("linux", "~/work/shop")).toMatchObject(expected);
+  expect(lab.book.need("商店").card.about?.text).toBe("小店");
+  expect(lab.view().projects[0]).toMatchObject(expected);
+  const reopened = new Projects(lab.dir, { now: Date.now, here: "本机", reserved: () => [] });
+  try { expect(reopened.get(id)).toMatchObject(expected); } finally { reopened.close(); }
+});
+
+test("添加时不能带不适用的模型和速度，也不能用配置改写别的项目；失败不留半张名片", async () => {
+  const lab = await open();
+  const add = (defaults: unknown) => lab.press({ act: "add", machine: "本机", folder: "~/test", defaults });
+  for (const defaults of [null, [], { hidden: true }, { folder: "/other" }, { machine: "linux" }, { makeDefault: "true" },
+    { model: "x" }, { agent: "missing" }, { agent: "hermes", model: "x" }, { agent: "claude", speed: "fast" },
+    { agent: "codex", effort: "invalid" }, { agent: "codex", speed: "invalid" }]) {
+    await expect(add(defaults)).rejects.toThrow();
+    expect(lab.names()).toEqual([]);
+  }
+  await add({ agent: "claude", about: "介绍" });
+  const one = lab.book.need("test");
+  await lab.press({ act: "set", project: one.id, set: { machine: "本机", folder: "~/test", agent: "codex", model: "custom", effort: "high", speed: "standard" } });
+  expect(lab.book.get(one.id)).toMatchObject({ place: { machine: "本机", path: "~/test" }, agent: "codex", model: "custom", effort: "high", speed: "standard" });
+  await lab.press({ act: "set", project: one.id, set: { agent: "claude", machine: "none" } });
+  expect(lab.book.get(one.id)).toMatchObject({ place: null, agent: "claude", model: null, effort: null, speed: null });
+});
+
+test("添加已有仓库的副本不能顺带覆盖项目配置", async () => {
+  const lab = await open();
+  lab.seen("本机", ["moka", MOKA]);
+  const id = lab.book.need("moka").id;
+  lab.book.set(id, { agent: "codex", model: "custom" });
+  expect(() => lab.book.register("linux", { remote: MOKA, path: "~/moka" }, "", { agent: "claude" })).toThrow();
+  expect(lab.book.get(id)).toMatchObject({ agent: "codex", model: "custom" });
+  expect(lab.book.get(id).places).toHaveLength(1);
+});
