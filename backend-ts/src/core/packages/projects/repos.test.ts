@@ -51,3 +51,13 @@ test("认过的仓库过期了，一次只重认几个，不会每隔十分钟�
   for (let i = 0; i < 10; i++) scan();
   expect(asked).toBe(30); // 分几次，都会轮到
 });
+
+test("普通目录只在手动指定时登记，复查时不提升为父仓库，已删的目录不会继续上报", () => {
+  const folder = join(root, "plain");
+  mkdirSync(folder);
+  const scan = openRepos({ home: root, now: () => 1, worked: () => [], skip: () => false });
+  expect(scan(["~/plain"])).toEqual([]);
+  expect(scan([], ["~/plain"])).toEqual([{ path: folder, remote: null, usedAt: 0 }]);
+  rmSync(folder, { recursive: true });
+  expect(scan([], ["~/plain"])).toEqual([]);
+});

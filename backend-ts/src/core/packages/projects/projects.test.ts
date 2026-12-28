@@ -269,3 +269,21 @@ test("说到不认识的项目，当场扫一次再找；一直没有的，不�
     expect(looked).toBe(2);
   } finally { book.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("手动指定另一个仓库副本时按远程地址合并，保留原名、名片和默认位置，不接管冲突目录", async () => {
+  const lab = await open();
+  lab.seen("本机", ["code/moka", MOKA]);
+  const original = lab.book.need("moka");
+  lab.book.set(original.id, { machine: "本机", about: "原名片" });
+  const other = { path: "~/work/moka", remote: MOKA };
+  expect(() => lab.book.register("linux", other, "新名字")).toThrow();
+  expect(lab.book.get(original.id).places).toHaveLength(1);
+  const added = lab.book.register("linux", other, "");
+  expect(added.id).toBe(original.id);
+  expect(added.card.about?.text).toBe("原名片");
+  expect(lab.book.place(added.id)).toEqual({ machine: "本机", project: "~/code/moka" });
+  expect(lab.book.place(added.id, "linux").project).toBe("~/work/moka");
+  expect(() => lab.book.register("linux", other, "")).toThrow();
+  expect(() => lab.book.register("本机", { path: "~/new", remote: null }, "Codex")).toThrow();
+  expect(lab.names()).toEqual(["moka"]);
+});
