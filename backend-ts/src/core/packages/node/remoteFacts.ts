@@ -63,19 +63,36 @@ function addressOf(raw: string, fixture?: RemoteFactsOptions["fixture"]): Addres
   return { address: raw, protocol, displayAddress, targetKey };
 }
 
-async function tip(target: Address, ref: string, options: RemoteFactsOptions): Promise<string | null> {
-  const run = (args: string[]) => new Promise<{ code: number; output: string }>((resolve, reject) => {
-    const allowed = target.protocol, ssh = "ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ClearAllForwardings=yes";
+/** 登录程序和钥匙代理要靠这些才找得到，别的环境变量不带。 */
+const SESSION = ["SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME"];
+function run(args: string[], home: string | undefined, more: Record<string, string>, signal?: AbortSignal) {
+  const session = Object.fromEntries(SESSION.flatMap(name => process.env[name] ? [[name, process.env[name]]] : []));
+  return new Promise<{ code: number; output: string }>((resolve, reject) => {
     execFile("git", args, {
-      cwd: "/", timeout: 6000, signal: options.signal, killSignal: "SIGKILL", encoding: "utf8", maxBuffer: 65536,
-      env: { PATH: process.env.PATH, HOME: options.networkHome, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: ssh, GIT_ALLOW_PROTOCOL: allowed, GIT_OPTIONAL_LOCKS: "0" },
+      cwd: "/", timeout: 6000, signal, killSignal: "SIGKILL", encoding: "utf8", maxBuffer: 65536,
+      env: { PATH: process.env.PATH, HOME: home, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_OPTIONAL_LOCKS: "0", ...session, ...more },
     }, (error, output) => {
-      if (!error || error.code === 2) resolve({ code: error ? 2 : 0, output });
-      else reject(new InspectionError(error.killed || options.signal?.aborted ? "timeout" : "unknown"));
+      if (!error) resolve({ code: 0, output });
+      else if (error.code === 1 || error.code === 2) resolve({ code: error.code, output });
+      else reject(new InspectionError(error.killed || signal?.aborted ? "timeout" : "unknown"));
     });
   });
-  const { code, output } = await run(["-c", "http.followRedirects=false", "-c", "credential.helper=", "ls-remote", "--exit-code", "--refs", "--", target.address, ref]);
+}
+
+/** 私有仓库要主人自己的登录才看得到。只从全局设置里借这个地址用的登录程序，改写地址之类的别的设置一概不带。 */
+export async function ownerCredentials(address: string, home?: string, signal?: AbortSignal): Promise<string[]> {
+  const { code, output } = await run(["config", "--null", "--get-urlmatch", "credential.helper", address], home, {}, signal);
+  const helper = code === 0 ? output.split("\0")[0] : "";
+  return ["-c", "credential.helper=", ...(helper ? ["-c", `credential.helper=${helper}`] : [])];
+}
+
+async function tip(target: Address, ref: string, options: RemoteFactsOptions): Promise<string | null> {
+  const { networkHome: home, signal } = options;
+  // 主人的 ssh 设置照用，推送时走的也是它；不问密码、只认见过的主机、不转发代理，这几条写在命令上，压过设置。
+  const ssh = "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o PermitLocalCommand=no";
+  const login = target.protocol === "https" ? await ownerCredentials(target.address, home, signal) : ["-c", "credential.helper="];
+  const { code, output } = await run(["-c", "http.followRedirects=false", ...login, "ls-remote", "--exit-code", "--refs", "--", target.address, ref], home,
+    { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_SSH_COMMAND: ssh, GIT_ALLOW_PROTOCOL: target.protocol }, signal);
   if (code === 2 && !output.trim()) return null;
   const lines = output.trimEnd().split("\n"), [oid, observed] = lines[0].split("\t");
   if (code !== 0 || lines.length !== 1 || !OID.test(oid) || observed !== ref) return fail("unknown");

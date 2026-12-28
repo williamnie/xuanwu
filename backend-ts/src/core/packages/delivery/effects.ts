@@ -35,6 +35,8 @@ const sourceOf = (row: EffectRow) => JSON.parse(row.source_json) as EffectSource
 
 export class Effects {
   private readonly inFlight = new Set<string>();
+  /** 没核清的什么时候再查。版本没变就越查越疏，变了从头来。 */
+  private readonly checks = new Map<string, { version: number; at: number; gap: number }>();
   readonly scopes: ReleaseScopes;
   private readonly conditional: ConditionalPush;
   constructor(private readonly core: Core, private readonly transport: EffectsOptions) {
@@ -427,7 +429,10 @@ export class Effects {
       if (gate && ["void", "late", "failed"].includes(gate.state)) this.outcome(row.effect_id, "void", "no", "fail", "这次批准已经取消");
       if (gate && gate.state === "unclear") this.outcome(row.effect_id, "notStarted", "no", "fail", "重启前还没发出执行请求");
     }
-    for (const row of store.all<EffectRow>("select * from delivery_effects where state in ('dispatching','verifying','unclear') order by updated_at limit 20")) {
+    const now = this.core.clock.now();
+    const open = store.all<EffectRow>("select * from delivery_effects where state in ('dispatching','verifying','unclear') order by updated_at");
+    for (const id of this.checks.keys()) if (!open.some(row => row.effect_id === id)) this.checks.delete(id);
+    for (const row of open.filter(row => !this.inFlight.has(row.effect_id) && this.due(row, now)).slice(0, 20)) {
       void this.reconcile(row.effect_id).catch(() => undefined);
     }
     for (const row of this.core.changes?.subjects() ?? []) {
@@ -439,6 +444,14 @@ export class Effects {
         void this.plan(source.deliveryId, source.version, "push", approval.device, undefined, approval).catch(() => undefined);
       }
     }
+  }
+
+  private due(row: EffectRow, now: number): boolean {
+    const last = this.checks.get(row.effect_id), same = last?.version === row.version;
+    if (same && now < last.at) return false;
+    const gap = same ? Math.min(last.gap * 2, 30_000) : 1000;
+    this.checks.set(row.effect_id, { version: row.version, at: now + gap, gap });
+    return true;
   }
 
   private async observe(id: string, receipt?: EffectReceipt): Promise<void> {

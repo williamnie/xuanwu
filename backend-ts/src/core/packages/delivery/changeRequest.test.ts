@@ -28,7 +28,7 @@ test("只有明说不提交、不推、不上线才收窄，说的是别的东�
 test("常见写法的检查命令都认；看不出结果的照样不认", () => {
   for (const command of ["bun test a.test.ts", "/bin/zsh -lc 'bun test a.test.ts'", `bash -lc "cd app && npm test"`, "cd backend-ts && bun test", "npm --prefix frontend test",
     "npm --prefix=frontend run test:unit", "pnpm -C web lint", "yarn --cwd web test", "bun --cwd web test", "bun run typecheck", "bunx tsc --noEmit", "npx vitest run", "npx eslint src",
-    "CI=1 bun test", "timeout 300 bun test", "bun test 2>&1", "bun run lint && bun test"]) expect(testCommand(command), command).toBe(true);
+    "CI=1 bun test", "timeout 300 bun test", "bun test 2>&1", "bun test 2>&1 && go test -v ./...", "bun run lint && bun test"]) expect(testCommand(command), command).toBe(true);
   for (const command of ["bun test --help", "bun test | tail", "bun test; true", "bun test || true", "echo ok && true", "cd app", "bun test && rm -rf x", "bash -lc 'bun test | tail -5'",
     "bun test $(cat x)", "bunx tsc --version", "npm run build", "npm install", "bun test > out.txt", "bunx tsc --init", "bun test # x"]) expect(testCommand(command), command).toBe(false);
 });

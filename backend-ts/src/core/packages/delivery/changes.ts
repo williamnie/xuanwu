@@ -321,7 +321,7 @@ export class Changes {
     const preflight = before.hasRemote ? await this.transport.changePreflight?.(target, before) : undefined;
     if (core.dead) return;
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
-    if (before.hasRemote && !preflight) return this.end(row, "blocked", "还没核清推上去会不会自动上线，先把风险说清再改");
+    if (before.hasRemote && !preflight && (limit === "push" || limit === "deploy")) return this.end(row, "blocked", "还没核清推到哪、推上去会不会自动上线，先把风险说清再改");
     if (target.nodeId !== "local" && !this.transport.remoteChanges) return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
     const retest = request.retest?.source;
     if (retest && (preflight?.remoteBefore !== retest.oid || !repair && (before.dirty.length || before.head !== retest.oid ||
