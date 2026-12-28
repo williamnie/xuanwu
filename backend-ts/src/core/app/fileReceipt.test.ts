@@ -19,7 +19,7 @@ test("写文件和替换文件的回执用点头时的语言，路径、正文�
   const saved: string[] = [];
   for (const [index, language] of ["en", "zh", "en"].entries()) {
     const text = "原文 改好了，原来的留在 $& {0} " + index;
-    web.add(say([call("write_file", { path, text })], { stopReason: "toolUse" }), say(""), say(""));
+    web.add(say([call("write_file", { path, text })], { stopReason: "toolUse" }), say(""), say(""), say(""));
     await web.post("world", { kind: "message", name: "Sam", text: "Write " + index });
     await core.idle();
     const [card] = (await web.state()).waiting;

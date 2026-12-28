@@ -15,6 +15,7 @@ test("同一事项下两张不同批准各自有效，网页和设备只数一�
   for (const project of ["export-preview", "export-production"]) {
     core.gate.request("deploy_production", { project, version: "1.0.0" }, turns);
   }
+  core.record("proactive", "两个环境都等你点头", "主动", turns);
   const desktop = () => stateOf(core, {
     real: true, asks: [], bare: false, browsers: [], skew: 0, forwarding: false, problem: null, devices: [],
     plugins: [], pages: [], spokeIn: null,

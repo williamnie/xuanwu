@@ -17,7 +17,9 @@ for (const first of [true, false]) test("稍后时不推送，到期只提醒一
     try { pusher.check(); await Bun.sleep(15); } finally { pusher.close(); }
   };
   try {
-    core.gate.request("deploy_production", { project: "测试", version: "1" }, await lab.turn("other", "请上线"));
+    const turn = await lab.turn("other", "请上线");
+    core.gate.request("deploy_production", { project: "测试", version: "1" }, turn);
+    core.record("proactive", "测试 1 要上线，等你点头", "主动", turn);
     const ref = "A" + core.gate.open()[0].id, decision = core.snoozes.options(ref)!.decision;
     if (first) { await check(); expect(sent.splice(0)).toEqual([ref]); }
     core.snoozes.change(decision.subjectKey, decision.version, clock.now() + 60_000);

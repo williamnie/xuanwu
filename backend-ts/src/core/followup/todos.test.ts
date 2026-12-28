@@ -117,6 +117,7 @@ test("稍后只藏这一张批准，另一张照常显示，重启后按原时�
   const b = lab = await bench();
   const id = b.todo(true), turn = await b.turn("other", "两个环境的批准", { todo: id });
   for (const project of ["preview", "production"]) b.core.gate.request("deploy_production", { project, version: "1.0.0" }, turn);
+  b.core.record("proactive", "两个环境都等你点头", "主动", turn);
   const initial = subjectsOf(b.core).rows.find(row => row.subjectKey === `todo:${id}`)!;
   const [first, second] = initial.pending;
   const until = b.clock.now() + 60_000;

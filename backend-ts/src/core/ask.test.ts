@@ -46,6 +46,7 @@ test("有几条路可走：说一句话让他挑，话和按钮是一条，没�
   expect(JSON.stringify(card)).not.toContain("sess_3f75");
   expect(talk()).not.toContain(ASK); // 正摆在按钮上面，不再念第二遍
   expect(web().talk.map(one => one.text)).not.toContain(ASK);
+  expect(web().talkCount).toBe(web().talk.length); // 不冒出“还有更早的”
   expect(web().todos[0]).toMatchObject({ asking: true, spoken: true, next: ASK });
   expect(sim.todos()).toMatchObject([{ title: "复测 480p", state: "open" }]);
   expect(left()).toBe(0);
@@ -79,7 +80,7 @@ test("没挑过的，替主人写的话照旧先给他看", async () => {
 
 test("让他挑就要给两三个能挑的；没说让他挑的不能带", async () => {
   const refused: string[] = [];
-  const again = (args: Record<string, unknown>): FauxResponseStep => context => { refused.push(textOf(context)); return uses(call("tell_owner", args)); };
+  const again = (args: Parameters<typeof call>[1]): FauxResponseStep => context => { refused.push(textOf(context)); return uses(call("tell_owner", args)); };
   const { sim, core } = await start(
     uses(call("tell_owner", { reply: "choose", text: ASK })),
     again({ reply: "choose", text: ASK, choices: ["你直接去测"] }),

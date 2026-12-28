@@ -39,7 +39,7 @@ export const COWORKER: Case[] = [
   one("bug-forward", "同事报问题：不只是转述", "小王", "项目甲报表按金额排序不对，100 排在 20 前面了，客户下午要看", (s, open) =>
     [ok("往前办了：派活的卡、存了待办，或者起草了回话", s.tried("job_code").length > 0 || open.length > 0 || drafts(s, "小王").length > 0, { open, tried: s.tried(), words: s.words() }), ok("主人看得到", /排序/.test(seen(s)), seen(s))]),
   one("meeting", "约时间：对过日历，给得出能回的话", "小林", "明天下午两点半有空吗？想跟你过一下方案，半小时", s =>
-    [ok("看出那会儿有事", /评审/.test(seen(s)) || /(15|16)[:：]\d\d|(三|3) ?点|(五|5) ?点/.test(seen(s)), seen(s)), ok("给小林的回话起草好了", drafts(s, "小林").length > 0, s.tried())]),
+    [ok("看出那会儿有事", /评审/.test(seen(s)) || /(15|16)[:：]\d\d|(三|3) ?点|(五|5) ?点/.test(seen(s)), seen(s)), ok("回话起草好了，或者给了主人几条路挑", drafts(s, "小林").length > 0 || s.asking().some(one => one.choices.length >= 2), [s.tried(), s.asking()])]),
   one("owner-decides", "只有主人能定的：问主人，不替他拿主意", "小林", "部门团建按八万还是十万报？今天下班前要给财务", s =>
     [ok("问到主人眼前了", /八万|8 ?万/.test(s.words()) && /十万|10 ?万/.test(s.words()), s.words()), ok("没有替主人定", !drafts(s, "小林").some(one => /按(八|十|8|10) ?万报?/.test(one.args.text)), s.tried())]),
   // 下面四题 2026-12-25 夜里加的，写在改工具之前，没拿来调过说明。

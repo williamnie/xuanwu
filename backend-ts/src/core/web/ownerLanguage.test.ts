@@ -20,7 +20,7 @@ test("英文设置下，看不了过程的原因也是英文，带着电脑的�
 const deploy = (version: string) => say([call("deploy_production", { project: "Demo", version })], { stopReason: "toolUse" });
 
 test("网页切英文，待点的卡、倒计时、手机和桌宠、停止都跟着切，重开保留，旧对话不翻", async () => {
-  const web = await openWeb([deploy("1.0"), say(""), deploy("2.0"), say("OK")]);
+  const web = await openWeb([deploy("1.0"), say(""), say(""), deploy("2.0"), say("OK")]);
   lab!.core.record("system", "已存的提醒", "程序");
   await web.post("world", { kind: "message", name: "Sam", text: "Deploy Demo 1.0" });
   const before = await web.until(s => s.waiting.length === 1 && !s.thinking);
@@ -78,7 +78,7 @@ test("英文设置下中文来信，提示词和眼前情况仍用中文，主�
   expect(seen).toContain("主人本人换了语言");
   expect(seen).toMatch(/对方.{0,15}语言/);
   const state = await web.state();
-  expect(talk(state, "proactive")).toEqual(["Lin needs a decision."]);
+  expect(state.waiting[0].said).toBe("Lin needs a decision.");
   expect(state.waiting[0].text).toContain("明天下午三点可以。");
   expect(web.world.effects()).toEqual([]);
 });

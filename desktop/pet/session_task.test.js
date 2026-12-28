@@ -8,7 +8,7 @@ test("会话完成气泡和记录只显示标题与摘要，普通交付和审�
     let noticeTimer;
     const maybeApproach = () => {}, nod = () => {}, render = () => {}, setTimeout = () => 0;
     ${source.slice(source.indexOf("function flashNotice("), source.indexOf("let doneNoteTimer"))}
-    ${source.slice(source.indexOf("function onHubEvent("), source.indexOf("const errorText ="))}
+    ${source.slice(source.indexOf("function noteSaid("), source.indexOf("const errorText ="))}
     return onHubEvent;`)(state);
   const deliver = (type, details) => {
     const id = String(state.items.size);
