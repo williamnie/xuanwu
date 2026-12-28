@@ -5,7 +5,10 @@ import type { Log } from "../../package.ts";
 import { type FileDoor, holdsKey } from "../files.ts";
 import { DIRTY_LIMIT, type DirtyFile, type InspectReason } from "./deliveryWire.ts";
 
-type Git = (args: string[], missing?: InspectReason, allowOne?: boolean) => Promise<Buffer | undefined>;
+interface Git {
+  (args: string[], missing?: InspectReason, allowOne?: boolean): Promise<Buffer | undefined>;
+  index(): Promise<{ digest: string; submodule: boolean }>;
+}
 type Refuse = (reason: InspectReason) => never;
 const MAX_BYTES = 24 * 1024 * 1024;
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -78,8 +81,8 @@ export async function workingFiles(options: {
   const filters = await git(["config", "--null", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|process|required)$"], "unknown", true);
   if (filters?.length) return refuse("unsupported");
   // 禁止进入子模块。Git status 会自行读子模块的工作区。
-  const indexed = (await git(["ls-files", "--stage", "-z"]))!;
-  if (/(?:^|\0)160000 /.test(indexed.toString("utf8")) || lstatSync(join(root, ".gitmodules"), { throwIfNoEntry: false })) return refuse("unsupported");
+  const indexed = await git.index();
+  if (indexed.submodule || lstatSync(join(root, ".gitmodules"), { throwIfNoEntry: false })) return refuse("unsupported");
   const scan = async () => {
     const raw = (await git(["-c", "core.trustctime=true", "-c", "core.checkStat=default",
       "status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"]))!;
@@ -105,7 +108,7 @@ export async function workingFiles(options: {
   };
   const first = await scan(), second = await scan();
   const afterHead = (await git(["rev-parse", "-q", "--verify", "HEAD"], "missingObject", true))?.toString("utf8").trim() || null;
-  const afterIndex = (await git(["ls-files", "--stage", "-z"]))!;
-  if (afterHead !== head || !afterIndex.equals(indexed) || JSON.stringify(first) !== JSON.stringify(second)) return refuse("changed");
+  const afterIndex = await git.index();
+  if (afterHead !== head || afterIndex.digest !== indexed.digest || JSON.stringify(first) !== JSON.stringify(second)) return refuse("changed");
   return first;
 }

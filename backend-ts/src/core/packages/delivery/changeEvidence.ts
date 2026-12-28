@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Refused } from "../../turn.ts";
-import type { InspectResult } from "../node/deliveryWire.ts";
+import type { InspectReason, InspectResult } from "../node/deliveryWire.ts";
 import type { Store } from "../../db.ts";
 import type { ChangeFacts } from "./changeTypes.ts";
 
@@ -8,8 +8,13 @@ export interface Candidate extends ChangeFacts { paths: string[]; mixed: string[
 export const sameRepository = (one: ChangeFacts, other: ChangeFacts) => one.root === other.root && one.gitDir === other.gitDir
   && one.commonDir === other.commonDir && one.branch === other.branch && one.objectFormat === other.objectFormat;
 
+const unseen: Record<Exclude<InspectReason, "notGit">, string> = {
+  offline: "那台电脑没连着", unsupported: "仓库用了子模块、过滤器这类还不支持的设置", denied: "有位置或文件不让看，或者改动里像是有私钥",
+  ambiguous: "提交号对得上不止一个", missingObject: "Git 仓库里缺东西，或者读不出来", changed: "核对的时候仓库又变了，等它停下来再试",
+  tooLarge: "没提交的改动太多或太大，先提交或清掉一些", timeout: "读 Git 超时了", unknown: "没查出原因",
+};
 export function viewFacts(got: InspectResult): ChangeFacts {
-  if (!got.ok) throw new Refused(got.reason === "notGit" ? "这里没有可核对的 Git 版本" : "没能完整核对工作区和暂存区");
+  if (!got.ok) throw new Refused(got.reason === "notGit" ? "这里没有可核对的 Git 版本" : `没能完整核对工作区和暂存区：${unseen[got.reason]}`);
   if (got.kind !== "local" || got.facts.dirty === undefined || got.facts.hasRemote === undefined) throw new Refused("没有完整的工作区快照");
   const { recent: _recent, history: _history, ...facts } = got.facts;
   return { ...facts, dirty: got.facts.dirty, hasRemote: got.facts.hasRemote };
