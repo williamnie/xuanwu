@@ -34,7 +34,14 @@ function machine(t, os) {
       exit 1
     fi
     exec /bin/mv "$@"`);
-  fake('plutil', process.platform === 'darwin' ? 'exec /usr/bin/plutil "$@"' : '[ "$1" = -lint ]');
+  // 只认安装脚本用到的两种写法：查格式、取一项环境变量。
+  write(path('plutil.cjs'), `const [, , how, key, , , , , , file] = process.argv;
+    if (how === '-lint') process.exit(0);
+    const text = require('node:fs').readFileSync(file, 'utf8');
+    const got = new RegExp('<key>' + key.split('.')[1] + '</key>\\\\s*<string>([^<]*)</string>').exec(text);
+    if (how !== '-extract' || !got) process.exit(1);
+    console.log(got[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));`);
+  fake('plutil', process.platform === 'darwin' ? 'exec /usr/bin/plutil "$@"' : `exec "${process.execPath}" "$HOME/plutil.cjs" "$@"`);
   fake('curl', `
     while [ "$#" -gt 0 ]; do
       case "$1" in
@@ -153,6 +160,25 @@ for (const os of ['Darwin', 'Linux']) {
     run(['uninstall']);
     assert.ok(!existsSync(unit(hub)) && !existsSync(app) && !existsSync(path('healthy')));
     assert.equal(read(data), 'original');
+  });
+
+  test(os + ' 局域网地址和上线核对的登记写进服务，升级时不丢，手改过的也留着', t => {
+    const { unit, hub, release, run } = machine(t, os);
+    const verifiers = JSON.stringify({ shop: { url: 'https://a.example.com/v?x=1&y=100%', environment: 'prod' } });
+    const encoded = os === 'Darwin' ? verifiers.replaceAll('&', '&amp;')
+      : verifiers.replaceAll('"', '\\"').replaceAll('%', '%%');
+    run([], { XUANWU_LAN_IP: '192.168.1.20', XUANWU_RELEASE_VERIFIERS: verifiers });
+    const first = read(unit(hub));
+    assert.ok(first.includes('192.168.1.20') && first.includes(encoded), first);
+    writeFileSync(unit(hub), first.replace('192.168.1.20', '192.168.1.30'));
+    release('v1.1.0');
+    run();
+    const second = read(unit(hub));
+    assert.ok(second.includes('192.168.1.30') && second.includes(encoded), second);
+    release('v1.2.0');
+    run([], { XUANWU_LAN_IP: '10.0.0.8' });
+    const third = read(unit(hub));
+    assert.ok(third.includes('10.0.0.8') && !third.includes('192.168.1.30') && third.includes(encoded), third);
   });
 
   test(os + ' 换掉 v0.4.x 前要确认，启动失败和主动退回都能开回原服务', t => {

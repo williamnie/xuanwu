@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { crc32, deflateSync } from "node:zlib";
 import { basename, dirname, join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { RealClock } from "../clock.ts";
@@ -222,4 +223,27 @@ test("想用改文件的工具改技能：告诉它走 save_skill，不叫主人
     expect([ok, text, readFileSync(file, "utf8")]).toEqual([false, expect.stringContaining("save_skill"), "原来的"]);
     expect(text).not.toContain("放行，");
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("看图先缩小再给模型；解不开的图明说看不了", async () => {
+  const size = 2600, rows = Buffer.alloc(size * (1 + size * 3), 200);
+  for (let y = 0; y < size; y++) rows[y * (1 + size * 3)] = 0;
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]), length = Buffer.alloc(4), sum = Buffer.alloc(4);
+    length.writeUInt32BE(data.length); sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(size, 0); head.writeUInt32BE(size, 4); head[8] = 8; head[9] = 2;
+  const sign = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  writeFileSync(join(home, "Documents/大图.png"), Buffer.concat([sign, chunk("IHDR", head), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]));
+  const got = await use("read_file", { path: "~/Documents/大图.png" });
+  expect([got.ok, got.images?.length]).toEqual([true, 1]);
+  const image = got.images![0], view = Buffer.from(image.data, "base64");
+  if (image.mimeType === "image/png") expect(view.readUInt32BE(16)).toBeLessThanOrEqual(2000);
+  else expect(image.mimeType).toBe("image/jpeg");
+  writeFileSync(join(home, "Documents/坏图.png"), Buffer.concat([sign, Buffer.alloc(3000, 7)]));
+  const bad = await use("read_file", { path: "~/Documents/坏图.png" });
+  expect([bad.ok, bad.images]).toEqual([false, undefined]);
+  expect(bad.text).toContain("take_file");
 });

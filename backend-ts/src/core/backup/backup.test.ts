@@ -275,3 +275,27 @@ test("语言、提醒线、朗读、邮箱和飞书的开关，还有邮件、�
   expect(JSON.parse(read(join(dir, "settings.json")))).toEqual(settings);
   for (const [path, table] of Object.entries(rows)) expect(check(join(dir, path), `select body, value from ${table}, meta`)).toEqual([[`${table} 还在`, "42"]]);
 });
+
+test("时区和状态页的登记跟着备份走；带登录信息或参数的地址不带，恢复时说一声", () => {
+  const data = setup(), { dir } = data;
+  const good = { id: "shop", label: "商城", url: "https://status.example.com/shop.json", objectKey: "shop", targetVersion: "1.2.3" };
+  put(join(dir, "settings.json"), JSON.stringify({ timeZone: "Asia/Shanghai", statusWatch: [{ ...good, extra: "不认识的" },
+    { ...good, id: "query", url: "https://status.example.com/a.json?key=abc" }, { ...good, id: "login", url: "https://me:pw@status.example.com/b.json" }] }));
+  snapshot(data, day(1));
+  rmSync(dir, { recursive: true });
+  const { code, text } = data.restore();
+  expect(code).toBe(0);
+  expect(JSON.parse(read(join(dir, "settings.json")))).toEqual({ timeZone: "Asia/Shanghai", statusWatch: [good] });
+  expect(text).toContain("状态页 query");
+  expect(text).toContain("状态页 login");
+  expect(text).not.toMatch(/key=abc|me:pw/);
+});
+
+test("时区写坏了就不带，别的设置照样备", () => {
+  const data = setup(), { dir } = data;
+  put(join(dir, "settings.json"), JSON.stringify({ language: "zh", timeZone: "没有/这里" }));
+  snapshot(data, day(1));
+  rmSync(dir, { recursive: true });
+  expect(data.restore().code).toBe(0);
+  expect(JSON.parse(read(join(dir, "settings.json")))).toEqual({ language: "zh" });
+});

@@ -127,3 +127,20 @@ test("按全停时还没看的话也不办了，照实说有几句；停了以�
   await b.core.idle();
   expect(unread()).toEqual(["owner"]);
 });
+
+test("全停只停玄武的事：主人自己的待办和提醒都留着；点名停那一件才停", async () => {
+  b = await bench();
+  const agent = b.todo(true, "跟进上线"), mine = b.todo(true, "给妈妈打电话");
+  b.core.store.run("update todos set who='owner', day='2027-03-08', remind_at=? where id=?", at("2027-03-08T12:00"), mine);
+  const rev = b.core.store.get("select rev from todos where id=?", mine)!.rev;
+  b.core.store.insert("alarms", { at: at("2027-03-08T12:00"), why: "给妈妈打电话", todo: mine, purpose: "remind", todo_rev: rev, state: "set", by_owner: 1, created_at: b.clock.now() });
+  const text = await b.core.pressStop("all");
+  expect(text).toContain(`T${agent}`);
+  expect(text).not.toContain(`T${mine}`);
+  const state = (id: number) => b.core.store.get("select state from todos where id=?", id)!.state;
+  expect([state(agent), state(mine)]).toEqual(["stopped", "open"]);
+  expect(b.core.store.get("select state from alarms where todo=?", mine)!.state).toBe("set");
+  await b.core.pressStop(`T${mine}`);
+  expect(state(mine)).toBe("stopped");
+  expect(b.core.store.get("select state from alarms where todo=?", mine)!.state).toBe("void");
+});
