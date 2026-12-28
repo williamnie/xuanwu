@@ -6,6 +6,8 @@ import { type AppCard, checkAppContract } from "../../../app/appContract.ts";
 import type { AppAgentSession, AppAgentSessionList } from "../../../app/appSessionContract.ts";
 import type { ContinuationCapability, ContinuationInput, ContinuationUpdate } from "../../../app/sessionContinuationTypes.ts";
 import type { FileRules } from "../files.ts";
+import { Attachments } from "../../attachments.ts";
+import { Store } from "../../db.ts";
 import { openEar, type Mouth } from "./ear.ts";
 import { forget, remotePackage } from "./remote.ts";
 
@@ -28,9 +30,9 @@ function computer() {
     { type: "user", entrypoint: "cli", timestamp: iso(at), message: { role: "user", content: said }, ...more },
     ...(answer ? [{ type: "assistant", entrypoint: "cli", timestamp: iso(at + 1000), message: { role: "assistant", content: [{ type: "text", text: answer }] }, ...more }] : []),
   ]).map(row => `${JSON.stringify(row)}\n`).join(""));
-  const codex = (said: string, answer: string, meta: object = {}) => writeFileSync(join(home, `.codex/sessions/2026/12/25/rollout-2026-12-25T10-00-00-${CODEX}.jsonl`), [
+  const codex = (said: string, answer: string, meta: object = {}, parts: object[] = []) => writeFileSync(join(home, `.codex/sessions/2026/12/25/rollout-2026-12-25T10-00-00-${CODEX}.jsonl`), [
     { type: "session_meta", timestamp: iso(clock), payload: { id: CODEX, originator: "codex_cli_rs", source: "cli", thread_source: "user", ...meta } },
-    { type: "response_item", timestamp: iso(clock), payload: { type: "message", role: "user", content: [{ type: "input_text", text: said }] } },
+    { type: "response_item", timestamp: iso(clock), payload: { type: "message", role: "user", content: [{ type: "input_text", text: said }, ...parts] } },
     { type: "response_item", timestamp: iso(clock + 1000), payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: answer }] } },
   ].map(row => `${JSON.stringify(row)}\n`).join(""));
   return { home, hook, claude, codex };
@@ -49,12 +51,12 @@ function fakeMouth() {
   return mouth satisfies Mouth;
 }
 
-async function open(rules: () => FileRules = () => ({}), mouth = fakeMouth(), deviceId?: string) {
+async function open(rules: () => FileRules = () => ({}), mouth = fakeMouth(), deviceId?: string, attachments?: () => Attachments) {
   const pc = computer();
   const ear = openEar({ home: pc.home, rules, now: () => clock, mouth: () => mouth });
   let up = true, changed = 0;
   const start = () => {
-    const pack = remotePackage({ dir: join(root, "plugin"), now: () => clock, pace: 0, wait: () => 1,
+    const pack = remotePackage({ dir: join(root, "plugin"), now: () => clock, pace: 0, wait: () => 1, attachments,
       sites: () => up ? [{ name: "本机", id: deviceId, commitEvidence: deviceId ? true : undefined, ask: ear.ask }] : [] });
     packs.push(pack);
     pack.open!({ changed: () => { changed++; } } as never);
@@ -66,9 +68,80 @@ async function open(rules: () => FileRules = () => ({}), mouth = fakeMouth(), de
   const session = async (id = `claude:${CLAUDE}`) => { const got = (await pack.phone!.ask(`agent-sessions/${encodeURIComponent(id)}`))?.value as AppAgentSession; expect(checkAppContract("app.agent_session.v1", got)).toEqual([]); return got; };
   const say = async (text: string, key = `phone-${text.length}-${Math.random().toString(36).slice(2, 10)}`, id = `claude:${CLAUDE}`) =>
     (await pack.phone!.ask(`agent-sessions/${encodeURIComponent(id)}/messages`, { text, client_message_id: key }))!.value as { message_id: string; status: string; reason?: string };
-  return { ...pc, mouth, beat, cards, session, say, press: (card: AppCard, decision: string, choice_id?: string) => pack.phone!.press(card, { decision, choice_id }), changes: () => changed,
+  return { ...pc, mouth, beat, cards, session, say, reply: pack.replySession!, press: (card: AppCard, decision: string, choice_id?: string) => pack.phone!.press(card, { decision, choice_id }), changes: () => changed,
     unplug: (yes: boolean) => { up = !yes; }, restart: () => { pack.close?.(); pack = start(); }, phone: () => pack.phone!, page: () => pack.page! };
 }
+
+async function withUploads() {
+  const o = await open(undefined, undefined, "local", () => uploads);
+  const store = new Store(join(root, "store.sqlite"));
+  packs.push(store);
+  const uploads = new Attachments(join(root, "uploads"), join(root, "work"), store);
+  return { o, uploads };
+}
+
+test("工作台按消息编号显示已上传的附件，回写前后一致，手机仍只收文字", async () => {
+  const { o, uploads } = await withUploads();
+  const { id } = await uploads.add(new File(["文件内容"], "说明.txt"));
+  o.claude([[START, "之前的问题", "好"]]);
+  o.hook("claude", CLAUDE, "网站", START, START + 1000);
+  await o.beat();
+  const { subject_key, version } = await o.session();
+  const sent = await o.reply(subject_key!, version!, "帮忙看下", "file-reply", "desktop", () => true, { files: [id] });
+  const read = () => o.page().show!(subject_key!);
+  const expected = { uploads: { [sent.message_id]: { text: "帮忙看下", files: [{ id, kind: "file", name: "说明.txt" }] } } };
+  expect(await read()).toMatchObject(expected);
+  await o.beat();
+  o.claude([[START, "之前的问题", "好"], [START + 2000, o.mouth.sent[0].text, "收到了"]]);
+  expect(await read()).toMatchObject(expected);
+  const phone = await o.session();
+  expect(phone.turns.at(-1)).toMatchObject({ message_id: sent.message_id, user: "帮忙看下\n附件：说明.txt" });
+  expect(JSON.stringify(phone)).not.toContain(id);
+  rmSync(join(root, "uploads", id), { recursive: true });
+  expect(await read()).not.toHaveProperty("uploads");
+});
+
+test("工作台发送的图片在 Codex 转录多出结束标签时仍只出现一次", async () => {
+  const { o, uploads } = await withUploads();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const { id } = await uploads.add(new File([png], "图.png"));
+  o.codex("准备好了吗", "好了");
+  o.hook("codex", CODEX, "网站", START, START + 1000);
+  await o.beat();
+  const { subject_key, version } = await o.session(`codex:${CODEX}`);
+  const sent = await o.reply(subject_key!, version!, "", "picture-reply", "desktop", () => true, { files: [id] });
+  await o.beat();
+  expect(o.mouth.sent[0].images).toHaveLength(1);
+  o.codex(o.mouth.sent[0].text, "收到", {}, [{ type: "input_text", text: "</image>" }]);
+  expect(await o.page().show!(subject_key!)).toMatchObject({
+    uploads: { [sent.message_id]: { text: "", files: [{ id, name: "图.png", kind: "image" }] } },
+    turns: [{ message_id: sent.message_id, user: "附件：图.png" }],
+    messages: [{ turn_seq: 1 }],
+  });
+});
+
+test("工作台只预览用户消息内嵌的图片，不访问路径或网址，不让大图挤掉文字", async () => {
+  const o = await open();
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  const urls = ["file:///tmp/example.png", "https://example.org/a.png", "data:image/svg+xml;base64,AAAA", png, "data:image/png;base64," + "A".repeat(1_100_000)];
+  o.codex("看这几张图", "好", {}, urls.flatMap(image_url => [
+    { type: "input_text", text: '<image name="Image #1">' },
+    { type: "input_image", image_url }, { type: "input_text", text: "</image>" }
+  ]));
+  o.hook("codex", CODEX, "网站", START, START + 1000);
+  await o.beat();
+  const key = `codex:${CODEX}`;
+  expect(await o.page().show!(key)).toMatchObject({ turns: [{ user: expect.stringContaining("看这几张图"), previews: ["", "", "", png, ""] }] });
+  expect((await o.session(key)).turns[0]).not.toHaveProperty("previews");
+});
+
+test("会话正文先清理末尾引用再截取，超长记忆出处不会挤掉答复", async () => {
+  const o = await open();
+  o.codex("请核对", "已核对。\n<oai-mem-citation>\n<citation_entries>" + "MEMORY.md:1-2\n".repeat(1500) + "</citation_entries></oai-mem-citation>");
+  o.hook("codex", CODEX, "网站", START, START + 1000);
+  await o.beat();
+  expect((await o.session(`codex:${CODEX}`)).turns.at(-1)?.assistant).toBe("已核对。");
+});
 
 test("本人会话停稳半小时后只给静默建议，不替他发起接手", async () => {
   const o = await open(() => ({}), fakeMouth(), "fixture-device");
@@ -125,6 +198,19 @@ test("Codex 完成卡优先用会话名称，没有名字时读附件后的请�
     { id: CODEX, thread_name: "原名" }, { id: CODEX, thread_name: "缩小视频切换加载动画" }, { id: CLAUDE, thread_name: "别的会话" }
   ].map(row => JSON.stringify(row)).join("\n"));
   expect((await o.cards())[0]).toMatchObject({ headline: "缩小视频切换加载动画", body: "已缩小到 192px。" });
+});
+
+test("从桌宠续聊返回的长引用要在截取末尾前去掉，保留真正的结论", async () => {
+  const o = await stopped();
+  clock = START + 4 * MIN;
+  await o.cards();
+  await o.say("再核实一次");
+  await o.beat();
+  clock += 5000;
+  const text = "已核对，配置没有变化。<oai-mem-citation>\n<citation_entries>\n" + "MEMORY.md:1-2|note=[demo]\n".repeat(180)
+    + "</citation_entries>\n<rollout_ids>\n" + CODEX + "\n</rollout_ids>\n</oai-mem-citation>";
+  o.mouth.now = { status: "completed", text };
+  expect((await o.cards())[0]).toMatchObject({ kind: "delivered", body: "已核对，配置没有变化。" });
 });
 
 test("他接着说了、关掉了、点了先不看，卡就没了；又停一次再提；一天前的不提", async () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { displayTitleLine, agentSessionHeadline, isInjectedAgentPrompt, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
+import { withoutMemoryCitation, displayTitleLine, agentSessionHeadline, isInjectedAgentPrompt, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
 
 test("session headline uses latest prompt first nonempty line, then title and agent/project fallback", () => {
   expect(agentSessionHeadline("  \n  把   滑动修好 \n后面是说明", "旧标题", "codex", "xuanwu")).toBe("把 滑动修好");
@@ -85,4 +85,17 @@ test("Codex 记忆引用不充当结论，也不遮住需要主人回答的问�
   expect(agentReplyAsksUser("需要继续部署吗？" + citation)).toBe(true);
   expect(summarizeAgentReply("已生成订单 " + id)).toBe("已生成订单 " + id);
   expect(summarizeAgentReply("示例：\n\n~~~xml" + citation + "\n~~~\n\n已修复显示问题。" + citation)).toBe("已修复显示问题。");
+});
+
+test("记忆引用紧接最后一句时，保留摘要、问题和正文里的标签示例", () => {
+  const id = "018e1000-aaaa-7000-8000-111111111111";
+  const citation = `<oai-mem-citation>\n<citation_entries>\nMEMORY.md:1-2|note=[demo]\n</citation_entries>\n<rollout_ids>\n${id}\n</rollout_ids>\n</oai-mem-citation>`;
+  for (const gap of ["", " ", "\r\n"]) {
+    expect(summarizeAgentReply("已更新。\n\n**原有配置已保留。**" + gap + citation)).toBe("原有配置已保留。");
+    expect(agentReplyAsksUser("现在重启吗？" + gap + citation)).toBe(true);
+    expect(summarizeAgentReply("已完成。" + gap + citation.slice(0, -30))).toBe("已完成。");
+  }
+  for (const text of ["示例 <oai-mem-citation>正文</oai-mem-citation>", "解释 <oai-mem-citation> 标签", "这是样例" + citation + "，请勿修改。", "订单号 " + id]) {
+    expect(withoutMemoryCitation(text)).toBe(text);
+  }
 });
