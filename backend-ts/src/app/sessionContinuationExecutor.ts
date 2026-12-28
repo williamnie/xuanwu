@@ -93,7 +93,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
     const { nativeCwd: _cwd, ...capability } = await this.inspectTarget(target, false, false, composer);
     const provider = this.options.providers()[target.agent];
     if (composer && provider && capability.can_reply && !capability.busy && capability.delivery !== "live" &&
-        (target.agent === "codex" || target.agent === "claude" && capability.delivery === "resume")) {
+        (target.agent === "codex" || (target.agent === "claude" || target.agent === "antigravity") && capability.delivery === "resume")) {
       capability.models = await replyModels(provider, target.agent);
     }
     return capability;
@@ -125,6 +125,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         if (!provider.inspectExternalSession || !provider.sendExternalSessionMessage) return { can_reply: false, reason: bt("b.app.sessionContinuationExecutor.15") };
         return { ...await provider.inspectExternalSession({ ...target, cwd: nativeCwd }), nativeCwd };
       }
+      // agy 的窗口要是开着，得送进窗口；开在普通终端里就送不了。
+      if (target.agent === "antigravity" && provider.inspectExternalSession) return { ...await provider.inspectExternalSession({ ...target, cwd: nativeCwd }), nativeCwd };
       if (target.agent !== "codex") {
         // Pi / Antigravity 通过各自原生 RPC/ACP 按 sessionId 续聊，检查是否正在运行即可。
         const busy = detail.isRunning === true;
@@ -199,7 +201,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       });
       void updates.catch(() => {});
     };
-    let possibleInput = false;
+    let possibleInput = false, live = false;
     try {
       await this.validate(input);
       const provider = this.options.providers()[input.agent];
@@ -228,9 +230,10 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         const capability = await this.inspectTarget(input, true, viaDesktop);
         if (!capability.can_reply) throw new Error(capability.reason || bt("b.app.sessionContinuationExecutor.24"));
         if (capability.busy) throw new BusyBeforeInput();
-        if (settings && input.agent === "claude" && capability.delivery !== "resume") throw new Error(lockedSettings);
+        if (settings && input.agent !== "codex" && capability.delivery !== "resume") throw new Error(lockedSettings);
         await write({ message_id: input.message_id, status: "sending" });
         possibleInput = true;
+        live = capability.delivery === "live";
         return capability.nativeCwd ?? input.cwd;
       };
       if (input.agent === "codex") {
@@ -291,10 +294,11 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         if (event.type === "error" || event.runEvent?.terminal && ["failed", "cancelled", "interrupted"].includes(event.runEvent.outcome)) publish({ status: "failed", reason: nativeExecutionFailure(input.agent, event), turn_id: event.session?.turnId });
         else if (event.type === "done" || event.runEvent?.terminal) publish({ status: "completed", text: redactSensitiveText(reply).slice(-16_000), turn_id: event.session?.turnId });
       };
-      const send = input.agent === "claude" ? provider.sendExternalSessionMessage!.bind(provider) : provider.sendSessionMessage.bind(provider);
+      const external = input.agent === "claude" || input.agent === "antigravity" ? provider.sendExternalSessionMessage : undefined;
+      const send = external ? external.bind(provider) : provider.sendSessionMessage.bind(provider);
       // Pi / Antigravity 的 sendSessionMessage 会 await 到整轮结束，先标 running 让界面即时可见。
       if (input.agent !== "claude" && input.agent !== "codex") publish({ status: "running" });
-      const images = input.agent === "codex" && input.images?.map(path => ({ type: "localImage" as const, path }));
+      const images = (input.agent === "codex" || input.agent === "antigravity" && !live) && input.images?.map(path => ({ type: "localImage" as const, path }));
       const result = await send({ sessionId: input.session_id, cwd, prompt: input.text, onEvent, ...options, ...(images ? { images } : {}) }) as { turn_id?: string };
       if (finished && latest) {
         await updates;

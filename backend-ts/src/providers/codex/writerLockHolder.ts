@@ -24,17 +24,24 @@ const run: Run = async cmd => {
 
 const LSOF = ["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"];
 
-/** null：没人占着；undefined：这台机器看不出来（没有 lsof 等），沿用原来先试再说的做法。 */
-export async function codexWriterHolder(sessionId: string, codexHome?: string, exec: Run = run, self = process.pid): Promise<CodexWriterHolder | null | undefined> {
-  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return undefined;
-  const path = join(codexHome || process.env.CODEX_HOME || join(homedir(), ".codex"), "thread-writer-locks", `${sessionId}.lock`);
+/** 哪些进程开着这个文件。null：没有；undefined：这台机器看不出来（没有 lsof 等）。 */
+export async function openersOf(path: string, exec: Run = run): Promise<number[] | null | undefined> {
   if (!existsSync(path)) return null;
   const lsof = LSOF.find(item => existsSync(item));
   if (!lsof) return undefined;
   const listed = await exec([lsof, "-Fp", "--", path]);
   // lsof 没找到打开者时退出码为 1 且无输出。
   if (listed.code !== 0 && !listed.out.trim()) return listed.code === 1 ? null : undefined;
-  const pids = [...new Set(listed.out.split("\n").filter(line => /^p\d+$/.test(line)).map(line => Number(line.slice(1))))].filter(pid => pid !== self);
+  return [...new Set(listed.out.split("\n").filter(line => /^p\d+$/.test(line)).map(line => Number(line.slice(1))))];
+}
+
+/** null：没人占着；undefined：看不出来，沿用原来先试再说的做法。 */
+export async function codexWriterHolder(sessionId: string, codexHome?: string, exec: Run = run, self = process.pid): Promise<CodexWriterHolder | null | undefined> {
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return undefined;
+  const path = join(codexHome || process.env.CODEX_HOME || join(homedir(), ".codex"), "thread-writer-locks", `${sessionId}.lock`);
+  const openers = await openersOf(path, exec);
+  if (!openers) return openers;
+  const pids = openers.filter(pid => pid !== self);
   let holder: CodexWriterHolder | null = null;
   for (const pid of pids) {
     // 玄武自己起的 codex app-server 占着不算：续聊本来就走它。

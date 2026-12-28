@@ -151,7 +151,7 @@ export function remotePackage(o: Options): Package {
         const files = await deliverFiles(o.attachments!(), note.extras.files, there, active);
         if (!active()) throw new Refused("会话连接已变");
         note.prompt = [note.text, ...files.lines].filter(Boolean).join("\n");
-        if (files.images.length && target.agent === "codex") note.images = files.images;
+        if (files.images.length && ["codex", "antigravity"].includes(target.agent)) note.images = files.images;
       } catch {
         return apply(note, { status: "failed", reason: "附件没能传到原电脑，这句没送。请检查连接和文件后重试。" });
       }

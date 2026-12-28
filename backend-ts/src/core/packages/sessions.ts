@@ -5,7 +5,7 @@ import { displayTitleLine } from "../../app/agentSessionSummary.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { uuidV7DateParts } from "../../providers/codex/rolloutRecoveryPaths.ts";
 import { DAY, MINUTE, stamp } from "../clock.ts";
-import { agyFile, agyRow } from "./agySession.ts";
+import { agyFile, agyIdle, agyRow } from "./agySession.ts";
 import type { Package } from "../package.ts";
 import { brief, clean } from "./daily/privacy.ts";
 import { FileDoor, type FileRules } from "./files.ts";
@@ -89,7 +89,8 @@ function talk(agent: string, all: Array<Record<string, any>>, withImages = false
     if (!owner && message?.role !== "assistant") return [];
     const parts = typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content ?? []) as Array<Record<string, any>>;
     const text = parts.filter(one => ["text", "input_text", "output_text"].includes(one.type)).map(one => String(one.text ?? "")).filter(one => !owner || !STUFFED.test(one)).join("\n").trim();
-    const previews = withImages && owner && codex
+    // agy 的图存在它自己的目录里，这里只带位置，要看的时候再读。
+    const previews = !withImages || !owner ? [] : agent === "antigravity" ? (message.media as string[] | undefined ?? []).slice(0, 10) : codex
       ? parts.filter(one => one.type === "input_image").slice(0, 10).map(one => typeof one.image_url === "string" ? one.image_url : "")
       : [];
     return text ? [{ at: Date.parse(row.timestamp) || 0, owner, text, ...(previews.length ? { previews } : {}) }] : [];
@@ -246,7 +247,7 @@ export function openSessions(options: SessionsOptions) {
     } catch { return 0; }
   }
   /** 打断或关掉以后，主人又说了话就不算断。 */
-  const cut = (one: Session) => Math.max(one.endAt, cutAt(one)) >= one.promptAt;
+  const cut = (one: Session) => one.agent === "antigravity" && one.promptAt > one.stopAt && agyIdle(home, one.id, one.promptAt) || Math.max(one.endAt, cutAt(one)) >= one.promptAt;
   /**
    * Codex 桌面版每答完一轮，会在同一个目录里另起一个临时会话，只有开工、没有停下，也不存对话文件。
    * 把它算成在干活，主人的 Codex 一答完，这个项目反而要白等 15 分钟才能派活。

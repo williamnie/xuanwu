@@ -18,9 +18,9 @@ import {
   type AgyToolState
 } from "./events.ts";
 import { type AgyApprovalBroker, agyPermissionOptions, agyPermissionOutcome, agyPolicyDecision, agyPolicyEnforceable, agyPolicyNotEnforceableMessage, agyRequestedPolicy, agyToolCall, PROVIDER } from "./permissions.ts";
-import { assertUsableCwd, promptImages, type ActiveInvocation } from "./providerSupport.ts";
+import { agyModelCatalog, assertUsableCwd, promptImages, type ActiveInvocation } from "./providerSupport.ts";
 
-export type AgyExecuteInput = Pick<ProviderRunInput, "cwd" | "prompt" | "images" | "model" | "reasoningEffort" | "policy" | "approvalPolicy" | "sandbox" | "onEvent">;
+export type AgyExecuteInput = Pick<ProviderRunInput, "cwd" | "prompt" | "images" | "model" | "reasoningEffort" | "policy" | "approvalPolicy" | "sandbox" | "onEvent"> & { /** 没选模型时沿用的那个，agy 现在还有才用。 */ keepModel?: string };
 
 export type AgyInvocationHost = {
   active: Map<string, ActiveInvocation>;
@@ -51,8 +51,10 @@ export async function executeAgyPrompt(
   if (!cleanString(input.prompt)) throw new Error("Antigravity prompt must not be empty");
   if (resume && host.active.has(resume)) throw new Error(`Antigravity session ${resume} is already running`);
   let sessionId = resume;
+  let model = cleanString(input.model);
   if (resume) {
-    await transport.request("session/resume", { sessionId: resume, cwd, mcpServers: [] });
+    const resumed = objectValue(await transport.request("session/resume", { sessionId: resume, cwd, mcpServers: [] }));
+    if (!model && agyModelCatalog(resumed).models.some((one) => one.id === input.keepModel)) model = input.keepModel!;
   } else {
     const created = objectValue(await transport.request("session/new", { cwd, mcpServers: [] }));
     host.rememberModels(created);
@@ -65,7 +67,7 @@ export async function executeAgyPrompt(
   const session = agySession(sessionId, invocationRef);
   sink?.(providerSessionStartedEvent(PROVIDER, sessionId, {
     method: resume ? "antigravity/session_resumed" : "antigravity/session_started",
-    metadata: { model: cleanString(input.model) || host.defaultModel, transport: "acp" },
+    metadata: { model: model || host.defaultModel, transport: "acp" },
     turnId: invocationRef
   }));
   let inactivity: ReturnType<typeof setTimeout> | undefined;
@@ -86,11 +88,12 @@ export async function executeAgyPrompt(
     touch: () => {
       if (inactivity) clearTimeout(inactivity);
       inactivity = setTimeout(() => {
-        transport.notify("session/cancel", { sessionId });
+        active.cancel();
         failLocal?.(new Error(`agy acp session had no activity for ${host.inactivityMs}ms`));
       }, host.inactivityMs);
       inactivity.unref?.();
     },
+    cancel: () => transport.notify("session/cancel", { sessionId }),
     forceInterrupt: () => failLocal?.(new ProviderInterruptedError(active.interruptReason || "Antigravity session interrupted by host"))
   };
   let promptEnded = false;
@@ -99,7 +102,7 @@ export async function executeAgyPrompt(
   host.active.set(sessionId, active);
   active.touch();
   try {
-    await applyAgySettings(transport, sessionId, input, host);
+    await applyAgySettings(transport, sessionId, { ...input, model }, host);
     const blocks = [{ type: "text", text: input.prompt }, ...promptImages(input.images)];
     prompt = transport.requestUntilSettled("session/prompt", { sessionId, prompt: blocks });
     const result = objectValue(await Promise.race([prompt, localFailure]));

@@ -17,10 +17,13 @@ import type {
   SessionMessageResult,
   SessionReadInput
 } from "../types.ts";
+import type { ContinuationCapability, SessionTarget } from "../../app/sessionContinuationTypes.ts";
+import { bt } from "../../i18n/text.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { AcpTransport } from "./acpTransport.ts";
 import { AgyApprovalBroker, PROVIDER } from "./permissions.ts";
 import { answerAgyPermission, assertAgyPolicyEnforceable, executeAgyPrompt, handleAgyNotification, type AgyExecuteInput, type AgyInvocationHost } from "./providerInvocation.ts";
+import { findAgyWindow, lastAgyModel, sayInAgyWindow, type AgyWindowOptions } from "./openWindow.ts";
 import { agyModelCatalog, isMissingSession, listAgySessions, replayAgySession, type ActiveInvocation, type AgyModelInfo } from "./providerSupport.ts";
 import { antigravityAcpArgs, antigravityAppDataDir, antigravityDataMode, antigravityToolPermission, DEFAULT_ANTIGRAVITY_COMMAND, ensureAntigravitySettings, probeAntigravityRuntime } from "./runtime.ts";
 import { publicAgySessionDetail, publicAgySessionSummary, type AgySessionInfo } from "./sessionHistory.ts";
@@ -35,6 +38,7 @@ export type AntigravityExecutorProviderOptions = {
   /** 测试注入：读取 ~/.gemini 的 home 目录。 */
   home?: string;
   skipSettingsWrite?: boolean;
+  window?: AgyWindowOptions;
 };
 
 /**
@@ -47,6 +51,9 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
   readonly capabilities: readonly ExecutorCapability[] = ["issue_execution", "sessions", "resume_session", "interrupt", "approvals", "model_list"];
   readonly interruptScope = "session" as const;
   private main?: AcpTransport;
+  /** 回主人自己会话的，一句一个进程。 */
+  private readonly single = new Set<AcpTransport>();
+  private stopped = false;
   private readonly active = new Map<string, ActiveInvocation>();
   private readonly approvals: AgyApprovalBroker;
   private models: AgyModelInfo[] = [];
@@ -100,6 +107,26 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
     return { provider: PROVIDER, provider_session_id: session.sessionId, sessionId: session.sessionId, turn_id: session.turnId ?? result.runId };
   }
 
+  /** 主人自己的会话现在怎么送：窗口开着就只能进那个窗口。 */
+  async inspectExternalSession({ session_id: id }: SessionTarget): Promise<ContinuationCapability> {
+    if (this.active.has(id)) return { can_reply: true, delivery: "resume", busy: true };
+    const window = await findAgyWindow(this.options.home, id, this.options.window);
+    if (!window.open) return { can_reply: true, delivery: "resume", busy: false };
+    if (window.pane) return { can_reply: true, delivery: "live", busy: window.pane.busy };
+    return { can_reply: false, held_by: "terminal", reason: bt("b.providers.antigravity.window.held") };
+  }
+
+  async sendExternalSessionMessage(input: SessionMessageInput): Promise<SessionMessageResult> {
+    const id = cleanString(input.sessionId), window = await findAgyWindow(this.options.home, id, this.options.window);
+    if (!window.open) return await this.sendSessionMessage({ ...input, policy: undefined, sandbox: undefined, approvalPolicy: undefined });
+    if (!window.pane) throw new Error(bt("b.providers.antigravity.window.held"));
+    if (input.model || input.reasoningEffort) throw new Error(bt("b.providers.antigravity.window.settings"));
+    const text = cleanString(input.prompt);
+    if (!text || text.startsWith("/") || /[\x00-\x08\x0b-\x1f\x7f]/.test(text)) throw new Error(bt("b.providers.claude.herdrProvider.3"));
+    await sayInAgyWindow({ home: this.options.home, id, text, pane: window.pane, options: this.options.window ?? {}, timeoutMs: this.config.timeoutMs > 0 ? this.config.timeoutMs : 30 * 60_000, stopped: () => this.stopped, emit: input.onEvent });
+    return { provider: PROVIDER, provider_session_id: id, sessionId: id, turn_id: "" };
+  }
+
   async listSessions(input: SessionListInput = {}): Promise<SessionListResult> {
     this.assertReady();
     const limit = normalizeLimit(input.limit);
@@ -140,7 +167,7 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
     active.interrupted = true;
     active.interruptReason = cleanString(input.reason) || "Antigravity session interrupted by host";
     this.approvals.rejectInvocation(active.invocationRef, "Antigravity invocation interrupted while approval was pending");
-    this.main?.notify("session/cancel", { sessionId: active.sessionId });
+    active.cancel();
     const timer = setTimeout(() => active.forceInterrupt?.(), this.options.cancelGraceMs ?? 15_000);
     timer.unref?.();
   }
@@ -176,8 +203,7 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
   }
 
   processLeases() {
-    const lease = this.main?.processLease("antigravity:acp");
-    return lease ? [lease] : [];
+    return [this.main, ...this.single].flatMap((one, i) => one?.processLease(i ? `antigravity:acp:reply-${i}` : "antigravity:acp") ?? []);
   }
 
   async stop(): Promise<void> {
@@ -186,15 +212,26 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
       active.interrupted = true;
       active.interruptReason = "Antigravity provider stopped";
     }
-    await this.main?.stop();
+    this.stopped = true;
+    await Promise.all([this.main, ...this.single].map((one) => one?.stop()));
     this.main = undefined;
   }
 
   private async execute(input: AgyExecuteInput, resume = "", native = false): Promise<ProviderRunResult> {
     this.assertReady();
-    if (!native) assertAgyPolicyEnforceable(this.invocationHost(), input);
-    const transport = await this.transport();
-    return await executeAgyPrompt(this.invocationHost(), transport, input, resume);
+    if (!native) {
+      assertAgyPolicyEnforceable(this.invocationHost(), input);
+      return await executeAgyPrompt(this.invocationHost(), await this.transport(), input, resume);
+    }
+    // agy 进程载入过一段会话就不再看硬盘，主人之后在终端里又聊的它不知道，关掉重载也没用（1.6.4 实测）。一句一个进程，每次都是最新的。
+    const transport = this.wire(this.createTransport("main"));
+    this.single.add(transport);
+    try {
+      return await executeAgyPrompt(this.invocationHost(), transport, { ...input, keepModel: lastAgyModel(this.options.home, resume) }, resume);
+    } finally {
+      this.single.delete(transport);
+      await transport.stop().catch(() => undefined);
+    }
   }
 
   private invocationHost(): AgyInvocationHost {
@@ -218,12 +255,16 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
 
   private async transport(): Promise<AcpTransport> {
     if (!this.main) {
-      this.main = this.createTransport("main");
-      this.main.onNotification((message) => handleAgyNotification(this.active, message));
-      this.main.setRequestHandler((request) => answerAgyPermission(this.active, this.approvals, request));
+      this.main = this.wire(this.createTransport("main"));
     }
     await this.main.ensureStarted();
     return this.main;
+  }
+
+  private wire(transport: AcpTransport): AcpTransport {
+    transport.onNotification((message) => handleAgyNotification(this.active, message));
+    transport.setRequestHandler((request) => answerAgyPermission(this.active, this.approvals, request));
+    return transport;
   }
 
   private createTransport(role: "main" | "reader"): AcpTransport {

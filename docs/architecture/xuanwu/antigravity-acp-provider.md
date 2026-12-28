@@ -57,5 +57,13 @@ agy 发来的 `session/request_permission`（strict 下每次调用都发；其�
 - **派活**：沿用上面的 ACP 执行层，编号 `agy`（`core/packages/coders.ts`）。共用主人自己的 agy 设置，管不住“只看不改”，所以查东西、评审不派它。
 - **账号被拦**：agy 1.6.4 的账号要验证时，照样起得来、开得了会话，对每句话只回 `⚠ Verification Required`，仍报 `end_turn`，没有用量。执行层把“没用量、没动工具、只有一句 ⚠”算失败。`core/packages/agyAccount.ts` 另外在后台跑 `agy models` 看账号，用不了的在派活之前就标出来；坏着隔 10 分钟再看，好的隔 1 小时。
 - **主人自己开的会话**：hook 装在 `~/.gemini/config/hooks.json` 的 `xuanwu-session-hook` 组，只记时间和目录；对话读 `~/.gemini/antigravity-cli/brain/<编号>/.system_generated/logs/transcript_full.jsonl`（`core/packages/agySession.ts`）。agy 自己开的子会话（`rootConversationId` 不是自己）不记。玄武起的 `agy acp` 带 `XUANWU_MANAGED_EXECUTION=1`，不会被当成主人开的。
-- **接着回**：走 `session/resume`，权限照主人自己 agy 的设置；agy 来问的转给主人点。不能换模型，不带图片。
-- **没试过**：账号正常时在真的会话里接着回；终端里的 agy 还开着时，玄武送进去的话它会不会马上显示；主人按 Esc 打断时 agy 报不报停下（不报的话，15 分钟没动静才算停）。`agy -p` 起的会话和主人自己开的分不出来，会一起列。
+- **接着回**：三种情况，看谁开着 `presence/<编号>.lock`（`providers/antigravity/openWindow.ts`）。
+  - 没开着：走 ACP `session/resume`，一句一个 `agy acp` 进程。常驻进程载入过一段会话就不再看硬盘，主人之后在终端里聊的它不知道，`session/close` 再载入也没用。
+  - 开在 herdr 窗口里：按进程号找到那个窗口，原话打进去，等它答完把答复带回来。这时不能换模型，图只带文件位置。
+  - 开在普通终端里：不送，请主人先退出窗口。硬送的话窗口里看不到这句，接着在窗口里打字，agy 也不记得它。
+- **权限**：照主人自己 agy 的设置；agy 来问的转给主人点。
+- **模型**：能在工作台选，按 agy 自己的名字列，思考强度已经写在模型名里，不另设。没选时沿用对话文件里上次用的那个：恢复会话后 agy 报的、用的都是它默认的，不是原来的。
+- **图**：回话能带图；历史里主人发过的图从 `brain/<编号>/.user_uploaded` 读，只认这个目录里的，和别家一样总共最多 1 MiB。
+- **Esc**：agy 被打断时不叫 hook，改看它的会话总表 `conversation_summaries.db`，写着空闲、时间又是这一轮的，就算停了。
+- 以上都在 Linux、agy 1.6.4 上用真会话试过。
+- **没试过**：Mac 上的 agy。`agy -p` 起的会话和主人自己开的分不出来，会一起列。

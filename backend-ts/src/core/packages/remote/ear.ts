@@ -1,3 +1,4 @@
+import { agyImage } from "../agySession.ts";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -81,12 +82,13 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
         last.at = row.at;
       } else turns.push({ assistant: text.slice(-16_000), at: row.at });
     }
-    // 工作台会定时刷新。预览总共最多带 1 MiB，优先最近的图片，绝不按文字里的路径取文件。
+    // 工作台会定时刷新。预览总共最多带 1 MiB，优先最近的图片，绝不按文字里的路径取文件；agy 的只从那段会话自己的上传目录里取。
     const recent = turns.slice(-TURNS);
     let room = 1024 * 1024;
     for (const turn of recent.toReversed()) {
       if (!turn.previews) continue;
-      turn.previews = turn.previews.slice(0, 10).map(src => {
+      turn.previews = turn.previews.slice(0, 10).map(from => {
+        const src = agent === "antigravity" ? agyImage(one.file!, from, room) : from;
         if (src.length > room || !embeddedImage(src)) return "";
         room -= src.length;
         return src;
