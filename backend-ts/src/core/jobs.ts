@@ -111,7 +111,7 @@ export class Jobs {
   }
 
   /** 关机：重启后接得上的放着，别的都断掉。 */
-  close(): void { for (const [id, job] of this.running) if (this.workers.get(this.row(id).kind)?.resume) job.pause?.(); else void job.stop(); this.running.clear(); }
+  close(): void { for (const [id, job] of this.running) if (this.workers.get(this.row(id).kind)?.resume) job.pause?.(); else void job.stop().catch(() => undefined); this.running.clear(); }
 
   /** 开机时：接得上的接着干；接不上的写信告诉它，不悄悄没了。 */
   recover(): void {
