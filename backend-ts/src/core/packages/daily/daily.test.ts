@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +18,7 @@ import { dailyPackage } from "./daily.ts";
 const clean: Array<() => void> = [];
 afterEach(() => { while (clean.length) clean.pop()!(); });
 
-function setup() {
+function setup(reply?: (rows: Array<{ id: number; result: string; source: string }>) => unknown) {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-daily-"));
   const store = new Store(join(dir, "main.db"));
   clean.push(() => { store.close(); rmSync(dir, { force: true, recursive: true }); });
@@ -31,9 +32,10 @@ function setup() {
     const text = context.messages[0].content;
     prompts.push(context.systemPrompt);
     sent.push(text);
-    const rows = JSON.parse(text) as Array<{ id: number; result: string }>;
-    return { stopReason: "stop", content: [{ type: "text", text: JSON.stringify(rows.reverse().map(({ id, result }) =>
-      ({ id, line: !result || result.includes("还没") ? "全都完成了" : result }))) }] };
+    const rows = JSON.parse(text) as Array<{ id: number; result: string; source: string }>;
+    const answer = reply ? reply(rows) : rows.reverse().map(({ id, result }) =>
+      ({ id, line: !result || result.includes("还没") ? "全都完成了" : result }));
+    return { stopReason: "stop", content: [{ type: "text", text: JSON.stringify(answer) }] };
   } } } as unknown as Brain;
   function connect(name: string) {
     const ear = openEar({ home: join(dir, name), now, rules: () => ({ block: ["~/保密"] }) });
@@ -58,7 +60,7 @@ function setup() {
     clean.push(() => pack.close!());
     return pack;
   }
-  return { store, book, projects, sent, prompts, messages, session, yesterday, connect, boot, set: (at: number) => { time = at; } };
+  return { dir, store, book, projects, sent, prompts, messages, session, yesterday, connect, boot, set: (at: number) => { time = at; } };
 }
 
 test("按项目分开本机、迟到的另一台、验过的看板和办完的待办；帮手只能看到脱敏首尾", async () => {
@@ -241,4 +243,79 @@ test("已完成待办隔天原样保存，重新开机也不再记一次或再�
   await again.tick();
   expect(again.page.view().days).toEqual([dayKey(at)]);
   expect(s.sent).toHaveLength(1);
+});
+
+test("整天归纳，合并验收例外，跨话题不拼接首问，日常与待确认各自展示", async () => {
+  const s = setup(rows => {
+    const id = (word: string) => rows.find(row => row.result.includes(word))!.id;
+    const ids = rows.filter(row => row.source.startsWith("Issue")).map(row => row.id);
+    return [
+      { title: "商店完成两项验收", lead: "手机也能查看订单了。", ids },
+      { kind: "progress", label: "订单", text: "支持查看和筛选订单。", ids },
+      { kind: "pending", label: "客户端", text: "TestFlight 仍待处理。", ids: [id("TestFlight")] },
+      { kind: "routine", label: "日常", text: "灯已关闭。", ids: [id("已关灯")] },
+    ];
+  });
+  const at = s.yesterday;
+  for (const title of ["查看订单", "筛选订单"]) {
+    const [one] = s.book.create([{ title, body: "验收标准：可用", project: "~/商店" }], { machine: "本机", by: "主人" });
+    s.book.set(one.id, { status: "done", note: "只放行旧截图差异" });
+  }
+  s.session("本机", "客户端", "codex", "a", at, ["安卓发包", "过程", "iOS 呢", "TestFlight 仍待处理。<oai-mem-citation>隐藏引用</oai-mem-citation>"]);
+  s.session("本机", "日常", "claude", "b", at, ["关灯", "已关灯"]);
+  s.connect("本机");
+  const pack = s.boot();
+  await pack.tick();
+  const page = pack.page.show(dayKey(at));
+  expect(page).toMatchObject({ report: {
+    title: "商店完成两项验收", lead: "手机也能查看订单了。",
+    progress: [{ label: "订单", text: "支持查看和筛选订单。" }],
+    pending: [{ label: "客户端", text: "TestFlight 仍待处理。" }],
+    routine: [{ label: "日常", text: "灯已关闭。" }],
+    issues: [{ ref: "#1", text: "查看订单" }, { ref: "#2", text: "筛选订单" }],
+    exceptions: [expect.stringContaining("只放行旧截图差异")],
+  } });
+  expect(JSON.stringify(page)).not.toMatch(/安卓发包|oai-mem|隐藏引用/);
+  expect(s.sent.join("")).not.toContain("隐藏引用");
+  expect((await pack.actions[0].run({ from: dayKey(at) }, "")).text).toContain("商店完成两项验收");
+  pack.close();
+  const again = s.boot();
+  await again.tick();
+  expect(again.page.show(dayKey(at))).toEqual(page);
+  expect(s.sent).toHaveLength(1);
+});
+
+test("摘要引用不存在的记录、抹去失败或把没答复的会话说成已完成时，仍有保守的简版和明细", async () => {
+  for (const ids of [[99], [0], [1]]) {
+    const s = setup(() => [
+      { title: "已经上线", lead: "全都完成了", ids },
+      { kind: "progress", label: "发布", text: "已经上线", ids },
+    ]);
+    s.session("本机", "商店", "codex", "one", s.yesterday, ["发布", "构建失败，还没上线"]);
+    s.session("本机", "商店", "claude", "two", s.yesterday, ["核对库存", "收到", "继续", "处理中"], false);
+    s.connect("本机");
+    const pack = s.boot();
+    await pack.tick();
+    const page = pack.page.show(dayKey(s.yesterday));
+    expect(page).toHaveProperty("report");
+    expect(JSON.stringify(page)).not.toMatch(/已经上线|全都完成了/);
+    expect(JSON.stringify(page.report.pending)).toContain("构建失败");
+    expect(JSON.stringify(page.report.pending)).toContain("核对库存");
+  }
+});
+
+test("旧日报不必重新发给帮手，隐藏会话的首问、剪贴板与残缺引用，保留失败", async () => {
+  const s = setup();
+  mkdirSync(join(s.dir, "daily"));
+  const db = new Database(join(s.dir, "daily/daily.db"), { create: true });
+  db.run("create table entries(day text, item text, fingerprint text, project text, line text, primary key(day,item))");
+  db.run("insert into entries values(?,?,?,?,?)", "2025-12-01", "session:本机:codex:old", "old", "网站",
+    "Codex · # Files mentioned by the user: ## codex-clipboard-13.png — 导出失败，未上线。<oai-mem-…_entries> <rollout_ids>abc</rollout_ids>");
+  db.close();
+  const pack = s.boot();
+  await pack.tick();
+  const page = pack.page.show("2025-12-01");
+  expect(JSON.stringify(page)).not.toMatch(/clipboard|rollout|oai-mem/);
+  expect(JSON.stringify(page.report.pending)).toContain("未上线");
+  expect(s.sent).toHaveLength(0);
 });
