@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { t } from "./i18n.ts";
 import { prose } from "./dom.ts";
 import { canFold, transcript } from "./talk.ts";
 
@@ -109,6 +110,10 @@ test("Web 回复和主动通知的操作记录默认折叠，放在正文之后�
     expect(details.open).toBe(false);
     expect(article.children.at(-1)).toBe(details);
     expect(article.attrs["data-how"]).toBe(how);
+    const role = article.find("span").find(node => node.className === "ds-role");
+    expect(role?.textContent).toBe(t("brand"));
+    expect(article.find("time")).toHaveLength(1);
+    expect(article.textContent).toContain("核对了报告");
     expect(summary.find("svg")).toHaveLength(1);
   }
 });

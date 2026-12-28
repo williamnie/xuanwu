@@ -26,8 +26,10 @@ function setup() {
   const issues = join(dir, "issues"), book = new Book(issues, () => yesterday, () => dir);
   const board = issuesPackage({ dir: issues, now, home: () => dir, own: () => undefined });
   const sites: Site[] = [], sent: string[] = [], messages: string[] = [];
-  const brain = { runtime: { async completeSimple(_: unknown, context: { messages: [{ content: string }] }) {
+  const prompts: string[] = [];
+  const brain = { runtime: { async completeSimple(_: unknown, context: { systemPrompt: string; messages: [{ content: string }] }) {
     const text = context.messages[0].content;
+    prompts.push(context.systemPrompt);
     sent.push(text);
     const rows = JSON.parse(text) as Array<{ id: number; result: string }>;
     return { stopReason: "stop", content: [{ type: "text", text: JSON.stringify(rows.reverse().map(({ id, result }) =>
@@ -56,7 +58,7 @@ function setup() {
     clean.push(() => pack.close!());
     return pack;
   }
-  return { store, book, projects, sent, messages, session, yesterday, connect, boot, set: (at: number) => { time = at; } };
+  return { store, book, projects, sent, prompts, messages, session, yesterday, connect, boot, set: (at: number) => { time = at; } };
 }
 
 test("按项目分开本机、迟到的另一台、验过的看板和办完的待办；帮手只能看到脱敏首尾", async () => {
@@ -72,6 +74,9 @@ test("按项目分开本机、迟到的另一台、验过的看板和办完的�
   const pack = s.boot();
   await Promise.all([pack.tick(), pack.tick()]);
   expect(s.sent.length).toBe(1);
+  expect(s.prompts[0]).toContain("不要报幕");
+  expect(s.prompts[0]).toContain("只回 JSON 数组");
+  expect(s.prompts[0]).not.toContain("本人第一人称");
   s.connect("电脑乙");
   s.set(atHour(at, 13, 1));
   await pack.tick();

@@ -14,6 +14,27 @@ async function start(...steps: FauxResponseStep[]) {
 const uses = (...calls: ReturnType<typeof call>[]) => say(calls, { stopReason: "toolUse" });
 const textOf = (context: { messages: readonly any[] }) => context.messages.map(m => typeof m.content === "string" ? m.content : (m.content ?? []).map((p: any) => p.text ?? "").join("")).join("\n");
 
+test("直接回复和主动汇报都说人话，保留主人的口吻偏好", async () => {
+  const prompts: string[] = [];
+  const { core, sim, world: outside } = await start(
+    context => { prompts.push(JSON.stringify(context.messages.filter(m => m.role === "system"))); return say("没测真机。"); },
+    context => { prompts.push(JSON.stringify(context.messages.filter(m => m.role === "system"))); return uses(call("tell_owner", { text: "测试结果出来了。", reply: "just_fyi" })); },
+    say(""),
+  );
+  core().memory.setHabits("叫我小北，简短一点。");
+  await sim.owner("测过真机了吗？");
+  outside.message("小林", "工作单聊", "测试结果出来了。", "other");
+  await core().idle();
+  expect(prompts).toHaveLength(2);
+  for (const prompt of prompts) {
+    expect(prompt).toContain("叫我小北，简短一点。");
+    expect(prompt).toContain("不要报幕");
+    expect(prompt).toContain("内部系统术语");
+    expect(prompt).toContain("只测了部分");
+    expect(prompt).not.toContain("若 Soul");
+  }
+});
+
 test("主人说话有回话，待办到点叫醒它，它能主动找主人", async () => {
   let atAlarm = "";
   const { sim, left } = await start(

@@ -70,6 +70,10 @@ test("英文设置下中文来信，提示词和眼前情况仍用中文，主�
   await web.post("world", { kind: "message", name: "小林", text: "明天下午三点可以吗？" });
   await lab!.core.idle();
   expect(seen).toContain("眼前情况");
+  expect(seen).toContain("Lead with the answer");
+  expect(seen).toContain("Preserve qualifiers");
+  expect(seen).toContain("本人第一人称");
+  expect(seen).toContain("保留真实提醒");
   expect(seen).toMatch(/主人.{0,30}英文/);
   expect(seen).toContain("主人本人换了语言");
   expect(seen).toMatch(/对方.{0,15}语言/);
