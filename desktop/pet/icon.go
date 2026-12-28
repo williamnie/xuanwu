@@ -8,28 +8,37 @@ import (
 	"math"
 )
 
-// trayIcon 菜单栏模板图标（黑色 + 透明，macOS 按菜单栏明暗自动着色）：
-// 一只圆背的龟壳，壳上三条纹，外面绕一圈蛇身。
+// 菜单栏使用和工作台一致的龟甲标志。按 2 倍尺寸绘制黑色模板，明暗由系统处理。
 func trayIcon() []byte {
 	const size = 36
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	ink := color.NRGBA{0, 0, 0, 255}
-	cx, cy := 18.0, 19.0
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy
-			r := math.Hypot(dx/1.0, dy/0.82)
-			// 壳：实心椭圆，中间挖出六边形纹路。
-			shell := r <= 11
-			seam := shell && (math.Abs(dx) < 1.1 && math.Abs(dy) < 6 ||
-				math.Abs(dy-dx*0.55) < 1.0 && math.Abs(dx) > 3 && math.Abs(dx) < 8 ||
-				math.Abs(dy+dx*0.55) < 1.0 && math.Abs(dx) > 3 && math.Abs(dx) < 8)
-			// 蛇：壳外一圈细环，右上角留个蛇头。
-			ring := math.Abs(math.Hypot(dx, dy)-15) < 1.3 && !(dx < -6 && dy > 6)
-			head := math.Hypot(dx-10, dy+11) < 2.6
-			if shell && !seam || ring || head {
-				img.SetNRGBA(x, y, ink)
+	// 在六个扇区内分别算两条边和连接线的距离，用子像素覆盖率平滑边缘。
+	inside := func(x, y float64) bool {
+		r := math.Hypot(x, y)
+		if r <= 2.35 {
+			return true
+		}
+		const slice = math.Pi / 3
+		theta := math.Remainder(math.Atan2(y, x), slice)
+		a, b := r*math.Cos(theta), r*math.Abs(math.Sin(theta))
+		for _, radius := range []float64{16, 6.6} {
+			if math.Abs(a-radius*math.Sqrt(3)/2) < 1.1 && b <= radius/2+0.55 {
+				return true
 			}
+		}
+		return r >= 6.6 && r <= 16 && math.Abs(r*math.Sin(slice/2-math.Abs(theta))) < 1
+	}
+	for y := range size {
+		for x := range size {
+			hits := 0
+			for i := range 4 {
+				for j := range 4 {
+					if inside(float64(x-size/2)+(float64(i)+.5)/4, float64(y-size/2)+(float64(j)+.5)/4) {
+						hits++
+					}
+				}
+			}
+			img.SetNRGBA(x, y, color.NRGBA{A: uint8(255 * hits / 16)})
 		}
 	}
 	var buf bytes.Buffer

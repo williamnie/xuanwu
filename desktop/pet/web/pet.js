@@ -1601,7 +1601,7 @@ async function panelAction(key, label, act) {
 }
 
 function openWeb() {
-  return panelAction("open", "打开网页失败", () => go.call("OpenWeb"));
+  return panelAction("open", "打开工作台失败", () => go.call(demo ? "OpenWeb" : "OpenWorkspace"));
 }
 
 function updateConnection(c) {
@@ -2402,8 +2402,12 @@ go.on("focusInput", () => {
 
 (async () => {
   try { state.host = await go.call("HostName"); } catch {}
-  // 网页只在玄武那台电脑上开得了，别的电脑上不摆这个按钮。
-  try { $("t-web").classList.toggle("hidden", !(await go.call("WebHere"))); } catch {}
+  // 内置工作台直接唤起主窗口，独立桌宠仍按原来的规则打开本机网页。
+  try {
+    const builtIn = !demo && await go.call("HasWorkspace");
+    if (builtIn) $("t-web").textContent = "工作台";
+    $("t-web").classList.toggle("hidden", !builtIn && !(await go.call("WebHere")));
+  } catch {}
   try { applySkin(await go.call("Skin")); } catch { applySkin(state.skin); }
   try { state.roaming = !!(await go.call("IsRoaming")); } catch {}
   try { updateConnection(await go.call("Connection")); } catch (err) { reportError("connection", "读取连接状态失败", err); }

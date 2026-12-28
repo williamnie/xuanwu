@@ -1,0 +1,206 @@
+/* 待办只滚动一层。窗口拉宽时控制阅读行长。 */
+.inbox {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px clamp(18px, 4vw, 56px) 64px;
+}
+.inbox > * {
+  max-width: 800px;
+  margin-inline: auto;
+}
+.inbox > header {
+  gap: 14px;
+  margin-bottom: 26px;
+}
+.inbox h1 {
+  font-size: 24px;
+  font-weight: 650;
+  margin: 0;
+}
+.inbox time,
+.request-source summary,
+.tracking summary {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.inbox header .solid {
+  margin-left: auto;
+}
+.inbox .lab-desk,
+.inbox .pending {
+  max-height: none;
+  overflow: visible;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.inbox :is(.lab-desk, .pending):not(:empty) {
+  margin-bottom: 12px;
+}
+.inbox .ds-request-card,
+.lab-main > .lab-desk .ds-request-card {
+  background: var(--bg-card);
+  grid-template-columns: 7px minmax(0, 1fr);
+  gap: 14px 10px;
+  padding: 18px 20px;
+  overflow-wrap: anywhere;
+}
+.inbox .focus-item {
+  border-color: var(--text-muted);
+}
+.inbox .kind {
+  font: 500 var(--text-sm) / 1.5 var(--font-display);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.inbox .title {
+  font-size: 16px;
+  font-weight: 550;
+  margin: 6px 0;
+  line-height: 1.65;
+}
+.inbox .detail {
+  line-height: 1.65;
+}
+.request-source {
+  margin-top: 8px;
+}
+.request-source summary,
+.inbox summary,
+.ds-request-card summary.lab-home-name {
+  cursor: pointer;
+}
+.request-source summary:hover,
+.tracking summary:hover {
+  color: var(--text-primary);
+}
+.request-source .detail {
+  padding: 10px 12px;
+  margin-top: 6px;
+  background: var(--bg-primary);
+  border-radius: var(--radius-sm);
+}
+#app .ds-request-card .actions {
+  grid-column: 2;
+  justify-content: flex-start;
+  min-width: 0;
+  gap: 8px;
+}
+.ds-request-card .actions > .ds-btn {
+  min-height: 30px;
+  min-width: 64px;
+  font-size: var(--text-sm);
+}
+.ds-request-card .actions details {
+  min-width: 0;
+  max-width: 100%;
+}
+.ds-request-card .actions details[open] {
+  width: 100%;
+}
+.ds-request-card .actions summary {
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ds-request-card .actions summary:hover {
+  background: var(--nav-hover);
+}
+.inbox :is(.lab-review-fields, .lab-review-body) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.inbox .ds-input {
+  min-width: 0;
+  max-width: 100%;
+}
+.inbox .lab-note:empty,
+.inbox .actions:empty {
+  display: none;
+}
+.inbox .lab-home-box {
+  background: transparent;
+  border: 0;
+  margin-top: 24px;
+}
+.inbox .lab-home-box > header {
+  flex-wrap: wrap;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border-light);
+  padding: 0 0 10px;
+}
+#app .inbox .lab-home-box h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 16px/1.5 var(--font-display);
+  color: var(--text-primary);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.inbox .lab-review-body {
+  padding: 12px 0;
+}
+.inbox .lab-owner header .lab-actions {
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+}
+.inbox .lab-owner header .ds-btn {
+  padding: 4px 10px;
+  font-size: var(--text-sm);
+}
+.inbox .lab-owner header .ds-btn[aria-pressed="true"] {
+  background: var(--bg-card);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+}
+.inbox .lab-owner .lab-row:first-child {
+  border: 0;
+}
+.tracking {
+  margin-top: 20px;
+}
+.tracking summary {
+  padding-block: 10px;
+}
+.tracking-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  border-top: 1px solid var(--border-light);
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.tracking-row .tracking-link {
+  text-align: left;
+  padding: 0;
+  font-weight: 550;
+}
+.tracking-row .lab-note {
+  margin: 0;
+}
+@media (max-width: 740px) {
+  .inbox {
+    padding-top: 12px;
+  }
+  .inbox > header {
+    margin-bottom: 18px;
+    gap: 10px;
+  }
+  .inbox .ds-request-card {
+    padding: 14px;
+    gap: 12px 8px;
+  }
+  .inbox .title {
+    font-size: 15px;
+  }
+  .inbox .lab-owner header .ds-btn {
+    padding-inline: 6px;
+  }
+}

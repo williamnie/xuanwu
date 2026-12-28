@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在 Mac 上编译玄武桌宠并打成 build/玄武.app（不占 Dock，只在菜单栏有图标），本机临时签名。
+# 在 Mac 上编译玄武工作台和桌宠，打成 build/玄武.app（关闭工作台后桌宠常驻），本机临时签名。
 # 用法：desktop/pet/build-mac.sh [--run]
 #   XUANWU_PAIR='…' desktop/pet/build-mac.sh --install   装进“应用程序”并配上新玄武；以后双击就开，更新时不用再带 XUANWU_PAIR
 set -euo pipefail
@@ -9,8 +9,15 @@ APP="build/玄武.app"
 BIN="xuanwu-pet"
 export GOTOOLCHAIN="${GOTOOLCHAIN:-auto}"
 
+bun workspace/build.ts
+ICON_DIR=$(mktemp -d "${TMPDIR:-/tmp}/xuanwu-icon.XXXXXX")
+trap 'rm -rf "$ICON_DIR"' EXIT
+mkdir "$ICON_DIR/AppIcon.iconset"
+swift workspace/icon.swift ../../docs/design/mobile-app/brand/icon-store-512.png "$ICON_DIR/AppIcon.iconset"
+iconutil -c icns -o "$ICON_DIR/AppIcon.icns" "$ICON_DIR/AppIcon.iconset"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$ICON_DIR/AppIcon.icns" "$APP/Contents/Resources/"
 go build -trimpath -ldflags "-s -w" -o "$APP/Contents/MacOS/$BIN" .
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -20,6 +27,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>玄武</string>
   <key>CFBundleDisplayName</key><string>玄武</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>dev.xuanwu.pet</string>
   <key>CFBundleExecutable</key><string>$BIN</string>
   <key>CFBundlePackageType</key><string>APPL</string>

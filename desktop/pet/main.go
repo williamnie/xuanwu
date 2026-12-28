@@ -1,5 +1,5 @@
 // 玄武桌宠：透明、无边框、置顶的小窗口，有事冒泡，点「好」或说一句话就交给玄武办。
-// 设计见 docs/design/desktop-pet.md。只用手机 App 的 /api/app/* 合约，不另开服务端接口。
+// 设计见 docs/design/desktop-pet.md。桌宠沿用设备授权，工作台连接本机中枢。
 package main
 
 import (
@@ -305,6 +305,7 @@ func main() {
 		log.Fatal(err)
 	}
 	mygo.SetFrontend(web)
+	installWorkspace(web)
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory) // 不占 Dock，只在菜单栏有图标
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnNotificationClick(clickedNotice)
@@ -347,12 +348,16 @@ func start() {
 	app.win.SetVisibleOnAllWorkspaces(true)
 	app.win.OnClose(func(e *mygo.CloseEvent) {
 		// 关窗口只是藏起来，退出走菜单栏。
+		if workspace.quitting {
+			return
+		}
 		e.PreventDefault()
 		app.win.Hide()
 	})
 	app.roam = loadRoamEnabled()
 	loadQuiet()
 	setupTray()
+	startWorkspace()
 	if err := mygo.GlobalShortcut.Register("CmdOrCtrl+Alt+Space", summon); err != nil {
 		log.Printf("快捷键注册失败：%v", err)
 	}
@@ -491,7 +496,7 @@ func setupTray() {
 	quietItem = quietMenu
 	app.mu.Unlock()
 
-	menu := mygo.NewMenu([]*mygo.MenuItem{
+	items := []*mygo.MenuItem{
 		{Label: "显示 / 隐藏", Accelerator: "CmdOrCtrl+Alt+Space", Click: func(*mygo.MenuItem, *mygo.Window) {
 			if app.win.IsVisible() {
 				app.win.Hide()
@@ -520,7 +525,11 @@ func setupTray() {
 		}},
 		mygo.Separator(),
 		{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-	})
+	}
+	if workspace.bundled && !workspace.petOnly {
+		items = append([]*mygo.MenuItem{{Label: "打开玄武工作台", Click: func(*mygo.MenuItem, *mygo.Window) { openWorkspace() }}}, items...)
+	}
+	menu := mygo.NewMenu(items)
 	if _, err := mygo.NewTray(mygo.TrayOptions{ID: "xuanwu-pet", Icon: trayIcon(), IconIsTemplate: true, ToolTip: "玄武", Menu: menu}); err != nil {
 		log.Printf("菜单栏图标创建失败：%v", err)
 	}

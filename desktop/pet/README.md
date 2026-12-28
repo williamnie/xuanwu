@@ -1,11 +1,29 @@
-# 玄武桌宠
+# 玄武桌面客户端
 
-桌面上的玄武：有事冒泡，点「好」或说一句话就交给玄武办，办完再冒一句。设计见 `docs/design/desktop-pet.md`。
+同一个 MyGo 应用里有工作台和悬浮桌宠。关闭工作台会隐藏窗口，桌宠继续运行。菜单栏里的「打开玄武工作台」或桌宠工具条里的「工作台」可以唤回原窗口。退出整个应用用菜单栏里的「退出」。
 
-- Go + [MyGo](https://github.com/egoist/mygo)（系统 WebView），页面是 `web/` 下的纯 HTML/CSS/JS，编译时内嵌。
-- 只用手机 App 的 `/api/app/*` 合约。首次启动在中心所在的电脑上自动配对：读取本机管理令牌，申请一个 App 设备令牌，
-  存到 `~/Library/Application Support/xuanwu-pet/device.json`（0600）。在别的电脑上用时设置 `XUANWU_HUB` 和 `XUANWU_AUTH_TOKEN`。
-- 连着中心就算「在电脑前」，手机推送自动暂停；键鼠 3 分钟没动就断开，手机照常提醒。
+## 连接中枢
+
+- 工作台内置界面，默认连接本机中枢 `http://127.0.0.1:3570`。中枢需要独立运行。可以用 `XUANWU_DESKTOP_URL=http://127.0.0.1:端口` 选择同机的另一个实例。
+- 首次登录按主窗口提示运行中枢的取码命令，输入一次性验证码。主窗口用独立的登录会话，Go 把会话保存在桌宠配置目录的 `workspace-端口.session`，仅当前用户可读写。在设备设置里撤销对应登录后需要重新验证。
+- 点击左下角「桌宠」可以配对本机桌宠、切换形象、显示或隐藏、设置巡游和暂停打扰。本机配对后，可以直接在工作台的「待办」或对话里点「同意」，核对系统弹窗里的操作后确认。取消弹窗会保留这条待办。已有设备配对不会自动替换。如果旧桌宠还在运行，先从它的菜单栏退出，避免两个进程共用设备和快捷键。
+- 想单独使用旧桌宠时，用 `--pet-only` 启动可执行文件。它仍支持用 `XUANWU_HUB` 和 `XUANWU_AUTH_TOKEN` 指定旧中心。远程配对只连接桌宠，工作台只访问本机。
+- 对话与看板读取中枢数据。「最近对话」按中枢的日期排列。点击日期可以读当天的全部往来，搜索结果也会定位到当天的原文。查看历史时发消息仍然是发给当前的玄武。Agents 页展示中枢实际识别的独立代码会话。任务先排队，执行器开始后才会显示在进行中。空的队列和取消栏默认折叠，点击「全部状态」展开。
+
+「待办」集中处理确认、答复和个人待办。点「查看来源」可展开请求背景。跟进和提醒默认收起，已完成的结果只在侧栏「最近完成」展示。
+
+## 构建
+
+工作台源码在 `workspace/`，复用中枢的界面组件和数据契约。Bun 将脚本和样式打包到 `web/workspace/`，Go 编译时内嵌。工作台用 MyGo 的应用内协议访问本机接口，不新增监听端口。桌宠保留独立的设备连接和原生快捷键。
+
+在仓库根目录使用 Bun 和 Go 1.27+ 构建。以下命令只编译和检查，不启动或安装应用。
+
+```sh
+desktop/pet/build-mac.sh
+cd desktop/pet
+go test -race ./...
+bun test .
+```
 
 ## 运行（Mac）
 
@@ -16,7 +34,7 @@ desktop/pet/build-mac.sh --run     # 编译、打包成 build/玄武.app 并启�
 需要 Go 1.27+（`GOTOOLCHAIN=auto` 会自动下载）。菜单栏图标里可以暂停打扰、回到右下角、开机启动、退出；
 `⌘⌥Space` 唤出输入框。
 
-## 看样子
+## 仅预览悬浮桌宠
 
 不装 Go 也能看界面：在 `web/` 目录起一个静态服务（如 `python3 -m http.server`），浏览器打开 `index.html`，
 没有 MyGo 时会进入演示模式，用假数据渲染。
@@ -24,7 +42,7 @@ desktop/pet/build-mac.sh --run     # 编译、打包成 build/玄武.app 并启�
 ## Linux
 
 ```sh
-cd desktop/pet && GOTOOLCHAIN=auto go build -o ~/.local/bin/xuanwu-pet .
+cd desktop/pet && bun workspace/build.ts && GOTOOLCHAIN=auto go build -o ~/.local/bin/xuanwu-pet .
 GDK_BACKEND=x11 XUANWU_HUB=http://<中心地址>:3008 ~/.local/bin/xuanwu-pet
 ```
 
@@ -32,9 +50,9 @@ GDK_BACKEND=x11 XUANWU_HUB=http://<中心地址>:3008 ~/.local/bin/xuanwu-pet
 否则窗口不能置顶、不能由程序定位置。2026-12-09 在 Ubuntu 26.04 GNOME 上验证：配对、连接、透明窗口、贴上沿翻转可用；
 全局快捷键要装 desktop entry 才能注册（还没做）；模拟点击（xdotool）在 XWayland 下送不进去，拖动和点击要人手试。
 
-## 配新的玄武（backend-ts/src/core）
+## 手动配对桌宠（backend-ts/src/core）
 
-在新玄武网页的「设备」里点「配桌宠」，复制对应系统的那条命令，到要放桌宠的电脑上运行：
+在玄武设置的「设备」里点「配桌宠」，复制对应系统的那条命令，到要放桌宠的电脑上运行：
 
 ```sh
 XUANWU_PAIR='xuanwu://pair?hub=…&token=…' desktop/pet/build-mac.sh --install   # Mac，在代码目录里

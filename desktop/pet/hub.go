@@ -111,6 +111,10 @@ func (h *Hub) ensurePaired() error {
 			defer h.revoke(cfg)
 		}
 	}
+	// 新客户端首次启动等待主人配对，不能悄悄连到另一套旧中枢。
+	if workspace.bundled && !workspace.petOnly && os.Getenv("XUANWU_HUB") == "" && os.Getenv("XUANWU_AUTH_TOKEN") == "" && os.Getenv("XUANWU_AUTH_TOKEN_FILE") == "" {
+		return errors.New("请打开工作台的「桌宠」，配对这台电脑")
+	}
 	hub := strings.TrimRight(strings.TrimSpace(os.Getenv("XUANWU_HUB")), "/")
 	if hub == "" {
 		hub = defaultHub

@@ -1,1 +1,4 @@
 build/
+
+/web/workspace/app.js
+/web/workspace/app.css

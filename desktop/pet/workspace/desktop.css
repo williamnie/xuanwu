@@ -1,0 +1,366 @@
+/* MyGo 主窗口。基础控件仍由共享表单、对话、设置和看板提供。 */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-card: #fff;
+  --bg-primary: #f5f5f7;
+  --bg-sidebar: #f5f5f7;
+  --bg-secondary: #f1f1f3;
+  --text-primary: #222226;
+  --text-secondary: #404047;
+  --text-muted: #6c6c73;
+  --text-faint: #87878e;
+  --border-color: #e7e7eb;
+  --border-light: #eeeef1;
+  --border-color-hover: #cbcbcf;
+  --nav-hover: #15151d0a;
+  --nav-active: #e9e9ec;
+  --primary: #222226;
+  --primary-hover: #45454a;
+  --control-bg: #fff;
+  --surface-raised: #fafafa;
+  --primary-glow: #15151d0e;
+  --button-primary-bg: var(--text-primary);
+  --button-primary-fg: var(--bg-card);
+  --text-sm: 13px;
+  --text-xs: 12px;
+  --text-md: 14px;
+  --radius-sm: 7px;
+  --button-radius: 7px;
+  --page-gutter: 24px;
+  --content-max-width: 1120px;
+  --composer-max-width: 1120px;
+  --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-card: #1c1c1f;
+  --bg-sidebar: #19191c;
+  --bg-primary: #1a1a1d;
+  --bg-secondary: #2b2b30;
+  --text-primary: #ededf0;
+  --text-secondary: #d6d6dc;
+  --text-muted: #ababaf;
+  --text-faint: #99999f;
+  --border-color: #323237;
+  --border-light: #2c2c31;
+  --border-color-hover: #505057;
+  --nav-hover: #ffffff0c;
+  --nav-active: #303034;
+  --primary: #ededf0;
+  --primary-hover: #ccc;
+  --control-bg: #242429;
+  --surface-raised: #242429;
+  --primary-glow: #ffffff14;
+}
+[hidden] {
+  display: none !important;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body.ds-body {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  margin: 0;
+  font: 14px/1.55 var(--font-display);
+  -webkit-font-smoothing: antialiased;
+}
+#app {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+#app * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-color) transparent;
+}
+.loading {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+  color: var(--text-muted);
+}
+.lab-main {
+  flex: 1;
+  overflow: hidden;
+}
+.action,
+.line,
+.mode,
+.switch,
+.skins {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.action {
+  justify-content: center;
+  min-height: 31px;
+  min-width: 0;
+  padding: 5px 9px;
+  color: inherit;
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 7px;
+  transition: background 0.15s;
+}
+.action:hover {
+  background: var(--nav-hover);
+}
+.action[aria-current],
+.focus-item {
+  background: var(--nav-active);
+  border-radius: 8px;
+}
+.action svg {
+  flex: none;
+  stroke-width: 1.7;
+}
+.action.mini {
+  width: 29px;
+  height: 29px;
+  min-height: 0;
+  padding: 0;
+  flex: none;
+  color: var(--text-muted);
+}
+.action.solid,
+.ds-composer-foot .mini:last-child {
+  background: var(--text-primary);
+  color: var(--bg-card);
+}
+.action.solid {
+  padding: 6px 13px;
+  font-size: 13px;
+}
+.action:disabled {
+  background: var(--bg-secondary) !important;
+  color: var(--text-muted) !important;
+  cursor: default;
+}
+.grow {
+  flex: 1;
+}
+.cut,
+.cut .lab-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desk-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: clamp(250px, 19vw, 292px);
+  border-right: 1px solid var(--border-color);
+  background: var(--bg-sidebar);
+  padding: 0 12px;
+}
+.nav-head {
+  height: 48px;
+  gap: 2px;
+  flex: none;
+}
+.nav-foot {
+  padding: 10px 0;
+  gap: 3px;
+}
+.mode {
+  background: var(--nav-hover);
+  border-radius: 10px;
+  padding: 3px;
+  margin: 2px 3px 9px;
+  gap: 0;
+}
+.mode button {
+  flex: 1;
+  font-weight: 500;
+  color: var(--text-muted);
+  height: 30px;
+}
+.mode [aria-pressed="true"] {
+  background: var(--bg-card);
+  box-shadow:
+    0 1px 4px #0001,
+    0 0 0 1px #1111180b;
+  color: var(--text-primary);
+}
+[data-theme="dark"] .mode [aria-pressed="true"] {
+  background: var(--nav-active);
+}
+.links {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-color);
+}
+.links .line {
+  gap: 0;
+  border-radius: 8px;
+}
+.links .line:has([aria-current]) {
+  background: var(--nav-active);
+}
+.links .action:first-child {
+  flex: 1;
+  justify-content: start;
+  font-weight: 500;
+  gap: 10px;
+  padding: 6px 10px;
+}
+.links svg,
+.nav-foot svg {
+  color: var(--text-muted);
+}
+.desk-list {
+  overflow: auto;
+  flex: 1;
+}
+.group {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-muted);
+  margin: 18px 8px 5px;
+}
+.desk-row {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 35px;
+  gap: 6px;
+}
+.desk-row .lab-note,
+.desk-row svg {
+  flex: none;
+  white-space: nowrap;
+}
+.spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--text-muted);
+  border-right-color: transparent;
+  flex: none;
+}
+.desk-problem {
+  padding: 8px 20px;
+  color: var(--error);
+  max-height: 20vh;
+  overflow: auto;
+}
+.desk-dialog {
+  color: inherit;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 16px;
+  width: min(94vw, 520px);
+  max-height: 80vh;
+}
+dialog::backdrop {
+  background: #11121b33;
+}
+.desk-dialog input {
+  width: 100%;
+}
+.matches {
+  margin-top: 10px;
+}
+.rail {
+  position: absolute;
+  right: 12px;
+  top: 50px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 11px;
+  padding: 4px 2px;
+  background: var(--bg-primary);
+  box-shadow: 0 0 0 1px var(--border-color);
+}
+#app[data-page="chat"] .lab-talk {
+  padding: 0 64px 14px 32px;
+}
+.lab-lines {
+  gap: 23px;
+}
+#app .lab-line {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.lab-line .ds-role {
+  font: 600 14px var(--font-display);
+  letter-spacing: 0;
+}
+#app .ds-mono-label {
+  font-family: var(--font-display);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+}
+.lab-mine .ds-bubble--user {
+  align-self: end;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 14px 4px 14px 14px;
+}
+.lab-mine .ds-msg-head:has(> time:only-child) {
+  display: none;
+}
+#app .lab-prose {
+  font-size: 15px;
+  line-height: 1.78;
+}
+.lab-empty {
+  color: var(--text-muted);
+}
+.lab-bottom {
+  padding: 6px 50px 16px 14px;
+}
+#app .lab-composer {
+  background: var(--bg-card);
+  border-radius: 13px;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 1px 5px #12121d06;
+}
+#app .lab-composer:focus-within {
+  border-color: var(--border-color-hover);
+}
+.lab-composer textarea {
+  min-height: 44px;
+  padding: 12px 14px 4px;
+  font-size: 15px;
+}
+.ds-composer-foot {
+  gap: 4px;
+  padding: 6px 10px;
+}
+.ds-composer-foot .mini:last-child {
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+}
+.lab-main > .lab-desk {
+  margin: 0 50px 0 14px;
+  flex: none;
+}
+.lab-main > .lab-desk:empty {
+  display: none;
+}
+.ds-request-card {
+  border-radius: 12px;
+}
+#app .lab-side {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 11;
+  width: min(460px, 100%);
+  box-shadow: -12px 0 34px #13131a0a;
+}

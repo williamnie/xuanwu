@@ -1,0 +1,436 @@
+/* 看板、项目、设置和窄屏布局。 */
+#app .lab-board {
+  padding: 6px 20px 20px;
+}
+#app .lab-board-bar > h1 {
+  display: none;
+}
+.lab-columns {
+  grid-template-columns: repeat(6, minmax(192px, 1fr));
+  gap: 10px;
+}
+#app .lab-column {
+  background: var(--bg-primary);
+  border: none;
+  border-radius: 12px;
+}
+.lab-column-head {
+  border: none;
+}
+#app .lab-card {
+  border-radius: 9px;
+  border: 1px solid var(--border-light);
+  padding: 12px;
+  gap: 8px;
+}
+#app .lab-card-open {
+  font-size: 14px;
+  font-weight: 550;
+}
+#app .lab-board-filter .ds-chip-select {
+  border-radius: 7px;
+}
+.directory {
+  padding: 16px 30px 40px;
+  width: min(100%, 1050px);
+  margin: 0 auto;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.directory h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 22px;
+  margin: 22px 0 6px;
+}
+.directory h2 svg,
+.project-open svg {
+  height: 28px;
+  width: 28px;
+  color: #5681c5;
+  fill: #5484dc17;
+}
+.directory h3 {
+  margin: 28px 0 8px;
+  font-size: 16px;
+}
+.directory h3 .action {
+  font-weight: 400;
+  font-size: 13px;
+}
+.directory input {
+  width: min(45%, 320px);
+}
+.directory .desk-row,
+.project-grid {
+  border-bottom: 1px solid var(--border-light);
+  padding: 14px 8px;
+  border-radius: 0;
+}
+.project-grid {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(160px, 2fr) minmax(120px, 1fr) minmax(110px, 1fr) 74px 32px;
+  gap: 10px;
+}
+.project-grid > .action {
+  justify-self: start;
+  text-align: left;
+  max-width: 100%;
+}
+.project-grid > :nth-child(4) {
+  padding-inline: 0;
+}
+.project-grid .project-open {
+  padding: 0;
+  gap: 14px;
+}
+.project-open strong {
+  font-weight: 600;
+  font-size: 15px;
+  display: block;
+}
+.project-legend {
+  padding: 9px;
+  border: none;
+  background: var(--bg-primary);
+  border-radius: 8px;
+  margin-top: 18px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.pets {
+  max-width: 780px;
+}
+.skins {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.skins .action {
+  flex-direction: column;
+  padding: 12px 2px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+}
+.skins .action[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--bg-primary);
+}
+.skins img {
+  height: 85px;
+  max-width: 100%;
+  object-fit: contain;
+}
+.switch {
+  border-radius: 20px;
+  height: 21px;
+  width: 36px;
+  padding: 2px;
+  background: var(--text-muted);
+}
+.switch:before {
+  content: "";
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: white;
+}
+.switch[aria-checked="true"] {
+  background: #417cda;
+  justify-content: end;
+}
+#app .lab-settings {
+  width: 100%;
+  max-width: none;
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  margin: 0;
+  border-radius: 0;
+}
+#app .lab-settings-body > * {
+  max-width: 810px;
+  margin: auto;
+}
+#app .lab-categories {
+  background: var(--bg-primary);
+}
+#app .lab-categories button {
+  border-radius: 8px;
+}
+#app.guide .desk-nav,
+.backdrop {
+  display: none;
+}
+@media (min-width: 741px) {
+  #app.collapsed .desk-nav,
+  #app:not(.collapsed) .switcher {
+    display: none;
+  }
+}
+@media (max-width: 980px) {
+  .project-grid {
+    grid-template-columns: minmax(124px, 1.6fr) 105px 65px 28px;
+  }
+  .project-grid > :nth-child(2) {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .desk-nav {
+    display: none;
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 24;
+    width: min(315px, 85vw);
+  }
+  .drawer .desk-nav {
+    display: flex;
+  }
+  .drawer .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    background: #11121b38;
+    z-index: 23;
+    border-radius: 0;
+  }
+  .rail,
+  .project-legend {
+    display: none;
+  }
+  #app[data-page="chat"] .lab-talk,
+  .directory {
+    padding: 12px 15px 16px;
+  }
+  .lab-main > .lab-desk {
+    margin: 0 10px;
+  }
+  .lab-bottom {
+    padding: 6px 10px 12px;
+  }
+  .project-grid:not(.project-legend) {
+    grid-template-columns: minmax(0, 1fr) 56px 26px;
+    padding: 12px 0;
+    gap: 5px;
+  }
+  .project-grid > :nth-child(3) {
+    grid-row: 2;
+    padding-left: 42px;
+    color: var(--text-muted);
+  }
+  .project-grid > :nth-child(4) {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .project-grid > :nth-child(5) {
+    grid-row: 1;
+    grid-column: 3;
+  }
+  .directory .line {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .directory .line .action {
+    font-size: 13px;
+    padding: 6px;
+  }
+  .skins {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  #app .lab-board {
+    padding: 4px 12px 14px;
+  }
+  #app .lab-settings:not(.lab-guide) {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  #app .lab-categories {
+    display: flex;
+    overflow: auto;
+  }
+  #app .lab-categories button {
+    flex: none;
+    width: auto;
+    white-space: nowrap;
+  }
+}
+
+.lab-columns {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(192px, 1fr);
+}
+.lab-board:not(.all-columns)
+  .lab-column:is([data-status="cancelled"], [data-status="queued"]):not(:has(.lab-card)):not([data-drop]) {
+  display: none;
+}
+.lab-board .agent-filter {
+  max-width: 148px;
+}
+.lab-column-head .ds-status-pill {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+.lab-column-head .ds-status-pill::before {
+  height: 12px;
+  width: 12px;
+  box-shadow: none;
+  border: 2px solid var(--text-muted);
+  background: transparent;
+}
+.lab-column[data-status="triage"] .ds-status-pill::before {
+  border-style: dashed;
+}
+.lab-column[data-status="doing"] .ds-status-pill::before {
+  border-color: #488ad8;
+  background: linear-gradient(90deg, #488ad8 50%, transparent 50%);
+}
+.lab-column[data-status="needs_user"] .ds-status-pill::before {
+  border-color: #c98c35;
+}
+.lab-column[data-status="done"] .ds-status-pill::before {
+  border-color: #449366;
+  background: #449366;
+}
+.ds-composer-foot .action:not(.mini) {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+#app[data-page="settings"]:not(.drawer) .desk-nav {
+  display: none;
+}
+
+#app .lab-settings:not(.lab-guide) {
+  border-top: none;
+}
+#app .lab-settings-body > .lab-section {
+  padding: 22px 15px;
+}
+#app .lab-settings-tabs {
+  padding-inline: 24px;
+  overflow-x: auto;
+}
+@media (min-width: 741px) {
+  #app .lab-settings:not(.lab-guide) {
+    grid-template-columns: clamp(212px, 20vw, 280px) minmax(0, 1fr);
+  }
+}
+.appearance {
+  width: min(100%, 810px);
+  padding: 20px 15px;
+  margin-inline: auto;
+  flex: none;
+}
+.appearance h2 {
+  font-size: 16px;
+  margin: 0 0 18px;
+}
+.appearance .line {
+  margin-top: 15px;
+  color: var(--text-muted);
+}
+.looks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+}
+.looks .action {
+  flex-direction: column;
+  font-size: 13px;
+  padding: 2px;
+}
+.preview {
+  height: clamp(58px, 12vh, 110px);
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid #8882;
+  background: linear-gradient(90deg, #eeeef1 26%, #fafafb 26%);
+  position: relative;
+}
+.preview.dark {
+  background: linear-gradient(90deg, #16161a 26%, #252529 26%);
+}
+.preview.auto {
+  background: linear-gradient(90deg, #eeeef1 26%, #fafafb 26%, #242428 50%);
+}
+.preview:before,
+.preview:after,
+.preview i {
+  content: "";
+  position: absolute;
+  left: 36%;
+  right: 15%;
+  top: 43%;
+  height: 6%;
+  border-radius: 8px;
+  background: #92929d65;
+}
+.preview:after {
+  right: 40%;
+  top: 57%;
+}
+.preview i {
+  left: 62%;
+  top: 16%;
+  right: 8%;
+  height: 12%;
+}
+.looks [aria-pressed="true"] .preview {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (max-height: 650px) {
+  .appearance {
+    padding: 10px 12px;
+  }
+  .appearance h2,
+  .appearance .line {
+    display: none;
+  }
+}
+#app .lab-settings-main:has(.appearance:not([hidden])) {
+  overflow-y: auto;
+}
+#app .lab-settings-main:has(.appearance:not([hidden])) .lab-settings-body {
+  overflow: visible;
+}
+#app .lab-settings-main:has(.appearance:not([hidden])) .lab-section {
+  width: min(100%, 810px);
+}
+.related-jobs {
+  flex: none;
+  max-height: 17vh;
+  margin: 0 50px 0 14px;
+  overflow: auto;
+}
+.related-jobs .desk-row {
+  padding: 7px 12px;
+  background: var(--bg-primary);
+  margin-bottom: 5px;
+}
+.context {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding-inline: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#app .lab-bottom {
+  gap: 5px;
+  padding-bottom: 7px;
+}
+
+@media (max-width: 740px) {
+  .related-jobs {
+    margin: 0 10px;
+  }
+}

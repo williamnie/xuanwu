@@ -128,7 +128,7 @@ export function sessionsPanel(tools: Tools) {
   } };
 }
 
-function sessionReply(subjectKey: string, reload: () => Promise<void>) {
+export function sessionReply(subjectKey: string, reload: () => Promise<void>) {
   const input = tag("textarea", "ds-input", { rows: "3", maxlength: "4000" });
   const label = tag("span", "ds-mono-label"), status = note(""), result = note("");
   status.setAttribute("role", "status");
@@ -170,10 +170,12 @@ function sessionReply(subjectKey: string, reload: () => Promise<void>) {
     else bound ||= active?.version ?? "";
     refresh();
   };
-  localize(() => {
+  function show(one: AppAgentSession | undefined) {
+    active = one;
     label.textContent = t("sessionReplyLabel");
     explanation.textContent = t("sessionReplyScope");
-    send.textContent = t("sessionReplySend");
-  });
-  return { root, show(one: AppAgentSession | undefined) { active = one; refresh(); } };
+    if (!send.childElementCount) send.textContent = t("sessionReplySend");
+    refresh();
+  }
+  return { root, input, send, status, result, explanation, show };
 }
