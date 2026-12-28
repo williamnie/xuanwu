@@ -1,5 +1,6 @@
 /**
  * 测试用假 `agy acp`：按 JSON-RPC 行协议模拟 initialize / session/* 与权限回调。
+ * `VERIFY` 照真的 agy 1.6.4：账号没验证时只回一句提示，仍报 end_turn，没有用量；`WARN` 是真干完了、话里带 ⚠；`MANAGED` 回自己带的标记。
  * prompt 文本约定：`CMD:<命令>` 触发 execute 工具及权限请求；`EDIT:<路径>` 触发 edit 工具；`HANG` 挂起直到 session/cancel。
  */
 type Json = Record<string, any>;
@@ -86,6 +87,12 @@ async function prompt(id: number, params: Json): Promise<void> {
   if (text.includes("HANG")) {
     await new Promise<void>((resolve) => hanging.set(sessionId, resolve));
     write({ id, result: { stopReason: "cancelled" } });
+    return;
+  }
+  const only = text.includes("VERIFY") ? "\n⚠ Verification Required\n" : text.includes("WARN") ? "⚠ 有一条用例没跑" : text.includes("MANAGED") ? `managed=${process.env.XUANWU_MANAGED_EXECUTION ?? ""}` : "";
+  if (only) {
+    update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: only } });
+    write({ id, result: { stopReason: "end_turn", ...(text.includes("VERIFY") ? {} : { usage: { inputTokens: 1, outputTokens: 1 } }) } });
     return;
   }
   const command = text.match(/CMD:([^\n]+)/)?.[1]?.trim();

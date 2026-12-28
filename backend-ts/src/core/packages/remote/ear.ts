@@ -1,3 +1,4 @@
+import { agyImage } from "../agySession.ts";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -64,8 +65,8 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
   const mine = (days = DAYS) => sessions.recent(days).filter(one => { try { return look(one).own; } catch { return false; } });
   const find = (agent: string, id: string) => mine().find(one => one.agent === agent && one.id === id);
   const heard = (one: Session): Heard => ({ agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host, title: sessions.title(one), said: redactSensitiveText(look(one).said).slice(-4000), promptAt: one.promptAt, stopAt: one.stopAt, ended: one.endAt > Math.max(one.promptAt, one.stopAt), busy: sessions.busy(one) });
-  /** Codex 忙不忙，送话那一层自己看得准。Claude 开在普通终端里的它看不见，靠 hook 记的。 */
-  const busy = (one: Session) => one.agent === "claude" && sessions.busy(one);
+  /** Codex 忙不忙，送话那一层自己看得准。Claude、agy 开在普通终端里的它看不见，靠 hook 记的。 */
+  const busy = (one: Session) => one.agent !== "codex" && sessions.busy(one);
   function read(agent: string, id: string, withImages = false): Exchange[] | null {
     const one = find(agent, id);
     if (!one) return null;
@@ -81,12 +82,13 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
         last.at = row.at;
       } else turns.push({ assistant: text.slice(-16_000), at: row.at });
     }
-    // 工作台会定时刷新。预览总共最多带 1 MiB，优先最近的图片，绝不按文字里的路径取文件。
+    // 工作台会定时刷新。预览总共最多带 1 MiB，优先最近的图片，绝不按文字里的路径取文件；agy 的只从那段会话自己的上传目录里取。
     const recent = turns.slice(-TURNS);
     let room = 1024 * 1024;
     for (const turn of recent.toReversed()) {
       if (!turn.previews) continue;
-      turn.previews = turn.previews.slice(0, 10).map(src => {
+      turn.previews = turn.previews.slice(0, 10).map(from => {
+        const src = agent === "antigravity" ? agyImage(one.file!, from, room) : from;
         if (src.length > room || !embeddedImage(src)) return "";
         room -= src.length;
         return src;

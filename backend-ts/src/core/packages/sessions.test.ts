@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -236,4 +237,61 @@ test("日报读到超长工具输出时网页仍能响应，跨块的首问和�
     expect(served).toBe(true);
     expect(rows.find(one => one.id === CODEX)).toMatchObject({ request: "查验收结果", result: "已核实" });
   } finally { clearTimeout(timer); }
+});
+
+/** 照 agy 1.6.4 自己存的样子。 */
+const agyRows = (at: (minutes: number) => string) => [
+  { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: at(20), content: "<USER_REQUEST>\n登录页为什么白屏\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 程序塞的\n</ADDITIONAL_METADATA>" },
+  { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: at(19), thinking: "它怎么想的", tool_calls: [{ name: "run_command", args: {} }] },
+  { step_index: 2, source: "MODEL", type: "GENERIC", status: "DONE", created_at: at(18), content: "一大堆输出" },
+  { step_index: 3, source: "SYSTEM", type: "SYSTEM_MESSAGE", status: "DONE", created_at: at(17), content: "<SYSTEM_MESSAGE>系统说的</SYSTEM_MESSAGE>" },
+  { step_index: 4, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: at(16), content: "先查一下路由", tool_calls: [{ name: "run_command", args: {} }] },
+  { step_index: 5, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: at(15), content: "路由写错了，已经改好" },
+];
+const AGY = "0113cde1-569c-4e3f-8cad-965bbe7ce253";
+
+test("主人自己开的 agy：看得到在哪个项目、说了什么、最后怎么答的；程序塞的和它怎么想的不带，日报里也有", async () => {
+  const { home, look, state, pack, core } = await owner();
+  const at = (minutes: number) => new Date(core.clock.now() - minutes * 60_000).toISOString(), dir = join(home, `.gemini/antigravity-cli/brain/${AGY}/.system_generated/logs`);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "transcript_full.jsonl"), when = new Date(at(1));
+  const write = (rows: unknown[]) => { writeFileSync(file, rows.map(row => `${JSON.stringify(row)}\n`).join("")); utimesSync(file, when, when); };
+  write(agyRows(at));
+  state("antigravity", AGY, join(home, "网站"), 20);
+  expect(pack.working().find(one => one.id === AGY)).toEqual({ id: AGY, who: "Antigravity", cwd: join(home, "网站"), title: "登录页为什么白屏" });
+  state("antigravity", AGY, join(home, "网站"), 20, 15);
+  expect(pack.working().map(one => one.id)).not.toContain(AGY);
+  const one = await look({ session: AGY.slice(0, 8) });
+  for (const part of ["登录页为什么白屏", "Antigravity", "路由写错了，已经改好"]) expect(one).toContain(part);
+  for (const part of ["程序塞的", "它怎么想的", "一大堆输出", "系统说的", "USER_REQUEST"]) expect(one).not.toContain(part);
+  const sessions = openSessions({ home, rules: () => ({}), now: () => core.clock.now() }), mine = () => sessions.recent(7).find(row => row.id === AGY)!;
+  expect(sessions.byOwner(mine())).toBe(true);
+  const end = core.clock.now();
+  expect((await sessions.daily([end - 3600_000, end + 1])).find(row => row.id === AGY)).toMatchObject({ agent: "antigravity", request: "登录页为什么白屏", result: "路由写错了，已经改好" });
+  // 全程只有别的 AI 在叫它的，不算主人的。
+  write([{ ...agyRows(at)[0], content: "<USER_REQUEST>\n[ocs wake] 有新消息\n</USER_REQUEST>" }]);
+  expect(openSessions({ home, rules: () => ({}), now: () => core.clock.now() }).byOwner(mine())).toBe(false);
+});
+
+test("主人在 agy 里按 Esc 打断，hook 不会记停下：看它自己的会话总表，不再当成还在干活；再说一句又算在干活", async () => {
+  const { home, state, pack, core } = await owner();
+  const at = (minutes: number) => new Date(core.clock.now() - minutes * 60_000).toISOString(), root = join(home, ".gemini/antigravity-cli"), dir = join(root, `brain/${AGY}/.system_generated/logs`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "transcript_full.jsonl"), `${JSON.stringify(agyRows(at)[0])}\n`);
+  const working = () => pack.working().some(one => one.id === AGY);
+  state("antigravity", AGY, join(home, "网站"), 5);
+  expect(working()).toBe(true);
+  const db = new Database(join(root, "conversation_summaries.db"));
+  db.run("create table conversation_summaries (conversation_id text primary key, status text, last_user_input_time datetime)");
+  const table = (status: string, input: number) => db.run("insert or replace into conversation_summaries values (?, ?, ?)", [AGY, `CASCADE_RUN_STATUS_${status}`, at(input).replace("T", " ").replace("Z", "000000+00:00")]);
+  // 表里还是上一轮的，这一轮刚开始。
+  table("IDLE", 30);
+  expect(working()).toBe(true);
+  table("RUNNING", 30);
+  expect(working()).toBe(true);
+  table("IDLE", 5);
+  expect(working()).toBe(false);
+  state("antigravity", AGY, join(home, "网站"), 1);
+  expect(working()).toBe(true);
+  db.close();
 });

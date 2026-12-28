@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AppCard, checkAppContract } from "../../../app/appContract.ts";
@@ -133,6 +133,32 @@ test("工作台只预览用户消息内嵌的图片，不访问路径或网址�
   const key = `codex:${CODEX}`;
   expect(await o.page().show!(key)).toMatchObject({ turns: [{ user: expect.stringContaining("看这几张图"), previews: ["", "", "", png, ""] }] });
   expect((await o.session(key)).turns[0]).not.toHaveProperty("previews");
+});
+
+test("agy 会话：主人发过的图看得到，只认这段会话自己的上传目录；工作台带图回话时原图一起送去", async () => {
+  const { o, uploads } = await withUploads();
+  const id = "0113cde1-569c-4e3f-8cad-965bbe7ce253", brain = join(o.home, ".gemini/antigravity-cli/brain", id), own = join(brain, ".user_uploaded");
+  for (const dir of [own, join(brain, ".system_generated/logs")]) mkdirSync(dir, { recursive: true });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  writeFileSync(join(own, "图.png"), png);
+  writeFileSync(join(own, "大.png"), Buffer.alloc(1_100_000));
+  writeFileSync(join(o.home, "私事/合同.png"), png);
+  symlinkSync(join(o.home, "私事/合同.png"), join(own, "链接.png"));
+  const uris = [join(own, "图.png"), `file://${join(own, "图.png")}`, join(own, "大.png"), join(own, "链接.png"), join(own, "../../../../../私事/合同.png"), join(o.home, "私事/合同.png"), "https://example.org/a.png"];
+  writeFileSync(join(brain, ".system_generated/logs/transcript_full.jsonl"), [
+    { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", created_at: iso(START), content: "<USER_REQUEST>\n看图\n</USER_REQUEST>", media: uris.map(uri => ({ mime_type: "image/png", uri })) },
+    { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", created_at: iso(START + 1000), content: "看到了" },
+  ].map(row => `${JSON.stringify(row)}\n`).join(""));
+  o.hook("antigravity", id, "网站", START, START + 1000);
+  await o.beat();
+  const seen = `data:image/png;base64,${png.toString("base64")}`;
+  const { subject_key, version, turns } = await o.session(`antigravity:${id}`);
+  expect(turns[0]).not.toHaveProperty("previews");
+  expect(await o.page().show!(subject_key!)).toMatchObject({ turns: [{ user: "看图", assistant: "看到了", previews: [seen, seen, "", "", "", "", ""] }] });
+  const file = await uploads.add(new File([png], "图.png"));
+  await o.reply(subject_key!, version!, "再看这张", "agy-picture", "desktop", () => true, { files: [file.id] });
+  await o.beat();
+  expect(o.mouth.sent[0].images).toHaveLength(1);
 });
 
 test("会话正文先清理末尾引用再截取，超长记忆出处不会挤掉答复", async () => {
@@ -439,4 +465,25 @@ test("主动打开会话列表要等本次刷新，不把上次空名单继续�
   o.unplug(true);
   const phone = await o.phone().ask("agent-sessions");
   expect((phone?.value as AppAgentSessionList).sessions).toEqual([]);
+});
+
+test("自己开的 agy 停下来也有卡片，接着用的命令是对的；还在干活时先不送，停下来原话送进去", async () => {
+  const AGY = "0113cde1-569c-4e3f-8cad-965bbe7ce253", key = `antigravity:${AGY}`;
+  const o = await open(), dir = join(o.home, `.gemini/antigravity-cli/brain/${AGY}/.system_generated/logs`);
+  mkdirSync(dir, { recursive: true });
+  const row = (type: string, content: string) => ({ source: type === "USER_INPUT" ? "USER_EXPLICIT" : "MODEL", type, status: "DONE", created_at: iso(clock), content });
+  writeFileSync(join(dir, "transcript_full.jsonl"), [row("USER_INPUT", "<USER_REQUEST>\n查白屏\n</USER_REQUEST>"), row("PLANNER_RESPONSE", "改好了，要我提交吗？")].map(one => `${JSON.stringify(one)}\n`).join(""));
+  clock += MIN;
+  o.hook("antigravity", AGY, "网站", clock);
+  await o.beat();
+  expect((await o.say("先别提交", undefined, key)).status).toBe("sending");
+  await o.beat();
+  expect(o.mouth.sent).toEqual([]);
+  o.hook("antigravity", AGY, "网站", clock, clock + 1000);
+  for (let i = 0; i < 50 && !o.mouth.sent.length; i++) await o.beat(1);
+  expect(o.mouth.sent).toMatchObject([{ agent: "antigravity", session_id: AGY, text: "先别提交" }]);
+  o.mouth.now = { status: "completed", text: "好" };
+  const session = await o.session(key);
+  expect(session).toMatchObject({ agent: "antigravity", project: "网站", title: "查白屏", resume_command: `agy --resume ${AGY}` });
+  expect(session.turns[0]).toMatchObject({ user: "查白屏", assistant: "改好了，要我提交吗？" });
 });

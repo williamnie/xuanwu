@@ -21,6 +21,7 @@ import { qoderFactory } from "../../providers/qoder/factory.ts";
 import { asProviderId, type ExecutorProvider, type ProviderEvent, type ProviderRunInput, type SessionRef } from "../../providers/types.ts";
 import type { ExternalSessionProvider } from "../../app/sessionContinuationExecutor.ts";
 import type { CodexThreadTitleGenerator } from "../../providers/codex/threadNaming.ts";
+import { agyAccount } from "./agyAccount.ts";
 import type { Coder, MakeTitle, Mode, Speed } from "./code.ts";
 import { inspectSession, waitingStatus } from "./codeSession.ts";
 import { quota } from "./issues/quota.ts";
@@ -85,6 +86,7 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
   const configured = () => Object.fromEntries(Object.entries(configs).map(([id, config]) => [id, { ...config, enabled: !!installed(OLD.find(one => one.provider === id)!.bin), env: { ...config.env, PATH: ownPath(), XUANWU_SEARCH_KEY: "" } }]));
   await registry.startConfigured(configured());
   const { problem, rpc, look } = herdr();
+  const account = agyAccount();
   const sweep = sweeper(dir, rpc);
   const others = Object.entries(KINDS).filter(([id, { bin = id }]) => installed(bin));
   const timer = others.length && !problem() ? setInterval(() => void sweep().catch(() => undefined), 5 * 60_000) : undefined;
@@ -96,7 +98,7 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
         const { instance, failure, runtimeStatus } = registry.describe(asProviderId(provider));
         // Pi 每问一次都要起一个进程，用启动时问到的。
         const status = id === "pi" ? runtimeStatus : instance?.runtimeStatus?.() ?? runtimeStatus;
-        const why = !instance || status?.ready === false ? status?.reason ?? failure?.message ?? "没起来" : undefined;
+        const why = !instance || status?.ready === false ? status?.reason ?? failure?.message ?? "没起来" : id === "agy" ? account.problem() : undefined;
         if (!instance) return { id, name, problem: () => why, run: () => { throw new Error(why); } };
         return { ...coderOf(instance, () => pickedOf(settings(), id), titles), problem: () => why };
       });
@@ -107,6 +109,7 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
     // 在跑的不碰，只把刚装上的起起来。
     async refresh() {
       look();
+      void account.look();
       await Promise.all(Object.entries(configured()).map(async ([name, config]) => { const id = asProviderId(name); if (config.enabled && !registry.describe(id).instance) await registry.setEnabled(id, true, config); }));
     },
     stop: () => { clearInterval(timer); return registry.stopAll(); },

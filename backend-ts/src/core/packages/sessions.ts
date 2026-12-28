@@ -5,11 +5,12 @@ import { displayTitleLine } from "../../app/agentSessionSummary.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { uuidV7DateParts } from "../../providers/codex/rolloutRecoveryPaths.ts";
 import { DAY, MINUTE, stamp } from "../clock.ts";
+import { agyFile, agyIdle, agyRow } from "./agySession.ts";
 import type { Package } from "../package.ts";
 import { brief, clean } from "./daily/privacy.ts";
 import { FileDoor, type FileRules } from "./files.ts";
 
-const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex" };
+const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 const TAIL = 256 * 1024;
 const MAX = 40_000_000;
 /** 程序替他塞进去的，不是他打的字。 */
@@ -71,19 +72,25 @@ export async function* chunks(file: string, archive?: string) {
     if (length && length <= MAX) yield Buffer.concat(pending, length).toString("utf8");
   } finally { closeSync(fd); }
 }
-function rows(text: string): Array<Record<string, any>> {
-  return text.split("\n").flatMap(line => { if (!line.startsWith("{")) return []; try { return [JSON.parse(line)]; } catch { return []; } });
+function rows(text: string, agent = ""): Array<Record<string, any>> {
+  const all = text.split("\n").flatMap(line => { if (!line.startsWith("{")) return []; try { return [JSON.parse(line)]; } catch { return []; } });
+  return agent === "antigravity" ? all.flatMap(agyRow) : all;
 }
+/** 一行里有这个，才可能是主人或者它说的话。 */
+const SPOKE: Record<string, [owner: string, ai: string]> = { antigravity: ['"USER_INPUT"', '"PLANNER_RESPONSE"'] };
+const spokeOf = (agent: string) => SPOKE[agent] ?? ['"user"', '"assistant"'];
 /** 主人打的字和它答的话。命令输出、它怎么想的都不要。 */
 function talk(agent: string, all: Array<Record<string, any>>, withImages = false): Said[] {
+  const codex = agent === "codex";
   return all.flatMap(row => {
-    const message = agent === "claude" ? row.message : row.payload;
-    if (agent === "claude" ? row.isMeta || row.isSidechain || (row.type !== "user" && row.type !== "assistant") : row.type !== "response_item" || message?.type !== "message") return [];
+    const message = codex ? row.payload : row.message;
+    if (!codex ? row.isMeta || row.isSidechain || (row.type !== "user" && row.type !== "assistant") : row.type !== "response_item" || message?.type !== "message") return [];
     const owner = message?.role === "user";
     if (!owner && message?.role !== "assistant") return [];
     const parts = typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content ?? []) as Array<Record<string, any>>;
     const text = parts.filter(one => ["text", "input_text", "output_text"].includes(one.type)).map(one => String(one.text ?? "")).filter(one => !owner || !STUFFED.test(one)).join("\n").trim();
-    const previews = withImages && owner && agent === "codex"
+    // agy 的图存在它自己的目录里，这里只带位置，要看的时候再读。
+    const previews = !withImages || !owner ? [] : agent === "antigravity" ? (message.media as string[] | undefined ?? []).slice(0, 10) : codex
       ? parts.filter(one => one.type === "input_image").slice(0, 10).map(one => typeof one.image_url === "string" ? one.image_url : "")
       : [];
     return text ? [{ at: Date.parse(row.timestamp) || 0, owner, text, ...(previews.length ? { previews } : {}) }] : [];
@@ -94,16 +101,17 @@ function talk(agent: string, all: Array<Record<string, any>>, withImages = false
 const program = (agent: string, head: Array<Record<string, any>>) => agent === "claude" ? head.some(row => String(row.entrypoint ?? "").startsWith("sdk")) : head.some(({ type, payload }) => type === "session_meta" && (payload?.source === "exec" || payload?.thread_source === "subagent" || payload?.originator === "xuanwu" || typeof payload?.source === "object"));
 /** 这一段里有没有主人打的字。先在原文里找带 user 的行，别的不拆：一段能有几十兆。 */
 function spoken(agent: string, text: Buffer): boolean {
-  for (let at = text.indexOf('"role":"user"'); at >= 0;) {
+  const mark = agent === "antigravity" ? SPOKE.antigravity[0] : '"role":"user"';
+  for (let at = text.indexOf(mark); at >= 0;) {
     const from = text.lastIndexOf(10, at) + 1, next = text.indexOf(10, at), to = next < 0 ? text.length : next;
-    if (talk(agent, rows(text.toString("utf8", from, to))).some(row => row.owner)) return true;
-    at = text.indexOf('"role":"user"', to);
+    if (talk(agent, rows(text.toString("utf8", from, to), agent)).some(row => row.owner)) return true;
+    at = text.indexOf(mark, to);
   }
   return false;
 }
 
 /**
- * 主人自己在 Codex、Claude 里干的活。只读：靠装好的 hook 在本机留的记录知道有哪些会话，再读它们自己存的对话。
+ * 主人自己在 Codex、Claude、agy 里干的活。只读：靠装好的 hook 在本机留的记录知道有哪些会话，再读它们自己存的对话。
  * 玄武派出去的不在里面，hook 不记那些。
  */
 export function openSessions(options: SessionsOptions) {
@@ -143,7 +151,7 @@ export function openSessions(options: SessionsOptions) {
     const known = files.get(id);
     if (known && existsSync(known)) return known;
     if (gone.has(id)) return undefined;
-    const found = agent === "claude" ? claudeFile(id, cwd) : codexFile(id);
+    const found = agent === "claude" ? claudeFile(id, cwd) : agent === "codex" ? codexFile(id) : [agyFile(home, id)].find(file => existsSync(file));
     if (found) files.set(id, found); else if (old) gone.add(id); // 早就停了还找不到的，不用次次再找
     return found;
   }
@@ -167,7 +175,7 @@ export function openSessions(options: SessionsOptions) {
     if (!existsSync(hooks)) return [];
     const since = options.now() - days * DAY, rules = options.rules();
     return readdirSync(hooks).flatMap(name => {
-      const agent = /^state-(claude|codex)-.+\.json$/.exec(name)?.[1];
+      const agent = /^state-(claude|codex|antigravity)-.+\.json$/.exec(name)?.[1];
       if (!agent || !name.startsWith(`state-${agent}-${start}`)) return [];
       try {
         const state = noted(name);
@@ -210,7 +218,7 @@ export function openSessions(options: SessionsOptions) {
       let text = "";
       if (agent === "claude") { const named = rows(part(file, "tail")).filter(row => row.type === "custom-title" || row.type === "ai-title"); text = named.findLast(row => row.customTitle)?.customTitle ?? named.at(-1)?.aiTitle ?? ""; }
       if (!text) {
-        for (const row of talk(agent, rows(part(file, "head")))) {
+        for (const row of talk(agent, rows(part(file, "head"), agent))) {
           if (!row.owner) continue;
           text = displayTitleLine(row.text);
           if (text) break;
@@ -239,7 +247,7 @@ export function openSessions(options: SessionsOptions) {
     } catch { return 0; }
   }
   /** 打断或关掉以后，主人又说了话就不算断。 */
-  const cut = (one: Session) => Math.max(one.endAt, cutAt(one)) >= one.promptAt;
+  const cut = (one: Session) => one.agent === "antigravity" && one.promptAt > one.stopAt && agyIdle(home, one.id, one.promptAt) || Math.max(one.endAt, cutAt(one)) >= one.promptAt;
   /**
    * Codex 桌面版每答完一轮，会在同一个目录里另起一个临时会话，只有开工、没有停下，也不存对话文件。
    * 把它算成在干活，主人的 Codex 一答完，这个项目反而要白等 15 分钟才能派活。
@@ -257,9 +265,10 @@ export function openSessions(options: SessionsOptions) {
         if (program(agent, rows(archive?.slice(0, TAIL) ?? part(file, "head")))) continue;
         const days = new Map<number, DailySession>();
         let request = "", last: DailySession | undefined;
+        const marks = spokeOf(agent);
         for await (const chunk of chunks(file, archive)) for (const line of chunk.split("\n")) {
-          if (!line.includes('"user"') && !line.includes('"assistant"')) continue;
-          const [raw] = rows(line);
+          if (!marks.some(mark => line.includes(mark))) continue;
+          const [raw] = rows(line, agent);
           if (!raw) continue;
           const [row] = talk(agent, [raw]);
           if (!row?.at || row.at >= bounds.at(-1)!) continue;
@@ -270,7 +279,7 @@ export function openSessions(options: SessionsOptions) {
           const start = bounds.findLast(at => at <= row.at)!;
           const item = days.get(start) ?? { start, id, agent, cwd: door.short(one.cwd), request, result: "" };
           // 新要求会使上一轮的结果失效。过程消息和被打断时的半句都不能算最终答复。
-          const final = agent === "claude" ? raw.message.stop_reason === "end_turn" : raw.payload.phase === "final_answer";
+          const final = agent === "codex" ? raw.payload.phase === "final_answer" : raw.message.stop_reason === "end_turn";
           const stopped = one.stopAt >= one.promptAt && row.at >= one.promptAt && one.stopAt < bounds[bounds.indexOf(start) + 1];
           const progress = raw.payload?.phase === "commentary" || raw.message?.stop_reason === "tool_use";
           item.result = !row.owner && !progress && (final || stopped) ? brief(clean(row.text), 1600) : "";
@@ -289,17 +298,17 @@ export function openSessions(options: SessionsOptions) {
   }
   return {
     daily, recent, title, busy, cut, /** 一段对话存在哪个文件里，不管是谁开的。 */ fileOf: (agent: string, id: string, cwd: string) => fileOf(agent, id, cwd, false), short: (path: string) => door.short(path),
-    said: ({ agent, file }: Session, from: "head" | "tail" | "all", withImages = false) => file ? talk(agent, rows(part(file, from)), withImages) : [],
+    said: ({ agent, file }: Session, from: "head" | "tail" | "all", withImages = false) => file ? talk(agent, rows(part(file, from), agent), withImages) : [],
     /** 是主人自己开着聊的：不是 codex exec、claude -p、子 agent、玄武派的，也不是全程只有别的 AI 在叫它。 */
     byOwner(one: Session): boolean {
       const { agent, file, id } = one;
       if (!file) return false;
-      if (file.endsWith(".zst")) { const all = rows(part(file, "all")); return !program(agent, all) && talk(agent, all).some(row => row.owner); }
+      if (file.endsWith(".zst")) { const all = rows(part(file, "all"), agent); return !program(agent, all) && talk(agent, all).some(row => row.owner); }
       const { size } = statSync(file), start = bytes(file, 0, Math.min(size, 2048)).toString("latin1");
       let seen = judged.get(id);
       // 文件换了一份，从头看。
       if (!seen || seen.upto > size || !start.startsWith(seen.start)) {
-        const head = rows(part(file, "head"));
+        const head = rows(part(file, "head"), agent);
         judged.set(id, seen = { start, upto: Math.max(0, size - MAX), own: program(agent, head) ? false : talk(agent, head).some(row => row.owner) || undefined });
       }
       if (seen.own !== undefined) return seen.own;
@@ -327,7 +336,7 @@ export function sessionsPackage(options: SessionsOptions): Package & Pick<Return
     working: () => recent(1).filter(busy).map(one => ({ id: one.id, who: NAMES[one.agent], cwd: one.cwd, title: title(one) })),
     worked: days => recent(days).map(one => ({ cwd: one.cwd, at: Math.max(one.promptAt, one.stopAt) })),
     now: () => ({ label: "主人自己的 AI 会话（他自己开的，不归你管，具体的用 look_sessions 看）", rows: recent(1).filter(one => one.file).slice(0, 6).map(line) }),
-    actions: [{ name: "look_sessions", level: "look", description: "看主人自己在这台电脑的 Codex、Claude 里做了什么。不写 session 就列出最近的会话；写了就翻那一个，看他说了什么、AI 最后怎么答的。他问“我上午在弄什么”“那边做到哪了”，或者要接着他自己没做完的事时用。",
+    actions: [{ name: "look_sessions", level: "look", description: "看主人自己在这台电脑的 Codex、Claude、Antigravity（agy）里做了什么。不写 session 就列出最近的会话；写了就翻那一个，看他说了什么、AI 最后怎么答的。他问“我上午在弄什么”“那边做到哪了”，或者要接着他自己没做完的事时用。",
       params: Type.Object({ session: Type.Optional(Type.String({ description: "会话编号，写开头一段就行" })), project: Type.Optional(Type.String({ description: "只列哪个项目的，写目录名" })), days: Type.Optional(Type.Integer({ description: "往回看几天，不写是 7 天", minimum: 1, maximum: 60 })) }),
       preview: args => args.session ? `看主人的会话 ${args.session}` : "看主人自己的 AI 会话",
       async run({ session, project, days = session ? 60 : 7 }, _id, _signal, log) {

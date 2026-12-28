@@ -23,7 +23,8 @@ const levels: Record<string, string> = {
 };
 
 // 仅格式化常见的模型名，自定义 ID 和实际发送值保持原样。
-function displayName(id: string) {
+function displayName(id: string, name?: string) {
+  if (name) return name;
   if (["sonnet", "opus", "haiku"].includes(id)) return "Claude " + id[0].toUpperCase() + id.slice(1);
   return id.replace(
     /^gpt-(\d+(?:\.\d+)?)(?:-(sol|astra|mini|codex|pro))?$/,
@@ -59,35 +60,41 @@ export function agentSettings(change: (next: ReplySettings) => void) {
     if (snapshot === signature) return !hint.hidden;
     snapshot = signature;
     const codex = s.agent === "codex",
-      supported = codex || s.agent === "claude";
+      // agy 的思考强度写在模型名里，只有模型一栏。
+      agy = s.agent === "antigravity",
+      supported = codex || agy || s.agent === "claude";
+    const both = agy ? "模型" : "模型与思考强度",
+      what = agy ? "模型" : "模型和思考强度";
     const choices = can?.models;
     const selected = choices?.find((m) => m.id === settings.model);
     const problem = Object.values(settings).some(Boolean) && settingsProblem(s.agent, settings, choices);
     warning.textContent = problem || "";
     hint.hidden = !problem;
-    const label = settings.model ? displayName(settings.model) : agentName(s.agent);
+    const label = settings.model ? displayName(settings.model, selected?.name) : agentName(s.agent);
     const level = settings.effort ? levels[settings.effort] : "默认";
     const fast = settings.speed === "fast";
-    trigger.title = [settings.model || "沿用原模型", "思考强度 · " + level, fast && "Fast", "沿用原会话权限"]
+    trigger.title = [settings.model || "沿用原模型", !agy && "思考强度 · " + level, fast && "Fast", "沿用原会话权限"]
       .filter(Boolean)
       .join(" · ");
     trigger.setAttribute(
       "aria-label",
-      [supported ? "模型与思考强度" : "会话信息", label, level, fast && "Fast"].filter(Boolean).join(" · "),
+      [supported ? both : "会话信息", label, !agy && level, fast && "Fast"].filter(Boolean).join(" · "),
     );
     trigger.replaceChildren(
       tag("span", "cut", {}, label),
-      ...(supported ? [tag("span", "agent-depth", {}, level)] : []),
+      ...(supported && !agy ? [tag("span", "agent-depth", {}, level)] : []),
       ...(fast ? [icon("zap", 14)] : []),
       icon("chevron-down", 13),
     );
     if (!choices || !supported) {
       const reason =
         can?.delivery === "live"
-          ? "请在原窗口调整模型和思考强度。"
-          : can?.busy || !can?.can_reply
-            ? "等这一轮结束后再调整设置。"
-            : "请更新原电脑上的玄武，再调整模型和思考强度。";
+          ? `请在原窗口调整${what}。`
+          : can?.held_by && can.reason
+            ? can.reason
+            : can?.busy || !can?.can_reply
+              ? "等这一轮结束后再调整设置。"
+              : `请更新原电脑上的玄武，再调整${what}。`;
       menu.replaceChildren(tag("div", "agent-caption", {}, supported ? reason : "沿用原会话设置。"));
       return !!problem;
     }
@@ -135,12 +142,12 @@ export function agentSettings(change: (next: ReplySettings) => void) {
       {},
       option("沿用原模型", !settings.model, () => setModel()),
       ...choices.map((m) => {
-        const button = option(displayName(m.id), settings.model === m.id, () => setModel(m.id));
+        const button = option(displayName(m.id, m.name), settings.model === m.id, () => setModel(m.id));
         button.title = m.id;
         return button;
       }),
-      other,
-      field,
+      // agy 只认它列出来的，填别的没用。
+      ...(agy && choices.length ? [] : [other, field]),
     );
     const strengths = tag(
       "div",
@@ -161,7 +168,10 @@ export function agentSettings(change: (next: ReplySettings) => void) {
       strengths.hidden = !depth;
     }
     select(reasoning);
-    menu.replaceChildren(tag("div", "line agent-setting-tabs", {}, modelTab, effortTab), models, strengths);
+    if (agy) models.hidden = false;
+    menu.replaceChildren(
+      ...(agy ? [models] : [tag("div", "line agent-setting-tabs", {}, modelTab, effortTab), models, strengths]),
+    );
     if (codex) {
       const speed = action("Fast", () => choose({ ...settings, speed: fast ? "standard" : "fast" }));
       speed.classList.add("agent-speed");

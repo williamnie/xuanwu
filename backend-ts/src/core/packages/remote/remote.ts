@@ -24,13 +24,14 @@ interface Note { extras?: ReplyExtras; prompt?: string; images?: string[]; displ
 interface Book { /** 插件什么时候接上的，之前停着的不补提。 */ since: number; /** 每个会话看到哪一刻了。 */ seen: Record<string, number>; notes: Note[] }
 interface Options { attachments?(): Attachments; dir: string; now(): number; sites(): Site[]; project?(machine: string, cwd: string): number | undefined; /** 多久问一遍各台电脑，毫秒。 */ pace?: number; /** 第几次没成，隔多久再试。 */ wait?(tries: number): number }
 
-const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex" };
+const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 const QUIET = 2 * MINUTE, PATIENT = 10 * MINUTE;
 const over = (note: Note) => note.status === "completed" || note.status === "failed";
 const words = (error: unknown) => error instanceof Error ? error.message : String(error);
 const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 const keyOf = (one: Heard) => `${one.agent}:${one.id}`;
-const resume = (one: Heard) => one.agent === "claude" ? `claude --resume ${one.id}` : `codex resume ${one.id}`;
+const RESUME: Record<string, string> = { claude: "claude --resume", codex: "codex resume", antigravity: "agy --resume" };
+const resume = (one: Heard) => `${RESUME[one.agent]} ${one.id}`;
 
 /** 拔掉时忘掉“从什么时候算起”，下次接上从那时起算。 */
 export function forget(dir: string): void {
@@ -39,7 +40,7 @@ export function forget(dir: string): void {
 }
 
 /**
- * 遥控：主人自己开的 Codex、Claude 停下来，手机和桌宠告诉他一声；他回一句，原话送进那个会话。不经过模型，玄武也插不进话。
+ * 遥控：主人自己开的 Codex、Claude、agy 停下来，手机和桌宠告诉他一声；他回一句，原话送进那个会话。不经过模型，玄武也插不进话。
  * 设计见 docs/architecture/xuanwu/remote-control.md。
  */
 export function remotePackage(o: Options): Package {
@@ -150,7 +151,7 @@ export function remotePackage(o: Options): Package {
         const files = await deliverFiles(o.attachments!(), note.extras.files, there, active);
         if (!active()) throw new Refused("会话连接已变");
         note.prompt = [note.text, ...files.lines].filter(Boolean).join("\n");
-        if (files.images.length && target.agent === "codex") note.images = files.images;
+        if (files.images.length && ["codex", "antigravity"].includes(target.agent)) note.images = files.images;
       } catch {
         return apply(note, { status: "failed", reason: "附件没能传到原电脑，这句没送。请检查连接和文件后重试。" });
       }

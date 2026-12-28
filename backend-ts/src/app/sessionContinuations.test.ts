@@ -7,7 +7,7 @@ import { recordAgentSessionReport, readAgentSession } from "./externalAgentSessi
 import { SessionContinuations } from "./sessionContinuations.ts";
 import { NativeSessionContinuationExecutor } from "./sessionContinuationExecutor.ts";
 import { resolveContinuationPath } from "./nativeSessionPaths.ts";
-import { sessionOwner, type ContinuationUpdate } from "./sessionContinuationTypes.ts";
+import { sessionOwner, type ContinuationCapability, type ContinuationUpdate } from "./sessionContinuationTypes.ts";
 import { EventBus } from "../events/bus.ts";
 import { NodeHub } from "../nodes/hub.ts";
 import { nodeExecutionHandlers } from "../nodes/nodeExecutor.ts";
@@ -210,7 +210,9 @@ test("pi-coding-agent and antigravity sessions can be inspected and continued vi
           readSession: async () => ({ cwd, isRunning: false }),
           sendSessionMessage: async (input: any) => {
             sent.push(input.prompt);
-            input.onEvent?.({ provider: agent, type: "text", text: `${agent} 复核完成`, session: { provider: agent, sessionId: id, turnId: "t-1" } });
+            // agy 的话是一段段整的，不是 text 事件。
+            if (agent === "antigravity") for (const text of ["先看一眼", "antigravity 复核完成"]) input.onEvent?.({ provider: agent, type: "raw", raw: { method: "item/completed", payload: JSON.stringify({ item: { type: "agentMessage" } }) }, text, session: { provider: agent, sessionId: id, turnId: "t-1" } });
+            else input.onEvent?.({ provider: agent, type: "text", text: `${agent} 复核完成`, session: { provider: agent, sessionId: id, turnId: "t-1" } });
             input.onEvent?.({ provider: agent, type: "done", session: { provider: agent, sessionId: id, turnId: "t-1" } });
             return { provider: agent, provider_session_id: id, sessionId: id, turn_id: "t-1" };
           }
@@ -220,8 +222,41 @@ test("pi-coding-agent and antigravity sessions can be inspected and continued vi
     expect(await executor.inspect({ agent, session_id: id, cwd })).toMatchObject({ can_reply: true, busy: false, delivery: "resume" });
     const result = await executor.send({ agent, session_id: id, cwd, message_id: crypto.randomUUID(), text: "继续排查" }, update => updates.push(update));
     expect(sent).toEqual(["继续排查"]);
-    expect(result).toMatchObject({ status: "completed", text: `${agent} 复核完成` });
+    const text = agent === "antigravity" ? "先看一眼\n\nantigravity 复核完成" : `${agent} 复核完成`;
+    expect(result).toMatchObject({ status: "completed", text });
     expect(updates.map(u => u.status)).toContain("running");
-    expect(updates.at(-1)).toMatchObject({ status: "completed", text: `${agent} 复核完成` });
+    expect(updates.at(-1)).toMatchObject({ status: "completed", text });
   }
+});
+
+test("agy 会话能选模型、能带图；窗口开着时送进窗口，不带设置和图；在普通终端里开着时不送并说清楚", async () => {
+  const cwd = await realpath(await directory()), id = crypto.randomUUID(), work = join(cwd, "work"), picture = join(work, "图.png");
+  await mkdir(work);
+  await writeFile(picture, "图");
+  let can: ContinuationCapability = { can_reply: true, busy: false, delivery: "resume" };
+  const sent: Array<Record<string, unknown>> = [];
+  const executor = new NativeSessionContinuationExecutor({
+    stateDir: join(cwd, "state"), attachmentWork: work, resolveAllowedPath: async path => path,
+    providers: () => ({ antigravity: {
+      id: "antigravity", capabilities: [], runtimeStatus: () => ({ ready: true }), readSession: async () => ({ cwd, isRunning: false }),
+      listModels: async () => [{ id: "gemini-4-neon-low", model: "gemini-4-neon-low", displayName: "Gemini Neon (Low)", supportedReasoningEfforts: [] }],
+      sendSessionMessage: async () => { throw new Error("主人自己的会话不走这里"); },
+      inspectExternalSession: async () => can,
+      sendExternalSessionMessage: async (input: any) => { sent.push(input); input.onEvent?.({ provider: "antigravity", type: "done", session: { provider: "antigravity", sessionId: id } }); return {}; },
+    } as any }),
+  });
+  const target = { agent: "antigravity" as const, session_id: id, cwd };
+  const send = (more: object = {}) => executor.send({ ...target, message_id: crypto.randomUUID(), text: "看图", images: [picture], ...more }, () => undefined);
+  expect(await executor.inspect(target, true)).toMatchObject({ delivery: "resume", models: [{ id: "gemini-4-neon-low", name: "Gemini Neon (Low)" }] });
+  expect(await send({ settings: { model: "gemini-4-neon-low" } })).toMatchObject({ status: "completed" });
+  expect(sent.at(-1)).toMatchObject({ model: "gemini-4-neon-low", images: [{ type: "localImage", path: picture }] });
+  can = { can_reply: true, busy: false, delivery: "live" };
+  expect(await executor.inspect(target, true)).not.toHaveProperty("models");
+  expect(await send({ settings: { model: "gemini-4-neon-low" } })).toMatchObject({ status: "failed", reason: expect.stringContaining("沿用原设置") });
+  expect(await send()).toMatchObject({ status: "completed" });
+  expect(sent.at(-1)).not.toHaveProperty("images");
+  can = { can_reply: false, held_by: "terminal", reason: "在终端里开着" };
+  expect(await executor.inspect(target)).toMatchObject({ can_reply: false, held_by: "terminal", reason: "在终端里开着" });
+  expect(await send()).toMatchObject({ status: "failed", reason: "在终端里开着" });
+  expect(sent).toHaveLength(2);
 });

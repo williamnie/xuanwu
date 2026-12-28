@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { splitCommand } from "../../config/envSources.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { managedExecutionEnvironment } from "../managedExecution.ts";
 
 /**
  * Antigravity CLI（agy）ACP transport：`agy acp` 是 Agent Client Protocol 的 JSON-RPC 2.0 stdio 服务。
@@ -151,7 +152,7 @@ export class AcpTransport {
     this.initializeResult = undefined;
     const child = spawn(command, [...baseArgs, ...(this.options.args ?? [])], {
       cwd: cleanString(this.options.cwd) || undefined,
-      env: { ...process.env, ...(this.options.env ?? {}) },
+      env: managedExecutionEnvironment({ ...process.env, ...(this.options.env ?? {}) }),
       stdio: ["pipe", "pipe", "pipe"]
     });
     this.child = child;

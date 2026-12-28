@@ -90,6 +90,39 @@ test("Antigravity 要一个空对象的回话；一轮里重复来的只算第�
   assert.equal(run(dir, "antigravity", {}, { XUANWU_MANAGED_EXECUTION: "1" }).stdout, "{}\n");
 });
 
+test("Antigravity：它自己开的子会话不记；上一轮没等到停下就关了，新的一轮照样记", () => {
+  const dir = fresh();
+  const ask = more => run(dir, "antigravity", { hookEventName: "PreInvocation", conversationId: "c1", rootConversationId: "c1", cwd: "/", ...more });
+  ask({ conversationId: "c2" });
+  assert.deepEqual(readdirSync(dir), []);
+  ask({ invocationNum: 0 });
+  const first = state(dir, "antigravity", "c1").prompt_at;
+  ask({ invocationNum: 3 });
+  assert.equal(state(dir, "antigravity", "c1").prompt_at, first);
+  ask({ invocationNum: 0 });
+  assert.ok(state(dir, "antigravity", "c1").prompt_at > first);
+});
+
+test("装：Antigravity 的也登记上，别人登记的不动；再装一遍一字不改", () => {
+  const home = fresh(), file = join(home, ".gemini/config/hooks.json");
+  mkdirSync(join(home, ".gemini/config"), { recursive: true });
+  const others = { herdr: { PreInvocation: [{ type: "command", command: "别人的", timeout: 10 }] } };
+  writeFileSync(file, JSON.stringify(others));
+  const install = () => spawnSync(process.execPath, [INSTALL, "--local"], { env: { ...process.env, XUANWU_INSTALL_HOME: home }, encoding: "utf8" });
+  assert.match(install().stdout, /antigravity/);
+  const { "xuanwu-session-hook": mine, ...rest } = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(rest, others);
+  assert.deepEqual(Object.keys(mine).sort(), ["PreInvocation", "Stop"]);
+  for (const [one] of Object.values(mine)) assert.match(one.command, /session-hook\.mjs' antigravity # xuanwu-session-hook$/);
+  const before = readFileSync(file, "utf8");
+  assert.doesNotMatch(install().stdout, /antigravity/);
+  assert.equal(readFileSync(file, "utf8"), before);
+  // 没装 agy 的电脑，不替它建目录。
+  const bare = fresh();
+  spawnSync(process.execPath, [INSTALL, "--local"], { env: { ...process.env, XUANWU_INSTALL_HOME: bare } });
+  assert.equal(existsSync(join(bare, ".gemini")), false);
+});
+
 test("本人会话新建文件的原生写入回执只留下路径和内容指纹", t => {
   const dir = realpathSync(fresh()), cwd = join(dir, "repo"), file = join(cwd, "notes.md");
   mkdirSync(cwd);

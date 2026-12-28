@@ -20,8 +20,12 @@ export type ActiveInvocation = {
   sessionId: string;
   sink?: (event: ProviderEvent) => void;
   tools: Map<string, AgyToolState>;
+  /** 这一轮动过工具。 */
+  worked?: boolean;
   touch: () => void;
   forceInterrupt?: () => void;
+  /** 叫这一轮停下。回主人会话的那种，跑在单独的进程里。 */
+  cancel: () => void;
 };
 
 export type AgyModelInfo = { id: string; name: string };
