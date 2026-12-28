@@ -374,6 +374,7 @@ export const en: Record<keyof typeof zh, string> = {
   createIssue: "Create issue",
   attachImages: "Add images",
   imageHint: "Paste or drop up to 10 images",
+  imageTooLarge: "Each image can be up to 50 MB.",
   removeAndRetry: "{0}. Remove the image and try again.",
   uploading: "Uploading images…",
   goal: "Goal and acceptance criteria",

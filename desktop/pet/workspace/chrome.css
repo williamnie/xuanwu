@@ -213,9 +213,6 @@
 #app .day-list .desk-row .lab-note {
   color: var(--text-muted);
 }
-#app .group:has(+ .day-list:empty) {
-  display: none;
-}
 @media (max-width: 740px) {
   #app .lab-board-bar {
     display: grid;
@@ -246,19 +243,28 @@
 #app .recent-results .desk-row .lab-note {
   font-size: 12px;
 }
-.result-preview h2 {
-  margin: 10px 0 12px;
-  font-size: 17px;
-  overflow-wrap: anywhere;
+.chat-history summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+  list-style: none;
+  padding-block: var(--space-1);
 }
-.result-body {
-  line-height: 1.75;
-  max-height: 48vh;
-  overflow: auto;
-  overflow-wrap: anywhere;
+.chat-history summary::-webkit-details-marker {
+  display: none;
 }
-.result-preview > .action {
-  margin: 16px 0 0 auto;
-  font-size: 13px;
-  background: var(--bg-primary);
+.chat-history summary:hover {
+  color: var(--text-primary);
+}
+.chat-history[open] summary svg {
+  transform: rotate(90deg);
+}
+.desk-nav {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.desk-nav input {
+  -webkit-user-select: text;
+  user-select: text;
 }

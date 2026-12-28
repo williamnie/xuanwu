@@ -1,11 +1,12 @@
-import { tag, paint, note, icon, prose, type State, type Kid } from "../../../backend-ts/src/core/web/dom.ts";
+import { tag, paint, note, icon, type State, type Kid } from "../../../backend-ts/src/core/web/dom.ts";
 import { machineName } from "../../../backend-ts/src/core/web/i18n.ts";
 import { addProject } from "../../../backend-ts/src/core/web/addProject.ts";
-import { homeOf, type Delivered } from "../../../backend-ts/src/core/web/homeRows.ts";
-import type { Board, BoardDetail } from "../../../backend-ts/src/core/packages/issues/issues.ts";
+import { homeOf } from "../../../backend-ts/src/core/web/homeRows.ts";
+import type { Board } from "../../../backend-ts/src/core/packages/issues/issues.ts";
 import type { ProjectsView } from "../../../backend-ts/src/core/packages/projects/projects.ts";
 import type { AppAgentSessionList } from "../../../backend-ts/src/app/appSessionContract.ts";
 import { ask, item, report } from "./client.ts";
+import { resultLink } from "./results.ts";
 
 export type Go = (route: string) => void;
 export const view = <T>(s: State, id: string) => s.pages.find((p) => p.id === id)?.view as T | undefined;
@@ -236,17 +237,25 @@ export function directory(go: Go, newTask: (name: string) => void) {
   };
 }
 
-export function activity(list: HTMLElement, completed: HTMLElement, s: State, go: Go) {
+export function activity(list: HTMLElement, completed: HTMLElement, s: State, go: Go, route: string) {
   const h = homeOf(s, Date.now() + s.skew);
   const busy = () => tag("span", "spinner", { title: "正在进行" });
   const open = (ref: string) => () => go("focus/" + ref);
-  paint(completed, h.delivered, () =>
-    h.delivered.length
+  const links = h.delivered.map((result) => ({
+    title: result.title,
+    ...resultLink(
+      result,
+      s.todos.find((todo) => todo.ref === result.ref),
+    ),
+  }));
+  paint(completed, [links, route], () =>
+    links.length
       ? [
           tag("h3", "group", { title: "近 7 天最新的 3 条工作结果" }, "最近完成"),
-          ...h.delivered.map((t) => {
-            const b = row(t.title, () => previewResult(t, go), note(resultSource(t)), icon("circle-check", 14));
-            b.setAttribute("aria-haspopup", "dialog");
+          ...links.map(({ title, path, label, icon: glyph }) => {
+            const b = row(title, () => go(path), note(label), icon(glyph, 15));
+            b.setAttribute("aria-label", label + " · " + title);
+            if (route === path) b.setAttribute("aria-current", "page");
             return b;
           }),
         ]
@@ -281,68 +290,6 @@ export function activity(list: HTMLElement, completed: HTMLElement, s: State, go
   });
 }
 
-function resultSource(t: Delivered) {
-  return t.issue ? "任务" : t.review ? "评审" : t.watch ? "跟进" : "待办";
-}
-
-// 预览只读，不改路由。没有独立详情的普通待办也可以直接查看结果。
-function previewResult(t: Delivered, go: Go) {
-  const body = tag("div", "result-body");
-  const dialog = tag("dialog", "desk-dialog result-preview", { "aria-labelledby": "result-title" });
-  const close = () => dialog.close();
-  const when = new Date(t.at).toLocaleString("zh-CN", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  dialog.append(
-    tag(
-      "div",
-      "line",
-      {},
-      note([resultSource(t), t.ref, when].filter(Boolean).join(" · ")),
-      spacer(),
-      mini("关闭", "x", close),
-    ),
-    tag("h2", "", { id: "result-title" }, t.title),
-    body,
-  );
-  const source = t.issue
-    ? ["打开任务", "issues/" + t.issue]
-    : t.review
-      ? ["查看评审", "review/" + encodeURIComponent(t.review)]
-      : t.watch && /^T[0-9]+$/.test(t.ref)
-        ? ["查看跟进", "followup/" + t.ref.slice(1)]
-        : null;
-  if (source)
-    dialog.append(
-      action(
-        source[0],
-        () => {
-          close();
-          go(source[1]);
-        },
-        "arrow-right",
-      ),
-    );
-  dialog.onclose = () => dialog.remove();
-  dialog.onclick = (e) => {
-    if (e.target !== dialog) return;
-    const rect = dialog.getBoundingClientRect();
-    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) close();
-  };
-  document.body.append(dialog);
-  dialog.showModal();
-  const summary = t.result.trim();
-  if (!t.issue) {
-    body.append(summary ? prose(summary) : note(t.review ? "已生成评审记录，请查看评审详情。" : "已完成，没有附加说明。"));
-    return;
-  }
-  body.append(summary ? prose(summary) : note("正在读取任务结果…"));
-  void item<BoardDetail>("issues", t.issue).then((detail) => {
-    if (!dialog.open) return;
-    const text = detail?.result?.trim() || summary;
-    body.replaceChildren(
-      text ? prose(text) : note(detail ? "任务已完成，没有附加说明。" : "暂时无法读取结果，请打开任务查看。"),
-    );
-  });
-}
 interface PetState {
   canPair: boolean;
   visible: boolean;

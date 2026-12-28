@@ -1,4 +1,4 @@
-import { tag, note, paint, prose, clockText, type State } from "../../../backend-ts/src/core/web/dom.ts";
+import { tag, note, paint, prose, icon, clockText, type State } from "../../../backend-ts/src/core/web/dom.ts";
 import { transcript } from "../../../backend-ts/src/core/web/talk.ts";
 import { stepWords } from "../../../backend-ts/src/core/web/steps.ts";
 import type { Hit, Line, TalkDay } from "../../../backend-ts/src/core/web/history.ts";
@@ -14,15 +14,19 @@ async function read<T>(params: Record<string, string>): Promise<T | undefined> {
   }
 }
 
+const contextSize = 8;
+
 export function timeline(go: Go) {
-  const days = tag("div", "day-list");
+  const entries = tag("div", "day-list");
+  const days = tag("details", "chat-history", {}, tag("summary", "group", {}, icon("chevron-right", 13), "聊天记录"), entries);
+  const previous = tag("div", "lab-lines");
   const log = tag("div", "lab-lines", { "aria-live": "polite" });
   const tail = tag("div", "lab-lines");
-  const root = tag("section", "lab-talk", { "aria-label": "玄武对话" }, log, tail);
+  const root = tag("section", "lab-talk", { "aria-label": "玄武对话" }, previous, log, tail);
   const view = transcript();
   let today = "",
     selected = "",
-    count = 0,
+    contextDay = "",
     past: TalkDay[] = [],
     more = false,
     failed = false,
@@ -42,10 +46,10 @@ export function timeline(go: Go) {
     follow = root.scrollHeight - root.scrollTop - root.clientHeight < 4;
   };
   function nav() {
-    const entries = dayRows(today, count, past);
-    paint(days, [entries, today, selected, more, failed, loading], () => [
-      ...entries.map(({ day, count }) => {
-        const b = row(dayLabel(day, today), () => go(day === today ? "chat" : "chat/" + day), note(count + " 条"));
+    days.hidden = !past.length && !failed && !loading;
+    paint(entries, [past, today, selected, more, failed, loading], () => [
+      ...past.map(({ day, count }) => {
+        const b = row(dayLabel(day, today), () => go("chat/" + day), note(count + " 条"));
         b.dataset.day = day;
         if (selected === day) b.setAttribute("aria-current", "page");
         return b;
@@ -63,17 +67,43 @@ export function timeline(go: Go) {
     if (date !== today) return;
     loading = false;
     if (result) {
-      past = dayRows(date, 0, [...past, ...result.days]);
+      past = dayRows(date, [...past, ...result.days]);
+      void continueChat();
       more = result.more;
     } else failed = true;
     nav();
   }
+  // 跨天后仍能接着上次聊。只在当天消息较少时补一次最近的上下文。
+  async function continueChat() {
+    const day = past[0]?.day;
+    if (!day || contextDay || active !== today || latest.talkCount >= contextSize) return;
+    contextDay = day;
+    const result = await read<{ talk: Line[] }>({ day });
+    if (contextDay !== day || !result?.talk.length) return;
+    const height = root.scrollHeight;
+    previous.replaceChildren(
+      tag(
+        "div",
+        "day-title",
+        {},
+        action(dayLabel(day, today) + " · 查看完整记录", () => go("chat/" + day)),
+      ),
+      ...view.draw(result.talk.slice(-contextSize)),
+    );
+    if (active !== today) return;
+    view.measure(previous);
+    if (!records.length) log.replaceChildren();
+    if (follow) bottom();
+    else root.scrollTop += root.scrollHeight - height;
+  }
   function index(s: State, day: string | null) {
-    count = s.talkCount;
-    selected = day === null ? "" : day || s.today;
+    if (day && day !== selected) days.open = true;
+    selected = day || "";
     if (today !== s.today) {
       today = s.today;
       past = [];
+      contextDay = "";
+      previous.replaceChildren();
       loading = more = false;
       void dates();
     }
@@ -95,10 +125,13 @@ export function timeline(go: Go) {
       "day-title",
       {},
       dayLabel(active, latest.today),
-      old ? action("回到今天", () => go("chat"), "arrow-right") : null,
+      old ? action("回到最新", () => go("chat"), "arrow-right") : null,
     );
     log.replaceChildren(header, ...view.draw(records, error));
-    if (!records.length) log.append(tag("div", "lab-empty", {}, old ? "当天没有可见记录" : "有什么事要交给玄武？"));
+    if (!records.length) {
+      if (!old && previous.childElementCount) log.replaceChildren();
+      else log.append(tag("div", "lab-empty", {}, old ? "当天没有可见记录" : "有什么事要交给玄武？"));
+    }
     tail.replaceChildren();
     if (!old && latest.thinking?.from === "owner")
       tail.append(note(latest.thinking.doing ? stepWords(latest.thinking.doing) : "正在思考…"));
@@ -148,6 +181,7 @@ export function timeline(go: Go) {
     if (changed) {
       loadID++;
       active = next;
+      previous.hidden = old;
       records = [];
       follow = !old;
       log.replaceChildren();
@@ -162,6 +196,8 @@ export function timeline(go: Go) {
       } else if (hit) draw(false);
       return;
     }
+    if (changed && previous.childElementCount) view.measure(previous);
+    void continueChat();
     records = mergeLines(records, s.talk);
     draw(follow);
     if (records.length < s.talkCount) void full(next);
@@ -169,6 +205,7 @@ export function timeline(go: Go) {
   new ResizeObserver(() => {
     if (root.clientWidth) {
       view.measure(log);
+      view.measure(previous);
       if (follow) bottom();
     }
   }).observe(root);

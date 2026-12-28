@@ -3,6 +3,7 @@ import { t, machineName } from "./i18n.ts";
 import type { ManualIssue } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { icon, note, tag } from "./dom.ts";
+import { issueProject } from "./issueProject.ts";
 import { uploads } from "./uploads.ts";
 
 export type CreateIssue = (draft: ManualIssue, report: (text: string) => void) => Promise<number | undefined>;
@@ -12,15 +13,14 @@ export function newIssue(filter: string, view: ProjectsView | undefined, create:
   const field = (label: string, control: HTMLElement) => tag("label", "lab-field", {}, tag("span", "ds-mono-label", {}, label), control);
   const option = (value: string, text: string) => tag("option", "", { value }, text);
   const projects = view?.projects.filter(one => !one.hidden || one.name === filter) ?? [];
-  const project = tag("select", "ds-input", {}, ...projects.map(one => option(one.name, one.name)), option("", t("manualPath")));
   const previous = localStorage.getItem("lab-issue-project");
   const current = filter || projects.find(one => one.name === previous)?.name || projects[0]?.name;
   const path = tag("input", "ds-input", { placeholder: t("pathExample"), maxlength: "1000" });
   const folder = field(t("projectPath"), path);
-  if (current && projects.some(one => one.name === current)) project.value = current;
-  else if (current) { project.value = ""; if (/^[~/]/.test(current)) path.value = current; }
+  const project = issueProject(projects, current, chooseProject);
+  if (!project.value && current && /^[~/]/.test(current)) path.value = current;
 
-  const goal = tag("textarea", "ds-textarea", { rows: "6", required: "", maxlength: "20000", placeholder: t("goalHint") });
+  const goal = tag("textarea", "", { id: "lab-issue-goal", rows: "5", required: "", maxlength: "20000", placeholder: t("goalHint") });
   const title = tag("input", "ds-input", { maxlength: "200", placeholder: t("titleHint") });
   const agent = tag("select", "ds-input", {}, option("", t("projectDefault")), ...(view?.agents ?? []).map(one => option(one.id, one.name)));
   const machine = tag("select", "ds-input");
@@ -33,7 +33,6 @@ export function newIssue(filter: string, view: ProjectsView | undefined, create:
     machine.replaceChildren(...selected ? [option("", t("projectDefault"))] : [], ...choices.map(one => option(one.name, machineName(one.name) + (one.online ? "" : t("offlineSuffix")))));
     where.hidden = !choices.length || (choices.length === 1 && (!selected || !!selected.place));
   }
-  project.onchange = chooseProject;
   chooseProject();
 
   const queue = tag("input", "", { type: "checkbox" });
@@ -42,7 +41,7 @@ export function newIssue(filter: string, view: ProjectsView | undefined, create:
   const close = tag("button", "ds-icon-btn", { type: "button", "aria-label": t("close") }, icon("x", 14));
   const wrong = tag("div", "lab-problem", { role: "alert", hidden: "" });
   const report = (text: string) => { wrong.textContent = text; wrong.hidden = !text; };
-  const attach = tag("button", "ds-btn ds-btn--sm", { type: "button" }, icon("paperclip", 13), t("attachImages"));
+  const attach = tag("button", "ds-icon-btn", { type: "button", title: t("attachImages"), "aria-label": t("attachImages") }, icon("paperclip", 14));
   const hint = tag("span", "lab-note", { role: "status" }, t("imageHint"));
   const files = uploads({ imagesOnly: true, report, changed(pending, problem) {
     submit.disabled = pending || !!problem;
@@ -50,16 +49,19 @@ export function newIssue(filter: string, view: ProjectsView | undefined, create:
     hint.textContent = problem ? t("removeAndRetry", problem) : pending ? t("uploading") : t("imageHint");
   } });
   attach.onclick = () => files.picker.click();
+  const composer = tag("div", "ds-composer lab-composer", {}, files.picks, goal,
+    tag("div", "ds-composer-foot", {}, attach, files.picker, hint));
   const form = tag("form", "lab-gate", {},
     tag("header", "lab-row", {}, tag("h1", "lab-row-main", { id: "lab-new-title" }, t("newIssue")), close),
-    projects.length ? field(t("projects"), project) : null, folder, field(t("goal"), goal),
-    tag("div", "lab-issue-images", {}, attach, files.picker, hint), files.picks,
+    projects.length ? project.root : null, folder,
+    tag("div", "lab-field", {}, tag("label", "ds-mono-label", { for: goal.id }, t("goal")), composer),
     tag("details", "lab-issue-more", {}, tag("summary", "", {}, t("moreOptions")),
       field(t("title"), title), where, view?.agents.length ? field(t("agent"), agent) : null),
     tag("label", "lab-issue-queue", {}, queue, tag("span", "", {}, t("enqueue"), note(t("queueHint")))),
     wrong, tag("footer", "lab-actions", {}, cancel, submit));
   const dialog = tag("dialog", "lab-issue-dialog", { "aria-labelledby": "lab-new-title" }, form);
   dialog.onpaste = event => { if (!form.inert) files.paste(event); };
+  dialog.ondragover = event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
   dialog.ondrop = event => {
     if (!event.dataTransfer?.files.length) return;
     event.preventDefault();

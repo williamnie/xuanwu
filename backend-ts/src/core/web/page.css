@@ -185,13 +185,22 @@
 .lab-column-list > .ds-btn { flex-shrink: 0; }
 .lab-card[data-insert="before"] { box-shadow: inset 0 2px 0 var(--primary); }
 .lab-card[data-insert="after"] { box-shadow: inset 0 -2px 0 var(--primary); }
+.lab-issue-project { position: relative; }
+.lab-issue-project .ds-input, .lab-issue-project .lab-mention-row { align-items: center; cursor: pointer; display: flex; flex-wrap: nowrap; gap: var(--space-2); overflow-wrap: anywhere; text-align: left; }
+.lab-issue-project strong { flex: 1; font-weight: 600; }
+.lab-issue-project .lab-note { max-width: 55%; text-align: right; }
+.lab-issue-project svg { flex: none; }
+.lab-issue-project .lab-mention { bottom: auto; max-height: min(32dvh, 240px); top: calc(100% + var(--space-1)); }
+.lab-issue-project .lab-mention-row { flex: none; }
+.lab-issue-project .lab-mention-row[data-active] { box-shadow: inset 2px 0 var(--primary); }
 .lab-issue-dialog { background: var(--bg-card); border: 0; border-radius: var(--radius-md); box-shadow: var(--shadow-lg); color: var(--text-primary); max-height: calc(100dvh - var(--space-6)); padding: 0; width: min(540px, 100% - var(--space-6)); }
 .lab-issue-dialog::backdrop { background: color-mix(in srgb, var(--bg-primary) 80%, transparent); }
 .lab-issue-dialog .lab-gate { max-width: none; }
 .lab-issue-dialog .lab-row { align-items: center; }
 .lab-issue-dialog .lab-actions { justify-content: flex-end; }
 .lab-issue-dialog .lab-problem { overflow-wrap: anywhere; }
-.lab-issue-images { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.lab-issue-dialog .lab-composer textarea { min-height: 110px; max-height: 36dvh; resize: vertical; }
+.lab-issue-dialog .ds-composer-foot [role="status"] { flex: 1; min-width: 0; }
 .lab-issue-more summary { color: var(--text-secondary); cursor: pointer; font-size: var(--text-md); font-weight: 600; }
 .lab-issue-more .lab-field { margin-top: var(--space-2); }
 .lab-issue-queue { align-items: flex-start; cursor: pointer; display: flex; font-size: var(--text-md); gap: var(--space-2); }

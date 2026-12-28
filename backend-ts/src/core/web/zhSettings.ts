@@ -4,6 +4,7 @@ export const settings = {
   moreProjectOptions: "默认执行配置与项目资料（可选）",
   useProjectFolder: "将这台电脑和目录设为默认执行位置",
   registeredFolders: "已登记目录",
+  remoteMachine: "远程 · {0}",
   executionMachine: "默认执行电脑",
   workFolder: "工作目录",
   onlyLocation: "自动选择（{0}）",

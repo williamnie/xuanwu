@@ -14,7 +14,7 @@ import { takeoverResultPanel } from "../../../backend-ts/src/core/web/takeover.t
 import { itemOf, waitingCount } from "../../../backend-ts/src/core/web/homeRows.ts";
 import { workspaceMatches } from "../../../backend-ts/src/core/web/workspace.ts";
 import { connect, ask, post, item, problem, report } from "./client.ts";
-import { activity, action, mini, spacer, logo, projects, issues, directory, row, add, petPanel, pet, view } from "./views.ts";
+import { activity, action, mini, spacer, logo, projects, issues, directory, row, petPanel, pet, view } from "./views.ts";
 import { searchHistory } from "./history.ts";
 import { messages, requests, desk } from "./chat.ts";
 
@@ -119,13 +119,13 @@ const chatTab = action("玄武", () => go("chat"));
 chatTab.prepend(logo());
 const agentTab = action("Agents", () => go("remote"), "square-terminal");
 tabs.append(chatTab, agentTab);
-list.append(activityList, tag("h3", "group", {}, "最近对话"), chat.chat.days, completed);
+list.append(activityList, completed, chat.chat.days);
 nav.append(top, tabs, links, list, sessionList, foot);
-const switcher = mini("会话列表", "panel-left", menu);
+const switcher = mini("打开侧栏", "panel-left", menu);
 switcher.classList.add("switcher");
 const back = mini("返回", "arrow-left", () => {
-  if (history.length > 1) history.back();
-  else go("chat");
+  if (current() === "settings" || history.length <= 1) go("chat");
+  else history.back();
 });
 back.classList.add("return-page");
 const simulation = note("试用中枢");
@@ -217,6 +217,8 @@ function menu() {
   root.classList.toggle(mobile.matches ? "drawer" : "collapsed");
 }
 function go(next: string, push = true) {
+  // 共享结果页用空路径返回「待我处理」，桌面端对应「待办」。
+  if (!next) next = "home";
   closeMenu();
   const [name, filter] = next.split("@");
   const item = itemOf(name);
@@ -274,7 +276,7 @@ function search() {
       ...workspaceMatches(q, issues(state), projects(state)?.projects ?? []).map((r) =>
         row(r.title, () => open(r.path.replace("settings/projects/", "project/")), note(r.meta)),
       ),
-      ...(q ? [] : [row("查看今天的对话", () => open("chat"), icon("message-circle", 14))]),
+      ...(q ? [] : [row("回到对话", () => open("chat"), icon("message-circle", 14))]),
     );
     if (q)
       searchHistory(modal, matches, q, (hit) => {
@@ -298,42 +300,27 @@ function navigation(page: string) {
   const has = (key: string) => s.pages.some((x) => x.id === key);
   list.hidden = isAgents;
   sessionList.hidden = !isAgents || !view(s, "remote");
-  chatTab.setAttribute("aria-pressed", String(page === "chat" || page === "home"));
+  chatTab.setAttribute("aria-pressed", String(!isAgents));
   agentTab.setAttribute("aria-pressed", String(isAgents));
-  paint(top, isAgents, () => [
-    spacer(),
-    mini("收起侧栏", "panel-left", menu),
-    mini("搜索 ⌘K", "search", search),
-    mini("写给玄武", "message-circle", () => chat.reply()),
-  ]);
+  paint(top, isAgents, () => [spacer(), mini("收起侧栏", "panel-left", menu), mini("搜索 ⌘K", "search", search)]);
   const entry = (title: string, target: string, glyph: string, extra?: HTMLElement) => {
-    const b = action(title, () => go(target), glyph);
-    if (page === target || (target === "projects" && page === "project")) b.setAttribute("aria-current", "page");
+    const b = action(title, target === "chat" ? () => chat.reply() : () => go(target), glyph);
+    if (page === target) b.setAttribute("aria-current", "page");
     return tag("div", "line", {}, b, extra);
   };
-  paint(
-    links,
-    [page, has("diary"), waitingCount(s), s.jobs.length, has("issues"), !!projects(s)?.canAddWithDefaults, has("projects")],
-    () => [
-      entry(waitingCount(s) ? "待办  " + waitingCount(s) : "待办", "home", "inbox", s.jobs.length ? stopButton() : undefined),
-      has("diary") && entry("日报", "diary", "notebook-text"),
-      has("issues") &&
-        entry(
-          "看板",
-          "issues",
-          "columns-3",
-          mini("新建任务", "plus", () => newTask()),
-        ),
-      has("projects") &&
-        entry(
-          "项目",
-          "projects",
-          "folder",
-          projects(s)?.canAddWithDefaults ? mini("添加项目", "plus", () => add(state, go)) : undefined,
-        ),
-    ],
-  );
-  if (!isAgents) activity(activityList, completed, s, go);
+  paint(links, [page, has("diary"), waitingCount(s), s.jobs.length, has("issues")], () => [
+    entry("对话", "chat", "message-circle"),
+    entry(waitingCount(s) ? "待办  " + waitingCount(s) : "待办", "home", "inbox", s.jobs.length ? stopButton() : undefined),
+    has("diary") && entry("日报", "diary", "notebook-text"),
+    has("issues") &&
+      entry(
+        "看板",
+        "issues",
+        "columns-3",
+        mini("新建任务", "plus", () => newTask()),
+      ),
+  ]);
+  if (!isAgents) activity(activityList, completed, s, go, route);
   chat.chat.index(s, page === "chat" ? itemOf(route) : null);
   paint(foot, [document.documentElement.dataset.theme, needsAttention(s)], () => [
     action(needsAttention(s) ? "设置 · 需处理" : "设置", () => go("settings/language"), "settings"),
@@ -342,7 +329,7 @@ function navigation(page: string) {
     action("桌宠", () => go("pet"), "message-circle-more"),
   ]);
   simulation.hidden = s.real || !!s.onboarding;
-  back.hidden = page === "chat" || !!s.onboarding;
+  back.hidden = page === "chat" || ["home", "diary", "issues"].includes(route) || !!s.onboarding;
   switcher.hidden = !!s.onboarding || page === "settings";
 }
 function stopButton() {
@@ -426,7 +413,7 @@ function render() {
   }
   if (chosen === sessions.root) sessions.show(id, projectFilter);
   if (chosen === diary.root) diary.show(view(s, page));
-  if (page === "home") home.show(s, Date.now() + s.skew);
+  if (page === "home") home.show(s, Date.now() + s.skew, id);
   if (Object.hasOwn(results, page)) results[page].show(undefined, id);
   projectFilter = undefined;
   details.hidden = chosen !== board.root || !board.open();

@@ -6,6 +6,16 @@ import { icon, type Kid, tag } from "./dom.ts";
 const IMAGES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 interface Draft { file: File; look?: string; id?: string; problem?: string; cut: AbortController }
 
+// 桌面端的自定义协议可能丢掉 FormData 里的文件引用。先把图片和表单边界一起读成字节，
+// 中枢仍按原来的 multipart 表单接收，按内容验图。
+async function desktopImage(file: File) {
+  const boundary = "----Xuanwu" + crypto.getRandomValues(new Uint32Array(4)).join("-");
+  const name = (file.name || "image." + file.type.slice(6)).replace(/["\r\n]/g, encodeURIComponent);
+  const head = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: ${file.type || "application/octet-stream"}\r\n\r\n`;
+  const body = await new Blob([head, file, `\r\n--${boundary}--\r\n`]).arrayBuffer();
+  return { body, headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` } };
+}
+
 /** 一个附件的小卡：图看得到，文件看得到类型和名字。 */
 function thumb(name: string, look?: string): Kid[] {
   return [look ? tag("img", "", { src: look, alt: name }) : tag("span", "lab-file", {}, icon("file-text", 16), tag("span", "ds-mono-label", {}, /\.([^.]{1,5})$/.exec(name)?.[1] ?? t("files"))), tag("span", "lab-pick-name", {}, name)];
@@ -43,10 +53,16 @@ export function uploads(options: { report(text: string): void; imagesOnly?: bool
   }
 
   async function send(draft: Draft): Promise<void> {
-    const form = new FormData();
-    form.append("file", draft.file);
     try {
-      const response = await fetch("/api/upload", { method: "POST", body: form, signal: draft.cut.signal });
+      let payload: RequestInit;
+      if (imagesOnly && location.protocol === "mygo:") payload = await desktopImage(draft.file);
+      else {
+        const body = new FormData();
+        body.append("file", draft.file);
+        payload = { body };
+      }
+      if (draft.cut.signal.aborted) return;
+      const response = await fetch("/api/upload", { method: "POST", ...payload, signal: draft.cut.signal });
       const answer = await response.json() as { id?: string; kind?: string; error?: string };
       if (!response.ok || !answer.id) draft.problem = answer.error ?? t("uploadFailed");
       else if (imagesOnly && answer.kind !== "image") draft.problem = t("invalidImage");
@@ -64,6 +80,7 @@ export function uploads(options: { report(text: string): void; imagesOnly?: bool
       const draft: Draft = { file, cut: new AbortController(), look: image ? URL.createObjectURL(file) : undefined };
       drafts.push(draft);
       if (imagesOnly && !image) draft.problem = t("imageTypes");
+      else if (imagesOnly && file.size > 50 * 1024 * 1024) draft.problem = t("imageTooLarge");
       else void send(draft);
     }
     paint();

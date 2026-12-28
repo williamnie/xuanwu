@@ -160,6 +160,9 @@
 #app .lab-categories button {
   border-radius: 8px;
 }
+#app .lab-categories .ds-nav-item.active {
+  box-shadow: none;
+}
 #app.guide .desk-nav,
 .backdrop {
   display: none;

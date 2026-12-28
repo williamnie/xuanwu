@@ -4,6 +4,7 @@ export const settings = {
   moreProjectOptions: "Execution defaults and project details (optional)",
   useProjectFolder: "Use this computer and folder by default",
   registeredFolders: "Registered folders",
+  remoteMachine: "Remote · {0}",
   executionMachine: "Default computer",
   workFolder: "Working folder",
   onlyLocation: "Automatic ({0} only)",

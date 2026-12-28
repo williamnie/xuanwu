@@ -1476,6 +1476,13 @@ function noteSaid(item) {
   if (item.type === "card" && item.card.tone === "xuanwu") state.shownSaid.add(item.card.headline);
 }
 
+// 旧中枢可能只发来记忆引用里的会话编号。只在完成摘要全是这类编号时退回标题，保留正文中的编号。
+function sessionNoticeBody(body = "") {
+  const ids = body.trim().split(/\s+/);
+  if (ids.length > 1 && body.endsWith("…") && /^[a-f0-9-]*…$/i.test(ids.at(-1))) ids.pop();
+  return ids.every(id => /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id)) ? "" : body;
+}
+
 function onHubEvent(raw) {
   let ev;
   try { ev = JSON.parse(raw); } catch { return; }
@@ -1535,7 +1542,8 @@ function onHubEvent(raw) {
     const review = item.card.facts?.some((fact) => fact.key === "review");
     const facts = session ? [] : review ? (item.card.evidence || []).map((one) => `${one.label} · ${one.text}`) : (item.card.facts || []).map((f) => f.value);
     const title = (session || review ? "" : "办完了 · ") + (item.card.headline || "");
-    flashNotice(title, [item.card.body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000, completed: true, log: true });
+    const body = session ? sessionNoticeBody(item.card.body) : item.card.body;
+    flashNotice(title, [body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000, completed: true, log: true });
     return;
   } else if (state.booted && !before && item.type === "brief" && !item.read_at) {
     const briefTitle = { morning: "早报", evening: "晚报", manual: "简报" }[item.kind] || item.title || "简报";

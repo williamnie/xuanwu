@@ -4,6 +4,7 @@ import {
   dayText,
   note,
   paint,
+  prose,
   requestCard,
   spokenCard,
   tag,
@@ -16,11 +17,12 @@ import { answerSubject } from "../../../backend-ts/src/core/web/answerSubject.ts
 import { t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { action, type Go } from "./views.ts";
 
-// 工作台只列还需要处理的事。完成结果在侧栏，独立会话在 Agents。
+// 从最近完成进入时，在待办页展开选中的结果。
 export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (ref: string) => void) {
   const owner = ownerTodosPanel((id) => go("followup/" + id));
   const snoozed = snoozedSubjectsPanel();
   const date = tag("time"),
+    result = tag("section", "todo-result"),
     slot = tag("div"),
     pending = tag("div", "pending");
   const summary = tag("summary"),
@@ -39,6 +41,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     "inbox",
     { "aria-label": "待办" },
     tag("header", "line", {}, tag("h1", "", {}, "待办"), date, add),
+    result,
     slot,
     pending,
     owner.root,
@@ -50,7 +53,24 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
   const reply = (ref: string, title: string) => button(t("answer"), async () => answer(ref + " " + title), { small: true });
   const when = (at: number) => dayText(at) + " " + clockText(at);
 
-  function show(s: State, now: number) {
+  function show(s: State, now: number, ref: string) {
+    const todo = ref && s.todos.find((one) => one.ref === ref && one.state === "done");
+    result.hidden = !ref;
+    paint(result, [ref, todo], () => {
+      root.scrollTop = 0;
+      if (!ref) return [];
+      return [
+        tag(
+          "div",
+          "line",
+          {},
+          note(todo ? "已完成 · " + when(todo.at) : "已不在最近完成中"),
+          action("收起", () => go("home"), "chevron-up"),
+        ),
+        todo && tag("h2", "", {}, todo.title),
+        todo && (todo.known.trim() ? prose(todo.known) : note("没有附加说明。")),
+      ];
+    });
     date.textContent = dayText(now);
     owner.root.hidden = add.hidden = !s.subjectsVersion;
     owner.show(s.subjectsVersion && s.subjectsVersion + ":" + s.ownerDay);

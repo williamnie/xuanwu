@@ -209,3 +209,16 @@
     padding-inline: 6px;
   }
 }
+.todo-result {
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-5);
+  border-bottom: 1px solid var(--border-color);
+  overflow-wrap: anywhere;
+}
+.todo-result .line {
+  justify-content: space-between;
+}
+.todo-result h2 {
+  margin: var(--space-2) 0;
+  font-size: var(--text-xl);
+}

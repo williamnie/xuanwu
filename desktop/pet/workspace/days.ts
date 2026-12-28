@@ -1,9 +1,8 @@
 import type { TalkDay } from "../../../backend-ts/src/core/web/history.ts";
 
 // 用中枢给出的日期和记录编号，不能按客户端时区重分，也不能拿消息正文当会话标识。
-export function dayRows(today: string, count: number, past: TalkDay[]) {
+export function dayRows(today: string, past: TalkDay[]) {
   const byDate = new Map(past.filter((x) => x.day < today).map((x) => [x.day, x]));
-  if (count > 0) byDate.set(today, { day: today, count });
   return [...byDate.values()].sort((a, b) => b.day.localeCompare(a.day));
 }
 export function dayLabel(day: string, today: string) {
