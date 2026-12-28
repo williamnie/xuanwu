@@ -27,7 +27,7 @@ test("工作台搜索按编号或项目、标题筛任务，保留真实路由�
   const projects = [{ id: 31, name: "MOVO", hidden: false }, { id: 32, name: "MOVO old", hidden: true }];
   const paths = (query: string) => workspaceMatches(query, issues, projects).map(one => one.path);
   expect(paths("#2")).toEqual(["issues/2"]);
-  expect(paths("  movo ")).toEqual(["issues/2", "projects/31"]);
+  expect(paths("  movo ")).toEqual(["issues/2", "settings/projects/31"]);
   expect(paths("下载")).toEqual(["issues/2", "issues/12"]);
   expect(workspaceMatches("不在", [], [])).toEqual([]);
 });

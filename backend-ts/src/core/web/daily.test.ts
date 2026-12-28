@@ -30,3 +30,16 @@ test("网页按天拿日报，拔掉时页面和查日报工具一起消失，�
     expect(helper.left()).toBe(0);
   } finally { await lab.stop(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("日报按完整项目名取当天条目，保留验收说明，不带其他项目或跨项目摘要", async () => {
+  const { diaryEntries } = await import("./daily.ts");
+  const groups = [
+    { project: "网页", lines: ["Issue #20 · 导出已修复 — 还没有上线", "Codex：下载测试通过"] },
+    { project: "网页端", lines: ["Issue #2 · 另一个项目"] },
+    { project: "~/其他/网页", lines: ["同名目录"] },
+  ];
+  expect(diaryEntries(groups, "网页")).toEqual([
+    { issue: 20, text: "导出已修复 — 还没有上线" }, { text: "Codex：下载测试通过" },
+  ]);
+  expect(diaryEntries(groups, "没有的")).toEqual([]);
+});
