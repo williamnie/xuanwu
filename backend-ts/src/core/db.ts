@@ -81,6 +81,7 @@ create index if not exists conversation_visible on conversation(at, id) where he
 create index if not exists inbox_state on inbox(state, id);
 create index if not exists journal_action on journal(action);
 create index if not exists journal_grant on journal(grant_root, at);
+create index if not exists journal_mark on journal(text) where kind='mark';
 create trigger if not exists journal_no_update before update on journal begin select raise(abort, '流水只增不改'); end;
 create trigger if not exists journal_no_delete before delete on journal begin select raise(abort, '流水只增不改'); end;
 `;

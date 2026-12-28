@@ -178,12 +178,8 @@ require_cmd() {
 }
 
 xml_escape() {
-  local value="$1"
-  value="${value//&/&amp;}"
-  value="${value//</&lt;}"
-  value="${value//>/&gt;}"
-  value="${value//\"/&quot;}"
-  printf '%s' "$value"
+  # 不用 ${x//a/b}：bash 5.2 起，替换成的文字里的 & 另有意思。
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'
 }
 
 service_url() {
@@ -377,12 +373,29 @@ core_restart() {
   core_start "$name" && core_ready
 }
 
+service_env() { # 服务里要留着的设置：这次带了就用这次的（带空的就是去掉），没带就照原来的服务文件，$2 是老玄武的
+  local key value file
+  for key in XUANWU_FCM_SERVICE_ACCOUNT_FILE XUANWU_LAN_IP XUANWU_RELEASE_VERIFIERS; do
+    value="${!key-}"
+    if [ -z "${!key+x}" ]; then
+      if [ "$os" != darwin ]; then grep -E "^Environment=[\"']?$key=" "$1" 2>/dev/null | tail -n 1 || true; continue; fi
+      for file in "$1" "${2:-}"; do
+        if [ -f "$file" ] && value="$(plutil -extract "EnvironmentVariables.$key" raw -expect string -o - "$file" 2>/dev/null)"; then break; fi
+        value=""
+      done
+    fi
+    [ -n "$value" ] || continue
+    value="$(printf '%s' "$value" | tr '\n' ' ')"
+    if [ "$os" = darwin ]; then printf '<key>%s</key><string>%s</string>\n' "$key" "$(xml_escape "$value")"
+    else printf 'Environment="%s=%s"\n' "$key" "$(printf '%s' "$value" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"; fi
+  done
+}
+
 core_registration() {
   if [ "$os" = darwin ]; then
-    local fcm="" plist="$units/$CORE_LABEL.plist"
-    if [ "$role" = hub ] && [ -f "$plist" ]; then
-      fcm="$(plutil -extract EnvironmentVariables.XUANWU_FCM_SERVICE_ACCOUNT_FILE raw -expect string -o - "$plist" 2>/dev/null)" || fcm=""
-    fi
+    local plist=""
+    # 老玄武配过锁屏提醒的话，接着用那一份。
+    if [ "$role" = hub ]; then plist="$units/$CORE_LABEL.plist"; fi
     cat <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -393,9 +406,7 @@ core_registration() {
 <key>PATH</key><string>$(xml_escape "$PATH_VALUE")</string>
 <key>LANG</key><string>en_US.UTF-8</string>
 XML
-    if [ -n "$fcm" ]; then
-      printf '<key>XUANWU_FCM_SERVICE_ACCOUNT_FILE</key><string>%s</string>\n' "$(xml_escape "$fcm")"
-    fi
+    service_env "$unit" "$plist"
     cat <<XML
 </dict>
 <key>ProcessType</key><string>Interactive</string>
@@ -416,6 +427,7 @@ After=network-online.target
 WorkingDirectory=$app
 ExecStart="$app/xuanwu" $role
 Environment="PATH=$PATH_VALUE"
+$(service_env "$unit")
 StandardOutput=append:$logfile
 StandardError=inherit
 Restart=on-failure

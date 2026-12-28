@@ -40,7 +40,7 @@ function machine(t, os) {
     const text = require('node:fs').readFileSync(file, 'utf8');
     const got = new RegExp('<key>' + key.split('.')[1] + '</key>\\\\s*<string>([^<]*)</string>').exec(text);
     if (how !== '-extract' || !got) process.exit(1);
-    console.log(got[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));`);
+    console.log(got[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));`);
   fake('plutil', process.platform === 'darwin' ? 'exec /usr/bin/plutil "$@"' : `exec "${process.execPath}" "$HOME/plutil.cjs" "$@"`);
   fake('curl', `
     while [ "$#" -gt 0 ]; do
@@ -165,7 +165,7 @@ for (const os of ['Darwin', 'Linux']) {
   test(os + ' 局域网地址和上线核对的登记写进服务，升级时不丢，手改过的也留着', t => {
     const { unit, hub, release, run } = machine(t, os);
     const verifiers = JSON.stringify({ shop: { url: 'https://a.example.com/v?x=1&y=100%', environment: 'prod' } });
-    const encoded = os === 'Darwin' ? verifiers.replaceAll('&', '&amp;')
+    const encoded = os === 'Darwin' ? verifiers.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
       : verifiers.replaceAll('"', '\\"').replaceAll('%', '%%');
     run([], { XUANWU_LAN_IP: '192.168.1.20', XUANWU_RELEASE_VERIFIERS: verifiers });
     const first = read(unit(hub));

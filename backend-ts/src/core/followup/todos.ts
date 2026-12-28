@@ -324,9 +324,10 @@ export class Todos {
     });
   }
 
+  /** 不写编号就是全停，只停玄武在办的；主人自己的待办和提醒留着，点名才停。 */
   stop(todoId?: number): void {
     const { store, clock } = this.core;
-    const tail = todoId === undefined ? "" : " and id=?";
+    const tail = todoId === undefined ? " and who='agent'" : " and id=?";
     const params = todoId === undefined ? [] : [todoId];
     store.run(`update alarms set state='void' where purpose in ('check','report','remind') and state in ('set','paused') and todo in (select id from todos where state='open'${tail})`, ...params);
     store.run(`update todos set state='stopped',rev=rev+1,version=version+1,updated_at=? where state='open'${tail}`, clock.now(), ...params);

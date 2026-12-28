@@ -13,7 +13,8 @@ interface Options {
 const limit = 32_000;
 const retire = 5 * MINUTE;
 
-function checked(profile: StatusProfile) {
+/** 登记得对不对。对的才读，也才备份。 */
+export function checked(profile: StatusProfile) {
   if (!profile || !/^[\w-]{1,80}$/.test(profile.id) || typeof profile.url !== "string" ||
     [profile.label, profile.objectKey, profile.targetVersion].some(one => typeof one !== "string" || !one.trim() || one.length > 160)) return undefined;
   try {

@@ -2,6 +2,8 @@ import type { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isSensitiveFieldName } from "../../security/redactionRegistry.ts";
+import { checked, type StatusProfile } from "../followup/statusWatch.ts";
+import { timeZone } from "../followup/time.ts";
 import { SECRET_DIRS, SECRET_NAMES } from "../privateFiles.ts";
 import { info, Problem } from "./archive.ts";
 
@@ -19,8 +21,19 @@ const CHATS: Record<string, Record<string, (value: unknown) => unknown>> = {
   gmail: { GMAIL_QUERY: words, GMAIL_INCLUDE_SENT: flag, GMAIL_SELF_ADDRESSES: strings },
 };
 
-/** 只带已知的设置字段。命令行参数、插件的任意环境变量和老库位置不要。 */
-export function safeSettings(text: string) {
+/** 状态页的地址里带参数的不带走，里面可能是密钥。 */
+function statusPages(raw: unknown) {
+  const all = Array.isArray(raw) ? raw.filter(object) : [];
+  const kept = all.flatMap(one => {
+    const good = checked(one as unknown as StatusProfile);
+    return good && typeof good.id === "string" && !new URL(good.url).search ? [{ id: good.id, label: good.label, url: good.url, objectKey: good.objectKey, targetVersion: good.targetVersion }] : [];
+  });
+  const left = all.filter(one => !kept.some(good => good.id === one.id)).map(one => typeof one.id === "string" && /^[\w-]{1,80}$/.test(one.id) ? one.id : "（没有名字）");
+  return { kept, left };
+}
+
+/** 只带已知的设置字段。命令行参数、插件的任意环境变量和老库位置不要。left 是没带走、要主人自己补的。 */
+export function safeSettings(text: string): { text: string; left: string[] } {
   let raw: Fields;
   try {
     raw = JSON.parse(text);
@@ -55,6 +68,9 @@ export function safeSettings(text: string) {
       })) };
   }
   if (raw.language === "zh" || raw.language === "en") clean.language = raw.language;
+  if (typeof raw.timeZone === "string") try { clean.timeZone = timeZone(raw.timeZone); } catch { /* 写坏了的不带 */ }
+  const pages = statusPages(raw.statusWatch);
+  if (pages.kept.length) clean.statusWatch = pages.kept;
   for (const key of ["followBrowser", "autoSpeak"]) clean[key] = flag(raw[key]);
   if (Number.isFinite(raw.dailyUsdAlert) && raw.dailyUsdAlert as number > 0) clean.dailyUsdAlert = raw.dailyUsdAlert;
   const chats = Object.entries(CHATS).flatMap(([id, known]) => {
@@ -64,7 +80,7 @@ export function safeSettings(text: string) {
     return [[id, { on: flag(chat.on), mute: strings(chat.mute), set: Object.fromEntries(Object.entries(known).map(([key, keep]) => [key, keep(set[key])])) }]];
   });
   if (chats.length) clean.chats = Object.fromEntries(chats);
-  return JSON.stringify(clean, null, 1);
+  return { text: JSON.stringify(clean, null, 1), left: pages.left.map(id => `设置里的状态页 ${id}`) };
 }
 
 export const skip = (name: string) => SECRET_DIRS.has(name) || SECRET_NAMES.some(re => re.test(name))

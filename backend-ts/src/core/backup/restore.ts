@@ -46,7 +46,7 @@ function replace(where: Location, day?: string) {
   } finally { rmSync(stage, { recursive: true, force: true }); }
   console.log(`已恢复 ${saved.day} 的备份，数据在 ${dir}。${old ? "原目录留在 " + old : "原目录已不存在。"}`);
   console.log("请重新登录 ChatGPT，补填模型和搜索密钥，重新接入 MCP、授权浏览器，给手机、桌宠和电脑重新配对。检查钉钉、飞书、Gmail 的登录和代码工具启动参数。");
-  if (skipped.length) console.log("这些文件像是带着密钥，当时没备，要自己补回来：\n" + skipped.join("\n"));
+  if (skipped.length) console.log("这些像是带着密钥，当时没备，要自己补回来：\n" + skipped.join("\n"));
   console.log("临时工作文件、会话、改文件前的留底和可能含密钥的附件、技能文件没有恢复。开机前请核对待执行的任务，避免重复操作。");
 }
 

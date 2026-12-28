@@ -47,7 +47,7 @@ function stopManaged(core: Core, todo?: number) {
   return { ids, results: Promise.all([...ids].map(id => core.jobs.stop(id))) };
 }
 
-/** 全停。长期授权只是暂停，主人说继续才恢复；写好文字的提醒照响。turn 是主人在哪一回合里说的，那之后又说的话照看。 */
+/** 全停。长期授权只是暂停，主人说继续才恢复；写好文字的提醒照响，主人自己的待办也不动。turn 是主人在哪一回合里说的，那之后又说的话照看。 */
 export async function stopAll(core: Core, why: string, turn?: Turn): Promise<string> {
   const { t, store, gate, clock, jobs, journal } = core;
   const lines: string[] = core.halt();
@@ -57,9 +57,9 @@ export async function stopAll(core: Core, why: string, turn?: Turn): Promise<str
       if (row.state === "card") gate.decline(row.id);
       else if (row.state === "on") lines.push(gate.setGrant(row.id, "paused", undefined));
     }
-    const alarms = store.run("update alarms set state='paused' where state='set' and say is null");
+    const alarms = store.run("update alarms set state='paused' where state='set' and say is null and coalesce(purpose,'')<>'remind'");
     if (alarms) lines.push(t("{0} 个闹钟暂停了，写好文字的提醒照响", alarms));
-    const todos = store.all("select id, title from todos where state='open'");
+    const todos = store.all("select id, title from todos where state='open' and who='agent'");
     for (const row of todos) lines.push(t("T{0} {1} 停了", row.id, row.title));
     core.todos.stop();
     core.watches.discard();

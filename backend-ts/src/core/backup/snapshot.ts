@@ -68,7 +68,9 @@ function writeSnapshot({ dir }: Location, stage: string) {
   }
   const settings = source(dir, "settings.json");
   if (settings) {
-    const clean = mask(safeSettings(readFileSync(settings, "utf8")));
+    const { text, left } = safeSettings(readFileSync(settings, "utf8"));
+    const clean = mask(text);
+    skipped.push(...left);
     JSON.parse(clean);
     save("settings.json", clean);
   }

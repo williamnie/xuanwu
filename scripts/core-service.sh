@@ -2,6 +2,7 @@
 # 新玄武的常驻服务（macOS 用 launchd，Linux 用 systemd 用户服务）。
 #   scripts/core-service.sh install hub          装上或更新玄武本体，网页在 http://127.0.0.1:3570
 #   XUANWU_PAIR='…' scripts/core-service.sh install node   让这台电脑给玄武干活；以后更新不用再带 XUANWU_PAIR
+#   安装时带上 XUANWU_LAN_IP、XUANWU_RELEASE_VERIFIERS 就写进服务，以后更新接着用；带空的就是去掉
 #   scripts/core-service.sh stop hub|node        停掉，也不再开机自启；数据都留着
 #   scripts/core-service.sh status
 #   scripts/core-service.sh retire-old           停掉这台上的老玄武，数据和安装文件都留着
@@ -21,6 +22,23 @@ say() { printf '[core] %s\n' "$*"; }
 die() { printf '[core] %s\n' "$*" >&2; exit 1; }
 name_of() { case "${1:-}" in hub) echo xuanwu-core ;; node) echo xuanwu-core-node ;; *) die "要写 hub 或 node" ;; esac; }
 xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
+service_env() { # 服务里要留着的设置：这次带了就用这次的（带空的就是去掉），没带就照原来的服务文件，$2 是老玄武的
+  local key value file
+  for key in XUANWU_FCM_SERVICE_ACCOUNT_FILE XUANWU_LAN_IP XUANWU_RELEASE_VERIFIERS; do
+    value="${!key-}"
+    if [ -z "${!key+x}" ]; then
+      if [ -z "$MAC" ]; then grep -E "^Environment=[\"']?$key=" "$1" 2>/dev/null | tail -n 1 || true; continue; fi
+      for file in "$1" "${2:-}"; do
+        if [ -f "$file" ] && value="$(plutil -extract "EnvironmentVariables.$key" raw -expect string -o - "$file" 2>/dev/null)"; then break; fi
+        value=""
+      done
+    fi
+    [ -n "$value" ] || continue
+    value="$(printf '%s' "$value" | tr '\n' ' ')"
+    if [ -n "$MAC" ]; then printf '<key>%s</key><string>%s</string>\n' "$key" "$(xml "$value")"
+    else printf 'Environment="%s=%s"\n' "$key" "$(printf '%s' "$value" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"; fi
+  done
+}
 unload() { # 停掉一个 launchd 服务，等它真的退出
   launchctl bootout "$DOMAIN/$1" >/dev/null 2>&1 || true
   for _ in {1..120}; do launchctl print "$DOMAIN/$1" >/dev/null 2>&1 || return 0; sleep 0.25; done
@@ -49,7 +67,7 @@ free_port() { # 口被别的占着的话，下面会把别人当成自己开起�
 swap_code() { rm -rf "$APP.old"; if [ -d "$APP" ]; then mv "$APP" "$APP.old"; fi; mv "$APP.new" "$APP"; }
 
 install() {
-  local kind="$1" name bun script args=() fcm="" old
+  local kind="$1" name bun script args=() env old=""
   name="$(name_of "$kind")"
   bun="$(command -v bun)" || die "没有 bun"
   mkdir -p "$LOGS"
@@ -57,7 +75,6 @@ install() {
     script=src/core/web/main.ts; args=(--real)
     # 老玄武配过锁屏提醒的话，接着用那一份。
     old="$AGENTS/com.xiaobei.xuanwu.core.plist"
-    [ -z "$MAC" ] || [ ! -f "$old" ] || fcm="$(plutil -extract EnvironmentVariables.XUANWU_FCM_SERVICE_ACCOUNT_FILE raw -expect string -o - "$old" 2>/dev/null)" || fcm=""
   else
     script=src/core/packages/node/main.ts
     if [ -n "${XUANWU_PAIR:-}" ]; then
@@ -70,6 +87,7 @@ install() {
   if [ -n "$MAC" ]; then
     unload "$name"; free_port "$kind"; swap_code; mkdir -p "$AGENTS"
     [ ! -f "$LOGS/$name.log" ] || mv "$LOGS/$name.log" "$LOGS/$name.log.old"
+    env="$(service_env "$AGENTS/$name.plist" "$old")" # 下面会把文件清空，先读出来
     { cat <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -85,7 +103,7 @@ XML
 <key>PATH</key><string>$(xml "$PATH")</string>
 <key>LANG</key><string>en_US.UTF-8</string>
 XML
-      [ -z "$fcm" ] || echo "<key>XUANWU_FCM_SERVICE_ACCOUNT_FILE</key><string>$(xml "$fcm")</string>"
+      echo "$env"
       cat <<XML
 </dict>
 <key>ProcessType</key><string>Interactive</string>
@@ -102,6 +120,7 @@ XML
     load "$name"
   else
     systemctl --user stop "$name" 2>/dev/null || true; free_port "$kind"; swap_code; mkdir -p "$UNITS"
+    env="$(service_env "$UNITS/$name.service")"
     cat > "$UNITS/$name.service" <<UNIT
 [Unit]
 Description=Xuanwu $kind (core)
@@ -110,6 +129,7 @@ After=network-online.target
 WorkingDirectory=$APP/backend-ts
 ExecStart="$bun" run $script ${args[*]-}
 Environment="PATH=$PATH"
+$env
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=20
@@ -160,5 +180,5 @@ case "${1:-}" in
       for label in com.xiaobei.xuanwu.core com.xiaobei.xuanwu.agentic com.xiaobei.xuanwu.web; do [ ! -f "$AGENTS/$label.plist" ] || { load "$label"; say "开了 $label"; }; done
     else systemctl --user enable --now xuanwu-node; fi
     say "钉钉不能两边一起收：先在新玄武的网页里断开" ;;
-  *) sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
