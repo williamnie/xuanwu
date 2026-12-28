@@ -5,6 +5,7 @@ import {
   dayText,
   paint,
   requestCard as card,
+  spokenCard,
   type State,
   type Kid,
 } from "../../../backend-ts/src/core/web/dom.ts";
@@ -14,6 +15,7 @@ import { timeline } from "./history.ts";
 import { mentionMenu } from "../../../backend-ts/src/core/web/mention.ts";
 import { uploads } from "../../../backend-ts/src/core/web/uploads.ts";
 import { sendKey } from "../../../backend-ts/src/core/web/sendKey.ts";
+import { answerSubject } from "../../../backend-ts/src/core/web/answerSubject.ts";
 import { snoozeButton } from "../../../backend-ts/src/core/web/snooze.ts";
 import { approve, post, report } from "./client.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
@@ -125,7 +127,7 @@ export function requests(page: string, s: State, go: Go) {
   for (const ref of sent) if (!visible.has(ref)) sent.delete(ref);
   approvalVersion = s.subjectsVersion;
   const paired = s.devices.some((d) => d.kind === "pet" && !d.waiting);
-  paint(desk, [all, s.real, paired, !!s.subjectsVersion, s.spokeIn], () => deskCards({ ...s, ...all }, paired, go));
+  paint(desk, [all, all.spoken && s.subjectQuestions, s.real, paired, !!s.subjectsVersion, s.spokeIn], () => deskCards({ ...s, ...all }, paired, go, all.spoken));
 }
 setInterval(() => {
   for (const el of desk.querySelectorAll<HTMLElement>("[data-due]")) {
@@ -150,7 +152,7 @@ setInterval(() => {
 
 const detail = (text: string) => (text ? tag("div", "detail", {}, text) : null);
 
-function deskCards(s: State, paired: boolean, go: Go): Kid[] {
+function deskCards(s: State, paired: boolean, go: Go, spoken: State["todos"] = []): Kid[] {
   function agree(ref: string) {
     if (s.real && !paired)
       return button("配对本机", async () => go("pet"), { small: true, title: "配对后可在这里同意，也可用手机处理" });
@@ -179,22 +181,20 @@ function deskCards(s: State, paired: boolean, go: Go): Kid[] {
       );
       return card(item.ref, "warn", t("countdown"), item.text, [left, ...why], [stop()]);
     }
-    if (item.kind === "card")
-      return card(
-        item.ref,
-        "warn",
-        "待确认",
-        item.text,
-        [
-          detail(item.note),
-          item.cause && tag("details", "request-source", {}, tag("summary", "", {}, "查看来源"), detail(item.cause)),
-        ],
-        [
-          agree(item.ref),
-          button(t("decline"), () => post("card", { ref: item.ref, ok: false }), { small: true }),
-          s.subjectsVersion ? snoozeButton(item.ref) : null,
-        ],
-      );
+    if (item.kind === "card") {
+      const details = [
+        detail(item.note),
+        item.cause && tag("details", "request-source", {}, tag("summary", "", {}, "查看来源"), detail(item.cause)),
+      ];
+      const actions = [
+        agree(item.ref),
+        button(t("decline"), () => post("card", { ref: item.ref, ok: false }), { small: true }),
+        s.subjectsVersion ? snoozeButton(item.ref) : null,
+      ];
+      return item.said
+        ? spokenCard(item.ref, item.said, item.text, details, actions)
+        : card(item.ref, "warn", "待确认", item.text, details, actions);
+    }
     if (item.kind === "held")
       return card(item.ref, "idle", t("held"), item.text, [detail(t("heldReason")), ...why], [stop()]);
     if (item.kind === "later")
@@ -209,7 +209,13 @@ function deskCards(s: State, paired: boolean, go: Go): Kid[] {
     if (item.kind === "started") return card(item.ref, "warn", t("working"), item.text, why, []);
     return card(item.ref, "error", t("unknownResult"), item.text, [detail(t("noReceipt")), ...why], []);
   });
+  // 对话里问的那句摆在这里，按钮跟着话走。
+  const questions = spoken.flatMap((todo) => {
+    const question = s.subjectQuestions?.find((one) => one.subjectKey === "todo:" + todo.ref.slice(1) + ":question");
+    return question ? [spokenCard(todo.ref, todo.next, "", [answerSubject(question)], [])] : [];
+  });
   return [
+    ...questions,
     ...s.asks.map((row) =>
       card(
         row.ref,

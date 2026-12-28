@@ -60,6 +60,11 @@
   margin: 6px 0;
   line-height: 1.65;
 }
+/* 玄武在说话：按正文排，不当标题。 */
+.inbox .lab-spoken .title {
+  font-size: var(--text-base);
+  font-weight: 400;
+}
 .inbox .detail {
   line-height: 1.65;
 }

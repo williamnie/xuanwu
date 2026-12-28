@@ -5,6 +5,7 @@ import {
   note,
   paint,
   requestCard,
+  spokenCard,
   tag,
   type State,
 } from "../../../backend-ts/src/core/web/dom.ts";
@@ -74,6 +75,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
       ...h.questions.map((one) => {
         const question = questions.get("todo:" + one.ref.slice(1) + ":question");
         if (s.subjectsVersion && !question) return null;
+        if (one.spoken && question) return spokenCard(one.ref, one.next, "", [answerSubject(question)], [halt(one.ref)]);
         return requestCard(
           one.ref,
           "warn",
