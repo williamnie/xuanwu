@@ -1,6 +1,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
+import { displayTitleLine } from "../../app/agentSessionSummary.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { uuidV7DateParts } from "../../providers/codex/rolloutRecoveryPaths.ts";
 import { DAY, MINUTE, stamp } from "../clock.ts";
@@ -174,15 +175,45 @@ export function openSessions(options: SessionsOptions) {
       } catch { return []; }
     }).sort((a, b) => Math.max(b.promptAt, b.stopAt) - Math.max(a.promptAt, a.stopAt));
   }
+  // Codex 改名只写索引，不改对话文件。只读最近一段，索引没变就复用。
+  const indexFile = join(home, ".codex/session_index.jsonl");
+  let indexMark = "";
+  const codexTitles = new Map<string, string>();
+  function codexTitle(id: string): string {
+    if (door.blocked(indexFile)) return "";
+    try {
+      const stat = statSync(indexFile, { throwIfNoEntry: false });
+      if (!stat?.isFile()) return "";
+      const mark = `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+      if (mark !== indexMark) {
+        const entries = rows(part(indexFile, "tail"));
+        codexTitles.clear();
+        for (const row of entries) {
+          if (typeof row.id === "string" && typeof row.thread_name === "string") codexTitles.set(row.id, row.thread_name);
+        }
+        indexMark = mark;
+      }
+      return displayTitleLine(codexTitles.get(id) ?? "");
+    } catch { return ""; }
+  }
   /** 会话的名字；没起名的用主人第一句话。 */
   function title({ agent, id, file }: Session): string {
     if (!file) return "对话文件找不到了";
     try {
+      const namedTitle = agent === "codex" ? codexTitle(id) : "";
+      if (namedTitle) return oneLine(namedTitle);
       const { size } = statSync(file), known = titles.get(id);
       if (known?.size === size) return known.text;
       let text = "";
       if (agent === "claude") { const named = rows(part(file, "tail")).filter(row => row.type === "custom-title" || row.type === "ai-title"); text = named.findLast(row => row.customTitle)?.customTitle ?? named.at(-1)?.aiTitle ?? ""; }
-      text = oneLine(text || talk(agent, rows(part(file, "head"))).find(one => one.owner)?.text || "没有名字");
+      if (!text) {
+        for (const row of talk(agent, rows(part(file, "head")))) {
+          if (!row.owner) continue;
+          text = displayTitleLine(row.text);
+          if (text) break;
+        }
+      }
+      text = oneLine(text || "没有名字");
       titles.set(id, { size, text });
       return text;
     } catch { return "对话读不出来"; }

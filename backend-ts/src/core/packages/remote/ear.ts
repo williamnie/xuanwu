@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { ContinuationApprovalAnswer, ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "../../../app/sessionContinuationTypes.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
+import { withoutMemoryCitation } from "../../../app/agentSessionSummary.ts";
 import { type DailySession, type Session, type SessionsOptions, openSessions } from "../sessions.ts";
 import type { CreatedFileEvidence } from "../../followup/takeovers.ts";
 
@@ -56,8 +57,9 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
     const size = one.file ? statSync(one.file).size : 0, before = known.get(one.id);
     if (before?.size === size) return before;
     const own = size > 0 && (before?.own || sessions.byOwner(one)), said = own ? sessions.said(one, "tail").findLast(row => !row.owner)?.text ?? "" : "";
-    known.set(one.id, { size, own, said });
-    return { own, said };
+    const result = { size, own, said: withoutMemoryCitation(said) };
+    known.set(one.id, result);
+    return result;
   }
   const mine = (days = DAYS) => sessions.recent(days).filter(one => { try { return look(one).own; } catch { return false; } });
   const find = (agent: string, id: string) => mine().find(one => one.agent === agent && one.id === id);

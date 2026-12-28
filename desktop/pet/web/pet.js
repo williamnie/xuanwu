@@ -726,7 +726,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
         item.className = "hist-item";
         const title = document.createElement("div");
         title.className = "hist-n";
-        title.textContent = [card.headline, card.source].filter(Boolean).join(" · ");
+        title.textContent = card.headline;
         const actions = document.createElement("div");
         actions.className = "chips";
         actions.append(...sessionActions(key));
@@ -1519,9 +1519,10 @@ function onHubEvent(raw) {
     if (state.quiet) { render(); return; }
     maybeApproach();
     nod();
+    const session = item.card.subject_ref?.type === "agent_session";
     const review = item.card.facts?.some((fact) => fact.key === "review");
-    const facts = review ? (item.card.evidence || []).map((one) => `${one.label} · ${one.text}`) : (item.card.facts || []).map((f) => f.value);
-    const title = (review ? "" : "办完了 · ") + (item.card.headline || "");
+    const facts = session ? [] : review ? (item.card.evidence || []).map((one) => `${one.label} · ${one.text}`) : (item.card.facts || []).map((f) => f.value);
+    const title = (session || review ? "" : "办完了 · ") + (item.card.headline || "");
     flashNotice(title, [item.card.body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000, completed: true, log: true });
     return;
   } else if (state.booted && !before && item.type === "brief" && !item.read_at) {

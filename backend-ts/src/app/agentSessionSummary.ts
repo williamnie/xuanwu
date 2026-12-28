@@ -1,9 +1,20 @@
 import { redactSensitiveText } from "../util/redact.ts";
 import { bt } from "../i18n/text.ts";
 
+/** Codex 在答复后附上记忆出处。先去掉整段，再截取末尾，避免只留下会话编号。 */
+export function withoutMemoryCitation(reply: string): string {
+  // 只认末尾的引用，正文里可能有同名标签的代码示例。过长的答复可能被截掉结束标签。
+  const start = reply.lastIndexOf("<oai-mem-citation>");
+  if (start < 0 || reply.slice(reply.lastIndexOf("\n", start) + 1, start).trim()) return reply;
+  const end = "</oai-mem-citation>";
+  const close = reply.indexOf(end, start);
+  if (close >= 0 && reply.slice(close + end.length).trim()) return reply;
+  return reply.slice(0, start).trimEnd();
+}
+
 /** Plain text only: replies may contain Markdown, code and tables, never render them in feed cards. */
 function plainReply(reply: string): string {
-  const lines = reply.replace(/\r\n?/g, "\n").split("\n");
+  const lines = withoutMemoryCitation(reply).replace(/\r\n?/g, "\n").split("\n");
   const result: string[] = [];
   let fence = "", table = false;
   const separator = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
@@ -69,11 +80,11 @@ export function agentSessionProject(cwd: string): string {
 /** 桌面名称和首次请求共用脱敏规则。IDE 附带的上下文不能充当会话名。 */
 export function displayTitleLine(value: string): string {
   if (isInjectedAgentPrompt(value)) return "";
-  const request = value.match(/^#+\s*My request for Codex:\s*$/im);
+  const request = value.match(/^[ \t]*#{0,6}[ \t]*My request(?: for Codex)?:[ \t]*$/im);
   const text = request ? value.slice(request.index! + request[0].length) : value;
   const line = text.trim().split(/\r?\n/, 1)[0]?.replace(/^#+\s*/, "").trim() ?? "";
   if (isInjectedAgentPrompt(line)) return "";
-  if (/^(?:Files mentioned by the user:|Context from my IDE|AGENTS\.md instructions for|<environment_context>|<INSTRUCTIONS>)/i.test(line)) return "";
+  if (/^(?:Files mentioned by the user:|Context from my IDE|AGENTS\.md instructions for|<environment_context>|<INSTRUCTIONS>|<\/?image\b|Image attachment:)/i.test(line)) return "";
   return clipped(redactSensitiveText(line).replace(PATH, "$1[redacted-path]"), 80);
 }
 
