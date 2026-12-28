@@ -454,3 +454,40 @@
   .lab-usage .ds-facts { flex-wrap: wrap; }
   .lab-usage .ds-fact { flex-basis: 100%; }
 }
+
+/* 日报按阅读顺序排版，验收和会话明细按需展开。 */
+.lab-diary { gap: 0; }
+.lab-diary > * { max-width: var(--composer-max-width); overflow-wrap: anywhere; }
+.lab-diary > header { justify-content: space-between; border-bottom: 1px solid var(--text-primary); padding-bottom: var(--space-3); }
+.lab-diary > header strong, .lab-diary-date, .lab-diary-fold summary { align-items: center; display: flex; gap: var(--space-2); }
+.lab-diary > header strong { font-size: var(--text-xl); }
+.lab-diary > header svg { color: var(--primary); }
+.lab-diary-date { flex-wrap: wrap; }
+.lab-diary article { color: var(--text-secondary); font-size: var(--text-lg); line-height: 1.75; }
+.lab-diary :where(h1, h2, dl, dd, p, ul) { margin: 0; }
+.lab-diary :is(h1, h2, dt) { color: var(--text-primary); font-weight: 650; }
+.lab-diary h1 { font-size: var(--text-page); letter-spacing: -0.02em; line-height: 1.4; text-wrap: balance; }
+.lab-diary h2 { font-size: var(--text-2xl); line-height: 1.5; }
+.lab-diary-intro { padding: var(--space-6) 0; }
+.lab-diary-intro p { margin-top: var(--space-2); }
+.lab-diary article > :is(section, footer) { border-top: 1px solid var(--border-color); padding: var(--space-5) 0; }
+.lab-diary dl { display: grid; grid-template-columns: fit-content(25%) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
+.lab-diary-pending { border-left: 3px solid var(--warning); padding-left: var(--space-4); }
+.lab-diary footer { display: flex; flex-wrap: wrap; gap: var(--space-3); font-size: var(--text-md); }
+.lab-diary footer strong { flex: none; }
+.lab-diary-fold:not(:first-child) { margin-top: var(--space-3); }
+.lab-diary-fold summary { color: var(--primary); cursor: pointer; font-size: var(--text-base); font-weight: 600; list-style: none; min-height: var(--button-height); width: fit-content; }
+.lab-diary-fold summary::-webkit-details-marker { display: none; }
+.lab-diary-fold summary:hover { color: var(--primary-hover); }
+.lab-diary-fold[open] > summary svg { transform: rotate(90deg); }
+.lab-diary-notes { background: var(--bg-secondary); border-radius: var(--radius-sm); font-size: var(--text-base); margin-top: var(--space-2); padding: var(--space-4); }
+.lab-diary-notes > * + * { border-top: 1px solid var(--border-color); margin-top: var(--space-2); padding-top: var(--space-2); }
+.lab-diary-notes ul { padding-left: var(--space-5); }
+.lab-diary-issue { display: flex; gap: var(--space-3); }
+.lab-diary-issue a { color: var(--primary); flex: none; font-family: var(--font-mono); }
+@media (max-width: 760px) {
+  .lab-diary dl { grid-template-columns: minmax(0, 1fr); gap: var(--space-0-5); }
+  .lab-diary dt:not(:first-child) { margin-top: var(--space-2); }
+  .lab-diary-intro, .lab-diary article > section { padding: var(--space-4) 0; }
+  .lab-diary-date { gap: var(--space-1); }
+}

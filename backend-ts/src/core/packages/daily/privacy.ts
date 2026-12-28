@@ -5,6 +5,8 @@ import { holdsKey } from "../files.ts";
 export function clean(text: string): string {
   if (holdsKey(text)) return "[已隐藏私钥]";
   return redactSensitiveText(text
+    .replace(/<oai-mem-citation>[\s\S]*?<\/oai-mem-citation>/gi, "")
+    .replace(/(?:<\/?(?:oai-mem-|citation_entries|rollout_ids)|…(?:tion_entries|rollout_ids)>)[\s\S]*$/i, "")
     .replace(/\bsk-[A-Za-z0-9_-]{16,}/g, "[redacted]")
     .replace(/\b(?:set-)?cookie[ \t]*[:=][^\r\n]*/gi, "[已隐藏 Cookie]")
     .replace(/(["'][\w.-]*(?:token|secret|password|cookie|(?:api|access)[_-]?key)["']\s*:\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^,\s}]+)/gi, "$1[redacted]")
