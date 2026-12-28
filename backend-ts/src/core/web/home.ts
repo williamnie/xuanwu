@@ -11,18 +11,17 @@ interface Tools { go(page: string): void; issue(id: number): void; create(): voi
 
 /** 首页“待我处理”：要你拍板的、刚交付的、待办、在做的、提醒。 */
 export function homePanel(tools: Tools) {
-  const date = tag("span", "ds-mono-label"), title = tag("h1"), about = note("");
+  const date = tag("span", "ds-mono-label"), title = tag("h1");
   const add = tag("button", "ds-btn ds-btn--primary", { type: "button" });
   add.onclick = tools.create;
   const slot = tag("div"), count = tag("span", "ds-mono-label"), decide = tag("h2"), rest = tag("div", "lab-home-cards"), lists = tag("div", "lab-home-lists");
   const ownerTodos = ownerTodosPanel(id => tools.go(`followup/${id}`));
   const snoozed = snoozedSubjectsPanel();
   const root = tag("section", "lab-home", {},
-    tag("header", "lab-home-head", {}, tag("div", "", {}, date, title, about), add),
+    tag("header", "lab-home-head", {}, tag("div", "", {}, date, title), add),
     tag("section", "lab-home-box", {}, tag("header", "", {}, decide, count), tag("div", "lab-home-desk", {}, slot, rest)), ownerTodos.root, lists, snoozed.root);
   localize(() => {
     root.ariaLabel = title.textContent = t("home");
-    about.textContent = t("homeHint");
     decide.textContent = t("decide");
     add.replaceChildren(icon("plus", 14), t("newIssue"));
   });
@@ -35,8 +34,8 @@ export function homePanel(tools: Tools) {
     return tag("div", "lab-home-row", {}, tag("span", "lab-state", { "data-tone": tone, "aria-hidden": "true" }),
       tag("div", "", {}, name, tag("span", "lab-home-meta", {}, meta), detail ? tag("p", "lab-home-result", {}, detail) : null), act);
   };
-  const box = (name: string, rows: Kid[], empty = "", more?: HTMLElement) => rows.length || empty
-    ? tag("section", "lab-home-box", {}, tag("header", "", {}, tag("h2", "ds-mono-label", {}, name), more), ...(rows.length ? rows : [note(empty)])) : null;
+  const box = (name: string, rows: Kid[], more?: HTMLElement) => rows.length
+    ? tag("section", "lab-home-box", {}, tag("header", "", {}, tag("h2", "ds-mono-label", {}, name), more), ...rows) : null;
   const board = (text: string) => {
     const link = tag("button", "lab-home-link", { type: "button" }, text, icon("arrow-right", 13));
     link.onclick = () => tools.go("issues");
@@ -72,11 +71,11 @@ export function homePanel(tools: Tools) {
     paint(lists, [home.delivered, home.todos, home.doing, home.queued, hasBoard, s.alarms, hints], () => [
       box(t("delivered"), home.delivered.map(one => line("ok", one.title, `${one.ref} · ${when(one.at)}`, one.result, one.issue,
         one.review ? button(t("followupEvidence"), async () => tools.go(`review/${one.review}`), { small: true }) :
-          one.watch ? button(t("watchOpen"), async () => tools.go(`followup/${one.ref.slice(1)}`), { small: true }) : null)), "", hasBoard ? board(t("board")) : undefined),
+          one.watch ? button(t("watchOpen"), async () => tools.go(`followup/${one.ref.slice(1)}`), { small: true }) : null)), hasBoard ? board(t("board")) : undefined),
       box(t("doingNow"), [
         ...home.doing.map(one => line("running", one.title, `${one.ref} · ${when(one.at)}`, one.note, one.issue, one.job && stop(one.job))),
         home.queued ? tag("div", "lab-home-row", {}, note(t("queuedMore", numberText(home.queued)))) : null,
-      ].filter(Boolean), t("noJobs")),
+      ].filter(Boolean)),
       box(t("todoList"), home.todos.map(todo => line("idle", todo.title,
         [todo.ref, todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by), todo.nextAt ? t("lookAgain", when(todo.nextAt)) : ""].filter(Boolean).join(" · "),
         [todo.sessionTask || todo.watch ? todo.known : "", todo.next ? t("nextStep", todo.next) : ""].filter(Boolean).join(" · "), undefined,

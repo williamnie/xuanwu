@@ -6,8 +6,8 @@ import { fileLink } from "./uploads.ts";
 
 /** 一张 issue 的样子：看板右边的窄栏，和单独一页，两处摆的是同样的东西。 */
 export const COLUMNS = [
-  ["triage", "triage", "noTriage"], ["queued", "queue", "noQueue"], ["doing", "working", "noRunningIssues"],
-  ["needs_user", "needsYou", "noDecisions"], ["done", "done", "noDone"], ["cancelled", "cancelled", "none"],
+  ["triage", "triage"], ["queued", "queue"], ["doing", "working"],
+  ["needs_user", "needsYou"], ["done", "done"], ["cancelled", "cancelled"],
 ] as const;
 export const author = (name: string) => name === zh.owner ? t("owner") : name === zh.brand ? t("brand") : name;
 export const TONE: Record<Status, string> = { triage: "idle", queued: "idle", doing: "running", needs_user: "error", done: "ok", cancelled: "idle" };

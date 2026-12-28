@@ -29,7 +29,8 @@ export function composerDock({ composer, input, drafted, desk, problem, chat }: 
     card.hidden = !open;
     last.hidden = !words;
     last.textContent = words;
-    sub.textContent = thinking ? t("thinkingNow") : drafted() ? t("draftKept") : words || t("anytime");
+    sub.textContent = thinking ? t("thinkingNow") : drafted() ? t("draftKept") : words;
+    sub.hidden = !sub.textContent;
   }
   function expand(on: boolean): void {
     if (place === "chat") return void input.focus();

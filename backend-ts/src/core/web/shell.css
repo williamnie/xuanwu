@@ -86,6 +86,7 @@
 .lab-home h1 { font-size: var(--text-page); font-weight: 650; letter-spacing: -0.02em; margin: var(--space-1) 0; }
 .lab-home-box { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
 .lab-home-box > header { align-items: center; background: var(--surface-raised); border-bottom: 1px solid var(--border-color); display: flex; gap: var(--space-2-5); justify-content: space-between; padding: var(--space-2-5) var(--space-3-5); }
+.lab-home-box > header .ds-btn[aria-pressed="true"] { box-shadow: inset 0 -2px var(--primary); color: var(--text-primary); }
 .lab-home-box h2 { margin: 0; }
 .lab-home-box h2:not(.ds-mono-label) { font-size: var(--text-xl); font-weight: 650; }
 .lab-home-box > .lab-note { padding: var(--space-3) var(--space-3-5); }

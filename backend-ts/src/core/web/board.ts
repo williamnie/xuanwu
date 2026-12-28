@@ -168,12 +168,15 @@ export function boardPanel(tools: Tools): BoardPanel {
     node.dataset.insert = side;
     return { target: Number(node.dataset.id), side } as const;
   }
-  function column([id, title, hint]: typeof COLUMNS[number], issues: BoardIssue[]): HTMLElement {
-    const name = t(title), empty = t(hint);
-    const list = tag("div", "lab-column-list", {}, ...(issues.length ? issues.map(card) : [note(query || project ? t("noIssues") : empty)]));
+  function column([id, title]: typeof COLUMNS[number], issues: BoardIssue[]): HTMLElement {
+    const name = t(title);
+    const list = tag("div", "lab-column-list", {}, ...issues.map(card));
     if (id === "done" || id === "cancelled") {
       const page = older[id];
       if (page?.more ?? board.more?.[id]) list.append(button(page?.loading ? t("searching") : page?.failed ? t("tryAgain") : t("earlier"), () => more(id), { small: true, off: page?.loading }));
+    }
+    if (id === "queued" && !issues.length && !query && !project && board.issues.some(one => can(one, "queued"))) {
+      list.append(note(t("noQueue")));
     }
     const head = tag("header", "lab-column-head", {}, tag("span", "ds-status-pill", { "data-tone": TONE[id] }, name), tag("span", "ds-mono-label", {}, numberText(issues.length)));
     const node = tag("section", "lab-column", { "data-status": id, "aria-label": name }, head,
@@ -230,10 +233,11 @@ export function boardPanel(tools: Tools): BoardPanel {
       const retries = (board.waits ?? []).map(({ agent, name }) => tag("div", "lab-actions", {},
         note(t("quotaWaiting", name)), button(t("retryNow"), () => tools.retry(agent), { small: true, title: t("retryHint", name) })));
       const choose = filter();
-      controls.replaceChildren(...(choose ? [choose] : []), ...retries, tag("span", "spacer"), add);
       const id = issueNumber(query);
       const issues = cards().filter(one => (!project || (one.projectId ? String(one.projectId) : "other") === project) &&
         (id === undefined ? one.title.toLowerCase().includes(query.toLowerCase()) : one.id === id));
+      const noMatches = (query || project) && !issues.length && archived.every(id => older[id]?.more === false && !older[id]?.failed);
+      controls.replaceChildren(...(choose ? [choose] : []), ...retries, ...(noMatches ? [note(t("noIssues"))] : []), tag("span", "spacer"), add);
       const available = new Set(issues.filter(one => one.status === "triage").map(one => one.id));
       for (const id of selected) if (!available.has(id)) selected.delete(id);
       const firstHit = query && !columns.querySelector(".lab-card");

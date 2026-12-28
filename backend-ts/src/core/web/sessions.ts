@@ -56,7 +56,8 @@ export function sessionsPanel(tools: Tools) {
     const hits = list?.filter(row => (!machines.value || machineOf(row) === machines.value) &&
       (projects.hidden || !projects.value || (row.project_id ? String(row.project_id) : "other") === projects.value) &&
       [row.title, row.project, row.machine, nameOf(row.agent)].some(text => text.toLowerCase().includes(words)));
-    paint(rows, [hits, picked, lost, !!words, machines.value, t("sessions")], (): Kid[] => [
+    const filtered = !!(words || machines.value || (!projects.hidden && projects.value));
+    paint(rows, [hits, picked, lost, filtered, t("sessions")], (): Kid[] => [
       lost ? note(t("sessionsFailed")) : null,
       ...(hits ? hits.length ? (["sessionAsking", "sessionRunning", "sessionStopped"] as const).flatMap(group => {
         const grouped = hits.filter(row => groupOf(row) === group);
@@ -71,7 +72,7 @@ export function sessionsPanel(tools: Tools) {
         node.onclick = () => tools.go(`remote/${encodeURIComponent(target)}`);
         return node;
         })];
-      }) : [note(words || machines.value ? t("noMatches") : t("noSessions"))] : lost ? [] : [note(t("loadingSessions"))]),
+      }) : [note(filtered ? t("noMatchingSessions") : t("noSessions"))] : lost ? [] : [note(t("loadingSessions"))]),
     ]);
   }
   function drawOne(): void {

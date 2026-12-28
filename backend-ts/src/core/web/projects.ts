@@ -87,7 +87,7 @@ export function projectsPanel(tools: Tools): ProjectsPanel {
   function entry(one: ProjectRow, [key, title, hint]: [Field, string, string]): HTMLElement {
     const has = card?.[key];
     if (editing === key) return section(title, note(hint), editor(title, has?.text ?? "", key === "about" || key === "aliases" ? 2 : 5, text => set(one, { [key]: text })));
-    return section(title, has?.text ? prose(has.text) : note(t("emptyField", hint)), has?.text ? note(has.by === zh.owner ? t("ownerField") : t("recordedBy", has.from, dayText(has.at), clockText(has.at))) : null, tag("div", "lab-actions", {}, edit(key, has?.text ? t("edit") : t("write"))),
+    return section(title, has?.text ? prose(has.text) : null, has?.text ? note(has.by === zh.owner ? t("ownerField") : t("recordedBy", has.from, dayText(has.at), clockText(has.at))) : null, tag("div", "lab-actions", {}, edit(key, has?.text ? t("edit") : t("write"))),
       has?.hint ? tag("div", "lab-hint", {}, note(t("suggestion", has.hint.from)), prose(has.hint.text), tag("div", "lab-actions", {},
         button(t("accept"), () => tools.send({ act: "hint", project: one.id, field: key, take: true }), { icon: "check", small: true }), button(t("reject"), () => tools.send({ act: "hint", project: one.id, field: key, take: false }), { icon: "x", small: true }))) : null);
   }

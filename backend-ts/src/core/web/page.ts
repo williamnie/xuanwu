@@ -77,8 +77,7 @@ const files = uploads({ report: say });
 const attach = tag("button", "ds-icon-btn", { type: "button" }, icon("paperclip", 14));
 /** 打 @ 弹出来的：点名派给哪个代码 AI、说的是哪个项目。 */
 const menu = mentionMenu(input);
-const hint = note("");
-const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, hint, tag("span", "spacer"), send));
+const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, tag("span", "spacer"), send));
 const tabs = tag("nav", "ds-tabs");
 const side = tag("div", "lab-side-body");
 const settings = settingsPanel({ ask, post, go, render, syncLanguage, begin() {
@@ -181,7 +180,7 @@ localize(() => {
   attach.title = t("attachHint");
   attach.ariaLabel = t("attach");
   files.localize();
-  hint.textContent = t("composerHint");
+  input.title = t("composerHint");
   tabs.ariaLabel = t("sidebar");
   nav.root.ariaLabel = t("navigation");
   theme.ariaLabel = t("theme");
@@ -361,13 +360,17 @@ const stopOf = (ref: string) => button(t("stop"), () => post("stop", { ref }), {
 
 function todoTab(s: State): Kid[] {
   const open = s.todos.filter(todo => todo.state === "open" && todo.who !== "owner");
+  const closed = s.todos.filter(todo => todo.state !== "open");
+  if (!open.length && !s.jobs.length && !s.alarms.length && !closed.length) {
+    return [tag("div", "lab-section", {}, note(t("noActive")))];
+  }
   return [
-    section(t("activeCount", open.length), open.map(todo => row(`${todo.ref} ${todo.title}`, [
+    open.length > 0 && section(t("activeCount", open.length), open.map(todo => row(`${todo.ref} ${todo.title}`, [
       note(`${todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by)}${todo.nextAt ? t("revisit", dayText(todo.nextAt), clockText(todo.nextAt)) : ""}`), todo.next ? note(t("nextStep", todo.next)) : null, todo.known ? note(t("known", todo.known)) : null,
-    ], [stopOf(todo.ref)])), t("noActive")),
-    section(t("jobs"), s.jobs.map(job => row(`${job.ref} ${jobTitle(s, job)}`, [note(t("jobStarted", dayText(job.startedAt), clockText(job.startedAt), job.progress ? t("commaValue", job.progress) : "", s.real ? "" : t("demoJob")))], [stopOf(job.ref)])), t("noJobs")),
-    section(t("alarms"), s.alarms.map(alarm => row(`${dayText(alarm.at)} ${clockText(alarm.at)}`, [note(`${alarm.text}${alarm.repeat ? t("parenthetical", { daily: t("daily"), weekly: t("weekly"), monthly: t("monthly") }[alarm.repeat] ?? alarm.repeat) : ""}${alarm.paused ? t("pausedSuffix") : ""}`)], [button(t("cancel"), () => post("stop", { ref: alarm.ref }), { icon: "x", small: true })], alarm.paused)), t("noAlarms")),
-    section(t("closed"), s.todos.filter(todo => todo.state !== "open").map(todo => row(`${todo.ref} ${todo.title}`, [note(todo.state === "done" ? t("finished") : t("stopped"))], [], true)), t("nothingYet")),
+    ], [stopOf(todo.ref)])), ""),
+    s.jobs.length > 0 && section(t("jobs"), s.jobs.map(job => row(`${job.ref} ${jobTitle(s, job)}`, [note(t("jobStarted", dayText(job.startedAt), clockText(job.startedAt), job.progress ? t("commaValue", job.progress) : "", s.real ? "" : t("demoJob")))], [stopOf(job.ref)])), ""),
+    s.alarms.length > 0 && section(t("alarms"), s.alarms.map(alarm => row(`${dayText(alarm.at)} ${clockText(alarm.at)}`, [note(`${alarm.text}${alarm.repeat ? t("parenthetical", { daily: t("daily"), weekly: t("weekly"), monthly: t("monthly") }[alarm.repeat] ?? alarm.repeat) : ""}${alarm.paused ? t("pausedSuffix") : ""}`)], [button(t("cancel"), () => post("stop", { ref: alarm.ref }), { icon: "x", small: true })], alarm.paused)), ""),
+    closed.length > 0 && section(t("closed"), closed.map(todo => row(`${todo.ref} ${todo.title}`, [note(todo.state === "done" ? t("finished") : t("stopped"))], [], true)), ""),
   ];
 }
 
@@ -376,8 +379,8 @@ function lettersTab(letters: NonNullable<State["letters"]>): Kid[] {
   const line = (item: typeof letters.list[number]) => row(t("attributed", item.name, item.text), [note(t("letterMeta", dayText(item.at), clockText(item.at), item.from, ROUTE[item.to], item.why ? t("commaValue", item.why) : ""))],
     item.to === "wake" || item.to === "sorting" ? [] : [button(t("wake"), () => post("wake", { id: item.id }), { small: true, title: t("wakeHint") })], item.to === "keep");
   return [
-    section(t("notifyWhen"), [editingCare ? editor("care", t("editNotifications"), letters.care, 8, text => post("care", { text }), () => { editingCare = false; render(); })
-      : tag("div", "lab-habits", {}, letters.care ? prose(letters.care) : note(t("notifyHint")), button(t("edit"), async () => { editingCare = true; render(); }, { small: true }))], ""),
+    section(t("notifyWhen"), [editingCare ? editor("care", t("notifyWhen"), letters.care, 8, text => post("care", { text }), () => { editingCare = false; render(); })
+      : tag("div", "lab-habits", {}, letters.care ? prose(letters.care) : null, button(letters.care ? t("edit") : t("addOne"), async () => { editingCare = true; render(); }, { small: true }))], ""),
     section(t("incoming"), letters.list.map(line), t("emptyInbox")),
   ];
 }

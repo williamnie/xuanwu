@@ -48,7 +48,7 @@ export function transcript() {
         line.files.length ? tag("div", "lab-picks", {}, ...line.files.map(fileLink)) : null, line.text ? prose(line.text) : null));
     const text = prose(line.text);
     if (line.how === "system") return tag("article", current ? "lab-system ds-bubble ds-bubble--error" : "lab-system", attrs, time, text);
-    const head = tag("div", "ds-msg-head", {}, tag("span", "ds-role", {}, { reply: t("brand"), proactive: t("proactive"), reminder: t("reminder") }[line.how]),
+    const head = tag("div", "ds-msg-head", {}, tag("span", "ds-role", {}, line.how === "reminder" ? t("reminder") : t("brand")),
       time);
     const log = line.how === "reminder" ? null : did(line);
     const article = tag("article", "lab-line", { ...attrs, "data-how": line.how }, head, text, log);
@@ -79,7 +79,7 @@ export function transcript() {
   }
   function draw(lines: Line[], error?: Line) {
     return batches(lines).map(group => group.length === 1 ? one(group[0], group[0] === error, false)
-      : tag("section", "lab-away", {}, note(t("whileAway", group.length)), ...group.map(line => one(line, false, true))));
+      : tag("section", "lab-away", {}, note(t("updates", group.length)), ...group.map(line => one(line, false, true))));
   }
   // 算浏览器实际排出来的行，窄屏换行也算。
   function measure(root: HTMLElement) {

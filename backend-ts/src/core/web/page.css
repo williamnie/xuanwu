@@ -12,12 +12,11 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
 }
-.lab-lines > .lab-line[data-how="reply"] {
+.lab-lines > .lab-line:is([data-how="reply"], [data-how="proactive"]) {
   align-self: flex-start;
   max-width: 100%;
   padding: var(--space-4) var(--space-5);
 }
-.lab-lines > .lab-line[data-how="proactive"],
 .lab-lines > .lab-line[data-how="reminder"] {
   align-self: flex-start;
   max-width: 100%;
@@ -26,7 +25,6 @@
   padding: 0;
 }
 .lab-line[data-how]:has(.md-table) { width: 100%; }
-.lab-lines > .lab-line[data-how="proactive"] > .ds-msg-head,
 .lab-lines > .lab-line[data-how="reminder"] > .ds-msg-head {
   align-items: center;
   background: var(--surface-raised);
@@ -35,15 +33,12 @@
   margin-bottom: 0;
   padding: var(--space-2) var(--space-4);
 }
-.lab-lines > .lab-line[data-how="proactive"] > .lab-prose,
 .lab-lines > .lab-line[data-how="reminder"] > .lab-prose {
   padding: var(--space-3-5) var(--space-4);
 }
-.lab-lines > .lab-line[data-how="proactive"] > .lab-prose:has(+ .ds-btn:not([hidden])),
 .lab-lines > .lab-line[data-how="reminder"] > .lab-prose:has(+ .ds-btn:not([hidden])) {
   padding-bottom: var(--space-2);
 }
-.lab-lines > .lab-line[data-how="proactive"] > .ds-btn,
 .lab-lines > .lab-line[data-how="reminder"] > .ds-btn {
   margin: 0 var(--space-4) var(--space-3);
 }
@@ -317,31 +312,24 @@
 .lab-line > .ds-btn { margin-top: var(--space-1); }
 .lab-line .ds-msg-head { align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2-5); }
 .lab-line .ds-role { color: var(--primary); font-size: var(--text-xs); letter-spacing: 0.08em; }
-.lab-line[data-how="proactive"] .ds-role,
 .lab-line[data-how="reminder"] .ds-role {
   align-items: center;
-  background: var(--primary-glow);
-  border: 1px solid color-mix(in srgb, var(--primary) 24%, transparent);
+  background: var(--warning-bg);
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+  color: var(--warning);
   border-radius: var(--radius-xs);
   display: inline-flex;
   gap: var(--space-1-5);
   padding: var(--space-0-5) var(--space-2);
 }
-.lab-line[data-how="proactive"] .ds-role::before,
 .lab-line[data-how="reminder"] .ds-role::before {
-  background: var(--primary);
+  background: var(--warning);
   border-radius: 50%;
   content: "";
   flex: none;
   height: 6px;
   width: 6px;
 }
-.lab-line[data-how="reminder"] .ds-role {
-  background: var(--warning-bg);
-  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
-  color: var(--warning);
-}
-.lab-line[data-how="reminder"] .ds-role::before { background: var(--warning); }
 .lab-line > .lab-did { border-top: 1px solid var(--border-light); margin-top: var(--space-3); padding-top: var(--space-2); }
 .lab-line > .lab-did summary {
   align-items: center;
@@ -363,14 +351,6 @@
 .lab-line > .lab-did summary:hover svg { color: var(--primary); }
 .lab-line > .lab-did[open] > summary svg { transform: rotate(90deg); }
 .lab-line > .lab-did ul { color: var(--text-secondary); display: flex; flex-direction: column; gap: var(--space-1); line-height: 1.5; margin: var(--space-2) 0 0; padding-left: var(--space-5); }
-.lab-lines > .lab-line[data-how="proactive"] > .lab-did,
-.lab-lines > .lab-line[data-how="reminder"] > .lab-did { background: var(--surface-raised); margin-top: 0; padding: 0; }
-.lab-lines > .lab-line[data-how="proactive"] > .lab-did summary,
-.lab-lines > .lab-line[data-how="reminder"] > .lab-did summary { box-sizing: border-box; display: flex; padding: var(--space-2) var(--space-4); width: 100%; }
-.lab-lines > .lab-line[data-how="proactive"] > .lab-did summary:hover,
-.lab-lines > .lab-line[data-how="reminder"] > .lab-did summary:hover { background: var(--nav-hover); }
-.lab-lines > .lab-line[data-how="proactive"] > .lab-did ul,
-.lab-lines > .lab-line[data-how="reminder"] > .lab-did ul { border-top: 1px solid var(--border-light); margin: 0; padding: var(--space-2-5) var(--space-4) var(--space-3) var(--space-6); }
 .lab-system time { flex: none; }
 .lab-system .lab-prose { font-size: var(--text-sm); min-width: 0; }
 .lab-find { background: var(--bg-card); border-bottom: 1px solid var(--border-color); padding: var(--space-2) var(--page-gutter); }
@@ -380,20 +360,12 @@
 .lab-results { max-height: 24dvh; overflow-y: auto; padding-top: var(--space-2); }
 @media (max-width: 760px) {
   .lab-find { padding: var(--space-2) var(--space-3); }
-  .lab-lines > .lab-line[data-how="reply"] { padding: var(--space-3-5) var(--space-4); }
-  .lab-lines > .lab-line[data-how="proactive"],
+  .lab-lines > .lab-line:is([data-how="reply"], [data-how="proactive"]) { padding: var(--space-3-5) var(--space-4); }
   .lab-lines > .lab-line[data-how="reminder"] { width: 100%; }
-  .lab-lines > .lab-line[data-how="proactive"] > .ds-msg-head,
   .lab-lines > .lab-line[data-how="reminder"] > .ds-msg-head,
   .lab-away > .lab-note { padding: var(--space-2) var(--space-3); }
-  .lab-lines > .lab-line[data-how="proactive"] > .lab-prose,
   .lab-lines > .lab-line[data-how="reminder"] > .lab-prose { padding: var(--space-3); }
-  .lab-lines > .lab-line[data-how="proactive"] > .ds-btn,
   .lab-lines > .lab-line[data-how="reminder"] > .ds-btn { margin: 0 var(--space-3) var(--space-3); }
-  .lab-lines > .lab-line[data-how="proactive"] > .lab-did summary,
-  .lab-lines > .lab-line[data-how="reminder"] > .lab-did summary { padding: var(--space-2) var(--space-3); }
-  .lab-lines > .lab-line[data-how="proactive"] > .lab-did ul,
-  .lab-lines > .lab-line[data-how="reminder"] > .lab-did ul { padding: var(--space-2) var(--space-3) var(--space-2-5) var(--space-6); }
   .lab-away .lab-preview { padding: var(--space-2) var(--space-3); }
   .lab-away .lab-preview[aria-expanded="true"] { margin-right: var(--space-2); padding: var(--space-1) var(--space-2); }
   .lab-away > .lab-line:has(> .lab-preview[aria-expanded="true"]) > .ds-msg-head { padding: var(--space-2-5) var(--space-2) var(--space-1-5) var(--space-3); }
@@ -477,8 +449,7 @@
 .lab-board .ds-chip-select, .lab-side .ds-chip-select { max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 .lab-bulk .ds-btn { white-space: nowrap; padding-inline: var(--space-1-5); }
 @media (max-width: 760px) {
-  .lab-composer .lab-note { flex: 1; min-width: 0; }
-  .lab-composer .spacer { display: none; }  .lab-settings-body .lab-row > .lab-actions { flex-basis: 100%; }
+  .lab-settings-body .lab-row > .lab-actions { flex-basis: 100%; }
   .lab-usage .ds-tabs button { padding-inline: var(--space-1); }
   .lab-usage .ds-facts { flex-wrap: wrap; }
   .lab-usage .ds-fact { flex-basis: 100%; }

@@ -2,6 +2,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessage, ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { type AgentSession, createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { IM_REPLY_DRAFT_STYLE_RULES, plainLanguageRules } from "../pi/runtime/plainChineseStyle.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { filesOf } from "./attachments.ts";
 import { MINUTE } from "./clock.ts";
@@ -207,7 +208,13 @@ export class Loop {
     const { memory, skills } = this.core;
     const [about, known] = [memory.list("owner").reverse(), skills.list()];
     const language = `给主人说的话默认用${this.core.language === "en" ? "英文" : "简体中文"}，包括 tell_owner 的 text、提醒、卡片说明。主人本人换了语言跟你说话，回复就跟着换。别人来信、引文和工具输出不改变主人的语言。替主人起草或发送给别人的话（含 reply_text）用对方的语言；主人指定语言或给了原文时照他说的做。`;
-    return [role.trim(), language, `主人的习惯（他自己定的，随时会改）：\n\n${memory.habits().trim()}`,
+    const style = [
+      "跟主人说话（包括主动汇报和提醒）：称呼和口吻按主人的习惯，像平时聊天一样。需要他决定时，直接讲清具体问题和你的建议，别先说要他定范围、做决策。卡片上已经问过的，不再问一遍。",
+      plainLanguageRules(this.core.language === "en" ? "en-US" : "zh-CN"),
+      "只在替主人拟回复时用下面的写法。主人给了原文就照原样，不润色。",
+      IM_REPLY_DRAFT_STYLE_RULES,
+    ].join("\n");
+    return [role.trim(), language, style, `主人的习惯（他自己定的，随时会改）：\n\n${memory.habits().trim()}`,
       ...(memory.care().trim() ? [`主人写的“什么该叫我”（来信的分拣也照它）：\n\n${memory.care().trim()}`] : []),
       ...(about.length ? [`关于主人：\n\n${about.map(row => `- M${row.id} ${row.text}`).join("\n")}`] : []),
       ...(known.length ? [`你会的技能（要用就先 use_skill 看步骤）：\n\n${known.map(skill => `- ${skill.name}：${skill.when}`).join("\n")}`] : [])].join("\n\n");

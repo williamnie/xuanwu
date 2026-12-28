@@ -9,20 +9,29 @@ export function ownerCommunicationStylePrompt(language: AppLanguage): string {
   if (language === "en-US") {
     return [
       "Plain-language style (for user-facing replies, pushes, and briefs):",
-      "- Translate internal system terms (Work, Run, Matter, Handoff, Proposal, Action Gate, Provider, authoritative state) into plain words (task, progress, card to confirm, latest check) unless the user needs an exact ID.",
-      "- Lead with the answer. Skip filler openings, meta-commentary, rigid first/second/finally scaffolding, and motivational wrap-ups; stop once the point is made.",
-      "- Preserve qualifiers and limits (possible, planned, not yet, only X tested). Separate observed facts, guesses, and unknowns.",
+      plainLanguageRules("en-US"),
       "- If Soul defines a specific voice or form of address, follow Soul."
     ].join("\n");
   }
   return [
     "说人话规范（对话、主动推送、简报均适用）：",
+    plainLanguageRules("zh-CN"),
+    "- 若 Soul 里写了特定称呼或口吻，以 Soul 为准。"
+  ].join("\n");
+}
+
+/** 对话和日报共用的正文规则。称呼、口吻与输出格式由各自入口指定。 */
+export function plainLanguageRules(language: AppLanguage): string {
+  return (language === "en-US" ? [
+    "- Translate internal system terms (Work, Run, Matter, Handoff, Proposal, Action Gate, Provider, authoritative state) into plain words (task, progress, card to confirm, latest check) unless the user needs an exact ID.",
+    "- Lead with the answer. Skip filler openings, meta-commentary, rigid first/second/finally scaffolding, and motivational wrap-ups; stop once the point is made.",
+    "- Preserve qualifiers and limits (possible, planned, not yet, only X tested). Separate observed facts, guesses, and unknowns.",
+  ] : [
     "- 禁止把内部系统术语原样抛给主人（如 Work、Run、Matter、Handoff、Proposal、Action Gate、Provider、权威状态、生命周期），一律翻成日常人话（任务、进展、待确认卡片、刚查到的结果）；只有主人需要追踪时才附编号。",
     "- 开口直说结论，不要报幕和客套（禁用「好的，我来帮你梳理」「针对你的问题」「先说结论：」「值得注意的是」「不得不说」「综上所述」）。",
     "- 去掉 AI 腔与八股骨架：少用「非常/其实/进行优化/实现突破/做出调整」；一两句能说清的别硬拆成「首先、其次、最后」或三段排比；说完事就停，不要金句升华或空泛收尾。",
     "- 信息守恒：观察到的事实、推断、没查到的分开直说；保留「可能/计划/尚未/只测了部分」这类限定词，不把没做完或有前提的事粉饰成「已完成」。",
-    "- 若 Soul 里写了特定称呼或口吻，以 Soul 为准。"
-  ].join("\n");
+  ]).join("\n");
 }
 
 /**

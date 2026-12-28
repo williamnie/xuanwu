@@ -13,7 +13,7 @@ const localStamp = (at: number, zone: string) => new Intl.DateTimeFormat("sv-SE"
   .format(at).replace(" ", "T");
 
 export function ownerTodosPanel(openWatch?: (id: number) => void) {
-  const title = tag("h2", "ds-mono-label", {}, t("ownerToday")), status = note(""), list = tag("div");
+  const title = tag("h2", "ds-mono-label"), status = note(""), list = tag("div");
   const input = tag("input", "ds-input", { placeholder: t("ownerNew"), maxlength: "200", "aria-label": t("ownerNew") });
   status.setAttribute("role", "status");
   const choices = tag("div", "lab-actions");
@@ -22,7 +22,7 @@ export function ownerTodosPanel(openWatch?: (id: number) => void) {
     tag("div", "lab-actions", {}, input, add), status, list));
   let view: View = "today", version = "", ticket = 0, data: AppOwnerTodos | undefined;
   let busy = false, openId: number | undefined;
-  const tabButtons = tabs.map(([name, label]) => button(t(label), async () => { view = name; title.textContent = t(label); openId = undefined; await load(); }, { small: true }));
+  const tabButtons = tabs.map(([name, label]) => button(t(label), async () => { view = name; openId = undefined; await load(); }, { small: true }));
   choices.append(...tabButtons);
 
   async function change(key: string, basis: string, patch: Patch, requestId?: string) {
@@ -99,7 +99,7 @@ export function ownerTodosPanel(openWatch?: (id: number) => void) {
   }
   const draw = (result: AppOwnerTodos) => list.replaceChildren(...(result.todos.length ? result.todos.map(row => edit(row, result.zone)) : [note(t("ownerEmpty"))]));
   localize(() => {
-    title.textContent = t(tabs.find(([name]) => name === view)![1]);
+    title.textContent = t("myTodos");
     tabButtons.forEach((btn, i) => { btn.textContent = t(tabs[i][1]); });
     input.placeholder = input.ariaLabel = t("ownerNew");
     add.textContent = t("ownerAdd");
