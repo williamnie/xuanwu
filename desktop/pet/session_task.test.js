@@ -19,6 +19,12 @@ test("会话完成气泡和记录只显示标题与摘要，普通交付和审�
   };
   expect(deliver("agent_session", { facts: [{ key: "project", value: "网站" }, { key: "agent", value: "Codex" }] }))
     .toMatchObject({ title: "缩小加载动画", body: "已缩小到 192px。", completed: true });
+  const id = "018e1000-aaaa-7000-8000-111111111111";
+  for (const body of [id, id + " " + id, (id + " ").repeat(4).slice(0, 119) + "…"]) {
+    expect(deliver("agent_session", { body })).toMatchObject({ title: "缩小加载动画", body: "" });
+  }
+  expect(deliver("agent_session", { body: "订单号 " + id }).body).toBe("订单号 " + id);
+  expect(deliver("work", { body: id }).body).toBe(id);
   expect(deliver("work", { facts: [{ value: "测试通过" }] })).toMatchObject({ body: "已缩小到 192px。\n测试通过" });
   expect(deliver("work", { facts: [{ key: "review" }], evidence: [{ label: "位置", text: "demo.ts" }] }))
     .toMatchObject({ body: "已缩小到 192px。\n位置 · demo.ts" });

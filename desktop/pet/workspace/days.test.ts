@@ -1,21 +1,20 @@
 import { expect, test } from "bun:test";
 import { dayLabel, dayRows, mergeLines } from "./days.ts";
 
-test("按中枢日期去重分页，今天只出现一次，跨年仍能识别昨天", () => {
-  const rows = dayRows("2027-01-01", 82, [
+test("按中枢日期去重分页，历史记录排除今天，跨年仍能识别昨天", () => {
+  const rows = dayRows("2027-01-01", [
     { day: "2026-12-31", count: 23 },
     { day: "2027-01-01", count: 1 },
     { day: "2026-12-30", count: 8 },
     { day: "2026-12-31", count: 23 },
   ]);
   expect(rows).toEqual([
-    { day: "2027-01-01", count: 82 },
     { day: "2026-12-31", count: 23 },
     { day: "2026-12-30", count: 8 },
   ]);
-  expect(dayLabel(rows[1].day, rows[0].day)).toBe("昨天");
+  expect(dayLabel(rows[0].day, "2027-01-01")).toBe("昨天");
   expect(dayLabel("2024-02-29", "2024-03-01")).toBe("昨天");
-  expect(dayRows("2026-12-31", 0, [])).toEqual([]);
+  expect(dayRows("2026-12-31", [])).toEqual([]);
 });
 test("今天窗口只发最近 60 条时，补齐记录保留重复提问、回复和更新后的消息", () => {
   const all = Array.from({ length: 84 }, (_, i) => ({ id: i, at: Math.floor(i / 2), text: i % 2 ? "好" : "继续" }));
