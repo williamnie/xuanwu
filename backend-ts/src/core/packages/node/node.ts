@@ -24,7 +24,7 @@ export interface RunAnswer { receipt: Receipt; logs: Array<Parameters<Log>> }
 export interface EarAsk { ask: Ask; block: string[] }
 export interface JobAsk { ref: string; id: string; kind: string; task: string; args?: Record<string, unknown>; /** 上次断了，接着干。 */ again?: boolean; /** 这个活的编号，重送也不变。这台没见过它，就是上次根本没送到。 */ call?: string; block: string[]; /** 这台同时最多几个代码活。 */ most?: number }
 /** folders 是登记过的项目目录，顺便问问还在不在。 */
-export interface AboutAsk { folders?: string[]; block?: string[] }
+export interface AboutAsk { folders?: string[]; manual?: string[]; block?: string[] }
 export type JobNews = { type: "title" } | { type: "progress" | "note"; text: string } | { type: "log"; log: Parameters<Log> } | { type: "used"; used: Used } | { type: "finish"; ok: boolean; text: string; failure?: WorkerFailure };
 
 /** 一次答复最多这么大，再大会撑破一次请求的上限，一直重发。 */
@@ -155,7 +155,7 @@ export async function startNode(o: NodeOptions) {
       titles.get(ref)?.(title);
       return Promise.resolve(null);
     },
-    "core.about": params => { const { folders, block: more } = params as AboutAsk; if (more) block = more; return Promise.resolve({ ...hands.about(), ...(folders ? { repos: hands.repos(folders) } : {}) }); },
+    "core.about": params => { const { folders, manual, block: more } = params as AboutAsk; if (more) block = more; return Promise.resolve({ ...hands.about(), ...(folders ? { repos: hands.repos(folders, manual), manualChecked: true } : {}) }); },
     async "core.run"(params): Promise<RunAnswer> {
       const { name, args, id, call, block: more } = params as RunAsk;
       block = more;

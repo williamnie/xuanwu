@@ -1,4 +1,10 @@
 export const settings = {
+  addProject: "Add project",
+  addingProject: "Adding…",
+  projectNameHint: "Leave blank for an automatic name",
+  projectOptionalName: "Project name (optional)",
+  projectFolderHint: "Enter an existing folder or Git repository on this computer. This only registers the folder.",
+  projectTrialHint: "Use a sample path such as ~/code/shop. This trial does not read your files.",
   noProjectDay: "No entries for this project on this day.",
   spaceProfile: "Project notes",
   spaceSettings: "Project settings",

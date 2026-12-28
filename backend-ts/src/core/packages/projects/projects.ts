@@ -1,5 +1,7 @@
 import { chinese, fixed } from "../../words.ts";
 import { Type } from "typebox";
+import { normalize } from "node:path";
+import type { Repo } from "./repos.ts";
 import { DAY, MINUTE, stamp } from "../../clock.ts";
 import type { Host, Package } from "../../package.ts";
 import { Refused } from "../../turn.ts";
@@ -21,6 +23,8 @@ export interface ProjectsOptions {
   most(machine: string): number; setMost(machine: string, count: number): void;
   /** 去看看各台电脑上有哪些仓库。 */
   survey?(): void;
+  /** 真用时由选中的电脑核实，试用只保存虚拟目录。 */
+  checkFolder?(machine: string, folder: string): Promise<Repo | undefined>;
   releaseTarget?(id: number, remote: string): Promise<RemoteTarget>;
   releaseRisk?(profile: ReleaseProfile, project: string): void;
 }
@@ -89,6 +93,17 @@ export function projectsPackage(o: ProjectsOptions): Package {
   const refusal = (args: Record<string, unknown>) => { try { wish(args); return undefined; } catch (error) { return error instanceof Error ? error.message : String(error); } };
   const title = (ref: unknown) => { try { return (typeof ref === "number" ? book.get(ref) : book.need(String(ref))).name; } catch { return String(ref); } };
 
+  function manual(body: Record<string, unknown>) {
+    const { act, folder, machine, name = "" } = body;
+    if (act !== "add" || Object.keys(body).some(key => !["act", "name", "machine", "folder"].includes(key))
+      || typeof name !== "string" || typeof folder !== "string" || typeof machine !== "string") throw new Refused("内容没写对");
+    if (!o.machines().some(row => row.name === machine && row.online)) throw new Refused("请选一台在线的电脑");
+    const path = normalize(folder.trim()).replace(/\/+$/, "");
+    if (!/^(?:~)?\//.test(path) || path.length > 1000 || /[\x00-\x1f]/.test(folder) || folder.split("/").includes(".."))
+      throw new Refused("请填写完整项目目录，例如 ~/代码/网站，不能选根目录或主目录");
+    return { machine, folder: path, name: name.trim() };
+  }
+
   const askDraft = (one: Project, key: string) => {
     book.drafted(one.id);
     host!.tell(`项目 ${one.name} 的名片还空着，在 ${one.places.map(row => `${row.machine} 的 ${row.path}`).join("、")}。\n翻一下它的 README、AGENTS.md、docs、部署脚本，再搜搜你记的事和以前的来信，把看得准的用 draft_project 记下来，写明从哪看来的。拿不准的空着，密码和密钥别记。记完直接结束，不用告诉主人`, key);
@@ -135,6 +150,12 @@ export function projectsPackage(o: ProjectsOptions): Package {
         return { card: project.card, ...(o.releaseTarget ? { releaseProfiles: book.releaseProfiles(project.id) } : {}) };
       },
       async press(body) {
+        if (body.act === "add") {
+          const args = manual(body);
+          const created = await host!.byHand("add_project_by_hand", args, `添加项目：${args.machine} · ${args.folder}`);
+          host?.changed();
+          return { created: Number(created) };
+        }
         if (body.act === "most") {
           const count = Number(body.count), machine = o.machines().find(row => row.name === body.machine);
           if (!machine || !Number.isInteger(count) || count < MOST_RANGE[0] || count > MOST_RANGE[1]) throw new Refused(`一台电脑同时做几个，写 ${MOST_RANGE[0]} 到 ${MOST_RANGE[1]}`);
@@ -163,6 +184,20 @@ export function projectsPackage(o: ProjectsOptions): Package {
       },
     },
     actions: [
+      { name: "add_project_by_hand", level: "change", waits: true, repeats: true, ownerNowOnly: true, offered: () => false,
+        description: "主人在设置里手动添加项目", params: Type.Object({}),
+        preview: args => `添加项目：${args.machine} · ${args.folder}`,
+        async run(args) {
+          try {
+            const { machine, folder, name } = manual({ ...args, act: "add" });
+            const repo = o.checkFolder ? await o.checkFolder(machine, folder) : { path: folder, remote: null };
+            if (!repo || !host) throw new Refused("没能确认这个目录，请检查路径、读取权限和执行端版本");
+            return { ok: true, silent: true, text: String(book.register(machine, repo, name).id) };
+          } catch (error) {
+            if (error instanceof Refused) return { ok: false, text: error.message };
+            throw error;
+          }
+        } },
       { name: "look_projects", level: "look", description: "看主人的项目。不写 project 就列全部；写了就看那一个：在哪几台电脑、默认怎么做、名片上的环境网址、怎么上线、谁负责什么。",
         params: Type.Object({ project: O("看哪一个，写名字或别名") }), preview: args => args.project ? `看项目 ${args.project}` : "看有哪些项目",
         run: args => {

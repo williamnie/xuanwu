@@ -3,23 +3,31 @@ import type { ProjectDetail, ProjectRow, ProjectsView } from "../packages/projec
 import { button, icon, note, paint, tag } from "./dom.ts";
 import { machineName, t } from "./i18n.ts";
 import { projectEditor, type ProjectTools } from "./projects.ts";
+import { addProject, type AddProject } from "./addProject.ts";
 import { projectLinks } from "./projectScope.ts";
 
 /** 项目只在设置里管理。列表保留筛选，详情用独立地址，方便直接打开和返回。 */
-export function projectSettings(tools: ProjectTools & { go(path: string): void }) {
+export function projectSettings(tools: ProjectTools & { go(path: string): void; add: AddProject }) {
   const editor = projectEditor(tools);
   const search = tag("input", "ds-input", { type: "search", maxlength: "200" });
   const filters = tag("div", "lab-actions"), rows = tag("div"), title = tag("h1");
-  const directory = tag("section", "lab-section", {}, title, filters, rows);
+  const add = tag("button", "ds-btn ds-btn--primary", { type: "button" });
+  const directory = tag("section", "lab-section", {}, tag("header", "lab-project-head", {}, title, add), filters, rows);
   const head = tag("header", "lab-section"), status = tag("div", "lab-actions", { role: "status" });
   const details = tag("div", "lab-project-detail", {}, head, status, editor.settings, editor.profile);
   const root = tag("div", "lab-project-settings", {}, directory, details);
   let view: ProjectsView, current: ProjectRow | undefined, showHidden = false;
+  let real = true;
+  add.onclick = () => addProject(view, real, tools.add, id => {
+    search.value = "";
+    tools.go("settings/projects/" + id);
+  });
   let detail: ProjectDetail | undefined, failed = false, ticket = 0;
 
   function drawList() {
     const hidden = view.projects.filter(one => one.hidden).length;
     title.textContent = t("projects");
+    add.replaceChildren(icon("plus", 14), t("addProject"));
     search.placeholder = search.ariaLabel = t("spaceFind");
     paint(filters, [hidden, showHidden], () => [search, hidden ? button(showHidden ? t("hideHidden") : t("showHidden", hidden),
       async () => { showHidden = !showHidden; drawList(); }) : null]);
@@ -65,7 +73,8 @@ export function projectSettings(tools: ProjectTools & { go(path: string): void }
     failed = !got;
     drawDetail();
   }
-  return { root, show(next: ProjectsView, path: string) {
+  return { root, show(next: ProjectsView, path: string, live: boolean) {
+    real = live;
     const id = /^settings\/projects\/([1-9]\d*)$/.exec(path)?.[1];
     const previous = current, wasList = !directory.hidden;
     view = next;

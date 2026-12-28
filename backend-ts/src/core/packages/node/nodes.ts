@@ -17,7 +17,7 @@ import { MOST, several, withIssueImages } from "../code.ts";
 import type { RunSteps } from "../codeSteps.ts";
 import type { FileRules } from "../files.ts";
 import type { Projects } from "../projects/book.ts";
-import { shorten } from "../projects/repos.ts";
+import { shorten, type Repo } from "../projects/repos.ts";
 import type { Answer } from "../remote/ear.ts";
 import type { Site } from "../remote/remote.ts";
 import type { Working } from "../sessions.ts";
@@ -76,9 +76,7 @@ export class Nodes {
   ready(name: string): boolean { const one = this.all().find(device => device.name === name); return !!one && this.online(one.id) && this.abouts.has(one.id); }
   /** 断开一台，它会自己再连。 */
   drop(name: string): void { const one = this.all().find(device => device.name === name); if (one) this.hub.disconnect(one.id); }
-
   // —— 连接 ——
-
   /** 凭据由门核对过才到这里。 */
   async answer(request: Request, path: string, device: Device): Promise<Response> {
     if (request.method === "GET" && path === NODE_STREAM_PATH) return this.stream(request.signal, device);
@@ -136,14 +134,16 @@ export class Nodes {
     }
     this.o.changed();
   }
-  private async ask(id: string, scan = true): Promise<void> {
+  private async ask(id: string, scan = true, probe?: string): Promise<About | undefined> {
     const generation = this.connections.get(id);
-    const book = this.o.projects?.(), name = this.nameOf(id), folders = scan ? book?.folders(name) : undefined;
-    const got = await this.hub.request(id, "core.about", { folders, block: this.o.rules().block ?? [] } satisfies AboutAsk).catch(() => undefined) as About | undefined;
+    const book = this.o.projects?.(), name = this.nameOf(id), folders = probe ? [] : scan ? book?.folders(name) : undefined;
+    const manual = probe ? [probe] : scan ? book?.manualFolders(name) : undefined;
+    const got = await this.hub.request(id, "core.about", { folders, manual, block: this.o.rules().block ?? [] } satisfies AboutAsk).catch(() => undefined) as About | undefined;
     if (!got || this.closed || !generation || generation !== this.connections.get(id) || !this.all().some(one => one.id === id)) return;
-    const { repos, ...about } = got;
+    if (probe) return got;
+    const { repos, manualChecked, ...about } = got;
     if (repos) this.scanned.set(id, Date.now());
-    if (book && folders && repos && book.report(name, about.home, repos, folders)) this.o.changed();
+    if (book && folders && repos && book.report(name, about.home, repos, folders, manualChecked ? manual : [])) this.o.changed();
     if (JSON.stringify(about) === JSON.stringify(this.abouts.get(id))) return;
     this.abouts.set(id, about);
     this.o.changed();
@@ -152,9 +152,18 @@ export class Nodes {
   survey(all = false): void {
     const book = this.o.projects?.();
     if (!book) return;
-    const folders = book.folders(HERE);
-    if (book.report(HERE, this.o.hands.home, this.o.hands.repos(folders), folders)) this.o.changed();
+    const folders = book.folders(HERE), manual = book.manualFolders(HERE);
+    if (book.report(HERE, this.o.hands.home, this.o.hands.repos(folders, manual), folders, manual)) this.o.changed();
     if (all) for (const id of this.hub.onlineNodeIDs()) void this.ask(id);
+  }
+  /** 只接受选中电脑核实的确切目录。旧节点不支持检查时，不能改用本机。 */
+  async projectFolder(machine: string, folder: string): Promise<Repo | undefined> {
+    const { node } = this.pick({ machine }), hands = this.o.hands;
+    const got = node ? await this.ask(node.id, true, folder) : { home: hands.home, repos: hands.repos([], [folder]), manualChecked: true };
+    if (!got?.manualChecked || !got.home || node && this.nameOf(node.id) !== machine) return;
+    const path = shorten(folder, got.home);
+    const repo = got.repos?.find(row => shorten(row.path, got.home) === path);
+    return repo && { ...repo, path };
   }
   /** 那台还派不派得下。派不下就说为什么。 */
   room(name: string): string | undefined {
@@ -264,9 +273,7 @@ export class Nodes {
     writeFileSync(`${this.file}.new`, JSON.stringify(this.book));
     renameSync(`${this.file}.new`, this.file);
   }
-
   // —— 是哪一台 ——
-
   /** 看写明的是哪台。空的是本机。 */
   private pick(args: Args): { node?: Device; rest: Args } {
     const { machine, ...rest } = args;
@@ -322,9 +329,7 @@ export class Nodes {
   private offered(name: string): boolean { return !this.o.hands.lacks(name) || this.all().some(one => this.has(one.id, name)); }
   private readonly params = (base: TObject, which: string, blank = `不写就是${HERE}`): TObject => this.all().length
     ? Type.Object({ ...base.properties, machine: Type.Optional(Type.String({ description: `${which}，写眼前情况里的名字。${blank}` })) }) : base;
-
   // —— 做一个动作 ——
-
   private wrap(base: Action): Action {
     const nodes = this, byJob = base.name === "look_code";
     const at = (args: Args) => { try { return this.pick(args); } catch { return { node: undefined, rest: args }; } };
@@ -390,7 +395,6 @@ export class Nodes {
   }
   /** 那边记的，照样记进这边的流水，写明是哪台。 */
   private note(id: string, logs: RunAnswer["logs"], log: Log | undefined): void { for (const [kind, status, detail] of logs) log?.(kind, status, { ...detail, machine: this.nameOf(id) }); }
-
   // —— 派一个活 ——
 
   private wrapWorker(base: Worker): Worker {
@@ -533,9 +537,7 @@ export class Nodes {
       return await this.hub.request(one.node, "core.stop", { ref: one.ref }).catch(() => `${this.nameOf(one.node)} 没回音，不知道停了没有，连回来再停一次`) as number | string;
     } };
   }
-
   // —— 给玄武用的 ——
-
   packages(): Package[] {
     const wrapped = this.o.hands.packages.map(pack => ({
       ...pack, actions: pack.actions.map(action => this.wrap(action)), ...(pack.workers ? { workers: pack.workers.map(worker => this.wrapWorker(worker)) } : {}),

@@ -1,4 +1,10 @@
 export const settings = {
+  addProject: "添加项目",
+  addingProject: "正在添加…",
+  projectNameHint: "留空自动取名，例如 my-site",
+  projectOptionalName: "项目名称（可选）",
+  projectFolderHint: "填写这台电脑上已有的文件夹或 Git 仓库目录。只登记目录，不会新建文件夹或派活。",
+  projectTrialHint: "试用时可以填虚拟目录，例如 ~/代码/小店，不会读取电脑上的文件。",
   noProjectDay: "这一天没有这个项目的记录。",
   spaceProfile: "项目资料",
   spaceSettings: "项目设置",

@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeWeb, dirs, lab, openWeb } from "../exam/web.ts";
 import { buildTools } from "../tools.ts";
+import { startNode } from "../packages/node/node.ts";
+import { newCode } from "./browsers.ts";
 import type { Board } from "../packages/issues/issues.ts";
 
 afterEach(closeWeb);
@@ -58,3 +60,26 @@ test("真实路径检查用临时 HOME：普通目录经过巡查仍在，文件
   expect(lab!.projects.place("普通目录").project).toBe("~/普通目录");
   expect(lab!.projects.all()).toHaveLength(1);
 });
+
+test("手动添加走选中的执行端，不能把本机同名目录当成远端，远端拒绝的目录也不能加", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "xuanwu-add-node-")));
+  dirs.push(root);
+  for (const path of ["hub", "near/local", "far/demo", "far/blocked", "node"]) mkdirSync(join(root, path), { recursive: true });
+  writeFileSync(join(root, "node/settings.json"), JSON.stringify({ files: { block: ["~/blocked"] } }));
+  const web = await openWeb([], join(root, "hub"), true, join(root, "near"));
+  const pair = await web.post("pair", { kind: "node", name: "linux", code: newCode(web.dir) });
+  expect(pair.status).toBe(200);
+  const { searchParams } = new URL((await pair.json()).uri);
+  symlinkSync(join(root, "far"), join(root, "far-home"));
+  const far = await startNode({ home: join(root, "far-home"), dir: join(root, "node"), coders: () => [],
+    hub: "http://127.0.0.1:" + new URL(searchParams.get("hub")!).port, token: searchParams.get("token")!,
+    isolate: async () => false, log: () => undefined });
+  try {
+    await web.until(s => s.devices.some(one => one.name === "linux" && one.online));
+    const add = (folder: string) => web.post("page", { id: "projects", act: "add", machine: "linux", folder });
+    expect((await add("~/local")).status).toBe(409);
+    expect((await add("~/blocked")).status).toBe(409);
+    expect((await add("~/demo")).status).toBe(200);
+    expect(lab!.projects.place("demo")).toEqual({ machine: "linux", project: "~/demo" });
+  } finally { await far.stop(); }
+}, 20000);

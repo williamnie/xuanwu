@@ -287,3 +287,20 @@ test("手动指定另一个仓库副本时按远程地址合并，保留原名�
   expect(() => lab.book.register("本机", { path: "~/new", remote: null }, "Codex")).toThrow();
   expect(lab.names()).toEqual(["moka"]);
 });
+
+test("旧项目库升级后自动发现的目录仍按老规则移除，手动目录只有明确检查过才能移除", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xuanwu-legacy-places-"));
+  dirs.push(dir);
+  const { Database } = await import("bun:sqlite");
+  const old = new Database(join(dir, "projects.db"), { create: true });
+  old.run("create table places (machine text not null, path text not null, project integer not null, used integer not null, off integer not null default 0, primary key(machine, path))");
+  old.close();
+  const { book, seen } = await open({ dir });
+  seen("本机", ["code/auto", null]);
+  book.register("本机", { path: "~/other", remote: null }, "其他");
+  const folders = book.folders("本机");
+  book.report("本机", "/home/me", [], folders);
+  expect(book.folders("本机")).toEqual(["~/other"]);
+  book.report("本机", "/home/me", [], folders, book.manualFolders("本机"));
+  expect(book.folders("本机")).toEqual([]);
+});

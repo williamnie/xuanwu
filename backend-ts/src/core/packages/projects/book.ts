@@ -44,6 +44,9 @@ export class Projects {
       agent text, model text, effort text, machine text, folder text, hidden integer not null default 0, moved integer, drafted integer, created_at integer not null)`);
     if (!this.db.query("select 1 from pragma_table_info('projects') where name='speed'").get()) this.db.run("alter table projects add column speed text");
     this.db.run("create table if not exists places (machine text not null, path text not null, project integer not null, used integer not null, off integer not null default 0, primary key (machine, path))");
+    // 手动选择的普通目录也要复查，旧记录仍按 Git 仓库处理。
+    if (!this.db.query("select 1 from pragma_table_info('places') where name='manual'").get())
+      this.db.run("alter table places add column manual integer not null default 0");
     this.db.run(`create table if not exists release_profiles (
       project_id integer not null, ref text not null, target_key text not null, environment text not null,
       revision integer not null, spec text not null, confirmed_by text not null, confirmed_at integer not null,
@@ -150,16 +153,39 @@ export class Projects {
     return { name: one.name, agent: one.agent ?? undefined, model: one.model ?? undefined, effort: one.effort ?? undefined, speed: one.speed ?? undefined, card: rows.length ? `项目 ${one.name} 的名片，只是参考，跟仓库里写的对不上就以仓库为准；这上面写了怎么上线，不等于准你上线：\n${rows.join("\n")}` : "" };
   }
 
+  /** 手动添加只写入已核实的目录。名字冲突不得留下半个项目，也不改已有项目的默认位置。 */
+  register(machine: string, repo: Pick<Repo, "path" | "remote">, name: string): Project {
+    return this.db.transaction(() => {
+      const { path, remote } = repo;
+      const old = this.db.query("select project, off from places where machine=? and path=?").get(machine, path) as { project: number; off: number } | null;
+      const existing = old ? this.get(old.project) : remote ? this.rows("remote=?", remote)[0] : undefined;
+      if (existing?.hidden) throw new Refused("项目已隐藏，请在项目列表显示隐藏项目后恢复");
+      if (old && !old.off) throw new Refused("这个目录已经登记过了");
+      if (old && existing?.remote !== remote) throw new Refused("这个目录的仓库已经变了，请核对目录");
+      if (existing && name && !same(existing.name, name)) throw new Refused("这个仓库已有项目，留空名字可以把目录加到原项目");
+      if (name && !NAME.test(name)) throw new Refused("项目名限 40 个字，只能用文字、数字、点、横线和下划线");
+      if (name && this.taken(name, existing?.id)) throw new Refused("名字已被项目、别名或助手占用，请换一个");
+      const project = existing ?? this.add(path, remote);
+      if (!existing && name) this.set(project.id, { new_name: name });
+      this.db.query(`insert into places(machine,path,project,used,manual) values(?,?,?,?,1)
+        on conflict(machine,path) do update set off=0,manual=1,used=excluded.used`).run(machine, path, project.id, this.o.now());
+      return this.get(project.id);
+    }).immediate();
+  }
+
   // —— 自动登记 ——
 
   /** 那台登记过的目录，请它顺便看看还在不在。 */
   folders(machine: string): string[] { return (this.db.query("select path from places where machine=?").all(machine) as Array<{ path: string }>).map(row => row.path); }
+  manualFolders(machine: string): string[] {
+    return (this.db.query("select path from places where machine=? and manual=1 and off=0").all(machine) as { path: string }[]).map(row => row.path);
+  }
   /** 一台电脑报来的。asked 是问过它还在不在的，没答的就是没了。返回有没有变。 */
-  report(machine: string, home: string, repos: Repo[], asked: string[]): boolean {
+  report(machine: string, home: string, repos: Repo[], asked: string[], checked: string[] = []): boolean {
     const before = this.stamp();
     this.db.transaction(() => {
       const now = repos.map(repo => ({ ...repo, path: shorten(repo.path, home) }));
-      for (const path of asked) if (!now.some(repo => repo.path === path)) this.db.query("delete from places where machine=? and path=?").run(machine, path);
+      for (const path of asked) if (!now.some(repo => repo.path === path)) this.db.query("delete from places where machine=? and path=? and (manual=0 or ?=1)").run(machine, path, Number(checked.includes(path)));
       for (const { path, remote, usedAt } of now) {
         const had = this.db.query("select project, used from places where machine=? and path=?").get(machine, path) as { project: number; used: number } | null;
         const project = this.owner(had ? this.get(had.project) : undefined, path, remote);

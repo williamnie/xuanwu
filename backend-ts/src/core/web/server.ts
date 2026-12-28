@@ -135,7 +135,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const plugs: Record<string, Plug> = {
     projects: {
       name: "项目", about: "你在哪几台电脑上有哪些项目，自动登记。说名字就能派活，输入框里能 @；默认在哪做、用谁做由你定", on: () => settingsOf(dir).plugins?.projects?.on !== false,
-      make: () => projectsPackage({ book: projects, now: () => clock.now(), survey: () => nodes?.survey(), releaseTarget: options.releaseTarget ?? (nodes && ((id, remote) => nodes.resolveReleaseTarget(id, remote))), releaseRisk: (profile, project) => core.effects?.requestRisk(profile, project), machines: () => nodes?.machines() ?? [{ name: HERE, online: true }], agents: () => nodes?.kindsOf() ?? [], most, setMost: (machine, count) => keep({ parallel: { ...settingsOf(dir).parallel, [machine]: count } }) }),
+      make: () => projectsPackage({ book: projects, checkFolder: nodes && ((machine, folder) => nodes.projectFolder(machine, folder)), now: () => clock.now(), survey: () => nodes?.survey(), releaseTarget: options.releaseTarget ?? (nodes && ((id, remote) => nodes.resolveReleaseTarget(id, remote))), releaseRisk: (profile, project) => core.effects?.requestRisk(profile, project), machines: () => nodes?.machines() ?? [{ name: HERE, online: true }], agents: () => nodes?.kindsOf() ?? [], most, setMost: (machine, count) => keep({ parallel: { ...settingsOf(dir).parallel, [machine]: count } }) }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, projects: { on } } }),
     },
     issues: {

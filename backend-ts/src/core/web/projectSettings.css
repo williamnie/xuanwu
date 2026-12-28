@@ -70,3 +70,10 @@
 }
 .lab-board-filter svg, .lab-diary .lab-diary-filter svg { color: var(--text-muted); flex: none; transform: rotate(180deg); }
 .lab-board-filter .ds-chip-select:focus-within, .lab-diary-filter:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.lab-project-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; }
+.lab-add-project .lab-field { color: var(--text-secondary); font-size: var(--text-base); font-weight: 600; }
+.lab-add-project .ds-input { font-size: var(--text-base); font-weight: 400; min-width: 0; }
+.lab-add-project :is(.lab-note, .lab-problem, .ds-btn) { font-size: var(--text-base); }
+.lab-add-project .lab-problem { margin: 0; }
+.lab-main:has(.lab-float-card:not([hidden])) .lab-project-head .ds-btn--primary { background: transparent; border-color: var(--border-color); color: var(--text-primary); }

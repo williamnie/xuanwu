@@ -31,7 +31,7 @@ function repoOf(cwd: string): { path: string; remote: string | null } | undefine
 }
 
 /** 主人和玄武在这台电脑的哪些仓库里干过活。known 是以前登记过的，还在就也答。 */
-export function openRepos(o: { home: string; now(): number; /** 主人不让看的、藏着的。 */ skip(path: string): boolean; worked(): Array<{ cwd: string; at: number }>; /** 只给测试换。 */ look?: typeof repoOf }): (known?: string[]) => Repo[] {
+export function openRepos(o: { home: string; now(): number; /** 主人不让看的、藏着的。 */ skip(path: string): boolean; worked(): Array<{ cwd: string; at: number }>; /** 只给测试换。 */ look?: typeof repoOf }): (known?: string[], manual?: string[]) => Repo[] {
   const cache = new Map<string, { at: number; repo: ReturnType<typeof repoOf> }>();
   const temps = [...new Set([tmpdir(), "/tmp", "/var/tmp", "/dev/shm"].flatMap(dir => real(dir) ?? []))];
   let spare = 0;
@@ -43,10 +43,20 @@ export function openRepos(o: { home: string; now(): number; /** 主人不让看�
     cache.set(cwd, { at: o.now(), repo });
     return repo;
   };
-  return (known = []) => {
+  return (known = [], manual = []) => {
     const found = new Map<string, Repo>();
     spare = AGAIN;
-    for (const { cwd, at } of [...o.worked(), ...known.map(path => ({ cwd: path.replace(/^~(?=\/|$)/, o.home), at: 0 }))]) {
+    // 只查主人明确选过的目录。先核对原路径和实际路径，不能借软链接扩大范围。
+    const chosen = new Set(manual);
+    for (const path of chosen) {
+      const cwd = path.replace(/^~(?=\/|$)/, () => o.home);
+      if (!isAbsolute(cwd) || cwd === "/" || cwd === o.home || o.skip(cwd) || real(cwd) !== cwd) continue;
+      if (!inside(cwd, o.home) && temps.some(dir => inside(cwd, dir))) continue;
+      if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) continue;
+      const repo = look(cwd);
+      found.set(cwd, { path: cwd, remote: repo?.path === cwd ? repo.remote : null, usedAt: 0 });
+    }
+    for (const { cwd, at } of [...o.worked(), ...known.filter(path => !chosen.has(path)).map(path => ({ cwd: path.replace(/^~(?=\/|$)/, o.home), at: 0 }))]) {
       const repo = look(cwd);
       // 主目录本身放在临时目录里的只有考题，那种照样算。
       if (!repo || repo.path === o.home || o.skip(repo.path) || (!inside(repo.path, o.home) && temps.some(dir => inside(repo.path, dir)))) continue;

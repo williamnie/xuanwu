@@ -65,6 +65,10 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin, proj
   root.hidden = true;
   const directory = projectSettings({
     go, detail: projectDetail,
+    async add(draft, report) {
+      const result = await ask("page", { id: "projects", act: "add", ...draft }, report);
+      return result ? Number(result.created) : undefined;
+    },
     send: body => post("page", { id: "projects", ...body }),
     release: body => ask("page", { id: "projects", ...body }),
   });
@@ -203,7 +207,7 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin, proj
         const view = s.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined;
         if (!s.onboarding && view) {
           draw(null, () => [directory.root]);
-          if (directory.show(view, where)) body.scrollTop = 0;
+          if (directory.show(view, where, s.real)) body.scrollTop = 0;
           break;
         }
         draw(view, () => [section(t("projects"), (view?.projects ?? []).map(one =>

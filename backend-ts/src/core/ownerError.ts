@@ -3,6 +3,15 @@ import type { Language } from "./words.ts";
 
 // 这些也是模型工具、插件和旧设备返回的错误。只在发给主人时查词表，保留原来的内部约定。
 const errors: Record<string, string> = {
+  "请选一台在线的电脑": "Choose an online computer.",
+  "请填写完整项目目录，例如 ~/代码/网站，不能选根目录或主目录": "Enter a project folder such as ~/code/site, not the root or home folder.",
+  "没能确认这个目录，请检查路径、读取权限和执行端版本": "Could not verify this folder. Check its path, read permissions and worker version.",
+  "项目已隐藏，请在项目列表显示隐藏项目后恢复": "This project is hidden. Show hidden projects and restore it first.",
+  "这个目录已经登记过了": "This folder is already registered.",
+  "这个目录的仓库已经变了，请核对目录": "The repository in this folder has changed. Check the path.",
+  "这个仓库已有项目，留空名字可以把目录加到原项目": "This repository is already registered. Leave the name blank to add the folder to the existing project.",
+  "项目名限 40 个字，只能用文字、数字、点、横线和下划线": "Use up to 40 letters, numbers, dots, hyphens or underscores.",
+  "名字已被项目、别名或助手占用，请换一个": "This name is taken by a project, alias or assistant. Choose another name.",
   "还没认过这个浏览器，刷新一下": "Refresh to verify this browser.",
   "这个码没有或者过期了，再运行一次拿新的": "The code is missing or expired. Run the command again for a new one.",
   "码不对，看清楚再填；错五次就作废": "Incorrect code. It expires after five failed attempts.",
