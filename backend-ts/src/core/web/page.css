@@ -196,9 +196,8 @@
 .lab-issue-more .lab-field { margin-top: var(--space-2); }
 .lab-issue-queue { align-items: flex-start; cursor: pointer; display: flex; font-size: var(--text-md); gap: var(--space-2); }
 .lab-issue-queue input { accent-color: var(--primary); margin: var(--space-1) 0 0; }
-.lab-most { align-items: center; display: inline-flex; gap: var(--space-2); }
-.lab-projects { align-content: start; display: grid; flex: 1; gap: var(--space-2-5); grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-.lab-project { cursor: default; }
+.lab-limit-machine { align-items: center; }
+.lab-limit-machine select.ds-input { width: auto; }
 .lab-hint { border-left: 2px solid var(--warning); display: flex; flex-direction: column; gap: var(--space-2); padding-left: var(--space-3); }
 .lab-columns { display: grid; flex: 1; gap: var(--space-2-5); grid-template-columns: repeat(6, minmax(200px, 1fr)); min-height: 0; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .lab-column { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-md); display: flex; flex-direction: column; min-height: 0; transition: background-color 140ms ease, border-color 140ms ease; }

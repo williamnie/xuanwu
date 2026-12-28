@@ -11,13 +11,13 @@ export interface Place { id: string; text: string; icon: string; count?: number 
 export function sidebar(tools: { go(id: string): void; searchTalk(query: string): void; brand: HTMLElement; status: HTMLElement; stopAll: HTMLElement; theme: HTMLElement; trial: Kid[] }) {
   const views = tag("nav", "lab-views", { id: "lab-views" }), set = tag("div", "lab-nav-set");
   const toggle = tag("button", "ds-icon-btn lab-toggle", { type: "button", "aria-controls": views.id });
-  const find = tag("button", "ds-nav-item lab-nav-item lab-search", { type: "button" });
+  const find = tag("button", "ds-icon-btn lab-search", { type: "button", "aria-haspopup": "dialog" }, icon("search", 16));
   const query = tag("input", "ds-input", { type: "search", maxlength: "200" });
   const close = tag("button", "ds-icon-btn", { type: "button" }, icon("x", 16));
   const hits = tag("div", "lab-matches"), talk = tag("button", "ds-nav-item lab-nav-item", { type: "button" });
   const dialog = tag("dialog", "lab-issue-dialog lab-work-search", {}, tag("div", "lab-query", {}, query, close), hits, talk);
   const root = tag("header", "lab-nav", {},
-    tag("div", "lab-nav-head", {}, tag("div", "lab-wordmark", {}, tag("div", "lab-brand", {}, brandMark(), tools.brand), toggle),
+    tag("div", "lab-nav-head", {}, tag("div", "lab-wordmark", {}, tag("div", "lab-brand", {}, brandMark(), tools.brand), find, toggle),
       tag("div", "lab-nav-now", {}, tools.status, tools.stopAll), ...tools.trial),
     views, tag("div", "lab-nav-foot", {}, set, tools.theme), dialog);
   const narrow = matchMedia("(max-width: 980px)");
@@ -63,12 +63,13 @@ export function sidebar(tools: { go(id: string): void; searchTalk(query: string)
   query.onkeydown = event => { if (event.key === "Enter" && !event.isComposing) (hits.querySelector("button") ?? talk).click(); };
   close.onclick = () => dialog.close();
   talk.onclick = () => { dialog.close(); dismiss(); tools.searchTalk(query.value); };
-  find.onclick = search;
+  find.onclick = () => { dismiss(); search(); };
   localize(() => {
     sync();
     dialog.ariaLabel = query.placeholder = query.ariaLabel = t("searchWork");
     close.title = close.ariaLabel = t("close");
-    find.replaceChildren(icon("search", 16), tag("span", "t", {}, t("search")), tag("kbd", "", {}, navigator.platform.startsWith("Mac") ? "⌘ K" : "Ctrl K"));
+    find.ariaLabel = t("search");
+    find.title = t("search") + (navigator.platform.startsWith("Mac") ? " (⌘ K)" : " (Ctrl K)");
     talk.replaceChildren(icon("message-circle", 16), t("workSearchTalk"));
   });
   const item = (one: Place, active: boolean, extra?: Kid) => {
@@ -83,18 +84,24 @@ export function sidebar(tools: { go(id: string): void; searchTalk(query: string)
       issues = board?.issues ?? [];
       projects = registered?.projects ?? [];
       if (dialog.open) results();
-      const shortcuts = projects.filter(one => !one.hidden).slice(0, 5).map(({ id, name }) => ({ id: "projects/" + id, text: name, icon: "folder" }));
+      const visible = projects.filter(one => !one.hidden);
+      const selected = visible.find(one => active === "projects/" + one.id);
+      const recent = visible.slice(0, 5);
+      if (selected && !recent.includes(selected)) recent[4] = selected;
+      const shortcuts = recent.map(({ id, name }) => ({ id: "projects/" + id, text: name, icon: "folder" }));
       const group = places.find(one => one.id === "projects");
-      paint(views, [active, places, shortcuts], () => [find, ...places.filter(one => one !== group).map(one => item(one, active === one.id,
+      paint(views, [active, places, shortcuts], () => [...places.filter(one => one !== group).map(one => item(one, active === one.id,
         one.count ? tag("span", "lab-badge", { title: t("waitingForYou", one.count) }, numberText(one.count)) : null)),
-        group && tag("div", "lab-nav-projects", {}, item(group, active === group.id), ...shortcuts.map(one => item(one, active === one.id)))]);
+        group && tag("div", "lab-nav-projects", {},
+          tag("div", "lab-project-label", {}, tag("span", "", {}, t("projects")), item({ ...group, text: t("allProjects"), icon: "chevron-right" }, active === group.id)),
+          ...shortcuts.map(one => item(one, active === one.id)))]);
       paint(set, [active === settings.id, settings], () => [item(settings, active === settings.id, settings.attention && tag("span", "lab-dot", { role: "img", "aria-label": t("attention") }))]);
     },
     quiet(on: boolean) {
       if (quiet === on) return;
       quiet = on;
       if (on) { dialog.close(); open = false; }
-      set.hidden = tools.stopAll.hidden = toggle.hidden = on;
+      set.hidden = tools.stopAll.hidden = find.hidden = toggle.hidden = on;
       sync();
     },
   };

@@ -4,7 +4,7 @@ import { dockMode } from "./workspace.ts";
 
 test("工作空间可直达、刷新和返回，错地址不会指向别的项目", () => {
   expect(projectRoute("7")).toEqual({ id: 7, tab: "overview" });
-  for (const tab of ["board", "sessions", "profile", "settings"]) {
+  for (const tab of ["board", "sessions", "profile", "settings"] as const) {
     expect(projectRoute("7/" + tab)).toEqual({ id: 7, tab });
   }
   for (const bad of ["", "0", "1e3", "9/unknown", "7/board/another", "9007199254740992"]) expect(projectRoute(bad)).toBeUndefined();

@@ -24,9 +24,9 @@ interface Tools {
   /** 单独打开一张，空着是回看板。 */
   go(item: string): void;
 }
-export interface BoardPanel { root: HTMLElement; side: HTMLElement; open(): boolean; close(): void; show(board: Board, item: string): void }
+export interface BoardPanel { root: HTMLElement; side: HTMLElement; open(): boolean; close(): void; show(board: Board, item: string, scopeId?: number): void }
 
-export function boardPanel(tools: Tools): BoardPanel {
+export function boardPanel(tools: Tools, embedded = false): BoardPanel {
   const root = tag("section", "lab-board"), side = tag("div", "lab-side-body");
   let board: Board = { issues: [] }, project = "", picked = 0, held: BoardIssue | undefined, drawn = "", asked = "", detail: BoardDetail | undefined, missed = false, full = false;
 
@@ -134,7 +134,7 @@ export function boardPanel(tools: Tools): BoardPanel {
 
   function card(one: BoardIssue): HTMLElement {
     const open = tag("button", "lab-card-open", { type: "button", ...(one.id === picked ? { "aria-current": "true" } : {}) }, one.title);
-    open.onclick = () => pick(one.id === picked ? 0 : one.id);
+    open.onclick = () => embedded ? tools.go(String(one.id)) : pick(one.id === picked ? 0 : one.id);
     const box = one.status === "triage" ? check(t("selectIssue", one.ref), selected.has(one.id), on => {
       if (on) selected.add(one.id); else selected.delete(one.id);
     }) : null;
@@ -235,12 +235,12 @@ export function boardPanel(tools: Tools): BoardPanel {
       const at = [...columns.querySelectorAll(".lab-column-list")].map(node => node.scrollTop);
       const retries = (board.waits ?? []).map(({ agent, name }) => tag("div", "lab-actions", {},
         note(t("quotaWaiting", name)), button(t("retryNow"), () => tools.retry(agent), { small: true, title: t("retryHint", name) })));
-      const choose = filter();
+      const choose = embedded ? null : filter();
       const id = issueNumber(query);
       const issues = cards().filter(one => (!project || (one.projectId ? String(one.projectId) : "other") === project) &&
         (id === undefined ? one.title.toLowerCase().includes(query.toLowerCase()) : one.id === id));
       const noMatches = (query || project) && !issues.length && archived.every(id => older[id]?.more === false && !older[id]?.failed);
-      controls.replaceChildren(...(choose ? [choose] : []), ...retries, ...(noMatches ? [note(t("noIssues"))] : []), tag("span", "spacer"), add);
+      controls.replaceChildren(...(choose ? [choose] : []), ...(embedded ? [] : retries), ...(noMatches ? [note(t("noIssues"))] : []), tag("span", "spacer"), ...(embedded ? [] : [add]));
       const available = new Set(issues.filter(one => one.status === "triage").map(one => one.id));
       for (const id of selected) if (!available.has(id)) selected.delete(id);
       const firstHit = query && !columns.querySelector(".lab-card");
@@ -298,17 +298,27 @@ export function boardPanel(tools: Tools): BoardPanel {
     if (full) { sheet.replaceChildren(); sheet.scrollTop = 0; }
     pick(id);
   }
-  return { root, side, open: () => !!picked && !full, close: () => { if (picked && !full) pick(0); }, show(next, item) {
-    route(item);
-    const instance = tools.instance(), key = instance ? `xuanwu:${instance}:board-project` : "";
-    if (key !== scope) {
-      scope = key;
-      let saved = "";
-      try { saved = key ? localStorage.getItem(key) ?? "" : ""; } catch { /* 当前页面仍可筛选。 */ }
-      chooseProject(saved);
+  return { root, side, open: () => !!picked && !full, close: () => { if (picked && !full) pick(0); }, show(next, item, scopeId) {
+    if (embedded) {
+      if (!scopeId) throw new Error("Missing project");
+      if (project !== String(scopeId)) {
+        search.value = query = "";
+        held = undefined;
+        columns.scrollTop = columns.scrollLeft = 0;
+        chooseProject(String(scopeId));
+      }
+    } else {
+      route(item);
+      const instance = tools.instance(), key = instance ? `xuanwu:${instance}:board-project` : "";
+      if (key !== scope) {
+        scope = key;
+        let saved = "";
+        try { saved = key ? localStorage.getItem(key) ?? "" : ""; } catch { /* 当前页面仍可筛选。 */ }
+        chooseProject(saved);
+      }
+      const registered = tools.projects();
+      if (project && project !== "other" && registered && !registered.projects.some(one => !one.hidden && String(one.id) === project)) chooseProject("");
     }
-    const registered = tools.projects();
-    if (project && project !== "other" && registered && !registered.projects.some(one => !one.hidden && String(one.id) === project)) chooseProject("");
     const recent = (data: Board) => data.issues.filter(one => one.status === "done" || one.status === "cancelled");
     const changed = JSON.stringify(recent(board)) !== JSON.stringify(recent(next)) || JSON.stringify(board.more) !== JSON.stringify(next.more);
     board = next;

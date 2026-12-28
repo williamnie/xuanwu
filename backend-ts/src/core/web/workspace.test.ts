@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { dockMode, sheetTab, workspaceMatches } from "./workspace.ts";
 
-test("只有首页、对话和单独的任务页常驻输入框，倒计时卡不会挪到首页以外的处理区", () => {
+test("首页、对话和单独的任务页常驻输入框，倒计时卡不会挪到首页以外的处理区", () => {
   expect(dockMode("home", "")).toBe("home");
   expect(dockMode("chat", "")).toBe("chat");
   expect(dockMode("issues", "42")).toBe("issue");

@@ -359,7 +359,8 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin }: Ac
         note(kind === "node" ? t("nodeWarning") : t("pairingWarning")),
       ], "");
     };
-    paint(deviceInfo, [pairing, s.devices, s.backup, s.browsers, s.bare, s.real, s.onboarding], () => [
+    const machines = !s.onboarding && (s.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined)?.machines;
+    paint(deviceInfo, [pairing, s.devices, s.backup, s.browsers, s.bare, s.real, s.onboarding, machines], () => [
       code(),
       !s.onboarding && s.backup && tag("section", "lab-section", {}, tag("p", s.backup.error ? "lab-problem" : "lab-note", { role: "status" },
         s.backup.last ? t("lastBackup", dayText(s.backup.last), clockText(s.backup.last)) : s.backup.error ? t("noBackup") : t("firstBackup"),
@@ -367,6 +368,18 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin }: Ac
         s.backup.skipped?.length ? note(t("backupSkipped", s.backup.skipped.length, s.backup.skipped.slice(0, 5).join(t("listSeparator")), s.backup.skipped.length > 5 ? t("ellipsis") : "")) : null),
       ...(s.bare ? [section(t("exposed"), [note(t("isolation"))], "")] : []),
       ...(s.real && !s.onboarding ? [section(t("browsers"), s.browsers.map(one => row(one.name, [note(t("trustedAt", dayText(one.at), clockText(one.at)))], [button(t("revoke"), () => post("forget", { id: one.id }), { icon: "x", small: true, title: t("revokeBrowser") })])), "")] : []),
+      machines && !!machines.length && section(t("spaceDevices"), machines.map(machine => {
+        const name = machineName(machine.name);
+        const limit = tag("select", "ds-input", { "aria-label": t("parallelLimit", name) },
+          ...Array.from({ length: 8 }, (_, i) => tag("option", "", { value: String(i + 1) }, t("jobCount", i + 1))));
+        limit.value = String(machine.most);
+        limit.onchange = async () => {
+          limit.disabled = true;
+          if (!await post("page", { id: "projects", act: "most", machine: machine.name, count: Number(limit.value) })) limit.value = String(machine.most);
+          limit.disabled = false;
+        };
+        return tag("label", "lab-row lab-limit-machine", {}, tag("span", "lab-row-main", {}, name + (machine.online ? "" : t("notOnline"))), limit);
+      }), ""),
       section(t("yourDevices"), s.devices.map(device => row(device.name, [note(`${device.kind === "node" ? t("worker") : ""}${device.waiting ? t("unusedCode") : device.online ? t("online") : t("disconnectedDevice")}${device.waiting || device.usedAt === null ? "" : t("usedAt", dayText(device.usedAt), clockText(device.usedAt))}${device.push ? t("pushEnabled") : ""}`)],
         [button(t("revoke"), async () => { if (await post("unpair", { id: device.id }) && pairing?.name === device.name) { pairing = undefined; render(); } }, { icon: "x", small: true, title: t("revokeDevice") })], device.waiting)), s.onboarding ? t("setupNoDevices") : t("noDevices")),
     ]);

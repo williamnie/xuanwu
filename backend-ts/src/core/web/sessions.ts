@@ -6,7 +6,7 @@ import { button, clockText, dayText, icon, type Kid, note, paint, prose, tag } f
 import { localize, t } from "./i18n.ts";
 import { subject, subjectError, submitIntent } from "./reviewPanel.ts";
 
-interface Tools { list(): Promise<AppAgentSessionList | undefined>; one(id: string): Promise<AppAgentSession | undefined>; projects(): ProjectsView | undefined; go(to: string): void }
+interface Tools { back(): string | undefined; list(): Promise<AppAgentSessionList | undefined>; one(id: string): Promise<AppAgentSession | undefined>; projects(): ProjectsView | undefined; go(to: string): void }
 /** 开着这一页时，隔这么久再问一遍各台电脑。 */
 const AGAIN = 10_000;
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
@@ -81,7 +81,7 @@ export function sessionsPanel(tools: Tools) {
     const fresh = reading.dataset.id !== picked || !reading.querySelector(".lab-turn");
     // 停在底下的跟着往下走，翻上去看的不动。
     const low = fresh || reading.scrollHeight - reading.scrollTop - reading.clientHeight < 40, top = reading.scrollTop;
-    const back = () => { const node = button(t("backToList"), async () => tools.go("remote"), { small: true }); node.classList.add("lab-session-back"); return node; };
+    const back = () => { const node = button(t("backToList"), async () => tools.go(tools.back() ?? "remote"), { small: true }); if (!tools.back()) node.classList.add("lab-session-back"); return node; };
     const changed = paint(reading, [picked, shown && { ...shown, continuation: undefined, messages: undefined, version: undefined }, missed], (): Kid[] => {
       if (!picked) return [tag("div", "lab-empty", {}, icon("square-terminal", 34), tag("p", "", {}, t("pickSession")))];
       if (!shown) return [tag("header", "lab-session-top", {}, back(), note(missed ? t("sessionGone") : t("loadingSession")))];

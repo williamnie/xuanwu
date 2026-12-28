@@ -2,7 +2,7 @@
 /// <reference lib="dom.iterable" />
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
-interface Draft { hash: string; edit?: string; values: Record<string, string> }
+interface Draft { hash: string; project?: string; edit?: string; values: Record<string, string> }
 const key = "lab-draft";
 const fieldName = (box: Field) => box.dataset.draft ?? box.dataset.edit!;
 // 对话的草稿收起来也算，别的看不见的框不算。
@@ -10,12 +10,12 @@ const fields = () => [...document.querySelectorAll<Field>("#app [data-edit], #ap
   .filter(box => (box.dataset.draft === "chat" || !box.closest("[hidden]")) && !box.disabled && box.type !== "password");
 
 /** 只接回这个标签页刷新前的普通输入。密钥、登录网址、配对码不登记。 */
-export function onReload(): Draft | undefined {
+export function onReload(project?: () => string): Draft | undefined {
   window.addEventListener("pagehide", () => {
     const boxes = fields();
     const edit = boxes.find(box => box.dataset.edit)?.dataset.edit;
     const values = Object.fromEntries(boxes.filter(box => box.value !== box.dataset.saved).map(box => [fieldName(box), box.value]));
-    try { sessionStorage.setItem(key, JSON.stringify({ hash: location.hash, edit, values })); }
+    try { sessionStorage.setItem(key, JSON.stringify({ hash: location.hash, edit, values, project: project?.() })); }
     catch { /* 浏览器禁用了存储或草稿过大 */ }
   });
   try {

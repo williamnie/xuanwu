@@ -1,9 +1,11 @@
 import type { BoardIssue, Status } from "../packages/issues/issues.ts";
+import { projectRoute } from "./projectScope.ts";
 import { issueNumber } from "../packages/issues/number.ts";
 import type { ProjectRow } from "../packages/projects/projects.ts";
 
 export function dockMode(page: string, item: string) {
   if (page === "home" || page === "chat") return page;
+  if (page === "projects" && projectRoute(item)) return "project";
   return page === "issues" && /^\d+$/.test(item) && Number(item) > 0 ? "issue" : "float";
 }
 
