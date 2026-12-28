@@ -178,3 +178,15 @@ test("那台重启后接不上的，主人叫停就算停，目录让给下一�
     expect(await again.start(request("second"), () => true, quiet)).toMatchObject({ state: "running" });
   } finally { again.close(); }
 });
+
+test("那台重启后第一句就是叫停的，不会先接着干再停", async () => {
+  const { request, make, runs } = bound(), first = make();
+  await first.start(request(), () => true, quiet);
+  first.close();
+  const again = make({ resumable: true });
+  try {
+    expect(await again.stop(LINK)).toMatchObject({ state: "stopped" });
+    expect(runs.map(one => one.how)).toEqual(["launch"]);
+    expect(again.status(LINK)).toMatchObject({ state: "stopped" });
+  } finally { again.close(); }
+});
