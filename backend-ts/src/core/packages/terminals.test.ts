@@ -33,7 +33,7 @@ function herdr(onPrompt: (agent: Agent, result: string, nth: number, text: strin
     if (method === "agent.prompt") { void onPrompt(agent, /(\/\S+\.md)/.exec(params.text)?.[1] ?? "", ++prompts, params.text); return {}; }
     return {};
   };
-  const run = (job: { job?: string; thread?: string; prompt?: string } = {}) => terminalCoder({ id: "hermes", name: "Hermes", dir, rpc, args: () => ["--yolo"], pace: 5 })
+  const run = (job: { job?: string; thread?: string; prompt?: string; beforeContinuation?(): void } = {}) => terminalCoder({ id: "hermes", name: "Hermes", dir, rpc, args: () => ["--yolo"], pace: 5 })
     .run({ job: "J1", cwd: "/tmp", mode: "change", prompt: "把加法改对", whole: "完整交代", step: one => { steps.push(one); }, ...job });
   const did = (method: string) => calls.filter(one => one.method === method).map(one => one.params);
   return { run, did, steps, agents };
@@ -145,4 +145,10 @@ test("纯终端的状态不明时不能据此判断卡死，回到空闲再按�
   await lab.run().done;
   expect(lab.steps.filter(one => one.waiting !== undefined)).toEqual([{ waiting: true }, { waiting: false }]);
   expect(lab.steps.at(-1)).toEqual({ said: "做完了" });
+});
+
+test("真的动手之前准许收回了，终端都不开", async () => {
+  const lab = herdr(work());
+  await expect(lab.run({ beforeContinuation() { throw new Error("批准已经失效"); } }).done).rejects.toThrow("批准已经失效");
+  expect(lab.did("workspace.create")).toHaveLength(0);
 });

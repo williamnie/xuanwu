@@ -245,3 +245,19 @@ test("Claude 一轮里换过模型，按模型分开报用量，合起来不多�
     ]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("真的动手之前再问一次准不准：不准就一句话也不说，准了才接着原来的对话说", async () => {
+  for (const allowed of [false, true]) {
+    const asked: string[] = [];
+    const provider = { id: "claude", capabilities: [], run: async () => { asked.push("run"); throw new Error("不该新开"); },
+      recover: async (input: ProviderRecoveryInput) => {
+        asked.push(input.session.sessionId!);
+        setTimeout(() => input.onEvent?.({ provider: "claude", session: { provider: "claude", sessionId: "s1", turnId: "t1" }, ...DONE } as ProviderEvent), 5);
+        return { runId: "r", session: { provider: "claude", sessionId: "s1", turnId: "t1" } };
+      } } as unknown as ExecutorProvider;
+    const run = coderOf(provider, () => ({})).run({ job: "J1", cwd: "/tmp", mode: "change", prompt: "只推这一次", whole: "只推这一次", thread: "s1", step() {},
+      beforeContinuation: async () => { asked.push("问"); if (!allowed) throw new Error("批准已经失效"); } });
+    if (allowed) await run.done; else await expect(run.done).rejects.toThrow("批准已经失效");
+    expect(asked).toEqual(allowed ? ["问", "s1"] : ["问"]);
+  }
+});
