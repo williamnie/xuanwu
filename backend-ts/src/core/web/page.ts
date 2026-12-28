@@ -147,7 +147,8 @@ function layout(): void {
   home.root.hidden = page !== "home";
   aside.hidden = page !== "chat" && !panel?.open();
   for (const one of Object.values(panels)) one.side.hidden = one !== panel;
-  app.dataset.wide = String(aside.hidden);
+  // 看板详情浮在右侧，开关抽屉时都给看板留全宽。
+  app.dataset.wide = String(aside.hidden || page === "issues");
 }
 
 const theme = tag("button", "ds-icon-btn", { type: "button" });
