@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExecutorProvider, ProviderEvent, ProviderRecoveryInput } from "../../providers/types.ts";
-import type { Step } from "./code.ts";
+import { codePackage, type Step } from "./code.ts";
+import type { ChangeBinding } from "./delivery/changeTypes.ts";
 import { coderOf, threadTitles } from "./coders.ts";
 import { CodexExecutorProvider } from "../../providers/codex/provider.ts";
 import { transcriptTurnUsage } from "../../providers/claude/herdrTranscriptUsage.ts";
@@ -20,8 +21,9 @@ function fake(id: "codex" | "claude" | "antigravity" | "pi-coding-agent", events
     return { runId: "r", session: { provider: id, sessionId: "s1", turnId: "t1" } };
   };
   const provider = { id, capabilities: [], run: play("run"), recover: play("recover"), ...more } as unknown as ExecutorProvider;
-  const start = (job: { mode?: "change" | "look"; thread?: string; model?: string; effort?: string } = {}) => coderOf(provider, picked).run({ job: "J1", cwd: "/tmp", mode: "change", prompt: "接着\r\n改\u001b", whole: "完整交代", step: one => { steps.push(one); }, ...job });
-  return { start, asked, steps };
+  const coder = coderOf(provider, picked);
+  const start = (job: { mode?: "change" | "look"; thread?: string; model?: string; effort?: string } = {}) => coder.run({ job: "J1", cwd: "/tmp", mode: "change", prompt: "接着\r\n改\u001b", whole: "完整交代", step: one => { steps.push(one); }, ...job });
+  return { start, asked, steps, coder };
 }
 const item = (method: string, one: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ type: "raw", raw: { method, payload: JSON.stringify({ item: one }) }, ...more });
 const DONE = { type: "done", status: "completed", raw: { method: "turn/completed" }, runEvent: { terminal: true, outcome: "succeeded" } };
@@ -42,6 +44,27 @@ test("Codex：说了什么、跑了什么、是哪段对话、用了多少；之
   expect(steps).toContainEqual({ said: "改好了" });
   expect(steps.filter(one => one.used)).toEqual([{ used: { input: 70, cached: 230, output: 10, calls: 1 } }]);
   expect([asked[0].how, asked[0].policy?.nativeSummary.sandbox]).toEqual(["run", "danger-full-access"]);
+});
+
+test("Codex 受管改代码和接回原作者补做都给完全访问，调查仍然只读", async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "xw-codex-policy-")));
+  try {
+    const { coder, asked } = fake("codex", [item("item/completed", { type: "agentMessage", text: "完成了" }), DONE]);
+    const workers = codePackage({ dir: join(home, "state"), home, rules: () => ({}), coders: () => [coder] }).workers!;
+    const run = (id: string, change?: ChangeBinding) => new Promise<void>((resolve, reject) => {
+      const worker = workers.find(one => one.name === (change ? "code" : "code_look"))!;
+      worker.start({ id, change, args: { project: home }, task: change ? "修复设置页" : "调查设置页", progress() {}, log() {},
+        finish(ok, result) { if (ok) resolve(); else reject(new Error(result)); } });
+    });
+    const first: ChangeBinding = { deliveryId: "d1", rev: 1, attemptId: "a1", nodeId: "本机", limit: "commit",
+      before: { root: home, gitDir: home, commonDir: home, head: null, branch: "main", objectFormat: "sha1", dirty: [], hasRemote: false } };
+    await run("J1", first);
+    await run("J2", { ...first, attemptId: "a2", author: { jobRef: "J1", agent: "codex", thread: "s1" } });
+    await run("J3");
+    expect(asked.map(one => [one.how, one.policy?.nativeSummary.sandbox, one.policy?.nativeSummary.approvalPolicy])).toEqual([
+      ["run", "danger-full-access", "never"], ["recover", "danger-full-access", "never"], ["run", "read-only", "never"],
+    ]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 test("派活没点名模型时，用执行器实际选的模型记账", async () => {
