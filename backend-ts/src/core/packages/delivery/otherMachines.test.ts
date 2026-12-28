@@ -69,7 +69,7 @@ test("点名派给那台的 Claude，照样开工、改完等验收", async () =
   await x.say({ agent: "claude" });
   await until(() => expect(["checking", "blocked"]).toContain(x.changes().forJob(1)?.phase ?? ""));
   expect(x.changes().forJob(1)).toMatchObject({ phase: "checking", candidate: { head: x.git("rev-parse", "HEAD") } });
-  expect(x.asks[0].managedEdit).toBeUndefined();
+  expect(x.asks[0].mode).toBe("change");
 });
 
 test("那台没装点名的那个，说清楚是哪台没装，不说笼统的接不了", async () => {

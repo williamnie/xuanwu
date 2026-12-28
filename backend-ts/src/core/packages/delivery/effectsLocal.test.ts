@@ -51,7 +51,7 @@ for (const [machine, revoke, extend, automatic, deployExisting, escaped, claude]
   git(repo, "push", "origin", ref);
   let edits = 0, pushes = 0, deployed = "";
   const waiting = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const coder: Coder = { id: claude ? "claude" : "codex", name: "Fixture", strictResume: !claude, managedWrite: !claude, run(job) {
+  const coder: Coder = { id: claude ? "claude" : "codex", name: "Fixture", strictResume: !claude, run(job) {
     if (job.prompt.includes("这次唯一批准的操作")) {
       expect(job.requireExistingSession).toBe(claude ? undefined : true);
       if (claude) expect(job.whole).toContain("这次唯一批准的操作");

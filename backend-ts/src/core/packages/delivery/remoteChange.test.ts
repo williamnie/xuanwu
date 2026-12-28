@@ -60,7 +60,7 @@ test("受管改动只在指定节点开一次，丢启动回执且中枢重启�
   door.refresh();
   let starts = 0, dropped = false, startReply: unknown;
   const complete = Promise.withResolvers<void>();
-  const coder: Coder = { id: "codex", name: "Fake Editor", strictResume: true, managedWrite: true, run(input) {
+  const coder: Coder = { id: "codex", name: "Fake Editor", strictResume: true, run(input) {
     starts++;
     expect(input.cwd).toBe(repo);
     expect(input.thread).toBeUndefined();
@@ -181,7 +181,7 @@ test("配对节点真的读原会话并接手；中枢断线时主人再写，�
     if (String(input).endsWith("/api/nodes/agent/stream")) return fetch(input, { ...init, signal: AbortSignal.any([init!.signal!, stream.signal]) });
     return fetch(input, init);
   }, { preconnect: () => {} });
-  const coder: Coder = { id: "codex", name: "fixture", strictResume: true, managedWrite: true, run(input) {
+  const coder: Coder = { id: "codex", name: "fixture", strictResume: true, run(input) {
     expect(input.thread).toBeUndefined();
     starts++;
     writeFileSync(join(repo, "guide.md"), "由接手会话写下，保留现场");
@@ -232,7 +232,7 @@ test("带图片的远端看板任务丢了开工回执仍能取证，补做收�
   const token = devices.add("图片节点", "node").token;
   door.refresh();
   const starts: Array<Parameters<Coder["run"]>[0]> = [];
-  const coder: Coder = { id: "codex", name: "假编辑", strictResume: true, managedWrite: true, run(job) {
+  const coder: Coder = { id: "codex", name: "假编辑", strictResume: true, run(job) {
     starts.push(job);
     writeFileSync(join(repo, "export.md"), "编辑 " + starts.length);
     git(repo, "add", "export.md");
