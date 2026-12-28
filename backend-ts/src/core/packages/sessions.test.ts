@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -270,4 +271,27 @@ test("主人自己开的 agy：看得到在哪个项目、说了什么、最后�
   // 全程只有别的 AI 在叫它的，不算主人的。
   write([{ ...agyRows(at)[0], content: "<USER_REQUEST>\n[ocs wake] 有新消息\n</USER_REQUEST>" }]);
   expect(openSessions({ home, rules: () => ({}), now: () => core.clock.now() }).byOwner(mine())).toBe(false);
+});
+
+test("主人在 agy 里按 Esc 打断，hook 不会记停下：看它自己的会话总表，不再当成还在干活；再说一句又算在干活", async () => {
+  const { home, state, pack, core } = await owner();
+  const at = (minutes: number) => new Date(core.clock.now() - minutes * 60_000).toISOString(), root = join(home, ".gemini/antigravity-cli"), dir = join(root, `brain/${AGY}/.system_generated/logs`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "transcript_full.jsonl"), `${JSON.stringify(agyRows(at)[0])}\n`);
+  const working = () => pack.working().some(one => one.id === AGY);
+  state("antigravity", AGY, join(home, "网站"), 5);
+  expect(working()).toBe(true);
+  const db = new Database(join(root, "conversation_summaries.db"));
+  db.run("create table conversation_summaries (conversation_id text primary key, status text, last_user_input_time datetime)");
+  const table = (status: string, input: number) => db.run("insert or replace into conversation_summaries values (?, ?, ?)", [AGY, `CASCADE_RUN_STATUS_${status}`, at(input).replace("T", " ").replace("Z", "000000+00:00")]);
+  // 表里还是上一轮的，这一轮刚开始。
+  table("IDLE", 30);
+  expect(working()).toBe(true);
+  table("RUNNING", 30);
+  expect(working()).toBe(true);
+  table("IDLE", 5);
+  expect(working()).toBe(false);
+  state("antigravity", AGY, join(home, "网站"), 1);
+  expect(working()).toBe(true);
+  db.close();
 });
