@@ -23,11 +23,12 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-for (const [machine, revoke, extend, automatic, deployExisting, escaped] of [
+for (const [machine, revoke, extend, automatic, deployExisting, escaped, claude] of [
   ["本机", false, false, false, false], ["假交付节点", false, false, false, false], ["假交付节点", true, false, false, false],
   ["本机", false, true, false, false], ["本机", false, false, true, false], ["本机", false, true, false, true], ["本机", false, false, false, false, true],
+  ["本机", false, false, false, false, false, true], ["假交付节点", false, false, false, false, false, true], ["假交付节点", true, false, false, false, false, true],
 ] as const) test(
-  escaped ? "编辑器提前碰了远端，取证时说明变化并停下交付" : deployExisting ? "只上线已经在目标远端的验收版，独立核实后没有另推一次" :
+  claude ? `${machine}：Claude 做的也能推，点头以后才动，${revoke ? "撤掉手机就一次也不推" : "只推一次"}` : escaped ? "编辑器提前碰了远端，取证时说明变化并停下交付" : deployExisting ? "只上线已经在目标远端的验收版，独立核实后没有另推一次" :
     automatic ? "配对设备一次交代当前仓库只推，验收通过后无需再点一次" : extend ? "先本地交付后再要求推送，同一交付另立新版本并重新过关" : revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零"
     : `${machine}：配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好`, async () => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-local-effect-")));
@@ -50,8 +51,10 @@ for (const [machine, revoke, extend, automatic, deployExisting, escaped] of [
   git(repo, "push", "origin", ref);
   let edits = 0, pushes = 0, deployed = "";
   const waiting = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const coder: Coder = { id: "codex", name: "Fixture", strictResume: true, managedWrite: true, run(job) {
-    if (job.requireExistingSession) {
+  const coder: Coder = { id: claude ? "claude" : "codex", name: "Fixture", strictResume: !claude, managedWrite: !claude, run(job) {
+    if (job.prompt.includes("这次唯一批准的操作")) {
+      expect(job.requireExistingSession).toBe(claude ? undefined : true);
+      if (claude) expect(job.whole).toContain("这次唯一批准的操作");
       expect(job.thread).toBe("author-of-export");
       expect(job.cwd).toBe(repo);
       const current = git(repo, "rev-parse", "HEAD");
