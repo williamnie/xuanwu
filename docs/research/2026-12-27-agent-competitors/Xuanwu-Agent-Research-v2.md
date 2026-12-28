@@ -782,4 +782,3 @@ flowchart TD
 > 先在玄武最新开发分支做只读 baseline audit，参考本文第 10–12 节的 WP0，核查新 core 和现有测试，注意旧 pi/旧版 work ledger 设计与现行 core 的区别。不要安装竞品，不要改生产，不要写第二套 issue / jobs / approval 状态机，不要直接开始实现全部工作包。使用临时 HOME、临时 Git repo 和 Fakes，补查已有 docs/exam。输出 baseline.md：证据、已具备能力、真实失败、待实际测试、最小改动建议。根据证据按 WP1 交付回执或 WP2 真实跨机验收选一个最小可修缺口；先给主人确认，批准后再改。验收必须按当前 Issue rev、执行 job/Node ref、commit 与真实检查分开。不要推送、上线或自动创建外部 issue。完成时交付变更文件、commit/diff、实际跑的测试、未验证项和可复现步骤。
 
 研究与实际研发的边界：本报告全部竞品是公开文档/源码证据建模，未启动它们；玄武读取的是本地分支代码和历史记录，不是本次运行的自动测试。后续 Agent 需要针对最新 commit 重新验收；本报告中 proposed 的图与字段不是现有 schema。
-
