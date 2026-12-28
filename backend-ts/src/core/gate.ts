@@ -2,7 +2,7 @@ import { chinese, type Translate } from "./words.ts";
 import { ownerAction, ownerNote, permission } from "./ownerActions.ts";
 import { atHour, dayKey, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
 import type { Store } from "./db.ts";
-import { again, amountOf, brief, type Cause, describePending, fits, type GrantSpec, ONE_COMMAND, type Pending, plain, printOf } from "./gateRows.ts";
+import { again, amountOf, banOf, brief, type Cause, describePending, fitsAll, type GrantSpec, type Pending, plain, printOf } from "./gateRows.ts";
 import { bindSenders, senderMatches, stillBound, tighter } from "./grantSender.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Journal, Receipt } from "./journal.ts";
@@ -131,8 +131,7 @@ export class Gate {
       if (!row) throw new Refused(`没有 T${todo} 这件待办`);
       if (row.state === "stopped") throw new Refused(`T${todo} 已经停了，主人说继续才能继续`);
     }
-    const ban = store.all<Pending>("select * from grants where kind='ban' and state='on' and action=?", name).find(row => this.fitsAll(action, JSON.parse(row.args), args));
-    if (ban) throw new Refused(`主人禁止了这个动作（G${ban.id}：${ban.note}）。要解除得主人自己点`);
+    this.obey(action, args);
 
     const same = store.all<Pending>("select * from grants where print=? and kind in ('once','later') order by id desc", print);
     // 同一封信引起的同一个动作只有一个：回合断了重来，拿到的是原来那个。
@@ -251,13 +250,14 @@ export class Gate {
 
   // —— 长期授权：程序只比字段 ——
 
-  private fitsAll(action: Action, patterns: Record<string, string>, args: Record<string, unknown>): boolean { return Object.entries(patterns).every(([key, pattern]) => fits(pattern, args[key], action.strict?.includes(key) ? ONE_COMMAND : undefined)); }
+  /** 主人禁止了的就抛 Refused。只是看的不进关口，动手前也要先问这里。 */
+  obey(action: Action, args: Record<string, unknown>): void { const ban = banOf(this.d.store, action, args); if (ban) throw new Refused(`主人禁止了这个动作（G${ban.id}：${ban.note}）。要解除得主人自己点`); }
 
   private standingFor(action: Action, args: Record<string, unknown>, turn: Turn): Pending | undefined {
     if (turn.from !== "other" && turn.from !== "ai" && turn.from !== "self") return undefined;
     return this.d.store.all<Pending>("select * from grants where kind='standing' and state='on' and action=? order by id desc", action.name).find(row => {
       const spec = JSON.parse(row.spec) as GrantSpec;
-      return senderMatches(spec, turn) && this.fitsAll(action, spec.args, args)
+      return senderMatches(spec, turn) && fitsAll(action, spec.args, args)
         // 授权里没提到的参数（例如后来才有的“在哪台电脑上”），不算授权过。
         && Object.entries(args).every(([key, value]) => value === undefined || key === action.amount || key in spec.args) && !this.overQuota(row, amountOf(action, args));
     });
@@ -276,7 +276,7 @@ export class Gate {
   private overQuota(row: Pending, amount = 0): string | undefined {
     const spec = JSON.parse(row.spec) as GrantSpec;
     const now = this.d.clock.now();
-    if (dayKey(now) > spec.until) return "授权到期了";
+    if (dayKey(now) > dayKey(parseTime(`${spec.until} 00:00`) ?? 0)) return "授权到期了";
     if (spec.amount_max !== undefined && amount > spec.amount_max) return "单次超过上限";
     const start = new Date(atHour(now, 0));
     if (spec.period === "week") start.setDate(start.getDate() - (start.getDay() + 6) % 7);
@@ -302,7 +302,7 @@ export class Gate {
     if (parseTime(`${spec.until} 00:00`) === undefined) missing.push("until");
     if (action.amount) for (const key of ["amount_max", "amount_total"] as const) if (!((spec[key] ?? 0) > 0)) missing.push(key);
     if (missing.length) throw new Refused(`授权要写全才能生效，还缺：${missing.join("、")}`);
-    spec = { ...bindSenders(this.d.store, spec, !!this.d.simulated), args: action.tidy?.(spec.args) ?? spec.args };
+    spec = { ...bindSenders(this.d.store, spec, !!this.d.simulated), until: dayKey(parseTime(`${spec.until} 00:00`)!), args: action.tidy?.(spec.args) ?? spec.args };
     const old = replaces === undefined ? undefined : this.row(replaces);
     if (replaces !== undefined && (old?.kind !== "standing" || !["on", "paused"].includes(old.state))) throw new Refused(`没有还在用的 G${replaces}`);
     const now = this.d.clock.now();

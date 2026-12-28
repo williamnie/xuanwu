@@ -304,6 +304,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
   const saw = (action: Action, args: Record<string, unknown>, turn: Turn) => { if (!action.own?.(args)) (turn.outside ??= []).push((action.about?.(args) || action.preview(args)).split("\n")[0].slice(0, 80)); };
   // 包里的动作：看的直接做，其余都交给关口。
   const look = async (action: Action, args: Record<string, unknown>, turn: Turn, signal?: AbortSignal) => {
+    gate.obey(action, action.tidy?.(args) ?? args);
     saw(action, args, turn);
     // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
     if (action.trace) { turn.did.push(action.trace(args, core.t)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }

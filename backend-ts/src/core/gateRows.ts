@@ -1,4 +1,4 @@
-import type { Row } from "./db.ts";
+import type { Row, Store } from "./db.ts";
 import type { Action } from "./package.ts";
 import { hm, stamp } from "./clock.ts";
 
@@ -49,6 +49,15 @@ export const plain = (text: string) => text.replace(/[\s“”"'‘’「」『�
 export const fits = (pattern: string, value: unknown, any = ".*") => new RegExp(`^${pattern.split("*").map(part => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(any)}$`, "s").test(String(value ?? ""));
 /** 命令里 * 只代表一段普通的参数，接不上另一条命令。 */
 export const ONE_COMMAND = "[^;|&<>`$()\\n\\r]*";
+type Patterns = Record<string, string>;
+/** 授权用的：每个参数都合上才算，命令里的 * 接不上另一条命令。 */
+export const fitsAll = (action: Action, patterns: Patterns, args: Record<string, unknown>): boolean =>
+  Object.entries(patterns).every(([key, pattern]) => fits(pattern, args[key], action.strict?.includes(key) ? ONE_COMMAND : undefined));
+/** 禁止项用的，往宽了算：* 代表任意一段；命令前后接了别的，拆开的每一条也都比。 */
+const banned = (action: Action, patterns: Patterns, args: Record<string, unknown>): boolean =>
+  Object.entries(patterns).every(([key, pattern]) => [args[key], ...(action.strict?.includes(key) ? String(args[key] ?? "").split(/[;|&`(){}\n\r]+/).map(one => one.trim()) : [])].some(one => fits(pattern, one)));
+export const banOf = (store: Store, action: Action, args: Record<string, unknown>): Pending | undefined =>
+  store.all<Pending>("select * from grants where kind='ban' and state='on' and action=?", action.name).find(row => banned(action, JSON.parse(row.args), args));
 /** 命令的输出可能很长，摆给主人看的只要开头。 */
 export const brief = (text: string) => text.length > 300 ? `${text.slice(0, 300)}……` : text;
 export function printOf(action: string, args: Record<string, unknown>): string {
