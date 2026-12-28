@@ -568,6 +568,26 @@ class ThreadController extends ChangeNotifier {
     }
   }
 
+  /// 核对本地交付的下一步；这张卡已经交付，不在待决定列表里。
+  Future<void> prepareDelivery(AppCard card, String? choiceId) async {
+    if (!online || locked || card.kind != CardKind.delivered || card.primary?.decision != Decision.approve) return;
+    final live = feed.items.whereType<CardItem>().where((i) => i.card.id == card.id).firstOrNull?.card;
+    if (live == null || live.updatedAt != card.updatedAt || live.kind != card.kind) return;
+    final choices = live.choices ?? const <CardChoice>[];
+    final selected = choiceId ?? (choices.length == 1 ? choices.single.id : null);
+    if (choices.isNotEmpty && !choices.any((option) => option.id == selected)) return;
+    busyId = card.id;
+    _changed();
+    try {
+      await _feed.decide(card, Decision.approve, choiceId: selected);
+    } catch (error) {
+      _setGeneralError(userFacingError(error));
+    } finally {
+      busyId = null;
+      _changed();
+    }
+  }
+
   Future<void> followup(AppCard card) async {
     if (!canAct || current?.id != card.id || card.followupAvailable != true) return;
     busyId = card.id;

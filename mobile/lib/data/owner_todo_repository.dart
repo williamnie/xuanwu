@@ -1,4 +1,5 @@
 import '../contract/app_contract.dart';
+import '../contract/app_subjects.dart';
 import '../contract/owner_todos.dart';
 import 'hub_client.dart';
 
@@ -57,4 +58,8 @@ class OwnerTodoRepository {
       rethrow;
     }
   }
+
+  Future<Json> closeUnreceived(String key, String id) => client
+      .postJson('/api/app/subject', CloseUnreceived(key, id).toJson())
+      .timeout(_timeout);
 }

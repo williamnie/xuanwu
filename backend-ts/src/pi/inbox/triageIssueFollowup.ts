@@ -51,15 +51,17 @@ export function findChatActiveIssueMatter(db: RunnerDatabase, input: {
 
 export function appendInboxIssueFollowup(db: RunnerDatabase, matterId: number, projectId: string,
   eventIds: number[], segment: TriageContextMessage[],
-  resume?: { issueId: number; summary: string; attempt: number }): number | null {
-  const issue = db.sqlite.query<{ id: number; description: string; status: string; started: number }, [number, string, string, number, number]>(`
-    select i.id, i.description, i.status, (i.attempt_count > 0 or exists (
+  resume?: { issueId: number; summary: string; attempt: number }, allowQueuedUpdate = false): number | null {
+  const issue = db.sqlite.query<{ id: number; description: string; status: string; started: number; attempt_count: number }, [number, string, string, number, number]>(`
+    select i.id, i.description, i.status, i.attempt_count, (i.attempt_count > 0 or exists (
       select 1 from issue_runs r where r.issue_id=i.id)) as started from matter_links l join issues i on cast(i.id as text) = l.entity_id
     where l.matter_id = ? and l.entity_type = 'issue' and i.status in ('triage','todo','in_progress')
       and (? = '' or i.project_id = ?) and (? = 0 or i.id = ?)
     order by case i.status when 'todo' then 0 when 'triage' then 1 else 2 end, i.updated_at desc, i.id desc limit 1
   `).get(matterId, projectId, projectId, resume?.issueId ?? 0, resume?.issueId ?? 0);
   if (!issue) return null;
+  const queued = issue.status === "todo" && issue.attempt_count > 0;
+  if (queued && !allowQueuedUpdate) return null; // 需要确认的更正另出卡，不悄悄送进下一轮。
   const candidates = segment.filter((message) => eventIds.includes(message.event_id) && message.to_triage).filter((message) => {
     const owner = matterForEntity(db, "external_event", message.event_id);
     return owner === null || owner === matterId;
@@ -78,10 +80,11 @@ export function appendInboxIssueFollowup(db: RunnerDatabase, matterId: number, p
     updateIssue(db, issue.id, { description: `${issue.description.trimEnd()}\n\n## ${bt("b.pi.inbox.triageIssueFollowup.heading")}\n\n${body}` });
   }
   // 跑过的任务保留原始计划。在评论中展示补充，执行和验收按事件读取，避免把外部消息当作主人指令。
-  if (resume) createIssueComment(db, issue.id, { author: "agent", body: `${bt("b.pi.inbox.triageIssueFollowup.resumed")}\n\n${body}` });
+  if (resume || queued) createIssueComment(db, issue.id, { author: "agent", body: `${bt(resume ? "b.pi.inbox.triageIssueFollowup.resumed" : "b.pi.inbox.triageIssueFollowup.heading")}\n\n${body}` });
   recordIssueEvent(db, issue.id, EVENT_TYPE, {
     event_ids: unrecorded.map((message) => message.event_id), matter_id: matterId, body, during_execution: issue.status === "in_progress",
-    ...(resume ? { resumed_after_attempt: resume.attempt, summary: redactSensitiveText(resume.summary).slice(0, 1200) } : {})
+    ...(resume ? { resumed_after_attempt: resume.attempt, summary: redactSensitiveText(resume.summary).slice(0, 1200) }
+      : queued ? { resumed_after_attempt: issue.attempt_count, summary: "" } : {})
   });
   if (issue.status === "in_progress") proposeSteerRunningIssue(db, issue.id, matterId, unrecorded, body);
   return issue.id;

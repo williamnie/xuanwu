@@ -40,13 +40,16 @@ class SubjectReviewActions {
 
   Future<String?> pending(String key) async => (await guard.restore())[key];
 
-  Future<SubjectReceipt?> lookup(String key) async {
+  Future<SubjectReceipt?> lookup(String key, {String? closeId}) async {
     final id = await pending(key);
-    if (id == null) return null;
-    final got = await repository.receipt(id);
-    if (got?.applied == true &&
-        got?.subjectKey == key &&
-        got?.requestId == id) {
+    if (id == null || closeId != null && closeId != id) return null;
+    final got = closeId == null
+        ? await repository.receipt(id)
+        : await repository.submit(CloseUnreceived(key, id));
+    if (got == null) throw MissingSubjectReceipt(id);
+    if ((got.applied || got.state == 'rejected') &&
+        got.subjectKey == key &&
+        got.requestId == id) {
       await guard.release(key, id);
       return got;
     }
@@ -95,7 +98,7 @@ class SubjectReviewActions {
     SubjectCommits target,
     SessionRequest Function(String) build,
   ) async {
-    if (!online()) throw StateError(tr('m.subject_review.offline'));
+    if (!online()) throw HubRequestFailed(0, tr('m.subject_review.offline'));
     final requestId = List.generate(
       16,
       (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
@@ -105,8 +108,9 @@ class SubjectReviewActions {
       final got = await repository.submit(build(requestId));
       if (!got.applied ||
           got.subjectKey != target.subjectKey ||
-          got.requestId != requestId)
+          got.requestId != requestId) {
         return null;
+      }
       await guard.release(target.subjectKey, requestId);
       return got;
     } on HubRequestFailed catch (error) {

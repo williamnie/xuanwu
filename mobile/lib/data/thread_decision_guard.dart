@@ -5,6 +5,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'feed_repository.dart';
 import '../l10n/l10n.dart';
 
+/// 查询时查不到，原 POST 仍可能在路上。保留原号，只有用户能决定是否撤回。
+class MissingSubjectReceipt implements Exception {
+  const MissingSubjectReceipt(this.requestId);
+  final String requestId;
+}
+
 /// 对外决定在发 POST 之前先占位。程序在写出请求后退出也不会误发第二遍。
 /// 安全存储只保留 hub origin、卡片 ID 和版本，不保存令牌、正文或去向。
 class ThreadDecisionGuard {

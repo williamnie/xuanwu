@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contract/app_subjects.dart';
 import '../../data/hub_client.dart';
+import '../../data/thread_decision_guard.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../l10n/l10n.dart';
 import '../../state/subject_review_state.dart';
+import '../thread/subject_receipt_actions.dart';
 
 enum SessionAction { review, watch, takeover }
 
@@ -46,7 +48,7 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
   late SessionAction _mode = widget.initial;
   bool get _watch => _mode == SessionAction.watch;
   bool get _takeover => _mode == SessionAction.takeover;
-  String? _selection, _message;
+  String? _selection, _message, _missingId;
 
   void _switch(SessionAction next) {
     if (next == _mode) return;
@@ -72,17 +74,19 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
     final actions = ref.read(subjectReviewProvider);
     try {
       final pending = await actions?.pending(widget.subjectKey) != null;
-      if (mounted)
+      if (mounted) {
         setState(() {
           _busy = false;
           _pending = pending;
         });
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _busy = false;
           _message = userFacingError(error);
         });
+      }
     }
   }
 
@@ -107,6 +111,12 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
       final receipt = await work();
       if (!mounted) return;
       setState(() {
+        _missingId = null;
+        if (receipt?.state == 'rejected') {
+          _pending = false;
+          _message = tr('m.subject_review.withdrawn');
+          return;
+        }
         _done = receipt?.applied == true;
         _pending = !_done;
         _message = tr(
@@ -119,6 +129,13 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
               : 'm.subject_review.accepted',
         );
       });
+    } on MissingSubjectReceipt catch (missing) {
+      if (!mounted) return;
+      setState(() {
+        _pending = true;
+        _missingId = missing.requestId;
+        _message = tr('m.subject_review.missing');
+      });
     } catch (error) {
       final pending = await actions
           .pending(widget.subjectKey)
@@ -126,7 +143,7 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
       if (!mounted) return;
       setState(() {
         _pending = pending;
-        _message = pending
+        _message = pending && _missingId == null
             ? tr('m.subject_review.unconfirmed')
             : userFacingError(error);
       });
@@ -238,13 +255,14 @@ class _SubjectReviewSheetState extends ConsumerState<SubjectReviewSheet> {
               style: xwText(XwText.sub, color: _pending ? p.wait : p.tx2),
             ),
           if (_pending)
-            XwButton(
-              label: tr('m.subject_review.lookup'),
-              expand: false,
-              onPressed: _busy || actions == null
+            SubjectReceiptActions(
+              missingId: _missingId,
+              onCheck: _busy || actions == null
                   ? null
-                  : () =>
-                        _act(() => actions.lookup(widget.subjectKey), actions),
+                  : (closeId) => _act(
+                      () => actions.lookup(widget.subjectKey, closeId: closeId),
+                      actions,
+                    ),
             )
           else if (!_done)
             commits.when(

@@ -30,7 +30,7 @@ String cardNotificationLocation(String id) {
   if (id == 'chat') return '/?pane=chat';
   if (id.startsWith(agentSessionCardPrefix)) {
     final key = id.substring(agentSessionCardPrefix.length);
-    if (RegExp(r'^(?:claude|codex):[a-zA-Z0-9._:-]{1,200}$').hasMatch(key)) {
+    if (RegExp(r'^(?:(?:claude|codex):[a-zA-Z0-9._:-]{1,200}|session:[0-9a-f]{64})$').hasMatch(key)) {
       return '/session/${Uri.encodeComponent(key)}';
     }
   }

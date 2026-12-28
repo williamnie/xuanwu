@@ -53,9 +53,9 @@ async function readPiConversationTranscript(conversation: PiConversation, entrie
       const transcript: PiConversationTranscriptItem[] = [];
       let index = 0;
       let textBytes = 0;
-      const pendingTools: ToolActivity[] = [];
+      const pending = { tools: [] as ToolActivity[], tellUser: "" };
       for await (const line of piJsonlLines(handle, (await handle.stat()).size)) {
-        const item = transcriptItemFromLine(line.text, conversation, index++, entries, pendingTools);
+        const item = transcriptItemFromLine(line.text, conversation, index++, entries, pending);
         if (item) {
           textBytes += Buffer.byteLength(item.text, "utf8");
           if (textBytes > PI_CONVERSATION_TEXT_BYTES || transcript.length >= PI_CONVERSATION_MESSAGE_LIMIT) {
@@ -110,11 +110,13 @@ function transcriptItemFromLine(
   line: string,
   conversation: PiConversation,
   index: number,
-  entries?: SessionEntryLike[],
-  pendingTools: ToolActivity[] = []
+  entries: SessionEntryLike[] | undefined,
+  pending: { tools: ToolActivity[]; tellUser: string }
 ): PiConversationTranscriptItem | null {
   const entry = parseJsonLine(line);
+  const pendingTools = pending.tools;
   if (entry.type === "message" || entry.type === "custom_message") entries?.push(entry);
+  if (entry.type === "custom_message") pending.tellUser = "";
   if (entry.type === "custom_message" && entry.customType === APP_NOTICE_CUSTOM_TYPE) return appNoticeTranscriptItem(entry, conversation, index);
   if (entry.type !== "message") return null;
   const message = objectValue(entry.message);
@@ -122,12 +124,17 @@ function transcriptItemFromLine(
   if (role === "toolResult") {
     const tool = pendingTools.find(item => item.id === cleanString(message.toolCallId));
     if (tool) tool.state = message.isError === true ? "error" : "done";
+    const text = cleanString(objectValue(message.details).tell_user);
+    if (text && !message.isError) pending.tellUser = text;
     return null;
   }
   if (role !== "user" && role !== "assistant") return null;
-  if (role === "user") pendingTools.length = 0;
+  if (role === "user") { pendingTools.length = 0; pending.tellUser = ""; }
   const error = cleanString(message.errorMessage);
-  const raw = messageText(message, error);
+  // 和 piConversationResultText 一样，正常结束却没说话时，展示本回合最后一条成功工具的交代。
+  const finished = role === "assistant" && message.stopReason === "stop";
+  const raw = messageText(message, error) || (finished ? pending.tellUser : "");
+  if (finished) pending.tellUser = "";
   const text = role === "user" ? stripAttachedFilesBlock(raw) : raw;
   // 工具记在它之后的那条回复上：同一条消息里先说「我查一下」再调工具时，工具归下一条回复。
   const tools = role === "assistant" && text !== "" ? pendingTools.splice(0) : [];

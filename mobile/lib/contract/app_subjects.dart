@@ -52,6 +52,22 @@ sealed class SessionRequest {
   Json toJson();
 }
 
+/// 只有中枢明确确认原编号没有受理，才允许释放本地占位。
+class CloseUnreceived extends SessionRequest {
+  const CloseUnreceived(this.subjectKey, this.requestId);
+  factory CloseUnreceived.fromJson(Json json) {
+    if (json['op'] != 'closeUnreceived') {
+      throw const FormatException('invalid close operation');
+    }
+    return CloseUnreceived(json['subjectKey'] as String, json['requestId'] as String);
+  }
+
+  @override
+  final String subjectKey, requestId;
+  @override
+  Json toJson() => {'op': 'closeUnreceived', 'subjectKey': subjectKey, 'requestId': requestId};
+}
+
 class SessionFollowup extends SessionRequest {
   const SessionFollowup.takeover(this.target, this.requestId, this.instruction)
     : path = null,
@@ -100,8 +116,9 @@ class SubjectReview extends SessionRequest {
   });
 
   factory SubjectReview.fromJson(Json json) {
-    if (json['op'] != 'review')
+    if (json['op'] != 'review') {
       throw const FormatException('unknown subject operation');
+    }
     return SubjectReview(
       subjectKey: json['subjectKey'] as String,
       version: json['version'] as String,

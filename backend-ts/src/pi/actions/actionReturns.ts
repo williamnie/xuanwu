@@ -7,7 +7,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiAction, type PiAction } from "../../db/repositories/pi/actions.ts";
 
-const RETURN_WINDOW_MS = 3 * 86_400_000;
 const RESULT_MAX_CHARS = 12_000;
 /** 执行中断（比如执行到一半服务重启）的动作不会再有人写结果。命令最长跑 30 分钟，过了一小时还停在执行中就当作中断。 */
 const INTERRUPTED_AFTER_MS = 3_600_000;
@@ -18,14 +17,13 @@ export type ActionOutcome = "completed" | "failed" | "declined_by_owner" | "expi
 /** 有结果但还没送回会话的动作，按得到结果的先后。 */
 export function unreturnedActions(db: RunnerDatabase, options: { conversationId?: string; now?: Date } = {}): PiAction[] {
   const now = options.now ?? new Date();
-  const since = new Date(now.getTime() - RETURN_WINDOW_MS).toISOString();
-  return db.sqlite.query<{ id: string }, [string, string, string, string]>(`
+  return db.sqlite.query<{ id: string }, [string, string, string]>(`
     select a.id from pi_actions a left join pi_action_returns r on r.action_id = a.id
-    where r.action_id is null and a.updated_at >= ? and a.conversation_id <> '' and (? = '' or a.conversation_id = ?)
+    where r.action_id is null and a.conversation_id <> '' and (? = '' or a.conversation_id = ?)
       and a.gate_decision in ('ask', 'snooze')
       and (a.status in ('completed', 'failed', 'rejected', 'changes_requested') or a.status in ('approved', 'executing') and a.updated_at < ?)
     order by a.updated_at, a.id
-  `).all(since, options.conversationId ?? "", options.conversationId ?? "", interruptedBefore(now))
+  `).all(options.conversationId ?? "", options.conversationId ?? "", interruptedBefore(now))
     .map((row) => getPiAction(db, row.id)).filter((action): action is PiAction => action !== null);
 }
 

@@ -192,6 +192,19 @@ func submitSessionTask(ctx context.Context, requestID string, body map[string]an
 func (Pet) ReviewReceipt(ctx context.Context, id string) (string, error) {
 	query := url.Values{"requestId": {id}}
 	data, err := app.hub.call(ctx, http.MethodGet, "/api/app/subject-receipt?"+query.Encode(), nil)
+	var failure *HubError
+	if errors.As(err, &failure) && failure.Status == http.StatusNotFound {
+		reply, marshalErr := json.Marshal(map[string]string{"state": "missing", "requestId": id})
+		return string(reply), marshalErr
+	}
+	return string(data), err
+}
+
+// 旧中枢的 4xx 不能证明原请求已撤回，不能走 submitSessionTask 的拒绝回执。
+func (Pet) CloseUnreceived(ctx context.Context, key, id string) (string, error) {
+	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", map[string]string{
+		"op": "closeUnreceived", "subjectKey": key, "requestId": id,
+	})
 	return string(data), err
 }
 

@@ -4,7 +4,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { restoreExactRefs } from "../inbox/exactRefs.ts";
-import { openActions } from "../actions/actionReturns.ts";
+import { openActions, unreturnedActions } from "../actions/actionReturns.ts";
 import { settleClosedMatter } from "./matterClose.ts";
 import { OWNER_STOPPED_SQL } from "./matterEventKinds.ts";
 import { matterConversationId, matterSession } from "./matterSessionStore.ts";
@@ -77,6 +77,11 @@ export function resolveMatterId(db: RunnerDatabase, id: number): number {
     if (next.merged_into === 0) return current;
     current = next.merged_into;
   }
+}
+
+/** 回合仍由原编号收尾。调度、合并时按合并后的编号判断占用。 */
+export function runningMatterIds(db: RunnerDatabase): Set<number> {
+  return new Set([...activeMatterTurns(db).keys()].map(id => resolveMatterId(db, id)));
 }
 
 /**
@@ -286,6 +291,8 @@ export function mergeMatters(db: RunnerDatabase, fromId: number, intoId: number,
   const from = resolveMatterId(db, fromId);
   const into = resolveMatterId(db, intoId);
   if (from === into) throw new MatterError("cannot merge a matter into itself");
+  const running = runningMatterIds(db);
+  if (running.has(from) && running.has(into)) throw new MatterError("两件事都在办，等其中一件停下来再合并");
   const at = nowIso(now);
   db.sqlite.transaction(() => {
     const endedRefs = db.sqlite.query<{ ref: string }, [number, string, number]>(`
@@ -299,7 +306,10 @@ export function mergeMatters(db: RunnerDatabase, fromId: number, intoId: number,
     const past = endedRefs.all(from, JSON.stringify(STATUS_WORD_KINDS), 1).map((row) => row.ref);
     const kept = endedRefs.all(into, JSON.stringify(["handled_elsewhere"]), 0).map((row) => row.ref);
     const fromLive = !isClosedStatus(getMatter(db, from)!.status);
-    const leftOver = unseenMatterEvents(db, from).length > 0 || mergedFamily(db, from).some((member) => openActions(db, matterConversationId(member)).length > 0);
+    const leftOver = unseenMatterEvents(db, from).length > 0 || mergedFamily(db, from).some((member) => {
+      const conversationId = matterConversationId(member);
+      return openActions(db, conversationId).length > 0 || unreturnedActions(db, { conversationId, now }).length > 0;
+    });
     db.sqlite.run("update matter_links set matter_id = ? where matter_id = ?", [into, from]);
     db.sqlite.run("update matter_events set matter_id = ? where matter_id = ?", [into, from]);
     db.sqlite.run("update matters set merged_into = ?, updated_at = ? where id = ?", [into, at, from]);

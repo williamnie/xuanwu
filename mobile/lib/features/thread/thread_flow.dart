@@ -513,7 +513,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
       now: model.now(),
       onFollowup: () => _run(() => ref.read(feedControllerProvider.notifier).followup(card)),
       onDeployment: model.online && !model.locked && card.kind == CardKind.delivered && card.primary?.decision == Decision.approve
-          ? () => _run(() => ref.read(feedControllerProvider.notifier).decide(card, Decision.approve))
+          ? (choiceId) => model.prepareDelivery(card, choiceId)
           : null,
       onToggle: () => widget.onToggle?.call(card.id),
       onDismiss: model.mayDismiss(item) && model.online && !model.locked ? () => model.dismiss(item) : null,
@@ -601,7 +601,7 @@ class _WorkRow extends StatelessWidget {
   final AppCard card;
   final DateTime now;
   final VoidCallback onFollowup;
-  final VoidCallback? onDeployment;
+  final ValueChanged<String?>? onDeployment;
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback? onDismiss;
@@ -803,9 +803,16 @@ class _WorkRow extends StatelessWidget {
             if (card.primary case final primary? when card.kind == CardKind.delivered && primary.decision == Decision.approve)
               Padding(
                 padding: const EdgeInsets.only(top: XwSpace.gap),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: XwButton(label: primary.label, expand: false, onPressed: onDeployment),
+                child: Wrap(
+                  spacing: XwSpace.gap,
+                  runSpacing: XwSpace.gap,
+                  children: [
+                    if (card.choices case final choices? when choices.length > 1)
+                      for (final choice in choices)
+                        XwButton(label: choice.label, expand: false, onPressed: onDeployment == null ? null : () => onDeployment!(choice.id))
+                    else
+                      XwButton(label: primary.label, expand: false, onPressed: onDeployment == null ? null : () => onDeployment!(null)),
+                  ],
                 ),
               ),
             if (card.followupAvailable == true)

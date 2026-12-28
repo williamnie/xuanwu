@@ -150,7 +150,7 @@ export async function updateVoiceAutoSpeak(
 }
 
 /** 构造 0.1s 8kHz 单声道 16-bit PCM 静音 WAV，用于验证 ASR 接口连通性。 */
-function buildSilentWav(): Uint8Array {
+function buildSilentWav(): Uint8Array<ArrayBuffer> {
   const sampleRate = 8000;
   const numSamples = 800; // 0.1s
   const dataSize = numSamples * 2;

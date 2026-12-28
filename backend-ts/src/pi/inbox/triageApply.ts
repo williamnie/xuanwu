@@ -450,7 +450,8 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
               });
             }
             const addedTo = matterId && decision.conclusion === "triage_issue"
-              ? appendInboxIssueFollowup(db, matterId, projectId?.project_id ?? "", decision.event_ids, input.context.segment)
+              ? appendInboxIssueFollowup(db, matterId, projectId?.project_id ?? "", decision.event_ids, input.context.segment,
+                undefined, decision.risk === "low" && !projectId?.confirmation_required)
               : null;
             if (!addedTo) proposalId = createDecisionProposal(db, deferred);
           }

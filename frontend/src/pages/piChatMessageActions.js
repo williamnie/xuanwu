@@ -73,7 +73,8 @@ export function useStopPiMessage(state, turnManager) {
 async function sendPromptToPi(state, conversationId, text, loadPiState, targetProject, turnManager) {
   const turn = turnManager.begin(conversationId);
   let backgroundRunning = false;
-  state.setTranscript((items) => [...items, transcriptMessage('user', text)]);
+  const request = piChatMessageWithProjectContext(text, targetProject || state.selectedProject);
+  state.setTranscript((items) => [...items, transcriptMessage('user', text, { sentPrompt: request.prompt })]);
   state.setPrompt('');
   state.setReferences([]);
   state.setRunningConversationId(conversationId);
@@ -81,7 +82,7 @@ async function sendPromptToPi(state, conversationId, text, loadPiState, targetPr
   try {
     const result = await assistantApi.sendPiConversationMessage(
       conversationId,
-      piChatMessageWithProjectContext(text, targetProject || state.selectedProject),
+      request,
       {
         signal: turn.controller.signal,
         onEvent: (streamEvent) => applyPiTurnEvent(state, turnManager, turn, streamEvent),

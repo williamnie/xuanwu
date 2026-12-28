@@ -30,8 +30,10 @@ export function rereadTranscript(current, server) {
     if (item.role !== 'error' || !item.meta?.recoverable || saved.has(item.id)) return [];
     const said = items.slice(0, index).findLast((entry) => entry.role === 'user');
     if (!said || saved.has(said.id)) return [];
-    const arrived = server.some((entry) => entry.role === 'user' && !shown.has(entry.id) && entry.text.includes(said.text));
-    return arrived ? [] : [said, item];
+    const arrived = server.find((entry) => entry.role === 'user' && !shown.has(entry.id) && entry.text === (said.meta?.sentPrompt ?? said.text));
+    if (!arrived) return [said, item];
+    shown.add(arrived.id);
+    return [];
   });
   const next = [...server, ...unsent];
   const same = next.length === items.length && next.every((item, index) => item.id === items[index].id

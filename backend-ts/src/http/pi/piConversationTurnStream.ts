@@ -3,7 +3,7 @@ import { recordOwnerMemoryTurn } from "../../pi/memory/memoryExtractSources.ts";
 import { objectBody as parseObjectBody } from "./piReportsApi.ts";
 import { writeResponse, pathPart } from "./piApi.ts";
 import { syncAppNoticesIntoSession } from "../../app/appNoticeSessionSync.ts";
-import { absorbActionResults, sendActionResults } from "./piConversationActionResults.ts";
+import { absorbActionResults, continueActionResults } from "./piConversationActionResults.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 import { type PiConversationContext, type PiConversationTurnResult, type PiConversationTurn, piConversationListResponse, piConversationCreateResponse, piConversationResponse, persistPiSessionIndex, requireConversationAgent, PI_SESSION_PROVIDER, preparePiConversationTurn, piConversationTurnResult, touchPiConversation, piTurnEventBase } from "./piConversationApi.ts";
 import { passHeldReply, settleHeldReply, stopCalledOffWork } from "./piConversationOwnerStop.ts";
@@ -120,7 +120,11 @@ export async function executePiConversationTurn(
     // 新的一天第一次说话：先把之前的对话压成摘要（pi/runtime/dailyCompaction.ts）。
     await compactIfNewDay(runtime.session);
     await stopCalledOffWork(context, turn);
-    if (turn.actionResults) await sendActionResults(runtime.session, prompt, true);
+    if (turn.actionResults) {
+      if (!await continueActionResults(context.database, conversation.id, runtime.session)) {
+        return { ...piConversationTurnResult(turn), status: "completed", text: "" };
+      }
+    }
     else await runtime.session.prompt(piConversationPromptWithFiles(context.database, prompt), {
       expandPromptTemplates: false,
       images: piConversationPromptImages(context.database, prompt),

@@ -1734,7 +1734,8 @@ function createReviewForm(key, mode = "review") {
   status.className = "b-meta";
   status.setAttribute("role", "status");
   status.textContent = "正在找提交…";
-  const send = makeChip(watch ? "开始等版" : takeover ? "登记接手" : "开始评审", { primary: true });
+  const label = watch ? "开始等版" : takeover ? "登记接手" : "开始评审";
+  const send = makeChip(label, { primary: true });
   send.disabled = true;
   const actions = document.createElement("div");
   actions.className = "chips";
@@ -1746,19 +1747,56 @@ function createReviewForm(key, mode = "review") {
   let scope = "", version = "", pending = "";
   const current = async () => scope === await go.call("ReviewScope");
   const storeKey = () => `xuanwu.review.${scope}.${key}`;
-  const sync = (receipt) => {
-    if (receipt?.state !== "applied" || receipt.subjectKey !== key || receipt.requestId !== pending || !(receipt.result?.deliveryId || receipt.result?.todoId && receipt.result.rev)) return false;
+  let withdraw, ready = false;
+  const load = async () => {
+    const page = JSON.parse(await go.call("ReviewCommits", key));
+    if (!await current() || page.subjectKey !== key) return;
+    version = page.version;
+    ready = !!version && (takeover || page.commits.length > 0);
+    commits.textContent = "";
+    commits.append(new Option(watch ? "从哪个提交往后等" : "选一个提交", ""), ...page.commits.map((one) => new Option(`${one.sha.slice(0, 12)} ${one.title}`, one.sha)));
+    status.textContent = takeover ? "确认后等原会话停下，另开会话修改，只留在本机。" : page.commits.length ? "" : "还没有可选的提交";
+  };
+  const sync = async (receipt) => {
+    if (!pending || receipt?.subjectKey !== key || receipt.requestId !== pending || localStorage.getItem(storeKey()) !== pending) return false;
+    const rejected = receipt.state === "rejected";
+    if (!rejected && (receipt.state !== "applied" || !(receipt.result?.deliveryId || receipt.result?.todoId && receipt.result.rev))) return false;
     localStorage.removeItem(storeKey());
     pending = "";
+    if (withdraw) withdraw.hidden = true;
+    if (rejected) {
+      send.textContent = label;
+      if (!version) await load();
+      status.textContent = "这次请求已撤回，可以重新提交。";
+      return true;
+    }
     status.textContent = receipt.result.deliveryId ? "已登记评审，结果会另行送来。"
       : receipt.result.actionRef ? "已登记接手，等你核对范围并确认。" : "已开始等下一版。";
     send.hidden = true;
     return true;
   };
-  const lookup = async () => {
-    const raw = await go.call("ReviewReceipt", pending).catch(() => null);
-    if (raw && await current()) return sync(JSON.parse(raw));
-    return false;
+  const lookup = async (close = false) => {
+    const raw = close ? await go.call("CloseUnreceived", key, pending) : await go.call("ReviewReceipt", pending);
+    if (!raw || !await current()) return false;
+    const receipt = JSON.parse(raw);
+    if (close || receipt.state !== "missing" || receipt.requestId !== pending) return sync(receipt);
+    if (!withdraw) {
+      withdraw = makeChip("撤回未收到的请求");
+      actions.append(withdraw);
+      withdraw.onclick = async () => {
+        if (!pending || withdraw.hidden || send.disabled || state.conn.state !== "online") return;
+        send.disabled = withdraw.disabled = true;
+        try {
+          if (!await current() || localStorage.getItem(storeKey()) !== pending) {
+            status.textContent = "这次请求已变，请重新打开。";
+          } else if (!await lookup(true)) status.textContent = "还没确认是否撤回，可以再查。";
+        } catch (error) { status.textContent = String(error); }
+        finally { withdraw.disabled = false; send.disabled = !pending && !ready; }
+      };
+    }
+    withdraw.hidden = false;
+    status.textContent = "还没查到。可以再查，也可以撤回还没收到的请求。已经受理的会继续办。";
+    return true;
   };
   send.onclick = async () => {
     if (send.hidden || send.disabled || state.conn.state !== "online") { status.textContent = "连上玄武再试。"; return; }
@@ -1777,6 +1815,7 @@ function createReviewForm(key, mode = "review") {
         status.textContent = "请填文件和将来的报告时间。";
         return;
       }
+      if (localStorage.getItem(storeKey())) { status.textContent = "已有待查请求，请重新打开。"; return; }
       const requestId = newMessageId();
       localStorage.setItem(storeKey(), requestId);
       pending = requestId;
@@ -1786,17 +1825,17 @@ function createReviewForm(key, mode = "review") {
         : await go.call("StartReview", key, version, pending, commits.value, base.value.trim(), want.value.trim(), paths);
       if (!await current()) return;
       const receipt = JSON.parse(raw);
-      if (receipt.state === "rejected" && receipt.requestId === pending) {
+      if (receipt.state === "rejected" && receipt.requestId === pending && localStorage.getItem(storeKey()) === pending) {
         localStorage.removeItem(storeKey());
         pending = "";
         status.textContent = receipt.reason || "这次没登记。";
-      } else if (!sync(receipt)) status.textContent = "还没确认是否登记，可以再查。";
+      } else if (!await sync(receipt)) status.textContent = "还没确认是否登记，可以再查。";
     } catch (error) {
       if (pending && !await lookup().catch(() => false)) status.textContent = "还没确认是否登记，可以再查。";
       else if (!pending && !send.hidden) status.textContent = String(error);
     } finally {
       if (pending) send.textContent = "查这次请求";
-      send.disabled = false;
+      send.disabled = !pending && !ready;
     }
   };
   go.call("ReviewScope").then(async (binding) => {
@@ -1809,12 +1848,8 @@ function createReviewForm(key, mode = "review") {
       status.textContent = "上次的会话操作还没确认。";
       return;
     }
-    const page = JSON.parse(await go.call("ReviewCommits", key));
-    if (!await current() || page.subjectKey !== key) return;
-    version = page.version;
-    commits.append(new Option(watch ? "从哪个提交往后等" : "选一个提交", ""), ...page.commits.map((one) => new Option(`${one.sha.slice(0, 12)} ${one.title}`, one.sha)));
-    status.textContent = takeover ? "确认后等原会话停下，另开会话修改，只留在本机。" : page.commits.length ? "" : "还没有可选的提交";
-    send.disabled = !takeover && !page.commits.length;
+    await load();
+    send.disabled = !ready;
   }).catch((error) => { status.textContent = String(error); });
   return root;
 }

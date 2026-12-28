@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contract/app_contract.dart';
 import '../../data/hub_client.dart';
+import '../../data/thread_decision_guard.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../l10n/l10n.dart';
 import '../../state/owner_todo_state.dart';
 import 'thread_controls.dart';
+import 'subject_receipt_actions.dart';
 
 final _options = FutureProvider.autoDispose.family<Json?, String>((ref, id) async =>
   ref.watch(ownerTodoRepositoryProvider)?.snoozeOptions(id));
@@ -37,26 +39,40 @@ class _SnoozeSheet extends ConsumerStatefulWidget {
 
 class _SnoozeSheetState extends ConsumerState<_SnoozeSheet> {
   final _time = TextEditingController();
-  String? _error;
+  String? _error, _missingId;
   bool _busy = false, _pending = false;
 
   @override
   void dispose() { _time.dispose(); super.dispose(); }
 
-  Future<void> _send(Json decision, int? instant) async {
+  Future<void> _send(Json decision, int? instant, {String? closeId}) async {
     final actions = ref.read(ownerTodoActionsProvider);
     if (_busy || actions == null) return;
     final key = decision['subjectKey'] as String;
     setState(() { _busy = true; _error = null; });
     try {
-      final pending = await actions.pending(key) != null;
-      final done = pending ? await actions.lookup(key) : await actions.snooze(key, decision['version'] as String, instant);
+      final pending = _pending || await actions.pending(key) != null;
+      final done = pending ? await actions.lookup(key, closeId: closeId) : await actions.snooze(key, decision['version'] as String, instant);
       if (!mounted) return;
-      if (done) Navigator.of(context).pop();
-      else setState(() { _pending = true; _error = tr('m.owner_todos.pending'); });
+      if (done == true) {
+        Navigator.of(context).pop();
+      } else {
+        setState(() {
+          _missingId = null;
+          _pending = !(pending && done == false);
+          _error = tr(_pending ? 'm.owner_todos.pending' : 'm.subject_review.withdrawn');
+        });
+      }
+    } on MissingSubjectReceipt catch (missing) {
+      if (!mounted) return;
+      setState(() {
+        _pending = true;
+        _missingId = missing.requestId;
+        _error = tr('m.subject_review.missing');
+      });
     } catch (error) {
       final pending = await actions.pending(key).then((id) => id != null, onError: (Object _) => true);
-      if (mounted) setState(() { _pending = pending; _error = pending ? tr('m.owner_todos.pending') : userFacingError(error); });
+      if (mounted) setState(() { _pending = pending; _error = pending && _missingId == null ? tr('m.owner_todos.pending') : userFacingError(error); });
     } finally { if (mounted) setState(() => _busy = false); }
   }
 
@@ -82,7 +98,7 @@ class _SnoozeSheetState extends ConsumerState<_SnoozeSheet> {
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: XwSpace.gap, children: [
           Text(page['zone'] as String, style: style),
           if (_error != null) Text(_error!, style: style),
-          if (_pending) XwButton(label: tr('m.subject_review.lookup'), expand: false, onPressed: _busy ? null : () => _send(decision, null))
+          if (_pending) SubjectReceiptActions(missingId: _missingId, onCheck: _busy ? null : (id) => _send(decision, null, closeId: id))
           else ...[
             for (final item in (page['choices'] as List).cast<Json>())
               XwButton(label: tr('m.subject_snooze.${item['id']}'), expand: false, onPressed: _busy ? null : () => _send(decision, item['until'] as int)),

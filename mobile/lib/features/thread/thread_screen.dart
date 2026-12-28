@@ -133,6 +133,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   }
 
   Future<void> _openMatterDrawer(ThreadController model, MatterDrawerTab tab) async {
+    if (model.feed.status.subjectsVersion != null) ref.invalidate(issueListProvider);
     final selectedId = await showMatterDrawerSheet(
       context,
       ref,
@@ -156,6 +157,24 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     } else {
       _showSnack(tr('m.features.thread.thread_screen.5'));
     }
+  }
+
+  void _openWaiting(ThreadController model) {
+    if (model.decisions.isEmpty) {
+      final questions = model.questions.length;
+      if (questions == 0 && model.feed.status.subjectsVersion != null &&
+          ref.read(issueListProvider).value?.issues.any((one) => one.status == IssueStatus.needsUser) == true) {
+        // 看板问题也计入等你；快照尚未认出来源时，打开清单重新读取。
+        ref.invalidate(issueListProvider);
+        context.push('/issues');
+        return;
+      }
+      if (questions >= model.waiting) {
+        context.push('/sessions');
+        return;
+      }
+    }
+    _openMatterDrawer(model, MatterDrawerTab.waiting);
   }
 
   Future<void> _faults(ThreadDemoRepository demo) async {
@@ -403,10 +422,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             child: InkWell(
               key: const ValueKey('header-pending-pill'),
               borderRadius: BorderRadius.circular(XwRadius.pill),
-              onTap: model.locked
-                  ? null
-                  // 等着的全是会话在问你：它们不在抽屉里，直接去会话页。
-                  : () => model.decisions.isEmpty ? context.push('/sessions') : _openMatterDrawer(model, MatterDrawerTab.waiting),
+              onTap: model.locked ? null : () => _openWaiting(model),
               child: Container(
                 height: 34,
                 padding: const EdgeInsets.symmetric(horizontal: 12),

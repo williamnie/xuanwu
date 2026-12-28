@@ -9,6 +9,7 @@ import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../l10n/l10n.dart';
 import '../../state/matter_state.dart';
+import '../../state/issue_state.dart';
 import '../../state/thread_state.dart';
 import '../../state/todo_state.dart';
 import '../feed/card_view.dart';
@@ -105,6 +106,9 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
   Widget build(BuildContext context) {
     final p = context.xw;
     final matterState = ref.watch(matterListControllerProvider);
+    final waitingIssues = widget.model.feed.status.subjectsVersion == null
+        ? 0
+        : ref.watch(issueListProvider).value?.issues.where((issue) => issue.status == IssueStatus.needsUser).length ?? 0;
     return DraggableScrollableSheet(
       controller: _sheetController,
       initialChildSize: 0.86,
@@ -136,7 +140,7 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
             ];
 
             final counts = {
-              MatterDrawerTab.waiting: waitingCards.length + widget.model.questions.length,
+              MatterDrawerTab.waiting: widget.model.waiting,
               MatterDrawerTab.running: runningCards.length + openMatters.length,
               MatterDrawerTab.waitingOthers: waitingOthersMatters.length,
               MatterDrawerTab.done: closedMatters.length + deliveredCards.length,
@@ -239,6 +243,7 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
                     context,
                     scrollController,
                     waitingCards: waitingCards,
+                    waitingIssues: waitingIssues,
                     runningCards: runningCards,
                     openMatters: openMatters,
                     waitingOthersMatters: waitingOthersMatters,
@@ -286,6 +291,7 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
     BuildContext context,
     ScrollController scrollController, {
     required List<AppCard> waitingCards,
+    required int waitingIssues,
     required List<AppCard> runningCards,
     required List<AppMatterSummary> openMatters,
     required List<AppMatterSummary> waitingOthersMatters,
@@ -311,13 +317,23 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
         label: '${tr('m.features.me.me_settings.6')} · $asking',
         onTap: () => context.push('/sessions'),
       );
-      if (waitingCards.isEmpty && asking > 0) {
-        return ListView(controller: scrollController, padding: const EdgeInsets.all(XwSpace.cardPad), children: [sessions]);
-      }
-      if (waitingCards.isEmpty) {
+      final links = [
+        if (waitingIssues > 0)
+          XwLink(
+            run: true,
+            label: '${tr('m.board.title')} · $waitingIssues',
+            onTap: () {
+              final router = GoRouter.of(context);
+              Navigator.pop(context);
+              router.push('/issues');
+            },
+          ),
+        if (asking > 0) sessions,
+      ];
+      if (waitingCards.isEmpty && links.isEmpty) {
         return empty(tr('m.v04.drawer.empty_waiting'));
       }
-      if (_swipeMode) {
+      if (_swipeMode && waitingCards.isNotEmpty) {
         final idx = _swipeIndex.clamp(0, waitingCards.length - 1);
         final card = waitingCards[idx];
         final isStale = ref.watch(matterListControllerProvider).isCardStale(card);
@@ -365,10 +381,10 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
       return ListView.separated(
         controller: scrollController,
         padding: const EdgeInsets.all(XwSpace.cardPad),
-        itemCount: waitingCards.length + (asking > 0 ? 1 : 0),
+        itemCount: waitingCards.length + links.length,
         separatorBuilder: (_, _) => const SizedBox(height: XwSpace.gap),
         itemBuilder: (_, i) {
-          if (i == waitingCards.length) return sessions;
+          if (i >= waitingCards.length) return links[i - waitingCards.length];
           final card = waitingCards[i];
           final isStale = ref.watch(matterListControllerProvider).isCardStale(card);
           return ThreadDock(
@@ -430,7 +446,9 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
         for (final card in deliveredCards) ...[
           CardView(
             card: card,
-            onDecision: (c, action, {choiceId}) => widget.model.act(c, action.decision),
+            onDecision: (c, action, {choiceId}) => c.intent == 'delivery_next' && action.decision == Decision.approve
+                ? widget.model.prepareDelivery(c, choiceId)
+                : widget.model.act(c, action.decision),
           ),
           const SizedBox(height: XwSpace.gap),
         ],

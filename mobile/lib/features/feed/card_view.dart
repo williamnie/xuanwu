@@ -45,7 +45,7 @@ class _CardViewState extends State<CardView> {
   @override
   void didUpdateWidget(CardView old) {
     super.didUpdateWidget(old);
-    if (old.card.updatedAt != widget.card.updatedAt) _choice = widget.card.defaultChoice;
+    if (old.card.id != widget.card.id || old.card.updatedAt != widget.card.updatedAt) _choice = widget.card.defaultChoice;
   }
 
   @override
@@ -129,7 +129,9 @@ class _CardViewState extends State<CardView> {
       actions.add(XwButton(
         label: card.primary!.label,
         variant: XwButtonVariant.primary,
-        onPressed: () => widget.onDecision(card, card.primary!, choiceId: _choice),
+        onPressed: card.intent == 'delivery_next' && (card.choices?.length ?? 0) > 1 && _choice == null
+            ? null
+            : () => widget.onDecision(card, card.primary!, choiceId: _choice),
       ));
     }
     for (final action in card.secondary) {

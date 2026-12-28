@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../contract/app_contract.dart';
 import '../../contract/owner_todos.dart';
 import '../../data/hub_client.dart';
+import '../../data/thread_decision_guard.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
@@ -11,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../../state/owner_todo_state.dart';
 import '../../state/assistant_name.dart';
 import 'thread_controls.dart';
+import 'subject_receipt_actions.dart';
 
 Future<void> showOwnerTodos(BuildContext context) => threadSheet<void>(
   context,
@@ -31,8 +33,8 @@ class _OwnerTodoSheetState extends ConsumerState<OwnerTodoSheet> {
       _day = TextEditingController(),
       _reminder = TextEditingController();
   OwnerTodo? _editing;
-  String? _repeat, _message, _pendingKey;
-  bool _busy = false;
+  String? _repeat, _message, _pendingKey, _missingId;
+  bool _busy = false, _submittedHere = false;
 
   @override
   void dispose() {
@@ -48,12 +50,19 @@ class _OwnerTodoSheetState extends ConsumerState<OwnerTodoSheet> {
     setState(() {
       _busy = true;
       _message = null;
+      _submittedHere = false;
     });
     try {
       if (await actions.pending(key) != null) {
-        if (mounted) setState(() => _pendingKey = key);
+        if (mounted) {
+          setState(() {
+            _pendingKey = key;
+            _message = tr('m.owner_todos.pending');
+          });
+        }
         return;
       }
+      _submittedHere = true;
       final ok = await actions.change(key, version, patch);
       if (!mounted) return;
       if (ok) {
@@ -82,21 +91,34 @@ class _OwnerTodoSheetState extends ConsumerState<OwnerTodoSheet> {
     }
   }
 
-  Future<void> _lookup() async {
+  Future<void> _lookup(String? closeId) async {
     final actions = ref.read(ownerTodoActionsProvider), key = _pendingKey;
     if (actions == null || key == null || _busy) return;
     setState(() => _busy = true);
     try {
-      final ok = await actions.lookup(key);
+      final ok = await actions.lookup(key, closeId: closeId);
       if (!mounted) return;
       setState(() {
-        _message = tr(ok ? 'm.owner_todos.accepted' : 'm.owner_todos.pending');
-        if (ok) {
-          _pendingKey = null;
+        _missingId = null;
+        _message = tr(switch (ok) {
+          true => 'm.owner_todos.accepted',
+          false => 'm.subject_review.withdrawn',
+          null => 'm.owner_todos.pending',
+        });
+        if (ok != null) _pendingKey = null;
+        // 重开后这次填写的内容可能和原编号无关。
+        if (ok == true && _submittedHere) {
+          _title.clear();
           _editing = null;
         }
       });
-      if (ok) ref.invalidate(ownerTodoListProvider(_view));
+      if (ok == true) ref.invalidate(ownerTodoListProvider(_view));
+    } on MissingSubjectReceipt catch (missing) {
+      if (!mounted) return;
+      setState(() {
+        _missingId = missing.requestId;
+        _message = tr('m.subject_review.missing');
+      });
     } catch (error) {
       if (mounted) setState(() => _message = userFacingError(error));
     } finally {
@@ -198,11 +220,7 @@ class _OwnerTodoSheetState extends ConsumerState<OwnerTodoSheet> {
         if (_message != null)
           Text(_message!, style: xwText(XwText.sub, color: p.tx2)),
         if (_pendingKey != null)
-          XwButton(
-            label: tr('m.subject_review.lookup'),
-            onPressed: _busy ? null : _lookup,
-            expand: false,
-          ),
+          SubjectReceiptActions(missingId: _missingId, onCheck: _busy ? null : _lookup),
         if (row != null) ...[
           input(_title, 'm.owner_todos.title', maxLength: 200),
           input(_day, 'm.owner_todos.day', maxLength: 10),
@@ -244,12 +262,13 @@ class _OwnerTodoSheetState extends ConsumerState<OwnerTodoSheet> {
             input(_title, 'm.owner_todos.title', maxLength: 200),
             action('m.owner_todos.create', () {
               final title = _title.text.trim();
-              if (title.isNotEmpty)
+              if (title.isNotEmpty) {
                 _apply('todo:new', '0', {
                   'op': 'create',
                   'title': title,
                   'day': data.today,
                 });
+              }
             }),
           ],
           if (data.todos.isEmpty) Text(tr('m.owner_todos.empty'), style: style),

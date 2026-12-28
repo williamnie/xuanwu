@@ -90,7 +90,7 @@ export async function callDomain(
     method
   }));
   const parsed = await response.json().catch(() => ({ code: "invalid_domain_response", message: "Domain API returned non-JSON" }));
-  const output = isRecord(parsed) ? parsed : { value: parsed };
+  const output: Record<string, unknown> = isRecord(parsed) ? parsed : { value: parsed };
   if (response.status >= 500) {
     throw new Error(requiredString(output.message, "Domain API failure"));
   }

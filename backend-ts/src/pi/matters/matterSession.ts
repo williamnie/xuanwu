@@ -32,7 +32,7 @@ import { heldPredrafts, MATTER_NUDGE, matterPrompt } from "./matterPrompt.ts";
 import { answeredByOwner } from "./matterOwnerAnswers.ts";
 import { canResumeSession, matterConversationId, matterSession, saveMatterSession } from "./matterSessionStore.ts";
 import {
-  appendMatterEvent, getMatter, isClosedStatus, pendingMatterEvents, readMatterView, resolveMatterId, setMatterStatus, settleMatterEvent, type MatterEvent, type MatterStatus
+  appendMatterEvent, getMatter, isClosedStatus, pendingMatterEvents, readMatterView, resolveMatterId, runningMatterIds, setMatterStatus, settleMatterEvent, type MatterEvent, type MatterStatus
 } from "./matterStore.ts";
 import { askUser, deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
 import { activeMatterTurns } from "./matterTurns.ts";
@@ -74,12 +74,12 @@ export async function runMatterSessions(db: RunnerDatabase, options: MatterRunOp
   const now = options.now ?? new Date();
   raiseMatterActionResults(db, now);
   const running = activeMatterTurns(db);
-  let { ready, reason } = readyMatters(db, now);
-  const idle = () => ready.filter((item) => !running.has(item.matterId)).slice(0, Math.max(0, MATTER_SESSIONS_PARALLEL - running.size));
+  let { ready, reason, occupied } = readyMatters(db, now);
+  const idle = () => ready.filter((item) => !occupied.has(item.matterId)).slice(0, Math.max(0, MATTER_SESSIONS_PARALLEL - running.size));
   if (idle().length > 0) {
     // 分拣刚出的卡片、任务先挂到事项上，模型才看得到，不会对同一条消息再起草一遍；挂靠时也可能发现事情已经了结。
     syncMatterLinks(db, { now });
-    ({ ready, reason } = readyMatters(db, now));
+    ({ ready, reason, occupied } = readyMatters(db, now));
   }
   const starting = idle();
   for (const { matterId } of starting) running.set(matterId, new AbortController());
@@ -128,14 +128,15 @@ async function applyVerdicts(db: RunnerDatabase, runtime: MatterRuntime | undefi
  * 有没看过的事件就办，不再攒时间窗：同事的话说没说完，分拣前 Jev 已经判断过（pi/inbox/triagePacing.ts），连着发的几条已并成一段；
  * 回合跑着的时候又来的，留到这段会话的下一个回合一起看。
  */
-function readyMatters(db: RunnerDatabase, now: Date): { ready: ReadyMatter[]; reason: "idle" | "predraft" } {
+function readyMatters(db: RunnerDatabase, now: Date) {
+  const occupied = runningMatterIds(db);
   const groups = new Map<number, MatterEvent[]>();
   for (const event of dropSettledDraftCreatedEvents(db, pendingMatterEvents(db, 500), now)) {
     groups.set(event.matter_id, [...(groups.get(event.matter_id) ?? []), event]);
   }
   const waiting: ReadyMatter[] = [];
   for (const [matterId, events] of groups) {
-    if (activeMatterTurns(db).has(matterId)) {
+    if (occupied.has(matterId)) {
       waiting.push({ matterId, events, fresh: events });
       continue;
     }
@@ -146,7 +147,7 @@ function readyMatters(db: RunnerDatabase, now: Date): { ready: ReadyMatter[]; re
     } else if (fresh.length > 0) waiting.push({ matterId, events, fresh });
   }
   const ready = waiting.filter(({ fresh }) => !fresh.every((event) => predraftInFlight(db, event, now)));
-  return { ready, reason: waiting.length > 0 ? "predraft" : "idle" };
+  return { ready, occupied, reason: waiting.length > 0 ? "predraft" : "idle" };
 }
 
 /**

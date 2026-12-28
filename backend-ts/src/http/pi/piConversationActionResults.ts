@@ -25,11 +25,28 @@ const CONTINUES = new Set(["completed", "failed", "interrupted", "owner_requeste
 const BUSY_RETRIES = 3;
 
 type ResultSession = {
+  sessionManager?: { getEntries(): Array<{ type: string; customType?: string; details?: unknown }> };
   sendCustomMessage(message: { customType: string; content: string; display: boolean; details: Record<string, unknown> }, options?: { triggerTurn?: boolean }): Promise<void>;
 };
 type ReturnDependencies = { prompt?: typeof runPiConversationPrompt; waitForIdle?: (conversationId: string) => Promise<boolean> };
 
 const returning = new WeakMap<RunnerDatabase, Set<string>>();
+const sending = new WeakMap<RunnerDatabase, Map<string, PiAction[]>>();
+
+/** 主人发话和自动续办可能同时到达。临时占用只管这次写入，成功后才在库里标成送达。 */
+async function withResults(db: RunnerDatabase, conversationId: string, automatic: boolean, send: (actions: PiAction[]) => Promise<boolean>): Promise<number> {
+  const active = sending.get(db) ?? new Map<string, PiAction[]>();
+  if (active.has(conversationId)) return 0;
+  const actions = unreturnedActions(db, { conversationId }).filter(action => !automatic || CONTINUES.has(actionOutcome(action)));
+  if (!actions.length) return 0;
+  sending.set(db, active);
+  active.set(conversationId, actions);
+  try {
+    if (!await send(actions)) return 0;
+    db.sqlite.transaction(() => { for (const action of actions) claimActionReturn(db, action); })();
+    return actions.length;
+  } finally { active.delete(conversationId); }
+}
 
 /** 找出有新结果的对话，各自接着办。同一段对话一次只跑一个。 */
 export async function continueChatsWithActionResults(context: PiConversationContext, dependencies: ReturnDependencies = {}): Promise<void> {
@@ -48,40 +65,60 @@ async function continueChat(context: PiConversationContext, conversationId: stri
   const db = context.database;
   const waitForIdle = dependencies.waitForIdle ?? waitForPiConversationIdle;
   // 主人正在说话：等这一回合结束；它开始前如果已经带上了结果，这里就没有要做的了。
-  await waitForIdle(conversationId);
-  const actions = claimResults(db, conversationId);
-  if (!actions.some((action) => CONTINUES.has(actionOutcome(action)))) return;
+  if (!await waitForIdle(conversationId)) return;
   const prompt = dependencies.prompt ?? (await import("./piConversationApi.ts")).runPiConversationPrompt;
-  let text = "";
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      const result = await prompt(context, { conversationId, prompt: actionResultsMessage(actions, true), actionResults: true });
-      if (result.status === "failed") throw new Error("the model could not continue after the approved action");
-      text = result.text.trim();
-      break;
-    } catch (error) {
-      if (attempt < BUSY_RETRIES && isPiConversationBusyError(error) && await waitForIdle(conversationId)) continue;
-      console.warn("[action-results] continuing the conversation failed:", redactSensitiveText(errorMessage(error)));
-      text = bt("b.http.pi.piConversationActionResults.1", { actions: actions.map((action) => action.rationale.split("\n", 1)[0]!.slice(0, 80)).join("；") });
-      break;
+  await withResults(db, conversationId, true, async actions => {
+    for (let attempt = 0; ; attempt += 1) {
+      let text: string;
+      try {
+        const result = await prompt(context, { conversationId, prompt: actionResultsMessage(actions, true), actionResults: true });
+        if (result.status === "failed") throw new Error("the model could not continue after the approved action");
+        text = result.text.trim();
+      } catch (error) {
+        if (isPiConversationBusyError(error)) {
+          if (attempt < BUSY_RETRIES && await waitForIdle(conversationId)) continue;
+          return false;
+        }
+        console.warn("[action-results] continuing the conversation failed:", redactSensitiveText(errorMessage(error)));
+        const names = actions.map(action => action.rationale.split("\n", 1)[0]!.slice(0, 80)).join("；");
+        deliver(context, conversationId, actions, bt("b.http.pi.piConversationActionResults.1", { actions: names }), true);
+        return false;
+      }
+      if (text !== "") deliver(context, conversationId, actions, text);
+      return true;
     }
-  }
-  if (text !== "") deliver(context, conversationId, actions, text);
+  });
 }
 
 /** 主人说话的回合开始前：还没送回的结果先补进上下文，不单独触发回合。 */
 export async function absorbActionResults(db: RunnerDatabase, conversationId: string, session: ResultSession): Promise<number> {
-  const actions = claimResults(db, conversationId);
-  if (actions.length > 0) await sendActionResults(session, actionResultsMessage(actions, false), false);
-  return actions.length;
+  return withResults(db, conversationId, false, async actions => {
+    await sendActionResults(session, actions, false);
+    return true;
+  });
 }
 
-export async function sendActionResults(session: ResultSession, content: string, triggerTurn: boolean): Promise<void> {
-  await session.sendCustomMessage({ customType: ACTION_RESULT_CUSTOM_TYPE, content, display: false, details: {} }, { triggerTurn });
+export function continueActionResults(db: RunnerDatabase, conversationId: string, session: ResultSession): Promise<boolean> {
+  const actions = sending.get(db)?.get(conversationId);
+  if (!actions) throw new Error("没有等待送回的动作");
+  return sendActionResults(session, actions, true);
 }
 
-function claimResults(db: RunnerDatabase, conversationId: string): PiAction[] {
-  return unreturnedActions(db, { conversationId }).filter((action) => claimActionReturn(db, action));
+async function sendActionResults(session: ResultSession, actions: PiAction[], triggerTurn: boolean): Promise<boolean> {
+  // 会话落盘后、动作记账前可能重启。按稳定编号核对原会话，不能重复唤醒。
+  const sent = new Set<string>();
+  for (const entry of session.sessionManager?.getEntries() ?? []) {
+    if (entry.type !== "custom_message" || entry.customType !== ACTION_RESULT_CUSTOM_TYPE) continue;
+    const ids = (entry.details as { action_ids?: unknown } | undefined)?.action_ids;
+    if (Array.isArray(ids)) for (const id of ids) if (typeof id === "string") sent.add(id);
+  }
+  const pending = actions.filter(action => !sent.has(action.id));
+  if (!pending.length) return false;
+  await session.sendCustomMessage({
+    customType: ACTION_RESULT_CUSTOM_TYPE, content: actionResultsMessage(pending, triggerTurn), display: false,
+    details: { action_ids: pending.map(action => action.id) }
+  }, { triggerTurn });
+  return true;
 }
 
 function actionResultsMessage(actions: PiAction[], continueNow: boolean): string {
@@ -95,12 +132,13 @@ function actionResultsMessage(actions: PiAction[], continueNow: boolean): string
 }
 
 /** 手机那段对话：写进信息流并按平常的规则推送。网页对话直接显示在会话里。其余（IM）经联系主人的渠道发。 */
-function deliver(context: PiConversationContext, conversationId: string, actions: PiAction[], text: string): void {
+function deliver(context: PiConversationContext, conversationId: string, actions: PiAction[], text: string, pending = false): void {
   const db = context.database;
-  const key = `${APP_ACTION_RESULT_KEY_PREFIX}${actions[0]!.id}`;
+  // 暂时没法续办的提醒只发一次，不能占掉恢复后正式答复的编号。
+  const key = `${APP_ACTION_RESULT_KEY_PREFIX}${actions[0]!.id}${pending ? ":pending" : ""}`;
   if (conversationId === MOBILE_CONVERSATION_ID) {
-    deliverAppContactMessage(db, { idempotencyKey: key, text: redactSensitiveText(text), summary: text.split("\n", 1)[0]!.slice(0, 200), sourceKind: "pi_user_notice", conversationID: conversationId });
-    context.bus?.publish({ type: "app.feed_changed" });
+    const sent = deliverAppContactMessage(db, { idempotencyKey: key, text: redactSensitiveText(text), summary: text.split("\n", 1)[0]!.slice(0, 200), sourceKind: "pi_user_notice", conversationID: conversationId });
+    if (!sent.duplicate) context.bus?.publish({ type: "app.feed_changed" });
   } else if (/^(feishu|telegram)-/.test(conversationId)) {
     sendContactMessage(db, { kind: "pi_user_notice", text, idempotencyKey: key, conversationID: conversationId });
   }
