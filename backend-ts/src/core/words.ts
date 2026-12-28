@@ -4,6 +4,7 @@ export const deviceLocale = (language: Language) => language === "en" ? "en-US" 
 export const phrases = {
   "补查间隔": "Check interval", "{0} 分钟": "{0} minutes",
   "这是一条测试通知": "This is a test notification",
+  "Pi SDK {0} 已发布，玄武还在用 {1}。记得升级，以免错过新模型。": "Pi SDK {0} is available. Xuanwu is using {1}. Upgrade to keep the model list up to date.",
   "{0} 写好了": "Wrote {0}",
   "{0} 改好了，原来的留在 {1}": "Updated {0}. Backup saved at {1}",
   "，": ", ", "；": "; ", "、": ", ",

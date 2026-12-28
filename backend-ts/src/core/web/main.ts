@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { FcmClient } from "../../app/fcm.ts";
 import { packaged } from "../release.ts";
+import { piUpdates } from "../piUpdates.ts";
 import { startLab } from "./server.ts";
 import { ensureUserBinOnPath } from "../../util/userBin.ts";
 
@@ -28,5 +29,6 @@ const lab = await startLab({ dir, secrets: [key, ...["fcm-service-account.json",
   // 桌宠的凭据：拿到它就能替主人点同意。
   `${join(homedir(), process.platform === "darwin" ? "Library/Application Support" : ".config", "xuanwu-pet")}/`], port: Number(option("port", "3570")), doorPort: Number(option("door", real ? "3572" : "3573")), real, models, push: real && existsSync(key) ? { sender: new FcmClient(key) } : undefined,
   old: real ? { db: join(homedir(), "Library/Application Support/xuanwu-bun-live/state/runner.db"), url: "http://127.0.0.1:3008/health" } : undefined });
+if (real) lab.core.plug(piUpdates(lab.core));
 console.log(`打开 ${lab.url}\n模型 ${lab.core.options.brain.model.id}（${lab.core.options.brain.model.provider}）；${real ? "真用，现在能上网查资料、记事、提醒" : "试用，对外动作全是假的"}。\n数据在 ${dir}，想从头来就换个 --dir。按 Ctrl+C 关掉。`);
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => { void Promise.race([lab.stop(), Bun.sleep(8000)]).finally(() => process.exit(0)); });
