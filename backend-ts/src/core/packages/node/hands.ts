@@ -23,6 +23,8 @@ import { openReleaseProbe } from "./releaseProbe.ts";
 import { Refused } from "../../turn.ts";
 import { checkpointOf } from "../../followup/takeovers.ts";
 import { openBoundChanges } from "./boundChange.ts";
+import type { ChangeStart } from "./deliveryChangeWire.ts";
+import type { ChangeFacts } from "../delivery/changeTypes.ts";
 import { viewFacts } from "../delivery/changeEvidence.ts";
 
 export interface HandsOptions {
@@ -74,6 +76,8 @@ export async function openHands(o: HandsOptions) {
   ];
   const actions = new Map(packages.flatMap(pack => pack.actions).map(action => [action.name, action]));
   const workers = new Map(packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker]));
+  const changeJob = ({ link: { deliveryId, rev, attemptId, nodeId, jobRef }, task, limit, author }: ChangeStart, before: ChangeFacts) =>
+    ({ id: jobRef, task, change: { deliveryId, rev, attemptId, nodeId, before, limit, author }, progress() {} });
   const changes = openBoundChanges({ path: join(o.dir, "change-receipts.db"), now: o.now,
     async originalIdle(ask) {
       const original = ask.originalSession;
@@ -89,11 +93,6 @@ export async function openHands(o: HandsOptions) {
       nodeId: ask.link.nodeId, deliveryId: ask.link.deliveryId, rev: ask.link.rev, attemptId: ask.link.attemptId, cwd: ask.cwd, block: ask.block,
     }, { home, work, now: o.now, rules: rules(), log })),
     launch(ask, before, observe, finish, log) {
-      const wanted = ask.author?.agent ?? ask.options.agent;
-      const coder = o.coders().find(one => one.managedWrite && !one.problem?.() && (!wanted ||
-        one.id === wanted.toLowerCase() || one.name.toLowerCase() === wanted.toLowerCase()));
-      if (!coder) throw new Refused("没有能安全接手这次修改的编辑器");
-      const { deliveryId, rev, attemptId, nodeId, jobRef } = ask.link;
       const issue = ask.issue;
       const images = issue?.images.map(name => {
         const file = join(work, name);
@@ -102,10 +101,11 @@ export async function openHands(o: HandsOptions) {
         }
         return file;
       });
-      return workers.get("code")!.start({ id: jobRef, task: ask.task, args: { ...ask.options, agent: coder.id, project: ask.cwd,
-        ...(issue && images ? { issueId: issue.id, issueTitle: async () => null, issueImages: () => images } : {}) },
-        change: { deliveryId, rev, attemptId, nodeId, before, limit: ask.limit, author: ask.author }, observe, finish, log, progress() {} });
+      // 用谁、装没装、现在能不能用，都照本机派活的规矩来。
+      return workers.get("code")!.start({ ...changeJob(ask, before), args: { ...ask.options, agent: ask.author?.agent ?? ask.options.agent, project: ask.cwd,
+        ...(issue && images ? { issueId: issue.id, issueTitle: async () => null, issueImages: () => images } : {}) }, observe, finish, log });
     },
+    resume: (ask, before, observe, finish, log) => workers.get("code")!.resume!({ ...changeJob(ask, before), observe, finish, log }),
   });
   return {
     work, home, packages, actions, workers, ear, repos, busy: code.busy, steps: code.steps,
@@ -118,7 +118,7 @@ export async function openHands(o: HandsOptions) {
       return { os: process.platform, home, work, shell, coders: coders.map(({ id, name, problem, models }) => ({ id, name, problem: problem?.() ?? null, ...(models === false ? { models } : {}) })),
         sessions: sessions.now!().rows, working: sessions.working(), delivery: { v: 1, inspect: ["local", "candidate"], attemptReceipts: true,
           readOnly: coders.filter(one => one.looks !== false && !one.problem?.() && one.readOnly?.(work, "review-check") === true).map(one => one.id),
-          managedWrite: coders.filter(one => one.managedWrite && !one.problem?.()).map(one => one.id),
+          managedWrite: coders.filter(one => !one.problem?.()).map(one => one.id),
           issueImages: true, remoteFacts: true, commitEvidence: true, createdFileEvidence: true,
           effects: coders.some(one => !one.problem?.()) ? ["push", ...(verifyRelease.configured ? ["deploy" as const] : [])] : [] } };
     },

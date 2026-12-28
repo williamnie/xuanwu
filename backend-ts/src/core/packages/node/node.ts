@@ -114,7 +114,7 @@ export async function startNode(o: NodeOptions) {
     },
     async [CHANGE_STATUS](params, agent) {
       if (!isChangeQuery(params) || params.link.nodeId !== agent.nodeId) throw new Error("改动的编号或设备对不上");
-      return hands.changes.status(params.link);
+      return hands.changes.status(params.link, trace);
     },
     async [CHANGE_STOP](params, agent) {
       if (!isChangeQuery(params) || params.link.nodeId !== agent.nodeId) throw new Error("改动的编号或设备对不上");

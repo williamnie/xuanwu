@@ -270,7 +270,7 @@ export class Changes {
       if (current.phase === "editing") this.update(current, "unknown", receipt.state === "unknown" ? receipt.reason ?? "原电脑还没回改动结果" : "还没确认停下");
     } else if (stopping || receipt.state === "stopped") {
       store.tx(() => {
-        if (this.update(current, "stopped", "原电脑已回话，工作区保留")) this.release(row);
+        if (this.update(current, "stopped", receipt.state === "stopped" && receipt.reason || "原电脑已回话，工作区保留")) this.release(row);
       });
     } else if (receipt.state === "notStarted") this.end(current, "blocked", receipt.reason ?? "执行机没有开工");
     else if (receipt.state === "done") this.completed(current, receipt.ok, receipt.said, undefined, receipt);
@@ -353,7 +353,7 @@ export class Changes {
     if (!reserved) return;
     if (!this.attempt(reserved)?.baseline_json) return this.end(reserved, "blocked", "同一个项目上还有一件事没核清，暂时不派第二个");
     if (target.nodeId !== "local") {
-      const start = editStart(this.link(reserved), target, request.args, before, limit, request.act, task, author, takeover?.session);
+      const start = editStart(this.link(reserved), target, { ...request.args, usual: this.transport.changeDefaults?.(target) }, before, limit, request.act, task, author, takeover?.session);
       if (issue) start.issue = issue;
       const outcome = await this.transport.remoteChanges!.start(start).catch(() => undefined);
       if (outcome) this.remoteResult(reserved, outcome);
@@ -575,7 +575,7 @@ export class Changes {
       const found = await this.transport.remoteChanges.stop(this.link(row)).catch(() => undefined);
       if (found) this.remoteResult(row, found);
       const confirmed = !this.core.dead && this.row(row.delivery_id)?.phase === "stopped";
-      return { confirmed, text: confirmed ? `J${id} 已确认停下，原目录保留` : `J${id} 尚未确认停下，连到原机再查` };
+      return { confirmed, text: confirmed ? `J${id} 已确认停下，原目录保留。${this.row(row.delivery_id)?.reason ?? ""}` : `J${id} 尚未确认停下，连到原机再查` };
     }
     this.core.store.run("update delivery_attempts set stop_requested=1 where attempt_id=?", row.attempt_id);
     if (row.phase === "unknown") {

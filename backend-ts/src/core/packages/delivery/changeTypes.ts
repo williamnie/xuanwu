@@ -9,6 +9,8 @@ export interface ChangeTarget { nodeId: string; cwd: string }
 export interface ChangeTransport {
   transferIssueImage?(nodeId: string, path: string, log: import("../../package.ts").Log, active: () => boolean): Promise<string>;
   changeTarget(args: Record<string, unknown>): ChangeTarget;
+  /** 主人给这个项目定的：用谁、什么模型、想多深。 */
+  changeDefaults?(target: ChangeTarget): import("../code.ts").Usual | undefined;
   inspectTarget(input: unknown, signal?: AbortSignal): Promise<InspectResult>;
   changePreflight?(target: ChangeTarget, before: ChangeFacts): Promise<{ profile: ReleaseProfile; remoteBefore: string | null } | undefined>;
   remoteChanges?: {

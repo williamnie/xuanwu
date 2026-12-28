@@ -1,7 +1,11 @@
 import type { ChangeTransport } from "../delivery/changeTypes.ts";
 import type { ReviewLink } from "../delivery/reviewTypes.ts";
 import { CHANGE_START, CHANGE_STATUS, CHANGE_STOP, isChangeStart, matchingChange, type ChangeReceipt } from "./deliveryChangeWire.ts";
+import type { About } from "./hands.ts";
 import { INSPECT_TIMEOUT } from "./deliveryWire.ts";
+
+/** 连着的那台说过它能接改代码的活。 */
+export const canTakeChanges = (about?: About) => about?.delivery?.v === 1 && about.delivery.attemptReceipts === true && Array.isArray(about.delivery.managedWrite) && about.delivery.managedWrite.length > 0;
 
 export function remoteChangeClient(
   send: (node: string, method: string, body: unknown, timeout: number) => Promise<unknown>,

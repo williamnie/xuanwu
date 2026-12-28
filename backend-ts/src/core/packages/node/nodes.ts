@@ -26,7 +26,7 @@ import { Busy, Refused } from "../../turn.ts";
 import { type About, CHUNK, type Hands } from "./hands.ts";
 import type { AboutAsk, EarAsk, JobAsk, JobNews, RunAnswer, RunAsk } from "./node.ts";
 import { INSPECT_METHOD, INSPECT_TIMEOUT, type InspectResult, inspectAnswer, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
-import { remoteChangeClient } from "./remoteChangeClient.ts";
+import { canTakeChanges, remoteChangeClient } from "./remoteChangeClient.ts";
 import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewReceipt, isReviewStart, reviewStart } from "./deliveryReviewWire.ts";
 import { deliveryClient } from "./deliveryClient.ts";
 
@@ -227,10 +227,8 @@ export class Nodes {
       if (matches()) return result;
     }
   }
-  readonly remoteChanges = remoteChangeClient((...args) => this.deliveryCall(...args), id => {
-    const cap = this.abouts.get(id)?.delivery;
-    return this.online(id) && !!this.connections.get(id) && cap?.v === 1 && cap.attemptReceipts === true && Array.isArray(cap.managedWrite) && !!cap.managedWrite.length;
-  });
+  readonly remoteChanges = remoteChangeClient((...args) => this.deliveryCall(...args), id => canTakeChanges(this.online(id) && this.connections.has(id) ? this.abouts.get(id) : undefined));
+  readonly changeDefaults = ({ nodeId, cwd }: { nodeId: string; cwd: string }) => this.usual(nodeId === "local" ? HERE : this.nameOf(nodeId), cwd);
   async steps(job: string): Promise<RunSteps> {
     const known = this.book.jobs[job], node = known && this.o.devices.all().find(one => one.id === known.node);
     if (!known) return await this.o.hands.steps(job);

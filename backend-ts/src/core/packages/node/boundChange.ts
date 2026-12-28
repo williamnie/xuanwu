@@ -10,14 +10,21 @@ import { Refused } from "../../turn.ts";
 import type { Log } from "../../package.ts";
 import type { ChangeReceipt, ChangeReport, ChangeStart } from "./deliveryChangeWire.ts";
 
-type Running = { stop(): Promise<number | string> };
+type Running = { stop(): Promise<number | string>; /** 这台要关了，下次开机接着干，别当成停了。 */ pause?(): void };
 interface Options {
   path: string; now(): number;
   inspect(start: ChangeStart, log: Log): Promise<ChangeFacts>;
   originalIdle?(start: ChangeStart): Promise<boolean>;
-  launch(input: ChangeStart, before: ChangeFacts, observe: (fact: ChangeObservation) => void, finish: (ok: boolean, text: string) => void, log: Log): Running;
+  launch: Work;
+  /** 这台重启过，回到原来那段对话接着干。接不上就不返回。 */
+  resume?(...given: Parameters<Work>): Running | undefined;
 }
-interface Saved { binding: string; start_key: string | null; root: string | null; stop_requested: number; receipt: string }
+type Work = (input: ChangeStart, before: ChangeFacts, observe: (fact: ChangeObservation) => void, finish: (ok: boolean, text: string) => void, log: Log) => Running;
+/** 重启以后靠它接着干：当初的交代、开工前的样子、已经看到的。 */
+interface Kept { input: ChangeStart; before: ChangeFacts; report: ChangeReport }
+/** 收到以后这么久还没开起来就不开了。只看这台自己的钟，不拿中枢的钟比。 */
+const OPENING = 45_000;
+interface Saved { binding: string; start_key: string | null; root: string | null; stop_requested: number; receipt: string; kept: string | null }
 const keyOf = (link: ReviewLink) => subjectVersion([link.nodeId, link.deliveryId, link.rev, link.attemptId, link.jobRef]);
 const clipped = (value: string, limit: number) => redactSensitiveText(value).replace(/\u0000/g, "").slice(0, limit);
 
@@ -33,24 +40,26 @@ export function openBoundChanges(options: Options) {
       sqlite.run("pragma journal_mode=wal");
       sqlite.run("pragma synchronous=full");
       sqlite.run(`create table if not exists change_receipts (
-        attempt text primary key, binding text not null, start_key text, root text unique, stop_requested integer not null default 0, receipt text not null
+        attempt text primary key, binding text not null, start_key text, root text unique, stop_requested integer not null default 0, receipt text not null, kept text
       )`);
+      if (!sqlite.query("select 1 from pragma_table_info('change_receipts') where name='kept'").get()) sqlite.run("alter table change_receipts add column kept text");
     }
     return sqlite;
   };
   const get = (link: ReviewLink) => db().query("select * from change_receipts where attempt=?").get(link.attemptId) as Saved | null;
   const receipt = (link: ReviewLink, state: Exclude<ChangeReceipt["state"], "done">, reason?: string): ChangeReceipt =>
     ({ link, state, observedAt: options.now(), ...(reason ? { reason: clipped(reason, 500) } : {}) });
-  function status(link: ReviewLink): ChangeReceipt {
+  function status(link: ReviewLink, log: Log = () => undefined): ChangeReceipt {
     const row = get(link);
     if (!row || row.binding !== keyOf(link)) return receipt(link, "unknown");
     const known = JSON.parse(row.receipt) as ChangeReceipt;
-    return known.state === "running" && !running.has(link.attemptId) && !starting.has(link.attemptId)
-      ? receipt(link, "unknown", "原进程的状态没有核清") : known;
+    if (known.state !== "running" || running.has(link.attemptId) || starting.has(link.attemptId)) return known;
+    // 中枢还在问，说明这件还要。重启前没停过的，接着干。
+    return !row.stop_requested && row.kept && carryOn(JSON.parse(row.kept) as Kept, log) ? known : receipt(link, "unknown", "这台重启过，接不上原来的会话，不知道它停了没有");
   }
   const save = (next: ChangeReceipt, release: boolean) => {
     const { link } = next;
-    db().query("update change_receipts set receipt=?,root=case when ? then null else root end where attempt=? and binding=?")
+    db().query("update change_receipts set receipt=?1,root=case when ?2 then null else root end,kept=case when ?2 then null else kept end where attempt=?3 and binding=?4")
       .run(JSON.stringify(next), Number(release), link.attemptId, keyOf(link));
   };
   const unwatch = (id: string) => { clearTimeout(checks.get(id)); checks.delete(id); };
@@ -64,17 +73,48 @@ export function openBoundChanges(options: Options) {
     timer.unref?.();
     checks.set(input.link.attemptId, timer);
   }
+  const keep = (kept: Kept) => { if (!closed) db().query("update change_receipts set kept=? where attempt=? and root is not null").run(JSON.stringify(kept), kept.input.link.attemptId); };
+  /** 把活交给编辑器，看它做了什么，做完记下来。 */
+  function work<T extends Running | undefined>(how: (...given: Parameters<Work>) => T, kept: Kept, log: Log): T {
+    const { input, before, report } = kept, { link } = input, pending: Promise<void>[] = [];
+    const seen = (fact: ChangeObservation) => {
+      if (fact.agent) report.agent = fact.agent;
+      if (fact.thread) report.thread = clipped(fact.thread, 240);
+      const command = fact.ran && report.evidence.length < 100 ? clipped(fact.ran.command, 1200).trim() : "";
+      if (fact.ran && command) {
+        const { code } = fact.ran, evidence: ChangeReport["evidence"][number] = { command, code };
+        report.evidence.push(evidence);
+        if (code !== null && testCommand(command)) pending.push(options.inspect(input, log).then(now => { evidence.observedKey = factsKey(now); keep(kept); }).catch(() => undefined));
+      }
+      keep(kept);
+    };
+    const ended = (ok: boolean, said: string) => {
+      void Promise.all(pending).then(() => {
+        if (closed) return;
+        const row = get(link);
+        if (row && !row.stop_requested) save({ ...report, ok, said: clipped(said, 4000), observedAt: options.now() }, true);
+        running.delete(link.attemptId);
+        unwatch(link.attemptId);
+      });
+    };
+    const active = how(input, before, seen, ended, log);
+    if (active) { running.set(link.attemptId, active); watchOriginal(input); }
+    return active;
+  }
+  function carryOn(kept: Kept, log: Log): boolean {
+    try { return !!options.resume && !!work(options.resume, kept, log); } catch { return false; }
+  }
   async function start(input: ChangeStart, connected: () => boolean, log: Log) {
     const { link } = input, startKey = subjectVersion(input), at = options.now();
     const before = get(link);
     if (before) {
       if (before.binding !== keyOf(link) || before.start_key && before.start_key !== startKey) return receipt(link, "unknown", "原派工的编号或参数变了");
-      return status(link);
+      return status(link, log);
     }
-    const allowed = () => !closed && connected() && options.now() < input.expiresAt;
+    const allowed = () => !closed && connected() && options.now() < at + OPENING;
     const fail = (why: string) => receipt(link, "notStarted", why);
-    const initial = allowed() && input.expiresAt <= at + 60_000 ? receipt(link, "running") : fail("派工已过期或原连接已断");
-    const reserved = db().query("insert or ignore into change_receipts values (?,?,?,null,0,?)")
+    const initial = allowed() ? receipt(link, "running") : fail("原连接已断");
+    const reserved = db().query("insert or ignore into change_receipts (attempt,binding,start_key,receipt) values (?,?,?,?)")
       .run(link.attemptId, keyOf(link), startKey, JSON.stringify(initial)).changes;
     if (!reserved) return status(link);
     if (initial.state !== "running") return initial;
@@ -97,31 +137,9 @@ export function openBoundChanges(options: Options) {
         save(fail("这个目录还有一件受管修改没核清"), true);
         return status(link);
       }
-      const report: ChangeReport = { link, state: "done", observedAt: at, ok: false, said: "", evidence: [] };
-      const pending: Promise<void>[] = [];
-      const seen = (fact: ChangeObservation) => {
-        if (fact.agent) report.agent = fact.agent;
-        if (fact.thread) report.thread = clipped(fact.thread, 240);
-        if (!fact.ran || report.evidence.length >= 100) return;
-        const command = clipped(fact.ran.command, 1200).trim(), { code } = fact.ran;
-        if (!command) return;
-        const evidence: ChangeReport["evidence"][number] = { command, code };
-        report.evidence.push(evidence);
-        if (code !== null && testCommand(command)) pending.push(options.inspect(input, log).then(now => { evidence.observedKey = factsKey(now); }).catch(() => undefined));
-      };
-      const ended = (ok: boolean, said: string) => {
-        void Promise.all(pending).then(() => {
-          if (closed) return;
-          const row = get(link);
-          if (row && !row.stop_requested) save({ ...report, ok, said: clipped(said, 4000), observedAt: options.now() }, true);
-          running.delete(link.attemptId);
-          unwatch(link.attemptId);
-        });
-      };
-      try {
-        running.set(link.attemptId, options.launch(input, facts, seen, ended, log));
-        watchOriginal(input);
-      }
+      const kept: Kept = { input, before: facts, report: { link, state: "done", observedAt: at, ok: false, said: "", evidence: [] } };
+      keep(kept);
+      try { work(options.launch, kept, log); }
       catch (error) {
         if (error instanceof Refused) save(fail(error.message), true);
         else save(receipt(link, "unknown", "执行器启动回报不明，先保留现场"), false);
@@ -133,18 +151,19 @@ export function openBoundChanges(options: Options) {
     const row = get(link);
     if (!row) {
       const stopped = receipt(link, "stopped", "执行机已记下停止，迟到的开工请求作废");
-      db().query("insert or ignore into change_receipts values (?,?,null,null,1,?)").run(link.attemptId, keyOf(link), JSON.stringify(stopped));
+      db().query("insert or ignore into change_receipts (attempt,binding,stop_requested,receipt) values (?,?,1,?)").run(link.attemptId, keyOf(link), JSON.stringify(stopped));
       return status(link);
     }
     if (row.binding !== keyOf(link)) return receipt(link, "unknown");
     unwatch(link.attemptId);
-    const before = status(link);
+    const before = JSON.parse(row.receipt) as ChangeReceipt; // 不走 status，那边会接着干
     if (["done", "notStarted", "stopped"].includes(before.state)) return before;
     db().query("update change_receipts set stop_requested=1 where attempt=?").run(link.attemptId);
     const active = running.get(link.attemptId);
-    if (!active && !row.root || active && await active.stop().catch(() => -1) === 0) {
+    if (!active || await active.stop().catch(() => -1) === 0) {
       running.delete(link.attemptId);
-      const stopped = receipt(link, "stopped", "确认停下，现场保留");
+      // 占着目录却没有在跑的，是这台重启过。主人说停就让出来，不然这个项目再也派不了活。
+      const stopped = receipt(link, "stopped", !active && row.root ? "那台重启过，看不到原来的进程，再派之前先看一眼那个目录还有没有在改" : "确认停下，现场保留");
       if (!closed) save(stopped, true);
       return stopped;
     }
@@ -155,7 +174,7 @@ export function openBoundChanges(options: Options) {
   return { start, stop, status, close: () => {
     closed = true;
     for (const id of checks.keys()) unwatch(id);
-    for (const active of running.values()) void active.stop().catch(() => undefined);
+    for (const active of running.values()) if (active.pause) active.pause(); else void active.stop().catch(() => undefined);
     running.clear();
     sqlite?.close();
   } };
