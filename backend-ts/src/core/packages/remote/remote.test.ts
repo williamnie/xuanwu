@@ -112,6 +112,21 @@ test("停下满两分钟没人接着说，出一张卡：哪个 AI、哪个项�
   expect((await o.cards())[0]).toMatchObject({ kind: "decide", tone: "wait", label: "Claude · 在问你" });
 });
 
+test("Codex 完成卡优先用会话名称，没有名字时读附件后的请求，摘要不带记忆引用", async () => {
+  const o = await open();
+  await o.beat();
+  o.codex("# Files mentioned by the user:\n## codex-clipboard-test.png: /tmp/test.png\n\n## My request:\n把加载动画缩小一点",
+    "已缩小到 192px。\n\n<oai-mem-citation>\n<citation_entries>\n" + "MEMORY.md:1-2|note=[demo]\n".repeat(180)
+    + "</citation_entries>\n<rollout_ids>\n" + CLAUDE + "\n</rollout_ids>\n</oai-mem-citation>");
+  o.hook("codex", CODEX, "网站", START + 1000, START + MIN);
+  clock = START + 4 * MIN;
+  expect((await o.cards())[0]).toMatchObject({ kind: "delivered", headline: "把加载动画缩小一点", body: "已缩小到 192px。" });
+  writeFileSync(join(o.home, ".codex/session_index.jsonl"), [
+    { id: CODEX, thread_name: "原名" }, { id: CODEX, thread_name: "缩小视频切换加载动画" }, { id: CLAUDE, thread_name: "别的会话" }
+  ].map(row => JSON.stringify(row)).join("\n"));
+  expect((await o.cards())[0]).toMatchObject({ headline: "缩小视频切换加载动画", body: "已缩小到 192px。" });
+});
+
 test("他接着说了、关掉了、点了先不看，卡就没了；又停一次再提；一天前的不提", async () => {
   const o = await stopped();
   clock = START + 4 * MIN;

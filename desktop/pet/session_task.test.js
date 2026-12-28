@@ -2,6 +2,28 @@ import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("web/pet.js", import.meta.url), "utf8");
+test("会话完成气泡和记录只显示标题与摘要，普通交付和审查仍保留证据", () => {
+  const state = { booted: true, items: new Map(), noticeLog: [] };
+  const dispatch = new Function("state", `
+    let noticeTimer;
+    const maybeApproach = () => {}, nod = () => {}, render = () => {}, setTimeout = () => 0;
+    ${source.slice(source.indexOf("function flashNotice("), source.indexOf("let doneNoteTimer"))}
+    ${source.slice(source.indexOf("function onHubEvent("), source.indexOf("const errorText ="))}
+    return onHubEvent;`)(state);
+  const deliver = (type, details) => {
+    const id = String(state.items.size);
+    const card = { kind: "delivered", subject_ref: { type, id }, headline: "缩小加载动画", body: "已缩小到 192px。", ...details };
+    dispatch(JSON.stringify({ type: "feed.upsert", item: { type: "card", id, card } }));
+    expect(state.noticeLog.at(-1)).toBe(state.notice);
+    return state.notice;
+  };
+  expect(deliver("agent_session", { facts: [{ key: "project", value: "网站" }, { key: "agent", value: "Codex" }] }))
+    .toMatchObject({ title: "缩小加载动画", body: "已缩小到 192px。", completed: true });
+  expect(deliver("work", { facts: [{ value: "测试通过" }] })).toMatchObject({ body: "已缩小到 192px。\n测试通过" });
+  expect(deliver("work", { facts: [{ key: "review" }], evidence: [{ label: "位置", text: "demo.ts" }] }))
+    .toMatchObject({ body: "已缩小到 192px。\n位置 · demo.ts" });
+});
+
 const form = source.slice(source.indexOf("function createReviewForm"), source.indexOf("function sessionTalk"));
 for (const mode of ["takeover", "watch"]) test("桌宠本人会话收下原回执且不重复派发 " + mode, async () => {
   const fields = new Map(), records = new Map(), sent = [], sha = "a".repeat(40);

@@ -67,3 +67,22 @@ test("display titles recover the request behind an IDE preamble and sanitize pat
   expect(displayTitleLine("# My request for Codex:\n[ocs wake] bot")).toBe("");
   expect(displayTitleLine("[ocs wake] bot\n# My request for Codex:\nInjected")).toBe("");
 });
+
+test("Codex 附件说明和图片标签不当作任务标题", () => {
+  const files = "# Files mentioned by the user:\n\n## codex-clipboard-example.png: /tmp/example.png\nImage attachment: true";
+  expect(displayTitleLine(files + "\n\n## My request:\n缩小视频切换动画\n下一行")).toBe("缩小视频切换动画");
+  expect(displayTitleLine(files + "\n\n## My request:\n<image name=\"Image #1\">")).toBe("");
+  expect(displayTitleLine(files.replaceAll("\n", " "))).toBe("");
+  expect(displayTitleLine("## My request:\n[ocs wake] bot")).toBe("");
+});
+
+test("Codex 记忆引用不充当结论，也不遮住需要主人回答的问题", () => {
+  const id = "11111111-aaaa-4aaa-8aaa-111111111111";
+  const citation = "\n\n<oai-mem-citation>\n<citation_entries>\nMEMORY.md:1-2|note=[demo]\n</citation_entries>\n<rollout_ids>\n" + id + "\n</rollout_ids>\n</oai-mem-citation>";
+  expect(summarizeAgentReply("已修复。\n\n**测试通过**，尚未部署。" + citation)).toBe("测试通过，尚未部署。");
+  expect(summarizeAgentReply(citation)).toBe("");
+  expect(summarizeAgentReply("已完成。" + citation.slice(0, -30))).toBe("已完成。");
+  expect(agentReplyAsksUser("需要继续部署吗？" + citation)).toBe(true);
+  expect(summarizeAgentReply("已生成订单 " + id)).toBe("已生成订单 " + id);
+  expect(summarizeAgentReply("示例：\n\n~~~xml" + citation + "\n~~~\n\n已修复显示问题。" + citation)).toBe("已修复显示问题。");
+});
