@@ -83,6 +83,8 @@
  "b.providers.claude.herdrTerminals.4": "Terminal output before exit:\n{value}",
  "b.providers.claude.herdrTerminals.5": "Claude exited; closed herdr pane {pane}. {value}",
  "b.providers.claude.herdrTerminals.6": "Couldn't confirm closing herdr pane {pane}; check it in the native terminal. Xuanwu's hooks are disabled and reject further tool runs.",
+ "b.providers.antigravity.account.verify": "Google requires this agy account to be verified before it can work. Run agy once in a terminal on that computer and follow the prompt, or sign in with another account.",
+ "b.providers.antigravity.account.signIn": "agy is not signed in. Run agy login in a terminal on that computer.",
  "b.providers.antigravity.factory.1": "Low",
  "b.providers.antigravity.factory.2": "Medium",
  "b.providers.antigravity.factory.3": "High",

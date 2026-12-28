@@ -279,6 +279,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       const onEvent = (event: ProviderEvent) => {
         if (event.session?.sessionId && event.session.sessionId !== input.session_id) return;
         if (event.type === "text" && event.text) reply = (reply + event.text).slice(-16_000);
+        // agy 一段话说完才来一条整的。
+        if (input.agent === "antigravity" && event.type === "raw" && event.raw?.method === "item/completed" && event.text) reply = [reply, event.text].filter(Boolean).join("\n\n").slice(-16_000);
         if (event.runEvent?.kind === "approval_requested" || event.raw?.method === "approval/requested" || event.raw?.method === "herdr/permission_request") {
           awaitingApproval = true;
           const approval = event.approvalPrompt;

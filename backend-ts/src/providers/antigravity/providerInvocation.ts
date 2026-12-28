@@ -2,6 +2,7 @@ import { providerSessionStartedEvent } from "../core/sessionLifecycle.ts";
 import { ProviderInterruptedError, type ProviderRunInput, type ProviderRunResult } from "../types.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 import { AcpRemoteError, type AcpAgentRequest, type AcpNotification, type AcpTransport } from "./acpTransport.ts";
 import {
   AGY_PROMPT_SETTLED,
@@ -108,6 +109,11 @@ export async function executeAgyPrompt(
       throw new ProviderInterruptedError(active.interruptReason || "Antigravity prompt was cancelled");
     }
     if (stopReason === "refusal") throw new Error("Antigravity model refused the request");
+    const notice = result.usage ? "" : agyBlockedNotice(active);
+    if (notice) {
+      active.message = "";
+      throw new Error(notice);
+    }
     flushAgyMessage(active);
     sink?.(agyCompletedEvent(agySession(sessionId, invocationRef), result.usage, stopReason));
     return { runId: invocationRef, session: { provider: PROVIDER, sessionId, turnId: invocationRef } };
@@ -133,6 +139,13 @@ export async function executeAgyPrompt(
     host.approvals.rejectInvocation(invocationRef, "Antigravity invocation finished while approval was pending");
     if (host.active.get(sessionId) === active) host.active.delete(sessionId);
   }
+}
+
+/** 账号要验证这类，agy 只回一句 ⚠ 提示，照样报 end_turn，也没有用量。什么都没做，不能算做完。 */
+function agyBlockedNotice(active: ActiveInvocation): string {
+  const said = active.message.trim();
+  if (active.worked || active.messages > 0 || !said.startsWith("⚠")) return "";
+  return /verification required/i.test(said) ? bt("b.providers.antigravity.account.verify") : said;
 }
 
 async function applyAgySettings(transport: AcpTransport, sessionId: string, input: AgyExecuteInput, host: AgyInvocationHost): Promise<void> {
@@ -173,6 +186,7 @@ export function handleAgyNotification(active: Map<string, ActiveInvocation>, mes
     return;
   }
   if (kind !== "tool_call" && kind !== "tool_call_update") return;
+  invocation.worked = true;
   flushAgyMessage(invocation);
   const toolCallId = cleanString(update.toolCallId);
   if (!toolCallId) return;

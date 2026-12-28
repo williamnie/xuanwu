@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 新玄武用的 hook：主人自己的 Codex、Claude 开工、停下时，在本机记一笔时间和目录。
+// 新玄武用的 hook：主人自己的 Codex、Claude、agy 开工、停下时，在本机记一笔时间和目录。
 // 不联网，不读配置，不留说过的话。玄武要看内容，由这台上的节点去读它们自己存的对话。
 //   node session-hook.mjs claude|codex|pi-coding-agent|antigravity     事件从标准输入来
 import { execFileSync } from "node:child_process";
@@ -132,11 +132,12 @@ function record() {
   }
   if (!event) return;
   if (event === "stop_at" && input.continuationActive === true) return;
+  if (input.rootConversationId && input.rootConversationId !== id) return; // agy 自己开的子会话
   const file = join(DIR, `state-${agent}-${id}.json`);
   let old = {};
   try { old = JSON.parse(readFileSync(file, "utf8")); } catch { /* 头一回 */ }
-  // Antigravity 一轮里会来好几次，只算第一次。
-  if (agent === "antigravity" && event === "prompt_at" && old.prompt_at > (old.stop_at ?? "")) return;
+  // Antigravity 一轮里会来好几次，只算第一次。编号回到 0 的是新的一轮，上一轮可能没等到停下就关了。
+  if (agent === "antigravity" && event === "prompt_at" && input.invocationNum !== 0 && old.prompt_at > (old.stop_at ?? "")) return;
   const { end_at: _over, ...rest } = old;
   const next = { ...(event === "prompt_at" ? rest : old), session_id: id, cwd: String(input.cwd ?? process.cwd()).slice(0, 1000), [event]: new Date().toISOString() };
   mkdirSync(DIR, { recursive: true, mode: 0o700 });

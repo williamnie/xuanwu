@@ -93,7 +93,9 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
     const prompt = cleanString(input.prompt);
     if (!prompt) throw new Error("Antigravity session message prompt is required");
     const cwd = cleanString(input.cwd) || (await this.findSession(sessionId))?.cwd || cleanString(this.config.cwd) || homedir();
-    const result = await this.execute({ ...input, cwd, prompt }, sessionId);
+    // 没另外指定策略的，是主人接着自己的会话说话：能做什么照他自己 agy 的设置，它来问的仍转给主人点。
+    const native = !input.policy && !input.sandbox && !input.approvalPolicy;
+    const result = await this.execute({ ...input, cwd, prompt }, sessionId, native);
     const session = result.session!;
     return { provider: PROVIDER, provider_session_id: session.sessionId, sessionId: session.sessionId, turn_id: session.turnId ?? result.runId };
   }
@@ -188,9 +190,9 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
     this.main = undefined;
   }
 
-  private async execute(input: AgyExecuteInput, resume = ""): Promise<ProviderRunResult> {
+  private async execute(input: AgyExecuteInput, resume = "", native = false): Promise<ProviderRunResult> {
     this.assertReady();
-    assertAgyPolicyEnforceable(this.invocationHost(), input);
+    if (!native) assertAgyPolicyEnforceable(this.invocationHost(), input);
     const transport = await this.transport();
     return await executeAgyPrompt(this.invocationHost(), transport, input, resume);
   }

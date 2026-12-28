@@ -49,3 +49,13 @@ agy 发来的 `session/request_permission`（strict 下每次调用都发；其�
 ## 配置
 
 `runner-settings.local.json` 的 `providers.antigravity`：`enabled`、`command`（默认 `agy`）、`appDataDir`（默认空 = 共用本机 agy 目录；填写则进入隔离 strict 模式）、`model`、`timeoutMs`（无活动超时）。对应环境变量 `XUANWU_ANTIGRAVITY_{ENABLED,CMD,APP_DATA_DIR,MODEL,TIMEOUT_MS}`。远程节点按同一套配置注册；中心即使没装 agy，也能用静态 manifest 为节点上的 agy 解析执行策略。
+
+## 新玄武（backend-ts/src/core）里的 agy
+
+2026-12-28。
+
+- **派活**：沿用上面的 ACP 执行层，编号 `agy`（`core/packages/coders.ts`）。共用主人自己的 agy 设置，管不住“只看不改”，所以查东西、评审不派它。
+- **账号被拦**：agy 1.6.4 的账号要验证时，照样起得来、开得了会话，对每句话只回 `⚠ Verification Required`，仍报 `end_turn`，没有用量。执行层把“没用量、没动工具、只有一句 ⚠”算失败。`core/packages/agyAccount.ts` 另外在后台跑 `agy models` 看账号，用不了的在派活之前就标出来；坏着隔 10 分钟再看，好的隔 1 小时。
+- **主人自己开的会话**：hook 装在 `~/.gemini/config/hooks.json` 的 `xuanwu-session-hook` 组，只记时间和目录；对话读 `~/.gemini/antigravity-cli/brain/<编号>/.system_generated/logs/transcript_full.jsonl`（`core/packages/agySession.ts`）。agy 自己开的子会话（`rootConversationId` 不是自己）不记。玄武起的 `agy acp` 带 `XUANWU_MANAGED_EXECUTION=1`，不会被当成主人开的。
+- **接着回**：走 `session/resume`，权限照主人自己 agy 的设置；agy 来问的转给主人点。不能换模型，不带图片。
+- **没试过**：账号正常时在真的会话里接着回；终端里的 agy 还开着时，玄武送进去的话它会不会马上显示；主人按 Esc 打断时 agy 报不报停下（不报的话，15 分钟没动静才算停）。`agy -p` 起的会话和主人自己开的分不出来，会一起列。

@@ -20,6 +20,8 @@ export type ActiveInvocation = {
   sessionId: string;
   sink?: (event: ProviderEvent) => void;
   tools: Map<string, AgyToolState>;
+  /** 这一轮动过工具。 */
+  worked?: boolean;
   touch: () => void;
   forceInterrupt?: () => void;
 };

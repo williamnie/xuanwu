@@ -253,7 +253,8 @@ test("主人自己开的 agy：看得到在哪个项目、说了什么、最后�
   const { home, look, state, pack, core } = await owner();
   const at = (minutes: number) => new Date(core.clock.now() - minutes * 60_000).toISOString(), dir = join(home, `.gemini/antigravity-cli/brain/${AGY}/.system_generated/logs`);
   mkdirSync(dir, { recursive: true });
-  const write = (rows: unknown[]) => writeFileSync(join(dir, "transcript_full.jsonl"), rows.map(row => `${JSON.stringify(row)}\n`).join(""));
+  const file = join(dir, "transcript_full.jsonl"), when = new Date(at(1));
+  const write = (rows: unknown[]) => { writeFileSync(file, rows.map(row => `${JSON.stringify(row)}\n`).join("")); utimesSync(file, when, when); };
   write(agyRows(at));
   state("antigravity", AGY, join(home, "网站"), 20);
   expect(pack.working().find(one => one.id === AGY)).toEqual({ id: AGY, who: "Antigravity", cwd: join(home, "网站"), title: "登录页为什么白屏" });

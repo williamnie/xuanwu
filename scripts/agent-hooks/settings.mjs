@@ -213,6 +213,15 @@ export function installLocal({ home, node, source, commitEvidence = false }) {
     }
     plans.push([agent, value]);
   }
+  // agy 的 hook 按名字分组，自己占一组，别人的不碰。
+  if (existsSync(dirname(paths.antigravity))) {
+    const value = agySettings(paths.antigravity), mine = value[MARKER] ?? {};
+    const missing = AGY_EVENTS.filter(event => !Array.isArray(mine[event]) || !mine[event].some(one => runs(one, "antigravity")));
+    if (missing.length) {
+      value[MARKER] = { ...mine, ...Object.fromEntries(missing.map(event => [event, [{ type: "command", command: command(node, hook, "antigravity"), timeout: 5 }]])) };
+      plans.push(["antigravity", value]);
+    }
+  }
   if (read(hook) !== source) atomicWrite(hook, source, 0o600);
   for (const [agent, value] of plans) saveSettings(paths[agent], value);
   return plans.map(([agent]) => agent);

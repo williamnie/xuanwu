@@ -64,8 +64,8 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
   const mine = (days = DAYS) => sessions.recent(days).filter(one => { try { return look(one).own; } catch { return false; } });
   const find = (agent: string, id: string) => mine().find(one => one.agent === agent && one.id === id);
   const heard = (one: Session): Heard => ({ agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host, title: sessions.title(one), said: redactSensitiveText(look(one).said).slice(-4000), promptAt: one.promptAt, stopAt: one.stopAt, ended: one.endAt > Math.max(one.promptAt, one.stopAt), busy: sessions.busy(one) });
-  /** Codex 忙不忙，送话那一层自己看得准。Claude 开在普通终端里的它看不见，靠 hook 记的。 */
-  const busy = (one: Session) => one.agent === "claude" && sessions.busy(one);
+  /** Codex 忙不忙，送话那一层自己看得准。Claude、agy 开在普通终端里的它看不见，靠 hook 记的。 */
+  const busy = (one: Session) => one.agent !== "codex" && sessions.busy(one);
   function read(agent: string, id: string, withImages = false): Exchange[] | null {
     const one = find(agent, id);
     if (!one) return null;

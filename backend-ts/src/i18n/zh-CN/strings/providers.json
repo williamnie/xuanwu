@@ -83,6 +83,8 @@
  "b.providers.claude.herdrTerminals.4": "退出前终端输出：\n{value}",
  "b.providers.claude.herdrTerminals.5": "Claude 已退出，已关闭 herdr pane {pane}。{value}",
  "b.providers.claude.herdrTerminals.6": "未能确认关闭 herdr pane {pane}，请在原生终端检查；玄武 hooks 已停用并拒绝后续工具执行。",
+ "b.providers.antigravity.account.verify": "Google 要求验证这个 agy 账号，验证之前它干不了活。请在那台电脑的终端里运行一次 agy，照提示验证，或者换一个账号登录",
+ "b.providers.antigravity.account.signIn": "agy 还没登录。请在那台电脑的终端里运行一次 agy login",
  "b.providers.antigravity.factory.1": "低",
  "b.providers.antigravity.factory.2": "中",
  "b.providers.antigravity.factory.3": "高",
