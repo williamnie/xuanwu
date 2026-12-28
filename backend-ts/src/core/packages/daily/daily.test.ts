@@ -309,7 +309,7 @@ test("旧日报不必重新发给帮手，隐藏会话的首问、剪贴板与�
   mkdirSync(join(s.dir, "daily"));
   const db = new Database(join(s.dir, "daily/daily.db"), { create: true });
   db.run("create table entries(day text, item text, fingerprint text, project text, line text, primary key(day,item))");
-  db.run("insert into entries values(?,?,?,?,?)", "2025-12-01", "session:本机:codex:old", "old", "网站",
+  db.query("insert into entries values(?,?,?,?,?)").run("2025-12-01", "session:本机:codex:old", "old", "网站",
     "Codex · # Files mentioned by the user: ## codex-clipboard-13.png — 导出失败，未上线。<oai-mem-…_entries> <rollout_ids>abc</rollout_ids>");
   db.close();
   const pack = s.boot();
@@ -318,4 +318,44 @@ test("旧日报不必重新发给帮手，隐藏会话的首问、剪贴板与�
   expect(JSON.stringify(page)).not.toMatch(/clipboard|rollout|oai-mem/);
   expect(JSON.stringify(page.report.pending)).toContain("未上线");
   expect(s.sent).toHaveLength(0);
+});
+
+test("迟到的电脑补进当天，已有进展仍能看到，不重发离线会话；待确认保留真机验证条件", async () => {
+  const s = setup(rows => [
+    { title: "当天进展", lead: "", ids: [0] },
+    ...rows.map(({ id, result }) => result.includes("真机")
+      ? { kind: "pending", label: "客户端", ids: [id], text: "测试环境已更新，还没在真机上验证。" }
+      : { kind: "progress", label: "网站", ids: [id], text: result }),
+  ]);
+  s.session("本机", "网站", "codex", "a", s.yesterday, ["修首页", "首页已修好"]);
+  s.session("另一台", "客户端", "claude", "b", s.yesterday, ["发布", "测试环境已更新，真机还没验证。"]);
+  s.connect("本机");
+  const pack = s.boot();
+  await pack.tick();
+  s.connect("另一台");
+  s.set(atHour(s.yesterday, 14, 1));
+  await pack.tick();
+  const { report } = pack.page.show(dayKey(s.yesterday));
+  expect(report.progress.map(p => p.text)).toContain("首页已修好");
+  expect(report.pending.map(p => p.text)).toContain("测试环境已更新，还没在真机上验证。");
+  expect(s.sent[1]).not.toContain("首页已修好");
+});
+
+test("帮手临时不可用时明细可读，五分钟后补出摘要，不重复归档", async () => {
+  let tries = 0;
+  const s = setup(() => {
+    if (++tries === 1) throw new Error("离线");
+    return [{ title: "报表已导出", lead: "", ids: [0] }, { kind: "progress", label: "网站", text: "导出成功", ids: [0] }];
+  });
+  s.session("本机", "网站", "codex", "demo", s.yesterday, ["查报表", "导出成功"]);
+  s.connect("本机");
+  const pack = s.boot();
+  await pack.tick();
+  const revision = pack.page.view().revision;
+  expect(pack.page.show(dayKey(s.yesterday)).report.progress[0].text).toBe("导出成功");
+  s.set(atHour(s.yesterday, 12, 1) + 6 * MINUTE);
+  await pack.tick();
+  expect(pack.page.show(dayKey(s.yesterday)).report.title).toBe("报表已导出");
+  expect(pack.page.show(dayKey(s.yesterday)).groups[0].lines).toHaveLength(1);
+  expect(pack.page.view().revision).toBeGreaterThan(revision);
 });
