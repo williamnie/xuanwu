@@ -261,5 +261,5 @@ export function agentComposer(reload: () => Promise<void>, bottom: () => void) {
     quoteLast.disabled = !s.turns.some((t) => t.assistant);
     resize();
   }
-  return { root, show, location, quote };
+  return { root, show, location };
 }

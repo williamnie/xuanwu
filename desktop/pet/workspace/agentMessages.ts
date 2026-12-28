@@ -1,4 +1,6 @@
 import { icon, tag, prose } from "../../../backend-ts/src/core/web/dom.ts";
+import { fileLink } from "../../../backend-ts/src/core/web/uploads.ts";
+import type { MessageContent, MessageFile } from "./agentTranscript.ts";
 import { mini } from "./views.ts";
 
 export function copyButton(label: string, text: string, target: HTMLElement) {
@@ -22,8 +24,48 @@ export function copyButton(label: string, text: string, target: HTMLElement) {
   return button;
 }
 
-export function message(text: string, time: string, who: string, quote?: (text: string) => void) {
+function attachment(file: MessageFile) {
+  const { name, kind, id, preview } = file;
+  if (kind === "file" && id) return fileLink({ id, name, kind });
+  const label = () =>
+    tag(
+      "span",
+      "line agent-attachment",
+      { title: name },
+      icon(kind === "image" ? "paperclip" : "file-text", 14),
+      tag("span", "cut", {}, kind === "image" && !/^图片 \d+$/.test(name) ? "图片 · " + name : name),
+    );
+  const src = id ? "/api/file/" + encodeURIComponent(id) : preview;
+  if (!src) return label();
+  const image = tag("img", "", { src, alt: name });
+  const thumb = tag(
+    "button",
+    "lab-pick agent-image",
+    { type: "button", title: name, "aria-label": "查看图片 " + name },
+    image,
+  );
+  image.onerror = () => thumb.replaceWith(label());
+  thumb.onclick = () => {
+    const dialog = tag(
+      "dialog",
+      "desk-dialog agent-preview",
+      { "aria-label": name },
+      tag("img", "", { src, alt: name }),
+    );
+    dialog.append(mini("关闭图片", "x", () => dialog.close()));
+    dialog.onclick = (event) => {
+      if (event.target === dialog || event.target instanceof HTMLImageElement) dialog.close();
+    };
+    dialog.onclose = () => dialog.remove();
+    document.body.append(dialog);
+    dialog.showModal();
+  };
+  return thumb;
+}
+
+export function message(body: string | MessageContent, time: string, who: string) {
   const user = who === "你";
+  const { text, files } = typeof body === "string" ? { text: body, files: [] } : body;
   const date = new Date(time);
   const content = user ? tag("div", "agent-bubble", {}, text) : prose(text);
   for (const pre of content.querySelectorAll("pre")) {
@@ -35,8 +77,7 @@ export function message(text: string, time: string, who: string, quote?: (text: 
     "div",
     "line agent-message-actions",
     {},
-    copyButton("复制消息", text, content),
-    quote && mini("引用消息", "quote", () => quote(text)),
+    text && copyButton("复制消息", text, content),
     tag(
       "time",
       "",
@@ -48,7 +89,8 @@ export function message(text: string, time: string, who: string, quote?: (text: 
     "div",
     user ? "agent-user" : "agent-answer",
     { "aria-label": who + " · " + date.toLocaleString() },
-    content,
+    !!files.length && tag("div", "lab-picks agent-attachments", { "aria-label": "附件" }, ...files.map(attachment)),
+    text && content,
     actions,
   );
 }

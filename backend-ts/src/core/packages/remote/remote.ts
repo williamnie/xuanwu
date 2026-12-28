@@ -5,9 +5,10 @@ import { chinese, fixed } from "../../words.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentReplyAsksUser, summarizeAgentReply } from "../../../app/agentSessionSummary.ts";
+import { agentReplyAsksUser, summarizeAgentReply, withoutMemoryCitation } from "../../../app/agentSessionSummary.ts";
 import type { AppCard } from "../../../app/appContract.ts";
-import type { AppAgentSession, AppAgentSessionList, AppSessionMessage } from "../../../app/appSessionContract.ts";
+import type { AppAgentSessionList, AppSessionMessage } from "../../../app/appSessionContract.ts";
+import type { SessionUpload, WorkspaceSession } from "../../../app/sessionPresentation.ts";
 import { type ContinuationCapability, type ExternalAgent, type ContinuationUpdate, isContinuationUpdate } from "../../../app/sessionContinuationTypes.ts";
 import type { ApprovalPrompt } from "../../../providers/core/approvalPrompt.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
@@ -105,7 +106,7 @@ export function remotePackage(o: Options): Package {
     const status = update.status === "waiting_approval" && update.approval && !approval ? "running" : update.status;
     const reason = update.reason ? redactSensitiveText(update.reason).slice(0, 300) : undefined;
     if (status === note.status && reason === note.reason && JSON.stringify(approval) === JSON.stringify(note.approval)) return;
-    Object.assign(note, { status, reason, approval, said: update.text ? redactSensitiveText(update.text).slice(-4000) : note.said, changed: o.now() });
+    Object.assign(note, { status, reason, approval, said: update.text ? redactSensitiveText(withoutMemoryCitation(update.text)).slice(-4000) : note.said, changed: o.now() });
     save();
     host?.changed();
   }
@@ -280,21 +281,37 @@ export function remotePackage(o: Options): Package {
   function viewOf(note: Note, turn?: number) {
     return { message_id: note.id, client_message_id: note.client, status: note.status, ...(note.reason ? { reason: reasonOf(note.reason) } : {}), ...(turn ? { turn_seq: turn } : { text: note.display ?? note.text }), ...(note.approval ? { approval: note.approval } : {}), created_at: iso(note.at), updated_at: iso(note.changed) };
   }
-  async function detail(key: string, composer = false): Promise<AppAgentSession | undefined> {
+  async function detail(key: string, composer = false): Promise<WorkspaceSession | undefined> {
     const hit = await find(key), there = hit && locate(hit);
     if (!hit || !there) return undefined;
     const { heard } = hit, originalKey = keyOf(heard), subjectKey = subjectOf(hit.deviceId, heard);
     const notes = book.notes.filter(note => note.key === subjectKey || note.key === originalKey && note.site === hit.site).slice(-20);
     const pending = notes.at(-1), waiting = pending && !over(pending);
     const [turns, can] = await Promise.all([
-      there.ask({ do: "read", agent: heard.agent, id: heard.id }, 20_000) as Promise<Exchange[] | null>,
-      waiting ? { can_reply: false, reason: reasonOf(pending.reason ?? "上一句它还在办，请等它停下再说") } : (there.ask({ do: "inspect", composer, target: { agent: heard.agent as ExternalAgent, session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<AppAgentSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
+      there.ask({ do: "read", agent: heard.agent, id: heard.id, withImages: composer }, 20_000) as Promise<Exchange[] | null>,
+      waiting ? { can_reply: false, reason: reasonOf(pending.reason ?? "上一句它还在办，请等它停下再说") } : (there.ask({ do: "inspect", composer, target: { agent: heard.agent as ExternalAgent, session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<WorkspaceSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
     ]);
     if (!turns) return undefined;
     const taken = new Map<number, string>();
+    const uploads: Record<string, SessionUpload> = {};
     // 送进去的话已经在对话里了，认出是哪一轮，页面上就不会出现两遍。
     const messages = notes.toReversed().map(note => {
-      const at = turns.findLastIndex((turn, i) => !taken.has(i) && !!turn.user && same(turn.user, redactSensitiveText(note.prompt ?? note.text).slice(0, 4000)) && turn.at >= note.at - 5 * MINUTE);
+      // 只认中枢实际收到的文件，不拿会话文本里的路径读文件。原件过期时仍有文字版文件名。
+      if (composer && note.extras?.files?.length && o.attachments) {
+        const store = o.attachments();
+        const files = note.extras.files.flatMap(id => {
+          const file = store.get(id);
+          return file ? [{ id, kind: file.kind, name: redactSensitiveText(file.name) }] : [];
+        });
+        if (files.length === note.extras.files.length) uploads[note.id] = { text: redactSensitiveText(note.text), files };
+      }
+      const prompt = redactSensitiveText(note.prompt ?? note.text).slice(0, 4000);
+      const at = turns.findLastIndex((turn, i) => {
+        if (taken.has(i) || !turn.user || turn.at < note.at - 5 * MINUTE) return false;
+        // Codex 的图片开头和内容已被转录过滤，结尾还可能跟在这次发送的文件说明之后。
+        const user = note.images?.length ? turn.user.replace(/(?:\s*<\/image>)+\s*$/i, "") : turn.user;
+        return same(user, prompt);
+      });
       if (at >= 0) {
         taken.set(at, note.id);
         if (note.display) turns[at] = { ...turns[at], user: redactSensitiveText(note.display) };
@@ -303,7 +320,14 @@ export function remotePackage(o: Options): Package {
     }).reverse();
     return {
       contract: "app.agent_session.v1", id: key, ...(subjectKey ? { subject_key: subjectKey, version: turnVersion(subjectKey, heard) } : {}), agent: heard.agent as ExternalAgent, project: heard.project, branch: heard.branch, machine: heard.host, title: heard.title, open: !heard.ended, last_active_at: iso(Math.max(heard.promptAt, heard.stopAt)), resume_command: resume(heard),
-      continuation: can, messages, turns: turns.map((turn, i) => ({ seq: i + 1, ...(taken.has(i) ? { message_id: taken.get(i)! } : {}), ...(turn.user ? { user: turn.user } : {}), ...(turn.assistant ? { assistant: turn.assistant } : {}), at: iso(turn.at) })),
+      ...(Object.keys(uploads).length ? { uploads } : {}),
+      continuation: can, messages, turns: turns.map((turn, i) => ({
+        seq: i + 1, at: iso(turn.at),
+        ...(taken.has(i) ? { message_id: taken.get(i)! } : {}),
+        ...(turn.user ? { user: turn.user } : {}),
+        ...(turn.assistant ? { assistant: turn.assistant } : {}),
+        ...(composer && turn.previews?.length ? { previews: turn.previews } : {}),
+      })),
     };
   }
   /** 停下来了，最后一句在问主人，主人还没看过。 */

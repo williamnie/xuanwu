@@ -1,12 +1,11 @@
-import type {
-  AppAgentSession as Session,
-  AppAgentSessionList,
-} from "../../../backend-ts/src/app/appSessionContract.ts";
+import type { AppAgentSessionList } from "../../../backend-ts/src/app/appSessionContract.ts";
+import type { WorkspaceSession as Session } from "../../../backend-ts/src/app/sessionPresentation.ts";
 import type { ProjectsView } from "../../../backend-ts/src/core/packages/projects/projects.ts";
 import { icon, note, tag, paint } from "../../../backend-ts/src/core/web/dom.ts";
 import { t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { agentComposer } from "./agentComposer.ts";
 import { message } from "./agentMessages.ts";
+import { assistantMessage, userMessage } from "./agentTranscript.ts";
 import { pendingText } from "./agentConversation.ts";
 import { item } from "./client.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
@@ -114,36 +113,43 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined) {
     const pending = s && pendingText(latest, s.turns);
     const busy =
       s?.open && latest?.status !== "waiting_approval" && (s.continuation?.busy || latest?.status === "running");
-    const canQuote = s?.subject_key && s.open && s.version && !missed ? composer.quote : undefined;
-    const changed = paint(body, [picked, s?.turns, s?.agent, missed, pending, busy, !!canQuote], () => {
-      if (!s) {
-        const label = !picked ? t("pickSession") : missed ? t("sessionGone") : t("loadingSession");
-        return [tag("div", "lab-empty", {}, icon("square-terminal", 34), label)];
-      }
-      return [
-        tag(
-          "div",
-          "agent-transcript",
-          {},
-          ...s.turns.map((turn) => {
-            const time = turn.at;
-            return tag(
-              "section",
-              "agent-turn",
-              {},
-              turn.user && message(turn.user, time, "你", canQuote),
-              turn.assistant && message(turn.assistant, time, agentName(s.agent), canQuote),
-            );
-          }),
-          pending && latest && tag("section", "agent-turn", {}, message(pending, latest.created_at, "你")),
-          busy &&
-            !missed &&
-            tag("div", "line agent-working", {}, icon("loader", 14), agentName(s.agent) + " 正在处理…"),
-          !s.turns.length && !pending && !busy && note(t("noTurns")),
-          missed && note(t("sessionGone")),
-        ),
-      ];
-    });
+    const changed = paint(
+      body,
+      [picked, s?.turns, s?.uploads, s?.agent, missed, pending, latest?.message_id, busy],
+      () => {
+        if (!s) {
+          const label = !picked ? t("pickSession") : missed ? t("sessionGone") : t("loadingSession");
+          return [tag("div", "lab-empty", {}, icon("square-terminal", 34), label)];
+        }
+        const sent = (text: string, id?: string, previews?: string[]) =>
+          (id ? s.uploads?.[id] : undefined) ?? userMessage(text, previews);
+        return [
+          tag(
+            "div",
+            "agent-transcript",
+            {},
+            ...s.turns.map((turn) => {
+              const time = turn.at;
+              return tag(
+                "section",
+                "agent-turn",
+                {},
+                turn.user && message(sent(turn.user, turn.message_id, turn.previews), time, "你"),
+                turn.assistant && message(turn.assistant, time, agentName(s.agent)),
+              );
+            }),
+            pending &&
+              latest &&
+              tag("section", "agent-turn", {}, message(sent(pending, latest.message_id), latest.created_at, "你")),
+            busy &&
+              !missed &&
+              tag("div", "line agent-working", {}, icon("loader", 14), agentName(s.agent) + " 正在处理…"),
+            !s.turns.length && !pending && !busy && note(t("noTurns")),
+            missed && note(t("sessionGone")),
+          ),
+        ];
+      },
+    );
     if (changed) {
       if (follow) bottom();
       else body.scrollTop = top;
@@ -171,6 +177,11 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined) {
         item<Session>("remote", id).then((result) => {
           if (mine !== generation) return;
           const valid = result?.id === id;
+          // 旧中枢仍会传原文。正文、复制和输入框菜单的引用都用同一份干净的回复。
+          if (valid) {
+            for (const turn of result.turns) if (turn.assistant) turn.assistant = assistantMessage(turn.assistant);
+            result.turns = result.turns.filter((turn) => turn.user || turn.assistant);
+          }
           display(valid ? result : shown, !valid);
         }),
     ]);

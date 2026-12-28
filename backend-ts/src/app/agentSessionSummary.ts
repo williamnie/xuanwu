@@ -1,16 +1,7 @@
 import { redactSensitiveText } from "../util/redact.ts";
 import { bt } from "../i18n/text.ts";
-
-/** Codex 在答复后附上记忆出处。先去掉整段，再截取末尾，避免只留下会话编号。 */
-export function withoutMemoryCitation(reply: string): string {
-  // 只认末尾的引用，正文里可能有同名标签的代码示例。过长的答复可能被截掉结束标签。
-  const start = reply.lastIndexOf("<oai-mem-citation>");
-  if (start < 0 || reply.slice(reply.lastIndexOf("\n", start) + 1, start).trim()) return reply;
-  const end = "</oai-mem-citation>";
-  const close = reply.indexOf(end, start);
-  if (close >= 0 && reply.slice(close + end.length).trim()) return reply;
-  return reply.slice(0, start).trimEnd();
-}
+import { withoutMemoryCitation } from "./sessionPresentation.ts";
+export { withoutMemoryCitation };
 
 /** Plain text only: replies may contain Markdown, code and tables, never render them in feed cards. */
 function plainReply(reply: string): string {

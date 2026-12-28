@@ -3,17 +3,17 @@ import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { ContinuationApprovalAnswer, ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "../../../app/sessionContinuationTypes.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
-import { withoutMemoryCitation } from "../../../app/agentSessionSummary.ts";
+import { embeddedImage, withoutMemoryCitation } from "../../../app/sessionPresentation.ts";
 import { type DailySession, type Session, type SessionsOptions, openSessions } from "../sessions.ts";
 import type { CreatedFileEvidence } from "../../followup/takeovers.ts";
 
 /** 主人自己开的一个会话，现在什么样。 */
 export interface Heard { agent: string; id: string; cwd: string; project: string; branch: string; host: string; title: string; /** 最后答的那段。 */ said: string; promptAt: number; stopAt: number; ended: boolean; busy?: boolean }
-export interface Exchange { user?: string; assistant?: string; at: number }
+export interface Exchange { user?: string; assistant?: string; at: number; previews?: string[] }
 export interface CommitEvidence { root: string; branch: string; before: string; oid: string; at: number }
 /** 往会话里送话的那一层，用的是老玄武测过的。 */
 export type Mouth = Required<Pick<SessionContinuationExecutor, "inspect" | "send" | "status" | "approve">>;
-export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | { do: "read" | "commitEvidence" | "createdFileEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget; composer?: boolean } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
+export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | { do: "read"; agent: string; id: string; withImages?: boolean } | { do: "commitEvidence" | "createdFileEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget; composer?: boolean } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
 export type Answer = DailySession[] | Heard[] | Exchange[] | CommitEvidence[] | CreatedFileEvidence[] | ContinuationCapability | ContinuationUpdate | null;
 
 const DAYS = 7, MOST = 50, TURNS = 30;
@@ -66,16 +66,33 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
   const heard = (one: Session): Heard => ({ agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host, title: sessions.title(one), said: redactSensitiveText(look(one).said).slice(-4000), promptAt: one.promptAt, stopAt: one.stopAt, ended: one.endAt > Math.max(one.promptAt, one.stopAt), busy: sessions.busy(one) });
   /** Codex 忙不忙，送话那一层自己看得准。Claude 开在普通终端里的它看不见，靠 hook 记的。 */
   const busy = (one: Session) => one.agent === "claude" && sessions.busy(one);
-  function read(agent: string, id: string): Exchange[] | null {
+  function read(agent: string, id: string, withImages = false): Exchange[] | null {
     const one = find(agent, id);
     if (!one) return null;
     const turns: Exchange[] = [];
-    for (const row of sessions.said(one, "all")) {
-      const last = turns.at(-1), text = redactSensitiveText(row.text);
-      if (row.owner) { if (last && !last.assistant) last.user = `${last.user ?? ""}\n${text}`.trim().slice(0, 4000); else turns.push({ user: text.slice(0, 4000), at: row.at }); }
-      else if (last) { last.assistant = text.slice(-16_000); last.at = row.at; } else turns.push({ assistant: text.slice(-16_000), at: row.at });
+    for (const row of sessions.said(one, "all", withImages)) {
+      const last = turns.at(-1), text = redactSensitiveText(row.owner ? row.text : withoutMemoryCitation(row.text));
+      if (row.owner) {
+        if (last && !last.assistant) last.user = `${last.user ?? ""}\n${text}`.trim().slice(0, 4000);
+        else turns.push({ user: text.slice(0, 4000), at: row.at });
+        if (row.previews) (turns.at(-1)!.previews ??= []).push(...row.previews);
+      } else if (last) {
+        last.assistant = text.slice(-16_000);
+        last.at = row.at;
+      } else turns.push({ assistant: text.slice(-16_000), at: row.at });
     }
-    return turns.slice(-TURNS);
+    // 工作台会定时刷新。预览总共最多带 1 MiB，优先最近的图片，绝不按文字里的路径取文件。
+    const recent = turns.slice(-TURNS);
+    let room = 1024 * 1024;
+    for (const turn of recent.toReversed()) {
+      if (!turn.previews) continue;
+      turn.previews = turn.previews.slice(0, 10).map(src => {
+        if (src.length > room || !embeddedImage(src)) return "";
+        room -= src.length;
+        return src;
+      });
+    }
+    return recent;
   }
   type Proof = { v: number; agent: string; sessionId: string; cwd: string; root: string; at: number };
   function proofs<T extends Proof>(agent: string, id: string, kind: "commit" | "newfile"): T[] {
@@ -118,7 +135,7 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
     async ask(ask: Ask): Promise<Answer> {
       if (ask.do === "daily") return sessions.daily(ask.bounds);
       if (ask.do === "list") return mine().slice(0, MOST).map(heard);
-      if (ask.do === "read") return read(ask.agent, ask.id);
+      if (ask.do === "read") return read(ask.agent, ask.id, ask.withImages);
       if (ask.do === "commitEvidence") return commits(ask.agent, ask.id);
       if (ask.do === "createdFileEvidence") return created(ask.agent, ask.id);
       if (ask.do === "inspect") {

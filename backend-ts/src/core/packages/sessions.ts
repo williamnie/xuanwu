@@ -19,7 +19,7 @@ export interface Session { agent: string; id: string; cwd: string; promptAt: num
 export interface SessionsOptions { home: string; rules(): FileRules; now(): number }
 export interface DailySession { start: number; id: string; agent: string; cwd: string; request: string; result: string }
 export interface Working { id: string; who: string; cwd: string; title: string }
-interface Said { at: number; owner: boolean; text: string }
+interface Said { at: number; owner: boolean; text: string; previews?: string[] }
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
 const oneLine = (text: string) => clip(redactSensitiveText(text).replace(/\s+/g, " ").trim(), 60);
 
@@ -75,7 +75,7 @@ function rows(text: string): Array<Record<string, any>> {
   return text.split("\n").flatMap(line => { if (!line.startsWith("{")) return []; try { return [JSON.parse(line)]; } catch { return []; } });
 }
 /** 主人打的字和它答的话。命令输出、它怎么想的都不要。 */
-function talk(agent: string, all: Array<Record<string, any>>): Said[] {
+function talk(agent: string, all: Array<Record<string, any>>, withImages = false): Said[] {
   return all.flatMap(row => {
     const message = agent === "claude" ? row.message : row.payload;
     if (agent === "claude" ? row.isMeta || row.isSidechain || (row.type !== "user" && row.type !== "assistant") : row.type !== "response_item" || message?.type !== "message") return [];
@@ -83,7 +83,10 @@ function talk(agent: string, all: Array<Record<string, any>>): Said[] {
     if (!owner && message?.role !== "assistant") return [];
     const parts = typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content ?? []) as Array<Record<string, any>>;
     const text = parts.filter(one => ["text", "input_text", "output_text"].includes(one.type)).map(one => String(one.text ?? "")).filter(one => !owner || !STUFFED.test(one)).join("\n").trim();
-    return text ? [{ at: Date.parse(row.timestamp) || 0, owner, text }] : [];
+    const previews = withImages && owner && agent === "codex"
+      ? parts.filter(one => one.type === "input_image").slice(0, 10).map(one => typeof one.image_url === "string" ? one.image_url : "")
+      : [];
+    return text ? [{ at: Date.parse(row.timestamp) || 0, owner, text, ...(previews.length ? { previews } : {}) }] : [];
   });
 }
 
@@ -286,7 +289,7 @@ export function openSessions(options: SessionsOptions) {
   }
   return {
     daily, recent, title, busy, cut, /** 一段对话存在哪个文件里，不管是谁开的。 */ fileOf: (agent: string, id: string, cwd: string) => fileOf(agent, id, cwd, false), short: (path: string) => door.short(path),
-    said: ({ agent, file }: Session, from: "head" | "tail" | "all") => file ? talk(agent, rows(part(file, from))) : [],
+    said: ({ agent, file }: Session, from: "head" | "tail" | "all", withImages = false) => file ? talk(agent, rows(part(file, from)), withImages) : [],
     /** 是主人自己开着聊的：不是 codex exec、claude -p、子 agent、玄武派的，也不是全程只有别的 AI 在叫它。 */
     byOwner(one: Session): boolean {
       const { agent, file, id } = one;
