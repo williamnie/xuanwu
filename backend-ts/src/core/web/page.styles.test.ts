@@ -68,11 +68,14 @@ test("对话消息卡片和搜索高亮不使用左侧色条", () => {
   expect(chatLeftBars).toEqual([]);
 });
 
-test("实际网页加载工作台样式，首页和任务详情在手机上恢复单栏", async () => {
+test("工作台侧栏保留龟甲标志、移除山水，首页和任务详情在手机上恢复单栏", async () => {
   const build = await Bun.build({ entrypoints: [import.meta.dir + "/index.html"], target: "browser" });
   expect(build.success).toBe(true);
   const sheets = build.outputs.filter(asset => asset.path.endsWith(".css"));
   const styles = (await Promise.all(sheets.map(asset => asset.text()))).join("\n");
+  const scripts = await Promise.all(build.outputs.filter(asset => asset.path.endsWith(".js")).map(asset => asset.text()));
+  expect(scripts.join("")).toContain("lab-mark");
+  expect([...scripts, styles].some(asset => /lab-land\b|lab-mist\b/.test(asset))).toBe(false);
   for (const selector of [".lab-today-grid", ".lab-issue-cols"]) {
     expect(styles).toContain(selector);
     const rows = [...styles.matchAll(/([^{}]+)\{([^{}]+)\}/g)].filter(([, names]) => names.split(",").some(name => name.trim() === selector));
