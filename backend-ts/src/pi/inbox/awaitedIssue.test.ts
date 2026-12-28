@@ -55,7 +55,7 @@ async function scenario(options: { standing?: boolean; waiting?: boolean; sender
     ...(options.logs ? { issue: { title: "排查播放器黑屏", body: "按补充的错误码复查播放器" } } : {}),
     withdraw: [{ ref: "o1", reason: "新版替代旧版" }] });
   expect(result.status).toBe("applied");
-  return { db, id, matter, next, wakes, replay };
+  return { db, id, matter, next, wakes, replay, triage };
 }
 
 for (const standing of [true, false]) test(`等待的材料到齐后原单再次执行，保留 Run 和原文，强设定=${standing}`, async () => {
@@ -101,6 +101,29 @@ test("非部署任务等到错误码，沿用唯一原单的项目", async () =>
   const claimed = claimNextIssue(db, "demo")!;
   expect(claimed.id).toBe(id);
   expect(buildIssuePrompt(getProject(db, "demo")!, claimed, db)).toContain("PLAYER-4102");
+});
+
+test("恢复排队后、领取前收到的第二批更正，进入下一次执行和验收，不改原描述", async () => {
+  const { db, id, wakes, triage } = await scenario({ logs: true, text: "补一下，播放器的错误码是 PLAYER-4102" });
+  const correction = say(db, "correction", 10, "alice", "写错了，改查 PLAYER-6228");
+  expect((await triage(correction.eventId, 12, "排查播放器黑屏", { matter: { ref: "m1" } })).status).toBe("applied");
+  expect(wakes).toEqual([id]);
+  const claimed = claimNextIssue(db, "demo")!;
+  expect(claimed).toMatchObject({ id, attempt_count: 2, description: "核对播放器日志" });
+  const prompt = buildIssuePrompt(getProject(db, "demo")!, claimed, db);
+  expect(prompt).toMatch(/PLAYER-4102[\s\S]*PLAYER-6228/);
+  expect(buildIssuePrompt(getProject(db, "demo")!, { ...claimed, attempt_count: 1 }, db)).not.toContain("PLAYER-6228");
+  db.sqlite.run("update issue_runs set ended_at=?, status='completed' where issue_id=? and attempt=2", [new Date().toISOString(), id]);
+  expect((await buildIssueCompletionCard(db, id)).issue.goal).toContain("PLAYER-6228");
+});
+
+test("排队后收到高风险补充仍要确认，不夹进已获准的任务", async () => {
+  const { db, triage } = await scenario({ logs: true, text: "播放器的错误码是 PLAYER-4102" });
+  const later = say(db, "risky", 10, "alice", "另外要删除 PLAYER-9999 的记录");
+  expect((await triage(later.eventId, 12, "删除播放器记录", { matter: { ref: "m1" }, risk: "high" })).status).toBe("applied");
+  const prompt = buildIssuePrompt(getProject(db, "demo")!, claimNextIssue(db, "demo")!, db);
+  expect(prompt).not.toContain("PLAYER-9999");
+  expect(listActionProposals(db).some(item => item.status === "proposed" && item.evidence_refs.includes(`external_event:${later.eventId}`))).toBe(true);
 });
 
 test("同一批材料拆成两条分拣结论时只恢复一次，两条原话都传给执行者", async () => {

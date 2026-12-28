@@ -5,7 +5,19 @@ import {
   applyPiConversationActivityEvent,
   isPiTextDeltaEvent,
   piConversationDetailState,
+  rereadTranscript,
 } from './piChatRuntimeState.js';
+
+test('每条新消息只认领一次原请求全文，带项目名称时也要一致', () => {
+  const sentPrompt = '目标项目：@project:a 甲\n项目路径：/a\n\n继续';
+  const failed = (id) => [
+    { id, role: 'user', text: '继续', meta: { sentPrompt } },
+    { id: `${id}-error`, role: 'error', text: 'offline', meta: { recoverable: true } },
+  ];
+  const existing = [...failed('first'), ...failed('second')];
+  const server = [{ id: 'b', role: 'user', text: '继续' }, { id: 'a', role: 'user', text: sentPrompt }];
+  assert.deepEqual(rereadTranscript(existing, server), [...server, ...failed('second')]);
+});
 
 test('PiChat restores an active Turn snapshot after the page remounts', () => {
   const restored = piConversationDetailState({

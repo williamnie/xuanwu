@@ -30,6 +30,11 @@ void main() {
     expect(SubjectReview.fromJson(request).toJson(), request);
     expect(SubjectReceipt.fromJson(receipt).applied, isTrue);
     expect(SubjectReceipt.fromJson(receipt).toJson(), receipt);
+    final cancel = flow['closeUnreceived']! as Json;
+    final rejected = flow['rejectedReceipt']! as Json;
+    expect(CloseUnreceived.fromJson(cancel).toJson(), cancel);
+    expect(SubjectReceipt.fromJson(rejected).applied, isFalse);
+    expect(SubjectReceipt.fromJson(rejected).toJson(), rejected);
     for (final key in ['takeoverReceipt', 'watchReceipt']) {
       final json = flow[key] as Json;
       expect(SubjectReceipt.fromJson(json).applied, isTrue);

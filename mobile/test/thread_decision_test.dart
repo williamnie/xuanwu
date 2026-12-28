@@ -45,7 +45,7 @@ class DecisionRecorder extends DemoFeedRepository {
         clock: () => DateTime(2026, 11, 9, 14, 24),
         page: FeedPage(
           items: [CardItem(id: 'item', at: card.updatedAt, card: card)],
-          status: const AppStatus(waiting: 1, running: 0),
+          status: AppStatus(waiting: card.kind == CardKind.decide ? 1 : 0, running: 0),
         ),
       );
   final requests = <CardDecisionRequest>[];

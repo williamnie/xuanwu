@@ -8,6 +8,12 @@ import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
 import 'package:xuanwu_mobile/design/widgets.dart';
+import 'package:xuanwu_mobile/state/voice_state.dart';
+
+class SilentVoice extends VoiceController {
+  @override
+  VoiceState build() => const VoiceState(supported: false);
+}
 
 Future<void> pumpThread(
   WidgetTester tester,

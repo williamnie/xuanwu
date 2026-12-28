@@ -52,3 +52,40 @@ test("已跑完的会话从记录打开跟版和接手，不增加待决定数�
   draw("history", {});
   expect(chips).toContain(entry.subject_ref.id);
 });
+
+for (const result of ["applied", "rejected", "unsupported"]) test("桌宠重开查无回执后按原编号撤回 " + result, async () => {
+  const key = "session:fixture", storage = "xuanwu.review.fixture." + key;
+  const records = new Map([[storage, "lost-request"]]), calls = [], buttons = new Map();
+  const node = () => ({ value: "", append() {}, setAttribute() {} });
+  const localStorage = { getItem: k => records.get(k), setItem: (k, value) => records.set(k, value), removeItem: k => records.delete(k) };
+  const go = { async call(name, ...args) {
+    if (name === "ReviewScope") return "fixture";
+    if (name === "ReviewCommits") return JSON.stringify({ subjectKey: key, version: "v1", commits: [] });
+    if (name === "ReviewReceipt") return JSON.stringify({ state: "missing", requestId: args[0] });
+    calls.push([name, ...args]);
+    if (result === "unsupported") throw Error("旧服务");
+    return JSON.stringify({ state: result, subjectKey: key, requestId: "lost-request",
+      ...(result === "applied" ? { result: { todoId: 5, rev: 1 } } : {}) });
+  } };
+  const make = new Function("document", "state", "localStorage", "go", "makeChip", "Option", form + 'return createReviewForm;')(
+    { createElement: node }, { conn: { state: "online" } }, localStorage, go,
+    label => { const btn = node(); buttons.set(label, btn); return btn; }, function() {});
+  make(key, "takeover");
+  await Bun.sleep(0);
+  const submit = buttons.get("登记接手");
+  await submit.onclick();
+  expect(calls).toHaveLength(0);
+  expect(records.get(storage)).toBe("lost-request");
+  const cancel = buttons.get("撤回未收到的请求");
+  expect(cancel?.hidden).toBe(false);
+  await cancel.onclick();
+  await Bun.sleep(0);
+  expect(calls).toEqual([["CloseUnreceived", key, "lost-request"]]);
+  if (result === "unsupported") expect(records.get(storage)).toBe("lost-request");
+  else expect(records.size).toBe(0);
+  if (result === "applied") expect(submit.hidden).toBe(true);
+  if (result === "rejected") {
+    expect(submit.textContent).toBe("登记接手");
+    expect(submit.disabled).toBe(false);
+  }
+});

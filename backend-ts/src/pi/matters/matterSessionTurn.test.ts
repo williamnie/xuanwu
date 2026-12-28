@@ -164,3 +164,54 @@ test("the result follows a merged matter, and a finished matter is only annotate
   await runMatterSessions(second.db, { decide: async () => undefined });
   expect(readMatterView(second.db, second.id)!.events.find((event) => event.kind === "action_result")).toMatchObject({ needs_decision: false });
 });
+
+test("回合里合并事项后，新编号要等老回合收尾，不能同时再办同一条消息", async () => {
+  const db = await open();
+  const from = takenOn(db);
+  const into = createMatter(db, { title: "同一件事", originKind: "owner_chat" }).id;
+  const merged = Promise.withResolvers<void>(), hold = Promise.withResolvers<void>();
+  const turns: number[] = [];
+  const decide: MatterDecide = async (_db, _prompt, turn) => {
+    turns.push(turn.matterId);
+    if (turn.matterId === from) {
+      await call(db, "matter_merge", { from, into, reason: "两张卡是同一件事" });
+      merged.resolve();
+      await hold.promise;
+    }
+    await call(db, "matter_deliver", { matter_id: into, mode: "brief", text: "完成了" });
+  };
+  const first = runMatterSessions(db, { decide });
+  await merged.promise;
+  try { expect(await runMatterSessions(db, { decide })).toMatchObject({ status: "skipped", reason: "busy" }); }
+  finally { hold.resolve(); await first; }
+  expect(turns).toEqual([from]);
+  expect(readMatterView(db, into)!.events.filter(event => event.kind === "delivered")).toHaveLength(1);
+  expect(pendingMatterEvents(db)).toEqual([]);
+});
+
+test("两边都还在办时合并要等一下，不能让两个回合同时处理同一件事", async () => {
+  const db = await open(), from = takenOn(db), into = takenOn(db);
+  const hold = Promise.withResolvers<void>();
+  const first = runMatterSessions(db, { decide: async (_db, _prompt, turn) => {
+    await hold.promise;
+    await call(db, "matter_deliver", { matter_id: turn.matterId, mode: "brief", text: "已处理" });
+  } });
+  try { expect(() => mergeMatters(db, from, into)).toThrow(); }
+  finally { hold.resolve(); await first; }
+  expect(mergeMatters(db, from, into).id).toBe(into);
+});
+
+test("批准已执行，但结果还没送回时合并到已结事项，也要接着办", async () => {
+  const { action, db, id } = await submitted();
+  const kept = createMatter(db, { title: "已结案", originKind: "owner_chat", status: "done" });
+  await resolvePiActionDecision({ database: db }, { actionID: action.id, decision: "approve", actor: "user" });
+  await call(db, "matter_merge", { from: id, into: kept.id, reason: "同一件" });
+  expect(readMatterView(db, kept.id)!.status).toBe("open");
+  const seen: string[] = [];
+  await runMatterSessions(db, { decide: async (_db, prompt, turn) => {
+    seen.push(prompt);
+    await call(db, "matter_deliver", { matter_id: turn.matterId, mode: "brief", text: "已核实" });
+  } });
+  expect(seen).toHaveLength(1);
+  expect(seen[0]).toContain("completed");
+});

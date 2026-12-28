@@ -277,7 +277,7 @@ void main() {
     expect(tester.widget<ThreadScreen>(find.byType(ThreadScreen)).initialCardId, 'work:42');
     container.read(routerProvider).go('/me');
     await tester.pumpAndSettle();
-    for (final key in ['claude:demo', 'codex:other:session']) {
+    for (final key in ['claude:demo', 'codex:other:session', 'session:${'a' * 64}']) {
       final lifecycle = container.read(appForegroundProvider.notifier);
       lifecycle.lifecycle(AppLifecycleState.paused);
       notifications.openNotification(RemoteMessage(data: {'card_id': '$agentSessionCardPrefix$key'}));
@@ -293,6 +293,12 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(ThreadScreen), findsOneWidget);
+  });
+  test('会话通知只接收完整的小写新编号', () {
+    for (final bad in ['a' * 63, 'A' * 64, '${'b' * 64}/extra']) {
+      expect(cardNotificationLocation('agent_session:session:$bad'), startsWith('/?focus='));
+    }
+    expect(cardNotificationLocation('agent_session:session:${'f' * 64}'), '/session/session%3A${'f' * 64}');
   });
   testWidgets('完成会话在主信息流占一行、弹一次前台横幅，也可从顶栏入口查看并直达详情', (tester) async {
     final (container, repo) = await _launch(tester);

@@ -189,3 +189,17 @@ test('words that failed to send stay on the page when a message arrives, until t
     expect(chat.host.textContent).toBe('stop it|which one?|my long message|got it');
   } finally { await chat.close(); }
 });
+
+test('手机发来的“我不同意”不能抹去网页未发出的“同意”', async () => {
+  const server = { transcript: [said] };
+  const chat = await openMainChat(server);
+  try {
+    assistantApi.sendPiConversationMessage = async () => { throw new Error('offline'); };
+    await act(async () => chat.state().setPrompt('同意'));
+    await act(async () => chat.state().handleSend({ preventDefault() {} }));
+    server.transcript = [said, { id: 'b', role: 'user', text: '我不同意' }];
+    await chat.emit(ARRIVED);
+    await chat.wait();
+    expect(chat.host.textContent).toBe('stop it|我不同意|同意|offline');
+  } finally { await chat.close(); }
+});

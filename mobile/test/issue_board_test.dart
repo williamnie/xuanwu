@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/data/hub_client.dart';
 import 'package:xuanwu_mobile/features/issues/issue_board.dart';
@@ -15,11 +16,6 @@ import 'package:xuanwu_mobile/state/voice_state.dart';
 import 'contract_fixtures_test.dart' show fixture;
 import 'fixtures/thread_screen_harness.dart';
 
-class _SilentVoice extends VoiceController {
-  @override
-  VoiceState build() => const VoiceState(supported: false);
-}
-
 Future<List<http.Request>> openBoard(
   WidgetTester tester, {
   Brightness brightness = Brightness.light,
@@ -27,6 +23,7 @@ Future<List<http.Request>> openBoard(
   bool running = false,
   int? stopError,
   double width = 390,
+  FeedPage? page,
 }) async {
   final requests = <http.Request>[];
   final client = HubClient(
@@ -56,13 +53,13 @@ Future<List<http.Request>> openBoard(
   addTearDown(router.dispose);
   await pumpThread(
     tester,
-    DemoFeedRepository(),
+    DemoFeedRepository(page: page),
     brightness: brightness,
     size: Size(width, 844),
     router: router,
-    overrides: [voiceControllerProvider.overrideWith(_SilentVoice.new), issueClientProvider.overrideWithValue(client)],
+    overrides: [voiceControllerProvider.overrideWith(SilentVoice.new), issueClientProvider.overrideWithValue(client)],
   );
-  if (!missing) {
+  if (!missing && page == null) {
     await tester.tap(find.byTooltip('看板'));
     await tester.pumpAndSettle();
   }
@@ -70,6 +67,25 @@ Future<List<http.Request>> openBoard(
 }
 
 void main() {
+  for (final mixed in [true, false]) {
+    testWidgets('等你里可以打开待处理看板，混合其他卡片 $mixed', (tester) async {
+      final card = AppCard.fromJson(fixture('approval_card.json') as Json);
+      final page = FeedPage(
+        items: [if (mixed) CardItem(id: card.id, at: card.updatedAt, card: card)],
+        status: AppStatus(waiting: mixed ? 2 : 1, running: 0, subjectsVersion: 'current'),
+      );
+      await openBoard(tester, page: page);
+      await tester.tap(find.byKey(const ValueKey('header-pending-pill')));
+      await tester.pumpAndSettle();
+      if (mixed) {
+        await tester.ensureVisible(find.text('看板 · 1'));
+        await tester.tap(find.text('看板 · 1'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.byType(IssueBoard), findsOneWidget);
+      expect(find.text('修复登录超时'), findsOneWidget);
+    });
+  }
   testWidgets('老玄武没有看板，首页收起入口', (tester) async {
     final requests = await openBoard(tester, missing: true);
     expect(requests.single.url.path, '/api/app/issues');
