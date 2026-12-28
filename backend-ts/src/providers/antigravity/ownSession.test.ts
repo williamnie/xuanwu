@@ -13,7 +13,7 @@ const ID = "0113cde1-569c-4e3f-8cad-965bbe7ce253", OTHER = "2d0a7a3e-52f7-4a43-9
 const cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
 
-type Pane = { agent: string; id: string; status: string; onPrompt?: (text: string) => void };
+type Pane = { agent: string; pid: number; /** herdr 要等窗口里说过话才知道。 */ id?: string; status: string };
 function owner(options: { open?: () => number[] | null | undefined; pane?: Pane } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "xw-agy-own-")), state = join(dir, "state.json");
   const logs = join(dir, ".gemini/antigravity-cli/brain", ID, ".system_generated/logs");
@@ -39,11 +39,12 @@ function owner(options: { open?: () => number[] | null | undefined; pane?: Pane 
       sockets: async () => options.pane ? ["/tmp/fixture.sock"] : [],
       rpc: () => async (method, params) => {
         calls.push({ method, params });
-        const { agent, id, status } = options.pane!;
-        const pane = { pane_id: "w1:p1", agent_session: { agent, value: id }, agent_status: status };
+        const { agent, id, pid, status } = options.pane!;
+        const pane = { pane_id: "w1:p1", agent, ...(id ? { agent_session: { agent, value: id } } : {}), agent_status: status };
         if (method === "agent.list") return { agents: [pane] };
         if (method === "agent.get") return { agent: pane };
-        if (method === "agent.prompt") { options.pane!.onPrompt?.(String(params.text)); return {}; }
+        if (method === "pane.process_info") return { process_info: { foreground_processes: [{ pid }] } };
+        if (method === "agent.prompt") return {};
         throw new Error(`没想到的 ${method}`);
       },
     },
@@ -100,7 +101,7 @@ test("会话在普通终端里开着：不送，说清楚要先关窗口；送�
 });
 
 test("会话在 herdr 窗口里开着：原话进那个窗口，等它答完把答复带回来，不另起一个", async () => {
-  const pane: Pane = { agent: "agy", id: ID, status: "idle" };
+  const pane: Pane = { agent: "agy", pid: 4242, status: "idle" };
   const o = owner({ open: () => [4242], pane });
   o.log("看下登录页", "好");
   expect(await o.provider.inspectExternalSession(o.target)).toMatchObject({ can_reply: true, delivery: "live", busy: false });
@@ -113,6 +114,7 @@ test("会话在 herdr 窗口里开着：原话进那个窗口，等它答完把�
   await Bun.sleep(30);
   expect(events.some(event => event.type === "done")).toBe(false);
   pane.status = "working";
+  pane.id = ID;
   o.log("第一行\n第二行");
   pane.status = "blocked";
   await until(() => events.some(event => event.raw?.method === "herdr/permission_request"));
@@ -125,12 +127,14 @@ test("会话在 herdr 窗口里开着：原话进那个窗口，等它答完把�
   expect(o.started()).toBe(0);
 });
 
-test("herdr 窗口正忙时不插话；别家的窗口编号碰巧一样也不认", async () => {
-  const pane: Pane = { agent: "agy", id: ID, status: "working" };
+test("herdr 窗口正忙时不插话；不是开着这段会话的那个窗口不认；送之前窗口换了会话就不送", async () => {
+  const pane: Pane = { agent: "agy", pid: 4242, status: "working" };
   const o = owner({ open: () => [4242], pane });
   expect(await o.provider.inspectExternalSession(o.target)).toMatchObject({ busy: true });
   await expect(o.provider.sendExternalSessionMessage({ sessionId: ID, cwd: o.dir, prompt: "继续" })).rejects.toThrow();
-  pane.agent = "claude"; pane.status = "idle";
+  pane.status = "idle"; pane.id = OTHER;
+  await expect(o.provider.sendExternalSessionMessage({ sessionId: ID, cwd: o.dir, prompt: "继续" })).rejects.toThrow("换了会话");
+  pane.pid = 5;
   expect(await o.provider.inspectExternalSession(o.target)).toMatchObject({ can_reply: false, held_by: "terminal" });
   expect(o.calls.some(one => one.method === "agent.prompt")).toBe(false);
 });
