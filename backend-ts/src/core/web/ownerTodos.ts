@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import type { AppOwnerTodos, AppTodoChange } from "../../app/appSubjectsContract.ts";
-import { button, note, tag } from "./dom.ts";
+import { button, icon, note, tag } from "./dom.ts";
 import { pendingId, subject, subjectError } from "./reviewPanel.ts";
 import { localize, t } from "./i18n.ts";
 
@@ -18,12 +18,19 @@ export function ownerTodosPanel(openWatch?: (id: number) => void) {
   status.setAttribute("role", "status");
   const choices = tag("div", "lab-actions");
   const add = button(t("ownerAdd"), create, { small: true });
-  const root = tag("section", "lab-home-box", {}, tag("header", "", {}, title, choices), tag("div", "lab-review-body", {},
-    tag("div", "lab-actions", {}, input, add), status, list));
+  const entry = tag("div", "lab-actions", { hidden: "" }, input, add);
+  const toggle = tag("button", "ds-icon-btn", { type: "button", "aria-expanded": "false" }, icon("plus", 16));
+  const setEntry = (show: boolean) => {
+    entry.hidden = !show;
+    toggle.setAttribute("aria-expanded", String(show));
+    if (show) input.focus();
+  };
+  toggle.onclick = () => setEntry(!!entry.hidden);
+  const root = tag("section", "lab-home-box lab-owner", {}, tag("header", "", {}, title, choices), tag("div", "lab-review-body", {}, entry, status, list));
   let view: View = "today", version = "", ticket = 0, data: AppOwnerTodos | undefined;
   let busy = false, openId: number | undefined;
   const tabButtons = tabs.map(([name, label]) => button(t(label), async () => { view = name; openId = undefined; await load(); }, { small: true }));
-  choices.append(...tabButtons);
+  choices.append(...tabButtons, toggle);
 
   async function change(key: string, basis: string, patch: Patch, requestId?: string) {
     if (busy) return false;
@@ -45,13 +52,13 @@ export function ownerTodosPanel(openWatch?: (id: number) => void) {
     if (!text || !data) return;
     if (createIntent?.text !== text) createIntent = { text, id: crypto.randomUUID() };
     if (await change("todo:new", "0", { op: "create", title: text, day: data.today }, createIntent.id)) {
-      input.value = "";
+      if (input.value.trim() === text) { input.value = ""; setEntry(false); }
       createIntent = undefined;
     }
   }
   input.onkeydown = (event) => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); void create(); } };
 
-  function edit(row: Row, zone: string) {
+  function edit(row: Row, zone: string, today: string) {
     const name = tag("input", "ds-input", { maxlength: "200", value: row.title });
     const day = tag("input", "ds-input", { type: "date", value: row.day ?? "" });
     const time = tag("input", "ds-input", { type: "datetime-local", value: row.remindAt ? localStamp(row.remindAt, zone) : "" });
@@ -79,11 +86,13 @@ export function ownerTodosPanel(openWatch?: (id: number) => void) {
       )));
     pane.open = row.id === openId;
     pane.ontoggle = () => { if (pane.open) openId = row.id; else if (openId === row.id) openId = undefined; };
-    return tag("div", "lab-row", {},
-      tag("div", "lab-row-main", {}, pane, note([row.day ?? t("ownerUndated"), row.remindAt ? t("ownerReminderAt", localStamp(row.remindAt, zone).slice(11)) : "",
+    const complete = button("", () => change(row.subjectKey, row.version, { op: "complete" }), { icon: "square", title: t("ownerComplete") });
+    complete.className = "ds-icon-btn lab-check";
+    complete.ariaLabel = t("ownerComplete") + " " + row.title;
+    return tag("div", "lab-row", {}, complete,
+      tag("div", "lab-row-main", {}, pane, note([row.day === today ? "" : row.day ?? t("ownerUndated"), row.remindAt ? t("ownerReminderAt", localStamp(row.remindAt, zone).slice(11)) : "",
         row.nudge ? t("todoNudge") : ""].filter(Boolean).join(" · "))),
-      row.watch && openWatch ? button(t("watchOpen"), async () => openWatch(row.id), { small: true }) : null,
-      button(t("ownerComplete"), () => change(row.subjectKey, row.version, { op: "complete" }), { small: true }));
+      row.watch && openWatch ? button(t("watchOpen"), async () => openWatch(row.id), { small: true }) : null);
   }
 
   async function load() {
@@ -92,14 +101,15 @@ export function ownerTodosPanel(openWatch?: (id: number) => void) {
     try {
       const result = await subject<AppOwnerTodos>(`/api/subjects?view=${view}`);
       if (mine !== ticket) return;
-      const was = data && JSON.stringify([data.zone, data.todos]);
+      const was = data && JSON.stringify([data.zone, data.today, data.todos]);
       data = result;
-      if (was !== JSON.stringify([result.zone, result.todos])) draw(result);
+      if (was !== JSON.stringify([result.zone, result.today, result.todos])) draw(result);
     } catch (error) { if (mine === ticket) status.textContent = subjectError(error); }
   }
-  const draw = (result: AppOwnerTodos) => list.replaceChildren(...(result.todos.length ? result.todos.map(row => edit(row, result.zone)) : [note(t("ownerEmpty"))]));
+  const draw = (result: AppOwnerTodos) => list.replaceChildren(...(result.todos.length ? result.todos.map(row => edit(row, result.zone, result.today)) : [note(t("ownerEmpty"))]));
   localize(() => {
-    title.textContent = t("myTodos");
+    title.replaceChildren(icon("list-checks", 16), t("myTodos"));
+    toggle.title = toggle.ariaLabel = t("ownerNew");
     tabButtons.forEach((btn, i) => { btn.textContent = t(tabs[i][1]); });
     input.placeholder = input.ariaLabel = t("ownerNew");
     add.textContent = t("ownerAdd");

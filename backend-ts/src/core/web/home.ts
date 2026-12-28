@@ -11,19 +11,22 @@ interface Tools { go(page: string): void; issue(id: number): void; create(): voi
 
 /** 首页“待我处理”：要你拍板的、刚交付的、待办、在做的、提醒。 */
 export function homePanel(tools: Tools) {
-  const date = tag("span", "ds-mono-label"), title = tag("h1");
+  const date = tag("time"), title = tag("h1");
   const add = tag("button", "ds-btn ds-btn--primary", { type: "button" });
   add.onclick = tools.create;
-  const slot = tag("div"), count = tag("span", "ds-mono-label"), decide = tag("h2"), rest = tag("div", "lab-home-cards"), lists = tag("div", "lab-home-lists");
+  const slot = tag("div"), decide = tag("span"), rest = tag("div", "lab-home-cards"), lists = tag("div", "lab-home-lists");
   const ownerTodos = ownerTodosPanel(id => tools.go(`followup/${id}`));
   const snoozed = snoozedSubjectsPanel();
-  const root = tag("section", "lab-home", {},
-    tag("header", "lab-home-head", {}, tag("div", "", {}, date, title), add),
-    tag("section", "lab-home-box", {}, tag("header", "", {}, decide, count), tag("div", "lab-home-desk", {}, slot, rest)), ownerTodos.root, lists, snoozed.root);
+  const root = tag("section", "lab-home lab-today", {},
+    tag("header", "lab-home-head", {}, tag("div", "", {}, title, date), add),
+    tag("div", "lab-today-grid", {},
+      tag("div", "lab-personal", {}, tag("section", "lab-decisions", {},
+        tag("h2", "", {}, icon("inbox", 16), decide), tag("div", "lab-home-desk", {}, slot, rest)), ownerTodos.root, snoozed.root),
+      lists));
   localize(() => {
-    root.ariaLabel = title.textContent = t("home");
-    decide.textContent = t("decide");
-    add.replaceChildren(icon("plus", 14), t("newIssue"));
+    root.ariaLabel = t("home");
+    title.textContent = t("today");
+    add.replaceChildren(icon("plus", 14), t("newTask"));
   });
 
   const when = (at: number) => `${dayText(at)} ${clockText(at)}`;
@@ -31,8 +34,8 @@ export function homePanel(tools: Tools) {
   const line = (tone: string, text: string, meta: string, detail: string, issue?: number, act?: Kid) => {
     const name = issue ? tag("button", "lab-home-name", { type: "button" }, text) : tag("span", "lab-home-name", {}, text);
     if (issue) name.onclick = () => tools.issue(issue);
-    return tag("div", "lab-home-row", {}, tag("span", "lab-state", { "data-tone": tone, "aria-hidden": "true" }),
-      tag("div", "", {}, name, tag("span", "lab-home-meta", {}, meta), detail ? tag("p", "lab-home-result", {}, detail) : null), act);
+    return tag("div", "lab-home-row", {}, tag("span", "lab-progress-sign", { "data-tone": tone }, icon(tone === "running" ? "loader" : tone === "ok" ? "circle-check" : "clock-3", 16)),
+      tag("div", "", {}, name, detail ? tag("p", "lab-home-result", {}, detail) : null, tag("span", "lab-home-meta", {}, meta)), act);
   };
   const box = (name: string, rows: Kid[], more?: HTMLElement) => rows.length
     ? tag("section", "lab-home-box", {}, tag("header", "", {}, tag("h2", "ds-mono-label", {}, name), more), ...rows) : null;
@@ -50,14 +53,14 @@ export function homePanel(tools: Tools) {
     date.textContent = dayText(now);
     add.hidden = !hasBoard;
     const waiting = waitingCount(s);
-    count.textContent = waiting ? t("waitingForYou", waiting) : "";
+    decide.textContent = waiting ? t("workCount", waiting) : s.waiting.length ? t("pending") : t("workQuiet");
     const quiet = !s.waiting.length && !waiting;
     const questions = new Map(s.subjectQuestions?.map(one => [one.subjectKey, one]));
     const visibleQuestions = home.questions.filter(todo => !s.subjectsVersion || questions.has(`todo:${todo.ref.slice(1)}:question`));
     const { picking } = home;
     const remote = s.pages.find(page => page.id === "remote")?.view as { takeoverHints?: Array<{ key: string; title: string; machine: string; project: string }> } | undefined;
     const hints = remote?.takeoverHints ?? [];
-    paint(rest, [visibleQuestions, home.issues, quiet, s.subjectQuestions, picking], () => quiet ? [note(t("nothingToDecide"))] : [
+    paint(rest, [visibleQuestions, home.issues, quiet, s.subjectQuestions, picking], () => quiet ? [] : [
       ...picking.map(todo => requestCard(todo.ref, "warn", t("watchPick"), todo.title, [note(todo.known), snoozeButton(`todo:${todo.ref.slice(1)}:pickCommit`)],
         [button(t("watchOpen"), async () => tools.go(`watch/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)])),
       ...visibleQuestions.map(todo => {
@@ -65,22 +68,22 @@ export function homePanel(tools: Tools) {
         return requestCard(todo.ref, "warn", t("askingYou"), todo.title, [todo.next ? tag("div", "detail", {}, todo.next) : null, question ? answerSubject(question) : null],
           [question ? null : button(t("answer"), async () => tools.answer(`${todo.ref} ${todo.title}`), { small: true }), stop(todo.ref)]);
       }),
-      ...home.issues.map(one => requestCard(one.ref, "warn", t("needsYou"), one.title, [one.note ? tag("div", "detail", {}, one.note) : null, note(one.project)],
+      ...home.issues.map(one => requestCard(one.ref, "warn", one.project || t("needsYou"), one.title, [one.note ? tag("div", "detail", {}, one.note) : null],
         [button(t("answer"), async () => tools.answer(`${one.ref} ${one.title}`), { small: true }), button(t("seeIssue"), async () => tools.issue(one.id), { small: true })])),
     ]);
     paint(lists, [home.delivered, home.todos, home.doing, home.queued, hasBoard, s.alarms, hints], () => [
-      box(t("delivered"), home.delivered.map(one => line("ok", one.title, `${one.ref} · ${when(one.at)}`, one.result, one.issue,
-        one.review ? button(t("followupEvidence"), async () => tools.go(`review/${one.review}`), { small: true }) :
-          one.watch ? button(t("watchOpen"), async () => tools.go(`followup/${one.ref.slice(1)}`), { small: true }) : null)), hasBoard ? board(t("board")) : undefined),
-      box(t("doingNow"), [
+      box(t("workRunning"), [
         ...home.doing.map(one => line("running", one.title, `${one.ref} · ${when(one.at)}`, one.note, one.issue, one.job && stop(one.job))),
         home.queued ? tag("div", "lab-home-row", {}, note(t("queuedMore", numberText(home.queued)))) : null,
       ].filter(Boolean)),
-      box(t("todoList"), home.todos.map(todo => line("idle", todo.title,
+      ...[true, false].map(waiting => box(t(waiting ? "workWaiting" : "todoList"), home.todos.filter(todo => !!todo.waiting === waiting).map(todo => line(waiting ? "waiting" : "idle", todo.title,
         [todo.ref, todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by), todo.nextAt ? t("lookAgain", when(todo.nextAt)) : ""].filter(Boolean).join(" · "),
         [todo.sessionTask || todo.watch ? todo.known : "", todo.next ? t("nextStep", todo.next) : ""].filter(Boolean).join(" · "), undefined,
         todo.sessionTask || todo.watch ? tag("div", "lab-actions", {},
-          button(t("watchOpen"), async () => tools.go(`${todo.watch ? "followup" : todo.takeover ? "takeover" : "watch"}/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)) : stop(todo.ref)))),
+          button(t("watchOpen"), async () => tools.go(`${todo.watch ? "followup" : todo.takeover ? "takeover" : "watch"}/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)) : stop(todo.ref))))),
+      box(t("delivered"), home.delivered.map(one => line("ok", one.title, `${one.ref} · ${when(one.at)}`, one.result, one.issue,
+        one.review ? button(t("followupEvidence"), async () => tools.go(`review/${one.review}`), { small: true }) :
+          one.watch ? button(t("watchOpen"), async () => tools.go(`followup/${one.ref.slice(1)}`), { small: true }) : null)), hasBoard ? board(t("board")) : undefined),
       box(t("alarms"), s.alarms.filter(alarm => !alarm.paused).slice(0, 5).map(alarm => line("idle", alarm.text, when(alarm.at), "", undefined,
         button(t("cancel"), () => tools.stop(alarm.ref), { icon: "x", small: true })))),
       box(t("takeoverHints"), hints.map(one => line("idle", one.title, [one.project, one.machine].filter(Boolean).join(" · "), "", undefined,

@@ -6,6 +6,7 @@ import type { ProjectsView } from "../packages/projects/projects.ts";
 import { boardPanel } from "./board.ts";
 import { keepLinked, type Wire } from "./link.ts";
 import { button, clockText, dayText, editor, icon, type Kid, note, paint, prose, requestCard as card, row, section, tag } from "./dom.ts";
+import { dockMode } from "./workspace.ts";
 import { composerDock } from "./float.ts";
 import { sessionsPanel } from "./sessions.ts";
 import { homePanel } from "./home.ts";
@@ -71,13 +72,26 @@ const chat = conversation(say);
 const desk = tag("section", "lab-desk");
 const problem = tag("p", "lab-problem", { role: "alert" });
 problem.hidden = true;
-const input = tag("textarea", "", { "data-draft": "chat", rows: "2", role: "combobox", "aria-autocomplete": "list", "aria-controls": "lab-mention", "aria-expanded": "false" });
-const send = tag("button", "ds-send", { type: "submit" }, icon("send", 14));
-const files = uploads({ report: say });
+const input = tag("textarea", "", { "data-draft": "chat", rows: "1", role: "combobox", "aria-autocomplete": "list", "aria-controls": "lab-mention", "aria-expanded": "false" });
+const send = tag("button", "ds-send", { type: "submit" }, icon("arrow-up", 16));
+function updateSend() {
+  send.disabled = sending || (!input.value.trim() && !files.drafts.length);
+}
+const files = uploads({ report: say, changed: updateSend });
+input.addEventListener("input", updateSend);
 const attach = tag("button", "ds-icon-btn", { type: "button" }, icon("paperclip", 14));
 /** 打 @ 弹出来的：点名派给哪个代码 AI、说的是哪个项目。 */
 const menu = mentionMenu(input);
-const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, tag("span", "spacer"), send));
+const mention = tag("button", "ds-icon-btn", { type: "button" }, icon("at-sign", 16));
+const context = tag("button", "lab-home-link", { type: "button" });
+function insert(text: string) {
+  input.setRangeText(text, input.selectionEnd, input.selectionEnd, "end");
+  input.focus();
+  input.dispatchEvent(new Event("input"));
+}
+mention.onclick = () => insert(/[a-zA-Z0-9._%+-]$/.test(input.value.slice(0, input.selectionStart)) ? " @" : "@");
+context.onclick = () => insert(` Issue #${Number(itemOf(where))} `);
+const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, mention, context, tag("span", "spacer"), send));
 const tabs = tag("nav", "ds-tabs");
 const side = tag("div", "lab-side-body");
 const settings = settingsPanel({ ask, post, go, render, syncLanguage, begin() {
@@ -89,7 +103,26 @@ const settings = settingsPanel({ ask, post, go, render, syncLanguage, begin() {
 /** 每一页、设置分类和来信都能从网址直接打开。空的是首页。 */
 let where = location.hash.slice(1);
 let page = "";
-let conversationPage = "chat";
+let conversationPage = "chat", following = false, searching = false;
+const chatTitle = tag("h1");
+const find = tag("button", "ds-icon-btn", { type: "button" });
+const follow = tag("button", "lab-home-link", { type: "button", "aria-controls": "lab-follow" });
+const closeFollow = tag("button", "ds-icon-btn lab-hide-follow", { type: "button" }, icon("x", 16));
+const chatBar = tag("header", "lab-chat-head", {}, chatTitle, find, follow);
+function searchTalk(query: string) {
+  searching = true;
+  if (matchMedia("(max-width: 980px)").matches) following = false;
+  if (page !== "chat" || where === "letters") go("chat"); else layout();
+  chat.find(query);
+}
+find.onclick = () => { if (searching) { searching = false; layout(); } else searchTalk(""); };
+function toggleFollow() {
+  following = !following;
+  if (following && matchMedia("(max-width: 980px)").matches) searching = false;
+  layout();
+  if (!following) follow.focus();
+}
+follow.onclick = closeFollow.onclick = toggleFollow;
 const fetchItem = (id: string, item: string | number) => fetch(`/api/page?id=${id}&item=${encodeURIComponent(item)}`, { signal: AbortSignal.timeout(10_000) }).then(answer => answer.ok ? answer.json() : undefined, () => undefined);
 const projectsView = () => state?.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined;
 const createIssue: CreateIssue = async (draft, report) => {
@@ -99,7 +132,7 @@ const createIssue: CreateIssue = async (draft, report) => {
   return Number(result.created);
 };
 const board = boardPanel({
-  projects: projectsView, instance: () => state?.instanceId,
+  chat: () => { searching = following = false; go("chat"); }, projects: projectsView, instance: () => state?.instanceId,
   create: createIssue,
   retry: agent => post("page", { id: "issues", act: "retry", agent }),
   move: (issues, to, from) => post("page", { id: "issues", act: "move", issues, to, from }),
@@ -112,7 +145,7 @@ const board = boardPanel({
   go: item => go(item ? `issues/${item}` : "issues"),
 });
 const sessions = sessionsPanel({ list: () => fetchItem("remote", ""), one: id => fetchItem("remote", id), projects: projectsView, go });
-const projects = projectsPanel({ send: body => post("page", { id: "projects", ...body }), release: body => ask("page", { id: "projects", ...body }),
+const projects = projectsPanel({ go: id => go(id ? `projects/${id}` : "projects"), send: body => post("page", { id: "projects", ...body }), release: body => ask("page", { id: "projects", ...body }),
   detail: id => fetchItem("projects", id), picked: () => layout() });
 /** 插件的页，按编号。 */
 const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown, item: string): void }> = {
@@ -120,7 +153,7 @@ const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boo
   watch: watchResultPanel(() => state?.subjectsVersion, () => state?.timeZone, go, ref => post("stop", { ref })),
   followup: followupPanel(() => state?.subjectsVersion, () => state?.timeZone, go, ref => post("stop", { ref })),
   takeover: takeoverResultPanel(() => state?.subjectsVersion, go, ref => post("stop", { ref })),
-  diary: dailyPanel(day => fetchItem("diary", day)), projects: { ...projects, show: view => projects.show(view as ProjectsView) },
+  diary: dailyPanel(day => fetchItem("diary", day)), projects: { ...projects, show: (view, item) => projects.show(view as ProjectsView, item) },
   issues: { ...board, show: (view, item) => board.show(view as Board, item) },
 };
 const dock = composerDock({ composer, input, drafted: () => !!input.value.trim() || !!files.drafts.length, desk, problem, chat: () => go(conversationPage) });
@@ -128,7 +161,7 @@ const openIssue = (id: number) => go(`issues/${id}`);
 const home = homePanel({
   go, issue: openIssue, stop: ref => post("stop", { ref }),
   create: () => newIssue("", projectsView(), createIssue, openIssue),
-  answer: ref => { if (!input.value.trim()) input.value = t("answerTo", ref); dock.expand(true); },
+  answer: ref => { if (!input.value.trim()) input.value = t("answerTo", ref); updateSend(); dock.expand(true); },
 });
 function go(to: string): void {
   // 每到一处留一步，浏览器的后退就能用。
@@ -142,9 +175,18 @@ window.addEventListener("hashchange", () => { where = location.hash.slice(1); re
 /** 右边那一栏只有对话页和点开了详情的插件页才有。 */
 function layout(): void {
   const panel = panels[page];
-  chat.root.hidden = chat.search.hidden = tabs.hidden = side.hidden = page !== "chat";
+  chat.root.hidden = chatBar.hidden = tabs.hidden = side.hidden = closeFollow.hidden = page !== "chat";
+  chat.search.hidden = page !== "chat" || !searching;
+  const show = page === "chat" && following;
+  if (page === "chat") {
+    follow.setAttribute("aria-expanded", String(show));
+    follow.replaceChildren(icon("panel-right", 16), t(show ? "workHide" : "workFollow"));
+    find.replaceChildren(icon(searching ? "x" : "search", 16));
+    find.title = find.ariaLabel = t(searching ? "close" : "searchChat");
+  }
+  app.dataset.view = dockMode(page, itemOf(where));
   home.root.hidden = page !== "home";
-  aside.hidden = page !== "chat" && !panel?.open();
+  aside.hidden = !show && !panel?.open();
   for (const one of Object.values(panels)) one.side.hidden = one !== panel;
   // 看板详情浮在右侧，开关抽屉时都给看板留全宽。
   app.dataset.wide = String(aside.hidden || page === "issues");
@@ -159,14 +201,14 @@ paintTheme(localStorage.getItem("lab-theme") ?? (matchMedia("(prefers-color-sche
 theme.onclick = () => { const value = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; localStorage.setItem("lab-theme", value); paintTheme(value); };
 
 const app = document.getElementById("app")!;
-const aside = tag("aside", "lab-side", {}, tabs, side, ...Object.values(panels).map(one => one.side));
+const aside = tag("aside", "lab-side", { id: "lab-follow" }, tabs, side, ...Object.values(panels).map(one => one.side), closeFollow);
 for (const one of Object.values(panels)) one.root.hidden = true;
 const stopAll = button("", () => post("stop", { ref: "all" }), { danger: true, small: true });
 const brand = tag("strong");
 app.className = "lab";
 app.hidden = true;
-const nav = sidebar({ go: id => { if (id !== page) go(id === "home" ? "" : id === "chat" ? conversationPage : id); }, brand: tag("div", "lab-brand", {}, brand), status, stopAll, theme, trial: [clock, trial, tools] });
-app.append(nav.root, tag("main", "lab-main bg-grid-tech", {}, chat.search, chat.root, home.root, settings.root, ...Object.values(panels).map(one => one.root), dock.bottom, dock.root), aside);
+const nav = sidebar({ searchTalk, go: id => go(id === "home" ? "" : id === "chat" ? conversationPage : id), brand, status, stopAll, theme, trial: [clock, trial, tools] });
+app.append(nav.root, tag("main", "lab-main bg-grid-tech", {}, chatBar, chat.search, chat.root, home.root, settings.root, ...Object.values(panels).map(one => one.root), dock.bottom, dock.root), aside);
 layout();
 
 localize(() => {
@@ -175,7 +217,11 @@ localize(() => {
   about.textContent = t("simulated");
   trial.textContent = t("trial");
   desk.ariaLabel = t("pending");
-  input.placeholder = input.ariaLabel = t("prompt");
+  input.ariaLabel = t("prompt");
+  mention.title = mention.ariaLabel = t("mention");
+  context.textContent = t("workContext");
+  chatTitle.textContent = t("chat");
+  closeFollow.title = closeFollow.ariaLabel = t("workHide");
   send.ariaLabel = t("send");
   attach.title = t("attachHint");
   attach.ariaLabel = t("attach");
@@ -185,7 +231,7 @@ localize(() => {
   nav.root.ariaLabel = t("navigation");
   theme.ariaLabel = t("theme");
   stopAll.title = t("stopAllHint");
-  stopAll.replaceChildren(icon("circle-stop", 13), t("stopAll"));
+  stopAll.replaceChildren(icon("circle-stop", 13), tag("span", "", {}, t("stopAll")));
 });
 let savingLanguage = Promise.resolve();
 let pending = 0;
@@ -206,15 +252,20 @@ composer.onsubmit = async event => {
   const mine = files.drafts;
   if ((!text && !mine.length) || sending) return;
   if (mine.some(draft => !draft.id)) return say(mine.some(draft => draft.problem) ? t("removeFailed") : t("waitUploads"));
+  const fromHome = page === "home";
   sending = true;
+  updateSend();
   const spoken = { text, files: mine.map(draft => draft.id) };
   const ok = await post("say", { ...spoken, key: sayKey.of(JSON.stringify(spoken)) });
   sending = false;
+  updateSend();
   if (!ok) return;
   sayKey.sent();
   if (input.value.trim() === text) input.value = "";
-  chat.bottom();
   files.drop(...mine);
+  updateSend();
+  if (fromHome && page === "home") go("chat");
+  chat.bottom();
 };
 attach.onclick = () => files.picker.click();
 input.onpaste = files.paste;
@@ -248,15 +299,22 @@ function render(): void {
   }
   paint(speed, s.forwarding, () => ([[t("tenMinutes"), { minutes: 10 }], [t("hour"), { minutes: 60 }], [t("day"), { minutes: 1440 }], [t("nextEvent"), { to: "next" }]] as const)
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? t("nextEventHint") : t("forwardHint", text) })));
-  const places: Record<string, [string, string]> = { issues: ["square-kanban", t("board")], remote: ["square-terminal", t("sessions")], projects: ["folder-git-2", t("projects")], diary: ["notebook-text", t("diary")] };
+  const places: Record<string, [string, string]> = { issues: ["columns-3", t("board")], remote: ["square-terminal", t("sessions")], projects: ["folder-git-2", t("projects")], diary: ["notebook-text", t("diary")] };
   const pages = s.pages.filter(one => panels[one.id]);
   page = pageOf(where, { ...s, pages });
-  if (page === "chat") conversationPage = where === "letters" && s.letters ? "letters" : "chat";
-  nav.show(page, [
-    { id: "home", text: t("home"), icon: "layout-dashboard", count: waitingCount(s) }, { id: "chat", text: t("chat"), icon: "message-square" },
+  if (page === "chat") {
+    const next = where === "letters" && s.letters ? "letters" : "chat";
+    if (next === "letters" && (conversationPage !== next || chat.root.hidden)) following = true;
+    conversationPage = next;
+  }
+  nav.show(page === "projects" ? where : page, [
+    { id: "home", text: t("home"), icon: "inbox", count: waitingCount(s) }, { id: "chat", text: t("chat"), icon: "message-circle" },
     ...Object.entries(places).filter(([id]) => pages.some(one => one.id === id)).map(([id, [icon, text]]) => ({ id, icon, text, ...(id === "remote" ? { count: (pages.find(one => one.id === id)!.view as { asking: number }).asking } : {}) })),
-  ], { id: "settings", text: t("settings"), icon: "settings", attention: needsAttention(s) });
-  dock.move(page, home.slot);
+  ], { id: "settings", text: t("settings"), icon: "settings", attention: needsAttention(s) }, pages.find(one => one.id === "issues")?.view as Board | undefined, projectsView());
+  const mode = dockMode(page, itemOf(where));
+  context.hidden = mode !== "issue";
+  input.placeholder = t(mode === "home" ? "workPrompt" : "prompt");
+  dock.move(mode, home.slot);
   const category = settingsRoute(where, s);
   settings.show(s, category, draft?.edit);
   for (const [id, one] of Object.entries(panels)) {
@@ -288,6 +346,7 @@ function render(): void {
     }
   }
   if (draft) { restore(draft); draft = undefined; }
+  updateSend();
   dock.say(heard?.how === "system" ? said : said && t("lastReply", said), s.thinking?.from === "owner");
   const showable = cards.waiting.filter(item => item.kind === "countdown" || item.kind === "card" || item.kind === "later");
   unseen = new Set([...showable, ...cards.grants].filter(item => !item.seen).map(item => item.ref));

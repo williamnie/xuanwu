@@ -4,9 +4,9 @@
 
 .lab-talk { container-type: inline-size; display: flex; flex: 1; flex-direction: column; gap: var(--space-4); min-height: 0; overflow-y: auto; padding: var(--space-5) var(--page-gutter); scrollbar-width: thin; }
 .lab-talk > * { margin-left: auto; margin-right: auto; max-width: var(--content-max-width); width: 100%; }
-.lab-find + .lab-talk { background: color-mix(in srgb, var(--bg-primary) 60%, transparent); }
+
 .lab-line { box-sizing: border-box; }
-.lab-lines > .lab-line[data-how], .lab-away {
+.lab-lines > .lab-line[data-how="reminder"], .lab-away {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
@@ -15,7 +15,7 @@
 .lab-lines > .lab-line:is([data-how="reply"], [data-how="proactive"]) {
   align-self: flex-start;
   max-width: 100%;
-  padding: var(--space-4) var(--space-5);
+  width: 100%;
 }
 .lab-lines > .lab-line[data-how="reminder"] {
   align-self: flex-start;
@@ -360,7 +360,6 @@
 .lab-results { max-height: 24dvh; overflow-y: auto; padding-top: var(--space-2); }
 @media (max-width: 760px) {
   .lab-find { padding: var(--space-2) var(--space-3); }
-  .lab-lines > .lab-line:is([data-how="reply"], [data-how="proactive"]) { padding: var(--space-3-5) var(--space-4); }
   .lab-lines > .lab-line[data-how="reminder"] { width: 100%; }
   .lab-lines > .lab-line[data-how="reminder"] > .ds-msg-head,
   .lab-away > .lab-note { padding: var(--space-2) var(--space-3); }

@@ -87,9 +87,12 @@ test("网页拿到的待办说清楚是不是在等主人回答，还有最后�
   const add = (title: string, next_kind: string) => lab!.core.store.insert("todos", { title, want: title, by_owner: 1, by_name: "主人", next_kind, created_at: at, updated_at: at });
   add("问你的", "ask_owner");
   add("自己接着做的", "do_now");
+  add("等答复", "wait_for");
+  add("定时再看", "check_at");
   const { todos } = await web.state();
   expect(todos.find(one => one.title === "问你的")).toMatchObject({ asking: true, at });
-  expect(todos.find(one => one.title === "自己接着做的")).toMatchObject({ asking: false, at });
+  expect(todos.find(one => one.title === "自己接着做的")).toMatchObject({ asking: false, waiting: false, at });
+  expect(todos.filter(one => one.waiting).map(one => one.title).sort()).toEqual(["定时再看", "等答复"]);
 });
 
 test("网址能指到一张 issue、一个会话，刷新还在；乱写的编号当没写，插件关了回首页", () => {

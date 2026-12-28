@@ -10,8 +10,8 @@ import type { ReleaseProfile } from "../packages/delivery/effectTypes.ts";
 const fields = (): Array<[Field, string, string]> => [["about", t("aboutProject"), t("shortDescription")], ["aliases", t("aliasNames"), t("aliasHint")], ["envs", t("environments"), t("perLine")], ["deploy", t("deployment"), t("deploymentHint")], ["people", t("people"), t("privateNote")], ["notes", t("notes"), t("notesHint")]];
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
-interface Tools { send(body: Record<string, unknown>): Promise<boolean>; detail(id: number): Promise<ProjectDetail | undefined>; release?(body: Record<string, unknown>): Promise<Record<string, unknown> | undefined>; /** 开了或关了详情，外面要重排。 */ picked(): void }
-export interface ProjectsPanel { root: HTMLElement; side: HTMLElement; open(): boolean; close(): void; show(view: ProjectsView): void }
+interface Tools { send(body: Record<string, unknown>): Promise<boolean>; detail(id: number): Promise<ProjectDetail | undefined>; release?(body: Record<string, unknown>): Promise<Record<string, unknown> | undefined>; go(id: number): void; /** 开了或关了详情，外面要重排。 */ picked(): void }
+export interface ProjectsPanel { root: HTMLElement; side: HTMLElement; open(): boolean; close(): void; show(view: ProjectsView, item: string): void }
 
 export function projectsPanel(tools: Tools): ProjectsPanel {
   const root = tag("section", "lab-board", { "aria-label": t("projects") }), side = tag("div", "lab-side-body", { "aria-label": t("projectDetails") });
@@ -31,7 +31,7 @@ export function projectsPanel(tools: Tools): ProjectsPanel {
 
   function line(one: ProjectRow): HTMLElement {
     const open = tag("button", "lab-card-open", { type: "button", ...(one.id === picked ? { "aria-current": "true" } : {}) }, one.name);
-    open.onclick = () => pick(one.id === picked ? 0 : one.id);
+    open.onclick = () => tools.go(one.id === picked ? 0 : one.id);
     const where = one.place ? t("defaultMachine", machineName(one.place.machine)) : [...new Set(one.places.map(row => machineName(row.machine)))].join(t("listSeparator")) || t("noFolder");
     const ask = one.places.length > 1 && !one.place;
     return tag("article", "lab-card lab-project", {}, open, one.aliases.length ? note(t("aliases", one.aliases.join(t("listSeparator")))) : null, one.about ? note(one.about) : null,
@@ -100,7 +100,7 @@ export function projectsPanel(tools: Tools): ProjectsPanel {
     const draft = editing && filled ? side.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea")?.value : undefined;
     filled = text;
     const shut = tag("button", "ds-icon-btn", { type: "button", "aria-label": t("closeDetails") }, icon("x", 14));
-    shut.onclick = () => pick(0);
+    shut.onclick = () => tools.go(0);
     side.replaceChildren(
       tag("section", "lab-section", {}, tag("div", "lab-row", {}, tag("div", "lab-row-main", {}, tag("div", "lab-row-title", {}, one.name), one.remote ? note(one.remote) : null), shut),
         editing === "name" ? editor(t("rename"), one.name, 1, value => set(one, { new_name: value.trim() })) : tag("div", "lab-actions", {}, edit("name", t("rename")),
@@ -122,5 +122,12 @@ export function projectsPanel(tools: Tools): ProjectsPanel {
       fill();
     } });
   }
-  return { root, side, open: () => !!picked, close: () => { if (picked) pick(0); }, show(next) { const fresh = JSON.stringify(next) !== JSON.stringify(view) || (picked && !card); view = next; draw(); if (fresh) load(); } };
+  return { root, side, open: () => !!picked, close: () => { if (picked) tools.go(0); }, show(next, item) {
+    const fresh = JSON.stringify(next) !== JSON.stringify(view) || (picked && !card);
+    view = next;
+    const id = next.projects.find(one => String(one.id) === item)?.id ?? 0;
+    if (id !== picked) return pick(id);
+    draw();
+    if (fresh) load();
+  } };
 }

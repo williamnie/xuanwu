@@ -35,6 +35,7 @@ export function mentionMenu(input: HTMLTextAreaElement): { root: HTMLElement; ke
     const next = mentionAt(input.value, input.selectionStart)?.put(one.id);
     if (next) { input.value = next.text; input.setSelectionRange(next.caret, next.caret); }
     close();
+    input.dispatchEvent(new Event("input"));
   }
   function paint(): void {
     const at = mentionAt(input.value, input.selectionStart);

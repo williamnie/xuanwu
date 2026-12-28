@@ -171,7 +171,7 @@ export function conversation(report: (error: string) => void) {
     width = root.clientWidth;
     keep(() => view.measure(root), follow);
   }).observe(root);
-  return { root, search: search.root, show, bottom, resized() { if (follow) bottom(); } };
+  return { root, search: search.root, find: search.open, show, bottom, resized() { if (follow) bottom(); } };
 }
 
 function finder(jump: (hit: Hit) => Promise<void>) {
@@ -212,5 +212,9 @@ function finder(jump: (hit: Hit) => Promise<void>) {
   }
   dismiss.onclick = input.oninput = close;
   root.onsubmit = event => { event.preventDefault(); void find(); };
-  return { root, close };
+  return { root, close, open(value: string) {
+    input.value = value;
+    input.focus();
+    if (value.trim()) void find(); else close();
+  } };
 }

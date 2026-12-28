@@ -7,6 +7,7 @@ import type { ProjectsView } from "../packages/projects/projects.ts";
 import { button, icon, note, tag } from "./dom.ts";
 import { author, backTo, can, COLUMNS, issueView, THEN, TONE } from "./issueView.ts";
 import { type CreateIssue, newIssue } from "./newIssue.ts";
+import type { SheetTab } from "./workspace.ts";
 import { type LoadSteps, runsPanel } from "./runs.ts";
 
 /** 看板：六栏，拖过去就算主人说了。能不能挪由插件定，这里只是先把明显不行的灰掉。 */
@@ -19,6 +20,7 @@ interface Tools {
   steps: LoadSteps;
   /** 开了或关了详情，外面要重排。 */
   picked(): void;
+  chat(): void;
   /** 单独打开一张，空着是回看板。 */
   go(item: string): void;
 }
@@ -28,6 +30,7 @@ export function boardPanel(tools: Tools): BoardPanel {
   const root = tag("section", "lab-board"), side = tag("div", "lab-side-body");
   let board: Board = { issues: [] }, project = "", picked = 0, held: BoardIssue | undefined, drawn = "", asked = "", detail: BoardDetail | undefined, missed = false, full = false;
 
+  let chosen: SheetTab | undefined;
   const search = tag("input", "ds-input", { type: "search", maxlength: "200" });
   const controls = tag("div", "lab-actions"), columns = tag("div", "lab-columns");
   const bar = tag("div", "lab-board-bar", {}, search, controls), sheet = tag("article", "lab-issue", { hidden: "" });
@@ -107,7 +110,7 @@ export function boardPanel(tools: Tools): BoardPanel {
       button(t("queue"), () => batch("queued"), { small: true, off }),
       button(t("cancelTasks"), () => batch("cancelled"), { small: true, off }));
   }
-  function pick(id: number): void { picked = id; asked = ""; detail = undefined; missed = false; tools.picked(); draw(); }
+  function pick(id: number): void { chosen = undefined; picked = id; asked = ""; detail = undefined; missed = false; tools.picked(); draw(); }
 
   // 创建回执和推来的看板，哪个先到都按真实编号打开，切换项目后也看得到。
   let reveal = 0;
@@ -278,6 +281,7 @@ export function boardPanel(tools: Tools): BoardPanel {
   function fill(one: BoardIssue): void {
     const mine = detail?.issue.id === one.id ? detail : undefined;
     (full ? sheet : side).replaceChildren(...issueView(one, {
+      chat: tools.chat, chosen, choose: tab => { chosen = tab; },
       detail: mine, missed, runs: mine ? runs.show(one.id, mine.runs) : null, move, reload: async () => { load(one.id, asked); fill(one); },
       close: () => full ? tools.go("") : pick(0), expand: () => tools.go(String(one.id)),
     }, full));

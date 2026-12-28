@@ -1,10 +1,11 @@
 /// <reference lib="dom" />
 import { localize, t } from "./i18n.ts";
+import type { dockMode } from "./workspace.ts";
 import { icon, tag } from "./dom.ts";
 
 interface Parts { composer: HTMLFormElement; input: HTMLTextAreaElement; /** 有没有还没发的话或附件。 */ drafted(): boolean; /** 要点的、倒计时的卡。 */ desk: HTMLElement; problem: HTMLElement; chat(): void }
 
-/** 输入框只有一个：对话页固定在底下，别的页收成右下角一小条，点开再写。搬来搬去，写到一半的字都在。 */
+/** 输入框只有一个：首页、对话和任务单页贴底，别的页收成右下角一小条，点开再写。搬来搬去，写到一半的字都在。 */
 export function composerDock({ composer, input, drafted, desk, problem, chat }: Parts) {
   const bottom = tag("div", "lab-bottom"), root = tag("aside", "lab-float");
   const name = tag("strong"), sub = tag("small"), title = tag("strong");
@@ -26,6 +27,7 @@ export function composerDock({ composer, input, drafted, desk, problem, chat }: 
   });
   function paint(): void {
     launcher.hidden = open;
+    launcher.setAttribute("aria-expanded", String(open));
     card.hidden = !open;
     last.hidden = !words;
     last.textContent = words;
@@ -33,7 +35,7 @@ export function composerDock({ composer, input, drafted, desk, problem, chat }: 
     sub.hidden = !sub.textContent;
   }
   function expand(on: boolean): void {
-    if (place === "chat") return void input.focus();
+    if (place !== "float") return void input.focus();
     open = on;
     paint();
     (on ? input : launcher).focus();
@@ -45,17 +47,18 @@ export function composerDock({ composer, input, drafted, desk, problem, chat }: 
   return {
     bottom, root, expand,
     /** 换页时才搬。首页的卡摆在“要你拍板”里，由 slot 接着。 */
-    move(page: string, slot: HTMLElement): void {
+    move(page: ReturnType<typeof dockMode>, slot: HTMLElement): void {
       if (page === place) return;
       place = page;
-      const docked = page === "chat";
-      bottom.hidden = !docked;
-      root.hidden = docked;
-      if (docked) bottom.append(desk, problem, composer);
-      else {
+      bottom.hidden = page === "float";
+      root.hidden = !bottom.hidden;
+      open = false;
+      if (page === "float") {
         card.append(composer);
-        root.prepend(problem);
-        if (page === "home") slot.append(desk); else root.prepend(desk);
+        root.prepend(desk, problem);
+      } else {
+        if (page === "home") slot.append(desk); else bottom.append(desk);
+        bottom.append(problem, composer);
       }
       paint();
     },

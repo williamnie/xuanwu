@@ -3,6 +3,7 @@
 import { t, zh } from "./i18n.ts";
 import { needsAttention } from "./zh.ts";
 import { clockText, icon, tag, note, prose } from "./dom.ts";
+import { brandMark } from "./identity.ts";
 import type { Line } from "./history.ts";
 import { fileLink } from "./uploads.ts";
 
@@ -48,7 +49,7 @@ export function transcript() {
         line.files.length ? tag("div", "lab-picks", {}, ...line.files.map(fileLink)) : null, line.text ? prose(line.text) : null));
     const text = prose(line.text);
     if (line.how === "system") return tag("article", current ? "lab-system ds-bubble ds-bubble--error" : "lab-system", attrs, time, text);
-    const head = tag("div", "ds-msg-head", {}, tag("span", "ds-role", {}, line.how === "reminder" ? t("reminder") : t("brand")),
+    const head = tag("div", "ds-msg-head", {}, line.how === "reply" ? brandMark() : null, tag("span", "ds-role", {}, line.how === "reminder" ? t("reminder") : t("brand")),
       time);
     const log = line.how === "reminder" ? null : did(line);
     const article = tag("article", "lab-line", { ...attrs, "data-how": line.how }, head, text, log);
