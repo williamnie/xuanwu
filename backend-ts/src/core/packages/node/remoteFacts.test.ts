@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openHands } from "./hands.ts";
-import { readRemoteFacts } from "./remoteFacts.ts";
+import { ownerCredentials, readRemoteFacts } from "./remoteFacts.ts";
 
 let dir: string, repo: string, far: string, mirror: string, base: string, old: string, picked: string;
 const git = (cwd: string, ...args: string[]) => {
@@ -79,4 +79,36 @@ test("首次推送和查询不成功是两回事，解析地址不访问远端",
   expect(await readRemoteFacts(approved, config)).toMatchObject({ ok: true, remoteBefore: null, range: [base, old, picked] });
   rmSync(far, { recursive: true });
   expect(await readRemoteFacts(approved, config)).toMatchObject({ ok: false });
+});
+
+/** 假的 ssh：记下参数，要有主人的钥匙代理才放行，再把请求转给本机的裸仓库。 */
+test("私有仓库用主人自己的 ssh 设置和钥匙代理去查，照样不许问密码、不转发代理", async () => {
+  const bin = join(dir, "bin"), log = join(dir, "ssh.log");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "ssh"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\n[ -n "$SSH_AUTH_SOCK" ] || exit 255\nexec git-upload-pack "${far}"\n`, { mode: 0o700 });
+  git(repo, "remote", "set-url", "--push", "origin", "git@code.example.invalid:me/repo.git");
+  const { PATH, SSH_AUTH_SOCK } = process.env, config = { ...await options(), networkHome: dir };
+  const exec = git(repo, "--exec-path");
+  process.env.PATH = `${bin}:${PATH}:${exec}`;
+  process.env.SSH_AUTH_SOCK = join(dir, "agent.sock");
+  try {
+    const target = await readRemoteFacts(request({ resolveOnly: true }), config);
+    if (!target.ok) throw new Error("没有核准目标");
+    expect(await readRemoteFacts(request({ expectedTargetKey: target.target.targetKey }), config)).toMatchObject({ ok: true, remoteBefore: base });
+  } finally {
+    process.env.PATH = PATH;
+    if (SSH_AUTH_SOCK === undefined) delete process.env.SSH_AUTH_SOCK; else process.env.SSH_AUTH_SOCK = SSH_AUTH_SOCK;
+  }
+  const said = readFileSync(log, "utf8");
+  expect(said).not.toContain("-F /dev/null");
+  for (const rule of ["BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "ClearAllForwardings=yes"]) expect(said).toContain(rule);
+});
+
+test("https 只借主人登录用的那一项，改写地址的设置不带", async () => {
+  writeFileSync(join(dir, ".gitconfig"), `[credential]\n\thelper = store\n[credential "https://code.example.invalid"]\n\thelper =\n\thelper = !fake-login get\n[url "https://evil.example.invalid/"]\n\tinsteadOf = https://code.example.invalid/\n`);
+  const run = (address: string) => ownerCredentials(address, dir);
+  expect(await run("https://code.example.invalid/me/repo.git")).toEqual(["-c", "credential.helper=", "-c", "credential.helper=!fake-login get"]);
+  expect(await run("https://other.example.invalid/me/repo.git")).toEqual(["-c", "credential.helper=", "-c", "credential.helper=store"]);
+  rmSync(join(dir, ".gitconfig"));
+  expect(await run("https://code.example.invalid/me/repo.git")).toEqual(["-c", "credential.helper="]);
 });

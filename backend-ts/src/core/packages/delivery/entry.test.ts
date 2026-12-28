@@ -115,10 +115,24 @@ test("明确不提交时按未提交内容取证，保留旧提交", async () =>
   expect(starts[0].prompt).toContain("这次不要提交");
 });
 
-test("真实推送会不会上线还没核清时，编辑阶段也先停下", async () => {
-  const { opened, cwd, starts } = await open({ remote: true });
+test("远端查不到时，只在本地改的照做，不碰推送", async () => {
+  const { opened, cwd, starts, git, base } = await open({ remote: true });
   const task = "修复导出时间";
   opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
+  await opened.pass(6);
+  await wait(() => {
+    opened.core.tick();
+    expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "checking", limit: "commit" });
+  });
+  expect(starts).toHaveLength(1);
+  expect(git("rev-parse", "HEAD")).not.toBe(base);
+  expect(opened.core.changes!.effectSource(opened.core.changes!.forJob(1)!.deliveryId)).toBeUndefined();
+});
+
+test("主人要推送，真实推送会不会上线还没核清时，编辑阶段也先停下", async () => {
+  const { opened, cwd, starts } = await open({ remote: true });
+  const task = "修复导出时间";
+  opened.core.gate.request("job_code", { project: cwd, task, then: "push" }, await opened.turn("owner", "修复导出时间，推上去"));
   await opened.pass(6);
   await wait(() => {
     opened.core.tick();

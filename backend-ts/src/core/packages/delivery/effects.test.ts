@@ -344,3 +344,18 @@ test("更早的 30 张卡都还在等，同一轮也能处理刚被拒绝的交�
   expect(world.core.gate.open()).toHaveLength(30);
   expect(counters.push).toBe(0);
 });
+
+test("没核清的交付越查越疏，不每半秒问一遍；有了结果照样核实", async () => {
+  const { world, plan, counters, release } = await open("auto");
+  const first = await plan();
+  expect(world.core.gate.approve(world.core.gate.open()[0].id, "phone-fixture")).toBe(true);
+  await world.settle();
+  const before = counters.releaseReads;
+  for (let i = 0; i < 240; i++) { world.clock.set(world.clock.now() + 500); world.core.tick(); await Bun.sleep(0); }
+  const asked = counters.releaseReads - before;
+  expect(asked).toBeGreaterThanOrEqual(3);
+  expect(asked).toBeLessThanOrEqual(15);
+  release({ runId: "run-b", state: "succeeded", sourceOid: B, checks: { export: true }, servedVersion: B });
+  for (let i = 0; i < 70; i++) { world.clock.set(world.clock.now() + 500); world.core.tick(); await Bun.sleep(0); }
+  expect(world.core.effects!.get(first.effectId)).toMatchObject({ occurred: "yes", verified: "pass" });
+});
