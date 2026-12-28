@@ -38,6 +38,8 @@ test("finds the external user's session over a Unix socket; waits for a new Stop
   const target = { agent: "claude" as const, session_id: id, cwd };
   expect(await provider.inspectExternalSession(target)).toMatchObject({ can_reply: true, delivery: "live", busy: false });
   const events: ProviderEvent[] = [];
+  const refused = await provider.sendExternalSessionMessage({ sessionId: id, cwd, prompt: "no changes", reasoningEffort: "high" }).catch(error => error.message);
+  expect(refused).toContain("原会话已经打开");
   await provider.sendExternalSessionMessage({ sessionId: id, cwd, prompt: "native test", onEvent: event => events.push(event) });
   state = "idle";
   await Bun.sleep(20);
@@ -90,9 +92,10 @@ test("absent external pane resumes the exact history in xuanwu, with no fresh fa
   });
   cleanups.push(() => provider.stop());
   expect(await provider.inspectExternalSession({ agent: "claude", session_id: id, cwd })).toMatchObject({ delivery: "resume" });
-  const result = await provider.sendExternalSessionMessage({ sessionId: id, cwd, prompt: "resume test", onEvent: event => events.push(event) });
+  const result = await provider.sendExternalSessionMessage({ sessionId: id, cwd, prompt: "resume test", model: "sonnet", reasoningEffort: "high", onEvent: event => events.push(event) });
   expect(result.provider_session_id).toBe(id);
   expect(command).toContain(`'--resume' '${id}'`);
+  expect(command).toContain("'--model' 'sonnet' '--effort' 'high'");
   expect(command).not.toMatch(/--session-id|bypass|acceptEdits|danger/);
   // 你自己的会话保留原生权限：玄武不拦工具调用，Claude 自己要问时交给 App / 桌宠作答。
   expect(await hook("PreToolUse", { tool_name: "Bash", tool_use_id: "toolu_1", tool_input: { command: "rm -rf build" } })).toEqual({});

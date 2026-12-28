@@ -60,3 +60,54 @@ test("网页回本人会话按设备定位，丢回执后原话只送给原机�
   expect((await post({ ...request, text: "另一句话" })).status).toBe(409);
   expect(sent).toHaveLength(1);
 }, 10_000);
+
+test("续聊把附件副本交给原电脑，设置和文件都参与去重，不能指定本地路径", async () => {
+  dir = mkdtempSync(join(tmpdir(), "xw-web-files-"));
+  const { brain } = await fauxBrain();
+  brain.online = false;
+  const heard = { agent: "codex", id: "one", cwd: "/project", project: "项目", branch: "main", host: "far",
+    title: "任务", said: "好了", promptAt: 10, stopAt: 20, ended: false };
+  const sent: unknown[] = [], copied: string[] = [];
+  let live = true;
+  const site: Site = { id: "node_far", name: "远程",
+    async transfer(path) {
+      copied.push(await Bun.file(path).text());
+      return "/remote/work/说明.txt";
+    },
+    async ask(ask) {
+      if (ask.do === "list") return [heard];
+      if (ask.do === "read") return [];
+      if (ask.do === "inspect") return live ? { can_reply: true, delivery: "live" } : { can_reply: true, models: [] };
+      if (ask.do === "send") {
+        sent.push(ask.input);
+        return { message_id: ask.input.message_id, status: "completed" };
+      }
+      return null;
+    } };
+  const web = lab = await startLab({ dir, home: dir, port: 0, brain, sites: () => [site] });
+  const page = async (id: string) => await (await fetch(web.url + "/api/page?id=remote&item=" + encodeURIComponent(id))).json();
+  const { subject_key } = (await page("")).sessions[0];
+  const { version } = await page(subject_key);
+  const form = new FormData();
+  form.append("file", new File(["确实拿到内容"], "说明.txt"));
+  const { id } = await (await fetch(web.url + "/api/upload", { method: "POST", headers: { origin: web.url }, body: form })).json();
+  const settings = { model: "fixture", effort: "high", speed: "fast" };
+  const post = async (change: object) => (await fetch(web.url + "/api/subject", {
+    method: "POST", headers: { "content-type": "application/json", origin: web.url },
+    body: JSON.stringify({ op: "replySession", subjectKey: subject_key, version, text: "看附件", requestId: "with-file", settings, files: [id], ...change }),
+  })).status;
+  expect(await post({ files: ["/some/file"] })).toBe(400);
+  expect(await post({ files: [crypto.randomUUID()] })).toBe(409);
+  expect(await post({ settings: { ...settings, sandbox: "unsafe" } })).toBe(400);
+  expect(await post({})).toBe(409);
+  expect(copied).toEqual([]);
+  live = false;
+  expect(await post({})).toBe(200);
+  expect(await post({})).toBe(200);
+  expect(await post({ settings: { ...settings, speed: "standard" } })).toBe(409);
+  expect(await post({ files: undefined })).toBe(409);
+  for (let i = 0; i < 60 && !sent.length; i++) { web.core.tick(); await Bun.sleep(30); }
+  expect(copied).toEqual(["确实拿到内容"]);
+  expect(sent).toMatchObject([{ settings, text: expect.stringContaining("/remote/work/说明.txt") }]);
+  expect(sent).toHaveLength(1);
+});

@@ -196,3 +196,44 @@ test("codex queue: receipt, pre-queue failure, timeout and unsupported binaries"
   expect(await codexQueueSupported({ path: "/old/codex", env: {} }, async () => ({ code: 2, out: "", err: "unrecognized", timedOut: false }))).toBe(false);
   expect(await codexQueueSupported({ path: "/new/codex", env: {} }, async () => ({ code: 0, out: "--thread <THREAD> --message <TEXT>", err: "", timedOut: false }))).toBe(true);
 });
+
+test("指定的模型、思考、Fast 和原机图片只传给本轮 Codex，不改变权限", async () => {
+  const cwd = await realpath(await directory());
+  const turns: unknown[] = [];
+  const provider = new CodexExecutorProvider(new CodexAdapter({ request: async (method, params) => {
+    if (method === "initialize") return {};
+    if (method === "model/list") return { data: [{ id: "fixture", supportedReasoningEfforts: [{ reasoningEffort: "high" }], additionalSpeedTiers: ["fast"] }] };
+    if (method === "turn/start") { turns.push(params); return { turn: { id: "one" } }; }
+    return { thread: { id, cwd, name: "test", status: "idle" } };
+  } }), "", new FakeCodexEventSource());
+  const executor = new NativeSessionContinuationExecutor({ stateDir: await directory(), attachmentWork: cwd, resolveAllowedPath: realpath,
+    providers: () => ({ codex: provider }), verifyCodex: async () => false, startDesktop: async () => null, writerHolder: async () => null });
+  const target = { agent: "codex" as const, session_id: id, cwd };
+  expect(await executor.inspect(target, true)).toMatchObject({ models: [{ id: "fixture", efforts: ["high"], fast: true }] });
+  const path = join(cwd, "图.png");
+  await writeFile(path, "图片夹具");
+  const outside = join(await directory(), "别处.png");
+  await writeFile(outside, "不能当作上传的附件");
+  expect(await executor.send({ ...target, message_id: crypto.randomUUID(), text: "看图", images: [outside] }, () => {})).toMatchObject({ status: "failed" });
+  await executor.send({ ...target, message_id: crypto.randomUUID(), text: "看图", settings: { model: "fixture", effort: "high", speed: "fast" }, images: [path] }, () => {});
+  expect(turns).toEqual([{ threadId: id, model: "fixture", effort: "high", serviceTier: "priority",
+    input: [{ type: "text", text: "看图", text_elements: [] }, { type: "localImage", path, detail: "high" }] }]);
+  await provider.stop();
+});
+
+test("只支持原设置的队列不能吞掉选择，Claude 恢复会话收到模型和思考强度", async () => {
+  const cwd = await realpath(await directory()), sent: unknown[] = [];
+  const provider = { readSession: async () => ({ cwd }), sendSessionMessage: async () => {},
+    inspectExternalSession: async () => ({ can_reply: true, delivery: "resume" }),
+    sendExternalSessionMessage: async (input: unknown) => { sent.push(input); return {}; } };
+  const executor = new NativeSessionContinuationExecutor({ stateDir: await directory(), resolveAllowedPath: realpath,
+    providers: () => ({ codex: provider, claude: provider } as any), verifyCodex: async () => false, startDesktop: async () => null,
+    writerHolder: async () => "terminal", queueSupported: async () => true, queue: async () => { sent.push("queue"); return { queued_id: "q" }; } });
+  const input = { cwd, session_id: id, text: "继续", message_id: crypto.randomUUID() };
+  expect(await executor.inspect({ ...input, agent: "codex" }, true)).toMatchObject({ delivery: "live" });
+  const blocked = await executor.send({ ...input, agent: "codex", settings: { speed: "standard" } }, () => {});
+  expect(blocked).toMatchObject({ status: "failed", reason: expect.stringContaining("只能沿用原设置") });
+  await executor.send({ ...input, message_id: crypto.randomUUID(), agent: "claude", settings: { model: "sonnet", effort: "high" } }, () => {});
+  expect(sent).toMatchObject([{ model: "sonnet", reasoningEffort: "high", prompt: "继续" }]);
+  expect(sent).toHaveLength(1);
+});
