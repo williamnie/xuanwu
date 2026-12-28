@@ -35,12 +35,13 @@ export interface Coder {
   looks?: boolean;
   /** 指定版本评审必须能实际强制只读。普通查问能力不能代替。 */
   readOnly?(cwd: string, job: string): boolean;
+  /** 能保证接回指定的那段对话，接不回就不动。没有的接得上就接，接不上带着之前的交代和结果新开一段。 */
   strictResume?: boolean;
   managedWrite?: boolean;
   /** false 是模型要在它自己那里定，派活时说了不算。 */
   models?: boolean;
   /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
-  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; managedEdit?: boolean; beforeContinuation?(): void | Promise<void>; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
+  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; managedEdit?: boolean; /** 真的动手之前再问一次准不准，不准就抛错。 */ beforeContinuation?(): void | Promise<void>; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
 }
 export interface CodeOptions {
   watchClock?: WatchClock;
@@ -189,7 +190,8 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           prompt: retry ? "刚才长时间没动静，玄武停掉了那一轮。请先核对已经做过的事，按之前的交代接着做；做完了就把结果说一遍。" : prompt,
           whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, speed: sheet.speed, step,
           ...(job.change && coder.managedWrite ? { managedEdit: true } : {}),
-          ...(job.change?.author || job.effect ? { requireExistingSession: true, beforeContinuation: job.effect?.beforeContinuation } : {}),
+          ...(job.effect ? { beforeContinuation: job.effect.beforeContinuation } : {}),
+          ...(coder.strictResume && (job.change?.author || job.effect) ? { requireExistingSession: true } : {}),
         }),
         retry() {
           if (job.change || job.effect || sheet.fixedReview || sheet.retried || sheet.ship || !sheet.thread) return false;
@@ -239,7 +241,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const { author, repository } = plan;
     try {
       const sheet = find(author.jobRef);
-      const coder = options.coders().find(one => one.id === author.agent && one.strictResume && !one.problem?.());
+      const coder = options.coders().find(one => one.id === author.agent && !one.problem?.());
       if (coder && !busy.has(author.jobRef) && sheet.mode === "change" && sheet.agent === author.agent && sheet.thread === author.thread
           && sheet.project === repository.root && door.enter(plan.cwd, "code", () => undefined) === sheet.cwd) return { sheet, coder };
     } catch { /* 原会话、路径或本机能力无法确认。 */ }
@@ -257,7 +259,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const { sheet, coder } = author, id = plan.nodeJobRef, noop = () => undefined;
     if (busy.size >= (options.most?.() ?? MOST)) throw new Busy("原作者现在正忙");
     return go({ id, mode: "change", ship: true, fixedReview: true, agent: coder.id, cwd: sheet.cwd, project: sheet.project,
-      task: "已批准的对外交付", whole: "固定范围的对外交付", loose: {}, thread: sheet.thread, model: sheet.model, effort: sheet.effort },
+      task: "已批准的对外交付", whole: prompt, loose: {}, thread: sheet.thread, model: sheet.model, effort: sheet.effort },
     coder, prompt, { id, task: "已批准的对外交付", progress: noop, effect: { beforeContinuation }, finish: (ok, why) => finish(ok ? undefined : why) });
   }
 
@@ -289,7 +291,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     // 在仓库的哪一层派都行，算账按整个仓库。
     const top = change ? undefined : git(cwd, "rev-parse", "--show-toplevel");
     const project = change?.before.root ?? (top?.ok ? top.out : cwd);
-    if (author && (!coder.strictResume || last?.thread !== author.thread || last.agent !== author.agent || last.project !== project || last.cwd !== cwd || last.mode !== mode)) {
+    if (author && (coder.strictResume && last?.thread !== author.thread || last?.agent !== author.agent || last.project !== project || last.cwd !== cwd || last.mode !== mode)) {
       throw new Refused("接不上原作者的那段会话，没派补做");
     }
     const other = [...busy.values()].find(one => one.project === project && one.mode === "change");
@@ -307,7 +309,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     // 同一张单的正文已经在这次的交代里，只带上次的补充和结果。
     const sameIssue = issueId !== undefined && last?.issueId === issueId;
     const previous = sameIssue ? last.issueNote : last?.task;
-    const before = last && !change ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。${previous ? `\n当时的交代：\n${previous}` : ""}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
+    const before = last && !(change && coder.strictResume) ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。${previous ? `\n当时的交代：\n${previous}` : ""}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
     const ship = mode === "change" ? `\n\n${change?.limit === "local" ? "这次不要提交。" : commitRule(job.task)}\n${change ? SHIP.none : SHIP[args.then as Then] ?? SHIP.none}` : "";
     const whole = `${PROMPT[mode]}${ship}${before}\n\n交代单：\n${task}`;
     const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;

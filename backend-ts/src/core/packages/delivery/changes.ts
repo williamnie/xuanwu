@@ -1,46 +1,29 @@
 import { randomUUID } from "node:crypto";
-import { redactSensitiveText } from "../../../util/redact.ts";
 import type { Core } from "../../core.ts";
 import type { JobState } from "../../package.ts";
 import { Refused } from "../../turn.ts";
 import type { Cause } from "../../gateRows.ts";
-import type { ChangeAuthor, ChangeFacts, ChangeLimit, ChangeObservation, ChangeTarget, ChangeTransport, OriginalSessionGuard } from "./changeTypes.ts";
+import type { ChangeFacts, ChangeObservation, ChangeTarget, ChangeTransport, OriginalSessionGuard } from "./changeTypes.ts";
+import { authorOf, bindingOf, type ChangeRow, editKeys, type EditReceipt, type Evidence, heldBack, letterOf, message, note, type Phase, type Repair, type Request, requestOf, subjectsOf, terminal, type Verdict } from "./changeRow.ts";
 import { createDeliveryStore, createChangeStore } from "./store.ts";
 import { REVIEW_UNCHECKED } from "../node/reviewRunner.ts";
-import { type ChangeCheck, checkCoverage, isChangeCheck, MAX_REQUIREMENTS, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
+import { checkCoverage, isChangeCheck, MAX_REQUIREMENTS, requirementsOf, reviewNeeded, testCommand } from "./changeChecks.ts";
 import type { EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { changeSnapshot } from "../../followup/takeovers.ts";
-import { candidateOf, originalFacts, factsKey, sameRepository, viewFacts, type Candidate } from "./changeEvidence.ts";
+import { candidateOf, carriedOver, originalFacts, factsKey, sameRepository, viewFacts, type Candidate } from "./changeEvidence.ts";
 import type { ChangeReceipt, ChangeReport } from "../node/deliveryChangeWire.ts";
 import { issueContinuation, sendIssueImages } from "./issueChange.ts";
 import { editStart } from "./remoteChanges.ts";
 import { ResultExtensions } from "./resultExtension.ts";
+import { MINUTE } from "../../clock.ts";
 import { askBeforeShip, changeScope, checkEditedRemote, parseTask } from "./changeRequest.ts";
 
-type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
-interface ChangeRow {
-  delivery_id: string; rev: number; version: number; phase: Phase; attempt_id: string; job_id: number;
-  request_json: string; candidate_id: string | null; reason: string | null; outcome_json: string | null;
-}
-interface Request {
-  source: "chat" | "issue" | "followup"; act: string; limit: ChangeLimit; original: string; task: string; error?: string;
-  resume?: ChangeAuthor; askBeforeShip?: boolean;
-  retest?: { source: EffectSource; rev: number; action: number };
-  takeover?: { fingerprint: string; actionId: number; session: OriginalSessionGuard; owns?: string[] };
-  target: ChangeTarget; args: Record<string, unknown>; issue?: { id: number; rev: number };
-  from: { todo?: number; byOwner: boolean; turn?: number };
-}
-interface Evidence { id: number; command: string; exitCode: number | null; at: number; coversCandidate: boolean }
-interface EditReceipt { ok: boolean; said: string; failure?: JobState["failure"]; agent?: string; thread?: string }
-interface Repair { author: ChangeAuthor; expected: Candidate; reason: string }
-interface Verdict { items: ChangeCheck["items"]; reviewId?: string }
-const requestOf = (row: ChangeRow): Request => JSON.parse(row.request_json) as Request;
-const message = (err: unknown, fallback: string) => err instanceof Refused ? err.message : fallback;
-const note = (text: string) => redactSensitiveText(text).slice(0, 4000);
-const terminal = (state: Phase) => state === "stopped" || state === "failed" || state === "blocked" || state === "delivered" || state === "manual";
-const editKeys = ["project", "machine", "agent", "model", "effort", "speed", "issueId", "issueRev"] as const;
+/** 做完这么久没人验，就停在那里告诉主人，别悄悄挂着。 */
+const UNCHECKED = 30 * MINUTE;
 export class Changes {
+  /** 从这一刻起才有人能验。刚开机、主脑没额度的时候都不算时间。 */
+  private awake: number;
   private readonly pending = new Set<string>();
   private readonly observations = new Map<string, Set<Promise<void>>>();
   private readonly abort = new AbortController();
@@ -51,6 +34,7 @@ export class Changes {
     createDeliveryStore(store);
     this.extensions = new ResultExtensions(core, transport);
     createChangeStore(store);
+    this.awake = core.clock.now();
   }
 
   open(task: string, args: Record<string, unknown>, act: string, from: Request["from"]): number {
@@ -58,7 +42,8 @@ export class Changes {
     const issue = typeof args.issueId === "number" && typeof args.issueRev === "number" && typeof args.issueTitle === "function"
       ? { id: args.issueId, rev: args.issueRev } : undefined;
     const source = issue ? "issue" : "chat";
-    const key = issue ? `change:issue:${issue.id}:${issue.rev}:${act}` : `change:chat:${act}`;
+    // 额度用完退回去再派的，还是那一次点头，得按上一个活分开。
+    const key = issue ? `change:issue:${issue.id}:${issue.rev}:${act}${typeof args.resumeIssueJob === "string" ? `:${args.resumeIssueJob}` : ""}` : `change:chat:${act}`;
     const gate = this.core.gate.row(Number(act.slice(1)));
     const cause = gate && JSON.parse(gate.cause) as Cause;
     const { limit, error } = changeScope(task, cause?.from === "owner" ? cause.words : "", args.then);
@@ -69,9 +54,7 @@ export class Changes {
     const resume = issue && issueContinuation(this.core, args.resumeIssueJob, issue.id, target, args.agent);
     const request: Request = { source, act, limit, original: task, ...parsed, target, args: workerArgs, from, issue, resume,
       askBeforeShip: askBeforeShip(task, cause?.from === "owner" ? cause.words : "") || undefined };
-    const row = this.reserve(key, request);
-    queueMicrotask(() => this.kick(row));
-    return row.job_id;
+    return this.reserve(key, request).job_id;
   }
   openTakeover(task: string, target: ChangeTarget, actionId: number, todo: number, rev: number, proof: { session: OriginalSessionGuard; fingerprint: string; owns?: string[] }): number {
     const gate = this.core.gate.row(actionId);
@@ -84,7 +67,6 @@ export class Changes {
       source: "followup", act: `A${actionId}`, ...parsed, original: task, target, limit: "local", args: {},
       from: { todo, byOwner: true }, takeover: { ...proof, actionId },
     });
-    queueMicrotask(() => this.kick(row));
     return row.job_id;
   }
   openRetest(todo: number, rev: number, action: number, task: string, source: EffectSource) {
@@ -93,7 +75,6 @@ export class Changes {
       source: "followup", act: 'A' + action, ...parseTask(task), original: task, limit: "local",
       target: { nodeId: source.nodeId, cwd: source.cwd }, args: {}, from: { todo, byOwner: false }, retest: { source, rev, action },
     });
-    queueMicrotask(() => this.kick(row));
     return row.delivery_id;
   }
   private reserve(key: string, request: Request): ChangeRow {
@@ -111,6 +92,7 @@ export class Changes {
         attempt, id, target.nodeId, `J${job}`, now, now);
       return this.row(id)!;
     });
+    queueMicrotask(() => this.kick(row));
     return row;
   }
   private row(id: string) { return this.core.store.get<ChangeRow>("select * from deliveries where delivery_id=? and kind='change'", id); }
@@ -145,16 +127,7 @@ export class Changes {
     const another = plan.kind === "push" && plan.profile.trigger === "manual" && requestOf(row).limit === "deploy";
     this.update(row, !passed ? "blocked" : another ? "ready" : "delivered", message);
   }
-  subjects() {
-    return this.core.store.all<ChangeRow & { updated_at: number }>(
-      `select * from deliveries where kind='change' and (phase not in ('delivered','manual','failed','stopped','blocked')
-        or delivery_id in (select delivery_id from deliveries where kind='change' order by updated_at desc limit 100)) order by updated_at desc`).map(row => {
-      const input = requestOf(row);
-      return { deliveryId: row.delivery_id, rev: row.rev, version: row.version, phase: row.phase, reason: row.reason,
-        title: input.original.split("\n", 1)[0], todo: input.from.todo, issue: input.issue?.id,
-        jobRef: `J${row.job_id}`, updatedAt: row.updated_at };
-    });
-  }
+  subjects() { return subjectsOf(this.core.store); }
   owns(id: number): boolean { return !!this.job(id); }
   currentJob(deliveryId: string) { return this.row(deliveryId)?.job_id; }
   canTakeover(nodeId: string) { return nodeId === "local" || this.transport.remoteChanges?.supports(nodeId) === true; }
@@ -232,16 +205,15 @@ export class Changes {
   }
 
   tick(): void {
-    for (const row of this.core.store.all<ChangeRow>("select * from deliveries where kind='change' and phase in ('preparing','editing','unknown','capturing','verifying','reviewing') order by updated_at limit 50")) this.kick(row);
+    for (const row of this.core.store.all<ChangeRow>("select * from deliveries where kind='change' and phase in ('preparing','editing','unknown','capturing','checking','verifying','reviewing') order by updated_at limit 50")) this.kick(row);
   }
   close(): void { this.abort.abort(); }
   private kick(row: ChangeRow): void {
     if (this.core.dead || this.pending.has(row.delivery_id)) return;
     if ((row.phase === "editing" || row.phase === "unknown") && requestOf(row).target.nodeId !== "local") { this.poll(row); return; }
-    if (row.phase === "editing") {
-      if (!this.core.jobs.active(row.job_id)) this.update(row, "unknown", "没有确认上次改动是否停下，先保留原记录");
-      return;
-    }
+    if (row.phase === "editing") { if (!this.core.jobs.active(row.job_id)) this.resume(row); return; }
+    if (row.phase === "unknown") return this.stopAgain(row);
+    if (row.phase === "checking") return this.unchecked(row);
     if (row.phase !== "preparing" && row.phase !== "capturing" && row.phase !== "verifying" && row.phase !== "reviewing") return;
     const id = row.delivery_id;
     this.pending.add(id);
@@ -252,6 +224,30 @@ export class Changes {
       if (now?.phase === "preparing" || now?.phase === "capturing") this.end(now, "blocked", message(error, "这次没能核对改动范围"));
       else if (now?.phase === "verifying" || now?.phase === "reviewing") this.finalize(now, "blocked", message(error, "最后没能核对待交付版本"));
     }).finally(() => this.pending.delete(id));
+  }
+  /** 改到一半玄武重启了：回到原来那段对话接着干。接不上才说不清楚。 */
+  private resume(row: ChangeRow): void {
+    const request = requestOf(row), attempt = this.attempt(row);
+    // 接手和复测的准许可能在关着的时候收回了，收回了就不接着改。
+    if (attempt?.baseline_json && !attempt.stop_requested && (!request.takeover && !request.retest || this.currentIssue(row, request))) try {
+      if (this.core.jobs.resumeReserved(row.job_id, {
+        change: bindingOf(row, JSON.parse(attempt.baseline_json), attempt.repair_json ? JSON.parse(attempt.repair_json) : undefined),
+        observe: fact => this.observe(row, fact), finish: (ok, result, failure) => this.completed(row, ok, result, failure),
+      })) return;
+    } catch (error) { console.error(`[core] J${row.job_id} 重启后没接上`, error); }
+    this.update(row, "unknown", "玄武重启过，接不上原来的会话，不知道它停了没有。改动留在原目录，叫停这件，项目才让出来");
+  }
+  /** 叫停过、还没确认的，隔一会儿再停一次，停住了项目就让出来。 */
+  private stopAgain(row: ChangeRow): void {
+    const now = Date.now();
+    if (!this.attempt(row)?.stop_requested || !this.core.jobs.active(row.job_id) || now - (this.polled.get(row.attempt_id) ?? 0) < 30_000) return;
+    this.polled.set(row.attempt_id, now);
+    void this.stopJob(row.job_id).then(() => this.core.changed(), () => undefined);
+  }
+  private unchecked(row: ChangeRow): void {
+    const { clock, loop } = this.core, now = clock.now();
+    if (loop.quotaPaused) this.awake = now;
+    else if (now - Math.max(row.updated_at, this.awake) > UNCHECKED) this.finalize(row, "blocked", "改完半小时了，还没人验，先停在这里。改动留在原目录");
   }
   private link(row: ChangeRow) {
     return { deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: requestOf(row).target.nodeId, jobRef: `J${row.job_id}` };
@@ -267,16 +263,14 @@ export class Changes {
   }
   private remoteResult(row: ChangeRow, receipt: ChangeReceipt) {
     if (this.core.dead) return;
-    const current = this.row(row.delivery_id), { store, clock } = this.core;
+    const current = this.row(row.delivery_id), { store } = this.core;
     if (!current || current.attempt_id !== row.attempt_id || current.rev !== row.rev || !["editing", "unknown"].includes(current.phase)) return;
     const stopping = !!this.attempt(current)?.stop_requested;
     if (receipt.state === "unknown" || stopping && receipt.state === "running") {
       if (current.phase === "editing") this.update(current, "unknown", receipt.state === "unknown" ? receipt.reason ?? "原电脑还没回改动结果" : "还没确认停下");
     } else if (stopping || receipt.state === "stopped") {
       store.tx(() => {
-        if (!this.update(current, "stopped", "原电脑已回话，工作区保留")) return;
-        store.run("update jobs set state='stopped',ended_at=? where id=? and state='running'", clock.now(), row.job_id);
-        store.run("delete from delivery_claims where attempt_id=?", row.attempt_id);
+        if (this.update(current, "stopped", "原电脑已回话，工作区保留")) this.release(row);
       });
     } else if (receipt.state === "notStarted") this.end(current, "blocked", receipt.reason ?? "执行机没有开工");
     else if (receipt.state === "done") this.completed(current, receipt.ok, receipt.said, undefined, receipt);
@@ -285,6 +279,12 @@ export class Changes {
     this.core.changed();
   }
 
+  /** 确认停下了：活算停，项目让出来。 */
+  private release(row: ChangeRow): void {
+    const { store, clock } = this.core;
+    store.run("update jobs set state='stopped',ended_at=? where id=? and state='running'", clock.now(), row.job_id);
+    store.run("delete from delivery_claims where attempt_id=?", row.attempt_id);
+  }
   private update(row: ChangeRow, phase: Phase, reason: string | null = null): boolean {
     const { store, clock } = this.core, now = clock.now();
     if (!store.run("update deliveries set phase=?,reason=?,version=version+1,updated_at=? where delivery_id=? and rev=? and version=? and attempt_id=?",
@@ -326,7 +326,7 @@ export class Changes {
     const retest = request.retest?.source;
     if (retest && (preflight?.remoteBefore !== retest.oid || !repair && (before.dirty.length || before.head !== retest.oid ||
       !sameRepository(before, { ...before, ...retest.repository })))) return this.end(row, "blocked", "复测版本或工作区已变，没开始补做");
-    const author = repair?.author ?? retest?.author ?? request.resume;
+    const author = authorOf(request, repair);
     const takeover = request.takeover;
     if (takeover && (!repair && changeSnapshot(before) !== takeover.fingerprint || !request.from.todo ||
       !await core.takeovers?.mayLaunch(request.from.todo, takeover.actionId, takeover.session.checkpoint))) {
@@ -359,10 +359,9 @@ export class Changes {
       if (outcome) this.remoteResult(reserved, outcome);
       return;
     }
-    const bound = { deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: target.nodeId, before, limit, author };
     const args = { ...request.args, project: target.cwd, ...materials };
     try {
-      core.jobs.launchReserved(row.job_id, { task, args, turn: request.from.turn, change: bound,
+      core.jobs.launchReserved(row.job_id, { task, args, turn: request.from.turn, change: bindingOf(row, before, repair),
         observe: fact => this.observe(reserved, fact), finish: (ok, result, failure) => this.completed(reserved, ok, result, failure) });
     } catch (error) { this.end(reserved, "failed", message(error, "编辑器没能开工")); }
     core.changed();
@@ -438,14 +437,9 @@ export class Changes {
     }
     const outbound = await checkEditedRemote(this.transport, target, after, attempt.profile_json);
     if (this.core.dead) return;
-    const owned = request.takeover?.owns, candidate: Candidate = { ...candidateOf(before, after, paths, owned), outbound };
-    const reason = outbound === "changed" ? "编辑期间远端分支或推送目标已变化，交付先停下"
-      : !receipt.ok ? receipt.failure?.problem || "原执行者说没做成" : candidate.mixed.length ? "和主人原有改动混在一起，不能交付"
-      : owned && candidate.paths.some(path => !owned.includes(path)) ? "改动超出已核实的接手范围，先保留现场"
-      : limit === "local" && before.head !== after.head ? "主人说不要提交，但提交号变了"
-      : limit !== "local" && candidate.paths.length && (!after.head || after.head === before.head ||
-        after.dirty.some(file => !before.dirty.some(old => old.path === file.path))) ? "有改动还没提交，只保留在这台"
-      : undefined;
+    const owned = request.takeover?.owns, carried = request.resume ? carriedOver(this.core.store, request.resume.jobRef, before) : [];
+    const candidate: Candidate = { ...candidateOf(before, after, paths, owned, carried), outbound };
+    const reason = heldBack({ request, receipt, before, after, candidate });
     const { store, clock } = this.core, now = clock.now(), candidateId = randomUUID();
     const saved = store.tx(() => {
       if (!this.update(row, reason ? "blocked" : "checking", reason ?? null)) return false;
@@ -454,7 +448,9 @@ export class Changes {
       store.run("update delivery_attempts set candidate_id=? where attempt_id=?", candidateId, row.attempt_id);
       store.run("update delivery_evidence set candidate_id=? where attempt_id=? and candidate_id is null", candidateId, row.attempt_id);
       store.run("delete from delivery_claims where attempt_id=?", row.attempt_id);
-      this.mail(row, reason ?? (outbound === "unknown" ? "改动已取证，等逐条验收。暂时核实不了实际远端。" : "改动已取证，等逐条验收。"), receipt.said);
+      const job = { ref: `J${row.job_id}`, state: receipt.ok ? "done" : "failed", ok: receipt.ok, progress: "", result: receipt.said, failure: receipt.failure };
+      const queued = !!request.issue && outbound !== "changed" && this.core.each(pack => pack.changeEnded?.(job)).includes(true);
+      this.mail(row, reason ?? (outbound === "unknown" ? "改动已取证，等逐条验收。暂时核实不了实际远端。" : "改动已取证，等逐条验收。"), receipt.said, queued);
       return true;
     });
     if (saved) { this.core.changed(); this.core.loop.kick(); }
@@ -545,19 +541,18 @@ export class Changes {
     core.loop.kick();
   }
 
-  private mail(row: ChangeRow, text: string, said?: string): void {
+  private mail(row: ChangeRow, text: string, said?: string, quiet = false): void {
     const { core } = this, { store, clock } = core;
     store.run("update jobs set state=?,result=?,ended_at=? where id=? and state='running'",
       this.row(row.delivery_id)?.phase === "failed" ? "failed" : "done", text, clock.now(), row.job_id);
+    if (quiet) return; // 看板已经退回去排队，到点接着做，不用谁来处理
     const from = requestOf(row).from;
     const view = this.forJob(row.job_id);
     const checks = view?.phase === "checking" ? JSON.stringify({
       deliveryId: row.delivery_id, rev: row.rev, candidateId: view.candidateId, attemptId: row.attempt_id,
       requirements: view.requirements, files: view.candidate?.paths, evidence: view.evidence,
     }) : undefined;
-    core.inbox.put({ who: "result", name: `活 J${row.job_id}`, channel: "code", key: `change:${row.attempt_id}`, todo: from.todo, followsUp: from.byOwner,
-      body: [text, said && `执行器说：${said}`, checks && `验收依据：${checks}`].filter(Boolean).join("\n"),
-      note: checks ? "先对照验收依据用 record_delivery_check，模型自报不能给自己验收" : "这是改动阶段的回信，不能当作验收通过或对外操作的许可" });
+    core.inbox.put({ who: "result", name: `活 J${row.job_id}`, channel: "code", key: `change:${row.attempt_id}`, todo: from.todo, followsUp: from.byOwner, ...letterOf(text, said, checks) });
   }
 
   private end(row: ChangeRow, phase: "blocked" | "failed", reason: string): void {
@@ -582,7 +577,13 @@ export class Changes {
       const confirmed = !this.core.dead && this.row(row.delivery_id)?.phase === "stopped";
       return { confirmed, text: confirmed ? `J${id} 已确认停下，原目录保留` : `J${id} 尚未确认停下，连到原机再查` };
     }
-    if (row.phase === "unknown") return { confirmed: false, text: `J${id} 尚未确认停下` };
+    this.core.store.run("update delivery_attempts set stop_requested=1 where attempt_id=?", row.attempt_id);
+    if (row.phase === "unknown") {
+      const found = this.core.jobs.active(id) ? await this.core.jobs.stopRegistered(id)
+        : { confirmed: true, text: `J${id} 停了，项目让出来了。玄武重启过，看不到原来的进程，再派之前先看一眼那个目录还有没有在改` };
+      if (found.confirmed && !this.core.dead) this.core.store.tx(() => { if (this.update(row, "stopped")) this.release(row); });
+      return found;
+    }
     const asking = this.core.store.tx(() => this.update(row, "stopped") ? this.row(row.delivery_id) : undefined);
     if (!asking) return { confirmed: false, text: `J${id} 状态变了，请重新核对` };
     if (row.phase === "ready" && this.core.effects) return this.core.effects.stopDelivery(row.delivery_id, id);
@@ -590,10 +591,7 @@ export class Changes {
     const result = row.phase === "editing" ? await this.core.jobs.stopRegistered(id)
       : child ? await this.stopReview(child) : { confirmed: true, text: `J${id} 已停` };
     if (!this.core.dead) this.core.store.tx(() => {
-      if (result.confirmed) {
-        this.core.store.run("update jobs set state='stopped',ended_at=? where id=? and state='running'", this.core.clock.now(), id);
-        this.core.store.run("delete from delivery_claims where attempt_id=?", row.attempt_id);
-      } else this.update(asking, "unknown", result.text);
+      if (result.confirmed) this.release(row); else this.update(asking, "unknown", result.text);
     });
     return result;
   }

@@ -41,6 +41,15 @@ export class Jobs {
     if (this.live(id)) this.running.set(id, active);
   }
 
+  /** 重启前派出去、由别处管着的活，接着干。接不上就返回 false，原样留着。 */
+  resumeReserved(id: number, options: { change: ChangeBinding; observe(fact: ChangeObservation): void; finish(ok: boolean, result: string, failure?: JobState["failure"]): void }): boolean {
+    const row = this.row(id);
+    if (row.state !== "running" || this.running.has(id)) return false;
+    const again = this.workers.get(row.kind)?.resume?.({ ...this.wires(id), task: row.task, ...options });
+    if (again) this.running.set(id, again);
+    return !!again;
+  }
+
   active(id: number): boolean { return this.running.has(id); }
   forget(id: number): void { this.running.delete(id); }
 
@@ -87,12 +96,13 @@ export class Jobs {
     const row = this.row(id);
     if (!row) throw new Refused(`没有 J${id}`);
     const { t } = this.core;
-    if (row.state !== "running") return { confirmed: true, text: t("J{0} 本来就没在跑", id) };
-    this.core.store.run("update jobs set state='stopped', ended_at=? where id=?", this.core.clock.now(), id);
+    // 上次没确认停下的还留着，再停一次照样去问，不能说它本来就没在跑。
+    if (row.state !== "running" && !this.running.has(id)) return { confirmed: true, text: t("J{0} 本来就没在跑", id) };
+    if (row.state === "running") this.core.store.run("update jobs set state='stopped', ended_at=? where id=?", this.core.clock.now(), id);
     let left: number | string;
     try { left = await this.running.get(id)?.stop() ?? t("没收到执行器的回话"); }
     catch { left = t("执行器没有回话，可能还在跑"); }
-    finally { this.running.delete(id); }
+    if (left === 0) this.running.delete(id);
     if (left === 0) return { confirmed: true, text: t("J{0} 停了{1}", id, row.progress ? t("，停在：{0}", progressText(t, row.progress)) : "") };
     const why = typeof left === "string" ? left : t("还剩 {0} 个进程没退出", left);
     const text = t("J{0} 未确认停下：{1}", id, why.replace(/[\r\n]+/g, " ").slice(0, 150));

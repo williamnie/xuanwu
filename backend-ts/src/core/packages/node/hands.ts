@@ -120,7 +120,7 @@ export async function openHands(o: HandsOptions) {
           readOnly: coders.filter(one => one.looks !== false && !one.problem?.() && one.readOnly?.(work, "review-check") === true).map(one => one.id),
           managedWrite: coders.filter(one => one.managedWrite && !one.problem?.()).map(one => one.id),
           issueImages: true, remoteFacts: true, commitEvidence: true, createdFileEvidence: true,
-          effects: coders.some(one => one.strictResume && !one.problem?.()) ? ["push", ...(verifyRelease.configured ? ["deploy" as const] : [])] : [] } };
+          effects: coders.some(one => !one.problem?.()) ? ["push", ...(verifyRelease.configured ? ["deploy" as const] : [])] : [] } };
     },
     inspectTarget: (ask: unknown, log: Log, signal?: AbortSignal, current = rules()) =>
       inspectTarget(ask, { home, work, rules: current, now: o.now, log, signal }),

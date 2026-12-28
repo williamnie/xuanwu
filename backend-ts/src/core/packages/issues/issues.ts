@@ -16,7 +16,7 @@ import type { Projects } from "../projects/book.ts";
 import { Book, type Draft, idOf, type Issue, refOf, type Status, STATUS, type Then } from "./book.ts";
 import { issuePhone } from "./phone.ts";
 import { detailOf, type IssueRun, stepsOf } from "./runs.ts";
-import { issueNumber } from "./number.ts";
+import { archived } from "./archive.ts";
 import { nameOf, ownerReason, quota, type Wait, waiting } from "./quota.ts";
 import { manualDraft } from "./issueDraft.ts";
 
@@ -315,31 +315,10 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   const card = (one: Issue): BoardIssue => ({
     id: one.id, ref: refOf(one.id), ...(one.files.length ? { imageCount: one.files.length } : {}), title: one.title, status: one.status, ...seen(one), projectId: projectId(one.bind) ?? undefined, by: one.by, agent: one.agent, speed: one.speed, then: one.then, after: one.after.map(refOf), note: clip(ownerReason(one, reason(one), translate(), () => book.waits(), o.now()), 200), job: one.job, running: running(one), at: one.updated,
   });
-  /** 每栏单独往前翻。同一批的时间可能一样，再按编号断开。 */
-  function archive(status: ArchiveStatus, params = new URLSearchParams()): ArchivePage {
-    const q = params.get("q")?.trim() ?? "", conditions = ["status=?"], values: Array<string | number> = [status];
-    const project = params.get("project");
-    if (project === "other") conditions.push("bind is null");
-    else if (project) {
-      if (!/^[1-9]\d*$/.test(project) || !Number.isSafeInteger(Number(project))) throw new Refused("项目编号不对");
-      const ids = o.projects?.()?.bindings(Number(project)) ?? [Number(project)];
-      conditions.push("bind in (select value from json_each(?))");
-      values.push(JSON.stringify(ids));
-    }
-    if (params.has("at") || params.has("id")) {
-      const at = Number(params.get("at")), id = Number(params.get("id"));
-      if (!params.has("at") || !Number.isSafeInteger(at) || !Number.isSafeInteger(id) || id <= 0) throw new Refused("翻页位置不对");
-      conditions.push("(updated_at,id) < (?,?)");
-      values.push(at, id);
-    }
-    if (q) {
-      const id = issueNumber(q);
-      conditions.push(id === undefined ? "instr(lower(title),lower(?))>0" : "id=?");
-      values.push(id ?? q);
-    }
-    const rows = book.where(`${conditions.join(" and ")} order by updated_at desc, id desc limit 21`, ...values);
-    return { issues: rows.slice(0, 20).map(card), more: rows.length > 20 };
-  }
+  const archive = (status: ArchiveStatus, params?: URLSearchParams): ArchivePage => {
+    const { rows, more } = archived(book, status, id => o.projects?.()?.bindings(id), params);
+    return { issues: rows.map(card), more };
+  };
   function board(): Board {
     const done = archive("done"), cancelled = archive("cancelled");
     const live = book.where("status not in ('done','cancelled') order by case when status='queued' then queued_at end, id");
@@ -428,6 +407,13 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
       if (defer(one, job)) return { deferred: true };
       over(one, job);
       return `这是 ${refOf(one.id)} 的活。${job.ok ? "先用 use_skill 看 issue-loop 的“做完了”，逐条验收，该派复查的等回信再定" : "没做成，看看卡在哪"}：过了，move_issue 挪到 done，note 写怎么验的；漏了或者能再试，挪回 queued，note 写要补什么；要主人拿主意，挪到 needs_user，note 写要他定什么。然后把结果告诉主人`;
+    },
+    changeEnded(job) {
+      const [one] = book.where("job=? and status='doing'", job.ref);
+      if (one && defer(one, job)) return true;
+      book.tried(job.ref); // 没卡在额度上，这家能用，后面的照常派
+      queueMicrotask(pump);
+      return false;
     },
     halt(todo) {
       const list = book.where("status='queued'").filter(one => todo === undefined || one.todo === todo);

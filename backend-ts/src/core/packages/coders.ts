@@ -284,6 +284,8 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       if ((id === "codex" || id === "antigravity") && asked.images?.length) {
         input.images = asked.images.map(path => ({ type: "localImage", path, detail: "high" }));
       }
+      // 接回指定对话的，由执行层在开口之前问；别的在这里问。
+      if (!asked.requireExistingSession) await asked.beforeContinuation?.();
       try {
         know((await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread },
           ...(asked.requireExistingSession ? { requireExistingSession: true, beforeContinuation: asked.beforeContinuation } : { freshSessionPrompt: clean(whole) }) }) : provider.run(input))).session);
