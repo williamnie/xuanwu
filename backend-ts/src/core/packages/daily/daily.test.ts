@@ -359,3 +359,46 @@ test("帮手临时不可用时明细可读，五分钟后补出摘要，不重�
   expect(pack.page.show(dayKey(s.yesterday)).groups[0].lines).toHaveLength(1);
   expect(pack.page.view().revision).toBeGreaterThan(revision);
 });
+
+test("标题混淆部署环境时舍弃标题，保留有依据的整日归纳，已恢复的测试不进待确认", async () => {
+  const s = setup(rows => {
+    const local = rows.find(row => row.result.includes("重跑"))!.id;
+    const other = rows.find(row => row.result.includes("没部署"))!.id;
+    return [
+      { title: "两台机器都已部署", lead: "都更新了", ids: [local, other] },
+      { kind: "progress", label: "网页", text: "本机页面已更新。", ids: [local] },
+      { kind: "pending", label: "远端", text: "提醒功能还没部署。", ids: [other] },
+    ];
+  });
+  s.session("本机", "网站", "codex", "a", s.yesterday, ["部署", "本机页面已更新。1 项测试失败后单独重跑通过。"]);
+  s.session("本机", "网站", "claude", "b", s.yesterday, ["提醒", "提醒功能还没部署。"]);
+  s.connect("本机");
+  const pack = s.boot();
+  await pack.tick();
+  const { report } = pack.page.show(dayKey(s.yesterday));
+  expect(report.title).not.toContain("两台机器");
+  expect(report.lead).not.toContain("都更新了");
+  expect(report.progress).toEqual([{ label: "网页", text: "本机页面已更新。" }]);
+  expect(report.pending).toEqual([{ label: "远端", text: "提醒功能还没部署。" }]);
+});
+
+test("重启时补写空摘要，不覆盖有效摘要，也不重复写当天明细", async () => {
+  const s = setup(() => [{ title: "导出完成", lead: "可下载", ids: [0] },
+    { kind: "progress", label: "网站", text: "报表已导出", ids: [0] }]);
+  s.session("本机", "网站", "codex", "demo", s.yesterday, ["查报表", "导出成功"]);
+  s.connect("本机");
+  const pack = s.boot();
+  await pack.tick();
+  pack.close();
+  const db = new Database(join(s.dir, "daily/daily.db"));
+  db.run("update digests set body=null");
+  db.close();
+  const next = s.boot();
+  await next.tick();
+  const page = next.page.show(dayKey(s.yesterday));
+  expect(page.report.title).toBe("导出完成");
+  expect(page.groups[0].lines).toHaveLength(1);
+  next.close();
+  await s.boot().tick();
+  expect(s.sent).toHaveLength(2);
+});
