@@ -91,7 +91,7 @@ export function projectEditor(tools: ProjectTools) {
         : tag("div", "lab-actions", {}, edit("name", t("rename")),
           button(one.hidden ? t("showAgain") : t("hide"), () => set(one, { hidden: !one.hidden }), { small: true, title: t("hideHint") }))),
       places(one), how(one), ...(release ? [release] : []));
-    profile.replaceChildren(tag("div", "lab-actions", {},
+    profile.replaceChildren(tag("div", "lab-actions", {}, tag("h2", "", {}, t("spaceProfile")),
       button(t("draftProfile"), () => tools.send({ act: "draft", project: one.id }), { small: true, title: t("draftHint") })),
       ...(card ? fields().map(row => entry(one, row)) : failed ? [] : [note(t("loadingProfile"))]));
     if (draft !== undefined) {

@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 import { t, zh, locale, localize, machineName, preference, setLanguage, usd, type Language, type Message } from "./i18n.ts";
 import { button, clockText, code, dayText, editor as fieldEditor, type Kid, note, paint, prose, qrCode, row, section, tag } from "./dom.ts";
-import type { ProjectsView } from "../packages/projects/projects.ts";
+import { projectSettings } from "./projectSettings.ts";
+import type { ProjectDetail, ProjectsView } from "../packages/projects/projects.ts";
 import { usagePanel } from "./usagePanel.ts";
 import { voicePanel } from "./voicePanel.ts";
 import { modelPanel } from "./modelPanel.ts";
@@ -9,13 +10,14 @@ import type { State } from "./state.ts";
 import { accountFlow, isAccount, toolsTab } from "./setupPanel.ts";
 
 const items = () => [
-  ["models", t("models")], ["tools", t("tools")], ["plugins", t("plugins")], ["devices", t("devices")], ["language", t("language")], ["grant", t("permissions")], ["memory", t("memory")],
+  ["models", t("models")], ["tools", t("tools")], ["plugins", t("plugins")], ["devices", t("devices")], ["projects", t("projects")], ["language", t("language")], ["grant", t("permissions")], ["memory", t("memory")],
   ["skills", t("skills")], ["mcp", "MCP"], ["files", t("files")], ["usage", t("usage")], ["journal", t("journal")], ["world", t("world")],
 ] as const;
 type Tab = ReturnType<typeof items>[number][0];
 
 export function settingsItems(s: State) {
   return items().filter(([id]) => {
+    if (id === "projects") return !!s.pages?.some(page => page.id === "projects");
     if (id === "world") return !s.real;
     if (id === "tools") return !!s.setup;
     if (id === "models" || id === "mcp" || id === "files") return !!s[id];
@@ -23,10 +25,10 @@ export function settingsItems(s: State) {
   });
 }
 
-/** 左边只摆六组，组里的分类排在正文上头。每个分类的网址不变。 */
+/** 左边按用途分组，组里的分类排在正文上头。每个分类的网址不变。 */
 export function settingsGroups(s: State) {
   const items = settingsItems(s);
-  const groups: Array<[string, string, Tab[]]> = [["model", t("groupModels"), ["models", "usage"]], ["connect", t("groupConnect"), ["plugins", "tools", "devices"]], ["rules", t("groupRules"), ["grant", "files"]],
+  const groups: Array<[string, string, Tab[]]> = [["model", t("groupModels"), ["models", "usage"]], ["connect", t("groupConnect"), ["plugins", "tools", "devices"]], ["projects", t("projects"), ["projects"]], ["rules", t("groupRules"), ["grant", "files"]],
     ["memory", t("groupMemory"), ["memory", "skills"]], ["general", t("groupGeneral"), ["language"]], ["advanced", t("groupAdvanced"), ["mcp", "journal", "world"]]];
   return groups.map(([id, name, tabs]) => ({ id, name, items: tabs.flatMap(tab => items.filter(([one]) => one === tab)) })).filter(one => one.items.length);
 }
@@ -43,6 +45,7 @@ export function needsAttention(s: State): boolean {
 }
 
 interface Actions {
+  projectDetail(id: number): Promise<ProjectDetail | undefined>;
   ask(path: string, body: unknown, report?: (text: string) => void): Promise<Record<string, unknown> | undefined>;
   post(path: string, body: unknown): Promise<boolean>;
   syncLanguage(): void;
@@ -52,7 +55,7 @@ interface Actions {
   begin(): void;
 }
 
-export function settingsPanel({ ask, post, go, render, syncLanguage, begin }: Actions) {
+export function settingsPanel({ ask, post, go, render, syncLanguage, begin, projectDetail }: Actions) {
   const nav = tag("nav", "lab-categories");
   const body = tag("div", "lab-settings-body");
   const heading = tag("header", "lab-section", { "aria-live": "polite" });
@@ -60,7 +63,12 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin }: Ac
   const within = tag("nav", "ds-tabs lab-settings-tabs");
   const root = tag("section", "lab-settings", {}, nav, heading, tag("div", "lab-settings-main", {}, within, body), next);
   root.hidden = true;
-  let current: Tab | "projects" | undefined;
+  const directory = projectSettings({
+    go, detail: projectDetail,
+    send: body => post("page", { id: "projects", ...body }),
+    release: body => ask("page", { id: "projects", ...body }),
+  });
+  let current: Tab | undefined;
   let editing = "";
   let looked = false;
   /** 刚配的那台。凭据只在这里露一次，连上或者收起就没了。 */
@@ -143,7 +151,7 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin }: Ac
   const editor = (id: string, title: string, value: string, rows: number, save: (text: string) => Promise<boolean>) =>
     fieldEditor(id, title, value, rows, save, () => { editing = ""; render(); });
 
-  function show(s: State, selected: Tab | undefined, draft?: string) {
+  function show(s: State, selected: Tab | undefined, draft?: string, where = "") {
     const tab = s.onboarding ?? selected;
     guide(s.onboarding);
     if (pairing && s.devices.some(device => device.name === pairing!.name && !device.waiting)) pairing = undefined;
@@ -193,6 +201,11 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin }: Ac
       }
       case "projects": {
         const view = s.pages.find(page => page.id === "projects")?.view as ProjectsView | undefined;
+        if (!s.onboarding && view) {
+          draw(null, () => [directory.root]);
+          if (directory.show(view, where)) body.scrollTop = 0;
+          break;
+        }
         draw(view, () => [section(t("projects"), (view?.projects ?? []).map(one =>
           row(one.name, one.places.map(place => note(machineName(place.machine) + " · " + place.path)),
             [...(view!.agents.length && !one.hidden ? [agentPicker(one, view!)] : []), button(one.hidden ? t("unhide") : t("hide"), () => post("page", { id: "projects", act: "set", project: one.id, set: { hidden: !one.hidden } }), { small: true })], one.hidden)),

@@ -1,11 +1,9 @@
 import type { BoardIssue, Status } from "../packages/issues/issues.ts";
-import { projectRoute } from "./projectScope.ts";
 import { issueNumber } from "../packages/issues/number.ts";
 import type { ProjectRow } from "../packages/projects/projects.ts";
 
 export function dockMode(page: string, item: string) {
   if (page === "home" || page === "chat") return page;
-  if (page === "projects" && projectRoute(item)) return "project";
   return page === "issues" && /^\d+$/.test(item) && Number(item) > 0 ? "issue" : "float";
 }
 
@@ -23,6 +21,6 @@ export function workspaceMatches(query: string, issues: Pick<BoardIssue, "id" | 
     ...issues.filter(one => id !== undefined ? one.id === id : [one.title, one.project].some(text => text.toLowerCase().includes(word)))
       .map(one => ({ path: `issues/${one.id}`, title: one.title, meta: `#${one.id} · ${one.project}` })),
     ...projects.filter(one => !one.hidden && one.name.toLowerCase().includes(word))
-      .map(one => ({ path: `projects/${one.id}`, title: one.name, meta: "" })),
+      .map(one => ({ path: `settings/projects/${one.id}`, title: one.name, meta: "" })),
   ];
 }

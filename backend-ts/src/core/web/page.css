@@ -178,7 +178,7 @@
 .lab-board-bar .ds-input { box-sizing: border-box; flex: 1; height: var(--button-height); max-width: 200px; min-width: min(120px, 100%); }
 .lab-board-bar > .lab-actions { align-items: center; flex: 1 1 auto; min-width: 0; }
 .lab-board-bar .spacer { flex: 1; }
-.lab-bulk { align-items: center; border-bottom: 1px solid var(--border-color); display: grid; gap: var(--space-2); grid-template-columns: 1fr 1fr; padding: var(--space-2) var(--space-3); }
+.lab-bulk { align-items: center; border-bottom: 1px solid var(--border-color); display: grid; gap: var(--space-2); grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--space-2) var(--space-3); }
 .lab-bulk .lab-limit { grid-column: 1 / -1; }
 .lab-bulk label, .lab-card-head .lab-issue-ref { align-items: center; display: flex; gap: var(--space-1-5); }
 .lab-board input[type="checkbox"] { accent-color: var(--primary); cursor: pointer; margin: 0; }
@@ -199,7 +199,7 @@
 .lab-limit-machine { align-items: center; }
 .lab-limit-machine select.ds-input { width: auto; }
 .lab-hint { border-left: 2px solid var(--warning); display: flex; flex-direction: column; gap: var(--space-2); padding-left: var(--space-3); }
-.lab-columns { display: grid; flex: 1; gap: var(--space-2-5); grid-template-columns: repeat(6, minmax(200px, 1fr)); min-height: 0; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.lab-columns { display: grid; flex: 1; gap: var(--space-2-5); grid-template-columns: repeat(6, minmax(158px, 1fr)); min-height: 0; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .lab-column { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-md); display: flex; flex-direction: column; min-height: 0; transition: background-color 140ms ease, border-color 140ms ease; }
 .lab-column[data-drop='yes'] { border-color: color-mix(in srgb, var(--primary) 58%, var(--border-color)); }
 .lab-column[data-drop='yes'][data-over] { background: color-mix(in srgb, var(--primary) 7%, var(--bg-secondary)); }
@@ -445,7 +445,7 @@
 .lab-settings-body .ds-btn, .lab-actions .ds-btn { max-width: 100%; white-space: normal; min-height: var(--button-height); height: auto; }
 .lab-settings-body .ds-btn--sm, .lab-actions .ds-btn--sm { min-height: 28px; }
 .lab-board .ds-chip-select, .lab-side .ds-chip-select { max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
-.lab-bulk .ds-btn { white-space: nowrap; padding-inline: var(--space-1-5); }
+.lab-bulk .ds-btn { height: auto; min-height: 28px; white-space: normal; padding-inline: var(--space-1-5); }
 @media (max-width: 760px) {
   .lab-settings-body .lab-row > .lab-actions { flex-basis: 100%; }
   .lab-usage .ds-tabs button { padding-inline: var(--space-1); }

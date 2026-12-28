@@ -41,7 +41,7 @@ export function sidebar(tools: { go(id: string): void; searchTalk(query: string)
   function results() {
     const matches = workspaceMatches(query.value, issues, projects);
     hits.replaceChildren(...matches.map(({ path, title, meta }) => {
-      const hit = tag("button", "ds-nav-item", { type: "button" }, tag("span", "t", {}, title), note(meta || t("projects")));
+      const hit = tag("button", "ds-nav-item", { type: "button" }, tag("span", "t", {}, title), note(meta || t("spaceSettings")));
       hit.onclick = () => select(path);
       return hit;
     }));
@@ -84,17 +84,8 @@ export function sidebar(tools: { go(id: string): void; searchTalk(query: string)
       issues = board?.issues ?? [];
       projects = registered?.projects ?? [];
       if (dialog.open) results();
-      const visible = projects.filter(one => !one.hidden);
-      const selected = visible.find(one => active === "projects/" + one.id);
-      const recent = visible.slice(0, 5);
-      if (selected && !recent.includes(selected)) recent[4] = selected;
-      const shortcuts = recent.map(({ id, name }) => ({ id: "projects/" + id, text: name, icon: "folder" }));
-      const group = places.find(one => one.id === "projects");
-      paint(views, [active, places, shortcuts], () => [...places.filter(one => one !== group).map(one => item(one, active === one.id,
-        one.count ? tag("span", "lab-badge", { title: t("waitingForYou", one.count) }, numberText(one.count)) : null)),
-        group && tag("div", "lab-nav-projects", {},
-          tag("div", "lab-project-label", {}, tag("span", "", {}, t("projects")), item({ ...group, text: t("allProjects"), icon: "chevron-right" }, active === group.id)),
-          ...shortcuts.map(one => item(one, active === one.id)))]);
+      paint(views, [active, places], () => places.map(one => item(one, active === one.id,
+        one.count ? tag("span", "lab-badge", { title: t("waitingForYou", one.count) }, numberText(one.count)) : null)));
       paint(set, [active === settings.id, settings], () => [item(settings, active === settings.id, settings.attention && tag("span", "lab-dot", { role: "img", "aria-label": t("attention") }))]);
     },
     quiet(on: boolean) {

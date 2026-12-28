@@ -22,8 +22,7 @@ import { needsAttention, settingsPanel, settingsRoute } from "./settings.ts";
 import { onReload, restore } from "./drafts.ts";
 import { mentionMenu } from "./mention.ts";
 import { dailyPanel } from "./daily.ts";
-import { projectSpace } from "./projectSpace.ts";
-import { projectRoute, projectMessage } from "./projectScope.ts";
+import { oldProjectRoute } from "./projectScope.ts";
 import type { State } from "./state.ts";
 import { conversation } from "./conversation.ts";
 import { uploads } from "./uploads.ts";
@@ -34,8 +33,7 @@ let state: State | undefined;
 let linked = false;
 let sending = false;
 const sayKey = sendKey();
-let messageFor = "", lastProject = "";
-let draft = onReload(() => messageFor);
+let draft = onReload();
 let editingCare = false;
 const reported = new Set<string>();
 let unseen = new Set<string>();
@@ -76,33 +74,11 @@ const problem = tag("p", "lab-problem", { role: "alert" });
 problem.hidden = true;
 const input = tag("textarea", "", { "data-draft": "chat", rows: "1", role: "combobox", "aria-autocomplete": "list", "aria-controls": "lab-mention", "aria-expanded": "false" });
 const send = tag("button", "ds-send", { type: "submit" }, icon("arrow-up", 16));
-const scope = tag("button", "lab-home-link lab-project-scope", { type: "button", hidden: "" });
-// 发送前始终显示将要带上的项目。带草稿换页时将原项目写进草稿，不能悄悄换成另一个。
-function bindProject(name: string) {
-  if (lastProject !== name) {
-    const occupied = !!input.value.trim() || !!files.drafts.length;
-    if (messageFor && occupied) input.value = projectMessage(messageFor, input.value);
-    const restored = draft?.values.chat;
-    messageFor = occupied || (restored && draft?.project !== name) ? "" : name;
-    lastProject = name;
-  }
-  scope.hidden = !messageFor;
-  scope.title = scope.ariaLabel = t("spacePromptOff", messageFor);
-  scope.replaceChildren("@" + messageFor, icon("x", 13));
-  input.placeholder = messageFor ? t("spaceAsk", messageFor) : t(page === "home" ? "workPrompt" : "prompt");
-}
-scope.onclick = () => { messageFor = ""; bindProject(lastProject); input.focus(); };
 function updateSend() {
   send.disabled = sending || (!input.value.trim() && !files.drafts.length);
 }
 const files = uploads({ report: say, changed: updateSend });
-input.addEventListener("input", () => {
-  if (!input.value && !files.drafts.length && lastProject && !messageFor) {
-    messageFor = lastProject;
-    bindProject(lastProject);
-  }
-  updateSend();
-});
+input.addEventListener("input", updateSend);
 const attach = tag("button", "ds-icon-btn", { type: "button" }, icon("paperclip", 14));
 /** 打 @ 弹出来的：点名派给哪个代码 AI、说的是哪个项目。 */
 const menu = mentionMenu(input);
@@ -115,10 +91,10 @@ function insert(text: string) {
 }
 mention.onclick = () => insert(/[a-zA-Z0-9._%+-]$/.test(input.value.slice(0, input.selectionStart)) ? " @" : "@");
 context.onclick = () => insert(` Issue #${Number(itemOf(where))} `);
-const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, mention, context, scope, tag("span", "spacer"), send));
+const composer = tag("form", "ds-composer lab-composer", {}, menu.root, files.picks, input, tag("div", "ds-composer-foot", {}, attach, files.picker, mention, context, tag("span", "spacer"), send));
 const tabs = tag("nav", "ds-tabs");
 const side = tag("div", "lab-side-body");
-const settings = settingsPanel({ ask, post, go, render, syncLanguage, begin() {
+const settings = settingsPanel({ ask, post, go, render, syncLanguage, projectDetail: id => fetchItem("projects", id), begin() {
   // 第一句话只是备好，发不发由主人定。
   if (!input.value && !state?.talkCount) input.value = t("helloDraft");
   go("chat");
@@ -155,7 +131,7 @@ const createIssue: CreateIssue = async (draft, report) => {
   say(typeof result.warning === "string" ? result.warning : "");
   return Number(result.created);
 };
-const boardTools: Parameters<typeof boardPanel>[0] = {
+const board = boardPanel({
   chat: () => { searching = following = false; go("chat"); }, projects: projectsView, instance: () => state?.instanceId,
   create: createIssue,
   retry: agent => post("page", { id: "issues", act: "retry", agent }),
@@ -166,34 +142,17 @@ const boardTools: Parameters<typeof boardPanel>[0] = {
   steps: (issue, job) => fetch(`/api/page?id=issues&item=${encodeURIComponent(`run?issue=${issue}&job=${job}`)}`, { signal: AbortSignal.timeout(12_000) })
     .then(async answer => answer.ok ? await answer.json() : { problem: String((await answer.json()).error ?? "") }).catch(() => ({ problem: "" })),
   picked: () => layout(),
-  go: item => go(item ? `issues/${item}` : projectBack() ?? "issues"),
-};
-const board = boardPanel(boardTools);
-const sessions = sessionsPanel({ back: projectBack, list: () => fetchItem("remote", ""), one: id => fetchItem("remote", id), projects: projectsView, go });
-const boardView = () => state?.pages.find(page => page.id === "issues")?.view as Board | undefined;
-const projects = projectSpace({
-  go, board: boardPanel(boardTools, true),
-  answer: ref => {
-    const lead = t("answerTo", ref);
-    if (!input.value.startsWith(lead)) input.value = lead + input.value;
-    updateSend();
-    input.focus();
-  },
-  create: name => newIssue(name, projectsView(), createIssue, openIssue),
-  send: body => post("page", { id: "projects", ...body }),
-  release: body => ask("page", { id: "projects", ...body }),
-  detail: id => fetchItem("projects", id),
-  archive: id => boardTools.archive(new URLSearchParams({ project: String(id), status: "done" })),
-  sessions: () => fetchItem("remote", ""),
+  go: item => go(item ? `issues/${item}` : "issues"),
 });
+const sessions = sessionsPanel({ list: () => fetchItem("remote", ""), one: id => fetchItem("remote", id), projects: projectsView, go });
 /** 插件的页，按编号。 */
-const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown, item: string): void }> = {
+const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boolean; show(view: unknown, item: string, filter?: number): void }> = {
   remote: sessions, review: reviewResultPanel(() => state?.subjectsVersion, go),
   watch: watchResultPanel(() => state?.subjectsVersion, () => state?.timeZone, go, ref => post("stop", { ref })),
   followup: followupPanel(() => state?.subjectsVersion, () => state?.timeZone, go, ref => post("stop", { ref })),
   takeover: takeoverResultPanel(() => state?.subjectsVersion, go, ref => post("stop", { ref })),
-  diary: dailyPanel(day => fetchItem("diary", day)), projects: { ...projects, show: (view, item) => projects.show(view as ProjectsView, item, boardView(), !!state?.pages.some(one => one.id === "remote")) },
-  issues: { ...board, show: (view, item) => board.show(view as Board, item) },
+  diary: dailyPanel(day => fetchItem("diary", day)),
+  issues: { ...board, show: (view, item, filter) => board.show(view as Board, item, filter) },
 };
 const dock = composerDock({ composer, input, drafted: () => !!input.value.trim() || !!files.drafts.length, desk, problem, chat: () => go(conversationPage) });
 const openIssue = (id: number) => go(`issues/${id}`);
@@ -202,20 +161,11 @@ const home = homePanel({
   create: () => newIssue("", projectsView(), createIssue, openIssue),
   answer: ref => { if (!input.value.trim()) input.value = t("answerTo", ref); updateSend(); dock.expand(true); },
 });
-/** 只有从项目工作空间打开的详情会回到该项目。地址栏直接打开仍回全局。 */
-function projectBack(): string | undefined {
-  const path = history.state?.fromProject;
-  if (typeof path !== "string" || !path.startsWith("projects/")) return;
-  const route = projectRoute(itemOf(path));
-  if (!route || !projectsView()?.projects.some(one => one.id === route.id)) return;
-  return page === "issues" ? "projects/" + route.id + "/board" : path;
-}
 function go(to: string): void {
   // 每到一处留一步，浏览器的后退就能用。
   const returning = chat.root.hidden, changed = to !== where;
-  const fromProject = page === "projects" && (to.startsWith("issues/") || to.startsWith("remote/")) ? where : undefined;
   where = to;
-  history[changed ? "pushState" : "replaceState"](changed ? { fromProject } : history.state, "", location.pathname + location.search + (to ? `#${to}` : ""));
+  history[changed ? "pushState" : "replaceState"](null, "", location.pathname + location.search + (to ? `#${to}` : ""));
   render();
   if (returning && !chat.root.hidden) chat.bottom();
 }
@@ -300,19 +250,19 @@ composer.onsubmit = async event => {
   const mine = files.drafts;
   if ((!text && !mine.length) || sending) return;
   if (mine.some(draft => !draft.id)) return say(mine.some(draft => draft.problem) ? t("removeFailed") : t("waitUploads"));
-  const from = where, project = messageFor;
+  const fromHome = page === "home";
   sending = true;
   updateSend();
-  const spoken = { text: project ? projectMessage(project, text) : text, files: mine.map(draft => draft.id) };
+  const spoken = { text, files: mine.map(draft => draft.id) };
   const ok = await post("say", { ...spoken, key: sayKey.of(JSON.stringify(spoken)) });
   sending = false;
   updateSend();
   if (!ok) return;
   sayKey.sent();
-  if (input.value.trim() === text || (project && !messageFor && input.value.trim() === spoken.text)) input.value = "";
+  if (input.value.trim() === text) input.value = "";
   files.drop(...mine);
   updateSend();
-  if (from === where && (page === "home" || page === "projects" && lastProject)) go("chat");
+  if (fromHome && page === "home") go("chat");
   chat.bottom();
 };
 attach.onclick = () => files.picker.click();
@@ -347,29 +297,32 @@ function render(): void {
   }
   paint(speed, s.forwarding, () => ([[t("tenMinutes"), { minutes: 10 }], [t("hour"), { minutes: 60 }], [t("day"), { minutes: 1440 }], [t("nextEvent"), { to: "next" }]] as const)
     .map(([text, body]) => button(text, () => post("forward", body), { icon: "fast-forward", small: true, off: s.forwarding, title: body && "to" in body ? t("nextEventHint") : t("forwardHint", text) })));
-  const places: Record<string, [string, string]> = { issues: ["columns-3", t("board")], remote: ["square-terminal", t("sessions")], projects: ["folder-git-2", t("projects")], diary: ["notebook-text", t("diary")] };
+  const places: Record<string, [string, string]> = { issues: ["columns-3", t("board")], remote: ["square-terminal", t("sessions")], diary: ["notebook-text", t("diary")] };
   const pages = s.pages.filter(one => panels[one.id]);
+  const old = oldProjectRoute(where);
+  if (old) {
+    where = old.path;
+    history.replaceState(null, "", location.pathname + location.search + "#" + where);
+  }
   page = pageOf(where, { ...s, pages });
   if (page === "chat") {
     const next = where === "letters" && s.letters ? "letters" : "chat";
     if (next === "letters" && (conversationPage !== next || chat.root.hidden)) following = true;
     conversationPage = next;
   }
-  const projectId = page === "projects" ? projectRoute(itemOf(where))?.id : undefined;
-  const currentProject = projectId ? projectsView()?.projects.find(one => one.id === projectId) : undefined;
-  nav.show(currentProject ? "projects/" + currentProject.id : page, [
+  nav.show(page, [
     { id: "home", text: t("home"), icon: "inbox", count: waitingCount(s) }, { id: "chat", text: t("chat"), icon: "message-circle" },
     ...Object.entries(places).filter(([id]) => pages.some(one => one.id === id)).map(([id, [icon, text]]) => ({ id, icon, text, ...(id === "remote" ? { count: (pages.find(one => one.id === id)!.view as { asking: number }).asking } : {}) })),
-  ], { id: "settings", text: t("settings"), icon: "settings", attention: needsAttention(s) }, boardView(), projectsView());
+  ], { id: "settings", text: t("settings"), icon: "settings", attention: needsAttention(s) }, pages.find(one => one.id === "issues")?.view as Board | undefined, projectsView());
   const mode = dockMode(page, itemOf(where));
   context.hidden = mode !== "issue";
-  bindProject(currentProject?.name ?? "");
+  input.placeholder = t(mode === "home" ? "workPrompt" : "prompt");
   dock.move(mode, home.slot);
   const category = settingsRoute(where, s);
-  settings.show(s, category, draft?.edit);
+  settings.show(s, category, draft?.edit, where);
   for (const [id, one] of Object.entries(panels)) {
     one.root.hidden = page !== id;
-    if (page === id) one.show(pages.find(row => row.id === id)?.view, itemOf(where));
+    if (page === id) one.show(pages.find(row => row.id === id)?.view, itemOf(where), old?.filter);
   }
   const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 300) ?? "";
   if (page === "home") home.show(s, now());

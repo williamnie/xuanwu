@@ -1,19 +1,12 @@
 .lab { -webkit-font-smoothing: antialiased; }
 /* 新工作台沿用共享组件与令牌。白底阅读区只用于今天、对话和任务单页。 */
-.lab:not([data-view="float"]) .lab-main, .lab-main:has(> .lab-space:not([hidden])) { background: var(--bg-card); }
+.lab:not([data-view="float"]) .lab-main { background: var(--bg-card); }
 .lab-wordmark, .lab-brand, .lab-chat-head, .lab-issue-bar, .lab-today h2 { align-items: center; display: flex; gap: var(--space-2-5); }
 .lab-wordmark { justify-content: space-between; }
 .lab-mark { color: var(--primary); flex: none; width: 30px; }
 .lab-nav-item.active { background: var(--primary-glow); border-color: transparent; box-shadow: none; color: var(--primary); }
 .lab-nav-item:not(.active) .t { font-weight: 500; }
 .lab-nav .lab-badge { background: transparent; font-family: inherit; font-size: var(--text-base); }
-.lab-nav-projects { border-top: 1px solid var(--border-color); display: grid; gap: var(--space-1); margin-top: var(--space-3); padding-top: var(--space-3); }
-.lab-nav-projects .lab-nav-item { min-width: 0; }
-.lab-nav-projects > .lab-nav-item:not(.active) svg { color: var(--text-muted); }
-.lab-project-label { align-items: center; color: var(--text-muted); display: flex; justify-content: space-between; padding-left: var(--space-2-5); }
-.lab-project-label .lab-nav-item { flex-direction: row-reverse; gap: var(--space-1); padding: var(--space-1); width: auto; }
-.lab-project-label .lab-nav-item:not(.active) { color: var(--text-muted); }
-.lab-project-label .lab-nav-item:hover { color: var(--primary); }
 .lab-wordmark .lab-brand { flex: 1; }
 .lab-folded .lab-wordmark { flex-direction: column-reverse; }
 .lab-wordmark .ds-icon-btn { flex: none; padding: 0; }

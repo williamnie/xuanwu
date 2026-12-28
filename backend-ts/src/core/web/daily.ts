@@ -3,6 +3,24 @@ import { t, calendarDate, locale } from "./i18n.ts";
 import type { DailyPage, DailyView } from "../packages/daily/daily.ts";
 import { button, icon, note, tag } from "./dom.ts";
 
+/** 全局摘要可能合并多个项目。筛选时只取日报归档时明确标过项目的原始记录。 */
+export function diaryEntries(groups: DailyPage["groups"], project: string) {
+  return groups.filter(group => group.project === project).flatMap(group => group.lines.map(line => {
+    const hit = /^Issue #(\d+) · ([\s\S]*)$/.exec(line);
+    return hit ? { issue: Number(hit[1]), text: hit[2] } : { text: line };
+  }));
+}
+
+function projectArticle(page: DailyPage, project: string) {
+  const rows = diaryEntries(page.groups, project);
+  return [
+    tag("div", "lab-diary-intro", {}, tag("h1", "", {}, project)),
+    rows.length ? tag("section", "lab-diary-project", {}, ...rows.map(row => row.issue
+      ? tag("div", "lab-diary-issue", {}, tag("a", "", { href: "#issues/" + row.issue }, "#" + row.issue), tag("span", "", {}, row.text))
+      : tag("p", "", {}, row.text))) : note(t("noProjectDay")),
+  ];
+}
+
 function fold(key: string, label: string, content: HTMLElement[]) {
   return tag("details", "lab-diary-fold", { "data-part": key },
     tag("summary", "", {}, label, icon("chevron-right", 13)),
@@ -39,7 +57,7 @@ function article({ report, groups }: DailyPage) {
 
 export function dailyPanel(detail: (day: string) => Promise<DailyPage | undefined>) {
   const root = tag("section", "lab-talk lab-diary", { "aria-label": t("diary") });
-  let picked = "", drawn = "", load = 0, current = "";
+  let project = "", picked = "", drawn = "", load = 0, current = "";
   function show(view: DailyView) {
     const { days, revision } = view;
     if (!days.includes(picked)) picked = days[0] ?? "";
@@ -80,8 +98,30 @@ export function dailyPanel(detail: (day: string) => Promise<DailyPage | undefine
       if (!page?.report) {
         body.replaceChildren(note(t("reportFailed")), button(t("tryAgain"), async () => { drawn = ""; show(view); }));
       } else {
-        body.replaceChildren(...article(page));
-        for (const el of Array.from(body.querySelectorAll("details"))) el.open = opened.has(el.dataset.part!);
+        const names = new Set(page.groups.map(group => group.project).filter(Boolean));
+        if (project) names.add(project);
+        const select = tag("select", "", { "aria-label": t("filterProjects") },
+          tag("option", "", { value: "" }, t("allProjects")),
+          ...Array.from(names, name => tag("option", "", { value: name }, name)));
+        const label = tag("span");
+        const filter = tag("span", "ds-chip-select lab-diary-filter", {}, label, icon("chevron-up", 13), select);
+        bar.firstElementChild!.after(filter);
+        const display = () => {
+          select.value = project;
+          label.textContent = project || t("allProjects");
+          body.replaceChildren(...(project ? projectArticle(page, project) : article(page)));
+          for (const el of Array.from(body.querySelectorAll("details"))) el.open = opened.has(el.dataset.part!);
+        };
+        select.onchange = () => {
+          if (!project) {
+            opened.clear();
+            for (const el of Array.from(body.querySelectorAll("details[open]"))) opened.add(el.getAttribute("data-part"));
+          }
+          project = select.value;
+          display();
+          root.scrollTop = 0;
+        };
+        display();
       }
       if (refresh) root.replaceChildren(bar, body);
       root.scrollTop = top;

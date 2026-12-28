@@ -6,7 +6,7 @@ import { button, clockText, dayText, icon, type Kid, note, paint, prose, tag } f
 import { localize, t } from "./i18n.ts";
 import { subject, subjectError, submitIntent } from "./reviewPanel.ts";
 
-interface Tools { back(): string | undefined; list(): Promise<AppAgentSessionList | undefined>; one(id: string): Promise<AppAgentSession | undefined>; projects(): ProjectsView | undefined; go(to: string): void }
+interface Tools { list(): Promise<AppAgentSessionList | undefined>; one(id: string): Promise<AppAgentSession | undefined>; projects(): ProjectsView | undefined; go(to: string): void }
 /** 开着这一页时，隔这么久再问一遍各台电脑。 */
 const AGAIN = 10_000;
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
@@ -19,7 +19,8 @@ export function sessionsPanel(tools: Tools) {
   const search = tag("input", "ds-input", { type: "search", maxlength: "200" });
   const machines = tag("select", "ds-input");
   const projects = tag("select", "ds-input", { hidden: "" });
-  root.append(tag("div", "lab-session-list", {}, search, machines, projects, rows), reading);
+  const title = tag("h1");
+  root.append(tag("div", "lab-session-list", {}, title, projects, search, machines, rows), reading);
   let list: AppAgentSessionSummary[] | undefined, one: AppAgentSession | undefined, picked = "", missed = false, lost = false, asked = 0, turn = 0;
   let composerKey = "", composer: ReturnType<typeof sessionReply> | undefined;
 
@@ -81,7 +82,7 @@ export function sessionsPanel(tools: Tools) {
     const fresh = reading.dataset.id !== picked || !reading.querySelector(".lab-turn");
     // 停在底下的跟着往下走，翻上去看的不动。
     const low = fresh || reading.scrollHeight - reading.scrollTop - reading.clientHeight < 40, top = reading.scrollTop;
-    const back = () => { const node = button(t("backToList"), async () => tools.go(tools.back() ?? "remote"), { small: true }); if (!tools.back()) node.classList.add("lab-session-back"); return node; };
+    const back = () => { const node = button(t("backToList"), async () => tools.go("remote"), { small: true }); node.classList.add("lab-session-back"); return node; };
     const changed = paint(reading, [picked, shown && { ...shown, continuation: undefined, messages: undefined, version: undefined }, missed], (): Kid[] => {
       if (!picked) return [tag("div", "lab-empty", {}, icon("square-terminal", 34), tag("p", "", {}, t("pickSession")))];
       if (!shown) return [tag("header", "lab-session-top", {}, back(), note(missed ? t("sessionGone") : t("loadingSession")))];
@@ -101,17 +102,25 @@ export function sessionsPanel(tools: Tools) {
   }
   search.oninput = drawList;
   machines.onchange = drawList;
-  projects.onchange = drawList;
+  projects.onchange = () => {
+    drawList();
+    if (picked && !rows.querySelector("[aria-current]")) tools.go("remote");
+  };
   localize(() => {
-    root.ariaLabel = t("sessions");
+    root.ariaLabel = title.textContent = t("sessions");
     search.placeholder = search.ariaLabel = t("searchSessions");
     machines.ariaLabel = t("sessionAllMachines");
     projects.ariaLabel = t("filterProjects");
     drawList();
     drawOne();
   });
-  return { root, side: tag("div"), open: () => false, show(_view: unknown, id: string): void {
-    if (id === picked && Date.now() - asked < AGAIN) return;
+  return { root, side: tag("div"), open: () => false, show(_view: unknown, id: string, filterId?: number): void {
+    if (filterId) {
+      search.value = machines.value = "";
+      drawList();
+      projects.value = String(filterId);
+    }
+    if (id === picked && Date.now() - asked < AGAIN) { drawList(); return; }
     if (id !== picked) { picked = id; missed = false; }
     drawList();
     drawOne();
