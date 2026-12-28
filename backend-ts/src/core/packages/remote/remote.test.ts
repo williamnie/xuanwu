@@ -440,3 +440,24 @@ test("主动打开会话列表要等本次刷新，不把上次空名单继续�
   const phone = await o.phone().ask("agent-sessions");
   expect((phone?.value as AppAgentSessionList).sessions).toEqual([]);
 });
+
+test("自己开的 agy 停下来也有卡片，接着用的命令是对的；还在干活时先不送，停下来原话送进去", async () => {
+  const AGY = "0113cde1-569c-4e3f-8cad-965bbe7ce253", key = `antigravity:${AGY}`;
+  const o = await open(), dir = join(o.home, `.gemini/antigravity-cli/brain/${AGY}/.system_generated/logs`);
+  mkdirSync(dir, { recursive: true });
+  const row = (type: string, content: string) => ({ source: type === "USER_INPUT" ? "USER_EXPLICIT" : "MODEL", type, status: "DONE", created_at: iso(clock), content });
+  writeFileSync(join(dir, "transcript_full.jsonl"), [row("USER_INPUT", "<USER_REQUEST>\n查白屏\n</USER_REQUEST>"), row("PLANNER_RESPONSE", "改好了，要我提交吗？")].map(one => `${JSON.stringify(one)}\n`).join(""));
+  clock += MIN;
+  o.hook("antigravity", AGY, "网站", clock);
+  await o.beat();
+  expect((await o.say("先别提交", undefined, key)).status).toBe("sending");
+  await o.beat();
+  expect(o.mouth.sent).toEqual([]);
+  o.hook("antigravity", AGY, "网站", clock, clock + 1000);
+  for (let i = 0; i < 50 && !o.mouth.sent.length; i++) await o.beat(1);
+  expect(o.mouth.sent).toMatchObject([{ agent: "antigravity", session_id: AGY, text: "先别提交" }]);
+  o.mouth.now = { status: "completed", text: "好" };
+  const session = await o.session(key);
+  expect(session).toMatchObject({ agent: "antigravity", project: "网站", title: "查白屏", resume_command: `agy --resume ${AGY}` });
+  expect(session.turns[0]).toMatchObject({ user: "查白屏", assistant: "改好了，要我提交吗？" });
+});

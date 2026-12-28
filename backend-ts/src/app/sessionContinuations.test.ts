@@ -210,7 +210,9 @@ test("pi-coding-agent and antigravity sessions can be inspected and continued vi
           readSession: async () => ({ cwd, isRunning: false }),
           sendSessionMessage: async (input: any) => {
             sent.push(input.prompt);
-            input.onEvent?.({ provider: agent, type: "text", text: `${agent} 复核完成`, session: { provider: agent, sessionId: id, turnId: "t-1" } });
+            // agy 的话是一段段整的，不是 text 事件。
+            if (agent === "antigravity") for (const text of ["先看一眼", "antigravity 复核完成"]) input.onEvent?.({ provider: agent, type: "raw", raw: { method: "item/completed", payload: JSON.stringify({ item: { type: "agentMessage" } }) }, text, session: { provider: agent, sessionId: id, turnId: "t-1" } });
+            else input.onEvent?.({ provider: agent, type: "text", text: `${agent} 复核完成`, session: { provider: agent, sessionId: id, turnId: "t-1" } });
             input.onEvent?.({ provider: agent, type: "done", session: { provider: agent, sessionId: id, turnId: "t-1" } });
             return { provider: agent, provider_session_id: id, sessionId: id, turn_id: "t-1" };
           }
@@ -220,8 +222,9 @@ test("pi-coding-agent and antigravity sessions can be inspected and continued vi
     expect(await executor.inspect({ agent, session_id: id, cwd })).toMatchObject({ can_reply: true, busy: false, delivery: "resume" });
     const result = await executor.send({ agent, session_id: id, cwd, message_id: crypto.randomUUID(), text: "继续排查" }, update => updates.push(update));
     expect(sent).toEqual(["继续排查"]);
-    expect(result).toMatchObject({ status: "completed", text: `${agent} 复核完成` });
+    const text = agent === "antigravity" ? "先看一眼\n\nantigravity 复核完成" : `${agent} 复核完成`;
+    expect(result).toMatchObject({ status: "completed", text });
     expect(updates.map(u => u.status)).toContain("running");
-    expect(updates.at(-1)).toMatchObject({ status: "completed", text: `${agent} 复核完成` });
+    expect(updates.at(-1)).toMatchObject({ status: "completed", text });
   }
 });

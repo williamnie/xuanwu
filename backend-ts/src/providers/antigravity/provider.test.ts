@@ -194,6 +194,32 @@ describe("Antigravity ACP provider", () => {
     }
   });
 
+  test("账号没验证：agy 说正常结束，也要算没做成，并说清楚该怎么办", async () => {
+    const { dir, provider } = fakeProvider();
+    const events: ProviderEvent[] = [];
+    const go = (prompt: string) => provider.run({ issueId: 1, projectId: "p", cwd: dir, prompt, policy: policy({ access: "unrestricted-host", approval: "unattended" }), onEvent: event => events.push(event) });
+    await expect(go("VERIFY")).rejects.toThrow(/验证/);
+    expect(events.filter(one => one.runEvent?.terminal).map(one => one.runEvent?.outcome)).toEqual(["failed"]);
+    // 真干了活、话里恰好带 ⚠ 的，照样算做完。
+    await go("WARN");
+    expect(events.at(-1)?.type).toBe("provider.completed");
+  });
+
+  test("起的 agy 带着“玄武派的”标记，它的 hook 才不会把这些活当成主人自己开的会话", async () => {
+    const { dir, provider } = fakeProvider();
+    const events: ProviderEvent[] = [];
+    await provider.run({ issueId: 1, projectId: "p", cwd: dir, prompt: "MANAGED", policy: policy({ access: "unrestricted-host", approval: "unattended" }), onEvent: event => events.push(event) });
+    expect(events.map(one => one.text)).toContain("managed=1");
+  });
+
+  test("接着主人自己的会话说：没另外指定策略的，照他自己 agy 的设置来，不拦", async () => {
+    const { dir, provider } = fakeProvider({ shared: { toolPermission: "always-proceed" } });
+    const { session } = await provider.run({ issueId: 1, projectId: "p", cwd: dir, prompt: "hi", policy: policy({ access: "unrestricted-host", approval: "unattended" }) });
+    const sessionId = session!.sessionId;
+    expect(await provider.sendSessionMessage({ sessionId, cwd: dir, prompt: "继续" })).toMatchObject({ sessionId });
+    await expect(provider.sendSessionMessage({ sessionId, cwd: dir, prompt: "继续", policy: policy({ access: "read-only", approval: "unattended" }) })).rejects.toThrow(/toolPermission=always-proceed/);
+  });
+
   test("续聊不存在的会话报错，不悄悄新开", async () => {
     const { dir, provider } = fakeProvider();
     await expect(provider.sendSessionMessage({ sessionId: "missing", cwd: dir, prompt: "hi" })).rejects.toThrow(/not found/i);
