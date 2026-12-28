@@ -28,11 +28,13 @@ function lines(store: Store, start: number, end: number, limit = -1): Line[] {
     });
 }
 
-export function todayTalk(store: Store, now: number) {
+/** pressed 是正摆在按钮上面的几句，点完了才回到对话里。 */
+export function todayTalk(store: Store, now: number, pressed = new Set<string>()) {
   const start = atHour(now, 0), end = atHour(now, 0, 1);
-  const talk = lines(store, start, end, 60);
-  const talkCount = talk.length < 60 ? talk.length : store.get<{ n: number }>("select count(*) n from conversation where held=0 and at>=? and at<?", start, end)!.n;
-  return { today: dayKey(now), talkCount, talk };
+  const all = lines(store, start, end, 60);
+  const talkCount = all.length < 60 ? all.length : store.get<{ n: number }>("select count(*) n from conversation where held=0 and at>=? and at<?", start, end)!.n;
+  const talk = all.filter(line => line.how !== "proactive" || !pressed.has(line.text));
+  return { today: dayKey(now), talkCount: talkCount - (all.length - talk.length), talk };
 }
 
 function midnight(day: string) {

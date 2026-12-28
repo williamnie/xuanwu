@@ -75,7 +75,7 @@ test("倒计时：摆到眼前才开始数，数完才动手；按取消不经�
 
 test("卡片：点同意才做，只做一次；点不做就不做；重复点没有用", async () => {
   const lab = await open([
-    uses(call("deploy_production", prod)), say(""), uses(call("deploy_production", { ...prod, version: "1.2.4" })), say(""), say(""), say(""), say(""),
+    uses(call("deploy_production", prod)), say(""), say(""), say(""), uses(call("deploy_production", { ...prod, version: "1.2.4" })), say(""), say(""), say(""), say(""),
   ]);
   const page = await lab.watch();
   await lab.post("world", { kind: "message", name: "张三", text: "1.2.3 上生产吧" });

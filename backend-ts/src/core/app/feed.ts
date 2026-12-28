@@ -3,8 +3,9 @@ import { APP_CONTRACT, type AppCard, type AppFeedItem, type AppFeedPage } from "
 import { filesOf } from "../attachments.ts";
 import type { Core } from "../core.ts";
 import { levelOf } from "../package.ts";
-import type { Pending } from "../gateRows.ts";
+import type { Cause, Pending } from "../gateRows.ts";
 import type { Ask } from "../web/asks.ts";
+import { causeLine, onButtons, saidFor, spokenQuestion } from "../spoken.ts";
 import { subjectProjection } from "../subjects.ts";
 import { clockAt, dayAt } from "../followup/time.ts";
 
@@ -19,9 +20,12 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: st
   const time = (at: number) => new Date(at - skew).toISOString();
   const due = (at: number) => `${dayAt(at, core.todos.zone)} ${clockAt(at, core.todos.zone)}`;
   const { store, gate, loop, t } = core;
+  const { snapshot: subjects, hiddenCards } = subjectProjection(core, asks);
+  // 正摆在按钮上面的话，和按钮是一条，这里不再念第二遍。
+  const pressed = onButtons(core, hiddenCards);
   // 回话跟它回的那句配成一对（:0 和 :1），一回合答了几句的，挂在最后一句上。
   const talk = store.all(`select c.*, case when c.how='reply' then (select max(id) from conversation o where o.how='owner' and o.turn=c.turn) end said
-    from conversation c where held=0 order by at desc, id desc limit ${KEEP}`).reverse().map((row): AppFeedItem => ({
+    from conversation c where held=0 order by at desc, id desc limit ${KEEP}`).reverse().filter(row => row.how !== "proactive" || !pressed.has(row.text)).map((row): AppFeedItem => ({
     type: "message", id: row.how === "owner" ? `c${row.id}:0` : row.said ? `c${row.said}:1` : `c${row.id}`,
     role: row.how === "owner" ? "user" : "xuanwu", text: row.how === "reminder" ? t("{0}：{1}", t("提醒"), row.text) : row.text, at: time(row.at),
     ...attachmentsOf(row), ...toolsOf(row.id, JSON.parse(row.did) as string[]),
@@ -35,12 +39,11 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: st
     headline: clip(job.task, 200), risk: "low", secondary: [{ label: t("停下"), decision: "reject" }], progress: { stage: progressText(t, job.progress) || t("在办") }, updated_at: time(job.started_at),
   }));
   const plugged = core.packages.flatMap(pack => pack.phone?.cards(time) ?? []);
-  const { snapshot: subjects, hiddenCards } = subjectProjection(core, asks);
   const questions = subjects.rows.flatMap(row => row.pending.flatMap((pending): AppCard[] => {
     if (pending.kind !== "question" || !/^todo:\d+:question$/.test(pending.subjectKey)) return [];
-    const id = `T${row.todoId}`, options = pending.choices ?? [];
-    return [{ schema: "app.card.v1", id: `subject-question:${id}:${pending.version}`, kind: "decide", tone: "wait", label: fixed(t, "在问你"),
-      intent: "subject_question", subject_ref: { type: "work", id }, headline: row.title, body: pending.question,
+    const id = `T${row.todoId}`, options = pending.choices ?? [], spoken = spokenQuestion(core, pending.question);
+    return [{ schema: "app.card.v1", id: `subject-question:${id}:${pending.version}`, kind: "decide", ...(spoken ? { tone: "xuanwu", label: t("玄武"), headline: pending.question } as const : { tone: "wait", label: fixed(t, "在问你"), headline: row.title, body: pending.question } as const),
+      intent: "subject_question", subject_ref: { type: "work", id },
       risk: "low", ...(options.length ? { choices: options, default_choice: options[0].id, primary: { label: fixed(t, "回答"), decision: "approve" as const } } : {}),
       secondary: [], updated_at: time(row.updatedAt),
     }];
@@ -119,20 +122,20 @@ function cardOf(core: Core, row: Pending, time: (at: number) => string): AppCard
   const id = `${standing ? "G" : "A"}${row.id}`;
   const counting = row.state === "counting";
   // 主人自己刚说的不用再念给他听，别人提的才写明是谁、原话是什么。
-  const from = JSON.parse(row.cause) as { from?: string; name?: string; words?: string; releasedAt?: number };
-  const cause = from.from === "owner" ? {} : from;
+  const { releasedAt } = JSON.parse(row.cause) as Cause;
+  const cause = causeLine(core, row), said = row.state === "card" ? saidFor(core, row) : undefined;
   // 第一行是大白话，后面跟着原文和命令。
   const [first, ...rest] = standing ? [core.gate.describeGrant(row, t)] : core.gate.preview(row, t).split("\n");
-  const body = [rest.join("\n"), cause.words ? t("{0}：{1}", cause.name ?? "", clip(cause.words, 300)) : "", core.gate.ownerNote(row)].filter(Boolean).join("\n");
+  const body = [said ? [first, ...rest].join("\n") : rest.join("\n"), cause?.words ? t("{0}：{1}", cause.name, clip(cause.words, 300)) : "", core.gate.ownerNote(row)].filter(Boolean).join("\n");
   return {
-    schema: "app.card.v1", id, kind: "decide", tone: "wait", label: counting ? row.held ? t("按住了") : t("马上要做") : standing ? t("长期授权") : t("等你点"), intent: counting ? "countdown" : "confirm",
-    subject_ref: { type: "action_proposal", id }, headline: first,
-    ...(cause.name ? { source: t("{0}提的", cause.name) } : {}), ...(body ? { body } : {}),
+    schema: "app.card.v1", id, kind: "decide", tone: said ? "xuanwu" : "wait", label: said ? t("玄武") : counting ? row.held ? t("按住了") : t("马上要做") : standing ? t("长期授权") : t("等你点"), intent: counting ? "countdown" : "confirm",
+    subject_ref: { type: "action_proposal", id }, headline: said ?? first,
+    ...(cause?.name && !said ? { source: t("{0}提的", cause.name) } : {}), ...(body ? { body } : {}),
     risk: standing || riskOf(core, row) ? "high" : "low",
     ...(counting ? { secondary: [{ label: t("取消"), decision: "reject" }] } : { primary: { label: t("同意"), decision: "approve" }, secondary: [{ label: t("不做"), decision: "reject" }] }),
     ...(counting ? { progress: { stage: row.held ? t("你说了话，先按住，读完再决定。还没有做") : t("准备开始") } } : {}),
     ...(counting && !row.held && row.shown_at && row.due_at ? { expires_at: time(row.due_at) } : {}),
-    updated_at: time(from.releasedAt ?? row.created_at),
+    updated_at: time(releasedAt ?? row.created_at),
   };
 }
 

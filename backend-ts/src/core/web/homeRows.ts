@@ -65,8 +65,9 @@ export function pageOf(where: string, s: State): string {
 }
 
 /** 这一页上真摆出来的卡。别的页只弹会自己往下走的，要点的去首页点，侧栏上有数。 */
-export function cardsOn(page: string, s: State): Pick<State, "asks" | "waiting" | "grants"> {
-  if (page === "home" || page === "chat") return { asks: s.asks, waiting: s.waiting, grants: s.grants.filter(row => row.state === "card") };
+export function cardsOn(page: string, s: State): Pick<State, "asks" | "waiting" | "grants"> & { /** 玄武在对话里问的，按钮要跟着话走。首页自己会摆。 */ spoken?: Todo[] } {
+  if (page === "chat") return { ...cardsOn("home", s), spoken: asked(s).filter(todo => todo.spoken) };
+  if (page === "home") return { asks: s.asks, waiting: s.waiting, grants: s.grants.filter(row => row.state === "card") };
   return { asks: [], waiting: s.waiting.filter(row => row.kind === "countdown" || row.kind === "held"), grants: [] };
 }
 

@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Log } from "../../package.ts";
@@ -28,26 +29,73 @@ const gitEnv = {
   GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "",
 };
 
+const reasonOf = (code: unknown, stopped: boolean, details: string, missing: InspectReason): InspectReason =>
+  code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "tooLarge"
+    : stopped ? "timeout"
+    : code === "ENOENT" || code === 129 ? "unsupported"
+    : /dubious ownership|permission denied/i.test(details) ? "denied" : missing;
+
+/** 暂存区整份清单的指纹。 */
+export interface IndexPrint { digest: string; submodule: boolean }
+const LINK = "160000 ";
+
 export function gitAt(root: string, metadata: string, signal?: AbortSignal) {
   const deadline = Date.now() + INSPECT_TIMEOUT - 1000;
-  return (args: string[], missing: InspectReason = "missingObject", allowOne = false): Promise<Buffer | undefined> => {
+  const full = (args: string[]) => [...gitPrefix, `--git-dir=${metadata}`, `--work-tree=${root}`, ...args];
+  const run = (args: string[], missing: InspectReason = "missingObject", allowOne = false): Promise<Buffer | undefined> => {
     const timeout = deadline - Date.now();
     if (timeout <= 0 || signal?.aborted) return Promise.reject(new InspectionError("timeout"));
     return new Promise((resolve, reject) => {
-      execFile("git", [...gitPrefix, `--git-dir=${metadata}`, `--work-tree=${root}`, ...args], {
+      execFile("git", full(args), {
         cwd: root, env: gitEnv, encoding: "buffer", timeout, maxBuffer: MATERIAL_BYTES + 4096, signal, killSignal: "SIGKILL",
       }, (error, output, stderr) => {
         if (!error) return resolve(output);
         if (allowOne && error.code === 1) return resolve(undefined);
-        const details = stderr.toString("utf8");
-        const reason = error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "tooLarge"
-          : error.killed || signal?.aborted ? "timeout"
-          : error.code === "ENOENT" || error.code === 129 ? "unsupported"
-          : /dubious ownership|permission denied/i.test(details) ? "denied" : missing;
-        reject(new InspectionError(reason));
+        reject(new InspectionError(reasonOf(error.code, !!error.killed || !!signal?.aborted, stderr.toString("utf8"), missing)));
       });
     });
   };
+  /** 清单跟着仓库变大，跟改了多少没关系，所以边读边算，不整份留着，也不设大小上限，只管时间。 */
+  const index = (): Promise<IndexPrint> => {
+    const timeout = deadline - Date.now();
+    if (timeout <= 0 || signal?.aborted) return Promise.reject(new InspectionError("timeout"));
+    return new Promise((resolve, reject) => {
+      const child = spawn("git", full(["ls-files", "--stage", "-z"]), { cwd: root, env: gitEnv, stdio: ["ignore", "pipe", "pipe"] });
+      const hash = createHash("sha256");
+      let submodule = false, start = "", details = "", stopped = false;
+      const stop = () => { stopped = true; child.kill("SIGKILL"); };
+      const timer = setTimeout(stop, timeout);
+      signal?.addEventListener("abort", stop, { once: true });
+      const done = () => { clearTimeout(timer); signal?.removeEventListener("abort", stop); };
+      child.stdout.on("data", (chunk: Buffer) => {
+        hash.update(chunk);
+        // 每条开头是文件类型，一条可能被切在两块里。
+        for (let at = 0; at < chunk.length;) {
+          if (start.length < LINK.length) {
+            const head = chunk.toString("latin1", at, at + LINK.length - start.length);
+            start += head;
+            at += head.length;
+            if (start === LINK) submodule = true;
+            continue;
+          }
+          const end = chunk.indexOf(0, at);
+          if (end < 0) break;
+          start = "";
+          at = end + 1;
+        }
+      });
+      child.stderr.on("data", (chunk: Buffer) => { if (details.length < 4096) details += chunk.toString("utf8"); });
+      child.once("error", error => { done(); reject(new InspectionError(reasonOf((error as NodeJS.ErrnoException).code, stopped, details, "unknown"))); });
+      child.once("close", code => {
+        done();
+        if (stopped || code !== 0) return reject(new InspectionError(reasonOf(code, stopped, details, "missingObject")));
+        // 最后一条没收完整，不能当成读完了。
+        if (start) return reject(new InspectionError("unknown"));
+        resolve({ digest: hash.digest("hex"), submodule });
+      });
+    });
+  };
+  return Object.assign(run, { index });
 }
 type Git = ReturnType<typeof gitAt>;
 const line = async (git: Git, args: string[], missing?: InspectReason, allowOne?: boolean) =>

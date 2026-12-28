@@ -3,6 +3,7 @@ import type { AppSubjects } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import type { Reviews } from "./packages/delivery/reviews.ts";
 import { collectSubjectFacts, type SubjectFact } from "./subjectFacts.ts";
+import { unsaid } from "./spoken.ts";
 import type { Ask } from "./web/asks.ts";
 
 /** 按实际可见数据生成版本。快照版本不承担授权。 */
@@ -56,6 +57,7 @@ export function projectSubjects(reviews: Review[], facts: SubjectFact[] = [], pr
 
 export function subjectProjection(core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = [], project?: number | null) {
   const { active, later, hiddenCards } = core.snoozes.project(collectSubjectFacts(core, asks, subjectVersion));
+  for (const row of core.gate.open()) if (unsaid(core, row)) hiddenCards.add(`A${row.id}`);
   return { snapshot: projectSubjects(core.delivery?.list() ?? [], active, project), later, hiddenCards };
 }
 export const subjectsOf = (core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = []): AppSubjects => subjectProjection(core, asks).snapshot;

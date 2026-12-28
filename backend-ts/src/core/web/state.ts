@@ -12,6 +12,7 @@ import { DAY } from "../clock.ts";
 import { isCron, repeatText } from "../alarms.ts";
 import { usageLine } from "../usage.ts";
 import type { Row } from "../db.ts";
+import { causeLine, onButtons, saidFor, spokenQuestion } from "../spoken.ts";
 import { subjectProjection } from "../subjects.ts";
 import type { AppSubjectCounts, AppSubjectRow, AppSubjects } from "../../app/appSubjectsContract.ts";
 
@@ -43,9 +44,9 @@ export interface State {
   models?: ModelView;
   dailyUsdAlert: number;
   today: string; talkCount: number; talk: Line[];
-  todos: Array<{ ref: string; title: string; by: string; who?: "owner" | "agent"; state: string; next: string; nextAt: number | null; known: string; waiting?: boolean; sessionTask?: boolean; takeover?: boolean; watch?: boolean; /** 在等主人回答。 */ asking: boolean; /** 最后一次动它。 */ at: number }>;
+  todos: Array<{ ref: string; title: string; by: string; who?: "owner" | "agent"; state: string; next: string; nextAt: number | null; known: string; waiting?: boolean; sessionTask?: boolean; takeover?: boolean; watch?: boolean; /** 在等主人回答。 */ asking: boolean; /** next 是玄武当面说过的整句话。 */ spoken?: boolean; /** 最后一次动它。 */ at: number }>;
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
-  waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null }>;
+  waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null; /** 玄武为这个动作跟主人说的话。 */ said?: string }>;
   grants: Array<{ ref: string; ban: boolean; text: string; state: string; seen: boolean }>;
   /** repeat 是 daily、weekly、monthly，或者已经写成人话的 cron。 */
   alarms: Array<{ ref: string; at: number; text: string; repeat: string | null; paused: boolean }>;
@@ -98,21 +99,22 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
     thinking: turn ? { from: turn.from, name: turn.from === "owner" ? t("主人") : turn.from === "self" ? fixed(t, turn.name) : turn.name, tools: turn.tools, ...(turn.step ? { doing: turn.step } : {}) } : null,
     model: core.options.brain.model.id,
     dailyUsdAlert: core.dailyUsdAlert,
-    ...todayTalk(store, now),
+    ...todayTalk(store, now, onButtons(core, hiddenCards)),
     todos: store.all(`select * from todos where id in (select value from json_each(?)) or id in (
       select id from todos where state='open' or updated_at>=?
       order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60
     ) order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc`, JSON.stringify(pendingTodos), now - 7 * DAY)
       .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, who: row.who, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known,
-        waiting: row.next_kind === "wait_for" || row.next_kind === "check_at", sessionTask: !!row.session_task, takeover: !!row.takeover_key, watch: !!row.watch_mode, asking: row.next_kind === "ask_owner", at: row.updated_at })),
+        waiting: row.next_kind === "wait_for" || row.next_kind === "check_at", sessionTask: !!row.session_task, takeover: !!row.takeover_key, watch: !!row.watch_mode, asking: row.next_kind === "ask_owner", ...(row.next_kind === "ask_owner" && spokenQuestion(core, row.next_text) ? { spoken: true } : {}), at: row.updated_at })),
     jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: progressText(t, row.progress), startedAt: row.started_at })),
     waiting: gate.open().filter(row => !hiddenCards.has(`A${row.id}`)).map(row => {
       const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };
-      const cause = JSON.parse(row.cause) as { from: string; name: string; words: string };
-      const name = cause.from === "owner" ? t("主人") : cause.name;
+      const owner = JSON.parse(row.cause) as { from: string; words: string };
+      const cause = owner.from === "owner" ? { name: t("主人"), words: owner.words } : causeLine(core, row);
+      const said = row.state === "card" ? saidFor(core, row) : undefined;
       const kind = row.state === "waiting" ? "later" : row.state === "counting" ? row.held ? "held" : "countdown" : row.state as "card" | "started" | "unclear";
       return {
-        ref: `A${row.id}`, kind, text: gate.preview(row, t), note: gate.ownerNote(row), cause: cause.words ? t("{0}：{1}", name, cause.words.slice(0, 200)) : name, when: plan.condition ? t("等“{0}”", plan.condition) : "",
+        ref: `A${row.id}`, kind, text: gate.preview(row, t), note: gate.ownerNote(row), cause: cause ? cause.words ? t("{0}：{1}", cause.name, cause.words.slice(0, 200)) : cause.name : "", ...(said ? { said } : {}), when: plan.condition ? t("等“{0}”", plan.condition) : "",
         seen: !!row.shown_at, dueAt: row.due_at, latestAt: row.latest_at,
       };
     }),

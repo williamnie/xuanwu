@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { localize, numberText, t, zh } from "./i18n.ts";
-import { button, clockText, dayText, icon, type Kid, note, paint, requestCard, tag } from "./dom.ts";
+import { button, clockText, dayText, icon, type Kid, note, paint, requestCard, spokenCard, tag } from "./dom.ts";
 import { homeOf, waitingCount } from "./homeRows.ts";
 import type { State } from "./state.ts";
 import { ownerTodosPanel } from "./ownerTodos.ts";
@@ -65,6 +65,7 @@ export function homePanel(tools: Tools) {
         [button(t("watchOpen"), async () => tools.go(`watch/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)])),
       ...visibleQuestions.map(todo => {
         const question = questions.get(`todo:${todo.ref.slice(1)}:question`);
+        if (todo.spoken && question) return spokenCard(todo.ref, todo.next, "", [answerSubject(question)], [stop(todo.ref)]);
         return requestCard(todo.ref, "warn", t("askingYou"), todo.title, [todo.next ? tag("div", "detail", {}, todo.next) : null, question ? answerSubject(question) : null],
           [question ? null : button(t("answer"), async () => tools.answer(`${todo.ref} ${todo.title}`), { small: true }), stop(todo.ref)]);
       }),

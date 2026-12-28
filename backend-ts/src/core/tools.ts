@@ -6,7 +6,7 @@ import { fileLine, filesOf } from "./attachments.ts";
 import { MINUTE, parseTime, stamp } from "./clock.ts";
 import { type Core, TASK } from "./core.ts";
 import { nextCron } from "./cron.ts";
-import { type GrantSpec, printOf } from "./gateRows.ts";
+import { type GrantSpec, printOf, SEEN, UNSAID } from "./gateRows.ts";
 import type { Receipt } from "./journal.ts";
 import { type Action, levelOf } from "./package.ts";
 import { idOf as memoryId } from "./memory.ts";
@@ -76,6 +76,13 @@ export interface Helper {
   full(): string | undefined;
   /** 出了卡，停下来等主人。返回的函数在等到以后调。 */
   waiting(text: string): () => void;
+}
+
+/** 让主人挑一条路：记在这件事的待办上，没有就新建一件。他点了会当成他说的话送回来。 */
+function ask(core: Core, turn: Turn, text: string, choices: string[], about?: string): void {
+  const old = turn.todo && core.store.get("select id from todos where id=? and state='open' and who='agent' and session_task is null and watch_mode is null", turn.todo);
+  const title = about?.trim() || text.slice(0, 30);
+  core.todos.save(old ? old.id : undefined, { ...(old ? {} : { title, want: `主人挑好以后照着办完：${title}` }), next: "ask_owner", next_step: text.trim(), choices }, turn);
 }
 
 /** 给了 helper 就是子 agent 的那一套：同一双手，没有主人的对话、待办和记忆，也不再往下派活。 */
@@ -224,29 +231,39 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       return core.effects.checkAction(id);
     }, false),
 
-    tool("tell_owner", "主动找主人说一句（主人的回合里用不着，直接回话就行）。用它说办到哪了、差他哪一句话。你手上的工具查得到的、能先起草交上去的，先做完再来说，别拿来问他。", Type.Object({
-      reply: Type.Optional(oneOf(["draft", "wants_action", "only_owner_knows", "just_fyi"], "这一回合是别人来信，或者别人提的事有了结果，就必填，先定这个。wants_action 他要主人这边做一件事，差主人点头：先把那个动作交上去（部署、改代码就是派活，项目在哪先自己找），卡出来了再填这个；不许光在 text 里问主人要不要做。draft 能写出一句回他的话，写进 reply_text；程序做成卡，主人点了才发，所以要主人点头的、替他答应或改时间的都用这个，不合适他会改。only_owner_knows 写不出来，因为答案是主人自己的看法或决定，哪里都没写着；可能写在文件、文档、聊天里的不算，先去翻。just_fyi 只是让主人知道，不用回他，也没有要主人点头、回答的；回他的卡已经交过了也填它")),
+    tool("tell_owner", "主动找主人说一句（主人的回合里用不着，直接回话就行）。像坐在他旁边的助理那样说：是哪件事、现在怎样、接下来怎么走。不提编号、活、卡片、复核这类内部说法，也不贴你给别人的交代。你手上的工具查得到的，先查完再来说。", Type.Object({
+      reply: Type.Optional(oneOf(["choose", "draft", "wants_action", "only_owner_knows", "just_fyi"], "这一回合是别人来信，或者别人提的事有了结果，就必填，先定这个。choose 接下来有两三条说得通的路，走哪条该他定：例如你直接去办还是先问问对方，先别替他选、也别先写好话交上去，把几条路写进 choices，他点一个就算吩咐了你。draft 怎么回对方只有一种合适的说法，写进 reply_text，他点了才发；替他答应或改时间的也用这个。wants_action 要做的事只有一件，差他点头：先把那个动作交上去（部署、改代码就是派活，项目在哪先自己找），再填这个说清楚，他才看得到按钮。only_owner_knows 答案是主人自己的看法或决定，也列不出几条路，哪里都没写着；可能写在文件、文档、聊天里的不算，先去翻。just_fyi 只是让主人知道，不用回他，也没有要主人点头、回答的")),
+      choices: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { maxItems: 3, description: "reply 是 choose 时必填，别的不填：两三条路，各写几个字，像主人会说的话，例如“你直接去测”“先在群里问问”。你觉得最好的放第一" })),
+      about: O("reply 是 choose 时填：几个字，这是什么事"),
       reply_text: O("reply 是 draft 时必填，别的不填：替主人回他的话，原样发出去，不带说给主人听的"),
-      text: S("说给主人的话，先说结果。写好的回话会摆在卡上，这里不用再抄一遍，也不用问要不要发"),
+      text: S("说给主人的话，两三句，先说是哪件事、现在怎样。让他挑的，把几条路和各自要花的钱、时间、风险说进话里，用问句收尾。写好的回话会摆在下面，这里不用再抄一遍"),
       when: Type.Optional(oneOf(["now", "next_report"], "now 现在就说（默认）；next_report 不急，放进下一次早上 8 点或晚上 8 点的汇报")),
     }), (args, turn) => {
       if (turn.from === "owner") throw new Refused("这是主人的回合，把要说的写在最后的回话里就行");
-      const ready = args.reply === "draft", way = turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : undefined;
+      const choosing = args.reply === "choose", ready = args.reply === "draft", way = turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : undefined;
       // 别人提的事，查完有了结果的那一回合也算。
       const theirs = !!way || (turn.from === "result" && !byOwner(turn));
-      if (theirs && !args.reply) throw new Refused("先定回不回他，写上 reply。回话想好了就用 draft，写进 reply_text，程序会做成卡");
+      if (theirs && !args.reply) throw new Refused("先定接下来怎么走，写上 reply。有几条路就用 choose；回话只有一种合适的说法就用 draft，写进 reply_text");
+      const choices = [...new Set((args.choices ?? []).map(one => one.trim()).filter(Boolean))];
+      if (choosing && choices.length < 2) throw new Refused("reply 是 choose，要在 choices 里写两三条路让他点");
+      if (!choosing && choices.length) throw new Refused("写了 choices，reply 却不是 choose，主人看不到这几个选项。要让他挑就改成 choose，不是就去掉 choices");
+      if (choosing && args.text.length > 600) throw new Refused("说得太长了，主人一眼看不完。两三句说清楚再让他挑");
+      if (choosing && gate.cardFor(turn)) throw new Refused("你已经替他定了一条路、把动作交上去了。要让他挑，就先用 stop 收回那个动作");
       if (ready && !args.reply_text?.trim()) throw new Refused("reply 是 draft，要把回他的话写进 reply_text");
       if (!ready && args.reply_text?.trim()) throw new Refused("写了 reply_text，reply 却不是 draft，主人看不到你写的这句。是能发给他的话就改成 draft；不是就去掉 reply_text");
       if (ready && !way) throw new Refused("这一回合不是能直接回的来信。要发给谁，用发消息的工具；这里去掉 reply 再说");
       // 有长期授权的不逼：一交上去就真做了。
       if (args.reply === "wants_action" && (turn.from === "other" || theirs) && !gate.cardFor(turn) && !gate.grantsOf(turn).length) throw new Refused("还没有卡，主人没有东西可点。先把要做的那个动作交上去，会出卡，他点了才做。这段话他还没看到，交完再说一遍：什么事、你查到了什么、什么时候之前");
       // 先交卡：做不成卡的当场退回，主人不会看到一句没有下文的话。
-      const card = ready ? gate.request(way!.action, way!.args, turn) : "";
-      // 卡现在就在他眼前，说明也得现在给。
-      const later = args.when === "next_report" && !ready;
-      core.record("proactive", args.text, "主动", turn, later);
+      const card = ready ? gate.request(way!.action, way!.args, turn).replace(UNSAID, SEEN) : "";
+      // 按钮现在就在他眼前，说明也得现在给。
+      const later = args.when === "next_report" && !ready && !choosing && !gate.cardFor(turn);
+      store.tx(() => {
+        if (choosing) ask(core, turn, args.text, choices, args.about);
+        core.record("proactive", args.text, "主动", turn, later);
+      });
       core.changed();
-      return [did(turn, t => t("{0}：{1}", t(later ? "放进下次汇报" : "告诉主人"), args.text)), card].filter(Boolean).join("\n");
+      return [did(turn, t => t("{0}：{1}", t(later ? "放进下次汇报" : "告诉主人"), args.text)), card, choosing ? "他点了哪个会另外来信，这件事先到这里" : ""].filter(Boolean).join("\n");
     }, false),
 
     tool("remember", "记一条以后用得上的事。kind 用 owner 的会一直放在你眼前，只放主人本人的作息、家人、偏好这类；其他用 fact，要用时再搜。主人的偏好只从他本人说的和做的来。跟旧的对不上就用 replace 换掉旧的，别两条都留。", Type.Object({

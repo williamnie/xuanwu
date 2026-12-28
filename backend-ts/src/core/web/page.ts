@@ -5,7 +5,8 @@ import type { Board } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { boardPanel } from "./board.ts";
 import { keepLinked, type Wire } from "./link.ts";
-import { button, clockText, dayText, editor, icon, type Kid, note, paint, prose, requestCard as card, row, section, tag } from "./dom.ts";
+import { button, clockText, dayText, editor, icon, type Kid, note, paint, prose, requestCard as card, row, section, spokenCard, tag } from "./dom.ts";
+import { answerSubject } from "./answerSubject.ts";
 import { dockMode } from "./workspace.ts";
 import { composerDock } from "./float.ts";
 import { sessionsPanel } from "./sessions.ts";
@@ -329,7 +330,7 @@ function render(): void {
   layout();
   chat.show(s);
   const cards = cardsOn(page, s);
-  if (paint(desk, [cards, s.approvers, s.spokeIn], () => deskCards({ ...s, ...cards }))) chat.resized();
+  if (paint(desk, [cards, cards.spoken && s.subjectQuestions, s.approvers, s.spokeIn], () => deskCards({ ...s, ...cards }, cards.spoken))) chat.resized();
   if (page === "chat") {
     const letters = conversationPage === "letters" && s.letters;
     paint(tabs, [conversationPage, !!s.letters], () => {
@@ -399,7 +400,7 @@ const detail = (text: string) => text ? tag("div", "detail", {}, text) : null;
 const agree = (s: State, ref: string) => s.approvers ? null : button(t("approve"), () => post("card", { ref, ok: true }), { icon: "check", small: true });
 const elsewhere = (s: State) => s.approvers && detail(s.approvers.length ? t("approveOn", s.approvers.join(t("listSeparator"))) : t("pairFirst"));
 
-function deskCards(s: State): Kid[] {
+function deskCards(s: State, spoken: State["todos"] = []): Kid[] {
   const cards = s.waiting.map(item => {
     const stop = (text = t("cancel")) => button(text, () => post("cancel", { ref: item.ref }), { icon: "x", danger: true, small: true });
     const why = [detail(item.cause), detail(item.note)];
@@ -407,14 +408,21 @@ function deskCards(s: State): Kid[] {
       const left = tag("strong", "lab-left", item.dueAt === null ? {} : { "data-due": String(item.dueAt) }, s.spokeIn && s.spokeIn !== zh.web ? t("countdownOn", s.spokeIn) : t("readyToStart"));
       return card(item.ref, "warn", t("countdown"), item.text, [left, ...why], [stop()]);
     }
-    if (item.kind === "card") return card(item.ref, "warn", t("approval"), item.text, [...why, elsewhere(s), s.subjectsVersion ? snoozeButton(item.ref) : null], [
-      agree(s, item.ref), button(t("decline"), () => post("card", { ref: item.ref, ok: false }), { icon: "x", small: true })]);
+    if (item.kind === "card") {
+      const details = [...why, elsewhere(s), s.subjectsVersion ? snoozeButton(item.ref) : null];
+      const actions = [agree(s, item.ref), button(t("decline"), () => post("card", { ref: item.ref, ok: false }), { icon: "x", small: true })];
+      return item.said ? spokenCard(item.ref, item.said, item.text, details, actions) : card(item.ref, "warn", t("approval"), item.text, details, actions);
+    }
     if (item.kind === "held") return card(item.ref, "idle", t("held"), item.text, [detail(t("heldReason")), ...why], [stop()]);
     if (item.kind === "later") return card(item.ref, "idle", t("scheduled"), item.text, [detail(item.when || (item.dueAt ? t("autoAt", dayText(item.dueAt), clockText(item.dueAt)) : "")), ...why], [stop()]);
     if (item.kind === "started") return card(item.ref, "warn", t("working"), item.text, why, []);
     return card(item.ref, "error", t("unknownResult"), item.text, [detail(t("noReceipt")), ...why], []);
   });
-  return [...s.asks.map(row => card(row.ref, "warn", t("webChange"), row.text, [elsewhere(s)], [button(t("dismiss"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })])), ...cards, ...s.grants.map(row => card(row.ref, "warn", t("grantRequest"), row.text, [elsewhere(s)], [
+  const questions = spoken.flatMap(todo => {
+    const question = s.subjectQuestions?.find(one => one.subjectKey === `todo:${todo.ref.slice(1)}:question`);
+    return question ? [spokenCard(todo.ref, todo.next, "", [answerSubject(question)], [stopOf(todo.ref)])] : [];
+  });
+  return [...questions, ...s.asks.map(row => card(row.ref, "warn", t("webChange"), row.text, [elsewhere(s)], [button(t("dismiss"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })])), ...cards, ...s.grants.map(row => card(row.ref, "warn", t("grantRequest"), row.text, [elsewhere(s)], [
     agree(s, row.ref), button(t("reject"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })]))];
 }
 

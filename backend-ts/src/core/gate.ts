@@ -2,12 +2,12 @@ import { chinese, type Translate } from "./words.ts";
 import { ownerAction, ownerNote, permission } from "./ownerActions.ts";
 import { atHour, dayKey, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
 import type { Store } from "./db.ts";
-import { again, amountOf, banOf, brief, type Cause, describePending, fitsAll, type GrantSpec, type Pending, plain, printOf } from "./gateRows.ts";
+import { again, amountOf, banOf, brief, type Cause, describePending, fitsAll, type GrantSpec, type Pending, plain, printOf, SEEN, UNSAID } from "./gateRows.ts";
 import { bindSenders, senderMatches, stillBound, tighter } from "./grantSender.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Journal, Receipt } from "./journal.ts";
 import { type Action, type Level, levelOf } from "./package.ts";
-import { blockedByMail, byOwner, Refused, type Turn } from "./turn.ts";
+import { answering, blockedByMail, byOwner, Refused, type Turn } from "./turn.ts";
 
 export type ReallyAsked = (input: { said: string; before: string; action: string; at: number }) => Promise<boolean>;
 
@@ -193,7 +193,7 @@ export class Gate {
     const line = `${this.describe(row)}${row.note ? `（${row.note}）` : ""}`;
     turn.did.push(this.t === chinese ? line : this.forOwner(row) + (row.note ? this.t("（{0}）", this.ownerNote(row)) : ""));
     this.d.journal.add("did", { turn: turn.id, action: id, text: line });
-    return row.state === "card" ? `${line}。卡已经在他眼前了，不用再另外问他。` : `${line}。结果会另外来信。`;
+    return row.state === "card" ? `${line}。${turn.from === "owner" || turn.job || turn.hand ? SEEN : UNSAID}` : `${line}。结果会另外来信。`;
   }
 
   /** 同一件事已经用别的办法办了，等着点的旧卡收走。 */
@@ -238,7 +238,7 @@ export class Gate {
     if (level === "look") return "go";
     if (level === "change") return ownerNow || (turn.followsUp && !action.ownerNowOnly) ? "go" : "card";
     if (!ownerNow) return "card";
-    return level === "send" && !this.ownerHasSeen(action, args) ? "card" : "countdown";
+    return level === "send" && !answering(turn) && !this.ownerHasSeen(action, args) ? "card" : "countdown";
   }
 
   private ownerHasSeen(action: Action, args: Record<string, unknown>): boolean {

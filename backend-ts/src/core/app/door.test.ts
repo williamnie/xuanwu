@@ -276,7 +276,7 @@ test("它知道主人在哪：哪个入口开着，多久没动静", async () =>
 }, 20_000);
 
 test("在手机上指着一张卡说话，它知道说的是哪张", async () => {
-  const { pair, post, prompts } = await open([uses(call("deploy_production", prod)), say(""), say("张三提的。")]);
+  const { pair, post, prompts } = await open([uses(call("deploy_production", prod)), say(""), say(""), say("张三提的。")]);
   const phone = await pair("手机");
   await post("world", { kind: "message", name: "张三", text: "1.2.3 上生产吧" });
   const [card] = await until(() => phone.cards(), cards => cards.length === 1);

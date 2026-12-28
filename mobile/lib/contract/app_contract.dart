@@ -361,6 +361,9 @@ class AppCard {
   /// 拒绝时不收集分拣原因：agent 权限请求、建议卡、待办提议与候选技能（「删除」就是不要）；新玄武的卡（intent=confirm）点不做就是不做。
   bool get rejectsWithoutReason => isAgentPermission || isSuggestion || isTodoOffer || isSkillCandidate || isCountdown || intent == 'confirm';
 
+  /// 玄武在跟主人说话，按钮跟在话后面：headline 是它说的整句话，按正文排。
+  bool get isSpoken => kind == CardKind.decide && tone == CardTone.xuanwu && (intent == 'subject_question' || intent == 'confirm');
+
   /// 桌面上直接开的 claude / codex 会话停下来了（ADR 2.11）：跑完了，或在问你。会话里弹的批准不算，那张要点同意。
   bool get isAgentSession => subject.type == SubjectType.agentSession && !isSessionApproval;
   bool get isSessionApproval => intent == 'session_approval';

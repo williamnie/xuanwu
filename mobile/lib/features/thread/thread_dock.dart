@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../contract/app_contract.dart';
+import '../../design/markdown.dart';
 import '../../design/theme.dart';
 import '../../design/fact_value.dart';
 import '../../design/tokens.g.dart';
@@ -139,7 +140,28 @@ class _ThreadDockState extends State<ThreadDock> {
     } else {
       primaryTap = () => model.act(card, card.primary!.decision);
     }
-    final actionable = Row(
+    // 商量一件事：点哪个就是答了哪个，不用先选再点「回答」。
+    final spokenChoices = card.isSpoken && unknown == null && !revisionPending ? card.choices ?? const <CardChoice>[] : const <CardChoice>[];
+    final Widget actionable = spokenChoices.isNotEmpty ? Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final c in spokenChoices)
+          Padding(
+            padding: EdgeInsets.only(top: c == spokenChoices.first ? 0 : 8),
+            child: XwButton(
+              label: c.label,
+              expand: false,
+              variant: c == spokenChoices.first ? XwButtonVariant.primary : XwButtonVariant.ghost,
+              onPressed: model.canAct && !frozen
+                  ? () {
+                      model.choose(card, c.id);
+                      model.act(card, card.primary!.decision);
+                    }
+                  : null,
+            ),
+          ),
+      ],
+    ) : Row(
       children: [
         Expanded(
           flex: 2,
@@ -227,6 +249,8 @@ class _ThreadDockState extends State<ThreadDock> {
           ? null
           : card.tone == CardTone.problem
           ? CardTone.problem
+          : card.isSpoken
+          ? CardTone.xuanwu
           : card.isAgentPermission || card.isAgentSession || card.subject.type == SubjectType.work || card.tone == CardTone.run
           ? CardTone.run
           : card.isSkillCandidate
@@ -261,10 +285,13 @@ class _ThreadDockState extends State<ThreadDock> {
           ),
         ),
         const SizedBox(height: 8),
-        Text(
-          card.headline,
-          style: xwText(XwText.h, color: p.tx, weight: FontWeight.w800),
-        ),
+        if (card.isSpoken)
+          XwMarkdown(data: card.headline)
+        else
+          Text(
+            card.headline,
+            style: xwText(XwText.h, color: p.tx, weight: FontWeight.w800),
+          ),
         const SizedBox(height: 8),
         if (card.selfStart case final assessment?) ...[
           SelfStartLine(assessment: assessment),
@@ -342,7 +369,7 @@ class _ThreadDockState extends State<ThreadDock> {
                         if (!const {'short_title', 'receipt', 'scope', 'destination', 'due'}.contains(fact.key) &&
                             !const {'短标题', '回执', '范围', '去向', '截止'}.contains(fact.label))
                           FactValue(label: fact.label, value: fact.value, style: xwText(XwText.sub, color: p.tx2)),
-                      if (card.choices case final choices?)
+                      if (card.choices case final choices? when !card.isSpoken)
                         for (final c in choices)
                           ThreadRow(
                             c.label,

@@ -41,7 +41,7 @@ export function todoLine(core: Core, row: Row, full: boolean): string {
 function handLine(core: Core, turn: Turn): string[] {
   if (!["other", "ai", "feed"].includes(turn.from)) return [];
   const own = core.gate.grantsOf(turn).map(row => `G${row.id}`);
-  return [`这一回合要发消息、动手的，交上去会怎样：${own.length ? `${turn.name}有长期授权 ${own.join("、")}，范围内的马上就做，没有卡可拦；别的` : ""}出卡摆到主人眼前，他点了才做，交卡就是在问他`];
+  return [`这一回合要发消息、动手的，交上去会怎样：${own.length ? `${turn.name}有长期授权 ${own.join("、")}，范围内的马上就做，没有卡可拦；别的` : ""}出卡，主人点了才做。交完用 tell_owner 说清楚是什么事，他才看得到按钮。有几条路可走的先别交，用 tell_owner 的 choose 让他挑`];
 }
 
 /** 眼前情况：全部照记录写，只写事实，不写建议。 */
