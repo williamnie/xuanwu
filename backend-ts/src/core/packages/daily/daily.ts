@@ -10,6 +10,7 @@ import type { Projects } from "../projects/book.ts";
 import type { Site } from "../remote/remote.ts";
 import type { DailySession } from "../sessions.ts";
 import { type Desk, type Fact, facts, projectOf } from "./facts.ts";
+import { type Trial, trials } from "../../trials.ts";
 import { readable, record, reportOf, summarize, type Digest, type Entry, type Report } from "./report.ts";
 import { brief, clean } from "./privacy.ts";
 
@@ -18,7 +19,7 @@ interface Options {
   home?(machine: string): string | undefined; sites(): Site[]; projects(): Projects | undefined;
 }
 export interface DailyView { days: string[]; revision: number }
-export interface DailyPage { day: string; report: Report; groups: Array<{ project: string; lines: string[] }> }
+export interface DailyPage { day: string; report: Report; /** 玄武写了没发、主人自己回了的。老版本不给。 */ drafts?: Trial[]; groups: Array<{ project: string; lines: string[] }> }
 const valid = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && parseTime(day + " 00:00") !== undefined;
 export function dailyPackage(o: Options) {
   mkdirSync(o.dir, { recursive: true, mode: 0o700 });
@@ -41,7 +42,8 @@ export function dailyPackage(o: Options) {
     const groups = Array.from(Map.groupBy(rows, row => row.project), ([project, list]) => ({ project, lines: list.map(row => row.line) }));
     const saved = cached.get(day) as { body: string | null } | null;
     const digest = saved?.body ? (JSON.parse(saved.body) as Digest | null) ?? undefined : undefined;
-    return { day, groups, report: reportOf(rows, digest) };
+    const from = parseTime(day + " 00:00")!;
+    return { day, groups, report: reportOf(rows, digest), drafts: trials(o.core(), from, atHour(from, 0, 1)) };
   }
 
   const cut = new AbortController();
@@ -127,19 +129,20 @@ export function dailyPackage(o: Options) {
     close() { if (!cut.signal.aborted) { cut.abort(); db.close(); } },
     page: { name: "日报", view, show, async press() { throw new Refused("日报只能看"); } },
     actions: [{
-      name: "look_daily", level: "look", mainOnly: true, description: "按日期查主人和玄武的日报，回答周几做了什么、写周报时用。from 是开始日期，to 是结束日期（含），都写 YYYY-MM-DD。不写 to 只查一天。",
+      name: "look_daily", level: "look", mainOnly: true, description: "按日期查主人和玄武的日报，回答周几做了什么、写周报时用。里面还有玄武写的回话和主人自己发的对照，看它写得像不像主人、该怎么改时也用。from 是开始日期，to 是结束日期（含），都写 YYYY-MM-DD。不写 to 只查一天。",
       params: Type.Object({ from: Type.String(), to: Type.Optional(Type.String()) }),
       preview: ({ from, to }) => `看 ${from}${to ? " 到 " + to : ""} 的日报`,
       async run({ from, to = from }: { from: string; to?: string }, _id: string) {
         if (!valid(from) || !valid(to) || from > to) return { ok: false, text: "请按先后写日期，例如 2026-12-23" };
         const pages = days().filter(day => day >= from && day <= to).reverse().map(day => {
-          const { groups, report } = show(day);
+          const { groups, report, drafts = [] } = show(day);
           return [
             `${day} ${weekday(parseTime(day + " 12:00")!)}`, report.title, report.lead,
             ...report.progress.map(p => `${p.label} · ${p.text}`),
             ...report.routine.map(p => `日常 · ${p.text}`),
             ...report.pending.map(p => `待确认 · ${p.label} ${p.text}`),
             ...groups.flatMap(group => [group.project, ...group.lines.map(line => "- " + line)]),
+            ...drafts.map(one => `回话对照 · ${one.who}问：${one.asked}\n  玄武写的：${one.draft}\n  主人发的：${one.real}`),
           ].filter(Boolean).join("\n");
         });
         return { ok: true, text: pages.join("\n\n") || "这段时间没有日报" };

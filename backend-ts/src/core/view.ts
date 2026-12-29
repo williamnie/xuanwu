@@ -5,6 +5,7 @@ import type { Row } from "./db.ts";
 import type { Mail } from "./inbox.ts";
 import type { Core } from "./core.ts";
 import type { Turn } from "./turn.ts";
+import { personLines } from "./person.ts";
 
 const FROM: Record<string, string> = { owner: "主人", other: "别人", ai: "别的 AI", self: "你自己定的", result: "结果", feed: "系统送来的变化" };
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
@@ -52,6 +53,7 @@ export function viewText(core: Core, turn: Turn): string {
   const lines = ["【眼前情况】程序按记录生成，不是谁说的话", `现在：${stamp(now)}`, `这次是谁：${FROM[turn.from]}「${turn.name}」｜${turn.channel}`,
     turn.from === "owner" ? "你最后写的话：直接发给主人" : "你最后写的话：不会发给任何人，主人看不到；只有 tell_owner 说的他才看得到", ...handLine(core, turn)];
 
+  lines.push(...personLines(core, turn));
   const open = store.all("select * from todos where state='open' and (who='agent' or id=?) order by (id=?) desc, updated_at desc", turn.todo ?? 0, turn.todo ?? 0);
   lines.push(...list("在办", open.map((row, i) => todoLine(core, row, row.id === turn.todo || i < 5)), open.length));
   if (!open.length) lines.push("在办：没有");

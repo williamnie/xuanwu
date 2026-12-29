@@ -26,6 +26,8 @@ export interface Action<A = any> {
   mark?(args: A): number | undefined;
   /** 真正动手前再看一眼那边。交上来以后又有新情况，就说出是什么，这次先不做，交回去重新看。没变就不返回。 */
   moved?(args: A, mark: number): Promise<string | undefined>;
+  /** 看到 mark 那儿以后，主人自己在那边怎么说的。key 认得出是哪一句。用来跟写好没发的比。 */
+  answered?(args: A, mark: number): { key: string; at: number; text: string } | undefined;
   /** 这几个参数是命令：长期授权里的 * 不跨过 ; | && 这类连接符。 */
   strict?: string[];
   description: string;
@@ -94,6 +96,8 @@ export interface Package {
   now?(): { label: string; rows: string[] };
   /** 主人的一句话里点到了它管的东西，例如 @ 了一个项目：补在信上给玄武看的几行。 */
   named?(text: string): string | undefined;
+  /** 别人来信时，关于这个人它知道什么，几行就够，只写事实。sender 是核实过的账号，named 看一段字里有没有提到他。 */
+  person?(who: { sender: string; named(text: string): boolean }): string[];
   /** 它带的技能，每个写装着 SKILL.md 的目录。接上就有，拔掉就没，主人存过同名的用主人的。 */
   skills?: string[];
   /** 网页上它自己的一页。 */

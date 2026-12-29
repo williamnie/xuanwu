@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { resizeImage } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { isSystemAccountChat } from "../../pi/inbox/systemAccounts.ts";
+import { relationTo } from "../../pi/circle/personDirectory.ts";
+import type { DirectoryEntry } from "../../integrations/sourcePlugins/pluginDirectory.ts";
 import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
 import { imageType, MAX_FILE } from "../attachments.ts";
 import { type Clock, DAY, hm, MINUTE, parseTime, stamp } from "../clock.ts";
@@ -48,6 +50,7 @@ create index if not exists messages_chat on messages(chat, at);
 create table if not exists sent (action text primary key, chat integer not null, body text not null, at integer not null, source text);
 create table if not exists people (name text primary key, key text not null);
 create table if not exists tiers (kind text not null, key text not null, tier text not null, primary key (kind, key));
+create table if not exists directory (key text primary key, entry text, at integer not null);
 create table if not exists meta (key text primary key, value text not null);
 create table if not exists watch_chats (key text primary key, account text not null, chat integer not null);
 create table if not exists watch_people (key text not null, actor text not null, name text not null, primary key(key,actor));`;
@@ -56,6 +59,10 @@ const HISTORY_ONLY = 2;
 const KEEP = 90 * DAY;
 /** 送过来信以后，主人自己在那个会话里又说了什么，这么久以内都告诉它。 */
 const FOLLOW = 2 * DAY;
+/** 通讯录查到的隔多久再查，没查到的隔多久再试。 */
+const KNOWN = 7 * DAY;
+/** 主人连着发的几句，隔这么久以内算一次回话。 */
+const ONE_REPLY = 3 * MINUTE;
 const SLACK = MINUTE;
 const MAX_TEXT = 2000;
 const KINDS: Record<string, string> = { image: "图片", video: "视频", audio: "语音", file: "文件" };
@@ -112,6 +119,32 @@ export function chatPackage(options: Options): Package {
     if (key.startsWith("name:")) return `${said}（没核实是谁）`;
     if (!TAKEN.includes(said)) run("insert or ignore into people values (?,?)", said, key);
     return get<{ key: string }>("select key from people where name=?", said)?.key === key ? said : `${said}（另一个，${key.slice(-4)}）`;
+  }
+  // —— 来信的是谁 ——
+
+  const entryOf = (key: string) => { const row = get<{ entry: string | null }>("select entry from directory where key=?", key); return row?.entry ? JSON.parse(row.entry) as DirectoryEntry : undefined; };
+  const asking = new Set<string>();
+  /** 有人找主人时顺手查一次通讯录，趁等他说完的工夫。查不到就算了，不耽误送信。 */
+  async function meet(key: string): Promise<void> {
+    const had = get<{ entry: string | null; at: number }>("select entry, at from directory where key=?", key);
+    if (!link.source.directory || key.startsWith("name:") || asking.has(key) || had && clock.now() - had.at < (had.entry ? KNOWN : DAY)) return;
+    asking.add(key);
+    try {
+      const got = await link.person(key).catch(() => undefined);
+      if (!deliver) return;
+      // 这次没查到，以前查到过的留着。
+      const keep = (id: string, entry: DirectoryEntry | null | undefined) => run("insert into directory values (?,?,?) on conflict(key) do update set entry=coalesce(excluded.entry,entry), at=excluded.at", id, entry ? JSON.stringify(entry) : null, clock.now());
+      if (got?.ok && got.self) keep("self", got.self);
+      keep(key, got?.ok ? got.people.get(key) : null);
+    } finally { asking.delete(key); }
+  }
+  const TIES = { reports_to_you: "汇报给主人", your_manager: "主人的主管", same_department: "跟主人同部门", other_department: "跟主人不同部门", "": "" };
+  function person({ sender }: { sender: string }): string[] {
+    const one = sender.startsWith(`${plugin}:`) ? entryOf(sender.slice(plugin.length + 1)) : undefined;
+    if (!one) return [];
+    const parts = [one.title, one.departments.map(part => part.name).filter(Boolean).join("、")].map(text => clean(text, 80)).filter(Boolean);
+    const tie = TIES[relationTo(entryOf("self") ?? null, one)];
+    return parts.length || tie ? [`${name}通讯录：${[...parts, tie].filter(Boolean).join("｜")}`] : [];
   }
   const muted = (chat: Chat) => !!settings.mute?.some(one => one === chat.key || clean(one) === chat.label);
 
@@ -194,6 +227,7 @@ export function chatPackage(options: Options): Package {
     }
     const called = mine !== 0 || muted(chat) || tier === "excluded" ? 0 : toMe || (chat.type === "direct" && tier !== "context_only") ? 1 : tier === "triage" ? 2 : 0;
     const fresh = from === "live" || (from === "gap" && at >= since);
+    if (from === "live" && called) void meet(line.sender.key);
     const sender = line.sender.key, waits = fresh && (called > 0 || (mine === 1 && !muted(chat)));
     const old = get<Said>("select * from messages where source=?", line.id);
     if (old && !(old.given === HISTORY_ONLY && fresh)) {
@@ -362,6 +396,12 @@ export function chatPackage(options: Options): Package {
     show: (key, value, t = chinese) => key === "chat" ? where(value, t) : key === "text" && value === "*" ? t("任何内容") : value,
     mark: ({ chat }) => { const to = find(chat); return to && seenTo(to.id); },
     moved: async ({ chat }, mark) => { const to = find(chat); return to && since(to, mark); },
+    answered({ chat }, mark) {
+      const to = find(chat);
+      const rows = to ? all<Said>("select * from messages where chat=? and id>? and mine=1 order by at, id limit 20", to.id, mark) : [];
+      const reply = rows.slice(0, rows.findIndex((row, i) => i > 0 && row.at - rows[i - 1].at > ONE_REPLY) >>> 0);
+      return reply.length ? { key: `${reply[0].id}`, at: reply[0].at, text: reply.map(row => row.body).join("\n") } : undefined;
+    },
     async run({ chat, text }, id) {
       const to = find(chat);
       if (!to?.target) return { ok: false, text: `没有 ${chat} 这个会话了` };
@@ -476,7 +516,7 @@ export function chatPackage(options: Options): Package {
   return {
     id: plugin,
     open(host) { changed = host.changed; observe = host.observe; },
-    watchSources,
+    watchSources, person,
     actions: [send as Action, ...looks, ...(plugin === "dingtalk" ? [dingtalkDocs(options.work)] : [])],
     now: () => ({ label: name, rows: [state] }),
     receive(give) {
