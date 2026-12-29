@@ -96,7 +96,7 @@ board.root
   .querySelector(".lab-board-bar")!
   .insertBefore(chooseAgent, board.root.querySelector(".lab-board-bar > .lab-actions"));
 board.root.querySelector(".lab-board-bar")!.insertBefore(allColumns, chooseAgent.nextSibling);
-const sessions = agentPanel(go, () => state && projects(state));
+const sessions = agentPanel(go, () => state && projects(state), () => navigation(current()));
 const sessionList = sessions.list;
 const diary = dailyPanel((day) => item("diary", day));
 const results: Record<string, ReturnType<typeof reviewResultPanel>> = {
@@ -112,6 +112,8 @@ const top = tag("div", "line nav-head"),
 const chatTab = action("玄武", () => go("chat"));
 chatTab.prepend(logo());
 const agentTab = action("Agents", () => go("remote"), "square-terminal");
+const agentBadge = tag("span", "lab-badge", { "aria-hidden": "true" });
+agentTab.append(agentBadge);
 tabs.append(chatTab, agentTab);
 list.append(activityList, completed, chat.chat.days);
 nav.append(top, tabs, links, list, sessionList, foot);
@@ -288,6 +290,11 @@ function navigation(page: string) {
   sessionList.hidden = !isAgents || !view(s, "remote");
   chatTab.setAttribute("aria-pressed", String(!isAgents));
   agentTab.setAttribute("aria-pressed", String(isAgents));
+  const marks = view<{ sessionMarks?: [string, number][] }>(s, "remote")?.sessionMarks;
+  const value = badgeText(sessions.updateUnread(s.instanceId, marks, Date.now() + s.skew));
+  agentBadge.hidden = !value;
+  agentBadge.textContent = value;
+  agentTab.ariaLabel = agentTab.title = value ? "Agents · " + value + (currentLanguage() === "zh" ? " 个未读会话" : " unread sessions") : "Agents";
   paint(top, isAgents, () => [spacer(), mini("收起侧栏", "panel-left", menu), mini("搜索 ⌘K", "search", search)]);
   const incoming = unread(s), waiting = waitingCount(s);
   const entry = (title: string, target: string, glyph: string, extra?: HTMLElement, count = 0) => {

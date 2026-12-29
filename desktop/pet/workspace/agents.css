@@ -205,7 +205,19 @@
   position: relative;
   margin-left: var(--space-4);
 }
-.agent-mark[data-tone="asking"]::before {
+.mode button:has(.lab-badge:not([hidden])) {
+  flex-grow: 1.15;
+  gap: var(--space-1);
+  padding-inline: var(--space-1-5);
+}
+.agent-mark[data-tone="asking"] {
+  color: var(--warning);
+}
+.agent-folder .lab-dot,
+.agent-mark[data-unread]::before {
+  background: var(--info);
+}
+.agent-mark[data-unread]::before {
   position: absolute;
   content: "";
   right: -2px;
@@ -214,7 +226,6 @@
   height: 6px;
   box-shadow: 0 0 0 1px var(--bg-sidebar);
   border-radius: 50%;
-  background: var(--warning);
 }
 
 .agent-title {

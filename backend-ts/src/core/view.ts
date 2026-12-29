@@ -83,6 +83,7 @@ export function viewText(core: Core, turn: Turn): string {
   lines.push(...list("主人让忘掉的，别再记", core.memory.gone()));
   for (const { label, rows } of core.packages.flatMap(pack => pack.now?.() ?? [])) lines.push(...list(label, rows));
   lines.push(`主人在哪：${core.options.entrance.presence()}`);
+  lines.push(...core.issueReports.context(turn));
   return lines.join("\n");
 }
 

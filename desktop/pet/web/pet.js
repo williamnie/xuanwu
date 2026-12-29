@@ -338,7 +338,10 @@ function canApproach() {
 }
 
 async function approachForMessage() {
-  if (state.approaching || !canApproach() || !$("bubble").classList.contains("hidden")) return;
+  if (state.approaching || !canApproach()) return;
+  const bubble = $("bubble");
+  // 原地显示结果时来了真正的提问或授权，不能让短暂的提示挡住它。
+  if (!bubble.classList.contains("hidden") && !(bubble.dataset.mode === "notice" && state.notice?.passive)) return;
   state.approaching = true;
   noteAttention(); // 走过来一次就算打过招呼，接下来 10 分钟就地冒泡
   const pet = $("pet");
@@ -478,14 +481,14 @@ function render() {
   // 1. 正在思考 / 用户主动点了「记录」
   // 2. 与待定卡是同一件事的回复：直接展示卡片并把回复作为上下文附在卡里，不挡住卡片
   // 3. 另一件事的回复与待定卡并存：按顶部切换状态展示（默认先看新回复，顶部可一键切到待定卡）
-  // 4. 临时完成提示（办完了 / 已处理）
-  // 5. 待你拍板的卡片（玄武主动来问你）
+  // 4. 你刚操作的反馈
+  // 5. 待你拍板的卡片优先于普通通知
   let mode = "none";
   if (state.waitingReply) mode = "thinking";
   else if (state.historyOpen) mode = "history";
   else if (linkedCard) mode = "card";
   else if (hasReply && (!canSwitch || state.bubbleTab !== "card")) mode = "reply";
-  else if (state.notice) mode = "notice";
+  else if (state.notice && !(state.notice.passive && pending)) mode = "notice";
   else if (pending || (canSwitch && state.bubbleTab === "card")) mode = "card";
 
   const activeCard = mode === "card" ? (pending || openCards[0] || null) : null;
@@ -719,7 +722,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
       nodes.push(today);
     }
     if (state.status.subjects_version && state.conn.state === "online") {
-      const sessions = [...state.items.values()].filter(one => one.type === "card" && one.card.kind === "delivered" &&
+      const sessions = [...state.items.values()].filter(one => one.type === "card" && one.card.kind === "delivered" && one.card.tone !== "problem" &&
         /^session:[a-f0-9]{64}$/.test(sessionIdOf(one.card)));
       for (const { card } of sessions.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)) {
         const key = sessionIdOf(card);
@@ -1401,9 +1404,9 @@ function makeChip(label, { primary = false, detail = "" } = {}) {
   return btn;
 }
 
-function flashNotice(title, body = "", { ok = true, ms = 5000, completed = false, log = false, ignoreHover = false } = {}) {
+function flashNotice(title, body = "", { ok = true, ms = 5000, completed = false, log = false, ignoreHover = false, passive = false } = {}) {
   clearTimeout(noticeTimer);
-  const notice = { title, body, ok, completed, at: new Date().toISOString(), seen: false };
+  const notice = { title, body, ok, completed, passive, at: new Date().toISOString(), seen: false };
   state.notice = notice;
   if (log) {
     state.noticeLog.push(notice);
@@ -1415,7 +1418,7 @@ function flashNotice(title, body = "", { ok = true, ms = 5000, completed = false
     if (!ignoreHover && bubbleHover) { noticeTimer = setTimeout(expire, 1500); return; }
     if (log && !notice.seen) state.unseenNotices = true;
     state.notice = null;
-    if (!visiblePendingCard() && !state.activeReplyId && !$("i-text").value.trim()) {
+    if (!passive && !visiblePendingCard() && !state.activeReplyId && !$("i-text").value.trim()) {
       state.dockOpen = false;
       state.toolsOpen = false;
       state.skinOpen = false;
@@ -1511,7 +1514,6 @@ function onHubEvent(raw) {
         render();
         return;
       }
-      if (!before || !prevText) maybeApproach();
       clearTimeout(thinkingTimer);
       if (isReply) {
         state.replyPromptFor = item.id;
@@ -1532,18 +1534,19 @@ function onHubEvent(raw) {
     && item.type === "card"
     && item.card.kind === "delivered"
     && item.card.subject_ref?.type !== "handoff"
-    && (!before || before.card?.kind !== "delivered")
+    && (before?.card?.kind !== "delivered" ||
+      (item.card.subject_ref?.type === "agent_session" && item.card.updated_at > before.card.updated_at))
   ) {
     // handoff 交付结果由大脑经 matter_deliver 用人话播报，这里不再用「办完了 · ...」模板重复弹一遍和写入最近对话。
     if (state.quiet) { render(); return; }
-    maybeApproach();
-    nod();
     const session = item.card.subject_ref?.type === "agent_session";
+    const failed = item.card.tone === "problem";
     const review = item.card.facts?.some((fact) => fact.key === "review");
     const facts = session ? [] : review ? (item.card.evidence || []).map((one) => `${one.label} · ${one.text}`) : (item.card.facts || []).map((f) => f.value);
-    const title = (session || review ? "" : "办完了 · ") + (item.card.headline || "");
+    const prefix = failed ? (item.card.label || "没完成") + " · " : session || review ? "" : "办完了 · ";
+    const title = prefix + (item.card.headline || "");
     const body = session ? sessionNoticeBody(item.card.body) : item.card.body;
-    flashNotice(title, [body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: true, ms: 8000, completed: true, log: true });
+    flashNotice(title, [body, ...facts].filter(Boolean).join("\n").slice(0, 300), { ok: !failed, ms: 8000, completed: !failed, log: true, passive: true });
     return;
   } else if (state.booted && !before && item.type === "brief" && !item.read_at) {
     const briefTitle = { morning: "早报", evening: "晚报", manual: "简报" }[item.kind] || item.title || "简报";
@@ -1556,8 +1559,7 @@ function onHubEvent(raw) {
       render();
       return;
     }
-    maybeApproach();
-    flashNotice(briefTitle, briefBody, { ok: true, ms: 15000, log: true });
+    flashNotice(briefTitle, briefBody, { ok: true, ms: 15000, log: true, passive: true });
     return;
   }
 

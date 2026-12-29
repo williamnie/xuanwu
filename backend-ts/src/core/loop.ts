@@ -133,7 +133,7 @@ export class Loop {
       const unseen = lastSaid();
       if (!turn.void && unseen?.stopReason === "stop" && gate.open().some(row => unsaid(this.core, row))) {
         await session.sendCustomMessage({ customType: "unseen", content: "【程序】你交上去的动作，还没跟主人说是什么事，他只看得到一个动作，看不懂为什么。用 tell_owner 说一句：谁要的、你查到了什么、点了会怎样。", display: true, details: {} }, { triggerTurn: true });
-      } else if (!turn.void && turn.from !== "owner" && turn.from !== "self" && unseen?.stopReason === "stop" && textOf(unseen) && !this.reachedOwner(turn, shown)) {
+      } else if (!turn.void && turn.from !== "owner" && turn.from !== "self" && unseen?.stopReason === "stop" && textOf(unseen) && !this.reachedOwner(turn, shown) && !this.core.issueReports.applies(turn)) {
         await session.sendCustomMessage({ customType: "unseen", content: `【程序】你刚才最后写的那段话没有发给任何人，主人这一回合什么都没看到。${turn.from === "other" ? "原来那条消息他自己看得到。里面有他从消息里看不出来又该现在知道的" : "里面有该让他知道的"}、或者要他回答的，就用 tell_owner 告诉他${turn.from === "other" ? "，要回对方的话也写在里面" : ""}；没有就直接结束。`, display: true, details: {} }, { triggerTurn: true });
       }
       const last = lastSaid();

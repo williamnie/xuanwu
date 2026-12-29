@@ -34,6 +34,10 @@ export function reporting(request: Request) {
 }
 
 type Result = { phase: "blocked" | "delivered"; text: string };
+export function requestedBranch(request: Request) {
+  const words = request.original.split(/\n\n项目 [^\n]+ 的名片/, 1)[0];
+  return /(?:推送?|push)\s*(?:到|至)?\s*(?:origin[\/ ]|refs\/heads\/)([a-zA-Z0-9_.\/-]+)/i.exec(words)?.[1];
+}
 /** 只能核实，不能触发第二次外发。缺证据也保留原任务。 */
 export async function checkDispatch(transport: ChangeTransport, request: Request, before: ChangeFacts, candidate: Candidate, verdict: Verdict): Promise<Result> {
   const block = (text: string): Result => ({ phase: "blocked", text: text + "。不要自动重发" });
@@ -47,8 +51,7 @@ export async function checkDispatch(transport: ChangeTransport, request: Request
     if (!verdict.live) return block(`没有核实到目标环境上线的是 ${version}`);
     return { phase: "delivered", text: `已核实上线版本 ${version}。${verdict.items.map(one => one.reason).join("；")}` };
   }
-  const words = request.original.split(/\n\n项目 [^\n]+ 的名片/, 1)[0];
-  const target = /(?:推送?|push)\s*(?:到|至)?\s*(?:origin[\/ ]|refs\/heads\/)([a-zA-Z0-9_.\/-]+)/i.exec(words)?.[1];
+  const target = requestedBranch(request);
   if (!branch || target && target !== branchName(branch)) return block("没有核实到要求的远端分支 " + (target ?? ""));
   if (!request.shipOnly && !candidate.commits?.length) return block("没有核实到本次应推送的提交，不能拿远端已有版本当作结果");
   const remote = before.remoteKey && await transport.changeRemote?.(request.target, candidate, before.remoteKey).catch(() => undefined);

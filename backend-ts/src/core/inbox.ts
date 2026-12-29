@@ -4,6 +4,7 @@ import type { Clock } from "./clock.ts";
 import type { WatchRecord } from "./followup/watchTypes.ts";
 
 export type Who = "owner" | "other" | "ai" | "self" | "result" | "feed";
+export const issueReview = (mail: Mail) => mail.who === "self" && mail.channel === "看板" && mail.key?.startsWith("issue-report:");
 export interface Letter {
   who: Who; name: string; channel: string; body: string;
   saidAt?: number; note?: string; todo?: number; followsUp?: boolean; key?: string; files?: Attached[];
@@ -47,6 +48,8 @@ export class Inbox {
     const waiting = this.store.all<Mail>("select * from inbox where state='new' order by id");
     const first = waiting.find(mail => mail.who === "owner") ?? (ownerOnly ? undefined : waiting[0]);
     if (!first) return [];
+    // 同时到点的看板复查只叫醒一次，哪些一起说由主脑决定。
+    if (issueReview(first)) return waiting.filter(issueReview);
     if (first.who !== "owner" && first.who !== "other" && first.who !== "ai") return [first];
     return waiting.filter(mail => mail.who === first.who && mail.name === first.name && mail.channel === first.channel && mail.sender === first.sender);
   }
@@ -60,7 +63,7 @@ export class Inbox {
   recover(): void { this.store.run("update inbox set state='new' where state='taken'"); }
 
   ownerUnread(): boolean { return !!this.store.get("select 1 from inbox where who='owner' and state!='done' and read_at is null"); }
-  unfinished(): number { return this.store.get<{ n: number }>("select count(*) n from inbox where state!='done'")!.n; }
+  unfinished(): number { return this.store.get<{ n: number }>("select count(*) n from inbox where state not in ('done','scheduled')")!.n; }
   words(ids: number[]): string { return ids.length ? this.store.all<Mail>(`select body from inbox where id in (${ids.join(",")}) order by id`).map(mail => mail.body).join("\n") : ""; }
   private mark(ids: number[], set: string): void { if (ids.length) this.store.run(`update inbox set ${set} where state!='done' and id in (${ids.join(",")})`); }
 }

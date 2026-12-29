@@ -363,6 +363,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   return {
     id: "issues",
+    reportIssue: ref => { sync(); return typeof ref === "number" ? book.find(ref) : book.byJob(ref); },
     subjectIssues: () => { sync(); return book.live().map(one => ({ ...one, bind: projectId(one.bind) })); },
     changeIssueCurrent: (target, retry) => book.isCurrent(target, retry),
     changeIssueMaterials(id, job) {
@@ -415,7 +416,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
       }
       if (defer(one, job)) return { deferred: true };
       over(one, job);
-      return `这是 ${refOf(one.id)} 的活。${job.ok ? "先用 use_skill 看 issue-loop 的“做完了”，逐条验收，该派复查的等回信再定" : "没做成，看看卡在哪"}：过了，move_issue 挪到 done，note 写怎么验的；漏了或者能再试，挪回 queued，note 写要补什么；要主人拿主意，挪到 needs_user，note 写要他定什么。然后把结果告诉主人`;
+      return `这是 ${refOf(one.id)} 的活。${job.ok ? "先用 use_skill 看 issue-loop 的“做完了”，逐条验收，该派复查的等回信再定" : "没做成，看看卡在哪"}：过了，move_issue 挪到 done，note 写怎么验的；漏了或者能再试，挪回 queued，note 写要补什么；要主人拿主意，挪到 needs_user，note 写要他定什么。验收和汇报分开，按眼前情况决定要不要说`;
     },
     changeEnded(job) {
       const [one] = book.where("job=? and status='doing'", job.ref);

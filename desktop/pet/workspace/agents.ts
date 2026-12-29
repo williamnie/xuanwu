@@ -2,6 +2,7 @@ import type { AppAgentSessionList } from "../../../backend-ts/src/app/appSession
 import type { WorkspaceSession as Session } from "../../../backend-ts/src/app/sessionPresentation.ts";
 import type { ProjectsView } from "../../../backend-ts/src/core/packages/projects/projects.ts";
 import { icon, note, tag, paint } from "../../../backend-ts/src/core/web/dom.ts";
+import { atLatest } from "../../../backend-ts/src/core/web/chatUnread.ts";
 import { t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { agentComposer } from "./agentComposer.ts";
 import { agentNew } from "./agentNew.ts";
@@ -12,12 +13,14 @@ import { pendingText } from "./agentConversation.ts";
 import { item } from "./client.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
 import { agentName, targetOf } from "./agentList.ts";
+import { agentUnread } from "./agentUnread.ts";
 import { agentSidebar, popup } from "./agentSidebar.ts";
 
-export function agentPanel(go: Go, projects: () => ProjectsView | undefined) {
+export function agentPanel(go: Go, projects: () => ProjectsView | undefined, onRead: () => void) {
   const start = agentNew(go);
   let startGroup: StartGroup | undefined;
-  const sidebar = agentSidebar(go, projects, group => {
+  const cursor = agentUnread();
+  const sidebar = agentSidebar(go, projects, cursor.unread, group => {
     const alreadyOpen = picked === "new";
     startGroup = group;
     go("remote/new");
@@ -101,7 +104,29 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined) {
     if (follow && body.clientHeight) bottom();
   }).observe(body);
 
+  let unavailable = false;
+  let frame = 0;
+  function checkRead() {
+    if (frame || !shown || !cursor.unread.has(targetOf(shown))) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (!shown || unavailable || !atLatest({
+        live: shown.id === picked && !root.hidden, visible: !document.hidden, focused: document.hasFocus(),
+        covered: !!document.querySelector('#app.drawer, dialog[open], [aria-modal="true"]'),
+        height: body.clientHeight, remaining: body.scrollHeight - body.scrollTop - body.clientHeight,
+      })) return;
+      if (cursor.read(shown)) {
+        drawList();
+        onRead();
+      }
+    });
+  }
+  body.addEventListener("scroll", checkRead, { passive: true });
+  window.addEventListener("focus", checkRead);
+  document.addEventListener("visibilitychange", checkRead);
+  document.addEventListener("close", checkRead, true);
   function display(s?: Session, missed = false) {
+    unavailable = missed;
     if (!shown || s?.id !== shown.id) {
       details.close();
       follow = true;
@@ -164,6 +189,7 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined) {
       if (follow) bottom();
       else body.scrollTop = top;
     }
+    checkRead();
   }
 
   // 一次读取可能超过十秒，等这一轮读完再安排下一轮，避免慢电脑一直被新请求抢掉。
@@ -206,6 +232,11 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined) {
   return {
     root,
     list: sidebar.list,
+    updateUnread(instance: string | undefined, marks: [string, number][] | undefined, now: number) {
+      const count = cursor.update(instance, marks, now).size;
+      checkRead();
+      return count;
+    },
     show(id: string, filter?: number) {
       const changed = picked !== id;
       picked = id;

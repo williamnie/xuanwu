@@ -97,6 +97,10 @@ export class Book {
   }
   where(sql: string, ...values: SQLQueryBindings[]): Issue[] { return this.db.query(`select * from issues where ${sql}`).all(...values).map(row => this.read(row as Record<string, any>)); }
   find(id: number): Issue | undefined { return this.where("id=?", id)[0]; }
+  /** 补做会换掉当前活号，迟到的回信仍要对照这张单的最新进展。 */
+  byJob(job: string): Issue | undefined {
+    return this.where("job=?", job)[0] ?? this.where("id in (select issue from history where who='程序' and text=?)", "派出去了，" + job)[0];
+  }
   get(id: number): Issue { const one = this.find(id); if (!one) throw new Refused(`没有 ${refOf(id)}`); return one; }
   live(): Issue[] { return this.where(`status in ${LIVE} order by id`); }
   count(status: Status): number { return (this.db.query("select count(*) n from issues where status=?").get(status) as { n: number }).n; }

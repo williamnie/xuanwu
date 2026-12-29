@@ -7,6 +7,9 @@ import { brandMark } from "./identity.ts";
 import type { Line } from "./history.ts";
 import { fileLink } from "./uploads.ts";
 
+// 看板的任务汇报按玄武回复逐条显示，来源仍保留在原消息上。
+const boardReport = (line: Line) => line.how === "proactive" && line.from === zh.board;
+
 /** 卡和倒计时另摆在输入框上方。没有关联动作的求助、报错也尽量留全文。 */
 export function canFold(line: Line): boolean {
   return (line.how === "reply" || line.how === "proactive") && !line.attention
@@ -17,7 +20,7 @@ export function batches(lines: Line[]): Line[][] {
   const result: Line[][] = [];
   let away: Line[] | undefined;
   for (const line of lines) {
-    if (line.how === "proactive" && canFold(line)) {
+    if (line.how === "proactive" && !boardReport(line) && canFold(line)) {
       if (!away) result.push(away = []);
       away.push(line);
     } else {
@@ -49,7 +52,7 @@ export function transcript() {
         line.files.length ? tag("div", "lab-picks", {}, ...line.files.map(fileLink)) : null, line.text ? prose(line.text) : null));
     const text = prose(line.text);
     if (line.how === "system") return tag("article", current ? "lab-system ds-bubble ds-bubble--error" : "lab-system", attrs, time, text);
-    const head = tag("div", "ds-msg-head", {}, line.how === "reply" ? brandMark() : null, tag("span", "ds-role", {}, line.how === "reminder" ? t("reminder") : t("brand")),
+    const head = tag("div", "ds-msg-head", {}, line.how === "reply" || boardReport(line) ? brandMark() : null, tag("span", "ds-role", {}, line.how === "reminder" ? t("reminder") : t("brand")),
       time);
     const log = line.how === "reminder" ? null : did(line);
     const article = tag("article", "lab-line", { ...attrs, "data-how": line.how }, head, text, log);

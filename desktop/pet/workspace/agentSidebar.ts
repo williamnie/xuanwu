@@ -1,7 +1,7 @@
 import type { AppAgentSessionSummary as Session } from "../../../backend-ts/src/app/appSessionContract.ts";
 import type { ProjectsView } from "../../../backend-ts/src/core/packages/projects/projects.ts";
 import { tag, paint, note, icon } from "../../../backend-ts/src/core/web/dom.ts";
-import { t } from "../../../backend-ts/src/core/web/i18n.ts";
+import { currentLanguage, t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
 import { newSessionLabel, type StartGroup } from "./agentStart.ts";
 import {
@@ -49,7 +49,7 @@ export function popup(trigger: HTMLButtonElement, panel: HTMLElement) {
 }
 
 export function agentSidebar(
-  go: Go, projects: () => ProjectsView | undefined,
+  go: Go, projects: () => ProjectsView | undefined, unread: ReadonlyMap<string, number>,
   start: (group?: StartGroup) => void,
 ) {
   let project = "",
@@ -105,10 +105,11 @@ export function agentSidebar(
 
   function thread(s: Session) {
     const id = targetOf(s);
+    const fresh = unread.has(id);
     const running = s.open && s.busy && !s.asking;
     const state = s.asking ? "等你回复" : running ? "运行中" : !s.open ? "已结束" : "";
     const title = s.title || s.summary || agentName(s.agent);
-    const label = [title, agentName(s.agent), s.machine, state, new Date(s.last_active_at).toLocaleString()]
+    const label = [title, fresh && (currentLanguage() === "zh" ? "未读" : "Unread"), agentName(s.agent), s.machine, state, new Date(s.last_active_at).toLocaleString()]
       .filter(Boolean)
       .join(" · ");
     const b = action(label, () => go("remote/" + encodeURIComponent(id)), "", "agent-thread");
@@ -118,6 +119,7 @@ export function agentSidebar(
     if (s.agent === "claude") glyph.setAttribute("viewBox", "3 3 18 18");
     const mark = tag("span", "agent-mark", { title: agentName(s.agent) }, glyph);
     if (s.asking) mark.dataset.tone = "asking";
+    if (fresh) mark.dataset.unread = "true";
     b.replaceChildren(
       mark,
       tag("span", "cut", {}, title),
@@ -190,6 +192,7 @@ export function agentSidebar(
       rows,
       [
         groups,
+        [...unread.keys()],
         [...options],
         [...machines],
         picked,
@@ -226,6 +229,9 @@ export function agentSidebar(
           );
           heading.setAttribute("aria-expanded", String(expanded));
           heading.replaceChildren(icon("chevron-right", 14), icon("folder", 15), tag("span", "cut", {}, name));
+          if (!expanded && group.rows.some(row => unread.has(targetOf(row)))) {
+            heading.append(tag("span", "lab-dot", { title: currentLanguage() === "zh" ? "有未读会话" : "Unread sessions" }));
+          }
           if (group.source !== "unknown") {
             const device = tag(
               "span",

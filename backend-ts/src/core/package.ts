@@ -89,6 +89,8 @@ export interface Package {
   /** 看板派的改动，这一趟做完或没做成。额度用完、退回去排队了就返回 true，不另外来信。 */
   changeEnded?(job: JobState): boolean;
   subjectIssues?(): Array<Pick<import("./packages/issues/book.ts").Issue, "id" | "rev" | "status" | "todo" | "job" | "deliveryId" | "title" | "note" | "updated" | "bind">>;
+  /** 按看板编号或派活编号取现状，包括归档的单。 */
+  reportIssue?(ref: number | string): import("./packages/issues/book.ts").Issue | undefined;
   id: string;
   receive?(deliver: (letter: Letter & { who: "other" | "ai" | "feed" }) => void): () => void;
   actions: Action[];

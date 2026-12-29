@@ -8,6 +8,7 @@ import { Store } from "./db.ts";
 import { Gate, type ReallyAsked } from "./gate.ts";
 import type { Cause, Pending } from "./gateRows.ts";
 import { Inbox, type Letter } from "./inbox.ts";
+import { IssueReports } from "./issueReports.ts";
 import { Jobs } from "./jobs.ts";
 import { Journal } from "./journal.ts";
 import { Memory } from "./memory.ts";
@@ -77,6 +78,7 @@ export class Core {
   readonly store: Store;
   readonly clock: Clock;
   readonly inbox: Inbox;
+  readonly issueReports = new IssueReports(this);
   readonly journal: Journal;
   readonly memory: Memory;
   readonly skills: Skills;
@@ -308,6 +310,7 @@ export class Core {
     });
     const hour = PATROL_HOURS.filter(value => now >= atHour(now, value)).at(-1);
     if (hour !== undefined) this.patrol(hour);
+    this.issueReports.tick(now);
     if (now >= atHour(now, TIDY_HOUR)) this.tidy();
     this.gate.tick();
     if (this.dead) return;
@@ -331,6 +334,7 @@ export class Core {
     if (this.marked(key)) return;
     this.store.tx(() => {
       this.journal.add("mark", { text: key });
+      this.issueReports.revisitLegacy(now);
       this.store.run("update conversation set held=0, at=? where held=1", now);
       this.sorting.report(`${dayKey(now)}:${hour}`);
       const loose = this.store.all(`select * from todos t where state='open' and who='agent' and not exists (select 1 from alarms a where a.todo=t.id and a.state='set' and a.at>?)
@@ -353,11 +357,16 @@ export class Core {
 
   private marked(key: string): boolean { return !!this.store.get("select 1 from journal where kind='mark' and text=?", key); }
 
+  nextPatrol(): number {
+    const now = this.clock.now();
+    return PATROL_HOURS.map(hour => atHour(now, hour)).find(at => at > now) ?? atHour(now, PATROL_HOURS[0], 1);
+  }
+
   /** 下一次有事要做是什么时候。拨钟的人靠它一格一格走。 */
   nextAt(): number {
     const now = this.clock.now();
     const hours = [TIDY_HOUR, ...PATROL_HOURS].flatMap(hour => [atHour(now, hour), atHour(now, hour, 1)]).filter(at => at > now);
-    return Math.min(...[this.alarms.nextAt(), this.todos.nextAt(), this.sessionTasks?.nextAt(), this.takeovers?.nextAt(), this.watches.nextAt(), this.snoozes.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
+    return Math.min(...[this.alarms.nextAt(), this.issueReports.nextAt(), this.todos.nextAt(), this.sessionTasks?.nextAt(), this.takeovers?.nextAt(), this.watches.nextAt(), this.snoozes.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
   }
 
   /** 叫停。turn 空着表示主人自己按的。 */

@@ -15,7 +15,7 @@ type Source = "local" | "remote" | "unknown";
 export const sourceOf = (s: Session): Source => (!s.machine_key ? "unknown" : s.machine_key === "local" ? "local" : "remote");
 export const machineOf = (s: Session) => s.machine_key ?? "host:" + s.machine;
 export const groupKey = (s: Session) => JSON.stringify([s.project_id ?? s.project, machineOf(s)]);
-export const targetOf = (s: Session) => s.subject_key ?? s.id;
+export const targetOf = (s: Pick<Session, "subject_key" | "id">) => s.subject_key ?? s.id;
 
 export function shortAge(iso: string, now = Date.now()) {
   const minutes = Math.floor((now - Date.parse(iso)) / 60000);

@@ -6,7 +6,7 @@ import { chinese, fixed } from "../../words.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentReplyAsksUser, summarizeAgentReply, withoutMemoryCitation } from "../../../app/agentSessionSummary.ts";
+import { agentReplyNeedsInput, summarizeAgentReply, withoutMemoryCitation } from "../../../app/agentSessionSummary.ts";
 import type { AppCard } from "../../../app/appContract.ts";
 import type { AppAgentSessionList, AppSessionMessage } from "../../../app/appSessionContract.ts";
 import type { SessionUpload, WorkspaceSession } from "../../../app/sessionPresentation.ts";
@@ -261,6 +261,10 @@ export function remotePackage(o: Options): Package {
 
   // —— 卡 ——
 
+  // 续聊回执与本机的停下记录可能差几秒，两边只认一次。
+  const sameReply = (note: Note, heard: Heard) => note.changed > heard.promptAt && heard.stopAt < note.changed + MINUTE;
+  const expired = (approval: ApprovalPrompt, now: number) => approval.expires_at && Date.parse(approval.expires_at) <= Math.min(Date.now(), now);
+
   function cardsOf(time: (at: number) => string): AppCard[] {
     const t = host?.translate?.() ?? chinese;
     const live = new Map(all().map(({ deviceId, heard }) => [stableKey(deviceId, heard), heard])), now = o.now();
@@ -274,7 +278,7 @@ export function remotePackage(o: Options): Package {
         if (note.status !== "waiting_approval") return [];
         const { approval } = note;
         if (!approval) return [{ ...base, kind: "decide", tone: "problem", label: `${name} · ${t("在等你批准")}`, body: reasonOf(note.reason ?? "") || t("要到电脑上它自己的终端里点"), secondary: [], updated_at: time(note.changed) }];
-        if (approval.expires_at && Date.parse(approval.expires_at) <= Date.now() && Date.parse(approval.expires_at) <= now) return [];
+        if (expired(approval, now)) return [];
         const allows = approval.options.filter(option => option.kind !== "deny"), once = allows.find(option => option.kind === "allow_once");
         return [{ schema: "app.card.v1", id: `approval:session:${note.id}:${approval.id}`.slice(0, 500), kind: "decide", tone: "problem", intent: "session_approval", label: `${name} · ${t("要你批准")}`, subject_ref: base.subject_ref,
           headline: /^(bash|command|exec|execute|shell|run_command)/i.test(approval.tool) ? t("{0} 想跑一条命令", name) : /^(edit|write|multiedit|notebookedit|file|apply_patch)/i.test(approval.tool) ? t("{0} 想改文件", name) : t("{0} 想用 {1}", name, approval.tool || t("一个工具")),
@@ -285,9 +289,9 @@ export function remotePackage(o: Options): Package {
       }
       const seen = book.seen[key] ?? 0, later: AppCard["secondary"] = [{ label: t("先不看"), decision: "approve" }];
       // 从手机送进去的那一轮，做完马上说。hook 记的停下时间会差一点，算同一次。
-      if (note && note.changed > heard.promptAt && heard.stopAt < note.changed + MINUTE && now - note.changed < DAY) {
+      if (note && sameReply(note, heard) && now - note.changed < DAY) {
         if (note.changed <= seen) return [];
-        return note.status === "failed" ? [{ ...base, kind: "decide", tone: "problem", label: `${name} · ${t("没送到")}`, body: `${reasonOf(note.reason ?? t("没说原因"))}\n${t("你说的是：{0}", note.text.slice(0, 300))}`, secondary: later, updated_at: time(note.changed) }]
+        return note.status === "failed" ? [{ ...base, kind: "delivered", tone: "problem", label: `${name} · ${t("没送到")}`, body: `${reasonOf(note.reason ?? t("没说原因"))}\n${t("你说的是：{0}", note.text.slice(0, 300))}`, secondary: later, updated_at: time(note.changed) }]
           : [stopped(base, name, note.said ?? heard.said, later, time(note.changed))];
       }
       const { stopAt } = heard;
@@ -297,7 +301,7 @@ export function remotePackage(o: Options): Package {
   }
   function stopped(base: Omit<AppCard, "kind" | "tone" | "label" | "secondary" | "updated_at">, name: string, said: string, secondary: AppCard["secondary"], updated_at: string): AppCard {
     const t = host?.translate?.() ?? chinese;
-    const asks = agentReplyAsksUser(said), body = summarizeAgentReply(said);
+    const asks = agentReplyNeedsInput(said), body = summarizeAgentReply(said);
     return { ...base, kind: asks ? "decide" : "delivered", tone: asks ? "wait" : "done", label: `${name} · ${asks ? t("在问你") : t("跑完了")}`, ...(body && body !== base.headline ? { body } : {}), secondary, updated_at };
   }
 
@@ -358,8 +362,28 @@ export function remotePackage(o: Options): Package {
       })),
     };
   }
-  /** 停下来了，最后一句在问主人，主人还没看过。 */
-  const asksOwner = (id: string | undefined, heard: Heard) => !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > (book.seen[stableKey(id, heard)] ?? 0) && agentReplyAsksUser(heard.said);
+  const recent = () => all().map(one => ({ ...one, at: Math.max(one.heard.promptAt, one.heard.stopAt) }))
+    .sort((a, b) => b.at - a.at).slice(0, 50);
+
+  /** 只推送名单里能打开的会话编号和时间。看过正文不会替主人答复，也不撤销审批卡。 */
+  function sessionMarks(): [string, number][] {
+    return recent().flatMap(({ deviceId, heard }): [string, number][] => {
+      const key = stableKey(deviceId, heard), note = latest(key);
+      if (note && !over(note)) {
+        if (note.status !== "waiting_approval" || note.approval && expired(note.approval, o.now())) return [];
+        return [[key, note.changed]];
+      }
+      const at = note && sameReply(note, heard) ? note.changed
+        : heard.stopAt > heard.promptAt && heard.said ? heard.stopAt : 0;
+      return at > book.since && at > (book.seen[key] ?? 0) ? [[key, at]] : [];
+    });
+  }
+  function asksOwner(id: string | undefined, heard: Heard) {
+    const key = stableKey(id, heard), note = latest(key), seen = book.seen[key] ?? 0;
+    if (note && !over(note)) return false;
+    if (note && sameReply(note, heard)) return note.status === "completed" && note.changed > seen && agentReplyNeedsInput(note.said ?? heard.said);
+    return !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > seen && agentReplyNeedsInput(heard.said);
+  }
   function takeoverHints() {
     const now = o.now(), sessions = all();
     return sessions.flatMap(({ site, deviceId, heard }) => {
@@ -372,7 +396,7 @@ export function remotePackage(o: Options): Package {
   }
   async function list(): Promise<AppAgentSessionList> {
     await refresh();
-    return { contract: "app.agent_session_list.v1", sessions: all().map(({ heard, site, deviceId }) => ({ heard, site, deviceId, at: Math.max(heard.promptAt, heard.stopAt) })).sort((a, b) => b.at - a.at).slice(0, 50).map(({ heard, site, deviceId, at }) => {
+    return { contract: "app.agent_session_list.v1", sessions: recent().map(({ heard, site, deviceId, at }) => {
       const summary = summarizeAgentReply(heard.said);
       return { id: keyOf(heard), subject_key: subjectOf(deviceId, heard), agent: heard.agent as ExternalAgent, project: heard.project, project_id: o.project?.(site, heard.cwd), branch: heard.branch, machine: heard.host, machine_key: deviceId, title: heard.title, ...(summary && summary !== heard.title ? { summary } : {}), open: !heard.ended, asking: asksOwner(deviceId, heard), busy: heard.busy, last_active_at: iso(at) };
     }) };
@@ -440,14 +464,14 @@ export function remotePackage(o: Options): Package {
         void step(note, turn).catch(error => { turn.next = Date.now() + 5000; console.error("[core] 往会话里送话出错", error); }).finally(() => { turn.on = false; });
       }
       // 满两分钟、过一天，都没有别的动静来叫。
-      const now = JSON.stringify(cardsOf(iso));
+      const now = JSON.stringify([cardsOf(iso), sessionMarks()]);
       if (now !== shown) { shown = now; host?.changed(); }
     },
     close() { closed = true; },
     page: {
       name: "会话",
       // 名单有几十条，点开这一页才拿。
-      view: () => ({ asking: all().filter(({ deviceId, heard }) => asksOwner(deviceId, heard)).length, takeoverHints: takeoverHints() }),
+      view: () => ({ asking: all().filter(({ deviceId, heard }) => asksOwner(deviceId, heard)).length, sessionMarks: sessionMarks(), takeoverHints: takeoverHints() }),
       async show(item) {
         if (!item) return await list();
         if (item === "new") return await direct.options();

@@ -18,7 +18,7 @@ create table if not exists inbox (
   todo integer,
   follows_up integer not null default 0,
   key text unique,                -- 平台消息编号，同一封不收两遍
-  state text not null default 'new', -- sorting 等着分拣 | new | taken | done
+  state text not null default 'new', -- sorting 等着分拣 | scheduled 到 said_at 再复查看板 | new | taken | done
   read_at integer,                -- 模型真正看到的时间
   tries integer not null default 0,
   done_at integer,
@@ -28,7 +28,7 @@ create table if not exists conversation (
   id integer primary key autoincrement,
   at integer not null, how text not null, channel text not null, text text not null,
   turn integer, did text not null default '[]', files text not null default '[]',
-  held integer not null default 0 -- 1 = 不急，等早晚汇报再给主人看
+  held integer not null default 0 -- 1 等早晚汇报；2 旧看板稿已转成复查，不再显示
 );
 create table if not exists todos (
   id integer primary key autoincrement,
