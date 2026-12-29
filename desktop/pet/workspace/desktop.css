@@ -202,11 +202,16 @@ body.ds-body {
 .links .line {
   gap: 0;
   border-radius: 8px;
+  transition: background-color 150ms ease;
+}
+.links .line:hover {
+  background: var(--nav-hover);
 }
 .links .line:has([aria-current]) {
   background: var(--nav-active);
 }
 .links .action:first-child {
+  background: transparent;
   flex: 1;
   justify-content: start;
   font-weight: 500;

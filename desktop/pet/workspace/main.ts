@@ -301,6 +301,7 @@ function navigation(page: string) {
   const incoming = unread(s), waiting = waitingCount(s);
   const entry = (title: string, target: string, glyph: string, extra?: HTMLElement, count = 0) => {
     const b = action(title, target === "chat" ? () => chat.reply() : () => go(target), glyph);
+    b.removeAttribute("title");
     if (page === target) b.setAttribute("aria-current", "page");
     const value = badgeText(count);
     if (value) b.ariaLabel = title + " " + value + (target === "chat" ? " 条未读消息" : " 件等你");
