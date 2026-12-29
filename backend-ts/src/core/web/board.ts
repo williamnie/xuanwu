@@ -6,7 +6,7 @@ import type { ArchivePage, ArchiveStatus, Board, BoardDetail, BoardIssue, Status
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { button, icon, note, tag } from "./dom.ts";
 import { author, backTo, can, COLUMNS, issueView, THEN, TONE } from "./issueView.ts";
-import { type CreateIssue, newIssue } from "./newIssue.ts";
+import { type CreateIssue, type IssueDraftSlot, newIssue } from "./newIssue.ts";
 import type { SheetTab } from "./workspace.ts";
 import { type LoadSteps, runsPanel } from "./runs.ts";
 
@@ -21,10 +21,18 @@ interface Tools {
   /** 开了或关了详情，外面要重排。 */
   picked(): void;
   chat(): void;
+  askIssue?(issue: BoardIssue): void;
+  chatLabel?(): string;
+  confirmCancellation?(issues: BoardIssue[]): Promise<boolean>;
+  draftFor?(instance: string | undefined, filter: string): IssueDraftSlot;
   /** 单独打开一张，空着是回看板。 */
   go(item: string): void;
 }
-export interface BoardPanel { root: HTMLElement; side: HTMLElement; open(): boolean; close(): void; show(board: Board, item: string, filter?: number): void }
+export interface BoardPanel {
+  root: HTMLElement; side: HTMLElement; open(): boolean; close(): void;
+  newTask(project?: string, created?: (id: number) => void): void;
+  show(board: Board, item: string, filter?: number): void;
+}
 
 export function boardPanel(tools: Tools): BoardPanel {
   const root = tag("section", "lab-board"), side = tag("div", "lab-side-body lab-issue-drawer");
@@ -89,6 +97,15 @@ export function boardPanel(tools: Tools): BoardPanel {
     busy = true;
     draw();
     try {
+      if (to === "cancelled" && ids.length > 1 && tools.confirmCancellation) {
+        const instance = tools.instance();
+        const targets = board.issues.filter(one => one.status === "triage" && selected.has(one.id));
+        if (targets.length !== ids.length || !await tools.confirmCancellation(targets)) return;
+        // 确认期间任务可能被别处接走，不把一批偷偷缩成另一批。
+        if (tools.instance() !== instance || ids.some(id => !selected.has(id))) return;
+        const latest = new Map(board.issues.map(one => [one.id, one]));
+        if (targets.some(one => latest.get(one.id)?.at !== one.at || latest.get(one.id)?.status !== "triage")) return;
+      }
       if (await tools.move(ids, to, "triage")) selected.clear();
     } finally { busy = false; draw(); }
   }
@@ -131,7 +148,12 @@ export function boardPanel(tools: Tools): BoardPanel {
     search.placeholder = search.ariaLabel = t("searchIssues");
     add.replaceChildren(icon("plus", 14), t("newTask"));
   });
-  add.onclick = () => newIssue(tools.projects()?.projects.find(one => String(one.id) === project)?.name ?? "", tools.projects(), tools.create, id => { reveal = id; refresh(); });
+  function newTask(name?: string, created?: (id: number) => void) {
+    const projects = tools.projects();
+    const filter = name ?? projects?.projects.find(one => String(one.id) === project)?.name ?? "";
+    newIssue(filter, projects, tools.create, created ?? (id => { reveal = id; refresh(); }), tools.draftFor?.(tools.instance(), filter));
+  }
+  add.onclick = () => newTask();
 
   function card(one: BoardIssue): HTMLElement {
     const open = tag("button", "lab-card-open", { type: "button", ...(one.id === picked ? { "aria-current": "true" } : {}) }, one.title);
@@ -283,8 +305,9 @@ export function boardPanel(tools: Tools): BoardPanel {
   }
   function fill(one: BoardIssue): void {
     const mine = detail?.issue.id === one.id ? detail : undefined;
+    const { askIssue } = tools;
     (full ? sheet : side).replaceChildren(...issueView(one, {
-      chat: tools.chat, chosen, choose: tab => { chosen = tab; },
+      chat: askIssue ? () => askIssue(one) : tools.chat, chatLabel: tools.chatLabel?.(), chosen, choose: tab => { chosen = tab; },
       detail: mine, missed, runs: mine ? runs.show(one.id, mine.runs) : null, move, reload: async () => { load(one.id, asked); fill(one); },
       close: () => full ? tools.go("") : pick(0), expand: () => tools.go(String(one.id)),
     }, full));
@@ -301,7 +324,7 @@ export function boardPanel(tools: Tools): BoardPanel {
     if (full) { sheet.replaceChildren(); sheet.scrollTop = 0; }
     pick(id);
   }
-  return { root, side, open: () => !!picked && !full, close: () => { if (picked && !full) pick(0); }, show(next, item, filterId) {
+  return { root, side, newTask, open: () => !!picked && !full, close: () => { if (picked && !full) pick(0); }, show(next, item, filterId) {
     route(item);
     const instance = tools.instance(), key = instance ? `xuanwu:${instance}:board-project` : "";
     if (key !== scope) {

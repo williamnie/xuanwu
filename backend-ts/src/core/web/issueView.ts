@@ -16,7 +16,7 @@ export const THEN = { push: "pushAfter", deploy: "deployAfter" } as const;
 export const can = (one: BoardIssue, to: Status) => to !== "doing" && to !== one.status && !(to === "queued" && (one.status === "done" || one.status === "cancelled")) && !(one.running && to !== "cancelled" && to !== "triage");
 const WORD: Array<[Status, (one: BoardIssue) => string, string]> = [["queued", one => one.status === "doing" || one.status === "needs_user" ? t("rerun") : t("run"), "play"], ["done", () => t("markDone"), "check"], ["triage", one => one.running ? t("stopAndReturn") : t("returnTriage"), "pause"], ["cancelled", one => one.running ? t("stopAndCancel") : t("cancelIssue"), "x"]];
 
-interface Shown { chosen?: SheetTab; choose(tab: SheetTab): void; chat(): void; detail?: BoardDetail; missed: boolean; runs: HTMLElement | null; move(one: BoardIssue, to: Status): Promise<unknown>; reload(): Promise<unknown>; /** 收起，或者回看板。 */ close(): void; /** 单独打开。 */ expand(): void }
+interface Shown { chosen?: SheetTab; choose(tab: SheetTab): void; chat(): void; chatLabel?: string; detail?: BoardDetail; missed: boolean; runs: HTMLElement | null; move(one: BoardIssue, to: Status): Promise<unknown>; reload(): Promise<unknown>; /** 收起，或者回看板。 */ close(): void; /** 单独打开。 */ expand(): void }
 
 const iconButton = (name: string, label: string, act: () => void) => {
   const node = tag("button", "ds-icon-btn", { type: "button", "aria-label": label, title: label }, icon(name, 14));
@@ -65,7 +65,7 @@ export function issueView(one: BoardIssue, o: Shown, full: boolean): HTMLElement
     switchTo(selected);
     const back = tag("button", "lab-home-link", { type: "button" }, icon("arrow-left", 14), t("board"));
     back.onclick = o.close;
-    const chat = tag("button", "lab-home-link", { type: "button" }, icon("message-circle", 14), t("workChat"));
+    const chat = tag("button", "lab-home-link", { type: "button" }, icon("message-circle", 14), o.chatLabel ?? t("workChat"));
     chat.onclick = o.chat;
     return [
       tag("header", "lab-issue-bar", {}, back, tag("span", "", {}, one.project), tag("strong", "lab-issue-ref", {}, one.ref), chat),
