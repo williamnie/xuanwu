@@ -214,3 +214,16 @@ test("首轮仍在运行时重启，未确认结果不能报成功，也不能�
   await o.create();
   expect(o.calls).toHaveLength(1);
 });
+
+test("原生记录还没写出时，连续几轮相同的追问也各自保留", async () => {
+  const o = await fixture();
+  o.modes.synchronous = true;
+  await o.create();
+  for (const text of ["继续", "继续", "请给结果"]) {
+    o.tick();
+    await o.ask({ do: "send", input: { ...o.target, text, message_id: crypto.randomUUID() } });
+    await until(async () => !(await o.list())[0].busy);
+  }
+  const turns = await o.ask({ do: "read", agent: o.input.agent, id }) as Array<{ user: string }>;
+  expect(turns.map(one => one.user)).toEqual([o.input.text, "继续", "继续", "请给结果"]);
+});

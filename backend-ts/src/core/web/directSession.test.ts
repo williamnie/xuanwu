@@ -108,3 +108,11 @@ test("没有登记的项目也能从自己的会话开新聊，原电脑下线�
   expect((await post({ ...body, target: target!.id })).status).toBe(409);
   expect(starts).toHaveLength(0);
 });
+
+test("首句原样交给指定 Agent，凭据不留在中枢的会话登记里", async () => {
+  const { post, body, starts } = await fixture();
+  const text = "检查本地配置 token=fixture-private-value";
+  expect((await post({ ...body, text })).status).toBe(200);
+  expect(starts[0].text).toBe(text);
+  expect(await Bun.file(join(dir, "plugins/remote/book.json")).text()).not.toContain("fixture-private-value");
+});
