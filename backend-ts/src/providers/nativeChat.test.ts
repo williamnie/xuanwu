@@ -164,3 +164,24 @@ test("直聊 Antigravity 不等首轮授权结束就返回会话，后续仍能�
   await until(() => events.some(e => e.runEvent?.terminal));
   expect(events.at(-1)?.runEvent?.outcome).toBe("succeeded");
 });
+
+test("直聊 Codex 的思考档和 Fast 同时传到 thread/start 和首轮 turn/start 的真实 RPC 参数", async () => {
+  const calls: Array<{ method: string; params: unknown }> = [];
+  const adapter = new CodexAdapter({
+    async request(method, params) {
+      calls.push({ method, params });
+      if (method === "thread/start") return { thread: { id: "own" } };
+      if (method === "turn/start") return { turn: { id: "first" } };
+      return {};
+    },
+  });
+  const provider = new CodexExecutorProvider(adapter);
+  const { input } = chat("model-test");
+  await provider.createNativeSession({ ...input, reasoningEffort: "high", serviceTier: "priority" });
+  expect(calls.find(c => c.method === "thread/start")?.params).toMatchObject({
+    model: input.model, serviceTier: "priority", config: { model_reasoning_effort: "high" }, sandbox: "workspace-write", approvalPolicy: "on-request",
+  });
+  expect(calls.find(c => c.method === "turn/start")?.params).toMatchObject({
+    model: input.model, effort: "high", serviceTier: "priority", threadId: "own", approvalPolicy: "on-request",
+  });
+});

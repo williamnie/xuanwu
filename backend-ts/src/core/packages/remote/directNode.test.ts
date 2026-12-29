@@ -15,7 +15,7 @@ function close() { hands?.closeReviews(); hands?.changes.close(); hands?.closeEf
 afterEach(() => { close(); if (root) rmSync(root, { recursive: true, force: true }); });
 
 /** 真正走执行端的入口，只把原生 AI 换成假的；家目录、工作区和底账都是这道题自己的。 */
-async function fixture() {
+async function fixture(withCodex = false) {
   root = realpathSync(mkdtempSync(join(tmpdir(), "xw-direct-node-")));
   const home = join(root, "home"), cwd = join(home, "网站"), dir = join(home, ".xuanwu-test");
   mkdirSync(cwd, { recursive: true });
@@ -27,7 +27,10 @@ async function fixture() {
   const modes = { fail: false, synchronous: false, missing: false, ready: true, sleep: undefined as Promise<void> | undefined };
   const provider = (agent: DirectStart["agent"]) => ({
     id: agent, capabilities: [], runtimeStatus: () => ({ ready: modes.ready }),
-    listModels: async () => [{ id: "gemini-test", displayName: "测试" }],
+    listModels: async () => agent === "codex" ? { data: [
+      { model: "fast-test", supportedReasoningEfforts: [{ reasoningEffort: "high" }], additionalSpeedTiers: ["fast"], serviceTiers: [] },
+      { model: "slow-test", supportedReasoningEfforts: [{ reasoningEffort: "low" }], additionalSpeedTiers: [], serviceTiers: [] },
+    ] } : [{ id: "gemini-test", displayName: "测试" }],
     async createNativeSession({ onEvent, ...request }: { cwd: string; prompt: string; model?: string; onEvent: (event: ProviderEvent) => void }) {
       calls.push(request);
       emit = onEvent;
@@ -54,7 +57,7 @@ async function fixture() {
       return { provider: agent, provider_session_id: id, turn_id: "turn-2" };
     },
   } as unknown as ExternalSessionProvider);
-  const speakers = { claude: provider("claude"), antigravity: provider("antigravity"), codex: { id: "codex" } as ExternalSessionProvider };
+  const speakers = { claude: provider("claude"), antigravity: provider("antigravity"), codex: withCodex ? provider("codex") : { id: "codex" } as ExternalSessionProvider };
   async function restart() {
     close();
     hands = await openHands({ dir, home, now: () => now, rules: () => ({ block }), coders: () => [], speakers: () => speakers, isolate: async () => false });
@@ -226,4 +229,29 @@ test("原生记录还没写出时，连续几轮相同的追问也各自保留",
   }
   const turns = await o.ask({ do: "read", agent: o.input.agent, id }) as Array<{ user: string }>;
   expect(turns.map(one => one.user)).toEqual([o.input.text, "继续", "继续", "请给结果"]);
+});
+
+test("Codex 首句带思考和 Fast，重启后保留。同号不能换档，非 Codex 和不支持的模型不收", async () => {
+  const o = await fixture(true);
+  expect(await o.ask({ do: "directAgents" })).toMatchObject({ codexSettings: true });
+  const ask = { agent: "codex", model: "fast-test", effort: "high", speed: "fast" } as const;
+  o.modes.synchronous = true;
+  await o.create(ask);
+  expect(o.calls).toEqual([{ cwd: o.cwd, prompt: o.input.text, model: ask.model, reasoningEffort: "high", serviceTier: "priority" }]);
+  await o.restart();
+  expect(hands!.ear.nativeChat({ ...o.target, agent: "codex" })).toEqual({ model: ask.model, effort: "high", speed: "fast" });
+  await o.create(ask);
+  await expect(o.create({ ...ask, speed: "standard" })).rejects.toThrow();
+  await expect(o.create({ ...ask, effort: undefined })).rejects.toThrow();
+  for (const change of [{ model: "slow-test", effort: "low" }, { effort: "low" }, { effort: "" }, { speed: "" },
+    { agent: "claude", speed: undefined }, { agent: "antigravity", model: "gemini-test", effort: undefined }] as const) {
+    await expect(o.create({ ...ask, ...change, message_id: crypto.randomUUID() } as DirectStart)).rejects.toThrow();
+  }
+  expect(o.calls).toHaveLength(1);
+});
+
+test("关闭 Fast 时明确指定标准速度，不选模型也能传思考强度", async () => {
+  const o = await fixture(true);
+  await o.create({ agent: "codex", model: undefined, effort: "xhigh", speed: "standard" });
+  expect(o.calls).toEqual([{ cwd: o.cwd, prompt: o.input.text, reasoningEffort: "xhigh", serviceTier: "default" }]);
 });
