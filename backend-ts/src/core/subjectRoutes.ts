@@ -136,8 +136,9 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
     if (!owner.workspace || owner.device) return problem(403, "请在桌面工作台新建会话");
     if (!owner.current()) return unauthorized();
     if (!Value.Check(WorkspaceStart, body)) return problem(400, "新会话的要求没写对");
-    const { actor } = owner, { requestId, target, agent, model, text } = body;
-    const hash = subjectVersion([body.op, target, agent, model, text]);
+    const { actor } = owner, { requestId, target, agent, model, text, effort, speed } = body;
+    // 未显式设置仍能核对升级前的回执。
+    const hash = subjectVersion([body.op, target, agent, model, text, ...(effort || speed ? [effort, speed] : [])]);
     const previous = () => {
       const found = receipt(core, actor, requestId);
       if (found && found.payload_hash !== hash) throw new Refused("这次请求的编号已经用过，内容对不上");

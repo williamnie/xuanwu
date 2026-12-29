@@ -702,6 +702,64 @@
 .agent-new .agent-compose-tools .agent-model:first-child {
   max-width: min(38%, 140px);
 }
+.agent-new .agent-compose-tools .agent-new-effort .agent-menu {
+  width: 152px;
+  left: auto;
+  right: 0;
+}
+.agent-new .agent-new-fast {
+  flex: none;
+  font-size: var(--text-sm);
+  gap: var(--space-1-5);
+  padding-inline: var(--space-1-5);
+}
+.agent-new-fast[aria-checked="true"] {
+  color: var(--primary);
+}
+.agent-new-fast .switch[aria-checked="true"] {
+  background: var(--primary);
+}
+.agent-new .with-codex .agent-model {
+  max-width: 36%;
+}
+.agent-new .with-codex .agent-new-effort,
+.agent-new .with-codex .agent-model:first-child {
+  flex: none;
+}
+@media (max-width: 680px) {
+  .agent-new .with-codex {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .agent-new .with-codex .agent-model,
+  .agent-new .with-codex .agent-model:first-child {
+    max-width: 100%;
+    justify-self: start;
+  }
+  .agent-new .with-codex .agent-new-effort .agent-menu {
+    left: 0;
+    right: auto;
+  }
+  .agent-new .with-codex .agent-new-effort {
+    grid-column: 1;
+  }
+  .agent-new .with-codex .agent-new-fast {
+    justify-self: start;
+  }
+  .agent-new .with-codex .grow {
+    display: none;
+  }
+  .agent-new .with-codex [role="status"] {
+    grid-column: 1 / -1;
+  }
+  .agent-new .with-codex [role="status"]:empty {
+    display: none;
+  }
+  .agent-new .with-codex .ds-btn {
+    grid-column: 3;
+    grid-row: 2;
+  }
+}
 #app .agent-new textarea.ds-input {
   min-height: 110px;
 }

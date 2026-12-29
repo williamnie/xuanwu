@@ -3,6 +3,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSyn
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { ContinuationApprovalAnswer, ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "../../../app/sessionContinuationTypes.ts";
+import type { ReplySettings } from "../../../app/sessionReplySettings.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
 import { embeddedImage, withoutMemoryCitation } from "../../../app/sessionPresentation.ts";
 import { type DailySession, type SessionsOptions, openSessions } from "../sessions.ts";
@@ -18,7 +19,7 @@ export type Mouth = Required<Pick<SessionContinuationExecutor, "inspect" | "send
 type ReadRequest = { do: "read"; agent: string; id: string; withImages?: boolean; withReplies?: boolean };
 export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | ReadRequest | { do: "commitEvidence" | "createdFileEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget; composer?: boolean } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer }
   | { do: "directAgents" } | { do: "directStart"; input: DirectStart } | { do: "directResult"; message_id: string };
-export type Answer = DailySession[] | Heard[] | Exchange[] | CommitEvidence[] | CreatedFileEvidence[] | ContinuationCapability | ContinuationUpdate | { agents: DirectAgent[] } | DirectResult | null;
+export type Answer = DailySession[] | Heard[] | Exchange[] | CommitEvidence[] | CreatedFileEvidence[] | ContinuationCapability | ContinuationUpdate | { agents: DirectAgent[]; codexSettings?: true } | DirectResult | null;
 
 const DAYS = 7, MOST = 50, TURNS = 30, REPLY_LENGTH = 16_000;
 
@@ -166,11 +167,14 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
     if (!mouth) throw new Error("这台电脑上现在送不了话");
     return { one, mouth };
   }
+  const initial = ({ model, effort, speed }: ReplySettings): ReplySettings => ({
+    ...(model && { model }), ...(effort && { effort }), ...(speed && { speed }),
+  });
   const BUSY = "它还在干活，等它停下";
   return {
-    nativeChat({ agent, session_id, cwd }: SessionTarget): { model?: string } | undefined {
+    nativeChat({ agent, session_id, cwd }: SessionTarget): ReplySettings | undefined {
       const row = direct && find(agent, session_id)?.direct;
-      if (row && row.cwd === cwd) return row.model ? { model: row.model } : {};
+      if (row && row.cwd === cwd) return initial(row);
     },
     /** 送话那一层要的：这个目录是不是主人自己的会话开着的那个。 */
     allowed(path: string): Promise<string> {
@@ -178,7 +182,7 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
       return Promise.resolve(realpathSync(path));
     },
     async ask(ask: Ask): Promise<Answer> {
-      if (ask.do === "directAgents") return { agents: await direct?.agents() ?? [] };
+      if (ask.do === "directAgents") return { agents: await direct?.agents() ?? [], codexSettings: true };
       if (ask.do === "directStart" || ask.do === "directResult") {
         const row = ask.do === "directStart" ? await direct?.start(ask.input) : direct?.get(ask.message_id);
         const one = row?.id && find(row.agent, row.id);
@@ -193,7 +197,8 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
       if (ask.do === "createdFileEvidence") return created(ask.agent, ask.id);
       if (ask.do === "inspect") {
         const { one, mouth } = target(ask.target);
-        return busy(one) ? { can_reply: true, busy: true, reason: BUSY } : await mouth.inspect(ask.target, ask.composer);
+        const can = busy(one) ? { can_reply: true, busy: true, reason: BUSY } : await mouth.inspect(ask.target, ask.composer);
+        return ask.composer && one.direct && one.agent === "codex" ? { ...can, directSettings: initial(one.direct) } : can;
       }
       if (ask.do === "send") {
         if (direct?.reserved(ask.input.message_id)) throw new Error("这次请求的编号已经用过");

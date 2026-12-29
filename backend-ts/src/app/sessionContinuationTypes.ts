@@ -6,7 +6,7 @@ export type ExternalAgent = (typeof EXTERNAL_AGENTS)[number];
 export type ContinuationStatus = "sending" | "delivered" | "running" | "completed" | "failed" | "waiting_approval";
 export type SessionTarget = { agent: ExternalAgent; session_id: string; cwd: string };
 /** held_by：电脑上谁开着这段会话、占着 Codex 写锁，玄武因此不发。 */
-export type ContinuationCapability = { models?: ReplyModel[]; can_reply: boolean; reason?: string; delivery?: "live" | "resume"; busy?: boolean; held_by?: "app" | "terminal" };
+export type ContinuationCapability = { models?: ReplyModel[]; directSettings?: ReplySettings; can_reply: boolean; reason?: string; delivery?: "live" | "resume"; busy?: boolean; held_by?: "app" | "terminal" };
 /** approval：waiting_approval 时 agent 原生的授权请求，App / 桌宠据此弹出作答。 */
 export type ContinuationUpdate = { message_id: string; status: ContinuationStatus; turn_id?: string; text?: string; reason?: string; approval?: ApprovalPrompt };
 /** 对续聊里那条授权的回答：option 是 approval.options 里的 id。 */

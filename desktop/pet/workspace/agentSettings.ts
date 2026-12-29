@@ -7,6 +7,7 @@ import {
   type ReplyModel,
 } from "../../../backend-ts/src/app/sessionReplySettings.ts";
 import { icon, note, tag } from "../../../backend-ts/src/core/web/dom.ts";
+import { currentLanguage } from "../../../backend-ts/src/core/web/i18n.ts";
 import { action, spacer } from "./views.ts";
 import { agentName } from "./agentList.ts";
 import { popup } from "./agentSidebar.ts";
@@ -21,6 +22,9 @@ const levels: Record<string, string> = {
   max: "最高",
   ultra: "极高",
 };
+
+export const levelName = (id: string) => currentLanguage() === "zh" ? levels[id] ?? id
+  : ({ xhigh: "Extra high", max: "Max", ultra: "Ultra", none: "Off" } as Record<string, string>)[id] ?? id[0].toUpperCase() + id.slice(1);
 
 // 仅格式化常见的模型名，自定义 ID 和实际发送值保持原样。
 function displayName(id: string, name?: string) {
@@ -54,9 +58,11 @@ export function agentSettings(change: (next: ReplySettings) => void) {
     if (selected) button.append(icon("check", 14));
     return button;
   }
-  function show(s: AppAgentSession, settings: ReplySettings) {
-    const can: (NonNullable<AppAgentSession["continuation"]> & { models?: ReplyModel[] }) | undefined = s.continuation;
-    const signature = JSON.stringify([s.subject_key, s.agent, can, settings]);
+  function show(s: AppAgentSession, changes: ReplySettings) {
+    const can: (NonNullable<AppAgentSession["continuation"]> & { models?: ReplyModel[]; directSettings?: ReplySettings }) | undefined = s.continuation;
+    const original = can?.directSettings;
+    const settings = original && (!changes.model || changes.model === original.model) ? { ...original, ...changes } : changes;
+    const signature = JSON.stringify([s.subject_key, s.agent, can, changes]);
     if (snapshot === signature) return !hint.hidden;
     snapshot = signature;
     const codex = s.agent === "codex",
@@ -66,12 +72,12 @@ export function agentSettings(change: (next: ReplySettings) => void) {
     const both = agy ? "模型" : "模型与思考强度",
       what = agy ? "模型" : "模型和思考强度";
     const choices = can?.models;
-    const selected = choices?.find((m) => m.id === settings.model);
-    const problem = Object.values(settings).some(Boolean) && settingsProblem(s.agent, settings, choices);
+    const selected = choices?.find((m) => settings.model ? m.id === settings.model : original && m.isDefault);
+    const problem = Object.values(changes).some(Boolean) && settingsProblem(s.agent, { ...settings, model: settings.model ?? selected?.id }, choices);
     warning.textContent = problem || "";
     hint.hidden = !problem;
     const label = settings.model ? displayName(settings.model, selected?.name) : agentName(s.agent);
-    const level = settings.effort ? levels[settings.effort] : "默认";
+    const level = settings.effort ? levelName(settings.effort) : "默认";
     const fast = settings.speed === "fast";
     trigger.title = [settings.model || "沿用原模型", !agy && "思考强度 · " + level, fast && "Fast", "沿用原会话权限"]
       .filter(Boolean)
@@ -155,7 +161,7 @@ export function agentSettings(change: (next: ReplySettings) => void) {
       {},
       option("默认", !settings.effort, () => choose({ ...settings, effort: undefined })),
       ...effortsFor(s.agent, selected).map((id) =>
-        option(levels[id], settings.effort === id, () => choose({ ...settings, effort: id })),
+        option(levelName(id), settings.effort === id, () => choose({ ...settings, effort: id })),
       ),
     );
     const modelTab = action("模型", () => select(false));
@@ -188,7 +194,7 @@ export function agentSettings(change: (next: ReplySettings) => void) {
       );
       menu.append(speed);
     }
-    if (Object.values(settings).some(Boolean)) menu.append(action("恢复原设置", () => choose({}), "", "agent-restore"));
+    if (Object.values(changes).some(Boolean)) menu.append(action("恢复原设置", () => choose({}), "", "agent-restore"));
     return !!problem;
   }
   return { show, close, hint, wrap };

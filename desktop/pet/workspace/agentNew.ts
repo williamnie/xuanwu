@@ -2,9 +2,11 @@ import type { DirectOptions } from "../../../backend-ts/src/core/packages/remote
 import { icon, note, tag } from "../../../backend-ts/src/core/web/dom.ts";
 import { currentLanguage, localize, machineName } from "../../../backend-ts/src/core/web/i18n.ts";
 import { submitOnEnter } from "./agentConversation.ts";
+import { effortsFor } from "../../../backend-ts/src/app/sessionReplySettings.ts";
+import { levelName } from "./agentSettings.ts";
 import { agentIcon, agentName } from "./agentList.ts";
 import { popup } from "./agentSidebar.ts";
-import { chooseStart, directDraft, matchingTargets, newSessionLabel, startInGroup, type StartGroup, type StartSelection } from "./agentStart.ts";
+import { chooseStart, directDraft, matchingTargets, newSessionLabel, startInGroup, withStartModel, type StartGroup, type StartSelection } from "./agentStart.ts";
 import { ask, item } from "./client.ts";
 import { action, spacer, type Go } from "./views.ts";
 
@@ -46,15 +48,35 @@ export function agentNew(go: Go) {
   const agent = picker(id => change(draft?.choice?.target, id));
   const model = picker(id => {
     if (!draft?.choice || draft.sending) return;
-    draft.choice.model = id || undefined;
+    draft.choice = withStartModel(draft.choice, id || undefined, selected()?.models ?? []);
+    // 显式选回默认模型后，迟到的项目配置不能覆盖它。
+    if (!id) draft.choice.model = undefined;
     draft.error = "";
     draw();
     input.focus();
   });
+  const effort = picker(id => {
+    if (!draft?.choice || draft.sending) return;
+    draft.choice.effort = id || undefined;
+    draft.error = "";
+    drawCodex();
+    sync();
+    input.focus();
+  });
+  effort.wrap.classList.add("agent-new-effort");
+  const fast = action("Fast", () => {
+    if (!draft?.choice || draft.sending || fast.disabled) return;
+    draft.choice.speed = draft.choice.speed === "fast" ? "standard" : "fast";
+    draft.error = "";
+    drawCodex();
+    sync();
+    input.focus();
+  }, "", "agent-new-fast");
+  fast.setAttribute("role", "switch");
   const status = tag("span", "cut", { role: "status" });
   const error = note("");
   error.setAttribute("role", "alert");
-  const tools = tag("div", "line agent-compose-tools", {}, agent.wrap, model.wrap, spacer(), status, send);
+  const tools = tag("div", "line agent-compose-tools", {}, agent.wrap, model.wrap, effort.wrap, fast, spacer(), status, send);
   const card = tag("div", "agent-compose", {}, input, error, tools);
   const message = note("");
   message.setAttribute("role", "status");
@@ -69,12 +91,13 @@ export function agentNew(go: Go) {
   let loading = false, refreshing = false, generation = 0, timer = 0;
   const draftKey = () => JSON.stringify(group ?? null);
   const here = () => data?.targets.find(row => row.id === draft?.choice?.target);
-  const available = () => data?.machines.find(row => row.key === here()?.machineKey)?.agents ?? [];
+  const machine = () => data?.machines.find(row => row.key === here()?.machineKey);
+  const available = () => machine()?.agents ?? [];
   const selected = () => available().find(row => row.id === draft?.choice?.agent);
 
   function sync() {
     const busy = !!draft?.sending;
-    input.disabled = destination.wrap.inert = agent.wrap.inert = model.wrap.inert = busy;
+    input.disabled = destination.wrap.inert = agent.wrap.inert = model.wrap.inert = effort.wrap.inert = fast.inert = busy;
     input.placeholder = draft?.choice
       ? ui("直接发给 ", "Message ") + agentName(draft.choice.agent) + "…"
       : ui("输入第一条消息…", "Write your first message…");
@@ -85,6 +108,27 @@ export function agentNew(go: Go) {
       send.ariaBusy = String(busy);
       send.replaceChildren(busy ? tag("span", "ds-spinner") : icon("arrow-up", 16));
     }
+  }
+
+  function drawCodex() {
+    const choice = draft?.choice, current = selected();
+    const visible = current?.id === "codex" && !!machine()?.codexSettings;
+    effort.wrap.hidden = fast.hidden = !visible;
+    tools.classList.toggle("with-codex", visible);
+    if (!visible || !choice) return;
+    const model = current.models.find(row => choice.model ? row.id === choice.model : row.isDefault);
+    const options = [{ id: "", label: ui("默认", "Default") },
+      ...effortsFor("codex", model).map(id => ({ id, label: levelName(id) }))];
+    const value = options.find(row => row.id === choice.effort)?.label ?? options[0].label;
+    const focused = effort.panel.contains(document.activeElement);
+    effort.show(ui("思考强度", "Reasoning effort"), ui("思考 · ", "Effort · ") + value, "", options, choice.effort ?? "");
+    if (focused) effort.panel.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    fast.disabled = model?.fast === false;
+    const enabled = choice.speed === "fast";
+    fast.setAttribute("aria-checked", String(enabled));
+    fast.title = fast.disabled ? ui("这个模型不支持 Fast", "This model does not support Fast.")
+      : ui("加快回复，可能增加用量", "Faster replies may increase usage.");
+    fast.replaceChildren("Fast", tag("span", "switch", { "aria-hidden": "true", "aria-checked": String(enabled) }));
   }
 
   function drawModels() {
@@ -116,9 +160,13 @@ export function agentNew(go: Go) {
     if (rows?.length) active.models = rows;
     if (active === selected()) {
       // 只给还没动过的选择补上项目默认值，保留手动选择和待重试的原请求。
-      if (rows?.length && draft?.choice && !("model" in draft.choice) && !draft.sending && !draft.error &&
-          target.agent === active.id && rows.some(row => row.id === target.model)) draft.choice.model = target.model;
+      if (rows?.length && draft?.choice && !draft.sending && !draft.error) {
+        const previous = draft.choice;
+        const defaults = chooseStart(data!, target.id, active.id)!;
+        draft.choice = withStartModel({ ...defaults, ...previous }, "model" in previous ? previous.model : defaults.model, rows);
+      }
       drawModels();
+      drawCodex();
     }
     schedule(active === selected() ? attempt + 1 : 0);
   }
@@ -156,6 +204,7 @@ export function agentNew(go: Go) {
       : !data ? ui("读取失败，请重试。", "Unable to load. Try again.")
       : bound ? ui("这台电脑上的项目或 Agent 暂不可用，请检查连接和执行端版本。", "Check this computer’s connection, project and agent version.")
       : ui("没有可用的项目，请检查电脑连接和 Agent。", "No available projects. Check the computer and agent.");
+    drawCodex();
     agent.wrap.hidden = model.wrap.hidden = !coder;
     if (coder) {
       agent.show("Agent", agentName(coder.id), agentIcon(coder.id), available().map(row => ({ id: row.id, label: agentName(row.id) })), coder.id);
@@ -203,7 +252,7 @@ export function agentNew(go: Go) {
   async function open(seed?: StartGroup) {
     const mine = ++generation;
     clearTimeout(timer);
-    for (const menu of [destination, agent, model]) menu.close();
+    for (const menu of [destination, agent, model, effort]) menu.close();
     group = seed;
     const key = draftKey();
     draft = drafts.get(key) ?? { ...directDraft(), text: "" };

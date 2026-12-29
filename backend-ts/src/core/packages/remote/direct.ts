@@ -2,7 +2,7 @@ import { Type, type Static } from "@sinclair/typebox";
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { isContinuationUpdate } from "../../../app/sessionContinuationTypes.ts";
-import { modelId, settingsProblem, type ReplyModel } from "../../../app/sessionReplySettings.ts";
+import { effortLevels, modelId, settingsProblem, type ReplyModel, type ReplySettings } from "../../../app/sessionReplySettings.ts";
 import { Refused } from "../../turn.ts";
 import type { Project } from "../projects/book.ts";
 import { directAgentIds as agents, type DirectAgent, type DirectResult } from "./directNode.ts";
@@ -15,15 +15,17 @@ export const WorkspaceStart = Type.Object({
   target: Type.String({ pattern: "^[0-9a-f]{64}$" }),
   agent: Type.Union(agents.map(id => Type.Literal(id))),
   model: Type.Optional(Type.String({ pattern: modelId.source })),
+  effort: Type.Optional(Type.Union(effortLevels.map(level => Type.Literal(level)))),
+  speed: Type.Optional(Type.Union([Type.Literal("fast"), Type.Literal("standard")])),
   text: Type.String({ minLength: 1, maxLength: 4000 }),
 }, { additionalProperties: false });
 
 type Start = Static<typeof WorkspaceStart>;
-interface Target {
+interface Target extends ReplySettings {
   id: string; machineKey: string; machine: string; projectId?: number; project: string; path: string;
-  agent?: string; model?: string;
+  agent?: string;
 }
-export interface DirectOptions { targets: Target[]; machines: Array<{ key: string; agents: DirectAgent[] }> }
+export interface DirectOptions { targets: Target[]; machines: Array<{ key: string; agents: DirectAgent[]; codexSettings?: boolean }> }
 export interface Locations {
   sites(): Site[];
   projects?(): Project[];
@@ -37,11 +39,13 @@ export type StartSession = (body: Start, actor: string, claim: () => Admission) 
 function checkedModels(models: ReplyModel[]) {
   return models.filter(one => typeof one?.id === "string" && modelId.test(one.id)).slice(0, 100);
 }
-async function available(site: Site): Promise<DirectAgent[]> {
+async function available(site: Site): Promise<DirectOptions["machines"][number]> {
   const got = await site.ask({ do: "directAgents" }, 5000).catch(() => null);
-  if (!got || typeof got !== "object" || !("agents" in got) || !Array.isArray(got.agents)) return [];
-  return got.agents.flatMap(one => agents.includes(one?.id) && Array.isArray(one.models)
+  const key = site.id!;
+  if (!got || typeof got !== "object" || !("agents" in got) || !Array.isArray(got.agents)) return { key, agents: [] };
+  const list = got.agents.flatMap(one => agents.includes(one?.id) && Array.isArray(one.models)
     ? [{ id: one.id, models: checkedModels(one.models) }] : []);
+  return { key, agents: list, codexSettings: got.codexSettings === true };
 }
 
 // “~”只指向所选电脑的主目录，不能在断线重连后换成另一个用户的同名目录。
@@ -61,7 +65,9 @@ function targets(o: Locations, seen: Found[]): Target[] {
     const id = createHash("sha256").update(JSON.stringify([site.id, site.name, row?.id, folder])).digest("hex");
     const agent = row?.agent === "agy" ? "antigravity" : row?.agent;
     rows.set(id, { id, machineKey: site.id, machine: site.name, projectId: row?.id, project, path,
-      ...(agent && { agent, ...(row?.model && { model: row.model }) }) });
+      ...(agent && { agent, ...(row?.model && { model: row.model }) }),
+      ...(agent === "codex" && row?.effort && { effort: row.effort }),
+      ...(agent === "codex" && row?.speed && { speed: row.speed }) });
   }
   for (const row of o.projects?.() ?? []) {
     if (row.hidden) continue;
@@ -82,7 +88,7 @@ export function directChats(o: Locations, refresh: () => Promise<void>, seen: ()
   record: (site: Site, result: DirectResult, body: Start, actor: string) => string) {
   async function options(): Promise<DirectOptions> {
     const [machines] = await Promise.all([
-      Promise.all(o.sites().filter(one => !!one.id).map(async site => ({ key: site.id!, agents: await available(site) }))),
+      Promise.all(o.sites().filter(one => !!one.id).map(available)),
       refresh(),
     ]);
     return { targets: targets(o, seen()), machines };
@@ -92,7 +98,7 @@ export function directChats(o: Locations, refresh: () => Promise<void>, seen: ()
   const unknown = "还没确认是否创建成功，请先查看会话列表，重试会核对同一次请求";
   const pending = new Map<string, Promise<string>>();
   const createSession: StartSession = async (body, actor, claim) => {
-    const { target, agent, model, text } = body;
+    const { target, agent, model, text, effort, speed } = body;
     // 已登记项目直接查项目簿，发首句不必等其他电脑轮询完所有历史会话。
     const known = () => targets(o, []).find(one => one.id === target);
     const registered = known();
@@ -101,9 +107,15 @@ export function directChats(o: Locations, refresh: () => Promise<void>, seen: ()
     const selected = registered ?? match();
     const site = selected && o.sites().find(one => one.id === selected.machineKey && one.name === selected.machine);
     if (!selected || !site) throw new Refused(changed);
-    const coder = (await available(site)).find(one => one.id === agent);
+    const machine = await available(site);
+    const coder = machine.agents.find(one => one.id === agent);
     if (!coder) throw new Refused("所选电脑上没有这个执行助手，请换一个");
-    const why = model && settingsProblem(agent, { model }, coder.models);
+    if (effort || speed) {
+      if (agent !== "codex") throw new Refused("只有 Codex 可以在新建会话时设置思考强度和 Fast");
+      if (!machine.codexSettings) throw new Refused("请先更新所选电脑上的玄武，才能设置思考强度和 Fast");
+    }
+    const effective = model ?? coder.models.find(one => one.isDefault)?.id;
+    const why = settingsProblem(agent, { model: effective, effort, speed }, coder.models);
     if (why) throw new Refused(why);
     const folder = resolveTarget(o, site, selected.path);
     if (!folder || !match()) throw new Refused(changed);
@@ -114,7 +126,7 @@ export function directChats(o: Locations, refresh: () => Promise<void>, seen: ()
       const read = () => machine.ask({ do: "directResult", message_id: messageId }, 8000).catch(() => null);
       // 首发之前已持久化编号。掉线或重启后只查原机的记录，避免同一句开两份。
       const result = recover ? await read() : await machine.ask({ do: "directStart",
-        input: { message_id: messageId, folder, agent, text, ...(model && { model }) } }, 60_000).catch(read);
+        input: { message_id: messageId, folder, agent, text, ...(model && { model }), ...(effort && { effort }), ...(speed && { speed }) } }, 60_000).catch(read);
       if (!result || typeof result !== "object" || !("heard" in result)) {
         const status = await machine.ask({ do: "status", message_id: messageId }, 5000).catch(() => null);
         if (isContinuationUpdate(status) && status.message_id === messageId && status.status === "failed")

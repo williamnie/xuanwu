@@ -1,6 +1,6 @@
 import { directChats, type Locations } from "./direct.ts";
 import { deliverFiles } from "./reply.ts";
-import { settingsProblem, type ReplyExtras } from "../../../app/sessionReplySettings.ts";
+import { settingsProblem, type ReplyExtras, type ReplySettings } from "../../../app/sessionReplySettings.ts";
 import type { Attachments } from "../../attachments.ts";
 import { chinese, fixed } from "../../words.ts";
 import { createHash } from "node:crypto";
@@ -33,6 +33,11 @@ const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.repla
 const keyOf = (one: Heard) => `${one.agent}:${one.id}`;
 const RESUME: Record<string, string> = { claude: "claude --resume", codex: "codex resume", antigravity: "agy --resume" };
 const resume = (one: Heard) => `${RESUME[one.agent]} ${one.id}`;
+
+function checkSettings(agent: string, settings: ReplySettings, can: ContinuationCapability) {
+  const model = settings.model ?? can.directSettings?.model ?? (can.directSettings && can.models?.find(row => row.isDefault)?.id);
+  return settingsProblem(agent, { ...settings, model }, can.models);
+}
 
 /** 拔掉时忘掉“从什么时候算起”，下次接上从那时起算。 */
 export function forget(dir: string): void {
@@ -133,7 +138,7 @@ export function remotePackage(o: Options): Package {
     if (can && !can.can_reply) return apply(note, { status: "failed", reason: can.reason || "现在送不进去" });
     if (!can || can.busy) { apply(note, { status: "sending", reason: can ? "它还在干活，停下就送" : "那台电脑没回音，再问问" }); return again(); }
     if (settings) {
-      const problem = settingsProblem(target.agent, settings, can.models);
+      const problem = checkSettings(target.agent, settings, can);
       if (problem) return apply(note, { status: "failed", reason: problem });
     }
     if (note.version) {
@@ -209,7 +214,7 @@ export function remotePackage(o: Options): Package {
       const target = { agent: hit.heard.agent as ExternalAgent, session_id: hit.heard.id, cwd: hit.heard.cwd };
       const can = await there.ask({ do: "inspect", target, composer: true }, 8000).catch(() => undefined) as ContinuationCapability | undefined;
       if (!can?.can_reply || can.busy) throw new Refused(can?.reason || "原会话暂时不能调整设置");
-      const problem = settingsProblem(hit.heard.agent, extras.settings, can.models);
+      const problem = checkSettings(hit.heard.agent, extras.settings, can);
       if (problem) throw new Refused(problem);
     }
     if (!current()) throw new Refused("这个入口的凭据已经失效");
@@ -245,6 +250,7 @@ export function remotePackage(o: Options): Package {
       return key;
     }
     const note: Note = { id: update.message_id, actor, client: body.requestId, key, site: site.name, deviceId: site.id,
+      ...(body.agent === "codex" && { extras: { settings: { model: body.model, effort: body.effort, speed: body.speed } } }),
       heard, text: redactSensitiveText(body.text).slice(0, 4000), status: "sending", handed: true, at: heard.promptAt, changed: o.now() };
     book.notes.push(note);
     save();
@@ -309,7 +315,9 @@ export function remotePackage(o: Options): Package {
     const pending = notes.at(-1), waiting = pending && !over(pending);
     const [turns, can] = await Promise.all([
       there.ask({ do: "read", agent: heard.agent, id: heard.id, withImages: composer, withReplies: composer && heard.agent === "codex" }, 20_000) as Promise<Exchange[] | null>,
-      waiting ? { can_reply: false, reason: reasonOf(pending.reason ?? "上一句它还在办，请等它停下再说") } : (there.ask({ do: "inspect", composer, target: { agent: heard.agent as ExternalAgent, session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<WorkspaceSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
+      waiting ? { can_reply: false,
+        ...(composer && heard.agent === "codex" && pending.extras?.settings && { directSettings: pending.extras.settings }),
+        reason: reasonOf(pending.reason ?? "上一句它还在办，请等它停下再说") } : (there.ask({ do: "inspect", composer, target: { agent: heard.agent as ExternalAgent, session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<WorkspaceSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
     ]);
     if (!turns) return undefined;
     const taken = new Map<number, string>();

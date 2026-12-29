@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, sep } from "node:path";
 import { displayTitleLine, withoutMemoryCitation } from "../../../app/agentSessionSummary.ts";
-import type { ExternalSessionProvider } from "../../../app/sessionContinuationExecutor.ts";
+import { nativeOptions, type ExternalSessionProvider } from "../../../app/sessionContinuationExecutor.ts";
 import type { ContinuationApprovalAnswer, ContinuationInput, ContinuationUpdate } from "../../../app/sessionContinuationTypes.ts";
-import { replyModels, settingsProblem, type ReplyModel } from "../../../app/sessionReplySettings.ts";
+import { replyModels, settingsProblem, type ReplyModel, type ReplySettings } from "../../../app/sessionReplySettings.ts";
 import { isApprovalPrompt } from "../../../providers/core/approvalPrompt.ts";
 import type { ProviderEvent } from "../../../providers/types.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
@@ -15,11 +15,11 @@ import type { Exchange, Heard, Mouth } from "./ear.ts";
 
 export const directAgentIds = ["codex", "claude", "antigravity"] as const;
 export type DirectAgent = { id: typeof directAgentIds[number]; models: ReplyModel[] };
-export type DirectStart = { message_id: string; agent: DirectAgent["id"]; folder: string; text: string; model?: string };
+export type DirectStart = ReplySettings & { message_id: string; agent: DirectAgent["id"]; folder: string; text: string };
 export type DirectResult = { heard: Heard; update: ContinuationUpdate };
 type Options = { dir: string; door: FileDoor; now(): number; providers(): Partial<Record<string, ExternalSessionProvider>> };
-type Entry = {
-  hash: string; agent: DirectStart["agent"]; cwd: string; id?: string; title: string; model?: string;
+type Entry = ReplySettings & {
+  hash: string; agent: DirectStart["agent"]; cwd: string; id?: string; title: string;
   at: number; promptAt: number; stopAt: number; update: ContinuationUpdate;
   /** 原生记录还没落盘时给列表和详情的首句。 */
   prompt: string;
@@ -83,25 +83,27 @@ export function openDirectNode(o: Options) {
   }
 
   async function create(input: DirectStart, hash: string): Promise<Entry> {
-    const { message_id, agent, model, folder, text } = input;
+    const { message_id, agent, model, folder, text, effort, speed } = input;
     const at = o.now();
-    const row: Entry = { hash, agent, cwd: "", model, at, promptAt: at, stopAt: 0, title: displayTitleLine(text) || "新会话",
+    const row: Entry = { hash, agent, cwd: "", model, effort, speed, at, promptAt: at, stopAt: 0, title: displayTitleLine(text) || "新会话",
       prompt: redactSensitiveText(text).slice(0, 4000), update: { message_id, status: "sending" } };
     let p: ExternalSessionProvider;
     try {
       const ready = provider(agent);
       if (!ready) throw new Error("这台电脑现在不能用这个 AI 新开会话");
       p = ready;
-      if (model !== undefined) {
-        const why = settingsProblem(agent, { model }, await replyModels(p, agent));
-        if (!model || why) throw new Error(why || "模型名称不对");
+      if (model || effort || speed) {
+        const models = await replyModels(p, agent);
+        // 用默认模型的能力校验，真正交给执行器时仍不指定模型。
+        const why = settingsProblem(agent, { model: model ?? models.find(one => one.isDefault)?.id, effort, speed }, models);
+        if (why) throw new Error(why);
       }
       row.cwd = resolve(folder);
     } catch (error) {
       row.update = { message_id, status: "failed", reason: "所选的 AI、模型或目录现在不可用" };
       row.stopAt = at;
       row.prompt = "";
-      row.model = undefined;
+      row.model = row.effort = row.speed = undefined;
       save(row);
       byMessage.set(message_id, row);
       throw error;
@@ -138,7 +140,7 @@ export function openDirectNode(o: Options) {
       save(row);
     };
     try {
-      const created = await p.createNativeSession!({ cwd: row.cwd, prompt: text, ...(model ? { model } : {}), onEvent });
+      const created = await p.createNativeSession!({ cwd: row.cwd, prompt: text, ...nativeOptions(row), onEvent });
       const id = created.provider_session_id;
       if (created.provider !== agent || !uuid.test(id) || registered.has(key(agent, id))) throw new Error(uncertain);
       row.id = id;
@@ -156,11 +158,15 @@ export function openDirectNode(o: Options) {
   }
 
   async function start(input: DirectStart) {
-    const { message_id, agent, folder, text, model } = input;
+    const { message_id, agent, folder, text, model, effort, speed } = input;
+    const customized = effort !== undefined || speed !== undefined;
     if (typeof message_id !== "string" || !uuid.test(message_id) || !directAgentIds.includes(agent) || typeof folder !== "string" || folder.length > 4096 ||
       typeof text !== "string" || !text.trim() || text.length > 4000 || text.trimStart().startsWith("/") ||
-      /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text) || model !== undefined && typeof model !== "string") throw new Error("新会话的要求没写对");
-    const hash = createHash("sha256").update(JSON.stringify([agent, folder, text, model])).digest("hex");
+      /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text) || model !== undefined && (typeof model !== "string" || !model) ||
+      customized && agent !== "codex" || effort !== undefined && (typeof effort !== "string" || !effort) ||
+      speed !== undefined && speed !== "fast" && speed !== "standard") throw new Error("新会话的要求没写对");
+    // 没调档位时保持原编号的指纹，更新前的请求仍能查回原会话。
+    const hash = createHash("sha256").update(JSON.stringify([agent, folder, text, model, ...(customized ? [effort, speed] : [])])).digest("hex");
     const running = opening.get(message_id), previous = byMessage.get(message_id);
     const before = running ?? previous;
     if (before && before.hash !== hash) throw new Error("这次请求的编号已经用过，内容对不上");

@@ -3,7 +3,7 @@ import type { ExecutorProvider } from "../providers/types.ts";
 
 export type ReplySettings = { model?: string; effort?: string; speed?: "fast" | "standard" };
 export type ReplyExtras = { settings?: ReplySettings; files?: string[] };
-export type ReplyModel = { id: string; /** 给人看的名字，没有就用 id。 */ name?: string; efforts?: string[]; fast?: boolean };
+export type ReplyModel = { id: string; /** 给人看的名字，没有就用 id。 */ name?: string; efforts?: string[]; fast?: boolean; isDefault?: boolean };
 export const modelId = /^[a-zA-Z0-9][a-zA-Z0-9_.:/+-]{0,99}$/;
 export const effortLevels = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 export const lockedSettings = "这次续聊只能沿用原设置，请在原会话里调整。";
@@ -40,7 +40,7 @@ async function fetchModels(provider: ExecutorProvider, agent: string): Promise<R
     return (list as { data: Model[] }).data.filter(m => !m.hidden && modelId.test(m.model) && m.model !== "codex-default").slice(0, 100).map(m => {
       const efforts = m.supportedReasoningEfforts.map(e => e.reasoningEffort).filter(e => effortLevels.includes(e));
       const fast = m.additionalSpeedTiers.includes("fast") || m.serviceTiers.some(t => t.id === "priority" || t.id === "fast");
-      return { id: m.model, ...(efforts.length ? { efforts } : {}), fast };
+      return { id: m.model, ...(m.isDefault && { isDefault: true }), ...(efforts.length ? { efforts } : {}), fast };
     });
   } catch { return []; }
 }

@@ -1,4 +1,4 @@
-import { lockedSettings, replyModels, settingsProblem } from "./sessionReplySettings.ts";
+import { lockedSettings, replyModels, settingsProblem, type ReplySettings } from "./sessionReplySettings.ts";
 import { nativeClaudeStop } from "../providers/claude/herdrExternalSessions.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
@@ -14,8 +14,17 @@ import { verifyNativeCodex } from "./nativeSessionPaths.ts";
 import { EXTERNAL_AGENTS, type ContinuationApprovalAnswer, type ContinuationCapability, type ContinuationInput, type ContinuationUpdate, type SessionContinuationExecutor, type SessionTarget } from "./sessionContinuationTypes.ts";
 import { bt } from "../i18n/text.ts";
 
+/** 首句和续聊用相同的选项。没点过 Fast 就不替原生客户端指定速度。 */
+export function nativeOptions({ model, effort, speed }: ReplySettings) {
+  return {
+    ...(model ? { model } : {}),
+    ...(effort ? { reasoningEffort: effort } : {}),
+    ...(speed ? { serviceTier: speed === "fast" ? "priority" : "default" } : {}),
+  };
+}
+
 export type ExternalSessionProvider = ExecutorProvider & {
-  createNativeSession?(input: { cwd: string; prompt: string; model?: string; onEvent: (event: ProviderEvent) => void }): Promise<SessionCreateResult>;
+  createNativeSession?(input: { cwd: string; prompt: string; model?: string; reasoningEffort?: string; serviceTier?: string; onEvent: (event: ProviderEvent) => void }): Promise<SessionCreateResult>;
   codexCredentialHome?: string;
   codexCli?: CodexCli;
   inspectExternalSession?(target: SessionTarget): Promise<ContinuationCapability>;
@@ -25,7 +34,7 @@ type Options = {
   providers: () => Partial<Record<string, ExternalSessionProvider>>;
   resolveAllowedPath: (path: string) => Promise<string>;
   stateDir: string;
-  nativeChat?(target: SessionTarget): { model?: string } | undefined;
+  nativeChat?(target: SessionTarget): ReplySettings | undefined;
   attachmentWork?: string;
   pathFailureReason?: string;
   verifyCodex?: (target: SessionTarget, detail: Record<string, unknown>, home?: string) => Promise<boolean>;
@@ -219,17 +228,21 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         }
       }
       const { settings } = input;
-      if (settings) {
-        const problem = settingsProblem(input.agent, settings, await replyModels(provider, input.agent));
+      // 换模型时不能把原模型的思考档和 Fast 带给新模型。单独改速度或思考则沿用其他设置。
+      const direct = input.agent === "codex" ? this.options.nativeChat?.(input) : undefined;
+      const effective = direct && (!settings?.model || settings.model === direct.model)
+        ? { model: direct.model, effort: settings?.effort ?? direct.effort, speed: settings?.speed ?? direct.speed }
+        : settings;
+      if (effective && (settings || effective.effort || effective.speed)) {
+        const models = await replyModels(provider, input.agent);
+        const model = effective.model ?? (direct && models.find(one => one.isDefault)?.id);
+        const problem = settingsProblem(input.agent, { ...effective, model }, models);
         if (problem) throw new Error(problem);
       }
       // 工作台自己开的 Codex 会话只在原执行器上接，沿用首轮的工作区和授权限制。
-      const direct = input.agent === "codex" && this.options.nativeChat?.(input);
       const options = {
-        ...(direct && { approvalPolicy: "on-request", sandbox: "workspace-write", model: direct.model }),
-        ...(settings?.model ? { model: settings.model } : {}),
-        ...(settings?.effort ? { reasoningEffort: settings.effort } : {}),
-        ...(settings?.speed ? { serviceTier: settings.speed === "fast" ? "priority" : "default" } : {}),
+        ...(direct && { approvalPolicy: "on-request", sandbox: "workspace-write" }),
+        ...nativeOptions(effective ?? {}),
       };
       // 发现桌面 owner 可能耗时；在选定投递目标后、真正写入前重新校验。
       const admit = async (viaDesktop = false) => {

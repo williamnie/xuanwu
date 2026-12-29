@@ -119,9 +119,11 @@ export class CodexExecutorProvider implements ExecutorProvider {
   }
 
   /** 主人直聊也要接到第一轮的授权和结果，不带派单用的指令。 */
-  async createNativeSession({ cwd, prompt, model, onEvent }: { cwd: string; prompt: string; model?: string; onEvent(event: ProviderEvent): void }): Promise<SessionCreateResult> {
+  async createNativeSession({ cwd, prompt, model, reasoningEffort, serviceTier, onEvent }: {
+    cwd: string; prompt: string; model?: string; reasoningEffort?: string; serviceTier?: string; onEvent(event: ProviderEvent): void;
+  }): Promise<SessionCreateResult> {
     if (!prompt.trim()) throw new Error("请先写一句话");
-    return this.createThread({ cwd, model, prompt, sandbox: "workspace-write", approvalPolicy: "on-request" }, onEvent);
+    return this.createThread({ cwd, model, prompt, reasoningEffort, serviceTier, sandbox: "workspace-write", approvalPolicy: "on-request" }, onEvent);
   }
 
   private async createThread(input: SessionCreateInput, nativeEvents?: (event: ProviderEvent) => void): Promise<SessionCreateResult> {
