@@ -162,6 +162,36 @@
 .chat-shortcut {
   font: 500 var(--text-xl) var(--font-mono);
 }
+#app .chat-menu {
+  background: var(--bg-card);
+  overflow: hidden;
+}
+.chat-mention-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-light);
+  padding-inline: var(--space-1);
+}
+.chat-mention-head .ds-tabs {
+  padding: 0;
+  border: 0;
+}
+.chat-mention-head .ds-tabs button {
+  font-size: var(--text-sm);
+  padding: var(--space-2) var(--space-3);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.chat-mention-head .action {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  gap: var(--space-1-5);
+}
+.chat-options {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .chat-menu .lab-mention-row {
   flex-wrap: nowrap;
   flex: none;
@@ -171,17 +201,52 @@
   flex-shrink: 0;
   max-width: 65%;
 }
-.chat-menu > .lab-note {
+.chat-options > .lab-note {
   padding: var(--space-1-5) var(--space-2-5);
 }
-#app .ds-chip-select.chat-model {
-  height: 28px;
-  border-radius: var(--radius-xs);
-  background-color: var(--control-bg);
-  box-shadow: none;
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
+/* 让菜单以整个输入框为定位基准，展开时不盖住草稿。 */
+#app .chat-model {
+  position: static;
+  min-width: 0;
+  max-width: 50%;
+  margin-inline-end: var(--space-3);
+}
+#app .chat-model > .action {
   color: var(--text-secondary);
+  font-size: var(--text-sm);
+  padding-inline: var(--space-2);
+}
+#app .chat-model > .action:disabled {
+  background: transparent !important;
+}
+#app .chat-model .agent-menu {
+  top: auto;
+  bottom: calc(100% + var(--space-2));
+  right: var(--space-2-5);
+  max-height: min(50dvh, 400px);
+  scroll-padding-block: var(--button-height) var(--space-1);
+}
+#app .chat-model .agent-caption {
+  position: sticky;
+  top: 0;
+  background: var(--bg-card);
+  padding: var(--space-1-5) var(--space-2);
+  overflow-wrap: anywhere;
+}
+#app .chat-model .agent-menu > div + div {
+  border-top: 1px solid var(--border-light);
+}
+#app .chat-model .agent-menu .action {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+#app .chat-model .action[aria-pressed="true"] {
+  background: var(--nav-active);
+  font-weight: 500;
+}
+#app .chat-model .action[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: default;
 }
 #app select.ds-input:is(:hover, [data-menu]),
 #app .ds-chip-select:has(select:is(:hover, [data-menu])) {

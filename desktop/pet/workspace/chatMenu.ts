@@ -1,27 +1,52 @@
-import { tag, type State } from "../../../backend-ts/src/core/web/dom.ts";
+import { icon, tag, type State } from "../../../backend-ts/src/core/web/dom.ts";
 import type { Mentions } from "../../../backend-ts/src/core/web/mention.ts";
 import type { uploads } from "../../../backend-ts/src/core/web/uploads.ts";
-import { shortcutAt, suggestions, type Sources, type Suggestion } from "./chatSuggestions.ts";
+import { mentionRows, shortcutAt, suggestions, type MentionTab, type Sources, type Suggestion } from "./chatSuggestions.ts";
+import type { chatModel } from "./chatModel.ts";
 import type { Go } from "./views.ts";
 
 export function chatMenu(
   input: HTMLTextAreaElement,
   files: ReturnType<typeof uploads>,
-  model: HTMLSelectElement,
+  model: ReturnType<typeof chatModel>,
   go: Go,
   search: () => void,
 ) {
-  const root = tag("div", "lab-mention chat-menu", { id: "chat-menu", role: "listbox" });
-  const sources: Sources = { mentions: {}, skills: [], files: [], mcp: false };
+  const list = tag("div", "chat-options", { id: "chat-menu", role: "listbox" });
+  const tabs = tag("div", "ds-tabs", { role: "tablist", "aria-label": "引用类型" });
+  const attach = tag("button", "action", { type: "button" }, icon("paperclip", 14), "引用文件");
+  const header = tag("div", "chat-mention-head", {}, tabs, attach);
+  const root = tag("div", "lab-mention chat-menu", {}, header, list);
+  let preferred: MentionTab | undefined;
+  for (const tab of ["agent", "project"] as const) {
+    const button = tag("button", "", {
+      type: "button", role: "tab", "data-tab": tab, "aria-controls": list.id,
+    }, tab === "agent" ? "Agent" : "项目");
+    button.onclick = () => switchTab(tab);
+    tabs.append(button);
+  }
+  // 切分类和选文件都保留输入框焦点，避免 blur 先关掉菜单。
+  header.onmousedown = (event) => event.preventDefault();
+  attach.onclick = () => choose({ title: "引用文件", hint: "", action: "attach" });
+
+  function switchTab(tab: MentionTab) {
+    preferred = tab;
+    paint();
+  }
+  const sources: Sources = {
+    mentions: {}, skills: [], files: [], mcp: false,
+    get models() { return model.options; },
+  };
   let pending: AbortController | undefined, failed = false;
   let rows: Suggestion[] = [], active = 0, start = -1;
-  input.setAttribute("aria-controls", root.id);
+  input.setAttribute("aria-controls", list.id);
   input.setAttribute("aria-autocomplete", "list");
 
   function close() {
     pending?.abort();
     pending = undefined;
     start = -1;
+    preferred = undefined;
     root.hidden = true;
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
@@ -48,9 +73,9 @@ export function chatMenu(
 
   function select(index: number, scroll = true) {
     active = index;
-    const row = root.querySelector("#chat-option-" + index);
+    const row = list.querySelector("#chat-option-" + index);
     if (!row) return;
-    root.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected", "false");
+    list.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected", "false");
     row.setAttribute("aria-selected", "true");
     input.setAttribute("aria-activedescendant", row.id);
     if (scroll) row.scrollIntoView({ block: "nearest" });
@@ -77,10 +102,7 @@ export function chatMenu(
     else if (row.file) files.reuse(row.file);
     else if (row.route) go(row.route);
     else if (row.action === "search") search();
-    else if (row.model && !model.disabled) {
-      model.value = row.model;
-      model.dispatchEvent(new Event("change", { bubbles: true }));
-    }
+    else if (row.model) void model.choose(row.model);
   }
   function paint() {
     const token = shortcutAt(input.value, input.selectionStart);
@@ -96,31 +118,36 @@ export function chatMenu(
       void load(pending);
     }
     let hint = "";
+    rows = suggestions(token, sources);
+    header.hidden = symbol !== "@";
     if (symbol === "@") {
+      const result = mentionRows(rows, preferred);
+      rows = result.rows;
+      for (const button of tabs.querySelectorAll("button")) {
+        const current = button.dataset.tab === result.tab;
+        button.setAttribute("aria-selected", String(current));
+        if (current) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      }
       if (pending) hint = "正在读取 Agent 和项目…";
       else if (failed) hint = "没能读取 Agent 和项目，点 @ 重试";
-      else if (!sources.mentions.agents?.length && !sources.mentions.projects?.length) hint = "暂无 Agent 或项目";
+      else if (!rows.length && !word) hint = result.tab === "agent" ? "暂无可用的 Agent" : "暂无项目";
     }
-    if (symbol === "/" && word.startsWith("model ")) {
-      const query = word.slice(6).toLowerCase();
-      rows = Array.from(model.options)
-        .filter((o) => !o.disabled && !o.selected && o.label.toLowerCase().includes(query))
-        .map((o) => ({ title: o.label, hint: "切换主脑", model: o.value }));
-      if (!rows.length) hint = "没有其他匹配的模型";
-    } else rows = suggestions(token, sources);
+    if (!rows.length && symbol === "/" && word.startsWith("model ")) hint = "没有其他匹配的模型";
     if (!rows.length && !hint) {
       hint = symbol === "$" && !word ? "暂无启用的技能" : "没有匹配项";
     }
-    root.ariaLabel = symbol === "@" ? "引用" : symbol === "$" ? "技能" : "快捷命令";
-    root.replaceChildren();
-    if (hint) root.append(tag("div", "lab-note", { role: "status" }, hint));
+    list.ariaLabel = symbol === "@" ? "引用" : symbol === "$" ? "技能" : "快捷命令";
+    list.replaceChildren();
+    list.scrollTop = 0;
+    if (hint) list.append(tag("div", "lab-note", { role: "status" }, hint));
     for (const [i, item] of rows.entries()) {
       const row = tag("div", "lab-mention-row", { id: "chat-option-" + i, role: "option", title: item.hint },
         tag("strong", "cut", {}, item.title), tag("span", "lab-note cut", {}, item.hint));
       row.onmousedown = (e) => e.preventDefault();
       row.onmousemove = () => { if (active !== i) select(i, false); };
       row.onclick = () => choose(item);
-      root.append(row);
+      list.append(row);
     }
     root.hidden = false;
     input.setAttribute("aria-expanded", "true");
@@ -156,7 +183,12 @@ export function chatMenu(
     key(e: KeyboardEvent) {
       if (root.hidden) return false;
       if (e.key === "Escape") close();
-      else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      // 刚打 @ 时可用左右键切分类，输入关键词后照常移动光标。
+      else if (!header.hidden && (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
+        !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey &&
+        input.selectionStart === input.value.length && input.value.endsWith("@")) {
+        switchTab(e.key === "ArrowLeft" ? "agent" : "project");
+      } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
         if (rows.length) select((active + (e.key === "ArrowUp" ? -1 : 1) + rows.length) % rows.length);
       } else if (e.key === "Tab" || e.key === "Enter") {
         if (e.key === "Tab" && !rows.length) return false;

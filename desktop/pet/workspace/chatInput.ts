@@ -30,6 +30,8 @@ export function chatKeys(menu: (e: KeyboardEvent) => boolean, submit: () => void
   };
 }
 
+export type ModelOption = ReturnType<typeof modelOptions>[number];
+
 export function modelOptions({ main, choices, keys }: Pick<ModelView, "main" | "choices" | "keys">) {
   const names = new Map(keys.map((k) => ["key:" + k.provider, k.name + (k.hasKey ? " · 按量付费" : "")]));
   function option(choice: ModelView["main"], disabled = false) {
@@ -37,6 +39,7 @@ export function modelOptions({ main, choices, keys }: Pick<ModelView, "main" | "
     const source = names.get(provider) ?? (provider === "openai" ? "ChatGPT" : "Codex");
     return {
       choice,
+      source,
       label: source + " · " + model,
       selected: provider === main.provider && model === main.model,
       disabled,

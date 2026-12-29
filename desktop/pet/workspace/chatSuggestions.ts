@@ -1,5 +1,6 @@
-import { optionsOf, type Mentions } from "../../../backend-ts/src/core/web/mention.ts";
+import type { Mentions } from "../../../backend-ts/src/core/web/mention.ts";
 import type { State } from "../../../backend-ts/src/core/web/state.ts";
+import type { ModelOption } from "./chatInput.ts";
 
 type Symbol = "@" | "$" | "/";
 type Shortcut = { from: number; symbol: Symbol; word: string };
@@ -9,15 +10,24 @@ export interface Sources {
   files: Recent[];
   skills: Pick<State["skills"][number], "name" | "when" | "off">[];
   mcp: boolean;
+  models?: ModelOption[];
 }
+export type MentionTab = "agent" | "project";
 export interface Suggestion {
+  tab?: MentionTab;
   title: string;
   hint: string;
   insert?: string;
   action?: "attach" | "model" | "search";
   route?: string;
   file?: Recent;
-  model?: string;
+  model?: ModelOption["choice"];
+}
+
+/** 没指定分类时优先显示可用 Agent。文件命中后可以在任一分类直接引用。 */
+export function mentionRows(items: Suggestion[], preferred?: MentionTab) {
+  const tab = preferred ?? items.find((item) => item.tab)?.tab ?? "agent";
+  return { tab, rows: items.filter((item) => !item.tab || item.tab === tab) };
 }
 
 export function shortcutAt(text: string, caret: number): Shortcut | undefined {
@@ -35,18 +45,27 @@ export function suggestions({ symbol, word }: Shortcut, sources: Sources): Sugge
   const query = word.toLowerCase();
   const matches = (...names: string[]) => names.some((name) => name.toLowerCase().includes(query));
   if (symbol === "@") {
-    const rows: Suggestion[] = optionsOf(sources.mentions)
-      .filter((item) => matches(item.id, item.name, ...item.also))
-      .map((item) => ({
-        title: item.name,
-        hint: item.project ? item.note : (item.off ? "暂不可用 · " : "Agent · ") + "@" + item.id,
-        insert: "@" + item.id,
-      }));
+    const rows: Suggestion[] = [];
+    for (const { id, name, problem } of sources.mentions.agents ?? []) {
+      if (problem || !matches(id, name)) continue;
+      rows.push({ tab: "agent", title: name, hint: "@" + id, insert: "@" + id });
+    }
+    for (const { id, aliases, note } of sources.mentions.projects ?? []) {
+      if (!matches(id, ...aliases)) continue;
+      rows.push({ tab: "project", title: id, hint: note, insert: "@" + id });
+    }
+    if (!query) return rows;
     if (matches("文件", "file")) rows.push({ title: "选择本机文件", hint: "添加为附件", action: "attach" });
     for (const file of sources.files) {
       if (matches(file.name)) rows.push({ title: file.name, hint: "最近的附件", file });
     }
     return rows;
+  }
+  if (symbol === "/" && query.startsWith("model ")) {
+    const filter = query.slice(6);
+    return (sources.models ?? [])
+      .filter((o) => !o.disabled && !o.selected && o.label.toLowerCase().includes(filter))
+      .map((o) => ({ title: o.label, hint: "切换主脑", model: o.choice }));
   }
   const skills = sources.skills
     .filter((skill) => !skill.off && matches(skill.name, skill.when))

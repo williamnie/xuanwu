@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
-import { shortcutAt, suggestions, type Sources } from "./chatSuggestions.ts";
+import { modelOptions } from "./chatInput.ts";
+import { mentionRows, shortcutAt, suggestions, type Sources } from "./chatSuggestions.ts";
 
 const sources: Sources = {
   mentions: {
-    agents: [{ id: "codex", name: "Codex", problem: null }],
+    agents: [
+      { id: "codex", name: "Codex", problem: null },
+      { id: "codex@linux", name: "Codex（linux）", problem: "没连着" },
+    ],
     projects: [{ id: "demo", aliases: ["样例"], note: "本机" }],
   },
   skills: [
@@ -24,12 +28,23 @@ test("在光标处识别三种入口，不接管邮箱、金额、网址和路�
   expect(shortcutAt("草稿\n/usage", 9)?.word).toBe("usage");
 });
 
-test("@ 可以点名 Agent、项目别名，引用附件或打开本机文件选择器", () => {
-  expect(list("@co")[0].insert).toBe("@codex");
-  expect(list("让@样")[0].insert).toBe("@demo");
-  expect(list("@说明.md")[0].file?.id).toBe("a");
-  expect(list("@").some((o) => o.action === "attach")).toBe(true);
-  expect(suggestions(shortcutAt("@", 1)!, { ...sources, mentions: {}, files: [] })[0].action).toBe("attach");
+test("@ 按 Agent 和项目分开，离线 Agent 即使搜名字也不出现", () => {
+  expect(mentionRows(list("@")).rows.map((o) => o.insert)).toEqual(["@codex"]);
+  expect(mentionRows(list("@"), "project").rows.map((o) => o.insert)).toEqual(["@demo"]);
+  expect(list("@linux")).toEqual([]);
+  expect(mentionRows(list("@co")).tab).toBe("agent");
+  expect(mentionRows(list("让@样"))).toMatchObject({ tab: "project", rows: [{ insert: "@demo" }] });
+});
+
+test("没有可用 Agent 时默认展示项目，文件只在搜索时直接引用", () => {
+  const mentions = { ...sources.mentions, agents: sources.mentions.agents?.slice(1) };
+  const items = suggestions(shortcutAt("@", 1)!, { ...sources, mentions });
+  expect(mentionRows(items).tab).toBe("project");
+  expect(items).toHaveLength(1);
+  expect(list("@").some((o) => o.file || o.action === "attach")).toBe(false);
+  expect(mentionRows(list("@说明.md"), "project").rows[0].file?.id).toBe("a");
+  expect(mentionRows(list("@说明"), "agent").rows[0].file?.id).toBe("a");
+  expect(list("@文件")[0].action).toBe("attach");
 });
 
 test("$ 和 / 都能按技能名称和说明过滤，不提供停用技能", () => {
@@ -46,4 +61,18 @@ test("斜杠命令只提供可用操作，计划和审查留在草稿", () => {
   expect(list("/review")[0].insert).toContain("审查");
   expect(list("/mcp")).toEqual([]);
   expect(list("/没有这个命令")).toEqual([]);
+});
+
+test("/model 只列能切换的模型，同名模型按来源区分，保留完整模型 ID", () => {
+  const main = { provider: "openai-codex", model: "demo/large" };
+  const paid = { provider: "key:test", model: main.model };
+  const models = modelOptions({
+    main,
+    choices: [main, paid, { provider: "openai", model: "small" }],
+    keys: [{ provider: "test", name: "测试", hasKey: true, configured: true, model: main.model }],
+  });
+  const matches = (text: string) => suggestions(shortcutAt(text, text.length)!, { ...sources, models });
+  expect(matches("/model LARGE").map((row) => row.model)).toEqual([paid]);
+  expect(matches("/model 测试")[0].title).toBe("测试 · 按量付费 · demo/large");
+  expect(matches("/model Codex")).toEqual([]);
 });
