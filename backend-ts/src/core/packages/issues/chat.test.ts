@@ -148,3 +148,16 @@ test("初次启用看板不搬回早已结束的历史，之后两件不同的�
   expect(board().map(item => item.job).sort()).toEqual(["J2", "J3"]);
   expect(x.asks).toHaveLength(3);
 });
+
+test("按执行机的主目录认路径，含 .. 的同一项目不能卡住看板或另开一张", async () => {
+  const x = shop = await openShop({ ai }), { board } = attach(x), todo = x.b.todo(true, "首页");
+  for (const project of ["~/repo/sub/..", x.repo.path]) {
+    const turn = await x.b.turn("owner", "改首页", { todo });
+    x.b.core.gate.request("job_code", { task: "改首页", project }, turn);
+    x.b.end();
+    await x.b.pass(6);
+    await x.accept();
+    expect(board()).toHaveLength(1);
+    expect(board()[0]).toMatchObject({ id: 1, project: "~/repo", status: "done" });
+  }
+});
