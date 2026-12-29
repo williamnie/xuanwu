@@ -1,153 +1,177 @@
 import type { DirectOptions } from "../../../backend-ts/src/core/packages/remote/direct.ts";
-import { modelId } from "../../../backend-ts/src/app/sessionReplySettings.ts";
 import { icon, note, tag } from "../../../backend-ts/src/core/web/dom.ts";
-import { currentLanguage, localize, machineName, t } from "../../../backend-ts/src/core/web/i18n.ts";
+import { currentLanguage, localize, machineName } from "../../../backend-ts/src/core/web/i18n.ts";
 import { submitOnEnter } from "./agentConversation.ts";
-import { agentName } from "./agentList.ts";
-import { chooseStart, directDraft, matchingTargets, type StartGroup, type StartSelection } from "./agentStart.ts";
+import { agentIcon, agentName } from "./agentList.ts";
+import { popup } from "./agentSidebar.ts";
+import { chooseStart, directDraft, matchingTargets, newSessionLabel, startInGroup, type StartGroup, type StartSelection } from "./agentStart.ts";
 import { ask, item } from "./client.ts";
 import { action, spacer, type Go } from "./views.ts";
 
 const ui = (zh: string, en: string) => currentLanguage() === "zh" ? zh : en;
-export const newSessionLabel = () => ui("新建会话", "New session");
-const customId = ":custom";
-function picker(label: () => string) {
-  const select = tag("select", "ds-input");
-  const caption = tag("span", "ds-mono-label");
-  localize(() => { caption.textContent = select.ariaLabel = label(); });
-  return { select, field: tag("div", "lab-field", {}, caption, select) };
-}
-
-function fill(select: HTMLSelectElement, rows: [string, string][], value: string) {
-  select.replaceChildren(...rows.map(([id, label]) => new Option(label, id)));
-  select.value = value;
-}
-
 type Draft = ReturnType<typeof directDraft> & {
   text: string; choice?: StartSelection; sending?: boolean; error?: string;
 };
 
+function picker(onPick: (id: string) => void) {
+  const trigger = action("", () => {});
+  const panel = tag("div", "agent-menu agent-scroll", { role: "group" });
+  const { wrap, close } = popup(trigger, panel);
+  wrap.classList.add("agent-model");
+  function show(label: string, value: string, glyph: string, choices: { id: string; label: string }[], selected?: string) {
+    trigger.title = trigger.ariaLabel = label + " · " + value;
+    trigger.replaceChildren(...(glyph ? [icon(glyph, 15)] : []), tag("span", "cut", {}, value), icon("chevron-down", 13));
+    panel.ariaLabel = label;
+    panel.replaceChildren(...choices.map(row => {
+      const option = action(row.label, () => {
+        close();
+        onPick(row.id);
+      });
+      option.setAttribute("aria-pressed", String(row.id === selected));
+      option.replaceChildren(tag("span", "cut", {}, row.label), spacer());
+      if (row.id === selected) option.append(icon("check", 14));
+      return option;
+    }));
+  }
+  return { wrap, panel, close, show };
+}
+
 export function agentNew(go: Go) {
-  const computer = picker(() => ui("电脑", "Computer"));
-  const project = picker(() => ui("项目", "Project"));
-  const agent = picker(() => "Agent");
-  const model = picker(() => ui("模型", "Model"));
-  const fields = tag("div", "agent-new-fields", {}, computer.field, project.field, agent.field, model.field);
-  const custom = tag("input", "ds-input", { maxlength: "100", spellcheck: "false", autocomplete: "off", hidden: "" });
-  const path = tag("span", "cut");
-  const directory = tag("div", "line agent-context", {}, icon("folder", 14), path);
   const input = tag("textarea", "ds-input", { rows: "4", maxlength: "4000" });
   const send = tag("button", "ds-btn ds-btn--sm", { type: "button" }, icon("arrow-up", 16));
+  const title = tag("h1", "cut");
+  const computer = tag("span", "line agent-new-machine");
+  const heading = tag("div", "line agent-new-heading", {}, icon("folder", 16), title, computer);
+  const destination = picker(id => change(id));
+  const agent = picker(id => change(draft?.choice?.target, id));
+  const model = picker(id => {
+    if (!draft?.choice || draft.sending) return;
+    draft.choice.model = id || undefined;
+    draft.error = "";
+    draw();
+    input.focus();
+  });
   const status = tag("span", "cut", { role: "status" });
   const error = note("");
   error.setAttribute("role", "alert");
-  const card = tag("div", "agent-compose", {}, input, error, tag("div", "line agent-compose-tools", {}, status, spacer(), send));
-  const heading = tag("h1");
+  const tools = tag("div", "line agent-compose-tools", {}, agent.wrap, model.wrap, spacer(), status, send);
+  const card = tag("div", "agent-compose", {}, input, error, tools);
   const message = note("");
   message.setAttribute("role", "status");
   const retry = action("", () => void open(group));
   const projects = action("", () => go("projects"));
   const notice = tag("div", "line agent-new-notice", {}, message, retry, projects);
   const root = tag("section", "agent-new agent-scroll", { hidden: "" },
-    tag("div", "agent-foot", {}, heading, fields, custom, notice, card, directory));
+    tag("div", "agent-foot", {}, heading, destination.wrap, notice, card));
 
   const drafts = new Map<string, Draft>();
   let group: StartGroup | undefined, data: DirectOptions | undefined, draft: Draft | undefined;
-  let loading = false, generation = 0;
+  let loading = false, refreshing = false, generation = 0, timer = 0;
   const draftKey = () => JSON.stringify(group ?? null);
+  const here = () => data?.targets.find(row => row.id === draft?.choice?.target);
+  const available = () => data?.machines.find(row => row.key === here()?.machineKey)?.agents ?? [];
+  const selected = () => available().find(row => row.id === draft?.choice?.agent);
 
   function sync() {
-    const choice = draft?.choice;
     const busy = !!draft?.sending;
-    const invalid = !custom.hidden && (!modelId.test(custom.value.trim()) || custom.value.trim() === "codex-default");
-    fields.inert = custom.disabled = input.disabled = busy;
-    input.placeholder = choice
-      ? ui("直接发给 ", "Message ") + agentName(choice.agent) + "…"
+    input.disabled = destination.wrap.inert = agent.wrap.inert = model.wrap.inert = busy;
+    input.placeholder = draft?.choice
+      ? ui("直接发给 ", "Message ") + agentName(draft.choice.agent) + "…"
       : ui("输入第一条消息…", "Write your first message…");
     status.textContent = busy ? ui("正在创建会话…", "Starting session…") : "";
-    error.textContent = draft?.error || (invalid && custom.value ? ui("请填写有效的模型 ID。", "Enter a valid model ID.") : "");
-    send.disabled = busy || !choice || !input.value.trim() || invalid || loading || !data;
+    error.textContent = draft?.error ?? "";
+    send.disabled = busy || loading || !selected() || !input.value.trim();
     if (send.ariaBusy !== String(busy)) {
       send.ariaBusy = String(busy);
       send.replaceChildren(busy ? tag("span", "ds-spinner") : icon("arrow-up", 16));
     }
   }
 
+  function drawModels() {
+    const current = selected(), id = draft?.choice?.model;
+    if (!current) return;
+    const focused = model.panel.contains(document.activeElement);
+    const options = [{ id: "", label: ui("默认模型", "Default model") },
+      ...current.models.map(row => ({ id: row.id, label: row.name || row.id }))];
+    model.show(ui("模型", "Model"), options.find(row => row.id === id)?.label ?? options[0].label, "", options, id ?? "");
+    if (!current.models.length) {
+      const reload = action(refreshing ? ui("正在获取模型…", "Loading models…") : ui("重新获取模型", "Reload models"), () => void refreshModels());
+      reload.disabled = refreshing;
+      model.panel.append(reload);
+    }
+    if (focused) model.panel.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  }
+
+  // 冷启动时原机可能晚几秒才返回名单。只更新这台电脑的这个 Agent，不重画草稿或改选其他项目。
+  async function refreshModels(attempt = 0) {
+    const active = selected(), target = here(), mine = generation;
+    if (!active || !target || refreshing || active.models.length || root.closest("[hidden]")) return;
+    clearTimeout(timer);
+    refreshing = true;
+    drawModels();
+    const result = await item<DirectOptions>("remote", "new");
+    if (mine !== generation) return;
+    refreshing = false;
+    const rows = result?.machines?.find(m => m.key === target.machineKey)?.agents.find(a => a.id === active.id)?.models;
+    if (rows?.length) active.models = rows;
+    if (active === selected()) {
+      // 只给还没动过的选择补上项目默认值，保留手动选择和待重试的原请求。
+      if (rows?.length && draft?.choice && !("model" in draft.choice) && !draft.sending && !draft.error &&
+          target.agent === active.id && rows.some(row => row.id === target.model)) draft.choice.model = target.model;
+      drawModels();
+    }
+    schedule(active === selected() ? attempt + 1 : 0);
+  }
+  function schedule(attempt = 0) {
+    clearTimeout(timer);
+    if (selected()?.models.length === 0 && attempt < 3)
+      timer = window.setTimeout(() => void refreshModels(attempt), [2500, 5000, 10000][attempt]);
+  }
+
   function draw() {
-    const targets = data?.targets ?? [];
-    const available = targets.length > 0;
-    const current = targets.find(row => row.id === draft?.choice?.target);
-    const machines = new Map(targets.map(row => [row.machineKey, machineName(row.machine)]));
-    const names = [...machines.values()];
-    const machineKey = current?.machineKey ?? (group && machines.has(group.machineKey) ? group.machineKey : "");
-    const places = targets.filter(row => row.machineKey === machineKey);
-    const agents = data?.machines.find(row => row.key === machineKey)?.agents ?? [];
-    const selected = agents.find(row => row.id === draft?.choice?.agent);
-    const models = selected?.models ?? [];
-    const defaultModel = draft?.choice?.model;
-    const customModel = defaultModel !== undefined && !models.some(row => row.id === defaultModel);
-    const choose = ui("请选择", "Select…");
-    fields.hidden = !available;
-    notice.hidden = !!current;
-    directory.hidden = !current;
-    path.title = path.textContent = current?.path ?? "";
+    const current = here(), coder = selected();
+    const bound = group?.project !== undefined;
+    const targets = data ? (bound ? matchingTargets(data, group!) : data.targets) : [];
+    const ambiguous = bound && targets.length > 1;
+    const name = current?.project ?? group?.project ?? newSessionLabel();
+    title.textContent = name;
+    title.title = current?.path ?? name;
+    computer.hidden = !current;
+    if (current) computer.replaceChildren(icon(current.machineKey === "local" ? "monitor" : "cloud", 14),
+      tag("span", "cut", {}, machineName(current.machine)));
+    // 从项目加号进入时，项目和电脑就是上下文。只有同组多份目录才需要区分。
+    destination.wrap.hidden = !targets.length || (bound && !ambiguous);
+    if (!destination.wrap.hidden) {
+      const label = ambiguous ? ui("目录", "Folder") : ui("电脑和项目", "Computer and project");
+      const choices = targets.map(row => {
+        const duplicate = targets.some(other => other.id !== row.id && other.machineKey === row.machineKey && other.project === row.project);
+        return { id: row.id, label: ambiguous ? row.path : [machineName(row.machine), row.project, duplicate && row.path].filter(Boolean).join(" · ") };
+      });
+      destination.show(label, choices.find(row => row.id === current?.id)?.label ?? ui("选择", "Choose ") + label, "", choices, current?.id);
+    }
+    notice.hidden = !!current || !loading && !!targets.length;
     retry.hidden = loading;
-    projects.hidden = loading || available || !data;
-    message.textContent = loading ? ui("正在读取电脑和项目…", "Loading computers and projects…")
-      : !data ? ui("读不到可选项目，请重试或更新中枢。", "Could not load projects. Retry or update the hub.")
-      : !available ? ui("没有可用的项目，请检查电脑连接和 Agent。", "No projects available. Check the computer and agent.")
-      : ui("请选择可用的电脑和项目。", "Choose an available computer and project.");
-    fill(computer.select, [
-      ...(!machineKey ? [["", choose] as [string, string]] : []),
-      ...[...machines].map(([id, name]): [string, string] => [id, names.indexOf(name) === names.lastIndexOf(name) ? name : name + " · " + id.slice(-8)]),
-    ], machineKey);
-    fill(project.select, [
-      ...(!current ? [["", choose] as [string, string]] : []),
-      ...places.map(row => [row.id, places.some(other => other.id !== row.id && other.project === row.project)
-        ? row.project + " · " + row.path : row.project] as [string, string]),
-    ], current?.id ?? "");
-    fill(agent.select, agents.map(row => [row.id, agentName(row.id)]), selected?.id ?? "");
-    fill(model.select, [
-      ["", t("defaultLabel")],
-      ...models.map(row => [row.id, row.name ?? row.id] as [string, string]),
-      ...(selected?.id === "antigravity" && models.length ? [] : [[customId, ui("自定义…", "Custom…")] as [string, string]]),
-    ], customModel ? customId : (defaultModel ?? ""));
-    project.select.disabled = !machineKey;
-    agent.select.disabled = !current;
-    model.select.disabled = !selected;
-    custom.hidden = !customModel;
-    custom.value = customModel ? defaultModel : "";
+    projects.hidden = loading || bound || !data;
+    message.textContent = loading ? ui("正在连接…", "Connecting…")
+      : !data ? ui("读取失败，请重试。", "Unable to load. Try again.")
+      : bound ? ui("这台电脑上的项目或 Agent 暂不可用，请检查连接和执行端版本。", "Check this computer’s connection, project and agent version.")
+      : ui("没有可用的项目，请检查电脑连接和 Agent。", "No available projects. Check the computer and agent.");
+    agent.wrap.hidden = model.wrap.hidden = !coder;
+    if (coder) {
+      agent.show("Agent", agentName(coder.id), agentIcon(coder.id), available().map(row => ({ id: row.id, label: agentName(row.id) })), coder.id);
+      drawModels();
+    }
     sync();
   }
 
-  function change(id: string, chosenAgent?: string) {
-    if (!data || !draft || draft.sending) return;
+  function change(id?: string, chosenAgent?: string) {
+    if (!id || !data || !draft || draft.sending) return;
     draft.error = "";
     draft.choice = chooseStart(data, id, chosenAgent);
     draw();
+    schedule();
+    input.focus();
   }
-  computer.select.onchange = () => {
-    const current = data?.targets.find(row => row.id === draft?.choice?.target);
-    const places = data?.targets.filter(row => row.machineKey === computer.select.value) ?? [];
-    const same = current?.projectId && places.find(row => row.projectId === current.projectId);
-    change((same || places[0])?.id ?? "");
-  };
-  project.select.onchange = () => change(project.select.value);
-  agent.select.onchange = () => change(project.select.value, agent.select.value);
-  model.select.onchange = () => {
-    custom.hidden = model.select.value !== customId;
-    custom.value = "";
-    if (!custom.hidden) custom.focus();
-    if (draft?.choice) {
-      draft.error = "";
-      draft.choice.model = custom.hidden ? model.select.value || undefined : "";
-    }
-    sync();
-  };
-  custom.oninput = () => {
-    if (draft?.choice) draft.choice.model = custom.value.trim();
-    sync();
-  };
   input.oninput = () => {
     if (draft) { draft.text = input.value; draft.error = ""; }
     sync();
@@ -178,12 +202,15 @@ export function agentNew(go: Go) {
 
   async function open(seed?: StartGroup) {
     const mine = ++generation;
+    clearTimeout(timer);
+    for (const menu of [destination, agent, model]) menu.close();
     group = seed;
     const key = draftKey();
     draft = drafts.get(key) ?? { ...directDraft(), text: "" };
     drafts.set(key, draft);
     input.value = draft.text;
     data = undefined;
+    refreshing = false;
     loading = true;
     draw();
     input.focus();
@@ -193,20 +220,15 @@ export function agentNew(go: Go) {
     if (Array.isArray(result?.targets) && Array.isArray(result.machines)) {
       const ready = new Set(result.machines.filter(row => row.agents.length).map(row => row.key));
       data = { ...result, targets: result.targets.filter(row => ready.has(row.machineKey)) };
-      const before = draft.text ? draft.choice : undefined;
-      const matches = seed ? matchingTargets(data, seed) : data.targets.slice(0, 1);
-      const target = before?.target ?? (matches.length === 1 ? matches[0].id : "");
-      const selected = chooseStart(data, target, before?.agent);
-      draft.choice = selected && (before ?? selected);
+      draft.choice = startInGroup(data, seed, draft.text ? draft.choice : undefined);
+      schedule();
     }
     draw();
   }
   localize(() => {
-    heading.textContent = newSessionLabel();
     input.ariaLabel = ui("第一条消息", "First message");
     send.ariaLabel = ui("发送", "Send");
     send.title = ui("发送（Enter） · Shift + Enter 换行", "Send (Enter) · Shift + Enter for a new line");
-    custom.placeholder = custom.ariaLabel = ui("自定义模型 ID", "Custom model ID");
     retry.textContent = retry.ariaLabel = retry.title = ui("重试", "Retry");
     projects.textContent = projects.ariaLabel = projects.title = ui("管理项目", "Manage projects");
     draw();

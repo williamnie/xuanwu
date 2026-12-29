@@ -25,30 +25,47 @@ export function effortsFor(agent: string, model?: ReplyModel) {
   return model?.efforts ?? (agent === "claude" ? ["low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "xhigh"]);
 }
 
-const cache = new WeakMap<ExecutorProvider, { at: number; result: Promise<ReplyModel[]> }>();
-/** 原机的可用模型。取不到列表时保留手填入口，不让模型查询挡住普通续聊。 */
+type Catalog = {
+  retryAt: number;
+  last?: { models: ReplyModel[]; expires: number };
+  waiting?: Promise<ReplyModel[]>;
+};
+const cache = new WeakMap<ExecutorProvider, Catalog>();
+const usable = (entry: Catalog) => entry.last && Date.now() < entry.last.expires ? entry.last.models : [];
+
+async function fetchModels(provider: ExecutorProvider, agent: string): Promise<ReplyModel[]> {
+  try {
+    const list = await provider.listModels!();
+    if (agent === "antigravity") return (list as Array<{ id: string; displayName: string }>).filter(m => modelId.test(m.id)).slice(0, 100).map(m => ({ id: m.id, name: m.displayName, efforts: [] }));
+    return (list as { data: Model[] }).data.filter(m => !m.hidden && modelId.test(m.model) && m.model !== "codex-default").slice(0, 100).map(m => {
+      const efforts = m.supportedReasoningEfforts.map(e => e.reasoningEffort).filter(e => effortLevels.includes(e));
+      const fast = m.additionalSpeedTiers.includes("fast") || m.serviceTiers.some(t => t.id === "priority" || t.id === "fast");
+      return { id: m.model, ...(efforts.length ? { efforts } : {}), fast };
+    });
+  } catch { return []; }
+}
+
+/** 页面最多等 1.5 秒。原机稍后才报出模型时，下一次打开列表也能立即拿到。 */
 export async function replyModels(provider: ExecutorProvider, agent: string): Promise<ReplyModel[]> {
   if (agent === "claude") return ["sonnet", "opus", "haiku"].map(id => ({ id }));
   if (!provider.listModels) return [];
-  const before = cache.get(provider);
-  if (before && Date.now() - before.at < 60_000) return before.result;
-  const entry = { at: Date.now(), result: undefined! as Promise<ReplyModel[]> };
-  entry.result = (async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const list = await Promise.race([provider.listModels!(), new Promise(resolve => { timer = setTimeout(resolve, 1500); })]) as { data: Model[] };
-      if (agent === "antigravity") return (list as unknown as Array<{ id: string; displayName: string }>).filter(m => modelId.test(m.id)).slice(0, 100).map(m => ({ id: m.id, name: m.displayName, efforts: [] }));
-      return list.data.filter(m => !m.hidden && modelId.test(m.model) && m.model !== "codex-default").slice(0, 100).map(m => {
-        const efforts = m.supportedReasoningEfforts.map(e => e.reasoningEffort).filter(e => effortLevels.includes(e));
-        const fast = m.additionalSpeedTiers.includes("fast") || m.serviceTiers.some(t => t.id === "priority" || t.id === "fast");
-        return { id: m.model, ...(efforts.length ? { efforts } : {}), fast };
-      });
-    } catch { return []; }
-    finally { clearTimeout(timer); }
-  })();
+  const now = Date.now(), before = cache.get(provider);
+  if (before && now < before.retryAt) return before.waiting ?? usable(before);
+
+  // 卡死超过十秒才允许另查。每次只更新自己的记录，旧请求迟到不会覆盖新名单。
+  const entry: Catalog = { retryAt: now + 10_000, last: before?.last };
   cache.set(provider, entry);
-  const list = await entry.result;
-  // 刚起来时来不及取到，十秒后再问，不空上一分钟。
-  if (!list.length) entry.at = Math.min(entry.at, Date.now() - 50_000);
-  return list;
+  const refresh = fetchModels(provider, agent).then(models => {
+    const at = Date.now();
+    if (models.length) entry.last = { models, expires: at + 180_000 };
+    entry.retryAt = at + (models.length ? 60_000 : 2000);
+  });
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<void>(resolve => { timer = setTimeout(resolve, 1500); });
+  entry.waiting = Promise.race([refresh, timeout]).then(() => {
+    clearTimeout(timer);
+    entry.waiting = undefined;
+    return usable(entry);
+  });
+  return entry.waiting;
 }

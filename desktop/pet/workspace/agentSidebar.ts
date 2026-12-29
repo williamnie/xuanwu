@@ -3,8 +3,7 @@ import type { ProjectsView } from "../../../backend-ts/src/core/packages/project
 import { tag, paint, note, icon } from "../../../backend-ts/src/core/web/dom.ts";
 import { t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
-import type { StartGroup } from "./agentStart.ts";
-import { newSessionLabel } from "./agentNew.ts";
+import { newSessionLabel, type StartGroup } from "./agentStart.ts";
 import {
   agentIcon,
   agentName,
@@ -237,9 +236,10 @@ export function agentSidebar(
             heading.append(device);
           }
           const first = group.rows[0];
-          const add = mini(newSessionLabel() + " · " + name + " · " + location, "plus", () =>
-            start({ machineKey: group.machine, projectId: first.project_id, project: first.project }),
-          );
+          const add = mini(newSessionLabel() + " · " + name + " · " + location, "plus", () => {
+            const place = projects()?.projects.find(row => row.id === first.project_id)?.place;
+            start({ machineKey: group.machine, projectId: first.project_id, project: first.project, preferred: place ?? undefined });
+          });
           return tag("div", "agent-group", {}, tag("div", "line agent-group-head", {}, heading, add),
             ...(expanded ? group.rows.map(thread) : []));
         }),
