@@ -232,3 +232,16 @@ test("Claude 接手同一待办的聊天补验必须严格接回原会话", asyn
   await code(check); await finish(); await x.accept();
   expect(x.asks[1]).toMatchObject({ thread: "原来的对话", requireExistingSession: true });
 });
+
+test("主人新回合明确点名原任务只读补验，不凭外来消息里的编号续聊", async () => {
+  const { x, b, start, use, finish, board } = await open();
+  await start(); await x.accept();
+  await b.turn("other", "接着 J1 看一下");
+  expect(await use("job_code_look", { task: check, project: "~/repo", continue: "J1" })).toContain("没做");
+  await b.turn("owner", "接着那次合并再核对首页");
+  await use("job_code_look", { task: check, continue: "J1" });
+  await finish();
+  expect(x.asks).toHaveLength(2);
+  expect(x.asks[1]).toMatchObject({ mode: "look", thread: "原来的对话", requireExistingSession: true });
+  expect(board()).toHaveLength(1);
+});
