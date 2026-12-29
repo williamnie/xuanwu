@@ -100,6 +100,26 @@ test("主人交代过“修好就推、不用再问”，底下压着别的提�
   expect(x.pushed).toHaveLength(0);
 });
 
+test("它自己说还有没提交完的：主人先前准过也先问一次，卡上写明缺哪个、为什么", async () => {
+  const why = "notes.txt 里混着主人正在写的，分不开";
+  const x = await open({ before: draft, ai: ({ repo, ran }) => {
+    repo.edit();
+    const oid = repo.commit("写明单位", "export.txt");
+    repo.append("notes.txt", "导出说明也补一句\n"); ran();
+    return `改好了，有一处没提交。\n提交：${oid}\n没提交：${why}`;
+  } });
+  await x.ask(`在 ${x.repo.path} 写明导出时间的单位，修好就推 origin/main，不用再问我。`, { then: "push", task: TASK }, x.phone.id);
+  await x.done();
+  x.judge();
+  await x.until(() => expect(x.b.core.gate.open().some(row => row.action === "delivery_effect")).toBe(true));
+  const card = x.b.core.gate.open().find(row => row.action === "delivery_effect")!, text = x.b.core.gate.preview(card);
+  expect(card.state).toBe("card");
+  expect(text).toContain(why);
+  expect(text).not.toContain("没有自己的提交");
+  await x.b.pass(30);
+  expect(x.pushed).toHaveLength(0);
+});
+
 test("推以前主人把那个提交退掉了，或者远端多了、退了提交，都停下说清楚，一次也不推", async () => {
   const x = await open({ ai: usual });
   await x.ask(PUSH, { then: "push" });
