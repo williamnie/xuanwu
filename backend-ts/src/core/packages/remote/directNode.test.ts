@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExternalSessionProvider } from "../../../app/sessionContinuationExecutor.ts";
@@ -24,7 +24,7 @@ async function fixture() {
   const block: string[] = [];
   let now = start;
   let emit!: (event: ProviderEvent) => void;
-  const modes = { fail: false, synchronous: false, missing: false, ready: true };
+  const modes = { fail: false, synchronous: false, missing: false, ready: true, sleep: undefined as Promise<void> | undefined };
   const provider = (agent: DirectStart["agent"]) => ({
     id: agent, capabilities: [], runtimeStatus: () => ({ ready: modes.ready }),
     listModels: async () => [{ id: "gemini-test", displayName: "测试" }],
@@ -43,6 +43,12 @@ async function fixture() {
     async inspectExternalSession() { return { can_reply: true, delivery: "resume" }; },
     async sendSessionMessage(request: SessionMessageInput) {
       replies.push(request);
+      if (modes.sleep) {
+        request.onEvent?.({ provider: agent, type: "raw", raw: { method: "approval/requested" }, approvalPrompt: {
+          id: "ask-2", tool: "Edit", detail: "等确认", options: [{ id: "yes", kind: "allow_once" }],
+        } });
+        await modes.sleep;
+      }
       request.onEvent?.({ provider: agent, type: "text", text: "接着说完" });
       request.onEvent?.({ provider: agent, type: "done" });
       return { provider: agent, provider_session_id: id, turn_id: "turn-2" };
@@ -60,6 +66,11 @@ async function fixture() {
   const target = { agent: input.agent, session_id: id, cwd };
   return { input, cwd, home, dir, target, calls, replies, approvals, modes, restart, block, ask, create, list,
     event: (event: Omit<ProviderEvent, "provider">) => emit({ provider: input.agent, ...event }), tick: () => now += 1000 };
+}
+
+async function until(done: () => Promise<boolean>) {
+  for (let i = 0; i < 100; i++) { if (await done()) return; await Bun.sleep(5); }
+  throw new Error("没等到回复");
 }
 
 test("直聊只列支持新建的 AI，原生会话回执早于记录和 hook 时也能看、等批准、续聊，重启不重发", async () => {
@@ -94,7 +105,8 @@ test("直聊只列支持新建的 AI，原生会话回执早于记录和 hook �
   expect(await o.ask({ do: "inspect", target: o.target })).toMatchObject({ can_reply: true });
   o.tick();
   const next = { ...o.target, message_id: crypto.randomUUID(), text: "接着看" };
-  expect(await o.ask({ do: "send", input: next, expectedPromptAt: start })).toMatchObject({ status: "completed" });
+  expect(await o.ask({ do: "send", input: next, expectedPromptAt: start })).toMatchObject({ message_id: next.message_id });
+  await until(async () => !(await o.list())[0].busy);
   expect(o.replies).toHaveLength(1);
   expect(await o.list()).toMatchObject([{ id, busy: false, promptAt: start + 2000 }]);
   expect(await o.ask({ do: "read", agent: o.input.agent, id })).toMatchObject([{ user: o.input.text, assistant: "查完了" }, { user: next.text, assistant: "接着说完" }]);
@@ -102,6 +114,48 @@ test("直聊只列支持新建的 AI，原生会话回执早于记录和 hook �
   expect(await o.list()).toEqual([]);
   expect(await o.ask({ do: "read", agent: o.input.agent, id })).toBeNull();
   await expect(o.ask({ do: "send", input: { ...next, message_id: crypto.randomUUID() } })).rejects.toThrow();
+});
+
+test("agy 续聊不用等一轮结束才回执，中途能核对并批准；原生文件才写了首句时，回复和下一轮也看得到", async () => {
+  const o = await fixture();
+  o.modes.synchronous = true;
+  await o.create();
+  const logs = join(o.home, ".gemini/antigravity-cli/brain", id, ".system_generated/logs");
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(join(logs, "transcript_full.jsonl"), JSON.stringify({ type: "USER_INPUT", source: "USER_EXPLICIT",
+    content: o.input.text, created_at: new Date(start).toISOString() }) + "\n");
+  const read = () => o.ask({ do: "read", agent: o.input.agent, id });
+  expect(await read()).toMatchObject([{ user: o.input.text, assistant: "检查完了" }]);
+  o.tick();
+  let release!: () => void;
+  o.modes.sleep = new Promise<void>(yes => { release = yes; });
+  const input = { ...o.target, message_id: crypto.randomUUID(), text: "再核对" };
+  try {
+    const result = await Promise.race([o.ask({ do: "send", input }), Bun.sleep(500).then(() => null)]);
+    expect(result).toMatchObject({ message_id: input.message_id });
+    await until(async () => (await o.ask({ do: "status", message_id: input.message_id }) as { status?: string })?.status === "waiting_approval");
+    expect(await o.list()).toMatchObject([{ busy: true }]);
+    expect(await read()).toMatchObject([{ user: o.input.text }, { user: input.text }]);
+    await o.ask({ do: "approve", answer: { message_id: input.message_id, approval_id: "ask-2", option: "yes" } });
+    expect(o.approvals).toEqual([["ask-2", { decision: "approve", option: "yes" }]]);
+  } finally { release(); }
+  await until(async () => !(await o.list())[0].busy);
+  expect(await read()).toMatchObject([{ user: o.input.text }, { user: input.text, assistant: "接着说完" }]);
+});
+
+test("首轮和续聊不能共用消息编号，登记保留原模型且不存明文密钥", async () => {
+  const o = await fixture();
+  const secret = "private-test-value";
+  await o.create({ text: "请检查 token=" + secret });
+  o.event({ type: "text", text: "password=" + secret });
+  o.event({ type: "done" });
+  expect(hands!.ear.nativeChat(o.target)).toEqual({ model: o.input.model });
+  expect(hands!.ear.nativeChat({ ...o.target, session_id: other })).toBeUndefined();
+  expect(hands!.ear.nativeChat({ ...o.target, cwd: o.home })).toBeUndefined();
+  const { message_id } = o.input;
+  expect(readFileSync(join(o.dir, "remote/direct", message_id + ".json"), "utf8")).not.toContain(secret);
+  await expect(o.ask({ do: "send", input: { ...o.target, message_id, text: "换句话" } })).rejects.toThrow();
+  expect(o.replies).toHaveLength(0);
 });
 
 test("首轮同步答完不会退回运行中，迟到的记录和 hook 不重复，其他程序启动的会话仍隐藏", async () => {
