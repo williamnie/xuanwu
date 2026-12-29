@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { withoutMemoryCitation, displayTitleLine, agentSessionHeadline, isInjectedAgentPrompt, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
+import { withoutMemoryCitation, displayTitleLine, agentSessionHeadline, isInjectedAgentPrompt, summarizeAgentReply, agentReplyAsksUser, agentReplyNeedsInput } from "./agentSessionSummary.ts";
 
 test("session headline uses latest prompt first nonempty line, then title and agent/project fallback", () => {
   expect(agentSessionHeadline("  \n  把   滑动修好 \n后面是说明", "旧标题", "codex", "xuanwu")).toBe("把 滑动修好");
@@ -49,6 +49,35 @@ for (const input of ["需要我继续吗？", "Shall I continue?", "Done.\n\nWou
 
 for (const input of ["已确认所有测试通过。", "是否成功已经确认。", "没有需要确认的事项。", "如果要确认，请在电脑上查看日志。", "Tests confirm whether the path is valid.", "示例：要不要继续？", "用户问：是否可以部署？", "Example: should we proceed?", "“是否继续？”", "```ts\nconst question = 'continue?';\n```", "说明？\n\n全部完成。", ""])
   test(`not a direct question: ${input}`, () => { expect(agentReplyAsksUser(input)).toBe(false); });
+
+for (const reply of [
+  "已修好，测试通过。要不要我顺便提交？",
+  "已完成，**需要我再补一份说明吗？**",
+  "修复已完成。\n\n接下来，要不要我帮你部署",
+  "已完成，接下来要不要我再补测试？",
+  "已验证。你需要我帮忙写说明吗？",
+  "Done.\n\nWould you like me to deploy?",
+  "Done. Shall I continue?",
+  "All tests pass. Want me to also update the docs?",
+  "Fixed. Should I also add a regression test?",
+  "已做完。是否需要顺便把文档也更新一下？",
+  "Done. Should I commit this too?",
+  "示例：请提供版本号后才能继续。",
+  "已完成。", "示例：选哪一种？",
+]) test(`结果和可选后续不要求处理：${reply}`, () => { expect(agentReplyNeedsInput(reply)).toBe(false); });
+
+for (const reply of [
+  "两种蓝都行，你要深的还是浅的？",
+  "需要我们提供哪种格式？",
+  "已完成解析。导出格式还没定，选 CSV 还是 Excel？",
+  "需要你确认才能继续。\n\n要不要我现在部署？",
+  "备份已完成。请确认是否允许删除旧数据。",
+  "要不要我用测试环境，还是直接上线？",
+  "Which account should I use?",
+  "I need your approval before I can continue.\n\nWould you like me to deploy?",
+  "还缺目标分支，需要你确认后才能继续。",
+  "I need your approval before I can proceed.",
+]) test(`阻塞、授权和选择仍需处理：${reply}`, () => { expect(agentReplyNeedsInput(reply)).toBe(true); });
 
 
 test("headline skips injected envelopes as a whole and falls back through recent human prompts and title", () => {

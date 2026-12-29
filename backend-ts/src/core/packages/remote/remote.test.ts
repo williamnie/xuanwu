@@ -251,6 +251,27 @@ test("停下满两分钟没人接着说，出一张卡：哪个 AI、哪个项�
   expect((await o.cards())[0]).toMatchObject({ kind: "decide", tone: "wait", label: "Claude · 在问你" });
 });
 
+test("工作台立即收到本轮回复标记，不等桌宠的两分钟；继续说话后只标下一次答复", async () => {
+  const o = await stopped("改好了，要不要我顺便提交？");
+  const key = `claude:${CLAUDE}`;
+  const before = o.changes();
+  clock = START + MIN;
+  expect(await o.cards()).toEqual([]);
+  expect(o.changes()).toBeGreaterThan(before);
+  expect(o.page().view()).toMatchObject({ asking: 0, sessionMarks: [[key, clock]] });
+  clock += 3 * MIN;
+  expect((await o.cards())[0]).toMatchObject({ kind: "delivered", tone: "done" });
+  expect(await o.page().show!("")).toMatchObject({ sessions: [{ asking: false }] });
+  o.hook("claude", CLAUDE, "网站", clock, START + MIN);
+  await o.beat();
+  expect(o.page().view()).toMatchObject({ sessionMarks: [] });
+  o.claude([[clock, "导出文件", "选 CSV 还是 Excel？"]]);
+  o.hook("claude", CLAUDE, "网站", clock, clock + MIN);
+  clock += 4 * MIN;
+  expect((await o.cards())[0]).toMatchObject({ kind: "decide", tone: "wait" });
+  expect(o.page().view()).toMatchObject({ asking: 1, sessionMarks: [[key, clock - 3 * MIN]] });
+});
+
 test("Codex 完成卡优先用会话名称，没有名字时读附件后的请求，摘要不带记忆引用", async () => {
   const o = await open();
   await o.beat();
@@ -364,6 +385,10 @@ test("回一句：原话送进那个会话，卡收起来，做完马上告诉�
   o.mouth.now = { status: "completed", text: "加大了，换成深蓝" };
   const [card] = await o.cards();
   expect(card).toMatchObject({ id: `agent_session:claude:${CLAUDE}`, label: "Claude · 跑完了", body: "加大了，换成深蓝", updated_at: iso(clock) });
+  expect(o.page().view()).toMatchObject({ sessionMarks: [[`claude:${CLAUDE}`, clock]] });
+  o.hook("claude", CLAUDE, "网站", clock - 4500, clock + 200);
+  await o.beat();
+  expect(o.page().view()).toMatchObject({ sessionMarks: [[`claude:${CLAUDE}`, clock]] });
   const got = await o.session();
   // 这句话已经在对话里了，页面上不能出现两遍。
   expect([got.turns.at(-1)!.message_id, got.messages![0].turn_seq, got.messages![0].text]).toEqual([first.message_id, got.turns.at(-1)!.seq, undefined]);
@@ -409,6 +434,8 @@ test("它正忙就等它停下再送；等太久、电脑上占着，说没送�
   await o.beat(6);
   const card = (await o.cards())[0];
   expect([card.label, card.tone, o.mouth.sent.length]).toEqual(["Claude · 没送到", "problem", 1]);
+  expect(card.kind).toBe("delivered");
+  expect(o.page().view()).toMatchObject({ sessionMarks: [[`claude:${CLAUDE}`, clock]] });
   expect(card.body).toContain("再等等");
 
   o.mouth.can = { can_reply: false, held_by: "terminal", reason: "终端里开着" };
@@ -466,6 +493,7 @@ test("要批准的弹成加急卡，选项是它自己给的；点了才放行�
   o.mouth.now = { status: "waiting_approval", approval: { id: "ap1", tool: "Bash", detail: "git push", options: [{ id: "once", kind: "allow_once" }, { id: "all", kind: "allow_always", rule: "git push:*" }, { id: "deny", kind: "deny" }], expires_at: iso(clock + 5 * MIN) } };
   let [card] = await o.cards();
   expect(card).toMatchObject({ kind: "decide", intent: "session_approval", body: "git push", default_choice: "once", choices: [{ id: "once" }, { id: "all", detail: "git push:*", risk: "high" }], expires_at: iso(clock + 5 * MIN), secondary: [{ decision: "reject" }] });
+  expect(o.page().view()).toMatchObject({ sessionMarks: [[`claude:${CLAUDE}`, clock]] });
   await expect(o.press(card, "approve", "没有的")).rejects.toThrow();
   await o.press(card, "approve", "all");
   expect(o.mouth.answered).toMatchObject([{ approval_id: "ap1", option: "all" }]);
@@ -494,8 +522,8 @@ test("网页上也能看自己的会话：一份名单、点开一个看每轮�
   await expect((async () => await page.show!("claude:没有这个"))()).rejects.toThrow("没有这个会话");
   await expect((async () => await page.press({ act: "say", text: "推上去" }))()).rejects.toThrow();
   expect(o.mouth.sent).toEqual([]);
-  // 一直推给网页的那份只有一个数，名单点开才拿。
-  expect(JSON.stringify(page.view()).length).toBeLessThan(60);
+  // 推送只带标记，名单和正文仍然点开才拿。
+  expect(page.view()).toEqual({ asking: 0, takeoverHints: [], sessionMarks: [[`claude:${CLAUDE}`, START + MIN]] });
 });
 
 test("主动打开会话列表要等本次刷新，不把上次空名单继续给网页和手机", async () => {

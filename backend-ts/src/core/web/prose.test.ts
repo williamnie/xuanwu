@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { t } from "./i18n.ts";
 import { prose } from "./dom.ts";
-import { canFold, transcript } from "./talk.ts";
+import { batches, canFold, transcript } from "./talk.ts";
 
 // 两端用同一段原文。只记录生成的节点和属性，布局另用浏览器检查。
 class Element {
@@ -98,6 +98,23 @@ for (const [name, render] of Object.entries({ web, pet })) {
 
 test("主动消息里的问题加粗后仍显示全文", () => {
   expect(canFold({ how: "proactive", id: 1, at: 0, from: "", text: "**同意验收吗？**", did: [], files: [] })).toBe(false);
+});
+
+test("连续看板汇报逐条展示，前后普通通知各自成组", () => {
+  const lines = ["主动", "主动", "看板", "看板", "主动", "主动"].map((from, id) => ({
+    how: "proactive" as const, id, at: id, from, text: "检查通过", did: [], files: [],
+  }));
+  expect(batches(lines).map(group => group.map(line => line.id))).toEqual([[0, 1], [2], [3], [4, 5]]);
+});
+
+test("看板汇报与普通回复一样显示玄武标志、署名和正文，提问不折叠", () => {
+  const [article] = withDocument(() => transcript().draw([
+    { id: 1, how: "proactive", at: 0, from: "看板", text: "**#32** 的修复已完成。要上线吗？", did: [], files: [] },
+  ])) as unknown as Element[];
+  expect(article.find("svg")[0]?.attrs.class).toBe("lab-mark");
+  expect(article.find("span").find(node => node.className === "ds-role")?.textContent).toBe(t("brand"));
+  expect(article.find("strong")[0].textContent).toBe("#32");
+  expect(article.find("button")).toHaveLength(0);
 });
 
 test("Web 回复和主动通知的操作记录默认折叠，放在正文之后且带展开图标", () => {

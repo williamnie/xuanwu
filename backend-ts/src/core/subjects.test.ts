@@ -98,6 +98,30 @@ test("会话停下问主人时，角标和待办页一起出现，稍后处理�
   expect(state().subjectNotices).toEqual([]);
 });
 
+test("Agent 汇报和顺带提议只通知，真正缺少选择才进待办，打开详情不会代答", async () => {
+  const { remotePackage } = await import("./packages/remote/remote.ts");
+  const { core, clock, dir } = lab = await bench();
+  const heard = { agent: "codex", id: "one", cwd: "/demo", project: "项目", branch: "main", host: "本机",
+    title: "导出报表", said: "", promptAt: clock.now(), stopAt: clock.now() + 1000, ended: false };
+  const remote = remotePackage({ dir: dir + "/remote", now: () => clock.now(),
+    sites: () => [{ name: "本机", id: "local", ask: async ask => ask.do === "list" ? [heard] : ask.do === "read" ? [] : null }] });
+  core.plug(remote);
+  clock.set(clock.now() + 180_000);
+  for (const [said, count] of [["导出成功。", 0], ["导出失败，文件不存在。", 0], ["导出成功，要不要我顺便帮你提交？", 0], ["导出前还要选择格式，CSV 还是 Excel？", 1]] as const) {
+    heard.said = said;
+    const { sessions } = await remote.page!.show!("") as import("../app/appSessionContract.ts").AppAgentSessionList;
+    expect(sessions[0].asking).toBe(!!count);
+    await remote.page!.show!(sessions[0].subject_key!);
+    const feed = feedOf(core, 0);
+    expect(feed.status.waiting).toBe(count);
+    expect(feed.items.find(item => item.type === "card")).toMatchObject({ card: { kind: count ? "decide" : "delivered" } });
+    const desktop = stateOf(core, { real: false, asks: [], bare: false, browsers: [], skew: 0, forwarding: false,
+      problem: null, devices: [], plugins: [], pages: [], spokeIn: null });
+    expect(waitingCount(desktop)).toBe(count);
+    expect(desktop.subjectNotices).toHaveLength(count);
+  }
+});
+
 test("只补会话批准与核对交付，不重复已有问题、看板、授权和审批卡", async () => {
   const { subjectNotices } = await import("./web/subjectNotices.ts");
   const pending = (subjectKey: string) => ({ subjectKey, kind: "question" as const, version: "v", question: "请核对" });
