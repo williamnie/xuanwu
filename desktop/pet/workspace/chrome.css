@@ -153,6 +153,21 @@
 #app .ds-chip-select svg {
   display: none;
 }
+#app .lab-bottom .ds-composer-foot {
+  flex-wrap: nowrap;
+}
+#app .lab-bottom .ds-composer-foot .action {
+  flex: none;
+}
+#app .ds-chip-select.chat-model {
+  height: 28px;
+  border-radius: var(--radius-xs);
+  background-color: var(--control-bg);
+  box-shadow: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
 #app select.ds-input:is(:hover, [data-menu]),
 #app .ds-chip-select:has(select:is(:hover, [data-menu])) {
   border-color: var(--border-color-hover);

@@ -141,7 +141,9 @@ function presence(s: State) {
   paint(relatedJobs, tasks, () =>
     tasks.map((task) => row(task.title, () => go(task.path), note(task.label), icon(task.icon, 15))),
   );
-  where.textContent = [s.model, s.thinking?.doing || (s.thinking && "正在处理")].filter(Boolean).join("　·　");
+  chat.showModel(s);
+  where.hidden = !s.thinking;
+  where.textContent = s.thinking?.doing || "正在处理";
 }
 const panels = [
   chat.chat.root,

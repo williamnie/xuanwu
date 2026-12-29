@@ -12,6 +12,7 @@ import {
 import { t, zh } from "../../../backend-ts/src/core/web/i18n.ts";
 import { cardsOn, canReportCard } from "../../../backend-ts/src/core/web/homeRows.ts";
 import { timeline } from "./history.ts";
+import { chatKeys, modelOptions } from "./chatInput.ts";
 import { mentionMenu } from "../../../backend-ts/src/core/web/mention.ts";
 import { uploads } from "../../../backend-ts/src/core/web/uploads.ts";
 import { sendKey } from "../../../backend-ts/src/core/web/sendKey.ts";
@@ -28,6 +29,10 @@ export function messages(go: Go) {
   const send = mini("发送", "arrow-up", submit),
     attach = mini("添加附件", "paperclip", () => files.picker.click());
   const files = uploads({ report, changed: update });
+  const model = tag("select", "", { "aria-label": "切换主脑模型" });
+  const label = tag("span", "cut");
+  const picker = tag("span", "ds-chip-select chat-model", {}, label, model);
+  send.title = "发送（Enter） · Shift + Enter 换行";
   const composer = tag(
     "form",
     "ds-composer lab-composer",
@@ -44,13 +49,49 @@ export function messages(go: Go) {
       mini("选择 Agent 或项目", "at-sign", () => insert("@")),
       action("交给 Agent", () => insert("@")),
       spacer(),
+      picker,
       send,
     ),
   );
   const bottom = tag("div", "lab-bottom", {}, composer);
-  let pending = false;
+  let pending = false,
+    switching = false;
+  let models: State["models"],
+    fallback = "";
+  function showModel(s: Pick<State, "models" | "model">) {
+    models = s.models;
+    fallback = s.model;
+    if (switching) return;
+    const options = models ? modelOptions(models) : [];
+    const selected = options.findIndex((o) => o.selected);
+    const active = options[selected];
+    paint(model, options, () =>
+      options.map(({ choice, label, disabled }) =>
+        tag("option", "", { value: choice.provider + "/" + choice.model, ...(disabled ? { disabled: "" } : {}) }, label),
+      ),
+    );
+    if (model.selectedIndex !== selected) model.selectedIndex = selected;
+    model.disabled = !options.some((o) => !o.selected && !o.disabled);
+    const sameName = options.some((o) => !o.selected && o.choice.model === active?.choice.model);
+    label.textContent = sameName ? active.label : active?.choice.model ?? fallback;
+    picker.title = (active?.label ?? fallback) + (model.disabled ? "（暂无其他模型）" : "（试通后，下轮生效）");
+  }
+  model.onchange = async () => {
+    const main = models?.choices.find((c) => c.provider + "/" + c.model === model.value);
+    if (!main || model.disabled) return;
+    switching = model.disabled = true;
+    label.textContent = "切换中…";
+    update();
+    try {
+      if (await post("models", { main }) && models) models = { ...models, main };
+    } finally {
+      switching = false;
+      showModel({ models, model: fallback });
+      update();
+    }
+  };
   function update() {
-    send.disabled = pending || (!input.value.trim() && !files.drafts.length);
+    send.disabled = pending || switching || (!input.value.trim() && !files.drafts.length);
     input.style.height = "auto";
     input.style.height = Math.min(160, input.scrollHeight) + "px";
   }
@@ -63,7 +104,7 @@ export function messages(go: Go) {
   async function submit() {
     const text = input.value.trim(),
       mine = files.drafts;
-    if (pending || (!text && !mine.length)) return;
+    if (pending || switching || (!text && !mine.length)) return;
     if (mine.some((f) => !f.id)) return report(mine.some((f) => f.problem) ? t("removeFailed") : t("waitUploads"));
     const body = { text, files: mine.map((f) => f.id) };
     pending = true;
@@ -85,14 +126,13 @@ export function messages(go: Go) {
     e.preventDefault();
     void submit();
   };
-  input.oninput = update;
+  input.addEventListener("input", update);
   input.onpaste = files.paste;
-  input.onkeydown = (e) => {
-    if (!menu.key(e) && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      void submit();
-    }
-  };
+  const keys = chatKeys(menu.key, submit);
+  input.addEventListener("compositionstart", keys.start);
+  input.addEventListener("compositionend", keys.end);
+  input.onkeyup = keys.up;
+  input.onkeydown = keys.down;
   composer.ondragover = (e) => e.preventDefault();
   composer.ondrop = (e) => {
     if (e.dataTransfer?.files.length) {
@@ -105,6 +145,7 @@ export function messages(go: Go) {
     chat,
     input,
     bottom,
+    showModel,
     update,
     reply(ref = "") {
       go("chat");
