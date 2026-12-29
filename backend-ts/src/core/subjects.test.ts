@@ -67,3 +67,48 @@ test("待回答的老问题排到第 101 条，也能从手机、网页和详情
   expect(await query("?key=todo:" + id)).toMatchObject({ row: { title: "该发给谁" } });
   expect((await query("") as { rows: unknown[] }).rows).toHaveLength(100);
 });
+
+test("会话停下问主人时，角标和待办页一起出现，稍后处理和恢复也同步", async () => {
+  const { remotePackage } = await import("./packages/remote/remote.ts");
+  const { core, clock, dir } = lab = await bench();
+  const heard = { agent: "codex", id: "one", cwd: "/demo", project: "项目", branch: "main", host: "本机",
+    title: "给报表加导出", said: "选哪种文件格式？", promptAt: clock.now(), stopAt: clock.now() + 1000, ended: false };
+  const remote = remotePackage({ dir: dir + "/remote", now: () => clock.now(),
+    sites: () => [{ name: "本机", id: "local", ask: async ask => ask.do === "list" ? [heard] : null }] });
+  core.plug(remote);
+  await remote.page!.show!("");
+  clock.set(clock.now() + 180_000);
+  const state = () => stateOf(core, { real: false, asks: [], bare: false, browsers: [], skew: 0, forwarding: false,
+    problem: null, devices: [], plugins: [], pages: [{ id: "remote", name: "会话", view: remote.page!.view() }], spokeIn: null });
+  const before = state();
+  expect(waitingCount(before)).toBe(1);
+  expect(before.subjectNotices).toHaveLength(1);
+  const notice = before.subjectNotices![0];
+  expect(notice).toMatchObject({ title: heard.title, question: heard.said });
+  expect(notice.session).toMatch(/^session:[a-f0-9]{64}$/);
+  const decision = core.snoozes.options(notice.key)!.decision;
+  core.snoozes.change(notice.key, decision.version, clock.now() + 60_000);
+  expect(waitingCount(state())).toBe(0);
+  expect(state().subjectNotices).toEqual([]);
+  clock.set(clock.now() + 61_000);
+  expect(state().subjectNotices).toEqual([notice]);
+  heard.ended = true;
+  await remote.page!.show!("");
+  expect(waitingCount(state())).toBe(0);
+  expect(state().subjectNotices).toEqual([]);
+});
+
+test("只补会话批准与核对交付，不重复已有问题、看板、授权和审批卡", async () => {
+  const { subjectNotices } = await import("./web/subjectNotices.ts");
+  const pending = (subjectKey: string) => ({ subjectKey, kind: "question" as const, version: "v", question: "请核对" });
+  const item = { next: "decision" as const, title: "检查结果", subjectKey: "todo:1" };
+  const rows = [
+    { ...item, pending: ["todo:1:question", "todo:1:pickCommit", "issue:1:question", "ask:1:W1", "grant:G1", "action:A1", "delivery:abc:prepare"].map(pending) },
+    { ...item, subjectKey: "session-card:codex:123", pending: [pending("card:approval:session:one")] },
+    { ...item, next: null, pending: [] },
+  ];
+  expect(subjectNotices(rows)).toEqual([
+    { key: "delivery:abc:prepare", title: "检查结果", question: "请核对" },
+    { key: "card:approval:session:one", title: "检查结果", question: "请核对", session: "codex:123" },
+  ]);
+});
