@@ -11,6 +11,8 @@ import { startNode } from "../node/node.ts";
 import { Nodes } from "../node/nodes.ts";
 import { readRemoteFacts } from "../node/remoteFacts.ts";
 import { Projects } from "../projects/book.ts";
+import { LegacyProjects } from "../projects/legacyReleaseFixture.ts";
+import { oldApprovals } from "./legacyDispatchFixture.ts";
 import type { EffectKind, ReleaseProfile } from "./effectTypes.ts";
 
 type Ask = Parameters<Coder["run"]>[0];
@@ -49,6 +51,7 @@ export type Workshop = ReturnType<typeof workshop>;
 /** 假代码 AI 的一轮。返回的就是它最后说的话。 */
 export interface Round { n: number; prompt: string; repo: Workshop; ran(command?: string, code?: number | null): void }
 export interface ShopOptions {
+  /** 旧版已批准的交付，继续走原来的两段流程。 */ legacy?: boolean;
   ai(round: Round): string | Promise<string>;
   /** 开工以前仓库里已经有的。 */ before?(repo: Workshop): void;
   /** 活派到另一台电脑上做。 */ far?: boolean;
@@ -96,7 +99,7 @@ export async function openShop(o: ShopOptions) {
   }), { configured: true, supports: () => true });
   const machine = { isolate: async () => false, remoteFixture: (one: string) => one === bare, releaseVerifier };
   const hands = await openHands({ dir: hub, home: o.far ? join(dir, "hub-home") : dir, now: () => lab?.clock.now() ?? Date.now(), rules: () => ({}), coders: () => o.far ? [] : [coder], ...machine });
-  const devices = new Devices(hub, { now: Date.now }), book = new Projects(hub, { now: Date.now, here: "本机", reserved: () => [] });
+  const devices = new Devices(hub, { now: Date.now }), book = new (o.legacy || o.trigger ? LegacyProjects : Projects)(hub, { now: Date.now, here: "本机", reserved: () => [] });
   book.report(o.far ? FAR : "本机", home, [{ path, remote: null, usedAt: Date.now() }], []);
   const nodes = new Nodes({ dir: hub, hands, devices, projects: () => book, rules: () => ({}), used() {}, changed() {} });
   const wire = (nodes as unknown as { hub: { request: Wire } }).hub, send = wire.request.bind(wire);
@@ -119,19 +122,21 @@ export async function openShop(o: ShopOptions) {
   };
   if (o.far) { token = devices.add(FAR, "node").token; door.refresh(); await connect(); }
 
-  // 登记推到哪、会不会上线，跟主人在项目页上登记的一样。
+  if (o.legacy) oldApprovals(b.core);
+  // 旧版项目资料只用于迁移和恢复考题。
   const found = await readRemoteFacts({ nodeId: "local", cwd: path, block: [], ref: REF, remoteName: "origin", oid: first, resolveOnly: true }, {
     inspect: async input => ({ ...input as { v: 1; probeId: string }, nodeId: "local", ok: true, observedAt: 1, kind: "local",
       facts: { root: path, gitDir: join(path, ".git"), commonDir: join(path, ".git"), branch: REF, head: first, objectFormat: "sha1", recent: [] } }),
     fixture: one => one === bare });
   if (!found.ok) throw new Error("假远端没认出来");
   const register = (trigger: ReleaseProfile["trigger"]) => {
+    if (!(book instanceof LegacyProjects)) throw new Error("新项目没有发布配置");
     const profile = book.setReleaseProfile(book.all()[0].id, { remoteName: "origin", targetKey: found.target.targetKey, ref: REF, trigger,
       ...(trigger === "none" ? {} : { environment: "dev", verify: { adapter: "version-json", resource: "fixture", checks: ["export"] } }),
       ...(trigger === "manual" ? { build: { paths: o.build ?? ["export.txt"] } } : {}) }, "fixture");
     if (trigger !== "none") book.acknowledgeReleaseRisk(profile, phone.id);
   };
-  register(trigger);
+  if (book instanceof LegacyProjects) register(trigger);
   o.before?.(repo);
 
   const changes = () => b.core.changes!, effects = () => b.core.effects!;

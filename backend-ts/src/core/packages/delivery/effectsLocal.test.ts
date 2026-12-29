@@ -1,3 +1,4 @@
+import { oldApprovals } from "./legacyDispatchFixture.ts";
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import type { Coder } from "../code.ts";
 import { openHands } from "../node/hands.ts";
 import { Nodes } from "../node/nodes.ts";
 import { readRemoteFacts } from "../node/remoteFacts.ts";
-import { Projects } from "../projects/book.ts";
+import { LegacyProjects as Projects } from "../projects/legacyReleaseFixture.ts";
 import { startNode } from "../node/node.ts";
 import { subjectVersion } from "../../subjects.ts";
 import type { Mail } from "../../inbox.ts";
@@ -101,6 +102,7 @@ for (const [machine, revoke, extend, automatic, deployExisting, escaped, claude]
   let opened: Bench;
   opened = lab = await bench({ packages: there.packages(), review: there, changes: there,
     effects: there.effectOptions(id => opened.core.changes?.effectSource(id)) });
+  oldApprovals(opened.core);
   door = new Door({ core: opened.core, devices, nodes, port: 0, agents: () => ({ agents: [] }), skew: () => 0, used() {}, seen() {},
     press: { card() { throw new Error("普通卡的批准不能代替交付批准"); }, cancel() {}, stop: async () => "" }, changed() {} });
   const { token, device } = devices.add("测试手机", "phone");

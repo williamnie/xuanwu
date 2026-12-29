@@ -2,13 +2,14 @@ import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { openShop, REF, type Round, type Shop, type ShopOptions, TASK } from "./shopFixture.ts";
 
 /**
+ * 旧版已获准的开工单不能跳过验收和二次审批。
  * 考题：往外发的时候只看三样，提交对不对、主人准没准、发完是不是真的到了。
  * 目录里没提交的文件不挡推送；要上线就先列给主人看，因为线上不会有它们。
  */
 setDefaultTimeout(30_000);
 let shop: Shop | undefined;
 afterEach(async () => { await shop?.close(); shop = undefined; });
-const open = async (options: ShopOptions) => shop = await openShop(options);
+const open = async (options: ShopOptions) => shop = await openShop({ ...options, legacy: true });
 const usual = ({ repo, ran }: Round) => { repo.edit(); const oid = repo.commit("写明单位", "export.txt"); ran(); return `改好了，测试过了。\n提交：${oid}`; };
 const PUSH = `${TASK}；推上去`, DEPLOY = `${TASK}；上线`;
 /** 主人早先提交了、一直没推的。 */

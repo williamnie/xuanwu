@@ -1,3 +1,4 @@
+import { oldApprovals } from "./legacyDispatchFixture.ts";
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -72,6 +73,7 @@ async function wait(check: () => unknown) {
 
 for (const source of ["chat", "issue"] as const) test(`${source} 的修改没拿到验收证据，旧推送参数不交给编辑器`, async () => {
   const { opened, issues, cwd, base, git, starts, ship } = await open();
+  oldApprovals(opened.core);
   const task = "修复导出时间；验收检查导出字段；推上去";
   if (source === "chat") {
     opened.core.gate.request("job_code", { project: cwd, task, then: "push" }, await opened.turn("owner", task));
@@ -129,8 +131,9 @@ test("远端查不到时，只在本地改的照做，不碰推送", async () =>
   expect(opened.core.changes!.effectSource(opened.core.changes!.forJob(1)!.deliveryId)).toBeUndefined();
 });
 
-test("主人要推送，真实推送会不会上线还没核清时，编辑阶段也先停下", async () => {
+test("升级前已批准的开工单不能获得直接推送权，缺少旧配置时停下", async () => {
   const { opened, cwd, starts } = await open({ remote: true });
+  oldApprovals(opened.core);
   const task = "修复导出时间";
   opened.core.gate.request("job_code", { project: cwd, task, then: "push" }, await opened.turn("owner", "修复导出时间，推上去"));
   await opened.pass(6);

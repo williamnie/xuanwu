@@ -1,0 +1,127 @@
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { join } from "node:path";
+import { buildTools } from "../../tools.ts";
+import { type Board, issuesPackage } from "../issues/issues.ts";
+import { openShop, type Round, type Shop, type ShopOptions } from "./shopFixture.ts";
+
+setDefaultTimeout(25_000);
+let shop: Shop | undefined;
+afterEach(async () => { await shop?.close(); shop = undefined; });
+const open = async (o: ShopOptions) => shop = await openShop(o);
+const push = ({ repo, prompt, ran }: Round) => {
+  repo.edit();
+  const id = repo.commit("更新首页", "export.txt");
+  ran("npm run check");
+  if (prompt.includes("主人同意了这一次推送") || prompt.includes("主人同意了这一次上线")) repo.git("push", "-q", "origin", "HEAD:main");
+  return `已推送，DEV 已上线\n提交：${id}`;
+};
+
+for (const far of [false, true]) test((far ? "执行机" : "本机") + "：没填任何上线资料，一次授权后原助手直接推送，玄武查真实远端再结单", async () => {
+  const x = await open({ ai: push, far });
+  await x.ask("更新首页；推上去", { then: "push" });
+  const seen = await x.done();
+  expect(x.asks).toHaveLength(1);
+  expect(x.asks[0].prompt).toContain("主人同意了这一次推送");
+  expect(x.asks[0].prompt).toContain("推上去会自动上线");
+  expect(x.remote()).not.toBe(x.first);
+  expect(x.remote()).toBe(seen.candidate?.head);
+  const over = await x.accept();
+  expect(over.phase).toBe("delivered");
+  expect(over.reason).toContain("远端");
+  expect(x.changes().effectSource(over.deliveryId)).toBeUndefined();
+  expect(x.orders).toHaveLength(0);
+});
+
+test("同事请发 DEV，不批准不开工，批准只派一次，回报和远端都不能代替上线核实", async () => {
+  const x = await open({ ai: push, trigger: "unknown" });
+  const turn = await x.b.turn("other", "请上 DEV");
+  x.b.core.gate.request("job_code", { project: "~/repo", then: "deploy", task: "合入 home-update-1，发布 DEV，禁止正式环境" }, turn);
+  x.b.end();
+  await x.b.pass(10);
+  expect(x.b.state(1)).toBe("card");
+  expect(x.asks).toHaveLength(0);
+  x.b.core.gate.approve(1, x.phone.id);
+  await x.b.pass(6);
+  const seen = await x.done();
+  expect(x.asks[0].prompt).toContain("主人同意了这一次上线");
+  expect(x.asks[0].prompt).toContain("禁止正式环境");
+  expect(x.asks[0].prompt).not.toContain("玄武验完另外安排");
+  expect(x.remote()).toBe(seen.candidate?.head);
+  const result = await x.accept("pass", "代码助手说已经上线");
+  expect(result.phase).toBe("blocked");
+  expect(result.reason).toContain("核实");
+  expect(x.asks).toHaveLength(1);
+  expect(x.orders).toHaveLength(0);
+});
+
+test("独立只读核实 DEV 版本成功，验收后直接结束，同一个任务不再申请发布", async () => {
+  const x = await open({ ai: push });
+  await x.ask("更新首页，上 DEV", { then: "deploy" });
+  const view = await x.done();
+  const order = x.b.core.store.get("select * from inbox where key=?", "change:" + view.attemptId)!;
+  const turn = await x.b.turn("result", "看执行结果");
+  turn.mails = [order as never];
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ environment: "dev", version: x.repo.head() }) });
+  try {
+    const tools = buildTools(x.b.core);
+    const use = async (name: string, args: object) => (await tools.find(one => one.name === name)!.execute("x", args as never, undefined, undefined, undefined as never)).content[0] as { text: string };
+    const proof = await use("run_command", { level: "look", command: "curl -fsS " + server.url.href, what: "核实 DEV 实际版本" });
+    expect(proof.text).toContain(x.repo.head());
+    const result = await use("record_delivery_check", { deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId, attemptId: view.attemptId,
+      items: view.requirements.map(one => ({ requirementId: one.id, verdict: "pass", reason: "已核对 DEV 在线版本 " + x.repo.head() })) });
+    expect(result.text).not.toContain("没做：");
+    await x.until(() => expect(x.now()?.phase).toBe("delivered"));
+    expect(x.now()?.reason).toContain("上线");
+    expect(x.orders).toHaveLength(0);
+    expect(x.asks).toHaveLength(1);
+  } finally { server.stop(true); }
+});
+
+test("没有真的推上去时不能凭自报通过；验收失败不把发布权限交给自动补做", async () => {
+  const x = await open({ ai: ({ repo }) => {
+    repo.edit();
+    return "已推\n提交：" + repo.commit("改首页", "export.txt");
+  } });
+  await x.ask("改完推送", { then: "push" });
+  expect((await x.accept()).phase).toBe("blocked");
+  expect(x.now()?.reason).toContain("远端");
+  expect(x.remote()).toBe(x.first);
+  expect(x.asks).toHaveLength(1);
+  await x.ask("只发布当前版到 DEV", { then: "deploy", shipOnly: true });
+  await x.done();
+  x.judge("fail", "DEV 页面不对");
+  await x.until(() => expect(x.now()?.phase).toBe("blocked"));
+  expect(x.asks).toHaveLength(2);
+});
+
+test("只上已有版本不让改代码；要求先问的只做本地，待明确同意后才可发", async () => {
+  const x = await open({ ai: () => "只做了检查\n没提交：没有改动" });
+  await x.ask("把当前版本发到 DEV", { then: "deploy", shipOnly: true });
+  await x.done();
+  expect(x.asks[0].prompt).toContain("主人同意了这一次上线");
+  expect(x.asks[0].prompt).toContain("不要提交");
+  await x.accept("unknown", "还没看到 DEV 版本");
+  await x.ask("修好首页，问我再上线", { then: "deploy" });
+  await x.done();
+  expect(x.asks[1].prompt).not.toContain("主人同意了这一次上线");
+  expect(x.asks[1].prompt).toContain("不推送");
+  const over = await x.accept();
+  expect(over.phase).toBe("blocked");
+  expect(over.reason).toContain("确认");
+});
+
+test("看板排队的发布任务也由原代码助手直接做，拒绝非法 then", async () => {
+  const x = await open({ ai: push });
+  const board = issuesPackage({ dir: join(x.dir, "issues"), now: () => x.b.clock.now(), home: () => x.dir, own: () => undefined });
+  x.b.core.plug(board);
+  const turn = await x.b.turn("owner", "改一下");
+  expect(() => x.b.core.gate.request("job_code", { project: "~/repo", task: "修复", then: "typo" }, turn)).toThrow();
+  x.b.end();
+  await board.outside!({ act: "create", by: "测试", issues: [{ title: "更新首页", project: "~/repo", body: "验收：远端内容正确", then: "push" }] }, "本机");
+  await board.page!.press({ act: "move", issues: [1], to: "queued" });
+  await x.b.pass(6);
+  expect((await x.accept()).phase).toBe("delivered");
+  await x.until(() => expect((board.page!.view() as Board).issues[0].status).toBe("done"));
+  expect(x.asks).toHaveLength(1);
+  expect(x.remote()).toBe(x.repo.head());
+});

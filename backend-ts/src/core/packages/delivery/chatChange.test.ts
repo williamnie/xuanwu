@@ -69,40 +69,6 @@ test("不能借续接换项目、换待办、换执行者或抢还没验完的�
   expect(x.asks).toHaveLength(1);
 });
 
-test("发布方式未核清：不能记成开工成功，也不重复派。补齐以后再试仍能正常开工", async () => {
-  const x = await open({ trigger: "unknown" }), todo = x.b.todo(true, "首页发 DEV");
-  const args = { project: "~/repo", then: "deploy" };
-  await ask(x, todo, "合并更新并发布 DEV", args);
-  expect(await x.stopped()).toContain("上线方式");
-  expect(x.b.core.jobs.row(1).state).toBe("failed");
-  expect(x.b.core.journal.receiptOf(1)).not.toContain("开工了");
-  await ask(x, todo, "改成手动发布 DEV", args);
-  expect(count(x)).toBe(1);
-  expect(x.b.core.journal.receiptOf(2)).toContain("J1");
-  expect(x.asks).toHaveLength(0);
-  x.register("manual");
-  await ask(x, todo, "已确认设置，合并更新并发布 DEV", args);
-  expect((await x.accept()).phase).toBe("ready");
-  expect(x.asks).toHaveLength(1);
-  expect(x.orders).toHaveLength(0);
-  expect(x.pushed).toHaveLength(0);
-});
-
-test("项目没填上线资料，说明具体分支和缺项；仅本地合并不受影响", async () => {
-  const x = await open(), todo = x.b.todo(true, "合并首页");
-  x.repo.git("switch", "-qc", "app-dev");
-  await ask(x, todo, "合并首页发 DEV", { project: "~/repo", then: "deploy" });
-  const reason = await x.stopped();
-  expect(reason).toContain("app-dev");
-  expect(reason).toContain("推送和上线");
-  await ask(x, todo, "合并后手动发 DEV", { project: "~/repo", then: "deploy" });
-  expect(count(x)).toBe(1);
-  await ask(x, todo, "只在本地合并", { project: "~/repo" });
-  expect((await x.accept()).phase).toBe("delivered");
-  expect(x.asks).toHaveLength(1);
-  expect(x.orders).toHaveLength(0);
-});
-
 test("只报合并号，玄武也能用 look_code 看见新合进来的内容", async () => {
   const x = await open({ ai({ repo }) {
     repo.git("switch", "-qc", "homepage");
@@ -145,15 +111,13 @@ test("原任务还在核对项目时定好续接，交活后参数不变，省�
   expect(count(x)).toBe(2);
 });
 
-test("同一待办换个路径写法重发，发布资料没变时不再出确认卡", async () => {
+test("同一待办换个路径写法重发，原单尚在验收时不再弹卡", async () => {
   const x = await open(), todo = x.b.todo(true, "合并首页");
-  x.repo.git("switch", "-qc", "app-dev");
-  await ask(x, todo, "更新并发布", { project: "~/repo", then: "deploy" });
-  await x.stopped();
-  await x.b.turn("result", "没能开工", { todo, followsUp: true });
+  await ask(x, todo, "更新并发布 DEV", { project: "~/repo", then: "deploy" });
+  await x.done();
+  await x.b.turn("result", "等验收", { todo, followsUp: true });
   const result = await submit(x, { task: "这次请手动部署 DEV", project: x.repo.path + "/", then: "deploy" });
   expect(result).toContain("J1");
-  expect(result).toContain("app-dev");
   expect(x.b.core.gate.open()).toHaveLength(0);
   expect(count(x)).toBe(1);
 });
@@ -179,45 +143,36 @@ test("登记回执不算成果，交付后日报仍能识别原项目", async ()
   expect(finished.filter(row => row.key === "job:1").map(one => one.project)).toEqual(["~/repo"]);
 });
 
-test("还在重查发布条件时叫停，回来以后不能开工", async () => {
-  const x = await open({ trigger: "unknown" }), todo = x.b.todo(true, "首页发 DEV");
-  const args = { project: "~/repo", then: "deploy" };
-  await ask(x, todo, "合并首页发布", args);
-  await x.stopped();
-  x.register("manual");
+test("核对仓库时叫停，拿到结果也不能迟到开工", async () => {
+  const x = await open(), todo = x.b.todo(true, "首页发 DEV");
   const read = x.nodes.changeHandover;
-  let release!: () => void;
-  const pause = new Promise<void>(resolve => { release = resolve; });
+  const pause = Promise.withResolvers<void>();
   let waiting = false;
   Object.assign(x.nodes, { changeHandover: async (...args: Parameters<typeof read>) => {
     waiting = true;
-    await pause;
+    await pause.promise;
     return read(...args);
   } });
-  const turn = await x.b.turn("owner", "继续发布", { todo });
-  x.b.core.gate.request("job_code", { ...args, task: "继续合并并发 DEV" }, turn);
-  x.b.end();
-  const work = x.b.pass(6);
   try {
+    await ask(x, todo, "合并并发 DEV", { project: "~/repo", then: "deploy" });
     await x.until(() => expect(waiting).toBe(true));
-    x.b.core.gate.cancel(2, "先停下");
-  } finally { release(); await work; }
-  expect(count(x)).toBe(1);
+    await x.b.core.jobs.stop(1);
+  } finally { pause.resolve(); }
+  await x.until(() => expect(x.now()?.phase).toBe("stopped"));
   expect(x.asks).toHaveLength(0);
-  expect(x.b.state(2)).toBe("failed");
 });
 
 test("查派单结果要报实际卡点，不把登记成功说成任务做成了", async () => {
-  const x = await open({ trigger: "unknown" });
-  await x.ask("合并并发布", { then: "deploy" });
-  await x.stopped();
+  const x = await open();
+  await x.ask("合并并发布 DEV", { then: "deploy" });
+  await x.accept("unknown", "查不到 DEV 实际版本");
   await x.b.turn("owner", "做完了吗");
   const tool = buildTools(x.b.core).find(t => t.name === "check_action")!;
   const got = await tool.execute("", { id: "A1" } as never, undefined, undefined, undefined as never);
   const reply = (got.content[0] as { text: string }).text;
   expect(reply).toContain("J1");
-  expect(reply).toContain("上线方式");
+  expect(reply).toContain("DEV 实际版本");
   expect(reply).not.toContain("做成了");
   expect(x.b.core.gate.describe(x.b.core.gate.row(1))).not.toContain("做成了");
-  expect(x.asks).toHaveLength(0);
+  expect(x.asks).toHaveLength(1);
 });

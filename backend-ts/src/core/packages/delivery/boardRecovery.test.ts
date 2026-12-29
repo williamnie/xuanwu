@@ -1,3 +1,4 @@
+import { oldApprovals } from "./legacyDispatchFixture.ts";
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -62,6 +63,7 @@ async function ready(manual = false) {
     },
   });
   const { core } = world, changes = core.changes!, effects = core.effects!;
+  oldApprovals(core);
   const board = issuesPackage({ dir: join(world.dir, "issues"), now: () => world.clock.now(), home: () => world.dir, own: () => undefined });
   core.plug(board);
   const page = board.page!, card = () => (page.view() as Board).issues.find(one => one.id === 1)!;

@@ -122,7 +122,7 @@ test("它报的提交号对不上，照实告诉玄武，不拿别的提交顶�
 });
 
 test("它照主人说的另开了一个分支：认那边的提交，信里写明在哪；要推就停下说这个分支没登记过", async () => {
-  const x = await open({ ai: round => { round.repo.git("switch", "-qc", "fix-unit"); return usual(round); } });
+  const x = await open({ legacy: true, ai: round => { round.repo.git("switch", "-qc", "fix-unit"); return usual(round); } });
   await x.ask(`${TASK}；另开一个分支改，推上去`, { then: "push" });
   const seen = await x.done();
   expect(seen.candidate).toMatchObject({ branch: "refs/heads/fix-unit", commits: [{ oid: x.repo.head() }] });
@@ -134,7 +134,7 @@ test("它照主人说的另开了一个分支：认那边的提交，信里写�
 });
 
 test("它提交到别的分支又切了回来：说清那个提交不在这里，不当成没什么可推的", async () => {
-  const x = await open({ ai: round => { round.repo.git("switch", "-qc", "side"); const said = usual(round); round.repo.git("switch", "-q", "main"); return said; } });
+  const x = await open({ legacy: true, ai: round => { round.repo.git("switch", "-qc", "side"); const said = usual(round); round.repo.git("switch", "-q", "main"); return said; } });
   await x.ask(`${TASK}；推上去`, { then: "push" });
   await x.done();
   expect(x.letter()).toContain("对不上");
