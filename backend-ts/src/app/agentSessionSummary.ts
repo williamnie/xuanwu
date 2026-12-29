@@ -37,8 +37,8 @@ function plainReply(reply: string): string {
   return result.join("\n");
 }
 
-function paragraphs(reply: string): string[] {
-  return plainReply(reply).split(/\n\s*\n/).map(part => part.replace(/\s+/g, " ").trim()).filter(Boolean);
+function lastParagraph(reply: string): string {
+  return plainReply(reply).split(/\n\s*\n/).map(part => part.replace(/\s+/g, " ").trim()).filter(Boolean).at(-1) ?? "";
 }
 
 function clipped(value: string, max: number): string {
@@ -80,41 +80,18 @@ export function displayTitleLine(value: string): string {
 }
 
 export function summarizeAgentReply(reply: string): string {
-  return clipped(paragraphs(reply).at(-1) ?? "", 120);
-}
-
-function lastSentence(parts: string[]): string {
-  return parts.at(-1)?.replace(/[。！!]\s*$/, "").split(/[。！!]\s*|\.\s+/).at(-1)?.trim() ?? "";
+  return clipped(lastParagraph(reply), 120);
 }
 
 /** Conservative direct questions only; examples and reported/quoted questions do not request attention. */
-function directQuestion(sentence: string): boolean {
+export function agentReplyAsksUser(reply: string): boolean {
+  const paragraph = lastParagraph(reply);
+  if (!paragraph) return false;
+  const sentence = paragraph.replace(/[。！!]\s*$/, "").split(/[。！!]\s*|\.\s+/).at(-1)?.trim() ?? "";
   if (/(?:示例|例如|原问题|用户(?:问|的问题)|文案|提示(?:语)?|测试(?:用例|问题)|example|quoted|test case|the (?:prompt|question|message))\s*[:：]/i.test(sentence)) return false;
   if (/^(?:the (?:ui|app|user|dialog) (?:asks?|asked)|界面(?:显示|询问))\s*[:：]/i.test(sentence)) return false;
   if (/^[“"「『].*[?？][”"」』]$/.test(sentence)) return false;
   if (/[?？]$/.test(sentence)) return true;
   return /^(?:(?:下一步|接下来)[，,:：]\s*)?(?:要不要(?:我|现在|先|继续)|是否(?:需要|允许|同意|继续)|请(?:你|您)?确认(?:是否|要不要|一下|[:：]|$))/.test(sentence)
     || /(?:可以吗|(?:请|麻烦)(?:你|您)?确认(?:一下)?)$/.test(sentence);
-}
-
-export function agentReplyAsksUser(reply: string): boolean {
-  return directQuestion(lastSentence(paragraphs(reply)));
-}
-
-/** 自荐再做一步的问句只作通知；有明确阻塞、授权或选项时仍需主人回答。 */
-export function agentReplyNeedsInput(reply: string): boolean {
-  const parts = paragraphs(reply);
-  const sentence = lastSentence(parts);
-  // 必须先拿到答复才能继续时，结尾也可能是句号。
-  if (!directQuestion(sentence)) {
-    return /(?:^|[，,]\s*)需要(?:你|您)(?:确认|选择|批准|授权|提供).{0,60}才能继续$/.test(sentence)
-      || /^(?:I|we) need your (?:approval|permission|confirmation|decision) before (?:I|we) can (?:continue|proceed)\.?$/i.test(sentence);
-  }
-  const offer = /(?:^|[，,：:；;]\s*)(?:下一步|接下来)?(?:你|您)?(?:要不要|需不需要|(?:是否|还)?需要|想让|要)(?:我(?!们)|顺便)/.test(sentence)
-    || /(?:^|[,;:]\s*)(?:(?:would you like|(?:do you )?want) me to|(?:should|shall|can) I (?:also|additionally|continue|.+ too\?))/i.test(sentence);
-  if (!offer || /还是|或是|或者|哪|\bor\b/i.test(sentence)) return true;
-  // 阻塞原因常常单独写在问句前一段。
-  const context = parts.slice(-2).join(" ");
-  return /(?:需要|等待|等|请)(?:你|您)?(?:的)?(?:确认|授权|批准|决定|选择)|才能继续|无法继续|不能继续/.test(context)
-    || /\b(?:blocked|(?:cannot|can't) (?:continue|proceed)|(?:need|awaiting|waiting for) (?:your )?(?:approval|permission|confirmation|decision)|before I can (?:continue|proceed))\b/i.test(context);
 }

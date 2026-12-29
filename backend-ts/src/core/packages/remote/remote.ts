@@ -6,7 +6,10 @@ import { chinese, fixed } from "../../words.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentReplyNeedsInput, summarizeAgentReply, withoutMemoryCitation } from "../../../app/agentSessionSummary.ts";
+import { replyTail } from "./attentionText.ts";
+import { summarizeAgentReply } from "../../../app/agentSessionSummary.ts";
+import { sessionAttention, type AttentionCache, type Reply } from "./attention.ts";
+import type { AttentionJudge } from "./attentionModel.ts";
 import type { AppCard } from "../../../app/appContract.ts";
 import type { AppAgentSessionList, AppSessionMessage } from "../../../app/appSessionContract.ts";
 import type { SessionUpload, WorkspaceSession } from "../../../app/sessionPresentation.ts";
@@ -22,8 +25,13 @@ import { type Answer, type Ask, type Exchange, type Heard, isCommitEvidence, isC
 export interface Site { transfer?(path: string, active: () => boolean): Promise<string>; name: string; id?: string; ask(ask: Ask, ms?: number): Promise<Answer>; commitEvidence?: true; createdFileEvidence?: true }
 /** 主人从手机、桌宠送进会话的一句。 */
 interface Note { extras?: ReplyExtras; prompt?: string; images?: string[]; display?: string; id: string; client: string; key: string; site: string; deviceId?: string; actor?: string; version?: string; heard: Heard; text: string; status: ContinuationUpdate["status"]; reason?: string; said?: string; approval?: ApprovalPrompt; /** 点过的那条授权。 */ answered?: string; /** 已经交给那台电脑，再也不重发。 */ handed: boolean; at: number; changed: number }
-interface Book { /** 插件什么时候接上的，之前停着的不补提。 */ since: number; /** 每个会话看到哪一刻了。 */ seen: Record<string, number>; notes: Note[] }
-interface Options extends Locations { attachments?(): Attachments; dir: string; now(): number; /** 多久问一遍各台电脑，毫秒。 */ pace?: number; /** 第几次没成，隔多久再试。 */ wait?(tries: number): number }
+interface Book {
+  /** 插件接上、首次启用帮手的起点，之前停着的不补提或补判。 */
+  since: number; attentionSince?: number; attention?: AttentionCache;
+  /** 每个会话看到哪一刻了。 */
+  seen: Record<string, number>; notes: Note[];
+}
+interface Options extends Locations { attachments?(): Attachments; dir: string; now(): number; judge?: AttentionJudge; attentionTimeoutMs?: number; /** 多久问一遍各台电脑，毫秒。 */ pace?: number; /** 第几次没成，隔多久再试。 */ wait?(tries: number): number }
 
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 const QUIET = 2 * MINUTE, PATIENT = 10 * MINUTE;
@@ -31,6 +39,8 @@ const over = (note: Note) => note.status === "completed" || note.status === "fai
 const words = (error: unknown) => error instanceof Error ? error.message : String(error);
 const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 const keyOf = (one: Heard) => `${one.agent}:${one.id}`;
+// 本轮要求仅供分拣，不要在主人下次回话时把上一轮问题也写进回执。
+const forNote = ({ request: _, ...heard }: Heard) => heard;
 const RESUME: Record<string, string> = { claude: "claude --resume", codex: "codex resume", antigravity: "agy --resume" };
 const resume = (one: Heard) => `${RESUME[one.agent]} ${one.id}`;
 
@@ -46,7 +56,7 @@ export function forget(dir: string): void {
 }
 
 /**
- * 遥控：主人自己开的 Codex、Claude、agy 停下来，手机和桌宠告诉他一声；他回一句，原话送进那个会话。不经过模型，玄武也插不进话。
+ * 主人回的话原样送进会话。帮手只判断这一轮是否需要主人处理，不能插话或替主人批准。
  * 设计见 docs/architecture/xuanwu/remote-control.md。
  */
 export function remotePackage(o: Options): Package {
@@ -54,14 +64,19 @@ export function remotePackage(o: Options): Package {
   mkdirSync(o.dir, { recursive: true, mode: 0o700 });
   const book: Book = { seen: {}, notes: [], ...(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Partial<Book> : {}) } as Book;
   book.since ??= o.now();
+  if (o.judge) book.attentionSince ??= o.now();
+  const cache = book.attention ??= {};
   const save = () => {
     book.notes = book.notes.filter((note, index) => !over(note) || index >= book.notes.length - 200);
     for (const [key, at] of Object.entries(book.seen)) if (o.now() - at > 30 * DAY) delete book.seen[key];
+    for (const [key, item] of Object.entries(cache)) if (o.now() - item.at >= DAY) delete cache[key];
     writeFileSync(`${file}.new`, JSON.stringify(book), { mode: 0o600 });
     renameSync(`${file}.new`, file);
   };
   save();
   let host: Host | undefined, closed = false, last = 0, asking: Promise<void> | undefined, shown = "";
+  const attention = sessionAttention({ judge: o.judge, attentionTimeoutMs: o.attentionTimeoutMs, now: o.now, cache,
+    changed() { save(); host?.changed(); } });
   const reasonOf = (text: string) => {
     const t = host?.translate?.() ?? chinese;
     return text.startsWith("没送到：") ? t("{0}：{1}", t("没送到"), fixed(t, text.slice(4))) : fixed(t, text);
@@ -89,6 +104,7 @@ export function remotePackage(o: Options): Package {
           return key ? [[key, heard] as const] : [];
         }));
         known = lists;
+        updateAttention();
         for (const { deviceId, heard } of all()) {
           const key = subjectOf(deviceId, heard), before = key && previous.get(key);
           if (key && before && (heard.stopAt > before.stopAt || heard.ended && !before.ended)) host?.sessionStopped?.(key);
@@ -113,8 +129,9 @@ export function remotePackage(o: Options): Package {
     const status = update.status === "waiting_approval" && update.approval && !approval ? "running" : update.status;
     const reason = update.reason ? redactSensitiveText(update.reason).slice(0, 300) : undefined;
     if (status === note.status && reason === note.reason && JSON.stringify(approval) === JSON.stringify(note.approval)) return;
-    Object.assign(note, { status, reason, approval, said: update.text ? redactSensitiveText(withoutMemoryCitation(update.text)).slice(-4000) : note.said, changed: o.now() });
+    Object.assign(note, { status, reason, approval, said: update.text ? replyTail(update.text) : note.said, changed: o.now() });
     save();
+    updateAttention();
     host?.changed();
   }
   async function step(note: Note, turn: { next: number; tries: number; lost: number; current?: () => boolean }): Promise<void> {
@@ -190,10 +207,11 @@ export function remotePackage(o: Options): Package {
     checkText(said);
     const pending = latest(key) ?? book.notes.findLast(note => note.key === original && note.site === hit.site);
     if (pending && !over(pending)) throw new Refused("上一句它还没办完，等它停下再说");
-    const { heard } = hit, note: Note = { id: crypto.randomUUID(), client, key, site: hit.site, deviceId: there.id, heard, text: said, status: "sending", handed: false, at: o.now(), changed: o.now() };
+    const { heard } = hit, note: Note = { id: crypto.randomUUID(), client, key, site: hit.site, deviceId: there.id, heard: forNote(heard), text: said, status: "sending", handed: false, at: o.now(), changed: o.now() };
     // 先占住位置，两台设备一起按也只有一句。
     book.notes.push(note);
     const turn = { next: Infinity, tries: 0, lost: 0, on: false };
+    updateAttention();
     going.set(note.id, turn);
     const can = await there.ask({ do: "inspect", target: { agent: heard.agent as ExternalAgent, session_id: heard.id, cwd: heard.cwd } }, 8000).catch(() => undefined) as { can_reply: boolean; reason?: string } | undefined;
     if (can && !can.can_reply) apply(note, { status: "failed", reason: can.reason || "现在送不进去" });
@@ -229,11 +247,12 @@ export function remotePackage(o: Options): Package {
     if (files && there.id !== "local" && !there.transfer) throw new Refused("原电脑暂时收不了附件");
     const pending = latest(key) ?? book.notes.findLast(note => note.site === hit.site && note.key === keyOf(hit.heard));
     if (pending && !over(pending)) throw new Refused("上一句它还没办完，等它停下再说");
-    const note: Note = { id: crypto.randomUUID(), actor, client, key, version, site: hit.site, deviceId: there.id, heard: hit.heard,
+    const note: Note = { id: crypto.randomUUID(), actor, client, key, version, site: hit.site, deviceId: there.id, heard: forNote(hit.heard),
       extras, display: files ? [text, ...files.map(f => "附件：" + f.name)].filter(Boolean).join("\n").slice(0, 4000) : undefined,
       text, status: "sending", handed: false, at: o.now(), changed: o.now() };
     book.notes.push(note);
     book.seen[key] = Math.max(book.seen[key] ?? 0, hit.heard.stopAt);
+    updateAttention();
     save();
     going.set(note.id, { next: 0, tries: 0, lost: 0, on: false, current });
     host?.changed();
@@ -251,7 +270,7 @@ export function remotePackage(o: Options): Package {
     }
     const note: Note = { id: update.message_id, actor, client: body.requestId, key, site: site.name, deviceId: site.id,
       ...(body.agent === "codex" && { extras: { settings: { model: body.model, effort: body.effort, speed: body.speed } } }),
-      heard, text: redactSensitiveText(body.text).slice(0, 4000), status: "sending", handed: true, at: heard.promptAt, changed: o.now() };
+      heard: forNote(heard), text: redactSensitiveText(body.text).slice(0, 4000), status: "sending", handed: true, at: heard.promptAt, changed: o.now() };
     book.notes.push(note);
     save();
     apply(note, update);
@@ -262,15 +281,37 @@ export function remotePackage(o: Options): Package {
   // —— 卡 ——
 
   // 续聊回执与本机的停下记录可能差几秒，两边只认一次。
-  const sameReply = (note: Note, heard: Heard) => note.changed > heard.promptAt && heard.stopAt < note.changed + MINUTE;
+  const sameReply = (note: Note, heard: Heard) => note.changed >= heard.promptAt && heard.stopAt < note.changed + MINUTE;
   const expired = (approval: ApprovalPrompt, now: number) => approval.expires_at && Date.parse(approval.expires_at) <= Math.min(Date.now(), now);
 
-  function cardsOf(time: (at: number) => string): AppCard[] {
-    const t = host?.translate?.() ?? chinese;
+  function liveSessions() {
     const live = new Map(all().map(({ deviceId, heard }) => [stableKey(deviceId, heard), heard])), now = o.now();
     // 那台断开了，送话的结果照样要说。
     for (const note of book.notes) if (!live.has(note.key) && now - note.changed < DAY) live.set(note.key, { ...note.heard, ended: true });
-    return [...live].flatMap(([key, heard]): AppCard[] => {
+    return [...live];
+  }
+  function completion(key: string, heard: Heard, note = latest(key)): Reply | undefined {
+    const now = o.now(), seen = book.seen[key] ?? 0;
+    const since = Math.max(book.since, book.attentionSince ?? 0);
+    if (note && !over(note)) return;
+    if (note && sameReply(note, heard) && now - note.changed < DAY) {
+      if (note.status !== "completed" || note.changed <= seen || note.changed < since) return;
+      // 转发的第一句和续聊都优先用本轮回执，转录还没更新时不能借用上一轮的回复。
+      const logged = heard.stopAt > note.heard.stopAt || heard.promptAt >= note.at;
+      const reply = note.said ?? (logged ? heard.said : "");
+      if (o.judge && !reply.trim()) return;
+      return { key, at: note.changed, request: note.text, reply };
+    }
+    if (heard.ended || heard.busy || heard.stopAt <= Math.max(heard.promptAt, since, seen) || now - heard.stopAt >= DAY) return;
+    if (o.judge && !heard.said.trim()) return;
+    return { key, at: heard.stopAt, request: heard.request ?? "", reply: heard.said };
+  }
+  function updateAttention() {
+    if (!closed && o.judge) attention.update(liveSessions().flatMap(([key, heard]) => completion(key, heard) ?? []));
+  }
+  function cardsOf(time: (at: number) => string): AppCard[] {
+    const t = host?.translate?.() ?? chinese, now = o.now();
+    return liveSessions().flatMap(([key, heard]): AppCard[] => {
       const note = latest(key), name = NAMES[heard.agent] ?? heard.agent;
       const base = { schema: "app.card.v1" as const, id: `agent_session:${key}`, subject_ref: { type: "agent_session" as const, id: key }, headline: heard.title, source: [heard.project, heard.branch, fixed(t, heard.host)].filter(Boolean).join(" · "), facts: [{ key: "project", label: t("项目"), value: heard.project }, { key: "agent", label: "AI", value: name }], risk: "low" as const,
         primary_navigation: { label: t("看会话"), action: "open_session" as const }, resume_command: resume(heard) };
@@ -289,20 +330,17 @@ export function remotePackage(o: Options): Package {
       }
       const seen = book.seen[key] ?? 0, later: AppCard["secondary"] = [{ label: t("先不看"), decision: "approve" }];
       // 从手机送进去的那一轮，做完马上说。hook 记的停下时间会差一点，算同一次。
-      if (note && sameReply(note, heard) && now - note.changed < DAY) {
+      if (note?.status === "failed" && sameReply(note, heard) && now - note.changed < DAY) {
         if (note.changed <= seen) return [];
-        return note.status === "failed" ? [{ ...base, kind: "delivered", tone: "problem", label: `${name} · ${t("没送到")}`, body: `${reasonOf(note.reason ?? t("没说原因"))}\n${t("你说的是：{0}", note.text.slice(0, 300))}`, secondary: later, updated_at: time(note.changed) }]
-          : [stopped(base, name, note.said ?? heard.said, later, time(note.changed))];
+        return [{ ...base, kind: "delivered", tone: "problem", label: `${name} · ${t("没送到")}`, body: `${reasonOf(note.reason ?? t("没说原因"))}\n${t("你说的是：{0}", note.text.slice(0, 300))}`, secondary: later, updated_at: time(note.changed) }];
       }
-      const { stopAt } = heard;
-      if (heard.ended || stopAt <= heard.promptAt || stopAt <= book.since || stopAt <= seen || now - stopAt < QUIET || now - stopAt >= DAY) return [];
-      return [stopped(base, name, heard.said, later, time(stopAt))];
+      const result = completion(key, heard, note);
+      if (!result || result.at !== note?.changed && now - result.at < QUIET) return [];
+      const asks = attention.get(result);
+      if (asks === undefined) return [];
+      const body = summarizeAgentReply(result.reply);
+      return [{ ...base, kind: asks ? "decide" : "delivered", tone: asks ? "wait" : "done", label: `${name} · ${asks ? t("在问你") : t("跑完了")}`, ...(body && body !== base.headline ? { body } : {}), secondary: later, updated_at: time(result.at) }];
     });
-  }
-  function stopped(base: Omit<AppCard, "kind" | "tone" | "label" | "secondary" | "updated_at">, name: string, said: string, secondary: AppCard["secondary"], updated_at: string): AppCard {
-    const t = host?.translate?.() ?? chinese;
-    const asks = agentReplyNeedsInput(said), body = summarizeAgentReply(said);
-    return { ...base, kind: asks ? "decide" : "delivered", tone: asks ? "wait" : "done", label: `${name} · ${asks ? t("在问你") : t("跑完了")}`, ...(body && body !== base.headline ? { body } : {}), secondary, updated_at };
   }
 
   // —— 页面 ——
@@ -379,10 +417,8 @@ export function remotePackage(o: Options): Package {
     });
   }
   function asksOwner(id: string | undefined, heard: Heard) {
-    const key = stableKey(id, heard), note = latest(key), seen = book.seen[key] ?? 0;
-    if (note && !over(note)) return false;
-    if (note && sameReply(note, heard)) return note.status === "completed" && note.changed > seen && agentReplyNeedsInput(note.said ?? heard.said);
-    return !heard.ended && heard.stopAt > heard.promptAt && heard.stopAt > seen && agentReplyNeedsInput(heard.said);
+    const row = completion(stableKey(id, heard), heard);
+    return !!row && attention.get(row) === true;
   }
   function takeoverHints() {
     const now = o.now(), sessions = all();
@@ -455,6 +491,7 @@ export function remotePackage(o: Options): Package {
       for (const note of book.notes) if (!over(note)) { if (note.handed) going.set(note.id, { next: 0, tries: 0, lost: 0, on: false }); else apply(note, { status: "failed", reason: "玄武中途重启了，这句没送出去" }); }
     },
     tick() {
+      attention.pump();
       if (Date.now() - last >= (o.pace ?? 10_000) && !asking) void refresh();
       for (const [id, turn] of going) {
         const note = book.notes.find(one => one.id === id);
@@ -467,7 +504,7 @@ export function remotePackage(o: Options): Package {
       const now = JSON.stringify([cardsOf(iso), sessionMarks()]);
       if (now !== shown) { shown = now; host?.changed(); }
     },
-    close() { closed = true; },
+    close() { closed = true; attention.close(); },
     page: {
       name: "会话",
       // 名单有几十条，点开这一页才拿。
@@ -488,6 +525,7 @@ export function remotePackage(o: Options): Package {
         if (card.intent !== "session_approval") {
           if (decision !== "approve") throw new Refused("这张卡没有这个选项");
           book.seen[key] = Math.max(o.now(), note?.changed ?? 0);
+          updateAttention();
           save();
           return `主人看过了 ${name} 那个会话的提醒`;
         }

@@ -22,6 +22,7 @@ import { openHands } from "../packages/node/hands.ts";
 import { Skills } from "../skills.ts";
 import type { Level, Package } from "../package.ts";
 import { forget, remotePackage, type Site } from "../packages/remote/remote.ts";
+import { attentionModel } from "../packages/remote/attentionModel.ts";
 import { dailyPackage } from "../packages/daily/daily.ts";
 import { issuesPackage } from "../packages/issues/issues.ts";
 import { HERE, Nodes } from "../packages/node/nodes.ts";
@@ -75,7 +76,6 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
     return lab;
   } catch (error) { guard?.close(); throw error; }
 }
-
 async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const { dir } = options;
   mkdirSync(dir, { recursive: true });
@@ -150,7 +150,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     } satisfies Plug } : {}),
     ...(sites ? { remote: {
       name: "遥控", about: "你自己开的 Codex、Claude、Antigravity 停下来，手机和桌宠告诉你一声，还能直接回它一句", on: () => settingsOf(dir).plugins?.remote?.on !== false,
-      make: () => remotePackage({ dir: join(dir, "plugins/remote"), attachments: () => core.attachments, now: () => clock.now(), sites, projects: () => known()?.list() ?? [], home: name => name === HERE ? home : nodes?.homeOf(name), project: (name, path) => known()?.at(name, shorten(path, name === HERE ? home : nodes?.homeOf(name)))?.id }),
+      make: () => remotePackage({ dir: join(dir, "plugins/remote"), judge: brains.sorter || brains.researcher ? attentionModel(() => brains.sorter ?? researcher()) : undefined, attachments: () => core.attachments, now: () => clock.now(), sites, projects: () => known()?.list() ?? [], home: name => name === HERE ? home : nodes?.homeOf(name), project: (name, path) => known()?.at(name, shorten(path, name === HERE ? home : nodes?.homeOf(name)))?.id }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, remote: { on } } }), after: () => forget(join(dir, "plugins/remote")),
     } satisfies Plug } : {}),
     ...(real ? {

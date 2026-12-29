@@ -2,7 +2,7 @@ import { redactSensitiveText } from "../../../util/redact.ts";
 import { holdsKey } from "../files.ts";
 
 /** 先盖再截，避免把一把密钥截成认不出的半把。Cookie 一行里可以有好几对。 */
-export function clean(text: string): string {
+export function maskPrivate(text: string): string {
   if (holdsKey(text)) return "[已隐藏私钥]";
   return redactSensitiveText(text
     .replace(/<oai-mem-citation>[\s\S]*?<\/oai-mem-citation>/gi, "")
@@ -10,8 +10,11 @@ export function clean(text: string): string {
     .replace(/\bsk-[A-Za-z0-9_-]{16,}/g, "[redacted]")
     .replace(/\b(?:set-)?cookie[ \t]*[:=][^\r\n]*/gi, "[已隐藏 Cookie]")
     .replace(/(["'][\w.-]*(?:token|secret|password|cookie|(?:api|access)[_-]?key)["']\s*:\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^,\s}]+)/gi, "$1[redacted]")
-    .replace(/(密钥|密码|令牌)\s*[:：=是]\s*[^\s，。；]+/g, "$1已隐藏"))
-    .replace(/\s+/g, " ").trim();
+    .replace(/(密钥|密码|令牌)\s*[:：=是]\s*[^\s，。；]+/g, "$1已隐藏"));
+}
+
+export function clean(text: string): string {
+  return maskPrivate(text).replace(/\s+/g, " ").trim();
 }
 
 export const caution = /未|没|失败|中断|待确认|做不了|不能|还差|blocked|failed|not |pending/i;

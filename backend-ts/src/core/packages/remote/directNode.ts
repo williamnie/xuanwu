@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, sep } from "node:path";
-import { displayTitleLine, withoutMemoryCitation } from "../../../app/agentSessionSummary.ts";
+import { replyTail } from "./attentionText.ts";
+import { displayTitleLine } from "../../../app/agentSessionSummary.ts";
 import { nativeOptions, type ExternalSessionProvider } from "../../../app/sessionContinuationExecutor.ts";
 import type { ContinuationApprovalAnswer, ContinuationInput, ContinuationUpdate } from "../../../app/sessionContinuationTypes.ts";
 import { replyModels, settingsProblem, type ReplyModel, type ReplySettings } from "../../../app/sessionReplySettings.ts";
@@ -43,7 +44,7 @@ export function openDirectNode(o: Options) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     // 不把审批细节、工具输出或完整聊天另存一份。
     const { approval, ...update } = row.update;
-    const snapshot = { ...row, prompt: row.prompt.slice(0, 500), update: { ...update, text: update.text?.slice(-4000) } };
+    const snapshot = { ...row, prompt: row.prompt.slice(0, 500), update: { ...update, text: update.text && replyTail(update.text) } };
     writeFileSync(path + ".new", JSON.stringify(snapshot), { mode: 0o600 });
     renameSync(path + ".new", path);
   };
@@ -123,7 +124,7 @@ export function openDirectNode(o: Options) {
       if (event.type === "error" || event.runEvent?.terminal && ["failed", "cancelled", "interrupted"].includes(event.runEvent.outcome)) {
         row.update = { message_id, turn_id, status: "failed", reason: "这次执行没完成，请查看原会话" };
       } else if (event.type === "done" || event.runEvent?.terminal) {
-        row.update = { message_id, turn_id, status: "completed", text: redactSensitiveText(withoutMemoryCitation(reply)).slice(-16_000) };
+        row.update = { message_id, turn_id, status: "completed", text: replyTail(reply, 16_000) };
       } else if (event.runEvent?.kind === "approval_requested" || method === "approval/requested" || method === "herdr/permission_request") {
         const approval = isApprovalPrompt(event.approvalPrompt) ? event.approvalPrompt : undefined;
         if (approval) pending.set(message_id, p);
@@ -131,8 +132,9 @@ export function openDirectNode(o: Options) {
       } else if (event.runEvent?.kind === "approval_resolved" || method === "approval/resolved") {
         row.update = { message_id, turn_id, status: "running" };
       } else {
-        if (event.type === "text" && event.text) reply = (reply + event.text).slice(-32_000);
-        if (agent === "antigravity" && event.type === "raw" && method === "item/completed" && event.text) reply = [reply, event.text].filter(Boolean).join("\n\n").slice(-32_000);
+        if (event.type === "text" && event.text) reply += event.text;
+        if (agent === "antigravity" && event.type === "raw" && method === "item/completed" && event.text) reply = [reply, event.text].filter(Boolean).join("\n\n");
+        if (reply.length > 32_000) reply = replyTail(reply, 24_000);
         return;
       }
       if (!row.update.approval) pending.delete(message_id);
@@ -220,7 +222,7 @@ export function openDirectNode(o: Options) {
       }
       if (done(update)) {
         row.stopAt = Math.max(o.now(), at + 1);
-        if (update.text) part.assistant = redactSensitiveText(withoutMemoryCitation(update.text)).slice(-16_000);
+        if (update.text) part.assistant = replyTail(update.text, 16_000);
       }
       save(row);
     };

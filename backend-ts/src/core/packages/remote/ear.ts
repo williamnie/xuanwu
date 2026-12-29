@@ -6,12 +6,13 @@ import type { ContinuationApprovalAnswer, ContinuationCapability, ContinuationIn
 import type { ReplySettings } from "../../../app/sessionReplySettings.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
 import { embeddedImage, withoutMemoryCitation } from "../../../app/sessionPresentation.ts";
+import { excerpt, replyTail } from "./attentionText.ts";
 import { type DailySession, type SessionsOptions, openSessions } from "../sessions.ts";
 import type { DirectAgent, DirectResult, DirectSession, DirectStart, openDirectNode } from "./directNode.ts";
 import type { CreatedFileEvidence } from "../../followup/takeovers.ts";
 
 /** 主人自己开的一个会话，现在什么样。 */
-export interface Heard { agent: string; id: string; cwd: string; project: string; branch: string; host: string; title: string; /** 最后答的那段。 */ said: string; promptAt: number; stopAt: number; ended: boolean; busy?: boolean }
+export interface Heard { agent: string; id: string; cwd: string; project: string; branch: string; host: string; title: string; /** 旧节点没有本轮要求。 */ request?: string; said: string; promptAt: number; stopAt: number; ended: boolean; busy?: boolean }
 export interface Exchange { user?: string; assistant?: string; at: number; previews?: string[] }
 export interface CommitEvidence { root: string; branch: string; before: string; oid: string; at: number }
 /** 往会话里送话的那一层，用的是老玄武测过的。 */
@@ -73,15 +74,18 @@ function place(cwd: string): { project: string; branch: string } {
 export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined; direct?: ReturnType<typeof openDirectNode> }) {
   const sessions = openSessions(options), host = hostname(), direct = options.direct;
   /** 对话文件没变就不重读。 */
-  const known = new Map<string, { size: number; own: boolean; said: string; at: number }>();
+  const known = new Map<string, { version: string; own: boolean; said: string; request: string; at: number }>();
   /** 主人自己聊的，和它最后说了什么。程序起的、没他说过话的不算。 */
   function look(one: DirectSession) {
     const key = one.agent + ":" + one.id;
-    const size = one.file ? statSync(one.file).size : 0, before = known.get(key);
-    if (before?.size === size) return before;
-    const own = size > 0 && (!!one.direct || before?.own || sessions.byOwner(one));
-    const reply = own ? sessions.said(one, "tail").findLast(row => !row.owner) : undefined;
-    const result = { size, own, said: withoutMemoryCitation(reply?.text ?? ""), at: reply?.at ?? 0 };
+    const stat = one.file && statSync(one.file), before = known.get(key);
+    const version = stat ? `${stat.ino}:${stat.size}:${stat.mtimeMs}` : "";
+    if (before?.version === version) return before;
+    const own = !!stat && stat.size > 0 && (!!one.direct || before?.own || sessions.byOwner(one));
+    const tail = own ? sessions.said(one, "tail") : [];
+    const last = tail.at(-1), reply = last?.owner ? undefined : last;
+    const request = excerpt(tail.findLast(row => row.owner)?.text ?? "", 800);
+    const result = { version, own, request, said: withoutMemoryCitation(reply?.text ?? ""), at: last?.at ?? 0 };
     known.set(key, result);
     return result;
   }
@@ -95,9 +99,12 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
   const heard = (one: DirectSession): Heard => {
     const fallback = one.direct && direct?.fallback(one.direct).at(-1);
     const logged = look(one);
-    const said = fallback && fallback.at > logged.at ? fallback.assistant ?? "" : logged.said || fallback?.assistant || "";
+    const useFallback = fallback && (fallback.at > logged.at || !logged.said && fallback.at === logged.at);
+    const said = useFallback ? fallback.assistant ?? "" : logged.at && logged.at < one.promptAt ? "" : logged.said;
+    const request = useFallback ? excerpt(fallback.user ?? "", 800) : logged.request;
     return { agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host,
-      title: one.direct && !one.file ? one.direct.title : sessions.title(one), said: redactSensitiveText(said).slice(-4000),
+      title: one.direct && !one.file ? one.direct.title : sessions.title(one), said: replyTail(said),
+      ...(request && said && one.stopAt > one.promptAt ? { request } : {}),
       promptAt: one.promptAt, stopAt: one.stopAt, ended: one.endAt > Math.max(one.promptAt, one.stopAt), busy: creating(one) || sessions.busy(one) };
   };
   /** Codex 忙不忙，送话那一层自己看得准。Claude、agy 开在普通终端里的它看不见，靠 hook 记的。 */
