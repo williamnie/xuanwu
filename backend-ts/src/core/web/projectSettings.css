@@ -2,9 +2,6 @@
 .lab-main:has(> :is(.lab-sessions, .lab-diary, .lab-board):not([hidden])) { background: var(--bg-card); }
 .lab-column-list::after, .lab-session-rows::after { content: ""; display: block; flex: none; height: 72px; }
 .lab-session:not(:has(.lab-session-top)) > .lab-empty { min-height: 75%; }
-.lab-diary .lab-diary-date { margin-left: auto; }
-.lab-diary > header { justify-content: flex-start; }
-.lab-diary .lab-diary-date .ds-chip-select { font-family: inherit; font-size: var(--text-base); letter-spacing: normal; }
 .lab-board .lab-column { min-width: 0; }
 .lab-board .lab-card-head { flex-wrap: wrap; }
 .lab-board .lab-column-head { flex-wrap: wrap; gap: var(--space-1); }
@@ -16,12 +13,11 @@
   margin: 0; overflow-wrap: anywhere;
 }
 .lab-board-filter:empty { display: none; }
-.lab-board-filter, .lab-board-filter .ds-chip-select, .lab-diary-filter { min-width: 0; max-width: 100%; }
-.lab-board-filter .ds-chip-select, .lab-diary-filter {
+.lab-board-filter, .lab-board-filter .ds-chip-select { min-width: 0; max-width: 100%; }
+.lab-board-filter .ds-chip-select {
   box-sizing: border-box; font-family: inherit; font-size: var(--text-base); letter-spacing: normal;
   min-height: var(--button-height); overflow-wrap: anywhere; text-transform: none; white-space: normal;
 }
-.lab-diary-filter { max-width: min(100%, 250px); }
 .lab-diary-project > * + * { border-top: 1px solid var(--border-light); margin-top: var(--space-3); padding-top: var(--space-3); }
 .lab-session-list h1 { padding: var(--space-3) var(--space-3) 0; }
 .lab-session-list .ds-input { font-size: var(--text-base); }
@@ -55,8 +51,6 @@
 @media (max-width: 760px) {
   .lab-project-settings .lab-section, .lab-project-detail > .lab-actions, .lab-profile > .lab-actions { padding: var(--space-3); }
   .lab-board > .lab-board-bar { gap: var(--space-2); }
-  .lab-diary .lab-diary-date { margin-left: 0; }
-  .lab-diary .lab-diary-filter { margin-left: auto; }
   .lab-board > .lab-board-bar .ds-input { max-width: none; }
   .lab-board > .lab-board-bar > .lab-actions { justify-content: flex-end; }
   .lab-board > .lab-columns { display: flex; flex-direction: column; overflow: auto; }
@@ -68,8 +62,8 @@
   .lab-board .lab-columns::after { content: ""; flex: none; height: 72px; }
   .lab-board .lab-note, .lab-board .lab-card-open { font-size: var(--text-base); }
 }
-.lab-board-filter svg, .lab-diary .lab-diary-filter svg { color: var(--text-muted); flex: none; transform: rotate(180deg); }
-.lab-board-filter .ds-chip-select:focus-within, .lab-diary-filter:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.lab-board-filter svg { color: var(--text-muted); flex: none; transform: rotate(180deg); }
+.lab-board-filter .ds-chip-select:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .lab-project-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; }
 .lab-add-project .lab-field { color: var(--text-secondary); font-size: var(--text-base); font-weight: 600; }

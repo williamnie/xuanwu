@@ -195,7 +195,10 @@
 .lab-issue-project svg { flex: none; }
 .lab-issue-project .lab-mention { bottom: auto; max-height: min(32dvh, 240px); top: calc(100% + var(--space-1)); }
 .lab-issue-project .lab-mention-row { flex: none; }
-.lab-issue-project .lab-mention-row[data-active] { box-shadow: inset 2px 0 var(--primary); }
+.lab-mention-row[data-active] { background: var(--nav-active); }
+:is(.lab-issue-project, .lab-diary-picker) .lab-mention-row[aria-selected="true"]:not([data-active]):not(:hover) { background: transparent; }
+:is(.lab-issue-project, .lab-diary-picker) .lab-mention-row > svg { margin-left: auto; flex: none; }
+:is(.lab-issue-project, .lab-diary-picker) .lab-mention-row[aria-selected="false"] > svg { visibility: hidden; }
 .lab-issue-dialog { background: var(--bg-card); border: 0; border-radius: var(--radius-md); box-shadow: var(--shadow-lg); color: var(--text-primary); max-height: calc(100dvh - var(--space-6)); padding: 0; width: min(540px, 100% - var(--space-6)); }
 .lab-issue-dialog::backdrop { background: color-mix(in srgb, var(--bg-primary) 80%, transparent); }
 .lab-issue-dialog .lab-gate { max-width: none; }
@@ -466,19 +469,64 @@
 }
 
 /* 日报按阅读顺序排版，验收和会话明细按需展开。 */
-.lab-diary { gap: 0; }
-.lab-diary > * { max-width: var(--composer-max-width); overflow-wrap: anywhere; }
-.lab-diary > header { justify-content: space-between; border-bottom: 1px solid var(--text-primary); padding-bottom: var(--space-3); }
+.lab-diary { container-type: inline-size; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+.lab-diary > header, .lab-diary > .lab-note, .lab-diary article {
+  margin-inline: auto; max-width: var(--composer-max-width); overflow-wrap: anywhere;
+  width: calc(100cqw - 2 * var(--page-gutter));
+}
+.lab-diary > header {
+  align-items: center; border-bottom: 1px solid var(--text-primary); display: grid; flex: none;
+  gap: var(--space-2) var(--space-4); grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-block: var(--space-3);
+}
 .lab-diary > header strong, .lab-diary-date, .lab-diary-fold summary { align-items: center; display: flex; gap: var(--space-2); }
 .lab-diary > header strong { font-size: var(--text-xl); }
-.lab-diary > header svg { color: var(--primary); }
-.lab-diary-date { flex-wrap: wrap; }
+.lab-diary > header strong svg { color: var(--primary); }
+.lab-diary-date { grid-column: 3; min-width: 0; }
+.lab-diary-date .ds-btn { flex: none; }
+.lab-diary-picker { min-width: 0; position: relative; }
+.lab-diary-filter { justify-self: start; max-width: min(100%, 250px); }
+.lab-diary-picker .ds-chip-select {
+  font-family: inherit; font-size: var(--text-base); height: var(--button-height); letter-spacing: normal;
+  max-width: 100%; min-width: 0;
+}
+.lab-diary-picker .ds-chip-select > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-diary-picker .ds-chip-select svg { flex: none; }
+.lab-diary-picker [aria-expanded="true"] svg { transform: rotate(180deg); }
+.lab-diary-picker [aria-expanded="true"] { border-color: var(--primary); }
+.lab-diary-picker .lab-mention {
+  bottom: auto; box-sizing: border-box; max-height: min(40dvh, 280px); min-width: 100%;
+  right: auto; top: calc(100% + var(--space-1)); width: min(280px, 80cqw);
+}
+.lab-diary-date .lab-mention { left: auto; right: 0; width: max-content; }
+.lab-diary-picker .lab-mention-row { color: var(--text-primary); flex: none; font-size: var(--text-base); }
+.lab-diary-scroll { flex: 1; margin-top: var(--space-2); min-height: 0; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable both-edges; }
+.lab-diary-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.lab-diary :is(.lab-diary-scroll, .lab-mention) {
+  overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-color-hover) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  .lab-diary :is(.lab-diary-scroll, .lab-mention) { scrollbar-color: auto; scrollbar-width: auto; }
+  .lab-diary :is(.lab-diary-scroll, .lab-mention)::-webkit-scrollbar { background: transparent; width: var(--space-2); }
+  .lab-diary :is(.lab-diary-scroll, .lab-mention)::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--text-primary) 18%, transparent) padding-box;
+    border: 2px solid transparent; border-radius: var(--radius-sm); min-height: var(--button-height);
+  }
+  .lab-diary :is(.lab-diary-scroll, .lab-mention)::-webkit-scrollbar-thumb:hover { background-color: var(--text-faint); }
+}
+@container (max-width: 680px) {
+  .lab-diary > header, .lab-diary > .lab-note, .lab-diary article { width: calc(100cqw - 2 * var(--space-3)); }
+  .lab-diary > header { grid-template-columns: auto minmax(0, 1fr); }
+  .lab-diary-filter { justify-self: end; }
+  .lab-diary-filter .lab-mention { left: auto; right: 0; }
+  .lab-diary-date { grid-column: 1 / -1; justify-content: space-between; }
+}
 .lab-diary article { color: var(--text-secondary); font-size: var(--text-lg); line-height: 1.75; }
 .lab-diary :where(h1, h2, dl, dd, p, ul) { margin: 0; }
 .lab-diary :is(h1, h2, dt) { color: var(--text-primary); font-weight: 650; }
 .lab-diary h1 { font-size: var(--text-page); letter-spacing: -0.02em; line-height: 1.4; text-wrap: balance; }
 .lab-diary h2 { font-size: var(--text-2xl); line-height: 1.5; }
-.lab-diary-intro { padding: var(--space-6) 0; }
+.lab-diary-intro { padding: var(--space-4) 0 var(--space-6); }
 .lab-diary-intro p { margin-top: var(--space-2); }
 .lab-diary article > :is(section, footer) { border-top: 1px solid var(--border-color); padding: var(--space-5) 0; }
 .lab-diary dl { display: grid; grid-template-columns: fit-content(25%) minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
@@ -500,6 +548,7 @@
 @media (max-width: 760px) {
   .lab-diary dl { grid-template-columns: minmax(0, 1fr); gap: var(--space-0-5); }
   .lab-diary dt:not(:first-child) { margin-top: var(--space-2); }
-  .lab-diary-intro, .lab-diary article > section { padding: var(--space-4) 0; }
+  .lab-diary-intro { padding: var(--space-2) 0 var(--space-4); }
+  .lab-diary article > section { padding: var(--space-4) 0; }
   .lab-diary-date { gap: var(--space-1); }
 }

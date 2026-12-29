@@ -2,6 +2,7 @@
 import { t, calendarDate, locale } from "./i18n.ts";
 import type { DailyPage, DailyView } from "../packages/daily/daily.ts";
 import { button, icon, note, tag } from "./dom.ts";
+import { listbox } from "./listbox.ts";
 
 /** 全局摘要可能合并多个项目。筛选时只取日报归档时明确标过项目的原始记录。 */
 export function diaryEntries(groups: DailyPage["groups"], project: string) {
@@ -66,7 +67,8 @@ function article({ report, groups, drafts = [] }: DailyPage) {
 }
 
 export function dailyPanel(detail: (day: string) => Promise<DailyPage | undefined>) {
-  const root = tag("section", "lab-talk lab-diary", { "aria-label": t("diary") });
+  const root = tag("section", "lab-diary", { "aria-label": t("diary") });
+  const scroll = tag("div", "lab-diary-scroll", { tabindex: "0" });
   let project = "", picked = "", drawn = "", load = 0, current = "";
   function show(view: DailyView) {
     const { days, revision } = view;
@@ -83,58 +85,61 @@ export function dailyPanel(detail: (day: string) => Promise<DailyPage | undefine
     }
     const index = days.indexOf(picked);
     function pick(day: string) { picked = day; show(view); }
-    const box = tag("select", "", { "aria-label": t("pickDate") },
-      ...days.map(day => tag("option", "", { value: day }, calendarDate(day))));
-    box.value = picked;
-    box.onchange = () => pick(box.value);
-    const date = new Date(picked + "T12:00:00").toLocaleDateString(locale(), { dateStyle: "full" });
-    const bar = tag("header", "lab-board-bar", {},
+    const date = listbox("lab-diary-days", { "aria-label": t("pickDate") }, "ds-chip-select", days, index,
+      (i, isTrigger) => [tag("span", "", {}, isTrigger
+        ? new Date(days[i] + "T12:00:00").toLocaleDateString(locale(), { dateStyle: "full" })
+        : calendarDate(days[i]))],
+      day => {
+        pick(day);
+        root.querySelector<HTMLButtonElement>(".lab-diary-date [role=combobox]")?.focus({ preventScroll: true });
+      });
+    const bar = tag("header", "", {},
       tag("strong", "", {}, icon("notebook-text", 16), t("diaryTitle")),
       tag("div", "lab-diary-date", {},
         button(t("previousDay"), async () => pick(days[index + 1]), { off: index === days.length - 1, small: true }),
-        tag("span", "ds-chip-select", {}, date, box),
+        tag("div", "lab-diary-picker", {}, date.trigger, date.menu),
         button(t("nextDay"), async () => pick(days[index - 1]), { off: index === 0, small: true })));
     const body = tag("article", "", { "aria-live": "polite" }, note(t("loadingReport")));
     const refresh = current === picked;
     if (!refresh) {
       current = picked;
-      root.replaceChildren(bar, body);
-      root.scrollTop = 0;
+      scroll.replaceChildren(body);
+      root.replaceChildren(bar, scroll);
+      scroll.scrollTop = 0;
     }
     void detail(picked).catch(() => undefined).then(page => {
       if (ticket !== load) return;
-      const top = refresh ? root.scrollTop : 0;
+      const top = refresh ? scroll.scrollTop : 0;
       const opened = new Set(Array.from(root.querySelectorAll("details[open]"), el => el.getAttribute("data-part")));
       if (!page?.report) {
         body.replaceChildren(note(t("reportFailed")), button(t("tryAgain"), async () => { drawn = ""; show(view); }));
       } else {
         const names = new Set(page.groups.map(group => group.project).filter(Boolean));
         if (project) names.add(project);
-        const select = tag("select", "", { "aria-label": t("filterProjects") },
-          tag("option", "", { value: "" }, t("allProjects")),
-          ...Array.from(names, name => tag("option", "", { value: name }, name)));
-        const label = tag("span");
-        const filter = tag("span", "ds-chip-select lab-diary-filter", {}, label, icon("chevron-up", 13), select);
-        bar.firstElementChild!.after(filter);
         const display = () => {
-          select.value = project;
-          label.textContent = project || t("allProjects");
           body.replaceChildren(...(project ? projectArticle(page, project) : article(page)));
           for (const el of Array.from(body.querySelectorAll("details"))) el.open = opened.has(el.dataset.part!);
         };
-        select.onchange = () => {
+        const options = ["", ...names];
+        const filter = listbox("lab-diary-projects", { "aria-label": t("filterProjects") }, "ds-chip-select",
+          options, options.indexOf(project), i => [tag("span", "", {}, options[i] || t("allProjects"))], changeProject);
+        function changeProject(value: string) {
           if (!project) {
             opened.clear();
             for (const el of Array.from(body.querySelectorAll("details[open]"))) opened.add(el.getAttribute("data-part"));
           }
-          project = select.value;
+          project = value;
           display();
-          root.scrollTop = 0;
-        };
+          scroll.scrollTop = 0;
+        }
+        bar.firstElementChild!.after(tag("div", "lab-diary-picker lab-diary-filter", {}, filter.trigger, filter.menu));
         display();
       }
-      if (refresh) root.replaceChildren(bar, body);
-      root.scrollTop = top;
+      if (refresh) {
+        scroll.replaceChildren(body);
+        root.replaceChildren(bar, scroll);
+      }
+      scroll.scrollTop = top;
     });
   }
   return { root, side: tag("div"), open: () => false, show: (view: unknown) => show(view as DailyView) };

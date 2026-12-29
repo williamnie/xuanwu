@@ -73,7 +73,7 @@
 .lab-float-brand > svg { color: var(--text-muted); }
 .lab-last { -webkit-box-orient: vertical; -webkit-line-clamp: 4; background: transparent; border: 0; color: var(--text-secondary); cursor: pointer; display: -webkit-box; flex: none; font-family: inherit; font-size: var(--text-sm); line-height: 1.6; overflow: hidden; overflow-wrap: anywhere; padding: 0; text-align: left; }
 .lab-last:hover, .lab-float-brand:hover { color: var(--primary); }
-:is(.lab-home:not(.lab-today), .lab-settings:not(.lab-guide) .lab-settings-body, .lab-talk.lab-diary)::after { content: ""; display: block; flex: none; grid-column: 1 / -1; height: 72px; }
+:is(.lab-home:not(.lab-today), .lab-settings:not(.lab-guide) .lab-settings-body, .lab-diary-scroll)::after { content: ""; display: block; flex: none; grid-column: 1 / -1; height: 72px; }
 
 /* 首页 */
 .lab-home { display: flex; flex: 1; flex-direction: column; gap: var(--space-5); min-height: 0; overflow-y: auto; padding: var(--space-6) var(--page-gutter); scrollbar-width: thin; }
