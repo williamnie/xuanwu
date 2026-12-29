@@ -29,7 +29,7 @@ async function fixture(withCodex = false) {
     id: agent, capabilities: [], runtimeStatus: () => ({ ready: modes.ready }),
     listModels: async () => agent === "codex" ? { data: [
       { model: "fast-test", supportedReasoningEfforts: [{ reasoningEffort: "high" }], additionalSpeedTiers: ["fast"], serviceTiers: [] },
-      { model: "slow-test", supportedReasoningEfforts: [{ reasoningEffort: "low" }], additionalSpeedTiers: [], serviceTiers: [] },
+      { model: "slow-test", isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "xhigh" }], additionalSpeedTiers: [], serviceTiers: [] },
     ] } : [{ id: "gemini-test", displayName: "测试" }],
     async createNativeSession({ onEvent, ...request }: { cwd: string; prompt: string; model?: string; onEvent: (event: ProviderEvent) => void }) {
       calls.push(request);
@@ -254,4 +254,16 @@ test("关闭 Fast 时明确指定标准速度，不选模型也能传思考强�
   const o = await fixture(true);
   await o.create({ agent: "codex", model: undefined, effort: "xhigh", speed: "standard" });
   expect(o.calls).toEqual([{ cwd: o.cwd, prompt: o.input.text, reasoningEffort: "xhigh", serviceTier: "default" }]);
+});
+
+test("默认模型的速度和思考也要复核，只有工作台查询时返回自建会话设置", async () => {
+  const o = await fixture(true);
+  const ask = { agent: "codex", model: undefined } as const;
+  await expect(o.create({ ...ask, message_id: crypto.randomUUID(), speed: "fast" })).rejects.toThrow();
+  await expect(o.create({ ...ask, message_id: crypto.randomUUID(), effort: "high" })).rejects.toThrow();
+  expect(o.calls).toHaveLength(0);
+  await o.create({ ...ask, speed: "standard", effort: "low" });
+  const target = { ...o.target, agent: "codex" as const };
+  expect(await o.ask({ do: "inspect", target, composer: true })).toMatchObject({ directSettings: { speed: "standard", effort: "low" } });
+  expect(await o.ask({ do: "inspect", target })).not.toHaveProperty("directSettings");
 });

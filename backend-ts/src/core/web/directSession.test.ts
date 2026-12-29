@@ -116,3 +116,35 @@ test("首句原样交给指定 Agent，凭据不留在中枢的会话登记里",
   expect(starts[0].text).toBe(text);
   expect(await Bun.file(join(dir, "plugins/remote/book.json")).text()).not.toContain("fixture-private-value");
 });
+
+test("Codex 新会话从项目带出思考与 Fast，首句交到原机且重试只能用同一设置", async () => {
+  const { web, laptop, project, starts, page, body, post } = await fixture();
+  web.projects.set(project.id, { effort: "high", speed: "fast" });
+  const ask = laptop.ask;
+  laptop.ask = async request => request.do === "directAgents" ? {
+    codexSettings: true, agents: [{ id: "codex", models: [
+      { id: "test-model", efforts: ["low", "high"], fast: true }, { id: "slow", efforts: ["low"], fast: false },
+    ] }],
+  } : ask(request);
+  const options = await page("new") as DirectOptions;
+  expect(options.targets.find(t => t.id === body.target)).toMatchObject({ effort: "high", speed: "fast" });
+  expect(options.machines.find(m => m.key === laptop.id)).toMatchObject({ codexSettings: true });
+  for (const settings of [{ speed: "priority" }, { effort: "guess" }, { effort: "max" }, { model: "slow", speed: "fast" }]) {
+    expect((await post({ ...body, ...settings })).ok).toBe(false);
+  }
+  const request = { ...body, effort: "high", speed: "fast" };
+  expect((await post(request)).status).toBe(200);
+  expect((await post(request)).status).toBe(200);
+  expect((await post({ ...request, effort: "low" })).status).toBe(409);
+  expect((await post({ ...request, speed: "standard" })).status).toBe(409);
+  expect(starts).toMatchObject([{ model: "test-model", effort: "high", speed: "fast" }]);
+});
+
+test("远端不支持 Codex 新设置时明确拒绝，普通对话继续可用，不能给其他 Agent 带上设置", async () => {
+  const { starts, post, body, options } = await fixture();
+  expect((await post({ ...body, speed: "fast" })).status).toBe(409);
+  expect((await post({ ...body, agent: "claude", target: options.targets.find(row => row.machineKey === "local")!.id, model: "sonnet", effort: "high" })).status).toBe(409);
+  expect(starts).toHaveLength(0);
+  expect((await post(body)).status).toBe(200);
+  expect(starts).toHaveLength(1);
+});

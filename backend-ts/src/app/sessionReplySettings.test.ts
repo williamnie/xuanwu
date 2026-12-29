@@ -85,3 +85,11 @@ test("取模型短暂失败后可以重试，刷新期间保留最近成功的�
     expect(await replyModels(provider, "antigravity")).toEqual([]);
   } finally { Date.now = now; }
 });
+
+test("Codex 只标记实际默认模型，默认模型也能选择它支持的档位", async () => {
+  const provider = agy(async () => ({ data: ["one", "two"].map((id, i) => ({
+    ...row(id, id), isDefault: i === 1, additionalSpeedTiers: [], serviceTiers: [],
+  })) }));
+  const models = await replyModels(provider, "codex");
+  expect(models.filter(one => one.isDefault).map(one => one.id)).toEqual(["two"]);
+});

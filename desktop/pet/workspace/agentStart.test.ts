@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { DirectOptions } from "../../../backend-ts/src/core/packages/remote/direct.ts";
-import { chooseStart, directDraft, matchingTargets, startInGroup } from "./agentStart.ts";
+import { chooseStart, directDraft, matchingTargets, startInGroup, withStartModel } from "./agentStart.ts";
 
 const options: DirectOptions = {
   targets: [
@@ -66,4 +66,23 @@ test("新会话从可选模型中匹配项目默认值；已下架、目录为�
   expect(chooseStart(change("not-listed"), "a")).toEqual({ target: "a", agent: "codex" });
   const cold = { ...change("gpt-test"), machines: [{ key: "local", agents: [{ id: "codex" as const, models: [] }] }] };
   expect(chooseStart(cold, "a")).toEqual({ target: "a", agent: "codex" });
+});
+
+test("新建 Codex 会话沿用匹配的项目档位，换模型只保留它支持的设置", () => {
+  const models = [{ id: "fast", fast: true, efforts: ["low", "high", "ultra"] }, { id: "base", fast: false, efforts: ["low"] }];
+  const data: DirectOptions = {
+    targets: [{ ...options.targets[0], agent: "codex", model: "fast", speed: "fast", effort: "ultra" }],
+    machines: [{ key: "local", codexSettings: true, agents: [{ id: "codex", models }, { id: "claude", models: [] }] }],
+  };
+  const first = chooseStart(data, "a")!;
+  expect(first).toEqual({ target: "a", agent: "codex", model: "fast", speed: "fast", effort: "ultra" });
+  expect(withStartModel(first, "base", models)).toEqual({ target: "a", agent: "codex", model: "base" });
+  const standard = { ...first, effort: "low", speed: "standard" as const };
+  expect(withStartModel(standard, "base", models)).toEqual({ ...standard, model: "base" });
+  expect(chooseStart(data, "a", "claude")).toEqual({ target: "a", agent: "claude" });
+  const draft = directDraft(), plain = draft.request(first, "开始");
+  expect(plain).toMatchObject({ speed: "fast", effort: "ultra" });
+  expect(draft.request({ ...first, speed: "standard" }, "开始").requestId).not.toEqual(plain.requestId);
+  data.machines[0].codexSettings = false;
+  expect(startInGroup(data, undefined, first)).toEqual({ target: "a", agent: "codex", model: "fast" });
 });
