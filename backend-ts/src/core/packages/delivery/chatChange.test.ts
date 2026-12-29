@@ -1,4 +1,5 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { facts } from "../daily/facts.ts";
 import { buildTools } from "../../tools.ts";
 import { FAR, openShop, type Round, type Shop, type ShopOptions } from "./shopFixture.ts";
 
@@ -167,4 +168,41 @@ test("执行机补验前能按原编号查看实际改动，断开后不改查�
   await x.disconnect();
   await x.until(() => expect(x.nodes.ready(FAR)).toBe(false));
   expect((await read()).text).toContain("没连着");
+});
+
+test("登记回执不算成果，交付后日报仍能识别原项目", async () => {
+  const x = await open();
+  await x.ask("合并首页");
+  await x.accept();
+  const now = x.b.clock.now();
+  const finished = facts(x.b.core, undefined, now - 60000, now + 1);
+  expect(finished.filter(row => row.key === "job:1").map(one => one.project)).toEqual(["~/repo"]);
+});
+
+test("还在重查发布条件时叫停，回来以后不能开工", async () => {
+  const x = await open({ trigger: "unknown" }), todo = x.b.todo(true, "首页发 DEV");
+  const args = { project: "~/repo", then: "deploy" };
+  await ask(x, todo, "合并首页发布", args);
+  await x.stopped();
+  x.register("manual");
+  const read = x.nodes.changeHandover;
+  let release!: () => void;
+  const pause = new Promise<void>(resolve => { release = resolve; });
+  let waiting = false;
+  Object.assign(x.nodes, { changeHandover: async (...args: Parameters<typeof read>) => {
+    waiting = true;
+    await pause;
+    return read(...args);
+  } });
+  const turn = await x.b.turn("owner", "继续发布", { todo });
+  x.b.core.gate.request("job_code", { ...args, task: "继续合并并发 DEV" }, turn);
+  x.b.end();
+  const work = x.b.pass(6);
+  try {
+    await x.until(() => expect(waiting).toBe(true));
+    x.b.core.gate.cancel(2, "先停下");
+  } finally { release(); await work; }
+  expect(count(x)).toBe(1);
+  expect(x.asks).toHaveLength(0);
+  expect(x.b.state(2)).toBe("failed");
 });
