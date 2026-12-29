@@ -26,6 +26,7 @@ import { Reviews } from "./packages/delivery/reviews.ts";
 import type { ReviewTransport } from "./packages/delivery/reviewTypes.ts";
 import { createOwnerRequests } from "./subjectRoutes.ts";
 import { Changes } from "./packages/delivery/changes.ts";
+import { readChatChanges } from "./packages/issues/chat.ts";
 import type { ChangeTransport } from "./packages/delivery/changeTypes.ts";
 import { Effects } from "./packages/delivery/effects.ts";
 import type { EffectsOptions } from "./packages/delivery/effectTypes.ts";
@@ -132,8 +133,8 @@ export class Core {
       this.effects = new Effects(this, options.effects);
       const action = this.effects.action();
       this.actions.set(action.name, action);
-      const risk = this.effects.riskAction();
-      this.actions.set(risk.name, risk);
+      // 已经废弃的项目风险确认卡不能再批准，也不触发推送。
+      this.store.run("update grants set state='void', note='项目发布设置已取消' where action='delivery_risk' and state in ('card','waiting','counting','agreed')");
       const scope = this.effects.scopes.action();
       this.actions.set(scope.name, scope);
     }
@@ -146,13 +147,8 @@ export class Core {
         tidy: chat ? args => chat.tidy(worker, args) : worker.tidy,
         refuse: chat ? args => chat.refuse(worker, args) : worker.refuse,
         preview: (args, t = chinese) => worker.preview?.(args, t) ?? t("派活（{0}）：{1}", worker.name, args.task),
-        run: async (args, id, signal) => {
+        run: async (args, id) => {
           try {
-            if (chat && args.then) {
-              const action = this.gate.row(Number(id.slice(1))), cause = JSON.parse(action.cause) as Cause;
-              await chat.checkRetry(args, action.todo ?? undefined, cause.from === "owner" ? cause.words : "");
-              if (this.dead || signal?.aborted) throw new Refused("已叫停，没派出去");
-            }
             const job = this.launch(worker.name, args.task, args, id);
             return { ok: true, silent: true, text: chat ? `${job} 已登记，等核对项目，结果会另外来信` : `${job} 开工了` };
           } catch (error) {
@@ -219,6 +215,7 @@ export class Core {
         return text;
       },
       changeJob: job => this.changes?.forJob(parseRef(job)?.id ?? 0),
+      chatChanges: (after, active) => this.changes ? readChatChanges(this, after, active) : [],
       finishChangeIssue: (job, act) => {
         const row = act ? this.gate.row(parseRef(act)?.id ?? 0) : undefined;
         const cause = row && JSON.parse(row.cause) as Cause;

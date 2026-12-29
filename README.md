@@ -79,7 +79,7 @@ Open Plugins (插件) in the remote revision's conversation sidebar, or 设置 �
 | Plugin | What it does |
 | --- | --- |
 | Projects (项目) | Finds projects across computers. Choose a default machine and coding assistant, then type `@` to select a project in chat. |
-| Issue board (issue 看板) | Holds tasks in triage (待定) until queued (排队). Open a task to see the result and commits. |
+| Issue board (issue 看板) | Move manual tasks from triage (待定) to queued (排队). Approved coding tasks from chat appear automatically. Follow-ups stay on the same card. The coding agent handles authorized pushes and deployments using the project workflow. Xuanwu checks the result. |
 | Daily report (日报, local build only) | Summarizes your work and Xuanwu's by project each evening. |
 | Remote control (遥控) | Get a notification when one of your Codex or Claude sessions pauses, then reply from the phone or pet. Xuanwu must be able to detect the session. |
 | DingTalk (钉钉) | Receives messages, searches history and drafts replies. Install and sign in to `dws`, then enter your own `openDingTalkId` when prompted. Connect each account to only one hub at a time. |

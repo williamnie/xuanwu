@@ -43,9 +43,9 @@ const forbids = (words: string, what: string) => new RegExp(`${NO}(?:${what})(?=
 /** 模型可以把原话整理为任务，但不能漏掉更窄的当次范围。shipOnly 是只推只上线，本来就不改不提交。 */
 export function changeScope(task: string, ownerWords: string, requested: unknown, shipOnly = false): { limit: ChangeLimit; error?: string } {
   const words = ownerWords + "\n" + task.split(/\n\n项目 [^\n]+ 的名片，只是参考/, 1)[0];
-  if (!shipOnly && (/只(?:读|看|查|做评审|做检查)(?:[，、,\s]*不(?:改|写|动手))?(?:[，。；、！,;!\s]|$)/.test(words)
-    || /(?:先别|不要|禁止|不许)(?:改代码|改文件|修改文件|动手修改|写入)(?=$|[，。；、！,;!\s])/m.test(words))) {
-    return { limit: "local", error: "主人说只看或不改，这次没有派修改" };
+  if (/只(?:读|看|查|做评审|做检查)(?:[，、,\s]*不(?:改|写|动手))?(?=$|[，。；、！,;!\s])|仅查看(?=$|[，。；、！,;!\s])|(?:先别|不要|禁止|不许)(?:动手|执行|操作)(?=$|[，。；、！,;!\s])/m.test(words)
+    || !shipOnly && /(?:先别|不要|禁止|不许)(?:改代码|改文件|修改文件|动手修改|写入)(?=$|[，。；、！,;!\s])/m.test(words)) {
+    return { limit: "local", error: "主人说只看或不改，这次没有派修改或发布" };
   }
   if (!shipOnly && (forbidsCommit(words) || forbids(words, "(?:git\\s+)?commit|提交"))) return { limit: "local" };
   if (requested !== "push" && requested !== "deploy" || /只(?:做|改|留在)?本地(?!化)|提交就停/.test(words)

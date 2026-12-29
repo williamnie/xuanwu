@@ -11,7 +11,8 @@ export interface Pending extends Row {
   spec: string; root: number | null; asked: string | null; shown_at: number | null; due_at: number | null; latest_at: number | null; held: number; note: string; created_at: number;
 }
 /** 记在动作上的起因：是哪几封信引起的、算不算主人交代的。 */
-export interface Cause { turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string; deviceId?: string; approvedDevice?: string; /** 放行后的新一轮露面时间戳。 */ releasedAt?: number }
+export const isDispatch = (name: string) => name === "job_code" || name === "move_issue";
+export interface Cause { /** 旧审批没有这项，不能据此直接发布。 */ dispatch?: "local" | "release"; turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string; deviceId?: string; approvedDevice?: string; /** 放行后的新一轮露面时间戳。 */ releasedAt?: number }
 
 export function describePending(row: Pending, text: string, now: number, confirmEach = false): string {
   const clock = (at: number) => new Date(at).toLocaleTimeString("sv");

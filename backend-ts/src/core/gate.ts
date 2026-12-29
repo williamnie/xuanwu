@@ -2,7 +2,7 @@ import { chinese, type Translate } from "./words.ts";
 import { ownerAction, ownerNote, permission } from "./ownerActions.ts";
 import { atHour, dayKey, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
 import type { Store } from "./db.ts";
-import { again, amountOf, banOf, brief, type Cause, describePending, fitsAll, type GrantSpec, type Pending, plain, printOf, SEEN, UNSAID } from "./gateRows.ts";
+import { again, isDispatch, amountOf, banOf, brief, type Cause, describePending, fitsAll, type GrantSpec, type Pending, plain, printOf, SEEN, UNSAID } from "./gateRows.ts";
 import { bindSenders, senderMatches, stillBound, tighter } from "./grantSender.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Journal, Receipt } from "./journal.ts";
@@ -167,7 +167,7 @@ export class Gate {
       .filter(row => this.about(action, JSON.parse(row.args)) === about && ((todo !== undefined && row.todo === todo) || this.causeOf(row).mails.some(id => mails.includes(id))))]) this.set(old.id, { state: "void", note: "换成新的了" });
 
     const now = clock.now();
-    const cause: Cause = { turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}), ...(turn.hand ? { hand: turn.hand, deviceId: turn.deviceId } : {}) };
+    const cause: Cause = { ...(isDispatch(name) ? { dispatch: level === "irreversible" ? "release" : "local" } : {}), turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}), ...(turn.hand ? { hand: turn.hand, deviceId: turn.deviceId } : {}) };
     const before = repeats ? undefined : store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);
     const note = [unclear ? `A${unclear.id} 做过一次，结果不明，再做可能会重复` : before?.at ? `一模一样的动作 ${stamp(before.at)} 做成过一次` : "", standing ? `按长期授权 G${standing.id}` : "", stale ? `${turn.name} ${stamp(saidAt)} 说的，隔太久了，不按长期授权 G${granted!.id} 直接做` : "", options.ask ?? ""].filter(Boolean).join("；");
     // 凭一句话去动手的才核对：主人刚说的，或者有授权的人说的。
@@ -248,8 +248,6 @@ export class Gate {
       || this.d.store.all<Pending>("select * from grants where action=? and shown_at>=?", action.name, since).some(row => plain(action.words?.(JSON.parse(row.args)) ?? "") === text));
   }
 
-  // —— 长期授权：程序只比字段 ——
-
   /** 主人禁止了的就抛 Refused。只是看的不进关口，动手前也要先问这里。 */
   obey(action: Action, args: Record<string, unknown>): void { const ban = banOf(this.d.store, action, args); if (ban) throw new Refused(`主人禁止了这个动作（G${ban.id}：${ban.note}）。要解除得主人自己点`); }
 
@@ -257,7 +255,8 @@ export class Gate {
     if (turn.from !== "other" && turn.from !== "ai" && turn.from !== "self") return undefined;
     return this.d.store.all<Pending>("select * from grants where kind='standing' and state='on' and action=? order by id desc", action.name).find(row => {
       const spec = JSON.parse(row.spec) as GrantSpec;
-      return senderMatches(spec, turn) && fitsAll(action, spec.args, args)
+      return (!isDispatch(action.name) || levelOf(action, args) !== "irreversible" || this.causeOf(row).dispatch === "release")
+        && senderMatches(spec, turn) && fitsAll(action, spec.args, args)
         // 授权里没提到的参数（例如后来才有的“在哪台电脑上”），不算授权过。
         && Object.entries(args).every(([key, value]) => value === undefined || key === action.amount || key in spec.args) && !this.overQuota(row, amountOf(action, args));
     });
@@ -306,11 +305,11 @@ export class Gate {
     const old = replaces === undefined ? undefined : this.row(replaces);
     if (replaces !== undefined && (old?.kind !== "standing" || !["on", "paused"].includes(old.state))) throw new Refused(`没有还在用的 G${replaces}`);
     const now = this.d.clock.now();
-    const direct = !!old && turn.from === "owner" && tighter(JSON.parse(old.spec), spec, action.strict);
+    const direct = !!old && (!isDispatch(action.name) || !!this.causeOf(old).dispatch) && turn.from === "owner" && tighter(JSON.parse(old.spec), spec, action.strict);
     return this.d.store.tx(() => {
       const id = this.d.store.insert("grants", {
         kind: "standing", action: spec.action, args: JSON.stringify(spec.args), spec: JSON.stringify({ ...spec, replaces }), state: direct ? "on" : "card", note: spec.why,
-        cause: JSON.stringify({ turn: turn.id, from: turn.from, name: turn.name, byOwner: true, mails: turn.mails.map(mail => mail.id), words: "" } satisfies Cause),
+        cause: JSON.stringify({ ...(isDispatch(action.name) ? { dispatch: "release" } : {}), turn: turn.id, from: turn.from, name: turn.name, byOwner: true, mails: turn.mails.map(mail => mail.id), words: "" } satisfies Cause),
         latest_at: now + CARD_LIFE, created_at: now, updated_at: now,
       });
       this.set(id, { root: old?.root ?? id });

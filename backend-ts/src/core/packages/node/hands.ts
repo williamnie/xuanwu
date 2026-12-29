@@ -41,7 +41,7 @@ export interface HandsOptions {
   releaseVerifier?: ReturnType<typeof openReleaseProbe>;
 }
 /** 一台电脑说自己有什么。 */
-export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; manualChecked?: boolean; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; attemptReceipts?: true; managedWrite?: string[]; issueImages?: true; effects?: Array<"push" | "deploy">; remoteFacts?: true; commitEvidence?: true; createdFileEvidence?: true; /** 能只看提交。没有的要先更新才派改代码的活。 */ handover?: true } }
+export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; manualChecked?: boolean; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; attemptReceipts?: true; direct?: true; managedWrite?: string[]; issueImages?: true; effects?: Array<"push" | "deploy">; remoteFacts?: true; commitEvidence?: true; createdFileEvidence?: true; /** 能只看提交。没有的要先更新才派改代码的活。 */ handover?: true } }
 export type Hands = Awaited<ReturnType<typeof openHands>>;
 export const CHUNK = 1_000_000;
 const MOST = 200_000_000;
@@ -79,8 +79,8 @@ export async function openHands(o: HandsOptions) {
   ];
   const actions = new Map(packages.flatMap(pack => pack.actions).map(action => [action.name, action]));
   const workers = new Map(packages.flatMap(pack => pack.workers ?? []).map(worker => [worker.name, worker]));
-  const changeJob = ({ link: { deliveryId, rev, attemptId, nodeId, jobRef }, task, limit, author }: ChangeStart, before: ChangeFacts) =>
-    ({ id: jobRef, task, change: { deliveryId, rev, attemptId, nodeId, before, limit, author }, progress() {} });
+  const changeJob = ({ link: { deliveryId, rev, attemptId, nodeId, jobRef }, task, limit, author, send, shipOnly }: ChangeStart, before: ChangeFacts) =>
+    ({ id: jobRef, task, change: { deliveryId, rev, attemptId, nodeId, before, limit, author, send, shipOnly }, progress() {} });
   const changes = openBoundChanges({ path: join(o.dir, "change-receipts.db"), now: o.now,
     async originalIdle(ask) {
       const original = ask.originalSession;
@@ -125,7 +125,7 @@ export async function openHands(o: HandsOptions) {
       return { os: process.platform, home: door.home, work, shell, coders: coders.map(({ id, name, problem, models }) => ({ id, name, problem: problem?.() ?? null, ...(models === false ? { models } : {}) })),
         sessions: sessions.now!().rows, working: sessions.working(), delivery: { v: 1, inspect: ["local", "candidate"], attemptReceipts: true,
           readOnly: coders.filter(one => one.looks !== false && !one.problem?.() && one.readOnly?.(work, "review-check") === true).map(one => one.id),
-          managedWrite: coders.filter(one => !one.problem?.()).map(one => one.id),
+          direct: true, managedWrite: coders.filter(one => !one.problem?.()).map(one => one.id),
           issueImages: true, remoteFacts: true, commitEvidence: true, createdFileEvidence: true, handover: true,
           effects: coders.some(one => !one.problem?.()) ? ["push", ...(verifyRelease.configured ? ["deploy" as const] : [])] : [] } };
     },

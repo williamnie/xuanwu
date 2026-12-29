@@ -73,6 +73,7 @@ export function factsText(candidate: Candidate, start: ChangeFacts, where: strin
     others.length && `这段时间还有别的提交，不算这件活：${titles(others)}`,
     leftovers.length && `${commits.length ? "还没提交、" : ""}这段时间改过没提交的，说不准是谁改的：${listed(leftovers)}`,
     rest > 0 && `开工以前就没提交的，跟这件活无关：${listed(already, rest)}`,
+    candidate.otherRemoteHead && `远端现在是 ${short(candidate.otherRemoteHead)}，和本地开工、交活时的版本都不同`,
     candidate.outbound === "moved" && "远端这时也变了，是别人推的，跟这件活无关",
     candidate.outbound === "unknown" && "远端这次没查成",
   ].filter((row): row is string => !!row).map(row => row.length > LINE * 8 ? `${row.slice(0, LINE * 8)}……` : row).join("\n");

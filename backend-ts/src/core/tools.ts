@@ -12,6 +12,7 @@ import { type Action, levelOf } from "./package.ts";
 import { idOf as memoryId } from "./memory.ts";
 import { blockedByMail, byOwner, parseRef, Refused, type Turn } from "./turn.ts";
 import { todoLine } from "./view.ts";
+import { noteReleaseRead } from "./packages/delivery/deploymentRead.ts";
 import { ChangeCheckSchema } from "./packages/delivery/changeChecks.ts";
 import { FollowupRuleSchema } from "./followup/watchTypes.ts";
 import { subjectVersion } from "./subjects.ts";
@@ -327,7 +328,9 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     saw(action, args, turn);
     // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
     if (action.trace) { turn.did.push(action.trace(args, core.t)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
-    return await core.jobs.carryOn(await action.run(args, "", signal, journal.log({ turn: turn.id, job: turn.job })), { todo: turn.todo, byOwner: byOwner(turn), turn: turn.id, job: turn.job, signal });
+    const result = await action.run(args, "", signal, journal.log({ turn: turn.id, job: turn.job }));
+    if (result.ok && !result.going && !helper) noteReleaseRead(turn, action.name, args.command, result.text);
+    return await core.jobs.carryOn(result, { todo: turn.todo, byOwner: byOwner(turn), turn: turn.id, job: turn.job, signal });
   };
   const outside = [...core.actions.values()].filter(action => action.offered?.() !== false && !(helper && (action.mainOnly || action.name.startsWith("job_")))).map((action): ToolDefinition => {
     if (action.level === "look") return tool(action.name, action.description, action.params, (args, turn, signal) => look(action, args, turn, signal), false);
@@ -335,7 +338,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       ...action.params.properties, todo: O("属于哪件待办，例如 T3"),
       run_at: O("主人说好到某个时间再做才填，到点程序自己做"), condition: O("主人说好等某件事成立再做才填，写清等什么；成立以后你用同样的参数再交一次，不带 condition"),
     });
-    const made = tool(action.name, action.description, parameters, async (args, turn, signal) => {
+    const made = tool(action.name, action.description, parameters, (args, turn, signal) => {
       const { todo, run_at, condition, ...rest } = args as Record<string, unknown> & { todo?: string; run_at?: string; condition?: string };
       // 每次轻重不一样的：这一次只是看，就不用过关口。
       if (levelOf(action, rest) === "look") {
@@ -350,7 +353,6 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         // 同一待办不要再次弹卡。定时和等条件的允许先约好，执行时再核对。
         if (!run_at && !condition && linked !== undefined) {
           chat.guard(chat.target(given), linked, given.continue);
-          if (given.then) await chat.checkRetry(given, linked, turn.from === "owner" ? core.inbox.words(turn.mails.map(one => one.id)) : "");
           if (core.dead || signal?.aborted || turn.void) throw new Refused("已叫停，没派出去");
         }
       } else if (action.waits) saw(action, rest, turn);
@@ -423,11 +425,11 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       return did(turn, `已登记独立评审 ${handle.deliveryId}，看完会另外来信`);
     }, false),
   ] : [];
-  const changes = core.changes ? [tool("record_delivery_check", "代码活交回来，逐条写验收结论。先用 look_code 看提交里实际改了什么，再对照要求。做到了写 pass；没做到、要补的写 fail，会交回原来的 AI 接着补；没验到的写 unknown 并说明为什么，不耽误交付，结果里会写明没验。refs 填回信里列的检查编号，没有就空着。只能用这封回信里的编号。",
+  const changes = core.changes ? [tool("record_delivery_check", "代码活交回来，逐条写验收结论。先用 look_code 看提交里实际改了什么，再对照要求。做到了写 pass；没做到写 fail，没验到写 unknown 并说明原因。仅本地修改能自动补做。推送和上线由原助手执行一次，你要独立核实，查不到结果不要重发。refs 填回信里列的检查编号，没有就空着。只能用这封回信里的编号。",
     ChangeCheckSchema, (args, turn) => {
       const attempt = turn.from === "result" && turn.mails.find(mail => mail.key === `change:${args.attemptId}`);
       if (!attempt) throw new Refused("这封信没有这次改动的验收依据");
-      return did(turn, core.changes!.check(args, args.attemptId));
+      return did(turn, core.changes!.check(args, args.attemptId, turn));
     }, false)] : [];
   const scopes = core.effects && core.changes ? [tool("draft_release_scope", "主人本轮明确要求给同一项目和环境定有限期的交付授权时，按待交付编号起草。次数和到期日照主人说的。只出卡，设备上确认后才能使用。", Type.Object({
     deliveryId: S("已核对的待交付编号"), kind: oneOf(["push", "deploy"], "只选一种操作"),

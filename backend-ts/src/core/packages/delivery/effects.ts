@@ -82,34 +82,6 @@ export class Effects {
     };
   }
 
-  riskAction(): Action<{ profile: ReleaseProfile; project: string }> {
-    return {
-      name: "delivery_risk", level: "change", confirmEach: true, deviceApproval: true, waits: true, offered: () => false,
-      description: "知晓这版改动可能连着上线",
-      params: Type.Object({}),
-      preview: ({ profile, project }) => [
-        `${project} · ${profile.remoteName} · ${profile.ref}`,
-        profile.trigger === "auto" ? `推上去会自动上线到 ${profile.environment}` : "推送和上线的关系还要另外核清",
-        "这次只确认已经知道风险。推送和上线仍要看本次批准。",
-      ].join("\n"),
-      run: async ({ profile }, act) => {
-        const id = parseRef(act)?.id, action = id && this.core.gate.row(id), cause = action && JSON.parse(action.cause) as Cause;
-        const device = cause && cause.approvedDevice;
-        const ok = !!(action && action.action === "delivery_risk" && action.state === "started" && device && this.transport.trusted(device)
-          && this.transport.acknowledgeRisk?.(profile, device));
-        return { ok, text: ok ? "已记下这版风险确认" : "配对或上线资料变了，这次没有记下" };
-      },
-    };
-  }
-
-  requestRisk(profile: ReleaseProfile, project: string): void {
-    if (profile.trigger === "none" || profile.riskAcknowledged || !this.transport.acknowledgeRisk) return;
-    const { core } = this;
-    const now = core.clock.now(), turn: Turn = { id: core.journal.newTurn("主人刚登记了项目的上线资料"), from: "owner", name: "主人",
-      channel: "网页", hand: "网页", followsUp: false, mails: [], startedAt: now, did: [], tools: 0 };
-    core.gate.requestLinked("delivery_risk", { profile, project }, turn, () => undefined);
-  }
-
   async draftScope(deliveryId: string, version: string, kind: EffectKind, limit: ScopeLimit, channel: string, current: () => boolean = () => true) {
     const source = this.transport.source(deliveryId);
     if (!source || source.version !== version) throw new Refused("请从已核对的待交付版本选授权范围");

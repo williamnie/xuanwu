@@ -236,7 +236,7 @@ export class Nodes {
       if (matches()) return result;
     }
   }
-  readonly remoteChanges = remoteChangeClient((...args) => this.deliveryCall(...args), id => canTakeChanges(this.online(id) && this.connections.has(id) ? this.abouts.get(id) : undefined));
+  readonly remoteChanges = remoteChangeClient((...args) => this.deliveryCall(...args), (id, send) => canTakeChanges(this.online(id) && this.connections.has(id) ? this.abouts.get(id) : undefined, send));
   readonly changePath = (id: string, cwd: string) => this.shortOn(id === "local" ? HERE : this.nameOf(id), cwd) ?? cwd;
   readonly changeDefaults = ({ nodeId, cwd }: { nodeId: string; cwd: string }) => this.usual(nodeId === "local" ? HERE : this.nameOf(nodeId), cwd);
   private changeNode?: (job: string) => string | undefined;
@@ -314,7 +314,7 @@ export class Nodes {
     const generation = this.connections.get(nodeId);
     return this.transfer(path, undefined, nodeId, log, () => !!generation && generation === this.connections.get(nodeId) && active());
   }
-  readonly changePreflight = this.releases.preflight; readonly changeHandover = this.releases.handover;
+  readonly changeRemote = this.releases.observe; readonly changePreflight = this.releases.preflight; readonly changeHandover = this.releases.handover;
   readonly effectOptions = this.releases.effects;
   readonly resolveReleaseTarget = this.releases.resolve;
   private tidy(args: Args): Args {

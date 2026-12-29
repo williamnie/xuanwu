@@ -19,6 +19,7 @@ const start = Type.Object({
   /** 接手和复测要跟开工前核对的一模一样才开。平常的活不看目录里还有什么，就不带。 */ beforeKey: Type.Optional(factKey), gateRef: Type.String({ pattern: "^A[1-9][0-9]{0,15}$" }),
   limit: Type.Union([Type.Literal("local"), Type.Literal("commit"), Type.Literal("push"), Type.Literal("deploy")]),
   expiresAt: time, block: Type.Array(text(2048), { maxItems: 256 }), options,
+  send: Type.Optional(Type.Union([Type.Literal("push"), Type.Literal("deploy")])), shipOnly: Type.Optional(Type.Literal(true)),
   author: Type.Optional(author),
   issue: Type.Optional(Type.Object({ id: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
     images: Type.Array(Type.String({ pattern: "^issue-[0-9]+-[0-9]+(?:-[0-9]+)*[.](?:png|jpeg|gif|webp)$", maxLength: 128 }),
@@ -39,7 +40,7 @@ export type ChangeStart = Static<typeof start>;
 export type ChangeReceipt = Static<typeof receipt>;
 export type ChangeReport = Static<typeof report>;
 export const CHANGE_START = "core.change.start", CHANGE_STATUS = "core.change.status", CHANGE_STOP = "core.change.stop";
-export const isChangeStart = (value: unknown): value is ChangeStart => Value.Check(start, value);
+export const isChangeStart = (value: unknown): value is ChangeStart => Value.Check(start, value) && (!value.send || value.send === value.limit && !value.beforeKey && !value.originalSession) && (!value.shipOnly || !value.originalSession);
 export const isChangeQuery = (value: unknown): value is Static<typeof query> => Value.Check(query, value);
 export function matchingChange(value: unknown, expected: ReviewLink): value is ChangeReceipt {
   return Value.Check(receipt, value) && Object.entries(expected).every(([key, match]) => value.link[key as keyof ReviewLink] === match);

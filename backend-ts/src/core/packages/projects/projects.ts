@@ -7,9 +7,6 @@ import type { Host, Package } from "../../package.ts";
 import { Refused } from "../../turn.ts";
 import { checkExecution, initialSettings, type ProjectAgent } from "./execution.ts";
 import { CARD, type Field, FIELDS, type Project, type ProjectCard, type Projects, type Settings } from "./book.ts";
-import type { RemoteTarget } from "../node/remoteFacts.ts";
-import type { ReleaseProfile } from "../delivery/effectTypes.ts";
-import { checkedReleaseProfile } from "./releaseProfile.ts";
 
 export type { Field, Project, ProjectCard } from "./book.ts";
 
@@ -25,12 +22,10 @@ export interface ProjectsOptions {
   survey?(): void;
   /** 真用时由选中的电脑核实，试用只保存虚拟目录。 */
   checkFolder?(machine: string, folder: string): Promise<Repo | undefined>;
-  releaseTarget?(id: number, remote: string): Promise<RemoteTarget>;
-  releaseRisk?(profile: ReleaseProfile, project: string): void;
 }
 export interface ProjectRow extends Pick<Project, "id" | "name" | "remote" | "aliases" | "agent" | "model" | "effort" | "speed" | "place" | "places" | "hidden" | "used"> { about: string; /** 有几条建议等主人看。 */ hints: number; /** 名片最后一次改是什么时候，页面靠它知道要重新拿。 */ noted: number }
 export interface ProjectsView { canAddWithDefaults?: boolean; projects: ProjectRow[]; machines: Array<{ name: string; online: boolean; most: number }>; agents: Array<ProjectAgent & { models: boolean }> }
-export interface ProjectDetail { card: ProjectCard; releaseProfiles?: ReleaseProfile[] }
+export interface ProjectDetail { card: ProjectCard }
 
 /** 隔多久扫一遍有哪些仓库。说到不认识的会当场扫，不用等。 */
 const LOOK = 30 * MINUTE;
@@ -141,10 +136,7 @@ export function projectsPackage(o: ProjectsOptions): Package {
         projects: book.all().map(({ id, name, remote, aliases, agent, model, effort, speed, place, places, hidden, used, card }) => ({ id, name, remote, aliases, agent, model, effort, speed, place, places, hidden, used, about: clip(card.about?.text ?? "", 160), hints: FIELDS.filter(key => card[key]?.hint).length, noted: Math.max(0, ...FIELDS.flatMap(key => [card[key]?.at ?? 0, card[key]?.hint?.at ?? 0])) })),
         machines: o.machines().map(row => ({ ...row, most: o.most(row.name) })), agents: o.agents().map(({ id, name, models, machines }) => ({ id, name, models: models !== false, ...(machines && { machines }) })),
       }),
-      show: (item): ProjectDetail => {
-        const project = book.get(Number(item));
-        return { card: project.card, ...(o.releaseTarget ? { releaseProfiles: book.releaseProfiles(project.id) } : {}) };
-      },
+      show: (item): ProjectDetail => ({ card: book.get(Number(item)).card }),
       async press(body) {
         if (body.act === "add") {
           const args = manual(body);
@@ -158,16 +150,6 @@ export function projectsPackage(o: ProjectsOptions): Package {
           o.setMost(machine.name, count);
         } else {
           const one = book.get(Number(body.project));
-          if (body.act === "release_target" && o.releaseTarget) return { ...await o.releaseTarget(one.id, String(body.remoteName ?? "")) };
-          if (body.act === "release_profile" && o.releaseTarget) {
-            const spec = checkedReleaseProfile(body.profile);
-            const live = await o.releaseTarget(one.id, spec.remoteName);
-            if (live.ref !== spec.ref || live.targetKey !== spec.targetKey) throw new Refused("实际地址或分支变了，请重新核对");
-            const profile = book.setReleaseProfile(one.id, spec, "主人在项目页确认");
-            o.releaseRisk?.(profile, one.name);
-            host?.changed();
-            return { ...profile };
-          }
           if (body.act === "set" && body.set && typeof body.set === "object" && !Array.isArray(body.set)) {
             const args = { ...body.set as Record<string, unknown>, project: one.name };
             await host!.byHand("set_project", args, `改了项目 ${one.name}：${told(args).join("；")}`);

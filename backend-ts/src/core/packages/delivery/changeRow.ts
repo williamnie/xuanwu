@@ -16,6 +16,7 @@ export interface ChangeRow {
 }
 export interface Request {
   source: "chat" | "issue" | "followup"; act: string; limit: ChangeLimit; original: string; task: string; error?: string;
+  /** 旧交付不带此项，仍按当初的授权核对。 */ dispatch?: "local" | "hold" | "push" | "deploy";
   resume?: ChangeAuthor; askBeforeShip?: boolean; /** 代码早就写好了，只要推或者上线。 */ shipOnly?: true;
   retest?: { source: EffectSource; rev: number; action: number };
   takeover?: { fingerprint: string; actionId: number; session: OriginalSessionGuard; owns?: string[] };
@@ -26,7 +27,7 @@ export interface Evidence { id: number; command: string; exitCode: number | null
 export interface EditReceipt { ok: boolean; said: string; failure?: JobState["failure"]; agent?: string; thread?: string }
 export interface Repair { author: ChangeAuthor; reason: string }
 /** notes 是没做成的复查，算没验。only 是远端已经有这一版，只差上线。 */
-export interface Verdict { items: ChangeCheck["items"]; reviewId?: string; notes?: string[]; only?: "deploy" }
+export interface Verdict { live?: true; items: ChangeCheck["items"]; reviewId?: string; notes?: string[]; only?: "deploy" }
 export const requestOf = (row: ChangeRow): Request => JSON.parse(row.request_json) as Request;
 export const message = (err: unknown, fallback: string) => err instanceof Refused ? err.message : fallback;
 export const note = (text: string) => trimmed(redactSensitiveText(text));
@@ -37,7 +38,8 @@ export const editKeys = ["project", "machine", "agent", "model", "effort", "spee
 export const authorOf = (request: Request, repair?: Repair): ChangeAuthor | undefined => repair?.author ?? request.retest?.source.author ?? request.resume;
 export function bindingOf(row: ChangeRow, before: ChangeFacts, repair?: Repair): ChangeBinding {
   const request = requestOf(row);
-  return { deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: request.target.nodeId, before, limit: request.limit, author: authorOf(request, repair) };
+  const send = !repair && (request.dispatch === "push" || request.dispatch === "deploy") ? request.dispatch : undefined;
+  return { ...(send ? { send } : {}), ...(request.shipOnly ? { shipOnly: true } : {}), deliveryId: row.delivery_id, rev: row.rev, attemptId: row.attempt_id, nodeId: request.target.nodeId, before, limit: request.limit, author: authorOf(request, repair) };
 }
 /** 接手和复测要逐个文件比：混进了主人的、超出范围的、提交了的，都不能往下验。别的活只看提交，见 handover.ts。 */
 export const exacting = (request: Request) => !!(request.takeover || request.retest);

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Core } from "../../core.ts";
 import type { JobState } from "../../package.ts";
-import { Refused } from "../../turn.ts";
+import { Refused, type Turn } from "../../turn.ts";
 import type { Cause } from "../../gateRows.ts";
 import type { ChangeFacts, ChangeObservation, ChangeTarget, ChangeTransport, OriginalSessionGuard, Preflight } from "./changeTypes.ts";
 import { authorOf, bindingOf, type ChangeRow, editKeys, type EditReceipt, type Evidence, letterOf, message, note, type Phase, type Repair, type Request, requestOf, subjectsOf, terminal, type Verdict } from "./changeRow.ts";
@@ -22,7 +22,9 @@ import { issueContinuation, sendIssueImages } from "./issueChange.ts";
 import { editStart } from "./remoteChanges.ts";
 import { ResultExtensions } from "./resultExtension.ts";
 import { MINUTE } from "../../clock.ts";
-import { askBeforeShip, changeScope, parseTask, shipTask } from "./changeRequest.ts";
+import { askBeforeShip, parseTask } from "./changeRequest.ts";
+import { assignment, checkDispatch, direct, reporting } from "./agentDispatch.ts";
+import { sawRelease } from "./deploymentRead.ts";
 
 /** 做完这么久没人验，就停在那里告诉主人，别悄悄挂着。 */
 const UNCHECKED = 30 * MINUTE;
@@ -49,7 +51,6 @@ export class Changes {
       "select node_id from delivery_attempts where job_ref=?", job)?.node_id);
     this.awake = core.clock.now();
   }
-
   open(task: string, args: Record<string, unknown>, act: string, from: Request["from"]): number {
     const issue = typeof args.issueId === "number" && typeof args.issueRev === "number" && typeof args.issueTitle === "function"
       ? { id: args.issueId, rev: args.issueRev } : undefined;
@@ -59,15 +60,10 @@ export class Changes {
     const key = issue ? `change:issue:${issue.id}:${issue.rev}:${act}${typeof args.resumeIssueJob === "string" ? `:${args.resumeIssueJob}` : ""}` : `change:chat:${act}`;
     const gate = this.core.gate.row(Number(act.slice(1)));
     const cause = gate && JSON.parse(gate.cause) as Cause;
-    const words = cause?.from === "owner" ? cause.words : "", ships = args.then === "push" || args.then === "deploy";
-    const parsed = parseTask(task), shipOnly = ships && (args.shipOnly === true || parsed.error !== undefined) || undefined;
-    const { limit, error } = changeScope(task, words, args.then, shipOnly);
-    if (shipOnly && (limit === "push" || limit === "deploy")) { parsed.task = shipTask(task, limit); delete parsed.error; }
-    if (error) parsed.error = error;
+    const scope = assignment(task, args, cause);
     const workerArgs = Object.fromEntries(editKeys.flatMap(key => typeof args[key] === "string" || typeof args[key] === "number" ? [[key, args[key]]] : []));
     const resume = issue ? issueContinuation(this.core, args.resumeIssueJob, issue.id, target, args.agent) : this.chat.resume(args, target, from);
-    const request: Request = { source, act, limit, original: task, ...parsed, target, args: workerArgs, from, issue, resume, shipOnly,
-      askBeforeShip: askBeforeShip(task, words) || undefined };
+    const request: Request = { source, act, original: task, ...scope, target, args: workerArgs, from, issue, resume };
     return this.reserve(key, request).job_id;
   }
   openTakeover(task: string, target: ChangeTarget, actionId: number, todo: number, rev: number, proof: { session: OriginalSessionGuard; fingerprint: string; owns?: string[] }): number {
@@ -192,7 +188,7 @@ export class Changes {
     };
   }
 
-  check(input: unknown, fromAttempt: string): string {
+  check(input: unknown, fromAttempt: string, turn?: Turn): string {
     if (!isChangeCheck(input)) throw new Refused("验收填写不完整");
     const row = this.row(input.deliveryId);
     if (!row || row.rev !== input.rev || row.candidate_id !== input.candidateId || row.attempt_id !== input.attemptId
@@ -206,7 +202,9 @@ export class Changes {
     if (input.items.some(one => one.refs?.some(ref => !view.evidence.some(seen => seen.id === ref)))) throw new Refused("引用的命令编号不是这一轮的，照信里的写");
     const verdict: Verdict = { items: input.items.map(one => ({ ...one, reason: note(one.reason).slice(0, 500) })) };
     const failed = verdict.items.filter(one => one.verdict === "fail");
-    if (failed.length) return this.repair(row, failed.map(one => one.reason).join("\n"));
+    const request = requestOf(row);
+    if (request.dispatch === "deploy" && sawRelease(turn, row.attempt_id, request, view.before, view.candidate?.head)) verdict.live = true;
+    if (failed.length && !direct(request)) return this.repair(row, failed.map(one => one.reason).join("\n"));
     const { core } = this;
     const changed = core.store.tx(() => this.update(row, "verifying") && !!this.judged(row, verdict));
     if (!changed) throw new Refused("验收前这件事变了，请重新核对");
@@ -345,10 +343,12 @@ export class Changes {
     if (core.dead) return;
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
     let why = "还没核清推送目标和上线方式";
-    const preflight = before.hasRemote ? await this.transport.changePreflight?.(target, before, info => { why = info; }) : undefined;
+    const origin = request.dispatch && before.hasRemote && await this.transport.changeRemote?.(target, before).catch(() => undefined);
+    if (origin) { before.remoteKey = origin.key; before.remoteAddress = origin.address; }
+    const preflight = !request.dispatch && before.hasRemote ? await this.transport.changePreflight?.(target, before, info => { why = info; }) : undefined;
     if (core.dead) return;
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
-    if (before.hasRemote && !preflight && (limit === "push" || limit === "deploy")) return this.end(row, "blocked", `没有开工：${why}。条件没变，不要重复派`);
+    if (!request.dispatch && before.hasRemote && !preflight && (limit === "push" || limit === "deploy")) return this.end(row, "blocked", `没有开工：${why}。条件没变，不要重复派`);
     if (target.nodeId !== "local" && !this.transport.remoteChanges) return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
     const retest = request.retest?.source;
     if (retest && (preflight?.remoteBefore !== retest.oid || !repair && (before.dirty?.length || before.head !== retest.oid ||
@@ -382,6 +382,8 @@ export class Changes {
     if (!this.attempt(reserved)?.baseline_json) return this.end(reserved, "blocked", "同一个项目上还有一件事没核清，暂时不派第二个");
     if (target.nodeId !== "local") {
       const start = editStart(this.link(reserved), target, { ...request.args, usual: this.transport.changeDefaults?.(target) }, before, limit, request.act, task, author, takeover?.session);
+      const { send, shipOnly } = bindingOf(row, before, repair);
+      if (send || shipOnly) Object.assign(start, { ...(send ? { send } : {}), ...(shipOnly ? { shipOnly } : {}) });
       if (issue) start.issue = issue;
       const outcome = await this.transport.remoteChanges!.start(start).catch(() => undefined);
       if (outcome) this.remoteResult(reserved, outcome);
@@ -454,7 +456,7 @@ export class Changes {
       store.run("delete from delivery_claims where attempt_id=?", row.attempt_id);
       const job = { ref: `J${row.job_id}`, state: receipt.ok ? "done" : "failed", ok: receipt.ok, progress: "", result: receipt.said, failure: receipt.failure };
       const quiet = !!request.issue && candidate.outbound !== "changed" && this.core.each(pack => pack.changeEnded?.(job)).includes(true);
-      this.mail(row, reason ?? "代码 AI 交活了，等你逐条验收。", { said: receipt.said, facts: factsText(candidate, start, request.target.cwd), quiet });
+      this.mail(row, reason ?? reporting(request), { said: receipt.said, facts: factsText(candidate, start, request.target.cwd), quiet });
       return true;
     });
     if (saved) { this.core.changed(); this.core.loop.kick(); }
@@ -464,6 +466,12 @@ export class Changes {
     const input = requestOf(row), view = this.forJob(row.job_id), receipt = this.attempt(row)?.receipt_json;
     if (!view?.candidate || !view.before || !view.verdict || !receipt) return this.finalize(row, "blocked", "找不到本次验收要对应的版本");
     const { candidate, before, verdict } = view, { core } = this, readOnly = core.delivery, notes: string[] = [];
+    if (direct(input) || input.dispatch === "hold") {
+      if (!this.currentIssue(row, input)) return this.finalize(row, "blocked", "开工单已经变了，需要重新核对");
+      const result = await checkDispatch(this.transport, input, before, candidate, verdict);
+      if (!core.dead) this.finalize(row, result.phase, result.text, verdict);
+      return;
+    }
     if (row.phase === "reviewing") {
       const review = verdict.reviewId ? readOnly?.get(verdict.reviewId) : undefined;
       if (review && !["done", "failed", "stopped"].includes(review.phase)) return;

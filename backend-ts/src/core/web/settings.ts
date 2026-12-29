@@ -71,7 +71,6 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin, proj
       return result ? Number(result.created) : undefined;
     },
     send: body => post("page", { id: "projects", ...body }),
-    release: body => ask("page", { id: "projects", ...body }),
   });
   let current: Tab | undefined;
   let editing = "";

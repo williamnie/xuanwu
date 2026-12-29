@@ -316,13 +316,15 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const sameIssue = issueId !== undefined && last?.issueId === issueId;
     const previous = sameIssue ? last.issueNote : last?.task;
     const before = last && !(change && coder.strictResume) ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。${previous ? `\n当时的交代：\n${previous}` : ""}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
-    const ship = mode === "change" ? `\n\n${change?.limit === "local" ? "这次不要提交。" : commitRule(job.task)}\n${change ? LATER : SHIP[args.then as Then] ?? SHIP.none}` : "", ending = mode === "change" ? LAST_LINE : "";
+    const send = change?.send;
+    const scope = send ? SHIP[send] + " 只按本次批准的目标执行，按项目现有流程查清做法。先核实版本、远端、自动上线影响和是否已发布。不要强推、重复发布或夹带无关提交。环境不明确、夹带改动或需要扩大范围就停下。不许把测试环境当正式环境。回报远端分支、完整提交号、流水线和能独立核实的线上版本或网址。" : change ? LATER : SHIP[args.then as Then] ?? SHIP.none;
+    const ship = mode === "change" ? `\n\n${change?.shipOnly ? "只交付指定的已有版本。不要修改代码，不要提交。" : change?.limit === "local" ? "这次不要提交。" : commitRule(job.task)}\n${scope}` : "", ending = mode === "change" ? LAST_LINE : "";
     const whole = `${PROMPT[mode]}${ship}${before}\n\n交代单：\n${task}`;
     const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;
     // 改过单子就重新交代。旧记录没有版号时，只有从未改过的第一版能确定相同。
     const note = sameIssue && (last.issueRev ?? 1) === issueRev ? issueNote : undefined;
     const followUp = note ? (images?.length ? withIssueImages(note, images) : note) : task;
-    return go({ id, began: Date.now(), speed, ship: !change && (args.then === "push" || args.then === "deploy"), issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: change || top?.ok ? looseIn(project) : {}, ...(change && last ? { after: last.id } : {}), thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ending}${ship}\n\n交代单：\n${followUp}` : whole, job);
+    return go({ id, began: Date.now(), speed, ship: !!send || !change && (args.then === "push" || args.then === "deploy"), issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: change || top?.ok ? looseIn(project) : {}, ...(change && last ? { after: last.id } : {}), thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ending}${ship}\n\n交代单：\n${followUp}` : whole, job);
   };
   /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
   const resume: Worker["resume"] = job => {
@@ -331,6 +333,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     if (sheet.fixedReview) return undefined;
     // 做完了，只是还没来得及送回去。
     if (sheet.done !== undefined) { const { done } = sheet; setTimeout(() => job.finish(true, done)); return { stop: () => Promise.resolve(0) }; }
+    if (sheet.ship && job.change) return undefined; // 外发可能已经发生，不能重放。
     if (sheet.stalled) {
       const problem = sheet.stalled;
       setTimeout(() => job.finish(false, sheet.result ?? problem, { agent: sheet.agent, problem, stalled: true }));
@@ -368,11 +371,15 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     }),
     workers: [
       { name: "code", level: "change", defaultAgent: () => options.coders().find(one => !one.problem?.())?.id, levelOf: args => args.then ? "irreversible" : "change", start: start("change"), resume,
-        tidy: ({ then, ...rest }) => then && then !== "none" ? { ...rest, then: then in SHIP ? then : "deploy" } : rest,
+        tidy: ({ then, ...rest }) => {
+          if (then == null || then === "none") return rest;
+          if (then !== "push" && then !== "deploy" && then !== "*") throw new Refused("请选择不外发、推送或上线");
+          return { ...rest, then };
+        },
         params: Type.Object({ project: Project, agent: agent("change"), ...Model, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。none 不推送也不上线（默认）；push 推送、提合并请求；deploy 合并、发布、部署、改线上的东西，推上去会自动上线的也算。只填主人或提的人要的，没说就不填。它只照这一栏做，交代单里写了、这里没填，它不会推" })),
-          shipOnly: Type.Optional(Type.Boolean({ description: "主人只要把现在这版推上去或者上线、不改代码时写 true，then 照他说的填。程序先让它看清这版能不能发，再请主人点头" })), continue: Type.Optional(Type.String({ description: "原任务做完后要补充的，写原来的编号，例如 J3。沿用原来的项目、电脑和代码 AI，优先接着原来的会话做" })) }),
+          shipOnly: Type.Optional(Type.Boolean({ description: "主人只要把现在这版推上去或者上线、不改代码时写 true，then 照他说的填。授权后只发已有版本，不改代码" })), continue: Type.Optional(Type.String({ description: "原任务做完后要补充的，写原来的编号，例如 J3。沿用原来的项目、电脑和代码 AI，优先接着原来的会话做" })) }),
         preview: (args, t = chinese) => t("派 {0} 做 {1}{2}：{3}", who(args, t), where(args, t), args.then ? t("，") + t(args.shipOnly ? args.then === "push" ? "不改代码，只推送" : "不改代码，只上线" : args.then === "push" ? "做完推送" : "会上线") : "", args.task),
-        description: "派主人电脑上的代码 AI（Codex、Claude 这些）去做一个项目里的事：修毛病、加功能、补测试、提交、推送、发布、部署、处理线上的服务。跟代码项目有关、要动手的都派给它，只部署不改代码的也是；别自己用 edit_file 改，也别自己跑命令去提交、推送、部署。它就在主人的项目目录里干，跟他自己开一个一样。你要做的是先弄明白，再把交代写清楚：它看不到你的对话，要什么结果、现在知道什么、哪个版本哪个环境、做到什么算完、不许动什么，都写进交代单；你会的技能里有步骤的，把步骤和脚本放在哪也写进去。怎么做让它自己定。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，验收没通过就按回信交回原作者。补充要求用 continue。发布预检没过就把缺什么告诉主人，条件没变不要换说法再派，也不要另派任务排查玄武自己。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
+        description: "派主人电脑上的代码 AI（Codex、Claude 这些）去做一个项目里的事：修毛病、加功能、补测试、提交、推送、发布、部署、处理线上的服务。跟代码项目有关、要动手的都派给它，只部署不改代码的也是；别自己用 edit_file 改，也别自己跑命令去提交、推送、部署。它就在主人的项目目录里干，跟他自己开一个一样。你要做的是先弄明白，再把交代写清楚：它看不到你的对话，要什么结果、现在知道什么、哪个版本哪个环境、做到什么算完、不许动什么，都写进交代单；你会的技能里有步骤的，把步骤和脚本放在哪也写进去。怎么做让它自己定。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，验收没通过就按回信交回原作者。补充要求用 continue。授权后，同一个代码 AI 自己按仓库流程推送、上线。一次只派一单，自动进看板，不要再建 issue 或交给子助手。你负责跟进并只读核对实际结果，没核清不能报成功或重复发。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
       { name: "code_look", level: "look", start: start("look"), resume, params: Type.Object({ project: Project, agent: agent("look"), ...Model }), preview: (args, t = chinese) => t("派 {0} 看 {1}：{2}", who(args, t), where(args, t), args.task),
         description: "派主人电脑上的代码 AI 去查主人的一个项目，只查不改：为什么出错、某处怎么实现的。别人说有问题时，先用它弄清楚。要几分钟，结果另外来信。只是看一两个文件，用 read_file 更快。" },
     ],

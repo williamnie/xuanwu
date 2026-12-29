@@ -147,6 +147,7 @@ export interface Host {
   /** 主人在页面上亲手做的一个动作，跟他当面说的一样过关口。没做成就抛错；撤不回的先倒数，不等它。 */
   byHand(action: string, args: Record<string, unknown>, what: string, device?: PhoneDevice): Promise<string>;
   changeJob(job: string): ReturnType<import("./packages/delivery/changes.ts").Changes["forJob"]>;
+  chatChanges?(afterJob: number, active: string[]): import("./packages/issues/chat.ts").ChatChange[];
   finishChangeIssue(job: string, act: string): void;
   /** 插件收回自己还没执行的旧请求。 */
   cancelPending(action: string, matches: (args: Record<string, unknown>) => boolean): void;

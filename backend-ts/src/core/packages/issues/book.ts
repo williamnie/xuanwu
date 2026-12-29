@@ -1,9 +1,10 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Refused } from "../../turn.ts";
 import { type Speed, speedOf } from "../code.ts";
 import type { Projects } from "../projects/book.ts";
+import { ChatBoard } from "./chat.ts";
 import { issueNumber } from "./number.ts";
 import type { Wait } from "./quota.ts";
 
@@ -55,6 +56,7 @@ export const refOf = (id: number) => `Issue #${id}`;
 /** issue 自己的库。只管存和对不对得上，不管该不该做。 */
 export class Book {
   private readonly db: Database;
+  readonly chat: ChatBoard;
   constructor(dir: string, private readonly now: () => number, /** 那台电脑的主目录。 */ private readonly home: (machine: string) => string | undefined, /** 项目插件拔掉了就没有。 */ private readonly projects: () => Projects | undefined = () => undefined) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new Database(join(dir, "issues.db"), { create: true });
@@ -76,6 +78,12 @@ export class Book {
     this.db.run("create table if not exists quota_wait (agent text primary key, until integer not null, known integer not null, probe text)");
     this.db.run("create table if not exists history (id integer primary key autoincrement, issue integer not null, at integer not null, who text not null, text text not null)");
     this.db.run("create index if not exists issues_status on issues(status)");
+    this.chat = new ChatBoard(this.db, this, (machine, path) => {
+      // 这是已经派出去的目录，按执行机的路径规则展示。不能让一条旧路径挡住整个看板。
+      const home = this.home(machine), at = home ? resolve(home, path.replace(/^~(?=\/|$)/, home)) : path;
+      const project = home && (at === home || at.startsWith(`${home}/`)) ? `~${at.slice(home.length)}` : at;
+      return { project, bind: this.projects()?.at(machine, project, true)?.id ?? null };
+    });
   }
 
   waits(): Wait[] { return this.db.query("select * from quota_wait").all() as Wait[]; }
@@ -256,6 +264,7 @@ export class Book {
       for (const one of next.after) this.get(one);
       this.circle(id, next.after);
       const { title, body, then, agent, speed, machine, project, bind, pin, after } = next;
+      this.chat.detach(id);
       this.set(id, { title, body, then, agent, speed, machine, project, bind, pin, after, rev: old.rev + 1, ...(machine !== old.machine || project !== old.project ? { job: null } : {}) });
       this.log(id, who, "改了内容");
       return this.get(id);

@@ -13,6 +13,7 @@ export interface Candidate extends ChangeFacts {
   /** 开工时有、现在不见了的提交有几个。 */ lost?: number; /** 目录现在打开的不是 branch 那个分支，是哪个。 */ open?: string | null;
   /** 没提交的里头，这段时间动过的，和开工以前就在的。 */ leftovers?: string[]; already?: string[];
   mixed?: string[];
+  /** 查到的远端版本与本地开工时和交付时都不同。 */ otherRemoteHead?: string;
   /** 远端：changed 是这件活的提交已经在上面了，moved 是别人推的。 */ outbound?: "changed" | "moved" | "unknown" | "unchanged";
 }
 export const sameRepository = (one: ChangeFacts, other: ChangeFacts) => one.root === other.root && one.gitDir === other.gitDir

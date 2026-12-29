@@ -67,6 +67,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   const here = o.here ?? "本机";
   const book = new Book(o.dir, o.now, o.home, () => o.projects?.());
   let host: Host | undefined, nextLook = 0;
+  const sync = () => book.chat.sync(host);
   const translate = () => host?.translate?.() ?? chinese;
   /** 现在开始的话，在哪台的哪个目录做。定不下来就抛 Refused。 */
   const spot = (one: Issue): { machine: string; project: string } => { const projects = o.projects?.(); return one.bind && !one.pin && projects ? projects.place(one.bind) : { machine: one.machine, project: one.project }; };
@@ -84,7 +85,8 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   const running = (one: Issue) => one.status === "doing" && !one.checking && jobOf(one)?.state === "running";
   /** 停在这里的原因，一句话。 */
   const reason = (one: Issue): string => one.status === "queued" ? one.waiting || one.note : one.status !== "doing" ? one.note
-    : one.checking ? jobOf(one)?.ok === false ? "没做成，等玄武定" : "做完了，等玄武验" : jobOf(one)?.progress ?? "";
+    : one.checking ? jobOf(one)?.ok === false ? "没做成，等玄武定" : "做完了，等玄武验"
+    : running(one) ? jobOf(one)?.progress || one.note : one.note;
   // —— 排队和派活 ——
 
   // 交代单留全文给验收和新对话。执行机知道能不能接上原对话，再决定是否只发补充。
@@ -124,7 +126,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     // 明确图片要送到看板确认的那台，避免助手名里的 @电脑 改变去向。
     project: at.project, ...(at.machine === here && !one.files.length ? {} : { machine: at.machine }), ...(one.agent ? { agent: one.agent } : {}), ...(one.speed ? { speed: one.speed } : {}), ...(one.then ? { then: one.then } : {}),
     // 开过工的才接得上；换了地方的接不上。
-    ...(one.job && at.machine === one.machine && at.project === one.project
+    ...(one.job && !book.chat.owns(one) && at.machine === one.machine && at.project === one.project
       ? host?.changeJob(one.job) ? { resumeIssueJob: one.job } : jobOf(one)?.progress || resuming(one) ? { continue: one.job } : {} : {}),
   });
   /** 现在还轮不到它的原因。 */
@@ -151,6 +153,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   }
   function pump(): void {
     if (!host) return;
+    sync();
     const waits = new Map(book.waits().map(wait => [wait.agent, wait]));
     for (const wait of waits.values()) {
       if (wait.until > o.now()) nextLook = Math.min(nextLook, wait.until);
@@ -191,7 +194,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   /** 原来的排队时间、开工凭据、补充和活号全留着，下次从同一段对话接。 */
   function defer(one: Issue, job: JobState): boolean {
-    if (job.state !== "failed") return false;
+    if (job.state !== "failed" || one.then) return false;
     // 老执行机只带回文字，只读开头的报错，不搜索后面的回答和 git 记录。
     const problem = job.failure?.problem ?? job.result.replace(/^[^\n]+ 说：\n/, "").split("\n", 1)[0];
     const now = o.now(), limit = quota(problem, now);
@@ -223,6 +226,8 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     if (job?.state === "stopped") {
       book.set(one.id, { status: "triage", note: "做到一半叫停了，再开始会接着做", checking: null });
       book.log(one.id, "程序", `${one.job} 被叫停，退回待定`);
+    } else if (one.then && !job?.ok) {
+      stuck(one, "先核对上一次有没有发出去，没确认前不要重发", job?.result ?? "");
     } else {
       book.set(one.id, { checking: paused() ? -1 : o.now(), result: clip(job?.result ?? "这个活的记录找不到了", 8000) });
       book.log(one.id, "程序", `${one.job} ${job?.ok ? "做完了" : "没做成"}`);
@@ -234,6 +239,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     // 项目在几台上都有的，每一处都看：他在另一台上开工，多半也是同一件。
     const places = new Map<string, { at: { machine: string; project: string }; list: Issue[] }>();
     for (const one of book.where("made_by=? and status in ('triage','queued','needs_user')", SELF)) {
+      if (book.chat.owns(one)) continue;
       const spots = one.bind && projects ? projects.get(one.bind).places.map(row => ({ machine: row.machine, project: row.path })) : [{ machine: one.machine, project: one.project }];
       for (const at of spots) { const key = `${at.machine}:${at.project}`, had = places.get(key); if (had) had.list.push(one); else places.set(key, { at, list: [one] }); }
     }
@@ -244,7 +250,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   }
 
   // —— 挪状态 ——
-  const pick = (args: { issues: unknown[] }) => args.issues.map(one => book.get(idOf(one)));
+  const pick = (args: { issues: unknown[] }) => { sync(); return args.issues.map(one => book.get(idOf(one))); };
   // 已发出的确认卡也要能比对版本，内部标记不跟显示名走。
   const versions = (list: Issue[]) => list.map(one => `I${one.id}@${one.rev}`).join(" ");
   const basis = (list: Issue[]) => list.map(one => `${one.status}:${one.updated}`).join(" ");
@@ -257,6 +263,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
       if (from && one.status !== from) return `${it}已不在待定，这批没有挪，请重新选`;
       if (one.status === to) return `${it}已经是“${STATUS[to]}”了，去掉它再来`;
       if (to === "queued" && (one.status === "done" || one.status === "cancelled")) return `${it}是“${STATUS[one.status]}”，要重新做先挪回待定`;
+      if (to === "queued" && book.chat.active(one.id)) return `${it}还在处理或等验收，不要再派一遍`;
       if (running(one) && to !== "cancelled" && to !== "triage") return `${it}的活 ${one.job} 还在跑。等它做完，或者先挪到取消、待定，活会停下`;
       if (to === "queued") try { spot(one); } catch (error) { if (!(error instanceof Refused)) throw error; return `${it}还开始不了：${error.message}`; }
       if (to === "queued" && one.status === "doing" && !note?.trim()) return `${it}做过一遍了，再做要在 note 里写要补什么`;
@@ -266,11 +273,8 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   function levelOf(args: Move): Level {
     let list: Issue[];
     try { list = pick(args); } catch { return "look"; } // 编号不对的，下一步就退回去
-    // 自动补漏沿用主人点过头的推送；手机上手动再派一次、上线都要重新倒数。
-    if (args.to === "queued") {
-      const ship = list.some(one => one.then === "deploy" || (one.then === "push" && (args.retryOnPhone || one.status !== "doing" || one.nodded !== one.rev)));
-      return ship ? "irreversible" : "change";
-    }
+    // 上次可能已经发出去了，补做不能沿用上次的推送或上线许可。
+    if (args.to === "queued") return list.some(one => one.then) ? "irreversible" : "change";
     return list.some(one => one.status === "queued" || running(one)) ? "change" : "look";
   }
   async function move(args: Move, act: string): Promise<Receipt> {
@@ -285,6 +289,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     book.tx(() => {
       let tail = to === "queued" ? book.queueTail() : 0;
       for (const one of list) {
+        book.chat.detach(one.id);
         if (running(one) || to !== "done" && one.job && host!.changeJob(one.job)) stops.push(one);
         book.set(one.id, to === "queued" ? { status: to, note, waiting: "", act, nodded: one.rev, checking: null, queued: one.status === "doing" ? 0 : tail++ } : { status: to, note, waiting: "", checking: null, queued: null });
         book.log(one.id, who, `${STATUS[one.status]} → ${STATUS[to]}${note ? `：${note}` : ""}`);
@@ -320,6 +325,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     return { issues: rows.map(card), more };
   };
   function board(): Board {
+    sync();
     const done = archive("done"), cancelled = archive("cancelled");
     const live = book.where("status not in ('done','cancelled') order by case when status='queued' then queued_at end, id");
     return {
@@ -356,7 +362,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   return {
     id: "issues",
-    subjectIssues: () => book.live().map(one => ({ ...one, bind: projectId(one.bind) })),
+    subjectIssues: () => { sync(); return book.live().map(one => ({ ...one, bind: projectId(one.bind) })); },
     changeIssueCurrent: (target, retry) => book.isCurrent(target, retry),
     changeIssueMaterials(id, job) {
       const one = book.get(id);
@@ -368,15 +374,17 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
       const one = book.find(id);
       return one && { title: one.title, project: seen(one).project };
     },
-    finished: (from, to) => book.where("status='done' and updated_at>=? and updated_at<?", from, to).map(one => ({ ...one, ...seen(one) })),
+    finished: (from, to) => book.where("status='done' and updated_at>=? and updated_at<?", from, to).filter(one => !book.chat.owns(one)).map(one => ({ ...one, ...seen(one) })),
     skills: [packaged ? join(dirname(process.execPath), "skills/issue-loop") : join(import.meta.dir, "issue-loop")],
-    open: given => { host = given; nextLook = 0; book.recoverOffline(given); },
+    open: given => { host = given; nextLook = 0; sync(); book.recoverOffline(given); },
     close: () => { host = undefined; },
     tick() {
       if (!host) return;
+      sync();
       const now = o.now();
       const limited = paused();
       for (const one of book.where("status='doing' or (status='needs_user' and delivery_id is not null)")) {
+        if (book.chat.owns(one)) continue;
         const managed = one.job && host.changeJob(one.job);
         if (managed) { book.syncDelivery(one, managed); continue; }
         if (one.status === "needs_user") continue;
@@ -421,6 +429,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
       return list.length ? translate()("排队的 {0} 退回待定", list.map(one => refOf(one.id)).join(translate()("、"))) : undefined;
     },
     now() {
+      sync();
       const rows = book.where("status in ('doing','needs_user','queued') order by case status when 'doing' then 0 when 'needs_user' then 1 else 2 end, queued_at, id");
       const triage = Map.groupBy(book.where("status='triage'"), place);
       return { label: "issue 看板（全的用 look_issues 看）", rows: [
@@ -428,11 +437,12 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
         ...(triage.size ? [`待定 ${book.count("triage")} 个，没开始：${[...triage].slice(0, 5).map(([where, list]) => `${where} ${list.length} 个`).join("，")}`] : []),
       ] };
     },
-    phone: issuePhone(board, id => book.get(id), card, detail, byHand),
+    phone: issuePhone(board, id => { sync(); return book.get(id); }, card, detail, byHand),
     page: {
       name: "看板",
       view: board,
       show: (item): BoardDetail | ArchivePage | Promise<RunSteps> => {
+        sync();
         if (item.startsWith("run?")) return stepsOf(new URLSearchParams(item.slice(4)), book, o.steps);
         if (item.startsWith("archive?")) {
           const params = new URLSearchParams(item.slice(8)), status = params.get("status");
@@ -473,6 +483,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
       },
     },
     outside(body, from) {
+      sync();
       const text = (key: string, max = 200) => { const value = body[key]; if (value === undefined || value === null) return undefined; if (typeof value !== "string" || value.length > max) throw new Refused(`${key} 没写对`); return value; };
       const draftOf = (raw: unknown): Omit<Draft, "after"> & { key?: string; after?: unknown[] } => {
         const given = raw as Record<string, unknown>, known = ["key", "title", "body", "project", "machine", "agent", "then", "after"];
@@ -542,9 +553,9 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
       { name: "look_issues", level: "look", description: "看 issue 看板。不写 issue 就列没完的；写了就看那一个的全文、来龙去脉和最近的结果。",
         params: Type.Object({ issue: O("看哪一个，例如 Issue #3"), status: Type.Optional(Type.Unsafe<Status>({ type: "string", enum: Object.keys(STATUS), description: "只列哪种：triage 待定，queued 排队，doing 在做，needs_user 等主人，done 完成，cancelled 取消" })), project: O("只列哪个项目的，写项目名，或者目录的一部分") }),
         preview: args => args.issue ? `看 ${display(args.issue)}` : "看 issue 看板",
-        run: async args => { try { return { ok: true, text: args.issue ? full(book.get(idOf(args.issue))) : lines(args.status, args.project) }; } catch (error) { if (error instanceof Refused) return { ok: false, text: error.message }; throw error; } } },
+        run: async args => { try { sync(); return { ok: true, text: args.issue ? full(book.get(idOf(args.issue))) : lines(args.status, args.project) }; } catch (error) { if (error instanceof Refused) return { ok: false, text: error.message }; throw error; } } },
       { name: "save_issue", level: "look", mainOnly: true, own: () => true,
-        description: "把一个项目里要做的事建成 issue，或者改一个待定的。建出来停在待定，主人说做才会开始。用在：主人要攒着、要排着做的；一件大事拆成几个；别人提的、你自己看到的，值得做但主人还没说做。主人当面叫你马上做的一件事，直接用 job_code，不用建。建之前先看主人是不是已经在弄了（look_sessions），看有没有一样的。怎么拆、正文怎么写，看技能 issue-loop。",
+        description: "把一个项目里要做的事建成 issue，或者改一个待定的。建出来停在待定，主人说做才会开始。用在：主人要攒着、要排着做的；一件大事拆成几个；别人提的、你自己看到的，值得做但主人还没说做。主人叫你马上做的一件事，直接用 job_code，获准后会自动出现在看板上，别重复建。建之前先看主人是不是已经在弄了（look_sessions），看有没有一样的。怎么拆、正文怎么写，看技能 issue-loop。",
         params: Type.Object({ id: O("改哪一个，例如 Issue #3；新建就不填"), title: O("一行，写做完以后看得到的结果，新建必填"), project: O("哪个项目，新建必填。写眼前情况里的项目名；没登记的写目录，例如 ~/代码/网站"), machine: O("主人点名要在哪台电脑上做才写，写眼前情况里的名字。写项目名的不写它，就在主人定的那台做；写目录的不写它，就是玄武自己这台"),
           body: O("正文，新建必填，一定要有验收标准。做的人看不到你的对话，要知道的都写进去"), after: Type.Optional(Type.Array(Type.String(), { description: "要等哪几个完成，例如 [\"Issue #3\"]" })), agent: O("主人点名要谁做才写，例如 codex"),
           speed: Type.Optional(Type.Unsafe<Speed | "none">({ type: "string", enum: ["fast", "standard", "none"], description: "主人说这一个要快、用 fast 才写 fast，更费额度，只有 Codex 有；none 是照项目的" })),

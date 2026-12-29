@@ -6,6 +6,7 @@ import { checkEditedRemote } from "./changeRequest.ts";
 import { type ChangeRow, type EditReceipt, exacting, heldBack, type Request } from "./changeRow.ts";
 import type { ChangeFacts, ChangeTransport } from "./changeTypes.ts";
 import { branchName, halfDone, handedOver, lacks, startFacts, stopped } from "./handover.ts";
+import { direct } from "./agentDispatch.ts";
 import { already, gone, pushTrouble } from "./shipping.ts";
 
 /** 这几样过一会儿再看就好，不当成没做成。 */
@@ -80,7 +81,15 @@ export class ChangeLooks {
       if (there.ok && !lacks(receipt.said, there).length) { seen = there; ({ branch } = now); }
     }
     const candidate = handedOver({ start, seen, said: receipt.said, branch }), all = seen.commits, from = all.findIndex(one => candidate.commits!.includes(one));
-    candidate.outbound = await checkEditedRemote(transport, target, candidate, from < 0 ? [] : all.slice(from).map(one => one.oid), attempt.profile_json);
+    if (request.shipOnly && request.dispatch && (seen.commits.length || candidate.leftovers?.length))
+      return { candidate, start, reason: "只允许交付已有版本，但目录里出现了新改动，需核实实际交付内容" };
+    if (!request.dispatch) candidate.outbound = await checkEditedRemote(transport, target, candidate, from < 0 ? [] : all.slice(from).map(one => one.oid), attempt.profile_json);
+    else if (!direct(request) && start.remoteKey && from >= 0) {
+      const remote = await transport.changeRemote?.(target, candidate, start.remoteKey).catch(() => undefined);
+      if (!remote) candidate.outbound = "unknown";
+      else if (all.slice(from).some(one => one.oid === remote.head)) candidate.outbound = "changed";
+      else if (remote.head && remote.head !== start.head) candidate.otherRemoteHead = remote.head;
+    }
     return { candidate, start, reason: stopped(request.limit, receipt, candidate) };
   }
 

@@ -69,15 +69,22 @@ export function deliveryClient(options: Options) {
   }
   return {
     guard, handover,
+    async observe(target: ChangeTarget, facts: ChangeFacts, key?: string) {
+      if (!facts.head || !facts.branch || !facts.hasRemote) return;
+      const got = await remoteFacts(target, { remoteName: "origin", ref: facts.branch, oid: facts.head,
+        ...(key ? { expectedTargetKey: key, observeOnly: true } : { resolveOnly: true }) });
+      if (got.ok && got.identity.root === facts.root && got.identity.commonDir === facts.commonDir && got.identity.gitDir === facts.gitDir
+        && got.target.ref === facts.branch && (!key || key === got.target.targetKey)) return { key: got.target.targetKey, address: got.target.displayAddress, head: got.remoteBefore };
+    },
     async preflight(target: ChangeTarget, before: ChangeFacts, explain?: (why: string) => void) {
       const missing = (why: string) => { explain?.(why); return undefined; };
       if (!before.branch || !before.head) return missing("请先切到要推送的分支，确认已有提交");
       const branch = before.branch.replace(/^refs\/heads\//, ""), profiles = profilesFor(target.nodeId, before.root, before.branch);
-      if (!profiles.length) return missing(`${branch} 没有上线资料，请在项目的「推送和上线」里核对推送目标和上线方式`);
+      if (!profiles.length) return missing(`${branch}  旧任务缺少上线资料，请按这次的实际要求重新授权`);
       if (profiles.length !== 1) return missing(`${branch} 有多份上线资料，请先核对要发到哪个环境`);
       const profile = profiles[0];
-      if (profile.ref !== before.branch || profile.trigger === "unknown") return missing(`${branch} 的上线方式还没核清，请在项目的「推送和上线」里确认`);
-      if (profile.trigger !== "none" && !profile.riskAcknowledged) return missing(`${branch} 的上线风险还没确认，请在已配对的设备上确认`);
+      if (profile.ref !== before.branch || profile.trigger === "unknown") return missing(`${branch}  旧任务的上线方式还没核清，请重新授权`);
+      if (profile.trigger !== "none" && !profile.riskAcknowledged) return missing(`${branch} 旧授权没有确认上线风险，请按这次的要求重新授权`);
       const found = await remoteFacts(target, { remoteName: profile.remoteName, ref: profile.ref, oid: before.head, expectedTargetKey: profile.targetKey });
       if (!found.ok || found.remoteBefore === undefined || found.identity.root !== before.root ||
         found.identity.gitDir !== before.gitDir || found.identity.commonDir !== before.commonDir) return missing(`没能核对 ${branch} 的远端地址和版本，请检查推送目标和执行机的访问权限`);
@@ -98,7 +105,6 @@ export function deliveryClient(options: Options) {
       return {
         source,
         trusted: options.trusted,
-        acknowledgeRisk: (profile, device) => options.projects()?.acknowledgeReleaseRisk(profile, device) === true,
         profile(input, kind) {
           const profiles = profilesFor(input.nodeId, input.repository.root, input.repository.branch);
           const profile = profiles.length === 1 ? profiles[0] : undefined;

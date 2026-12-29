@@ -7,7 +7,7 @@ import type { ReviewLink } from "./reviewTypes.ts";
 export type ChangeLimit = "local" | "commit" | "push" | "deploy";
 /** 开工时的样子。dirty 只有接手和复测才逐个文件比；别的活只记没提交的名字，用来告诉主人，不用来挡。 */
 export type ChangeFacts = GitIdentity & {
-  hasRemote: boolean; dirty?: DirtyFile[]; loose?: LooseFile[]; looseTotal?: number; at?: number;
+  remoteKey?: string; remoteAddress?: string; hasRemote: boolean; dirty?: DirtyFile[]; loose?: LooseFile[]; looseTotal?: number; at?: number;
   /** 这件活的提交从哪个往后算，null 是从头。 */ base?: string | null; /** 这一轮开工时，base 往后已经有的提交。 */ seen?: string[];
   /** 里头前几轮已经认下、算这件活的。 */ own?: string[]; /** 上一轮留在目录里、还没提交的。 */ half?: string[];
 };
@@ -26,6 +26,8 @@ export interface ChangeTransport {
   changeHandover(target: ChangeTarget, fields?: HandoverFields): Promise<HandoverResult>;
   /** facts.head 这个提交要是推上去会怎样。没登记、没查成就不返回。 */
   changePreflight?(target: ChangeTarget, facts: ChangeFacts, explain?: (why: string) => void): Promise<Preflight | undefined>;
+  /** 在原执行机读实际推送目标。开工前只记地址指纹，交活后再查远端版本。 */
+  changeRemote?(target: ChangeTarget, facts: ChangeFacts, key?: string): Promise<{ key: string; address: string; head?: string | null } | undefined>;
   remoteChanges?: {
     supports(nodeId: string): boolean;
     start(input: ChangeStart): Promise<ChangeReceipt>;
@@ -41,6 +43,8 @@ export interface ChangeBinding {
   before: ChangeFacts;
   limit: ChangeLimit;
   author?: ChangeAuthor;
+  send?: "push" | "deploy";
+  shipOnly?: true;
 }
 export interface OriginalSessionGuard { id: string; agent: string; checkpoint: string }
 export interface ChangeAuthor { jobRef: string; agent: string; thread: string }

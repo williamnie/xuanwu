@@ -3,22 +3,19 @@
 import { t, zh, locale, machineName } from "./i18n.ts";
 import type { Field, ProjectCard, ProjectDetail, ProjectRow, ProjectsView } from "../packages/projects/projects.ts";
 import { button, clockText, dayText, icon, type Kid, note, prose, tag } from "./dom.ts";
-import { releaseSettings } from "./releaseSettings.ts";
 
-/** 项目资料和设置共用原有的编辑与授权操作。 */
+/** 项目资料和设置共用编辑操作。 */
 const fields = (): Array<[Field, string, string]> => [["about", t("aboutProject"), t("shortDescription")], ["aliases", t("aliasNames"), t("aliasHint")], ["envs", t("environments"), t("perLine")], ["deploy", t("deployment"), t("deploymentHint")], ["people", t("people"), t("privateNote")], ["notes", t("notes"), t("notesHint")]];
 
 export interface ProjectTools {
   send(body: Record<string, unknown>): Promise<boolean>;
   detail(id: number): Promise<ProjectDetail | undefined>;
-  release(body: Record<string, unknown>): Promise<Record<string, unknown> | undefined>;
 }
 
 export function projectEditor(tools: ProjectTools) {
   const profile = tag("div", "lab-profile"), settings = tag("div", "lab-profile");
   let view: ProjectsView, picked = 0, filled = "", card: ProjectCard | undefined;
   let editing = "", failed = false;
-  let release: HTMLElement | undefined;
 
   const set = async (one: ProjectRow, change: Record<string, unknown>) => {
     const key = editing;
@@ -61,7 +58,7 @@ export function projectEditor(tools: ProjectTools) {
   function fill() {
     const one = view.projects.find(row => row.id === picked);
     if (!one) return;
-    const text = locale() + JSON.stringify([one, view.agents, editing, card, !!release, failed]);
+    const text = locale() + JSON.stringify([one, view.agents, editing, card, failed]);
     if (text === filled || (editing && filled.startsWith(locale()) && !profile.hasAttribute("aria-busy"))) return;
     if (card || failed) profile.removeAttribute("aria-busy"); else profile.setAttribute("aria-busy", "true");
     const active = editing === "name" ? settings : profile;
@@ -72,7 +69,7 @@ export function projectEditor(tools: ProjectTools) {
       section(t("spaceManage"), editing === "name" ? editor(t("rename"), one.name, 1, value => set(one, { new_name: value.trim() }))
         : tag("div", "lab-actions", {}, edit("name", t("rename")),
           button(one.hidden ? t("showAgain") : t("hide"), () => set(one, { hidden: !one.hidden }), { small: true, title: t("hideHint") }))),
-      ...(one.places.length === 1 ? [] : [places(one)]), ...(release ? [release] : []));
+      ...(one.places.length === 1 ? [] : [places(one)]));
     profile.replaceChildren(tag("div", "lab-actions", {}, tag("h2", "", {}, t("spaceProfile")),
       button(t("draftProfile"), () => tools.send({ act: "draft", project: one.id }), { small: true, title: t("draftHint") })),
       ...(card ? fields().map(row => entry(one, row)) : failed ? [] : [note(t("loadingProfile"))]));
@@ -82,11 +79,10 @@ export function projectEditor(tools: ProjectTools) {
     }
   }
   return { profile, settings, show(next: ProjectsView, id: number, detail: ProjectDetail | undefined, missed: boolean) {
-    if (id !== picked) { picked = id; editing = filled = ""; release = undefined; }
+    if (id !== picked) { picked = id; editing = filled = ""; }
     view = next;
     card = detail?.card;
     failed = missed;
-    if (!release && detail?.releaseProfiles) release = releaseSettings(id, detail.releaseProfiles, tools.release);
     fill();
   } };
 }

@@ -3,8 +3,6 @@ import type { Worker } from "../../package.ts";
 import { parseRef, Refused } from "../../turn.ts";
 import { type ChangeRow, type EditReceipt, type Request, requestOf, terminal } from "./changeRow.ts";
 import type { ChangeAuthor, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
-import { startFacts } from "./handover.ts";
-import { changeScope } from "./changeRequest.ts";
 
 type Args = Record<string, unknown>;
 const same = (a: ChangeTarget, b: ChangeTarget) => a.nodeId === b.nodeId && a.cwd === b.cwd;
@@ -89,25 +87,5 @@ export class ChatChanges {
       if (job && input.resume?.jobRef === job && row.candidate_id)
         throw new Refused(`${job} 已经接着做过了，请先看 J${row.job_id} 的结果`);
     }
-  }
-
-  /** 上一次没过发布预检：先看现在是否已补齐。只读复核不替代真正开工前的检查。 */
-  async checkRetry(args: Args, todo?: number, words = "") {
-    if (todo === undefined || !["push", "deploy"].includes(String(args.then))) return;
-    const { limit } = changeScope(String(args.task), words, args.then, args.shipOnly === true);
-    if (limit !== "push" && limit !== "deploy") return;
-    const target = this.target(args);
-    const old = this.core.store.all<ChangeRow>(`
-      select d.* from deliveries d join jobs j on j.id=d.job_id join delivery_attempts a on a.attempt_id=d.attempt_id
-      where j.todo=? and d.kind='change' and d.phase='blocked' and a.baseline_json is null
-        and json_extract(d.request_json,'$.source')='chat' and json_extract(d.request_json,'$.limit') in ('deploy','push')
-        and a.node_id=? order by d.rowid desc`, todo, target.nodeId).find(row => this.path(requestOf(row).target) === this.path(target));
-    if (!old) return;
-    const seen = await this.transport.changeHandover(target);
-    if (!seen.ok) throw new Refused(`还没法核实 J${old.job_id} 的仓库，请先检查原来的电脑和项目`);
-    if (!seen.hasRemote) return;
-    let reason = "还没核清推送目标和上线方式";
-    const found = await this.transport.changePreflight?.(target, startFacts(seen, seen.repository.head), why => { reason = why; });
-    if (!found) throw new Refused(`J${old.job_id} 还没能开工。${reason}。条件没变，不要重复派`);
   }
 }
