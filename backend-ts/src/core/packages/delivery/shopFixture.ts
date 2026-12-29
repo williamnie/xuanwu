@@ -51,6 +51,7 @@ export type Workshop = ReturnType<typeof workshop>;
 /** 假代码 AI 的一轮。返回的就是它最后说的话。 */
 export interface Round { n: number; prompt: string; repo: Workshop; ran(command?: string, code?: number | null): void }
 export interface ShopOptions {
+  readOnly?: boolean;
   /** 旧版已批准的交付，继续走原来的两段流程。 */ legacy?: boolean;
   ai(round: Round): string | Promise<string>;
   /** 开工以前仓库里已经有的。 */ before?(repo: Workshop): void;
@@ -77,7 +78,7 @@ export async function openShop(o: ShopOptions) {
   const asks: Ask[] = [], orders: string[] = [], pushed: string[] = [];
   const online = { version: "" };
   let lab: Bench | undefined;
-  const coder: Coder = { id: o.agent ?? "codex", name: "假代码 AI", strictResume: o.agent !== "claude", run(job) {
+  const coder: Coder = { id: o.agent ?? "codex", name: "假代码 AI", readOnly: () => !!o.readOnly, strictResume: o.agent !== "claude", run(job) {
     const work = async () => {
       if (job.prompt.includes("这次唯一批准的操作")) {
         await job.beforeContinuation?.();
