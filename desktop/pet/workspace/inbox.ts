@@ -17,7 +17,8 @@ import { answerSubject } from "../../../backend-ts/src/core/web/answerSubject.ts
 import { subject, subjectError } from "../../../backend-ts/src/core/web/reviewPanel.ts";
 import { subjectNotices, type SubjectNotice } from "../../../backend-ts/src/core/web/subjectNotices.ts";
 import type { AppSubjects } from "../../../backend-ts/src/app/appSubjectsContract.ts";
-import { t } from "../../../backend-ts/src/core/web/i18n.ts";
+import { localize, t } from "../../../backend-ts/src/core/web/i18n.ts";
+import { ui } from "./ui.ts";
 import { action, type Go } from "./views.ts";
 
 // 从最近完成进入时，在待办页展开选中的结果。
@@ -32,19 +33,15 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
   const summary = tag("summary"),
     tracking = tag("div");
   const more = tag("details", "tracking", {}, summary, tracking);
-  const add = owner.root.querySelector<HTMLButtonElement>("header .ds-icon-btn")!;
+  const add = owner.toggle;
+  const heading = tag("h1"), addLabel = tag("span");
   add.className = "action solid";
-  add.append("添加待办");
-  // 新增的始终是今天的待办，避免在其他日期里保存后看不到它。
-  const today = owner.root.querySelector<HTMLButtonElement>("header .lab-actions button")!;
-  add.addEventListener("click", () => {
-    if (add.getAttribute("aria-expanded") === "true" && today.getAttribute("aria-pressed") !== "true") today.click();
-  });
+  add.append(addLabel);
   const root = tag(
     "section",
     "inbox",
-    { "aria-label": "待办" },
-    tag("header", "line", {}, tag("h1", "", {}, "待办"), date, add),
+    {},
+    tag("header", "line", {}, heading, date, add),
     result,
     slot,
     pending,
@@ -53,6 +50,10 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     snoozed.root,
     more,
   );
+  localize(() => {
+    heading.textContent = root.ariaLabel = ui("待办", "To-dos");
+    addLabel.textContent = t("ownerCreate");
+  });
   const halt = (ref: string) => button(t("stop"), () => stop(ref), { icon: "circle-stop", small: true });
   const open = (label: string, path: string) => button(label, async () => go(path), { small: true });
   const reply = (ref: string, title: string) => button(t("answer"), async () => answer(ref + " " + title), { small: true });
@@ -60,7 +61,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
 
   function drawNotices(items: SubjectNotice[]) {
     paint(notices, items, () => items.map(({ key, title, question, session }) => {
-      const kind = session ? "Agent 会话" : key.startsWith("delivery:") ? "核对交付" : "提醒";
+      const kind = session ? ui("Agent 会话", "Agent session") : key.startsWith("delivery:") ? ui("核对交付", "Check delivery") : t("reminder");
       const card = requestCard(t("needsYou"), "warn", kind, title, [
         question !== title && note(question),
         key.startsWith("card:approval:session:") && note(t("sessionReplyApproval")),
@@ -82,7 +83,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     }
     if (version === s.subjectsVersion) return;
     const current = version = s.subjectsVersion;
-    paint(notices, "loading", () => [note("正在读取待办…")]);
+    paint(notices, "loading", () => [note(ui("正在读取待办…", "Loading to-dos…"))]);
     void subject<AppSubjects>("/api/subjects").then(({ rows }) => {
       if (version === current) drawNotices(subjectNotices(rows));
     }).catch((error) => {
@@ -103,11 +104,11 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
           "div",
           "line",
           {},
-          note(todo ? "已完成 · " + when(todo.at) : "已不在最近完成中"),
-          action("收起", () => go("home"), "chevron-up"),
+          note(todo ? ui("已完成", "Completed") + " · " + when(todo.at) : ui("已不在最近完成中", "No longer in recent results")),
+          action(t("collapse"), () => go("home"), "chevron-up"),
         ),
         todo && tag("h2", "", {}, todo.title),
-        todo && (todo.known.trim() ? prose(todo.known) : note("没有附加说明。")),
+        todo && (todo.known.trim() ? prose(todo.known) : note(ui("没有附加说明。", "No additional notes."))),
       ];
     });
     date.textContent = dayText(now);
@@ -160,7 +161,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     const alarms = s.alarms.filter((a) => !a.paused);
     const count = h.doing.length + h.todos.length + h.queued + alarms.length;
     more.hidden = !count;
-    summary.textContent = "跟进与提醒 · " + count;
+    summary.textContent = ui("跟进与提醒", "Follow-ups and reminders") + " · " + count;
     const line = (title: string, detail: string, ref?: string, path?: string) =>
       tag(
         "div",

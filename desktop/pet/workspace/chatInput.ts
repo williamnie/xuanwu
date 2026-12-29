@@ -1,3 +1,4 @@
+import { ui } from "./ui.ts";
 import type { ModelView } from "../../../backend-ts/src/core/web/models.ts";
 import { submitOnEnter } from "./agentConversation.ts";
 
@@ -33,7 +34,7 @@ export function chatKeys(menu: (e: KeyboardEvent) => boolean, submit: () => void
 export type ModelOption = ReturnType<typeof modelOptions>[number];
 
 export function modelOptions({ main, choices, keys }: Pick<ModelView, "main" | "choices" | "keys">) {
-  const names = new Map(keys.map((k) => ["key:" + k.provider, k.name + (k.hasKey ? " · 按量付费" : "")]));
+  const names = new Map(keys.map((k) => ["key:" + k.provider, k.name + (k.hasKey ? ui(" · 按量付费", " · Pay as you go") : "")]));
   function option(choice: ModelView["main"], disabled = false) {
     const { provider, model } = choice;
     const source = names.get(provider) ?? (provider === "openai" ? "ChatGPT" : "Codex");

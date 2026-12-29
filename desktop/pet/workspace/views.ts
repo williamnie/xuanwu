@@ -1,5 +1,7 @@
+import { ui } from "./ui.ts";
+import { petStatus } from "./petStatus.ts";
 import { tag, paint, note, icon, type State, type Kid } from "../../../backend-ts/src/core/web/dom.ts";
-import { machineName } from "../../../backend-ts/src/core/web/i18n.ts";
+import { localize, machineName } from "../../../backend-ts/src/core/web/i18n.ts";
 import { addProject } from "../../../backend-ts/src/core/web/addProject.ts";
 import { homeOf } from "../../../backend-ts/src/core/web/homeRows.ts";
 import type { Board } from "../../../backend-ts/src/core/packages/issues/issues.ts";
@@ -35,7 +37,7 @@ export function row(title: string, click: () => unknown, tail: Kid = null, glyph
 export function add(s: State, go: Go) {
   const v = projects(s);
   if (!v?.canAddWithDefaults) {
-    report("中枢暂不支持添加项目，请检查项目插件或中枢版本。");
+    report(ui("中枢暂不支持添加项目，请检查项目插件或中枢版本。", "Cannot add projects. Check the project plugin and hub version."));
     return;
   }
   addProject(
@@ -63,6 +65,10 @@ export function directory(go: Go, newTask: (name: string) => void) {
     lastLoad = 0,
     showHidden = false,
     state: State;
+  localize(() => {
+    query.placeholder = ui("搜索项目或目录", "Search projects or directories");
+    active = -1;
+  });
   function catalog() {
     const source = projects(state);
     if (!source) return;
@@ -80,7 +86,7 @@ export function directory(go: Go, newTask: (name: string) => void) {
         "div",
         "project-grid project-legend",
         {},
-        ...["项目", "默认执行设备", "Code Agent", "未完成"].map((t) => tag("span", "", {}, t)),
+        ...[ui("项目", "Project"), ui("默认执行设备", "Default computer"), "Code Agent", ui("未完成", "Open tasks")].map((t) => tag("span", "", {}, t)),
       ),
       ...found.map((p) => {
         const loc = p.place ?? (p.places.length === 1 ? p.places[0] : null);
@@ -91,8 +97,8 @@ export function directory(go: Go, newTask: (name: string) => void) {
             "div",
             "cut",
             {},
-            tag("strong", "cut", {}, p.name + (p.hidden ? " · 已隐藏" : "")),
-            note(loc?.path || "选择默认目录"),
+            tag("strong", "cut", {}, p.name + (p.hidden ? ui(" · 已隐藏", " · Hidden") : "")),
+            note(loc?.path || ui("选择默认目录", "Choose a default directory")),
           ),
         );
         return tag(
@@ -100,13 +106,13 @@ export function directory(go: Go, newTask: (name: string) => void) {
           "project-grid",
           {},
           body,
-          tag("span", "cut", {}, loc ? machineName(loc.machine) : "未设置"),
-          tag("span", "cut", {}, source.agents.find((a) => a.id === p.agent)?.name ?? p.agent ?? "跟随默认"),
-          action((counts.get(p.id) ?? 0) + " 项", () => go("issues@" + p.id)),
-          mini("项目设置", "settings", () => go("settings/projects/" + p.id)),
+          tag("span", "cut", {}, loc ? machineName(loc.machine) : ui("未设置", "Not set")),
+          tag("span", "cut", {}, source.agents.find((a) => a.id === p.agent)?.name ?? p.agent ?? ui("跟随默认", "Use default")),
+          action((counts.get(p.id) ?? 0) + ui(" 项", " open"), () => go("issues@" + p.id)),
+          mini(ui("项目设置", "Project settings"), "settings", () => go("settings/projects/" + p.id)),
         );
       }),
-      !found.length && note("没有匹配的项目。"),
+      !found.length && note(ui("没有匹配的项目。", "No matching projects.")),
     ]);
   }
   query.oninput = catalog;
@@ -119,9 +125,9 @@ export function directory(go: Go, newTask: (name: string) => void) {
     sessions.replaceChildren(
       ...(found?.length
         ? found.map((s) =>
-            row(s.title, () => go("remote/" + encodeURIComponent(s.subject_key ?? s.id)), note(s.agent + " · " + s.machine)),
+            row(s.title, () => go("remote/" + encodeURIComponent(s.subject_key ?? s.id)), note(s.agent + " · " + machineName(s.machine))),
           )
-        : [note(found ? "这个项目还没有关联会话。" : "会话暂时不可用。")]),
+        : [note(found ? ui("这个项目还没有关联会话。", "No sessions for this project.") : ui("会话暂时不可用。", "Sessions unavailable."))]),
     );
   }
   return {
@@ -130,15 +136,15 @@ export function directory(go: Go, newTask: (name: string) => void) {
       state = s;
       const v = projects(s);
       if (!v) {
-        root.replaceChildren(note("请先在设置中启用项目插件。"));
+        root.replaceChildren(note(ui("请先在设置中启用项目插件。", "Enable the projects plugin in Settings first.")));
         active = -1;
         return;
       }
       if (!id) {
         if (active !== 0 || !root.contains(rows)) {
-          const reveal = action("显示已隐藏", () => {
+          const reveal = action(showHidden ? ui("只看使用中", "Active only") : ui("显示已隐藏", "Show hidden"), () => {
             showHidden = !showHidden;
-            reveal.textContent = showHidden ? "只看使用中" : "显示已隐藏";
+            reveal.ariaLabel = reveal.title = reveal.textContent = showHidden ? ui("只看使用中", "Active only") : ui("显示已隐藏", "Show hidden");
             catalog();
           });
           root.replaceChildren(
@@ -149,7 +155,7 @@ export function directory(go: Go, newTask: (name: string) => void) {
               query,
               spacer(),
               reveal,
-              action("添加项目", () => add(state, go), "plus", "solid"),
+              action(ui("添加项目", "Add project"), () => add(state, go), "plus", "solid"),
             ),
             rows,
           );
@@ -160,13 +166,13 @@ export function directory(go: Go, newTask: (name: string) => void) {
       }
       const p = v.projects.find((x) => x.id === id);
       if (!p) {
-        root.replaceChildren(note("项目不存在或正在刷新。"));
+        root.replaceChildren(note(ui("项目不存在或正在刷新。", "Project unavailable or refreshing.")));
         active = -1;
         return;
       }
       const all = issues(s).filter((t) => t.projectId === id);
       if (active !== id) {
-        sessions.replaceChildren(note("正在读取会话…"));
+        sessions.replaceChildren(note(ui("正在读取会话…", "Loading sessions…")));
         lastLoad = 0;
         active = id;
       }
@@ -177,10 +183,10 @@ export function directory(go: Go, newTask: (name: string) => void) {
           "div",
           "line",
           {},
-          action("全部项目", () => go("projects"), "arrow-left"),
+          action(ui("全部项目", "All projects"), () => go("projects"), "arrow-left"),
           spacer(),
-          action("项目设置", () => go("settings/projects/" + id), "settings"),
-          action("新建任务", () => newTask(p.name), "plus", "solid"),
+          action(ui("项目设置", "Project settings"), () => go("settings/projects/" + id), "settings"),
+          action(ui("新建任务", "New task"), () => newTask(p.name), "plus", "solid"),
         ),
         tag("h2", "", {}, icon("folder", 16), p.name),
         note(p.about),
@@ -202,9 +208,9 @@ export function directory(go: Go, newTask: (name: string) => void) {
           "h3",
           "line",
           {},
-          "关联任务",
+          ui("关联任务", "Related tasks"),
           spacer(),
-          action("在看板中查看", () => go("issues@" + id), "columns-3"),
+          action(ui("在看板中查看", "View on board"), () => go("issues@" + id), "columns-3"),
         ),
         ...all.map((t) =>
           row(
@@ -212,25 +218,25 @@ export function directory(go: Go, newTask: (name: string) => void) {
             () => go("issues/" + t.id),
             note(
               {
-                triage: "待处理",
-                queued: "排队中",
-                doing: "进行中",
-                needs_user: "待确认",
-                done: "已完成",
-                cancelled: "已取消",
+                triage: ui("待处理", "Triage"),
+                queued: ui("排队中", "Queued"),
+                doing: ui("进行中", "In progress"),
+                needs_user: ui("待确认", "Needs review"),
+                done: ui("已完成", "Done"),
+                cancelled: ui("已取消", "Cancelled"),
               }[t.status],
             ),
             note(t.ref),
           ),
         ),
-        !all.length && note("还没有任务。"),
+        !all.length && note(ui("还没有任务。", "No tasks yet.")),
         tag(
           "h3",
           "line",
           {},
-          "关联会话",
+          ui("关联会话", "Related sessions"),
           spacer(),
-          action("查看 Agents", () => go("remote@" + id), "square-terminal"),
+          action(ui("查看 Agents", "View agents"), () => go("remote@" + id), "square-terminal"),
         ),
       ]);
       if (Date.now() - lastLoad > 15000) void related(id);
@@ -240,7 +246,7 @@ export function directory(go: Go, newTask: (name: string) => void) {
 
 export function activity(list: HTMLElement, completed: HTMLElement, s: State, go: Go, route: string) {
   const h = homeOf(s, Date.now() + s.skew);
-  const busy = () => tag("span", "spinner", { title: "正在进行" });
+  const busy = () => tag("span", "spinner", { title: ui("正在进行", "In progress") });
   const open = (ref: string) => () => go("focus/" + ref);
   const links = h.delivered.map((result) => ({
     title: result.title,
@@ -253,7 +259,7 @@ export function activity(list: HTMLElement, completed: HTMLElement, s: State, go
   paint(completed, [links, route], () =>
     links.length
       ? [
-          tag("h3", "group", { title: "近 7 天最新的 3 条工作结果" }, "最近完成"),
+          tag("h3", "group", { title: ui("近 7 天最新的 3 条工作结果", "Three most recent results from the past week") }, ui("最近完成", "Recently completed")),
           ...links.map(({ title, path, label, issue, icon: glyph }) => {
             const source = issue ? "Issue #" + issue : label;
             const b = row(title, () => go(path), note(source), icon(glyph, 15));
@@ -267,14 +273,14 @@ export function activity(list: HTMLElement, completed: HTMLElement, s: State, go
   paint(list, [h, s.waiting, s.asks, s.grants, s.jobs.map((j) => j.kind)], () => {
     const group = (label: string, items: HTMLElement[]) => (items.length ? [tag("h3", "group", {}, label), ...items] : []);
     return [
-      ...group("等你决定", [
-        ...s.asks.map((a) => row(a.text, open(a.ref), note("待确认"))),
-        ...s.grants.filter((g) => g.state === "card").map((g) => row(g.text, open(g.ref), note("授权"))),
-        ...s.waiting.filter((a) => a.kind !== "started").map((a) => row(a.text, open(a.ref), note("待确认"))),
-        ...h.questions.map((t) => row(t.title, open(t.ref), note("待答复"))),
+      ...group(ui("等你决定", "Needs your input"), [
+        ...s.asks.map((a) => row(a.text, open(a.ref), note(ui("待确认", "Needs review")))),
+        ...s.grants.filter((g) => g.state === "card").map((g) => row(g.text, open(g.ref), note(ui("授权", "Permission")))),
+        ...s.waiting.filter((a) => a.kind !== "started").map((a) => row(a.text, open(a.ref), note(ui("待确认", "Needs review")))),
+        ...h.questions.map((t) => row(t.title, open(t.ref), note(ui("待答复", "Awaiting reply")))),
         ...h.issues.map((t) => row(t.title, () => go("issues/" + t.id), note(t.ref))),
       ]),
-      ...group("玄武在跟进", [
+      ...group(ui("玄武在跟进", "Following up"), [
         ...h.doing.map((j) => {
           const helper = helperLabel(s.jobs.find((job) => job.ref === j.ref)?.kind ?? "");
           const path = j.issue ? "issues/" + j.issue : "focus/" + j.ref;
@@ -297,8 +303,14 @@ export function activity(list: HTMLElement, completed: HTMLElement, s: State, go
   });
 }
 
+const skinNames: Record<string, string> = {
+  "turtle-cyber": "Cyber turtle", "turtle-pixel": "Pixel turtle", "turtle-chibi": "Sticker turtle",
+  "cat-pixel": "Pixel cat", "terminal-bot": "Mini terminal", "spirit-ghost": "Headphone ghost",
+};
+
 interface PetState {
   canPair: boolean;
+  paired: boolean;
   visible: boolean;
   roam: boolean;
   quiet: boolean;
@@ -311,27 +323,27 @@ export async function pet(command?: object): Promise<PetState> {
     "/desktop/pet",
     command ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command) } : {},
   );
-  if (!res.ok) throw new Error("桌宠不可用");
+  if (!res.ok) throw new Error(ui("桌宠不可用", "Desktop pet unavailable"));
   return res.json();
 }
 export function petPanel() {
   function pairHere() {
     if (pairing) return;
-    const title = tag("input", "ds-input", { required: "", maxlength: "40", value: "本机桌宠", "aria-label": "桌宠名称" });
-    const send = tag("button", "ds-btn ds-btn--primary", { type: "submit" }, "确认配对");
+    const title = tag("input", "ds-input", { required: "", maxlength: "40", value: ui("本机桌宠", "Local desktop pet"), "aria-label": ui("桌宠名称", "Pet name") });
+    const send = tag("button", "ds-btn ds-btn--primary", { type: "submit" }, ui("确认配对", "Confirm pairing"));
     const form: HTMLFormElement = tag(
       "form",
       "lab-gate",
       {},
-      tag("h2", "", {}, "配对本机桌宠"),
-      note("配对后，这只桌宠可以代你发消息、批准操作。"),
+      tag("h2", "", {}, ui("配对本机桌宠", "Pair local desktop pet")),
+      note(ui("配对后，这只桌宠可以代你发消息、批准操作。", "This pet will be able to send messages and approve actions on your behalf.")),
       title,
       tag(
         "div",
         "lab-actions",
         {},
         send,
-        action("取消", () => dialog.close()),
+        action(ui("取消", "Cancel"), () => dialog.close()),
       ),
     );
     const dialog: HTMLDialogElement = tag("dialog", "desk-dialog", {}, form);
@@ -343,11 +355,8 @@ export function petPanel() {
       pairing = true;
       try {
         if (await ask("pair-here", { name })) {
-          report("已配对。桌宠将在 15 秒内连接。");
+          pairedNow = true;
           await refresh();
-          setTimeout(() => {
-            if (!root.hidden) void refresh();
-          }, 16000);
         }
       } finally {
         pairing = false;
@@ -358,47 +367,74 @@ export function petPanel() {
     dialog.showModal();
     title.select();
   }
-  let pairing = false;
+  let pairing = false, pairedNow = false, active = false, changing = false;
+  let timer: number;
   const root = tag("section", "directory pets");
   let ticket = 0;
+  function visible(on: boolean) {
+    if (on === active) return;
+    active = on;
+    if (on) void refresh();
+    else {
+      clearTimeout(timer);
+      pairedNow = false;
+    }
+  }
   async function refresh(command?: object) {
+    if (!active || changing || (!command && document.hidden)) return;
+    clearTimeout(timer);
     const n = ++ticket;
+    changing = !!command;
     try {
       const p = await pet(command);
-      if (n !== ticket) return;
+      if (n !== ticket || !active) return;
+      if (!p.paired) pairedNow = false;
       const setting = (key: "visible" | "quiet" | "roam", title: string) =>
         row(
           title,
           () => refresh({ action: key, enabled: !p[key] }),
           tag("span", "switch", { role: "switch", "aria-checked": String(p[key]) }),
         );
-      root.replaceChildren(
-        tag("h2", "", {}, "桌宠"),
-        note((p.connection.state === "online" ? "已连接" : p.connection.message || "等待连接") + " · ⌘⌥Space 唤出输入框"),
-        ...(p.canPair ? [action("配对本机桌宠", pairHere, "plus", "solid")] : []),
-        setting("visible", "显示桌宠"),
-        setting("roam", "自由巡游"),
-        setting("quiet", "暂停打扰"),
-        tag("h3", "", {}, "外观"),
+      paint(root, [p, pairedNow], () => [
+        tag("h2", "", {}, ui("桌宠", "Desktop pet")),
+        pairedNow && tag("p", "pair-success", { role: "status" },
+          ui("已配对。可以在工作台审批了。", "Paired. You can now approve requests in the workspace.")),
+        note(petStatus(p) + ui(" · ⌘⌥Space 唤出输入框", " · ⌘⌥Space to open the input box")),
+        p.canPair && action(ui("配对本机桌宠", "Pair local desktop pet"), pairHere, "plus", "solid"),
+        setting("visible", ui("显示桌宠", "Show desktop pet")),
+        setting("roam", ui("自由巡游", "Roam freely")),
+        setting("quiet", ui("暂停打扰", "Do not disturb")),
+        tag("h3", "", {}, ui("外观", "Appearance")),
         tag(
           "div",
           "skins",
           {},
           ...p.skins.map((s) => {
-            const b = action(s.Label, () => refresh({ action: "skin", skin: s.ID }));
+            const b = action(ui(s.Label, skinNames[s.ID] ?? s.Label), () => refresh({ action: "skin", skin: s.ID }));
             b.setAttribute("aria-pressed", String(p.skin === s.ID));
             b.prepend(tag("img", "", { src: "/pets/" + s.ID + ".png", alt: "" }));
             return b;
           }),
         ),
-        action("唤起桌宠输入框", () => refresh({ action: "summon" }), "message-circle", "solid"),
-      );
+        action(ui("唤起桌宠输入框", "Open pet chat"), () => refresh({ action: "summon" }), "message-circle", p.canPair ? "" : "solid"),
+      ]);
     } catch {
-      root.replaceChildren(
-        note("无法连接桌宠。"),
-        action("重试", () => refresh()),
-      );
+      if (n !== ticket || !active) return;
+      paint(root, "failed", () => [
+        note(ui("无法连接桌宠。", "Could not connect to the desktop pet.")),
+        action(ui("重试", "Retry"), () => refresh()),
+      ]);
+    } finally {
+      if (n === ticket) {
+        changing = false;
+        // 仅在桌宠设置页可见时核对状态。晚到的查询不能盖过用户操作。
+        if (active && !document.hidden) timer = window.setTimeout(() => void refresh(), 2500);
+      }
     }
   }
-  return { root, refresh };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(timer);
+    else void refresh();
+  });
+  return { root, refresh, visible };
 }

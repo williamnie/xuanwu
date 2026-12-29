@@ -1,3 +1,5 @@
+import { localize, locale } from "../../../backend-ts/src/core/web/i18n.ts";
+import { ui } from "./ui.ts";
 import { tag, note, paint, prose, icon, clockText, type State } from "../../../backend-ts/src/core/web/dom.ts";
 import { transcript } from "../../../backend-ts/src/core/web/talk.ts";
 import { stepWords } from "../../../backend-ts/src/core/web/steps.ts";
@@ -38,6 +40,12 @@ export function timeline(go: Go) {
     focusID = 0,
     follow = true,
     latest: State;
+  localize(() => {
+    days.querySelector("summary")!.lastChild!.textContent = ui("聊天记录", "Chat history");
+    root.ariaLabel = ui("玄武对话", "Xuanwu chat");
+    contextDay = "";
+    previous.replaceChildren();
+  });
   const bottom = () => {
     follow = true;
     root.scrollTop = root.scrollHeight;
@@ -49,12 +57,12 @@ export function timeline(go: Go) {
     days.hidden = !past.length && !failed && !loading;
     paint(entries, [past, today, selected, more, failed, loading], () => [
       ...past.map(({ day, count }) => {
-        const b = row(dayLabel(day, today), () => go("chat/" + day), note(count + " 条"));
+        const b = row(dayLabel(day, today), () => go("chat/" + day), note(count + ui(" 条", count === 1 ? " message" : " messages")));
         b.dataset.day = day;
         if (selected === day) b.setAttribute("aria-current", "page");
         return b;
       }),
-      loading ? note("正在读取…") : failed || more ? action(failed ? "重新读取" : "更早的对话", dates) : null,
+      loading ? note(ui("正在读取…", "Loading…")) : failed || more ? action(failed ? ui("重新读取", "Retry") : ui("更早的对话", "Earlier chats"), dates) : null,
     ]);
   }
   async function dates() {
@@ -86,7 +94,7 @@ export function timeline(go: Go) {
         "div",
         "day-title",
         {},
-        action(dayLabel(day, today) + " · 查看完整记录", () => go("chat/" + day)),
+        action(dayLabel(day, today) + ui(" · 查看完整记录", " · View full chat"), () => go("chat/" + day)),
       ),
       ...view.draw(result.talk.slice(-contextSize)),
     );
@@ -125,16 +133,16 @@ export function timeline(go: Go) {
       "day-title",
       {},
       dayLabel(active, latest.today),
-      old ? action("回到最新", () => go("chat"), "arrow-right") : null,
+      old ? action(ui("回到最新", "Back to latest"), () => go("chat"), "arrow-right") : null,
     );
     log.replaceChildren(header, ...view.draw(records, error));
     if (!records.length) {
       if (!old && previous.childElementCount) log.replaceChildren();
-      else log.append(tag("div", "lab-empty", {}, old ? "当天没有可见记录" : "有什么事要交给玄武？"));
+      else log.append(tag("div", "lab-empty", {}, old ? ui("当天没有可见记录", "No messages for this day") : ui("有什么事要交给玄武？", "What can Xuanwu help with?")));
     }
     tail.replaceChildren();
     if (!old && latest.thinking?.from === "owner")
-      tail.append(note(latest.thinking.doing ? stepWords(latest.thinking.doing) : "正在思考…"));
+      tail.append(note(latest.thinking.doing ? stepWords(latest.thinking.doing) : ui("正在思考…", "Thinking…")));
     if (problem && !error) tail.append(tag("article", "lab-system", {}, prose(problem)));
     view.measure(log);
     if (focusID) {
@@ -158,7 +166,7 @@ export function timeline(go: Go) {
     const result = await read<{ talk: Line[] }>({ day });
     if (request !== loadID || active !== day) return;
     if (!result) {
-      const retry = action("读取完整记录失败，点此重试", () => {
+      const retry = action(ui("读取完整记录失败，点此重试", "Could not load the full chat. Retry"), () => {
         retry.remove();
         void full(day);
       });
@@ -175,7 +183,7 @@ export function timeline(go: Go) {
     const next = day || s.today;
     const old = next !== s.today;
     const changed = next !== active;
-    const signature = JSON.stringify([next, s.today, hit, ...(old ? [] : [s.talk, s.talkCount, s.thinking, s.problem])]);
+    const signature = JSON.stringify([locale(), next, s.today, hit, ...(old ? [] : [s.talk, s.talkCount, s.thinking, s.problem])]);
     if (key === signature) return;
     key = signature;
     if (changed) {
@@ -191,9 +199,9 @@ export function timeline(go: Go) {
     else if (changed) focusID = 0;
     if (old) {
       if (changed) {
-        log.append(note("正在读取…"));
+        log.append(note(ui("正在读取…", "Loading…")));
         void full(next);
-      } else if (hit) draw(false);
+      } else if (hit || records.length) draw(false);
       return;
     }
     if (changed && previous.childElementCount) view.measure(previous);
@@ -217,7 +225,7 @@ export function searchHistory(modal: HTMLDialogElement, results: HTMLElement, q:
   results.append(box);
   async function run(before = "") {
     if (!box.isConnected || !modal.open) return;
-    const loading = note("搜索对话中…");
+    const loading = note(ui("搜索对话中…", "Searching chat…"));
     box.append(loading);
     const response = await read<{ hits: Hit[]; more: boolean }>({ q, before });
     loading.remove();
@@ -229,7 +237,7 @@ export function searchHistory(modal: HTMLDialogElement, results: HTMLElement, q:
       });
       box.append(button);
     };
-    if (!response) return next("重试", before);
+    if (!response) return next(ui("重试", "Retry"), before);
     for (const hit of response.hits) {
       box.append(
         row(
@@ -242,8 +250,8 @@ export function searchHistory(modal: HTMLDialogElement, results: HTMLElement, q:
         ),
       );
     }
-    if (!response.hits.length && !before) box.append(note("没有匹配的对话"));
-    if (response.more && response.hits.length) next("更多结果", String(response.hits.at(-1)!.id));
+    if (!response.hits.length && !before) box.append(note(ui("没有匹配的对话", "No matching messages")));
+    if (response.more && response.hits.length) next(ui("更多结果", "More results"), String(response.hits.at(-1)!.id));
   }
   setTimeout(() => void run(), 180);
 }

@@ -392,9 +392,10 @@
   .appearance {
     padding: 10px 12px;
   }
-  .appearance h2,
+  .appearance h2 { display: none; }
   .appearance .line {
-    display: none;
+    flex-wrap: wrap;
+    margin-top: var(--space-2);
   }
 }
 #app .lab-settings-main:has(.appearance:not([hidden])) {
@@ -435,4 +436,30 @@
   .related-jobs {
     margin: 0 10px;
   }
+}
+
+.reply-reference {
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-light);
+  font-size: var(--text-base);
+}
+.reply-reference .cut { min-width: 0; }
+.matches h3 {
+  margin: var(--space-3) var(--space-2) var(--space-1);
+  font-size: var(--text-md);
+  color: var(--text-muted);
+}
+.pets .pair-success { color: var(--success); }
+
+/* 给英文桌宠入口留出单行位置，需处理时仍显示完整的悬停提示。 */
+:lang(en) .nav-foot .action:not(.mini) {
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+  white-space: nowrap;
+}
+:lang(en) .nav-foot .action:first-child {
+  justify-content: flex-start;
+  overflow: hidden;
 }

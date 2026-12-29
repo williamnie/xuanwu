@@ -1,3 +1,4 @@
+import { ui } from "./ui.ts";
 import { icon, paint, tag, type State } from "../../../backend-ts/src/core/web/dom.ts";
 import { popup } from "./agentSidebar.ts";
 import { modelOptions, type ModelOption } from "./chatInput.ts";
@@ -15,6 +16,7 @@ export function chatModel(update: () => void) {
   let fallback = "", switching = false;
 
   function show(s: Pick<State, "models" | "model">) {
+    panel.ariaLabel = ui("切换主脑模型", "Change main model");
     models = s.models;
     fallback = s.model;
     if (switching) return;
@@ -23,8 +25,8 @@ export function chatModel(update: () => void) {
     const sameName = active && options.some((o) => !o.selected && o.choice.model === active.choice.model);
     label.textContent = sameName ? active.label : active?.choice.model ?? fallback;
     trigger.disabled = !options.some((o) => !o.selected && !o.disabled);
-    trigger.title = (active?.label ?? fallback) + (trigger.disabled ? "（暂无其他模型）" : "（试通后，下轮生效）");
-    trigger.setAttribute("aria-label", "切换主脑模型，当前为 " + (active?.label ?? fallback));
+    trigger.title = (active?.label ?? fallback) + (trigger.disabled ? ui("（暂无其他模型）", " (No other models)") : ui("（试通后，下轮生效）", " (Applies next turn after a connection check)"));
+    trigger.setAttribute("aria-label", ui("切换主脑模型，当前为 ", "Change main model. Current model: ") + (active?.label ?? fallback));
     paint(panel, options, () => {
       close();
       const groups = new Map<string, HTMLElement>();
@@ -54,7 +56,7 @@ export function chatModel(update: () => void) {
     const target = options.find((o) => o.choice.provider === main.provider && o.choice.model === main.model);
     if (trigger.disabled || !target || target.disabled || target.selected) return;
     switching = trigger.disabled = true;
-    label.textContent = "切换中…";
+    label.textContent = ui("切换中…", "Switching…");
     update();
     try {
       if (await post("models", { main }) && models) models = { ...models, main };

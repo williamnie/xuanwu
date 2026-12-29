@@ -3,11 +3,11 @@ import { chatAlerts } from "../../../backend-ts/src/core/web/chatAlerts.ts";
 import { badgeText, chatIndicator } from "../../../backend-ts/src/core/web/chatUnread.ts";
 import { relatedTasks } from "./relatedTasks.ts";
 import { tag, note, paint, icon, type State } from "../../../backend-ts/src/core/web/dom.ts";
-import { setLanguage, preference, currentLanguage } from "../../../backend-ts/src/core/web/i18n.ts";
+import { setLanguage, preference, currentLanguage, localize } from "../../../backend-ts/src/core/web/i18n.ts";
 import { boardPanel } from "../../../backend-ts/src/core/web/board.ts";
 import { agentPanel } from "./agents.ts";
 import { settingsPanel, settingsRoute, needsAttention } from "../../../backend-ts/src/core/web/settings.ts";
-import { newIssue, type CreateIssue } from "../../../backend-ts/src/core/web/newIssue.ts";
+import type { CreateIssue } from "../../../backend-ts/src/core/web/newIssue.ts";
 import { inbox } from "./inbox.ts";
 import { dailyPanel } from "../../../backend-ts/src/core/web/daily.ts";
 import { reviewResultPanel } from "../../../backend-ts/src/core/web/reviewPanel.ts";
@@ -15,10 +15,12 @@ import { watchResultPanel } from "../../../backend-ts/src/core/web/sessionWatch.
 import { followupPanel } from "../../../backend-ts/src/core/web/followup.ts";
 import { takeoverResultPanel } from "../../../backend-ts/src/core/web/takeover.ts";
 import { itemOf, waitingCount } from "../../../backend-ts/src/core/web/homeRows.ts";
-import { workspaceMatches } from "../../../backend-ts/src/core/web/workspace.ts";
+import { desktopIssues } from "./issueTools.ts";
+import { settingsDepth } from "./navigation.ts";
+import { bindButton, ui } from "./ui.ts";
 import { connect, ask, post, item, problem, report } from "./client.ts";
 import { activity, action, mini, spacer, logo, projects, issues, directory, row, petPanel, view } from "./views.ts";
-import { searchHistory } from "./history.ts";
+import { searchWorkspace } from "./search.ts";
 import { messages, requests, desk } from "./chat.ts";
 
 let state: State,
@@ -35,8 +37,8 @@ const main = tag("main", "lab-main"),
   activityList = tag("div"),
   completed = tag("div", "recent-results");
 const allColumns = action("全部状态", () => {
-  const on = board.root.classList.toggle("all-columns");
-  allColumns.textContent = on ? "常用状态" : "全部状态";
+  board.root.classList.toggle("all-columns");
+  updateColumns();
 });
 const details = tag("aside", "lab-side"),
   backdrop = action("关闭侧栏", closeMenu, "", "backdrop");
@@ -54,7 +56,11 @@ const create: CreateIssue = async (draft, show) => {
   return Number(result.created);
 };
 function newTask(name = "") {
-  newIssue(name, projects(state), create, openIssue);
+  if (!name && current() === "issues") board.newTask();
+  else {
+    const project = current() === "project" ? projects(state)?.projects.find(p => p.id === Number(itemOf(route))) : undefined;
+    board.newTask(name || project?.name || "", openIssue);
+  }
 }
 const files = directory(go, newTask);
 const home = inbox(go, stop, chat.reply);
@@ -68,6 +74,8 @@ const settings = settingsPanel({
   syncLanguage: () => void post("language", { language: currentLanguage(), followBrowser: preference === "auto" }),
 });
 const board = boardPanel({
+  ...desktopIssues(),
+  askIssue: one => chat.reply(one.ref + " " + one.title),
   chat: () => chat.reply(itemOf(route) ? "Issue #" + itemOf(route) : ""),
   projects: () => state && projects(state),
   instance: () => state?.instanceId,
@@ -81,7 +89,7 @@ const board = boardPanel({
     (await item<import("../../../backend-ts/src/core/packages/codeSteps.ts").RunSteps>(
       "issues",
       "run?issue=" + id + "&job=" + job,
-    )) ?? { problem: "读取步骤失败" },
+    )) ?? { problem: ui("读取步骤失败", "Could not load steps") },
   picked: () => {
     details.hidden = !board.open() || current() !== "issues";
   },
@@ -109,9 +117,9 @@ const top = tag("div", "line nav-head"),
   tabs = tag("div", "mode"),
   links = tag("div", "links"),
   foot = tag("div", "line nav-foot");
-const chatTab = action("玄武", () => go("chat"));
+const chatTab = action("玄武", () => chat.reply());
 chatTab.prepend(logo());
-const agentTab = action("Agents", () => go("remote"), "square-terminal");
+const agentTab = action("Agents", () => go(sessions.resume()), "square-terminal");
 const agentBadge = tag("span", "lab-badge", { "aria-hidden": "true" });
 agentTab.append(agentBadge);
 tabs.append(chatTab, agentTab);
@@ -120,7 +128,9 @@ nav.append(top, tabs, links, list, sessionList, foot);
 const switcher = mini("打开侧栏", "panel-left", menu);
 switcher.classList.add("switcher");
 const back = mini("返回", "arrow-left", () => {
-  if (current() === "settings" || history.length <= 1) go("chat");
+  if (current() === "settings" && history.state?.settingsDepth) history.go(-history.state.settingsDepth);
+  else if (current() === "settings") go("chat");
+  else if (history.length <= 1) go("chat");
   else history.back();
 });
 back.classList.add("return-page");
@@ -129,13 +139,28 @@ simulation.classList.add("trial-tag");
 const relatedJobs = tag("div", "related-jobs");
 const where = tag("span", "context");
 chat.bottom.append(where);
+function updateColumns() {
+  const text = board.root.classList.contains("all-columns") ? ui("常用状态", "Common statuses") : ui("全部状态", "All statuses");
+  allColumns.textContent = allColumns.title = text;
+  allColumns.ariaLabel = text;
+}
+bindButton(chatTab, () => ui("玄武", "Xuanwu"));
+bindButton(switcher, () => ui("打开侧栏", "Open sidebar"));
+bindButton(back, () => ui("返回", "Back"));
+bindButton(backdrop, () => ui("关闭侧栏", "Close sidebar"));
+localize(() => {
+  document.documentElement.lang = currentLanguage() === "zh" ? "zh-CN" : "en";
+  simulation.textContent = ui("试用中枢", "Test hub");
+  chooseAgent.ariaLabel = ui("筛选 Code Agent", "Filter by code agent");
+  updateColumns();
+});
 function presence(s: State) {
   const tasks = relatedTasks(s.jobs, issues(s));
   paint(relatedJobs, tasks, () =>
     tasks.map((task) => row(task.title, () => go(task.path), note(task.label), icon(task.icon, 15))),
   );
   where.hidden = !s.thinking;
-  where.textContent = s.thinking?.doing || "正在处理";
+  where.textContent = s.thinking?.doing || ui("正在处理", "Working");
 }
 const panels = [
   chat.chat.root,
@@ -168,12 +193,12 @@ function appearance(on: boolean) {
   if (!on) return;
   const active = localStorage.getItem("workspace-theme") || "auto";
   paint(look, active, () => [
-    tag("h2", "", {}, "外观"),
+    tag("h2", "", {}, ui("外观", "Appearance")),
     tag(
       "div",
       "looks",
       {},
-      ...["浅色", "深色", "跟随系统"].map((title, i) => {
+      ...[ui("浅色","Light"), ui("深色","Dark"), ui("跟随系统","System")].map((title, i) => {
         const value = ["light", "dark", "auto"][i];
         const b = action(title, () => {
           localStorage.setItem("workspace-theme", value);
@@ -189,8 +214,8 @@ function appearance(on: boolean) {
       "div",
       "line",
       {},
-      action("管理桌宠", () => go("pet"), "message-circle-more"),
-      action("项目默认设置", () => go("projects"), "folder"),
+      action(ui("管理桌宠", "Manage desktop pet"), () => go("pet"), "message-circle-more"),
+      action(ui("项目默认设置", "Project defaults"), () => go("projects"), "folder"),
     ),
   ]);
 }
@@ -226,60 +251,23 @@ function go(next: string, push = true) {
   if (filter && /^\d+$/.test(filter)) projectFilter = Number(filter);
   if (name !== route) {
     if (current() === "issues" && !name.startsWith("issues/")) board.close();
-    if (push) history.pushState(null, "", "#" + name);
+    if (push) {
+      const depth = settingsDepth(route, name, history.state?.settingsDepth);
+      history.pushState(depth ? { settingsDepth: depth } : null, "", "#" + name);
+    }
     route = name;
-
     report("");
-    if (name === "pet") void pets.refresh();
   }
   render();
   if (route === "chat" && !searchHit) chat.chat.bottom();
   if (mobile.matches && route === "remote" && view(state, "remote")) root.classList.add("drawer");
 }
 function search() {
-  const query = tag("input", "ds-input", { type: "search", placeholder: "搜索项目、任务、对话或编号" });
-  const matches = tag("section", "matches");
-  const modal: HTMLDialogElement = tag(
-    "dialog",
-    "desk-dialog",
-    {},
-    tag(
-      "div",
-      "line",
-      {},
-      icon("search", 16),
-      query,
-      mini("关闭", "x", () => modal.close()),
-    ),
-    matches,
-  );
-  const open = (target: string) => {
-    modal.close();
-    go(target);
-  };
-  query.oninput = () => {
-    const q = query.value.trim();
-    matches.replaceChildren(
-      ...workspaceMatches(q, issues(state), projects(state)?.projects ?? []).map((r) =>
-        row(r.title, () => open(r.path.replace("settings/projects/", "project/")), note(r.meta)),
-      ),
-      ...(q ? [] : [row("回到对话", () => open("chat"), icon("message-circle", 14))]),
-    );
-    if (q)
-      searchHistory(modal, matches, q, (hit) => {
-        searchHit = hit.id;
-        go(hit.day === state.today ? "chat" : "chat/" + hit.day);
-        searchHit = 0;
-      });
-  };
-  query.onkeydown = (e) => {
-    if (e.key === "Enter" && !e.isComposing) matches.querySelector("button")?.click();
-  };
-  modal.onclose = () => modal.remove();
-  document.body.append(modal);
-  modal.showModal();
-  query.dispatchEvent(new Event("input"));
-  query.focus();
+  searchWorkspace(state, go, hit => {
+    searchHit = hit.id;
+    go(hit.day === state.today ? "chat" : "chat/" + hit.day);
+    searchHit = 0;
+  });
 }
 const unread = chatIndicator(chat.chat.root, () => route === "chat" && !state?.onboarding && !root.classList.contains("drawer"), () => navigation(current()), chatAlerts(() => go("chat")));
 function navigation(page: string) {
@@ -294,55 +282,60 @@ function navigation(page: string) {
   const value = badgeText(sessions.updateUnread(s.instanceId, marks, Date.now() + s.skew));
   agentBadge.hidden = !value;
   agentBadge.textContent = value;
-  agentTab.ariaLabel = agentTab.title = value ? "Agents · " + value + (currentLanguage() === "zh" ? " 个未读会话" : " unread sessions") : "Agents";
-  paint(top, isAgents, () => [spacer(), mini("收起侧栏", "panel-left", menu), mini("搜索 ⌘K", "search", search)]);
+  agentTab.ariaLabel = agentTab.title = value ? "Agents · " + value + ui(" 个未读会话", " unread sessions") : "Agents";
+  paint(top, isAgents, () => [spacer(), mini(ui("收起侧栏", "Collapse sidebar"), "panel-left", menu), mini(ui("搜索 ⌘K", "Search ⌘K"), "search", search)]);
   const incoming = unread(s), waiting = waitingCount(s);
   const entry = (title: string, target: string, glyph: string, extra?: HTMLElement, count = 0) => {
     const b = action(title, target === "chat" ? () => chat.reply() : () => go(target), glyph);
     b.removeAttribute("title");
     if (page === target) b.setAttribute("aria-current", "page");
     const value = badgeText(count);
-    if (value) b.ariaLabel = title + " " + value + (target === "chat" ? " 条未读消息" : " 件等你");
+    if (value) b.ariaLabel = title + " " + value + (target === "chat" ? ui(" 条未读消息", " unread messages") : ui(" 件等你", " waiting"));
     return tag("div", "line", {}, b, extra, value && tag("span", "lab-badge", { "aria-hidden": "true" }, value));
   };
   paint(links, [page, has("diary"), incoming, waiting, s.jobs.length, has("issues")], () => [
-    entry("对话", "chat", "message-circle", undefined, incoming),
-    entry("待办", "home", "inbox", s.jobs.length ? stopButton() : undefined, waiting),
-    has("diary") && entry("日报", "diary", "notebook-text"),
+    entry(ui("对话", "Chat"), "chat", "message-circle", undefined, incoming),
+    entry(ui("待办", "Inbox"), "home", "inbox", s.jobs.length ? stopButton() : undefined, waiting),
+    has("diary") && entry(ui("日报", "Daily"), "diary", "notebook-text"),
     has("issues") &&
       entry(
-        "看板",
+        ui("看板", "Board"),
         "issues",
         "columns-3",
-        mini("新建任务", "plus", () => newTask()),
+        mini(ui("新建任务", "New task"), "plus", () => newTask()),
       ),
   ]);
   if (!isAgents) activity(activityList, completed, s, go, route);
   chat.chat.index(s, page === "chat" ? itemOf(route) : null);
-  paint(foot, [document.documentElement.dataset.theme, needsAttention(s)], () => [
-    action(needsAttention(s) ? "设置 · 需处理" : "设置", () => go("settings/language"), "settings"),
-    spacer(),
-    mini("切换深浅色", document.documentElement.dataset.theme === "dark" ? "sun" : "moon", changeTheme),
-    action("桌宠", () => go("pet"), "message-circle-more"),
-  ]);
+  paint(foot, [document.documentElement.dataset.theme, needsAttention(s)], () => {
+    const attention = needsAttention(s);
+    const settings = action(attention ? ui("设置 · 需处理", "Settings !") : ui("设置", "Settings"), () => go("settings/language"), "settings");
+    if (attention) settings.ariaLabel = settings.title = ui("设置 · 需处理", "Settings · Action needed");
+    return [
+      settings,
+      spacer(),
+      mini(ui("切换深浅色", "Toggle theme"), document.documentElement.dataset.theme === "dark" ? "sun" : "moon", changeTheme),
+      action(ui("桌宠", "Desktop pet"), () => go("pet"), "message-circle-more"),
+    ];
+  });
   simulation.hidden = s.real || !!s.onboarding;
   back.hidden = page === "chat" || page === "issues" || ["home", "diary"].includes(route) || !!s.onboarding;
   switcher.hidden = !!s.onboarding || page === "settings";
 }
 function stopButton() {
-  return mini("全部停止", "circle-stop", () => {
+  return mini(ui("全部停止", "Stop all"), "circle-stop", () => {
     const confirmStop: HTMLDialogElement = tag(
       "dialog",
       "desk-dialog",
       {},
-      tag("h2", "", {}, "停止所有正在执行的工作？"),
+      tag("h2", "", {}, ui("停止所有正在执行的工作？", "Stop all running tasks?")),
       tag(
         "div",
         "line",
         {},
-        action("取消", () => confirmStop.close()),
+        action(ui("取消", "Cancel"), () => confirmStop.close()),
         action(
-          "全部停止",
+          ui("全部停止", "Stop all"),
           () => {
             confirmStop.close();
             void stop("all");
@@ -391,11 +384,12 @@ function render() {
                   ? diary.root
                   : results[page]?.root;
   for (const el of panels) el.hidden = el !== chosen;
+  pets.visible(chosen === pets.root);
   offline.hidden = !!chosen;
   if (!chosen)
     offline.replaceChildren(
-      note("中枢没有开启这个功能。"),
-      action("打开插件设置", () => go("settings/plugins"), "settings"),
+      note(ui("中枢没有开启这个功能。", "This feature is disabled on the hub.")),
+      action(ui("打开插件设置", "Open plugin settings"), () => go("settings/plugins"), "settings"),
     );
   if (directoryPage) files.show(s, Number(id) || 0);
   if (chosen === board.root) {
@@ -403,7 +397,7 @@ function render() {
     const agents = new Map((projects(s)?.agents ?? []).map((a) => [a.id, a.name]));
     for (const task of data.issues) if (task.agent && !agents.has(task.agent)) agents.set(task.agent, task.agent);
     const prev = projectFilter || id ? "" : chooseAgent.value;
-    paint(chooseAgent, [...agents], () => [new Option("全部 Agent", ""), ...[...agents].map(([k, v]) => new Option(v, k))]);
+    paint(chooseAgent, [...agents], () => [new Option(ui("全部 Agent", "All agents"), ""), ...[...agents].map(([k, v]) => new Option(v, k))]);
     chooseAgent.value = agents.has(prev) ? prev : "";
     const agent = chooseAgent.value;
     board.show(agent ? { ...data, issues: data.issues.filter((t) => t.agent === agent) } : data, id, projectFilter);
@@ -416,10 +410,11 @@ function render() {
   details.hidden = chosen !== board.root || !board.open();
   relatedJobs.hidden = !isChat;
   if (isChat) {
+    if (id || searchHit) chat.clearReference();
     chat.chat.show(s, id, searchHit);
     chat.show(s);
     presence(s);
-    relatedJobs.hidden = !!id;
+    relatedJobs.hidden = !!id || !!chat.reference;
   }
   if (page === "home" && desk.parentNode !== home.slot) home.slot.append(desk);
   else if (page !== "home" && desk.parentNode !== main) main.insertBefore(desk, chat.bottom);

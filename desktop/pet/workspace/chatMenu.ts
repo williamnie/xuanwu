@@ -1,3 +1,5 @@
+import { localize } from "../../../backend-ts/src/core/web/i18n.ts";
+import { ui } from "./ui.ts";
 import { icon, tag, type State } from "../../../backend-ts/src/core/web/dom.ts";
 import type { Mentions } from "../../../backend-ts/src/core/web/mention.ts";
 import type { uploads } from "../../../backend-ts/src/core/web/uploads.ts";
@@ -7,7 +9,7 @@ import type { Go } from "./views.ts";
 
 export function chatMenu(
   input: HTMLTextAreaElement,
-  files: ReturnType<typeof uploads>,
+  files: () => ReturnType<typeof uploads>,
   model: ReturnType<typeof chatModel>,
   go: Go,
   search: () => void,
@@ -25,6 +27,11 @@ export function chatMenu(
     button.onclick = () => switchTab(tab);
     tabs.append(button);
   }
+  localize(() => {
+    tabs.ariaLabel = ui("引用类型", "Mention type");
+    tabs.lastElementChild!.textContent = ui("项目", "Projects");
+    attach.lastChild!.textContent = ui("引用文件", "Attach file");
+  });
   // 切分类和选文件都保留输入框焦点，避免 blur 先关掉菜单。
   header.onmousedown = (event) => event.preventDefault();
   attach.onclick = () => choose({ title: "引用文件", hint: "", action: "attach" });
@@ -98,8 +105,8 @@ export function chatMenu(
     close();
     // 补全后光标越过分隔空格，避免在句子中间选完又弹出同一个菜单。
     replace(token.from, insert + (space ? " " : ""), space && input.value[end] === " " ? end + 1 : end);
-    if (row.action === "attach") files.picker.click();
-    else if (row.file) files.reuse(row.file);
+    if (row.action === "attach") files().picker.click();
+    else if (row.file) files().reuse(row.file);
     else if (row.route) go(row.route);
     else if (row.action === "search") search();
     else if (row.model) void model.choose(row.model);
@@ -129,15 +136,15 @@ export function chatMenu(
         if (current) button.setAttribute("aria-current", "page");
         else button.removeAttribute("aria-current");
       }
-      if (pending) hint = "正在读取 Agent 和项目…";
-      else if (failed) hint = "没能读取 Agent 和项目，点 @ 重试";
-      else if (!rows.length && !word) hint = result.tab === "agent" ? "暂无可用的 Agent" : "暂无项目";
+      if (pending) hint = ui("正在读取 Agent 和项目…", "Loading agents and projects…");
+      else if (failed) hint = ui("没能读取 Agent 和项目，点 @ 重试", "Could not load agents and projects. Click @ to retry.");
+      else if (!rows.length && !word) hint = result.tab === "agent" ? ui("暂无可用的 Agent", "No agents available") : ui("暂无项目", "No projects");
     }
-    if (!rows.length && symbol === "/" && word.startsWith("model ")) hint = "没有其他匹配的模型";
+    if (!rows.length && symbol === "/" && word.startsWith("model ")) hint = ui("没有其他匹配的模型", "No other matching models");
     if (!rows.length && !hint) {
-      hint = symbol === "$" && !word ? "暂无启用的技能" : "没有匹配项";
+      hint = symbol === "$" && !word ? ui("暂无启用的技能", "No enabled skills") : ui("没有匹配项", "No matches");
     }
-    list.ariaLabel = symbol === "@" ? "引用" : symbol === "$" ? "技能" : "快捷命令";
+    list.ariaLabel = symbol === "@" ? ui("引用", "Mention") : symbol === "$" ? ui("技能", "Skills") : ui("快捷命令", "Commands");
     list.replaceChildren();
     list.scrollTop = 0;
     if (hint) list.append(tag("div", "lab-note", { role: "status" }, hint));
@@ -162,7 +169,7 @@ export function chatMenu(
     if (!root.hidden && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) paint();
   });
   return {
-    root,
+    root, close,
     show(s: State) {
       sources.skills = s.skills;
       sources.mcp = !!s.mcp;

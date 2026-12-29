@@ -9,50 +9,60 @@ import {
   type State,
   type Kid,
 } from "../../../backend-ts/src/core/web/dom.ts";
-import { t, zh } from "../../../backend-ts/src/core/web/i18n.ts";
+import { t, zh, localize } from "../../../backend-ts/src/core/web/i18n.ts";
 import { cardsOn, canReportCard } from "../../../backend-ts/src/core/web/homeRows.ts";
 import { timeline } from "./history.ts";
 import { chatModel } from "./chatModel.ts";
 import { chatKeys } from "./chatInput.ts";
 import { chatMenu } from "./chatMenu.ts";
 import { uploads } from "../../../backend-ts/src/core/web/uploads.ts";
-import { sendKey } from "../../../backend-ts/src/core/web/sendKey.ts";
+import { replyDrafts } from "./replyDrafts.ts";
+import { bindButton, ui } from "./ui.ts";
 import { answerSubject } from "../../../backend-ts/src/core/web/answerSubject.ts";
 import { snoozeButton } from "../../../backend-ts/src/core/web/snooze.ts";
-import { approve, post, report } from "./client.ts";
+import { approve, ask, post, report } from "./client.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
 
 export function messages(go: Go, search: () => void) {
   const chat = timeline(go),
     input = tag("textarea", "", { rows: "1", placeholder: "发消息给玄武…", "aria-label": "发消息给玄武" });
-  const key = sendKey();
+  const drafts = replyDrafts(() => uploads({ report, changed: update }));
+  let draft = drafts.open("");
+  const reference = tag("span", "cut");
+  const failure = tag("div", "lab-problem", { role: "alert", hidden: "" });
+  const clear = mini("返回普通对话", "x", () => reply());
+  const replying = tag("div", "line reply-reference", { hidden: "" }, reference, spacer(), clear);
   const send = mini("发送", "arrow-up", submit),
-    attach = mini("添加附件", "paperclip", () => files.picker.click());
-  const files = uploads({ report, changed: update });
+    attach = mini("添加附件", "paperclip", () => draft.files.picker.click());
   const model = chatModel(update);
-  const menu = chatMenu(input, files, model, go, search);
+  const menu = chatMenu(input, () => draft.files, model, go, search);
   function shortcut(symbol: "$" | "/", title: string) {
     const b = action(title, () => menu.open(symbol), "", "mini chat-shortcut");
     b.textContent = symbol;
     return b;
   }
-  send.title = "发送（Enter） · Shift + Enter 换行";
+  const mention = mini("引用 Agent、项目或文件", "at-sign", () => menu.open("@"));
+  const skills = shortcut("$", "选择技能");
+  const commands = shortcut("/", "快捷命令");
+  bindButton(attach, () => ui("添加附件", "Attach file"));
+  bindButton(mention, () => ui("引用 Agent、项目或文件", "Mention an agent, project or file"));
+  bindButton(clear, () => ui("返回普通对话", "Return to chat"));
   const composer = tag(
     "form",
     "ds-composer lab-composer",
     {},
     menu.root,
-    files.picks,
+    replying,
+    failure,
+    draft.files.picks,
     input,
     tag(
       "div",
       "ds-composer-foot",
       {},
       attach,
-      files.picker,
-      mini("引用 Agent、项目或文件", "at-sign", () => menu.open("@")),
-      shortcut("$", "选择技能"),
-      shortcut("/", "快捷命令"),
+      draft.files.picker,
+      mention, skills, commands,
       spacer(),
       model.wrap,
       send,
@@ -60,25 +70,68 @@ export function messages(go: Go, search: () => void) {
   );
   const bottom = tag("div", "lab-bottom", {}, composer);
   let pending = false;
+  function labels() {
+    const ref = draft.ref;
+    replying.hidden = !ref;
+    reference.textContent = reference.title = ui("关于 ", "Regarding ") + ref;
+    input.placeholder = ref ? ui("输入回复…", "Write a reply…") : ui("发消息给玄武…", "Message Xuanwu…");
+    input.ariaLabel = ui("发消息给玄武", "Message Xuanwu");
+    skills.title = skills.ariaLabel = ui("选择技能", "Choose skill");
+    commands.title = commands.ariaLabel = ui("快捷命令", "Commands");
+    send.title = ui("发送（Enter） · Shift + Enter 换行", "Enter to send · Shift + Enter for a new line");
+    send.ariaLabel = ui("发送", "Send");
+  }
+  function switchDraft(ref: string) {
+    if (ref === draft.ref) return;
+    menu.close();
+    draft.text = input.value;
+    if (!pending && !draft.text && !draft.files.drafts.length) drafts.clear(draft.ref);
+    const next = drafts.open(ref);
+    draft.files.picks.replaceWith(next.files.picks);
+    draft.files.picker.replaceWith(next.files.picker);
+    draft = next;
+    input.value = draft.text;
+    input.onpaste = draft.files.paste;
+    labels();
+    draft.files.localize();
+  }
+  function reply(ref = "") {
+    switchDraft(ref);
+    go("chat");
+    input.focus();
+  }
   function update() {
-    send.disabled = pending || model.switching || (!input.value.trim() && !files.drafts.length);
+    failure.hidden = !draft.error;
+    failure.textContent = draft.error;
+    send.disabled = pending || model.switching || (!input.value.trim() && !draft.files.drafts.length);
     input.style.height = "auto";
     input.style.height = Math.min(160, input.scrollHeight) + "px";
   }
   async function submit() {
-    const text = input.value.trim(),
-      mine = files.drafts;
+    const current = draft;
+    const { ref, files } = current;
+    const text = input.value.trim(), mine = files.drafts;
     if (pending || model.switching || (!text && !mine.length)) return;
     if (mine.some((f) => !f.id)) return report(mine.some((f) => f.problem) ? t("removeFailed") : t("waitUploads"));
-    const body = { text, files: mine.map((f) => f.id) };
+    const body = current.request(text, mine.map(f => f.id!));
+    current.error = "";
     pending = true;
     update();
     try {
-      if (await post("say", { ...body, key: key.of(JSON.stringify(body)) })) {
-        key.sent();
-        if (input.value.trim() === text) input.value = "";
+      if (await ask("say", body, message => { current.error = message; })) {
+        current.sent();
         files.drop(...mine);
-        if (location.hash.startsWith("#chat/")) go("chat");
+        if (current !== draft) {
+          if (current.text.trim() === text) current.text = "";
+          if (!current.text && !current.files.drafts.length) drafts.clear(ref);
+          return;
+        }
+        if (input.value.trim() === text) input.value = "";
+        if (!input.value && !files.drafts.length && ref) {
+          switchDraft("");
+          drafts.clear(ref);
+        }
+        if (!location.hash || location.hash.startsWith("#chat")) go("chat");
         chat.bottom();
       }
     } finally {
@@ -90,8 +143,8 @@ export function messages(go: Go, search: () => void) {
     e.preventDefault();
     void submit();
   };
-  input.addEventListener("input", update);
-  input.onpaste = files.paste;
+  input.addEventListener("input", () => { draft.error = ""; update(); });
+  input.onpaste = draft.files.paste;
   const keys = chatKeys(menu.key, submit);
   input.addEventListener("compositionstart", keys.start);
   input.addEventListener("compositionend", keys.end);
@@ -101,9 +154,13 @@ export function messages(go: Go, search: () => void) {
   composer.ondrop = (e) => {
     if (e.dataTransfer?.files.length) {
       e.preventDefault();
-      files.add(e.dataTransfer.files);
+      draft.files.add(e.dataTransfer.files);
     }
   };
+  localize(() => {
+    labels();
+    draft.files.localize();
+  });
   update();
   return {
     chat,
@@ -114,14 +171,9 @@ export function messages(go: Go, search: () => void) {
       model.show(s);
       update();
     },
-    reply(ref = "") {
-      go("chat");
-      if (ref) {
-        input.setRangeText("关于 " + ref + " ", input.selectionStart, input.selectionEnd, "end");
-        input.dispatchEvent(new Event("input"));
-      }
-      input.focus();
-    },
+    reply,
+    get reference() { return draft.ref; },
+    clearReference: () => switchDraft(""),
   };
 }
 
@@ -164,12 +216,12 @@ const detail = (text: string) => (text ? tag("div", "detail", {}, text) : null);
 function deskCards(s: State, paired: boolean, go: Go, spoken: State["todos"] = []): Kid[] {
   function agree({ ref, approvalVersion }: { ref: string; approvalVersion?: string }) {
     if (s.real && !paired)
-      return button("配对本机", async () => go("pet"), { small: true, title: "配对后可在这里同意，也可用手机处理" });
+      return button(ui("配对本机", "Pair this Mac"), async () => go("pet"), { small: true, title: ui("配对后可在这里同意，也可用手机处理", "Pair this computer to approve here or use your phone.") });
     const yes = button(
       t("approve"),
       async () => {
         if (!s.real) return post("card", { ref, ok: true });
-        if (!approvalVersion) return report("请刷新待办。如果仍无法确认，请更新中枢或在已配对的设备上处理。");
+        if (!approvalVersion) return report(ui("请刷新待办。如果仍无法确认，请更新中枢或在已配对的设备上处理。", "Refresh the inbox. If still unavailable, update the hub or approve on a paired device."));
         await approve(ref, approvalVersion);
       },
       { icon: "check", small: true },
@@ -193,7 +245,7 @@ function deskCards(s: State, paired: boolean, go: Go, spoken: State["todos"] = [
     if (item.kind === "card") {
       const details = [
         detail(item.note),
-        item.cause && tag("details", "request-source", {}, tag("summary", "", {}, "查看来源"), detail(item.cause)),
+        item.cause && tag("details", "request-source", {}, tag("summary", "", {}, ui("查看来源", "View source")), detail(item.cause)),
       ];
       const actions = [
         agree(item),
@@ -202,7 +254,7 @@ function deskCards(s: State, paired: boolean, go: Go, spoken: State["todos"] = [
       ];
       return item.said
         ? spokenCard(item.ref, item.said, item.text, details, actions)
-        : card(item.ref, "warn", "待确认", item.text, details, actions);
+        : card(item.ref, "warn", ui("待确认", "Needs review"), item.text, details, actions);
     }
     if (item.kind === "held")
       return card(item.ref, "idle", t("held"), item.text, [detail(t("heldReason")), ...why], [stop()]);
