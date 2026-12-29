@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { getSessionInfo, getSessionMessages, listSessions } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderRuntimeConfig } from "../../config/env.ts";
 import { cleanString } from "../../util/values.ts";
-import { ProviderInterruptedError, type ExecutorProvider, type ProviderEvent, type ProviderRunInput, type ProviderRecoveryInput, type SessionCreateInput, type SessionMessageInput, type SessionListInput, type SessionReadInput, type InterruptInput, type ApprovalDecision, type ProviderRuntimeStatus } from "../types.ts";
+import { ProviderInterruptedError, type ExecutorProvider, type ProviderEvent, type ProviderRunInput, type ProviderRecoveryInput, type SessionCreateInput, type SessionCreateResult, type SessionMessageInput, type SessionListInput, type SessionReadInput, type InterruptInput, type ApprovalDecision, type ProviderRuntimeStatus } from "../types.ts";
 import { publicClaudeSessionDetail, publicClaudeSessionSummary, readBoundedClaudeSessionHistory } from "./sessionHistory.ts";
 import { HerdrHooks } from "./herdrHooks.ts";
 import { HerdrTerminalRuntime, type HerdrProviderOptions, type Terminal } from "./herdrTerminals.ts";
@@ -62,6 +62,20 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     return { id: `claude:${terminal.id}`, provider: this.id, provider_session_id: terminal.id, thread_id: terminal.id, provider_turn_id: turn.id, turn_id: turn.id };
   }
 
+  private nativePolicy(cwd: string, id: string) {
+    return claudeExecutionPolicyAdapter.resolvePolicy({ contract: "xw.execution-policy.v1", access: "provider-native-development", approval: "ask-every-side-effect" }, {
+      cwd, invocationRef: `external:${id}`, projectId: "", providerId: asProviderId("claude"), providerVersion: this.probe.version, source: "local-user", transport: "herdr"
+    });
+  }
+
+  /** 与原生续聊共用权限和授权回传，首句直接送到新终端。 */
+  async createNativeSession({ cwd, prompt, model, onEvent }: { cwd: string; prompt: string; model?: string; onEvent(event: ProviderEvent): void }): Promise<SessionCreateResult> {
+    await this.adopting;
+    const id = crypto.randomUUID();
+    const { turn } = await this.launch({ cwd, prompt, model, policy: this.nativePolicy(cwd, id) }, "", onEvent, id, true);
+    return { id: `claude:${id}`, provider: this.id, provider_session_id: id, thread_id: id, provider_turn_id: turn.id, turn_id: turn.id };
+  }
+
   async sendSessionMessage(input: SessionMessageInput) {
     await this.adopting;
     const { terminal, turn } = await this.submit(input, input.onEvent);
@@ -96,9 +110,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
       void this.observeExternal(input, pane, baseline.stop_at ?? "");
       return { provider: this.id, provider_session_id: input.sessionId, turn_id: "" };
     }
-    const policy = owned?.policy ?? claudeExecutionPolicyAdapter.resolvePolicy({ contract: "xw.execution-policy.v1", access: "provider-native-development", approval: "ask-every-side-effect" }, {
-      cwd: input.cwd!, invocationRef: `external:${input.sessionId}`, projectId: "", providerId: asProviderId("claude"), providerVersion: this.probe.version, source: "local-user", transport: "herdr"
-    });
+    const policy = owned?.policy ?? this.nativePolicy(input.cwd!, input.sessionId);
     // Original native settings/mode remain in force; the temporary gate only adds checks.
     // 你自己在会话里接着说话：保留 Claude 原本的权限模式，要授权时由 App / 桌宠作答（PermissionRequest hook）。
     const { terminal, turn } = owned ? await this.submit({ ...input, policy }, input.onEvent) : await this.launch({ ...input, cwd: input.cwd!, policy }, input.sessionId, input.onEvent, "", true);

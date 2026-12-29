@@ -150,7 +150,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     } satisfies Plug } : {}),
     ...(sites ? { remote: {
       name: "遥控", about: "你自己开的 Codex、Claude、Antigravity 停下来，手机和桌宠告诉你一声，还能直接回它一句", on: () => settingsOf(dir).plugins?.remote?.on !== false,
-      make: () => remotePackage({ dir: join(dir, "plugins/remote"), attachments: () => core.attachments, now: () => clock.now(), sites, project: (name, path) => known()?.at(name, shorten(path, name === HERE ? home : nodes?.homeOf(name)))?.id }),
+      make: () => remotePackage({ dir: join(dir, "plugins/remote"), attachments: () => core.attachments, now: () => clock.now(), sites, projects: () => known()?.list() ?? [], home: name => name === HERE ? home : nodes?.homeOf(name), project: (name, path) => known()?.at(name, shorten(path, name === HERE ? home : nodes?.homeOf(name)))?.id }),
       save: on => ({ plugins: { ...settingsOf(dir).plugins, remote: { on } } }), after: () => forget(join(dir, "plugins/remote")),
     } satisfies Plug } : {}),
     ...(real ? {
@@ -507,7 +507,7 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
         } catch (error) { return Response.json({ error: human(error instanceof Refused ? error.message : "内容没写对") }, { status: 409 }); }
       }
       if (real && !mine && url.pathname.startsWith("/api/")) return Response.json({ error: human("还没认过这个浏览器，刷新一下"), command }, { status: 401 });
-      const subjectOwner = { actor: `browser:${mine?.id ?? "lab"}`, current: () => !real || browsers.owner(request, server.port!)?.id === mine?.id };
+      const subjectOwner = { workspace: request.headers.get("sec-xuanwu-workspace") === "1", actor: `browser:${mine?.id ?? "lab"}`, current: () => !real || browsers.owner(request, server.port!)?.id === mine?.id };
       if (request.method === "GET" && url.pathname.startsWith("/api/") && subjectGET(url.pathname.slice(5))) return await readSubjects(core, url.pathname.slice(5), url, subjectOwner, request.signal);
       if (request.method === "POST" && url.pathname === "/api/subject") {
         if (!origin || !request.headers.get("content-type")?.startsWith("application/json")) return new Response("只收本机网页的 JSON", { status: 415 });

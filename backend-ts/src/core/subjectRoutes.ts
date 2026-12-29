@@ -1,3 +1,4 @@
+import { WorkspaceStart } from "./packages/remote/direct.ts";
 import { WorkspaceReply, replyExtras } from "./packages/remote/reply.ts";
 import { Value } from "@sinclair/typebox/value";
 import { AppAnswerSubjectSchema, AppCloseUnreceivedSchema, AppCheckWatchSchema, AppDraftReleaseScopeSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema,
@@ -24,7 +25,7 @@ export function createOwnerRequests(core: Core): string {
   });
 }
 export const subjectGET = (path: string) => path === "subjects" || path === "subject-receipt";
-export type SubjectOwner = { actor: string; device?: PhoneDevice; current(): boolean };
+export type SubjectOwner = { actor: string; workspace?: boolean; device?: PhoneDevice; current(): boolean };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "cache-control": "no-store" } });
 const problem = (status: number, message: string) => json({ error: message, message }, status);
 const notFound = () => problem(404, "没有这件事，或者现在看不到");
@@ -131,6 +132,42 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
   }
   if (Value.Check(AppCheckWatchSchema, body)) return checkWatch(core, body, owner);
   if (Value.Check(AppWatchNextSchema, body) || Value.Check(AppPickWatchCommitSchema, body) || Value.Check(AppTakeoverSchema, body)) return await updateSessionTask(core, body, owner);
+  if ((body as { op?: unknown } | null)?.op === "createSession") {
+    if (!owner.workspace || owner.device) return problem(403, "请在桌面工作台新建会话");
+    if (!owner.current()) return unauthorized();
+    if (!Value.Check(WorkspaceStart, body)) return problem(400, "新会话的要求没写对");
+    const { actor } = owner, { requestId, target, agent, model, text } = body;
+    const hash = subjectVersion([body.op, target, agent, model, text]);
+    const previous = () => {
+      const found = receipt(core, actor, requestId);
+      if (found && found.payload_hash !== hash) throw new Refused("这次请求的编号已经用过，内容对不上");
+      return found && JSON.parse(found.result_json);
+    };
+    try {
+      const before = previous();
+      if (before?.state === "applied") return json(before);
+      const remote = core.packages.find(one => one.createSession);
+      if (!remote?.createSession) return notFound();
+      const subjectKey = await remote.createSession(body, actor, () => {
+        if (!owner.current() || !core.packages.includes(remote)) throw new Refused("会话入口已经失效");
+        const hit = previous();
+        if (hit) return { messageId: hit.messageId, recover: true };
+        const messageId = crypto.randomUUID(), now = core.clock.now();
+        core.store.run("insert into owner_requests values (?,?,?,?,?,?,?,?,?,?)",
+          actor, requestId, "session:new", body.op, "", hash, "pending", JSON.stringify({ requestId, messageId, state: "pending" }), now, now);
+        return { messageId, recover: false };
+      });
+      if (!owner.current()) return unauthorized();
+      const answer = { ...previous(), subjectKey, state: "applied" };
+      core.store.run("update owner_requests set subject_key=?,state='applied',result_json=?,updated_at=? where actor_id=? and request_id=?",
+        subjectKey, JSON.stringify(answer), core.clock.now(), actor, requestId);
+      return json(answer);
+    } catch (error) {
+      if (!owner.current()) return unauthorized();
+      if (error instanceof Refused) return problem(409, error.message);
+      throw error;
+    }
+  }
   if (Value.Check(WorkspaceReply, body) && (!owner.device || Value.Check(AppReplySessionSchema, body))) {
     if (!owner.current()) return unauthorized();
     const { subjectKey, version, text, requestId } = body, { actor } = owner;

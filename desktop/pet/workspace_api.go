@@ -125,6 +125,10 @@ func (h *workspaceAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	req.ContentLength = r.ContentLength
 	req.Header.Set("User-Agent", "Xuanwu Desktop")
 	req.Header.Set("Origin", h.origin)
+	// 浏览器脚本不能设置 Sec- 请求头。仍须中枢核实工作台的登录和来源。
+	if r.Method == http.MethodPost && r.URL.Path == "/api/subject" {
+		req.Header.Set("Sec-Xuanwu-Workspace", "1")
+	}
 	for _, key := range []string{"Content-Type", "Accept", "Range"} {
 		if v := r.Header.Get(key); v != "" {
 			req.Header.Set(key, v)

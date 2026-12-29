@@ -3,7 +3,7 @@ import { nativeClaudeStop } from "../providers/claude/herdrExternalSessions.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import type { ExecutorProvider, ProviderEvent, SessionMessageInput } from "../providers/types.ts";
+import type { ExecutorProvider, ProviderEvent, SessionCreateResult, SessionMessageInput } from "../providers/types.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { startDesktopContinuation, desktopOwnsConversation, DesktopContinuationError } from "../providers/codex/desktopContinuationIpc.ts";
 import { codexHeldReason, codexWriterHolder } from "../providers/codex/writerLockHolder.ts";
@@ -15,6 +15,7 @@ import { EXTERNAL_AGENTS, type ContinuationApprovalAnswer, type ContinuationCapa
 import { bt } from "../i18n/text.ts";
 
 export type ExternalSessionProvider = ExecutorProvider & {
+  createNativeSession?(input: { cwd: string; prompt: string; model?: string; onEvent: (event: ProviderEvent) => void }): Promise<SessionCreateResult>;
   codexCredentialHome?: string;
   codexCli?: CodexCli;
   inspectExternalSession?(target: SessionTarget): Promise<ContinuationCapability>;
@@ -24,6 +25,7 @@ type Options = {
   providers: () => Partial<Record<string, ExternalSessionProvider>>;
   resolveAllowedPath: (path: string) => Promise<string>;
   stateDir: string;
+  nativeChat?(target: SessionTarget): { model?: string } | undefined;
   attachmentWork?: string;
   pathFailureReason?: string;
   verifyCodex?: (target: SessionTarget, detail: Record<string, unknown>, home?: string) => Promise<boolean>;
@@ -139,6 +141,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         const holder = await (this.options.writerHolder ?? codexWriterHolder)(target.session_id, provider.codexCredentialHome);
         // App 或终端里开着时用官方 codex queue 排进去，开着的那个自己取出来跑（终端里的 2026-12-25 实测）；旧桌面 IPC 仍兼容老版本 App。
         if (holder) {
+          if (this.options.nativeChat?.(target)) return { can_reply: false, held_by: holder, reason: codexHeldReason(holder) };
           const queue = await this.canQueue(provider);
           const desktop = holder === "app" && (composer || !queue) && await (this.options.desktopOwns ?? desktopOwnsConversation)(target.session_id, provider.codexCredentialHome);
           if (!queue && !desktop) return { can_reply: false, held_by: holder, reason: codexHeldReason(holder) };
@@ -220,7 +223,10 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         const problem = settingsProblem(input.agent, settings, await replyModels(provider, input.agent));
         if (problem) throw new Error(problem);
       }
+      // 工作台自己开的 Codex 会话只在原执行器上接，沿用首轮的工作区和授权限制。
+      const direct = input.agent === "codex" && this.options.nativeChat?.(input);
       const options = {
+        ...(direct && { approvalPolicy: "on-request", sandbox: "workspace-write", model: direct.model }),
         ...(settings?.model ? { model: settings.model } : {}),
         ...(settings?.effort ? { reasoningEffort: settings.effort } : {}),
         ...(settings?.speed ? { serviceTier: settings.speed === "fast" ? "priority" : "default" } : {}),
@@ -236,7 +242,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         live = capability.delivery === "live";
         return capability.nativeCwd ?? input.cwd;
       };
-      if (input.agent === "codex") {
+      if (input.agent === "codex" && !direct) {
         let monitor: DesktopTurnMonitor | undefined;
         const started = await (this.options.startDesktop ?? startDesktopContinuation)({
           sessionId: input.session_id, cwd: input.cwd, prompt: input.text, messageId: input.message_id, codexHome: provider.codexCredentialHome,

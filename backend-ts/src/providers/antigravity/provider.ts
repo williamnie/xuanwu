@@ -5,6 +5,7 @@ import type {
   ExecutorCapability,
   ExecutorProvider,
   InterruptInput,
+  ProviderEvent,
   ProviderRecoveryInput,
   ProviderRunInput,
   ProviderRunResult,
@@ -91,6 +92,19 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
       thread_id: session.sessionId,
       turn_id: session.turnId
     };
+  }
+
+  /** ACP 的执行请求会等到整轮结束。拿到原生会话编号就交给工作台，授权和结果继续走事件。 */
+  createNativeSession({ cwd, prompt, model, onEvent }: { cwd: string; prompt: string; model?: string; onEvent(event: ProviderEvent): void }): Promise<SessionCreateResult> {
+    return new Promise((resolve, reject) => {
+      void this.execute({ cwd, prompt, model, onEvent(event) {
+        if (event.type === "provider.session_started" && event.session) {
+          const { sessionId, turnId } = event.session;
+          resolve({ id: `${PROVIDER}:${sessionId}`, provider: PROVIDER, provider_session_id: sessionId, thread_id: sessionId, provider_turn_id: turnId, turn_id: turnId });
+        }
+        onEvent(event);
+      } }, "", true).catch(reject);
+    });
   }
 
   async sendSessionMessage(input: SessionMessageInput): Promise<SessionMessageResult> {
@@ -227,7 +241,7 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
     const transport = this.wire(this.createTransport("main"));
     this.single.add(transport);
     try {
-      return await executeAgyPrompt(this.invocationHost(), transport, { ...input, keepModel: lastAgyModel(this.options.home, resume) }, resume);
+      return await executeAgyPrompt(this.invocationHost(), transport, { ...input, keepModel: resume ? lastAgyModel(this.options.home, resume) : undefined }, resume);
     } finally {
       this.single.delete(transport);
       await transport.stop().catch(() => undefined);

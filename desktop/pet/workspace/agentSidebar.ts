@@ -3,6 +3,8 @@ import type { ProjectsView } from "../../../backend-ts/src/core/packages/project
 import { tag, paint, note, icon } from "../../../backend-ts/src/core/web/dom.ts";
 import { t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
+import type { StartGroup } from "./agentStart.ts";
+import { newSessionLabel } from "./agentNew.ts";
 import {
   agentIcon,
   agentName,
@@ -47,7 +49,10 @@ export function popup(trigger: HTMLButtonElement, panel: HTMLElement) {
   return { wrap, close: () => toggle(false) };
 }
 
-export function agentSidebar(go: Go, projects: () => ProjectsView | undefined) {
+export function agentSidebar(
+  go: Go, projects: () => ProjectsView | undefined,
+  start: (group?: StartGroup) => void,
+) {
   let project = "",
     machine = "",
     picked = "",
@@ -155,7 +160,7 @@ export function agentSidebar(go: Go, projects: () => ProjectsView | undefined) {
             rows.scrollTop = 0;
             draw();
             filter.focus();
-            if (picked && !rows.querySelector("[aria-current]")) go("remote");
+            if (picked && picked !== "new" && !rows.querySelector("[aria-current]")) go("remote");
           });
           b.setAttribute("aria-pressed", String(f.value === id));
           b.replaceChildren(tag("span", "cut", {}, name), spacer());
@@ -199,6 +204,10 @@ export function agentSidebar(go: Go, projects: () => ProjectsView | undefined) {
         failed && note(t("sessionsFailed")),
         !sessions && !failed && note(t("loadingSessions")),
         sessions && !groups.length && note(t(filtered ? "noMatchingSessions" : "noSessions")),
+        (sessions || failed) && !groups.length && action(newSessionLabel(), () => {
+          const filter = { machineKey: machine, projectId: Number(project) || undefined, unlinked: project === "other" };
+          start(project || machine ? filter : undefined);
+        }, "plus"),
         ...groups.map((group, index) => {
           const expanded = !folded.has(group.key);
           const name = options.get(String(group.rows[0].project_id)) ?? group.name;
@@ -227,7 +236,12 @@ export function agentSidebar(go: Go, projects: () => ProjectsView | undefined) {
             );
             heading.append(device);
           }
-          return tag("div", "agent-group", {}, heading, ...(expanded ? group.rows.map(thread) : []));
+          const first = group.rows[0];
+          const add = mini(newSessionLabel() + " · " + name + " · " + location, "plus", () =>
+            start({ machineKey: group.machine, projectId: first.project_id, project: first.project }),
+          );
+          return tag("div", "agent-group", {}, tag("div", "line agent-group-head", {}, heading, add),
+            ...(expanded ? group.rows.map(thread) : []));
         }),
       ],
     );
@@ -246,11 +260,16 @@ export function agentSidebar(go: Go, projects: () => ProjectsView | undefined) {
         for (const s of data ?? []) if (s.project_id === filterId) folded.delete(groupKey(s));
         rows.scrollTop = 0;
       }
-      if (id && id !== picked) {
+      // 新建后第一次渲染时旧名单里还没有它，等新名单到了再展开所在组。
+      if (id && (id !== picked || !sessions?.some((s) => targetOf(s) === id || s.id === id))) {
         const target = data?.find((s) => targetOf(s) === id || s.id === id);
         if (target) {
           folded.delete(groupKey(target));
-          if (!groupsFor([target], project, machine, input.value).length) project = machine = input.value = "";
+          if (!groupsFor([target], project, machine, input.value).length) {
+            project = machine = input.value = "";
+            bar.hidden = false;
+            field.hidden = true;
+          }
         }
       }
       picked = id;

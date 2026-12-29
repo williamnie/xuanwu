@@ -1,3 +1,4 @@
+import { directChats, type Locations } from "./direct.ts";
 import { deliverFiles } from "./reply.ts";
 import { settingsProblem, type ReplyExtras } from "../../../app/sessionReplySettings.ts";
 import type { Attachments } from "../../attachments.ts";
@@ -22,7 +23,7 @@ export interface Site { transfer?(path: string, active: () => boolean): Promise<
 /** 主人从手机、桌宠送进会话的一句。 */
 interface Note { extras?: ReplyExtras; prompt?: string; images?: string[]; display?: string; id: string; client: string; key: string; site: string; deviceId?: string; actor?: string; version?: string; heard: Heard; text: string; status: ContinuationUpdate["status"]; reason?: string; said?: string; approval?: ApprovalPrompt; /** 点过的那条授权。 */ answered?: string; /** 已经交给那台电脑，再也不重发。 */ handed: boolean; at: number; changed: number }
 interface Book { /** 插件什么时候接上的，之前停着的不补提。 */ since: number; /** 每个会话看到哪一刻了。 */ seen: Record<string, number>; notes: Note[] }
-interface Options { attachments?(): Attachments; dir: string; now(): number; sites(): Site[]; project?(machine: string, cwd: string): number | undefined; /** 多久问一遍各台电脑，毫秒。 */ pace?: number; /** 第几次没成，隔多久再试。 */ wait?(tries: number): number }
+interface Options extends Locations { attachments?(): Attachments; dir: string; now(): number; /** 多久问一遍各台电脑，毫秒。 */ pace?: number; /** 第几次没成，隔多久再试。 */ wait?(tries: number): number }
 
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 const QUIET = 2 * MINUTE, PATIENT = 10 * MINUTE;
@@ -234,6 +235,24 @@ export function remotePackage(o: Options): Package {
     return viewOf(note);
   }
 
+  // 新会话的第一句已经在执行端发出。把它接到原有的回执、授权与续聊流程，不再发送。
+  const direct = directChats(o, refresh, all, (site, { heard, update }, body, actor) => {
+    if (closed) throw new Refused("会话插件已经关闭，请重新打开");
+    const key = subjectOf(site.id, heard)!;
+    const before = book.notes.find(note => note.id === update.message_id);
+    if (before) {
+      if (before.key !== key || before.actor !== actor || before.client !== body.requestId) throw new Refused("这句的编号用过了");
+      return key;
+    }
+    const note: Note = { id: update.message_id, actor, client: body.requestId, key, site: site.name, deviceId: site.id,
+      heard, text: redactSensitiveText(body.text).slice(0, 4000), status: "sending", handed: true, at: heard.promptAt, changed: o.now() };
+    book.notes.push(note);
+    save();
+    apply(note, update);
+    if (!over(note)) going.set(note.id, { next: 0, tries: 0, lost: 0, on: false });
+    return key;
+  });
+
   // —— 卡 ——
 
   function cardsOf(time: (at: number) => string): AppCard[] {
@@ -353,6 +372,13 @@ export function remotePackage(o: Options): Package {
 
   return {
     id: "remote", actions: [], replySession,
+    createSession(input, actor, claim) {
+      checkText(input.text);
+      return direct.createSession(input, actor, () => {
+        if (closed) throw new Refused("会话插件已经关闭，请重新打开");
+        return claim();
+      });
+    },
     async reviewSessions() {
       await refresh();
       return all().flatMap(({ site, deviceId, heard }) => {
@@ -416,6 +442,7 @@ export function remotePackage(o: Options): Package {
       view: () => ({ asking: all().filter(({ deviceId, heard }) => asksOwner(deviceId, heard)).length, takeoverHints: takeoverHints() }),
       async show(item) {
         if (!item) return await list();
+        if (item === "new") return await direct.options();
         const got = await detail(item, true);
         if (!got) throw new Refused("那台电脑没连着，或者没有这个会话了");
         return got;

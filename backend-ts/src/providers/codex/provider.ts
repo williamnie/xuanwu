@@ -114,26 +114,41 @@ export class CodexExecutorProvider implements ExecutorProvider {
     return this.adapter.listThreadTurns(sessionId.trim(), input);
   }
 
-  async createSession(input: SessionCreateInput): Promise<SessionCreateResult> {
+  createSession(input: SessionCreateInput): Promise<SessionCreateResult> {
+    return this.createThread(input);
+  }
+
+  /** 主人直聊也要接到第一轮的授权和结果，不带派单用的指令。 */
+  async createNativeSession({ cwd, prompt, model, onEvent }: { cwd: string; prompt: string; model?: string; onEvent(event: ProviderEvent): void }): Promise<SessionCreateResult> {
+    if (!prompt.trim()) throw new Error("请先写一句话");
+    return this.createThread({ cwd, model, prompt, sandbox: "workspace-write", approvalPolicy: "on-request" }, onEvent);
+  }
+
+  private async createThread(input: SessionCreateInput, nativeEvents?: (event: ProviderEvent) => void): Promise<SessionCreateResult> {
     const lease = this.acquire(`project:${input.projectId ?? "manual"}:session:create`);
+    let forwarding: ReturnType<CodexExecutorProvider["forwardRunEvents"]>;
     try {
       await this.adapter.initialize();
-      const thread = await this.adapter.startThread({ ...threadOptions(input, this.developerInstructions), threadSource: "user" });
+      const thread = await this.adapter.startThread({ ...threadOptions(input, nativeEvents ? "" : this.developerInstructions), threadSource: "user" });
       lease.bind(thread.provider_session_id);
       const title = input.title?.trim();
       if (title) await this.adapter.setThreadName(thread.provider_session_id, title);
       const result = createResult(thread.provider_session_id);
       if (input.prompt?.trim()) {
+        if (nativeEvents) forwarding = this.forwardRunEvents({ onEvent: nativeEvents }, thread, () => lease.release(), true);
         const turn = await this.adapter.startTurn(thread.provider_session_id, codexUserInputs(input), turnOptions(input));
         lease.bind(turn.provider_session_id, turn.turn_id);
+        nativeEvents?.(providerSessionStartedEvent(this.id, thread.provider_session_id, { method: "thread/started", turnId: turn.turn_id }));
+        forwarding?.bind(turn.turn_id);
         result.turn_id = turn.turn_id;
         result.provider_turn_id = turn.turn_id;
-        if (!title && !thread.name) this.threadNaming.schedule({ ...input, prompt: input.prompt, thread });
+        if (!nativeEvents && !title && !thread.name) this.threadNaming.schedule({ ...input, prompt: input.prompt, thread });
       } else {
         lease.release();
       }
       return result;
     } catch (error) {
+      forwarding?.stop();
       lease.release();
       throw error;
     }
@@ -154,10 +169,10 @@ export class CodexExecutorProvider implements ExecutorProvider {
         return turn;
       }
       const session = await this.adapter.resumeThread(threadID);
-      const resumedThreadID = session.provider_session_id || threadID;
-      lease.bind(resumedThreadID);
-      if (input.onEvent) forwarding = this.forwardRunEvents(input, session, () => lease.release());
-      const turn = await this.adapter.startTurn(resumedThreadID, codexUserInputs(input), turnOptions(input));
+      if (session.provider_session_id && session.provider_session_id !== threadID) throw new Error("接回的不是原会话，这句话没有发送");
+      lease.bind(threadID);
+      if (input.onEvent) forwarding = this.forwardRunEvents(input, session, () => lease.release(), !input.policy);
+      const turn = await this.adapter.startTurn(threadID, codexUserInputs(input), turnOptions(input));
       lease.bind(turn.provider_session_id, turn.turn_id);
       forwarding?.bind(turn.turn_id);
       if (!session.name) this.threadNaming.schedule({ ...input, prompt: input.prompt ?? "", thread: session });
@@ -257,10 +272,11 @@ export class CodexExecutorProvider implements ExecutorProvider {
     await this.adapter.setThreadName(threadID, `Issue #${issueID}`);
   }
 
-  private forwardRunEvents(input: Pick<ProviderRunInput, "onEvent">, thread: ThreadSummary, release: () => void) {
+  private forwardRunEvents(input: Pick<ProviderRunInput, "onEvent">, thread: ThreadSummary, release: () => void, direct = false) {
     if (!this.eventSource) return;
     const threadID = thread.provider_session_id;
-    let stop = () => {};
+    let retry: CodexProcessLease | undefined;
+    const stop = () => { unsubscribe(); retry?.release(); };
     let terminalPending = false;
     const observedItemIDs = new Set<string>();
     let turnID = "";
@@ -268,6 +284,13 @@ export class CodexExecutorProvider implements ExecutorProvider {
     const pending: ProviderEvent[] = [];
     const forward = (event: ProviderEvent) => {
       if (terminalPending || (event.session?.turnId && event.session.turnId !== turnID)) return;
+      // RPC 层收到 error 就释放了进程。直聊遇到 Codex 自己在重试时，要继续等原轮次的授权与结果。
+      if (direct && event.type === "error" && event.runEvent?.retryable) {
+        retry?.release();
+        retry = this.acquire(`session:${threadID}:retry`);
+        retry.bind(threadID, turnID);
+        return;
+      }
       const itemID = providerEventItemID(event);
       if (itemID !== "") observedItemIDs.add(itemID);
       if (terminalCodexEvent(event)) {
@@ -285,7 +308,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
       }
       input.onEvent?.(event);
     };
-    stop = this.eventSource.subscribe(event => {
+    const unsubscribe = this.eventSource.subscribe(event => {
       if (!sameThreadEvent(event, threadID)) return;
       if (turnID) forward(event);
       else pending.push(event);

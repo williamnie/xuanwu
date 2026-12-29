@@ -80,6 +80,7 @@ export interface Package {
   reviewCommitEvidence?(key: string): Promise<import("./packages/remote/ear.ts").CommitEvidence[]>;
   takeoverSession?(key: string): Promise<import("./followup/takeovers.ts").SessionActivity | undefined>;
   watchSources?(key?: string): import("./followup/watchTypes.ts").WatchSource[];
+  createSession?: import("./packages/remote/direct.ts").StartSession;
   replySession?(key: string, version: string, text: string, requestId: string, actor: string, current: () => boolean, extras?: import("../app/sessionReplySettings.ts").ReplyExtras): Promise<import("../app/appSessionContract.ts").AppSessionMessage>;
   reviewSessions?(): Promise<Array<{ key: string; title: string; project: string; machine: string }>>;
   changeIssueCurrent?(target: import("./packages/delivery/issueChange.ts").IssueBinding, retry?: boolean): boolean;

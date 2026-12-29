@@ -4,6 +4,8 @@ import type { ProjectsView } from "../../../backend-ts/src/core/packages/project
 import { icon, note, tag, paint } from "../../../backend-ts/src/core/web/dom.ts";
 import { t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { agentComposer } from "./agentComposer.ts";
+import { agentNew } from "./agentNew.ts";
+import type { StartGroup } from "./agentStart.ts";
 import { message } from "./agentMessages.ts";
 import { assistantMessage, userMessage } from "./agentTranscript.ts";
 import { pendingText } from "./agentConversation.ts";
@@ -13,7 +15,14 @@ import { agentName, targetOf } from "./agentList.ts";
 import { agentSidebar, popup } from "./agentSidebar.ts";
 
 export function agentPanel(go: Go, projects: () => ProjectsView | undefined) {
-  const sidebar = agentSidebar(go, projects);
+  const start = agentNew(go);
+  let startGroup: StartGroup | undefined;
+  const sidebar = agentSidebar(go, projects, group => {
+    const alreadyOpen = picked === "new";
+    startGroup = group;
+    go("remote/new");
+    if (alreadyOpen) void start.open(group);
+  });
   const name = tag("h1", "cut");
   const project = tag("span", "cut");
   const info = tag("div", "agent-menu agent-scroll");
@@ -39,7 +48,8 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined) {
   const down = mini("回到最新消息", "arrow-down", bottom);
   down.hidden = true;
   const composer = agentComposer(load, bottom);
-  const root = tag("section", "agent-panel", {}, head, tag("div", "agent-reading", {}, body, down), composer.root);
+  const reading = tag("div", "agent-reading", {}, body, down);
+  const root = tag("section", "agent-panel", {}, head, reading, composer.root, start.root);
   let picked = "",
     requested = 0,
     generation = 0,
@@ -173,7 +183,7 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined) {
         drawList();
         updateLocation();
       }),
-      id &&
+      id && id !== "new" &&
         item<Session>("remote", id).then((result) => {
           if (mine !== generation) return;
           const valid = result?.id === id;
@@ -199,8 +209,11 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined) {
     show(id: string, filter?: number) {
       const changed = picked !== id;
       picked = id;
+      reading.hidden = id === "new";
+      start.root.hidden = !reading.hidden;
       drawList(filter);
       if (changed || !requested) display();
+      if (id === "new" && changed) void start.open(startGroup);
       if (changed || (!loading && Date.now() - requested >= 10000)) void load();
     },
   };

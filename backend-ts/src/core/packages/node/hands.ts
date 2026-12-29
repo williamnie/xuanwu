@@ -9,6 +9,7 @@ import { type Coder, type CodeOptions, codePackage } from "../code.ts";
 import { FileDoor, type FileRules, filesPackage, holdsKey } from "../files.ts";
 import { openRepos, type Repo } from "../projects/repos.ts";
 import { type Exchange, type Heard, type Mouth, openEar } from "../remote/ear.ts";
+import { openDirectNode } from "../remote/directNode.ts";
 import { sessionsPackage, type Working } from "../sessions.ts";
 import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
 import { inspectTarget } from "./inspectTarget.ts";
@@ -55,8 +56,10 @@ export async function openHands(o: HandsOptions) {
   const shell = await (o.isolate ?? (() => canIsolate(work)))();
   const door = new FileDoor({ home, work, backup: join(o.dir, "backup"), rules });
   const sessions = sessionsPackage({ home, rules, now: o.now });
-  const mouth: Mouth | undefined = o.speakers && new NativeSessionContinuationExecutor({ providers: o.speakers, stateDir: join(o.dir, "remote"), attachmentWork: work, resolveAllowedPath: path => ear.allowed(path) });
-  const ear = openEar({ home, rules, now: o.now, mouth: () => mouth });
+  const direct = o.speakers && openDirectNode({ dir: o.dir, door, providers: o.speakers, now: o.now });
+  const mouth: Mouth | undefined = o.speakers && new NativeSessionContinuationExecutor({ providers: o.speakers, stateDir: join(o.dir, "remote"), attachmentWork: work,
+    resolveAllowedPath: path => ear.allowed(path), nativeChat: target => ear.nativeChat(target) });
+  const ear = openEar({ home, rules, now: o.now, direct, mouth: () => mouth });
   const code = codePackage({ watchClock: o.watchClock, dir: join(o.dir, "code"), home, rules, coders: o.coders, onUsage: o.onUsage, most: o.most, always: true, fileOf: sessions.fileOf });
   const reviews = openReviewRunner(join(o.dir, "review-attempts.db"), work, code.startReview, o.now);
   const effectFactsOptions = {

@@ -128,7 +128,10 @@
 .agent-group + .agent-group {
   margin-top: var(--space-3);
 }
-.agent-group .action {
+.agent-group-head {
+  gap: var(--space-0-5);
+}
+.agent-group .action:not(.mini) {
   width: 100%;
   height: var(--button-height);
   justify-content: start;
@@ -140,6 +143,7 @@
 .agent-folder {
   color: var(--text-secondary);
   font-weight: 500;
+  flex: 1;
 }
 .agent-folder svg {
   color: var(--text-muted);
@@ -641,6 +645,53 @@
 }
 .agent-context svg {
   flex: none;
+}
+.agent-new {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.agent-new .agent-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-block: auto;
+  padding-block: var(--space-4);
+}
+.agent-new h1 {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 600;
+}
+.agent-new-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.agent-new-fields .lab-field {
+  min-width: 0;
+}
+.agent-new-notice {
+  flex-wrap: wrap;
+}
+.agent-new .agent-context {
+  padding-top: 0;
+}
+.agent-new .agent-context > span {
+  max-width: 100%;
+}
+.agent-new .agent-compose-tools {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+#app .agent-new textarea.ds-input {
+  min-height: 110px;
+}
+@media (max-width: 980px) {
+  .agent-new-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 740px) {
   .agent-title {
