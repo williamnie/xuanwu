@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,6 +35,41 @@ async function open(o: { dir?: string } = {}) {
   const letters = () => mine.core.store.all<{ body: string }>("select body from inbox where who='feed' order by id").map(row => row.body);
   return { bench: mine, dir, book, most, seen, use, say, page, view, press, names, letters };
 }
+
+test("新项目库不建发布配置表，读取旧交付资料不会恢复设置入口", async () => {
+  const lab = await open();
+  lab.seen("本机", ["demo", null]);
+  const id = lab.book.need("demo").id, ref = "refs/heads/main";
+  expect(lab.book.releaseProfiles(id, ref)).toEqual([]);
+  const db = new Database(join(lab.dir, "projects.db"), { readonly: true });
+  try {
+    expect(db.query("select 1 from sqlite_master where type='table' and name='release_profiles'").get()).toBeNull();
+  } finally { db.close(); }
+  expect("setReleaseProfile" in lab.book).toBe(false);
+  expect("acknowledgeReleaseRisk" in lab.book).toBe(false);
+});
+
+test("旧项目保留发布记录供历史交付核对，项目页不展示也不能修改", async () => {
+  const lab = await open();
+  lab.seen("本机", ["demo", null]);
+  const id = lab.book.need("demo").id, ref = "refs/heads/main";
+  const spec = { remoteName: "origin", targetKey: "1".repeat(64), ref, trigger: "none" };
+  const db = new Database(join(lab.dir, "projects.db"));
+  try {
+    db.run(`create table if not exists release_profiles (
+      project_id integer, ref text, target_key text, environment text, revision integer, spec text,
+      confirmed_by text, confirmed_at integer, risk_at integer, risk_by text)`);
+    db.run("insert into release_profiles values (?,?,?,?,?,?,?,?,?,?)", [id, ref, spec.targetKey, "", 2, JSON.stringify(spec), "测试", 1, 1, "测试设备"]);
+  } finally { db.close(); }
+  lab.bench.dispose();
+  const again = await open({ dir: lab.dir });
+  const expected = [{ ...spec, projectId: id, revision: 2, riskAcknowledged: true }];
+  expect(again.book.releaseProfiles(id, ref)).toEqual(expected);
+  expect(again.book.releaseProfiles(id, "refs/heads/other")).toEqual([]);
+  expect(again.page().show!(String(id))).toEqual({ card: {} });
+  await expect(again.press({ act: "release_profile", project: id, profile: spec })).rejects.toThrow("项目页上没有这种事");
+  expect(again.book.releaseProfiles(id)).toEqual(expected);
+});
 
 // —— 自动登记 ——
 
