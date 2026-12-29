@@ -24,6 +24,7 @@ export function nativeOptions({ model, effort, speed }: ReplySettings) {
 }
 
 export type ExternalSessionProvider = ExecutorProvider & {
+  nativePreview?(sessionId: string, turnId: string): string | undefined;
   createNativeSession?(input: { cwd: string; prompt: string; model?: string; reasoningEffort?: string; serviceTier?: string; onEvent: (event: ProviderEvent) => void }): Promise<SessionCreateResult>;
   codexCredentialHome?: string;
   codexCli?: CodexCli;

@@ -6,6 +6,7 @@ import type { ProjectsView } from "../packages/projects/projects.ts";
 import { button, clockText, dayText, icon, type Kid, note, paint, prose, tag } from "./dom.ts";
 import { localize, t } from "./i18n.ts";
 import { subject, subjectError, submitIntent } from "./reviewPanel.ts";
+import { sessionPreview } from "./sessionPreview.ts";
 
 interface Tools { list(): Promise<AppAgentSessionList | undefined>; one(id: string): Promise<AppAgentSession | undefined>; projects(): ProjectsView | undefined; go(to: string): void }
 /** 开着这一页时，隔这么久再问一遍各台电脑。 */
@@ -74,6 +75,16 @@ export function sessionsPanel(tools: Tools) {
       }) : [note(filtered ? t("noMatchingSessions") : t("noSessions"))] : lost ? [] : [note(t("loadingSessions"))]),
     ]);
   }
+  const preview = sessionPreview(root, load, text => {
+    const turn = reading.querySelector("[data-session-reply]");
+    if (!turn || !one) return;
+    const low = reading.scrollHeight - reading.scrollTop - reading.clientHeight < 40;
+    const answer = tag("div", "lab-turn-said", {}, tag("span", "ds-mono-label", {}, nameOf(one.agent)), prose(text));
+    const previous = turn.querySelector(".lab-turn-said:not([data-who])");
+    if (previous) previous.replaceWith(answer);
+    else turn.append(answer);
+    if (low) reading.scrollTop = reading.scrollHeight;
+  });
   function drawOne(): void {
     root.dataset.open = String(!!picked);
     const shown = one?.id === picked ? one : undefined;
@@ -84,7 +95,8 @@ export function sessionsPanel(tools: Tools) {
     // 停在底下的跟着往下走，翻上去看的不动。
     const low = fresh || reading.scrollHeight - reading.scrollTop - reading.clientHeight < 40, top = reading.scrollTop;
     const back = () => { const node = button(t("backToList"), async () => tools.go("remote"), { small: true }); node.classList.add("lab-session-back"); return node; };
-    const changed = paint(reading, [picked, shown && { ...shown, continuation: undefined, messages: undefined, version: undefined }, missed], (): Kid[] => {
+    const latest = shown?.messages?.at(-1);
+    const changed = paint(reading, [picked, shown && { ...shown, continuation: undefined, messages: undefined, version: undefined }, latest?.message_id, latest?.status, missed], (): Kid[] => {
       if (!picked) return [tag("div", "lab-empty", {}, icon("square-terminal", 34), tag("p", "", {}, t("pickSession")))];
       if (!shown) return [tag("header", "lab-session-top", {}, back(), note(missed ? t("sessionGone") : t("loadingSession")))];
       return [
@@ -92,13 +104,14 @@ export function sessionsPanel(tools: Tools) {
           note([nameOf(shown.agent), shown.project, shown.branch, shown.machine].filter(Boolean).join(" · ")),
           tag("div", "lab-actions", {}, tag("code", "lab-code", {}, shown.resume_command), button(t("copy"), () => navigator.clipboard.writeText(shown.resume_command), { small: true })),
           missed ? note(t("sessionGone")) : null),
-        ...shown.turns.map(row => tag("section", "lab-turn", {}, tag("time", "ds-mono-label", {}, when(row.at)),
+        ...shown.turns.map(row => tag("section", "lab-turn", latest && row.message_id === latest.message_id ? { "data-session-reply": "" } : {}, tag("time", "ds-mono-label", {}, when(row.at)),
           row.user ? tag("div", "lab-turn-said", { "data-who": "owner" }, tag("span", "ds-mono-label", {}, t("owner")), prose(row.user)) : null,
           row.assistant ? tag("div", "lab-turn-said", {}, tag("span", "ds-mono-label", {}, nameOf(shown.agent)), prose(row.assistant)) : null)),
         shown.turns.length ? null : note(t("noTurns")), composer?.root,
       ];
     });
     reading.dataset.id = picked;
+    preview(missed ? undefined : shown, changed);
     if (changed) reading.scrollTop = low && shown ? reading.scrollHeight : top;
   }
   search.oninput = drawList;

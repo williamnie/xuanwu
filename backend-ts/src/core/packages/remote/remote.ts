@@ -1,4 +1,5 @@
 import { directChats, type Locations } from "./direct.ts";
+import { sessionPreviews } from "./preview.ts";
 import { deliverFiles } from "./reply.ts";
 import { settingsProblem, type ReplyExtras, type ReplySettings } from "../../../app/sessionReplySettings.ts";
 import type { Attachments } from "../../attachments.ts";
@@ -85,6 +86,7 @@ export function remotePackage(o: Options): Package {
   let known: Array<{ site: string; deviceId?: string; list: Heard[] }> = [];
   /** 正在办的那句：什么时候再试，试了几次，连着几次说没收到。 */
   const going = new Map<string, { next: number; tries: number; lost: number; on: boolean; current?: () => boolean }>();
+  const previews = sessionPreviews();
 
   const site = (name: string) => o.sites().find(one => one.name === name);
   const noteSite = (note: Note) => note.deviceId ? o.sites().find(one => one.id === note.deviceId) : site(note.site);
@@ -129,8 +131,9 @@ export function remotePackage(o: Options): Package {
     const status = update.status === "waiting_approval" && update.approval && !approval ? "running" : update.status;
     const reason = update.reason ? redactSensitiveText(update.reason).slice(0, 300) : undefined;
     if (status === note.status && reason === note.reason && JSON.stringify(approval) === JSON.stringify(note.approval)) return;
-    Object.assign(note, { status, reason, approval, said: update.text ? replyTail(update.text) : note.said, changed: o.now() });
+    Object.assign(note, { status, reason, approval, said: status === "completed" && update.text ? replyTail(update.text) : note.said, changed: o.now() });
     save();
+    previews.changed(note.id, over(note));
     updateAttention();
     host?.changed();
   }
@@ -138,13 +141,21 @@ export function remotePackage(o: Options): Package {
     const there = noteSite(note), again = () => { turn.next = Date.now() + wait(turn.tries++); };
     const target = { agent: note.heard.agent as ExternalAgent, session_id: note.heard.id, cwd: note.heard.cwd };
     if (note.handed) {
+      const watching = previews.watching(note.id);
       turn.next = Date.now() + Math.min(wait(0), 2000);
-      const update = there && await there.ask({ do: "status", message_id: note.id }, 5000).catch(() => undefined) as ContinuationUpdate | null | undefined;
+      const update = there && await there.ask({ do: "status", message_id: note.id, ...(watching && { preview: note.heard.id }) }, 5000).catch(() => undefined);
       // 没连着就等它回来，不当成没送到。
       if (update === null && ++turn.lost >= 3) apply(note, note.actor
         ? { status: "sending", reason: "这句可能已经送到，正在向原电脑核查" }
         : { status: "failed", reason: `没送到：${note.reason ?? "那台电脑说没收到"}` });
-      else if (update && isContinuationUpdate(update)) { turn.lost = 0; apply(note, update); }
+      else if (!closed && isContinuationUpdate(update) && update.message_id === note.id) {
+        turn.lost = 0;
+        apply(note, update);
+        if (watching && update.status === "running") {
+          turn.next = Date.now() + Math.min(wait(0), 250);
+          if (update.text) previews.changed(note.id, false, replyTail(update.text, 16_000));
+        }
+      }
       return;
     }
     if (o.now() - note.at > PATIENT) return apply(note, { status: "failed", reason: `等了 10 分钟，${there ? "它一直没停下" : "那台电脑一直没连上"}，这句没送` });
@@ -440,6 +451,14 @@ export function remotePackage(o: Options): Package {
 
   return {
     id: "remote", actions: [], replySession,
+    sessionEvents(query, signal, current) {
+      const key = query.get("session") ?? "", note = latest(key);
+      if (closed || !note || !note.deviceId || note.heard.agent !== "claude" || note.id !== query.get("message") ||
+          subjectOf(note.deviceId, note.heard) !== key || !current()) return new Response(null, { status: 204 });
+      const turn = going.get(note.id);
+      if (turn && note.handed) turn.next = 0;
+      return previews.open(note.id, signal, current, over(note));
+    },
     createSession(input, actor, claim) {
       checkText(input.text);
       return direct.createSession(input, actor, () => {
@@ -491,6 +510,7 @@ export function remotePackage(o: Options): Package {
       for (const note of book.notes) if (!over(note)) { if (note.handed) going.set(note.id, { next: 0, tries: 0, lost: 0, on: false }); else apply(note, { status: "failed", reason: "玄武中途重启了，这句没送出去" }); }
     },
     tick() {
+      previews.prune();
       attention.pump();
       if (Date.now() - last >= (o.pace ?? 10_000) && !asking) void refresh();
       for (const [id, turn] of going) {
@@ -504,7 +524,7 @@ export function remotePackage(o: Options): Package {
       const now = JSON.stringify([cardsOf(iso), sessionMarks()]);
       if (now !== shown) { shown = now; host?.changed(); }
     },
-    close() { closed = true; attention.close(); },
+    close() { closed = true; previews.prune(true); attention.close(); },
     page: {
       name: "会话",
       // 名单有几十条，点开这一页才拿。

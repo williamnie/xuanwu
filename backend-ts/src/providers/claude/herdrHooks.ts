@@ -16,7 +16,7 @@ export class HerdrHooks {
   private readonly config: string;
   private server: ReturnType<typeof Bun.serve>;
 
-  constructor(curl: string, sessionId: string, handle: (body: HookBody) => Promise<Record<string, unknown>>, directory?: string) {
+  constructor(curl: string, sessionId: string, handle: (body: HookBody) => Promise<Record<string, unknown>>, directory?: string, native = false) {
     if (directory) mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.directory = directory ?? mkdtempSync(join(tmpdir(), "xuanwu-herdr-"));
     this.settings = join(this.directory, "settings.json");
@@ -30,7 +30,7 @@ export class HerdrHooks {
           const body = await request.json() as HookBody;
           // 子代理有自己的生命周期，不能把其 Stop 当成主会话结束。
           if (body.session_id !== sessionId) return new Response(null, { status: 409 });
-          if (body.agent_id && ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"].includes(body.hook_event_name)) return Response.json({});
+          if (body.agent_id && ["SessionStart", "UserPromptSubmit", "MessageDisplay", "Stop", "SessionEnd"].includes(body.hook_event_name)) return Response.json({});
           return Response.json(await handle(body));
         } catch { return new Response(null, { status: 500 }); }
       }
@@ -41,9 +41,13 @@ export class HerdrHooks {
     renameSync(pending, this.config);
     // curl -q 不读取用户 curlrc；禁用代理。失败返回 2，让 PreToolUse 拒绝执行，
     // 而不是在玄武掉线、审批超时后静默放行。token 仅保存在私有文件中。
-    const command = `${shellQuote(curl)} -q --config ${shellQuote(this.config)} --noproxy '*' --silent --show-error --fail --max-time 310 --data-binary @- || exit 2`;
+    const send = `${shellQuote(curl)} -q --config ${shellQuote(this.config)} --noproxy '*' --silent --show-error --fail`;
+    const command = `${send} --max-time 310 --data-binary @- || exit 2`;
     const events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "Stop", "SessionEnd"];
-    writeFileSync(this.settings, JSON.stringify({ hooks: Object.fromEntries(events.map((event) => [event, [{ hooks: [{ type: "command", command, timeout: 315 }] }]])) }), { mode: 0o600 });
+    const hooks = Object.fromEntries(events.map(event => [event, [{ hooks: [{ type: "command", command, timeout: 315 }] }]]));
+    // 终端等这个回调返回才显示正文。只旁听，不替换内容，掉线也不阻塞原会话。
+    if (native) hooks.MessageDisplay = [{ hooks: [{ type: "command", command: `${send} --max-time 1 --data-binary @- || true`, timeout: 2 }] }];
+    writeFileSync(this.settings, JSON.stringify({ hooks }), { mode: 0o600 });
   }
 
   /**

@@ -4,6 +4,7 @@ import type { WorkspaceSession as Session } from "../../../backend-ts/src/app/se
 import type { ProjectsView } from "../../../backend-ts/src/core/packages/projects/projects.ts";
 import { icon, note, tag, paint } from "../../../backend-ts/src/core/web/dom.ts";
 import { atLatest } from "../../../backend-ts/src/core/web/chatUnread.ts";
+import { sessionPreview } from "../../../backend-ts/src/core/web/sessionPreview.ts";
 import { t, localize, machineName, locale } from "../../../backend-ts/src/core/web/i18n.ts";
 import { agentComposer } from "./agentComposer.ts";
 import { agentNew } from "./agentNew.ts";
@@ -130,6 +131,16 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined, onR
   window.addEventListener("focus", checkRead);
   document.addEventListener("visibilitychange", checkRead);
   document.addEventListener("close", checkRead, true);
+  const preview = sessionPreview(root, load, text => {
+    const turn = body.querySelector("[data-session-reply]");
+    const last = shown?.messages?.at(-1);
+    if (!turn || !shown || !last) return;
+    const answer = message(assistantMessage(text), last.created_at, agentName(shown.agent));
+    const previous = turn.querySelector(".agent-answer");
+    if (previous) previous.replaceWith(answer);
+    else turn.append(answer);
+    if (follow) bottom();
+  });
   function display(s?: Session, missed = false) {
     unavailable = missed;
     if (!shown || s?.id !== shown.id) {
@@ -155,7 +166,7 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined, onR
       s?.open && latest?.status !== "waiting_approval" && (s.continuation?.busy || latest?.status === "running");
     const changed = paint(
       body,
-      [picked, s?.turns, s?.uploads, s?.agent, missed, pending, latest?.message_id, busy],
+      [picked, s?.turns, s?.uploads, s?.agent, missed, pending, latest?.message_id, latest?.status, busy],
       () => {
         if (!s) {
           const label = !picked ? t("pickSession") : missed ? t("sessionGone") : t("loadingSession");
@@ -173,14 +184,14 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined, onR
               return tag(
                 "section",
                 "agent-turn",
-                {},
+                latest && turn.message_id === latest.message_id ? { "data-session-reply": "" } : {},
                 turn.user && message(sent(turn.user, turn.message_id, turn.previews), time, "你"),
                 turn.assistant && message(turn.assistant, time, agentName(s.agent)),
               );
             }),
             pending &&
               latest &&
-              tag("section", "agent-turn", {}, message(sent(pending, latest.message_id), latest.created_at, "你")),
+              tag("section", "agent-turn", { "data-session-reply": "" }, message(sent(pending, latest.message_id), latest.created_at, "你")),
             busy &&
               !missed &&
               tag("div", "line agent-working", {}, icon("loader", 14), agentName(s.agent) + ui(" 正在处理…", " is working…")),
@@ -190,6 +201,7 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined, onR
         ];
       },
     );
+    preview(missed ? undefined : s, changed);
     if (changed) {
       if (follow) bottom();
       else body.scrollTop = top;

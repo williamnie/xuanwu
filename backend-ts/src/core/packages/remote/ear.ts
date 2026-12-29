@@ -18,7 +18,7 @@ export interface CommitEvidence { root: string; branch: string; before: string; 
 /** 往会话里送话的那一层，用的是老玄武测过的。 */
 export type Mouth = Required<Pick<SessionContinuationExecutor, "inspect" | "send" | "status" | "approve">>;
 type ReadRequest = { do: "read"; agent: string; id: string; withImages?: boolean; withReplies?: boolean };
-export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | ReadRequest | { do: "commitEvidence" | "createdFileEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget; composer?: boolean } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer }
+export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | ReadRequest | { do: "commitEvidence" | "createdFileEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget; composer?: boolean } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string; preview?: string } | { do: "approve"; answer: ContinuationApprovalAnswer }
   | { do: "directAgents" } | { do: "directStart"; input: DirectStart } | { do: "directResult"; message_id: string };
 export type Answer = DailySession[] | Heard[] | Exchange[] | CommitEvidence[] | CreatedFileEvidence[] | ContinuationCapability | ContinuationUpdate | { agents: DirectAgent[]; codexSettings?: true } | DirectResult | null;
 
@@ -218,7 +218,10 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
       }
       const mouth = options.mouth?.();
       if (!mouth) throw new Error("这台电脑上现在送不了话");
-      if (ask.do === "status") return direct?.status(ask.message_id) ?? await mouth.status(ask.message_id);
+      if (ask.do === "status") {
+        const update = direct?.status(ask.message_id) ?? await mouth.status(ask.message_id);
+        return ask.preview && direct && update ? direct.preview(ask.preview, update) : update;
+      }
       if (ask.do === "approve") {
         if (direct?.get(ask.answer.message_id)) await direct.approve(ask.answer);
         else await mouth.approve(ask.answer);

@@ -540,6 +540,8 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       }
       if (request.method === "GET" && url.pathname === "/api/events") {
         server.timeout(request, 0);
+        if (url.searchParams.has("session")) return core.packages.find(pack => pack.id === "remote")
+          ?.sessionEvents?.(url.searchParams, request.signal, subjectOwner.current) ?? new Response(null, { status: 204 });
         return events(request.signal, mine?.id);
       }
       if (request.method === "GET" && url.pathname.startsWith("/api/file/")) return core.attachments.response(url.pathname.slice("/api/file/".length)) ?? new Response("没有这个附件", { status: 404 });
@@ -566,7 +568,6 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
       }
     },
   });
-
   port = server.port!;
   if (key) keepKey(home, `http://127.0.0.1:${port}`, key);
   brains.models?.start(push);
@@ -577,7 +578,6 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
     send(`data: ${JSON.stringify(state())}\n\n`);
     return () => { pages.delete(send); };
   });
-
   void backup?.check();
   const daily = backup && setInterval(() => { void backup.check(); }, MINUTE);
   // 过期没用的配对码到点就清，一台设备都没有了就关门。

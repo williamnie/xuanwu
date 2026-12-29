@@ -258,6 +258,14 @@ export function openDirectNode(o: Options) {
     return turns;
   }
   return { agents, start, approve, merge, send, fallback, fill, get: (id: string) => byMessage.get(id),
+    // 只在有人看这轮时读内存。首句和续聊都用原生轮次核对，禁止目录立即停止预览。
+    preview(id: string, update: ContinuationUpdate) {
+      const row = registered.get(key("claude", id));
+      if (!row || update.status !== "running" || !update.turn_id ||
+          (recent.get(row)?.at(-1)?.message_id ?? row.update.message_id) !== update.message_id || !permitted(row.cwd)) return update;
+      const text = o.providers().claude?.nativePreview?.(id, update.turn_id);
+      return text ? { ...update, text: replyTail(text, 16_000) } : update;
+    },
     reserved: (id: string) => byMessage.has(id) || opening.has(id),
     status(id: string): ContinuationUpdate | undefined {
       const row = byMessage.get(id);

@@ -233,7 +233,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
         if (!Array.isArray(agents.agents)) throw new Error("Cannot verify existing herdr sessions");
         if (agents.agents.some((a: any) => a.agent_session?.value === id)) throw new Error("Session is already open in herdr; continue in its terminal");
       }
-      hooks = new HerdrHooks(this.probe.curl, id, (body) => terminal ? this.hook(terminal, body) : Promise.resolve({}), this.store?.hooksDir(id));
+      hooks = new HerdrHooks(this.probe.curl, id, (body) => terminal ? this.hook(terminal, body) : Promise.resolve({}), this.store?.hooksDir(id), native);
       const created = await this.rpc("workspace.create", { cwd: input.cwd, label: bt("b.providers.claude.herdrProvider.10", { value: id.slice(0, 8) }), focus: false,
         env: { ...this.config.env, HOME: Bun.env.HOME || "", PATH: Bun.env.PATH || "", XUANWU_MANAGED_EXECUTION: "1" } });
       const pane = created.root_pane?.pane_id;

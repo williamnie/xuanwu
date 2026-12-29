@@ -22,6 +22,9 @@ export type Turn = {
   adopted?: boolean;
   /** 本轮开始时 transcript 的字节数；轮末从这里起汇总 token 用量。 */
   transcriptOffset?: number;
+  /** 终端另起了一个请求就停止预览，不能再把正文发给上一轮。 */
+  promptId?: string | null;
+  display?: { id: string; next: number; text: string; final: boolean; seen: Set<string> };
 };
 export type Terminal = {
   id: string; pane: string; cwd: string; hooks: HerdrHooks; ready: boolean;
@@ -104,7 +107,7 @@ export abstract class HerdrTerminalRuntime {
       try {
         const agent = (await this.rpc("agent.get", { target: record.pane })).agent;
         if (!agent || agent.agent_session?.value !== record.id) throw new Error("owner changed");
-        const hooks = new HerdrHooks(this.probe.curl, record.id, (body) => terminal ? this.hook(terminal, body) : Promise.resolve({}), store.hooksDir(record.id));
+        const hooks = new HerdrHooks(this.probe.curl, record.id, (body) => terminal ? this.hook(terminal, body) : Promise.resolve({}), store.hooksDir(record.id), record.native);
         const terminalId = await this.paneTerminalId(record.pane);
         terminal = { id: record.id, pane: record.pane, cwd: record.cwd, hooks, ready: true, policy: record.policy, model: record.model, controller: new AbortController(), adopted: true, terminalId, ...(record.native ? { native: true } : {}) };
         this.terminals.set(record.id, terminal);
@@ -139,18 +142,51 @@ export abstract class HerdrTerminalRuntime {
     return turn;
   }
 
+  /** 预览只活在当前轮次里。Stop 的最终正文仍单独交付一次。 */
+  nativePreview(sessionId: string, turnId: string): string | undefined {
+    const turn = this.terminals.get(sessionId)?.turn;
+    return turn?.id === turnId ? turn.display?.text : undefined;
+  }
+
   protected async hook(terminal: Terminal, body: HookBody): Promise<Record<string, unknown>> {
     const event = body.hook_event_name;
+    if (event === "MessageDisplay") {
+      const turn = terminal.turn;
+      const { message_id: id, index, delta, final } = body;
+      if (!terminal.native || !turn?.started || !turn.onEvent || turn.promptId === null || turn.promptId && body.prompt_id !== turn.promptId ||
+          typeof id !== "string" || !id || id.length > 128 || !Number.isSafeInteger(index) ||
+          typeof delta !== "string" || typeof final !== "boolean") return {};
+      // 工具调用前后会换消息编号。只接连续的整行，漏片或超长时等最终原文。
+      if (index === 0 && !turn.display?.seen.has(id)) {
+        const seen = turn.display?.seen ?? new Set<string>();
+        seen.add(id);
+        turn.display = { id, next: 0, text: "", final: false, seen };
+      }
+      const part = turn.display;
+      if (part && part.id === id && !part.final && part.next === index && part.text.length + delta.length <= 64_000) {
+        part.text += delta;
+        part.next++;
+        part.final = final;
+      }
+      return {};
+    }
     if (typeof body.transcript_path === "string" && body.transcript_path) terminal.transcript = body.transcript_path;
     if (event === "SessionStart") {
       await this.rpc("pane.report_agent_session", { pane_id: terminal.pane, source: "herdr:claude", agent: "claude", agent_session_id: terminal.id });
       terminal.ready = true;
     } else if (event === "UserPromptSubmit") {
       if (!terminal.turn) this.newTurn(terminal); // 人在同一个 pane 输入也进入统一生命周期。
-      if (!terminal.turn!.started) terminal.turn!.transcriptOffset = transcriptSize(terminal.transcript);
-      terminal.turn!.started = true;
-      terminal.turn!.stopSeen = false;
-      this.emit(terminal, providerSessionStartedEvent("claude", terminal.id, { method: "herdr/UserPromptSubmit", turnId: terminal.turn!.id }));
+      const turn = terminal.turn!;
+      if (!turn.started) {
+        turn.transcriptOffset = transcriptSize(terminal.transcript);
+        turn.promptId = body.prompt_id;
+      } else if (turn.promptId !== body.prompt_id) {
+        turn.promptId = null;
+        turn.display = undefined;
+      }
+      turn.started = true;
+      turn.stopSeen = false;
+      this.emit(terminal, providerSessionStartedEvent("claude", terminal.id, { method: "herdr/UserPromptSubmit", turnId: turn.id }));
       this.monitor(terminal);
     } else if (event === "PreToolUse") {
       if (terminal.turn) terminal.turn.stopSeen = false;
