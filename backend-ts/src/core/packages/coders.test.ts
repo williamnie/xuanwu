@@ -291,3 +291,10 @@ test("Claude 严格续接原任务时，不提供另开会话的兜底交代", a
   expect(asked[0]).toMatchObject({ how: "recover", session: { sessionId: "s1" }, requireExistingSession: true });
   expect(asked[0].freshSessionPrompt).toBeUndefined();
 });
+
+test("补验使用已有会话的执行器也不能拿新任务提示兜底", async () => {
+  const { coder, asked } = fake("antigravity", [DONE]);
+  await coder.run({ job: "J3", thread: "s1", requireExistingSession: true, cwd: "/tmp", mode: "change", prompt: "接着补验", whole: "新开", step() {} }).done;
+  expect(asked[0]).toMatchObject({ how: "recover", session: { sessionId: "s1" } });
+  expect(asked[0].freshSessionPrompt).toBeUndefined();
+});
