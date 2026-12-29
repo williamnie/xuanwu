@@ -219,7 +219,7 @@ test("补漏只给原对话发补充；换 AI、没拿到会话或接不上时�
   }
 });
 
-test("漏了的挪回排队，写上要补什么：同一个活接着做，排在最前；推送的不再问，上线的再出一次卡", async () => {
+test("漏了的挪回排队，写上要补什么：推送和上线都要重新获准，获准后接着原任务做", async () => {
   const lab = await open();
   await lab.plan({ then: "push" }, {}, { then: "deploy", project: "/home/me/项目乙" });
   await lab.drag([1, 2], "queued");
@@ -229,6 +229,10 @@ test("漏了的挪回排队，写上要补什么：同一个活接着做，排�
   expect(await lab.use("move_issue", { issues: ["I1"], to: "queued" })).toContain("要补什么");
   await lab.use("move_issue", { issues: ["I1"], to: "queued", note: "空数组还是报错" });
   expect([lab.at(1), lab.at(2)]).toEqual(["doing", "queued"]);
+  expect(lab.jobs.size).toBe(1);
+  const [confirm] = lab.bench.core.gate.open();
+  expect(confirm.state).toBe("card");
+  lab.bench.core.gate.approve(confirm.id); await lab.bench.pass(6);
   const again = lab.jobs.get("J2")!;
   expect(again.args).toMatchObject({ continue: "J1", then: "push" });
   expect(again.task).toContain("空数组还是报错");
