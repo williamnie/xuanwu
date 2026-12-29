@@ -8,6 +8,7 @@ import type { Package, Worker } from "../package.ts";
 import { Busy, Refused } from "../turn.ts";
 import { readSteps, type RunSteps } from "./codeSteps.ts";
 import { type Check, type WatchClock, watchCode } from "./codeWatch.ts";
+import { LAST_LINE, reported, showPath, trimmed } from "./codeReport.ts";
 import { FileDoor, type FileRules } from "./files.ts";
 import type { ReviewTask } from "./delivery/reviewTypes.ts";
 import type { EffectPlan } from "./delivery/effectTypes.ts";
@@ -67,6 +68,8 @@ const SHIP: Record<Then | "none", string> = {
   push: "主人同意了这一次推送：做完、测试过了，就把已提交的改动推送到交代单写的地方，没写就推当前分支。不发布、不部署；推上去会自动上线的，先别推，写在最后。最后写清楚推了哪个分支、哪几个提交。",
   deploy: "主人同意了这一次上线：照交代单和仓库里的部署说明来，只上交代单写的这一次。版本、环境跟交代单对不上，或者测试没过，就停下别上，写清楚卡在哪。上完要确认真的好了，看版本、看服务。中途出错别反复重试，写清楚停在哪一步、线上现在是什么样。",
 };
+/** 改动另外验收，推送和上线等主人点了头再单独交代。 */
+const LATER = "这次不推送，不部署，不发布。交代单里写了也先不做，玄武验完另外安排。";
 // 只给独立的禁令换成短句。引用、局部限制和其他说法由执行者按交代单原意判断。
 export function forbidsCommit(task: string): boolean {
   const no = /^(?:这次|本次|改完|做完|完成后)?请?(?:先|暂时|暂)?(?:别|不要|不用|无需|禁止|不允许|不)(?:自行|自动|直接)?\s*(?:提交(?:代码|改动)?|(?:git\s+)?commit)$/i;
@@ -75,14 +78,16 @@ export function forbidsCommit(task: string): boolean {
 }
 function commitRule(task: string): string {
   if (forbidsCommit(task)) return "这次不要提交。";
-  return "交代单明说不提交就不要提交。否则有改动就在当前分支提交，只提交自己改的。提交信息照仓库习惯，不写看板编号。";
+  return "交代单明说不提交就不要提交。否则有改动就在当前分支提交，只提交自己改的。只拿提交里的内容也要能跑；要靠别人没提交的文件才行的，也先别提交，写清是哪个文件。提交信息照仓库习惯，不写看板编号。";
 }
 const PROMPT = {
   change: `玄武替主人派给你一件活，就在你现在这个目录里做。主人不在旁边，有拿不准的自己定，最后说出来。
 
-只做交代单上的事，照仓库里的说明和现有写法来。改了代码就跑相关的测试。主人没提交的改动别还原、别一起提交。同一个文件里混着主人的改动，分不开就留下不提交，最后写清文件名。
+只做交代单上的事，照仓库里的说明和现有写法来。改了代码就跑相关的测试，最后一次改完要再跑一遍。
 
-最后的汇报不超过 8 行。写清改了什么，跑了什么、结果怎样，还有什么没做成或拿不准。没跑过就写没跑过。`,
+开工先看 git status。已经在那里的改动和暂存的内容都不是你的，别还原，也别带进你的提交。同一个文件里也有别人没提交的改动，就只提交你自己改的那几行，别人的原样留在目录里。真的拆不开，或者提交不了，就留着不提交，写清是哪个文件、卡在哪。
+
+最后的汇报不超过 8 行。写清改了什么，跑了什么、结果怎样，还有什么没做成或拿不准。没跑过就写没跑过。${LAST_LINE}`,
   look: `玄武替主人派你查一个问题，就在你现在这个目录里。只查不改，什么都别写。
 
 最后写清楚：结论；依据，写到哪个文件第几行，或者跑了什么、结果怎样；拿不准的。`,
@@ -94,7 +99,7 @@ export const withIssueImages = (task: string, paths: string[]) => `${task}\n\n�
 const AGAIN = "玄武刚才重启过，你这边可能被打断了。没做完就接着做完，做完了就把结果再说一遍。推送、上线这类，先查清楚做没做成，别再来一遍。";
 
 /** 一个活的底账。 */
-interface Sheet { /** 这一次从什么时候干到什么时候，看过程时靠它从整段对话里挑出来。以前的没记。 */ began?: number; ended?: number; speed?: Speed; retried?: boolean; ship?: boolean; stalled?: string; id: string; issueId?: number; issueRev?: number; issueNote?: string; images?: string[]; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string; fixedReview?: boolean }
+interface Sheet { /** 这一次从什么时候干到什么时候，看过程时靠它从整段对话里挑出来。以前的没记。 */ began?: number; ended?: number; speed?: Speed; retried?: boolean; ship?: boolean; stalled?: string; id: string; issueId?: number; issueRev?: number; issueNote?: string; images?: string[]; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; /** 接着哪一次补的。 */ after?: string; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string; fixedReview?: boolean }
 
 /** 只看不写主人的仓库，也不跑仓库里设的外部程序。 */
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
@@ -108,8 +113,6 @@ function looseIn(top: string): Record<string, string> {
 }
 export interface CodeCommit { hash: string; subject: string }
 const COMMIT_TITLE = "提交了：";
-// 文件名可以带换行，不能让它另起一行变成提示或提交记录。
-const showPath = (path: string) => /[\r\n]/.test(path) ? JSON.stringify(path) : path;
 /** 本机和远端都带回同一份结果。只认程序在末尾列的 git log，不从 AI 的话里猜。 */
 export function splitCodeResult(result: string): { result: string; commits: CodeCommit[] } {
   const start = result.lastIndexOf("\n\n【程序看到的】");
@@ -152,6 +155,11 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const changed = sheet.base ? ["diff", "--name-only", "--no-renames", "-z", sheet.base, "HEAD"] : ["ls-tree", "-r", "--name-only", "-z", "HEAD"];
     const committed = commits ? git(sheet.project, ...changed).out.split("\0").filter(Boolean) : [];
     return { loose, commits, files: [...new Set([...committed, ...Object.keys({ ...loose, ...sheet.loose }).filter(path => loose[path] !== sheet.loose[path])])].sort() };
+  }
+  /** 做完了的，只看它自己报的那几个提交，别人同时提交的、没提交的都不混进来。没报、对不上、还留着没提交的，照目录里的变化看。 */
+  function handed(sheet: Sheet): string[] {
+    const { ids, claimed, none } = reported(sheet.result ?? "");
+    return !busy.has(sheet.id) && claimed && none === undefined && ids.every(id => git(sheet.project, "cat-file", "-e", `${id}^{commit}`).ok) ? ids : [];
   }
   function summary(sheet: Sheet): string {
     const seen = touched(sheet);
@@ -208,7 +216,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           if (busy.get(id) !== sheet) return;
           busy.delete(id);
           sheet.ended = Date.now();
-          const answer = [problem, said.slice(0, 4000)].filter(Boolean).join("\n");
+          const answer = [problem, trimmed(said)].filter(Boolean).join("\n"); // 提交号在最后一行，太长只掐中间
           sheet.result = answer;
           const text = mode === "look" || job.change || job.effect ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
           if (!problem && !stopped) sheet.done = text;
@@ -251,8 +259,8 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     if (!author) throw new Refused("原作者会话已经失效");
     const beforeContinuation = async () => { if (!await allow()) throw new Refused("继续前这次批准已经失效"); };
     const action = plan.kind === "push"
-      ? `只把 ${plan.oid} 推到已核对的远端 ${plan.remoteName} 的 ${plan.target.ref}。只允许快进。不要强推、合并、变基、改文件或另外上线。如果条件变了就停。`
-      : `只把 ${plan.oid} 上线到 ${plan.profile.environment}。按项目现有步骤执行这一项。不要再推送、改文件或切换环境。如果条件变了就停。`;
+      ? `只把 ${plan.oid} 推到已核对的远端 ${plan.remoteName} 的 ${plan.target.ref}。推的就是这个提交，目录里没提交的、现在打开的是哪个分支都不用管，也别动。只允许快进。不要强推、合并、变基、改文件或另外上线。如果条件变了就停。`
+      : `只把 ${plan.oid} 上线到 ${plan.profile.environment}。按项目现有步骤执行这一项。目录里没提交的文件不能一起带上去，分不开就停下说清是哪个。不要再推送、改文件或切换环境。如果条件变了就停。`;
     const prompt = `这次唯一批准的操作：\n${action}\n预期目标：${plan.target.displayAddress}\n做完或卡住就回报，别重试。`;
     const { sheet, coder } = author, id = plan.nodeJobRef, noop = () => undefined;
     if (busy.size >= (options.most?.() ?? MOST)) throw new Busy("原作者现在正忙");
@@ -308,13 +316,13 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const sameIssue = issueId !== undefined && last?.issueId === issueId;
     const previous = sameIssue ? last.issueNote : last?.task;
     const before = last && !(change && coder.strictResume) ? `\n\n这件事之前由 ${all.find(one => one.id === last.agent)?.name ?? last.agent} 做过，改动还在目录里。${previous ? `\n当时的交代：\n${previous}` : ""}\n它的结果：\n${last.result ?? "没做完就断了"}` : "";
-    const ship = mode === "change" ? `\n\n${change?.limit === "local" ? "这次不要提交。" : commitRule(job.task)}\n${change ? SHIP.none : SHIP[args.then as Then] ?? SHIP.none}` : "";
+    const ship = mode === "change" ? `\n\n${change?.limit === "local" ? "这次不要提交。" : commitRule(job.task)}\n${change ? LATER : SHIP[args.then as Then] ?? SHIP.none}` : "", ending = mode === "change" ? LAST_LINE : "";
     const whole = `${PROMPT[mode]}${ship}${before}\n\n交代单：\n${task}`;
     const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;
     // 改过单子就重新交代。旧记录没有版号时，只有从未改过的第一版能确定相同。
     const note = sameIssue && (last.issueRev ?? 1) === issueRev ? issueNote : undefined;
     const followUp = note ? (images?.length ? withIssueImages(note, images) : note) : task;
-    return go({ id, began: Date.now(), speed, ship: !change && (args.then === "push" || args.then === "deploy"), issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: top?.ok ? looseIn(project) : {}, thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ship}\n\n交代单：\n${followUp}` : whole, job);
+    return go({ id, began: Date.now(), speed, ship: !change && (args.then === "push" || args.then === "deploy"), issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: change || top?.ok ? looseIn(project) : {}, ...(change && last ? { after: last.id } : {}), thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ending}${ship}\n\n交代单：\n${followUp}` : whole, job);
   };
   /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
   const resume: Worker["resume"] = job => {
@@ -361,8 +369,9 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     workers: [
       { name: "code", level: "change", defaultAgent: () => options.coders().find(one => !one.problem?.())?.id, levelOf: args => args.then ? "irreversible" : "change", start: start("change"), resume,
         tidy: ({ then, ...rest }) => then && then !== "none" ? { ...rest, then: then in SHIP ? then : "deploy" } : rest,
-        params: Type.Object({ project: Project, agent: agent("change"), ...Model, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。none 不推送也不上线（默认）；push 推送、提合并请求；deploy 合并、发布、部署、改线上的东西，推上去会自动上线的也算。只填主人或提的人要的，没说就不填。它只照这一栏做，交代单里写了、这里没填，它不会推" })), continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
-        preview: (args, t = chinese) => t("派 {0} 做 {1}{2}：{3}", who(args, t), where(args, t), args.then ? t("，") + t(args.then === "push" ? "做完推送" : "会上线") : "", args.task),
+        params: Type.Object({ project: Project, agent: agent("change"), ...Model, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。none 不推送也不上线（默认）；push 推送、提合并请求；deploy 合并、发布、部署、改线上的东西，推上去会自动上线的也算。只填主人或提的人要的，没说就不填。它只照这一栏做，交代单里写了、这里没填，它不会推" })),
+          shipOnly: Type.Optional(Type.Boolean({ description: "主人只要把现在这版推上去或者上线、不改代码时写 true，then 照他说的填。程序先让它看清这版能不能发，再请主人点头" })), continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
+        preview: (args, t = chinese) => t("派 {0} 做 {1}{2}：{3}", who(args, t), where(args, t), args.then ? t("，") + t(args.shipOnly ? args.then === "push" ? "不改代码，只推送" : "不改代码，只上线" : args.then === "push" ? "做完推送" : "会上线") : "", args.task),
         description: "派主人电脑上的代码 AI（Codex、Claude 这些）去做一个项目里的事：修毛病、加功能、补测试、提交、推送、发布、部署、处理线上的服务。跟代码项目有关、要动手的都派给它，只部署不改代码的也是；别自己用 edit_file 改，也别自己跑命令去提交、推送、部署。它就在主人的项目目录里干，跟他自己开一个一样。你要做的是先弄明白，再把交代写清楚：它看不到你的对话，要什么结果、现在知道什么、哪个版本哪个环境、做到什么算完、不许动什么，都写进交代单；你会的技能里有步骤的，把步骤和脚本放在哪也写进去。怎么做让它自己定。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，漏了就接着派，再告诉主人。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
       { name: "code_look", level: "look", start: start("look"), resume, params: Type.Object({ project: Project, agent: agent("look"), ...Model }), preview: (args, t = chinese) => t("派 {0} 看 {1}：{2}", who(args, t), where(args, t), args.task),
         description: "派主人电脑上的代码 AI 去查主人的一个项目，只查不改：为什么出错、某处怎么实现的。别人说有问题时，先用它弄清楚。要几分钟，结果另外来信。只是看一两个文件，用 read_file 更快。" },
@@ -377,13 +386,14 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
             const { project, base } = sheet;
             door.enter(project, "read", log);
             if (!base) return { ok: false, text: `${door.short(project)} 不是 git 仓库，或者还没有提交过，看不出改动。直接用 read_file 看文件` };
-            const all = (busy.has(sheet.id) || !sheet.files ? touched(sheet)!.files : sheet.files).filter(file => !path || file === path || file.startsWith(`${String(path).replace(/\/$/, "")}/`));
+            const own = handed(sheet), show = (...args: string[]) => git(project, "show", "--no-ext-diff", "--no-textconv", "--no-renames", ...args).out;
+            const all = (own.length ? [...new Set(show("--format=", "--name-only", "-z", ...own, "--").split("\0").filter(Boolean))] : busy.has(sheet.id) || !sheet.files ? touched(sheet)!.files : sheet.files).filter(file => !path || file === path || file.startsWith(`${String(path).replace(/\/$/, "")}/`));
             const hidden = all.filter(file => door.why(join(project, file)));
             const files = all.filter(file => !hidden.includes(file));
-            const known = new Set(files.length ? git(project, "ls-tree", "-r", "-z", "--name-only", base, "--", ...files.map(file => `:(literal)${file}`)).out.split("\0") : []);
-            const inHead = files.length ? git(project, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", base, "--", ...files.map(file => `:(literal)${file}`)).out : "";
-            const fresh = files.filter(file => !known.has(file) && !inHead.includes(`+++ b/${file}`) && existsSync(join(project, file))).map(file => git(project, "diff", "--no-ext-diff", "--no-textconv", "--no-index", "--", "/dev/null", file).out);
-            const notes = [...(hidden.length ? [`动了但不给看内容的（像是放密钥的）：${hidden.join("、")}`] : []), ...(files.some(file => file in sheet.loose) ? [`里面混着主人原来没提交的：${files.filter(file => file in sheet.loose).join("、")}`] : [])];
+            const literal = files.map(file => `:(literal)${file}`), known = new Set(files.length && !own.length ? git(project, "ls-tree", "-r", "-z", "--name-only", base, "--", ...literal).out.split("\0") : []);
+            const inHead = !files.length ? "" : own.length ? show("--format=提交 %h %s", ...own, "--", ...literal) : git(project, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", base, "--", ...literal).out;
+            const fresh = own.length ? [] : files.filter(file => !known.has(file) && !inHead.includes(`+++ b/${file}`) && existsSync(join(project, file))).map(file => git(project, "diff", "--no-ext-diff", "--no-textconv", "--no-index", "--", "/dev/null", file).out);
+            const notes = [...(hidden.length ? [`动了但不给看内容的（像是放密钥的）：${hidden.join("、")}`] : []), ...(sheet.after ? [`这是接着 ${sheet.after} 补的，那一次的改动另看 ${sheet.after}`] : []), ...(!own.length && files.some(file => file in sheet.loose) ? [`里面混着主人原来没提交的：${files.filter(file => file in sheet.loose).join("、")}`] : [])];
             const lines = [inHead, ...fresh].filter(Boolean).join("\n").split("\n");
             if (!lines[0]) return { ok: true, text: ["没有改动可看", ...notes].join("\n") };
             // 只数补丁块内的增删行，排除文件头和上下文，翻页也给整份的数。

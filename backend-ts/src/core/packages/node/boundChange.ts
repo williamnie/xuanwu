@@ -7,12 +7,14 @@ import type { ChangeFacts, ChangeObservation } from "../delivery/changeTypes.ts"
 import type { ReviewLink } from "../delivery/reviewTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { Refused } from "../../turn.ts";
+import { trimmed } from "../codeReport.ts";
 import type { Log } from "../../package.ts";
 import type { ChangeReceipt, ChangeReport, ChangeStart } from "./deliveryChangeWire.ts";
 
 type Running = { stop(): Promise<number | string>; /** 这台要关了，下次开机接着干，别当成停了。 */ pause?(): void };
 interface Options {
   path: string; now(): number;
+  /** 带着 beforeKey 的逐个文件比，不带的只看是哪个仓库、停在哪个提交。 */
   inspect(start: ChangeStart, log: Log): Promise<ChangeFacts>;
   originalIdle?(start: ChangeStart): Promise<boolean>;
   launch: Work;
@@ -26,7 +28,8 @@ interface Kept { input: ChangeStart; before: ChangeFacts; report: ChangeReport }
 const OPENING = 45_000;
 interface Saved { binding: string; start_key: string | null; root: string | null; stop_requested: number; receipt: string; kept: string | null }
 const keyOf = (link: ReviewLink) => subjectVersion([link.nodeId, link.deliveryId, link.rev, link.attemptId, link.jobRef]);
-const clipped = (value: string, limit: number) => redactSensitiveText(value).replace(/\u0000/g, "").slice(0, limit);
+const cleaned = (value: string) => redactSensitiveText(value).replace(/\u0000/g, "");
+const clipped = (value: string, limit: number) => cleaned(value).slice(0, limit);
 
 /** 节点把本次受管修改独立记账，通用派工的重送路径碰不到这里。 */
 export function openBoundChanges(options: Options) {
@@ -84,7 +87,8 @@ export function openBoundChanges(options: Options) {
       if (fact.ran && command) {
         const { code } = fact.ran, evidence: ChangeReport["evidence"][number] = { command, code };
         report.evidence.push(evidence);
-        if (code !== null && testCommand(command)) pending.push(options.inspect(input, log).then(now => { evidence.observedKey = factsKey(now); keep(kept); }).catch(() => undefined));
+        // 老中枢还要拿它对“测完以后有没有再改”。
+        if (input.beforeKey && code !== null && testCommand(command)) pending.push(options.inspect(input, log).then(now => { evidence.observedKey = factsKey(now); keep(kept); }).catch(() => undefined));
       }
       keep(kept);
     };
@@ -92,7 +96,7 @@ export function openBoundChanges(options: Options) {
       void Promise.all(pending).then(() => {
         if (closed) return;
         const row = get(link);
-        if (row && !row.stop_requested) save({ ...report, ok, said: clipped(said, 4000), observedAt: options.now() }, true);
+        if (row && !row.stop_requested) save({ ...report, ok, said: trimmed(cleaned(said)), observedAt: options.now() }, true);
         running.delete(link.attemptId);
         unwatch(link.attemptId);
       });
@@ -127,7 +131,7 @@ export function openBoundChanges(options: Options) {
       if (closed) return receipt(link, "unknown");
       const live = get(link);
       if (!live || live.stop_requested) return status(link);
-      if (!allowed() || !idle || factsKey(facts) !== input.beforeKey) {
+      if (!allowed() || !idle || input.beforeKey && factsKey(facts) !== input.beforeKey) {
         save(fail("开工前目录或版本已经变了"), true);
         return status(link);
       }

@@ -310,7 +310,7 @@ export class Nodes {
     const generation = this.connections.get(nodeId);
     return this.transfer(path, undefined, nodeId, log, () => !!generation && generation === this.connections.get(nodeId) && active());
   }
-  readonly changePreflight = this.releases.preflight;
+  readonly changePreflight = this.releases.preflight; readonly changeHandover = this.releases.handover;
   readonly effectOptions = this.releases.effects;
   readonly resolveReleaseTarget = this.releases.resolve;
   private tidy(args: Args): Args {

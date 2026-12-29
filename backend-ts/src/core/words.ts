@@ -94,7 +94,7 @@ export const phrases = {
   "现在送不进去": "Can’t send right now", "还不知道名字": "Unknown name", "单聊": "Chat", "群": "Group",
   "{0}里任何一个单聊": "Any direct chat on {0}", "{0}里任何一个群": "Any group on {0}", "{0}里任何人和群": "Anyone on {0}",
   "查了{0}通讯录：{1}": "Looked up {1} in {0} contacts", "取了{0}附件 {1}": "Fetched {0} attachment {1}", "翻了{0}聊天：{1}": "Read {0} chat: {1}", "搜“{0}”": "Search for “{0}”",
-  "代码 agent": "Coding agent", "（接着 {0}）": " (continuing {0})", "做完推送": "push when done", "做完上线": "deploy when done", "会上线": "will deploy",
+  "代码 agent": "Coding agent", "（接着 {0}）": " (continuing {0})", "做完推送": "push when done", "做完上线": "deploy when done", "会上线": "will deploy", "不改代码，只推送": "push only, no code changes", "不改代码，只上线": "deploy only, no code changes",
   "派 {0} 做 {1}{2}：{3}": "Assign {1} to {0}{2}: {3}", "派 {0} 看 {1}：{2}": "Ask {0} to review {1}: {2}",
   "安装技能：{0}{1}": "Install skills: {0}{1}", "{0}，来自 ": "{0} from ",
   "接上 MCP 服务 {0}：{1}": "Connect MCP server {0}: {1}", "（带 {0}）": " (with {0})", "给 MCP 服务 {0} 定级：{1}": "Set permissions for MCP server {0}: {1}",

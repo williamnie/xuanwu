@@ -12,6 +12,7 @@ import { type Exchange, type Heard, type Mouth, openEar } from "../remote/ear.ts
 import { sessionsPackage, type Working } from "../sessions.ts";
 import { canIsolate, type ShellOptions, shellPackage } from "../shell.ts";
 import { inspectTarget } from "./inspectTarget.ts";
+import { readHandover } from "./handover.ts";
 import { openReviewRunner } from "./reviewRunner.ts";
 import { startBoundReview } from "./boundReview.ts";
 import type { ReviewStart } from "./deliveryReviewWire.ts";
@@ -25,7 +26,8 @@ import { checkpointOf } from "../../followup/takeovers.ts";
 import { openBoundChanges } from "./boundChange.ts";
 import type { ChangeStart } from "./deliveryChangeWire.ts";
 import type { ChangeFacts } from "../delivery/changeTypes.ts";
-import { viewFacts } from "../delivery/changeEvidence.ts";
+import { unread, viewFacts } from "../delivery/changeEvidence.ts";
+import { startFacts } from "../delivery/handover.ts";
 
 export interface HandsOptions {
   watchClock?: CodeOptions["watchClock"];
@@ -39,7 +41,7 @@ export interface HandsOptions {
   releaseVerifier?: ReturnType<typeof openReleaseProbe>;
 }
 /** 一台电脑说自己有什么。 */
-export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; manualChecked?: boolean; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; attemptReceipts?: true; managedWrite?: string[]; issueImages?: true; effects?: Array<"push" | "deploy">; remoteFacts?: true; commitEvidence?: true; createdFileEvidence?: true } }
+export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; manualChecked?: boolean; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; attemptReceipts?: true; managedWrite?: string[]; issueImages?: true; effects?: Array<"push" | "deploy">; remoteFacts?: true; commitEvidence?: true; createdFileEvidence?: true; /** 能只看提交。没有的要先更新才派改代码的活。 */ handover?: true } }
 export type Hands = Awaited<ReturnType<typeof openHands>>;
 export const CHUNK = 1_000_000;
 const MOST = 200_000_000;
@@ -59,6 +61,7 @@ export async function openHands(o: HandsOptions) {
   const reviews = openReviewRunner(join(o.dir, "review-attempts.db"), work, code.startReview, o.now);
   const effectFactsOptions = {
     inspect: (input: unknown) => inspectTarget(input, { home, work, rules: rules(), now: o.now, log: () => undefined }),
+    handover: (input: unknown) => readHandover(input, { home, work, rules: rules(), log: () => undefined }),
     fixture: o.remoteFixture, networkHome: home, block: () => rules().block ?? [], strictAuthor: code.strictAuthor,
   };
   const effects = openDeliveryRun({
@@ -89,9 +92,12 @@ export async function openHands(o: HandsOptions) {
       const lastOwner = transcript?.findLast(turn => turn.user)?.user;
       return !!lastOwner && checkpointOf({ ...one, lastOwner }) === original.checkpoint;
     },
-    inspect: async (ask, log) => viewFacts(await inspectTarget({ v: 1, kind: "local", includeDirty: true,
-      nodeId: ask.link.nodeId, deliveryId: ask.link.deliveryId, rev: ask.link.rev, attemptId: ask.link.attemptId, cwd: ask.cwd, block: ask.block,
-    }, { home, work, now: o.now, rules: rules(), log })),
+    async inspect({ link: { nodeId, deliveryId, rev, attemptId }, cwd, block, beforeKey }, log) {
+      if (beforeKey) return viewFacts(await inspectTarget({ v: 1, kind: "local", includeDirty: true, nodeId, deliveryId, rev, attemptId, cwd, block }, { home, work, now: o.now, rules: rules(), log }));
+      const seen = await readHandover({ v: 1, nodeId, cwd, block }, { home, work, rules: rules(), log });
+      if (!seen.ok) throw new Refused(unread(seen.reason));
+      return startFacts(seen, seen.repository.head);
+    },
     launch(ask, before, observe, finish, log) {
       const issue = ask.issue;
       const images = issue?.images.map(name => {
@@ -120,11 +126,13 @@ export async function openHands(o: HandsOptions) {
         sessions: sessions.now!().rows, working: sessions.working(), delivery: { v: 1, inspect: ["local", "candidate"], attemptReceipts: true,
           readOnly: coders.filter(one => one.looks !== false && !one.problem?.() && one.readOnly?.(work, "review-check") === true).map(one => one.id),
           managedWrite: coders.filter(one => !one.problem?.()).map(one => one.id),
-          issueImages: true, remoteFacts: true, commitEvidence: true, createdFileEvidence: true,
+          issueImages: true, remoteFacts: true, commitEvidence: true, createdFileEvidence: true, handover: true,
           effects: coders.some(one => !one.problem?.()) ? ["push", ...(verifyRelease.configured ? ["deploy" as const] : [])] : [] } };
     },
     inspectTarget: (ask: unknown, log: Log, signal?: AbortSignal, current = rules()) =>
       inspectTarget(ask, { home, work, rules: current, now: o.now, log, signal }),
+    /** 只看提交，和目录里还有什么没提交。 */
+    handover: (ask: unknown, log: Log = () => undefined, current = rules()) => readHandover(ask, { home, work, rules: current, log }),
     startReview: (ask: ReviewStart, log: Log, current = rules) => startBoundReview(ask,
       probe => inspectTarget(probe, { home, work, rules: current(), now: o.now, log }), reviews.start),
     reviewStatus: reviews.status, stopReview: reviews.stop, closeReviews: reviews.close,

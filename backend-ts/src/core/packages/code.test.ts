@@ -101,7 +101,7 @@ test("改代码默认在当前分支提交，交代单明确不提交时新对�
   const lab = await open({ codex: `echo THREAD t-1; say "$(echo "$TASK" | tr '\\n' ' ')"` });
   await lab.act({});
   const first = (await lab.done(1)).result;
-  for (const rule of ["在当前分支提交", "只提交自己", "分不开", "文件名", "仓库习惯", "不写看板编号", "推送、发布、部署都不做"]) expect(first).toContain(rule);
+  for (const rule of ["在当前分支提交", "只提交你自己", "已经在那里的改动", "最后一行单独写“提交：”", "不写看板编号", "推送、发布、部署都不做"]) expect(first).toContain(rule);
   expect(first).not.toContain("没说提交就不提交");
   for (const [i, args] of [{ task: "改完别提交" }, { task: "补测试，先不要提交", continue: "J2" }].entries()) {
     await lab.act(args);
@@ -111,6 +111,16 @@ test("改代码默认在当前分支提交，交代单明确不提交时新对�
   }
   await lab.act({ task: "修正“别提交”的提示语。分不开的文件留着不提交，其他照常。", continue: "J3" });
   expect((await lab.done(4)).result).toContain("在当前分支提交");
+});
+
+test("看改了什么，只看它自己报的那个提交；主人同时提交的、没提交的都不混进来", async () => {
+  const lab = await open({ codex: `${FIX}; git commit -qam 修加法; ID=$(git rev-parse --short HEAD); echo "// 主人的" >> 别的.js; git commit -qam 主人自己的; echo 主人的草稿 > 草稿.txt; say "提交：$ID"` });
+  await lab.act({});
+  await lab.done(1);
+  const seen = await lab.look({ job: "J1" });
+  expect(seen).toContain("a + b");
+  expect(seen).toContain("修加法");
+  expect(seen).not.toContain("主人");
 });
 
 test("漏提交单独列一行，只列这次留下的，主人原有暂存和新文件都不算", async () => {

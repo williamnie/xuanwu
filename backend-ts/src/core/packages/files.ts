@@ -21,7 +21,7 @@ const MAX_TAKE = 500_000_000;
 const MAX_ROWS = 200;
 /** 找文件时不进去的：装依赖装出来的，主人不会找这里面的东西。 */
 const SKIP = new Set(["node_modules", "site-packages", "__pycache__", "Pods"]);
-const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY/;
+export const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY/;
 
 /** 里面像是私钥。 */
 export const holdsKey = (text: string) => PRIVATE_KEY.test(text);

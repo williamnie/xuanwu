@@ -15,7 +15,8 @@ const options = Type.Object({
   agent: Type.Optional(text(80)), model: Type.Optional(text(160)), effort: Type.Optional(text(80)), speed: Type.Optional(Type.Union([Type.Literal("standard"), Type.Literal("fast")])),
 }, strict);
 const start = Type.Object({
-  ...query.properties, cwd: text(2048), task: text(32_000), beforeKey: factKey, gateRef: Type.String({ pattern: "^A[1-9][0-9]{0,15}$" }),
+  ...query.properties, cwd: text(2048), task: text(32_000),
+  /** 接手和复测要跟开工前核对的一模一样才开。平常的活不看目录里还有什么，就不带。 */ beforeKey: Type.Optional(factKey), gateRef: Type.String({ pattern: "^A[1-9][0-9]{0,15}$" }),
   limit: Type.Union([Type.Literal("local"), Type.Literal("commit"), Type.Literal("push"), Type.Literal("deploy")]),
   expiresAt: time, block: Type.Array(text(2048), { maxItems: 256 }), options,
   author: Type.Optional(author),

@@ -8,6 +8,7 @@ import type { CreatedFileEvidence } from "./takeovers.ts";
 import { bench, type Bench } from "../exam/bench.ts";
 import type { Worker } from "../package.ts";
 import { inspectTarget } from "../packages/node/inspectTarget.ts";
+import { readHandover } from "../packages/node/handover.ts";
 import { readSubjects, writeSubject } from "../subjectRoutes.ts";
 
 let lab: Bench | undefined, repo = "";
@@ -41,7 +42,8 @@ async function open() {
         }] }],
       review: { inspectTarget: inspect, startReview: async task => ({ link: task.link, state: "failed", reason: "没有用到评审" }),
         reviewStatus: async link => ({ link, state: "unknown" }), stopReview: async link => ({ link, state: "stopped" }) },
-      changes: { inspectTarget: inspect, changeTarget: () => target },
+      changes: { inspectTarget: inspect, changeTarget: () => target,
+        changeHandover: ({ nodeId, cwd }, fields) => readHandover({ v: 1, nodeId, cwd, block: [], ...fields }, { home: repo, work: repo, rules: {}, log() {} }) },
     };
   });
   const device = { id: "phone-fixture", name: "测试手机" };

@@ -1,6 +1,7 @@
 import type { ChangeAuthor } from "./changeTypes.ts";
 import type { ChangeLimit } from "./changeTypes.ts";
 import type { GitIdentity } from "../node/deliveryWire.ts";
+import type { HandoverFields, HandoverResult } from "../node/handover.ts";
 import type { RemoteTarget } from "../node/remoteFacts.ts";
 
 export type EffectKind = "push" | "deploy";
@@ -58,6 +59,8 @@ export interface EffectsOptions {
   profile(source: EffectSource, kind: EffectKind): ReleaseProfile | undefined;
   trusted(device: string): boolean;
   facts(source: EffectSource, profile: ReleaseProfile, mode: "plan" | "verify"): Promise<EffectObservation & { authorRange: string[] }>;
+  /** 看一眼仓库：提交还在不在、叫什么、目录里还有什么没提交。 */
+  look(source: Pick<EffectSource, "nodeId" | "cwd">, fields: HandoverFields): Promise<HandoverResult>;
   prepare(plan: EffectPlan): Promise<EffectPrepared>;
   start(ask: EffectStart, allow: () => boolean): Promise<EffectReceipt>;
   status(effectId: string, nodeId: string): Promise<EffectReceipt>;
