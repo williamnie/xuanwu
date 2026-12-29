@@ -122,3 +122,29 @@ test("没做成的聊天任务显示原因，主人从看板重新排队才开�
   expect(board().map(one => one.id).sort()).toEqual([1, 2]);
   expect(board().every(one => one.status === "done")).toBe(true);
 });
+
+test("对话任务还在验收时，不能借看板补做再派一遍", async () => {
+  const x = shop = await openShop({ ai }), { move, board } = attach(x);
+  await x.ask("改首页");
+  await x.done();
+  await expect(move("queued")).rejects.toThrow("验收");
+  expect(board()).toHaveLength(1);
+  expect(x.now()?.jobRef).toBe("J1");
+  await x.accept();
+  expect(x.asks).toHaveLength(1);
+});
+
+test("初次启用看板不搬回早已结束的历史，之后两件不同的事不会因为同名而合并", async () => {
+  const x = shop = await openShop({ ai });
+  await x.ask("原来的事");
+  await x.accept();
+  const { board } = attach(x);
+  expect(board()).toHaveLength(0);
+  for (const one of [1, 2]) {
+    await x.ask("核对首页版本");
+    await x.accept();
+    expect(board()).toHaveLength(one);
+  }
+  expect(board().map(item => item.job).sort()).toEqual(["J2", "J3"]);
+  expect(x.asks).toHaveLength(3);
+});
