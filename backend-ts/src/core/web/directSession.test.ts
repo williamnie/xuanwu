@@ -1,0 +1,110 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fauxBrain } from "../exam/faux.ts";
+import type { Site } from "../packages/remote/remote.ts";
+import type { Heard } from "../packages/remote/ear.ts";
+import type { DirectResult, DirectStart } from "../packages/remote/directNode.ts";
+import type { DirectOptions } from "../packages/remote/direct.ts";
+import { type Lab, startLab } from "./server.ts";
+
+let dir = "", lab: Lab | undefined;
+afterEach(async () => { await lab?.stop(); lab = undefined; if (dir) rmSync(dir, { recursive: true, force: true }); });
+
+async function fixture() {
+  dir = mkdtempSync(join(tmpdir(), "xw-direct-web-"));
+  const { brain } = await fauxBrain();
+  brain.online = false;
+  const starts: DirectStart[] = [], replies: unknown[] = [];
+  const remote: Heard[] = [];
+  let dropped = false, result: DirectResult | undefined;
+  const laptop: Site = { name: "电脑乙", id: "node_b", async ask(ask) {
+    if (ask.do === "list") return [...remote];
+    if (ask.do === "directAgents") return { agents: [{ id: "codex", models: [{ id: "test-model" }] }] };
+    if (ask.do === "directStart") {
+      starts.push(ask.input);
+      await Bun.sleep(15);
+      const heard = { agent: ask.input.agent, id: crypto.randomUUID(), cwd: "/src/demo", project: "demo", branch: "test", host: "host-b",
+        title: "看看", said: "好", promptAt: Date.now() - 100, stopAt: Date.now(), ended: false, busy: false };
+      remote.unshift(heard);
+      result = { heard, update: { message_id: ask.input.message_id, status: "completed", text: heard.said } };
+      if (dropped) throw new Error("回执丢失");
+      return result;
+    }
+    if (ask.do === "directResult") return result?.update.message_id === ask.message_id ? result : null;
+    if (ask.do === "read") return [{ user: starts.at(-1)!.text, assistant: "好", at: remote[0].promptAt }];
+    if (ask.do === "inspect") return { can_reply: true };
+    if (ask.do === "send") {
+      replies.push(ask.input);
+      return { status: "completed", message_id: ask.input.message_id };
+    }
+    return null;
+  } };
+  const local: Site = { name: "本机", id: "local", async ask(ask) {
+    if (ask.do === "list") return [];
+    if (ask.do === "directAgents") return { agents: [{ id: "claude", models: [{ id: "sonnet" }] }] };
+    throw new Error("不应在本机打开");
+  } };
+  const sites = [local, laptop];
+  const web = lab = await startLab({ dir, home: dir, port: 0, brain, sites: () => sites });
+  const repo = { path: "/src/demo", remote: "example.test/org/demo" };
+  const project = web.projects.register(laptop.name, repo, "示例", { agent: "codex", model: "test-model" });
+  web.projects.register(local.name, { ...repo, path: "~/demo" }, "");
+  const page = async (key: string) => (await fetch(web.url + "/api/page?id=remote&item=" + encodeURIComponent(key))).json();
+  const post = (change: object, desktop = true) => fetch(web.url + "/api/subject", { method: "POST",
+    headers: { "content-type": "application/json", origin: web.url, ...(desktop ? { "sec-xuanwu-workspace": "1" } : {}) },
+    body: JSON.stringify(change) });
+  const options = await page("new") as DirectOptions;
+  expect(options.targets).toHaveLength(2);
+  const target = options.targets.find(row => row.machineKey === laptop.id)!;
+  expect(target).toMatchObject({ projectId: project.id, machine: laptop.name, path: repo.path, agent: "codex", model: "test-model" });
+  const body = { op: "createSession", requestId: crypto.randomUUID(), target: target.id, agent: "codex", model: "test-model", text: "  先看看\n不要修改  " };
+  return { web, project, laptop, sites, starts, replies, page, post, body, options, drop: () => { dropped = true; } };
+}
+
+test("从项目直接发原话到所选电脑，连点和丢回执都只开一次，不经过玄武主对话，下一句接原会话", async () => {
+  const { web, options, starts, replies, page, post, body, drop } = await fixture();
+  expect(options.machines.find(m => m.key === "node_b")?.agents).toEqual([{ id: "codex", models: [{ id: "test-model" }] }]);
+  drop();
+  const results = await Promise.all([post(body), post(body)]);
+  const first = await results[0].json();
+  expect(first.subjectKey).toMatch(/^session:[0-9a-f]{64}$/);
+  expect((await (await post(body)).json()).subjectKey).toBe(first.subjectKey);
+  expect(starts).toEqual([{ message_id: expect.any(String), agent: "codex", folder: "/src/demo", text: body.text, model: "test-model" }]);
+  expect((await post({ ...body, text: "顶替" })).status).toBe(409);
+  expect((await page("")).sessions).toMatchObject([{ subject_key: first.subjectKey, machine_key: "node_b" }]);
+  const detail = await page(first.subjectKey);
+  expect(detail.turns).toMatchObject([{ user: body.text, assistant: "好" }]);
+  expect(detail.messages).toMatchObject([{ status: "completed", turn_seq: 1 }]);
+  expect((await post({ op: "replySession", requestId: crypto.randomUUID(), subjectKey: first.subjectKey, version: detail.version, text: "下一句" })).status).toBe(200);
+  for (let i = 0; i < 30 && !replies.length; i++) { web.core.tick(); await Bun.sleep(30); }
+  expect(replies).toMatchObject([{ session_id: detail.resume_command.split(" ").at(-1), text: "下一句", cwd: "/src/demo" }]);
+  expect(web.core.store.all("select * from conversation where how='owner'")).toHaveLength(0);
+});
+
+test("网页、越权路径、坏模型、未装的 Agent、同名换机、隐藏项目均不得开会话", async () => {
+  const { web, project, laptop, post, body, starts } = await fixture();
+  expect((await post(body, false)).status).toBe(403);
+  for (const change of [{ cwd: "/tmp" }, { policy: {} }, { model: "--bad" }, { text: "  " }, { text: "/approve" }, { agent: "claude" }]) {
+    expect((await post({ ...body, requestId: crypto.randomUUID(), ...change })).ok).toBe(false);
+  }
+  laptop.id = "new-b";
+  expect((await post(body)).status).toBe(409);
+  laptop.id = "node_b";
+  web.projects.set(project.id, { hidden: true });
+  expect((await post({ ...body, requestId: crypto.randomUUID() })).status).toBe(409);
+  expect(starts).toHaveLength(0);
+});
+
+test("没有登记的项目也能从自己的会话开新聊，原电脑下线不落到本机", async () => {
+  const { sites, starts, post, body, page } = await fixture();
+  const ask = sites[1].ask;
+  sites[1].ask = async request => request.do === "list" ? [{ agent: "claude", id: "old", cwd: "/src/other", project: "other", branch: "", host: "host-b",
+    title: "上次", said: "好", promptAt: 10, stopAt: 20, ended: false }] : ask(request);
+  const target = ((await page("new")) as DirectOptions).targets.find(t => t.project === "other");
+  expect(target).toMatchObject({ machineKey: "node_b", path: "/src/other" });
+  sites.pop();
+  expect((await post({ ...body, target: target!.id })).status).toBe(409);
+  expect(starts).toHaveLength(0);
+});
