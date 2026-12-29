@@ -53,7 +53,7 @@ test("旧项目保留发布记录供历史交付核对，项目页不展示也�
   const lab = await open();
   lab.seen("本机", ["demo", null]);
   const id = lab.book.need("demo").id, ref = "refs/heads/main";
-  const spec = { remoteName: "origin", targetKey: "1".repeat(64), ref, trigger: "none" };
+  const spec = { remoteName: "origin", targetKey: "1".repeat(64), ref, trigger: "none" as const };
   const db = new Database(join(lab.dir, "projects.db"));
   try {
     db.run(`create table if not exists release_profiles (
