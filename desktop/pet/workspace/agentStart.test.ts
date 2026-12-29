@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { DirectOptions } from "../../../backend-ts/src/core/packages/remote/direct.ts";
-import { chooseStart, directDraft, matchingTargets } from "./agentStart.ts";
+import { chooseStart, directDraft, matchingTargets, startInGroup } from "./agentStart.ts";
 
 const options: DirectOptions = {
   targets: [
@@ -44,4 +44,25 @@ test("第一句直接建会话，保留原文。重试沿用编号，改目标�
   expect(switched.requestId).not.toBe(changed.requestId);
   draft.sent();
   expect(draft.request({ ...selected, target: "b", model: "gpt-test" }, text).requestId).not.toBe(switched.requestId);
+});
+
+test("点项目加号就绑定项目与电脑。别的项目草稿不能带过来，原电脑没就绪时也不挪到别处", () => {
+  const group = { machineKey: "local", projectId: 2, project: "Demo" };
+  const fromElsewhere = { target: "b", agent: "codex" };
+  expect(startInGroup(options, group, fromElsewhere)).toEqual({ target: "a", agent: "claude", model: "sonnet" });
+  const own = { target: "a", agent: "codex", model: "gpt-test" };
+  expect(startInGroup(options, group, own)).toEqual(own);
+  expect(startInGroup({ ...options, machines: options.machines.slice(1) }, group)).toBeUndefined();
+  expect(startInGroup(options, { ...group, projectId: 999 })).toBeUndefined();
+  const sameName = { machineKey: "local", project: "Demo" };
+  expect(startInGroup(options, sameName)).toBeUndefined();
+  expect(startInGroup(options, { ...sameName, preferred: "/src/d" })?.target).toBe("d");
+});
+
+test("新会话从可选模型中匹配项目默认值；已下架、目录为空时无需手填，仍可直接发送", () => {
+  const change = (model: string) => ({ ...options, targets: [{ ...options.targets[0], agent: "codex", model }] });
+  expect(chooseStart(change("gpt-test"), "a")?.model).toBe("gpt-test");
+  expect(chooseStart(change("not-listed"), "a")).toEqual({ target: "a", agent: "codex" });
+  const cold = { ...change("gpt-test"), machines: [{ key: "local", agents: [{ id: "codex" as const, models: [] }] }] };
+  expect(chooseStart(cold, "a")).toEqual({ target: "a", agent: "codex" });
 });

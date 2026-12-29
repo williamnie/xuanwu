@@ -26,3 +26,62 @@ test("agy 刚起来时模型还没取到，过一会儿再问就有，不会空�
     expect(await replyModels(provider, "antigravity")).toHaveLength(1);
   } finally { Date.now = now; }
 });
+
+function delayed() {
+  let send!: (value: unknown) => void;
+  const result = new Promise<unknown>(resolve => { send = resolve; });
+  return { result, send };
+}
+
+test("首查超时不挡住输入，Codex 和 agy 稍后返回的名单能立刻选，并发查询只发一次", async () => {
+  const codex = delayed(), gemini = delayed();
+  let calls = 0;
+  const a = agy(() => { calls++; return codex.result; }), b = agy(() => { calls++; return gemini.result; });
+  const started = performance.now();
+  const initial = await Promise.all([replyModels(a, "codex"), replyModels(a, "codex"), replyModels(b, "antigravity")]);
+  expect(initial).toEqual([[], [], []]);
+  expect(performance.now() - started).toBeLessThan(2500);
+  expect(calls).toBe(2);
+  codex.send({ data: [{ ...row("codex-test", "Test"), additionalSpeedTiers: ["fast"], serviceTiers: [] }] });
+  gemini.send([row("gemini-test", "Gemini Test")]);
+  await Bun.sleep(0);
+  expect(await replyModels(a, "codex")).toMatchObject([{ id: "codex-test", fast: true }]);
+  expect(await replyModels(b, "antigravity")).toMatchObject([{ id: "gemini-test", name: "Gemini Test" }]);
+  expect(calls).toBe(2);
+});
+
+test("模型查询卡死后允许重新拉取，旧查询晚到不能盖掉新名单", async () => {
+  const old = delayed(), now = Date.now, start = now();
+  let calls = 0;
+  const provider = agy(async () => ++calls === 1 ? old.result : [row("new", "新")]);
+  try {
+    const first = replyModels(provider, "antigravity");
+    Date.now = () => start + 65_000;
+    expect(await replyModels(provider, "antigravity")).toMatchObject([{ id: "new" }]);
+    old.send([row("old", "旧")]);
+    await first;
+    expect(await replyModels(provider, "antigravity")).toMatchObject([{ id: "new" }]);
+    expect(calls).toBe(2);
+  } finally { Date.now = now; }
+});
+
+test("取模型短暂失败后可以重试，刷新期间保留最近成功的结果，长期取不到要清掉旧名单", async () => {
+  const now = Date.now, start = now();
+  let calls = 0;
+  const provider = agy(async () => {
+    if (++calls === 1) throw new Error("连接还没就绪");
+    return calls === 2 ? [row("active", "可用")] : [];
+  });
+  try {
+    expect(await replyModels(provider, "antigravity")).toEqual([]);
+    expect(await replyModels(provider, "antigravity")).toEqual([]);
+    expect(calls).toBe(1);
+    Date.now = () => start + 4000;
+    expect(await replyModels(provider, "antigravity")).toMatchObject([{ id: "active" }]);
+    Date.now = () => start + 65_000;
+    expect(await replyModels(provider, "antigravity")).toMatchObject([{ id: "active" }]);
+    expect(calls).toBe(3);
+    Date.now = () => start + 600_000;
+    expect(await replyModels(provider, "antigravity")).toEqual([]);
+  } finally { Date.now = now; }
+});
