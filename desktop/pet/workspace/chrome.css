@@ -91,6 +91,22 @@
 #app .lab-find {
   max-height: 45vh;
 }
+/* 角标在同一列，整行仍可点击。“全部停止”有自己的点击区域。 */
+.links .line:has(.lab-badge) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.links .line > .action:first-child {
+  grid-area: 1 / 1 / 2 / -1;
+}
+.links .line > .mini {
+  grid-area: 1 / 2;
+}
+.links .line > .lab-badge {
+  grid-area: 1 / 3;
+  margin-inline: var(--space-1) var(--space-2-5);
+  pointer-events: none;
+}
 #app .links .mini[title="全部停止"] {
   color: var(--error);
 }

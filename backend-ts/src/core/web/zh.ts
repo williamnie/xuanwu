@@ -178,6 +178,7 @@ export const zh = {
   home: "待我处理",
   decide: "要你拍板",
   nothingToDecide: "暂时没有",
+  chatUnread: "{0} 条未读消息",
   waitingForYou: "{0} 件等你",
   askingYou: "在问你",
   answer: "回答",

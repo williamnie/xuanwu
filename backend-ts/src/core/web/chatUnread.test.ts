@@ -42,7 +42,7 @@ test("未读包括被收进操作卡的消息和到点放出的汇报；自己�
   unread.read();
   core.store.run("update todos set state='done'");
   expect(unread.update(await web.state())).toBe(0);
-  core.store.run("update conversation set held=0,at=? where id=?", at + 1, held);
+  core.store.run("update conversation set held=0,at=? where id=?", core.clock.now() + 1, held);
   core.record("reminder", "该出发了", "测试");
   core.record("reply", "已收到", "测试");
   expect(unread.update(await web.state())).toBe(3);

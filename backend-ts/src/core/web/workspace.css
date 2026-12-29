@@ -6,7 +6,7 @@
 .lab-mark { color: var(--primary); flex: none; width: 30px; }
 .lab-nav-item.active { background: var(--primary-glow); border-color: transparent; box-shadow: none; color: var(--primary); }
 .lab-nav-item:not(.active) .t { font-weight: 500; }
-.lab-nav .lab-badge { background: transparent; font-family: inherit; font-size: var(--text-base); }
+.lab-nav .lab-badge { margin-left: auto; }
 .lab-wordmark .lab-brand { flex: 1; }
 .lab-folded .lab-wordmark { flex-direction: column-reverse; }
 .lab-wordmark .ds-icon-btn { flex: none; padding: 0; }

@@ -39,7 +39,7 @@
 .lab-nav-item { align-items: center; display: flex; font-family: inherit; gap: var(--space-3); }
 .lab-nav-item svg { flex: none; }
 .lab-nav-item .t { flex: 1; font-size: var(--text-base); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lab-badge { background: var(--primary-glow); border-radius: var(--radius-xs); color: var(--primary); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 700; padding: var(--space-0-5) var(--space-1-5); }
+.lab-badge { align-items: center; background: color-mix(in srgb, var(--info) 9%, var(--border-color)); border-radius: var(--radius-lg); box-sizing: border-box; color: var(--text-secondary); display: inline-flex; flex: none; font-family: var(--font-display); font-size: var(--text-xs); font-variant-numeric: tabular-nums; font-weight: 500; height: var(--space-5); justify-content: center; line-height: 1; min-width: var(--space-5); padding: 0 var(--space-1); }
 .lab-nav-foot { align-items: center; display: flex; flex-shrink: 0; gap: var(--space-1-5); margin-top: auto; }
 .lab-nav-set { flex: 1; min-width: 0; }
 .lab-nav-foot > .ds-icon-btn { flex: none; margin-left: auto; }

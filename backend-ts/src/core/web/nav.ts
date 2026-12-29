@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 import type { Board } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
-import { localize, numberText, t } from "./i18n.ts";
+import { badgeText } from "./chatUnread.ts";
+import { localize, t } from "./i18n.ts";
 import { icon, type Kid, note, paint, tag } from "./dom.ts";
 import { brandMark } from "./identity.ts";
 import { workspaceMatches } from "./workspace.ts";
@@ -75,6 +76,7 @@ export function sidebar(tools: { go(id: string): void; searchTalk(query: string)
   const item = (one: Place, active: boolean, extra?: Kid) => {
     const node = tag("button", "ds-nav-item lab-nav-item" + (active ? " active" : ""), { type: "button", title: one.text, "aria-label": one.text, ...(active ? { "aria-current": "page" } : {}) },
       icon(one.icon, 16), tag("span", "t", {}, one.text), extra);
+    if (one.count) node.ariaLabel = one.text + " " + (one.id === "chat" ? t("chatUnread", badgeText(one.count)) : t("waitingForYou", badgeText(one.count)));
     node.onclick = () => select(one.id);
     return node;
   };
@@ -85,7 +87,7 @@ export function sidebar(tools: { go(id: string): void; searchTalk(query: string)
       projects = registered?.projects ?? [];
       if (dialog.open) results();
       paint(views, [active, places], () => places.map(one => item(one, active === one.id,
-        one.count ? tag("span", "lab-badge", { title: t("waitingForYou", one.count) }, numberText(one.count)) : null)));
+        one.count ? tag("span", "lab-badge", { "aria-hidden": "true" }, badgeText(one.count)) : null)));
       paint(set, [active === settings.id, settings], () => [item(settings, active === settings.id, settings.attention && tag("span", "lab-dot", { role: "img", "aria-label": t("attention") }))]);
     },
     quiet(on: boolean) {

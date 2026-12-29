@@ -17,6 +17,7 @@ import { followupPanel } from "./followup.ts";
 import { takeoverResultPanel } from "./takeover.ts";
 import { snoozeButton } from "./snooze.ts";
 import { canReportCard, cardsOn, itemOf, jobTitle, pageOf, waitingCount } from "./homeRows.ts";
+import { chatIndicator } from "./chatUnread.ts";
 import { sidebar } from "./nav.ts";
 import { type CreateIssue, newIssue } from "./newIssue.ts";
 import { needsAttention, settingsPanel, settingsRoute } from "./settings.ts";
@@ -206,7 +207,11 @@ const stopAll = button("", () => post("stop", { ref: "all" }), { danger: true, s
 const brand = tag("strong");
 app.className = "lab";
 app.hidden = true;
-const nav = sidebar({ searchTalk, go: id => go(id === "home" ? "" : id === "chat" ? conversationPage : id), brand, status, stopAll, theme, trial: [clock, trial, tools] });
+const unread = chatIndicator(chat.root, () => page === "chat" && conversationPage === "chat" && !state?.onboarding, render);
+const nav = sidebar({ searchTalk, go: id => {
+  if (id === "chat") { go("chat"); chat.bottom(); }
+  else go(id === "home" ? "" : id);
+}, brand, status, stopAll, theme, trial: [clock, trial, tools] });
 app.append(nav.root, tag("main", "lab-main bg-grid-tech", {}, chatBar, chat.search, chat.root, home.root, settings.root, ...Object.values(panels).map(one => one.root), dock.bottom, dock.root), aside);
 layout();
 
@@ -312,7 +317,7 @@ function render(): void {
     conversationPage = next;
   }
   nav.show(page, [
-    { id: "home", text: t("home"), icon: "inbox", count: waitingCount(s) }, { id: "chat", text: t("chat"), icon: "message-circle" },
+    { id: "home", text: t("home"), icon: "inbox", count: waitingCount(s) }, { id: "chat", text: t("chat"), icon: "message-circle", count: unread(s) },
     ...Object.entries(places).filter(([id]) => pages.some(one => one.id === id)).map(([id, [icon, text]]) => ({ id, icon, text, ...(id === "remote" ? { count: (pages.find(one => one.id === id)!.view as { asking: number }).asking } : {}) })),
   ], { id: "settings", text: t("settings"), icon: "settings", attention: needsAttention(s) }, pages.find(one => one.id === "issues")?.view as Board | undefined, projectsView());
   const mode = dockMode(page, itemOf(where));

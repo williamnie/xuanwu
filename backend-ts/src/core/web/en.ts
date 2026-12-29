@@ -179,6 +179,7 @@ export const en: Record<keyof typeof zh, string> = {
   home: "For you",
   decide: "Needs your decision",
   nothingToDecide: "Nothing pending",
+  chatUnread: "{0} unread messages",
   waitingForYou: "{0} waiting for you",
   askingYou: "Question for you",
   answer: "Answer",

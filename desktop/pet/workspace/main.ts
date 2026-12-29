@@ -1,4 +1,5 @@
 import "./menu.ts";
+import { badgeText, chatIndicator } from "../../../backend-ts/src/core/web/chatUnread.ts";
 import { relatedTasks } from "./relatedTasks.ts";
 import { tag, note, paint, icon, type State } from "../../../backend-ts/src/core/web/dom.ts";
 import { setLanguage, preference, currentLanguage } from "../../../backend-ts/src/core/web/i18n.ts";
@@ -285,6 +286,7 @@ function search() {
   query.dispatchEvent(new Event("input"));
   query.focus();
 }
+const unread = chatIndicator(chat.chat.root, () => route === "chat" && !state?.onboarding && !root.classList.contains("drawer"), () => navigation(current()));
 function navigation(page: string) {
   const s = state,
     isAgents = page === "remote";
@@ -294,14 +296,17 @@ function navigation(page: string) {
   chatTab.setAttribute("aria-pressed", String(!isAgents));
   agentTab.setAttribute("aria-pressed", String(isAgents));
   paint(top, isAgents, () => [spacer(), mini("收起侧栏", "panel-left", menu), mini("搜索 ⌘K", "search", search)]);
-  const entry = (title: string, target: string, glyph: string, extra?: HTMLElement) => {
+  const incoming = unread(s), waiting = waitingCount(s);
+  const entry = (title: string, target: string, glyph: string, extra?: HTMLElement, count = 0) => {
     const b = action(title, target === "chat" ? () => chat.reply() : () => go(target), glyph);
     if (page === target) b.setAttribute("aria-current", "page");
-    return tag("div", "line", {}, b, extra);
+    const value = badgeText(count);
+    if (value) b.ariaLabel = title + " " + value + (target === "chat" ? " 条未读消息" : " 件等你");
+    return tag("div", "line", {}, b, extra, value && tag("span", "lab-badge", { "aria-hidden": "true" }, value));
   };
-  paint(links, [page, has("diary"), waitingCount(s), s.jobs.length, has("issues")], () => [
-    entry("对话", "chat", "message-circle"),
-    entry(waitingCount(s) ? "待办  " + waitingCount(s) : "待办", "home", "inbox", s.jobs.length ? stopButton() : undefined),
+  paint(links, [page, has("diary"), incoming, waiting, s.jobs.length, has("issues")], () => [
+    entry("对话", "chat", "message-circle", undefined, incoming),
+    entry("待办", "home", "inbox", s.jobs.length ? stopButton() : undefined, waiting),
     has("diary") && entry("日报", "diary", "notebook-text"),
     has("issues") &&
       entry(

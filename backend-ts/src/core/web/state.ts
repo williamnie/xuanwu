@@ -45,6 +45,7 @@ export interface State {
   models?: ModelView;
   dailyUsdAlert: number;
   today: string; talkCount: number; talk: Line[];
+  /** 最近向主人展示的消息，按时间和编号计未读。 */ chatMarks?: [number, number][];
   todos: Array<{ ref: string; title: string; by: string; who?: "owner" | "agent"; state: string; next: string; nextAt: number | null; known: string; waiting?: boolean; sessionTask?: boolean; takeover?: boolean; watch?: boolean; /** 在等主人回答。 */ asking: boolean; /** next 是玄武当面说过的整句话。 */ spoken?: boolean; /** 最后一次动它。 */ at: number }>;
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
   waiting: Array<{ ref: string; approvalVersion?: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null; /** 玄武为这个动作跟主人说的话。 */ said?: string }>;

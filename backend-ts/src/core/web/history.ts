@@ -34,7 +34,11 @@ export function todayTalk(store: Store, now: number, pressed = new Set<string>()
   const all = lines(store, start, end, 60);
   const talkCount = all.length < 60 ? all.length : store.get<{ n: number }>("select count(*) n from conversation where held=0 and at>=? and at<?", start, end)!.n;
   const talk = all.filter(line => line.how !== "proactive" || !pressed.has(line.text));
-  return { today: dayKey(now), talkCount: talkCount - (all.length - talk.length), talk };
+  // 正摆在操作卡上的话也属于对话。只取角标需要的编号，跨天保留，100 条即可显示 99+。
+  const chatMarks = store.all<{ at: number; id: number }>(`select at,id from conversation
+    where held=0 and at<? and how in ('reply','proactive','reminder') order by at desc,id desc limit 100`, end)
+    .map(({ at, id }): [number, number] => [at, id]);
+  return { today: dayKey(now), chatMarks, talkCount: talkCount - (all.length - talk.length), talk };
 }
 
 function midnight(day: string) {
