@@ -1,4 +1,4 @@
-/* 玄武桌宠原生悬浮质感：毛玻璃圆角卡片 + 药丸输入条，无方框、无滚动条 */
+/* 玄武桌宠原生悬浮质感：毛玻璃圆角卡片 + 药丸输入条。 */
 :root {
   color-scheme: light dark;
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Inter', system-ui, sans-serif;
@@ -44,8 +44,26 @@
   }
 }
 
-* { box-sizing: border-box; scrollbar-width: none; }
-*::-webkit-scrollbar { display: none; }
+/* 桌宠使用独立的透明窗口，滚动条沿用工作台的宽度和对比度。 */
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text) 18%, transparent) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  * { scrollbar-width: auto; scrollbar-color: auto; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--text) 18%, transparent) padding-box;
+    border: 2px solid transparent;
+    border-radius: 4px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active { background-color: var(--muted); }
+  ::-webkit-scrollbar-corner { background: transparent; }
+}
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
 body { font: 13px/1.5 var(--font); color: var(--text); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
 .hidden { display: none !important; }
@@ -75,12 +93,13 @@ button:disabled { opacity: .45; cursor: default; }
 /* ---------- 玄武悬浮气泡（待定事项 / 实时回复 / 办完了 / 历史） ---------- */
 .bubble {
   width: 344px; border-radius: 20px; padding: 13px 15px;
-  max-height: 310px;
+  max-height: 310px; min-height: 0;
   display: flex; flex-direction: column; gap: 7px;
 }
 /* 顶栏 + 标题固定，下面的内容单独滚动（.bubble / .urgent 共用） */
 .b-head, .b-scroll { display: flex; flex-direction: column; gap: 7px; }
-.b-head { flex: none; }
+/* 极长标题可滚动，给正文或取消按钮至少留出一行。 */
+.b-head { flex: none; max-height: calc(100% - 32px); overflow-y: auto; }
 .b-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .b-scroll:empty { display: none; }
 .b-top {
@@ -184,7 +203,7 @@ button:disabled { opacity: .45; cursor: default; }
 /* ---------- 加急授权（单独弹出，红边 + 倒计时） ---------- */
 .urgent {
   width: 344px; border-radius: 20px; padding: 13px 15px;
-  max-height: 330px; flex: none;
+  max-height: 330px; min-height: 0;
   display: flex; flex-direction: column; gap: 7px;
   border-color: var(--error);
 }
@@ -285,13 +304,13 @@ button:disabled { opacity: .45; cursor: default; }
 body.right .dock { align-items: flex-start; }
 
 .tools-bar {
-  width: 344px; height: 32px; border-radius: 999px;
-  display: flex; align-items: center; gap: 2px; padding: 0 8px 0 12px;
+  width: 344px; border-radius: 20px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 8px;
   font-size: 11.5px;
 }
-.t-status { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.t-spacer { flex: 1; }
+.t-status { flex-basis: 100%; color: var(--text-2); text-align: center; overflow-wrap: anywhere; }
 .t-btn {
+  flex: 1 0 auto; white-space: nowrap;
   padding: 3px 8px; border-radius: 999px; color: var(--text-2); font-size: 11.5px;
   transition: background .14s ease, color .14s ease;
 }
@@ -349,7 +368,7 @@ body.right .dock { align-items: flex-start; }
 /* ---------- 换宠浮层 ---------- */
 .pop {
   width: 320px; border-radius: 20px; padding: 10px;
-  display: flex; flex-direction: column; gap: 8px;
+  display: flex; flex-direction: column; gap: 8px; overflow-y: auto;
 }
 .skin-preview {
   display: flex; align-items: center; gap: 10px;

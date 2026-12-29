@@ -42,6 +42,7 @@ const state = {
   toolsOpen: false,      // 轻量状态/设置条（记录 / 巡游 / 换宠 / 网页）
   skinOpen: false,       // 换宠浮层
   historyOpen: false,    // 用户主动点了「记录」查看历史
+  historyTop: null,      // 切到别的工具后，回到记录里刚才读到的地方
   todayTodos: [],
   todayTicket: 0,
 
@@ -496,7 +497,13 @@ function render() {
 
   // 加急授权单独弹出并占住气泡的位置（窗口装不下两块）；答完气泡再回来。
   renderUrgent(urgent);
-  if (urgent.length && mode !== "thinking") mode = "none";
+  if (urgent.length) {
+    state.skinOpen = state.quietOpen = false;
+    if (mode !== "thinking") mode = "none";
+  } else if (state.skinOpen || state.quietOpen) {
+    // 换宠、免打扰借用气泡的位置。收起后原来的卡片或回复仍在。
+    mode = "none";
+  }
 
   if (state.approaching && canApproach()) mode = "none";
   const bubble = $("bubble");
@@ -515,7 +522,7 @@ function render() {
   renderErrorBar(cards);
 
   // 有待定卡冒泡或刚展开对话时，输入胶囊同步就绪（不需要再多点一次编辑按钮）
-  const showDock = state.dockOpen || mode === "card" || mode === "thinking" || mode === "reply" || mode === "history";
+  const showDock = state.dockOpen || state.skinOpen || state.quietOpen || mode === "card" || mode === "thinking" || mode === "reply" || mode === "history";
   $("dock").classList.toggle("hidden", !showDock);
   $("tools-bar").classList.toggle("hidden", !showDock || !state.toolsOpen);
   $("i-menu").classList.toggle("active", state.toolsOpen || state.skinOpen || state.quietOpen);
@@ -781,7 +788,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
         if (m.at) {
           const time = document.createElement("time");
           time.dateTime = m.at;
-          time.textContent = hhmm(m.at);
+          time.textContent = historyTime(m.at);
           item.append(time);
         }
         if (m.role === "notice") {
@@ -801,7 +808,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
           q.className = "hist-q";
           q.textContent = m.text;
           item.append(q);
-          if (msgs[i + 1]?.role === "xuanwu") {
+          if (msgs[i + 1]?.role === "xuanwu" && new Date(msgs[i + 1].at).toDateString() === new Date(m.at).toDateString()) {
             const a = document.createElement("div");
             a.className = "hist-a";
             renderMarkdown(a, msgs[++i].text, true);
@@ -818,7 +825,8 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
       nodes.push(list);
     }
     const previous = el.querySelector(".b-scroll:has(.hist)");
-    const top = previous?.scrollTop;
+    const top = state.historyTop ?? previous?.scrollTop;
+    state.historyTop = null;
     const scroll = fillPanel(el, nodes, 1);
     // 首次翻记录时定位到最新一条的开头，避免长回复只剩最后几行。
     const last = scroll.querySelector(".hist .hist-item:last-child");
@@ -1745,7 +1753,7 @@ function createReviewForm(key, mode = "review") {
     if (placeholder) el.placeholder = placeholder;
     return el;
   };
-  const commits = control("select", watch ? "从哪个提交往后等" : "选一个提交");
+  const commits = reviewPicker(watch ? "从哪个提交往后等" : "选一个提交");
   const purpose = takeover ? "接下来要改什么" : "要核对什么";
   const want = control("textarea", purpose, purpose);
   const path = control("input", "要等的文件", "仓库内的文件路径");
@@ -1764,8 +1772,8 @@ function createReviewForm(key, mode = "review") {
   actions.className = "chips";
   actions.append(send);
   if (takeover) root.append(want);
-  else if (watch) root.append(commits, path, "最晚报告时间（本机）", deadline);
-  else root.append(commits, want, files, base);
+  else if (watch) root.append(commits.root, path, "最晚报告时间（本机）", deadline);
+  else root.append(commits.root, want, files, base);
   root.append(actions, status);
   let scope = "", version = "", pending = "";
   const current = async () => scope === await go.call("ReviewScope");
@@ -1776,8 +1784,7 @@ function createReviewForm(key, mode = "review") {
     if (!await current() || page.subjectKey !== key) return;
     version = page.version;
     ready = !!version && (takeover || page.commits.length > 0);
-    commits.textContent = "";
-    commits.append(new Option(watch ? "从哪个提交往后等" : "选一个提交", ""), ...page.commits.map((one) => new Option(`${one.sha.slice(0, 12)} ${one.title}`, one.sha)));
+    if (!takeover) commits.load(page.commits);
     status.textContent = takeover ? "确认后等原会话停下，另开会话修改，只留在本机。" : page.commits.length ? "" : "还没有可选的提交";
   };
   const sync = async (receipt) => {
@@ -1877,6 +1884,97 @@ function createReviewForm(key, mode = "review") {
   return root;
 }
 
+// 候选项留在气泡的可滚动区域内，桌宠的透明窗口不会截掉弹出层，也不用增加点击穿透区域。
+function reviewPicker(label) {
+  const root = document.createElement("div");
+  root.className = "review-picker";
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "project-search review-trigger";
+  trigger.setAttribute("role", "combobox");
+  trigger.setAttribute("aria-label", label);
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.textContent = label;
+  trigger.disabled = true;
+  const list = document.createElement("div");
+  list.className = "project-list review-options";
+  list.id = "review-commits";
+  list.hidden = true;
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", label + "列表");
+  trigger.setAttribute("aria-controls", list.id);
+  root.append(trigger, list);
+  let rows = [], active = 0, selected = 0;
+  function close() {
+    list.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.removeAttribute("aria-activedescendant");
+  }
+  function highlight(index) {
+    rows[active].removeAttribute("data-active");
+    active = index;
+    rows[index].setAttribute("data-active", "");
+    trigger.setAttribute("aria-expanded", "true");
+    trigger.setAttribute("aria-activedescendant", rows[index].id);
+    if (list.hidden) {
+      list.hidden = false;
+      root.scrollIntoView({ block: "nearest" });
+    }
+    rows[index].scrollIntoView({ block: "nearest" });
+  }
+  function choose(index) {
+    rows[selected].setAttribute("aria-selected", "false");
+    selected = index;
+    const row = rows[index];
+    row.setAttribute("aria-selected", "true");
+    trigger.value = row.value;
+    trigger.title = trigger.textContent = row.textContent;
+    close();
+    trigger.scrollIntoView({ block: "nearest" });
+  }
+  trigger.onmousedown = event => { if (event.button === 0) event.preventDefault(); };
+  trigger.onclick = () => {
+    trigger.focus({ preventScroll: true });
+    if (list.hidden) highlight(selected);
+    else close();
+  };
+  trigger.onblur = close;
+  trigger.onkeydown = (event) => {
+    if (event.isComposing) return;
+    const key = event.key;
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      const step = key === "ArrowDown" ? 1 : -1;
+      highlight(list.hidden ? selected : (active + step + rows.length) % rows.length);
+    } else if (key === "Home" || key === "End") highlight(key === "Home" ? 0 : rows.length - 1);
+    else if (list.hidden) return;
+    else if (key === "Escape") close();
+    else if (key === "Enter" || key === " ") choose(active);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  function load(commits) {
+    active = selected = 0;
+    trigger.disabled = !commits.length;
+    trigger.value = "";
+    list.textContent = "";
+    rows = [{ sha: "", title: label }, ...commits].map(({ sha, title }, index) => {
+      const row = document.createElement("div");
+      row.className = "project-item";
+      row.id = list.id + "-" + index;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(index === selected));
+      row.value = sha;
+      row.title = row.textContent = sha ? `${sha.slice(0, 12)} ${title}` : title;
+      row.onmousedown = (event) => event.preventDefault();
+      row.onclick = () => choose(index);
+      return row;
+    });
+    list.append(...rows);
+  }
+  return { root, load, get value() { return trigger.value; } };
+}
+
 // 会话最近三轮，你说的和它答的。
 function sessionTalk(info) {
   const turns = Array.isArray(info?.data?.turns) ? info.data.turns : [];
@@ -1933,6 +2031,7 @@ function collapseAll() {
   state.toolsOpen = false;
   state.skinOpen = false;
   state.historyOpen = false;
+  state.historyTop = null;
   clearActiveReply();
   state.waitingReply = false;
   clearTimeout(thinkingTimer);
@@ -2194,8 +2293,15 @@ $("i-menu").onclick = () => {
   if (!state.toolsOpen) { state.skinOpen = false; state.quietOpen = false; }
   render();
 };
+function showTool(panel) {
+  if (state.historyOpen && panel) state.historyTop = $("bubble").querySelector(".b-scroll")?.scrollTop;
+  if (!panel) state.historyTop = null;
+  state.historyOpen = panel === "history";
+  state.skinOpen = panel === "skin";
+  state.quietOpen = panel === "quiet";
+}
 $("t-history").onclick = () => {
-  state.historyOpen = !state.historyOpen;
+  showTool(state.historyOpen ? null : "history");
   const ticket = ++state.todayTicket;
   state.todayTodos = [];
   if (state.historyOpen) {
@@ -2217,13 +2323,11 @@ $("t-roam").onclick = async () => {
   });
 };
 $("t-skin").onclick = () => {
-  state.skinOpen = !state.skinOpen;
-  state.quietOpen = false;
+  showTool(state.skinOpen ? null : "skin");
   render();
 };
 $("t-quiet").onclick = () => {
-  state.quietOpen = !state.quietOpen;
-  state.skinOpen = false;
+  showTool(state.quietOpen ? null : "quiet");
   render();
 };
 
@@ -2241,6 +2345,16 @@ function applyQuiet(q) {
 }
 
 const hhmm = (iso) => new Date(iso).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+function historyTime(iso) {
+  const at = new Date(iso);
+  const today = new Date();
+  if (at.toDateString() === today.toDateString()) return hhmm(iso);
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const year = at.getFullYear() === today.getFullYear() ? "" : at.getFullYear() + "年";
+  const day = at.toDateString() === yesterday.toDateString() ? "昨天" : year + (at.getMonth() + 1) + "月" + at.getDate() + "日";
+  return day + " " + hhmm(iso);
+}
 function quietLabel() {
   if (!state.quiet) return "";
   if (!state.quietUntil) return "免打扰中";
@@ -2397,7 +2511,7 @@ go.on("hub", onHubEvent);
 go.on("conn", (c) => {
   const was = state.conn.state;
   updateConnection(c);
-  if (c.state === "online" && was !== "online") loadFeed();
+  if (c.state === "online" && was !== "online") loadConnectedFeed();
   else render();
 });
 go.on("quiet", (q) => { state.quiet = q; if (!q) state.quietUntil = ""; render(); });
@@ -2413,7 +2527,7 @@ go.on("walk", (w) => {
 go.on("openSkinPicker", () => {
   state.dockOpen = true;
   state.toolsOpen = true;
-  state.skinOpen = true;
+  showTool("skin");
   render();
 });
 go.on("focusInput", () => {
@@ -2435,6 +2549,12 @@ go.on("focusInput", () => {
   try { updateConnection(await go.call("Connection")); } catch (err) { reportError("connection", "读取连接状态失败", err); }
   try { applyQuiet(await go.call("QuietState")); } catch {}
   try { state.dismissed = new Set(await go.call("Dismissed") || []); } catch {}
+  if (state.conn.state !== "off") await loadConnectedFeed();
+  render();
+})();
+
+async function loadConnectedFeed() {
+  if (state.booted) return loadFeed();
   try {
     const meta = JSON.parse(await go.call("Meta"));
     if (meta.assistant_name) state.name = meta.assistant_name;
@@ -2442,8 +2562,7 @@ go.on("focusInput", () => {
   } catch {}
   await loadFeed();
   state.booted = true;
-  render();
-})();
+}
 
 // ---------- 演示模式（仅浏览器直接打开 index.html 时生效） ----------
 function demoBackend() {

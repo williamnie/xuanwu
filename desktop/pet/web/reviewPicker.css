@@ -1,0 +1,44 @@
+/* 评审和等版共用桌宠的项目列表，内容随气泡滚动。 */
+.b-review, .review-picker {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.review-picker { display: grid; }
+.review-trigger, .review-options .project-item {
+  display: block;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-trigger {
+  position: relative;
+  padding-right: 24px;
+}
+.review-trigger::after {
+  content: "";
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border: solid var(--text-2);
+  border-width: 0 1px 1px 0;
+  transform: translateY(-70%) rotate(45deg);
+}
+.review-options[hidden] { display: none; }
+.review-options { margin-top: 4px; overscroll-behavior: contain; }
+.review-options .project-item { position: relative; padding-right: 24px; cursor: pointer; flex: none; }
+.review-options [aria-selected="true"] { color: var(--primary); }
+.review-options [data-active] { background: var(--primary-soft); }
+.review-options [aria-selected="true"]::after {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  content: "";
+  width: 4px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-62%) rotate(45deg);
+}
