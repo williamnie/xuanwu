@@ -14,6 +14,9 @@ import { homeOf } from "../../../backend-ts/src/core/web/homeRows.ts";
 import { ownerTodosPanel } from "../../../backend-ts/src/core/web/ownerTodos.ts";
 import { snoozedSubjectsPanel, snoozeButton } from "../../../backend-ts/src/core/web/snooze.ts";
 import { answerSubject } from "../../../backend-ts/src/core/web/answerSubject.ts";
+import { subject, subjectError } from "../../../backend-ts/src/core/web/reviewPanel.ts";
+import { subjectNotices, type SubjectNotice } from "../../../backend-ts/src/core/web/subjectNotices.ts";
+import type { AppSubjects } from "../../../backend-ts/src/app/appSubjectsContract.ts";
 import { t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { action, type Go } from "./views.ts";
 
@@ -24,6 +27,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
   const date = tag("time"),
     result = tag("section", "todo-result"),
     slot = tag("div"),
+    notices = tag("div", "pending"),
     pending = tag("div", "pending");
   const summary = tag("summary"),
     tracking = tag("div");
@@ -44,6 +48,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     result,
     slot,
     pending,
+    notices,
     owner.root,
     snoozed.root,
     more,
@@ -52,6 +57,40 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
   const open = (label: string, path: string) => button(label, async () => go(path), { small: true });
   const reply = (ref: string, title: string) => button(t("answer"), async () => answer(ref + " " + title), { small: true });
   const when = (at: number) => dayText(at) + " " + clockText(at);
+
+  function drawNotices(items: SubjectNotice[]) {
+    paint(notices, items, () => items.map(({ key, title, question, session }) => {
+      const kind = session ? "Agent 会话" : key.startsWith("delivery:") ? "核对交付" : "提醒";
+      const card = requestCard(t("needsYou"), "warn", kind, title, [
+        question !== title && note(question),
+        key.startsWith("card:approval:session:") && note(t("sessionReplyApproval")),
+      ], [
+        session && open(t("watchSource"), "remote/" + encodeURIComponent(session)),
+        snoozeButton(key),
+      ]);
+      card.dataset.ref = key;
+      return card;
+    }));
+  }
+
+  let version: string | undefined;
+  function showNotices(s: State) {
+    // 旧中枢只有总数，进待办时补读一次。迟到的结果不能盖掉更新后的列表。
+    if (s.subjectNotices || !s.subjectCounts?.waiting || !s.subjectsVersion) {
+      version = undefined;
+      return drawNotices(s.subjectNotices ?? []);
+    }
+    if (version === s.subjectsVersion) return;
+    const current = version = s.subjectsVersion;
+    paint(notices, "loading", () => [note("正在读取待办…")]);
+    void subject<AppSubjects>("/api/subjects").then(({ rows }) => {
+      if (version === current) drawNotices(subjectNotices(rows));
+    }).catch((error) => {
+      if (version !== current) return;
+      version = undefined;
+      paint(notices, "error", () => [note(subjectError(error))]);
+    });
+  }
 
   function show(s: State, now: number, ref: string) {
     const todo = ref && s.todos.find((one) => one.ref === ref && one.state === "done");
@@ -75,6 +114,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     owner.root.hidden = add.hidden = !s.subjectsVersion;
     owner.show(s.subjectsVersion && s.subjectsVersion + ":" + s.ownerDay);
     snoozed.show(s.subjectsVersion);
+    showNotices(s);
     const h = homeOf(s, now);
     const questions = new Map(s.subjectQuestions?.map((q) => [q.subjectKey, q]));
     paint(pending, [h.picking, h.questions, h.issues, s.subjectQuestions, !!s.subjectsVersion], () => [
