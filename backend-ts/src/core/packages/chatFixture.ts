@@ -41,7 +41,8 @@ case "$1 $2" in
   "doc search") printf '%s\\n' "$@" >> $D/doc-args; echo '{"documents":[{"name":"对接指南","docUrl":"https://alidocs.dingtalk.com/i/nodes/abc","nodeId":"abc","creatorUid":"u-9"}],"hasMore":true,"logId":"log-2","nextPageToken":"tok","success":true}' ;;
   "contact user") case "$3" in
     get-by-open-dingtalk-id) echo '{"result":{"userId":"u-zhang"}}' ;;
-    get) echo '{"result":[{"userId":"u-zhang","name":"张三","title":"后端工程师","deptList":[{"deptId":1,"name":"交付组"}]}]}' ;;
+    get) echo '{"result":[{"userId":"u-zhang","name":"张三","title":"后端工程师","deptList":[{"deptId":1,"deptName":"交付组"}]}]}' ;;
+    get-self) echo x >> $D/directory; [ -e $D/directory-fail ] && exit 1; echo '{"result":[{"userId":"u-me","name":"小北","deptList":[{"deptId":1,"deptName":"交付组"}]}]}' ;;
     *) echo '{}' ;; esac ;;
   *) echo '{}' ;;
 esac

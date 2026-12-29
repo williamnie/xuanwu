@@ -65,6 +65,31 @@ test("翻一个会话：主人说了什么、它最后怎么答的；程序塞�
   expect(await look({ session: "没有这个" })).toContain("没有");
 });
 
+test("不知道是哪个会话：拿话去搜，主人说过的全文都比，列出几个和对得上的那句；程序塞的、AI 说的不算主人说的", async () => {
+  const { look, claude, home, state } = await owner();
+  const say = (text: string) => appendFileSync(claude, `${JSON.stringify({ type: "user", timestamp: new Date(now!.core.clock.now() - 55 * 60_000).toISOString(), message: { role: "user", content: text } })}\n`);
+  say("退款回调要验签，密钥 token=abcdef123456 放环境变量");
+  const got = await look({ query: "退款的回调验签怎么弄的" });
+  expect(got).toContain(CLAUDE.slice(0, 13));
+  expect(got).toContain("退款回调要验签");
+  expect(got).not.toContain("abcdef123456");
+  expect(got).not.toContain(CODEX.slice(0, 13));
+  expect(got).toContain("不一定");
+  // 标题里没有、后来才说的，也搜得到；文件变长了要重新读。
+  say("顺便把 webhook 重试次数改成五次");
+  expect(await look({ query: "webhook 重试" })).toContain("webhook 重试次数改成五次");
+  expect(await look({ query: "部署为什么失败" })).toContain(CODEX.slice(0, 13));
+  expect(await look({ query: "程序塞的东西" })).not.toContain("程序塞的");
+  expect(await look({ query: "量子物理" })).toContain("没有");
+  expect(await look({ query: "webhook 重试", project: "后台" })).toContain("没有");
+  state("claude", CLAUDE, join(home, "网站"), 60, 50);
+});
+
+test("不让看的项目，搜也搜不到", async () => {
+  const { look } = await owner(() => ({ block: ["~/网站"] }));
+  expect(await look({ query: "登录页的按钮改成蓝色" })).not.toContain("登录页");
+});
+
 test("Codex 压缩过的旧对话也读得出来", async () => {
   const { look, codex } = await owner();
   const text = await Bun.file(codex).text();

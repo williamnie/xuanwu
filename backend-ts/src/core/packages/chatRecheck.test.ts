@@ -1,54 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { type Bench, bench } from "../exam/bench.ts";
-import type { Mail } from "../inbox.ts";
-import { chatPackage } from "./chat.ts";
-import { fakeDws } from "./chatFixture.ts";
+import { chatBench, type ChatBench, ME, START } from "./chatBench.ts";
 
 /**
  * 替主人回话，真正发出去以前再看一眼那个聊天。主人 2026-12-28 定的：卡能放三天，点的时候对方可能又说了话，
  * 主人可能已经自己回过了，照旧发出去就是一句过时的话。
  */
-const ME = "od-self", START = new Date("2027-03-08T10:00").getTime();
-let b: Bench, world: ReturnType<typeof fakeDws>, n = 0;
-const oldPath = process.env.PATH;
-afterEach(async () => { b.dispose(); await Bun.sleep(30); process.env.PATH = oldPath; world.remove(); n = 0; });
-
-type Said = { id: string; text: string; from?: string; name?: string };
-const row = (said: Said, chat: string) => ({ message_id: said.id, conversation_id: chat, sender: said.name ?? "张三", sender_open_dingtalk_id: said.from ?? "od-zhang", content: said.text, create_time: START + ++n * 1000 });
-const live = (kind: string, line: object) => appendFileSync(world.at(`live-${kind}`), `${JSON.stringify(line)}\n`);
-const direct = (said: Said) => live("all-direct", row(said, "cid-zhang"));
-function group(said: Said, calls = false) {
-  const line = { ...row(said, "cid-group"), conversation_title: "项目群" };
-  live("all-group", line);
-  if (calls) live("at-me", line);
-}
-const history = (key: string, rows: Array<Said & { at: number }>) => writeFileSync(world.at(`history-${key}`), JSON.stringify({ messages: rows.map(one => ({ messageId: one.id, sender: one.name ?? "张三", senderId: one.from ?? "od-zhang", text: one.text, createTime: one.at })) }));
-async function until<T>(check: () => T, ms = 4000): Promise<NonNullable<T>> {
-  for (const end = Date.now() + ms; ;) { const got = check(); if (got) return got; if (Date.now() > end) throw new Error(`等不到：${check}`); await Bun.sleep(15); }
-}
-async function open(quiet = 120) {
-  world = fakeDws(oldPath);
-  b = await bench(clock => ({ packages: [chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(world.dir, "data"), work: join(world.dir, "work"), clock, quiet: [quiet, 1500], backoff: [50], catchUpAfter: 50, settings: { on: true, set: { DWS_SELF_ID: ME } } })] }));
-  await until(() => world.lines("listens").length >= 3);
-}
-const mails = () => b.core.store.all<Mail>("select * from inbox where who!='result' order by id");
-const letters = async (count: number) => { await until(() => mails().length >= count); await b.core.loop.idle(); return mails(); };
-const results = () => b.core.store.all<Mail>("select * from inbox where who='result' order by id").map(mail => mail.body);
-const act = (args: Record<string, unknown>, turn: Parameters<Bench["core"]["gate"]["request"]>[2]) => b.core.gate.request("dingtalk_send", args, turn);
-const read = (chat: string) => b.core.actions.get("dingtalk_read")!.run({ chat }, "", undefined, () => undefined);
-const heard = (text: string) => until(() => (b.core.actions.get("dingtalk_read"), mails().some(mail => mail.body.includes(text))));
-const sent = () => world.lines("sent").filter(line => line.startsWith("--content="));
-/** 张三问了一句，回话的卡摆出来了。 */
-async function card(text = "十点") {
-  await open();
-  direct({ id: "d1", text: "几点开会" });
-  await letters(1);
-  act({ chat: "单聊1", text }, await b.turn("other", "几点开会"));
-  b.end();
-  expect(b.state(1)).toBe("card");
-}
+let c: ChatBench, b: ChatBench["b"], world: ChatBench["world"];
+afterEach(() => c.close());
+const { direct, group, history, letters, heard, results, act, read, sent, until } = new Proxy({} as ChatBench, { get: (_, key) => (...args: unknown[]) => (c as any)[key](...args) });
+async function open(quiet?: number) { c = await chatBench({ quiet }); ({ b, world } = c); }
+async function card(text?: string) { await open(); await c.card(text); expect(b.state(1)).toBe("card"); }
 
 test("卡摆着的时候对方又说了话：点了也不发，交回给它重新看；看过还是原话，再交就直接发，只一次", async () => {
   await card();
