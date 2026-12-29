@@ -56,7 +56,8 @@ test("点项目加号就绑定项目与电脑。别的项目草稿不能带过�
   expect(startInGroup(options, { ...group, projectId: 999 })).toBeUndefined();
   const sameName = { machineKey: "local", project: "Demo" };
   expect(startInGroup(options, sameName)).toBeUndefined();
-  expect(startInGroup(options, { ...sameName, preferred: "/src/d" })?.target).toBe("d");
+  expect(startInGroup(options, { ...sameName, preferred: { machine: "其他电脑", path: "/src/d" } })).toBeUndefined();
+  expect(startInGroup(options, { ...sameName, preferred: { machine: "Mac", path: "/src/d" } })?.target).toBe("d");
 });
 
 test("新会话从可选模型中匹配项目默认值；已下架、目录为空时无需手填，仍可直接发送", () => {
