@@ -39,6 +39,15 @@ test("动效克制，图标只有 lucide 的几档，没有 emoji 和内联样�
   for (const size of [...source.matchAll(/icon\("[\w-]+",\s*(\d+)/g)].map(match => Number(match[1]))) expect([13, 14, 15, 16, 34]).toContain(size);
 });
 
+test("新建 Issue 的目标输入框随内容增高，附件栏上方不显示拖拽柄", () => {
+  const styles = read("../../../../docs/design-system/components.css") + "\n" + css();
+  const selectors = [".ds-composer textarea", ".lab-composer textarea", ".lab-issue-dialog .lab-composer textarea"];
+  const rules = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, name]) => selectors.includes(name.trim()));
+  const declarations = rules.map(([, , body]) => body).join("\n");
+  expect(declarations).toContain("field-sizing: content");
+  expect(new Set([...declarations.matchAll(/resize:\s*(\w+)/g)].map(match => match[1]))).toEqual(new Set(["none"]));
+});
+
 test("三档断点跟规范一致", () => {
   const widths = [...css().matchAll(/@media[^{]*?(\d+)px/g)].map(match => Number(match[1]));
   expect(widths).toContain(980);
