@@ -31,7 +31,7 @@ export interface ShipNotes {
   /** 目录里没提交的。没看成就没有这一项。 */ loose?: string[]; looseTotal?: number;
   /** 还没验的。 */ open: string[];
   /** 它没报提交号，own 是按时间猜的。 */ unnamed?: boolean;
-  /** 它说没提交的原因。没有自己的提交时才写。 */ uncommitted?: string;
+  /** 它说没提交的是什么、为什么。提交了一部分的也写。 */ uncommitted?: string;
   /** 主人要推的就是现在这一整版，不分哪几个是这次改的。 */ whole?: true;
   /** 没查成里头有没有私钥。 */ unscanned?: true;
 }
@@ -45,12 +45,12 @@ export function notesOf(plan: Pick<EffectPlan, "kind" | "oid" | "range" | "autho
   return {
     commits: (plan.kind === "push" ? plan.range : [plan.oid]).map(oid => ({ oid, subject: titles.get(oid) ?? "", own: own.has(oid) })),
     ...(loose ? { loose: loose.slice(0, 50).map(one => one.path), looseTotal: looseTotal ?? loose.length } : {}),
-    ...(plan.kind === "push" && !got?.keys ? { unscanned: true } : {}), open: handed?.open ?? [], ...(handed?.shipOnly ? { whole: true } : handed?.commits.length === 0 ? { uncommitted: handed.uncommitted ?? "没说原因" } : handed?.unnamed ? { unnamed: true } : {}),
+    ...(plan.kind === "push" && !got?.keys ? { unscanned: true } : {}), open: handed?.open ?? [], ...(handed?.shipOnly ? { whole: true } : handed?.commits.length === 0 || handed?.uncommitted ? { uncommitted: handed.uncommitted ?? "没说原因" } : handed?.unnamed ? { unnamed: true } : {}),
   };
 }
 
 const goesLive = (plan: Pick<EffectPlan, "kind" | "profile">) => plan.kind === "deploy" || plan.profile.trigger === "auto";
-/** 主人先前给过的准许只管平常的情形。夹着别的提交、有没验的、上线时还有没提交的，都得当面再点一次。 */
+/** 主人先前给过的准许只管平常的情形。夹着别的提交、只提交了一部分、有没验的、上线时还有没提交的，都得当面再点一次。 */
 export const askFirst = (plan: Pick<EffectPlan, "kind" | "profile">, notes: ShipNotes) =>
   notes.commits.some(one => plan.kind === "push" && !one.own) || !!notes.unnamed || !!notes.unscanned || notes.open.length > 0 || notes.uncommitted !== undefined || goesLive(plan) && notes.looseTotal !== 0;
 
@@ -59,7 +59,7 @@ export function noteLines(plan: Pick<EffectPlan, "kind" | "oid" | "profile">, { 
   return [
     ...(plan.kind === "push" ? [`这次推出去 ${commits.length} 个提交：`, ...commits.map(one => `${one.oid} ${one.subject}${one.own || whole ? "" : "（不是这次改的，压在底下一起推）"}`)] : [`只上线 ${plan.oid} ${commits[0]?.subject ?? ""}`.trimEnd()]),
     unnamed && "它没报提交号，哪几个是这次改的是按时间列的，对一对",
-    uncommitted !== undefined && `这件事没有自己的提交，它说：${uncommitted}`,
+    uncommitted !== undefined && `${commits.some(one => one.own) ? "这件事还有没提交的" : "这件事没有自己的提交"}，它说：${uncommitted}`,
     loose && looseTotal > 0 && (live ? `目录里还有没提交的，不会上线：${listed(loose, looseTotal, 20)}` : `目录里还有没提交的，这次不推：${listed(loose, looseTotal)}`),
     !loose && live && "没看成目录里还有没有没提交的文件。有的话不会上线",
     unscanned && "没查成这几个提交里有没有私钥，不放心就先看一眼",
