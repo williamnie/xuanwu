@@ -326,6 +326,27 @@ export function chatPackage(options: Options): Package {
 
   // —— 发 ——
 
+  /** 它翻一个会话时看到第几条了。只记在内存里，重启后没安静下来的话会照常送信。 */
+  const readTo = new Map<number, number>();
+  const newest = (chat: number) => get<{ id: number | null }>("select max(id) id from messages where chat=?", chat)?.id ?? 0;
+  /** 它看到过的最后一条：翻到的、送过信的都算，还在等安静的不算。 */
+  function seenTo(chat: number): number {
+    const waiting = get<{ id: number | null }>("select min(id) id from messages where chat=? and given=0 and id>?", chat, readTo.get(chat) ?? 0)?.id;
+    return waiting ? waiting - 1 : newest(chat);
+  }
+  /** 看到 mark 那条以后，这个会话里又多了什么要紧的。比编号不比钟：两边的钟会差几秒，翻出来的旧消息也会拿到新编号。 */
+  async function since(chat: Chat, mark: number): Promise<string | undefined> {
+    const last = get<{ at: number | null }>("select max(at) at from messages where chat=? and id<=?", chat.id, mark)?.at ?? 0;
+    const got = await link.history(targetOf(chat), (last || clock.now()) - MINUTE, clock.now() + MINUTE).catch(() => ({ lines: [] }));
+    for (const line of got.lines) take(line, "look");
+    const news = all<Said>("select * from messages where chat=? and id>? and at>=? and mine<2 order by at, id", chat.id, mark, last);
+    if (news.some(row => row.mine === 1)) return "主人自己在那边说了话，多半已经回过了";
+    // 群里别人闲聊不算，问话的那个人又说的、又找主人的才算。
+    const asked = get<{ sender: string }>("select sender from messages where chat=? and call>0 and id<=? order by at desc, id desc limit 1", chat.id, mark)?.sender;
+    const row = news.findLast(one => chat.type === "direct" || one.call > 0 || one.sender === asked);
+    return row && `${row.name}又说了话，用 ${plugin}_read 看 ${chat.ref}`;
+  }
+
   const send: Action<{ chat: string; text: string }> = {
     name: `${plugin}_send`, level: "send", confirmEach: feishu,
     description: `用主人自己的${name}号发一条消息，对方看到的就是主人说的。只能发给已有的会话，会话写编号，例如 单聊3、群2；不知道编号先用 ${plugin}_chats 找。`,
@@ -339,6 +360,8 @@ export function chatPackage(options: Options): Package {
     // 编号写在群名前面，群名里写什么都冒充不了。
     replyTo: (mail, text) => { const ref = mail.channel.startsWith(name) && /^(?:单聊|群)\d+/.exec(mail.channel.slice(name.length))?.[0]; return ref && find(ref) ? { chat: ref, text } : undefined; },
     show: (key, value, t = chinese) => key === "chat" ? where(value, t) : key === "text" && value === "*" ? t("任何内容") : value,
+    mark: ({ chat }) => { const to = find(chat); return to && seenTo(to.id); },
+    moved: async ({ chat }, mark) => { const to = find(chat); return to && since(to, mark); },
     async run({ chat, text }, id) {
       const to = find(chat);
       if (!to?.target) return { ok: false, text: `没有 ${chat} 这个会话了` };
@@ -400,6 +423,7 @@ export function chatPackage(options: Options): Package {
         if (got.error) trouble = `${name}那边没翻到（${got.error}），下面只是本机记下的`;
       }
       const rows = all<Said>(`select * from messages where at<=? ${chat ? "and chat=?" : ""} ${query ? "and instr(body,?)>0" : ""} order by at desc, id desc limit ?`, end + MINUTE, ...(chat ? [chat.id] : []), ...(query ? [query as string] : []), limit).reverse();
+      if (chat && !before && !query) readTo.set(chat.id, newest(chat.id));
       const names = new Map(all<Chat>("select * from chats").map(one => [one.id, `${one.ref} ${titleOf(one)}`]));
       return { ok: true, text: [chat ? channelOf(chat) : `在${name}里搜“${query}”，只搜得到接上以后记下的`, ...(trouble ? [trouble] : []), NOT_FOR_YOU, ...(rows.length ? rows.map(row => `${chat ? "" : `${names.get(row.chat)}｜`}${show(row)}`) : ["没有"])].join("\n") };
     },

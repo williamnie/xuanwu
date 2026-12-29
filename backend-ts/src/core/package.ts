@@ -22,6 +22,10 @@ export interface Action<A = any> {
   waits?: boolean;
   /** 卡片放了这么多毫秒以后才点的，不照搬，交回给它重新看一眼。例如网页上的按钮，过后可能不是那个了。 */
   staleAfter?: number;
+  /** 交上来那一刻，对方那边看到哪儿了。跟 moved 配着用。 */
+  mark?(args: A): number | undefined;
+  /** 真正动手前再看一眼那边。交上来以后又有新情况，就说出是什么，这次先不做，交回去重新看。没变就不返回。 */
+  moved?(args: A, mark: number): Promise<string | undefined>;
   /** 这几个参数是命令：长期授权里的 * 不跨过 ; | && 这类连接符。 */
   strict?: string[];
   description: string;
