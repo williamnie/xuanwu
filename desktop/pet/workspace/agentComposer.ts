@@ -166,6 +166,8 @@ export function agentComposer(reload: () => Promise<void>, bottom: () => void) {
       },
     );
     const draft = { ...r, files, progress, settings: {} as ReplySettings };
+    r.result.classList.add("agent-notice");
+    r.result.setAttribute("role", "status");
     const { input, send } = r;
     input.onpaste = files.paste;
     input.rows = 1;
@@ -237,10 +239,9 @@ export function agentComposer(reload: () => Promise<void>, bottom: () => void) {
           reply.progress,
           error,
           reply.status,
-          reply.result,
           toolbar,
         );
-        root.replaceChildren(card, context);
+        root.replaceChildren(reply.result, card, context);
       }
     }
     if (!s) {
@@ -255,7 +256,7 @@ export function agentComposer(reload: () => Promise<void>, bottom: () => void) {
     sync();
     if (!s.open) reply.result.textContent = "会话已结束。";
     else if (missed) reply.result.textContent = "暂时连不上原电脑，恢复连接后再试。";
-    // 已在正文显示运行状态，待批准、发送失败和版本变化仍在输入框提示。
+    // 运行状态已在正文显示，其他会话提示放在输入框上方。
     reply.result.hidden =
       s.messages?.at(-1)?.status === "running" && reply.result.textContent === t("sessionReplyQueued");
     quoteLast.disabled = !s.turns.some((t) => t.assistant);
