@@ -35,10 +35,14 @@ export function todayTalk(store: Store, now: number, pressed = new Set<string>()
   const talkCount = all.length < 60 ? all.length : store.get<{ n: number }>("select count(*) n from conversation where held=0 and at>=? and at<?", start, end)!.n;
   const talk = all.filter(line => line.how !== "proactive" || !pressed.has(line.text));
   // 正摆在操作卡上的话也属于对话。只取角标需要的编号，跨天保留，100 条即可显示 99+。
-  const chatMarks = store.all<{ at: number; id: number }>(`select at,id from conversation
-    where held=0 and at<? and how in ('reply','proactive','reminder') order by at desc,id desc limit 100`, end)
-    .map(({ at, id }): [number, number] => [at, id]);
+  const chatMarks = incomingMarks(store, end, 100);
   return { today: dayKey(now), chatMarks, talkCount: talkCount - (all.length - talk.length), talk };
+}
+
+function incomingMarks(store: Store, end: number, limit: number) {
+  return store.all<{ at: number; id: number }>(`select at,id from conversation
+    where held=0 and at<? and how in ('reply','proactive','reminder') order by at desc,id desc limit ?`, end, limit)
+    .map(({ at, id }): [number, number] => [at, id]);
 }
 
 function midnight(day: string) {
@@ -47,10 +51,11 @@ function midnight(day: string) {
 }
 
 /** 历史只在网页主动要时读。日期按玄武本地时间分，没到汇报时间的连条数也不透露。 */
-export function historyOf({ store, clock, t }: Core, params: URLSearchParams): Response {
+export function historyOf({ store, clock, t, profileId }: Core, params: URLSearchParams): Response {
   const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
   const day = params.get("day"), before = params.get("before"), query = params.get("q")?.trim();
   const tomorrow = atHour(clock.now(), 0, 1);
+  if (params.get("latest") === "1") return json({ instanceId: profileId, chatMarks: incomingMarks(store, tomorrow, 1) });
   if (day !== null) {
     const start = midnight(day);
     if (!(start < tomorrow)) return json({ error: t("日期不对") }, 400);

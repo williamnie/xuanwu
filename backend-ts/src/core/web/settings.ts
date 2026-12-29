@@ -3,6 +3,7 @@ import { t, zh, locale, localize, machineName, preference, setLanguage, usd, typ
 import { button, clockText, code, dayText, editor as fieldEditor, type Kid, note, paint, prose, qrCode, row, section, tag } from "./dom.ts";
 import { projectSettings } from "./projectSettings.ts";
 import type { ProjectDetail, ProjectsView } from "../packages/projects/projects.ts";
+import { alertSettings } from "./chatAlerts.ts";
 import { usagePanel } from "./usagePanel.ts";
 import { voicePanel } from "./voicePanel.ts";
 import { modelPanel } from "./modelPanel.ts";
@@ -193,7 +194,7 @@ export function settingsPanel({ ask, post, go, render, syncLanguage, begin, proj
     // 编辑时保留原来的输入框和光标。其它栏的快照仍能照常更新。
     const draw = (data: unknown, children: () => Kid[]) => paint(body, [tab, editing || data], children);
     switch (tab) {
-      case "language": draw(s.timeZone, () => [section(t("language"), [languagePicker()], ""), section(t("hubTimeZone"), [
+      case "language": draw(s.timeZone, () => [section(t("language"), [languagePicker()], ""), alertSettings(), section(t("hubTimeZone"), [
         fieldEditor("core-time-zone", t("hubTimeZoneIana"), s.timeZone ?? "", 1, value => post("language", { timeZone: value.trim() }), () => undefined),
       ], "")]); break;
       case "models": {

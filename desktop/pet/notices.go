@@ -29,6 +29,10 @@ func noticeURL(raw string) bool {
 }
 
 func clickedNotice(id string) {
+	if id == chatNoticeID {
+		openChatNotice()
+		return
+	}
 	// ID 由系统随通知保存，重启后仍能找到原页面。
 	prefix, raw, ok := strings.Cut(id, "|")
 	if ok && strings.HasPrefix(prefix, "xuanwu-") && noticeURL(raw) {

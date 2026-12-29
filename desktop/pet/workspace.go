@@ -41,10 +41,14 @@ func installWorkspace(web fs.FS) {
 			http.NotFound(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/desktop/pet" || r.URL.Path == "/desktop/choice" || r.URL.Path == "/desktop/approve" {
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/desktop/pet" || r.URL.Path == "/desktop/choice" || r.URL.Path == "/desktop/approve" || r.URL.Path == "/desktop/notice" {
 			caller := mygo.CallerWindow(r.Context())
 			if caller == nil || caller != workspace.win.Load() {
 				http.NotFound(w, r)
+				return
+			}
+			if r.URL.Path == "/desktop/notice" {
+				workspaceNotice(w, r, showChatNotice)
 				return
 			}
 			if r.URL.Path == "/desktop/approve" {
@@ -86,7 +90,9 @@ func openWorkspace() {
 		win := workspace.win.Load()
 		if win == nil || win.IsDestroyed() {
 			// 先登记窗口再加载，避免第一条状态请求在登记之前到达。
-			opts := mygo.WindowOptions{Title: "玄武", Width: 1280, Height: 830, MinWidth: 420, MinHeight: 520, Hidden: true, StateKey: "workspace", Page: mygo.PageOptions{Untrusted: true}}
+			opts := mygo.WindowOptions{Title: "玄武", Width: 1280, Height: 830, MinWidth: 420, MinHeight: 520, Hidden: true, StateKey: "workspace", Page: mygo.PageOptions{
+				Untrusted: true, BackgroundThrottling: mygo.ThrottlingOff, Autoplay: mygo.AutoplayAllow,
+			}}
 			if runtime.GOOS == "darwin" {
 				opts.TitleBarStyle = mygo.TitleBarHidden
 				opts.TrafficLightPosition = &mygo.Point{X: 17, Y: 16}

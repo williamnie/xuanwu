@@ -17,6 +17,7 @@ import { followupPanel } from "./followup.ts";
 import { takeoverResultPanel } from "./takeover.ts";
 import { snoozeButton } from "./snooze.ts";
 import { canReportCard, cardsOn, itemOf, jobTitle, pageOf, waitingCount } from "./homeRows.ts";
+import { chatAlerts } from "./chatAlerts.ts";
 import { chatIndicator } from "./chatUnread.ts";
 import { sidebar } from "./nav.ts";
 import { type CreateIssue, newIssue } from "./newIssue.ts";
@@ -207,7 +208,8 @@ const stopAll = button("", () => post("stop", { ref: "all" }), { danger: true, s
 const brand = tag("strong");
 app.className = "lab";
 app.hidden = true;
-const unread = chatIndicator(chat.root, () => page === "chat" && conversationPage === "chat" && !state?.onboarding, render);
+const unread = chatIndicator(chat.root, () => page === "chat" && conversationPage === "chat" && !state?.onboarding, render,
+  chatAlerts(() => { go("chat"); chat.bottom(); }));
 const nav = sidebar({ searchTalk, go: id => {
   if (id === "chat") { go("chat"); chat.bottom(); }
   else go(id === "home" ? "" : id);

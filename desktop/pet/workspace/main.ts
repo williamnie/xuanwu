@@ -1,4 +1,5 @@
 import "./menu.ts";
+import { chatAlerts } from "../../../backend-ts/src/core/web/chatAlerts.ts";
 import { badgeText, chatIndicator } from "../../../backend-ts/src/core/web/chatUnread.ts";
 import { relatedTasks } from "./relatedTasks.ts";
 import { tag, note, paint, icon, type State } from "../../../backend-ts/src/core/web/dom.ts";
@@ -286,7 +287,7 @@ function search() {
   query.dispatchEvent(new Event("input"));
   query.focus();
 }
-const unread = chatIndicator(chat.chat.root, () => route === "chat" && !state?.onboarding && !root.classList.contains("drawer"), () => navigation(current()));
+const unread = chatIndicator(chat.chat.root, () => route === "chat" && !state?.onboarding && !root.classList.contains("drawer"), () => navigation(current()), chatAlerts(() => go("chat")));
 function navigation(page: string) {
   const s = state,
     isAgents = page === "remote";
