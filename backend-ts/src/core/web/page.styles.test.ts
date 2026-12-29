@@ -55,6 +55,15 @@ test("三档断点跟规范一致", () => {
   expect(widths.filter(width => ![980, 760, 680].includes(width))).toEqual([]);
 });
 
+test("看板抽屉在窄屏内收，派活过程和长输出跟随抽屉滚动", () => {
+  const rules = new Map([...css().matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]));
+  expect(read("board.ts")).toContain("lab-side-body lab-issue-drawer");
+  expect(rules.get(".lab-side:has(> .lab-issue-drawer:not([hidden]))")).toContain("width: min(640px, 100%)");
+  const content = rules.get(".lab-issue-drawer :is(.lab-steps, .lab-code--lines)");
+  expect(content).toContain("max-height: none");
+  expect(content).toContain("overflow: visible");
+});
+
 test("会话详情保留恢复命令和原会话回复，不再显示评审、等版和接手入口", async () => {
   const build = await Bun.build({ entrypoints: [import.meta.dir + "/sessions.ts"], target: "browser" });
   const page = await build.outputs[0].text();
