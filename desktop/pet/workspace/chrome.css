@@ -122,36 +122,83 @@
 #app .ds-input:not(textarea) {
   font-family: var(--font-display);
 }
-#app .ds-input:is(input, select) {
-  min-height: 32px;
+#app input.ds-input {
+  min-height: var(--button-height);
 }
-#app select:not([multiple]):not(.ds-chip-select select),
-.ds-chip-select {
-  -webkit-appearance: none;
-  appearance: none;
-  font: 500 13px/1.3 var(--font-display);
-  border: 1px solid var(--border-color);
-  border-radius: 7px;
-  box-shadow: 0 1px 2px #10102008;
-  background-color: var(--bg-card);
-  color: var(--text-primary);
+/* 表单数据源不接收焦点或鼠标；项目、语言、模型等都用相同的组合框。 */
+select[data-choice-source] {
+  display: none !important;
+}
+.desk-choice-host {
+  display: contents;
+}
+#app .desk-choice,
+#app .lab-diary-picker .ds-chip-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   min-width: 0;
   max-width: 100%;
+  min-height: var(--button-height);
+  padding: var(--space-1-5) var(--space-2-5);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  background: var(--bg-card);
+  font: 500 var(--text-sm)/1.3 var(--font-display);
+  letter-spacing: normal;
+  text-transform: none;
   cursor: pointer;
-  padding: 6px 31px 6px 10px;
-  height: 32px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  background-image: url("./chevrons.svg");
-  background-repeat: no-repeat;
-  background-position: right 9px center;
+  text-align: left;
 }
-#app .ds-chip-select {
-  padding-right: 29px;
-  overflow: hidden;
+#app .desk-choice > svg {
+  flex: none;
+  color: var(--text-muted);
+  transform: none;
 }
-#app .ds-chip-select svg {
-  display: none;
+#app .desk-choice[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+.desk-options.lab-mention {
+  position: fixed;
+  inset: auto;
+  z-index: 10;
+  margin: 0;
+  width: max-content;
+  max-width: calc(100vw - var(--space-4));
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  font: inherit;
+}
+.desk-options .lab-mention-row {
+  flex: none;
+  align-items: center;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  min-height: var(--button-height);
+  font-size: var(--text-base);
+}
+.desk-options .lab-mention-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.desk-options svg {
+  flex: none;
+}
+.desk-options [aria-selected="true"]:not([data-active]):not(:hover) {
+  background: transparent;
+}
+.desk-options [data-active] {
+  background: var(--nav-active);
+}
+.desk-options [aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: default;
+  background: transparent;
 }
 #app .lab-bottom .ds-composer-foot {
   flex-wrap: nowrap;
@@ -248,36 +295,37 @@
   color: var(--text-muted);
   cursor: default;
 }
-#app select.ds-input:is(:hover, [data-menu]),
-#app .ds-chip-select:has(select:is(:hover, [data-menu])) {
+#app .desk-choice:enabled:is(:hover, [aria-expanded="true"]) {
   border-color: var(--border-color-hover);
   background-color: var(--bg-secondary);
 }
-#app select:disabled {
-  opacity: 0.52;
+#app .desk-choice:disabled {
+  color: var(--text-muted);
   cursor: default;
 }
-#app select:focus-visible,
-#app .ds-chip-select:has(select:focus-visible) {
-  outline: 2px solid #5887d9;
+#app .desk-choice:focus-visible {
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+#app .desk-choice[aria-invalid="true"] {
+  border-color: var(--error);
 }
 #app .lab-board-bar .agent-filter {
   width: 144px;
 }
-#app .lab-field:has(select) {
+#app .lab-field:has(.desk-choice) {
   min-width: 0;
 }
-#app .lab-settings-main select.ds-input {
+#app .lab-settings-main .desk-choice.ds-input {
   width: auto;
   min-width: min(205px, 100%);
   align-self: flex-start;
 }
-#app .lab-settings-main .lab-field select.ds-input {
+#app .lab-settings-main .lab-field .desk-choice.ds-input {
   width: 100%;
   min-width: 0;
 }
-#app .ds-input:not(select),
+#app .ds-input:not(.desk-choice),
 #app .ds-textarea {
   background-color: var(--bg-card);
 }

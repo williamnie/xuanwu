@@ -74,9 +74,36 @@ body.ds-body {
   height: 100dvh;
   overflow: hidden;
 }
-#app * {
+/* 弹窗和浮层也可能直接挂在 body 下。日报和横向标签保留各自的共享规则。 */
+:root,
+:root :not(.ds-tabs, .lab-diary-scroll, .lab-diary .lab-mention) {
   scrollbar-width: thin;
-  scrollbar-color: var(--border-color) transparent;
+  scrollbar-color: var(--border-color-hover) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  /* WebKit 的标准属性会压过自定义滑块，先恢复 auto。 */
+  :root,
+  :root :not(.ds-tabs, .lab-diary-scroll, .lab-diary .lab-mention) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  :not(.ds-tabs)::-webkit-scrollbar {
+    width: var(--space-2);
+    height: var(--space-2);
+    background: transparent;
+  }
+  :not(.ds-tabs)::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--text-primary) 18%, transparent) padding-box;
+    border: 2px solid transparent;
+    border-radius: var(--radius-sm);
+    min-width: var(--button-height);
+    min-height: var(--button-height);
+  }
+  :not(.ds-tabs)::-webkit-scrollbar-thumb:hover,
+  :not(.ds-tabs)::-webkit-scrollbar-thumb:active {
+    background-color: var(--text-faint);
+  }
+  ::-webkit-scrollbar-corner { background: transparent; }
 }
 .loading {
   display: grid;
