@@ -1,4 +1,5 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { buildTools } from "../../tools.ts";
 import { FAR, openShop, type Round, type Shop, type ShopOptions } from "./shopFixture.ts";
 
 setDefaultTimeout(25_000);
@@ -114,4 +115,56 @@ test("只报合并号，玄武也能用 look_code 看见新合进来的内容", 
   await x.done();
   const look = await x.b.core.actions.get("look_code")!.run({ job: "J1" }, "", undefined, x.b.core.journal.log({}));
   expect(look.text).toContain("+<p>新首页</p>");
+});
+
+async function submit(x: Shop, args: object) {
+  const tool = buildTools(x.b.core).find(t => t.name === "job_code")!;
+  const got = await tool.execute("", args as never, undefined, undefined, undefined as never);
+  return (got.content[0] as { text: string }).text;
+}
+
+test("原任务还在核对项目时定好续接，交活后参数不变，省略待办也能找到原任务", async () => {
+  const x = await open(), todo = x.b.todo(true, "首页");
+  const turn = await x.b.turn("owner", "合并首页", { todo });
+  x.b.core.gate.request("job_code", { project: "~/repo", task: "合并首页" }, turn);
+  const act = x.b.core.actions.get("job_code")!, args = { task: "补验首页", continue: "J1" };
+  const early = act.tidy!(args);
+  x.b.end();
+  await x.accept();
+  expect(act.tidy!(args)).toEqual(early);
+  await x.b.turn("owner", "接着补验首页");
+  await submit(x, args);
+  await x.b.pass(6);
+  expect(x.b.core.gate.row(2).todo).toBe(todo);
+  expect(count(x)).toBe(2);
+  await x.accept();
+  x.b.core.todos.stop(todo);
+  await x.b.turn("owner", "再检查一下");
+  expect(await submit(x, { task: "再检查一下", continue: "J2" })).toContain("已经停了");
+  expect(count(x)).toBe(2);
+});
+
+test("同一待办换个路径写法重发，发布资料没变时不再出确认卡", async () => {
+  const x = await open(), todo = x.b.todo(true, "合并首页");
+  x.repo.git("switch", "-qc", "app-dev");
+  await ask(x, todo, "更新并发布", { project: "~/repo", then: "deploy" });
+  await x.stopped();
+  await x.b.turn("result", "没能开工", { todo, followsUp: true });
+  const result = await submit(x, { task: "这次请手动部署 DEV", project: x.repo.path + "/", then: "deploy" });
+  expect(result).toContain("J1");
+  expect(result).toContain("app-dev");
+  expect(x.b.core.gate.open()).toHaveLength(0);
+  expect(count(x)).toBe(1);
+});
+
+test("执行机补验前能按原编号查看实际改动，断开后不改查本机", async () => {
+  const x = await open({ far: true });
+  await x.ask();
+  await x.accept();
+  const look = x.b.core.actions.get("look_code")!;
+  const read = async () => look.run({ job: "J1" }, "", undefined, x.b.core.journal.log({}));
+  expect((await read()).text).toContain("+第八行，单位是秒");
+  await x.disconnect();
+  await x.until(() => expect(x.nodes.ready(FAR)).toBe(false));
+  expect((await read()).text).toContain("没连着");
 });
