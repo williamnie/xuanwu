@@ -159,6 +159,21 @@
 #app .lab-bottom .ds-composer-foot .action {
   flex: none;
 }
+.chat-shortcut {
+  font: 500 var(--text-xl) var(--font-mono);
+}
+.chat-menu .lab-mention-row {
+  flex-wrap: nowrap;
+  flex: none;
+  align-items: center;
+}
+.chat-menu .lab-mention-row strong {
+  flex-shrink: 0;
+  max-width: 65%;
+}
+.chat-menu > .lab-note {
+  padding: var(--space-1-5) var(--space-2-5);
+}
 #app .ds-chip-select.chat-model {
   height: 28px;
   border-radius: var(--radius-xs);

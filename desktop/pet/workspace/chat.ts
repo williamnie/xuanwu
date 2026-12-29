@@ -13,7 +13,7 @@ import { t, zh } from "../../../backend-ts/src/core/web/i18n.ts";
 import { cardsOn, canReportCard } from "../../../backend-ts/src/core/web/homeRows.ts";
 import { timeline } from "./history.ts";
 import { chatKeys, modelOptions } from "./chatInput.ts";
-import { mentionMenu } from "../../../backend-ts/src/core/web/mention.ts";
+import { chatMenu } from "./chatMenu.ts";
 import { uploads } from "../../../backend-ts/src/core/web/uploads.ts";
 import { sendKey } from "../../../backend-ts/src/core/web/sendKey.ts";
 import { answerSubject } from "../../../backend-ts/src/core/web/answerSubject.ts";
@@ -21,15 +21,20 @@ import { snoozeButton } from "../../../backend-ts/src/core/web/snooze.ts";
 import { approve, post, report } from "./client.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
 
-export function messages(go: Go) {
+export function messages(go: Go, search: () => void) {
   const chat = timeline(go),
     input = tag("textarea", "", { rows: "1", placeholder: "发消息给玄武…", "aria-label": "发消息给玄武" });
-  const menu = mentionMenu(input),
-    key = sendKey();
+  const key = sendKey();
   const send = mini("发送", "arrow-up", submit),
     attach = mini("添加附件", "paperclip", () => files.picker.click());
   const files = uploads({ report, changed: update });
   const model = tag("select", "", { "aria-label": "切换主脑模型" });
+  const menu = chatMenu(input, files, model, go, search);
+  function shortcut(symbol: "$" | "/", title: string) {
+    const b = action(title, () => menu.open(symbol), "", "mini chat-shortcut");
+    b.textContent = symbol;
+    return b;
+  }
   const label = tag("span", "cut");
   const picker = tag("span", "ds-chip-select chat-model", {}, label, model);
   send.title = "发送（Enter） · Shift + Enter 换行";
@@ -46,8 +51,9 @@ export function messages(go: Go) {
       {},
       attach,
       files.picker,
-      mini("选择 Agent 或项目", "at-sign", () => insert("@")),
-      action("交给 Agent", () => insert("@")),
+      mini("引用 Agent、项目或文件", "at-sign", () => menu.open("@")),
+      shortcut("$", "选择技能"),
+      shortcut("/", "快捷命令"),
       spacer(),
       picker,
       send,
@@ -95,12 +101,6 @@ export function messages(go: Go) {
     input.style.height = "auto";
     input.style.height = Math.min(160, input.scrollHeight) + "px";
   }
-  function insert(text: string) {
-    if (text === "@" && input.selectionStart > 0 && !/\s/.test(input.value[input.selectionStart - 1])) text = " @";
-    input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
-    input.focus();
-    input.dispatchEvent(new Event("input"));
-  }
   async function submit() {
     const text = input.value.trim(),
       mine = files.drafts;
@@ -145,11 +145,17 @@ export function messages(go: Go) {
     chat,
     input,
     bottom,
-    showModel,
-    update,
+    show(s: State) {
+      menu.show(s);
+      showModel(s);
+      update();
+    },
     reply(ref = "") {
       go("chat");
-      if (ref) insert("关于 " + ref + " ");
+      if (ref) {
+        input.setRangeText("关于 " + ref + " ", input.selectionStart, input.selectionEnd, "end");
+        input.dispatchEvent(new Event("input"));
+      }
       input.focus();
     },
   };

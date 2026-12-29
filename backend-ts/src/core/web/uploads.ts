@@ -4,7 +4,7 @@ import { t } from "./i18n.ts";
 import { icon, type Kid, tag } from "./dom.ts";
 
 const IMAGES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-interface Draft { file: File; look?: string; id?: string; problem?: string; cut: AbortController }
+interface Draft { name: string; look?: string; id?: string; problem?: string; cut: AbortController }
 
 // 桌面端的自定义协议可能丢掉 FormData 里的文件引用。先把图片和表单边界一起读成字节，
 // 中枢仍按原来的 multipart 表单接收，按内容验图。
@@ -36,9 +36,9 @@ export function uploads(options: { report(text: string): void; imagesOnly?: bool
   function paint(): void {
     picks.hidden = !drafts.length;
     picks.replaceChildren(...drafts.map(draft => {
-      const off = tag("button", "ds-icon-btn", { type: "button", "aria-label": t("removeFile", draft.file.name) }, icon("x", 13));
+      const off = tag("button", "ds-icon-btn", { type: "button", "aria-label": t("removeFile", draft.name) }, icon("x", 13));
       off.onclick = () => drop(draft);
-      return tag("div", "lab-pick", { title: draft.problem ?? draft.file.name, "data-state": draft.problem ? "error" : draft.id ? "ready" : "sending" }, ...thumb(draft.problem ?? draft.file.name, draft.look), off);
+      return tag("div", "lab-pick", { title: draft.problem ?? draft.name, "data-state": draft.problem ? "error" : draft.id ? "ready" : "sending" }, ...thumb(draft.problem ?? draft.name, draft.look), off);
     }));
     options.changed?.(drafts.some(one => !one.id && !one.problem), drafts.find(one => one.problem)?.problem);
   }
@@ -46,19 +46,19 @@ export function uploads(options: { report(text: string): void; imagesOnly?: bool
   function drop(...removed: Draft[]): void {
     for (const draft of removed) {
       draft.cut.abort();
-      if (draft.look) URL.revokeObjectURL(draft.look);
+      if (draft.look?.startsWith("blob:")) URL.revokeObjectURL(draft.look);
     }
     drafts = drafts.filter(one => !removed.includes(one));
     paint();
   }
 
-  async function send(draft: Draft): Promise<void> {
+  async function send(draft: Draft, file: File): Promise<void> {
     try {
       let payload: RequestInit;
-      if (imagesOnly && location.protocol === "mygo:") payload = await desktopImage(draft.file);
+      if (imagesOnly && location.protocol === "mygo:") payload = await desktopImage(file);
       else {
         const body = new FormData();
-        body.append("file", draft.file);
+        body.append("file", file);
         payload = { body };
       }
       if (draft.cut.signal.aborted) return;
@@ -77,12 +77,20 @@ export function uploads(options: { report(text: string): void; imagesOnly?: bool
     if (list.length > room) options.report(imagesOnly ? t("imageLimit") : t("fileLimit"));
     for (const file of list.slice(0, room)) {
       const image = IMAGES.includes(file.type) || (!file.type && /\.(png|jpe?g|gif|webp)$/i.test(file.name));
-      const draft: Draft = { file, cut: new AbortController(), look: image ? URL.createObjectURL(file) : undefined };
+      const draft: Draft = { name: file.name, cut: new AbortController(), look: image ? URL.createObjectURL(file) : undefined };
       drafts.push(draft);
       if (imagesOnly && !image) draft.problem = t("imageTypes");
       else if (imagesOnly && file.size > 50 * 1024 * 1024) draft.problem = t("imageTooLarge");
-      else void send(draft);
+      else void send(draft, file);
     }
+    paint();
+  }
+  /** 对话里已经上传过的文件沿用原编号，不再下载、上传一遍。 */
+  function reuse({ id, name, kind }: { id: string; name: string; kind: "image" | "file" }) {
+    if (drafts.some(one => one.id === id)) return;
+    if (imagesOnly && kind !== "image") return options.report(t("invalidImage"));
+    if (drafts.length >= 10) return options.report(imagesOnly ? t("imageLimit") : t("fileLimit"));
+    drafts.push({ id, name, cut: new AbortController(), look: kind === "image" ? "/api/file/" + encodeURIComponent(id) : undefined });
     paint();
   }
   function paste(event: ClipboardEvent): void {
@@ -96,5 +104,5 @@ export function uploads(options: { report(text: string): void; imagesOnly?: bool
     picks.ariaLabel = imagesOnly ? t("images") : t("attachments");
     paint();
   }
-  return { picks, picker, localize, add, paste, drop, get drafts() { return drafts.slice(); } };
+  return { picks, picker, localize, add, reuse, paste, drop, get drafts() { return drafts.slice(); } };
 }

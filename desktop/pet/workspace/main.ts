@@ -41,7 +41,7 @@ const allColumns = action("全部状态", () => {
 const details = tag("aside", "lab-side"),
   backdrop = action("关闭侧栏", closeMenu, "", "backdrop");
 backdrop.textContent = "";
-const chat = messages(go),
+const chat = messages(go, search),
   pets = petPanel();
 const version = () => state?.subjectsVersion,
   zone = () => state?.timeZone;
@@ -141,7 +141,6 @@ function presence(s: State) {
   paint(relatedJobs, tasks, () =>
     tasks.map((task) => row(task.title, () => go(task.path), note(task.label), icon(task.icon, 15))),
   );
-  chat.showModel(s);
   where.hidden = !s.thinking;
   where.textContent = s.thinking?.doing || "正在处理";
 }
@@ -419,7 +418,7 @@ function render() {
   relatedJobs.hidden = !isChat;
   if (isChat) {
     chat.chat.show(s, id, searchHit);
-    chat.update();
+    chat.show(s);
     presence(s);
     relatedJobs.hidden = !!id;
   }
