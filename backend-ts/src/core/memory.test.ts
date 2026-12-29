@@ -102,7 +102,8 @@ test("主人教一次就成技能，下次看得到名字，用的时候才读�
     context => { listed = front(context); return uses(call("use_skill", { name: "周报" })); }, context => { steps = answer(context); return say("好"); },
   );
   await sim.owner("教你写周报：先翻这周办完的事，写三条，发给组长前先给我看");
-  await sim.owner("写周报");
+  await sim.owner("$周报 整理本周的进度");
+  expect(listed).toContain("$周报");
   expect(listed).toContain("主人说“写周报”");
   expect(listed).not.toContain("翻这周办完的事");
   expect(steps).toContain("翻这周办完的事");
