@@ -199,7 +199,7 @@
 .lab-issue-dialog .lab-row { align-items: center; }
 .lab-issue-dialog .lab-actions { justify-content: flex-end; }
 .lab-issue-dialog .lab-problem { overflow-wrap: anywhere; }
-.lab-issue-dialog .lab-composer textarea { min-height: 110px; max-height: 36dvh; resize: vertical; }
+.lab-issue-dialog .lab-composer textarea { min-height: 110px; max-height: 36dvh; }
 .lab-issue-dialog .ds-composer-foot [role="status"] { flex: 1; min-width: 0; }
 .lab-issue-more summary { color: var(--text-secondary); cursor: pointer; font-size: var(--text-md); font-weight: 600; }
 .lab-issue-more .lab-field { margin-top: var(--space-2); }
