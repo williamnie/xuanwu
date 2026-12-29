@@ -20,7 +20,8 @@ async function fixture(withCodex = false) {
   const home = join(root, "home"), cwd = join(home, "网站"), dir = join(home, ".xuanwu-test");
   mkdirSync(cwd, { recursive: true });
   const input: DirectStart = { message_id: crypto.randomUUID(), folder: "~/网站", text: "请检查登录", agent: "antigravity", model: "gemini-test" };
-  const calls: Array<{ cwd: string; prompt: string; model?: string }> = [], approvals: unknown[] = [], replies: SessionMessageInput[] = [];
+  type Create = Parameters<NonNullable<ExternalSessionProvider["createNativeSession"]>>[0];
+  const calls: Array<Omit<Create, "onEvent">> = [], approvals: unknown[] = [], replies: SessionMessageInput[] = [];
   const block: string[] = [];
   let now = start;
   let emit!: (event: ProviderEvent) => void;
@@ -31,7 +32,7 @@ async function fixture(withCodex = false) {
       { model: "fast-test", supportedReasoningEfforts: [{ reasoningEffort: "high" }], additionalSpeedTiers: ["fast"], serviceTiers: [] },
       { model: "slow-test", isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "xhigh" }], additionalSpeedTiers: [], serviceTiers: [] },
     ] } : [{ id: "gemini-test", displayName: "测试" }],
-    async createNativeSession({ onEvent, ...request }: { cwd: string; prompt: string; model?: string; onEvent: (event: ProviderEvent) => void }) {
+    async createNativeSession({ onEvent, ...request }: Create) {
       calls.push(request);
       emit = onEvent;
       if (modes.fail) throw new Error("底层失败，不要重复启动");

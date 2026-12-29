@@ -148,3 +148,30 @@ test("远端不支持 Codex 新设置时明确拒绝，普通对话继续可用�
   expect((await post(body)).status).toBe(200);
   expect(starts).toHaveLength(1);
 });
+
+test("首轮还在执行时工作台就能看到档位，默认模型的额外思考档也可以用于续聊", async () => {
+  const { laptop, body, post, page, replies, web } = await fixture();
+  const ask = laptop.ask;
+  const models = [{ id: "test-model", efforts: ["ultra"], fast: true, isDefault: true }];
+  const directSettings = { effort: "ultra", speed: "fast" } as const;
+  let message_id = "";
+  laptop.ask = async request => {
+    if (request.do === "directAgents") return { codexSettings: true, agents: [{ id: "codex", models }] };
+    if (request.do === "directStart") {
+      const result = await ask(request) as DirectResult;
+      message_id = result.update.message_id;
+      return { ...result, update: { message_id, status: "running" } };
+    }
+    if (request.do === "status") return { message_id, status: "completed" };
+    if (request.do === "inspect") return { can_reply: true, directSettings, models };
+    return ask(request);
+  };
+  const { subjectKey } = await (await post({ ...body, model: undefined, ...directSettings })).json();
+  const current = await page(subjectKey);
+  expect(current.continuation).toMatchObject({ can_reply: false, directSettings });
+  for (let i = 0; i < 40 && !(await page(subjectKey)).continuation.can_reply; i++) { web.core.tick(); await Bun.sleep(25); }
+  expect((await post({ op: "replySession", requestId: crypto.randomUUID(), subjectKey, version: current.version,
+    text: "再想一下", settings: { effort: "ultra", speed: "standard" } })).status).toBe(200);
+  for (let i = 0; i < 40 && !replies.length; i++) { web.core.tick(); await Bun.sleep(25); }
+  expect(replies).toMatchObject([{ settings: { effort: "ultra", speed: "standard" } }]);
+});
