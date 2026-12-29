@@ -12,8 +12,8 @@ afterEach(async () => { await shop?.close(); shop = undefined; });
 const task = "把 home-update-1 合入 app-dev 并验证首页";
 const check = "补验多语言首页，不要提交";
 const save = { title: "官网首页", want: task, next: "wait_for", next_step: "等核验" };
-async function open(far = false, readOnly = true) {
-  const x = shop = await openShop({ far, readOnly, ai({ repo, n, ran }) {
+async function open(far = false, readOnly = true, agent: "codex" | "claude" = "codex") {
+  const x = shop = await openShop({ far, readOnly, agent, ai({ repo, n, ran }) {
     ran("npm run check");
     if (n > 1) return "验证通过\n没提交：只补验";
     repo.edit();
@@ -187,4 +187,48 @@ test("拿不到原会话时不新开，不能用补验把同一次发布再发�
   expect(await code(check)).toContain("没做");
   expect(core.store.all("select id from grants")).toHaveLength(1);
   expect(x.asks).toHaveLength(1);
+});
+
+test("只读补验回信仍能找到同一单，没有待办也不会丢掉原会话", async () => {
+  const { x, start, receipt, b, use, project, finish, board } = await open();
+  await start(); await x.accept();
+  await receipt(1, true);
+  await use("job_code_look", { ...project, task: check });
+  await finish();
+  await x.until(() => expect(b.core.jobs.row(2).state).toBe("done"));
+  const mail = b.core.store.get<Mail>("select * from inbox where who='result' and channel='code_look'")!;
+  const turn = await b.turn("result", mail.body, { followsUp: !!mail.follows_up });
+  turn.mails = [mail]; turn.channel = mail.channel;
+  await use("job_code_look", { ...project, task: "补验法律页" });
+  await finish();
+  expect(x.asks[2]).toMatchObject({ mode: "look", thread: "原来的对话", requireExistingSession: true });
+  expect(board()).toHaveLength(1);
+});
+
+test("执行机上的待办只写项目也回原机，条件单审批前固定续接编号", async () => {
+  const { x, b, start, finish, use, core } = await open(true);
+  await start(true); await x.accept();
+  await b.turn("owner", "等首页上线再补验", { todo: 1 });
+  await use("job_code", { project: "~/repo", task: check, condition: "首页已上线" });
+  await finish();
+  expect(JSON.parse(core.gate.row(2).args)).toMatchObject({ machine: FAR, continue: "J1" });
+  expect(x.asks).toHaveLength(1);
+});
+
+test("发布回信中登记条件也不能重复发", async () => {
+  const { x, b, code, finish, receipt, core } = await open();
+  await b.turn("owner", "合并并上 Dev");
+  await code(task, { then: "deploy" });
+  await finish(); await x.accept("unknown", "缺版本证据");
+  await receipt(1, true);
+  expect(await code(task, { then: "deploy", condition: "构建完成" })).toContain("没做");
+  expect(core.store.all("select id from grants")).toHaveLength(1);
+});
+
+test("Claude 接手同一待办的聊天补验必须严格接回原会话", async () => {
+  const { x, start, code, receipt, finish } = await open(false, false, "claude");
+  await start(); await x.accept();
+  await receipt(1, true);
+  await code(check); await finish(); await x.accept();
+  expect(x.asks[1]).toMatchObject({ thread: "原来的对话", requireExistingSession: true });
 });

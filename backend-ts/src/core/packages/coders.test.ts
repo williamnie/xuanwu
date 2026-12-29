@@ -284,3 +284,10 @@ test("真的动手之前再问一次准不准：不准就一句话也不说，�
     expect(asked).toEqual(allowed ? ["问", "s1"] : ["问"]);
   }
 });
+
+test("Claude 严格续接原任务时，不提供另开会话的兜底交代", async () => {
+  const { coder, asked } = fake("claude", [DONE]);
+  await coder.run({ job: "J3", thread: "s1", requireExistingSession: true, cwd: "/tmp", mode: "change", prompt: "接着补验", whole: "新开", step() {} }).done;
+  expect(asked[0]).toMatchObject({ how: "recover", session: { sessionId: "s1" }, requireExistingSession: true });
+  expect(asked[0].freshSessionPrompt).toBeUndefined();
+});
