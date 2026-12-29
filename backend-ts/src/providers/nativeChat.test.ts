@@ -7,6 +7,7 @@ import { AntigravityExecutorProvider } from "./antigravity/provider.ts";
 import { AcpTransport } from "./antigravity/acpTransport.ts";
 import { ClaudeHerdrProvider } from "./claude/herdrProvider.ts";
 import { CodexAdapter } from "./codex/adapter.ts";
+import { normalizeCodexEvent } from "./codex/events.ts";
 import { CodexExecutorProvider } from "./codex/provider.ts";
 import { FakeCodexEventSource, FakeCodexIssueAdapter, FakeCodexRuntimeControl } from "./codex/providerTestFixtures.ts";
 import type { ProviderEvent } from "./types.ts";
@@ -46,6 +47,28 @@ test("直聊 Codex 首句使用用户线程和所选模型，不带派单指令�
   await until(() => events.some(e => e.type === "done"));
   expect(leases.released).toBe(1);
   expect(source.handlers.size).toBe(0);
+});
+
+for (const mode of ["首轮", "续聊"] as const) test("直聊 Codex " + mode + "自动重试期间继续等待同一轮，真实终态才结束", async () => {
+  const adapter = new FakeCodexIssueAdapter(), source = new FakeCodexEventSource(), leases = new FakeCodexRuntimeControl();
+  const provider = new CodexExecutorProvider(adapter, "", source, leases);
+  const { input, events } = chat("model-test");
+  if (mode === "首轮") await provider.createNativeSession(input);
+  else await provider.sendSessionMessage({ ...input, sessionId: "thread-1" });
+  const target = { threadId: "thread-1", turnId: "turn-1" };
+  const retry = normalizeCodexEvent({ method: "error", params: { ...target, willRetry: true, message: "stream interrupted" } });
+  source.emit(retry);
+  source.emit(retry);
+  expect(source.handlers.size).toBe(1);
+  expect(leases.acquired.length).toBeGreaterThan(1);
+  source.emit(normalizeCodexEvent({ method: "approval/requested", params: target }));
+  source.emit(normalizeCodexEvent({ method: "turn/completed", params: { ...target, turn: { id: target.turnId, status: "completed" } } }));
+  await until(() => events.some(e => e.type === "done"));
+  expect(events.some(e => e.type === "error")).toBe(false);
+  expect(events.some(e => e.runEvent?.kind === "approval_requested")).toBe(true);
+  expect(leases.released).toBe(leases.acquired.length);
+  expect(source.handlers.size).toBe(0);
+  expect(adapter.calls.filter(c => c.method === "turn/start").map(c => c.params)).toMatchObject([{ options: { model: input.model } }]);
 });
 
 test("直聊 Codex 首轮发送失败时不重发，取消事件监听并归还进程", async () => {
