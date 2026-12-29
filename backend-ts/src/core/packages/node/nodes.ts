@@ -398,7 +398,6 @@ export class Nodes {
   }
   /** 那边记的，照样记进这边的流水，写明是哪台。 */
   private note(id: string, logs: RunAnswer["logs"], log: Log | undefined): void { for (const [kind, status, detail] of logs) log?.(kind, status, { ...detail, machine: this.nameOf(id) }); }
-  // —— 派一个活 ——
   private wrapWorker(base: Worker): Worker {
     const nodes = this;
     return {
@@ -425,6 +424,7 @@ export class Nodes {
         const task = !job.change && usual?.card && !rest.continue ? `${job.task}\n\n${usual.card}` : job.task;
         if (!node) return base.start({ ...job, task, args });
         if (job.change) throw new Refused("这台节点还不能接经过验收的改动");
+        if (args.reviewThread && !this.abouts.get(node.id)?.delivery?.resumeLook) throw new Refused("执行机还不能在原会话里只读补验，请先更新执行机");
         const full = CODE.includes(base.name) ? this.room(node.name) : undefined;
         if (full) throw new Busy(full);
         const project = this.shortOn(node.name, rest.project), other = base.level === "change" && project && [...this.live.values()].find(one => one.node === node.id && one.project === project && this.kinds.get(one.job.id) === base.name);

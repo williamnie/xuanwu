@@ -26,7 +26,7 @@ interface Options { id: string; name: string; dir: string; rpc: HerdrRpc; args()
 export function terminalCoder({ id, name, dir, rpc, args, pace = 1000 }: Options): Coder {
   const status = (target: string) => rpc("agent.get", { target }).then(({ agent }) => agent as { agent_status: string; pane_id: string }, error => { if (error?.code === "agent_not_found") return undefined; throw error; });
   const screen = (target: string) => rpc("agent.read", { target, source: "visible" }).then(({ read }) => String(read?.text ?? ""), () => "");
-  return { id, name, looks: false, models: false, run({ job, cwd, prompt, whole, thread, step, beforeContinuation }) {
+  return { id, name, looks: false, models: false, run({ job, cwd, prompt, whole, thread, step, beforeContinuation, requireExistingSession }) {
     const mine = `${prefix(dir)}${id}-${job.toLowerCase()}`, file = join(dir, `${job}-result.md`);
     let pane = "", working = false, stopped = false, shutting: Promise<boolean> | undefined;
     const shut = () => shutting ??= rpc("pane.close", { pane_id: pane }).then(() => true, () => false);
@@ -46,6 +46,8 @@ export function terminalCoder({ id, name, dir, rpc, args, pace = 1000 }: Options
       await beforeContinuation?.();
       let target = mine, text = thread ? whole : prompt;
       const before = thread ? await status(thread) : undefined;
+      if (requireExistingSession && (!before || !["idle", "done"].includes(before.agent_status)))
+        throw new Error("原会话已经关闭或还在忙，没有另开终端");
       const resumed = !!before && thread === mine;
       if (!resumed) rmSync(file, { force: true });
       if (before) { target = thread!; text = prompt; pane = before.pane_id; } else await open();

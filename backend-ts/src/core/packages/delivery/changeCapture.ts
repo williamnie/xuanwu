@@ -25,9 +25,11 @@ export class ChangeLooks {
   }
 
   /** 前几轮：补做的接着自己上一轮，看板重新排队的接着上一个没做完的活。own 是已经认下的提交。 */
-  private earlier(row: ChangeRow, { resume }: Request) {
+  private earlier(row: ChangeRow, { resume, source, limit }: Request) {
     const { store } = this.core;
-    const left = resume && store.get<ChangeRow>("select * from deliveries where job_id=? and kind='change' and phase not in ('delivered','manual')", Number(resume.jobRef.slice(1)));
+    // 只补验、不提交时续用会话，基线从这次开工算，不能把上次未核清的提交算成本轮新提交。
+    const left = resume && !(source === "chat" && limit === "local")
+      ? store.get<ChangeRow>("select * from deliveries where job_id=? and kind='change' and phase not in ('delivered','manual')", Number(resume.jobRef.slice(1))) : undefined;
     const rounds = [left, row].flatMap(one => one ? store.all<{ baseline_json: string | null; snapshot_json: string | null }>(`select a.baseline_json,c.snapshot_json from delivery_attempts a
       left join delivery_candidates c on c.candidate_id=a.candidate_id where a.delivery_id=? and a.rev=? order by a.rowid`, one.delivery_id, one.rev) : [])
       .map(one => ({ start: one.baseline_json ? JSON.parse(one.baseline_json) as ChangeFacts : undefined, got: one.snapshot_json ? JSON.parse(one.snapshot_json) as Candidate : undefined }));

@@ -197,7 +197,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           prompt: retry ? "刚才长时间没动静，玄武停掉了那一轮。请先核对已经做过的事，按之前的交代接着做；做完了就把结果说一遍。" : prompt,
           whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, speed: sheet.speed, step,
           ...(job.effect ? { beforeContinuation: job.effect.beforeContinuation } : {}),
-          ...(coder.strictResume && (job.change?.author || job.effect) ? { requireExistingSession: true } : {}),
+          ...(job.change?.author?.requireSession || coder.strictResume && (job.change?.author || job.effect || job.args?.reviewThread) ? { requireExistingSession: true } : {}),
         }),
         retry() {
           if (job.change || job.effect || sheet.fixedReview || sheet.retried || sheet.ship || !sheet.thread) return false;
@@ -300,6 +300,13 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     if (author && (last?.thread !== author.thread || last?.agent !== author.agent || last.project !== project || last.cwd !== cwd || last.mode !== mode)) {
       throw new Refused("接不上原作者的那段会话，没派补做");
     }
+    // 补验只续原会话，本轮仍须由执行器强制只读。指定版本的独立评审另走 startReview。
+    const verify = mode === "look" && !!args.reviewThread;
+    if (verify && (!last || last.mode !== "change" || last.thread !== args.reviewThread || last.agent !== coder.id ||
+        last.project !== project || last.cwd !== cwd || !coder.strictResume || !coder.readOnly?.(cwd, id)))
+      throw new Refused("不能在原会话里保证只读补验，没有另派");
+    if ((verify || author) && [...busy.values()].some(one => one.agent === coder.id && one.thread === last?.thread))
+      throw new Busy("原来的代码会话还在忙，请先等它做完");
     const other = [...busy.values()].find(one => one.project === project && one.mode === "change");
     if (mode === "change" && other) throw new Busy(`${other.id} 正在 ${door.short(project)} 里改，两个一起改会打架。等它做完，或者先叫停`);
 
@@ -320,11 +327,13 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const scope = send ? SHIP[send] + " 只按本次批准的目标执行，按项目现有流程查清做法。先核实版本、远端、自动上线影响和是否已发布。不要强推、重复发布或夹带无关提交。环境不明确、夹带改动或需要扩大范围就停下。不许把测试环境当正式环境。回报远端分支、完整提交号、流水线和能独立核实的线上版本或网址。" : change ? LATER : SHIP[args.then as Then] ?? SHIP.none;
     const ship = mode === "change" ? `\n\n${change?.shipOnly ? "只交付指定的已有版本。不要修改代码，不要提交。" : change?.limit === "local" ? "这次不要提交。" : commitRule(job.task)}\n${scope}` : "", ending = mode === "change" ? LAST_LINE : "";
     const whole = `${PROMPT[mode]}${ship}${before}\n\n交代单：\n${task}`;
-    const thread = last?.agent === coder.id && last.mode === mode ? last.thread : undefined;
+    const thread = last?.agent === coder.id && (last.mode === mode || verify) ? last.thread : undefined;
     // 改过单子就重新交代。旧记录没有版号时，只有从未改过的第一版能确定相同。
     const note = sameIssue && (last.issueRev ?? 1) === issueRev ? issueNote : undefined;
     const followUp = note ? (images?.length ? withIssueImages(note, images) : note) : task;
-    return go({ id, began: Date.now(), speed, ship: !!send || !change && (args.then === "push" || args.then === "deploy"), issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: change || top?.ok ? looseIn(project) : {}, ...(change && last ? { after: last.id } : {}), thread, model: word("model"), effort: word("effort") }, coder, thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ending}${ship}\n\n交代单：\n${followUp}` : whole, job);
+    const prompt = verify ? `${PROMPT.look}\n本轮只做补验，不要再次提交、推送或部署。\n\n交代单：\n${task}`
+      : thread ? `接着做，还是同样的规矩，推送和上线按这次说的。${ending}${ship}\n\n交代单：\n${followUp}` : whole;
+    return go({ id, began: Date.now(), speed, ship: !!send || !change && (args.then === "push" || args.then === "deploy"), issueId, issueRev, issueNote, images, mode, agent: coder.id, project, cwd, task, whole, base, loose: change || top?.ok ? looseIn(project) : {}, ...(change && last ? { after: last.id } : {}), ...(verify ? { fixedReview: true } : {}), thread, model: word("model"), effort: word("effort") }, coder, prompt, job);
   };
   /** 上次跑到一半玄武重启了：对话还在，接上去干完。herdr 里的 Claude 一直没停，等它这一轮完。 */
   const resume: Worker["resume"] = job => {

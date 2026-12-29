@@ -47,7 +47,7 @@ export interface ChangeBinding {
   shipOnly?: true;
 }
 export interface OriginalSessionGuard { id: string; agent: string; checkpoint: string }
-export interface ChangeAuthor { jobRef: string; agent: string; thread: string }
+export interface ChangeAuthor { jobRef: string; agent: string; thread: string; requireSession?: true }
 export interface ChangeObservation {
   thread?: string;
   agent?: string;

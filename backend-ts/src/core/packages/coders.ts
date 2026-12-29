@@ -280,15 +280,15 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       if (event.type === "error" || event.runEvent?.terminal) finish(event.type !== "error" && event.runEvent?.outcome === "succeeded" ? undefined : event.error || event.status || "没说原因");
     };
     const go = async () => {
-      if (asked.requireExistingSession && (id !== "codex" || !thread || !provider.recover)) throw new Error("无法确认接回原来的代码会话");
+      if (asked.requireExistingSession && (!thread || !provider.recover)) throw new Error("无法确认接回原来的代码会话");
       const usual = picked(), model = asked.model ?? usual.model, effort = asked.effort ?? usual.effort, issueId = asked.issueId ?? Number(job.replace(/\D/g, ""));
       selected = model;
       const input: ProviderRunInput = { issueId, projectId: "xuanwu-core", cwd, prompt: clean(prompt), model, reasoningEffort: effort, ...(id === "codex" && asked.speed ? { serviceTier: TIER[asked.speed] } : {}), onEvent, policy: policyOf(id, mode, cwd, job, provider.runtimeStatus?.().version ?? "") };
       if ((id === "codex" || id === "antigravity") && asked.images?.length) {
         input.images = asked.images.map(path => ({ type: "localImage", path, detail: "high" }));
       }
-      // 接回指定对话的，由执行层在开口之前问；别的在这里问。
-      if (!asked.requireExistingSession) await asked.beforeContinuation?.();
+      // Codex 严格续聊由执行层在开口之前问，其他执行器在这里问。
+      if (!asked.requireExistingSession || id !== "codex") await asked.beforeContinuation?.();
       try {
         know((await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread },
           ...(asked.requireExistingSession ? { requireExistingSession: true, beforeContinuation: asked.beforeContinuation } : { freshSessionPrompt: clean(whole) }) }) : provider.run(input))).session);

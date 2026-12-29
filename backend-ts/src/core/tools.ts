@@ -172,6 +172,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }), async (args, turn) => {
       const id = args.id ? idOf(args.id, "T") : undefined;
       const saved = core.todos.save(id, args, turn);
+      if (id === undefined && saved.who === "agent" && saved.state === "open") core.changes?.chat.newTodo(turn, saved.id);
       const text = did(turn, t => t("{0}待办 T{1} {2}：{3}", t(id ? "更新" : "记下"), saved.id, saved.title,
         saved.state === "open" ? saved.nextStep ?? saved.day ?? saved.title : t(saved.state === "done" ? "办完了" : "停了")));
       return args.state === "stopped" && args.id ? `${text}\n${await core.stop([args.id], "待办停了", turn)}` : text;
@@ -346,9 +347,11 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         if (wrong) throw new Refused(wrong);
         return look(action, given, turn, signal);
       }
-      let linked = todo ? idOf(todo, "T") : turn.todo;
+      let linked = todo ? idOf(todo, "T") : turn.todo, request = rest;
       if (action.name === "job_code" && core.changes) {
-        const chat = core.changes.chat, given = action.tidy?.(rest) ?? rest;
+        const chat = core.changes.chat;
+        ({ args: request, todo: linked } = chat.link(turn, rest, linked, run_at || condition ? "later" : "now"));
+        const given = action.tidy?.(request) ?? request;
         if (turn.from === "owner") linked ??= chat.todoOf(given);
         // 同一待办不要再次弹卡。定时和等条件的允许先约好，执行时再核对。
         if (!run_at && !condition && linked !== undefined) {
@@ -356,16 +359,22 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           if (core.dead || signal?.aborted || turn.void) throw new Refused("已叫停，没派出去");
         }
       } else if (action.waits) saw(action, rest, turn);
-      return gate.act(action.name, rest, turn, { todo: linked, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal, patient: !!helper, waiting: helper?.waiting });
+      return gate.act(action.name, request, turn, { todo: linked, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal, patient: !!helper, waiting: helper?.waiting });
     }, false);
     return action.deferred ? { ...made, exposure: "deferred" } : made;
   });
   if (helper) return [...base.filter(one => one.name === "use_skill"), ...outside];
   // 只查不改的活直接派。
   const lookers = [...core.jobs.workers.values()].filter(worker => worker.level === "look" && worker.offered?.() !== false).map(worker =>
-    tool(`job_${worker.name}`, worker.description, Type.Object({ ...worker.params?.properties, task: S(TASK), todo: O("属于哪件待办，例如 T3") }), (given, turn) => {
+    tool(`job_${worker.name}`, worker.description, Type.Object({ ...worker.params?.properties, task: S(TASK), todo: O("属于哪件待办，例如 T3"),
+      ...(worker.name === "code_look" && core.changes ? { continue: O("主人要在原会话补验时填原编号，例如 J3。独立评审不填") } : {}) }), (given, turn) => {
       const args = given as { task: string; todo?: string };
-      const id = core.jobs.start(worker.name, args.task, { todo: args.todo ? idOf(args.todo, "T") : turn.todo, byOwner: byOwner(turn), turn: turn.id }, given);
+      let todo = args.todo ? idOf(args.todo, "T") : turn.todo, request: Record<string, unknown> = given, checkOf: string | undefined;
+      if (worker.name === "code_look" && core.changes) {
+        const { reviewThread: _thread, ...fields } = request;
+        ({ args: request, todo, checkOf } = core.changes.chat.link(turn, fields, todo, "look"));
+      }
+      const id = core.jobs.start(worker.name, args.task, { todo, checkOf, byOwner: byOwner(turn), turn: turn.id }, request);
       return did(turn, t => t("派出去了 J{0}：{1}。做完会另外来信", id, worker.preview?.(given, t) ?? args.task));
     }, false));
   const reviews = core.delivery ? [

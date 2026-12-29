@@ -10,7 +10,7 @@ const factKey = Type.String({ pattern: "^[0-9a-f]{64}$" });
 const jobRef = Type.String({ pattern: "^J[1-9][0-9]{0,15}$" });
 const link = Type.Object({ nodeId: token, jobRef, deliveryId: token, rev: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }), attemptId: token }, strict);
 const query = Type.Object({ v: Type.Literal(1), link }, strict);
-const author = Type.Object({ jobRef, agent: token, thread: text(240) }, strict);
+const author = Type.Object({ jobRef, agent: token, thread: text(240), requireSession: Type.Optional(Type.Literal(true)) }, strict);
 const options = Type.Object({
   agent: Type.Optional(text(80)), model: Type.Optional(text(160)), effort: Type.Optional(text(80)), speed: Type.Optional(Type.Union([Type.Literal("standard"), Type.Literal("fast")])),
 }, strict);

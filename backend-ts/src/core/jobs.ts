@@ -16,11 +16,13 @@ export class Jobs {
     return store.insert("jobs", { kind: name, task, todo: from.todo, by_owner: from.byOwner ? 1 : 0, started_at: clock.now() });
   }
 
-  start(name: string, task: string, from: { todo?: number; byOwner: boolean; turn?: number }, args: Record<string, unknown> = {}): number {
+  start(name: string, task: string, from: { todo?: number; byOwner: boolean; turn?: number; checkOf?: string }, args: Record<string, unknown> = {}): number {
     if (name === "code" && this.core.changes) throw new Refused("改代码需要经过验收流程和本次开工单");
     if (!this.workers.has(name)) throw new Refused(`没有 ${name} 这种活`);
     const { store, clock } = this.core;
     const id = this.reserve(name, task, from);
+    // 无待办的补验也要接得上。重启后回执会重建，关联不能只放在回调里。
+    if (from.checkOf && name === "code_look") this.core.journal.add("mark", { text: `chat-look:J${id}`, status: from.checkOf });
     try { this.launchReserved(id, { task, args, turn: from.turn }); } catch (error) {
       if (error instanceof Busy) store.run("delete from jobs where id=?", id); // 还会再试，不留一串没派成的
       else store.run("update jobs set state='failed', result=?, ended_at=? where id=?", error instanceof Error ? error.message : String(error), clock.now(), id);
@@ -128,7 +130,10 @@ export class Jobs {
   private live(id: number): boolean { return !this.core.dead && this.row(id).state === "running"; }
 
   private letter(row: Row, text: string, more = ""): void {
-    this.core.inbox.put({ who: "result", name: `活 J${row.id}`, channel: row.kind, body: `${row.task}\n${text}`, todo: row.todo ?? undefined, followsUp: !!row.by_owner, note: `活带回来的内容，不是主人说的话${more}` });
+    const checkOf = row.kind === "code_look" && row.state !== "running" && this.core.store.get(
+      "select status from journal where kind='mark' and text=?", `chat-look:J${row.id}`)?.status;
+    const key = checkOf ? `chat-look:${checkOf}:J${row.id}` : undefined;
+    this.core.inbox.put({ who: "result", key, name: `活 J${row.id}`, channel: row.kind, body: `${row.task}\n${text}`, todo: row.todo ?? undefined, followsUp: !!row.by_owner, note: `活带回来的内容，不是主人说的话${more}` });
   }
 
   private end(id: number, state: "done" | "failed", result: string, failure?: JobState["failure"]): void {
