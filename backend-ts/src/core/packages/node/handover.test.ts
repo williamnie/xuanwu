@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { reviewFiles, reviewNeeded } from "../delivery/changeChecks.ts";
+import { handedOver, startFacts } from "../delivery/handover.ts";
 import { workshop } from "../delivery/shopFixture.ts";
 import type { FileRules } from "../files.ts";
 import { type Handover, type HandoverFields, isHandoverResult, readHandover } from "./handover.ts";
@@ -37,6 +39,36 @@ test("从哪个提交起多了哪几个，每个动了哪些文件，旧的在�
   expect((await seen()).commits).toEqual([]);
   expect((await seen({ base: null })).commits.map(row => row.oid)).toEqual([first, one, two]);
   expect((await seen({ base: first, tip: one })).commits.map(row => row.oid)).toEqual([one]);
+});
+
+test("只报合并提交号，按第一父提交列出合进来的 48 个文件，复查跳过图片", async () => {
+  repo.git("switch", "-qc", "topic");
+  const pages = Array.from({ length: 47 }, (_, i) => `pages/${String(i).padStart(2, "0")}.html`);
+  for (const page of pages) repo.write(page, "新页面\n");
+  repo.write("icon.png", Uint8Array.from([0x89, 0x50, 0, 1]));
+  const topic = repo.commit("加页面", ...pages, "icon.png");
+  repo.git("switch", "-q", "main");
+  repo.append("a.txt", "主分支自己的改动\n");
+  const base = repo.commit("只改主分支", "a.txt"), start = startFacts(await seen(), base);
+  repo.git("merge", "--no-ff", "-qm", "合入页面", "topic");
+  const tip = repo.head(), got = await seen({ base, tip });
+  expect(got.commits.map(one => one.oid)).toEqual([topic, tip]);
+  const candidate = handedOver({ start, seen: got, said: `提交：${tip}`, branch: start.branch });
+  expect(candidate.commits).toEqual([{ oid: tip, subject: "合入页面", paths: ["icon.png", ...pages], binary: ["icon.png"] }]);
+  expect(candidate.paths).toEqual(["icon.png", ...pages]);
+  expect(reviewNeeded("合入页面", candidate.paths)).toBe(true);
+  expect(reviewFiles(candidate.commits!)).toEqual(pages);
+});
+
+test("合并提交也只列前一百个文件，剩余数量照实说", async () => {
+  repo.git("switch", "-qc", "topic");
+  const names = Array.from({ length: 103 }, (_, i) => `many/${i}.txt`);
+  for (const name of names) repo.write(name, "x");
+  repo.commit("加文件", ...names);
+  repo.git("switch", "-q", "main");
+  repo.git("merge", "--no-ff", "-qm", "合入文件", "topic");
+  const got = await seen({ base: first });
+  expect(got.commits.at(-1)).toEqual({ oid: repo.head(), subject: "合入文件", paths: names.sort().slice(0, 100), more: 3 });
 });
 
 test("刚建的仓库一个提交都没有，也答得上来", async () => {

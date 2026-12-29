@@ -125,10 +125,13 @@ export async function openShop(o: ShopOptions) {
       facts: { root: path, gitDir: join(path, ".git"), commonDir: join(path, ".git"), branch: REF, head: first, objectFormat: "sha1", recent: [] } }),
     fixture: one => one === bare });
   if (!found.ok) throw new Error("假远端没认出来");
-  const profile = book.setReleaseProfile(book.all()[0].id, { remoteName: "origin", targetKey: found.target.targetKey, ref: REF, trigger,
-    ...(trigger === "none" ? {} : { environment: "dev", verify: { adapter: "version-json", resource: "fixture", checks: ["export"] } }),
-    ...(trigger === "manual" ? { build: { paths: o.build ?? ["export.txt"] } } : {}) }, "fixture");
-  if (trigger !== "none") book.acknowledgeReleaseRisk(profile, phone.id);
+  const register = (trigger: ReleaseProfile["trigger"]) => {
+    const profile = book.setReleaseProfile(book.all()[0].id, { remoteName: "origin", targetKey: found.target.targetKey, ref: REF, trigger,
+      ...(trigger === "none" ? {} : { environment: "dev", verify: { adapter: "version-json", resource: "fixture", checks: ["export"] } }),
+      ...(trigger === "manual" ? { build: { paths: o.build ?? ["export.txt"] } } : {}) }, "fixture");
+    if (trigger !== "none") book.acknowledgeReleaseRisk(profile, phone.id);
+  };
+  register(trigger);
   o.before?.(repo);
 
   const changes = () => b.core.changes!, effects = () => b.core.effects!;
@@ -137,7 +140,7 @@ export async function openShop(o: ShopOptions) {
   const mail = (key: string) => String(b.core.store.get("select body from inbox where key like ? order by id desc limit 1", `${key}:%`)?.body ?? "");
   const reach = async (...phases: string[]) => { await until(() => expect(phases).toContain(now()?.phase ?? "")); return now()!; };
   const self = {
-    b, dir, repo, bare, first, asks, orders, pushed, online, phone, nodes, until, now, changes, effects, connect,
+    b, dir, repo, bare, first, register, asks, orders, pushed, online, phone, nodes, until, now, changes, effects, connect,
     remote: () => run(bare, ["rev-parse", REF]),
     /** 同事从另一份拷贝推一个提交上去。 */
     mate(subject = "同事的") {

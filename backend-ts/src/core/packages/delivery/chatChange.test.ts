@@ -1,0 +1,102 @@
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { FAR, openShop, type Round, type Shop, type ShopOptions } from "./shopFixture.ts";
+
+setDefaultTimeout(25_000);
+let shop: Shop | undefined;
+afterEach(async () => { await shop?.close(); shop = undefined; });
+const ai = ({ n, ran, repo }: Round) => {
+  ran("cd astro-site && npm run build:i18n");
+  ran("cd astro-site && node check-home.mjs");
+  if (n > 1) return "补验通过\n没提交：只验证原来的版本";
+  repo.edit();
+  return "提交：" + repo.commit("改首页", "export.txt");
+};
+const open = async (more: Partial<ShopOptions> = {}) => shop = await openShop({ ai, ...more });
+const count = (x: Shop) => x.b.core.store.get("select count(*) n from jobs where kind='code'")!.n;
+async function ask(x: Shop, todo: number, task: string, args: Record<string, unknown>) {
+  const turn = await x.b.turn("owner", task, { todo });
+  x.b.core.gate.request("job_code", { task, ...args }, turn);
+  x.b.end();
+  await x.b.pass(6);
+}
+
+for (const far of [false, true]) test((far ? "执行机" : "本机") + "：续接只写原编号就能补验，仍是原来的项目和会话，重新核对本次范围", async () => {
+  const x = await open({ far }), todo = x.b.todo(true, "首页");
+  await ask(x, todo, "合并首页", { project: "~/repo", ...(far ? { machine: FAR } : {}) });
+  const first = await x.done();
+  expect(first.evidence).toHaveLength(2);
+  await x.accept();
+  await ask(x, todo, "接着检查首页，不要提交", { continue: "J1" });
+  expect(count(x)).toBe(2);
+  const next = await x.done();
+  expect(next.limit).toBe("local");
+  expect(next.attemptId).not.toBe(first.attemptId);
+  expect(x.asks[1]).toMatchObject({ cwd: x.asks[0].cwd, thread: "原来的对话", requireExistingSession: true });
+  const args = JSON.parse(x.b.core.gate.row(2).args);
+  expect(args.project).toBe("~/repo");
+  expect(args.machine).toBe(far ? FAR : undefined);
+  expect(x.asks[1].prompt).toContain("不要提交");
+  expect(x.orders).toHaveLength(0);
+});
+
+test("换了交代也不能给同一待办的同一项目再开一个活，验收后可以接着办", async () => {
+  const x = await open(), todo = x.b.todo(true, "官网首页");
+  await ask(x, todo, "合并首页", { project: "~/repo" });
+  await x.done();
+  await ask(x, todo, "再查首页构建", { project: "~/repo" });
+  expect(count(x)).toBe(1);
+  expect(x.b.state(2)).toBe("failed");
+  expect(x.b.core.journal.receiptOf(2)).toContain("J1");
+  await x.accept();
+  await ask(x, todo, "接着确认", { project: "~/repo", continue: "J1" });
+  await x.done();
+  expect(x.asks).toHaveLength(2);
+});
+
+test("不能借续接换项目、换待办、换执行者或抢还没验完的会话", async () => {
+  const x = await open(), todo = x.b.todo(true, "首页"), other = x.b.todo(true, "别的事");
+  await ask(x, todo, "合并首页", { project: "~/repo" });
+  await x.done();
+  await ask(x, todo, "提前再开", { continue: "J1", project: "~/repo" });
+  expect(count(x)).toBe(1);
+  await x.accept();
+  await ask(x, other, "另一件事", { continue: "J1" });
+  await ask(x, todo, "换项目", { continue: "J1", project: "~/different" });
+  await ask(x, todo, "换执行者", { continue: "J1", agent: "claude" });
+  expect(count(x)).toBe(1);
+  expect(x.asks).toHaveLength(1);
+});
+
+test("发布方式未核清：不能记成开工成功，也不重复派。补齐以后再试仍能正常开工", async () => {
+  const x = await open({ trigger: "unknown" }), todo = x.b.todo(true, "首页发 DEV");
+  const args = { project: "~/repo", then: "deploy" };
+  await ask(x, todo, "合并更新并发布 DEV", args);
+  expect(await x.stopped()).toContain("上线方式");
+  expect(x.b.core.jobs.row(1).state).toBe("failed");
+  expect(x.b.core.journal.receiptOf(1)).not.toContain("开工了");
+  await ask(x, todo, "改成手动发布 DEV", args);
+  expect(count(x)).toBe(1);
+  expect(x.b.core.journal.receiptOf(2)).toContain("J1");
+  expect(x.asks).toHaveLength(0);
+  x.register("manual");
+  await ask(x, todo, "已确认设置，合并更新并发布 DEV", args);
+  expect((await x.accept()).phase).toBe("ready");
+  expect(x.asks).toHaveLength(1);
+  expect(x.orders).toHaveLength(0);
+  expect(x.pushed).toHaveLength(0);
+});
+
+test("项目没填上线资料，说明具体分支和缺项；仅本地合并不受影响", async () => {
+  const x = await open(), todo = x.b.todo(true, "合并首页");
+  x.repo.git("switch", "-qc", "app-dev");
+  await ask(x, todo, "合并首页发 DEV", { project: "~/repo", then: "deploy" });
+  const reason = await x.stopped();
+  expect(reason).toContain("app-dev");
+  expect(reason).toContain("推送和上线");
+  await ask(x, todo, "合并后手动发 DEV", { project: "~/repo", then: "deploy" });
+  expect(count(x)).toBe(1);
+  await ask(x, todo, "只在本地合并", { project: "~/repo" });
+  expect((await x.accept()).phase).toBe("delivered");
+  expect(x.asks).toHaveLength(1);
+  expect(x.orders).toHaveLength(0);
+});
