@@ -289,7 +289,7 @@ export function remotePackage(o: Options): Package {
     const notes = book.notes.filter(note => note.key === subjectKey || note.key === originalKey && note.site === hit.site).slice(-20);
     const pending = notes.at(-1), waiting = pending && !over(pending);
     const [turns, can] = await Promise.all([
-      there.ask({ do: "read", agent: heard.agent, id: heard.id, withImages: composer }, 20_000) as Promise<Exchange[] | null>,
+      there.ask({ do: "read", agent: heard.agent, id: heard.id, withImages: composer, withReplies: composer && heard.agent === "codex" }, 20_000) as Promise<Exchange[] | null>,
       waiting ? { can_reply: false, reason: reasonOf(pending.reason ?? "上一句它还在办，请等它停下再说") } : (there.ask({ do: "inspect", composer, target: { agent: heard.agent as ExternalAgent, session_id: heard.id, cwd: heard.cwd } }, 8000) as Promise<WorkspaceSession["continuation"]>).catch(error => ({ can_reply: false, reason: words(error) })),
     ]);
     if (!turns) return undefined;

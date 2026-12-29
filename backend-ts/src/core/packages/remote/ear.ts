@@ -14,10 +14,28 @@ export interface Exchange { user?: string; assistant?: string; at: number; previ
 export interface CommitEvidence { root: string; branch: string; before: string; oid: string; at: number }
 /** 往会话里送话的那一层，用的是老玄武测过的。 */
 export type Mouth = Required<Pick<SessionContinuationExecutor, "inspect" | "send" | "status" | "approve">>;
-export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | { do: "read"; agent: string; id: string; withImages?: boolean } | { do: "commitEvidence" | "createdFileEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget; composer?: boolean } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
+type ReadRequest = { do: "read"; agent: string; id: string; withImages?: boolean; withReplies?: boolean };
+export type Ask = { do: "daily"; bounds: number[] } | { do: "list" } | ReadRequest | { do: "commitEvidence" | "createdFileEvidence"; agent: string; id: string } | { do: "inspect"; target: SessionTarget; composer?: boolean } | { do: "send"; input: ContinuationInput; expectedPromptAt?: number } | { do: "status"; message_id: string } | { do: "approve"; answer: ContinuationApprovalAnswer };
 export type Answer = DailySession[] | Heard[] | Exchange[] | CommitEvidence[] | CreatedFileEvidence[] | ContinuationCapability | ContinuationUpdate | null;
 
-const DAYS = 7, MOST = 50, TURNS = 30;
+const DAYS = 7, MOST = 50, TURNS = 30, REPLY_LENGTH = 16_000;
+
+// 工作台把原来 30 轮的回复额度合起来用，长答复也能从头读。超出时优先保留最近的消息。
+function recentReplies(turns: Exchange[][]): Exchange[] {
+  const rows = turns.slice(-TURNS).flat();
+  let left = TURNS * REPLY_LENGTH;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i], text = row.assistant;
+    if (!text) continue;
+    if (text.length > left) {
+      row.assistant = "（更早的内容已省略）" + (left ? "\n\n" + text.slice(-left) : "");
+      return rows.slice(i);
+    }
+    left -= text.length;
+  }
+  return rows;
+}
+
 const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 export function isCommitEvidence(value: unknown): value is CommitEvidence {
   const row = value as Partial<CommitEvidence> | undefined;
@@ -67,23 +85,27 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
   const heard = (one: Session): Heard => ({ agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host, title: sessions.title(one), said: redactSensitiveText(look(one).said).slice(-4000), promptAt: one.promptAt, stopAt: one.stopAt, ended: one.endAt > Math.max(one.promptAt, one.stopAt), busy: sessions.busy(one) });
   /** Codex 忙不忙，送话那一层自己看得准。Claude、agy 开在普通终端里的它看不见，靠 hook 记的。 */
   const busy = (one: Session) => one.agent !== "codex" && sessions.busy(one);
-  function read(agent: string, id: string, withImages = false): Exchange[] | null {
+  function read({ agent, id, withImages, withReplies }: ReadRequest): Exchange[] | null {
     const one = find(agent, id);
     if (!one) return null;
-    const turns: Exchange[] = [];
+    // 按主人提问的轮数取最近记录，不能让一轮里的多条进展挤掉前面的提问。
+    const turns: Exchange[][] = [];
     for (const row of sessions.said(one, "all", withImages)) {
-      const last = turns.at(-1), text = redactSensitiveText(row.owner ? row.text : withoutMemoryCitation(row.text));
+      const turn = turns.at(-1), last = turn?.at(-1);
+      const text = redactSensitiveText(row.owner ? row.text : withoutMemoryCitation(row.text));
       if (row.owner) {
         if (last && !last.assistant) last.user = `${last.user ?? ""}\n${text}`.trim().slice(0, 4000);
-        else turns.push({ user: text.slice(0, 4000), at: row.at });
-        if (row.previews) (turns.at(-1)!.previews ??= []).push(...row.previews);
-      } else if (last) {
-        last.assistant = text.slice(-16_000);
-        last.at = row.at;
-      } else turns.push({ assistant: text.slice(-16_000), at: row.at });
+        else turns.push([{ user: text.slice(0, 4000), at: row.at }]);
+        if (row.previews) (turns.at(-1)![0].previews ??= []).push(...row.previews);
+      } else if (text) {
+        const reply = { assistant: withReplies ? text : text.slice(-REPLY_LENGTH), at: row.at };
+        if (!turn || !last) turns.push([reply]);
+        else if (withReplies && last.assistant) turn.push(reply);
+        else Object.assign(last, reply);
+      }
     }
     // 工作台会定时刷新。预览总共最多带 1 MiB，优先最近的图片，绝不按文字里的路径取文件；agy 的只从那段会话自己的上传目录里取。
-    const recent = turns.slice(-TURNS);
+    const recent = recentReplies(turns);
     let room = 1024 * 1024;
     for (const turn of recent.toReversed()) {
       if (!turn.previews) continue;
@@ -137,7 +159,7 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
     async ask(ask: Ask): Promise<Answer> {
       if (ask.do === "daily") return sessions.daily(ask.bounds);
       if (ask.do === "list") return mine().slice(0, MOST).map(heard);
-      if (ask.do === "read") return read(ask.agent, ask.id, ask.withImages);
+      if (ask.do === "read") return read(ask);
       if (ask.do === "commitEvidence") return commits(ask.agent, ask.id);
       if (ask.do === "createdFileEvidence") return created(ask.agent, ask.id);
       if (ask.do === "inspect") {
