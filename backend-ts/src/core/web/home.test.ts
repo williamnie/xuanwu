@@ -121,3 +121,42 @@ test("等版卡从稍后拿回时只在待决定区出现一次", () => {
   expect(restored.todos).toEqual([]);
   expect(restored.picking).toEqual([target]);
 });
+
+test("聊天派单按待办号只展示一次，正在做和等验收都能进入原任务，同名的另一件仍保留", () => {
+  const s = make({
+    jobs: [{ ref: "J42", kind: "code", task: "更新官网", progress: "核对构建", startedAt: NOW }],
+    todos: [todo("T3", { title: "跟进发布", waiting: true }), todo("T4", { title: "更新官网" })],
+  }, [issue(8, { title: "更新官网", status: "doing", job: "J42", todo: 3, running: true })]);
+  const during = homeOf(s, NOW);
+  expect(during.doing).toMatchObject([{ job: "J42", issue: 8, note: "核对构建" }]);
+  expect(during.todos.map(t => t.ref)).toEqual(["T4"]);
+  const verifying = homeOf({ ...s, jobs: [] }, NOW);
+  expect(verifying.doing).toMatchObject([{ issue: 8 }]);
+  expect(verifying.todos.map(t => t.ref)).toEqual(["T4"]);
+  expect(homeOf({ ...s, pages: [] }, NOW).todos.map(t => t.ref)).toEqual(["T3", "T4"]);
+});
+
+test("任务关联待办不能遮掉问答、提醒、选版和独立会话跟进，取消的任务也不挡待办", () => {
+  const todos = [todo("T1", { asking: true }), todo("T2", { nextAt: NOW + HOUR, waiting: true }),
+    todo("T3", { watch: true }), todo("T4", { sessionTask: true }), todo("T5", { takeover: true }),
+    todo("T6", { sessionTask: true }), todo("T7"), todo("T8")];
+  const rows = todos.map((_, i) => issue(i + 1, { todo: i + 1, status: i === 6 ? "cancelled" : i === 7 ? "done" : "doing" }));
+  const home = homeOf(make({ todos, sessionChoices: [6] }, rows), NOW);
+  expect(home.questions.map(t => t.ref)).toEqual(["T1"]);
+  expect(home.picking.map(t => t.ref)).toEqual(["T6"]);
+  expect(home.todos.map(t => t.ref)).toEqual(["T2", "T3", "T4", "T5", "T7", "T8"]);
+});
+
+test("最近完成优先打开聊天任务，先剔除对应待办再选前三，保留单独的跟进和未显示的历史结果", () => {
+  const home = homeOf(make({ todos: [
+    todo("T1", { state: "done", at: NOW }), todo("T2", { state: "done", at: NOW - 2 * HOUR, watch: true }),
+    todo("T3", { state: "done", at: NOW - 3 * HOUR }),
+  ] }, [
+    issue(41, { todo: 1, status: "done", note: "已上线" }),
+    issue(42, { todo: 2, status: "done", at: NOW - 4 * HOUR }),
+    issue(43, { todo: 3, status: "done", at: NOW - 8 * 24 * HOUR }),
+  ]), NOW);
+  expect(home.delivered.map(r => r.ref)).toEqual(["Issue #41", "T2", "T3"]);
+  expect(home.delivered[0]).toMatchObject({ issue: 41, result: "已上线" });
+  expect(home.delivered[1].watch).toBe(true);
+});

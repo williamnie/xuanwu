@@ -53,6 +53,7 @@ test("同一待办的补验、明确续接和自动补做都记在原卡，重�
   await x.until(() => expect(x.now()?.jobRef).toBe("J2"));
   await x.accept();
   expect(first.board()).toHaveLength(1);
+  expect(first.board()[0].todo).toBe(todo);
   expect(first.detail().runs.map(run => run.job)).toEqual(["J1", "J2"]);
   await ask("再检查按钮", { continue: "J2" });
   await x.accept();
