@@ -1,4 +1,5 @@
 import "./menu.ts";
+import { relatedTasks } from "./relatedTasks.ts";
 import { tag, note, paint, icon, type State } from "../../../backend-ts/src/core/web/dom.ts";
 import { setLanguage, preference, currentLanguage } from "../../../backend-ts/src/core/web/i18n.ts";
 import { boardPanel } from "../../../backend-ts/src/core/web/board.ts";
@@ -134,20 +135,10 @@ const relatedJobs = tag("div", "related-jobs");
 const where = tag("span", "context");
 chat.bottom.append(where);
 function presence(s: State) {
-  const running = s.jobs.filter((j) => j.kind === "code" || /code|agent/i.test(j.kind));
-  const pending = issues(s).filter((i) => i.status === "needs_user");
-  paint(relatedJobs, [running, pending], () => [
-    ...running.map((j) => {
-      const issue = issues(s).find((i) => i.job === j.ref);
-      return row(
-        issue?.title || j.task,
-        () => (issue ? openIssue(issue.id) : go("focus/" + j.ref)),
-        note(issue?.agent || j.kind),
-        icon("square-terminal", 15),
-      );
-    }),
-    ...pending.map((i) => row(i.title, () => openIssue(i.id), note("等待确认"), icon("message-circle-more", 15))),
-  ]);
+  const tasks = relatedTasks(s.jobs, issues(s));
+  paint(relatedJobs, tasks, () =>
+    tasks.map((task) => row(task.title, () => go(task.path), note(task.label), icon(task.icon, 15))),
+  );
   where.textContent = [s.model, s.thinking?.doing || (s.thinking && "正在处理")].filter(Boolean).join("　·　");
 }
 const panels = [

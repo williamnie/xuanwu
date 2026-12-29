@@ -45,7 +45,7 @@ export interface IssuesOptions {
   here?: string;
 }
 /** 看板上的一张卡。正文点开才拿。 */
-export interface BoardIssue { id: number; imageCount?: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; projectId?: number; by: string; agent: string | null; speed: Speed | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
+export interface BoardIssue { id: number; todo?: number; imageCount?: number; ref: string; title: string; status: Status; machine: string; /** 项目名；没登记的是目录。 */ project: string; projectId?: number; by: string; agent: string | null; speed: Speed | null; then: Then | null; after: string[]; note: string; job: string | null; /** 活还在跑。 */ running: boolean; at: number }
 export type ArchiveStatus = "done" | "cancelled";
 export interface ArchivePage { issues: BoardIssue[]; more: boolean }
 export interface Board { issues: BoardIssue[]; more?: Record<ArchiveStatus, boolean>; waits?: Array<{ agent: string; name: string }> }
@@ -318,6 +318,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   const projectId = (bind: number | null) => bind && o.projects?.()?.get(bind).id || bind;
   const card = (one: Issue): BoardIssue => ({
+    ...(one.todo && book.chat.owns(one) ? { todo: one.todo } : {}),
     id: one.id, ref: refOf(one.id), ...(one.files.length ? { imageCount: one.files.length } : {}), title: one.title, status: one.status, ...seen(one), projectId: projectId(one.bind) ?? undefined, by: one.by, agent: one.agent, speed: one.speed, then: one.then, after: one.after.map(refOf), note: clip(ownerReason(one, reason(one), translate(), () => book.waits(), o.now()), 200), job: one.job, running: running(one), at: one.updated,
   });
   const archive = (status: ArchiveStatus, params?: URLSearchParams): ArchivePage => {

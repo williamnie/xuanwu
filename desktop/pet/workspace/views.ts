@@ -6,6 +6,7 @@ import type { Board } from "../../../backend-ts/src/core/packages/issues/issues.
 import type { ProjectsView } from "../../../backend-ts/src/core/packages/projects/projects.ts";
 import type { AppAgentSessionList } from "../../../backend-ts/src/app/appSessionContract.ts";
 import { ask, item, report } from "./client.ts";
+import { helperLabel } from "./relatedTasks.ts";
 import { resultLink } from "./results.ts";
 
 export type Go = (route: string) => void;
@@ -243,6 +244,7 @@ export function activity(list: HTMLElement, completed: HTMLElement, s: State, go
   const open = (ref: string) => () => go("focus/" + ref);
   const links = h.delivered.map((result) => ({
     title: result.title,
+    issue: result.issue,
     ...resultLink(
       result,
       s.todos.find((todo) => todo.ref === result.ref),
@@ -252,16 +254,17 @@ export function activity(list: HTMLElement, completed: HTMLElement, s: State, go
     links.length
       ? [
           tag("h3", "group", { title: "近 7 天最新的 3 条工作结果" }, "最近完成"),
-          ...links.map(({ title, path, label, icon: glyph }) => {
-            const b = row(title, () => go(path), note(label), icon(glyph, 15));
-            b.setAttribute("aria-label", label + " · " + title);
+          ...links.map(({ title, path, label, issue, icon: glyph }) => {
+            const source = issue ? "Issue #" + issue : label;
+            const b = row(title, () => go(path), note(source), icon(glyph, 15));
+            b.setAttribute("aria-label", source + " · " + title);
             if (route === path) b.setAttribute("aria-current", "page");
             return b;
           }),
         ]
       : [],
   );
-  paint(list, [h, s.waiting, s.asks, s.grants], () => {
+  paint(list, [h, s.waiting, s.asks, s.grants, s.jobs.map((j) => j.kind)], () => {
     const group = (label: string, items: HTMLElement[]) => (items.length ? [tag("h3", "group", {}, label), ...items] : []);
     return [
       ...group("等你决定", [
@@ -272,7 +275,11 @@ export function activity(list: HTMLElement, completed: HTMLElement, s: State, go
         ...h.issues.map((t) => row(t.title, () => go("issues/" + t.id), note(t.ref))),
       ]),
       ...group("玄武在跟进", [
-        ...h.doing.map((j) => row(j.title, () => go(j.issue ? "issues/" + j.issue : "focus/" + j.ref), busy())),
+        ...h.doing.map((j) => {
+          const helper = helperLabel(s.jobs.find((job) => job.ref === j.ref)?.kind ?? "");
+          const path = j.issue ? "issues/" + j.issue : "focus/" + j.ref;
+          return row(j.title, () => go(path), j.issue ? note("Issue #" + j.issue) : helper ? note(helper) : busy());
+        }),
         ...[...h.picking, ...h.todos].map((t) =>
           row(
             t.title,

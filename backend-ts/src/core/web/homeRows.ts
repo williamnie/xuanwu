@@ -21,11 +21,16 @@ export const waitingCount = (s: State): number =>
 const headline = (task: string) => (task.split("\n").map(line => line.replace(/^#+\s*/, "").trim()).find(Boolean) ?? "").slice(0, 120);
 
 export function homeOf(s: State, now: number): Home {
-  const issues = issuesOf(s);
+  const issues = issuesOf(s), since = now - 7 * DAY;
+  // 同一张聊天任务已经在看板上。只收起重复的普通跟进，定时提醒和有独立操作的会话照旧。
+  const plain = (todo: Todo) => !todo.watch && !todo.sessionTask && !todo.takeover && todo.nextAt == null;
+  const active = new Set(issues.filter(one => one.status === "doing" && one.todo).map(one => `T${one.todo}`));
+  const finished = issues.filter(one => one.status === "done" && one.at > since);
+  const covered = new Set(finished.filter(one => one.todo).map(one => `T${one.todo}`));
   const delivered: Delivered[] = [
     ...(s.subjectResults ?? []).map(one => ({ ref: one.jobRef ?? "", title: one.title, result: one.summary, at: one.updatedAt, review: one.deliveryId })),
-    ...issues.filter(one => one.status === "done").map(one => ({ ref: one.ref, title: one.title, result: one.note, at: one.at, issue: one.id })),
-    ...s.todos.filter(todo => todo.state === "done" && todo.who !== "owner").map(todo => ({ ref: todo.ref, title: todo.title, result: todo.known, at: todo.at, watch: todo.watch })),
+    ...finished.map(one => ({ ref: one.ref, title: one.title, result: one.note, at: one.at, issue: one.id })),
+    ...s.todos.filter(todo => todo.state === "done" && todo.who !== "owner" && !(plain(todo) && covered.has(todo.ref))).map(todo => ({ ref: todo.ref, title: todo.title, result: todo.known, at: todo.at, watch: todo.watch })),
   ];
   const doing: Doing[] = s.jobs.map(job => {
     const issue = issues.find(one => one.job === job.ref);
@@ -36,8 +41,8 @@ export function homeOf(s: State, now: number): Home {
   const running = new Set(s.jobs.map(job => job.ref));
   return {
     questions: asked(s), issues: undecided(s),
-    delivered: delivered.filter(one => one.at > now - 7 * DAY).sort((a, b) => b.at - a.at).slice(0, 3),
-    picking, todos: tasks.filter(todo => !picking.includes(todo)),
+    delivered: delivered.filter(one => one.at > since).sort((a, b) => b.at - a.at).slice(0, 3),
+    picking, todos: tasks.filter(todo => !picking.includes(todo) && !(plain(todo) && active.has(todo.ref))),
     doing: [...doing, ...issues.filter(one => one.status === "doing" && !(one.job && running.has(one.job))).map(one => ({ ref: one.ref, title: one.title, issue: one.id, note: one.note, at: one.at }))],
     queued: issues.filter(one => one.status === "queued").length,
   };
