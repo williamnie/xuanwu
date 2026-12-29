@@ -100,3 +100,18 @@ test("项目没填上线资料，说明具体分支和缺项；仅本地合并�
   expect(x.asks).toHaveLength(1);
   expect(x.orders).toHaveLength(0);
 });
+
+test("只报合并号，玄武也能用 look_code 看见新合进来的内容", async () => {
+  const x = await open({ ai({ repo }) {
+    repo.git("switch", "-qc", "homepage");
+    repo.write("home.html", "<p>新首页</p>\n");
+    repo.commit("新首页", "home.html");
+    repo.git("switch", "-q", "main");
+    repo.git("merge", "--no-ff", "-qm", "合并", "homepage");
+    return "提交：" + repo.head();
+  } });
+  await x.ask("合并首页");
+  await x.done();
+  const look = await x.b.core.actions.get("look_code")!.run({ job: "J1" }, "", undefined, x.b.core.journal.log({}));
+  expect(look.text).toContain("+<p>新首页</p>");
+});
