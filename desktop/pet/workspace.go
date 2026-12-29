@@ -191,7 +191,8 @@ func desktopPet(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{"visible": app.win.IsVisible(), "roam": pet.IsRoaming(), "quiet": pet.IsQuiet(), "skin": pet.Skin(), "skins": petSkins, "connection": pet.Connection(), "canPair": canPairHere()})
+	_, token := app.hub.base()
+	_ = json.NewEncoder(w).Encode(map[string]any{"paired": token != "", "visible": app.win.IsVisible(), "roam": pet.IsRoaming(), "quiet": pet.IsQuiet(), "skin": pet.Skin(), "skins": petSkins, "connection": pet.Connection(), "canPair": canPairHere()})
 }
 
 func startWorkspace() {

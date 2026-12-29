@@ -53,7 +53,7 @@ type ConnState struct {
 type petApp struct {
 	hub *Hub
 	win *mygo.Window
-	// backgroundLaunch 只为转发系统通知被后台拉起（窗口先藏着），见 connectLoop。
+	// backgroundLaunch 只为转发系统通知被后台拉起，两个窗口都不打开。
 	backgroundLaunch bool
 
 	mu         sync.Mutex
@@ -315,6 +315,22 @@ func main() {
 	}
 }
 
+// preparePet 返回是否先隐藏桌宠。工作台审批需要已有的设备配对，但不能因此让桌宠上线。
+func (a *petApp) preparePet() bool {
+	hasWorkspace := Pet{}.HasWorkspace()
+	if !a.backgroundLaunch && (!hasWorkspace || strings.TrimSpace(os.Getenv("XUANWU_PAIR")) != "") {
+		return false
+	}
+	a.conn = ConnState{State: "off", Message: "桌宠未开启"}
+	if hasWorkspace {
+		var cfg deviceConfig
+		if data, err := os.ReadFile(configPath()); err == nil && json.Unmarshal(data, &cfg) == nil && cfg.Paired && cfg.Token != "" {
+			a.hub.cfg = cfg
+		}
+	}
+	return true
+}
+
 func start() {
 	go func() {
 		if err := serveNotices(); err != nil {
@@ -324,7 +340,7 @@ func start() {
 	pet, ok := loadPetPosition()
 	app.backgroundLaunch = len(os.Args) == 2 && os.Args[1] == "--notification-background"
 	opts := mygo.WindowOptions{
-		Hidden:            app.backgroundLaunch,
+		Hidden:            app.preparePet(),
 		Title:             "玄武",
 		URL:               "/",
 		Width:             winWidth,
@@ -356,13 +372,22 @@ func start() {
 	})
 	app.roam = loadRoamEnabled()
 	loadQuiet()
+	// 事件流一连上，中枢就会暂停手机推送和系统横幅。等第一次显示再连。
+	startPet := func() {
+		setConn("connecting", "")
+		go connectLoop()
+		go roamLoop()
+	}
+	if opts.Hidden {
+		app.win.OnShow(sync.OnceFunc(startPet))
+	} else {
+		startPet()
+	}
 	setupTray()
 	startWorkspace()
 	if err := mygo.GlobalShortcut.Register("CmdOrCtrl+Alt+Space", summon); err != nil {
 		log.Printf("快捷键注册失败：%v", err)
 	}
-	go connectLoop()
-	go roamLoop()
 }
 
 // summon 快捷键：显示宠物并聚焦输入框；已经在前面就藏起来。
@@ -387,13 +412,6 @@ func setConn(state, message string) {
 
 // connectLoop 配对、连事件流；离开电脑时断开（手机照常推送），回来再连上。
 func connectLoop() {
-	// 只为转发系统通知被后台拉起、窗口藏着时不连事件流：连上就算「桌宠在线」，
-	// 中心会因此不推手机、不弹横幅，而藏着的桌宠又不出气泡，新卡片就哪儿都看不到了。
-	// 等用户把它叫出来（快捷键 / 菜单栏）再连。
-	for app.backgroundLaunch && !app.win.IsVisible() {
-		setConn("away", "")
-		time.Sleep(2 * time.Second)
-	}
 	backoff := 2 * time.Second
 	for {
 		setConn("connecting", "")
