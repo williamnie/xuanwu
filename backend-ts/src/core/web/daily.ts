@@ -27,7 +27,16 @@ function fold(key: string, label: string, content: HTMLElement[]) {
     tag("div", "lab-diary-notes", {}, ...content));
 }
 
-function article({ report, groups }: DailyPage) {
+/** 玄武写的回话和主人自己发的，一上一下。 */
+function draftsSection(drafts: NonNullable<DailyPage["drafts"]>) {
+  return tag("section", "lab-diary-drafts", {}, tag("h2", "", {}, t("diaryDrafts")), note(t("diaryDraftsHint")),
+    ...drafts.map(({ who, asked, draft, real }) => tag("dl", "", {},
+      tag("dt", "", {}, who), tag("dd", "", {}, asked),
+      tag("dt", "", {}, t("diaryDraft")), tag("dd", "", {}, draft),
+      tag("dt", "", {}, t("diaryReal")), tag("dd", "", {}, real))));
+}
+
+function article({ report, groups, drafts = [] }: DailyPage) {
   const { title, lead, progress, issues, exceptions, pending, routine } = report;
   const points = (rows: typeof progress) => tag("dl", "", {},
     ...rows.flatMap(({ label, text }) => [tag("dt", "", {}, label), tag("dd", "", {}, text)]));
@@ -51,6 +60,7 @@ function article({ report, groups }: DailyPage) {
       progress.length > 0 && points(progress), accepted),
     (pending.length > 0 || more) && tag("section", "", {},
       pending.length > 0 && tag("div", "lab-diary-pending", {}, tag("h2", "", {}, t("diaryPending")), points(pending)), more),
+    drafts.length > 0 && draftsSection(drafts),
     routine.length > 0 && tag("footer", "", {}, tag("strong", "", {}, t("diaryRoutine")), ...routine.map(p => tag("p", "", {}, p.text))),
   ].filter((node): node is HTMLElement => !!node);
 }

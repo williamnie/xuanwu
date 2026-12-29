@@ -1,6 +1,7 @@
 import type { Row, Store } from "./db.ts";
 import type { Action } from "./package.ts";
-import { hm, stamp } from "./clock.ts";
+import { atHour, type Clock, DAY, dayKey, hm, parseTime, stamp } from "./clock.ts";
+import type { Journal } from "./journal.ts";
 
 /** 出了卡以后给 agent 的回音：说清楚了主人才看得到。 */
 export const SEEN = "卡已经在他眼前了，不用再另外问他。", UNSAID = "你还没跟主人说是什么事，用 tell_owner 说清楚，他才看得到按钮。";
@@ -24,6 +25,15 @@ export function describePending(row: Pending, text: string, now: number, confirm
     counting: row.held ? `按住了，没有做：${row.shown_at ? `${clock(row.shown_at)} 刚在主人眼前开始倒数，` : ""}没数完主人就说了话。他还要做才放行（release_action），最晚 ${hm(row.latest_at!)} 前` : left ? `倒数中，${left} 秒后开始，可以取消` : "马上开始",
   };
   return `A${row.id} ${text}：${state[row.state] ?? row.state}`;
+}
+
+/** 那句话前面的几句：主人的看主人这段对话，别人的看他发来的。 */
+export function wordsBefore(store: Store, row: Pending): string {
+  const cause = JSON.parse(row.cause) as Cause, first = Math.min(...cause.mails);
+  const rows = cause.from === "owner"
+    ? store.all("select how, text, at from conversation where held=0 and how in ('owner','reply','proactive') and at<=? order by at desc, id desc limit 7", row.created_at).filter(line => !cause.words.includes(line.text)).map(line => ({ who: line.how === "owner" ? "主人" : "玄武", text: line.text, at: line.at }))
+    : store.all("select name, body, said_at from inbox where who in ('other','ai') and sender=(select sender from inbox where id=?) and id<? order by id desc limit 5", first, first).map(line => ({ who: line.name, text: line.body, at: line.said_at }));
+  return rows.reverse().map(line => `${stamp(line.at)} ${line.who}：${line.text.slice(0, 300)}`).join("\n");
 }
 
 /** 长期授权写明的字段。少一项就不能生效。 */
@@ -62,6 +72,29 @@ const banned = (action: Action, patterns: Patterns, args: Record<string, unknown
   Object.entries(patterns).every(([key, pattern]) => [args[key], ...(action.strict?.includes(key) ? String(args[key] ?? "").split(/[;|&`(){}\n\r]+/).map(one => one.trim()) : [])].some(one => fits(pattern, one)));
 export const banOf = (store: Store, action: Action, args: Record<string, unknown>): Pending | undefined =>
   store.all<Pending>("select * from grants where kind='ban' and state='on' and action=?", action.name).find(row => banned(action, JSON.parse(row.args), args));
+interface Books { store: Store; clock: Clock; journal: Journal }
+/** 额度从流水现算：本期做成的，加上在路上的和结果不明的。提额换了新的一条，已用的还算着。 */
+export function overQuota(d: Books, row: Pending, amount = 0): string | undefined {
+  const spec = JSON.parse(row.spec) as GrantSpec;
+  const now = d.clock.now();
+  if (dayKey(now) > dayKey(parseTime(`${spec.until} 00:00`) ?? 0)) return "授权到期了";
+  if (spec.amount_max !== undefined && amount > spec.amount_max) return "单次超过上限";
+  const start = new Date(atHour(now, 0));
+  if (spec.period === "week") start.setDate(start.getDate() - (start.getDay() + 6) % 7);
+  if (spec.period === "month") start.setDate(1);
+  const used = d.store.all<{ action: number; amount: number | null }>("select action, amount from journal where kind='start' and grant_root=? and at>=?", row.root, start.getTime())
+    .filter(entry => d.journal.outcome(entry.action) !== "failed");
+  if (used.length >= spec.times) return "次数用完了";
+  if (spec.amount_total !== undefined && used.reduce((sum, entry) => sum + (entry.amount ?? 0), amount) > spec.amount_total) return "总额不够了";
+  return undefined;
+}
+/** 要发的字主人是不是已经看过：对话里说过，或者卡上摆过。 */
+export function ownerHasSeen(d: Books, action: Action, args: Record<string, unknown>): boolean {
+  const text = plain(action.words?.(args) ?? action.preview(args));
+  const since = d.clock.now() - 3 * DAY;
+  return !!text && (d.store.all<{ text: string }>("select text from conversation where held=0 and at>=? order by id desc", since).some(row => plain(row.text).includes(text))
+    || d.store.all<Pending>("select * from grants where action=? and shown_at>=?", action.name, since).some(row => plain(action.words?.(JSON.parse(row.args)) ?? "") === text));
+}
 /** 命令的输出可能很长，摆给主人看的只要开头。 */
 export const brief = (text: string) => text.length > 300 ? `${text.slice(0, 300)}……` : text;
 export function printOf(action: string, args: Record<string, unknown>): string {

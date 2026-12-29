@@ -9,6 +9,7 @@ import { agyFile, agyIdle, agyRow } from "./agySession.ts";
 import type { Package } from "../package.ts";
 import { brief, clean } from "./daily/privacy.ts";
 import { FileDoor, type FileRules } from "./files.ts";
+import { breather, openSearch } from "./sessionSearch.ts";
 
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 const TAIL = 256 * 1024;
@@ -296,8 +297,20 @@ export function openSessions(options: SessionsOptions) {
     }
     return list;
   }
+  /** 主人在一个会话里说过的每一句。文件还是 known 那么大就不重读。边读边让出主线程，会话有几十兆。 */
+  async function heard({ agent, file }: Session, known?: number): Promise<{ size: number; said?: Array<{ at: number; text: string }> }> {
+    const size = file ? statSync(file).size : 0;
+    if (!file || size === known) return { size };
+    const said: Array<{ at: number; text: string }> = [], [mark] = spokeOf(agent), pause = breather();
+    for await (const chunk of chunks(file, file.endsWith(".zst") ? part(file, "all") : undefined)) for (const line of chunk.split("\n")) {
+      if (!line.includes(mark)) continue;
+      for (const row of talk(agent, rows(line, agent))) if (row.owner) said.push({ at: row.at, text: row.text });
+      await pause();
+    }
+    return { size, said };
+  }
   return {
-    daily, recent, title, busy, cut, /** 一段对话存在哪个文件里，不管是谁开的。 */ fileOf: (agent: string, id: string, cwd: string) => fileOf(agent, id, cwd, false), short: (path: string) => door.short(path),
+    heard, daily, recent, title, busy, cut, /** 一段对话存在哪个文件里，不管是谁开的。 */ fileOf: (agent: string, id: string, cwd: string) => fileOf(agent, id, cwd, false), short: (path: string) => door.short(path),
     said: ({ agent, file }: Session, from: "head" | "tail" | "all", withImages = false) => file ? talk(agent, rows(part(file, from), agent), withImages) : [],
     /** 是主人自己开着聊的：不是 codex exec、claude -p、子 agent、玄武派的，也不是全程只有别的 AI 在叫它。 */
     byOwner(one: Session): boolean {
@@ -322,7 +335,8 @@ export function openSessions(options: SessionsOptions) {
 }
 
 export function sessionsPackage(options: SessionsOptions): Package & Pick<ReturnType<typeof openSessions>, "fileOf"> & { /** 他现在正在哪几个目录里干活。 */ working(): Working[]; /** 他最近在哪些目录里干过，最后一次是什么时候。 */ worked(days: number): Array<{ cwd: string; at: number }> } {
-  const { recent, title, busy, cut, said: read, short, fileOf } = openSessions(options);
+  const open = openSessions(options), { recent, title, busy, cut, said: read, short, fileOf } = open;
+  const search = openSearch(open);
   function state(one: Session): string {
     if (one.promptAt <= one.stopAt) return `${stamp(one.stopAt)} 答完，停着`;
     if (!one.file) return "没有对话文件，多半是 Codex 自己临时起的，不算在干活";
@@ -336,11 +350,15 @@ export function sessionsPackage(options: SessionsOptions): Package & Pick<Return
     working: () => recent(1).filter(busy).map(one => ({ id: one.id, who: NAMES[one.agent], cwd: one.cwd, title: title(one) })),
     worked: days => recent(days).map(one => ({ cwd: one.cwd, at: Math.max(one.promptAt, one.stopAt) })),
     now: () => ({ label: "主人自己的 AI 会话（他自己开的，不归你管，具体的用 look_sessions 看）", rows: recent(1).filter(one => one.file).slice(0, 6).map(line) }),
-    actions: [{ name: "look_sessions", level: "look", description: "看主人自己在这台电脑的 Codex、Claude、Antigravity（agy）里做了什么。不写 session 就列出最近的会话；写了就翻那一个，看他说了什么、AI 最后怎么答的。他问“我上午在弄什么”“那边做到哪了”，或者要接着他自己没做完的事时用。",
-      params: Type.Object({ session: Type.Optional(Type.String({ description: "会话编号，写开头一段就行" })), project: Type.Optional(Type.String({ description: "只列哪个项目的，写目录名" })), days: Type.Optional(Type.Integer({ description: "往回看几天，不写是 7 天", minimum: 1, maximum: 60 })) }),
-      preview: args => args.session ? `看主人的会话 ${args.session}` : "看主人自己的 AI 会话",
-      async run({ session, project, days = session ? 60 : 7 }, _id, _signal, log) {
+    actions: [{ name: "look_sessions", level: "look", description: "看主人自己在这台电脑的 Codex、Claude、Antigravity（agy）里做了什么。不写 session 就列出最近的会话；写了就翻那一个，看他说了什么、AI 最后怎么答的；不知道是哪个会话，就把那件事写进 query，按他说过的话去找，再翻开对上的看。他问“我上午在弄什么”“那边做到哪了”，或者要接着他自己没做完的事时用。",
+      params: Type.Object({ session: Type.Optional(Type.String({ description: "会话编号，写开头一段就行" })), project: Type.Optional(Type.String({ description: "只列哪个项目的，写目录名" })), query: Type.Optional(Type.String({ description: "在找什么事，一句话，带上项目、功能、报错这些具体的词；写了 session 就不看它" })), days: Type.Optional(Type.Integer({ description: "往回看几天，不写是 7 天，写了 query 是 30 天", minimum: 1, maximum: 60 })) }),
+      preview: args => args.session ? `看主人的会话 ${args.session}` : args.query ? `在主人自己的 AI 会话里找：${args.query}` : "看主人自己的 AI 会话",
+      async run({ session, project, query = "", days = session ? 60 : query ? 30 : 7 }, _id, signal, log) {
         const all = recent(days, session).filter(one => !project || one.cwd.includes(String(project).replace(/^~/, "")));
+        if (!session && query.trim()) {
+          const hits = await search(all, query, signal);
+          return { ok: true, text: hits.length ? ["按他说过的话对的，最像的在前，不一定就是。写 session 翻开看了再定", ...hits.map(hit => `${line(hit.one)}\n  ${stamp(hit.at)} 他说：${clip(redactSensitiveText(hit.text).replace(/\s+/g, " "), 160)}`)].join("\n") : `最近 ${days} 天没有哪个会话里说过这个，换几个词，或者把 days 写大一点` };
+        }
         if (!session) return { ok: true, text: all.length ? [...all.slice(0, 20).map(line), ...(all.length > 20 ? [`还有 ${all.length - 20} 个没列，写 project 缩小一点`] : [])].join("\n") : `最近 ${days} 天没有看到主人自己的会话` };
         const hits = all;
         if (hits.length !== 1) return { ok: false, text: hits.length ? "对得上的不止一个，编号多写几位" : `没有 ${session} 这个会话` };

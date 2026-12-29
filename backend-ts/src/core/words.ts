@@ -38,7 +38,7 @@ export const phrases = {
   "A{0} 正在做，叫停了，可能已经做了一半：{1}": "Asked A{0} to stop. Some steps may already be done: {1}",
   "A{0} 已经在路上了，拦不住，可能已经做成。先用 check_action 查结果": "A{0} is already underway and can’t be stopped. Check the result first.",
   "A{0} 用不着取消：{1}": "A{0} no longer needs cancelling: {1}", "A{0} 取消了，没有做：{1}": "Cancelled A{0} before it ran: {1}",
-  "做成了": "Done", "没做成": "Failed", "生效了：{0}": "Now active: {0}", "（{0}）": " ({0})",
+  "做成了": "Done", "没做成": "Failed", "生效了：{0}": "Now active: {0}", "先没做，那边有新情况，我重新看一眼：{0}": "Not done yet. Something changed there, so I am taking another look: {0}", "（{0}）": " ({0})",
   "按长期授权 G{0}（{1}提的）：{2}": "Using permission G{0} for {1}: {2}",
   "再核对时，觉得那句话不是在要这个": "This may not be what was requested.",
   "需要逐条确认": "Approve each item separately.", "没来得及核对那句话": "Couldn’t verify the request in time.",

@@ -40,7 +40,8 @@ export async function bench(given: Partial<CoreOptions> | ((clock: Clock) => Par
     },
     /** 把钟拨快几秒，该做的做完。 */
     async pass(seconds: number) { clock.set(clock.now() + seconds * 1000); core.tick(); await Promise.all(core.gate.inflight); await core.idle(); },
-    async settle() { await Promise.all(core.gate.inflight); await Bun.sleep(0); },
+    /** 发出去以前还要再看一眼对方那边，所以可能要等两轮。 */
+    async settle() { do { await Promise.all(core.gate.inflight); await Bun.sleep(0); } while (core.gate.inflight.size); },
     state: (id: number) => core.gate.row(id)?.state,
     /** 下次开机时换掉几样。 */
     swap(next: Partial<CoreOptions>) { options = { ...options, ...next }; },

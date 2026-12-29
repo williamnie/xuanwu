@@ -119,6 +119,7 @@ export function projectsPackage(o: ProjectsOptions): Package {
       const list = book.list();
       return { label: "主人的项目（派活、建 issue 时 project 写名字就行，程序知道在哪；别人说的多半也是其中一个）", rows: [...list.slice(0, SHOW).map(line), ...(list.length > SHOW ? [clip(`别的：${names(list.slice(SHOW))}`, 1200)] : [])] };
     },
+    person: ({ named }) => book.list().filter(one => one.card.people?.text && named(one.card.people.text)).slice(0, 4).map(one => `项目 ${one.name} 的名片上写着：${clip(one.card.people!.text, 160)}`),
     named(text) {
       const found = new Map<number, Project>();
       // 前面紧挨着字母数字的是邮箱。名字后面紧跟着中文是常事，所以拿名字去对，不靠空格断开。
