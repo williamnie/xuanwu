@@ -6,6 +6,7 @@ import { until } from "../../test-support/sharedFixtures.ts";
 import { AntigravityExecutorProvider } from "./antigravity/provider.ts";
 import { AcpTransport } from "./antigravity/acpTransport.ts";
 import { ClaudeHerdrProvider } from "./claude/herdrProvider.ts";
+import { CodexAdapter } from "./codex/adapter.ts";
 import { CodexExecutorProvider } from "./codex/provider.ts";
 import { FakeCodexEventSource, FakeCodexIssueAdapter, FakeCodexRuntimeControl } from "./codex/providerTestFixtures.ts";
 import type { ProviderEvent } from "./types.ts";
@@ -55,6 +56,27 @@ test("直聊 Codex 首轮发送失败时不重发，取消事件监听并归还�
   expect(adapter.calls.filter(c => c.method === "turn/start")).toHaveLength(1);
   expect(leases.released).toBe(1);
   expect(source.handlers.size).toBe(0);
+});
+
+test("直聊 Codex RPC 没有派单指令，续接返回另一段会话时不发第二句", async () => {
+  const calls: Array<{ method: string; params: unknown }> = [];
+  const adapter = new CodexAdapter({
+    async request(method, params) {
+      calls.push({ method, params });
+      if (method === "thread/start") return { thread: { id: "own" } };
+      if (method === "thread/resume") return { thread: { id: "other" } };
+      if (method === "turn/start") return { turn: { id: "first" } };
+      return {};
+    },
+  });
+  const provider = new CodexExecutorProvider(adapter);
+  const { input } = chat("model-test");
+  const result = await provider.createNativeSession(input);
+  expect(calls.find(c => c.method === "thread/start")?.params).toMatchObject({
+    developerInstructions: "", threadSource: "user", sandbox: "workspace-write", approvalPolicy: "on-request",
+  });
+  await expect(provider.sendSessionMessage({ sessionId: result.provider_session_id, cwd: input.cwd, prompt: "继续" })).rejects.toThrow();
+  expect(calls.filter(c => c.method === "turn/start")).toHaveLength(1);
 });
 
 test("直聊 Claude 在原生终端启动所选模型，权限问题由主人回答，能在同一个终端继续", async () => {
