@@ -55,6 +55,13 @@ test("三档断点跟规范一致", () => {
   expect(widths.filter(width => ![980, 760, 680].includes(width))).toEqual([]);
 });
 
+test("日报只滚动正文，项目和日期都不用系统下拉框", () => {
+  const rules = new Map([...css().matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]));
+  expect(rules.get(".lab-diary")).toContain("overflow: hidden");
+  expect(rules.get(".lab-diary-scroll")).toContain("overflow-y: auto");
+  expect(read("daily.ts")).not.toContain('tag("select"');
+});
+
 test("看板抽屉在窄屏内收，派活过程和长输出跟随抽屉滚动", () => {
   const rules = new Map([...css().matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]));
   expect(read("board.ts")).toContain("lab-side-body lab-issue-drawer");
