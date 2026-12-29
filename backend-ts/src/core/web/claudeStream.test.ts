@@ -69,7 +69,8 @@ async function fixture() {
   const display = (index: number, delta: string, more = {}) => hook("MessageDisplay", {
     turn_id: "native-turn-" + prompt, message_id: "native-message", index, delta, final: false, ...more });
   const stop = async (text: string) => { await hook("Stop", { last_assistant_message: text }); working = false; };
-  return { detail, stream, display, stop, block, cwd, web, prompt: () => prompt, settings: () => JSON.parse(readFileSync(settings, "utf8")),
+  return { detail, stream, display, stop, block, cwd, web, hook, prompt: () => prompt, settings: () => JSON.parse(readFileSync(settings, "utf8")),
+    preview: (message_id: string) => linux.ask({ do: "status", message_id, preview: session }),
     status: (message_id: string) => linux.ask({ do: "status", message_id }),
     saved: (id: string) => readFileSync(join(dir, "remote/direct", id + ".json"), "utf8") + readFileSync(join(hub, "plugins/remote/book.json"), "utf8"),
     reply: (version: string) => post({ op: "replySession", subjectKey, version, text: "接着看" }),
@@ -140,7 +141,23 @@ test("Linux Claude 新会话在 Stop 前分批显示，断线接回不重放，�
     expect((await follow.next()).value).toEqual({ message_id: next, text: "这一轮\n" });
     f.block.push(f.cwd);
     await f.display(1, "目录已禁用\n");
+    expect(await f.preview(next)).not.toHaveProperty("text");
     await f.stop("结束");
     expect((await follow.next()).value).toEqual({ message_id: next, done: true });
   } finally { await f.close(); }
 }, 15_000);
+
+test("Claude 预览和回执保留相同长度，同一终端手动输入的下一句不串进旧回执", async () => {
+  const f = await fixture();
+  try {
+    const id = (await f.detail()).messages[0].message_id;
+    const long = "第一行\n" + "内容\n".repeat(6000);
+    await f.display(0, long);
+    await f.hook("UserPromptSubmit");
+    expect(await f.preview(id)).toMatchObject({ text: long.slice(-16_000) });
+    const prompt_id = crypto.randomUUID();
+    await f.hook("UserPromptSubmit", { prompt_id });
+    await f.display(0, "原终端又问了一句", { prompt_id, message_id: "manual" });
+    expect(await f.preview(id)).not.toHaveProperty("text");
+  } finally { await f.close(); }
+});
