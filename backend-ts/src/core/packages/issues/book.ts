@@ -125,7 +125,7 @@ export class Book {
     const status = delivery.phase === "delivered" || delivery.phase === "manual" ? "done"
       : delivery.phase === "blocked" || delivery.phase === "failed" || delivery.phase === "unknown" && !delivery.reconnecting ? "needs_user"
       : delivery.phase === "stopped" ? "triage" : "doing";
-    const note = delivery.reason ?? (delivery.phase === "checking" ? "改动已取证，等逐条验收" : "");
+    const note = delivery.reason ?? (delivery.phase === "checking" ? "做完了，等着验收" : "");
     this.tx(() => {
       const { changes } = this.db.run(`update issues set status=?, delivery_version=?, note=?, checking_at=null, updated_at=max(updated_at+1,?)
         where id=? and rev=? and job=? and delivery_id=? and delivery_version<? and status in ('doing','needs_user')`,

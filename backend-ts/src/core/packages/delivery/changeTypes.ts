@@ -1,18 +1,28 @@
 import type { DirtyFile, GitIdentity, InspectResult } from "../node/deliveryWire.ts";
+import type { HandoverFields, HandoverResult, LooseFile } from "../node/handover.ts";
 import type { ReleaseProfile } from "./effectTypes.ts";
 import type { ChangeReceipt, ChangeStart } from "../node/deliveryChangeWire.ts";
 import type { ReviewLink } from "./reviewTypes.ts";
 
 export type ChangeLimit = "local" | "commit" | "push" | "deploy";
-export type ChangeFacts = GitIdentity & { dirty: DirtyFile[]; hasRemote: boolean };
+/** 开工时的样子。dirty 只有接手和复测才逐个文件比；别的活只记没提交的名字，用来告诉主人，不用来挡。 */
+export type ChangeFacts = GitIdentity & {
+  hasRemote: boolean; dirty?: DirtyFile[]; loose?: LooseFile[]; looseTotal?: number; at?: number;
+  /** 这件活的提交从哪个往后算，null 是从头。 */ base?: string | null; /** 这一轮开工时，base 往后已经有的提交。 */ seen?: string[];
+  /** 里头前几轮已经认下、算这件活的。 */ own?: string[]; /** 上一轮留在目录里、还没提交的。 */ half?: string[];
+};
 export interface ChangeTarget { nodeId: string; cwd: string }
+export interface Preflight { profile: ReleaseProfile; remoteBefore: string | null; range?: string[]; fastForward?: boolean }
 export interface ChangeTransport {
   transferIssueImage?(nodeId: string, path: string, log: import("../../package.ts").Log, active: () => boolean): Promise<string>;
   changeTarget(args: Record<string, unknown>): ChangeTarget;
   /** 主人给这个项目定的：用谁、什么模型、想多深。 */
   changeDefaults?(target: ChangeTarget): import("../code.ts").Usual | undefined;
   inspectTarget(input: unknown, signal?: AbortSignal): Promise<InspectResult>;
-  changePreflight?(target: ChangeTarget, before: ChangeFacts): Promise<{ profile: ReleaseProfile; remoteBefore: string | null } | undefined>;
+  /** 只看提交，和目录里还有什么没提交。那台的玄武太老就直接抛错。 */
+  changeHandover(target: ChangeTarget, fields?: HandoverFields): Promise<HandoverResult>;
+  /** facts.head 这个提交要是推上去会怎样。没登记、没查成就不返回。 */
+  changePreflight?(target: ChangeTarget, facts: ChangeFacts): Promise<Preflight | undefined>;
   remoteChanges?: {
     supports(nodeId: string): boolean;
     start(input: ChangeStart): Promise<ChangeReceipt>;

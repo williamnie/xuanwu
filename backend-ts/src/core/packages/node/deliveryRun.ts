@@ -19,7 +19,8 @@ const ordered = (items: string[]) => [...items].sort();
 const same = (left: string[], right: string[]) =>
   left.length === right.length && JSON.stringify(ordered(left)) === JSON.stringify(ordered(right));
 const key = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
-const repoOf = (repo: EffectPlan["repository"]) => [repo.root, repo.gitDir, repo.commonDir, repo.branch, repo.objectFormat];
+/** 是不是同一个仓库。推的是点名的那个提交，现在打开的是哪个分支不管。 */
+const repoOf = (repo: EffectPlan["repository"]) => [repo.root, repo.gitDir, repo.commonDir, repo.objectFormat];
 const short = (why: string) => redactSensitiveText(why).slice(0, 500);
 
 function validate(plan: EffectPlan, facts: EffectObservation): string {
@@ -27,11 +28,11 @@ function validate(plan: EffectPlan, facts: EffectObservation): string {
   if (profile.trigger === "unknown" || profile.targetKey !== target.targetKey || profile.ref !== target.ref || profile.remoteName !== plan.remoteName
       || profile.trigger !== "none" && !profile.environment) throw new Refused("项目的上线方式或实际目标还没核清");
   if (target.targetKey !== facts.target.targetKey || target.ref !== facts.target.ref || JSON.stringify(repoOf(plan.repository)) !== JSON.stringify(repoOf(facts.repository))
-      || oid !== facts.head || plan.remoteBefore !== facts.remoteBefore) throw new Refused("目录、版本或实际远端变了");
+      || plan.kind === "deploy" && oid !== facts.head || plan.remoteBefore !== facts.remoteBefore) throw new Refused("目录、版本或实际远端变了");
   if (!facts.strictAuthor) throw new Refused("无法确认接回原作者的那段会话");
   if (plan.kind === "push") {
-    if (!facts.fastForward || !facts.remoteBefore || facts.remoteBefore === oid || !plan.range.length || !same(facts.range, plan.range) || !same(plan.range, plan.authorRange))
-      throw new Refused("出站提交和已经验过的本次范围不一致");
+    if (!facts.fastForward || !facts.remoteBefore || facts.remoteBefore === oid || !plan.range.length || !same(facts.range, plan.range))
+      throw new Refused("这次出站的提交和卡上列的不一样了");
   } else {
     const build = facts.build;
     if (profile.trigger !== "manual" || facts.remoteBefore !== oid || !profile.build || !build?.clean || build.extras.length
@@ -39,7 +40,7 @@ function validate(plan: EffectPlan, facts: EffectObservation): string {
   }
   return key([plan.effectId, plan.deliveryId, plan.rev, plan.attemptId, plan.candidateId, plan.nodeId, plan.kind,
     plan.author, plan.oid, plan.remoteName, plan.target.targetKey, plan.target.ref,
-    facts.remoteBefore, ordered(facts.range), repoOf(facts.repository), profile, plan.nodeBlock, facts.build?.digest ?? null]);
+    facts.remoteBefore, ordered(facts.range), repoOf(plan.repository), profile, plan.nodeBlock, facts.build?.digest ?? null]);
 }
 
 /** 准备只取证，开始才领取一次。进程或回执不明时，不把旧动作变成新动作。 */

@@ -22,14 +22,14 @@ const decode = (bytes: Buffer) => {
 };
 const splitZ = (text: string) => text ? text.slice(0, -1).split("\0") : [];
 const HEX = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-const gitPrefix = ["--no-optional-locks", "--no-replace-objects", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never"];
-const gitEnv = {
+export const gitPrefix = ["--no-optional-locks", "--no-replace-objects", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never"];
+export const gitEnv = {
   PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, LC_ALL: "C",
   GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0",
   GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "",
 };
 
-const reasonOf = (code: unknown, stopped: boolean, details: string, missing: InspectReason): InspectReason =>
+export const reasonOf = (code: unknown, stopped: boolean, details: string, missing: InspectReason): InspectReason =>
   code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "tooLarge"
     : stopped ? "timeout"
     : code === "ENOENT" || code === 129 ? "unsupported"
@@ -101,7 +101,7 @@ type Git = ReturnType<typeof gitAt>;
 const line = async (git: Git, args: string[], missing?: InspectReason, allowOne?: boolean) =>
   decode(await git(args, missing, allowOne) ?? Buffer.alloc(0)).replace(/\n$/, "");
 
-function enter(door: FileDoor, path: string, log: Log, block: FileRules): string {
+export function enter(door: FileDoor, path: string, log: Log, block: FileRules): string {
   if (door.blocked(path, block)) refuse("denied");
   try { return door.enter(path, "inspect", log); } catch { return refuse("denied"); }
 }

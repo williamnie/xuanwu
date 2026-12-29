@@ -11,7 +11,7 @@ export function editStart(link: ReviewLink, target: ChangeTarget, args: Record<s
   const same = usual?.agent && (!said || said.toLowerCase() === usual.agent) ? usual : undefined;
   const word = (key: "model" | "effort") => typeof args[key] === "string" ? args[key] : same?.[key];
   const speed = args.speed === "fast" || args.speed === "standard" ? args.speed : same?.speed;
-  return { v: 1, link, cwd: target.cwd, beforeKey: factsKey(before), task, limit, gateRef, expiresAt: Date.now() + 45_000, // 新的执行机只看自己的钟，这个留给还没更新的
+  return { v: 1, link, cwd: target.cwd, ...(before.dirty ? { beforeKey: factsKey(before) } : {}), task, limit, gateRef, expiresAt: Date.now() + 45_000, // 新的执行机只看自己的钟，这个留给还没更新的
    
     block: [], options: { agent: said ?? usual?.agent, model: word("model"), effort: word("effort"), speed },
     ...(author ? { author } : {}), ...(originalSession ? { originalSession } : {}) };

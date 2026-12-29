@@ -170,8 +170,9 @@ export class Reviews {
     try {
       current = verified(await this.transport.inspectTarget({ ...factsAsk, oid, ...(paths.length ? { paths } : {}), ...(base ? { base } : {}) }, signal));
       const expected = input.expected;
+      // 改完的活按提交号看，主人这会儿打开的是哪个分支都一样。
       if (expected && (current.root !== expected.root || current.gitDir !== expected.gitDir || current.commonDir !== expected.commonDir
-          || current.objectFormat !== expected.objectFormat || current.branch !== expected.branch)) throw new Refused("会话的仓库或分支已经变了，请重新选版");
+          || current.objectFormat !== expected.objectFormat || input.source !== "change" && current.branch !== expected.branch)) throw new Refused("会话的仓库或分支已经变了，请重新选版");
       const baseline = current.base ?? (current.parents.length === 1 ? current.parents[0] : undefined);
       if (!baseline && current.parents.length > 1) throw new Refused("这次合并有多个父提交，请指定比较基线");
       if (baseline) {

@@ -109,9 +109,11 @@ export async function readRemoteFacts(value: unknown, options: RemoteFactsOption
     if (got.kind !== "local") return fail("unknown");
     const { root, gitDir, commonDir, branch, head, objectFormat } = got.facts;
     const identity = { root, gitDir, commonDir, branch, head, objectFormat };
-    if (!observeOnly && (branch !== ref || (!resolveOnly && head !== oid))) return fail("changed");
+    if (resolveOnly && branch !== ref) return fail("changed");
     const git = gitAt(root, gitDir, options.signal);
     await git(["check-ref-format", ref], "denied");
+    // 要推的是点名的那个提交，它在这个分支上就行。后来又提交了、切到别的分支了都不碍事。
+    if (!observeOnly && !resolveOnly && !await git(["merge-base", "--is-ancestor", oid, ref], "changed", true)) return fail("changed");
     const get = async (key: string) => (await git(["config", "--null", "--get-all", key], "unknown", true))
       ?.toString("utf8").split("\0").slice(0, -1) ?? [];
     const writes = await get(`remote.${remoteName}.pushurl`);
@@ -129,7 +131,8 @@ export async function readRemoteFacts(value: unknown, options: RemoteFactsOption
     const remoteBefore = await tip(address, ref, options);
     if (observeOnly) return { ok: true, target, identity, remoteBefore };
     if (existsSync(join(gitDir, "shallow"))) return fail("missingObject");
-    if (remoteBefore && !await git(["merge-base", "--is-ancestor", remoteBefore, oid], "missingObject", true)) {
+    // 远端那个提交本地没有，就是别人推了新的。
+    if (remoteBefore && (!await git(["cat-file", "-e", remoteBefore], "missingObject", true) || !await git(["merge-base", "--is-ancestor", remoteBefore, oid], "missingObject", true))) {
       return { ok: true, target, identity, remoteBefore, range: [], fastForward: false };
     }
     const list = async (start: string | null) => {
@@ -141,8 +144,8 @@ export async function readRemoteFacts(value: unknown, options: RemoteFactsOption
       return range;
     };
     const range = await list(remoteBefore);
-    if (originOid && !await git(["merge-base", "--is-ancestor", originOid, oid], "missingObject", true)) return fail("changed");
-    const authorRange = originOid ? await list(originOid) : undefined;
+    // 只有老中枢还拿它对范围。开工时的提交被改写过就不给，那边自己会停。
+    const authorRange = originOid && await git(["merge-base", "--is-ancestor", originOid, oid], "missingObject", true) ? await list(originOid) : undefined;
     return { ok: true, target, identity, remoteBefore, range, authorRange, fastForward: true };
   } catch (error) { return { ok: false, reason: error instanceof InspectionError ? error.reason : "unknown" }; }
 }

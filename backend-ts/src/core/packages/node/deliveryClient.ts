@@ -3,6 +3,7 @@ import type { EffectReceipt, EffectPlan, EffectSource, EffectStart, EffectsOptio
 import type { Projects } from "../projects/book.ts";
 import { Refused } from "../../turn.ts";
 import { INSPECT_TIMEOUT, type InspectResult } from "./deliveryWire.ts";
+import { HANDOVER, type HandoverAsk, type HandoverFields, type HandoverResult, isHandoverResult } from "./handover.ts";
 import type { About, Hands } from "./hands.ts";
 import type { RemoteFacts } from "./remoteFacts.ts";
 import {
@@ -57,15 +58,26 @@ export function deliveryClient(options: Options) {
     return response;
   }
   const planArgs = (plan: EffectPlan) => ({ v: 1, plan, block: options.block() });
+  /** 只看提交。没连着、没回音的都算 offline，等连上再问。 */
+  async function handover(target: ChangeTarget, fields: HandoverFields = {}): Promise<HandoverResult> {
+    const ask: HandoverAsk = { v: 1, nodeId: target.nodeId, cwd: target.cwd, ...fields, block: options.block() };
+    if (target.nodeId === "local") return options.hands().handover(ask);
+    const about = options.connection(target.nodeId)?.about;
+    if (!about) return { ok: false, reason: "offline" };
+    if (!about.delivery?.handover) throw new Refused(`${options.resolve(target.nodeId, target.cwd)?.machine ?? "那台电脑"} 上的玄武是老版本，先更新那台再派改代码的活`);
+    const got = await send(target.nodeId, HANDOVER, ask);
+    return isHandoverResult(got, ask) ? got : { ok: false, reason: got === undefined ? "offline" : "unknown" };
+  }
   return {
-    guard,
+    guard, handover,
     async preflight(target: ChangeTarget, before: ChangeFacts) {
       const profile = profileOf(target.nodeId, before.root, before.branch);
       if (!profile || !before.head || profile.ref !== before.branch || profile.trigger !== "none" && !profile.riskAcknowledged) return undefined;
       const found = await remoteFacts(target, { remoteName: profile.remoteName, ref: profile.ref, oid: before.head, expectedTargetKey: profile.targetKey });
-      if (!found.ok || found.remoteBefore === undefined || found.identity.root !== before.root || found.identity.branch !== before.branch ||
+      if (!found.ok || found.remoteBefore === undefined || found.identity.root !== before.root ||
         found.identity.gitDir !== before.gitDir || found.identity.commonDir !== before.commonDir) return undefined;
-      return { profile, remoteBefore: found.remoteBefore };
+      const { remoteBefore, range, fastForward } = found;
+      return { profile, remoteBefore, range, fastForward };
     },
     async resolve(project: number, remoteName: string) {
       const place = options.projects()?.place(project), nodeId = place && options.device(place.machine);
@@ -96,6 +108,7 @@ export function deliveryClient(options: Options) {
           if (!isEffectObservation(found) || found.target.targetKey !== profile.targetKey || found.target.ref !== profile.ref) throw new Refused("原电脑没核实到这次交付的范围");
           return found;
         },
+        look: handover,
         async prepare(plan) {
           if (plan.nodeId === "local") return options.hands().prepareEffect(plan);
           const found = await send(plan.nodeId, EFFECT_PREPARE, planArgs(plan), 2 * INSPECT_TIMEOUT);

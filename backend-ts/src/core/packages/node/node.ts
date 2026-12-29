@@ -10,6 +10,7 @@ import { type Coder, MOST } from "../code.ts";
 import type { FileRules } from "../files.ts";
 import type { Ask } from "../remote/ear.ts";
 import { type HandsOptions, openHands } from "./hands.ts";
+import { HANDOVER } from "./handover.ts";
 import { INSPECT_METHOD, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
 import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewQuery, isReviewStart } from "./deliveryReviewWire.ts";
 import { CHANGE_START, CHANGE_STATUS, CHANGE_STOP, isChangeStart, isChangeQuery } from "./deliveryChangeWire.ts";
@@ -94,6 +95,10 @@ export async function startNode(o: NodeOptions) {
     async [INSPECT_METHOD](params, agent) {
       if (isInspectAsk(params) && params.nodeId !== agent.nodeId) return inspectFailure(inspectLink(params), "denied");
       return hands.inspectTarget(params, trace, undefined, ownRules());
+    },
+    async [HANDOVER](params, agent) {
+      if ((params as { nodeId?: unknown }).nodeId !== agent.nodeId) throw new Error("取证的设备对不上");
+      return await hands.handover(params, trace, ownRules());
     },
     async [REVIEW_START](params, agent) {
       if (!isReviewStart(params) || params.link.nodeId !== agent.nodeId) throw new Error("评审的编号或设备对不上");

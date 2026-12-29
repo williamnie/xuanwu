@@ -1,9 +1,8 @@
 import type { Core } from "../../core.ts";
 import { subjectVersion } from "../../subjects.ts";
-import { Refused } from "../../turn.ts";
 import { askBeforeShip } from "./changeRequest.ts";
-import { factsKey, viewFacts } from "./changeEvidence.ts";
-import type { ChangeFacts, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
+import type { Candidate } from "./changeEvidence.ts";
+import type { ChangeFacts, ChangeTarget } from "./changeTypes.ts";
 import type { EffectKind, EffectPlan, EffectSource, ReleaseProfile } from "./effectTypes.ts";
 
 type Prior = {
@@ -12,16 +11,14 @@ type Prior = {
   baseline_json: string; profile_json: string; receipt_json: string;
 };
 type History = { source_json: string; local_reason: string | null };
-type Candidate = ChangeFacts & { paths: string[]; mixed: string[] };
 export interface ResultExtension {
   source: EffectSource;
-  recheck(): Promise<void>;
   commit(): boolean;
 }
 
-/** 本地交付后再次要求推送。旧验收保留在原版，另存这次只读重核的依据。 */
+/** 本地交付后再次要求推送。推的还是验过的那个提交，中间目录里又改了什么、又提交了什么都不碍事；提交还在不在，出卡时会再看。 */
 export class ResultExtensions {
-  constructor(private readonly core: Core, private readonly transport: ChangeTransport) {
+  constructor(private readonly core: Core) {
     core.store.run(`create table if not exists delivery_extensions (
       delivery_id text not null, rev integer not null, parent_version text not null, local_reason text,
       parent_json text not null, source_json text not null, primary key(delivery_id,rev)
@@ -63,8 +60,9 @@ export class ResultExtensions {
     const candidate = JSON.parse(row.snapshot_json) as Candidate, baseline = JSON.parse(row.baseline_json) as ChangeFacts;
     const author = JSON.parse(row.receipt_json) as { agent?: string; thread?: string };
     const { profile } = JSON.parse(row.profile_json) as { profile: ReleaseProfile };
-    if (!author.thread || !author.agent || !baseline.head || !candidate.head || baseline.head === candidate.head
-      || candidate.dirty.length || candidate.mixed.length || !candidate.paths.length) return undefined;
+    const { commits } = candidate;
+    if (!author.thread || !author.agent || !baseline.head || !candidate.head || candidate.mixed?.length
+      || !retry && (commits ? !commits.length : baseline.head === candidate.head)) return undefined;
     const { root, gitDir, commonDir, branch, objectFormat, head: oid } = candidate;
     const revision = row.rev + 1, version = subjectVersion([id, row.rev, row.version]);
     const source: EffectSource = {
@@ -75,26 +73,19 @@ export class ResultExtensions {
       askBeforeShip: input.askBeforeShip ?? askBeforeShip(input.original),
       author: { agent: author.agent, thread: author.thread, jobRef: `J${row.job_id}` },
     };
-    return { version, source, row, candidate };
+    return { version, source, row };
   }
 
   prepare(id: string, version: string, kind: EffectKind): ResultExtension | undefined {
     const offer = this.offer(id, kind);
     if (!offer || offer.version !== version) return undefined;
-    const { source, row, candidate } = offer, { store, clock } = this.core;
-    const unchanged = () => this.offer(id, kind)?.version === version;
+    const { source, row } = offer, { store, clock } = this.core;
     return {
       source,
-      recheck: async () => {
-        if (!unchanged()) throw new Refused("本地交付已经变了，请重新打开");
-        const seen = viewFacts(await this.transport.inspectTarget({ v: 1, deliveryId: id, rev: source.rev, attemptId: source.attemptId,
-          nodeId: source.nodeId, cwd: source.cwd, block: [], kind: "local", includeDirty: true }));
-        if (this.core.dead || !unchanged() || factsKey(seen) !== factsKey(candidate)) throw new Refused("待交付的本地版本已经变了，请重新验收");
-      },
       commit: () => {
-        if (!unchanged()) return false;
+        if (this.offer(id, kind)?.version !== version) return false;
         const now = clock.now();
-        if (!store.run(`update deliveries set rev=?,version=version+1,phase='ready',attempt_id=?,candidate_id=?,outcome_json=null,reason=?,updated_at=?
+        if (!store.run(`update deliveries set rev=?,version=version+1,phase='ready',attempt_id=?,candidate_id=?,reason=?,updated_at=?
           where delivery_id=? and rev=? and version=? and phase=?`, source.rev, source.attemptId, source.candidateId,
           kind === "push" ? "已重新核对本地版本，等批准推送" : "已重新核对版本和远端，等批准上线", now, id, row.rev, row.version, row.phase)) return false;
         const check = this.core.jobs.reserve("delivery_check", "重新核对待推的本地版本", { todo: source.todoId, byOwner: true });
