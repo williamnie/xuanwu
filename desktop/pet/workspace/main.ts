@@ -17,7 +17,7 @@ import { takeoverResultPanel } from "../../../backend-ts/src/core/web/takeover.t
 import { itemOf, waitingCount } from "../../../backend-ts/src/core/web/homeRows.ts";
 import { workspaceMatches } from "../../../backend-ts/src/core/web/workspace.ts";
 import { connect, ask, post, item, problem, report } from "./client.ts";
-import { activity, action, mini, spacer, logo, projects, issues, directory, row, petPanel, pet, view } from "./views.ts";
+import { activity, action, mini, spacer, logo, projects, issues, directory, row, petPanel, view } from "./views.ts";
 import { searchHistory } from "./history.ts";
 import { messages, requests, desk } from "./chat.ts";
 
@@ -105,15 +105,6 @@ const results: Record<string, ReturnType<typeof reviewResultPanel>> = {
   followup: followupPanel(version, zone, go, stop),
   takeover: takeoverResultPanel(version, go, stop),
 };
-const rail = tag(
-  "div",
-  "rail",
-  {},
-  mini("任务与提醒", "list-checks", () => go("home")),
-  mini("查看记忆", "notebook-text", () => go("settings/memory")),
-  mini("唤起桌宠", "message-circle-more", () => void pet({ action: "summon" }).catch(() => report("无法唤起桌宠"))),
-  mini("桌宠设置", "settings", () => go("pet")),
-);
 const top = tag("div", "line nav-head"),
   tabs = tag("div", "mode"),
   links = tag("div", "links"),
@@ -156,7 +147,7 @@ const panels = [
   ...Object.values(results).map((x) => x.root),
 ];
 const offline = tag("section", "directory");
-main.append(switcher, back, simulation, problem, ...panels, offline, rail, relatedJobs, desk, chat.bottom);
+main.append(switcher, back, simulation, problem, ...panels, offline, relatedJobs, desk, chat.bottom);
 details.append(board.side);
 root.append(nav, backdrop, main, details);
 const systemTheme = matchMedia("(prefers-color-scheme:dark)");
@@ -369,7 +360,7 @@ function render() {
   root.classList.toggle("guide", !!s.onboarding);
   navigation(page);
   const isChat = page === "chat";
-  rail.hidden = chat.bottom.hidden = !isChat;
+  chat.bottom.hidden = !isChat;
 
   const mode = settingsRoute(route, s);
   settings.show(s, mode, undefined, route);

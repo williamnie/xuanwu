@@ -201,7 +201,6 @@
     z-index: 23;
     border-radius: 0;
   }
-  .rail,
   .project-legend {
     display: none;
   }
@@ -410,7 +409,7 @@
 .related-jobs {
   flex: none;
   max-height: 17vh;
-  margin: 0 50px 0 14px;
+  margin: 0 14px;
   overflow: auto;
 }
 .related-jobs .desk-row {
