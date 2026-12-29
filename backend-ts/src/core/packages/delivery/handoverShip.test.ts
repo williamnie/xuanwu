@@ -143,6 +143,50 @@ test("先在本地弄好，过后才说推上去：中间主人又提交、又�
   expect(x.remote()).toBe(mine);
 });
 
+for (const [when, trigger] of [["验收以前", "none"], ["点推送以前", "none"], ["点推送以前", "manual"]] as const)
+  test(`${when}主人自己已经推上去了：不再推一遍，${trigger === "none" ? "算做完" : "改成只差上线"}`, async () => {
+    const x = await open({ ai: usual, trigger });
+    await x.ask(trigger === "none" ? PUSH : DEPLOY, { then: trigger === "none" ? "push" : "deploy" });
+    await x.done();
+    const push = () => x.repo.git("push", "-q", "origin", REF);
+    if (when === "验收以前") {
+      x.repo.write("later.txt", "主人接着写的\n");
+      x.repo.commit("主人后来的提交", "later.txt");
+      push();
+    }
+    const over = await x.accept();
+    if (when === "点推送以前") {
+      expect(over.phase).toBe("ready");
+      push();
+      await expect(x.offer("push")).rejects.toThrow("不用再推");
+    }
+    expect(x.pushed).toHaveLength(0);
+    if (trigger === "none") { expect(x.now()?.phase).toBe("delivered"); expect(x.now()?.reason).toContain("不用再推"); return; }
+    expect(await x.approve(await x.offer("deploy"))).toMatchObject({ verified: "pass" });
+    expect(x.online.version).toBe(x.repo.head());
+  });
+
+test("主人说过验过就推，可是推不得：不出卡，另外告诉他为什么没推", async () => {
+  const x = await open({ ai: ({ repo }) => { repo.edit(); repo.write("deploy.pem", `-----BEGIN ${"PRIVATE"} KEY-----\nZmFrZQ==\n`); return `好了\n提交：${repo.commit("写明单位", "export.txt", "deploy.pem")}`; } });
+  await x.ask(`在 ${x.repo.path} 写明导出时间的单位，修好就推 origin/main，不用再问我。`, { then: "push", task: TASK }, x.phone.id);
+  await x.accept();
+  const said = () => String(x.b.core.store.get("select body from inbox where key like 'effect-held:%'")?.body ?? "");
+  await x.until(() => expect(said()).toContain("deploy.pem"));
+  expect(said()).toContain("这次没推");
+  expect(x.pushed).toHaveLength(0);
+});
+
+test("有一条没验的：推的那张卡上写着，推完给玄武的结果里也写着", async () => {
+  const x = await open({ ai: usual });
+  await x.ask(PUSH, { then: "push" });
+  const over = await x.accept("unknown", "要在真机上看");
+  expect(over.reason).toStartWith("还有 1 条没验");
+  const plan = await x.offer("push");
+  expect(plan.text).toMatch(/还没验的：.*要在真机上看/);
+  expect(await x.approve(plan)).toMatchObject({ verified: "pass" });
+  expect(x.shipped()).toMatch(/已推送.*还没验的：.*要在真机上看/);
+});
+
 test("没有新提交的，要推也没有可推的：照它说的原因停下，不把别的提交顶上去", async () => {
   const x = await open({ ai: ({ repo }) => { repo.edit(); return "改好了\n没提交：提交前的检查被 draft.js 拦住，没绕过"; } });
   await x.ask(PUSH, { then: "push" });
@@ -283,4 +327,5 @@ test("没登记怎么上线的项目，说了上线也只能推，结果里直�
   await x.approve(await x.offer("push"));
   await x.until(() => expect(x.now()?.phase).not.toBe("ready"));
   expect(x.now()?.reason).toContain("没上线");
+  expect(x.shipped()).toContain("没上线");
 });

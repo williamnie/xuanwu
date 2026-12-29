@@ -100,7 +100,7 @@ for (const source of ["chat", "issue"] as const) test(`${source} 的修改没拿
   if (source === "issue") expect((issues.page!.view() as Board).issues[0].status).toBe("doing");
 });
 
-test("明确不提交时按未提交内容取证，保留旧提交", async () => {
+test("明确不提交时不多出提交，说得出目录里改了哪个文件", async () => {
   const { opened, cwd, git, base, starts } = await open({ commit: false });
   const task = "修复导出时间；这次不要提交";
   opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
@@ -108,7 +108,7 @@ test("明确不提交时按未提交内容取证，保留旧提交", async () =>
   await wait(() => {
     opened.core.tick();
     expect(opened.core.changes!.forJob(1)).toMatchObject({
-      phase: "checking", limit: "local", candidate: { head: base, dirty: [expect.objectContaining({ path: "export.txt", kind: "file" })] },
+      phase: "checking", limit: "local", candidate: { head: base, commits: [], leftovers: ["export.txt"] },
     });
   });
   expect(git("rev-parse", "HEAD")).toBe(base);
@@ -141,7 +141,7 @@ test("主人要推送，真实推送会不会上线还没核清时，编辑阶�
   expect(starts).toHaveLength(0);
 });
 
-test("缺退出码不能盖验收章，原候选的真实通过证据才可交回本地结果", async () => {
+test("检查没有退出码的照实写给玄武，验不验得过由它判断；别的版本、别处的检查编号不收", async () => {
   for (const code of [null, 0]) {
     const { opened, cwd } = await open({ ran: { command: "bun test ./export.test.ts", code } });
     try {
@@ -152,20 +152,17 @@ test("缺退出码不能盖验收章，原候选的真实通过证据才可交�
         opened.core.tick();
         expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "checking", evidence: [{ exitCode: code }] });
       });
-      const change = opened.core.changes!.forJob(1)!;
-      const check = { deliveryId: change.deliveryId, rev: change.rev, candidateId: change.candidateId!, attemptId: change.attemptId,
-        items: [{ requirementId: "r1", verdict: "pass" as const, refs: [change.evidence[0].id], reason: "导出测试通过，覆盖时间说明" }] };
-      expect(() => opened.core.changes!.check({ ...check, candidateId: "另一个版本" }, change.attemptId)).toThrow();
-      if (code === null) {
-        expect(() => opened.core.changes!.check(check, change.attemptId)).toThrow("退出码");
-        expect(opened.core.changes!.forJob(1)?.phase).toBe("checking");
-      } else {
-        opened.core.changes!.check(check, change.attemptId);
-        await wait(() => {
-          opened.core.tick();
-          expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "delivered", limit: "commit" });
-        });
-      }
+      const change = opened.core.changes!.forJob(1)!, { id } = change.evidence[0];
+      const check = (refs: number[], candidateId = change.candidateId!) => opened.core.changes!.check({ deliveryId: change.deliveryId, rev: change.rev, candidateId, attemptId: change.attemptId,
+        items: [{ requirementId: "r1", verdict: "pass", refs, reason: "导出测试通过，覆盖时间说明" }] }, change.attemptId);
+      expect(() => check([id], "另一个版本")).toThrow();
+      expect(() => check([id + 100])).toThrow("编号");
+      expect(opened.core.changes!.forJob(1)?.phase).toBe("checking");
+      check([id]);
+      await wait(() => {
+        opened.core.tick();
+        expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "delivered", limit: "commit" });
+      });
     } finally {
       opened.dispose();
       nodes?.close();
@@ -190,8 +187,8 @@ test("看板模型不能凭一段自报结束，主人亲手结单保留手工�
   expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "manual", evidence: [] });
 });
 
-test("实际通过的测试不能覆盖测试之后又变了的内容", async () => {
-  const { opened, cwd } = await open({ ran: { command: "bun test ./export.test.ts", code: 0 }, changeAfterTest: true });
+test("测试跑过以后又改了一笔才提交，不拿先后挡着，验的是最后提交的那一版", async () => {
+  const { opened, cwd, git } = await open({ ran: { command: "bun test ./export.test.ts", code: 0 }, changeAfterTest: true });
   const task = "修好导出时间；验收：检查导出测试";
   opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
   await opened.pass(6);
@@ -200,10 +197,12 @@ test("实际通过的测试不能覆盖测试之后又变了的内容", async ()
     expect(opened.core.changes!.forJob(1)).toMatchObject({ phase: "checking", evidence: [{ exitCode: 0 }] });
   });
   const change = opened.core.changes!.forJob(1)!;
-  expect(() => opened.core.changes!.check({
+  expect(change.candidate).toMatchObject({ head: git("rev-parse", "HEAD"), commits: [{ subject: "C", paths: ["export.txt"] }] });
+  opened.core.changes!.check({
     deliveryId: change.deliveryId, rev: change.rev, candidateId: change.candidateId!, attemptId: change.attemptId,
-    items: [{ requirementId: "r1", verdict: "pass", refs: [change.evidence[0].id], reason: "测试确实通过过" }],
-  }, change.attemptId)).toThrow("不是待交付版本");
+    items: [{ requirementId: "r1", verdict: "pass", refs: [change.evidence[0].id], reason: "看过最后的改动，也跑过测试" }],
+  }, change.attemptId);
+  await wait(() => { opened.core.tick(); expect(opened.core.changes!.forJob(1)?.phase).toBe("delivered"); });
 });
 
 test("实际失败的验收交回同一作者，修后重验，第三次失败停住", async () => {
@@ -253,48 +252,33 @@ test("全停把已经改完但还在验收的事也冻结，重启后旧验收�
   expect(starts).toHaveLength(1);
 });
 
-test("每个指定的测试文件都要有对应回执，不能拿导出测试替导入验收", async () => {
+test("点名要跑的测试有一个没跑，那一条写没验，结果里先说还有一条没验", async () => {
   const { opened, cwd } = await open({ ran: { command: "bun test ./export.test.ts", code: 0 } });
   const task = "修复导入和导出\n## 验收标准\n- 运行 export.test.ts\n- 运行 import.test.ts";
   opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
   await opened.pass(6);
   const changes = opened.core.changes!;
   await wait(() => { opened.core.tick(); expect(changes.forJob(1)?.phase).toBe("checking"); });
-  const view = changes.forJob(1)!;
-  expect(view.requirements).toHaveLength(2);
-  expect(() => changes.check({
+  const view = changes.forJob(1)!, check = (ids: string[]) => changes.check({
     deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
-    items: view.requirements.map(one => ({ requirementId: one.id, verdict: "pass", refs: [view.evidence[0].id], reason: "测试通过" })),
-  }, view.attemptId)).toThrow("import.test.ts");
-  expect(changes.forJob(1)?.phase).toBe("checking");
+    items: ids.map((requirementId, i) => i ? { requirementId, verdict: "unknown", refs: [], reason: "没跑" } : { requirementId, verdict: "pass", refs: [view.evidence[0].id], reason: "跑过" }),
+  }, view.attemptId);
+  expect(view.requirements).toHaveLength(2);
+  expect(() => check(["r1"])).toThrow();
+  check(["r1", "r2"]);
+  await wait(() => { opened.core.tick(); expect(changes.forJob(1)?.phase).toBe("delivered"); });
+  expect(changes.forJob(1)?.reason).toStartWith("还有 1 条没验：运行 import.test.ts（没跑）");
 });
 
-test("不同要求按实际检查分配证据，重复跑同一命令和帮助页不能增加覆盖", async () => {
-  const { checkCoverage } = await import("./changeChecks.ts");
-  const requirements = [{ id: "a", text: "导出" }, { id: "b", text: "导入" }];
-  const records = ["bun test export.test.ts", "bun test export.test.ts", "bun test --help", "bun test import.test.ts"]
-    .map((command, id) => ({ id: id + 1, command, exitCode: 0, coversCandidate: true }));
-  const check = (refs: number[][]) => checkCoverage(requirements, records, requirements.map((one, i) =>
-    ({ requirementId: one.id, verdict: "pass", refs: refs[i], reason: one.text })));
-  expect(() => check([[1], [2, 3]])).toThrow();
-  expect(() => check([[1, 4], [1]])).not.toThrow();
-  expect(() => check([[1], [1]])).toThrow();
-  requirements[0].text = "export.test.ts";
-  requirements[1].text = "import.test.ts";
-  records[0].command = "bun test export.test.ts import.test.ts";
-  expect(() => check([[1], [1]])).not.toThrow();
-  records[0].command = "bun test export.test.ts # import.test.ts";
-  expect(() => check([[1], [1]])).toThrow();
-});
-
-for (const missed of [true, false]) test(`独立复查有未核实的要求时不交付，作者已有的运行证据仍有效 ${missed}`, async () => {
-  const { opened, cwd } = await open({ ran: { command: "bun test export.test.ts", code: 0 }, unchecked: missed ? ["没能核实单位"] : [] });
+for (const missed of [true, false]) test(`独立复查有没看成的，照样收下，结果里先写没验 ${missed}`, async () => {
+  const { opened, cwd, git } = await open({ ran: { command: "bun test export.test.ts", code: 0 }, unchecked: missed ? ["没能核实单位"] : [] });
   const task = "修好并独立复查，验收：检查导出时间单位";
   opened.core.gate.request("job_code", { project: cwd, task }, await opened.turn("owner", task));
   await opened.pass(6);
   const changes = opened.core.changes!;
   await wait(() => { opened.core.tick(); expect(changes.forJob(1)?.phase).toBe("checking"); });
   const view = changes.forJob(1)!;
+  git("switch", "-qc", "other"); // 复查按提交号看，主人这时打开哪个分支都一样
   changes.check({ deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
     items: [{ requirementId: "r1", verdict: "pass", refs: [view.evidence[0].id], reason: "导出测试通过" }] }, view.attemptId);
   await wait(() => {
@@ -302,8 +286,9 @@ for (const missed of [true, false]) test(`独立复查有未核实的要求时�
     expect(["blocked", "delivered"]).toContain(changes.forJob(1)!.phase);
   });
   const result = changes.forJob(1)!;
-  expect(result.phase).toBe(missed ? "blocked" : "delivered");
-  if (missed) expect(result.reason).toContain("没能核实单位");
+  expect(result.phase).toBe("delivered");
+  if (missed) expect(result.reason).toMatch(/^还有 1 条没验：.*没能核实单位/);
+  else expect(result.reason).toStartWith("验过了");
 }, 12_000);
 
 for (const [words, limit] of [
@@ -336,8 +321,8 @@ for (const commit of [false, true]) test(`补做验收从第一次开工算起�
   for (const job of [1, 2]) {
     await wait(() => { core.tick(); expect(["checking", "blocked"]).toContain(changes.forJob(job)?.phase ?? ""); });
     const view = changes.forJob(job)!;
-    expect(view.candidate?.mixed).toEqual([]);
     expect(view.phase).toBe("checking");
+    expect(view.candidate).toMatchObject(commit ? { commits: Array(job).fill({ subject: "B" }), others: [], leftovers: [] } : { head: base, commits: [], leftovers: ["export.txt"] });
     ran.code = 0;
     changes.check({ deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
       items: [{ requirementId: "r1", verdict: job === 1 ? "fail" : "pass", refs: [view.evidence[0].id], reason: "导出单位检查" }] }, view.attemptId);

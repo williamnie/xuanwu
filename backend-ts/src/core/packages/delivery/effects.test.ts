@@ -5,6 +5,8 @@ import type { Worker } from "../../package.ts";
 import { buildTools } from "../../tools.ts";
 import { subjectsOf } from "../../subjects.ts";
 import type { EffectObservation, EffectPlan, EffectSource, ReleaseObservation, ReleaseProfile } from "./effectTypes.ts";
+import type { HandoverFields } from "../node/handover.ts";
+import { fakeHandover } from "./handoverFixture.ts";
 
 const A = "a".repeat(40), P = "c".repeat(40), B = "b".repeat(40);
 const target = { targetKey: "e".repeat(64), displayAddress: "https://example.invalid/fixture", ref: "refs/heads/main" };
@@ -29,10 +31,12 @@ async function open(trigger: ReleaseProfile["trigger"] = "none") {
   let preparing: (() => void) | undefined;
   let originalPlan: EffectPlan | undefined;
   const writes: Array<Parameters<Worker["start"]>[0]> = [];
+  const look = (fields?: HandoverFields) => fakeHandover(source.repository, [{ oid: A }, { oid: P, subject: "主人早先的" }, { oid: B, subject: "写明单位" }], fields);
   const world: Bench = lab = await bench({
     changes: {
       changeTarget: () => ({ nodeId: source.nodeId, cwd: source.cwd }),
       changePreflight: async () => ({ profile, remoteBefore: facts.remoteBefore }),
+      changeHandover: async (_target, fields) => look(fields),
       inspectTarget: async input => ({ ...input as object, ok: true, v: 1, nodeId: "local", kind: "local", probeId: "fixture", observedAt: 1,
         facts: { ...source.repository, head: facts.head, recent: [], hasRemote: true,
           dirty: writes.length ? [{ index: ".", worktree: "M", path: "export.md", kind: "file", mode: "100644", digest: "f".repeat(64) }] : [] } }),
@@ -51,6 +55,7 @@ async function open(trigger: ReleaseProfile["trigger"] = "none") {
       profile: () => profile,
       trusted: id => id === "phone-fixture" && counters.trusted,
       facts: async () => facts,
+      look: async (_source, fields) => look(fields),
       prepare: async plan => {
         originalPlan = plan;
         preparing?.();
@@ -72,12 +77,20 @@ async function open(trigger: ReleaseProfile["trigger"] = "none") {
   return { world, writes, plan, facts, source, profile, counters, release(got: ReleaseObservation) { release = got; }, duringPrepare(work: () => void) { preparing = work; } };
 }
 
-test("有额外出站提交就不出批准卡", async () => {
+test("底下压着别的提交，卡上列清楚哪个不是这次改的，点了才一起推", async () => {
   const { world, plan, facts, counters } = await open();
   facts.range = [P, B];
-  await expect(plan()).rejects.toThrow("出站");
-  expect(world.core.gate.open()).toHaveLength(0);
+  await plan();
+  const [card, ...rest] = world.core.gate.open(), said = world.core.gate.preview(card);
+  expect(rest).toHaveLength(0);
+  expect(said).toContain("推出去 2 个提交");
+  expect(said).toContain(`${P} 主人早先的（不是这次改的`);
+  expect(said).toContain(`${B} 写明单位`);
+  expect(said).not.toContain("写明单位（不是");
   expect(counters.push).toBe(0);
+  expect(world.core.gate.approve(card.id, "phone-fixture")).toBe(true);
+  await world.settle();
+  expect(counters.push).toBe(1);
 });
 
 test("网页不能批准，设备双点只推一次，再按实际分支验证", async () => {

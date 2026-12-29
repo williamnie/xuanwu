@@ -78,7 +78,7 @@ for (const [machine, revoke, extend, automatic, deployExisting, escaped, claude]
       git(repo, "add", "export.md");
       git(repo, "commit", "-qm", "B");
       if (escaped) git(repo, "push", "origin", ref);
-      job.step({ thread: "author-of-export", ran: { command: "bun test export.test.ts", code: 0 }, said: "测试通过" });
+      job.step({ thread: "author-of-export", ran: { command: "bun test export.test.ts", code: 0 }, said: `测试通过\n提交：${git(repo, "rev-parse", "HEAD")}` });
     }
     return { done: Promise.resolve(), stop: async () => true };
   } };

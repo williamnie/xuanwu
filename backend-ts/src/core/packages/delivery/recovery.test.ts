@@ -162,14 +162,15 @@ test("看板的活额度用完回去排队，到点接着原来的对话做，�
   expect(x.asks).toHaveLength(1);
   await x.b.pass(240 * 60);
   await until(() => expect(["checking", "blocked"]).toContain(x.changes().forJob(2)?.phase ?? ""));
-  expect(x.changes().forJob(2)).toMatchObject({ phase: "checking", candidate: { mixed: [], paths: ["export.txt"] } });
+  expect(x.changes().forJob(2)).toMatchObject({ phase: "checking", candidate: { commits: [{ paths: ["export.txt"] }], others: [], leftovers: [], paths: ["export.txt"] } });
+  expect(x.asks[1].prompt).toContain("export.txt 是上一轮留下还没提交的");
   expect(x.asks[1].thread).toBe("看板这段");
   await until(() => expect(x.board()[0].status).toBe("doing"));
   const db = new Database(join(dir, "issues/issues.db"), { readonly: true });
   try { expect(db.query("select * from quota_wait").all()).toEqual([]); } finally { db.close(); }
 });
 
-test("额度用完留下的半截改动，接着做完也没提交的，不能当作做完", async () => {
+test("额度用完留下的半截改动，接着做完也没提交的，照实告诉玄武没有提交，也没说原因", async () => {
   const x = await open((ask, turn) => {
     ask.step({ thread: "看板这段", said: "好了" });
     if (turn > 1) return { done: Promise.resolve(), stop: async () => true };
@@ -179,7 +180,9 @@ test("额度用完留下的半截改动，接着做完也没提交的，不能�
   await x.press({ act: "create", project: x.cwd, goal: "修复导出时间", queue: true });
   await until(() => expect(x.board()[0].status).toBe("queued"));
   await x.b.pass(31 * 60);
-  await until(() => expect(x.changes().forJob(2)).toMatchObject({ phase: "blocked", reason: expect.stringContaining("还没提交") }));
+  await until(() => expect(x.changes().forJob(2)).toMatchObject({ phase: "checking", candidate: { commits: [], leftovers: ["export.txt"] } }));
+  const letter = String(x.b.core.store.get("select body from inbox where who='result' order by id desc limit 1")?.body);
+  for (const said of ["没有这件活的新提交", "也没说没提交的原因", "这段时间改过没提交的，说不准是谁改的：export.txt"]) expect(letter).toContain(said);
 });
 
 test("Claude 做的，验收没过也能接着改，接不上原对话时看得到之前的交代和结果", async () => {

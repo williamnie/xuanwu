@@ -93,7 +93,7 @@ test("受管改动只在指定节点开一次，丢启动回执且中枢重启�
   await until(() => expect(workspace.core.changes!.forJob(1)?.phase).toBe("checking"));
   const change = workspace.core.changes!.forJob(1)!;
   expect(change.candidate?.head).toBe(git(repo, "rev-parse", "HEAD"));
-  expect(change.evidence).toMatchObject([{ command: "bun test fixture.test.ts", exitCode: 0, coversCandidate: true }]);
+  expect(change.evidence).toMatchObject([{ command: "bun test fixture.test.ts", exitCode: 0 }]);
   expect(readFileSync(join(repo, "file.md"), "utf8")).toBe("B");
   expect(starts).toBe(1);
 }, 20_000);
@@ -262,7 +262,7 @@ test("带图片的远端看板任务丢了开工回执仍能取证，补做收�
     const view = changes.forJob(job)!;
     expect(view.phase).toBe("checking");
     expect(view.evidence).toHaveLength(1);
-    expect(view.evidence[0]).toMatchObject({ coversCandidate: true, exitCode: job === 1 ? 1 : 0 });
+    expect(view.evidence[0]).toMatchObject({ exitCode: job === 1 ? 1 : 0 });
     const run = starts[job - 1];
     expect(run.images).toHaveLength(1);
     expect(run.images![0].startsWith(join(dir, "node/work/"))).toBe(true);

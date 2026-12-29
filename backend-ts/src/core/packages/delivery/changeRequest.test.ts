@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { checkCoverage, testCommand } from "./changeChecks.ts";
+import { testCommand } from "./changeChecks.ts";
 import { changeScope, parseTask } from "./changeRequest.ts";
 
 test("只是提到推送、部署的修改照样能派，单独一句的对外要求摘出去", () => {
@@ -31,15 +31,4 @@ test("常见写法的检查命令都认；看不出结果的照样不认", () =>
     "CI=1 bun test", "timeout 300 bun test", "bun test 2>&1", "bun test 2>&1 && go test -v ./...", "bun run lint && bun test"]) expect(testCommand(command), command).toBe(true);
   for (const command of ["bun test --help", "bun test | tail", "bun test; true", "bun test || true", "echo ok && true", "cd app", "bun test && rm -rf x", "bash -lc 'bun test | tail -5'",
     "bun test $(cat x)", "bunx tsc --version", "npm run build", "npm install", "bun test > out.txt", "bunx tsc --init", "bun test # x"]) expect(testCommand(command), command).toBe(false);
-});
-
-test("在子目录里跑的点名测试对得上；外面套一层壳不算另一次检查", () => {
-  const items = (...refs: number[][]) => refs.map((one, i) => ({ requirementId: `r${i}`, verdict: "pass" as const, refs: one, reason: "过了" }));
-  const record = (id: number, command: string) => ({ id, command, exitCode: 0, coversCandidate: true });
-  const named = [{ id: "r0", text: "跑 backend-ts/src/a.test.ts" }];
-  expect(() => checkCoverage(named, [record(1, "/bin/zsh -lc 'cd backend-ts && bun test src/a.test.ts'")], items([1]))).not.toThrow();
-  expect(() => checkCoverage(named, [record(1, "cd /home/me/repo/backend-ts && bun test src/a.test.ts")], items([1]))).not.toThrow();
-  expect(() => checkCoverage(named, [record(1, "cd frontend && bun test src/a.test.ts")], items([1]))).toThrow("a.test.ts");
-  const two = [{ id: "r0", text: "导出" }, { id: "r1", text: "导入" }];
-  expect(() => checkCoverage(two, [record(1, "bun test"), record(2, "/bin/zsh -lc 'bun test'")], items([1], [2]))).toThrow("同一份测试回执");
 });

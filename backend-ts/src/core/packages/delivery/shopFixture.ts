@@ -170,6 +170,8 @@ export async function openShop(o: ShopOptions) {
     async accept(verdict: "pass" | "unknown" = "pass", reason?: string) { await self.done(); self.judge(verdict, reason); return await reach("delivered", "ready", "blocked"); },
     /** 收活时给玄武的信，和验收完的结果。 */
     letter: () => mail("change"), result: () => mail("change-result"),
+    /** 推完、上完以后给玄武的结果。 */
+    shipped: () => mail("effect"),
     /** 主人在手机上点“推上去”或“上线”，出一张要点头的卡。 */
     async offer(kind: EffectKind, scope?: string) {
       const id = now()!.deliveryId, version = changes().effectSource(id)?.version ?? effects().optionalDelivery(id)?.version;

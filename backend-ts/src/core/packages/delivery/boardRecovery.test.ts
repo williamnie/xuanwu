@@ -4,7 +4,9 @@ import { Type } from "typebox";
 import { Core } from "../../core.ts";
 import { bench, type Bench } from "../../exam/bench.ts";
 import { issuesPackage, type Board } from "../issues/issues.ts";
+import type { HandoverFields } from "../node/handover.ts";
 import type { ReleaseProfile } from "./effectTypes.ts";
+import { fakeHandover } from "./handoverFixture.ts";
 
 const a = "a".repeat(40), b = "b".repeat(40), ref = "refs/heads/main";
 const repository = { root: "/fixture", gitDir: "/fixture/.git", commonDir: "/fixture/.git", branch: ref, objectFormat: "sha1" as const };
@@ -19,6 +21,7 @@ async function ready(manual = false) {
     verify: { adapter: "fixture", resource: "dev", checks: ["export"] }, build: { paths: ["export.txt"] } } : basic;
   let head = a, pushes = 0;
   const preparing = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const look = (fields?: HandoverFields) => fakeHandover(repository, [{ oid: a }, ...(head === b ? [{ oid: b, subject: "改导出时间", paths: ["export.txt"] }] : [])], fields);
   world = await bench({
     packages: [{ id: "fake", actions: [], workers: [{
       name: "code", level: "change", params: Type.Object({}), description: "假执行器",
@@ -26,12 +29,12 @@ async function ready(manual = false) {
         head = b;
         job.progress("改导出时间");
         job.observe!({ agent: "codex", thread: "author", ran: { command: "bun test export.test.ts", code: 0 } });
-        job.finish(true, "改完了");
+        job.finish(true, `改完了\n提交：${b}`);
         return { stop: async () => 0 };
       },
     }] }],
     changes: {
-      changeTarget: () => ({ nodeId: "local", cwd: "~/repo" }), changePreflight: async () => ({ profile, remoteBefore: a }),
+      changeTarget: () => ({ nodeId: "local", cwd: "~/repo" }), changePreflight: async () => ({ profile, remoteBefore: a }), changeHandover: async (_target, fields) => look(fields),
       inspectTarget: async ask => {
         const base = { ok: true as const, v: 1 as const, nodeId: "local", probeId: "fixture", observedAt: 1 };
         const facts = { ...repository, head };
@@ -43,6 +46,7 @@ async function ready(manual = false) {
     effects: {
       source: id => world.core.changes?.effectSource(id), profile: () => profile, trusted: id => id === actor.id,
       facts: async () => ({ repository, target, head, range: [b], authorRange: [b], strictAuthor: true, fastForward: true, remoteBefore: pushes ? b : a }),
+      look: async (_source, fields) => look(fields),
       prepare: async () => {
         preparing.resolve();
         await resume.promise;

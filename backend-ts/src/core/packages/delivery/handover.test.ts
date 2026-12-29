@@ -121,6 +121,37 @@ test("它报的提交号对不上，照实告诉玄武，不拿别的提交顶�
   expect(x.letter()).toContain("对不上");
 });
 
+test("它照主人说的另开了一个分支：认那边的提交，信里写明在哪；要推就停下说这个分支没登记过", async () => {
+  const x = await open({ ai: round => { round.repo.git("switch", "-qc", "fix-unit"); return usual(round); } });
+  await x.ask(`${TASK}；另开一个分支改，推上去`, { then: "push" });
+  const seen = await x.done();
+  expect(seen.candidate).toMatchObject({ branch: "refs/heads/fix-unit", commits: [{ oid: x.repo.head() }] });
+  expect(x.letter()).toContain("提交在 fix-unit 上，开工时打开的是 main");
+  const over = await x.accept();
+  expect(over.phase).toBe("blocked");
+  expect(over.reason).toMatch(/没推：.*fix-unit/);
+  expect(x.remote()).toBe(x.first);
+});
+
+test("它提交到别的分支又切了回来：说清那个提交不在这里，不当成没什么可推的", async () => {
+  const x = await open({ ai: round => { round.repo.git("switch", "-qc", "side"); const said = usual(round); round.repo.git("switch", "-q", "main"); return said; } });
+  await x.ask(`${TASK}；推上去`, { then: "push" });
+  await x.done();
+  expect(x.letter()).toContain("对不上");
+  const over = await x.accept();
+  expect(over.phase).toBe("blocked");
+  expect(over.reason).toMatch(/它报的提交 .*不在 main 上.*没推/);
+});
+
+test("它的汇报写得很长，最后那行提交号也不会丢", async () => {
+  const x = await open({ ai: round => usual(round).replace("\n", `\n${"这一段写得很细。\n".repeat(2000)}`) });
+  await x.ask();
+  const seen = await x.done();
+  expect(seen.candidate).toMatchObject({ commits: [{ oid: x.repo.head() }] });
+  expect(seen.candidate?.unnamed).toBeUndefined();
+  expect(x.letter().length).toBeLessThan(8000);
+});
+
 test("它提交不了、说清了原因：玄武看得到原因和是哪个文件，结果写明没提交", async () => {
   const x = await open({ ai: ({ repo, ran }) => { repo.edit(); ran(); return "改好了\n没提交：提交前的检查被主人写到一半的 draft.js 拦住，没绕过"; } });
   await x.ask();
