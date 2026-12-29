@@ -1,7 +1,8 @@
 import type { AppAgentSessionSummary as Session } from "../../../backend-ts/src/app/appSessionContract.ts";
 import type { ProjectsView } from "../../../backend-ts/src/core/packages/projects/projects.ts";
 import { tag, paint, note, icon } from "../../../backend-ts/src/core/web/dom.ts";
-import { currentLanguage, t } from "../../../backend-ts/src/core/web/i18n.ts";
+import { bindButton, ui } from "./ui.ts";
+import { locale, localize, machineName, t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
 import { newSessionLabel, type StartGroup } from "./agentStart.ts";
 import {
@@ -61,9 +62,7 @@ export function agentSidebar(
   const rows = tag("div", "agent-rows agent-scroll");
   const input = tag("input", "", {
     type: "search",
-    placeholder: "搜索标题、项目或电脑",
     maxlength: "200",
-    "aria-label": "搜索对话",
   });
   function search(open: boolean) {
     bar.hidden = open;
@@ -87,29 +86,38 @@ export function agentSidebar(
       search(false);
     }
   };
-  const find = mini("搜索对话", "search", () => search(true));
+  const find = action("搜会话", () => search(true), "search");
+  const close = mini("", "x", () => search(false));
+  bindButton(find, () => ui("搜会话", "Search sessions"));
+  bindButton(close, () => ui("关闭搜索", "Close search"));
   const field = tag(
     "div",
     "line agent-search",
     { hidden: "" },
     icon("search", 14),
     input,
-    mini("关闭搜索", "x", () => search(false)),
+    close,
   );
-  const filter = mini("筛选对话", "list-filter", () => {});
+  const filter = mini("", "list-filter", () => {});
   const menu = tag("div", "agent-menu agent-scroll");
   const picker = popup(filter, menu);
-  const bar = tag("div", "line agent-tools", {}, "对话", spacer(), find, picker.wrap);
+  const bar = tag("div", "line agent-tools", {}, find, spacer(), picker.wrap);
   const active = tag("div", "agent-filters");
-  const list = tag("section", "agent-sidebar", { "aria-label": "Agent 对话" }, bar, field, active, rows);
+  const list = tag("section", "agent-sidebar", {}, bar, field, active, rows);
+  localize(() => {
+    list.setAttribute("aria-label", ui("Agent 对话", "Agent sessions"));
+    input.placeholder = ui("搜索标题、项目或电脑", "Title, project or computer");
+    input.setAttribute("aria-label", ui("搜会话", "Search sessions"));
+    filter.setAttribute("aria-label", ui("筛选会话", "Filter sessions"));
+  });
 
   function thread(s: Session) {
     const id = targetOf(s);
     const fresh = unread.has(id);
     const running = s.open && s.busy && !s.asking;
-    const state = s.asking ? "等你回复" : running ? "运行中" : !s.open ? "已结束" : "";
+    const state = s.asking ? ui("等你回复", "Needs your reply") : running ? ui("运行中", "Running") : !s.open ? ui("已结束", "Ended") : "";
     const title = s.title || s.summary || agentName(s.agent);
-    const label = [title, fresh && (currentLanguage() === "zh" ? "未读" : "Unread"), agentName(s.agent), s.machine, state, new Date(s.last_active_at).toLocaleString()]
+    const label = [title, fresh && ui("未读", "Unread"), agentName(s.agent), machineName(s.machine), state, new Date(s.last_active_at).toLocaleString(locale())]
       .filter(Boolean)
       .join(" · ");
     const b = action(label, () => go("remote/" + encodeURIComponent(id)), "", "agent-thread");
@@ -132,28 +140,30 @@ export function agentSidebar(
 
   function draw() {
     const machines = machineOptions(sessions ?? []);
+    for (const [id, name] of machines) machines.set(id, machineName(name));
     const sources = new Map(sessions?.map((s) => [machineOf(s), sourceOf(s)]));
     const all = projects()?.projects.filter((p) => !p.hidden) ?? [];
     const options = new Map(all.map((p) => [String(p.id), p.name]));
-    if (options.size) options.set("other", "未关联项目");
+    if (options.size) options.set("other", ui("未关联项目", "No linked project"));
     if (!options.has(project)) project = "";
     if (machines.size < 2 || !machines.has(machine)) machine = "";
     const filters = [
       {
-        label: "来源电脑",
+        label: ui("来源电脑", "Computer"),
         value: machine,
         values: machines,
         set: (v: string) => (machine = v),
         show: machines.size > 1,
       },
-      { label: "项目", value: project, values: options, set: (v: string) => (project = v), show: options.size > 0 },
+      { label: ui("项目", "Project"), value: project, values: options, set: (v: string) => (project = v), show: options.size > 0 },
     ].filter((f) => f.show);
     picker.wrap.hidden = !filters.length;
-    filter.title = "按" + filters.map((f) => f.label).join("或") + "筛选";
+    const names = filters.map((f) => f.label).join(ui("或", " or "));
+    filter.title = ui("按" + names + "筛选", "Filter by " + names);
     paint(menu, [[...sources], filters.map((f) => [f.label, f.value, [...f.values]])], () =>
       filters.flatMap((f) => [
         tag("div", "agent-caption", {}, f.label),
-        ...[["", "不限"], ...f.values].map(([id, name]) => {
+        ...[["", ui("不限", "All")], ...f.values].map(([id, name]) => {
           const b = action(name, () => {
             picker.close();
             f.set(id);
@@ -177,7 +187,7 @@ export function agentSidebar(
         .filter((f) => f.value)
         .map((f) => {
           const label = f.label + " · " + f.values.get(f.value);
-          const b = action("清除筛选 " + label, () => {
+          const b = action(ui("清除筛选 ", "Clear filter ") + label, () => {
             f.set("");
             draw();
           });
@@ -213,9 +223,9 @@ export function agentSidebar(
         ...groups.map((group, index) => {
           const expanded = !folded.has(group.key);
           const name = options.get(String(group.rows[0].project_id)) ?? group.name;
-          const source = { local: "本机", remote: "远程", unknown: "来源未知" }[group.source];
+          const source = { local: t("localMachine"), remote: ui("远程", "Remote"), unknown: ui("来源未知", "Unknown source") }[group.source];
           const host = machines.get(group.machine);
-          const location = [source, host].filter(Boolean).join(" · ");
+          const location = [...new Set([source, host].filter(Boolean))].join(" · ");
           const heading = action(
             name + " · " + location,
             () => {
@@ -230,7 +240,7 @@ export function agentSidebar(
           heading.setAttribute("aria-expanded", String(expanded));
           heading.replaceChildren(icon("chevron-right", 14), icon("folder", 15), tag("span", "cut", {}, name));
           if (!expanded && group.rows.some(row => unread.has(targetOf(row)))) {
-            heading.append(tag("span", "lab-dot", { title: currentLanguage() === "zh" ? "有未读会话" : "Unread sessions" }));
+            heading.append(tag("span", "lab-dot", { title: ui("有未读会话", "Unread sessions") }));
           }
           if (group.source !== "unknown") {
             const device = tag(

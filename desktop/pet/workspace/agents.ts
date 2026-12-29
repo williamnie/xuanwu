@@ -1,9 +1,10 @@
+import { bindButton, ui } from "./ui.ts";
 import type { AppAgentSessionList } from "../../../backend-ts/src/app/appSessionContract.ts";
 import type { WorkspaceSession as Session } from "../../../backend-ts/src/app/sessionPresentation.ts";
 import type { ProjectsView } from "../../../backend-ts/src/core/packages/projects/projects.ts";
 import { icon, note, tag, paint } from "../../../backend-ts/src/core/web/dom.ts";
 import { atLatest } from "../../../backend-ts/src/core/web/chatUnread.ts";
-import { t } from "../../../backend-ts/src/core/web/i18n.ts";
+import { t, localize, machineName, locale } from "../../../backend-ts/src/core/web/i18n.ts";
 import { agentComposer } from "./agentComposer.ts";
 import { agentNew } from "./agentNew.ts";
 import type { StartGroup } from "./agentStart.ts";
@@ -12,14 +13,15 @@ import { assistantMessage, userMessage } from "./agentTranscript.ts";
 import { pendingText } from "./agentConversation.ts";
 import { item } from "./client.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
+import { sessionPath } from "./navigation.ts";
 import { agentName, targetOf } from "./agentList.ts";
-import { agentUnread } from "./agentUnread.ts";
 import { agentSidebar, popup } from "./agentSidebar.ts";
+import { agentUnread } from "./agentUnread.ts";
 
 export function agentPanel(go: Go, projects: () => ProjectsView | undefined, onRead: () => void) {
+  const cursor = agentUnread();
   const start = agentNew(go);
   let startGroup: StartGroup | undefined;
-  const cursor = agentUnread();
   const sidebar = agentSidebar(go, projects, cursor.unread, group => {
     const alreadyOpen = picked === "new";
     startGroup = group;
@@ -50,6 +52,9 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined, onR
   const body = tag("article", "agent-log agent-scroll");
   const down = mini("回到最新消息", "arrow-down", bottom);
   down.hidden = true;
+  bindButton(terminal, () => ui("复制恢复命令", "Copy resume command"));
+  bindButton(details.wrap.querySelector("button")!, () => ui("会话详情", "Session details"));
+  bindButton(down, () => ui("回到最新消息", "Jump to latest"));
   const composer = agentComposer(load, bottom);
   const reading = tag("div", "agent-reading", {}, body, down);
   const root = tag("section", "agent-panel", {}, head, reading, composer.root, start.root);
@@ -69,22 +74,22 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined, onR
 
   function metadata(s: Session) {
     const command = tag("code", "lab-code", { tabindex: "-1" }, s.resume_command);
-    const copy = action("复制恢复命令", async () => {
+    const copy = action(ui("复制恢复命令", "Copy resume command"), async () => {
       try {
         await navigator.clipboard.writeText(s.resume_command);
-        copy.textContent = "已复制";
+        copy.textContent = ui("已复制", "Copied");
       } catch {
         const range = document.createRange();
         range.selectNodeContents(command);
         window.getSelection()?.removeAllRanges();
         window.getSelection()?.addRange(range);
-        copy.textContent = "请手动复制";
+        copy.textContent = ui("请手动复制", "Copy manually");
       }
     });
     return [
       tag("strong", "", {}, s.title),
-      note([agentName(s.agent), s.project, s.branch, s.machine].filter(Boolean).join(" · ")),
-      note("最近活动 · " + new Date(s.last_active_at).toLocaleString()),
+      note([agentName(s.agent), s.project, s.branch, machineName(s.machine)].filter(Boolean).join(" · ")),
+      note(ui("最近活动 · ", "Last active · ") + new Date(s.last_active_at).toLocaleString(locale())),
       command,
       copy,
     ];
@@ -178,7 +183,7 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined, onR
               tag("section", "agent-turn", {}, message(sent(pending, latest.message_id), latest.created_at, "你")),
             busy &&
               !missed &&
-              tag("div", "line agent-working", {}, icon("loader", 14), agentName(s.agent) + " 正在处理…"),
+              tag("div", "line agent-working", {}, icon("loader", 14), agentName(s.agent) + ui(" 正在处理…", " is working…")),
             !s.turns.length && !pending && !busy && note(t("noTurns")),
             missed && note(t("sessionGone")),
           ),
@@ -229,9 +234,14 @@ export function agentPanel(go: Go, projects: () => ProjectsView | undefined, onR
     if (requested && !document.hidden && !root.hidden && !loading) void load();
   }
   document.addEventListener("visibilitychange", refresh);
+  localize(() => {
+    if (requested) display(shown, unavailable);
+  });
   return {
     root,
     list: sidebar.list,
+    resume: () => picked === "new" ? "remote/new" :
+      cursor.unread.has(shown ? targetOf(shown) : picked) ? "remote" : sessionPath(picked, loading || lost ? undefined : data?.sessions),
     updateUnread(instance: string | undefined, marks: [string, number][] | undefined, now: number) {
       const count = cursor.update(instance, marks, now).size;
       checkRead();

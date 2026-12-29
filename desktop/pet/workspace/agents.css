@@ -3,40 +3,12 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  scrollbar-color: transparent transparent;
 }
-#app .agent-scroll:where(:hover, :focus-visible) {
-  scrollbar-color: var(--border-color-hover) transparent;
-}
-#app .agent-scroll::-webkit-scrollbar {
-  width: 6px;
-  background: transparent;
-}
-#app .agent-scroll::-webkit-scrollbar-thumb {
-  border-radius: var(--radius-sm);
-  background: transparent;
-}
-#app .agent-scroll:where(:hover, :focus-visible)::-webkit-scrollbar-thumb {
-  background: var(--border-color-hover);
-}
-/* WebKit 里全局的 thin 会覆盖自定义滑块。两侧各留 1px 透明边，方便拖动。 */
+/* 名单变长时保留原来的滚动条位置，不让标题宽度来回变化。 */
 @supports selector(::-webkit-scrollbar) {
   #app .agent-rows {
-    scrollbar-width: auto;
-    scrollbar-color: auto;
     overflow-y: scroll;
     padding-right: var(--space-1);
-  }
-  #app .agent-rows::-webkit-scrollbar {
-    width: var(--space-2);
-  }
-  #app .agent-rows::-webkit-scrollbar-thumb {
-    border: 1px solid transparent;
-    background: color-mix(in srgb, var(--text-primary) 7%, transparent) padding-box;
-  }
-  #app .agent-rows::-webkit-scrollbar-thumb:hover,
-  #app .agent-rows::-webkit-scrollbar-thumb:active {
-    background-color: var(--border-color-hover);
   }
 }
 .agent-sidebar,

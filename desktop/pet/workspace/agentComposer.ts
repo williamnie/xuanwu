@@ -3,7 +3,8 @@ import type {
   AppAgentSessionSummary as Summary,
 } from "../../../backend-ts/src/app/appSessionContract.ts";
 import { icon, note, tag } from "../../../backend-ts/src/core/web/dom.ts";
-import { t } from "../../../backend-ts/src/core/web/i18n.ts";
+import { bindButton, ui } from "./ui.ts";
+import { localize, machineName, t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { sessionReply } from "../../../backend-ts/src/core/web/sessions.ts";
 import { action, mini, spacer } from "./views.ts";
 import { uploads } from "../../../backend-ts/src/core/web/uploads.ts";
@@ -78,16 +79,24 @@ export function agentComposer(reload: () => Promise<void>, bottom: () => void) {
     },
     "code-xml",
   );
-  const add = mini("添加附件或插入内容", "plus", () => {});
+  const add = mini("", "plus", () => {});
+  bindButton(attach, () => ui("添加附件", "Attach file"));
+  bindButton(quoteLast, () => ui("引用上一条回复", "Quote last reply"));
+  bindButton(code, () => ui("插入代码块", "Insert code block"));
+  bindButton(add, () => ui("添加附件或插入内容", "Attach file or insert content"));
   const extras = popup(add, tag("div", "agent-menu", {}, attach, quoteLast, code));
-  const expand = mini("展开输入框", "maximize-2", () => {
+  const expand = mini("", "maximize-2", () => {
     setExpanded(!card.classList.contains("expanded"));
     reply?.input.focus();
   });
+  function labelExpand() {
+    expand.title = card.classList.contains("expanded") ? ui("收起输入框", "Collapse composer") : ui("展开输入框", "Expand composer");
+    expand.setAttribute("aria-label", expand.title);
+  }
+  localize(labelExpand);
   function setExpanded(on: boolean) {
     card.classList.toggle("expanded", on);
-    expand.title = on ? "收起输入框" : "展开输入框";
-    expand.setAttribute("aria-label", expand.title);
+    labelExpand();
     expand.setAttribute("aria-expanded", String(on));
     expand.replaceChildren(icon(on ? "minimize-2" : "maximize-2", 14));
     resize();
@@ -113,7 +122,7 @@ export function agentComposer(reload: () => Promise<void>, bottom: () => void) {
     const { input } = reply;
     input.focus();
     if (input.value.length + text.length - (input.selectionEnd - input.selectionStart) > input.maxLength) {
-      error.textContent = "加入后超过 4000 字，请缩短内容。";
+      error.textContent = ui("加入后超过 4000 字，请缩短内容。", "This exceeds the 4,000-character limit. Shorten the text first.");
       return;
     }
     input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
@@ -140,7 +149,7 @@ export function agentComposer(reload: () => Promise<void>, bottom: () => void) {
         r.status.textContent = text;
       },
       changed: (pending, problem) => {
-        progress.textContent = problem || (pending ? "正在上传附件…" : "");
+        progress.textContent = problem || (pending ? ui("正在上传附件…", "Uploading files…") : "");
         progress.classList.toggle("uploading", !problem && pending);
         if (reply?.files === files) sync();
       },
@@ -171,8 +180,6 @@ export function agentComposer(reload: () => Promise<void>, bottom: () => void) {
     const { input, send } = r;
     input.onpaste = files.paste;
     input.rows = 1;
-    input.placeholder = "提出后续修改…";
-    input.setAttribute("aria-label", "继续对话");
     input.addEventListener("input", () => {
       error.textContent = "";
       resize();
@@ -186,16 +193,14 @@ export function agentComposer(reload: () => Promise<void>, bottom: () => void) {
       e.preventDefault();
       if (!send.disabled) send.click();
     };
-    send.title = "发送（Enter） · Shift + Enter 换行";
-    send.setAttribute("aria-label", "发送");
     send.replaceChildren(icon("arrow-up", 16));
     return draft;
   }
 
   function location(s: Session, summary?: Summary) {
     const source = summary && sourceOf(summary);
-    const place = source === "local" ? "本机" : source === "remote" ? "远程" : "";
-    const label = [place, s.machine].filter(Boolean).join(" · ");
+    const place = source === "local" ? t("localMachine") : source === "remote" ? ui("远程", "Remote") : "";
+    const label = [...new Set([place, machineName(s.machine)].filter(Boolean))].join(" · ");
     const glyph = source === "remote" ? "cloud" : source === "local" ? "monitor" : "square-terminal";
     origin.title = label;
     origin.replaceChildren(icon(glyph, 14), tag("span", "cut", {}, label));
@@ -248,14 +253,20 @@ export function agentComposer(reload: () => Promise<void>, bottom: () => void) {
       root.replaceChildren();
       return;
     }
+    const ended = ui("会话已结束。", "Session ended.");
     if (!reply) {
-      root.replaceChildren(note(s.open ? "此会话只能查看，请在原电脑上继续。" : "会话已结束。"), context);
+      root.replaceChildren(note(s.open ? ui("此会话只能查看，请在原电脑上继续。", "Read-only session. Continue on the original computer.") : ended), context);
       return;
     }
+    // 每次恢复旧草稿都刷新控件文案，保留用户输入和原会话版本。
+    reply.input.placeholder = ui("提出后续修改…", "Describe your next change…");
+    reply.input.setAttribute("aria-label", ui("继续对话", "Continue conversation"));
+    reply.send.title = ui("发送（Enter） · Shift + Enter 换行", "Enter to send · Shift + Enter for a new line");
+    reply.send.setAttribute("aria-label", t("send"));
     reply.show(missed ? undefined : s);
     sync();
-    if (!s.open) reply.result.textContent = "会话已结束。";
-    else if (missed) reply.result.textContent = "暂时连不上原电脑，恢复连接后再试。";
+    if (!s.open) reply.result.textContent = ended;
+    else if (missed) reply.result.textContent = ui("暂时连不上原电脑，恢复连接后再试。", "The original computer is offline. Try again when it reconnects.");
     // 运行状态已在正文显示，其他会话提示放在输入框上方。
     reply.result.hidden =
       s.messages?.at(-1)?.status === "running" && reply.result.textContent === t("sessionReplyQueued");
