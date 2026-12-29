@@ -1,3 +1,4 @@
+import { approvalVersion } from "../app/desktopApproval.ts";
 import { fixed, progressText } from "../words.ts";
 import { brief } from "../gateRows.ts";
 import { ownerError } from "../ownerError.ts";
@@ -46,8 +47,8 @@ export interface State {
   today: string; talkCount: number; talk: Line[];
   todos: Array<{ ref: string; title: string; by: string; who?: "owner" | "agent"; state: string; next: string; nextAt: number | null; known: string; waiting?: boolean; sessionTask?: boolean; takeover?: boolean; watch?: boolean; /** 在等主人回答。 */ asking: boolean; /** next 是玄武当面说过的整句话。 */ spoken?: boolean; /** 最后一次动它。 */ at: number }>;
   jobs: Array<{ ref: string; kind: string; task: string; progress: string; startedAt: number }>;
-  waiting: Array<{ ref: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null; /** 玄武为这个动作跟主人说的话。 */ said?: string }>;
-  grants: Array<{ ref: string; ban: boolean; text: string; state: string; seen: boolean }>;
+  waiting: Array<{ ref: string; approvalVersion?: string; kind: "countdown" | "held" | "card" | "later" | "started" | "unclear"; text: string; note: string; cause: string; when: string; seen: boolean; dueAt: number | null; latestAt: number | null; /** 玄武为这个动作跟主人说的话。 */ said?: string }>;
+  grants: Array<{ ref: string; approvalVersion?: string; ban: boolean; text: string; state: string; seen: boolean }>;
   /** repeat 是 daily、weekly、monthly，或者已经写成人话的 cron。 */
   alarms: Array<{ ref: string; at: number; text: string; repeat: string | null; paused: boolean }>;
   /** 新的在前。 */
@@ -65,7 +66,7 @@ export interface State {
   /** 能点同意的桌宠和手机，空着就是还没配。试用时没有这一项，网页上直接点。 */
   approvers?: string[];
   /** 网页上放权、等着在桌宠或手机上点的。 */
-  asks: Array<{ ref: string; text: string; at?: number }>;
+  asks: Array<{ ref: string; approvalVersion?: string; text: string; at?: number }>;
   /** 认过的浏览器，凭据不在这里。 */
   browsers: Array<{ id: string; name: string; at: number }>;
   /** 主人自己的手机、桌宠和干活的电脑。waiting 是码还没人用。 */
@@ -86,7 +87,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
   const { snapshot: subjects, hiddenCards } = subjectProjection(core, extra.asks);
   const pendingTodos = subjects.rows.flatMap(row => row.todoId && row.pending.length ? [row.todoId] : []);
   return {
-    ...extra, instanceId: core.profileId, language: core.options.language, followBrowser: core.options.followBrowser,
+    ...extra, asks: extra.asks.map(ask => ({ ...ask, approvalVersion: approvalVersion(core, ask) })), instanceId: core.profileId, language: core.options.language, followBrowser: core.options.followBrowser,
     subjectsVersion: subjects.snapshotVersion, subjectCounts: subjects.counts, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3),
     subjectQuestions: subjects.rows.flatMap(row => row.pending).filter(one => one.kind === "question" && one.subjectKey.endsWith(":question")),
     sessionChoices: subjects.rows.filter(row => row.pending.some(one => one.subjectKey.endsWith(":pickCommit"))).flatMap(row => row.todoId ? [row.todoId] : []),
@@ -114,11 +115,11 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
       const said = row.state === "card" ? saidFor(core, row) : undefined;
       const kind = row.state === "waiting" ? "later" : row.state === "counting" ? row.held ? "held" : "countdown" : row.state as "card" | "started" | "unclear";
       return {
-        ref: `A${row.id}`, kind, text: gate.preview(row, t), note: gate.ownerNote(row), cause: cause ? cause.words ? t("{0}：{1}", cause.name, cause.words.slice(0, 200)) : cause.name : "", ...(said ? { said } : {}), when: plan.condition ? t("等“{0}”", plan.condition) : "",
+        ref: `A${row.id}`, approvalVersion: approvalVersion(core, row), kind, text: gate.preview(row, t), note: gate.ownerNote(row), cause: cause ? cause.words ? t("{0}：{1}", cause.name, cause.words.slice(0, 200)) : cause.name : "", ...(said ? { said } : {}), when: plan.condition ? t("等“{0}”", plan.condition) : "",
         seen: !!row.shown_at, dueAt: row.due_at, latestAt: row.latest_at,
       };
     }),
-    grants: gate.grants().filter(row => !hiddenCards.has(`G${row.id}`)).map(row => ({ ref: `G${row.id}`, ban: row.kind === "ban", text: gate.describeGrant(row, t), state: row.state, seen: !!row.shown_at })),
+    grants: gate.grants().filter(row => !hiddenCards.has(`G${row.id}`)).map(row => ({ ref: `G${row.id}`, approvalVersion: approvalVersion(core, row), ban: row.kind === "ban", text: gate.describeGrant(row, t), state: row.state, seen: !!row.shown_at })),
     alarms: core.alarms.waiting().filter(row => !row.from_todo).map(row => ({ ref: `R${row.id}`, at: row.at, text: row.say ?? row.why, repeat: row.repeat && isCron(row.repeat) ? repeatText(row.repeat, core.language) : row.repeat, paused: row.state === "paused" })),
     memory: [...core.memory.list("owner"), ...core.memory.list("fact", 200)].sort((a, b) => b.id - a.id).map(row => ({ ref: `M${row.id}`, kind: row.kind, text: row.text, source: row.source === "主人说的" ? t("主人说的") : row.source, at: row.at })),
     skills: core.skills.list(true).map(({ name, when }) => { const { dir, files, from = "", commit = "", at = null, off = false, plugin = "" } = core.skills.about(name); return { name, when, steps: core.skills.steps(name), dir, files: files.slice(0, 300), from, commit: commit.slice(0, 8), at, off, plugin }; }),

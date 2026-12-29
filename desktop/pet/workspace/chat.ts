@@ -115,7 +115,6 @@ export function messages(go: Go) {
 }
 
 export const desk = tag("div", "lab-desk");
-let approvalVersion: string | undefined;
 let skew = 0,
   visible = new Set<string>();
 const sent = new Set<string>();
@@ -125,7 +124,6 @@ export function requests(page: string, s: State, go: Go) {
   const ids = [...all.waiting, ...all.grants].filter((r) => !r.seen).map((r) => r.ref);
   visible = new Set(ids);
   for (const ref of sent) if (!visible.has(ref)) sent.delete(ref);
-  approvalVersion = s.subjectsVersion;
   const paired = s.devices.some((d) => d.kind === "pet" && !d.waiting);
   paint(desk, [all, all.spoken && s.subjectQuestions, s.real, paired, !!s.subjectsVersion, s.spokeIn], () => deskCards({ ...s, ...all }, paired, go, all.spoken));
 }
@@ -153,14 +151,14 @@ setInterval(() => {
 const detail = (text: string) => (text ? tag("div", "detail", {}, text) : null);
 
 function deskCards(s: State, paired: boolean, go: Go, spoken: State["todos"] = []): Kid[] {
-  function agree(ref: string) {
+  function agree({ ref, approvalVersion }: { ref: string; approvalVersion?: string }) {
     if (s.real && !paired)
       return button("配对本机", async () => go("pet"), { small: true, title: "配对后可在这里同意，也可用手机处理" });
     const yes = button(
       t("approve"),
       async () => {
         if (!s.real) return post("card", { ref, ok: true });
-        if (!approvalVersion) return report("中枢版本不支持桌面确认，请在已配对的设备上处理。");
+        if (!approvalVersion) return report("请刷新待办。如果仍无法确认，请更新中枢或在已配对的设备上处理。");
         await approve(ref, approvalVersion);
       },
       { icon: "check", small: true },
@@ -187,7 +185,7 @@ function deskCards(s: State, paired: boolean, go: Go, spoken: State["todos"] = [
         item.cause && tag("details", "request-source", {}, tag("summary", "", {}, "查看来源"), detail(item.cause)),
       ];
       const actions = [
-        agree(item.ref),
+        agree(item),
         button(t("decline"), () => post("card", { ref: item.ref, ok: false }), { small: true }),
         s.subjectsVersion ? snoozeButton(item.ref) : null,
       ];
@@ -223,7 +221,7 @@ function deskCards(s: State, paired: boolean, go: Go, spoken: State["todos"] = [
         t("webChange"),
         row.text,
         [],
-        [agree(row.ref), button(t("dismiss"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })],
+        [agree(row), button(t("dismiss"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })],
       ),
     ),
     ...cards,
@@ -234,7 +232,7 @@ function deskCards(s: State, paired: boolean, go: Go, spoken: State["todos"] = [
         t("grantRequest"),
         row.text,
         [],
-        [agree(row.ref), button(t("reject"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })],
+        [agree(row), button(t("reject"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })],
       ),
     ),
   ];

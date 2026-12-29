@@ -13,6 +13,7 @@ import { readSubjects, subjectGET, writeSubject } from "../subjectRoutes.ts";
 import { parseRef, Refused } from "../turn.ts";
 import { type Device, type Devices, lanAddress } from "./devices.ts";
 import type { Nodes } from "../packages/node/nodes.ts";
+import { desktopApproval } from "./desktopApproval.ts";
 import { feedOf } from "./feed.ts";
 import { fromOutside, OUTSIDE } from "./outside.ts";
 import type { openVoice } from "./voice.ts";
@@ -131,7 +132,10 @@ export class Door {
 
   private async route(request: Request, path: string, device: Device): Promise<Response> {
     const owner = { actor: `device:${device.id}`, device: { id: device.id, name: device.name }, current: () => this.o.devices.owner(request)?.id === device.id };
+    const approval = device.kind === "pet" && /^cards\/([AGW][1-9]\d{0,15})\/approval$/.exec(path);
     if (request.method === "GET") {
+      if (approval) return Response.json(desktopApproval(this.o.core, approval[1], this.o.asks?.() ?? [], this.o.skew(), device.id),
+        { headers: { "cache-control": "no-store" } });
       if (subjectGET(path)) return await readSubjects(this.o.core, path, new URL(request.url), owner, request.signal);
       if (path === "voice/status") return this.o.voice?.status(this.o.autoSpeak?.read()) ?? this.refusal(404, "还没设置手机语音");
       if (path === "meta") return Response.json(appMeta(new Date(), this.o.core.t("玄武"), deviceLocale(this.o.core.language)));
@@ -156,6 +160,16 @@ export class Door {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) return this.refusal(400, "内容没写对");
     if (!this.o.devices.owner(request)) return this.refusal(401, "这台设备已经撤掉了");
+    if (approval) {
+      // 与普通设备的 decision 入口分开，老中枢不能忽略新版本字段后误放行。
+      const ref = approval[1], input = body as Record<string, unknown>;
+      const { version, card } = desktopApproval(this.o.core, ref, this.o.asks?.() ?? [], this.o.skew(), device.id);
+      if (input.decision !== "approve" || input.version !== version || input.expected_updated_at !== card.updated_at)
+        throw new Refused("这条待办已经变了，请重新查看。");
+      this.o.used(device.name);
+      await this.pressCard(ref, true, device, card.intent);
+      return Response.json({ ok: true });
+    }
     if (path === "subject") {
       if (!request.headers.get("content-type")?.startsWith("application/json")) return this.refusal(415, "只收 JSON");
       return await writeSubject(this.o.core, body, owner, request.signal);
@@ -261,6 +275,10 @@ export class Door {
     }
     const owner = this.o.core.packages.find(pack => pack.phone?.cards(() => "").some(card => card.id === ref));
     if (owner) { this.o.core.journal.add("did", { text: `${await owner.phone!.press(item.card, body)}，在${device.name}上` }); this.o.changed(); return; }
+    await this.pressCard(ref, ok, device, item.card.intent);
+  }
+
+  private async pressCard(ref: string, ok: boolean, device: Device, intent?: string): Promise<void> {
     const id = parseRef(ref);
     const gated = id?.kind === "A" || id?.kind === "G" ? this.o.core.gate.row(id.id) : undefined;
     if (id && gated && this.o.core.actions.get(gated.action)?.deviceApproval) {
@@ -268,9 +286,9 @@ export class Door {
       this.o.core.journal.add("did", { text: `主人在${device.name}上处理了交付批准 ${ref}` });
       return;
     }
-    if (item.card.intent === "confirm") return this.o.press.card(ref, ok, device.name);
+    if (intent === "confirm") return this.o.press.card(ref, ok, device.name);
     if (ok) throw new Refused("这一件不用点同意");
-    if (item.card.intent === "countdown") return this.o.press.cancel(ref, device.name);
+    if (intent === "countdown") return this.o.press.cancel(ref, device.name);
     await this.o.press.stop(ref);
   }
 

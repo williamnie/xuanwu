@@ -29,28 +29,27 @@ func confirmApproval(win *mygo.Window, detail string) bool {
 }
 
 type pendingApproval struct {
-	Ref, Kind, Text, State string
+	Ref, Kind, State, ApprovalVersion string
 }
 type approvalSnapshot struct {
 	Real                  bool
-	SubjectsVersion       string
 	Waiting, Grants, Asks []pendingApproval
 }
 
-func (s approvalSnapshot) title(ref string) string {
+func (s approvalSnapshot) version(ref string) string {
 	for _, item := range s.Waiting {
 		if ref == item.Ref && item.Kind == "card" {
-			return item.Text
+			return item.ApprovalVersion
 		}
 	}
 	for _, item := range s.Grants {
 		if ref == item.Ref && item.State == "card" {
-			return item.Text
+			return item.ApprovalVersion
 		}
 	}
 	for _, item := range s.Asks {
 		if ref == item.Ref {
-			return item.Text
+			return item.ApprovalVersion
 		}
 	}
 	return ""
@@ -62,27 +61,19 @@ type approvalCard struct {
 	Primary                          struct{ Decision string }
 }
 
-func deviceApproval(data []byte, version, ref, text string) *approvalCard {
-	var feed struct {
-		Status struct {
-			Version string `json:"subjects_version"`
-		}
-		Items []struct {
-			Type string
-			Card approvalCard
-		}
+func deviceApproval(data []byte, ref, version string) *approvalCard {
+	var reply struct {
+		Version string
+		Card    approvalCard
 	}
-	if json.Unmarshal(data, &feed) != nil || feed.Status.Version != version {
+	if json.Unmarshal(data, &reply) != nil || reply.Version != version {
 		return nil
 	}
-	first, _, _ := strings.Cut(text, "\n")
-	for _, item := range feed.Items {
-		c := item.Card
-		if item.Type == "card" && c.ID == ref && c.Kind == "decide" && c.Intent == "confirm" && c.Primary.Decision == "approve" && c.Updated != "" && (c.Headline == first || c.Headline == text) {
-			return &c
-		}
+	card := &reply.Card
+	if card.ID != ref || card.Kind != "decide" || card.Intent != "confirm" || card.Primary.Decision != "approve" || card.Updated == "" || strings.TrimSpace(card.Headline) == "" {
+		return nil
 	}
-	return nil
+	return card
 }
 
 func (h *workspaceAPI) approve(w http.ResponseWriter, r *http.Request, hub *Hub, confirm func(string) bool) {
@@ -136,20 +127,25 @@ func (h *workspaceAPI) approve(w http.ResponseWriter, r *http.Request, hub *Hub,
 		return
 	}
 	var snapshot approvalSnapshot
-	if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&snapshot) != nil || !snapshot.Real || snapshot.SubjectsVersion != input.Version || snapshot.title(input.Ref) == "" {
-		fail(409, "待办已更新，请核对后再试。")
+	if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&snapshot) != nil || !snapshot.Real || snapshot.version(input.Ref) != input.Version {
+		fail(409, "这条待办已经变了，请重新查看。")
 		return
 	}
 	// 两次设备请求固定同一份配对，不跟随重定向，不向页面返回设备凭据或信息流。
 	device := &Hub{cfg: cfg, client: h.client}
-	data, err := device.call(ctx, http.MethodGet, "/api/app/feed", nil)
+	path := "/api/app/cards/" + input.Ref + "/approval"
+	data, err := device.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		fail(409, "无法读取本机设备的审批，请检查桌宠配对。")
+		if problem, ok := err.(*HubError); ok && problem.Status == 409 {
+			fail(409, "这条待办已经变了，请重新查看。")
+		} else {
+			fail(409, "无法读取审批，请确认桌宠已配对且中枢已更新。")
+		}
 		return
 	}
-	card := deviceApproval(data, input.Version, input.Ref, snapshot.title(input.Ref))
+	card := deviceApproval(data, input.Ref, input.Version)
 	if card == nil {
-		fail(409, "本机桌宠和工作台的待办不一致，请核对配对和最新内容。")
+		fail(409, "请刷新这条待办，并确认工作台和桌宠连的是同一个中枢。")
 		return
 	}
 	detail := card.ID + " · " + card.Headline
@@ -170,7 +166,7 @@ func (h *workspaceAPI) approve(w http.ResponseWriter, r *http.Request, hub *Hub,
 	}
 	ctx, done := context.WithTimeout(r.Context(), 15*time.Second)
 	defer done()
-	_, err = device.call(ctx, http.MethodPost, "/api/app/cards/"+card.ID+"/decision", map[string]string{"decision": "approve", "expected_updated_at": card.Updated})
+	_, err = device.call(ctx, http.MethodPost, path, map[string]string{"decision": "approve", "version": input.Version, "expected_updated_at": card.Updated})
 	if err != nil {
 		fail(409, "未确认审批结果，请查看最新待办。")
 		return
