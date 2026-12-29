@@ -2,7 +2,10 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fauxAssistantMessage, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxBrain } from "../exam/faux.ts";
+import type { Brain } from "../model.ts";
+import { feedOf } from "../app/feed.ts";
 import type { Site } from "../packages/remote/remote.ts";
 import type { Heard } from "../packages/remote/ear.ts";
 import type { DirectResult, DirectStart } from "../packages/remote/directNode.ts";
@@ -12,7 +15,7 @@ import { type Lab, startLab } from "./server.ts";
 let dir = "", lab: Lab | undefined;
 afterEach(async () => { await lab?.stop(); lab = undefined; if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-async function fixture() {
+async function fixture(sorter?: Brain) {
   dir = mkdtempSync(join(tmpdir(), "xw-direct-web-"));
   const { brain } = await fauxBrain();
   brain.online = false;
@@ -33,7 +36,7 @@ async function fixture() {
       return result;
     }
     if (ask.do === "directResult") return result?.update.message_id === ask.message_id ? result : null;
-    if (ask.do === "read") return [{ user: starts.at(-1)!.text, assistant: "好", at: remote[0].promptAt }];
+    if (ask.do === "read") return [{ user: starts.at(-1)!.text, assistant: remote[0].said, at: remote[0].promptAt }];
     if (ask.do === "inspect") return { can_reply: true };
     if (ask.do === "send") {
       replies.push(ask.input);
@@ -47,7 +50,9 @@ async function fixture() {
     throw new Error("不应在本机打开");
   } };
   const sites = [local, laptop];
-  const web = lab = await startLab({ dir, home: dir, port: 0, brain, sites: () => sites });
+  // 日报也会用帮手，不能让它抢走这轮会话的假答复。
+  if (sorter) await Bun.write(join(dir, "settings.json"), JSON.stringify({ plugins: { diary: { on: false } } }));
+  const web = lab = await startLab({ dir, home: dir, port: 0, brain, sorter, sites: () => sites });
   const repo = { path: "/src/demo", remote: "example.test/org/demo" };
   const project = web.projects.register(laptop.name, repo, "示例", { agent: "codex", model: "test-model" });
   web.projects.register(local.name, { ...repo, path: "~/demo" }, "");
@@ -80,6 +85,76 @@ test("从项目直接发原话到所选电脑，连点和丢回执都只开一�
   expect((await post({ op: "replySession", requestId: crypto.randomUUID(), subjectKey: first.subjectKey, version: detail.version, text: "下一句" })).status).toBe(200);
   for (let i = 0; i < 30 && !replies.length; i++) { web.core.tick(); await Bun.sleep(30); }
   expect(replies).toMatchObject([{ session_id: detail.resume_command.split(" ").at(-1), text: "下一句", cwd: "/src/demo" }]);
+  expect(web.core.store.all("select * from conversation where how='owner'")).toHaveLength(0);
+});
+
+for (const { text, reply, needsOwner } of [
+  { text: "hi", reply: "Hi! The `feature/demo` branch is clean, and the last commit is a merge. What would you like to work on?", needsOwner: false },
+  { text: "把导出的报表发给客户", reply: "报表已导出。还缺客户的收件地址，发给我之后才能寄出。", needsOwner: true },
+]) test("Agents 新建 Claude 会话只问一次帮手，" + (needsOwner ? "没有问号的求助也进待办" : "hi 问候保持未读，不进待办或触发桌宠来找人"), async () => {
+  const inputs: unknown[] = [], release = Promise.withResolvers<void>();
+  const judge: FauxResponseStep = async context => {
+    const message = context.messages.find(one => one.role === "user");
+    inputs.push(typeof message?.content === "string" ? JSON.parse(message.content) : message);
+    await release.promise;
+    return fauxAssistantMessage(JSON.stringify({ needsOwner }));
+  };
+  const helper = await fauxBrain([judge, judge], "direct-helper");
+  const { web, laptop, post, page, body } = await fixture(helper.brain);
+  const ask = laptop.ask;
+  laptop.ask = async request => {
+    if (request.do === "directAgents") return { agents: [{ id: "claude", models: [{ id: "sonnet" }] }] };
+    if (request.do === "directStart") {
+      const result = await ask(request) as DirectResult;
+      Object.assign(result.heard, { title: "示例会话", said: reply });
+      return { heard: result.heard, update: { message_id: request.input.message_id, status: "completed", text: reply } };
+    }
+    return ask(request);
+  };
+  const response = await post({ ...body, agent: "claude", model: "sonnet", text });
+  expect(response.status).toBe(200);
+  const { subjectKey } = await response.json();
+  const waiting = Number(needsOwner);
+  const snapshot = async () => {
+    const { sessions } = await page("");
+    const state = await (await fetch(web.url + "/api/state")).json();
+    const view = state.pages.find((p: { id: string }) => p.id === "remote").view;
+    const feed = feedOf(web.core, 0);
+    const card = feed.items.find(item => item.type === "card" && item.card.subject_ref.id === subjectKey);
+    return { sessions, state, view, feed, card };
+  };
+  const pending = await snapshot();
+  try {
+    expect(pending.view.sessionMarks).toEqual([[subjectKey, expect.any(Number)]]);
+    expect(pending.state.subjectCounts.waiting).toBe(0);
+    expect(pending.state.subjectNotices).toEqual([]);
+    expect(pending.view.asking).toBe(0);
+    expect(pending.sessions).toMatchObject([{ subject_key: subjectKey, asking: false }]);
+    expect(pending.feed.status.waiting).toBe(0);
+    expect(pending.card).toBeUndefined();
+    for (let i = 0; i < 60 && !inputs.length; i++) { web.core.tick(); await Bun.sleep(10); }
+    // 分支名中的路径会被隐去，问候末尾的原话应保留。
+    expect(inputs).toEqual([{ request: text, reply: needsOwner ? reply : expect.stringContaining("What would you like to work on?") }]);
+  } finally { release.resolve(); }
+
+  for (let i = 0; i < 60; i++) {
+    const result = await snapshot();
+    if (result.card && result.view.asking === waiting) break;
+    await Bun.sleep(10);
+  }
+  for (let i = 0; i < 2; i++) {
+    const { sessions, state, view, feed, card } = await snapshot();
+    expect(view.sessionMarks).toEqual(pending.view.sessionMarks);
+    expect(view.asking).toBe(waiting);
+    expect(sessions).toMatchObject([{ subject_key: subjectKey, asking: needsOwner }]);
+    expect(state.subjectCounts.waiting).toBe(waiting);
+    expect(state.subjectNotices).toMatchObject(needsOwner ? [{ session: subjectKey, question: reply }] : []);
+    expect(feed.status.waiting).toBe(waiting);
+    expect(card).toMatchObject({ card: needsOwner ? { kind: "decide", tone: "wait" } : { kind: "delivered", tone: "done" } });
+  }
+  expect(inputs).toHaveLength(1);
+  expect(helper.left()).toBe(1);
+  expect(web.core.options.brain.failures).toBe(0);
   expect(web.core.store.all("select * from conversation where how='owner'")).toHaveLength(0);
 });
 

@@ -10,6 +10,7 @@ import { Attachments } from "../../attachments.ts";
 import { Store } from "../../db.ts";
 import { openEar, type Mouth } from "./ear.ts";
 import { forget, remotePackage } from "./remote.ts";
+import type { AttentionJudge } from "./attentionModel.ts";
 
 /** 考题：主人自己的 Codex、Claude 停下来，手机和桌宠告诉他一声；他回一句，原话进那个会话。对话文件是真格式，送话的那一头是假的。 */
 const CLAUDE = "11111111-aaaa-4aaa-8aaa-111111111111", CODEX = "01a2a1c7-87c5-7e23-b056-43fb3a0ced27";
@@ -56,12 +57,12 @@ function fakeMouth() {
   return mouth satisfies Mouth;
 }
 
-async function open(rules: () => FileRules = () => ({}), mouth = fakeMouth(), deviceId?: string, attachments?: () => Attachments) {
+async function open(rules: () => FileRules = () => ({}), mouth = fakeMouth(), deviceId?: string, attachments?: () => Attachments, judge?: AttentionJudge) {
   const pc = computer();
   const ear = openEar({ home: pc.home, rules, now: () => clock, mouth: () => mouth });
   let up = true, changed = 0;
   const start = () => {
-    const pack = remotePackage({ dir: join(root, "plugin"), now: () => clock, pace: 0, wait: () => 1, attachments,
+    const pack = remotePackage({ dir: join(root, "plugin"), now: () => clock, pace: 0, wait: () => 1, attachments, judge,
       sites: () => up ? [{ name: "本机", id: deviceId, commitEvidence: deviceId ? true : undefined, ask: ear.ask }] : [] });
     packs.push(pack);
     pack.open!({ changed: () => { changed++; } } as never);
@@ -227,8 +228,8 @@ test("本人会话停稳半小时后只给静默建议，不替他发起接手",
   expect(hints()).toEqual([]);
 });
 /** 主人十点说了一句，一分钟后答完。 */
-async function stopped(answer = "改好了，按钮现在是蓝色。") {
-  const o = await open();
+async function stopped(answer = "改好了，按钮现在是蓝色。", judge?: AttentionJudge) {
+  const o = await open(undefined, undefined, undefined, undefined, judge);
   await o.beat();
   o.claude([[START + 1000, "把按钮改成蓝色", answer]]);
   o.hook("claude", CLAUDE, "网站", START + 1000, START + MIN);
@@ -236,7 +237,8 @@ async function stopped(answer = "改好了，按钮现在是蓝色。") {
 }
 
 test("停下满两分钟没人接着说，出一张卡：哪个 AI、哪个项目、说了什么；在问你的写在问你", async () => {
-  const o = await stopped();
+  const calls: string[][] = [];
+  const o = await stopped(undefined, async (request, reply) => { calls.push([request, reply]); return calls.length === 2; });
   clock = START + 2 * MIN;
   expect(await o.cards()).toEqual([]);
   clock = START + 3 * MIN + 1;
@@ -249,10 +251,12 @@ test("停下满两分钟没人接着说，出一张卡：哪个 AI、哪个项�
   expect(card.facts).toEqual([{ key: "project", label: "项目", value: "网站" }, { key: "agent", label: "AI", value: "Claude" }]);
   o.claude([[START + 1000, "把按钮改成蓝色", "两种蓝都行，你要深的还是浅的？"]]);
   expect((await o.cards())[0]).toMatchObject({ kind: "decide", tone: "wait", label: "Claude · 在问你" });
+  expect(calls).toEqual([["把按钮改成蓝色", "改好了，按钮现在是蓝色。"], ["把按钮改成蓝色", "两种蓝都行，你要深的还是浅的？"]]);
 });
 
 test("工作台立即收到本轮回复标记，不等桌宠的两分钟；继续说话后只标下一次答复", async () => {
-  const o = await stopped("改好了，要不要我顺便提交？");
+  const calls: string[][] = [];
+  const o = await stopped("改好了，要不要我顺便提交？", async (request, reply) => { calls.push([request, reply]); return calls.length === 2; });
   const key = `claude:${CLAUDE}`;
   const before = o.changes();
   clock = START + MIN;
@@ -265,11 +269,12 @@ test("工作台立即收到本轮回复标记，不等桌宠的两分钟；继�
   o.hook("claude", CLAUDE, "网站", clock, START + MIN);
   await o.beat();
   expect(o.page().view()).toMatchObject({ sessionMarks: [] });
-  o.claude([[clock, "导出文件", "选 CSV 还是 Excel？"]]);
+  o.claude([[START + 1000, "把按钮改成蓝色", "改好了，要不要我顺便提交？"], [clock, "导出文件", "选 CSV 还是 Excel？"]]);
   o.hook("claude", CLAUDE, "网站", clock, clock + MIN);
   clock += 4 * MIN;
   expect((await o.cards())[0]).toMatchObject({ kind: "decide", tone: "wait" });
   expect(o.page().view()).toMatchObject({ asking: 1, sessionMarks: [[key, clock - 3 * MIN]] });
+  expect(calls).toEqual([["把按钮改成蓝色", "改好了，要不要我顺便提交？"], ["导出文件", "选 CSV 还是 Excel？"]]);
 });
 
 test("Codex 完成卡优先用会话名称，没有名字时读附件后的请求，摘要不带记忆引用", async () => {
@@ -370,7 +375,8 @@ test("点开看得到他说的和它答的；列表里也有；没有的会话�
 });
 
 test("回一句：原话送进那个会话，卡收起来，做完马上告诉他；同一句只送一次", async () => {
-  const o = await stopped();
+  const calls: string[][] = [];
+  const o = await stopped(undefined, async (request, reply) => { calls.push([request, reply]); return false; });
   clock = START + 4 * MIN;
   expect((await o.cards()).length).toBe(1);
   const first = await o.say("  再大一点\n用深蓝  ", "phone-0001");
@@ -388,6 +394,7 @@ test("回一句：原话送进那个会话，卡收起来，做完马上告诉�
   expect(o.page().view()).toMatchObject({ sessionMarks: [[`claude:${CLAUDE}`, clock]] });
   o.hook("claude", CLAUDE, "网站", clock - 4500, clock + 200);
   await o.beat();
+  expect(calls).toEqual([["把按钮改成蓝色", "改好了，按钮现在是蓝色。"], ["再大一点\n用深蓝", "加大了，换成深蓝"]]);
   expect(o.page().view()).toMatchObject({ sessionMarks: [[`claude:${CLAUDE}`, clock]] });
   const got = await o.session();
   // 这句话已经在对话里了，页面上不能出现两遍。
@@ -486,7 +493,8 @@ test("送的时候断了：不重发，去问那台收到没有；没收到就�
 });
 
 test("要批准的弹成加急卡，选项是它自己给的；点了才放行，点拒绝就是拒绝；只能在电脑上点的说清楚", async () => {
-  const o = await stopped();
+  const checked: string[] = [];
+  const o = await stopped(undefined, async request => { checked.push(request); return new Promise<boolean>(() => {}); });
   await o.beat();
   await o.say("推上去");
   await o.beat();
@@ -508,6 +516,7 @@ test("要批准的弹成加急卡，选项是它自己给的；点了才放行�
   [card] = await o.cards();
   expect([card.label, card.choices, card.intent]).toEqual(["Claude · 在等你批准", undefined, undefined]);
   expect(card.body).toContain("终端");
+  expect(checked).toEqual(["把按钮改成蓝色"]);
 });
 
 test("网页上也能看自己的会话：一份名单、点开一个看每轮说了什么；只能看，不能从网页往里说话", async () => {
@@ -554,4 +563,35 @@ test("自己开的 agy 停下来也有卡片，接着用的命令是对的；还
   const session = await o.session(key);
   expect(session).toMatchObject({ agent: "antigravity", project: "网站", title: "查白屏", resume_command: `agy --resume ${AGY}` });
   expect(session.turns[0]).toMatchObject({ user: "查白屏", assistant: "改好了，要我提交吗？" });
+});
+
+test("新一轮的 hook 先到时不拿旧答复分拣，等长转录补齐后才判，发下一句不另存上一轮要求", async () => {
+  const calls: string[][] = [];
+  const o = await open(undefined, undefined, "local", undefined, async (request, reply) => { calls.push([request, reply]); return true; });
+  const hook = (min: number) => o.hook("claude", CLAUDE, "网站", START + min * MIN, START + (min + 1) * MIN);
+  o.claude([[START + MIN, "第一轮信息", "第一个答复"]]);
+  hook(1);
+  clock += 5 * MIN;
+  await o.beat();
+  hook(5);
+  clock += 5 * MIN;
+  expect(await o.cards()).toEqual([]);
+  expect(calls).toEqual([["第一轮信息", "第一个答复"]]);
+  o.claude([[START + 5 * MIN, "第二轮信息", "第二个答复"]]);
+  await o.beat();
+  expect(calls).toEqual([["第一轮信息", "第一个答复"], ["第二轮信息", "第二个答复"]]);
+  await o.say("接着做");
+  const saved = await Bun.file(join(root, "plugin/book.json")).text();
+  expect(saved).not.toContain("第二轮信息");
+});
+
+test("原始答复中的长 Cookie 和链接在截尾前隐去，不让半截凭据进入帮手", async () => {
+  const inputs: string[] = [];
+  const reply = "Cookie: session=" + "a".repeat(5000) + "; csrf=private_fixture\n检查结束";
+  const o = await stopped(reply, async (_request, text) => { inputs.push(text); return false; });
+  clock = START + 4 * MIN;
+  await o.beat();
+  expect(inputs).toHaveLength(1);
+  expect(inputs[0]).not.toContain("private_fixture");
+  expect(inputs[0]).toContain("检查结束");
 });

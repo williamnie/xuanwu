@@ -72,8 +72,8 @@ test("会话停下问主人时，角标和待办页一起出现，稍后处理�
   const { remotePackage } = await import("./packages/remote/remote.ts");
   const { core, clock, dir } = lab = await bench();
   const heard = { agent: "codex", id: "one", cwd: "/demo", project: "项目", branch: "main", host: "本机",
-    title: "给报表加导出", said: "选哪种文件格式？", promptAt: clock.now(), stopAt: clock.now() + 1000, ended: false };
-  const remote = remotePackage({ dir: dir + "/remote", now: () => clock.now(),
+    title: "给报表加导出", request: "帮我导出", said: "选哪种文件格式？", promptAt: clock.now(), stopAt: clock.now() + 1000, ended: false };
+  const remote = remotePackage({ dir: dir + "/remote", now: () => clock.now(), judge: async () => true,
     sites: () => [{ name: "本机", id: "local", ask: async ask => ask.do === "list" ? [heard] : null }] });
   core.plug(remote);
   await remote.page!.show!("");
@@ -102,8 +102,9 @@ test("Agent 汇报和顺带提议只通知，真正缺少选择才进待办，�
   const { remotePackage } = await import("./packages/remote/remote.ts");
   const { core, clock, dir } = lab = await bench();
   const heard = { agent: "codex", id: "one", cwd: "/demo", project: "项目", branch: "main", host: "本机",
-    title: "导出报表", said: "", promptAt: clock.now(), stopAt: clock.now() + 1000, ended: false };
-  const remote = remotePackage({ dir: dir + "/remote", now: () => clock.now(),
+    title: "导出报表", request: "导出", said: "", promptAt: clock.now(), stopAt: clock.now() + 1000, ended: false };
+  const verdicts = [false, false, false, true];
+  const remote = remotePackage({ dir: dir + "/remote", now: () => clock.now(), judge: async () => verdicts.shift()!,
     sites: () => [{ name: "本机", id: "local", ask: async ask => ask.do === "list" ? [heard] : ask.do === "read" ? [] : null }] });
   core.plug(remote);
   clock.set(clock.now() + 180_000);
