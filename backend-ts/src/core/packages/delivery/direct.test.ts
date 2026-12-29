@@ -89,7 +89,7 @@ test("没有真的推上去时不能凭自报通过；验收失败不把发布�
     repo.edit();
     return "已推\n提交：" + repo.commit("改首页", "export.txt");
   } });
-  await x.ask("改完推送", { then: "push" });
+  await x.ask("修改首页，改完推送", { then: "push" });
   expect((await x.accept()).phase).toBe("blocked");
   expect(x.now()?.reason).toContain("远端");
   expect(x.remote()).toBe(x.first);
@@ -141,7 +141,7 @@ test("只读不能被只发布参数放宽，要求先确认也不准动已有�
   await x.b.pass(6);
   await x.until(() => expect(["checking", "blocked"]).toContain(x.now()?.phase ?? ""));
   expect(x.asks).toHaveLength(0);
-  await x.ask("只发已有版本，先问我再上线上 DEV", { shipOnly: true, then: "deploy" });
+  await x.ask("只发已有版本，先问我再上线到 DEV", { shipOnly: true, then: "deploy" });
   await x.done();
   expect(x.asks[0].prompt).toContain("不要提交");
   expect(x.asks[0].prompt).not.toContain("主人同意了这一次上线");
