@@ -18,9 +18,26 @@ func TestWorkspaceApproval(t *testing.T) {
 		{"expired login", 401}, {"stale", 409}, {"other instance", 409},
 		{"countdown", 409}, {"not approvable", 409}, {"changed during confirmation", 409},
 		{"revoked", 409}, {"invalid ref", 400},
+		{"spoken", 200}, {"unrelated update", 200}, {"old hub", 409}, {"wrong card", 409},
+		{"missing version", 409}, {"empty headline", 409}, {"grant", 200}, {"web request", 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prompts, posts := 0, 0
+			ref, collection := "A61", "waiting"
+			if tc.name == "grant" {
+				ref, collection = "G12", "grants"
+			}
+			if tc.name == "web request" {
+				ref, collection = "W1", "asks"
+			}
+			headline, body := "发送原文", "核对群名"
+			if tc.name == "spoken" {
+				headline, body = "发到测试环境吗？", "发布首页到 DEV\n只发布项目甲\n小明：更新首页"
+			}
+			if tc.name == "empty headline" {
+				headline = ""
+			}
+			path := "/api/app/cards/" + ref + "/approval"
 			core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/api/state":
@@ -31,26 +48,38 @@ func TestWorkspaceApproval(t *testing.T) {
 						w.WriteHeader(401)
 						return
 					}
-					fmt.Fprint(w, `{"real":true,"subjectsVersion":"v1","waiting":[{"ref":"A61","kind":"card","text":"发送原文"}]}`)
-				case "/api/app/feed":
+					snapshot, version := "v1", "v1"
+					if tc.name == "unrelated update" {
+						snapshot = "new-list"
+					}
+					if tc.name == "old hub" {
+						version = ""
+					}
+					fmt.Fprintf(w, `{"real":true,"subjectsVersion":%q,"%s":[{"ref":%q,"kind":"card","state":"card","text":"发送原文","approvalVersion":%q}]}`, snapshot, collection, ref, version)
+				case path:
 					if r.Header.Get("Authorization") != "Bearer device" || r.Header.Get("Cookie") != "" {
 						t.Error("wrong device identity")
 					}
-					version, intent, decision := "v1", "confirm", "approve"
-					if tc.name == "other instance" {
-						version = "v2"
+					if r.Method == "GET" {
+						version, id, intent, decision := "v1", ref, "confirm", "approve"
+						switch tc.name {
+						case "other instance":
+							version = "v2"
+						case "missing version":
+							version = ""
+						case "wrong card":
+							id = "A62"
+						case "countdown":
+							intent = "countdown"
+						case "not approvable":
+							decision = "reject"
+						}
+						fmt.Fprintf(w, `{"version":%q,"card":{"id":%q,"kind":"decide","intent":%q,"headline":%q,"body":%q,"updated_at":"stamp","primary":{"decision":%q}}}`, version, id, intent, headline, body, decision)
+						return
 					}
-					if tc.name == "countdown" {
-						intent = "countdown"
-					}
-					if tc.name == "not approvable" {
-						decision = "reject"
-					}
-					fmt.Fprintf(w, `{"status":{"subjects_version":%q},"items":[{"type":"card","card":{"id":"A61","kind":"decide","intent":%q,"headline":"发送原文","body":"核对群名","updated_at":"stamp","primary":{"decision":%q}}}]}`, version, intent, decision)
-				case "/api/app/cards/A61/decision":
 					posts++
 					var body map[string]string
-					if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer device" || r.Header.Get("Cookie") != "" || json.NewDecoder(r.Body).Decode(&body) != nil || body["decision"] != "approve" || body["expected_updated_at"] != "stamp" || len(body) != 2 {
+					if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer device" || r.Header.Get("Cookie") != "" || json.NewDecoder(r.Body).Decode(&body) != nil || body["decision"] != "approve" || body["expected_updated_at"] != "stamp" || body["version"] != "v1" || len(body) != 3 {
 						t.Error("incorrect approval")
 					}
 					if tc.name == "changed during confirmation" {
@@ -73,7 +102,7 @@ func TestWorkspaceApproval(t *testing.T) {
 			if tc.name == "remote" {
 				h.cfg.Hub = "http://192.0.2.1:3572"
 			}
-			ref, version := "A61", "v1"
+			version := "v1"
 			if tc.name == "invalid ref" {
 				ref = "../A61"
 			}
@@ -84,7 +113,7 @@ func TestWorkspaceApproval(t *testing.T) {
 			response := httptest.NewRecorder()
 			api.approve(response, req, h, func(detail string) bool {
 				prompts++
-				if !strings.Contains(detail, "发送原文") || !strings.Contains(detail, "核对群名") {
+				if detail != ref+" · "+headline+"\n\n"+body {
 					t.Error(detail)
 				}
 				if tc.name == "revoked" {
@@ -95,7 +124,7 @@ func TestWorkspaceApproval(t *testing.T) {
 			if response.Code != tc.status || strings.Contains(response.Body.String(), "device") {
 				t.Fatalf("%d %s", response.Code, response.Body)
 			}
-			wantPost := tc.name == "approve" || tc.name == "changed during confirmation"
+			wantPost := (tc.status == 200 && tc.name != "cancel") || tc.name == "changed during confirmation"
 			wantPrompt := wantPost || tc.name == "cancel" || tc.name == "revoked"
 			if (posts == 1) != wantPost || (prompts == 1) != wantPrompt || prompts > 1 || posts > 1 {
 				t.Fatal(prompts, posts)
