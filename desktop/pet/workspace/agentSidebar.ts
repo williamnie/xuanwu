@@ -101,7 +101,8 @@ export function agentSidebar(go: Go, projects: () => ProjectsView | undefined) {
 
   function thread(s: Session) {
     const id = targetOf(s);
-    const state = s.asking ? "等你回复" : s.busy ? "运行中" : !s.open ? "已结束" : "";
+    const running = s.open && s.busy && !s.asking;
+    const state = s.asking ? "等你回复" : running ? "运行中" : !s.open ? "已结束" : "";
     const title = s.title || s.summary || agentName(s.agent);
     const label = [title, agentName(s.agent), s.machine, state, new Date(s.last_active_at).toLocaleString()]
       .filter(Boolean)
@@ -112,11 +113,13 @@ export function agentSidebar(go: Go, projects: () => ProjectsView | undefined) {
     const glyph = icon(agentIcon(s.agent), 15);
     if (s.agent === "claude") glyph.setAttribute("viewBox", "3 3 18 18");
     const mark = tag("span", "agent-mark", { title: agentName(s.agent) }, glyph);
-    if (s.asking || s.busy) mark.dataset.tone = s.asking ? "asking" : "running";
+    if (s.asking) mark.dataset.tone = "asking";
     b.replaceChildren(
       mark,
       tag("span", "cut", {}, title),
-      tag("time", "", { datetime: s.last_active_at }, shortAge(s.last_active_at)),
+      running
+        ? tag("span", "ds-spinner", { "aria-hidden": "true" })
+        : tag("time", "", { datetime: s.last_active_at }, shortAge(s.last_active_at)),
     );
     return b;
   }
