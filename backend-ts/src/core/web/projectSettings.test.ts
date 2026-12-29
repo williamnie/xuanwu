@@ -28,3 +28,10 @@ test("常用链接只认可访问的网页地址，保留路径并排除带凭�
   const links = projectLinks("git.example.org/team/demo", "测试 https://dev.example.org/app\nhttps://dev.example.org/app\nhttps://user:pass@example.org\njavascript:alert(1)");
   expect(links.map(link => link.href)).toEqual(["https://git.example.org/team/demo", "https://dev.example.org/app"]);
 });
+
+test("项目编辑器不再打包发布表单，保留默认执行配置", async () => {
+  const result = await Bun.build({ entrypoints: [import.meta.dir + "/projectSettings.ts"], target: "browser" });
+  const script = await result.outputs[0].text();
+  expect(script).toContain("保存配置");
+  expect(script.match(/release_target|release_profile|设置推送和上线|Save deployment settings/g)).toBeNull();
+});

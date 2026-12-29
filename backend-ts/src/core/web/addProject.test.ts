@@ -61,6 +61,24 @@ test("真实路径检查用临时 HOME：普通目录经过巡查仍在，文件
   expect(lab!.projects.all()).toHaveLength(1);
 });
 
+test("网页项目只展示项目资料，不再提供推送和上线的配置入口", async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "xuanwu-project-")));
+  dirs.push(home);
+  mkdirSync(join(home, "demo"));
+  const { post, get } = await openWeb([], join(home, ".hub"), true, home);
+  const add = await post("page", { id: "projects", act: "add", machine: "本机", folder: "~/demo" });
+  expect(add.status).toBe(200);
+  const { created: project } = await add.json();
+  const detail = await get(`/api/page?id=projects&item=${project}`);
+  expect(detail.status).toBe(200);
+  expect(await detail.json()).toEqual({ card: lab!.projects.get(project).card });
+  for (const act of ["release_target", "release_profile"]) {
+    const old = await post("page", { id: "projects", act, project, remoteName: "origin" });
+    expect(old.status).toBe(409);
+    expect(await old.json()).toEqual({ error: "项目页上没有这种事" });
+  }
+});
+
 test("手动添加走选中的执行端，不能把本机同名目录当成远端，远端拒绝的目录也不能加", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "xuanwu-add-node-")));
   dirs.push(root);
