@@ -12,6 +12,7 @@ import type { EffectPlan, EffectSource } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { changeSnapshot } from "../../followup/takeovers.ts";
 import { type Candidate, type ExactFacts, originalFacts, sameRepository, unread } from "./changeEvidence.ts";
+import { ChatChanges } from "./chatChange.ts";
 import { ChangeLooks } from "./changeCapture.ts";
 import { checkedText, evidenceOf, factsText, unverified } from "./handover.ts";
 import type { HandedOver } from "./shipping.ts";
@@ -34,20 +35,25 @@ export class Changes {
   private readonly abort = new AbortController();
   private readonly polled = new Map<string, number>();
   private readonly looks: ChangeLooks;
+  readonly chat: ChatChanges;
   readonly extensions: ResultExtensions;
   constructor(private readonly core: Core, private readonly transport: ChangeTransport) {
     const { store } = core;
     createDeliveryStore(store);
+    this.chat = new ChatChanges(core, transport);
     this.looks = new ChangeLooks(core, transport, this.abort.signal);
     this.extensions = new ResultExtensions(core);
     createChangeStore(store);
+    // 受管改动不走普通派活通道。查改动和过程时也要回执行它的那台电脑。
+    transport.bindChangeNode?.(job => core.dead ? undefined : store.get<{ node_id: string }>(
+      "select node_id from delivery_attempts where job_ref=?", job)?.node_id);
     this.awake = core.clock.now();
   }
 
   open(task: string, args: Record<string, unknown>, act: string, from: Request["from"]): number {
-    const target = this.transport.changeTarget(args);
     const issue = typeof args.issueId === "number" && typeof args.issueRev === "number" && typeof args.issueTitle === "function"
       ? { id: args.issueId, rev: args.issueRev } : undefined;
+    const target = issue ? this.transport.changeTarget(args) : this.chat.target(args);
     const source = issue ? "issue" : "chat";
     // 额度用完退回去再派的，还是那一次点头，得按上一个活分开。
     const key = issue ? `change:issue:${issue.id}:${issue.rev}:${act}${typeof args.resumeIssueJob === "string" ? `:${args.resumeIssueJob}` : ""}` : `change:chat:${act}`;
@@ -58,9 +64,8 @@ export class Changes {
     const { limit, error } = changeScope(task, words, args.then, shipOnly);
     if (shipOnly && (limit === "push" || limit === "deploy")) { parsed.task = shipTask(task, limit); delete parsed.error; }
     if (error) parsed.error = error;
-    if (args.continue && !issue) parsed.error = "请先核对原来的交付和作者会话，这次还没有续派";
     const workerArgs = Object.fromEntries(editKeys.flatMap(key => typeof args[key] === "string" || typeof args[key] === "number" ? [[key, args[key]]] : []));
-    const resume = issue && issueContinuation(this.core, args.resumeIssueJob, issue.id, target, args.agent);
+    const resume = issue ? issueContinuation(this.core, args.resumeIssueJob, issue.id, target, args.agent) : this.chat.resume(args, target, from);
     const request: Request = { source, act, limit, original: task, ...parsed, target, args: workerArgs, from, issue, resume, shipOnly,
       askBeforeShip: askBeforeShip(task, words) || undefined };
     return this.reserve(key, request).job_id;
@@ -94,6 +99,7 @@ export class Changes {
         if (before.request_json !== content) throw new Refused("这次开工的范围已经变了，请重新交代");
         return before;
       }
+      if (request.source === "chat") this.chat.guard(target, from.todo, request.resume?.jobRef);
       const id = randomUUID(), attempt = randomUUID(), now = clock.now(), job = core.jobs.reserve("code", original, from);
       store.run("insert into deliveries (delivery_id,source_key,request_json,rev,version,phase,attempt_id,job_id,created_at,updated_at,kind) values (?,?,?,1,1,'preparing',?,?,?,?,'change')",
         id, key, content, attempt, job, now, now);
@@ -338,10 +344,11 @@ export class Changes {
     const before = await this.looks.start(row, request);
     if (core.dead) return;
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
-    const preflight = before.hasRemote ? await this.transport.changePreflight?.(target, before) : undefined;
+    let why = "还没核清推送目标和上线方式";
+    const preflight = before.hasRemote ? await this.transport.changePreflight?.(target, before, info => { why = info; }) : undefined;
     if (core.dead) return;
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
-    if (before.hasRemote && !preflight && (limit === "push" || limit === "deploy")) return this.end(row, "blocked", "还没核清推到哪、推上去会不会自动上线，先把风险说清再改");
+    if (before.hasRemote && !preflight && (limit === "push" || limit === "deploy")) return this.end(row, "blocked", `没有开工：${why}。条件没变，不要重复派`);
     if (target.nodeId !== "local" && !this.transport.remoteChanges) return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
     const retest = request.retest?.source;
     if (retest && (preflight?.remoteBefore !== retest.oid || !repair && (before.dirty?.length || before.head !== retest.oid ||
@@ -519,6 +526,7 @@ export class Changes {
     const { core } = this;
     if (!core.store.tx(() => {
       if (!this.update(row, phase, text)) return false;
+      if (phase === "blocked") core.store.run("update jobs set state='failed', result=? || char(10) || coalesce(result, '') where id=? and state='done'", text, row.job_id);
       if (verdict) this.judged(row, verdict);
       const input = requestOf(row);
       core.inbox.put({ who: "result", name: `活 J${row.job_id}`, channel: "code", body: text, todo: input.from.todo,
@@ -531,7 +539,7 @@ export class Changes {
 
   private mail(row: ChangeRow, text: string, { said, facts, quiet = false }: { said?: string; facts?: string; quiet?: boolean } = {}): void {
     const { core } = this, { store, clock } = core, view = this.forJob(row.job_id), checking = view?.phase === "checking";
-    store.run("update jobs set state=?,result=?,ended_at=? where id=? and state='running'", view?.phase === "failed" ? "failed" : "done",
+    store.run("update jobs set state=?,result=?,ended_at=? where id=? and state='running'", view?.phase === "failed" || view?.phase === "blocked" ? "failed" : "done",
       [[checking ? "" : text, said].filter(Boolean).join("\n"), facts].filter(Boolean).join("\n\n"), clock.now(), row.job_id);
     if (quiet) return; // 看板已经退回去排队，到点接着做，不用谁来处理
     const { from } = requestOf(row);

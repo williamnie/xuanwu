@@ -78,9 +78,9 @@ type Git = ReturnType<typeof gitIn>;
 /** `\x01提交号` 打头的一段一段，后面跟着那个提交的文件。 */
 const blocks = (raw: string) => raw.split("\u0001").slice(1).map(block => { const [id, ...rows] = block.split("\0"); return { id, rows: rows.map(row => row.replace(/^\n/, "")).filter(Boolean) }; });
 
-/** 每个提交动了哪些文件。缺对象、比不过来就退一步只要名字。合并的那个提交不列。 */
+/** 合并提交和第一父提交比，列出合进来的文件，支线上的提交也照常列。缺对象、比不过来就退一步只要名字。 */
 async function filesOf(git: Git, range: string[]): Promise<Map<string, { paths: string[]; binary: string[] }>> {
-  const log = (kind: string) => git(["log", ...QUIET, "--topo-order", kind, "--format=%x01%H", ...range], { most: 4000 });
+  const log = (kind: string) => git(["log", ...QUIET, "--topo-order", "--diff-merges=first-parent", kind, "--format=%x01%H", ...range], { most: 4000 });
   const raw = await log("--numstat").catch(() => log("--name-only")).catch(() => "");
   return new Map(blocks(raw).map(({ id, rows }) => {
     const files = rows.map(row => /^(?:(\d+\t\d+|-\t-)\t)?([^]+)$/.exec(row)!);

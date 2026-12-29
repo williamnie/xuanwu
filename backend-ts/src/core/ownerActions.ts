@@ -19,7 +19,7 @@ export function permission(row: Pending, action: Action | undefined, t: Translat
 export function ownerAction(gate: Gate, row: Pending, t: Translate, now: number): string {
   const left = Math.max(0, Math.ceil(((row.due_at ?? now) - now) / 1000));
   const states: Record<string, string> = {
-    card: t("等你点"), started: t("在做了"), done: t("做成了"), failed: t("没做成"), unclear: t("结果不清楚"),
+    card: t("等你点"), started: t("在做了"), done: row.action === "job_code" ? t("已安排") : t("做成了"), failed: t("没做成"), unclear: t("结果不清楚"),
     void: t("取消了"), late: t("过了时间，没有做"), agreed: t("已安排"), waiting: t("已安排"),
     counting: row.held ? t("按住了") : left ? t("倒数中，{0} 秒后开始，可以取消", left) : t("马上开始"),
   };

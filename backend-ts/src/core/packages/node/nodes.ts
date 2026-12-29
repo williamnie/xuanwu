@@ -237,10 +237,14 @@ export class Nodes {
     }
   }
   readonly remoteChanges = remoteChangeClient((...args) => this.deliveryCall(...args), id => canTakeChanges(this.online(id) && this.connections.has(id) ? this.abouts.get(id) : undefined));
+  readonly changePath = (id: string, cwd: string) => this.shortOn(id === "local" ? HERE : this.nameOf(id), cwd) ?? cwd;
   readonly changeDefaults = ({ nodeId, cwd }: { nodeId: string; cwd: string }) => this.usual(nodeId === "local" ? HERE : this.nameOf(nodeId), cwd);
+  private changeNode?: (job: string) => string | undefined;
+  bindChangeNode(lookup: (job: string) => string | undefined) { this.changeNode = lookup; }
+  private jobNode(job: string) { return job ? this.changeNode?.(job) ?? this.book.jobs[job]?.node : undefined; }
   async steps(job: string): Promise<RunSteps> {
-    const known = this.book.jobs[job], node = known && this.o.devices.all().find(one => one.id === known.node);
-    if (!known) return await this.o.hands.steps(job);
+    const known = this.jobNode(job), node = known && this.o.devices.all().find(one => one.id === known);
+    if (!known || known === "local") return await this.o.hands.steps(job);
     if (!node) throw new Refused("做那个活的电脑已经撤掉了，过程看不了");
     if (!this.online(node.id)) throw new Refused(`${node.name} 没连着，过程存在那台上，连上再看`);
     try { return await this.hub.request(node.id, "core.steps", { job, block: this.o.rules().block ?? [] }, 9000) as RunSteps; }
@@ -279,11 +283,11 @@ export class Nodes {
     const { machine, ...rest } = args;
     const [agent, where] = String(rest.agent ?? "").replace(/^@/, "").split("@");
     if (where) rest.agent = agent;
-    const known = this.book.jobs[String(rest.job ?? rest.continue ?? "").trim().toUpperCase()]?.node;
+    const known = this.jobNode(String(rest.job ?? rest.continue ?? "").trim().toUpperCase());
     const said = String(machine ?? where ?? "").trim();
     if (rest.job ?? rest.continue) {
       const node = known ? this.o.devices.all().find(one => one.id === known) : undefined;
-      if (known && !node) throw new Refused("做那个活的电脑已经撤掉了");
+      if (known && known !== "local" && !node) throw new Refused("做那个活的电脑已经撤掉了");
       if (said && said !== (node?.name ?? HERE)) throw new Refused(`${rest.job ?? rest.continue} 是在 ${node?.name ?? HERE} 上做的，换一台接不了`);
       return { node, rest };
     }
@@ -356,7 +360,6 @@ export class Nodes {
       },
     };
   }
-
   private async run(node: Device, action: Action, args: Args, id: string, signal?: AbortSignal, log?: Log): Promise<Receipt> {
     if (!log) throw new Error("没有地方记，就不做");
     if (typeof args.skill === "string") {
@@ -396,7 +399,6 @@ export class Nodes {
   /** 那边记的，照样记进这边的流水，写明是哪台。 */
   private note(id: string, logs: RunAnswer["logs"], log: Log | undefined): void { for (const [kind, status, detail] of logs) log?.(kind, status, { ...detail, machine: this.nameOf(id) }); }
   // —— 派一个活 ——
-
   private wrapWorker(base: Worker): Worker {
     const nodes = this;
     return {
@@ -448,7 +450,6 @@ export class Nodes {
       },
     };
   }
-
   /** 写的是项目名，就换成哪台的哪个目录；接着之前的活，原来在哪就在哪。 */
   private spot(args: Args): Args {
     const book = this.o.projects?.(), project = String(args.project ?? "").trim();
@@ -460,7 +461,6 @@ export class Nodes {
   }
   private shortOn(name: string, project: unknown): string | undefined { const home = this.homeOf(name); return typeof project === "string" ? home ? shorten(project.replace(/(.)\/+$/, "$1"), home) : project : undefined; }
   private usual(name: string, project: unknown): ReturnType<Projects["how"]> { const path = this.shortOn(name, project); return path === undefined ? undefined : this.o.projects?.()?.how(name, path); }
-
   private readonly kinds = new Map<string, string>();
   private follow(job: Job, node: string, ref: string, kind?: string): Live {
     if (kind) this.kinds.set(job.id, kind);

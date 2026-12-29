@@ -27,7 +27,7 @@ export function facts({ store, packages }: Desk, projects: Projects | undefined,
   // 看板派的活还要验，不能因为代码 AI 退出了就记为做完。有待办的也只记最后的待办。
   const jobs = store.all(`select id,kind,task,result,started_at,ended_at,
       (select g.args from journal j join grants g on g.id=j.action
-       where j.kind='receipt' and j.status='done' and j.text='J'||jobs.id||' 开工了' and g.action='job_'||jobs.kind limit 1) args
+       where j.kind='receipt' and j.status='done' and j.text like 'J'||jobs.id||' %' and g.action='job_'||jobs.kind limit 1) args
       from jobs where state='done' and todo is null and ended_at>=? and ended_at<?`, from, to);
   // 只读活直接派，没有授权回执。入口流水由执行机记下实际目录，中枢补上机器名和活号。
   const places = new Map<string, string>();

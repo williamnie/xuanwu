@@ -226,7 +226,9 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
 
     tool("check_action", "查原动作的实际结果。推送是否发生和上线是否通过分别报告。", Type.Object({ id: S("例如 A5") }), (args, turn) => {
       const id = idOf(args.id, "A");
-      if (gate.row(id)?.action !== "delivery_effect") return gate.check(id, turn);
+      const action = gate.row(id)?.action;
+      if (action === "job_code") return core.changes?.chat.status(id) ?? gate.check(id, turn);
+      if (action !== "delivery_effect") return gate.check(id, turn);
       if (!core.effects) throw new Refused("暂时不能核对原交付");
       return core.effects.checkAction(id);
     }, false),
@@ -333,7 +335,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       ...action.params.properties, todo: O("属于哪件待办，例如 T3"),
       run_at: O("主人说好到某个时间再做才填，到点程序自己做"), condition: O("主人说好等某件事成立再做才填，写清等什么；成立以后你用同样的参数再交一次，不带 condition"),
     });
-    const made = tool(action.name, action.description, parameters, (args, turn, signal) => {
+    const made = tool(action.name, action.description, parameters, async (args, turn, signal) => {
       const { todo, run_at, condition, ...rest } = args as Record<string, unknown> & { todo?: string; run_at?: string; condition?: string };
       // 每次轻重不一样的：这一次只是看，就不用过关口。
       if (levelOf(action, rest) === "look") {
@@ -341,8 +343,18 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         if (wrong) throw new Refused(wrong);
         return look(action, given, turn, signal);
       }
-      if (action.waits) saw(action, rest, turn);
-      return gate.act(action.name, rest, turn, { todo: todo ? idOf(todo, "T") : undefined, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal, patient: !!helper, waiting: helper?.waiting });
+      let linked = todo ? idOf(todo, "T") : turn.todo;
+      if (action.name === "job_code" && core.changes) {
+        const chat = core.changes.chat, given = action.tidy?.(rest) ?? rest;
+        if (turn.from === "owner") linked ??= chat.todoOf(given);
+        // 同一待办不要再次弹卡。定时和等条件的允许先约好，执行时再核对。
+        if (!run_at && !condition && linked !== undefined) {
+          chat.guard(chat.target(given), linked, given.continue);
+          if (given.then) await chat.checkRetry(given, linked, turn.from === "owner" ? core.inbox.words(turn.mails.map(one => one.id)) : "");
+          if (core.dead || signal?.aborted || turn.void) throw new Refused("已叫停，没派出去");
+        }
+      } else if (action.waits) saw(action, rest, turn);
+      return gate.act(action.name, rest, turn, { todo: linked, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal, patient: !!helper, waiting: helper?.waiting });
     }, false);
     return action.deferred ? { ...made, exposure: "deferred" } : made;
   });

@@ -297,7 +297,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     // 在仓库的哪一层派都行，算账按整个仓库。
     const top = change ? undefined : git(cwd, "rev-parse", "--show-toplevel");
     const project = change?.before.root ?? (top?.ok ? top.out : cwd);
-    if (author && (coder.strictResume && last?.thread !== author.thread || last?.agent !== author.agent || last.project !== project || last.cwd !== cwd || last.mode !== mode)) {
+    if (author && (last?.thread !== author.thread || last?.agent !== author.agent || last.project !== project || last.cwd !== cwd || last.mode !== mode)) {
       throw new Refused("接不上原作者的那段会话，没派补做");
     }
     const other = [...busy.values()].find(one => one.project === project && one.mode === "change");
@@ -370,9 +370,9 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
       { name: "code", level: "change", defaultAgent: () => options.coders().find(one => !one.problem?.())?.id, levelOf: args => args.then ? "irreversible" : "change", start: start("change"), resume,
         tidy: ({ then, ...rest }) => then && then !== "none" ? { ...rest, then: then in SHIP ? then : "deploy" } : rest,
         params: Type.Object({ project: Project, agent: agent("change"), ...Model, then: Type.Optional(Type.Unsafe<Then | "none">({ type: "string", enum: ["none", "push", "deploy"], description: "做完以后。none 不推送也不上线（默认）；push 推送、提合并请求；deploy 合并、发布、部署、改线上的东西，推上去会自动上线的也算。只填主人或提的人要的，没说就不填。它只照这一栏做，交代单里写了、这里没填，它不会推" })),
-          shipOnly: Type.Optional(Type.Boolean({ description: "主人只要把现在这版推上去或者上线、不改代码时写 true，then 照他说的填。程序先让它看清这版能不能发，再请主人点头" })), continue: Type.Optional(Type.String({ description: "接着哪个 job_code 改，例如 J3。同一个 AI 会记得之前的；换一个 AI 接手也写上，程序把之前的交代和结果给它" })) }),
+          shipOnly: Type.Optional(Type.Boolean({ description: "主人只要把现在这版推上去或者上线、不改代码时写 true，then 照他说的填。程序先让它看清这版能不能发，再请主人点头" })), continue: Type.Optional(Type.String({ description: "原任务做完后要补充的，写原来的编号，例如 J3。沿用原来的项目、电脑和代码 AI，优先接着原来的会话做" })) }),
         preview: (args, t = chinese) => t("派 {0} 做 {1}{2}：{3}", who(args, t), where(args, t), args.then ? t("，") + t(args.shipOnly ? args.then === "push" ? "不改代码，只推送" : "不改代码，只上线" : args.then === "push" ? "做完推送" : "会上线") : "", args.task),
-        description: "派主人电脑上的代码 AI（Codex、Claude 这些）去做一个项目里的事：修毛病、加功能、补测试、提交、推送、发布、部署、处理线上的服务。跟代码项目有关、要动手的都派给它，只部署不改代码的也是；别自己用 edit_file 改，也别自己跑命令去提交、推送、部署。它就在主人的项目目录里干，跟他自己开一个一样。你要做的是先弄明白，再把交代写清楚：它看不到你的对话，要什么结果、现在知道什么、哪个版本哪个环境、做到什么算完、不许动什么，都写进交代单；你会的技能里有步骤的，把步骤和脚本放在哪也写进去。怎么做让它自己定。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，漏了就接着派，再告诉主人。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
+        description: "派主人电脑上的代码 AI（Codex、Claude 这些）去做一个项目里的事：修毛病、加功能、补测试、提交、推送、发布、部署、处理线上的服务。跟代码项目有关、要动手的都派给它，只部署不改代码的也是；别自己用 edit_file 改，也别自己跑命令去提交、推送、部署。它就在主人的项目目录里干，跟他自己开一个一样。你要做的是先弄明白，再把交代写清楚：它看不到你的对话，要什么结果、现在知道什么、哪个版本哪个环境、做到什么算完、不许动什么，都写进交代单；你会的技能里有步骤的，把步骤和脚本放在哪也写进去。怎么做让它自己定。要几分钟到一两个小时，你盯着，结果另外来信；回来以后用 look_code 对一对主人要的，验收没通过就按回信交回原作者。补充要求用 continue。发布预检没过就把缺什么告诉主人，条件没变不要换说法再派，也不要另派任务排查玄武自己。主人自己的会话正在那个项目里干活时，先跟他说一声，免得撞上。" },
       { name: "code_look", level: "look", start: start("look"), resume, params: Type.Object({ project: Project, agent: agent("look"), ...Model }), preview: (args, t = chinese) => t("派 {0} 看 {1}：{2}", who(args, t), where(args, t), args.task),
         description: "派主人电脑上的代码 AI 去查主人的一个项目，只查不改：为什么出错、某处怎么实现的。别人说有问题时，先用它弄清楚。要几分钟，结果另外来信。只是看一两个文件，用 read_file 更快。" },
     ],
@@ -386,7 +386,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
             const { project, base } = sheet;
             door.enter(project, "read", log);
             if (!base) return { ok: false, text: `${door.short(project)} 不是 git 仓库，或者还没有提交过，看不出改动。直接用 read_file 看文件` };
-            const own = handed(sheet), show = (...args: string[]) => git(project, "show", "--no-ext-diff", "--no-textconv", "--no-renames", ...args).out;
+            const own = handed(sheet), show = (...args: string[]) => git(project, "show", "--diff-merges=first-parent", "--no-ext-diff", "--no-textconv", "--no-renames", ...args).out;
             const all = (own.length ? [...new Set(show("--format=", "--name-only", "-z", ...own, "--").split("\0").filter(Boolean))] : busy.has(sheet.id) || !sheet.files ? touched(sheet)!.files : sheet.files).filter(file => !path || file === path || file.startsWith(`${String(path).replace(/\/$/, "")}/`));
             const hidden = all.filter(file => door.why(join(project, file)));
             const files = all.filter(file => !hidden.includes(file));

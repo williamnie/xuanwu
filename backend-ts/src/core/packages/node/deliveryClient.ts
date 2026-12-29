@@ -35,11 +35,10 @@ export function deliveryClient(options: Options) {
   };
   const send = (node: string, method: string, args: unknown, timeout = INSPECT_TIMEOUT) =>
     options.send(node, method, args, timeout);
-  const profileOf = (node: string, root: string, ref: string | null) => {
+  const profilesFor = (node: string, root: string, ref: string | null) => {
     const book = options.projects(), place = options.resolve(node, root);
     const project = place && book?.at(place.machine, place.path, true);
-    const profiles = project && ref ? book?.releaseProfiles(project.id, ref) : undefined;
-    return profiles?.length === 1 ? profiles[0] : undefined;
+    return project && ref ? book?.releaseProfiles(project.id, ref) ?? [] : [];
   };
   async function remoteFacts(target: ChangeTarget, fields: Record<string, unknown>): Promise<RemoteFacts> {
     const input = { ...target, ...fields, block: options.block() };
@@ -70,12 +69,18 @@ export function deliveryClient(options: Options) {
   }
   return {
     guard, handover,
-    async preflight(target: ChangeTarget, before: ChangeFacts) {
-      const profile = profileOf(target.nodeId, before.root, before.branch);
-      if (!profile || !before.head || profile.ref !== before.branch || profile.trigger !== "none" && !profile.riskAcknowledged) return undefined;
+    async preflight(target: ChangeTarget, before: ChangeFacts, explain?: (why: string) => void) {
+      const missing = (why: string) => { explain?.(why); return undefined; };
+      if (!before.branch || !before.head) return missing("请先切到要推送的分支，确认已有提交");
+      const branch = before.branch.replace(/^refs\/heads\//, ""), profiles = profilesFor(target.nodeId, before.root, before.branch);
+      if (!profiles.length) return missing(`${branch} 没有上线资料，请在项目的「推送和上线」里核对推送目标和上线方式`);
+      if (profiles.length !== 1) return missing(`${branch} 有多份上线资料，请先核对要发到哪个环境`);
+      const profile = profiles[0];
+      if (profile.ref !== before.branch || profile.trigger === "unknown") return missing(`${branch} 的上线方式还没核清，请在项目的「推送和上线」里确认`);
+      if (profile.trigger !== "none" && !profile.riskAcknowledged) return missing(`${branch} 的上线风险还没确认，请在已配对的设备上确认`);
       const found = await remoteFacts(target, { remoteName: profile.remoteName, ref: profile.ref, oid: before.head, expectedTargetKey: profile.targetKey });
       if (!found.ok || found.remoteBefore === undefined || found.identity.root !== before.root ||
-        found.identity.gitDir !== before.gitDir || found.identity.commonDir !== before.commonDir) return undefined;
+        found.identity.gitDir !== before.gitDir || found.identity.commonDir !== before.commonDir) return missing(`没能核对 ${branch} 的远端地址和版本，请检查推送目标和执行机的访问权限`);
       const { remoteBefore, range, fastForward } = found;
       return { profile, remoteBefore, range, fastForward };
     },
@@ -95,7 +100,8 @@ export function deliveryClient(options: Options) {
         trusted: options.trusted,
         acknowledgeRisk: (profile, device) => options.projects()?.acknowledgeReleaseRisk(profile, device) === true,
         profile(input, kind) {
-          const profile = profileOf(input.nodeId, input.repository.root, input.repository.branch);
+          const profiles = profilesFor(input.nodeId, input.repository.root, input.repository.branch);
+          const profile = profiles.length === 1 ? profiles[0] : undefined;
           if (input.nodeId === "local") return profile;
           const cap = options.connection(input.nodeId)?.about?.delivery;
           if (cap?.v !== 1 || cap.attemptReceipts !== true || !Array.isArray(cap.effects) || !cap.effects.includes(kind) ||

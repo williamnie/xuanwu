@@ -138,16 +138,30 @@ export class Core {
       this.actions.set(scope.name, scope);
     }
     // 要改东西的活也是一个对外动作，照样过关口。
-    for (const worker of this.jobs.workers.values()) if (worker.level === "change") this.actions.set(`job_${worker.name}`, {
-      name: `job_${worker.name}`, level: "change", levelOf: worker.levelOf, description: worker.description, get params() { return Type.Object({ ...worker.params?.properties, task: Type.String({ description: TASK }) }); }, offered: worker.offered, tidy: worker.tidy, refuse: worker.refuse,
-      preview: (args, t = chinese) => worker.preview?.(args, t) ?? t("派活（{0}）：{1}", worker.name, args.task),
-      run: async (args, id) => {
-        try { return { ok: true, silent: true, text: `${this.launch(worker.name, args.task, args, id)} 开工了` }; } catch (error) {
-          if (error instanceof Refused) return { ok: false, text: error.message };
-          throw error;
-        }
-      },
-    });
+    for (const worker of this.jobs.workers.values()) if (worker.level === "change") {
+      const chat = worker.name === "code" ? this.changes?.chat : undefined;
+      this.actions.set(`job_${worker.name}`, {
+        name: `job_${worker.name}`, level: "change", levelOf: worker.levelOf, description: worker.description, get params() { return Type.Object({ ...worker.params?.properties, task: Type.String({ description: TASK }) }); }, offered: worker.offered,
+        waits: !!chat,
+        tidy: chat ? args => chat.tidy(worker, args) : worker.tidy,
+        refuse: chat ? args => chat.refuse(worker, args) : worker.refuse,
+        preview: (args, t = chinese) => worker.preview?.(args, t) ?? t("派活（{0}）：{1}", worker.name, args.task),
+        run: async (args, id, signal) => {
+          try {
+            if (chat && args.then) {
+              const action = this.gate.row(Number(id.slice(1))), cause = JSON.parse(action.cause) as Cause;
+              await chat.checkRetry(args, action.todo ?? undefined, cause.from === "owner" ? cause.words : "");
+              if (this.dead || signal?.aborted) throw new Refused("已叫停，没派出去");
+            }
+            const job = this.launch(worker.name, args.task, args, id);
+            return { ok: true, silent: true, text: chat ? `${job} 已登记，等核对项目，结果会另外来信` : `${job} 开工了` };
+          } catch (error) {
+            if (error instanceof Refused) return { ok: false, text: error.message };
+            throw error;
+          }
+        },
+      });
+    }
     // 不直接摆给它用：save_skill 在这一回合看过外面的东西时，才走这里等主人点。
     this.actions.set("change_skill", {
       name: "change_skill", level: "change", description: "改技能", params: Type.Object({}), offered: () => false, about: ({ name }) => name,

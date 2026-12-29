@@ -14,6 +14,9 @@ export type ChangeFacts = GitIdentity & {
 export interface ChangeTarget { nodeId: string; cwd: string }
 export interface Preflight { profile: ReleaseProfile; remoteBefore: string | null; range?: string[]; fastForward?: boolean }
 export interface ChangeTransport {
+  /** 只用来认同一目录，执行和授权仍用原路径。 */
+  changePath?(nodeId: string, cwd: string): string;
+  bindChangeNode?(lookup: (job: string) => string | undefined): void;
   transferIssueImage?(nodeId: string, path: string, log: import("../../package.ts").Log, active: () => boolean): Promise<string>;
   changeTarget(args: Record<string, unknown>): ChangeTarget;
   /** 主人给这个项目定的：用谁、什么模型、想多深。 */
@@ -22,7 +25,7 @@ export interface ChangeTransport {
   /** 只看提交，和目录里还有什么没提交。那台的玄武太老就直接抛错。 */
   changeHandover(target: ChangeTarget, fields?: HandoverFields): Promise<HandoverResult>;
   /** facts.head 这个提交要是推上去会怎样。没登记、没查成就不返回。 */
-  changePreflight?(target: ChangeTarget, facts: ChangeFacts): Promise<Preflight | undefined>;
+  changePreflight?(target: ChangeTarget, facts: ChangeFacts, explain?: (why: string) => void): Promise<Preflight | undefined>;
   remoteChanges?: {
     supports(nodeId: string): boolean;
     start(input: ChangeStart): Promise<ChangeReceipt>;
