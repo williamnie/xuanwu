@@ -15,7 +15,6 @@
   max-width: 100%;
   position: absolute;
   right: 0;
-  width: clamp(320px, 28vw, 400px);
   z-index: 1;
 }
 /* 给右下角的对话入口留位置，详情在它上方独立滚动。 */

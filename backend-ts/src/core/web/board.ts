@@ -27,7 +27,7 @@ interface Tools {
 export interface BoardPanel { root: HTMLElement; side: HTMLElement; open(): boolean; close(): void; show(board: Board, item: string, filter?: number): void }
 
 export function boardPanel(tools: Tools): BoardPanel {
-  const root = tag("section", "lab-board"), side = tag("div", "lab-side-body");
+  const root = tag("section", "lab-board"), side = tag("div", "lab-side-body lab-issue-drawer");
   let board: Board = { issues: [] }, project = "", picked = 0, held: BoardIssue | undefined, drawn = "", asked = "", detail: BoardDetail | undefined, missed = false, full = false;
 
   let chosen: SheetTab | undefined;

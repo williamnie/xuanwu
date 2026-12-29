@@ -327,7 +327,7 @@ function navigation(page: string) {
     action("桌宠", () => go("pet"), "message-circle-more"),
   ]);
   simulation.hidden = s.real || !!s.onboarding;
-  back.hidden = page === "chat" || ["home", "diary", "issues"].includes(route) || !!s.onboarding;
+  back.hidden = page === "chat" || page === "issues" || ["home", "diary"].includes(route) || !!s.onboarding;
   switcher.hidden = !!s.onboarding || page === "settings";
 }
 function stopButton() {

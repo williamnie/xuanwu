@@ -126,6 +126,9 @@
 .lab-side { background: var(--bg-card); border-left: 1px solid var(--border-color); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .lab-side > .ds-tabs { flex-shrink: 0; padding-inline: var(--space-2); }
 .lab-side-body { flex: 1; min-height: 0; overflow-y: auto; }
+/* 网页和桌面看板共用抽屉，长记录只在外层滚动。 */
+.lab-side:has(> .lab-issue-drawer:not([hidden])) { width: min(640px, 100%); }
+.lab-issue-drawer :is(.lab-steps, .lab-code--lines) { max-height: none; overflow: visible; }
 .lab-section { border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3-5) var(--space-4); }
 .lab-section h2 { margin: 0; }
 .lab-section > .ds-btn { align-self: flex-start; }

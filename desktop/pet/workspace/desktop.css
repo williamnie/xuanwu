@@ -361,6 +361,5 @@ dialog::backdrop {
   position: absolute;
   inset: 0 0 0 auto;
   z-index: 11;
-  width: min(460px, 100%);
   box-shadow: -12px 0 34px #13131a0a;
 }
