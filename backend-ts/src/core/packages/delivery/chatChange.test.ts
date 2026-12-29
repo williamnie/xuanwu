@@ -206,3 +206,18 @@ test("还在重查发布条件时叫停，回来以后不能开工", async () =>
   expect(x.asks).toHaveLength(0);
   expect(x.b.state(2)).toBe("failed");
 });
+
+test("查派单结果要报实际卡点，不把登记成功说成任务做成了", async () => {
+  const x = await open({ trigger: "unknown" });
+  await x.ask("合并并发布", { then: "deploy" });
+  await x.stopped();
+  await x.b.turn("owner", "做完了吗");
+  const tool = buildTools(x.b.core).find(t => t.name === "check_action")!;
+  const got = await tool.execute("", { id: "A1" } as never, undefined, undefined, undefined as never);
+  const reply = (got.content[0] as { text: string }).text;
+  expect(reply).toContain("J1");
+  expect(reply).toContain("上线方式");
+  expect(reply).not.toContain("做成了");
+  expect(x.b.core.gate.describe(x.b.core.gate.row(1))).not.toContain("做成了");
+  expect(x.asks).toHaveLength(0);
+});
