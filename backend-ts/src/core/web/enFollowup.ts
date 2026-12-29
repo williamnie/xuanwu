@@ -41,7 +41,7 @@ export const followup = {
   takeoverWaiting: "Waiting for the original session to stop",
   takeoverStarted: "Takeover in progress",
   takeoverHints: "Sessions you could hand over",
-  snoozeLater: "Later",
+  snoozeLater: "Snooze",
   snoozeChecking: "Checking the deadline…",
   snoozeSetTime: "Use this time",
   snoozeNeedsTime: "Choose a time.",

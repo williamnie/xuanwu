@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { t } from "./i18n.ts";
 import type { AppSubjectRow, AppSubjects } from "../../app/appSubjectsContract.ts";
-import { button, note, tag } from "./dom.ts";
+import { button, note, panelButton, tag } from "./dom.ts";
 import { pendingId, subject, subjectError } from "./reviewPanel.ts";
 
 type Decision = AppSubjectRow["pending"][number];
@@ -13,14 +13,21 @@ async function move(decision: Decision, until: number | null) {
 }
 
 export function snoozeButton(cardId: string): HTMLElement {
-  const box = tag("div", "lab-review-fields"), details = tag("details", "", {}, tag("summary", "lab-home-name", {}, t("snoozeLater")), box);
-  const status = note("");
-  status.setAttribute("role", "status");
-  details.ontoggle = () => {
-    if (!details.open) return;
+  const { trigger, panel } = snoozePicker(cardId);
+  return tag("div", "lab-snooze", {}, trigger, panel);
+}
+
+export function snoozePicker(cardId: string, opened?: () => void) {
+  const box = tag("div", "lab-review-fields lab-snooze-options");
+  let request = 0;
+  return panelButton(t("snoozeLater"), "clock-3", box, () => {
+    opened?.();
+    const current = ++request, status = note("");
+    status.setAttribute("role", "status");
+    const visible = () => current === request && box.isConnected && !box.hidden;
     box.replaceChildren(note(t("snoozeChecking")));
     void subject<Choices>(`/api/subjects?view=snoozeOptions&cardId=${encodeURIComponent(cardId)}`).then(({ decision, choices, zone }) => {
-      if (!details.isConnected || !details.open) return;
+      if (!visible()) return;
       const pick = localStorage.getItem("xuanwu-last-snooze");
       const ordered = [...choices].sort((a, b) => Number(b.id === pick) - Number(a.id === pick));
       const pickTime = async (until: number, key: string) => {
@@ -38,9 +45,8 @@ export function snoozeButton(cardId: string): HTMLElement {
             await pickTime(got.at, "custom");
           } catch (error) { status.textContent = subjectError(error); }
         }, { small: true })), status);
-    }).catch(error => box.replaceChildren(note(subjectError(error))));
-  };
-  return details;
+    }).catch(error => { if (visible()) box.replaceChildren(note(subjectError(error))); });
+  });
 }
 
 export function snoozedSubjectsPanel() {

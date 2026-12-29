@@ -65,9 +65,9 @@ export function homePanel(tools: Tools) {
         [button(t("watchOpen"), async () => tools.go(`watch/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)])),
       ...visibleQuestions.map(todo => {
         const question = questions.get(`todo:${todo.ref.slice(1)}:question`);
-        if (todo.spoken && question) return spokenCard(todo.ref, todo.next, "", [answerSubject(question)], [stop(todo.ref)]);
-        return requestCard(todo.ref, "warn", t("askingYou"), todo.title, [todo.next ? tag("div", "detail", {}, todo.next) : null, question ? answerSubject(question) : null],
-          [question ? null : button(t("answer"), async () => tools.answer(`${todo.ref} ${todo.title}`), { small: true }), stop(todo.ref)]);
+        if (todo.spoken && question) return spokenCard(todo.ref, todo.next, "", [answerSubject(question, () => tools.stop(todo.ref))], []);
+        return requestCard(todo.ref, "warn", t("askingYou"), todo.title, [todo.next ? tag("div", "detail", {}, todo.next) : null, question ? answerSubject(question, () => tools.stop(todo.ref)) : null],
+          question ? [] : [button(t("answer"), async () => tools.answer(`${todo.ref} ${todo.title}`), { small: true }), stop(todo.ref)]);
       }),
       ...home.issues.map(one => requestCard(one.ref, "warn", one.project || t("needsYou"), one.title, [one.note ? tag("div", "detail", {}, one.note) : null],
         [button(t("answer"), async () => tools.answer(`${one.ref} ${one.title}`), { small: true }), button(t("seeIssue"), async () => tools.issue(one.id), { small: true })])),

@@ -91,6 +91,32 @@ export function button(text: string, act: () => Promise<unknown>, more: { icon?:
   node.onclick = async () => { node.disabled = true; await act(); node.disabled = !!more.off; };
   return node;
 }
+let panelId = 0;
+/** 卡片里的展开操作使用普通按钮。收起保留输入，按 Esc 回到刚才的按钮。 */
+export function panelButton(label: string, glyph: string, panel: HTMLElement, open: () => void) {
+  const id = `lab-options-${++panelId}`;
+  panel.setAttribute("id", id);
+  panel.hidden = true;
+  const trigger = tag("button", "ds-btn ds-btn--sm", { type: "button", "aria-expanded": "false", "aria-controls": id }, icon(glyph, 13), label);
+  function close() {
+    panel.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+  }
+  trigger.onclick = () => {
+    if (!panel.hidden) return close();
+    trigger.setAttribute("aria-expanded", "true");
+    panel.hidden = false;
+    open();
+  };
+  panel.onkeydown = event => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    close();
+    trigger.focus();
+  };
+  return { trigger, panel, close };
+}
+
 export const note = (text: string) => tag("p", "lab-note", {}, text);
 
 export function prose(text: string): HTMLElement {

@@ -420,7 +420,7 @@ function deskCards(s: State, spoken: State["todos"] = []): Kid[] {
   });
   const questions = spoken.flatMap(todo => {
     const question = s.subjectQuestions?.find(one => one.subjectKey === `todo:${todo.ref.slice(1)}:question`);
-    return question ? [spokenCard(todo.ref, todo.next, "", [answerSubject(question)], [stopOf(todo.ref)])] : [];
+    return question ? [spokenCard(todo.ref, todo.next, "", [answerSubject(question, () => post("stop", { ref: todo.ref }))], [])] : [];
   });
   return [...questions, ...s.asks.map(row => card(row.ref, "warn", t("webChange"), row.text, [elsewhere(s)], [button(t("dismiss"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })])), ...cards, ...s.grants.map(row => card(row.ref, "warn", t("grantRequest"), row.text, [elsewhere(s)], [
     agree(s, row.ref), button(t("reject"), () => post("card", { ref: row.ref, ok: false }), { icon: "x", small: true })]))];

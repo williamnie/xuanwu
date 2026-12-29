@@ -95,14 +95,14 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
       ...h.questions.map((one) => {
         const question = questions.get("todo:" + one.ref.slice(1) + ":question");
         if (s.subjectsVersion && !question) return null;
-        if (one.spoken && question) return spokenCard(one.ref, one.next, "", [answerSubject(question)], [halt(one.ref)]);
+        if (one.spoken && question) return spokenCard(one.ref, one.next, "", [answerSubject(question, () => stop(one.ref))], []);
         return requestCard(
           one.ref,
           "warn",
           t("askingYou"),
           one.title,
-          [one.next && note(one.next), question && answerSubject(question)],
-          [!question && reply(one.ref, one.title), halt(one.ref)],
+          [one.next && note(one.next), question && answerSubject(question, () => stop(one.ref))],
+          question ? [] : [reply(one.ref, one.title), halt(one.ref)],
         );
       }),
       ...h.issues.map((one) =>

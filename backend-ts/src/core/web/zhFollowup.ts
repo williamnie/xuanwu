@@ -41,7 +41,7 @@ export const followup = {
   takeoverWaiting: "等原会话停下",
   takeoverStarted: "正在接手",
   takeoverHints: "可以接手的会话",
-  snoozeLater: "稍后",
+  snoozeLater: "稍后处理",
   snoozeChecking: "正在核对期限…",
   snoozeSetTime: "定这个时间",
   snoozeNeedsTime: "请选一个时间。",

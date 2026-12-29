@@ -210,7 +210,7 @@ function deskCards(s: State, paired: boolean, go: Go, spoken: State["todos"] = [
   // 对话里问的那句摆在这里，按钮跟着话走。
   const questions = spoken.flatMap((todo) => {
     const question = s.subjectQuestions?.find((one) => one.subjectKey === "todo:" + todo.ref.slice(1) + ":question");
-    return question ? [spokenCard(todo.ref, todo.next, "", [answerSubject(question)], [])] : [];
+    return question ? [spokenCard(todo.ref, todo.next, "", [answerSubject(question, () => post("stop", { ref: todo.ref }))], [])] : [];
   });
   return [
     ...questions,

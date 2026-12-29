@@ -168,6 +168,17 @@ button.lab-home-name:hover { color: var(--primary); }
 .lab-turn { border-top: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3) 0; }
 .lab-review-fields, .lab-review-body { display: grid; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
 .lab-review-fields { margin-top: var(--space-2); }
+.lab-answer { grid-template-columns: minmax(0, 1fr); }
+.lab-answer .lab-note:empty, .ds-request-card:has(.lab-answer) > .actions:empty { display: none; }
+.lab-answer .ds-btn[aria-expanded="true"], .lab-snooze .ds-btn[aria-expanded="true"] { background: var(--nav-active); border-color: var(--border-color-hover); color: var(--text-primary); }
+.lab-answer-form:not([hidden]) { display: grid; justify-items: start; gap: var(--space-2); }
+.lab-answer-form .ds-input, .lab-snooze-options .ds-input { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
+.lab-answer-form textarea { resize: vertical; }
+.lab-answer .lab-snooze-options { margin-top: 0; }
+.lab-snooze-options .lab-actions { align-items: center; }
+.lab-snooze-options .ds-input { flex: 1 1 200px; }
+.lab-snooze { min-width: 0; max-width: 100%; }
+.actions .lab-snooze:has([aria-expanded="true"]) { flex-basis: 100%; }
 .lab-review-body { padding: var(--space-3) var(--space-3-5); }
 .lab-review-body > section { display: grid; gap: var(--space-1); min-width: 0; }
 .lab-review-body h3, .lab-review-body p { margin: 0; }
