@@ -76,6 +76,34 @@ func TestWorkspaceDestination(t *testing.T) {
 	}
 }
 
+func TestPetStartup(t *testing.T) {
+	for _, tc := range []struct {
+		name                                          string
+		bundled, petOnly, background, pairing, hidden bool
+	}{
+		{name: "workspace", bundled: true, hidden: true},
+		{name: "pet only", bundled: true, petOnly: true},
+		{name: "standalone"},
+		{name: "explicit pairing", bundled: true, pairing: true},
+		{name: "notification", background: true, hidden: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XUANWU_PET_DIR", t.TempDir())
+			t.Setenv("XUANWU_PAIR", "")
+			if tc.pairing {
+				t.Setenv("XUANWU_PAIR", "xuanwu://pair?hub=http://127.0.0.1:3572&token=example")
+			}
+			oldBundled, oldOnly := workspace.bundled, workspace.petOnly
+			defer func() { workspace.bundled, workspace.petOnly = oldBundled, oldOnly }()
+			workspace.bundled, workspace.petOnly = tc.bundled, tc.petOnly
+			a := &petApp{hub: newHub(), backgroundLaunch: tc.background}
+			if hidden := a.preparePet(); hidden != tc.hidden {
+				t.Fatalf("hidden = %v, want %v", hidden, tc.hidden)
+			}
+		})
+	}
+}
+
 func TestLocalPetPair(t *testing.T) {
 	t.Setenv("XUANWU_PET_DIR", t.TempDir())
 	t.Setenv("XUANWU_PAIR", "")
@@ -89,6 +117,13 @@ func TestLocalPetPair(t *testing.T) {
 	}
 	if canPairHere() || h.installPair("xuanwu://pair?hub=http://127.0.0.1:3572&token=second") {
 		t.Fatal("overwrote pairing")
+	}
+	oldBundled := workspace.bundled
+	defer func() { workspace.bundled = oldBundled }()
+	workspace.bundled = true
+	restarted := &petApp{hub: newHub()}
+	if !restarted.preparePet() || restarted.conn.State != "off" || !restarted.hub.paired() {
+		t.Fatal("workspace must restore approval credentials without turning on the pet")
 	}
 	h.forgetDevice()
 	if !h.installPair("xuanwu://pair?hub=http://127.0.0.1:3572&token=replaced") {
