@@ -357,6 +357,7 @@
 }
 .agent-code .lab-code {
   grid-area: 1 / 1;
+  max-height: none;
   padding: var(--space-3) var(--space-4);
   white-space: pre;
   margin: 0;
