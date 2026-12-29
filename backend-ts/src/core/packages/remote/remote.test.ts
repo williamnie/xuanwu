@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AppCard, checkAppContract } from "../../../app/appContract.ts";
@@ -30,12 +30,17 @@ function computer() {
     { type: "user", entrypoint: "cli", timestamp: iso(at), message: { role: "user", content: said }, ...more },
     ...(answer ? [{ type: "assistant", entrypoint: "cli", timestamp: iso(at + 1000), message: { role: "assistant", content: [{ type: "text", text: answer }] }, ...more }] : []),
   ]).map(row => `${JSON.stringify(row)}\n`).join(""));
-  const codex = (said: string, answer: string, meta: object = {}, parts: object[] = []) => writeFileSync(join(home, `.codex/sessions/2026/12/25/rollout-2026-12-25T10-00-00-${CODEX}.jsonl`), [
+  const rollout = join(home, `.codex/sessions/2026/12/25/rollout-2026-12-25T10-00-00-${CODEX}.jsonl`);
+  const codex = (said: string, answer: string, meta: object = {}, parts: object[] = []) => writeFileSync(rollout, [
     { type: "session_meta", timestamp: iso(clock), payload: { id: CODEX, originator: "codex_cli_rs", source: "cli", thread_source: "user", ...meta } },
     { type: "response_item", timestamp: iso(clock), payload: { type: "message", role: "user", content: [{ type: "input_text", text: said }, ...parts] } },
     { type: "response_item", timestamp: iso(clock + 1000), payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: answer }] } },
   ].map(row => `${JSON.stringify(row)}\n`).join(""));
-  return { home, hook, claude, codex };
+  const append = (seconds: number, payload: object) => appendFileSync(rollout,
+    JSON.stringify({ type: "response_item", timestamp: iso(START + seconds * 1000), payload }) + "\n");
+  const codexReply = (seconds: number, text: string, phase = "commentary") =>
+    append(seconds, { type: "message", role: "assistant", phase, content: [{ type: "output_text", text }] });
+  return { home, hook, claude, codex, append, codexReply };
 }
 
 /** 假的送话那一头：记下收到什么，状态由考题摆。 */
@@ -118,6 +123,41 @@ test("工作台发送的图片在 Codex 转录多出结束标签时仍只出现�
     turns: [{ message_id: sent.message_id, user: "附件：图.png" }],
     messages: [{ turn_seq: 1 }],
   });
+});
+
+test("工作台逐条保留同一轮 Codex 进展和最终答复，刷新不重复，手机仍只收最后一条", async () => {
+  const o = await open(), key = `codex:${CODEX}`;
+  o.codex("帮我核对", "先检查配置。");
+  o.hook("codex", CODEX, "网站", START);
+  await o.beat();
+  const read = async () => (await o.page().show!(key) as AppAgentSession).turns;
+  o.append(2, { type: "function_call_output", output: "工具内部输出" });
+  o.codexReply(3, "已检查。\n<oai-mem-citation>引用</oai-mem-citation>");
+  const progress = [
+    { user: "帮我核对", assistant: "先检查配置。", at: iso(START + 1000) },
+    { assistant: "已检查。", at: iso(START + 3000) },
+  ];
+  expect(await read()).toMatchObject(progress);
+  o.codexReply(4, "全部通过。", "final_answer");
+  o.append(5, { type: "message", role: "user", content: [{ type: "input_text", text: "再检查一次" }] });
+  o.codexReply(6, "复查通过。", "final_answer");
+  const finished = await read();
+  expect(finished).toMatchObject([...progress, { assistant: "全部通过。" }, { user: "再检查一次", assistant: "复查通过。" }]);
+  expect(await read()).toEqual(finished);
+  expect((await o.session(key)).turns).toMatchObject([{ assistant: "全部通过。" }, { assistant: "复查通过。" }]);
+});
+
+test("一轮 Codex 连续更新超过 30 次也保留提问，长回复不丢开头", async () => {
+  const o = await open(), key = `codex:${CODEX}`;
+  o.codex("检查长文", "开始检查。");
+  o.hook("codex", CODEX, "网站", START);
+  const replies = [...Array.from({ length: 31 }, (_, i) => `第 ${i + 1} 节已检查`), "开头" + "正文".repeat(8200) + "结尾"];
+  for (const [i, text] of replies.entries()) o.codexReply(i + 2, text);
+  await o.beat();
+  const { turns } = await o.page().show!(key) as AppAgentSession;
+  expect(turns[0].user).toBe("检查长文");
+  expect(turns.map(t => t.assistant)).toEqual(["开始检查。", ...replies]);
+  expect((await o.session(key)).turns[0].assistant).toBe(replies.at(-1)!.slice(-16_000));
 });
 
 test("工作台只预览用户消息内嵌的图片，不访问路径或网址，不让大图挤掉文字", async () => {
