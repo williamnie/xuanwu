@@ -7,7 +7,11 @@ import { linkMatter, recordFacts } from "./store.ts";
 import { normalizeChat } from "../perception/chat/normalizeChat.ts";
 import { commitDecision, loadMatter, propose } from "./integration.ts";
 
-import { readChat } from "./sources.ts";
+import { evidence, readChat } from "./sources.ts";
+import { matchingQuote } from "./supplement.ts";
+import { visibleHistory, visibleMatter } from "../knowledge/visibility.ts";
+import { subjectVersion } from "../subjects.ts";
+import { redactSensitiveText } from "../../util/redact.ts";
 import { holdMatter, holdRequests } from "./holds.ts";
 import { intent } from "./lifecycle.ts";
 
@@ -100,24 +104,40 @@ export class MatterChain {
   }
   bind(mail: Mail, type: string, entity: number) { this.track(mail, type, entity); }
   context(turn: Turn): string[] {
-    if (turn.job || turn.hand || !["other","feed"].includes(turn.from)) return [];
-    const ids = turn.mails.flatMap(mail => this.db.all(`select s.id,p.segments from source_inbox i join source_events s on s.id=i.source_id left join source_parts p on p.source_id=s.id
-      where i.inbox_id=? and s.kind='chat' and s.unavailable is null order by s.occurred_at,s.id limit 16`, mail.id).map(r => "E"+r.id + (r.segments ? " 分句 " + JSON.parse(r.segments).map((p: string[]) => p[0]).join("、") : "")));
-    const related: string[] = [];
-    // 仅以同一平台账号下已核实的收件人查候选，不让同名用户或群里其他人继承责任。
+    if (turn.job || turn.hand || turn.void || !["other","feed"].includes(turn.from)) return [];
+    const db=this.db, names:string[]=[], related=new Set<string>();
     for (const mail of turn.mails.slice(-8)) {
-      const rows = this.db.all(`select distinct lower(hex(m.id)) as mid,m.goal,m.rev,o.progress,o.id as oid,o.deliverable
-        from source_inbox i join source_events s on s.id=i.source_id
-        join source_events r on r.source=s.source and r.account_key=s.account_key and (case r.origin when 'other' then r.actor_key else r.recipient_key end)=s.recipient_key
-        join matter_obligations o on o.request_id=r.id join matters m on m.id=o.matter_id
-        where i.inbox_id=? and s.origin='owner' and s.direction='outgoing' and r.origin in ('other','owner')
-          and s.unavailable is null and r.unavailable is null and m.state='open' and s.occurred_at>=r.occurred_at
-        limit 6`, mail.id);
-      for (const row of rows) related.push("│ " + JSON.stringify(["matter:v1:" + row.mid,row.rev,row.goal,row.oid,row.deliverable,row.progress]));
+      const saved=db.get<Mail>("select * from inbox where id=?",mail.id);
+      if (!saved || saved.who!==turn.from || saved.who!==mail.who || saved.sender!==mail.sender ||
+          saved.body!==mail.body || saved.key!==mail.key || saved.channel!==mail.channel ||
+          saved.received_at!==mail.received_at || !visibleHistory(this.core,"inbox",mail.id)) continue;
+      const rows=db.all(`select s.*,p.segments,p.reply_to from source_inbox i join source_events s on s.id=i.source_id
+        left join source_parts p on p.source_id=s.id where i.inbox_id=? and s.kind='chat' order by s.occurred_at,s.id limit 17`,mail.id);
+      // 无平台原件的旧信只按旧 inbox 身份查，决不能回退到同名的钉钉或飞书账号。
+      if (!rows.length && !mail.key && mail.who==="other" && mail.sender) {
+        this.candidates(related,{source:"inbox",accountKey:"local",chatKey:mail.channel,peer:mail.sender,mail});
+        continue;
+      }
+      const scopes=new Set(rows.map(r=>JSON.stringify([r.source,r.account_key,r.chat_key])));
+      if (scopes.size!==1 || rows.length>16) continue;
+      for (const row of rows) {
+        const f=readChat(this.core,row);
+        if (f.unavailable || !f.text.trim()) continue;
+        const peer=f.origin==="owner" && f.direction==="outgoing" ? f.recipientKey
+          : f.origin==="other" && f.direction==="incoming" && mail.who==="other" ? f.actorKey : undefined;
+        if (mail.who==="other") {
+          const named=f.source+":"+subjectVersion([f.source,f.accountKey]);
+          if (!peer || !mail.sender || (f.source==="inbox" ? mail.sender!==peer :
+              mail.sender!==f.source+":"+peer && mail.sender!==named+":"+peer)) continue;
+        }
+        names.push("E"+row.id+(f.segments?.length ? " 分句 "+f.segments.map(p=>p.id).join("、") : ""));
+        if (peer && !peer.startsWith("name:"))
+          this.candidates(related,{source:f.source,accountKey:f.accountKey,chatKey:f.chatKey,peer,mail,f,sourceId:row.id});
+      }
     }
-    return [...(ids.length ? ["本轮可核对的原件：" + ids.join("、")] : []),
-      ...(related.length ? ["主人亲自说过话的相关事项。区分收到和真正通知，请核对这次结果。", ...new Set(related)] : []),
-      ...this.candidates(turn)];
+    if (turn.from==="other" && turn.mails.some(m=>m.sender!==turn.mails[0].sender || m.channel!==turn.mails[0].channel)) return [];
+    return [...(names.length ? ["本轮可核对的原件："+names.join("、")] : []),
+      ...(related.size ? ["相关事项候选。只补资料用 update_matter 的 supplement，传本轮 sourceId、原 matterId、rev 和 obligationId。先核实原任务，改期、暂停、独立新事另行处理，不能沿用旧批准。", ...related] : [])];
   }
   private track(mail: Mail, type: string, entity: number) {
     if (!mail.sender || mail.who !== "other") return;
@@ -165,18 +185,48 @@ export class MatterChain {
     });
   }
 
-  private candidates(turn: Turn) {
-    if (turn.job || turn.hand) return [];
-    const mail = turn.mails.at(-1);
-    if (!mail) return [];
-    const db = this.db;
-    if (turn.from !== "other" || !mail.sender || !turn.mails.every(m => m.sender === mail.sender && m.channel === mail.channel)) return [];
-    const rows = db.all(`select distinct i.id as inbox,lower(hex(m.id)) as mid,m.goal,m.rev,m.state,j.entity_id job from matter_links src
-      join inbox i on i.id=src.entity_id join matters m on m.id=src.matter_id
-      left join matter_links j on j.matter_id=m.id and j.entity_type='job'
-      where src.entity_type='inbox' and i.sender=? and i.channel=? and i.who='other' and m.state in ('open','paused')
-      order by m.updated_at desc limit 8`, mail.sender, mail.channel).filter(r => this.sameOrigin(r.inbox, mail.id));
-    return rows.length ? ["相关事项候选，请按原话判断补充、独立新事或暂停。不能沿用另一件事的批准。",
-      ...rows.map(r => "│ " + JSON.stringify(["matter:v1:" + r.mid, r.goal, r.state, r.job ? "J" + r.job : "未派单"]))] : [];
+  /** 同账号同会话内只展示原件和当前版本已核实的关联。附带旧引用时不能靠时间猜归属。 */
+  private candidates(lines:Set<string>, input:{source:string;accountKey:string;chatKey:string;peer:string;mail:Mail;f?:ChatFact;sourceId?:number}) {
+    if (lines.size>=8) return;
+    const {source,accountKey,chatKey,peer,mail,f,sourceId}=input, db=this.db;
+    const rows=db.all(`select s.*,p.segments,p.reply_to,m.id mid,m.rev,m.state,m.next_at,o.id oid,o.segment_id,o.progress,
+        (select count(*) from matter_obligations other where other.matter_id=m.id) total
+      from source_events s join matter_obligations o on o.request_id=s.id join matters m on m.id=o.matter_id
+      join matter_events e on e.matter_id=m.id and e.source_id=s.id left join source_parts p on p.source_id=s.id
+      where s.source=? and s.account_key=? and s.chat_key=? and s.kind='chat' and s.unavailable is null
+        and ((s.origin='other' and s.direction='incoming' and s.actor_key=?)
+          or (s.origin='owner' and s.direction='outgoing' and s.recipient_key=?))
+        and json_extract(o.beneficiary_key,'$.recipientKey')=? and json_extract(o.beneficiary_key,'$.chatKey')=s.chat_key
+        and json_extract(o.beneficiary_key,'$.accountKey')=s.account_key and json_extract(o.beneficiary_key,'$.source')=s.source
+        and e.status!='superseded' and m.state in ('open','paused') and o.progress in ('pending','responded','delivered')
+        and s.occurred_at<=? and s.id!=? and not exists(select 1 from source_events n where n.source=s.source and n.kind='chat'
+          and n.account_key=s.account_key and n.native_id=s.native_id and n.id>s.id)
+      order by s.occurred_at desc,s.id desc limit 32`, source,accountKey,chatKey,peer,peer,peer,f?.occurredAt??mail.said_at,sourceId??0);
+    for (const row of rows) {
+      if (lines.size>=8) break;
+      if (!visibleMatter(this.core,row.mid)) continue;
+      const original=readChat(this.core,row);
+      if (original.unavailable || !original.text.trim()) continue;
+      if (f?.replyTo && sourceId && !matchingQuote(this.core,f,sourceId,row.mid,row.rev,
+        {request:evidence(original,row.segment_id??undefined),id:row.oid},row.id)) continue;
+      const items=db.all(`select distinct t.id,t.state from matter_links l join todos t on t.id=cast(l.entity_id as integer)
+        where l.entity_type='todo' and l.role='owner' and l.matter_id=? and l.from_rev=? and l.to_rev is null
+          and (?=1 or exists(select 1 from matter_links x where x.matter_id=l.matter_id and x.from_rev=l.from_rev
+            and x.to_rev is null and x.entity_type='obligation_todo' and x.entity_id=l.entity_id and x.role=?)) limit 2`,
+        row.mid,row.rev,row.total,row.oid);
+      const todo=items.length===1 ? items[0]:undefined;
+      if (todo && !visibleHistory(this.core,"todos",todo.id)) continue;
+      const job=db.get(`select j.id,j.state from matter_links l join jobs j on j.id=cast(l.entity_id as integer)
+        where l.entity_type='job' and l.role='owner' and l.matter_id=? and l.from_rev=? and l.to_rev is null
+          and (?=1 or j.todo=?) order by j.id desc limit 1`,row.mid,row.rev,row.total,todo?.id??null);
+      const following=row.state==="open" && (todo?.state==="open" || !!job && ["running","deferred"].includes(job.state)
+        || !items.length && !job && row.total===1 && row.next_at!==null);
+      // 不附带主人后来改写的任务标题、说明、授权或其他人的原话。
+      const subject=(row.segment_id ? original.segments?.find(s=>s.id===row.segment_id)?.text : original.text)?.split(/\n> 引用 /)[0];
+      const requestText=original.origin==="other" && subject ? redactSensitiveText(subject).replace(/https?:\/\/\S+/gi,"[链接]").slice(0,110) : undefined;
+      lines.add("│ "+JSON.stringify({sourceId,request:"E"+row.id,requestText,matterId:"matter:v1:"+Buffer.from(row.mid).toString("hex"),
+        rev:row.rev,obligationId:row.oid,todo:todo ? "T"+todo.id : undefined, job:job ? "J"+job.id : undefined,
+        state:row.state,progress:row.progress,following}));
+    }
   }
 }

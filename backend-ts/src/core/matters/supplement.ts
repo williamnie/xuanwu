@@ -1,10 +1,11 @@
 import type { Core } from "../core.ts";
+import { digest } from "../knowledge/store.ts";
 import { visibleHistory, visibleMatter } from "../knowledge/visibility.ts";
 import { environment } from "../packages/delivery/deploymentRead.ts";
 import { releaseWords } from "../packages/delivery/releaseWords.ts";
 import { subjectVersion } from "../subjects.ts";
 import { Refused, type Turn } from "../turn.ts";
-import type { ChatFact, Obligation } from "./contracts.ts";
+import type { ChatFact, Evidence, Obligation } from "./contracts.ts";
 import { key } from "./decisions/evidence.ts";
 import { loadMatter } from "./integration.ts";
 import { readChat } from "./sources.ts";
@@ -48,6 +49,38 @@ function current(core: Core, turn: Turn, f: ChatFact, sourceId: number) {
     const prefix=f.source+":"+subjectVersion([f.source,f.accountKey]);
     return f.source==="inbox" ? mail.sender===who : mail.sender===f.source+":"+who || mail.sender===prefix+":"+who;
   });
+}
+
+/** 只沿实际引用追溯，不能用同名、同群或时间接近补齐缺失的中间一跳。 */
+export function matchingQuote(core: Core, f: ChatFact, sourceId: number, mid: Buffer, rev: number,
+  ob: Pick<Obligation,"request"|"id">, requestId: number): boolean {
+  if (!f.replyTo) return true;
+  const db=core.store, seen=new Set<number>([sourceId]), peer=person(f);
+  let cursor: ChatFact=f, childId=sourceId;
+  for (let hop=0; hop<8; hop++) {
+    const ref: Evidence | undefined=cursor.replyTo;
+    if (!peer || !ref || ref.kind!=="chat" || ref.source!==f.source || ref.accountKey!==f.accountKey) return false;
+    const row=db.get(liveChat+` and s.source=? and s.account_key=? and s.chat_key=? and s.native_id=? and s.revision=?`,
+      f.source,f.accountKey,f.chatKey,ref.nativeId,ref.revision);
+    if (!row || seen.has(row.id) || row.occurred_at>cursor.occurredAt ||
+        row.occurred_at===cursor.occurredAt && row.id>=childId) return false;
+    const parent=readChat(core,row);
+    if (person(parent)!==peer || key(parent)!==key(ref) ||
+        !db.get("select 1 from knowledge_sources where source_id=? and conflict=0 and fingerprint=?",row.id,digest(parent.text)) ||
+        db.get("select 1 from hidden_history h join source_inbox i on h.entry=i.inbox_id where h.kind='inbox' and i.source_id=?",row.id)) return false;
+    if (row.id===requestId) return key(ref)===key(ob.request) && (!ref.segmentId || ref.segmentId===ob.request.segmentId);
+    if (db.get(`select 1 from matter_links where matter_id=? and entity_type='supplement' and entity_id=?
+      and role=? and from_rev=? and to_rev is null`,mid,String(row.id),ob.id,rev)) return true;
+    // 中间问句可以是主人对原申请人的追问；已经进入另一项工作、另有委托或待定变更时不跨过去。
+    if (!parent.replyTo || db.get("select 1 from matter_events where source_id=?",row.id) ||
+        db.get("select 1 from first_request_checks where source_id=?",row.id) ||
+        db.get("select 1 from matter_holds where source_id=?",row.id) ||
+        /暂停|先别|取消|暂缓|收回|延后|改期|撤回|换分支|另一个分支|另一个项目|\b(?:stop|pause|cancel|reschedule)\b/i.test(parent.text.split(/\n> 引用 /)[0])) return false;
+    seen.add(row.id);
+    childId=row.id;
+    cursor=parent;
+  }
+  return false;
 }
 
 /** 全文核对，不能选择一句看似无害的分句，把同一原件里后面的暂停或新增要求跳过去。 */
@@ -94,14 +127,8 @@ export function supplement(core:Core, turn:Turn, f:ChatFact, sourceId:number, ar
         old.source!==f.source || old.accountKey!==f.accountKey || old.chatKey!==f.chatKey ||
         old.occurredAt>f.occurredAt || old.occurredAt===f.occurredAt && request.id>=sourceId)
       throw new Refused("补充消息与原请求的人、会话或时间对不上");
-    if (f.replyTo && key(f.replyTo)!==key(ob.request)) {
-      const prior=db.get(liveChat+` and s.source=? and s.account_key=? and s.chat_key=? and s.native_id=? and s.revision=?
-        and exists(select 1 from matter_links l where l.matter_id=? and l.entity_type='supplement'
-          and l.entity_id=cast(s.id as text) and l.role=? and l.from_rev=? and l.to_rev is null)`,
-        f.source,f.accountKey,f.chatKey,f.replyTo.nativeId,f.replyTo.revision,mid,ob.id,snap.rev);
-      if (!prior || key(f.replyTo)!==key(readChat(core,prior)) || person(readChat(core,prior))!==person(f))
-        throw new Refused("被引用的消息不属于这项任务，先核对关联");
-    }
+    if (!matchingQuote(core,f,sourceId,mid,snap.rev,ob,request.id))
+      throw new Refused("被引用的消息不属于这项任务，先核对关联");
     const last=snap.intents.at(-1);
     if (last && ["suggest","pause","withdraw"].includes(last.operation) || snap.decidedSeq!==snap.lastSeq ||
         snap.events.some(e=>e.status==="pending") || db.get("select 1 from matter_holds where matter_id=? or source_id=?",mid,sourceId)
