@@ -572,3 +572,16 @@ for (const limited of [true, false]) test(`R23/R50 主人${limited ? "限定" : 
   }
   expect(core.gate.open()).toHaveLength(0);
 }, 15000);
+
+test("R27 只有意见副本没有这次执行回执，重启不能恢复已验收", async () => {
+  const { core, issues, opened } = await heldIssue();
+  opened.end();
+  core.ownerSays("再看看 1", "网页");
+  await acceptReview(opened, 1);
+  await wait(() => { core.tick(); expect(issues.reportIssue!(1)?.note).toContain("技术复核通过"); });
+  const view = core.changes!.forJob(1)!;
+  core.store.run("update deliveries set phase='blocked' where delivery_id=?", view.deliveryId);
+  core.store.run("update delivery_attempts set receipt_json=null where delivery_id=?", view.verdict!.reviewId!);
+  await opened.reboot();
+  expect(opened.core.changes!.forJob(1)?.phase).toBe("blocked");
+}, 15000);

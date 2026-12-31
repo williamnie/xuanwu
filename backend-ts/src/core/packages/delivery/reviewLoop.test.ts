@@ -146,3 +146,11 @@ test("R51 引用不存在的验收项不能派作者，已确认的回归不能�
   expect(x.now()?.verdict?.awaitingReview).toBe(true);
   expect(x.asks).toHaveLength(1);
 }, 15000);
+
+test("R51 上轮两种情况有一个没复跑，不能直接说都修完了", async () => {
+  await start();
+  check(true, [record("A"), record("B")]);
+  await x.done();
+  expect(() => check(false, [record("A", "pass")])).toThrow(/样例|复跑/);
+  expect(x.now()?.phase).toBe("checking");
+}, 10000);
