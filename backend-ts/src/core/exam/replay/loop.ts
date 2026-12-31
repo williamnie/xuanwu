@@ -38,7 +38,7 @@ type Finding = {quality:Quality;reason:Reason};
 
 // 拒绝说明有时包含私聊原文、候选目标和真实编号。只输出固定类别，不保留任何说明片段。
 function reasonOf(text:string): Reason {
-  if (/多项|多件|调查较多|指明|多个|明确待办|唯一对应/.test(text)) return "ambiguous";
+  if (/多项|多件|调查较多|指明|多个|明确待办|唯一对应|待核对原任务/.test(text)) return "ambiguous";
   if (/已变化|失效|已停|改版/.test(text)) return "superseded";
   if (/当事人|收件人/.test(text)) return "unknown-recipient";
   if (/匹配|账号|会话|归属|对端/.test(text)) return "different-party";
