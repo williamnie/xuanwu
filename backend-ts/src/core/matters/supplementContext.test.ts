@@ -92,3 +92,28 @@ test("原任务暂停时提示未在跟进，不继承旧版本待办或展示�
   expect(view).not.toContain("T1");
   expect(view).not.toContain("内部预算细节");
 });
+
+test("隐藏原请求后即使渠道可读，也不能从未引用的后续消息恢复任务或旧原文",async()=>{
+  const x=await fixture();
+  x.db.run("insert into hidden_history(kind,entry) values('inbox',?)",x.old.mail.id);
+  const later=await x.say("按钮截图");
+  const view=x.core.chain.context(later.turn).join("\n");
+  expect(view).not.toContain(x.matterId);
+  expect(view).not.toContain("邀请按钮");
+  expect(await x.bind(later.id)).toContain("没做");
+});
+
+test("同批超过十六条原件时保留末尾的真实委托，仍拒绝混入另一来源",async()=>{
+  const x=await fixture(), n=await x.say("复现详情");
+  const add=(nativeId:string,more:Partial<ChatFact>={})=>{
+    x.words.set(nativeId,"复现详情");
+    return recordFacts(x.db,[{...n.f,nativeId,text:"复现详情",...more}],{inboxIds:[n.mail.id]})[0];
+  };
+  for(let i=0;i<17;i++)add("part"+i);
+  const id=add("last");
+  const view=x.core.chain.context(n.turn).join("\n");
+  expect(view).toContain("E"+id);
+  expect(view).toContain(x.matterId);
+  add("mixed",{accountKey:"another",recipientKey:"another"});
+  expect(x.core.chain.context(n.turn).join("\n")).not.toContain(x.matterId);
+});
