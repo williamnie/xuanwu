@@ -71,7 +71,7 @@ const rank = { keep: 0, report: 1, wake: 2 };
  * 只运行三个固定工具。代码工作进入隔离审批卡，不伪造同意；调查用假执行器。
  * 输出只含计数和这次排序的匿名序号，禁止写出正文、名称、目标、凭据、路径。
  */
-export async function simulate(rows: Row[], choices: Decision[]) {
+export async function simulate(rows: Row[], choices: Decision[], options: {approveFakeCode?: boolean} = {}) {
   if (!rows.length) throw Error("没有输入");
   const model = await fauxBrain([], "offline-sort");
   const sort = modelSorter(model.brain);
@@ -101,6 +101,7 @@ export async function simulate(rows: Row[], choices: Decision[]) {
   };
   const b = await bench({ clock, sorter });
   const {core} = b;
+  let approved = 0;
   const db = core.store;
   core.loop.kick = () => {};
   const n = (table:string) => Number(db.get("select count(*) n from " + table)!.n);
@@ -143,6 +144,16 @@ export async function simulate(rows: Row[], choices: Decision[]) {
           if (a.kind === "work" || a.kind === "check") {
             const ok = await call(a.kind === "work" ? "job_code" : "job_research", {task:goal, todo:"T"+task});
             if (!ok || jobs === n("jobs") && cards === core.gate.open().length) problems.push({i,stage:"job"});
+          }
+          if (options.approveFakeCode && a.kind === "work") {
+            const card = core.gate.open().find(p => p.action === "job_code" && p.state === "card" && p.todo === task);
+            if (!core.options.simulated || core.changes || !card || !core.gate.approve(card.id) || core.gate.approve(card.id)) {
+              problems.push({i,stage:"approval"});
+            } else {
+              approved++;
+              await b.settle();
+              if (n("jobs") !== jobs+1 || !b.world.jobs.has("J"+n("jobs"))) problems.push({i,stage:"launch"});
+            }
           }
           actions.push({ i, kind:a.kind, task, job: n("jobs")>jobs ? n("jobs") : undefined,
             card: core.gate.open().length > cards ? core.gate.open().length : undefined });
@@ -207,6 +218,8 @@ export async function simulate(rows: Row[], choices: Decision[]) {
       const mid = linked[0]?.mid;
       if (mid && !groups.has(mid)) groups.set(mid,groups.size+1);
       if (!sources.includes(a.i) || unique.size!==1) problems.push({i:a.i,stage:"association"});
+      if (a.job && !db.get(`select 1 from matter_links where entity_type='job' and entity_id=? and role='owner'
+        and to_rev is null and lower(hex(matter_id))=?`,String(a.job),mid ?? "")) problems.push({i:a.i,stage:"job-association"});
       const responsibilities = mid ? db.get("select count(*) n from matter_obligations where lower(hex(matter_id))=?",mid)?.n : 0;
       return {i:a.i, task:a.task, group:mid ? groups.get(mid) : undefined, sources, responsibilities:Number(responsibilities)};
     });
@@ -214,7 +227,7 @@ export async function simulate(rows: Row[], choices: Decision[]) {
     try {
       const kept = new Map((raw.query("select source,mine,call from messages").all() as {source:string;mine:number;call:number}[]).map(m=>[m.source,m]));
       const received = rows.map(({i,line})=>({i,mine:kept.get(line.id)?.mine,call:kept.get(line.id)?.call}));
-      return { stored:kept.size, received, external, batches, actions, problems, taskAudit, background:[...background], omitted, todos:n("todos"), jobs:n("jobs"),
+      return { stored:kept.size, received, external, approved, fakeStarted:b.world.jobs.size, batches, actions, problems, taskAudit, background:[...background], omitted, todos:n("todos"), jobs:n("jobs"),
         cards:core.gate.open().length, sources:n("source_events"), obligations:n("matter_obligations"),
         repeats:after.reduce((sum,v,i)=>sum+Math.abs(v-before[i]),0) };
     } finally {raw.close();}
