@@ -127,3 +127,37 @@ test("原件有两项待办，补充没说哪一项时保留歧义",async()=>{
   expect(r.jobs).toBe(2);
   expect(r.problems).toEqual([]);
 });
+
+test("审计标明旧任务缺失、未明确收件人和歧义，报告里没有原件和任务正文",async()=>{
+  const rows=sample();
+  rows[2].line.text="我看看";
+  rows[5].line.is_self=true;
+  rows[5].line.sender=rows[2].line.sender;
+  rows[5].line.text="我下午补一下";
+  const r=await replayLoop(rows,[
+    {i:2,to:"wake",actions:[{kind:"check",topic:"查一项"},{kind:"check",topic:"查另一项"}]},
+    {i:3,to:"wake",actions:[{kind:"promise",topic:"稍后复查"}]},
+    {i:5,to:"wake",actions:[{kind:"follow",parent:4,topic:"对已代发消息跟进"}]},
+    {i:6,to:"wake",actions:[{kind:"promise",topic:"下午复查"}]},
+  ],{audit:true});
+  expect(r.audit?.find(a=>a.i===3)).toMatchObject({quality:"blocked",reason:"ambiguous"});
+  expect(r.audit?.find(a=>a.i===6)).toMatchObject({quality:"internal",reason:"unknown-recipient"});
+  expect(r.audit?.find(a=>a.i===5)).toMatchObject({quality:"pending",reason:"different-party"});
+  expect(r.problems).toEqual([expect.objectContaining({i:3,stage:"track",reason:"ambiguous"})]);
+  expect(JSON.stringify(r)).not.toMatch(/查一项|查另一项|下午补一下|private-id|稍后复查/);
+});
+
+test("重看后只有补充线索或沉默，仍须列为未办",async()=>{
+  const r=await replayLoop(sample(),[
+    {i:1,to:"wake",work:true,second:[{kind:"follow",topic:"没有原任务"}]},
+    {i:2,to:"wake",work:true},
+    {i:5,to:"wake",work:true,second:[{kind:"work",topic:"复核后登记"}]},
+  ],{audit:true});
+  expect(r.unhandled).toEqual([1,2]);
+  expect(r.rechecks.map(({i,status,reason})=>[i,status,reason])).toEqual([
+    [1,"unresolved","follow-only"],[2,"unresolved","no-action"],[5,"registered","verified"],
+  ]);
+  expect(r.todos).toBe(1);
+  expect(r.jobs).toBe(0);
+  expect(r.cards).toBe(1);
+});
