@@ -273,12 +273,12 @@ test("钉钉不写就不接；写了 on 才接，没填全的自己说缺什么"
 });
 
 /** 一个装了但连不上的 dws：开关归开关，别真去连钉钉。 */
-async function deafDws(run: () => Promise<void>): Promise<void> {
+async function deafDws(run: (stub: string) => Promise<void>): Promise<void> {
   const bin = mkdtempSync(join(tmpdir(), "xuanwu-dws-")), before = process.env.PATH;
   dirs.push(bin);
   writeFileSync(join(bin, "dws"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   process.env.PATH = `${bin}:${before}`;
-  try { await run(); await lab!.stop(); } finally { process.env.PATH = before; }
+  try { await run(join(bin, "dws")); await lab!.stop(); } finally { process.env.PATH = before; }
 }
 const saved = (dir: string) => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
 
@@ -308,7 +308,7 @@ test("网页上开关钉钉：没填本人的号不让开，开了马上有，�
   expect((await (await again.post("plug", { id: "dingtalk", on: true })).json()).error).toContain("半分钟");
 }));
 
-test("老玄武在这台上用过：打开时把它的钉钉设置和会话接过来，不用再填；它还开着就不让开", () => deafDws(async () => {
+test("老玄武在这台上用过：打开时把它的钉钉设置和会话接过来，不用再填；它还开着就不让开", () => deafDws(async stub => {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-web-")), db = join(dir, "runner.db");
   dirs.push(dir);
   const old = new Database(db, { create: true });
@@ -325,7 +325,13 @@ test("老玄武在这台上用过：打开时把它的钉钉设置和会话接�
   await alive.stop(true);
   expect((await post("plug", { id: "dingtalk", on: true })).status).toBe(200);
   expect(saved(dir).chats.dingtalk).toMatchObject({ on: true, handover: db, set: { DWS_SELF_ID: "od-self-2", DWS_BLOCKED_CHATS: ["钉钉电话"] } });
-  expect((await lab!.core.actions.get("dingtalk_chats")!.run({}, "")).text).toContain("张三");
+  // 老库接过来了，真正登录之前不能从另一个账号读出原来的人名。
+  const chats = lab!.core.actions.get("dingtalk_chats")!;
+  const offline = await chats.run({}, "");
+  expect(offline.ok).toBe(false);
+  expect(offline.text).not.toContain("张三");
+  writeFileSync(stub, "#!/bin/sh\nif [ \"$1 $2\" = 'auth status' ]; then echo '{\"authenticated\":true}'; else exit 1; fi\n");
+  expect((await chats.run({}, "")).text).toContain("张三");
 }));
 
 test("来信：分去了哪、为什么都看得到；点一下改成叫醒；“什么该叫我”能写能清空", async () => {
