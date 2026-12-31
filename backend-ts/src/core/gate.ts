@@ -303,8 +303,7 @@ export class Gate {
       if (turn.from !== "owner") throw new Refused("只有主人能改授权");
       if (row.kind === "ban") throw new Refused("解除禁止项要主人自己点");
     }
-    const from = { on: ["on", "paused"], paused: ["on", "paused", "card"], off: ["on", "paused", "card"] };
-    if (!from[state].includes(row.state)) throw new Refused(`G${id} 现在不能这样改`);
+    if (!["on", "paused", ...(state === "on" ? [] : ["card"])].includes(row.state)) throw new Refused(`G${id} 现在不能这样改`);
     if (state === "on" && this.d.actions.get(row.action)?.deviceApproval) throw new Refused("恢复这类权限需要在已配对设备上重新确认");
     this.set(id, { state: row.state === "card" ? "void" : state }); // 没点过的卡只能收起，不能停了再开
     this.d.changed();
