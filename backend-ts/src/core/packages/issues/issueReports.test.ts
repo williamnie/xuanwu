@@ -409,3 +409,47 @@ test("R33 发布仍在进行而暂停未确认，紧急风险不能被当作普�
     await x.close();
   }
 }, 15000);
+
+test("R26 旧版选择和 ask_owner 对同卡同问题只出一张卡，换卡号不能混入", async () => {
+  await prepare(2);
+  await finish(1);
+  const args = { text: "导出哪种格式？", about: "导出格式", choices: ["CSV", "Excel"], issues: [1] };
+  expect(await lab.use("tell_owner", { ...args, reply: "choose" })).not.toContain("没做");
+  await lab.use("ask_owner", { ...args, text: "选择输出格式？" });
+  expect(await lab.use("ask_owner", { ...args, issues: [2] })).toContain("没做");
+  expect(lab.bench.core.store.all("select id from todos where next_kind='ask_owner'")).toHaveLength(1);
+  expect(talk()).toHaveLength(1);
+});
+
+test("R22/R24 已在返工或暂停查因时不发进展，不请主人选继续，诊断只唤醒一次", async () => {
+  const { openShop } = await import("../delivery/shopFixture.ts");
+  const x = await openShop({ ai: ({ n, repo, ran }) => {
+    ran("bun test", 1);
+    repo.append("export.txt", n + "\n");
+    return "提交：" + repo.commit("导出", "export.txt");
+  } });
+  try {
+    const { core, clock } = x.b;
+    const board = issuesPackage({ dir: x.dir + "/board", now: () => clock.now(), home: () => x.dir, own: () => undefined });
+    core.plug(board);
+    await board.page!.press({ act: "create", project: "~/repo", goal: "导出单位", queue: true });
+    for (let n = 1; n <= 3; n++) {
+      const v = await x.done();
+      const turn = await x.b.turn("result", "没通过", { name: "活 " + v.jobRef, followsUp: true });
+      turn.channel = turn.mails[0].channel = "code";
+      expect(core.issueReports.current(turn)).toBe(1);
+      x.judge("fail", "单位仍缺失");
+      await x.until(() => expect(board.reportIssue!(1)?.job).toBe("J" + Math.min(n + 1, 3)));
+      await core.issueReports.check(turn);
+      viewText(core, turn);
+      core.issueReports.decide(turn, [1], "now", "还在验收，是否继续？");
+      expect(core.store.all("select text from conversation where how='proactive'")).toHaveLength(0);
+      expect(() => core.issueReports.question(turn, [1])).toThrow();
+    }
+    expect(x.now()?.phase).toBe("blocked");
+    core.issueReports.tick(clock.now());
+    core.issueReports.tick(clock.now());
+    expect(core.store.all("select id from inbox where key like 'issue-report:1:%' and state='scheduled'")).toHaveLength(1);
+    expect(x.asks).toHaveLength(3);
+  } finally { await x.close(); }
+}, 15000);
