@@ -1,4 +1,5 @@
 import { test, expect } from "bun:test";
+import { subjectsOf } from "../subjects.ts";
 import { bench } from "./bench.ts";
 import { issuesPackage } from "../packages/issues/issues.ts";
 import { readSubjects, writeSubject } from "../subjectRoutes.ts";
@@ -47,10 +48,12 @@ test("R30 手动处理未知动作不伪造成功，另一端旧版本不能覆�
       args: JSON.stringify({ to: "张三", text: "待核实的正文" }), created_at: at, updated_at: at });
     const rows = async () => (await (await readSubjects(lab.core, "subjects", new URL("http://local/subjects?view=unknownActions"), owner)).json() as any).rows;
     const [row] = await rows();
+    const before = subjectsOf(lab.core).snapshotVersion;
     expect(row).toMatchObject({ subjectKey: "action:A" + id, disposition: "open" });
     expect(row.title).not.toContain("待核实的正文");
     const body = { op: "ackUnknown", subjectKey: row.subjectKey, version: row.version, requestId: "handled-001", reason: "handled" };
     expect((await writeSubject(lab.core, body, owner)).status).toBe(200);
+    expect(subjectsOf(lab.core).snapshotVersion).not.toBe(before);
     expect((await writeSubject(lab.core, { ...body, requestId: "handled-002", reason: "open" }, owner)).status).toBe(409);
     await lab.reboot();
     expect((await rows())[0].disposition).toBe("handled");
