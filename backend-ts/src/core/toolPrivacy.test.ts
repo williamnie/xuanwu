@@ -65,4 +65,9 @@ test("MCP 接入参数及结果整体省略，工具图片不落 base64 正文�
   expect(JSON.stringify(result)).not.toContain(secret);
   expect(result).toMatchObject({ image: { mimeType: "image/png" }, payload: { ok: true } });
   expect(toolText("read_file", JSON.stringify(image))).not.toContain(image.data);
+  for (const payload of [{ source: { type: "base64", media_type: "image/png", data: image.data } },
+    { image_base64: image.data }, { mediaType: "image/png", bytes: image.data }]) {
+    expect(toolText("read_file", JSON.stringify(payload))).not.toContain(image.data);
+  }
+  check('{"token":"' + secret + '","token":"[redacted]"}');
 });

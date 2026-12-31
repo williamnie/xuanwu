@@ -163,6 +163,9 @@ test("工具多了不全摆出来，先搜再用", async () => {
   expect(seen[0]).toContain("tool_search");
   expect(seen[0].filter(name => name.startsWith("mcp__notes"))).toEqual([]);
   expect(seen[1]).toContain("mcp__notes__extra_7");
+  const calls = other.core().store.all(`select j.status name,r.status from journal j left join tool_results r on r.call_id=j.id
+    where j.kind='call' order by j.id`);
+  expect(calls).toEqual([{ name: "tool_search", status: "success" }, { name: "mcp__notes__extra_7", status: "success" }]);
   expect(other.core().store.all("select text from journal where kind='did'").some(row => row.text.includes("extra_7"))).toBe(true);
 });
 
