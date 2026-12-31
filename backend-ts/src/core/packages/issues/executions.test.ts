@@ -44,7 +44,10 @@ beforeEach(async () => {
       task: "工作", by_owner: 1, result: review ? "【程序看到的】\n提交了：\n  abc1234 不能从评审意见认领提交" : "旧记录" });
     store.insert("delivery_attempts", { delivery_id: delivery, ...time, created_at: job, rev: 1, node_id: "local", attempt_id: attempt,
       job_ref: "J" + job, state: review ? "done" : "blocked", candidate_id: review ? null : "candidate" + job,
-      receipt_json: JSON.stringify({ ok: true, agent: "codex", thread: "author", said: "交付" }) });
+      receipt_json: JSON.stringify(review ? {
+        state: "done", link: { deliveryId: delivery, rev: 1, attemptId: attempt, nodeId: "local", jobRef: "J" + job },
+        result: { text: job === 121 ? opinion : "别的版本", findings: [], unchecked: [] },
+      } : { ok: true, agent: "codex", thread: "author", said: "交付" }) });
     if (!review) store.insert("delivery_candidates", { delivery_id: delivery, attempt_id: attempt, rev: 1, created_at: job,
       candidate_id: "candidate" + job, snapshot_json: JSON.stringify(candidate) });
   }
@@ -111,4 +114,16 @@ test("R27 原作者缺成功回执时不展示技术通过，评审记录仍可�
   const current = detail();
   expect(current.result).not.toContain("技术验收通过");
   expect(current.result).toContain(opinion);
+});
+
+for (const job of ["J120", "J121"]) test(`R27 已验收后 ${job} 原回执缺失，详情和卡片不再认作已通过，不能消耗放行`, async () => {
+  b.core.store.run("update deliveries set phase='accepted' where delivery_id='change-1'");
+  book.set(1, { note: "技术复核通过，待放行" });
+  expect(detail().issue.reviewState).toBe("accepted");
+  b.core.store.run("update delivery_attempts set receipt_json=null where job_ref=?", job);
+  expect(detail().issue.reviewState).not.toBe("accepted");
+  expect(detail().issue.note).not.toContain("通过");
+  expect(detail().result).not.toContain("技术验收通过");
+  await expect(issues.page!.press({ act: "move", issues: [1], to: "done" })).rejects.toThrow();
+  expect(detail().issue.status).toBe("needs_user");
 });

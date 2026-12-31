@@ -111,3 +111,12 @@ test("R28 核实通过后集成头或前置卡改版，已保存的许可失效"
   await expect(x.permit()).rejects.toThrow();
   expect(x.starts()).toBe(0);
 });
+
+test("R28 撤回集成许可后重放先前页面的放行请求不能开工", async () => {
+  const x = setup();
+  await x.permit({ release: false });
+  const stale = x.snapshot();
+  await x.board.page!.press({ act: "integration", issue: 3, revoke: true, basis: stale.basis });
+  await expect(x.permit({ basis: stale.basis })).rejects.toThrow();
+  expect(x.starts()).toBe(0);
+});
