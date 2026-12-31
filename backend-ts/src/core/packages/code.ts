@@ -11,6 +11,7 @@ import { STUFFED } from "./sessions.ts";
 import { type Check, type WatchClock, watchCode } from "./codeWatch.ts";
 import { LAST_LINE, reported, showPath, trimmed } from "./codeReport.ts";
 import { FileDoor, type FileRules } from "./files.ts";
+import { pageLines } from "./paging.ts";
 import type { ReviewTask } from "./delivery/reviewTypes.ts";
 import type { EffectPlan } from "./delivery/effectTypes.ts";
 
@@ -409,9 +410,8 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
               else if (line.startsWith("@@ ")) hunk = true;
               else if (hunk && (line[0] === "+" || line[0] === "-")) changes++;
             }
-            const shown = lines.slice(from_line - 1).join("\n").slice(0, SHOW);
-            const next = from_line + shown.split("\n").length - 1;
-            return { ok: true, text: [`${sheet.id} 在 ${door.short(project)} 的改动，共 ${lines.length} 行${sheet.issueId ? `，增删 ${changes} 行` : ""}${from_line > 1 ? `，从第 ${from_line} 行起` : ""}`, ...notes, shown, ...(next < lines.length ? [`（后面还有，下次从第 ${next} 行看起）`] : [])].join("\n") };
+            const { shown, note } = pageLines(lines, from_line, SHOW, "要看全就直接读那个文件");
+            return { ok: true, text: [`${sheet.id} 在 ${door.short(project)} 的改动，共 ${lines.length} 行${sheet.issueId ? `，增删 ${changes} 行` : ""}${from_line > 1 ? `，从第 ${from_line} 行起` : ""}`, ...notes, shown, ...(note ? [note] : [])].join("\n") };
           } catch (error) { return { ok: false, text: error instanceof Error ? error.message : String(error) }; }
         } },
     ],

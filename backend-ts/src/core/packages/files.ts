@@ -10,6 +10,7 @@ import { SECRET_DIRS, SECRET_NAMES } from "../privateFiles.ts";
 import { stamp } from "../clock.ts";
 import type { Receipt } from "../journal.ts";
 import type { Action, Log, Package } from "../package.ts";
+import { pageLines } from "./paging.ts";
 
 /** 主人自己加减的。block 比 allow 大。 */
 export interface FileRules { block?: string[]; allow?: string[] }
@@ -204,9 +205,8 @@ export function filesPackage(options: FileOptions): Package {
         return refuse(`程序不让看 ${door.short(file)}：里面是私钥`);
       }
       const lines = text.split("\n");
-      const part = lines.slice(from_line - 1).join("\n");
-      const shown = part.slice(0, MAX_TEXT);
-      return `${door.short(file)}，共 ${lines.length} 行，${stamp(info.mtimeMs)} 改的${from_line > 1 ? `，从第 ${from_line} 行起` : ""}\n${shown}${part.length > MAX_TEXT ? `\n（后面还有，下次从第 ${from_line + shown.split("\n").length - 1} 行读起）` : ""}`;
+      const { shown, note } = pageLines(lines, from_line, MAX_TEXT, "要看全就用 take_file 拿一份再处理");
+      return `${door.short(file)}，共 ${lines.length} 行，${stamp(info.mtimeMs)} 改的${from_line > 1 ? `，从第 ${from_line} 行起` : ""}\n${shown}${note && `\n${note}`}`;
     }),
 
     action<{ paths: string[] }>({ name: "take_file", level: "look", description: `把主人的文件拿一份到你自己的目录 ${work}，原件不动。PDF、表格、压缩包、大文件，拿过来再用 run_command 处理。`, params: Paths("要拿的文件", 20), preview: args => `拿一份：${args.paths.join("、")}` }, ({ paths }, log) => paths.map(path => {
