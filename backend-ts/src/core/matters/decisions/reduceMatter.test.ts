@@ -117,7 +117,7 @@ test("R12 SEO #40 中断由 #41 补做，两个尝试同一责任，独立博客
   expect(reduceMatter(snapshot([blog], { matterId: "M2" }), [...seo, blog],
     { ...fresh, changes: [...fresh.changes, { ...deliver, request: ref(blog) }] }).status).toBe("invalid");
   for (const choice of ["relate", "clarify"] as const) {
-    const related = run(seo, { ...judge(seo, deliver), choice }, s);
+    const related = run(seo, { ...judge(seo, change("deliver", retry)), choice }, s);
     expect(related.obligations).toEqual([]);
     expect(related.canClose).toBe(false);
   }
@@ -201,4 +201,58 @@ test("R02 同一句中的两个请求按分句留两项责任，重放时 id 和
   expect(new Set(ids).size).toBe(2);
   expect(ids).toEqual([...ids].sort());
   expect(run([split], judge([split], ...changes.reverse())).obligations).toEqual(d.obligations);
+});
+
+test("R05 重启只补新增通知，原验收和其他未决责任不丢失", () => {
+  const before = [request, delivery, draft];
+  const previous = run(before, judge(before, change("promise"), deliver));
+  const original = previous.obligations[0];
+  const input = [...before, notice];
+  const state = snapshot(input, { obligations: previous.obligations, decidedSeq: 3 });
+  state.events = state.events.map(e => e.seq <= 3 ? { ...e, status: "processed" } : e);
+  const j = judge([notice], { ...notify, obligationId: original.id });
+  const after = run(input, j, state);
+  expect(after.canClose).toBe(true);
+  expect(after.obligations[0].evidence).toEqual([ref(delivery), ref(notice)]);
+  expect(run(input, j, { ...state, obligations: after.obligations })).toEqual(after);
+  const other = { ...original, id: "second", deliverableKey: "second", deliverable: "另一项结果", evidence: [],
+    progress: "pending" as const };
+  const partial = run(input, j, { ...state, obligations: [original, other] });
+  expect(partial.canClose).toBe(false);
+  expect(partial.missing.join(" ")).toContain("另一项结果");
+});
+
+test("R12 同一尝试的终局冲突保留核实项，不能把两份执行历史缩成一条", () => {
+  const failed = { ...delivery, nativeId: "failed", state: "failed" as const };
+  const input = [request, failed, delivery, notice];
+  const j = judge(input, change("promise"), change("deliver", failed, delivery), notify);
+  const conflict = run(input, j);
+  expect(conflict.canClose).toBe(false);
+  expect(conflict.pendingSeqs).toEqual([2, 3]);
+  const separate = run([request, { ...failed, attemptRef: "previous" }, delivery, notice], j);
+  expect(separate.canClose).toBe(true);
+  expect(separate.obligations[0].evidence).toEqual([ref(failed), ref(delivery), ref(notice)]);
+});
+
+test("R14 暂停后的第三方恢复提议、撤回和没有根据的扩大范围均不能结旧单", () => {
+  const input = [request, response, delivery, notice, thanks];
+  const j = judge(input, promise, respond, deliver, notify);
+  const pause = { rev: 1, operation: "pause" as const, basis: ref(response), before: "A", after: null, proposerKey: "owner-1" };
+  for (const intents of [
+    [pause, { ...pause, operation: "resume" as const, basis: ref(thanks), proposerKey: "P1" }],
+    [{ ...pause, operation: "withdraw" as const }],
+    [{ ...pause, operation: "adopt" as const, rev: 2, after: "A+B" }],
+  ]) {
+    expect(run(input, j, snapshot(input, { intents })).canClose).toBe(false);
+  }
+  const suggestion = { ...pause, operation: "suggest" as const, after: "A+B", basis: ref(thanks), proposerKey: "P1" };
+  expect(run(input, j, snapshot(input, { intents: [suggestion] })).basis.rev).toBe(1);
+});
+
+test("R14 新版已交付，旧版回执即使后到也还欠本版通知", () => {
+  const sent = { ...draft, kind: "receipt" as const, nativeId: "old", state: "sent" as const, actionRef: "send1" };
+  const input = [request, { ...delivery, rev: 2 }, sent];
+  const d = run(input, judge(input, change("promise"), deliver, change("notify", sent)), snapshot(input, { rev: 2 }));
+  expect(d.obligations[0].progress).toBe("delivered");
+  expect(d.canClose).toBe(false);
 });
