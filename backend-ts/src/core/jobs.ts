@@ -152,6 +152,7 @@ export class Jobs {
         store.run("update jobs set state='deferred' where id=?", id);
         return false;
       }
+      if (state === "done") this.core.requester.accept(id);
       const more = replies.map(text => `。${text}`).join("");
       this.letter(this.row(id), `${state === "done" ? "做完了" : "没做成"}：${result}`, more);
       return true;

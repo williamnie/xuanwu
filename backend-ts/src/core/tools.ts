@@ -287,6 +287,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       when: Type.Optional(oneOf(["now", "next_report", "later", "skip"], "默认 now。原请求不必回也不用打扰主人，填 just_fyi 和 skip。看板进展可选 later 在 at 再看、skip 不说；next_report 非看板留到早晚汇报，看板只留到下次巡视再判断")),
       at: O("看板 later 时由你定下次复查时间，YYYY-MM-DD HH:mm，不会定时把原话发出去"),
       issues: reportIds,
+      obligationId: O("一次只拟一项，使用原件记录中的责任编号"),
     }), (input, turn) => {
       if ((verb === "ask_owner" && input.reply && input.reply !== "choose") ||
           (verb === "draft_reply" && input.reply && input.reply !== "draft") ||
@@ -300,9 +301,10 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const choosing = args.reply === "choose", ready = args.reply === "draft";
       const board = core.issueReports.applies(turn);
       const question = choosing && (board || args.issues) ? core.issueReports.question(turn, args.issues) : undefined;
-      const request = core.requester.one(turn, args.issues);
+      const request = turn.from === "other" && ready ? core.requester.direct(turn, args.obligationId)
+        : core.requester.one(turn, args.issues, args.obligationId);
       const draft = ready && request ? core.requester.draft(turn, request, args.reply_text ?? "") : undefined;
-      const way = turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : draft;
+      const way = draft ?? (turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : undefined);
       const theirs = !!request || !!way || (turn.from === "result" && !byOwner(turn));
       const report = board && (!args.reply || args.reply === "just_fyi" || ready && !!request) && !gate.cardFor(turn);
       if (ready && board && (!report || !request || args.issues && args.issues.length !== 1))
@@ -325,7 +327,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (ready && !way) throw new Refused("这一回合不是能直接回的来信。要发给谁，用发消息的工具；这里去掉 reply 再说");
       // 有长期授权的不逼：一交上去就真做了。
       if (args.reply === "wants_action" && (turn.from === "other" || theirs) && !gate.cardFor(turn) && !gate.grantsOf(turn).length) throw new Refused("还没有卡，主人没有东西可点。先把要做的那个动作交上去，会出卡，他点了才做。这段话他还没看到，交完再说一遍：什么事、你查到了什么、什么时候之前");
-      if (ready && request && args.when && args.when !== "now") throw new Refused("有草稿就现在给主人确认；想晚些决定就只安排复查。");
+      if (ready && request && turn.from !== "other" && args.when && args.when !== "now") throw new Refused("有草稿就现在给主人确认；想晚些决定就只安排复查。");
       // 同一事务核实看板、出卡和记下回话决定，任何一步失败都不把半条汇报留给主人。
       const result = store.tx(() => {
         const decision = args.when === "later" ? future(core, args.at ?? "") : args.when === "next_report" ? core.nextPatrol() : args.when ?? "now";
@@ -360,7 +362,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       return result;
     }, false)).map(def => {
       // 兼容旧版 tell_owner，专门入口只发送本操作实际需要的参数。
-      const fields = def.name === "draft_reply" ? ["text", "reply_text", "issues"]
+      const fields = def.name === "draft_reply" ? ["text", "reply_text", "issues", "obligationId"]
         : def.name === "ask_owner" ? ["text", "choices", "about", "issues"]
         : def.name === "schedule_review" ? ["issues", "at"] : undefined;
       if (!fields) return def;
@@ -544,6 +546,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
   ] : [];
   const changes = core.changes ? [tool("record_delivery_check", "用 look_code 查实际改动，逐项验收。按需求和风险选 review=deep 让独立 Codex 评审已提交版本，或 skip 跳过。通过填 pass，没验到填 unknown 并说明原因。未完成填 fail，本地补做把答复和下一步写进 reason，程序交回原作者。推送和上线独立核实，不重发。refs 只填本次回信中的检查编号，没有就留空。",
     ChangeCheckSchema, (args, turn) => {
+      if (turn.from === "self") return did(turn, core.issueReports.resume(turn, args));
       const attempt = turn.from === "result" && turn.mails.find(mail => mail.key === `change:${args.attemptId}`);
       if (!attempt) throw new Refused("这封信没有这次改动的验收依据");
       return did(turn, core.changes!.check(args, args.attemptId, turn));
