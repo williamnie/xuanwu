@@ -375,3 +375,23 @@ test("后台逐批排空不生成判断，也不能仅凭进入收件箱声明�
   expect(r.reviewProblems).toEqual([]);
   expect(r.jobs+r.todos+r.cards+r.repeats+r.proactive+r.external).toBe(0);
 });
+
+test("长批前台回放后切换后台，仍能按每批最后一封模型输入核实原件",async()=>{
+  const rows: ReturnType<typeof readStream>=[],plan:LoopDecision[]=[];
+  const start=Date.parse("2026-12-31T00:00:00+08:00");
+  for(let i=1;i<=718;i++) {
+    const at=start+i*225000,peer="peer-"+(i%7),owner=i%3===0,key="i"+(i%7);
+    rows.push({i,chat:i%7+1,at,line:{type:"event",id:"msg-"+i,chat:{type:"direct",key,label:peer},
+      thread_key:"",sender:{name:owner?"owner":peer,key:owner?"owner":peer},is_self:owner,occurred_at:new Date(at).toISOString(),
+      text:"请查一下问题"+i+"。这是补充材料。",reply_target:{chat:"direct",openDingtalkId:peer,conversationId:key},hints:{},url:null,truncated:false}});
+    plan.push({i,review:i%13===1?{kind:"track",topic:"检查"+i}:undefined,to:i%3===1?"keep":"wake",
+      actions:i%13===0&&!owner?[{topic:"实录排查"+i,kind:i%2?"work":"check"}]:undefined});
+  }
+  const result=await replayLoop(rows,plan,{approveFakeCode:true,reviewBackground:true});
+  expect(result.reviewProblems).toEqual([]);
+  expect(result.background.length).toBeGreaterThanOrEqual(700);
+  expect(result.scheduled).toHaveLength(56);
+  expect(result.repeats).toBe(0);
+  expect(result.errors).toBe(0);
+  expect(result.external).toBe(0);
+},90000);
