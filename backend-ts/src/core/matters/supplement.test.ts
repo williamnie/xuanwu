@@ -114,3 +114,28 @@ for(const text of ["先不要部署，等我再改", "后天再发", "改到明�
     expect(x.db.get("select analysis from source_events where id=?",n.sourceId)?.analysis).toBe("pending");
   });
 }
+
+for(const kind of ["已有变更建议","旧原件同号改文","旧待办已停","新个人承诺","新分支","错环境"] as const)
+test("不能拿同一账号绕过未定范围或接手新承诺 "+kind,async()=>{
+  const x=await setup();
+  if(kind==="已有变更建议"){
+    const s=await x.receive("请考虑改成新的版本");
+    expect(await x.use("update_matter",{operation:"suggest",matterId:x.matterId,sourceId:s.sourceId,reason:"需要核实新版本"})).not.toContain("没做");
+  }
+  if(kind==="旧原件同号改文")x.words.set(x.req.f.nativeId,"请核实另一件事");
+  if(kind==="旧待办已停")x.db.run("update todos set state='stopped'");
+  const n=await x.receive(kind==="新个人承诺"?"我会把修复结果交给你":kind==="新分支"?"C 分支也上 DEV":kind==="错环境"?"线索来自 TEST 环境":"补充截图",
+    kind==="新个人承诺"?{origin:"owner"}:{});
+  const before=x.state();
+  expect(await x.supplement(n.sourceId)).toContain("没做");
+  expect(x.state()).toEqual(before);
+  expect(x.db.get("select analysis from source_events where id=?",n.sourceId)?.analysis).toBe("pending");
+});
+
+test("补料里的历史时间不能当成改期，真正改期不能藏在第二个分句",async()=>{
+  const x=await setup();
+  const n=await x.receive("今天上午 10:15 已复现，附日志。");
+  expect(await x.supplement(n.sourceId)).toContain("补充");
+  const next=await x.receive("补充截图。改到明天下午。",{segments:[{id:"a",text:"补充截图。"},{id:"b",text:"改到明天下午。"}]});
+  expect(await x.supplement(next.sourceId,{segmentId:"a"})).toContain("没做");
+});
