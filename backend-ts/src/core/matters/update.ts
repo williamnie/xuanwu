@@ -106,9 +106,34 @@ function verifyNotice(core: Core, id: string, rev: number, f: ChatFact, ob: Obli
     if (f.occurredAt <= delivered.occurred_at || env && env !== delivered.env ||
         versions.some(sha => !delivered.commit_id?.toLowerCase().startsWith(sha.toLowerCase())))
       throw new Refused("通知时间或对象与本次交付不符");
+    return delivered;
   } else if (ob.target || core.store.get(`select 1 from matter_links l join jobs j on l.entity_id=j.id
       where l.matter_id=? and l.entity_type='job' and l.to_rev is null and (j.kind='code' or j.state in ('running','deferred'))`, matterKey(id)))
     throw new Refused("需要先核实对应版本的交付时间");
+}
+
+/** 免回会撤掉待发稿。对方的认收必须晚于本次结果，而且只核销明确指向的责任。 */
+function verifyWaiver(core: Core, id: string, rev: number, f: ChatFact, ob: Obligation, all: readonly Obligation[], part?: string) {
+  const target = ob.beneficiary;
+  if (f.origin !== "other" || f.direction !== "incoming" || f.actorKey !== target.recipientKey ||
+      f.source !== target.source || f.accountKey !== target.accountKey || f.chatKey !== target.chatKey ||
+      ob.progress !== "delivered" || ob.responsibleKey !== f.accountKey)
+    throw new Refused("请核对原当事人和已交付的责任");
+  const original = f.text.split(/\n> 引用 /)[0];
+  const text = (part ? f.segments?.find(s => s.id === part)?.text : original)?.trim() ?? "";
+  if (!text || !original.includes(text) || /[?？]|没|失败|待确认|不(?:是|对|行)|尚未|并未|未收到|撤销|还要/.test(text))
+    throw new Refused("这条话不能证明当事人已确认结果");
+  const explicit = /^(?:好的?[,， ]*)?(?:不用回(?:复)?|无需回复|不必回复)(?:了|啦)?[。！!，, ]*$/.test(text);
+  const proof = verifyNotice(core,id,rev,{...f,text},ob);
+  const env = environment(text);
+  const scoped = !!proof && !!env && env === proof.env && /部署|上线|发布|交付|验收|结果|已生效|已可用|已更新|deployed|released/i.test(text) && all.filter(o =>
+    o.beneficiary.recipientKey === f.actorKey && (!o.target || o.target.environment === env)).length === 1;
+  const reply = !!f.replyTo && sourceKey(f.replyTo) === sourceKey(ob.request) &&
+    all.filter(o => sourceKey(o.request) === sourceKey(ob.request)).length === 1;
+  if (f.replyTo && !reply || all.length > 1 && !scoped && !reply ||
+      !explicit && (!/(?:已(?:经)?收到|已(?:经)?确认)/.test(text) ||
+        !scoped && !reply && !text.includes(ob.deliverable)))
+    throw new Refused("没有指向这项结果的免回依据，请核对具体版本或原请求");
 }
 
 export function updateMatter(core: Core, turn: Turn, args: Args) {
@@ -196,8 +221,8 @@ function apply(core: Core, turn: Turn, args: Args) {
     advance(db, id, ob, op === "notify" ? "notified" : ob.progress === "pending" ? "responded" : ob.progress, request,
       op === "notify" ? args.reason : undefined);
   } else if (op === "waive") {
-    if (!ob || !owner && !(f.origin === "other" && ob.progress === "delivered" && sourceKey(f) !== sourceKey(ob.request)
-        && /不用回|不必回复|无需回复|已收到|已确认/.test(f.text))) throw new Refused("没有明确的免回依据");
+    if (!ob) throw new Refused("没有明确的免回依据");
+    if (!owner) verifyWaiver(core, id, rev, f, ob, snap.obligations, args.segmentId);
     cancelDrafts(core, id, "这次已明确不用回复", ob.id);
     advance(db, id, ob, "waived", request, args.reason);
   } else {
