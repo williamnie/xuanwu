@@ -168,3 +168,28 @@ test("拒绝匿名判读中的任意动作和非数字引用，不能把自由�
     await expect(replayLoop(sample(),input)).rejects.toThrow("判读格式");
   }
 });
+
+for (const approveFakeCode of [false,true]) test("核验途中同一人确认上正式只算接续，不能冒充主人已回应或二次批准 "+approveFakeCode, async()=>{
+  const messages=[
+    message(1,"00:00","验收通过的话请上正式"),
+    message(2,"02:00","上午测试的那版你看过了么？",owner),
+    message(3,"04:00","等一下我先看看"),
+    message(4,"06:00","确认以后再发布哈",owner),
+    message(5,"08:00","看了没问题，上正式吧"),
+  ];
+  const rows=readStream({paging:{complete:true,sourceExhausted:true,total:5},result:{
+    conversationMessagesList:[{openConversationId:"prod",singleChat:true,messages}],
+  }},{complete:true,failedCount:0,items:[]},undefined,owner);
+  const r=await replayLoop(rows,[1,5].map(i=>({i,to:"wake",work:true,
+    actions:[{kind:"work",topic:"发布正式环境",environment:"prod"}]})),{audit:true,approveFakeCode});
+  expect(r.problems).toEqual([]);
+  expect(r.confirmedFollowup).toEqual([5]);
+  expect(r.responded).toEqual([]);
+  expect(r.audit?.at(-1)).toMatchObject({i:5,task:1,quality:"confirmed-followup"});
+  expect(r.todos).toBe(1);
+  expect(r.jobs).toBe(Number(approveFakeCode));
+  expect(r.approved).toBe(Number(approveFakeCode));
+  expect(r.cards).toBe(approveFakeCode ? 0 : 1);
+  expect(r.repeats).toBe(0);
+  expect(r.external).toBe(0);
+});
