@@ -709,6 +709,34 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                       ],
                     ),
                   ),
+                  if (hasHeldOversizeMessage(model.feed.items))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: XwCard(
+                        key: const ValueKey('held-oversize-retry-bar'),
+                        padding: const EdgeInsets.symmetric(horizontal: XwSpace.gap),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                tr('m.s6.held_oversize_hint'),
+                                style: xwText(XwText.sub, color: p.tx),
+                              ),
+                            ),
+                            ThreadAction(
+                              tr('m.s6.retry_held_btn'),
+                              model.online && !model.locked
+                                  ? () {
+                                      setState(() => _scrollToBottomSeq++);
+                                      model.submit(tr('m.s6.retry_held_command'));
+                                    }
+                                  : null,
+                              pill: true,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   if (model.undoCount > 0)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),

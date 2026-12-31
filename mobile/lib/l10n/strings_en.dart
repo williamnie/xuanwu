@@ -752,4 +752,8 @@ const Map<String, String> stringsEn = {
   'm.s6.unknown_quiet_toggle': 'Folded or handled ({n})',
   'm.s6.decision_refreshed': 'Handled or updated on another device; refreshed latest status',
   'm.s6.evidence_summary': 'Evidence summary',
+  'm.s6.held_oversize_hint': 'Oversized message held unread',
+  'm.s6.retry_held_btn': 'Retry oversized messages',
+  'm.s6.retry_held_command': 'retry oversized messages',
+  'm.s6.running_group_title': 'In progress · {n}',
 };
