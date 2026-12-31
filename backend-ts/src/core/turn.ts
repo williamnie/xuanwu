@@ -14,6 +14,8 @@ export interface Turn {
   todoSource?: number;
   /** 同回合已认领、尚未建待办的原件。多个候选必须显式指定。 */
   trackedSources?: Set<number>;
+  /** 当前原件中新登记但尚未绑定待办的责任。 */
+  trackedObligations?: Map<number,Set<string>>;
   startedAt: number;
   /** 这一回合真正做了什么，列在回话下面。 */
   did: string[];

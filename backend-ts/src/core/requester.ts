@@ -1,6 +1,7 @@
 import { acceptDelivery, scope, traceDelivery, waiveReply } from "./matters/delivery.ts";
 import { loadMatter } from "./matters/integration.ts";
 import { linkMatter, matterKey } from "./matters/store.ts";
+import { reusedTodo } from "./matters/ownerFollowup.ts";
 import { ownerSource, updateMatter } from "./matters/update.ts";
 import type { Core } from "./core.ts";
 import type { Mail } from "./inbox.ts";
@@ -65,7 +66,12 @@ export class Requester {
   }
 
   /** 过关以后可能隔很久才开工，记下实际交动作时的来源。 */
+  reusedTodo(turn: Turn, source?: number, todo?: number) { return reusedTodo(this.core, turn, source, todo); }
   bindTurn(turn: Turn, todo?: number) {
+    if (turn.step?.startsWith("job_")) {
+      const pending = this.reusedTodo(turn, undefined, todo);
+      if (pending) throw new Refused("这条答复已由 T" + pending + " 跟进，不要重复派工");
+    }
     const target = this.core.chain.selection(turn, undefined, todo);
     const origin = target ? (target.personal ? undefined : target.mail) : this.incoming(turn) ?? this.one(turn)?.origin;
     if (target) {
@@ -94,7 +100,17 @@ export class Requester {
     if (target) {
       if (!target.personal || turn.from === "feed") this.bindOwner(target, "inbox", target.mail.id);
       this.bindOwner(target, "todo", id);
-      for (const source of target.sources) turn.trackedSources?.delete(source);
+      for (const source of target.sources) {
+        const ids = turn.trackedObligations?.get(source);
+        if (ids?.size === 1) {
+          const oid = [...ids][0];
+          if (this.core.store.get("select 1 from matter_obligations where matter_id=? and id=? and request_id=?",
+            matterKey("matter:v1:"+target.mid),oid,source))
+            linkMatter(this.core.store,"matter:v1:"+target.mid,{type:"obligation_todo",entityId:String(id),role:oid,fromRev:target.rev});
+        }
+        turn.trackedObligations?.delete(source);
+        turn.trackedSources?.delete(source);
+      }
     } else if (origin) this.core.chain.bind(origin, "todo", id);
     else this.bindOwner(this.ownerMatter(turn), "todo", id);
     if (origin) this.remember("T" + id, String(origin.id), turn.id);

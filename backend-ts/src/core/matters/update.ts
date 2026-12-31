@@ -11,6 +11,7 @@ import { loadMatter, saveObligations } from "./integration.ts";
 import { linkMatter, matterKey, recordFacts } from "./store.ts";
 import type { ChatFact, Obligation } from "./contracts.ts";
 import { subjectVersion } from "../subjects.ts";
+import { continueOwner } from "./ownerFollowup.ts";
 import { businessPause, businessResume } from "../stop.ts";
 
 const text = Type.String({ minLength: 1, maxLength: 300 });
@@ -19,6 +20,7 @@ export const UpdateSchema = Type.Object({
   sourceId: Type.Optional(Type.Integer({ minimum: 1, description: "当前原件 E 后的数字。主人当面交代时可省略" })),
   segmentId: Type.Optional(text), obligationId: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
   rev: Type.Optional(Type.Integer({ minimum: 1 })),
+  independent: Type.Optional(Type.Boolean({ description: "本人另有新事项，已核对与原调查无关才填 true" })),
   waitingForPeer: Type.Optional(Type.Boolean({ description: "对方本人答应交给主人时填 true。兑现后用 fulfilled 核对后续原件" })),
   operation: Type.Union(operations.map(v => Type.Literal(v))),
   matterId: Type.Optional(text), goal: Type.Optional(text), reason: text, dueWords: Type.Optional(text),
@@ -138,9 +140,17 @@ function verifyWaiver(core: Core, id: string, rev: number, f: ChatFact, ob: Obli
 
 export function updateMatter(core: Core, turn: Turn, args: Args) {
   const result = core.store.sqlite.transaction(() => apply(core, turn, args)).immediate();
-  if (args.operation === "track" && args.sourceId && (turn.from === "other" || turn.from === "feed"))
+  if (typeof result === "string") return result;
+  if (args.operation === "track" && args.sourceId && (turn.from === "other" || turn.from === "feed")) {
     (turn.trackedSources ??= new Set()).add(args.sourceId);
-  return result;
+    if (result.oid) {
+      const pending = turn.trackedObligations ??= new Map();
+      const obligations = pending.get(args.sourceId) ?? new Set<string>();
+      obligations.add(result.oid);
+      pending.set(args.sourceId,obligations);
+    }
+  }
+  return result.text;
 }
 
 function apply(core: Core, turn: Turn, args: Args) {
@@ -169,6 +179,10 @@ function apply(core: Core, turn: Turn, args: Args) {
   const goal = args.goal?.trim() || old!.goal;
   const check = args.checkAt ? parseLocal(args.checkAt, core.todos.zone) : undefined;
   if (check !== undefined && (!Number.isFinite(check) || check <= now)) throw new Refused("请指定将来的复查时间");
+  if ((op === "track" || op === "respond" && args.matterId) && f.origin === "owner") {
+    const linked = continueOwner(core,turn,sourceId,f,{...args, segmentId:segment(f,args)},check);
+    if (linked) return linked;
+  }
   recordFacts(db, [f], { matter: { id, goal } });
   const snap = loadMatter(db, id);
   const request = evidence(f, segment(f, args));
@@ -181,7 +195,7 @@ function apply(core: Core, turn: Turn, args: Args) {
     if (!who) {
       if (f.origin !== "owner" || snap.obligations.length) throw new Refused("尚需核对当事人，不能登记承诺");
       progress(db,id,sourceId,"先核对当事人，未登记发信责任",now,check ?? now + 3600000);
-      return "尚需核对当事人，保留原件并安排复查：" + snap.matterId;
+      return {text: "尚需核对当事人，保留原件并安排复查：" + snap.matterId, oid: undefined};
     }
     if (args.waitingForPeer && (f.origin !== "other" || f.direction !== "incoming"))
       throw new Refused("请用对方本人的承诺原件");
@@ -261,5 +275,5 @@ function apply(core: Core, turn: Turn, args: Args) {
   progress(db,id,sourceId,args.reason,now,check);
   if (op === "notify" || op === "waive" || op === "fulfilled") settle(db,id);
   db.run("update matters set next_at=null,next_ref=null where id=? and state in ('closed','cancelled')", key);
-  return "已记录事项 " + snap.matterId + "（第 " + rev + " 版）" + (ob ? "，责任 " + ob.id : "");
+  return { text: "已记录事项 " + snap.matterId + "（第 " + rev + " 版）" + (ob ? "，责任 " + ob.id : ""), oid: ob?.id };
 }
