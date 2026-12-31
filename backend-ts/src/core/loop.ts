@@ -8,7 +8,7 @@ import { filesOf } from "./attachments.ts";
 import { BrainContext, type ContextStatus } from "./context/brain.ts";
 import { tooLong } from "./context/guard.ts";
 import { ownerProgress } from "./context/progress.ts";
-import { heldMails, hold, release } from "./context/held.ts";
+import { begun, fence, heldMails, hold, release } from "./context/held.ts";
 import { LETTER } from "./context/projection.ts";
 import { MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
@@ -213,7 +213,7 @@ export class Loop {
     this.current = undefined;
     if (turn.void || reply === undefined) {
       if (turn.drop) inbox.done(ids);
-      else if (!turn.void && problem && tooLong(problem)) { if (ids.length > 1) this.oneByOne(ids); else this.tooBig(turn, ids); return; }
+      else if (!turn.void && problem && tooLong(problem)) { if (ids.length > 1) this.oneByOne(turn, ids); else this.tooBig(turn, ids); return; }
       else inbox.putBack(ids);
       if (!turn.void) this.modelFailed(turn, problem ?? "模型没有回话");
       return;
@@ -240,7 +240,7 @@ export class Loop {
 
   /** 文字在前，图跟在后面，按信里列的顺序。 */
   private letters(mails: Mail[]): (TextContent | ImageContent)[] {
-    return [{ type: "text", text: mails.map(mail => letterText(mail, this.doneBefore(mail), mail === mails[0] ? this.core.sorting.skipped(mail) : [])).join("\n\n") + this.rest(mails) }, ...this.core.attachments.images(mails.flatMap(filesOf))];
+    return [{ type: "text", text: mails.map(mail => letterText(mail, this.doneBefore(mail), mail === mails[0] ? this.core.sorting.skipped(mail) : [])).join("\n\n") + this.rest(mails) + this.unseen(mails) }, ...this.core.attachments.images(mails.flatMap(filesOf))];
   }
 
   private lastCard(): number { return this.core.store.get<{ id: number | null }>("select max(id) id from grants where state='card'")?.id ?? 0; }
@@ -250,9 +250,12 @@ export class Loop {
   }
 
   /** 几封一起放不下：一封一封给，绝不截掉中间哪句。还没给它看的照旧算没看，重启后再拆一次也一样。 */
-  private oneByOne(ids: number[]): void {
-    this.core.store.run(`update inbox set tries=tries-1 where read_at is null and tries>0 and id in (${ids.join(",")})`);
-    this.core.inbox.putBack(ids);
+  private oneByOne(turn: Turn, ids: number[]): void {
+    this.core.store.tx(() => {
+      fence(this.core, turn);
+      this.core.store.run(`update inbox set tries=tries-1 where read_at is null and tries>0 and id in (${ids.join(",")})`);
+      this.core.inbox.putBack(ids);
+    });
     for (const id of ids) this.split.add(id);
   }
   private readonly split = new Set<number>();
@@ -262,15 +265,29 @@ export class Loop {
     return more.length ? `\n\n【程序】同一个对话后面还有 ${more.map(mail => `#${mail.id}`).join("、")}，一次放不下，你还没看到，下一回合再给你。里面可能有改口或者叫停，先别做收不回的事。` : "";
   }
 
+  /** 主人还有装不下、没看到的话，正文不摆，但得知道有。外人的回合不说。 */
+  private unseen(mails: Mail[]): string {
+    const now = new Set(this.current?.mails.map(mail => mail.id)), left = mails[0].who === "owner" && now.has(mails[0].id) ? heldMails(this.core).filter(mail => mail.who === "owner" && !now.has(mail.id)) : [];
+    return left.length ? `\n\n【程序】主人还有 ${left.map(mail => `#${mail.id}`).join("、")} 太长，这个模型装不下，你没看到。里面可能有改口或者叫停，先别做收不回的事。` : "";
+  }
+
   /** 收到最紧也装不下，再试多少次都一样。信留着，换了模型或主人点重试再办，不算模型出错，也不换会话。 */
   private tooBig(turn: Turn, ids: number[]): void {
     const { core } = this;
     core.journal.add("model_error", { turn: turn.id, status: "context", text: "装不下" });
     // 夜里收尾只是换会话前记一记，留着它就再也换不了。
     if (turn.mails.some(mail => mail.key?.startsWith(TIDY))) { core.inbox.done(ids); this.fresh(); return; }
-    const told = heldMails(core).some(mail => mail.who !== "owner"), en = core.language === "en";
+    core.store.tx(() => this.keep(turn, ids));
+  }
+  private keep(turn: Turn, ids: number[]): void {
+    const { core } = this, en = core.language === "en", told = heldMails(core).some(mail => mail.who !== "owner");
+    const half = !!core.store.get(`select 1 from inbox where read_at is not null and id in (${ids.join(",")})`), gone = begun(core, turn);
+    fence(core, turn);
     hold(core, ids, this.sessionBrain ?? core.options.brain);
-    if (turn.from === "owner") core.record("system", en
+    if (turn.from === "owner" && half) core.record("system", en
+      ? `I got partway through this message and then it no longer fit in this model, so I stopped. ${gone.length ? `Already done, and I can’t take it back: ${gone.join("; ")}. ` : ""}Anything still counting down is on hold and won’t go out by itself. Send the rest in shorter pieces, or pick a model with a larger context in “Model”.`
+      : `这一条办到一半，这个模型装不下了，先停在这里。${gone.length ? `已经做了、收不回的：${gone.join("；")}。` : ""}还在倒数的都按住了，不会自己发。剩下的可以拆短重发，或者在“模型”里换一个能装更多的。`, turn.channel);
+    else if (turn.from === "owner") core.record("system", en
       ? "This message is too long for this model to take in at once. Rather than read only part of it, I kept the whole message unread, and anything counting down stays on hold. Send it in shorter pieces, or pick a model with a larger context in “Model”."
       : "这一条太长，这个模型一次装不下。我没有只看半截，整条先收着，还没看，正在倒数的动作也先按住。可以拆成几条重发，或者在“模型”里换一个能装更多的。", turn.channel);
     else if (!told) core.record("system", en
