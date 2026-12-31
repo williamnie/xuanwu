@@ -56,7 +56,7 @@ export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; li
   const given = new Map<string, { tool: ToolDefinition; shape: string }>();
   let searching = false;
   // 只调整模型看见的目录。实际调用仍过本轮的来源、权限与版本检查。
-  const resident = new Set(["stop", "guide_job", "check_action", "tell_owner", "save_todo", "look_history",
+  const resident = new Set(["stop", "guide_job", "check_action", "save_todo", "look_history",
     "check_issue_reports", "update_matter", "use_skill"]);
   const extra = (turn: Turn) => {
     const owner = turn.from === "owner";
@@ -71,7 +71,7 @@ export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; li
     const names = result ? ["decide_code_review", "record_delivery_check", "job_research", "look_code", "schedule_review", "draft_reply", "deploy_production", "send_message"]
       : turn.from === "other" ? ["read_file", "write_file", "draft_reply", "job_research", "job_code", "ask_owner", "deploy_production"]
       : ["job_code", "find_files", "read_file", "write_file", "send_message", "deploy_production", "job_research", "set_alarm", "mail", "run_command", "release_action", "recheck_issue_review"];
-    return [...choose, ...names];
+    return [...new Set([...(owner ? ["job_research", "set_alarm"] : ["tell_owner"]), ...choose, ...names])];
   };
   const catalogue = () => {
     const tools = build();
