@@ -1,3 +1,4 @@
+import { chatCoverage } from "./perception/chat/coverage.ts";
 import { words, chinese, type Language } from "./words.ts";
 import { join } from "node:path";
 import { Alarms } from "./alarms.ts";
@@ -256,6 +257,7 @@ export class Core {
       quotaPaused: () => this.loop.quotaPaused,
       announce: text => { this.record("system", text, "程序"); this.changed(); },
       tell: (text, key) => { if (this.packages.includes(pack)) this.deliver({ who: "feed", name: pack.page?.name ?? pack.id, channel: "程序", body: text, key }); },
+      chatCoverage: report => !this.dead && this.packages.includes(pack) && chatCoverage(this.store, pack.id, report),
       chatEvent: fact => !this.dead && this.packages.includes(pack) && fact.source === pack.id && this.chain.receive(fact),
       observe: records => { if (!this.dead && this.packages.includes(pack)) { this.store.tx(() => this.watches.receive(records)); this.changed(); } },
       sessionStopped: key => { if (!this.dead && this.packages.includes(pack)) this.sessionTasks?.nudge(key); },

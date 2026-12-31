@@ -307,16 +307,15 @@ export function chatPackage(options: Options): Package {
   const filesIn = (row: Said) => (JSON.parse(row.files) as FileRef[]).map((file, i) => `${row.id}.${i + 1} ${KINDS[file.kind] ?? "附件"}${file.name ? `“${file.name}”` : ""}`);
 
   // —— 断线后补 ——
-
   let filling = false, drops = 0;
   async function fill() {
-    if (filling || !available()) return;
+    if (filling || !available() || !meta("gap")) return;
     const generation = drops, account = watchAccount;
     filling = true;
     try {
       await catchUp({
         clock, plugin, name, retry: options.backoff?.[0], history: link.history, targetOf, account, take, meta, setMeta,
-        current: () => available() && drops === generation && account === watchAccount,
+        covered: relay.gap(Number(meta("gap"))), current: () => available() && drops === generation && account === watchAccount,
         async self() { const got = await link.person("self").catch(() => undefined); return got?.ok ? got.self?.name : undefined; },
         list: from => all<Chat>("select * from chats where last_at>=? and target is not null order by last_at desc limit 50", from)
           .filter(chat => tierOf(chat) !== "excluded"),
@@ -579,6 +578,7 @@ export function chatPackage(options: Options): Package {
           later = setTimeout(() => void fill(), options.catchUpAfter ?? 3000); // 等它真的订阅上，中间来的也在补的范围里
         },
         down: (why, tell) => {
+          if (connected) relay.gap(Number(meta("gap") ?? meta("alive")) || clock.now());
           watchAccount = undefined;
           if (byHistory && connected) drops++;
           if (byHistory && connected && !meta("gap")) setMeta("gap", meta("alive"));

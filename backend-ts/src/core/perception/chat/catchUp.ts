@@ -7,6 +7,7 @@ type Options<C extends Chat> = {
   clock: Clock; plugin: string; name: string; retry: number | undefined;
   history: ReturnType<typeof plugged>["history"];
   targetOf(chat: C): Target;
+  covered(id: number, through: number): boolean | undefined;
   account?: string; current(): boolean; take(line: SourceEventLine, from: "gap", since: number): void;
   meta(key: string): string | undefined; setMeta(key: string, value: string | undefined): void;
   list(from: number): C[]; known(): number[]; lost(id: number, value: number): void;
@@ -30,7 +31,7 @@ export async function catchUp<C extends Chat>(o: Options<C>) {
       const got = await o.history(o.targetOf(chat), start, end, PAGE, account ? { account, signal: new AbortController().signal } : undefined)
         .catch(() => undefined);
       if (!current() || !got || got.error || got.lines.some(line => line.chat.key !== chat.key)) return false;
-      if (account && (!got.complete || got.lines.some(line => line.truncated || line.hints.truncated))) {
+      if (account && (!got.complete || got.lines.some(line => line.truncated || line.hints.truncated || line.sender.key.startsWith("name:")))) {
         if (end - start <= 2 * MINUTE) return false;
         const mid = Math.floor((start + end) / 2);
         windows.push([mid, end], [start, mid]);
@@ -55,6 +56,7 @@ export async function catchUp<C extends Chat>(o: Options<C>) {
     for (const chat of left) {
       if (!current()) return;
       if (!await older(chat)) failed.push(chat);
+      else if (account && current() && o.covered(chat.id, to) === false) failed.push(chat);
     }
     left = failed;
   }

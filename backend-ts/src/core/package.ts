@@ -177,6 +177,7 @@ export interface Host {
   announce(text: string): void;
   /** 给玄武写封信。同一个 key 只收一次。 */
   tell(text: string, key?: string): void;
+  chatCoverage?(report: import("./perception/chat/coverage.ts").Coverage): boolean;
   chatEvent?(fact: import("./matters/contracts.ts").ChatFact): boolean;
   observe?(records: import("./followup/watchTypes.ts").WatchRecord[]): void;
   sessionStopped?(key: string): void;
