@@ -29,7 +29,7 @@ import { ResultExtensions } from "./resultExtension.ts";
 import { MINUTE } from "../../clock.ts";
 import { askBeforeShip, parseTask } from "./changeRequest.ts";
 import { assignment, checkDispatch, direct, reporting } from "./agentDispatch.ts";
-import { sawRelease } from "./deploymentRead.ts";
+import { releaseEnvironment, sawRelease } from "./deploymentRead.ts";
 
 /** 做完这么久没人验，就停在那里告诉主人，别悄悄挂着。 */
 const UNCHECKED = 30 * MINUTE;
@@ -200,7 +200,8 @@ export class Changes {
     const verdict: Reviewed = { assessment: facts, ...(deep ? { deep } : {}), items: input.items.map(one => ({ ...one, reason: note(one.reason).slice(0, 500) })) };
     const failed = verdict.items.filter(one => one.verdict === "fail");
     const request = requestOf(row);
-    if (request.dispatch === "deploy" && sawRelease(turn, row.attempt_id, request, view.before, view.candidate?.head)) verdict.live = true;
+    if (request.dispatch === "deploy" && sawRelease(turn, row.attempt_id, request, view.before, view.candidate?.head))
+      Object.assign(verdict, { live: true, releaseEnvironment: releaseEnvironment(request.original) });
     if (!failed.length && disposition("accept", facts.cases) === "recheck") throw new Refused("尚有反例未核实，不能直接验收通过");
     if (!failed.length && !deep) checkReplay(this.core, row, facts.cases, verdict.items);
     if (failed.length && !direct(request)) return this.repair(row, failed.map(one => one.reason).join("\n"), verdict);
@@ -225,13 +226,11 @@ export class Changes {
     if (reviewId) void this.stopReview(reviewId);
     this.finalize(row, "manual", "主人自己定的，没有另外验");
   }
-
   private async stopReview(reviewId: string) {
     const ref = this.core.delivery?.get(reviewId)?.jobRef;
     return ref ? await this.core.jobs.stopResult(Number(ref.slice(1))).catch(() => ({ confirmed: false, text: "尚未确认独立复查停下" }))
       : { confirmed: false, text: "找不到这次独立复查的回执" };
   }
-
   tick(): void {
     for (const row of this.core.store.all<ChangeRow>("select * from deliveries where kind='change' and phase in ('preparing','editing','unknown','capturing','checking','verifying','reviewing') order by updated_at limit 50")) this.kick(row);
   }
@@ -534,6 +533,7 @@ export class Changes {
       if (!this.update(row, phase, text)) return false;
       if (phase === "blocked") core.store.run("update jobs set state='failed', result=? || char(10) || coalesce(result, '') where id=? and state='done'", text, row.job_id);
       if (verdict) this.judged(row, verdict);
+      if (phase === "delivered") core.requester.accept(row.job_id);
       if (phase === "blocked" && verdict) core.issueReports.diagnosis(row, verdict);
       const input = requestOf(row);
       core.inbox.put({ who: "result", name: `活 J${row.job_id}`, channel: "code", body: text, todo: input.from.todo,
