@@ -115,3 +115,14 @@ test("R19 已核实的组织账号遇到缺页，不能按短页当作补查成�
   expect(x.core.store.all("select account_key from source_events where native_id='lost'")).toEqual([{ account_key: "fake-org:fake-user" }]);
   expect(x.mails().filter(m => m.body.includes("断线新要求"))).toHaveLength(1);
 });
+
+test("R07 已核实渠道的账号在旧监听器仍在线时切换，旧批准也不得借新账号发送", async () => {
+  const x = c = await chatBench({ account: true });
+  await x.card();
+  const path = x.world.at("bin/dws"), script = readFileSync(path, "utf8");
+  writeFileSync(path, script.replace("fake-user", "other-user"));
+  expect(x.core.gate.approve(1)).toBe(true);
+  await x.b.settle();
+  expect(x.sent()).toEqual([]);
+  expect(x.b.state(1)).not.toBe("done");
+});
