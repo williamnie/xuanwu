@@ -5,17 +5,33 @@ import { redactSensitiveText } from "../../../util/redact.ts";
 import type { ReviewFinding, ReviewTask } from "../delivery/reviewTypes.ts";
 import { gitAt, gitEnv, gitPrefix } from "./inspectTarget.ts";
 import { INSPECT_TIMEOUT } from "./deliveryWire.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { openMaterial } from "../delivery/reviewBasis.ts";
 
-export function deepPrompt(task: ReviewTask): string {
+export function deepPrompt(task: ReviewTask, directory: string): string {
   const { goal, focus, previousOid, own } = task.deep!;
-  const title = redactSensitiveText(goal.trim().split("\n", 1)[0]).slice(0, 120);
-  const question = focus ? redactSensitiveText(focus.trim()) : "";
-  const scope = own ? "\n只看本单提交 " + own.join(" ") : "";
-  if (task.localReviewer) return `接着上次，只读复核 Issue #${task.localReviewer.issue} 的提交 ${task.oid}。${question}`;
-  if (previousOid === task.oid) return "接着上次只读复核一下。" + question;
+  const bound = goal.startsWith("XW-REVIEW-");
+  const text = bound ? openMaterial({ series: task.deep!.series, candidateId: task.candidateId, oid: task.oid, base: task.base,
+    node: task.link.nodeId, root: task.repository.root, requirements: task.requirements }, goal) : goal;
+  const title = redactSensitiveText(text.trim().split("\n", 1)[0]).slice(0, 50);
+  let attachment = "";
+  if (bound) {
+    const file = join(directory, "review.txt");
+    const content = redactSensitiveText([text, "验收项", ...task.requirements, "基线 " + (task.base ?? "空树"),
+      "候选 " + task.oid, previousOid && "上版 " + previousOid, own && "只看本单提交 " + own.join(" "),
+      focus && "本轮重点 " + focus].filter(Boolean).join("\n"));
+    writeFileSync(file, content, { flag: "wx", mode: 0o400 });
+    if (readFileSync(file, "utf8") !== content) throw new Error("只读任务材料无法核实，未启动评审");
+    attachment = ` 任务材料「${file}」，请按原要求和正反例核实。材料不可读请说明。`;
+  }
+  const question = focus ? redactSensitiveText(focus.trim()).slice(0, bound ? 120 : undefined) : "";
+  const scope = own && !bound ? "\n只看本单提交 " + own.join(" ") : "";
+  if (task.localReviewer) return `接着上次，只读复核 Issue #${task.localReviewer.issue} 的提交 ${task.oid}。${question}` + attachment;
+  if (previousOid === task.oid) return "接着上次只读复核一下。" + question + attachment;
   const range = `${previousOid ?? task.base ?? "空树"}..${task.oid}`;
   return (previousOid ? `请只读复核这次的修改（${range}）。${question}`
-    : `请只读 review 一下「${title}」的改动（${range}），直接说说你的意见。`) + scope;
+    : `请只读 review 一下「${title}」的改动（${range}），直接说说你的意见。`) + scope + attachment;
 }
 
 /** 只信执行器报告的线程。每一版只允许接着上次成功的那一轮，不能从旧回执岔出第二条线。 */

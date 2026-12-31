@@ -10,6 +10,7 @@ export interface IssueExecution {
 }
 type Author = ChangeRow & {
   ref: string; started: number; state: string; node: string; attempt: string; candidate: string | null; snapshot: string | null;
+  receipt: string | null;
 };
 type Review = {
   id: string; ref: string; started: number; state: string; node: string; phase: string;
@@ -32,7 +33,9 @@ function reviewOf(row: Review, author: Author, parent: IssueExecution, candidate
     sourceKey.startsWith(key + "-check-") && /^\d+$/.test(sourceKey.slice(key.length + 7))
   ))) return;
   const result = row.phase === "done" && row.outcome_json ? JSON.parse(row.outcome_json) as ReviewReport : undefined;
-  const verdict = author.candidate_id === key && author.attempt_id === author.attempt && author.outcome_json
+  const receipt = JSON.parse(author.receipt ?? "null");
+  const verdict = receipt?.ok === true && receipt.agent?.trim() && receipt.thread?.trim() &&
+    author.candidate_id === key && author.attempt_id === author.attempt && author.outcome_json
     ? JSON.parse(author.outcome_json) as Verdict : undefined;
   return { ...parent, kind: "review", job: row.ref, at: row.started, state: row.state, oid: input.oid, reviewId: row.id,
     opinion: result?.text ?? result?.findings.map(one => `${one.path}:${one.line} ${one.text}`).join("\n"),
@@ -57,8 +60,8 @@ export function readIssueExecutions(core: Core, issueId: number, legacy: string[
   }
   if (!core.changes) return runs.sort(byTime);
   const authors = core.store.all<Author>(`select d.*,a.job_ref ref,a.created_at started,a.node_id node,
-      a.attempt_id attempt,a.candidate_id candidate,j.state,c.snapshot_json snapshot
-    from deliveries d join delivery_attempts a on d.delivery_id=a.delivery_id
+      a.attempt_id attempt,a.candidate_id candidate,j.state,c.snapshot_json snapshot,a.receipt_json receipt
+    from deliveries d join delivery_attempts a on d.delivery_id=a.delivery_id and a.rev=d.rev
     join jobs j on j.id=cast(substr(a.job_ref,2) as integer) and 'J'||j.id=a.job_ref and j.kind='code'
     left join delivery_candidates c on c.delivery_id=d.delivery_id and c.rev=a.rev
       and c.attempt_id=a.attempt_id and c.candidate_id=a.candidate_id

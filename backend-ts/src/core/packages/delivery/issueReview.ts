@@ -5,7 +5,9 @@ import type { ChangeAuthor } from "./changeTypes.ts";
 import { type ChangeRow, type EditReceipt, type Repair, type Request, type Verdict, requestOf } from "./changeRow.ts";
 import { resolveIssueAuthor } from "./issueChange.ts";
 import { readIssueExecutions } from "../issues/executions.ts";
-import { openDeepReview } from "./managedReview.ts";
+import { completedReview, openDeepReview } from "./managedReview.ts";
+import { businessHeld } from "../../collaboration/commands.ts";
+import { sameBasis } from "./reviewBasis.ts";
 
 const rowFor = (core: Core, ref: string) => core.store.get<ChangeRow>(
   "select * from deliveries where kind='change' and job_id=?", Number(ref.slice(1)));
@@ -21,7 +23,7 @@ function lastLine(core: Core, row: ChangeRow, request: Request) {
   const series = request.reviewLine?.series ?? row.delivery_id + "-" + row.rev;
   for (const id of [verdict?.reviewId, verdict?.audit?.prior, receiptFor(core, row).repair?.previousReview, request.reviewLine?.reviewId]) {
     const review = id && core.delivery?.get(id);
-    if (review && review.phase === "done" && review.source === "change" && review.series === series && review.nodeId === request.target.nodeId)
+    if (review && completedReview(core, review) && review.phase === "done" && review.source === "change" && review.series === series && review.nodeId === request.target.nodeId)
       return { reviewId: review.deliveryId, series };
   }
 }
@@ -74,7 +76,7 @@ export function recheckIssue(core: Core, turn: Turn, input: Static<typeof Rechec
     throw new Refused("原卡绑定的作者任务已变化，没有派评审");
   const request = requestOf(row), view = core.changes?.forJob(row.job_id);
   const target = request.issue && { ...request.issue, act: request.act, job, deliveryId: row.delivery_id };
-  if (!target || target.id !== issue || request.source !== "issue" ||
+  if (!target || target.id !== issue || request.source !== "issue" || businessHeld(core, row.job_id) || !sameBasis(core, request) ||
       !core.packages.some(p => p.changeIssueCurrent?.(target, true)))
     throw new Refused("这次交付的原卡或修订已经变化，没有派评审");
   if (view?.verdict?.audit && !["blocked", "accepted", "failed", "stopped"].includes(row.phase))
@@ -119,14 +121,16 @@ export function recoverAcceptedReviews(core: Core) {
   for (const row of core.store.all<ChangeRow>(`select * from deliveries where kind='change' and phase='blocked'
       and json_extract(outcome_json,'$.audit.mail') is not null and json_extract(outcome_json,'$.reviewDecision.action')='accept'`)) {
     const request = requestOf(row), verdict = JSON.parse(row.outcome_json!) as Verdict;
-    if (!request.issue || !verdict.reviewId || verdict.awaitingReview || !receiptFor(core, row).author?.ok) continue;
+    if (!request.issue || !verdict.reviewId || verdict.awaitingReview || !receiptFor(core, row).author?.ok ||
+      businessHeld(core, row.job_id) || !sameBasis(core, request)) continue;
     const { id, rev } = request.issue, job = "J" + row.job_id;
     const card = core.packages.find(p => p.reportIssue)?.reportIssue?.(id);
     if (card?.status !== "needs_user" || card.deliveryId !== row.delivery_id || card.job !== job ||
         card.rev !== rev || card.act !== request.act || card.deliveryVersion !== row.version) continue;
     const trusted = readIssueExecutions(core, id).some(run => run.parentJob === job && run.reviewId === verdict.reviewId &&
       run.state === "done" && run.decision?.action === "accept");
-    if (trusted && core.delivery.get(verdict.reviewId)?.result) saveDecision(core, row, verdict);
+    const review = core.delivery.get(verdict.reviewId);
+    if (trusted && review && completedReview(core, review)) saveDecision(core, row, verdict);
   }
 }
 

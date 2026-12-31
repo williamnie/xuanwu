@@ -1,3 +1,6 @@
+import { businessHeld } from "../../collaboration/commands.ts";
+import { authorBrief, basisText, bindBasis, sameBasis } from "./reviewBasis.ts";
+import { assessment, checkReplay, disposition, priorCases, type Reviewed } from "./reviewLoop.ts";
 import { changeView } from "./changeView.ts";
 import { carryReview, auditDecision } from "./issueReview.ts";
 import { randomUUID } from "node:crypto";
@@ -20,7 +23,7 @@ import { roundCommits, checkedText, evidenceOf, factsText, unverified } from "./
 import type { HandedOver } from "./shipping.ts";
 import { listed } from "../codeReport.ts";
 import type { ChangeReceipt, ChangeReport } from "../node/deliveryChangeWire.ts";
-import { issueContinuation, sendIssueImages } from "./issueChange.ts";
+import { authorMismatch, issueContinuation, reserveRepair, sendIssueImages } from "./issueChange.ts";
 import { editStart } from "./remoteChanges.ts";
 import { ResultExtensions } from "./resultExtension.ts";
 import { MINUTE } from "../../clock.ts";
@@ -67,6 +70,7 @@ export class Changes {
     const workerArgs = Object.fromEntries(editKeys.flatMap(key => typeof args[key] === "string" || typeof args[key] === "number" ? [[key, args[key]]] : []));
     const resume = issue ? issueContinuation(this.core, args.resumeIssueJob, issue.id, target, args.agent) : this.chat.resume(args, target, from);
     const request: Request = { source, act, ...scope, target, args: workerArgs, from, issue, resume };
+    bindBasis(this.core, request, cause || undefined);
     if (issue && resume) request.reviewLine = carryReview(this.core, request, resume);
     return this.reserve(key, request).job_id;
   }
@@ -192,11 +196,14 @@ export class Changes {
     if (input.items.some(one => one.refs?.some(ref => !view.evidence.some(seen => seen.id === ref)))) throw new Refused("引用的命令编号不是这一轮的，照信里的写");
     if (view.verdict?.awaitingReview) throw new Refused("这版已经验过，请用 decide_code_review 处理评审意见");
     const deep = (input.review === "deep" && !!view.candidate?.commits?.length) || !!originalReview(this.attempt(row)?.repair_json) || !!requestOf(row).reviewLine;
-    const verdict: Verdict = { ...(deep ? { deep } : {}), items: input.items.map(one => ({ ...one, reason: note(one.reason).slice(0, 500) })) };
+    const facts = assessment(input, view.requirements);
+    const verdict: Reviewed = { assessment: facts, ...(deep ? { deep } : {}), items: input.items.map(one => ({ ...one, reason: note(one.reason).slice(0, 500) })) };
     const failed = verdict.items.filter(one => one.verdict === "fail");
     const request = requestOf(row);
     if (request.dispatch === "deploy" && sawRelease(turn, row.attempt_id, request, view.before, view.candidate?.head)) verdict.live = true;
-    if (failed.length && !direct(request)) return this.repair(row, failed.map(one => one.reason).join("\n"));
+    if (!failed.length && disposition("accept", facts.cases) === "recheck") throw new Refused("尚有反例未核实，不能直接验收通过");
+    if (!failed.length && !deep) checkReplay(this.core, row, facts.cases);
+    if (failed.length && !direct(request)) return this.repair(row, failed.map(one => one.reason).join("\n"), verdict);
     const { core } = this;
     const changed = core.store.tx(() => this.update(row, "verifying") && !!this.judged(row, verdict));
     if (!changed) throw new Refused("验收前这件事变了，请重新核对");
@@ -229,6 +236,11 @@ export class Changes {
     for (const row of this.core.store.all<ChangeRow>("select * from deliveries where kind='change' and phase in ('preparing','editing','unknown','capturing','checking','verifying','reviewing') order by updated_at limit 50")) this.kick(row);
   }
   close(): void { this.abort.abort(); }
+  holdIdle(job: number) {
+    const row = this.job(job);
+    if (row && businessHeld(this.core, job) && ["ready", "checking"].includes(row.phase) && !this.core.effects?.activeFor(row.delivery_id).length)
+      this.end(row, "blocked", "已按暂停要求保留现场，恢复前请重新核对版本和范围");
+  }
   private kick(row: ChangeRow): void {
     if (this.core.dead || this.pending.has(row.delivery_id)) return;
     if ((row.phase === "editing" || row.phase === "unknown") && requestOf(row).target.nodeId !== "local") { this.poll(row); return; }
@@ -251,7 +263,7 @@ export class Changes {
   private resume(row: ChangeRow): void {
     const request = requestOf(row), attempt = this.attempt(row);
     // 接手和复测的准许可能在关着的时候收回了，收回了就不接着改。
-    if (attempt?.baseline_json && !attempt.stop_requested && (!request.takeover && !request.retest || this.currentIssue(row, request))) try {
+    if (!businessHeld(this.core, row.job_id) && attempt?.baseline_json && !attempt.stop_requested && (!request.issue && !request.takeover && !request.retest || this.currentIssue(row, request))) try {
       if (this.core.jobs.resumeReserved(row.job_id, {
         change: bindingOf(row, JSON.parse(attempt.baseline_json), attempt.repair_json ? JSON.parse(attempt.repair_json) : undefined),
         observe: fact => this.observe(row, fact), finish: (ok, result, failure) => this.completed(row, ok, result, failure),
@@ -281,7 +293,8 @@ export class Changes {
     this.polled.set(row.attempt_id, Date.now());
     const stopping = !!this.attempt(row)?.stop_requested, link = this.link(row);
     this.pending.add(row.delivery_id);
-    void (stopping ? remote.stop(link) : remote.status(link)).then(outcome => this.remoteResult(row, outcome)).catch(() => undefined)
+    const status = stopping ? remote.stop(link) : businessHeld(this.core, row.job_id) ? remote.pausedStatus?.(link) : remote.status(link);
+    void Promise.resolve(status).then(outcome => { if (outcome) this.remoteResult(row, outcome); }).catch(() => undefined)
       .finally(() => this.pending.delete(row.delivery_id));
   }
   private remoteResult(row: ChangeRow, receipt: ChangeReceipt) {
@@ -318,6 +331,7 @@ export class Changes {
   }
 
   private currentIssue(row: ChangeRow, request: Request, retry = false): boolean {
+    if (businessHeld(this.core, row.job_id) || !sameBasis(this.core, request)) return false;
     const { issue, takeover, from, retest } = request;
     if (retest && (!from.todo || !this.core.watches.repairs.active(from.todo, retest.rev, retest.action, retest.source))) return false;
     if (takeover && (!from.todo || !this.core.takeovers?.isActive(from.todo, takeover.actionId))) return false;
@@ -333,6 +347,7 @@ export class Changes {
     const rawRepair = this.attempt(row)?.repair_json, repair = rawRepair ? JSON.parse(rawRepair) as Repair : undefined;
     if (request.error) return this.end(row, "blocked", request.error);
     if (requirementsOf(request.task).length > MAX_REQUIREMENTS) return this.end(row, "blocked", `一次最多能核对 ${MAX_REQUIREMENTS} 条验收要求，请分成几件再开工`);
+    if (businessHeld(core, row.job_id)) return this.end(row, "blocked", "已经暂停，没有继续派工");
     if (repair && request.issue && !core.packages.some(pack => pack.bindIssueRepair?.({
       ...request.issue!, audit: !!auditOf(row), act: request.act, previousJob: repair.author.jobRef, job: `J${row.job_id}`, deliveryId: row.delivery_id,
     }) === true)) return this.end(row, "blocked", "看板的补做单已经变了");
@@ -363,7 +378,7 @@ export class Changes {
     const issue = target.nodeId !== "local" && request.issue && materials?.issueImages
       ? await sendIssueImages(core, this.transport, target.nodeId, request.issue.id, `J${row.job_id}`, materials.issueImages, active) : undefined;
     if (!active()) return;
-    const task = [request.task, repair && `验收没过，要补的是：${repair.reason}`, // 不说清楚，它会当成别人的，不敢动
+    const task = [authorBrief(request, repair?.reason),
       before.half && `目录里 ${listed(before.half)} 是上一轮留下还没提交的。是你改的就接着用，做完一起提交；不是你改的别动。`].filter(Boolean).join("\n\n");
     const { store } = core;
     const reserved = store.tx(() => {
@@ -387,7 +402,7 @@ export class Changes {
       return;
     }
     const args = { ...request.args, project: target.cwd, ...materials,
-      ...(repair && request.issue ? { issueNote: repair.reason } : {}) };
+      ...(repair && request.issue ? { issueNote: task } : {}) };
     try {
       core.jobs.launchReserved(row.job_id, { task, args, turn: request.from.turn, change: bindingOf(row, before, repair),
         observe: fact => this.observe(reserved, fact), finish: (ok, result, failure) => this.completed(reserved, ok, result, failure) });
@@ -430,7 +445,7 @@ export class Changes {
   private async capture(row: ChangeRow): Promise<void> {
     const request = requestOf(row), attempt = this.attempt(row), { store, clock } = this.core;
     if (!attempt?.baseline_json || !attempt.receipt_json) return this.end(row, "blocked", "没有原执行者的完整回执");
-    if (!this.currentIssue(row, request)) return this.end(row, "blocked", "开工单已经变了，需要重新核对");
+    if (!this.currentIssue(row, request) && !businessHeld(this.core, row.job_id)) return this.end(row, "blocked", "开工单已经变了，需要重新核对");
     const receipt = JSON.parse(attempt.receipt_json) as EditReceipt;
     this.polled.set(row.attempt_id, Date.now());
     const got = await this.looks.collect(row, request, { baseline_json: attempt.baseline_json, profile_json: attempt.profile_json }, receipt);
@@ -443,9 +458,11 @@ export class Changes {
       return;
     }
     this.polled.delete(row.attempt_id);
-    if (!this.currentIssue(row, request)) return this.end(row, "blocked", "开工单已经变了，需要重新核对");
+    if (!this.currentIssue(row, request) && !businessHeld(this.core, row.job_id)) return this.end(row, "blocked", "开工单已经变了，需要重新核对");
     const { candidate, start } = got, now = clock.now(), candidateId = randomUUID(), audit = auditOf(row);
-    const reason = got.reason ?? (audit && !roundCommits(start, candidate).length ? "补做没有交回可核实的新提交，未复用旧版放行" : undefined);
+    const repaired = audit || originalReview(attempt.repair_json) || request.reviewLine;
+    const reason = businessHeld(this.core, row.job_id) ? "本轮已经结束，按暂停要求保留现场，推送、CI 和上线结果还要另行核对"
+      : got.reason ?? authorMismatch(request, attempt.repair_json, receipt) ?? (repaired && !roundCommits(start, candidate).length ? "补做没有交回可核实的新提交，未复用旧版放行" : undefined);
     const saved = store.tx(() => {
       if (!this.update(row, reason ? "blocked" : audit ? "verifying" : "checking", reason ?? null)) return false;
       store.run("insert into delivery_candidates values (?,?,?,?,?,?)", candidateId, row.delivery_id, row.rev, row.attempt_id, JSON.stringify(candidate), now);
@@ -472,11 +489,11 @@ export class Changes {
     if (state !== "verified") return this.finalize(row, "blocked", state);
     if (direct(input) || input.dispatch === "hold") {
       const result = await checkDispatch(this.transport, input, before, candidate, verdict);
-      if (!core.dead) this.finalize(row, result.phase, result.text, verdict);
+      if (!core.dead && this.currentIssue(row, input)) this.finalize(row, result.phase, result.text, verdict);
       return;
     }
     const started = this.first(row)?.profile_json, next = await this.looks.after(row, input, candidate, started ? (JSON.parse(started) as Preflight).remoteBefore : null);
-    if (core.dead) return;
+    if (core.dead || !this.currentIssue(row, input)) return;
     const last: Verdict = { ...verdict, ...(next.only ? { only: next.only } : {}) };
     this.finalize(row, next.phase, checkedText(candidate, unverified(view.requirements, last), last.items.some(one => one.verdict === "pass"), next.then), last);
   }
@@ -484,46 +501,28 @@ export class Changes {
   decideReview(input: unknown, turn: Turn) {
     const d = readDecision(this.core, input, turn), row = this.row(d.deliveryId), { core } = this;
     if (!row || !this.currentIssue(row, requestOf(row))) throw new Refused("这版已经变了，请重新核对");
-    const next = reviewedVerdict(core, row, d, turn);
-    if (next.audit && (d.decision === "accept" || d.decision === "hold")) return auditDecision(core, row, next);
-    if (d.decision === "hold") {
-      this.finalize(row, "blocked", d.reason, next);
-      return "已保留改动和评审意见，暂不继续";
-    }
-    if (d.decision === "repair") {
-      if (direct(requestOf(row))) throw new Refused("已交代过对外交付，请核实实际结果，不能自动再发一次");
-      return this.repair(row, d.reason, d.reviewId);
-    }
-    if (!this.update(row, d.decision === "recheck" ? "reviewing" : "verifying") || !this.judged(row, next))
-      throw new Refused("这版已经变了，请重新核对");
-    core.changed();
-    return d.decision === "recheck" ? "已交给原评审会话补验" : "已记下采纳依据，继续核实交付";
+    return core.store.tx(() => {
+      const next = reviewedVerdict(core, row, d, turn), { action, reason } = next.reviewDecision!;
+      if (next.audit && (action === "accept" || action === "hold")) return auditDecision(core, row, next);
+      if (action === "hold") {
+        this.finalize(row, "blocked", reason, next);
+        return "已保留改动和评审意见，暂不继续";
+      }
+      if (action === "repair") {
+        if (direct(requestOf(row))) throw new Refused("已交代过对外交付，请核实实际结果，不能自动再发一次");
+        return this.repair(row, reason, next, d.reviewId);
+      }
+      if (!this.update(row, action === "recheck" ? "reviewing" : "verifying") || !this.judged(row, next))
+        throw new Refused("这版已经变了，请重新核对");
+      core.changed();
+      return action === "recheck" ? "已交给原评审会话补验" : "已记下采纳依据，继续核实交付";
+    });
   }
 
-  private repair(row: ChangeRow, reason: string, reviewId?: string): string {
-    const { store, clock } = this.core, input = requestOf(row);
-    const count = store.get<{ n: number }>("select count(*) n from delivery_attempts where delivery_id=? and rev=?", row.delivery_id, row.rev)!.n;
-    const rawAuthor = this.attempt(row)?.receipt_json, author = JSON.parse(rawAuthor ?? "{}") as Partial<EditReceipt>;
-    const safe = parseTask(reason);
-    const stop = !reviewId && count >= 3 ? `已经补做两次，还有没过的：${reason}`
-      : !author.agent || !author.thread ? "找不到原作者的会话，没派补做"
-      : safe.error ? "补做内容和对外动作分不开，没派补做"
-      : !this.currentIssue(row, input) ? "看板的补做单已经变了" : undefined;
-    if (stop) { this.finalize(row, "blocked", stop); return stop; }
-    const result = store.tx(() => {
-      if (!this.update(row, "preparing", "验收发现问题，准备让原作者补做")) return undefined;
-      const id = randomUUID(), now = clock.now(), job = this.core.jobs.reserve("code", "补做验收发现的问题", { ...input.from, priorJob: `J${row.job_id}` });
-      const repair: Repair = { previousReview: reviewId ?? originalReview(this.attempt(row)?.repair_json), author: { jobRef: `J${row.job_id}`, agent: author.agent!, thread: author.thread! }, reason: safe.task };
-      store.run("insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,created_at,updated_at,repair_json) values (?,?,?,?,?,'preparing',?,?,?)",
-        id, row.delivery_id, row.rev, input.target.nodeId, `J${job}`, now, now, JSON.stringify(repair));
-      const audit = auditOf(row);
-      const pending: Verdict | null = audit ? { deep: true, audit: { ...audit, prior: repair.previousReview }, items: [] } : null;
-      store.run("update deliveries set attempt_id=?,job_id=?,candidate_id=null,outcome_json=? where delivery_id=?",
-        id, job, pending ? JSON.stringify(pending) : null, row.delivery_id);
-      return this.row(row.delivery_id);
-    });
-    if (!result) throw new Refused("要补做的版本已经变了");
-    queueMicrotask(() => this.kick(result));
+  private repair(row: ChangeRow, reason: string, verdict: Reviewed, reviewId?: string): string {
+    const result = this.core.store.tx(() => reserveRepair(this.core, row, reason, verdict, reviewId));
+    if (result.stop) { this.finalize(row, "blocked", result.stop, verdict); return result.stop; }
+    queueMicrotask(() => { if (!this.core.dead) this.kick(this.row(row.delivery_id)!); });
     this.core.changed();
     return "交回原来的 AI 接着补了，补完另外来信，再验一遍";
   }
@@ -551,7 +550,7 @@ export class Changes {
     const { from } = requestOf(row);
     const checks = checking ? JSON.stringify({
       reviewHint: view.candidate?.commits?.length && reviewNeeded(requestOf(row).task, view.candidate.paths) ? "有值得复查的改动，请主脑判断是否需要独立评审" : undefined,
-      deliveryId: row.delivery_id, rev: row.rev, candidateId: view.candidateId, attemptId: row.attempt_id, requirements: view.requirements, evidence: evidenceOf(view.evidence),
+      basis: basisText(requestOf(row)), previous: priorCases(core, row), deliveryId: row.delivery_id, rev: row.rev, candidateId: view.candidateId, attemptId: row.attempt_id, requirements: view.requirements, evidence: evidenceOf(view.evidence),
     }) : undefined;
     core.inbox.put({ who: "result", name: `活 J${row.job_id}`, channel: "code", key: `change:${row.attempt_id}`, todo: from.todo, followsUp: from.byOwner, ...letterOf(text, said, facts, checks) });
   }

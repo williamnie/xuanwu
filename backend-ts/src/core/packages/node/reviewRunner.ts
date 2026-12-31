@@ -133,9 +133,10 @@ export function openReviewRunner(path: string, work: string, launch: Launch, now
         else record(true);
       };
       try {
-        const cwd = task.deep ? task.repository.root : mkdtempSync(join(work, "review-"));
-        if (!task.deep) snapshots.set(key, cwd);
-        const prompt = task.deep ? deepPrompt(task) : snapshotPrompt(task, cwd);
+        const materials = mkdtempSync(join(work, "review-"));
+        snapshots.set(key, materials);
+        const cwd = task.deep ? task.repository.root : materials;
+        const prompt = task.deep ? deepPrompt(task, materials) : snapshotPrompt(task, cwd);
         if (task.deep) session = reserveReview(open(), task);
         const active = launch(task, cwd, prompt, {
           id: link.jobRef, task: "独立评审", log: noop, progress: noop, note: noop, finish, observe: session?.observe,

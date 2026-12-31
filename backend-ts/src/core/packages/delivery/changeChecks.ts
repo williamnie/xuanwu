@@ -5,7 +5,18 @@ import type { HandedCommit } from "../node/handover.ts";
 
 const id = Type.String({ minLength: 1, maxLength: 100 });
 export const MAX_REQUIREMENTS = 12;
+const field = Type.String({ minLength: 1, maxLength: 300, pattern: "\\S" });
+const scenario = Type.Object({
+  requirementId: id, cause: field, input: field, expected: field, actual: field, evidence: field,
+  kind: Type.Union(["defect", "regression", "pass", "uncertain", "history", "suggestion", "interface"].map(k => Type.Literal(k))),
+}, { additionalProperties: false });
+export type ReviewCase = Static<typeof scenario>;
+export const reviewFields = {
+  cases: Type.Optional(Type.Array(scenario, { minItems: 1, maxItems: 32, description: "逐项列反例与相反样例。同一根因沿用 cause，未核实填 uncertain，缺接口填 interface。" })),
+  plan: Type.Optional(Type.String({ minLength: 1, maxLength: 500, pattern: "\\S", description: "诊断后已核实的新方案，须附不同的反例证据。" })),
+};
 export const ChangeCheckSchema = Type.Object({
+  ...reviewFields,
   review: Type.Optional(Type.Union([Type.Literal("deep"), Type.Literal("skip")], {
     description: "主脑决定这次是否另请 Codex 独立评审。需要就填 deep，不需要填 skip；原作者根据评审补做后会自动回原评审会话复核。",
   })),

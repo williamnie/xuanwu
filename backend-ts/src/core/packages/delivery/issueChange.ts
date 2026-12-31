@@ -1,3 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { businessHeld } from "../../collaboration/commands.ts";
+import { direct } from "./agentDispatch.ts";
+import { parseTask } from "./changeRequest.ts";
+import { requestOf, type ChangeRow, type Verdict } from "./changeRow.ts";
+import { diagnose, type Reviewed, type Followup } from "./reviewLoop.ts";
 import { basename } from "node:path";
 import type { Core } from "../../core.ts";
 import { Refused } from "../../turn.ts";
@@ -17,7 +23,7 @@ const validJob = (ref: unknown): ref is string =>
 
 /** 只认原单执行回执。补做可能在拿到线程前就失败，此时工作编号已换，真正的执行器底账仍在上一次。 */
 export function resolveIssueAuthor(core: Core, job: string, issueId: number, target: ChangeTarget, agent?: unknown): ChangeAuthor | undefined {
-  if (!validJob(job)) throw lost();
+  if (!validJob(job) || businessHeld(core, Number(job.slice(1)))) throw lost();
   const previous = core.store.get<Attempt>(`
     select d.delivery_id,d.request_json,d.phase,a.node_id,a.job_ref,a.receipt_json,a.repair_json,a.candidate_id
     from deliveries d join delivery_attempts a on a.delivery_id=d.delivery_id and a.rev=d.rev and a.attempt_id=d.attempt_id
@@ -87,4 +93,47 @@ export async function sendIssueImages(core: Core, transport: ChangeTransport, no
     names.push(basename(remote));
   }
   return { id: issue, images: names };
+}
+
+/** 同一笔验收只登记一次补做。校验和换代在同一个主库事务内，后续按新尝试号恢复。 */
+export function reserveRepair(core: Core, row: ChangeRow, reason: string, verdict: Reviewed, reviewId?: string) {
+  const { store, clock } = core, input = requestOf(row);
+  const attempt = store.get<{ receipt_json: string; repair_json: string | null; node_id: string; stop_requested: number }>(
+    "select * from delivery_attempts where delivery_id=? and rev=? and attempt_id=? and job_ref=?",
+    row.delivery_id, row.rev, row.attempt_id, "J" + row.job_id);
+  const author = JSON.parse(attempt?.receipt_json ?? "{}") as Partial<EditReceipt>;
+  const prior = JSON.parse(attempt?.repair_json ?? "null") as Repair | null;
+  const bound = prior?.author ?? input.resume;
+  const { round, brief } = diagnose(core, row, reason, verdict, reviewId);
+  const safe = parseTask(brief);
+  const stop = !attempt || attempt.stop_requested || attempt.node_id !== input.target.nodeId || !author.ok ||
+    !author.agent?.trim() || !author.thread?.trim() || bound && (author.thread !== bound.thread || author.agent !== bound.agent)
+    ? "找不到能核实的原作者会话，没派补做"
+    : input.shipOnly || direct(input) || safe.error || parseTask(reason).error ? "补做内容和对外动作分不开，没派补做"
+    : safe.task.length > 30_000 ? "补做材料过长，需要先整理反例，未派作者" : round.stop;
+  if (stop) {
+    verdict.diagnosis = { ...round, stop };
+    if (reviewId) verdict.reviewDecision = { action: "hold", reason: stop };
+    return { stop };
+  }
+  const id = randomUUID(), now = clock.now(), job = core.jobs.reserve("code", "补做验收发现的问题", { ...input.from, priorJob: `J${row.job_id}` });
+  const repair: Followup = { previousReview: reviewId ?? prior?.previousReview ?? input.reviewLine?.reviewId,
+    author: { jobRef: `J${row.job_id}`, agent: author.agent!, thread: author.thread!,
+      ...(input.issue || reviewId || prior?.previousReview ? { requireSession: true } : {}) }, reason: safe.task, round };
+  const pending: Verdict | null = verdict.audit ? { deep: true, audit: { ...verdict.audit, prior: repair.previousReview }, items: [] } : null;
+  if (!store.run(`update deliveries set phase='preparing',version=version+1,reason=?,updated_at=?,attempt_id=?,job_id=?,candidate_id=null,outcome_json=?
+      where delivery_id=? and rev=? and version=? and attempt_id=? and phase='checking'`, "验收发现问题，准备让原作者补做", now,
+      id, job, pending ? JSON.stringify(pending) : null, row.delivery_id, row.rev, row.version, row.attempt_id))
+    throw new Refused("要补做的版本已经变了");
+  store.run("update delivery_attempts set state='checked',updated_at=? where attempt_id=?", now, row.attempt_id);
+  store.run("insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,created_at,updated_at,repair_json) values (?,?,?,?,?,'preparing',?,?,?)",
+    id, row.delivery_id, row.rev, input.target.nodeId, `J${job}`, now, now, JSON.stringify(repair));
+  return { job };
+}
+
+/** 启动时已经核过的作者，收尾时仍须由同一会话交回。 */
+export function authorMismatch(request: Request, repair: string | null, receipt: EditReceipt) {
+  const expected = repair ? (JSON.parse(repair) as Repair).author : request.resume;
+  if (expected?.requireSession && (expected.agent !== receipt.agent || expected.thread !== receipt.thread))
+    return "交回结果的会话与原作者不同，未继续验收或派工";
 }
