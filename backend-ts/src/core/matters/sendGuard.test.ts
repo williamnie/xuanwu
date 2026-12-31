@@ -117,3 +117,36 @@ test("R07 新禁令使已有草稿失效，不沿用先前批准", async () => {
   expect(core.gate.row(1).state).toBe("void");
   expect(b.world.effects()).toHaveLength(0);
 });
+
+test("R56 主人已在原会话交代结果，批准时最后拉取原件使待发稿失效，不能沿用同意", async () => {
+  const { core, db } = await card();
+  const checks: Array<boolean | undefined> = [];
+  core.actions.get("send_message")!.moved = async (_args, _mark, managed) => {
+    checks.push(managed);
+    return managed ? "主人自己在那边说了话，多半已经回过了" : undefined;
+  };
+  core.gate.approve(1);
+  await b.settle();
+  expect(checks).toEqual([true]);
+  expect(b.world.effects()).toHaveLength(0);
+  expect(core.gate.row(1).state).toBe("void");
+  expect(db.get("select state from matter_outbox")?.state).toBe("stale");
+  expect(db.all("select * from grants where state='agreed'")).toHaveLength(0);
+  expect(db.all("select * from source_events where kind='receipt'")).toHaveLength(0);
+  core.tick();
+  await b.reboot();
+  expect(b.core.gate.approve(1)).toBe(false);
+  expect(b.world.effects()).toHaveLength(0);
+});
+
+test("R56 已有主人回信时即使还没点头，重复巡视也只保留一次重核", async () => {
+  const { core, db, message } = await card();
+  message();
+  core.tick();
+  core.tick();
+  expect(core.gate.row(1).state).toBe("void");
+  expect(core.gate.approve(1)).toBe(false);
+  expect(db.all("select id from inbox where key like 'matter-recheck:%'")).toHaveLength(1);
+  expect(db.all("select id from journal where action=1 and kind='start'")).toHaveLength(0);
+  expect(b.world.effects()).toHaveLength(0);
+});
