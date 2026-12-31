@@ -84,7 +84,7 @@ export class Loop {
         before?.();
         // 答完要按时间找回这一句，两处记的必须是同一刻。
         said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at, letter.files);
-        if (handled) inbox.done([mail]);
+        if (handled) { inbox.read([mail]); inbox.done([mail]); }
         // 明确的结单和纯问进度当场办完，没有回合来放行，不按住正在数的。别的话和按住必须一起存下，断电也不会只剩一半。
         const turn = this.quickTurn([store.get<Mail>("select * from inbox where id=?", mail)!]);
         const issue = reviewNumber(letter.body);

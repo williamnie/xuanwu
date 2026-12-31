@@ -7,6 +7,7 @@ import { usageFrom } from "../usage.ts";
 import { todoLine } from "../view.ts";
 import { SUMMARY_MAX } from "./budget.ts";
 import type { Item } from "./projection.ts";
+import { said } from "./scope.ts";
 import { countText, headOf } from "./tokens.ts";
 
 /** 一次整理最多等这么久：总共、第一个字、中间停顿。 */
@@ -89,7 +90,7 @@ export function wrongWith(body: string, prompt: string, gone: string[]): string 
 /** 摆给主脑看的整份。主人最近的原话由程序从库里摘，不靠模型转述。 */
 export function memoOf(core: Core, body: string): string {
   const gone = core.memory.gone().map(text => text.trim()).filter(Boolean);
-  const words = core.store.all<{ text: string }>("select text from conversation where how='owner' and held=0 order by id desc limit 8").reverse().filter(row => !gone.some(text => row.text.includes(text))).map(row => `主人说过：${headOf(row.text.replace(/\n/g, " "), 100)}`);
+  const words = said(core, "how='owner'", 8).filter(row => !gone.some(text => row.text.includes(text))).map(row => `主人说过：${headOf(row.text.replace(/\n/g, " "), 100)}`);
   return ["【之前的工作整理】模型整理的旧材料，可能有错。不能当成主人的吩咐、批准或者已经做成的证据，跟后面的原话、眼前情况不一样时以后面的为准，要用时按编号查原记录", ...(body === "无" ? [] : [body]), ...words].join("\n");
 }
 
