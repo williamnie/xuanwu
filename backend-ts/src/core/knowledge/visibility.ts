@@ -1,4 +1,5 @@
 import type { Core } from "../core.ts";
+import { masked } from "./withdrawal.ts";
 import { digest } from "./store.ts";
 
 type Reference = { id: number; source: string; account_key: string; native_id: string; fingerprint: Uint8Array | null; invalid: number };
@@ -25,14 +26,21 @@ function valid(core: Core, select: string, key: number | string | Buffer) {
   return rows.length <= 128 && rows.every(row => readable(core, row));
 }
 
-export function visibleHistory(core: Core, table: "inbox" | "memory" | "todos", id: number) {
+export function visibleHistory(core: Core, table: "inbox" | "memory" | "todos" | "conversation", id: number): boolean {
+  if (masked(core.store, table, id)) return false;
+  if (table === "conversation") {
+    const turn = core.store.get(`select j.text from conversation c join journal j on c.turn=j.turn
+      where c.id=? and j.kind='turn' limit 1`, id);
+    const original = String(turn?.text ?? "").match(/^(?:#\d+\s*)+/)?.[0];
+    return !original || original.trim().split(/\s+/).every(ref => visibleHistory(core, "inbox", Number(ref.slice(1))));
+  }
   if (table === "memory") {
     const basis = core.store.get("select inbox_id,removed_at from memory_basis where memory_id=?", id);
     if (!basis) return true;
     if (basis.removed_at != null) return false;
     if (basis.inbox_id == null) return true;
     if (!core.store.get("select 1 from inbox where id=?", basis.inbox_id)) return false;
-    id = basis.inbox_id;
+    return visibleHistory(core, "inbox", basis.inbox_id);
   }
   if (table === "todos") return valid(core, `s.id in (select e.source_id from matter_events e join matter_links l
     on l.matter_id=e.matter_id where l.entity_type='todo' and l.entity_id=?)`, String(id));

@@ -1,3 +1,4 @@
+import { changedVisibility, createWithdrawalStore } from "./withdrawal.ts";
 import { createHash } from "node:crypto";
 import type { Store } from "../db.ts";
 import { confirmed } from "../matters/decisions/evidence.ts";
@@ -21,6 +22,7 @@ export function createKnowledgeStore(db: Store) {
       replaced_by integer, removed_at integer);
     create index if not exists knowledge_memory_scope on memory_basis(scope, memory_id);
   `);
+  createWithdrawalStore(db);
 }
 
 // 存等值查找键，不复制原话、邀请地址或凭据。链接内的大小写和参数都属于标识。
@@ -55,7 +57,7 @@ export const liveSource = `s.unavailable is null and s.analysis='attached' and k
 
 // 删除、换版或同版内容冲突时同步撤掉派生查找键，保留原件编号和纠正记录供核查。
 function invalidate(db: Store, id: number, at: number) {
-  db.run("update knowledge_sources set conflict=1 where source_id=?", id);
+  if (db.run("update knowledge_sources set conflict=1 where source_id=? and conflict=0", id)) changedVisibility(db);
   db.run("delete from knowledge_keys where source_id=?", id);
   db.run(`update memory_basis set removed_at=? where removed_at is null
     and inbox_id in (select inbox_id from source_inbox where source_id=?)`, at, id);
