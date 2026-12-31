@@ -1,5 +1,5 @@
 import { linkCandidates, visibleHistory, visibleMatter } from "./visibility.ts";
-export { visibleHistory } from "./visibility.ts";
+export { historyReader, visibleHistory } from "./visibility.ts";
 import type { Core } from "../core.ts";
 import type { Mail } from "../inbox.ts";
 import type { Turn } from "../turn.ts";

@@ -44,7 +44,16 @@ export function visible(core: Core, all: Item[], from: string | undefined, turn:
       // 已入队的原信可能在重试前被撤回。只保留信号，不能带出正文、附件和之前的工具调用，也不能无限重试。
       return current && first.role === "custom" ? [{ ...round[0], message: { ...first, content: "原件已不可用。本轮不要采取行动。" } }] : [];
     }
-    if (current) return round;
+    if (current) {
+      // 同轮被拒绝的记忆写回也带着旧原文。保留调用编号和拒绝回执，下一步不重放参数。
+      return round.map(item => {
+        const { message } = item;
+        if (message.role !== "assistant") return item;
+        const content = message.content.map(part => part.type === "toolCall" && hidden(JSON.stringify(part.arguments))
+          ? { ...part, arguments: {} } : part);
+        return { ...item, message: { ...message, content } };
+      });
+    }
     if (first.role === "custom" && first.customType === "recap" &&
       ((first.details as { revision?: number } | undefined)?.revision ?? 0) !== revision) return [];
     if (list.some(one => mails.get(one)?.read_at == null)) return [];

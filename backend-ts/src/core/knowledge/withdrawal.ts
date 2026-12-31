@@ -6,6 +6,10 @@ export function createWithdrawalStore(db: Store) {
   db.sqlite.run(`
     create table if not exists hidden_history (
       kind text not null, entry integer not null, primary key(kind,entry));
+    create table if not exists history_reads (
+      reader integer not null, source_id integer not null, primary key(reader,source_id));
+    create table if not exists history_memory (
+      memory_id integer not null, reader integer not null, primary key(memory_id,reader));
     create table if not exists forgotten_memory (fingerprint blob primary key);
     create table if not exists visibility_revision (id integer primary key, rev integer not null);
     insert or ignore into visibility_revision values(1,0);
@@ -31,6 +35,7 @@ export function maskMemory(db: Store, id: number, text: string) {
   // 只在主人删除时找一遍原信、复述和提炼它的回合。即使模型改写过原话，也能按来源找回去。
   db.run(`insert or ignore into hidden_history select 'inbox',id from inbox
     where instr(body,?) or instr(note,?) or id in (select inbox_id from memory_basis where memory_id=?)`, text, text, id);
+  db.run("insert or ignore into hidden_history select 'inbox',reader from history_memory where memory_id=?", id);
   db.run(`insert or ignore into hidden_history select 'conversation',id from conversation
     where instr(text,?) or instr(files,?)`, text, text);
   db.run(`insert or ignore into hidden_history select 'todos',id from todos

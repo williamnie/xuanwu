@@ -3,7 +3,7 @@ import { bindDraft, prepareDraft } from "./matters/delivery.ts";
 import { assertStopScope, sameRequesterTodo } from "./authority.ts";
 import { checkQuestion, bindQuestion, ownerChoiceKey } from "./ownerDecision.ts";
 import { guideJob, GuideSchema, updateMatter, UpdateSchema } from "./matters/update.ts";
-import { correctRelation, knowledgeLines, visibleHistory, rememberForTurn, forgetForTurn } from "./knowledge/index.ts";
+import { correctRelation, knowledgeLines, visibleHistory, historyReader, rememberForTurn, forgetForTurn } from "./knowledge/index.ts";
 import { chinese, type Translate } from "./words.ts";
 import { isCron, repeatOf, repeatText } from "./alarms.ts";
 import { type AgentSession, createToolSearchExtension, type ExtensionFactory, type ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -441,12 +441,13 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const search = (table: string, columns: string, where = "1") => store.all(`select * from ${table} where ${where} and (${hits(columns)})>0 order by (${hits(columns)}) desc, id desc limit ${limit}`, ...words, ...words);
       // 眼前这封不算：搜到的只有它自己，会以为翻过了没有。
       const now = turn.mails.map(mail => mail.id).join() || "0";
+      const readable = historyReader(core, turn);
       const lines = [
         ...knowledgeLines(core, turn, args.query, limit),
-        ...search("conversation", "text||files", `held<>2 and not (how='owner' and exists (select 1 from inbox i where i.id in (${now}) and i.who='owner' and i.body=text and i.received_at=at))`).filter(row => visibleHistory(core, "conversation", row.id)).map(row => `${stamp(row.at)} ${({ owner: "主人", reply: "你", proactive: "你", reminder: "提醒", system: "程序" } as Record<string, string>)[row.how]}：${[row.text, ...filesOf(row).map(fileLine)].filter(Boolean).join(" ")}`),
-        ...search("inbox", "body", `who in ('other','ai','feed') and id not in (${now})`).filter(row => visibleHistory(core, "inbox", row.id)).map(row => `${stamp(row.said_at)} ${row.name}（${row.channel}）：${row.body}`),
-        ...search("todos", "title||want||known").filter(row => visibleHistory(core, "todos", row.id)).map(row => `${todoLine(core, row, true)}｜${({ open: "在办", stopped: "停了", done: "办完了" } as Record<string, string>)[row.state]}`),
-        ...search("memory", "text", "kind in ('owner','fact')").filter(row => visibleHistory(core, "memory", row.id)).map(row => `M${row.id} 记忆（${stamp(row.at)}，${row.source}）：${row.text}`),
+        ...search("conversation", "text||files", `held<>2 and not (how='owner' and exists (select 1 from inbox i where i.id in (${now}) and i.who='owner' and i.body=text and i.received_at=at))`).filter(row => readable("conversation", row.id)).map(row => `${stamp(row.at)} ${({ owner: "主人", reply: "你", proactive: "你", reminder: "提醒", system: "程序" } as Record<string, string>)[row.how]}：${[row.text, ...filesOf(row).map(fileLine)].filter(Boolean).join(" ")}`),
+        ...search("inbox", "body", `who in ('other','ai','feed') and id not in (${now})`).filter(row => readable("inbox", row.id)).map(row => `${stamp(row.said_at)} ${row.name}（${row.channel}）：${row.body}`),
+        ...search("todos", "title||want||known").filter(row => readable("todos", row.id)).map(row => `${todoLine(core, row, true)}｜${({ open: "在办", stopped: "停了", done: "办完了" } as Record<string, string>)[row.state]}`),
+        ...search("memory", "text", "kind in ('owner','fact')").filter(row => readable("memory", row.id)).map(row => `M${row.id} 记忆（${stamp(row.at)}，${row.source}）：${row.text}`),
       ];
       return lines.join("\n") || "没找到。这里只有以前的对话、来信、待办和记忆，没有翻文件、文档和聊天软件";
     }),

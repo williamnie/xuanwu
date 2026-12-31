@@ -1,3 +1,4 @@
+import type { Turn } from "../turn.ts";
 import type { Core } from "../core.ts";
 import { masked } from "./withdrawal.ts";
 import { digest } from "./store.ts";
@@ -21,18 +22,35 @@ function readable(core: Core, source: Reference) {
 }
 
 // 原话不是逐字标出处的。合批、提炼、拼接后若有任一依据丢失，整段先不带入回合。
-function valid(core: Core, select: string, key: number | string | Buffer) {
+function valid(core: Core, select: string, key: number | string | Buffer, used?: Set<number>) {
   const rows = core.store.all<Reference>(sources + select + " limit 129", key);
-  return rows.length <= 128 && rows.every(row => readable(core, row));
+  if (rows.length > 128 || !rows.every(row => readable(core, row))) return false;
+  if (used) for (const row of rows) used.add(row.id);
+  return true;
 }
 
-export function visibleHistory(core: Core, table: "inbox" | "memory" | "todos" | "conversation", id: number): boolean {
+type HistoryKind = "inbox" | "memory" | "todos" | "conversation";
+
+// 只保留检索所依赖的原件编号。不能写进 source_inbox，查过资料不等于收到当事人的指令。
+export function historyReader(core: Core, turn: Turn) {
+  return (table: HistoryKind, id: number) => {
+    const used = new Set<number>();
+    if (!visibleHistory(core, table, id, used)) return false;
+    for (const mail of turn.mails) {
+      if (table === "memory") core.store.run("insert or ignore into history_memory(memory_id,reader) values(?,?)", id, mail.id);
+      for (const source of used) core.store.run("insert or ignore into history_reads(reader,source_id) values(?,?)", mail.id, source);
+    }
+    return true;
+  };
+}
+
+export function visibleHistory(core: Core, table: HistoryKind, id: number, used?: Set<number>): boolean {
   if (masked(core.store, table, id)) return false;
   if (table === "conversation") {
     const turn = core.store.get(`select j.text from conversation c join journal j on c.turn=j.turn
       where c.id=? and j.kind='turn' limit 1`, id);
     const original = String(turn?.text ?? "").match(/^(?:#\d+\s*)+/)?.[0];
-    return !original || original.trim().split(/\s+/).every(ref => visibleHistory(core, "inbox", Number(ref.slice(1))));
+    return !original || original.trim().split(/\s+/).every(ref => visibleHistory(core, "inbox", Number(ref.slice(1)), used));
   }
   if (table === "memory") {
     const basis = core.store.get("select inbox_id,removed_at from memory_basis where memory_id=?", id);
@@ -40,11 +58,12 @@ export function visibleHistory(core: Core, table: "inbox" | "memory" | "todos" |
     if (basis.removed_at != null) return false;
     if (basis.inbox_id == null) return true;
     if (!core.store.get("select 1 from inbox where id=?", basis.inbox_id)) return false;
-    return visibleHistory(core, "inbox", basis.inbox_id);
+    return visibleHistory(core, "inbox", basis.inbox_id, used);
   }
   if (table === "todos") return valid(core, `s.id in (select e.source_id from matter_events e join matter_links l
-    on l.matter_id=e.matter_id where l.entity_type='todo' and l.entity_id=?)`, String(id));
-  return valid(core, "s.id in (select source_id from source_inbox where inbox_id=?)", id);
+    on l.matter_id=e.matter_id where l.entity_type='todo' and l.entity_id=?)`, String(id), used);
+  return valid(core, "s.id in (select source_id from source_inbox where inbox_id=?)", id, used)
+    && valid(core, "s.id in (select source_id from history_reads where reader=?)", id, used);
 }
 
 export function visibleMatter(core: Core, mid: Buffer) {
