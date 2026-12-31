@@ -22,6 +22,7 @@ const LINK_COLUMNS = `(
   role text not null, from_rev integer not null, to_rev integer check(to_rev>=from_rev),
   entity_key blob not null, primary key(matter_id, entity_key, role, from_rev)
 )`;
+const canonicalPrefix = "matter:v1:";
 const SCHEMA = `
 create table if not exists matter_recovery (area text primary key not null);
 create table if not exists source_events ${SOURCE_COLUMNS};
@@ -41,6 +42,10 @@ create table if not exists matters (
   next_ref text, next_at integer, updated_at integer not null
 );
 create index if not exists matters_due on matters(state, next_at);
+-- 在视图中编码，避免虚拟生成列影响只读连接的 VACUUM INTO。
+create view if not exists matter_refs as
+  select '${canonicalPrefix}' || lower(hex(id)) as canonical_id, goal, rev, state, last_seq, decided_seq, next_ref, next_at, updated_at
+  from matters where typeof(id)='blob' and length(id)=32;
 create table if not exists matter_events (
   matter_id blob not null references matters(id), seq integer not null check(seq>0),
   source_id integer not null references source_events(id), kind text not null,
@@ -138,10 +143,32 @@ function migrateLinks(db: Store) {
   db.sqlite.run("drop table matter_links; alter table matter_links_v3 rename to matter_links");
 }
 
-/** 事项外部编号始终按不透明字符串处理。所有表用同一二进制键，避免备份改写主外键。 */
+// 冷启动可直接读取 matter_refs.canonical_id 作为合同中的 matterId。它只编码已有的二进制键，
+// 不保存外部原编号。旧入口仍按原规则散列，不能把读回的规范编号再散列一次。
+function canonicalKey(id: string) {
+  if (!id.startsWith(canonicalPrefix)) return;
+  const hex = id.slice(canonicalPrefix.length);
+  if (/^[0-9a-f]{64}$/.test(hex)) return Buffer.from(hex, "hex");
+}
+
 export function matterKey(id: string) {
   required(id);
-  return digest("matter", id);
+  return canonicalKey(id) ?? digest("matter", id);
+}
+
+function resolveMatter(db: Store, id: string) {
+  required(id);
+  const key = canonicalKey(id);
+  if (!key) return digest("matter", id);
+  // 老编号是不透明字符串，也可能碰巧长得像规范编号。两者都命中时拒绝猜归属。
+  const legacy = digest("matter", id);
+  const existed = db.get("select 1 from matters where id=?", legacy);
+  if (db.get("select 1 from matters where id=?", key)) {
+    if (existed) throw new Error("事项编号有歧义，请核实原件");
+    return key;
+  }
+  if (existed) return legacy;
+  throw new Error("找不到规范编号对应的事项");
 }
 
 const hidden = (value: string | null) => !!value?.includes("[已隐藏]");
@@ -189,7 +216,7 @@ function migrateMatterIds(db: Store) {
     const rows = db.sqlite.query<{ rid: string; value: string }, []>(
       `select cast(rowid as text) rid,${column} value from ${table} not indexed where typeof(${column})='text'`);
     for (const row of rows.iterate()) {
-      db.run(`update ${table} set ${column}=? where rowid=?`, matterKey(row.value), row.rid);
+      db.run(`update ${table} set ${column}=? where rowid=?`, digest("matter", row.value), row.rid);
     }
   }
 }
@@ -198,18 +225,31 @@ function migrateScope(db: Store) {
   if (!db.get("select 1 from pragma_table_info('source_events') where name='scope_rev'")) {
     db.sqlite.run("alter table source_events add column scope_rev integer");
   }
-  // 旧的未归属回执没有可信范围，保留 null，不能让第一次重投决定版本。
-  db.sqlite.run(`update source_events set scope_rev=(
-    select min(scope_rev) from matter_events where source_id=source_events.id
-    having min(scope_rev)=max(scope_rev) and count(scope_rev)=count(*)
-  ) where kind in ('delivery','draft','receipt') and scope_rev is null`);
+  // v3 关联时才记版本，v4 又可能从这份关联回填。两者都没有留下能区分首次采集的来源标志。
+  // 原值只供追溯。空范围不能靠重投补齐，已判断的关联退回待核实，不能越过它推进已读线。
+  for (const table of ["source_events", "matter_events"]) {
+    if (!db.get("select 1 from pragma_table_info(?) where name='legacy_scope_rev'", table)) {
+      db.sqlite.run(`alter table ${table} add column legacy_scope_rev integer`);
+    }
+  }
+  db.sqlite.run(`
+    update source_events set legacy_scope_rev=scope_rev, scope_rev=null
+      where kind in ('delivery','draft','receipt');
+    update matter_events set legacy_scope_rev=scope_rev, scope_rev=null,
+      status=case when status='processed' then 'pending' else status end
+      where kind in ('delivery','draft','receipt');
+    update matters set decided_seq=min(decided_seq,coalesce((
+      select min(seq)-1 from matter_events where matter_id=matters.id
+        and status='pending' and kind in ('delivery','draft','receipt')
+    ),decided_seq)) where decided_seq>0;
+  `);
 }
 
 export function createMatterStore(db: Store): void {
   db.tx(() => {
     db.sqlite.run("create table if not exists matter_schema (id integer primary key check(id=1), version integer not null)");
     const version = db.get("select version from matter_schema where id=1")?.version;
-    if (version !== undefined && version !== 1 && version !== 2 && version !== 3 && version !== 4) throw new Error("当前程序不认识这版事项库");
+    if (version !== undefined && version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) throw new Error("当前程序不认识这版事项库");
     if (version === 1 || version === 2) {
       const exists = (name: string) => db.get("select 1 from sqlite_master where type='table' and name=?", name);
       if (version === 1 && exists("source_events")) migrateSources(db);
@@ -218,11 +258,13 @@ export function createMatterStore(db: Store): void {
     }
     // 早期库可能只有部分表，或已被标记为 v2。所有路径都补齐缺表和索引后才登记版本。
     db.sqlite.run(SCHEMA);
-    if (version !== 4) {
-      guardLegacyIdentities(db);
-      migrateMatterIds(db);
+    if (version !== 5) {
+      if (version !== 4) {
+        guardLegacyIdentities(db);
+        migrateMatterIds(db);
+      }
       migrateScope(db);
-      db.run("insert into matter_schema values(1,4) on conflict(id) do update set version=4");
+      db.run("insert into matter_schema values(1,5) on conflict(id) do update set version=5");
     }
   });
 }
@@ -307,7 +349,7 @@ function sourceId(db: Store, fact: Fact) {
 
 function attach(db: Store, matter: NonNullable<ReceiveOptions["matter"]>, id: number, fact: Fact) {
   required(matter.id, matter.goal);
-  const key = matterKey(matter.id);
+  const key = resolveMatter(db, matter.id);
   db.run("insert into matters(id,goal,updated_at) values(?,?,?) on conflict(id) do nothing", key, matter.goal, fact.receivedAt);
   const inserted = db.run(`insert into matter_events(matter_id,seq,source_id,kind,basis_ref,scope_rev)
     select m.id,m.last_seq+1,s.id,s.kind,s.ref,s.scope_rev from matters m join source_events s on s.id=? where m.id=?
@@ -353,7 +395,7 @@ export function linkMatter(db: Store, matterId: string, link: Link) {
   db.tx(() => {
     checkRecovery(db, "matter");
     checkRecovery(db, "link");
-    const key = matterKey(matterId);
+    const key = resolveMatter(db, matterId);
     if (!db.get("select 1 from matters where id=?", key)) throw new Error("找不到要关联的事项");
     db.run(`insert into matter_links(matter_id,entity_type,entity_id,role,from_rev,entity_key) values(?,?,?,?,?,?)
       on conflict(matter_id,entity_key,role,from_rev) do nothing`,

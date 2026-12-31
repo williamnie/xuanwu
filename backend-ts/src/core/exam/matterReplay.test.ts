@@ -412,7 +412,7 @@ test("恢复后只用库内规范事项编号重放、追加和关联，旧编�
   }
   restore(dir);
   // 冷启动只读恢复库，不调用 matterKey(原编号)，也不把原编号带入重放。
-  const refs = () => db.all<{ id: string; goal: string }>("select canonical_id as id,goal from matters order by goal");
+  const refs = () => db.all<{ id: string; goal: string }>("select canonical_id as id,goal from matter_refs order by goal");
   const cold = refs();
   expect(new Set(cold.map(row => row.id)).size).toBe(2);
   for (const [i, row] of cold.entries()) {
