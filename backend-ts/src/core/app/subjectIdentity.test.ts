@@ -101,3 +101,13 @@ test("R29 运行卡也能回到原事项，仅处理来自真实编号的绑定�
   expect(item?.type === "card" && item.card.decisionId).toBeUndefined();
   core.store.run("update jobs set state='done' where id=7");
 });
+
+test("R21 英文客户端读取已核对和待核对的记录数时不混入中文", async () => {
+  b = await bench({ language: "en" });
+  const id = b.todo(false, "Check version");
+  add("report", "check"); bind("report", "todo", id);
+  const summary = () => subjectsOf(b.core).rows.find(row => row.todoId === id)?.evidenceSummary;
+  expect(summary()).toContain("pending");
+  b.core.store.run("update matters set decided_seq=last_seq");
+  expect(summary()).toContain("reviewed");
+});
