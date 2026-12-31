@@ -12,6 +12,7 @@ import type { Brain } from "./model.ts";
 import { modelFailure } from "./modelFailure.ts";
 import role from "./role.md" with { type: "text" };
 import { buildTools, handing, toolKey } from "./tools.ts";
+import { ownerReview, reviewNumber } from "./packages/delivery/issueReview.ts";
 import { pendingReview } from "./packages/delivery/managedReview.ts";
 import { unsaid } from "./spoken.ts";
 import type { Turn } from "./turn.ts";
@@ -71,7 +72,10 @@ export class Loop {
         said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at, letter.files);
         if (handled) inbox.done([mail]);
         // 明确的结单当场办完，没有回合来放行，不按住正在数的。别的话和按住必须一起存下，断电也不会只剩一半。
-        quick = !before && !handled && this.core.issueCompletion.handles(this.quickTurn([store.get<Mail>("select * from inbox where id=?", mail)!]));
+        const turn = this.quickTurn([store.get<Mail>("select * from inbox where id=?", mail)!]);
+        const issue = reviewNumber(letter.body);
+        quick = !before && !handled && (this.core.issueCompletion.handles(turn) ||
+          !!(issue && this.core.changes && this.core.delivery && this.core.packages.some(p => p.reportIssue?.(issue)?.deliveryId)));
         if (!quick) gate.ownerSpoke();
       }
       return mail;
@@ -125,7 +129,7 @@ export class Loop {
     const first = mails[0];
     if (first.who !== "owner" || mails.length !== 1) return false;
     const turn = this.quickTurn(mails);
-    const answer = this.core.issueCompletion.owner(turn);
+    const answer = this.core.issueCompletion.owner(turn) ?? ownerReview(this.core, turn);
     if (answer === undefined) return false;
     store.tx(() => {
       turn.id = journal.newTurn(`#${first.id} ${first.name}`);

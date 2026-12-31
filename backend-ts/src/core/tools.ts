@@ -475,7 +475,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (!attempt) throw new Refused("这封信没有这次改动的验收依据");
       return did(turn, core.changes!.check(args, args.attemptId, turn));
     }, false),
-    tool("recheck_issue_review", "主人明确给出 Issue #编号、J编号和完整提交号，要求只在原评审会话复核等你中的原卡时使用。首次接回可带原评审 thread。只复核，不派作者，不完成原卡。", RecheckIssue,
+    tool("recheck_issue_review", "主人要复核原卡时只需填 issue 数字。按原卡核实执行者、版本和独立评审，自动接回原会话。不要让主人提供内部编号。明确只读时不派修，技术验收不会放行后续任务。", RecheckIssue,
       (args, turn) => did(turn, recheckIssue(core, turn, args))),
     tool("decide_code_review", "处理独立评审。核实证据后选择 accept 接受当前版本、repair 让原作者只改采纳的问题、recheck 交原评审补验或 hold 暂停并说明。不因有意见就自动返工。", ReviewDecisionSchema,
       (args, turn) => did(turn, core.changes!.decideReview(args, turn))),

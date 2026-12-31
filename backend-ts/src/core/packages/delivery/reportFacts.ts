@@ -8,7 +8,7 @@ import type { EffectPlan, EffectRepo, EffectSource, ReleaseObservation } from ".
 
 const phases: Record<Phase, string> = {
   preparing: "准备中", editing: "进行中", capturing: "核对改动中", checking: "待验收", verifying: "核对验收中",
-  reviewing: "复查中", ready: "待交付确认", blocked: "交付受阻", unknown: "结果未知", failed: "失败",
+  accepted: "技术验收通过，待放行", reviewing: "复查中", ready: "待交付确认", blocked: "交付受阻", unknown: "结果未知", failed: "失败",
   stopped: "已停止", delivered: "交付已结束", manual: "主人手动结束",
 };
 type Snapshot = ChangeRow & { snapshot_json: string | null; baseline_json: string | null; profile_json: string | null };
@@ -19,7 +19,9 @@ const sameRepo = (a: EffectRepo, b: EffectRepo) => a.root === b.root && a.gitDir
 function acceptance(core: Core, row: Snapshot, verdict?: Verdict) {
   const items = verdict?.items ?? [];
   const count = (result: string) => items.filter(item => item.verdict === result).length;
-  const parts = [phases[row.phase], items.length ? `验收记录：${count("pass")} 项通过` : "没有逐项验收记录"];
+  const parts = [phases[row.phase]];
+  if (items.length) parts.push(`验收记录：${count("pass")} 项通过`);
+  else if (!verdict?.audit) parts.push("没有逐项验收记录");
   if (count("fail")) parts.push(`${count("fail")} 项未通过`);
   if (count("unknown")) parts.push(`${count("unknown")} 项未核实`);
   if (verdict?.awaitingReview) parts.push("独立评审已回复，等玄武核实，尚未决定是否返工");

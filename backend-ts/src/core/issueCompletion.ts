@@ -35,7 +35,7 @@ export class IssueCompletion {
         if (!issue.deliveryId) { link(item, issue.todo); continue; }
         const row = core.store.get<ChangeRow>("select * from deliveries where delivery_id=? and kind='change'", issue.deliveryId);
         if (!row || "J" + row.job_id !== issue.job || row.version !== issue.deliveryVersion ||
-            !["blocked", "failed", "stopped"].includes(row.phase) || core.effects?.activeFor(row.delivery_id).length)
+            !["blocked", "failed", "stopped", "accepted"].includes(row.phase) || core.effects?.activeFor(row.delivery_id).length)
           throw new Refused(`#${issue.id} 的执行或交付还没核清。`);
         const now = core.clock.now(), phase = by === "主人" ? "manual" : "delivered";
         const verdict = JSON.parse(row.outcome_json ?? '{"items":[]}');
@@ -85,7 +85,8 @@ export class IssueCompletion {
       if (issue.status === "done") continue;
       if (issue.status !== "needs_user" && issue.status !== "triage")
         return `#${id} 正在处理或已取消，这次没有改动看板。`;
-      list.push({ issue, by: "主人", note: "主人确认已完成。此处记录人工结论，未另行验收。" });
+      const accepted = issue.job && this.core.changes?.forJob(Number(issue.job.slice(1)))?.phase === "accepted";
+      list.push({ issue, by: "主人", note: accepted ? "技术验收通过，主人确认放行。" : "主人确认已完成。此处记录人工结论，未另行验收。" });
     }
     if (!list.length) return `${label(ids)} 已经是完成状态。`;
     try { this.record(pack, list); }

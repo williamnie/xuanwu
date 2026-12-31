@@ -96,7 +96,7 @@ export class ChatChanges {
     if (!row) return;
     const state = {
       preparing: "正在核对项目，还没开工", editing: "正在做", capturing: "正在核对提交", checking: "等逐项验收",
-      verifying: "正在核实验收结果", reviewing: "正在复查", ready: "等确认推送或上线", blocked: "已停下",
+      verifying: "正在核实验收结果", reviewing: "正在复查", ready: "等确认推送或上线", accepted: "技术验收通过，待放行", blocked: "已停下",
       unknown: "还没核清执行结果", failed: "没做成", stopped: "已叫停", delivered: "已交付", manual: "主人已处理",
     }[row.phase];
     return `A${action} 对应 J${row.job_id}：${state}${row.reason ? "。" + row.reason : ""}`;

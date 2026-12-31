@@ -9,7 +9,7 @@ import type { Candidate } from "./changeEvidence.ts";
 import type { EffectSource } from "./effectTypes.ts";
 
 /** 改动这一行记着什么，和从上面读出来的几样。 */
-export type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
+export type Phase = "preparing" | "editing" | "capturing" | "checking" | "verifying" | "reviewing" | "ready" | "accepted" | "blocked" | "unknown" | "failed" | "stopped" | "delivered" | "manual";
 export interface ChangeRow {
   delivery_id: string; rev: number; version: number; phase: Phase; attempt_id: string; job_id: number;
   request_json: string; candidate_id: string | null; reason: string | null; outcome_json: string | null; updated_at: number;
@@ -32,15 +32,15 @@ export interface Repair { author: ChangeAuthor; reason: string; previousReview?:
 export interface Verdict {
   deep?: boolean;
   awaitingReview?: boolean;
-  /** 主人单独发起的只读复核。只更新意见，不能改代码或自动放行依赖。 */
-  audit?: { mail: number; prior?: string };
+  /** 原卡复核线。只在本轮允许且原卡范围内派修，技术通过后仍需主人放行。 */
+  audit?: { mail: number; prior?: string; canRepair?: boolean };
   reviewDecision?: { action: "accept" | "repair" | "recheck" | "hold"; reason: string };
   live?: true; items: ChangeCheck["items"]; reviewId?: string; notes?: string[]; only?: "deploy";
 }
 export const requestOf = (row: ChangeRow): Request => JSON.parse(row.request_json) as Request;
 export const message = (err: unknown, fallback: string) => err instanceof Refused ? err.message : fallback;
 export const note = (text: string) => trimmed(redactSensitiveText(text));
-export const terminal = (state: Phase) => state === "stopped" || state === "failed" || state === "blocked" || state === "delivered" || state === "manual";
+export const terminal = (state: Phase) => state === "accepted" || state === "stopped" || state === "failed" || state === "blocked" || state === "delivered" || state === "manual";
 export const editKeys = ["project", "machine", "agent", "model", "effort", "speed", "issueId", "issueRev"] as const;
 
 /** 这一次该由谁做：补做、复测、看板重排的都交回原作者。 */
@@ -66,7 +66,7 @@ export const letterOf = (text: string, said?: string, facts?: string, checks?: s
 });
 /** 摆给主人看的那几行：没完的都在，完了的留最近一百件。 */
 export const subjectsOf = (store: Store) => store.all<ChangeRow>(
-  `select * from deliveries where kind='change' and (phase not in ('delivered','manual','failed','stopped','blocked')
+  `select * from deliveries where kind='change' and (phase not in ('accepted','delivered','manual','failed','stopped','blocked')
     or delivery_id in (select delivery_id from deliveries where kind='change' order by updated_at desc limit 100)) order by updated_at desc`).map(row => {
   const input = requestOf(row);
   return { deliveryId: row.delivery_id, rev: row.rev, version: row.version, phase: row.phase, reason: row.reason,

@@ -89,7 +89,7 @@ export interface Package {
   reviewSessions?(): Promise<Array<{ key: string; title: string; project: string; machine: string }>>;
   changeIssueCurrent?(target: import("./packages/delivery/issueChange.ts").IssueBinding, retry?: boolean): boolean;
   changeIssueMaterials?(id: number, job: string): { issueTitle(signal: AbortSignal): Promise<string | null>; issueImages?: () => string[] };
-  bindIssueRepair?(target: { id: number; rev: number; act: string; previousJob: string; job: string; deliveryId: string }): boolean;
+  bindIssueRepair?(target: { audit?: boolean; id: number; rev: number; act: string; previousJob: string; job: string; deliveryId: string }): boolean;
   /** 看板派的改动，这一趟做完或没做成。额度用完、退回去排队了就返回 true，不另外来信。 */
   changeEnded?(job: JobState): boolean;
   subjectIssues?(): Array<Pick<import("./packages/issues/book.ts").Issue, "id" | "rev" | "status" | "todo" | "job" | "deliveryId" | "title" | "note" | "updated" | "bind">>;
@@ -162,6 +162,7 @@ export interface Host {
   lacks(kind: string, args: Record<string, unknown>): string | undefined;
   /** 主人在页面上亲手做的一个动作，跟他当面说的一样过关口。没做成就抛错；撤不回的先倒数，不等它。 */
   byHand(action: string, args: Record<string, unknown>, what: string, device?: PhoneDevice): Promise<string>;
+  issueExecutions?(issueId: number, legacy?: string[]): import("./packages/issues/executions.ts").IssueExecution[];
   changeJob(job: string): ReturnType<import("./packages/delivery/changes.ts").Changes["forJob"]>;
   chatChanges?(afterJob: number, active: string[]): import("./packages/issues/chat.ts").ChatChange[];
   finishChangeIssue(job: string, act: string): void;

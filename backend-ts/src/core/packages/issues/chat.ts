@@ -38,12 +38,12 @@ export function readChatChanges(core: Core, afterJob: number, active: string[]):
 const statusOf = ({ phase, node }: ChatChange): Status => {
   if (phase === "delivered" || phase === "manual") return "done";
   if (phase === "stopped") return "triage";
-  if (phase === "failed" || phase === "blocked" || phase === "unknown" && node === "local") return "needs_user";
+  if (phase === "failed" || phase === "accepted" || phase === "blocked" || phase === "unknown" && node === "local") return "needs_user";
   return "doing";
 };
 const hints: Record<Phase, string> = {
   preparing: "正在核对项目", editing: "正在做", capturing: "正在核对改动", checking: "做完了，等着验收",
-  verifying: "正在验收", reviewing: "正在复查", ready: "等确认", delivered: "已完成", manual: "主人已处理",
+  verifying: "正在验收", reviewing: "正在复查", accepted: "技术验收通过，待放行", ready: "等确认", delivered: "已完成", manual: "主人已处理",
   failed: "没做成，请看任务结果", blocked: "已停下，请看任务结果", stopped: "已叫停，退回待定", unknown: "还没核清执行结果",
 };
 

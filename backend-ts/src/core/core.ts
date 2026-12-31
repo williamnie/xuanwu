@@ -30,6 +30,8 @@ import { parseRef, Refused, type Turn } from "./turn.ts";
 import { Reviews } from "./packages/delivery/reviews.ts";
 import type { ReviewTransport } from "./packages/delivery/reviewTypes.ts";
 import { createOwnerRequests } from "./subjectRoutes.ts";
+import { recoverAcceptedReviews } from "./packages/delivery/issueReview.ts";
+import { readIssueExecutions } from "./packages/issues/executions.ts";
 import { Changes } from "./packages/delivery/changes.ts";
 import { readChatChanges } from "./packages/issues/chat.ts";
 import type { ChangeTransport } from "./packages/delivery/changeTypes.ts";
@@ -193,6 +195,7 @@ export class Core {
       void recoverTools(this, (id, result) => this.toolLog.import(id, result)).catch(() => console.warn("[core] 未能补读旧工具记录"));
     });
     for (const pack of options.packages) this.plug(pack);
+    recoverAcceptedReviews(this);
     this.delivery?.tick();
     this.changes?.tick();
     // 恢复可能同步查询调用方绑定的实例，等构造函数返回、完成赋值再查。
@@ -227,6 +230,7 @@ export class Core {
         if (!ok) throw new Refused(text);
         return text;
       },
+      issueExecutions: (id, legacy) => readIssueExecutions(this, id, legacy),
       changeJob: job => this.changes?.forJob(parseRef(job)?.id ?? 0),
       chatChanges: (after, active) => this.changes ? readChatChanges(this, after, active) : [],
       finishChangeIssue: (job, act) => {

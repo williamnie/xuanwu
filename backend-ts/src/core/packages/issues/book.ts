@@ -126,13 +126,17 @@ export class Book {
     const { issue } = delivery;
     if (one.deliveryId !== delivery.deliveryId || one.job !== delivery.jobRef || !issue || one.id !== issue.id ||
       one.act !== issue.act || one.rev !== issue.rev) return;
-    if (one.status === "needs_user" && delivery.verdict?.audit) {
-      const { reason } = delivery;
-      if (delivery.phase === "blocked" && reason && one.deliveryVersion < delivery.version) this.tx(() => {
-        const changed = this.db.run(`update issues set note=?,delivery_version=?,updated_at=max(updated_at+1,?)
-          where id=? and rev=? and job=? and delivery_id=? and status='needs_user' and delivery_version<?`,
-          [reason, delivery.version, this.now(), one.id, one.rev, one.job, one.deliveryId, delivery.version]);
-        if (changed.changes) this.log(one.id, "程序", reason);
+    if (delivery.verdict?.audit) {
+      if (one.deliveryVersion >= delivery.version) return;
+      const active = ["reviewing", "verifying", "checking", "preparing", "editing", "capturing", "unknown"].includes(delivery.phase);
+      const status = active ? "doing" : "needs_user";
+      const note = active ? (["preparing", "editing", "capturing", "unknown"].includes(delivery.phase)
+        ? "正在由原作者补做" : "正在复核，等待原评审和主脑结论") : delivery.reason ?? "复核未完成";
+      this.tx(() => {
+        const changed = this.db.run(`update issues set status=?,note=?,delivery_version=?,updated_at=max(updated_at+1,?)
+          where id=? and rev=? and job=? and delivery_id=? and status in ('doing','needs_user') and delivery_version<?`,
+          [status, note, delivery.version, this.now(), one.id, one.rev, one.job, one.deliveryId, delivery.version]);
+        if (changed.changes && (one.note !== note || one.status !== status)) this.log(one.id, "程序", note);
       });
       return;
     }
@@ -156,14 +160,14 @@ export class Book {
     });
   }
 
-  bindRepair(target: { id: number; rev: number; act: string; previousJob: string; job: string; deliveryId: string }): boolean {
+  bindRepair(target: { audit?: boolean; id: number; rev: number; act: string; previousJob: string; job: string; deliveryId: string }): boolean {
     const { id, rev, act, previousJob, job, deliveryId } = target;
     const one = this.find(id);
-    if (one?.rev !== rev || one.act !== act || one.deliveryId !== deliveryId || one.status !== "doing") return false;
+    if (one?.rev !== rev || one.act !== act || one.deliveryId !== deliveryId || one.status !== "doing" && !(target.audit && one.status === "needs_user")) return false;
     if (one.job === job) return true;
     return this.tx(() => {
-      const result = this.db.run(`update issues set job=?, checking_at=null, note='正在补做', updated_at=max(updated_at+1,?)
-        where id=? and rev=? and act=? and job=? and delivery_id=? and status='doing'`, [job, this.now(), id, rev, act, previousJob, deliveryId]);
+      const result = this.db.run(`update issues set status='doing', job=?, checking_at=null, note='正在补做', updated_at=max(updated_at+1,?)
+        where id=? and rev=? and act=? and job=? and delivery_id=? and status=?`, [job, this.now(), id, rev, act, previousJob, deliveryId, one.status]);
       if (result.changes) this.log(id, "程序", `把验收问题交回原来的会话，${job}`);
       return result.changes === 1;
     });

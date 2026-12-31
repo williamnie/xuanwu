@@ -29,7 +29,7 @@ export function pendingWork(core: Core, issue: Issue): PendingWork | undefined {
     from deliveries d join delivery_attempts a on d.attempt_id=a.attempt_id and d.delivery_id=a.delivery_id
     join delivery_candidates c on c.candidate_id=d.candidate_id and c.attempt_id=d.attempt_id and c.delivery_id=d.delivery_id
     join jobs j on j.id=d.job_id where d.kind='change' and d.delivery_id=? and d.version=? and a.job_ref=?
-    and d.phase in ('failed','blocked') and a.stop_requested=0 and j.state in ('done','failed')`,
+    and d.phase in ('failed','blocked') and json_extract(d.outcome_json,'$.audit') is null and a.stop_requested=0 and j.state in ('done','failed')`,
     issue.deliveryId, issue.deliveryVersion, issue.job);
   if (!row || "J" + row.job_id !== issue.job || !row.ended_at || !row.baseline_json || !row.receipt_json || row.reason !== issue.note) return;
   const request = requestOf(row), before: ChangeFacts = JSON.parse(row.baseline_json);
