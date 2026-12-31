@@ -4,12 +4,15 @@ import { askBeforeShip, changeScope, parseTask, shipTask } from "./changeRequest
 import type { Request, Verdict } from "./changeRow.ts";
 import type { ChangeFacts, ChangeTransport } from "./changeTypes.ts";
 import { branchName, short } from "./handover.ts";
+import { withOwnerLimits } from "./releaseWords.ts";
 
 /** 派单时核准的范围只管这一次。旧开工单即使有 then，也只能按当初的约定先改、另行确认。 */
-export function assignment(task: string, args: Record<string, unknown>, cause?: Cause) {
+export function assignment(given: string, args: Record<string, unknown>, cause?: Cause) {
   const words = cause?.from === "owner" ? cause.words : "", ships = args.then === "push" || args.then === "deploy";
-  const parsed = parseTask(task), shipOnly = ships && (args.shipOnly === true || parsed.error !== undefined) || undefined;
-  const { limit, error } = changeScope(task, words, args.then, shipOnly);
+  const task = args.then === "deploy" ? withOwnerLimits(given, words) : given;
+  // 是不是只发已有版本，照原来的任务看。补上的限制不是要改的东西。
+  const parsed = parseTask(task), shipOnly = ships && (args.shipOnly === true || parseTask(given).error !== undefined) || undefined;
+  const { limit, error } = changeScope(given, words, args.then, shipOnly);
   const ask = askBeforeShip(task, words), outward = limit === "push" || limit === "deploy";
   const dispatch: Request["dispatch"] = !cause?.dispatch ? undefined : !outward ? "local"
     : ask || cause.dispatch !== "release" ? "hold" : limit;
@@ -22,7 +25,8 @@ export function assignment(task: string, args: Record<string, unknown>, cause?: 
     delete parsed.error;
   }
   if (error) parsed.error = error;
-  return { ...parsed, limit, dispatch, shipOnly, askBeforeShip: ask || undefined };
+  // 事后核实上线也看 original，所以补上的限制要一起记着。
+  return { original: task, ...parsed, limit, dispatch, shipOnly, askBeforeShip: ask || undefined };
 }
 
 export const direct = (request: Request) => request.dispatch === "push" || request.dispatch === "deploy";

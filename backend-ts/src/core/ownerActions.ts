@@ -7,7 +7,7 @@ import { fixed, type Translate } from "./words.ts";
 export function permission(row: Pending, action: Action | undefined, t: Translate): string {
   const args = Object.entries(JSON.parse(row.args) as Record<string, string>).map(([key, value]) =>
     `${key}=${action?.show?.(key, value, t) ?? value}`).join(t("，"));
-  const state = { on: t("生效中"), paused: t("暂停了"), off: t("关掉了"), card: t("等主人点"), late: t("没点，过期了") }[row.state] ?? row.state;
+  const state = { on: t("生效中"), paused: t("暂停了"), off: t("关掉了"), card: t("等主人点"), late: t("没点，过期了"), void: t("没生效，收起了") }[row.state] ?? row.state;
   if (row.kind === "ban") return t("G{0} 禁止：{1}（{2}），{3}", row.id, row.action, args || t("全部"), state);
   const spec = JSON.parse(row.spec) as GrantSpec;
   const each = { day: t("每天"), week: t("每周"), month: t("每月") }[spec.period];

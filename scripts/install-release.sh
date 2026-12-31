@@ -513,6 +513,7 @@ core_uninstall() {
       rm -f "$unit"
       if [ "$os" = linux ]; then systemctl --user daemon-reload; fi
     fi
+    core_remove_session_hooks
     rm -rf "$app"
     log "已卸载。数据保留在 $data，备份也保留了。"
   fi
@@ -566,6 +567,32 @@ core_finish() {
   fi
   if [ -n "$work" ]; then rm -rf "$work"; fi
   rmdir "$base/lock"
+}
+
+# 只登记本机的会话记录，不带提交核对。新版已经起来了才装，装不上只提醒。
+# 脚本和账本放在程序目录外面，卸载、退回时只收回自己加的。
+core_session_hooks() {
+  local from="$app/scripts/agent-hooks" to="$base/session-hooks" said
+  if [ ! -f "$from/release.mjs" ]; then return 0; fi
+  if ! command -v node >/dev/null 2>&1; then
+    warn "没有 node，看不到你自己开的 Codex、Claude、agy 会话。装好 Node 后再运行一次安装命令"
+  elif said="$(mkdir -p "$to" && cp "$from/release.mjs" "$from/settings.mjs" "$from/record-hook.mjs" "$to/" &&
+    node "$to/release.mjs" install "$to" 2>&1 </dev/null)"; then
+    log "$said"
+  else
+    warn "没能登记你自己开的 Codex、Claude、agy 会话，玄武暂时看不到它们：$said"
+  fi
+}
+
+core_remove_session_hooks() {
+  local to="$base/session-hooks" said
+  if [ ! -f "$to/ledger.json" ]; then return 0; fi
+  if said="$(node "$to/release.mjs" remove "$to" 2>&1 </dev/null)"; then
+    if [ ! -f "$to/ledger.json" ]; then rm -rf "$to"; fi
+    log "$said"
+  else
+    warn "会话钩子没能还原：$said。处理好后运行 node \"$to/release.mjs\" remove \"$to\""
+  fi
 }
 
 core_release() (
@@ -669,6 +696,7 @@ core_release() (
   if [ "$os" = linux ]; then
     USER="${USER:-$(id -un)}" ensure_user_linger
   fi
+  core_session_hooks
   if [ "$role" = hub ]; then
     log "新玄武 $RESOLVED_VERSION 已启动，打开 http://127.0.0.1:3570，运行 \"$app/xuanwu\" code 取登录码。"
   else

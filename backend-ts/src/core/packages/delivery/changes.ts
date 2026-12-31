@@ -63,7 +63,7 @@ export class Changes {
     const scope = assignment(task, args, cause);
     const workerArgs = Object.fromEntries(editKeys.flatMap(key => typeof args[key] === "string" || typeof args[key] === "number" ? [[key, args[key]]] : []));
     const resume = issue ? issueContinuation(this.core, args.resumeIssueJob, issue.id, target, args.agent) : this.chat.resume(args, target, from);
-    const request: Request = { source, act, original: task, ...scope, target, args: workerArgs, from, issue, resume };
+    const request: Request = { source, act, ...scope, target, args: workerArgs, from, issue, resume };
     return this.reserve(key, request).job_id;
   }
   openTakeover(task: string, target: ChangeTarget, actionId: number, todo: number, rev: number, proof: { session: OriginalSessionGuard; fingerprint: string; owns?: string[] }): number {

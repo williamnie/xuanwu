@@ -1,4 +1,4 @@
-import { forbidsCommit } from "../code.ts";
+import { forbidsDeploy, NO } from "./releaseWords.ts";
 import type { Candidate } from "./changeEvidence.ts";
 import type { ChangeLimit, ChangeTarget, ChangeTransport, Preflight } from "./changeTypes.ts";
 
@@ -36,9 +36,26 @@ export async function checkEditedRemote(transport: ChangeTransport, target: Chan
   return found.remoteBefore && mine.includes(found.remoteBefore) ? "changed" : "moved";
 }
 
-const NO = "(?:别|不要|不用|无需|禁止|不允许|不许|暂不|不)(?:自行|自动|直接)?\\s*";
 /** 禁的就是这个动作本身。后面还跟着别的东西的，说的是那个东西，不是交付范围。 */
 const forbids = (words: string, what: string) => new RegExp(`${NO}(?:${what})(?=$|[，。；：、！,.;:!\\s]|代码|改动|分支|到${PLACE})`, "im").test(words);
+
+/** 只认明确在写界面反应的：填了、点了、校验没过会怎样。在交代干活、说测试的都不算。 */
+const UI = /为空|空白|没填|未填|漏填|校验(?:不过|没过|不通过|未通过|失败)|点击|双击|点(?:一|两|二|三|\d+)下/;
+const WORK = /^(?:请|麻烦|帮我|先|再|把|将)*(?:修|改(?!成)|调|优化|新增|增加|加|补|排查|处理|重构|更新|实现|完成|做|写)|测试|检查|构建|编译|问题|反馈|报错|(?:但|但是|不过|先|暂时)$/;
+const onScreen = (text: string) => UI.test(text) && !WORK.test(text);
+/** 说了不提交就算数，除了明确在写界面反应的。拿不准时少做，不多做。 */
+function bansCommit(words: string): boolean {
+  if (forbids(words, "(?:git\\s+)?commit")) return true;
+  for (const no of words.matchAll(new RegExp(`${NO}提交(?=$|[，。；：、！,.;:!\\s]|(代码|改动|分支|到\\s*${PLACE}))`, "gim"))) {
+    // “先别”“暂不”“等我确认”是在叫人等，不是界面反应。
+    if (no[1] || no[0].startsWith("暂") || /^[\s，,]*(?:等我|问我|我确认|我看)/.test(words.slice(no.index + no[0].length))) return true;
+    const ahead = words.slice(0, no.index), parts = ahead.split(/[\n，。！；：,.!;:]/).map(part => part.trim());
+    if (/\s$/.test(ahead) && parts.at(-1)) parts.push(""); // 空格隔开的也当成另起一句
+    const here = parts.at(-1)!, last = parts.at(-2) ?? "";
+    if (!(here ? onScreen(here) : onScreen(last) && /^(?:如果|若|当|一旦)|(?:时|后|的话)$/.test(last))) return true;
+  }
+  return false;
+}
 
 /** 模型可以把原话整理为任务，但不能漏掉更窄的当次范围。shipOnly 是只推只上线，本来就不改不提交。 */
 export function changeScope(task: string, ownerWords: string, requested: unknown, shipOnly = false): { limit: ChangeLimit; error?: string } {
@@ -47,10 +64,10 @@ export function changeScope(task: string, ownerWords: string, requested: unknown
     || !shipOnly && /(?:先别|不要|禁止|不许)(?:改代码|改文件|修改文件|动手修改|写入)(?=$|[，。；、！,;!\s])/m.test(words)) {
     return { limit: "local", error: "主人说只看或不改，这次没有派修改或发布" };
   }
-  if (!shipOnly && (forbidsCommit(words) || forbids(words, "(?:git\\s+)?commit|提交"))) return { limit: "local" };
+  if (!shipOnly && bansCommit(words)) return { limit: "local" };
   if (requested !== "push" && requested !== "deploy" || /只(?:做|改|留在)?本地(?!化)|提交就停/.test(words)
     || forbids(words, "(?:git\\s+)?push|推送?|推上去")) return { limit: "commit" };
-  if (requested === "deploy" && (forbids(words, "部署|上线|发布|发版|deploy") || /只推(?:送|上去)?[，。；、！,;!\s]/.test(words))) return { limit: "push" };
+  if (requested === "deploy" && (forbidsDeploy(ownerWords, words.slice(ownerWords.length + 1)) || /只推(?:送|上去)?[，。；、！,;!\s]/.test(words))) return { limit: "push" };
   return { limit: requested };
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -61,4 +61,19 @@ test('Intel Mac 归档里的程序必须能通过系统临时验签，移除签�
   assert.equal(check(target).status, 0, '要验归档，不能验工作目录');
   pack(version, revision, target);
   assert.notEqual(check(target).status, 0);
+});
+
+test('发布包带上会话记录的钩子，离开源码目录也装得上', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'release hooks-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const pkg = join(dir, 'pkg'), home = join(dir, 'home'), root = join(import.meta.dirname, '..');
+  mkdirSync(join(home, '.codex'), { recursive: true });
+  mkdirSync(pkg);
+  const staged = spawnSync('bash', ['-c', 'set -euo pipefail; source "$1"; stage_agent_hooks "$2" "$3"', '_', helper, root, pkg], { encoding: 'utf8' });
+  assert.equal(staged.status, 0, staged.stderr);
+  assert.ok(!existsSync(join(pkg, 'scripts/agent-hooks/record-hook.test.mjs')));
+  const out = execFileSync(process.execPath, [join(pkg, 'scripts/agent-hooks/install.mjs'), '--local'], { cwd: dir, encoding: 'utf8', env: { HOME: home, PATH: '/usr/bin:/bin' } });
+  assert.match(out, /codex/);
+  assert.equal(readFileSync(join(home, '.xuanwu/agent-hooks/session-hook.mjs'), 'utf8'), readFileSync(join(root, 'scripts/agent-hooks/record-hook.mjs'), 'utf8'));
+  assert.match(readFileSync(join(root, 'scripts/package-release.sh'), 'utf8'), /^\s+stage_agent_hooks "\$ROOT_DIR" "\$pkg_dir"$/m);
 });

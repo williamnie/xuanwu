@@ -21,4 +21,9 @@ test("核对实际部署作业，区分目标环境、仓库、任务和构建",
   expect(check(task, "deploy_aws_dev", "success", "team/other")).toBe(false);
   expect(check(task, "deploy_aws_dev", "success", "team/site", "b")).toBe(false);
   expect(check("从 app-dev 合入 main，发布到正式环境", "deploy_aws_prod")).toBe(true);
+  for (const words of ["先上 dev，别上线到正式环境", "部署到 dev，不要部署到生产", "只部署到 dev 不要部署到生产环境", "上 dev，不允许发布到 prod", "发布到 dev，生产环境不要部署"]) {
+    expect(check(words, "deploy_aws_dev"), words).toBe(true);
+    expect(check(words, "deploy_aws_prod"), words).toBe(false);
+  }
+  for (const words of ["别上线到正式环境", "不许部署到 prod", "不用上线到生产环境"]) expect(check(words, "deploy_aws_prod"), words).toBe(false);
 });

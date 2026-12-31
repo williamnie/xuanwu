@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -98,13 +98,15 @@ function machine(t, os) {
     esac`;
   fake('launchctl', service);
   fake('systemctl', service);
-  function release(version) {
+  function release(version, hooks = true) {
     const asset = 'xuanwu-core_' + os.toLowerCase() + '_arm64.tar.gz';
     const pkg = path('pkg');
     write(join(pkg, 'xuanwu'), '#!/bin/sh\necho xuanwu ' + version + '\n');
     write(join(pkg, 'xuanwu.release'), version + '\nrevision\nbun-' + os.toLowerCase() + '-arm64\n');
     write(join(pkg, 'install-release.sh'), read(installer));
     write(join(pkg, 'skills/issue-loop/SKILL.md'), version);
+    if (hooks) cpSync(new URL('./agent-hooks', import.meta.url).pathname, join(pkg, 'scripts/agent-hooks'), { recursive: true });
+    else rmSync(join(pkg, 'scripts'), { recursive: true, force: true });
     write(path('release/release.json'), JSON.stringify({
       version, revision: 'revision', source_of_truth: 'xuanwu.db', storage_compatibility: 'core-home'
     }, null, 2));
@@ -128,7 +130,8 @@ function machine(t, os) {
     assert.equal(result.status === 0, success, output);
     return output;
   }
-  return { path, app, data, unit, hub, release, run };
+  const node = () => fake('node', `exec "${process.execPath}" "$@"`);
+  return { path, app, data, unit, hub, release, run, node };
 }
 
 for (const os of ['Darwin', 'Linux']) {
@@ -315,4 +318,95 @@ for (const os of ['Darwin', 'Linux']) test(os + ' 只装干活端，配对不进
   run(['uninstall']);
   assert.ok(!existsSync(unit('xuanwu-core-node')) && !existsSync(path('on-xuanwu-core-node')));
   assert.equal(JSON.parse(read(config)).token, 'xw_test');
+});
+
+for (const os of ['Darwin', 'Linux']) for (const role of ['hub', 'node']) test(os + ' ' + role + ' 装好后登记本机会话，升级不重复，没 Node 或登记失败也不影响安装', t => {
+  const { path, unit, hub, release, run, node } = machine(t, os);
+  const settings = path('.codex/hooks.json'), hook = path('.xuanwu/agent-hooks/session-hook.mjs');
+  const pair = { XUANWU_PAIR: 'xuanwu://pair?hub=http://192.168.1.2:3572&token=xw_test' };
+  const install = (extra = {}) => run([role], role === 'node' ? { ...pair, ...extra } : extra);
+  const mine = { type: 'command', command: 'echo mine' };
+  write(settings, JSON.stringify({ hooks: { Stop: [{ hooks: [mine] }] } }));
+  // 系统自带 Node 的机器上测不出没装的情形，这里让它跑不起来。
+  write(path('tools/node'), '#!/bin/sh\necho broken node >&2\nexit 1\n');
+  assert.match(install(), /会话/);
+  assert.ok(existsSync(unit(role === 'hub' ? hub : 'xuanwu-core-node')) && !existsSync(hook));
+
+  node();
+  assert.match(install(), /会话记录的 hook/);
+  const first = read(settings);
+  assert.ok(existsSync(hook));
+  assert.deepEqual(JSON.parse(first).hooks.Stop[0].hooks, [mine]);
+  assert.equal(first.match(/xuanwu-session-hook/g).length, 2);
+  assert.doesNotMatch(first, /PreToolUse|PostToolUse/);
+  release('v1.1.0');
+  install();
+  assert.equal(read(settings), first);
+
+  // 配置写坏了只提醒，原文件不动。
+  write(settings, '{broken');
+  release('v1.2.0');
+  assert.match(install(), /会话/);
+  assert.equal(read(settings), '{broken');
+  assert.match(read(path('.xuanwu/core-release/app/xuanwu.release')), /^v1\.2\.0/);
+  // 旧包里没有这一份，照样能装。
+  release('v1.3.0', false);
+  install();
+});
+
+for (const os of ['Darwin', 'Linux']) for (const action of ['uninstall', 'restore-old']) test(os + ' ' + action + ' 把会话钩子还原成安装前的样子，不碰记录和主人的设置', t => {
+  const { path, app, unit, run, release, node } = machine(t, os);
+  node();
+  const old = os === 'Darwin' ? 'com.xiaobei.xuanwu.core' : 'xuanwu-core', hook = path('.xuanwu/agent-hooks/session-hook.mjs');
+  const settings = path('.codex/hooks.json');
+  const legacy = JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `'${process.execPath}' '${hook}' codex # xuanwu-session-hook`, timeout: 5 }] }] } }, null, 2) + '\n';
+  write(unit(old), 'serve --role core');
+  write(path('on-' + old), '');
+  write(path('enabled-' + old), '');
+  write(settings, legacy);
+  write(hook, '// 老玄武的上报脚本');
+  run(['--yes']);
+  assert.notEqual(read(hook), '// 老玄武的上报脚本');
+  assert.notEqual(read(settings), legacy);
+  release('v1.1.0');
+  run();
+  write(path('.xuanwu/agent-hooks/state-codex-s1.json'), '{}');
+  run([action]);
+  assert.ok(!existsSync(app));
+  assert.equal(read(hook), '// 老玄武的上报脚本');
+  assert.equal(read(settings), legacy);
+  assert.equal(read(path('.xuanwu/agent-hooks/state-codex-s1.json')), '{}');
+});
+
+test('卸载时还原不了会话钩子，照样卸完，说清怎么再试', t => {
+  const { path, app, run, node } = machine(t, 'Linux');
+  node();
+  mkdirSync(path('.codex'));
+  run();
+  const good = read(path('.codex/hooks.json'));
+  write(path('.codex/hooks.json'), '{broken');
+  assert.match(run(['uninstall']), /session-hooks\/release\.mjs/);
+  assert.ok(!existsSync(app));
+  write(path('.codex/hooks.json'), good);
+  execFileSync(process.execPath, [path('.xuanwu/core-release/session-hooks/release.mjs'), 'remove', path('.xuanwu/core-release/session-hooks')], { env: { HOME: path('') } });
+  assert.ok(!existsSync(path('.codex/hooks.json')));
+});
+
+test('启动失败退回时不登记会话', t => {
+  const { path, run, node } = machine(t, 'Linux');
+  node();
+  mkdirSync(path('.codex'));
+  run([], { BROKEN: 'v1.0.0' }, '', false);
+  assert.ok(!existsSync(path('.codex/hooks.json')) && !existsSync(path('.xuanwu/agent-hooks')));
+});
+
+test('没有 Node 时说明看不到会话，安装照常完成', t => {
+  const { path, run } = machine(t, 'Linux');
+  // 只留安装要用的系统命令，不管这台机器自己装没装 Node。
+  for (const name of ['awk', 'basename', 'bash', 'cat', 'cp', 'cut', 'date', 'dirname', 'grep', 'head', 'id', 'mkdir', 'mktemp', 'mv', 'rm', 'rmdir', 'sed', 'sha256sum', 'shasum', 'sh', 'sort', 'stat', 'tail', 'tar', 'gzip', 'touch', 'tr', 'chmod', 'ln', 'ls', 'readlink', 'find', 'cmp', 'wc', 'env', 'tee', 'uniq', 'hostname']) {
+    const real = ['/usr/bin/', '/bin/'].map(dir => dir + name).find(existsSync);
+    if (real && !existsSync(path('tools/' + name))) symlinkSync(real, path('tools/' + name));
+  }
+  assert.match(run([], { PATH: path('tools') }), /没有 node/);
+  assert.ok(existsSync(path('healthy')));
 });

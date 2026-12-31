@@ -243,6 +243,7 @@ package_target() {
   cp "$ROOT_DIR/scripts/daemon.sh" "$pkg_dir/daemon.sh"
   mkdir -p "$pkg_dir/scripts" "$pkg_dir/skills"
   cp "$ROOT_DIR/scripts/install-agent-skill.sh" "$pkg_dir/scripts/install-agent-skill.sh"
+  stage_agent_hooks "$ROOT_DIR" "$pkg_dir"
   cp -R "$ROOT_DIR/backend-ts/src/core/packages/issues/issue-loop" "$pkg_dir/skills/issue-loop"
   cp -R "$ROOT_DIR/skills/xuanwu" "$pkg_dir/skills/xuanwu"
   if [ -d "$ROOT_DIR/skills/jev-assist" ]; then

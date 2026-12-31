@@ -195,3 +195,41 @@ test("升级前的长期授权不能变成自动外发许可", async () => {
   expect(x.b.state(2)).toBe("card");
   expect(x.asks).toHaveLength(0);
 });
+
+/** 代码助手说上好了以后，玄武自己读一次线上版本再验收。 */
+async function live(x: Shop, env: string) {
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ environment: env, version: x.repo.head() }) });
+  return { url: server.url.href, close: () => server.stop(true), async check() {
+    const view = await x.done(), turn = await x.b.turn("result", "看执行结果");
+    turn.mails = [x.b.core.store.get("select * from inbox where key=?", "change:" + view.attemptId) as never];
+    const tools = buildTools(x.b.core), use = (name: string, args: object) => tools.find(one => one.name === name)!.execute("x", args as never, undefined, undefined, undefined as never);
+    await use("run_command", { level: "look", command: "curl -fsS " + server.url.href, what: "核实线上版本" });
+    await use("record_delivery_check", { deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId, attemptId: view.attemptId,
+      items: view.requirements.map(one => ({ requirementId: one.id, verdict: "pass", reason: "已核对在线版本" })) });
+    await x.until(() => expect(["blocked", "delivered"]).toContain(x.now()?.phase ?? ""));
+    return x.now()!.phase;
+  } };
+}
+
+for (const words of ["更新首页，部署到 dev，不要部署到生产", "更新首页，先上 dev，别上线到正式环境"]) for (const env of ["dev", "prod"]) {
+  test(`${words}：照样派上线，查到 ${env} 才${env === "dev" ? "" : "不"}算交付`, async () => {
+    const x = await open({ ai: push }), site = await live(x, env);
+    try {
+      // 模型把任务写短了，主人的环境限制也要送到执行者手里。
+      await x.ask(words + "，验收地址 " + site.url, { then: "deploy", task: "更新首页并上线，验收地址 " + site.url });
+      expect(await site.check()).toBe(env === "dev" ? "delivered" : "blocked");
+      const { prompt } = x.asks[0];
+      expect(prompt).toContain("主人同意了这一次上线");
+      expect(prompt).toContain(words.split("，").at(-1)!);
+      expect(x.asks).toHaveLength(1);
+    } finally { site.close(); }
+  });
+}
+
+test("表单里的“不提交”不拦提交和推送", async () => {
+  const x = await open({ ai: push });
+  await x.ask("按钮改成点两下不提交", { then: "push" });
+  expect((await x.accept()).phase).toBe("delivered");
+  expect(x.asks[0].prompt).not.toContain("这次不要提交");
+  expect(x.remote()).toBe(x.repo.head());
+});

@@ -247,3 +247,29 @@ test("看图先缩小再给模型；解不开的图明说看不了", async () =>
   expect([bad.ok, bad.images]).toEqual([false, undefined]);
   expect(bad.text).toContain("take_file");
 });
+
+test("一行特别长也能往下读，截断了照实说，读到头不再叫人接着读", async () => {
+  const next = (text: string) => Number(/下次从第 (\d+) 行/.exec(text)?.[1] ?? 0);
+  const long = "长".repeat(30_000), exact = "满".repeat(12_000);
+  put("a.json", long);
+  const only = (await use("read_file", { path: "~/a.json" })).text;
+  expect(only).toContain("没显示完");
+  expect(next(only)).toBe(0);
+  put("b.txt", `${long}\n第二行\n${long}\n结尾\n`);
+  const seen: number[] = [];
+  let all = "";
+  for (let from = 1; from; ) {
+    const { text } = await use("read_file", { path: "~/b.txt", from_line: from });
+    seen.push(from); all += text; from = next(text);
+    expect(seen).not.toContain(from);
+  }
+  expect(seen).toEqual([1, 2, 3, 4]);
+  for (const part of ["第二行", "结尾"]) expect(all).toContain(part);
+  put("c.txt", `${exact}\n后面\n`);
+  const full = (await use("read_file", { path: "~/c.txt" })).text;
+  expect(full).not.toContain("没显示完");
+  expect(next(full)).toBe(2);
+  put("d.txt", `${exact}\n`);
+  expect(next((await use("read_file", { path: "~/d.txt" })).text)).toBe(0);
+  expect((await use("read_file", { path: "~/c.txt", from_line: 9 })).text).toContain("没有第 9 行");
+});

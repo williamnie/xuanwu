@@ -26,6 +26,16 @@ export class IssueReports {
   private source(mail: Mail) {
     if (mail.who !== "result") return;
     const { store, changes } = this.core;
+    // 关联待办的单张结单信兼作原请求复查。多张合并的信不能任选一张作回复依据。
+    if (mail.channel === "看板" && mail.todo) {
+      const closed = /^issue-concluded:(\d+):(\d+)\.(\d+)\.(\d+)$/.exec(mail.key ?? "");
+      if (!closed || Number(closed[1]) !== mail.todo) return;
+      const one = this.find(Number(closed[2]));
+      if (!one?.job || one.status !== "done" || one.rev !== Number(closed[3]) ||
+          one.deliveryId && one.deliveryVersion !== Number(closed[4])) return;
+      const id = Number(one.job.slice(1));
+      if (this.core.jobs.row(id)?.todo === mail.todo && this.core.requester.hasJob(id)) return one.id;
+    }
     const job = /^活 (J\d+)$/.exec(mail.name)?.[1];
     if (job && mail.channel === "code") {
       return changes?.forJob(Number(job.slice(1)))?.issue?.id ?? this.find(job)?.id;

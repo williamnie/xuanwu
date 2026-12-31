@@ -77,6 +77,11 @@ export class Requester {
     if (mail.who === "self" && mail.todo && (mail.key?.startsWith("check/") || mail.key?.startsWith("todo:") || mail.key?.startsWith("request-done:")))
       return this.task(mail.todo, "check:" + mail.id);
     if (mail.who !== "result") return;
+    if (mail.channel === "看板" && mail.todo && mail.key?.startsWith(`issue-concluded:${mail.todo}:`)) {
+      const issue = this.core.issueReports.current(turn);
+      const job = issue && this.core.issueReports.jobOf(issue);
+      return job ? this.job(job, issue) : this.task(mail.todo, "concluded:" + mail.id);
+    }
     const job = /^活 J(\d+)$/.exec(mail.name)?.[1];
     if (job && this.core.jobs.row(Number(job))?.kind === mail.channel) {
       const found = this.job(Number(job), this.core.issueReports.current(turn));
@@ -128,7 +133,7 @@ export class Requester {
     if (!job) return;
     const found = this.job(Number(job.slice(1)), issue);
     if (!found || this.decided(found)) return;
-    this.core.inbox.put({ who: "self", channel: "看板", name: "复查看板", key: `issue-report:${issue}:request-closed-${found.key}`,
+    return this.core.inbox.put({ who: "self", channel: "看板", name: "复查看板", key: `issue-report:${issue}:request-closed-${found.key}`,
       body: `Issue #${issue} 已结单。按最新进展判断原请求是否已解决、要不要回复。结单记录：${note}` });
   }
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { verifyFinishedRelease } from "./finishedRelease.ts";
+import { finishedEnvironment, verifyFinishedRelease } from "./finishedRelease.ts";
 
 const origin = "https://git.example.test/movo/movo-website";
 const seo = "0f1c0909d9d1d7563320d899f369706dc0eebd89";
@@ -67,4 +67,9 @@ test("兼容已去掉用户名的 SSH 地址；取消、返回乱码、离线均
     controller.abort();
     return JSON.stringify(job);
   })).toBeUndefined();
+});
+
+test("禁令里的环境不算目标，前半句明确要上的照认", () => {
+  for (const words of ["先上 dev，别上线到正式环境", "部署到 dev，不许部署到 prod", "只部署到 dev 不要部署到生产环境"]) expect(finishedEnvironment(words), words).toBe("dev");
+  for (const words of ["别上线到正式环境", "不用部署到 prod", "不许发布到 dev"]) expect(finishedEnvironment(words), words).toBeUndefined();
 });

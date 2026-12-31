@@ -131,6 +131,22 @@ test("看改了什么，只看它自己报的那个提交；主人同时提交�
   expect(seen).not.toContain("主人");
 });
 
+test("改动里有一行特别长，翻得过去，后面的文件看得到", async () => {
+  const lab = await open({ codex: `head -c 40000 /dev/zero | tr '\\0' x > a.min.js; echo "看得到我" > b.txt; git add a.min.js b.txt; git commit -qm 压缩包; say "提交：$(git rev-parse --short HEAD)"` });
+  await lab.act({});
+  await lab.done(1);
+  const seen: number[] = [];
+  let all = "";
+  for (let from = 1; from; ) {
+    const text = await lab.look({ job: "J1", from_line: from });
+    seen.push(from); all += text; from = Number(/下次从第 (\d+) 行/.exec(text)?.[1] ?? 0);
+    expect(seen).not.toContain(from);
+  }
+  expect(all).toContain("没显示完");
+  expect(all).toContain("看得到我");
+  expect(await lab.look({ job: "J1", from_line: 999 })).toContain("没有第 999 行");
+});
+
 test("漏提交单独列一行，只列这次留下的，主人原有暂存和新文件都不算", async () => {
   const at = owner();
   writeFileSync(join(at.project, "别的.js"), "// 主人的\n");
