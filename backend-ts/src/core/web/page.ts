@@ -28,6 +28,7 @@ import { dailyPanel } from "./daily.ts";
 import { oldProjectRoute } from "./projectScope.ts";
 import type { State } from "./state.ts";
 import { conversation } from "./conversation.ts";
+import { contextStatusText } from "./contextStatus.ts";
 import { webChatSummary } from "./chatSummary.ts";
 import { unknownActionsLoader } from "./unknownActions.ts";
 import { uploads } from "./uploads.ts";
@@ -38,6 +39,7 @@ let state: State | undefined;
 let linked = false;
 let sending = false;
 const sayKey = sendKey();
+const retryHeldKey = sendKey();
 let draft = onReload();
 let editingCare = false;
 const reported = new Set<string>();
@@ -74,7 +76,11 @@ document.addEventListener("click", event => {
   if (event.target !== trial && !tools.contains(event.target as Node)) trial.setAttribute("aria-expanded", "false");
 });
 trial.hidden = tools.hidden = clock.hidden = true;
-const chat = conversation(say);
+async function retryHeld() {
+  const text = t("retryHeldCommand");
+  if (await post("say", { text, files: [], key: retryHeldKey.of(text) })) { retryHeldKey.sent(); chat.bottom(); }
+}
+const chat = conversation(say, retryHeld);
 const desk = tag("section", "lab-desk");
 const problem = tag("p", "lab-problem", { role: "alert" });
 problem.hidden = true;
@@ -306,12 +312,20 @@ document.ondrop = event => {
 };
 input.onkeydown = event => { if (menu.key(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); composer.requestSubmit(); } };
 
+function paintStatus(s: State): void {
+  const ctxLine = contextStatusText(s, now());
+  const tone = !linked || s.problem ? "error" : s.thinking || ctxLine || s.forwarding ? "running" : "idle";
+  const word = !linked ? t("disconnected") : s.problem ? t("modelError")
+    : s.contextStatus?.state === "rebuilding" ? ctxLine
+    : s.thinking ? (s.thinking.from === "owner" && ctxLine ? ctxLine : t("thinking", s.thinking.from === "owner" ? "" : t("colonValue", s.thinking.name)))
+    : ctxLine || (s.forwarding ? t("advancing") : t("idle"));
+  paint(status, [tone, word], () => { status.dataset.tone = tone; return [tag("span", "", { title: word }, word)]; });
+}
+
 function render(): void {
   const s = state;
   if (!s) return;
-  const tone = !linked || s.problem ? "error" : s.thinking || s.forwarding ? "running" : "idle";
-  const word = !linked ? t("disconnected") : s.problem ? t("modelError") : s.thinking ? t("thinking", s.thinking.from === "owner" ? "" : t("colonValue", s.thinking.name)) : s.forwarding ? t("advancing") : t("idle");
-  paint(status, [tone, word], () => { status.dataset.tone = tone; return [tag("span", "", { title: word }, word)]; });
+  paintStatus(s);
   app.hidden = false;
   clock.hidden = trial.hidden = tools.hidden = s.real || !!s.onboarding;
   nav.quiet(!!s.onboarding);
@@ -411,6 +425,10 @@ function tickClock(): void {
   for (const at of desk.querySelectorAll<HTMLElement>("[data-due]")) {
     const left = Math.max(0, Math.ceil((Number(at.dataset.due) - now()) / 1000));
     at.textContent = left ? t("startsIn", left) : t("imminent");
+  }
+  if (state.contextStatus && (state.contextStatus.state !== "idle" || (state.contextStatus.work && state.contextStatus.work !== "idle"))) {
+    paintStatus(state);
+    chat.tick();
   }
   // 滚进画面、关掉弹窗后不一定有新快照，随已有的倒计时更新再看一次。
   if (unseen.size > reported.size) reportSeen();

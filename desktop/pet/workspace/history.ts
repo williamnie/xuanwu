@@ -2,7 +2,7 @@ import { localize, locale } from "../../../backend-ts/src/core/web/i18n.ts";
 import { ui } from "./ui.ts";
 import { tag, note, paint, prose, icon, clockText, type State } from "../../../backend-ts/src/core/web/dom.ts";
 import { transcript } from "../../../backend-ts/src/core/web/talk.ts";
-import { stepWords } from "../../../backend-ts/src/core/web/steps.ts";
+import { chatStatusLine, heldInputBar } from "../../../backend-ts/src/core/web/contextStatus.ts";
 import type { Hit, Line, TalkDay } from "../../../backend-ts/src/core/web/history.ts";
 import { action, row, type Go } from "./views.ts";
 import { dayRows, dayLabel, mergeLines } from "./days.ts";
@@ -18,7 +18,7 @@ async function read<T>(params: Record<string, string>): Promise<T | undefined> {
 
 const contextSize = 8;
 
-export function timeline(go: Go) {
+export function timeline(go: Go, retryHeld?: () => Promise<unknown>) {
   const entries = tag("div", "day-list");
   const days = tag("details", "chat-history", {}, tag("summary", "group", {}, icon("chevron-right", 13), "聊天记录"), entries);
   const previous = tag("div", "lab-lines");
@@ -37,14 +37,18 @@ export function timeline(go: Go) {
     loadID = 0,
     active = "",
     key = "",
+    tailKey = "",
     focusID = 0,
     follow = true,
-    latest: State;
+    latest: State,
+    lastProblem: string | false = false;
   localize(() => {
     days.querySelector("summary")!.lastChild!.textContent = ui("聊天记录", "Chat history");
     root.ariaLabel = ui("玄武对话", "Xuanwu chat");
     contextDay = "";
+    tailKey = "";
     previous.replaceChildren();
+    paintTail();
   });
   const bottom = () => {
     follow = true;
@@ -117,6 +121,20 @@ export function timeline(go: Go) {
     }
     nav();
   }
+  function paintTail() {
+    if (!latest) return;
+    const old = active !== latest.today;
+    const statusLine = old ? "" : chatStatusLine(latest, Date.now() + (latest.skew ?? 0));
+    const heldCount = old ? 0 : latest.heldInputCount ?? 0;
+    const nextTail = JSON.stringify([statusLine, heldCount, !!retryHeld, lastProblem || ""]);
+    if (tailKey === nextTail) return;
+    tailKey = nextTail;
+    tail.replaceChildren();
+    if (statusLine) tail.append(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"), note(statusLine)));
+    const held = heldInputBar(heldCount, retryHeld);
+    if (held) tail.append(held);
+    if (lastProblem) tail.append(tag("article", "lab-system", {}, prose(lastProblem)));
+  }
   function draw(stick: boolean) {
     const top = root.getBoundingClientRect().top;
     const anchor = stick
@@ -127,6 +145,7 @@ export function timeline(go: Go) {
     const last = records.at(-1);
     const problem = !old && latest.problem;
     const error = problem && last?.how === "system" && last.text.startsWith(problem) ? last : undefined;
+    lastProblem = problem && !error ? problem : false;
     if (focusID) view.reveal(focusID);
     const header = tag(
       "div",
@@ -140,10 +159,7 @@ export function timeline(go: Go) {
       if (!old && previous.childElementCount) log.replaceChildren();
       else log.append(tag("div", "lab-empty", {}, old ? ui("当天没有可见记录", "No messages for this day") : ui("有什么事要交给玄武？", "What can Xuanwu help with?")));
     }
-    tail.replaceChildren();
-    if (!old && latest.thinking?.from === "owner")
-      tail.append(note(latest.thinking.doing ? stepWords(latest.thinking.doing) : ui("正在思考…", "Thinking…")));
-    if (problem && !error) tail.append(tag("article", "lab-system", {}, prose(problem)));
+    paintTail();
     view.measure(log);
     if (focusID) {
       const target = log.querySelector<HTMLElement>(`[data-line="${focusID}"]`);
@@ -183,8 +199,8 @@ export function timeline(go: Go) {
     const next = day || s.today;
     const old = next !== s.today;
     const changed = next !== active;
-    const signature = JSON.stringify([locale(), next, s.today, hit, ...(old ? [] : [s.talk, s.talkCount, s.thinking, s.problem])]);
-    if (key === signature) return;
+    const signature = JSON.stringify([locale(), next, s.today, hit, ...(old ? [] : [s.talk, s.talkCount, s.thinking, s.problem, s.contextStatus, s.heldInputCount])]);
+    if (key === signature) return paintTail();
     key = signature;
     if (changed) {
       loadID++;
@@ -193,6 +209,7 @@ export function timeline(go: Go) {
       records = [];
       follow = !old;
       log.replaceChildren();
+      tailKey = "";
       tail.replaceChildren();
     }
     if (hit) focusID = hit;
@@ -217,7 +234,7 @@ export function timeline(go: Go) {
       if (follow) bottom();
     }
   }).observe(root);
-  return { root, days, index, show, bottom };
+  return { root, days, index, show, tick: paintTail, bottom };
 }
 
 export function searchHistory(modal: HTMLDialogElement, results: HTMLElement, q: string, jump: (h: Hit) => void) {

@@ -21,7 +21,7 @@ import type { AppSubjectCounts, AppSubjectRow, AppSubjects } from "../../app/app
 
 /** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
 export interface State {
-  contextStatus?: import("../context/brain.ts").ContextStatus;
+  contextStatus?: import("../context/brain.ts").ContextStatus & { work?: "idle" | "queued" | "model" | "tool"; workSince?: number };
   heldInputCount?: number;
   instanceId?: string;
   language?: "zh" | "en";

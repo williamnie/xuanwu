@@ -16,6 +16,7 @@ import { chatModel } from "./chatModel.ts";
 import { chatKeys } from "./chatInput.ts";
 import { chatMenu } from "./chatMenu.ts";
 import { uploads } from "../../../backend-ts/src/core/web/uploads.ts";
+import { sendKey } from "../../../backend-ts/src/core/web/sendKey.ts";
 import { replyDrafts } from "./replyDrafts.ts";
 import { bindButton, ui } from "./ui.ts";
 import { answerSubject } from "../../../backend-ts/src/core/web/answerSubject.ts";
@@ -24,7 +25,16 @@ import { approve, ask, post, report } from "./client.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
 
 export function messages(go: Go, search: () => void) {
-  const chat = timeline(go),
+  const retryHeldKey = sendKey();
+  async function retryHeld() {
+    const text = t("retryHeldCommand");
+    if (await ask("say", { text, files: [], key: retryHeldKey.of(text) })) {
+      retryHeldKey.sent();
+      if (!location.hash || location.hash.startsWith("#chat")) go("chat");
+      chat.bottom();
+    }
+  }
+  const chat = timeline(go, retryHeld),
     input = tag("textarea", "", { rows: "1", placeholder: "发消息给玄武…", "aria-label": "发消息给玄武" });
   const drafts = replyDrafts(() => uploads({ report, changed: update }));
   let draft = drafts.open("");
