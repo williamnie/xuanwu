@@ -115,3 +115,42 @@ test("同一批任务乱序回来，任务正文或另一个请求人填的待�
   expect(recipients.slice(0, -1)).not.toContain("张三");
   expect(sim.effects()).toHaveLength(0);
 });
+
+test("主脑还在忙时进度和终局先后入箱，略过进度不影响办完后回话", async () => {
+  const { sim, core, world, advance } = await open(check, say(""), quiet, say(""), reply, say(""));
+  sim.setModelOnline(false);
+  const job = world.jobs.get("J1")!;
+  job.note("翻到日历了");
+  job.finish(true, "已确认日期");
+  await advance();
+  sim.setModelOnline(true);
+  await sim.advance("2027-03-08T10:03");
+  expect(core().gate.open()).toMatchObject([{ action: "send_message", state: "card" }]);
+  expect(sim.effects()).toEqual([]);
+});
+
+test("主人自行收尾待办，给主脑原来信和新结果，另行判断需不需要通知", async () => {
+  let context = "";
+  const { sim, core } = await open(save, say(""), close, say("记下了。"),
+    ctx => { context = JSON.stringify(ctx.messages.at(-1)); return reply; }, say(""));
+  await sim.owner("日期查过了，是周三，标记办完吧");
+  expect(context).toContain("帮忙看看会议在哪天");
+  expect(core().gate.open()).toMatchObject([{ action: "send_message", state: "card" }]);
+  expect(sim.effects()).toEqual([]);
+});
+
+test("主人在聊天中同意原单，原参数重交仍应回给提请求的人", async () => {
+  const job = use("job_code", { task: "核对官网" });
+  const { sim, core, finish } = await open(() => {
+    lab!.core().actions.get("job_code")!.levelOf = () => "irreversible";
+    return job;
+  }, use("tell_owner", { reply: "wants_action", text: "确定帮张三查吗？" }), say(""),
+    job, say("已派出。"), reply, say(""));
+  expect(core().gate.row(1).state).toBe("card");
+  await sim.owner("同意，直接开始吧");
+  expect(core().gate.row(1).state).toBe("void");
+  expect(JSON.parse(core().gate.row(2).cause).confirmedBy).toBeTruthy();
+  await finish();
+  expect(core().gate.open().map(row => JSON.parse(row.args))).toEqual([{ to: "张三", text: "是周三。" }]);
+  expect(sim.effects()).toEqual([]);
+});

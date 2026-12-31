@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { fauxAssistantMessage as say, fauxToolCall as call } from "@earendil-works/pi-ai";
+import { fauxBrain } from "../../exam/faux.ts";
 import type { Mail } from "../../inbox.ts";
 import { buildTools } from "../../tools.ts";
 import { viewText } from "../../view.ts";
 import { type Board, issuesPackage } from "../issues/issues.ts";
 import { openShop } from "./shopFixture.ts";
 
-for (const extraCheck of [false, true]) test(`同事请发 DEV，主人批准后${extraCheck ? "又只读补验" : "直接验收"}：给原来的人拟回信，批准派单不等于批准发信`, async () => {
+for (const path of ["直接验收", "又只读补验", "延后复查", "核对过期、出卡受阻后重试"]) test(`同事请发 DEV，主人批准后${path}：给原来的人拟回信，批准派单不等于批准发信`, async () => {
   const x = await openShop({ readOnly: true, ai({ repo, n, ran }) {
     ran();
     if (n > 1) return "手机显示正常\n没提交：只补验";
@@ -22,14 +24,26 @@ for (const extraCheck of [false, true]) test(`同事请发 DEV，主人批准后
     const pack = issuesPackage({ dir: join(x.dir, "issues"), now: () => b.clock.now(), home: name => x.nodes.homeOf(name), own: () => undefined });
     core.plug(pack);
     const [daily] = b.world.packages(["daily"]);
-    daily.actions.find(action => action.name === "send_message")!.replyTo = (mail, text) =>
-      mail.who === "other" ? { to: mail.name, text } : undefined;
+    const send = daily.actions.find(action => action.name === "send_message")!;
+    send.replyTo = (mail, text) => mail.who === "other" ? { to: mail.name, text } : undefined;
     core.plug(daily);
     const tools = buildTools(core);
     const use = async (name: string, args: object) => {
       const result = await tools.find(one => one.name === name)!.execute("call", args as never, undefined, undefined, undefined as never);
       return (result.content[0] as { text: string }).text;
     };
+    const text = "官网横幅已发到 DEV，等你确认回复孟浩。", reply_text = "已上 DEV，麻烦验收一下。";
+    const draft = { issues: [1], text, reply: "draft", reply_text };
+    const checked = async () => {
+      await use("check_issue_reports", { issues: [1] });
+      viewText(core, core.loop.current!);
+    };
+    const report = async () => {
+      await checked();
+      return use("tell_owner", draft);
+    };
+    const reports = () => core.store.all("select text from conversation where how='proactive' and channel='看板'");
+    const cards = () => core.store.all("select state from grants where action='send_message'");
     const take = async (key: string) => {
       const mail = core.store.get<Mail>("select * from inbox where who='result' and key=?", key)!;
       const turn = await b.turn("result", mail.body, { name: mail.name, followsUp: !!mail.follows_up, todo: mail.todo ?? undefined });
@@ -40,6 +54,7 @@ for (const extraCheck of [false, true]) test(`同事请发 DEV，主人批准后
       return turn;
     };
 
+    await b.pass(0); // 先处理开机时的早间巡视，避免它和这次回信共用测试剧本。
     await b.turn("other", "海哥，麻烦把 banner-update 上 DEV", { name: "孟浩" });
     const task = "更新横幅，部署 DEV，验收地址 " + server.url.origin;
     await use("save_todo", { title: "官网横幅", want: task, next: "wait_for", next_step: "等上线核验" });
@@ -51,6 +66,7 @@ for (const extraCheck of [false, true]) test(`同事请发 DEV，主人批准后
     await b.pass(6);
     const check = await x.done();
     await take("change:" + check.attemptId);
+    if (path === "核对过期、出卡受阻后重试") await checked();
     expect(await use("run_command", { level: "look", command: "curl -fsS " + server.url.href, what: "核对 DEV 版本" })).toContain(x.repo.head());
     expect(await use("record_delivery_check", { deliveryId: check.deliveryId, rev: check.rev, candidateId: check.candidateId,
       attemptId: check.attemptId, items: check.requirements.map(one => ({ requirementId: one.id, verdict: "pass", reason: "已核实 DEV 版本" })) })).not.toContain("没做");
@@ -58,8 +74,36 @@ for (const extraCheck of [false, true]) test(`同事请发 DEV，主人批准后
     expect((pack.page!.view() as Board).issues).toMatchObject([{ id: 1, status: "done" }]);
 
     let key = "change-result:" + check.attemptId;
-    await take(key);
-    if (extraCheck) {
+    if (path === "核对过期、出卡受阻后重试") {
+      // 刚才核对时看板还在等验收，不能用旧结论出卡。重新核对后再模拟发送工具拒收。
+      expect(await use("tell_owner", draft)).toContain("重新核对");
+      expect(cards()).toEqual([]);
+      expect(reports()).toEqual([]);
+      send.refuse = () => "模拟会话不可用";
+      expect(await report()).toContain("模拟会话不可用");
+      expect(cards()).toEqual([]);
+      expect(reports()).toEqual([]);
+      delete send.refuse;
+      expect(await report()).not.toContain("没做");
+    } else if (path === "延后复查") {
+      b.end();
+      const useTool = (name: string, args: Parameters<typeof call>[1]) => say(call(name, args), { stopReason: "toolUse" });
+      const fake = await fauxBrain([
+        useTool("tell_owner", { issues: [1], reply: "just_fyi", when: "later", at: "2027-03-08 10:15" }), say(""),
+        useTool("check_issue_reports", { issues: [1] }), useTool("tell_owner", draft), say(""),
+      ]);
+      const previous = core.options.brain;
+      core.options.brain = fake.brain;
+      await b.pass(120);
+      expect(fake.left()).toBe(3);
+      expect(cards()).toEqual([]);
+      expect(reports()).toEqual([]);
+      b.clock.set(Date.parse("2027-03-08T10:15"));
+      await b.pass(0);
+      expect(fake.left()).toBe(0);
+      core.options.brain = previous;
+    } else await take(key);
+    if (path === "又只读补验") {
       await use("job_code_look", { project: "~/repo", task: "只读补验手机横幅" });
       b.end();
       await x.until(() => expect(core.jobs.row(2)?.state).toBe("done"));
@@ -67,22 +111,16 @@ for (const extraCheck of [false, true]) test(`同事请发 DEV，主人批准后
       key = "chat-look:" + check.attemptId + ":J2";
       await take(key);
     }
-    const text = "官网横幅已发到 DEV，等你确认回复孟浩。", reply_text = "已上 DEV，麻烦验收一下。";
-    const report = async () => {
-      await use("check_issue_reports", { issues: [1] });
-      viewText(core, core.loop.current!);
-      return use("tell_owner", { issues: [1], text, reply: "draft", reply_text });
-    };
-    expect(await report()).not.toContain("没做");
+    if (path === "直接验收" || path === "又只读补验") expect(await report()).not.toContain("没做");
     expect(core.gate.row(2)).toMatchObject({ action: "send_message", state: "card" });
     expect(JSON.parse(core.gate.row(2).args)).toEqual({ to: "孟浩", text: reply_text });
-    // 断线重放同一结果，不能产生第二条汇报或第二张卡。
+    // 验收信后又收到终局信，或者断线重放同一结果，不能产生第二条汇报或第二张卡。
     await take(key);
     await report();
     b.end();
     await b.pass(10);
-    expect(core.store.all("select text from conversation where how='proactive' and channel='看板'")).toEqual([{ text }]);
-    expect(core.store.all("select state from grants where action='send_message'")).toEqual([{ state: "card" }]);
+    expect(reports()).toEqual([{ text }]);
+    expect(cards()).toEqual([{ state: "card" }]);
     expect(b.world.effects()).toEqual([]);
     expect(core.gate.approve(2)).toBe(true);
     await b.pass(6);

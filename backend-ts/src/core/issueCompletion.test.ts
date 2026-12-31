@@ -142,6 +142,7 @@ test("明确结单的原话无需模型和部署凭证，三张都写人工确�
     expect(detail(id).result).not.toContain("部署成功");
     expect(detail(id).runs[0].state).toBe("failed");
   }
+  expect(core.store.all("select id from conversation where how='reply'")).toHaveLength(1);
   const history = detail(43).history;
   say();
   await core.idle();
