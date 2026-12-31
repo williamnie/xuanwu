@@ -27,3 +27,14 @@ test("非原件号、错信号和缺项不能生成工作依据，兼容旧分�
     expect(row?.work?.length ?? 0).toBe(0);
   }
 });
+
+test("主人许诺通知第三人，不能因接手就静默，更不能翻成工程派单",async()=>{
+  const f=await fauxBrain([say(JSON.stringify([{id:1,to:"keep",promise:[32],work:[32]}])),
+    say(JSON.stringify([{id:1,to:"keep",promise:[31,33,98]}]))]);
+  const sort=modelSorter(f.brain);
+  for(const want of ["wake","keep"] as const) {
+    const item=(await sort([{...letter,body:"我会转告其他同事",originals:letter.originals.map(o=>o.id===32?{...o,body:"我会转告其他同事"}:o)}],desk,new AbortController().signal)).get(1);
+    expect(item?.to).toBe(want);
+    expect(item?.work?.length??0).toBe(0);
+  }
+});
