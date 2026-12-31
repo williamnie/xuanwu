@@ -6,6 +6,7 @@ import { clockText, icon, tag, note, prose } from "./dom.ts";
 import { brandMark } from "./identity.ts";
 import type { Line } from "./history.ts";
 import { fileLink } from "./uploads.ts";
+import { toolCallsView } from "./toolCallsView.ts";
 
 // 看板的任务汇报按玄武回复逐条显示，来源仍保留在原消息上。
 const boardReport = (line: Line) => line.how === "proactive" && line.from === zh.board;
@@ -13,6 +14,7 @@ const boardReport = (line: Line) => line.how === "proactive" && line.from === zh
 /** 卡和倒计时另摆在输入框上方。没有关联动作的求助、报错也尽量留全文。 */
 export function canFold(line: Line): boolean {
   return (line.how === "reply" || line.how === "proactive") && !line.attention
+    && !line.tools?.some(call => call.status === "failed" || call.status === "pending")
     && !needsAttention.test([line.text, ...line.did].join("\n"));
 }
 
@@ -34,7 +36,9 @@ export function batches(lines: Line[]): Line[][] {
 /** 展开选择跟着句子编号，来新消息不重置。 */
 export function transcript() {
   const full = new Set<number>(), actions = new Set<number>();
+  const calls = toolCallsView();
   function did(line: Line) {
+    if (line.tools?.length) return calls(line.id, line.tools);
     if (!line.did.length) return null;
     const details = tag("details", "lab-did", {},
       tag("summary", "", {}, icon("chevron-right", 13), tag("span", "", {}, t("actionsTaken", line.did.length))),

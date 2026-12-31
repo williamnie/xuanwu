@@ -1,4 +1,5 @@
 import { approvalVersion } from "../app/desktopApproval.ts";
+import { toolText } from "../toolPrivacy.ts";
 import { fixed, progressText } from "../words.ts";
 import { brief } from "../gateRows.ts";
 import { ownerError } from "../ownerError.ts";
@@ -138,7 +139,10 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
         return { id: row.id, at: row.at, status: row.status, path: detail.machine ? `${detail.machine}：${detail.path}` : detail.path.replace(files.home, "~"), why: detail.why ?? "", by: String(row.cause ?? "").replace(/^(#\d+\s*)+/, "") };
       }),
     },
-    journal: store.all("select * from journal where kind not in ('mark','call','file') and not (kind='command' and status='start') order by id desc limit 120").map(row => ({ id: row.id, at: row.at, ...journalLine(core, row) })),
+    journal: store.all("select * from journal where kind not in ('mark','call','file') and not (kind='command' and status='start') order by id desc limit 120").map(row => {
+      const { text, tone } = journalLine(core, row);
+      return { id: row.id, at: row.at, text: toolText("", text), tone };
+    }),
   };
 }
 

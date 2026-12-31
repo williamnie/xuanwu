@@ -7,7 +7,7 @@ import { MINUTE, parseTime, stamp } from "./clock.ts";
 import { type Core, TASK } from "./core.ts";
 import { nextCron } from "./cron.ts";
 import { type GrantSpec, printOf, SEEN, UNSAID } from "./gateRows.ts";
-import type { Receipt } from "./journal.ts";
+import type { ToolAnswer as Answer } from "./toolLog.ts";
 import { type Action, levelOf } from "./package.ts";
 import { idOf as memoryId } from "./memory.ts";
 import { blockedByMail, byOwner, parseRef, Refused, type Turn } from "./turn.ts";
@@ -20,7 +20,6 @@ import { parseLocal } from "./followup/time.ts";
 
 /** 一个回合最多用这么多次工具，防它原地打转。 */
 const MAX_TOOLS = 100;
-type Answer = string | Pick<Receipt, "text" | "images">;
 const S = (description: string) => Type.String({ description });
 const O = (description: string) => Type.Optional(Type.String({ description }));
 const oneOf = <T extends string>(values: T[], description: string) => Type.Unsafe<T>({ type: "string", enum: values, description });
@@ -105,24 +104,23 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       async execute(_id: string, args: unknown, signal?: AbortSignal) {
         const turn = helper?.turn ?? core.loop.current;
         const answer = async (): Promise<Answer> => {
-          if (!turn || turn.void) return "这一回合已经作废，什么都没做";
-          if (helper) { const why = helper.full(); if (why) return why; signal = signal ? AbortSignal.any([signal, helper.signal]) : helper.signal; }
-          else if (++turn.tools > MAX_TOOLS) return "这一回合用工具的次数到上限了，先收尾";
-          journal.add("call", { turn: turn.id, status: name, text: JSON.stringify(args) });
+          if (!turn || turn.void) return { status: "cancelled", text: "这一回合已经作废，什么都没做" };
+          if (helper) { const why = helper.full(); if (why) return { status: "failed", text: why }; signal = signal ? AbortSignal.any([signal, helper.signal]) : helper.signal; }
+          else if (++turn.tools > MAX_TOOLS) return { status: "failed", text: "这一回合用工具的次数到上限了，先收尾" };
           if (!helper) { turn.step = name; core.changed(); }
           // 先检查来源，再走只读、动态级别和派活等分支。命令的 level 是模型填的。
           const blocked = blockedByMail(turn, name);
-          if (blocked) return `没做：${blocked}`;
+          if (blocked) return { status: "failed", text: `没做：${blocked}` };
           turn.call = printOf(name, args as Record<string, unknown>);
           // 同一封信断了重来，一模一样的一步不再做第二遍。
           const before = core.loop.earlier(turn.mails).find(row => row.status === turn.call);
-          if (before) { turn.did.push(before.text); return `断开之前已经做过了，不用再做：${before.text}`; }
+          if (before) { turn.did.push(before.text); return { status: "skipped", text: `断开之前已经做过了，不用再做：${before.text}` }; }
           try { return await (atomic ? store.tx(() => work(args as Static<P>, turn)) : work(args as Static<P>, turn, signal)); } catch (error) {
-            if (error instanceof Refused) return `没做：${error.message}`;
+            if (error instanceof Refused) return { status: "failed", text: `没做：${error.message}` };
             throw error;
           }
         };
-        const got = await answer();
+        const got = await core.toolLog.run(turn, _id, name, args, answer, signal);
         const { text, images = [] } = typeof got === "string" ? { text: got } : got;
         core.options.onTool?.(name, args, text);
         return { content: [{ type: "text", text }, ...images], details: undefined };
@@ -345,8 +343,8 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     gate.obey(action, action.tidy?.(args) ?? args);
     saw(action, args, turn);
     // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
-    if (action.trace) { turn.did.push(action.trace(args, core.t)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
     const result = await action.run(args, "", signal, journal.log({ turn: turn.id, job: turn.job }));
+    if (action.trace && result.ok && !core.dead) { turn.did.push(action.trace(args, core.t)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
     if (result.ok && !result.going && !helper) noteReleaseRead(turn, action.name, args.command, result.text);
     return await core.jobs.carryOn(result, { todo: turn.todo, byOwner: byOwner(turn), turn: turn.id, job: turn.job, signal });
   };

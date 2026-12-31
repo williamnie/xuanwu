@@ -268,7 +268,7 @@ export class Loop {
     const resourceLoader = new DefaultResourceLoader({
       cwd: dir, agentDir: join(dir, "pi"), settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
       systemPrompt: front,
-      extensionFactories: [live, pi => {
+      extensionFactories: [live, this.core.toolLog.events(() => this.current), pi => {
         // 每次请求模型前，把最新一份眼前情况放在最后；旧的不留。
         pi.on("context", event => {
           const turn = this.current;

@@ -2,7 +2,7 @@ import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-/** 八张表，见设计 10.1。时间都是毫秒。流水只能追加，由触发器保证。 */
+/** 时间都是毫秒。流水只能追加，由触发器保证。 */
 const SCHEMA = `
 create table if not exists inbox (
   id integer primary key autoincrement,
@@ -72,12 +72,19 @@ create table if not exists journal (
   turn integer, action integer, grant_root integer, amount real,
   status text, text text not null default ''
 );
+-- call 行记录开始时间、名称和参数。大段返回值单放，普通流水和状态推送不携带正文。
+create table if not exists tool_results (
+  call_id integer primary key, status text not null, duration_ms integer, result text,
+  action_id integer, job text, images integer
+);
+create index if not exists journal_calls on journal(turn,id) where kind='call';
 create table if not exists memory (
   id integer primary key autoincrement,
   kind text not null,             -- habits 习惯页 | owner 关于主人的一小页 | fact 其他
   text text not null, source text not null, at integer not null
 );
 create index if not exists conversation_visible on conversation(at, id) where held=0;
+create index if not exists conversation_held_turn on conversation(turn) where held<>0;
 create index if not exists inbox_state on inbox(state, id);
 create index if not exists journal_action on journal(action);
 create index if not exists journal_grant on journal(grant_root, at);
