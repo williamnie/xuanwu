@@ -10,14 +10,17 @@ import { matterKey, recordFacts } from "./store.ts";
 import type { Judgment, MatterSnapshot, ReplyBinding } from "./contracts.ts";
 
 const m = mengHao();
-const { facts, snapshot, conversation } = mengHaoAt(m, m.facts[4].receivedAt);
+const { facts: all, snapshot, conversation } = mengHaoAt(m, m.facts[4].receivedAt);
+// 两份责任尚无主人答复，排除夹具中另一会话的“收到”，只改变草稿绑定。
+const facts = all.filter(f => f.nativeId !== "e2");
+const events = snapshot.events.filter(e => e.evidence.nativeId !== "e2");
 const req = snapshot.events[0].evidence;
 const delivery = snapshot.events[3].evidence;
 const target = conversation.original;
 const judge: Judgment = { choice: "attach", candidates: [snapshot.matterId],
   changes: [{ request: req, obligationId: "A", proposal: "deliver", purpose: "发布", evidence: [delivery] }],
   evidence: snapshot.events.map(e => e.evidence), reason: "核对部署", operations: [], next: { kind: "reply", reason: "告知结果" } };
-const state: MatterSnapshot = { ...snapshot, decidedSeq: snapshot.lastSeq, events: snapshot.events.map(e => ({ ...e, status: "processed" })), obligations: ["A","B"].map(id => ({
+const state: MatterSnapshot = { ...snapshot, lastSeq: events.length, decidedSeq: events.length, events: events.map((e, i) => ({ ...e, seq: i + 1, status: "processed" })), obligations: ["A","B"].map(id => ({
   id, request: req, deliverableKey: id, deliverable: "发布", responsibleKey: "owner", dueAt: null, beneficiary: target,
   progress: "pending", evidence: [], target: { environment: id === "A" ? "DEV" : "TEST" },
 })) };
@@ -35,7 +38,7 @@ test("R53 同一请求的两项交付只给明确绑定到已验收版本的 A �
   const decision = result.decision;
   const binding: ReplyBinding = { obligationId: "A", request: req, purpose: "notify", rev: 1,
     delivery, attemptRef: "fixture:attempt:1" };
-  const plan = (bindings?: ReplyBinding[]) => planReply(state, decision, { ...conversation,
+  const plan = (bindings?: ReplyBinding[]) => planReply(state, decision, { ...conversation, facts,
     draft: { text: "A 已经发到 DEV", target, basis: decision.basis, bindings } });
   expect(plan()).toMatchObject({ status: "clarify" });
   expect(plan([binding])).toMatchObject({ status: "draft", bindings: [binding] });
