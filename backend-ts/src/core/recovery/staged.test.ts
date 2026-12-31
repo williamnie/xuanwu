@@ -179,3 +179,47 @@ test("R55 主库与渠道快照不同步时不覆盖最新渠道游标", () => {
   const kept = new Database(path, { readonly: true });
   try { expect(kept.query("select value from meta where key='cursor'").values()).toEqual([["2"]]); } finally { kept.close(); }
 });
+
+test("R55 真正的 Hub 启动入口在封存标记前停下，核回原回执且过期旧授权失效后才可解除", async () => {
+  const where = setup(), now = Date.now();
+  const { epoch } = JSON.parse(where.apply({ mode: "freeze" }).stdout.toString());
+  const blocked = where.run(join(import.meta.dir, "../main.ts"), "hub", "--dir", where.dir);
+  expect(blocked.exitCode).not.toBe(0);
+  expect(blocked.stderr.toString()).toContain("暂停");
+  const db = where.db();
+  for (const [id, state] of [[1, "started"], [2, "unclear"], [3, "counting"]] as const) {
+    db.insert("grants", { id, kind: "once", state, action: "fake_send", created_at: 1, updated_at: 1, latest_at: 2 });
+    if (id !== 3) db.insert("journal", { kind: "start", action: id, at: 1 });
+  }
+  db.insert("journal", { kind: "receipt", action: 1, at: 2, status: "done" });
+  db.close();
+  const plan = { mode: "reconcile", epoch, expires: now + 60000 };
+  const audit = where.apply(plan);
+  expect(audit.exitCode).toBe(0);
+  expect(JSON.parse(audit.stdout.toString())).toMatchObject({ recovered: 1, expired: 1, unknown: [2] });
+  expect(where.apply({ ...plan, mode: "resume" }).exitCode).not.toBe(0);
+  const after = where.db();
+  expect(after.all("select state from grants order by id").map(r => r.state)).toEqual(["done", "unclear", "late"]);
+  after.insert("journal", { kind: "receipt", action: 2, at: 3, status: "failed" });
+  after.close();
+  expect(where.apply(plan).exitCode).toBe(0);
+  expect(where.apply({ ...plan, mode: "resume" }).exitCode).toBe(0);
+});
+
+test("R55 试升级故障只留下受保护的备份，源库版本和已提交的新证据不变", async () => {
+  const where = setup(), db = where.db();
+  db.run("update matter_schema set version=5");
+  db.run("create table old_matter_obligations (dummy text)");
+  db.insert("journal", { kind: "mark", text: "business-hold:J7", status: "paused-command", at: 1 });
+  db.close();
+  const { epoch } = JSON.parse(where.apply({ mode: "freeze" }).stdout.toString());
+  const args = { mode: "upgrade", epoch, expires: Date.now() + 60000 };
+  expect(where.apply(args).exitCode).not.toBe(0);
+  const current = new Database(join(where.dir, "xuanwu.db"), { readonly: true });
+  try {
+    expect(current.query("select version from matter_schema").values()).toEqual([[5]]);
+    expect(current.query("select status from journal").values()).toEqual([["paused-command"]]);
+  } finally { current.close(); }
+  const { requireNormalStartup } = await import("./staged.ts");
+  expect(() => requireNormalStartup(where.dir)).toThrow(/暂停/);
+});
