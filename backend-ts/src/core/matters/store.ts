@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Store } from "../db.ts";
-import { MATTER_VERSION, type Fact, type SourceOffset } from "./contracts.ts";
+import { MATTER_VERSION, type Fact, type SourceOffset, type Stream } from "./contracts.ts";
 
 // 独立迁移号，不占用主库 user_version。备份会按 rowid 遍历并脱敏所有 TEXT 列。
 const SOURCE_COLUMNS = `(
@@ -10,7 +10,7 @@ const SOURCE_COLUMNS = `(
   actor_key text not null, chat_key text, origin text not null, direction text, recipient_key text,
   occurred_at integer not null, received_at integer not null, ref text not null,
   unavailable text, analysis text not null default 'pending' check(analysis in ('pending','attached','ignored')),
-  event_key blob not null unique, identity_key blob not null
+  event_key blob not null unique, identity_key blob not null, scope_rev integer
 )`;
 const OFFSET_COLUMNS = `(
   source text not null, account_key text not null, object_key text not null,
@@ -18,11 +18,12 @@ const OFFSET_COLUMNS = `(
   stream_key blob primary key not null, position_key blob not null
 )`;
 const LINK_COLUMNS = `(
-  matter_id text not null references matters(id), entity_type text not null, entity_id text not null,
+  matter_id blob not null references matters(id), entity_type text not null, entity_id text not null,
   role text not null, from_rev integer not null, to_rev integer check(to_rev>=from_rev),
   entity_key blob not null, primary key(matter_id, entity_key, role, from_rev)
 )`;
 const SCHEMA = `
+create table if not exists matter_recovery (area text primary key not null);
 create table if not exists source_events ${SOURCE_COLUMNS};
 create index if not exists source_chat_time on source_events(source, account_key, chat_key, occurred_at, id);
 create index if not exists source_actor_time on source_events(source, account_key, actor_key, occurred_at, id);
@@ -34,14 +35,14 @@ create table if not exists source_inbox (
 create index if not exists source_inbox_reverse on source_inbox(inbox_id, source_id);
 create table if not exists source_offsets ${OFFSET_COLUMNS};
 create table if not exists matters (
-  id text primary key not null, goal text not null, rev integer not null default 1 check(rev>0),
+  id blob primary key not null, goal text not null, rev integer not null default 1 check(rev>0),
   state text not null default 'open' check(state in ('open','paused','closed','cancelled')),
   last_seq integer not null default 0, decided_seq integer not null default 0 check(decided_seq between 0 and last_seq),
   next_ref text, next_at integer, updated_at integer not null
 );
 create index if not exists matters_due on matters(state, next_at);
 create table if not exists matter_events (
-  matter_id text not null references matters(id), seq integer not null check(seq>0),
+  matter_id blob not null references matters(id), seq integer not null check(seq>0),
   source_id integer not null references source_events(id), kind text not null,
   basis_ref text not null, segment_id text, scope_rev integer,
   status text not null default 'pending' check(status in ('pending','processed','superseded')),
@@ -50,7 +51,7 @@ create table if not exists matter_events (
 create index if not exists matter_event_source on matter_events(source_id, matter_id);
 create index if not exists matter_pending on matter_events(matter_id, status, seq);
 create table if not exists matter_intents (
-  id integer primary key, matter_id text not null references matters(id), rev integer not null,
+  id integer primary key, matter_id blob not null references matters(id), rev integer not null,
   operation text not null, proposer_key text not null, source_id integer not null references source_events(id),
   segment_id text, before_scope text, after_scope text
 );
@@ -59,7 +60,7 @@ create table if not exists matter_links ${LINK_COLUMNS};
 create index if not exists matter_link_reverse on matter_links(entity_key, matter_id);
 create unique index if not exists matter_attempt_owner on matter_links(entity_key) where entity_type='attempt' and role='owner';
 create table if not exists matter_obligations (
-  matter_id text not null references matters(id), id text not null,
+  matter_id blob not null references matters(id), id text not null,
   request_id integer not null references source_events(id), segment_id text,
   beneficiary_key text not null, deliverable_key text not null, deliverable text not null,
   due_at integer, due_words text, responsible_key text not null, progress text not null,
@@ -68,7 +69,7 @@ create table if not exists matter_obligations (
 );
 create index if not exists matter_obligation_due on matter_obligations(beneficiary_key, progress, due_at);
 create table if not exists matter_relations (
-  id integer primary key, matter_id text not null references matters(id), related_id text not null references matters(id),
+  id integer primary key, matter_id blob not null references matters(id), related_id blob not null references matters(id),
   relation text not null, basis_ref text not null, created_event integer not null references source_events(id),
   revoked_event integer references source_events(id), check(matter_id<>related_id),
   unique(matter_id, related_id, relation, created_event)
@@ -102,7 +103,7 @@ function migrateSources(db: Store) {
   for (const row of rows.iterate()) {
     const { event_key, identity_key } = keys(row);
     const copied = db.run(`insert into source_events_v2 select id,source,account_key,kind,native_id,revision,
-      actor_key,chat_key,origin,direction,recipient_key,occurred_at,received_at,ref,unavailable,analysis,?,?
+      actor_key,chat_key,origin,direction,recipient_key,occurred_at,received_at,ref,unavailable,analysis,?,?,null
       from source_events where id=?`, event_key, identity_key, row.source_id);
     if (copied !== 1) throw new Error("事项来源记录未能完整迁移");
   }
@@ -137,11 +138,78 @@ function migrateLinks(db: Store) {
   db.sqlite.run("drop table matter_links; alter table matter_links_v3 rename to matter_links");
 }
 
+/** 事项外部编号始终按不透明字符串处理。所有表用同一二进制键，避免备份改写主外键。 */
+export function matterKey(id: string) {
+  required(id);
+  return digest("matter", id);
+}
+
+const hidden = (value: string | null) => !!value?.includes("[已隐藏]");
+type Area = "matter" | "source" | "stream" | "link";
+function checkRecovery(db: Store, area: Area) {
+  if (db.get("select 1 from matter_recovery where area=?", area)) {
+    throw new Error("旧备份缺少可核对的身份，请用原库重新生成备份后再写入");
+  }
+}
+
+// 老备份可能只留下脱敏占位符。若摘要也是占位符算出的，就没有可信身份。
+// 隔离这一类影子写入，不能把占位符当原件，更不能释放旧尝试的归属。旧收件与派单不受影响。
+function guardLegacyIdentities(db: Store) {
+  const block = (area: Area) => db.run("insert or ignore into matter_recovery(area) values(?)", area);
+  for (const row of db.sqlite.query<SourceFields & { event_key: Uint8Array; identity_key: Uint8Array }, []>(`
+    select * from source_events where instr(source,'[已隐藏]') or instr(account_key,'[已隐藏]')
+      or instr(native_id,'[已隐藏]') or instr(revision,'[已隐藏]') or instr(actor_key,'[已隐藏]')
+      or instr(chat_key,'[已隐藏]') or instr(recipient_key,'[已隐藏]') or instr(ref,'[已隐藏]')`).iterate()) {
+    const { event_key, identity_key } = keys(row);
+    const lostKey = [row.source, row.account_key, row.native_id, row.revision].some(hidden) && event_key.equals(row.event_key);
+    const lostIdentity = [row.actor_key, row.chat_key, row.recipient_key, row.ref].some(hidden) && identity_key.equals(row.identity_key);
+    if (lostKey || lostIdentity) { block("source"); break; }
+  }
+  type LegacyStream = { source: string; account_key: string; object_key: string; stream_key: Uint8Array };
+  for (const row of db.sqlite.query<LegacyStream, []>(`select * from source_offsets where instr(source,'[已隐藏]')
+    or instr(account_key,'[已隐藏]') or instr(object_key,'[已隐藏]')`).iterate()) {
+    if (digest(row.source, row.account_key, row.object_key).equals(row.stream_key)) { block("stream"); break; }
+  }
+  type LegacyLink = { entity_type: string; entity_id: string; entity_key: Uint8Array };
+  for (const row of db.sqlite.query<LegacyLink, []>(`select * from matter_links
+    where instr(entity_type,'[已隐藏]') or instr(entity_id,'[已隐藏]')`).iterate()) {
+    if (digest(row.entity_type, row.entity_id).equals(row.entity_key)) { block("link"); break; }
+  }
+  if (db.get("select 1 from matters where typeof(id)='text' and instr(id,'[已隐藏]')")) block("matter");
+}
+
+function migrateMatterIds(db: Store) {
+  // 只处理旧文本键，避免把已迁移的摘要再次编码。更新父表和所有引用在同一事务内完成。
+  db.sqlite.run("pragma defer_foreign_keys=on");
+  for (const [table, column] of [
+    ["matters", "id"], ["matter_events", "matter_id"], ["matter_intents", "matter_id"],
+    ["matter_links", "matter_id"], ["matter_obligations", "matter_id"],
+    ["matter_relations", "matter_id"], ["matter_relations", "related_id"],
+  ]) {
+    const rows = db.sqlite.query<{ rid: string; value: string }, []>(
+      `select cast(rowid as text) rid,${column} value from ${table} not indexed where typeof(${column})='text'`);
+    for (const row of rows.iterate()) {
+      db.run(`update ${table} set ${column}=? where rowid=?`, matterKey(row.value), row.rid);
+    }
+  }
+}
+
+function migrateScope(db: Store) {
+  if (!db.get("select 1 from pragma_table_info('source_events') where name='scope_rev'")) {
+    db.sqlite.run("alter table source_events add column scope_rev integer");
+  }
+  // 旧的未归属回执没有可信范围，保留 null，不能让第一次重投决定版本。
+  db.sqlite.run(`update source_events set scope_rev=(
+    select min(scope_rev) from matter_events where source_id=source_events.id
+    having min(scope_rev)=max(scope_rev) and count(scope_rev)=count(*)
+  ) where kind in ('delivery','draft','receipt') and scope_rev is null`);
+}
+
 export function createMatterStore(db: Store): void {
   db.tx(() => {
     db.sqlite.run("create table if not exists matter_schema (id integer primary key check(id=1), version integer not null)");
     const version = db.get("select version from matter_schema where id=1")?.version;
-    if (version !== undefined && version !== 1 && version !== 2 && version !== 3) throw new Error("当前程序不认识这版事项库");
+    if (version !== undefined && version !== 1 && version !== 2 && version !== 3 && version !== 4) throw new Error("当前程序不认识这版事项库");
     if (version === 1 || version === 2) {
       const exists = (name: string) => db.get("select 1 from sqlite_master where type='table' and name=?", name);
       if (version === 1 && exists("source_events")) migrateSources(db);
@@ -150,8 +218,12 @@ export function createMatterStore(db: Store): void {
     }
     // 早期库可能只有部分表，或已被标记为 v2。所有路径都补齐缺表和索引后才登记版本。
     db.sqlite.run(SCHEMA);
-    if (version === undefined) db.run("insert into matter_schema values(1,3)");
-    else if (version !== 3) db.run("update matter_schema set version=3 where id=1");
+    if (version !== 4) {
+      guardLegacyIdentities(db);
+      migrateMatterIds(db);
+      migrateScope(db);
+      db.run("insert into matter_schema values(1,4) on conflict(id) do update set version=4");
+    }
   });
 }
 
@@ -166,16 +238,38 @@ function required(...values: string[]) {
   if (values.some(value => !value?.trim())) throw new Error("缺少稳定来源或编号，等核实后再记");
 }
 
+function savedOffset(db: Store, stream: Buffer) {
+  checkRecovery(db, "stream");
+  return db.get<{ cursor: string | null; gap: string | null; covered_through: number | null; position_key: Uint8Array }>(
+    "select cursor,gap,position_key,covered_through from source_offsets where stream_key=?", stream);
+}
+
+/** null 表示必须从来源起点重扫。来源键由渠道提供，绝不拿备份里脱敏后的文本当游标。 */
+export function readSourceOffset(db: Store, { source, accountKey, objectKey }: Stream): SourceOffset | null {
+  required(source, accountKey, objectKey);
+  const saved = savedOffset(db, digest(source, accountKey, objectKey));
+  if (!saved || hidden(saved.cursor) || hidden(saved.gap)) return null;
+  return { source, accountKey, objectKey, cursor: saved.cursor, coveredThrough: saved.covered_through, gap: saved.gap };
+}
+
 function advance(db: Store, { previous, next }: OffsetChange) {
   const { source, accountKey, objectKey, cursor, coveredThrough, gap } = next;
   required(source, accountKey, objectKey);
+  if (previous && (previous.source !== source || previous.accountKey !== accountKey || previous.objectKey !== objectKey)) {
+    throw new Error("前后游标不属于同一来源、账号和对象");
+  }
+  if (hidden(cursor) || hidden(gap) || (previous && (hidden(previous.cursor) || hidden(previous.gap)))) {
+    throw new Error("游标已脱敏，请从来源起点重扫");
+  }
   const stream = digest(source, accountKey, objectKey);
-  const saved = db.get("select position_key,covered_through from source_offsets where stream_key=?", stream);
-  const matches = (offset: SourceOffset | null) => offset === null ? !saved
-    : offset.source === source && offset.accountKey === accountKey && offset.objectKey === objectKey
-      && !!saved && saved.covered_through === offset.coveredThrough && digest(offset.cursor, offset.gap).equals(saved.position_key);
-  if (matches(next)) return;
-  if (!matches(previous) || (saved?.covered_through != null && (coveredThrough === null || coveredThrough < saved.covered_through))) {
+  const saved = savedOffset(db, stream);
+  const matches = (offset: SourceOffset) => !!saved && saved.covered_through === offset.coveredThrough
+    && digest(offset.cursor, offset.gap).equals(saved.position_key);
+  // 只允许在进度确实不可读时用首次扫描重建。首批和新进度一起提交，途中失败仍可从头再读。
+  const rescan = previous === null && saved && (hidden(saved.cursor) || hidden(saved.gap));
+  if (!rescan && matches(next)) return;
+  if (!rescan && ((previous === null ? !!saved : !matches(previous))
+    || (saved?.covered_through != null && (coveredThrough === null || coveredThrough < saved.covered_through)))) {
     throw new Error("来源进度已变化，请按最新位置重读");
   }
   db.run(`insert into source_offsets(source,account_key,object_key,cursor,covered_through,gap,stream_key,position_key)
@@ -195,24 +289,31 @@ function sourceId(db: Store, fact: Fact) {
     origin, direction: kind === "chat" ? fact.direction : null, recipient_key: kind === "chat" ? fact.recipientKey : null, ref,
   };
   const { event_key, identity_key } = keys(fields);
-  const prior = db.get("select id,identity_key from source_events where event_key=?", event_key);
+  const scoped = kind === "delivery" || kind === "draft" || kind === "receipt";
+  const scope = scoped ? fact.rev : null;
+  if (scoped && (scope === null || !Number.isSafeInteger(scope) || scope < 1)) {
+    throw new Error("缺少可信的事项范围版本");
+  }
+  const prior = db.get("select id,identity_key,scope_rev from source_events where event_key=?", event_key);
   if (prior) {
     if (!identity_key.equals(prior.identity_key)) throw new Error("同一来源的身份或原件引用不一致");
+    if (prior.scope_rev !== scope) throw new Error("原件的事项版本不一致或无法核实");
     return Number(prior.id);
   }
   return db.insert("source_events", {
-    ...fields, event_key, identity_key, occurred_at: occurredAt, received_at: receivedAt, unavailable: fact.unavailable,
+    ...fields, event_key, identity_key, scope_rev: scope, occurred_at: occurredAt, received_at: receivedAt, unavailable: fact.unavailable,
   });
 }
 
 function attach(db: Store, matter: NonNullable<ReceiveOptions["matter"]>, id: number, fact: Fact) {
   required(matter.id, matter.goal);
-  db.run("insert into matters(id,goal,updated_at) values(?,?,?) on conflict(id) do nothing", matter.id, matter.goal, fact.receivedAt);
+  const key = matterKey(matter.id);
+  db.run("insert into matters(id,goal,updated_at) values(?,?,?) on conflict(id) do nothing", key, matter.goal, fact.receivedAt);
   const inserted = db.run(`insert into matter_events(matter_id,seq,source_id,kind,basis_ref,scope_rev)
-    select m.id,m.last_seq+1,s.id,s.kind,s.ref,? from matters m join source_events s on s.id=? where m.id=?
-    on conflict(matter_id,source_id) do nothing`, "rev" in fact ? fact.rev : null, id, matter.id);
+    select m.id,m.last_seq+1,s.id,s.kind,s.ref,s.scope_rev from matters m join source_events s on s.id=? where m.id=?
+    on conflict(matter_id,source_id) do nothing`, id, key);
   if (!inserted) return;
-  db.run("update matters set last_seq=last_seq+1, updated_at=max(updated_at,?) where id=?", fact.receivedAt, matter.id);
+  db.run("update matters set last_seq=last_seq+1, updated_at=max(updated_at,?) where id=?", fact.receivedAt, key);
   db.run("update source_events set analysis='attached' where id=?", id);
 }
 
@@ -224,6 +325,8 @@ function attach(db: Store, matter: NonNullable<ReceiveOptions["matter"]>, id: nu
 export function recordFacts(db: Store, facts: readonly Fact[], { matter, inboxIds, offset }: ReceiveOptions = {}): number[] {
   // Store.tx 嵌套时复用外层事务。这里让 Bun 在已有事务内建立保存点，外层捕获异常也不会留下半批。
   return db.sqlite.transaction(() => {
+    checkRecovery(db, "source");
+    if (matter) checkRecovery(db, "matter");
     for (const mail of inboxIds ?? []) {
       if (!db.get("select 1 from inbox where id=?", mail)) throw new Error("找不到对应的信");
     }
@@ -248,9 +351,12 @@ type Link = { type: string; entityId: string; role: string; fromRev: number };
 export function linkMatter(db: Store, matterId: string, link: Link) {
   required(matterId, link.type, link.entityId, link.role);
   db.tx(() => {
-    if (!db.get("select 1 from matters where id=?", matterId)) throw new Error("找不到要关联的事项");
+    checkRecovery(db, "matter");
+    checkRecovery(db, "link");
+    const key = matterKey(matterId);
+    if (!db.get("select 1 from matters where id=?", key)) throw new Error("找不到要关联的事项");
     db.run(`insert into matter_links(matter_id,entity_type,entity_id,role,from_rev,entity_key) values(?,?,?,?,?,?)
       on conflict(matter_id,entity_key,role,from_rev) do nothing`,
-      matterId, link.type, link.entityId, link.role, link.fromRev, digest(link.type, link.entityId));
+      key, link.type, link.entityId, link.role, link.fromRev, digest(link.type, link.entityId));
   });
 }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { snapshot } from "../backup/snapshot.ts";
 import { Store } from "../db.ts";
 import { MATTER_VERSION, type SourceOffset } from "../matters/contracts.ts";
-import { linkMatter, recordFacts } from "../matters/store.ts";
+import { linkMatter, matterKey, readSourceOffset, recordFacts } from "../matters/store.ts";
 import { chatBench } from "../packages/chatBench.ts";
 import { openShop, TASK } from "../packages/delivery/shopFixture.ts";
 import { mengHao, mengHaoAt } from "./mengHao.ts";
@@ -76,7 +76,7 @@ test("R14 重启、恢复后重复投递，序号、关联、未决和已处理�
     linkMatter(db, matter.id, { type: "attempt", entityId: "fixture:attempt:1", role: "owner", fromRev: 1 });
   };
   const rows = () => db.all(`select e.seq,s.native_id,e.status from matter_events e
-    join source_events s on s.id=e.source_id where e.matter_id='M1' order by seq`);
+    join source_events s on s.id=e.source_id where e.matter_id=? order by seq`, matterKey(matter.id));
   recordFacts(db, sample.facts.slice(0, 6), { matter });
   expect(rows().map(r => r.native_id)).toEqual(["e1", "e2", "g1", "ci1", "draft1"]);
   db.close();
@@ -113,7 +113,7 @@ test("来源键分账号和修订，合批信多对多，迟到的旧尝试只�
   recordFacts(db, [duplicate], { inboxIds: [first, second] });
   expect(db.all("select * from source_inbox")).toHaveLength(3);
   recordFacts(db, [request, response, { ...request, accountKey: "other" }, { ...request, revision: "2" }], { matter });
-  db.run("update matters set rev=2,goal='B' where id='M1'");
+  db.run("update matters set rev=2,goal='B' where id=?", matterKey(matter.id));
   recordFacts(db, [deployed, duplicate], { matter });
   expect(db.all("select * from source_events")).toHaveLength(5);
   expect(db.all("select * from source_events where analysis='pending'")).toHaveLength(0);
@@ -350,14 +350,13 @@ for (const ids of [[maskedA], [maskedA, maskedB]]) test(`R14 ${ids.length} 个�
   expect(db.all("pragma foreign_key_check")).toEqual([]);
 });
 
-test("R14 冷启动只拿恢复库与来源标识，重扫旧页、补齐漏项、断点继续，不使用脱敏占位符", async () => {
+test("R14 冷启动只拿恢复库与来源标识，重扫旧页、补齐漏项、断点继续，不使用脱敏占位符", () => {
   const dir = start();
   const stream = { source: request.source, accountKey: request.accountKey, objectKey: "chat" };
   recordFacts(db, [request, notified], { matter, offset: { previous: null, next: { ...stream,
     coveredThrough: notified.receivedAt, gap: null, cursor: maskedB } } });
   db.run("update matter_events set status='processed' where seq=1");
   restore(dir);
-  const { readSourceOffset } = await import("../matters/store.ts");
   expect(readSourceOffset(db, stream)).toBeNull();
   const deliver = (facts: typeof sample.facts, cursor: string) => recordFacts(db, facts, { matter, offset: {
     previous: readSourceOffset(db, stream),
