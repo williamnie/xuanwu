@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { snapshot } from "../backup/snapshot.ts";
 import { Store } from "../db.ts";
-import { MATTER_VERSION, type SourceOffset } from "../matters/contracts.ts";
+import { MATTER_VERSION, type Fact, type SourceOffset } from "../matters/contracts.ts";
 import { linkMatter, matterKey, readSourceOffset, recordFacts } from "../matters/store.ts";
 import { chatBench } from "../packages/chatBench.ts";
 import { openShop, TASK } from "../packages/delivery/shopFixture.ts";
@@ -465,10 +465,85 @@ for (const version of [3, 4]) test(`v${version} 历史关联上的版本即使�
     expect(db.get("select legacy_scope_rev from matter_events where seq=2")).toEqual({ legacy_scope_rev: 2 });
     expect(db.get("select last_seq,decided_seq from matters")).toEqual({ last_seq: 2, decided_seq: 1 });
     for (const rev of [1, 2]) {
-      expect(() => recordFacts(db, [response, { ...deployed, rev }], { matter })).toThrow();
-      expect(() => recordFacts(db, [{ ...unknown, rev }], { matter })).toThrow();
+      expect(recordFacts(db, [{ ...deployed, rev }, { ...unknown, rev }], { matter })).toEqual([2, 3]);
     }
     expect(db.all("select * from source_events")).toHaveLength(3);
+    expect(db.all("select scope_rev,analysis from source_events where kind='delivery' order by id")).toEqual([
+      { scope_rev: null, analysis: "attached" }, { scope_rev: null, analysis: "pending" },
+    ]);
+    expect(db.all("select seq from matter_events order by seq")).toEqual([{ seq: 1 }, { seq: 2 }]);
     expect(db.all("pragma foreign_key_check")).toEqual([]);
   }
+});
+
+type ScopedFact = Extract<Fact, { rev: number }>;
+function scopedSamples(): ScopedFact[] {
+  if (deployed.kind !== "delivery" || failed.kind !== "draft") throw new Error("缺少交付或草稿样例");
+  return [deployed, failed, { ...failed, kind: "receipt", state: "unknown", actionRef: "fixture:send:1" }];
+}
+
+for (const sample of scopedSamples()) test(`R14 v4 脱敏恢复：旧 ${sample.kind} 只去重，新证据随游标提交，重启可重扫和续读`, () => {
+  const dir = start();
+  const stream = { source: sample.source, accountKey: sample.accountKey, objectKey: sample.kind };
+  const old = { ...sample, nativeId: maskedA, ref: "fixture:" + maskedA };
+  const fresh = { ...sample, nativeId: "fresh", ref: "fixture:fresh", rev: 2 };
+  const later = { ...fresh, nativeId: "later", ref: "fixture:later" };
+  const next = { ...stream, cursor: "page-1", coveredThrough: 20, gap: null };
+  const last = { ...next, cursor: "page-2", coveredThrough: 30 };
+  // 还原 v4 落盘结构后走真实备份与恢复，升级前已经看不到原编号、引用和游标。
+  db.sqlite.run(`drop view matter_refs;
+    alter table source_events drop column legacy_scope_rev;
+    alter table matter_events drop column legacy_scope_rev;
+    update matter_schema set version=4`);
+  recordFacts(db, [old], { matter, offset: { previous: null, next: { ...next, cursor: maskedB, coveredThrough: 40 } } });
+  db.run("update matter_events set status='processed'");
+  db.run("update matters set decided_seq=1");
+  restore(dir);
+  expect(db.get("select version from matter_schema")?.version).toBe(5);
+  expect(db.get("select native_id,ref from source_events")).toEqual({ native_id: "[已隐藏]", ref: "fixture:[已隐藏]" });
+  expect(readSourceOffset(db, stream)).toBeNull();
+  const mail = db.insert("inbox", { who: "result", name: "fixture", channel: "demo", said_at: 1, received_at: 1, body: "重扫" });
+  const target = { id: "M2", goal: "新的事项" };
+  const batch = { matter: target, inboxIds: [mail], offset: { previous: null, next } };
+  const reopen = () => { db.close(); db = new Store(join(dir, "xuanwu.db")); };
+  const state = () => ["source_events", "source_inbox", "matter_events", "matters", "source_offsets"]
+    .map(table => db.all(`select * from ${table} order by rowid`));
+  const before = state();
+  for (const conflict of [{ ...old, actorKey: "P2" }, { ...old, ref: "fixture:" + maskedB }]) {
+    expect(() => recordFacts(db, [fresh, conflict], batch)).toThrow("身份或原件");
+    expect(state()).toEqual(before);
+  }
+  reopen();
+  const replay = () => recordFacts(db, [{ ...old, rev: 9 }, fresh, old], batch);
+  expect(replay()).toEqual([1, 2, 1]);
+  expect(readSourceOffset(db, stream)).toEqual(next);
+  expect(db.all("select goal,last_seq,decided_seq from matters order by rowid")).toEqual([
+    { goal: matter.goal, last_seq: 1, decided_seq: 0 }, { goal: target.goal, last_seq: 1, decided_seq: 0 },
+  ]);
+  expect(db.all("select source_id from source_inbox")).toEqual([{ source_id: 2 }]);
+  const committed = state();
+  reopen();
+  expect(recordFacts(db, [old], { matter: { id: "M3", goal: "不应新建" }, inboxIds: [mail] })).toEqual([1]);
+  expect(replay()).toEqual([1, 2, 1]);
+  expect(replay()).toEqual([1, 2, 1]);
+  expect(state()).toEqual(committed);
+  const resume = () => ({ ...batch, offset: { previous: readSourceOffset(db, stream), next: last } });
+  expect(() => recordFacts(db, [old, later, { ...fresh, rev: 3 }], resume())).toThrow("版本");
+  expect(state()).toEqual(committed);
+  reopen();
+  expect(recordFacts(db, [old, fresh, later], resume())).toEqual([1, 2, 3]);
+  reopen();
+  expect(readSourceOffset(db, stream)).toEqual(last);
+  expect(db.all("select source_id from source_inbox order by source_id")).toEqual([{ source_id: 2 }, { source_id: 3 }]);
+  expect(db.all("select id,scope_rev,legacy_scope_rev from source_events order by id")).toEqual([
+    { id: 1, scope_rev: null, legacy_scope_rev: 1 }, { id: 2, scope_rev: 2, legacy_scope_rev: null },
+    { id: 3, scope_rev: 2, legacy_scope_rev: null },
+  ]);
+  expect(db.all(`select goal,seq,source_id,scope_rev,legacy_scope_rev,status from matter_events
+    join matters on matters.id=matter_id order by source_id`)).toEqual([
+    { goal: matter.goal, seq: 1, source_id: 1, scope_rev: null, legacy_scope_rev: 1, status: "pending" },
+    { goal: target.goal, seq: 1, source_id: 2, scope_rev: 2, legacy_scope_rev: null, status: "pending" },
+    { goal: target.goal, seq: 2, source_id: 3, scope_rev: 2, legacy_scope_rev: null, status: "pending" },
+  ]);
+  expect(db.all("pragma foreign_key_check")).toEqual([]);
 });
