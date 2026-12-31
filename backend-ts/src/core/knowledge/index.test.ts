@@ -130,3 +130,15 @@ test("R20 主人纠正替代旧推断，按稳定身份隔离，同名人和外�
   await b.reboot();
   expect(knowledgeLines(b.core, await b.turn("owner", "张三"))).toEqual([]);
 });
+
+test("R20 只按同一稳定账号、同一会话查历史，不能用同名人或另一个群补齐，也不重复本轮", async () => {
+  b = await bench();
+  const { knowledgeLines } = await import("./index.ts");
+  const origin = { who: "other" as const, name: "张三", sender: "fake:张三", channel: "工作单聊" };
+  for (const extra of [{ body: "邀请码 无权一", sender: "fake:other" }, { body: "邀请码 无权二", channel: "另一个群" },
+    { body: "邀请码 可以回读" }]) b.core.inbox.put({ ...origin, ...extra });
+  const turn = await b.turn("other", "邀请码 这次的提问");
+  const found = knowledgeLines(b.core, turn, "邀请码").join("");
+  expect(found).toContain("张三（工作单聊）：邀请码 可以回读");
+  expect(found).not.toMatch(/无权|这次的提问/);
+});
