@@ -283,6 +283,41 @@ test("P2-9 & P0: 网页区分排队/整理/重建/模型/工具等待阶段，�
   expect(pageTs).toContain("contextStatusText");
 });
 
+test("P0: 网页超长消息重试旁提供「取消超长消息」入口（中英文精确命令），仅走 /api/say 不放行动作", async () => {
+  const actions: string[] = [];
+  const convMod = await runModule<{
+    conversation: (
+      report: (e: string) => void,
+      retryHeld?: () => Promise<unknown>,
+      discardHeld?: () => Promise<unknown>,
+    ) => { root: FakeElement; show(s: State): void };
+  }>("conversation.ts", async () => Response.json({ days: [], more: false }));
+  const conv = convMod.conversation(
+    () => {},
+    async () => { actions.push("retry"); },
+    async () => { actions.push("discard"); },
+  );
+  conv.show(makeState({ heldInputCount: 1 }));
+  expect(conv.root.all().some(n => n.name === "button" && n.textContent === "重试超长消息")).toBe(true);
+  const discardBtn = conv.root.all().find(n => n.name === "button" && n.textContent === "取消超长消息");
+  expect(discardBtn).toBeTruthy();
+  await discardBtn!.onclick!();
+  expect(actions).toEqual(["discard"]);
+
+  conv.show(makeState({ heldInputCount: 0 }));
+  expect(conv.root.all().some(n => n.name === "button" && n.textContent === "取消超长消息")).toBe(false);
+
+  // 核对中英文精确命令以及 page.ts 接线。
+  const { followup: zhFollowup } = await import("./zhFollowup.ts");
+  const { followup: enFollowup } = await import("./enFollowup.ts");
+  expect((zhFollowup as Record<string, string>).retryHeldCommand).toBe("重试超长消息");
+  expect((enFollowup as Record<string, string>).retryHeldCommand).toBe("retry oversized messages");
+  expect((zhFollowup as Record<string, string>).discardHeldCommand).toBe("取消超长消息");
+  expect((enFollowup as Record<string, string>).discardHeldCommand).toBe("discard oversized messages");
+  const pageTs = readFileSync(new URL("./page.ts", import.meta.url), "utf8");
+  expect(pageTs).toContain("discardHeldCommand");
+});
+
 test("回归(1): 委托生成的普通待办不跳转 followup/:id（避免非 watch 404），改为定位到首页待办 focus/T:id", async () => {
   const navigated: string[] = [];
   const correctionMod = await runModule<{

@@ -467,3 +467,58 @@ test("R47 & P0: 桌宠展示后台阶段状态 state_text 并在超长消息暂�
   await retryBtn.onclick();
   expect(h.calls.some(([name, text]) => name === "Say" && text === "重试超长消息")).toBe(true);
 });
+
+test("P0: 桌宠在超长消息重试旁提供「取消超长消息」入口（中英文精确命令），仅走主人发言不放行动作，取消后收起入口", async () => {
+  const noticeMsg = {
+    id: "m-over",
+    type: "message",
+    role: "xuanwu",
+    at: "2026-12-31T10:00:00Z",
+    text: "这一条太长，这个模型一次装不下。我没有只看半截，整条先收着，还没看，正在倒数的动作也先按住。",
+  };
+  const h = makePetHarness({
+    stateOverrides: {
+      activeReplyId: "m-over",
+      items: new Map([["m-over", noticeMsg]]),
+    },
+  });
+
+  // 1) 中文：回复气泡与历史面板都在重试旁提供「取消超长消息」，点击仅走 Say("取消超长消息")，不触发任何放行。
+  h.renderBubble("reply", { activeReply: noticeMsg });
+  expect(h.allButtons().some(b => b.textContent === "重试超长消息")).toBe(true);
+  const discardBtn = h.allButtons().find(b => b.textContent === "取消超长消息");
+  expect(discardBtn).toBeTruthy();
+  await discardBtn.onclick();
+  expect(h.calls.some(([name, text]) => name === "Say" && text === "取消超长消息")).toBe(true);
+  expect(h.calls.some(([name]) => name === "Decide" || name === "Approve" || name === "Cancel")).toBe(false);
+
+  h.renderBubble("history", {});
+  expect(h.allButtons().some(b => b.textContent === "重试超长消息")).toBe(true);
+  expect(h.allButtons().some(b => b.textContent === "取消超长消息")).toBe(true);
+
+  // 2) 英文环境：使用精确命令 "discard oversized messages" / "retry oversized messages"。
+  const hEn = makePetHarness({
+    stateOverrides: {
+      activeReplyId: "m-over",
+      status: { waiting: 0, running: 0, language: "en" },
+      items: new Map([["m-over", noticeMsg]]),
+    },
+  });
+  hEn.renderBubble("reply", { activeReply: noticeMsg });
+  expect(hEn.allButtons().some(b => b.textContent === "Retry oversized messages")).toBe(true);
+  const discardEn = hEn.allButtons().find(b => b.textContent === "Discard oversized messages");
+  expect(discardEn).toBeTruthy();
+  await discardEn.onclick();
+  expect(hEn.calls.some(([name, text]) => name === "Say" && text === "discard oversized messages")).toBe(true);
+
+  // 3) 收到取消确认后，历史面板不再显示暂存超长消息操作。
+  h.state.items.set("m-done", {
+    id: "m-done",
+    type: "message",
+    role: "xuanwu",
+    at: "2026-12-31T10:01:00Z",
+    text: "已取消 1 条超长消息。",
+  });
+  h.renderBubble("history", {});
+  expect(h.allButtons().some(b => b.textContent === "取消超长消息" || b.textContent === "重试超长消息")).toBe(false);
+});

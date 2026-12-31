@@ -458,6 +458,37 @@ test("P2-9 & P0: 桌面工作台时间线区分排队/整理/重建/模型/工�
   expect(chatTs).toContain("retryHeldCommand");
 });
 
+test("P0: 桌面工作台超长消息重试旁提供「取消超长消息」入口，仅走 /api/say 不放行动作", async () => {
+  const actions: string[] = [];
+  const { exports: historyMod } = await loadInBrowser<{
+    timeline: (
+      go: (r: string) => void,
+      retryHeld?: () => Promise<unknown>,
+      discardHeld?: () => Promise<unknown>,
+    ) => { root: FakeElement; show(s: State, day: string, hit?: number): void };
+  }>(
+    new URL("./history.ts", import.meta.url).pathname,
+    async () => Response.json({ days: [], more: false, talk: [] }),
+  );
+  const tl = historyMod.timeline(
+    () => {},
+    async () => { actions.push("retry"); },
+    async () => { actions.push("discard"); },
+  );
+  tl.show(makeState({ heldInputCount: 1 }), "2026-12-31");
+  expect(tl.root.all().some(n => n.name === "button" && n.textContent === "重试超长消息")).toBe(true);
+  const discardBtn = tl.root.all().find(n => n.name === "button" && n.textContent === "取消超长消息");
+  expect(discardBtn).toBeTruthy();
+  await discardBtn!.onclick!();
+  expect(actions).toEqual(["discard"]);
+
+  tl.show(makeState({ heldInputCount: 0 }), "2026-12-31");
+  expect(tl.root.all().some(n => n.name === "button" && n.textContent === "取消超长消息")).toBe(false);
+
+  const chatTs = readFileSync(new URL("./chat.ts", import.meta.url), "utf8");
+  expect(chatTs).toContain("discardHeldCommand");
+});
+
 test("回归(3): 桌面抽屉在后台文字变化或新增卡片时保留待决定草稿，且打开后台不误将新决定标成已看", async () => {
   const { exports: summaryUi } = await loadInBrowser<Record<string, unknown>>(
     new URL("./chatSummary.ts", import.meta.url).pathname,

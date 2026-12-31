@@ -14,6 +14,7 @@ import 'package:xuanwu_mobile/data/owner_todo_repository.dart';
 import 'package:xuanwu_mobile/data/s6_subject_repository.dart';
 import 'package:xuanwu_mobile/data/thread_decision_guard.dart';
 import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
+import 'package:xuanwu_mobile/l10n/l10n.dart';
 import 'package:xuanwu_mobile/state/assistant_name.dart';
 import 'package:xuanwu_mobile/state/feed_state.dart';
 import 'package:xuanwu_mobile/state/owner_todo_state.dart';
@@ -749,11 +750,76 @@ void main() {
     await tester.pumpAndSettle();
     expect(spoken, contains('重试超长消息'));
   });
+
+  testWidgets('P0：手机端在超长消息重试旁提供「取消超长消息」入口（中英文精确命令），仅走主人发言不放行动作，取消后隐藏', (tester) async {
+    final spoken = <String>[];
+    final decided = <String>[];
+    final notice = const MessageItem(
+      id: 'c20',
+      at: '2026-12-31T10:09:00Z',
+      speaker: Speaker.xuanwu,
+      text: '这一条太长，这个模型一次装不下。我没有只看半截，整条先收着，还没看，正在倒数的动作也先按住。',
+    );
+    final repo = _SayCaptureRepo(
+      FeedPage(
+        items: [notice],
+        status: const AppStatus(waiting: 0, running: 0, subjectsVersion: 'sv-discard'),
+      ),
+      spoken,
+      decided: decided,
+    );
+
+    await pumpThread(
+      tester,
+      repo,
+      overrides: [voiceControllerProvider.overrideWith(SilentVoice.new)],
+    );
+
+    final retryBar = find.byKey(const ValueKey('held-oversize-retry-bar'));
+    expect(retryBar, findsOneWidget);
+    expect(find.descendant(of: retryBar, matching: find.text('重试超长消息')), findsOneWidget);
+    final discardZh = find.descendant(of: retryBar, matching: find.text('取消超长消息'));
+    expect(discardZh, findsOneWidget);
+    await tester.tap(discardZh);
+    await tester.pumpAndSettle();
+    expect(spoken, ['取消超长消息']);
+    expect(decided, isEmpty);
+
+    // 切换英文后使用精确命令 "discard oversized messages"。
+    final prevLang = appLanguage.value;
+    addTearDown(() => appLanguage.value = prevLang);
+    appLanguage.value = 'en-US';
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: retryBar, matching: find.text('Retry oversized messages')), findsOneWidget);
+    final discardEn = find.descendant(of: retryBar, matching: find.text('Discard oversized messages'));
+    expect(discardEn, findsOneWidget);
+    await tester.tap(discardEn);
+    await tester.pumpAndSettle();
+    expect(spoken.last, 'discard oversized messages');
+    expect(decided, isEmpty);
+
+    // 收到取消回执或英文回执后，hasHeldOversizeMessage 立即归零。
+    expect(
+      hasHeldOversizeMessage([
+        notice,
+        const MessageItem(id: 'c21', at: '2026-12-31T10:10:00Z', speaker: Speaker.xuanwu, text: '已取消 1 条超长消息。'),
+      ]),
+      isFalse,
+    );
+    expect(
+      hasHeldOversizeMessage([
+        notice,
+        const MessageItem(id: 'c22', at: '2026-12-31T10:10:00Z', speaker: Speaker.xuanwu, text: 'Discarded 1 held messages.'),
+      ]),
+      isFalse,
+    );
+  });
 }
 
 class _SayCaptureRepo extends DemoFeedRepository implements FeedConnectivity {
-  _SayCaptureRepo(FeedPage page, this.spoken) : super(page: page);
+  _SayCaptureRepo(FeedPage page, this.spoken, {this.decided}) : super(page: page);
   final List<String> spoken;
+  final List<String>? decided;
   @override
   final ValueNotifier<bool> online = ValueNotifier(true);
 
@@ -763,5 +829,11 @@ class _SayCaptureRepo extends DemoFeedRepository implements FeedConnectivity {
   @override
   Future<void> say(String text, {AppCard? card}) async {
     spoken.add(text);
+  }
+
+  @override
+  Future<void> decide(AppCard card, CardDecisionRequest request) async {
+    decided?.add('${card.id}:${request.decision.name}');
+    return super.decide(card, request);
   }
 }
