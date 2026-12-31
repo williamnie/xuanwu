@@ -116,3 +116,46 @@ test("参数和结果脱敏，正文只按需读取，保留图片数量和空�
   expect(JSON.stringify(lab!.core.store.all("select text from journal where kind='call'"))).not.toContain("sensitive-arg");
   expect(JSON.stringify(lab!.core.store.all("select * from tool_results"))).not.toContain("sensitive-result");
 });
+
+test("回执丢失先显示未知，事后查证改成成功且保留工具原始返回", async () => {
+  const web = await openWeb([uses(call("check_fixture", {})), say("暂时没有回执。"), uses(call("check_action", { id: "A1" })), say("已核实。")]);
+  lab!.core.plug({ id: "recheck", actions: [{ name: "check_fixture", description: "测试", level: "change", waits: true,
+    params: Type.Object({}), preview: () => "测试回执",
+    async run() { throw new Error("模拟断线"); }, async check() { return "done"; } }] });
+  const first = await answer(web);
+  const missed = await detail(web, first, 0);
+  expect(missed.status).toBe("unknown");
+  expect(missed.result).toContain("模拟断线");
+  await web.post("say", { text: "再查一下" });
+  await web.until(s => s.talk.filter(row => row.how === "reply").length === 2);
+  const after = await detail(web, first, 0);
+  expect(after.status).toBe("success");
+  expect(after.result).toBe(missed.result);
+  expect(after.receipt).toContain("确实做成了");
+});
+
+test("旧摘要不泄露敏感字段，工具详情在同回合还有未汇报内容时不可读", async () => {
+  const web = await openWeb();
+  const { store, journal, clock } = lab!.core;
+  const text = "检查 --token secret-fixture";
+  const line = store.insert("conversation", { at: clock.now(), turn: 76, how: "proactive", text: "进展", channel: "主动", did: JSON.stringify([text]) });
+  store.insert("conversation", { at: clock.now(), turn: 76, how: "proactive", text: "明天再报", channel: "主动", held: 1 });
+  const callId = journal.add("call", { turn: 76, status: "run_command", text: JSON.stringify({ command: text }) });
+  journal.add("did", { turn: 76, text });
+  const state = await web.state();
+  expect(state.talk.find(l => l.id === line)?.tools).toBeUndefined();
+  expect(JSON.stringify(state)).not.toContain("secret-fixture");
+  expect((await web.get(path(line, callId))).status).toBe(404);
+});
+
+test("已取消和未确认的动作不记成功，重开中枢后仍能按相同编号读详情", async () => {
+  const web = await openWeb([uses(call("deploy_production", { project: "项目甲", version: "1" })), say("等待执行。")]);
+  const line = await answer(web);
+  const first = await detail(web, line, 0);
+  expect(first.status).toBe("pending");
+  await web.post("cancel", { ref: "A1" });
+  await web.stop();
+  const again = await openWeb([], web.dir);
+  const after = await detail(again, line, 0);
+  expect(after).toMatchObject({ id: first.id, status: "cancelled", result: first.result, args: first.args, durationMs: first.durationMs });
+});
