@@ -587,3 +587,11 @@ test("R27 只有意见副本没有这次执行回执，重启不能恢复已验�
   await opened.reboot();
   expect(opened.core.changes!.forJob(1)?.phase).toBe("blocked");
 }, 15000);
+
+test("R39 带着附件说再看看：只复核，不派作者返工", async () => {
+  const { core, opened, starts } = await heldIssue(), turn = await opened.turn("owner", "再看看 1");
+  turn.mails[0].files = JSON.stringify([{ id: "f", name: "要求.txt" }]);
+  const got = await buildTools(core).find(t => t.name === "recheck_issue_review")!.execute("r", { issue: 1 } as never, undefined, undefined, undefined as never);
+  expect((got.content[0] as { text: string }).text).toContain("这次只读，不派作者");
+  expect(starts).toHaveLength(1);
+}, 15000);

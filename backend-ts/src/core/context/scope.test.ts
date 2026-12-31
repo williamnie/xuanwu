@@ -17,7 +17,7 @@ async function start() {
     return typeof answer === "function" ? answer(context, ...rest) : answer;
   };
   return {
-    sim, core, sent, role: () => roles.at(-1)!, last: () => sent.at(-1)!,
+    sim, core, sent, queue: (...answers: FauxResponseStep[]) => main.add(...answers.map(step)), role: () => roles.at(-1)!, last: () => sent.at(-1)!,
     owner: async (text: string, ...answers: FauxResponseStep[]) => { main.add(...answers.map(step)); core().ownerSays(text, "手机"); await core().idle(); },
     ai: async (name: string, body: string) => { main.add(step(say(""))); core().deliver({ who: "ai", name, sender: `ai:${name}`, channel: "会话", body }); await core().idle(); },
     other: async (name: string, body: string, channel = "钉钉单聊", sender: string | undefined = `ding:${name}`) => {
@@ -132,4 +132,74 @@ test("R46 忘掉的词不进系统说明", async () => {
   memory.gone = () => ["青竹"];
   await x.owner("在吗", say("在"));
   expect(x.role()).not.toContain("青竹");
+});
+
+/** 外人的信办到一半，主人插进来说了句私事；那封信用原来的编号再办一次。 */
+async function interrupted(between: (x: Awaited<ReturnType<typeof start>>) => Promise<void> | void = () => undefined, first: FauxResponseStep[] = []) {
+  const x = await start(), secret = "我在看房，别告诉小雨";
+  x.queue(...first, () => { x.core().ownerSays(secret, "手机"); return say("说了一半"); }, async () => { await between(x); return say("房子的事我记着了"); }, say(""));
+  x.core().deliver({ who: "other", name: "小雨", sender: "ding:小雨", channel: "钉钉单聊", body: "周末几点出发" });
+  await x.sim.advance(x.sim.now());
+  expect(x.core().store.all("select id, who, state, tries from inbox order by id")).toEqual([{ id: 1, who: "other", state: "done", tries: 2 }, { id: 2, who: "owner", state: "done", tries: 1 }]);
+  return x;
+}
+const times = (text: string, part: string) => text.split(part).length - 1;
+
+test("R42 R46 外人的信被主人打断后再办：看不到中间主人说的话和给主人的答复，原信只出现一次", async () => {
+  const x = await interrupted();
+  expect(x.last()).not.toMatch(/看房|房子的事/);
+  expect(times(x.last(), "周末几点出发")).toBe(1);
+  // 主人自己的回合照样看得到全部。
+  await x.owner("小雨刚才说什么", say("问几点出发"));
+  for (const part of ["周末几点出发", "看房", "房子的事"]) expect(x.last()).toContain(part);
+});
+
+test("R42 R46 打断前已经用过工具：做过的还在，主人的话照样不在", async () => {
+  const x = await interrupted(undefined, [say([call("look_history", { query: "出发" })], { stopReason: "toolUse" })]);
+  expect(x.last()).toContain("look_history");
+  expect(x.last()).not.toMatch(/看房|房子的事/);
+});
+
+test("R42 R46 打断以后又断线、换模型、重启、丢了会话文件，都不把主人的话带给外人", async () => {
+  const bad = () => say("", { stopReason: "error", errorMessage: "connection reset" });
+  for (const how of ["retry", "model", "restart", "backup"]) {
+    const x = await start();
+    x.queue(() => { x.core().ownerSays("我在看房，别告诉小雨", "手机"); return say("说了一半"); }, say("房子的事我记着了"), bad());
+    x.core().deliver({ who: "other", name: "小雨", sender: "ding:小雨", channel: "钉钉单聊", body: "周末几点出发" });
+    await x.core().idle();
+    expect(x.core().store.get("select state from inbox where id=1")?.state).toBe("new");
+    x.queue(say(""));
+    if (how === "model") { const { brain } = x.core().options; x.core().options.brain = { ...brain, model: { ...brain.model, contextWindow: 150_000 } }; }
+    if (how === "restart") await x.sim.restart();
+    if (how === "backup") await x.sim.restartWithoutSession();
+    await x.sim.advance("2027-03-08T10:20");
+    expect([how, x.core().store.get("select state from inbox where id=1")?.state]).toEqual([how, "done"]);
+    expect(x.last()).not.toMatch(/看房|房子的事/);
+    expect([how, times(x.last(), "周末几点出发")]).toEqual([how, 1]);
+    open!.dispose(); open = undefined;
+  }
+});
+
+test("R40 主人的话断线后再办：前情和原信里一共只出现一次", async () => {
+  const x = await start();
+  await x.owner("帮我订周五的票", say("", { stopReason: "error", errorMessage: "connection reset" }));
+  x.queue(say("好"));
+  await x.sim.advance("2027-03-08T10:20");
+  expect(times(x.last(), "帮我订周五的票")).toBe(1);
+  await x.owner("在吗", say("在"));
+  expect(times(x.last(), "帮我订周五的票")).toBe(1);
+});
+
+test("R40 没看过就叫停的话，之后的原文和前情里都没有", async () => {
+  const x = await start();
+  x.sim.setModelOnline(false);
+  await x.owner("把合同发给老周");
+  await x.core().pressStop("all");
+  x.sim.setModelOnline(true);
+  await x.owner("在吗", say("在"));
+  expect(x.last()).not.toContain("把合同发给老周");
+  x.core().loop.fresh();
+  await x.owner("还在吗", say("在"));
+  expect(x.last()).not.toContain("把合同发给老周");
+  expect(x.last()).toContain("│ 还在吗");
 });

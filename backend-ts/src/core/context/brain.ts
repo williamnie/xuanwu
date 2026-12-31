@@ -93,8 +93,8 @@ export class BrainContext {
     }
     if (!manager) {
       manager = SessionManager.create(cwd, this.dir);
-      // 主人刚说的那句还没办，会作为来信单独送到，这里不重复也没关系。
-      const before = history(this.core);
+      // 主人刚说的那句会作为来信单独送到，这里不重复。
+      const turn = this.turnOf(), before = history(this.core, guest(turn) ? undefined : turn);
       if (before) manager.appendCustomMessageEntry("recap", before, false);
     }
     if (this.active?.session !== manager.getSessionId()) {
@@ -128,12 +128,13 @@ export class BrainContext {
     this.rebuiltAt = undefined;
     this.noted = false;
     if (!this.active) return;
+    const turn = this.turnOf();
     if (this.active.stamp !== this.stamp() && (this.active.trim.memo || this.lostRecap())) {
-      this.active = this.put({ ...this.active, trim: { ...this.active.trim, memo: history(this.core) }, stamp: this.stamp() }, this.active.gen, true);
+      this.active = this.put({ ...this.active, trim: { ...this.active.trim, memo: history(this.core, guest(turn) ? undefined : turn) }, stamp: this.stamp() }, this.active.gen, true);
     }
     this.adopt();
     // 外人的回合：整理稿和前情里有主人的话、别人的私聊，换成只跟他有关的。只在这一回合用，不存。
-    const turn = this.turnOf(), { trim } = this.active;
+    const { trim } = this.active;
     this.apart = !!guest(turn);
     this.now = this.apart ? { ...trim, memo: history(this.core, turn) } : trim;
   }
