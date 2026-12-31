@@ -307,3 +307,118 @@ test("R14 两条来源的对象和缺页说明脱敏后重名，也各自核对�
   recordFacts(db, [], { offset: { previous: streams[1], next: { ...streams[1], cursor: "p2", gap: null } } });
   expect(db.all("select cursor from source_offsets order by cursor")).toEqual([{ cursor: null }, { cursor: "p2" }]);
 });
+
+test("R14 未归属交付的首次范围跨重启有效，换版重投回滚整批", () => {
+  const dir = start();
+  if (deployed.kind !== "delivery") throw new Error("缺交付样例");
+  const ids = recordFacts(db, [deployed]);
+  restore(dir);
+  db.tx(() => {
+    expect(() => recordFacts(db, [request, { ...deployed, rev: 2 }], { matter })).toThrow();
+  });
+  expect(db.all("select analysis from source_events")).toEqual([{ analysis: "pending" }]);
+  expect(db.all("select * from matters")).toEqual([]);
+  expect(recordFacts(db, [deployed], { matter })).toEqual(ids);
+  expect(db.all("select scope_rev from matter_events")).toEqual([{ scope_rev: 1 }]);
+  expect(() => recordFacts(db, [{ ...deployed, rev: 2 }])).toThrow();
+});
+
+for (const field of ["source", "accountKey", "objectKey"]) test(`R14 即使 next 一致，previous 换 ${field} 仍须整批回滚`, () => {
+  start();
+  const next = { ...page, cursor: "p1" };
+  recordFacts(db, [request], { offset: { previous: null, next } });
+  const mail = db.insert("inbox", { who: "other", name: "P1", channel: "demo", said_at: 1, received_at: 1, body: "合批" });
+  expect(() => recordFacts(db, [request, response], {
+    matter, inboxIds: [mail], offset: { previous: { ...next, [field]: "other" }, next },
+  })).toThrow();
+  expect(db.all("select analysis from source_events")).toEqual([{ analysis: "pending" }]);
+  for (const name of ["source_inbox", "matter_events", "matters"]) expect(db.all(`select * from ${name}`)).toEqual([]);
+});
+
+for (const ids of [[maskedA], [maskedA, maskedB]]) test(`R14 ${ids.length} 个会被脱敏的事项编号恢复后仍可区分、回放和关联`, () => {
+  const dir = start();
+  const replay = () => ids.forEach((id, i) => {
+    recordFacts(db, [request], { matter: { id, goal: "DEV" + i } });
+    linkMatter(db, id, { ...attempt, entityId: "fixture:" + i });
+  });
+  replay();
+  restore(dir);
+  replay();
+  expect(db.all("select goal,last_seq from matters order by goal")).toEqual(ids.map((_, i) => ({ goal: "DEV" + i, last_seq: 1 })));
+  expect(db.all("select * from matter_events")).toHaveLength(ids.length);
+  expect(db.all("select * from matter_links")).toHaveLength(ids.length);
+  expect(db.all("pragma foreign_key_check")).toEqual([]);
+});
+
+test("R14 冷启动只拿恢复库与来源标识，重扫旧页、补齐漏项、断点继续，不使用脱敏占位符", async () => {
+  const dir = start();
+  const stream = { source: request.source, accountKey: request.accountKey, objectKey: "chat" };
+  recordFacts(db, [request, notified], { matter, offset: { previous: null, next: { ...stream,
+    coveredThrough: notified.receivedAt, gap: null, cursor: maskedB } } });
+  db.run("update matter_events set status='processed' where seq=1");
+  restore(dir);
+  const { readSourceOffset } = await import("../matters/store.ts");
+  expect(readSourceOffset(db, stream)).toBeNull();
+  const deliver = (facts: typeof sample.facts, cursor: string) => recordFacts(db, facts, { matter, offset: {
+    previous: readSourceOffset(db, stream),
+    next: { ...stream, cursor, coveredThrough: facts.at(-1)!.receivedAt, gap: null },
+  } });
+  expect(() => deliver([response], "[已隐藏]")).toThrow();
+  deliver([request, response], "rescan-1");
+  db.close();
+  db = new Store(join(dir, "xuanwu.db"));
+  expect(readSourceOffset(db, stream)?.cursor).toBe("rescan-1");
+  deliver([response, notified, thanks], "rescan-2");
+  expect(readSourceOffset(db, stream)?.cursor).toBe("rescan-2");
+  expect(db.all("select native_id,status from source_events join matter_events on source_id=id order by native_id"))
+    .toEqual(["e1", "e2", "e3", "e4"].map((native_id, i) => ({ native_id, status: i ? "pending" : "processed" })));
+});
+
+for (const version of [1, 2]) test(`R14 v${version} 先脱敏后迁移，无法核实的旧尝试不能被其他事项认领`, () => {
+  const dir = start();
+  for (const id of ["M1", "M2"]) db.insert("matters", { id, goal: "DEV", updated_at: 1 });
+  db.sqlite.run(`drop table matter_links;
+    create table matter_links(matter_id text,entity_type text,entity_id text,role text,from_rev integer,to_rev integer,
+      primary key(matter_id,entity_type,entity_id,role,from_rev));
+    drop table source_offsets;`);
+  db.run("insert into matter_links values('M1','attempt',?,'owner',1,null)", attempt.entityId);
+  if (version === 1) {
+    db.sqlite.run(`drop table source_events;
+      create table source_events(id integer primary key,source text,account_key text,kind text,native_id text,revision text,
+        actor_key text,chat_key text,origin text,direction text,recipient_key text,occurred_at integer,received_at integer,
+        ref text,unavailable text,analysis text,unique(source,account_key,kind,native_id,revision));`);
+    db.run("insert into source_events values(7,?,?,'chat',?,'1','P1','C1','other','incoming','owner-1',1,2,?,null,'pending')",
+      request.source, request.accountKey, maskedA, request.ref);
+  }
+  db.run("update matter_schema set version=?", version);
+  restore(dir);
+  for (let i = 0; i < 2; i++) {
+    expect(() => linkMatter(db, "M2", attempt)).toThrow();
+    expect(() => linkMatter(db, "M2", { ...attempt, entityId: "fixture:[已隐藏]" })).toThrow();
+    expect(db.all("select * from matter_links")).toHaveLength(1);
+    if (version === 1) {
+      for (const nativeId of [maskedA, "[已隐藏]"]) expect(() => recordFacts(db, [{ ...request, nativeId }], { matter })).toThrow();
+      expect(db.all("select id from source_events")).toEqual([{ id: 7 }]);
+    }
+    db.close();
+    db = new Store(join(dir, "xuanwu.db"));
+  }
+});
+
+test("v3 交付迁移只认已有一致的事项版本，未归属的旧证据不能靠重投补版本", () => {
+  const dir = start();
+  if (deployed.kind !== "delivery") throw new Error("缺交付样例");
+  const unknown = { ...deployed, nativeId: "ci2", ref: "ci:2" };
+  recordFacts(db, [deployed], { matter });
+  recordFacts(db, [unknown]);
+  if (db.get("select 1 from pragma_table_info('source_events') where name='scope_rev'")) {
+    db.sqlite.run("alter table source_events drop column scope_rev");
+  }
+  db.run("update matter_schema set version=3");
+  db.close();
+  db = new Store(join(dir, "xuanwu.db"));
+  expect(() => recordFacts(db, [{ ...deployed, rev: 2 }], { matter })).toThrow();
+  expect(() => recordFacts(db, [unknown], { matter })).toThrow();
+  expect(recordFacts(db, [deployed], { matter })).toEqual([1]);
+  expect(db.all("select scope_rev from matter_events")).toEqual([{ scope_rev: 1 }]);
+});
