@@ -13,6 +13,7 @@ import type { Turn } from "../../turn.ts";
 import { buildTools } from "../../tools.ts";
 import { bench } from "../bench.ts";
 import { fauxBrain } from "../faux.ts";
+import { commitmentContext, scanCommitments } from "../../perception/commitments/index.ts";
 import { segments } from "../../perception/chat/evidence.ts";
 
 type Captured = { messageId: string; senderOpenDingTalkId: string; createTime: string; openConversationId?: string };
@@ -22,7 +23,7 @@ type Capture = {
 };
 type Mentions = { complete: boolean; failedCount: number; items: {messageId:string; atOpenDingTalkIds:string[]}[] };
 type Row = { i: number; chat: number; at: number; line: SourceEventLine };
-export type Action = { kind: "work" | "check" | "promise" | "question" | "follow"; topic: string; segment?: number; environment?: string };
+export type Action = { kind: "work" | "check" | "promise" | "question" | "follow"; topic: string; parent?: number; segment?: number; environment?: string };
 export type Decision = { i: number; to: To; actions?: Action[] };
 
 /** 只接受已读完全部分页的本地副本。账号来自单独的点名列表或外层已核实的身份，不靠人名匹配。 */
@@ -170,11 +171,36 @@ export async function simulate(rows: Row[], choices: Decision[]) {
     for (const key of new Set(rows.map(r=>r.line.chat.key))) flush(key);
     await process();
     const after = [n("todos"),n("jobs"),n("inbox"),n("source_events"),n("matter_obligations"),n("grants")];
+    // 单独推进到后台巡视。原件进了复查提示才算找到，不把“主库存了”当成“主脑看了”。
+    const background = new Set<number>();
+    clock.set(clock.now()+601_000);
+    for (let cycle=0; cycle<rows.length+1; cycle++) {
+      scanCommitments(core);
+      const m = db.get<Mail>("select * from inbox where who='self' and channel='承诺复查' and state='new' order by id limit 1");
+      if (!m) {
+        if (db.get("select 1 from source_events where analysis='pending' and origin in ('owner','other') and kind='chat' and received_at<=? and id not in (select source_id from commitment_checks) limit 1",clock.now()-600000) && cycle<rows.length) continue;
+        break;
+      }
+      core.inbox.take([m.id]); core.inbox.read([m.id]);
+      const turn: Turn = { id:core.journal.newTurn("复查"), from:"self", channel:m.channel,name:m.name,
+        mails:[m], followsUp:false,startedAt:clock.now(),did:[],tools:0 };
+      for (const text of commitmentContext(core,turn).split("\n")) {
+        if (!text.startsWith('{"sourceId":')) continue;
+        const id = JSON.parse(text).sourceId;
+        const ref = db.get("select s.native_id from source_inbox i join source_events s on s.id=i.source_id where i.inbox_id=? and s.id=?",m.id,id);
+        const row = ref && index.get(ref.native_id);
+        if (row) background.add(row.i);
+      }
+      core.inbox.done([m.id]);
+    }
+    const direct = new Set(batches.flatMap(b=>b.ids));
+    const omitted = choices.filter(d=>d.to==="wake" && !direct.has(d.i) && !background.has(d.i)
+      && !rows[d.i-1].line.hints.delegated && !rows[d.i-1].line.hints.sender_type).map(d=>d.i);
     const raw = new Database(join(b.dir,"dingtalk.db"),{readonly:true});
     try {
       const kept = new Map((raw.query("select source,mine,call from messages").all() as {source:string;mine:number;call:number}[]).map(m=>[m.source,m]));
       const received = rows.map(({i,line})=>({i,mine:kept.get(line.id)?.mine,call:kept.get(line.id)?.call}));
-      return { stored:kept.size, received, external, batches, actions, problems, todos:n("todos"), jobs:n("jobs"),
+      return { stored:kept.size, received, external, batches, actions, problems, background:[...background], omitted, todos:n("todos"), jobs:n("jobs"),
         cards:core.gate.open().length, sources:n("source_events"), obligations:n("matter_obligations"),
         repeats:after.reduce((sum,v,i)=>sum+Math.abs(v-before[i]),0) };
     } finally {raw.close();}
