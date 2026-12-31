@@ -2,6 +2,7 @@ import type { AppSubjectRow } from "../../app/appSubjectsContract.ts";
 import type { Core } from "../core.ts";
 import { collectSubjectFacts, type SubjectFact } from "../subjectFacts.ts";
 import { subjectVersion } from "../subjects.ts";
+import { sessionHistory } from "../perception/sessions/bridge.ts";
 import { Refused } from "../turn.ts";
 import { addDate, localInstant } from "./time.ts";
 
@@ -10,11 +11,83 @@ interface SnoozeRow { subject_key: string; basis: string; until_at: number | nul
 const dismissed = (saved: SnoozeRow | undefined, decision: Decision) => saved?.basis === `dismissed:${decision.version}`;
 type Decision = AppSubjectRow["pending"][number];
 
+const cardPrefix = "card:agent_session:";
+const correctionPrefix = "owner-session:";
+const reasons = { handled: "我已处理", unneeded: "不需要跟进", notMine: "不是我的事", ignore: "忽略会话", delegate: "交给玄武", undo: "撤销提醒设置" };
+export type SessionReason = keyof typeof reasons;
+type Correction = { reason: SessionReason; subjectKey: string; title: string; at: number; through: number; todoId?: number };
+const readCorrection = (row: SnoozeRow) => {
+  const { through, ...value } = JSON.parse(row.basis) as Correction;
+  return { ...value, version: subjectVersion([row.subject_key, row.version, through]) };
+};
+const source = (key: string) => key.startsWith(cardPrefix) ? key.slice(cardPrefix.length) : "";
+
 export class Snoozes {
   constructor(private readonly core: Core) {}
 
+  // 普通提醒只影响可见性。正式审批和处理中的对外动作从不走这里。
+  sessionVisibility(key: string, topic: string, at: number) {
+    const { store, clock } = this.core;
+    const base = correctionPrefix + key;
+    const rows = store.all<SnoozeRow>("select * from snoozes where subject_key in (?,?,?)", base, base + ":" + topic, cardPrefix + key);
+    for (const row of rows) {
+      if (row.subject_key === cardPrefix + key) continue;
+      const value = JSON.parse(row.basis) as Correction;
+      if (value.reason !== "undo" || at <= value.through || value.todoId) return "hidden";
+    }
+    return rows.some(row => row.basis === "topic:" + topic && (row.until_at ?? 0) > clock.now()) ? "later" : "visible";
+  }
+
+  sessionCorrections() {
+    return this.core.store.all<SnoozeRow>("select * from snoozes where subject_key glob 'owner-session:*'")
+      .map(readCorrection).filter(row => row.reason !== "undo").sort((a, b) => b.at - a.at);
+  }
+
+  correctSession(subjectKey: string, version: string, reason: SessionReason) {
+    const { core } = this, { store, clock } = core, key = source(subjectKey);
+    if (!/^session:[a-f0-9]{64}$/.test(key) || !Object.hasOwn(reasons, reason)) throw new Refused("只能处理普通会话提醒");
+    return store.tx(() => {
+      const at = clock.now(), current = sessionHistory(core, key), base = correctionPrefix + key;
+      let id: string, value: Correction;
+      if (reason === "undo") {
+        const saved = store.all<SnoozeRow>("select * from snoozes where subject_key=? or subject_key glob ?", base, base + ":*")
+          .find(row => readCorrection(row).version === version);
+        if (!saved || readCorrection(saved).reason === "undo") throw new Refused("这个提醒设置已经变了");
+        id = saved.subject_key;
+        const previous = JSON.parse(saved.basis) as Correction;
+        value = { ...previous, reason, at, through: Math.max(at, previous.through, current?.at ?? 0) };
+      } else {
+        const found = this.options(subjectKey)?.decision;
+        if (!current || !found || found.version !== version || found.subjectKey !== subjectKey ||
+          !this.project(collectSubjectFacts(core, [], subjectVersion)).dismissible[subjectKey]) {
+          throw new Refused("这张提醒已经变了，请重新读取");
+        }
+        id = reason === "ignore" ? base : base + ":" + current.topic;
+        const title = found.question.slice(0, 120);
+        value = { subjectKey, reason, title, at, through: current.at };
+        if (reason === "delegate") {
+          const created = core.todos.change("todo:new", "0", { op: "create", title: "核对本人会话的阻塞：" + title });
+          // 来源和待核实内容与跟进放在同一条记录中。会话文字不授予任何操作权限。
+          store.run("update todos set look_first=?,known=? where id=?", key, "仅核实原会话，未经许可不回话、不替主人批准。", created.id);
+          core.todos.change(created.subjectKey, created.version, { op: "delegate" });
+          value.todoId = created.id;
+        }
+      }
+      store.run(`insert into snoozes(subject_key,basis,version) values (?,?,1)
+        on conflict(subject_key) do update set basis=excluded.basis,version=snoozes.version+1`, id, JSON.stringify(value));
+      core.journal.add("mark", { text: `${reasons[reason]} ${key}${value.todoId ? " T" + value.todoId : ""}` });
+      return readCorrection(store.get<SnoozeRow>("select * from snoozes where subject_key=?", id)!);
+    });
+  }
+
+  private basis(one: Decision) {
+    const key = source(one.subjectKey);
+    const item = key && sessionHistory(this.core, key);
+    return item ? "topic:" + item.topic : one.version;
+  }
+
   private adjusted(decision: Decision, saved: SnoozeRow | undefined): Decision {
-    if (!saved || saved.basis !== decision.version) return decision;
+    if (!saved || saved.basis !== decision.version && saved.basis !== this.basis(decision)) return decision;
     return { ...decision, version: subjectVersion([decision.version, saved.version]),
       ...(saved.until_at !== null && saved.until_at > this.core.clock.now() ? { snoozedUntil: saved.until_at } : {}) };
   }
@@ -32,14 +105,14 @@ export class Snoozes {
       }
       store.run(`insert into snoozes (subject_key,basis,until_at,version) values (?,?,?,1)
         on conflict(subject_key) do update set basis=excluded.basis, until_at=excluded.until_at,version=snoozes.version+1`, key,
-        until === "dismiss" ? `dismissed:${found.version}` : found.version, until === "dismiss" ? null : until);
+        until === "dismiss" ? `dismissed:${found.version}` : this.basis(found), until === "dismiss" ? null : until);
       core.journal.add("mark", { text: until === "dismiss" ? `关闭提醒 ${key}` : until === null ? `提前取回 ${key}` : `稍后再看 ${key}` });
       return this.adjusted(found, store.get<SnoozeRow>("select * from snoozes where subject_key=?", key));
     });
   }
 
   project(input: SubjectFact[]) {
-    const saved = new Map(this.core.store.all<SnoozeRow>("select * from snoozes").map(one => [one.subject_key, one]));
+    const saved = new Map(this.core.store.all<SnoozeRow>("select * from snoozes where subject_key not glob 'owner-session:*'").map(one => [one.subject_key, one]));
     const active: SubjectFact[] = [], later: SubjectFact[] = [], hiddenCards = new Set<string>();
     const dismissible: Record<string, string> = {};
     for (const { dismissible: canDismiss, ...fact } of input) {

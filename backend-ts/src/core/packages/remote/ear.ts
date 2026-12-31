@@ -1,3 +1,4 @@
+import type { History } from "../../perception/sessions/bridge.ts";
 import { agyImage } from "../agySession.ts";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
@@ -12,7 +13,7 @@ import type { DirectAgent, DirectResult, DirectSession, DirectStart, openDirectN
 import type { CreatedFileEvidence } from "../../followup/takeovers.ts";
 
 /** 主人自己开的一个会话，现在什么样。 */
-export interface Heard { agent: string; id: string; cwd: string; project: string; branch: string; host: string; title: string; /** 旧节点没有本轮要求。 */ request?: string; said: string; promptAt: number; stopAt: number; ended: boolean; busy?: boolean }
+export interface Heard { history?: History; agent: string; id: string; cwd: string; project: string; branch: string; host: string; title: string; /** 旧节点没有本轮要求。 */ request?: string; said: string; promptAt: number; stopAt: number; ended: boolean; busy?: boolean }
 export interface Exchange { user?: string; assistant?: string; at: number; previews?: string[] }
 export interface CommitEvidence { root: string; branch: string; before: string; oid: string; at: number }
 /** 往会话里送话的那一层，用的是老玄武测过的。 */
@@ -79,9 +80,9 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
   function look(one: DirectSession) {
     const key = one.agent + ":" + one.id;
     const stat = one.file && statSync(one.file), before = known.get(key);
-    const version = stat ? `${stat.ino}:${stat.size}:${stat.mtimeMs}` : "";
+    const version = stat ? `${one.file}:${one.cwd}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}` : "";
     if (before?.version === version) return before;
-    const own = !!stat && stat.size > 0 && (!!one.direct || before?.own || sessions.byOwner(one));
+    const own = !!stat && stat.size > 0 && (!!one.direct || sessions.byOwner(one));
     const tail = own ? sessions.said(one, "tail") : [];
     const last = tail.at(-1), reply = last?.owner ? undefined : last;
     const request = excerpt(tail.findLast(row => row.owner)?.text ?? "", 800);
@@ -102,7 +103,8 @@ export function openEar(options: SessionsOptions & { mouth?(): Mouth | undefined
     const useFallback = fallback && (fallback.at > logged.at || !logged.said && fallback.at === logged.at);
     const said = useFallback ? fallback.assistant ?? "" : logged.at && logged.at < one.promptAt ? "" : logged.said;
     const request = useFallback ? excerpt(fallback.user ?? "", 800) : logged.request;
-    return { agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host,
+    const history = one.direct ? undefined : sessions.observe(one);
+    return { agent: one.agent, id: one.id, cwd: one.cwd, ...place(one.cwd), host, ...(history && { history }),
       title: one.direct && !one.file ? one.direct.title : sessions.title(one), said: replyTail(said),
       ...(request && said && one.stopAt > one.promptAt ? { request } : {}),
       promptAt: one.promptAt, stopAt: one.stopAt, ended: one.endAt > Math.max(one.promptAt, one.stopAt), busy: creating(one) || sessions.busy(one) };

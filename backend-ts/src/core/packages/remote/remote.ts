@@ -1,3 +1,4 @@
+import { mergeSession, registerSessions, reviewSession, sessionKey, visibility, type SessionIndex } from "../../perception/sessions/bridge.ts";
 import { directChats, type Locations } from "./direct.ts";
 import { sessionPreviews } from "./preview.ts";
 import { deliverFiles } from "./reply.ts";
@@ -30,7 +31,7 @@ interface Book {
   /** 插件接上、首次启用帮手的起点，之前停着的不补提或补判。 */
   since: number; attentionSince?: number; attention?: AttentionCache;
   /** 每个会话看到哪一刻了。 */
-  seen: Record<string, number>; notes: Note[];
+  seen: Record<string, number>; notes: Note[]; index?: Record<string, SessionIndex>;
 }
 interface Options extends Locations { attachments?(): Attachments; dir: string; now(): number; judge?: AttentionJudge; attentionTimeoutMs?: number; /** 多久问一遍各台电脑，毫秒。 */ pace?: number; /** 第几次没成，隔多久再试。 */ wait?(tries: number): number }
 
@@ -41,7 +42,9 @@ const words = (error: unknown) => error instanceof Error ? error.message : Strin
 const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 const keyOf = (one: Heard) => `${one.agent}:${one.id}`;
 // 本轮要求仅供分拣，不要在主人下次回话时把上一轮问题也写进回执。
-const forNote = ({ request: _, ...heard }: Heard) => heard;
+const forNote = ({ request, history: _history, ...heard }: Heard) => ({
+  ...heard, title: request && request.startsWith(heard.title) ? heard.project : heard.title,
+});
 const RESUME: Record<string, string> = { claude: "claude --resume", codex: "codex resume", antigravity: "agy --resume" };
 const resume = (one: Heard) => `${RESUME[one.agent]} ${one.id}`;
 
@@ -66,10 +69,11 @@ export function remotePackage(o: Options): Package {
   const book: Book = { seen: {}, notes: [], ...(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Partial<Book> : {}) } as Book;
   book.since ??= o.now();
   if (o.judge) book.attentionSince ??= o.now();
-  const cache = book.attention ??= {};
+  const cache = book.attention ??= {}, index = book.index ??= {};
   const save = () => {
     book.notes = book.notes.filter((note, index) => !over(note) || index >= book.notes.length - 200);
     for (const [key, at] of Object.entries(book.seen)) if (o.now() - at > 30 * DAY) delete book.seen[key];
+    for (const [key, item] of Object.entries(index)) if (o.now() - item.at > 30 * DAY) delete index[key];
     for (const [key, item] of Object.entries(cache)) if (o.now() - item.at >= DAY) delete cache[key];
     writeFileSync(`${file}.new`, JSON.stringify(book), { mode: 0o600 });
     renameSync(`${file}.new`, file);
@@ -77,6 +81,7 @@ export function remotePackage(o: Options): Package {
   save();
   let host: Host | undefined, closed = false, last = 0, asking: Promise<void> | undefined, shown = "";
   const attention = sessionAttention({ judge: o.judge, attentionTimeoutMs: o.attentionTimeoutMs, now: o.now, cache,
+    review: (task, signal) => reviewSession(pack, index[task.key], task, o.judge, signal),
     changed() { save(); host?.changed(); } });
   const reasonOf = (text: string) => {
     const t = host?.translate?.() ?? chinese;
@@ -92,7 +97,7 @@ export function remotePackage(o: Options): Package {
   const noteSite = (note: Note) => note.deviceId ? o.sites().find(one => one.id === note.deviceId) : site(note.site);
   const all = () => known.flatMap(({ site, deviceId, list }) => list.map(heard => ({ site, deviceId, heard })));
   const subjectOf = (deviceId: string | undefined, heard: Heard) =>
-    deviceId ? "session:" + createHash("sha256").update(JSON.stringify([deviceId, heard.agent, heard.id])).digest("hex") : undefined;
+    deviceId ? sessionKey(deviceId, heard) : undefined;
   const turnVersion = (key: string, heard: Heard) => createHash("sha256").update(JSON.stringify([key, heard.cwd, heard.promptAt, heard.ended])).digest("hex");
   const stableKey = (id: string | undefined, heard: Heard) => subjectOf(id, heard) ?? keyOf(heard);
   const locate = (found: { site: string; deviceId?: string }) => found.deviceId ? o.sites().find(one => one.id === found.deviceId) : site(found.site);
@@ -101,16 +106,23 @@ export function remotePackage(o: Options): Package {
     return asking ??= Promise.all(o.sites().map(async one => ({ site: one.name, deviceId: one.id,
       list: await one.ask({ do: "list" }, 8000).catch(() => []) as Heard[] })))
       .then(lists => {
+        if (closed) return;
         const previous = new Map(all().flatMap(({ deviceId, heard }) => {
           const key = subjectOf(deviceId, heard);
           return key ? [[key, heard] as const] : [];
         }));
         known = lists;
-        updateAttention();
+        let dirty = false;
         for (const { deviceId, heard } of all()) {
           const key = subjectOf(deviceId, heard), before = key && previous.get(key);
+          if (key) {
+            const next = mergeSession(index[key], heard);
+            if (JSON.stringify(next) !== JSON.stringify(index[key])) { index[key] = next; dirty = true; }
+          }
           if (key && before && (heard.stopAt > before.stopAt || heard.ended && !before.ended)) host?.sessionStopped?.(key);
         }
+        if (dirty) save();
+        updateAttention();
       }).finally(() => { asking = undefined; last = Date.now(); });
   }
   function match(key: string) {
@@ -306,10 +318,11 @@ export function remotePackage(o: Options): Package {
     const logged = heard.stopAt > note.heard.stopAt || heard.promptAt >= note.at;
     return note.said ?? (logged ? heard.said : "");
   }
+  const visible = (key: string) => visibility(pack, key, index[key]);
   function completion(key: string, heard: Heard, note = latest(key)): Reply | undefined {
     const now = o.now(), seen = book.seen[key] ?? 0;
     const since = Math.max(book.since, book.attentionSince ?? 0);
-    if (note && !over(note)) return;
+    if (note && !over(note) || visible(key) === "hidden" || (index[key]?.at ?? 0) > Math.max(heard.promptAt, heard.stopAt, note?.changed ?? 0)) return;
     if (note && sameReply(note, heard) && now - note.changed < DAY) {
       if (note.status !== "completed" || note.changed <= seen || note.changed < since) return;
       const reply = completedText(note, heard);
@@ -425,6 +438,7 @@ export function remotePackage(o: Options): Package {
         if (note.status !== "waiting_approval" || note.approval && expired(note.approval, o.now())) return [];
         return [[key, note.changed]];
       }
+      if (visible(key) !== "visible") return [];
       const receipt = note && sameReply(note, heard) ? note : undefined;
       if (receipt ? receipt.status === "completed" && silentHeartbeat(completedText(receipt, heard)) : silentHeartbeat(heard.said)) return [];
       const at = receipt ? receipt.changed
@@ -434,13 +448,13 @@ export function remotePackage(o: Options): Package {
   }
   function asksOwner(id: string | undefined, heard: Heard) {
     const row = completion(stableKey(id, heard), heard);
-    return !!row && attention.get(row) === true;
+    return !!row && visible(row.key) === "visible" && attention.get(row) === true;
   }
   function takeoverHints() {
     const now = o.now(), sessions = all();
     return sessions.flatMap(({ site, deviceId, heard }) => {
       const key = subjectOf(deviceId, heard);
-      if (!key || silentHeartbeat(heard.said) || heard.ended || heard.busy !== false || heard.stopAt <= heard.promptAt || now - heard.stopAt < 30 * MINUTE || now - heard.stopAt >= DAY) return [];
+      if (!key || visible(key) !== "visible" || silentHeartbeat(heard.said) || heard.ended || heard.busy !== false || heard.stopAt <= heard.promptAt || now - heard.stopAt < 30 * MINUTE || now - heard.stopAt >= DAY) return [];
       const last = latest(key) ?? book.notes.findLast(note => note.site === site && note.key === keyOf(heard));
       if (last && !over(last) || sessions.some(one => one.deviceId === deviceId && one.heard.cwd === heard.cwd && one.heard.busy)) return [];
       return [{ key, title: heard.title, project: heard.project, machine: heard.host, at: heard.stopAt }];
@@ -454,7 +468,7 @@ export function remotePackage(o: Options): Package {
     }) };
   }
 
-  return {
+  const pack: Package = {
     id: "remote", actions: [], replySession,
     sessionEvents(query, signal, current) {
       const key = query.get("session") ?? "", note = latest(key);
@@ -574,4 +588,5 @@ export function remotePackage(o: Options): Package {
       },
     },
   };
+  return registerSessions(pack, key => !closed && match(key) ? index[key] : undefined);
 }

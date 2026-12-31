@@ -10,6 +10,7 @@ interface Task extends Reply {
 interface Options {
   judge?: AttentionJudge; attentionTimeoutMs?: number; now(): number;
   cache: AttentionCache; changed(): void;
+  review?(task: Reply, signal: AbortSignal): boolean | Promise<boolean>;
 }
 const same = (a: Reply, b: Reply) => a.at === b.at && a.request === b.request && a.reply === b.reply;
 const retryDelays = [15_000, MINUTE, 5 * MINUTE];
@@ -39,7 +40,7 @@ export function sessionAttention(o: Options) {
     }
     for (const [key, row] of current) {
       if (tasks.has(key)) continue;
-      const digest = createHash("sha256").update(JSON.stringify([row.at, row.request, row.reply])).digest("hex");
+      const digest = createHash("sha256").update(JSON.stringify(["review-1", row.at, row.request, row.reply])).digest("hex");
       if (retries.get(key)?.digest !== digest) retries.delete(key);
       tasks.set(key, { ...row, digest });
     }
@@ -68,7 +69,10 @@ export function sessionAttention(o: Options) {
     try {
       // 即使某个模型接口没有响应取消，也不能让它一直占着队列。
       const cancelled = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
-      const needsOwner = await Promise.race([judge(task.request, task.reply, signal), cancelled]);
+      const candidate = await Promise.race([judge(task.request, task.reply, signal), cancelled]);
+      if (signal.aborted || closed || tasks.get(task.key) !== task) return;
+      const review = candidate && (o.review?.(task, signal) ?? true);
+      const needsOwner = typeof review === "boolean" ? review : await Promise.race([review, cancelled]);
       if (signal.aborted || closed || tasks.get(task.key) !== task || o.now() - task.at >= DAY) return;
       retries.delete(task.key);
       o.cache[task.key] = { digest: task.digest, needsOwner, at: task.at };

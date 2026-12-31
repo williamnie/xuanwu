@@ -8,6 +8,7 @@ import { readDesktopSessionMeta } from "../../../providers/codex/desktopContinua
 import { uuidV7DateParts } from "../../../providers/codex/rolloutRecoveryPaths.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
 import { cleanString, objectValue } from "../../../util/values.ts";
+import { observing } from "../../perception/sessions/bridge.ts";
 import { testCommand } from "./changeChecks.ts";
 
 interface Input { home: string; cwd: string; thread: string; since: number; now: number; signal?: AbortSignal; allowed?(path: string): boolean }
@@ -68,7 +69,8 @@ function reader(input: Input, prompt: number, stop: number) {
           active.asked = true;
           const words = Array.isArray(item.content) ? item.content.map(part => cleanString(objectValue(part).text)).join(" ") : "";
           // 只保留是否接着原任务处理，不保存主人的聊天正文。
-          active.continued = /(?:按原|继续|接着|接手|续上|上次的|之前的|原任务|原交代单|重新跑|复测|重试|补齐|continue|resume)/i.test(words)
+          active.continued = !observing.test(words) && !/[?？]|(?:能否|可不可以|是否|怎么|怎样|别再|另一[个项])/i.test(words)
+            && /(?:继续|接着|接手|续上|按原(?:任务|交代单|要求)|重新跑|复测|重试|补齐|\bcontinue\b|\bresume\b)/i.test(words)
             && !/(?:(?:别|不要|不再|不用)\s*(?:继续|接着|接手|复测|重试|做)|暂停|放下|停掉|取消|忽略|先停|另[一件]|新任务|换个任务|instead|another task)/i.test(words);
         }
         else if (!["Reasoning", "AgentMessage", "Plan"].includes(cleanString(item.type))) {
