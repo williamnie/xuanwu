@@ -35,7 +35,8 @@ function resolved(core: Core, claim: Claim) {
 }
 
 export function deferredDiagnosis(core: Core, id: number, stop: Stop) {
-  if (stop.checkAt && stop.checkAt > core.clock.now()) return true;
+  // 兼容只带诊断标记的旧状态。没有可核对的尝试号不能替主人生成决定。
+  if (!stop.attemptId || stop.checkAt && stop.checkAt > core.clock.now()) return true;
   return stop.next === "integrate" && !!core.store.get(
     "select 1 from inbox where key like ? and state='scheduled'", prefix(id, stop) + "%");
 }
