@@ -104,14 +104,19 @@ test("R19 已核实的组织账号遇到缺页，不能按短页当作补查成�
     x.world.flag("drop"); await Bun.sleep(100); x.world.flag("drop", false);
     await x.until(() => x.world.lines("listens").length >= prior + 3);
   };
+  const coverage = () => x.core.store.get("select account_key,object_key,gap,covered_through from source_offsets where source='dingtalk'");
   history(false);
   await drop();
+  expect(coverage()?.gap).toBeTruthy();
   await x.until(() => x.mails().some(m => m.body.includes("没补全")), 5000);
   expect(x.core.store.get("select id from source_events where native_id='lost'")).toBeUndefined();
+  expect(coverage()).toMatchObject({ account_key: "fake-org:fake-user", object_key: "cid-zhang", covered_through: null });
+  expect(coverage()?.gap).toBeTruthy();
   x.b.clock.set(START + 2 * 86400_000);
   history(true);
   await drop();
   await x.heard("断线新要求");
+  expect(coverage()).toMatchObject({ gap: null, covered_through: x.b.clock.now() });
   expect(x.core.store.all("select account_key from source_events where native_id='lost'")).toEqual([{ account_key: "fake-org:fake-user" }]);
   expect(x.mails().filter(m => m.body.includes("断线新要求"))).toHaveLength(1);
 });
@@ -125,4 +130,25 @@ test("R07 已核实渠道的账号在旧监听器仍在线时切换，旧批准�
   await x.b.settle();
   expect(x.sent()).toEqual([]);
   expect(x.b.state(1)).not.toBe("done");
+});
+
+test("R19 迟到的上一代补采不能清除新的断线，原覆盖时间不可倒退或覆盖另一账号", async () => {
+  const { chatCoverage } = await import("./coverage.ts");
+  const x = c = await chatBench({ account: true });
+  x.direct({ id: "known", text: "先看原会话" });
+  await x.heard("先看原会话");
+  const db = x.core.store;
+  const status = () => db.get("select gap,covered_through from source_offsets where source='dingtalk'");
+  const first = { account: "fake-org:fake-user", chat: "cid-zhang", from: START, generation: "old", through: null };
+  const current = { ...first, generation: "current" };
+  const report = (input: Parameters<typeof chatCoverage>[2]) => chatCoverage(db, "dingtalk", input);
+  expect(report({ ...first, account: "anonymous" })).toBe(false);
+  expect(report(first)).toBe(true);
+  expect(report(current)).toBe(true);
+  expect(report({ ...first, through: START + 10000 })).toBe(false);
+  expect(status()?.gap).toBeTruthy();
+  expect(report({ ...current, through: START + 5000 })).toBe(true);
+  expect(status()).toEqual({ gap: null, covered_through: START + 5000 });
+  expect(report({ ...current, through: START + 3000 })).toBe(false);
+  expect(status()?.covered_through).toBe(START + 5000);
 });
