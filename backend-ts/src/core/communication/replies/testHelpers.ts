@@ -13,7 +13,19 @@ import {
 } from "../../matters/contracts.ts";
 
 export const sample = mengHao();
-export const [reqFact, , ackFact, approvalFact, deliveryFact, failedDraftFact, ownerNotifyFact, thanksFact] = sample.facts;
+const [rawReq, , rawAck, rawApproval, rawDelivery, rawFailedDraft, rawOwnerNotify, rawThanks] = sample.facts;
+if (rawReq.kind !== "chat" || rawAck.kind !== "chat" || rawApproval.kind !== "approval"
+  || rawDelivery.kind !== "delivery" || rawFailedDraft.kind !== "draft"
+  || rawOwnerNotify.kind !== "chat" || rawThanks.kind !== "chat") {
+  throw new Error("孟浩基线夹具顺序不符合预期");
+}
+export const reqFact = rawReq;
+export const ackFact = rawAck;
+export const approvalFact = rawApproval;
+export const deliveryFact = rawDelivery;
+export const failedDraftFact = rawFailedDraft;
+export const ownerNotifyFact = rawOwnerNotify;
+export const thanksFact = rawThanks;
 export const v = MATTER_VERSION;
 export const channel = { source: "fake-dws", accountKey: "owner-1" };
 export const originalTarget: Address = { ...channel, chatKey: "C1", recipientKey: "P1" };
