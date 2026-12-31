@@ -323,9 +323,14 @@ export function buildObligationScope(
     if (nonEmpty(d.servedVersion)) obCommits.add(d.servedVersion);
   }
 
+  // 只有明确属于旧版本（d.rev < currentRev）或明确归属其他责任（otherBoundSlots）的交付提交号才记入 otherCommits；
+  // 未核实归属的当前版本交付（如仅出现在 judgment.evidence）不能当成明确他项，避免误过滤主人通知。
   const otherCommits = new Set<string>();
   for (const d of allDeliveries) {
     if (obDeliverySet.has(d) && d.rev === currentRev) continue;
+    const isOlderRev = d.rev < currentRev;
+    const isOtherObligation = otherBoundSlots.has(factSlotKey(d));
+    if (!isOlderRev && !isOtherObligation) continue;
     if (nonEmpty(d.commit) && !obCommits.has(d.commit)) otherCommits.add(d.commit);
     if (nonEmpty(d.servedVersion) && !obCommits.has(d.servedVersion)) otherCommits.add(d.servedVersion);
   }
