@@ -92,3 +92,15 @@ test("单独模拟批准只准打开假代码工人，重复点和重放均不�
   expect(r.repeats).toBe(0);
   expect(r.external).toBe(0);
 });
+
+test("人工复判可把本人答应稍后核对接回原件，不能补成第二个待办或当作交付", async () => {
+  const r = await simulate(readStream(snapshot,ats),[
+    { i:1,to:"wake",actions:[{kind:"check",topic:"核对测试"}] },
+    { i:3,to:"wake",actions:[{kind:"respond",topic:"答应核对",parent:1}] },
+  ]);
+  expect(r.todos).toBe(1);
+  expect(r.obligations).toBe(1);
+  expect(r.responded).toEqual([3]);
+  expect(r.problems).toEqual([]);
+  expect(r.external).toBe(0);
+});
