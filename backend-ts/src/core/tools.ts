@@ -160,7 +160,9 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (args.state === "stopped" && args.id) assertStopScope(core, [args.id], turn);
       if (id && ["other","ai","feed"].includes(turn.from) && !sameRequesterTodo(core,id,turn))
         throw new Refused("这件待办与当前来信没有核实过的关系");
-      const saved = core.todos.saveFromTool(id, args, core.requester.forTodo(turn, args.sourceId, id));
+      const bound = core.requester.forTodo(turn, args.sourceId, id);
+      const fields = bound.todoSource ? { ...args, sourceId: bound.todoSource } : args;
+      const saved = core.todos.saveFromTool(id, fields, bound);
       if (id === undefined && saved.who === "agent" && saved.state === "open") core.changes?.chat.newTodo(turn, saved.id);
       const text = did(turn, t => t("{0}待办 T{1} {2}：{3}", t(id ? "更新" : "记下"), saved.id, saved.title,
         saved.state === "open" ? saved.nextStep ?? saved.day ?? saved.title : t(saved.state === "done" ? "办完了" : "停了")));
