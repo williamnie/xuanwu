@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { buildTools } from "../../tools.ts";
 import type { Mail } from "../../inbox.ts";
 import type { Coder } from "../code.ts";
+import { reportFacts } from "./reportFacts.ts";
 import { openShop, type Shop } from "./shopFixture.ts";
 
 let x: Shop;
@@ -74,6 +75,7 @@ for (const far of [false, true]) test(`主脑可排除建议，也可先追问�
   expect(await next("accept", "只涉及旧数据，已核对本次输入均为整数")).not.toContain("没做");
   await x.until(() => expect(x.now()?.phase).toBe("delivered"));
   expect(x.asks).toHaveLength(1);
+  expect(await reportFacts(x.b.core, "J1")).toContain("只涉及旧数据");
   expect(x.orders).toHaveLength(0);
   expect(reviews).toHaveLength(2);
 }, 20_000);
@@ -107,3 +109,49 @@ test("只读 Codex 不可用时不换成作者、不自动放行", async () => {
   expect(reviews).toHaveLength(0);
   expect(x.asks).toHaveLength(1);
 }, 15_000);
+
+test("评审意见不能被主脑安静结束吞掉，收到提醒后暂缓而不重派", async () => {
+  const { fauxBrain } = await import("../../exam/faux.ts");
+  const { fauxAssistantMessage: say, fauxToolCall: call } = await import("@earendil-works/pi-ai");
+  const reviews = await start();
+  const { core } = x.b;
+  const fake = await fauxBrain([
+    say(""), say(""),
+    ctx => {
+      const v = x.now()!;
+      expect(JSON.stringify(ctx.messages)).toContain("decide_code_review");
+      return say(call("decide_code_review", { deliveryId: v.deliveryId, attemptId: v.attemptId,
+        reviewId: v.verdict!.reviewId!, decision: "hold", reason: "需要业务方确认边界" }), { stopReason: "toolUse" });
+    },
+    say(""), say(""),
+  ]);
+  core.options.brain = fake.brain;
+  core.store.run("update inbox set state='done' where key like 'change:%'");
+  submit("deep");
+  await x.until(() => expect(x.now()?.verdict?.awaitingReview).toBe(true));
+  await x.b.pass(120);
+  await core.idle();
+  expect(x.asks).toHaveLength(1);
+  expect(reviews).toHaveLength(1);
+  expect(x.now()).toMatchObject({ phase: "blocked", reason: "需要业务方确认边界" });
+}, 15_000);
+
+test("主脑明确无需独立复查时不会因为题目有备份二字启动评审", async () => {
+  x = await openShop({ ai({ repo, ran }) { ran(); repo.edit(); return "提交：" + repo.commit("单位", "export.txt"); } });
+  await x.ask("说明备份的时间单位");
+  await x.done();
+  submit("skip");
+  await x.until(() => expect(x.now()?.phase).toBe("delivered"));
+  expect(x.b.core.store.all("select * from deliveries where kind='review'")).toHaveLength(0);
+});
+
+test("只部署已有版本没有可审提交，先核实实际发布，不把评审异常当成部署失败", async () => {
+  x = await openShop({ ai: () => "没有执行发布\n没提交：已有版本" });
+  await x.ask("只上线已有版本到 DEV", { then: "deploy", shipOnly: true });
+  await x.done();
+  submit("deep");
+  await x.until(() => expect(x.now()?.phase).toBe("blocked"));
+  expect(x.now()?.reason).toContain("目标环境");
+  expect(x.b.core.store.all("select * from deliveries where kind='review'")).toHaveLength(0);
+  expect(x.asks).toHaveLength(1);
+});
