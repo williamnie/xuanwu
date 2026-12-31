@@ -216,3 +216,28 @@ test("R19 一人跨群给同一委托人回话，复查给出可核实候选，�
   expect(context(mail)).toContain("项目样片");
   expect(context(mail)).toContain("matter:v1:");
 });
+
+test("S4 未点名群的客套和普通应和不再反复进主脑，引用主人和当事人的同文答复仍进复查", async () => {
+  const { write, scan, context } = await setup();
+  const pack = b.core.packages.find(p => p.id === "chat-test")!;
+  pack.matterAudience = (_source, _account, native) => native === "quoted" ? "addressed" : "group";
+  for (let i = 0; i < 160; i++) write("ok-" + i, i % 2 ? "好的" : "收到", "other");
+  const quote = write("quoted", "收到", "other");
+  const real = write("actual", "文档地址给我一份", "other");
+  const [mail] = scan(20);
+  expect(b.core.store.all("select source_id from source_inbox where inbox_id=? order by source_id", mail.id))
+    .toEqual([{ source_id: quote.id }, { source_id: real.id }]);
+  expect(context(mail)).toContain("文档地址");
+});
+
+test("S4 已有复查依据的普通来信不再生成同一复查，自主改期的承诺保留", async () => {
+  const { write, scan, context } = await setup();
+  const { fact } = write("done", "谢谢啦！", "other");
+  const mail = b.core.inbox.put({ who: "other", name: "甲", channel: "项目群", body: fact.text })!;
+  recordFacts(b.core.store, [fact], { inboxIds: [mail] });
+  b.core.inbox.read([mail]); b.core.inbox.done([mail]);
+  write("reschedule", "改到后天下午我给你");
+  const [check] = scan(20);
+  expect(context(check)).not.toContain("谢谢啦");
+  expect(context(check)).toContain("改到后天");
+});

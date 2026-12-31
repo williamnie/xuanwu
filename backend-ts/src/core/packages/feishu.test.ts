@@ -17,7 +17,7 @@ let dir: string, b: Bench | undefined;
 const at = (name: string) => join(dir, name);
 const read = (name: string) => existsSync(at(name)) ? readFileSync(at(name), "utf8").trim() : "";
 const flag = (name: string) => writeFileSync(at(name), "");
-const messages = (kind: string, ...messages: object[]) => writeFileSync(at(kind), JSON.stringify({ ok: true, data: { messages } }));
+const messages = (kind: string, ...messages: object[]) => writeFileSync(at(kind), JSON.stringify({ ok: true, data: { messages, has_more: false } }));
 const said = (id: string, content: string, group = false, me = false) => ({
   message_id: id, content, chat_id: group ? "oc_team" : "oc_chen", chat_type: group ? "group" : "p2p",
   chat_name: group ? "项目组" : "小陈", sender: { id: me ? "ou_me" : "ou_chen", name: me ? "本人" : "小陈", sender_type: "user" },
