@@ -113,3 +113,28 @@ test("同一原件可有两项责任，明确指定补充到原事项才会合�
     .toEqual([{ request_id: x.a }, { request_id: x.a }, { request_id: x.z }]);
   expect(x.linked("todo")).toEqual([{ id: "1", goal: "合同" }]);
 });
+
+test("同批中对方先说、主人自己答应后续，只跟进已核实本人原话，不把外人当授权人", async () => {
+  const x = await batch();
+  const own = x.fact("owner", { origin: "owner", direction: "outgoing", actorKey: "local", recipientKey: x.mail.sender! });
+  const [mine, stranger] = recordFacts(x.db, [own, { ...own, nativeId: "other", recipientKey: "fake:不同人" }], { inboxIds: [x.mail.id] });
+  await x.track(mine, "明早给图");
+  await x.track(stranger, "给另一个人");
+  expect(await x.save("不同收件人", stranger)).toContain("没做");
+  expect(await x.save("给图", mine)).toContain("T1");
+  expect(x.linked("todo")).toEqual([{ id: "1", goal: "明早给图" }]);
+  expect(x.db.all("select by_owner from todos")).toEqual([{ by_owner: 0 }]);
+  expect(x.db.all("select * from journal where text='request:T1'")).toEqual([]);
+  expect(x.core.gate.open()).toEqual([]);
+});
+
+test("群聊本人承诺未点名，保留待核实原件和内部待办，不生成发信责任", async () => {
+  const x = await batch(true);
+  const [sourceId] = recordFacts(x.db, [x.fact("group", { recipientKey: null })], { inboxIds: [x.mail.id] });
+  expect(await x.use("update_matter", { sourceId, goal: "稍后核对", reason: "群里没点名", operation: "track" })).toContain("尚需核对");
+  expect(await x.save("核对群里的事情", sourceId)).toContain("T1");
+  expect(x.linked("todo")).toEqual([{ id: "1", goal: "稍后核对" }]);
+  expect(x.db.all("select id from matter_obligations")).toEqual([]);
+  expect(x.db.get("select next_at from matters")!.next_at).toBeGreaterThan(x.core.clock.now());
+  expect(x.core.gate.open()).toEqual([]);
+});
