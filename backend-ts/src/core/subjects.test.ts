@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { Value } from "@sinclair/typebox/value";
+import { AppSubjectDetailSchema, AppSubjectsSchema } from "../app/appSubjectsContract.ts";
 import { feedOf } from "./app/feed.ts";
 import { bench, type Bench } from "./exam/bench.ts";
 import { subjectsOf } from "./subjects.ts";
@@ -7,6 +9,27 @@ import { stateOf } from "./web/state.ts";
 
 let lab: Bench | undefined;
 afterEach(() => { lab?.dispose(); lab = undefined; });
+
+test("手动评审的原话在事项里有摘要，详情和手机卡保留全文、版本和未验证内容", async () => {
+  const { core, clock } = lab = await bench();
+  const text = "这里会漏回消息。\n" + "复现步骤".repeat(330) + "最后一步也要保留。";
+  const review = { deliveryId: "sample", jobRef: "J42", phase: "done", rev: 1, version: 2, updatedAt: clock.now(),
+    oid: "a".repeat(40), base: "b".repeat(40), paths: ["reply.ts"], requirements: ["回复发件人"],
+    result: { text, findings: [], unchecked: ["没有运行测试"] } };
+  Object.assign(core, { delivery: { list: () => [review], close() {} } });
+  const snapshot = subjectsOf(core), row = snapshot.rows[0];
+  expect(row.summary).toStartWith("这里会漏回消息。");
+  expect(row.summary.length).toBeLessThanOrEqual(1000);
+  expect(row.result).toMatchObject({ text, oid: review.oid, base: review.base, paths: review.paths, requirements: review.requirements });
+  expect(Value.Check(AppSubjectsSchema, snapshot)).toBe(true);
+  const detail = { snapshotVersion: snapshot.snapshotVersion, row };
+  expect(Value.Check(AppSubjectDetailSchema, detail)).toBe(true);
+  for (const invalid of ["", "x".repeat(16001)]) {
+    expect(Value.Check(AppSubjectDetailSchema, { ...detail, row: { ...row, result: { ...row.result, text: invalid } } })).toBe(false);
+  }
+  const card = feedOf(core, 0).items.find(item => item.id === "J42");
+  expect(card).toMatchObject({ card: { body: text + "\n看的是 aaaaaaaaaaaa\n没验：没有运行测试", evidence: [] } });
+});
 
 test("同一事项下两张不同批准各自有效，网页和设备只数一件，答完为零", async () => {
   const { core, todo, turn } = lab = await bench();
