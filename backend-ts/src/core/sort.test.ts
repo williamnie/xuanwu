@@ -35,7 +35,7 @@ test("只存着的不叫醒，主人和 agent 都翻得到，记得下原因", a
 
 test("叫醒的照常进 agent；这个对话前面没叫醒的几句一起给它看，眼前情况里有数", async () => {
   let saw = "";
-  const { comes, left } = await start(byWord, context => { saw = textOf(context); return say(""); });
+  const { comes, left, core } = await start(byWord, context => { saw = textOf(context); return say(""); });
   await comes("在么");
   await comes("别的事", "小林", "单聊2");
   await comes("急，部署成功了么");
@@ -43,7 +43,8 @@ test("叫醒的照常进 agent；这个对话前面没叫醒的几句一起给�
   expect(saw).toContain("│ 急，部署成功了么");
   expect(saw).toContain("在么");
   expect(saw).not.toContain("别的事");
-  expect(saw).toContain("今天没叫醒你的来信：2 封，小王 1、小林 1");
+  expect(saw).not.toContain("小林");
+  expect(core().sorting.today(0)[0]).toContain("今天没叫醒你的来信：2 封，小王 1、小林 1");
 });
 
 test("没提到的算叫醒；没装分拣就全部叫醒", async () => {

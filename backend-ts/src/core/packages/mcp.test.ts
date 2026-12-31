@@ -189,7 +189,8 @@ test("刚接上的，同一回合下一步就用得上，不用绕去跑命令�
   expect(mine(1).sort()).toEqual(["mcp__notes__odd", "mcp__notes__read_note", "mcp__notes__write_note"]);
   expect(other.core().store.all("select text from journal where kind='did'").some(row => row.text.includes("read_note"))).toBe(true);
   expect(mine(4)).toEqual([]);
-  expect(seen[4]).not.toContain("tool_search");
+  // 即便拔掉这个连接，内置参数的总量也超过预算，其他工具仍能搜到。
+  expect(seen[4]).toContain("tool_search");
   expect([mine(5), seen[5].includes("tool_search"), seen[5].includes("mcp_add")]).toEqual([[], true, true]);
   // 删过的再接上，下一回合也还在。
   await mcp.remove("many");
