@@ -33,7 +33,7 @@ export class Snoozes {
     for (const row of rows) {
       if (row.subject_key === cardPrefix + key) continue;
       const value = JSON.parse(row.basis) as Correction;
-      if (value.reason !== "undo" || at <= value.through || value.todoId) return "hidden";
+      if (value.reason !== "undo" || at <= value.through) return "hidden";
     }
     return rows.some(row => row.basis === "topic:" + topic && (row.until_at ?? 0) > clock.now()) ? "later" : "visible";
   }

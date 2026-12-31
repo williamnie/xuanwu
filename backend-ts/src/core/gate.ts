@@ -167,7 +167,7 @@ export class Gate {
     const confirmedBy = way === "countdown" && name === "job_code" && !later && !this.tooOld(turn) ? confirmedDispatch(store, turn, now, args, todo, card ?? held) : undefined;
     // 同一件事只留一张卡。明确同意后按原参数重交，也收掉已按住的原单。
     for (const old of [...(card ? [card] : []), ...(confirmedBy && held ? [held] : []), ...(seenAgain ? [seenAgain] : []), ...(planned && !later ? [planned] : []), ...store.all<Pending>("select * from grants where kind in ('once','later') and state='card' and action=? and print!=?", name, print)
-      .filter(row => this.about(action, JSON.parse(row.args)) === about && ((todo !== undefined && row.todo === todo) || this.causeOf(row).mails.some(id => mails.includes(id))))]) this.set(old.id, { state: "void", note: "换成新的了" });
+      .filter(row => this.about(action, JSON.parse(row.args)) === about && ((todo !== undefined && row.todo === todo) || this.causeOf(row).mails.some(id => mails.includes(id))))]) if (!JSON.parse(old.spec).matterRef) this.set(old.id, { state: "void", note: "换成新的了" });
     const original = confirmedBy && (card ?? held);
     const cause: Cause = { confirmedBy, requestTurn: original ? this.causeOf(original).turn : undefined, ...(isDispatch(name) ? { dispatch: level === "irreversible" ? "release" : "local" } : {}), turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}), ...(turn.hand ? { hand: turn.hand, deviceId: turn.deviceId } : {}) };
     const before = repeats ? undefined : store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);

@@ -59,7 +59,7 @@ export function forgetForTurn(core: Core, turn: Turn, ref: string) {
 // 取用时再看原件是否撤回。没有可核实来源的历史推断不带到别人的上下文。
 export function visibleMemory(db: Store, row: Remembered, mail: Mail) {
   const basis = db.get("select * from memory_basis where memory_id=?", row.id);
-  if (!basis) return mail.who === "owner" || row.kind === "fact" && row.source === "主人说的";
+  if (!basis) return mail.who === "owner";
   if (basis.removed_at !== null) return false;
   if (basis.inbox_id && (!db.get("select 1 from inbox where id=?", basis.inbox_id) || db.get(`
     select 1 from source_inbox i join source_events s on s.id=i.source_id

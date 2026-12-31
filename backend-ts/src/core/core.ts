@@ -27,6 +27,7 @@ import type { Brain, Used } from "./model.ts";
 import type { Action, Host, Package } from "./package.ts";
 import { Skills } from "./skills.ts";
 import { type Sorter, Sorting } from "./sort.ts";
+import { assertStopScope } from "./authority.ts";
 import { stopAll, stopOne } from "./stop.ts";
 import { SessionTasks } from "./followup/sessionTasks.ts";
 import { Takeovers } from "./followup/takeovers.ts";
@@ -409,6 +410,7 @@ export class Core {
 
   /** 叫停。turn 空着表示主人自己按的。 */
   async stop(refs: string[], why: string, turn?: Turn): Promise<string> {
+    assertStopScope(this, refs, turn);
     const lines: string[] = [];
     for (const text of refs) {
       const ref = parseRef(text);

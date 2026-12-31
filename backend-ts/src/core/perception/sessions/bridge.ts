@@ -47,6 +47,8 @@ const newWork = /(?:另(?:外|一件事|一个任务|一项)|(?:新|下一)(?:�
 const choice = /(?:还是|请选择|选哪|要哪|需(?:要)?你|请(?:你)?(?:提供|补充|选择|决定|确认|授权|批准)|(?:没有|缺少|缺了|还缺|缺乏).{1,60}(?:无法|不能|不了|没法|才能|才可以)|(?:才能|才可以|后就能)继续|[?？]$)/i;
 export function actionable(request: string, reply: string) {
   if (/(?:我(?:已经|已|自己|亲自)|不用再|不必再).{0,12}(?:处理|解决|搞定|做完|完成|接手|发过|通知过)/.test(request)) return false;
+  // 阻塞可以没有问号，也可能带一句无关的客套话。只把它交给主脑复核。
+  if (/(?:等(?:你|您|主人)(?:给出|提供|指定|确认|选择)|(?:缺少|还缺|缺了|没有).{1,60}(?:才能|无法|不能|没法)|(?:please|need you to) (?:specify|confirm|provide|choose|approve)|blocked (?:on|by)|cannot (?:continue|proceed) without)/i.test(reply)) return true;
   if (/(?:顺便|顺手|可选(?:项|建议|优化)?|如果(?:你)?(?:想|需要)|还有什么|有什么可以帮|would you like|let me know if)/i.test(reply)) return false;
   if (observing.test(request) && !/(?:无法|不能|必须|缺少|需要你|才能继续)/.test(reply)) return false;
   return choice.test(reply) || /(?:风险|权限不足|被阻塞|必须|请补|需要(?:主人|本人)|blocked|need (?:your|you to)|unable to proceed)/i.test(reply);

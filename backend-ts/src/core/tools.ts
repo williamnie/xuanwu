@@ -1,5 +1,6 @@
 import { bindDraft, prepareDraft } from "./matters/delivery.ts";
-import { checkQuestion, bindQuestion } from "./ownerDecision.ts";
+import { assertStopScope, sameRequesterTodo } from "./authority.ts";
+import { checkQuestion, bindQuestion, ownerChoiceKey } from "./ownerDecision.ts";
 import { guideJob, GuideSchema, updateMatter, UpdateSchema } from "./matters/update.ts";
 import { correctRelation, knowledgeLines, rememberForTurn, forgetForTurn } from "./knowledge/index.ts";
 import { chinese, type Translate } from "./words.ts";
@@ -205,6 +206,9 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       repeat: Type.Optional(Type.Union([oneOf(["daily", "weekly", "monthly"], "个人待办重复方式"), Type.Null()])),
     }), async (args, turn) => {
       const id = args.id ? idOf(args.id, "T") : undefined;
+      if (args.state === "stopped" && args.id) assertStopScope(core, [args.id], turn);
+      if (id && ["other","ai","feed"].includes(turn.from) && !sameRequesterTodo(core,id,turn))
+        throw new Refused("这件待办与当前来信没有核实过的关系");
       const saved = core.todos.save(id, args, turn);
       if (id === undefined && saved.who === "agent" && saved.state === "open") core.changes?.chat.newTodo(turn, saved.id);
       const text = did(turn, t => t("{0}待办 T{1} {2}：{3}", t(id ? "更新" : "记下"), saved.id, saved.title,
@@ -332,7 +336,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         }
         if (choosing) {
           const scope = question?.scope ?? request?.key ?? turn.mails.map(m => m.id);
-          const key = "owner-choice:" + subjectVersion([scope, args.about?.trim() || "", [...choices].sort()]);
+          const key = ownerChoiceKey(scope, args.text, choices, args.about);
           if (!checkQuestion(core, key, question)) return "这个决定已经问过，不重复打扰";
           const todo = ask(core, turn, args.text, choices, args.about);
           bindQuestion(core, key, todo.id, question);

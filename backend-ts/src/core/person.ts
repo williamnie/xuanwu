@@ -1,6 +1,7 @@
 import type { Core } from "./core.ts";
 import { fromGmail, type Turn } from "./turn.ts";
 import { trustedMail, visibleMemory } from "./knowledge/provenance.ts";
+import { sameRequesterTodo } from "./authority.ts";
 import { todoLine } from "./view.ts";
 
 const FACTS = 5, TODOS = 5;
@@ -27,8 +28,8 @@ export function personLines(core: Core, turn: Turn): string[] {
   const rows = [
     ...core.packages.flatMap(pack => pack.person?.({ sender: mail.sender!, named }) ?? []),
     ...core.memory.list("fact").filter(row => named(row.text) && visibleMemory(core.store, row, mail)).slice(0, FACTS).map(row => `按名字找到的线索，身份待核实 M${row.id}：${clip(row.text, 200)}`),
-    ...core.store.all("select * from todos where state='open' order by updated_at desc")
-      .filter(row => [row.by_name, row.title, row.want, row.known, row.next_text].some(text => typeof text === "string" && named(text)))
+    ...core.store.all("select * from todos where state='open' and who='agent' order by updated_at desc")
+      .filter(row => sameRequesterTodo(core, row.id, turn))
       .slice(0, TODOS).map(row => `没办完的 ${clip(todoLine(core, row, false), 200)}`),
   ];
   return rows.length ? [`来信的人：${mail.name}`, ...rows.map(row => `  ${row}`)] : [];
