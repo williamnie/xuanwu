@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep, type Message } from "@earendil-works/pi-ai";
 import { fauxBrain } from "../exam/faux.ts";
 import { rig, type Rig } from "../exam/sim.ts";
+import { usageFrom } from "../usage.ts";
 import { sizeOf } from "./budget.ts";
 
 const H = 80_000;
@@ -22,6 +23,9 @@ async function start(...steps: Array<FauxResponseStep>) {
     return typeof step === "function" ? step(context, ...rest) : step;
   };
   const faux = await fauxBrain(steps.map(wrap));
+  // 后台整理在这里一律不成，只看本机重建顶不顶得住。整理本身在 compaction.test.ts。
+  const none = await fauxBrain([], "xuanwu-none"), { runtime } = faux.brain, real = runtime.streamSimple.bind(runtime);
+  runtime.streamSimple = (model, context, options) => usageFrom.getStore()?.source === "context" ? none.brain.runtime.streamSimple(none.brain.model, context, options) : real(model, context, options);
   open = rig("2027-03-08T20:10", { calendar: [], nights: {} }, faux.brain);
   return { ...faux, ...open, sent, more: (...more: FauxResponseStep[]) => faux.add(...more.map(wrap)), sessions: join(open.dir, "sessions") };
 }
