@@ -49,7 +49,7 @@ test("部署线索不可信时，不能把外来地址或正文当成 GitLab 命
     { jobUrl: job.web_url.replace("https://", "https://fake@") }, { jobUrl: job.web_url.replace("git.example.test", "other.test") },
     { jobUrl: job.web_url.replace("movo/", "other/") }, { jobUrl: job.web_url.replace("jobs", "pipelines") },
     { remoteAddress: "https://git.example.test/group/../movo/movo-website.git" }, { remoteAddress: "file:///tmp/fake" },
-    { task: "仅检查 app-dev 分支" }, { task: "发布 DEV 和生产环境" }, { task: "不发布 DEV" },
+    { task: "仅检查 app-dev 分支" }, { task: "只核对开发环境，不部署" }, { task: "发布 DEV 和生产环境" }, { task: "不发布 DEV" },
     { sha: blog.slice(0, 8) }, { since: NaN }, { signal: AbortSignal.abort() },
   ]) {
     expect(await verifyFinishedRelease({ ...request, ...fields }, async () => { reads++; return JSON.stringify(job); })).toBeUndefined();

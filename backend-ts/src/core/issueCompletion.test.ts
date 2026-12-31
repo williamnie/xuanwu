@@ -42,7 +42,7 @@ async function fixture() {
     const created = at + job * 60_000;
     const link = { delivery_id: "delivery-" + job, rev: 1, attempt_id: "attempt-" + job, candidate_id: "candidate-" + job };
     const input = { original, task: original, source: "chat", limit: "deploy", dispatch: "deploy", act: "A" + job,
-      target: { nodeId: "local", cwd: repo.root }, args: {}, from: { byOwner: true } };
+      target: { nodeId: "local", cwd: repo.root }, args: {}, from: { byOwner: true }, ...(job === 98 ? { resume: { jobRef: "J97" } } : {}) };
     const before = { ...repo, head, hasRemote: true, remoteKey: remote.key, remoteAddress: address };
     const verdict = { items: [{ requirementId: "r1", verdict: commit ? "pass" : "fail", reason: result }] };
     const candidate = { ...before, head: commit ?? head, paths: [], commits: commit ? [{ oid: commit, subject: "合入", paths: ["index.html"] }] : [] };
@@ -61,10 +61,12 @@ async function fixture() {
   seq(42);
   add(108, blogTask, seo, "缺 PyYAML，未发布");
   const reads: number[] = [];
-  const state = { result: "已部署 DEV，测试通过。" + url(1288718) + "\n提交：" + published, success: true, wait: Promise.resolve() };
+  const state = { result: "已部署 DEV，测试通过。" + url(1288718) + "\n提交：" + published, success: true,
+    continued: true, tested: false, wait: Promise.resolve() };
   const follow = new IssueCompletion(core, {
     session: async ({ thread }) => thread !== "session-108" ? undefined : { at: clock.now() - 5, turns: [
-      { at: clock.now() - 100, text: state.result }, { at: clock.now() - 5, text: "已通知孟浩验收" }] },
+      { at: clock.now() - 100, text: state.result, continued: state.continued, ...(state.tested ? { tested: true as const } : {}) },
+      { at: clock.now() - 5, text: "已通知孟浩验收" }] },
     release: input => verifyFinishedRelease(input, async () => {
       await state.wait;
       const id = Number(input.jobUrl.split("/").at(-1));
@@ -156,4 +158,35 @@ test("批量里有未确认停下的执行或不存在的编号，整批不改",
     await core.idle();
   }
   for (const id of [40, 41, 43]) expect(detail(id).issue.status).toBe("needs_user");
+});
+
+test("即便同源同分支也不能混用不同故障的接手记录，同一会话换了需求不结单", async () => {
+  const x = await fixture();
+  x.store.run("update deliveries set request_json=replace(request_json,'/tmp/test-run-42','/tmp/other-log') where job_id=98");
+  x.state.continued = false;
+  await x.follow.scan();
+  expect(x.detail(40).issue.status).toBe("needs_user");
+  expect(x.detail(41).issue.status).toBe("done");
+  expect(x.detail(43).issue.status).toBe("needs_user");
+});
+
+test("本地接手改代码须有本轮测试、当前提交和原任务的依据", async () => {
+  const x = await fixture();
+  x.store.run(`update deliveries set request_json=json_set(request_json,'$.dispatch','local','$.limit','commit',
+    '$.original','调整博客列表排序') where job_id=108`);
+  x.state.result = "排序已改好，测试通过。\n提交：" + published;
+  await x.follow.scan();
+  expect(x.detail(43).issue.status).toBe("needs_user");
+  x.state.tested = true;
+  await x.follow.scan();
+  expect(x.detail(43).issue.status).toBe("done");
+  expect(x.detail(43).issue.note).not.toContain("部署");
+});
+
+test("主脑额度暂停或正在处理别的事时明确结单仍可用", async () => {
+  const { core, detail } = await fixture();
+  core.options.brain.quotaPaused = () => true;
+  core.ownerSays("把 #43 标记为已完成", "网页");
+  expect(detail(43).issue.status).toBe("done");
+  expect(detail(40).issue.status).toBe("needs_user");
 });

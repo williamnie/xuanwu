@@ -45,6 +45,16 @@ function turn(start: string, end: string, text: string, trigger: string | null =
 const publish = turn("16:22:42", "16:35:48", report);
 const notify = turn("16:41:27", "16:42:15", "已通知孟浩");
 
+test("同一编号只认明确接手，后续换需求以及禁止读取的会话都不算", async () => {
+  const { query, write, file } = fixture();
+  for (const [text, continued] of [["按原交代单继续发 DEV", true], ["先放下原任务，继续另一件事", false]] as const) {
+    const rows = turn("16:41:27", "16:42:15", report);
+    write(JSON.parse(JSON.stringify(rows).replace("伪造的提交：0123456", text)));
+    expect(!!(await readFinishedSession(query))?.turns[0].continued).toBe(continued);
+  }
+  expect(await readFinishedSession({ ...query, allowed: path => path !== file })).toBeUndefined();
+});
+
 test("#43 J108 交回后人工继续，后来的通知不能盖掉前一轮发布结果", async () => {
   const { query, write } = fixture();
   write([...turn("15:30:44", "15:35:10", "原任务未发布", null),

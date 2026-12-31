@@ -23,6 +23,9 @@ test("主脑一次交代业务目标和验收标准，代码任务默认等回�
   });
   await sim.owner("把 newblog 合入 app-dev，测试通过后发 DEV");
   const line = prompt.split("\n").find(row => row.includes("job_code")) ?? "";
+  expect(prompt).toContain("工程师助理");
+  expect(prompt).toContain("值班");
+  expect(prompt).not.toContain("你当产品经理");
   for (const rule of ["验收标准", "一次", "wait_for", "原会话", "只读"]) expect(line).toContain(rule);
   for (const rule of ["独立验收", "自己判断", "下一步", "才问主人"]) expect(prompt).toContain(rule);
 });
