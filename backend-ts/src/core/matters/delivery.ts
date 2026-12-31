@@ -13,8 +13,11 @@ import { MATTER_VERSION, type Basis, type Address, type DeliveryFact, type Fact,
 
 type Request = { origin: Mail; job?: number; issue?: number };
 type Plan = { job: number; deliveryId: string; basis: Basis; ref: string; id: string; delivery: DeliveryFact; bindings: readonly ReplyBinding[]; address: Address };
-const identity = (id: number) => "mail:" + id;
-const scope = (item: Request) => identity(item.origin.id);
+function scope(core: Core, item: Request) {
+  const ids = core.store.all(`select distinct lower(hex(matter_id)) id from matter_links
+    where role='owner' and entity_type='inbox' and entity_id=? and to_rev is null`, String(item.origin.id));
+  return ids.length === 1 ? "matter:v1:" + ids[0].id : undefined;
+}
 
 function link(core: Core, id: string, type: string, entity: string, rev: number) {
   linkMatter(core.store, id, { type, entityId: entity, role: "owner", fromRev: rev });
@@ -23,7 +26,8 @@ function link(core: Core, id: string, type: string, entity: string, rev: number)
 /** 只采集当前交付与实际执行回执。读不到不会退回到从作者文字里猜会话。 */
 export function traceDelivery(core: Core, item: Request) {
   if (!item.job || !core.changes) return;
-  const db = core.store, id = scope(item);
+  const db = core.store, id = scope(core, item);
+  if (!id) return;
   const row = db.get<ChangeRow>("select * from deliveries where kind='change' and job_id=?", item.job);
   const saved = row && db.get(`select node_id,job_ref,receipt_json from delivery_attempts
     where attempt_id=? and delivery_id=? and rev=?`, row.attempt_id, row.delivery_id, row.rev);

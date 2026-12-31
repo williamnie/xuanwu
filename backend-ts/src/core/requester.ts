@@ -58,7 +58,8 @@ export class Requester {
   matches(job: number, turn: Turn) {
     const origin = this.original(this.mark("J" + job));
     const latest = this.incoming(turn);
-    return !!origin?.sender && !!latest && latest.sender === origin.sender && latest.channel === origin.channel;
+    return !!origin?.sender && !!latest && latest.sender === origin.sender && latest.channel === origin.channel &&
+      turn.mails.every(mail => this.core.chain.sameOrigin(origin.id, mail.id));
   }
   hasJob(id: number) { return !!this.mark("J" + id); }
   private job(id: number, issue?: number): Request | undefined {
