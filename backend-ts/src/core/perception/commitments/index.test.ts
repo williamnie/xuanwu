@@ -241,3 +241,18 @@ test("S4 已有复查依据的普通来信不再生成同一复查，自主改�
   expect(context(check)).not.toContain("谢谢啦");
   expect(context(check)).toContain("改到后天");
 });
+
+test("R20 后台查漏碰到同链接反馈，只有待核编号，不带出另一个人的原话或已撤回资料", async () => {
+  const { write, scan, context } = await setup();
+  const url = "https://invite.example.test/Very-Specific";
+  const a = write("prior", "机密：换成 " + url, "owner");
+  recordFacts(b.core.store, [a.fact], { matter: { id: "prior", goal: "不可泄漏的项目名" } });
+  write("feedback", "这个邀请进不去 " + url, "other", { actorKey: "second", chatKey: "other" });
+  const [mail] = scan(20);
+  expect(context(mail)).toContain("同一链接");
+  expect(context(mail)).toContain("E" + a.id);
+  expect(context(mail)).not.toMatch(/机密|不可泄漏/);
+  recordFacts(b.core.store, [{ ...a.fact, revision: "2", unavailable: "deleted", text: "" }]);
+  expect(context(mail)).not.toContain("同一链接");
+  expect(b.core.store.all("select id from grants")).toHaveLength(0);
+});
