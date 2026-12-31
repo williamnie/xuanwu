@@ -54,6 +54,16 @@ create table if not exists matters (
   next_ref text, next_at integer, updated_at integer not null
 );
 create index if not exists matters_due on matters(state, next_at);
+create table if not exists matter_delivery_targets (
+  matter_id blob not null references matters(id), obligation_id text not null, target_json text not null,
+  primary key(matter_id,obligation_id));
+create table if not exists matter_decisions (
+  ref text primary key, matter_id blob not null references matters(id), rev integer not null, seq integer not null,
+  next_kind text not null, reason text not null, action_refs text not null);
+create table if not exists matter_outbox (
+  ref text primary key, matter_id blob not null references matters(id), rev integer not null, seq integer not null,
+  purpose text not null, state text not null);
+create index if not exists matter_outbox_state on matter_outbox(matter_id,state);
 -- 在视图中编码，避免虚拟生成列影响只读连接的 VACUUM INTO。
 create view if not exists matter_refs as
   select '${canonicalPrefix}' || lower(hex(id)) as canonical_id, goal, rev, state, last_seq, decided_seq, next_ref, next_at, updated_at
