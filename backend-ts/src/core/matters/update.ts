@@ -11,12 +11,13 @@ import { loadMatter, saveObligations } from "./integration.ts";
 import { linkMatter, matterKey, recordFacts } from "./store.ts";
 import type { ChatFact, Obligation } from "./contracts.ts";
 import { subjectVersion } from "../subjects.ts";
+import { supplement } from "./supplement.ts";
 import { continueRelease } from "./releaseFollowup.ts";
 import { continueOwner } from "./ownerFollowup.ts";
 import { businessPause, businessResume } from "../stop.ts";
 
 const text = Type.String({ minLength: 1, maxLength: 300 });
-const operations = ["track","ignore","respond","notify","reschedule","pause","resume","resolve","suggest","adopt","withdraw","waive","fulfilled"] as const;
+const operations = ["track","ignore","supplement","respond","notify","reschedule","pause","resume","resolve","suggest","adopt","withdraw","waive","fulfilled"] as const;
 export const UpdateSchema = Type.Object({
   sourceId: Type.Optional(Type.Integer({ minimum: 1, description: "当前原件 E 后的数字。主人当面交代时可省略" })),
   segmentId: Type.Optional(text), obligationId: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
@@ -141,7 +142,7 @@ function verifyWaiver(core: Core, id: string, rev: number, f: ChatFact, ob: Obli
 
 export function updateMatter(core: Core, turn: Turn, args: Args) {
   const result = core.store.sqlite.transaction(() => apply(core, turn, args)).immediate();
-  if (args.sourceId && ["track","respond","ignore"].includes(args.operation)) turn.unresolvedSources?.delete(args.sourceId);
+  if (args.sourceId && ["track","respond","ignore","supplement"].includes(args.operation)) turn.unresolvedSources?.delete(args.sourceId);
   if (typeof result === "string") return result;
   if (args.operation === "track" && args.sourceId && (turn.from === "other" || turn.from === "feed")) {
     (turn.trackedSources ??= new Set()).add(args.sourceId);
@@ -158,6 +159,11 @@ export function updateMatter(core: Core, turn: Turn, args: Args) {
 function apply(core: Core, turn: Turn, args: Args) {
   const db = core.store, { sourceId, f } = sourceOf(core, turn, args);
   const now = core.clock.now(), op = args.operation;
+  if (op === "supplement") {
+    if ([args.goal,args.environment,args.project,args.dueWords,args.checkAt,args.waitingForPeer,args.independent].some(v => v !== undefined))
+      throw new Refused("补充资料不能同时变更目标、责任或复查时间");
+    return { text: supplement(core,turn,f,sourceId,args) };
+  }
   if (op === "ignore") {
     db.run("update source_events set analysis='ignored' where id=? and analysis='pending'", sourceId);
     return "已核对这条消息，不改变现有事项";
