@@ -5,7 +5,7 @@ import { Refused, type Turn } from "./turn.ts";
 import { ownerCompletion } from "./ownerCompletion.ts";
 import type { Issue } from "./packages/issues/book.ts";
 import { pendingWork, readers, sameHandoff, verifyWork, type Readers, type PendingWork, type Proof } from "./packages/delivery/finishedWork.ts";
-import type { ChangeRow } from "./packages/delivery/changeRow.ts";
+import { requestOf, type ChangeRow } from "./packages/delivery/changeRow.ts";
 
 export interface Conclusion { issue: Issue; note: string; by: "主人" | "程序"; version?: number }
 const label = (ids: number[]) => ids.map(id => "#" + id).join("、");
@@ -23,11 +23,20 @@ export class IssueCompletion {
   private record(pack: Package, list: Conclusion[]) {
     const { core } = this;
     if (core.dead || pack !== this.board() || !pack.concludeIssues) throw stale();
-    core.store.tx(() => {
+    const told = core.store.tx(() => {
+      const todos = new Map<number, { items: Conclusion[]; byOwner: boolean }>();
+      const link = (item: Conclusion, id: number | null | undefined, byOwner?: boolean) => {
+        const todo = id && core.store.get("select by_owner from todos where id=? and state='open' and who='agent' and watch_mode is null and session_task is null", id);
+        if (!todo) return;
+        const one = todos.get(id) ?? { items: [], byOwner: true };
+        one.items.push(item);
+        one.byOwner &&= byOwner ?? !!todo.by_owner;
+        todos.set(id, one);
+      };
       for (const item of list) {
         const { issue, note, by } = item;
         if (issue.job && core.jobs.state(Number(issue.job.slice(1)))?.state === "running") throw stale();
-        if (!issue.deliveryId) continue;
+        if (!issue.deliveryId) { link(item, issue.todo); continue; }
         const row = core.store.get<ChangeRow>("select * from deliveries where delivery_id=? and kind='change'", issue.deliveryId);
         if (!row || "J" + row.job_id !== issue.job || row.version !== issue.deliveryVersion ||
             !["blocked", "failed", "stopped"].includes(row.phase) || core.effects?.activeFor(row.delivery_id).length)
@@ -39,11 +48,26 @@ export class IssueCompletion {
           JSON.stringify({ ...verdict, conclusion: { by, note, at: now } }), now, row.delivery_id, row.version, row.attempt_id, row.phase);
         if (updated !== 1) throw stale();
         item.version = row.version + 1;
+        const { from } = requestOf(row);
+        link(item, from.todo ?? issue.todo, from.byOwner);
       }
       for (const { issue, note } of list) core.journal.add("mark", { text: `Issue #${issue.id} 结单：${note}` });
       pack.concludeIssues!(list);
+      for (const [todo, { items, byOwner }] of todos) this.tell(todo, items, byOwner);
+      return todos.size > 0;
     });
     core.changed();
+    // 这时主人那句话还没划掉，等手上这段办完再叫醒，免得又办一遍。
+    if (told) queueMicrotask(() => core.loop.kick());
+  }
+
+  /** 一件待办里可能还有别的事，程序不替玄武收尾，只把结果送到。 */
+  private tell(todo: number, items: Conclusion[], byOwner: boolean) {
+    const refs = label(items.map(one => one.issue.id)), owner = items.every(one => one.by === "主人");
+    this.core.inbox.put({ who: "result", name: `Issue ${refs}`, channel: "看板", todo, followsUp: byOwner,
+      key: `issue-concluded:${todo}:${items.map(({ issue, version }) => `${issue.id}.${issue.rev}.${version ?? issue.updated}`).join(",")}`,
+      body: `${items.map(({ issue, note }) => `#${issue.id} ${issue.title} 已结单：${note}`).join("\n")}\n这些属于 T${todo}。都办完了就用 save_todo 结掉，还有剩下的就写好下一步。结了的不要重派。`,
+      ...(owner ? { note: "主人自己说的完成，回执已经给他看过，没有新的话就不用再说" } : {}) });
   }
 
   /** 仅主人当轮的明确原话可走这里，模型填写的 note 永远不能代替确认。 */

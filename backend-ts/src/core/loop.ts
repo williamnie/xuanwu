@@ -69,13 +69,15 @@ export class Loop {
         // 答完要按时间找回这一句，两处记的必须是同一刻。
         said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at, letter.files);
         if (handled) inbox.done([mail]);
-        gate.ownerSpoke();
+        if (before || handled) gate.ownerSpoke();
       }
       return mail;
     });
     if (id === undefined || handled) return said;
     // 明确的结单不依赖模型额度，也不作为插话交给正在处理另一件事的模型。
+    // 它当场就办完了，没有回合来放行，所以不按住正在数的。这会儿断电也不会抢跑：有没读的话，动手前会再按住。
     if (!before && this.complete([store.get<Mail>("select * from inbox where id=?", id)!])) return said;
+    if (!before) gate.ownerSpoke();
     const wake = () => {
       if (this.core.dead) return;
       this.retryAt = 0;

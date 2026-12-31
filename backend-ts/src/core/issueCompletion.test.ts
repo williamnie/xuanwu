@@ -278,7 +278,7 @@ test("没有关联、已经停了或办完、主人自己的、专门流程管�
     x.core.ownerSays("#43 已完成", "网页");
     expect(x.detail(43).issue.status).toBe("done");
     expect(letters(x), JSON.stringify(fields)).toHaveLength(0);
-    if (id) expect(x.store.get("select * from todos where id=?", id)).toEqual(before!);
+    if (id) expect(x.store.get("select * from todos where id=?", id!)).toEqual(before as never);
     world.dispose();
   }
 });
