@@ -108,3 +108,7 @@ test("工作台侧栏保留龟甲标志、移除山水，首页和任务详情�
     expect(rows.some(([, , body]) => /grid-template-columns:\s*minmax\(0,\s*1fr\)\s*;/.test(body))).toBe(true);
   }
 });
+
+test("待办卡按钮留出最小宽度后，文字仍在按钮正中", () => {
+  expect(css()).toMatch(/\.ds-request-card \.actions \.ds-btn\s*\{[^}]*justify-content:\s*center/);
+});

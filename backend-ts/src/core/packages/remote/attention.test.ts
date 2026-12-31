@@ -182,3 +182,32 @@ test("不同电脑的同名会话各判一次，旧节点缺少用户原话也�
   await remote.page!.show!("");
   expect(inputs).toHaveLength(2);
 });
+
+test("自动化明确静默时不问模型、不出卡、不记未读，下一轮和提到标记的普通回复照常分拣", async () => {
+  const calls: string[] = [];
+  const o = lab(async (_, reply) => { calls.push(reply); return true; });
+  const heartbeat = `<heartbeat>
+    <automation_id>automation-2</automation_id>
+    <decision>DONT_NOTIFY</decision>
+    <message>鱼缸灯已开启，并已回读确认。</message>
+  </heartbeat>`;
+  Object.assign(o.row, { agent: "codex", request: "", said: heartbeat });
+  expect(await o.list()).toMatchObject([{ asking: false }]);
+  await pause();
+  expect(calls).toEqual([]);
+  expect(o.cards()).toEqual([]);
+  expect(o.view().sessionMarks).toEqual([]);
+  for (const reply of [heartbeat.replace("DONT_NOTIFY", "NOTIFY"), "示例：" + heartbeat, "DONT_NOTIFY 的含义是什么？", "请确认重试。"]) {
+    o.row.said = reply;
+    o.row.stopAt++;
+    await o.list(); await pause();
+    expect(calls.at(-1)).toBe(reply);
+    expect(o.cards()).toMatchObject([{ kind: "decide" }]);
+    expect(o.view().sessionMarks).toHaveLength(1);
+  }
+  o.row.said = heartbeat;
+  await o.list();
+  expect(o.cards()).toEqual([]);
+  expect(o.view().sessionMarks).toEqual([]);
+  expect(calls).toHaveLength(4);
+});
