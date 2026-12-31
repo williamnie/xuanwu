@@ -150,3 +150,41 @@ test("R56 已有主人回信时即使还没点头，重复巡视也只保留一�
   expect(db.all("select id from journal where action=1 and kind='start'")).toHaveLength(0);
   expect(b.world.effects()).toHaveLength(0);
 });
+
+test("R03/R56 主人从另一个会话独立通知孟浩后，旧稿不可发送，按同一责任核销", async () => {
+  const { core, db } = await card();
+  const origin = db.get("select * from inbox where who='other'")!;
+  const t = await b.turn("feed", "主人自己说：DEV 已部署");
+  const [sourceId] = recordFacts(db, [{ v: 1, kind: "chat", origin: "owner", direction: "outgoing",
+    actorKey: "local", source: "inbox", accountKey: "local", chatKey: "另一个会话", recipientKey: origin.sender,
+    occurredAt: core.clock.now() + 1000, receivedAt: core.clock.now() + 1000, text: "DEV 已部署",
+    nativeId: "cross-chat", ref: "inbox:cross-chat", revision: "1" }], { inboxIds: [t.mails[0].id] });
+  const id = db.get("select canonical_id from matter_refs")!.canonical_id;
+  const { viewText } = await import("../view.ts");
+  expect(viewText(core, t)).toContain(id);
+  const { buildTools } = await import("../tools.ts");
+  const tool = buildTools(core).find(o => o.name === "update_matter")!;
+  const result = await tool.execute("notify", { operation: "notify", sourceId, matterId: id, reason: "已告知本人此次部署结果" }, undefined, undefined, undefined as never);
+  expect(JSON.stringify(result.content)).not.toContain("没做");
+  expect(db.get("select progress from matter_obligations")?.progress).toBe("notified");
+  expect(core.gate.approve(1)).toBe(false);
+  expect(db.get("select state from matters")?.state).toBe("closed");
+  expect(b.world.effects()).toHaveLength(0);
+});
+
+test("R30/R54 发送结果未知时先对账，模拟重启和迟到成功只能核销一次", async () => {
+  const { core, db } = await card();
+  core.journal.add("start", { action: 1, text: "原稿发送" });
+  core.journal.add("unclear", { action: 1, text: "回执丢失" });
+  db.run("update grants set state='unclear' where id=1");
+  core.tick();
+  expect(db.get("select state from matter_outbox")?.state).toBe("unknown");
+  await b.reboot();
+  expect(b.core.store.get("select state from matters")?.state).toBe("open");
+  b.core.journal.receipt(1, undefined, { ok: true, text: "查到原回执" });
+  b.core.store.run("update grants set state='done' where id=1");
+  b.core.tick(); b.core.tick();
+  expect(b.core.store.get("select progress from matter_obligations")?.progress).toBe("notified");
+  expect(b.core.store.all("select * from source_events where kind='receipt'")).toHaveLength(1);
+  expect(b.world.effects()).toHaveLength(0);
+});
