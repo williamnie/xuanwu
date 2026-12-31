@@ -204,12 +204,15 @@ export function groupInfoArgs(conversationId: string): string[] {
 }
 
 // 只读平台字段。显示名、正文中的 @、转发内容都不能确定收件人。
-function evidence(item: Json, deleted: boolean): Json {
+function evidence(item: Json, deleted: boolean, selfIds: readonly string[]): Json {
   const hints: Json = {};
   const idempotency = item.idempotencyKey ?? item.idempotency_key;
   if (typeof idempotency === "string") hints.idempotency_key = idempotency;
   const mentioned = item.atOpenDingTalkIds ?? item.at_open_dingtalk_ids;
-  if (Array.isArray(mentioned)) hints.mention_keys = mentioned;
+  if (Array.isArray(mentioned)) {
+    hints.mention_keys = mentioned;
+    hints.mentions_self = mentioned.some(id => typeof id === "string" && selfIds.includes(id));
+  }
   if (item.atAll === true || item.at_all === true) hints.at_all = true;
   if ((item.messageAiSendFlag ?? item.message_ai_send_flag) === "DWS") hints.delegated = true;
   const quote = obj(item.quotedMessage ?? item.quoted_message);
@@ -271,7 +274,7 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
 
   const body = messageText(cleanDownloadHints(cleanMediaPlaceholders(content)), event);
   const attachments = extractAttachments(content, id, conversationId);
-  const hints: Json = { ...evidence(event, deleted), mentions_self: subscription.mentionsSelf };
+  const hints: Json = { mentions_self: subscription.mentionsSelf, ...evidence(event, deleted, selfIds) };
   if (!str(event.message_id)) hints.event_id_only = true;
   if (body.quoted) hints.quoted = true;
   if (body.quotedId) hints.quoted_message_id = body.quotedId;
@@ -384,7 +387,7 @@ export function mapHistory(output: unknown, request: HistoryRequest, selfIds: re
     let body = cleanDownloadHints(cleanMediaPlaceholders(text));
     const attachments = extractAttachments(text, id, request.chat.key);
     const quoted = obj(item.quotedMessage);
-    const hints = evidence(item, deleted);
+    const hints = evidence(item, deleted, selfIds);
     if (!deleted && str(quoted.text) !== "") {
       body += `\n> 引用 ${str(quoted.sender) || "unknown"}：${str(quoted.text)}`;
       hints.quoted = true;

@@ -193,10 +193,10 @@ export function chatPackage(options: Options): Package {
     const mine = line.is_self ? line.hints.delegated || byUs(chat, line) ? 2 : 1 : 0;
     if (mine === 1) setMeta("self", line.sender.name);
     const self = meta("self");
-    // 补回来的历史里没有“@ 了谁”，只能看正文。
+    // 只有不支持账号核实的旧渠道、且历史没有点名字段，才用名字辅助分拣。
     // 单聊里主人自己说的，按对方是谁算。
     const other = mine && chat.type === "direct" ? get<{ sender: string }>("select sender from messages where chat=? and mine=0 order by at desc limit 1", chat.id)?.sender ?? String(line.reply_target?.openDingtalkId ?? line.hints.recipient_key ?? "") : line.sender.key;
-    const tier = tierOf(chat, other, mine ? "" : line.sender.name), toMe = line.hints.mentions_self === true || (from !== "live" && !!self && line.text.includes(`@${self}`));
+    const tier = tierOf(chat, other, mine ? "" : line.sender.name), toMe = line.hints.mentions_self === true || (from !== "live" && !bound && line.hints.mentions_self === undefined && !!self && line.text.includes(`@${self}`));
     // 主人自己要翻的时候还是给翻。
     if (tier === "excluded" && from !== "look") return;
     if (from === "live" && account && allowedWatch(chat)) {
@@ -220,7 +220,9 @@ export function chatPackage(options: Options): Package {
       run("update messages set call=1, given=0 where id=?", old.id);
       return settle(chat);
     }
-    const given = from === "look" && !revised ? HISTORY_ONLY : waits ? 0 : 1;
+    // 同一发件人明确转向别人的话，不并入上一条找主人的原话。
+    const toAnother = !mine && Array.isArray(line.hints.mention_keys) && line.hints.mention_keys.length && !toMe;
+    const given = from === "look" && !revised ? HISTORY_ONLY : waits ? 0 : toAnother ? 3 : 1;
     // 历史可能缺发送账号或 @ 信息。正式到达时整条更新，保留本地消息编号。
     const write = () => run(`insert into messages (chat,source,sender,name,mine,body,at,files,call,given) values (?,?,?,?,?,?,?,?,?,?)
       on conflict(source) do update set chat=excluded.chat, sender=excluded.sender, name=excluded.name, mine=excluded.mine,
