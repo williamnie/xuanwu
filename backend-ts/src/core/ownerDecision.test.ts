@@ -78,3 +78,18 @@ test("R26 失效的选择退出待确认，新批准和无关问题仍可操作�
   core.todos.save(undefined, { title: "时区", want: "选择时区", next: "ask_owner", next_step: "用哪个时区？", choices: ["UTC", "北京"] }, other);
   expect(subjectsOf(core).rows.flatMap(row => row.pending)).toMatchObject([{ subjectKey: "todo:2:question" }]);
 });
+
+test("R26 没有主题的两个项目分别决定，同一项目换入口、换选项顺序不重发", async () => {
+  lab = await issueFixture(dirs);
+  await lab.say("other");
+  const choices = ["可以", "暂缓"];
+  for (const project of ["A", "B"]) {
+    const text = `项目 ${project} 的测试环境可以更新吗？`;
+    await lab.use("ask_owner", { text, choices });
+    await lab.use("tell_owner", { text, choices: [...choices].reverse(), reply: "choose" });
+  }
+  const { core } = lab.bench;
+  const rows = core.store.all("select next_text from todos where state='open' and next_kind='ask_owner' order by id");
+  expect(rows.map(row => row.next_text)).toEqual(["项目 A 的测试环境可以更新吗？", "项目 B 的测试环境可以更新吗？"]);
+  expect(core.store.all("select id from conversation where how='proactive'")).toHaveLength(2);
+});
