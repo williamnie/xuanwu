@@ -288,13 +288,15 @@ test("首次读取就缺页，没有覆盖依据的下一批也不能宣布补�
 });
 
 // 插件送来的东西不受编译期类型约束，下面故意绕过类型。
+/** 真正的空位，不是 undefined。every 和 map 会直接跳过，转成 JSON 又变成 null。 */
+const holes = (length: number, filled: Record<number, { id: string; text: string }> = {}) => Object.assign(new Array(length), filled);
 const good = batch([said("m1")], offset("p1", NOON));
 const saved = offset("p0", 1);
 const without = (value: object, key: string) => Object.fromEntries(Object.entries(value).filter(([name]) => name !== key));
 test.each<[string, unknown, unknown]>([
   ["批次是空的", null, null], ["批次不是对象", "p1", null],
   ["消息列表是空的", { ...good, messages: null }, saved], ["消息列表不是数组", { ...good, messages: { length: 0 } }, saved],
-  ["消息是空的", { ...good, messages: [said("m0"), null] }, saved], ["消息不是对象", { ...good, messages: ["m1"] }, saved],
+  ["消息是空的", { ...good, messages: [said("m0"), null] }, saved], ["消息列表有空位", { ...good, messages: holes(1) }, saved], ["消息不是对象", { ...good, messages: ["m1"] }, saved],
   ["没有下一游标", { ...good, next: null }, saved], ["漏了下一游标", without(good, "next"), saved],
   ["下一游标是数字", { ...good, next: { ...good.next, cursor: 7 } }, saved], ["下一游标漏了位置", { ...good, next: without(good.next, "cursor") }, saved],
   ["下一缺口不是文字", { ...good, next: { ...good.next, gap: true } }, saved], ["漏了下一缺口", { ...good, next: without(good.next, "gap") }, saved],
@@ -315,6 +317,9 @@ test.each<[string, object]>([
   ["来源身份是数组", { ...said("m1"), origin: ["other"] }], ["不认识的失效原因", { ...said("m1"), unavailable: "gone" }],
   ["分句列表是空值", { ...said("m1"), segments: null }], ["分句列表不是数组", { ...said("m1"), segments: "s1" }],
   ["分句是空的", { ...said("m1"), segments: [{ id: "s1", text: "a" }, null] }], ["分句漏了正文", { ...said("m1"), segments: [{ id: "s1" }] }],
+  ["分句只有空位", { ...said("m1"), segments: holes(1) }], ["分句开头有空位", { ...said("m1"), segments: holes(2, { 1: { id: "s1", text: "a" } }) }],
+  ["分句中间有空位", { ...said("m1"), segments: holes(3, { 0: { id: "s1", text: "a" }, 2: { id: "s2", text: "b" } }) }],
+  ["分句末尾有空位", { ...said("m1"), segments: holes(2, { 0: { id: "s1", text: "a" } }) }],
   ["引用是空值", { ...said("m1"), replyTo: null }], ["引用的种类不认识", { ...said("m1"), replyTo: { ...quote, kind: "mail" } }],
   ["引用的分句编号空白", { ...said("m1"), replyTo: { ...quote, segmentId: " " } }],
 ])("运行时坏消息：%s，不论先后整批退回，不抛错", (_, bad) => {
@@ -327,7 +332,7 @@ test.each<[string, object]>([
 test("不输出的消息坏成什么样都不抛错、不留缺口；漏了编号的照旧留缺口", () => {
   const hidden = ["excluded", "muted", "context"].flatMap(visibility => [
     { visibility }, { visibility, nativeId: 1n, revision: 1n }, { visibility, nativeId: "x", revision: 1n, text: null, segments: [null] },
-    { ...said("y"), visibility, actorKey: 1n, replyTo: null },
+    { ...said("y"), visibility, actorKey: 1n, replyTo: null }, { ...said("z"), visibility, segments: holes(1) },
   ]) as unknown as SourceMessage[];
   const clean = read([...hidden, said("m1")], offset("p1", NOON), saved);
   expect(ids(clean.facts)).toEqual(["m1"]);
