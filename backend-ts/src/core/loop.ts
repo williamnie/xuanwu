@@ -53,7 +53,12 @@ export class Loop {
   constructor(private readonly core: Core) { this.context = new BrainContext(core, () => this.current); }
 
   /** 给页面看的整理状态，只有数字和时间。 */
-  contextStatus(): ContextStatus { return this.context.status(); }
+  contextStatus(): ContextStatus & { work: "idle" | "queued" | "model" | "tool"; workSince?: number } {
+    const { doing } = this, waiting = !doing && !!this.core.store.get("select 1 from inbox where state in ('new','taken')");
+    return { ...this.context.status(), work: doing?.what ?? (waiting ? "queued" : "idle"), workSince: doing?.since };
+  }
+  /** 这会儿在等模型还是等工具，从什么时候起。 */
+  private doing?: { what: "model" | "tool"; since: number };
 
   /** 有新东西了，或者钟走了：闲着就开工。 */
   kick(): void {
@@ -95,6 +100,7 @@ export class Loop {
       if (this.complete([store.get<Mail>("select * from inbox where id=?", id)!])) return said;
       gate.ownerSpoke(); // 眨眼间又变了，要交给模型，就照平常的话先按住
     }
+    this.context.ownerSpoke();
     const wake = () => {
       if (this.core.dead) return;
       this.retryAt = 0;
@@ -166,6 +172,7 @@ export class Loop {
     };
     const shown = this.lastCard();
     this.current = turn;
+    this.doing = { what: "model", since: clock.now() };
     this.core.changed();
     let reply: string | undefined;
     let problem: string | undefined;
@@ -176,7 +183,11 @@ export class Loop {
       this.begin?.(turn);
       // 只认这一回合里说的。没等到回话就断了的，不能拿上一回合的来顶。
       const answers: AssistantMessage[] = [];
-      off = session.subscribe(event => { if (event.type === "message_end" && event.message.role === "assistant") answers.push(event.message); });
+      off = session.subscribe(event => { 
+        if (event.type === "message_end" && event.message.role === "assistant") answers.push(event.message);
+        else if (event.type === "tool_execution_start") this.doing = { what: "tool", since: clock.now() };
+        else if (event.type === "tool_execution_end") this.doing = { what: "model", since: clock.now() };
+      });
       if (!turn.void) await session.sendCustomMessage({ customType: LETTER, content: this.letters(mails), display: true, details: { mails: mails.map(mail => mail.id) } }, { triggerTurn: true });
       const lastSaid = () => answers.at(-1);
       // 别人的来信、活的结果办完，写在最后的话没人看得到。主人什么都没看到时，照实告诉它一次，说不说由它定。
@@ -195,7 +206,7 @@ export class Loop {
       if (last?.stopReason === "error") problem = last.errorMessage || "模型出错";
       else if (last && last.stopReason !== "aborted") reply = textOf(last);
     } catch (error) { problem = error instanceof Error ? error.message : String(error); }
-    finally { off(); }
+    finally { off(); this.doing = undefined; }
     if (this.core.dead) return;
 
     const ids = turn.mails.map(mail => mail.id);
