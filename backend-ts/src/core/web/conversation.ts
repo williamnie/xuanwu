@@ -4,6 +4,7 @@ import { t, calendarDate, localize } from "./i18n.ts";
 import { button, clockText, icon, note, prose, tag } from "./dom.ts";
 import type { Hit, Line, TalkDay } from "./history.ts";
 import type { State } from "./state.ts";
+import { contextStatusText, type ContextStatus } from "./contextStatus.ts";
 import { stepWords } from "./steps.ts";
 import { transcript } from "./talk.ts";
 
@@ -111,8 +112,10 @@ export function conversation(report: (error: string) => void) {
     if (!lines.length) current.append(tag("div", "lab-empty", {}, icon("message-square", 34), tag("p", "", {},
       state.real ? t("chatHint") : t("demoChat"))));
     tail.replaceChildren();
+    const ctxLine = contextStatusText(state, Date.now() + (state.skew ?? 0));
     if (state.thinking?.from === "owner") tail.append(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"),
       note(state.thinking.doing ? stepWords(state.thinking.doing) : t("thinkingShort"))));
+    else if (ctxLine) tail.append(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"), note(ctxLine)));
     if (state.problem && !error) tail.append(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(state.problem)));
     view.measure(current);
     if (selected) current.querySelector(`[data-line="${selected}"]`)?.classList.add("lab-found");
@@ -138,7 +141,8 @@ export function conversation(report: (error: string) => void) {
     const changed = state?.today !== s.today;
     const previous = state;
     state = s;
-    const next = JSON.stringify([s.today, s.talkCount, s.talk, s.thinking, s.problem]);
+    const ctx = (s as State & { contextStatus?: ContextStatus }).contextStatus;
+    const next = JSON.stringify([s.today, s.talkCount, s.talk, s.thinking, s.problem, ctx]);
     if (key === next) return;
     key = next;
     keep(() => {
