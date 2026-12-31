@@ -3,7 +3,6 @@ import {
   type Basis,
   type Conversation,
   type Decision,
-  type DeliveryFact,
   type Evidence,
   type MatterSnapshot,
   type Obligation,
@@ -16,15 +15,15 @@ import {
   cloneBasis,
   factExactKey,
   factSlotKey,
-  findValidOwnerNotifications,
+  findUnaccountedPostDeliveryOwnerChats,
   hasAmbiguousSentReceipt,
-  hasValidWithdrawIntent,
   indexFacts,
   indexWatermarks,
-  isSameObligationSentReceipt,
-  isValidOwnerNotification,
-  isValidWaiverFact,
+  isObligationSentReceipt,
+  isVerifiedNotificationForScope,
+  isVerifiedWaiverForScope,
   latestReceiptsForTarget,
+  mentionsAnyCommit,
   nonEmpty,
   resolveCitedFacts,
   sameAddress,
@@ -33,6 +32,8 @@ import {
   sameWatermarkMaps,
   validAddress,
   watermarkKey,
+  type FactIndex,
+  type ObligationScope,
 } from "./evidence.ts";
 
 function validBasisNumbers(basis: Basis): boolean {
@@ -67,23 +68,27 @@ function collectCitedEvidence(
   return list;
 }
 
-function findDeliveryDowngrade(
-  factIndex: ReturnType<typeof indexFacts> & object,
-  obDeliveries: readonly DeliveryFact[],
+/**
+ * 仅在同一交付记录的新修订反转、或同一 attemptRef / 同责任引用出现更晚 occurredAt 的失败/待定时拦截；
+ * 旧失败迟到（occurredAt 更早）及别项同环境失败不推翻本项成功。
+ */
+function checkScopeDeliveryDowngrade(
+  factIndex: FactIndex,
+  scope: ObligationScope,
   claimsDelivered: boolean,
-  currentRev: number,
 ): "reconcile" | "stale" | null {
-  for (const d of obDeliveries) {
+  for (const d of scope.obDeliveries) {
     const latest = factIndex.latestBySlot.get(factSlotKey(d));
     if (!latest || latest.kind !== "delivery" || latest.unavailable) continue;
     if (latest.state === "unknown") return "reconcile";
     if (claimsDelivered && (latest.state === "failed" || latest.state === "pending")) return "stale";
-    if (claimsDelivered && latest.rev === currentRev && latest.state === "succeeded") {
-      const envUpper = latest.environment.trim().toUpperCase();
+    if (claimsDelivered && latest.rev === scope.currentRev && latest.state === "succeeded") {
       for (const other of factIndex.latestBySlot.values()) {
         if (other.kind !== "delivery" || other.unavailable || other === latest) continue;
-        if (other.rev !== currentRev || other.environment.trim().toUpperCase() !== envUpper) continue;
-        if (other.occurredAt > latest.occurredAt || other.receivedAt > latest.receivedAt) {
+        if (other.rev !== scope.currentRev) continue;
+        const sameTrack = other.attemptRef === latest.attemptRef || scope.obSlots.has(factSlotKey(other));
+        if (!sameTrack) continue;
+        if (other.occurredAt > latest.occurredAt) {
           if (other.state === "unknown") return "reconcile";
           if (other.state === "failed" || other.state === "pending") return "stale";
         }
@@ -129,7 +134,7 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "clarify", reason: "会话水位格式无效或存在冲突，需先核实" };
   }
 
-  // 2. 严格匹配 segmentId 选定责任与变更，优先检查未知外部回执与未知交付
+  // 2. 严格匹配 segmentId 选定责任与变更，逐责任建立作用域，优先拦截未知回执与未知交付
   const obResult = selectObligations(decision.obligations, request);
   if (!obResult.ok) return { status: "clarify", reason: obResult.reason };
   const matchedObligations = obResult.matched;
@@ -141,12 +146,16 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
   const reqLatestFact = factIndex.latestBySlot.get(reqSlot);
   const reqFactForIdentity = reqExactFact ?? reqLatestFact;
   const requestAt = reqFactForIdentity ? reqFactForIdentity.occurredAt : null;
-  const scope = buildObligationScope(factIndex, decision, matchedObligations, reqChanges, original, snapshot.rev, requestAt);
+
+  const scopes: ObligationScope[] = matchedObligations.length > 0
+    ? matchedObligations.map(ob =>
+      buildObligationScope(factIndex, decision, ob, reqChanges, matchedObligations.length, original, snapshot.rev, requestAt))
+    : [buildObligationScope(factIndex, decision, null, reqChanges, 0, original, snapshot.rev, requestAt)];
 
   const receipts = latestReceiptsForTarget(factIndex, original, snapshot.rev);
   const relevantReceipts = receipts.filter(r => {
     const slot = factSlotKey(r);
-    return scope.matchedSlots.has(slot) || !scope.otherBoundSlots.has(slot);
+    return scopes.some(s => s.obSlots.has(slot) || !s.otherBoundSlots.has(slot));
   });
   if (relevantReceipts.some(r => r.state === "unknown" || (r.rev === snapshot.rev && !!r.unavailable))) {
     return { status: "reconcile", reason: "存在结果未知或缺失的发送回执，请先对账核实，禁止盲目重发" };
@@ -185,14 +194,17 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "clarify", reason: "当前决定中的责任记录与该请求或分段不匹配，禁止跨段套用" };
   }
   if (decision.obligations.length === 0) {
-    const hasOtherSegmentChange = decision.judgment.changes.some(ch =>
-      sameEvidenceBase(ch.request, request) && !sameEvidence(ch.request, request));
-    const hasOtherSegmentEvidence = decision.judgment.evidence.some(ev =>
-      sameEvidenceBase(ev, request) && !sameEvidence(ev, request));
-    const mentionsExactRequest = reqChanges.length > 0
-      || decision.judgment.evidence.some(ev => sameEvidence(ev, request));
-    if ((hasOtherSegmentChange || hasOtherSegmentEvidence) && !mentionsExactRequest) {
-      return { status: "clarify", reason: "当前决定仅针对该消息的其他分段，禁止套用到当前分段" };
+    if (decision.judgment.changes.length > 0 && reqChanges.length === 0) {
+      return { status: "clarify", reason: "当前决定的变更记录未覆盖该请求或分段，禁止用通用证据套用" };
+    }
+    if (decision.judgment.changes.length === 0) {
+      if (request.segmentId !== undefined && !decision.judgment.evidence.some(ev => sameEvidence(ev, request))) {
+        return { status: "clarify", reason: "缺少针对当前分段请求的明确依据，禁止用通用证据套用" };
+      }
+      if (request.segmentId === undefined
+        && decision.judgment.evidence.some(ev => sameEvidenceBase(ev, request) && ev.segmentId !== undefined)) {
+        return { status: "clarify", reason: "当前决定仅针对该消息的具体分段，缺少明确分段标识" };
+      }
     }
   }
 
@@ -252,39 +264,21 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "clarify", reason: "缺少原会话的水位信息，无法核实会话是否变化" };
   }
 
-  // 5. 版本、序号、水位、修订及部署降级校验 (stale / reconcile)
-  const validOwnerNotices = findValidOwnerNotifications(factIndex, original, scope);
-  const crossChatNotice = validOwnerNotices.find(n => n.chatKey !== original.chatKey) ?? validOwnerNotices[0];
-
+  // 5. 版本、序号、水位与修订新鲜度校验 (stale)
   if (decision.basis.rev !== snapshot.rev) {
     return { status: "stale", reason: "需求范围版本已变化，旧决定已过期，需重新判断" };
   }
   if (decision.basis.lastSeq !== snapshot.lastSeq || decision.basis.decidedSeq < snapshot.lastSeq || decision.pendingSeqs.length > 0) {
-    return {
-      status: "stale",
-      reason: crossChatNotice
-        ? "主人已明确通知原请求人同一结果且事项有新事件，旧草稿已失效"
-        : "事项已有未处理的新事件，旧决定已过期，需重新判断",
-    };
+    return { status: "stale", reason: "事项已有未处理的新事件，旧决定或旧草稿已失效，请重新判断" };
   }
   if (!sameWatermarkMaps(decisionWms, convWms) || !sameWatermarkMaps(snapshotWms, convWms)) {
-    return {
-      status: "stale",
-      reason: crossChatNotice
-        ? "主人已明确通知原请求人同一结果，会话水位已变化，旧草稿已失效"
-        : "相关会话水位已变化，原会话可能有新消息，旧决定已过期",
-    };
+    return { status: "stale", reason: "相关会话水位已变化，旧决定或旧草稿已失效，请重新判断" };
   }
   if (conversation.draft && draftWms) {
     const db = conversation.draft.basis;
     if (db.rev !== snapshot.rev || db.lastSeq !== snapshot.lastSeq || db.decidedSeq < snapshot.lastSeq
       || !sameWatermarkMaps(draftWms, convWms)) {
-      return {
-        status: "stale",
-        reason: crossChatNotice
-          ? "主人已明确通知原请求人同一结果，旧草稿依据已过期"
-          : "草稿所依据的版本或会话水位已过期，旧稿不能继续发送",
-      };
+      return { status: "stale", reason: "草稿所依据的版本或会话水位已过期，旧稿不能继续发送" };
     }
   }
   if (reqLatestFact && reqLatestFact.revision !== request.revision) {
@@ -294,19 +288,7 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "stale", reason: "决定所依据的证据已有新修订，旧草稿已失效，请重新判断" };
   }
 
-  const claimsDelivered = matchedObligations.some(ob => ob.progress === "delivered")
-    || reqChanges.some(ch => ch.proposal === "deliver");
-  if (decision.judgment.next.kind === "reply" || conversation.draft) {
-    const downgrade = findDeliveryDowngrade(factIndex, scope.obDeliveries, claimsDelivered, snapshot.rev);
-    if (downgrade === "reconcile") {
-      return { status: "reconcile", reason: "同一版本环境的最新部署结果未知，请先对账核实" };
-    }
-    if (downgrade === "stale") {
-      return { status: "stale", reason: "对应部署状态已变为失败或待定，旧成功草稿不能继续发送" };
-    }
-  }
-
-  // 6. 主脑判断、事项状态、同责任已发回执与 R03/R04 核验
+  // 6. 主脑判断、事项状态及逐责任核验
   if (decision.judgment.choice === "clarify") {
     return { status: "clarify", reason: nonEmpty(decision.judgment.reason) ? decision.judgment.reason : "存在歧义，需先向主人澄清" };
   }
@@ -322,49 +304,62 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "stale", reason: "存在未决的需求变更建议，旧草稿已失效，请重新判断" };
   }
 
-  if (receipts.some(r => isSameObligationSentReceipt(r, original, scope))) {
-    return { status: "skip", reason: "当前责任的结果通知已确认发送过回执，无需重复回复" };
-  }
-  if (hasAmbiguousSentReceipt(receipts, original, scope)) {
-    return { status: "reconcile", reason: "同一会话存在多个责任且有未绑定具体责任的已发回执，请先核实归属" };
-  }
-
-  const allObligationsResolved = (kind: "notified" | "waived") =>
-    matchedObligations.length > 0 && matchedObligations.every(ob =>
-      ob.progress === kind || reqChanges.some(ch => ch.obligationId === ob.id && ch.proposal === (kind === "notified" ? "notify" : "waive")));
-  const claimsNotified = allObligationsResolved("notified")
-    || (matchedObligations.length === 0 && reqChanges.some(ch => ch.proposal === "notify"));
-  const claimsWaived = allObligationsResolved("waived")
-    || (matchedObligations.length === 0 && reqChanges.some(ch => ch.proposal === "waive"));
   const closingOrIgnored = snapshot.state === "cancelled" || snapshot.state === "closed"
     || decision.judgment.next.kind === "close" || decision.judgment.choice === "ignore";
 
-  if (claimsNotified) {
-    const obEvidence = matchedObligations.flatMap(ob => ob.evidence);
-    const changeEvidence = reqChanges.flatMap(ch => ch.evidence);
-    const notifyPool = obEvidence.length > 0 || changeEvidence.length > 0
-      ? resolveCitedFacts([...obEvidence, ...changeEvidence], factIndex)
-      : validOwnerNotices;
-    const verified = notifyPool.some(f =>
-      isValidOwnerNotification(f, original, factIndex, scope, true)
-      || (f.kind === "receipt" && isSameObligationSentReceipt(f, original, scope)));
-    if (!verified) {
-      return { status: "clarify", reason: "缺少与当前责任和结果绑定的有效通知证据，不能抵销承诺" };
+  const openScopes: ObligationScope[] = [];
+  for (const scope of scopes) {
+    const ob = scope.obligation;
+    const sent = receipts.some(r => isObligationSentReceipt(r, original, scope));
+    const claimsNotified = ob?.progress === "notified" || scope.changes.some(ch => ch.proposal === "notify");
+    const claimsWaived = ob?.progress === "waived" || scope.changes.some(ch => ch.proposal === "waive");
+
+    if (claimsNotified) {
+      if (!sent && !isVerifiedNotificationForScope(factIndex, original, scope)) {
+        return { status: "clarify", reason: "缺少与当前责任和结果绑定的有效通知证据，不能抵销承诺" };
+      }
+      continue;
     }
-    return { status: "skip", reason: "已核实主人明确通知原请求人同一结果，无需重复回复" };
+    if (claimsWaived) {
+      if (!sent && !isVerifiedWaiverForScope(snapshot.intents, factIndex, original, scope)) {
+        return { status: "clarify", reason: "缺少主脑对当前责任的明确免回判断或可信依据，不能直接略过回复" };
+      }
+      continue;
+    }
+    if (sent) continue;
+    openScopes.push(scope);
   }
 
-  if (claimsWaived || closingOrIgnored) {
-    const obEvidence = matchedObligations.flatMap(ob => ob.evidence);
-    const changeEvidence = reqChanges.flatMap(ch => ch.evidence);
-    const explicitEvidence = [...obEvidence, ...changeEvidence];
-    const waiverFacts = resolveCitedFacts(explicitEvidence.length > 0 ? explicitEvidence : decision.judgment.evidence, factIndex);
-    const hasVerifiedWaiver = waiverFacts.some(f => isValidWaiverFact(f, original, factIndex, scope))
-      || hasValidWithdrawIntent(snapshot.intents, original, factIndex, snapshot.rev);
-    if (!hasVerifiedWaiver) {
-      return { status: "clarify", reason: "改措辞、催回复、拒稿或缺少明确免回依据均不能直接略过，请向主人核实" };
+  // 所有匹配责任均已核实通知、免回或已发回执 -> skip 防重
+  if (openScopes.length === 0) {
+    return { status: "skip", reason: "当前请求下的全部责任均已有可信通知、免回或发送回执，无需重复回复" };
+  }
+
+  // 仍有未决责任却试图关单/忽略 -> 逐责任核验是否具备有效撤回/免回依据
+  if (closingOrIgnored) {
+    const allWaived = openScopes.every(scope => isVerifiedWaiverForScope(snapshot.intents, factIndex, original, scope));
+    if (!allWaived) {
+      return { status: "clarify", reason: "仍有未兑现回复责任且缺少可信免回或通知依据，不能直接略过" };
     }
     return { status: "skip", reason: "已有可信依据确认无需回复，略过本次拟稿" };
+  }
+
+  // 仅对仍未决的责任核查交付降级、未归属已发回执和交付后主人发言
+  for (const scope of openScopes) {
+    const claimsDelivered = scope.obligation?.progress === "delivered"
+      || scope.changes.some(ch => ch.proposal === "deliver");
+    if (decision.judgment.next.kind === "reply" || conversation.draft) {
+      const downgrade = checkScopeDeliveryDowngrade(factIndex, scope, claimsDelivered);
+      if (downgrade === "reconcile") {
+        return { status: "reconcile", reason: "对应交付尝试的最新结果未知，请先对账核实" };
+      }
+      if (downgrade === "stale") {
+        return { status: "stale", reason: "对应部署状态已变为失败或待定，旧成功草稿不能继续发送" };
+      }
+    }
+    if (hasAmbiguousSentReceipt(receipts, original, scope)) {
+      return { status: "reconcile", reason: "同一会话存在多个责任且有未绑定具体责任的已发回执，请先核实归属" };
+    }
   }
 
   if (decision.judgment.next.kind === "ask") {
@@ -378,14 +373,18 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "skip", reason: "当前阶段尚未到回复时机，暂不拟稿" };
   }
 
-  // 7. 准备输出拟稿计划：再次拦截主人已跨会话通知同一结果的旧稿
-  if (validOwnerNotices.length > 0) {
-    return {
-      status: "stale",
-      reason: crossChatNotice && crossChatNotice.chatKey !== original.chatKey
-        ? "主人已在其他会话明确通知原请求人同一结果，旧草稿已失效，请交主脑重新判断"
-        : "主人已明确通知原请求人同一结果，旧草稿已失效，请交主脑重新判断",
-    };
+  // 7. 拟稿前最终保护：拦截未归属或命中本交付提交号的交付后主人发言，避免重复通知
+  for (const scope of openScopes) {
+    const blockingChats = findUnaccountedPostDeliveryOwnerChats(factIndex, original, scope);
+    if (blockingChats.length > 0) {
+      const citesCommit = blockingChats.some(c => mentionsAnyCommit(c.text, scope.obCommits));
+      return {
+        status: "stale",
+        reason: citesCommit
+          ? "主人已明确通知原请求人同一交付结果，旧草稿已失效，请交主脑重新判断"
+          : "交付后主人已向原请求人发言且尚未归属到具体责任或用途，旧草稿不能直接放行，请交主脑重新判断",
+      };
+    }
   }
 
   if (!conversation.draft || !nonEmpty(conversation.draft.text)) {

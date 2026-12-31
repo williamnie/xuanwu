@@ -56,7 +56,7 @@ describe("planReply — 复核反例 ①②③④⑤", () => {
       const downgradedAttempt: DeliveryFact = {
         ...deliveryFact,
         nativeId: "ci1-retry",
-        attemptRef: "fixture:attempt:2",
+        attemptRef: deliveryFact.attemptRef,
         state: nextState,
         servedVersion: null,
         occurredAt: deliveryFact.occurredAt + 15_000,
@@ -77,25 +77,57 @@ describe("planReply — 复核反例 ①②③④⑤", () => {
   });
 
   test("② 跨会话通知须绑定同一责任与结果：B 到 TEST 不抵销 A 到 DEV，A 已通知附带稍后发报告不得放行重复稿", () => {
-    // 1. 主人跨会话通知的是 B 到 TEST，不是 A 到 DEV -> 不得误判 stale，应放行 A 到 DEV 的草稿
+    // 1. 主人跨会话通知归属另一责任（B 到 TEST），不是 A 到 DEV -> 不得误判 stale，应放行 A 到 DEV 的草稿
     const bOtherEnv = buildBaseline();
+    const ciTestB: DeliveryFact = {
+      ...deliveryFact,
+      nativeId: "ci-test-b",
+      attemptRef: "fixture:attempt:test-b",
+      environment: "TEST",
+      commit: "1111111111111111111111111111111111111111",
+      servedVersion: "1111111111111111111111111111111111111111",
+      ref: "fake-ci:ci-test-b",
+    };
     const bToTest = makeChat({
       nativeId: "e-b-test",
       chatKey: "C2",
       text: "B 已部署到 TEST，麻烦看下",
     });
-    bOtherEnv.conversation.facts = [...bOtherEnv.conversation.facts, bToTest];
-    expect(planReply(bOtherEnv.snapshot, bOtherEnv.decision, bOtherEnv.conversation).status).toBe("draft");
+    const obA = makeObligation(bOtherEnv.conversation.request, {
+      id: "ob-1",
+      deliverableKey: "deploy:DEV:A",
+      evidence: [evidenceOf(deliveryFact)],
+    });
+    const obB = makeObligation(bOtherEnv.conversation.request, {
+      id: "ob-2",
+      deliverableKey: "deploy:TEST:B",
+      deliverable: "把 B 部署到 TEST",
+      progress: "notified",
+      evidence: [evidenceOf(ciTestB), evidenceOf(bToTest)],
+    });
+    const dForA = makeDecision(bOtherEnv.snapshot, bOtherEnv.conversation.request, {
+      obligations: [obA, obB],
+      evidence: [bOtherEnv.conversation.request, evidenceOf(deliveryFact)],
+      changes: [{
+        obligationId: "ob-2",
+        request: bOtherEnv.conversation.request,
+        purpose: "notify_b_test",
+        proposal: "notify",
+        evidence: [evidenceOf(bToTest)],
+      }],
+    });
+    bOtherEnv.conversation.facts = [...bOtherEnv.conversation.facts, ciTestB, bToTest];
+    expect(planReply(bOtherEnv.snapshot, dForA, bOtherEnv.conversation).status).toBe("draft");
 
-    // 2. 若主脑错误引用“B 已部署到 TEST”宣称 A 到 DEV 已通知 -> 必须拦住返回 clarify
+    // 2. 若主脑错误引用归属 ob-2 的“B 已部署到 TEST”宣称 ob-1（A 到 DEV）已通知 -> 必须拦住返回 clarify
     const bogusNotified = makeDecision(bOtherEnv.snapshot, bOtherEnv.conversation.request, {
-      obligation: { progress: "notified", evidence: [evidenceOf(deliveryFact), evidenceOf(bToTest)] },
+      obligations: [{ ...obA, progress: "notified", evidence: [evidenceOf(deliveryFact), evidenceOf(bToTest)] }, obB],
       nextKind: "close",
       evidence: [bOtherEnv.conversation.request, evidenceOf(deliveryFact), evidenceOf(bToTest)],
     });
     expect(planReply(bOtherEnv.snapshot, bogusNotified, bOtherEnv.conversation)).toMatchObject({ status: "clarify" });
 
-    // 3. 主人已跨会话明确通知 A 到 DEV，只是附带“稍后发你验收报告” -> 旧稿必须失效 stale，不能放行重复稿
+    // 3. 主人已跨会话明确通知 A 到 DEV，只是附带“稍后发你验收报告” -> 旧稿必须失效 stale，主脑明确 notify 后可 skip
     for (const text of [
       `A 已部署到 DEV，版本是 ${sample.m}，稍后发你验收报告`,
       "A 已部署到 DEV，晚点发你测试报告",
@@ -109,6 +141,13 @@ describe("planReply — 复核反例 ①②③④⑤", () => {
         obligation: { progress: "notified", evidence: [evidenceOf(deliveryFact), evidenceOf(noticeWithFollowup)] },
         nextKind: "close",
         evidence: [bWithReport.conversation.request, evidenceOf(deliveryFact), evidenceOf(noticeWithFollowup)],
+        changes: [{
+          obligationId: "ob-1",
+          request: bWithReport.conversation.request,
+          purpose: "owner_notified_dev",
+          proposal: "notify",
+          evidence: [evidenceOf(noticeWithFollowup)],
+        }],
       });
       expect(planReply(bWithReport.snapshot, notifiedDecision, bWithReport.conversation).status, `skip:${text}`).toBe("skip");
     }

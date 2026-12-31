@@ -152,9 +152,21 @@ describe("planReply — R03 跨会话通知、收到与版本时序判断", () =
     const { snapshot, decision, conversation } = buildBaseline();
     expect(planReply(snapshot, decision, conversation).status).toBe("draft");
 
+    // 交付后主人发消息且未归属时，不能盲放行旧稿；主脑明确归类为 respond 后允许继续拟稿
     const lateAck = makeChat({ nativeId: "e-late-ack", text: "收到，晚点发给你" });
     conversation.facts = [...conversation.facts, lateAck];
-    expect(planReply(snapshot, decision, conversation).status).toBe("draft");
+    expect(planReply(snapshot, decision, conversation)).toMatchObject({ status: "stale" });
+
+    const ackDecision = makeDecision(snapshot, conversation.request, {
+      changes: [{
+        obligationId: "ob-1",
+        request: conversation.request,
+        purpose: "ack_only",
+        proposal: "respond",
+        evidence: [evidenceOf(lateAck)],
+      }],
+    });
+    expect(planReply(snapshot, ackDecision, conversation).status).toBe("draft");
 
     const bogusDecision = makeDecision(snapshot, conversation.request, {
       obligation: { progress: "notified", evidence: [evidenceOf(ackFact)] },
@@ -297,6 +309,13 @@ describe("planReply — R04 拒绝措辞与明确不用回分开", () => {
       obligation: { progress: "waived", evidence: [evidenceOf(ownerWaive)] },
       nextKind: "close",
       evidence: [c1.request, evidenceOf(ownerWaive)],
+      changes: [{
+        obligationId: "ob-1",
+        request: c1.request,
+        purpose: "owner_waived_reply",
+        proposal: "waive",
+        evidence: [evidenceOf(ownerWaive)],
+      }],
     });
     expect(planReply(snapshot, d1, c1)).toMatchObject({ status: "skip" });
 
@@ -313,6 +332,13 @@ describe("planReply — R04 拒绝措辞与明确不用回分开", () => {
       obligation: { progress: "waived", evidence: [evidenceOf(requesterKnows)] },
       nextKind: "close",
       evidence: [c2.request, evidenceOf(requesterKnows)],
+      changes: [{
+        obligationId: "ob-1",
+        request: c2.request,
+        purpose: "requester_already_knows",
+        proposal: "waive",
+        evidence: [evidenceOf(requesterKnows)],
+      }],
     });
     expect(planReply(snapshot, d2, c2)).toMatchObject({ status: "skip" });
 

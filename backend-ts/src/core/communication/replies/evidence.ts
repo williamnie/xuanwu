@@ -14,15 +14,7 @@ import {
 } from "../../matters/contracts.ts";
 
 export type ReceiptFact = Extract<Fact, { kind: "receipt" }>;
-
-const CLAUSE_SPLIT_RE = /[，,。；;！!？?\n]+/;
-const CLAUSE_NOT_DONE_RE = /(还没|尚未|还未|未部署|未上线|未发布|晚点给你|稍后给你|晚点发|稍后发|正在部署)/i;
-const RESULT_DONE_RE = /(已部署|部署好|部署完成|已上线|上线了|已发布|已更新|已完成|deployed|released|updated)/i;
-const FAIL_NOTIFY_RE = /(部署失败|发布失败|deploy failed|release failed)/i;
-const OLD_VERSION_RE = /(旧版|上一版|old version)/i;
-const WAIVER_BLOCK_RE = /([?？]|催|回复一下|回我|改.*再发|改.*措辞|重拟|重写)/i;
-const WAIVER_EXPLICIT_RE = /(不用.{0,4}回|无需.{0,4}回|不必.{0,4}回|别回|免回|取消|作废|当面|no need to reply|cancel)/i;
-const KNOWN_ENVS = ["DEV", "TEST", "STAGING", "PRE", "UAT", "PROD"] as const;
+export type DecisionChange = Decision["judgment"]["changes"][number];
 
 export const nonEmpty = (value: string | null | undefined): value is string =>
   typeof value === "string" && value.trim().length > 0;
@@ -189,50 +181,72 @@ export function latestReceiptsForTarget(index: FactIndex, original: Address, cur
 }
 
 export type ObligationScope = {
+  obligation: Obligation | null;
+  changes: readonly DecisionChange[];
   currentRev: number;
   requestAt: number | null;
-  matchedSlots: Set<string>;
+  obSlots: Set<string>;
   otherBoundSlots: Set<string>;
+  nonNotifyChatSlots: Set<string>;
   otherTargetObligationsCount: number;
   obDeliveries: DeliveryFact[];
-  obSucceededDeliveries: DeliveryFact[];
-  obFailedDeliveries: DeliveryFact[];
   obCommits: Set<string>;
-  obEnvs: Set<string>;
   otherCommits: Set<string>;
-  otherEnvs: Set<string>;
   obResultAt: number | null;
 };
+
+export function changesForObligation(
+  reqChanges: readonly DecisionChange[],
+  obligation: Obligation | null,
+  matchedCount: number,
+): DecisionChange[] {
+  if (!obligation) return [...reqChanges];
+  return reqChanges.filter(ch =>
+    ch.obligationId === obligation.id || (ch.obligationId === undefined && matchedCount === 1));
+}
 
 export function buildObligationScope(
   index: FactIndex,
   decision: Decision,
-  matchedObligations: readonly Obligation[],
-  reqChanges: Decision["judgment"]["changes"],
+  obligation: Obligation | null,
+  reqChanges: readonly DecisionChange[],
+  matchedCount: number,
   original: Address,
   currentRev: number,
   requestAt: number | null,
 ): ObligationScope {
-  const matchedIds = new Set(matchedObligations.map(ob => ob.id));
-  const matchedSlots = new Set<string>();
-  for (const ob of matchedObligations) for (const ev of ob.evidence) matchedSlots.add(factSlotKey(ev));
-  for (const ch of reqChanges) for (const ev of ch.evidence) matchedSlots.add(factSlotKey(ev));
+  const changes = changesForObligation(reqChanges, obligation, matchedCount);
+  const obSlots = new Set<string>();
+  if (obligation) for (const ev of obligation.evidence) obSlots.add(factSlotKey(ev));
+  for (const ch of changes) for (const ev of ch.evidence) obSlots.add(factSlotKey(ev));
+
+  const nonNotifyChatSlots = new Set<string>();
+  for (const ch of changes) {
+    if (ch.proposal === "respond" || ch.proposal === "defer" || ch.proposal === "promise") {
+      for (const ev of ch.evidence) nonNotifyChatSlots.add(factSlotKey(ev));
+    }
+  }
+  for (const ch of changes) {
+    if (ch.proposal === "notify" || ch.proposal === "waive") {
+      for (const ev of ch.evidence) nonNotifyChatSlots.delete(factSlotKey(ev));
+    }
+  }
 
   const otherBoundSlots = new Set<string>();
   let otherTargetObligationsCount = 0;
-  for (const ob of decision.obligations) {
-    if (matchedIds.has(ob.id)) continue;
-    if (sameAddress(ob.beneficiary, original)) otherTargetObligationsCount++;
-    for (const ev of ob.evidence) {
+  for (const otherOb of decision.obligations) {
+    if (obligation && otherOb.id === obligation.id) continue;
+    if (sameAddress(otherOb.beneficiary, original)) otherTargetObligationsCount++;
+    for (const ev of otherOb.evidence) {
       const slot = factSlotKey(ev);
-      if (!matchedSlots.has(slot)) otherBoundSlots.add(slot);
+      if (!obSlots.has(slot)) otherBoundSlots.add(slot);
     }
   }
   for (const ch of decision.judgment.changes) {
-    if (reqChanges.includes(ch)) continue;
+    if (changes.includes(ch)) continue;
     for (const ev of ch.evidence) {
       const slot = factSlotKey(ev);
-      if (!matchedSlots.has(slot)) otherBoundSlots.add(slot);
+      if (!obSlots.has(slot)) otherBoundSlots.add(slot);
     }
   }
 
@@ -241,57 +255,43 @@ export function buildObligationScope(
     if (fact.kind === "delivery" && !fact.unavailable) allDeliveries.push(fact);
   }
 
-  const citedDeliveries: DeliveryFact[] = [];
-  const addDeliveryFromEv = (evList: readonly Evidence[]) => {
+  const obDeliveries: DeliveryFact[] = [];
+  const addDeliveries = (evList: readonly Evidence[]) => {
     for (const ev of evList) {
       const latest = index.latestBySlot.get(factSlotKey(ev));
-      if (latest && latest.kind === "delivery" && !latest.unavailable && !citedDeliveries.includes(latest)) {
-        citedDeliveries.push(latest);
+      if (latest && latest.kind === "delivery" && !latest.unavailable && !obDeliveries.includes(latest)) {
+        obDeliveries.push(latest);
       }
     }
   };
-  for (const ob of matchedObligations) addDeliveryFromEv(ob.evidence);
-  for (const ch of reqChanges) addDeliveryFromEv(ch.evidence);
-  if (citedDeliveries.length === 0) addDeliveryFromEv(decision.judgment.evidence);
+  if (obligation) addDeliveries(obligation.evidence);
+  for (const ch of changes) addDeliveries(ch.evidence);
+  if (obDeliveries.length === 0 && decision.obligations.length === 0) addDeliveries(decision.judgment.evidence);
 
-  const obDeliveries = citedDeliveries.length > 0
-    ? citedDeliveries
-    : allDeliveries.filter(d => d.rev === currentRev && !otherBoundSlots.has(factSlotKey(d)));
   const obDeliverySet = new Set(obDeliveries);
-  const obSucceededDeliveries = obDeliveries.filter(d => d.rev === currentRev && d.state === "succeeded");
-  const obFailedDeliveries = obDeliveries.filter(d => d.rev === currentRev && d.state === "failed");
-
+  const obSucceeded = obDeliveries.filter(d => d.rev === currentRev && d.state === "succeeded");
   const obCommits = new Set<string>();
-  const obEnvs = new Set<string>();
-  for (const d of obSucceededDeliveries) {
+  for (const d of obSucceeded) {
     if (nonEmpty(d.commit)) obCommits.add(d.commit);
     if (nonEmpty(d.servedVersion)) obCommits.add(d.servedVersion);
   }
-  for (const d of obDeliveries) {
-    if (d.rev === currentRev && nonEmpty(d.environment)) obEnvs.add(d.environment.trim().toUpperCase());
-  }
 
   const otherCommits = new Set<string>();
-  const otherEnvs = new Set<string>(KNOWN_ENVS.filter(e => !obEnvs.has(e)));
   for (const d of allDeliveries) {
     if (obDeliverySet.has(d) && d.rev === currentRev) continue;
     if (nonEmpty(d.commit) && !obCommits.has(d.commit)) otherCommits.add(d.commit);
     if (nonEmpty(d.servedVersion) && !obCommits.has(d.servedVersion)) otherCommits.add(d.servedVersion);
-    if (nonEmpty(d.environment)) {
-      const env = d.environment.trim().toUpperCase();
-      if (!obEnvs.has(env)) otherEnvs.add(env);
-    }
   }
 
-  const obResultAt = obSucceededDeliveries.length > 0
-    ? Math.max(...obSucceededDeliveries.map(d => d.occurredAt))
+  const obResultAt = obSucceeded.length > 0
+    ? Math.max(...obSucceeded.map(d => d.occurredAt))
     : obDeliveries.length > 0
       ? Math.max(...obDeliveries.map(d => d.occurredAt))
       : requestAt;
 
   return {
-    currentRev, requestAt, matchedSlots, otherBoundSlots, otherTargetObligationsCount,
-    obDeliveries, obSucceededDeliveries, obFailedDeliveries, obCommits, obEnvs, otherCommits, otherEnvs, obResultAt,
+    obligation, changes, currentRev, requestAt, obSlots, otherBoundSlots, nonNotifyChatSlots,
+    otherTargetObligationsCount, obDeliveries, obCommits, otherCommits, obResultAt,
   };
 }
 
@@ -301,22 +301,12 @@ function mentionsCommit(text: string, commit: string): boolean {
   return lower.includes(full) || (full.length >= 7 && lower.includes(full.slice(0, 7)));
 }
 
-function mentionsAnyCommit(text: string, commits: Set<string>): boolean {
+export function mentionsAnyCommit(text: string, commits: Set<string>): boolean {
   for (const c of commits) if (mentionsCommit(text, c)) return true;
   return false;
 }
 
-function mentionsEnv(text: string, envUpper: string): boolean {
-  const escaped = envUpper.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, "i").test(text);
-}
-
-function mentionsAnyEnv(text: string, envs: Set<string>): boolean {
-  for (const env of envs) if (mentionsEnv(text, env)) return true;
-  return false;
-}
-
-function targetsOriginalRequester(fact: ChatFact, original: Address, index: FactIndex): boolean {
+export function targetsOriginalRequester(fact: ChatFact, original: Address, index: FactIndex): boolean {
   if (fact.source !== original.source || fact.accountKey !== original.accountKey) return false;
   if (fact.recipientKey === original.recipientKey) return true;
   if (fact.recipientKey === null && fact.replyTo) {
@@ -330,13 +320,13 @@ function targetsOriginalRequester(fact: ChatFact, original: Address, index: Fact
   return false;
 }
 
-export function isSameObligationSentReceipt(receipt: ReceiptFact, original: Address, scope: ObligationScope): boolean {
+export function isObligationSentReceipt(receipt: ReceiptFact, original: Address, scope: ObligationScope): boolean {
   if (receipt.unavailable || receipt.state !== "sent" || receipt.rev !== scope.currentRev) return false;
   if (!sameAddress(receipt.target, original)) return false;
   if (scope.obResultAt !== null && receipt.occurredAt < scope.obResultAt) return false;
   if (scope.requestAt !== null && receipt.occurredAt <= scope.requestAt) return false;
   const slot = factSlotKey(receipt);
-  if (scope.matchedSlots.has(slot)) return true;
+  if (scope.obSlots.has(slot)) return true;
   if (scope.otherBoundSlots.has(slot)) return false;
   return scope.otherTargetObligationsCount === 0;
 }
@@ -348,85 +338,99 @@ export function hasAmbiguousSentReceipt(receipts: readonly ReceiptFact[], origin
     if (scope.obResultAt !== null && r.occurredAt < scope.obResultAt) return false;
     if (scope.requestAt !== null && r.occurredAt <= scope.requestAt) return false;
     const slot = factSlotKey(r);
-    return !scope.matchedSlots.has(slot) && !scope.otherBoundSlots.has(slot);
+    return !scope.obSlots.has(slot) && !scope.otherBoundSlots.has(slot);
   });
 }
 
-export function isValidOwnerNotification(
-  fact: Fact,
-  original: Address,
-  index: FactIndex,
-  scope: ObligationScope,
-  allowFreeTextWhenNoDelivery = false,
-): boolean {
+function isPostDeliveryOwnerChatToRequester(fact: Fact, original: Address, index: FactIndex, scope: ObligationScope): fact is ChatFact {
   if (fact.kind !== "chat") return false;
-  const slot = factSlotKey(fact);
-  const latest = index.latestBySlot.get(slot);
+  const latest = index.latestBySlot.get(factSlotKey(fact));
   if (!latest || latest.unavailable || fact.unavailable) return false;
   if (fact.direction !== "outgoing" || (fact.origin !== "owner" && fact.origin !== "delegated")) return false;
   if (!targetsOriginalRequester(fact, original, index)) return false;
-  if (scope.otherBoundSlots.has(slot) && !scope.matchedSlots.has(slot)) return false;
-
   if (scope.obResultAt !== null && fact.occurredAt < scope.obResultAt) return false;
   if (scope.requestAt !== null && fact.occurredAt <= scope.requestAt) return false;
-
-  const text = fact.text.trim();
-  if (!text) return false;
-  const clauses = text.split(CLAUSE_SPLIT_RE).map(c => c.trim()).filter(Boolean);
-
-  if (scope.obDeliveries.length > 0) {
-    const citesObCommit = mentionsAnyCommit(text, scope.obCommits);
-    if (mentionsAnyCommit(text, scope.otherCommits) && !citesObCommit) return false;
-    if (OLD_VERSION_RE.test(text) && !citesObCommit) return false;
-
-    // 若提及当前环境或当前提交的分句本身是否定/延后（如“DEV 还没部署”），不能算已通知。
-    const negatesTarget = clauses.some(c =>
-      CLAUSE_NOT_DONE_RE.test(c) && (mentionsAnyCommit(c, scope.obCommits) || mentionsAnyEnv(c, scope.obEnvs)));
-    if (negatesTarget) return false;
-
-    const doneClauses = clauses.filter(c =>
-      !CLAUSE_NOT_DONE_RE.test(c)
-      && !(mentionsAnyEnv(c, scope.otherEnvs) && !mentionsAnyEnv(c, scope.obEnvs)));
-    const hasCommit = doneClauses.some(c => mentionsAnyCommit(c, scope.obCommits));
-    const hasEnv = scope.obEnvs.size > 0 && doneClauses.some(c => mentionsAnyEnv(c, scope.obEnvs));
-    const hasDone = doneClauses.some(c =>
-      RESULT_DONE_RE.test(c) || (scope.obFailedDeliveries.length > 0 && FAIL_NOTIFY_RE.test(c)));
-    return hasCommit || (hasEnv && hasDone);
-  }
-
-  if (!allowFreeTextWhenNoDelivery) return false;
-  return clauses.some(c => !CLAUSE_NOT_DONE_RE.test(c) && RESULT_DONE_RE.test(c));
+  return nonEmpty(fact.text);
 }
 
-export function findValidOwnerNotifications(index: FactIndex, original: Address, scope: ObligationScope): ChatFact[] {
-  const valid: ChatFact[] = [];
+/**
+ * 核实主脑对本责任的“已通知”判断：不靠自然语言关键词推断，只核对身份、时序、
+ * 责任归属、产物提交号一致性，以及主脑明确 notify 变更或本交付提交号绑定。
+ */
+export function isVerifiedNotificationForScope(index: FactIndex, original: Address, scope: ObligationScope): boolean {
+  const notifyChanges = scope.changes.filter(ch => ch.proposal === "notify" && nonEmpty(ch.purpose));
+  const notifyChangeSlots = new Set<string>();
+  for (const ch of notifyChanges) for (const ev of ch.evidence) notifyChangeSlots.add(factSlotKey(ev));
+
+  const candidateEv = [
+    ...(scope.obligation ? scope.obligation.evidence : []),
+    ...notifyChanges.flatMap(ch => ch.evidence),
+  ];
+  const candidates = resolveCitedFacts(candidateEv, index);
+  return candidates.some(fact => {
+    const slot = factSlotKey(fact);
+    if (fact.kind === "receipt") return isObligationSentReceipt(fact, original, scope);
+    if (!isPostDeliveryOwnerChatToRequester(fact, original, index, scope)) return false;
+    if (scope.nonNotifyChatSlots.has(slot)) return false;
+    if (scope.otherBoundSlots.has(slot) && !notifyChangeSlots.has(slot)) return false;
+
+    const citesObCommit = mentionsAnyCommit(fact.text, scope.obCommits);
+    if (mentionsAnyCommit(fact.text, scope.otherCommits) && !citesObCommit) return false;
+
+    return notifyChangeSlots.has(slot) || citesObCommit;
+  });
+}
+
+/**
+ * 查找交付后主人发给原请求人、且尚未被主脑归属到其他责任或非通知用途（respond/defer/promise）的消息。
+ * 归属不清保留未决，不放行旧稿也不猜测已通知。
+ */
+export function findUnaccountedPostDeliveryOwnerChats(index: FactIndex, original: Address, scope: ObligationScope): ChatFact[] {
+  const blocking: ChatFact[] = [];
   for (const fact of index.latestBySlot.values()) {
-    if (fact.kind === "chat" && isValidOwnerNotification(fact, original, index, scope, false)) {
-      valid.push(fact);
-    }
+    if (!isPostDeliveryOwnerChatToRequester(fact, original, index, scope)) continue;
+    const slot = factSlotKey(fact);
+    if (scope.nonNotifyChatSlots.has(slot)) continue;
+    if (scope.otherBoundSlots.has(slot)) continue;
+    const citesObCommit = mentionsAnyCommit(fact.text, scope.obCommits);
+    if (mentionsAnyCommit(fact.text, scope.otherCommits) && !citesObCommit) continue;
+    blocking.push(fact);
   }
-  return valid;
+  return blocking;
 }
 
-export function isValidWaiverFact(fact: Fact, original: Address, index: FactIndex, scope: ObligationScope): boolean {
-  const slot = factSlotKey(fact);
-  const latest = index.latestBySlot.get(slot);
-  if (!latest || latest.unavailable || fact.unavailable) return false;
-  if (fact.kind === "receipt") return isSameObligationSentReceipt(fact, original, scope);
-  if (fact.kind === "draft" || fact.kind === "delivery" || fact.kind === "approval") return false;
-  if (isValidOwnerNotification(fact, original, index, scope, true)) return true;
+/**
+ * 核实免回依据：仅接受可核实的 withdraw 意图、已核实的同责任通知/sent 回执，
+ * 或主脑对本责任明确提出 proposal="waive" 且引用了主人/原请求人有效发言。
+ */
+export function isVerifiedWaiverForScope(
+  intents: readonly Intent[],
+  index: FactIndex,
+  original: Address,
+  scope: ObligationScope,
+): boolean {
+  if (hasValidWithdrawIntent(intents, original, index, scope.currentRev)) return true;
+  if (isVerifiedNotificationForScope(index, original, scope)) return true;
 
-  if (fact.source !== original.source || fact.accountKey !== original.accountKey) return false;
-  if (scope.otherBoundSlots.has(slot) && !scope.matchedSlots.has(slot)) return false;
-  if (scope.requestAt !== null && fact.occurredAt <= scope.requestAt) return false;
+  const waiveChanges = scope.changes.filter(ch => ch.proposal === "waive" && nonEmpty(ch.purpose));
+  if (waiveChanges.length === 0) return false;
 
-  const isOwner = fact.origin === "owner";
-  const isRequester = fact.origin === "other" && fact.direction === "incoming" && fact.actorKey === original.recipientKey;
-  if (!isOwner && !isRequester) return false;
+  const waiveFacts = resolveCitedFacts(waiveChanges.flatMap(ch => ch.evidence), index);
+  return waiveFacts.some(fact => {
+    const slot = factSlotKey(fact);
+    const latest = index.latestBySlot.get(slot);
+    if (!latest || latest.unavailable || fact.unavailable) return false;
+    if (fact.kind === "receipt") return isObligationSentReceipt(fact, original, scope);
+    if (fact.kind !== "chat") return false;
+    if (fact.source !== original.source || fact.accountKey !== original.accountKey) return false;
+    if (scope.requestAt !== null && fact.occurredAt <= scope.requestAt) return false;
+    if (scope.nonNotifyChatSlots.has(slot)) return false;
+    if (scope.otherBoundSlots.has(slot) && !scope.obSlots.has(slot)) return false;
 
-  const text = fact.text.trim();
-  if (!text || WAIVER_BLOCK_RE.test(text)) return false;
-  return WAIVER_EXPLICIT_RE.test(text);
+    const isOwner = fact.origin === "owner";
+    const isRequester = fact.origin === "other" && fact.direction === "incoming" && fact.actorKey === original.recipientKey;
+    return (isOwner || isRequester) && nonEmpty(fact.text);
+  });
 }
 
 export function hasValidWithdrawIntent(
