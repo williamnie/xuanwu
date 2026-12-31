@@ -61,3 +61,20 @@ test("R26 同题取消后不复活，确实不同的选择不受影响", async (
   await lab.use("ask_owner", { ...options, text: "导出时间按哪个时区？", about: "时区", choices: ["北京时间", "UTC"] });
   expect(core.store.all("select id from todos where state='open' and next_kind='ask_owner'")).toHaveLength(1);
 });
+
+test("R26 失效的选择退出待确认，新批准和无关问题仍可操作，查看不触发同步", async () => {
+  const { boundIssue } = await import("./ownerDecision.ts");
+  const { core, bench } = await prepare();
+  expect(boundIssue(core, 1, 1)).toBe(1);
+  await lab.drag([1], "cancelled");
+  const original = lab.pack().reportIssue;
+  lab.pack().reportIssue = () => { throw new Error("读取绑定不能同步看板"); };
+  try { expect(boundIssue(core, 1, 1)).toBeUndefined(); }
+  finally { lab.pack().reportIssue = original; }
+  const current = subjectsOf(core, [{ ref: "A888", text: "新的独立批准" }]);
+  expect(current.counts.waiting).toBe(1);
+  expect(current.rows.flatMap(row => row.pending)).toMatchObject([{ cardId: "A888" }]);
+  const other = await bench.turn("other", "有个新问题");
+  core.todos.save(undefined, { title: "时区", want: "选择时区", next: "ask_owner", next_step: "用哪个时区？", choices: ["UTC", "北京"] }, other);
+  expect(subjectsOf(core).rows.flatMap(row => row.pending)).toMatchObject([{ subjectKey: "todo:2:question" }]);
+});
