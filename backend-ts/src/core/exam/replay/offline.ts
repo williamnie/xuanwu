@@ -2,7 +2,7 @@
  * 离线核验。只读传入的文件，不启动真实插件、模型或工作目录。
  *
  * bun --no-env-file offline.ts inspect --all all.json --at at.json --start '2026-12-30 10:00:00' --end '2027-01-01 10:00:00'
- * bun --no-env-file offline.ts run <相同四个参数> --decisions decisions.json [--approve-fake-code] [--silent-first 12]
+ * bun --no-env-file offline.ts run <相同四个参数> --decisions decisions.json [--approve-fake-code] [--silent-first 12] [--review-background]
  *
  * 判断文件为 {digest: inspect 返回的摘要, decisions: LoopDecision[]}。按北京时间左闭右开裁剪，
  * 消息取 readStream 的时序，从 1 起逐条判断。只可引用同一窗口内早于当前消息的序号。
@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import type { readStream } from "./dingtalk.ts";
 import type { LoopDecision, replayLoop } from "./loop.ts";
 
-type Command = { all:string; at:string; start:number; end:number; decisions?:string; approve:boolean; silent?:number };
+type Command = { all:string; at:string; start:number; end:number; decisions?:string; approve:boolean; background:boolean; silent?:number };
 type ErrorCode = "arguments"|"input"|"source"|"digest"|"decisions"|"silent-first"|"runtime";
 type Row = ReturnType<typeof readStream>[number];
 class Failure extends Error {
@@ -41,11 +41,11 @@ function args(argv:string[]):Command {
   const [verb,...rest]=argv;
   requireValue(verb==="inspect" || verb==="run","arguments");
   const options = new Map<string,string>();
-  const keys=["--all","--at","--start","--end",...verb==="run"?["--decisions","--approve-fake-code","--silent-first"]:[]];
+  const keys=["--all","--at","--start","--end",...verb==="run"?["--decisions","--approve-fake-code","--silent-first","--review-background"]:[]];
   while (rest.length) {
     const name=rest.shift()!;
     requireValue(keys.includes(name) && !options.has(name),"arguments");
-    const value=name==="--approve-fake-code" ? "true":rest.shift();
+    const value=name==="--approve-fake-code" || name==="--review-background" ? "true":rest.shift();
     requireValue(nonEmpty(value) && !value.startsWith("--"),"arguments");
     options.set(name,value);
   }
@@ -55,7 +55,7 @@ function args(argv:string[]):Command {
   const n=options.get("--silent-first");
   if(n!==undefined) requireValue(/^[1-9]\d*$/.test(n) && positive(Number(n)),"arguments");
   return {all:resolve(get("--all")),at:resolve(get("--at")),start,end,
-    decisions:verb==="run"?resolve(get("--decisions")):undefined, approve:options.has("--approve-fake-code"),silent:n?Number(n):undefined};
+    decisions:verb==="run"?resolve(get("--decisions")):undefined, approve:options.has("--approve-fake-code"),background:options.has("--review-background"),silent:n?Number(n):undefined};
 }
 function load(path:string):unknown {
   try {
@@ -112,9 +112,11 @@ function judgment(input:unknown,digest:string,count:number):LoopDecision[] {
   requireValue(Array.isArray(rows) && rows.length===count,"decisions");
   const seen=new Set<number>();
   for (const row of rows) {
-    requireValue(object(row) && allowed(row,["i","to","work","actions","second","repair"]) &&
+    requireValue(object(row) && allowed(row,["i","to","work","actions","second","repair","review"]) &&
       positive(row.i) && row.i<=count && !seen.has(row.i) && oneOf(row.to,["keep","report","wake"]) &&
       (row.work===undefined || typeof row.work==="boolean"),"decisions");
+    if(row.review!==undefined) requireValue(object(row.review) && allowed(row.review,["kind","topic"]) &&
+      oneOf(row.review.kind,["track","ignore"]) && nonEmpty(row.review.topic) && row.review.topic.length<=300,"decisions");
     seen.add(row.i);
     for (const list of [row.actions,row.second,row.repair]) {
       if (list===undefined) continue;
@@ -151,6 +153,9 @@ function summary(r:Awaited<ReturnType<typeof replayLoop>>) {
     modelCalls,toolCalls,summaries,silent,proactive,responded,confirmedFollowup,supplemented,ignored,repaired,unhandled}=r;
   return {stored,sources,todos,jobs,approved,cards,fakeStarted,external,repeats,obligations,errors,
     modelCalls,toolCalls,summaries,silent,proactive,responded,confirmedFollowup,supplemented,ignored,repaired,unhandled,
+    background:r.background,scheduled:r.scheduled,reviewIgnored:r.reviewIgnored,reviewProblems:r.reviewProblems,
+    reviewSkipped:r.reviewSkipped,reviewTurns:r.reviewTurns,reviewCalls:r.reviewCalls,reviewToolCalls:r.reviewToolCalls,
+    reviewSummaries:r.reviewSummaries,reviewObligations:r.reviewObligations,
     batches:r.batches.length,turns:r.turns.length,routes:histogram(r.batches.map(b=>b.to)),
     follow:histogram(r.follow.map(f=>f.status)),actions:histogram(r.actions.map(a=>a.kind)),
     quality:histogram((r.audit??[]).map(a=>a.quality)),
@@ -169,8 +174,8 @@ async function execute(config:Command) {
   const choices=judgment(load(config.decisions),digest,count);
   if(config.silent) silence(rows,choices,config.silent);
   const {replayLoop}=await import("./loop.ts");
-  const result=await replayLoop(rows,choices,{approveFakeCode:config.approve,audit:true});
-  return {digest,count,silentFirst:config.silent,approveFakeCode:config.approve,...summary(result)};
+  const result=await replayLoop(rows,choices,{approveFakeCode:config.approve,audit:true,reviewBackground:config.background});
+  return {digest,count,silentFirst:config.silent,approveFakeCode:config.approve,reviewBackground:config.background,...summary(result)};
 }
 
 // 独立进程不继承账号环境。假模型的会话文件和临时数据库随目录退出清理。

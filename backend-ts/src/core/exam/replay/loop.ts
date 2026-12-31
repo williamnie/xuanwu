@@ -1,6 +1,8 @@
 import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseFactory } from "@earendil-works/pi-ai";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
+import { commitmentContext, nextCommitmentAt, scanCommitments } from "../../perception/commitments/index.ts";
+import { clockAt, dayAt, parseLocal } from "../../followup/time.ts";
 import { FakeClock } from "../../clock.ts";
 import { chatPackage } from "../../packages/chat.ts";
 import type { plugged } from "../../packages/plugged.ts";
@@ -14,11 +16,13 @@ import { fauxBrain } from "../faux.ts";
 import type { Action, Decision, readStream } from "./dingtalk.ts";
 
 export type LoopAction = Omit<Action,"kind"> & {kind:Action["kind"] | "supplement" | "ignore"; independent?:boolean};
-export type LoopDecision = Omit<Decision,"actions"> & { actions?: LoopAction[]; work?: boolean; second?: LoopAction[]; repair?: LoopAction[] };
+export type LoopDecision = Omit<Decision,"actions"> & { actions?: LoopAction[]; work?: boolean; second?: LoopAction[]; repair?: LoopAction[];
+  review?: {kind:"track"|"ignore"; topic:string} };
 type Options = {
   sorter?: Sorter;
   approveFakeCode?: boolean;
   audit?: boolean;
+  reviewBackground?: boolean;
   onBatch?: (ids: number[], mailId: number) => void;
   /** 只用于隔离进程内检查模型输入，回放报告不会包含原文。 */
   onSorting?: (letters: Unsorted[], idsFor: (mail: number) => number[]) => void;
@@ -63,6 +67,9 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
   // 判读文件可能来自另一进程。不允许其中自由填写的身份或正文通过诊断字段回流。
   for (const decision of choices) {
     if (!Number.isSafeInteger(decision.i)) throw Error("判读格式不正确");
+    const check=decision.review;
+    if (check!==undefined && (!check || !["track","ignore"].includes(check.kind) || typeof check.topic!=="string" ||
+        !check.topic.trim() || check.topic.length>300 || Object.keys(check).some(k=>k!=="kind"&&k!=="topic"))) throw Error("复查格式不正确");
     for (const actions of [decision.actions,decision.second,decision.repair]) {
       if (actions!==undefined && (!Array.isArray(actions) || actions.length>24 || actions.some(a=>
         !a || !["work","check","promise","question","follow","respond","supplement","ignore"].includes(a.kind) ||
@@ -321,8 +328,52 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     }
   }
 
-  function *script(turn:Turn): Generator<Step,void,Reply> {
+  const background=new Set<number>(), reviewed=new Set<number>();
+  const scheduled:number[]=[], reviewIgnored:number[]=[], reviewProblems:{i:number;reason:string}[]=[];
+  let reviewTurns=0, reviewing=false;
+  // 只有本次模型输入中实际显示的原件才算可见，且必须在当前复查信的原件列表中。
+  function *review(turn:Turn, sources:Source[], input:string):Generator<Step,void,Reply> {
+    reviewTurns++;
+    const ids=new Set(commitmentContext(core,turn).split("\n").flatMap(line=>{
+      const id=/^\{"sourceId":(\d+),/.exec(line)?.[1];
+      return id && input.includes('{"sourceId":'+id+',') ? [Number(id)] : [];
+    }));
+    const stamp=clock.now()+3600_000,zone=core.todos.zone;
+    const checkAt=dayAt(stamp,zone)+" "+clockAt(stamp,zone);
+    for(const {i,sourceId} of sources) {
+      if (!ids.has(sourceId) || background.has(i)) continue;
+      background.add(i);
+      const decision=plan.get(i)?.review;
+      if (!decision || !db.get(`select 1 from source_events s where id=? and analysis='pending' and unavailable is null
+          and not exists(select 1 from matter_events e where e.source_id=s.id)`,sourceId)) continue;
+      reviewed.add(i);
+      const {kind,topic}=decision;
+      const previous=()=>["todos","jobs","grants"].map(n).join("/");
+      const before=previous();
+      const result=yield {name:"update_matter",args:{operation:kind,sourceId,reason:"后台核实原件",
+        ...(kind==="track"?{goal:topic,checkAt}:{})}};
+      if (before!==previous()) reviewProblems.push({i,reason:"side-effect"});
+      else if (!result.ok) reviewProblems.push({i,reason:reasonOf(result.text)});
+      else if(kind==="ignore") {
+        if (db.get("select 1 from source_events where id=? and analysis='ignored' and unavailable is null",sourceId))
+          reviewIgnored.push(i);
+        else reviewProblems.push({i,reason:"not-ignored"});
+      } else {
+        const found=db.get(`select 1 from matters m join matter_events e on e.matter_id=m.id
+          join source_events s on s.id=e.source_id where s.id=? and s.analysis='attached' and s.unavailable is null
+          and e.status='processed' and m.state='open' and m.goal=? and m.next_at=? and m.next_at>?
+          and (s.origin='owner' and s.recipient_key is null or exists(select 1 from matter_obligations o
+            where o.matter_id=m.id and o.request_id=s.id and o.progress='pending' and o.deliverable=?))`,
+          sourceId,topic.trim(),parseLocal(checkAt,zone),clock.now(),topic.trim());
+        if (found) scheduled.push(i);
+        else reviewProblems.push({i,reason:"not-scheduled"});
+      }
+    }
+  }
+
+  function *script(turn:Turn,input:string): Generator<Step,void,Reply> {
     const sources = turn.mails.flatMap(m=>sourcesFor(m.id));
+    if (reviewing && turn.from==="self" && turn.mails[0]?.channel==="承诺复查") return yield* review(turn,sources,input);
     const retryIds=sources.filter(s=>visited.has(s.mail) && db.get("select 1 from first_request_checks where inbox_id=? and source_id=? and stage='retry'",s.mail,s.sourceId)).map(s=>s.i);
     turns.push({id:turn.id,ids:sources.map(r=>r.i),mails:turn.mails.map(m=>m.id),at:clock.now(),retry:retryIds.length>0,retryIds});
     if (turn.from!=="other" && turn.from!=="feed") return;
@@ -343,7 +394,11 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
   const answer: FauxResponseFactory = context => {
     const turn=core.loop.current;
     if (!turn || ++modelCalls>maxCalls) throw Error("回放超过主脑调用上限");
-    if (turn.id!==scriptId) { scriptId=turn.id; underway=script(turn); }
+    if (turn.id!==scriptId) {
+      const shown=reviewing ? context.messages.findLast(m=>m.role==="user")?.content : "";
+      const input=typeof shown==="string"?shown:shown?.map(p=>p.type==="text"?p.text:"").join("\n")??"";
+      scriptId=turn.id; underway=script(turn,input);
+    }
     const result=context.messages.findLast(m=>m.role==="toolResult");
     const text=result?.content.map(c=>c.type==="text"?c.text:"").join("")??"";
     const step=underway!.next({ok:!result?.isError && !text.startsWith("没做："),text});
@@ -412,6 +467,24 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     for (const key of new Set(rows.map(r=>r.line.chat.key))) flush(key);
     await settle();
     const repeats=count().reduce((sum,x,i)=>sum+Math.abs(x-before[i]),0);
+    const toolTotal=()=>Number(db.get("select count(*) n from journal where kind='call'")!.n);
+    const foregroundCalls=modelCalls, foregroundTools=toolTotal(), foregroundSummaries=summaries;
+    const foregroundObligations=n("matter_obligations");
+    if(options.reviewBackground) {
+      reviewing=true;
+      clock.set(clock.now()+601_000);
+      for(let pass=0; (nextCommitmentAt(core)??Infinity)<=clock.now(); pass++) {
+        if (pass>rows.length+1) { reviewProblems.push({i:0,reason:"batch-limit"}); break; }
+        scanCommitments(core);
+        core.loop.kick();
+        await settle();
+        if (db.get("select 1 from inbox where channel='承诺复查' and state in ('new','taken','oversize')")) {
+          reviewProblems.push({i:0,reason:"unfinished"}); break;
+        }
+      }
+      reviewing=false;
+    }
+    const reviewSkipped=options.reviewBackground?choices.filter(c=>c.review && !reviewed.has(c.i)).map(c=>c.i):[];
     const taskAudit=actions.flatMap(a=>{
       if (!a.task) return [];
       const rows=db.all<{mid:string;native:string}>(`select distinct lower(hex(m.matter_id)) mid,s.native_id native
@@ -470,12 +543,15 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
         return {i,mine:saved?.mine,call:saved?.call};
       });
       return {received,stored:received.filter(r=>r.mine!==undefined).length,sources:n("source_events"),
-        external,approved,fakeStarted:b.world.jobs.size,turns,actions,batches,problems,taskAudit,repeats,summaries,modelCalls,
+        external,approved,fakeStarted:b.world.jobs.size,turns,actions,batches,problems,taskAudit,repeats,summaries:foregroundSummaries,modelCalls:foregroundCalls,
+        background:[...background],scheduled,reviewIgnored,reviewProblems,reviewSkipped,reviewTurns,
+        reviewCalls:modelCalls-foregroundCalls,reviewToolCalls:toolTotal()-foregroundTools,reviewSummaries:summaries-foregroundSummaries,
+        reviewObligations:n("matter_obligations")-foregroundObligations,
         ...(options.audit ? {audit} : {}),follow,responded,confirmedFollowup,supplemented,ignored,intercepts,repaired,unhandled,rechecks,proactive,
         silent:turns.filter(t=>!actions.some(a=>a.turn===t.id)).length,
-        toolCalls:db.get("select count(*) n from journal where kind='call'")!.n,
+        toolCalls:foregroundTools,
         errors:db.get("select count(*) n from journal where kind='model_error'")!.n,
-        todos:n("todos"),jobs:n("jobs"),cards:core.gate.open().length,obligations:n("matter_obligations")};
+        todos:n("todos"),jobs:n("jobs"),cards:core.gate.open().length,obligations:foregroundObligations};
     } finally {raw.close();}
   } finally {b.dispose();}
 }
