@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { testCommand } from "./changeChecks.ts";
 import { assignment } from "./agentDispatch.ts";
 import { changeScope, parseTask } from "./changeRequest.ts";
+import { finishedEnvironment } from "./finishedRelease.ts";
 
 test("只是提到推送、部署的修改照样能派，单独一句的对外要求摘出去", () => {
   for (const task of ["修好部署到测试环境的脚本", "通知推送到手机时标题是空的，修一下", "README 里 git push 的说明写错了", "修复发布到商店页的价格显示"]) {
@@ -89,4 +90,21 @@ test("主人不让提交的各种说法都算，只有明确在说界面反应�
     "当天的改动先不提交", "分两次改，第一次不提交", "测试时不提交", "如果校验失败的测试没过，不要提交", "修复名称为空时报错后不提交",
     "登录页空白的问题不要提交", "点击保存后先不要提交", "点击保存后暂不提交", "点击保存 不要提交", "点击保存后不提交，等我确认"]) for (const then of ["deploy", "push", undefined])
     expect(assign(words, "修复首页", then).limit, `${words} ${then}`).toBe("local");
+});
+
+test("省掉“到”和“环境”的说法也算要上那里，对不上主人说的就不上线；QA、UAT、测试各是各的", () => {
+  const dev = "部署到 dev，不要部署到生产";
+  for (const task of ["修复后上线生产", "修复后部署生产", "发布生产", "先上 dev，然后上生产", "部署一下生产", "部署到 dev 再上正式", "上线预发", "部署到 dev 并发布测试", "部署生产数据库", "推到生产", "更新线上"])
+    expect(assign(dev, task).dispatch, task).not.toBe("deploy");
+  for (const task of ["给首页加上测试", "修复部署测试脚本", "补上开发文档，部署到 dev", "修复发布测试用例后部署到 dev", "修复线上问题后部署到 dev", "发现生产环境报错，修好部署到 dev"]) expect(assign(dev, task).dispatch, task).toBe("deploy");
+  // 这些词不能反过来当成主人说清了要上哪。
+  for (const words of ["加上测试，不要部署到生产", "修复部署测试脚本，不要部署到生产", "部署到 dev，然后上测试，不要部署到生产"]) expect(assign(words, "修复首页").dispatch, words).not.toBe("deploy");
+  expect(assign("部署到测试环境，不要部署到生产", "部署测试和生产").dispatch).not.toBe("deploy");
+
+  const places = ["QA", "UAT", "test", "staging", "dev"];
+  for (const want of places) for (const task of places)
+    expect(assign(`部署到 ${want}，不要部署到生产`, `修复后部署到 ${task}`).dispatch === "deploy", `${want} ${task}`).toBe(want === task);
+  expect(assign("部署到 QA，不要部署到 UAT", "修复首页").dispatch).toBe("deploy");
+  for (const [want, task] of [["test", "测试环境"], ["预发环境", "staging"], ["开发环境", "development"]]) expect(assign(`部署到 ${want}，不要部署到生产`, `部署到 ${task}`).dispatch, want).toBe("deploy");
+  for (const want of places) expect(finishedEnvironment(assign(`部署到 ${want}，不要部署到生产`, "修复首页").original), want).toBe(want === "staging" ? "stage" : want.toLowerCase());
 });
