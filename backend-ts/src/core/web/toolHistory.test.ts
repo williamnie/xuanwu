@@ -35,16 +35,16 @@ test("同一回复的失败、拒绝、重复查询及异常都有独立记录�
     } }] });
   const line = await answer(web);
   expect(line.tools?.map(c => [c.name, c.status])).toEqual([
-    ["test_move", "failed"], ["check_issue_reports", "failed"], ["test_move", "success"], ["test_move", "failed"],
+    ["tool_search", "success"], ["test_move", "failed"], ["check_issue_reports", "failed"], ["test_move", "success"], ["test_move", "failed"],
   ]);
-  expect(new Set(line.tools?.map(c => c.id)).size).toBe(4);
-  const first = await detail(web, line, 0);
+  expect(new Set(line.tools?.map(c => c.id)).size).toBe(5);
+  const first = await detail(web, line, 1);
   expect(first.args).toEqual(args);
   expect(first.result).toContain("不能挪到完成");
   expect(first.durationMs).toBeGreaterThanOrEqual(8);
-  expect((await detail(web, line, 1)).result).toContain("没做");
-  expect((await detail(web, line, 2)).result).toBe("只有详情才能看见的返回");
-  expect((await detail(web, line, 3)).result).toContain("测试异常");
+  expect((await detail(web, line, 2)).result).toContain("没做");
+  expect((await detail(web, line, 3)).result).toBe("只有详情才能看见的返回");
+  expect((await detail(web, line, 4)).result).toContain("测试异常");
   const state = await web.state();
   expect(JSON.stringify(state)).not.toContain("只有详情才能看见的返回");
   expect(state.talk.find(l => l.how === "owner")?.tools).toBeUndefined();
@@ -108,11 +108,12 @@ test("参数和结果脱敏，正文只按需读取，保留图片数量和空�
       return { ok: true, text: '{"token":"sensitive-result","id":45}', images: [{ type: "image", data: "YWJj", mimeType: "image/png" }] };
     } }] });
   const line = await answer(web);
-  const first = await detail(web, line, 0);
+  expect(line.tools?.map(c => c.name)).toEqual(["tool_search", "show_demo", "show_demo"]);
+  const first = await detail(web, line, 1);
   expect(first.images).toBe(1);
   expect(JSON.stringify(first)).not.toMatch(/sensitive-|YWJj/);
   expect(JSON.parse(first.result!)).toMatchObject({ id: 45 });
-  expect((await detail(web, line, 1)).result).toBe("");
+  expect((await detail(web, line, 2)).result).toBe("");
   expect(JSON.stringify(lab!.core.store.all("select text from journal where kind='call'"))).not.toContain("sensitive-arg");
   expect(JSON.stringify(lab!.core.store.all("select * from tool_results"))).not.toContain("sensitive-result");
 });
@@ -123,12 +124,13 @@ test("回执丢失先显示未知，事后查证改成成功且保留工具原�
     params: Type.Object({}), preview: () => "测试回执",
     async run() { throw new Error("模拟断线"); }, async check() { return "done"; } }] });
   const first = await answer(web);
-  const missed = await detail(web, first, 0);
+  expect(first.tools?.map(c => c.name)).toEqual(["tool_search", "check_fixture"]);
+  const missed = await detail(web, first, 1);
   expect(missed.status).toBe("unknown");
   expect(missed.result).toContain("模拟断线");
   await web.post("say", { text: "再查一下" });
   await web.until(s => s.talk.filter(row => row.how === "reply").length === 2);
-  const after = await detail(web, first, 0);
+  const after = await detail(web, first, 1);
   expect(after.status).toBe("success");
   expect(after.result).toBe(missed.result);
   expect(after.receipt).toContain("确实做成了");
