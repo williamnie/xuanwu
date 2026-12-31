@@ -1,4 +1,6 @@
-import { isDeepStrictEqual } from "node:util";
+import { sourceRisk } from "./sources.ts";
+import { reference } from "./decisions/evidence.ts";
+import { releaseEnvironment } from "../packages/delivery/deploymentRead.ts";
 import type { GateDeps } from "../gate.ts";
 import { banOf, changedReply, printOf, type Pending } from "../gateRows.ts";
 import type { Mail } from "../inbox.ts";
@@ -15,6 +17,12 @@ type RecordOfSend = { ref: string; plan: string; fingerprint: string; state: str
 function sameDelivery(d: GateDeps, plan: Plan) {
   const { job, deliveryId, delivery } = plan;
   const db = d.store;
+  if (!job || !delivery) return false;
+  if (delivery.mode === "result") {
+    const result = db.get("select * from jobs where id=? and state='done'",job);
+    return !!result && delivery.resultVersion === subjectVersion([result.id,result.kind,result.result,result.ended_at]);
+  }
+  if (!deliveryId) return false;
   const current = db.get(`select d.request_json,d.outcome_json,c.snapshot_json,a.receipt_json
     from deliveries d join delivery_attempts a on a.delivery_id=d.delivery_id and a.rev=d.rev and a.attempt_id=d.attempt_id
     join delivery_candidates c on c.delivery_id=d.delivery_id and c.rev=d.rev and c.attempt_id=a.attempt_id
@@ -26,10 +34,13 @@ function sameDelivery(d: GateDeps, plan: Plan) {
   if (!current) return false;
   const request = JSON.parse(current.request_json);
   const hold = db.get("select status from journal where kind='mark' and text=? order by id desc limit 1", "business-hold:J" + job);
-  return (!hold || hold.status === "released") && request.dispatch === "deploy" &&
-    request.target.nodeId === delivery.accountKey && request.target.cwd === delivery.project &&
-    JSON.parse(current.outcome_json)?.live === true && JSON.parse(current.receipt_json)?.ok === true &&
-    JSON.parse(current.snapshot_json).head === delivery.commit && delivery.ref === "delivery:" + deliveryId;
+  const verdict = JSON.parse(current.outcome_json), candidate = JSON.parse(current.snapshot_json);
+  const valid = delivery.mode ? request.limit === delivery.mode && delivery.resultVersion === subjectVersion([delivery.revision, candidate])
+    : (request.dispatch === "deploy" || request.limit === "deploy") && verdict?.live === true &&
+      (verdict.releaseEnvironment ?? releaseEnvironment(request.original)) === delivery.environment;
+  return (!hold || hold.status === "released") && valid &&
+    request.target.nodeId === delivery.accountKey && request.target.cwd === (delivery.cwd ?? delivery.project) &&
+    JSON.parse(current.receipt_json)?.ok === true && (candidate.head ?? "") === delivery.commit && delivery.ref === "delivery:" + deliveryId;
 }
 
 function matches(d: GateDeps, row: Pending, saved: RecordOfSend, marker: string) {
@@ -40,30 +51,38 @@ function matches(d: GateDeps, row: Pending, saved: RecordOfSend, marker: string)
       !row.latest_at || row.latest_at <= now || saved.fingerprint !== subjectVersion([row.id, row.action, row.args, row.print, row.created_at])) return false;
 
   const snapshot = loadMatter(db, plan.id);
-  const { v, matterId, rev, lastSeq, decidedSeq, watermarks } = snapshot;
-  if (matterId !== "matter:v1:" + saved.mid || snapshot.state !== "open" || rev !== saved.rev ||
-      lastSeq !== saved.seq || decidedSeq !== lastSeq || snapshot.events.some(e => e.status === "pending") ||
-      !isDeepStrictEqual(basis, { v, matterId, rev, lastSeq, decidedSeq, watermarks })) return false;
+  const { v, matterId, rev, lastSeq, decidedSeq } = snapshot;
+  if (matterId !== "matter:v1:" + saved.mid || snapshot.state !== "open" || rev !== saved.rev || basis.rev !== rev ||
+      basis.matterId !== matterId || basis.v !== v || basis.lastSeq !== saved.seq || basis.decidedSeq !== saved.seq ||
+      lastSeq < saved.seq || decidedSeq !== lastSeq || snapshot.events.some(e => e.status === "pending") ||
+      row.state !== "card" && JSON.parse(row.cause).approved !== true) return false;
   const mid = matterKey(matterId);
   const linked = (type: string, entity: string) => db.get(`select 1 from matter_links where matter_id=? and entity_type=?
-    and entity_id=? and role='owner' and from_rev<=? and to_rev is null`, mid, type, entity, rev);
-  if (!linked("job", String(job)) || !linked("grant", String(row.id)) || !linked("attempt", delivery.attemptRef) ||
-      !linked("delivery", deliveryId) || !sameDelivery(d, plan)) return false;
-  if (db.get(`select 1 from matter_events e join source_events s on s.id=e.source_id
-      left join source_offsets p on p.source=s.source and p.account_key=s.account_key and p.object_key=s.chat_key
-      where e.matter_id=? and e.status!='superseded' and (s.unavailable is not null or p.gap is not null)`, mid) ||
-      db.get("select 1 from matter_outbox where matter_id=? and ref<>? and state in ('unknown','running','awaiting')", mid, marker)) return false;
-
-  const ob = snapshot.obligations.length === 1 && snapshot.obligations[0];
-  if (!ob || ob.progress !== "delivered" || bindings.length !== 1 || !sameTarget(ob.beneficiary, address) ||
-      !belongs(bindings[0], ob, rev, [delivery])) return false;
+    and entity_id=? and role='owner' and from_rev=? and to_rev is null`, mid, type, entity, rev);
+  if (!linked("grant", String(row.id)) || job && !linked("job", String(job))) return false;
+  const binding = bindings[0];
+  const ob = snapshot.obligations.find(o => o.id === binding?.obligationId);
+  if (!ob || bindings.length !== 1 || !sameTarget(ob.beneficiary, address) || binding.rev !== rev ||
+    reference(binding.request) !== reference(ob.request) || plan.fingerprint !== subjectVersion(ob)) return false;
+  if (binding.purpose === "notify") {
+    if (!delivery || ob.progress !== "delivered" || !belongs(binding, ob, rev, [delivery]) || !sameDelivery(d, plan)) return false;
+    if (delivery.mode !== "result" && (!deliveryId || !linked("delivery",deliveryId) || !linked("attempt",delivery.attemptRef))) return false;
+  } else if (binding.purpose !== "answer" || ob.target || delivery || job || !["pending","responded"].includes(ob.progress)) return false;
+  const previous = basis.watermarks.find(w => w.source === address.source && w.accountKey === address.accountKey && w.chatKey === address.chatKey);
+  if (!previous || sourceRisk(db,plan.id,ob,delivery?.occurredAt ?? 0)) return false;
+  if (db.get(`select 1 from source_events where source=? and account_key=? and chat_key=? and id>? and kind='chat'
+    and (actor_key=? or origin='owner' and (recipient_key=? or recipient_key is null))`,
+    address.source,address.accountKey,address.chatKey,Number(previous.version),address.recipientKey,address.recipientKey)) return false;
+  if (db.get(`select 1 from matter_outbox o left join matter_sends s on s.ref=o.ref where o.matter_id=? and o.ref<>?
+      and o.state in ('unknown','running','awaiting') and (s.plan is null or exists (select 1 from json_each(s.plan,'$.bindings') b
+      where json_extract(b.value,'$.obligationId')=?))`,mid,marker,ob.id)) return false;
   const req = ob.request;
   const origins = db.all<Mail>(`select i.* from inbox i join source_inbox b on b.inbox_id=i.id
     join source_events s on s.id=b.source_id join matter_links l on l.entity_id=cast(i.id as text)
     where l.matter_id=? and l.entity_type='inbox' and l.role='owner' and l.to_rev is null and i.who='other'
       and s.origin='other' and s.direction='incoming' and s.kind='chat' and s.source=? and s.account_key=?
-      and s.chat_key=? and s.actor_key=? and s.native_id=? and s.revision=?`,
-    mid, address.source, address.accountKey, address.chatKey, address.recipientKey, req.nativeId, req.revision);
+      and s.chat_key=? and s.actor_key=? and s.native_id=? and s.revision=? and i.id=?`,
+    mid, address.source, address.accountKey, address.chatKey, address.recipientKey, req.nativeId, req.revision, plan.origin);
   const action = d.actions.get(row.action), args = JSON.parse(row.args), spec = JSON.parse(row.spec);
   if (origins.length !== 1 || !action || action.level !== "send" || action.offered?.() === false ||
       action.moved && !Number.isFinite(spec.mark) || action.replyContext && spec.reply?.mail !== origins[0].id ||
@@ -75,6 +94,7 @@ function matches(d: GateDeps, row: Pending, saved: RecordOfSend, marker: string)
 
 /** 只约束已绑定的事项草稿。审批和真正发送之间可能有异步拉取，领取时仍要以主库最新记录为准。 */
 export function allowDraft(d: GateDeps, row: Pending, changed = false): boolean {
+  if (row.action === "job_code" && d.store.get("select 1 from matter_holds where grant_id=?", row.id)) return false;
   if (row.kind !== "once") return true;
   const db = d.store;
   const saved = db.get<RecordOfSend>(`select s.*,o.rev,o.seq,o.state,lower(hex(o.matter_id)) mid from matter_sends s

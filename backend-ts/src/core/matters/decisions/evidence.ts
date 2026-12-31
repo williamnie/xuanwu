@@ -15,8 +15,10 @@ export function sameTarget(a: Address, b: Address) {
 }
 
 export function confirmed(f: Fact) {
-  return f.kind === "delivery" && f.state === "succeeded" && f.commit.trim() !== ""
-    && f.servedVersion === f.commit && f.environment.trim() !== "" && f.attemptRef.trim() !== "";
+  if (f.kind !== "delivery" || f.state !== "succeeded" || !f.environment.trim() || !f.attemptRef.trim()) return false;
+  if (f.mode) return f.origin === "program" && f.servedVersion === null && !!f.resultVersion?.trim() &&
+    (f.mode === "result" || f.mode === "local" || !!f.commit.trim());
+  return !!f.commit.trim() && f.servedVersion === f.commit;
 }
 
 type Event = MatterSnapshot["events"][number];

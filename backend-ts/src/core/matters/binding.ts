@@ -1,4 +1,4 @@
-import type { DeliveryFact, DeliveryTarget, Fact, Obligation, ReplyBinding } from "./contracts.ts";
+import type { AnswerBinding, DeliveryFact, DeliveryTarget, Fact, Obligation, ReplyBinding } from "./contracts.ts";
 import { confirmed, reference } from "./decisions/evidence.ts";
 
 export function matchesTarget(f: DeliveryFact, target?: DeliveryTarget) {
@@ -8,7 +8,7 @@ export function matchesTarget(f: DeliveryFact, target?: DeliveryTarget) {
     && (target.attemptRef === undefined || target.attemptRef === f.attemptRef);
 }
 
-export function belongs(binding: ReplyBinding, o: Obligation, rev: number, facts: readonly Fact[]) {
+export function belongs(binding: ReplyBinding | AnswerBinding, o: Obligation, rev: number, facts: readonly Fact[]) {
   if (!binding || binding.purpose !== "notify" || binding.rev !== rev || binding.obligationId !== o.id
     || !binding.request || reference(binding.request) !== reference(o.request) || !binding.delivery
     || !o.evidence.some(e => reference(e) === reference(binding.delivery))) return false;

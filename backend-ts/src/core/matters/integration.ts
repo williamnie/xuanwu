@@ -9,7 +9,7 @@ import { matterKey, recordFacts, readSourceOffset } from "./store.ts";
 import { MATTER_VERSION, type Conversation, type Decision, type Evidence, type Expected, type Fact,
   type Judgment, type MatterSnapshot, type Obligation, type Proposed, type SourceBatch, type CommitResult } from "./contracts.ts";
 
-type Prepared = { expected: Expected; proposed: Proposed };
+type Prepared = { expected: Expected; proposed: Proposed; round?: number };
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 // 计划只在本进程内有效，重启后重读事实。数据库保留决定及待办引用，不保存原会话全文。
 const prepared = new WeakMap<Prepared, string>();
@@ -92,6 +92,18 @@ export function propose(db: Store, s: MatterSnapshot, facts: readonly Fact[], ju
     proposed.reply = planReply(s, { ...decision, basis }, { ...conversation, facts, draft });
   }
   const plan = { expected, proposed };
+  prepared.set(plan, digest(plan));
+  return plan;
+}
+
+/** 原件均已核清时，只决定是否拟稿，不重新解释其他责任的历史结论。 */
+export function proposeReply(db: Store, s: MatterSnapshot, conversation: Conversation, judgment: Judgment, round: number): Prepared {
+  const { v, matterId, rev, lastSeq, decidedSeq, watermarks } = s;
+  if (decidedSeq !== lastSeq || !isDeepStrictEqual(loadMatter(db, matterId), s)) throw Error("事项有未核实的变化");
+  const basis = { v, matterId, rev, lastSeq, decidedSeq, watermarks };
+  const decision: Decision = { basis, judgment, obligations: s.obligations, pendingSeqs: [], missing: [], canClose: false };
+  const reply = planReply(s, decision, conversation);
+  const plan: Prepared = { round, expected: { ...basis, seenSeqs: [] }, proposed: { decision, reply, actions: [] } };
   prepared.set(plan, digest(plan));
   return plan;
 }

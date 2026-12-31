@@ -7,14 +7,9 @@ import { linkMatter, recordFacts } from "./store.ts";
 import { normalizeChat } from "../perception/chat/normalizeChat.ts";
 import { commitDecision, loadMatter, propose } from "./integration.ts";
 
-type Row = Record<string, any>;
-export function originalFact(row: Row, text = ""): ChatFact {
-  return { v: MATTER_VERSION, source: row.source, accountKey: row.account_key, kind: "chat",
-    nativeId: row.native_id, revision: row.revision, origin: row.origin, actorKey: row.actor_key,
-    chatKey: row.chat_key, recipientKey: row.recipient_key, occurredAt: row.occurred_at,
-    receivedAt: row.received_at, ref: row.ref, text, direction: row.direction,
-    ...(row.unavailable ? { unavailable: row.unavailable } : {}) };
-}
+import { readChat } from "./sources.ts";
+import { holdRequests } from "./holds.ts";
+import { intent } from "./lifecycle.ts";
 
 export class MatterChain {
   constructor(private core: Core) {}
@@ -25,8 +20,14 @@ export class MatterChain {
     const result = normalizeChat({ v, ...stream, messages: [{ ...message, chatKey, visibility: "allowed" }],
       next: { ...stream, cursor: null, gap: null, coveredThrough: null } }, null);
     if (result.status !== "ok" || !result.facts.length) return false;
-    recordFacts(this.db, result.facts);
-    return this.expedite(f);
+    return this.db.tx(() => {
+      const [sourceId] = recordFacts(this.db, result.facts);
+      const held = holdRequests(this.core, f, sourceId);
+      return held || f.origin === "owner" && !!f.recipientKey && !!this.db.get(`select 1 from matter_obligations o
+        join matters m on m.id=o.matter_id where m.state='open' and json_extract(o.beneficiary_key,'$.source')=?
+        and json_extract(o.beneficiary_key,'$.accountKey')=? and json_extract(o.beneficiary_key,'$.recipientKey')=?`,
+        f.source, f.accountKey, f.recipientKey);
+    });
   }
   associate(inbox: number, refs: readonly Evidence[]) {
     for (const e of refs) this.db.run(`insert or ignore into source_inbox(source_id,inbox_id)
@@ -46,52 +47,31 @@ export class MatterChain {
   bind(mail: Mail, type: string, entity: number) { this.track(mail, type, entity); }
   context(turn: Turn): string[] {
     if (turn.job || turn.hand || !["other","feed"].includes(turn.from)) return [];
-    const ids = turn.mails.flatMap(mail => this.db.all(`select s.id from source_inbox i join source_events s on s.id=i.source_id
-      where i.inbox_id=? and s.kind='chat' and s.unavailable is null order by s.occurred_at,s.id limit 16`, mail.id).map(r => "E"+r.id));
+    const ids = turn.mails.flatMap(mail => this.db.all(`select s.id,p.segments from source_inbox i join source_events s on s.id=i.source_id left join source_parts p on p.source_id=s.id
+      where i.inbox_id=? and s.kind='chat' and s.unavailable is null order by s.occurred_at,s.id limit 16`, mail.id).map(r => "E"+r.id + (r.segments ? " 分句 " + JSON.parse(r.segments).map((p: string[]) => p[0]).join("、") : "")));
     const related: string[] = [];
     // 仅以同一平台账号下已核实的收件人查候选，不让同名用户或群里其他人继承责任。
     for (const mail of turn.mails.slice(-8)) {
-      const rows = this.db.all(`select distinct lower(hex(m.id)) as mid,m.goal,o.progress
+      const rows = this.db.all(`select distinct lower(hex(m.id)) as mid,m.goal,m.rev,o.progress,o.id as oid,o.deliverable
         from source_inbox i join source_events s on s.id=i.source_id
-        join source_events r on r.source=s.source and r.account_key=s.account_key and r.actor_key=s.recipient_key
+        join source_events r on r.source=s.source and r.account_key=s.account_key and (case r.origin when 'other' then r.actor_key else r.recipient_key end)=s.recipient_key
         join matter_obligations o on o.request_id=r.id join matters m on m.id=o.matter_id
-        where i.inbox_id=? and s.origin='owner' and s.direction='outgoing' and r.origin='other'
+        where i.inbox_id=? and s.origin='owner' and s.direction='outgoing' and r.origin in ('other','owner')
           and s.unavailable is null and r.unavailable is null and m.state='open' and s.occurred_at>=r.occurred_at
         limit 6`, mail.id);
-      for (const row of rows) related.push("│ " + JSON.stringify(["matter:v1:" + row.mid,row.goal,row.progress]));
+      for (const row of rows) related.push("│ " + JSON.stringify(["matter:v1:" + row.mid,row.rev,row.goal,row.oid,row.deliverable,row.progress]));
     }
     return [...(ids.length ? ["本轮可核对的原件：" + ids.join("、")] : []),
       ...(related.length ? ["主人亲自说过话的相关事项。区分收到和真正通知，请核对这次结果。", ...new Set(related)] : []),
       ...this.candidates(turn)];
   }
-  private expedite(f: ChatFact) {
-    if (f.origin === "delegated") return false;
-    const bound = this.db.all(`select distinct i.inbox_id from source_events s join source_inbox i on s.id=i.source_id
-      join matter_events e on s.id=e.source_id join matters m on m.id=e.matter_id
-      where m.state in ('open','paused') and s.source=? and s.account_key=? and s.chat_key=? and s.origin='other'
-      and s.actor_key=? and s.occurred_at<=? and s.native_id<>?`,
-      f.source, f.accountKey, f.chatKey, f.origin === "owner" ? f.recipientKey : f.actorKey, f.occurredAt, f.nativeId);
-    if (!bound.length) return false;
-    // 只在可信原发件人明确暂缓时作废其未开工请求。停止执行中工作须由主脑向原会话说明。
-    const pause = f.origin === "other" && /(?:先别|先不|先不要|暂缓|暂停|不要再|等一等|等一下|等等).{0,6}(?:发|推|上|部署|执行|改)|^(?:等等|先停下|先别动)[啊吧了。！!， ]*$/u.test(f.text.trim());
-    const origins = new Set(bound.map(row => row.inbox_id));
-    for (const row of this.core.gate.open()) {
-      if (!["card","waiting","counting"].includes(row.state)) continue;
-      const cause = JSON.parse(row.cause);
-      if (pause && row.action === "job_code" && cause.from === "other" && cause.mails?.some((i: number) => origins.has(i))) {
-        this.core.gate.cancel(row.id, "原请求人刚提出暂停，请先核实范围");
-      }
-    }
-    return true;
-  }
-
   private track(mail: Mail, type: string, entity: number) {
     if (!mail.sender || mail.who !== "other") return;
     const db = this.db;
     db.tx(() => {
-      const rows = db.all(`select s.* from source_inbox i join source_events s on i.source_id=s.id
+      const rows = db.all(`select s.*,p.segments,p.reply_to from source_inbox i join source_events s on i.source_id=s.id left join source_parts p on p.source_id=s.id
         where i.inbox_id=? and s.kind='chat' and s.origin='other' order by occurred_at,s.id`, mail.id);
-      const facts: ChatFact[] = rows.length ? rows.map(r => originalFact(r)) : [{
+      const facts: ChatFact[] = rows.length ? rows.map(r => readChat(this.core, r)) : [{
         v: MATTER_VERSION, source: "inbox", accountKey: "local", nativeId: String(mail.id), revision: "1",
         origin: "other", actorKey: mail.sender!, chatKey: mail.channel, recipientKey: "local", direction: "incoming",
         kind: "chat", ref: "inbox:" + mail.id, occurredAt: mail.said_at, receivedAt: mail.received_at, text: mail.body,
@@ -99,10 +79,16 @@ export class MatterChain {
       // 明确认领过的同一原件沿用原事项。多项请求无法唯一绑定时不擅自挑选。
       const prior = db.all(`select distinct lower(hex(e.matter_id)) id from source_inbox i join matter_events e on e.source_id=i.source_id
         join source_events s on s.id=i.source_id where i.inbox_id=? and s.origin='other' and e.status!='superseded'`, mail.id);
-      if (prior.length > 1) return;
+      if (prior.length > 1) {
+        for (const row of prior) {
+          const id = "matter:v1:" + row.id, snap = loadMatter(db, id);
+          linkMatter(db, id, { type, entityId: String(entity), role: "candidate", fromRev: snap.rev });
+        }
+        return;
+      }
       const id = prior.length ? "matter:v1:" + prior[0].id : "mail:" + mail.id;
       const goal = "跟进" + mail.name.slice(0, 48) + "的请求";
-      recordFacts(db, facts, { matter: { id, goal }, inboxIds: [mail.id] });
+      const sources = recordFacts(db, facts, { matter: { id, goal }, inboxIds: [mail.id] });
       const snapshot = loadMatter(db, id);
       if (!snapshot.obligations.length && snapshot.state === "open") {
         const evidence = snapshot.events.map(e => e.evidence);
@@ -110,6 +96,7 @@ export class MatterChain {
           changes: [{ request: evidence.at(-1)!, purpose: "核实并交代结果", proposal: "promise", evidence: [] }],
           next: { kind: "wait", reason: "等执行结果" } };
         commitDecision(db, propose(db, snapshot, facts, judgment));
+        intent(db, id, snapshot.rev, "adopt", facts.at(-1)!.actorKey, sources.at(-1)!, null, goal);
       }
       const bind = (kind: string, entityId: string) => linkMatter(db, id, { type: kind, entityId, role: "owner", fromRev: snapshot.rev });
       bind("inbox", String(mail.id));

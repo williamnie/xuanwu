@@ -48,7 +48,12 @@ export type ReplyBinding = {
   delivery: Evidence;
   attemptRef: string;
 };
+export type AnswerBinding = { obligationId: string; request: Evidence; purpose: "answer"; rev: number };
 export type DeliveryFact = Observed & {
+  /** 非部署验收没有线上版本。凭已核对的交付候选或任务回执，不伪造 servedVersion。 */
+  mode?: "local" | "commit" | "push" | "result";
+  resultVersion?: string;
+  cwd?: string;
   project?: string;
   kind: "delivery";
   rev: number;
@@ -61,7 +66,7 @@ export type DeliveryFact = Observed & {
 export type Fact = ChatFact | DeliveryFact
   | (Observed & { kind: "approval"; grantRef: string; purpose: string })
   | (Observed & { kind: "draft"; rev: number; target: Address; state: "failed" | "rejected" | "prepared" })
-  | (Observed & { kind: "receipt"; rev: number; bindings?: readonly ReplyBinding[]; actionRef: string; target: Address; state: "sent" | "failed" | "unknown" });
+  | (Observed & { kind: "receipt"; rev: number; bindings?: readonly (ReplyBinding | AnswerBinding)[]; actionRef: string; target: Address; state: "sent" | "failed" | "unknown" });
 
 // H。身份、方向和可见性来自渠道记录，不能从消息文字或同名联系人推断。
 export type SourceMessage = Omit<ChatFact, "v" | "source" | "accountKey" | "kind" | "nativeId"> & {

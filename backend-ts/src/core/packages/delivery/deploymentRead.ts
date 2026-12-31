@@ -57,13 +57,22 @@ export function noteReleaseRead(turn: Turn, name: string, command: unknown, outp
   reads.set(turn, map);
 }
 
-export function sawRelease(turn: Turn | undefined, attempt: string, request: Request, before?: ChangeFacts, head?: string | null): boolean {
-  if (!turn || !head) return false;
-  const words = request.original.split(/\n\n项目 [^\n]+ 的名片/, 1)[0];
-  const positive = allowedClauses(words).join(" ");
+function releaseClauses(original: string) {
+  const words = original.split(/\n\n项目 [^\n]+ 的名片/, 1)[0];
+  return allowedClauses(words).join(" ");
+}
+
+export function releaseEnvironment(original: string) {
+  const positive = releaseClauses(original);
   // “从 app-dev 合入 main，发布到正式环境”里，app-dev 是来源分支。
   const targets = [...positive.matchAll(/(?:发布|部署|上线|发到|上到|上|deploy(?: to)?)\s*(?:到|至)?\s*(?:了)?\s*(生产环境|正式(?:环境|站)?|测试环境|开发环境|预发环境|prod(?:uction)?|staging|dev(?:elopment)?|testing|test|qa|uat)(?![a-z0-9])/gi)].map(match => match[1]);
-  const env = environment(targets.length ? targets.join(" ") : positive.replace(/https?:\/\/\S+/g, ""));
+  return environment(targets.length ? targets.join(" ") : positive.replace(/https?:\/\/\S+/g, ""));
+}
+
+export function sawRelease(turn: Turn | undefined, attempt: string, request: Request, before?: ChangeFacts, head?: string | null): boolean {
+  if (!turn || !head) return false;
+  const env = releaseEnvironment(request.original);
+  const positive = releaseClauses(request.original);
   if (!env) return false;
   const sites = new Set(positive.match(/https?:\/\/[^\s，。；,;]+/g)?.map(raw => page(raw)?.origin).filter(Boolean));
   const repo = before?.remoteAddress?.replace(/^(?:https?|ssh):\/\//, "").replace(/^([^/:]+):(?=[^/])/, "$1/").replace(/\.git$/, "");

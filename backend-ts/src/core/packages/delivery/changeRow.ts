@@ -35,7 +35,7 @@ export interface Verdict {
   /** 原卡复核线。只在本轮允许且原卡范围内派修，技术通过后仍需主人放行。 */
   audit?: { mail: number; prior?: string; canRepair?: boolean };
   reviewDecision?: { action: "accept" | "repair" | "recheck" | "hold"; reason: string };
-  live?: true; items: ChangeCheck["items"]; reviewId?: string; notes?: string[]; only?: "deploy";
+  live?: true; releaseEnvironment?: string; items: ChangeCheck["items"]; reviewId?: string; notes?: string[]; only?: "deploy";
 }
 export const requestOf = (row: ChangeRow): Request => JSON.parse(row.request_json) as Request;
 export const message = (err: unknown, fallback: string) => err instanceof Refused ? err.message : fallback;

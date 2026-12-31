@@ -42,6 +42,19 @@ create table if not exists source_events ${SOURCE_COLUMNS};
 create index if not exists source_chat_time on source_events(source, account_key, chat_key, occurred_at, id);
 create index if not exists source_actor_time on source_events(source, account_key, actor_key, occurred_at, id);
 create index if not exists source_pending on source_events(analysis, id) where analysis='pending';
+-- 只留分句位置、引用和程序核实的结果，聊天正文仍由原渠道保管。
+create table if not exists source_parts (
+  source_id integer primary key references source_events(id), segments text, reply_to text
+);
+create table if not exists matter_proofs (
+  source_id integer primary key references source_events(id), fact text not null
+);
+create table if not exists matter_holds (
+  grant_id integer not null references grants(id), source_id integer not null references source_events(id),
+  matter_id blob not null references matters(id), primary key(grant_id,matter_id)
+);
+create index if not exists source_recipient_time on source_events(source,account_key,recipient_key,occurred_at,id)
+  where origin='owner' and direction='outgoing';
 create table if not exists source_inbox (
   source_id integer not null references source_events(id), inbox_id integer not null references inbox(id),
   primary key(source_id, inbox_id)
@@ -413,6 +426,19 @@ export function recordFacts(db: Store, facts: readonly Fact[], { matter, inboxId
       }
       const { id, dedupOnly } = receiveSource(db, fact);
       if (dedupOnly) return id;
+      if (fact.kind === "chat" && (fact.segments || fact.replyTo)) {
+        let start = 0;
+        const parts = fact.segments?.map(part => {
+          const begin = fact.text.indexOf(part.text, start), end = begin + part.text.length;
+          if (begin >= 0) start = end;
+          return [part.id, begin, end];
+        });
+        db.run("insert or ignore into source_parts values(?,?,?)", id, parts ? JSON.stringify(parts) : null,
+          fact.replyTo ? JSON.stringify(fact.replyTo) : null);
+      }
+      if (fact.kind === "delivery" || fact.kind === "receipt") {
+        db.run("insert or ignore into matter_proofs values(?,?)", id, JSON.stringify(fact));
+      }
       for (const mail of inboxIds ?? []) {
         db.run("insert into source_inbox values(?,?) on conflict(source_id,inbox_id) do nothing", id, mail);
       }
