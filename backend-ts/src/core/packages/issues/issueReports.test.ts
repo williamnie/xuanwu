@@ -377,3 +377,35 @@ test("R26 只有当前原卡可以关联选择，另一卡或旧轮次均不可�
   await lab.drag([1], "queued");
   expect(() => issueReports.question(t, [1])).toThrow();
 });
+
+test("R33 发布仍在进行而暂停未确认，紧急风险不能被当作普通进度隐藏", async () => {
+  const { openShop } = await import("../delivery/shopFixture.ts");
+  const { businessPause } = await import("../../collaboration/commands.ts");
+  const waiting = Promise.withResolvers<string>();
+  const x = await openShop({ ai: () => waiting.promise });
+  try {
+    const { core, clock } = x.b;
+    const board = issuesPackage({ dir: x.dir + "/board", now: () => clock.now(), home: () => x.dir, own: () => undefined });
+    core.plug(board);
+    await board.outside!({ act: "create", by: "测试", issues: [{ title: "更新首页", project: "~/repo", body: "验收：远端内容正确", then: "push" }] }, "本机");
+    await board.page!.press({ act: "move", issues: [1], to: "queued" });
+    await x.b.pass(6);
+    await x.until(() => expect(x.asks).toHaveLength(1));
+    const turn = await x.b.turn("result", "准备推送", { name: "活 J1", followsUp: true });
+    turn.channel = turn.mails[0].channel = "code";
+    await core.issueReports.check(turn);
+    viewText(core, turn);
+    await businessPause(core, 1, await x.b.turn("owner", "先别推送"));
+    expect(core.issueReports.decide(turn, [1], "now", "普通进展")).toContain("已重核");
+    const current = await x.b.turn("result", "执行机还在写", { name: "活 J1", followsUp: true });
+    current.channel = current.mails[0].channel = "code";
+    expect(await core.issueReports.check(current)).toContain("风险");
+    viewText(core, current);
+    core.issueReports.decide(current, [1], "now", "暂停尚未确认，仍有推送风险");
+    expect(core.store.all("select text from conversation where how='proactive'")).toEqual([{ text: "暂停尚未确认，仍有推送风险" }]);
+    expect(x.pushed).toHaveLength(0);
+  } finally {
+    waiting.resolve("没提交，未推送");
+    await x.close();
+  }
+}, 15000);
