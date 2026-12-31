@@ -70,6 +70,10 @@ test("受管独立评审只传版本和目标，旧评审的材料协议仍须�
   const finding = { text: "单位不符", line: 1, path: "units", severity: "blocking", confidence: "confirmed" };
   const receipt = { link: message.link, state: "done", result: { findings: [finding], unchecked: ["没有运行测试"] } };
   expect(isReviewReceipt(receipt, message.link)).toBe(true);
+  const plain = (text: string) => ({ ...receipt, result: { findings: [], unchecked: ["没有运行测试"], text } });
+  expect(isReviewReceipt(plain("没有发现影响上线的问题。"), message.link)).toBe(true);
+  for (const text of ["", "  ", "字".repeat(16001)]) expect(isReviewReceipt(plain(text), message.link)).toBe(false);
+  expect(isReviewReceipt(plain("有问题"), { ...message.link, nodeId: "wrong" })).toBe(false);
   expect(isReviewReceipt(receipt, { ...message.link, attemptId: "wrong" })).toBe(false);
 });
 
@@ -85,7 +89,7 @@ for (const tree of [false, true]) test(`独立评审固定本地${tree ? "工作
   expect((await nodes.startReview(review)).state).toBe("running");
   expect(started).toHaveLength(1);
   expect(started[0]).toMatchObject({ cwd: repo, mode: "look" });
-  for (const value of [oid, base, "独立只读评审"]) expect(started[0].prompt).toContain(value);
+  for (const value of [oid, base, "只读"]) expect(started[0].prompt).toContain(value);
   expect(started[0].prompt).not.toMatch(/\$deep-review|SKILL\.md/i);
   expect(started[0].prompt).not.toMatch(/before-material|after-material|uncommitted-material|newer-version/);
   expect(git("rev-parse", "HEAD")).toBe(head);

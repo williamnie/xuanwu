@@ -15,7 +15,7 @@ type Start = Parameters<Coder["run"]>[0];
 let dir: string, repo: string, sha: string, b: Bench | undefined, nodes: Nodes | undefined;
 let hands: Awaited<ReturnType<typeof openHands>> | undefined;
 let door: Door | undefined, remote: Awaited<ReturnType<typeof startNode>> | undefined;
-let starts: Array<{ agent: string; input: Start }>;
+let starts: Array<{ agent: string; input: Start; snapshot?: string }>;
 let release: (() => void) | undefined;
 const file = "docs/export.md";
 const git = (...args: string[]) => {
@@ -56,10 +56,13 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+const snapshot = (input: Start) => {
+  try { return readFileSync(join(input.cwd, "review.txt"), "utf8"); } catch { return ""; }
+};
 const reviewer = (id: string, readOnly: boolean, hold = false): Coder => ({
   id, name: id, looks: true, readOnly: () => readOnly,
   run(input) {
-    starts.push({ agent: id, input });
+    starts.push({ agent: id, input, snapshot: snapshot(input) });
     const signal = Promise.withResolvers<void>();
     release = () => {
       input.step({ said: JSON.stringify({
@@ -130,8 +133,11 @@ test("只读新会话确实拿到 B 和父版，重复意图只交一份带版�
   expect(started.thread).toBeUndefined();
   expect(started.cwd).not.toBe(repo);
   expect(started.prompt).toContain(sha);
-  expect(started.prompt).toContain("单位没定");
-  expect(started.prompt).toContain("单位是毫秒");
+  expect(started.prompt).not.toMatch(/JSON|findings|unchecked|单位没定|单位是毫秒/);
+  expect(starts[0].snapshot).toContain("单位没定");
+  expect(starts[0].snapshot).not.toMatch(/未提交内容|单位是秒/);
+  expect(snapshot(started)).toBe("");
+  expect(starts[0].snapshot).toContain("单位是毫秒");
   expect(started.prompt).not.toContain("单位是秒");
   expect(started.prompt).not.toContain("未提交内容");
   expect(started.prompt).not.toContain("作者说完全正确");
@@ -292,7 +298,7 @@ test("选版未填路径时取实际变更，新增与删除各自标出所在�
   const picked = git("rev-parse", "HEAD");
   const fake = reviewer("independent", true);
   fake.run = (job) => {
-    starts.push({ agent: "independent", input: job });
+    starts.push({ agent: "independent", input: job, snapshot: snapshot(job) });
     job.step({ said: JSON.stringify({ findings: [
       { text: "删除了原先的说明", path: file, side: "base", line: 1 },
       { text: "新文件的解释太短", path: added, line: 1 },
@@ -309,8 +315,8 @@ test("选版未填路径时取实际变更，新增与删除各自标出所在�
     });
   });
   expect(starts).toHaveLength(1);
-  expect(starts[0].input.prompt).toContain("这次新加的说明");
-  expect(starts[0].input.prompt).toContain("单位是秒");
+  expect(starts[0].snapshot).toContain("这次新加的说明");
+  expect(starts[0].snapshot).toContain("单位是秒");
   expect(starts[0].input.prompt).not.toContain("未提交内容");
 });
 
@@ -328,4 +334,20 @@ test("老评审还在进行时，新产生的一百条历史记录不能把它�
   try {
     expect(lab.core.delivery!.list().find(one => one.deliveryId === deliveryId)?.phase).toBe("running");
   } finally { release?.(); }
+});
+
+test("手动评审的普通回话直接交给主脑和任务历史，不编造没有发现", async () => {
+  const opinion = "导出时间单位写错了，应当用秒。";
+  const fake = reviewer("independent", true);
+  fake.run = job => {
+    job.step({ said: opinion });
+    return { done: Promise.resolve(), stop: async () => true };
+  };
+  const lab = await open([fake]);
+  const { deliveryId } = lab.core.delivery!.openReview(input());
+  await until(() => { lab.core.tick(); expect(lab.core.delivery!.get(deliveryId)?.phase).toBe("done"); });
+  const mail = lab.core.store.get("select body from inbox where key=?", "delivery:" + deliveryId + ":1");
+  expect(mail?.body).toContain(opinion);
+  expect(mail?.body).not.toContain("发现：没有");
+  expect(lab.core.store.get("select result from jobs where id=1")?.result).toBe(opinion);
 });

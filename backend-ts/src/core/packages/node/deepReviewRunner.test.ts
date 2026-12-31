@@ -76,9 +76,9 @@ test("三个作者都交给同机只读 Codex；只发目标和短指令，按�
     expect(input.mode).toBe("look");
     expect(input.cwd).toBe(root);
     expect(input.thread).toBeUndefined();
-    expect(input.prompt.length).toBeLessThan(3200);
-    for (const term of ["独立只读评审", first, base, "核对越界处理", "不能放行"]) expect(input.prompt).toContain(term);
-    expect(input.prompt).not.toMatch(/\$deep-review|SKILL\.md|[\/.]skills\//i);
+    expect(input.prompt.length).toBeLessThan(220);
+    for (const term of ["只读", first, base, "核对越界处理"]) expect(input.prompt).toContain(term);
+    expect(input.prompt).not.toMatch(/\$deep-review|SKILL\.md|[\/.]skills\/|JSON|findings|unchecked/i);
     for (const term of ["SOURCE_MARKER", "writer-one", "uncommitted"]) expect(input.prompt).not.toContain(term);
     expect(runner.start(t).state).toBe("done");
   }
@@ -92,8 +92,8 @@ test("补验穿过节点重启，严格接上一次真实评审会话，保留�
   const t = task(2);
   expect((await review(t)).state).toBe("done");
   expect(calls[1]).toMatchObject({ cwd: root, mode: "look", thread: "review-one", requireExistingSession: true });
-  for (const term of [base, first, second, "复核第一个问题"]) expect(calls[1].prompt).toContain(term);
-  expect(calls[1].prompt).not.toContain("review-one");
+  for (const term of [first, second, "复核第一个问题"]) expect(calls[1].prompt).toContain(term);
+  expect(calls[1].prompt).not.toMatch(/review-one|核对越界处理|不能放行|JSON|findings|unchecked/);
   expect(calls[1].prompt).not.toMatch(/\$deep-review|SKILL\.md/i);
   const stale = task(3);
   expect((await review(stale)).state).toBe("failed");
@@ -134,4 +134,23 @@ for (const issue of ["回到作者", "没报会话", "越界行号", "越界路�
     input.step({ said: JSON.stringify({ findings: [one], unchecked: [], thread: "forged" }) });
   })]);
   expect((await review(task())).state).toBe("failed");
+});
+
+test("首评一句话定位改动，原会话直接追问，回执保留自然语言原文", async () => {
+  runner.close();
+  const opinion = "没有阻断项。\n\n**建议** 再看空输入，示例 \x60{}\x60。";
+  boot([codex(job => job.step({ thread: "review-one", said: opinion }))]);
+  const t = task();
+  t.deep!.goal = "Issue #46 原需求\n\n" + "不重复下发".repeat(800);
+  t.requirements = ["冗长验收".repeat(100)];
+  expect(await review(t)).toMatchObject({ state: "done", result: { text: opinion } });
+  expect(calls[0].prompt).toContain("Issue #46");
+  expect(calls[0].prompt.length).toBeLessThan(220);
+  expect(calls[0].prompt).not.toMatch(/冗长验收|不重复下发|JSON|findings|unchecked/);
+  const ask = task(2);
+  ask.oid = first;
+  expect(await review(ask)).toMatchObject({ state: "done", result: { text: opinion } });
+  expect(calls[1].thread).toBe("review-one");
+  expect(calls[1].prompt).toContain("复核第一个问题");
+  expect(calls[1].prompt.length).toBeLessThan(60);
 });

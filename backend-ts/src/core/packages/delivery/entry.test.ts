@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Mail } from "../../inbox.ts";
 import { Devices } from "../../app/devices.ts";
 import { bench, type Bench } from "../../exam/bench.ts";
 import type { Coder } from "../code.ts";
@@ -277,6 +278,17 @@ test("点名要跑的测试有一个没跑，那一条写没验，结果里先�
   expect(changes.forJob(1)?.reason).toStartWith("还有 1 条没验：运行 import.test.ts（没跑）");
 });
 
+// 旧执行器即使返回空数组也要把意见交给主脑，不能由格式触发放行。
+async function acceptReview(opened: Bench, job: number) {
+  const { core } = opened;
+  await wait(() => { core.tick(); expect(core.changes!.forJob(job)?.verdict?.awaitingReview).toBe(true); });
+  const view = core.changes!.forJob(job)!;
+  const mail = core.store.get<Mail>("select * from inbox where key=?", "change-review:" + view.attemptId + ":" + view.verdict!.reviewId)!;
+  const turn = await opened.turn("result", mail.body);
+  turn.mails = [mail];
+  core.changes!.decideReview({ decision: "accept", reason: "已核对原验收和评审意见" }, turn);
+}
+
 for (const missed of [true, false]) test(`独立复查有没看成的，照样收下，结果里先写没验 ${missed}`, async () => {
   const { opened, cwd, git } = await open({ ran: { command: "bun test export.test.ts", code: 0 }, unchecked: missed ? ["没能核实单位"] : [] });
   const task = "修好并独立复查，验收：检查导出时间单位";
@@ -288,6 +300,7 @@ for (const missed of [true, false]) test(`独立复查有没看成的，照样�
   git("switch", "-qc", "other"); // 复查按提交号看，主人这时打开哪个分支都一样
   changes.check({ deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
     review: "deep", items: [{ requirementId: "r1", verdict: "pass", refs: [view.evidence[0].id], reason: "导出测试通过" }] }, view.attemptId);
+  await acceptReview(opened, 1);
   await wait(() => {
     opened.core.tick();
     expect(["blocked", "delivered"]).toContain(changes.forJob(1)!.phase);
@@ -334,6 +347,7 @@ for (const commit of [false, true]) test(`补做验收从第一次开工算起�
     changes.check({ deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
       ...(commit ? { review: "deep" } : {}), items: [{ requirementId: "r1", verdict: job === 1 ? "fail" : "pass", refs: [view.evidence[0].id], reason: "导出单位检查" }] }, view.attemptId);
   }
+  if (commit) await acceptReview(opened, 2);
   await wait(() => { core.tick(); expect(changes.forJob(2)?.phase).toBe("delivered"); });
   expect(starts[1].thread).toBe("author-fictional-session");
   if (commit) expect(core.delivery!.get(changes.forJob(2)!.verdict!.reviewId!)?.base).toBe(base);
