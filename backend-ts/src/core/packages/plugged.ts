@@ -18,6 +18,7 @@ const STABLE = 10 * MINUTE;
 
 export interface Target { key: string; type: "direct" | "group"; label: string; target: Record<string, unknown> | null }
 interface Hooks {
+  bound?(): string | undefined;
   cursor(account?: string): string | undefined;
   saveCursor(value: string, account?: string): void;
   event(line: SourceEventLine, account?: string): void;
@@ -96,6 +97,8 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
         if (result && "why" in result) return fail(result.why, result.sure);
         const account = result?.account;
         const environment = env(hooks.cursor(account));
+        const expected = hooks.bound?.();
+        if (feishu && expected) Object.assign(environment, { XUANWU_FEISHU_ACCOUNT: expected });
         if (account) Object.assign(environment, gmail ? { XUANWU_GMAIL_ACCOUNT: account } : ding ? { XUANWU_DING_WATCH_ACCOUNT: account } : {});
         const tail = new TailBuffer(2048), startedAt = Date.now();
         let signedOut = "", cursor = "", watchAccount = "", invalid = false, timedOut = false;
@@ -128,10 +131,11 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
           if (signedOut || exit.code !== 0 || exit.signal) {
             const why = tail.text().trim().split("\n").at(-1) ?? "";
             if (gmail && /授权|令牌|401|登录/.test(why)) return fail(gmailLogin(plugin.dir), true);
+            if (feishu && why.includes("账号")) return fail("飞书账号已变化。请切回原账号或在聊天设置的 accountKey 指定新账号后重连", true);
             if (feishu && why.includes("open_id")) return fail("没认出飞书本人账号，请在终端运行 lark-cli auth login 重新登录", true);
             return fail(signedOut || `拉取消息失败（退出码 ${exit.code}），请检查网络和登录`, !!signedOut);
           }
-          if (invalid || !cursor) return fail("这次消息没收全", false);
+          if (invalid || !cursor || feishu && (!watchAccount || !Number.isFinite(Date.parse(cursor)))) return fail("这次消息没收全", false);
           hooks.saveCursor(cursor, account);
           tries = 0; told = false;
           hooks.up(account ?? (watchAccount || undefined));
@@ -178,7 +182,11 @@ export function plugged(id: string, set: Record<string, string | string[] | bool
       if (invalid || result.timedOut || result.exit.code !== 0) throw new Error("邮件没查全，请检查登录和网络");
       return lines;
     },
-    send: (key: string, target: Record<string, unknown>, text: string): Promise<SendOutcome> => runSend(host, command("send"), { idempotency_key: key, reply_target: target, text }),
+    send: (key: string, target: Record<string, unknown>, text: string, account?: string): Promise<SendOutcome> => {
+      const spec = command("send");
+      if (account) spec.env = { ...spec.env, XUANWU_SEND_ACCOUNT: account };
+      return runSend(host, spec, { idempotency_key: key, reply_target: target, text });
+    },
     media: (ref: string, dir: string): Promise<MediaResult> => runMedia(host, command("media"), ref, dir),
     person: (key: string): Promise<DirectoryResult> => runDirectory(host, command("directory"), [key]),
   };

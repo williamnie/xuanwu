@@ -44,8 +44,7 @@ if (request.require_complete) {
   const page = output as { complete?: boolean; hasMore?: boolean; messages?: unknown[]; failedCount?: number };
   if (!page || page.complete !== true || page.hasMore !== false || page.failedCount !== 0 ||
       !Array.isArray(page.messages) || page.messages.length >= request.limit ||
-      lines.length !== page.messages.filter(item => !(item && typeof item === "object" &&
-        (("recalled" in item && item.recalled === true) || ("isRecalled" in item && item.isRecalled === true)))).length ||
+      lines.length !== page.messages.length ||
       page.messages.some(item => !item || typeof item !== "object" || !("conversationId" in item) || item.conversationId !== request.chat.key)) {
     process.stderr.write("dingtalk history: incomplete result window\n");
     process.exit(1);

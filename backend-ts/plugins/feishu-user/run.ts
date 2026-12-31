@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { lark } from "./lark.ts";
 import {
   botOpenIdFromInfo, emptyChatBook, envelopeData, mapSearchRuns, parseChatBook, pollWindow, searchRuns, selfOpenIdFromStatus,
-  serializeChatBook, settingList, type ChatBook
+  serializeChatBook, settingList, MAX_CATCHUP_MS, OVERLAP_MS, type ChatBook
 } from "./map.ts";
 
 /** 与 manifest 的 interval_ms 一致：首次运行只拉最近这么久。 */
@@ -27,27 +27,32 @@ function fail(code: number, message: string): never {
   process.exit(code);
 }
 
-let runs: ReturnType<typeof searchRuns>;
-let botChats: string[];
+const verified = process.env.XUANWU_CORE_WATCH === "1";
 const span = pollWindow(process.env.XUANWU_CURSOR, new Date(), INTERVAL_MS);
+const last = Date.parse(process.env.XUANWU_CURSOR ?? "");
+if (verified && Number.isFinite(last)) {
+  if (last > span.end.getTime()) fail(1, "游标比现在更晚，未推进");
+  span.start = new Date(last - OVERLAP_MS);
+}
+let kinds: string[], groups: string[], botChats: string[];
 try {
-  runs = searchRuns(settingList(process.env.FEISHU_KINDS ?? '["at-me","all-direct","all-group"]'), settingList(process.env.FEISHU_GROUPS), span.start, span.end);
+  kinds = settingList(process.env.FEISHU_KINDS ?? '["at-me","all-direct","all-group"]');
+  groups = settingList(process.env.FEISHU_GROUPS);
   botChats = settingList(process.env.FEISHU_BOT_CHATS);
 } catch (caught) {
   fail(2, caught instanceof Error ? caught.message : String(caught));
 }
-if (runs.length === 0) fail(2, "没有选择读哪些消息");
-
-const verified = process.env.XUANWU_CORE_WATCH === "1";
 const active = verified ? selfOpenIdFromStatus((await lark(["auth", "status", "--json"])).stdout) : "";
 let selfId = (process.env.FEISHU_SELF_OPEN_ID ?? "").trim();
 if (selfId === "") selfId = verified ? active : selfOpenIdFromStatus((await lark(["auth", "status", "--json"])).stdout);
 if (selfId === "") fail(1, "不知道你本人的 open_id：lark-cli 还没以你本人身份登录，或在设置里填「你的 open_id」");
+if (verified && (!active || selfId !== active || process.env.XUANWU_FEISHU_ACCOUNT && active !== process.env.XUANWU_FEISHU_ACCOUNT))
+  fail(1, "飞书账号与原账号不一致");
 const bot = botOpenIdFromInfo((await lark(["api", "GET", "/open-apis/bot/v3/info", "--as=bot", "--format=json"])).stdout);
 const identity = { selfIds: [selfId], botChats, botOpenIds: bot === "" ? [] : [bot] };
 
 const stateDir = process.env.FEISHU_STATE_DIR || join(process.env.HOME || homedir(), ".config", "xuanwu-feishu-user");
-const bookPath = join(stateDir, "chats.json");
+const bookPath = join(stateDir, verified ? encodeURIComponent(active) + ".json" : "chats.json");
 
 function loadBook(): ChatBook {
   if (!existsSync(bookPath)) return emptyChatBook();
@@ -72,19 +77,41 @@ function saveBook(book: ChatBook): void {
 }
 
 const results: { data: unknown; mentionsSelf: boolean }[] = [];
-for (const run of runs) {
-  const result = await lark(run.args);
-  if (result.code !== 0) fail(1, `读消息失败（exit ${result.code}）：${(result.stderr || result.stdout).trim().slice(0, 500)}`);
-  try {
-    results.push({ data: envelopeData(result.stdout), mentionsSelf: run.mentionsSelf });
-  } catch (caught) {
-    fail(1, caught instanceof Error ? caught.message : String(caught));
+// 不能直接把两天前的游标截成昨天。分窗覆盖，打满搜索上限时再拆小，缺页时整轮不交游标。
+async function collect(start: number, end: number): Promise<void> {
+  const runs = searchRuns(kinds, groups, new Date(start), new Date(end));
+  if (!runs.length) fail(2, "没有选择读哪些消息");
+  const page = [];
+  for (const run of runs) {
+    const result = await lark(run.args);
+    if (result.code !== 0) fail(1, `读消息失败（exit ${result.code}）`);
+    const data = envelopeData(result.stdout);
+    if (verified) {
+      if (!Array.isArray(data.messages)) fail(1, "读取的消息列表不完整");
+      if (data.has_more === true || data.hasMore === true || data.messages.length >= 250) {
+        if (!data.messages.length || end - start <= 60_000) fail(1, "消息还有下一页，未推进游标");
+        const mid = Math.floor((start + end) / 2);
+        await collect(start, mid);
+        await collect(mid, end);
+        return;
+      }
+    }
+    page.push({ data, mentionsSelf: run.mentionsSelf });
   }
+  results.push(...page);
+}
+try {
+  for (let start = span.start.getTime(); start < span.end.getTime(); start += MAX_CATCHUP_MS)
+    await collect(start, Math.min(start + MAX_CATCHUP_MS, span.end.getTime()));
+} catch (caught) {
+  fail(1, caught instanceof Error ? caught.message : String(caught));
 }
 const book = loadBook();
 const { lines, skipped } = mapSearchRuns(results, identity, book);
-saveBook(book);
 const account = active && selfId === active && active === selfOpenIdFromStatus((await lark(["auth", "status", "--json"])).stdout) ? active : undefined;
+if (verified && !account) fail(1, "飞书账号在拉取期间变化，未推进游标");
+if (verified && ["missing_chat_id","missing_sender","missing_id","invalid_time"].some(reason => skipped[reason])) fail(1, "消息身份或时间不全，未推进游标");
+saveBook(book);
 for (const line of lines) {
   if (account) line.hints.watch_account = account;
   process.stdout.write(`${JSON.stringify(line)}\n`);

@@ -1,3 +1,4 @@
+import { recipientOf, revisionOf, segments } from "./evidence.ts";
 import type { Database } from "bun:sqlite";
 import type { SourceEventLine } from "../../../pi/inbox/sourceEvent.ts";
 import type { Host } from "../../package.ts";
@@ -5,19 +6,20 @@ import { MATTER_VERSION, type ChatFact, type Evidence } from "../../matters/cont
 
 type Channel = { id: number; key: string; type: string };
 type Stored = { sender: string; name: string; body: string; chat: number; mine: number; source: string; at: number };
-type Found = Stored & { chat_key: string; recipient: string | null; forwarded: number; origin: number | null };
+type Found = Stored & { call: number; type: string; revision: string; unavailable: ChatFact["unavailable"]; reply: string | null; chat_key: string; recipient: string | null; forwarded: number; origin: number | null };
 
 /** 主库只收引用。插件负责原件和首次接收时的账号、发件方向、收件人，重放不从后来的聊天猜。 */
 export function chatRelay(db: Database, source: string, account: () => string | undefined,
   allowed: (channel: number, sender: string, name: string) => boolean) {
   db.run("create table if not exists matter_sources (native text primary key,account text not null,forwarded integer not null default 0)");
-  for (const [field, type] of [["recipient", "text"], ["origin", "integer"]]) {
+  for (const [field, type] of [["recipient", "text"], ["origin", "integer"], ["revision", "text not null default '1'"],
+    ["unavailable", "text"], ["reply", "text"], ["open_id", "text"]]) {
     if (!db.query("select 1 from pragma_table_info('matter_sources') where name=?").get(field))
       db.run(`alter table matter_sources add column ${field} ${type}`);
   }
-  let observe: Host["chatEvent"], report: Host["chatCoverage"];
+  let observe: Host["chatEvent"], report: Host["chatCoverage"], pendingFrom: Host["chatPendingFrom"];
   function read(native: string, active: string) {
-    const row = db.query(`select m.*,c.key chat_key,a.recipient,a.forwarded,a.origin from matter_sources a join messages m on m.source=a.native
+    const row = db.query(`select m.*,c.key chat_key,c.type,a.recipient,a.forwarded,a.origin,a.revision,a.unavailable,a.reply from matter_sources a join messages m on m.source=a.native
       join chats c on c.id=m.chat where a.native=? and a.account=?`).get(native, active) as Found | null;
     if (!row || row.origin != null && row.origin !== row.mine || !allowed(row.chat, row.sender, row.name)) return;
     return row;
@@ -27,11 +29,13 @@ export function chatRelay(db: Database, source: string, account: () => string | 
     const row = read(native, active);
     if (!row || row.forwarded) return;
     const fact: ChatFact = {
-      v: MATTER_VERSION, source, accountKey: active, kind: "chat", chatKey: row.chat_key, nativeId: native, revision: "1",
+      v: MATTER_VERSION, source, accountKey: active, kind: "chat", chatKey: row.chat_key, nativeId: native, revision: row.revision,
       origin: row.mine === 2 ? "delegated" : row.mine ? "owner" : "other", actorKey: row.sender,
       recipientKey: row.mine ? row.recipient : active,
       occurredAt: row.at, receivedAt: now, direction: row.mine ? "outgoing" : "incoming",
-      ref: source + ":" + native, text: row.body,
+      ref: source + ":" + native, text: row.unavailable ? "" : row.body,
+      ...(row.unavailable ? { unavailable: row.unavailable } : { segments: segments(row.body) }),
+      ...(row.reply ? { replyTo: JSON.parse(row.reply) } : {}),
     };
     let fast;
     try { fast = observe(fact); }
@@ -40,8 +44,11 @@ export function chatRelay(db: Database, source: string, account: () => string | 
     return fast;
   }
   return {
-    connect(host: Host) { observe = host.chatEvent; report = host.chatCoverage; },
-    disconnect() { observe = undefined; report = undefined; },
+    connect(host: Host) { observe = host.chatEvent; report = host.chatCoverage; pendingFrom = host.chatPendingFrom; },
+    disconnect() { observe = undefined; report = undefined; pendingFrom = undefined; },
+    from(account: string | undefined, fallback: number) {
+      return Math.min(fallback, account && pendingFrom?.(account) || fallback);
+    },
     gap(from: number) {
       const active = account(), update = report, generation = crypto.randomUUID();
       const keys = new Map<number, string>();
@@ -54,27 +61,53 @@ export function chatRelay(db: Database, source: string, account: () => string | 
           if (update({ account: active, chat: c.key, generation, from, through: null })) keys.set(c.id, c.key);
         }
       }
-      return (id: number, through: number) => {
+      const covered = (id: number, through: number) => {
         const chat = keys.get(id);
         if (!chat || !active || !update || account() !== active || report !== update) return;
         if (db.query(`select 1 from matter_sources a join messages m on m.source=a.native
           where a.account=? and m.chat=? and a.forwarded=0 limit 1`).get(active, id)) return false;
-        return update({ account: active, chat, generation, from, through });
+        const ok = update({ account: active, chat, generation, from, through });
+        if (ok) keys.delete(id);
+        return ok;
       };
+      return { covered, pending: (id: number) => keys.has(id), close(through: number) {
+        for (const id of keys.keys()) covered(id, through);
+        return !keys.size;
+      } };
     },
     priorAccounts: () => (db.query("select distinct account from matter_sources limit 2").all() as { account: string }[]).map(r => r.account),
+    newer(line: SourceEventLine, id: number): boolean {
+      const active = account(), row = active && read(line.id, active);
+      if (!row || row.chat !== id || row.sender !== line.sender.key || !!row.mine !== line.is_self || row.unavailable) return false;
+      if (line.hints.unavailable === "deleted") return true;
+      const rev = revisionOf(line);
+      return /^\d+$/.test(row.revision) && /^\d+$/.test(rev) && BigInt(rev) > BigInt(row.revision);
+    },
     record(line: SourceEventLine, chat: Channel, now: number, write: () => void) {
       const active = account();
       if (!active || !line.id?.trim() || !line.sender.key?.trim() || line.sender.key.startsWith("name:")
-        || line.truncated || line.hints.truncated || !allowed(chat.id, line.sender.key, line.sender.name)) return write();
+        || line.truncated || line.hints.truncated || line.hints.event_id_only || line.hints.sender_type && line.hints.sender_type !== "user" || !allowed(chat.id, line.sender.key, line.sender.name)) return write();
       db.transaction(() => {
         write();
         const peers = line.is_self && chat.type === "direct" ? db.query(`select distinct sender from messages m join matter_sources a
           on a.native=m.source where m.chat=? and m.mine=0 and a.account=? limit 2`).all(chat.id, active) as {sender: string}[] : [];
-        const recipient = peers.length === 1 ? peers[0].sender : null;
-        db.query(`insert or ignore into matter_sources(native,account,recipient,origin)
-          select source,?,?,mine from messages where source=? and chat=? and sender=?`)
-          .run(active, recipient, line.id, chat.id, line.sender.key);
+        const hints = line.hints;
+        const open = typeof hints.quoted_open_id === "string" ? hints.quoted_open_id : null;
+        const parent = typeof hints.quoted_message_id === "string" ? hints.quoted_message_id : open
+          ? (db.query("select native from matter_sources where account=? and open_id=?").get(active,open) as { native: string } | null)?.native : null;
+        const quoted = parent ? read(parent, active) : undefined;
+        const same = quoted?.chat === chat.id && !quoted.unavailable && quoted.forwarded ? quoted : undefined;
+        const reply: Evidence | null = same ? { source, accountKey: active, kind: "chat", nativeId: same.source, revision: same.revision } : null;
+        const recipient = recipientOf(line, peers.map(p => p.sender), same?.mine === 0 ? same.sender : undefined);
+        const rev = revisionOf(line);
+        const unavailable = hints.unavailable === "deleted" ? "deleted" : null;
+        db.query(`insert into matter_sources(native,account,recipient,origin,revision,unavailable,reply,open_id)
+          select source,?,?,mine,?,?,?,? from messages where source=? and chat=? and sender=?
+          on conflict(native) do update set revision=excluded.revision,unavailable=excluded.unavailable,
+            forwarded=0,reply=excluded.reply,recipient=excluded.recipient
+          where account=excluded.account and unavailable is null and (revision<>excluded.revision or excluded.unavailable is not null)`)
+          .run(active, recipient, rev, unavailable, reply ? JSON.stringify(reply) : null, typeof hints.open_id === "string" ? hints.open_id : null,
+            line.id, chat.id, line.sender.key);
       })();
       return forward(line.id, active, now);
     },
@@ -89,11 +122,23 @@ export function chatRelay(db: Database, source: string, account: () => string | 
     refs(rows: Stored[]): Evidence[] {
       const active = account();
       if (!active) return [];
-      return rows.flatMap(r => read(r.source, active)?.forwarded
-        ? [{ source, accountKey: active, nativeId: r.source, revision: "1", kind: "chat" }] : []);
+      return rows.flatMap(r => {
+        const row = read(r.source, active);
+        return row?.forwarded && !row.unavailable
+          ? [{ source, accountKey: active, nativeId: r.source, revision: row.revision, kind: "chat" }] : [];
+      });
+    },
+    audience(plugin: string, who: string, native: string) {
+      if (plugin !== source || account() !== who) return;
+      const row = read(native, who);
+      if (!row || row.unavailable) return;
+      if (row.type === "direct") return "direct" as const;
+      return row.call || row.reply ? "addressed" as const : "group" as const;
     },
     text(plugin: string, who: string, native: string) {
-      if (plugin === source && account() === who) return read(native, who)?.body;
+      if (plugin !== source || account() !== who) return;
+      const row = read(native, who);
+      if (row && !row.unavailable) return row.body;
     },
   };
 }

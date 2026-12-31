@@ -133,13 +133,13 @@ function messageFields(item: Json, selfIds: readonly string[]):
   | { ok: false; reason: string } {
   const id = str(item.message_id);
   if (id === "") return { ok: false, reason: "missing_id" };
-  if (item.deleted === true) return { ok: false, reason: "deleted" };
+  if (item.deleted === true && process.env.XUANWU_CORE_WATCH !== "1") return { ok: false, reason: "deleted" };
   const sender = obj(item.sender);
   const senderId = str(sender.id) || str(sender.open_id);
   const senderName = str(sender.name);
   const senderKey = senderId || (senderName === "" ? "" : `name:${senderName}`);
   if (senderKey === "") return { ok: false, reason: "missing_sender" };
-  const content = str(item.content);
+  const content = item.deleted === true ? "已撤回" : str(item.content);
   const text = content || (str(item.msg_type) === "" ? "" : `[${str(item.msg_type)} 消息]`);
   if (text === "") return { ok: false, reason: "empty_content" };
   const occurredAt = toIso(item.create_time);
@@ -215,7 +215,8 @@ export function learnDirectChats(items: readonly Json[], identity: Identity, boo
       book.peers.delete(chatId);
       continue;
     }
-    if (senderType === "user" && senderId !== "" && !identity.selfIds.includes(senderId) && !book.bots.has(chatId)) {
+    const explicit = partner.startsWith("ou_") && !identity.selfIds.includes(partner) && obj(item.chat_partner).sender_type === "user";
+    if ((explicit || senderType === "user" && senderId !== "" && !identity.selfIds.includes(senderId)) && !book.bots.has(chatId)) {
       book.peers.delete(chatId);
       book.peers.add(chatId);
     }
@@ -233,6 +234,22 @@ export function directChatVerdict(item: Json, identity: Identity, book: ChatBook
 }
 
 export type MapResult = { kind: "event"; line: EventLine } | { kind: "skip"; reason: string };
+
+function evidence(item: Json, self: boolean, direct: boolean): Json {
+  const hints: Json = {};
+  const partner = str(obj(item.chat_partner).open_id);
+  if (direct && self && partner.startsWith("ou_")) hints.recipient_key = partner;
+  if (!direct && Array.isArray(item.mentions)) hints.mention_keys = item.mentions.map(one => {
+    const id = obj(one).id;
+    const key = str(obj(id).open_id) || str(obj(one).open_id) || str(id);
+    return key.startsWith("ou_") ? key : "";
+  });
+  if (str(item.parent_id)) hints.quoted_message_id = str(item.parent_id);
+  const revision = str(item.revision ?? item.update_time);
+  if (/^\d{1,17}$/.test(revision)) hints.revision = revision;
+  if (item.deleted === true) hints.unavailable = "deleted";
+  return hints;
+}
 
 /**
  * `im +messages-search --as user` 的一条 → 5.1 事件行。只收 `sender_type = user` 的发言（缺字段也不收），
@@ -265,7 +282,7 @@ export function mapSearchItem(raw: unknown, identity: Identity, mentionsSelf: bo
       is_self: fields.isSelf,
       text: fields.text,
       reply_target: { chat_id: fields.chatId },
-      hints: { mentions_self: mentionsSelf },
+      hints: { ...evidence(item, fields.isSelf, direct), mentions_self: mentionsSelf },
       url: null
     }
   };
@@ -376,7 +393,7 @@ export function mapHistory(data: unknown, request: HistoryRequest, selfIds: read
   for (const item of messagesOf(data)) {
     const fields = messageFields(item, selfIds);
     if (!fields.ok) continue;
-    const hints: Json = {};
+    const hints = evidence(item, fields.isSelf, chatType === "direct");
     if (fields.senderType !== "" && fields.senderType !== "user") hints.sender_type = fields.senderType;
     lines.push({
       type: "event",

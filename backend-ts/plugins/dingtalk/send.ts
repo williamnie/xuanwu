@@ -7,6 +7,7 @@
  * 表情回应没有幂等键：钉钉明确答复了失败（参数不对、没权限、消息不存在）算没发出去，可以重试；
  * 拿不到钉钉的答复（网络错误、超时）才算结果未知。
  */
+import { currentWatchAccount, watchProfile } from "./watchAccount.ts";
 import { sendArgs, sendReceiptRef, type SendRequest } from "./map.ts";
 
 const input = (await new Response(Bun.stdin.stream()).text()).trim();
@@ -19,7 +20,9 @@ try {
 }
 let proc: ReturnType<typeof Bun.spawn<"ignore", "pipe", "pipe">>;
 try {
-  proc = Bun.spawn(["dws", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const account = process.env.XUANWU_SEND_ACCOUNT;
+  if (account && (!watchProfile.test(account) || await currentWatchAccount() !== account)) throw Error("钉钉账号已经变化");
+  proc = Bun.spawn(["dws", ...(account ? ["--profile", account] : []), ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
 } catch (caught) {
   process.stderr.write(`dingtalk send: 无法启动 dws：${caught instanceof Error ? caught.message : String(caught)}\n`);
   process.exit(1);

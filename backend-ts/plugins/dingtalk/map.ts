@@ -5,7 +5,7 @@
  * - `chat.key` 一律用 dws 的 `conversation_id`（TD-1 10.1：朱雀把单聊 key 写成 `d:<发送人>`，
  *   本人发出的单聊消息全落进"和自己的会话"）。缺 `conversation_id` 的消息丢弃，绝不退回用发送方。
  * - 单聊的回复目标（对方 openDingtalkId）放在 `reply_target`，与会话 key 分开。本人在单聊里发的消息，
- *   发送方是本人，回复目标取这个会话里先前见过的对方（`PeerBook`）；没见过就不给回复目标。
+ *   发送方是本人，回复目标只认平台标识或这个会话里先前见过的对方。
  * - 去掉朱雀的「联系我」/ `owner` 逻辑（TD-6 再定）。
  *
  * dws 字段见 dws 仓库 `skills/multi/dingtalk-event/references/event-im-output.md`；
@@ -203,21 +203,44 @@ export function groupInfoArgs(conversationId: string): string[] {
   return ["chat", "+conversation-info", `--group=${safe(conversationId, "conversationId")}`, "--format", "json"];
 }
 
+// 只读平台字段。显示名、正文中的 @、转发内容都不能确定收件人。
+function evidence(item: Json, deleted: boolean): Json {
+  const hints: Json = {};
+  const idempotency = item.idempotencyKey ?? item.idempotency_key;
+  if (typeof idempotency === "string") hints.idempotency_key = idempotency;
+  const mentioned = item.atOpenDingTalkIds ?? item.at_open_dingtalk_ids;
+  if (Array.isArray(mentioned)) hints.mention_keys = mentioned;
+  if (item.atAll === true || item.at_all === true) hints.at_all = true;
+  if ((item.messageAiSendFlag ?? item.message_ai_send_flag) === "DWS") hints.delegated = true;
+  const quote = obj(item.quotedMessage ?? item.quoted_message);
+  const parent = str(item.quoted_message_id) || str(quote.messageId) || str(quote.message_id);
+  if (parent) hints.quoted_message_id = parent;
+  if (item.openMessageId || item.open_message_id) hints.open_id = str(item.openMessageId ?? item.open_message_id);
+  if (quote.openMessageId) hints.quoted_open_id = str(quote.openMessageId);
+  const rev = str(item.revision ?? item.updateTime ?? item.update_time);
+  if (rev && /^\d{1,17}$/.test(rev)) hints.revision = rev;
+  if (deleted) hints.unavailable = "deleted";
+  const type = str(item.senderType ?? item.sender_type);
+  if (type && type !== "user") hints.sender_type = type;
+  return hints;
+}
+
 /** `dws event +listen-im` 的一行扁平 NDJSON → 5.1 事件行。 */
 export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | "mentionsSelf">, selfIds: readonly string[], peers: PeerBook): MapResult {
   const nonMessage = nonMessageReason(event);
-  if (nonMessage !== "") return { kind: "skip", reason: nonMessage };
+  const deleted = nonMessage === "recall" && process.env.XUANWU_CORE_WATCH === "1";
+  if (nonMessage !== "" && !deleted) return { kind: "skip", reason: nonMessage };
   // 同一条消息可能从 at-me 和 all-group 两个订阅各来一次：用 message_id，宿主按 id 去重。
   const id = str(event.message_id) || str(event.event_id);
   if (id === "") return { kind: "skip", reason: "missing_id" };
-  const content = str(event.content);
+  const content = deleted ? "已撤回" : str(event.content);
   if (content === "") return { kind: "skip", reason: "empty_content" };
   const conversationId = str(event.conversation_id);
   if (conversationId === "") return { kind: "skip", reason: "missing_conversation_id" };
   const occurredAt = toIso(event.create_time ?? event.event_time ?? event.timestamp);
   if (occurredAt === "") return { kind: "skip", reason: "invalid_time" };
 
-  const senderId = str(event.sender_open_dingtalk_id);
+  const senderId = str(event.sender_open_dingtalk_id ?? event.senderOpenDingTalkId);
   const senderName = str(event.sender) || str(event.sender_nick);
   const senderKey = senderId || (senderName === "" ? "" : `name:${senderName}`);
   if (senderKey === "") return { kind: "skip", reason: "missing_sender" };
@@ -239,13 +262,16 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
   } else {
     // 本人在单聊里发的：会话仍是这个 conversation_id；回复目标是对方，不是本人。
     const peer = peers.get(conversationId);
-    if (peer) replyTarget = { chat: "direct", openDingtalkId: peer.openDingtalkId, conversationId };
+    const receivedBy = str(event.receiver_open_dingtalk_id ?? event.receiverOpenDingTalkId);
+    const to = receivedBy || peer?.openDingtalkId;
+    if (to && !selfIds.includes(to) && (!peer || peer.openDingtalkId === to))
+      replyTarget = { chat: "direct", openDingtalkId: to, conversationId };
     label = peer?.name ?? "";
   }
 
   const body = messageText(cleanDownloadHints(cleanMediaPlaceholders(content)), event);
   const attachments = extractAttachments(content, id, conversationId);
-  const hints: Json = { mentions_self: subscription.mentionsSelf };
+  const hints: Json = { ...evidence(event, deleted), mentions_self: subscription.mentionsSelf };
   if (!str(event.message_id)) hints.event_id_only = true;
   if (body.quoted) hints.quoted = true;
   if (body.quotedId) hints.quoted_message_id = body.quotedId;
@@ -344,21 +370,22 @@ export function mapHistory(output: unknown, request: HistoryRequest, selfIds: re
   const lines: EventLine[] = [];
   for (const raw of messages) {
     const item = obj(raw);
-    if (item.recalled === true || item.isRecalled === true) continue;
+    const deleted = item.recalled === true || item.isRecalled === true;
+    if (deleted && process.env.XUANWU_CORE_WATCH !== "1") continue;
     const id = str(item.messageId) || str(item.message_id);
-    const text = str(item.text) || str(item.content);
+    const text = deleted ? "已撤回" : str(item.text) || str(item.content);
     const occurredAt = toIso(item.createTime ?? item.create_time);
     if (id === "" || text === "" || occurredAt === "") continue;
     const who = item.sender;
     const senderName = typeof who === "object" && who !== null ? str(obj(who).name) || str(obj(who).nick) : str(who);
-    const senderId = str(item.senderId) || (typeof who === "object" && who !== null ? str(obj(who).openDingtalkId) : "");
+    const senderId = str(item.senderOpenDingTalkId) || str(item.senderId) || (typeof who === "object" && who !== null ? str(obj(who).openDingtalkId) : "");
     const senderKey = senderId || (senderName === "" ? "" : `name:${senderName}`);
     if (senderKey === "" || SYSTEM_SENDER_NAMES.has(senderName)) continue;
     let body = cleanDownloadHints(cleanMediaPlaceholders(text));
     const attachments = extractAttachments(text, id, request.chat.key);
     const quoted = obj(item.quotedMessage);
-    const hints: Json = {};
-    if (str(quoted.text) !== "") {
+    const hints = evidence(item, deleted);
+    if (!deleted && str(quoted.text) !== "") {
       body += `\n> 引用 ${str(quoted.sender) || "unknown"}：${str(quoted.text)}`;
       hints.quoted = true;
     }

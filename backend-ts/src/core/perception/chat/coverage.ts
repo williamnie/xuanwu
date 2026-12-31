@@ -24,3 +24,14 @@ export function chatCoverage(db: Store, source: string, input: Coverage): boolea
     return true;
   });
 }
+
+/** 升级前插件可能已清掉本地标记。只读取同账号、由聊天补采流程保存的缺口起点。 */
+export function chatPendingFrom(db: Store, source: string, account: string) {
+  const rows = db.all<{ gap: string }>("select gap from source_offsets where source=? and account_key=? and gap is not null", source, account);
+  let earliest: number | undefined;
+  for (const { gap } of rows) {
+    const from = Number(/^聊天历史待补:(\d+):[a-zA-Z0-9_-]+$/.exec(gap)?.[1]);
+    if (Number.isSafeInteger(from) && from > 0) earliest = Math.min(earliest ?? from, from);
+  }
+  return earliest;
+}

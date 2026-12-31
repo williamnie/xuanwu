@@ -6,7 +6,7 @@
  * 2 请求不合法或没打开「允许以你本人名义发送」；1 没发出去（幂等键交给飞书，宿主按原键重试不会重复投递）。
  */
 import { lark } from "./lark.ts";
-import { sendArgs, sendExitCode, sendReceiptRef, settingBool, type SendRequest } from "./map.ts";
+import { selfOpenIdFromStatus, sendArgs, sendExitCode, sendReceiptRef, settingBool, type SendRequest } from "./map.ts";
 
 const input = (await new Response(Bun.stdin.stream()).text()).trim();
 let request: SendRequest;
@@ -20,6 +20,8 @@ try {
 }
 let result: Awaited<ReturnType<typeof lark>>;
 try {
+  const account = process.env.XUANWU_SEND_ACCOUNT;
+  if (account && selfOpenIdFromStatus((await lark(["auth","status","--json"])).stdout) !== account) throw Error("飞书账号已经变化");
   result = await lark(args, request.text);
 } catch (caught) {
   process.stderr.write(`feishu-user send: 无法启动 lark-cli：${caught instanceof Error ? caught.message : String(caught)}\n`);
