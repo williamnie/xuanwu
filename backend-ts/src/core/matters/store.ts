@@ -1,20 +1,25 @@
+import { createHash } from "node:crypto";
 import type { Store } from "../db.ts";
 import { MATTER_VERSION, type Fact, type SourceOffset } from "./contracts.ts";
 
 // 独立迁移号，不占用主库 user_version。备份会按 rowid 遍历并脱敏所有 TEXT 列。
-const V1 = `
-create table source_events (
+const SOURCE_COLUMNS = `(
   id integer primary key,
   source text not null, account_key text not null, kind text not null,
   native_id text not null check(length(trim(native_id))>0), revision text not null,
   actor_key text not null, chat_key text, origin text not null, direction text, recipient_key text,
   occurred_at integer not null, received_at integer not null, ref text not null,
   unavailable text, analysis text not null default 'pending' check(analysis in ('pending','attached','ignored')),
-  unique(source, account_key, kind, native_id, revision)
-);
+  event_key blob not null unique, identity_key blob not null
+)`;
+const SOURCE_INDEXES = `
 create index source_chat_time on source_events(source, account_key, chat_key, occurred_at, id);
 create index source_actor_time on source_events(source, account_key, actor_key, occurred_at, id);
 create index source_pending on source_events(analysis, id) where analysis='pending';
+`;
+const SCHEMA = `
+create table source_events ${SOURCE_COLUMNS};
+${SOURCE_INDEXES}
 create table source_inbox (
   source_id integer not null references source_events(id), inbox_id integer not null references inbox(id),
   primary key(source_id, inbox_id)
@@ -72,14 +77,52 @@ create table matter_relations (
 create index matter_relation_reverse on matter_relations(related_id, matter_id);
 `;
 
+// 五元组和身份、引用分别核对。只保留不可逆的二进制摘要作为索引和校验依据，
+// 原字段仍按备份规则脱敏。JSON 数组保留字段边界，避免不透明编号里的分隔符造成歧义。
+function digest(...fields: (string | null)[]) {
+  return createHash("sha256").update(JSON.stringify(fields)).digest();
+}
+
+type SourceFields = {
+  source: string; account_key: string; kind: string; native_id: string; revision: string;
+  actor_key: string; chat_key: string | null; origin: string; direction: string | null; recipient_key: string | null; ref: string;
+};
+
+function keys(row: SourceFields) {
+  return {
+    event_key: digest(row.source, row.account_key, row.kind, row.native_id, row.revision),
+    identity_key: digest(row.actor_key, row.chat_key, row.origin, row.direction, row.recipient_key, row.ref),
+  };
+}
+
+// v1 的表内 UNIQUE 不能直接移除。事务内只替换来源表，逐行保留原 id，子表的引用不变。
+function migrateSources(db: Store) {
+  db.sqlite.run(`create table source_events_v2 ${SOURCE_COLUMNS}`);
+  const rows = db.sqlite.query<SourceFields & { source_id: string }, []>(
+    "select *,cast(id as text) as source_id from source_events");
+  for (const row of rows.iterate()) {
+    const { event_key, identity_key } = keys(row);
+    const copied = db.run(`insert into source_events_v2 select id,source,account_key,kind,native_id,revision,
+      actor_key,chat_key,origin,direction,recipient_key,occurred_at,received_at,ref,unavailable,analysis,?,?
+      from source_events where id=?`, event_key, identity_key, row.source_id);
+    if (copied !== 1) throw new Error("事项来源记录未能完整迁移");
+  }
+  db.sqlite.run(`drop table source_events;
+    alter table source_events_v2 rename to source_events;
+    ${SOURCE_INDEXES}
+    update matter_schema set version=2 where id=1;`);
+}
+
 export function createMatterStore(db: Store): void {
   db.tx(() => {
     db.sqlite.run("create table if not exists matter_schema (id integer primary key check(id=1), version integer not null)");
     const schema = db.get("select version from matter_schema where id=1");
     if (!schema) {
-      db.sqlite.run(V1);
-      db.run("insert into matter_schema values(1,1)");
-    } else if (schema.version !== 1) {
+      db.sqlite.run(SCHEMA);
+      db.run("insert into matter_schema values(1,2)");
+    } else if (schema.version === 1) {
+      migrateSources(db);
+    } else if (schema.version !== 2) {
       throw new Error("当前程序不认识这版事项库");
     }
   });
@@ -118,20 +161,19 @@ function sourceId(db: Store, fact: Fact) {
   if (v !== MATTER_VERSION) throw new Error("不认识这版事件");
   required(source, accountKey, kind, nativeId, revision, actorKey, ref);
   if (kind === "chat") required(chatKey);
-  const key = [source, accountKey, kind, nativeId, revision];
-  const direction = kind === "chat" ? fact.direction : null;
-  const recipient = kind === "chat" ? fact.recipientKey : null;
-  const prior = db.get(`select * from source_events where source=? and account_key=? and kind=?
-    and native_id=? and revision=?`, ...key);
+  // 白名单落库，原文、附件、回执和授权仍由各自来源保管。
+  const fields = {
+    source, account_key: accountKey, kind, native_id: nativeId, revision, actor_key: actorKey, chat_key: chatKey,
+    origin, direction: kind === "chat" ? fact.direction : null, recipient_key: kind === "chat" ? fact.recipientKey : null, ref,
+  };
+  const { event_key, identity_key } = keys(fields);
+  const prior = db.get("select id,identity_key from source_events where event_key=?", event_key);
   if (prior) {
-    if (prior.actor_key !== actorKey || prior.chat_key !== chatKey || prior.origin !== origin
-      || prior.direction !== direction || prior.recipient_key !== recipient) throw new Error("同一来源的身份不一致");
+    if (!identity_key.equals(prior.identity_key)) throw new Error("同一来源的身份或原件引用不一致");
     return Number(prior.id);
   }
-  // 白名单落库，原文、附件、回执和授权仍由各自来源保管。
   return db.insert("source_events", {
-    source, account_key: accountKey, kind, native_id: nativeId, revision, actor_key: actorKey, chat_key: chatKey,
-    origin, direction, recipient_key: recipient, occurred_at: occurredAt, received_at: receivedAt, ref, unavailable: fact.unavailable,
+    ...fields, event_key, identity_key, occurred_at: occurredAt, received_at: receivedAt, unavailable: fact.unavailable,
   });
 }
 
@@ -139,8 +181,8 @@ function attach(db: Store, matter: NonNullable<ReceiveOptions["matter"]>, id: nu
   required(matter.id, matter.goal);
   db.run("insert into matters(id,goal,updated_at) values(?,?,?) on conflict(id) do nothing", matter.id, matter.goal, fact.receivedAt);
   const inserted = db.run(`insert into matter_events(matter_id,seq,source_id,kind,basis_ref,scope_rev)
-    select id,last_seq+1,?,?,?,? from matters where id=?
-    on conflict(matter_id,source_id) do nothing`, id, fact.kind, fact.ref, "rev" in fact ? fact.rev : null, matter.id);
+    select m.id,m.last_seq+1,s.id,s.kind,s.ref,? from matters m join source_events s on s.id=? where m.id=?
+    on conflict(matter_id,source_id) do nothing`, "rev" in fact ? fact.rev : null, id, matter.id);
   if (!inserted) return;
   db.run("update matters set last_seq=last_seq+1, updated_at=max(updated_at,?) where id=?", fact.receivedAt, matter.id);
   db.run("update source_events set analysis='attached' where id=?", id);
@@ -152,7 +194,8 @@ function attach(db: Store, matter: NonNullable<ReceiveOptions["matter"]>, id: nu
  * 归属后由各事项独立处理 matter_events。这里不作决定，也不触发 Gate。
  */
 export function recordFacts(db: Store, facts: readonly Fact[], { matter, inboxIds, offset }: ReceiveOptions = {}): number[] {
-  return db.tx(() => {
+  // Store.tx 嵌套时复用外层事务。这里让 Bun 在已有事务内建立保存点，外层捕获异常也不会留下半批。
+  return db.sqlite.transaction(() => {
     for (const mail of inboxIds ?? []) {
       if (!db.get("select 1 from inbox where id=?", mail)) throw new Error("找不到对应的信");
     }
@@ -169,7 +212,7 @@ export function recordFacts(db: Store, facts: readonly Fact[], { matter, inboxId
     });
     if (offset) advance(db, offset);
     return ids;
-  });
+  }).immediate();
 }
 
 type Link = { type: string; entityId: string; role: string; fromRev: number };
