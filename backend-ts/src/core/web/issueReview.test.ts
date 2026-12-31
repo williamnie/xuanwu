@@ -30,7 +30,8 @@ test("原卡的技术通过、待复核和返工状态可区分，不把已通�
   const issue = { id: 46, at: Date.now(), ref: "Issue #46", title: "检查恢复", status: "needs_user", machine: "本机",
     project: "xuanwu", note: "", by: "Codex", after: [], job: "J120", running: false } as BoardIssue;
   const draw = (one: BoardIssue, full = true) => {
-    const args = { detail: { issue: one, result: "已收原评审 J121 的结论", history: [], body: "检查恢复" },
+    const args = { detail: { issue: one, result: "核对完毕", history: [], body: "检查恢复",
+      runs: [{ job: "J121", at: 1, state: "done", role: "review" }] },
       runs: new Element(), missed: false } as unknown as Parameters<typeof issueView>[1];
     return issueView(one, args, full).map(node => node.textContent).join("");
   };
@@ -42,7 +43,8 @@ test("原卡的技术通过、待复核和返工状态可区分，不把已通�
     expect(screen).toContain("待放行");
     expect(screen).toContain("确认放行");
     expect(screen).not.toContain(zh.rerun);
-    expect(screen).toContain("J121");
+    expect(screen).toContain("核对完毕");
+    expect(screen).toContain("独立评审 J121");
   }
   expect(can(accepted, "queued")).toBe(false);
   expect(can(accepted, "done")).toBe(true);
