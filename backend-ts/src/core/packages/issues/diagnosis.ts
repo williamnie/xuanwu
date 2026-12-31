@@ -43,7 +43,7 @@ export function deferredDiagnosis(core: Core, id: number, stop: Stop) {
 export function scheduleDiagnosis(core: Core, id: number, rev: number, stop: Stop, retry = 0) {
   const name = stop.next === "integrate" ? "集成核对" : "复查看板";
   const key = prefix(id, stop) + (retry ? "-" + retry : "");
-  const at = retry ? core.clock.now() + 60_000 * 2 ** Math.min(9, retry + 2) : stop.checkAt ?? core.clock.now();
+  const at = retry < 0 ? core.clock.now() : retry ? core.clock.now() + 60_000 * 2 ** Math.min(9, retry + 2) : stop.checkAt ?? core.clock.now();
   const mail = core.inbox.put({ who: "self", name, channel: "看板", saidAt: at, key,
     body: `用 check_issue_reports 复核 Issue #${id} 第 ${rev} 版的停因与证据。不能重复派单。缺主人的实际决定时，用 ask_owner 只问一次。` });
   if (mail) core.store.run("update inbox set state='scheduled' where id=?", mail);
@@ -100,7 +100,7 @@ export function resumeDiagnosis(core: Core, turn: Turn, input: unknown, card: Is
   if (!row || !verdict || row.phase !== "blocked" || row.rev !== input.rev || row.candidate_id !== input.candidateId ||
       row.attempt_id !== input.attemptId || "J" + row.job_id !== card.job || !stop || stop.attemptId !== row.attempt_id ||
       !["integrate", "diagnose"].includes(stop.next ?? "") || stop.remaining <= 0 || !matches(core, turn, card.id, stop) ||
-      announced(core, stop.attemptId) || businessHeld(core, row.job_id)) throw new Refused("原单或复查依据已经变化，未恢复补做");
+      stop.next !== "integrate" && announced(core, stop.attemptId) || businessHeld(core, row.job_id)) throw new Refused("原单或复查依据已经变化，未恢复补做");
   const req = requestOf(row), view = core.changes!.forJob(row.job_id)!;
   const grant = core.gate.row(Number(card.act.slice(1)));
   if (req.issue?.id !== card.id || req.issue.rev !== card.rev || req.act !== card.act || !sameBasis(core, req) ||

@@ -331,6 +331,15 @@ export class IssueReports {
     if (issue && next?.next) scheduleDiagnosis(this.core, issue.id, issue.rev, next);
   }
 
+  contractUpdated(id: number) {
+    const card = this.find(id);
+    if (!card?.job || card.status !== "needs_user") return;
+    const view = this.core.changes?.forJob(Number(card.job.slice(1)));
+    const stop = (view?.verdict as Reviewed | undefined)?.diagnosis;
+    if (stop?.next === "integrate" && view?.issue?.id === id && view.issue.rev === card.rev && view.deliveryId === card.deliveryId)
+      scheduleDiagnosis(this.core, id, card.rev, stop, -1);
+  }
+
   resume(turn: Turn, input: unknown) {
     const checked = this.checked.get(turn);
     if (!checked || this.awaiting.has(turn) || checked.size !== 1 || this.changed([...checked.keys()], checked))

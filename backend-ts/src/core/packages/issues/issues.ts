@@ -14,6 +14,7 @@ import { type CodeCommit, MOST, several, type Speed } from "../code.ts";
 import type { RunSteps } from "../codeSteps.ts";
 import type { Projects } from "../projects/book.ts";
 import { Book, type Draft, idOf, type Issue, refOf, type Status, STATUS, type Then } from "./book.ts";
+import { integrationRoot } from "./integration.ts";
 import { issuePhone } from "./phone.ts";
 import { detailOf, type IssueRun, manualNote, reviewNote, reviewState, stepsOf } from "./runs.ts";
 import { archived } from "./archive.ts";
@@ -69,10 +70,10 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
   const book = new Book(o.dir, o.now, o.home, () => o.projects?.());
   let host: Host | undefined, nextLook = 0;
   const sync = () => book.chat.sync(host);
+  const root = integrationRoot.bind(null, here, o.home);
   const translate = () => host?.translate?.() ?? chinese;
   /** 现在开始的话，在哪台的哪个目录做。定不下来就抛 Refused。 */
   const spot = (one: Issue): { machine: string; project: string } => { const projects = o.projects?.(); return one.bind && !one.pin && projects ? projects.place(one.bind) : { machine: one.machine, project: one.project }; };
-  /** 摆给人看的：项目叫什么，在哪台。 */
   const seen = (one: Issue): { machine: string; project: string } => {
     const name = one.bind ? o.projects?.()?.get(one.bind).name : o.projects?.()?.at(one.machine, one.project)?.name;
     let at = { machine: one.machine, project: one.project };
@@ -88,7 +89,6 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
     : one.checking ? jobOf(one)?.ok === false ? "没做成，等玄武定" : "做完了，等玄武验"
     : running(one) ? jobOf(one)?.progress || one.note : one.note;
   const hint = (one: Issue, max = Infinity) => { const why = reviewNote(reviewState(one, host), currentReason(one)); return why ? `：${clip(why, max)}` : ""; };
-  // —— 排队和派活 ——
   // 交代单留全文给验收和新对话。执行机知道能不能接上原对话，再决定是否只发补充。
   const task = (one: Issue) => ({
     task: `${refOf(one.id)} ${one.title}\n\n${one.body}${one.note ? `\n\n这一次要补的，或者主人另外说的：\n${one.note}` : ""}`,
@@ -129,7 +129,6 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
     ...(one.job && !book.chat.owns(one) && at.machine === one.machine && at.project === one.project
       ? host?.changeJob(one.job) ? { resumeIssueJob: one.job } : jobOf(one)?.progress || resuming(one) ? { continue: one.job } : {} : {}),
   });
-  /** 现在还轮不到它的原因。 */
   function blocked(one: Issue, at: { machine: string; project: string }): string | undefined {
     const before = one.after.map(id => book.find(id)).filter(it => it?.status !== "done");
     const gone = before.filter(it => !it || it.status === "cancelled"), names = (list: typeof before) => list.map(it => it ? refOf(it.id) : "删掉的那个").join("、");
@@ -139,7 +138,7 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
     if (other) return `同一个项目里 ${refOf(other.id)} 还在做`;
     const own = o.own(at.machine, at.project);
     if (own) return `你自己的 ${own.who} 正在那里干活（${own.title}），等它停下`;
-    return host!.lacks("code", argsOf(one, at)) ?? (o.room ? o.room(at.machine) : packed(at.machine));
+    return host!.lacks("code", argsOf(one, at)) ?? (o.room ? o.room(at.machine) : packed(at.machine)) ?? book.integrations.blocked(one, host!, at, root(at));
   }
   function packed(machine: string): string | undefined {
     const count = book.where("status='doing' and machine=?", machine).filter(running).length;
@@ -249,7 +248,6 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
     }
   }
 
-  // —— 挪状态 ——
   const pick = (args: { issues: unknown[] }) => { sync(); return args.issues.map(one => book.get(idOf(one))); };
   // 已发出的确认卡也要能比对版本，内部标记不跟显示名走。
   const versions = (list: Issue[]) => list.map(one => `I${one.id}@${one.rev}`).join(" ");
@@ -342,8 +340,7 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
     const note = said || manualNote(list, to, host);
     await host!.byHand("move_issue", { issues: list.map(one => one.id), to, ...(device && to === "queued" && list.some(one => one.status === "doing" && one.then === "push") ? { retryOnPhone: true } : {}), ...(from === "triage" ? { from: "triage" } : {}), ...(note ? { note } : {}) }, `把 ${list.map(one => refOf(one.id)).join("、")} 挪到“${STATUS[to] ?? to}”`, device);
   }
-  const orderText = ({ issue, target, side }: { issue: number; target: number; side: string }, t = chinese) =>
-    t("把 {0} 排到 {1} {2}", refOf(issue), refOf(target), t(side === "before" ? "前面" : "后面"));
+  const orderText = ({ issue, target, side }: { issue: number; target: number; side: string }, t = chinese) => t("把 {0} 排到 {1} {2}", refOf(issue), refOf(target), t(side === "before" ? "前面" : "后面"));
 
   function full(one: Issue): string {
     const { result, history } = detail(one);
@@ -355,17 +352,15 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
     const list = (status ? book.where("status=? order by id desc limit 100", status) : book.live()).filter(one => !project || one.project.includes(project.replace(/\/+$/, "")) || seen(one).project.toLowerCase() === project.trim().toLowerCase());
     return list.map(one => `${line(one)}｜${STATUS[one.status]}${hint(one, 120)}${one.after.length ? `｜依赖 ${one.after.map(refOf).join("、")}` : ""}`).join("\n") || "没有";
   }
-  const display = (value: string) => {
-    try { return refOf(idOf(value)); } catch { return value; }
-  };
+  const display = (value: string) => { try { return refOf(idOf(value)); } catch { return value; } };
   const S = (description: string) => Type.String({ description });
   const O = (description: string) => Type.Optional(S(description));
   return {
-    id: "issues", contracts: o.contracts,
+    id: "issues", contracts: o.contracts ?? book.integrations,
     concludeIssues: list => conclude(book, list),
     peekIssue: id => book.find(id),
     reportIssue: ref => { sync(); return typeof ref === "number" ? book.find(ref) : book.byJob(ref); },
-    subjectIssues: () => { sync(); return book.live().map(one => ({ ...one, bind: projectId(one.bind) })); },
+    subjectIssues: () => { sync(); return book.live().map(one => ({ ...one, note: one.waiting || one.note, bind: projectId(one.bind) })); },
     changeIssueCurrent: (target, retry) => book.isCurrent(target, retry),
     changeIssueMaterials(id, job) {
       const one = book.get(id);
@@ -373,10 +368,7 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
         ...(one.files.length ? { issueImages: () => handImages(one) } : {}) };
     },
     bindIssueRepair: target => book.bindRepair(target),
-    forUsage(id) {
-      const one = book.find(id);
-      return one && { title: one.title, project: seen(one).project };
-    },
+    forUsage(id) { const one = book.find(id); return one && { title: one.title, project: seen(one).project }; },
     finished: (from, to) => book.where("status='done' and updated_at>=? and updated_at<?", from, to).filter(one => !book.chat.owns(one)).map(one => ({ ...one, ...seen(one) })),
     skills: [packaged ? join(dirname(process.execPath), "skills/issue-loop") : join(import.meta.dir, "issue-loop")],
     open: given => { host = given; nextLook = 0; sync(); book.recoverOffline(given); },
@@ -444,8 +436,12 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
     page: {
       name: "看板",
       view: board,
-      show: (item): BoardDetail | ArchivePage | Promise<RunSteps> => {
+      show: item => {
         sync();
+        if (/^(?:contract|integration)\?/.test(item)) {
+          const one = book.get(idOf(new URLSearchParams(item.split("?")[1]).get("issue")));
+          return item.startsWith("contract?") ? book.integrations.contract(one, host!) : book.integrations.snapshot(one, host!, spot(one));
+        }
         if (item.startsWith("run?")) return stepsOf(new URLSearchParams(item.slice(4)), book, o.steps, host);
         if (item.startsWith("archive?")) {
           const params = new URLSearchParams(item.slice(8)), status = params.get("status");
@@ -455,6 +451,8 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
         return detail(book.get(idOf(item)));
       },
       async press(body) {
+        if (body.act === "integration" || body.act === "contract")
+          return void await host!.byHand("accept_issue_handoff", { ...body, issue: idOf(body.issue) }, "核对本次交接");
         if (body.act === "reorder") {
           if (body.side !== "before" && body.side !== "after") throw new Refused("请拖到另一张卡的前面或后面");
           const args = { issue: idOf(body.issue), target: idOf(body.target), side: body.side };
@@ -518,6 +516,7 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
       throw new Refused("只能 list、show、create、edit。开始、取消都由主人定");
     },
     actions: [
+      book.integrations.action(() => host!, spot, root, pump),
       { name: "reorder_issue", level: "change", waits: true, repeats: true, ownerNowOnly: true, offered: () => false,
         description: "主人在看板上调整排队顺序", params: Type.Object({ issue: Type.Number(), target: Type.Number(), side: Type.String() }),
         preview: orderText,

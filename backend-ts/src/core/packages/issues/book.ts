@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { Refused } from "../../turn.ts";
 import { type Speed, speedOf } from "../code.ts";
 import type { Projects } from "../projects/book.ts";
+import { Integrations } from "./integration.ts";
 import { ChatBoard } from "./chat.ts";
 import { issueNumber } from "./number.ts";
 import type { Wait } from "./quota.ts";
@@ -57,6 +58,7 @@ export const refOf = (id: number) => `Issue #${id}`;
 export class Book {
   private readonly db: Database;
   readonly chat: ChatBoard;
+  readonly integrations: Integrations;
   constructor(dir: string, private readonly now: () => number, /** 那台电脑的主目录。 */ private readonly home: (machine: string) => string | undefined, /** 项目插件拔掉了就没有。 */ private readonly projects: () => Projects | undefined = () => undefined) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.db = new Database(join(dir, "issues.db"), { create: true });
@@ -78,6 +80,7 @@ export class Book {
     this.db.run("create table if not exists quota_wait (agent text primary key, until integer not null, known integer not null, probe text)");
     this.db.run("create table if not exists history (id integer primary key autoincrement, issue integer not null, at integer not null, who text not null, text text not null)");
     this.db.run("create index if not exists issues_status on issues(status)");
+    this.integrations = new Integrations(this.db, this);
     this.chat = new ChatBoard(this.db, this, (machine, path) => {
       // 这是已经派出去的目录，按执行机的路径规则展示。不能让一条旧路径挡住整个看板。
       const home = this.home(machine), at = home ? resolve(home, path.replace(/^~(?=\/|$)/, home)) : path;
