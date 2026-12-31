@@ -114,7 +114,9 @@ export class Gate {
     }
     this.obey(action, args);
 
-    const same = store.all<Pending>("select * from grants where print=? and kind in ('once','later') order by id desc", print);
+    // 同一段派工说明可以属于不同任务。重放、换卡和条件放行必须认原待办，未绑定也不能借用已绑定的批准。
+    const sameScope = (row: Pending) => name !== "job_code" || row.todo === (todo ?? null);
+    const same = store.all<Pending>("select * from grants where print=? and kind in ('once','later') order by id desc", print).filter(sameScope);
     // 同一封信引起的同一个动作只有一个：回合断了重来，拿到的是原来那个。
     // 能重复做的，这一回合里再做一遍就是真要再做一遍。
     const twin = same.find(row => sameRequest(row, turn.id, mails, repeats));
@@ -141,7 +143,7 @@ export class Gate {
     const standing = stale ? undefined : granted;
     // 主人点晚了的那张卡：重新看过，还是同一件、一样轻重，就算批过，只管这一次。
     const seenAgain = action.confirmEach || later || !(action.staleAfter || action.moved) || (!turn.job && (turn.from === "other" || turn.from === "ai")) ? undefined
-      : store.all<Pending>("select * from grants where state='agreed' and action=? and latest_at>? order by id desc", name, clock.now()).find(row => { const was = JSON.parse(row.args) as Record<string, unknown>; return this.causeOf(row).job === turn.job && this.about(action, was) === this.about(action, args) && levelOf(action, was) === level; });
+      : store.all<Pending>("select * from grants where state='agreed' and action=? and latest_at>? order by id desc", name, clock.now()).find(row => { const was = JSON.parse(row.args) as Record<string, unknown>; return sameScope(row) && this.causeOf(row).job === turn.job && this.about(action, was) === this.about(action, args) && levelOf(action, was) === level; });
     // 替主人说的话，他点头的是那几个字，改了字就不算。
     const agreed = action.moved && seenAgain?.print !== print ? undefined : seenAgain;
     const way = action.confirmEach || unclear || options.ask ? "card" : standing || agreed ? "go" : this.byTable(action, args, turn);
@@ -150,7 +152,7 @@ export class Gate {
     const confirmedBy = way === "countdown" && name === "job_code" && !later && !this.tooOld(turn) ? confirmedDispatch(store, turn, now, args, todo, card ?? held) : undefined;
     // 同一件事只留一张卡。明确同意后按原参数重交，也收掉已按住的原单。
     for (const old of [...(card ? [card] : []), ...(confirmedBy && held ? [held] : []), ...(seenAgain ? [seenAgain] : []), ...(planned && !later ? [planned] : []), ...store.all<Pending>("select * from grants where kind in ('once','later') and state='card' and action=? and print!=?", name, print)
-      .filter(row => this.about(action, JSON.parse(row.args)) === about && ((todo !== undefined && row.todo === todo) || this.causeOf(row).mails.some(id => mails.includes(id))))]) if (!JSON.parse(old.spec).matterRef) this.set(old.id, { state: "void", note: "换成新的了" });
+      .filter(row => sameScope(row) && this.about(action, JSON.parse(row.args)) === about && ((todo !== undefined && row.todo === todo) || this.causeOf(row).mails.some(id => mails.includes(id))))]) if (!JSON.parse(old.spec).matterRef) this.set(old.id, { state: "void", note: "换成新的了" });
     const original = confirmedBy && (card ?? held);
     const cause: Cause = { confirmedBy, requestTurn: original ? this.causeOf(original).turn : undefined, ...(isDispatch(name) ? { dispatch: level === "irreversible" ? "release" : "local" } : {}), turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}), ...(turn.hand ? { hand: turn.hand, deviceId: turn.deviceId } : {}) };
     const before = repeats ? undefined : store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);
@@ -549,7 +551,10 @@ export class Gate {
 
   describe(row: Pending): string { return describePending(row, this.preview(row), this.d.clock.now(), this.d.actions.get(row.action)?.confirmEach); }
 
-  preview(row: { action: string; args: string }, t = chinese): string { return this.d.actions.get(row.action)?.preview(JSON.parse(row.args), t) ?? row.action; }
+  preview(row: { action: string; args: string; todo?: number | null }, t = chinese): string {
+    const text = this.d.actions.get(row.action)?.preview(JSON.parse(row.args), t) ?? row.action;
+    return row.action === "job_code" && row.todo ? `T${row.todo} · ${text}` : text;
+  }
   open(): Pending[] { return this.d.store.all<Pending>("select * from grants where kind in ('once','later') and state in ('counting','card','started','unclear','waiting') order by id"); }
   private causeOf(row: Pending): Cause { return JSON.parse(row.cause) as Cause; }
   private about(action: Action, args: Record<string, unknown>): string { return action.about?.(args) ?? printOf(action.name, args); }
