@@ -125,15 +125,19 @@ test("R54 已停待办不能因旧倒数或审批恢复执行，不影响独立�
   expect(b.world.effects()).toHaveLength(1);
 });
 
-test("R54 外发回音未知重启不补发，重复对账并发返回不追加第二份回执", async () => {
+for (const downtime of [20, 200]) test(`R54 外发回音未知重启 ${downtime} 秒后只对账，不补发、不追加第二份回执`, async () => {
   b = await bench();
   const message = { to: "小林", text: "收到" };
   b.world.vanishNext = "send_message";
   b.core.gate.request("send_message", message, await b.turn("owner", "给小林发：收到"));
-  b.end(); await b.pass(15); await b.reboot(200);
+  b.end(); await b.pass(15);
   expect(b.state(1)).toBe("unclear");
-  const turn = await b.turn("owner", "核对 A1");
-  await Promise.all([b.core.gate.check(1, turn), b.core.gate.check(1, turn)]);
+  await b.reboot(downtime);
+  if (downtime < 60) {
+    expect(b.state(1)).toBe("unclear");
+    const turn = await b.turn("owner", "核对 A1");
+    await Promise.all([b.core.gate.check(1, turn), b.core.gate.check(1, turn)]);
+  }
   expect(b.world.effects()).toHaveLength(1);
   expect(b.core.store.all("select * from journal where kind='receipt' and action=1")).toHaveLength(1);
   expect(b.state(1)).toBe("done");
