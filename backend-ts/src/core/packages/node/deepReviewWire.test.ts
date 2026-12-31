@@ -42,7 +42,7 @@ beforeEach(async () => {
   started.length = 0;
   const coder: Coder = { id: "codex", name: "Codex", strictResume: true, readOnly: () => true, run(input) {
     started.push(input);
-    input.step({ thread: "fresh-review-thread" });
+    input.step({ thread: input.thread ?? "fresh-review-thread" });
     input.step({ said: JSON.stringify({ findings: [], unchecked: [] }) });
     return { done: Promise.resolve(), async stop() { return true; } };
   } };
@@ -186,4 +186,39 @@ test("未认领的文件也必须经过完整范围的私钥检查", async () =>
   expect(await nodes.startReview({ ...input, deep: { ...input.deep!, own: [oid] } }))
     .toMatchObject({ state: "failed", reason: "这个位置或文件不让看" });
   expect(started).toHaveLength(0);
+});
+
+test("本机明确接回已核实的历史评审，不接受网络指定会话或跨仓、跨单、可写、冒名的历史", async () => {
+  const thread = "01a2cba0-bf49-7000-8000-000000000001";
+  const folder = join(home, ".codex", "sessions", "2026", "12", "31");
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, "rollout-2026-12-31T18-24-01-" + thread + ".jsonl");
+  const origin = { issue: 46, thread };
+  const t = task();
+  t.localReviewer = origin;
+  const wire = reviewStart(t, []);
+  expect(JSON.stringify(wire)).not.toContain(thread);
+  expect(isReviewStart({ ...wire, localReviewer: origin })).toBe(false);
+  let n = 0;
+  for (const problem of ["warehouse", "identity", "write", "issue", "version", "unfinished", "writer", "ok"]) {
+    const lines = [
+      { type: "session_meta", payload: { id: problem === "identity" ? "other" : thread, cwd: problem === "warehouse" ? home : repo, originator: "xuanwu" } },
+      { type: "event_msg", payload: { type: "task_started", turn_id: "turn" } },
+      { type: "turn_context", payload: { turn_id: "turn", cwd: repo, approval_policy: "never", sandbox_policy: { type: problem === "write" ? "workspace-write" : "read-only" } } },
+      { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text:
+        `请只读 review 一下「Issue #${problem === "issue" ? 460 : 46} 改动」的改动（${base}..${problem === "version" ? base : oid}），直接说说你的意见。` }] } },
+      { type: "event_msg", payload: { type: "task_complete", turn_id: "turn" } },
+    ];
+    if (problem === "unfinished") lines.pop();
+    writeFileSync(file, lines.map(l => JSON.stringify(l)).join("\n") + "\n");
+    const input = { ...t, link: { ...t.link, attemptId: "test" + n++ }, deep: { ...t.deep!, authorThread: problem === "writer" ? thread : "writer" } };
+    const result = await nodes.startReview(input);
+    if (problem !== "ok") {
+      expect(result.state).toBe("failed");
+      expect(started).toHaveLength(0);
+    } else {
+      expect(result.state).toBe("running");
+      expect(started[0]).toMatchObject({ mode: "look", thread, requireExistingSession: true });
+    }
+  }
 });

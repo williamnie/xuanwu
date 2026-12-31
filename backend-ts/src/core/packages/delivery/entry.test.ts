@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Mail } from "../../inbox.ts";
+import { buildTools } from "../../tools.ts";
 import { Devices } from "../../app/devices.ts";
 import { bench, type Bench } from "../../exam/bench.ts";
 import type { Coder } from "../code.ts";
@@ -30,11 +31,12 @@ async function open(options: { unchecked?: string[]; commit?: boolean; remote?: 
   git("add", "export.txt");
   git("commit", "-qm", "A");
   const base = git("rev-parse", "HEAD");
-  const starts: Array<Parameters<Coder["run"]>[0]> = [];
+  const starts: Array<Parameters<Coder["run"]>[0]> = [], looks: typeof starts = [];
   let offeredToShip = 0;
   if (options.remote) git("remote", "add", "origin", join(dir, "fake-remote.git"));
   const coder: Coder = { id: "codex", name: "假执行器", strictResume: true, readOnly: () => !!options.unchecked, run(job) {
     if (job.mode === "look") {
+      looks.push(job);
       job.step({ thread: "review-only", said: JSON.stringify({ findings: [], unchecked: options.unchecked }) });
       return { done: Promise.resolve(), stop: async () => true };
     }
@@ -66,7 +68,7 @@ async function open(options: { unchecked?: string[]; commit?: boolean; remote?: 
   nodes = new Nodes({ dir: hub, hands, devices: new Devices(hub, { now: Date.now }), rules: () => ({}), used() {}, changed() {} });
   const issues = issuesPackage({ dir: join(dir, "issues"), now: Date.now, home: () => dir, own: () => undefined });
   const opened = lab = await bench({ packages: [...nodes.packages(), issues], review: nodes, changes: nodes });
-  return { opened, issues, cwd, base, git, starts, ship: () => offeredToShip };
+  return { opened, issues, cwd, base, git, starts, looks, ship: () => offeredToShip };
 }
 
 async function wait(check: () => unknown) {
@@ -279,14 +281,14 @@ test("点名要跑的测试有一个没跑，那一条写没验，结果里先�
 });
 
 // 旧执行器即使返回空数组也要把意见交给主脑，不能由格式触发放行。
-async function acceptReview(opened: Bench, job: number) {
+async function acceptReview(opened: Bench, job: number, decision = "accept") {
   const { core } = opened;
   await wait(() => { core.tick(); expect(core.changes!.forJob(job)?.verdict?.awaitingReview).toBe(true); });
   const view = core.changes!.forJob(job)!;
   const mail = core.store.get<Mail>("select * from inbox where key=?", "change-review:" + view.attemptId + ":" + view.verdict!.reviewId)!;
   const turn = await opened.turn("result", mail.body);
   turn.mails = [mail];
-  core.changes!.decideReview({ decision: "accept", reason: "已核对原验收和评审意见" }, turn);
+  core.changes!.decideReview({ decision, reason: "已核对原验收和评审意见" }, turn);
 }
 
 for (const missed of [true, false]) test(`独立复查有没看成的，照样收下，结果里先写没验 ${missed}`, async () => {
@@ -375,3 +377,62 @@ test("超过能一次核对的验收项数，开工之前说明原因，不能�
   expect(starts).toHaveLength(0);
   expect(opened.core.changes!.forJob(1)?.reason).toContain("12");
 });
+
+async function heldIssue() {
+  const x = await open({ repairs: true, unchecked: [] });
+  const { opened, issues, cwd } = x, { core } = opened;
+  await issues.page!.press({ act: "create", project: cwd, goal: "核对导出单位", queue: true });
+  const check = async (job: number, initial = false) => {
+    await wait(() => { core.tick(); expect(core.changes!.forJob(job)?.phase).toBe("checking"); });
+    const v = core.changes!.forJob(job)!;
+    core.changes!.check({ deliveryId: v.deliveryId, attemptId: v.attemptId, rev: v.rev, candidateId: v.candidateId!,
+      ...(initial ? { review: "deep" } : {}),
+      items: v.requirements.map(one => ({ requirementId: one.id, verdict: "pass", reason: "核实导出" })) }, v.attemptId);
+  };
+  await check(1, true);
+  await acceptReview(opened, 1, "hold");
+  await wait(() => { core.tick(); expect(issues.reportIssue!(1)?.status).toBe("needs_user"); });
+  return { ...x, core, check };
+}
+
+test("看板从等你重新排队时续回原作者和原评审，主脑没重填评审号也不漏验", async () => {
+  const { core, issues, opened, starts, looks, git, check } = await heldIssue();
+  const first = git("rev-parse", "HEAD");
+  await issues.page!.press({ act: "move", issues: [1], to: "queued", note: "按评审意见补精度" });
+  await opened.pass(6);
+  const id = Number(issues.reportIssue!(1)!.job!.slice(1));
+  await check(id);
+  await acceptReview(opened, id);
+  expect(starts).toHaveLength(2);
+  expect(starts[1]).toMatchObject({ thread: "author-fictional-session", requireExistingSession: true });
+  expect(looks).toHaveLength(2);
+  expect(looks[1]).toMatchObject({ thread: "review-only", requireExistingSession: true });
+  expect(looks[1].prompt).toContain(first + ".." + git("rev-parse", "HEAD"));
+  await wait(() => { core.tick(); expect(issues.reportIssue!(1)?.status).toBe("done"); });
+}, 15000);
+
+test("主人只复核历史提交，原评审读回后由主脑决定，原卡不放行、依赖不派、同一封信不重发", async () => {
+  const { core, issues, opened, starts, looks, git, cwd } = await heldIssue();
+  await issues.outside!({ act: "create", issues: [{ project: cwd, title: "后续工作", body: "跟进", after: ["Issue #1"] }] }, "本机");
+  await issues.page!.press({ act: "move", issues: [2], to: "queued" });
+  const oid = git("rev-parse", "HEAD");
+  const tool = buildTools(core).find(t => t.name === "recheck_issue_review")!;
+  const request = async (source: "owner" | "result", body: string, options = {}) => {
+    await opened.turn(source, body);
+    const got = await tool.execute("audit", { issue: 1, job: "J1", oid, ...options } as never, undefined, undefined, undefined as never);
+    return (got.content[0] as { text: string }).text;
+  };
+  const ask = "只读复核 Issue #1 J1 " + oid;
+  expect(await request("result", ask)).toContain("没做");
+  expect(await request("owner", ask, { job: "J2" })).toContain("没做");
+  expect(await request("owner", ask, { oid: "a".repeat(40) })).toContain("没做");
+  expect(await request("owner", ask, { thread: "12345678-9abc-7def-9012-34567890abcd" })).toContain("没做");
+  expect(await request("owner", ask)).not.toContain("没做");
+  await acceptReview(opened, 1);
+  await wait(() => { core.tick(); expect(issues.reportIssue!(1)?.note).toContain("技术复核通过"); });
+  expect(looks).toHaveLength(2);
+  expect(looks[1]).toMatchObject({ thread: "review-only", requireExistingSession: true });
+  expect(issues.reportIssue!(1)?.status).toBe("needs_user");
+  expect(issues.reportIssue!(2)?.status).toBe("queued");
+  expect(starts).toHaveLength(1);
+}, 15000);
