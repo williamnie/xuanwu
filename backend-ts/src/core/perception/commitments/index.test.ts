@@ -1,0 +1,125 @@
+import { afterEach, expect, test } from "bun:test";
+import { DAY, MINUTE } from "../../clock.ts";
+import { bench, type Bench } from "../../exam/bench.ts";
+import { MATTER_VERSION, type ChatFact } from "../../matters/contracts.ts";
+import { matterKey, recordFacts } from "../../matters/store.ts";
+import type { Mail } from "../../inbox.ts";
+import type { Turn } from "../../turn.ts";
+
+let b: Bench;
+afterEach(() => b?.dispose());
+
+async function setup() {
+  b = await bench();
+  const { createCommitmentStore, scanCommitments, commitmentContext, nextCommitmentAt } = await import("./index.ts");
+  let visible = true;
+  const messages = new Map<string, string>();
+  const plug = () => {
+    createCommitmentStore(b.core.store);
+    b.core.plug({ id: "chat-test", actions: [], matterText(source, account, native) {
+      if (visible && source === "chat-test" && account === "me") return messages.get(native);
+    } });
+  };
+  plug();
+  const write = (nativeId: string, text: string, origin: ChatFact["origin"] = "owner", over: Partial<ChatFact> = {}) => {
+    const fact: ChatFact = { v: MATTER_VERSION, nativeId, revision: "1", origin, kind: "chat", source: "chat-test", accountKey: "me",
+      chatKey: "chat-1", actorKey: origin === "owner" ? "me" : "mate", recipientKey: origin === "owner" ? "mate" : "me",
+      direction: origin === "owner" ? "outgoing" : "incoming", occurredAt: b.clock.now() - 3 * DAY, receivedAt: b.clock.now(),
+      ref: "ref:" + nativeId, text, ...over };
+    messages.set(nativeId, text);
+    return { fact, id: recordFacts(b.core.store, [fact])[0] };
+  };
+  const scan = (minutes = 0) => {
+    b.clock.set(b.clock.now() + minutes * MINUTE);
+    scanCommitments(b.core);
+    return b.core.store.all<Mail>("select * from inbox where channel='承诺复查' order by id");
+  };
+  const context = (mail: Mail) => commitmentContext(b.core, { from: "self", mails: [mail] } as Turn);
+  return { scan, write, context, plug, due: () => nextCommitmentAt(b.core), visible: (yes: boolean) => { visible = yes; } };
+}
+
+test("R02/16 没有旧来信的主人承诺与闲聊只交主脑判断，原件可见时回读，重复巡视不主动通知", async () => {
+  const { write, scan, context, due, plug } = await setup();
+  const a = write("first", "明早把样片给你");
+  write("ack", "我看看");
+  write("other", "明天我会发给你", "other");
+  write("sent", "已经代发", "delegated");
+  write("revoked", "已撤销资料", "owner", { unavailable: "revoked" });
+  expect(due()).toBeGreaterThan(b.clock.now());
+  const [mail] = scan(20);
+  expect(mail.who).toBe("self");
+  expect(mail.follows_up).toBe(0);
+  expect(JSON.stringify(mail)).not.toContain("样片");
+  const text = context(mail);
+  for (const part of ["明早把样片给你", "我看看", "明天我会发给你", "update_matter", "sourceId", "不代表授权", "跨会话"]) expect(text).toContain(part);
+  expect(text).not.toMatch(/已经代发|已撤销资料/);
+  expect(b.core.store.all("select * from source_inbox where source_id=? and inbox_id=?", a.id, mail.id)).toHaveLength(1);
+  expect(b.core.store.all("select * from matters")).toHaveLength(0);
+  expect(b.core.store.all("select * from todos")).toHaveLength(0);
+  expect(b.core.store.all("select * from conversation where how='reminder'")).toHaveLength(0);
+  await b.reboot(3600);
+  plug();
+  expect(scan()).toHaveLength(1);
+});
+
+test("R17/19 原信尚未处理时不复查，缺判定退避，读权收回后不泄漏，重连后去重", async () => {
+  const { write, scan, context, visible } = await setup();
+  const { fact, id } = write("query", "请调查附件", "other");
+  const inbox = b.core.inbox.put({ who: "other", name: "甲", channel: "原群", body: "已收到" })!;
+  recordFacts(b.core.store, [fact], { inboxIds: [inbox] });
+  expect(scan(20)).toHaveLength(0);
+  b.core.inbox.done([inbox]);
+  const [mail] = scan(20);
+  visible(false);
+  expect(context(mail)).toContain("无法核实");
+  expect(context(mail)).not.toContain("请调查附件");
+  b.core.inbox.done([mail.id]);
+  expect(scan()).toHaveLength(1);
+  expect(scan(60)).toHaveLength(1);
+  visible(true);
+  const mails = scan(180);
+  expect(mails).toHaveLength(2);
+  b.core.store.run("update source_events set analysis='ignored' where id=?", id);
+  b.core.inbox.done([mails[1].id]);
+  expect(scan(1440)).toHaveLength(2);
+  expect(b.core.gate.open()).toHaveLength(0);
+});
+
+test("R04/16 改期后旧提醒失效，到期只叫醒主脑；已兑现、主人暂停后不会再次催", async () => {
+  const { write, scan, context, due } = await setup();
+  const { id, fact } = write("promise", "给你整理调研结果");
+  const { store } = b.core;
+  recordFacts(store, [fact], { matter: { id: "m", goal: "调研" } });
+  const mid = matterKey("m"), after = (n: number) => b.clock.now() + n * MINUTE;
+  store.run("insert into matter_obligations(matter_id,id,request_id,beneficiary_key,deliverable_key,deliverable,responsible_key,progress,due_at,due_words) values(?,?,?,?,?,?,?,?,?,?)",
+    mid, "r", id, "{}", "report", "给调研结果", "me", "responded", after(30), "半小时后");
+  expect(due()).toBe(after(30));
+  store.run("update matter_obligations set due_at=?, due_words='改成两小时后'", after(120));
+  expect(scan(30)).toHaveLength(0);
+  const [mail] = scan(90);
+  expect(context(mail)).toContain("改成两小时后");
+  expect(context(mail)).toContain("matter:v1:");
+  store.run("update matters set state='paused'");
+  expect(context(mail)).not.toContain("给你整理调研结果");
+  b.core.inbox.done([mail.id]);
+  expect(scan(1440)).toHaveLength(1);
+  store.run("update matter_obligations set progress='notified'");
+  store.run("update matters set state='open'");
+  expect(scan(1440)).toHaveLength(1);
+  expect(store.all("select * from alarms")).toHaveLength(0);
+});
+
+test("R19 缺页、账号切换和同号旧修订不能推断没人回复或读到别人的正文", async () => {
+  const { write, scan, context } = await setup();
+  const { fact } = write("new", "我帮你查一下");
+  recordFacts(b.core.store, [fact], { offset: { previous: null, next: {
+    source: fact.source, accountKey: fact.accountKey, objectKey: fact.chatKey, cursor: "p1", gap: "缺页", coveredThrough: null,
+  } } });
+  write("else", "另一个账号", "owner", { accountKey: "somebody" });
+  write("gone", "以前的秘密");
+  write("gone", "后来删除", "owner", { revision: "2", unavailable: "deleted" });
+  const [mail] = scan(20);
+  expect(context(mail)).toMatch(/缺页.*不能/);
+  expect(context(mail)).not.toMatch(/另一个账号|以前的秘密|后来删除/);
+  expect(scan(300)).toHaveLength(1);
+});
