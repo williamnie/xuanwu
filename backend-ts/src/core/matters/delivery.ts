@@ -10,13 +10,15 @@ import { linkMatter, matterKey, recordFacts } from "./store.ts";
 import { commitDecision, loadMatter, proposeReply } from "./integration.ts";
 import { evidence, materialsOf, sourceRisk } from "./sources.ts";
 import { advance, hasDraft, progress, settle } from "./lifecycle.ts";
+import { sameEvidenceBase as sameRequest } from "../communication/replies/evidence.ts";
 import { belongs, matchesTarget } from "./binding.ts";
 import { confirmed, reference, sameTarget } from "./decisions/evidence.ts";
-import { MATTER_VERSION, type AnswerBinding, type Obligation, type Basis, type Address, type DeliveryFact, type Fact, type Judgment, type ReplyBinding } from "./contracts.ts";
+import { MATTER_VERSION, type AnswerBinding, type Conversation, type Obligation, type Basis, type Address, type DeliveryFact, type Fact, type Judgment, type ReplyBinding } from "./contracts.ts";
 
-export type Request = { origin: Mail; job?: number; issue?: number; obligationId?: string; todo?: number };
-export type Plan = { job?: number; deliveryId?: string; basis: Basis; ref: string; id: string; delivery?: DeliveryFact;
-  bindings: readonly (ReplyBinding | AnswerBinding)[]; address: Address; origin: number; fingerprint: string };
+export type Request = { origin: Mail; job?: number; issue?: number; obligationId?: string; obligationIds?: string[]; todo?: number };
+type Part = { job?: number; deliveryId?: string; delivery?: DeliveryFact; fingerprint: string };
+export type Plan = Part & { basis: Basis; ref: string; id: string; parts: Part[];
+  bindings: readonly (ReplyBinding | AnswerBinding)[]; address: Address; origin: number };
 export function scope(core: Core, item: Request) {
   const ids = core.store.all(`select distinct lower(hex(matter_id)) id from matter_links
     where role='owner' and entity_type='inbox' and entity_id=? and to_rev is null
@@ -151,35 +153,52 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
   const snapshot = loadMatter(db,id), { v, rev, matterId, lastSeq, decidedSeq, watermarks } = snapshot;
   if (snapshot.state !== "open" || item.job && businessHeld(core,item.job)) throw new Refused("这件事已停或已办完，不能再交旧稿");
   const selector = item.obligationId || chosen;
-  const possible = snapshot.obligations.filter(o => !selector || selector === o.id);
-  if (possible.length !== 1 || lastSeq !== decidedSeq) throw new Refused("请先核对具体责任和未处理的原件");
-  const ob = possible[0], address = ob.beneficiary;
-  if (hasDraft(db,id,ob.id)) throw new Refused("原动作尚未核清，请先查原回执");
-  if (ob.responsibleKey !== ob.beneficiary.accountKey || ["notified","waived","fulfilled"].includes(ob.progress)) throw new Refused("这项结果已交代或免回，不重复发");
-  const facts = materialsOf(core,id);
-  const delivery = facts.filter((f): f is DeliveryFact => f.kind === "delivery" && f.rev === rev &&
-    ob.evidence.some(e => reference(e) === reference(f))).at(-1);
-  if (item.job && (!delivery || chosen !== ob.id) || ob.target && !delivery) throw new Refused("交付尚未核实，请先确认实际结果和版本");
-  const risk = sourceRisk(db,id,ob,delivery?.occurredAt ?? 0);
-  if (risk) throw new Refused(risk);
-  const basis = { v, rev, matterId, lastSeq, decidedSeq, watermarks };
-  const binding: ReplyBinding | AnswerBinding = { obligationId: ob.id, request: ob.request, rev,
-    ...(delivery ? { purpose: "notify", delivery: evidence(delivery), attemptRef: delivery.attemptRef } : { purpose: "answer" }) };
+  const ids = item.obligationIds ?? (selector ? [selector] : snapshot.obligations.map(o => o.id));
+  if (!ids.length || ids.length > 8 || !item.obligationIds && ids.length !== 1 || new Set(ids).size !== ids.length ||
+      lastSeq !== decidedSeq || item.job && (!chosen || !ids.includes(chosen))) throw new Refused("请先核对具体责任和未处理的原件");
+  const facts = materialsOf(core,id), basis = { v, rev, matterId, lastSeq, decidedSeq, watermarks };
+  const parts: Part[] = [], bindings: (ReplyBinding | AnswerBinding)[] = [], conversations: Conversation[] = [];
+  const changes: Judgment["changes"][number][] = [];
+  for (const oid of ids) {
+    const ob = snapshot.obligations.find(o => o.id === oid);
+    if (!ob || ob.responsibleKey !== ob.beneficiary.accountKey || ["notified","waived","fulfilled"].includes(ob.progress))
+      throw new Refused("该项责任不属于本次答复，或已经办完");
+    const address = ob.beneficiary;
+    if (conversations.length && (!sameTarget(address,conversations[0].original) ||
+        !sameRequest(ob.request,conversations[0].request))) throw new Refused("只能合并同一原件、同一收件人的通知");
+    if (hasDraft(db,id,ob.id)) throw new Refused("原动作尚未核清，请先查原回执");
+    const delivery = facts.filter((f): f is DeliveryFact => f.kind === "delivery" && f.rev === rev &&
+      ob.evidence.some(e => reference(e) === reference(f))).at(-1);
+    if ((item.job || ob.target || ids.length > 1) && !delivery) throw new Refused("交付尚未核实，请先确认实际结果和版本");
+    const risk = sourceRisk(db,id,ob,delivery?.occurredAt ?? 0);
+    if (risk) throw new Refused(risk);
+    const deliveryId = delivery?.source === "delivery" ? delivery.ref.slice("delivery:".length) : undefined;
+    const job = deliveryId ? db.get("select job_id from deliveries where delivery_id=? and attempt_id=?",deliveryId,delivery!.attemptRef)?.job_id
+      : delivery?.mode === "result" ? Number(delivery.nativeId.slice(1)) : undefined;
+    if (delivery && (!job || item.job && chosen === oid && job !== item.job || businessHeld(core,job)))
+      throw new Refused("这次任务与交付不一致，请核对当前版本");
+    const respond = /^(?:收到|我看看|好的?[，,。！! ]|我先|稍等|晚点|我会|明早|稍后)/.test(text.trim());
+    const binding: ReplyBinding | AnswerBinding = { obligationId: ob.id, request: ob.request, rev,
+      ...(delivery ? { purpose: "notify", delivery: evidence(delivery), attemptRef: delivery.attemptRef }
+        : { purpose: respond ? "respond" : "answer" }) };
+    parts.push({ job, deliveryId, delivery, fingerprint: subjectVersion(ob) });
+    bindings.push(binding);
+    changes.push({ obligationId: ob.id, request: ob.request, purpose: ob.deliverableKey, proposal: delivery ? "deliver" : "respond",
+      evidence: delivery ? [evidence(delivery)] : [] });
+    conversations.push({ original: address, current: address, watermarks, facts, gap: null, request: ob.request,
+      draft: { text, target: address, basis, bindings: [binding] } });
+  }
   const round = db.get("select count(*) n from matter_outbox where matter_id=?", matterKey(id))!.n;
   const judgment: Judgment = { choice: "attach", candidates: [matterId], reason: "核对给当事人的回复",
-    next: { kind: "reply", reason: "请主人确认这次回复" }, evidence: [ob.request, ...ob.evidence], operations: [],
-    changes: [{ obligationId: ob.id, request: ob.request, purpose: ob.deliverableKey, proposal: delivery ? "deliver" : "respond",
-      evidence: delivery ? [evidence(delivery)] : [] }] };
-  const input = proposeReply(db,snapshot,{ original: address, current: address, watermarks, facts, gap: null, request: ob.request,
-    draft: { text, target: address, basis, bindings: [binding] } }, judgment, round);
+    next: { kind: "reply", reason: "请主人确认这次回复" }, evidence: changes.map(c => c.request), operations: [], changes };
+  const input = proposeReply(db,snapshot,conversations,judgment,round);
   const plan = input.proposed.reply!;
   if (plan.status !== "draft") throw new Refused(plan.reason);
   const result = commitDecision(db,input);
   if (result.status !== "applied" || !result.actionRefs[0]) throw new Refused("回复依据已变化，请核对原会话");
-  return { ref: result.actionRefs[0], id, job: item.job, origin: item.origin.id, basis, delivery,
-    deliveryId: delivery?.source === "delivery" ? delivery.ref.slice("delivery:".length) : undefined,
-    bindings: [binding], address, fingerprint: subjectVersion(ob) };
+  return { ref: result.actionRefs[0], id, origin: item.origin.id, basis, ...parts[0], parts, bindings, address: conversations[0].original };
 }
+
 export function bindDraft(core: Core, plan: Plan | undefined, turn: Turn, action: string, after: number) {
   if (!plan) return;
   const db = core.store;
@@ -224,13 +243,14 @@ export function reconcileDrafts(core: Core) {
       String(r.id), plan.address.accountKey);
     if (!fact) return;
     const current = loadMatter(db,plan.id);
-    for (const binding of plan.bindings) {
+    for (const [i, binding] of plan.bindings.entries()) {
+      const delivery = plan.parts?.[i]?.delivery ?? plan.delivery;
       const ob = current.obligations.find(o => o.id === binding.obligationId);
       if (!ob || current.rev !== r.rev || !sameTarget(ob.beneficiary, plan.address) || reference(ob.request) !== reference(binding.request)) continue;
-      if (binding.purpose === "notify" && (!plan.delivery || !belongs(binding,ob,current.rev,[plan.delivery]) ||
-        ob.evidence.filter(e => e.kind === "delivery").at(-1)?.nativeId !== plan.delivery.nativeId)) continue;
-      if (binding.purpose === "answer" && (ob.target || ob.progress === "delivered")) continue;
-      advance(db,plan.id,ob,"notified",evidence(receipt),"已核实发送回执 A" + r.id);
+      if (binding.purpose === "notify" && (!delivery || !belongs(binding,ob,current.rev,[delivery]) ||
+        ob.evidence.filter(e => e.kind === "delivery").at(-1)?.nativeId !== delivery.nativeId)) continue;
+      if (binding.purpose !== "notify" && (ob.target || ob.progress === "delivered")) continue;
+      advance(db,plan.id,ob,binding.purpose === "respond" ? "responded" : "notified",evidence(receipt),"已核实发送回执 A" + r.id);
     }
     progress(db,plan.id,fact.id,"收到原稿回执，核对剩余责任",core.clock.now(),core.clock.now()+60000);
     settle(db,plan.id);

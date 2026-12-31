@@ -101,6 +101,8 @@ function verifyNotice(core: Core, id: string, rev: number, f: ChatFact, ob: Obli
   if (delivered) {
     const env = environment(f.text);
     const versions = f.text.match(/(?<![a-z0-9])[0-9a-f]{7,64}(?![a-z0-9])/gi) ?? [];
+    if (versions.length && !/(?:已|完成|部署|发布|上线|验收|查收|收到|发给|交付|可用|生效|deployed|released|done)/i.test(f.text))
+      throw new Refused("只提到版本号不能说明已通知对方");
     if (f.occurredAt <= delivered.occurred_at || env && env !== delivered.env ||
         versions.some(sha => !delivered.commit_id?.toLowerCase().startsWith(sha.toLowerCase())))
       throw new Refused("通知时间或对象与本次交付不符");

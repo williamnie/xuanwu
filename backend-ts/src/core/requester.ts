@@ -16,6 +16,7 @@ interface Request {
   todo?: number;
   issue?: number;
   obligationId?: string;
+  obligationIds?: string[];
 }
 
 // 原请求人只从程序收到的信取。授权、任务标题、模型写的姓名或待办号都不是收件凭据。
@@ -40,13 +41,13 @@ export class Requester {
     return last;
   }
 
-  direct(turn: Turn, obligationId?: string): Request | undefined {
+  direct(turn: Turn, obligationId?: string, obligationIds?: string[]): Request | undefined {
     const origin = this.incoming(turn);
     if (!origin) return;
     const key = "direct:" + origin.id + (obligationId ? ":" + obligationId : "");
     const route = this.route(origin, "");
     if (route?.context && !this.seen.get(turn)?.has(key)) this.seen.set(turn, new Map([[key, route.context.version]]));
-    return { origin, key, obligationId };
+    return { origin, key, obligationId, obligationIds };
   }
   private ownerMatter(turn: Turn) {
     if (turn.from !== "owner" || turn.job || turn.hand || turn.void || !turn.mails.length) return;
@@ -55,7 +56,9 @@ export class Requester {
     const current = () => db.get<{ mid: string; rev: number }>(`select lower(hex(m.id)) mid,m.rev from matter_events e join matters m on m.id=e.matter_id
       where e.source_id=? order by e.seq desc limit 1`, sourceId);
     if (!current()) updateMatter(this.core,turn,{ operation: "track", sourceId, goal: f.text.trim().slice(0,300) || "跟进主人的交代", reason: "主人交代的事" });
-    return current();
+    const linked = current();
+    if (linked) this.bindOwner(linked, "inbox", turn.mails.at(-1)!.id);
+    return linked;
   }
   private bindOwner(target: { mid: string; rev: number } | undefined, type: string, entity: number) {
     if (target) linkMatter(this.core.store,"matter:v1:" + target.mid,{ type, entityId: String(entity), role: "owner", fromRev: target.rev });
@@ -90,7 +93,13 @@ export class Requester {
   }
   accept(job: number) {
     const found = this.job(job);
-    if (found) acceptDelivery(this.core,found);
+    if (found) return acceptDelivery(this.core,found);
+    // 主人自己的任务保留同样的交付依据，不生成外部收件人。
+    const owners = this.core.store.all<Mail>(`select distinct i.* from matter_links j join matter_links l
+      on l.matter_id=j.matter_id join inbox i on i.id=l.entity_id and i.who='owner'
+      where j.entity_type='job' and j.entity_id=? and j.to_rev is null and j.role='owner'
+        and l.entity_type='inbox' and l.role='owner' and l.to_rev is null limit 2`, String(job));
+    if (owners.length === 1) return acceptDelivery(this.core,{ origin: owners[0], job });
   }
   matches(job: number, turn: Turn) {
     const origin = this.original(this.mark("J" + job));
@@ -160,12 +169,14 @@ export class Requester {
     });
     return items.filter(item => !item.todo || this.core.store.get("select state from todos where id=?", item.todo)?.state !== "stopped");
   }
-  one(turn: Turn, issues?: number[], obligationId?: string) {
+  one(turn: Turn, issues?: number[], obligationId?: string, obligationIds?: string[]) {
     const requests = this.requests(turn).filter(item => !issues || item.issue && issues.includes(item.issue));
     if (requests.length !== 1) return;
     const item = requests[0];
     const chosen = acceptDelivery(this.core, item);
     if (obligationId && chosen && chosen !== obligationId) throw new Refused("这次交付属于另一项责任");
+    if (obligationIds && (obligationId || chosen && !obligationIds.includes(chosen))) throw new Refused("请核实本次结果要覆盖的责任");
+    item.obligationIds = obligationIds;
     item.obligationId = obligationId ?? (chosen || undefined);
     return item;
   }

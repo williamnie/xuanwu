@@ -45,6 +45,12 @@ function sameDelivery(d: GateDeps, plan: Plan) {
 
 function matches(d: GateDeps, row: Pending, saved: RecordOfSend, marker: string) {
   const plan = JSON.parse(saved.plan) as Plan;
+  if (!plan.parts || plan.parts.length !== plan.bindings.length || !plan.parts.length ||
+      new Set(plan.bindings.map(b => b.obligationId)).size !== plan.parts.length) return false;
+  return plan.parts.every((part, i) => matchesPart(d,row,saved,marker,{ ...plan, ...part, bindings: [plan.bindings[i]] }));
+}
+
+function matchesPart(d: GateDeps, row: Pending, saved: RecordOfSend, marker: string, plan: Plan) {
   const { job, deliveryId, address, bindings, delivery, basis } = plan;
   const db = d.store, now = d.clock.now();
   if (saved.state !== "awaiting" || marker !== saved.ref || plan.ref !== marker || row.kind !== "once" ||
@@ -67,7 +73,7 @@ function matches(d: GateDeps, row: Pending, saved: RecordOfSend, marker: string)
   if (binding.purpose === "notify") {
     if (!delivery || ob.progress !== "delivered" || !belongs(binding, ob, rev, [delivery]) || !sameDelivery(d, plan)) return false;
     if (delivery.mode !== "result" && (!deliveryId || !linked("delivery",deliveryId) || !linked("attempt",delivery.attemptRef))) return false;
-  } else if (binding.purpose !== "answer" || ob.target || delivery || job || !["pending","responded"].includes(ob.progress)) return false;
+  } else if (!["answer","respond"].includes(binding.purpose) || ob.target || delivery || job || !["pending","responded"].includes(ob.progress)) return false;
   const previous = basis.watermarks.find(w => w.source === address.source && w.accountKey === address.accountKey && w.chatKey === address.chatKey);
   if (!previous || sourceRisk(db,plan.id,ob,delivery?.occurredAt ?? 0)) return false;
   if (db.get(`select 1 from source_events where source=? and account_key=? and chat_key=? and id>? and kind='chat'

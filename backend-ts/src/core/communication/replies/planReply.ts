@@ -438,7 +438,7 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     const valid = bindings.length && new Set(bindings.map(b => b.obligationId)).size === bindings.length &&
       bindings.every(b => openScopes.some(({ obligation: o }) => {
         if (!o || o.id !== b.obligationId || b.rev !== snapshot.rev || !sameEvidence(o.request,b.request)) return false;
-        if (b.purpose === "answer") return !o.target && ["pending","responded"].includes(o.progress)
+        if (b.purpose === "answer" || b.purpose === "respond") return !o.target && ["pending","responded"].includes(o.progress)
           && !o.evidence.some(e => e.kind === "delivery");
         return o.progress === "delivered" && belongs(b, o, snapshot.rev, conversation.facts);
       }));

@@ -8,7 +8,7 @@ import { normalizeChat } from "../perception/chat/normalizeChat.ts";
 import { commitDecision, loadMatter, propose } from "./integration.ts";
 
 import { readChat } from "./sources.ts";
-import { holdRequests } from "./holds.ts";
+import { holdMatter, holdRequests } from "./holds.ts";
 import { intent } from "./lifecycle.ts";
 
 export class MatterChain {
@@ -22,7 +22,22 @@ export class MatterChain {
     if (result.status !== "ok" || !result.facts.length) return false;
     return this.db.tx(() => {
       const [sourceId] = recordFacts(this.db, result.facts);
-      const held = holdRequests(this.core, f, sourceId);
+      const revised = this.db.all(`select distinct lower(hex(m.id)) mid,m.rev,m.goal from source_events s
+        join matter_events e on e.source_id=s.id join matters m on m.id=e.matter_id
+        where s.source=? and s.account_key=? and s.kind='chat' and s.native_id=? and s.id<?
+          and s.actor_key=? and s.chat_key=? and s.origin=? and e.status!='superseded' and m.state in ('open','paused')`,
+        f.source, f.accountKey, f.nativeId, sourceId, f.actorKey, f.chatKey, f.origin);
+      for (const row of revised) {
+        const id = "matter:v1:" + row.mid;
+        this.db.run(`update matter_events set status='superseded' where lower(hex(matter_id))=? and source_id in
+          (select id from source_events where source=? and account_key=? and kind='chat' and native_id=? and id<?)`,
+          row.mid,f.source,f.accountKey,f.nativeId,sourceId);
+        recordFacts(this.db,[f],{ matter: { id, goal: row.goal } });
+        intent(this.db,id,row.rev,"suggest",f.actorKey,sourceId,row.goal,null);
+        holdMatter(this.core,id,sourceId);
+        this.db.run("update matters set next_ref=?,next_at=? where lower(hex(id))=?", "原件已改动或撤回，请核对最新范围",this.core.clock.now(),row.mid);
+      }
+      const held = revised.length > 0 || holdRequests(this.core, f, sourceId);
       return held || f.origin === "owner" && !!f.recipientKey && !!this.db.get(`select 1 from matter_obligations o
         join matters m on m.id=o.matter_id where m.state='open' and json_extract(o.beneficiary_key,'$.source')=?
         and json_extract(o.beneficiary_key,'$.accountKey')=? and json_extract(o.beneficiary_key,'$.recipientKey')=?`,

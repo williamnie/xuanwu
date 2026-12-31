@@ -97,12 +97,16 @@ export function propose(db: Store, s: MatterSnapshot, facts: readonly Fact[], ju
 }
 
 /** 原件均已核清时，只决定是否拟稿，不重新解释其他责任的历史结论。 */
-export function proposeReply(db: Store, s: MatterSnapshot, conversation: Conversation, judgment: Judgment, round: number): Prepared {
+export function proposeReply(db: Store, s: MatterSnapshot, conversations: Conversation[], judgment: Judgment, round: number): Prepared {
   const { v, matterId, rev, lastSeq, decidedSeq, watermarks } = s;
   if (decidedSeq !== lastSeq || !isDeepStrictEqual(loadMatter(db, matterId), s)) throw Error("事项有未核实的变化");
   const basis = { v, matterId, rev, lastSeq, decidedSeq, watermarks };
   const decision: Decision = { basis, judgment, obligations: s.obligations, pendingSeqs: [], missing: [], canClose: false };
-  const reply = planReply(s, decision, conversation);
+  const replies = conversations.map(conversation => planReply(s, decision, conversation));
+  const blocked = replies.find(reply => reply.status !== "draft");
+  const first = replies[0];
+  const reply = blocked ?? (first.status === "draft" ? { ...first,
+    bindings: replies.flatMap(r => r.status === "draft" ? [...r.bindings ?? []] : []) } : first);
   const plan: Prepared = { round, expected: { ...basis, seenSeqs: [] }, proposed: { decision, reply, actions: [] } };
   prepared.set(plan, digest(plan));
   return plan;
