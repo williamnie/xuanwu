@@ -173,3 +173,41 @@
 }
 .lab-issue-cols .ds-status-pill[data-tone="warn"] { background: var(--warning-bg); border-color: var(--warning-glow); color: var(--warning); }
 .lab-issue-cols .ds-status-pill[data-tone="warn"]::before { background: var(--warning); }
+
+/* 工具调用：摘要跟在回复下面，展开后每次调用独占一行。 */
+.lab-line > .lab-calls > summary { flex-wrap: wrap; gap: var(--space-1-5); max-width: 100%; }
+.lab-calls-failed { color: var(--error); }
+.lab-calls-pending { color: var(--warning); }
+.lab-call-list {
+  background: var(--surface-raised);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  margin-top: var(--space-1-5);
+  overflow: hidden;
+}
+.lab-call + .lab-call { border-top: 1px solid var(--border-light); }
+.lab-line > .lab-calls .lab-call > summary {
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  padding: var(--space-2-5) var(--space-3);
+  width: 100%;
+}
+.lab-call > summary:hover { background: var(--nav-hover); }
+.lab-call > summary:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
+.lab-call[open] > summary svg { transform: rotate(90deg); }
+.lab-call-name { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-md); overflow-wrap: anywhere; }
+.lab-call-ms, .lab-call-meta { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 400; }
+.lab-call-meta { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.lab-call :is(.ds-status-pill, .ds-mono-label) { font-size: var(--text-xs); }
+.lab-call .ds-status-pill[data-tone="warn"] { background: var(--warning-bg); border-color: var(--warning-glow); color: var(--warning); }
+.lab-call .ds-status-pill[data-tone="warn"]::before { background: var(--warning); }
+.lab-call-body { background: var(--bg-card); border-top: 1px solid var(--border-light); padding: var(--space-3); }
+.lab-call-field { margin-top: var(--space-2); min-width: 0; }
+.lab-call-body .lab-code { color: var(--text-secondary); line-height: 1.6; max-width: 100%; user-select: text; }
+.lab-call[data-status="failed"] .lab-call-field:last-of-type .lab-code { color: var(--error); }
+@media (max-width: 760px) {
+  .lab-line > .lab-calls .lab-call > summary { gap: var(--space-1-5); padding: var(--space-2); }
+  .lab-call-body { padding: var(--space-2); }
+}

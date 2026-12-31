@@ -10,6 +10,8 @@ import type { Cause, Pending } from "./gateRows.ts";
 import { Inbox, type Letter } from "./inbox.ts";
 import { IssueReports } from "./issueReports.ts";
 import { IssueCompletion } from "./issueCompletion.ts";
+import { ToolLog } from "./toolLog.ts";
+import { recoverTools } from "./legacyTools.ts";
 import { Jobs } from "./jobs.ts";
 import { Journal } from "./journal.ts";
 import { Memory } from "./memory.ts";
@@ -81,6 +83,7 @@ export class Core {
   readonly inbox: Inbox;
   readonly issueReports = new IssueReports(this);
   readonly issueCompletion = new IssueCompletion(this);
+  readonly toolLog = new ToolLog(this);
   readonly journal: Journal;
   readonly memory: Memory;
   readonly skills: Skills;
@@ -111,6 +114,7 @@ export class Core {
     this.clock = options.clock;
     this.inbox = new Inbox(this.store, this.clock);
     this.journal = new Journal(this.store, this.clock);
+    this.store.run("update tool_results set status='unknown' where status='running'");
     this.memory = new Memory(this.store, this.clock);
     this.skills = new Skills(join(options.dir, "skills"));
     this.attachments = new Attachments(join(options.dir, "uploads"), join(options.dir, "work"), this.store);
@@ -183,6 +187,9 @@ export class Core {
     this.inbox.recover();
     this.gate.recover();
     this.jobs.recover();
+    queueMicrotask(() => {
+      void recoverTools(this, (id, result) => this.toolLog.import(id, result)).catch(() => console.warn("[core] 未能补读旧工具记录"));
+    });
     for (const pack of options.packages) this.plug(pack);
     this.delivery?.tick();
     this.changes?.tick();

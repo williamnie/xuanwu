@@ -1,4 +1,5 @@
 import { chinese, type Translate } from "./words.ts";
+import { granted } from "./toolLog.ts";
 import { ownerAction, ownerNote, permission } from "./ownerActions.ts";
 import { dayKey, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
 import type { Store } from "./db.ts";
@@ -57,7 +58,7 @@ export class Gate {
   async act(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}, more: { signal?: AbortSignal; patient?: boolean; waiting?(text: string): () => void } = {}): Promise<Receipt> {
     const slot = this.slot();
     const { text, id } = this.submit(name, args, turn, options, id => { if (more.patient || this.action(name).waits) this.waiting.set(id, slot); });
-    if (id === undefined || this.waiting.get(id) !== slot) return { ok: true, text };
+    if (id === undefined || this.waiting.get(id) !== slot) { if (id === undefined) granted(turn); return { ok: true, text }; }
     const { state } = this.row(id);
     if (!FINAL.includes(state) && state !== "started" && !more.patient) { this.waiting.delete(id); return { ok: true, text }; }
     const receipt = await this.outcome(id, slot, more);
@@ -191,6 +192,7 @@ export class Gate {
   }
 
   private answer(id: number, turn: Turn): string {
+    granted(turn, id);
     this.advance(this.row(id));
     this.d.changed();
     const row = this.row(id);
@@ -284,7 +286,7 @@ export class Gate {
         cause: JSON.stringify({ ...(isDispatch(action.name) ? { dispatch: "release" } : {}), turn: turn.id, from: turn.from, name: turn.name, byOwner: true, mails: turn.mails.map(mail => mail.id), words: "" } satisfies Cause),
         latest_at: now + CARD_LIFE, created_at: now, updated_at: now,
       });
-      this.set(id, { root: old?.root ?? id });
+      this.set(id, { root: old?.root ?? id }); granted(turn, id);
       if (direct) this.set(old.id, { state: "off" });
       this.advance(this.row(id));
       const line = `${this.describeGrant(this.row(id))}`;

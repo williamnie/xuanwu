@@ -90,8 +90,17 @@ export function agentPackage({ brain: source, core: coreOf, web: webOf, limits =
         name: one.name, label: one.name, description: one.description, parameters: Type.Object({ [one.key]: Type.String({ description: one.hint }) }), executionMode: "sequential",
         async execute(_id: string, args: unknown) {
           const value = String((args as Record<string, unknown>)[one.key] ?? "").trim();
-          let text = full();
-          if (!text) try { progress(`${one.name === "web_search" ? "搜" : "读"}：${value.slice(0, 100)}`); text = await one.work(value, AbortSignal.any([signal, AbortSignal.timeout(WAIT)])); } catch (error) { text = `没成：${(error instanceof Error ? error.message : String(error)).slice(0, 300)}`; }
+          const response = await core.toolLog.run(turn, _id, one.name, args, async () => {
+            const limit = full();
+            if (limit) return { ok: false, text: limit };
+            try {
+              progress(`${one.name === "web_search" ? "搜" : "读"}：${value.slice(0, 100)}`);
+              return await one.work(value, AbortSignal.any([signal, AbortSignal.timeout(WAIT)]));
+            } catch (error) {
+              return { ok: false, text: `没成：${(error instanceof Error ? error.message : String(error)).slice(0, 300)}` };
+            }
+          }, signal);
+          const text = typeof response === "string" ? response : response.text;
           return { content: [{ type: "text", text }], details: undefined };
         },
       }) as ToolDefinition),
@@ -105,7 +114,7 @@ export function agentPackage({ brain: source, core: coreOf, web: webOf, limits =
     const resourceLoader = new DefaultResourceLoader({
       cwd: dir, agentDir: join(dir, "pi"), settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
       systemPrompt: [role(chrome, web), `现在是 ${stamp(Date.now())}。`, ...(skills.length ? [`会的技能（要用就先 use_skill 看说明）：\n\n${skills.map(skill => `- ${skill.name}：${skill.when}`).join("\n")}`] : []), ...(machines ? [`${machines.label}：\n\n${machines.rows.map(line => `- ${line}`).join("\n")}`] : [])].join("\n\n"),
-      extensionFactories: [live, ...("hosted" in web ? [hostedSearch(web.hosted, log, progress)] : [])],
+      extensionFactories: [live, core.toolLog.events(() => turn), ...("hosted" in web ? [hostedSearch(web.hosted, log, progress)] : [])],
     });
     await resourceLoader.reload();
     const { session } = await createAgentSession({
