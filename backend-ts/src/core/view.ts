@@ -1,3 +1,5 @@
+import { commitmentContext } from "./perception/commitments/index.ts";
+import { knowledgeLines } from "./knowledge/index.ts";
 import { fileLine, filesOf } from "./attachments.ts";
 import { isCron, repeatText } from "./alarms.ts";
 import { atHour, DAY, hm, stamp } from "./clock.ts";
@@ -83,6 +85,9 @@ export function viewText(core: Core, turn: Turn): string {
   lines.push(...list("主人让忘掉的，别再记", core.memory.gone()));
   for (const { label, rows } of core.packages.flatMap(pack => pack.now?.() ?? [])) lines.push(...list(label, rows));
   lines.push(`主人在哪：${core.options.entrance.presence()}`);
+  const check = commitmentContext(core, turn);
+  if (check) lines.push(check);
+  lines.push(...core.chain.context(turn), ...knowledgeLines(core, turn));
   lines.push(...core.issueReports.context(turn), ...core.requester.context(turn));
   return lines.join("\n");
 }

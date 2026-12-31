@@ -1,3 +1,4 @@
+import { indexMatterEvidence } from "../knowledge/store.ts";
 import { createHash } from "node:crypto";
 import type { Store } from "../db.ts";
 import { MATTER_VERSION, type Fact, type SourceOffset, type Stream } from "./contracts.ts";
@@ -415,6 +416,7 @@ export function recordFacts(db: Store, facts: readonly Fact[], { matter, inboxId
       if (matter) attach(db, matter, id, fact);
       return id;
     });
+    indexMatterEvidence(db, ids, facts);
     if (offset) advance(db, offset);
     return ids;
   }).immediate();

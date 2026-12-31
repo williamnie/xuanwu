@@ -8,6 +8,7 @@ import { Store } from "./db.ts";
 import { Gate, type ReallyAsked } from "./gate.ts";
 import type { Cause, Pending } from "./gateRows.ts";
 import { Inbox, type Letter } from "./inbox.ts";
+import { scanCommitments } from "./perception/commitments/index.ts";
 import { MatterChain } from "./matters/chain.ts";
 import { bindSessionPerception } from "./perception/sessions/bridge.ts";
 import { Requester } from "./requester.ts";
@@ -339,6 +340,7 @@ export class Core {
     this.sessionTasks?.tick();
     this.takeovers?.tick();
     this.watches.tick();
+    scanCommitments(this);
     this.delivery?.tick();
     this.changes?.tick();
     this.effects?.tick();

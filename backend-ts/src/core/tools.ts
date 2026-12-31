@@ -1,3 +1,5 @@
+import { guideJob, GuideSchema, updateMatter, UpdateSchema } from "./matters/update.ts";
+import { correctRelation, knowledgeLines, rememberForTurn, forgetForTurn } from "./knowledge/index.ts";
 import { chinese, type Translate } from "./words.ts";
 import { isCron, repeatOf, repeatText } from "./alarms.ts";
 import { type AgentSession, createToolSearchExtension, type ExtensionFactory, type ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -46,9 +48,20 @@ export const toolKey = (core: Core): string => [...core.actions.values(), ...cor
  * 把工具交给一段对话。做完每一步对一遍：刚接上的下一步就用得上，没了的收走；太多没摆出来的，配上一个搜工具的工具。
  * 开好对话以后要调一次 settle，接着旧对话时以现在有的为准。
  */
-export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; live: ExtensionFactory; settle(session: AgentSession): void } {
+export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; live: ExtensionFactory; begin(session: AgentSession, turn: Turn): void; settle(session: AgentSession): void } {
   const given = new Map<string, { tool: ToolDefinition; shape: string }>();
   let searching = false;
+  // 只调整模型看见的目录。实际调用仍过本轮的来源、权限与版本检查。
+  const resident = new Set(["stop", "guide_job", "check_action", "tell_owner", "save_todo", "look_history",
+    "decide_code_review", "check_issue_reports", "update_matter", "use_skill"]);
+  const extra = (turn: Turn) => turn.from === "result" || turn.from === "self"
+    ? ["look_code", "record_delivery_check", "schedule_review", "draft_reply"]
+    : turn.from === "other" ? ["ask_owner", "draft_reply"] : ["recheck_issue", "release_action"];
+  const catalogue = () => {
+    const tools = build();
+    if (tools.filter(t => !t.exposure).length < 50) return tools;
+    return tools.map(t => t.exposure || resident.has(t.name) ? t : { ...t, exposure: "deferred" as const });
+  };
   const shown = (active: string[]) => [...new Set([...active.filter(name => !given.has(name) || given.get(name)!.tool.exposure !== "hidden"), ...[...given.values()].filter(one => !one.tool.exposure).map(one => one.tool.name), ...(searching ? ["tool_search"] : [])])];
   return {
     noTools: "builtin",
@@ -60,13 +73,17 @@ export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; li
         return true;
       };
       const sync = () => {
-        const now = build(), names = new Set(now.map(tool => tool.name));
+        const now = catalogue(), names = new Set(now.map(tool => tool.name));
         if (!searching && now.some(tool => tool.exposure === "deferred")) { searching = true; void createToolSearchExtension()(pi); }
         const gone = [...given.values()].filter(one => !names.has(one.tool.name)).map(one => give({ ...one.tool, exposure: "hidden" }));
         return [...now.map(give), ...gone].some(Boolean);
       };
       sync();
       pi.on("turn_end", () => { if (sync()) pi.setActiveTools(shown(pi.getActiveTools())); });
+    },
+    begin(session, turn) {
+      const selected = extra(turn).filter(name => given.get(name)?.tool.exposure === "deferred");
+      session.setActiveToolsByName(shown(selected));
     },
     settle: session => session.setActiveToolsByName(shown(session.getActiveToolNames())),
   };
@@ -137,6 +154,14 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
   };
 
   const base = [
+    tool("correct_relation", "主人明确指定两条原件并要求关联、合并或撤销关系时使用，保留原审批。", Type.Object({
+      fromEvent: Type.Integer({minimum: 1}), toEvent: Type.Integer({minimum: 1}),
+      relation: oneOf(["relates_to","may_affect","merged"], "关系"), revoke: Type.Boolean(),
+    }), (args, turn) => did(turn, correctRelation(core, turn, args.fromEvent, args.toEvent, args.relation, args.revoke))),
+    tool("guide_job", "按原 J 编号让原执行者评估追加、暂停或取消。只有主人能恢复，送达不代表 CI 已停。", GuideSchema,
+      (args, turn) => guideJob(core, turn, args), false),
+    tool("update_matter", "核对当前消息原件后跟进、改期或记录回应。收到不等于交付。仅记录，不代表批准。", UpdateSchema,
+      (args, turn) => did(turn, updateMatter(core, turn, args))),
     tool("list_watch_sources", "列出主人已接好的跟进来源和可核实的确认人。来源编号只能从这里取。", Type.Object({ key: O("只看一个已知来源，可以省略") }), args => {
       const sources = core.watches.sources(args.key).map(({ key, label, objectKey, actors, read }) => ({ key, label, objectKey, actors, history: !!read }));
       return sources.length ? JSON.stringify(sources) : "还没有能核实的跟进来源";
@@ -238,7 +263,10 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
 
     tool("check_issue_reports", "看板汇报前核对所选任务的最新状态、验收和交付事实。只读。把要一起说的放进同一组，查完再决定是否 tell_owner。", Type.Object({ issues: reportIds }),
       (args, turn, signal) => core.issueReports.check(turn, args.issues, signal), false),
-    tool("tell_owner", "主动找主人说一句（主人的回合里用不着，直接回话就行）。像坐在他旁边的助理那样说：是哪件事、现在怎样、接下来怎么走。不提编号、活、卡片、复核这类内部说法，也不贴你给别人的交代。你手上的工具查得到的，先查完再来说。", Type.Object({
+    ...(["tell_owner", "ask_owner", "draft_reply", "schedule_review"] as const).map(verb => tool(verb,
+      verb === "ask_owner" ? "只在需要主人决定时提一个问题。填 text、choices 和 about，看板问题可以带 issues。" :
+      verb === "draft_reply" ? "向原请求人拟稿。text 给主人，reply_text 为草稿。等主人批准。" :
+      verb === "schedule_review" ? "安排看板复查，填 issues 和 at。到时只核实，不直接外发。" : "主动找主人说一句（主人的回合里用不着，直接回话就行）。像坐在他旁边的助理那样说：是哪件事、现在怎样、接下来怎么走。不提编号、活、卡片、复核这类内部说法，也不贴你给别人的交代。你手上的工具查得到的，先查完再来说。", Type.Object({
       reply: Type.Optional(oneOf(["choose", "draft", "wants_action", "only_owner_knows", "just_fyi"], "这一回合是别人来信，或者别人提的事有了结果，就必填，先定这个。choose 接下来有两三条说得通的路，走哪条该他定：例如你直接去办还是先问问对方，先别替他选、也别先写好话交上去，把几条路写进 choices，他点一个就算吩咐了你。draft 怎么回对方只有一种合适的说法，写进 reply_text，他点了才发；替他答应或改时间的也用这个。wants_action 要做的事只有一件，差他点头：先把那个动作交上去（部署、改代码就是派活，项目在哪先自己找），再填这个说清楚，他才看得到按钮。only_owner_knows 答案是主人自己的看法或决定，也列不出几条路，哪里都没写着；可能写在文件、文档、聊天里的不算，先去翻。just_fyi 只是让主人知道，不用回他，也没有要主人点头、回答的")),
       choices: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { maxItems: 3, description: "reply 是 choose 时必填，别的不填：两三条路，各写几个字，像主人会说的话，例如“你直接去测”“先在群里问问”。你觉得最好的放第一" })),
       about: O("reply 是 choose 时填：几个字，这是什么事"),
@@ -248,10 +276,18 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       at: O("看板 later 时由你定下次复查时间，YYYY-MM-DD HH:mm，不会定时把原话发出去"),
       issues: reportIds,
     }), (input, turn) => {
-      const args = { ...input, text: input.text ?? "" };
+      if ((verb === "ask_owner" && input.reply && input.reply !== "choose") ||
+          (verb === "draft_reply" && input.reply && input.reply !== "draft") ||
+          (verb === "schedule_review" && input.when && input.when !== "later"))
+        throw new Refused("这次的操作和参数不一致，请核实后再做");
+      const args = { ...input, text: input.text ?? "",
+        reply: verb === "ask_owner" ? "choose" : verb === "draft_reply" ? "draft" : input.reply,
+        when: verb === "schedule_review" ? "later" : input.when } as typeof input & { text: string };
+      if (verb === "schedule_review" && (input.reply || !args.at)) throw new Refused("复查只需要看板编号和时间");
       if (turn.from === "owner") throw new Refused("这是主人的回合，把要说的写在最后的回话里就行");
       const choosing = args.reply === "choose", ready = args.reply === "draft";
       const board = core.issueReports.applies(turn);
+      const question = choosing && (board || args.issues) ? core.issueReports.question(turn, args.issues) : undefined;
       const request = core.requester.one(turn, args.issues);
       const draft = ready && request ? core.requester.draft(turn, request, args.reply_text ?? "") : undefined;
       const way = turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : draft;
@@ -263,7 +299,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         core.requester.decide(turn, request, "无需回话");
         return did(turn, "不用回对方，这次不打扰主人");
       }
-      if (!report && (args.when === "later" || args.when === "skip" || args.at || args.issues)) throw new Refused("只有看板结果汇报才能选单、延后或略过；要主人操作的现在说");
+      if (!report && (args.when === "later" || args.when === "skip" || args.at || args.issues && !question)) throw new Refused("只有看板结果汇报才能选单、延后或略过；要主人操作的现在说");
       if (args.at && args.when !== "later") throw new Refused("指定复查时间要用 when=later");
       if (!args.text.trim() && !(report && args.when && args.when !== "now")) throw new Refused("要写明说给主人的话");
       if (theirs && !args.reply && !(report && (args.when === "later" || args.when === "next_report"))) throw new Refused("先定接下来怎么走，写上 reply。有几条路就用 choose；回话只有一种合适的说法就用 draft，写进 reply_text");
@@ -282,9 +318,19 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const result = store.tx(() => {
         const decision = args.when === "later" ? future(core, args.at ?? "") : args.when === "next_report" ? core.nextPatrol() : args.when ?? "now";
         const later = !board && args.when === "next_report" && !ready && !choosing && !gate.cardFor(turn);
+        if (report && decision === "now") {
+          const held = core.issueReports.guard(turn, ready ? [request!.issue!] : args.issues, ready);
+          if (held) return held;
+        }
+        if (choosing) {
+          const scope = question?.scope ?? request?.key ?? turn.mails.map(m => m.id);
+          const key = "owner-choice:" + subjectVersion([scope, args.about?.trim() || "", [...choices].sort()]);
+          if (store.get("select 1 from journal where kind='mark' and text=?", key)) return "这个决定已经问过，不重复打扰";
+          journal.add("mark", { turn: turn.id, text: key });
+        }
         if (request && ready) core.requester.bindTurn(turn);
         let line: string;
-        if (report) line = core.issueReports.decide(turn, ready ? [request!.issue!] : args.issues, decision, args.text);
+        if (report) line = core.issueReports.decide(turn, ready ? [request!.issue!] : args.issues, decision, args.text, ready);
         else {
           if (choosing) ask(core, turn, args.text, choices, args.about);
           core.record("proactive", args.text, "主动", turn, later);
@@ -297,17 +343,17 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       });
       core.changed();
       return result;
-    }, false),
+    }, false)),
 
     tool("remember", "记一条以后用得上的事。kind 用 owner 的会一直放在你眼前，只放主人本人的作息、家人、偏好这类；其他用 fact，要用时再搜。主人的偏好只从他本人说的和做的来。跟旧的对不上就用 replace 换掉旧的，别两条都留。", Type.Object({
       kind: oneOf(["owner", "fact"], "owner 关于主人；fact 其他"), text: Type.String({ description: "一句话，看的人不用翻前文也懂。别人说的写明是谁说的", maxLength: 500 }), replace: O("要换掉的旧记忆编号，例如 M3，几条用逗号隔开"),
     }), (args, turn) => {
       if (args.kind === "owner" && turn.from !== "owner" && turn.from !== "self") throw new Refused("关于主人的只能从他本人那里来。这条要记就用 fact，写明是谁说的");
-      core.memory.save(args.kind, args.text, turn.from === "owner" ? "主人说的" : `来自${turn.name}`, (args.replace ?? "").split(/[,，、\s]+/).filter(Boolean).map(memoryId));
+      rememberForTurn(core, turn, args.kind, args.text, (args.replace ?? "").split(/[,，、\s]+/).filter(Boolean).map(memoryId));
       return did(turn, t => t("记住了：{0}", args.text));
     }),
     tool("forget", "忘掉一条记忆：主人让你忘的，或者已经不对、没用了的。", Type.Object({ id: S("记忆编号，例如 M3；不知道就先用 look_history 找") }), (args, turn) => {
-      core.memory.drop(args.id, turn.from === "owner");
+      forgetForTurn(core, turn, args.id);
       return did(turn, t => t("忘掉了 {0}", args.id));
     }),
 
@@ -335,6 +381,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     tool("use_skill", "用一个技能前先看它：给你说明全文、放在哪、有哪些文件。再带上 file，就看里面的那个文件。", Type.Object({ name: S("技能名字"), file: O("看里面哪个文件，例如 reference/api.md") }), args => args.file ? core.skills.read(args.name, args.file) : core.skills.show(args.name)),
 
     tool("look_history", "翻以前的对话、来信、待办和记忆。文件、文档、聊天软件里的不在这里，用各自的工具翻。", Type.Object({ query: S("要找的词，几个词用空格隔开，对上越多越靠前"), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 40 })) }), (args, turn) => {
+      if (turn.from !== "owner") return knowledgeLines(core, turn, args.query, args.limit).join("\n") || "没找到当前来源可核对的记录。没有查文件或跨会话的私聊。";
       const words = args.query.split(/\s+/).filter(Boolean).slice(0, 6);
       const limit = args.limit ?? 15;
       const hits = (columns: string) => words.map(() => `(instr(${columns}, ?)>0)`).join("+") || "0";
@@ -342,6 +389,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       // 眼前这封不算：搜到的只有它自己，会以为翻过了没有。
       const now = turn.mails.map(mail => mail.id).join() || "0";
       const lines = [
+        ...knowledgeLines(core, turn, args.query, limit),
         ...search("conversation", "text||files", `held<>2 and not (how='owner' and exists (select 1 from inbox i where i.id in (${now}) and i.who='owner' and i.body=text and i.received_at=at))`).map(row => `${stamp(row.at)} ${({ owner: "主人", reply: "你", proactive: "你", reminder: "提醒", system: "程序" } as Record<string, string>)[row.how]}：${[row.text, ...filesOf(row).map(fileLine)].filter(Boolean).join(" ")}`),
         ...search("inbox", "body", `who in ('other','ai','feed') and id not in (${now})`).map(row => `${stamp(row.said_at)} ${row.name}（${row.channel}）：${row.body}`),
         ...search("todos", "title||want||known").map(row => `${todoLine(core, row, true)}｜${({ open: "在办", stopped: "停了", done: "办完了" } as Record<string, string>)[row.state]}`),
