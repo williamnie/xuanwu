@@ -110,7 +110,14 @@ boxed("接到主 agent 上：流水里看得到跑了什么，按全停马上退
     await core.pressStop("all");
     await Bun.sleep(300);
     expect(alive("sleep 98764")).toBe(0);
-    expect(core.store.all("select text from journal where kind='did'").map(row => row.text).join("\n")).toContain("echo 算好了");
+    // 已开始和已完成是两件事。被叫停的只读命令有真实执行流水，不能冒充成功。
+    const logs = core.store.all("select turn,status,text from journal where kind='command' order by id");
+    expect(logs.map(r => r.status)).toEqual(["start", "end"]);
+    expect(logs[0].turn).toBeGreaterThan(0);
+    expect(logs[1].turn).toBe(logs[0].turn);
+    expect(JSON.parse(logs[0].text).command).toBe("echo 算好了; sleep 98764");
+    expect(JSON.parse(logs[1].text)).toMatchObject({ why: "停了", output: "算好了" });
+    expect(core.store.all("select text from journal where kind='did'").map(row => row.text).join("\n")).not.toContain("echo 算好了");
   } finally { core.close(); }
 });
 
