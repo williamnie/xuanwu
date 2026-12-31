@@ -228,7 +228,7 @@ test("R12 同一尝试的终局冲突保留核实项，不能把两份执行历�
   const j = judge(input, change("promise"), change("deliver", failed, delivery), notify);
   const conflict = run(input, j);
   expect(conflict.canClose).toBe(false);
-  expect(conflict.pendingSeqs).toEqual([2, 3]);
+  expect(conflict.pendingSeqs).toEqual([2, 3, 4]); // 冲突解除前，通知也要等验收。
   const separate = run([request, { ...failed, attemptRef: "previous" }, delivery, notice], j);
   expect(separate.canClose).toBe(true);
   expect(separate.obligations[0].evidence).toEqual([ref(failed), ref(delivery), ref(notice)]);
@@ -255,4 +255,101 @@ test("R14 新版已交付，旧版回执即使后到也还欠本版通知", () =
   const d = run(input, judge(input, change("promise"), deliver, change("notify", sent)), snapshot(input, { rev: 2 }));
   expect(d.obligations[0].progress).toBe("delivered");
   expect(d.canClose).toBe(false);
+});
+
+const lateResponse = { ...notice, nativeId: "ack", text: "收到，晚点给你", occurredAt: notice.occurredAt + 1 };
+const ack = change("respond", lateResponse);
+
+test("R05 正式通知撤回、失权、缺原件或被替代，不得把验收后的普通回应升成通知", () => {
+  const input = [request, delivery, notice, lateResponse];
+  const original = run(input, judge(input, change("promise"), deliver, ack, notify));
+  expect(original.canClose).toBe(true);
+  const state = snapshot(input, { obligations: structuredClone(original.obligations), decidedSeq: 4 });
+  state.events = state.events.map(e => ({ ...e, status: "processed" }));
+  expect(run(input, judge([]), state).canClose).toBe(true);
+  for (const mode of ["deleted", "revoked", "missing", "superseded", "absent"] as const) {
+    const next = structuredClone(state);
+    let current = input;
+    if (mode === "superseded") next.events[2].status = "superseded";
+    else if (mode === "absent") current = input.filter(f => f !== notice);
+    else current = [request, delivery, { ...notice, unavailable: mode }, lateResponse];
+    const d = run(current, judge([]), next);
+    expect(d.obligations[0].progress).toBe("delivered");
+    expect(d.canClose).toBe(false);
+    expect(d.missing.join(" ")).toContain("通知");
+    expect(run(current, judge([]), { ...next, obligations: d.obligations }).canClose).toBe(false);
+  }
+});
+
+test("R05 旧快照里混合的发言缺少用途，不按顺序或时间猜哪条是通知", () => {
+  const input = [request, delivery, notice, lateResponse];
+  const d = run(input, judge(input, deliver, notify, ack));
+  const old = { ...d.obligations[0], evidence: [ref(delivery), ref(notice), ref(lateResponse)] };
+  delete old.conclusion;
+  const s = snapshot(input, { obligations: [old] });
+  s.events[2].status = "superseded";
+  expect(run(input, judge(input), s).canClose).toBe(false);
+});
+
+test("R14 通知先到，迟到的验收按发生时间复核，重启只补验收也能消掉待核事件", () => {
+  const sent = { ...draft, kind: "receipt" as const, nativeId: "sent", actionRef: "send1",
+    state: "sent" as const, occurredAt: notice.occurredAt, receivedAt: notice.receivedAt };
+  for (const message of [notice, sent]) {
+    const first = [request, lateResponse, message];
+    const j = judge(first, change("promise"), ack, change("notify", message));
+    const waiting = run(first, j);
+    expect(waiting.canClose).toBe(false);
+    expect(waiting.pendingSeqs).toEqual([3]);
+    expect(waiting.obligations[0].progress).toBe("responded");
+    expect(waiting.obligations[0].evidence).toContainEqual(ref(message));
+    expect(run(first, j, snapshot(first, { obligations: waiting.obligations }))).toEqual(waiting);
+
+    const delayed = { ...delivery, receivedAt: message.receivedAt + 1000 };
+    const input = [...first, delayed];
+    const state = snapshot(input, { obligations: structuredClone(waiting.obligations), decidedSeq: 2 });
+    state.events = state.events.map(e => e.seq <= 2 ? { ...e, status: "processed" } : e);
+    const verify = judge([delayed], deliver);
+    const d = run(input, verify, state);
+    expect(d.canClose).toBe(true);
+    expect(d.pendingSeqs).toEqual([]);
+    expect(d.obligations).toHaveLength(1);
+    expect(d.obligations[0].progress).toBe("notified");
+    expect(d.obligations[0].evidence.filter(e => e.nativeId === message.nativeId)).toHaveLength(1);
+    expect(run([...input, message, delayed], verify, { ...state, obligations: d.obligations })).toEqual(d);
+  }
+});
+
+test("R14 待核通知过早、失效或跨版都不能抵销，另有更晚的普通回应也不行", () => {
+  const first = [request, notice, lateResponse];
+  const waiting = run(first, judge(first, change("promise"), notify, ack));
+  for (const mode of ["early", "superseded", "revoked", "newRev"] as const) {
+    const rev = mode === "newRev" ? 2 : 1;
+    const delayed = { ...delivery, rev, receivedAt: notice.receivedAt + 1000,
+      occurredAt: mode === "early" ? lateResponse.occurredAt : delivery.occurredAt };
+    const input = [request, mode === "revoked" ? { ...notice, unavailable: "revoked" as const } : notice,
+      lateResponse, delayed];
+    const state = snapshot(input, { obligations: waiting.obligations, rev });
+    if (mode === "superseded") state.events[1].status = "superseded";
+    const d = run(input, judge(input, deliver), state);
+    expect(d.obligations[0].progress).toBe("delivered");
+    expect(d.canClose).toBe(false);
+  }
+});
+
+test("R05 新修订撤回通知时，即使旧正文还在也要重核，补上新的正式通知才能结束", () => {
+  const input = [request, delivery, lateResponse, notice];
+  const original = run(input, judge(input, ack, deliver, notify));
+  const withdrawn = { ...notice, revision: "2", unavailable: "deleted" as const };
+  const changed = [...input, withdrawn];
+  const state = snapshot(changed, { obligations: original.obligations });
+  state.events = state.events.map(e => e.seq < 5 ? { ...e, status: "processed" } : e);
+  const d = run(changed, judge([]), state);
+  expect(d.obligations[0].progress).toBe("delivered");
+  expect(d.canClose).toBe(false);
+  const replacement = { ...notice, nativeId: "new-notice" };
+  const restored = snapshot([...changed, replacement], { obligations: d.obligations });
+  restored.events = restored.events.map(e => e.seq < 6 ? { ...e, status: "processed" } : e);
+  const fixed = run([...changed, replacement], judge([replacement], change("notify", replacement)), restored);
+  expect(fixed.canClose).toBe(true);
+  expect(fixed.obligations[0].evidence).toContainEqual(ref(replacement));
 });
