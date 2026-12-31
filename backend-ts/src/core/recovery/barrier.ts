@@ -32,7 +32,7 @@ export function lift(dir: string, epoch: string) {
 const durable: Record<string, string> = {
   grants: "id,action,state,updated_at,held", inbox: "id,state,received_at,key", journal: "id,kind,at,action",
   todos: "id,state,updated_at", jobs: "id,state,started_at,ended_at", source_events: "id,event_key,analysis,unavailable",
-  source_offsets: "stream_key,position_key,gap", matters: "id,state,rev,last_seq,decided_seq",
+  source_offsets: "stream_key,position_key,covered_through", matters: "id,state,rev,last_seq,decided_seq",
   deliveries: "delivery_id,rev,version,phase,attempt_id", delivery_effects: "effect_id,version,state",
   issues: "id,rev,status,job,updated_at", issue_handoffs: "key,body",
   meta: "key,value", sent: "action,chat,at", matter_sources: "native,account,forwarded",
@@ -70,7 +70,7 @@ export function protectEvidence(dir: string, stage: string) {
       if (!stat(saved)?.isFile()) throw stale();
       db.query("attach database ? as saved").run(saved);
       if (version(db, "main") > version(db, "saved")) throw stale();
-      for (const [table, fields] of Object.entries(durable)) {
+      for (const [table, columns] of Object.entries(durable)) {
         const current = db.query("select 1 from main.sqlite_master where type='table' and name=?").get(table);
         if (!current) {
           if (db.query("select 1 from saved.sqlite_master where type='table' and name=?").get(table) &&
@@ -81,6 +81,12 @@ export function protectEvidence(dir: string, stage: string) {
           if (db.query(`select 1 from main.${table} limit 1`).get()) throw stale();
           continue;
         }
+        // 只有两边同为旧结构才使用旧字段。position_key 已覆盖原始游标与缺页原因，不能比较脱敏后的原文。
+        const absent = (column: string) => ["main", "saved"].every(schema =>
+          !db!.query("select 1 from pragma_table_info(?,?) where name=?").get(table, schema, column));
+        const fields = table === "grants" && absent("held") ? "id,action,state,updated_at"
+          : table === "source_events" && version(db, "main") === 1 && absent("event_key")
+            ? "id,kind,origin,direction,occurred_at,received_at,analysis,unavailable" : columns;
         for (const [a, b] of [["main", "saved"], ["saved", "main"]])
           if (db.query(`select ${fields} from ${a}.${table} except select ${fields} from ${b}.${table} limit 1`).get()) throw stale();
       }
