@@ -124,8 +124,25 @@ for (const path of ["直接验收", "又只读补验", "主人点名补验", "�
     expect(reports()).toEqual([{ text }]);
     expect(cards()).toEqual([{ state: "card" }]);
     expect(b.world.effects()).toEqual([]);
+    if (path === "直接验收") {
+      // 业务接线要能从原件追到执行、批准和独立的沟通责任。验收成功没有代发。
+      const links = core.store.all("select entity_type,entity_id from matter_links where role='owner'");
+      for (const kind of ["inbox","todo","turn","job","attempt","delivery","session","issue","grant"])
+        expect(links.some(row => row.entity_type === kind)).toBe(true);
+      expect(core.store.get("select progress from matter_obligations")?.progress).toBe("delivered");
+      expect(core.store.get("select state from matter_outbox where purpose='draft'")?.state).toBe("awaiting");
+      expect(core.store.get("select state from matters")?.state).toBe("open");
+    }
     expect(core.gate.approve(2)).toBe(true);
     await b.pass(6);
     expect(b.world.effects()).toMatchObject([{ action: "send_message", args: { to: "孟浩", text: reply_text } }]);
+    if (path === "直接验收") {
+      core.tick();
+      expect(core.store.get("select progress from matter_obligations")?.progress).toBe("notified");
+      expect(core.store.get("select state from matters")?.state).toBe("closed");
+      core.tick();
+      expect(core.store.all("select * from source_events where kind='receipt'")).toHaveLength(1);
+      expect(b.world.effects()).toHaveLength(1);
+    }
   } finally { server.stop(true); await x.close(); }
 }, 25_000);
