@@ -37,7 +37,9 @@ function matterDetails(core: Core, versionOf: (value: unknown) => string) {
       const { matterId, rev, last_seq: total, decided_seq: read } = source;
       row.matterId = matterId;
       row.basisVersion = versionOf([matterId, rev, total, read, row.basis]);
-      row.evidenceSummary = total > read ? `共 ${total} 条记录，还有 ${total - read} 条待核对` : `已核对 ${read} 条记录`;
+      row.evidenceSummary = core.language === "en"
+        ? total > read ? `${total} records, ${total - read} pending` : `${read} reviewed`
+        : total > read ? `共 ${total} 条记录，还有 ${total - read} 条待核对` : `已核对 ${read} 条记录`;
     }
     for (const item of row.pending) {
       const stable = /^(?:action:A|grant:G)\d+$/.test(item.subjectKey);
