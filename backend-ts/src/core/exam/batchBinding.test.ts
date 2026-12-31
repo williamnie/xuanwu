@@ -155,3 +155,18 @@ test("同一合批包含两条实际归属不同账号的原件，即使登记�
   expect(await x.save("另一个账号", other)).toContain("没做");
   expect(x.db.all("select id from todos")).toEqual([]);
 });
+
+test("合批两项工作经工具提交相同说明，只替主人批准的那一项派工", async () => {
+  const x = await batch();
+  for (const [source,title] of [[x.a,"检查合同页"],[x.z,"检查图片页"]] as const) {
+    await x.track(source,title);
+    expect(await x.save(title,source)).toContain("待办");
+  }
+  for (const todo of ["T1","T2","T1"]) await x.use("job_code",{todo,task:"按原件修复页面"});
+  expect(x.core.gate.open().map(r=>r.todo).sort()).toEqual([1,2]);
+  expect(x.core.gate.approve(2)).toBe(true);
+  await b.settle();
+  expect(x.db.all("select todo from jobs")).toEqual([{todo:2}]);
+  expect(x.core.gate.row(1).state).toBe("card");
+  expect(x.linked("job")).toEqual([{id:"1",goal:"检查图片页"}]);
+});

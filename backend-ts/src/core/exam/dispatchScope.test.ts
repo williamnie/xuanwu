@@ -1,13 +1,11 @@
 import {expect,test} from "bun:test";
 import {bench} from "./bench.ts";
-import {buildTools} from "../tools.ts";
 
 test("同信两次派工文案相同，审批仍各归自己的 T；同 T 重提只一份",async()=>{
   const b=await bench();
   try{
-    await b.turn("other","发布甲和乙，各自确认");
-    const job=buildTools(b.core).find(t=>t.name==="job_code")!;
-    const send=async(id:number)=>job.execute(crypto.randomUUID(),{task:"发布",todo:"T"+id},undefined,undefined,undefined as never);
+    const turn=await b.turn("other","发布甲和乙，各自确认");
+    const send=(todo:number)=>b.core.gate.act("job_code",{task:"发布"},turn,{todo});
     const a=b.todo(false,"甲"),c=b.todo(false,"乙");
     await send(a);await send(c);await send(a);
     const cards=b.core.gate.open();
