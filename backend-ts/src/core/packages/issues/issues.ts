@@ -19,6 +19,7 @@ import { detailOf, type IssueRun, stepsOf } from "./runs.ts";
 import { archived } from "./archive.ts";
 import { nameOf, ownerReason, quota, type Wait, waiting } from "./quota.ts";
 import { manualDraft } from "./issueDraft.ts";
+import { conclude } from "./conclude.ts";
 
 export type { Issue, Status, Then } from "./book.ts";
 export type { ManualIssue } from "./issueDraft.ts";
@@ -245,7 +246,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     }
     for (const [key, { at, list }] of places) {
       const own = o.own(at.machine, at.project);
-      if (own) host!.tell(`主人自己的 ${own.who} 正在 ${at.project}${at.machine === here ? "" : `（${at.machine}）`} 里干活：${own.title}\n你给这个项目建的、还没做的：\n${list.map(one => `- ${line(one)}（${STATUS[one.status]}）`).join("\n")}\n用 look_sessions 对一下。是同一件就取消那个 issue，告诉主人；不是就直接结束，不用说`, `own:${own.id}:${key}`);
+      if (own) host!.tell(`主人自己的 ${own.who} 正在 ${at.project}${at.machine === here ? "" : `（${at.machine}）`} 里干活：${own.title}\n你给这个项目建的、还没做的：\n${list.map(one => `- ${line(one)}（${STATUS[one.status]}）`).join("\n")}\n用 look_sessions 核对。主人接手的跟进结果，不要取消或重复派。无关的不用说。`, `own:${own.id}:${key}`);
     }
   }
 
@@ -314,8 +315,6 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
     return { ok: true, silent: true, text: [...after.map(one => `${refOf(one.id)} ${STATUS[one.status]}${reason(one) ? `：${reason(one)}` : ""}`), ...stopped.map(result => result.text)].join("\n") };
   }
 
-  // —— 给人看的 ——
-
   const projectId = (bind: number | null) => bind && o.projects?.()?.get(bind).id || bind;
   const card = (one: Issue): BoardIssue => ({
     ...(one.todo && book.chat.owns(one) ? { todo: one.todo } : {}),
@@ -363,6 +362,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
 
   return {
     id: "issues",
+    concludeIssues: list => conclude(book, list),
     reportIssue: ref => { sync(); return typeof ref === "number" ? book.find(ref) : book.byJob(ref); },
     subjectIssues: () => { sync(); return book.live().map(one => ({ ...one, bind: projectId(one.bind) })); },
     changeIssueCurrent: (target, retry) => book.isCurrent(target, retry),
@@ -572,7 +572,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
           } catch (error) { if (error instanceof Refused) return { ok: false, text: `没${id ? "改" : "建"}：${error.message}` }; throw error; }
         } },
       { name: "move_issue", level: "change", levelOf, repeats: true, waits: true, mainOnly: true, own: () => true,
-        description: "挪 issue 的状态，可以一次几个。queued 开始排队，程序会照顺序派给代码 AI，你不用再派；只有主人说做才挪，别人提的、你自己想到的交上去会出卡。done 你对着验收标准验过了。needs_user 要主人拿主意。cancelled 不做了，在跑的会停；发现主人自己已经做了的也用它。triage 退回待定。",
+        description: "挪 issue 的状态，可以一次几个。queued 开始排队，程序会照顺序派给代码 AI，你不用再派。只有主人说做才挪。done 表示已验收，主人接手时核实结果，不重派。needs_user 要主人拿主意。cancelled 仅用于取消，在跑的会停。triage 退回待定。",
         params: Type.Object({ issues: Type.Array(Type.String(), { minItems: 1, maxItems: 200, description: "例如 [\"Issue #3\",\"Issue #5\"]" }), to: Type.Unsafe<Status>({ type: "string", enum: ["triage", "queued", "needs_user", "done", "cancelled"], description: "挪到哪" }), note: O("done 写怎么验的；做过一遍又挪回 queued 的写要补什么；needs_user 写要主人定什么；cancelled 写为什么") }),
         tidy: args => {
           const issues = [...new Set((args.issues as unknown[]).map(idOf))].sort((a, b) => a - b);

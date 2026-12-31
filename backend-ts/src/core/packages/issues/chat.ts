@@ -65,6 +65,10 @@ export class ChatBoard {
     return !!this.db.query("select 1 from chat_issues where issue=? and active=1").get(id);
   }
 
+  attached(one: Issue): boolean {
+    return !!this.db.query("select 1 from chat_issues where issue=? and delivery=? and detached=0").get(one.id, one.deliveryId);
+  }
+
   /** 主人从看板改过、取消或明确重排的，以看板为准。旧回执不能把它拖回去。 */
   detach(id: number): void {
     this.db.query("update chat_issues set detached=1,active=0 where issue=? and detached=0").run(id);

@@ -9,6 +9,7 @@ import { Gate, type ReallyAsked } from "./gate.ts";
 import type { Cause, Pending } from "./gateRows.ts";
 import { Inbox, type Letter } from "./inbox.ts";
 import { IssueReports } from "./issueReports.ts";
+import { IssueCompletion } from "./issueCompletion.ts";
 import { Jobs } from "./jobs.ts";
 import { Journal } from "./journal.ts";
 import { Memory } from "./memory.ts";
@@ -79,6 +80,7 @@ export class Core {
   readonly clock: Clock;
   readonly inbox: Inbox;
   readonly issueReports = new IssueReports(this);
+  readonly issueCompletion = new IssueCompletion(this);
   readonly journal: Journal;
   readonly memory: Memory;
   readonly skills: Skills;
@@ -322,6 +324,7 @@ export class Core {
     this.changes?.tick();
     this.effects?.tick();
     this.each(pack => pack.tick?.());
+    this.issueCompletion.tick(now);
     this.changed();
     this.sorting.kick();
     this.loop.kick();
@@ -419,6 +422,7 @@ export class Core {
   close(): void {
     if (this.dead) return;
     this.dead = true;
+    this.issueCompletion.close();
     this.delivery?.close();
     this.sessionTasks?.close();
     this.takeovers?.close();

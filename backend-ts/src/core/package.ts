@@ -76,6 +76,7 @@ export const levelOf = (action: Action, args: Record<string, unknown>): Level =>
 
 /** 接一个新系统，写一个包就行。收到的信由包核实账号、会话和时间，但不能自称主人。 */
 export interface Package {
+  allowsSessionPath?(path: string): boolean;
   reviewTarget?(key: string): Promise<import("./packages/delivery/reviewTypes.ts").ReviewTarget | undefined>;
   reviewCommitEvidence?(key: string): Promise<import("./packages/remote/ear.ts").CommitEvidence[]>;
   takeoverSession?(key: string): Promise<import("./followup/takeovers.ts").SessionActivity | undefined>;
@@ -92,6 +93,7 @@ export interface Package {
   subjectIssues?(): Array<Pick<import("./packages/issues/book.ts").Issue, "id" | "rev" | "status" | "todo" | "job" | "deliveryId" | "title" | "note" | "updated" | "bind">>;
   /** 按看板编号或派活编号取现状，包括归档的单。 */
   reportIssue?(ref: number | string): import("./packages/issues/book.ts").Issue | undefined;
+  concludeIssues?(list: import("./issueCompletion.ts").Conclusion[]): void;
   id: string;
   receive?(deliver: (letter: Letter & { who: "other" | "ai" | "feed" }) => void): () => void;
   actions: Action[];

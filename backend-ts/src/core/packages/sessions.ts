@@ -310,6 +310,7 @@ export function openSessions(options: SessionsOptions) {
     return { size, said };
   }
   return {
+    allowsSessionPath: (path: string) => !door.blocked(path),
     heard, daily, recent, title, busy, cut, /** 一段对话存在哪个文件里，不管是谁开的。 */ fileOf: (agent: string, id: string, cwd: string) => fileOf(agent, id, cwd, false), short: (path: string) => door.short(path),
     said: ({ agent, file }: Session, from: "head" | "tail" | "all", withImages = false) => file ? talk(agent, rows(part(file, from), agent), withImages) : [],
     /** 是主人自己开着聊的：不是 codex exec、claude -p、子 agent、玄武派的，也不是全程只有别的 AI 在叫它。 */
@@ -346,7 +347,7 @@ export function sessionsPackage(options: SessionsOptions): Package & Pick<Return
   const line = (one: Session) => `${NAMES[one.agent]} ${one.id.slice(0, 13)}｜${short(one.cwd)}｜${state(one)}｜${title(one)}`;
 
   return {
-    id: "sessions", fileOf,
+    id: "sessions", fileOf, allowsSessionPath: open.allowsSessionPath,
     working: () => recent(1).filter(busy).map(one => ({ id: one.id, who: NAMES[one.agent], cwd: one.cwd, title: title(one) })),
     worked: days => recent(days).map(one => ({ cwd: one.cwd, at: Math.max(one.promptAt, one.stopAt) })),
     now: () => ({ label: "主人自己的 AI 会话（他自己开的，不归你管，具体的用 look_sessions 看）", rows: recent(1).filter(one => one.file).slice(0, 6).map(line) }),

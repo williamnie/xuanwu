@@ -74,6 +74,8 @@ export class Loop {
       return mail;
     });
     if (id === undefined || handled) return said;
+    // 明确的结单不依赖模型额度，也不作为插话交给正在处理另一件事的模型。
+    if (!before && this.complete([store.get<Mail>("select * from inbox where id=?", id)!])) return said;
     const wake = () => {
       if (this.core.dead) return;
       this.retryAt = 0;
@@ -110,7 +112,26 @@ export class Loop {
     }
   }
 
+  private complete(mails: Mail[]): boolean {
+    const { inbox, store, clock, journal } = this.core;
+    const first = mails[0];
+    if (first.who !== "owner" || mails.length !== 1) return false;
+    const turn: Turn = { id: 0, from: first.who, name: first.name, channel: first.channel, followsUp: false,
+      mails, startedAt: clock.now(), did: [], tools: 0 };
+    const answer = this.core.issueCompletion.owner(turn);
+    if (answer === undefined) return false;
+    store.tx(() => {
+      turn.id = journal.newTurn(`#${first.id} ${first.name}`);
+      inbox.read([first.id]);
+      inbox.done([first.id]);
+      store.run("update conversation set turn=? where how='owner' and at=? and channel=? and text=?", turn.id, first.received_at, first.channel, first.body);
+      this.core.record("reply", answer, first.channel, turn);
+    });
+    return true;
+  }
+
   private async turn(mails: Mail[]): Promise<void> {
+    if (this.complete(mails)) return; // 恢复时可能有上次还没处理的主人消息。
     const { inbox, store, journal, clock, gate } = this.core;
     const first = mails[0];
     inbox.take(mails.map(mail => mail.id));

@@ -6,7 +6,7 @@ import type { ChangeFacts } from "./changeTypes.ts";
 type Read = { version: string; env: string; site?: string; job?: string };
 const reads = new WeakMap<Turn, Map<string, Read[]>>();
 const envNames = /(?:^|[^a-z0-9])(production|prod|live|staging|stage|preprod|dev|development|testing|test|qa|uat)(?=[^a-z0-9]|$)|正式(?:环境|站)?|生产环境|开发环境|测试环境|预发环境/gi;
-function environment(name: string) {
+export function environment(name: string) {
   const keys = name.toLowerCase().match(envNames)?.map(one => one.replace(/^[^a-z\u4e00-\u9fff]/, ""));
   const environments = new Set(keys?.map(key => /^(?:prod|live|正式|生产)/.test(key) ? "prod"
     : /^(?:stage|staging|预发|preprod)/.test(key) ? "stage" : /^(?:开发|dev)/.test(key) ? "dev" : /^(?:test|测试)/.test(key) ? "test" : key));
