@@ -32,3 +32,31 @@ test("常见写法的检查命令都认；看不出结果的照样不认", () =>
   for (const command of ["bun test --help", "bun test | tail", "bun test; true", "bun test || true", "echo ok && true", "cd app", "bun test && rm -rf x", "bash -lc 'bun test | tail -5'",
     "bun test $(cat x)", "bunx tsc --version", "npm run build", "npm install", "bun test > out.txt", "bunx tsc --init", "bun test # x"]) expect(testCommand(command), command).toBe(false);
 });
+
+test("点名了环境的禁令只管那个环境；同一个、说不清要上哪、笼统的都不上线", () => {
+  const scope = (words: string, task = words) => changeScope(task, words, "deploy").limit;
+  for (const words of ["部署到 dev，不要部署到生产", "先上 dev，别上线到正式环境", "发布到测试环境，生产环境不要部署", "部署到 dev，不要部署到 生产 和 预发",
+    "上 DEV，不允许发布到 prod", "只部署到 dev 不要部署到生产", "部署到 dev，不要部署到 dev 以外的环境"]) expect(scope(words), words).toBe("deploy");
+  for (const words of ["不要部署到 dev", "部署到 dev，不要部署到 dev", "部署到 dev，不要部署到  DEV 环境", "上生产环境，别上线到正式环境", "修好就上线，不要部署到生产",
+    "部署到 dev，不要上线", "部署到 dev，先别部署", "不要部署", "不要部署代码", "不要部署到远端", "上次部署到 dev 失败了，不要部署到生产",
+    "部署到 dev 和生产，不要部署到生产", "从 dev 分支合入，不要部署到生产", "部署到 dev 分支，不要部署到生产", "部署到生产，不要部署到 dev 以外的环境"]) expect(scope(words), words).toBe("push");
+});
+
+test("模型写的任务改不了主人的限制", () => {
+  expect(changeScope("更新首页，部署到 dev", "更新首页，不要部署到生产", "deploy").limit).toBe("push");
+  expect(changeScope("更新首页，部署到生产", "部署到 dev，不要部署到生产", "deploy").limit).toBe("push");
+  expect(changeScope("更新首页，部署到 staging", "部署到 dev，不要部署到生产", "deploy").limit).toBe("push");
+  expect(changeScope("更新首页，部署到 dev，不要部署到生产", "部署到生产", "deploy").limit).toBe("push");
+  expect(changeScope("更新首页，部署到 dev，不要部署到生产", "修好就上线", "deploy").limit).toBe("deploy");
+  expect(changeScope("更新首页并上线", "部署到 dev，不要部署到生产", "deploy").limit).toBe("deploy");
+  expect(changeScope("更新首页，部署到 dev，不要部署到生产", "", "deploy").limit).toBe("deploy");
+});
+
+test("“不提交”说的是产品行为时照常交付，单独说的和点明代码的才算", () => {
+  const scope = (task: string, words = "修好就上线", then = "deploy") => changeScope(task, words, then).limit;
+  expect(scope("改表单：名称为空时不提交，提示错误")).toBe("deploy");
+  expect(scope("按钮改成点两下不提交", "改好推上去", "push")).toBe("push");
+  for (const task of ["名称为空时，不提交，提示错误", "用户没填邮箱时不要提交，给出提示", "校验不过就不提交。", "点击取消后不提交", "如果表单为空，不要提交"]) expect(scope(task), task).toBe("deploy");
+  for (const words of ["不要提交", "修好导出但不要提交", "改好后先不要提交", "这次修改不要提交", "代码先不提交", "只改首页不要提交", "改完先不提交",
+    "名称为空时不要提交代码", "名称为空时不提交，提示错误。代码不要提交", "改表单 不要 commit", "不要提交到主分支"]) expect(scope(words, words), words).toBe("local");
+});
