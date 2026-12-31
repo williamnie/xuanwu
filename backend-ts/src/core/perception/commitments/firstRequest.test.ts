@@ -132,3 +132,51 @@ test("主人插话中断不能抢走补看预算；主人先办并拒绝旧委�
   b.core.inbox.done([owner]);
   expect(x.next()).toEqual([]);
 });
+
+test("R06 同一人在同一轮投来两封独立委托，不把后一封当成前一封的改口", async()=>{
+  const x=await setup();
+  const other=b.core.inbox.put({who:"other",sender:x.mail.sender!,name:x.mail.name,channel:x.mail.channel,body:"另外改文档"})!;
+  b.core.store.run("update inbox set route='wake' where id=?",other);
+  const mail=b.core.store.get<Mail>("select * from inbox where id=?",other)!;
+  const second=x.add(mail,x.fact("separate",mail.body));
+  x.mark();
+  x.api.markFirstRequests(b.core,mail,[second]);
+  b.core.inbox.take([other]);b.core.inbox.read([other]);
+  x.turn.mails.push(mail);
+  b.core.inbox.done([other]);
+  x.finish();
+  expect(x.next().map(m=>m.id)).toEqual([x.mail.id,other]);
+});
+
+test("R19 冷启动时未连上原账号，不读旧信也不丢补查，重连后只用原发件人",async()=>{
+  const x=await setup();
+  x.mark(); x.finish();
+  x.words.clear();
+  await b.reboot();
+  const {scanCommitments}=await import("./index.ts");
+  expect(x.next().some(m=>m.who==="other")).toBe(false);
+  expect(b.core.inbox.unfinished()).toBe(0);
+  x.words.set("m1",x.mail.body);
+  b.clock.set(b.clock.now()+60_000);
+  scanCommitments(b.core);scanCommitments(b.core);
+  const [mail]=x.next();
+  expect(mail).toMatchObject({id:x.mail.id,who:"other",sender:x.mail.sender});
+  expect(mail.note).toContain("首次委托");
+  b.core.inbox.take([mail.id]);b.core.inbox.read([mail.id]);
+  x.finish();
+  scanCommitments(b.core);
+  expect(x.next()).toEqual([]);
+});
+
+test("R07 暂时离线时主人全停，恢复之后不能把旧委托重新排入队列",async()=>{
+  const x=await setup();
+  x.mark();x.finish();
+  x.words.clear();
+  expect(x.next()).toEqual([]);
+  await b.core.pressStop("all");
+  x.words.set("m1",x.mail.body);
+  b.clock.set(b.clock.now()+60_000);
+  const {scanCommitments}=await import("./index.ts");
+  scanCommitments(b.core);
+  expect(x.next()).toEqual([]);
+});
