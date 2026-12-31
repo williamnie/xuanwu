@@ -492,6 +492,7 @@ function render() {
     state.projectOpenFor = null;
     state.projectQuery = "";
     state.snoozeMenu = null;
+    state.correctMenu = null;
   }
   // 另一件事的回复与待定卡并存时，允许在顶部切换；单边消失后清掉切换状态。
   const canSwitch = hasReply && !linkedCard && openCards.length > 0 && !state.quiet;
@@ -550,6 +551,7 @@ function render() {
   // 轻量状态文字
   const connLabel = { online: "在线", away: "离开了", connecting: "连接中", error: "没连上" }[state.conn.state] || "";
   const statusParts = [state.name + " · " + connLabel];
+  if (state.status.state_text) statusParts.push(state.status.state_text);
   if (state.quiet) statusParts.push(quietLabel());
   if (count) statusParts.push(`${count} 待定`);
   if (state.status.today) statusParts.push(`今天 ${state.status.today} 件`);
@@ -679,6 +681,207 @@ function makePromptQuote(text) {
 function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, canSwitch = false, openCount = 0 }) {
   const el = $("bubble");
   const nodes = [];
+  const PENDING_OPS_KEY = "xuanwu.s6.pending.v1";
+  const OVERSIZE_NOTICE_RE = /这一条太长，这个模型一次装不下|这个模型装不下|too long for this model|can[’']t hold a message/i;
+  const OVERSIZE_CLEARED_RE = /已重新排入\s*\d+\s*条超长消息|已取消\s*\d+\s*条超长消息|已放弃\s*\d+\s*条超长消息|Retrying\s+\d+\s+held messages|Discarded\s+\d+\s+held messages|^(?:取消超长消息|discard oversized messages)$/i;
+
+  function ensurePendingOps() {
+    if (state.pendingSubjectOps instanceof Map) return state.pendingSubjectOps;
+    const map = new Map();
+    if (typeof localStorage !== "undefined") {
+      try {
+        const saved = JSON.parse(localStorage.getItem(PENDING_OPS_KEY) || "[]");
+        if (Array.isArray(saved)) {
+          for (const entry of saved) {
+            if (entry && typeof entry.slot === "string" && typeof entry.requestId === "string" && typeof entry.subjectKey === "string") {
+              map.set(entry.slot, entry);
+            }
+          }
+        }
+      } catch {}
+    }
+    state.pendingSubjectOps = map;
+    return map;
+  }
+
+  function savePendingOps() {
+    if (typeof localStorage === "undefined") return;
+    try {
+      const rows = [...ensurePendingOps().values()];
+      if (rows.length) localStorage.setItem(PENDING_OPS_KEY, JSON.stringify(rows));
+      else localStorage.removeItem(PENDING_OPS_KEY);
+    } catch {}
+  }
+
+  async function refreshUnknownRows() {
+    try {
+      const raw = await go.call("UnknownActions");
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed?.rows)) state.unknownActions = parsed.rows;
+    } catch {}
+  }
+
+  async function refreshCorrectionRows() {
+    try {
+      const raw = await go.call("SessionCorrections");
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed?.rows)) state.sessionCorrections = parsed.rows;
+    } catch {}
+  }
+
+  function isEnglishPet() {
+    return /^en(?:-|$)/i.test(state.status?.language || state.language || "");
+  }
+
+  function isOversizeRetryAvailable() {
+    if (state.conn?.state !== "online") return false;
+    const msgs = recentMessages(12);
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const text = String(msgs[i]?.text || "");
+      if (OVERSIZE_CLEARED_RE.test(text.trim())) return false;
+      if (OVERSIZE_NOTICE_RE.test(text)) return true;
+    }
+    return false;
+  }
+
+  function makeOversizeActionChips() {
+    const en = isEnglishPet();
+    const makeCommandChip = (key, label, command, failText, opts) => {
+      const btn = makeChip(label, opts);
+      btn.onclick = () => panelAction(key, failText, async () => {
+        if (state.conn?.state !== "online") throw new Error(en ? "Reconnect to Xuanwu and try again" : "连上玄武再试");
+        await go.call("Say", command, "", "");
+        await loadFeed();
+      });
+      return btn;
+    };
+    return [
+      makeCommandChip(
+        "retry-held",
+        en ? "Retry oversized messages" : "重试超长消息",
+        en ? "retry oversized messages" : "重试超长消息",
+        en ? "Could not retry oversized messages" : "重试超长消息失败",
+        { primary: true },
+      ),
+      makeCommandChip(
+        "discard-held",
+        en ? "Discard oversized messages" : "取消超长消息",
+        en ? "discard oversized messages" : "取消超长消息",
+        en ? "Could not discard oversized messages" : "取消超长消息失败",
+      ),
+    ];
+  }
+
+  function parseReceipt(raw) {
+    if (!raw || typeof raw !== "string") return {};
+    try { return JSON.parse(raw) || {}; } catch { return {}; }
+  }
+
+  function isTerminalError(err) {
+    return /HTTP 4(?!08)\d\d|已经变化|已经变了|已经不在了|已处理|不支持|无效|无权/i.test(String(err?.message || err));
+  }
+
+  function isConflictError(err) {
+    return /HTTP 409|已经变化|已经变了|已经不在了|已处理/i.test(String(err?.message || err));
+  }
+
+  async function checkPendingOp(slot, close = false, onApplied) {
+    const map = ensurePendingOps();
+    const entry = map.get(slot);
+    if (!entry) return false;
+    if (state.conn?.state !== "online") throw new Error("连上玄武再试");
+    const raw = close
+      ? await go.call("CloseUnreceived", entry.subjectKey, entry.requestId)
+      : await go.call("ReviewReceipt", entry.requestId);
+    const receipt = parseReceipt(raw);
+    if (!close && receipt.state === "missing" && receipt.requestId === entry.requestId) {
+      entry.missing = true;
+      savePendingOps();
+      render();
+      return false;
+    }
+    if (receipt.requestId === entry.requestId && receipt.subjectKey === entry.subjectKey && (receipt.state === "applied" || receipt.state === "rejected")) {
+      map.delete(slot);
+      savePendingOps();
+      if (receipt.state === "applied") {
+        await onApplied?.(receipt);
+        await loadFeed();
+        return true;
+      }
+      render();
+      return false;
+    }
+    throw new Error("还没确认这次请求的结果，可以再查。");
+  }
+
+  async function runSubjectOp({ slot, subjectKey, version, callFn, onApplied, onConflict }) {
+    if (state.conn?.state !== "online") throw new Error("连上玄武再试");
+    const map = ensurePendingOps();
+    if (map.has(slot)) {
+      return await checkPendingOp(slot, false, onApplied);
+    }
+    const requestId = newMessageId();
+    map.set(slot, { slot, subjectKey, version, requestId, missing: false });
+    savePendingOps();
+    try {
+      const receipt = parseReceipt(await callFn(requestId));
+      if (receipt.state === "rejected") {
+        map.delete(slot);
+        savePendingOps();
+        if (receipt.status === 409 || isConflictError(receipt.reason)) await onConflict?.();
+        throw new Error(receipt.reason || "操作未受理");
+      }
+      if (receipt.state && receipt.state !== "applied") {
+        throw new Error("还没确认这次请求的结果，可以再查。");
+      }
+      map.delete(slot);
+      savePendingOps();
+      await onApplied?.(receipt);
+      await loadFeed();
+      return true;
+    } catch (err) {
+      if (isTerminalError(err)) {
+        map.delete(slot);
+        savePendingOps();
+        if (isConflictError(err)) await onConflict?.();
+      }
+      throw err;
+    }
+  }
+
+  function appendPendingReceiptChips(container, panelKey, slot, onApplied) {
+    const entry = ensurePendingOps().get(slot);
+    if (!entry) return false;
+    const checkBtn = makeChip("查这次请求");
+    checkBtn.onclick = () => panelAction(panelKey, "核对请求失败", async () => {
+      await checkPendingOp(slot, false, onApplied);
+    });
+    container.append(checkBtn);
+    if (entry.missing) {
+      const closeBtn = makeChip("撤回未收到的请求");
+      closeBtn.onclick = () => panelAction(panelKey, "撤回请求失败", async () => {
+        await checkPendingOp(slot, true, onApplied);
+      });
+      container.append(closeBtn);
+    }
+    return true;
+  }
+
+  function validDecisionForCard(card, decision, requireSessionKey = false) {
+    if (!card || !decision || typeof decision.subjectKey !== "string" || !decision.subjectKey || typeof decision.version !== "string" || !decision.version) {
+      return false;
+    }
+    if (requireSessionKey && decision.subjectKey !== "card:" + card.id) return false;
+    if (card.decisionId && decision.decisionId !== card.decisionId) return false;
+    return true;
+  }
+
+  function validCardMenu(menu, card, requireSessionKey = false) {
+    return !!menu
+      && menu.cardId === card.id
+      && menu.updatedAt === card.updated_at
+      && validDecisionForCard(card, menu.data?.decision, requireSessionKey);
+  }
 
   if (mode === "thinking") {
     nodes.push(makeTopBar("ask", state.name, "正在处理", { onClose: collapseAll }));
@@ -688,7 +891,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     const head = nodes.length;
     const th = document.createElement("div");
     th.className = "b-thinking";
-    th.textContent = "正在思考…";
+    th.textContent = state.status?.state_text || "正在思考…";
     nodes.push(th);
     fillPanel(el, nodes, head);
     return;
@@ -719,9 +922,15 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     body.className = "b-body b-reply";
     renderMarkdown(body, activeReply.text, true);
     nodes.push(body);
+    if (OVERSIZE_NOTICE_RE.test(String(activeReply.text || "")) || isOversizeRetryAvailable()) {
+      const actions = document.createElement("div");
+      actions.className = "chips";
+      actions.append(...makeOversizeActionChips());
+      nodes.push(actions);
+    }
     // 新回复先看开头，同一条在刷新时保留读到的位置。
     const previous = el.querySelector(".b-scroll");
-    const top = previous?.dataset.reply === activeReply.id ? previous.scrollTop : 0;
+    const top = previous && activeReply.id && previous.dataset.reply === activeReply.id ? previous.scrollTop : 0;
     const scroll = fillPanel(el, nodes, head);
     scroll.dataset.reply = activeReply.id;
     scroll.scrollTop = top;
@@ -732,6 +941,18 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     nodes.push(makeTopBar("ok", "最近对话", "", {
       onClose: () => { state.historyOpen = false; state.todayTodos = []; state.todayTicket++; render(); },
     }));
+    if (isOversizeRetryAvailable()) {
+      const heldBox = document.createElement("div");
+      heldBox.className = "hist-item";
+      const heldTitle = document.createElement("div");
+      heldTitle.className = "hist-n";
+      heldTitle.textContent = isEnglishPet() ? "Oversized message held unread" : "有超长消息暂存未读";
+      const heldActions = document.createElement("div");
+      heldActions.className = "chips";
+      heldActions.append(...makeOversizeActionChips());
+      heldBox.append(heldTitle, heldActions);
+      nodes.push(heldBox);
+    }
     if (state.conn.state === "online" && state.todayTodos.length) {
       const today = document.createElement("div");
       today.className = "hist-item";
@@ -755,28 +976,59 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
       title.className = "hist-n";
       title.textContent = "正在核对";
       box.append(title);
-      for (const row of unknowns.slice(0, 12)) {
+      const appendUnknownRow = (host, row) => {
         const line = document.createElement("div");
         line.className = "hist-a";
         const tag = row.disposition === "folded" ? " · 已收起" : row.disposition === "handled" ? " · 你已手动处理" : "";
         line.textContent = `${row.ref} ${row.title}${tag}`;
         const actions = document.createElement("div");
         actions.className = "chips";
-        const actUnknown = (label, reason) => {
-          const btn = makeChip(label);
-          btn.onclick = () => panelAction("unknown", "核对状态更新失败", async () => {
-            await go.call("AckUnknown", row.subjectKey, row.version, newMessageId(), reason);
-            row.disposition = reason;
-            await loadFeed();
-          });
-          return btn;
+        const slot = `unknown:${row.subjectKey}`;
+        const applyUnknown = async (receipt, fallbackReason) => {
+          const next = receipt?.result;
+          if (next && typeof next === "object") {
+            if (typeof next.version === "string" && next.version) row.version = next.version;
+            if (typeof next.disposition === "string" && next.disposition) row.disposition = next.disposition;
+          } else if (fallbackReason) {
+            row.disposition = fallbackReason;
+          }
+          await refreshUnknownRows();
         };
-        if (row.disposition === "open") {
-          actions.append(actUnknown("收起", "folded"), actUnknown("我已处理", "handled"));
-        } else {
-          actions.append(actUnknown("放回核对", "open"));
+        if (!appendPendingReceiptChips(actions, "unknown", slot, (receipt) => applyUnknown(receipt))) {
+          const actUnknown = (label, reason) => {
+            const btn = makeChip(label);
+            btn.onclick = () => panelAction("unknown", "核对状态更新失败", async () => {
+              await runSubjectOp({
+                slot,
+                subjectKey: row.subjectKey,
+                version: row.version,
+                callFn: (requestId) => go.call("AckUnknown", row.subjectKey, row.version, requestId, reason),
+                onApplied: (receipt) => applyUnknown(receipt, reason),
+                onConflict: async () => { await refreshUnknownRows(); await loadFeed(); },
+              });
+            });
+            return btn;
+          };
+          if (row.disposition === "open") {
+            actions.append(actUnknown("收起", "folded"), actUnknown("我已处理", "handled"));
+          } else {
+            actions.append(actUnknown("放回核对", "open"));
+          }
         }
-        box.append(line, actions);
+        host.append(line, actions);
+      };
+      const openUnknowns = unknowns.filter((row) => row.disposition === "open").slice(0, 12);
+      const quietUnknowns = unknowns.filter((row) => row.disposition !== "open").slice(0, 12);
+      for (const row of openUnknowns) appendUnknownRow(box, row);
+      if (quietUnknowns.length) {
+        const details = document.createElement("details");
+        details.className = "hist-quiet";
+        const summary = document.createElement("summary");
+        summary.className = "b-meta";
+        summary.textContent = `已收起或已处理（${quietUnknowns.length}）`;
+        details.append(summary);
+        for (const row of quietUnknowns) appendUnknownRow(details, row);
+        box.append(details);
       }
       nodes.push(box);
     }
@@ -795,13 +1047,27 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
         line.textContent = `${row.title || row.subjectKey} · ${reasonText[row.reason] || row.reason}`;
         const actions = document.createElement("div");
         actions.className = "chips";
-        const undo = makeChip("撤销");
-        undo.onclick = () => panelAction("correct", "撤销失败", async () => {
-          await go.call("CorrectSession", row.subjectKey, row.version, newMessageId(), "undo");
-          state.sessionCorrections = (state.sessionCorrections || []).filter((one) => one.subjectKey !== row.subjectKey);
-          await loadFeed();
-        });
-        actions.append(undo);
+        const slot = `correct-undo:${row.subjectKey}::${row.version}`;
+        const applyUndo = async () => {
+          state.sessionCorrections = (state.sessionCorrections || []).filter(
+            (one) => !(one.subjectKey === row.subjectKey && one.version === row.version),
+          );
+          await refreshCorrectionRows();
+        };
+        if (!appendPendingReceiptChips(actions, "correct", slot, applyUndo)) {
+          const undo = makeChip("撤销");
+          undo.onclick = () => panelAction("correct", "撤销失败", async () => {
+            await runSubjectOp({
+              slot,
+              subjectKey: row.subjectKey,
+              version: row.version,
+              callFn: (requestId) => go.call("CorrectSession", row.subjectKey, row.version, requestId, "undo"),
+              onApplied: applyUndo,
+              onConflict: async () => { await refreshCorrectionRows(); await loadFeed(); },
+            });
+          });
+          actions.append(undo);
+        }
         box.append(line, actions);
       }
       nodes.push(box);
@@ -825,7 +1091,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
       }
     }
     const followups = [...state.items.values()].filter((item) => item.type === "card" && ["followup", "delivery_next"].includes(item.card.intent)).slice(-8);
-    for (const { card } of followups) {
+    const makeFollowupItem = (card) => {
       const item = document.createElement("div");
       item.className = "hist-item";
       const title = document.createElement("div");
@@ -846,7 +1112,19 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
         actions.append(btn);
       }
       item.append(actions);
-      nodes.push(item);
+      return item;
+    };
+    const latestFollowups = followups.slice(-2);
+    const olderFollowups = followups.slice(0, Math.max(0, followups.length - 2));
+    for (const { card } of latestFollowups) nodes.push(makeFollowupItem(card));
+    if (olderFollowups.length) {
+      const moreFollowups = document.createElement("details");
+      moreFollowups.className = "hist-item hist-quiet";
+      const summary = document.createElement("summary");
+      summary.className = "b-meta";
+      summary.textContent = `更多跟进（${olderFollowups.length}）`;
+      moreFollowups.append(summary, ...olderFollowups.map(({ card }) => makeFollowupItem(card)));
+      nodes.push(moreFollowups);
     }
     const msgs = [...recentMessages(10), ...state.noticeLog.map((n) => ({ ...n, role: "notice" }))]
       .sort((a, b) => (a.at || "").localeCompare(b.at || ""))
@@ -1022,13 +1300,20 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
   const chips = document.createElement("div");
   chips.className = "chips";
   if (pending.kind === "decide" && !isCountdown(pending) && state.status.subjects_version) {
+    if (state.snoozeMenu && !validCardMenu(state.snoozeMenu, pending, false)) state.snoozeMenu = null;
+    if (state.correctMenu && !validCardMenu(state.correctMenu, pending, true)) state.correctMenu = null;
     const snooze = makeChip("稍后");
     snooze.onclick = () => {
       if (state.snoozeMenu?.cardId === pending.id) { state.snoozeMenu = null; render(); return; }
       state.correctMenu = null;
-      void panelAction("snooze", "不能稍后", async () => {
+      return panelAction("snooze", "不能稍后", async () => {
         const data = JSON.parse(await go.call("SnoozeOptions", pending.id));
-        if (state.cursor === pending.id) { state.snoozeMenu = { cardId: pending.id, data, ids: new Map() }; render(); }
+        if (!validDecisionForCard(pending, data?.decision, false)) {
+          state.snoozeMenu = null;
+          await loadFeed();
+          throw new Error("这张提醒已经变了，已刷新最新状态");
+        }
+        if (state.cursor === pending.id) { state.snoozeMenu = { cardId: pending.id, updatedAt: pending.updated_at, data }; render(); }
       });
     };
     const menu = document.createElement("div");
@@ -1041,37 +1326,68 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
       correctBtn.onclick = () => {
         if (state.correctMenu?.cardId === pending.id) { state.correctMenu = null; render(); return; }
         state.snoozeMenu = null;
-        void panelAction("correct", "不能处理会话提醒", async () => {
+        return panelAction("correct", "不能处理会话提醒", async () => {
           const data = JSON.parse(await go.call("SnoozeOptions", pending.id));
-          if (state.cursor === pending.id) { state.correctMenu = { cardId: pending.id, data, ids: new Map() }; render(); }
+          if (!validDecisionForCard(pending, data?.decision, true)) {
+            state.correctMenu = null;
+            await loadFeed();
+            throw new Error("这张提醒已经变了，已刷新最新状态");
+          }
+          if (state.cursor === pending.id) { state.correctMenu = { cardId: pending.id, updatedAt: pending.updated_at, data }; render(); }
         });
       };
       menu.append(correctBtn);
     }
     const current = state.snoozeMenu;
-    if (current?.cardId === pending.id) for (const option of current.data.choices ?? []) {
-      const button = makeChip(option.label);
-      button.onclick = () => panelAction("snooze", "没能稍后", async () => {
-        const one = current.data.decision, id = current.ids.get(option.id) ?? newMessageId();
-        current.ids.set(option.id, id);
-        await go.call("Snooze", one.subjectKey, one.version, id, option.until);
-        state.snoozeMenu = null;
-        await loadFeed();
-      });
-      menu.append(button);
+    if (validCardMenu(current, pending, false)) {
+      const one = current.data.decision;
+      const slot = `snooze:${one.subjectKey}::${one.version}`;
+      if (!appendPendingReceiptChips(menu, "snooze", slot, () => { state.snoozeMenu = null; })) {
+        for (const option of current.data.choices ?? []) {
+          const button = makeChip(option.label);
+          button.onclick = () => panelAction("snooze", "没能稍后", async () => {
+            if (!validCardMenu(state.snoozeMenu, pending, false)) {
+              state.snoozeMenu = null;
+              await loadFeed();
+              throw new Error("这张提醒已经变了，已刷新最新状态");
+            }
+            await runSubjectOp({
+              slot,
+              subjectKey: one.subjectKey,
+              version: one.version,
+              callFn: (requestId) => go.call("Snooze", one.subjectKey, one.version, requestId, option.until),
+              onApplied: () => { state.snoozeMenu = null; },
+              onConflict: async () => { state.snoozeMenu = null; await loadFeed(); },
+            });
+          });
+          menu.append(button);
+        }
+      }
     }
     const correcting = state.correctMenu;
-    if (canCorrect && correcting?.cardId === pending.id) {
-      for (const [reason, label] of [["delegate", "交给玄武"], ["handled", "我已处理"], ["unneeded", "不需要跟进"], ["notMine", "不是我的事"], ["ignore", "忽略会话"]]) {
-        const button = makeChip(label);
-        button.onclick = () => panelAction("correct", "处理会话提醒失败", async () => {
-          const one = correcting.data.decision, id = correcting.ids.get(reason) ?? newMessageId();
-          correcting.ids.set(reason, id);
-          await go.call("CorrectSession", one.subjectKey, one.version, id, reason);
-          state.correctMenu = null;
-          await loadFeed();
-        });
-        menu.append(button);
+    if (canCorrect && validCardMenu(correcting, pending, true)) {
+      const one = correcting.data.decision;
+      const slot = `correct:${one.subjectKey}::${one.version}`;
+      if (!appendPendingReceiptChips(menu, "correct", slot, () => { state.correctMenu = null; })) {
+        for (const [reason, label] of [["delegate", "交给玄武"], ["handled", "我已处理"], ["unneeded", "不需要跟进"], ["notMine", "不是我的事"], ["ignore", "忽略会话"]]) {
+          const button = makeChip(label);
+          button.onclick = () => panelAction("correct", "处理会话提醒失败", async () => {
+            if (!validCardMenu(state.correctMenu, pending, true)) {
+              state.correctMenu = null;
+              await loadFeed();
+              throw new Error("这张提醒已经变了，已刷新最新状态");
+            }
+            await runSubjectOp({
+              slot,
+              subjectKey: one.subjectKey,
+              version: one.version,
+              callFn: (requestId) => go.call("CorrectSession", one.subjectKey, one.version, requestId, reason),
+              onApplied: () => { state.correctMenu = null; },
+              onConflict: async () => { state.correctMenu = null; await loadFeed(); },
+            });
+          });
+          menu.append(button);
+        }
       }
     }
     nodes.push(menu);
@@ -1574,6 +1890,19 @@ async function loadFeed() {
     for (const it of page.items) noteSaid(it);
     state.status = page.status || state.status;
     state.errors.delete("feed");
+    if (state.historyOpen && state.conn.state === "online") {
+      const ticket = state.todayTicket;
+      go.call("UnknownActions").then((raw) => {
+        if (!state.historyOpen || ticket !== state.todayTicket) return;
+        const { rows } = JSON.parse(raw);
+        if (Array.isArray(rows)) { state.unknownActions = rows; render(); }
+      }).catch(() => {});
+      go.call("SessionCorrections").then((raw) => {
+        if (!state.historyOpen || ticket !== state.todayTicket) return;
+        const { rows } = JSON.parse(raw);
+        if (Array.isArray(rows)) { state.sessionCorrections = rows; render(); }
+      }).catch(() => {});
+    }
   } catch (err) {
     reportError("feed", "加载待办失败", err, true);
   }
@@ -1778,6 +2107,8 @@ async function decideCard(card, decision, { reason = "", instruction = "", choic
     state.switchOpenFor = null;
     state.projectOpenFor = null;
     state.projectQuery = "";
+    state.snoozeMenu = null;
+    state.correctMenu = null;
     state.rejectingFor = null;
     state.moreOpenFor = null;
     state.cursor = null;
@@ -2131,6 +2462,8 @@ function step(delta) {
   state.collapsed = false;
   state.cursor = next.id;
   state.switchOpenFor = null;
+  state.snoozeMenu = null;
+  state.correctMenu = null;
   render();
 }
 
@@ -2139,6 +2472,8 @@ function collapseAll() {
   state.dockOpen = false;
   state.quietOpen = false;
   state.moreOpenFor = null;
+  state.snoozeMenu = null;
+  state.correctMenu = null;
   state.toolsOpen = false;
   state.skinOpen = false;
   state.historyOpen = false;

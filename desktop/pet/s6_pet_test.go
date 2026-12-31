@@ -67,3 +67,42 @@ func TestPetUnknownActionsAndSessionCorrectionsBridge(t *testing.T) {
 		t.Fatalf("unexpected correctSession payload: %#v", posts[1])
 	}
 }
+
+func TestPetSubjectMutationClassifies4xxConflictVsTransientError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["version"] == "stale" {
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "核对进度已经变化，请刷新后再看。"})
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "中枢繁忙"})
+	}))
+	defer server.Close()
+	hub := newHub()
+	hub.cfg = deviceConfig{Hub: server.URL, Token: "fixture"}
+	previous := app.hub
+	app.hub = hub
+	defer func() { app.hub = previous }()
+
+	pet := Pet{}
+	raw, err := pet.AckUnknown(context.Background(), "action:A108", "stale", "req-409", "open")
+	if err != nil {
+		t.Fatalf("HTTP 409 应返回明确 rejected 回执以便前端清理待查状态并刷新，实际报错: %v", err)
+	}
+	var receipt map[string]any
+	if err := json.Unmarshal([]byte(raw), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt["state"] != "rejected" || receipt["requestId"] != "req-409" || receipt["status"] != float64(http.StatusConflict) {
+		t.Fatalf("unexpected rejected receipt: %#v", receipt)
+	}
+
+	if _, err := pet.CorrectSession(context.Background(), "card:session-1", "v1", "req-503", "undo"); err == nil {
+		t.Fatal("HTTP 503 必须返回错误，保留原 requestId 供查回执")
+	}
+}

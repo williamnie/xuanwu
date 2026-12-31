@@ -752,4 +752,10 @@ const Map<String, String> stringsZh = {
   'm.s6.unknown_quiet_toggle': '已收起或已处理（{n}）',
   'm.s6.decision_refreshed': '这件事已在其他设备处理或更新，已刷新最新状态',
   'm.s6.evidence_summary': '依据摘要',
+  'm.s6.held_oversize_hint': '有超长消息暂存未读',
+  'm.s6.retry_held_btn': '重试超长消息',
+  'm.s6.retry_held_command': '重试超长消息',
+  'm.s6.discard_held_btn': '取消超长消息',
+  'm.s6.discard_held_command': '取消超长消息',
+  'm.s6.running_group_title': '后台进行中 · {n} 项',
 };

@@ -84,6 +84,11 @@ class _SessionGroup {
   final sessions = <CardItem>[];
 }
 
+class _RunningGroup {
+  _RunningGroup(this.items);
+  final List<CardItem> items;
+}
+
 /// 动态：会话在问你的在最前，其次在跑，其余按新到旧；今天不加分隔，更早的按天加「昨天」「11月7日」。
 List<_FlowRow> _feedRows(ThreadController model) {
   int lane(Object item) => switch (item) {
@@ -138,9 +143,21 @@ List<_FlowRow> _streamRows(
   List<FactNoticeEntry> factNotices,
 ) {
   final rawEntries = <(Object, DateTime)>[];
+  final visibleRunning = <CardItem>[];
+  final completedSessionsByProject = <String, List<CardItem>>{};
   for (final item in model.feed.items) {
     if (model.locallyHidden(item) ||
         (item is CardItem && (item.card.isCountdown || model.isSupersededDecision(item.card)))) {
+      continue;
+    }
+    if (item is CardItem && item.card.kind == CardKind.running) {
+      visibleRunning.add(item);
+      continue;
+    }
+    if (item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.delivered) {
+      final project = item.card.sessionProject;
+      final label = project == null || project.isEmpty ? tr('m.features.thread.thread_flow.5') : project;
+      (completedSessionsByProject[label] ??= <CardItem>[]).add(item);
       continue;
     }
     final at = item.atTime.toLocal();
@@ -151,6 +168,23 @@ List<_FlowRow> _streamRows(
       }
     }
     rawEntries.add((item, at));
+  }
+  // 3 项及以上后台在跑卡在单流中收拢成单行可展开摘要，避免常驻卡淹没对话。
+  if (visibleRunning.length >= 3) {
+    visibleRunning.sort((a, b) => b.atTime.compareTo(a.atTime));
+    rawEntries.add((_RunningGroup(visibleRunning), visibleRunning.first.atTime.toLocal()));
+  } else {
+    for (final item in visibleRunning) rawEntries.add((item, item.atTime.toLocal()));
+  }
+  // 同项目 2 个及以上已完成的 Agent 会话合并成一组，减少流内常驻卡。
+  for (final entry in completedSessionsByProject.entries) {
+    final list = entry.value..sort((a, b) => b.atTime.compareTo(a.atTime));
+    if (list.length >= 2) {
+      final group = _SessionGroup(entry.key)..sessions.addAll(list);
+      rawEntries.add((group, list.first.atTime.toLocal()));
+    } else {
+      rawEntries.add((list.single, list.single.atTime.toLocal()));
+    }
   }
   for (final notice in factNotices) {
     rawEntries.add((notice, notice.at.toLocal()));
@@ -412,6 +446,12 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
           ),
         ),
       ),
+      _RunningGroup() => _RunningTasksGroup(
+        group: item,
+        expanded: widget.expanded.contains('group:running'),
+        toggle: () => widget.onToggle?.call('group:running'),
+        buildItem: _work,
+      ),
       _SessionGroup() => _ProjectSessions(
         group: item,
         expanded: widget.expanded.contains('group:${item.project}'),
@@ -468,6 +508,8 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
     return Padding(
       key: item is FeedItem
           ? ValueKey(item.id)
+          : item is _RunningGroup
+          ? const ValueKey('group:running')
           : item is _SessionGroup
           ? ValueKey('group:${item.project}')
           : ObjectKey(item),
@@ -1047,6 +1089,69 @@ class _ProjectSessions extends StatelessWidget {
               ),
         ],
       ),
+    );
+  }
+}
+
+class _RunningTasksGroup extends StatelessWidget {
+  const _RunningTasksGroup({
+    required this.group,
+    required this.expanded,
+    required this.toggle,
+    required this.buildItem,
+  });
+
+  final _RunningGroup group;
+  final bool expanded;
+  final VoidCallback toggle;
+  final Widget Function(CardItem) buildItem;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        XwCard(
+          key: const ValueKey('stream-running-group'),
+          padding: const EdgeInsets.symmetric(horizontal: XwSpace.cardPad, vertical: XwSpace.gap / 2),
+          child: Semantics(
+            button: true,
+            expanded: expanded,
+            child: InkWell(
+              onTap: toggle,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: XwSize.touch),
+                child: Row(
+                  children: [
+                    Icon(Icons.sync_rounded, size: 18, color: p.run),
+                    const SizedBox(width: XwSpace.gap),
+                    Expanded(
+                      child: Text(
+                        tr('m.s6.running_group_title', {'n': group.items.length}),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w600),
+                      ),
+                    ),
+                    Icon(
+                      expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                      color: p.tx3,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (expanded) ...[
+          const SizedBox(height: XwSpace.gap / 2),
+          for (final item in group.items) ...[
+            buildItem(item),
+            const SizedBox(height: XwSpace.gap / 2),
+          ],
+        ],
+      ],
     );
   }
 }

@@ -59,8 +59,19 @@ class _SessionCorrectionSheet extends ConsumerStatefulWidget {
 }
 
 class _SessionCorrectionSheetState extends ConsumerState<_SessionCorrectionSheet> {
-  String? _error, _missingId;
+  String? _error, _missingId, _restoredSlot;
   bool _busy = false, _pending = false;
+
+  Future<void> _restorePending(_SessionDecision decision) async {
+    final slot = '${decision.subjectKey}::${decision.version}';
+    if (_restoredSlot == slot) return;
+    _restoredSlot = slot;
+    final actions = ref.read(s6SubjectActionsProvider);
+    if (actions == null) return;
+    final existing = await actions.pending(decision.subjectKey, slot: decision.version);
+    if (!mounted || existing == null) return;
+    setState(() => _pending = true);
+  }
 
   Future<void> _submit(
     _SessionDecision decision,
@@ -74,10 +85,10 @@ class _SessionCorrectionSheetState extends ConsumerState<_SessionCorrectionSheet
       _error = null;
     });
     try {
-      final hasPending = _pending || await actions.pending(decision.subjectKey) != null;
+      final hasPending = _pending || await actions.pending(decision.subjectKey, slot: decision.version) != null;
       final done = hasPending
-          ? await actions.lookup(decision.subjectKey, closeId: closeId)
-          : await actions.correctSession(decision.subjectKey, decision.version, reason!);
+          ? await actions.lookup(decision.subjectKey, slot: decision.version, closeId: closeId)
+          : await actions.correctSession(decision.subjectKey, decision.version, reason!, slot: decision.version);
       if (!mounted) return;
       if (done == true) {
         widget.onCorrected?.call();
@@ -97,7 +108,7 @@ class _SessionCorrectionSheetState extends ConsumerState<_SessionCorrectionSheet
         _error = tr('m.subject_review.missing');
       });
     } catch (error) {
-      final pending = await actions.pending(decision.subjectKey).then((id) => id != null, onError: (Object _) => true);
+      final pending = await actions.pending(decision.subjectKey, slot: decision.version).then((id) => id != null, onError: (Object _) => true);
       if (mounted) {
         setState(() {
           _pending = pending;
@@ -127,6 +138,9 @@ class _SessionCorrectionSheetState extends ConsumerState<_SessionCorrectionSheet
         if (decision == null) {
           return Text(tr('m.data.hub_client.6'), style: xwText(XwText.sub, color: p.tx2));
         }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _restorePending(decision);
+        });
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: XwSpace.gap,
@@ -172,6 +186,30 @@ class _UnknownActionsTabViewState extends ConsumerState<UnknownActionsTabView> {
   final _pendingKeys = <String>{};
   final _missingIds = <String, String?>{};
   final _errors = <String, String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _restorePending();
+  }
+
+  @override
+  void didUpdateWidget(covariant UnknownActionsTabView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.rows != widget.rows) _restorePending();
+  }
+
+  Future<void> _restorePending() async {
+    final actions = ref.read(s6SubjectActionsProvider);
+    if (actions == null) return;
+    final restored = <String>{};
+    for (final row in widget.rows) {
+      if (await actions.pending(row.subjectKey) != null) restored.add(row.subjectKey);
+    }
+    if (!mounted) return;
+    final changed = restored.any((k) => !_pendingKeys.contains(k));
+    if (changed) setState(() => _pendingKeys.addAll(restored));
+  }
 
   String _formatClock(int? ms) {
     if (ms == null) return '';
@@ -378,6 +416,34 @@ class _SessionCorrectionsSectionState extends ConsumerState<SessionCorrectionsSe
   final _missingIds = <String, String?>{};
   final _errors = <String, String>{};
 
+  String _rowKey(SessionCorrectionRow row) => '${row.subjectKey}::${row.version}';
+
+  @override
+  void initState() {
+    super.initState();
+    _restorePending();
+  }
+
+  @override
+  void didUpdateWidget(covariant SessionCorrectionsSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.rows != widget.rows) _restorePending();
+  }
+
+  Future<void> _restorePending() async {
+    final actions = ref.read(s6SubjectActionsProvider);
+    if (actions == null) return;
+    final restored = <String>{};
+    for (final row in widget.rows) {
+      if (await actions.pending(row.subjectKey, slot: row.version) != null) {
+        restored.add(_rowKey(row));
+      }
+    }
+    if (!mounted) return;
+    final changed = restored.any((k) => !_pendingKeys.contains(k));
+    if (changed) setState(() => _pendingKeys.addAll(restored));
+  }
+
   String _reasonLabel(SessionCorrectionReason reason, String name) => switch (reason) {
     SessionCorrectionReason.handled => tr('m.s6.session_reason_handled'),
     SessionCorrectionReason.unneeded => tr('m.s6.session_reason_unneeded'),
@@ -389,53 +455,54 @@ class _SessionCorrectionsSectionState extends ConsumerState<SessionCorrectionsSe
 
   Future<void> _undo(SessionCorrectionRow row, {String? closeId}) async {
     final actions = ref.read(s6SubjectActionsProvider);
-    if (actions == null || _busyKeys.contains(row.subjectKey)) return;
+    final key = _rowKey(row);
+    if (actions == null || _busyKeys.contains(key)) return;
     setState(() {
-      _busyKeys.add(row.subjectKey);
-      _errors.remove(row.subjectKey);
+      _busyKeys.add(key);
+      _errors.remove(key);
     });
     try {
-      final hasPending = _pendingKeys.contains(row.subjectKey) || await actions.pending(row.subjectKey) != null;
+      final hasPending = _pendingKeys.contains(key) || await actions.pending(row.subjectKey, slot: row.version) != null;
       final done = hasPending
-          ? await actions.lookup(row.subjectKey, closeId: closeId)
-          : await actions.correctSession(row.subjectKey, row.version, SessionCorrectionReason.undo);
+          ? await actions.lookup(row.subjectKey, slot: row.version, closeId: closeId)
+          : await actions.correctSession(row.subjectKey, row.version, SessionCorrectionReason.undo, slot: row.version);
       if (!mounted) return;
       if (done == true) {
         setState(() {
-          _pendingKeys.remove(row.subjectKey);
-          _missingIds.remove(row.subjectKey);
+          _pendingKeys.remove(key);
+          _missingIds.remove(key);
         });
       } else {
         final stillPending = !(hasPending && done == false);
         setState(() {
-          _missingIds.remove(row.subjectKey);
+          _missingIds.remove(key);
           if (stillPending) {
-            _pendingKeys.add(row.subjectKey);
+            _pendingKeys.add(key);
           } else {
-            _pendingKeys.remove(row.subjectKey);
+            _pendingKeys.remove(key);
           }
-          _errors[row.subjectKey] = tr(stillPending ? 'm.owner_todos.pending' : 'm.subject_review.withdrawn');
+          _errors[key] = tr(stillPending ? 'm.owner_todos.pending' : 'm.subject_review.withdrawn');
         });
       }
     } on MissingSubjectReceipt catch (missing) {
       if (!mounted) return;
       setState(() {
-        _pendingKeys.add(row.subjectKey);
-        _missingIds[row.subjectKey] = missing.requestId;
-        _errors[row.subjectKey] = tr('m.subject_review.missing');
+        _pendingKeys.add(key);
+        _missingIds[key] = missing.requestId;
+        _errors[key] = tr('m.subject_review.missing');
       });
     } catch (error) {
-      final stillPending = await actions.pending(row.subjectKey).then((id) => id != null, onError: (Object _) => true);
+      final stillPending = await actions.pending(row.subjectKey, slot: row.version).then((id) => id != null, onError: (Object _) => true);
       if (mounted) {
         setState(() {
-          if (stillPending) _pendingKeys.add(row.subjectKey);
-          _errors[row.subjectKey] = stillPending && _missingIds[row.subjectKey] == null
+          if (stillPending) _pendingKeys.add(key);
+          _errors[key] = stillPending && _missingIds[key] == null
               ? tr('m.owner_todos.pending')
               : userFacingError(error);
         });
       }
     } finally {
-      if (mounted) setState(() => _busyKeys.remove(row.subjectKey));
+      if (mounted) setState(() => _busyKeys.remove(key));
     }
   }
 
@@ -455,54 +522,59 @@ class _SessionCorrectionsSectionState extends ConsumerState<SessionCorrectionsSe
           ),
         ),
         for (final row in widget.rows) ...[
-          XwCard(
-            key: ValueKey('session-correction-${row.subjectKey}-${row.version}'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            (row.title ?? '').isNotEmpty ? row.title! : row.subjectKey,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w600),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _reasonLabel(row.reason, name),
-                            style: xwText(XwText.cap, color: p.tx3),
-                          ),
-                        ],
+          Builder(builder: (context) {
+            final key = _rowKey(row);
+            final busy = _busyKeys.contains(key);
+            final pending = _pendingKeys.contains(key);
+            return XwCard(
+              key: ValueKey('session-correction-${row.subjectKey}-${row.version}'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              (row.title ?? '').isNotEmpty ? row.title! : row.subjectKey,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _reasonLabel(row.reason, name),
+                              style: xwText(XwText.cap, color: p.tx3),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (!_pendingKeys.contains(row.subjectKey))
-                      ThreadAction(
-                        tr('m.s6.session_undo'),
-                        _busyKeys.contains(row.subjectKey) ? null : () => _undo(row),
-                        pill: true,
-                      ),
-                  ],
-                ),
-                if (_errors[row.subjectKey] case final err?) ...[
-                  const SizedBox(height: 6),
-                  Text(err, style: xwText(XwText.cap, color: p.bad)),
-                ],
-                if (_pendingKeys.contains(row.subjectKey)) ...[
-                  const SizedBox(height: 8),
-                  SubjectReceiptActions(
-                    missingId: _missingIds[row.subjectKey],
-                    onCheck: _busyKeys.contains(row.subjectKey) ? null : (id) => _undo(row, closeId: id),
+                      const SizedBox(width: 8),
+                      if (!pending)
+                        ThreadAction(
+                          tr('m.s6.session_undo'),
+                          busy ? null : () => _undo(row),
+                          pill: true,
+                        ),
+                    ],
                   ),
+                  if (_errors[key] case final err?) ...[
+                    const SizedBox(height: 6),
+                    Text(err, style: xwText(XwText.cap, color: p.bad)),
+                  ],
+                  if (pending) ...[
+                    const SizedBox(height: 8),
+                    SubjectReceiptActions(
+                      missingId: _missingIds[key],
+                      onCheck: busy ? null : (id) => _undo(row, closeId: id),
+                    ),
+                  ],
                 ],
-              ],
-            ),
-          ),
+              ),
+            );
+          }),
           const SizedBox(height: XwSpace.gap),
         ],
       ],

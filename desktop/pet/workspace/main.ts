@@ -1,7 +1,8 @@
 import "./menu.ts";
 import { chatAlerts } from "../../../backend-ts/src/core/web/chatAlerts.ts";
 import { badgeText, chatIndicator } from "../../../backend-ts/src/core/web/chatUnread.ts";
-import { contextStatusText } from "../../../backend-ts/src/core/web/contextStatus.ts";
+import { chatStatusLine } from "../../../backend-ts/src/core/web/contextStatus.ts";
+import { stepWords } from "../../../backend-ts/src/core/web/steps.ts";
 import { unknownActionsLoader } from "../../../backend-ts/src/core/web/unknownActions.ts";
 import { chatSummaryBar } from "./chatSummary.ts";
 import { tag, note, paint, icon, type State } from "../../../backend-ts/src/core/web/dom.ts";
@@ -169,8 +170,7 @@ localize(() => {
 });
 function presence(s: State) {
   const now = Date.now() + s.skew;
-  const ctx = contextStatusText(s, now);
-  const statusLine = s.thinking ? (s.thinking.doing || ui("正在处理", "Working")) : ctx;
+  const statusLine = chatStatusLine(s, now) || (s.thinking ? (s.thinking.doing ? stepWords(s.thinking.doing) : ui("正在处理", "Working")) : "");
   where.hidden = !statusLine;
   where.textContent = statusLine;
 }
@@ -476,3 +476,11 @@ connect((s) => {
   if (language && preference !== language) setLanguage(language);
   render();
 });
+setInterval(() => {
+  if (!state || current() !== "chat") return;
+  const ctx = state.contextStatus;
+  if (ctx && (ctx.state !== "idle" || (ctx.work && ctx.work !== "idle"))) {
+    presence(state);
+    chat.chat.tick();
+  }
+}, 1000);

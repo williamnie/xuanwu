@@ -18,8 +18,12 @@ class FakeElement {
   open = false;
   isConnected = true;
   scrollTop = 0;
+  scrollHeight = 800;
+  clientHeight = 400;
+  clientWidth = 800;
   onclick?: () => unknown;
   onkeydown?: (e: { key: string; stopPropagation(): void }) => unknown;
+  onscroll?: () => unknown;
   private listeners = new Map<string, Array<(e: unknown) => unknown>>();
   classList = {
     set: new Set<string>(),
@@ -48,14 +52,25 @@ class FakeElement {
   get textContent(): string {
     return this.children.map(kid => (typeof kid === "string" ? kid : kid.textContent)).join("");
   }
+  get childElementCount(): number {
+    return this.children.filter(kid => kid instanceof FakeElement).length;
+  }
+  get lastChild(): FakeElement | string | null {
+    return this.children.at(-1) ?? null;
+  }
   all(): FakeElement[] {
     return [this, ...this.children.filter((kid): kid is FakeElement => kid instanceof FakeElement).flatMap(kid => kid.all())];
+  }
+  querySelector(selector: string): FakeElement | null {
+    if (selector === "summary") return this.all().find(node => node.name === "summary") ?? null;
+    return null;
   }
   querySelectorAll(selector: string): FakeElement[] {
     if (selector === "[data-ref]") return this.all().filter(node => "ref" in node.dataset);
     if (selector === "[data-due]") return this.all().filter(node => "due" in node.dataset);
     return [];
   }
+  getBoundingClientRect() { return { top: 0, bottom: 20, left: 0, right: 100, width: 100, height: 20 }; }
   focus() {}
 }
 
@@ -90,6 +105,7 @@ async function loadInBrowser<T>(entryPath: string, fetchImpl: (url: string, init
     module: mod, exports: mod.exports, navigator: { language: "zh" },
     localStorage: storage, sessionStorage: storage, crypto, TextEncoder, AbortSignal, URL, URLSearchParams,
     setInterval: () => 0, clearInterval: () => {}, setTimeout, clearTimeout, queueMicrotask,
+    ResizeObserver: class { observe() {} disconnect() {} },
     document: {
       hidden: false, visibilityState: "visible",
       hasFocus: () => true,
@@ -400,6 +416,77 @@ test("R47: 整理或重建上下文状态仅在状态行展示阶段与耗时，
   const rebuilding = statusText({ ...makeState(), contextStatus: { state: "rebuilding", since: NOW - 3_000, generation: 3 } } as State, NOW);
   expect(rebuilding).toContain("重建上下文");
   expect(rebuilding).toContain("3");
+});
+
+test("P2-9 & P0: 桌面工作台时间线区分排队/整理/重建/模型/工具等待，并支持通过「重试超长消息」重试暂存消息", async () => {
+  const retried: string[] = [];
+  const { exports: historyMod } = await loadInBrowser<{
+    timeline: (go: (r: string) => void, retryHeld?: () => Promise<unknown>) => { root: FakeElement; show(s: State, day: string, hit?: number): void };
+  }>(
+    new URL("./history.ts", import.meta.url).pathname,
+    async () => Response.json({ days: [], more: false, talk: [] }),
+  );
+
+  const tl = historyMod.timeline(() => {}, async () => { retried.push("重试超长消息"); });
+  const now = Date.now();
+
+  // 1) 主人回合重建上下文不被普通「正在思考」盖掉。
+  tl.show(makeState({
+    thinking: { from: "owner", name: "主人", tools: 0 },
+    contextStatus: { state: "rebuilding", since: now - 4_000, work: "model", workSince: now - 4_000, generation: 2 },
+  }), "2026-12-31");
+  expect(tl.root.textContent).toContain("正在重建上下文");
+
+  // 2) 排队态在 thinking 为空时仍然显示。
+  tl.show(makeState({
+    thinking: null,
+    contextStatus: { state: "idle", work: "queued", workSince: now - 3_000, generation: 2 },
+  }), "2026-12-31");
+  expect(tl.root.textContent).toContain("排队");
+
+  // 3) heldInputCount > 0 显示紧凑重试条，点击触发重试超长消息。
+  tl.show(makeState({ heldInputCount: 1 }), "2026-12-31");
+  const retryBtn = tl.root.all().find(n => n.name === "button" && n.textContent === "重试超长消息");
+  expect(retryBtn).toBeTruthy();
+  await retryBtn!.onclick!();
+  expect(retried).toEqual(["重试超长消息"]);
+
+  // 4) main.ts 和 chat.ts 必须接线 chatStatusLine 与重试超长消息。
+  const mainTs = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
+  const chatTs = readFileSync(new URL("./chat.ts", import.meta.url), "utf8");
+  expect(mainTs).toContain("chatStatusLine");
+  expect(chatTs).toContain("retryHeldCommand");
+});
+
+test("P0: 桌面工作台超长消息重试旁提供「取消超长消息」入口，仅走 /api/say 不放行动作", async () => {
+  const actions: string[] = [];
+  const { exports: historyMod } = await loadInBrowser<{
+    timeline: (
+      go: (r: string) => void,
+      retryHeld?: () => Promise<unknown>,
+      discardHeld?: () => Promise<unknown>,
+    ) => { root: FakeElement; show(s: State, day: string, hit?: number): void };
+  }>(
+    new URL("./history.ts", import.meta.url).pathname,
+    async () => Response.json({ days: [], more: false, talk: [] }),
+  );
+  const tl = historyMod.timeline(
+    () => {},
+    async () => { actions.push("retry"); },
+    async () => { actions.push("discard"); },
+  );
+  tl.show(makeState({ heldInputCount: 1 }), "2026-12-31");
+  expect(tl.root.all().some(n => n.name === "button" && n.textContent === "重试超长消息")).toBe(true);
+  const discardBtn = tl.root.all().find(n => n.name === "button" && n.textContent === "取消超长消息");
+  expect(discardBtn).toBeTruthy();
+  await discardBtn!.onclick!();
+  expect(actions).toEqual(["discard"]);
+
+  tl.show(makeState({ heldInputCount: 0 }), "2026-12-31");
+  expect(tl.root.all().some(n => n.name === "button" && n.textContent === "取消超长消息")).toBe(false);
+
+  const chatTs = readFileSync(new URL("./chat.ts", import.meta.url), "utf8");
+  expect(chatTs).toContain("discardHeldCommand");
 });
 
 test("回归(3): 桌面抽屉在后台文字变化或新增卡片时保留待决定草稿，且打开后台不误将新决定标成已看", async () => {

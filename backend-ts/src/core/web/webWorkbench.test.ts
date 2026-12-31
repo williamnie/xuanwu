@@ -224,6 +224,100 @@ test("R47: 网页对话页在整理或重建上下文时展示状态与耗时，
   expect(conv.root.textContent).not.toContain("正在整理上下文");
 });
 
+test("P2-9 & P0: 网页区分排队/整理/重建/模型/工具等待阶段，重建不被正在想遮挡，超长消息支持一键重试超长消息", async () => {
+  const ctxMod = await runModule<{
+    contextStatusText: (s: State, now: number) => string;
+    chatStatusLine?: (s: State, now: number) => string;
+  }>("contextStatus.ts", async () => Response.json({}));
+  expect(typeof ctxMod.chatStatusLine).toBe("function");
+
+  // 1) 区分 queued / model / tool / preparing / rebuilding，不伪造零用量或百分比。
+  const queued = ctxMod.contextStatusText(makeState({ contextStatus: { state: "idle", work: "queued", workSince: NOW - 4_000, generation: 1 } }), NOW);
+  expect(queued).toContain("排队");
+  expect(queued).toContain("4");
+  const modelWait = ctxMod.contextStatusText(makeState({ contextStatus: { state: "idle", work: "model", workSince: NOW - 6_000, generation: 1 } }), NOW);
+  expect(modelWait).toContain("模型");
+  expect(modelWait).toContain("6");
+  const toolWait = ctxMod.contextStatusText(makeState({ contextStatus: { state: "idle", work: "tool", workSince: NOW - 3_000, generation: 1 } }), NOW);
+  expect(toolWait).toContain("工具");
+  expect(toolWait).toContain("3");
+  const both = ctxMod.contextStatusText(makeState({ contextStatus: { state: "preparing", since: NOW - 9_000, work: "model", workSince: NOW - 2_000, generation: 2 } }), NOW);
+  expect(both).toContain("模型");
+  expect(both).toContain("整理上下文");
+  expect(both).not.toMatch(/0\s*token|0%/i);
+
+  // 2) conversation.ts：主人回合期间同步重建上下文时，绝不能被普通「正在想」遮盖。
+  const retried: string[] = [];
+  const convMod = await runModule<{
+    conversation: (report: (e: string) => void, retryHeld?: () => Promise<unknown>) => { root: FakeElement; show(s: State): void };
+  }>("conversation.ts", async () => Response.json({ days: [], more: false }));
+  const conv = convMod.conversation(() => {}, async () => { retried.push("重试超长消息"); });
+  const now = Date.now();
+  conv.show(makeState({
+    thinking: { from: "owner", name: "主人", tools: 0 },
+    contextStatus: { state: "rebuilding", since: now - 5_000, work: "model", workSince: now - 5_000, generation: 3 },
+  }));
+  expect(conv.root.textContent).toContain("正在重建上下文");
+
+  // 3) 排队态（thinking 为空）也要在对话底部展示排队阶段。
+  conv.show(makeState({
+    thinking: null,
+    contextStatus: { state: "idle", work: "queued", workSince: now - 2_000, generation: 3 },
+  }));
+  expect(conv.root.textContent).toContain("排队");
+
+  // 4) heldInputCount > 0 时显示紧凑单行「重试超长消息」入口，点按走主人发言回调；归零后隐藏。
+  conv.show(makeState({ heldInputCount: 2 }));
+  expect(conv.root.textContent).toContain("2");
+  const retryBtn = conv.root.all().find(n => n.name === "button" && n.textContent === "重试超长消息");
+  expect(retryBtn).toBeTruthy();
+  await retryBtn!.onclick!();
+  expect(retried).toEqual(["重试超长消息"]);
+
+  conv.show(makeState({ heldInputCount: 0 }));
+  expect(conv.root.all().some(n => n.name === "button" && n.textContent === "重试超长消息")).toBe(false);
+
+  // 5) page.ts 将重试超长消息接到正常主人发言（/api/say）并在侧栏状态体现上下文阶段。
+  const pageTs = readFileSync(new URL("./page.ts", import.meta.url), "utf8");
+  expect(pageTs).toContain("retryHeldCommand");
+  expect(pageTs).toContain("contextStatusText");
+});
+
+test("P0: 网页超长消息重试旁提供「取消超长消息」入口（中英文精确命令），仅走 /api/say 不放行动作", async () => {
+  const actions: string[] = [];
+  const convMod = await runModule<{
+    conversation: (
+      report: (e: string) => void,
+      retryHeld?: () => Promise<unknown>,
+      discardHeld?: () => Promise<unknown>,
+    ) => { root: FakeElement; show(s: State): void };
+  }>("conversation.ts", async () => Response.json({ days: [], more: false }));
+  const conv = convMod.conversation(
+    () => {},
+    async () => { actions.push("retry"); },
+    async () => { actions.push("discard"); },
+  );
+  conv.show(makeState({ heldInputCount: 1 }));
+  expect(conv.root.all().some(n => n.name === "button" && n.textContent === "重试超长消息")).toBe(true);
+  const discardBtn = conv.root.all().find(n => n.name === "button" && n.textContent === "取消超长消息");
+  expect(discardBtn).toBeTruthy();
+  await discardBtn!.onclick!();
+  expect(actions).toEqual(["discard"]);
+
+  conv.show(makeState({ heldInputCount: 0 }));
+  expect(conv.root.all().some(n => n.name === "button" && n.textContent === "取消超长消息")).toBe(false);
+
+  // 核对中英文精确命令以及 page.ts 接线。
+  const { followup: zhFollowup } = await import("./zhFollowup.ts");
+  const { followup: enFollowup } = await import("./enFollowup.ts");
+  expect((zhFollowup as Record<string, string>).retryHeldCommand).toBe("重试超长消息");
+  expect((enFollowup as Record<string, string>).retryHeldCommand).toBe("retry oversized messages");
+  expect((zhFollowup as Record<string, string>).discardHeldCommand).toBe("取消超长消息");
+  expect((enFollowup as Record<string, string>).discardHeldCommand).toBe("discard oversized messages");
+  const pageTs = readFileSync(new URL("./page.ts", import.meta.url), "utf8");
+  expect(pageTs).toContain("discardHeldCommand");
+});
+
 test("回归(1): 委托生成的普通待办不跳转 followup/:id（避免非 watch 404），改为定位到首页待办 focus/T:id", async () => {
   const navigated: string[] = [];
   const correctionMod = await runModule<{

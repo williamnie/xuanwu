@@ -4,8 +4,7 @@ import { t, calendarDate, localize } from "./i18n.ts";
 import { button, clockText, icon, note, prose, tag } from "./dom.ts";
 import type { Hit, Line, TalkDay } from "./history.ts";
 import type { State } from "./state.ts";
-import { contextStatusText, type ContextStatus } from "./contextStatus.ts";
-import { stepWords } from "./steps.ts";
+import { chatStatusLine, heldInputBar } from "./contextStatus.ts";
 import { transcript } from "./talk.ts";
 
 function label(day: string, today: string) {
@@ -19,14 +18,15 @@ async function read<T>(params: Record<string, string>): Promise<T | undefined> {
   } catch { /* 保留已读的，让主人能重试 */ }
 }
 
-export function conversation(report: (error: string) => void) {
+export function conversation(report: (error: string) => void, retryHeld?: () => Promise<unknown>, discardHeld?: () => Promise<unknown>) {
   const view = transcript();
   const past = tag("div", "lab-past"), current = tag("div", "lab-lines", { "aria-live": "polite" }), tail = tag("div", "lab-lines", { "aria-live": "polite" });
   const root = tag("section", "lab-talk", {}, past, current, tail);
   const search = finder(jump);
   const days = new Map<string, number>(), opened = new Map<string, Line[]>();
   const today = new Map<number, Line>();
-  let state: State, cursor = "", more = false, key = "", selected = 0;
+  let state: State, cursor = "", more = false, key = "", tailKey = "", selected = 0;
+  let lastError: Line | undefined;
   let follow = true;
   const bottom = () => { follow = true; root.scrollTop = root.scrollHeight; };
   root.onscroll = () => { follow = root.scrollHeight - root.scrollTop - root.clientHeight < 3; };
@@ -96,10 +96,26 @@ export function conversation(report: (error: string) => void) {
     return true;
   }
 
+  function paintTail() {
+    if (!state) return;
+    const statusLine = chatStatusLine(state, Date.now() + (state.skew ?? 0));
+    const heldCount = state.heldInputCount ?? 0;
+    const problem = state.problem && !lastError ? state.problem : "";
+    const nextTail = JSON.stringify([statusLine, heldCount, !!retryHeld, !!discardHeld, problem]);
+    if (tailKey === nextTail) return;
+    tailKey = nextTail;
+    tail.replaceChildren();
+    if (statusLine) tail.append(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"), note(statusLine)));
+    const held = heldInputBar(heldCount, retryHeld, discardHeld);
+    if (held) tail.append(held);
+    if (problem) tail.append(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(problem)));
+  }
+
   function paintToday() {
     const lines = [...today.values()].sort((a, b) => a.at - b.at || a.id - b.id);
     const last = lines.at(-1);
     const error = state.problem && last?.how === "system" && last.text.startsWith(state.problem) ? last : undefined;
+    lastError = error;
     current.replaceChildren(tag("div", "lab-day ds-mono-label", {}, t("todayPrefix") + label(state.today, state.today)));
     if (state.talkCount > lines.length) current.append(button(t("earlierToday"), async () => {
       if (await load(state.today)) {
@@ -111,12 +127,7 @@ export function conversation(report: (error: string) => void) {
     current.append(...view.draw(lines, error));
     if (!lines.length) current.append(tag("div", "lab-empty", {}, icon("message-square", 34), tag("p", "", {},
       state.real ? t("chatHint") : t("demoChat"))));
-    tail.replaceChildren();
-    const ctxLine = contextStatusText(state, Date.now() + (state.skew ?? 0));
-    if (state.thinking?.from === "owner") tail.append(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"),
-      note(state.thinking.doing ? stepWords(state.thinking.doing) : t("thinkingShort"))));
-    else if (ctxLine) tail.append(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"), note(ctxLine)));
-    if (state.problem && !error) tail.append(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(state.problem)));
+    paintTail();
     view.measure(current);
     if (selected) current.querySelector(`[data-line="${selected}"]`)?.classList.add("lab-found");
   }
@@ -141,9 +152,8 @@ export function conversation(report: (error: string) => void) {
     const changed = state?.today !== s.today;
     const previous = state;
     state = s;
-    const ctx = (s as State & { contextStatus?: ContextStatus }).contextStatus;
-    const next = JSON.stringify([s.today, s.talkCount, s.talk, s.thinking, s.problem, ctx]);
-    if (key === next) return;
+    const next = JSON.stringify([s.today, s.talkCount, s.talk, s.thinking, s.problem, s.contextStatus, s.heldInputCount]);
+    if (key === next) return paintTail();
     key = next;
     keep(() => {
       if (changed) {
@@ -167,7 +177,7 @@ export function conversation(report: (error: string) => void) {
 
   localize(() => {
     root.ariaLabel = t("chat");
-    if (state) { key = ""; paintPast(); }
+    if (state) { key = ""; tailKey = ""; paintPast(); paintTail(); }
   });
   let width = 0;
   new ResizeObserver(() => {
@@ -175,7 +185,7 @@ export function conversation(report: (error: string) => void) {
     width = root.clientWidth;
     keep(() => view.measure(root), follow);
   }).observe(root);
-  return { root, search: search.root, find: search.open, show, bottom, resized() { if (follow) bottom(); } };
+  return { root, search: search.root, find: search.open, show, tick: paintTail, bottom, resized() { if (follow) bottom(); } };
 }
 
 function finder(jump: (hit: Hit) => Promise<void>) {
