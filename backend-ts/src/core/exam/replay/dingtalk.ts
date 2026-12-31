@@ -23,7 +23,7 @@ type Capture = {
 };
 type Mentions = { complete: boolean; failedCount: number; items: {messageId:string; atOpenDingTalkIds:string[]}[] };
 type Row = { i: number; chat: number; at: number; line: SourceEventLine };
-export type Action = { kind: "work" | "check" | "promise" | "question" | "follow"; topic: string; parent?: number; segment?: number; environment?: string };
+export type Action = { kind: "work" | "check" | "promise" | "question" | "follow" | "respond"; topic: string; parent?: number; parentItem?: number; segment?: number; environment?: string };
 export type Decision = { i: number; to: To; actions?: Action[] };
 
 /** 只接受已读完全部分页的本地副本。账号来自单独的点名列表或外层已核实的身份，不靠人名匹配。 */
@@ -113,7 +113,7 @@ export async function simulate(rows: Row[], choices: Decision[], options: {appro
       const answer = await tools.find(t => t.name === name)!.execute(crypto.randomUUID(),args as never,undefined,undefined,undefined as never);
       return !answer.isError && !JSON.stringify(answer.content).includes("没做");
     };
-    const done = new Set<number>();
+    const done = new Set<number>(), responded: number[] = [];
     const actions: { i:number; kind:Action["kind"]; task?: number; job?: number; card?: number }[] = [];
     const process = async () => {
       core.sorting.kick();
@@ -134,6 +134,20 @@ export async function simulate(rows: Row[], choices: Decision[], options: {appro
           core.loop.current = t;
           const old = n("todos"), jobs = n("jobs"), cards = core.gate.open().length;
           const goal = a.topic;
+          if (a.kind === "respond") {
+            // 原件序号来自判读文件，只作定位。关系必须由正式工具重新核对，不能直接回填责任状态。
+            const prior = a.parent && a.parent < i ? rows[a.parent-1] : undefined;
+            const previous = prior ? db.all<{ mid:string; id:string }>(`select lower(hex(o.matter_id)) mid,o.id
+              from matter_obligations o join source_events s on s.id=o.request_id
+              where s.native_id=? and s.source='dingtalk' and s.unavailable is null order by o.rowid`, prior.line.id) : [];
+            const ob = a.parentItem ? previous[a.parentItem-1] : previous.length===1 ? previous[0] : undefined;
+            if (!ob || !sourceId || !await call("update_matter",{sourceId,operation:"respond",obligationId:ob.id,
+              matterId:"matter:v1:"+ob.mid,reason:goal}) ||
+              !db.get("select 1 from matter_obligations where lower(hex(matter_id))=? and id=? and progress='responded'",ob.mid,ob.id))
+              problems.push({i,stage:"respond"});
+            else responded.push(i);
+            continue;
+          }
           const key = segments(row.line.text)?.[a.segment ? a.segment-1 : 0]?.id;
           if (!sourceId || !await call("update_matter",{ sourceId, operation:"track", goal, reason:"分拣演练",
             ...(key ? {segmentId:key}:{}), ...(a.environment ? {environment:a.environment}:{}) })) { problems.push({i,stage:"track"}); continue; }
@@ -227,7 +241,7 @@ export async function simulate(rows: Row[], choices: Decision[], options: {appro
     try {
       const kept = new Map((raw.query("select source,mine,call from messages").all() as {source:string;mine:number;call:number}[]).map(m=>[m.source,m]));
       const received = rows.map(({i,line})=>({i,mine:kept.get(line.id)?.mine,call:kept.get(line.id)?.call}));
-      return { stored:kept.size, received, external, approved, fakeStarted:b.world.jobs.size, batches, actions, problems, taskAudit, background:[...background], omitted, todos:n("todos"), jobs:n("jobs"),
+      return { stored:kept.size, received, external, approved, responded, fakeStarted:b.world.jobs.size, batches, actions, problems, taskAudit, background:[...background], omitted, todos:n("todos"), jobs:n("jobs"),
         cards:core.gate.open().length, sources:n("source_events"), obligations:n("matter_obligations"),
         repeats:after.reduce((sum,v,i)=>sum+Math.abs(v-before[i]),0) };
     } finally {raw.close();}
