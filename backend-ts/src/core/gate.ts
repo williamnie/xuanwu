@@ -1,36 +1,18 @@
 import { allowDraft } from "./matters/sendGuard.ts";
 import { recoverGrants } from "./recovery/guards.ts";
-import { chinese, type Translate } from "./words.ts";
+import { chinese } from "./words.ts";
 import { confirmedDispatch } from "./confirmedDispatch.ts";
 import { granted } from "./toolLog.ts";
 import { ownerAction, ownerNote, permission } from "./ownerActions.ts";
-import { dayKey, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
-import type { Store } from "./db.ts";
+import { dayKey, MINUTE, DAY, parseTime, stamp } from "./clock.ts";
 import { again, amountOf, changedReply, type SubmitOptions, banOf, brief, type Cause, describePending, fitsAll, type GrantSpec, isDispatch, overQuota, ownerHasSeen, type Pending, printOf, sameRequest, SEEN, UNSAID, wordsBefore } from "./gateRows.ts";
 import { bindSenders, senderMatches, stillBound, tighter } from "./grantSender.ts";
-import type { Inbox } from "./inbox.ts";
-import type { Journal, Receipt } from "./journal.ts";
+import type { Receipt } from "./journal.ts";
 import { type Action, type Level, levelOf } from "./package.ts";
 import { answering, blockedByMail, byOwner, Refused, type Turn } from "./turn.ts";
-export type ReallyAsked = (input: { said: string; before: string; action: string; at: number }) => Promise<boolean>;
-export interface GateDeps {
-  recoveryAllows?(row: Pending): boolean;
-  store: Store; clock: Clock; inbox: Inbox; journal: Journal;
-  actions: Map<string, Action>;
-  translate?(): Translate;
-  simulated?: boolean;
-  currentTurn(): Turn | undefined;
-  /** 把倒计时或卡片摆到主人眼前；摆不出来返回 false，那就不开始数。 */
-  show(item: Pending): boolean;
-  /** 程序直接告诉主人的一行，不经过模型。 */
-  announce(text: string): void;
-  dead(): boolean;
-  /** 没做完的转成一个活接着做，返回给 agent 看的回执。 */
-  carryOn(receipt: Receipt, from: { todo?: number; byOwner: boolean; turn?: number; job?: string; signal?: AbortSignal }): Receipt | Promise<Receipt>;
-  /** 动手前核对那句话。不给就不核对。 */
-  reallyAsked?: ReallyAsked;
-  changed(): void;
-}
+import type { GateDeps } from "./gateDeps.ts";
+export type { GateDeps, ReallyAsked } from "./gateDeps.ts";
+
 const CARD_LIFE = 3 * DAY;
 const wait = (level: Level) => level === "send" ? 10_000 : level === "irreversible" ? 5_000 : 0;
 /** 长期授权只管刚说的话。停机、排队耽误了这么久的，先问主人。 */
