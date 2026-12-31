@@ -1,4 +1,5 @@
 import type { Turn } from "../../turn.ts";
+import { allowedClauses } from "./releaseWords.ts";
 import type { Request } from "./changeRow.ts";
 import type { ChangeFacts } from "./changeTypes.ts";
 
@@ -59,7 +60,7 @@ export function noteReleaseRead(turn: Turn, name: string, command: unknown, outp
 export function sawRelease(turn: Turn | undefined, attempt: string, request: Request, before?: ChangeFacts, head?: string | null): boolean {
   if (!turn || !head) return false;
   const words = request.original.split(/\n\n项目 [^\n]+ 的名片/, 1)[0];
-  const positive = words.split(/[，。；,;\n]/).filter(row => !/(?:不要|不动|禁止|别碰|不得|不发|不准)/.test(row)).join(" ");
+  const positive = allowedClauses(words).join(" ");
   // “从 app-dev 合入 main，发布到正式环境”里，app-dev 是来源分支。
   const targets = [...positive.matchAll(/(?:发布|部署|上线|发到|上到|上|deploy(?: to)?)\s*(?:到|至)?\s*(?:了)?\s*(生产环境|正式(?:环境|站)?|测试环境|开发环境|预发环境|prod(?:uction)?|staging|dev(?:elopment)?|testing|test|qa|uat)(?![a-z0-9])/gi)].map(match => match[1]);
   const env = environment(targets.length ? targets.join(" ") : positive.replace(/https?:\/\/\S+/g, ""));

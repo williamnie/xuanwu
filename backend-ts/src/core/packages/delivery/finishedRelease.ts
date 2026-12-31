@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { environment } from "./deploymentRead.ts";
+import { allowedClauses } from "./releaseWords.ts";
 
 interface Input {
   cwd: string; remoteAddress: string; task: string; branch: string; sha: string;
@@ -12,9 +13,8 @@ export function finishedEnvironment(task: string): string | undefined {
   const words = task.split(/\n\n项目 [^\n]+ 的名片/, 1)[0]
     .replace(/https?:\/\/[^\s，。；,;]+/gi, " ")
     .replace(/[a-z0-9._]+(?:[/-][a-z0-9._-]+)+/gi, " ");
-  const targets = words.split(/[。；，,;\n]/).filter(row =>
-    !/(?:不要|不动|禁止|别碰|不得|不发|不准|不部署|不上线|别发|暂不|先别|不允许)/.test(row)
-    && /(?:发布|(?<!开)发(?:到|至)?\s*(?:dev|prod|stag|test|qa|uat|正式|开发|生产|预发|测试)|部署|上线|上到|上\s*[a-z]|deploy|release)/i.test(row));
+  const targets = allowedClauses(words).filter(row =>
+    /(?:发布|(?<!开)发(?:到|至)?\s*(?:dev|prod|stag|test|qa|uat|正式|开发|生产|预发|测试)|部署|上线|上到|上\s*[a-z]|deploy|release)/i.test(row));
   return environment(targets.join(" "));
 }
 

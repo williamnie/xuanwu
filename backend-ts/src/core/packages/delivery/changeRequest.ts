@@ -1,4 +1,4 @@
-import { forbidsCommit } from "../code.ts";
+import { forbidsDeploy, NO } from "./releaseWords.ts";
 import type { Candidate } from "./changeEvidence.ts";
 import type { ChangeLimit, ChangeTarget, ChangeTransport, Preflight } from "./changeTypes.ts";
 
@@ -36,9 +36,25 @@ export async function checkEditedRemote(transport: ChangeTransport, target: Chan
   return found.remoteBefore && mine.includes(found.remoteBefore) ? "changed" : "moved";
 }
 
-const NO = "(?:别|不要|不用|无需|禁止|不允许|不许|暂不|不)(?:自行|自动|直接)?\\s*";
 /** 禁的就是这个动作本身。后面还跟着别的东西的，说的是那个东西，不是交付范围。 */
 const forbids = (words: string, what: string) => new RegExp(`${NO}(?:${what})(?=$|[，。；：、！,.;:!\\s]|代码|改动|分支|到${PLACE})`, "im").test(words);
+
+/** “为空时不提交”说的是界面。测试没过就不提交，说的还是代码。 */
+const uiCase = (text: string) => /(?<![临同暂及实小平])时|如果|若|当(?![前天])|一旦|为空|空白|没填|未填|不过|点击/.test(text) && !/测试|检查|构建|编译/.test(text);
+const LEAD = /(?:^|先|暂时|暂|但|但是|也|请|这次|本次|本轮|代码|改动|修改|(?:改|修|做|弄|写|测|完成)(?:完|好)?(?:了|后|以后|之后)?)$/;
+/** 点明是代码的、用 commit 的一定算。只说“不提交”的，单独成句或接在交代后面才算。 */
+function bansCommit(words: string): boolean {
+  if (forbids(words, "(?:git\\s+)?commit") || new RegExp(`${NO}提交(?:代码|改动|分支|到\\s*${PLACE})`, "i").test(words)) return true;
+  const parts = words.split(new RegExp(`[\\n，。！、；：,.!;:]|\\s+(?=${NO})`)).map(part => part.trim().replace(/^[-*]\s+/, ""));
+  return parts.some((part, i) => {
+    const no = new RegExp(`(${NO})提交$`).exec(part);
+    if (!no) return false;
+    const before = part.slice(0, no.index).trim(), last = parts[i - 1] ?? "";
+    if (uiCase(before) || !before && uiCase(last) && /^(?:如果|若|当|一旦)|(?:时|为空|没填|未填)$/.test(last)) return false;
+    // “点两下不提交”多半是在说界面，“首页不要提交”是在交代。
+    return no[1].trim() !== "不" || LEAD.test(before);
+  });
+}
 
 /** 模型可以把原话整理为任务，但不能漏掉更窄的当次范围。shipOnly 是只推只上线，本来就不改不提交。 */
 export function changeScope(task: string, ownerWords: string, requested: unknown, shipOnly = false): { limit: ChangeLimit; error?: string } {
@@ -47,10 +63,10 @@ export function changeScope(task: string, ownerWords: string, requested: unknown
     || !shipOnly && /(?:先别|不要|禁止|不许)(?:改代码|改文件|修改文件|动手修改|写入)(?=$|[，。；、！,;!\s])/m.test(words)) {
     return { limit: "local", error: "主人说只看或不改，这次没有派修改或发布" };
   }
-  if (!shipOnly && (forbidsCommit(words) || forbids(words, "(?:git\\s+)?commit|提交"))) return { limit: "local" };
+  if (!shipOnly && bansCommit(words)) return { limit: "local" };
   if (requested !== "push" && requested !== "deploy" || /只(?:做|改|留在)?本地(?!化)|提交就停/.test(words)
     || forbids(words, "(?:git\\s+)?push|推送?|推上去")) return { limit: "commit" };
-  if (requested === "deploy" && (forbids(words, "部署|上线|发布|发版|deploy") || /只推(?:送|上去)?[，。；、！,;!\s]/.test(words))) return { limit: "push" };
+  if (requested === "deploy" && (forbidsDeploy(ownerWords, words.slice(ownerWords.length + 1)) || /只推(?:送|上去)?[，。；、！,;!\s]/.test(words))) return { limit: "push" };
   return { limit: requested };
 }
 

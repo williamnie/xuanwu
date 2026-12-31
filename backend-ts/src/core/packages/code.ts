@@ -313,7 +313,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const requested = change ? change.send : args.then;
     const send = requested === "push" || requested === "deploy" ? requested : "none";
     const commit = change?.shipOnly ? "只交付已有版本，不改代码，不要提交。"
-      : change?.limit === "local" || forbidsCommit(job.task) ? "这次不要提交。" : "默认在当前分支只提交本次改动。";
+      : (change ? change.limit === "local" : forbidsCommit(job.task)) ? "这次不要提交。" : "默认在当前分支只提交本次改动。";
     const rules = mode === "look"
       ? "本轮只查不改，不提交、不推送、不部署。给出结论和依据。"
       : `保留他人改动。${commit}自行排障复测。\n${SHIP[send]}\n简报验证结果，需决策时附建议问玄武。${LAST_LINE}`;
