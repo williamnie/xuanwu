@@ -35,6 +35,20 @@ export const begun = (core: Core, turn: Turn): string[] => core.store.all<{ acti
 
 export const heldMails = (core: Core): Mail[] => core.store.all<Mail>("select * from inbox where state='oversize' order by id");
 
+/**
+ * 主人说那几条超长的不用看了。只划掉主人自己的话，别人的信、活和动作的结果照留。
+ * 没看过的话不再拦着，所以先把正在数的按住：不看了不等于同意发。返回划掉几条。
+ */
+export function discard(core: Core): number {
+  const ids = heldMails(core).filter(mail => mail.who === "owner").map(mail => mail.id);
+  if (ids.length) core.store.tx(() => {
+    core.gate.ownerSpoke();
+    core.inbox.done(ids);
+    for (const id of ids) core.journal.add("mark", { text: `discard:${id}` });
+  });
+  return ids.length;
+}
+
 /** 真换了模型，或者主人点了重试，才放回去。期间叫停了的不再办。返回放回去几封。 */
 export function release(core: Core, brain: Brain, retry = false): number {
   const { store, inbox } = core;

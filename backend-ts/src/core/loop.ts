@@ -8,7 +8,7 @@ import { filesOf } from "./attachments.ts";
 import { BrainContext, type ContextStatus } from "./context/brain.ts";
 import { tooLong } from "./context/guard.ts";
 import { ownerProgress } from "./context/progress.ts";
-import { begun, fence, heldMails, hold, release } from "./context/held.ts";
+import { begun, discard, fence, heldMails, hold, release } from "./context/held.ts";
 import { LETTER } from "./context/projection.ts";
 import { MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
@@ -286,11 +286,11 @@ export class Loop {
     fence(core, turn);
     hold(core, ids, this.sessionBrain ?? core.options.brain);
     if (turn.from === "owner" && half) core.record("system", en
-      ? `I got partway through this message and then it no longer fit in this model, so I stopped. ${gone.length ? `Already done, and I can’t take it back: ${gone.join("; ")}. ` : ""}Anything still counting down is on hold and won’t go out by itself. Send the rest in shorter pieces, or pick a model with a larger context in “Model”.`
-      : `这一条办到一半，这个模型装不下了，先停在这里。${gone.length ? `已经做了、收不回的：${gone.join("；")}。` : ""}还在倒数的都按住了，不会自己发。剩下的可以拆短重发，或者在“模型”里换一个能装更多的。`, turn.channel);
+      ? `I got partway through this message and then it no longer fit in this model, so I stopped. ${gone.length ? `Already done, and I can’t take it back: ${gone.join("; ")}. ` : ""}Anything still counting down is on hold and won’t go out by itself. Send the rest in shorter pieces and say “discard oversized messages” to drop this one, or pick a model with a larger context in “Model”.`
+      : `这一条办到一半，这个模型装不下了，先停在这里。${gone.length ? `已经做了、收不回的：${gone.join("；")}。` : ""}还在倒数的都按住了，不会自己发。剩下的可以拆短重发，再说一句“取消超长消息”把这条划掉；或者在“模型”里换一个能装更多的。`, turn.channel);
     else if (turn.from === "owner") core.record("system", en
-      ? "This message is too long for this model to take in at once. Rather than read only part of it, I kept the whole message unread, and anything counting down stays on hold. Send it in shorter pieces, or pick a model with a larger context in “Model”."
-      : "这一条太长，这个模型一次装不下。我没有只看半截，整条先收着，还没看，正在倒数的动作也先按住。可以拆成几条重发，或者在“模型”里换一个能装更多的。", turn.channel);
+      ? "This message is too long for this model to take in at once. Rather than read only part of it, I kept the whole message unread, and anything counting down stays on hold. Send it in shorter pieces and say “discard oversized messages” to drop this one, or pick a model with a larger context in “Model”."
+      : "这一条太长，这个模型一次装不下。我没有只看半截，整条先收着，还没看，正在倒数的动作也先按住。可以拆成几条重发，再说一句“取消超长消息”把这条划掉；或者在“模型”里换一个能装更多的。", turn.channel);
     else if (!told) core.record("system", en
       ? `This model can’t hold a message from ${turn.name}, so I haven’t handled it. I kept it. Pick a model with a larger context in “Model” and I’ll continue.`
       : `${turn.name} 来的一封信，这个模型装不下，我还没办，先收着了。在“模型”里换一个能装更多的，我就接着办。`, "程序");
@@ -300,6 +300,13 @@ export class Loop {
     const back = release(this.core, this.core.options.brain, true);
     if (back) this.kick();
     return back;
+  }
+
+  /** 主人说了“取消超长消息”：装不下的那些不看了，按住的动作还按着。返回划掉几条。 */
+  discardHeld(): number {
+    const count = discard(this.core);
+    if (count) this.core.changed();
+    return count;
   }
 
   private modelFailed(turn: Turn, why: string): void {
