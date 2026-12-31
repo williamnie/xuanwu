@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { readFinishedSession } from "./finishedSession.ts";
 
 const thread = "01a2c5db-b28c-71f3-b756-5f89b92dc660";
@@ -92,4 +93,29 @@ test("不读遗漏开头、仍在执行、非人工发起或只在聊天正文�
     write(rows);
     expect(await readFinishedSession(query)).toBeUndefined();
   }
+});
+
+test("仅接受同轮、同目录中最后改动之后实际通过的测试，后续命令和失败不可沿用成功", async () => {
+  const { query, write, cwd } = fixture();
+  const event = (item: object, extra = {}) => ({
+    ...notify[1], timestamp: iso(time("16:41:30")),
+    payload: { ...notify[1].payload, item, ...extra },
+  });
+  const command = { type: "CommandExecution", command: ["/bin/zsh", "-lc", "bun test ./blog.test.ts"],
+    cwd: pathToFileURL(cwd).href, status: "completed", exit_code: 0 };
+  const change = event({ type: "FileChange", status: "completed" });
+  const answer = async (...steps: unknown[]) => {
+    write([notify[0], notify[1], ...steps, notify[3]]);
+    return (await readFinishedSession(query))?.turns[0]?.tested;
+  };
+  expect(await answer(change, event(command))).toBe(true);
+  for (const bad of [{ exit_code: 1 }, { status: "failed" }, { cwd: home }, { command: "bun test --help" },
+    { command: "cd /tmp && bun test" }, { command: "echo 'bun test passed'" }]) {
+    expect(await answer(event({ ...command, ...bad }))).toBeUndefined();
+  }
+  expect(await answer(event(command, { thread_id: "别的会话" }))).toBeUndefined();
+  expect(await answer(event(command), change)).toBeUndefined();
+  expect(await answer(event(command), event({ ...command, command: "sed -i s/a/b/ a.ts" }))).toBeUndefined();
+  expect(await answer(event(command), event({ ...command, exit_code: 1 }))).toBeUndefined();
+  expect(await answer(change, event(command, { started_at_ms: time("16:41:29") }))).toBeUndefined();
 });
