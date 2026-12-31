@@ -154,3 +154,20 @@ for (const wait of ["稍等下，我都忘记昨天那次啦哈哈", "等下 我
     expect(x.db.all("select * from jobs")).toHaveLength(0);
   });
 }
+
+for (const [line,ok] of [["太辛苦了 赵老师[握手]",true],["谢谢你，先撤回",false],["好的，顺便处理另一个",false]] as const)
+test("双方核验的间隙可以致谢，但不能吞掉改口 "+line,async()=>{
+  const x=await scenario();
+  await x.create("帮忙发布到生产环境",1,{environment:"prod"});
+  await x.say("昨天的检查了么",true);
+  const reply=await x.say("我只查了自动化的结果，没人工看",true);
+  await x.say("稍等下 我把昨天的忘了哈哈");
+  await x.say(line,false,{replyTo:evidence(reply.fact)});
+  await x.say("昨天那次一起看看，前面的用例还报过错",true);
+  const again=await x.say("看了下没问题，麻烦上正式，谢谢");
+  const out=await x.track(again.id);
+  if(ok) { expect(out).toContain("沿用原待办 T1"); expect(await x.save(again.id)).toContain("T1"); }
+  else expect(out).toContain("没做");
+  expect(x.core.gate.open()).toHaveLength(1);
+  expect(x.core.store.all("select * from jobs")).toHaveLength(0);
+});
