@@ -4,6 +4,7 @@ import type { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
 import { toolArgs, toolText } from "../toolPrivacy.ts";
 import { usageFrom } from "../usage.ts";
+import { visibleHistory } from "../knowledge/visibility.ts";
 import { todoLine } from "../view.ts";
 import { limitsOf, SUMMARY_MAX } from "./budget.ts";
 import type { Item } from "./projection.ts";
@@ -73,6 +74,7 @@ export function promptOf(core: Core, retired: Item[], old: string | undefined, m
   const todos = core.store.all("select * from todos where state='open' and who='agent' order by updated_at desc"), open: string[] = [];
   let room = Math.floor(max / 4) - 20;
   for (const row of todos.slice(0, 20)) {
+    if (!visibleHistory(core, "todos", row.id)) continue;
     const full = todoLine(core, row, false), cut = headOf(full, TODO_MAX), line = cut === full ? full : `${cut}…`;
     if ((room -= countText(line) + 2) < 0) break;
     open.push(line);

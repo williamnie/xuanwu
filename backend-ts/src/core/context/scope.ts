@@ -1,3 +1,5 @@
+import { visibleHistory } from "../knowledge/visibility.ts";
+import { visibilityRevision } from "../knowledge/withdrawal.ts";
 import { fileLine, filesOf } from "../attachments.ts";
 import { stamp } from "../clock.ts";
 import type { Row } from "../db.ts";
@@ -31,14 +33,24 @@ export function visible(core: Core, all: Item[], from: string | undefined, turn:
   const mails = new Map(ids.length ? core.store.all<Mail>(`select id, who, name, channel, sender, read_at from inbox where id in (${ids.join(",")})`).map(mail => [mail.id, mail]) : []);
   const mine = guest(turn), key = mine && keyOf(mine), hidden = forgotten(core), now = new Set(turn?.mails.map(mail => mail.id));
   const every = rounds(items), last = new Map(every.flatMap((round, i) => mailsOf(round[0]).map(id => [id, i])));
-  return every.filter((round, i) => {
+  const revision = visibilityRevision(core.store);
+  const blocked = new Set(ids.filter(id => !mails.has(id) || !visibleHistory(core, "inbox", id)));
+  return every.flatMap((round, i): Item[] => {
     const list = mailsOf(round[0]), [id] = list, mail = id === undefined ? undefined : mails.get(id);
-    if (list.length && list.every(one => last.get(one)! > i) && !worked(round)) return false;
-    if (list.some(one => now.has(one))) return true;
-    if (id !== undefined && !mail || mail && mail.read_at === null) return false;
-    if (mine && (!key || !mail || keyOf(mail) !== key)) return false;
-    return !hidden(JSON.stringify(round.map(item => "content" in item.message ? item.message.content : "")));
-  }).flat();
+    if (list.length && list.every(one => last.get(one)! > i) && !worked(round)) return [];
+    const current = list.some(one => now.has(one));
+    const first = round[0].message;
+    if (list.some(one => blocked.has(one))) {
+      // 已入队的原信可能在重试前被撤回。只保留信号，不能带出正文、附件和之前的工具调用，也不能无限重试。
+      return current && first.role === "custom" ? [{ ...round[0], message: { ...first, content: "原件已不可用。本轮不要采取行动。" } }] : [];
+    }
+    if (current) return round;
+    if (first.role === "custom" && first.customType === "recap" &&
+      ((first.details as { revision?: number } | undefined)?.revision ?? 0) !== revision) return [];
+    if (list.some(one => mails.get(one)?.read_at == null)) return [];
+    if (mine && (!key || !mail || list.some(one => keyOf(mails.get(one)!) !== key || !core.chain.sameOrigin(mine.id, one)))) return [];
+    return hidden(JSON.stringify(round.map(item => "content" in item.message ? item.message.content : ""))) ? [] : round;
+  });
 }
 
 const WHO: Record<string, string> = { owner: "主人", reply: "你", proactive: "你（主动说的）", reminder: "提醒", system: "程序" };
@@ -46,7 +58,7 @@ const WHO: Record<string, string> = { owner: "主人", reply: "你", proactive: 
 export function said(core: Core, only: string, limit: number, turn?: Turn): Row[] {
   const now = turn?.mails.map(mail => mail.id).join() || "0";
   return core.store.all(`select * from conversation c where held=0 and ${only} and not (how='owner' and exists (select 1 from inbox i
-    where i.who='owner' and i.received_at=c.at and i.channel=c.channel and i.body=c.text and (i.read_at is null or i.id in (${now})))) order by id desc limit ?`, limit).reverse();
+    where i.who='owner' and i.received_at=c.at and i.channel=c.channel and i.body=c.text and (i.read_at is null or i.id in (${now})))) order by id desc limit ?`, limit).filter(row => visibleHistory(core, "conversation", row.id)).reverse();
 }
 
 /** 从库里摘的前情。外人的回合只摘他自己说过的，和确实回给他的。 */
@@ -61,13 +73,14 @@ export function pastOf(core: Core, turn: Turn | undefined): string {
   }
   const { store } = core, now = turn!.mails.map(mail => mail.id).join();
   const only = "【之前的对话】程序从记录里摘的，只有跟这个人有关的。跟别人的、主人自己的，这一回合没有摆出来";
-  if (!mine.sender) return only;
+  if (!mine.sender || !visibleHistory(core, "inbox", mine.id)) return only;
+  const allowed = (id: number) => visibleHistory(core, "inbox", id) && core.chain.sameOrigin(mine.id, id);
   const heard = store.all<Mail>(`select * from inbox where who=? and channel=? and sender=? and id not in (${now}) and state='done' order by id desc limit 12`, mine.who, mine.channel, mine.sender)
-    .map(mail => ({ at: mail.said_at, line: `${mail.name}：${mail.body}` }));
+    .filter(mail => allowed(mail.id)).map(mail => ({ at: mail.said_at, line: `${mail.name}：${mail.body}` }));
   // 回过他什么：只认程序自己绑在他那几封信上、确实发成了的回复，只摆发给他的那句。主人怎么交代的不带。
-  const sent = store.all<{ at: number; args: string }>(`select j.at, g.args from grants g join inbox i on i.id=json_extract(g.spec,'$.reply.mail') join journal j on j.action=g.id and j.kind='receipt' and j.status='done'
+  const sent = store.all<{ id: number; at: number; args: string }>(`select i.id, j.at, g.args from grants g join inbox i on i.id=json_extract(g.spec,'$.reply.mail') join journal j on j.action=g.id and j.kind='receipt' and j.status='done'
     where i.who=? and i.channel=? and i.sender=? order by j.id desc limit 6`, mine.who, mine.channel, mine.sender)
-    .flatMap(row => { const { text } = JSON.parse(row.args) as { text?: unknown }; return typeof text === "string" ? [{ at: row.at, line: `你回过：${text}` }] : []; });
+    .filter(row => allowed(row.id)).flatMap(row => { const { text } = JSON.parse(row.args) as { text?: unknown }; return typeof text === "string" ? [{ at: row.at, line: `你回过：${text}` }] : []; });
   const lines = [...heard, ...sent].sort((a, b) => a.at - b.at).map(row => `${stamp(row.at)} ${row.line.replace(/\s*\n\s*/g, " ").slice(0, 400)}`).filter(line => !hidden(line));
   return [only, ...lines].join("\n");
 }

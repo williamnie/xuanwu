@@ -5,6 +5,8 @@ import { type AgentSession, convertToLlm, SessionManager } from "@earendil-works
 import type { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
 import type { Turn } from "../turn.ts";
+import { visibilityRevision } from "../knowledge/withdrawal.ts";
+import { visibleHistory } from "../knowledge/visibility.ts";
 import { viewText } from "../view.ts";
 import { Calibration, inputOf, limitsOf, type Limits, RECENT_MAX, sizeOf, SUMMARY_MAX, verdictOf } from "./budget.ts";
 import { Compactor, memoOf, promptOf } from "./compaction.ts";
@@ -57,6 +59,7 @@ export class BrainContext {
   private front = { own: "", guest: "" };
   /** 这一回合是外人的，看的是另一份，办完就扔。 */
   private apart = false;
+  private revision = 0;
   private readonly compactor: Compactor;
 
   constructor(private readonly core: Core, private readonly turnOf: () => Turn | undefined) {
@@ -75,7 +78,7 @@ export class BrainContext {
     const { memory, gate, store } = this.core;
     // 还没用上的那份更严：等点的卡撤了、作废了也算变。
     const undone = strict ? store.get("select count(*) n, max(id) last from grants where state in ('void','cancelled')") : undefined;
-    return Bun.hash(JSON.stringify([undone, memory.gone(), gate.grants().map(row => [row.id, row.state]), store.all("select id from todos where state='stopped' order by id").map(row => row.id)])).toString(36);
+    return Bun.hash(JSON.stringify([undone, visibilityRevision(store), memory.gone(), gate.grants().map(row => [row.id, row.state]), store.all("select id from todos where state='stopped' order by id").map(row => row.id)])).toString(36);
   }
 
   /** 接着哪份会话。指针说了算；指着的不见了、坏了，就从库里重来，不去翻别的会话文件。 */
@@ -95,7 +98,7 @@ export class BrainContext {
       manager = SessionManager.create(cwd, this.dir);
       // 主人刚说的那句会作为来信单独送到，这里不重复。
       const turn = this.turnOf(), before = history(this.core, guest(turn) ? undefined : turn);
-      if (before) manager.appendCustomMessageEntry("recap", before, false);
+      if (before) manager.appendCustomMessageEntry("recap", before, false, { revision: visibilityRevision(this.core.store) });
     }
     if (this.active?.session !== manager.getSessionId()) {
       this.active = this.put({ session: manager.getSessionId(), file: basename(manager.getSessionFile()!), trim: whole(), stamp: this.stamp() }, found?.gen ?? 0);
@@ -126,6 +129,7 @@ export class BrainContext {
   /** 一回合开始，还没给模型看任何东西。 */
   begin(): void {
     this.rebuiltAt = undefined;
+    this.revision = visibilityRevision(this.core.store);
     this.noted = false;
     if (!this.active) return;
     const turn = this.turnOf();
@@ -205,8 +209,14 @@ export class BrainContext {
     if (!limits) throw new Error(refusedText("这个模型的窗口太小，或者没写清能装多少"));
     // 服务商刚说过装不下，说明估少了，往小里压。
     const H = tighter ? Math.floor(limits.H * 0.6) : limits.H;
+    const revision = visibilityRevision(core.store);
+    if (this.revision !== revision) {
+      this.revision = revision;
+      this.now = { ...this.now, memo: history(core, turn) };
+    }
     const head = this.headFor(getCurrentSystemMessage([...given]), turn);
-    const view = turn ? [{ role: "custom" as const, customType: "view", content: fitView(viewText(core, turn)), display: false, timestamp: Date.now() }] : [];
+    const unavailable = turn?.mails.some(m => !visibleHistory(core, "inbox", m.id));
+    const view = turn ? [{ role: "custom" as const, customType: "view", content: unavailable ? "原件已不可用，本轮不要采取行动。" : fitView(viewText(core, turn)), display: false, timestamp: Date.now() }] : [];
     const items = visible(core, itemsOf(session.sessionManager.buildSessionProjection()), this.now.cut, turn);
     const make = (trim: Trim) => {
       const shown = apply(items, trim), messages: Message[] = [...(head ? [head] : []), ...convertToLlm([...shown.map(item => item.message), ...view])];
@@ -239,12 +249,18 @@ export class BrainContext {
   /** 外人的回合换一份说明，不重开会话。找不到原来那份就不发，不能带着主人的记忆页出去。 */
   private headFor(head: SystemMessage | undefined, turn: Turn | undefined): SystemMessage | undefined {
     const { own, guest: other } = this.front;
-    if (!head || !guest(turn) || own === other) return head;
+    if (!head) return;
+    const external = !!guest(turn);
+    const gone = this.core.memory.gone().filter(s => s.trim());
+    if ((!external || own === other) && !gone.length) return head;
     let found = false;
-    const swap = (text: string) => { if (!text.includes(own)) return text; found = true; return text.split(own).join(other); };
+    const swap = (text: string) => {
+      if (external && text.includes(own)) { found = true; text = text.split(own).join(other); }
+      return gone.length ? text.split("\n").filter(line => !gone.some(s => line.includes(s))).join("\n") : text;
+    };
     const content = typeof head.content === "string" ? swap(head.content) : head.content.map(part => ({ ...part, text: swap(part.text) }));
     const sections = head.sections && Object.fromEntries(Object.entries(head.sections).map(([name, text]) => [name, text === null ? text : swap(text)]));
-    if (!found) throw new Error("系统说明对不上，这一回合先不发");
+    if (external && own !== other && !found) throw new Error("系统说明对不上，这一回合先不发");
     return { ...head, content, ...(sections ? { sections } : {}) };
   }
 
