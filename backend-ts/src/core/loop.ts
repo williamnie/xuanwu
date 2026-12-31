@@ -61,7 +61,7 @@ export class Loop {
   /** 主人说话。正在想主人的上一句就插进去一起想，正在处理别的就打断它。 */
   ownerSays(letter: Letter, before?: () => void, handled = false): number | undefined {
     const { inbox, store, gate } = this.core;
-    let said: number | undefined;
+    let said: number | undefined, quick = false;
     const id = store.tx(() => {
       const mail = inbox.put(letter);
       if (mail !== undefined) {
@@ -69,15 +69,15 @@ export class Loop {
         // 答完要按时间找回这一句，两处记的必须是同一刻。
         said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at, letter.files);
         if (handled) inbox.done([mail]);
-        if (before || handled) gate.ownerSpoke();
+        // 明确的结单当场办完，没有回合来放行，不按住正在数的。别的话和按住必须一起存下，断电也不会只剩一半。
+        quick = !before && !handled && this.core.issueCompletion.handles(this.quickTurn([store.get<Mail>("select * from inbox where id=?", mail)!]));
+        if (!quick) gate.ownerSpoke();
       }
       return mail;
     });
     if (id === undefined || handled) return said;
     // 明确的结单不依赖模型额度，也不作为插话交给正在处理另一件事的模型。
-    // 它当场就办完了，没有回合来放行，所以不按住正在数的。这会儿断电也不会抢跑：有没读的话，动手前会再按住。
-    if (!before && this.complete([store.get<Mail>("select * from inbox where id=?", id)!])) return said;
-    if (!before) gate.ownerSpoke();
+    if (quick && this.complete([store.get<Mail>("select * from inbox where id=?", id)!])) return said;
     const wake = () => {
       if (this.core.dead) return;
       this.retryAt = 0;
@@ -114,12 +114,16 @@ export class Loop {
     }
   }
 
+  private quickTurn(mails: Mail[]): Turn {
+    const [first] = mails;
+    return { id: 0, from: first.who, name: first.name, channel: first.channel, followsUp: false, mails, startedAt: this.core.clock.now(), did: [], tools: 0 };
+  }
+
   private complete(mails: Mail[]): boolean {
-    const { inbox, store, clock, journal } = this.core;
+    const { inbox, store, journal } = this.core;
     const first = mails[0];
     if (first.who !== "owner" || mails.length !== 1) return false;
-    const turn: Turn = { id: 0, from: first.who, name: first.name, channel: first.channel, followsUp: false,
-      mails, startedAt: clock.now(), did: [], tools: 0 };
+    const turn = this.quickTurn(mails);
     const answer = this.core.issueCompletion.owner(turn);
     if (answer === undefined) return false;
     store.tx(() => {

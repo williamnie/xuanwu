@@ -24,14 +24,10 @@ export class IssueCompletion {
     const { core } = this;
     if (core.dead || pack !== this.board() || !pack.concludeIssues) throw stale();
     const told = core.store.tx(() => {
-      const todos = new Map<number, { items: Conclusion[]; byOwner: boolean }>();
-      const link = (item: Conclusion, id: number | null | undefined, byOwner?: boolean) => {
-        const todo = id && core.store.get("select by_owner from todos where id=? and state='open' and who='agent' and watch_mode is null and session_task is null", id);
-        if (!todo) return;
-        const one = todos.get(id) ?? { items: [], byOwner: true };
-        one.items.push(item);
-        one.byOwner &&= byOwner ?? !!todo.by_owner;
-        todos.set(id, one);
+      const todos = new Map<number, Conclusion[]>();
+      const link = (item: Conclusion, id: number | null | undefined) => {
+        if (id && core.store.get("select 1 from todos where id=? and state='open' and who='agent' and watch_mode is null and session_task is null", id))
+          todos.set(id, [...todos.get(id) ?? [], item]);
       };
       for (const item of list) {
         const { issue, note, by } = item;
@@ -48,12 +44,11 @@ export class IssueCompletion {
           JSON.stringify({ ...verdict, conclusion: { by, note, at: now } }), now, row.delivery_id, row.version, row.attempt_id, row.phase);
         if (updated !== 1) throw stale();
         item.version = row.version + 1;
-        const { from } = requestOf(row);
-        link(item, from.todo ?? issue.todo, from.byOwner);
+        link(item, requestOf(row).from.todo ?? issue.todo);
       }
       for (const { issue, note } of list) core.journal.add("mark", { text: `Issue #${issue.id} 结单：${note}` });
-      pack.concludeIssues!(list);
-      for (const [todo, { items, byOwner }] of todos) this.tell(todo, items, byOwner);
+      for (const [todo, items] of todos) this.tell(todo, items);
+      pack.concludeIssues!(list); // 看板是另一个库，放最后：前面有一步没成，两边都不动
       return todos.size > 0;
     });
     core.changed();
@@ -61,14 +56,17 @@ export class IssueCompletion {
     if (told) queueMicrotask(() => core.loop.kick());
   }
 
-  /** 一件待办里可能还有别的事，程序不替玄武收尾，只把结果送到。 */
-  private tell(todo: number, items: Conclusion[], byOwner: boolean) {
+  /** 一件待办里可能还有别的事，程序不替玄武收尾，只把结果送到。不标成主人交代的后续，免得凭它再改东西、再派活。 */
+  private tell(todo: number, items: Conclusion[]) {
     const refs = label(items.map(one => one.issue.id)), owner = items.every(one => one.by === "主人");
-    this.core.inbox.put({ who: "result", name: `Issue ${refs}`, channel: "看板", todo, followsUp: byOwner,
+    this.core.inbox.put({ who: "result", name: `Issue ${refs}`, channel: "看板", todo,
       key: `issue-concluded:${todo}:${items.map(({ issue, version }) => `${issue.id}.${issue.rev}.${version ?? issue.updated}`).join(",")}`,
       body: `${items.map(({ issue, note }) => `#${issue.id} ${issue.title} 已结单：${note}`).join("\n")}\n这些属于 T${todo}。都办完了就用 save_todo 结掉，还有剩下的就写好下一步。结了的不要重派。`,
       ...(owner ? { note: "主人自己说的完成，回执已经给他看过，没有新的话就不用再说" } : {}) });
   }
+
+  /** 是不是程序自己就能办的结单。只看原话，不查也不改。 */
+  handles(turn: Turn): boolean { return !!this.board() && !!ownerCompletion(turn); }
 
   /** 仅主人当轮的明确原话可走这里，模型填写的 note 永远不能代替确认。 */
   owner(turn: Turn): string | undefined {
