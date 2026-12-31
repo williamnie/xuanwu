@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -80,7 +81,7 @@ test("R55 冷启动封存后只允许本人指定来源补收，拒绝混入、�
 
 test("R55 限定动作沿 Gate 留回执，只放行指定账号的原批准。旧节点、过期、未知、已撤销的均不重派", async () => {
   const where = setup(), now = Date.now();
-  expect(where.apply({ mode: "freeze" }).exitCode).toBe(0);
+  const epoch = JSON.parse(where.apply({ mode: "freeze" }).stdout.toString()).epoch;
   expect(where.apply({ mode: "receive", stream, pages: [page], expires: now + 60000 }).exitCode).toBe(0);
   const db = where.db(), args = { text: "已核实", chat: "chat" }, name = "fake_send";
   const mail = db.insert("inbox", { who: "other", name: "人", body: "原件", channel: "fake", said_at: 1, received_at: 2, state: "done" });
@@ -94,7 +95,7 @@ test("R55 限定动作沿 Gate 留回执，只放行指定账号的原批准。�
   const action: Action = { name, level: "send", description: "假渠道", params: Type.Object({}), preview: () => "核实的答复",
     async run(_, id) { seen.push(id); throw Error("回执未到"); } };
   const adapter = { stream, version: 1, action, attemptReceipts: true };
-  const plan = { mode: "outbound" as const, grant: 1, stream, action: name, expires: now + 60000, reviewedThrough: 1 };
+  const plan = { mode: "outbound" as const, epoch, grant: 1, stream, action: name, expires: now + 60000, reviewedThrough: 1 };
   await expect(runStage(where, plan, { ...adapter, attemptReceipts: false })).rejects.toThrow();
   await expect(runStage(where, { ...plan, stream: { ...stream, accountKey: "other" } }, adapter)).rejects.toThrow();
   await expect(runStage(where, { ...plan, grant: 3 }, adapter)).rejects.toThrow();
@@ -108,4 +109,73 @@ test("R55 限定动作沿 Gate 留回执，只放行指定账号的原批准。�
     expect(after.get("select state from grants where id=2")?.state).toBe("counting");
   } finally { after.close(); }
   expect(where.apply({ mode: "resume", expires: now + 60000 }).exitCode).not.toBe(0);
+});
+
+test("R55 恢复落盘后冷启动保持封存，旧库先校验和备份，核对完才能恢复且旧解除决定不复活", async () => {
+  const where = setup(), initial = where.db();
+  initial.run("update matter_schema set version=5");
+  initial.close();
+  snapshot(where, Date.now());
+  expect(where.run(join(import.meta.dir, "../backup/restore.ts"), "--dir", where.dir).exitCode).toBe(0);
+  const { requireNormalStartup } = await import("./staged.ts");
+  expect(() => requireNormalStartup(where.dir)).toThrow(/暂停|恢复/);
+  const before = JSON.parse(readFileSync(join(where.dir, "recovery-hold.json"), "utf8"));
+  const expires = Date.now() + 60000;
+  expect(where.apply({ mode: "resume", epoch: before.epoch, expires }).exitCode).not.toBe(0);
+  const result = where.apply({ mode: "upgrade", epoch: before.epoch, expires });
+  expect(result.exitCode).toBe(0);
+  const after = JSON.parse(result.stdout.toString());
+  expect(after).toMatchObject({ mode: "upgraded", before: 5, after: 6 });
+  expect(after.epoch).not.toBe(before.epoch);
+  expect(() => requireNormalStartup(where.dir)).toThrow();
+  expect(where.apply({ mode: "resume", epoch: before.epoch, expires }).exitCode).not.toBe(0);
+  expect(where.apply({ mode: "resume", epoch: after.epoch, expires }).exitCode).toBe(0);
+  expect(() => requireNormalStartup(where.dir)).not.toThrow();
+  expect(where.apply({ mode: "freeze" }).exitCode).toBe(0);
+  expect(where.apply({ mode: "resume", epoch: after.epoch, expires }).exitCode).not.toBe(0);
+});
+
+test("R55 只放行原受管动作，主人暂停或新证据使复查过期，不碰另一个排队动作", async () => {
+  const where = setup(), now = Date.now();
+  const freeze = where.apply({ mode: "freeze" });
+  expect(freeze.exitCode).toBe(0);
+  expect(where.apply({ mode: "receive", stream, pages: [page], expires: now + 60000 }).exitCode).toBe(0);
+  const db = where.db(), args = { project: "fake" }, name = "managed_edit";
+  const mail = db.insert("inbox", { who: "other", name: "人", body: "原件", channel: "fake", said_at: 1, received_at: 2, state: "done" });
+  db.run("insert into source_inbox values (1,?)", mail);
+  for (const state of ["counting", "void"]) db.insert("grants", { kind: "once", action: name, args: JSON.stringify(args),
+    print: printOf(name,args), state, cause: JSON.stringify({ approved: true, from: "other", mails: [mail], turn: 1, byOwner: false }),
+    created_at: now, updated_at: now, asked: "yes", shown_at: now, due_at: now, latest_at: now + 60000 });
+  db.close();
+  const { runStage } = await import("./staged.ts");
+  let calls = 0;
+  const action: Action = { name, level: "change", description: "假执行器", params: Type.Object({}), preview: () => "受管补做",
+    async run() { calls++; return { ok: true, text: "已处理" }; } };
+  const adapter = { stream, version: 1, action, attemptReceipts: true };
+  const plan = { mode: "managed" as const, grant: 1, stream, action: name, expires: now + 60000, reviewedThrough: 1,
+    epoch: JSON.parse(freeze.stdout.toString()).epoch };
+  await expect(runStage(where, { ...plan, grant: 2 }, adapter)).rejects.toThrow();
+  await expect(runStage(where, { ...plan, reviewedThrough: 0 }, adapter)).rejects.toThrow();
+  await expect(runStage(where, { ...plan, epoch: "上次的" }, adapter)).rejects.toThrow();
+  expect(calls).toBe(0);
+  expect(await runStage(where, plan, adapter)).toMatchObject({ mode: "managed", grant: 1, state: "done" });
+  expect(calls).toBe(1);
+});
+
+test("R55 主库与渠道快照不同步时不覆盖最新渠道游标", () => {
+  const where = setup();
+  const dir = join(where.dir, "chats");
+  mkdirSync(dir);
+  const path = join(dir, "dingtalk.db");
+  const db = new Database(path, { create: true });
+  db.run("create table messages(body text); create table meta(key text,value text); insert into meta values ('cursor','1')");
+  db.close();
+  snapshot(where, Date.now());
+  const changed = new Database(path);
+  changed.run("update meta set value='2' where key='cursor'");
+  changed.close();
+  const result = where.run(join(import.meta.dir, "../backup/restore.ts"), "--dir", where.dir);
+  expect(result.exitCode).not.toBe(0);
+  const kept = new Database(path, { readonly: true });
+  try { expect(kept.query("select value from meta where key='cursor'").values()).toEqual([["2"]]); } finally { kept.close(); }
 });
