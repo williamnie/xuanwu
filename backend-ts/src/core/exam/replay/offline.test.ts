@@ -94,3 +94,20 @@ test("必须逐条判读，不能漏行、重复、越界回指、混入额外�
   writeFileSync(file("decisions"),JSON.stringify({digest,decisions:labels}));
   expect(run("run",true,["--silent-first","3"]).error).toBe("silent-first");
 },25000);
+
+test("CLI 后台复查只接受显式 track 和 ignore，输出匿名序号和计数",()=>{
+  const {digest}=run("inspect");
+  const decisions=labels.map(({i})=>({i,to:"keep",review:{kind:i===2?"track":"ignore",topic:"private-review"}}));
+  writeFileSync(file("decisions"),JSON.stringify({digest,decisions}));
+  expect(run("run").scheduled).toEqual([]);
+  const r=run("run",false,["--review-background"]);
+  expect(r.reviewTurns).toBe(1);
+  expect(r.scheduled).toEqual([2]);
+  expect(r.reviewIgnored).toEqual([1,3]);
+  expect(r.background).toEqual([1,2,3]);
+  expect(r.reviewProblems).toEqual([]);
+  expect(r.jobs+r.todos+r.approved+r.external).toBe(0);
+  decisions[1].review.kind="work";
+  writeFileSync(file("decisions"),JSON.stringify({digest,decisions}));
+  expect(run("run",true,["--review-background"]).error).toBe("decisions");
+},15000);

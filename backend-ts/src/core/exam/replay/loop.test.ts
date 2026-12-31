@@ -331,3 +331,47 @@ test("有点名、临时错选其他会话时不得走群内无收件人回退",
     expect(r.todos).toBe(0); expect(r.obligations).toBe(0);
   }
 });
+
+test("真实后台只处理复查上下文仍可见的原件，前台已办、机器人、代发都不重办",async()=>{
+  const plan:LoopDecision[]=[
+    {i:1,to:"wake",actions:[{kind:"check",topic:"核对分支"}],review:{kind:"track",topic:"不能重建"}},
+    {i:2,to:"keep",review:{kind:"ignore",topic:"无需新开工作"}},
+    {i:3,to:"keep",review:{kind:"track",topic:"复核清单承诺"}},
+    {i:4,to:"keep",review:{kind:"track",topic:"代发不应触发"}},
+    {i:6,to:"keep",review:{kind:"track",topic:"仅保留群内疑点"}},
+    {i:7,to:"keep",review:{kind:"track",topic:"机器人不应触发"}},
+  ];
+  const normal=await replayLoop(sample(),plan);
+  expect(normal.background).toEqual([]);
+  expect(normal.scheduled).toEqual([]);
+  expect(normal.reviewTurns).toBe(0);
+  const r=await replayLoop(sample(),plan,{reviewBackground:true});
+  expect(r.reviewProblems).toEqual([]);
+  expect(r.reviewTurns).toBe(1);
+  expect(r.reviewSkipped).toEqual([1,4,7]);
+  expect(r.background).toEqual([2,3,5,6]);
+  expect(r.scheduled).toEqual([3,6]);
+  expect(r.reviewIgnored).toEqual([2]);
+  expect(r.approved).toBe(0);
+  expect(r.jobs).toBe(normal.jobs);
+  expect(r.todos).toBe(normal.todos);
+  expect(r.external).toBe(0);
+  expect(r.proactive).toBe(0);
+  expect(r.repeats).toBe(0);
+  expect(r.problems).toEqual([]);
+  expect(JSON.stringify(r)).not.toMatch(/承诺|清单|不能重建|核对分支|private-|机器人/);
+});
+
+test("后台逐批排空不生成判断，也不能仅凭进入收件箱声明原件被看到",async()=>{
+  const messages=Array.from({length:21},(_,i)=>message(i+1,String(i).padStart(2,"0")+":00","新材料"+i));
+  const rows=readStream({paging:{complete:true,sourceExhausted:true,total:21},result:{
+    conversationMessagesList:[{openConversationId:"team",singleChat:false,messages}],
+  }},{complete:true,failedCount:0,items:[]},undefined,owner);
+  const r=await replayLoop(rows,[],{reviewBackground:true});
+  expect(r.reviewTurns).toBe(3);
+  expect(r.background).toEqual(rows.map(r=>r.i));
+  expect(r.reviewIgnored).toEqual([]);
+  expect(r.scheduled).toEqual([]);
+  expect(r.reviewProblems).toEqual([]);
+  expect(r.jobs+r.todos+r.cards+r.repeats+r.proactive+r.external).toBe(0);
+});
