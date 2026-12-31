@@ -436,3 +436,77 @@ test("主人只复核历史提交，原评审读回后由主脑决定，原卡�
   expect(issues.reportIssue!(2)?.status).toBe("queued");
   expect(starts).toHaveLength(1);
 }, 15000);
+
+test("一句再看看，经主脑派回原作者、自动续原评审，技术验收后仍不释放依赖", async () => {
+  const { core, opened, issues, cwd, git, starts, looks } = await heldIssue();
+  await issues.outside!({ act: "create", issues: [{ project: cwd, title: "后续", body: "跟进\n## 验收标准\n不提前放行", after: ["Issue #1"] }] }, "本机");
+  await issues.page!.press({ act: "move", issues: [2], to: "queued" });
+  const pending = issues.reportIssue!(2)!;
+  const original = git("rev-parse", "HEAD");
+  opened.end();
+  core.store.run("update inbox set state='done'");
+  const { fauxBrain } = await import("../../exam/faux.ts");
+  const { fauxAssistantMessage: say, fauxToolCall: call } = await import("@earendil-works/pi-ai");
+  const decisions: string[] = [];
+  const choose = (decision: string, reason: string) => (ctx: { messages: unknown[] }) => {
+    expect(JSON.stringify(ctx.messages)).toContain("decide_code_review");
+    decisions.push(decision);
+    return say(call("decide_code_review", { decision, reason }), { stopReason: "toolUse" });
+  };
+  core.options.brain = (await fauxBrain([
+    choose("repair", "保留输入精度并补上用例"), say(""),
+    choose("accept", "已核实修复版本与回归"), say(""), say(""),
+  ])).brain;
+  core.ownerSays("再看看 1", "网页", "only-once");
+  core.ownerSays("再看看 1", "网页", "only-once");
+  const until = Date.now() + 11000;
+  while (Date.now() < until) {
+    await opened.pass(2);
+    if (issues.reportIssue!(1)?.note.includes("技术复核通过")) break;
+    await Bun.sleep(25);
+  }
+  expect(decisions).toEqual(["repair", "accept"]);
+  expect(starts).toHaveLength(2);
+  expect(starts[1]).toMatchObject({ thread: "author-fictional-session", requireExistingSession: true });
+  expect(starts[1].prompt).toContain("保留输入精度");
+  expect(looks).toHaveLength(3);
+  for (const look of looks.slice(1)) expect(look).toMatchObject({ thread: "review-only", requireExistingSession: true, mode: "look" });
+  expect(looks[2].prompt).toContain(original + ".." + git("rev-parse", "HEAD"));
+  const card = issues.reportIssue!(1)!;
+  const view = core.changes!.forJob(Number(card.job!.slice(1)))!;
+  expect(view).toMatchObject({ phase: "accepted", reviewState: "accepted" });
+  expect(card.note).toContain("技术复核通过");
+  expect(card.status).toBe("needs_user");
+  expect(issues.reportIssue!(2)).toMatchObject({ status: "queued", job: null, updated: pending.updated });
+  expect(core.jobs.state(Number(card.job!.slice(1)))?.state).toBe("done");
+  expect(core.changes!.stoppable()).toHaveLength(0);
+  const { reportFacts } = await import("./reportFacts.ts");
+  const report = await reportFacts(core, card.job!);
+  expect(report).toContain("待放行");
+  expect(report).not.toContain("交付受阻");
+}, 18000);
+
+test("原卡自动定位只接受主人本轮明确编号；重复复核不重复投递，明确只读不能派修", async () => {
+  const { core, opened, issues, looks, starts } = await heldIssue();
+  const tool = buildTools(core).find(t => t.name === "recheck_issue_review")!;
+  const send = async (who: "owner" | "other", body: string) => {
+    await opened.turn(who, body);
+    const got = await tool.execute("request", { issue: 1 } as never, undefined, undefined, undefined as never);
+    return (got.content[0] as { text: string }).text;
+  };
+  expect(await send("other", "再看看 1")).toContain("没做");
+  expect(await send("owner", "再看看 10")).toContain("没做");
+  expect(await send("owner", "只读复核 #1，先别改")).not.toContain("没做");
+  expect(await send("owner", "再看看 1")).not.toContain("没做");
+  await expect(acceptReview(opened, 1, "repair")).rejects.toThrow();
+  await acceptReview(opened, 1, "accept");
+  await wait(() => { core.tick(); expect(issues.reportIssue!(1)?.note).toContain("技术复核通过"); });
+  expect(core.changes!.forJob(1)).toMatchObject({ phase: "accepted", reviewState: "accepted" });
+  expect(looks).toHaveLength(2);
+  expect(starts).toHaveLength(1);
+  expect(await send("owner", "复核一下 Issue #1")).not.toContain("没做");
+  await acceptReview(opened, 1, "hold");
+  await wait(() => { core.tick(); expect(issues.reportIssue!(1)?.note).toContain("复核暂未通过"); });
+  expect(core.changes!.forJob(1)).toMatchObject({ phase: "blocked", reviewState: "held" });
+  expect(looks[2].thread).toBe("review-only");
+}, 15000);
