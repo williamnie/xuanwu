@@ -39,3 +39,26 @@ test("实录演练跑真实收件、分拣、登记和任务入口，重投消�
   expect(JSON.stringify(result)).not.toContain("请把分支");
   expect(JSON.stringify(result)).not.toContain("my-account");
 });
+
+test("未点名群只在后台核对，部署申请、调查和主人承诺分别计数", async () => {
+  const extra = message(7,"peer","测试结果不对，再核对一遍");
+  const copy = structuredClone(snapshot);
+  copy.result.conversationMessagesList[0].messages.push(extra);
+  copy.paging.total++;
+  const r = await simulate(readStream(copy,ats),[
+    { i:1,to:"wake",actions:[{kind:"work",topic:"部署到测试"}] },
+    { i:2,to:"wake",actions:[{kind:"question",topic:"页面范围"}] },
+    { i:3,to:"wake",actions:[{kind:"promise",topic:"稍后跟进"}] },
+    { i:5,to:"wake",actions:[{kind:"check",topic:"其他人负责的检查"}] },
+    { i:7,to:"wake",actions:[{kind:"check",topic:"核查部署结果"}] },
+  ]);
+  expect(r.jobs).toBe(1);
+  expect(r.cards).toBe(1);
+  expect(r.todos).toBe(4);
+  expect(r.background).toContain(5);
+  expect(r.background).not.toContain(4);
+  expect(r.background).not.toContain(6);
+  expect(r.omitted).toEqual([]);
+  expect(r.repeats).toBe(0);
+  expect(r.external).toBe(0);
+});
