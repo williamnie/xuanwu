@@ -203,7 +203,7 @@ export class IssueReports {
   }
 
   nextAt(): number | undefined {
-    if (!this.core.packages.some(p => p.reportIssue)) return;
+    if (!this.core.changes && !this.core.packages.some(p => p.reportIssue)) return;
     return this.core.store.get("select min(said_at) at from inbox where state='scheduled'")?.at ?? undefined;
   }
   tick(now: number) {

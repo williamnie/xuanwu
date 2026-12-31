@@ -191,7 +191,7 @@ export class Requester {
 
   /** 结果回来了却没有下一步，不能把主脑的沉默当成已经决定不用回。 */
   pending(turn: Turn) {
-    if (turn.from !== "result" && turn.from !== "self") return [];
+    if ((turn.from !== "result" && turn.from !== "self") || turn.mails[0]?.key?.startsWith("change-review:")) return [];
     const { store, gate, changes } = this.core;
     const requests = this.requests(turn);
     if (!requests.length || gate.cardFor(turn) || turn.mails[0]?.key?.startsWith("job-note:")) return [];

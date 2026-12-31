@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { redactSensitiveText } from "../../../util/redact.ts";
 import type { ReviewLink, ReviewReceipt, ReviewReport, ReviewTask } from "../delivery/reviewTypes.ts";
 import type { Worker } from "../../package.ts";
+import { checkLocations, deepPrompt, reserveReview } from "./deepReview.ts";
 
-type Launch = (task: ReviewTask, cwd: string, prompt: string, job: Parameters<Worker["start"]>[0]) => ReturnType<Worker["start"]>;
+type Launch = (task: ReviewTask, cwd: string, prompt: string, job: Parameters<Worker["start"]>[0], thread?: string) => ReturnType<Worker["start"]>;
 type AttemptRow = { binding: string; digest: string; receipt: string; stop_requested: number };
 const keyOf = ({ deliveryId, rev, attemptId }: ReviewLink) => [deliveryId, rev, attemptId] as const;
 const binding = ({ deliveryId, rev, attemptId, nodeId, jobRef }: ReviewLink) => JSON.stringify([deliveryId, rev, attemptId, nodeId, jobRef]);
@@ -38,9 +39,15 @@ function reportOf(text: string, task: ReviewTask): ReviewReport | undefined {
     for (const one of report.findings) {
       if (!one || !validText(one.text) || !Number.isSafeInteger(one.line) || one.line < 1) return undefined;
       if (one.side !== undefined && one.side !== "base") return undefined;
-      const file = (one.side === "base" ? task.before : task.files).find(file => file.path === one.path);
-      if (!file || one.line > file.text.replace(/\n$/, "").split("\n").length) return undefined;
-      findings.push({ text: redactSensitiveText(one.text), path: one.path, line: one.line, ...(one.side ? { side: one.side } : {}) });
+      if (!task.deep) {
+        const file = (one.side === "base" ? task.before : task.files).find(file => file.path === one.path);
+        if (!file || one.line > file.text.replace(/\n$/, "").split("\n").length) return undefined;
+      } else {
+        if (one.line > 262144 || one.severity !== undefined && !["blocking", "suggestion"].includes(one.severity)
+          || one.confidence !== undefined && !["confirmed", "uncertain"].includes(one.confidence)) return undefined;
+      }
+      findings.push({ text: redactSensitiveText(one.text), path: one.path, line: one.line, ...(one.side ? { side: one.side } : {}),
+        ...(task.deep ? { severity: one.severity ?? "suggestion", confidence: one.confidence ?? "uncertain" } : {}) });
     }
     return { findings, unchecked: [...new Set([...report.unchecked.map(redactSensitiveText), REVIEW_UNCHECKED])] };
   } catch { return undefined; }
@@ -90,20 +97,37 @@ export function openReviewRunner(path: string, work: string, launch: Launch, now
           ? read(link, row) : failed(link, "评审编号已经用于另一份材料");
       }
       const key = binding(link), noop = () => undefined;
-      let ended = false;
+      let checking = false, ended = false, session: ReturnType<typeof reserveReview> | undefined;
       const finish = (ok: boolean, text: string) => {
-        if (closed || ended) return;
-        ended = true;
-        running.delete(key);
-        const result = ok ? reportOf(text, task) : undefined;
-        put(link, result ? { link, state: "done", result }
-          : failed(link, ok ? "评审没有给出能对回这版文件的报告" : redactSensitiveText(text).slice(0, 500)));
+        if (closed || checking) return;
+        checking = true;
+        const missing = ok && task.deep && !session?.valid();
+        const result = ok && !missing ? reportOf(text, task) : undefined;
+        const reason = !ok ? redactSensitiveText(text).slice(0, 500) : missing ? "无法核实独立评审会话" : "评审没有给出能对回这版文件的报告";
+        const record = (valid: boolean) => {
+          if (closed) return;
+          ended = true;
+          running.delete(key);
+          try {
+            open().transaction(() => {
+              const saved = put(link, valid && result ? { link, state: "done", result } : failed(link, reason));
+              if (session && saved.changes) session.finish(valid && !!result);
+            }).immediate();
+          } catch {
+            // 回执与线程必须一起落盘。旧记录仍在 running，查账看到 unknown，绝不自动重派。
+            console.warn("[core] 独立评审回执未能保存");
+          }
+        };
+        if (task.deep && result?.findings.length) void checkLocations(task, result.findings).then(record, () => record(false));
+        else record(true);
       };
       try {
-        const cwd = mkdtempSync(join(work, "review-"));
-        const active = launch(task, cwd, promptOf(task), {
-          id: link.jobRef, task: "独立评审", log: noop, progress: noop, note: noop, finish,
-        });
+        const cwd = task.deep ? task.repository.root : mkdtempSync(join(work, "review-"));
+        const prompt = task.deep ? deepPrompt(task) : promptOf(task);
+        if (task.deep) session = reserveReview(open(), task);
+        const active = launch(task, cwd, prompt, {
+          id: link.jobRef, task: "独立评审", log: noop, progress: noop, note: noop, finish, observe: session?.observe,
+        }, session?.resume);
         if (!ended) running.set(key, active);
       } catch (error) {
         finish(false, error instanceof Error ? error.message : String(error));

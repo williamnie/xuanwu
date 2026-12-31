@@ -41,7 +41,7 @@ export class Reviews {
   }
 
   openReview(input: ReviewInput): { deliveryId: string; rev: number } {
-    const { source, sourceKey, subjectKey, todoId, todoRev, target, expected, oid, base, paths, requirements, requestedAgent } = input;
+    const { source, sourceKey, subjectKey, todoId, todoRev, target, expected, oid, base, paths, requirements, requestedAgent, deep } = input;
     if (!(source === "chat" || source === "session" || source === "change" || source === "followup") || typeof sourceKey !== "string" || !sourceKey || sourceKey.length > 300
       || source === "followup" && (!Number.isSafeInteger(todoId) || !Number.isSafeInteger(todoRev) || todoId! < 1 || todoRev! < 1)
       || !target || typeof target.cwd !== "string" || !target.cwd || target.cwd.length > 2048
@@ -52,10 +52,12 @@ export class Reviews {
       || requestedAgent !== undefined && (typeof requestedAgent !== "string" || requestedAgent.length > 80)) {
       throw new Refused("请给出一个确切提交和要核对的要求");
     }
+    if (deep && (source !== "change" || !expected || requestedAgent !== "codex" || paths.length || !deep.goal.trim()))
+      throw new Refused("深度复查需要原任务、仓库和独立的 Codex");
     const { core } = this;
     const request = JSON.stringify({
       source, sourceKey, subjectKey, todoId, todoRev, target: { nodeId: target.nodeId, cwd: target.cwd, authorAgent: target.authorAgent }, expected,
-      oid: oid.toLowerCase(), base: base?.toLowerCase(), paths, requirements, requestedAgent,
+      oid: oid.toLowerCase(), base: base?.toLowerCase(), paths, requirements, requestedAgent, deep,
     });
     const key = `${source}:${sourceKey}`;
     const row = core.store.tx(() => {
@@ -92,8 +94,8 @@ export class Reviews {
     const origin = candidate ? JSON.parse(candidate.snapshot_json) as { oid: string; base?: string; scope?: string[] } : undefined;
     return {
       deliveryId: row.delivery_id, rev: row.rev, version: row.version, phase: row.phase, oid: origin?.oid ?? input.oid,
-      source: input.source, sourceKey: input.sourceKey, subjectKey: input.subjectKey, nodeId: input.target.nodeId, jobRef: `J${row.job_id}`,
-      base: origin?.base, paths: origin?.scope ?? input.paths, requirements: input.requirements, updatedAt: row.updated_at,
+      attemptId: row.attempt_id, series: input.deep?.series, source: input.source, sourceKey: input.sourceKey, subjectKey: input.subjectKey, nodeId: input.target.nodeId, jobRef: `J${row.job_id}`,
+      base: origin?.base ?? input.base, paths: origin?.scope ?? input.paths, requirements: input.requirements, updatedAt: row.updated_at,
       todoId: input.todoId, result: row.outcome_json ? JSON.parse(row.outcome_json) as ReviewReport : undefined, reason: row.reason ?? undefined,
     };
   }
@@ -164,6 +166,18 @@ export class Reviews {
   private async prepare(row: DeliveryRow): Promise<void> {
     const input = requestOf(row), { target, paths, oid, base } = input;
     const link = linkOf(row, target.nodeId);
+    if (input.deep) {
+      // 由代码所在节点在启动前核对 Git 身份和两次提交。Hub 不再读取、序列化文件正文。
+      const { root, gitDir, commonDir, objectFormat } = input.expected!;
+      const dispatched = this.advance(row, "dispatching");
+      if (!dispatched) return;
+      this.apply(dispatched, link, await this.transport.startReview({
+        link, candidateId: input.sourceKey, cwd: target.cwd, repository: { root, gitDir, commonDir, objectFormat },
+        oid, base, scope: [], files: [], before: [], requirements: input.requirements,
+        authorAgent: target.authorAgent, requestedAgent: "codex", deep: input.deep,
+      }));
+      return;
+    }
     const factsAsk = { v: 1, deliveryId: link.deliveryId, attemptId: link.attemptId, rev: link.rev, nodeId: link.nodeId, cwd: target.cwd, block: [], kind: "candidate", allowMissing: true };
     let current: CandidateFacts, previous: CandidateFacts | undefined;
     const signal = this.abort.signal;

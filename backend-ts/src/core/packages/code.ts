@@ -119,7 +119,7 @@ export function splitCodeResult(result: string): { result: string; commits: Code
 /** 主人给这个项目定的：派给谁、什么模型、想多深。 */
 export interface Usual { agent?: string; model?: string; effort?: string; speed?: Speed }
 /** 给主人电脑上的 Codex、Claude 派活。就在主人的项目目录里干，跟他自己开一个没有两样。 */
-export function codePackage(options: CodeOptions): Package & { /** 正在跑几个。 */ busy(): number; /** 一个活的过程，读干活那家自己存的对话。 */ steps(job: string): Promise<RunSteps>; /** 从什么时候起，在哪些项目里派过活。 */ worked(since: number): Array<{ cwd: string; at: number }>; startReview(task: ReviewTask, cwd: string, prompt: string, job: Parameters<Worker["start"]>[0]): ReturnType<Worker["start"]>;
+export function codePackage(options: CodeOptions): Package & { /** 正在跑几个。 */ busy(): number; /** 一个活的过程，读干活那家自己存的对话。 */ steps(job: string): Promise<RunSteps>; /** 从什么时候起，在哪些项目里派过活。 */ worked(since: number): Array<{ cwd: string; at: number }>; startReview(task: ReviewTask, cwd: string, prompt: string, job: Parameters<Worker["start"]>[0], thread?: string): ReturnType<Worker["start"]>;
   strictAuthor(plan: EffectPlan): boolean; startEffect(plan: EffectPlan, allow: () => boolean | Promise<boolean>, finish: (why?: string) => void): ReturnType<Worker["start"]> } {
   const { dir, home } = options;
   if (!options.always && !options.coders().length) return { id: "code", actions: [], busy: () => 0, worked: () => [], steps: () => Promise.reject(new Refused("这台电脑上没有代码活")), strictAuthor: () => false, startEffect() { throw new Refused("这台电脑上没有代码活"); }, startReview() { throw new Refused("这台电脑上没有代码活"); } };
@@ -214,19 +214,21 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     } catch (error) { busy.delete(id); throw error; }
   }
 
-  function startReview(task: ReviewTask, cwd: string, prompt: string, job: Job): ReturnType<Worker["start"]> {
+  function startReview(task: ReviewTask, cwd: string, prompt: string, job: Job, thread?: string): ReturnType<Worker["start"]> {
     const all = options.coders();
-    const want = task.requestedAgent?.replace(/^@/, "").trim().toLowerCase();
+    const want = task.deep ? "codex" : task.requestedAgent?.replace(/^@/, "").trim().toLowerCase();
     const eligible = (coder: Coder) => coder.looks !== false && !coder.problem?.() && coder.readOnly?.(cwd, job.id) === true;
     const fit = all.filter(eligible);
-    const coder = want ? fit.find(one => one.id === want || one.name.toLowerCase() === want)
+    const coder = want ? fit.find(one => one.id === want || !task.deep && one.name.toLowerCase() === want)
       : fit.find(one => one.id !== task.authorAgent) ?? fit[0];
     if (!coder) throw new Refused(want ? `${want} 现在不能只读评审` : "这台电脑没有能只读评审的代码 AI");
+    if (thread && (!task.deep || !coder.strictResume || thread === task.deep.authorThread)) throw new Refused("这台电脑不能安全接回原评审会话");
+    if (thread && [...busy.values()].some(one => one.agent === coder.id && one.thread === thread)) throw new Busy("原评审会话还在忙");
     if (busy.size >= (options.most?.() ?? MOST)) throw new Busy("这台电脑的代码 AI 正忙，稍后重新发起");
     return go({
       id: job.id, began: Date.now(), mode: "look", fixedReview: true, agent: coder.id, project: cwd, cwd,
-      task: "指定版本独立评审", whole: "指定版本独立评审只读取已选材料", loose: {},
-    }, coder, prompt, job);
+      task: thread ? "原评审会话补验" : "指定版本独立评审", whole: task.deep ? prompt : "指定版本独立评审只读取已选材料", loose: {}, thread,
+    }, coder, prompt, thread ? { ...job, args: { reviewThread: thread } } : job);
   }
 
   function effectAuthor(plan: EffectPlan) {

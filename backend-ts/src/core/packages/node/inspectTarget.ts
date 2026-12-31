@@ -124,7 +124,7 @@ function locate(door: FileDoor, cwd: string, log: Log, rules: FileRules) {
   }
 }
 
-function checkMetadata(metadata: string): void {
+export function checkMetadata(metadata: string): void {
   for (const path of ["commondir", "objects/info/alternates", "objects/info/http-alternates", "info/grafts"]) {
     if (lstatSync(join(metadata, path), { throwIfNoEntry: false })) refuse("unsupported");
   }

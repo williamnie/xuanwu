@@ -6,6 +6,9 @@ import type { HandedCommit } from "../node/handover.ts";
 const id = Type.String({ minLength: 1, maxLength: 100 });
 export const MAX_REQUIREMENTS = 12;
 export const ChangeCheckSchema = Type.Object({
+  review: Type.Optional(Type.Union([Type.Literal("deep"), Type.Literal("skip")], {
+    description: "主脑决定这次是否另请 Codex 独立评审。需要就填 deep，不需要填 skip；原作者根据评审补做后会自动回原评审会话复核。",
+  })),
   deliveryId: id, rev: Type.Integer({ minimum: 1 }), candidateId: id, attemptId: id,
   items: Type.Array(Type.Object({
     requirementId: id, verdict: Type.Union([Type.Literal("pass"), Type.Literal("fail"), Type.Literal("unknown")]),

@@ -25,9 +25,14 @@ export interface Request {
 }
 export interface Evidence { id: number; command: string; exitCode: number | null; at: number }
 export interface EditReceipt { ok: boolean; said: string; failure?: JobState["failure"]; agent?: string; thread?: string }
-export interface Repair { author: ChangeAuthor; reason: string }
+export interface Repair { author: ChangeAuthor; reason: string; previousReview?: string }
 /** notes 是没做成的复查，算没验。only 是远端已经有这一版，只差上线。 */
-export interface Verdict { live?: true; items: ChangeCheck["items"]; reviewId?: string; notes?: string[]; only?: "deploy" }
+export interface Verdict {
+  deep?: boolean;
+  awaitingReview?: boolean;
+  reviewDecision?: { action: "accept" | "repair" | "recheck" | "hold"; reason: string };
+  live?: true; items: ChangeCheck["items"]; reviewId?: string; notes?: string[]; only?: "deploy";
+}
 export const requestOf = (row: ChangeRow): Request => JSON.parse(row.request_json) as Request;
 export const message = (err: unknown, fallback: string) => err instanceof Refused ? err.message : fallback;
 export const note = (text: string) => trimmed(redactSensitiveText(text));
@@ -53,7 +58,7 @@ export function heldBack({ request, receipt, before, after, candidate }: { reque
 }
 export const letterOf = (text: string, said?: string, facts?: string, checks?: string) => ({
   body: [text, said && `执行器说：${said}`, facts, checks && `验收依据：${checks}`].filter(Boolean).join("\n"),
-  note: checks ? "看提交里实际改了什么（look_code），对照要求和跑过的命令，用 record_delivery_check 逐条写结论。它自己说的只能当参考，没验到的照实写没验" : "这是改动阶段的回信，不能当作验收通过或对外操作的许可",
+  note: checks ? "看提交里实际改了什么（look_code），对照要求和跑过的命令，用 record_delivery_check 逐条写结论，按需求和风险选 review=deep（独立 Codex）或 skip（无需复查）。它自己说的只能当参考，没验到的照实写没验" : "这是改动阶段的回信，不能当作验收通过或对外操作的许可",
 });
 /** 摆给主人看的那几行：没完的都在，完了的留最近一百件。 */
 export const subjectsOf = (store: Store) => store.all<ChangeRow>(

@@ -27,7 +27,7 @@ export class ChatChanges {
     if (turn.from !== "result" || turn.mails.length !== 1) return;
     const [mail] = turn.mails;
     if (mail.who !== "result") return;
-    const attempt = mail.channel === "code" ? /^change(?:-result)?:(.+)$/.exec(mail.key ?? "")?.[1]
+    const attempt = mail.channel === "code" ? /^change(?:-result)?:(.+)$/.exec(mail.key ?? "")?.[1] ?? /^change-review:([^:]+):/.exec(mail.key ?? "")?.[1]
       : mail.channel === "code_look" ? /^chat-look:(.+):J\d+$/.exec(mail.key ?? "")?.[1] : undefined;
     if (!attempt) return;
     // 只认程序签发的这轮回信，不从正文、标题或最近一次项目活动猜任务。

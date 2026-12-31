@@ -1,6 +1,7 @@
 import type { ReviewReceipt, ReviewTask } from "../delivery/reviewTypes.ts";
 import type { CandidateFacts, InspectResult } from "./deliveryWire.ts";
-import type { ReviewStart } from "./deliveryReviewWire.ts";
+import { isReviewStart, type ReviewStart } from "./deliveryReviewWire.ts";
+import { checkDeepReview, type ReviewAccess } from "./deepReviewTarget.ts";
 
 const messages = {
   offline: "那台电脑没连着", unsupported: "这台电脑暂时不能只读核对这个仓库", denied: "这个位置或文件不让看",
@@ -8,12 +9,18 @@ const messages = {
   changed: "取证时仓库变了", tooLarge: "要看的材料太多，请缩小文件范围", timeout: "这次没等到取证回话", unknown: "这次没能核实版本",
 };
 
-/** 在最后一次开工前重读对象和文件门。模型只接到取证所得的材料。 */
+/** 在执行机开工前校验仓库和权限。深度评审取精确提交范围，按文件评审仍只读选定材料。 */
 export async function startBoundReview(input: ReviewStart, inspect: (ask: unknown) => Promise<InspectResult>,
-  run: (task: ReviewTask) => ReviewReceipt): Promise<ReviewReceipt> {
+  run: (task: ReviewTask) => ReviewReceipt, access: ReviewAccess): Promise<ReviewReceipt> {
   const { link, candidateId, cwd, repository, oid, base, requirements, requestedAgent, authorAgent, block, scope } = input;
   const ask = { v: 1, deliveryId: link.deliveryId, rev: link.rev, attemptId: link.attemptId, candidateId, nodeId: link.nodeId, cwd, block, kind: "candidate", paths: scope, allowMissing: true };
   const fail = (reason: string): ReviewReceipt => ({ link, state: "failed", reason });
+  if (input.deep) {
+    if (!isReviewStart(input)) return fail("深度评审的参数不正确");
+    const verified = await checkDeepReview(input, access);
+    if ("reason" in verified) return fail(messages[verified.reason]);
+    return run({ link, candidateId, cwd, repository, oid, base, scope, files: [], before: [], requirements, requestedAgent, authorAgent, deep: input.deep, ...verified });
+  }
   const matches = (facts: CandidateFacts, sha: string, files: ReviewStart["files"]) =>
     facts.oid === sha && facts.root === repository.root && facts.gitDir === repository.gitDir
     && facts.commonDir === repository.commonDir && facts.objectFormat === repository.objectFormat

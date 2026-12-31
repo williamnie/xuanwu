@@ -13,6 +13,7 @@ import { idOf as memoryId } from "./memory.ts";
 import { blockedByMail, byOwner, parseRef, Refused, type Turn } from "./turn.ts";
 import { todoLine } from "./view.ts";
 import { noteReleaseRead } from "./packages/delivery/deploymentRead.ts";
+import { ReviewDecisionSchema } from "./packages/delivery/managedReview.ts";
 import { ChangeCheckSchema } from "./packages/delivery/changeChecks.ts";
 import { FollowupRuleSchema } from "./followup/watchTypes.ts";
 import { subjectVersion } from "./subjects.ts";
@@ -467,12 +468,15 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       return did(turn, `已登记独立评审 ${handle.deliveryId}，看完会另外来信`);
     }, false),
   ] : [];
-  const changes = core.changes ? [tool("record_delivery_check", "用 look_code 查实际改动，逐项验收。通过填 pass，没验到填 unknown 并说明原因。未完成填 fail，本地补做把答复和下一步写进 reason，程序交回原作者。推送和上线独立核实，不重发。refs 只填本次回信中的检查编号，没有就留空。",
+  const changes = core.changes ? [tool("record_delivery_check", "用 look_code 查实际改动，逐项验收。按需求和风险选 review=deep 让独立 Codex 评审已提交版本，或 skip 跳过。通过填 pass，没验到填 unknown 并说明原因。未完成填 fail，本地补做把答复和下一步写进 reason，程序交回原作者。推送和上线独立核实，不重发。refs 只填本次回信中的检查编号，没有就留空。",
     ChangeCheckSchema, (args, turn) => {
       const attempt = turn.from === "result" && turn.mails.find(mail => mail.key === `change:${args.attemptId}`);
       if (!attempt) throw new Refused("这封信没有这次改动的验收依据");
       return did(turn, core.changes!.check(args, args.attemptId, turn));
-    }, false)] : [];
+    }, false),
+    tool("decide_code_review", "处理独立评审。核实证据后选择 accept 接受当前版本、repair 让原作者只改采纳的问题、recheck 交原评审补验或 hold 暂停并说明。不因有意见就自动返工。", ReviewDecisionSchema,
+      (args, turn) => did(turn, core.changes!.decideReview(args, turn))),
+  ] : [];
   const scopes = core.effects && core.changes ? [tool("draft_release_scope", "主人本轮明确要求给同一项目和环境定有限期的交付授权时，按待交付编号起草。次数和到期日照主人说的。只出卡，设备上确认后才能使用。", Type.Object({
     deliveryId: S("已核对的待交付编号"), kind: oneOf(["push", "deploy"], "只选一种操作"),
     times: Type.Integer({ minimum: 1 }), period: oneOf(["day", "week", "month"], "次数的周期"), until: S("到期日期 YYYY-MM-DD"),

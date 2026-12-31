@@ -12,6 +12,7 @@ import type { Brain } from "./model.ts";
 import { modelFailure } from "./modelFailure.ts";
 import role from "./role.md" with { type: "text" };
 import { buildTools, handing, toolKey } from "./tools.ts";
+import { pendingReview } from "./packages/delivery/managedReview.ts";
 import { unsaid } from "./spoken.ts";
 import type { Turn } from "./turn.ts";
 import { letterText, recap, viewText } from "./view.ts";
@@ -160,6 +161,8 @@ export class Loop {
       const unseen = lastSaid();
       if (!turn.void && unseen?.stopReason === "stop" && gate.open().some(row => unsaid(this.core, row))) {
         await session.sendCustomMessage({ customType: "unseen", content: "【程序】你交上去的动作，还没跟主人说是什么事，他只看得到一个动作，看不懂为什么。用 tell_owner 说一句：谁要的、你查到了什么、点了会怎样。", display: true, details: {} }, { triggerTurn: true });
+      } else if (!turn.void && unseen?.stopReason === "stop" && pendingReview(this.core, turn)) {
+        await session.sendCustomMessage({ customType: "review-decision", content: "【程序】这封评审还没有处理。请用 decide_code_review 明确采纳、排除、补验或暂缓。先不要汇报完成或新开任务。", display: true, details: {} }, { triggerTurn: true });
       } else if (!turn.void && unseen?.stopReason === "stop" && this.core.requester.pending(turn).length) {
         await session.sendCustomMessage({ customType: "request", content: "【程序】原请求还没有下文。对照原话和最新聊天，判断是否还要继续办、是否需要回复。需要回复就交草稿；不必回就 tell_owner(reply=just_fyi)，也不必打扰主人就加 when=skip。", display: true, details: {} }, { triggerTurn: true });
       } else if (!turn.void && turn.from !== "owner" && turn.from !== "self" && unseen?.stopReason === "stop" && textOf(unseen) && !this.reachedOwner(turn, shown) && !this.core.issueReports.applies(turn)) {
@@ -185,7 +188,10 @@ export class Loop {
     const read = new Set(store.all<{ id: number }>("select id from inbox where read_at is not null").map(row => row.id));
     store.tx(() => {
       if (ids.every(id => read.has(id))) this.core.requester.finish(turn);
-      inbox.done(ids.filter(id => read.has(id)));
+      if (pendingReview(this.core, turn) && read.has(first.id)) {
+        const later = clock.now() + Math.min(10, 2 ** (first.tries - 1)) * MINUTE;
+        store.run("update inbox set state='scheduled',said_at=? where id=? and state='taken'", later, first.id);
+      } else inbox.done(ids.filter(id => read.has(id)));
       inbox.putBack(ids.filter(id => !read.has(id))); // 插话插晚了，没来得及看到的，下一回合再办
       // 这一回合答的是哪几句，记在那几句上。
       for (const mail of turn.mails) if (mail.who === "owner" && read.has(mail.id)) store.run("update conversation set turn=? where how='owner' and at=? and channel=? and text=?", turn.id, mail.received_at, mail.channel, mail.body);

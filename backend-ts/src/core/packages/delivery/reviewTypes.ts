@@ -1,7 +1,18 @@
 import type { GitIdentity, InspectFile, InspectResult } from "../node/deliveryWire.ts";
 
 export interface ReviewTarget { nodeId: string; cwd: string; authorAgent?: string }
+/** 程序从本次交付派生，只有节点持有真实的评审会话号。 */
+export interface DeepReview {
+  series: string;
+  own?: string[];
+  goal: string;
+  previous?: string;
+  previousOid?: string;
+  focus?: string;
+  authorThread?: string;
+}
 export interface ReviewInput {
+  deep?: DeepReview;
   source: "chat" | "session" | "change" | "followup";
   sourceKey: string;
   subjectKey?: string;
@@ -23,6 +34,9 @@ export interface ReviewLink {
   jobRef: string;
 }
 export interface ReviewTask {
+  /** 仅由节点查本地 Git 填入，不接受网络传值。 */
+  deepPaths?: string[];
+  deep?: DeepReview;
   link: ReviewLink;
   candidateId: string;
   cwd: string;
@@ -36,7 +50,10 @@ export interface ReviewTask {
   authorAgent?: string;
   requestedAgent?: string;
 }
-export interface ReviewFinding { text: string; path: string; line: number; side?: "base" }
+export interface ReviewFinding {
+  text: string; path: string; line: number; side?: "base";
+  severity?: "blocking" | "suggestion"; confidence?: "confirmed" | "uncertain";
+}
 export interface ReviewReport { findings: ReviewFinding[]; unchecked: string[] }
 export type ReviewReceipt = { link: ReviewLink } & (
   | { state: "running" | "unknown" | "stopped" }
