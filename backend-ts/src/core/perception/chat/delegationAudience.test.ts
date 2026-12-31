@@ -10,13 +10,13 @@ function sample() {
     insert into chats values(1,'room','group'),(2,'second','group'),(3,'peer','direct');
     create table messages(id integer primary key,sender text,name text,body text,chat int,mine int,source text,at int,call int)`);
   const relay = chatRelay(db, "sample", () => "me", () => true);
-  relay.connect({chatEvent:()=>false} as Host);
-  const tell = (id:string,mine=0,call=0,parent?:string,channel=1) => {
+  relay.connect({chatEvent:()=>false} as unknown as Host);
+  const tell = (id:string,mine=0,call=0,parent?:string,channel=1,hints={}) => {
     const chat={id:channel,key:["","room","second","peer"][channel],type:channel===3?"direct" as const:"group" as const};
     const sender=mine ? "self" : "peer";
     const line:SourceEventLine = { id, type:"event", chat:{ key:chat.key,type:chat.type,label:chat.key }, is_self:!!mine, sender:{ key:sender,name:"同名" },
       occurred_at:"2027-01-01T01:01:01Z",text:"请登记开发",truncated:false,thread_key:"",reply_target:null,
-      hints:parent ? {quoted_message_id:parent}:{},url:null };
+      hints:parent ? {quoted_message_id:parent,...hints}:hints,url:null };
     relay.record(line,chat,1,()=>{
       db.query("insert into messages(sender,name,body,chat,mine,source,at,call) values(?,?,?,?,?,?,?,?)")
         .run(sender,"同名",line.text,channel,mine,id,1,call);
@@ -93,4 +93,16 @@ test("关注群多路订阅乱序只提升真实点名，不重投旧信，不�
     expect(audience("late")).toBe("addressed");
     expect(count()).toBe(3);
   } finally {db.close();b.dispose();}
+});
+
+test("引用本人发言但明确喊另一个群友或全员，不变成本人的新委托",()=>{
+  const {db,tell,audience}=sample();
+  try {
+    tell("mine",1);
+    tell("another",0,2,"mine",1,{mention_keys:["other"]});
+    tell("everyone",0,2,"mine",1,{at_all:true});
+    expect(audience("another")).toBe("group");
+    expect(audience("everyone")).toBe("group");
+    expect(db.query("select reply from matter_sources where native='another'").get()).toBeTruthy();
+  } finally { db.close(); }
 });
