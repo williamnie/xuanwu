@@ -467,3 +467,18 @@ test("R14 同原件跨版、旧修订缺失或发送动作编号为空时没有�
     expect(d.missing.join(" ")).not.toMatch(/请把结果告诉|再发送|重发|重新拟/);
   }
 });
+
+test("R14 最后一次通知被撤回与迟到验收一起抵达，仅核销这项责任已经核过的事件", () => {
+  const first = [request, lateResponse, notice, notice2];
+  const waiting = run(first, judge(first, ack, change("notify", notice, notice2)));
+  const withdrawn = { ...notice2, unavailable: "deleted" as const };
+  const input = [request, lateResponse, notice, withdrawn, delayed];
+  const s = snapshot(input, { obligations: waiting.obligations, decidedSeq: 2 });
+  s.events[0].status = s.events[1].status = "processed";
+  for (const seen of [[delayed], [withdrawn, delayed]]) {
+    const d = run(input, judge(seen, deliver), s);
+    expect(d.obligations[0].progress).toBe("notified");
+    expect(d.pendingSeqs).toEqual([]);
+    expect(d.canClose).toBe(true);
+  }
+});
