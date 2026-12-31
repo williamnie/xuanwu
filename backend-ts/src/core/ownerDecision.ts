@@ -1,3 +1,4 @@
+import { announced, announcedKey } from "./packages/issues/diagnosis.ts";
 import type { Core } from "./core.ts";
 import { businessHeld } from "./collaboration/commands.ts";
 import { subjectVersion } from "./subjects.ts";
@@ -55,6 +56,7 @@ function currentBasis(core: Core, issue: Scope, peek = false) {
 export function checkQuestion(core: Core, key: string, issue?: Scope): boolean {
   if (!key.startsWith("owner-choice:")) throw new Refused("缺少本次问题的来源");
   if (issue) currentBasis(core, issue);
+  if (issue?.stopped && announced(core, issue.stopped)) return false;
   return !core.store.get("select 1 from journal where kind='mark' and text=? limit 1", key);
 }
 
@@ -66,6 +68,7 @@ export function bindQuestion(core: Core, key: string, todo: number, issue?: Scop
   const data: Binding = { key, todo, rev: row.rev, questionRev: row.question_rev, issue,
     basis: issue && currentBasis(core, issue), content: fingerprint(row) };
   const handle = link(todo, row.question_rev);
+  if (issue?.stopped) core.journal.add("mark", { text: announcedKey(issue.stopped), status: handle });
   core.journal.add("mark", { text: key, status: handle });
   core.journal.add("mark", { text: handle, status: JSON.stringify(data) });
 }

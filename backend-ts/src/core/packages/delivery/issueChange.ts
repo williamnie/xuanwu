@@ -96,7 +96,7 @@ export async function sendIssueImages(core: Core, transport: ChangeTransport, no
 }
 
 /** 同一笔验收只登记一次补做。校验和换代在同一个主库事务内，后续按新尝试号恢复。 */
-export function reserveRepair(core: Core, row: ChangeRow, reason: string, verdict: Reviewed, reviewId?: string) {
+export function reserveRepair(core: Core, row: ChangeRow, reason: string, verdict: Reviewed, reviewId?: string, resumed?: Followup["resumed"]) {
   const { store, clock } = core, input = requestOf(row);
   const attempt = store.get<{ receipt_json: string; repair_json: string | null; node_id: string; stop_requested: number }>(
     "select * from delivery_attempts where delivery_id=? and rev=? and attempt_id=? and job_ref=?",
@@ -117,13 +117,13 @@ export function reserveRepair(core: Core, row: ChangeRow, reason: string, verdic
     return { stop };
   }
   const id = randomUUID(), now = clock.now(), job = core.jobs.reserve("code", "补做验收发现的问题", { ...input.from, priorJob: `J${row.job_id}` });
-  const repair: Followup = { previousReview: reviewId ?? prior?.previousReview ?? input.reviewLine?.reviewId,
+  const repair: Followup = { resumed, previousReview: reviewId ?? prior?.previousReview ?? input.reviewLine?.reviewId,
     author: { jobRef: `J${row.job_id}`, agent: author.agent!, thread: author.thread!,
       ...(input.issue || reviewId || prior?.previousReview ? { requireSession: true } : {}) }, reason: safe.task, round };
   const pending: Verdict | null = verdict.audit ? { deep: true, audit: { ...verdict.audit, prior: repair.previousReview }, items: [] } : null;
   if (!store.run(`update deliveries set phase='preparing',version=version+1,reason=?,updated_at=?,attempt_id=?,job_id=?,candidate_id=null,outcome_json=?
-      where delivery_id=? and rev=? and version=? and attempt_id=? and phase='checking'`, "验收发现问题，准备让原作者补做", now,
-      id, job, pending ? JSON.stringify(pending) : null, row.delivery_id, row.rev, row.version, row.attempt_id))
+      where delivery_id=? and rev=? and version=? and attempt_id=? and phase=?`, "验收发现问题，准备让原作者补做", now,
+      id, job, pending ? JSON.stringify(pending) : null, row.delivery_id, row.rev, row.version, row.attempt_id, resumed ? "blocked" : "checking"))
     throw new Refused("要补做的版本已经变了");
   store.run("update delivery_attempts set state='checked',updated_at=? where attempt_id=?", now, row.attempt_id);
   store.run("insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,created_at,updated_at,repair_json) values (?,?,?,?,?,'preparing',?,?,?)",

@@ -10,7 +10,7 @@ type Round = Assessment & {
   at: number; stalled: number; remaining: number; resolved: string[]; stop?: string; checkAt?: number; next?: "integrate" | "scope" | "budget" | "diagnose";
 };
 export type Reviewed = Verdict & { assessment?: Assessment; diagnosis?: Round };
-export type Followup = Repair & { round?: Round };
+export type Followup = Repair & { round?: Round; resumed?: { baseline?: string } };
 const relevant = (item: ReviewCase) => item.kind !== "history" && item.kind !== "suggestion";
 const defect = (item: ReviewCase) => item.kind === "defect" || item.kind === "regression";
 const keyOf = (item: ReviewCase) => JSON.stringify([item.requirementId, item.input, item.expected]);

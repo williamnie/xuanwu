@@ -1,3 +1,4 @@
+import { announced, announcedKey, deferredDiagnosis, inspectDiagnosis, resumeDiagnosis, scheduleDiagnosis } from "./packages/issues/diagnosis.ts";
 import { skippedReport } from "./toolLog.ts";
 import { businessStatus } from "./collaboration/commands.ts";
 import type { Cause } from "./gateRows.ts";
@@ -100,7 +101,7 @@ export class IssueReports {
   question(turn: Turn, given?: number[]) {
     const current = this.current(turn), due = this.due(turn);
     if (!current && !due.length && !given) return;
-    const id = current ?? (due.length === 1 ? due[0] : undefined);
+    const id = current ?? (given?.length === 1 && due.includes(given[0]) ? given[0] : due.length === 1 ? due[0] : undefined);
     if (turn.void || turn.job || !id || given && (given.length !== 1 || given[0] !== id))
       throw new Refused("只能就当前这张看板任务请主人决定，不能混入其他任务");
     const one = this.find(id);
@@ -114,10 +115,11 @@ export class IssueReports {
     if (change && (change.deliveryId !== one.deliveryId || change.issue &&
       (change.issue.rev !== one.rev || change.issue.id !== id || change.issue.act !== one.act)))
       throw new Refused("交付和原任务对不上");
+    const stop = (change?.verdict as Reviewed | undefined)?.diagnosis;
     if (change && (["preparing", "editing", "capturing", "verifying", "reviewing"].includes(change.phase) ||
-      change.verdict?.awaitingReview || ["scope", "diagnose"].includes((change.verdict as Reviewed | undefined)?.diagnosis?.next ?? "")))
+      change.verdict?.awaitingReview || stop && deferredDiagnosis(this.core, id, stop)))
       throw new Refused("还在自动处理，先核实缺项，不需要主人重复选择");
-    return { id, rev: one.rev, scope: subjectVersion(["issue", id, one.rev, one.machine, one.project, one.then, one.todo]) };
+    return { id, rev: one.rev, stopped: stop?.next && stop.attemptId, scope: subjectVersion(["issue", id, one.rev, one.machine, one.project, one.then, one.todo]) };
   }
 
   private grant(one: Issue) {
@@ -236,6 +238,8 @@ export class IssueReports {
         change.issue && (change.issue.id !== id || change.issue.rev !== one.rev || change.issue.act !== one.act)));
       const facts = old ? "前一版的验收和交付不能证明本版已完成。" : one.job && await reportFacts(this.core, one.job, signal);
       if (turn.void || this.core.dead || signal?.aborted) throw new Refused("本次核对已取消");
+      const diagnosis = !old && inspectDiagnosis(this.core, turn, one);
+      if (diagnosis) lines.push(diagnosis);
       const risk = this.risk(one);
       const progress = one.status === "doing" && this.subscribed(one);
       const result = subjectVersion([id, one.rev, one.status, one.then, one.project, one.machine, change?.phase, change?.candidate?.head,
@@ -308,7 +312,8 @@ export class IssueReports {
       if (!draft && !this.risk(one) && !this.subscribed(one)) {
         const current = one.job && this.core.changes?.forJob(Number(one.job.slice(1)));
         const active = current && ["preparing", "editing", "capturing", "checking", "verifying", "reviewing"].includes(current.phase);
-        if (current && ["diagnose", "scope"].includes((current.verdict as Reviewed | undefined)?.diagnosis?.next ?? ""))
+        const stop = current ? (current.verdict as Reviewed | undefined)?.diagnosis : undefined;
+        if (stop?.next && (deferredDiagnosis(this.core, id, stop) || announced(this.core, stop.attemptId)))
           return skip("已保留反例，等待新的证据或范围变化，未打扰主人");
         if (active || one.status === "doing" && !current || one.status === "queued")
           return skip("正在自动跟进，只更新原卡，不打扰主人");
@@ -323,11 +328,18 @@ export class IssueReports {
   /** 与本轮停止结论一起提交。到点只核实是否有新证据，不能直接重派上次的补做。 */
   diagnosis(row: ChangeRow, verdict: Reviewed) {
     const issue = requestOf(row).issue, next = verdict.diagnosis;
-    if (!issue || next?.next !== "diagnose" || !next.checkAt) return;
-    const key = `issue-report:${issue.id}:diagnose-${row.attempt_id}`;
-    const id = this.core.inbox.put({ who: "self", name: "复查看板", channel: "看板", saidAt: next.checkAt, key,
-      body: `核对 Issue #${issue.id} 第 ${issue.rev} 版是否已有不同方案和新证据。先看最新版本，没有进展不要再派或提醒主人。` });
-    if (id) this.core.store.run("update inbox set state='scheduled' where id=?", id);
+    if (issue && next?.next) scheduleDiagnosis(this.core, issue.id, issue.rev, next);
+  }
+
+  resume(turn: Turn, input: unknown) {
+    const checked = this.checked.get(turn);
+    if (!checked || this.awaiting.has(turn) || checked.size !== 1 || this.changed([...checked.keys()], checked))
+      throw new Refused("请先逐单核对诊断证据和最新原卡");
+    const card = this.find([...checked.keys()][0]);
+    if (!card) throw new Refused("没有可复核的原卡");
+    const answer = resumeDiagnosis(this.core, turn, input, card);
+    this.checked.delete(turn);
+    return answer;
   }
 
   deferred(id: number) {
@@ -349,7 +361,12 @@ export class IssueReports {
       const held = this.guard(turn, ids, draft);
       if (held) return held;
       this.core.record("proactive", text, "看板", turn);
-      for (const id of ids) this.core.journal.add("mark", { turn: turn.id, text: "issue-sent:" + id, status: checked!.get(id)!.result });
+      for (const id of ids) {
+        const job = this.jobOf(id);
+        const stop = job ? (this.core.changes?.forJob(job)?.verdict as Reviewed | undefined)?.diagnosis : undefined;
+        if (stop?.next) this.core.journal.add("mark", { turn: turn.id, text: announcedKey(stop.attemptId), status: "report" });
+        this.core.journal.add("mark", { turn: turn.id, text: "issue-sent:" + id, status: checked!.get(id)!.result });
+      }
     }
     const old = this.pending().filter(mail => ids.includes(scheduledId(mail)!) && (!mail.key?.includes(":diagnose-") || turn.mails.some(m => m.id === mail.id)));
     this.core.inbox.done(old.map(mail => mail.id));

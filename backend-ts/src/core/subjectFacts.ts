@@ -1,6 +1,7 @@
 import type { AppSubjectRow } from "../app/appSubjectsContract.ts";
 import type { Core } from "./core.ts";
 import { boundIssue, isStaleQuestion } from "./ownerDecision.ts";
+import { announced, deferredDiagnosis } from "./packages/issues/diagnosis.ts";
 import type { Reviewed } from "./packages/delivery/reviewLoop.ts";
 import type { Cause, Pending } from "./gateRows.ts";
 import { unsaid } from "./spoken.ts";
@@ -85,9 +86,11 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
     const basis = [issue.id, issue.rev, issue.status, issue.updated];
     const view = issue.status === "needs_user" && issue.deliveryId && issue.job ? core.changes?.forJob?.(Number(issue.job.slice(1))) : undefined;
     const diagnosis = view && view.deliveryId === issue.deliveryId && view.jobRef === issue.job &&
-      view.issue?.id === issue.id && view.issue.rev === issue.rev ? (view.verdict as Reviewed | undefined)?.diagnosis?.next : undefined;
-    const ask = issue.status === "needs_user" && !decidedViaTodo.has(issue.id) && diagnosis !== "diagnose" && diagnosis !== "scope";
-    add(root, issue.title, issue.updated, ask ? "decision" : issue.status === "queued" || issue.status === "doing" ? "agent" : null, {
+      view.issue?.id === issue.id && view.issue.rev === issue.rev ? (view.verdict as Reviewed | undefined)?.diagnosis : undefined;
+    const checking = diagnosis?.next && deferredDiagnosis(core, issue.id, diagnosis);
+    const ask = issue.status === "needs_user" && !decidedViaTodo.has(issue.id) && !checking &&
+      !(diagnosis?.next && announced(core, diagnosis.attemptId));
+    add(root, issue.title, issue.updated, ask ? "decision" : checking ? "wait" : issue.status === "queued" || issue.status === "doing" ? "agent" : null, {
       basis, dismissible: ask, todoId: issue.todo ?? undefined, issueId: issue.id, projectId: issue.bind ?? undefined, jobRef: issue.job ?? undefined, summary: clip(issue.note, 1000),
       queued: issue.status === "queued",
       pending: ask ? [decision(`issue:${issue.id}:question`, issue.note || issue.title, basis)] : [],

@@ -1,6 +1,6 @@
 import { businessHeld } from "../../collaboration/commands.ts";
 import { authorBrief, basisText, bindBasis, sameBasis } from "./reviewBasis.ts";
-import { assessment, checkReplay, disposition, priorCases, type Reviewed } from "./reviewLoop.ts";
+import { assessment, checkReplay, disposition, priorCases, type Followup, type Reviewed } from "./reviewLoop.ts";
 import { changeView } from "./changeView.ts";
 import { carryReview, auditDecision } from "./issueReview.ts";
 import { randomUUID } from "node:crypto";
@@ -344,12 +344,12 @@ export class Changes {
 
   private async prepare(row: ChangeRow): Promise<void> {
     const request = requestOf(row), { core } = this, { target, limit } = request;
-    const rawRepair = this.attempt(row)?.repair_json, repair = rawRepair ? JSON.parse(rawRepair) as Repair : undefined;
+    const rawRepair = this.attempt(row)?.repair_json, repair = rawRepair ? JSON.parse(rawRepair) as Followup : undefined;
     if (request.error) return this.end(row, "blocked", request.error);
     if (requirementsOf(request.task).length > MAX_REQUIREMENTS) return this.end(row, "blocked", `一次最多能核对 ${MAX_REQUIREMENTS} 条验收要求，请分成几件再开工`);
     if (businessHeld(core, row.job_id)) return this.end(row, "blocked", "已经暂停，没有继续派工");
     if (repair && request.issue && !core.packages.some(pack => pack.bindIssueRepair?.({
-      ...request.issue!, audit: !!auditOf(row), act: request.act, previousJob: repair.author.jobRef, job: `J${row.job_id}`, deliveryId: row.delivery_id,
+      ...request.issue!, audit: !!auditOf(row) || !!repair.resumed, act: request.act, previousJob: repair.author.jobRef, job: `J${row.job_id}`, deliveryId: row.delivery_id,
     }) === true)) return this.end(row, "blocked", "看板的补做单已经变了");
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
     const before = await this.looks.start(row, request);
@@ -362,6 +362,7 @@ export class Changes {
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
     if (!request.dispatch && before.hasRemote && !preflight && (limit === "push" || limit === "deploy")) return this.end(row, "blocked", `没有开工：${why}。条件没变，不要重复派`);
     if (target.nodeId !== "local" && !this.transport.remoteChanges) return this.end(row, "blocked", "这台节点还不能接经过验收的改动");
+    if (repair?.resumed?.baseline && before.head !== repair.resumed.baseline) return this.end(row, "blocked", "诊断后的基线已变，未派作者");
     const retest = request.retest?.source;
     if (retest && (preflight?.remoteBefore !== retest.oid || !repair && (before.dirty?.length || before.head !== retest.oid ||
       !sameRepository(before, { ...before, ...retest.repository })))) return this.end(row, "blocked", "复测版本或工作区已变，没开始补做");

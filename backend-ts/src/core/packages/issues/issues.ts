@@ -25,7 +25,7 @@ export type { Issue, Status, Then } from "./book.ts";
 export type { ManualIssue } from "./issueDraft.ts";
 
 export interface IssuesOptions {
-  /** 放它自己的库。 */
+  contracts?: import("./diagnosis.ts").ContractDesk;
   dir: string; now(): number;
   /** 一台电脑的主目录，不知道就不返回。 */
   home(machine: string): string | undefined;
@@ -64,7 +64,7 @@ const gist = (body: string) => clip(body.replace(/^#+ .*$/gm, "").replace(/\s+/g
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
 
 /** issue：谁都能提，只有主人能开始。排队、派活归这里，干活的是代码插件，验收是玄武。见 plugins-and-issues.md。 */
-export function issuesPackage(o: IssuesOptions): Package & { finished(from: number, to: number): Issue[]; forUsage(id: number): { title: string; project: string } | undefined } {
+export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesOptions["contracts"]; finished(from: number, to: number): Issue[]; forUsage(id: number): { title: string; project: string } | undefined } {
   const here = o.here ?? "本机";
   const book = new Book(o.dir, o.now, o.home, () => o.projects?.());
   let host: Host | undefined, nextLook = 0;
@@ -361,7 +361,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   const S = (description: string) => Type.String({ description });
   const O = (description: string) => Type.Optional(S(description));
   return {
-    id: "issues",
+    id: "issues", contracts: o.contracts,
     concludeIssues: list => conclude(book, list),
     peekIssue: id => book.find(id),
     reportIssue: ref => { sync(); return typeof ref === "number" ? book.find(ref) : book.byJob(ref); },
