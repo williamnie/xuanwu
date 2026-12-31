@@ -9,23 +9,27 @@ interface Check {
   chat_key: string; occurred_at: number; stop_after: number; analysis: string;
 }
 
-/** 只从程序核实过的当前信封找原件。一次短信合批里的补充、群聊上下文和本人发言不能被模型提升成新委托。 */
+/** 只从程序核实过的当前信封找原件。一次合批里的补充、群聊上下文和本人发言不能被模型提升成新委托。 */
 function trusted(core: Core, mail: Mail, row: Check) {
   if (!mail.sender || !row.actor_key || row.actor_key.startsWith("name:")) return false;
   const name = row.source, scoped = name + ":" + subjectVersion([name, row.account_key]);
   if (mail.sender !== name + ":" + row.actor_key && mail.sender !== scoped + ":" + row.actor_key) return false;
   const packs = core.packages.filter(p => p.id === name && p.matterText && p.matterAudience);
+  if (!packs.length) return "offline";
   if (packs.length !== 1) return false;
   try {
     const who = packs[0].matterAudience!(name,row.account_key,row.native_id);
-    return (who === "direct" || who === "addressed") && !!packs[0].matterText!(name,row.account_key,row.native_id)?.trim();
-  } catch { return false; }
+    if (!who || !packs[0].matterText!(name,row.account_key,row.native_id)?.trim()) return "offline";
+    return who === "direct" || who === "addressed";
+  } catch { return "offline"; }
 }
 
 const original = `select s.id,s.source,s.account_key,s.actor_key,s.native_id,s.chat_key,s.occurred_at,s.analysis
   from source_inbox l join source_events s on s.id=l.source_id where l.inbox_id=? and s.kind='chat'
     and s.origin='other' and s.direction='incoming' and s.unavailable is null and s.chat_key is not null
     and s.recipient_key=s.account_key and s.analysis!='ignored'
+    and not exists(select 1 from source_events newer where newer.source=s.source and newer.account_key=s.account_key
+      and newer.kind='chat' and newer.native_id=s.native_id and newer.id>s.id)
     and not exists(select 1 from source_inbox b join source_events x on x.id=b.source_id
       where b.inbox_id=l.inbox_id and x.kind='chat' and
        (x.source<>s.source or x.account_key<>s.account_key or x.chat_key is not s.chat_key or
@@ -38,7 +42,7 @@ export function markFirstRequests(core: Core, mail: Mail, sources: readonly numb
   if (!db.get("select 1 from inbox where id=? and route='wake' and who='other' and sender=?",mail.id,mail.sender)) return;
   const ids = new Set(sources.filter(n => Number.isSafeInteger(n) && n > 0));
   for (const row of db.all<Check>(original,mail.id)) {
-    if (!ids.has(row.id) || !trusted(core,mail,row)) continue;
+    if (!ids.has(row.id) || trusted(core,mail,row)!==true) continue;
     db.run(`insert or ignore into first_request_checks(source_id,inbox_id,stop_after,stage)
       values(?,?,coalesce((select max(id) from journal),0),'first')`,row.id,mail.id);
   }
@@ -68,31 +72,70 @@ function changed(core: Core, mail: Mail, row: Check) {
         and x.unavailable is null and (x.occurred_at>? or (x.occurred_at=? and x.id>?))
         and ((x.origin in ('owner','delegated') and x.direction='outgoing' and (x.recipient_key=? or x.chat_key=? and x.recipient_key is null))
           or (x.origin='other' and x.actor_key=? and x.chat_key=? and not exists (
-            select 1 from source_inbox i where i.source_id=x.id and i.inbox_id=?))) limit 1`,
-      row.source,row.account_key,row.occurred_at,row.occurred_at,row.id,row.actor_key,row.chat_key,row.actor_key,row.chat_key,mail.id);
+            select 1 from source_inbox i where i.source_id=x.id and (i.inbox_id=?
+              or exists(select 1 from first_request_checks c join first_request_turn t on t.inbox_id=c.inbox_id
+                join first_request_turn batch on batch.inbox_id=? and batch.turn_id=t.turn_id
+                where c.source_id=x.id and c.inbox_id=i.inbox_id))))) limit 1`,
+      row.source,row.account_key,row.occurred_at,row.occurred_at,row.id,row.actor_key,row.chat_key,row.actor_key,row.chat_key,mail.id,mail.id);
 }
 
 function unresolved(core: Core, mail: Mail, stage: "first"|"retry") {
   const db=core.store;
   const rows=db.all<Check>(`select o.*,c.stop_after from (${original}) o join first_request_checks c on c.source_id=o.id
     where c.inbox_id=? and c.stage=? order by o.id`,mail.id,mail.id,stage);
-  if (!rows.length || !visibleHistory(core,"inbox",mail.id)) return [];
-  return rows.filter(row => trusted(core,mail,row) && !covered(core,row.id) && !changed(core,mail,row)).map(r=>r.id);
+  const pending = rows.filter(row => !covered(core,row.id) && !changed(core,mail,row));
+  if (!pending.length) return [];
+  if (stage === "first") return pending.map(r=>r.id);
+  const verified = pending.map(row => ({id: row.id, status: trusted(core,mail,row)}));
+  if (verified.some(r=>r.status==="offline")) return undefined;
+  if (!visibleHistory(core,"inbox",mail.id)) return [];
+  return verified.filter(r=>r.status===true).map(r=>r.id);
 }
 
 /** 只在原回合正常结束、inbox.done 已落库时调用。预算随原件持久化，插话中断和投递重放不再加一次。 */
 export function finishFirstRequests(core: Core, turn: Turn) {
   if (turn.void || turn.job || turn.hand || turn.from!=="other") return;
   const db=core.store;
+  // 记下 *实际一起读过* 的委托。独立原件不互相抵销；之后新增的改口仍须先核对。
+  for (const mail of turn.mails) db.run(`insert or ignore into first_request_turn(inbox_id,turn_id)
+    select i.id,? from inbox i join first_request_checks c on c.inbox_id=i.id
+    where i.id=? and i.state='done' and i.read_at is not null and c.stage='first'`,turn.id,mail.id);
   for (const mail of turn.mails) {
     if (!db.get(`select 1 from inbox i join first_request_checks c on i.id=c.inbox_id
       where i.id=? and i.state='done' and i.read_at is not null and i.route='wake' and c.stage!='closed'`,mail.id)) continue;
-    const ids=unresolved(core,mail,"first");
+    const ids=unresolved(core,mail,"first")!;
     db.run("update first_request_checks set stage='closed' where inbox_id=?",mail.id);
     if (!ids.length) continue;
     db.run("update first_request_checks set stage='retry' where inbox_id=? and source_id in (select value from json_each(?))",
       mail.id,JSON.stringify(ids));
     db.run("update inbox set state='new',read_at=null,done_at=null where id=? and state='done'",mail.id);
+  }
+}
+
+// 冷启动可能比账号重连早。保持原外部信封，限次核实可读性；未能核实则交给正常复查。
+function defer(core: Core, mail: Mail) {
+  const db=core.store;
+  const checks=Number(db.get("select checks from first_request_turn where inbox_id=?",mail.id)?.checks ?? 4);
+  if (checks>=4) {
+    db.run("update first_request_checks set stage='closed' where inbox_id=?",mail.id);
+    db.run("update first_request_turn set retry_at=null where inbox_id=?",mail.id);
+  } else {
+    const due=core.clock.now()+[15,60,180,300][checks]*1000;
+    db.run("update first_request_turn set retry_at=?,checks=checks+1 where inbox_id=?",due,mail.id);
+  }
+}
+
+export function resumeFirstRequests(core: Core) {
+  const db=core.store;
+  for (const mail of db.all<Mail>(`select i.* from first_request_turn t join inbox i on i.id=t.inbox_id
+      where t.retry_at<=? and i.state='done' and i.read_at is null order by t.retry_at limit 12`,core.clock.now())) {
+    const ids=unresolved(core,mail,"retry");
+    db.tx(()=>{
+      if (!ids) return defer(core,mail);
+      db.run("update first_request_turn set retry_at=null where inbox_id=?",mail.id);
+      if (ids.length) db.run("update inbox set state='new',done_at=null where id=? and state='done'",mail.id);
+      else db.run("update first_request_checks set stage='closed' where inbox_id=?",mail.id);
+    });
   }
 }
 
@@ -108,9 +151,10 @@ export function nextFirstMails(core: Core): Mail[] {
         ready.push(mail); continue;
       }
       const ids=unresolved(core,mail,"retry");
-      if (!ids.length) {
+      if (!ids?.length) {
         db.tx(()=>{
-          db.run("update first_request_checks set stage='closed' where inbox_id=?",mail.id);
+          if (!ids) defer(core,mail);
+          else db.run("update first_request_checks set stage='closed' where inbox_id=?",mail.id);
           core.inbox.done([mail.id]);
         });
         continue;

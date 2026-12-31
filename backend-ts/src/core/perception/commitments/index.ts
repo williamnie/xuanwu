@@ -1,3 +1,4 @@
+import { resumeFirstRequests } from "./firstRequest.ts";
 import type { Core } from "../../core.ts";
 import type { Store } from "../../db.ts";
 import type { Turn } from "../../turn.ts";
@@ -20,6 +21,10 @@ export function createCommitmentStore(db: Store) {
     stage text not null check(stage in ('first','retry','closed'))
   );
   create index if not exists first_request_mail on first_request_checks(inbox_id,stage);
+  create table if not exists first_request_turn (
+    inbox_id integer primary key, turn_id integer not null, retry_at integer, checks integer not null default 0
+  );
+  create index if not exists first_request_due on first_request_turn(retry_at) where retry_at is not null;
   create index if not exists commitment_batch on commitment_checks(inbox_id) where inbox_id is not null;
   create index if not exists commitment_open on matter_obligations(matter_id, due_at)
     where progress in ('pending','responded','delivered');
@@ -85,9 +90,13 @@ function query(core: Core) {
 }
 
 export function nextCommitmentAt(core: Core) {
+  if (core.dead || !initialized.has(core.store)) return;
+  const first = core.store.get<{ at: number | null }>(`select min(t.retry_at) at from first_request_turn t join inbox i on i.id=t.inbox_id
+    where t.retry_at is not null and i.state='done' and i.read_at is null`)?.at ?? undefined;
   const input = query(core);
-  if (!input) return;
-  return core.store.get<{ at: number | null }>(candidates + " select min(wake_at) at from eligible where " + input.where, ...input.plugins)?.at ?? undefined;
+  if (!input) return first;
+  const due = core.store.get<{ at: number | null }>(candidates + " select min(wake_at) at from eligible where " + input.where, ...input.plugins)?.at ?? undefined;
+  return first === undefined ? due : due === undefined ? first : Math.min(first,due);
 }
 
 // 只排除整句明确的社交寒暄。“收到”可能是履约依据，“好的”可能在回答主人，须结合指向和已有责任判断。
@@ -106,6 +115,7 @@ function casual(core: Core, row: Check, text: string) {
 }
 
 export function scanCommitments(core: Core) {
+  if (!core.dead && initialized.has(core.store)) resumeFirstRequests(core);
   const input = query(core);
   if (!input) return;
   const { store, clock } = core, now = clock.now();
