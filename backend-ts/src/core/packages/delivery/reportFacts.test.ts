@@ -105,6 +105,17 @@ test("无新提交不能把旧 HEAD 算作本次已推，普通任务和已取�
   expect(reads).toEqual([]);
 });
 
+test("原卡只做复核时，前几轮的已推提交不作为本轮外发结果", async () => {
+  const { core, reads } = await fixture();
+  core.store.run("update delivery_attempts set baseline_json=?", JSON.stringify({
+    ...repo, head: tip, seen: [oid, tip], own: [oid], remoteKey: "key", remoteBefore: tip,
+  }));
+  const text = await reportFacts(core, "J3");
+  expect(text).toContain("没有核实到本次提交");
+  expect(text).not.toContain("远端已包含");
+  expect(reads).toEqual([]);
+});
+
 test("验收保留未验证项和复查限制，直派时的上线结论不当作当前线上版本", async () => {
   const { core, request } = await fixture();
   core.store.run("update deliveries set request_json=?, outcome_json=?", JSON.stringify({ ...request, dispatch: "deploy" }),

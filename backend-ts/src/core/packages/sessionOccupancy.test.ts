@@ -46,6 +46,9 @@ test("持续监控看板、看 Git、轮询和引用补丁只算会话活跃，�
   append({ type: "turn_context", payload: { sandbox_policy: { type: "danger-full-access" } } });
   append({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "解释 git commit 和 apply_patch" }] } });
   cmd("git --no-optional-locks status -sb; git log -1; node ~/.agents/skills/xuanwu/scripts/issue.mjs list");
+  cmd("chrome-use --session check eval '(async()=>{const s=await fetch(\"/api/state\");return s.items.filter(i=>i.id>46)})()'");
+  cmd("cd src; rg -n 'writeFileSync|git add|apply_patch' . | head -12");
+  cmd("git diff --check 2>/dev/null; git status >/dev/null");
   item({ type: "CommandExecution", command: ["git", "diff"], aggregated_output: "git add .; git commit; echo hi > app.ts" });
   append({ type: "response_item", payload: { type: "function_call", name: "write_stdin", arguments: '{"session_id":1,"chars":""}' } });
   expect(hands.about().sessions.join(" ")).toContain("正在干活");
@@ -89,6 +92,12 @@ test("Codex 只改其他目录不占当前项目，新一轮 shell 脚本实际�
   item({ type: "FileChange", changes: { [join(home, "project-other/a.ts")]: { type: "update" } } });
   expect(owner()).toBeUndefined();
   cmd('python3 -c \'from pathlib import Path; Path("a.ts").write_text("edit")\'');
+  expect(owner()).toBe(id.codex);
+});
+
+test("Codex 执行器里嵌套的写入要在命令回执之前挡住看板", () => {
+  const { append } = session();
+  append({ type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: 'await tools.exec_command({cmd:"git add -- app.ts"})' } });
   expect(owner()).toBe(id.codex);
 });
 
