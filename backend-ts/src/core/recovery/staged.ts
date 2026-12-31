@@ -18,7 +18,7 @@ import { checkVersion, freeze, generation, lift } from "./barrier.ts";
 export { requireNormalStartup } from "./barrier.ts";
 type Scope = { stream: Stream; expires: number };
 type Release = Scope & { epoch: string; mode: "managed" | "outbound"; grant: number; action: string; reviewedThrough: number };
-export type RecoveryPlan = { mode: "freeze" } | { mode: "resume" | "upgrade"; epoch: string; expires: number }
+export type RecoveryPlan = { mode: "freeze" } | { mode: "resume" | "upgrade" | "reconcile"; epoch: string; expires: number }
   | (Scope & { mode: "receive"; pages: SourceBatch[] }) | Release;
 /** 执行器由宿主在能力协商后提供，不能从恢复文件传入命令或自行选择一个旧节点。 */
 export type RecoveryAdapter = { stream: Stream; version: number; action: Action; attemptReceipts: boolean };
@@ -83,6 +83,28 @@ async function release(store: Store, plan: Release, adapter: RecoveryAdapter) {
   return { mode: plan.mode, grant: plan.grant, state };
 }
 
+/** 复用原动作号和只追加流水。只校正已有回执、已失效许可，不把“没查到”转成失败。 */
+function reconcile(db: Store) {
+  const now = Date.now(), journal = new Journal(db, { now: () => now });
+  return db.tx(() => {
+    const unknown: number[] = [];
+    let recovered = 0;
+    for (const row of db.all("select id,state from grants where state in ('started','unclear') order by id")) {
+      const outcome = journal.outcome(row.id);
+      if (outcome === "done" || outcome === "failed") {
+        recovered += db.run("update grants set state=?,updated_at=? where id=? and state=?", outcome, now, row.id, row.state);
+      } else {
+        unknown.push(row.id);
+        if (row.state === "started")
+          db.run("update grants set state='unclear',updated_at=? where id=? and state='started'", now, row.id);
+      }
+    }
+    const expired = db.run(`update grants set state='late',updated_at=? where latest_at<=? and kind in ('once','later')
+      and state in ('card','waiting','counting','agreed')`, now, now);
+    return { mode: "reconcile", recovered, expired, unknown };
+  });
+}
+
 function ready(db: Store, dir: string) {
   if (db.get("select 1 from grants where state in ('started','unclear','waiting','counting','agreed')") ||
       db.get("select 1 from jobs where state in ('running','deferred')") ||
@@ -101,7 +123,7 @@ function ready(db: Store, dir: string) {
 
 export async function runStage(where: Location, plan: RecoveryPlan, adapter?: RecoveryAdapter) {
   const { dir } = where, path = join(dir, "xuanwu.db");
-  if (!lstatSync(dir).isDirectory() || !lstatSync(path).isFile()) throw refused();
+  if (!lstatSync(dir).isDirectory() || !lstatSync(path).isFile() || lstatSync(path + ".lock", { throwIfNoEntry: false })?.isSymbolicLink()) throw refused();
   const guard = lockHome(where);
   try {
     if (plan.mode === "freeze") {
@@ -118,9 +140,11 @@ export async function runStage(where: Location, plan: RecoveryPlan, adapter?: Re
     if (version !== 6) throw refused();
     const db = new Store(path);
     try {
+      if (plan.mode === "reconcile" && plan.epoch === epoch) return reconcile(db);
       if (plan.mode === "resume") {
         if (plan.epoch !== epoch) throw refused();
         ready(db, dir);
+        if (Date.now() >= plan.expires) throw refused();
         lift(dir, epoch);
         return { mode: "ready" };
       }

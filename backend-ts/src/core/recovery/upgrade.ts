@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Problem, verifyDatabase } from "../backup/archive.ts";
 import { exclusive, Store } from "../db.ts";
@@ -11,6 +11,7 @@ export function upgrade(dir: string, before: number, expires: number) {
   let backup: string;
   try {
     const root = join(dir, "backup");
+    if (lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Problem("升级备份目录不能是链接");
     mkdirSync(root, { mode: 0o700, recursive: true });
     const folder = mkdtempSync(join(root, "recovery-"));
     backup = join(folder, "xuanwu.db");
