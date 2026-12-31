@@ -1,3 +1,4 @@
+import { ackUnknown, unknownActions } from "./unknownActions.ts";
 import { WorkspaceStart } from "./packages/remote/direct.ts";
 import { WorkspaceReply, replyExtras } from "./packages/remote/reply.ts";
 import { Type, type Static } from "@sinclair/typebox";
@@ -16,6 +17,17 @@ const Dismiss = Type.Object({
   subjectKey: AppSnoozeSubjectSchema.properties.subjectKey, version: AppSnoozeSubjectSchema.properties.version,
 }, { additionalProperties: false });
 
+const Correction = Type.Object({
+  ...Dismiss.properties, op: Type.Literal("correctSession"),
+  reason: Type.Union([Type.Literal("handled"), Type.Literal("notMine"), Type.Literal("unneeded"),
+    Type.Literal("ignore"), Type.Literal("delegate"), Type.Literal("undo")]),
+}, { additionalProperties: false });
+
+const AckUnknown = Type.Object({
+  ...Dismiss.properties, op: Type.Literal("ackUnknown"),
+  reason: Type.Union([Type.Literal("open"), Type.Literal("folded"), Type.Literal("handled")]),
+}, { additionalProperties: false });
+
 const REQUESTS = `create table if not exists owner_requests (
   actor_id text not null, request_id text not null, subject_key text not null,
   op_key text not null, version text not null, payload_hash text not null,
@@ -25,6 +37,8 @@ const REQUESTS = `create table if not exists owner_requests (
 export function createOwnerRequests(core: Core): string {
   const { store } = core;
   store.run(REQUESTS);
+  store.run(`create table if not exists unknown_dispositions (
+    action_id integer primary key references grants(id), rev integer not null, disposition text not null, at integer not null)`);
   return store.tx(() => {
     store.run("create table if not exists owner_profile (slot integer primary key, id text not null)");
     store.run("insert or ignore into owner_profile values (1,?)", crypto.randomUUID());
@@ -48,6 +62,8 @@ export async function readSubjects(core: Core, path: string, url: URL, owner: Su
     return found ? json(JSON.parse(found.result_json)) : notFound();
   }
   const key = url.searchParams.get("key"), view = url.searchParams.get("view");
+  if (view === "unknownActions") return json({ rows: unknownActions(core) });
+  if (view === "sessionCorrections") return json({ rows: core.snoozes.sessionCorrections() });
   if (view === "watch") {
     const detail = key && core.watches.read(key);
     return detail ? json(detail) : notFound();
@@ -212,7 +228,7 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
   }
   if ((body as { op?: unknown } | null)?.op === "replySession") return problem(400, "回话请求没写对");
   if (Value.Check(AppPrepareEffectSchema, body) || Value.Check(AppDraftReleaseScopeSchema, body)) return await prepareEffect(core, body, owner);
-  if (!owner.device && Value.Check(Dismiss, body)) return updateSubject(core, body, owner);
+  if ((!owner.device && Value.Check(Dismiss, body)) || Value.Check(Correction, body) || Value.Check(AckUnknown, body)) return updateSubject(core, body, owner);
   if (Value.Check(AppTodoChangeSchema, body) || Value.Check(AppSnoozeSubjectSchema, body) || Value.Check(AppAnswerSubjectSchema, body)) return updateSubject(core, body, owner);
   const delivery = core.delivery;
   if (!delivery) return notFound();
@@ -318,11 +334,11 @@ async function updateSessionTask(core: Core, body: AppWatchNext | AppPickWatchCo
   }
 }
 
-function updateSubject(core: Core, body: AppTodoChange | AppSnoozeSubject | AppAnswerSubject | Static<typeof Dismiss>, owner: SubjectOwner): Response {
+function updateSubject(core: Core, body: AppTodoChange | AppSnoozeSubject | AppAnswerSubject | Static<typeof Dismiss> | Static<typeof Correction> | Static<typeof AckUnknown>, owner: SubjectOwner): Response {
   if (!owner.current()) return unauthorized();
   const { requestId, subjectKey, version, op } = body, { actor } = owner;
   const payload = body.op === "todo" ? Object.fromEntries(Object.entries(body.patch).sort(([a], [b]) => a.localeCompare(b)))
-    : body.op === "snooze" ? body.until : body.op === "dismiss" ? null : "choiceId" in body ? { choiceId: body.choiceId } : { text: body.text };
+    : body.op === "correctSession" || body.op === "ackUnknown" ? body.reason : body.op === "snooze" ? body.until : body.op === "dismiss" ? null : "choiceId" in body ? { choiceId: body.choiceId } : { text: body.text };
   const hash = subjectVersion([subjectKey, version, op, payload]);
   try {
     const result = core.store.tx(() => {
@@ -341,7 +357,9 @@ function updateSubject(core: Core, body: AppTodoChange | AppSnoozeSubject | AppA
           owner.device?.name ?? "网页", value => { answered = save(value); });
         return json(answered);
       }
-      const value = body.op === "todo" ? core.todos.change(subjectKey, version, body.patch) : core.snoozes.change(subjectKey, version, body.op === "dismiss" ? "dismiss" : body.until);
+      const value = body.op === "ackUnknown" ? ackUnknown(core, subjectKey, version, body.reason)
+        : body.op === "correctSession" ? core.snoozes.correctSession(subjectKey, version, body.reason)
+        : body.op === "todo" ? core.todos.change(subjectKey, version, body.patch) : core.snoozes.change(subjectKey, version, body.op === "dismiss" ? "dismiss" : body.until);
       const answer = save(value);
       return json(answer);
     });

@@ -8,6 +8,7 @@ import { Store } from "./db.ts";
 import { Gate, type ReallyAsked } from "./gate.ts";
 import type { Cause, Pending } from "./gateRows.ts";
 import { Inbox, type Letter } from "./inbox.ts";
+import { bindSessionPerception } from "./perception/sessions/bridge.ts";
 import { Requester } from "./requester.ts";
 import { IssueReports } from "./issueReports.ts";
 import { IssueCompletion } from "./issueCompletion.ts";
@@ -261,6 +262,7 @@ export class Core {
     for (const action of pack.actions) this.actions.set(action.name, action);
     this.packages.push(pack);
     this.skills.provide(pack.id, pack.skills ?? []);
+    bindSessionPerception(pack, this);
     pack.open?.(this.host(pack));
     const off = pack.receive?.(letter => this.deliver(letter));
     if (off) this.unplug.set(pack, off);
