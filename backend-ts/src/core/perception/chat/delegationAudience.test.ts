@@ -58,3 +58,39 @@ test("群里引用的原件后来变化，再判断不能继续冒充本人 "+fi
     expect(audience("reply")).toBe("group");
   } finally { db.close(); }
 });
+
+test("关注群多路订阅乱序只提升真实点名，不重投旧信，不把后来开启分拣当成点名",async()=>{
+  const {bench}=await import("../../exam/bench.ts");
+  const {chatPackage}=await import("../../packages/chat.ts");
+  const {join}=await import("node:path");
+  const b=await bench();
+  type Link=NonNullable<Parameters<typeof chatPackage>[0]["link"]>;
+  type Hooks=Parameters<Link["listen"]>[0];
+  let hooks!:Hooks, flush!:(key?:string)=>void;
+  const link={source:{catch_up:"history"},listen(h:Hooks){hooks=h;h.up("account");return ()=>{};}} as unknown as Link;
+  const pack=chatPackage({plugin:"dingtalk", name:"钉钉",dir:b.dir,work:b.dir,home:b.dir,clock:b.clock,settings:{on:true,set:{}},
+    link,onFlush:f=>flush=f,quiet:[3600000,3600000],catchUpAfter:3600000});
+  const db=new Database(join(b.dir,"dingtalk.db"));
+  const audience=(id:string)=>pack.matterAudience!("dingtalk","account",id);
+  try {
+    b.core.plug(pack);
+    const emit=(id:string,yes=false,sender="peer")=>hooks.event({type:"event",id,chat:{key:"room",type:"group",label:"讨论组"},sender:{key:sender,name:"同名"},
+      occurred_at:new Date(b.clock.now()).toISOString(),text:"查文档",is_self:false,truncated:false,thread_key:"",reply_target:null,hints:{mentions_self:yes},url:null},"account");
+    emit("later");
+    db.run("insert into tiers values ('chat','room','triage')");
+    emit("later"); flush();
+    expect(audience("later")).toBe("group");
+    emit("early");
+    emit("early",true,"other");
+    expect(audience("early")).toBe("group");
+    emit("early",true); flush();
+    expect(audience("early")).toBe("addressed");
+    emit("late");flush();
+    expect(audience("late")).toBe("group");
+    const count=()=>b.core.store.all("select id from inbox where who='other'").length;
+    expect(count()).toBe(3);
+    emit("late",true);emit("late",true);flush();
+    expect(audience("late")).toBe("addressed");
+    expect(count()).toBe(3);
+  } finally {db.close();b.dispose();}
+});
