@@ -163,7 +163,8 @@ test("R41 做好以后情况变了就不用：忘了东西、停了事、换了�
 test("R46 额度停了不整理，恢复了才开始", async () => {
   const x = await start(say(good));
   x.brain.quotaPaused = () => true;
-  for (let i = 0; i < 5; i++) await x.talk(`第 ${i} 件 ${zh(10_000)}`);
+  // 工具目录按需加载会节省输入，给第五轮留足跨过软线的余量。
+  for (let i = 0; i < 5; i++) await x.talk(`第 ${i} 件 ${zh(i === 4 ? 12_000 : 10_000)}`);
   expect(x.core().loop.contextStatus().predicted!).toBeGreaterThanOrEqual(H * 0.8);
   expect(x.asked).toEqual([]);
   x.brain.quotaPaused = () => false;
