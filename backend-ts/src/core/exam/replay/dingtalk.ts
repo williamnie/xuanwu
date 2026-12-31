@@ -136,7 +136,7 @@ export async function simulate(rows: Row[], choices: Decision[]) {
           const key = segments(row.line.text)?.[a.segment ? a.segment-1 : 0]?.id;
           if (!sourceId || !await call("update_matter",{ sourceId, operation:"track", goal, reason:"分拣演练",
             ...(key ? {segmentId:key}:{}), ...(a.environment ? {environment:a.environment}:{}) })) { problems.push({i,stage:"track"}); continue; }
-          if (!await call("save_todo",{ title:goal,want:goal,next:"do_now",next_step:"核实需求" }) || n("todos") !== old+1) {
+          if (!await call("save_todo",{ sourceId, title:goal,want:goal,next:"do_now",next_step:"核实需求" }) || n("todos") !== old+1) {
             problems.push({i,stage:"todo"}); continue;
           }
           const task = Number(db.get("select max(id) id from todos")!.id);

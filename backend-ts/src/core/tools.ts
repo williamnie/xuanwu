@@ -138,6 +138,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     }),
     tool("save_todo", "新建或更新待办。省略的字段沿用原值。下次复查、个人响铃和最晚答复各自独立。", Type.Object({
       id: O("更新哪一件，例如 T3；新建就不填"),
+      sourceId: Type.Optional(Type.Integer({ minimum: 1, description: "已登记的 E 原件号。合批多件时逐件指定，不能用别的会话" })),
       title: O("几个字的名字，新建必填"),
       want: O("要的结果和要求，新建必填"),
       known: O("现在知道的情况，整段改写"),
@@ -159,7 +160,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (args.state === "stopped" && args.id) assertStopScope(core, [args.id], turn);
       if (id && ["other","ai","feed"].includes(turn.from) && !sameRequesterTodo(core,id,turn))
         throw new Refused("这件待办与当前来信没有核实过的关系");
-      const saved = core.todos.save(id, args, turn);
+      const saved = core.todos.save(id, args, core.requester.forTodo(turn, args.sourceId, id));
       if (id === undefined && saved.who === "agent" && saved.state === "open") core.changes?.chat.newTodo(turn, saved.id);
       const text = did(turn, t => t("{0}待办 T{1} {2}：{3}", t(id ? "更新" : "记下"), saved.id, saved.title,
         saved.state === "open" ? saved.nextStep ?? saved.day ?? saved.title : t(saved.state === "done" ? "办完了" : "停了")));
@@ -416,7 +417,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           if (core.dead || signal?.aborted || turn.void) throw new Refused("已叫停，没派出去");
         }
       } else if (action.waits) saw(action, rest, turn);
-      if (!helper) core.requester.bindTurn(turn);
+      if (!helper) core.requester.bindTurn(turn, linked);
       return gate.act(action.name, request, turn, { todo: linked, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal, patient: !!helper, waiting: helper?.waiting });
     }, false);
     return action.deferred ? { ...made, exposure: "deferred" } : made;
@@ -432,7 +433,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         const { reviewThread: _thread, ...fields } = request;
         ({ args: request, todo, checkOf } = core.changes.chat.link(turn, fields, todo, "look"));
       }
-      core.requester.bindTurn(turn);
+      core.requester.bindTurn(turn, todo);
       const prior = checkOf ? core.issueReports.checkedJob(checkOf) : undefined;
       const id = core.jobs.start(worker.name, args.task, { todo, checkOf, priorJob: prior?.job, byOwner: byOwner(turn), turn: turn.id }, request);
       const issue = worker.name === "code_look" && (core.issueReports.current(turn) ?? prior?.issue);
