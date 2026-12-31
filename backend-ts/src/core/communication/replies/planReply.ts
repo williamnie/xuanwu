@@ -432,12 +432,16 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "clarify", reason: "缺少主脑拟好的回复正文，不能伪造回复内容" };
   }
 
-  // 只核对未完成且已交付的责任。绑定来自程序冻结的发送计划，不接受模型填写的归属。
+  // 普通问答核对原请求和分句。交付通知还必须核对具体尝试和版本。
   const bindings = conversation.draft.bindings;
   if (bindings !== undefined) {
     const valid = bindings.length && new Set(bindings.map(b => b.obligationId)).size === bindings.length &&
-      bindings.every(b => openScopes.some(({ obligation: o }) => o?.progress === "delivered" &&
-        belongs(b, o, snapshot.rev, conversation.facts)));
+      bindings.every(b => openScopes.some(({ obligation: o }) => {
+        if (!o || o.id !== b.obligationId || b.rev !== snapshot.rev || !sameEvidence(o.request,b.request)) return false;
+        if (b.purpose === "answer") return !o.target && ["pending","responded"].includes(o.progress)
+          && !o.evidence.some(e => e.kind === "delivery");
+        return o.progress === "delivered" && belongs(b, o, snapshot.rev, conversation.facts);
+      }));
     if (!valid) return { status: "clarify", reason: "草稿与待通知的责任、请求分句或交付版本不一致" };
     return { status: "draft", text: conversation.draft.text, basis: cloneBasis(decision.basis),
       target: { ...original }, request: { ...request }, bindings: structuredClone(bindings) };

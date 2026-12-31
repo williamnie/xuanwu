@@ -17,7 +17,7 @@ export function settle(db: Store, id: string) {
   const key = matterKey(id);
   db.run(`update matters set state='closed',next_at=null,next_ref=null where id=? and state='open' and decided_seq=last_seq
     and exists (select 1 from matter_obligations where matter_id=?)
-    and not exists (select 1 from matter_obligations where matter_id=? and progress not in ('waived','notified'))
+    and not exists (select 1 from matter_obligations where matter_id=? and progress not in ('waived','notified','fulfilled'))
     and not exists (select 1 from matter_outbox where matter_id=? and state in ('running','unknown','awaiting','pending'))
     and not exists (select 1 from matter_links l join jobs j on j.id=l.entity_id where l.matter_id=?
       and l.entity_type='job' and j.state in ('running','deferred'))`, key, key, key, key, key);

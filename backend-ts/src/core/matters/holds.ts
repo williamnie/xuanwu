@@ -58,3 +58,17 @@ export function releaseHolds(core: Core, id: string, invalidate: boolean) {
       and not exists (select 1 from matter_holds where grant_id=?)`, core.clock.now(), r.grant_id, r.grant_id);
   }
 }
+
+/** 主人亲自指定了事项，冻结该事项尚未启动的派活。没有给过的新范围必须重新批。 */
+export function holdMatter(core: Core, id: string, source: number) {
+  const db = core.store, mid = matterKey(id);
+  const grants = db.all(`select distinct g.id from grants g join matter_links l on l.matter_id=?
+    and l.role='owner' and l.to_rev is null where g.action='job_code' and g.state in ('card','counting','waiting')
+    and (l.entity_type='turn' and l.entity_id=cast(json_extract(g.cause,'$.turn') as text)
+      or l.entity_type='inbox' and exists (select 1 from json_each(g.cause,'$.mails') where value=l.entity_id+0)
+      or l.entity_type='todo' and l.entity_id=cast(g.todo as text))`, mid);
+  for (const g of grants) {
+    db.run("insert or ignore into matter_holds values(?,?,?)", g.id,source,mid);
+    db.run("update grants set held=1,note=?,updated_at=? where id=?", "原请求有变化，先核实是否继续",core.clock.now(),g.id);
+  }
+}

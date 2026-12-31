@@ -115,7 +115,7 @@ export function acceptDelivery(core: Core, item: Request) {
     const choices = targets(core,item,delivery,snap.obligations);
     if (choices.length !== 1) return;
     const ob = choices[0];
-    if (["waived","notified"].includes(ob.progress)) return;
+    if (ob.responsibleKey !== ob.beneficiary.accountKey || ["waived","notified","fulfilled"].includes(ob.progress)) return;
     if (ob.target?.project) delivery.project = ob.target.project;
     const request = db.get(`select s.occurred_at from source_events s join matter_obligations o on s.id=o.request_id
       where o.matter_id=? and o.id=? and s.unavailable is null`, matterKey(id),ob.id);
@@ -155,7 +155,7 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
   if (possible.length !== 1 || lastSeq !== decidedSeq) throw new Refused("请先核对具体责任和未处理的原件");
   const ob = possible[0], address = ob.beneficiary;
   if (hasDraft(db,id,ob.id)) throw new Refused("原动作尚未核清，请先查原回执");
-  if (["notified","waived"].includes(ob.progress)) throw new Refused("这项结果已交代或免回，不重复发");
+  if (ob.responsibleKey !== ob.beneficiary.accountKey || ["notified","waived","fulfilled"].includes(ob.progress)) throw new Refused("这项结果已交代或免回，不重复发");
   const facts = materialsOf(core,id);
   const delivery = facts.filter((f): f is DeliveryFact => f.kind === "delivery" && f.rev === rev &&
     ob.evidence.some(e => reference(e) === reference(f))).at(-1);
@@ -171,7 +171,7 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
     changes: [{ obligationId: ob.id, request: ob.request, purpose: ob.deliverableKey, proposal: delivery ? "deliver" : "respond",
       evidence: delivery ? [evidence(delivery)] : [] }] };
   const input = proposeReply(db,snapshot,{ original: address, current: address, watermarks, facts, gap: null, request: ob.request,
-    draft: { text, target: address, basis, bindings: binding.purpose === "notify" ? [binding] : undefined } }, judgment, round);
+    draft: { text, target: address, basis, bindings: [binding] } }, judgment, round);
   const plan = input.proposed.reply!;
   if (plan.status !== "draft") throw new Refused(plan.reason);
   const result = commitDecision(db,input);

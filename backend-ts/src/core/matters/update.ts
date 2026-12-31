@@ -4,7 +4,7 @@ import { Refused, type Turn } from "../turn.ts";
 import { parseLocal } from "../followup/time.ts";
 import { evidence, readChat } from "./sources.ts";
 import { advance, cancelDrafts, hasDraft, intent, progress, settle } from "./lifecycle.ts";
-import { releaseHolds } from "./holds.ts";
+import { holdMatter, releaseHolds } from "./holds.ts";
 import { environment } from "../packages/delivery/deploymentRead.ts";
 import { key as sourceKey, reference } from "./decisions/evidence.ts";
 import { loadMatter, saveObligations } from "./integration.ts";
@@ -14,11 +14,12 @@ import { subjectVersion } from "../subjects.ts";
 import { businessPause, businessResume } from "../stop.ts";
 
 const text = Type.String({ minLength: 1, maxLength: 300 });
-const operations = ["track","ignore","respond","notify","reschedule","pause","resume","resolve","suggest","adopt","withdraw","waive"] as const;
+const operations = ["track","ignore","respond","notify","reschedule","pause","resume","resolve","suggest","adopt","withdraw","waive","fulfilled"] as const;
 export const UpdateSchema = Type.Object({
   sourceId: Type.Optional(Type.Integer({ minimum: 1, description: "当前原件 E 后的数字。主人当面交代时可省略" })),
   segmentId: Type.Optional(text), obligationId: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
   rev: Type.Optional(Type.Integer({ minimum: 1 })),
+  waitingForPeer: Type.Optional(Type.Boolean({ description: "对方本人答应交给主人时填 true。兑现后用 fulfilled 核对后续原件" })),
   operation: Type.Union(operations.map(v => Type.Literal(v))),
   matterId: Type.Optional(text), goal: Type.Optional(text), reason: text, dueWords: Type.Optional(text),
   checkAt: Type.Optional(Type.String({ description: "复查时间 YYYY-MM-DD HH:mm" })),
@@ -91,7 +92,7 @@ function verifyNotice(core: Core, id: string, rev: number, f: ChatFact, ob: Obli
     where o.matter_id=? and o.id=? and s.unavailable is null`, matterKey(id), ob.id);
   if (!row || sourceKey(ob.request) === sourceKey(f) || f.occurredAt < row.occurred_at)
     throw new Refused("不能用原承诺或更早的发言抵销责任");
-  const delivered = core.store.get(`select s.occurred_at,json_extract(p.fact,'$.environment') env from matter_obligations o,
+  const delivered = core.store.get(`select s.occurred_at,json_extract(p.fact,'$.environment') env,json_extract(p.fact,'$.commit') commit_id from matter_obligations o,
     json_each(o.evidence_refs) ev join source_events s on s.native_id=json_extract(ev.value,'$.nativeId')
     and s.revision=json_extract(ev.value,'$.revision') and s.account_key=json_extract(ev.value,'$.accountKey')
     and s.source=json_extract(ev.value,'$.source') and s.kind=json_extract(ev.value,'$.kind')
@@ -99,7 +100,9 @@ function verifyNotice(core: Core, id: string, rev: number, f: ChatFact, ob: Obli
     and s.unavailable is null order by s.occurred_at desc limit 1`, matterKey(id), ob.id, rev);
   if (delivered) {
     const env = environment(f.text);
-    if (f.occurredAt <= delivered.occurred_at || env && env !== delivered.env)
+    const versions = f.text.match(/(?<![a-z0-9])[0-9a-f]{7,64}(?![a-z0-9])/gi) ?? [];
+    if (f.occurredAt <= delivered.occurred_at || env && env !== delivered.env ||
+        versions.some(sha => !delivered.commit_id?.toLowerCase().startsWith(sha.toLowerCase())))
       throw new Refused("通知时间或对象与本次交付不符");
   } else if (ob.target || core.store.get(`select 1 from matter_links l join jobs j on l.entity_id=j.id
       where l.matter_id=? and l.entity_type='job' and l.to_rev is null and (j.kind='code' or j.state in ('running','deferred'))`, matterKey(id)))
@@ -145,24 +148,40 @@ function apply(core: Core, turn: Turn, args: Args) {
   let ob = selected.length === 1 ? selected[0] : undefined;
   if (args.obligationId && !ob) throw new Refused("该事项没有这项责任");
   if (op === "track") {
-    if (!who) throw new Refused("尚需核对当事人，不能登记承诺");
+    if (!who) {
+      if (f.origin !== "owner" || snap.obligations.length) throw new Refused("尚需核对当事人，不能登记承诺");
+      progress(db,id,sourceId,"先核对当事人，未登记发信责任",now,check ?? now + 3600000);
+      return "尚需核对当事人，保留原件并安排复查：" + snap.matterId;
+    }
+    if (args.waitingForPeer && (f.origin !== "other" || f.direction !== "incoming"))
+      throw new Refused("请用对方本人的承诺原件");
+    const responsibleKey = args.waitingForPeer ? who : f.accountKey;
     const target = args.environment && { environment: environment(args.environment) ?? args.environment, ...(args.project ? { project: args.project } : {}) };
     ob = snap.obligations.find(o => reference(o.request) === reference(request) && o.deliverableKey === goal &&
       o.beneficiary.recipientKey === who);
+    if (ob && ob.responsibleKey !== responsibleKey) throw new Refused("请核实这项承诺由谁兑现");
     if (ob && target && JSON.stringify(ob.target) !== JSON.stringify(target))
       throw new Refused("交付目标发生变化，请单独核对新范围");
     if (!ob) {
       ob = { id: subjectVersion([snap.matterId,request,who,goal]), request, deliverable: goal, deliverableKey: goal,
         beneficiary: { source: f.source, accountKey: f.accountKey, chatKey: f.chatKey, recipientKey: who },
-        responsibleKey: f.accountKey, dueAt: null, progress: "pending", evidence: [], ...(target ? { target } : {}) };
+        responsibleKey, dueAt: null, progress: "pending", evidence: [], ...(target ? { target } : {}) };
       intent(db, id, rev, "adopt", f.actorKey, sourceId, null, goal, request.segmentId);
     }
     saveObligations(db, id, [{ ...ob, dueAt: check ?? ob.dueAt, dueWords: args.dueWords ?? ob.dueWords }]);
   } else if (op === "reschedule") {
-    if (!ob) throw new Refused("没有唯一可改期的责任");
-    saveObligations(db, id, [{ ...ob, dueAt: check ?? ob.dueAt, dueWords: args.dueWords ?? ob.dueWords }]);
+    if (!ob && !(f.origin === "owner" && !snap.obligations.length && check)) throw new Refused("没有唯一可改期的责任");
+    if (ob) saveObligations(db, id, [{ ...ob, dueAt: check ?? ob.dueAt, dueWords: args.dueWords ?? ob.dueWords }]);
+  } else if (op === "fulfilled") {
+    if (!ob || f.origin !== "other" || f.direction !== "incoming" || ob.responsibleKey !== f.actorKey ||
+        ob.responsibleKey === ob.beneficiary.accountKey || ob.beneficiary.accountKey !== f.accountKey ||
+        ob.beneficiary.source !== f.source || ob.beneficiary.chatKey !== f.chatKey ||
+        !f.text.trim() || !db.get(`select 1 from matter_obligations o join source_events s on o.request_id=s.id where
+          o.matter_id=? and o.id=? and s.actor_key=? and s.occurred_at<=? and s.id<>? and s.unavailable is null`,
+          key,ob.id,f.actorKey,f.occurredAt,sourceId)) throw new Refused("请先核实同一位当事人的后续交付原件");
+    advance(db,id,ob,"fulfilled",request,args.reason);
   } else if (op === "respond" || op === "notify") {
-    if (!ob || owner || f.origin !== "owner" || f.direction !== "outgoing" || f.recipientKey !== ob.beneficiary.recipientKey
+    if (!ob || ob.responsibleKey !== ob.beneficiary.accountKey || owner || f.origin !== "owner" || f.direction !== "outgoing" || f.recipientKey !== ob.beneficiary.recipientKey
       || f.source !== ob.beneficiary.source || f.accountKey !== ob.beneficiary.accountKey)
       throw new Refused("未核实主人向当事人作出的答复");
     if (op === "notify") {
@@ -178,6 +197,7 @@ function apply(core: Core, turn: Turn, args: Args) {
     advance(db, id, ob, "waived", request, args.reason);
   } else {
     if (!owner && op !== "suggest") throw new Refused("只有主人能直接改变范围、暂停、恢复或结单");
+    if (op !== "resume") holdMatter(core,id,sourceId);
     if (op === "adopt" || op === "withdraw") {
       if (op === "adopt" && !args.goal?.trim()) throw new Refused("新范围需要明确目标");
       const changed = op === "withdraw" || goal !== snap.goal;
@@ -198,7 +218,7 @@ function apply(core: Core, turn: Turn, args: Args) {
     if (["pause","resume","resolve"].includes(op)) db.run("update matters set state=? where id=?",
       op === "pause" ? "paused" : op === "resume" ? "open" : "closed", key);
     if (op === "resolve") for (const outstanding of snap.obligations)
-      if (!["waived","notified"].includes(outstanding.progress)) advance(db,id,outstanding,"waived",request,args.reason);
+      if (!["waived","notified","fulfilled"].includes(outstanding.progress)) advance(db,id,outstanding,"waived",request,args.reason);
     if (op !== "resume") cancelDrafts(core, id, "原请求有变化，先核实新范围");
     if (owner && op !== "pause") releaseHolds(core, id, op !== "resume");
     intent(db, id, rev, op === "resolve" ? "withdraw" : op as "pause" | "resume" | "suggest" | "adopt" | "withdraw",
@@ -207,7 +227,7 @@ function apply(core: Core, turn: Turn, args: Args) {
   if (turn.todo) linkMatter(db, id, { type: "todo", entityId: String(turn.todo), role: "owner", fromRev: rev });
   if (owner) linkMatter(db, id, { type: "turn", entityId: String(turn.id), role: "owner", fromRev: rev });
   progress(db,id,sourceId,args.reason,now,check);
-  if (op === "notify" || op === "waive") settle(db,id);
+  if (op === "notify" || op === "waive" || op === "fulfilled") settle(db,id);
   db.run("update matters set next_at=null,next_ref=null where id=? and state in ('closed','cancelled')", key);
   return "已记录事项 " + snap.matterId + "（第 " + rev + " 版）" + (ob ? "，责任 " + ob.id : "");
 }

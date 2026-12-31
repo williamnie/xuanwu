@@ -71,8 +71,8 @@ function matches(d: GateDeps, row: Pending, saved: RecordOfSend, marker: string)
   const previous = basis.watermarks.find(w => w.source === address.source && w.accountKey === address.accountKey && w.chatKey === address.chatKey);
   if (!previous || sourceRisk(db,plan.id,ob,delivery?.occurredAt ?? 0)) return false;
   if (db.get(`select 1 from source_events where source=? and account_key=? and chat_key=? and id>? and kind='chat'
-    and (actor_key=? or origin='owner' and (recipient_key=? or recipient_key is null))`,
-    address.source,address.accountKey,address.chatKey,Number(previous.version),address.recipientKey,address.recipientKey)) return false;
+    and origin='other' and actor_key=?`,
+    address.source,address.accountKey,address.chatKey,Number(previous.version),address.recipientKey)) return false;
   if (db.get(`select 1 from matter_outbox o left join matter_sends s on s.ref=o.ref where o.matter_id=? and o.ref<>?
       and o.state in ('unknown','running','awaiting') and (s.plan is null or exists (select 1 from json_each(s.plan,'$.bindings') b
       where json_extract(b.value,'$.obligationId')=?))`,mid,marker,ob.id)) return false;
