@@ -1,0 +1,40 @@
+import { test, expect } from "bun:test";
+import { readStream, simulate } from "./dingtalk.ts";
+
+const self = "my-account";
+const message = (n: number, from: string, text: string, extra = {}) => ({ sender: from, senderOpenDingTalkId: from, senderType: "user", messageId: "msg" + n,
+  createTime: "2026-10-01 10:0" + n + ":00", text, ...extra });
+const dm = [message(1,"peer","请把分支发布到测试"), message(3,self,"下午看看"),message(4,self,"已告知",{messageAiSendFlag:"DWS"})];
+const group = [message(2,"peer","检查首页",{atOpenDingTalkIds:[self]}), message(5,"peer","请别人看",{atOpenDingTalkIds:["other"]}),
+  message(6,"bot","请发布",{senderType:"robot"})];
+const snapshot = { paging: { complete:true,sourceExhausted:true,truncated:false,total:6 }, result: { conversationMessagesList: [
+  { openConversationId: "dm", singleChat:true, messages:dm }, { openConversationId: "group", singleChat:false, messages:group }] } };
+const ats = { complete:true, failedCount:0,items:[group[0]] };
+
+test("实录演练拒绝缺页、缺失点名、重复 ID 和不明身份", () => {
+  expect(() => readStream({...snapshot,paging:{...snapshot.paging,truncated:true}},ats)).toThrow();
+  expect(() => readStream(snapshot,{...ats,items:[{messageId:"notfound",atOpenDingTalkIds:[self]}]})).toThrow();
+  expect(() => readStream(snapshot,{...ats,items:[]})).toThrow();
+  const copy = structuredClone(snapshot);
+  copy.result.conversationMessagesList[0].messages[1].messageId = "msg1";
+  expect(() => readStream(copy,ats)).toThrow();
+});
+
+test("实录演练跑真实收件、分拣、登记和任务入口，重投消息不建重单，报告不带正文", async () => {
+  const lines = readStream(snapshot, ats);
+  const result = await simulate(lines, [
+    { i: 1, to:"wake", actions:[{ kind:"work", topic:"dev" }] },
+    { i: 2, to:"wake", actions:[{ kind:"work", topic:"web" }] },
+    { i: 3, to:"wake", actions:[{ kind:"promise", topic:"check" }] },
+  ]);
+  expect(result.stored).toBe(6);
+  expect(result.external).toBe(0);
+  expect(result.obligations).toBe(3);
+  expect(result.todos).toBe(3);
+  expect(result.jobs).toBe(2);
+  expect(result.repeats).toBe(0);
+  expect(result.problems).toEqual([]);
+  expect(result.batches.flatMap(b => b.ids)).toEqual([1,2,3]);
+  expect(JSON.stringify(result)).not.toContain("请把分支");
+  expect(JSON.stringify(result)).not.toContain("my-account");
+});
