@@ -567,4 +567,201 @@ void main() {
     expect(await container.read(unknownActionsProvider.future), isEmpty);
     expect(await container.read(sessionCorrectionsProvider.future), isEmpty);
   });
+
+  testWidgets('P1-4：同会话多话题纠正互不串扰，超时与重开抽屉后仅原话题进入查回执，另一话题可独立撤销', (tester) async {
+    final posts = <Json>[];
+    final receipts = <String>[];
+    var failTopicA = true;
+    var topicAReceiptApplied = false;
+    final corrections = <Json>[
+      {
+        'subjectKey': _key,
+        'version': _priorVersion,
+        'reason': 'handled',
+        'title': '话题 A',
+        'at': 1767175200000,
+      },
+      {
+        'subjectKey': _key,
+        'version': _version,
+        'reason': 'notMine',
+        'title': '话题 B',
+        'at': 1767175100000,
+      },
+    ];
+    final client = _mockHub((request) async {
+      if (request.method == 'GET') {
+        final view = request.url.queryParameters['view'];
+        if (view == 'unknownActions') return _jsonRes({'rows': []});
+        if (view == 'sessionCorrections') return _jsonRes({'rows': corrections});
+        if (request.url.path == '/api/app/subject-receipt') {
+          final reqId = request.url.queryParameters['requestId']!;
+          receipts.add(reqId);
+          if (!topicAReceiptApplied) return _jsonRes({}, 404);
+          corrections.removeWhere((row) => row['version'] == _priorVersion);
+          return _jsonRes({'requestId': reqId, 'subjectKey': _key, 'state': 'applied'});
+        }
+      }
+      final body = jsonDecode(utf8.decode(request.bodyBytes)) as Json;
+      posts.add(body);
+      if (body['op'] == 'correctSession' && body['version'] == _priorVersion && failTopicA) {
+        failTopicA = false;
+        throw TimeoutException('network timeout');
+      }
+      if (body['op'] == 'correctSession' && body['reason'] == 'undo') {
+        corrections.removeWhere((row) => row['subjectKey'] == body['subjectKey'] && row['version'] == body['version']);
+      }
+      return _jsonRes({
+        'requestId': body['requestId'],
+        'subjectKey': body['subjectKey'],
+        'state': 'applied',
+      });
+    });
+    addTearDown(client.close);
+    final s6Repo = S6SubjectRepository(client);
+    final guard = ThreadDecisionGuard.forReviews(DemoFeedRepository());
+
+    await pumpThread(
+      tester,
+      DemoFeedRepository(
+        page: const FeedPage(
+          items: [],
+          status: AppStatus(waiting: 0, running: 0, subjectsVersion: 'sv-multi'),
+        ),
+      ),
+      overrides: [
+        voiceControllerProvider.overrideWith(SilentVoice.new),
+        assistantNameProvider.overrideWith(_FixedName.new),
+        s6SubjectRepositoryProvider.overrideWithValue(s6Repo),
+        s6SubjectActionsProvider.overrideWith((ref) => S6SubjectActions(s6Repo, guard, onMutated: () {
+          ref.invalidate(unknownActionsProvider);
+          ref.invalidate(sessionCorrectionsProvider);
+        })),
+      ],
+    );
+
+    final topicACard = find.byKey(const ValueKey('session-correction-$_key-$_priorVersion'));
+    final topicBCard = find.byKey(const ValueKey('session-correction-$_key-$_version'));
+
+    // 打开事项抽屉 -> 已结，点话题 A 撤销触发超时。
+    await tester.tap(find.byKey(const ValueKey('header-quiet-matters')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('已结'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.descendant(of: topicACard, matching: find.text('撤销')));
+    await tester.pumpAndSettle();
+
+    // 话题 A 进入「查这次请求」，但话题 B 绝不能被污染，仍保留独立可点的「撤销」。
+    expect(find.descendant(of: topicACard, matching: find.text('查这次请求')), findsOneWidget);
+    expect(find.descendant(of: topicBCard, matching: find.text('查这次请求')), findsNothing);
+    expect(find.descendant(of: topicBCard, matching: find.text('撤销')), findsOneWidget);
+
+    // 独立撤销话题 B 成功，不查话题 A 的回执。
+    await tester.tap(find.descendant(of: topicBCard, matching: find.text('撤销')));
+    await tester.pumpAndSettle();
+    expect(receipts, isEmpty);
+    expect(topicBCard, findsNothing);
+    expect(topicACard, findsOneWidget);
+
+    // 关闭再重开抽屉（模拟离线重连/重启恢复）：话题 A 自动恢复待核对状态，点「查这次请求」核销原编号且不重发。
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('header-quiet-matters')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('已结'));
+    await tester.pumpAndSettle();
+
+    expect(find.descendant(of: topicACard, matching: find.text('查这次请求')), findsOneWidget);
+    topicAReceiptApplied = true;
+    final postsBeforeLookup = posts.length;
+    await tester.tap(find.descendant(of: topicACard, matching: find.text('查这次请求')));
+    await tester.pumpAndSettle();
+    expect(posts.length, postsBeforeLookup);
+    expect(receipts, hasLength(1));
+    expect(topicACard, findsNothing);
+  });
+
+  testWidgets('P2-9 & P0：手机端展示上下文阶段状态、提供「重试超长消息」入口并收拢 3 个以上后台在跑卡', (tester) async {
+    final spoken = <String>[];
+    final runningCards = [
+      for (var i = 1; i <= 4; i++)
+        CardItem(
+          id: 'J$i',
+          at: '2026-12-31T10:0$i:00Z',
+          card: AppCard(
+            id: 'J$i',
+            kind: CardKind.running,
+            tone: CardTone.run,
+            label: '在办',
+            intent: 'task',
+            subject: SubjectRef(type: SubjectType.work, id: 'J$i'),
+            headline: '后台任务 $i',
+            risk: Risk.low,
+            secondary: const [CardAction(label: '停下', decision: Decision.reject)],
+            progress: const Progress(stage: '执行中'),
+            updatedAt: '2026-12-31T10:0$i:00Z',
+          ),
+        ),
+    ];
+    final repo = _SayCaptureRepo(
+      FeedPage(
+        items: [
+          ...runningCards,
+          const MessageItem(
+            id: 'c10',
+            at: '2026-12-31T10:09:00Z',
+            speaker: Speaker.xuanwu,
+            text: '这一条太长，这个模型一次装不下。我没有只看半截，整条先收着，还没看，正在倒数的动作也先按住。',
+          ),
+        ],
+        status: const AppStatus(
+          waiting: 0,
+          running: 4,
+          stateText: '正在整理上下文 · 6 秒',
+          subjectsVersion: 'sv-r47',
+        ),
+      ),
+      spoken,
+    );
+
+    await pumpThread(
+      tester,
+      repo,
+      overrides: [voiceControllerProvider.overrideWith(SilentVoice.new)],
+    );
+
+    // 1) 顶栏显示后台阶段状态。
+    expect(find.text('正在整理上下文 · 6 秒'), findsOneWidget);
+
+    // 2) 4 张在跑卡收拢为单行可展开摘要，默认不铺满对话流，点开后可看到全部在跑项。
+    final runningGroup = find.byKey(const ValueKey('stream-running-group'));
+    expect(runningGroup, findsOneWidget);
+    expect(find.text('后台任务 1'), findsNothing);
+    await tester.tap(runningGroup);
+    await tester.pumpAndSettle();
+    expect(find.text('后台任务 1'), findsOneWidget);
+
+    // 3) 检测到暂存超长消息提示时，提供一键「重试超长消息」入口并走普通主人发言提交。
+    final retryBar = find.byKey(const ValueKey('held-oversize-retry-bar'));
+    expect(retryBar, findsOneWidget);
+    await tester.tap(find.descendant(of: retryBar, matching: find.text('重试超长消息')));
+    await tester.pumpAndSettle();
+    expect(spoken, contains('重试超长消息'));
+  });
+}
+
+class _SayCaptureRepo extends DemoFeedRepository implements FeedConnectivity {
+  _SayCaptureRepo(FeedPage page, this.spoken) : super(page: page);
+  final List<String> spoken;
+  @override
+  final ValueNotifier<bool> online = ValueNotifier(true);
+
+  @override
+  Future<FeedPage> inspect() => load();
+
+  @override
+  Future<void> say(String text, {AppCard? card}) async {
+    spoken.add(text);
+  }
 }
