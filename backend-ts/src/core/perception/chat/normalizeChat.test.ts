@@ -249,3 +249,91 @@ test("排除来源的坏字段不读，也不连累别的聊天", () => {
   const bad = said("x", { visibility: "excluded", actorKey: "", occurredAt: NaN });
   expect(ids(read([bad, { ...bad, actorKey: "P2" }, said("m1")]).facts)).toEqual(["m1"]);
 });
+
+test.each<[string, number | null, number]>([
+  ["覆盖时间相同", NOON, NOON + 4], ["从来没报过覆盖时间", null, NOON + 4],
+])("R19 %s：缺页后重放更早的一页，不清缺口也不回退，真正补齐后接着读", (_, covered, filled) => {
+  openStore();
+  const p0 = [said("m0")], p1 = [said("m1")];
+  receive(p0, offset("p0", covered));
+  expect(receive(p1, offset("p1", covered)).next).toEqual(offset("p1", covered));
+  const held = offset("p1", covered, "缺一页");
+  expect(receive([mine("m4", { occurredAt: NOON + 4 })], offset("p4", covered, "缺一页")).next).toEqual(held);
+
+  // 旧页照样交出消息。里面第一次见到的也不能丢。
+  for (const page of [p0, [...p0, said("m0b")], p1]) {
+    const { facts, next } = receive(page, offset(page === p1 ? "p1" : "p0", covered));
+    expect(ids(facts)).toEqual(page.map(m => m.nativeId!));
+    expect(next).toEqual(held);
+  }
+  expect(stored()).toEqual(["m0", "m0b", "m1", "m4"]);
+  db.close();
+  openStore();
+  expect(readSourceOffset(db, stream)).toEqual(held);
+
+  // 从 p1 起重读。覆盖没有往前，与旧页重放分不开，先收下消息，不宣布补齐。
+  const page = [said("m1"), said("m2", { occurredAt: NOON + 2 }), mine("m3", { occurredAt: NOON + 3 }), mine("m4", { occurredAt: NOON + 4 })];
+  expect(receive(page, offset("p4", covered)).next).toEqual(held);
+  // 来源确认连续覆盖到了更后面，才算补齐，之后照常续读。
+  expect(receive(page, offset("p4", filled)).next).toEqual(offset("p4", filled));
+  const last = receive([mine("m4", { occurredAt: NOON + 4 }), said("m5", { occurredAt: NOON + 5 })], offset("p5", NOON + 5));
+  expect(last.next).toEqual(offset("p5", NOON + 5));
+  expect(stored()).toEqual(["m0", "m0b", "m1", "m2", "m3", "m4", "m5"]);
+});
+
+test("首次读取就缺页，没有覆盖依据的下一批也不能宣布补齐", () => {
+  const previous = offset(null, null, "断线");
+  expect(read([said("m1")], offset("p1", null), previous).next).toEqual(previous);
+  expect(read([said("m1")], offset("p1", NOON), previous).next).toEqual(offset("p1", NOON));
+});
+
+// 插件送来的东西不受编译期类型约束，下面故意绕过类型。
+const good = batch([said("m1")], offset("p1", NOON));
+const saved = offset("p0", 1);
+const without = (value: object, key: string) => Object.fromEntries(Object.entries(value).filter(([name]) => name !== key));
+test.each<[string, unknown, unknown]>([
+  ["批次是空的", null, null], ["批次不是对象", "p1", null],
+  ["消息列表是空的", { ...good, messages: null }, saved], ["消息列表不是数组", { ...good, messages: { length: 0 } }, saved],
+  ["消息是空的", { ...good, messages: [said("m0"), null] }, saved], ["消息不是对象", { ...good, messages: ["m1"] }, saved],
+  ["没有下一游标", { ...good, next: null }, saved], ["漏了下一游标", without(good, "next"), saved],
+  ["下一游标是数字", { ...good, next: { ...good.next, cursor: 7 } }, saved], ["下一游标漏了位置", { ...good, next: without(good.next, "cursor") }, saved],
+  ["下一缺口不是文字", { ...good, next: { ...good.next, gap: true } }, saved], ["漏了下一缺口", { ...good, next: without(good.next, "gap") }, saved],
+  ["漏了覆盖时间", { ...good, next: without(good.next, "coveredThrough") }, saved],
+  ["已存进度没给", good, undefined], ["已存进度不是对象", good, "p0"],
+  ["已存游标是数字", good, { ...saved, cursor: 7 }], ["已存缺口不是文字", good, { ...saved, gap: 0 }],
+  ["已存覆盖时间不是数", good, { ...saved, coveredThrough: "1" }],
+])("运行时坏批次：%s，退回但不抛错", (_, input, previous) => {
+  expect(normalizeChat(good, saved).status).toBe("ok");
+  expect(normalizeChat(input as SourceBatch, previous as SourceOffset)).toEqual({ status: "invalid", reason: expect.any(String) });
+});
+
+const quote = { source: "fake-dws", accountKey: "owner-1", kind: "chat", nativeId: "m0", revision: "1" };
+test.each<[string, object]>([
+  ["正文不是文字", { ...said("m1"), text: 1 }], ["正文是空值", { ...said("m1"), text: null }], ["漏了正文", without(said("m1"), "text")],
+  ["编号是数字", { ...said("m1"), nativeId: 7 }], ["修订是大整数", { ...said("m1"), revision: 1n }], ["人物是数字", { ...said("m1"), actorKey: 7 }],
+  ["漏了收件人", without(said("m1"), "recipientKey")], ["可见性是数组", { ...said("m1"), visibility: ["allowed"] }],
+  ["来源身份是数组", { ...said("m1"), origin: ["other"] }], ["不认识的失效原因", { ...said("m1"), unavailable: "gone" }],
+  ["分句列表是空值", { ...said("m1"), segments: null }], ["分句列表不是数组", { ...said("m1"), segments: "s1" }],
+  ["分句是空的", { ...said("m1"), segments: [{ id: "s1", text: "a" }, null] }], ["分句漏了正文", { ...said("m1"), segments: [{ id: "s1" }] }],
+  ["引用是空值", { ...said("m1"), replyTo: null }], ["引用的种类不认识", { ...said("m1"), replyTo: { ...quote, kind: "mail" } }],
+  ["引用的分句编号空白", { ...said("m1"), replyTo: { ...quote, segmentId: " " } }],
+])("运行时坏消息：%s，不论先后整批退回，不抛错", (_, bad) => {
+  expect(ids(read([said("m0"), said("m1", { replyTo: { ...quote, kind: "chat", segmentId: "s1" } })]).facts)).toEqual(["m0", "m1"]);
+  for (const messages of [[said("m1"), bad], [bad, said("m1")]] as SourceMessage[][]) {
+    expect(normalizeChat(batch(messages, offset("p1", NOON)), saved)).toEqual({ status: "invalid", reason: expect.any(String) });
+  }
+});
+
+test("不输出的消息坏成什么样都不抛错、不留缺口；漏了编号的照旧留缺口", () => {
+  const hidden = ["excluded", "muted", "context"].flatMap(visibility => [
+    { visibility }, { visibility, nativeId: 1n, revision: 1n }, { visibility, nativeId: "x", revision: 1n, text: null, segments: [null] },
+    { ...said("y"), visibility, actorKey: 1n, replyTo: null },
+  ]) as unknown as SourceMessage[];
+  const clean = read([...hidden, said("m1")], offset("p1", NOON), saved);
+  expect(ids(clean.facts)).toEqual(["m1"]);
+  expect(clean.next).toEqual(offset("p1", NOON));
+
+  const held = read([without(said("m2"), "nativeId") as SourceMessage, said("m1")], offset("p1", NOON), saved);
+  expect(ids(held.facts)).toEqual(["m1"]);
+  expect(held.next).toMatchObject({ cursor: "p0", coveredThrough: 1, gap: expect.stringContaining("编号") });
+});
