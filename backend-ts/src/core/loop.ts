@@ -7,6 +7,7 @@ import { redactSensitiveText } from "../util/redact.ts";
 import { filesOf } from "./attachments.ts";
 import { BrainContext, type ContextStatus } from "./context/brain.ts";
 import { tooLong } from "./context/guard.ts";
+import { ownerProgress } from "./context/progress.ts";
 import { LETTER } from "./context/projection.ts";
 import { DAY, MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
@@ -78,18 +79,21 @@ export class Loop {
         // 答完要按时间找回这一句，两处记的必须是同一刻。
         said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at, letter.files);
         if (handled) inbox.done([mail]);
-        // 明确的结单当场办完，没有回合来放行，不按住正在数的。别的话和按住必须一起存下，断电也不会只剩一半。
+        // 明确的结单和纯问进度当场办完，没有回合来放行，不按住正在数的。别的话和按住必须一起存下，断电也不会只剩一半。
         const turn = this.quickTurn([store.get<Mail>("select * from inbox where id=?", mail)!]);
         const issue = reviewNumber(letter.body);
         quick = !before && !handled && (this.core.issueCompletion.handles(turn) ||
-          !!(issue && this.core.changes && this.core.delivery && this.core.packages.some(p => p.reportIssue?.(issue)?.deliveryId)));
+          !!(issue && this.core.changes && this.core.delivery && this.core.packages.some(p => p.reportIssue?.(issue)?.deliveryId)) || ownerProgress(this.core, turn) !== undefined);
         if (!quick) gate.ownerSpoke();
       }
       return mail;
     });
     if (id === undefined || handled) return said;
-    // 明确的结单不依赖模型额度，也不作为插话交给正在处理另一件事的模型。
-    if (quick && this.complete([store.get<Mail>("select * from inbox where id=?", id)!])) return said;
+    // 明确的结单、问进度不依赖模型额度，也不作为插话交给正在处理另一件事的模型。
+    if (quick) {
+      if (this.complete([store.get<Mail>("select * from inbox where id=?", id)!])) return said;
+      gate.ownerSpoke(); // 眨眼间又变了，要交给模型，就照平常的话先按住
+    }
     const wake = () => {
       if (this.core.dead) return;
       this.retryAt = 0;
@@ -137,7 +141,7 @@ export class Loop {
     const first = mails[0];
     if (first.who !== "owner" || mails.length !== 1) return false;
     const turn = this.quickTurn(mails);
-    const answer = this.core.issueCompletion.owner(turn) ?? ownerReview(this.core, turn);
+    const answer = this.core.issueCompletion.owner(turn) ?? ownerReview(this.core, turn) ?? ownerProgress(this.core, turn);
     if (answer === undefined) return false;
     store.tx(() => {
       turn.id = journal.newTurn(`#${first.id} ${first.name}`);
