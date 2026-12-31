@@ -61,6 +61,11 @@ export class ChatBoard {
     return !!one.deliveryId && !!this.db.query("select 1 from chat_issues where issue=? and delivery=?").get(one.id, one.deliveryId);
   }
 
+  matches(id: number, delivery: string, version: number, job: number, node: string): boolean {
+    return !!this.db.query("select 1 from chat_issues where issue=? and delivery=? and version=? and job=? and node=? and detached=0")
+      .get(id, delivery, version, job, node);
+  }
+
   active(id: number): boolean {
     return !!this.db.query("select 1 from chat_issues where issue=? and active=1").get(id);
   }

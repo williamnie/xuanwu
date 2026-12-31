@@ -359,6 +359,7 @@ export function issuesPackage(o: IssuesOptions): Package & { contracts?: IssuesO
     id: "issues", contracts: o.contracts ?? book.integrations,
     concludeIssues: list => conclude(book, list),
     peekIssue: id => book.find(id),
+    chatProjection: (id, delivery, version, job, node) => book.chat.matches(id, delivery, version, job, node),
     reportIssue: ref => { sync(); return typeof ref === "number" ? book.find(ref) : book.byJob(ref); },
     subjectIssues: () => { sync(); return book.live().map(one => ({ ...one, note: one.waiting || one.note, bind: projectId(one.bind) })); },
     changeIssueCurrent: (target, retry) => book.isCurrent(target, retry),

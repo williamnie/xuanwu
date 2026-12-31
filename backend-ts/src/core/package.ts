@@ -97,6 +97,7 @@ export interface Package {
   /** 进度直读不能同步或唤醒调度。 */
   matterAudience?(source: string, account: string, nativeId: string): "direct" | "group" | "addressed" | undefined;
   matterText?(source: string, account: string, nativeId: string): string | undefined;
+  chatProjection?(id: number, delivery: string, version: number, job: number, node: string): boolean;
   peekIssue?(id: number): import("./packages/issues/book.ts").Issue | undefined;
   reportIssue?(ref: number | string): import("./packages/issues/book.ts").Issue | undefined;
   concludeIssues?(list: import("./issueCompletion.ts").Conclusion[]): void;

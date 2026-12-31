@@ -1,4 +1,5 @@
 import { redactSensitiveText } from "../../util/redact.ts";
+import { requestOf, type ChangeRow } from "../packages/delivery/changeRow.ts";
 import { filesOf } from "../attachments.ts";
 import { hm } from "../clock.ts";
 import type { Core } from "../core.ts";
@@ -35,12 +36,26 @@ function factsOf({ store }: Core, view: View) {
 }
 type Facts = ReturnType<typeof factsOf>;
 
+/** 聊天派活的申请没有 Issue 号，只认原申请和看板当前共同持有的映射。 */
+function belongs(core: Core, issue: Issue, view: View) {
+  if (view.deliveryId !== issue.deliveryId || view.jobRef !== issue.job) return false;
+  if (view.issue) return view.issue.id === issue.id && view.issue.rev === issue.rev && view.issue.act === issue.act;
+  if (view.source !== "chat" || issue.deliveryVersion !== view.version || !issue.act) return false;
+  const job = Number(view.jobRef.slice(1));
+  const row = core.store.get<ChangeRow>(`select * from deliveries where delivery_id=? and version=? and job_id=?
+    and kind='change' and source_key like 'change:chat:%' and attempt_id=?`, view.deliveryId, view.version, job, view.attemptId);
+  if (!row) return false;
+  const request = requestOf(row);
+  return request.source === "chat" && request.act === issue.act &&
+    core.packages.find(p => p.peekIssue)?.chatProjection?.(issue.id, view.deliveryId, view.version, job, request.target.nodeId) === true;
+}
+
 /** 看板和交付各读一遍，中间变了就重读一次。 */
 function read(core: Core, id: number) {
   const once = () => {
     const issue = peekIssue(core, id), found = issue?.job ? core.changes?.forJob(Number(issue.job.slice(1))) : undefined;
     // 跟看板同步时一样严：交付、活、卡、改到第几版、哪次点头，差一样就是别的活，它的阶段和原因都不能借。
-    const mine = !!issue && !!found && found.deliveryId === issue.deliveryId && found.jobRef === issue.job && found.issue?.id === issue.id && found.issue.rev === issue.rev && found.issue.act === issue.act;
+    const mine = !!issue && !!found && belongs(core, issue, found);
     const view = mine ? found : undefined, stray = !!issue && !mine && !!(found || issue.deliveryId);
     const facts = view && factsOf(core, view);
     return { issue, view, facts, stray, mark: JSON.stringify([issue && [issue.rev, issue.status, issue.job, issue.deliveryId, issue.deliveryVersion, issue.updated], view && [view.deliveryId, view.version, view.attemptId], facts]) };

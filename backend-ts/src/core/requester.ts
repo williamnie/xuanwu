@@ -292,6 +292,10 @@ export class Requester {
         const row = this.core.jobs.row(item.job);
         if (row.state === "running" || row.state === "deferred") return false;
         const change = row.kind === "code" && changes?.forJob(item.job);
+        // 验收工具返回和本轮结束之间可能已完成交付。留给同一次正式结果判断，不能先写成“提醒过”。
+        if (change && terminal(change.phase) && turn.mails.every(m => m.key !== "change-result:" + change.attemptId)
+          && store.get("select 1 from inbox where key=? and who='result' and channel='code' and name=? and state in ('new','taken','oversize')",
+            "change-result:" + change.attemptId, "活 J" + item.job)) return false;
         if (change && !terminal(change.phase) && !["checking", "ready", "unknown"].includes(change.phase)) return false;
       }
       if (store.get("select 1 from journal j join jobs b on j.text='request:J'||b.id where j.kind='mark' and j.turn=? and b.state!='stopped'", turn.id)) return false;
