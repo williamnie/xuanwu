@@ -1,3 +1,4 @@
+import { PAUSED_STATUS } from "../../collaboration/wire.ts";
 import type { ChangeTransport } from "../delivery/changeTypes.ts";
 import type { ReviewLink } from "../delivery/reviewTypes.ts";
 import { CHANGE_START, CHANGE_STATUS, CHANGE_STOP, isChangeStart, matchingChange, type ChangeReceipt } from "./deliveryChangeWire.ts";
@@ -24,6 +25,7 @@ export function remoteChangeClient(
       }
       return request(input.link, CHANGE_START, input, 2 * INSPECT_TIMEOUT);
     },
+    pausedStatus: link => request(link, PAUSED_STATUS, { v: 1, link }),
     status: link => request(link, CHANGE_STATUS, { v: 1, link }),
     stop: link => request(link, CHANGE_STOP, { v: 1, link }),
   };

@@ -1,3 +1,4 @@
+import { businessHeld } from "../../collaboration/commands.ts";
 import type { Core } from "../../core.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { askBeforeShip } from "./changeRequest.ts";
@@ -43,6 +44,7 @@ export class ResultExtensions {
       join delivery_attempts first on first.rowid=(select min(rowid) from delivery_attempts where delivery_id=d.delivery_id and rev=d.rev)
       where d.delivery_id=? and d.kind='change' and d.phase in ('delivered','blocked') and c.rev=d.rev and a.rev=d.rev
     `, id);
+    if (row && businessHeld(this.core, row.job_id)) return;
     if (!row?.snapshot_json || !row.profile_json || !row.baseline_json || !row.receipt_json) return undefined;
     const input = JSON.parse(row.request_json) as { target: ChangeTarget; limit: string; original: string; askBeforeShip?: boolean; from: { todo?: number }; issue?: { id: number; rev: number }; act: string };
     if (input.issue && !this.core.packages.some(pack => pack.changeIssueCurrent?.({

@@ -1,3 +1,4 @@
+import { type Collaborate, checked, COLLABORATE, unknown, unsent } from "../../collaboration/wire.ts";
 import { chinese, fixed } from "../../words.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -30,7 +31,6 @@ import { INSPECT_METHOD, INSPECT_TIMEOUT, type InspectResult, inspectAnswer, ins
 import { canTakeChanges, remoteChangeClient } from "./remoteChangeClient.ts";
 import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewReceipt, isReviewStart, reviewStart } from "./deliveryReviewWire.ts";
 import { deliveryClient } from "./deliveryClient.ts";
-
 export interface NodesOptions { dir: string; devices: Devices; hands: Hands; rules(): FileRules; used(used: Used): void; changed(): void;
   /** 项目名对着哪台的哪个目录、主人定的做法。插件拔掉了就不返回。 */ projects?(): Projects | undefined;
   /** 一台电脑同时最多几个代码活。 */ most?(machine: string): number }
@@ -39,7 +39,6 @@ type Job = Parameters<Worker["start"]>[0];
 interface Live { job: Job; node: string; ref: string; /** 在哪个目录里干。重启过的不知道。 */ project?: string; /** 派的时候说的，没送到就照它重送。玄武重启过就没有了。 */ ask?: JobAsk; off(): void; told?: ReturnType<typeof setTimeout> }
 /** 哪个动作、哪个活是在哪台做的。ref 是这一趟的编号，那台重启过就换新的。 */
 interface Book { acts: Array<[act: string, node: string, call: string]>; jobs: Record<string, { node: string; ref: string; uploading?: boolean }> }
-
 export const HERE = "本机";
 const SKILL_MOST = 20_000_000;
 const CODE = ["code", "code_look"];
@@ -61,7 +60,6 @@ export class Nodes {
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly scanned = new Map<string, number>();
   private closed = false;
-
   constructor(private readonly o: NodesOptions) {
     this.file = join(o.dir, "nodes.json");
     this.book = existsSync(this.file) ? JSON.parse(readFileSync(this.file, "utf8")) as Book : { acts: [], jobs: {} };
@@ -69,7 +67,6 @@ export class Nodes {
     this.hub.onStatusChange((id, online) => { if (!online) this.left(id); });
     this.timer = setInterval(() => { for (const id of this.hub.onlineNodeIDs()) void this.ask(id, Date.now() - (this.scanned.get(id) ?? 0) >= SCAN); }, 20_000);
   }
-
   private all(): Device[] { return this.o.devices.all().filter(device => device.kind === "node"); }
   private nameOf(id: string): string { return this.o.devices.all().find(one => one.id === id)?.name ?? "撤掉的那台"; }
   online(id: string): boolean { return this.hub.isOnline(id); }
@@ -92,7 +89,6 @@ export class Nodes {
     this.hub.reportHello(device.id, Array.isArray(body.active_runs) ? body.active_runs.filter(one => typeof one === "string") : []);
     return Response.json({ node_id: device.id, name: device.name, protocol: NODE_PROTOCOL_VERSION, private_network: true });
   }
-
   private stream(signal: AbortSignal, device: Device): Response {
     let beat: ReturnType<typeof setInterval> | undefined, detach: (() => void) | undefined;
     const out = createBoundedEventStream({ signal, maxBufferBytes: 8 * CHUNK, onClose: () => { clearInterval(beat); detach?.(); } });
@@ -103,7 +99,6 @@ export class Nodes {
     }
     return new Response(out.stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform" } });
   }
-
   /** 连上了：问它有什么，把两边在跑的活对一遍。 */
   private joined(id: string): void {
     this.connections.set(id, Symbol());
@@ -236,6 +231,13 @@ export class Nodes {
       if (matches()) return result;
     }
   }
+  readonly collaborate: Collaborate = async command => {
+    const id = command.link.nodeId;
+    if (id === "local") return this.o.hands.collaborate(command);
+    if (!this.online(id) || !this.connections.has(id)) return unknown(command);
+    if (this.abouts.get(id)?.delivery?.collaboration?.v !== 1) return unsent(command);
+    return checked(command, await this.deliveryCall(id, COLLABORATE, command, 4000));
+  };
   readonly remoteChanges = remoteChangeClient((...args) => this.deliveryCall(...args), (id, send) => canTakeChanges(this.online(id) && this.connections.has(id) ? this.abouts.get(id) : undefined, send));
   readonly changePath = (id: string, cwd: string) => this.shortOn(id === "local" ? HERE : this.nameOf(id), cwd) ?? cwd;
   readonly changeDefaults = ({ nodeId, cwd }: { nodeId: string; cwd: string }) => this.usual(nodeId === "local" ? HERE : this.nameOf(nodeId), cwd);
@@ -561,7 +563,6 @@ export class Nodes {
   agents(): Array<{ id: string; name: string; problem: string | null }> {
     return [...this.o.hands.about().coders, ...this.all().flatMap(one => (this.abouts.get(one.id)?.coders ?? []).map(({ id, name, problem }) => ({ id: `${id}@${one.name}`, name: `${name}（${one.name}）`, problem: this.online(one.id) ? problem : `${one.name} 没连着` })))];
   }
-
   private async transfer(path: string, from: string | undefined, to: string | undefined, log: Log, active: () => boolean): Promise<string> {
     const call = crypto.randomUUID();
     for (let offset = 0; ;) {
@@ -576,7 +577,6 @@ export class Nodes {
       offset = next;
     }
   }
-
   private carry(): Action<{ path: string; from: string; to: string }> {
     const Where = (description: string) => Type.String({ description: `${description}，写眼前情况里电脑的名字，玄武自己这台写 ${HERE}` });
     const trouble = ({ from, to }: { from: string; to: string }) => from === to ? "两边是同一台" : this.trouble("carry_file", { machine: from }) ?? this.trouble("carry_file", { machine: to });

@@ -40,6 +40,9 @@ interface Watch {
   job: Job;
   start(retry: boolean, step: (one: Step) => void): Run;
   retry(): boolean;
+  attached?(run: Run): void;
+  detached?(): void;
+  held?(): boolean;
   step(one: Step): void;
   end(problem: string, said: string, stalled: boolean, stopped: boolean): void;
 }
@@ -54,6 +57,7 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
   const close = () => {
     closed = true;
     cancelCheck(); cancelLimit(); cancelMark(); cancelAgain();
+    o.detached?.();
     current?.detach?.();
   };
   function end(problem: string, stalled = false) {
@@ -160,6 +164,7 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
       if (update || one.stuck || one.said || one.command || one.ran) display();
     });
     current = run;
+    o.attached?.(run);
     const finished = (why: string) => {
       if (closed || run !== current) return;
       if (cutting) return recut();
@@ -184,7 +189,7 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
         return finished("");
       }
       if (result?.status === "failed") return end(result.problem);
-      if (running.size || waiting || result?.status === "waiting") return arm(QUIET);
+      if (o.held?.() || running.size || waiting || result?.status === "waiting") return arm(QUIET);
       active = false;
       await interrupt();
     }
@@ -192,6 +197,7 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
   }
   try { launch(false); } catch (error) { close(); throw error; }
   cancelLimit = clock.after(o.minutes * MINUTE, () => {
+    if (o.held?.()) return; // 保留现场，仍可明确要求强制中断。
     late = true;
     if (!closed && !cutting) void interrupt();
   });

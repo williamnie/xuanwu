@@ -42,7 +42,7 @@ export interface HandsOptions {
   releaseVerifier?: ReturnType<typeof openReleaseProbe>;
 }
 /** 一台电脑说自己有什么。 */
-export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; manualChecked?: boolean; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; deepReview?: true; plainReview?: true; resumeLook?: true; attemptReceipts?: true; direct?: true; managedWrite?: string[]; issueImages?: true; effects?: Array<"push" | "deploy">; remoteFacts?: true; commitEvidence?: true; createdFileEvidence?: true; /** 能只看提交。没有的要先更新才派改代码的活。 */ handover?: true } }
+export interface About { os: string; home: string; work: string; /** 有没有隔离环境。命令都能跑。 */ shell: boolean; coders: Array<{ id: string; name: string; problem: string | null; /** false 是模型要在它自己那里定。 */ models?: boolean }>; sessions: string[]; /** 主人自己的 AI 正在哪些目录里干活。老版本的电脑不报。 */ working?: Working[]; /** 主人和玄武在哪些仓库里干过活。问的时候带上登记过的目录才答，老版本的不答。 */ repos?: Repo[]; manualChecked?: boolean; delivery?: { v: 1; inspect: Array<"local" | "candidate">; readOnly?: string[]; deepReview?: true; plainReview?: true; resumeLook?: true; attemptReceipts?: true; collaboration?: { v: 1; steer: string[] }; direct?: true; managedWrite?: string[]; issueImages?: true; effects?: Array<"push" | "deploy">; remoteFacts?: true; commitEvidence?: true; createdFileEvidence?: true; /** 能只看提交。没有的要先更新才派改代码的活。 */ handover?: true } }
 export type Hands = Awaited<ReturnType<typeof openHands>>;
 export const CHUNK = 1_000_000;
 const MOST = 200_000_000;
@@ -127,6 +127,7 @@ export async function openHands(o: HandsOptions) {
       const coders = o.coders();
       return { os: process.platform, home: door.home, work, shell, coders: coders.map(({ id, name, problem, models }) => ({ id, name, problem: problem?.() ?? null, ...(models === false ? { models } : {}) })),
         sessions: sessions.now!().rows, working: sessions.editing(), delivery: { v: 1, inspect: ["local", "candidate"], attemptReceipts: true,
+          collaboration: { v: 1, steer: coders.filter(one => one.steer && !one.problem?.()).map(one => one.id) },
           readOnly: coders.filter(one => one.looks !== false && !one.problem?.() && one.readOnly?.(work, "review-check") === true).map(one => one.id),
           deepReview: true, plainReview: true, direct: true, resumeLook: true, managedWrite: coders.filter(one => !one.problem?.()).map(one => one.id),
           issueImages: true, remoteFacts: true, commitEvidence: true, createdFileEvidence: true, handover: true,
@@ -139,7 +140,7 @@ export async function openHands(o: HandsOptions) {
     startReview: (ask: ReviewStart, log: Log, current = rules, local?: import("../delivery/reviewTypes.ts").LocalReviewer) => startBoundReview(ask,
       probe => inspectTarget(probe, { home, work, rules: current(), now: o.now, log }), reviews.start, { home, work, rules: current, log }, local),
     reviewStatus: reviews.status, stopReview: reviews.stop, closeReviews: reviews.close,
-    changes,
+    changes, collaborate: code.collaborate,
     remoteFacts: (input: unknown) => readRemoteFacts(input, effectFactsOptions),
     effectFacts: (source: EffectSource, profile: ReleaseProfile, mode: "plan" | "verify", blocked: string[] = []) =>
       effectFacts(source, profile, { ...effectFactsOptions, block: () => [...effectFactsOptions.block(), ...blocked] }, mode),

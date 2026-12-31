@@ -1,3 +1,4 @@
+import { openCollaboration, type Collaborate, type Collaboration, type Steering } from "../collaboration/wire.ts";
 import { chinese } from "../words.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -40,10 +41,11 @@ export interface Coder {
   readOnly?(cwd: string, job: string): boolean;
   /** 能保证接回指定的那段对话，接不回就不动。没有的接得上就接，接不上带着之前的交代和结果新开一段。 */
   strictResume?: boolean;
+  steer?: boolean;
   /** false 是模型要在它自己那里定，派活时说了不算。 */
   models?: boolean;
   /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
-  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; review?: boolean; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; /** 真的动手之前再问一次准不准，不准就抛错。 */ beforeContinuation?(): void | Promise<void>; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
+  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; review?: boolean; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; /** 真的动手之前再问一次准不准，不准就抛错。 */ beforeContinuation?(): void | Promise<void>; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; steer?: Steering; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
 }
 export interface CodeOptions {
   watchClock?: WatchClock;
@@ -90,7 +92,7 @@ export const withIssueImages = (task: string, paths: string[]) => `${task}\n\n�
 const AGAIN = "玄武刚才重启过，你这边可能被打断了。没做完就接着做完，做完了就把结果再说一遍。推送、上线这类，先查清楚做没做成，别再来一遍。";
 
 /** 一个活的底账。 */
-interface Sheet { /** 这一次从什么时候干到什么时候，看过程时靠它从整段对话里挑出来。以前的没记。 */ began?: number; ended?: number; speed?: Speed; retried?: boolean; ship?: boolean; stalled?: string; id: string; issueId?: number; issueRev?: number; issueNote?: string; images?: string[]; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; /** 接着哪一次补的。 */ after?: string; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string; fixedReview?: boolean }
+interface Sheet { collaboration?: Collaboration; /** 这一次从什么时候干到什么时候，看过程时靠它从整段对话里挑出来。以前的没记。 */ began?: number; ended?: number; speed?: Speed; retried?: boolean; ship?: boolean; stalled?: string; id: string; issueId?: number; issueRev?: number; issueNote?: string; images?: string[]; mode: Mode; agent: string; project: string; /** 在仓库的哪一层开的。 */ cwd: string; task: string; /** 一开始给它的完整的话。 */ whole: string; base?: string; /** 开工时主人还没提交的，路径对着当时的样子。 */ loose: Record<string, string>; /** 接着哪一次补的。 */ after?: string; files?: string[]; thread?: string; model?: string; effort?: string; result?: string; /** 做成了，要带回去的话。 */ done?: string; fixedReview?: boolean }
 
 /** 只看不写主人的仓库，也不跑仓库里设的外部程序。 */
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
@@ -124,10 +126,11 @@ export function splitCodeResult(result: string): { result: string; commits: Code
 /** 主人给这个项目定的：派给谁、什么模型、想多深。 */
 export interface Usual { agent?: string; model?: string; effort?: string; speed?: Speed }
 /** 给主人电脑上的 Codex、Claude 派活。就在主人的项目目录里干，跟他自己开一个没有两样。 */
-export function codePackage(options: CodeOptions): Package & { /** 正在跑几个。 */ busy(): number; /** 一个活的过程，读干活那家自己存的对话。 */ steps(job: string): Promise<RunSteps>; /** 从什么时候起，在哪些项目里派过活。 */ worked(since: number): Array<{ cwd: string; at: number }>; startReview(task: ReviewTask, cwd: string, prompt: string, job: Parameters<Worker["start"]>[0], thread?: string): ReturnType<Worker["start"]>;
+export function codePackage(options: CodeOptions): Package & { collaborate: Collaborate; /** 正在跑几个。 */ busy(): number; /** 一个活的过程，读干活那家自己存的对话。 */ steps(job: string): Promise<RunSteps>; /** 从什么时候起，在哪些项目里派过活。 */ worked(since: number): Array<{ cwd: string; at: number }>; startReview(task: ReviewTask, cwd: string, prompt: string, job: Parameters<Worker["start"]>[0], thread?: string): ReturnType<Worker["start"]>;
   strictAuthor(plan: EffectPlan): boolean; startEffect(plan: EffectPlan, allow: () => boolean | Promise<boolean>, finish: (why?: string) => void): ReturnType<Worker["start"]> } {
   const { dir, home } = options;
-  if (!options.always && !options.coders().length) return { id: "code", actions: [], busy: () => 0, worked: () => [], steps: () => Promise.reject(new Refused("这台电脑上没有代码活")), strictAuthor: () => false, startEffect() { throw new Refused("这台电脑上没有代码活"); }, startReview() { throw new Refused("这台电脑上没有代码活"); } };
+  const { active, collaborate } = openCollaboration();
+  if (!options.always && !options.coders().length) return { id: "code", collaborate, actions: [], busy: () => 0, worked: () => [], steps: () => Promise.reject(new Refused("这台电脑上没有代码活")), strictAuthor: () => false, startEffect() { throw new Refused("这台电脑上没有代码活"); }, startReview() { throw new Refused("这台电脑上没有代码活"); } };
   mkdirSync(dir, { recursive: true });
   const door = new FileDoor({ home, work: dir, backup: dir, rules: options.rules });
   /** 正在跑的：活的编号对着项目。 */
@@ -177,12 +180,21 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   /** 开工，或者重启后接着。 */
   function go(sheet: Sheet, coder: Coder, prompt: string, job: Job, review = false): ReturnType<Worker["start"]> {
     const { id, mode } = sheet;
+    if (mode === "change" && job.change) {
+      const { nodeId, deliveryId, rev, attemptId } = job.change;
+      sheet.collaboration ??= { link: { nodeId, deliveryId, rev, attemptId, jobRef: id } };
+    }
     save(sheet);
     busy.set(id, sheet);
     const title = sheet.issueId ? job.args?.issueTitle as MakeTitle | undefined : `玄武 ${id}：${sheet.task.split("\n")[0].slice(0, 40)}`;
     try {
       return watchCode({
         job, review, name: coder.name, minutes: MINUTES[mode], clock: options.watchClock,
+        held: () => !!sheet.collaboration?.held,
+        attached(run) {
+          if (sheet.collaboration) active.set(id, { record: sheet.collaboration, steer: run.steer, save: () => save(sheet) });
+        },
+        detached() { active.delete(id); },
         start: (retry, step) => coder.run({
           job: id, issueId: sheet.issueId, images: sheet.images, title, cwd: sheet.cwd, mode, review,
           prompt: retry ? "刚才长时间没动静，玄武停掉了那一轮。请先核对已经做过的事，按之前的交代接着做；做完了就把结果说一遍。" : prompt,
@@ -257,7 +269,8 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     const prompt = `这次唯一批准的操作：\n${action}\n预期目标：${plan.target.displayAddress}\n做完或卡住就回报，别重试。`;
     const { sheet, coder } = author, id = plan.nodeJobRef, noop = () => undefined;
     if (busy.size >= (options.most?.() ?? MOST)) throw new Busy("原作者现在正忙");
-    return go({ id, mode: "change", ship: true, fixedReview: true, agent: coder.id, cwd: sheet.cwd, project: sheet.project,
+    const { nodeId, deliveryId, rev, attemptId } = plan;
+    return go({ id, collaboration: { link: { nodeId, deliveryId, rev, attemptId, jobRef: id } }, mode: "change", ship: true, fixedReview: true, agent: coder.id, cwd: sheet.cwd, project: sheet.project,
       task: "已批准的对外交付", whole: prompt, loose: {}, thread: sheet.thread, model: sheet.model, effort: sheet.effort },
     coder, prompt, { id, task: "已批准的对外交付", progress: noop, effect: { beforeContinuation }, finish: (ok, why) => finish(ok ? undefined : why) });
   }
@@ -337,7 +350,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   const resume: Worker["resume"] = job => {
     if (!existsSync(join(dir, `${job.id}.json`))) return undefined;
     const sheet = find(job.id);
-    if (sheet.fixedReview) return undefined;
+    if (sheet.fixedReview || sheet.collaboration?.held) return undefined;
     // 做完了，只是还没来得及送回去。
     if (sheet.done !== undefined) { const { done } = sheet; setTimeout(() => job.finish(true, done)); return { stop: () => Promise.resolve(0) }; }
     // 老底账没有 ship，只能认旧提示中的授权句，不能依赖新版提示全文。
@@ -359,7 +372,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   const who = (args: Record<string, any>, t = chinese) => { const how = [args.model, args.effort, args.speed === "fast" && "fast"].filter(Boolean).join(" "); return `${nameOf(args.agent) ?? t("代码 agent")}${how ? `（${how}）` : ""}`; };
   const where = (args: Record<string, any>, t = chinese) => `${args.project ?? ""}${args.continue ? t("（接着 {0}）", args.continue) : ""}`;
   return {
-    startReview,
+    startReview, collaborate,
     startEffect, strictAuthor: plan => !!effectAuthor(plan),
     id: "code",
     busy: () => busy.size,

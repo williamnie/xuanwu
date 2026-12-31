@@ -139,7 +139,9 @@ function payload(event: ProviderEvent): Record<string, any> {
 /** 老执行层的一家，换成派活要的样子。 */
 export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles = threadTitles()): Coder {
   const id = String(provider.id), known = OLD.find(one => one.provider === id)!;
-  return { id: known.id, name: known.name, looks: !("looks" in known), strictResume: id === "codex" && typeof provider.recover === "function",
+  const canSteer = id === "codex" && provider.manifest?.id === provider.id &&
+    provider.manifest.capabilities.sessions?.steerWhileRunning === true && typeof provider.sendSessionMessage === "function";
+  return { id: known.id, name: known.name, steer: canSteer, looks: !("looks" in known), strictResume: id === "codex" && typeof provider.recover === "function",
     readOnly(cwd, job) {
       if (id !== "codex" || provider.runtimeStatus?.().ready === false) return false;
       try {
@@ -150,7 +152,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
     run({ job, title, cwd, mode, prompt, whole, thread, step, ...asked }) {
     // 独立评审只转交最终意见，兼容还没标出 phase 的旧版 Codex。
     const finalOnly = id === "codex" && !!asked.review;
-    let session: SessionRef | undefined, over = false;
+    let session: SessionRef | undefined, owned: SessionRef | undefined, over = false;
     let queued: AbortController | undefined, stopping = false;
     let begun!: () => void, good!: () => void, bad!: (error: Error) => void;
     const started = new Promise<void>(yes => { begun = yes; });
@@ -296,8 +298,9 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       // Codex 严格续聊由执行层在开口之前问，其他执行器在这里问。
       if (!asked.requireExistingSession || id !== "codex") await asked.beforeContinuation?.();
       try {
-        know((await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread },
-          ...(asked.requireExistingSession ? { requireExistingSession: true, beforeContinuation: asked.beforeContinuation } : { freshSessionPrompt: clean(whole) }) }) : provider.run(input))).session);
+        owned = (await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread },
+          ...(asked.requireExistingSession ? { requireExistingSession: true, beforeContinuation: asked.beforeContinuation } : { freshSessionPrompt: clean(whole) }) }) : provider.run(input))).session;
+        know(owned);
       } catch (error) {
         if (!finalOnly || !thread || mode !== "look" || !asked.requireExistingSession || session || over || stopping ||
           !heldReview(error, thread)) throw error;
@@ -308,7 +311,20 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       } finally { if (naming) titles.pending.delete(naming); }
     };
     go().catch(error => finish(`${error instanceof Error ? error.message : String(error)}${id === "claude" && !session?.turnId && !trusted(cwd) ? "\nClaude 还没在这个目录里用过，多半是停在“是否信任这个文件夹”。请主人自己在那里打开一次 Claude 点信任，再派" : ""}`));
-    return { done: ended, detach() { over = true; queued?.abort(); report(); },
+    // 使用 run/recover 返回的绑定，不拿某一条事件里的会话号猜。当前轮次不一致时由 RPC 再次拒绝。
+    const address = () => {
+      if (!canSteer || stopping || over || queued || asked.review || mode !== "change" || !owned?.turnId ||
+          owned.provider !== provider.id || !owned.sessionId || owned.sessionId !== session?.sessionId || owned.turnId !== session.turnId ||
+          thread && owned.sessionId !== thread || provider.runtimeStatus?.().ready === false) return;
+      return { provider: id, sessionId: owned.sessionId, turnId: owned.turnId };
+    };
+    return { done: ended, steer: canSteer ? { address, async send(target, text) {
+      const current = address();
+      if (!current || current.turnId !== target.turnId || current.sessionId !== target.sessionId || current.provider !== target.provider) return false;
+      const result = await provider.sendSessionMessage!({ mode: "steer", sessionId: current.sessionId, turnId: current.turnId, prompt: text });
+      return result.provider === provider.id && result.provider_session_id === current.sessionId &&
+        result.sessionId === current.sessionId && result.turn_id === current.turnId;
+    } } : undefined, detach() { over = true; queued?.abort(); report(); },
       async inspect() {
         if (queued) return { status: "waiting" }; // 只由核对了原会话权限的队列监视器收尾。
         const result = await inspectSession(provider, session, true, finalOnly);

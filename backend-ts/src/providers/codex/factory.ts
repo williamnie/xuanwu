@@ -18,7 +18,7 @@ import { bt } from "../../i18n/text.ts";
 
 const CODEX_CAPABILITIES: ProviderCapabilities = {
   issueExecution: true,
-  sessions: { create: true, list: true, read: true, resume: true, fork: false, steerWhileRunning: false, export: true },
+  sessions: { create: true, list: true, read: true, resume: true, fork: false, steerWhileRunning: true, export: true },
   control: { interrupt: true, approvals: "host-callback" },
   models: { list: true, switchDuringSession: false },
   usage: { tokens: "attempt", money: "provider-reported" }

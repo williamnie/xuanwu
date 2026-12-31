@@ -16,6 +16,7 @@ export type ChangeFacts = GitIdentity & {
 export interface ChangeTarget { nodeId: string; cwd: string }
 export interface Preflight { profile: ReleaseProfile; remoteBefore: string | null; range?: string[]; fastForward?: boolean }
 export interface ChangeTransport {
+  collaborate?: import("../../collaboration/commands.ts").Collaborate;
   /** 只用来认同一目录，执行和授权仍用原路径。 */
   changePath?(nodeId: string, cwd: string): string;
   bindChangeNode?(lookup: (job: string) => string | undefined): void;
@@ -34,6 +35,7 @@ export interface ChangeTransport {
     supports(nodeId: string): boolean;
     start(input: ChangeStart): Promise<ChangeReceipt>;
     status(link: ReviewLink): Promise<ChangeReceipt>;
+    pausedStatus?(link: ReviewLink): Promise<ChangeReceipt>;
     stop(link: ReviewLink): Promise<ChangeReceipt>;
   };
 }

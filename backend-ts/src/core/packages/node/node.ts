@@ -13,6 +13,7 @@ import { type HandsOptions, openHands } from "./hands.ts";
 import { HANDOVER } from "./handover.ts";
 import { INSPECT_METHOD, inspectFailure, inspectLink, isInspectAsk } from "./deliveryWire.ts";
 import { REVIEW_START, REVIEW_STATUS, REVIEW_STOP, isReviewQuery, isReviewStart } from "./deliveryReviewWire.ts";
+import { COLLABORATE, PAUSED_STATUS, isCommand } from "../../collaboration/wire.ts";
 import { CHANGE_START, CHANGE_STATUS, CHANGE_STOP, isChangeStart, isChangeQuery } from "./deliveryChangeWire.ts";
 import {
   REMOTE_FACTS, EFFECT_FACTS, EFFECT_PREPARE, EFFECT_START, EFFECT_STATUS, EFFECT_STOP, EFFECT_RELEASE,
@@ -116,6 +117,15 @@ export async function startNode(o: NodeOptions) {
       if (!isChangeStart(params) || params.link.nodeId !== agent.nodeId) throw new Error("改动的编号或设备对不上");
       const stream = agent.stream;
       return await hands.changes.start(params, () => !stopped && !!stream && agent.stream === stream, trace);
+    },
+    async [COLLABORATE](params, agent) {
+      if (!isCommand(params) || params.link.nodeId !== agent.nodeId) throw new Error("执行中的任务或设备对不上");
+      if (params.purpose !== "assess") hands.changes.holdOpening(params.link);
+      return hands.collaborate(params);
+    },
+    async [PAUSED_STATUS](params, agent) {
+      if (!isChangeQuery(params) || params.link.nodeId !== agent.nodeId) throw new Error("改动的编号或设备对不上");
+      return hands.changes.pausedStatus(params.link);
     },
     async [CHANGE_STATUS](params, agent) {
       if (!isChangeQuery(params) || params.link.nodeId !== agent.nodeId) throw new Error("改动的编号或设备对不上");

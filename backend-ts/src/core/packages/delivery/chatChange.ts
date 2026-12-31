@@ -1,3 +1,4 @@
+import { businessHeld, businessStatus } from "../../collaboration/commands.ts";
 import type { Core } from "../../core.ts";
 import type { Worker } from "../../package.ts";
 import { byOwner, parseRef, Refused, type Turn } from "../../turn.ts";
@@ -73,6 +74,7 @@ export class ChatChanges {
     todo = previous.from.todo;
     if (todo && this.core.store.get("select state from todos where id=?", todo)?.state === "stopped")
       throw new Refused(`T${todo} 已经停了，主人说继续才能继续`);
+    if (businessHeld(this.core, prior.job_id)) throw new Refused(ref + " 还在暂停，主人确认恢复前不能续派");
     if (prior.phase === "stopped") throw new Refused(`${ref} 已经叫停，请先确认是否继续`);
     if (receipt && (args.then === "push" || args.then === "deploy") && (previous.dispatch === "push" || previous.dispatch === "deploy"))
       throw new Refused(`${ref} 已交代过推送或上线，请核实原结果，不要重复发`);
@@ -94,6 +96,8 @@ export class ChatChanges {
   status(action: number) {
     const row = this.core.store.get<ChangeRow>("select * from deliveries where kind='change' and source_key=?", `change:chat:A${action}`);
     if (!row) return;
+    const paused = businessStatus(this.core, row.job_id);
+    if (paused) return paused;
     const state = {
       preparing: "正在核对项目，还没开工", editing: "正在做", capturing: "正在核对提交", checking: "等逐项验收",
       verifying: "正在核实验收结果", reviewing: "正在复查", ready: "等确认推送或上线", accepted: "技术验收通过，待放行", blocked: "已停下",
@@ -140,6 +144,7 @@ export class ChatChanges {
   resume(args: Args, target: ChangeTarget, from: Request["from"]): ChangeAuthor | undefined {
     if (!args.continue) return;
     const { row, previous, author } = this.prior(args.continue);
+    if (businessHeld(this.core, row.job_id)) throw new Refused("原任务还在暂停，先核对主人的恢复要求");
     if (!same(previous.target, target) || previous.from.todo !== from.todo) throw new Refused("原来那件事的项目、电脑或待办对不上，没有续派");
     if (!terminal(row.phase) || this.core.effects?.activeFor(row.delivery_id).length)
       throw new Refused(`J${row.job_id} 还在处理或等验收，请先看原任务，不要另派`);
@@ -165,6 +170,7 @@ export class ChatChanges {
     for (const row of rows) {
       const input = requestOf(row);
       if (input.source !== "chat" || !this.matches(target, input.target)) continue;
+      if (businessHeld(this.core, row.job_id)) throw new Refused("原任务还在暂停，不能重复派活");
       if (!terminal(row.phase)) throw new Refused(`同一件事的 J${row.job_id} 还在处理或等验收，先看它的结果，不要重复派`);
       if (job && input.resume?.jobRef === job && row.candidate_id)
         throw new Refused(`${job} 已经接着做过了，请先看 J${row.job_id} 的结果`);

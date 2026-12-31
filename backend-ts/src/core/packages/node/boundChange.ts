@@ -175,7 +175,28 @@ export function openBoundChanges(options: Options) {
     if (!closed) save(uncertain, false);
     return uncertain;
   }
-  return { start, stop, status, close: () => {
+  // 暂停可能比开工包先到。此处只拦尚未交给执行器的工作，运行中的绝不调用 stop。
+  function holdOpening(link: ReviewLink) {
+    const row = get(link);
+    if (row && (row.binding !== keyOf(link) || row.root || !starting.has(link.attemptId))) return;
+    const result = receipt(link, "notStarted", "已要求暂停，未开工");
+    if (row) {
+      db().query("update change_receipts set stop_requested=1,receipt=? where attempt=? and root is null")
+        .run(JSON.stringify(result), link.attemptId);
+    } else {
+      db().query("insert or ignore into change_receipts (attempt,binding,stop_requested,receipt) values (?,?,1,?)")
+        .run(link.attemptId, keyOf(link), JSON.stringify(result));
+    }
+  }
+  // 业务暂停后只读原回执。不同于 status，失联重连不能借一次查询恢复执行。
+  function pausedStatus(link: ReviewLink): ChangeReceipt {
+    const row = get(link);
+    if (!row || row.binding !== keyOf(link)) return receipt(link, "unknown");
+    const known = JSON.parse(row.receipt) as ChangeReceipt;
+    return known.state !== "running" || running.has(link.attemptId) || starting.has(link.attemptId)
+      ? known : receipt(link, "unknown", "重连后未确认原执行者状态，未自动恢复");
+  }
+  return { start, stop, status, holdOpening, pausedStatus, close: () => {
     closed = true;
     for (const id of checks.keys()) unwatch(id);
     for (const active of running.values()) if (active.pause) active.pause(); else void active.stop().catch(() => undefined);
