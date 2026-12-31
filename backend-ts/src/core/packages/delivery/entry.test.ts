@@ -510,3 +510,37 @@ test("原卡自动定位只接受主人本轮明确编号；重复复核不重�
   expect(core.changes!.forJob(1)).toMatchObject({ phase: "blocked", reviewState: "held" });
   expect(looks[2].thread).toBe("review-only");
 }, 15000);
+
+test("升级重启只纠正有原评审回执的历史验收，再说短句仍能从同一评审接回", async () => {
+  const { core, issues, opened, starts, looks } = await heldIssue();
+  opened.end();
+  core.ownerSays("再看看 1", "网页");
+  await acceptReview(opened, 1);
+  await wait(() => { core.tick(); expect(issues.reportIssue!(1)?.note).toContain("技术复核通过"); });
+  const view = core.changes!.forJob(1)!;
+  const simulateOld = () => {
+    const store = opened.core.store;
+    store.run("update deliveries set phase='blocked' where delivery_id=?", view.deliveryId);
+    store.run("update delivery_attempts set state='blocked' where attempt_id=?", view.attemptId);
+    store.run("update jobs set state='failed' where id=1");
+  };
+  simulateOld();
+  await opened.reboot();
+  expect(opened.core.changes!.forJob(1)?.phase).toBe("accepted");
+  expect(opened.core.jobs.state(1)?.state).toBe("done");
+  expect(issues.reportIssue!(1)?.status).toBe("needs_user");
+  expect(looks).toHaveLength(2);
+  await opened.reboot();
+  expect(looks).toHaveLength(2);
+  opened.core.ownerSays("再看看 #1", "网页");
+  await acceptReview(opened, 1);
+  expect(looks).toHaveLength(3);
+  expect(looks.at(-1)?.thread).toBe("review-only");
+  expect(starts).toHaveLength(1);
+  simulateOld();
+  const newest = opened.core.changes!.forJob(1)!.verdict!.reviewId!;
+  opened.core.store.run("update deliveries set phase='failed' where delivery_id=?", newest);
+  await opened.reboot();
+  expect(opened.core.changes!.forJob(1)?.phase).toBe("blocked");
+  expect(opened.core.jobs.state(1)?.state).toBe("failed");
+}, 15000);

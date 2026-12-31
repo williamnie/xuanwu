@@ -27,8 +27,8 @@ async function browser<T>(entry: string) {
 
 test("原卡的技术通过、待复核和返工状态可区分，不把已通过的任务引向再次派工", async () => {
   const { can, issueView } = await browser<typeof import("./issueView.ts")>("issueView.ts");
-  const issue = { id: 46, at: Date.now(), ref: "Issue #46", title: "检查恢复", status: "needs_user", machine: "本机",
-    project: "xuanwu", note: "", by: "Codex", after: [], job: "J120", running: false } as BoardIssue;
+  const issue: BoardIssue = { id: 46, at: Date.now(), ref: "Issue #46", title: "检查恢复", status: "needs_user", machine: "本机",
+    project: "xuanwu", note: "", by: "Codex", after: [], job: "J120", running: false, agent: null, speed: null, then: null };
   const draw = (one: BoardIssue, full = true) => {
     const args = { detail: { issue: one, result: "核对完毕", history: [], body: "检查恢复",
       runs: [{ job: "J121", at: 1, state: "done", role: "review" }] },
