@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fauxAssistantMessage as say, fauxToolCall as call } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage as say, fauxToolCall as call, getCurrentTools } from "@earendil-works/pi-ai";
 import { closeWeb, lab, openWeb, talk } from "../exam/web.ts";
 import { filesPackage } from "../packages/files.ts";
 import { feedOf } from "./feed.ts";
@@ -19,9 +19,18 @@ test("写文件和替换文件的回执用点头时的语言，路径、正文�
   const saved: string[] = [];
   for (const [index, language] of ["en", "zh", "en"].entries()) {
     const text = "原文 改好了，原来的留在 $& {0} " + index;
-    web.add(say([call("write_file", { path, text })], { stopReason: "toolUse" }), say(""), say(""), say(""));
+    // 审批回信要明确处理是否回话，不能让旧回信拿走下一封信的写入。
+    const writes: unknown[] = [];
+    web.add(context => {
+      const turn = core.loop.current;
+      writes.push({ from: turn?.from, name: turn?.name, body: turn?.mails.map(mail => mail.body),
+        offered: getCurrentTools(context.messages).some(tool => tool.name === "write_file") });
+      return say([call("write_file", { path, text })], { stopReason: "toolUse" });
+    }, say(""), say(""),
+      say([call("tell_owner", { reply: "just_fyi", when: "skip" })], { stopReason: "toolUse" }), say(""));
     await web.post("world", { kind: "message", name: "Sam", text: "Write " + index });
     await core.idle();
+    expect(writes).toEqual([{ from: "other", name: "Sam", body: ["Write " + index], offered: true }]);
     const [card] = (await web.state()).waiting;
     expect(card.kind).toBe("card");
     await web.post("language", { language });
