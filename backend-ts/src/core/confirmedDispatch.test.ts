@@ -83,7 +83,22 @@ test("人已在聊天里同意原卡的同一项操作，切走也只登记一�
 
 test("明确交代立即发布到同一环境，无须先打开窗口", async () => {
   const { lab, gate, started } = await setup();
-  gate.request("job_code", args, await lab.turn("owner", "同意，直接发 DEV"));
+  const t = await lab.turn("owner", "同意，直接发 DEV");
+  gate.request("job_code", args, t);
+  gate.request("job_code", { ...args, project: "~/another" }, t);
+  await lab.settle();
+  expect(started).toEqual(["A1"]);
+  expect(gate.row(1).shown_at).toBeNull();
+  expect(lab.state(2)).toBe("counting");
+});
+
+test("倒计时被主人打断后，明确同意原单，放行也不再等窗口", async () => {
+  const { lab, gate, started } = await setup();
+  gate.request("job_code", args, await lab.turn("owner", "办这件"));
+  expect(gate.row(1).due_at).toBeNull();
+  const t = await lab.turn("owner", "同意，继续吧");
+  expect(gate.row(1).held).toBe(1);
+  gate.release(1, t);
   await lab.settle();
   expect(started).toEqual(["A1"]);
   expect(gate.row(1).shown_at).toBeNull();
@@ -117,7 +132,7 @@ test("明确同意也只管当前这一单，不能换环境、换项目、拿�
 test("否定、问句、转述、只复测或目标不符，不能借主人答复直接上线", async () => {
   const { lab, gate, started } = await setup();
   for (const words of ["我自己处理", "只补依赖和复测，先不发", "别发 DEV", "能发 DEV 吗？", "孟浩说发 DEV", "先问我再发 DEV", "发正式环境", "明天发 DEV", "办这件"]) {
-    const t = await lab.turn("owner", words);
+    const t = await lab.turn("owner", words, { todo: lab.todo(true) });
     t.mails[0].note = ANSWERED + " T1 的这个问题：发 DEV 吗？";
     gate.request("job_code", args, t);
   }
