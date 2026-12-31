@@ -19,25 +19,24 @@ typedef _SessionDecision = ({String subjectKey, String version});
 
 final _sessionDecisionProvider = FutureProvider.autoDispose.family<_SessionDecision?, AppCard>((ref, card) async {
   final ownerRepo = ref.watch(ownerTodoRepositoryProvider);
-  if (ownerRepo != null) {
-    try {
-      final page = await ownerRepo.snoozeOptions(card.id);
-      final decision = page['decision'];
-      if (decision is Map<String, Object?>) {
-        final key = (decision['subjectKey'] as String? ?? '').trim();
-        final version = (decision['version'] as String? ?? '').trim();
-        if (key.isNotEmpty && version.isNotEmpty) {
-          return (subjectKey: key, version: version);
-        }
-      }
-    } on HubRequestFailed catch (error) {
-      if (error.status != 404) rethrow;
+  if (ownerRepo == null || !canCorrectSessionCard(card)) return null;
+  try {
+    final page = await ownerRepo.snoozeOptions(card.id);
+    final decision = page['decision'];
+    if (decision is! Map<String, Object?>) return null;
+    // 同一会话的下一轮会复用卡号。不能用旧卡处理新问题，也不能拿时间戳冒充操作版本。
+    final key = decision['subjectKey'];
+    final version = decision['version'];
+    if (key is! String || key != 'card:${card.id}' ||
+        version is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(version)) {
+      return null;
     }
+    if (card.decisionId != null && decision['decisionId'] != card.decisionId) return null;
+    return (subjectKey: key, version: version);
+  } on HubRequestFailed catch (error) {
+    if (error.status == 400 || error.status == 404) return null;
+    rethrow;
   }
-  if (card.subject.id.startsWith('session:')) {
-    return (subjectKey: card.subject.id, version: card.updatedAt);
-  }
-  return null;
 });
 
 Future<bool?> showSessionCorrectionSheet(
@@ -126,7 +125,7 @@ class _SessionCorrectionSheetState extends ConsumerState<_SessionCorrectionSheet
       error: (error, _) => Text(userFacingError(error), style: xwText(XwText.sub, color: p.bad)),
       data: (decision) {
         if (decision == null) {
-          return Text(tr('m.subject_review.withdrawn'), style: xwText(XwText.sub, color: p.tx2));
+          return Text(tr('m.data.hub_client.6'), style: xwText(XwText.sub, color: p.tx2));
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -457,7 +456,7 @@ class _SessionCorrectionsSectionState extends ConsumerState<SessionCorrectionsSe
         ),
         for (final row in widget.rows) ...[
           XwCard(
-            key: ValueKey('session-correction-${row.subjectKey}'),
+            key: ValueKey('session-correction-${row.subjectKey}-${row.version}'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

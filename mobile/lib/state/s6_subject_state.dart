@@ -14,12 +14,18 @@ import 'feed_state.dart';
 /// 只有普通可关闭的 Agent 会话提醒才允许纠正；正式审批和未知回执绝不能隐藏。
 bool canCorrectSessionCard(AppCard card) =>
     card.isAgentSession &&
-    !card.isAgentPermission &&
-    !card.isSessionApproval &&
-    !card.id.startsWith('card:approval:') &&
+    card.kind == CardKind.decide &&
+    card.tone == CardTone.wait &&
+    card.intent == null &&
+    card.primary == null &&
     card.sessionSeenAction != null &&
-    (card.primary == null ||
-        (card.primary!.decision == Decision.approve && card.primaryNavigation != null));
+    RegExp(r'^session:[a-f0-9]{64}$').hasMatch(card.subject.id) &&
+    card.id == 'agent_session:${card.subject.id}';
+
+String? _nonEmpty(String? raw) {
+  final value = raw?.trim();
+  return value == null || value.isEmpty ? null : value;
+}
 
 String? _cardFactByKey(AppCard card, List<String> keys) {
   for (final fact in card.facts ?? const <Fact>[]) {
@@ -31,13 +37,12 @@ String? _cardFactByKey(AppCard card, List<String> keys) {
   return null;
 }
 
-/// 兼容当前合同与未来 `app.card.v1` 可选 `decisionId` 字段的单一读取入口。
+/// 新中枢在卡片顶层发决定编号和摘要，旧中枢可能放在 facts 里。
 String? cardDecisionId(AppCard card) =>
-    _cardFactByKey(card, const ['decision_id', 'decisionId']);
+    _nonEmpty(card.decisionId) ?? _cardFactByKey(card, const ['decision_id', 'decisionId']);
 
-/// 兼容当前合同与未来 `app.card.v1` 可选 `evidenceSummary` 字段的单一读取入口。
 String? cardEvidenceSummary(AppCard card) =>
-    _cardFactByKey(card, const ['evidence_summary', 'evidenceSummary']);
+    _nonEmpty(card.evidenceSummary) ?? _cardFactByKey(card, const ['evidence_summary', 'evidenceSummary']);
 
 FeedRepository? _maybeFeedRepository(Ref ref) {
   try {
