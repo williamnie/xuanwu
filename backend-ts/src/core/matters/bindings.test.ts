@@ -19,7 +19,7 @@ const delivery = snapshot.events[3].evidence;
 const target = conversation.original;
 const judge: Judgment = { choice: "attach", candidates: [snapshot.matterId],
   changes: [{ request: req, obligationId: "A", proposal: "deliver", purpose: "发布", evidence: [delivery] }],
-  evidence: snapshot.events.map(e => e.evidence), reason: "核对部署", operations: [], next: { kind: "reply", reason: "告知结果" } };
+  evidence: events.map(e => e.evidence), reason: "核对部署", operations: [], next: { kind: "reply", reason: "告知结果" } };
 const state: MatterSnapshot = { ...snapshot, lastSeq: events.length, decidedSeq: events.length, events: events.map((e, i) => ({ ...e, seq: i + 1, status: "processed" })), obligations: ["A","B"].map(id => ({
   id, request: req, deliverableKey: id, deliverable: "发布", responsibleKey: "owner", dueAt: null, beneficiary: target,
   progress: "pending", evidence: [], target: { environment: id === "A" ? "DEV" : "TEST" },
