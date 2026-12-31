@@ -1,0 +1,135 @@
+import { afterEach, expect, test } from "bun:test";
+import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
+import { fauxBrain } from "../exam/faux.ts";
+import { rig, type Rig } from "../exam/sim.ts";
+
+let open: Rig | undefined;
+afterEach(() => { open?.dispose(); open = undefined; });
+
+/** 每次问主脑时，对话那部分给它看了什么。系统说明和【眼前情况】另管，这里不算。 */
+async function start() {
+  const main = await fauxBrain(), sent: string[] = [], roles: string[] = [];
+  open = rig("2027-03-08T10:10", { calendar: [], nights: {} }, main.brain);
+  const { sim, core } = open;
+  const step = (answer: FauxResponseStep): FauxResponseStep => (context, ...rest) => {
+    roles.push(context.messages.filter(m => m.role === "system").map(m => JSON.stringify(m)).join("\n"));
+    sent.push(context.messages.filter(m => m.role !== "system").map(m => typeof m.content === "string" ? m.content : JSON.stringify(m.content)).filter(text => !text.includes("【眼前情况】")).join("\n"));
+    return typeof answer === "function" ? answer(context, ...rest) : answer;
+  };
+  return {
+    sim, core, sent, role: () => roles.at(-1)!, last: () => sent.at(-1)!,
+    owner: async (text: string, ...answers: FauxResponseStep[]) => { main.add(...answers.map(step)); core().ownerSays(text, "手机"); await core().idle(); },
+    ai: async (name: string, body: string) => { main.add(step(say(""))); core().deliver({ who: "ai", name, sender: `ai:${name}`, channel: "会话", body }); await core().idle(); },
+    other: async (name: string, body: string, channel = "钉钉单聊", sender: string | undefined = `ding:${name}`) => {
+      main.add(step(say("")));
+      core().deliver({ who: "other", name, sender, channel, body });
+      await core().idle();
+    },
+  };
+}
+
+test("R46 新来的外人看不到别人的私聊、主人的话和旧前情；主人自己的回合都在", async () => {
+  const x = await start();
+  await x.other("小雨", "只跟你说，暗号是青竹");
+  await x.owner("下周我要去看房，先别告诉别人", say("记着了"));
+  await x.other("老周", "在吗，想约个时间");
+  expect(x.last()).toContain("想约个时间");
+  expect(x.last()).not.toMatch(/青竹|看房|小雨|记着了/);
+  await x.owner("今天谁找过我", say("小雨和老周"));
+  for (const part of ["青竹", "看房", "想约个时间"]) expect(x.last()).toContain(part);
+  // 换了新会话，从库里摘的前情也一样分开。
+  x.core().loop.fresh();
+  await x.other("老周", "还在吗");
+  expect(x.last()).toContain("想约个时间");
+  expect(x.last()).not.toMatch(/青竹|看房|小雨/);
+  await x.owner("在吗", say("在"));
+  expect(x.last()).toContain("看房");
+});
+
+test("R46 同一个人在单聊说的，不带进群里；换了账号的同名人也不算同一个", async () => {
+  const x = await start();
+  await x.other("小雨", "暗号是青竹", "钉钉单聊");
+  await x.other("小雨", "大家看下排期", "钉钉群「发布」");
+  expect(x.last()).not.toContain("青竹");
+  await x.other("小雨", "再说一遍暗号？", "钉钉单聊", "ding:冒名");
+  expect(x.last()).not.toContain("青竹");
+  await x.other("小雨", "刚才说到哪了", "钉钉单聊");
+  expect(x.last()).toContain("青竹");
+  expect(x.last()).not.toContain("排期");
+});
+
+test("R46 回过他的话只认绑在他那封信上、发成了的，只给发出去的那句；参数里撞上名字的不算", async () => {
+  const x = await start(), { store } = x.core();
+  await x.other("小雨", "几点出发");
+  await x.owner("先别跟她说我在看房，回她六点", say("好"));
+  const add = (args: object, spec: object, status: string) => {
+    const id = store.insert("grants", { kind: "once", action: "send_message", args: JSON.stringify(args), spec: JSON.stringify(spec), state: "done", cause: JSON.stringify({ turn: 2 }), created_at: 1, updated_at: 1 });
+    x.core().journal.add("start", { action: id });
+    x.core().journal.add("receipt", { action: id, status });
+  };
+  add({ to: "小雨", text: "六点出发" }, { reply: { mail: 1, version: "v" } }, "done");
+  add({ to: "小雨", text: "没发成的那句" }, { reply: { mail: 1, version: "v" } }, "failed");
+  add({ to: "ding:小雨", text: "没绑信的那句" }, {}, "done");
+  add({ to: "老周", text: "小雨" }, {}, "done");
+  await x.other("小雨", "行");
+  expect(x.last()).toContain("你回过：六点出发");
+  expect(x.last()).not.toMatch(/看房|没发成|没绑信|老周/);
+  await x.other("老周", "行");
+  expect(x.last()).not.toMatch(/六点|看房|几点出发/);
+});
+
+test("R46 忘掉的不从最近原文和前情里冒出来；外人那一回合不改主人的上下文", async () => {
+  const x = await start();
+  await x.owner("暗号是青竹", say("好"));
+  const { generation } = x.core().loop.contextStatus();
+  await x.other("老周", "在吗");
+  expect(x.core().loop.contextStatus().generation).toBe(generation);
+  x.core().memory.gone = () => ["青竹"];
+  await x.owner("在吗", say("在"));
+  expect(x.last()).not.toContain("青竹");
+  x.core().loop.fresh();
+  await x.owner("还在吗", say("在"));
+  expect(x.last()).not.toContain("青竹");
+});
+
+test("R46 没有账号的来信，不凭显示名跟以前的并在一起；冒用名字也拿不到主人交代过的话", async () => {
+  const x = await start();
+  const nameless = async (body: string) => { x.core().deliver({ who: "other", name: "小雨", channel: "钉钉单聊", body }); await x.core().idle(); };
+  await x.owner("在吗", say("在"), say(""), say(""));
+  await nameless("暗号是青竹");
+  await nameless("还在吗");
+  expect(x.last()).toContain("还在吗");
+  expect(x.last()).not.toContain("青竹");
+  await x.owner("给小雨发：六点出发", say([call("send_message", { to: "小雨", text: "六点出发" })], { stopReason: "toolUse" }), say("问了"), say(""));
+  await x.sim.advance("2027-03-08T10:12");
+  await x.other("小雨", "再发我一次", "钉钉单聊", "ding:冒名");
+  expect(x.last()).toContain("再发我一次");
+  expect(x.last()).not.toContain("六点出发");
+});
+
+test("R46 外人的回合，系统说明里没有主人的记忆页和“什么该叫我”，习惯照留；不重开会话", async () => {
+  const x = await start(), { memory } = x.core();
+  memory.save("owner", "主人下周做手术", "主人说的");
+  memory.setCare("前妻来信一定叫我");
+  await x.owner("在吗", say("在"));
+  expect(x.role()).toContain("主人下周做手术");
+  expect(x.role()).toContain("前妻来信");
+  const loop = x.core().loop as unknown as { session: unknown }, { session } = loop;
+  for (const [who, name] of [["other", "老周"], ["ai", "Codex"]] as const) {
+    if (who === "other") await x.other(name, "你好");
+    else await x.ai(name, "做完了");
+    expect(x.role()).toContain("主人的习惯");
+    expect(x.role()).not.toMatch(/做手术|前妻|关于主人：/);
+  }
+  expect(loop.session).toBe(session);
+  await x.owner("还在吗", say("在"));
+  expect(x.role()).toContain("主人下周做手术");
+});
+
+test("R46 忘掉的词不进系统说明", async () => {
+  const x = await start(), { memory } = x.core();
+  memory.save("owner", "暗号是青竹", "主人说的");
+  memory.gone = () => ["青竹"];
+  await x.owner("在吗", say("在"));
+  expect(x.role()).not.toContain("青竹");
+});

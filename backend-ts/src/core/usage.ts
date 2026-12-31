@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { Brain, Used } from "./model.ts";
 
-export const sourceNames = { main: "主脑", helper: "帮手", sort: "分拣", title: "起名", code: "代码活", legacy: "以前没分" };
+export const sourceNames = { main: "主脑", helper: "帮手", sort: "分拣", title: "起名", context: "整理上下文", code: "代码活", legacy: "以前没分" };
 export type Source = Exclude<keyof typeof sourceNames, "legacy">;
 
 /** 同一个运行时会同时分拣、查资料或起名。归属跟着这次调用走。 */

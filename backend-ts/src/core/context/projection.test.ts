@@ -57,23 +57,34 @@ test("R40 这一回合自己太长：先收早先的步骤，写明做过哪些�
   expect(textOf(shown)).toMatch(/look_code \d 次/);
 });
 
-test("R40 单条结果特别长：留头尾，写明没看全和去哪读；来信太长也一样，编号还在", () => {
-  const long = `开头标记${zh(30_000)}结尾标记`;
-  const items = [letter(1, "看日志"), asks("a1", "read_log"), result("a1-0", "read_log", long)];
+test("R40 单条结果特别长：留头尾，写明没看全和去哪读", () => {
+  const items = [letter(1, "看日志"), asks("a1", "read_log"), result("a1-0", "read_log", `开头标记${zh(30_000)}结尾标记`)];
   const shown = apply(items, tighten(items, whole(), { turnFrom: 0, hard: 6_000, soft: 4_000 }, () => ""));
   expect(total(shown)).toBeLessThanOrEqual(6_000);
   paired(shown);
   for (const part of ["开头标记", "结尾标记", "没有放进来", "read_log", "分段读"]) expect(textOf(shown)).toContain(part);
-  const big = [letter(7, long)], cut = apply(big, tighten(big, whole(), { turnFrom: 0, hard: 5_000, soft: 4_000 }, () => ""));
-  expect(total(cut)).toBeLessThanOrEqual(5_000);
-  expect(cut.flatMap(mailsOf)).toEqual([7]);
-  expect(textOf(cut)).toContain("不要当成看过");
 });
 
-test("R40 图片放不下就收起，并说明", () => {
-  const item = letter(1, "看图");
-  (item.message as { content: unknown[] }).content.push(...Array.from({ length: 4 }, () => ({ type: "image", data: "x", mimeType: "image/png" })));
-  const shown = apply([item], tighten([item], whole(), { turnFrom: 0, hard: 5_000, soft: 4_000 }, () => ""));
-  expect(total(shown)).toBeLessThanOrEqual(5_000);
-  expect(textOf(shown)).toContain("张图没有放进来");
+test("R40 还在办的来信一个字都不截，图也不收：放不下就让外面知道放不下", () => {
+  const long = letter(7, `${zh(5_000)}先别部署${zh(5_000)}`);
+  (long.message as { content: unknown[] }).content.push({ type: "image", data: "x", mimeType: "image/png" });
+  const items = [letter(6, "早的"), says("s", "好"), long, asks("a1", "read_log"), result("a1-0", "read_log", zh(9_000)), letter(8, zh(3_000))];
+  const shown = apply(items, tighten(items, whole(), { turnFrom: 2, hard: 5_000, soft: 4_000 }, () => "前情"));
+  expect(shown.find(item => item.id === "l7")).toBe(long);
+  expect(shown.find(item => item.id === "l8")).toBe(items[5]);
+  expect(shown.flatMap(mailsOf)).toEqual([7, 8]);
+  expect(total(shown)).toBeGreaterThan(5_000);
+});
+
+test("R36 固定的说明和工具占得多，也尽量留一点前情和最近的话", () => {
+  const items = [...[1, 2, 3].flatMap(id => round(id, 1_500)), letter(4, "现在这件")];
+  const memo = ["【之前的对话】开头", ...Array.from({ length: 60 }, (_, i) => `第 ${i} 句 ${zh(60)}`)].join("\n");
+  // 软目标已经是负的，硬上限还有地方。
+  const roomy = apply(items, tighten(items, whole(), { turnFrom: 15, hard: 9_000, soft: -500 }, () => memo));
+  expect(textOf(roomy)).toContain("【之前的对话】");
+  expect(roomy.some(item => item.id === "l3")).toBe(true);
+  const tight = apply(items, tighten(items, whole(), { turnFrom: 15, hard: 1_500, soft: -500 }, () => memo));
+  expect(total(tight)).toBeLessThanOrEqual(1_500);
+  expect(textOf(tight)).toContain("【之前的对话】");
+  expect(textOf(tight)).toContain("第 59 句");
 });

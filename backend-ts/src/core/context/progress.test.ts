@@ -12,7 +12,7 @@ const never = (): never => { throw new Error("问进度不准派活"); };
 
 /** 一张假卡和它的交付。看板一同步就报错。 */
 async function board(phase: string, more: { verdict?: object; issue?: Partial<Issue>; options?: Partial<CoreOptions>; language?: "en" } = {}) {
-  const issue = { id: 49, rev: 1, status: "doing", title: "标题里写着已通过", note: "", waiting: "", job: "J7", deliveryId: "d7", deliveryVersion: 5, updated: 1, ...more.issue } as Issue;
+  const issue = { id: 49, rev: 1, status: "doing", title: "标题里写着已通过", note: "", waiting: "", job: "J7", act: "A1", deliveryId: "d7", deliveryVersion: 5, updated: 1, ...more.issue } as Issue;
   let synced = 0, peeked = 0;
   const pack = { id: "issues", actions: [], peekIssue: (id: number) => { peeked++; return id === 49 ? { ...issue } : undefined; }, reportIssue: () => { synced++; return undefined; }, subjectIssues: () => [] } as unknown as Package;
   b = await bench({ packages: [pack], language: more.language, changes: { changeTarget: never, inspectTarget: never, changeRemote: never, changeHandover: never }, ...more.options });
@@ -82,9 +82,25 @@ test("R38 卡片和交付版本对不上：只说核实过的，写明几点、�
   expect(x.said()[0].text).toMatch(/截至 10:00.*评审正在看.*最新状态还在核实/);
   expect(x.said()[0].text).not.toContain("已通过");
   b.dispose();
-  const gone = await board("reviewing", { issue: { deliveryId: "别的", deliveryVersion: 1 } });
+});
+
+test("R38 卡片指着的活其实是别的交付、别的卡、别的版本或别次点头：一个字都不借，只说还在核实", async () => {
+  for (const issue of [{ deliveryId: "别的" }, { deliveryId: null }, { id: 50 }, { rev: 2 }, { act: "A2" }, { job: "J8" }] as Array<Partial<Issue>>) {
+    const x = await board("blocked", { issue: { note: "看板旧备注", ...issue } });
+    b.core.store.run("update deliveries set reason='另一件活的原因'");
+    const { peekIssue } = b.core.packages[0] as unknown as { peekIssue(id: number): Issue | undefined };
+    (b.core.packages[0] as unknown as { peekIssue(id: number): Issue | undefined }).peekIssue = () => peekIssue(49);
+    b.core.ownerSays("49 咋样了", "手机");
+    const [{ text }] = x.said() as Array<{ text: string }>;
+    expect([issue, text]).toEqual([issue, expect.stringContaining("还在核实")]);
+    expect(text).not.toMatch(/另一件活|看板旧备注|停下来|没有通过/);
+    b.dispose();
+  }
+  // 改过又重新排上队的，上一轮的活不相干，照看板说。
+  const again = await board("blocked", { issue: { status: "queued", rev: 2, act: "A2", waiting: "等 #48 完成" } });
   b.core.ownerSays("49 咋样了", "手机");
-  expect(gone.said()[0].text).toContain("还在核实");
+  expect(again.said()[0].text).toContain("等 #48 完成");
+  expect(again.said()[0].text).not.toContain("核实");
 });
 
 test("R39 混着吩咐的、只有数字的、带附件的、答问题的、没这张卡的，都不走捷径，照旧先按住", async () => {

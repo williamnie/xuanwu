@@ -27,8 +27,11 @@ const short = (text: string) => { const line = redactSensitiveText(text).replace
 function read(core: Core, id: number) {
   const board = core.packages.find(pack => (pack as Peek).peekIssue) as Peek | undefined;
   const once = () => {
-    const issue = board?.peekIssue?.(id), view = issue?.job ? core.changes?.forJob(Number(issue.job.slice(1))) : undefined;
-    return { issue, view, mark: JSON.stringify([issue && [issue.rev, issue.status, issue.job, issue.deliveryId, issue.deliveryVersion, issue.updated], view && [view.deliveryId, view.version, view.attemptId]]) };
+    const issue = board?.peekIssue?.(id), found = issue?.job ? core.changes?.forJob(Number(issue.job.slice(1))) : undefined;
+    // 跟看板同步时一样严：交付、活、卡、改到第几版、哪次点头，差一样就是别的活，它的阶段和原因都不能借。
+    const mine = !!issue && !!found && found.deliveryId === issue.deliveryId && found.jobRef === issue.job && found.issue?.id === issue.id && found.issue.rev === issue.rev && found.issue.act === issue.act;
+    const view = mine ? found : undefined, stray = !!issue && !mine && !!(found || issue.deliveryId);
+    return { issue, view, stray, mark: JSON.stringify([issue && [issue.rev, issue.status, issue.job, issue.deliveryId, issue.deliveryVersion, issue.updated], view && [view.deliveryId, view.version, view.attemptId]]) };
   };
   let now = once();
   for (let i = 0; i < 2; i++) {
@@ -86,11 +89,13 @@ export function ownerProgress(core: Core, turn: Turn): string | undefined {
   if (turn.from !== "owner" || turn.mails.length !== 1 || mail.who !== "owner" || mail.note || mail.todo || filesOf(mail).length) return undefined;
   const id = progressNumber(mail.body);
   if (!id) return undefined;
-  const { issue, view, steady } = read(core, id);
+  const { issue, view, stray, steady } = read(core, id);
   if (!issue) return undefined;
   const en = core.language === "en", at = en ? 1 : 0;
   // 交付库才是执行的来源。看板没跟上时只说核实过的，不拿旧的那边下结论。
-  const same = steady && (!issue.deliveryId || !!view && view.deliveryId === issue.deliveryId && (!issue.deliveryVersion || issue.deliveryVersion === view.version));
+  // 没在做的卡，上一轮的活已经不相干，照看板说。
+  const idle = ["triage", "queued", "cancelled", "done"].includes(issue.status);
+  const same = steady && (idle || !stray && (!view || !issue.deliveryVersion || issue.deliveryVersion === view.version));
   const said = (same || !view ? lines(core, issue, same ? view : undefined) : delivery(core, view)).map(line => line[at]).join(en ? " " : "");
   if (same) return en ? `#${id}: ${said}` : `#${id} ${said}`;
   const now = hm(core.clock.now());

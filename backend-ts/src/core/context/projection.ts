@@ -1,6 +1,6 @@
 import type { SessionProjection } from "@earendil-works/pi-coding-agent";
-import { contentSize, RECENT_MAX } from "./budget.ts";
-import { headOf, tailOf } from "./tokens.ts";
+import { contentSize, RECENT_MAX, SUMMARY_MAX } from "./budget.ts";
+import { headOf, recentLines, tailOf } from "./tokens.ts";
 
 export type Said = SessionProjection["messages"][number];
 /** 会话里的一条，编号是会话文件里的条目编号，重启后还对得上。 */
@@ -36,19 +36,15 @@ const sum = (items: Item[]) => items.reduce((total, item) => total + sizeOfSaid(
 
 const memoItem = (id: string, text: string): Item => ({ id, message: { role: "custom", customType: "memo", content: text, display: false, timestamp: 0 } });
 
-/** 留头留尾，中间写明省了多少、去哪里看。图片放不下就收起。 */
+/** 工具结果留头留尾，中间写明省了多少、去哪里看。来信从来不截。 */
 function clip({ id, message }: Item, max: number): Item {
-  if (message.role !== "custom" && message.role !== "user" && message.role !== "toolResult") return { id, message };
-  const parts = typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
-  if (contentSize(parts) <= max) return { id, message };
-  const text = parts.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"), images = parts.filter(part => part.type === "image");
+  if (message.role !== "toolResult" || contentSize(message.content) <= max) return { id, message };
+  const text = message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"), images = message.content.filter(part => part.type === "image");
   const room = Math.max(40, max - 80), pictures = images.length && contentSize(images) <= room / 2 ? images : [];
   const left = room - contentSize(pictures), head = headOf(text, Math.floor(left * 0.7)), tail = tailOf(text.slice(head.length), Math.floor(left * 0.3));
   const hidden = text.length - head.length - tail.length;
-  const where = message.role === "toolResult" ? `要用就再调一次 ${message.toolName}，分段读` : "没看到的这些不要当成看过，要用先用 look_history 找，或者请主人分段发";
-  const note = [...(hidden > 0 ? [`【程序】中间约 ${hidden} 个字没有放进来。${where}`] : []), ...(images.length > pictures.length ? [`【程序】${images.length - pictures.length} 张图没有放进来`] : [])].join("\n");
-  const content = [{ type: "text" as const, text: [head, note, tail].filter(Boolean).join("\n") }, ...pictures];
-  return { id, message: { ...message, content } as Said };
+  const note = [...(hidden > 0 ? [`【程序】中间约 ${hidden} 个字没有放进来。要用就再调一次 ${message.toolName}，分段读`] : []), ...(images.length > pictures.length ? [`【程序】${images.length - pictures.length} 张图没有放进来`] : [])].join("\n");
+  return { id, message: { ...message, content: [{ type: "text", text: [head, note, tail].filter(Boolean).join("\n") }, ...pictures] } };
 }
 
 /** 收起来的几步写成一句话，免得它以为没做过又做一遍。 */
@@ -91,6 +87,8 @@ function steps(items: Item[]): Item[][] {
 
 /** 早先的工具结果最多留这么多。 */
 const OLD = 2_000, FOLDED = 600, LEAST = 300;
+/** 说明和工具再占地方，只要硬上限还容得下，最近的原话也留这么多。 */
+const RECENT_MIN = 4_000;
 
 export interface Room {
   /** 这一回合从哪一条开始。 */
@@ -115,8 +113,8 @@ export function recentFrom(items: Item[], upTo: number, max: number, clips: Reco
 }
 
 /**
- * 放不下了，在本机收紧，不问模型。先丢最早的整轮，再收这一回合里早先的结果和步骤，最后才截最新的结果和来信。
- * 主人和别人的来信永远留着，实在太长的留头尾并写明没看全。
+ * 放不下了，在本机收紧，不问模型。先丢最早的整轮，再收这一回合里早先的结果和步骤，最后才截最新的结果。
+ * 正在办的来信一个字都不截：截掉的可能正好是“先别做”。放不下就照样超着，由外面拆开或者留着。
  */
 export function tighten(items: Item[], old: Trim, { turnFrom, hard, soft, recent = RECENT_MAX }: Room, memo: () => string): Trim {
   const trim: Trim = { ...old, gone: [...old.gone], clips: { ...old.clips } };
@@ -126,7 +124,7 @@ export function tighten(items: Item[], old: Trim, { turnFrom, hard, soft, recent
 
   for (const item of items.slice(start, turnFrom)) if (item.message.role === "toolResult") clipTo(item, OLD);
   // 前面的整轮：留得下的最近几轮。切点动了才换前情。
-  const at = recentFrom(items, turnFrom, Math.min(recent, soft - size()), trim.clips, start);
+  const at = recentFrom(items, turnFrom, Math.min(recent, Math.max(soft - size(), Math.min(RECENT_MIN, hard - size() - SUMMARY_MAX))), trim.clips, start);
   if (at > start) { trim.cut = items[at]?.id ?? old.cut; trim.memo = memo(); }
   const fixed = trim.memo ? sizeOfSaid(memoItem("", trim.memo).message) : 0, kept = sum(apply(items.slice(at, turnFrom), { gone: trim.gone, clips: trim.clips }));
   const room = hard - fixed - kept;
@@ -146,7 +144,11 @@ export function tighten(items: Item[], old: Trim, { turnFrom, hard, soft, recent
       }
     };
     squeeze((last ?? []).filter(item => item.message.role === "toolResult"));
-    squeeze(now.filter(isLetter));
+  }
+  // 还是放不下，前情自己也缩，但那一行说明和最近几句尽量在。
+  if (trim.memo) {
+    const over = size() + sizeOfSaid(memoItem("", trim.memo).message) + kept - hard;
+    if (over > 0) trim.memo = recentLines(trim.memo, Math.max(200, contentSize(trim.memo) - over)) || undefined;
   }
   return trim;
 }

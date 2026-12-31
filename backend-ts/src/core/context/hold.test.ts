@@ -103,6 +103,42 @@ test("R44 别人的信装不下，也要告诉主人，同一个模型只说一�
   expect(core().store.all("select state from inbox where who='other'").map(row => row.state)).toEqual(["oversize", "oversize"]);
 });
 
+test("R40 几句一起放不下：一句一句给，没给看的不算看过，也写明后面还有", async () => {
+  const seen: Array<{ text: string; read: unknown[] }> = [];
+  const note = (answer: string): FauxResponseStep => context => {
+    const text = context.messages.map(m => typeof m.content === "string" ? m.content : m.content.map(p => p.type === "text" ? p.text : "").join("")).join("\n");
+    seen.push({ text: text.slice(text.lastIndexOf("来信 #")), read: core().store.all("select id from inbox where read_at is not null").map(row => row.id) });
+    return say(answer);
+  };
+  const { core, replies, left } = await start(note("一"), note("二"), note("三"));
+  const long = (mark: string) => `${mark}开头 ${"核对发布结果".repeat(8_000)} ${mark}结尾`;
+  core().loop.close();
+  for (const body of [long("甲"), "先别部署", long("乙")]) { core().inbox.put({ who: "owner", name: "主人", channel: "手机", body }); core().record("owner", body, "手机"); }
+  core().loop.kick();
+  await core().idle();
+  expect(replies()).toEqual(["一", "二", "三"]);
+  expect(left()).toBe(0);
+  expect(seen.map(one => one.read)).toEqual([[], [1], [1, 2]]);
+  expect(seen[0].text).toContain("甲开头");
+  expect(seen[0].text).toContain("甲结尾");
+  expect(seen[0].text).toMatch(/后面还有.*#2.*#3.*先别做/s);
+  expect(seen[1].text).toContain("先别部署");
+  expect(seen[2].text).toContain("乙结尾");
+  expect(core().store.all("select state, tries from inbox")).toEqual(Array(3).fill({ state: "done", tries: 1 }));
+});
+
+test("R40 单独一句就放不下：整句留着不截，不给看半句", async () => {
+  const { sim, core, letter, left, replies } = await start(say("不该走到"));
+  await sim.owner("看看这份");
+  expect(replies()).toEqual(["不该走到"]);
+  const body = `${"核对发布结果".repeat(9_000)}先别部署${"核对发布结果".repeat(9_000)}`;
+  await sim.owner(body);
+  expect(core().store.get("select state, read_at from inbox order by id desc limit 1")).toEqual({ state: "oversize", read_at: null });
+  expect(core().inbox.ownerUnread()).toBe(true);
+  expect(sim.said().at(-1)).toMatchObject({ how: "system", text: expect.stringContaining("拆成几条") });
+  expect([letter().state, left()]).toEqual(["done", 0]);
+});
+
 test("R44 普通断线不算看过，也不当成装不下", async () => {
   const { sim, core, letter } = await start(say("", { stopReason: "error", errorMessage: "connection reset" }));
   await sim.owner("看看这份");
