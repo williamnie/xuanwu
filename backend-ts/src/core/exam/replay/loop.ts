@@ -32,13 +32,13 @@ type Follow = {
   i:number; parent?:number; task?:number;
   status:"candidate"|"missing-parent"|"no-task"|"future"|"different-party"|"ambiguous"|"unavailable";
 };
-type Quality = "blocked"|"internal"|"candidate"|"pending"|"registered"|"reused"|"responded";
+type Quality = "confirmed-followup"|"blocked"|"internal"|"candidate"|"pending"|"registered"|"reused"|"responded";
 type Reason = Follow["status"]|"unknown-recipient"|"superseded"|"scope-mismatch"|"unlinked"|"refused"|"verified"|"no-action"|"follow-only";
 type Finding = {quality:Quality;reason:Reason};
 
 // 拒绝说明有时包含私聊原文、候选目标和真实编号。只输出固定类别，不保留任何说明片段。
 function reasonOf(text:string): Reason {
-  if (/多项|多件|调查较多|指明|多个|明确待办/.test(text)) return "ambiguous";
+  if (/多项|多件|调查较多|指明|多个|明确待办|唯一对应/.test(text)) return "ambiguous";
   if (/已变化|失效|已停|改版/.test(text)) return "superseded";
   if (/当事人|收件人/.test(text)) return "unknown-recipient";
   if (/匹配|账号|会话|归属|对端/.test(text)) return "different-party";
@@ -59,6 +59,16 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
   const index = new Map(rows.map(row=>[row.line.id,row]));
   const plan = new Map(choices.map(c=>[c.i,c]));
   if (index.size!==rows.length || plan.size!==choices.length || choices.some(c=>!rows[c.i-1] || !Object.hasOwn(rank,c.to))) throw Error("回放数据不完整或重复");
+  // 判读文件可能来自另一进程。不允许其中自由填写的身份或正文通过诊断字段回流。
+  for (const decision of choices) {
+    if (!Number.isSafeInteger(decision.i)) throw Error("判读格式不正确");
+    for (const actions of [decision.actions,decision.second]) {
+      if (actions!==undefined && (!Array.isArray(actions) || actions.length>24 || actions.some(a=>
+        !a || !["work","check","promise","question","follow","respond"].includes(a.kind) ||
+        typeof a.topic!=="string" || [a.parent,a.parentItem,a.segment].some(n=>n!=null && !Number.isSafeInteger(n)))))
+        throw Error("判读格式不正确");
+    }
+  }
   const clock = new FakeClock(rows[0].at);
   let external = 0, approved = 0, modelCalls = 0, summaries = 0;
   const deny = () => { external++; throw Error("演练禁止访问外部"); };
@@ -71,7 +81,7 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
   const actions: Work[] = [];
   const findings = new Map<Work,Finding>();
   const visited = new Set<number>();
-  const follow:Follow[]=[], responded:number[]=[];
+  const follow:Follow[]=[], responded:number[]=[], confirmedFollowup:number[]=[];
   const work=new Set<number>();
   const fake = await fauxBrain([], "replay-main");
   const back = await fauxBrain([], "replay-compact");
@@ -172,10 +182,18 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     progress.task=task;
     if (task<=old) {
       progress.reused=true;
-      if (!/沿用原待办/.test(saved.text) || !db.get(`select 1 from matter_links l join matter_obligations o
-        on l.matter_id=o.matter_id and l.role=o.id where l.entity_type='owner_response'
-        and l.entity_id=? and l.to_rev is null and o.progress='responded'`,String(sourceId))) fail("unexpected-reuse");
-      else { responded.push(i); findings.set(progress,{quality:"reused",reason:"verified"}); }
+      const links = db.all(`select l.entity_type from matter_links l join matter_obligations o
+        on l.matter_id=o.matter_id and l.role=o.id join source_events s on s.id=cast(l.entity_id as integer)
+        join matter_links t on t.matter_id=l.matter_id and t.role=o.id and t.entity_type='obligation_todo'
+          and t.to_rev is null and t.from_rev=l.from_rev and t.entity_id=?
+        where l.entity_id=? and l.to_rev is null and s.unavailable is null
+        and ((l.entity_type='owner_response' and s.origin='owner' and o.progress='responded')
+          or (l.entity_type='request_followup' and s.origin='other' and o.progress in ('pending','responded')))`,
+        String(task),String(sourceId));
+      if (!/沿用原待办/.test(saved.text) || links.length!==1) fail("unexpected-reuse");
+      else if (links[0].entity_type==="request_followup") {
+        confirmedFollowup.push(i); findings.set(progress,{quality:"confirmed-followup",reason:"verified"});
+      } else { responded.push(i); findings.set(progress,{quality:"reused",reason:"verified"}); }
       return;
     }
     const internal=!!db.get("select 1 from source_events where id=? and origin='owner' and recipient_key is null",sourceId);
@@ -310,7 +328,7 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
       if (denied) return {status:"unresolved",reason:denied.reason};
       const registered=choices.find(a=>a.quality==="registered" || a.quality==="internal");
       if (registered) return {status:"registered",reason:registered.reason};
-      if (choices.some(a=>a.quality==="reused")) return {status:"reused",reason:"verified"};
+      if (choices.some(a=>a.quality==="reused" || a.quality==="confirmed-followup")) return {status:"reused",reason:"verified"};
       return {status:"unresolved",reason:choices.length ? choices.every(a=>a.kind==="follow") ? "follow-only" : "unlinked" : "no-action"};
     }
     const rechecks=turns.flatMap(turn=>turn.retryIds.map(i=>({i,turn:turn.id,...check(i,turn.id)})));
@@ -327,7 +345,7 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
       });
       return {received,stored:received.filter(r=>r.mine!==undefined).length,sources:n("source_events"),
         external,approved,fakeStarted:b.world.jobs.size,turns,actions,batches,problems,taskAudit,repeats,summaries,modelCalls,
-        ...(options.audit ? {audit} : {}),follow,responded,unhandled,rechecks,proactive,
+        ...(options.audit ? {audit} : {}),follow,responded,confirmedFollowup,unhandled,rechecks,proactive,
         silent:turns.filter(t=>!actions.some(a=>a.turn===t.id)).length,
         toolCalls:db.get("select count(*) n from journal where kind='call'")!.n,
         errors:db.get("select count(*) n from journal where kind='model_error'")!.n,
