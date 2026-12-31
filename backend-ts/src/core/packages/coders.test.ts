@@ -28,6 +28,55 @@ function fake(id: "codex" | "claude" | "antigravity" | "pi-coding-agent", events
 const item = (method: string, one: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ type: "raw", raw: { method, payload: JSON.stringify({ item: one }) }, ...more });
 const DONE = { type: "done", status: "completed", raw: { method: "turn/completed" }, runEvent: { terminal: true, outcome: "succeeded" } };
 
+/** 让假的 Codex 走真实的独立评审入口，只有检查静默会话时才拨快钟。 */
+async function review(events: Record<string, unknown>[], history?: Record<string, unknown>[]) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "xw-review-response-")));
+  try {
+    const { coder } = fake("codex", events, history ? {
+      readSession: async () => ({ turns: [{ id: "t1", status: "completed", items: history }] }),
+    } : {});
+    let now = 0, check!: () => void;
+    const code = codePackage({ dir: join(home, "state"), home, rules: () => ({}), coders: () => [coder],
+      watchClock: { now: () => now, after(ms, fn) { if (ms === 900000) check = fn; return () => {}; } } });
+    const { promise, resolve } = Promise.withResolvers<{ ok: boolean; text: string }>();
+    code.startReview({
+      link: { deliveryId: "d", rev: 1, attemptId: "a", nodeId: "local", jobRef: "J1" },
+      candidateId: "c", cwd: home, repository: { root: home, gitDir: home, commonDir: home, objectFormat: "sha1" },
+      oid: "a".repeat(40), scope: [], files: [], before: [], requirements: [],
+    }, home, "评审这次改动", { id: "J1", task: "评审", log() {}, progress() {}, finish(ok, text) { resolve({ ok, text }); } });
+    if (history) { await Bun.sleep(10); now = 900000; check(); }
+    return await promise;
+  } finally { rmSync(home, { recursive: true, force: true }); }
+}
+
+const progress = { type: "agentMessage", text: "我先看看代码", phase: "commentary" };
+const answer = (text: string) => item("item/completed", { type: "agentMessage", phase: "final_answer", text });
+test("独立评审只有进度、没有最终回复时不能报成功，旧版没有 phase 的完整回复仍可用", async () => {
+  expect((await review([item("item/completed", progress), DONE])).ok).toBe(false);
+  expect((await review([item("item/completed", progress), answer("  "), DONE])).ok).toBe(false);
+  expect(await review([item("item/completed", { type: "agentMessage", text: "没发现问题" }), DONE]))
+    .toEqual({ ok: true, text: "没发现问题" });
+});
+
+test("独立评审静默后查账，已结束但只有进度或空回复都不能当评审意见", async () => {
+  expect((await review([], [progress])).ok).toBe(false);
+  expect((await review([], [])).ok).toBe(false);
+  expect(await review([], [progress, { type: "agentMessage", phase: "final_answer", text: "发现一个问题" }]))
+    .toEqual({ ok: true, text: "发现一个问题" });
+});
+
+test("独立评审保留一万六千字，超过时标明省略并留下末尾的结论", async () => {
+  const text = "意见" + "证".repeat(15998);
+  const full = await review([item("item/completed", progress), answer(text), DONE]);
+  expect(full.ok).toBe(true);
+  expect(full.text.length).toBe(text.length);
+  expect(full.text).toBe(text);
+  const long = await review([answer(text + "结论"), DONE]);
+  expect(long.ok).toBe(true);
+  expect(long.text.length).toBeLessThanOrEqual(16000);
+  expect(long.text).toMatch(/^意见[\s\S]*省略[\s\S]*结论$/);
+});
+
 test("Codex：说了什么、跑了什么、是哪段对话、用了多少；之前那段对话用掉的不重复算", async () => {
   const { start, steps, asked } = fake("codex", [
     item("item/started", { type: "commandExecution", command: "npm test" }, { type: "tool", command: "npm test" }),
