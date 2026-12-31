@@ -183,7 +183,7 @@ func submitSessionTask(ctx context.Context, requestID string, body map[string]an
 	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", body)
 	var rejected *HubError
 	if errors.As(err, &rejected) && rejected.Status >= 400 && rejected.Status < 500 && rejected.Status != http.StatusRequestTimeout {
-		value, marshalErr := json.Marshal(map[string]string{"state": "rejected", "requestId": requestID, "reason": rejected.Message})
+		value, marshalErr := json.Marshal(map[string]any{"state": "rejected", "status": rejected.Status, "requestId": requestID, "reason": rejected.Message})
 		return string(value), marshalErr
 	}
 	return string(data), err
@@ -220,10 +220,9 @@ func (Pet) TodayTodos(ctx context.Context) (string, error) {
 }
 
 func (Pet) Snooze(ctx context.Context, key, version, requestID string, until int64) (string, error) {
-	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", map[string]any{
+	return submitSessionTask(ctx, requestID, map[string]any{
 		"op": "snooze", "subjectKey": key, "version": version, "requestId": requestID, "until": until,
 	})
-	return string(data), err
 }
 
 func (Pet) UnknownActions(ctx context.Context) (string, error) {
@@ -237,10 +236,9 @@ func (Pet) AckUnknown(ctx context.Context, key, version, requestID, reason strin
 	default:
 		return "", errors.New("不支持的核对处置方式")
 	}
-	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", map[string]any{
+	return submitSessionTask(ctx, requestID, map[string]any{
 		"op": "ackUnknown", "subjectKey": key, "version": version, "requestId": requestID, "reason": reason,
 	})
-	return string(data), err
 }
 
 func (Pet) SessionCorrections(ctx context.Context) (string, error) {
@@ -254,10 +252,9 @@ func (Pet) CorrectSession(ctx context.Context, key, version, requestID, reason s
 	default:
 		return "", errors.New("不支持的会话纠正方式")
 	}
-	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", map[string]any{
+	return submitSessionTask(ctx, requestID, map[string]any{
 		"op": "correctSession", "subjectKey": key, "version": version, "requestId": requestID, "reason": reason,
 	})
-	return string(data), err
 }
 
 // ReplySession 直接回那个会话，让它接着干；不经过玄武（和手机 App 会话页同一个接口）。

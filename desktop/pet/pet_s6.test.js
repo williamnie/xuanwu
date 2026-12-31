@@ -449,7 +449,7 @@ test("R47 & P0: 桌宠展示后台阶段状态 state_text 并在超长消息暂�
       historyOpen: false,
       status: { waiting: 0, running: 1, state_text: "正在重建上下文 · 4 秒" },
       items: new Map([
-        ["m1", { type: "message", role: "xuanwu", at: "2026-12-31T10:00:00Z", text: "这一条太长，这个模型一次装不下。我没有只看半截，整条先收着，还没看，正在倒数的动作也先按住。" }],
+        ["m1", { id: "m1", type: "message", role: "xuanwu", at: "2026-12-31T10:00:00Z", text: "这一条太长，这个模型一次装不下。我没有只看半截，整条先收着，还没看，正在倒数的动作也先按住。" }],
       ]),
     },
   });
