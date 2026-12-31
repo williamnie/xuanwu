@@ -16,21 +16,36 @@ import { dismissActions, snoozedSubjectsPanel, snoozeButton } from "../../../bac
 import { answerSubject } from "../../../backend-ts/src/core/web/answerSubject.ts";
 import { subject, subjectError } from "../../../backend-ts/src/core/web/reviewPanel.ts";
 import { noticeCard } from "../../../backend-ts/src/core/web/noticeCard.ts";
+import { sessionCorrectionsPanel } from "../../../backend-ts/src/core/web/sessionCorrection.ts";
 import { subjectNotices, type SubjectNotice } from "../../../backend-ts/src/core/web/subjectNotices.ts";
+import {
+  mergeUnknownActions,
+  unknownActionCard,
+  type UnknownActionRow,
+} from "../../../backend-ts/src/core/web/unknownActions.ts";
 import type { AppSubjects } from "../../../backend-ts/src/app/appSubjectsContract.ts";
 import { localize, t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { ui } from "./ui.ts";
 import { action, type Go } from "./views.ts";
 
 // 从最近完成进入时，在待办页展开选中的结果。
-export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (ref: string) => void) {
+export function inbox(
+  go: Go,
+  stop: (ref: string) => Promise<unknown>,
+  answer: (ref: string) => void,
+  onUnknownChanged?: () => void,
+) {
   const owner = ownerTodosPanel((id) => go("followup/" + id));
   const snoozed = snoozedSubjectsPanel();
+  const corrections = sessionCorrectionsPanel(go);
   const date = tag("time"),
     result = tag("section", "todo-result"),
     slot = tag("div"),
     notices = tag("div", "pending"),
-    pending = tag("div", "pending");
+    pending = tag("div", "pending"),
+    checkingBody = tag("div", "pending"),
+    checkingHead = tag("h2", "ds-mono-label"),
+    checking = tag("section", "lab-home-box", { hidden: "" }, tag("header", "", {}, checkingHead), checkingBody);
   const summary = tag("summary"),
     tracking = tag("div");
   const more = tag("details", "tracking", {}, summary, tracking);
@@ -47,13 +62,16 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     slot,
     pending,
     notices,
+    checking,
     owner.root,
     snoozed.root,
+    corrections.root,
     more,
   );
   localize(() => {
     heading.textContent = root.ariaLabel = ui("待办", "To-dos");
     addLabel.textContent = t("ownerCreate");
+    checkingHead.textContent = t("unknownChecking");
   });
   const halt = (ref: string) => button(t("stop"), () => stop(ref), { icon: "circle-stop", small: true });
   const open = (label: string, path: string) => button(label, async () => go(path), { small: true });
@@ -85,7 +103,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     });
   }
 
-  function show(s: State, now: number, ref: string) {
+  function show(s: State, now: number, ref: string, unknownRows?: UnknownActionRow[]) {
     const todo = ref && s.todos.find((one) => one.ref === ref && one.state === "done");
     result.hidden = !ref;
     paint(result, [ref, todo], () => {
@@ -107,7 +125,19 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     owner.root.hidden = add.hidden = !s.subjectsVersion;
     owner.show(s.subjectsVersion && s.subjectsVersion + ":" + s.ownerDay);
     snoozed.show(s.subjectsVersion);
+    corrections.show(s.subjectsVersion);
     showNotices(s);
+    const { open: openUnknowns, quiet: quietUnknowns } = mergeUnknownActions(s.waiting, unknownRows);
+    checking.hidden = !openUnknowns.length && !quietUnknowns.length;
+    paint(checkingBody, [openUnknowns, quietUnknowns], () => [
+      ...openUnknowns.map(item => unknownActionCard(item, onUnknownChanged)),
+      quietUnknowns.length
+        ? tag("details", "summary-quiet", {},
+          tag("summary", "", {}, t("unknownQuietToggle", String(quietUnknowns.length))),
+          tag("div", "summary-quiet-list", {}, ...quietUnknowns.map(item => unknownActionCard(item, onUnknownChanged))),
+        )
+        : null,
+    ]);
     const h = homeOf(s, now);
     const questions = new Map(s.subjectQuestions?.map((q) => [q.subjectKey, q]));
     paint(pending, [h.picking, h.questions, h.issues, s.subjectQuestions, !!s.subjectsVersion], () => [
@@ -151,7 +181,8 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     ]);
 
     const alarms = s.alarms.filter((a) => !a.paused);
-    const count = h.doing.length + h.todos.length + h.queued + alarms.length;
+    const scheduled = s.waiting.filter((a) => a.kind === "later" || a.kind === "started");
+    const count = h.doing.length + h.todos.length + h.queued + alarms.length + scheduled.length;
     more.hidden = !count;
     summary.textContent = ui("跟进与提醒", "Follow-ups and reminders") + " · " + count;
     const line = (title: string, detail: string, ref?: string, path?: string) =>
@@ -168,9 +199,10 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
         ),
         ref && (ref.startsWith("R") ? button(t("cancel"), () => stop(ref), { small: true }) : halt(ref)),
       );
-    paint(tracking, [h.doing, h.todos, h.queued, alarms], () => [
+    paint(tracking, [h.doing, h.todos, h.queued, alarms, scheduled], () => [
       ...h.doing.map((j) => line(j.title, j.note || t("working"), j.job, j.issue ? "issues/" + j.issue : undefined)),
       h.queued ? open(t("queuedMore", String(h.queued)), "issues") : null,
+      ...scheduled.map((a) => line(a.text.split("\n", 1)[0] || a.ref, a.kind === "later" ? (a.when || (a.dueAt ? t("autoAt", dayText(a.dueAt), clockText(a.dueAt)) : t("scheduled"))) : t("working"), a.ref)),
       ...h.todos.map((one) =>
         line(
           one.title,

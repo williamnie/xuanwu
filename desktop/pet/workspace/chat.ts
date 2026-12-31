@@ -179,12 +179,24 @@ export function messages(go: Go, search: () => void) {
 
 export const desk = tag("div", "lab-desk");
 let skew = 0,
-  visible = new Set<string>();
+  visible = new Set<string>(),
+  extraContainer: HTMLElement | undefined;
 const sent = new Set<string>();
+export function watchDrawer(node: HTMLElement) {
+  extraContainer = node;
+}
 export function requests(page: string, s: State, go: Go) {
-  const all = cardsOn(page, s);
+  const raw = cardsOn(page, s);
+  // 主对话底部只保留倒计时和按住的紧急卡；待办页的普通决策卡留在这里，未知回执与后台排期各有分区。
+  const all = page === "chat"
+    ? { asks: [], grants: [], waiting: raw.waiting.filter((r) => r.kind === "countdown" || r.kind === "held"), spoken: [] }
+    : page === "home"
+      ? { asks: raw.asks, grants: raw.grants, waiting: raw.waiting.filter((r) => r.kind === "card" || r.kind === "countdown" || r.kind === "held"), spoken: [] }
+      : raw;
   skew = s.skew;
-  const ids = [...all.waiting, ...all.grants].filter((r) => !r.seen).map((r) => r.ref);
+  const ids = [...s.waiting.filter((r) => r.kind === "card" || r.kind === "countdown" || r.kind === "held"), ...s.grants.filter((r) => r.state === "card")]
+    .filter((r) => !r.seen)
+    .map((r) => r.ref);
   visible = new Set(ids);
   for (const ref of sent) if (!visible.has(ref)) sent.delete(ref);
   const paired = s.devices.some((d) => d.kind === "pet" && !d.waiting);
@@ -198,13 +210,16 @@ setInterval(() => {
   // 桌宠和主窗口分开确认可见性，最小化或被遮挡的卡片不能启动倒计时。
   if (!document.hasFocus() || document.hidden || !visible.size) return;
   const refs: string[] = [];
-  desk.querySelectorAll<HTMLElement>("[data-ref]").forEach((node) => {
-    const ref = node.dataset.ref!;
-    if (visible.has(ref) && !sent.has(ref) && canReportCard(node)) {
-      sent.add(ref);
-      refs.push(ref);
-    }
-  });
+  const containers = extraContainer && !extraContainer.hidden ? [desk, extraContainer] : [desk];
+  for (const container of containers) {
+    container.querySelectorAll<HTMLElement>("[data-ref]").forEach((node) => {
+      const ref = node.dataset.ref!;
+      if (visible.has(ref) && !sent.has(ref) && canReportCard(node)) {
+        sent.add(ref);
+        refs.push(ref);
+      }
+    });
+  }
   if (refs.length)
     void post("shown", { refs }).then((ok) => {
       if (!ok) refs.forEach((r) => sent.delete(r));

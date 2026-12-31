@@ -1,7 +1,9 @@
 import "./menu.ts";
 import { chatAlerts } from "../../../backend-ts/src/core/web/chatAlerts.ts";
 import { badgeText, chatIndicator } from "../../../backend-ts/src/core/web/chatUnread.ts";
-import { relatedTasks } from "./relatedTasks.ts";
+import { contextStatusText } from "../../../backend-ts/src/core/web/contextStatus.ts";
+import { fetchUnknownActions, type UnknownActionRow } from "../../../backend-ts/src/core/web/unknownActions.ts";
+import { chatSummaryBar } from "./chatSummary.ts";
 import { tag, note, paint, icon, type State } from "../../../backend-ts/src/core/web/dom.ts";
 import { setLanguage, preference, currentLanguage, localize } from "../../../backend-ts/src/core/web/i18n.ts";
 import { boardPanel } from "../../../backend-ts/src/core/web/board.ts";
@@ -18,15 +20,17 @@ import { itemOf, waitingCount } from "../../../backend-ts/src/core/web/homeRows.
 import { desktopIssues } from "./issueTools.ts";
 import { settingsDepth } from "./navigation.ts";
 import { bindButton, ui } from "./ui.ts";
-import { connect, ask, post, item, problem, report } from "./client.ts";
+import { connect, ask, post, item, problem, report, approve } from "./client.ts";
 import { activity, action, mini, spacer, logo, projects, issues, directory, row, petPanel, view } from "./views.ts";
 import { searchWorkspace } from "./search.ts";
-import { messages, requests, desk } from "./chat.ts";
+import { messages, requests, desk, watchDrawer } from "./chat.ts";
 
 let state: State,
   route = location.hash.slice(1) || "chat",
   searchHit = 0,
-  projectFilter: number | undefined;
+  projectFilter: number | undefined,
+  unknownRows: UnknownActionRow[] | undefined,
+  unknownKey = "";
 const root = document.getElementById("app")!,
   mobile = matchMedia("(max-width:740px)");
 const current = () => route.split("/")[0],
@@ -63,7 +67,7 @@ function newTask(name = "") {
   }
 }
 const files = directory(go, newTask);
-const home = inbox(go, stop, chat.reply);
+const home = inbox(go, stop, chat.reply, () => void loadUnknowns(true));
 const settings = settingsPanel({
   ask,
   post,
@@ -136,9 +140,36 @@ const back = mini("返回", "arrow-left", () => {
 back.classList.add("return-page");
 const simulation = note("试用中枢");
 simulation.classList.add("trial-tag");
-const relatedJobs = tag("div", "related-jobs");
+const summary = chatSummaryBar({
+  go,
+  reply: chat.reply,
+  stop,
+  approve,
+  post,
+  report,
+  chatRoot: chat.chat.root,
+  onUnknownChanged: () => void loadUnknowns(true),
+});
+watchDrawer(summary.drawer);
 const where = tag("span", "context");
 chat.bottom.append(where);
+function loadUnknowns(force = false) {
+  if (!state?.subjectsVersion) {
+    unknownRows = undefined;
+    unknownKey = "";
+    return;
+  }
+  const refs = state.waiting.filter(w => w.kind === "unclear").map(w => w.ref).join(",");
+  const nextKey = `${state.subjectsVersion}:${refs}`;
+  if (!force && unknownKey === nextKey) return;
+  unknownKey = nextKey;
+  const ticket = nextKey;
+  void fetchUnknownActions().then((rows) => {
+    if (unknownKey !== ticket) return;
+    unknownRows = rows;
+    render();
+  });
+}
 function updateColumns() {
   const text = board.root.classList.contains("all-columns") ? ui("常用状态", "Common statuses") : ui("全部状态", "All statuses");
   allColumns.textContent = allColumns.title = text;
@@ -155,12 +186,11 @@ localize(() => {
   updateColumns();
 });
 function presence(s: State) {
-  const tasks = relatedTasks(s.jobs, issues(s));
-  paint(relatedJobs, tasks, () =>
-    tasks.map((task) => row(task.title, () => go(task.path), note(task.label), icon(task.icon, 15))),
-  );
-  where.hidden = !s.thinking;
-  where.textContent = s.thinking?.doing || ui("正在处理", "Working");
+  const now = Date.now() + s.skew;
+  const ctx = contextStatusText(s, now);
+  const statusLine = s.thinking ? (s.thinking.doing || ui("正在处理", "Working")) : ctx;
+  where.hidden = !statusLine;
+  where.textContent = statusLine;
 }
 const panels = [
   chat.chat.root,
@@ -174,7 +204,7 @@ const panels = [
   ...Object.values(results).map((x) => x.root),
 ];
 const offline = tag("section", "directory");
-main.append(switcher, back, simulation, problem, ...panels, offline, relatedJobs, desk, chat.bottom);
+main.append(switcher, back, simulation, problem, ...panels, offline, desk, summary.root, chat.bottom);
 details.append(board.side);
 root.append(nav, backdrop, main, details);
 const systemTheme = matchMedia("(prefers-color-scheme:dark)");
@@ -250,6 +280,7 @@ function go(next: string, push = true) {
   }
   if (filter && /^\d+$/.test(filter)) projectFilter = Number(filter);
   if (name !== route) {
+    summary.close();
     if (current() === "issues" && !name.startsWith("issues/")) board.close();
     if (push) {
       const depth = settingsDepth(route, name, history.state?.settingsDepth);
@@ -402,22 +433,30 @@ function render() {
     const agent = chooseAgent.value;
     board.show(agent ? { ...data, issues: data.issues.filter((t) => t.agent === agent) } : data, id, projectFilter);
   }
+  loadUnknowns();
   if (chosen === sessions.root) sessions.show(id, projectFilter);
   if (chosen === diary.root) diary.show(view(s, page));
-  if (page === "home") home.show(s, Date.now() + s.skew, id);
+  if (page === "home") home.show(s, Date.now() + s.skew, id, unknownRows);
   if (Object.hasOwn(results, page)) results[page].show(undefined, id);
   projectFilter = undefined;
   details.hidden = chosen !== board.root || !board.open();
-  relatedJobs.hidden = !isChat;
   if (isChat) {
     if (id || searchHit) chat.clearReference();
     chat.chat.show(s, id, searchHit);
     chat.show(s);
     presence(s);
-    relatedJobs.hidden = !!id || !!chat.reference;
+    if (s.onboarding || chat.reference) {
+      summary.close();
+      summary.root.hidden = true;
+    } else {
+      summary.show(s, Date.now() + s.skew, unknownRows);
+    }
+  } else {
+    summary.close();
+    summary.root.hidden = true;
   }
   if (page === "home" && desk.parentNode !== home.slot) home.slot.append(desk);
-  else if (page !== "home" && desk.parentNode !== main) main.insertBefore(desk, chat.bottom);
+  else if (page !== "home" && desk.parentNode !== main) main.insertBefore(desk, summary.root);
   desk.hidden = !!s.onboarding;
   if (!s.onboarding) requests(page, s, go);
 }
@@ -431,6 +470,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   if (document.querySelector("dialog[open]") || !state || state.onboarding) return;
   if (e.key === "Escape") {
+    summary.close();
     closeMenu();
     if (board.open()) board.close();
   }
