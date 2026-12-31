@@ -320,7 +320,7 @@ function advance(db: Store, { previous, next }: OffsetChange) {
     source, accountKey, objectKey, cursor, coveredThrough, gap, stream, digest(cursor, gap));
 }
 
-function sourceId(db: Store, fact: Fact) {
+function receiveSource(db: Store, fact: Fact) {
   const { v, source, accountKey, kind, nativeId, revision, actorKey, chatKey, origin, occurredAt, receivedAt, ref } = fact;
   if (v !== MATTER_VERSION) throw new Error("不认识这版事件");
   required(source, accountKey, kind, nativeId, revision, actorKey, ref);
@@ -339,12 +339,15 @@ function sourceId(db: Store, fact: Fact) {
   const prior = db.get("select id,identity_key,scope_rev from source_events where event_key=?", event_key);
   if (prior) {
     if (!identity_key.equals(prior.identity_key)) throw new Error("同一来源的身份或原件引用不一致");
+    // 迁移隔离的旧交付、草稿和回执只认原件。重扫不能补写可信版本或增加归属。
+    if (scoped && prior.scope_rev === null) return { id: Number(prior.id), dedupOnly: true };
     if (prior.scope_rev !== scope) throw new Error("原件的事项版本不一致或无法核实");
-    return Number(prior.id);
+    return { id: Number(prior.id), dedupOnly: false };
   }
-  return db.insert("source_events", {
+  const id = db.insert("source_events", {
     ...fields, event_key, identity_key, scope_rev: scope, occurred_at: occurredAt, received_at: receivedAt, unavailable: fact.unavailable,
   });
+  return { id, dedupOnly: false };
 }
 
 function attach(db: Store, matter: NonNullable<ReceiveOptions["matter"]>, id: number, fact: Fact) {
@@ -376,7 +379,8 @@ export function recordFacts(db: Store, facts: readonly Fact[], { matter, inboxId
       if (offset && (fact.source !== offset.next.source || fact.accountKey !== offset.next.accountKey)) {
         throw new Error("这批事件与游标不属于同一来源账号");
       }
-      const id = sourceId(db, fact);
+      const { id, dedupOnly } = receiveSource(db, fact);
+      if (dedupOnly) return id;
       for (const mail of inboxIds ?? []) {
         db.run("insert into source_inbox values(?,?) on conflict(source_id,inbox_id) do nothing", id, mail);
       }
