@@ -11,7 +11,7 @@ afterEach(() => b?.dispose());
 async function setup(group = false) {
   b = await bench();
   const text = new Map<string, string>(), { core } = b, db = core.store;
-  core.plug({ id: "paper", matterText: (_s,_a,n) => text.get(n), matterAudience: () => group ? "group" : "direct" });
+  core.plug({ id: "paper", actions: [], matterText: (_s,_a,n) => text.get(n), matterAudience: () => group ? "group" : "direct" });
   const send = async (body: string, mine: boolean, patch: Partial<ChatFact> = {}) => {
     b.clock.set(b.clock.now()+1000);
     const t = await b.turn(mine ? "feed" : "other",body), m = t.mails[0], at = b.clock.now();
