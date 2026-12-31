@@ -84,3 +84,20 @@ test("R29 原卡只需内部诊断时不占待决定，换成别单交付不能�
   view.deliveryId = "other";
   expect(subjectsOf(core).counts.waiting).toBe(1);
 });
+
+test("R29 运行卡也能回到原事项，仅处理来自真实编号的绑定，不把旁观关系当归属", async () => {
+  b = await bench();
+  const { core } = b;
+  add("A", "one");
+  add("B", "two");
+  bind("A", "job", 7);
+  linkMatter(core.store, "B", { type: "job", entityId: "7", role: "observer", fromRev: 1 });
+  linkMatter(core.store, "B", { type: "issue", entityId: "undefined", role: "owner", fromRev: 1 });
+  core.store.insert("jobs", { id: 7, kind: "code", task: "工作", by_owner: 1, state: "running", started_at: b.clock.now() });
+  const job = subjectsOf(core).rows.find(row => row.jobRef === "J7");
+  expect(job?.matterId).toBe(canonical("A"));
+  const item = feedOf(core, 0).items.find(one => one.type === "card" && one.id === "J7");
+  expect(item).toMatchObject({ card: { matterId: canonical("A"), basisVersion: job!.basisVersion } });
+  expect(item?.type === "card" && item.card.decisionId).toBeUndefined();
+  core.store.run("update jobs set state='done' where id=7");
+});
