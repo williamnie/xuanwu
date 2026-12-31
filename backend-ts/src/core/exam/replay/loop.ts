@@ -1,0 +1,247 @@
+import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseFactory } from "@earendil-works/pi-ai";
+import { Database } from "bun:sqlite";
+import { join } from "node:path";
+import { FakeClock } from "../../clock.ts";
+import { chatPackage } from "../../packages/chat.ts";
+import type { plugged } from "../../packages/plugged.ts";
+import { segments } from "../../perception/chat/evidence.ts";
+import type { Sorter, To, Unsorted } from "../../sort.ts";
+import type { Turn } from "../../turn.ts";
+import { usageFrom } from "../../usage.ts";
+import { bench } from "../bench.ts";
+import { fauxBrain } from "../faux.ts";
+import type { Action, Decision, readStream } from "./dingtalk.ts";
+
+export type LoopDecision = Decision & { work?: boolean; second?: Action[] };
+type Options = {
+  sorter?: Sorter;
+  approveFakeCode?: boolean;
+  onBatch?: (ids: number[], mailId: number) => void;
+  /** 只用于隔离进程内检查模型输入，回放报告不会包含原文。 */
+  onSorting?: (letters: Unsorted[], idsFor: (mail: number) => number[]) => void;
+};
+type Rows = ReturnType<typeof readStream>;
+type Link = ReturnType<typeof plugged>;
+type Hooks = Parameters<Link["listen"]>[0];
+type Step = { name: "update_matter"|"save_todo"|"job_code"|"job_research"|"tell_owner"; args: Parameters<typeof call>[1] };
+type Reply = { ok: boolean; text: string };
+type Work = { i: number; kind:Action["kind"]; turn: number; task?: number; job?:number; card?:number; reused?:boolean };
+type Source = { i:number; sourceId:number; mail:number };
+const account = "simulation:only";
+const rank = {keep:0,report:1,wake:2};
+
+/**
+ * 只注入渠道和模型的回执。来信从实际聊天包进入，分拣、重试、SDK 工具、关口和派工由 Core 调度。
+ * 模型每步仅消费已经读到的原件和上一步结果。重试剧本只在同一封信确实重新进了主脑时使用。
+ */
+export async function replayLoop(rows: Rows, choices: LoopDecision[], options: Options = {}) {
+  if (!rows.length || rows.some((r,j)=>r.i!==j+1 || !Number.isFinite(r.at) || j>0 && rows[j-1].at>r.at)) throw Error("实录须按时序连续编号");
+  const index = new Map(rows.map(row=>[row.line.id,row]));
+  const plan = new Map(choices.map(c=>[c.i,c]));
+  if (index.size!==rows.length || plan.size!==choices.length || choices.some(c=>!rows[c.i-1] || !Object.hasOwn(rank,c.to))) throw Error("回放数据不完整或重复");
+  const clock = new FakeClock(rows[0].at);
+  let external = 0, approved = 0, modelCalls = 0, summaries = 0;
+  const deny = () => { external++; throw Error("演练禁止访问外部"); };
+  let hooks!: Hooks, flush!: (key:string)=>void;
+  const link = { source:{catch_up:"history"}, listen(h:Hooks) { hooks=h; h.up(account); return ()=>{}; },
+    history:deny, send:deny, person:deny, media:deny } as unknown as Link;
+  const batches: { mail:number; ids:number[]; to:To; at:number }[] = [];
+  const problems: { i:number; stage:string; turn?:number }[] = [];
+  const turns: { id:number; ids:number[]; mails:number[]; at:number; retry:boolean }[] = [];
+  const actions: Work[] = [];
+  const visited = new Set<number>();
+  const fake = await fauxBrain([], "replay-main");
+  const back = await fauxBrain([], "replay-compact");
+  const sort: Sorter = async (letters,desk,signal) => {
+    const current = new Map(letters.map(l=>[l.id,sourcesFor(l.id)]));
+    const idsFor = (mail:number) => (current.get(mail) ?? []).map(r=>r.i);
+    for (const l of letters) options.onBatch?.(idsFor(l.id), l.id);
+    options.onSorting?.(letters,idsFor);
+    const answer = options.sorter ? await options.sorter(letters,desk,signal) : new Map(letters.map(l=>{
+      const to = idsFor(l.id).reduce<To>((a,i)=>{
+        const b=plan.get(i)?.to ?? "keep";
+        return rank[a]>=rank[b] ? a : b;
+      },"keep");
+      const work = current.get(l.id)!.filter(r=>plan.get(r.i)?.work).map(r=>r.sourceId);
+      return [l.id,{to,why:"独立判读",work}] as const;
+    }));
+    for (const l of letters) {
+      const ids=idsFor(l.id);
+      if (!ids.length || !answer.has(l.id)) problems.push({i:ids[0]??0,stage:"sort"});
+      batches.push({mail:l.id,ids,to:answer.get(l.id)?.to ?? "wake",at:clock.now()});
+    }
+    return answer;
+  };
+  const b = await bench({ clock, brain:fake.brain, sorter:sort });
+  const { core } = b, db = core.store;
+  function sourcesFor(mail:number): Source[] {
+    const raw = db.all<{native_id:string; id:number}>(`select s.id, s.native_id from source_inbox m join source_events s on m.source_id=s.id
+      where m.inbox_id=? and s.source='dingtalk' and s.kind='chat' order by s.id`,mail);
+    return raw.flatMap(s=>{
+      const row=index.get(s.native_id);
+      return row && row.at<=clock.now() ? [{mail,i:row.i,sourceId:s.id}] : [];
+    });
+  }
+  const n = (table:string) => Number(db.get("select count(*) n from "+table)!.n);
+  const latest = (table:string) => Number(db.get("select max(id) id from "+table)!.id ?? 0);
+  function *perform(turn:Turn, source:Source, a:Action): Generator<Step,void,Reply> {
+    const { i,sourceId }=source;
+    const progress:Work={i,kind:a.kind,turn:turn.id};
+    actions.push(progress);
+    const fail = (stage:string) => { problems.push({i,stage,turn:turn.id}); };
+    if (a.kind==="follow") return;
+    if (a.kind==="respond") {
+      const prior = a.parent && a.parent < i ? rows[a.parent-1] : undefined;
+      const list = prior ? db.all<{mid:string; id:string}>(`select lower(hex(o.matter_id)) mid,o.id from matter_obligations o
+        join source_events s on s.id=o.request_id where s.source='dingtalk' and s.native_id=? and s.unavailable is null order by o.rowid`,prior.line.id) : [];
+      const ob = a.parentItem ? list[a.parentItem-1] : list.length===1 ? list[0] : undefined;
+      if (!ob) return fail("respond-target");
+      const result = yield {name:"update_matter",args:{operation:"respond",sourceId,matterId:"matter:v1:"+ob.mid,obligationId:ob.id,reason:a.topic}};
+      if (!result.ok || !db.get("select 1 from matter_obligations where lower(hex(matter_id))=? and id=? and progress='responded'",ob.mid,ob.id)) fail("respond");
+      return;
+    }
+    const part = a.segment ? segments(rows[i-1].line.text)?.[a.segment-1] : undefined;
+    if (a.segment && !part && a.segment !== 1) return fail("segment");
+    const update = yield {name:"update_matter",args:{operation:"track",sourceId,goal:a.topic,reason:"本轮消息中需要办理",
+      ...(a.environment ? {environment:a.environment} : {}), ...(part ? {segmentId:part.id} : {})}};
+    if (!update.ok) return fail("track");
+    const old = latest("todos");
+    const saved = yield {name:"save_todo",args:{sourceId,title:a.topic,want:a.topic,next:"do_now",next_step:"核实需求"}};
+    if (!saved.ok) return fail("todo");
+    const found = /待办\s*T(\d+)/.exec(saved.text);
+    const task = found && Number(found[1]);
+    if (!task || !db.get("select 1 from todos where id=?",task)) return fail("todo-id");
+    progress.task=task;
+    if (task<=old) {
+      progress.reused=true;
+      if (!/沿用原待办/.test(saved.text)) fail("unexpected-reuse");
+      return;
+    }
+    if (a.kind!=="work" && a.kind!=="check") return;
+    const job = yield {name:a.kind==="work"?"job_code":"job_research",args:{task:a.topic,todo:"T"+task}};
+    if (!job.ok) return fail("job");
+    if (a.kind==="work") {
+      const card = core.gate.open().find(item=>item.action==="job_code" && item.todo===task && item.state==="card");
+      if (!card) return fail("approval-card");
+      progress.card=card.id;
+    } else {
+      const actual = db.get("select id from jobs where todo=? and kind='research'",task);
+      if (!actual || !b.world.jobs.has("J"+actual.id)) return fail("launch");
+      progress.job=actual.id;
+    }
+  }
+
+  function *script(turn:Turn): Generator<Step,void,Reply> {
+    const sources = turn.mails.flatMap(m=>sourcesFor(m.id));
+    turns.push({id:turn.id,ids:sources.map(r=>r.i),mails:turn.mails.map(m=>m.id),at:clock.now(),retry:turn.mails.some(m=>visited.has(m.id))});
+    if (turn.from!=="other" && turn.from!=="feed") return;
+    for (const source of sources) {
+      const choice=plan.get(source.i);
+      const steps=visited.has(source.mail) ? choice?.second : choice?.actions;
+      for (const action of steps??[]) yield* perform(turn,source,action);
+    }
+    for (const mail of turn.mails) visited.add(mail.id);
+    if (actions.some(a=>a.turn===turn.id && a.card)) {
+      const answer = yield {name:"tell_owner",args:{reply:"wants_action",text:"收到代码任务，等待确认后开始处理。"}};
+      if (!answer.ok) problems.push({i:sources[0]?.i??0,turn:turn.id,stage:"explain-card"});
+    }
+  }
+
+  let scriptId=0, underway: ReturnType<typeof script> | undefined;
+  const maxCalls=Math.max(60,rows.length*24);
+  const answer: FauxResponseFactory = context => {
+    const turn=core.loop.current;
+    if (!turn || ++modelCalls>maxCalls) throw Error("回放超过主脑调用上限");
+    if (turn.id!==scriptId) { scriptId=turn.id; underway=script(turn); }
+    const result=context.messages.findLast(m=>m.role==="toolResult");
+    const text=result?.content.map(c=>c.type==="text"?c.text:"").join("")??"";
+    const step=underway!.next({ok:!result?.isError && !text.startsWith("没做："),text});
+    return step.done ? say("") : say(call(step.value.name,step.value.args),{stopReason:"toolUse"});
+  };
+  const runtime=fake.brain.runtime, stream=runtime.streamSimple.bind(runtime);
+  runtime.streamSimple=(model,context,options)=>{
+    if (usageFrom.getStore()?.source==="context") {
+      summaries++;
+      back.add(say("演练恢复时请按当前原件和数据库中的待办继续核对。"));
+      return back.brain.runtime.streamSimple(back.brain.model,context,options);
+    }
+    return stream(model,context,options);
+  };
+  fake.add(...Array.from({length:maxCalls},()=>answer));
+  const attempted=new Set<number>();
+  const settle = async () => {
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try {
+      await Promise.race([(async()=>{
+        await core.idle();
+        if (!options.approveFakeCode) return;
+        for (const a of actions) {
+          if (!a.card || attempted.has(a.card)) continue;
+          attempted.add(a.card);
+          const card=core.gate.row(a.card);
+          if (!core.options.simulated || core.changes || card?.action!=="job_code" || card.todo!==a.task ||
+              !core.gate.approve(a.card) || core.gate.approve(a.card)) {
+            problems.push({i:a.i,turn:a.turn,stage:"approval"}); continue;
+          }
+          approved++;
+          await b.settle();
+          const job=db.get("select id from jobs where kind='code' and todo=?",a.task!);
+          if (!job || !b.world.jobs.has("J"+job.id)) problems.push({i:a.i,turn:a.turn,stage:"launch"});
+          else a.job=job.id;
+        }
+        await core.idle();
+      })(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error("回放主脑超时")),20000);})]);
+    } finally {clearTimeout(timer);}
+  };
+
+  const pending=new Map<string,{first:number;due:number}>();
+  const until=async(at:number)=>{
+    for (const [key,{due}] of [...pending].filter(([,p])=>p.due<=at).sort((a,b)=>a[1].due-b[1].due)) {
+      clock.set(due); flush(key); pending.delete(key); await settle();
+    }
+  };
+  try {
+    core.plug(chatPackage({plugin:"dingtalk",name:"钉钉",work:b.dir,dir:b.dir,home:b.dir,clock,settings:{on:true,set:{}},
+      quiet:[3600000,3600000],catchUpAfter:3600000,link,onFlush(f){flush=f;}}));
+    for (const {at,line} of rows) {
+      await until(at);
+      clock.set(at); hooks.event(line,account);
+      const prior=pending.get(line.chat.key), first=prior?.first??at;
+      pending.set(line.chat.key,{first,due:Math.min(first+180000,at+45000)});
+      if (core.sorting.busy || core.loop.busy) await settle();
+    }
+    await until(Infinity);
+    const count=()=>["todos","jobs","inbox","source_events","matter_obligations","grants"].map(n);
+    const before=count();
+    for (const {line} of rows) hooks.event(line,account);
+    for (const key of new Set(rows.map(r=>r.line.chat.key))) flush(key);
+    await settle();
+    const repeats=count().reduce((sum,x,i)=>sum+Math.abs(x-before[i]),0);
+    const taskAudit=actions.flatMap(a=>{
+      if (!a.task) return [];
+      const rows=db.all<{mid:string;native:string}>(`select distinct lower(hex(m.matter_id)) mid,s.native_id native
+        from matter_links m join matter_events e on e.matter_id=m.matter_id join source_events s on s.id=e.source_id
+        where m.role='owner' and m.entity_type='todo' and m.entity_id=? and m.to_rev is null and s.kind='chat'
+        and e.status!='superseded' order by s.id`,String(a.task));
+      const sources=rows.flatMap(r=>index.get(r.native)?.i??[]);
+      if (!sources.includes(a.i) || new Set(rows.map(r=>r.mid)).size!==1) problems.push({i:a.i,turn:a.turn,stage:"association"});
+      if (a.job && !db.get("select 1 from matter_links where entity_type='job' and entity_id=? and role='owner' and to_rev is null and lower(hex(matter_id))=?",String(a.job),rows[0]?.mid??""))
+        problems.push({i:a.i,turn:a.turn,stage:"job-association"});
+      return [{i:a.i,task:a.task,job:a.job,card:a.card,sources}];
+    });
+    for (const m of db.all("select id from inbox where state in ('sorting','new','taken','oversize')"))
+      problems.push({i:sourcesFor(m.id)[0]?.i??0,stage:"unfinished"});
+    const raw=new Database(join(b.dir,"dingtalk.db"),{readonly:true});
+    try {
+      const received=rows.map(({i,line})=>{
+        const saved=raw.query("select mine,call from messages where source=?").get(line.id) as {mine:number;call:number}|null;
+        return {i,mine:saved?.mine,call:saved?.call};
+      });
+      return {received,stored:received.filter(r=>r.mine!==undefined).length,sources:n("source_events"),
+        external,approved,fakeStarted:b.world.jobs.size,turns,actions,batches,problems,taskAudit,repeats,summaries,modelCalls,
+        toolCalls:db.get("select count(*) n from journal where kind='call'")!.n,
+        errors:db.get("select count(*) n from journal where kind='model_error'")!.n,
+        todos:n("todos"),jobs:n("jobs"),cards:core.gate.open().length,obligations:n("matter_obligations")};
+    } finally {raw.close();}
+  } finally {b.dispose();}
+}
