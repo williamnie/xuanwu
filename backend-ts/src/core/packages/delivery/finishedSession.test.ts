@@ -129,3 +129,11 @@ test("仅接受同轮、同目录中最后改动之后实际通过的测试，�
   expect(await answer(event(command), event({ ...command, exit_code: 1 }))).toBeUndefined();
   expect(await answer(change, event(command, { started_at_ms: time("16:41:29") }))).toBeUndefined();
 });
+
+test("R12/R18 旁观、独立复核和问能否接手不作继续原单的证据", async () => {
+  const { query, write } = fixture();
+  for (const text of ["继续只读评审，不要改动", "继续看看进度", "你能接手吗？", "原任务谁在做？", "继续另一个任务", "请别再接手了"]) {
+    write(JSON.parse(JSON.stringify(notify).replace("伪造的提交：0123456", text)));
+    expect((await readFinishedSession(query))?.turns[0]?.continued).toBeFalsy();
+  }
+});
