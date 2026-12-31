@@ -281,14 +281,14 @@ test("点名要跑的测试有一个没跑，那一条写没验，结果里先�
 });
 
 // 旧执行器即使返回空数组也要把意见交给主脑，不能由格式触发放行。
-async function acceptReview(opened: Bench, job: number, decision = "accept") {
+async function acceptReview(opened: Bench, job: number, decision = "accept", cases?: unknown[]) {
   const { core } = opened;
   await wait(() => { core.tick(); expect(core.changes!.forJob(job)?.verdict?.awaitingReview).toBe(true); });
   const view = core.changes!.forJob(job)!;
   const mail = core.store.get<Mail>("select * from inbox where key=?", "change-review:" + view.attemptId + ":" + view.verdict!.reviewId)!;
   const turn = await opened.turn("result", mail.body);
   turn.mails = [mail];
-  core.changes!.decideReview({ decision, reason: "已核对原验收和评审意见" }, turn);
+  core.changes!.decideReview({ decision, reason: "已核对原验收和评审意见", ...(cases && { cases }) }, turn);
 }
 
 for (const missed of [true, false]) test(`独立复查有没看成的，照样收下，结果里先写没验 ${missed}`, async () => {
@@ -378,7 +378,7 @@ test("超过能一次核对的验收项数，开工之前说明原因，不能�
   expect(opened.core.changes!.forJob(1)?.reason).toContain("12");
 });
 
-async function heldIssue() {
+async function heldIssue(cases?: unknown[]) {
   const x = await open({ repairs: true, unchecked: [] });
   const { opened, issues, cwd } = x, { core } = opened;
   await issues.page!.press({ act: "create", project: cwd, goal: "核对导出单位", queue: true });
@@ -390,7 +390,7 @@ async function heldIssue() {
       items: v.requirements.map(one => ({ requirementId: one.id, verdict: "pass", reason: "核实导出" })) }, v.attemptId);
   };
   await check(1, true);
-  await acceptReview(opened, 1, "hold");
+  await acceptReview(opened, 1, "hold", cases);
   await wait(() => { core.tick(); expect(issues.reportIssue!(1)?.status).toBe("needs_user"); });
   return { ...x, core, check };
 }
@@ -545,8 +545,11 @@ test("升级重启只纠正有原评审回执的历史验收，再说短句仍�
   expect(opened.core.jobs.state(1)?.state).toBe("failed");
 }, 15000);
 
-for (const limited of [true, false]) test(`R23/R50 主人${limited ? "限定" : "优先"}两项，同版评审保留原话，后续发现不能自行扩权`, async () => {
-  const { core, issues, opened, check, starts } = await heldIssue();
+for (const mode of ["限定新增", "优先", "限定原项"]) test(`R23/R50 主人${mode}两项，同版评审保留原话，后续发现不能自行扩权`, async () => {
+  const limited = mode !== "优先", original = mode === "限定原项";
+  const cases = ["-1", "-2"].map(input => ({ requirementId: "r1", cause: "负值丢失", input,
+    expected: input + " 秒", actual: "0 秒", evidence: "export.txt:1", kind: "defect" }));
+  const { core, issues, opened, check, starts } = await heldIssue(original ? cases : undefined);
   const note = limited ? "只修这两处，其他先别动" : "继续修这两处";
   await issues.page!.press({ act: "move", issues: [1], to: "queued", note });
   await opened.pass(6);
@@ -558,17 +561,16 @@ for (const limited of [true, false]) test(`R23/R50 主人${limited ? "限定" : 
   expect(mail.body).toContain(note);
   const turn = await opened.turn("result", mail.body);
   turn.mails = [mail];
-  core.changes!.decideReview({ decision: "repair", reason: "新增一处导出错误", cases: [{
-    requirementId: "r1", cause: "负值丢失", input: "-1", expected: "-1 秒", actual: "0 秒",
-    evidence: "export.txt:1", kind: "defect",
-  }] }, turn);
-  if (limited) {
+  core.changes!.decideReview({ decision: "repair", reason: original ? "原两处未修复" : "新增导出错误", cases }, turn);
+  if (limited && !original) {
     expect(core.changes!.forJob(id)?.phase).toBe("blocked");
     expect(starts).toHaveLength(2);
   } else {
+    expect(core.changes!.forJob(id)?.phase).not.toBe("blocked");
     await wait(() => { core.tick(); expect(starts).toHaveLength(3); });
     expect(starts[2].prompt).toContain("负值丢失");
-    expect(starts[2].prompt).not.toContain("只修这两处");
+    if (limited) expect(starts[2].prompt).toContain(note);
+    else expect(starts[2].prompt).not.toContain("只修这两处");
   }
   expect(core.gate.open()).toHaveLength(0);
 }, 15000);

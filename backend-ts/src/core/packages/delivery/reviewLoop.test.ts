@@ -154,3 +154,57 @@ test("R51 上轮两种情况有一个没复跑，不能直接说都修完了", a
   expect(() => check(false, [record("A", "pass")])).toThrow(/样例|复跑/);
   expect(x.now()?.phase).toBe("checking");
 }, 10000);
+
+test("R51 上次阻断改标历史或虚报通过，不能替代本版通过的证据", async () => {
+  await start();
+  check(true, [record("abc")]);
+  await x.done();
+  for (const kind of ["history", "pass"]) {
+    expect(() => check(false, [{ ...record("abc"), kind, evidence: "无新版复跑证据" }])).toThrow(/样例|复跑|证据|实测/);
+    expect(x.now()?.phase).toBe("checking");
+  }
+  const v = x.now()!;
+  expect(() => x.changes().check({ deliveryId: v.deliveryId, rev: v.rev, candidateId: v.candidateId,
+    attemptId: v.attemptId, cases: [record("abc", "pass")],
+    items: [{ requirementId: "r1", verdict: "pass", reason: "口头保证" }] }, v.attemptId)).toThrow(/证据|复跑/);
+  check(false, [record("abc", "pass")]);
+  await x.until(() => expect(x.now()?.phase).toBe("delivered"));
+});
+
+test("R51 独立评审不可用历史标签代替复跑，拒绝后仍能复核本版", async () => {
+  await start();
+  check(false, undefined, "deep");
+  await decide("repair", "遗漏单位", [record("abc")]);
+  await x.done();
+  check();
+  await expect(decide("accept", "是原有问题", [record("abc", "history")])).rejects.toThrow(/样例|复跑/);
+  await decide("accept", "已核实本版", [record("abc", "pass")]);
+  await x.until(() => expect(x.now()?.phase).toBe("delivered"));
+});
+
+test("R23 限定首轮只补主人点名的缺陷，下一轮新增问题仍拦住", async () => {
+  x = await openShop({ ai({ repo, n, ran }) {
+    ran();
+    repo.append("export.txt", n + "\n");
+    return "提交：" + repo.commit("导出", "export.txt");
+  } });
+  await x.ask("只修这个单位丢失，其他先别动。验收：保留秒数");
+  await x.done();
+  check(true, [record("abc")]);
+  await x.done();
+  expect(x.asks.at(-1)?.prompt).toContain("只修这个单位丢失");
+  check(true, [record("abc", "pass"), record("新增", "defect", "独立新问题")]);
+  expect(x.now()).toMatchObject({ phase: "blocked", verdict: { diagnosis: { next: "scope" } } });
+  expect(x.asks).toHaveLength(2);
+});
+
+test("R24 缺少逐例复跑材料时要求补证，不把缺材料算作两轮无进展", async () => {
+  await start();
+  for (let i = 0; i < 3; i++) {
+    check(true);
+    if (i < 2) await x.done();
+  }
+  expect(x.now()).toMatchObject({ phase: "blocked", verdict: { diagnosis: { next: "diagnose", stalled: 0, remaining: 10 } } });
+  expect(x.now()?.reason).toMatch(/反例|样例/);
+  expect(x.asks).toHaveLength(3);
+});
