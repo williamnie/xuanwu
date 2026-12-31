@@ -248,7 +248,7 @@ test("人工和程序结单都把结果送到关联的待办，同一次只送�
   const x = await fixture();
   const chat = link(x, 108), checked = link(x, 99);
   x.core.ownerSays("#43 已完成", "网页");
-  expect(letters(x)).toMatchObject([{ todo: chat, follows_up: 1 }]);
+  expect(letters(x)).toMatchObject([{ todo: chat, follows_up: 0 }]);
   expect(letters(x)[0].body).toContain("#43");
   expect(letters(x)[0].body).toContain("主人确认");
   x.core.ownerSays("#43 已完成", "网页");
@@ -281,4 +281,54 @@ test("没有关联、已经停了或办完、主人自己的、专门流程管�
     if (id) expect(x.store.get("select * from todos where id=?", id!)).toEqual(before as never);
     world.dispose();
   }
+});
+
+test("结果信存不下时整次都不改，看板和交付不会一个改了一个没改", async () => {
+  const x = await fixture(), todo = link(x, 108);
+  const seen = () => JSON.stringify([x.detail(43), x.store.get("select * from deliveries where job_id=108"), x.store.get("select * from todos where id=?", todo), x.store.all("select * from journal where kind='mark'")]);
+  const before = seen();
+  x.store.run("create trigger refuse_result before insert on inbox when new.who='result' begin select raise(abort,'test failure'); end");
+  x.core.ownerSays("#43 已完成", "网页");
+  expect(x.store.get("select text from conversation where how='reply' order by id desc")!.text).toContain("这次没有改动看板");
+  expect(seen()).toBe(before);
+  x.store.run("drop trigger refuse_result");
+  x.core.ownerSays("#43 已完成", "网页");
+  expect(x.detail(43).issue.status).toBe("done");
+  expect(letters(x)).toHaveLength(1);
+});
+
+test("看板那边没存成，结果信也不留", async () => {
+  const x = await fixture();
+  link(x, 108);
+  x.board.concludeIssues = () => { throw Error("看板写不进去"); };
+  x.core.ownerSays("#43 已完成", "网页");
+  expect(letters(x)).toHaveLength(0);
+  expect(x.store.get("select phase from deliveries where job_id=108")!.phase).toBe("blocked");
+});
+
+test("收尾的信不带主人的授权：能收待办，要改东西得另外点头", async () => {
+  const x = await fixture(), todo = link(x, 108);
+  x.core.ownerSays("#43 已完成", "网页");
+  await x.core.idle();
+  const [mail] = letters(x);
+  const turn = await world.turn("result", String(mail.body), { followsUp: !!mail.follows_up, todo });
+  x.core.gate.request("deploy_test", { project: "项目甲", version: "1.2.3" }, turn);
+  expect(x.store.get("select state from grants order by id desc")!.state).toBe("card");
+  x.core.todos.save(todo, { state: "done" }, turn);
+  expect(x.store.get("select state from todos where id=?", todo)!.state).toBe("done");
+});
+
+test("普通的话和按住倒数一起存：中间断电，重开后也不会抢着发", async () => {
+  const { core } = await fixture();
+  const id = await waiting(core);
+  const hold = core.gate.ownerSpoke.bind(core.gate);
+  core.gate.ownerSpoke = () => { expect(core.store.sqlite.inTransaction).toBe(true); hold(); };
+  core.ownerSays("别发", "网页");
+  expect(core.gate.row(id).held).toBe(1);
+  // 存这句话时按不住，这句话也不能单独留下。
+  const said = () => core.store.get("select count(*) n from inbox where who='owner'")!.n;
+  const before = said();
+  core.gate.ownerSpoke = () => { throw Error("断电"); };
+  expect(() => core.ownerSays("别发了", "网页")).toThrow();
+  expect(said()).toBe(before);
 });

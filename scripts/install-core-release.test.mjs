@@ -354,6 +354,44 @@ for (const os of ['Darwin', 'Linux']) for (const role of ['hub', 'node']) test(o
   install();
 });
 
+for (const os of ['Darwin', 'Linux']) for (const action of ['uninstall', 'restore-old']) test(os + ' ' + action + ' 把会话钩子还原成安装前的样子，不碰记录和主人的设置', t => {
+  const { path, app, unit, run, release, node } = machine(t, os);
+  node();
+  const old = os === 'Darwin' ? 'com.xiaobei.xuanwu.core' : 'xuanwu-core', hook = path('.xuanwu/agent-hooks/session-hook.mjs');
+  const settings = path('.codex/hooks.json');
+  const legacy = JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `'${process.execPath}' '${hook}' codex # xuanwu-session-hook`, timeout: 5 }] }] } }, null, 2) + '\n';
+  write(unit(old), 'serve --role core');
+  write(path('on-' + old), '');
+  write(path('enabled-' + old), '');
+  write(settings, legacy);
+  write(hook, '// 老玄武的上报脚本');
+  run(['--yes']);
+  assert.notEqual(read(hook), '// 老玄武的上报脚本');
+  assert.notEqual(read(settings), legacy);
+  release('v1.1.0');
+  run();
+  write(path('.xuanwu/agent-hooks/state-codex-s1.json'), '{}');
+  run([action]);
+  assert.ok(!existsSync(app));
+  assert.equal(read(hook), '// 老玄武的上报脚本');
+  assert.equal(read(settings), legacy);
+  assert.equal(read(path('.xuanwu/agent-hooks/state-codex-s1.json')), '{}');
+});
+
+test('卸载时还原不了会话钩子，照样卸完，说清怎么再试', t => {
+  const { path, app, run, node } = machine(t, 'Linux');
+  node();
+  mkdirSync(path('.codex'));
+  run();
+  const good = read(path('.codex/hooks.json'));
+  write(path('.codex/hooks.json'), '{broken');
+  assert.match(run(['uninstall']), /session-hooks\/release\.mjs/);
+  assert.ok(!existsSync(app));
+  write(path('.codex/hooks.json'), good);
+  execFileSync(process.execPath, [path('.xuanwu/core-release/session-hooks/release.mjs'), 'remove', path('.xuanwu/core-release/session-hooks')], { env: { HOME: path('') } });
+  assert.ok(!existsSync(path('.codex/hooks.json')));
+});
+
 test('启动失败退回时不登记会话', t => {
   const { path, run, node } = machine(t, 'Linux');
   node();

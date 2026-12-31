@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { testCommand } from "./changeChecks.ts";
+import { assignment } from "./agentDispatch.ts";
 import { changeScope, parseTask } from "./changeRequest.ts";
 
 test("只是提到推送、部署的修改照样能派，单独一句的对外要求摘出去", () => {
@@ -60,4 +61,32 @@ test("“不提交”说的是产品行为时照常交付，单独说的和点�
   for (const words of ["不要提交", "修好导出但不要提交", "改好后先不要提交", "这次修改不要提交", "代码先不提交", "只改首页不要提交", "改完先不提交",
     "修复表单校验，不要提交", "修复表单校验但不要提交", "修复表单校验 不要提交", "用户反馈首页错位，先不要提交", "暂时不要提交", "当前分支不要提交", "如果测试没过，不要提交", "- 改首页\n- 不提交",
     "名称为空时不要提交代码", "名称为空时不提交，提示错误。代码不要提交", "改表单 不要 commit", "不要提交到主分支"]) expect(scope(words, words), words).toBe("local");
+});
+
+const assign = (words: string, task: string, then: string | undefined = "deploy") => assignment(task, { then }, { from: "owner", words, dispatch: "release", turn: 1, name: "主人", byOwner: true, mails: [] });
+
+test("一句里写了几个环境、几条禁令，逐个都看；理不清就不上线", () => {
+  const words = "部署到 dev，不要部署到生产";
+  for (const task of ["部署到 dev 并部署到生产", "修复后部署到 dev 然后上线到正式环境", "部署到 dev 再上线", "部署到 dev 之后发布到官网", "部署到 dev，生产也上线",
+    "部署到 dev 和生产", "刚才部署到 dev 了再部署到生产", "部署到 dev 和 staging", "部署到 dev 并 deploy to prod"]) expect(assign(words, task).dispatch, task).not.toBe("deploy");
+  for (const owner of ["部署到 dev，不要部署到生产也不要部署到 dev", "部署到 dev，不要部署到生产和 dev", "部署到 dev，不要部署到生产，dev 也不要",
+    "部署到 dev，不要部署到生产，别上 dev", "部署到 dev 然后上线，不要部署到生产", "不要部署到生产只部署到 dev 再发布到官网"]) expect(assign(owner, "修复首页").dispatch, owner).not.toBe("deploy");
+  for (const task of ["部署到 dev", "修复首页", "修复首页并上线", "测试通过后部署到 dev", "修复线上问题后部署到 dev", "从 app-dev 合入，部署到 dev"]) expect(assign(words, task).dispatch, task).toBe("deploy");
+  expect(assign("部署到 dev，不要部署到生产也不要部署到预发", "修复首页").dispatch).toBe("deploy");
+});
+
+test("只上已有版本的活，补上环境限制后还是不许改代码", () => {
+  for (const task of ["部署到 dev", "上线"]) {
+    const got = assign("部署到 dev，不要部署到生产", task);
+    expect(got, task).toMatchObject({ shipOnly: true, dispatch: "deploy", limit: "deploy" });
+    expect(got.task).toContain("不要部署到生产");
+  }
+  expect(assign("部署到 dev，不要部署到生产", "修复首页").shipOnly).toBeUndefined();
+});
+
+test("主人不让提交的各种说法都算，只有明确在说界面反应的才放过", () => {
+  for (const words of ["修复超时问题但不要提交", "今天不提交", "修复后不提交", "先别提交 等我确认", "修复点击无反应但不要提交", "修复表单校验失败的提示不要提交", "名称为空，不提交",
+    "当天的改动先不提交", "分两次改，第一次不提交", "测试时不提交", "如果校验失败的测试没过，不要提交", "修复名称为空时报错后不提交",
+    "登录页空白的问题不要提交", "点击保存后先不要提交", "点击保存后暂不提交", "点击保存 不要提交", "点击保存后不提交，等我确认"]) for (const then of ["deploy", "push", undefined])
+    expect(assign(words, "修复首页", then).limit, `${words} ${then}`).toBe("local");
 });
