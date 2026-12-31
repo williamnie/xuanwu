@@ -142,3 +142,42 @@ test("R20 只按同一稳定账号、同一会话查历史，不能用同名人�
   expect(found).toContain("张三（工作单聊）：邀请码 可以回读");
   expect(found).not.toMatch(/无权|这次的提问/);
 });
+
+test("R20 真实收信后只带引用的挂接不冲掉索引，同个发送人切换账号不能回读旧资料", async () => {
+  b = await bench();
+  const { knowledgeLines, rememberForTurn } = await import("./index.ts");
+  const other = await b.turn("other", "张三的临时规则 " + link);
+  const f = message("old", other.mails[0].body);
+  recordFacts(b.core.store, [f]);
+  record("A", { ...f, text: "" }, "发布记录", [other.mails[0].id]);
+  rememberForTurn(b.core, other, "fact", "张三的临时规则", []);
+  const owner = await b.turn("owner", link);
+  expect(knowledgeLines(b.core, owner).join("")).toContain("发布记录");
+  const next = await b.turn("other", "张三的规则是什么");
+  record("B", message("current", next.mails[0].body, { accountKey: "two" }), "新请求", [next.mails[0].id]);
+  expect(knowledgeLines(b.core, next, "临时规则")).toEqual([]);
+  expect(personLines(b.core, next).join("")).not.toContain("临时规则");
+});
+
+test("R20 主人纠正须核对两条依据，旧命令不得重建已拆关系，同号改写令原索引失效", async () => {
+  b = await bench();
+  const { correctRelation, knowledgeLines } = await import("./index.ts");
+  const f = message("page", link);
+  const a = record("A", f, "发布记录"), c = record("B", message("report", "邀请有误"), "邀请反馈");
+  const core = b.core, words = `把 E${a} 和 E${c} 合并`;
+  expect(() => correctRelation(core, b.core.loop.current!, a, c, "merged", false)).toThrow();
+  const other = await b.turn("other", words);
+  expect(() => correctRelation(core, other, a, c, "merged", false)).toThrow();
+  const inspecting = await b.turn("owner", `看看 E${a} 和 E${c} 是否该合并？`);
+  expect(() => correctRelation(core, inspecting, a, c, "merged", false)).toThrow();
+  const owner = await b.turn("owner", words);
+  correctRelation(core, owner, a, c, "merged", false);
+  expect(knowledgeLines(core, owner, link).join("")).toContain("邀请反馈");
+  const split = await b.turn("owner", `拆开 E${a} 和 E${c}`);
+  correctRelation(core, split, a, c, "merged", true);
+  expect(knowledgeLines(core, split, link).join("")).not.toContain("邀请反馈");
+  expect(() => correctRelation(core, owner, a, c, "merged", false)).toThrow();
+  record("A", { ...f, text: "替换为另一个邀请" }, "发布记录");
+  expect(knowledgeLines(core, owner, link)).toEqual([]);
+  expect(core.store.all("select * from grants")).toEqual([]);
+});
