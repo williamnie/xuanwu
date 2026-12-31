@@ -24,6 +24,7 @@ import type { CodexThreadTitleGenerator } from "../../providers/codex/threadNami
 import { agyAccount } from "./agyAccount.ts";
 import type { Coder, MakeTitle, Mode, Speed } from "./code.ts";
 import { inspectSession, waitingStatus } from "./codeSession.ts";
+import { heldReview, queueReview } from "./queuedReview.ts";
 import { quota } from "./issues/quota.ts";
 import { clean, herdr, installed, KINDS, ownPath, sweeper, terminalCoder } from "./terminals.ts";
 
@@ -150,6 +151,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
     // 独立评审只转交最终意见，兼容还没标出 phase 的旧版 Codex。
     const finalOnly = id === "codex" && !!asked.review;
     let session: SessionRef | undefined, over = false;
+    let queued: AbortController | undefined, stopping = false;
     let begun!: () => void, good!: () => void, bad!: (error: Error) => void;
     const started = new Promise<void>(yes => { begun = yes; });
     const ended = new Promise<void>((yes, no) => { good = yes; bad = no; });
@@ -296,15 +298,26 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       try {
         know((await (thread ? provider.recover!({ ...input, session: { provider: provider.id, sessionId: thread },
           ...(asked.requireExistingSession ? { requireExistingSession: true, beforeContinuation: asked.beforeContinuation } : { freshSessionPrompt: clean(whole) }) }) : provider.run(input))).session);
+      } catch (error) {
+        if (!finalOnly || !thread || mode !== "look" || !asked.requireExistingSession || session || over || stopping ||
+          !heldReview(error, thread)) throw error;
+        queued = new AbortController();
+        const text = await queueReview(provider, thread, cwd, input.prompt!, queued.signal, asked.beforeContinuation,
+          turnId => { if (!over) know({ provider: provider.id, sessionId: thread, turnId }); });
+        if (!over) { sayAll(text); finish(); }
       } finally { if (naming) titles.pending.delete(naming); }
     };
     go().catch(error => finish(`${error instanceof Error ? error.message : String(error)}${id === "claude" && !session?.turnId && !trusted(cwd) ? "\nClaude 还没在这个目录里用过，多半是停在“是否信任这个文件夹”。请主人自己在那里打开一次 Claude 点信任，再派" : ""}`));
-    return { done: ended, detach() { over = true; report(); },
+    return { done: ended, detach() { over = true; queued?.abort(); report(); },
       async inspect() {
+        if (queued) return { status: "waiting" }; // 只由核对了原会话权限的队列监视器收尾。
         const result = await inspectSession(provider, session, true, finalOnly);
         return (shells || pendingTools.size) && result.status === "quiet" ? { status: "waiting" } : result;
       },
       async stop() {
+        stopping = true;
+        // 排队后只有原客户端知道是否已开工。停下本机观察，不中断对方或清理它的终端。
+        if (queued) { queued.abort(); return false; }
         // 还没开起来的，等它一开起来就打断。收到结束消息也要等清理终端成功。
         const cut = Promise.race([started, ended.catch(() => {})]).then(async () => {
           if (over && !uncleaned && !unconfirmed) return true;

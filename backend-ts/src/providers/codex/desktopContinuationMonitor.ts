@@ -28,7 +28,8 @@ function failed(reason: string): DesktopTurnResult {
 }
 
 /** 在输入前保存 EOF 与文件身份，以便极短的回复也能从同一条原生记录里找回。 */
-export async function prepareDesktopTurnMonitor(target: Target, detail: { path?: unknown }, codexHome?: string): Promise<DesktopTurnMonitor> {
+export async function prepareDesktopTurnMonitor(target: Target, detail: { path?: unknown }, codexHome?: string,
+  options?: { readOnlyReview: true }): Promise<DesktopTurnMonitor> {
   try {
     if (typeof detail.path !== "string") throw new Error(unverified());
     const path = await realpath(detail.path);
@@ -42,16 +43,73 @@ export async function prepareDesktopTurnMonitor(target: Target, detail: { path?:
       if (meta.id !== target.session_id || typeof meta.cwd !== "string" || await realpath(meta.cwd) !== await realpath(target.cwd)) {
         throw new Error(unverified());
       }
+      const review = options?.readOnlyReview ? new ReviewTrace(target) : undefined;
+      if (review) await review.history(file, info.size);
       return {
-        wait: (turnId, options) => waitForTurn(path, info.dev, info.ino, info.size, new DesktopTurnReader(turnId), options),
+        wait: (turnId, options) => waitForTurn(path, info.dev, info.ino, info.size, new DesktopTurnReader(turnId, "", undefined, review), options),
         waitForPrompt: async (prompt, options) => {
-          const reader = new DesktopTurnReader("", prompt, options?.onTurn);
+          const reader = new DesktopTurnReader("", prompt, options?.onTurn, review);
           const result = await waitForTurn(path, info.dev, info.ino, info.size, reader, options);
           return reader.turnId ? { ...result, turn_id: reader.turnId } : result;
         }
       };
     } finally { await file.close(); }
   } catch { throw new Error(unverified()); }
+}
+
+/** queue 由原客户端开下一轮，不能指定权限。只接历来都只读的评审，发出后对新一轮再次验证。 */
+class ReviewTrace {
+  private readonly seen = new Set<string>();
+  private active = "";
+  private checked = false;
+  constructor(private readonly target: Target) {}
+
+  async history(file: FileHandle, size: number) {
+    const lines = new JsonlSplitter({ line: text => {
+      const row = JSON.parse(text);
+      this.check(row.type, objectValue(row.payload));
+    }, oversize() { throw new Error(unverified()); } }, MAX_LINE);
+    const chunk = Buffer.allocUnsafe(CHUNK);
+    for (let offset = 0; offset < size;) {
+      const { bytesRead } = await file.read(chunk, 0, Math.min(size - offset, chunk.length), offset);
+      if (!bytesRead) throw new Error(unverified());
+      offset += bytesRead;
+      lines.push(chunk.subarray(0, bytesRead));
+      if (offset === size && chunk[bytesRead - 1] !== 10) throw new Error(unverified());
+    }
+    if (!this.seen.size || this.active || (await file.stat()).size !== size) throw new Error(unverified());
+  }
+
+  check(type: string, event: Record<string, unknown>) {
+    const invalid = () => { throw new Error(unverified()); };
+    if (event.thread_id && event.thread_id !== this.target.session_id) invalid();
+    if (type === "turn_context" || type === "event_msg" && event.type === "thread_settings_applied") {
+      const context = type === "turn_context", settings = context ? event : objectValue(event.thread_settings);
+      const sandbox = objectValue(settings.sandbox_policy), profile = objectValue(settings.permission_profile);
+      const fs = objectValue(profile.file_system);
+      if (settings.cwd !== this.target.cwd || settings.approval_policy !== "never") invalid();
+      if (settings.permission_profile && (profile.type !== "managed" || profile.network !== "restricted" ||
+        fs.type !== "restricted" || !Array.isArray(fs.entries) || fs.entries.some(one => one.access !== "read"))) invalid();
+      if ((context || settings.sandbox_policy || !settings.permission_profile) &&
+        (sandbox.type !== "read-only" || sandbox.network_access === true)) invalid();
+      if (context) {
+        if (!this.active || event.turn_id !== this.active) invalid();
+        this.checked = true;
+      }
+    }
+    if (type !== "event_msg") return;
+    if (event.type === "task_started" || event.type === "turn_started") {
+      const id = String(event.turn_id ?? "");
+      if (this.active || !id || this.seen.has(id)) invalid();
+      this.active = id;
+      this.seen.add(id);
+      this.checked = false;
+    }
+    if (event.type === "task_complete" || event.type === "turn_complete" || event.type === "turn_aborted") {
+      if (!this.active || !this.checked || this.active !== event.turn_id) invalid();
+      this.active = "";
+    }
+  }
 }
 
 export async function readDesktopSessionMeta(file: FileHandle, size: number): Promise<Record<string, unknown>> {
@@ -80,7 +138,7 @@ async function waitForTurn(path: string, dev: number, ino: number, offset: numbe
   try {
     file = await open(path, readFlags);
     const deadline = Date.now() + (options.timeoutMs ?? 6 * 60 * 60_000);
-    const lines = new JsonlSplitter({ line: line => reader.accept(line), oversize() {} }, MAX_LINE);
+    const lines = new JsonlSplitter({ line: line => reader.accept(line), oversize() { if (reader.review) throw new Error(unverified()); } }, MAX_LINE);
     const chunk = Buffer.allocUnsafe(CHUNK);
     while (!options.signal?.aborted && Date.now() < deadline) {
       const info = await file.stat();
@@ -108,28 +166,32 @@ class DesktopTurnReader {
   private currentTurn = "";
   private answer = "";
   result?: DesktopTurnResult;
-  constructor(public turnId: string, readonly prompt = "", private readonly onTurn?: (turnId: string) => void) {}
+  constructor(public turnId: string, readonly prompt = "", private readonly onTurn?: (turnId: string) => void,
+    readonly review?: ReviewTrace) {}
+
+  private match(text: string, turn: string) {
+    if (this.turnId || !turn || !text || text.trim() !== this.prompt.trim()) return;
+    if (this.review && this.currentTurn !== turn) throw new Error(unverified());
+    this.turnId = turn;
+    this.onTurn?.(turn);
+  }
 
   accept(line: string) {
     if (this.result) return;
     let row;
-    try { row = JSON.parse(line); } catch { return; }
+    try { row = JSON.parse(line); } catch { if (this.review) throw new Error(unverified()); return; }
     const event = objectValue(row?.payload);
+    this.review?.check(row.type, event);
     if (row?.type === "response_item") {
       // 新版 Codex rollout 将用户输入写成 response_item(role=user, content[].input_text)，不再写 event_msg.user_message。
       if (!this.turnId && event.type === "message" && event.role === "user") {
-        const text = extractUserText(event.content);
-        const turn = resolveUserTurnId(event, this.currentTurn);
-        if (text && text.trim() === this.prompt.trim() && turn) {
-          this.turnId = turn;
-          this.onTurn?.(turn);
-        }
+        this.match(extractUserText(event.content), resolveUserTurnId(event, this.currentTurn));
         return;
       }
-      if (this.currentTurn === this.turnId && (!event.turn_id || event.turn_id === this.turnId)) {
+      if (this.turnId && this.currentTurn === this.turnId && resolveUserTurnId(event, this.currentTurn) === this.turnId) {
         if (event.type === "message" && event.role === "assistant" && event.phase === "final_answer" && Array.isArray(event.content)) {
           this.answer = event.content.filter(item => item?.type === "output_text" && typeof item.text === "string")
-            .map(item => item.text).join("\n").slice(-16_000);
+            .map(item => item.text).join("\n");
         }
       }
       return;
@@ -139,13 +201,18 @@ class DesktopTurnReader {
       this.currentTurn = typeof event.turn_id === "string" ? event.turn_id : "";
       return;
     }
+    if (event.type === "item_completed" && this.review && event.turn_id === this.currentTurn) {
+      const item = objectValue(event.item);
+      if (item.type === "UserMessage") this.match(extractUserText(item.content), this.currentTurn);
+      if (this.turnId && this.turnId === this.currentTurn && item.type === "AgentMessage" && item.phase === "final_answer"
+        && Array.isArray(item.content)) {
+        this.answer = item.content.filter(one => one?.type === "Text" && typeof one.text === "string").map(one => one.text).join("\n");
+      }
+    }
     if (!this.turnId) {
       // 还没认出是哪一轮：只看用户消息，内容与排进去的话一致才绑定。
       const turn = typeof event.turn_id === "string" && event.turn_id ? event.turn_id : this.currentTurn;
-      if (event.type === "user_message" && typeof event.message === "string" && event.message.trim() === this.prompt.trim() && turn) {
-        this.turnId = turn;
-        this.onTurn?.(turn);
-      }
+      if (event.type === "user_message" && typeof event.message === "string") this.match(event.message, turn);
       return;
     }
     // 优先使用原生日志携带的 turn_id；老版本部分事件只能根据本文件最近的 task_started 定位。
@@ -153,6 +220,10 @@ class DesktopTurnReader {
     switch (event.type) {
       case "task_complete":
       case "turn_complete":
+        if (this.review) {
+          this.result = this.answer.trim() ? { status: "completed", text: redactSensitiveText(this.answer) } : failed(noResult());
+          break;
+        }
         this.result = {
           status: "completed",
           text: redactSensitiveText(typeof event.last_agent_message === "string" && event.last_agent_message ? event.last_agent_message : this.answer).slice(-16_000)
