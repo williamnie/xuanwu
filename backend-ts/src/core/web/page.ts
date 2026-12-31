@@ -29,7 +29,7 @@ import { oldProjectRoute } from "./projectScope.ts";
 import type { State } from "./state.ts";
 import { conversation } from "./conversation.ts";
 import { webChatSummary } from "./chatSummary.ts";
-import { fetchUnknownActions, type UnknownActionRow } from "./unknownActions.ts";
+import { unknownActionsLoader } from "./unknownActions.ts";
 import { uploads } from "./uploads.ts";
 import { sendKey } from "./sendKey.ts";
 
@@ -42,8 +42,7 @@ let draft = onReload();
 let editingCare = false;
 const reported = new Set<string>();
 let unseen = new Set<string>();
-let unknownRows: UnknownActionRow[] | undefined;
-let unknownKey = "";
+const unknowns = unknownActionsLoader(() => render());
 
 const post = async (path: string, body: unknown): Promise<boolean> => !!await ask(path, body);
 async function ask(path: string, body: unknown, report = say): Promise<Record<string, unknown> | undefined> {
@@ -163,30 +162,29 @@ const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boo
 };
 const dock = composerDock({ composer, input, drafted: () => !!input.value.trim() || !!files.drafts.length, desk, problem, chat: () => go(conversationPage) });
 const openIssue = (id: number) => go(`issues/${id}`);
-function loadUnknowns(force = false) {
-  if (!state?.subjectsVersion) { unknownRows = undefined; unknownKey = ""; return; }
-  const refs = state.waiting.filter(w => w.kind === "unclear").map(w => w.ref).join(",");
-  const nextKey = `${state.subjectsVersion}:${refs}`;
-  if (!force && unknownKey === nextKey) return;
-  unknownKey = nextKey;
-  const ticket = nextKey;
-  void fetchUnknownActions().then(rows => {
-    if (unknownKey !== ticket) return;
-    unknownRows = rows;
-    render();
-  });
-}
 const answerInComposer = (ref: string) => { if (!input.value.trim()) input.value = t("answerTo", ref); updateSend(); dock.expand(true); };
 const chatSummary = webChatSummary({
-  go, answer: answerInComposer, stop: ref => post("stop", { ref }), post, chatRoot: chat.root, onUnknownChanged: () => loadUnknowns(true),
+  go, answer: answerInComposer, stop: ref => post("stop", { ref }), post, chatRoot: chat.root, onUnknownChanged: () => unknowns.sync(state, true),
 });
 const home = homePanel({
   go, issue: openIssue, stop: ref => post("stop", { ref }), cancel: ref => post("cancel", { ref }),
-  onUnknownChanged: () => loadUnknowns(true),
+  onUnknownChanged: () => unknowns.sync(state, true),
   create: () => newIssue("", projectsView(), createIssue, openIssue),
   answer: answerInComposer,
 });
 function go(to: string): void {
+  if (to.startsWith("focus/")) {
+    const ref = itemOf(to);
+    go("");
+    requestAnimationFrame(() => {
+      const target = Array.from(home.root.querySelectorAll<HTMLElement>("[data-ref]")).find(el => el.dataset.ref === ref);
+      if (!target) return;
+      const group = target.closest("details");
+      if (group) group.open = true;
+      target.scrollIntoView({ block: "center" });
+    });
+    return;
+  }
   // 每到一处留一步，浏览器的后退就能用。
   const returning = chat.root.hidden, changed = to !== where;
   if (changed) chatSummary.close();
@@ -355,7 +353,7 @@ function render(): void {
     chatSummary.close();
     chatSummary.root.hidden = true;
   }
-  loadUnknowns();
+  unknowns.sync(s);
   const category = settingsRoute(where, s);
   settings.show(s, category, draft?.edit, where);
   for (const [id, one] of Object.entries(panels)) {
@@ -363,7 +361,7 @@ function render(): void {
     if (page === id) one.show(pages.find(row => row.id === id)?.view, itemOf(where), old?.filter);
   }
   const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 300) ?? "";
-  if (page === "home") home.show(s, now(), unknownRows);
+  if (page === "home") home.show(s, now(), unknowns.rows);
   layout();
   chat.show(s);
   const rawCards = cardsOn(page, s);
@@ -373,7 +371,7 @@ function render(): void {
     : page === "home"
       ? { asks: rawCards.asks, grants: rawCards.grants, waiting: rawCards.waiting.filter(item => item.kind === "card" || item.kind === "countdown" || item.kind === "held"), spoken: [] }
       : rawCards;
-  if (page === "chat") chatSummary.show(s, now(), unknownRows);
+  if (page === "chat") chatSummary.show(s, now(), unknowns.rows);
   if (paint(desk, [cards, cards.spoken && s.subjectQuestions, s.approvers, s.spokeIn], () => deskCards({ ...s, ...cards }, cards.spoken))) chat.resized();
   if (page === "chat") {
     const letters = conversationPage === "letters" && s.letters;

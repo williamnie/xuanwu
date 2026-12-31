@@ -41,10 +41,10 @@ export function homePanel(tools: Tools) {
 
   const when = (at: number) => `${dayText(at)} ${clockText(at)}`;
   const stop = (ref: string) => button(t("stop"), () => tools.stop(ref), { icon: "circle-stop", small: true, title: t("stopHint", ref) });
-  const line = (tone: string, text: string, meta: string, detail: string, issue?: number, act?: Kid) => {
+  const line = (tone: string, text: string, meta: string, detail: string, issue?: number, act?: Kid, ref?: string) => {
     const name = issue ? tag("button", "lab-home-name", { type: "button" }, text) : tag("span", "lab-home-name", {}, text);
     if (issue) name.onclick = () => tools.issue(issue);
-    return tag("div", "lab-home-row", {}, tag("span", "lab-progress-sign", { "data-tone": tone }, icon(tone === "running" ? "loader" : tone === "ok" ? "circle-check" : "clock-3", 16)),
+    return tag("div", "lab-home-row", ref ? { "data-ref": ref } : {}, tag("span", "lab-progress-sign", { "data-tone": tone }, icon(tone === "running" ? "loader" : tone === "ok" ? "circle-check" : "clock-3", 16)),
       tag("div", "", {}, name, detail ? tag("p", "lab-home-result", {}, detail) : null, tag("span", "lab-home-meta", {}, meta)), act);
   };
   const box = (name: string, rows: Kid[], more?: HTMLElement) => rows.length
@@ -104,8 +104,8 @@ export function homePanel(tools: Tools) {
     const started = s.waiting.filter(item => item.kind === "started");
     paint(lists, [home.delivered, home.todos, home.doing, home.queued, hasBoard, s.alarms, hints, scheduled, started], () => [
       box(t("workRunning"), [
-        ...home.doing.map(one => line("running", one.title, `${one.ref} · ${when(one.at)}`, one.note, one.issue, one.job && stop(one.job))),
-        ...started.map(one => line("running", one.text.split("\n", 1)[0] || one.ref, one.ref, one.note || t("working"))),
+        ...home.doing.map(one => line("running", one.title, `${one.ref} · ${when(one.at)}`, one.note, one.issue, one.job && stop(one.job), one.ref)),
+        ...started.map(one => line("running", one.text.split("\n", 1)[0] || one.ref, one.ref, one.note || t("working"), undefined, undefined, one.ref)),
         home.queued ? tag("div", "lab-home-row", {}, note(t("queuedMore", numberText(home.queued)))) : null,
       ].filter(Boolean)),
       ...[true, false].map(waiting => box(t(waiting ? "workWaiting" : "todoList"), [
@@ -113,16 +113,16 @@ export function homePanel(tools: Tools) {
           [todo.ref, todo.by === zh.owner ? t("requestedByYou") : t("proposedBy", todo.by), todo.nextAt ? t("lookAgain", when(todo.nextAt)) : ""].filter(Boolean).join(" · "),
           [todo.sessionTask || todo.watch ? todo.known : "", todo.next ? t("nextStep", todo.next) : ""].filter(Boolean).join(" · "), undefined,
           todo.sessionTask || todo.watch ? tag("div", "lab-actions", {},
-            button(t("watchOpen"), async () => tools.go(`${todo.watch ? "followup" : todo.takeover ? "takeover" : "watch"}/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)) : stop(todo.ref))),
+            button(t("watchOpen"), async () => tools.go(`${todo.watch ? "followup" : todo.takeover ? "takeover" : "watch"}/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)) : stop(todo.ref), todo.ref)),
         ...(waiting ? scheduled.map(one => line("waiting", one.text.split("\n", 1)[0] || one.ref, one.ref,
           one.when || (one.dueAt ? t("autoAt", dayText(one.dueAt), clockText(one.dueAt)) : t("scheduled")), undefined,
-          tools.cancel ? button(t("cancel"), () => tools.cancel!(one.ref), { icon: "x", danger: true, small: true }) : null)) : []),
+          tools.cancel ? button(t("cancel"), () => tools.cancel!(one.ref), { icon: "x", danger: true, small: true }) : null, one.ref)) : []),
       ])),
       box(t("delivered"), home.delivered.map(one => line("ok", one.title, `${one.ref} · ${when(one.at)}`, one.result, one.issue,
         one.review ? button(t("followupEvidence"), async () => tools.go(`review/${one.review}`), { small: true }) :
-          one.watch ? button(t("watchOpen"), async () => tools.go(`followup/${one.ref.slice(1)}`), { small: true }) : null)), hasBoard ? board(t("board")) : undefined),
+          one.watch ? button(t("watchOpen"), async () => tools.go(`followup/${one.ref.slice(1)}`), { small: true }) : null, one.ref)), hasBoard ? board(t("board")) : undefined),
       box(t("alarms"), s.alarms.filter(alarm => !alarm.paused).slice(0, 5).map(alarm => line("idle", alarm.text, when(alarm.at), "", undefined,
-        button(t("cancel"), () => tools.stop(alarm.ref), { icon: "x", small: true })))),
+        button(t("cancel"), () => tools.stop(alarm.ref), { icon: "x", small: true }), alarm.ref))),
       box(t("takeoverHints"), hints.map(one => line("idle", one.title, [one.project, one.machine].filter(Boolean).join(" · "), "", undefined,
         button(t("watchSource"), async () => tools.go(`remote/${encodeURIComponent(one.key)}`), { small: true })))),
     ]);

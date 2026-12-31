@@ -193,6 +193,9 @@ export function webChatSummary(deps: WebSummaryDeps) {
   let savedScroll: number | null = null;
   let lastState: State | undefined;
   let lastSummary: ReturnType<typeof buildSummary> | undefined;
+  let lastDrawerKey = "";
+  const decisionNodes = new Map<string, { sig: string; node: HTMLElement }>();
+  const checkingNodes = new Map<string, { sig: string; node: HTMLElement }>();
 
   function hasUnseen(keys: string[]): boolean {
     for (const old of [...seenKeys]) if (!keys.includes(old)) seenKeys.delete(old);
@@ -201,6 +204,21 @@ export function webChatSummary(deps: WebSummaryDeps) {
   function markSeen(keys: string[]) {
     seenKeys.clear();
     for (const k of keys) seenKeys.add(k);
+  }
+  function patchNodes(host: HTMLElement, next: HTMLElement[]) {
+    // 浏览器里原地对齐子节点，避免 replaceChildren 卸下未变动卡片导致焦点/草稿丢失。
+    if (typeof host.insertBefore === "function" && host.childNodes && typeof host.childNodes.item === "function") {
+      const keep = new Set<Node>(next);
+      for (const existing of Array.from(host.childNodes)) {
+        if (!keep.has(existing)) host.removeChild(existing);
+      }
+      for (let i = 0; i < next.length; i++) {
+        const want = next[i];
+        if (host.childNodes[i] !== want) host.insertBefore(want, host.childNodes[i] ?? null);
+      }
+      return;
+    }
+    host.replaceChildren(...next);
   }
   function syncToggle() {
     toggle.setAttribute("aria-expanded", String(open));
@@ -221,7 +239,7 @@ export function webChatSummary(deps: WebSummaryDeps) {
       open = true;
     }
     activeTab = tab ?? defaultTab(lastSummary);
-    markSeen(lastSummary.decisions.keys);
+    if (activeTab === "decisions") markSeen(lastSummary.decisions.keys);
     render();
   }
   function close() {
@@ -295,7 +313,7 @@ export function webChatSummary(deps: WebSummaryDeps) {
       return;
     }
     root.hidden = false;
-    const isNew = !open && hasUnseen(summary.decisions.keys);
+    const isNew = !(open && activeTab === "decisions") && hasUnseen(summary.decisions.keys);
     const seg = (tab: SummaryTab, longKey: "summaryDecisions" | "summaryChecking" | "summaryBackground", shortKey: "summaryDecisionsShort" | "summaryCheckingShort" | "summaryBackgroundShort", count: number, dot = false) => {
       if (count <= 0) return null;
       const btn = tag("button", `lab-summary-seg${open && activeTab === tab ? " is-active" : ""}`, { type: "button", "data-tab": tab },
@@ -340,44 +358,84 @@ export function webChatSummary(deps: WebSummaryDeps) {
       }),
     );
 
-    paint(drawerBody, [activeTab, summary.decisions.items, summary.checking, summary.background, s.approvers, !!s.subjectsVersion], (): Kid[] => {
-      if (activeTab === "decisions") {
-        return summary.decisions.items.length
-          ? summary.decisions.items.map(entry => renderDecision(s, entry))
-          : [note(t("summaryEmptyTab"))];
+    const drawerKey = activeTab === "decisions"
+      ? JSON.stringify([activeTab, summary.decisions.items, s.approvers, !!s.subjectsVersion])
+      : activeTab === "checking"
+        ? JSON.stringify([activeTab, summary.checking])
+        : JSON.stringify([activeTab, summary.background]);
+    if (drawerKey === lastDrawerKey) return;
+    lastDrawerKey = drawerKey;
+
+    if (activeTab === "decisions") {
+      if (!summary.decisions.items.length) {
+        decisionNodes.clear();
+        drawerBody.replaceChildren(note(t("summaryEmptyTab")));
+        return;
       }
-      if (activeTab === "checking") {
-        const kids: Kid[] = summary.checking.items.map(item => unknownActionCard(item, onUnknownChanged));
-        if (summary.checking.quiet.length) {
-          kids.push(tag("details", "lab-summary-quiet", {},
-            tag("summary", "", {}, t("unknownQuietToggle", String(summary.checking.quiet.length))),
-            tag("div", "lab-summary-quiet-list", {}, ...summary.checking.quiet.map(item => unknownActionCard(item, onUnknownChanged))),
-          ));
+      const nextKeys = new Set<string>();
+      const nodes: HTMLElement[] = [];
+      for (const entry of summary.decisions.items) {
+        const sig = JSON.stringify([entry, s.approvers, !!s.subjectsVersion]);
+        nextKeys.add(entry.key);
+        const cached = decisionNodes.get(entry.key);
+        if (cached && cached.sig === sig) {
+          nodes.push(cached.node);
+        } else {
+          const node = renderDecision(s, entry);
+          decisionNodes.set(entry.key, { sig, node });
+          nodes.push(node);
         }
-        return kids.length ? kids : [note(t("summaryEmptyTab"))];
       }
-      const rows: Kid[] = summary.background.items.map(item => {
-        const titleNode = item.path
-          ? (() => {
-            const b = tag("button", "lab-home-name", { type: "button" }, item.title);
-            b.onclick = () => { close(); go(item.path!); };
-            return b;
-          })()
-          : tag("span", "lab-home-name", {}, item.title);
-        const tail = item.cancelRef
-          ? button(t("cancel"), () => post("cancel", { ref: item.cancelRef }), { icon: "x", danger: true, small: true })
-          : item.stopRef
-            ? button(t("stop"), () => stop(item.stopRef!), { icon: "circle-stop", small: true })
-            : null;
-        return tag("div", "lab-home-row", {}, tag("div", "", {}, titleNode, item.meta ? note(item.meta) : null), tail);
-      });
-      if (summary.background.queued > 0) {
-        const link = tag("button", "lab-home-link", { type: "button" }, t("queuedMore", String(summary.background.queued)), icon("arrow-right", 13));
-        link.onclick = () => { close(); go("issues"); };
-        rows.push(tag("div", "lab-home-row", {}, link));
+      for (const key of [...decisionNodes.keys()]) if (!nextKeys.has(key)) decisionNodes.delete(key);
+      patchNodes(drawerBody, nodes);
+      return;
+    }
+
+    if (activeTab === "checking") {
+      const nextKeys = new Set<string>();
+      const reuseUnknown = (item: MergedUnknownAction) => {
+        const sig = JSON.stringify(item);
+        nextKeys.add(item.ref);
+        const cached = checkingNodes.get(item.ref);
+        if (cached && cached.sig === sig) return cached.node;
+        const node = unknownActionCard(item, onUnknownChanged);
+        checkingNodes.set(item.ref, { sig, node });
+        return node;
+      };
+      const kids: HTMLElement[] = summary.checking.items.map(reuseUnknown);
+      if (summary.checking.quiet.length) {
+        kids.push(tag("details", "lab-summary-quiet", {},
+          tag("summary", "", {}, t("unknownQuietToggle", String(summary.checking.quiet.length))),
+          tag("div", "lab-summary-quiet-list", {}, ...summary.checking.quiet.map(reuseUnknown)),
+        ));
       }
-      return rows.length ? rows : [note(t("summaryEmptyTab"))];
+      for (const key of [...checkingNodes.keys()]) if (!nextKeys.has(key)) checkingNodes.delete(key);
+      if (kids.length) patchNodes(drawerBody, kids);
+      else drawerBody.replaceChildren(note(t("summaryEmptyTab")));
+      return;
+    }
+
+    const rows: HTMLElement[] = summary.background.items.map(item => {
+      const titleNode = item.path
+        ? (() => {
+          const b = tag("button", "lab-home-name", { type: "button" }, item.title);
+          b.onclick = () => { close(); go(item.path!); };
+          return b;
+        })()
+        : tag("span", "lab-home-name", {}, item.title);
+      const tail = item.cancelRef
+        ? button(t("cancel"), () => post("cancel", { ref: item.cancelRef }), { icon: "x", danger: true, small: true })
+        : item.stopRef
+          ? button(t("stop"), () => stop(item.stopRef!), { icon: "circle-stop", small: true })
+          : null;
+      return tag("div", "lab-home-row", {}, tag("div", "", {}, titleNode, item.meta ? note(item.meta) : null), tail);
     });
+    if (summary.background.queued > 0) {
+      const link = tag("button", "lab-home-link", { type: "button" }, t("queuedMore", String(summary.background.queued)), icon("arrow-right", 13));
+      link.onclick = () => { close(); go("issues"); };
+      rows.push(tag("div", "lab-home-row", {}, link));
+    }
+    drawerBody.replaceChildren(...(rows.length ? rows : [note(t("summaryEmptyTab"))]));
   }
 
   function render() {
@@ -386,6 +444,9 @@ export function webChatSummary(deps: WebSummaryDeps) {
   }
 
   localize(() => {
+    lastDrawerKey = "";
+    decisionNodes.clear();
+    checkingNodes.clear();
     if (lastState) render();
     else syncToggle();
   });
@@ -399,7 +460,7 @@ export function webChatSummary(deps: WebSummaryDeps) {
       lastState = s;
       lastSummary = buildSummary(s, now, unknownRows);
       if (lastSummary.empty && open) close();
-      else if (open) markSeen(lastSummary.decisions.keys);
+      else if (open && activeTab === "decisions") markSeen(lastSummary.decisions.keys);
       render();
     },
   };

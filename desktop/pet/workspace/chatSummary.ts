@@ -15,7 +15,7 @@ import { issueQuestion } from "../../../backend-ts/src/core/web/homeRows.ts";
 import { localize, t } from "../../../backend-ts/src/core/web/i18n.ts";
 import { noticeCard } from "../../../backend-ts/src/core/web/noticeCard.ts";
 import { dismissActions, snoozeButton } from "../../../backend-ts/src/core/web/snooze.ts";
-import { unknownActionCard, type UnknownActionRow } from "../../../backend-ts/src/core/web/unknownActions.ts";
+import { unknownActionCard, type MergedUnknownAction, type UnknownActionRow } from "../../../backend-ts/src/core/web/unknownActions.ts";
 import {
   decisionTracker,
   summarizeChat,
@@ -63,9 +63,25 @@ export function chatSummaryBar(deps: SummaryBarDeps) {
   let activeTab: SummaryTab = "decisions";
   let savedScroll: number | null = null;
   let lastState: State | undefined;
-  let lastNow = 0;
-  let lastUnknowns: UnknownActionRow[] | undefined;
   let lastSummary: ChatSummary | undefined;
+  let lastDrawerKey = "";
+  const decisionNodes = new Map<string, { sig: string; node: HTMLElement }>();
+  const checkingNodes = new Map<string, { sig: string; node: HTMLElement }>();
+
+  function patchNodes(host: HTMLElement, next: HTMLElement[]) {
+    if (typeof host.insertBefore === "function" && host.childNodes && typeof host.childNodes.item === "function") {
+      const keep = new Set<Node>(next);
+      for (const existing of Array.from(host.childNodes)) {
+        if (!keep.has(existing)) host.removeChild(existing);
+      }
+      for (let i = 0; i < next.length; i++) {
+        const want = next[i];
+        if (host.childNodes[i] !== want) host.insertBefore(want, host.childNodes[i] ?? null);
+      }
+      return;
+    }
+    host.replaceChildren(...next);
+  }
 
   function syncToggleText() {
     toggle.setAttribute("aria-expanded", String(open));
@@ -88,7 +104,7 @@ export function chatSummaryBar(deps: SummaryBarDeps) {
       open = true;
     }
     activeTab = tab ?? defaultTab(lastSummary);
-    tracker.markSeen(lastSummary.decisions.keys);
+    if (activeTab === "decisions") tracker.markSeen(lastSummary.decisions.keys);
     render();
   }
 
@@ -208,7 +224,7 @@ export function chatSummaryBar(deps: SummaryBarDeps) {
       return;
     }
     root.hidden = false;
-    const hasNew = !open && tracker.update(summary.decisions.keys);
+    const hasNew = !(open && activeTab === "decisions") && tracker.update(summary.decisions.keys);
     const makeSeg = (tab: SummaryTab, longKey: "summaryDecisions" | "summaryChecking" | "summaryBackground", shortKey: "summaryDecisionsShort" | "summaryCheckingShort" | "summaryBackgroundShort", count: number, highlight = false) => {
       if (count <= 0) return null;
       const btn = tag(
@@ -261,37 +277,76 @@ export function chatSummaryBar(deps: SummaryBarDeps) {
       }),
     );
 
-    const drawContent = (): Kid[] => {
-      if (activeTab === "decisions") {
-        if (!summary.decisions.items.length) return [note(t("summaryEmptyTab"))];
-        return summary.decisions.items.map(entry => renderDecision(s, paired, entry));
-      }
-      if (activeTab === "checking") {
-        const kids: Kid[] = summary.checking.items.map(item => unknownActionCard(item, onUnknownChanged));
-        if (summary.checking.quiet.length) {
-          kids.push(
-            tag("details", "summary-quiet", {},
-              tag("summary", "", {}, t("unknownQuietToggle", String(summary.checking.quiet.length))),
-              tag("div", "summary-quiet-list", {}, ...summary.checking.quiet.map(item => unknownActionCard(item, onUnknownChanged))),
-            ),
-          );
-        }
-        return kids.length ? kids : [note(t("summaryEmptyTab"))];
-      }
-      const rows: Kid[] = summary.background.items.map(item => {
-        const tail: Kid = item.cancelRef
-          ? button(t("cancel"), () => post("cancel", { ref: item.cancelRef }), { icon: "x", danger: true, small: true })
-          : note(item.label);
-        if (item.path) return row(item.title, () => { close(); go(item.path!); }, tail, icon(item.icon, 15));
-        return tag("div", "desk-row summary-static-row", {}, icon(item.icon, 15), tag("span", "cut", {}, item.title), spacer(), tail);
-      });
-      if (summary.background.queued > 0) {
-        rows.push(row(t("queuedMore", String(summary.background.queued)), () => { close(); go("issues"); }, note(t("board")), icon("columns-3", 15)));
-      }
-      return rows.length ? rows : [note(t("summaryEmptyTab"))];
-    };
+    const drawerKey = activeTab === "decisions"
+      ? JSON.stringify([activeTab, summary.decisions.items, s.real, paired, !!s.subjectsVersion])
+      : activeTab === "checking"
+        ? JSON.stringify([activeTab, summary.checking])
+        : JSON.stringify([activeTab, summary.background]);
+    if (drawerKey === lastDrawerKey) return;
+    lastDrawerKey = drawerKey;
 
-    paint(drawerBody, [activeTab, summary.decisions.items, summary.checking, summary.background, s.real, paired, !!s.subjectsVersion], drawContent);
+    if (activeTab === "decisions") {
+      if (!summary.decisions.items.length) {
+        decisionNodes.clear();
+        drawerBody.replaceChildren(note(t("summaryEmptyTab")));
+        return;
+      }
+      const nextKeys = new Set<string>();
+      const nodes: HTMLElement[] = [];
+      for (const entry of summary.decisions.items) {
+        const sig = JSON.stringify([entry, s.real, paired, !!s.subjectsVersion]);
+        nextKeys.add(entry.key);
+        const cached = decisionNodes.get(entry.key);
+        if (cached && cached.sig === sig) {
+          nodes.push(cached.node);
+        } else {
+          const node = renderDecision(s, paired, entry);
+          decisionNodes.set(entry.key, { sig, node });
+          nodes.push(node);
+        }
+      }
+      for (const key of [...decisionNodes.keys()]) if (!nextKeys.has(key)) decisionNodes.delete(key);
+      patchNodes(drawerBody, nodes);
+      return;
+    }
+
+    if (activeTab === "checking") {
+      const nextKeys = new Set<string>();
+      const reuseUnknown = (item: MergedUnknownAction) => {
+        const sig = JSON.stringify(item);
+        nextKeys.add(item.ref);
+        const cached = checkingNodes.get(item.ref);
+        if (cached && cached.sig === sig) return cached.node;
+        const node = unknownActionCard(item, onUnknownChanged);
+        checkingNodes.set(item.ref, { sig, node });
+        return node;
+      };
+      const kids: HTMLElement[] = summary.checking.items.map(reuseUnknown);
+      if (summary.checking.quiet.length) {
+        kids.push(
+          tag("details", "summary-quiet", {},
+            tag("summary", "", {}, t("unknownQuietToggle", String(summary.checking.quiet.length))),
+            tag("div", "summary-quiet-list", {}, ...summary.checking.quiet.map(reuseUnknown)),
+          ),
+        );
+      }
+      for (const key of [...checkingNodes.keys()]) if (!nextKeys.has(key)) checkingNodes.delete(key);
+      if (kids.length) patchNodes(drawerBody, kids);
+      else drawerBody.replaceChildren(note(t("summaryEmptyTab")));
+      return;
+    }
+
+    const rows: HTMLElement[] = summary.background.items.map(item => {
+      const tail: Kid = item.cancelRef
+        ? button(t("cancel"), () => post("cancel", { ref: item.cancelRef }), { icon: "x", danger: true, small: true })
+        : note(item.label);
+      if (item.path) return row(item.title, () => { close(); go(item.path!); }, tail, icon(item.icon, 15));
+      return tag("div", "desk-row summary-static-row", {}, icon(item.icon, 15), tag("span", "cut", {}, item.title), spacer(), tail);
+    });
+    if (summary.background.queued > 0) {
+      rows.push(row(t("queuedMore", String(summary.background.queued)), () => { close(); go("issues"); }, note(t("board")), icon("columns-3", 15)));
+    }
+    drawerBody.replaceChildren(...(rows.length ? rows : [note(t("summaryEmptyTab"))]));
   }
 
   function render() {
@@ -300,6 +355,9 @@ export function chatSummaryBar(deps: SummaryBarDeps) {
   }
 
   localize(() => {
+    lastDrawerKey = "";
+    decisionNodes.clear();
+    checkingNodes.clear();
     if (lastState) render();
     else syncToggleText();
   });
@@ -311,11 +369,9 @@ export function chatSummaryBar(deps: SummaryBarDeps) {
     close,
     show(s: State, now: number, unknownRows?: UnknownActionRow[]) {
       lastState = s;
-      lastNow = now;
-      lastUnknowns = unknownRows;
       lastSummary = summarizeChat(s, now, unknownRows);
       if (lastSummary.empty && open) close();
-      else if (open) tracker.markSeen(lastSummary.decisions.keys);
+      else if (open && activeTab === "decisions") tracker.markSeen(lastSummary.decisions.keys);
       render();
     },
   };

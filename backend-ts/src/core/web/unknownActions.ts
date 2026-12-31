@@ -76,6 +76,99 @@ export async function fetchUnknownActions(): Promise<UnknownActionRow[] | undefi
   }
 }
 
+/** 网页与桌面工作台共用的未知回执加载器：单调序号防同键竞态、失败自动重试、核销后绝不保留旧项。 */
+export function unknownActionsLoader(
+  onChange: () => void,
+  fetcher: () => Promise<UnknownActionRow[] | undefined> = fetchUnknownActions,
+  retryMs = 2000,
+) {
+  let seq = 0;
+  let loadedKey = "";
+  let inFlightKey = "";
+  let lastLiveRefs = new Set<string>();
+  let rows: UnknownActionRow[] | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let latestState: State | undefined;
+
+  function clearRetry() {
+    if (retryTimer !== undefined) {
+      if (typeof clearTimeout === "function") clearTimeout(retryTimer);
+      retryTimer = undefined;
+    }
+  }
+
+  function startFetch(key: string, liveRefs: Set<string>) {
+    clearRetry();
+    inFlightKey = key;
+    const mine = ++seq;
+    let pending: Promise<UnknownActionRow[] | undefined>;
+    try {
+      pending = Promise.resolve(fetcher());
+    } catch {
+      pending = Promise.resolve(undefined);
+    }
+    void pending.catch(() => undefined).then(next => {
+      if (mine !== seq) return;
+      inFlightKey = "";
+      if (next === undefined) {
+        if (loadedKey !== key && rows) {
+          const kept = rows.filter(row => liveRefs.has(row.ref));
+          rows = kept.length ? kept : undefined;
+        }
+        clearRetry();
+        if (retryMs > 0 && typeof setTimeout === "function") {
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            if (latestState) sync(latestState, false);
+          }, retryMs);
+        }
+        onChange();
+        return;
+      }
+      loadedKey = key;
+      rows = next;
+      onChange();
+    });
+  }
+
+  function sync(s: State | undefined, force = false) {
+    latestState = s;
+    if (!s?.subjectsVersion) {
+      clearRetry();
+      seq++;
+      loadedKey = "";
+      inFlightKey = "";
+      lastLiveRefs = new Set();
+      rows = undefined;
+      return;
+    }
+    const unclear = s.waiting.filter(w => w.kind === "unclear").map(w => w.ref);
+    const liveRefs = new Set(unclear);
+    const key = `${s.subjectsVersion}:${unclear.join(",")}`;
+    if (rows) {
+      const vanished = [...lastLiveRefs].some(ref => !liveRefs.has(ref));
+      if (vanished || (loadedKey && loadedKey !== key)) {
+        const kept = rows.filter(row => liveRefs.has(row.ref));
+        rows = kept.length ? kept : undefined;
+      }
+    }
+    lastLiveRefs = liveRefs;
+    if (!force && (loadedKey === key || inFlightKey === key)) return;
+    startFetch(key, liveRefs);
+  }
+
+  return {
+    get rows() { return rows; },
+    sync,
+    dispose() {
+      clearRetry();
+      seq++;
+      inFlightKey = "";
+      latestState = undefined;
+    },
+  };
+}
+
 export async function ackUnknownAction(
   subjectKey: string,
   version: string,

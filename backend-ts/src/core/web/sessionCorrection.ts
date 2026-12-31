@@ -103,7 +103,8 @@ export function sessionCorrectionsPanel(go: (path: string) => void) {
           status.textContent = subjectError(error);
         }
       }, { small: true });
-      const openTodo = row.todoId ? button(t("watchOpen"), async () => go(`followup/${row.todoId}`), { small: true }) : null;
+      // 委托会话生成的是普通待办（非 watch），跳首页定位到 T<id>，避免打开 watch 专用页 404。
+      const openTodo = row.todoId ? button(t("watchOpen"), async () => go(`focus/T${row.todoId}`), { small: true }) : null;
       return tag("div", "lab-correction-row", {},
         tag("div", "lab-correction-main", {},
           tag("span", "lab-row-title", {}, row.title || row.subjectKey),
