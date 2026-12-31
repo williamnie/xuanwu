@@ -83,7 +83,9 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
   const active = new Map<string, Fact>();
   const chats = new Map<string, Event[]>();
   const receipts = new Map<string, { current: Event[]; previous: Event[] }>();
-  const blockedReceipts = new Set<string>();
+  const blockedReceipts = new Set(s.obligations.flatMap(o => o.evidence)
+    .filter(e => e.kind === "receipt" && !byKey.has(key(e))).map(objectKey));
+  if (blockedReceipts.size) missing.add("缺少已关联的回执记录，请先对账");
   const linkedReceipts = new Set<string>();
   const reconcile: Address[] = [];
   let unknownTarget = false;
@@ -113,11 +115,9 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
     if (evidence.kind === "receipt") {
       const object = objectKey(evidence);
       const revisions = receipts.get(object) ?? { current: [], previous: [] };
-      if (status !== "superseded") revisions.current.push(event);
-      else if (retained.has(id) && (!f || f.unavailable || (f.kind === "receipt" && f.state === "unknown"))) {
-        // 旧待核引用只参与身份比对，不能当作生效中的回执或发送结果。
-        revisions.previous.push(event);
-      }
+      // 首轮可能只引用新版。旧修订始终参与同一原件的身份比对，不参与终局判断。
+      if (status === "superseded") revisions.previous.push(event);
+      else revisions.current.push(event);
       receipts.set(object, revisions);
     }
     if (status === "superseded") continue;
@@ -139,10 +139,12 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
   // 回执的修订号不表示先后。先核对同一原件的身份，再按发送动作判断终局。
   for (const [object, { current, previous }] of receipts) {
     const revisions = [...current, ...previous];
-    if (!revisions.some(({ evidence: e }) => seen.has(key(e)) || retained.has(key(e)) || active.has(key(e)))) continue;
+    if (!blockedReceipts.has(object)
+      && !revisions.some(({ evidence: e }) => seen.has(key(e)) || retained.has(key(e)) || active.has(key(e)))) continue;
     const group = revisions.map(({ evidence }) => originals.get(key(evidence)))
       .filter((f): f is Receipt => f?.kind === "receipt" && !f.unavailable);
-    if (!current.length || group.length !== revisions.length || group.some(f => !f.actionRef.trim() || !f.actorKey.trim() || !f.ref.trim())
+    if (!current.length || blockedReceipts.has(object) || group.length !== revisions.length
+      || group.some(f => !f.actionRef.trim() || !f.actorKey.trim() || !f.ref.trim())
       || new Set(group.map(receiptIdentity)).size !== 1) {
       blockedReceipts.add(object);
       if (!group.length) unknownTarget = true;
@@ -153,8 +155,11 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
       }
       continue;
     }
-    for (const { evidence } of previous) linkedReceipts.add(key(evidence));
-    for (const f of group) if (byKey.get(key(f))?.status !== "superseded") active.set(key(f), f);
+    const live = group.filter(f => byKey.get(key(f))?.status !== "superseded");
+    for (const f of live) active.set(key(f), f);
+    if (live.some(f => f.state === "sent")) {
+      for (const { evidence } of previous) linkedReceipts.add(key(evidence));
+    }
   }
 
   // 同一次动作的终局优先于迟到的进度。其他动作成功不代表这一笔已对账。
@@ -216,6 +221,13 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
     event: (e: Evidence) => byKey.get(key(e)),
     receiptRevisions: (e: Evidence) => active.has(key(e)) || linkedReceipts.has(key(e))
       ? receipts.get(objectKey(e))?.current ?? [] : [],
+    blockedRevisions(refs: readonly Evidence[]) {
+      const objects = new Set(refs.filter(e => e.kind === "receipt").map(objectKey));
+      return [...objects].flatMap(id => {
+        const group = receipts.get(id);
+        return group && blockedReceipts.has(id) ? [...group.previous, ...group.current] : [];
+      });
+    },
     blockedReceipt: (e: Evidence) => blockedReceipts.has(objectKey(e)),
     reconcile: (target: Address) => reconcile.push(target),
     needsReconciliation: (o: Obligation) => unknownTarget || reconcile.some(a => sameTarget(a, o.beneficiary))

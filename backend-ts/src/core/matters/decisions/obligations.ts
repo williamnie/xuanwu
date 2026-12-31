@@ -21,6 +21,10 @@ function noticeBasis(rev: number, seq: number, e: Evidence) {
   return `第 ${rev} 版的通知依据是第 ${seq} 条事件${part}`;
 }
 
+function pendingReceiptBasis(rev: number, seq: number) {
+  return `第 ${rev} 版的通知回执待核对，见第 ${seq} 条事件`;
+}
+
 function isNotice(f: Fact, target: Address, rev: number) {
   return outgoing(f, target) || (f.kind === "receipt" && f.rev === rev && f.state === "sent"
     && !!f.actionRef.trim() && sameTarget(f.target, target));
@@ -104,12 +108,19 @@ function reviewNotices(
   }
   // 用途在撤回后仍可回放；是否已通知只认本轮能重核的原件。
   const notifications = new Set<string>();
+  const pending = new Map<string, Evidence>();
+  const verified = new Set<string>();
   let notified = false;
   for (const e of candidates.values()) {
     const f = m.notification(e);
     const event = m.event(e);
     if (!event) continue;
-    if (previousNotices.has(reference(e))) notifications.add(noticeBasis(rev, event.seq, e));
+    // 只记住 notify 明确指向的修订。原件补齐后仍须通过身份、版本、时序和 sent 核验。
+    if (e.kind === "receipt") {
+      if (m.blockedReceipt(e) || previousNotices.has(reference(e))) pending.set(key(e), e);
+    } else if (previousNotices.has(reference(e))) {
+      notifications.add(noticeBasis(rev, event.seq, e));
+    }
     if (!f || f.occurredAt < requestedAt) continue;
     if (f.kind === "receipt" && f.rev === rev && !sameTarget(f.target, target)) {
       m.reconcile(target);
@@ -118,7 +129,7 @@ function reviewNotices(
     }
     if (f.kind === "receipt" && f.rev === rev && f.state === "unknown") {
       evidence.set(reference(e), e);
-      notifications.add(noticeBasis(rev, event.seq, e));
+      pending.set(key(e), e);
       continue;
     }
     if (!isNotice(f, target, rev)) continue;
@@ -132,9 +143,16 @@ function reviewNotices(
     if (Number.isFinite(resultAt)) m.unread.delete(event.seq);
     else m.hold(e, "已有通知记录，请等验收后核对通知和交付的发生时间");
     if (f.occurredAt < resultAt) continue;
+    if (f.kind === "receipt") verified.add(key(e));
     evidence.set(reference(e), e);
     notifications.add(noticeBasis(rev, event.seq, e));
     notified = true;
+  }
+  for (const e of pending.values()) {
+    if (m.receiptRevisions(e).some(r => verified.has(key(r.evidence)))) continue;
+    const event = m.event(e);
+    if (event) notifications.add(pendingReceiptBasis(rev, event.seq));
+    m.reconcile(target);
   }
   return { notified, conclusion: [...notifications].sort().join("\n") };
 }
@@ -149,9 +167,10 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
   }
   const requestedAt = request.occurredAt;
   const evidence = new Map(old.evidence.map(e => [reference(e), e]));
-  // 异常组能读到的收件人可能与这项责任不符。只留对账引用，不给它通知用途。
-  for (const change of changes) {
-    for (const e of change.evidence) if (m.blockedReceipt(e)) evidence.set(reference(e), e);
+  // 异常组的每个修订都要能回查身份。关联引用本身不代表通知用途。
+  const refs = [...old.evidence, ...changes.flatMap(c => c.evidence)];
+  for (const { evidence: e } of m.blockedRevisions(refs)) {
+    evidence.set(reference(e), e);
   }
   function proposed(...kinds: Change["proposal"][]) {
     return changes.filter(c => kinds.includes(c.proposal)).flatMap(c => c.evidence);
@@ -170,7 +189,11 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
   const previousNotices = new Map<string, Evidence>();
   for (const e of old.evidence) {
     const event = m.event(e);
-    if (event && bases.has(noticeBasis(s.rev, event.seq, e))) previousNotices.set(reference(e), e);
+    if (!event) continue;
+    if (bases.has(noticeBasis(s.rev, event.seq, e))
+      || (e.kind === "receipt" && bases.has(pendingReceiptBasis(s.rev, event.seq)))) {
+      previousNotices.set(reference(e), e);
+    }
   }
   const responses = accept([...old.evidence.filter(e => !previousNotices.has(reference(e))), ...proposed("promise", "respond")],
     f => outgoing(f, target));
