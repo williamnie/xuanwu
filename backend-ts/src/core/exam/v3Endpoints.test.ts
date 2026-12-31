@@ -50,6 +50,7 @@ test("R30 手动处理未知动作不伪造成功，另一端旧版本不能覆�
     const [row] = await rows();
     const before = subjectsOf(lab.core).snapshotVersion;
     expect(row).toMatchObject({ subjectKey: "action:A" + id, disposition: "open" });
+    expect(row.title).toContain("张三");
     expect(row.title).not.toContain("待核实的正文");
     const body = { op: "ackUnknown", subjectKey: row.subjectKey, version: row.version, requestId: "handled-001", reason: "handled" };
     expect((await writeSubject(lab.core, body, owner)).status).toBe(200);
