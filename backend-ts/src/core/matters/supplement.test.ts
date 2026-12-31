@@ -54,7 +54,7 @@ test("R17 首封委托补录材料只关联原任务，保留复查时间、范�
   const n=await x.receive("附图里的 Safari 上传按钮是灰色。");
   markFirstRequests(x.core,n.mail,[n.sourceId]);
   const before=x.state();
-  expect(await x.supplement(n.sourceId)).toContain("补充");
+  expect(await x.supplement(n.sourceId)).toContain("已补充原件");
   expect(x.state()).toEqual(before);
   expect(x.db.get("select analysis from source_events where id=?",n.sourceId)?.analysis).toBe("attached");
   expect(x.db.get("select status from matter_events where source_id=?",n.sourceId)?.status).toBe("processed");
@@ -70,16 +70,16 @@ test("同一原件两项责任不猜对象，明确指定后只记到该项，�
   const n=await x.receive("上传按钮在窄屏变灰");
   expect(await x.supplement(n.sourceId)).toContain("没做");
   expect(await x.supplement(n.sourceId,{obligationId:"错误编号"})).toContain("没做");
-  expect(await x.supplement(n.sourceId,{obligationId:x.oid})).toContain("补充");
+  expect(await x.supplement(n.sourceId,{obligationId:x.oid})).toContain("已补充原件");
   const next=await x.receive("补一张复现截图",{replyTo:evidence(n.f)});
-  expect(await x.supplement(next.sourceId,{obligationId:x.oid})).toContain("补充");
+  expect(await x.supplement(next.sourceId,{obligationId:x.oid})).toContain("已补充原件");
 });
 
 test("本人直接补充观察结果，不能被认成新承诺或已交付",async()=>{
   const x=await setup();
   const n=await x.receive("我这边也复现了",{origin:"owner"});
   const before=x.state();
-  expect(await x.supplement(n.sourceId)).toContain("补充");
+  expect(await x.supplement(n.sourceId)).toContain("已补充原件");
   expect(x.state()).toEqual(before);
 });
 
@@ -135,7 +135,7 @@ test("不能拿同一账号绕过未定范围或接手新承诺 "+kind,async()=>
 test("补料里的历史时间不能当成改期，真正改期不能藏在第二个分句",async()=>{
   const x=await setup();
   const n=await x.receive("今天上午 10:15 已复现，附日志。");
-  expect(await x.supplement(n.sourceId)).toContain("补充");
+  expect(await x.supplement(n.sourceId)).toContain("已补充原件");
   const next=await x.receive("补充截图。改到明天下午。",{segments:[{id:"a",text:"补充截图。"},{id:"b",text:"改到明天下午。"}]});
   expect(await x.supplement(next.sourceId,{segmentId:"a"})).toContain("没做");
 });
