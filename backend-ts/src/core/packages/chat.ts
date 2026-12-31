@@ -1,3 +1,5 @@
+import { currentLogin } from "../perception/chat/identity.ts";
+import { catchUp } from "../perception/chat/catchUp.ts";
 import { chatRelay } from "../perception/chat/relay.ts";
 import { chinese, fixed } from "../words.ts";
 import { Database, type SQLQueryBindings } from "bun:sqlite";
@@ -65,7 +67,6 @@ const FOLLOW = 2 * DAY;
 const KNOWN = 7 * DAY;
 /** 主人连着发的几句，隔这么久以内算一次回话。 */
 const ONE_REPLY = 3 * MINUTE;
-const SLACK = MINUTE;
 const MAX_TEXT = 2000;
 const KINDS: Record<string, string> = { image: "图片", video: "视频", audio: "语音", file: "文件" };
 /** 这些名字是程序用来标别的东西的，外面的人叫这个也不能照写。 */
@@ -101,8 +102,7 @@ export function chatPackage(options: Options): Package {
   const timers = new Map<number, { timer: ReturnType<typeof setTimeout>; since: number }>();
 
   // —— 会话和人 ——
-
-  const find = (ref: unknown) => get<Chat>("select * from chats where ref=?", String(ref ?? "").trim());
+  const find = (ref: unknown) => !available() ? undefined : get<Chat>("select * from chats where ref=?", String(ref ?? "").trim());
   const targetOf = (chat: Chat): Target => ({ ...chat, target: chat.target ? JSON.parse(chat.target) as Record<string, unknown> : null });
   const titleOf = (chat: Chat) => chat.label || "还不知道名字";
   /** 群名写在后面；单聊是谁，信上已经有名字了。 */
@@ -133,7 +133,7 @@ export function chatPackage(options: Options): Package {
     asking.add(key);
     try {
       const got = await link.person(key).catch(() => undefined);
-      if (!deliver) return;
+      if (!available()) return;
       // 这次没查到，以前查到过的留着。
       const keep = (id: string, entry: DirectoryEntry | null | undefined) => run("insert into directory values (?,?,?) on conflict(key) do update set entry=coalesce(excluded.entry,entry), at=excluded.at", id, entry ? JSON.stringify(entry) : null, clock.now());
       if (got?.ok && got.self) keep("self", got.self);
@@ -142,6 +142,7 @@ export function chatPackage(options: Options): Package {
   }
   const TIES = { reports_to_you: "汇报给主人", your_manager: "主人的主管", same_department: "跟主人同部门", other_department: "跟主人不同部门", "": "" };
   function person({ sender }: { sender: string }): string[] {
+    if (!available()) return [];
     const one = sender.startsWith(`${plugin}:`) ? entryOf(sender.slice(plugin.length + 1)) : undefined;
     if (!one) return [];
     const parts = [one.title, one.departments.map(part => part.name).filter(Boolean).join("、")].map(text => clean(text, 80)).filter(Boolean);
@@ -158,6 +159,10 @@ export function chatPackage(options: Options): Package {
     const c = get<Chat>("select * from chats where id=?", id);
     return !!c && !muted(c) && !["excluded", "context_only"].includes(tierOf(c, sender, label));
   });
+  const prior = relay.priorAccounts();
+  let bound = meta("matter-account") ?? prior[0];
+  const available = () => !!deliver && prior.length <= 1 && (!bound || bound === watchAccount);
+  const mismatch = "聊天账号与原记录对不上，已暂停收发。请登录原账号后重新连接";
   const actorOf = (account: string, sender: string) => sourceKeyOf(`${plugin}-person`, account, sender);
   function observedLine(line: SourceEventLine, chat: Chat, account: string): WatchRecord | undefined {
     if (line.is_self || line.truncated || line.hints.truncated || /^name:/.test(line.sender.key) ||
@@ -209,7 +214,6 @@ export function chatPackage(options: Options): Package {
   }
 
   // —— 收 ——
-
   /** 记下一条。live 刚推来的；gap 断线后补的，只有 since 以后的才算新；look 翻出来的，不算新来信。 */
   function take(line: SourceEventLine, from: "live" | "gap" | "look", since = 0, account?: string): void {
     const at = Date.parse(line.occurred_at);
@@ -244,11 +248,12 @@ export function chatPackage(options: Options): Package {
     }
     const given = from === "look" ? HISTORY_ONLY : waits ? 0 : 1;
     // 历史可能缺发送账号或 @ 信息。正式到达时整条更新，保留本地消息编号。
-    run(`insert into messages (chat,source,sender,name,mine,body,at,files,call,given) values (?,?,?,?,?,?,?,?,?,?)
+    const write = () => run(`insert into messages (chat,source,sender,name,mine,body,at,files,call,given) values (?,?,?,?,?,?,?,?,?,?)
       on conflict(source) do update set chat=excluded.chat, sender=excluded.sender, name=excluded.name, mine=excluded.mine,
       body=excluded.body, at=excluded.at, files=excluded.files, call=excluded.call, given=excluded.given where messages.given=?`, chat.id, line.id, sender, mine ? "" : nameOf(sender, line.sender.name), mine, line.text, at,
       JSON.stringify((line.attachments ?? []).map(file => ({ ...file, name: clean(file.name, 60) }))), called, given, HISTORY_ONLY);
-    if (fresh && !["excluded", "context_only"].includes(tier) && relay.record(line, chat, clock.now()) && waits) {
+    const fast = fresh && !["excluded", "context_only"].includes(tier) ? relay.record(line, chat, clock.now(), write) : write();
+    if (fast && waits) {
       clearTimeout(timers.get(chat.id)?.timer); timers.delete(chat.id); hand(chat.id); return;
     }
     if (waits || get("select 1 from messages where chat=? and given=0 and call>0 and sender=?", chat.id, sender)) settle(chat);
@@ -268,7 +273,8 @@ export function chatPackage(options: Options): Package {
   }
 
   function hand(id: number): void {
-    if (!deliver) return; // 关着，下次开机再送
+    if (watchAccount && relay.pending(id)) relay.recover(watchAccount, clock.now());
+    if (!deliver || !available() || relay.pending(id)) return; // 未核对原账号和引用时不送，下次重连再查。
     const chat = get<Chat>("select * from chats where id=?", id)!;
     const rows = all<Said>("select * from messages where chat=? and given=0 order by at, id", id);
     if (!rows.length) return;
@@ -285,7 +291,7 @@ export function chatPackage(options: Options): Package {
       const files = words.flatMap(filesIn);
       const others = chat.type === "group" ? get<{ n: number }>("select count(*) n from messages where chat=? and at>? and at<=? and not (sender=? and at>=?)", id, Math.max(chat.told_at, last.at - DAY), last.at, sender, first.at)!.n : 0;
       deliver({
-        sourceRefs: relay.refs(words), who: "other", name: last.name, sender: sender.startsWith("name:") ? undefined : `${plugin}:${sender}`, channel: channelOf(chat), saidAt: last.at, key: `${plugin}:${last.source}`,
+        sourceRefs: relay.refs([...words, ...replies]), who: "other", name: last.name, sender: sender.startsWith("name:") ? undefined : `${plugin}:${sender}`, channel: channelOf(chat), saidAt: last.at, key: `${plugin}:${last.source}`,
         body: words.length > 1 ? words.map(row => `${hm(row.at)} ${row.body}`).join("\n") : last.body,
         note: [chat.type !== "group" ? "" : words.some(row => row.call === 1) ? "群里@了主人" : "没有@主人，主人说过这个群要看", quote ? `${replies.at(-1)!.at >= last.at ? "主人看到后自己已经回了他（是说给对方听的）" : "主人自己在这里也说了话，是说给对方听的"}：${quote}` : "", files.length ? `带了附件，要看用 ${plugin}_file 取：${files.join("、")}` : "",
           others ? `这个群里还有 ${others} 条别的消息，要看用 ${plugin}_read 翻` : ""].filter(Boolean).join("；") || undefined,
@@ -303,50 +309,23 @@ export function chatPackage(options: Options): Package {
   // —— 断线后补 ——
 
   let filling = false, drops = 0;
-  const PAGE = 100;
-  /** 翻一个会话从 from 到 to 的消息，一页装不下就接着往前翻。返回翻不了的原因。 */
-  async function older(chat: Chat, from: number, to: number): Promise<string | undefined> {
-    for (let page = 0, end = to; page < 10; page++) {
-      const got = await link.history(targetOf(chat), from, end, PAGE).catch((error: unknown) => ({ lines: [], error: String(error) }));
-      if (!deliver) return undefined;
-      for (const line of got.lines) take(line, "gap", from);
-      if (got.error) return got.error;
-      const first = Date.parse(got.lines[0]?.occurred_at ?? "");
-      // 撤回的、空的不给，所以差几条也可能还有。
-      if (got.lines.length < PAGE * 0.8 || !(first + 1 < end)) return undefined;
-      end = first + 1;
-    }
-    return "太多了，只补了最近的";
-  }
-  /** 从断开那一刻补到现在。断开前一周有动静的会话挨个翻，翻不到的再试两次，还不行就说出来。 */
-  async function fill(): Promise<void> {
-    const from = Number(meta("gap"));
-    if (!from || filling) return;
+  async function fill() {
+    if (filling || !available()) return;
+    const generation = drops, account = watchAccount;
     filling = true;
-    const to = clock.now(), seen = drops;
     try {
-      if (!meta("self")) { const got = await link.person("self").catch(() => undefined); if (got?.ok && got.self?.name) setMeta("self", got.self.name); }
-      let left = all<Chat>("select * from chats where last_at>=? and target is not null order by last_at desc limit 50", from - 7 * DAY);
-      left = left.filter(chat => tierOf(chat) !== "excluded");
-      const tried = left;
-      for (let round = 0; left.length && round < 3; round++) {
-        if (round) await Bun.sleep(options.backoff?.[0] ?? 30_000 * round);
-        const failed: Chat[] = [];
-        for (const chat of left) {
-          if (await older(chat, from - SLACK, to + SLACK)) failed.push(chat);
-          if (!deliver) return;
-        }
-        left = failed;
-      }
-      // 有的群一直没有权限翻，说过一次就不再说，翻得了了再重新算。
-      const known = new Set(all<{ id: number }>("select id from chats where lost=1").map(row => row.id));
-      for (const chat of tried) run("update chats set lost=? where id=?", left.includes(chat) ? 1 : 0, chat.id);
-      const news = left.filter(chat => !known.has(chat.id));
-      if (news.length) deliver?.({ who: "feed", name, channel: name, key: `${plugin}:gap:${from}`, body: `${name}断过一阵，${stamp(from)} 到 ${stamp(to)} 之间，这几个会话的消息没补全：${news.map(chat => `${chat.ref} ${titleOf(chat)}`).join("、")}` });
-      // 补的时候又断过，剩下那一段接着补。
-      setMeta("gap", drops === seen ? undefined : String(to));
+      await catchUp({
+        clock, plugin, name, retry: options.backoff?.[0], history: link.history, targetOf, account, take, meta, setMeta,
+        current: () => available() && drops === generation && account === watchAccount,
+        async self() { const got = await link.person("self").catch(() => undefined); return got?.ok ? got.self?.name : undefined; },
+        list: from => all<Chat>("select * from chats where last_at>=? and target is not null order by last_at desc limit 50", from)
+          .filter(chat => tierOf(chat) !== "excluded"),
+        known: () => all<{ id: number }>("select id from chats where lost=1").map(row => row.id),
+        lost: (id, value) => run("update chats set lost=? where id=?", value, id),
+        tell: (body, key) => deliver?.({ who: "feed", name, channel: name, key, body }),
+      });
     } finally { filling = false; }
-    if (drops !== seen && state === "连着") void fill();
+    if (drops !== generation && state === "连着") void fill();
   }
   /** 第一次接上：老玄武认识的会话接过来，消息从它读到的地方接着。 */
   function takeOver(): void {
@@ -379,7 +358,10 @@ export function chatPackage(options: Options): Package {
   /** 看到 mark 那条以后，这个会话里又多了什么要紧的。比编号不比钟：两边的钟会差几秒，翻出来的旧消息也会拿到新编号。 */
   async function since(chat: Chat, mark: number): Promise<string | undefined> {
     const last = get<{ at: number | null }>("select max(at) at from messages where chat=? and id<=?", chat.id, mark)?.at ?? 0;
+    const generation = drops;
+    if (!await currentLogin(plugin, bound) || !available()) return mismatch;
     const got = await link.history(targetOf(chat), (last || clock.now()) - MINUTE, clock.now() + MINUTE).catch(() => ({ lines: [] }));
+    if (!available() || generation !== drops) return mismatch;
     for (const line of got.lines) take(line, "look");
     const news = all<Said>("select * from messages where chat=? and id>? and at>=? and mine<2 order by at, id", chat.id, mark, last);
     if (news.some(row => row.mine === 1)) return "主人自己在那边说了话，多半已经回过了";
@@ -402,7 +384,7 @@ export function chatPackage(options: Options): Package {
     // 编号写在群名前面，群名里写什么都冒充不了。
     replyTo: (mail, text) => { const ref = mail.channel.startsWith(name) && /^(?:单聊|群)\d+/.exec(mail.channel.slice(name.length))?.[0]; return ref && find(ref) ? { chat: ref, text } : undefined; },
     replyContext(mail) {
-      if (mail.who !== "other" || !mail.key?.startsWith(`${plugin}:`) || !mail.sender) return;
+      if (!available() || mail.who !== "other" || !mail.key?.startsWith(`${plugin}:`) || !mail.sender) return;
       const origin = get<Said>("select * from messages where source=? and mine=0 and given=1", mail.key.slice(plugin.length + 1));
       if (!origin || origin.at !== mail.said_at || origin.sender.startsWith("name:") || mail.sender !== `${plugin}:${origin.sender}`) return;
       const chat = get<Chat>("select * from chats where id=?", origin.chat);
@@ -438,7 +420,7 @@ export function chatPackage(options: Options): Package {
       const target = JSON.parse(to.target) as Record<string, unknown>, key = `${meta("salt")}-${id}`;
       let got = await link.send(key, target, text);
       // 说没发出去，也可能是发出去了没听到回音。同一个编号再试一次，对面认得，不会发两遍。
-      if (!feishu && got.kind === "failed") got = await link.send(key, target, text);
+      if (!feishu && got.kind === "failed" && await currentLogin(plugin, bound) && available()) got = await link.send(key, target, text);
       if (got.kind === "unknown") throw new Error(got.reason);
       if (got.kind === "failed") return { ok: false, text: got.reason };
       const ref = got.providerMessageRef;
@@ -455,11 +437,11 @@ export function chatPackage(options: Options): Package {
     async check(id) {
       const row = get<{ chat: number; body: string; at: number; source: string | null }>("select * from sent where action=?", id);
       if (row?.source && meta(`receipt:${id}`) === row.source) return "done";
-      if (!row || feishu) return "unknown";
+      if (!row || feishu || !available() || !await currentLogin(plugin, bound) || !available()) return "unknown";
       // 钉钉能查到毫秒级发信时间。只认原会话里本人在那一刻发的唯一一条原文，不能复用别的动作的回执。
       const got = await link.history(targetOf(get<Chat>("select * from chats where id=?", row.chat)!), row.at - MINUTE, row.at + MINUTE);
       const matches = got.lines.filter(line => line.is_self && Date.parse(line.occurred_at) === row.at && line.text === row.body);
-      if (got.error || matches.length !== 1 || get("select 1 from sent where action!=? and (source=? or (chat=? and at=? and body=?))", id, matches[0].id, row.chat, row.at, row.body)) return "unknown";
+      if (!available() || got.error || matches.length !== 1 || get("select 1 from sent where action!=? and (source=? or (chat=? and at=? and body=?))", id, matches[0].id, row.chat, row.at, row.body)) return "unknown";
       return "done";
     },
   };
@@ -487,6 +469,7 @@ export function chatPackage(options: Options): Package {
       let trouble = "";
       if (chat) {
         const got = await link.history(targetOf(chat), end - 30 * DAY, end + MINUTE).catch((error: unknown) => ({ lines: [], error: String(error) }));
+        if (!available()) return { ok: false, text: mismatch };
         for (const line of got.lines) take(line, "look");
         if (got.error) trouble = `${name}那边没翻到（${got.error}），下面只是本机记下的`;
       }
@@ -546,7 +529,13 @@ export function chatPackage(options: Options): Package {
     open(host) { changed = host.changed; observe = host.observe; relay.connect(host); },
     matterText: relay.text,
     watchSources, person,
-    actions: [send as Action, ...looks, ...(plugin === "dingtalk" ? [dingtalkDocs(options.work)] : [])],
+    actions: [send as Action, ...looks, ...(plugin === "dingtalk" ? [dingtalkDocs(options.work)] : [])].map(action => ({
+      ...action, async run(...args: Parameters<Action["run"]>) {
+        if (!available() || !await currentLogin(plugin, bound) || !available()) return { ok: false, text: mismatch };
+        const result = await action.run(...args);
+        return action.level !== "look" || available() ? result : { ok: false, text: mismatch };
+      },
+    })),
     now: () => ({ label: name, rows: [state] }),
     receive(give) {
       deliver = give;
@@ -556,20 +545,32 @@ export function chatPackage(options: Options): Package {
       // 上次还连着的时候到现在，都算断开。
       const alive = meta("alive");
       if (byHistory && alive && !meta("gap")) setMeta("gap", alive);
-      for (const { chat } of all<{ chat: number }>("select distinct chat from messages where given=0")) settle(get<Chat>("select * from chats where id=?", chat)!);
       let connected = false, told = false;
       const beat = () => { if (byHistory && connected) setMeta("alive", String(clock.now())); };
       const heart = byHistory ? setInterval(beat, 30_000) : undefined;
       let later: ReturnType<typeof setTimeout> | undefined;
+      const identify = (account?: string) => {
+        if (!bound && account) { bound = account; setMeta("matter-account", account); }
+        watchAccount = account;
+        if (available()) return true;
+        watchAccount = undefined;
+        if (connected) drops++;
+        connected = false; state = mismatch; changed?.();
+        return false;
+      };
+      let cursor: string | undefined;
       const unplug = link.listen({
         cursor: () => meta("cursor"),
-        saveCursor: value => setMeta("cursor", value),
-        event: (line, account) => { watchAccount = account; take(line, "live", 0, account); beat(); },
-        label: (key, label) => { run("update chats set label=? where key=?", clean(label), key); },
+        saveCursor: value => { cursor = value; },
+        event: (line, account) => { if (identify(account)) { take(line, "live", 0, account); beat(); } },
+        label: (key, label) => { if (available()) run("update chats set label=? where key=?", clean(label), key); },
         up: account => {
-          watchAccount = account; if (account) relay.recover(account, clock.now());
+          if (!identify(account)) { cursor = undefined; return; }
+          if (account) relay.recover(account, clock.now());
+          if (cursor) { setMeta("cursor", cursor); cursor = undefined; }
           if (connected) return;
           connected = true; state = "连着"; beat(); changed?.();
+          for (const { chat } of all<{ chat: number }>("select distinct chat from messages where given=0")) settle(get<Chat>("select * from chats where id=?", chat)!);
           if (told) deliver?.({ who: "feed", name, channel: name, body: `${name}连上了，收发都好了，之前说的没连上不算数了。` });
           told = false;
           if (!byHistory) return;
@@ -587,7 +588,7 @@ export function chatPackage(options: Options): Package {
         },
       });
       return () => {
-        deliver = undefined;
+        drops++; deliver = undefined; watchAccount = undefined; relay.disconnect();
         clearInterval(heart); clearTimeout(later);
         for (const { timer } of timers.values()) clearTimeout(timer);
         timers.clear();
