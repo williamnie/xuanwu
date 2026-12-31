@@ -404,20 +404,71 @@ for (const version of [1, 2]) test(`R14 v${version} 先脱敏后迁移，无法�
   }
 });
 
-test("v3 交付迁移只认已有一致的事项版本，未归属的旧证据不能靠重投补版本", () => {
+test("恢复后只用库内规范事项编号重放、追加和关联，旧编号仍指向同一件事", () => {
+  const dir = start();
+  for (const [i, id] of [maskedA, maskedB].entries()) {
+    recordFacts(db, [request], { matter: { id, goal: "DEV" + i } });
+    linkMatter(db, id, { ...attempt, entityId: "fixture:" + i });
+  }
+  restore(dir);
+  // 冷启动只读恢复库，不调用 matterKey(原编号)，也不把原编号带入重放。
+  const refs = () => db.all<{ id: string; goal: string }>("select canonical_id as id,goal from matters order by goal");
+  const cold = refs();
+  expect(new Set(cold.map(row => row.id)).size).toBe(2);
+  for (const [i, row] of cold.entries()) {
+    expect(row.id).toMatch(/^matter:v1:[0-9a-f]{64}$/);
+    linkMatter(db, row.id, { ...attempt, entityId: "fixture:" + i });
+    recordFacts(db, [duplicate, response], { matter: row });
+    linkMatter(db, row.id, { ...attempt, entityId: "extra:" + i });
+  }
+  db.close();
+  db = new Store(join(dir, "xuanwu.db"));
+  expect(refs()).toEqual(cold);
+  for (const [i, id] of [maskedA, maskedB].entries()) {
+    recordFacts(db, [response], { matter: { id, goal: "不应改目标" } });
+    linkMatter(db, id, { ...attempt, entityId: "extra:" + i });
+  }
+  expect(db.all("select goal,last_seq from matters order by goal")).toEqual([
+    { goal: "DEV0", last_seq: 2 }, { goal: "DEV1", last_seq: 2 },
+  ]);
+  expect(db.all("select * from matter_links")).toHaveLength(4);
+  expect(db.all("select * from matter_events")).toHaveLength(4);
+  expect(db.all("pragma foreign_key_check")).toEqual([]);
+});
+
+// 对应 582594ab 的 v3 先收 rev=1，重投成 rev=2 才归属，998f7e62 升级时又把 2 回填到了来源。
+// 用这两版实际留下的状态做固定反例，跑考题无需 Git 历史。
+for (const version of [3, 4]) test(`v${version} 历史关联上的版本即使一致也不确权，保留关联、重开待核实`, () => {
   const dir = start();
   if (deployed.kind !== "delivery") throw new Error("缺交付样例");
   const unknown = { ...deployed, nativeId: "ci2", ref: "ci:2" };
-  recordFacts(db, [deployed], { matter });
+  recordFacts(db, [request, deployed], { matter });
   recordFacts(db, [unknown]);
-  if (db.get("select 1 from pragma_table_info('source_events') where name='scope_rev'")) {
-    db.sqlite.run("alter table source_events drop column scope_rev");
+  db.run("update matter_events set status='processed', scope_rev=case when seq=2 then 2 end");
+  db.run("update matters set decided_seq=2");
+  db.run("update source_events set scope_rev=case when native_id='ci1' then 2 end");
+  if (version === 3) {
+    db.sqlite.run(`alter table source_events drop column scope_rev;
+      update matters set id='M1';
+      update matter_events set matter_id='M1';`);
   }
-  db.run("update matter_schema set version=3");
-  db.close();
-  db = new Store(join(dir, "xuanwu.db"));
-  expect(() => recordFacts(db, [{ ...deployed, rev: 2 }], { matter })).toThrow();
-  expect(() => recordFacts(db, [unknown], { matter })).toThrow();
-  expect(recordFacts(db, [deployed], { matter })).toEqual([1]);
-  expect(db.all("select scope_rev from matter_events")).toEqual([{ scope_rev: 1 }]);
+  db.run("update matter_schema set version=?", version);
+  for (let pass = 0; pass < 2; pass++) {
+    db.close();
+    db = new Store(join(dir, "xuanwu.db"));
+    expect(db.all("select native_id,scope_rev from source_events where kind='delivery' order by id")).toEqual([
+      { native_id: "ci1", scope_rev: null }, { native_id: "ci2", scope_rev: null },
+    ]);
+    expect(db.all("select seq,scope_rev,status from matter_events order by seq")).toEqual([
+      { seq: 1, scope_rev: null, status: "processed" }, { seq: 2, scope_rev: null, status: "pending" },
+    ]);
+    expect(db.get("select legacy_scope_rev from matter_events where seq=2")).toEqual({ legacy_scope_rev: 2 });
+    expect(db.get("select last_seq,decided_seq from matters")).toEqual({ last_seq: 2, decided_seq: 1 });
+    for (const rev of [1, 2]) {
+      expect(() => recordFacts(db, [response, { ...deployed, rev }], { matter })).toThrow();
+      expect(() => recordFacts(db, [{ ...unknown, rev }], { matter })).toThrow();
+    }
+    expect(db.all("select * from source_events")).toHaveLength(3);
+    expect(db.all("pragma foreign_key_check")).toEqual([]);
+  }
 });
