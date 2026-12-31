@@ -41,7 +41,7 @@ test("私聊已有调查，主人紧接着答应稍后看，原责任仅标应�
   const x = await setup(), ask = await x.send("版本号与设备不一致",false);
   await x.check(ask.id,"核查设备版本",1);
   const mine = await x.send("我看看",true);
-  const before = x.db.get("select * from todos where id=1");
+  const before = x.db.get("select * from todos where id=1")!;
   expect(await x.track(mine.id,"检查实际版本号")).toContain("T1");
   expect(await x.save(mine.id,"另一个标题")).toContain("T1");
   expect(await x.run("job_research",{task:"再核查一次",todo:"T1"})).toContain("没做");
@@ -103,4 +103,49 @@ test("私聊刚转了话题且没有引用，不拿旧调查套到新的答复",
   expect(await x.track(mine.id,"核查另一台手机")).toContain("已记录");
   expect(await x.save(mine.id,"核对同步")).toContain("T2");
   expect(x.progress()[0]).toBe("pending");
+});
+
+test("明确选择 respond 后，重复保存不能重新认领调查，撤回原件也不能继续复用", async()=>{
+  const x=await setup(), ask=await x.send("菜单打不开",false);
+  await x.check(ask.id,"核查菜单",1);
+  const mine=await x.send("我来检查",true,{replyTo:evidence(ask.f)});
+  const row=x.db.get("select id,lower(hex(matter_id)) mid from matter_obligations")!;
+  expect(await x.run("update_matter",{operation:"respond",sourceId:mine.id,matterId:"matter:v1:"+row.mid,obligationId:row.id,reason:"本人已应答"})).toContain("已记录");
+  expect(await x.save(mine.id,"再存一次")).toContain("T1");
+  x.db.run("update source_events set unavailable='deleted' where id=?",ask.id);
+  expect(await x.save(mine.id,"撤销以后")).toContain("没做");
+  expect(x.db.all("select * from todos")).toHaveLength(1);
+});
+
+test("原件改版或待办解绑后不能重复使用早先的应答证据",async()=>{
+  const x=await setup(), ask=await x.send("菜单打不开",false);
+  await x.check(ask.id,"核查菜单",1);
+  const mine=await x.send("我来检查",true);
+  expect(await x.track(mine.id,"检查菜单")).toContain("T1");
+  x.db.run("update matter_links set to_rev=1 where entity_type='todo' and entity_id='1'");
+  expect(await x.save(mine.id,"脱离事项后")).toContain("没做");
+  x.db.run("update matter_links set to_rev=null where entity_type='todo' and entity_id='1'");
+  recordFacts(x.db,[{...ask.f,revision:"2",text:"菜单和分类"}]);
+  expect(await x.save(mine.id,"改版后")).toContain("没做");
+  expect(x.db.all("select * from todos")).toHaveLength(1);
+});
+
+test("中间补充没有直接引用原消息，按已核实的补充主题选中同一人的责任",async()=>{
+  const x=await setup(true), ask=await x.send("制作时无法分享。导出后声音中断。",false);
+  await x.check(ask.id,"核查制作时没有分享入口",1);
+  await x.check(ask.id,"核查导出声音丢失",2);
+  const detail=await x.send("声音播放一下就断",false);
+  const mine=await x.send("@同事 我一会看看哈",true,{replyTo:evidence(detail.f)});
+  expect(await x.track(mine.id,"稍后看声音中断")).toContain("T2");
+  expect(await x.save(mine.id,"补查声音")).toContain("T2");
+  expect(x.progress()).toEqual(["pending","responded"]);
+});
+
+test("不论请求人是否相同，新的交付或并列要求不能被尾句‘我看看’吞掉",async()=>{
+  const x=await setup(), ask=await x.send("文字显示错误",false);
+  await x.check(ask.id,"检查显示",1);
+  const mine=await x.send("我还要修复接口，我来检查",true,{replyTo:evidence(ask.f)});
+  expect(await x.track(mine.id,"修复接口")).toContain("已记录");
+  expect(await x.save(mine.id,"修复接口")).toContain("T2");
+  expect(x.progress()).toEqual(["pending","pending"]);
 });
