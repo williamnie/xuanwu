@@ -302,11 +302,15 @@ export class Core {
   /** 主人从自己的入口说话。凭据由入口核对过才走到这里。返回这句话在对话里的编号，重复的没有。 */
   ownerSays(text: string, channel: string, key?: string, note?: string, files: Attached[] = [], link?: { todo: number; before(): void; handled?: boolean }, ownerDevice?: string): number | undefined {
     if (key && this.store.get("select 1 from inbox where key=?", key)) return undefined;
-    if (!note && !files?.length && !link && /^(?:重试超长消息|retry oversized messages)$/i.test(text.trim())) {
+    if (!note && !files?.length && !link && /^(?:重试超长消息|retry oversized messages|取消超长消息|discard oversized messages)$/i.test(text.trim())) {
       const id = this.loop.ownerSays({ who: "owner", name: "主人", channel, body: text, key, ownerDevice }, undefined, true);
       if (id !== undefined) {
-        const n = this.loop.retryHeld();
-        this.record("reply", this.language === "en" ? `Retrying ${n} held messages.` : `已重新排入 ${n} 条超长消息。`, channel);
+        const drop = /^(?:取消|discard)/i.test(text.trim());
+        const n = drop ? this.loop.discardHeld() : this.loop.retryHeld();
+        const reply = drop
+          ? this.language === "en" ? `Discarded ${n} of your oversized messages. Pending actions remain on hold.` : `已取消你发的 ${n} 条超长消息。暂停的动作仍然暂停。`
+          : this.language === "en" ? `Retrying ${n} held messages.` : `已重新排入 ${n} 条超长消息。`;
+        this.record("reply", reply, channel);
         this.changed();
       }
       return id;

@@ -486,6 +486,9 @@ export class Gate {
   }
 
   /** 主人一开口，正在数的都停住，等它读完再决定。 */
+  holdTurn(turnId: number): void {
+    this.d.store.run("update grants set held=1, updated_at=? where state='counting' and json_extract(cause,'$.turn')=?", this.d.clock.now(), turnId);
+  }
   ownerSpoke(): void { this.d.store.run("update grants set held=1 where state='counting'"); }
 
   release(id: number, turn: Turn): string {

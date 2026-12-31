@@ -27,7 +27,7 @@ export function hold(core: Core, ids: number[], brain: Brain): void {
  */
 export function fence(core: Core, turn: Turn): void {
   if (turn.from === "owner") core.gate.ownerSpoke();
-  else core.store.run("update grants set held=1, updated_at=? where state='counting' and json_extract(cause,'$.turn')=?", core.clock.now(), turn.id);
+  else core.gate.holdTurn(turn.id);
 }
 /** 这一回合里已经动手、按不住的，写给主人看。 */
 export const begun = (core: Core, turn: Turn): string[] => core.store.all<{ action: string; args: string }>(

@@ -101,11 +101,3 @@ export function viewText(core: Core, turn: Turn): string {
   lines.push(...core.issueReports.context(turn), ...core.requester.context(turn));
   return lines.join("\n");
 }
-
-/** 从库里的对话拼一段前情。换新的一段会话、会话文件丢了，都靠它接上。 */
-export function recap(core: Core, limit = 24): string {
-  const rows = core.store.all("select * from conversation where held=0 order by id desc limit ?", limit).reverse();
-  if (!rows.length) return "";
-  const who: Record<string, string> = { owner: "主人", reply: "你", proactive: "你（主动说的）", reminder: "提醒", system: "程序" };
-  return ["【之前的对话】程序从记录里摘的，更早的可以用 look_history 翻", ...rows.map(row => `${stamp(row.at)} ${who[row.how]}：${clip([row.text.replace(/\n/g, " "), ...filesOf(row).map(fileLine)].filter(Boolean).join(" "), 400)}`)].join("\n");
-}
