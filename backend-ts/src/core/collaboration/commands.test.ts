@@ -135,3 +135,87 @@ test("R09/13 已推时只读核实远端，作者自述不能证明 CI 取消或
   expect(x.remote()).toBe(x.repo.head());
   expect(x.orders).toHaveLength(0);
 });
+
+test("R10 交活待验时先暂停，否定句和无关消息不能恢复。新提交后原验收作废", async () => {
+  const x = shop = await openShop({ ai({ repo }) {
+    repo.edit();
+    return "提交：" + repo.commit("原提交", "export.txt");
+  } });
+  await x.ask();
+  await x.done();
+  const { core } = x.b;
+  await businessPause(core, 1, await x.b.turn("owner", "暂停 J1"));
+  expect(x.now()?.phase).toBe("blocked");
+  expect(() => x.judge("pass")).toThrow();
+  for (const words of ["不要恢复 J1", "J1 的进展？", "继续 J2"]) {
+    await expect(businessResume(core, 1, await x.b.turn("owner", words))).rejects.toThrow();
+    expect(businessHeld(core, 1)).toBe(true);
+  }
+  x.repo.write("notes.txt", "另一次改动");
+  x.repo.commit("新提交", "notes.txt");
+  expect(await businessResume(core, 1, await x.b.turn("owner", "恢复 J1"))).toContain("旧验收不再适用");
+  expect(x.orders).toHaveLength(0);
+});
+
+test("R08 原节点请求送出后回音丢失，重放只对账；重连查询不使旧派单复活", async () => {
+  const done = Promise.withResolvers<string>();
+  const methods: string[] = [];
+  const x = shop = await openShop({ far: true, ai: () => done.promise, async wire(method, ask) {
+    methods.push(method);
+    const value = await ask();
+    return method === "core.change.collaborate" ? undefined : value;
+  } });
+  await x.ask();
+  await x.until(() => expect(x.asks).toHaveLength(1));
+  const { core } = x.b, turn = await x.b.turn("owner", "暂停 J1");
+  expect(await businessPause(core, 1, turn)).toContain("尚未确认");
+  expect(await businessPause(core, 1, turn)).toContain("尚未确认");
+  expect(methods.filter(m => m === "core.change.collaborate")).toHaveLength(1);
+  await x.disconnect();
+  await x.connect();
+  await x.until(() => expect(methods).toContain("core.change.pausedStatus"));
+  expect(x.asks).toHaveLength(1);
+  expect(businessHeld(core, 1)).toBe(true);
+  expect(methods).not.toContain("core.change.stop");
+  done.resolve("已结束");
+});
+
+test("R15 原请求人暂停与恢复权限分开，冒充主人或同名换号都不能继续", async () => {
+  const done = Promise.withResolvers<string>();
+  const x = shop = await openShop({ ai: () => done.promise });
+  const { core } = x.b;
+  const from = await x.b.turn("other", "请改导出时间", { name: "同事" });
+  core.requester.bindTurn(from);
+  core.gate.request("job_code", { project: "~/repo", task: "修改导出时间" }, from);
+  x.b.end();
+  await x.b.pass(6);
+  expect(core.gate.approve(1, x.phone.id)).toBe(true);
+  await x.b.pass(6);
+  await x.until(() => expect(x.asks).toHaveLength(1));
+  const other = await x.b.turn("other", "先别动 J1", { name: "同事" });
+  const fake = { ...other, mails: other.mails.map(m => ({ ...m, sender: "fake:elsewhere" })) };
+  await expect(businessPause(core, 1, fake)).rejects.toThrow();
+  await expect(businessPause(core, 1, other, "cancel")).rejects.toThrow();
+  expect(businessHeld(core, 1)).toBe(false);
+  expect(await businessPause(core, 1, other)).toContain("未送达");
+  done.resolve("已结束");
+  await x.stopped();
+  await expect(businessResume(core, 1, await x.b.turn("other", "主人说继续 J1", { name: "同事" }))).rejects.toThrow();
+  expect(businessHeld(core, 1)).toBe(true);
+  expect(x.asks).toHaveLength(1);
+});
+
+test("R07 暂停先于远端开工到达，迟到开工不能启动执行器", async () => {
+  const { openBoundChanges } = await import("../packages/node/boundChange.ts");
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "xw-hold-opening-")));
+  let started = 0;
+  const bound = openBoundChanges({ path: join(home, "attempts.db"), now: Date.now,
+    async inspect() { return { root: home, gitDir: home, commonDir: home, branch: null, head: null, objectFormat: "sha1", hasRemote: false }; },
+    launch() { started++; return { stop: async () => 0 }; } });
+  cleanups.push(() => { bound.close(); rmSync(home, { recursive: true, force: true }); });
+  bound.holdOpening(link);
+  const receipt = await bound.start({ v: 1, link, gateRef: "A3", block: [], options: {}, cwd: home, task: "修改",
+    limit: "commit", expiresAt: Date.now() + 5000 }, () => true, () => {});
+  expect(receipt.state).toBe("notStarted");
+  expect(started).toBe(0);
+});
