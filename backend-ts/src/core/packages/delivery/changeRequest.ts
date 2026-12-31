@@ -39,21 +39,22 @@ export async function checkEditedRemote(transport: ChangeTransport, target: Chan
 /** 禁的就是这个动作本身。后面还跟着别的东西的，说的是那个东西，不是交付范围。 */
 const forbids = (words: string, what: string) => new RegExp(`${NO}(?:${what})(?=$|[，。；：、！,.;:!\\s]|代码|改动|分支|到${PLACE})`, "im").test(words);
 
-/** “为空时不提交”说的是界面。测试没过就不提交，说的还是代码。 */
-const uiCase = (text: string) => /(?<![临同暂及实小平])时|如果|若|当(?![前天])|一旦|为空|空白|没填|未填|不过|点击/.test(text) && !/测试|检查|构建|编译/.test(text);
-const LEAD = /(?:^|先|暂时|暂|但|但是|也|请|这次|本次|本轮|代码|改动|修改|(?:改|修|做|弄|写|测|完成)(?:完|好)?(?:了|后|以后|之后)?)$/;
-/** 点明是代码的、用 commit 的一定算。只说“不提交”的，单独成句或接在交代后面才算。 */
+/** 只认明确在写界面反应的：填了、点了、校验没过会怎样。在交代干活、说测试的都不算。 */
+const UI = /为空|空白|没填|未填|漏填|校验(?:不过|没过|不通过|未通过|失败)|点击|双击|点(?:一|两|二|三|\d+)下/;
+const WORK = /^(?:请|麻烦|帮我|先|再|把|将)*(?:修|改(?!成)|调|优化|新增|增加|加|补|排查|处理|重构|更新|实现|完成|做|写)|测试|检查|构建|编译|问题|反馈|报错|(?:但|但是|不过|先|暂时)$/;
+const onScreen = (text: string) => UI.test(text) && !WORK.test(text);
+/** 说了不提交就算数，除了明确在写界面反应的。拿不准时少做，不多做。 */
 function bansCommit(words: string): boolean {
-  if (forbids(words, "(?:git\\s+)?commit") || new RegExp(`${NO}提交(?:代码|改动|分支|到\\s*${PLACE})`, "i").test(words)) return true;
-  const parts = words.split(new RegExp(`[\\n，。！、；：,.!;:]|\\s+(?=${NO})`)).map(part => part.trim().replace(/^[-*]\s+/, ""));
-  return parts.some((part, i) => {
-    const no = new RegExp(`(${NO})提交$`).exec(part);
-    if (!no) return false;
-    const before = part.slice(0, no.index).trim(), last = parts[i - 1] ?? "";
-    if (uiCase(before) || !before && uiCase(last) && /^(?:如果|若|当|一旦)|(?:时|为空|没填|未填)$/.test(last)) return false;
-    // “点两下不提交”多半是在说界面，“首页不要提交”是在交代。
-    return no[1].trim() !== "不" || LEAD.test(before);
-  });
+  if (forbids(words, "(?:git\\s+)?commit")) return true;
+  for (const no of words.matchAll(new RegExp(`${NO}提交(?=$|[，。；：、！,.;:!\\s]|(代码|改动|分支|到\\s*${PLACE}))`, "gim"))) {
+    // “先别”“暂不”“等我确认”是在叫人等，不是界面反应。
+    if (no[1] || no[0].startsWith("暂") || /^[\s，,]*(?:等我|问我|我确认|我看)/.test(words.slice(no.index + no[0].length))) return true;
+    const ahead = words.slice(0, no.index), parts = ahead.split(/[\n，。！；：,.!;:]/).map(part => part.trim());
+    if (/\s$/.test(ahead) && parts.at(-1)) parts.push(""); // 空格隔开的也当成另起一句
+    const here = parts.at(-1)!, last = parts.at(-2) ?? "";
+    if (!(here ? onScreen(here) : onScreen(last) && /^(?:如果|若|当|一旦)|(?:时|后|的话)$/.test(last))) return true;
+  }
+  return false;
 }
 
 /** 模型可以把原话整理为任务，但不能漏掉更窄的当次范围。shipOnly 是只推只上线，本来就不改不提交。 */

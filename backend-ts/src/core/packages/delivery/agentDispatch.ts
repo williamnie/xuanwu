@@ -10,7 +10,8 @@ import { withOwnerLimits } from "./releaseWords.ts";
 export function assignment(given: string, args: Record<string, unknown>, cause?: Cause) {
   const words = cause?.from === "owner" ? cause.words : "", ships = args.then === "push" || args.then === "deploy";
   const task = args.then === "deploy" ? withOwnerLimits(given, words) : given;
-  const parsed = parseTask(task), shipOnly = ships && (args.shipOnly === true || parsed.error !== undefined) || undefined;
+  // 是不是只发已有版本，照原来的任务看。补上的限制不是要改的东西。
+  const parsed = parseTask(task), shipOnly = ships && (args.shipOnly === true || parseTask(given).error !== undefined) || undefined;
   const { limit, error } = changeScope(given, words, args.then, shipOnly);
   const ask = askBeforeShip(task, words), outward = limit === "push" || limit === "deploy";
   const dispatch: Request["dispatch"] = !cause?.dispatch ? undefined : !outward ? "local"
