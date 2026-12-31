@@ -60,3 +60,43 @@ test("注入分拣结果仍经过 Sorting，未唤醒的信不会直接按动作
   expect(r.turns).toHaveLength(0);
   expect(r.external).toBe(0);
 });
+
+test("首次明确请求漏办，只重看同批未登记的那条原件，不等下一条消息", async () => {
+  const r=await replayLoop(sample(),[
+    {i:1,to:"wake",work:true,actions:[{kind:"check",topic:"查分支"}],second:[{kind:"work",topic:"不该重试"}]},
+    {i:2,to:"wake",work:true,second:[{kind:"work",topic:"登记主页改动"}]},
+  ]);
+  expect(r.turns).toHaveLength(2);
+  expect(r.turns[1]).toMatchObject({retry:true,retryIds:[2],mails:r.turns[0].mails,at:r.turns[0].at});
+  expect(r.todos).toBe(2);
+  expect(r.jobs).toBe(1);
+  expect(r.cards).toBe(1);
+  expect(r.actions.map(a=>a.i)).toEqual([1,2]);
+  expect(r.problems).toEqual([]);
+  expect(r.repeats).toBe(0);
+});
+
+test("漏办的原件二次仍未处理，如实报告，不冒充已接单",async()=>{
+  const r=await replayLoop(sample(),[{i:5,to:"wake",work:true}]);
+  expect(r.turns.map(t=>t.retryIds)).toEqual([[],[5]]);
+  expect(r.unhandled).toEqual([5]);
+  expect(r.todos).toBe(0);
+  expect(r.approved).toBe(0);
+  expect(r.external).toBe(0);
+});
+
+test("独立判读误把应答当新调查时，按主脑实际复用的待办计数",async()=>{
+  const rows=sample();
+  rows[2].line.text="我看看";
+  const r=await replayLoop(rows,[
+    {i:1,to:"wake",actions:[{kind:"check",topic:"核对分支"}]},
+    {i:3,to:"wake",actions:[{kind:"promise",topic:"核对实际分支"}]},
+  ]);
+  expect(r.problems).toEqual([]);
+  expect(r.todos).toBe(1);
+  expect(r.jobs).toBe(1);
+  expect(r.actions[1]).toMatchObject({task:1,reused:true});
+  expect(r.responded).toEqual([3]);
+  expect(r.obligations).toBe(1);
+  expect(r.repeats).toBe(0);
+});
