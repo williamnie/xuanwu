@@ -106,3 +106,15 @@ test("引用本人发言但明确喊另一个群友或全员，不变成本人�
     expect(db.query("select reply from matter_sources where native='another'").get()).toBeTruthy();
   } finally { db.close(); }
 });
+
+test("旧库缺少点名对象，仅凭引用不能补出定向委托，明确点名照旧有效",()=>{
+  const {db,tell}=sample();
+  try {
+    tell("mine",1); tell("reply",0,2,"mine"); tell("mention",0,1);
+    db.run("alter table matter_sources drop column indirect");
+    const migrated=chatRelay(db,"sample",()=>"me",()=>true);
+    expect(migrated.audience("sample","me","mention")).toBe("addressed");
+    expect(migrated.audience("sample","me","reply")).toBe("group");
+    expect(migrated.text("sample","me","reply")).toBe("请登记开发");
+  } finally { db.close(); }
+});
