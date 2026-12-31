@@ -57,7 +57,7 @@ export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; li
   let searching = false;
   // 只调整模型看见的目录。实际调用仍过本轮的来源、权限与版本检查。
   const resident = new Set(["stop", "guide_job", "check_action", "tell_owner", "save_todo", "look_history",
-    "decide_code_review", "check_issue_reports", "update_matter", "use_skill"]);
+    "check_issue_reports", "update_matter", "use_skill"]);
   const extra = (turn: Turn) => {
     const owner = turn.from === "owner";
     const text = turn.mails.map(mail => mail.body).join("\n");
@@ -68,21 +68,24 @@ export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; li
     if (owner && /来信|客户|告诉我|叫我/.test(text)) ["set_care", "look_letters"].forEach(name => choose.add(name));
     if (owner && /盯|跟进|监控|每隔/.test(text)) choose.add("watch_followup");
     const result = turn.from === "result" || turn.from === "self";
-    const names = result ? ["job_research", "look_code", "record_delivery_check", "schedule_review", "draft_reply", "deploy_production", "send_message"]
-      : turn.from === "other" ? ["ask_owner", "draft_reply", "job_research", "job_code", "deploy_production", "read_file", "write_file"]
-      : ["send_message", "deploy_production", "job_code", "job_research", "set_alarm", "read_file", "write_file", "mail", "run_command", "release_action", "recheck_issue_review"];
+    const names = result ? ["decide_code_review", "record_delivery_check", "job_research", "look_code", "schedule_review", "draft_reply", "deploy_production", "send_message"]
+      : turn.from === "other" ? ["read_file", "write_file", "draft_reply", "job_research", "job_code", "ask_owner", "deploy_production"]
+      : ["job_code", "find_files", "read_file", "write_file", "send_message", "deploy_production", "job_research", "set_alarm", "mail", "run_command", "release_action", "recheck_issue_review"];
     return [...choose, ...names];
   };
   const catalogue = () => {
     const tools = build();
-    if (toolSize(tools.filter(t => !t.exposure)) <= 5_000) return tools;
-    // 少量新接上的 MCP 允许同轮试用。多工具服务自己声明的延迟加载仍然有效。
-    let left = 4_850 - toolSize(tools.filter(t => !t.exposure && resident.has(t.name)));
-    return tools.map(t => {
-      if (t.exposure || resident.has(t.name)) return t;
-      if (t.name.startsWith("mcp__") && (left -= toolSize([t])) >= 0) return t;
-      return { ...t, exposure: "deferred" as const };
-    });
+    if (toolSize(tools.filter(t => !t.exposure)) <= 4_850) return tools;
+    // 先留常用入口。少量新接上的 MCP 允许同轮试用，不能占掉停止、查状态等工具的位置。
+    let left = 4_850;
+    const keep = new Set<string>();
+    const offer = (t: ToolDefinition) => {
+      const cost = toolSize([t]);
+      if (cost <= left) { keep.add(t.name); left -= cost; }
+    };
+    for (const t of tools) if (!t.exposure && resident.has(t.name)) offer(t);
+    for (const t of tools) if (!t.exposure && t.name.startsWith("mcp__")) offer(t);
+    return tools.map(t => t.exposure || keep.has(t.name) ? t : { ...t, exposure: "deferred" as const });
   };
   const shown = (active: string[]) => [...new Set([...active.filter(name => !given.has(name) || given.get(name)!.tool.exposure !== "hidden"), ...[...given.values()].filter(one => !one.tool.exposure).map(one => one.tool.name), ...(searching ? ["tool_search"] : [])])];
   return {
