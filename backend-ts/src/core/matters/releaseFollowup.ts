@@ -81,6 +81,9 @@ function confirmed(core:Core,w:Work,f:ChatFact,source:number,text:string) {
       if (!/验|看|确认|核对|核实|测试|检查|过了/.test(body)) return false;
       owner=true;
     } else if (msg.origin==="other" && msg.actorKey===f.actorKey && msg.direction==="incoming") {
+      // 同一对端在已有核验往返中单独说的致谢不改变范围。有实质内容的附言仍需重新判断。
+      const short = body.replace(/(?:\[[\p{Script=Han}]{1,6}\]|[\p{Extended_Pictographic}\uFE0F\s，,。!！~～])+$/gu,"");
+      if (peer && /^(?:太)?(?:辛苦了|谢谢(?:你)?|多谢|感谢)(?:[，,\s]*[\p{Script=Han}]{1,3}(?:哥|姐|老师|总))?$/u.test(short)) continue;
       // 对方在主人提出补验后要求等待，可能只说“等一下，前面的忘了”。
       // 等待只提供对话关系，既不能放行，也不能解除暂停。
       const wait = body.replace(/[，,。！!\s]+/gu,"").replace(/[呀啊哈哦啦～~]+$/u,"");
