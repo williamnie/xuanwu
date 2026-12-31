@@ -26,3 +26,20 @@ test("R45 大工具集默认只留常用入口和检索，换事项后卸载临�
     expect(active).toContain("guide_job");
   } finally { b.dispose(); }
 });
+
+test("R45 已经拔掉的只读工具，旧回调不能再使用原连接", async () => {
+  const b = await bench();
+  try {
+    let calls = 0;
+    const { Type } = await import("typebox");
+    b.core.plug({ id: "probe", actions: [{ name: "just_read", level: "look", description: "检查", params: Type.Object({}),
+      preview: () => "检查", run: async () => { calls++; return { ok: true, text: "旧连接" }; } }] });
+    const { buildTools } = await import("../tools.ts");
+    const read = buildTools(b.core).find(tool => tool.name === "just_read")!;
+    b.core.pull("probe");
+    await b.turn("owner", "检查");
+    const got = await read.execute("probe", {}, undefined, undefined, undefined as never);
+    expect(calls).toBe(0);
+    expect(JSON.stringify(got.content)).toContain("不可用");
+  } finally { b.dispose(); }
+});
