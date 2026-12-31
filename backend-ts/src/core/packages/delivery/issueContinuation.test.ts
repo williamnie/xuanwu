@@ -43,6 +43,7 @@ test("当前成功回执优先，已验收待放行可续原作者，明确换�
   attempt(2, 2, author, resume);
   expect(previous(2)).toEqual({ ...author, jobRef: "J2", requireSession: true });
   expect(previous(2, "@Codex")).toEqual(previous(2));
+  expect(previous(2, "@Codex@本机")).toEqual(previous(2));
   expect(previous(2, "claude")).toBeUndefined();
 });
 

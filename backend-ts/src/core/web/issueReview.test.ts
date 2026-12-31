@@ -66,3 +66,10 @@ test("执行过程标明作者与独立评审，保留之前失败的真实记�
   ])!.textContent!;
   expect(screen).toMatch(/J121.*独立评审.*做完了.*J120.*作者.*当时未通过/);
 });
+
+test("窄屏任务详情的看板列保持隐藏，结果和放行动作不被挤到屏幕下半部", async () => {
+  const css = await Bun.file(import.meta.dir + "/projectSettings.css").text();
+  // 和 shell.css 中 > [hidden] 优先级相同，后加载的移动布局不能覆盖隐藏属性。
+  expect(css).not.toMatch(/\.lab-board\s*>\s*\.lab-columns\s*\{[^}]*display:\s*flex/);
+  expect(css).toMatch(/\.lab-columns:not\(\[hidden\]\)\s*\{[^}]*display:\s*flex/);
+});
