@@ -401,3 +401,60 @@ test("R47: 整理或重建上下文状态仅在状态行展示阶段与耗时，
   expect(rebuilding).toContain("重建上下文");
   expect(rebuilding).toContain("3");
 });
+
+test("回归(3): 桌面抽屉在后台文字变化或新增卡片时保留待决定草稿，且打开后台不误将新决定标成已看", async () => {
+  const { exports: summaryUi } = await loadInBrowser<Record<string, unknown>>(
+    new URL("./chatSummary.ts", import.meta.url).pathname,
+    async () => Response.json({ rows: [] }),
+  );
+  const createBar = summaryUi.chatSummaryBar as (deps: Record<string, unknown>) => {
+    root: FakeElement;
+    drawer: FakeElement;
+    show(s: State, now: number, unknownRows?: unknown[]): void;
+    close(): void;
+  };
+  const bar = createBar({
+    go: () => {},
+    reply: () => {},
+    stop: async () => true,
+    approve: async () => {},
+    post: async () => true,
+    report: () => {},
+    chatRoot: new FakeElement("section"),
+  });
+
+  const makeRichState = (noteText: string, extraCard = false) => makeState({
+    subjectsVersion: "sv-desk-draft",
+    todos: [{ ref: "T9", title: "确认上线窗口", by: "孟浩", state: "open", next: "今晚还是明早发？", nextAt: null, known: "", asking: true, at: NOW }],
+    subjectQuestions: [{ subjectKey: "todo:9:question", version: "vq9", kind: "question", question: "今晚还是明早发？" }],
+    waiting: extraCard ? [makeWait("A55", "card")] : [],
+  }, [makeIssue(43, { status: "doing", note: noteText })]);
+
+  // 1) 打开「后台进行」不把未读新决定标为已看。
+  bar.show(makeRichState("运行中 1/5"), NOW, []);
+  expect(bar.root.all().some(n => n.className.includes("summary-dot"))).toBe(true);
+  const bgSeg = bar.root.all().find(n => n.name === "button" && n.attrs["data-tab"] === "background")!;
+  bgSeg.onclick!();
+  bar.show(makeRichState("运行中 2/5"), NOW + 1000, []);
+  bar.close();
+  expect(bar.root.all().some(n => n.className.includes("summary-dot"))).toBe(true);
+
+  // 2) 打开「待你决定」并在草稿框打字，后台文字变化或新增另一张待决定卡都不丢草稿。
+  const decSeg = bar.root.all().find(n => n.name === "button" && n.attrs["data-tab"] === "decisions")!;
+  decSeg.onclick!();
+  const textarea = bar.drawer.all().find(n => n.name === "textarea")!;
+  expect(textarea).toBeTruthy();
+  textarea.value = "先别动，等我验收";
+
+  bar.show(makeRichState("运行中 3/5"), NOW + 2000, []);
+  expect(bar.drawer.all().find(n => n.name === "textarea")).toBe(textarea);
+  expect(textarea.value).toBe("先别动，等我验收");
+
+  bar.show(makeRichState("运行中 4/5", true), NOW + 3000, []);
+  expect(bar.drawer.all().find(n => n.name === "textarea")).toBe(textarea);
+  expect(textarea.value).toBe("先别动，等我验收");
+
+  // 真正看过待你决定后关闭，红点才消除。
+  bar.close();
+  expect(bar.root.all().some(n => n.className.includes("summary-dot"))).toBe(false);
+});

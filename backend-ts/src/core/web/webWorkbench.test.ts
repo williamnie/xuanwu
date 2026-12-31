@@ -216,3 +216,160 @@ test("R47: 网页对话页在整理或重建上下文时展示状态与耗时，
   conv.show({ ...makeState(), contextStatus: { state: "idle", generation: 2 } } as State);
   expect(conv.root.textContent).not.toContain("正在整理上下文");
 });
+
+test("回归(1): 委托生成的普通待办不跳转 followup/:id（避免非 watch 404），改为定位到首页待办 focus/T:id", async () => {
+  const navigated: string[] = [];
+  const correctionMod = await runModule<{
+    sessionCorrectionsPanel: (go: (path: string) => void) => { root: FakeElement; show(version?: string): void };
+  }>(
+    "sessionCorrection.ts",
+    async url => {
+      if (url.includes("view=sessionCorrections")) {
+        return Response.json({
+          rows: [{ subjectKey: "card:session-7", version: "v7", reason: "delegate", todoId: 42, title: "给客户发进度", at: NOW }],
+        });
+      }
+      return Response.json({ state: "applied" });
+    },
+  );
+  const panel = correctionMod.sessionCorrectionsPanel(path => navigated.push(path));
+  panel.show("sv-del-1");
+  await Bun.sleep(15);
+  const openBtn = panel.root.all().find(n => n.name === "button" && n.textContent !== "撤销");
+  expect(openBtn).toBeTruthy();
+  await openBtn!.onclick!();
+  expect(navigated).toEqual(["focus/T42"]);
+  expect(navigated.some(p => p.startsWith("followup/"))).toBe(false);
+
+  // 网页首页普通非 watch 待办带 data-ref="T42"，且 page.ts 支持 focus/ 定位。
+  const homeMod = await runModule<{ homePanel: (tools: Record<string, unknown>) => { root: FakeElement; show(s: State, now: number): void } }>(
+    "home.ts",
+    async url => url.includes("view=today")
+      ? Response.json({ zone: "Asia/Shanghai", today: "2026-12-31", todos: [], counts: { waiting: 0, today: 0, running: 0, queued: 0 }, snapshotVersion: "sv-del-1" })
+      : Response.json({ rows: [] }),
+  );
+  const home = homeMod.homePanel({ go: () => {}, issue: () => {}, create: () => {}, stop: async () => {}, answer: () => {} });
+  home.show(makeState({
+    subjectsVersion: "sv-del-1",
+    todos: [{ ref: "T42", title: "给客户发进度", by: "主人", state: "open", next: "", nextAt: null, known: "", asking: false, at: NOW }],
+  }), NOW);
+  expect(home.root.all().some(n => n.dataset.ref === "T42")).toBe(true);
+  const pageTs = readFileSync(new URL("./page.ts", import.meta.url), "utf8");
+  expect(pageTs).toContain("focus/");
+});
+
+test("回归(2): 未知回执加载器失败后自动重试、丢弃同键过期竞态回包，并在动作核销后绝不保留旧项", async () => {
+  type Loader = {
+    rows: Array<{ subjectKey: string; version: string; ref: string; title: string; at: number; disposition: string }> | undefined;
+    sync(s: State | undefined, force?: boolean): void;
+    dispose(): void;
+  };
+  const unknownMod = await runModule<{
+    unknownActionsLoader?: (onChange: () => void, fetcher?: () => Promise<unknown>, retryMs?: number) => Loader;
+  }>("unknownActions.ts", async () => Response.json({ rows: [] }));
+  expect(typeof unknownMod.unknownActionsLoader).toBe("function");
+
+  let calls = 0;
+  let updates = 0;
+  let resolveSlow!: (v: unknown) => void;
+  let resolveFast!: (v: unknown) => void;
+  const loader = unknownMod.unknownActionsLoader!(() => { updates++; }, async () => {
+    calls++;
+    if (calls === 1) return undefined; // 首次失败
+    if (calls === 2) return await new Promise(r => { resolveSlow = r; });
+    if (calls === 3) return await new Promise(r => { resolveFast = r; });
+    return [];
+  }, 20);
+
+  const s1 = makeState({ subjectsVersion: "sv-1", waiting: [makeWait("A108", "unclear")] });
+  // 1) 失败后再次 sync（或定时重试）必须重新拉取，不得永久卡死。
+  loader.sync(s1);
+  await Bun.sleep(5);
+  expect(calls).toBe(1);
+  expect(loader.rows).toBeUndefined();
+  loader.sync(s1);
+  await Bun.sleep(5);
+  expect(calls).toBe(2);
+
+  // 2) 同键（sv-1:A108）强制刷新发出第 3 次请求并先返回 folded；慢的第 2 次回包晚到不得覆盖新状态！
+  loader.sync(s1, true);
+  expect(calls).toBe(3);
+  resolveFast([{ subjectKey: "action:A108", version: "v1", ref: "A108", title: "钉钉发给小林", at: NOW, disposition: "folded" }]);
+  await Bun.sleep(5);
+  expect(loader.rows?.map(r => `${r.ref}:${r.disposition}`)).toEqual(["A108:folded"]);
+
+  resolveSlow([{ subjectKey: "action:A108", version: "v1", ref: "A108", title: "钉钉发给小林", at: NOW, disposition: "open" }]);
+  await Bun.sleep(5);
+  expect(loader.rows?.map(r => `${r.ref}:${r.disposition}`)).toEqual(["A108:folded"]);
+
+  // 3) 动作核销后（waiting 清空且 subjectsVersion 变化）立即清掉旧缓存项，不保留过期项。
+  const s2 = makeState({ subjectsVersion: "sv-2", waiting: [] });
+  loader.sync(s2);
+  expect(loader.rows?.some(r => r.ref === "A108")).toBeFalsy();
+  await Bun.sleep(5);
+  expect(loader.rows).toEqual([]);
+  expect(updates).toBeGreaterThan(0);
+  loader.dispose();
+
+  // page.ts 和 desktop main.ts 必须共用 unknownActionsLoader。
+  expect(readFileSync(new URL("./page.ts", import.meta.url), "utf8")).toContain("unknownActionsLoader");
+  expect(readFileSync(new URL("../../../../desktop/pet/workspace/main.ts", import.meta.url), "utf8")).toContain("unknownActionsLoader");
+});
+
+test("回归(3): 网页抽屉在后台进度文字变化时保留待决定草稿与节点，且打开后台/核对不会把未读新决定标成已看", async () => {
+  const summaryMod = await runModule<Record<string, unknown>>(
+    "chatSummary.ts",
+    async () => Response.json({ rows: [] }),
+  );
+  const createBar = summaryMod.webChatSummary as (deps: Record<string, unknown>) => {
+    root: FakeElement;
+    drawer: FakeElement;
+    show(s: State, now: number, unknownRows?: unknown[]): void;
+    close(): void;
+  };
+  const bar = createBar({
+    go: () => {},
+    answer: () => {},
+    stop: async () => true,
+    post: async () => true,
+    chatRoot: new FakeElement("section"),
+  });
+
+  const makeRichState = (noteText: string, extraCard = false) => makeState({
+    subjectsVersion: "sv-draft-1",
+    todos: [{ ref: "T9", title: "确认上线窗口", by: "孟浩", state: "open", next: "今晚还是明早发？", nextAt: null, known: "", asking: true, at: NOW }],
+    subjectQuestions: [{ subjectKey: "todo:9:question", version: "vq9", kind: "question", question: "今晚还是明早发？" }],
+    waiting: extraCard ? [makeWait("A55", "card")] : [],
+  }, [makeIssue(43, { status: "doing", note: noteText })]);
+
+  // 1) 打开「后台进行」绝不能把未见过的新决定标成已看！
+  bar.show(makeRichState("运行中 1/5"), NOW, []);
+  expect(bar.root.all().some(n => n.className.includes("lab-summary-dot"))).toBe(true);
+  const bgSeg = bar.root.all().find(n => n.name === "button" && n.attrs["data-tab"] === "background")!;
+  expect(bgSeg).toBeTruthy();
+  bgSeg.onclick!();
+  // 在后台标签页期间来了一次状态刷新。
+  bar.show(makeRichState("运行中 2/5"), NOW + 1000, []);
+  bar.close();
+  // 关闭后台后，待你决定上的新决定提醒点必须仍在！
+  expect(bar.root.all().some(n => n.className.includes("lab-summary-dot"))).toBe(true);
+
+  // 2) 打开「待你决定」并在草稿输入框打字；后台进度文字变化或新增另一张决定卡都不得重建输入框、丢草稿！
+  const decSeg = bar.root.all().find(n => n.name === "button" && n.attrs["data-tab"] === "decisions")!;
+  decSeg.onclick!();
+  const textarea = bar.drawer.all().find(n => n.name === "textarea")!;
+  expect(textarea).toBeTruthy();
+  textarea.value = "先别发，等我明天确认";
+
+  bar.show(makeRichState("运行中 3/5"), NOW + 2000, []);
+  expect(bar.drawer.all().find(n => n.name === "textarea")).toBe(textarea);
+  expect(textarea.value).toBe("先别发，等我明天确认");
+
+  bar.show(makeRichState("运行中 4/5", true), NOW + 3000, []);
+  expect(bar.drawer.all().find(n => n.name === "textarea")).toBe(textarea);
+  expect(textarea.value).toBe("先别发，等我明天确认");
+
+  // 看过待你决定并关闭后，红点才真正消除。
+  bar.close();
+  expect(bar.root.all().some(n => n.className.includes("lab-summary-dot"))).toBe(false);
+});
