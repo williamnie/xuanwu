@@ -139,13 +139,13 @@ test("R54 外发回音未知重启不补发，重复对账并发返回不追加�
   expect(b.state(1)).toBe("done");
 });
 
-test("R54 外部回执先落盘、旧动作状态滞后时不能把已核实结果改回未知", async () => {
+for (const prior of ["started", "unclear"]) test(`R54 外部回执先落盘、旧动作状态 ${prior} 滞后时不能把已核实结果改回未知`, async () => {
   b = await bench();
   const { core } = b;
   core.gate.request("send_message", { to: "小林", text: "收到" }, await b.turn("owner", "给小林发：收到"));
   b.end(); await b.pass(15);
   expect(b.state(1)).toBe("done");
-  core.store.run("update grants set state='started' where id=1");
+  core.store.run("update grants set state=? where id=1", prior);
   await b.reboot();
   expect(b.state(1)).toBe("done");
   expect(b.world.effects()).toHaveLength(1);
@@ -179,4 +179,25 @@ test("R55 已落在 WAL 的新回执能核实，演练不打开源库或触碰�
     expect(JSON.parse(run.stdout.toString()).unknownActions).toEqual([6]);
     expect(hash(home)).toEqual(before);
   } finally { db.close(); }
+});
+
+test("R08/55 Claude、Antigravity 和旧 Codex 即使会发消息也不能跨用插话，重启不补派", async () => {
+  const { coderOf } = await import("../packages/coders.ts");
+  const { codexManifest } = await import("../../providers/codex/factory.ts");
+  const { asProviderId } = await import("../../providers/types.ts");
+  for (const name of ["claude", "antigravity", "codex"]) {
+    let sends = 0, hardStops = 0;
+    const id = asProviderId(name), manifest = codexManifest();
+    const coder = coderOf({ id, capabilities: [],
+      manifest: { ...manifest, id, capabilities: { ...manifest.capabilities, sessions: { ...manifest.capabilities.sessions!, steerWhileRunning: name !== "codex" } } },
+      async run() { return { runId: "managed", session: { provider: id, sessionId: "old", turnId: "first" } }; },
+      async sendSessionMessage() { sends++; throw Error("不能借别家执行器"); },
+      async interrupt() { hardStops++; },
+    }, () => ({}));
+    const run = coder.run({ cwd: tmpdir(), job: "J1", mode: "change", prompt: "看进展", whole: "看进展", step() {} });
+    await Bun.sleep(2);
+    expect(run.steer).toBeUndefined();
+    run.detach?.();
+    expect(sends + hardStops).toBe(0);
+  }
 });
