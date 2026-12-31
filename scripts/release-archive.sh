@@ -7,7 +7,7 @@ archive_identity() {
 stage_agent_hooks() {
   local from="$1/scripts/agent-hooks" to="$2/scripts/agent-hooks" name
   mkdir -p "$to"
-  for name in install.mjs settings.mjs record-hook.mjs session-hook.mjs; do cp "$from/$name" "$to/$name"; done
+  for name in install.mjs release.mjs settings.mjs record-hook.mjs session-hook.mjs; do cp "$from/$name" "$to/$name"; done
 }
 
 sign_macos_binary() {

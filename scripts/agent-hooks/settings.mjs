@@ -3,11 +3,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const MARKER = "xuanwu-session-hook";
+export const MARKER = "xuanwu-session-hook";
 const EVENTS = { claude: ["UserPromptSubmit", "Stop", "SessionEnd"], codex: ["UserPromptSubmit", "Stop"] };
 const AGY_EVENTS = ["PreInvocation", "Stop"];
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
-const own = hook => typeof hook?.command === "string" && hook.command.trimEnd().endsWith(`# ${MARKER}`);
+export const own = hook => typeof hook?.command === "string" && hook.command.trimEnd().endsWith(`# ${MARKER}`);
 
 function piExtensionSource(node, hook) {
   return [
@@ -59,10 +59,10 @@ function piExtensionSource(node, hook) {
   ].join("\n");
 }
 
-function read(path) {
+export function read(path) {
   try { return readFileSync(path, "utf8"); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
 }
-function settings(path) {
+export function settings(path) {
   try {
     const value = JSON.parse(read(path) ?? "{}");
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
@@ -71,7 +71,7 @@ function settings(path) {
     return value;
   } catch { throw new Error(`无法读取 ${path}；请先检查权限和 JSON 格式`); }
 }
-function atomicWrite(path, contents, mode) {
+export function atomicWrite(path, contents, mode) {
   const target = existsSync(path) ? realpathSync(path) : path;
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
   const tmp = `${target}.tmp-${randomUUID()}`;
@@ -81,7 +81,7 @@ function atomicWrite(path, contents, mode) {
     renameSync(tmp, target);
   } finally { rmSync(tmp, { force: true }); }
 }
-function saveSettings(path, next) {
+export function saveSettings(path, next) {
   const old = read(path);
   if (old !== null && JSON.stringify(JSON.parse(old)) === JSON.stringify(next)) return;
   if (old !== null) atomicWrite(`${path}.bak-xuanwu`, old, 0o600);
@@ -98,7 +98,7 @@ function strip(value) {
   }
   return value;
 }
-function layout(home) {
+export function layout(home) {
   const dir = join(home, ".xuanwu", "agent-hooks");
   return { dir, hook: join(dir, "session-hook.mjs"), config: join(dir, "config.json"),
     paths: {
@@ -115,14 +115,14 @@ function targets(paths) {
   if (existsSync(dirname(dirname(paths["pi-coding-agent"])))) list.push("pi-coding-agent");
   return list;
 }
-function agySettings(path) {
+export function agySettings(path) {
   try {
     const value = JSON.parse(read(path) ?? "{}");
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
     return value;
   } catch { throw new Error(`无法读取 ${path}；请先检查权限和 JSON 格式`); }
 }
-const command = (node, hook, agent) => `${quote(node)} ${quote(hook)} ${agent} # ${MARKER}`;
+export const command = (node, hook, agent) => `${quote(node)} ${quote(hook)} ${agent} # ${MARKER}`;
 function config(path) {
   try { return JSON.parse(read(path)) ?? {}; } catch { return {}; }
 }
