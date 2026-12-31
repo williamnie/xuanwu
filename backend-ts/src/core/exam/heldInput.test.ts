@@ -9,9 +9,10 @@ test("R44 装不下的信保留原始时刻、状态可读、不能误算忙碌�
   const b = await bench();
   try {
     const { core } = b;
-    const turn = await b.turn("owner", "请看这份长信");
-    hold(core, [turn.mails[0].id], core.options.brain);
-    core.loop.current = undefined;
+    // bench.turn 会自动标为已读。此处模拟模型尚未接收输入的时刻。
+    const id = core.inbox.put({ who: "owner", body: "请看这份长信", channel: "手机", name: "主人" })!;
+    core.inbox.take([id]);
+    hold(core, [id], core.options.brain);
     expect(core.inbox.unfinished()).toBe(0);
     expect(core.inbox.ownerUnread()).toBe(true);
     const state = stateOf(core, { real: true, asks: [], bare: false, browsers: [], skew: 0, forwarding: false,
@@ -19,7 +20,7 @@ test("R44 装不下的信保留原始时刻、状态可读、不能误算忙碌�
     expect(state.contextStatus?.state).toBe("idle");
     expect(state.heldInputCount).toBe(1);
     await core.stop(["all"], "全停");
-    expect(core.store.get("select state from inbox where id=?", turn.mails[0].id)?.state).toBe("done");
+    expect(core.store.get("select state from inbox where id=?", id)?.state).toBe("done");
     expect(core.loop.retryHeld()).toBe(0);
   } finally { b.dispose(); }
 });
