@@ -351,7 +351,7 @@ test("R15 pending 改成 counting 也不能在缺少主人批准的情况下发�
 });
 
 for (const [text, shift, allowed] of [
-  ["DEV 已部署，我已收到结果", -1, false], ["已收到截图", 10, false],
+  ["DEV 已部署，我已收到结果", -1, false], ["已收到截图", 10, false], ["DEV 已收到截图", 10, false],
   ["TEST 已部署，我已确认", 10, false], ["DEV 已确认，正式还没好", 10, false],
   ["DEV 已确认失败", 10, false], ["DEV bbbbbbb 部署结果已收到", 10, false],
   ["DEV 已部署，我已收到结果", 10, true], ["不用回复了", 10, true],

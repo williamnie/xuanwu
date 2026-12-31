@@ -62,3 +62,19 @@ test("未点名群只在后台核对，部署申请、调查和主人承诺分�
   expect(r.repeats).toBe(0);
   expect(r.external).toBe(0);
 });
+
+test("同一分钟新增另一件事，核对的是两条原件各自的任务归属，不只看总数", async () => {
+  const copy = structuredClone(snapshot);
+  copy.result.conversationMessagesList[0].messages.push({...message(8,"peer","另改站点索引"),createTime:"2026-10-01 10:01:10"});
+  copy.paging.total++;
+  const r = await simulate(readStream(copy,ats),[
+    { i:1,to:"wake",actions:[{kind:"work",topic:"部署到测试"}] },
+    { i:2,to:"wake",actions:[{kind:"work",topic:"改站点索引"}] },
+  ]);
+  expect(r.todos).toBe(2);
+  expect(r.cards).toBe(2);
+  expect(r.taskAudit.map(x=>x.sources)).toEqual([[1],[2]]);
+  expect(r.taskAudit.map(x=>x.responsibilities)).toEqual([1,1]);
+  expect(r.taskAudit[0].group).not.toEqual(r.taskAudit[1].group);
+  expect(r.problems).toEqual([]);
+});
