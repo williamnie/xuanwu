@@ -1,5 +1,5 @@
 import type { Core } from "../core.ts";
-import { visibleHistory } from "../knowledge/visibility.ts";
+import { visibleHistory, visibleMatter } from "../knowledge/visibility.ts";
 import { environment } from "../packages/delivery/deploymentRead.ts";
 import { releaseWords } from "../packages/delivery/releaseWords.ts";
 import { subjectVersion } from "../subjects.ts";
@@ -54,10 +54,15 @@ function current(core: Core, turn: Turn, f: ChatFact, sourceId: number) {
 function noChange(f: ChatFact, ob: Obligation, original: ChatFact) {
   const text=f.text.split(/\n> 引用 /)[0].normalize("NFKC").trim();
   if (!text) return false;
-  if (/(?:先别|先不|不要|别再|等一等|等一下|等等|稍等|暂停|暂缓|停下|停一停|取消|撤销|撤回|终止|不用|恢复执行|继续办|继续发|改期|延后|推迟|提前|延期|改到|改为|改用|换成|变更|改成|重做|新增|追加|另一个|另外一|另开|再开发|再安排|再发|也要|一起发|再加|还要|再改|新版本|新分支|换分支|同意|批准|放行|核销|已处理|已解决|处理好了|完成了|验收通过|无需回复|今天|明天|后天|下周|晚点|稍后|待会|一会|\d{1,2}[:点时]\d{0,2}|\b(?:hold|pause|stop|cancel|resume|reschedule|postpone|delay|instead|also|another|approve|tomorrow)\b)/iu.test(text)) return false;
+  // 时间只写在已复现的事实里时仍属背景，不从“今天”二字推断改期。
+  const plan=text.split(/[，。！,;；!\n]/).filter(part=>!/(?:刚才|已经|已复现|曾经|出现过|报错了|日志时间)/.test(part));
+  if (plan.some(part=>/(?:今天|明天|后天|下周|晚点|稍后|待会|一会|\d{1,2}[:点时]\d{0,2})/u.test(part))) return false;
+  if (/(?:我会|我来|我负责|答应|帮你|加一项|再来一个|再加一个|另起|分支.{0,15}(?:也上|也发|上到|上正式|改到|推到)|(?:继续|改|换|调整)[为成到])/u.test(text)) return false;
+  if (/(?:先别|先不|不要|别再|等一等|等一下|等等|稍等|暂停|暂缓|停下|停一停|取消|撤销|撤回|终止|不用|恢复执行|继续办|继续发|改期|延后|推迟|提前|延期|改到|改为|改用|换成|变更|改成|重做|新增|追加|另一个|另外一|另开|再开发|再安排|再发|也要|一起发|再加|还要|再改|新版本|新分支|换分支|同意|批准|放行|核销|已处理|已解决|处理好了|完成了|验收通过|无需回复|\b(?:hold|pause|stop|cancel|resume|reschedule|postpone|delay|instead|also|another|approve|tomorrow)\b)/iu.test(text)) return false;
   if (/(?:请|麻烦|再|帮|顺便|需要|继续|现在|安排|记得).{0,30}(?:开发|适配|修|改|登记|验证|验收|调研|排查|查一下|发|回复|部署|上|加|推|做|处理|设置|申请|建|开通)|(?:部署|上线|发布|发版|合并|回滚|切换|升级|推送|加一下|再试一下|\b(?:deploy|release|rollback|switch|merge|please|could you|can you)\b)/iu.test(text)) return false;
   const target=ob.target?.environment ?? environment(ob.deliverable) ?? environment(original.text);
-  const words=releaseWords(text);
+  const words=releaseWords(text), explicit=environment(text);
+  if (explicit && explicit!==target) return false;
   if (words.blanket || words.bans.length || words.loose.length || words.unknown || words.bare ||
       [...words.mentioned,...words.wanted].some(e=>e!==target)) return false;
   const commits=text.match(/(?<![a-z0-9])[a-f0-9]{7,64}(?![a-z0-9])/ig) ?? [];
@@ -73,7 +78,7 @@ export function supplement(core:Core, turn:Turn, f:ChatFact, sourceId:number, ar
   const db=core.store, mid=matterKey(id);
   return db.sqlite.transaction(()=>{
     const row=db.get("select * from matters where id=? and state='open' and rev=?",mid,args.rev!);
-    if (!row || !current(core,turn,f,sourceId) || args.segmentId && !f.segments?.some(s=>s.id===args.segmentId && s.text.trim()))
+    if (!row || !visibleMatter(core,mid) || !current(core,turn,f,sourceId) || args.segmentId && !f.segments?.some(s=>s.id===args.segmentId && s.text.trim()))
       throw new Refused("请核实当前原件、原事项和版本");
     const snap=loadMatter(db,id);
     const choices=snap.obligations.filter(o=>!args.obligationId || o.id===args.obligationId);
@@ -97,7 +102,9 @@ export function supplement(core:Core, turn:Turn, f:ChatFact, sourceId:number, ar
       if (!prior || key(f.replyTo)!==key(readChat(core,prior)) || person(readChat(core,prior))!==person(f))
         throw new Refused("被引用的消息不属于这项任务，先核对关联");
     }
-    if (snap.events.some(e=>e.status==="pending") || db.get("select 1 from matter_holds where matter_id=? or source_id=?",mid,sourceId)
+    const last=snap.intents.at(-1);
+    if (last && ["suggest","pause","withdraw"].includes(last.operation) || snap.decidedSeq!==snap.lastSeq ||
+        snap.events.some(e=>e.status==="pending") || db.get("select 1 from matter_holds where matter_id=? or source_id=?",mid,sourceId)
         || !noChange(f,ob,old)) throw new Refused("有新的要求或待核对的变化，不能只登记补充材料");
     const active=db.get(`select 1 from matter_links l where l.matter_id=? and l.to_rev is null and l.from_rev=?
       and l.role='owner' and (
@@ -106,7 +113,9 @@ export function supplement(core:Core, turn:Turn, f:ChatFact, sourceId:number, ar
             and a.entity_id=l.entity_id and a.role=? and a.from_rev=l.from_rev and a.to_rev is null)))
         or (?=1 and l.entity_type='job' and exists(select 1 from jobs j where j.id=cast(l.entity_id as integer) and j.state in ('running','deferred'))))`,
       mid,snap.rev,snap.obligations.length,ob.id,snap.obligations.length);
-    if (!active && ob.dueAt===null && !(snap.obligations.length===1 && row.next_at!==null))
+    const wasAssigned=db.get(`select 1 from matter_links where matter_id=? and entity_type in ('todo','job','issue')
+      and role='owner' and to_rev is null and from_rev=? limit 1`,mid,snap.rev);
+    if (!active && (wasAssigned || snap.obligations.length!==1 || row.next_at===null))
       throw new Refused("原任务没有仍在跟进的安排，先确认下一步");
     recordFacts(db,[f],{matter:{id,goal:row.goal}});
     linkMatter(db,id,{type:"supplement",entityId:String(sourceId),role:ob.id,fromRev:snap.rev});
