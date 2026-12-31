@@ -83,8 +83,12 @@ function confirmed(core:Core,w:Work,f:ChatFact,source:number,text:string) {
     } else if (msg.origin==="other" && msg.actorKey===f.actorKey && msg.direction==="incoming") {
       // 对方在主人提出补验后要求等待，可能只说“等一下，前面的忘了”。
       // 等待只提供对话关系，既不能放行，也不能解除暂停。
-      const wait = owner && /^(?:请|麻烦)?(?:等(?:一?下|一?会儿?|等)|稍等)(?:哈|啊|哦)?[，,。！!\s]*(?:(?:我|刚才|刚刚|上午|下午|之前|前面|上|那|这|次|项|版|一|个|的|还|给|把|都|好像|我把){0,12}忘(?:记)?了)?[。！!，,\s]*$/u.test(body);
-      if (!wait && !/(?:等|稍|先|马上|一会).*(?:看|验|测|检查|确认|核对)/.test(body)) return false;
+      const wait = body.replace(/[，,。！!\s]+/gu,"").replace(/[呀啊哈哦啦～~]+$/u,"");
+      const pause = /^(?:请|麻烦)?(?:稍等|等)(?:一?[下会]儿?|等)?/u.exec(wait);
+      const tail = pause && wait.slice(pause[0].length).replace(/^[哈啊]+/u,"");
+      const verify = !!tail && tail.length<=28 && /(?:看|验|测试|检查|确认|核对|忘(?:记)?了?)/u.test(tail)
+        && !/改|换|修|加|做|删|取消|不用|不要|重新|先别|发个|另|顺便|失败|还没好|不行/u.test(tail);
+      if (!owner || !pause || (tail && !verify)) return false;
       peer=true;
     } else return false;
   }
