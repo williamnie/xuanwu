@@ -9,6 +9,9 @@ async function start(x: Chain) {
   expect(core.store.all("select actor_key from source_events where native_id='e1'")).toEqual([{ actor_key: "P1" }]);
   expect(core.store.all("select name from inbox where who='other'")).toEqual([{ name: "孟浩" }]);
   expect(core.store.all("select state,action from grants")).toEqual([{ state: "card", action: "job_code" }]);
+  expect(x.notices()).toEqual([x.approval]);
+  expect(core.store.all("select state from matters")).toEqual([{ state: "open" }]);
+  expect(core.store.all("select progress from matter_obligations")).toEqual([{ progress: "pending" }]);
   expect(x.shop.asks).toHaveLength(0);
   expect(x.remote()).toBe(x.shop.first);
   expect(x.board()).toEqual([]);
@@ -40,11 +43,13 @@ for (const path of ["确认回信", "跨会话亲自通知", "离线期间亲自
     expect(x.shop.repo.git("rev-parse", "HEAD^2")).toBe(x.a);
     expect(x.ci).toEqual([head]);
     expect(x.reads).toEqual([head]);
-    expect(x.shop.now()).toMatchObject({ phase: "delivered", verdict: { live: true } });
+    expect(x.shop.now()).toMatchObject({ phase: "delivered", verdict: { live: true, releaseEnvironment: "dev" } });
+    expect(core.store.all("select key from inbox where key like 'change-result:%' and state='done'")).toHaveLength(1);
     expect(x.notices()).toEqual([x.approval, x.result]);
     expect(x.cards()).toEqual([{ action: "job_code", state: "done" }, { action: "dingtalk_send", state: "card" }]);
     expect(JSON.parse(core.gate.row(2).args)).toEqual({ chat: "单聊1", text: x.reply });
     expect(x.sent).toEqual([]);
+    expect(core.store.all("select state from matter_outbox where purpose='draft'")).toEqual([{ state: "awaiting" }]);
     expect(core.store.all("select progress from matter_obligations")).toEqual([{ progress: "delivered" }]);
     expect(core.store.all("select state from matters")).toEqual([{ state: "open" }]);
     const linked = core.store.all("select entity_type from matter_links where role='owner'").map(r => r.entity_type);
@@ -56,8 +61,8 @@ for (const path of ["确认回信", "跨会话亲自通知", "离线期间亲自
       } else await x.ownerReplies();
       expect(x.b.core.store.all("select recipient_key,chat_key from source_events where native_id='e3' and origin='owner'"))
         .toEqual([{ recipient_key: "P1", chat_key: path === "离线期间亲自通知" ? "C1" : "C2" }]);
-      expect(x.b.core.gate.approve(2)).toBe(false);
       expect(x.b.core.gate.row(2).state).toBe("void");
+      expect(x.b.core.gate.approve(2)).toBe(false);
       expect(x.b.core.store.all("select state from matter_outbox where purpose='draft'")).toEqual([{ state: "stale" }]);
     } else {
       expect(x.approve(2)).toBe(true);
@@ -72,7 +77,8 @@ for (const path of ["确认回信", "跨会话亲自通知", "离线期间亲自
     expect(x.b.core.store.all("select id from source_events where kind='receipt'")).toHaveLength(owner ? 0 : 1);
     expect(x.b.core.store.all("select progress from matter_obligations")).toEqual([{ progress: "notified" }]);
     expect(x.b.core.store.all("select state from matters")).toEqual([{ state: "closed" }]);
-    expect(x.b.core.store.all("select * from matter_sends")).toHaveLength(1);
+    expect(x.b.core.store.all("select grant_id from matter_sends")).toEqual([{ grant_id: 2 }]);
+    expect(x.b.core.store.all("select id from journal where action=2 and kind='start'")).toHaveLength(owner ? 0 : 1);
     expect(x.board()).toMatchObject([{ id: 1, job: "J1", status: "done" }]);
     expect(x.shop.asks).toHaveLength(1);
     expect(x.ci).toEqual([head]);
@@ -149,6 +155,10 @@ test("R56 孟浩的 DEV 执行中，摘要九分钟没有首段，主人能查�
     expect(x.remote()).toBe(x.shop.first);
     expect(x.sent).toEqual([]);
     expect(x.cards()).toHaveLength(1);
+    expect(x.notices()).toEqual([x.approval]);
+    expect(x.b.core.issueReports.deferred(1)).toBe(true);
+    expect(x.b.core.store.all("select id from inbox where who='owner' and body in (?,?) and state='done' and read_at is not null",
+      "#1 进度怎么样？", "先别部署，暂停 J1")).toHaveLength(2);
     quiet(x);
     x.report("慢摘要中查进度和暂停", { saved, held });
   } finally { await x.close(); }
