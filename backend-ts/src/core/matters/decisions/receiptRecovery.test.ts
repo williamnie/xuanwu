@@ -13,11 +13,11 @@ const request: Fact = {
   ...system, ...channel, kind: "chat", nativeId: "request", ref: "chat:request", actorKey: "P1",
   origin: "other", direction: "incoming", recipientKey: "owner", text: "部署后告诉我", occurredAt: 10, receivedAt: 10,
 };
-const delivery: Fact = {
+const delivery: Extract<Fact, { kind: "delivery" }> = {
   ...system, kind: "delivery", nativeId: "delivery", ref: "ci:result", rev: 1, attemptRef: "try1",
   state: "succeeded", commit: "m", servedVersion: "m", environment: "DEV",
 };
-const draft: Fact = {
+const draft: Extract<Fact, { kind: "draft" }> = {
   ...system, kind: "draft", nativeId: "draft", ref: "draft:1", rev: 1, target, state: "prepared",
 };
 const unknown: Receipt = {
