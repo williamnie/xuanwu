@@ -315,6 +315,9 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
 
     if (claimsNotified) {
       if (!sent && !isVerifiedNotificationForScope(factIndex, original, scope)) {
+        if (hasAmbiguousSentReceipt(receipts, original, scope)) {
+          return { status: "reconcile", reason: "存在交付后未绑定明确通知用途的已发回执，归属不清，请先对账核实" };
+        }
         return { status: "clarify", reason: "缺少与当前责任和结果绑定的有效通知证据，不能抵销承诺" };
       }
       continue;

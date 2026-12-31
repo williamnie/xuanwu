@@ -186,6 +186,7 @@ export type ObligationScope = {
   currentRev: number;
   requestAt: number | null;
   obSlots: Set<string>;
+  notifyReceiptSlots: Set<string>;
   otherBoundSlots: Set<string>;
   nonNotifyChatSlots: Set<string>;
   otherTargetObligationsCount: number;
@@ -220,6 +221,7 @@ export function buildObligationScope(
   if (obligation) for (const ev of obligation.evidence) obSlots.add(factSlotKey(ev));
   for (const ch of changes) for (const ev of ch.evidence) obSlots.add(factSlotKey(ev));
 
+  const notifyReceiptSlots = new Set<string>();
   const nonNotifyChatSlots = new Set<string>();
   for (const ch of changes) {
     if (ch.proposal === "respond" || ch.proposal === "defer" || ch.proposal === "promise") {
@@ -227,7 +229,14 @@ export function buildObligationScope(
     }
   }
   for (const ch of changes) {
-    if (ch.proposal === "notify" || ch.proposal === "waive") {
+    if (ch.proposal === "notify" && nonEmpty(ch.purpose)) {
+      for (const ev of ch.evidence) {
+        const slot = factSlotKey(ev);
+        notifyReceiptSlots.add(slot);
+        nonNotifyChatSlots.delete(slot);
+      }
+    }
+    if (ch.proposal === "waive") {
       for (const ev of ch.evidence) nonNotifyChatSlots.delete(factSlotKey(ev));
     }
   }
@@ -290,7 +299,7 @@ export function buildObligationScope(
       : requestAt;
 
   return {
-    obligation, changes, currentRev, requestAt, obSlots, otherBoundSlots, nonNotifyChatSlots,
+    obligation, changes, currentRev, requestAt, obSlots, notifyReceiptSlots, otherBoundSlots, nonNotifyChatSlots,
     otherTargetObligationsCount, obDeliveries, obCommits, otherCommits, obResultAt,
   };
 }
@@ -327,7 +336,7 @@ export function isObligationSentReceipt(receipt: ReceiptFact, original: Address,
   if (scope.requestAt !== null && receipt.occurredAt <= scope.requestAt) return false;
   const slot = factSlotKey(receipt);
   if (scope.nonNotifyChatSlots.has(slot)) return false;
-  return scope.obSlots.has(slot);
+  return scope.notifyReceiptSlots.has(slot);
 }
 
 export function hasAmbiguousSentReceipt(receipts: readonly ReceiptFact[], original: Address, scope: ObligationScope): boolean {
@@ -336,7 +345,7 @@ export function hasAmbiguousSentReceipt(receipts: readonly ReceiptFact[], origin
     if (scope.obResultAt !== null && r.occurredAt < scope.obResultAt) return false;
     if (scope.requestAt !== null && r.occurredAt <= scope.requestAt) return false;
     const slot = factSlotKey(r);
-    return !scope.obSlots.has(slot) && !scope.otherBoundSlots.has(slot) && !scope.nonNotifyChatSlots.has(slot);
+    return !scope.notifyReceiptSlots.has(slot) && !scope.otherBoundSlots.has(slot) && !scope.nonNotifyChatSlots.has(slot);
   });
 }
 

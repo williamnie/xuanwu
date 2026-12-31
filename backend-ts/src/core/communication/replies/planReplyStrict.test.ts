@@ -182,16 +182,39 @@ describe("planReply — 二轮复核反例（零关键词推断与逐责任核�
     const dOnlyBSent = makeDecision(b.snapshot, b.conversation.request, {
       obligations: [obA, obB],
       evidence: [b.conversation.request, evidenceOf(deliveryFact)],
+      changes: [{
+        obligationId: "ob-b",
+        request: b.conversation.request,
+        purpose: "notify_b_dev_sent",
+        proposal: "notify",
+        evidence: [evidenceOf(rcptB)],
+      }],
     });
     const cOnlyBSent: Conversation = { ...b.conversation, facts: [...b.conversation.facts, ciB, rcptB] };
     expect(planReply(b.snapshot, dOnlyBSent, cOnlyBSent).status).toBe("draft");
 
-    // 当 A 也有自己的交付后 sent 回执时，才返回 skip 防重
+    // 当 A 也有明确绑定本责任结果通知用途的交付后 sent 回执时，才返回 skip 防重
     const rcptA = makeSent("rcpt-a", "action:send:a", failedDraftFact.occurredAt + 9_000);
-    const obASent: Obligation = { ...obA, evidence: [evidenceOf(deliveryFact), evidenceOf(rcptA)] };
+    const obASent: Obligation = { ...obA, progress: "notified", evidence: [evidenceOf(deliveryFact), evidenceOf(rcptA)] };
     const dBothSent = makeDecision(b.snapshot, b.conversation.request, {
       obligations: [obASent, obB],
-      evidence: [b.conversation.request, evidenceOf(deliveryFact)],
+      evidence: [b.conversation.request, evidenceOf(deliveryFact), evidenceOf(rcptA)],
+      changes: [
+        {
+          obligationId: "ob-b",
+          request: b.conversation.request,
+          purpose: "notify_b_dev_sent",
+          proposal: "notify",
+          evidence: [evidenceOf(rcptB)],
+        },
+        {
+          obligationId: "ob-a",
+          request: b.conversation.request,
+          purpose: "notify_a_dev_sent",
+          proposal: "notify",
+          evidence: [evidenceOf(rcptA)],
+        },
+      ],
     });
     const cBothSent: Conversation = { ...cOnlyBSent, facts: [...cOnlyBSent.facts, rcptA] };
     expect(planReply(b.snapshot, dBothSent, cBothSent)).toMatchObject({ status: "skip" });

@@ -241,12 +241,19 @@ describe("planReply — 复核反例 ①②③④⑤", () => {
     };
     expect(planReply(bOtherOb.snapshot, dOtherOb, cOtherOb)).toMatchObject({ status: "draft", request: seg1 });
 
-    // 3. 真正绑定同一责任 ob-1 的交付后 sent 回执仍须防重返回 skip
+    // 3. 真正绑定同一责任 ob-1 结果通知用途的交付后 sent 回执仍须防重返回 skip
     const rcptOb1 = makeSentReceipt("rcpt-ob1", "action:send:ob1", failedDraftFact.occurredAt + 8_000);
-    const ob1WithSent: Obligation = { ...ob1, evidence: [evidenceOf(deliveryFact), evidenceOf(rcptOb1)] };
+    const ob1WithSent: Obligation = { ...ob1, progress: "notified", evidence: [evidenceOf(deliveryFact), evidenceOf(rcptOb1)] };
     const dSameOb = makeDecision(bOtherOb.snapshot, seg1, {
       obligations: [ob1WithSent, ob2],
-      evidence: [seg1, evidenceOf(deliveryFact)],
+      evidence: [seg1, evidenceOf(deliveryFact), evidenceOf(rcptOb1)],
+      changes: [{
+        obligationId: "ob-1",
+        request: seg1,
+        purpose: "notify_dev_result_sent",
+        proposal: "notify",
+        evidence: [evidenceOf(rcptOb1)],
+      }],
     });
     const cSameOb: Conversation = { ...cOtherOb, facts: [...cOtherOb.facts, rcptOb1] };
     expect(planReply(bOtherOb.snapshot, dSameOb, cSameOb)).toMatchObject({ status: "skip" });
