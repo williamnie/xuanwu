@@ -25,16 +25,16 @@ import { approve, ask, post, report } from "./client.ts";
 import { action, mini, spacer, type Go } from "./views.ts";
 
 export function messages(go: Go, search: () => void) {
-  const retryHeldKey = sendKey();
-  async function retryHeld() {
-    const text = t("retryHeldCommand");
-    if (await ask("say", { text, files: [], key: retryHeldKey.of(text) })) {
-      retryHeldKey.sent();
+  const retryHeldKey = sendKey(), discardHeldKey = sendKey();
+  async function sayHeldCommand(key: ReturnType<typeof sendKey>, commandKey: "retryHeldCommand" | "discardHeldCommand") {
+    const text = t(commandKey);
+    if (await ask("say", { text, files: [], key: key.of(text) })) {
+      key.sent();
       if (!location.hash || location.hash.startsWith("#chat")) go("chat");
       chat.bottom();
     }
   }
-  const chat = timeline(go, retryHeld),
+  const chat = timeline(go, () => sayHeldCommand(retryHeldKey, "retryHeldCommand"), () => sayHeldCommand(discardHeldKey, "discardHeldCommand")),
     input = tag("textarea", "", { rows: "1", placeholder: "发消息给玄武…", "aria-label": "发消息给玄武" });
   const drafts = replyDrafts(() => uploads({ report, changed: update }));
   let draft = drafts.open("");

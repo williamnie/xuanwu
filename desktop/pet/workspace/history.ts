@@ -18,7 +18,7 @@ async function read<T>(params: Record<string, string>): Promise<T | undefined> {
 
 const contextSize = 8;
 
-export function timeline(go: Go, retryHeld?: () => Promise<unknown>) {
+export function timeline(go: Go, retryHeld?: () => Promise<unknown>, discardHeld?: () => Promise<unknown>) {
   const entries = tag("div", "day-list");
   const days = tag("details", "chat-history", {}, tag("summary", "group", {}, icon("chevron-right", 13), "聊天记录"), entries);
   const previous = tag("div", "lab-lines");
@@ -126,12 +126,12 @@ export function timeline(go: Go, retryHeld?: () => Promise<unknown>) {
     const old = active !== latest.today;
     const statusLine = old ? "" : chatStatusLine(latest, Date.now() + (latest.skew ?? 0));
     const heldCount = old ? 0 : latest.heldInputCount ?? 0;
-    const nextTail = JSON.stringify([statusLine, heldCount, !!retryHeld, lastProblem || ""]);
+    const nextTail = JSON.stringify([statusLine, heldCount, !!retryHeld, !!discardHeld, lastProblem || ""]);
     if (tailKey === nextTail) return;
     tailKey = nextTail;
     tail.replaceChildren();
     if (statusLine) tail.append(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"), note(statusLine)));
-    const held = heldInputBar(heldCount, retryHeld);
+    const held = heldInputBar(heldCount, retryHeld, discardHeld);
     if (held) tail.append(held);
     if (lastProblem) tail.append(tag("article", "lab-system", {}, prose(lastProblem)));
   }

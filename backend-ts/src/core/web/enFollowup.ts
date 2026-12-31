@@ -96,6 +96,8 @@ export const followup = {
   heldOversizeNotice: "{0} oversized message(s) held. Retry after switching to a larger model.",
   retryHeldAction: "Retry oversized messages",
   retryHeldCommand: "retry oversized messages",
+  discardHeldAction: "Discard oversized messages",
+  discardHeldCommand: "discard oversized messages",
   snoozeLater: "Snooze",
   snoozeChecking: "Checking the deadline…",
   snoozeSetTime: "Use this time",

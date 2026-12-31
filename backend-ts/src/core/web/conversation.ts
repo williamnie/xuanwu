@@ -18,7 +18,7 @@ async function read<T>(params: Record<string, string>): Promise<T | undefined> {
   } catch { /* 保留已读的，让主人能重试 */ }
 }
 
-export function conversation(report: (error: string) => void, retryHeld?: () => Promise<unknown>) {
+export function conversation(report: (error: string) => void, retryHeld?: () => Promise<unknown>, discardHeld?: () => Promise<unknown>) {
   const view = transcript();
   const past = tag("div", "lab-past"), current = tag("div", "lab-lines", { "aria-live": "polite" }), tail = tag("div", "lab-lines", { "aria-live": "polite" });
   const root = tag("section", "lab-talk", {}, past, current, tail);
@@ -101,12 +101,12 @@ export function conversation(report: (error: string) => void, retryHeld?: () => 
     const statusLine = chatStatusLine(state, Date.now() + (state.skew ?? 0));
     const heldCount = state.heldInputCount ?? 0;
     const problem = state.problem && !lastError ? state.problem : "";
-    const nextTail = JSON.stringify([statusLine, heldCount, !!retryHeld, problem]);
+    const nextTail = JSON.stringify([statusLine, heldCount, !!retryHeld, !!discardHeld, problem]);
     if (tailKey === nextTail) return;
     tailKey = nextTail;
     tail.replaceChildren();
     if (statusLine) tail.append(tag("div", "lab-thinking", {}, tag("span", "ds-spinner"), note(statusLine)));
-    const held = heldInputBar(heldCount, retryHeld);
+    const held = heldInputBar(heldCount, retryHeld, discardHeld);
     if (held) tail.append(held);
     if (problem) tail.append(tag("article", "ds-bubble ds-bubble--error lab-line", {}, prose(problem)));
   }

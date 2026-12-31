@@ -96,6 +96,8 @@ export const followup = {
   heldOversizeNotice: "有 {0} 条超长消息暂存，换更大的模型后可重试。",
   retryHeldAction: "重试超长消息",
   retryHeldCommand: "重试超长消息",
+  discardHeldAction: "取消超长消息",
+  discardHeldCommand: "取消超长消息",
   snoozeLater: "稍后处理",
   snoozeChecking: "正在核对期限…",
   snoozeSetTime: "定这个时间",

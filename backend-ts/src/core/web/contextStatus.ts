@@ -58,14 +58,24 @@ export function chatStatusLine(s: State, now: number): string {
   return "";
 }
 
-/** 超长消息暂存时的紧凑单行重试条，点击走正常主人发言触发重试，不堆叠常驻卡片。 */
-export function heldInputBar(count: number | undefined, onRetry?: () => Promise<unknown>): HTMLElement | null {
-  if (!count || count <= 0 || !onRetry) return null;
+/** 超长消息暂存时的紧凑单行操作条，重试和取消均走正常主人发言，不堆叠常驻卡片。 */
+export function heldInputBar(
+  count: number | undefined,
+  onRetry?: () => Promise<unknown>,
+  onDiscard?: () => Promise<unknown>,
+): HTMLElement | null {
+  if (!count || count <= 0 || (!onRetry && !onDiscard)) return null;
   return tag(
     "div",
     "lab-held-bar",
     { role: "status" },
     tag("span", "lab-note", {}, t("heldOversizeNotice", String(count))),
-    button(t("retryHeldAction"), onRetry, { small: true }),
+    tag(
+      "div",
+      "lab-actions",
+      {},
+      onRetry ? button(t("retryHeldAction"), onRetry, { small: true }) : null,
+      onDiscard ? button(t("discardHeldAction"), onDiscard, { small: true }) : null,
+    ),
   );
 }

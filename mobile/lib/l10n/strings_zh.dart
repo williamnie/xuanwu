@@ -755,5 +755,7 @@ const Map<String, String> stringsZh = {
   'm.s6.held_oversize_hint': '有超长消息暂存未读',
   'm.s6.retry_held_btn': '重试超长消息',
   'm.s6.retry_held_command': '重试超长消息',
+  'm.s6.discard_held_btn': '取消超长消息',
+  'm.s6.discard_held_command': '取消超长消息',
   'm.s6.running_group_title': '后台进行中 · {n} 项',
 };

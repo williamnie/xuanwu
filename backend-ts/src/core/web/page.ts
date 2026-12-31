@@ -40,6 +40,7 @@ let linked = false;
 let sending = false;
 const sayKey = sendKey();
 const retryHeldKey = sendKey();
+const discardHeldKey = sendKey();
 let draft = onReload();
 let editingCare = false;
 const reported = new Set<string>();
@@ -76,11 +77,11 @@ document.addEventListener("click", event => {
   if (event.target !== trial && !tools.contains(event.target as Node)) trial.setAttribute("aria-expanded", "false");
 });
 trial.hidden = tools.hidden = clock.hidden = true;
-async function retryHeld() {
-  const text = t("retryHeldCommand");
-  if (await post("say", { text, files: [], key: retryHeldKey.of(text) })) { retryHeldKey.sent(); chat.bottom(); }
+async function sayHeldCommand(key: ReturnType<typeof sendKey>, commandKey: "retryHeldCommand" | "discardHeldCommand") {
+  const text = t(commandKey);
+  if (await post("say", { text, files: [], key: key.of(text) })) { key.sent(); chat.bottom(); }
 }
-const chat = conversation(say, retryHeld);
+const chat = conversation(say, () => sayHeldCommand(retryHeldKey, "retryHeldCommand"), () => sayHeldCommand(discardHeldKey, "discardHeldCommand"));
 const desk = tag("section", "lab-desk");
 const problem = tag("p", "lab-problem", { role: "alert" });
 problem.hidden = true;

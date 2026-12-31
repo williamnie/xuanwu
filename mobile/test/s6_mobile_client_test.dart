@@ -789,14 +789,28 @@ void main() {
     final prevLang = appLanguage.value;
     addTearDown(() => appLanguage.value = prevLang);
     appLanguage.value = 'en-US';
-    await tester.pumpAndSettle();
+    final spokenEn = <String>[];
+    final decidedEn = <String>[];
+    final repoEn = _SayCaptureRepo(
+      FeedPage(
+        items: [notice],
+        status: const AppStatus(waiting: 0, running: 0, subjectsVersion: 'sv-discard-en'),
+      ),
+      spokenEn,
+      decided: decidedEn,
+    );
+    await pumpThread(
+      tester,
+      repoEn,
+      overrides: [voiceControllerProvider.overrideWith(SilentVoice.new)],
+    );
     expect(find.descendant(of: retryBar, matching: find.text('Retry oversized messages')), findsOneWidget);
     final discardEn = find.descendant(of: retryBar, matching: find.text('Discard oversized messages'));
     expect(discardEn, findsOneWidget);
     await tester.tap(discardEn);
     await tester.pumpAndSettle();
-    expect(spoken.last, 'discard oversized messages');
-    expect(decided, isEmpty);
+    expect(spokenEn, ['discard oversized messages']);
+    expect(decidedEn, isEmpty);
 
     // 收到取消回执或英文回执后，hasHeldOversizeMessage 立即归零。
     expect(

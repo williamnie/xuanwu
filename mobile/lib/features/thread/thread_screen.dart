@@ -714,24 +714,41 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                       padding: const EdgeInsets.only(bottom: 8),
                       child: XwCard(
                         key: const ValueKey('held-oversize-retry-bar'),
-                        padding: const EdgeInsets.symmetric(horizontal: XwSpace.gap),
-                        child: Row(
+                        padding: const EdgeInsets.symmetric(horizontal: XwSpace.gap, vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Expanded(
-                              child: Text(
-                                tr('m.s6.held_oversize_hint'),
-                                style: xwText(XwText.sub, color: p.tx),
-                              ),
+                            Text(
+                              tr('m.s6.held_oversize_hint'),
+                              style: xwText(XwText.sub, color: p.tx),
                             ),
-                            ThreadAction(
-                              tr('m.s6.retry_held_btn'),
-                              model.online && !model.locked
-                                  ? () {
-                                      setState(() => _scrollToBottomSeq++);
-                                      model.submit(tr('m.s6.retry_held_command'));
-                                    }
-                                  : null,
-                              pill: true,
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                ThreadAction(
+                                  tr('m.s6.retry_held_btn'),
+                                  model.online && !model.locked
+                                      ? () {
+                                          setState(() => _scrollToBottomSeq++);
+                                          model.submit(tr('m.s6.retry_held_command'));
+                                        }
+                                      : null,
+                                  pill: true,
+                                ),
+                                ThreadAction(
+                                  tr('m.s6.discard_held_btn'),
+                                  model.online && !model.locked
+                                      ? () {
+                                          setState(() => _scrollToBottomSeq++);
+                                          model.submit(tr('m.s6.discard_held_command'));
+                                        }
+                                      : null,
+                                  pill: true,
+                                ),
+                              ],
                             ),
                           ],
                         ),

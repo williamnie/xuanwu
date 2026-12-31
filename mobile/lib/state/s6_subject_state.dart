@@ -45,13 +45,13 @@ String? cardEvidenceSummary(AppCard card) =>
     _nonEmpty(card.evidenceSummary) ?? _cardFactByKey(card, const ['evidence_summary', 'evidenceSummary']);
 
 final _oversizeHeldRe = RegExp(r'这一条太长，这个模型一次装不下|这个模型装不下|too long for this model|can[’\x27]t hold a message', caseSensitive: false);
-final _oversizeRetriedRe = RegExp(r'已重新排入\s*\d+\s*条超长消息|Retrying\s+\d+\s+held messages', caseSensitive: false);
+final _oversizeRetriedRe = RegExp(r'已重新排入\s*\d+\s*条超长消息|已取消\s*\d+\s*条超长消息|已放弃\s*\d+\s*条超长消息|Retrying\s+\d+\s+held messages|Discarded\s+\d+\s+held messages|^(?:取消超长消息|discard oversized messages)$', caseSensitive: false);
 
-/// 判断信息流里是否仍有未重试的超长暂存消息提示。
+/// 判断信息流里是否仍有未重试或未取消的超长暂存消息提示。
 bool hasHeldOversizeMessage(List<FeedItem> items) {
   final messages = items.whereType<MessageItem>().toList(growable: false);
   for (var i = messages.length - 1; i >= 0; i--) {
-    final text = messages[i].text;
+    final text = messages[i].text.trim();
     if (_oversizeRetriedRe.hasMatch(text)) return false;
     if (_oversizeHeldRe.hasMatch(text)) return true;
   }

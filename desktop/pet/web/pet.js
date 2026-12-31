@@ -683,7 +683,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
   const nodes = [];
   const PENDING_OPS_KEY = "xuanwu.s6.pending.v1";
   const OVERSIZE_NOTICE_RE = /这一条太长，这个模型一次装不下|这个模型装不下|too long for this model|can[’']t hold a message/i;
-  const OVERSIZE_RETRIED_RE = /已重新排入\s*\d+\s*条超长消息|Retrying\s+\d+\s+held messages/i;
+  const OVERSIZE_CLEARED_RE = /已重新排入\s*\d+\s*条超长消息|已取消\s*\d+\s*条超长消息|已放弃\s*\d+\s*条超长消息|Retrying\s+\d+\s+held messages|Discarded\s+\d+\s+held messages|^(?:取消超长消息|discard oversized messages)$/i;
 
   function ensurePendingOps() {
     if (state.pendingSubjectOps instanceof Map) return state.pendingSubjectOps;
@@ -729,25 +729,47 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     } catch {}
   }
 
+  function isEnglishPet() {
+    return /^en(?:-|$)/i.test(state.status?.language || state.language || "");
+  }
+
   function isOversizeRetryAvailable() {
     if (state.conn?.state !== "online") return false;
     const msgs = recentMessages(12);
     for (let i = msgs.length - 1; i >= 0; i--) {
       const text = String(msgs[i]?.text || "");
-      if (OVERSIZE_RETRIED_RE.test(text)) return false;
+      if (OVERSIZE_CLEARED_RE.test(text.trim())) return false;
       if (OVERSIZE_NOTICE_RE.test(text)) return true;
     }
     return false;
   }
 
-  function makeOversizeRetryChip() {
-    const btn = makeChip("重试超长消息", { primary: true });
-    btn.onclick = () => panelAction("retry-held", "重试超长消息失败", async () => {
-      if (state.conn?.state !== "online") throw new Error("连上玄武再试");
-      await go.call("Say", "重试超长消息", "", "");
-      await loadFeed();
-    });
-    return btn;
+  function makeOversizeActionChips() {
+    const en = isEnglishPet();
+    const makeCommandChip = (key, label, command, failText, opts) => {
+      const btn = makeChip(label, opts);
+      btn.onclick = () => panelAction(key, failText, async () => {
+        if (state.conn?.state !== "online") throw new Error(en ? "Reconnect to Xuanwu and try again" : "连上玄武再试");
+        await go.call("Say", command, "", "");
+        await loadFeed();
+      });
+      return btn;
+    };
+    return [
+      makeCommandChip(
+        "retry-held",
+        en ? "Retry oversized messages" : "重试超长消息",
+        en ? "retry oversized messages" : "重试超长消息",
+        en ? "Could not retry oversized messages" : "重试超长消息失败",
+        { primary: true },
+      ),
+      makeCommandChip(
+        "discard-held",
+        en ? "Discard oversized messages" : "取消超长消息",
+        en ? "discard oversized messages" : "取消超长消息",
+        en ? "Could not discard oversized messages" : "取消超长消息失败",
+      ),
+    ];
   }
 
   function parseReceipt(raw) {
@@ -903,7 +925,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     if (OVERSIZE_NOTICE_RE.test(String(activeReply.text || "")) || isOversizeRetryAvailable()) {
       const actions = document.createElement("div");
       actions.className = "chips";
-      actions.append(makeOversizeRetryChip());
+      actions.append(...makeOversizeActionChips());
       nodes.push(actions);
     }
     // 新回复先看开头，同一条在刷新时保留读到的位置。
@@ -924,10 +946,10 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
       heldBox.className = "hist-item";
       const heldTitle = document.createElement("div");
       heldTitle.className = "hist-n";
-      heldTitle.textContent = "有超长消息暂存未读";
+      heldTitle.textContent = isEnglishPet() ? "Oversized message held unread" : "有超长消息暂存未读";
       const heldActions = document.createElement("div");
       heldActions.className = "chips";
-      heldActions.append(makeOversizeRetryChip());
+      heldActions.append(...makeOversizeActionChips());
       heldBox.append(heldTitle, heldActions);
       nodes.push(heldBox);
     }

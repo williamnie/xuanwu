@@ -755,5 +755,7 @@ const Map<String, String> stringsEn = {
   'm.s6.held_oversize_hint': 'Oversized message held unread',
   'm.s6.retry_held_btn': 'Retry oversized messages',
   'm.s6.retry_held_command': 'retry oversized messages',
+  'm.s6.discard_held_btn': 'Discard oversized messages',
+  'm.s6.discard_held_command': 'discard oversized messages',
   'm.s6.running_group_title': 'In progress · {n}',
 };
