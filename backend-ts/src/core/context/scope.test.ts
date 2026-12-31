@@ -255,3 +255,15 @@ test("R46 先用历史工具找过原文，事后撤回时不能从别的回合�
   await x.owner("还在吗", say("在"));
   expect(x.last()).not.toContain("翠云路乙号");
 });
+
+test("R46 两天隔离期满后，工具查过的独立记忆不借旧会话恢复", async () => {
+  const x = await start();
+  const id = x.core().memory.save("fact", "快递柜暗号是烟青", "主人说的");
+  await x.owner("查快递柜", say([call("look_history", { query: "快递柜" })], { stopReason: "toolUse" }), say("找到了"));
+  expect(x.last()).toContain("暗号是烟青");
+  x.core().memory.drop("M" + id, true);
+  (x.core().clock as import("../clock.ts").FakeClock).set(new Date("2027-03-11T10:10").getTime());
+  await x.owner("在吗", say("在"));
+  expect(x.last()).toContain("在吗");
+  expect(x.last()).not.toContain("暗号是烟青");
+});
