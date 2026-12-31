@@ -104,6 +104,45 @@ test("倒计时被主人打断后，明确同意原单，放行也不再等窗�
   expect(gate.row(1).shown_at).toBeNull();
 });
 
+test("按住后用原参数重交也只留一单，不能再放行一遍", async () => {
+  const { lab, gate, started } = await setup();
+  gate.request("job_code", args, await lab.turn("owner", "办这件"));
+  const reply = await lab.turn("owner", "同意");
+  gate.request("job_code", args, reply);
+  gate.request("job_code", args, reply);
+  await lab.settle();
+  expect(started).toHaveLength(1);
+  expect(lab.core.store.all("select id from grants where state in ('counting','card')")).toHaveLength(0);
+});
+
+test("待确认的是官网，不能用同一环境的答复去另一个项目开工", async () => {
+  const { lab, gate, started } = await setup();
+  gate.request("job_code", args, await lab.turn("other", "官网发 DEV"));
+  gate.request("job_code", { ...args, project: "~/another" }, await lab.turn("owner", "同意，直接发 DEV"));
+  await lab.settle();
+  expect(started).toEqual([]);
+  expect(lab.state(1)).toBe("card");
+});
+
+test("明确选择部署到 DEV 环境，允许环境名和中文之间有空格", async () => {
+  const { lab, gate, started } = await setup();
+  gate.request("job_code", args, await lab.turn("owner", "确认，直接部署到 DEV 环境"));
+  await lab.settle();
+  expect(started).toEqual(["A1"]);
+});
+
+test("问能不能发、要求先检查，或者没有说清楚放行哪张卡，都要等", async () => {
+  const { lab, gate, started } = await setup();
+  for (const words of ["可以发 DEV吗", "可以发布 DEV么", "同意，发布 DEV前先看一下", "同意，发 DEV之前等我"]) {
+    gate.request("job_code", args, await lab.turn("owner", words, { todo: lab.todo(true) }));
+  }
+  gate.request("job_code", args, await lab.turn("other", "官网发 DEV"));
+  gate.request("job_code", { ...args, project: "~/another" }, await lab.turn("other", "发 DEV"));
+  gate.request("job_code", args, await lab.turn("owner", "同意"));
+  await lab.settle();
+  expect(started).toEqual([]);
+});
+
 test("只同意推送就直接派推送，不能把同一句话用来批准上线", async () => {
   const { lab, gate, started } = await setup();
   const t = await lab.turn("owner", "同意，直接推送");
