@@ -9,7 +9,7 @@ const group = [message(2,"peer","检查首页",{atOpenDingTalkIds:[self]}), mess
   message(6,"bot","请发布",{senderType:"robot"})];
 const snapshot = { paging: { complete:true,sourceExhausted:true,truncated:false,total:6 }, result: { conversationMessagesList: [
   { openConversationId: "dm", singleChat:true, messages:dm }, { openConversationId: "group", singleChat:false, messages:group }] } };
-const ats = { complete:true, failedCount:0,items:[group[0]] };
+const ats = { complete:true, failedCount:0,items:[{ messageId:group[0].messageId, atOpenDingTalkIds:[self] }] };
 
 test("实录演练拒绝缺页、缺失点名、重复 ID 和不明身份", () => {
   expect(() => readStream({...snapshot,paging:{...snapshot.paging,truncated:true}},ats)).toThrow();
@@ -31,7 +31,8 @@ test("实录演练跑真实收件、分拣、登记和任务入口，重投消�
   expect(result.external).toBe(0);
   expect(result.obligations).toBe(3);
   expect(result.todos).toBe(3);
-  expect(result.jobs).toBe(2);
+  expect(result.jobs).toBe(0);
+  expect(result.cards).toBe(2);
   expect(result.repeats).toBe(0);
   expect(result.problems).toEqual([]);
   expect(result.batches.flatMap(b => b.ids)).toEqual([1,2,3]);
