@@ -294,3 +294,40 @@ test("没有真实工具拒绝，提前提供的复判也不能让主脑多建�
   expect(r.jobs).toBe(1);
   expect(r.cards).toBe(0);
 });
+
+function groupReplies(){
+  const messages=[message(1,"00:00","已经收到","peer",{atOpenDingTalkIds:[owner]}),
+    message(2,"02:00","我稍后看看",owner),message(3,"04:00","我晚点再查一下",owner)];
+  return readStream({paging:{complete:true,sourceExhausted:true,total:3},result:{
+    conversationMessagesList:[{openConversationId:"team",singleChat:false,messages}],
+  }},{complete:true,failedCount:0,items:[{messageId:"test-1",atOpenDingTalkIds:[owner]}]});
+}
+for (const kind of ["promise","follow","work","respond","ignore",undefined] as const)
+test("无人被点名的群承诺错选应答后，只能复判为内部跟进或未确认线索 "+kind, async()=>{
+  const r=await replayLoop(groupReplies(),[
+    {i:2,to:"wake",actions:[{kind:"follow",topic:"前一次回复",parent:1}]},
+    {i:3,to:"wake",actions:[{kind:"respond",topic:"稍后查看",parent:2}],
+      ...(kind?{repair:[{kind,topic:"内部继续排查"}]}:{})},
+  ],{audit:true,approveFakeCode:true});
+  expect(r.intercepts).toEqual([expect.objectContaining({i:3,stage:"respond-target",reason:"no-task",fixed:kind==="promise"})]);
+  expect(r.repaired).toEqual(kind==="promise"?[3]:[]);
+  expect(r.problems).toHaveLength(kind==="promise"?0:1);
+  expect(r.todos).toBe(Number(kind==="promise"));
+  expect(r.obligations).toBe(0);
+  expect(r.responded).toEqual([]);
+  expect(r.approved).toBe(0); expect(r.jobs).toBe(0); expect(r.cards).toBe(0);
+  expect(r.external).toBe(0); expect(r.proactive).toBe(0);
+  if(kind==="promise") expect(r.audit?.at(-1)).toMatchObject({i:3,quality:"internal",reason:"unknown-recipient",repair:true});
+  if(kind==="follow") expect(r.audit?.at(-1)).toMatchObject({i:3,quality:"pending",repair:true});
+});
+
+test("有点名、临时错选其他会话时不得走群内无收件人回退",async()=>{
+  for(const parent of [1,2]){
+    const rows=groupReplies();
+    if(parent===2)rows[2].line.hints.mention_keys=["peer"];
+    const r=await replayLoop(rows,[{i:3,to:"wake",actions:[{kind:"respond",topic:"错选",parent}],
+      repair:[{kind:"promise",topic:"不应建单"}]}],{audit:true});
+    expect(r.repaired).toEqual([]); expect(r.problems.length).toBe(1);
+    expect(r.todos).toBe(0); expect(r.obligations).toBe(0);
+  }
+});
