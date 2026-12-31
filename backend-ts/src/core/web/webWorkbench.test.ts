@@ -35,7 +35,13 @@ class FakeElement {
     contains: (name: string) => this.classList.set.has(name),
   };
   constructor(public name: string) {}
-  setAttribute(key: string, value: string) { this.attrs[key] = value; }
+  setAttribute(key: string, value: string) {
+    this.attrs[key] = value;
+    if (key.startsWith("data-")) {
+      const prop = key.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      this.dataset[prop] = value;
+    }
+  }
   getAttribute(key: string) { return this.attrs[key] ?? null; }
   removeAttribute(key: string) { delete this.attrs[key]; }
   append(...kids: (FakeElement | string)[]) { this.children.push(...kids); }
@@ -84,6 +90,7 @@ async function runModule<T>(file: string, fetchImpl: (url: string, init?: Reques
   runInNewContext(await built.outputs[0].text(), {
     module: mod, exports: mod.exports, navigator: { language: "zh" },
     localStorage: storage, sessionStorage: storage, crypto, TextEncoder, AbortSignal, URL, URLSearchParams,
+    setTimeout, clearTimeout,
     ResizeObserver: class { observe() {} disconnect() {} },
     document: {
       createElement: (name: string) => new FakeElement(name),

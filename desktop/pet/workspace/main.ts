@@ -2,7 +2,7 @@ import "./menu.ts";
 import { chatAlerts } from "../../../backend-ts/src/core/web/chatAlerts.ts";
 import { badgeText, chatIndicator } from "../../../backend-ts/src/core/web/chatUnread.ts";
 import { contextStatusText } from "../../../backend-ts/src/core/web/contextStatus.ts";
-import { fetchUnknownActions, type UnknownActionRow } from "../../../backend-ts/src/core/web/unknownActions.ts";
+import { unknownActionsLoader } from "../../../backend-ts/src/core/web/unknownActions.ts";
 import { chatSummaryBar } from "./chatSummary.ts";
 import { tag, note, paint, icon, type State } from "../../../backend-ts/src/core/web/dom.ts";
 import { setLanguage, preference, currentLanguage, localize } from "../../../backend-ts/src/core/web/i18n.ts";
@@ -28,9 +28,8 @@ import { messages, requests, desk, watchDrawer } from "./chat.ts";
 let state: State,
   route = location.hash.slice(1) || "chat",
   searchHit = 0,
-  projectFilter: number | undefined,
-  unknownRows: UnknownActionRow[] | undefined,
-  unknownKey = "";
+  projectFilter: number | undefined;
+const unknowns = unknownActionsLoader(() => render());
 const root = document.getElementById("app")!,
   mobile = matchMedia("(max-width:740px)");
 const current = () => route.split("/")[0],
@@ -67,7 +66,7 @@ function newTask(name = "") {
   }
 }
 const files = directory(go, newTask);
-const home = inbox(go, stop, chat.reply, () => void loadUnknowns(true));
+const home = inbox(go, stop, chat.reply, () => unknowns.sync(state, true));
 const settings = settingsPanel({
   ask,
   post,
@@ -148,28 +147,11 @@ const summary = chatSummaryBar({
   post,
   report,
   chatRoot: chat.chat.root,
-  onUnknownChanged: () => void loadUnknowns(true),
+  onUnknownChanged: () => unknowns.sync(state, true),
 });
 watchDrawer(summary.drawer);
 const where = tag("span", "context");
 chat.bottom.append(where);
-function loadUnknowns(force = false) {
-  if (!state?.subjectsVersion) {
-    unknownRows = undefined;
-    unknownKey = "";
-    return;
-  }
-  const refs = state.waiting.filter(w => w.kind === "unclear").map(w => w.ref).join(",");
-  const nextKey = `${state.subjectsVersion}:${refs}`;
-  if (!force && unknownKey === nextKey) return;
-  unknownKey = nextKey;
-  const ticket = nextKey;
-  void fetchUnknownActions().then((rows) => {
-    if (unknownKey !== ticket) return;
-    unknownRows = rows;
-    render();
-  });
-}
 function updateColumns() {
   const text = board.root.classList.contains("all-columns") ? ui("常用状态", "Common statuses") : ui("全部状态", "All statuses");
   allColumns.textContent = allColumns.title = text;
@@ -433,10 +415,10 @@ function render() {
     const agent = chooseAgent.value;
     board.show(agent ? { ...data, issues: data.issues.filter((t) => t.agent === agent) } : data, id, projectFilter);
   }
-  loadUnknowns();
+  unknowns.sync(s);
   if (chosen === sessions.root) sessions.show(id, projectFilter);
   if (chosen === diary.root) diary.show(view(s, page));
-  if (page === "home") home.show(s, Date.now() + s.skew, id, unknownRows);
+  if (page === "home") home.show(s, Date.now() + s.skew, id, unknowns.rows);
   if (Object.hasOwn(results, page)) results[page].show(undefined, id);
   projectFilter = undefined;
   details.hidden = chosen !== board.root || !board.open();
@@ -449,7 +431,7 @@ function render() {
       summary.close();
       summary.root.hidden = true;
     } else {
-      summary.show(s, Date.now() + s.skew, unknownRows);
+      summary.show(s, Date.now() + s.skew, unknowns.rows);
     }
   } else {
     summary.close();
