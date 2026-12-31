@@ -1,3 +1,4 @@
+import { nextCommitmentAt } from "../perception/commitments/index.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { AppWatchSummary } from "../../app/appSubjectsContract.ts";
 import { MINUTE } from "../clock.ts";
@@ -562,7 +563,9 @@ export class WatchEvents {
     if (run) { this.stop(row.id); this.kick(); }
   }
   nextAt() {
-    return this.core.store.get<{ at: number | null }>("select min(next_at) at from todos where watch_mode is not null and state='open' and who='agent'")?.at ?? undefined;
+    const watched = this.core.store.get<{ at: number | null }>("select min(next_at) at from todos where watch_mode is not null and state='open' and who='agent'")?.at;
+    const revisit = nextCommitmentAt(this.core);
+    return watched == null ? revisit : revisit === undefined ? watched : Math.min(watched, revisit);
   }
   stop(id?: number) {
     for (const entry of this.reading.values()) if (id === undefined || id === entry.todo) entry.abort.abort();
