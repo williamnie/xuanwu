@@ -135,7 +135,7 @@
 
 ### 待评审方案
 
-- [ADR-XW-0106 · 玄武个人助理整体架构 V3](xuanwu/0106-personal-agent-v3.md) · [分阶段实施](xuanwu/personal-agent-v3/implementation.md) · [孟浩案例与验收](xuanwu/personal-agent-v3/acceptance.md) · [三执行器看板实验](xuanwu/personal-agent-v3/board-experiment.md)。2026-12-31 提案，供评审和估算，未取代上面的生效合同，也不授权启动实验。
+- [ADR-XW-0106 · 玄武个人助理整体架构 V3](xuanwu/0106-personal-agent-v3.md) · [接手与恢复使用的条件](xuanwu/personal-agent-v3/takeover.md) · [主脑自动压缩](xuanwu/personal-agent-v3/context-compaction.md) · [自主跟进与提醒](xuanwu/personal-agent-v3/autonomy.md) · [分阶段实施](xuanwu/personal-agent-v3/implementation.md) · [验收](xuanwu/personal-agent-v3/acceptance.md) · [三路实验复盘](xuanwu/personal-agent-v3/board-experiment.md)。2026-12-31 修订。三路模块已合入，后续由 Codex 主导。实验记录不作为重新派单的指令。
 
 ## 3. 历史归档
 
