@@ -10,7 +10,7 @@ test("R45 大工具集默认只留常用入口和检索，换事项后卸载临�
       ...Array.from({ length: 54 }, (_, i) => "large_tool_" + i)];
     const registry = new Map<string, ToolDefinition>();
     const h = handing(() => names.map(name => ({ name, label: name, description: "工具说明".repeat(80),
-      parameters: { type: "object", properties: {} } } as ToolDefinition)));
+      parameters: { type: "object", properties: {} } } as unknown as ToolDefinition)));
     await h.live({ registerTool(t: ToolDefinition) { registry.set(t.name, t); }, on() {} } as never as ExtensionAPI);
     let active = ["large_tool_9"];
     const session = { getActiveToolNames: () => active, setActiveToolsByName: (n: string[]) => { active = n; } } as AgentSession;
