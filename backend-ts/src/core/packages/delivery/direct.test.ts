@@ -29,6 +29,9 @@ for (const [branch, goal] of [["Language-schema", "补上德语收录和站点�
     expect(prompt.length - task.length).toBeLessThan(155);
     expect(prompt).not.toContain("就停下别上");
     for (const word of ["排障", "复测", "测试通过", "不重复", "部署", "提交：", "没提交："]) expect(prompt.slice(task.length)).toContain(word);
+    expect(prompt).toContain("部署作业");
+    expect(x.letter()).toContain("单独执行");
+    expect(x.letter()).toContain("不拼接");
   });
 }
 

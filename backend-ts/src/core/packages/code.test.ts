@@ -113,6 +113,14 @@ test("改代码默认在当前分支提交，交代单明确不提交时新对�
   expect((await lab.done(4)).result).toContain("只提交本次改动");
 });
 
+test("正文以绝对路径或环境标记开头时保留原文，避免被当作指令或系统注入", async () => {
+  const lab = await open({ codex: 'say "$(echo "$TASK" | tr \'\\n\' \' \')"' });
+  for (const [i, task] of ["/blog 的推荐顺序不对", "# AGENTS.md 里的项目规则需要更新"].entries()) {
+    await lab.act({ task });
+    expect((await lab.done(i + 1)).result).toContain("任务：" + task);
+  }
+});
+
 test("看改了什么，只看它自己报的那个提交；主人同时提交的、没提交的都不混进来", async () => {
   const lab = await open({ codex: `${FIX}; git commit -qam 修加法; ID=$(git rev-parse --short HEAD); echo "// 主人的" >> 别的.js; git commit -qam 主人自己的; echo 主人的草稿 > 草稿.txt; say "提交：$ID"` });
   await lab.act({});
