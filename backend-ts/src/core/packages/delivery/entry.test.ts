@@ -32,7 +32,11 @@ async function open(options: { unchecked?: string[]; commit?: boolean; remote?: 
   const starts: Array<Parameters<Coder["run"]>[0]> = [];
   let offeredToShip = 0;
   if (options.remote) git("remote", "add", "origin", join(dir, "fake-remote.git"));
-  const coder: Coder = { id: "codex", name: "假执行器", strictResume: true, run(job) {
+  const coder: Coder = { id: "codex", name: "假执行器", strictResume: true, readOnly: () => !!options.unchecked, run(job) {
+    if (job.mode === "look") {
+      job.step({ thread: "review-only", said: JSON.stringify({ findings: [], unchecked: options.unchecked }) });
+      return { done: Promise.resolve(), stop: async () => true };
+    }
     starts.push(job);
     if (job.prompt.includes("主人同意了这一次推送")) offeredToShip++;
     writeFileSync(join(cwd, "export.txt"), options.repairs ? `第 ${starts.length} 次改动\n` : "单位为秒\n");
@@ -283,7 +287,7 @@ for (const missed of [true, false]) test(`独立复查有没看成的，照样�
   const view = changes.forJob(1)!;
   git("switch", "-qc", "other"); // 复查按提交号看，主人这时打开哪个分支都一样
   changes.check({ deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
-    items: [{ requirementId: "r1", verdict: "pass", refs: [view.evidence[0].id], reason: "导出测试通过" }] }, view.attemptId);
+    review: "deep", items: [{ requirementId: "r1", verdict: "pass", refs: [view.evidence[0].id], reason: "导出测试通过" }] }, view.attemptId);
   await wait(() => {
     opened.core.tick();
     expect(["blocked", "delivered"]).toContain(changes.forJob(1)!.phase);
@@ -328,7 +332,7 @@ for (const commit of [false, true]) test(`补做验收从第一次开工算起�
     expect(view.candidate).toMatchObject(commit ? { commits: Array(job).fill({ subject: "B" }), others: [], leftovers: [] } : { head: base, commits: [], leftovers: ["export.txt"] });
     ran.code = 0;
     changes.check({ deliveryId: view.deliveryId, rev: view.rev, candidateId: view.candidateId!, attemptId: view.attemptId,
-      items: [{ requirementId: "r1", verdict: job === 1 ? "fail" : "pass", refs: [view.evidence[0].id], reason: "导出单位检查" }] }, view.attemptId);
+      ...(commit ? { review: "deep" } : {}), items: [{ requirementId: "r1", verdict: job === 1 ? "fail" : "pass", refs: [view.evidence[0].id], reason: "导出单位检查" }] }, view.attemptId);
   }
   await wait(() => { core.tick(); expect(changes.forJob(2)?.phase).toBe("delivered"); });
   expect(starts[1].thread).toBe("author-fictional-session");

@@ -52,6 +52,7 @@ export type Workshop = ReturnType<typeof workshop>;
 export interface Round { n: number; prompt: string; repo: Workshop; ran(command?: string, code?: number | null): void }
 export interface ShopOptions {
   readOnly?: boolean;
+  review?(job: Ask): void;
   /** 旧版已批准的交付，继续走原来的两段流程。 */ legacy?: boolean;
   ai(round: Round): string | Promise<string>;
   /** 开工以前仓库里已经有的。 */ before?(repo: Workshop): void;
@@ -95,11 +96,18 @@ export async function openShop(o: ShopOptions) {
     };
     return { done: work(), stop: async () => true };
   } };
+  const reader: Coder = { id: "codex", name: "假只读 Codex", strictResume: true, readOnly: () => !!o.readOnly, run(job) {
+    if (job.mode !== "look" || !o.review) throw Error("只供评审");
+    o.review(job);
+    return { done: Promise.resolve(), stop: async () => true };
+  } };
+  const coders = () => !o.review ? [coder] : coder.id !== "codex" ? [coder, reader]
+    : [{ ...coder, run: (job: Ask) => job.mode === "look" ? reader.run(job) : coder.run(job) }];
   const releaseVerifier = Object.assign(async (_verify: unknown, _environment: unknown, sha: string) => ({
     runId: "假上线", sourceOid: sha, state: online.version ? "succeeded" as const : "pending" as const, servedVersion: online.version, checks: { export: !!online.version },
   }), { configured: true, supports: () => true });
   const machine = { isolate: async () => false, remoteFixture: (one: string) => one === bare, releaseVerifier };
-  const hands = await openHands({ dir: hub, home: o.far ? join(dir, "hub-home") : dir, now: () => lab?.clock.now() ?? Date.now(), rules: () => ({}), coders: () => o.far ? [] : [coder], ...machine });
+  const hands = await openHands({ dir: hub, home: o.far ? join(dir, "hub-home") : dir, now: () => lab?.clock.now() ?? Date.now(), rules: () => ({}), coders: () => o.far ? [] : coders(), ...machine });
   const devices = new Devices(hub, { now: Date.now }), book = new (o.legacy || o.trigger ? LegacyProjects : Projects)(hub, { now: Date.now, here: "本机", reserved: () => [] });
   book.report(o.far ? FAR : "本机", home, [{ path, remote: null, usedAt: Date.now() }], []);
   const nodes = new Nodes({ dir: hub, hands, devices, projects: () => book, rules: () => ({}), used() {}, changed() {} });
@@ -118,7 +126,7 @@ export async function openShop(o: ShopOptions) {
   };
   let node: Awaited<ReturnType<typeof startNode>> | undefined, token = "";
   const connect = async () => {
-    node = await startNode({ dir: join(dir, "node"), home, hub: `http://127.0.0.1:${new URL(door.url!).port}`, token, coders: () => [coder], ...machine, log() {} });
+    node = await startNode({ dir: join(dir, "node"), home, hub: `http://127.0.0.1:${new URL(door.url!).port}`, token, coders, ...machine, log() {} });
     await until(() => expect(nodes.ready(FAR)).toBe(true));
   };
   if (o.far) { token = devices.add(FAR, "node").token; door.refresh(); await connect(); }
