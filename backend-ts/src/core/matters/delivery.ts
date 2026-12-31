@@ -9,10 +9,10 @@ import { businessHeld } from "../collaboration/commands.ts";
 import { linkMatter, matterKey, recordFacts } from "./store.ts";
 import { commitDecision, loadMatter, propose } from "./integration.ts";
 import { originalFact } from "./chain.ts";
-import { MATTER_VERSION, type Address, type DeliveryFact, type Fact, type Judgment, type ReplyBinding } from "./contracts.ts";
+import { MATTER_VERSION, type Basis, type Address, type DeliveryFact, type Fact, type Judgment, type ReplyBinding } from "./contracts.ts";
 
 type Request = { origin: Mail; job?: number; issue?: number };
-type Plan = { ref: string; id: string; delivery: DeliveryFact; bindings: readonly ReplyBinding[]; address: Address };
+type Plan = { job: number; deliveryId: string; basis: Basis; ref: string; id: string; delivery: DeliveryFact; bindings: readonly ReplyBinding[]; address: Address };
 const identity = (id: number) => "mail:" + id;
 const scope = (item: Request) => identity(item.origin.id);
 
@@ -54,14 +54,20 @@ function chats(core: Core, id: string) {
 /** 仅把程序独立核过实际环境的交付记入已交付。未核实的状态说明仍可交给主人审核。 */
 export function prepareDraft(core: Core, item: Request, text: string): Plan | undefined {
   const found = traceDelivery(core, item);
-  if (!found) return;
+  if (!found) {
+    if (item.job && core.changes && core.store.get("select 1 from deliveries where kind='change' and job_id=?", item.job))
+      throw new Refused("找不到当前任务与原请求的可靠关联，不能拟稿");
+    return;
+  }
   const { row, id, req, rev } = found;
   const db = core.store, snapshot = loadMatter(db, id);
   if (snapshot.state !== "open" || businessHeld(core, item.job!)) throw new Refused("这件事已停或已办完，不能再交旧稿");
   if (db.get("select 1 from matter_outbox where matter_id=? and state in ('running','unknown','awaiting')", matterKey(id)))
     throw new Refused("原动作尚未核清，请先查原回执");
   const view = core.changes!.forJob(item.job!);
-  if (!view || view.phase !== "delivered" || !view.verdict?.live || req.dispatch !== "deploy" || !view.candidate?.head) return;
+  if (req.dispatch !== "deploy") return;
+  if (!view || view.phase !== "delivered" || !view.verdict?.live || !view.candidate?.head)
+    throw new Refused("部署尚未核实，请先确认实际版本和环境");
   const env = environment(req.original.split("\n\n项目 ", 1)[0]);
   if (!env) throw new Refused("这次发布环境还没有核清");
   const ob = snapshot.obligations.length === 1 && snapshot.obligations[0];
@@ -87,7 +93,7 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan | un
   if (plan.status !== "draft") throw new Refused(plan.reason);
   const result = commitDecision(db, input);
   if (result.status !== "applied" || !result.actionRefs[0]) throw new Refused("回复依据已变化，请核对原会话");
-  return { ref: result.actionRefs[0], id, delivery, bindings: [binding], address };
+  return { ref: result.actionRefs[0], id, job: item.job!, deliveryId: row.delivery_id, basis: plan.basis, delivery, bindings: [binding], address };
 }
 
 function judgmentBasis({ v, matterId, rev, lastSeq, decidedSeq, watermarks }: ReturnType<typeof loadMatter>) {
@@ -100,6 +106,7 @@ export function bindDraft(core: Core, plan: Plan | undefined, turn: Turn, action
   const rows = db.all(`select * from grants where id>? and action=? and kind='once' and json_extract(cause,'$.turn')=?`, after, action, turn.id);
   if (rows.length !== 1 || rows[0].state !== "card") throw new Refused("未能确认对应的新草稿，请核实已有动作");
   const row = rows[0];
+  db.run("update grants set spec=json_set(spec,'$.matterRef',?) where id=?", plan.ref, row.id);
   const fingerprint = subjectVersion([row.id, row.action, row.args, row.print, row.created_at]);
   db.run("insert into matter_sends(grant_id,ref,fingerprint,plan) values(?,?,?,?)", row.id, plan.ref, fingerprint, JSON.stringify(plan));
   db.run("update matter_outbox set state='awaiting' where ref=? and state='pending'", plan.ref);

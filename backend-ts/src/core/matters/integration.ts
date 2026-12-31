@@ -129,7 +129,7 @@ export function commitDecision(db: Store, plan: Prepared): CommitResult {
     saveObligations(db, current.matterId, decision.obligations);
     const next = decision.judgment.next;
     const closed = decision.canClose && decided === current.lastSeq && next.kind === "close" && (!reply || reply.status === "skip")
-      && !db.get("select 1 from matter_outbox where matter_id=? and state in ('running','unknown')", mid);
+      && !db.get("select 1 from matter_outbox where matter_id=? and state in ('running','unknown','awaiting')", mid);
     db.run("update matters set decided_seq=?,state=?,next_ref=?,next_at=? where id=?",
       decided, closed ? "closed" : "open", closed ? null : next.reason, closed ? null : next.checkAt ?? null, mid);
     db.run("update matter_outbox set state='stale' where matter_id=? and state='pending'", mid);

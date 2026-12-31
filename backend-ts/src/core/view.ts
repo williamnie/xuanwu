@@ -56,6 +56,11 @@ export function viewText(core: Core, turn: Turn): string {
     turn.from === "owner" ? "你最后写的话：直接发给主人" : "你最后写的话：不会发给任何人，主人看不到；只有 tell_owner 说的他才看得到", ...handLine(core, turn)];
 
   lines.push(...personLines(core, turn));
+  if (turn.from === "other" || turn.from === "ai") {
+    // 外部来信只带当前来信人与可信关联。不能从全局待办、备忘和操作流水回灌其他对话。
+    lines.push(...core.chain.context(turn), ...knowledgeLines(core, turn));
+    return lines.join("\n");
+  }
   const open = store.all("select * from todos where state='open' and (who='agent' or id=?) order by (id=?) desc, updated_at desc", turn.todo ?? 0, turn.todo ?? 0);
   lines.push(...list("在办", open.map((row, i) => todoLine(core, row, row.id === turn.todo || i < 5)), open.length));
   if (!open.length) lines.push("在办：没有");
@@ -82,7 +87,7 @@ export function viewText(core: Core, turn: Turn): string {
   lines.push(...list("最近停掉的", stopped.map(row => `T${row.id} ${row.title}，${stamp(row.updated_at)} 停的`)));
   const closed = store.all("select * from todos where state='done' and updated_at>=? order by updated_at desc limit 5", now - 2 * DAY);
   lines.push(...list("最近办完的", closed.map(row => `T${row.id} ${row.title}`)));
-  lines.push(...list("主人让忘掉的，别再记", core.memory.gone()));
+  if (core.memory.gone().length) lines.push("主人撤回的旧记忆不要重新记录。");
   for (const { label, rows } of core.packages.flatMap(pack => pack.now?.() ?? [])) lines.push(...list(label, rows));
   lines.push(`主人在哪：${core.options.entrance.presence()}`);
   const check = commitmentContext(core, turn);

@@ -89,7 +89,7 @@ export function updateMatter(core: Core, turn: Turn, args: Static<typeof UpdateS
   if (op === "reschedule" && !ob && !(old && !snap.obligations.length && f.origin === "owner" && check)) throw new Refused("没有唯一可改期的责任");
   if (op === "pause" || op === "resume" || op === "resolve") {
     if (turn.from !== "owner") throw new Refused("只有主人能直接暂停、恢复或结单");
-    if (op === "resolve" && db.get("select 1 from matter_outbox where matter_id=? and state in ('unknown','running')", key))
+    if (op === "resolve" && db.get("select 1 from matter_outbox where matter_id=? and state in ('unknown','running','awaiting')", key))
       throw new Refused("还有动作结果需要核实");
     db.run("update matters set state=? where id=?", op === "pause" ? "paused" : op === "resume" ? "open" : "closed", key);
   }
