@@ -8,7 +8,7 @@ import { viewText } from "../../view.ts";
 import { type Board, issuesPackage } from "../issues/issues.ts";
 import { openShop } from "./shopFixture.ts";
 
-for (const path of ["直接验收", "又只读补验", "延后复查", "核对过期、出卡受阻后重试"]) test(`同事请发 DEV，主人批准后${path}：给原来的人拟回信，批准派单不等于批准发信`, async () => {
+for (const path of ["直接验收", "又只读补验", "主人点名补验", "延后复查", "核对过期、出卡受阻后重试"]) test(`同事请发 DEV，主人批准后${path}：给原来的人拟回信，批准派单不等于批准发信`, async () => {
   const x = await openShop({ readOnly: true, ai({ repo, n, ran }) {
     ran();
     if (n > 1) return "手机显示正常\n没提交：只补验";
@@ -103,15 +103,17 @@ for (const path of ["直接验收", "又只读补验", "延后复查", "核对�
       expect(fake.left()).toBe(0);
       core.options.brain = previous;
     } else await take(key);
-    if (path === "又只读补验") {
-      await use("job_code_look", { project: "~/repo", task: "只读补验手机横幅" });
+    if (path === "又只读补验" || path === "主人点名补验") {
+      const named = path === "主人点名补验";
+      if (named) await b.turn("owner", "接着 J1 补验手机横幅再回孟浩");
+      await use("job_code_look", { project: "~/repo", task: "只读补验手机横幅", ...(named ? { continue: "J1" } : {}) });
       b.end();
       await x.until(() => expect(core.jobs.row(2)?.state).toBe("done"));
       expect(x.asks[1]).toMatchObject({ mode: "look", thread: "原来的对话" });
       key = "chat-look:" + check.attemptId + ":J2";
       await take(key);
     }
-    if (path === "直接验收" || path === "又只读补验") expect(await report()).not.toContain("没做");
+    if (path === "直接验收" || path === "又只读补验" || path === "主人点名补验") expect(await report()).not.toContain("没做");
     expect(core.gate.row(2)).toMatchObject({ action: "send_message", state: "card" });
     expect(JSON.parse(core.gate.row(2).args)).toEqual({ to: "孟浩", text: reply_text });
     // 验收信后又收到终局信，或者断线重放同一结果，不能产生第二条汇报或第二张卡。

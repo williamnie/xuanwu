@@ -71,12 +71,12 @@ test("没有待办也跟随原任务，受阻时可以决定不回复、不打�
   expect(core().gate.open()).toEqual([]);
 });
 
-test("漏掉收尾时只追问主脑一次，主脑可以决定起草，既不自动发送也不重复追问", async () => {
+for (const last of ["", "查到周三。"]) test(`漏掉收尾时只追问主脑一次（末句“${last}”），可以起草，不自动发送`, async () => {
   let asked = "";
-  const { sim, core, finish, left } = await open(check, say(""), say(""),
+  const { sim, core, finish, left } = await open(check, say(""), say(last),
     ctx => { asked = JSON.stringify(ctx.messages); return reply; }, say(""));
   await finish();
-  expect(asked).toContain("张三");
+  expect(asked).toContain("原请求还没有下文");
   expect(left()).toBe(0);
   expect(core().gate.row(1)?.state).toBe("card");
   expect(sim.effects()).toEqual([]);
@@ -120,7 +120,7 @@ test("主脑还在忙时进度和终局先后入箱，略过进度不影响办�
   const { sim, core, world, advance } = await open(check, say(""), quiet, say(""), reply, say(""));
   sim.setModelOnline(false);
   const job = world.jobs.get("J1")!;
-  job.note("翻到日历了");
+  job.note!("翻到日历了");
   job.finish(true, "已确认日期");
   await advance();
   sim.setModelOnline(true);
