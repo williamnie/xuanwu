@@ -7,6 +7,7 @@
 #   scripts/core-service.sh status
 #   scripts/core-service.sh retire-old           停掉这台上的老玄武，数据和安装文件都留着
 #   scripts/core-service.sh restore-old          把老玄武开回来
+#   XUANWU_BUN=/绝对路径/bun 可指定本次安装所用的运行时，默认优先用专属 Bun
 # 装的是当前提交的代码，放在 ~/.xuanwu/core-app，跟工作区分开。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,6 +15,7 @@ source "$ROOT/scripts/assert-external-deploy-context.sh"
 APP="$HOME/.xuanwu/core-app"
 LOGS="$HOME/.xuanwu/logs"
 MAC=; [ "$(uname)" = Darwin ] && MAC=1
+WATCH=xuanwu-core-health
 DOMAIN="gui/$(id -u)"
 AGENTS="$HOME/Library/LaunchAgents"
 UNITS="$HOME/.config/systemd/user"
@@ -55,6 +57,7 @@ copy_code() {
   # 网页和桌宠共用 Markdown 渲染器，Bun 在服务启动后才会打包网页。
   local paths=(backend-ts docs/design-system scripts/agent-hooks skills
     desktop/pet/web/markdown.js desktop/pet/web/markdown.d.ts desktop/pet/web/vendor)
+  if [ -n "${MAC:-}" ]; then paths+=(scripts/core-health-watch.sh); fi
   git -C "$ROOT" diff --quiet HEAD -- "${paths[@]}" || say "注意：没提交的改动不会装上去"
   rm -rf "$new"; mkdir -p "$new"
   git -C "$ROOT" archive HEAD "${paths[@]}" | tar -x -C "$new"
@@ -62,14 +65,35 @@ copy_code() {
   (cd "$new/backend-ts" && "$bun" install --frozen-lockfile --production >/dev/null) || die "依赖没装上"
 }
 free_port() { # 口被别的占着的话，下面会把别人当成自己开起来了
-  [ "$1" != hub ] || ! curl -s -m 2 http://127.0.0.1:3570/ >/dev/null || die "3570 已经有别的程序在用，先关掉它"
+  [ "$1" != hub ] || ! curl -q --noproxy '*' -s -m 2 http://127.0.0.1:3570/ >/dev/null || die "3570 已经有别的程序在用，先关掉它"
 }
 swap_code() { rm -rf "$APP.old"; if [ -d "$APP" ]; then mv "$APP" "$APP.old"; fi; mv "$APP.new" "$APP"; }
 
+install_watch() {
+  local plist="$AGENTS/$WATCH.plist"
+  cat > "$plist" <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$WATCH</string>
+<key>ProgramArguments</key><array>
+<string>/bin/bash</string><string>$(xml "$APP/scripts/core-health-watch.sh")</string>
+</array>
+<key>StartInterval</key><integer>15</integer>
+</dict></plist>
+XML
+  plutil -lint "$plist" >/dev/null
+  load "$WATCH"
+}
+
 install() {
-  local kind="$1" name bun script args=() env old=""
+  local kind="$1" name bun script args=() env old="" service_path
   name="$(name_of "$kind")"
-  bun="$(command -v bun)" || die "没有 bun"
+  # 专属运行时不改全局 Bun。显式指定的路径失效时在停旧服务之前报错。
+  bun="${XUANWU_BUN:-$HOME/.xuanwu/runtime/bun-1.5.0/bin/bun}"
+  if [ -z "${XUANWU_BUN:-}" ] && [ ! -e "$bun" ]; then bun="$(command -v bun)" || die "没有 bun"; fi
+  [[ "$bun" = /* && -f "$bun" && -x "$bun" && "$bun" != *:* && "$bun" != *$'\n'* ]] || die "XUANWU_BUN 必须是可执行文件的绝对路径"
+  service_path="$(dirname "$bun"):$PATH"
   mkdir -p "$LOGS"
   if [ "$kind" = hub ]; then
     script=src/core/web/main.ts; args=(--real)
@@ -85,6 +109,7 @@ install() {
   fi
   copy_code "$bun"
   if [ -n "$MAC" ]; then
+    if [ "$kind" = hub ]; then unload "$WATCH"; fi
     unload "$name"; free_port "$kind"; swap_code; mkdir -p "$AGENTS"
     [ ! -f "$LOGS/$name.log" ] || mv "$LOGS/$name.log" "$LOGS/$name.log.old"
     env="$(service_env "$AGENTS/$name.plist" "$old")" # 下面会把文件清空，先读出来
@@ -100,7 +125,7 @@ XML
 </array>
 <key>WorkingDirectory</key><string>$(xml "$APP/backend-ts")</string>
 <key>EnvironmentVariables</key><dict>
-<key>PATH</key><string>$(xml "$PATH")</string>
+<key>PATH</key><string>$(xml "$service_path")</string>
 <key>LANG</key><string>en_US.UTF-8</string>
 XML
       echo "$env"
@@ -128,7 +153,7 @@ After=network-online.target
 [Service]
 WorkingDirectory=$APP/backend-ts
 ExecStart="$bun" run $script ${args[*]-}
-Environment="PATH=$PATH"
+Environment="PATH=$service_path"
 $env
 Restart=on-failure
 RestartSec=10
@@ -142,11 +167,12 @@ UNIT
   # 玄武靠它知道主人自己的 Codex、Claude、agy 在哪干活。装不上不耽误别的。
   if command -v node >/dev/null; then say "$(node "$APP/scripts/agent-hooks/install.mjs" --local 2>&1 || true)"; else say "没有 node，看不到你自己开的 Codex、Claude、agy 会话"; fi
   check "$kind"
+  if [ -n "$MAC" ] && [ "$kind" = hub ]; then install_watch; fi
 }
 
 check() {
   if [ "$1" = hub ]; then
-    for _ in {1..240}; do curl -fsS -m 2 http://127.0.0.1:3570/api/alive >/dev/null 2>&1 && { say "开起来了（$(cat "$APP/COMMIT")），网页 http://127.0.0.1:3570"; return; }; sleep 0.5; done
+    for _ in {1..240}; do curl -q --noproxy '*' -fsS -m 2 http://127.0.0.1:3570/api/alive >/dev/null 2>&1 && { say "开起来了（$(cat "$APP/COMMIT")），网页 http://127.0.0.1:3570"; return; }; sleep 0.5; done
   else
     # 每次启动单独有一行“连上了”，看的是装完以后新出来的。
     for _ in {1..120}; do recent_log xuanwu-core-node | grep -q '"node.connected"' && { say "连上玄武了（$(cat "$APP/COMMIT")）"; return; }; sleep 0.5; done
@@ -159,7 +185,10 @@ case "${1:-}" in
   install) install "${2:-}" ;;
   stop)
     name="$(name_of "${2:-}")"
-    if [ -n "$MAC" ]; then unload "$name"; launchctl disable "$DOMAIN/$name"; else systemctl --user disable --now "$name"; fi
+    if [ -n "$MAC" ]; then
+      if [ "$name" = xuanwu-core ]; then unload "$WATCH"; launchctl disable "$DOMAIN/$WATCH"; fi
+      unload "$name"; launchctl disable "$DOMAIN/$name"
+    else systemctl --user disable --now "$name"; fi
     say "$name 停了" ;;
   status)
     for name in xuanwu-core xuanwu-core-node; do
