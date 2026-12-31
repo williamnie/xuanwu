@@ -106,6 +106,20 @@ void main() {
     expect(run.entries.last.retractable, true);
     expect(run.active, false);
   });
+  test('决定编号、依据和事项可原样读取，旧版不提供时不补造', () {
+    final page = fixture('feed_page.json')! as Json;
+    final card = ((page['items']! as List)[1] as Json)['card'] as Json;
+    final context = SubjectEvidence.fromJson(card);
+    expect(context.decisionId, 'A1201');
+    expect(context.matterId, startsWith('matter:v1:'));
+    expect(context.basisVersion, hasLength(64));
+    expect(context.evidenceSummary, '已核对 2 条记录');
+    expect(AppCard.fromJson(card).toJson(), card);
+    final legacy = Map<String, Object?>.of(card)..removeWhere((key, _) => context.toJson().containsKey(key));
+    expect(SubjectEvidence.fromJson(legacy).toJson(), isEmpty);
+    expect(AppCard.fromJson(legacy).toJson(), legacy);
+  });
+
   test('feed page fixture round-trips through Dart models', () {
     final json = fixture('feed_page.json')! as Map<String, Object?>;
     final page = FeedPage.fromJson(json);

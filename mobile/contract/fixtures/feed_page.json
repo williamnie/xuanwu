@@ -17,6 +17,10 @@
       "card": {
         "schema": "app.card.v1",
         "id": "card-inbox-1201",
+        "matterId": "matter:v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "decisionId": "A1201",
+        "basisVersion": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "evidenceSummary": "已核对 2 条记录",
         "kind": "decide",
         "tone": "wait",
         "label": "要你定 · 回复",
