@@ -45,6 +45,8 @@ const state = {
   historyTop: null,      // 切到别的工具后，回到记录里刚才读到的地方
   todayTodos: [],
   todayTicket: 0,
+  unknownActions: [],
+  sessionCorrections: [],
 
   cursor: null,          // 当前聚焦的待定卡片 id
   switchOpenFor: null,   // 哪个待定卡展开了「换个会话」
@@ -53,6 +55,7 @@ const state = {
   sessions: new Map(),   // 会话卡对应的会话详情（原文、能否直接续聊）：id → { key, loading, data, error }
   reviewForm: null,
   snoozeMenu: null,
+  correctMenu: null,
   rawOpenFor: null,      // 哪张会话卡展开了原文
   askXuanwuFor: null,    // 哪张会话卡改成「问玄武」（默认直接回原会话）
   rejectingFor: null,    // 哪张审阅卡正在写拒绝意见（审阅卡拒绝必须带一句话，下面的输入框发出去就是拒绝）
@@ -170,11 +173,27 @@ function bubbleWorthy(card) {
 const urgency = (card) => (card.tone === "problem" ? 0 : card.risk === "high" ? 1 : 2);
 
 function pendingCards() {
-  return [...state.items.values()]
+  const ordered = [...state.items.values()]
     .filter((it) => it.type === "card" && bubbleWorthy(it.card))
     // 卡住、要紧的在前；同一档里最新的在前，老卡慢慢沉下去。
     .sort((a, b) => urgency(a.card) - urgency(b.card) || b.at.localeCompare(a.at))
     .map((it) => it.card);
+  // 同一 decisionId 在多端/刷新下只保留最新的一张逻辑决定卡。
+  const latestByDecision = new Map();
+  for (const card of ordered) {
+    if (!card.decisionId) continue;
+    const prev = latestByDecision.get(card.decisionId);
+    if (!prev || String(card.updated_at || "").localeCompare(String(prev.updated_at || "")) > 0) {
+      latestByDecision.set(card.decisionId, card);
+    }
+  }
+  const seenDecisions = new Set();
+  return ordered.filter((card) => {
+    if (!card.decisionId) return true;
+    if (latestByDecision.get(card.decisionId) !== card || seenDecisions.has(card.decisionId)) return false;
+    seenDecisions.add(card.decisionId);
+    return true;
+  });
 }
 
 function recentMessages(limit = 12) {
@@ -728,6 +747,65 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
       }
       nodes.push(today);
     }
+    const unknowns = state.unknownActions || [];
+    if (state.conn.state === "online" && unknowns.length) {
+      const box = document.createElement("div");
+      box.className = "hist-item";
+      const title = document.createElement("div");
+      title.className = "hist-n";
+      title.textContent = "正在核对";
+      box.append(title);
+      for (const row of unknowns.slice(0, 12)) {
+        const line = document.createElement("div");
+        line.className = "hist-a";
+        const tag = row.disposition === "folded" ? " · 已收起" : row.disposition === "handled" ? " · 你已手动处理" : "";
+        line.textContent = `${row.ref} ${row.title}${tag}`;
+        const actions = document.createElement("div");
+        actions.className = "chips";
+        const actUnknown = (label, reason) => {
+          const btn = makeChip(label);
+          btn.onclick = () => panelAction("unknown", "核对状态更新失败", async () => {
+            await go.call("AckUnknown", row.subjectKey, row.version, newMessageId(), reason);
+            row.disposition = reason;
+            await loadFeed();
+          });
+          return btn;
+        };
+        if (row.disposition === "open") {
+          actions.append(actUnknown("收起", "folded"), actUnknown("我已处理", "handled"));
+        } else {
+          actions.append(actUnknown("放回核对", "open"));
+        }
+        box.append(line, actions);
+      }
+      nodes.push(box);
+    }
+    const corrections = state.sessionCorrections || [];
+    if (state.conn.state === "online" && corrections.length) {
+      const box = document.createElement("div");
+      box.className = "hist-item";
+      const title = document.createElement("div");
+      title.className = "hist-n";
+      title.textContent = "已忽略与已处理的会话";
+      box.append(title);
+      const reasonText = { handled: "已处理", unneeded: "不需要跟进", notMine: "不是我的事", ignore: "已忽略会话", delegate: "已交给玄武" };
+      for (const row of corrections.slice(0, 12)) {
+        const line = document.createElement("div");
+        line.className = "hist-a";
+        line.textContent = `${row.title || row.subjectKey} · ${reasonText[row.reason] || row.reason}`;
+        const actions = document.createElement("div");
+        actions.className = "chips";
+        const undo = makeChip("撤销");
+        undo.onclick = () => panelAction("correct", "撤销失败", async () => {
+          await go.call("CorrectSession", row.subjectKey, row.version, newMessageId(), "undo");
+          state.sessionCorrections = (state.sessionCorrections || []).filter((one) => one.subjectKey !== row.subjectKey);
+          await loadFeed();
+        });
+        actions.append(undo);
+        box.append(line, actions);
+      }
+      nodes.push(box);
+    }
     if (state.status.subjects_version && state.conn.state === "online") {
       const sessions = [...state.items.values()].filter(one => one.type === "card" && one.card.kind === "delivered" && one.card.tone !== "problem" &&
         /^session:[a-f0-9]{64}$/.test(sessionIdOf(one.card)));
@@ -930,6 +1008,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
   }
 
   const metaParts = [
+    ...(pending.evidenceSummary ? [pending.evidenceSummary] : []),
     ...(pending.evidence || []).filter((e) => e?.text).map((e) => `${e.label ? e.label + "：" : ""}${e.text}`),
     ...(pending.facts || []).filter((f) => f.key !== "you_replied" && f.value).map((f) => `${f.label}：${f.value}`),
   ];
@@ -946,6 +1025,7 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     const snooze = makeChip("稍后");
     snooze.onclick = () => {
       if (state.snoozeMenu?.cardId === pending.id) { state.snoozeMenu = null; render(); return; }
+      state.correctMenu = null;
       void panelAction("snooze", "不能稍后", async () => {
         const data = JSON.parse(await go.call("SnoozeOptions", pending.id));
         if (state.cursor === pending.id) { state.snoozeMenu = { cardId: pending.id, data, ids: new Map() }; render(); }
@@ -954,6 +1034,20 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
     const menu = document.createElement("div");
     menu.className = "chips";
     menu.append(snooze);
+    // 只有普通可关闭的 Agent 会话提醒提供会话纠正入口，正式审批卡不提供。
+    const canCorrect = !!sessionIdOf(pending) && !isUrgentApproval(pending) && pending.intent !== "session_approval" && !pending.primary;
+    if (canCorrect) {
+      const correctBtn = makeChip("忽略/处理");
+      correctBtn.onclick = () => {
+        if (state.correctMenu?.cardId === pending.id) { state.correctMenu = null; render(); return; }
+        state.snoozeMenu = null;
+        void panelAction("correct", "不能处理会话提醒", async () => {
+          const data = JSON.parse(await go.call("SnoozeOptions", pending.id));
+          if (state.cursor === pending.id) { state.correctMenu = { cardId: pending.id, data, ids: new Map() }; render(); }
+        });
+      };
+      menu.append(correctBtn);
+    }
     const current = state.snoozeMenu;
     if (current?.cardId === pending.id) for (const option of current.data.choices ?? []) {
       const button = makeChip(option.label);
@@ -965,6 +1059,20 @@ function renderBubble(mode, { pending, cards, activeReply, linkedReply = null, c
         await loadFeed();
       });
       menu.append(button);
+    }
+    const correcting = state.correctMenu;
+    if (canCorrect && correcting?.cardId === pending.id) {
+      for (const [reason, label] of [["delegate", "交给玄武"], ["handled", "我已处理"], ["unneeded", "不需要跟进"], ["notMine", "不是我的事"], ["ignore", "忽略会话"]]) {
+        const button = makeChip(label);
+        button.onclick = () => panelAction("correct", "处理会话提醒失败", async () => {
+          const one = correcting.data.decision, id = correcting.ids.get(reason) ?? newMessageId();
+          correcting.ids.set(reason, id);
+          await go.call("CorrectSession", one.subjectKey, one.version, id, reason);
+          state.correctMenu = null;
+          await loadFeed();
+        });
+        menu.append(button);
+      }
     }
     nodes.push(menu);
   }
@@ -1690,6 +1798,9 @@ async function decideCard(card, decision, { reason = "", instruction = "", choic
     return true;
   } catch (err) {
     reportError("card:" + card.id, "处理失败", err);
+    if (/HTTP 409|已经不在了|已经变了|已处理/i.test(String(err?.message || err))) {
+      void loadFeed();
+    }
     return false;
   } finally {
     state.busy = false;
@@ -2304,12 +2415,26 @@ $("t-history").onclick = () => {
   showTool(state.historyOpen ? null : "history");
   const ticket = ++state.todayTicket;
   state.todayTodos = [];
+  state.unknownActions = [];
+  state.sessionCorrections = [];
   if (state.historyOpen) {
     state.unseenNotices = false;
     go.call("TodayTodos").then((raw) => {
       if (!state.historyOpen || ticket !== state.todayTicket) return;
       const { todos } = JSON.parse(raw);
       state.todayTodos = Array.isArray(todos) ? todos : [];
+      render();
+    }).catch(() => {});
+    go.call("UnknownActions").then((raw) => {
+      if (!state.historyOpen || ticket !== state.todayTicket) return;
+      const { rows } = JSON.parse(raw);
+      state.unknownActions = Array.isArray(rows) ? rows : [];
+      render();
+    }).catch(() => {});
+    go.call("SessionCorrections").then((raw) => {
+      if (!state.historyOpen || ticket !== state.todayTicket) return;
+      const { rows } = JSON.parse(raw);
+      state.sessionCorrections = Array.isArray(rows) ? rows : [];
       render();
     }).catch(() => {});
   }

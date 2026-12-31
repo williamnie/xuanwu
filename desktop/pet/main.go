@@ -226,6 +226,40 @@ func (Pet) Snooze(ctx context.Context, key, version, requestID string, until int
 	return string(data), err
 }
 
+func (Pet) UnknownActions(ctx context.Context) (string, error) {
+	data, err := app.hub.call(ctx, http.MethodGet, "/api/app/subjects?view=unknownActions", nil)
+	return string(data), err
+}
+
+func (Pet) AckUnknown(ctx context.Context, key, version, requestID, reason string) (string, error) {
+	switch reason {
+	case "folded", "handled", "open":
+	default:
+		return "", errors.New("不支持的核对处置方式")
+	}
+	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", map[string]any{
+		"op": "ackUnknown", "subjectKey": key, "version": version, "requestId": requestID, "reason": reason,
+	})
+	return string(data), err
+}
+
+func (Pet) SessionCorrections(ctx context.Context) (string, error) {
+	data, err := app.hub.call(ctx, http.MethodGet, "/api/app/subjects?view=sessionCorrections", nil)
+	return string(data), err
+}
+
+func (Pet) CorrectSession(ctx context.Context, key, version, requestID, reason string) (string, error) {
+	switch reason {
+	case "handled", "unneeded", "notMine", "ignore", "delegate", "undo":
+	default:
+		return "", errors.New("不支持的会话纠正方式")
+	}
+	data, err := app.hub.call(ctx, http.MethodPost, "/api/app/subject", map[string]any{
+		"op": "correctSession", "subjectKey": key, "version": version, "requestId": requestID, "reason": reason,
+	})
+	return string(data), err
+}
+
 // ReplySession 直接回那个会话，让它接着干；不经过玄武（和手机 App 会话页同一个接口）。
 func (Pet) ReplySession(ctx context.Context, sessionID, text, clientMessageID string) (string, error) {
 	body := map[string]string{"text": text, "client_message_id": clientMessageID}
