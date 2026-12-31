@@ -21,11 +21,14 @@ async function start(x: Chain) {
 function quiet(x: Chain) {
   expect(x.errors).toEqual([]);
   expect(x.b.core.store.all("select id from todos where next_kind='ask_owner'")).toEqual([]);
-  expect(x.b.core.store.all("select id from conversation where how='system'")).toEqual([]);
+  // 确认代发后的渠道回执单独计数。不得夹带其他主动播报。
+  expect(x.b.core.store.all("select text from conversation where how='system'"))
+    .toEqual(x.sent.map(() => ({ text: expect.stringMatching(/^做成了.*发给孟浩/) })));
   expect(x.b.world.effects()).toEqual([]);
 }
 
-for (const owner of [false, true]) test(`R56 孟浩 A 合入 app-dev，核实 DEV 后${owner ? "主人在另一会话亲自通知，重启后不可代发" : "单独确认回信，只发送一次"}`, async () => {
+for (const path of ["确认回信", "跨会话亲自通知", "离线期间亲自通知"]) test(`R56 孟浩 A 合入 app-dev，核实 DEV 后${path}，重启不重复代发`, async () => {
+  const owner = path !== "确认回信";
   const x = await finalChain("deploy");
   try {
     await start(x);
@@ -47,10 +50,15 @@ for (const owner of [false, true]) test(`R56 孟浩 A 合入 app-dev，核实 DE
     const linked = core.store.all("select entity_type from matter_links where role='owner'").map(r => r.entity_type);
     for (const kind of ["inbox", "turn", "todo", "grant", "job", "issue", "attempt", "delivery", "session"]) expect(linked).toContain(kind);
     if (owner) {
-      await x.ownerReplies();
-      expect(core.gate.approve(2)).toBe(false);
-      expect(core.gate.row(2).state).toBe("void");
-      expect(core.store.all("select state from matter_outbox where purpose='draft'")).toEqual([{ state: "stale" }]);
+      if (path === "离线期间亲自通知") {
+        x.offlineReply();
+        await x.reboot();
+      } else await x.ownerReplies();
+      expect(x.b.core.store.all("select recipient_key,chat_key from source_events where native_id='e3' and origin='owner'"))
+        .toEqual([{ recipient_key: "P1", chat_key: path === "离线期间亲自通知" ? "C1" : "C2" }]);
+      expect(x.b.core.gate.approve(2)).toBe(false);
+      expect(x.b.core.gate.row(2).state).toBe("void");
+      expect(x.b.core.store.all("select state from matter_outbox where purpose='draft'")).toEqual([{ state: "stale" }]);
     } else {
       expect(x.approve(2)).toBe(true);
       expect(x.approve(2)).toBe(false);
@@ -71,7 +79,7 @@ for (const owner of [false, true]) test(`R56 孟浩 A 合入 app-dev，核实 DE
     expect(x.cards()).toHaveLength(2);
     expect(x.notices()).toEqual([x.approval, x.result]);
     quiet(x);
-    x.report(owner ? "本人回信后重启" : "批准代发后重启");
+    x.report(path + "后重启");
   } finally { await x.close(); }
 }, 30_000);
 
@@ -88,9 +96,12 @@ test("R56 孟浩先要求本地改横幅，原作者修复、原评审补验，�
     expect(x.reviews[1]).toMatchObject({ thread: "review-P1", requireExistingSession: true });
     for (const sha of [x.shop.repo.git("rev-parse", "HEAD^"), x.shop.repo.head()]) expect(x.reviews[1].prompt).toContain(sha);
     expect(x.shop.repo.read("banner.txt")).toContain("窄屏");
+    // J2 和 J4 是两次独立评审，作者交付从 J1 续到 J3。
+    expect(x.b.core.store.all("select job_id,phase from deliveries where kind='review' order by job_id"))
+      .toEqual([{ job_id: 2, phase: "done" }, { job_id: 4, phase: "done" }]);
     expect(x.b.core.store.all("select job_ref from delivery_attempts where delivery_id=? order by rowid", x.shop.now()!.deliveryId))
-      .toEqual([{ job_ref: "J1" }, { job_ref: "J2" }]);
-    expect(x.board()).toMatchObject([{ id: 1, job: "J2", status: "done" }]);
+      .toEqual([{ job_ref: "J1" }, { job_ref: "J3" }]);
+    expect(x.board()).toMatchObject([{ id: 1, job: "J3", status: "done" }]);
     expect(x.notices()).toEqual([x.approval, x.result]);
     expect(x.cards().map(r => r.action)).toEqual(["job_code", "dingtalk_send"]);
     expect(x.sent).toEqual([]);
