@@ -59,7 +59,7 @@ const task = (n = 1): ReviewTask => ({
 });
 async function review(t: ReviewTask) {
   runner.start(t);
-  await Bun.sleep(0);
+  for (const limit = Date.now() + 3000; Date.now() < limit && runner.status(t.link).state === "running";) await Bun.sleep(5);
   return runner.status(t.link);
 }
 

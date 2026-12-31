@@ -7,6 +7,7 @@ import type { Coder } from "../code.ts";
 import type { ReviewTask } from "../delivery/reviewTypes.ts";
 import { openHands, type Hands } from "./hands.ts";
 import { Nodes } from "./nodes.ts";
+import { startBoundReview } from "./boundReview.ts";
 import { isReviewReceipt, isReviewStart, reviewStart } from "./deliveryReviewWire.ts";
 
 let home: string, repo: string, base: string, oid: string, hands: Hands, nodes: Nodes;
@@ -60,6 +61,10 @@ test("受管独立评审只传版本和目标，旧评审的材料协议仍须�
   expect(isReviewStart(message)).toBe(true);
   expect(isReviewStart({ ...message, deep: undefined })).toBe(false);
   expect(isReviewStart({ ...message, requestedAgent: "agy" })).toBe(false);
+  expect(isReviewStart({ ...message, scope: ["units"] })).toBe(false);
+  expect(isReviewStart({ ...message, deep: { ...message.deep, previous: "old" } })).toBe(false);
+  expect(isReviewStart({ ...message, deep: { ...message.deep, previousOid: oid } })).toBe(false);
+  expect(isReviewStart({ ...message, deep: { ...message.deep, previous: "old", previousOid: oid } })).toBe(true);
   expect(isReviewStart({ ...message, files: [{ path: "units", mode: "100644", blob: base }] })).toBe(false);
   expect(isReviewStart({ ...message, deep: { series: "s", goal: "核对", thread: "forged" } })).toBe(false);
   const finding = { text: "单位不符", line: 1, path: "units", severity: "blocking", confidence: "confirmed" };
@@ -86,6 +91,20 @@ for (const tree of [false, true]) test(`独立评审固定本地${tree ? "工作
   expect(git("status", "--porcelain")).toContain("M units");
 });
 
+test("没有比较基线只允许仓库的根提交，核对 32 个以上文件不因提示截断", async () => {
+  const review = task();
+  expect((await nodes.startReview({ ...review, base: undefined, oid: base })).state).toBe("running");
+  for (let i = 0; i < 40; i++) writeFileSync(join(repo, "units-" + i), "fixture");
+  git("add", ".");
+  git("commit", "-qm", "forty files");
+  const another = { ...review, oid: git("rev-parse", "HEAD"), deep: { ...review.deep!, series: "change2" },
+    link: { ...review.link, jobRef: "J4", deliveryId: "review2", attemptId: "second" } };
+  const withSecret = { ...another, oid: commit("z-private.pem", "fixture") };
+  expect(await nodes.startReview(withSecret)).toMatchObject({ state: "failed", reason: "这个位置或文件不让看" });
+  expect((await nodes.startReview(another)).state).toBe("running");
+  expect(started).toHaveLength(2);
+});
+
 test("执行机检查两个提交、仓库身份和双方的文件限制，拒绝未列在提示里的敏感文件", async () => {
   const review = task();
   const start = (input: ReviewTask, block: string[] = [], local: string[] = []) =>
@@ -97,7 +116,11 @@ test("执行机检查两个提交、仓库身份和双方的文件限制，拒�
   }
   expect((await start(review, [join(repo, "units")])).state).toBe("failed");
   expect((await start(review, [], [join(repo, "units")])).state).toBe("failed");
-  expect((await start({ ...review, oid: commit(".env", "sample"), scope: ["units"] })).state).toBe("failed");
+  expect((await start(review, [], [join(repo, "private-directory")])).state).toBe("failed");
+  expect(await start({ ...review, oid: commit(".env", "sample") })).toMatchObject({ state: "failed", reason: "这个位置或文件不让看" });
+  const sensitive = commit("config.txt", "-----BEGIN " + "PRIVATE KEY-----\nfixture");
+  expect((await start({ ...review, base: git("rev-parse", "HEAD~1"), oid: sensitive })).state).toBe("failed");
+  expect((await start({ ...review, base: sensitive, oid: commit("config.txt", "removed") })).state).toBe("failed");
   expect(started).toHaveLength(0);
 });
 
@@ -105,15 +128,57 @@ test("远端没有声明受管评审能力时不允许回落为全文材料评�
   const nodeId = "simulated-linux", review = task(nodeId);
   const captured: unknown[] = [];
   const about = hands.about();
-  const mock = nodes as any;
+  const mock = nodes as unknown as {
+    online(): boolean; all(): { id: string; name: string }[];
+    connections: Map<string, symbol>; abouts: Map<string, ReturnType<Hands["about"]>>;
+    hub: { request(node: string, method: string, args: unknown): Promise<unknown> };
+  };
+  mock.connections.set(nodeId, Symbol());
   mock.online = () => true;
   mock.all = () => [{ id: nodeId, name: "linux" }];
-  mock.abouts.set(nodeId, { ...about, delivery: { v: 1, attemptReceipts: true, readOnly: ["codex"] } });
+  mock.abouts.set(nodeId, { ...about, delivery: { v: 1, inspect: ["candidate"], attemptReceipts: true, readOnly: ["codex"] } });
   mock.hub.request = async (_: string, _method: string, args: unknown) => { captured.push(args); return { link: review.link, state: "running" }; };
   const unavailable = await nodes.startReview(review);
   expect(unavailable.state).toBe("failed");
   expect(captured).toEqual([]);
+  mock.abouts.set(nodeId, { ...about, delivery: { ...about.delivery!, readOnly: ["claude"] } });
+  expect((await nodes.startReview(review)).state).toBe("failed");
+  expect(captured).toEqual([]);
   mock.abouts.set(nodeId, about);
   expect((await nodes.startReview(review)).state).toBe("running");
   expect(captured).toMatchObject([{ oid, base, requestedAgent: "codex", files: [], before: [], deep: { series: "change1" } }]);
+});
+
+test("夹杂他人提交只把本单认领文件交给定位校验；不能伪造路径、认领基线或区间之外的提交", async () => {
+  const first = oid;
+  commit("unrelated.txt", "别人的改动");
+  oid = commit("fix.txt", "本单补做");
+  const other = commit("outside.txt", "目标之后");
+  const input = task();
+  const message = reviewStart({ ...input, deep: { ...input.deep!, own: [first, oid] } }, []);
+  expect(isReviewStart(message)).toBe(true);
+  expect(isReviewStart({ ...message, deepPaths: ["unrelated.txt"] })).toBe(false);
+  for (const own of [[], [first], [oid, oid], ["short", oid], [oid, ...Array.from({ length: 200 }, (_, n) => String(n).padStart(40, "0"))]]) {
+    expect(isReviewStart({ ...message, deep: { ...message.deep, own } })).toBe(false);
+  }
+  const seen: ReviewTask[] = [];
+  const submit = (own: string[]) => startBoundReview({ ...message, deep: { ...message.deep!, own } },
+    () => { throw Error("不能走材料路径"); },
+    job => { seen.push(job); return { link: job.link, state: "running" }; },
+    { home, work: join(home, "hub/work"), rules: () => ({}), log() {} });
+  for (const sha of [base, other, "f".repeat(40)]) {
+    expect((await submit([sha, oid])).state).toBe("failed");
+  }
+  expect(seen).toEqual([]);
+  expect((await submit([first, oid])).state).toBe("running");
+  expect(seen[0].deepPaths?.slice().sort()).toEqual(["fix.txt", "units"]);
+});
+
+test("未认领的文件也必须经过完整范围的私钥检查", async () => {
+  commit("unrelated.txt", "-----BEGIN " + "PRIVATE KEY-----\nfixture");
+  oid = commit("fix.txt", "本单修复");
+  const input = task();
+  expect(await nodes.startReview({ ...input, deep: { ...input.deep!, own: [oid] } }))
+    .toMatchObject({ state: "failed", reason: "这个位置或文件不让看" });
+  expect(started).toHaveLength(0);
 });
