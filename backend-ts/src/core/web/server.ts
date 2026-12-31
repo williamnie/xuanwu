@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { requireNormalStartup } from "../recovery/barrier.ts";
 import { lockHome } from "../backup/archive.ts";
 import { DailyBackup, hiddenCopies } from "../backup/daily.ts";
 import { Visibility } from "../app/visibility.ts";
@@ -70,6 +71,7 @@ export async function startLab(options: LabModels & { /** 数据目录以外，�
   mkdirSync(dirname(options.dir), { recursive: true });
   const guard = real ? lockHome({ dir: options.dir, home: options.home ?? homedir() }) : undefined;
   try {
+    requireNormalStartup(options.dir);
     const lab = await serve(options);
     const stop = lab.stop;
     lab.stop = async () => { try { await stop(); } finally { guard?.close(); } };
@@ -93,11 +95,9 @@ async function serve(options: Parameters<typeof startLab>[0]): Promise<Lab> {
   const lab = real ? undefined : labWorld(dir, clock);
   const devices = new Devices(dir, clock);
   const browsers = new Browsers(dir);
-  /** 开着的页面，和它是哪个浏览器的。 */
   const pages = new Map<(text: string) => void, { close: () => void; browser?: string }>();
   /** 哪一件已经摆到主人眼前，在哪个入口。 */
   const visibility = new Visibility(id => core.gate.row(id), () => clock.skew);
-  /** 主人最近一次在每个入口动手的时间。 */
   const used = new Map<string, number>();
   let problem: (() => string) | null = null;
   let forwarding: { cancelled: boolean } | undefined;

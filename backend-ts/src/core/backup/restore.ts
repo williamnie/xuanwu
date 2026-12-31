@@ -3,6 +3,7 @@ import { chmodSync, constants, copyFileSync, mkdirSync, mkdtempSync, readFileSyn
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
+import { protectEvidence } from "../recovery/barrier.ts";
 import { Database } from "bun:sqlite";
 import { archive, contents, databases, hash, info, list, type Location, lockHome, manifest, Problem, type Saved, verifyDatabase, why } from "./archive.ts";
 
@@ -32,7 +33,7 @@ function replace(where: Location, day?: string) {
   const { skipped = [] } = manifest(saved);
   const old = current && `${dir}.before-${Date.now()}-${crypto.randomUUID()}`;
   try {
-    try { prepare(saved, stage); }
+    try { prepare(saved, stage); protectEvidence(dir, stage); }
     catch (error) { throw new Problem("备份没通过检查，原目录没动。" + why(error)); }
     if (old) renameSync(dir, old);
     try { renameSync(stage, dir); }
@@ -45,6 +46,7 @@ function replace(where: Location, day?: string) {
     }
   } finally { rmSync(stage, { recursive: true, force: true }); }
   console.log(`已恢复 ${saved.day} 的备份，数据在 ${dir}。${old ? "原目录留在 " + old : "原目录已不存在。"}`);
+  console.log("日常启动已暂停。先核对停机期间的变更和在途回执，再按恢复说明放行。");
   console.log("请重新登录 ChatGPT，补填模型和搜索密钥，重新接入 MCP、授权浏览器，给手机、桌宠和电脑重新配对。检查钉钉、飞书、Gmail 的登录和代码工具启动参数。");
   if (skipped.length) console.log("这些像是带着密钥，当时没备，要自己补回来：\n" + skipped.join("\n"));
   console.log("临时工作文件、会话、改文件前的留底和可能含密钥的附件、技能文件没有恢复。开机前请核对待执行的任务，避免重复操作。");
