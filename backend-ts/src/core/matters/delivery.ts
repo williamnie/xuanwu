@@ -22,8 +22,13 @@ export type Plan = Part & { basis: Basis; ref: string; id: string; parts: Part[]
 export function scope(core: Core, item: Request) {
   const ids = core.store.all(`select distinct lower(hex(matter_id)) id from matter_links
     where role='owner' and entity_type='inbox' and entity_id=? and to_rev is null
-    and (? is null or exists (select 1 from matter_obligations o where o.matter_id=matter_links.matter_id and o.id=?))`,
-    String(item.origin.id), item.obligationId ?? null, item.obligationId ?? null);
+    and (? is null or exists (select 1 from matter_obligations o where o.matter_id=matter_links.matter_id and o.id=?))
+    and (? is null or exists (select 1 from matter_links j where j.matter_id=matter_links.matter_id and j.role='owner'
+      and j.entity_type='job' and j.entity_id=? and j.to_rev is null))
+    and (? is null or exists (select 1 from matter_links t where t.matter_id=matter_links.matter_id and t.role='owner'
+      and t.entity_type='todo' and t.entity_id=? and t.to_rev is null))`,
+    String(item.origin.id), item.obligationId ?? null, item.obligationId ?? null,
+    item.job ?? null, String(item.job), item.todo ?? null, String(item.todo));
   return ids.length === 1 ? "matter:v1:" + ids[0].id : undefined;
 }
 

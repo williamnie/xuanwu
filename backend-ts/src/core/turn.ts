@@ -10,6 +10,10 @@ export interface Turn {
   followsUp: boolean;
   todo?: number;
   mails: Mail[];
+  /** 仅当前保存动作选中的原件，不作为身份或操作授权。 */
+  todoSource?: number;
+  /** 同回合已认领、尚未建待办的原件。多个候选必须显式指定。 */
+  trackedSources?: Set<number>;
   startedAt: number;
   /** 这一回合真正做了什么，列在回话下面。 */
   did: string[];

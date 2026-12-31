@@ -112,7 +112,10 @@ function verifyNotice(core: Core, id: string, rev: number, f: ChatFact, ob: Obli
 }
 
 export function updateMatter(core: Core, turn: Turn, args: Args) {
-  return core.store.sqlite.transaction(() => apply(core, turn, args)).immediate();
+  const result = core.store.sqlite.transaction(() => apply(core, turn, args)).immediate();
+  if (args.operation === "track" && args.sourceId && (turn.from === "other" || turn.from === "feed"))
+    (turn.trackedSources ??= new Set()).add(args.sourceId);
+  return result;
 }
 
 function apply(core: Core, turn: Turn, args: Args) {
@@ -226,7 +229,9 @@ function apply(core: Core, turn: Turn, args: Args) {
     intent(db, id, rev, op === "resolve" ? "withdraw" : op as "pause" | "resume" | "suggest" | "adopt" | "withdraw",
       f.actorKey, sourceId, snap.goal, op === "withdraw" || op === "resolve" ? null : goal, request.segmentId);
   }
-  if (turn.todo) linkMatter(db, id, { type: "todo", entityId: String(turn.todo), role: "owner", fromRev: rev });
+  // 合批可能同时登记多件事，不能让它们都继承本轮碰巧带着的待办。
+  if (turn.todo && !(op === "track" && (turn.from === "other" || turn.from === "feed")))
+    linkMatter(db, id, { type: "todo", entityId: String(turn.todo), role: "owner", fromRev: rev });
   if (owner) linkMatter(db, id, { type: "turn", entityId: String(turn.id), role: "owner", fromRev: rev });
   progress(db,id,sourceId,args.reason,now,check);
   if (op === "notify" || op === "waive" || op === "fulfilled") settle(db,id);
