@@ -10,6 +10,7 @@ import type { Package } from "../package.ts";
 import { brief, clean } from "./daily/privacy.ts";
 import { FileDoor, type FileRules } from "./files.ts";
 import { breather, openSearch } from "./sessionSearch.ts";
+import { EDIT_WINDOW, editWindow, type EditWindow } from "./sessionEdits.ts";
 
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 const TAIL = 256 * 1024;
@@ -230,12 +231,15 @@ export function openSessions(options: SessionsOptions) {
       return text;
     } catch { return "对话读不出来"; }
   }
-  const cuts = new Map<string, { mark: string; at: number }>();
+  const cuts = new Map<string, { mark: string; at: number; turn: string; size: number; edits: EditWindow }>();
   /** 最后一轮是什么时候断的，没断是 0。主人按 Esc 打断时 hook 不会记“停下”，只有对话文件里写着。 */
-  function cutAt({ agent, id, file }: Session): number {
+  function cutAt(one: Session): number {
+    const { agent, id, file } = one;
     if (!file) return 0;
     try {
-      const { size, mtimeMs } = statSync(file), mark = `${size}:${mtimeMs}`, had = cuts.get(id);
+      const { size, mtimeMs, ctimeMs, ino } = statSync(file), had = cuts.get(id);
+      const turn = JSON.stringify([agent, one.cwd, one.promptAt, file, ino]);
+      const mark = `${turn}:${size}:${mtimeMs}:${ctimeMs}`;
       if (had?.mark === mark) return had.at;
       const all = rows(part(file, "tail"));
       const last = agent === "claude" ? all.findLast(row => (row.type === "user" || row.type === "assistant") && !row.isMeta && !row.isSidechain)
@@ -243,7 +247,9 @@ export function openSessions(options: SessionsOptions) {
       const said = last?.message?.content, text = typeof said === "string" ? said : String(said?.[0]?.text ?? "");
       const over = agent === "claude" ? last?.type === "user" && text.startsWith("[Request interrupted by user") : !!last && last.payload.type !== "task_started";
       const at = over ? Date.parse(last!.timestamp) || 0 : 0;
-      cuts.set(id, { mark, at });
+      const prior = had?.turn === turn && had.size <= size ? had.edits : undefined;
+      const edits = editWindow(one, all, prior);
+      cuts.set(id, { mark, at, turn, size, edits });
       return at;
     } catch { return 0; }
   }
@@ -254,6 +260,11 @@ export function openSessions(options: SessionsOptions) {
    * 把它算成在干活，主人的 Codex 一答完，这个项目反而要白等 15 分钟才能派活。
    */
   const busy = (one: Session) => !!one.file && one.promptAt > one.stopAt && options.now() - one.seenAt < 15 * MINUTE && !cut(one);
+  const editing = (one: Session) => {
+    if (!busy(one)) return false;
+    const at = cuts.get(one.id)?.edits.at;
+    return !!at && options.now() - at < EDIT_WINDOW;
+  };
   /** 各台电脑按玄武这边的午夜分段。一次扫完要补的几天，只把每段的首尾带出去。 */
   async function daily(bounds: number[]): Promise<DailySession[]> {
     if (bounds.length < 2 || bounds.length > 9 || bounds.some((at, i) => !Number.isSafeInteger(at) || i && at <= bounds[i - 1])) throw new Error("日期不对");
@@ -311,7 +322,7 @@ export function openSessions(options: SessionsOptions) {
   }
   return {
     allowsSessionPath: (path: string) => !door.blocked(path),
-    heard, daily, recent, title, busy, cut, /** 一段对话存在哪个文件里，不管是谁开的。 */ fileOf: (agent: string, id: string, cwd: string) => fileOf(agent, id, cwd, false), short: (path: string) => door.short(path),
+    heard, daily, recent, title, busy, editing, cut, /** 一段对话存在哪个文件里，不管是谁开的。 */ fileOf: (agent: string, id: string, cwd: string) => fileOf(agent, id, cwd, false), short: (path: string) => door.short(path),
     said: ({ agent, file }: Session, from: "head" | "tail" | "all", withImages = false) => file ? talk(agent, rows(part(file, from), agent), withImages) : [],
     /** 是主人自己开着聊的：不是 codex exec、claude -p、子 agent、玄武派的，也不是全程只有别的 AI 在叫它。 */
     byOwner(one: Session): boolean {
@@ -335,7 +346,11 @@ export function openSessions(options: SessionsOptions) {
   };
 }
 
-export function sessionsPackage(options: SessionsOptions): Package & Pick<ReturnType<typeof openSessions>, "fileOf"> & { /** 他现在正在哪几个目录里干活。 */ working(): Working[]; /** 他最近在哪些目录里干过，最后一次是什么时候。 */ worked(days: number): Array<{ cwd: string; at: number }> } {
+export function sessionsPackage(options: SessionsOptions): Package & Pick<ReturnType<typeof openSessions>, "fileOf"> & {
+  /** 仍在运行的会话，包含只读和等待。 */ working(): Working[];
+  /** 看板只与最近写入项目的会话互斥。 */ editing(): Working[];
+  /** 他最近在哪些目录里干过，最后一次是什么时候。 */ worked(days: number): Array<{ cwd: string; at: number }>;
+} {
   const open = openSessions(options), { recent, title, busy, cut, said: read, short, fileOf } = open;
   const search = openSearch(open);
   function state(one: Session): string {
@@ -345,10 +360,11 @@ export function sessionsPackage(options: SessionsOptions): Package & Pick<Return
     return busy(one) ? `正在干活，主人 ${stamp(one.promptAt)} 说的` : `主人 ${stamp(one.promptAt)} 说完就没了动静，可能关了`;
   }
   const line = (one: Session) => `${NAMES[one.agent]} ${one.id.slice(0, 13)}｜${short(one.cwd)}｜${state(one)}｜${title(one)}`;
+  const working = (match: (one: Session) => boolean) => recent(1).filter(match).map(one => ({ id: one.id, who: NAMES[one.agent], cwd: one.cwd, title: title(one) }));
 
   return {
     id: "sessions", fileOf, allowsSessionPath: open.allowsSessionPath,
-    working: () => recent(1).filter(busy).map(one => ({ id: one.id, who: NAMES[one.agent], cwd: one.cwd, title: title(one) })),
+    working: () => working(busy), editing: () => working(open.editing),
     worked: days => recent(days).map(one => ({ cwd: one.cwd, at: Math.max(one.promptAt, one.stopAt) })),
     now: () => ({ label: "主人自己的 AI 会话（他自己开的，不归你管，具体的用 look_sessions 看）", rows: recent(1).filter(one => one.file).slice(0, 6).map(line) }),
     actions: [{ name: "look_sessions", level: "look", description: "看主人自己在这台电脑的 Codex、Claude、Antigravity（agy）里做了什么。不写 session 就列出最近的会话；写了就翻那一个，看他说了什么、AI 最后怎么答的；不知道是哪个会话，就把那件事写进 query，按他说过的话去找，再翻开对上的看。他问“我上午在弄什么”“那边做到哪了”，或者要接着他自己没做完的事时用。",
