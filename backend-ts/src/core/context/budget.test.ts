@@ -47,7 +47,7 @@ test("截开头不超上限，不切坏表情", () => {
   const cut = headOf("好😀".repeat(500), 100);
   expect(countText(cut)).toBeLessThanOrEqual(100);
   expect(cut.length).toBeGreaterThan(20);
-  expect(cut.isWellFormed()).toBe(true);
+  expect(Buffer.from(cut).toString()).toBe(cut);
 });
 
 test("R37 提示、工具、消息、图片各算一次，加起来就是总数", () => {
