@@ -102,6 +102,11 @@ test("倒计时被主人打断后，明确同意原单，放行也不再等窗�
   await lab.settle();
   expect(started).toEqual(["A1"]);
   expect(gate.row(1).shown_at).toBeNull();
+  gate.request("job_code", args, t);
+  lab.end();
+  lab.setShown(true);
+  await lab.pass(0); await lab.pass(10);
+  expect(started).toEqual(["A1"]);
 });
 
 test("按住后用原参数重交也只留一单，不能再放行一遍", async () => {
@@ -127,6 +132,17 @@ test("待确认的是官网，不能用同一环境的答复去另一个项目�
 test("明确选择部署到 DEV 环境，允许环境名和中文之间有空格", async () => {
   const { lab, gate, started } = await setup();
   gate.request("job_code", args, await lab.turn("owner", "确认，直接部署到 DEV 环境"));
+  await lab.settle();
+  expect(started).toEqual(["A1"]);
+});
+
+test("主人只回答同意，要能对应这次待办明确问到的动作和环境", async () => {
+  const { lab, gate, started } = await setup();
+  for (const question of ["是否立即部署到 DEV 环境？", "是否部署到正式环境？", "只补依赖吗？", "现在发 DEV 还是明天发？"]) {
+    const t = await lab.turn("owner", "同意", { todo: lab.todo(true) });
+    t.mails[0].note = ANSWERED + " T" + t.todo + " 的这个问题：" + question;
+    gate.request("job_code", args, t);
+  }
   await lab.settle();
   expect(started).toEqual(["A1"]);
 });
