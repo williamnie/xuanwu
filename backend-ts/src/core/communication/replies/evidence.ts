@@ -195,7 +195,9 @@ export type ObligationScope = {
   judgmentExtraDeliveries: DeliveryFact[];
   hasUnboundDeliveryBaseline: boolean;
   obCommits: Set<string>;
-  otherCommits: Set<string>;
+  possibleCurrentCommits: Set<string>;
+  nonSelfCommits: Set<string>;
+  confirmedOtherCommits: Set<string>;
   obResultAt: number | null;
 };
 
@@ -323,16 +325,30 @@ export function buildObligationScope(
     if (nonEmpty(d.servedVersion)) obCommits.add(d.servedVersion);
   }
 
-  // 只有明确属于旧版本（d.rev < currentRev）或明确归属其他责任（otherBoundSlots）的交付提交号才记入 otherCommits；
-  // 未核实归属的当前版本交付（如仅出现在 judgment.evidence）不能当成明确他项，避免误过滤主人通知。
-  const otherCommits = new Set<string>();
+  // 分开核验通知（防漏回）与拦截旧稿（防重复）：
+  // 1) nonSelfCommits：所有非本责任当前版本交付的提交号（含未绑定 B），用于正向核验通知时拦截误引他项提交号；
+  // 2) possibleCurrentCommits：本责任成功提交号 + 未归属其他责任的当前版本交付提交号；
+  // 3) confirmedOtherCommits：仅明确旧版或明确归属其他责任、且不与 possibleCurrentCommits 重合的提交号，
+  //    用于拦截旧稿时避免把共享提交号的当前通知误当作旧版过滤掉。
+  const possibleCurrentCommits = new Set<string>(obCommits);
+  for (const d of allDeliveries) {
+    if (d.rev === currentRev && !otherBoundSlots.has(factSlotKey(d))) {
+      if (nonEmpty(d.commit)) possibleCurrentCommits.add(d.commit);
+      if (nonEmpty(d.servedVersion)) possibleCurrentCommits.add(d.servedVersion);
+    }
+  }
+
+  const nonSelfCommits = new Set<string>();
+  const confirmedOtherCommits = new Set<string>();
   for (const d of allDeliveries) {
     if (obDeliverySet.has(d) && d.rev === currentRev) continue;
+    if (nonEmpty(d.commit) && !obCommits.has(d.commit)) nonSelfCommits.add(d.commit);
+    if (nonEmpty(d.servedVersion) && !obCommits.has(d.servedVersion)) nonSelfCommits.add(d.servedVersion);
     const isOlderRev = d.rev < currentRev;
     const isOtherObligation = otherBoundSlots.has(factSlotKey(d));
     if (!isOlderRev && !isOtherObligation) continue;
-    if (nonEmpty(d.commit) && !obCommits.has(d.commit)) otherCommits.add(d.commit);
-    if (nonEmpty(d.servedVersion) && !obCommits.has(d.servedVersion)) otherCommits.add(d.servedVersion);
+    if (nonEmpty(d.commit) && !possibleCurrentCommits.has(d.commit)) confirmedOtherCommits.add(d.commit);
+    if (nonEmpty(d.servedVersion) && !possibleCurrentCommits.has(d.servedVersion)) confirmedOtherCommits.add(d.servedVersion);
   }
 
   const obResultAt = obSucceeded.length > 0
@@ -344,7 +360,7 @@ export function buildObligationScope(
   return {
     obligation, changes, currentRev, requestAt, obSlots, notifyReceiptSlots, otherBoundSlots, otherExplicitReceiptSlots,
     nonNotifyChatSlots, otherTargetObligationsCount, obDeliveries, judgmentExtraDeliveries, hasUnboundDeliveryBaseline,
-    obCommits, otherCommits, obResultAt,
+    obCommits, possibleCurrentCommits, nonSelfCommits, confirmedOtherCommits, obResultAt,
   };
 }
 
@@ -428,7 +444,7 @@ export function isVerifiedNotificationForScope(index: FactIndex, original: Addre
     if (scope.otherBoundSlots.has(slot) && !notifyChangeSlots.has(slot)) return false;
 
     const citesObCommit = mentionsAnyCommit(fact.text, scope.obCommits);
-    if (mentionsAnyCommit(fact.text, scope.otherCommits) && !citesObCommit) return false;
+    if (mentionsAnyCommit(fact.text, scope.nonSelfCommits) && !citesObCommit) return false;
 
     return notifyChangeSlots.has(slot);
   });
@@ -445,8 +461,8 @@ export function findUnaccountedPostDeliveryOwnerChats(index: FactIndex, original
     const slot = factSlotKey(fact);
     if (scope.nonNotifyChatSlots.has(slot)) continue;
     if (scope.otherBoundSlots.has(slot)) continue;
-    const citesObCommit = mentionsAnyCommit(fact.text, scope.obCommits);
-    if (mentionsAnyCommit(fact.text, scope.otherCommits) && !citesObCommit) continue;
+    const citesPossibleCurrentCommit = mentionsAnyCommit(fact.text, scope.possibleCurrentCommits);
+    if (mentionsAnyCommit(fact.text, scope.confirmedOtherCommits) && !citesPossibleCurrentCommit) continue;
     blocking.push(fact);
   }
   return blocking;
