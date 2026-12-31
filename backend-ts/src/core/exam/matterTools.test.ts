@@ -52,3 +52,25 @@ test("R06 原任务协作入口不允许其他同事代为取消", async () => {
     expect(b.core.store.all("select * from jobs")).toHaveLength(0);
   } finally { b.dispose(); }
 });
+
+test("R01/R17 主脑先判断请求再派活，使用同一原件与责任；另一账号不能沿用原会话", async () => {
+  const b = await bench();
+  try {
+    const { core } = b, t = await b.turn("other", "部署到 DEV");
+    const request = mengHao().facts[0];
+    if (request.kind !== "chat") throw Error("缺少测试消息");
+    const [sourceId] = recordFacts(core.store, [request], { inboxIds: [t.mails[0].id] });
+    expect(viewText(core, t)).toContain("E" + sourceId);
+    const tool = buildTools(core).find(one => one.name === "update_matter")!;
+    await tool.execute("new", { sourceId, operation: "track", goal: "发 DEV", reason: "同事请求", environment: "DEV" },
+      undefined, undefined, undefined as never);
+    core.requester.bindTurn(t);
+    const job = core.jobs.reserve("research", "核实", { turn: t.id, byOwner: false });
+    expect(core.store.all("select * from matters")).toHaveLength(1);
+    expect(core.store.all("select * from matter_obligations")).toHaveLength(1);
+    const other = await b.turn("other", "等等");
+    recordFacts(core.store, [{ ...request, nativeId: "new", accountKey: "another" }], { inboxIds: [other.mails[0].id] });
+    expect(core.requester.matches(job, other)).toBe(false);
+    expect(viewText(core, other)).not.toContain("J" + job);
+  } finally { b.dispose(); }
+});
