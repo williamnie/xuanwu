@@ -28,7 +28,7 @@ test("孟浩 v1 固定时钟、假远端和假 CI，可单独截到拟稿失败�
   expect(sample.version).toBe("meng-hao/v1");
   expect(mengHao()).toEqual(sample);
   expect(sample.facts.map(f => f.nativeId)).toEqual(["e1", "e1", "e2", "g1", "ci1", "draft1", "e3", "e4"]);
-  expect(request).toMatchObject({ chatKey: "C1", actorKey: "P1", origin: "other", text: expect.stringContaining(sample.a) });
+  expect(request).toMatchObject({ chatKey: "C1", actorKey: "P1", origin: "other", text: `麻烦把 A 分支的 ${sample.a} 发到 DEV` });
   expect(duplicate).toEqual(request);
   expect(response).toMatchObject({ chatKey: "C2", origin: "owner", recipientKey: "P1", text: "收到，晚点给你" });
   expect(approval).toMatchObject({ kind: "approval", grantRef: "gate:g1", purpose: "deploy" });
@@ -37,7 +37,7 @@ test("孟浩 v1 固定时钟、假远端和假 CI，可单独截到拟稿失败�
   expect(deployed).toMatchObject({ kind: "delivery", environment: "DEV", commit: sample.m, servedVersion: sample.m,
     state: "succeeded", attemptRef: "fixture:attempt:1", rev: 1 });
   expect(failed).toMatchObject({ kind: "draft", state: "failed" });
-  expect(notified).toMatchObject({ origin: "owner", recipientKey: "P1", text: expect.stringContaining(sample.m) });
+  expect(notified).toMatchObject({ origin: "owner", recipientKey: "P1", text: `A 已部署到 DEV，版本是 ${sample.m}` });
   expect(thanks).toMatchObject({ origin: "other", actorKey: "P1" });
   expect(sample.facts.map(f => f.occurredAt)).toEqual(
     ["11:36:17", "11:36:17", "11:37:00", "11:39:00", "11:58:00", "11:58:36", "13:51:00", "13:51:01"]

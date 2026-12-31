@@ -1,6 +1,7 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { createMatterStore } from "./matters/store.ts";
 
 /** 时间都是毫秒。流水只能追加，由触发器保证。 */
 const SCHEMA = `
@@ -122,6 +123,8 @@ export class Store {
     this.sqlite.run(SCHEMA);
     // 早先建的库没有这几列，补上。
     for (const [table, column, type] of [["inbox", "sender", "text"], ["inbox", "owner_device", "text"], ["inbox", "files", "text not null default '[]'"], ["conversation", "files", "text not null default '[]'"], ["inbox", "route", "text"], ["inbox", "why", "text"], ["alarms", "day", "integer"]]) if (!this.get("select 1 from pragma_table_info(?) where name=?", table, column)) this.sqlite.run(`alter table ${table} add column ${column} ${type}`);
+    try { createMatterStore(this); }
+    catch (error) { this.close(); throw error; }
   }
 
   all<T extends Row = Row>(sql: string, ...args: SQLQueryBindings[]): T[] { return this.sqlite.query(sql).all(...args) as T[]; }

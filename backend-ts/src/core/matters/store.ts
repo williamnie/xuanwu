@@ -1,0 +1,185 @@
+import type { Store } from "../db.ts";
+import { MATTER_VERSION, type Fact, type SourceOffset } from "./contracts.ts";
+
+// 独立迁移号，不占用主库 user_version。备份会按 rowid 遍历并脱敏所有 TEXT 列。
+const V1 = `
+create table source_events (
+  id integer primary key,
+  source text not null, account_key text not null, kind text not null,
+  native_id text not null check(length(trim(native_id))>0), revision text not null,
+  actor_key text not null, chat_key text, origin text not null, direction text, recipient_key text,
+  occurred_at integer not null, received_at integer not null, ref text not null,
+  unavailable text, analysis text not null default 'pending' check(analysis in ('pending','attached','ignored')),
+  unique(source, account_key, kind, native_id, revision)
+);
+create index source_chat_time on source_events(source, account_key, chat_key, occurred_at, id);
+create index source_actor_time on source_events(source, account_key, actor_key, occurred_at, id);
+create index source_pending on source_events(analysis, id) where analysis='pending';
+create table source_inbox (
+  source_id integer not null references source_events(id), inbox_id integer not null references inbox(id),
+  primary key(source_id, inbox_id)
+);
+create index source_inbox_reverse on source_inbox(inbox_id, source_id);
+create table source_offsets (
+  source text not null, account_key text not null, object_key text not null,
+  cursor text, covered_through integer, gap text,
+  primary key(source, account_key, object_key)
+);
+create table matters (
+  id text primary key not null, goal text not null, rev integer not null default 1 check(rev>0),
+  state text not null default 'open' check(state in ('open','paused','closed','cancelled')),
+  last_seq integer not null default 0, decided_seq integer not null default 0 check(decided_seq between 0 and last_seq),
+  next_ref text, next_at integer, updated_at integer not null
+);
+create index matters_due on matters(state, next_at);
+create table matter_events (
+  matter_id text not null references matters(id), seq integer not null check(seq>0),
+  source_id integer not null references source_events(id), kind text not null,
+  basis_ref text not null, segment_id text, scope_rev integer,
+  status text not null default 'pending' check(status in ('pending','processed','superseded')),
+  primary key(matter_id, seq), unique(matter_id, source_id)
+);
+create index matter_event_source on matter_events(source_id, matter_id);
+create index matter_pending on matter_events(matter_id, status, seq);
+create table matter_intents (
+  id integer primary key, matter_id text not null references matters(id), rev integer not null,
+  operation text not null, proposer_key text not null, source_id integer not null references source_events(id),
+  segment_id text, before_scope text, after_scope text
+);
+create index matter_intent_history on matter_intents(matter_id, rev, id);
+create table matter_links (
+  matter_id text not null references matters(id), entity_type text not null, entity_id text not null,
+  role text not null, from_rev integer not null, to_rev integer check(to_rev>=from_rev),
+  primary key(matter_id, entity_type, entity_id, role, from_rev)
+);
+create index matter_link_reverse on matter_links(entity_type, entity_id, matter_id);
+create unique index matter_attempt_owner on matter_links(entity_id) where entity_type='attempt' and role='owner';
+create table matter_obligations (
+  matter_id text not null references matters(id), id text not null,
+  request_id integer not null references source_events(id), segment_id text,
+  beneficiary_key text not null, deliverable_key text not null, deliverable text not null,
+  due_at integer, due_words text, responsible_key text not null, progress text not null,
+  conclusion text, evidence_refs text not null default '[]',
+  primary key(matter_id, id), unique(matter_id, request_id, beneficiary_key, deliverable_key)
+);
+create index matter_obligation_due on matter_obligations(beneficiary_key, progress, due_at);
+create table matter_relations (
+  id integer primary key, matter_id text not null references matters(id), related_id text not null references matters(id),
+  relation text not null, basis_ref text not null, created_event integer not null references source_events(id),
+  revoked_event integer references source_events(id), check(matter_id<>related_id),
+  unique(matter_id, related_id, relation, created_event)
+);
+create index matter_relation_reverse on matter_relations(related_id, matter_id);
+`;
+
+export function createMatterStore(db: Store): void {
+  db.tx(() => {
+    db.sqlite.run("create table if not exists matter_schema (id integer primary key check(id=1), version integer not null)");
+    const schema = db.get("select version from matter_schema where id=1");
+    if (!schema) {
+      db.sqlite.run(V1);
+      db.run("insert into matter_schema values(1,1)");
+    } else if (schema.version !== 1) {
+      throw new Error("当前程序不认识这版事项库");
+    }
+  });
+}
+
+type OffsetChange = { previous: SourceOffset | null; next: SourceOffset };
+type ReceiveOptions = {
+  offset?: OffsetChange;
+  inboxIds?: readonly number[]; // 这批原件共同对应的信，不同合批分开传
+  matter?: { id: string; goal: string }; // 仅限已明确归属的影子样本，已存在时不覆盖目标
+};
+
+function required(...values: string[]) {
+  if (values.some(value => !value?.trim())) throw new Error("缺少稳定来源或编号，等核实后再记");
+}
+
+function advance(db: Store, { previous, next }: OffsetChange) {
+  const { source, accountKey, objectKey, cursor, coveredThrough, gap } = next;
+  required(source, accountKey, objectKey);
+  const key = [source, accountKey, objectKey];
+  const saved = db.get("select * from source_offsets where source=? and account_key=? and object_key=?", ...key);
+  const matches = (offset: SourceOffset | null) => offset === null ? !saved
+    : offset.source === source && offset.accountKey === accountKey && offset.objectKey === objectKey
+      && !!saved && saved.cursor === offset.cursor && saved.covered_through === offset.coveredThrough && saved.gap === offset.gap;
+  if (matches(next)) return;
+  if (!matches(previous) || (saved?.covered_through != null && (coveredThrough === null || coveredThrough < saved.covered_through))) {
+    throw new Error("来源进度已变化，请按最新位置重读");
+  }
+  db.run(`insert into source_offsets(source,account_key,object_key,cursor,covered_through,gap) values(?,?,?,?,?,?)
+    on conflict(source,account_key,object_key) do update set
+    cursor=excluded.cursor, covered_through=excluded.covered_through, gap=excluded.gap`, ...key, cursor, coveredThrough, gap);
+}
+
+function sourceId(db: Store, fact: Fact) {
+  const { v, source, accountKey, kind, nativeId, revision, actorKey, chatKey, origin, occurredAt, receivedAt, ref } = fact;
+  if (v !== MATTER_VERSION) throw new Error("不认识这版事件");
+  required(source, accountKey, kind, nativeId, revision, actorKey, ref);
+  if (kind === "chat") required(chatKey);
+  const key = [source, accountKey, kind, nativeId, revision];
+  const direction = kind === "chat" ? fact.direction : null;
+  const recipient = kind === "chat" ? fact.recipientKey : null;
+  const prior = db.get(`select * from source_events where source=? and account_key=? and kind=?
+    and native_id=? and revision=?`, ...key);
+  if (prior) {
+    if (prior.actor_key !== actorKey || prior.chat_key !== chatKey || prior.origin !== origin
+      || prior.direction !== direction || prior.recipient_key !== recipient) throw new Error("同一来源的身份不一致");
+    return Number(prior.id);
+  }
+  // 白名单落库，原文、附件、回执和授权仍由各自来源保管。
+  return db.insert("source_events", {
+    source, account_key: accountKey, kind, native_id: nativeId, revision, actor_key: actorKey, chat_key: chatKey,
+    origin, direction, recipient_key: recipient, occurred_at: occurredAt, received_at: receivedAt, ref, unavailable: fact.unavailable,
+  });
+}
+
+function attach(db: Store, matter: NonNullable<ReceiveOptions["matter"]>, id: number, fact: Fact) {
+  required(matter.id, matter.goal);
+  db.run("insert into matters(id,goal,updated_at) values(?,?,?) on conflict(id) do nothing", matter.id, matter.goal, fact.receivedAt);
+  const inserted = db.run(`insert into matter_events(matter_id,seq,source_id,kind,basis_ref,scope_rev)
+    select id,last_seq+1,?,?,?,? from matters where id=?
+    on conflict(matter_id,source_id) do nothing`, id, fact.kind, fact.ref, "rev" in fact ? fact.rev : null, matter.id);
+  if (!inserted) return;
+  db.run("update matters set last_seq=last_seq+1, updated_at=max(updated_at,?) where id=?", fact.receivedAt, matter.id);
+  db.run("update source_events set analysis='attached' where id=?", id);
+}
+
+/**
+ * 仅供显式调用。输入是经过来源核对的有序事实。先保存事实与待分析关系，最后比较并推进游标。
+ * 返回与输入一一对应的稳定主库编号。任一冲突抛错，整批回滚。未归属时由 source_events 排队，
+ * 归属后由各事项独立处理 matter_events。这里不作决定，也不触发 Gate。
+ */
+export function recordFacts(db: Store, facts: readonly Fact[], { matter, inboxIds, offset }: ReceiveOptions = {}): number[] {
+  return db.tx(() => {
+    for (const mail of inboxIds ?? []) {
+      if (!db.get("select 1 from inbox where id=?", mail)) throw new Error("找不到对应的信");
+    }
+    const ids = facts.map(fact => {
+      if (offset && (fact.source !== offset.next.source || fact.accountKey !== offset.next.accountKey)) {
+        throw new Error("这批事件与游标不属于同一来源账号");
+      }
+      const id = sourceId(db, fact);
+      for (const mail of inboxIds ?? []) {
+        db.run("insert into source_inbox values(?,?) on conflict(source_id,inbox_id) do nothing", id, mail);
+      }
+      if (matter) attach(db, matter, id, fact);
+      return id;
+    });
+    if (offset) advance(db, offset);
+    return ids;
+  });
+}
+
+type Link = { type: string; entityId: string; role: string; fromRev: number };
+/** entityId 由调用方按命名空间编码，会话需含节点、provider、session 与 turn。 */
+export function linkMatter(db: Store, matterId: string, link: Link) {
+  required(matterId, link.type, link.entityId, link.role);
+  db.tx(() => {
+    if (!db.get("select 1 from matters where id=?", matterId)) throw new Error("找不到要关联的事项");
+    db.run(`insert into matter_links(matter_id,entity_type,entity_id,role,from_rev) values(?,?,?,?,?)
+      on conflict(matter_id,entity_type,entity_id,role,from_rev) do nothing`,
+      matterId, link.type, link.entityId, link.role, link.fromRev);
+  });
+}
