@@ -130,3 +130,22 @@ test("R52 集成尚无人认领时明确显示缺口，撤销原卡后旧复查�
   expect((await act("record_delivery_check", args)).text).toContain("没做");
   expect(x.asks).toHaveLength(1);
 });
+
+test("R52 实际看板入口按原反例认领，原作者拿到合同修订后只恢复一次", async () => {
+  const { board, core } = await stop("interface");
+  const first = await wake();
+  core.inbox.done(first.turn.mails.map(m => m.id));
+  x.b.end();
+  const pending = await board.page!.show!("contract?issue=1") as { key: string; cases: { input: string }[] };
+  expect(pending.cases[0].input).toBe("3600");
+  const info = { act: "contract", issue: 1, key: pending.key, owner: "集成负责人" };
+  await expect(Promise.resolve().then(() => board.outside!(info, "本机"))).rejects.toThrow();
+  await board.page!.press(info);
+  await expect(board.page!.press({ ...info, owner: "其他人", baseline: x.repo.head(), evidence: "改好了" })).rejects.toThrow();
+  await board.page!.press({ ...info, baseline: x.repo.head(), evidence: "共享字段含单位" });
+  const { facts } = await wake();
+  expect(facts).toContain("共享字段含单位");
+  expect((await act("record_delivery_check", failure("defect", "使用单位字段", "export.txt:3"))).text).not.toContain("没做");
+  await x.done();
+  expect(x.asks).toHaveLength(2);
+});
