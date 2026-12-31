@@ -49,6 +49,10 @@ create table if not exists source_parts (
 create table if not exists matter_proofs (
   source_id integer primary key references source_events(id), fact text not null
 );
+create table if not exists matter_takeovers (
+  ref text not null references matter_outbox(ref), obligation_id text not null,
+  progress text not null, conclusion text, primary key(ref,obligation_id)
+);
 create table if not exists unknown_checks (
   action_id integer primary key references grants(id), attempts integer not null,
   due integer not null, asked integer not null default 0

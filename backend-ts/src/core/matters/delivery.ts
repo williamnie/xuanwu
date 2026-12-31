@@ -117,7 +117,7 @@ export function acceptDelivery(core: Core, item: Request) {
     const choices = targets(core,item,delivery,snap.obligations);
     if (choices.length !== 1) return;
     const ob = choices[0];
-    if (ob.responsibleKey !== ob.beneficiary.accountKey || ["waived","notified","fulfilled"].includes(ob.progress)) return;
+    if (ob.responsibleKey !== ob.beneficiary.accountKey || ["waived","notified","fulfilled","takenOver"].includes(ob.progress)) return;
     if (ob.target?.project) delivery.project = ob.target.project;
     const request = db.get(`select s.occurred_at from source_events s join matter_obligations o on s.id=o.request_id
       where o.matter_id=? and o.id=? and s.unavailable is null`, matterKey(id),ob.id);
@@ -161,7 +161,7 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
   const changes: Judgment["changes"][number][] = [];
   for (const oid of ids) {
     const ob = snapshot.obligations.find(o => o.id === oid);
-    if (!ob || ob.responsibleKey !== ob.beneficiary.accountKey || ["notified","waived","fulfilled"].includes(ob.progress))
+    if (!ob || ob.responsibleKey !== ob.beneficiary.accountKey || ["notified","waived","fulfilled","takenOver"].includes(ob.progress))
       throw new Refused("该项责任不属于本次答复，或已经办完");
     const address = ob.beneficiary;
     if (conversations.length && (!sameTarget(address,conversations[0].original) ||
@@ -177,7 +177,7 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
       : delivery?.mode === "result" ? Number(delivery.nativeId.slice(1)) : undefined;
     if (delivery && (!job || item.job && chosen === oid && job !== item.job || businessHeld(core,job)))
       throw new Refused("这次任务与交付不一致，请核对当前版本");
-    const respond = /^(?:收到|我看看|好的?[，,。！! ]|我先|稍等|晚点|我会|明早|稍后)/.test(text.trim());
+    const respond = /^(?:收到|我看看|好的?[，,。！! ]|我先|稍等|我会|(?:明早|晚点|稍后).{0,15}(?:给你|发你|回复|答复|交付|处理|回你))/.test(text.trim());
     const binding: ReplyBinding | AnswerBinding = { obligationId: ob.id, request: ob.request, rev,
       ...(delivery ? { purpose: "notify", delivery: evidence(delivery), attemptRef: delivery.attemptRef }
         : { purpose: respond ? "respond" : "answer" }) };
@@ -218,8 +218,8 @@ export function reconcileDrafts(core: Core) {
   const db = core.store;
   const rows = db.all(`select g.id,g.action,g.args,g.print,g.created_at,g.updated_at,g.state,s.ref,s.plan,s.fingerprint,o.rev,o.seq,o.state pending
     from matter_outbox o join matter_sends s on s.ref=o.ref join grants g on s.grant_id=g.id
-    where o.state in ('awaiting','unknown','running') and g.state not in ('card','counting','waiting')
-      and not (g.state='unclear' and o.state='unknown') and not (g.state='started' and o.state='running') limit 64`);
+    where o.state in ('awaiting','unknown','running','handled') and g.state not in ('card','counting','waiting')
+      and not (g.state='unclear' and o.state in ('unknown','handled')) and not (g.state='started' and o.state='running') limit 64`);
   for (const r of rows) db.tx(() => {
     const set = (state: string) => db.run("update matter_outbox set state=? where ref=?", state, r.ref);
     if (r.fingerprint !== subjectVersion([r.id,r.action,r.args,r.print,r.created_at])) return set("unknown");
@@ -229,7 +229,7 @@ export function reconcileDrafts(core: Core) {
     const s = loadMatter(db, plan.id), done = r.state === "done" && core.journal.outcome(r.id) === "done";
     if (!done) {
       set(r.state === "done" ? "unknown" : "recheck");
-      if (s.state === "open") db.run("update matters set next_at=?,next_ref=? where id=?", core.clock.now() + 60000,
+      if (s.state === "open" && r.pending !== "handled") db.run("update matters set next_at=?,next_ref=? where id=?", core.clock.now() + 60000,
         "原稿未确认发送，重新核对沟通责任", matterKey(plan.id));
       return;
     }
@@ -254,5 +254,6 @@ export function reconcileDrafts(core: Core) {
     }
     progress(db,plan.id,fact.id,"收到原稿回执，核对剩余责任",core.clock.now(),core.clock.now()+60000);
     settle(db,plan.id);
+    db.run("update matters set next_at=null,next_ref=null where id=? and state in ('closed','cancelled')",matterKey(plan.id));
   });
 }

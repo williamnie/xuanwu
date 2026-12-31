@@ -3,7 +3,8 @@ import type { Store } from "../db.ts";
 import { matterKey } from "./store.ts";
 import type { Evidence, Intent, Obligation } from "./contracts.ts";
 import { reference } from "./decisions/evidence.ts";
-import { saveObligations } from "./integration.ts";
+import { subjectVersion } from "../subjects.ts";
+import { loadMatter, saveObligations } from "./integration.ts";
 
 export function progress(db: Store, id: string, sourceId: number, reason: string, now: number, check?: number) {
   const key = matterKey(id);
@@ -54,4 +55,33 @@ export function hasDraft(db: Store, id: string, obligationId?: string) {
     where o.matter_id=? and o.state in ('running','unknown','awaiting') and (? is null or s.plan is null or exists
       (select 1 from json_each(s.plan,'$.bindings') b where json_extract(b.value,'$.obligationId')=?))`,
     matterKey(id), obligationId ?? null, obligationId ?? null);
+}
+
+/** 人工接手并非渠道回执。只接手原稿对应的责任，撤销也不能覆盖其后发生的真实交付。 */
+export function takeOverDraft(core: Core, grant: number, handled: boolean) {
+  const db = core.store;
+  const row = db.get(`select o.ref,o.rev,o.state,o.matter_id,s.plan from matter_sends s join matter_outbox o on o.ref=s.ref
+    join grants g on g.id=s.grant_id where g.id=? and g.state='unclear' and o.state in ('unknown','handled','awaiting','running')`,grant);
+  if (!row || handled === (row.state === "handled")) return;
+  const plan = JSON.parse(row.plan) as import("./delivery.ts").Plan;
+  db.run("update matter_outbox set state=? where ref=?",handled ? "handled" : "unknown",row.ref);
+  const current = db.get("select state,rev from matters where id=?",row.matter_id);
+  if (current?.state !== "open" || current.rev !== row.rev) return;
+  const reason = "主人已接手 A"+grant+"，原渠道回执仍待核实";
+  const snapshot = loadMatter(db,plan.id);
+  for (const [i,binding] of plan.bindings.entries()) {
+    const args = [row.matter_id,binding.obligationId] as const;
+    if (handled) {
+      const old = snapshot.obligations.find(o => o.id === binding.obligationId);
+      if (!old || !["pending","responded","delivered"].includes(old.progress) ||
+          subjectVersion(old) !== plan.parts?.[i]?.fingerprint) continue;
+      db.run("insert or replace into matter_takeovers values(?,?,?,?)",row.ref,binding.obligationId,old.progress,old.conclusion ?? null);
+      db.run("update matter_obligations set progress='takenOver',conclusion=? where matter_id=? and id=?",reason,...args);
+    } else {
+      const old = db.get("select * from matter_takeovers where ref=? and obligation_id=?",row.ref,binding.obligationId);
+      if (old) db.run(`update matter_obligations set progress=?,conclusion=? where matter_id=? and id=?
+        and progress='takenOver' and conclusion=?`,old.progress,old.conclusion,...args,reason);
+    }
+  }
+  db.run("update matters set next_ref=?,updated_at=? where id=?",handled ? reason : "继续核对原回执",core.clock.now(),row.matter_id);
 }

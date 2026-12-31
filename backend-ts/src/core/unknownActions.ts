@@ -1,3 +1,4 @@
+import { takeOverDraft } from "./matters/lifecycle.ts";
 import { reconcileDrafts } from "./matters/delivery.ts";
 import type { Core } from "./core.ts";
 import { subjectVersion } from "./subjects.ts";
@@ -31,10 +32,13 @@ export function unknownActions(core: Core) {
 export function ackUnknown(core: Core, key: string, version: string, reason: Disposition) {
   const row = unknownActions(core).find(one => one.subjectKey === key);
   if (!row || row.version !== version) throw new Refused("核对进度已经变化，请刷新后再看。");
-  core.store.run(`insert into unknown_dispositions(action_id,rev,disposition,at) values(?,1,?,?)
+  return core.store.tx(() => {
+    takeOverDraft(core,Number(row.ref.slice(1)),reason === "handled");
+    core.store.run(`insert into unknown_dispositions(action_id,rev,disposition,at) values(?,1,?,?)
     on conflict(action_id) do update set rev=rev+1, disposition=excluded.disposition, at=excluded.at`,
     Number(row.ref.slice(1)), reason, core.clock.now());
-  return unknownActions(core).find(one => one.subjectKey === key);
+    return unknownActions(core).find(one => one.subjectKey === key);
+  });
 }
 
 /** 不触发新动作。即使列表收起、已人工接手或进程重启，也只向原插件查原编号。 */

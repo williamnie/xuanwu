@@ -72,7 +72,12 @@ export function viewText(core: Core, turn: Turn): string {
   const grants = gate.grants();
   lines.push(...list("先定好的和长期授权", [...pending.filter(row => row.state === "waiting").map(row => gate.describe(row)), ...grants.filter(row => row.state !== "card").map(row => gate.describeGrant(row))]));
   lines.push(...list("等主人点的卡", [...pending.filter(row => row.state === "card").map(row => gate.describe(row)), ...grants.filter(row => row.state === "card").map(row => gate.describeGrant(row))]));
-  lines.push(...list("结果不清楚的", pending.filter(row => row.state === "unclear").map(row => gate.describe(row))));
+  lines.push(...list("结果不清楚的", pending.filter(row => row.state === "unclear").map(row => {
+    const disposition = store.get("select disposition from unknown_dispositions where action_id=?",row.id)?.disposition;
+    if (disposition === "handled") return "A" + row.id + " 主人已接手，渠道回执尚未核实，不能重发";
+    if (disposition === "folded") return "A" + row.id + " 已收起，仍在核对原回执，不要重复提醒或重发";
+    return gate.describe(row);
+  })));
 
   const overdue = open.filter(row => row.next_at && row.next_at <= now);
   lines.push(...list("说好的时间过了、还没更新的", overdue.map(row => `T${row.id} ${row.title}，本来说好 ${stamp(row.next_at)} ${row.next_text}`)));

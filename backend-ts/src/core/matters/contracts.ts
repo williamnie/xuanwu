@@ -105,7 +105,7 @@ export type Obligation = {
   responsibleKey: string;
   dueAt: number | null;
   dueWords?: string;
-  progress: "pending" | "responded" | "delivered" | "notified" | "waived" | "fulfilled";
+  progress: "pending" | "responded" | "delivered" | "notified" | "waived" | "fulfilled" | "takenOver";
   conclusion?: string;
   evidence: readonly Evidence[];
 };
