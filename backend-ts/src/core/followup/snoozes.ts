@@ -6,6 +6,8 @@ import { Refused } from "../turn.ts";
 import { addDate, localInstant } from "./time.ts";
 
 interface SnoozeRow { subject_key: string; basis: string; until_at: number | null; version: number }
+// 关闭只对这一版有效。与定时稍后共用一条记录，没有唤醒时间。
+const dismissed = (saved: SnoozeRow | undefined, decision: Decision) => saved?.basis === `dismissed:${decision.version}`;
 type Decision = AppSubjectRow["pending"][number];
 
 export class Snoozes {
@@ -17,18 +19,21 @@ export class Snoozes {
       ...(saved.until_at !== null && saved.until_at > this.core.clock.now() ? { snoozedUntil: saved.until_at } : {}) };
   }
 
-  change(key: string, version: string, until: number | null): Decision {
+  change(key: string, version: string, until: number | null | "dismiss"): Decision {
     const { core } = this, { store, clock } = core;
     return store.tx(() => {
-      const found = collectSubjectFacts(core, [], subjectVersion).flatMap(one => one.pending).find(one => one.subjectKey === key);
+      const fact = collectSubjectFacts(core, [], subjectVersion).find(one => one.pending.some(item => item.subjectKey === key));
+      const found = fact?.pending.find(item => item.subjectKey === key);
       const old = store.get<SnoozeRow>("select * from snoozes where subject_key=?", key);
-      if (!found || this.adjusted(found, old).version !== version) throw new Refused("这张卡已经变了，请重新读取");
-      if (until !== null && (!Number.isSafeInteger(until) || until <= clock.now() || found.expiresAt !== undefined && until >= found.expiresAt)) {
+      if (!found || dismissed(old, found) || this.adjusted(found, old).version !== version) throw new Refused("这张卡已经变了，请重新读取");
+      if (until === "dismiss" && !fact?.dismissible) throw new Refused("这张卡需要你处理，不能直接关闭");
+      if (typeof until === "number" && (!Number.isSafeInteger(until) || until <= clock.now() || found.expiresAt !== undefined && until >= found.expiresAt)) {
         throw new Refused("稍后时间要在现在之后、这张卡的期限之前");
       }
       store.run(`insert into snoozes (subject_key,basis,until_at,version) values (?,?,?,1)
-        on conflict(subject_key) do update set basis=excluded.basis, until_at=excluded.until_at,version=snoozes.version+1`, key, found.version, until);
-      core.journal.add("mark", { text: until === null ? `提前取回 ${key}` : `稍后再看 ${key}` });
+        on conflict(subject_key) do update set basis=excluded.basis, until_at=excluded.until_at,version=snoozes.version+1`, key,
+        until === "dismiss" ? `dismissed:${found.version}` : found.version, until === "dismiss" ? null : until);
+      core.journal.add("mark", { text: until === "dismiss" ? `关闭提醒 ${key}` : until === null ? `提前取回 ${key}` : `稍后再看 ${key}` });
       return this.adjusted(found, store.get<SnoozeRow>("select * from snoozes where subject_key=?", key));
     });
   }
@@ -36,14 +41,21 @@ export class Snoozes {
   project(input: SubjectFact[]) {
     const saved = new Map(this.core.store.all<SnoozeRow>("select * from snoozes").map(one => [one.subject_key, one]));
     const active: SubjectFact[] = [], later: SubjectFact[] = [], hiddenCards = new Set<string>();
-    for (const fact of input) {
-      const pending = fact.pending.map(one => this.adjusted(one, saved.get(one.subjectKey)));
+    const dismissible: Record<string, string> = {};
+    for (const { dismissible: canDismiss, ...fact } of input) {
+      const pending = fact.pending.flatMap(one => {
+        const row = saved.get(one.subjectKey);
+        if (!canDismiss || !dismissed(row, one)) return [this.adjusted(one, row)];
+        if (one.cardId) hiddenCards.add(one.cardId);
+        return [];
+      });
       const visible = pending.filter(one => one.snoozedUntil === undefined), hidden = pending.filter(one => one.snoozedUntil !== undefined);
+      if (canDismiss) for (const one of visible) dismissible[one.subjectKey] = one.version;
       for (const card of hidden) if (card.cardId) hiddenCards.add(card.cardId);
       if (hidden.length) later.push({ ...fact, next: "wait", pending: hidden });
       active.push({ ...fact, next: fact.next === "decision" && !visible.length ? null : fact.next, pending: visible });
     }
-    return { active, later, hiddenCards };
+    return { active, later, hiddenCards, dismissible };
   }
 
   options(cardId: string) {

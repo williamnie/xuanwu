@@ -2,7 +2,7 @@
 import { t } from "./i18n.ts";
 import type { AppSubjectRow, AppSubjects } from "../../app/appSubjectsContract.ts";
 import { button, note, panelButton, tag } from "./dom.ts";
-import { pendingId, subject, subjectError } from "./reviewPanel.ts";
+import { pendingId, subject, subjectError, submitIntent } from "./reviewPanel.ts";
 
 type Decision = AppSubjectRow["pending"][number];
 interface Choices { decision: Decision; choices: Array<{ id: string; label: string; until: number }>; zone: string }
@@ -10,6 +10,21 @@ const atText = (at: number, zone: string) => new Intl.DateTimeFormat("sv-SE", { 
 async function move(decision: Decision, until: number | null) {
   const body = { op: "snooze", subjectKey: decision.subjectKey, version: decision.version, until };
   await subject("/api/subject", { ...body, requestId: await pendingId(decision.subjectKey, body) });
+}
+
+/** 按渲染时看到的版本关闭，避免网络延迟时误关同一任务的新问题。 */
+export function dismissActions(subjectKey: string, version?: string): HTMLElement[] {
+  if (!version) return [];
+  const status = note("");
+  status.setAttribute("role", "status");
+  const close = button(t("close"), async () => {
+    const body = { op: "dismiss", subjectKey, version };
+    status.textContent = "";
+    try {
+      await submitIntent(subjectKey, body, requestId => subject("/api/subject", { ...body, requestId }));
+    } catch (error) { status.textContent = subjectError(error); }
+  }, { small: true, title: t("dismissNoticeHint") });
+  return [close, status];
 }
 
 export function snoozeButton(cardId: string): HTMLElement {

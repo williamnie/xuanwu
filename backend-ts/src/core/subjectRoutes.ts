@@ -1,5 +1,6 @@
 import { WorkspaceStart } from "./packages/remote/direct.ts";
 import { WorkspaceReply, replyExtras } from "./packages/remote/reply.ts";
+import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { AppAnswerSubjectSchema, AppCloseUnreceivedSchema, AppCheckWatchSchema, AppDraftReleaseScopeSchema, AppPickWatchCommitSchema, AppPrepareEffectSchema, AppReplySessionSchema, AppSnoozeSubjectSchema, AppSubjectReviewSchema, AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema,
   type AppAnswerSubject, type AppCheckWatch, type AppDraftReleaseScope, type AppPickWatchCommit, type AppPrepareEffect, type AppSnoozeSubject, type AppSubjectCommits, type AppSubjectReceipt, type AppSubjectReview, type AppTakeover, type AppTodoChange, type AppWatchNext } from "../app/appSubjectsContract.ts";
@@ -8,6 +9,12 @@ import { projectSubjects, subjectProjection, subjectVersion } from "./subjects.t
 import { localInstant } from "./followup/time.ts";
 import { Refused } from "./turn.ts";
 import type { PhoneDevice } from "./package.ts";
+
+// 工作台和网页只关闭当前版本的提醒，不对原任务执行动作。
+const Dismiss = Type.Object({
+  op: Type.Literal("dismiss"), requestId: AppSnoozeSubjectSchema.properties.requestId,
+  subjectKey: AppSnoozeSubjectSchema.properties.subjectKey, version: AppSnoozeSubjectSchema.properties.version,
+}, { additionalProperties: false });
 
 const REQUESTS = `create table if not exists owner_requests (
   actor_id text not null, request_id text not null, subject_key text not null,
@@ -205,6 +212,7 @@ export async function writeSubject(core: Core, body: unknown, owner: SubjectOwne
   }
   if ((body as { op?: unknown } | null)?.op === "replySession") return problem(400, "回话请求没写对");
   if (Value.Check(AppPrepareEffectSchema, body) || Value.Check(AppDraftReleaseScopeSchema, body)) return await prepareEffect(core, body, owner);
+  if (!owner.device && Value.Check(Dismiss, body)) return updateSubject(core, body, owner);
   if (Value.Check(AppTodoChangeSchema, body) || Value.Check(AppSnoozeSubjectSchema, body) || Value.Check(AppAnswerSubjectSchema, body)) return updateSubject(core, body, owner);
   const delivery = core.delivery;
   if (!delivery) return notFound();
@@ -310,11 +318,11 @@ async function updateSessionTask(core: Core, body: AppWatchNext | AppPickWatchCo
   }
 }
 
-function updateSubject(core: Core, body: AppTodoChange | AppSnoozeSubject | AppAnswerSubject, owner: SubjectOwner): Response {
+function updateSubject(core: Core, body: AppTodoChange | AppSnoozeSubject | AppAnswerSubject | Static<typeof Dismiss>, owner: SubjectOwner): Response {
   if (!owner.current()) return unauthorized();
   const { requestId, subjectKey, version, op } = body, { actor } = owner;
   const payload = body.op === "todo" ? Object.fromEntries(Object.entries(body.patch).sort(([a], [b]) => a.localeCompare(b)))
-    : body.op === "snooze" ? body.until : "choiceId" in body ? { choiceId: body.choiceId } : { text: body.text };
+    : body.op === "snooze" ? body.until : body.op === "dismiss" ? null : "choiceId" in body ? { choiceId: body.choiceId } : { text: body.text };
   const hash = subjectVersion([subjectKey, version, op, payload]);
   try {
     const result = core.store.tx(() => {
@@ -333,7 +341,7 @@ function updateSubject(core: Core, body: AppTodoChange | AppSnoozeSubject | AppA
           owner.device?.name ?? "网页", value => { answered = save(value); });
         return json(answered);
       }
-      const value = body.op === "todo" ? core.todos.change(subjectKey, version, body.patch) : core.snoozes.change(subjectKey, version, body.until);
+      const value = body.op === "todo" ? core.todos.change(subjectKey, version, body.patch) : core.snoozes.change(subjectKey, version, body.op === "dismiss" ? "dismiss" : body.until);
       const answer = save(value);
       return json(answer);
     });

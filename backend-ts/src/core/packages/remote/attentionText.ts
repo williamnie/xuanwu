@@ -16,3 +16,8 @@ export function replyTail(text: string, limit = 4000) {
   const safe = maskPrivate(withoutMemoryCitation(text));
   return safe.length <= limit ? safe : hideLocations(safe).slice(-limit);
 }
+
+/** 只认完整的自动化回执。正文引用标记、示例和其他决定仍交给帮手。 */
+export function silentHeartbeat(reply: string): boolean {
+  return /^<heartbeat>\s*<automation_id>\s*[^<>\s]+\s*<\/automation_id>\s*<decision>\s*DONT_NOTIFY\s*<\/decision>\s*<message>[^<]*<\/message>\s*<\/heartbeat>$/.test(reply.trim());
+}

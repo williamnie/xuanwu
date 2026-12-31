@@ -1,10 +1,11 @@
 /// <reference lib="dom" />
 import { localize, numberText, t, zh } from "./i18n.ts";
 import { button, clockText, dayText, icon, type Kid, note, paint, requestCard, spokenCard, tag } from "./dom.ts";
-import { homeOf, waitingCount } from "./homeRows.ts";
+import { homeOf, issueQuestion, waitingCount } from "./homeRows.ts";
 import type { State } from "./state.ts";
 import { ownerTodosPanel } from "./ownerTodos.ts";
-import { snoozedSubjectsPanel, snoozeButton } from "./snooze.ts";
+import { dismissActions, snoozedSubjectsPanel, snoozeButton } from "./snooze.ts";
+import { noticeCard } from "./noticeCard.ts";
 import { answerSubject } from "./answerSubject.ts";
 
 interface Tools { go(page: string): void; issue(id: number): void; create(): void; stop(ref: string): Promise<unknown>; /** 打开输入框，回答这一件。 */ answer(ref: string): void }
@@ -15,13 +16,14 @@ export function homePanel(tools: Tools) {
   const add = tag("button", "ds-btn ds-btn--primary", { type: "button" });
   add.onclick = tools.create;
   const slot = tag("div"), decide = tag("span"), rest = tag("div", "lab-home-cards"), lists = tag("div", "lab-home-lists");
+  const sessionCards = tag("div", "lab-home-cards");
   const ownerTodos = ownerTodosPanel(id => tools.go(`followup/${id}`));
   const snoozed = snoozedSubjectsPanel();
   const root = tag("section", "lab-home lab-today", {},
     tag("header", "lab-home-head", {}, tag("div", "", {}, title, date), add),
     tag("div", "lab-today-grid", {},
       tag("div", "lab-personal", {}, tag("section", "lab-decisions", {},
-        tag("h2", "", {}, icon("inbox", 16), decide), tag("div", "lab-home-desk", {}, slot, rest)), ownerTodos.root, snoozed.root),
+        tag("h2", "", {}, icon("inbox", 16), decide), tag("div", "lab-home-desk", {}, slot, rest, sessionCards)), ownerTodos.root, snoozed.root),
       lists));
   localize(() => {
     root.ariaLabel = t("home");
@@ -60,6 +62,10 @@ export function homePanel(tools: Tools) {
     const { picking } = home;
     const remote = s.pages.find(page => page.id === "remote")?.view as { takeoverHints?: Array<{ key: string; title: string; machine: string; project: string }> } | undefined;
     const hints = remote?.takeoverHints ?? [];
+    const sessions = s.subjectNotices?.filter(item => item.session) ?? [];
+    // 会话更新时保留主人在其它卡片上还没发出的回答。
+    paint(sessionCards, [sessions, sessions.map(item => s.dismissible?.[item.key])], () =>
+      sessions.map(item => noticeCard(item, tools.go, s.dismissible?.[item.key])));
     paint(rest, [visibleQuestions, home.issues, quiet, s.subjectQuestions, picking], () => quiet ? [] : [
       ...picking.map(todo => requestCard(todo.ref, "warn", t("watchPick"), todo.title, [note(todo.known), snoozeButton(`todo:${todo.ref.slice(1)}:pickCommit`)],
         [button(t("watchOpen"), async () => tools.go(`watch/${todo.ref.slice(1)}`), { small: true }), stop(todo.ref)])),
@@ -70,7 +76,8 @@ export function homePanel(tools: Tools) {
           question ? [] : [button(t("answer"), async () => tools.answer(`${todo.ref} ${todo.title}`), { small: true }), stop(todo.ref)]);
       }),
       ...home.issues.map(one => requestCard(one.ref, "warn", one.project || t("needsYou"), one.title, [one.note ? tag("div", "detail", {}, one.note) : null],
-        [button(t("answer"), async () => tools.answer(`${one.ref} ${one.title}`), { small: true }), button(t("seeIssue"), async () => tools.issue(one.id), { small: true })])),
+        [button(t("answer"), async () => tools.answer(`${one.ref} ${one.title}`), { small: true }), button(t("seeIssue"), async () => tools.issue(one.id), { small: true }),
+          ...dismissActions(issueQuestion(one.id), one.dismissVersion)])),
     ]);
     paint(lists, [home.delivered, home.todos, home.doing, home.queued, hasBoard, s.alarms, hints], () => [
       box(t("workRunning"), [

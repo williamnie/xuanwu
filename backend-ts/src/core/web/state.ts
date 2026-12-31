@@ -26,6 +26,7 @@ export interface State {
   subjectsVersion?: string;
   subjectCounts?: AppSubjectCounts;
   subjectNotices?: SubjectNotice[];
+  dismissible?: Record<string, string>;
   subjectResults?: AppSubjects["rows"];
   subjectQuestions?: AppSubjectRow["pending"];
   sessionChoices?: number[];
@@ -87,12 +88,12 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
   const { store, gate, clock, loop, t } = core;
   const now = clock.now();
   const turn = loop.current;
-  const { snapshot: subjects, hiddenCards } = subjectProjection(core, extra.asks);
+  const { snapshot: subjects, hiddenCards, dismissible } = subjectProjection(core, extra.asks);
   const pendingTodos = subjects.rows.flatMap(row => row.todoId && row.pending.length ? [row.todoId] : []);
   return {
     ...extra, asks: extra.asks.map(ask => ({ ...ask, approvalVersion: approvalVersion(core, ask) })), instanceId: core.profileId, language: core.options.language, followBrowser: core.options.followBrowser,
     subjectsVersion: subjects.snapshotVersion, subjectCounts: subjects.counts, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3),
-    subjectNotices: subjectNotices(subjects.rows),
+    subjectNotices: subjectNotices(subjects.rows), dismissible,
     subjectQuestions: subjects.rows.flatMap(row => row.pending).filter(one => one.kind === "question" && one.subjectKey.endsWith(":question")),
     sessionChoices: subjects.rows.filter(row => row.pending.some(one => one.subjectKey.endsWith(":pickCommit"))).flatMap(row => row.todoId ? [row.todoId] : []),
     timeZone: core.todos.zone, ownerDay: core.todos.today,

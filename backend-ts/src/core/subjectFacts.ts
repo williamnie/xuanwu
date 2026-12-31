@@ -4,7 +4,7 @@ import type { Pending } from "./gateRows.ts";
 import { unsaid } from "./spoken.ts";
 import type { Ask } from "./web/asks.ts";
 
-export type SubjectFact = Omit<AppSubjectRow, "version"> & { basis: unknown };
+export type SubjectFact = Omit<AppSubjectRow, "version"> & { basis: unknown; dismissible?: boolean };
 type Next = AppSubjectRow["next"];
 type Decision = AppSubjectRow["pending"][number];
 const todoKey = (id: number) => `todo:${id}`;
@@ -39,7 +39,7 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
     if (issue.job && !jobs.has(issue.job)) jobs.set(issue.job, root);
     const basis = [issue.id, issue.rev, issue.status, issue.updated];
     add(root, issue.title, issue.updated, issue.status === "needs_user" ? "decision" : issue.status === "queued" || issue.status === "doing" ? "agent" : null, {
-      basis, todoId: issue.todo ?? undefined, issueId: issue.id, projectId: issue.bind ?? undefined, jobRef: issue.job ?? undefined, summary: clip(issue.note, 1000),
+      basis, dismissible: issue.status === "needs_user", todoId: issue.todo ?? undefined, issueId: issue.id, projectId: issue.bind ?? undefined, jobRef: issue.job ?? undefined, summary: clip(issue.note, 1000),
       queued: issue.status === "queued",
       pending: issue.status === "needs_user" ? [decision(`issue:${issue.id}:question`, issue.note || issue.title, basis)] : [],
     });
@@ -91,6 +91,7 @@ export function collectSubjectFacts(core: Core, asks: Array<Pick<Ask, "ref" | "t
     const root = card.subject_ref.type === "agent_session" ? `session-card:${card.subject_ref.id}` : `card:${card.id}`;
     const basis = [card.id, card.updated_at, card.primary, card.choices, card.body];
     add(root, card.headline, Date.parse(card.updated_at) || 0, "decision", { basis,
+      dismissible: card.subject_ref.type === "agent_session" && card.tone === "wait" && !card.intent && !card.primary,
       pending: [decision(`card:${card.id}`, card.body || card.headline, basis, card.id, card.expires_at ? Date.parse(card.expires_at) : undefined)],
     });
   }

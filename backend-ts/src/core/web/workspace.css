@@ -48,6 +48,7 @@
 .lab-spoken > .dot { background: var(--primary); }
 .lab-spoken .title, .lab-today .lab-spoken .title { font-size: var(--text-base); font-weight: 400; line-height: 1.6; margin: var(--space-1) 0 var(--space-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 .lab-today .ds-request-card .actions { grid-column: 2; justify-content: flex-start; }
+.ds-request-card .actions .ds-btn { justify-content: center; text-align: center; }
 .lab-today .ds-request-card .actions .ds-btn:not(.ds-btn--danger):first-child { color: var(--primary); }
 .lab-today .ds-request-card .actions:empty, .lab-today .lab-note:empty { display: none; }
 .lab-today .ds-request-card .detail, .lab-today .lab-note, .lab-today .ds-btn, .lab-today .lab-home-link, .lab-today .lab-home-result { font-size: var(--text-base); }

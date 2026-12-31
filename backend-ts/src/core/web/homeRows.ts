@@ -7,11 +7,17 @@ import type { State } from "./state.ts";
 type Todo = State["todos"][number];
 export interface Delivered { ref: string; title: string; result: string; at: number; issue?: number; review?: string; watch?: boolean }
 export interface Doing { ref: string; title: string; note: string; at: number; issue?: number; /** 能单独停的活。 */ job?: string }
-export interface Home { picking: Todo[]; questions: Todo[]; issues: BoardIssue[]; delivered: Delivered[]; todos: Todo[]; doing: Doing[]; queued: number }
+export interface Home { picking: Todo[]; questions: Todo[]; issues: Array<BoardIssue & { dismissVersion?: string }>; delivered: Delivered[]; todos: Todo[]; doing: Doing[]; queued: number }
 
 const issuesOf = (s: State) => (s.pages.find(page => page.id === "issues")?.view as Board | undefined)?.issues ?? [];
 const asked = (s: State) => s.todos.filter(todo => todo.state === "open" && todo.asking);
-const undecided = (s: State) => issuesOf(s).filter(one => one.status === "needs_user");
+export const issueQuestion = (id: number) => `issue:${id}:question`;
+const undecided = (s: State) => issuesOf(s).flatMap(one => {
+  if (one.status !== "needs_user") return [];
+  if (!s.dismissible) return [one];
+  const dismissVersion = s.dismissible[issueQuestion(one.id)];
+  return dismissVersion ? [{ ...one, dismissVersion }] : [];
+});
 
 /** 要主人动手才能往下走的有几件。自己会往下走的（倒计时、定好时间的）不算。 */
 export const waitingCount = (s: State): number =>

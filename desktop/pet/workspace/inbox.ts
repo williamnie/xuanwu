@@ -10,11 +10,12 @@ import {
   tag,
   type State,
 } from "../../../backend-ts/src/core/web/dom.ts";
-import { homeOf } from "../../../backend-ts/src/core/web/homeRows.ts";
+import { homeOf, issueQuestion } from "../../../backend-ts/src/core/web/homeRows.ts";
 import { ownerTodosPanel } from "../../../backend-ts/src/core/web/ownerTodos.ts";
-import { snoozedSubjectsPanel, snoozeButton } from "../../../backend-ts/src/core/web/snooze.ts";
+import { dismissActions, snoozedSubjectsPanel, snoozeButton } from "../../../backend-ts/src/core/web/snooze.ts";
 import { answerSubject } from "../../../backend-ts/src/core/web/answerSubject.ts";
 import { subject, subjectError } from "../../../backend-ts/src/core/web/reviewPanel.ts";
+import { noticeCard } from "../../../backend-ts/src/core/web/noticeCard.ts";
 import { subjectNotices, type SubjectNotice } from "../../../backend-ts/src/core/web/subjectNotices.ts";
 import type { AppSubjects } from "../../../backend-ts/src/app/appSubjectsContract.ts";
 import { localize, t } from "../../../backend-ts/src/core/web/i18n.ts";
@@ -59,19 +60,10 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
   const reply = (ref: string, title: string) => button(t("answer"), async () => answer(ref + " " + title), { small: true });
   const when = (at: number) => dayText(at) + " " + clockText(at);
 
-  function drawNotices(items: SubjectNotice[]) {
-    paint(notices, items, () => items.map(({ key, title, question, session }) => {
-      const kind = session ? ui("Agent 会话", "Agent session") : key.startsWith("delivery:") ? ui("核对交付", "Check delivery") : t("reminder");
-      const card = requestCard(t("needsYou"), "warn", kind, title, [
-        question !== title && note(question),
-        key.startsWith("card:approval:session:") && note(t("sessionReplyApproval")),
-      ], [
-        session && open(t("watchSource"), "remote/" + encodeURIComponent(session)),
-        snoozeButton(key),
-      ]);
-      card.dataset.ref = key;
-      return card;
-    }));
+  function drawNotices(items: SubjectNotice[], versions?: State["dismissible"]) {
+    paint(notices, [items, items.map(item => versions?.[item.key])], () =>
+      items.map(item => noticeCard(item, go, versions?.[item.key])),
+    );
   }
 
   let version: string | undefined;
@@ -79,7 +71,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
     // 旧中枢只有总数，进待办时补读一次。迟到的结果不能盖掉更新后的列表。
     if (s.subjectNotices || !s.subjectCounts?.waiting || !s.subjectsVersion) {
       version = undefined;
-      return drawNotices(s.subjectNotices ?? []);
+      return drawNotices(s.subjectNotices ?? [], s.dismissible);
     }
     if (version === s.subjectsVersion) return;
     const current = version = s.subjectsVersion;
@@ -153,7 +145,7 @@ export function inbox(go: Go, stop: (ref: string) => Promise<unknown>, answer: (
           one.project || t("needsYou"),
           one.title,
           [one.note && note(one.note)],
-          [reply(one.ref, one.title), open(t("seeIssue"), "issues/" + one.id)],
+          [reply(one.ref, one.title), open(t("seeIssue"), "issues/" + one.id), ...dismissActions(issueQuestion(one.id), one.dismissVersion)],
         ),
       ),
     ]);

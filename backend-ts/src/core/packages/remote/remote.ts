@@ -7,7 +7,7 @@ import { chinese, fixed } from "../../words.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { replyTail } from "./attentionText.ts";
+import { replyTail, silentHeartbeat } from "./attentionText.ts";
 import { summarizeAgentReply } from "../../../app/agentSessionSummary.ts";
 import { sessionAttention, type AttentionCache, type Reply } from "./attention.ts";
 import type { AttentionJudge } from "./attentionModel.ts";
@@ -301,20 +301,23 @@ export function remotePackage(o: Options): Package {
     for (const note of book.notes) if (!live.has(note.key) && now - note.changed < DAY) live.set(note.key, { ...note.heard, ended: true });
     return [...live];
   }
+  function completedText(note: Note, heard: Heard) {
+    // 转录还没更新时不能借用上一轮的回复。
+    const logged = heard.stopAt > note.heard.stopAt || heard.promptAt >= note.at;
+    return note.said ?? (logged ? heard.said : "");
+  }
   function completion(key: string, heard: Heard, note = latest(key)): Reply | undefined {
     const now = o.now(), seen = book.seen[key] ?? 0;
     const since = Math.max(book.since, book.attentionSince ?? 0);
     if (note && !over(note)) return;
     if (note && sameReply(note, heard) && now - note.changed < DAY) {
       if (note.status !== "completed" || note.changed <= seen || note.changed < since) return;
-      // 转发的第一句和续聊都优先用本轮回执，转录还没更新时不能借用上一轮的回复。
-      const logged = heard.stopAt > note.heard.stopAt || heard.promptAt >= note.at;
-      const reply = note.said ?? (logged ? heard.said : "");
-      if (o.judge && !reply.trim()) return;
+      const reply = completedText(note, heard);
+      if (silentHeartbeat(reply) || o.judge && !reply.trim()) return;
       return { key, at: note.changed, request: note.text, reply };
     }
     if (heard.ended || heard.busy || heard.stopAt <= Math.max(heard.promptAt, since, seen) || now - heard.stopAt >= DAY) return;
-    if (o.judge && !heard.said.trim()) return;
+    if (silentHeartbeat(heard.said) || o.judge && !heard.said.trim()) return;
     return { key, at: heard.stopAt, request: heard.request ?? "", reply: heard.said };
   }
   function updateAttention() {
@@ -422,7 +425,9 @@ export function remotePackage(o: Options): Package {
         if (note.status !== "waiting_approval" || note.approval && expired(note.approval, o.now())) return [];
         return [[key, note.changed]];
       }
-      const at = note && sameReply(note, heard) ? note.changed
+      const receipt = note && sameReply(note, heard) ? note : undefined;
+      if (receipt ? receipt.status === "completed" && silentHeartbeat(completedText(receipt, heard)) : silentHeartbeat(heard.said)) return [];
+      const at = receipt ? receipt.changed
         : heard.stopAt > heard.promptAt && heard.said ? heard.stopAt : 0;
       return at > book.since && at > (book.seen[key] ?? 0) ? [[key, at]] : [];
     });
@@ -435,7 +440,7 @@ export function remotePackage(o: Options): Package {
     const now = o.now(), sessions = all();
     return sessions.flatMap(({ site, deviceId, heard }) => {
       const key = subjectOf(deviceId, heard);
-      if (!key || heard.ended || heard.busy !== false || heard.stopAt <= heard.promptAt || now - heard.stopAt < 30 * MINUTE || now - heard.stopAt >= DAY) return [];
+      if (!key || silentHeartbeat(heard.said) || heard.ended || heard.busy !== false || heard.stopAt <= heard.promptAt || now - heard.stopAt < 30 * MINUTE || now - heard.stopAt >= DAY) return [];
       const last = latest(key) ?? book.notes.findLast(note => note.site === site && note.key === keyOf(heard));
       if (last && !over(last) || sessions.some(one => one.deviceId === deviceId && one.heard.cwd === heard.cwd && one.heard.busy)) return [];
       return [{ key, title: heard.title, project: heard.project, machine: heard.host, at: heard.stopAt }];
