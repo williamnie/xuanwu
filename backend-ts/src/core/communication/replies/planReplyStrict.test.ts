@@ -23,6 +23,8 @@ import {
 describe("planReply — 二轮复核反例（零关键词推断与逐责任核验）", () => {
   test("B 到 DEV 不能抵销 A 到 DEV（同请求多责任归属隔离），未归属的交付后主人发言不得猜通知或放行旧稿", () => {
     const b = buildBaseline();
+    const segA = { ...b.conversation.request, segmentId: "s1" };
+    const segB = { ...b.conversation.request, segmentId: "s2" };
     const ciB: DeliveryFact = {
       ...deliveryFact,
       nativeId: "ci-b-dev",
@@ -37,14 +39,14 @@ describe("planReply — 二轮复核反例（零关键词推断与逐责任核�
       chatKey: "C2",
       text: "B 已部署到 DEV，麻烦看下",
     });
-    const obA: Obligation = makeObligation(b.conversation.request, {
+    const obA: Obligation = makeObligation(segA, {
       id: "ob-a",
       deliverableKey: "deploy:DEV:A",
       deliverable: "把 A 部署到 DEV",
       progress: "delivered",
       evidence: [evidenceOf(deliveryFact)],
     });
-    const obB: Obligation = makeObligation(b.conversation.request, {
+    const obB: Obligation = makeObligation(segB, {
       id: "ob-b",
       deliverableKey: "deploy:DEV:B",
       deliverable: "把 B 部署到 DEV",
@@ -52,13 +54,13 @@ describe("planReply — 二轮复核反例（零关键词推断与逐责任核�
       evidence: [evidenceOf(ciB), evidenceOf(bToDev)],
     });
 
-    // 1. 主脑已将“B 已部署到 DEV”归属到 ob-b，ob-a 仍未通知 -> 必须放行 ob-a 的草稿，不能被 B 到 DEV 抵销
-    const dForA = makeDecision(b.snapshot, b.conversation.request, {
+    // 1. 主脑已将“B 已部署到 DEV”归属到 ob-b（s2），ob-a（s1）仍未通知 -> 必须放行 ob-a 的草稿，不能被 B 到 DEV 抵销
+    const dForA = makeDecision(b.snapshot, segA, {
       obligations: [obA, obB],
-      evidence: [b.conversation.request, evidenceOf(deliveryFact)],
+      evidence: [segA, evidenceOf(deliveryFact)],
       changes: [{
         obligationId: "ob-b",
-        request: b.conversation.request,
+        request: segB,
         purpose: "notify_b_dev",
         proposal: "notify",
         evidence: [evidenceOf(bToDev)],
@@ -66,6 +68,7 @@ describe("planReply — 二轮复核反例（零关键词推断与逐责任核�
     });
     const cWithB: Conversation = {
       ...b.conversation,
+      request: segA,
       facts: [...b.conversation.facts, ciB, bToDev],
     };
     expect(planReply(b.snapshot, dForA, cWithB).status).toBe("draft");
@@ -191,7 +194,26 @@ describe("planReply — 二轮复核反例（零关键词推断与逐责任核�
       }],
     });
     const cOnlyBSent: Conversation = { ...b.conversation, facts: [...b.conversation.facts, ciB, rcptB] };
-    expect(planReply(b.snapshot, dOnlyBSent, cOnlyBSent).status).toBe("draft");
+    // 无分段同请求下：B 的 sent 不可抵销 A（绝不返回 skip），且草稿缺少责任编号先拦 clarify
+    const unsegPlan = planReply(b.snapshot, dOnlyBSent, cOnlyBSent);
+    expect(unsegPlan.status).not.toBe("skip");
+    expect(unsegPlan.status).toBe("clarify");
+
+    // 明确分段（s1=A, s2=B）时，B 的 sent 不抵销 A，A 正常放行 draft
+    const segA = { ...b.conversation.request, segmentId: "s1" };
+    const segB = { ...b.conversation.request, segmentId: "s2" };
+    const dSegOnlyBSent = makeDecision(b.snapshot, segA, {
+      obligations: [{ ...obA, request: segA }, { ...obB, request: segB }],
+      evidence: [segA, evidenceOf(deliveryFact)],
+      changes: [{
+        obligationId: "ob-b",
+        request: segB,
+        purpose: "notify_b_dev_sent",
+        proposal: "notify",
+        evidence: [evidenceOf(rcptB)],
+      }],
+    });
+    expect(planReply(b.snapshot, dSegOnlyBSent, { ...cOnlyBSent, request: segA }).status).toBe("draft");
 
     // 当 A 也有明确绑定本责任结果通知用途的交付后 sent 回执时，才返回 skip 防重
     const rcptA = makeSent("rcpt-a", "action:send:a", failedDraftFact.occurredAt + 9_000);

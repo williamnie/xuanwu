@@ -3,6 +3,7 @@ import {
   type Basis,
   type Conversation,
   type Decision,
+  type DeliveryFact,
   type Evidence,
   type MatterSnapshot,
   type Obligation,
@@ -68,33 +69,61 @@ function collectCitedEvidence(
 }
 
 /**
- * 仅在同一交付记录的新修订反转、或同一 attemptRef / 同责任引用出现更晚 occurredAt 的失败/待定时拦截；
- * 旧失败迟到（occurredAt 更早）及别项同环境失败不推翻本项成功。
+ * 核对本责任交付轨（含同责任显式引用、同 attemptRef 及 judgment.evidence 中未归属别项的交付）：
+ * 同责任历史失败（occurredAt 严格早于后续可信成功，无论是否迟到）不推翻后续成功；
+ * 仅存在失败/待定或实际更晚发生失败/待定时拦住成功稿，最新状态未知则 reconcile。
  */
 function checkScopeDeliveryDowngrade(
   factIndex: FactIndex,
   scope: ObligationScope,
   claimsDelivered: boolean,
 ): "reconcile" | "stale" | null {
+  const track: DeliveryFact[] = [];
+  const seenSlots = new Set<string>();
+  const addTrack = (d: DeliveryFact) => {
+    const slot = factSlotKey(d);
+    if (seenSlots.has(slot)) return;
+    seenSlots.add(slot);
+    track.push(d);
+  };
+
   for (const d of scope.obDeliveries) {
     const latest = factIndex.latestBySlot.get(factSlotKey(d));
     if (!latest || latest.kind !== "delivery" || latest.unavailable) continue;
-    if (latest.state === "unknown") return "reconcile";
-    if (claimsDelivered && (latest.state === "failed" || latest.state === "pending")) return "stale";
-    if (claimsDelivered && latest.rev === scope.currentRev && latest.state === "succeeded") {
+    addTrack(latest);
+    if (latest.rev === scope.currentRev) {
       for (const other of factIndex.latestBySlot.values()) {
         if (other.kind !== "delivery" || other.unavailable || other === latest) continue;
         if (other.rev !== scope.currentRev) continue;
-        const sameTrack = other.attemptRef === latest.attemptRef || scope.obSlots.has(factSlotKey(other));
-        if (!sameTrack) continue;
-        if (other.occurredAt > latest.occurredAt) {
-          if (other.state === "unknown") return "reconcile";
-          if (other.state === "failed" || other.state === "pending") return "stale";
+        if (other.attemptRef === latest.attemptRef || scope.obSlots.has(factSlotKey(other))) {
+          addTrack(other);
         }
       }
     }
   }
-  return null;
+  if (track.length === 0) return null;
+
+  const currentTrack = track.filter(d => d.rev === scope.currentRev);
+  const active = currentTrack.length > 0 ? currentTrack : track;
+
+  let latestSuccessAt: number | null = null;
+  for (const d of active) {
+    if (d.state === "succeeded" && (latestSuccessAt === null || d.occurredAt > latestSuccessAt)) {
+      latestSuccessAt = d.occurredAt;
+    }
+  }
+
+  const mustGuardSuccess = claimsDelivered || scope.obligation === null;
+  let hasBlockingFailOrPending = false;
+  for (const d of active) {
+    if (d.state === "succeeded") continue;
+    if (latestSuccessAt !== null && d.occurredAt < latestSuccessAt) continue;
+    if (d.state === "unknown") return "reconcile";
+    if (mustGuardSuccess && (d.state === "failed" || d.state === "pending")) {
+      hasBlockingFailOrPending = true;
+    }
+  }
+  return hasBlockingFailOrPending ? "stale" : null;
 }
 
 export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decision, conversation: Conversation): ReplyPlan => {
@@ -148,8 +177,8 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
 
   const scopes: ObligationScope[] = matchedObligations.length > 0
     ? matchedObligations.map(ob =>
-      buildObligationScope(factIndex, decision, ob, reqChanges, matchedObligations.length, original, snapshot.rev, requestAt))
-    : [buildObligationScope(factIndex, decision, null, reqChanges, 0, original, snapshot.rev, requestAt)];
+      buildObligationScope(factIndex, decision, request, ob, reqChanges, matchedObligations.length, original, snapshot.rev, requestAt))
+    : [buildObligationScope(factIndex, decision, request, null, reqChanges, 0, original, snapshot.rev, requestAt)];
 
   const receipts = latestReceiptsForTarget(factIndex, original, snapshot.rev);
   const relevantReceipts = receipts.filter(r => {
@@ -388,6 +417,17 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
 
   if (!conversation.draft || !nonEmpty(conversation.draft.text)) {
     return { status: "clarify", reason: "缺少主脑拟好的回复正文，不能伪造回复内容" };
+  }
+
+  // 同无分段请求存在多条责任时，Conversation.draft 缺少 obligationId，
+  // 无法确认草稿归属（尤其是部分责任已通知时可能误发旧稿），先拦住澄清。
+  if (scopes.length > 1) {
+    return {
+      status: "clarify",
+      reason: openScopes.length < scopes.length
+        ? "同一请求下部分责任已通知完成而另有责任未通知，草稿缺少责任编号，禁止放行旧稿"
+        : "同一无分段请求下存在多条未决责任，草稿缺少责任编号，请先拆分分段或核实归属",
+    };
   }
 
   return {

@@ -209,6 +209,7 @@ export function changesForObligation(
 export function buildObligationScope(
   index: FactIndex,
   decision: Decision,
+  request: Evidence,
   obligation: Obligation | null,
   reqChanges: readonly DecisionChange[],
   matchedCount: number,
@@ -253,6 +254,8 @@ export function buildObligationScope(
   }
   for (const ch of decision.judgment.changes) {
     if (changes.includes(ch)) continue;
+    // 无 obligationId 且属于同一请求的变更归属不清，不得归入其他责任以免掩盖未知/未绑定回执
+    if (ch.obligationId === undefined && sameEvidence(ch.request, request)) continue;
     for (const ev of ch.evidence) {
       const slot = factSlotKey(ev);
       if (!obSlots.has(slot)) otherBoundSlots.add(slot);
@@ -275,7 +278,14 @@ export function buildObligationScope(
   };
   if (obligation) addDeliveries(obligation.evidence);
   for (const ch of changes) addDeliveries(ch.evidence);
-  if (obDeliveries.length === 0 && decision.obligations.length === 0) addDeliveries(decision.judgment.evidence);
+  for (const ev of decision.judgment.evidence) {
+    const slot = factSlotKey(ev);
+    if (otherBoundSlots.has(slot)) continue;
+    const latest = index.latestBySlot.get(slot);
+    if (latest && latest.kind === "delivery" && !latest.unavailable && latest.rev === currentRev && !obDeliveries.includes(latest)) {
+      obDeliveries.push(latest);
+    }
+  }
 
   const obDeliverySet = new Set(obDeliveries);
   const obSucceeded = obDeliveries.filter(d => d.rev === currentRev && d.state === "succeeded");
