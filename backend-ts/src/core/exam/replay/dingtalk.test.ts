@@ -78,3 +78,17 @@ test("同一分钟新增另一件事，核对的是两条原件各自的任务�
   expect(r.taskAudit[0].group).not.toEqual(r.taskAudit[1].group);
   expect(r.problems).toEqual([]);
 });
+
+test("单独模拟批准只准打开假代码工人，重复点和重放均不增加执行", async () => {
+  const r = await simulate(readStream(snapshot,ats),[
+    { i:1,to:"wake",actions:[{kind:"work",topic:"部署到测试"}] },
+    { i:2,to:"wake",actions:[{kind:"work",topic:"检查首页改动"}] },
+  ], { approveFakeCode:true });
+  expect(r.approved).toBe(2);
+  expect(r.jobs).toBe(2);
+  expect(r.fakeStarted).toBe(2);
+  expect(r.cards).toBe(0);
+  expect(r.problems).toEqual([]);
+  expect(r.repeats).toBe(0);
+  expect(r.external).toBe(0);
+});
