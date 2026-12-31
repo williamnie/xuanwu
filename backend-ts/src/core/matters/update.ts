@@ -55,10 +55,11 @@ export function updateMatter(core: Core, turn: Turn, args: Static<typeof UpdateS
   const key = matterKey(id);
   const old = db.get("select state,goal,rev from matters where id=?", key);
   if (!old && (args.matterId || op !== "track" || !args.goal?.trim())) throw new Refused("新事项需要原消息和明确目标");
+  const directNotice = f.origin === "owner" && (op === "respond" || op === "notify");
   if (old && !db.get(`select 1 from matter_events e join source_events s on s.id=e.source_id
-    where e.matter_id=? and s.source=? and s.account_key=? and s.chat_key=? and s.unavailable is null
-      and (s.id=? or s.actor_key=? or s.actor_key=? or s.recipient_key=?)`, key, f.source, f.accountKey, f.chatKey,
-    args.sourceId, f.actorKey, f.recipientKey, f.actorKey)) throw new Refused("事项与原件的账号或会话不匹配");
+    where e.matter_id=? and s.source=? and s.account_key=? and s.unavailable is null
+      and (s.id=? or ((s.chat_key=? or ?) and (case s.origin when 'other' then s.actor_key when 'owner' then s.recipient_key end)=?))`,
+    key, f.source, f.accountKey, args.sourceId, f.chatKey, Number(directNotice), f.origin === "other" ? f.actorKey : f.recipientKey)) throw new Refused("事项与原件的账号或会话不匹配");
   if (old && old.state !== "open" && !(old.state === "paused" && op === "resume")) throw new Refused("事项已停，不自动恢复");
   const goal = old?.goal ?? args.goal!.trim();
   const check = args.checkAt ? parseLocal(args.checkAt, core.todos.zone) : undefined;
@@ -99,5 +100,19 @@ export function updateMatter(core: Core, turn: Turn, args: Static<typeof UpdateS
   db.run(`update matters set updated_at=?,next_at=coalesce(?,next_at),next_ref=?,
     decided_seq=coalesce((select min(seq)-1 from matter_events where matter_id=? and status='pending'),last_seq) where id=?`,
     now, check ?? null, args.reason, key, key);
+  if (op === "notify" && ob && snap.obligations.length === 1) {
+    // 已核实主人亲自通知，只撤下还没有开始的旧稿。不把在途或未知动作伪造成已发送。
+    const pending = db.all(`select o.ref,s.grant_id from matter_outbox o join matter_sends s on o.ref=s.ref
+      join grants g on g.id=s.grant_id where o.matter_id=? and o.rev=? and o.state='awaiting'
+      and g.state in ('card','counting','waiting')`, key, snap.rev);
+    for (const p of pending) {
+      core.gate.cancel(p.grant_id, "主人已亲自通知，这份草稿不再发送");
+      db.run("update matter_outbox set state='stale' where ref=? and state='awaiting'", p.ref);
+    }
+    db.run(`update matters set state='closed',next_at=null,next_ref=null where id=? and decided_seq=last_seq
+      and not exists (select 1 from matter_outbox where matter_id=? and state in ('running','unknown','awaiting','pending'))
+      and not exists (select 1 from matter_links l join jobs j on j.id=l.entity_id where l.matter_id=?
+        and l.entity_type='job' and j.state in ('running','deferred'))`, key, key, key);
+  }
   return "已记录事项 " + snap.matterId + (who ? "" : "，尚需核对当事人");
 }

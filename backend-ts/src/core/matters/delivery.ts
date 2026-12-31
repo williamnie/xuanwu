@@ -35,7 +35,7 @@ export function traceDelivery(core: Core, item: Request) {
   const req = requestOf(row);
   if (req.target.nodeId !== saved.node_id || req.issue && item.issue && req.issue.id !== item.issue) return;
   const bound = db.get(`select m.rev from matter_links l join matters m on m.id=l.matter_id where l.matter_id=?
-    and l.entity_type='job' and l.entity_id=? and l.role='owner' and l.to_rev is null`, matterKey(id), String(item.job));
+    and l.entity_type='job' and l.entity_id=? and l.role='owner' and l.to_rev is null and l.from_rev=m.rev`, matterKey(id), String(item.job));
   if (!bound) return;
   const receipt = JSON.parse(saved.receipt_json ?? "null") as EditReceipt | null;
   const issue = item.issue ?? req.issue?.id;

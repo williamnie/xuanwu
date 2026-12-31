@@ -48,7 +48,21 @@ export class MatterChain {
     if (turn.job || turn.hand || !["other","feed"].includes(turn.from)) return [];
     const ids = turn.mails.flatMap(mail => this.db.all(`select s.id from source_inbox i join source_events s on s.id=i.source_id
       where i.inbox_id=? and s.kind='chat' and s.unavailable is null order by s.occurred_at,s.id limit 16`, mail.id).map(r => "E"+r.id));
-    return [...(ids.length ? ["本轮可核对的原件：" + ids.join("、")] : []), ...this.candidates(turn)];
+    const related: string[] = [];
+    // 仅以同一平台账号下已核实的收件人查候选，不让同名用户或群里其他人继承责任。
+    for (const mail of turn.mails.slice(-8)) {
+      const rows = this.db.all(`select distinct lower(hex(m.id)) as mid,m.goal,o.progress
+        from source_inbox i join source_events s on s.id=i.source_id
+        join source_events r on r.source=s.source and r.account_key=s.account_key and r.actor_key=s.recipient_key
+        join matter_obligations o on o.request_id=r.id join matters m on m.id=o.matter_id
+        where i.inbox_id=? and s.origin='owner' and s.direction='outgoing' and r.origin='other'
+          and s.unavailable is null and r.unavailable is null and m.state='open' and s.occurred_at>=r.occurred_at
+        limit 6`, mail.id);
+      for (const row of rows) related.push("│ " + JSON.stringify(["matter:v1:" + row.mid,row.goal,row.progress]));
+    }
+    return [...(ids.length ? ["本轮可核对的原件：" + ids.join("、")] : []),
+      ...(related.length ? ["主人亲自说过话的相关事项。区分收到和真正通知，请核对这次结果。", ...new Set(related)] : []),
+      ...this.candidates(turn)];
   }
   private expedite(f: ChatFact) {
     if (f.origin === "delegated") return false;
