@@ -1,3 +1,4 @@
+import { checkQuestion, bindQuestion } from "./ownerDecision.ts";
 import { guideJob, GuideSchema, updateMatter, UpdateSchema } from "./matters/update.ts";
 import { correctRelation, knowledgeLines, rememberForTurn, forgetForTurn } from "./knowledge/index.ts";
 import { chinese, type Translate } from "./words.ts";
@@ -99,10 +100,10 @@ export interface Helper {
 }
 
 /** 让主人挑一条路：记在这件事的待办上，没有就新建一件。他点了会当成他说的话送回来。 */
-function ask(core: Core, turn: Turn, text: string, choices: string[], about?: string): void {
+function ask(core: Core, turn: Turn, text: string, choices: string[], about?: string) {
   const old = turn.todo && core.store.get("select id from todos where id=? and state='open' and who='agent' and session_task is null and watch_mode is null", turn.todo);
   const title = about?.trim() || text.slice(0, 30);
-  core.todos.save(old ? old.id : undefined, { ...(old ? {} : { title, want: `主人挑好以后照着办完：${title}` }), next: "ask_owner", next_step: text.trim(), choices }, turn);
+  return core.todos.save(old ? old.id : undefined, { ...(old ? {} : { title, want: `主人挑好以后照着办完：${title}` }), next: "ask_owner", next_step: text.trim(), choices }, turn);
 }
 
 /** 给了 helper 就是子 agent 的那一套：同一双手，没有主人的对话、待办和记忆，也不再往下派活。 */
@@ -325,14 +326,14 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         if (choosing) {
           const scope = question?.scope ?? request?.key ?? turn.mails.map(m => m.id);
           const key = "owner-choice:" + subjectVersion([scope, args.about?.trim() || "", [...choices].sort()]);
-          if (store.get("select 1 from journal where kind='mark' and text=?", key)) return "这个决定已经问过，不重复打扰";
-          journal.add("mark", { turn: turn.id, text: key });
+          if (!checkQuestion(core, key, question)) return "这个决定已经问过，不重复打扰";
+          const todo = ask(core, turn, args.text, choices, args.about);
+          bindQuestion(core, key, todo.id, question);
         }
         if (request && ready) core.requester.bindTurn(turn);
         let line: string;
         if (report) line = core.issueReports.decide(turn, ready ? [request!.issue!] : args.issues, decision, args.text, ready);
         else {
-          if (choosing) ask(core, turn, args.text, choices, args.about);
           core.record("proactive", args.text, "主动", turn, later);
           line = core.t("{0}：{1}", core.t(later ? "放进下次汇报" : "告诉主人"), args.text);
         }
