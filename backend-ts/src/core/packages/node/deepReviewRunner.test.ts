@@ -77,7 +77,8 @@ test("三个作者都交给同机只读 Codex；只发目标和短指令，按�
     expect(input.cwd).toBe(root);
     expect(input.thread).toBeUndefined();
     expect(input.prompt.length).toBeLessThan(3200);
-    for (const term of ["$deep-review", "SKILL.md", first, base, "核对越界处理", "不能放行"]) expect(input.prompt).toContain(term);
+    for (const term of ["独立只读评审", first, base, "核对越界处理", "不能放行"]) expect(input.prompt).toContain(term);
+    expect(input.prompt).not.toMatch(/\$deep-review|SKILL\.md|[\/.]skills\//i);
     for (const term of ["SOURCE_MARKER", "writer-one", "uncommitted"]) expect(input.prompt).not.toContain(term);
     expect(runner.start(t).state).toBe("done");
   }
@@ -93,6 +94,7 @@ test("补验穿过节点重启，严格接上一次真实评审会话，保留�
   expect(calls[1]).toMatchObject({ cwd: root, mode: "look", thread: "review-one", requireExistingSession: true });
   for (const term of [base, first, second, "复核第一个问题"]) expect(calls[1].prompt).toContain(term);
   expect(calls[1].prompt).not.toContain("review-one");
+  expect(calls[1].prompt).not.toMatch(/\$deep-review|SKILL\.md/i);
   const stale = task(3);
   expect((await review(stale)).state).toBe("failed");
   expect(calls).toHaveLength(2);

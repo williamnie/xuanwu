@@ -58,7 +58,8 @@ for (const far of [false, true]) test(`主脑可排除建议，也可先追问�
   submit("deep");
   const first = await report();
   expect(reviews).toHaveLength(1);
-  expect(reviews[0].prompt).toContain("$deep-review");
+  expect(reviews[0].prompt).toContain("独立只读评审");
+  expect(reviews[0].prompt).not.toMatch(/\$deep-review|SKILL\.md/i);
   expect(reviews[0].prompt).not.toContain("SOURCE_SHOULD_NOT_BE_IN_PROMPT");
   expect(reviews[0].prompt).toContain(x.first);
   expect(reviews[0].prompt).toContain("检查导出精度");
@@ -129,6 +130,8 @@ test("评审意见不能被主脑安静结束吞掉，收到提醒后暂缓而�
   core.store.run("update inbox set state='done' where key like 'change:%'");
   submit("deep");
   await x.until(() => expect(x.now()?.verdict?.awaitingReview).toBe(true));
+  await x.b.pass(120);
+  await core.idle();
   await x.b.pass(120);
   await core.idle();
   expect(x.asks).toHaveLength(1);

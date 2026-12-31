@@ -85,7 +85,8 @@ for (const tree of [false, true]) test(`独立评审固定本地${tree ? "工作
   expect((await nodes.startReview(review)).state).toBe("running");
   expect(started).toHaveLength(1);
   expect(started[0]).toMatchObject({ cwd: repo, mode: "look" });
-  for (const value of [oid, base, "$deep-review"]) expect(started[0].prompt).toContain(value);
+  for (const value of [oid, base, "独立只读评审"]) expect(started[0].prompt).toContain(value);
+  expect(started[0].prompt).not.toMatch(/\$deep-review|SKILL\.md/i);
   expect(started[0].prompt).not.toMatch(/before-material|after-material|uncommitted-material|newer-version/);
   expect(git("rev-parse", "HEAD")).toBe(head);
   expect(git("status", "--porcelain")).toContain("M units");
