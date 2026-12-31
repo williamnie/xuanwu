@@ -26,4 +26,4 @@
 }
 ```
 
-每张前置卡各填一个 mapping。提交号不同时附上 replacement 写明替代实现和验证依据。transfer、merge 分别表示主人已核实传输、合入均有授权。此入口只读取本机已有 Git 对象，不会拉取或合并。集成目录须在本机。确认可启动后重新查询并核对同版材料，提交完整记录且 release 为 true。尚未开工时可用 `{"id":"issues","act":"integration","issue":3,"revoke":true}` 撤销许可。已经开工的任务按原有停止入口处理。
+每张前置卡各填一个 mapping。提交号不同时附上 replacement 写明替代实现和验证依据。transfer、merge 分别表示主人已核实传输、合入均有授权。此入口只读取本机已有 Git 对象，不会拉取或合并。集成目录须在本机。确认可启动后重新查询并核对同版材料，提交完整记录且 release 为 true。尚未开工时可用 `{"id":"issues","act":"integration","issue":3,"basis":"最新查询返回的 basis","revoke":true}` 撤销许可。已经开工的任务按原有停止入口处理。

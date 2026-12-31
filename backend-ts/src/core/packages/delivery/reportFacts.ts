@@ -1,3 +1,4 @@
+import { missingAcceptance } from "../issues/executions.ts";
 import type { Core } from "../../core.ts";
 import { direct, requestedBranch } from "./agentDispatch.ts";
 import { branchName, roundCommits } from "./handover.ts";
@@ -109,6 +110,7 @@ export async function reportFacts(core: Core, job: string, signal?: AbortSignal)
   const conclusion = row.outcome_json && JSON.parse(row.outcome_json)?.conclusion;
   if (conclusion && (row.phase === "delivered" || row.phase === "manual")) return conclusion.note + " 这是结单时的记录，不代表当前线上版本。";
   const request = requestOf(row), verdict = row.outcome_json ? JSON.parse(row.outcome_json) as Verdict : undefined;
+  if (verdict?.audit && verdict.reviewDecision?.action === "accept" && core.changes.forJob(row.job_id)?.reviewState === "held") return missingAcceptance;
   const accepted = acceptance(core, row, verdict);
   const candidate = row.snapshot_json ? JSON.parse(row.snapshot_json) as Candidate : undefined;
   const effect = candidate?.head ? effectOf(core, row, request, candidate) : undefined;

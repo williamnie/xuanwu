@@ -4,7 +4,7 @@ import type { Host, JobState } from "../../package.ts";
 import { Refused } from "../../turn.ts";
 import { type Book, idOf, type Issue, refOf } from "./book.ts";
 import type { BoardDetail, BoardIssue, Status } from "./issues.ts";
-import type { IssueExecution } from "./executions.ts";
+import { missingAcceptance, type IssueExecution } from "./executions.ts";
 
 /** 这张单派出去过的一次。state 是那个活现在怎样。 */
 export interface IssueRun { job: string; at: number; state: string; role?: IssueExecution["kind"] }
@@ -68,6 +68,7 @@ export function reviewState(one: Issue, host?: Host): BoardIssue["reviewState"] 
 }
 
 export function reviewNote(state: BoardIssue["reviewState"], fallback: string) {
+  if (state === "held" && /技术(?:复核|验收)通过/.test(fallback)) return missingAcceptance;
   if (state === "reviewing") return "正在独立复核";
   if (state === "repairing") return "原作者正在补做";
   if (state === "accepted") return /技术(?:验收|复核)通过/.test(fallback) ? fallback : "技术验收通过，待放行";

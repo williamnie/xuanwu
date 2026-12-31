@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { Type } from "typebox";
@@ -90,7 +90,8 @@ export class Integrations implements ContractDesk {
         delivery: dep.deliveryId, version: dep.deliveryVersion, source, accepted };
     });
     const target = { issue: one.id, rev: one.rev, act: one.act, ...at };
-    const basis = createHash("sha256").update(JSON.stringify([target, sources])).digest("hex");
+    const epoch = this.read<string>("epoch:" + one.id);
+    const basis = createHash("sha256").update(JSON.stringify([target, sources, epoch])).digest("hex");
     const stored = this.read<Manifest>("integration:" + one.id);
     return { target, sources, basis, record: stored?.basis === basis ? stored : undefined };
   }
@@ -130,13 +131,18 @@ export class Integrations implements ContractDesk {
             if (args.baseline) host().contractUpdated?.(one.id);
           } else if (args.act === "integration") {
             if (args.revoke === true) {
-              if (one.status !== "queued") throw new Refused("任务已离开队列，不能撤销待用的放行");
-              this.db.run("delete from issue_handoffs where key=?", ["integration:" + one.id]);
-              this.book.log(one.id, "主人", "已撤销集成放行");
+              if (one.status !== "queued" || this.snapshot(one, host(), at).basis !== args.basis)
+                throw new Refused("任务已经变化，不能撤销其他版本的放行");
+              this.book.tx(() => {
+                this.save("epoch:" + one.id, randomUUID());
+                this.db.run("delete from issue_handoffs where key=?", ["integration:" + one.id]);
+                this.book.log(one.id, "主人", "已撤销集成放行");
+              });
             } else {
               this.check(one, host(), at, root(at), args);
               this.book.tx(() => {
-                this.save("integration:" + one.id, { ...args, act });
+                this.save("epoch:" + one.id, randomUUID());
+                this.save("integration:" + one.id, { ...args, act, basis: this.snapshot(one, host(), at).basis });
                 this.book.log(one.id, "主人", `核实集成版本 ${args.head}，${args.release ? "确认放行" : "暂不放行"}`);
               });
             }

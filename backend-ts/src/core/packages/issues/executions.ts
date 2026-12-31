@@ -1,5 +1,7 @@
 import type { Core } from "../../core.ts";
 import { requestOf, type ChangeRow, type Verdict } from "../delivery/changeRow.ts";
+import { completedReview } from "../delivery/managedReview.ts";
+import { changeView } from "../delivery/changeView.ts";
 import type { Candidate } from "../delivery/changeEvidence.ts";
 import type { ReviewInput, ReviewReport } from "../delivery/reviewTypes.ts";
 
@@ -84,6 +86,10 @@ export function readIssueExecutions(core: Core, issueId: number, legacy: string[
       where r.kind='review' and (r.source_key=? or r.source_key glob ?)`, prefix, prefix + "-*");
     for (const review of reviews) {
       const verified = reviewOf(review, row, author, candidate);
+      if (verified?.decision) {
+        const current = core.delivery?.get(review.id);
+        if (!current || current.oid !== verified.oid || !completedReview(core, current)) verified.decision = undefined;
+      }
       if (verified) runs.push(verified);
     }
   }
@@ -92,4 +98,19 @@ export function readIssueExecutions(core: Core, issueId: number, legacy: string[
 
 function byTime(a: IssueExecution, b: IssueExecution) {
   return a.at - b.at || Number(a.job.slice(1)) - Number(b.job.slice(1));
+}
+
+
+export const missingAcceptance = "本版作者或评审回执不完整，需先核实原件";
+export function verifiedChangeView(core: Core, row: ChangeRow) {
+  const view = changeView(core.store, row);
+  if (view.issue && view.verdict?.audit && (row.phase === "accepted" || row.phase === "delivered") &&
+      !readIssueExecutions(core, view.issue.id).some(run => run.kind === "review" && run.state === "done" &&
+        run.parentJob === view.jobRef && run.rev === view.issue!.rev && run.act === view.issue!.act &&
+        run.reviewId === view.verdict!.reviewId && run.decision?.action === "accept")) {
+    view.reviewState = "held";
+    view.reason = missingAcceptance;
+    view.phase = "blocked";
+  }
+  return view;
 }

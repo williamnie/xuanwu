@@ -1,7 +1,7 @@
 import { businessHeld } from "../../collaboration/commands.ts";
 import { authorBrief, basisText, bindBasis, sameBasis } from "./reviewBasis.ts";
 import { assessment, checkReplay, disposition, priorCases, type Followup, type Reviewed } from "./reviewLoop.ts";
-import { changeView } from "./changeView.ts";
+import { verifiedChangeView, missingAcceptance } from "../issues/executions.ts";
 import { carryReview, auditDecision } from "./issueReview.ts";
 import { randomUUID } from "node:crypto";
 import type { Core } from "../../core.ts";
@@ -179,9 +179,8 @@ export class Changes {
   forJob(id: number) {
     const row = this.job(id);
     if (!row) return undefined;
-    return changeView(this.core.store, row);
+    return verifiedChangeView(this.core, row);
   }
-
   check(input: unknown, fromAttempt: string, turn?: Turn): string {
     if (!isChangeCheck(input)) throw new Refused("验收填写不完整");
     const row = this.row(input.deliveryId);
@@ -220,6 +219,7 @@ export class Changes {
     const row = this.job(job);
     if (!row || row.phase === "delivered" || row.phase === "manual") return;
     if (!byHand) throw new Refused(row.phase === "accepted" ? "技术验收通过，等待主人明确放行" : "这件事没有通过程序验收，不能挪到完成");
+    if (row.phase === "accepted" && this.forJob(job)?.reviewState !== "accepted") throw new Refused(missingAcceptance);
     if (row.phase === "accepted") { this.finalize(row, "delivered", "技术验收通过，主人确认放行"); return; }
     if (["preparing", "editing", "capturing", "unknown"].includes(row.phase)) throw new Refused("原改动还在进行或没确认停下，先核对");
     const reviewId = (JSON.parse(row.outcome_json ?? "{}") as Verdict).reviewId;
