@@ -190,6 +190,7 @@ test("关闭普通会话提醒不代答，不留在稍后列表，也不能借�
   await remote.page!.show!("");
   expect(subjectsOf(core).counts.waiting).toBe(1);
   core.gate.request("deploy_production", { project: "export", version: "1.0.0" }, await turn("other", "上线"));
+  lab.end();
   const approval = core.gate.open()[0];
   expect((await close("A" + approval.id)).ok).toBe(false);
   expect(core.gate.row(approval.id)?.state).toBe("card");

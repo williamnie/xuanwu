@@ -211,3 +211,18 @@ test("自动化明确静默时不问模型、不出卡、不记未读，下一�
   expect(o.view().sessionMarks).toEqual([]);
   expect(calls).toHaveLength(4);
 });
+
+test("转发的静默回执优先于旧转录，未配帮手时也不发完成通知", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "xw-silent-"));
+  const heard = { agent: "codex", id: "one", cwd: "/demo", project: "项目", branch: "main", host: "本机", title: "定时开灯",
+    said: "之前的回复", promptAt: start + 100, stopAt: start + 1000, ended: false };
+  const said = "<heartbeat><automation_id>light</automation_id><decision>DONT_NOTIFY</decision><message>成功</message></heartbeat>";
+  const note = { id: "one", key: "codex:one", status: "completed", text: "开灯", said, changed: start + 1001, heard };
+  await Bun.write(join(dir, "book.json"), JSON.stringify({ since: start, seen: {}, notes: [note] }));
+  const remote = remotePackage({ dir, now: () => start + 180_000,
+    sites: () => [{ name: "本机", ask: async () => [heard, { ...heard, id: "two", said }] }] });
+  cleanup.push(() => { remote.close?.(); rmSync(dir, { recursive: true, force: true }); });
+  await remote.page!.show!("");
+  expect(remote.phone!.cards(iso)).toEqual([]);
+  expect(remote.page!.view()).toMatchObject({ asking: 0, sessionMarks: [] });
+});
