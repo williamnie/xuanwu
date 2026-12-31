@@ -542,7 +542,9 @@ test("R05 不核销缺原件、身份不符或另一责任的撤回，也不靠�
     const input = [...first, { ...removed, ...patch }, unrelated, delayed];
     const state = snapshot(input, { obligations: waiting.obligations });
     const d = run(input, judge([delayed], deliver), state);
-    expect(d.pendingSeqs).toEqual(Object.keys(patch).length ? [3, 4, 5, 6] : [4, 6]);
+    // 跨账号的同名消息独立待核，不能让原账号第 3 条仍有效的通知失效。
+    const expected = "accountKey" in patch ? [4, 5, 6] : Object.keys(patch).length ? [3, 4, 5, 6] : [4, 6];
+    expect(d.pendingSeqs).toEqual(expected);
     expect(d.canClose).toBe(false);
     state.events[1].status = "superseded";
     expect(run(input, judge([delayed], deliver), state).pendingSeqs).toContain(5);
