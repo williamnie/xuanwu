@@ -568,6 +568,19 @@ core_finish() {
   rmdir "$base/lock"
 }
 
+# 只登记本机的会话记录，不带提交核对。新版已经起来了才装，装不上只提醒。
+core_session_hooks() {
+  local script="$app/scripts/agent-hooks/install.mjs" said
+  if [ ! -f "$script" ]; then return 0; fi
+  if ! command -v node >/dev/null 2>&1; then
+    warn "没有 node，看不到你自己开的 Codex、Claude、agy 会话。装好 Node 后再运行一次安装命令"
+  elif said="$(node "$script" --local 2>&1 </dev/null)"; then
+    log "$said"
+  else
+    warn "没能登记你自己开的 Codex、Claude、agy 会话，玄武暂时看不到它们：$said"
+  fi
+}
+
 core_release() (
   umask 077
   role="$requested_role"
@@ -669,6 +682,7 @@ core_release() (
   if [ "$os" = linux ]; then
     USER="${USER:-$(id -un)}" ensure_user_linger
   fi
+  core_session_hooks
   if [ "$role" = hub ]; then
     log "新玄武 $RESOLVED_VERSION 已启动，打开 http://127.0.0.1:3570，运行 \"$app/xuanwu\" code 取登录码。"
   else

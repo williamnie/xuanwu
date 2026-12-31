@@ -50,6 +50,9 @@ try {
   for (const name of ['web', 'src', 'node_modules']) assert.ok(!existsSync(join(pkg, name)), name);
   for (const name of ['manifest.json', 'run.ts']) assert.ok(existsSync(join(pkg, 'xuanwu.source-plugins/dingtalk', name)), name);
   const hub = options('hub');
+  mkdirSync(join(hub.cwd, '.codex'));
+  execFileSync(process.execPath, [join(pkg, 'scripts/agent-hooks/install.mjs'), '--local'], hub);
+  assert.ok(existsSync(join(hub.cwd, '.xuanwu/agent-hooks/session-hook.mjs')) && existsSync(join(hub.cwd, '.codex/hooks.json')));
   // 和来源插件宿主一样，借打进程序里的 Bun 跑脚本。只给它一个假的 dws。
   writeFileSync(join(hub.cwd, 'dws'), `#!/bin/sh
 echo '{"authenticated":true}'
