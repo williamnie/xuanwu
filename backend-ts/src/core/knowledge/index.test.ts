@@ -181,3 +181,54 @@ test("R20 主人纠正须核对两条依据，旧命令不得重建已拆关系�
   expect(knowledgeLines(core, owner, link)).toEqual([]);
   expect(core.store.all("select * from grants")).toEqual([]);
 });
+
+test("R20 跨人同一邀请只在主人核对时提供成对引用，未建事项也能查漏，撤回后失效", async () => {
+  b = await bench();
+  const { knowledgeLines } = await import("./index.ts");
+  const { core } = b;
+  const a = record("release", message("morning", "已经发布 " + link), "秘密内测页");
+  const other = await b.turn("other", "打不开 " + link, { name: "小李" });
+  const feedback = message("afternoon", other.mails[0].body, { actorKey: "李四", chatKey: "c2" });
+  const [n] = recordFacts(core.store, [feedback], { inboxIds: [other.mails[0].id] });
+  recordFacts(core.store, [message("other-link", link + "x", { actorKey: "王五" })]);
+  recordFacts(core.store, [message("switched", link, { actorKey: "赵六", accountKey: "two" })]);
+  expect(knowledgeLines(core, other)).toEqual([]);
+  const owner = await b.turn("owner", "请核对 E" + a);
+  const lines = () => knowledgeLines(core, owner).join("\n");
+  expect(lines()).toContain("同一链接");
+  expect(lines()).toContain("E" + n);
+  expect(lines()).toContain("待核实");
+  expect(lines()).not.toMatch(/E3|E4|李四|打不开|discord/);
+  recordFacts(core.store,[{ ...feedback, unavailable: "deleted", revision: "2", text: "" }]);
+  recordFacts(core.store,[feedback]);
+  expect(lines()).not.toContain("同一链接");
+  expect(core.store.all("select * from knowledge_keys where source_id=?", n)).toHaveLength(0);
+  expect(core.store.all("select * from matter_relations")).toHaveLength(0);
+  expect(core.gate.open()).toEqual([]);
+});
+
+test("R20/46 一封信中的一条被撤回，原文与派生记忆从历史查询和关联中同步消失", async () => {
+  b = await bench();
+  const { knowledgeLines, rememberForTurn } = await import("./index.ts");
+  const { buildTools } = await import("../tools.ts");
+  const { core } = b;
+  const other = await b.turn("other", "项目代号灰鹤，周五交");
+  const f = message("sensitive", "项目代号灰鹤");
+  const ids = [other.mails[0].id];
+  record("work", f, "灰鹤", ids);
+  record("work", message("also", "周五交"), "灰鹤", ids);
+  rememberForTurn(core, other, "fact", "项目代号灰鹤");
+  const owner = await b.turn("owner", "查代号");
+  const lookup = async () => {
+    const found = await buildTools(core).find(t => t.name === "look_history")!
+      .execute("history", { query: "灰鹤" } as never, undefined, undefined, undefined as never);
+    return JSON.stringify(found.content);
+  };
+  expect(await lookup()).toContain("灰鹤");
+  recordFacts(core.store, [{ ...f, revision: "2", text: "", unavailable: "revoked" }]);
+  expect(knowledgeLines(core, owner, "灰鹤").join("")).not.toContain("灰鹤");
+  expect(await lookup()).not.toContain("灰鹤");
+  const followup = await b.turn("other", "代号还在吗");
+  record("next", message("next", "代号还在吗"), "查询", [followup.mails[0].id]);
+  expect(knowledgeLines(core, followup, "灰鹤")).toEqual([]);
+});

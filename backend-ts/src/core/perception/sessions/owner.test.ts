@@ -224,3 +224,25 @@ test("R32 撤销委托隐藏后原跟进保留，后续真实阻塞能再提示"
   await x.advance("现在进度如何", "还缺你的邮件地址，必须提供才能发出。");
   expect(x.pending()).toHaveLength(1);
 });
+
+test("R31 可选建议和真实阻塞在同一条，候选必须交主脑复核，单独的可选建议不弹卡", async () => {
+  const x = await setup();
+  await x.advance("生成报表", "请确认导出 CSV 还是 Excel，才能继续。顺便可以加上图表。");
+  expect(x.pending()).toHaveLength(1);
+  await x.advance("另一件事，帮我整理目录", "已处理完。顺便要我优化一下吗？");
+  expect(x.pending()).toHaveLength(0);
+  const { reviewSession, bindSessionPerception } = await import("./bridge.ts");
+  const pack = { id: "remote", actions: [] };
+  bindSessionPerception(pack, x.b.core);
+  const inputs: string[] = [];
+  const judge = Object.assign(async () => true, { verify: () => async (_request: string, reply: string) => {
+    inputs.push(reply);
+    return reply.includes("分支");
+  } });
+  for (const reply of ["我在等你给出具体分支名。", "请确认提交到哪个分支。另一个可选优化是整理目录。", "可选优化是整理目录。"]) {
+    const needed = await reviewSession(pack, undefined, { at: x.now(), key: "session:" + "f".repeat(64), request: "检查进度", reply }, judge, new AbortController().signal);
+    expect(needed).toBe(reply.includes("分支"));
+  }
+  expect(inputs).toHaveLength(3);
+  expect(x.sent).toEqual([]);
+});
