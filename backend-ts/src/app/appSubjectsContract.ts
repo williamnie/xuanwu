@@ -19,6 +19,7 @@ export const AppWatchSummarySchema = Type.Object({
 export type AppWatchSummary = Static<typeof AppWatchSummarySchema>;
 const result = Type.Object({
   oid: sha, base: Type.Optional(sha), requirements: Type.Array(text(1000), { maxItems: 12 }), paths: Type.Array(text(2048), { maxItems: 32 }),
+  text: Type.Optional(text(16000)),
   findings: Type.Array(Type.Object({ text: text(500), path: text(2048), line: Type.Integer({ minimum: 1 }), side: Type.Optional(Type.Literal("base")) }, strict), { maxItems: 20 }),
   unchecked: Type.Array(text(500), { maxItems: 13 }),
 }, strict);

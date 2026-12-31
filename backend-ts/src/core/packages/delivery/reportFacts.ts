@@ -22,13 +22,13 @@ function acceptance(core: Core, row: Snapshot, verdict?: Verdict) {
   const parts = [phases[row.phase], items.length ? `验收记录：${count("pass")} 项通过` : "没有逐项验收记录"];
   if (count("fail")) parts.push(`${count("fail")} 项未通过`);
   if (count("unknown")) parts.push(`${count("unknown")} 项未核实`);
-  if (verdict?.awaitingReview) parts.push("独立评审有意见，等玄武核实，尚未决定是否返工");
+  if (verdict?.awaitingReview) parts.push("独立评审已回复，等玄武核实，尚未决定是否返工");
   else if (verdict?.reviewDecision?.action === "accept") parts.push("玄武已核对评审意见，接受本版：" + verdict.reviewDecision.reason);
   if (verdict?.notes?.length) parts.push("复查仍有未核实项");
   else if (verdict?.reviewId && !verdict.awaitingReview && !verdict.reviewDecision) {
     const review = core.delivery?.get(verdict.reviewId);
     parts.push(review?.phase === "done" && review.source === "change" && (review.sourceKey === row.candidate_id || review.series === row.delivery_id + "-" + row.rev) && review.result
-      ? `复查发现 ${review.result.findings.length} 个问题` : "复查结果未核实");
+      ? review.result.text ? "复查已回复，尚未确认结论" : `复查发现 ${review.result.findings.length} 个问题` : "复查结果未核实");
   }
   return parts.join("，");
 }

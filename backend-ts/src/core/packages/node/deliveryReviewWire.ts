@@ -19,7 +19,7 @@ const deep = Type.Object({
   goal: text(20000), focus: Type.Optional(text(2000)), authorThread: Type.Optional(text(500)),
 }, strict);
 const start = Type.Object({
-  v: Type.Literal(1), link, candidateId: id, cwd: path, repository: repo, oid, base: Type.Optional(oid),
+  v: Type.Literal(1), plainReview: Type.Optional(Type.Literal(true)), link, candidateId: id, cwd: path, repository: repo, oid, base: Type.Optional(oid),
   scope: Type.Array(path, { maxItems: 32, uniqueItems: true }), deep: Type.Optional(deep),
   files: Type.Array(file, { maxItems: 32 }), before: Type.Array(file, { maxItems: 32 }),
   requirements: Type.Array(text(1000), { minItems: 1, maxItems: 12 }),
@@ -31,7 +31,9 @@ const finding = Type.Object({ path, text: text(500), line: Type.Integer({ minimu
   severity: Type.Optional(Type.Union([Type.Literal("blocking"), Type.Literal("suggestion")])),
   confidence: Type.Optional(Type.Union([Type.Literal("confirmed"), Type.Literal("uncertain")])),
 }, strict);
-const report = Type.Object({ findings: Type.Array(finding, { maxItems: 20 }), unchecked: Type.Array(text(500), { minItems: 1, maxItems: 13 }) }, strict);
+const report = Type.Object({
+  text: Type.Optional(Type.String({ minLength: 1, maxLength: 16000, pattern: "\\S" })),
+  findings: Type.Array(finding, { maxItems: 20 }), unchecked: Type.Array(text(500), { minItems: 1, maxItems: 13 }) }, strict);
 const receipt = Type.Union([
   Type.Object({ link, state: Type.Union([Type.Literal("running"), Type.Literal("stopped"), Type.Literal("unknown")]) }, strict),
   Type.Object({ link, state: Type.Literal("done"), result: report }, strict),
@@ -55,7 +57,7 @@ export const isReviewQuery = (value: unknown): value is Static<typeof query> => 
 const material = ({ path, mode, blob }: ReviewTask["files"][number]) => ({ path, mode, blob });
 export function reviewStart(task: ReviewTask, block: string[]): ReviewStart {
   const { files, before, deepPaths: _local, ...rest } = task;
-  return { v: 1, ...rest, files: files.map(material), before: before.map(material), block };
+  return { v: 1, plainReview: true, ...rest, files: files.map(material), before: before.map(material), block };
 }
 export function isReviewReceipt(value: unknown, expected: ReviewLink): value is ReviewReceipt {
   if (!Value.Check(receipt, value)) return false;

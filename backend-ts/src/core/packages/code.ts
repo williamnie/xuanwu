@@ -43,7 +43,7 @@ export interface Coder {
   /** false 是模型要在它自己那里定，派活时说了不算。 */
   models?: boolean;
   /** thread 是上一次的那段对话，有就接着聊；接不上就拿 whole 新开一段。没做成时 done 抛错。 */
-  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; /** 真的动手之前再问一次准不准，不准就抛错。 */ beforeContinuation?(): void | Promise<void>; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
+  run(job: { job: string; issueId?: number; images?: string[]; title?: string | MakeTitle; cwd: string; mode: Mode; review?: boolean; prompt: string; whole: string; thread?: string; requireExistingSession?: boolean; /** 真的动手之前再问一次准不准，不准就抛错。 */ beforeContinuation?(): void | Promise<void>; /** 不写就是平时用的。 */ model?: string; effort?: string; speed?: Speed; step(step: Step): void }): { done: Promise<void>; inspect?(): Promise<Check>; detach?(): void; /** 返回确定停下了没有。 */ stop(): Promise<boolean | void> };
 }
 export interface CodeOptions {
   watchClock?: WatchClock;
@@ -64,6 +64,11 @@ const MINUTES = { change: 120, look: 30 };
 export const MOST = 2;
 export const several = (count: number) => ["零", "一", "两", "三", "四", "五", "六", "七", "八"][count] ?? String(count);
 const SHOW = 12_000;
+/** 评审末尾有结论，超长时也要带回去，并让主脑知道中间有缺失。 */
+function reviewText(text: string) {
+  const limit = 16_000, tail = 1000, gap = "\n【评审原文过长，中间有省略】\n";
+  return text.length <= limit ? text : text.slice(0, limit - tail - gap.length) + gap + text.slice(-tail);
+}
 /** 准不准推送、上线，照过了关口的那一栏写，不照交代单：玄武漏填了，最坏是没推。 */
 const SHIP: Record<Then | "none", string> = {
   none: "本轮不推送、不发布、不部署。",
@@ -170,16 +175,16 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
   const nameOf = (agent?: string) => agent && (names.get(agent.replace(/^@/, "").toLowerCase()) ?? agent);
   type Job = Parameters<Worker["start"]>[0];
   /** 开工，或者重启后接着。 */
-  function go(sheet: Sheet, coder: Coder, prompt: string, job: Job): ReturnType<Worker["start"]> {
+  function go(sheet: Sheet, coder: Coder, prompt: string, job: Job, review = false): ReturnType<Worker["start"]> {
     const { id, mode } = sheet;
     save(sheet);
     busy.set(id, sheet);
     const title = sheet.issueId ? job.args?.issueTitle as MakeTitle | undefined : `玄武 ${id}：${sheet.task.split("\n")[0].slice(0, 40)}`;
     try {
       return watchCode({
-        job, name: coder.name, minutes: MINUTES[mode], clock: options.watchClock,
+        job, review, name: coder.name, minutes: MINUTES[mode], clock: options.watchClock,
         start: (retry, step) => coder.run({
-          job: id, issueId: sheet.issueId, images: sheet.images, title, cwd: sheet.cwd, mode,
+          job: id, issueId: sheet.issueId, images: sheet.images, title, cwd: sheet.cwd, mode, review,
           prompt: retry ? "刚才长时间没动静，玄武停掉了那一轮。请先核对已经做过的事，按之前的交代接着做；做完了就把结果说一遍。" : prompt,
           whole: sheet.whole, thread: sheet.thread, model: sheet.model, effort: sheet.effort, speed: sheet.speed, step,
           ...(job.effect ? { beforeContinuation: job.effect.beforeContinuation } : {}),
@@ -202,7 +207,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
           if (busy.get(id) !== sheet) return;
           busy.delete(id);
           sheet.ended = Date.now();
-          const answer = [problem, trimmed(said)].filter(Boolean).join("\n"); // 提交号在最后一行，太长只掐中间
+          const answer = [problem, review ? reviewText(said) : trimmed(said)].filter(Boolean).join("\n");
           sheet.result = answer;
           const text = mode === "look" || job.change || job.effect ? answer : `${coder.name} 说：\n${answer}\n\n${summary(sheet)}`;
           if (!problem && !stopped) sheet.done = text;
@@ -228,7 +233,7 @@ export function codePackage(options: CodeOptions): Package & { /** 正在跑几�
     return go({
       id: job.id, began: Date.now(), mode: "look", fixedReview: true, agent: coder.id, project: cwd, cwd,
       task: thread ? "原评审会话补验" : "指定版本独立评审", whole: task.deep ? prompt : "指定版本独立评审只读取已选材料", loose: {}, thread,
-    }, coder, prompt, thread ? { ...job, args: { reviewThread: thread } } : job);
+    }, coder, prompt, thread ? { ...job, args: { reviewThread: thread } } : job, true);
   }
 
   function effectAuthor(plan: EffectPlan) {

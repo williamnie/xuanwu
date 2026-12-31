@@ -101,7 +101,7 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: st
     const id = row.jobRef;
     return [{
       schema: "app.card.v1", id, kind: "delivered", tone: "done", label: fixed(t, "看完了"), subject_ref: { type: "work", id },
-      headline: row.title, body: [row.summary, `看的是 ${result.oid.slice(0, 12)}`, `没验：${result.unchecked.join("；")}`].filter(Boolean).join("\n"),
+      headline: row.title, body: [result.text ?? row.summary, `看的是 ${result.oid.slice(0, 12)}`, `没验：${result.unchecked.join("；")}`].filter(Boolean).join("\n"),
       evidence: result.findings.map(one => ({ label: `${one.side === "base" ? "基线 " : ""}${one.path}:${one.line}`.slice(0, 200), text: one.text })),
       facts: [{ key: "review", label: "版本", value: result.oid }],
       risk: "low", secondary: [], updated_at: time(row.updatedAt),

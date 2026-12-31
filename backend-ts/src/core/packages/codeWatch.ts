@@ -34,6 +34,7 @@ function warning(commands: Command[], changed: number, since: number) {
 
 interface Watch {
   clock?: WatchClock;
+  review?: boolean;
   minutes: number;
   name: string;
   job: Job;
@@ -162,6 +163,7 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
     const finished = (why: string) => {
       if (closed || run !== current) return;
       if (cutting) return recut();
+      if (o.review && !said.trim()) return end(why || `${name} 没有留下最终评审意见`);
       end(why || (said ? "" : `${name} 什么都没说就结束了`));
     };
     run.done.then(() => finished(""), error => finished(message(error)));
@@ -177,8 +179,9 @@ export function watchCode(o: Watch): ReturnType<Worker["start"]> {
       if (closed || cutting || current !== run) return;
       if (version !== seen) return arm(Math.max(0, heard + QUIET - clock.now()));
       if (result?.status === "completed") {
-        said = result.said || said || `${name} 已经做完了，没有留下最后的回复`;
-        return end("");
+        said = result.said || said;
+        if (!said && !o.review) said = `${name} 已经做完了，没有留下最后的回复`;
+        return finished("");
       }
       if (result?.status === "failed") return end(result.problem);
       if (running.size || waiting || result?.status === "waiting") return arm(QUIET);

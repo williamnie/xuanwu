@@ -25,7 +25,7 @@ function pending(items: Item[], qoder: boolean) {
 }
 
 /** 只查当前轮。Codex 的本地记录能比 RPC 先看到终态，RPC 还能带回最后一句和报错。 */
-export async function inspectSession(provider: ExecutorProvider, session?: SessionRef, rollout = true): Promise<Check> {
+export async function inspectSession(provider: ExecutorProvider, session?: SessionRef, rollout = true, finalOnly = false): Promise<Check> {
   if (!session) return { status: "waiting" };
   const { sessionId, turnId } = session, codex = provider.id === "codex";
   const terminal = codex && rollout && turnId ? readCodexRolloutTerminalStatus(sessionId, { turnId }) : null;
@@ -44,7 +44,7 @@ export async function inspectSession(provider: ExecutorProvider, session?: Sessi
   // Claude 等家的历史轮次编号来自消息，和启动时给的编号不一定一样。
   const turn = turns.find(one => one.id === turnId) ?? (codex || turns.at(-1)?.status ? undefined : turns.at(-1));
   const items = turn?.items ?? [];
-  const last = items.filter(one => one.type === "agentMessage").at(-1)?.text;
+  const last = items.filter(one => one.type === "agentMessage" && (!finalOnly || one.phase !== "commentary")).at(-1)?.text;
   const said = typeof last === "string" ? last.trim() : "";
   const status = turn?.status ?? (!codex ? detail?.status : undefined);
   if (terminal === "interrupted" || ["failed", "interrupted", "cancelled", "canceled", "error"].includes(String(status))) {

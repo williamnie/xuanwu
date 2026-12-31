@@ -486,7 +486,7 @@ export class Changes {
   }
 
   decideReview(input: unknown, turn: Turn) {
-    const d = readDecision(input, turn), row = this.row(d.deliveryId), { core } = this;
+    const d = readDecision(this.core, input, turn), row = this.row(d.deliveryId), { core } = this;
     if (!row || !this.currentIssue(row, requestOf(row))) throw new Refused("这版已经变了，请重新核对");
     const next = reviewedVerdict(core, row, d, turn);
     if (d.decision === "hold") {

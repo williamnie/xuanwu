@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { localize, t } from "./i18n.ts";
 import type { AppSubjectCommits, AppSubjectDetail, AppSubjectReceipt, AppSubjectReview } from "../../app/appSubjectsContract.ts";
-import { button, note, tag } from "./dom.ts";
+import { button, note, prose, tag } from "./dom.ts";
 
 export async function subject<T>(url: string, body?: object): Promise<T> {
   const answer = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(18_000), ...(body ? {
@@ -119,8 +119,9 @@ export function reviewResultPanel(version: () => string | undefined, go: (to: st
           tag("p", "", {}, result.base ? t("reviewBase") : t("reviewRootCommit"), result.base ? tag("code", "lab-code", {}, result.base) : null)) : null,
         result ? tag("section", "", {}, tag("h3", "ds-mono-label", {}, t("reviewScope")), ...result.requirements.map(note)) : null,
         result ? tag("section", "", {}, tag("h3", "ds-mono-label", {}, t("reviewFindings")),
+          result.text ? prose(result.text) : null,
           ...result.findings.map(one => tag("p", "", {}, one.side === "base" ? t("reviewFindingBase") : null, tag("code", "lab-code", {}, `${one.path}:${one.line}`), " ", one.text)),
-          result.findings.length ? null : note(t("reviewNoFindings"))) : null,
+          result.text || result.findings.length ? null : note(t("reviewNoFindings"))) : null,
         result ? tag("section", "", {}, tag("h3", "ds-mono-label", {}, t("reviewUnchecked")), ...result.unchecked.map(note)) : null));
     }).catch(error => {
       if (mine === generation) body.replaceChildren(note(subjectError(error)), button(t("tryAgain"), async () => { last = ""; this.show(undefined, id); }, { small: true }));

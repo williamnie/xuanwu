@@ -54,7 +54,8 @@ export interface ReviewFinding {
   text: string; path: string; line: number; side?: "base";
   severity?: "blocking" | "suggestion"; confidence?: "confirmed" | "uncertain";
 }
-export interface ReviewReport { findings: ReviewFinding[]; unchecked: string[] }
+/** text 是本次评审原话。旧版回执保留经过路径和行号校验的结构化意见。 */
+export interface ReviewReport { text?: string; findings: ReviewFinding[]; unchecked: string[] }
 export type ReviewReceipt = { link: ReviewLink } & (
   | { state: "running" | "unknown" | "stopped" }
   | { state: "done"; result: ReviewReport }

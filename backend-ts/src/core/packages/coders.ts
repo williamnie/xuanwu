@@ -147,6 +147,8 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       } catch { return false; }
     },
     run({ job, title, cwd, mode, prompt, whole, thread, step, ...asked }) {
+    // 独立评审只转交最终意见，兼容还没标出 phase 的旧版 Codex。
+    const finalOnly = id === "codex" && !!asked.review;
     let session: SessionRef | undefined, over = false;
     let begun!: () => void, good!: () => void, bad!: (error: Error) => void;
     const started = new Promise<void>(yes => { begun = yes; });
@@ -211,7 +213,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
       for (;;) {
         await wait(500);
         if (over) return;
-        const result = await inspectSession(provider, session, false);
+        const result = await inspectSession(provider, session, false, finalOnly);
         if (over) return;
         if (result.status === "failed") return finish(result.problem);
         if (result.status !== "completed") continue;
@@ -262,8 +264,9 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
         if (Array.isArray(data.finished_tool_ids)) for (const ref of data.finished_tool_ids) pendingTools.delete(ref);
         if (event.type === "done" && event.text) sayAll(event.text);
       }
-      if (event.type === "provider.message") words += event.text ?? "";
-      if (completed && item?.type === "agentMessage") sayAll(String(item.text ?? event.text ?? ""));
+      if (!finalOnly && event.type === "provider.message") words += event.text ?? "";
+      if (completed && item?.type === "agentMessage" && (!finalOnly || item.phase !== "commentary"))
+        sayAll(String(item.text ?? event.text ?? ""));
       if (event.type === "text" && method === "herdr/text" && event.text) step({ said: event.text });
       if (item?.type === "commandExecution" && item.command) {
         sayAll();
@@ -298,7 +301,7 @@ export function coderOf(provider: ExecutorProvider, picked: () => Picked, titles
     go().catch(error => finish(`${error instanceof Error ? error.message : String(error)}${id === "claude" && !session?.turnId && !trusted(cwd) ? "\nClaude 还没在这个目录里用过，多半是停在“是否信任这个文件夹”。请主人自己在那里打开一次 Claude 点信任，再派" : ""}`));
     return { done: ended, detach() { over = true; report(); },
       async inspect() {
-        const result = await inspectSession(provider, session);
+        const result = await inspectSession(provider, session, true, finalOnly);
         return (shells || pendingTools.size) && result.status === "quiet" ? { status: "waiting" } : result;
       },
       async stop() {

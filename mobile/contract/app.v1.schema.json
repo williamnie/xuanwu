@@ -2827,6 +2827,11 @@
                       "type": "string"
                     }
                   },
+                  "text": {
+                    "minLength": 1,
+                    "maxLength": 16000,
+                    "type": "string"
+                  },
                   "findings": {
                     "maxItems": 20,
                     "type": "array",
@@ -3228,6 +3233,11 @@
                     "maxLength": 2048,
                     "type": "string"
                   }
+                },
+                "text": {
+                  "minLength": 1,
+                  "maxLength": 16000,
+                  "type": "string"
                 },
                 "findings": {
                   "maxItems": 20,

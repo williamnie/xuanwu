@@ -213,7 +213,7 @@ export class Nodes {
     if (link.nodeId === "local") return await this.o.hands.startReview(args, () => undefined, current);
     const capability = this.abouts.get(link.nodeId)?.delivery;
     if (!this.online(link.nodeId) || !this.all().some(one => one.id === link.nodeId)) return { link, state: "failed", reason: "那台电脑没连着" };
-    if (capability?.v !== 1 || capability.attemptReceipts !== true || !Array.isArray(capability.readOnly) || !capability.readOnly.length) return { link, state: "failed", reason: "这台电脑还不能接独立评审" };
+    if (capability?.v !== 1 || capability.plainReview !== true || capability.attemptReceipts !== true || !Array.isArray(capability.readOnly) || !capability.readOnly.length) return { link, state: "failed", reason: "这台电脑还不能接独立评审，请核对节点版本和只读能力" };
     if (task.deep && (capability.deepReview !== true || !capability.readOnly.includes("codex")))
       return { link, state: "failed", reason: "那台电脑还不能用 Codex 只读深度评审，请核对节点版本和 Codex 可用性" };
     return await this.reviewRequest(link, REVIEW_START, args, 2 * INSPECT_TIMEOUT);

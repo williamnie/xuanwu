@@ -251,11 +251,12 @@ export class Reviews {
       store.run("update delivery_attempts set state=?, receipt_json=?, updated_at=? where attempt_id=?",
         receipt.state, JSON.stringify(receipt), now, row.attempt_id);
       store.run("update jobs set state=?, result=?, ended_at=? where id=? and state='running'",
-        receipt.state, result ?? reason ?? "", now, row.job_id);
+        receipt.state, receipt.state === "done" ? receipt.result.text ?? result : reason ?? "", now, row.job_id);
       if (receipt.state === "stopped" || requestOf(row).source === "change") return false;
       const view = this.get(row.delivery_id)!;
       const body = receipt.state === "done"
-        ? `看完了 ${view.oid}。发现：${receipt.result.findings.map(one => `${one.path}:${one.line} ${one.text}`).join("；") || "没有"}。没验：${receipt.result.unchecked.join("；")}`
+        ? receipt.result.text ? `看完了 ${view.oid}。以下是评审意见，仅供核对：\n${receipt.result.text}`
+          : `看完了 ${view.oid}。发现：${receipt.result.findings.map(one => `${one.path}:${one.line} ${one.text}`).join("；") || "没有"}。没验：${receipt.result.unchecked.join("；")}`
         : `没能独立评审 ${view.oid}：${reason}`;
       core.inbox.put({ who: "result", name: `活 J${row.job_id}`, channel: "code_look", body,
         key: `delivery:${row.delivery_id}:${row.rev}`, followsUp: true, note: "版本评审的回信，结论仅适用上面这版" });

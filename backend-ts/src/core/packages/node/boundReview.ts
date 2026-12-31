@@ -15,6 +15,7 @@ export async function startBoundReview(input: ReviewStart, inspect: (ask: unknow
   const { link, candidateId, cwd, repository, oid, base, requirements, requestedAgent, authorAgent, block, scope } = input;
   const ask = { v: 1, deliveryId: link.deliveryId, rev: link.rev, attemptId: link.attemptId, candidateId, nodeId: link.nodeId, cwd, block, kind: "candidate", paths: scope, allowMissing: true };
   const fail = (reason: string): ReviewReceipt => ({ link, state: "failed", reason });
+  if (!input.plainReview) return fail("请先更新中枢再发起评审");
   if (input.deep) {
     if (!isReviewStart(input)) return fail("深度评审的参数不正确");
     const verified = await checkDeepReview(input, access);
