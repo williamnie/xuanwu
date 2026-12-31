@@ -51,7 +51,7 @@ test("没有引用编号时，同一发布在双方核验后的明确确认只�
   await x.say("确认以后再发布哈",true);
   const ok=await x.say("看了没问题，上正式吧");
   const before=x.db.all("select * from grants"),tasks=x.db.all("select * from jobs");
-  expect(await x.track(ok.id)).toContain("T1");
+  const answer=await x.track(ok.id); expect(answer).not.toContain("没做"); expect(answer).toContain("T1");
   expect(await x.save(ok.id)).toContain("T1");
   expect(await x.code(1)).toContain("没做");
   expect(await x.code(1)).toContain("没做");
@@ -117,4 +117,20 @@ test("明确引用或同版本能回到原事项，不复用其他人或跨会�
   const other=await x.say("上正式吧",false,{actorKey:"someone",chatKey:"else",replyTo:evidence(a.fact)});
   expect(await x.track(other.id)).toContain("已记录");
   expect(await x.save(other.id)).toContain("T2");
+});
+
+for(const interrupted of [false,true]) test("没有引用时，先等待补验再明确通过，出现无关事务则暂不复用 "+interrupted,async()=>{
+  const x=await scenario();
+  await x.create("可以了，麻烦上正式，谢谢",1,{environment:"prod"});
+  await x.say("刚才那版你看过了吗？",true);
+  await x.say("我只跑了自动化，没有人工看",true);
+  await x.say("等一下，上一项忘记了");
+  if(interrupted) await x.say("先帮忙做个新的搜索功能");
+  await x.say("前面的一起看看再说",true);
+  const now=await x.say("看了下没问题 上正式吧 谢谢[拜托]");
+  const out=await x.track(now.id);
+  if(interrupted) expect(out).toContain("没做");
+  else { expect(out).not.toContain("没做"); expect(await x.save(now.id)).toContain("T1"); }
+  expect(x.db.all("select state from grants")).toEqual([{state:"card"}]);
+  expect(x.db.all("select * from jobs")).toHaveLength(0);
 });
