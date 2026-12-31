@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { mengHaoAt } from "../../exam/mengHao.ts";
 import {
   type Conversation,
   type DeliveryFact,
@@ -7,6 +8,8 @@ import {
 } from "../../matters/contracts.ts";
 import { planReply } from "./index.ts";
 import {
+  ackFact,
+  basisOf,
   buildBaseline,
   channel,
   deliveryFact,
@@ -16,6 +19,9 @@ import {
   makeDecision,
   makeObligation,
   originalTarget,
+  ownerNotifyFact,
+  sample,
+  thanksFact,
   v,
 } from "./testHelpers.ts";
 
@@ -284,5 +290,72 @@ describe("planReply — 深度边界反例（judgment交付基准、无责任del
       draft: { ...cWithAText.draft!, text: "B 分支已部署到 DEV，麻烦看下。" },
     };
     expect(planReply(b.snapshot, dOnlyB, cWithBText)).toMatchObject({ status: "clarify" });
+  });
+
+  test("5. 孟浩无责任行且成功仅在 judgment 时，13:51 通知带正确提交号或不带均须拦旧稿，且不凭提交号直接 skip", () => {
+    const after = mengHaoAt(sample, thanksFact.receivedAt);
+    const makeNoObDecision = (nextKind: "reply" | "close" = "reply") => makeDecision(after.snapshot, after.conversation.request, {
+      obligations: [],
+      nextKind,
+      evidence: [after.conversation.request, evidenceOf(deliveryFact)],
+      changes: [{
+        request: after.conversation.request,
+        purpose: "ack_only",
+        proposal: "respond",
+        evidence: [evidenceOf(ackFact)],
+      }],
+    });
+    const draft = {
+      text: `A 分支已部署到 DEV（版本 ${sample.m.slice(0, 7)}），麻烦看下。`,
+      target: { ...originalTarget },
+      basis: basisOf(after.snapshot),
+    };
+
+    // 5a. 13:51 主人通知 e3 带正确提交号 sample.m -> 未核实归属交付不得视作他项过滤 e3，必须拦旧稿返回 stale
+    const convWithCommit: Conversation = { ...after.conversation, draft };
+    expect(planReply(after.snapshot, makeNoObDecision("reply"), convWithCommit)).toMatchObject({ status: "stale" });
+
+    // 5b. 13:51 主人通知不带提交号 -> 同样须拦旧稿返回 stale
+    const convNoCommit: Conversation = {
+      ...after.conversation,
+      facts: after.conversation.facts.map(f =>
+        f.nativeId === ownerNotifyFact.nativeId && f.kind === "chat"
+          ? { ...f, text: "A 已部署到 DEV，麻烦看下" }
+          : f),
+      draft,
+    };
+    expect(planReply(after.snapshot, makeNoObDecision("reply"), convNoCommit)).toMatchObject({ status: "stale" });
+
+    // 5c. 不可仅凭正文含提交号（且交付未绑定）直接认定已通知 skip -> 保持未决 clarify
+    const dTrySkip = makeDecision(after.snapshot, after.conversation.request, {
+      obligations: [],
+      nextKind: "close",
+      evidence: [after.conversation.request, evidenceOf(deliveryFact), evidenceOf(ownerNotifyFact)],
+      changes: [{
+        request: after.conversation.request,
+        purpose: "notify_dev",
+        proposal: "notify",
+        evidence: [evidenceOf(ownerNotifyFact)],
+      }],
+    });
+    expect(planReply(after.snapshot, dTrySkip, after.conversation)).toMatchObject({ status: "clarify" });
+
+    // 5d. 11:58:36 尚无 13:51 通知且 11:37 收到已归类 respond 时，普通无责任请求仍可正常拟稿 draft
+    const before = mengHaoAt(sample, failedDraftFact.receivedAt);
+    const dBefore = makeDecision(before.snapshot, before.conversation.request, {
+      obligations: [],
+      evidence: [before.conversation.request, evidenceOf(deliveryFact)],
+      changes: [{
+        request: before.conversation.request,
+        purpose: "ack_only",
+        proposal: "respond",
+        evidence: [evidenceOf(ackFact)],
+      }],
+    });
+    const convBefore: Conversation = {
+      ...before.conversation,
+      draft: { text: draft.text, target: { ...originalTarget }, basis: basisOf(before.snapshot) },
+    };
+    expect(planReply(before.snapshot, dBefore, convBefore).status).toBe("draft");
   });
 });
