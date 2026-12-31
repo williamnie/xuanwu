@@ -5,7 +5,7 @@ import { issueNumber } from "../packages/issues/number.ts";
 import type { ArchivePage, ArchiveStatus, Board, BoardDetail, BoardIssue, Status } from "../packages/issues/issues.ts";
 import type { ProjectsView } from "../packages/projects/projects.ts";
 import { button, icon, note, tag } from "./dom.ts";
-import { author, backTo, can, COLUMNS, issueView, THEN, TONE } from "./issueView.ts";
+import { author, backTo, can, COLUMNS, issueView, reviewPill, THEN, TONE } from "./issueView.ts";
 import { type CreateIssue, type IssueDraftSlot, newIssue } from "./newIssue.ts";
 import type { SheetTab } from "./workspace.ts";
 import { type LoadSteps, runsPanel } from "./runs.ts";
@@ -165,9 +165,10 @@ export function boardPanel(tools: Tools): BoardPanel {
     const depends = after && !(one.status === "queued" && one.note === zh.waitingFor.replace("{0}", one.after.join(zh.listSeparator))) && t("depends", after);
     const node = tag("article", "lab-card", { draggable: "true", "data-id": String(one.id) },
       tag("div", "lab-card-head", {}, tag("strong", "lab-issue-ref", {}, box, one.ref), tag("span", "ds-mono-label", {}, author(one.by))), open,
+      reviewPill(one),
       note(`${one.project}${one.machine === zh.localMachine ? "" : t("parenthetical", one.machine)}${one.imageCount ? t("imageCount", one.imageCount) : ""}`),
       one.then || depends ? note([one.then && t(THEN[one.then]), depends].filter(Boolean).join(t("comma"))) : null,
-      one.note && one.status !== "done" && one.status !== "cancelled" ? tag("p", "lab-card-why", { "data-tone": one.status }, one.note) : null);
+      one.note && one.status !== "done" && one.status !== "cancelled" ? tag("p", "lab-card-why", { "data-tone": one.reviewState && one.reviewState !== "held" ? "idle" : one.status }, one.note) : null);
     node.ondragstart = event => { held = one; event.dataTransfer!.effectAllowed = "move"; event.dataTransfer!.setData("text/plain", one.ref); setTimeout(() => mark(held)); };
     node.ondragend = () => { held = undefined; mark(); draw(); };
     return node;

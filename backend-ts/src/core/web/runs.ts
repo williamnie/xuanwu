@@ -65,14 +65,16 @@ export function runsPanel(load: LoadSteps): { show(issue: number, runs: IssueRun
     const tops = [...rows.values()].map(({ list }) => [list, list.scrollTop] as const);
     queueMicrotask(() => { for (const [list, top] of tops) list.scrollTop = top; });
     if (!runs.length) return null;
-    return tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, t("runs")), ...[...runs].reverse().map(one => {
+    return tag("section", "lab-section", {}, tag("h2", "ds-mono-label", {}, t("runs")), ...[...runs].reverse().map((one, index) => {
       const known = rows.get(one.job), row = known ?? add(one.job);
       rows.set(one.job, row);
       const before = row.state;
       row.state = one.state;
-      row.words.textContent = `${one.job} · ${dayText(one.at)} ${clockText(one.at)}`;
-      row.pill.textContent = t(STATE[one.state as keyof typeof STATE] ?? "runGone");
-      row.pill.dataset.tone = TONE[one.state] ?? "idle";
+      const role = one.role ? t(one.role === "review" ? "reviewTitle" : "issueAuthor") : "";
+      const pastFailure = index > 0 && !!one.role && one.state === "failed";
+      row.words.textContent = [one.job, role, `${dayText(one.at)} ${clockText(one.at)}`].filter(Boolean).join(" · ");
+      row.pill.textContent = t(pastFailure ? "pastFailure" : STATE[one.state as keyof typeof STATE] ?? "runGone");
+      row.pill.dataset.tone = pastFailure ? "idle" : TONE[one.state] ?? "idle";
       const open = (row.root as HTMLDetailsElement).open;
       if (known && open && before !== one.state) void fetchSteps(one.job, row);
       return row.root;

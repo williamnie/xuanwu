@@ -1,4 +1,11 @@
 export const followup = {
+  issueReviewing: "复核中",
+  issueRepairing: "返工中",
+  issueAccepted: "已验收 · 待放行",
+  issueHeld: "复核暂缓",
+  issueRelease: "确认放行",
+  issueAuthor: "作者",
+  pastFailure: "当时未通过",
   watchNext: "等下一版",
   watchOpen: "看跟进",
   watchPath: "要等的文件",

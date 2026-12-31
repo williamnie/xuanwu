@@ -13,8 +13,19 @@ export const COLUMNS = [
 export const author = (name: string) => name === zh.owner ? t("owner") : name === zh.brand ? t("brand") : name;
 export const TONE: Record<Status, string> = { triage: "idle", queued: "idle", doing: "running", needs_user: "error", done: "ok", cancelled: "idle" };
 export const THEN = { push: "pushAfter", deploy: "deployAfter" } as const;
-export const can = (one: BoardIssue, to: Status) => to !== "doing" && to !== one.status && !(to === "queued" && (one.status === "done" || one.status === "cancelled")) && !(one.running && to !== "cancelled" && to !== "triage");
-const WORD: Array<[Status, (one: BoardIssue) => string, string]> = [["queued", one => one.status === "doing" || one.status === "needs_user" ? t("rerun") : t("run"), "play"], ["done", () => t("markDone"), "check"], ["triage", one => one.running ? t("stopAndReturn") : t("returnTriage"), "pause"], ["cancelled", one => one.running ? t("stopAndCancel") : t("cancelIssue"), "x"]];
+const reviewing = (one: BoardIssue) => one.reviewState === "reviewing" || one.reviewState === "repairing";
+const REVIEW = { reviewing: "issueReviewing", repairing: "issueRepairing", accepted: "issueAccepted", held: "issueHeld" } as const;
+export function reviewPill(one: BoardIssue) {
+  if (!one.reviewState) return null;
+  const tone = reviewing(one) ? "running" : one.reviewState === "accepted" ? "ok" : "idle";
+  return tag("span", "ds-status-pill", { "data-tone": tone }, t(REVIEW[one.reviewState]));
+}
+export function can(one: BoardIssue, to: Status) {
+  if (to === "doing" || to === one.status) return false;
+  if (to === "queued" && (one.reviewState === "accepted" || one.status === "done" || one.status === "cancelled")) return false;
+  return !(one.running || reviewing(one)) || to === "cancelled" || to === "triage";
+}
+const WORD: Array<[Status, (one: BoardIssue) => string, string]> = [["queued", one => one.status === "doing" || one.status === "needs_user" ? t("rerun") : t("run"), "play"], ["done", one => t(one.reviewState === "accepted" ? "issueRelease" : "markDone"), "check"], ["triage", one => one.running ? t("stopAndReturn") : t("returnTriage"), "pause"], ["cancelled", one => one.running ? t("stopAndCancel") : t("cancelIssue"), "x"]];
 
 interface Shown { chosen?: SheetTab; choose(tab: SheetTab): void; chat(): void; chatLabel?: string; detail?: BoardDetail; missed: boolean; runs: HTMLElement | null; move(one: BoardIssue, to: Status): Promise<unknown>; reload(): Promise<unknown>; /** 收起，或者回看板。 */ close(): void; /** 单独打开。 */ expand(): void }
 
@@ -28,7 +39,12 @@ export const backTo = (act: () => void) => button(t("backToBoard"), async () => 
 
 export function issueView(one: BoardIssue, o: Shown, full: boolean): HTMLElement[] {
   const { detail } = o;
-  const state = tag("div", "lab-actions", {}, tag("span", "ds-status-pill", { "data-tone": full && one.status === "needs_user" ? "warn" : TONE[one.status] }, t(COLUMNS.find(([id]) => id === one.status)![1])), one.job ? tag("span", "ds-mono-label", {}, one.job) : null);
+  const latest = one.reviewState && detail?.issue.at === one.at ? detail.runs.at(-1) : undefined;
+  const state = tag("div", "lab-actions", {}, reviewPill(one) ?? tag("span", "ds-status-pill", {
+    "data-tone": full && one.status === "needs_user" ? "warn" : TONE[one.status],
+  }, t(COLUMNS.find(([id]) => id === one.status)![1])),
+    one.job ? tag("span", "ds-mono-label", {}, one.reviewState ? `${t("issueAuthor")} ${one.job}` : one.job) : null,
+    latest?.role === "review" ? tag("span", "ds-mono-label", {}, `${t("reviewTitle")} ${latest.job}`) : null);
   const facts = note([`${one.project}${one.machine === zh.localMachine ? "" : t("parenthetical", one.machine)}`, t("author", author(one.by)), one.agent && t("assignedTo", one.agent), one.speed && `${t("speed")} ${one.speed}`, one.then && t(THEN[one.then]), one.after.length && t("depends", one.after.join(t("listSeparator")))].filter(Boolean).join(t("comma")));
   const actions = tag("div", "lab-actions", {}, ...WORD.filter(([to]) => can(one, to)).map(([to, word, sign]) => button(word(one), () => o.move(one, to), { icon: sign, small: true })));
   const body = detail ? tag("section", "lab-section", {}, prose(detail.body), detail.files?.length ? tag("div", "lab-picks", { "aria-label": t("images") }, ...detail.files.map(fileLink)) : null)
@@ -41,7 +57,7 @@ export function issueView(one: BoardIssue, o: Shown, full: boolean): HTMLElement
     const tabs = tag("nav", "ds-tabs", { "aria-label": t("workInfo") });
     const main = tag("div", "lab-issue-main", {}, tabs);
     const available = { result: !!result, runs: !!o.runs, history: !!detail?.history.length };
-    const selected = sheetTab(one.status, available, o.chosen);
+    const selected = sheetTab(reviewing(one) ? "doing" : one.status, available, o.chosen);
     // 面板留在原位，切页时不销毁展开的执行步骤和滚动位置。
     const panes = [
       ["result", "workResult", result], ["runs", "workRuns", o.runs],
@@ -78,5 +94,5 @@ export function issueView(one: BoardIssue, o: Shown, full: boolean): HTMLElement
   return some(
     tag("section", "lab-section", {}, tag("div", "lab-row", {}, tag("div", "lab-row-main", {}, tag("strong", "lab-issue-ref", {}, one.ref), tag("div", "lab-row-title", {}, one.title)), iconButton("maximize-2", t("openIssue"), o.expand), iconButton("x", t("closeDetails"), o.close)),
       state, one.note ? note(one.note) : null, facts, actions),
-    body, commits, result, o.runs, history);
+    ...(one.reviewState ? [result, o.runs, body, commits] : [body, commits, result, o.runs]), history);
 }

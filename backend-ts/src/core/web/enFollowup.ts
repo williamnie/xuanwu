@@ -1,4 +1,11 @@
 export const followup = {
+  issueReviewing: "In review",
+  issueRepairing: "Reworking",
+  issueAccepted: "Accepted · On hold",
+  issueHeld: "Review on hold",
+  issueRelease: "Mark done and release",
+  issueAuthor: "Author",
+  pastFailure: "Failed at the time",
   watchNext: "Watch for the next commit",
   watchOpen: "View follow-up",
   watchPath: "File to watch",

@@ -53,7 +53,7 @@
   .lab-board > .lab-board-bar { gap: var(--space-2); }
   .lab-board > .lab-board-bar .ds-input { max-width: none; }
   .lab-board > .lab-board-bar > .lab-actions { justify-content: flex-end; }
-  .lab-board > .lab-columns { display: flex; flex-direction: column; overflow: auto; }
+  .lab-board > .lab-columns:not([hidden]) { display: flex; flex-direction: column; overflow: auto; }
   .lab-board .lab-column { flex: none; }
   .lab-board .lab-column-list { flex: none; overflow: visible; }
   .lab-board .lab-column-list:empty { display: none; }
