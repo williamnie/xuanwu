@@ -8,6 +8,7 @@ import { Store } from "./db.ts";
 import { Gate, type ReallyAsked } from "./gate.ts";
 import type { Cause, Pending } from "./gateRows.ts";
 import { Inbox, type Letter } from "./inbox.ts";
+import { MatterChain } from "./matters/chain.ts";
 import { bindSessionPerception } from "./perception/sessions/bridge.ts";
 import { Requester } from "./requester.ts";
 import { IssueReports } from "./issueReports.ts";
@@ -85,6 +86,7 @@ export class Core {
   readonly store: Store;
   readonly clock: Clock;
   readonly inbox: Inbox;
+  readonly chain = new MatterChain(this);
   readonly requester = new Requester(this);
   readonly issueReports = new IssueReports(this);
   readonly issueCompletion = new IssueCompletion(this);
@@ -251,6 +253,7 @@ export class Core {
       quotaPaused: () => this.loop.quotaPaused,
       announce: text => { this.record("system", text, "程序"); this.changed(); },
       tell: (text, key) => { if (this.packages.includes(pack)) this.deliver({ who: "feed", name: pack.page?.name ?? pack.id, channel: "程序", body: text, key }); },
+      chatEvent: fact => !this.dead && this.packages.includes(pack) && fact.source === pack.id && this.chain.receive(fact),
       observe: records => { if (!this.dead && this.packages.includes(pack)) { this.store.tx(() => this.watches.receive(records)); this.changed(); } },
       sessionStopped: key => { if (!this.dead && this.packages.includes(pack)) this.sessionTasks?.nudge(key); },
       changed: () => this.changed(),
@@ -301,7 +304,8 @@ export class Core {
     if (this.dead) return;
     if (letter.who === "owner") throw new Error("只有主人的入口能标成主人");
     this.store.tx(() => {
-      this.inbox.put(letter, this.sorting.takes(letter));
+      const id = this.inbox.put(letter, this.sorting.takes(letter));
+      if (id && letter.sourceRefs) this.chain.associate(id, letter.sourceRefs);
       if (letter.observed?.length) this.watches.receive(letter.observed);
     });
     this.changed();

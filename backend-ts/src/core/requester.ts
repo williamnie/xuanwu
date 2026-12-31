@@ -38,16 +38,20 @@ export class Requester {
   /** 过关以后可能隔很久才开工，记下实际交动作时的来源。 */
   bindTurn(turn: Turn) {
     const origin = this.incoming(turn) ?? this.one(turn)?.origin;
+    if (origin) this.core.chain.bind(origin, "turn", turn.id);
     if (origin && !this.mark("turn:" + turn.id)) this.remember("turn:" + turn.id, String(origin.id), turn.id);
   }
   bindTodo(id: number, turn: Turn) {
     const origin = this.incoming(turn) ?? this.one(turn)?.origin;
+    if (origin) this.core.chain.bind(origin, "todo", id);
     if (origin) this.remember("T" + id, String(origin.id), turn.id);
   }
   bindJob(id: number, from: { turn?: number; requestTurn?: number; priorJob?: string }) {
     if (!from.turn) return;
     // 主人点名续做、补验时，原任务由交付模块核实会话、版本和目标后传入。
     const original = this.mark("turn:" + (from.requestTurn ?? from.turn)) ?? (from.priorJob && this.mark(from.priorJob));
+    const mail = this.original(original || undefined);
+    if (mail) this.core.chain.bind(mail, "job", id);
     if (original) this.remember("J" + id, original, from.turn);
   }
   matches(job: number, turn: Turn) {

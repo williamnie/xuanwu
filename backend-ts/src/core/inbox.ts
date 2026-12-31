@@ -19,6 +19,7 @@ export interface Letter {
   ownerDevice?: string;
   /** 插件从原始消息提取的引用，独立于普通收件箱的正文和分拣。 */
   observed?: WatchRecord[];
+  sourceRefs?: readonly import("./matters/contracts.ts").Evidence[];
 }
 export interface Mail extends Row {
   id: number; who: Who; name: string; channel: string; body: string; note: string | null;

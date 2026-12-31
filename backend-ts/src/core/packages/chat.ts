@@ -1,3 +1,4 @@
+import { chatRelay } from "../perception/chat/relay.ts";
 import { chinese, fixed } from "../words.ts";
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
@@ -153,6 +154,10 @@ export function chatPackage(options: Options): Package {
   const tierOf = (chat: Chat, sender = "", said = "") => get<{ tier: string }>("select tier from tiers where (kind='chat' and key=?) or (kind='person' and key=?) order by kind limit 1", chat.key, sender)?.tier
     ?? (plugin === "dingtalk" && isSystemAccountChat(chat.type, chat.label, said) ? "excluded" : "");
   const allowedWatch = (chat: Chat) => !muted(chat) && tierOf(chat) !== "excluded";
+  const relay = chatRelay(db, plugin, () => watchAccount, (id, sender, label) => {
+    const c = get<Chat>("select * from chats where id=?", id);
+    return !!c && !muted(c) && !["excluded", "context_only"].includes(tierOf(c, sender, label));
+  });
   const actorOf = (account: string, sender: string) => sourceKeyOf(`${plugin}-person`, account, sender);
   function observedLine(line: SourceEventLine, chat: Chat, account: string): WatchRecord | undefined {
     if (line.is_self || line.truncated || line.hints.truncated || /^name:/.test(line.sender.key) ||
@@ -243,7 +248,9 @@ export function chatPackage(options: Options): Package {
       on conflict(source) do update set chat=excluded.chat, sender=excluded.sender, name=excluded.name, mine=excluded.mine,
       body=excluded.body, at=excluded.at, files=excluded.files, call=excluded.call, given=excluded.given where messages.given=?`, chat.id, line.id, sender, mine ? "" : nameOf(sender, line.sender.name), mine, line.text, at,
       JSON.stringify((line.attachments ?? []).map(file => ({ ...file, name: clean(file.name, 60) }))), called, given, HISTORY_ONLY);
-    // 他 @ 完接着补的一句也等一等，一起送。
+    if (fresh && !["excluded", "context_only"].includes(tier) && relay.record(line, chat, clock.now()) && waits) {
+      clearTimeout(timers.get(chat.id)?.timer); timers.delete(chat.id); hand(chat.id); return;
+    }
     if (waits || get("select 1 from messages where chat=? and given=0 and call>0 and sender=?", chat.id, sender)) settle(chat);
   }
   /** 主人的号发出来的，是不是玄武刚替他发的那句。 */
@@ -278,14 +285,14 @@ export function chatPackage(options: Options): Package {
       const files = words.flatMap(filesIn);
       const others = chat.type === "group" ? get<{ n: number }>("select count(*) n from messages where chat=? and at>? and at<=? and not (sender=? and at>=?)", id, Math.max(chat.told_at, last.at - DAY), last.at, sender, first.at)!.n : 0;
       deliver({
-        who: "other", name: last.name, sender: sender.startsWith("name:") ? undefined : `${plugin}:${sender}`, channel: channelOf(chat), saidAt: last.at, key: `${plugin}:${last.source}`,
+        sourceRefs: relay.refs(words), who: "other", name: last.name, sender: sender.startsWith("name:") ? undefined : `${plugin}:${sender}`, channel: channelOf(chat), saidAt: last.at, key: `${plugin}:${last.source}`,
         body: words.length > 1 ? words.map(row => `${hm(row.at)} ${row.body}`).join("\n") : last.body,
         note: [chat.type !== "group" ? "" : words.some(row => row.call === 1) ? "群里@了主人" : "没有@主人，主人说过这个群要看", quote ? `${replies.at(-1)!.at >= last.at ? "主人看到后自己已经回了他（是说给对方听的）" : "主人自己在这里也说了话，是说给对方听的"}：${quote}` : "", files.length ? `带了附件，要看用 ${plugin}_file 取：${files.join("、")}` : "",
           others ? `这个群里还有 ${others} 条别的消息，要看用 ${plugin}_read 翻` : ""].filter(Boolean).join("；") || undefined,
       });
     }
     if (!calls.length && own.length && chat.told_at > clock.now() - FOLLOW) {
-      deliver({ who: "feed", spoken: true, name, channel: channelOf(chat), saidAt: own.at(-1)!.at, key: `${plugin}:${own.at(-1)!.source}`, body: `主人自己说：${own.map(row => row.body).join("\n")}`, note: `主人在${name}里${chat.type === "direct" ? `跟${titleOf(chat)}` : "群里"}说的，是说给对方听的，不是给你的吩咐` });
+      deliver({ sourceRefs: relay.refs(own), who: "feed", spoken: true, name, channel: channelOf(chat), saidAt: own.at(-1)!.at, key: `${plugin}:${own.at(-1)!.source}`, body: `主人自己说：${own.map(row => row.body).join("\n")}`, note: `主人在${name}里${chat.type === "direct" ? `跟${titleOf(chat)}` : "群里"}说的，是说给对方听的，不是给你的吩咐` });
     }
     // 先送后划掉：中间断电最多重一封，不会丢。
     for (const row of rows) run("update messages set given=1 where id=?", row.id);
@@ -536,7 +543,8 @@ export function chatPackage(options: Options): Package {
 
   return {
     id: plugin,
-    open(host) { changed = host.changed; observe = host.observe; },
+    open(host) { changed = host.changed; observe = host.observe; relay.connect(host); },
+    matterText: relay.text,
     watchSources, person,
     actions: [send as Action, ...looks, ...(plugin === "dingtalk" ? [dingtalkDocs(options.work)] : [])],
     now: () => ({ label: name, rows: [state] }),
@@ -559,7 +567,7 @@ export function chatPackage(options: Options): Package {
         event: (line, account) => { watchAccount = account; take(line, "live", 0, account); beat(); },
         label: (key, label) => { run("update chats set label=? where key=?", clean(label), key); },
         up: account => {
-          watchAccount = account;
+          watchAccount = account; if (account) relay.recover(account, clock.now());
           if (connected) return;
           connected = true; state = "连着"; beat(); changed?.();
           if (told) deliver?.({ who: "feed", name, channel: name, body: `${name}连上了，收发都好了，之前说的没连上不算数了。` });
