@@ -8,8 +8,9 @@ import { filesOf } from "./attachments.ts";
 import { BrainContext, type ContextStatus } from "./context/brain.ts";
 import { tooLong } from "./context/guard.ts";
 import { ownerProgress } from "./context/progress.ts";
+import { heldMails, hold, release } from "./context/held.ts";
 import { LETTER } from "./context/projection.ts";
-import { DAY, MINUTE } from "./clock.ts";
+import { MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
 import type { Letter, Mail } from "./inbox.ts";
 import type { Brain } from "./model.ts";
@@ -122,7 +123,7 @@ export class Loop {
     while (!this.core.dead) {
       if (this.paused && this.paused === this.core.options.brain && this.paused.quotaPaused?.()) return;
       this.paused = undefined;
-      this.release();
+      release(this.core, this.core.options.brain);
       if (this.retryAt > this.core.clock.now()) return;
       const mails = this.core.inbox.next();
       if (!mails.length) return;
@@ -237,21 +238,26 @@ export class Loop {
     return this.lastCard() > lastCard || !!this.core.store.get("select 1 from conversation where turn=? and how='proactive'", turn.id);
   }
 
-  /** 收到最紧也装不下，再试多少次都一样。信留着，换了模型再办，不算模型出错，也不换会话。 */
+  /** 收到最紧也装不下，再试多少次都一样。信留着，换了模型或主人点重试再办，不算模型出错，也不换会话。 */
   private tooBig(turn: Turn, ids: number[]): void {
     const { core } = this;
-    core.store.run(`update inbox set state='scheduled', said_at=? where id in (${ids.join(",")}) and state='taken'`, core.clock.now() + DAY);
-    this.held = { ids: [...this.held?.ids ?? [], ...ids], brain: core.options.brain };
     core.journal.add("model_error", { turn: turn.id, status: "context", text: "装不下" });
-    if (turn.from === "owner") core.record("system", core.language === "en"
-      ? "This model can’t hold even this one message plus my instructions. I kept your message. Pick a model with a larger context in “Model” and I’ll continue."
-      : "这个模型太小，连这一条加上我的说明都装不下。话我收着了，在“模型”里换一个能装更多的，我就接着办。", turn.channel);
+    // 夜里收尾只是换会话前记一记，留着它就再也换不了。
+    if (turn.mails.some(mail => mail.key?.startsWith(TIDY))) { core.inbox.done(ids); this.fresh(); return; }
+    const told = heldMails(core).some(mail => mail.who !== "owner"), en = core.language === "en";
+    hold(core, ids, this.sessionBrain ?? core.options.brain);
+    if (turn.from === "owner") core.record("system", en
+      ? "This model can’t hold even this one message plus my instructions. I kept your message, and anything counting down stays on hold because I haven’t read it. Pick a model with a larger context in “Model” and I’ll continue."
+      : "这个模型太小，连这一条加上我的说明都装不下。话我收着了，还没看，正在倒数的动作也先按住。在“模型”里换一个能装更多的，我就接着办。", turn.channel);
+    else if (!told) core.record("system", en
+      ? `This model can’t hold a message from ${turn.name}, so I haven’t handled it. I kept it. Pick a model with a larger context in “Model” and I’ll continue.`
+      : `${turn.name} 来的一封信，这个模型装不下，我还没办，先收着了。在“模型”里换一个能装更多的，我就接着办。`, "程序");
   }
-  private held?: { ids: number[]; brain: Brain };
-  private release(): void {
-    if (!this.held || this.held.brain === this.core.options.brain) return;
-    this.core.store.run(`update inbox set state='new' where state='scheduled' and id in (${this.held.ids.join(",")})`);
-    this.held = undefined;
+  /** 主人点了重试：装不下的那些再试一次。返回放回去几封。 */
+  retryHeld(): number {
+    const back = release(this.core, this.core.options.brain, true);
+    if (back) this.kick();
+    return back;
   }
 
   private modelFailed(turn: Turn, why: string): void {

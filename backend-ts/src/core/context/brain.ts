@@ -158,7 +158,7 @@ export class BrainContext {
       messages: made.messages,
       sent: () => {
         this.last = step;
-        // 真的要送出去的才算看过，估算和重拼的不算。
+        // 模型真收到的才算看过，估算和重拼的不算。
         const seen = new Set(made.shown.flatMap(mailsOf));
         if (turn && !core.dead) core.inbox.read(turn.mails.map(mail => mail.id).filter(id => seen.has(id)));
       },

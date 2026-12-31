@@ -2,7 +2,7 @@ import { type Api, type AssistantMessage, type AssistantMessageEvent, isContextO
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
 type Send = AgentSession["agent"]["streamFunction"];
-/** 这一步要发的整份。压不下来就没有。 */
+/** 这一步要发的整份，压不下来就没有。模型有了回音才叫 sent。 */
 export interface Fitted { messages: Message[]; sent(): void; answered(message: AssistantMessage): void }
 
 export const REFUSED = "context_refused";
@@ -22,16 +22,20 @@ export function guarded(inner: Send, fit: (given: readonly Message[], options: S
       for (const tighter of [false, true]) {
         const fitted = fit(context.messages, options, tighter);
         options?.signal?.throwIfAborted();
-        fitted.sent();
         // 真有字或者叫了工具才算开口，之前的先攒着。开过口的不重来，免得说两遍。
         let waiting: AssistantMessageEvent[] | undefined = [], again = false;
         for await (const event of await inner(model, { ...context, messages: fitted.messages } as typeof context, options)) {
           if (event.type === "error" || event.type === "done") {
             const message = event.type === "done" ? event.message : event.error;
-            if (!tighter && waiting && overflowed(message, model)) { again = true; break; }
+            if (waiting && overflowed(message, model)) {
+              if (tighter) throw new Error(refusedText("缩小后服务商还是说装不下"));
+              again = true;
+              break;
+            }
             fitted.answered(message);
           } else if (waiting && !("delta" in event && event.delta) && event.type !== "toolcall_start") { waiting.push(event); continue; }
-          if (waiting) { yield* waiting; waiting = undefined; }
+          // 模型有了回音才算真看过。断线、装不下的，信还是没看。
+          if (waiting) { if (event.type !== "error") fitted.sent(); yield* waiting; waiting = undefined; }
           yield event;
         }
         if (!again) return;
