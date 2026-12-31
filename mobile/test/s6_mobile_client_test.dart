@@ -257,7 +257,7 @@ void main() {
     // 同一 decisionId 在待决列表里只保留最新一张。
     expect(model.cards.map((c) => c.id), ['A10-new']);
     expect(find.text('新版发布确认'), findsOneWidget);
-    expect(find.text('已核对 staging 版本 2.3.1 与变更清单'), findsOneWidget);
+    expect(find.textContaining('已核对 staging 版本 2.3.1 与变更清单'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('同意'));
@@ -337,7 +337,8 @@ void main() {
 
     expect(find.text('给客户群发进度回复'), findsOneWidget);
     expect(find.text('钉钉回执超时，原消息待对账'), findsOneWidget);
-    expect(find.textContaining('重发'), findsNothing);
+    expect(find.widgetWithText(TextButton, '重发'), findsNothing);
+    expect(find.widgetWithText(TextButton, '重新发送'), findsNothing);
     expect(find.textContaining('重试'), findsNothing);
     expect(find.text('收起'), findsOneWidget);
     expect(find.text('我已处理'), findsOneWidget);

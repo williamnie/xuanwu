@@ -14,6 +14,7 @@ import '../data/thread_demo_repository.dart';
 import '../data/thread_decision_guard.dart';
 import 'composer_attachments.dart';
 import 'feed_state.dart';
+import 's6_subject_state.dart';
 import '../l10n/l10n.dart';
 
 extension ThreadCard on AppCard {
@@ -200,6 +201,20 @@ class ThreadController extends ChangeNotifier {
   }
 
   ThreadCardNotes notes(String id) => _notes.putIfAbsent(id, ThreadCardNotes.new);
+
+  /// 同一 `decisionId` 的待决卡只保留最新版本，避免多端/重复投影出现重复决定。
+  bool isSupersededDecision(AppCard card) {
+    final decisionId = cardDecisionId(card);
+    if (decisionId == null) return false;
+    for (final item in feed.items.whereType<CardItem>()) {
+      final other = item.card;
+      if (other.id == card.id || other.kind != CardKind.decide) continue;
+      if (cardDecisionId(other) != decisionId) continue;
+      if (other.updatedAtTime.isAfter(card.updatedAtTime)) return true;
+    }
+    return false;
+  }
+
   List<AppCard> get cards {
     final live = {
       for (final item in feed.items.reversed.whereType<CardItem>())
@@ -212,7 +227,25 @@ class ThreadController extends ChangeNotifier {
           item.card.id: item.card,
       ..._pinned,
     };
-    final ordered = live.values.toList();
+    final byDecision = <String, AppCard>{};
+    final ordered = <AppCard>[];
+    for (final card in live.values) {
+      final decisionId = cardDecisionId(card);
+      if (decisionId == null) {
+        ordered.add(card);
+        continue;
+      }
+      final prev = byDecision[decisionId];
+      if (prev == null || card.updatedAtTime.isAfter(prev.updatedAtTime)) {
+        byDecision[decisionId] = card;
+      }
+    }
+    for (final card in live.values) {
+      final decisionId = cardDecisionId(card);
+      if (decisionId != null && identical(byDecision[decisionId], card)) {
+        ordered.add(card);
+      }
+    }
     return [
       for (final card in ordered)
         if (!_later.contains(card.id) && !_quietLabels.contains(card.label) && !card.isTodo) card,
@@ -549,6 +582,13 @@ class ThreadController extends ChangeNotifier {
       // 丢失响应、代理超时等都没有外部送达证明。只读核对，永不自动重放。
       if (deliveryMayBeUnknown(error)) {
         unknown[card.id] = tr('m.state.thread_state.35');
+      } else if (error is HubRequestFailed && error.status == 409) {
+        // 已在其他端处理或版本已变更：直接刷新最新快照，绝不提供旧版重试发送。
+        n.failedDecision = null;
+        n.failedReason = null;
+        n.failedInstruction = null;
+        _pinned.remove(card.id);
+        await _refreshAfterConflict(card, error);
       } else {
         n.failedDecision = decision;
         n.failedReason = reason;
@@ -781,14 +821,36 @@ class ThreadController extends ChangeNotifier {
       }
     } catch (error) {
       if (_disposed) return;
-      if (error is! HubException) unresolvedRevisions[card.id] = card.updatedAt;
-      n.revisionError = unresolvedRevisions.containsKey(card.id)
-          ? tr('m.state.thread_state.51')
-          : tr('m.state.thread_state.52', {'v': userFacingError(error)});
+      if (error is HubRequestFailed && error.status == 409) {
+        await _refreshAfterConflict(card, error);
+      } else {
+        if (error is! HubException) unresolvedRevisions[card.id] = card.updatedAt;
+        n.revisionError = unresolvedRevisions.containsKey(card.id)
+            ? tr('m.state.thread_state.51')
+            : tr('m.state.thread_state.52', {'v': userFacingError(error)});
+      }
     } finally {
       if (!_disposed) {
         busyId = null;
         _changed();
+      }
+    }
+  }
+
+  Future<void> _refreshAfterConflict(AppCard card, HubRequestFailed error) async {
+    try {
+      final page = await _inspect();
+      if (_disposed) return;
+      _feed.reconcileSnapshot(page);
+      final stillThere = page.items.whereType<CardItem>().any((item) => item.card.id == card.id);
+      if (!stillThere) {
+        _setGeneralError(tr('m.s6.decision_refreshed'));
+      } else {
+        notes(card.id).error = userFacingError(error);
+      }
+    } catch (_) {
+      if (!_disposed) {
+        notes(card.id).error = userFacingError(error);
       }
     }
   }

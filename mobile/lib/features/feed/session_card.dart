@@ -8,6 +8,10 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/agent_session_state.dart';
+import '../../state/feed_state.dart';
+import '../../state/s6_subject_state.dart';
+import '../thread/s6_subject_sheets.dart';
+import '../thread/thread_controls.dart';
 import '../../l10n/l10n.dart';
 
 String sessionRelativeTime(DateTime updated, DateTime now) {
@@ -30,6 +34,9 @@ class SessionCard extends ConsumerWidget {
     final question = card.kind == CardKind.decide;
     final seen = card.sessionSeenAction;
     final command = card.resumeCommand;
+    final canCorrect = canCorrectSessionCard(card) &&
+        ref.watch(s6SubjectActionsProvider) != null &&
+        ref.watch(feedControllerProvider.select((s) => s.status.subjectsVersion)) != null;
     return XwCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -111,6 +118,14 @@ class SessionCard extends ConsumerWidget {
               ],
             ],
           ),
+          if (canCorrect)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ThreadAction(
+                tr('m.s6.session_correct_btn'),
+                () => showSessionCorrectionSheet(context, card),
+              ),
+            ),
           if (command != null) ...[
             const SizedBox(height: XwSpace.gap),
             TextButton(

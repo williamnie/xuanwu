@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../contract/app_contract.dart';
 import '../../data/hub_client.dart';
+import '../../data/s6_subject_repository.dart';
 import '../../data/thread_demo_repository.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
@@ -13,6 +14,7 @@ import '../../state/assistant_name.dart';
 import '../../state/feed_state.dart';
 import '../../state/issue_state.dart';
 import '../../state/matter_state.dart';
+import '../../state/s6_subject_state.dart';
 import '../../state/share_inbox.dart';
 import '../../state/thread_state.dart';
 import '../../state/voice_state.dart';
@@ -325,6 +327,11 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     final hasAskingSession = model.feed.items.any(
       (item) => item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.decide && !model.locallyHidden(item),
     );
+    final openUnknownCount = model.feed.status.subjectsVersion == null
+        ? 0
+        : (ref.watch(unknownActionsProvider).value ?? const <UnknownActionRow>[])
+            .where((row) => row.disposition == UnknownActionDisposition.open)
+            .length;
     return Row(
       children: [
         if (model.repo case final ThreadDemoRepository repo)
@@ -450,14 +457,34 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
           )
         else
           Tooltip(
-            message: tr('m.v04.header.view_matters'),
+            message: openUnknownCount > 0 ? tr('m.s6.unknown_tab') : tr('m.v04.header.view_matters'),
             child: InkWell(
               key: const ValueKey('header-quiet-matters'),
-              onTap: model.locked ? null : () => _openMatterDrawer(model, MatterDrawerTab.running),
+              onTap: model.locked
+                  ? null
+                  : () => _openMatterDrawer(
+                        model,
+                        openUnknownCount > 0 ? MatterDrawerTab.checking : MatterDrawerTab.running,
+                      ),
               borderRadius: BorderRadius.circular(XwRadius.pill),
               child: SizedBox.square(
                 dimension: XwSize.touch,
-                child: Center(child: Icon(Icons.format_list_bulleted_rounded, color: p.tx3)),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Icon(Icons.format_list_bulleted_rounded, color: p.tx3),
+                    if (openUnknownCount > 0)
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(color: p.wait, shape: BoxShape.circle),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
