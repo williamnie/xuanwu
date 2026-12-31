@@ -215,10 +215,10 @@ export function chatPackage(options: Options): Package {
     const revised = !!old && relay.newer(line, chat.id);
     if (old && old.chat !== chat.id) return;
     if (old && !revised && !(old.given === HISTORY_ONLY && fresh)) {
-      // 同一条 @ 我的，可能先从“所有群消息”那边来一次。
-      if (!called || old.call || !fresh || old.sender !== sender || old.body !== line.text) return;
-      run("update messages set call=1, given=0 where id=?", old.id);
-      return settle(chat);
+      // 关注群的点名稍后才到时只更新受众，不重复分拣。
+      if (!called || !fresh || old.sender !== sender || old.body !== line.text) return;
+      if (old.call) return old.call === 2 && called === 1 ? run("update messages set call=1 where id=?", old.id) : undefined;
+      run("update messages set call=?, given=0 where id=?", called, old.id); return settle(chat);
     }
     // 同一发件人明确转向别人的话，不并入上一条找主人的原话。
     const toAnother = !mine && Array.isArray(line.hints.mention_keys) && line.hints.mention_keys.length && !toMe;

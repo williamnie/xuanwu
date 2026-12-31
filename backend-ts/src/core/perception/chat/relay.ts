@@ -6,20 +6,20 @@ import { MATTER_VERSION, type ChatFact, type Evidence } from "../../matters/cont
 
 type Channel = { id: number; key: string; type: string };
 type Stored = { sender: string; name: string; body: string; chat: number; mine: number; source: string; at: number };
-type Found = Stored & { call: number; type: string; revision: string; unavailable: ChatFact["unavailable"]; reply: string | null; chat_key: string; recipient: string | null; forwarded: number; origin: number | null };
+type Found = Stored & { call: number; type: string; revision: string; unavailable: ChatFact["unavailable"]; reply: string | null; indirect: number; chat_key: string; recipient: string | null; forwarded: number; origin: number | null };
 
 /** 主库只收引用。插件负责原件和首次接收时的账号、发件方向、收件人，重放不从后来的聊天猜。 */
 export function chatRelay(db: Database, source: string, account: () => string | undefined,
   allowed: (channel: number, sender: string, name: string) => boolean) {
   db.run("create table if not exists matter_sources (native text primary key,account text not null,forwarded integer not null default 0)");
   for (const [field, type] of [["recipient", "text"], ["origin", "integer"], ["revision", "text not null default '1'"],
-    ["unavailable", "text"], ["reply", "text"], ["open_id", "text"]]) {
+    ["unavailable", "text"], ["reply", "text"], ["open_id", "text"], ["indirect", "integer not null default 1"]]) {
     if (!db.query("select 1 from pragma_table_info('matter_sources') where name=?").get(field))
       db.run(`alter table matter_sources add column ${field} ${type}`);
   }
   let observe: Host["chatEvent"], report: Host["chatCoverage"], pendingFrom: Host["chatPendingFrom"];
   function read(native: string, active: string) {
-    const row = db.query(`select m.*,c.key chat_key,c.type,a.recipient,a.forwarded,a.origin,a.revision,a.unavailable,a.reply from matter_sources a join messages m on m.source=a.native
+    const row = db.query(`select m.*,c.key chat_key,c.type,a.recipient,a.forwarded,a.origin,a.revision,a.unavailable,a.reply,a.indirect from matter_sources a join messages m on m.source=a.native
       join chats c on c.id=m.chat where a.native=? and a.account=?`).get(native, active) as Found | null;
     if (!row || row.origin != null && row.origin !== row.mine || !allowed(row.chat, row.sender, row.name)) return;
     return row;
@@ -99,14 +99,16 @@ export function chatRelay(db: Database, source: string, account: () => string | 
         const same = quoted?.chat === chat.id && !quoted.unavailable && quoted.forwarded ? quoted : undefined;
         const reply: Evidence | null = same ? { source, accountKey: active, kind: "chat", nativeId: same.source, revision: same.revision } : null;
         const recipient = recipientOf(line, peers.map(p => p.sender), same?.mine === 0 ? same.sender : undefined);
+        // 引用关系照常保留。是否明确另有所指要同时留存，重放时不能只看被引用者。
+        const indirect = hints.at_all === true || (Array.isArray(hints.mention_keys) && hints.mention_keys.length > 0 && hints.mentions_self !== true);
         const rev = revisionOf(line);
         const unavailable = hints.unavailable === "deleted" ? "deleted" : null;
-        db.query(`insert into matter_sources(native,account,recipient,origin,revision,unavailable,reply,open_id)
-          select source,?,?,mine,?,?,?,? from messages where source=? and chat=? and sender=?
+        db.query(`insert into matter_sources(native,account,recipient,origin,revision,unavailable,reply,open_id,indirect)
+          select source,?,?,mine,?,?,?,?,? from messages where source=? and chat=? and sender=?
           on conflict(native) do update set revision=excluded.revision,unavailable=excluded.unavailable,
-            forwarded=0,reply=excluded.reply,recipient=excluded.recipient
+            forwarded=0,reply=excluded.reply,recipient=excluded.recipient,indirect=excluded.indirect
           where account=excluded.account and unavailable is null and (revision<>excluded.revision or excluded.unavailable is not null)`)
-          .run(active, recipient, rev, unavailable, reply ? JSON.stringify(reply) : null, typeof hints.open_id === "string" ? hints.open_id : null,
+          .run(active, recipient, rev, unavailable, reply ? JSON.stringify(reply) : null, typeof hints.open_id === "string" ? hints.open_id : null, Number(indirect),
             line.id, chat.id, line.sender.key);
       })();
       return forward(line.id, active, now);
@@ -133,7 +135,17 @@ export function chatRelay(db: Database, source: string, account: () => string | 
       const row = read(native, who);
       if (!row || row.unavailable) return;
       if (row.type === "direct") return "direct" as const;
-      return row.call || row.reply ? "addressed" as const : "group" as const;
+      // call=2 表示主人要求该群参加分拣。只有定向点名或回复主人的有效原件才能作为直接委托。
+      if (row.call === 1) return "addressed" as const;
+      if (row.reply && !row.mine && !row.indirect) {
+        let reply: Evidence;
+        try { reply = JSON.parse(row.reply) as Evidence; } catch { return "group" as const; }
+        const parent = reply?.kind === "chat" && reply.source === plugin && reply.accountKey === who
+          ? read(reply.nativeId, who) : undefined;
+        if (parent?.chat === row.chat && parent.mine === 1 && parent.forwarded && !parent.unavailable &&
+            parent.revision === reply.revision && parent.at <= row.at) return "addressed" as const;
+      }
+      return "group" as const;
     },
     text(plugin: string, who: string, native: string) {
       if (plugin !== source || account() !== who) return;
