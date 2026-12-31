@@ -63,3 +63,13 @@ test("R17 原任务无待办也有稳定关联，只有同一原发件人和渠�
     expect(core.store.all("select * from matter_obligations")).toHaveLength(1);
   } finally { lab.dispose(); }
 });
+
+test("R46 外部来信的眼前情况不能带出其他事项和待办正文", async () => {
+  const b = await bench();
+  try {
+    b.todo(true, "隔壁私聊的项目预算");
+    const current = await b.turn("other", "你好");
+    expect(viewText(b.core, current)).not.toContain("隔壁私聊的项目预算");
+    expect(viewText(b.core, await b.turn("owner", "今天忙什么"))).toContain("隔壁私聊的项目预算");
+  } finally { b.dispose(); }
+});

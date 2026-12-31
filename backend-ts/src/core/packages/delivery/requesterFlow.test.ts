@@ -129,6 +129,11 @@ for (const path of ["直接验收", "又只读补验", "主人点名补验", "�
       const links = core.store.all("select entity_type,entity_id from matter_links where role='owner'");
       for (const kind of ["inbox","todo","turn","job","attempt","delivery","session","issue","grant"])
         expect(links.some(row => row.entity_type === kind)).toBe(true);
+      const send = core.store.get("select * from matter_sends where grant_id=2")!;
+      const plan = JSON.parse(send.plan);
+      expect(JSON.parse(core.gate.row(2).spec).matterRef).toBe(send.ref);
+      expect(plan).toMatchObject({ job: 1, deliveryId: check.deliveryId, basis: { rev: 1, matterId: expect.any(String) } });
+      expect(plan.basis.decidedSeq).toBe(plan.basis.lastSeq);
       expect(core.store.get("select progress from matter_obligations")?.progress).toBe("delivered");
       expect(core.store.get("select state from matter_outbox where purpose='draft'")?.state).toBe("awaiting");
       expect(core.store.get("select state from matters")?.state).toBe("open");
