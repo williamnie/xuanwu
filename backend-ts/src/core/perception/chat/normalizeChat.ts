@@ -48,7 +48,8 @@ function badMessage(m: SourceMessage): string | undefined {
   if (DIRECTION[m.origin] ? m.direction !== DIRECTION[m.origin] : m.direction !== "incoming" && m.direction !== "outgoing") return "消息的来源身份与方向对不上";
   if (m.unavailable !== undefined && !known(UNAVAILABLE, m.unavailable)) return "不认识消息的失效原因";
   if (m.segments !== undefined) {
-    if (!Array.isArray(m.segments) || !m.segments.every(part => isObject(part) && present(part.id) && typeof part.text === "string")) return "分句缺少编号或正文";
+    // 先展开，every 会跳过数组空位，展开后空位是 undefined，逐项都查得到。
+    if (!Array.isArray(m.segments) || ![...m.segments].every(part => isObject(part) && present(part.id) && typeof part.text === "string")) return "分句缺少编号或正文";
     if (new Set(m.segments.map(part => part.id)).size !== m.segments.length) return "分句编号重复";
   }
   const quoted = m.replyTo;
