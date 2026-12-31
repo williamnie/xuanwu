@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { snapshot } from "../backup/snapshot.ts";
 import { Store } from "../db.ts";
+import { recordFacts } from "../matters/store.ts";
 
 const tables = ["source_events", "source_offsets", "source_inbox", "matters", "matter_events",
   "matter_intents", "matter_links", "matter_obligations", "matter_relations"];
@@ -40,7 +41,7 @@ for (const old of [false, true]) test(`S0 ${old ? "旧批准库" : "空库"}和�
         const names = db.all("select name from sqlite_master where type='table'").map(row => row.name);
         expect(names).toEqual(expect.arrayContaining(tables));
         for (const table of tables) db.all(`select rowid from ${table}`);
-        expect(db.get("select version from matter_schema")).toEqual({ version: 1 });
+        expect(db.get("select version from matter_schema")).toEqual({ version: 2 });
         if (!i) db.insert("matters", { id: "M1", goal: "DEV sk-pretend-only-9237184334567", updated_at: 1 });
         expect(db.all("select id,goal,rev,last_seq from matters")).toEqual([
           { id: "M1", goal: i < 2 ? "DEV sk-pretend-only-9237184334567" : "DEV [已隐藏]", rev: 1, last_seq: 0 },
@@ -48,4 +49,40 @@ for (const old of [false, true]) test(`S0 ${old ? "旧批准库" : "空库"}和�
       } finally { db.close(); }
     }
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("从事项库 v1 补齐去重依据，保留不连续的来源编号、原信关联及处理状态", () => {
+  const dir = mkdtempSync(join(tmpdir(), "matter-v1-")), file = join(dir, "xuanwu.db");
+  try {
+    const old = new Database(file, { create: true });
+    try {
+      old.run(`
+        create table matter_schema(id integer primary key, version integer not null);
+        insert into matter_schema values(1,1);
+        create table source_events (
+          id integer primary key, source text, account_key text, kind text, native_id text, revision text,
+          actor_key text, chat_key text, origin text, direction text, recipient_key text,
+          occurred_at integer, received_at integer, ref text, unavailable text, analysis text,
+          unique(source,account_key,kind,native_id,revision)
+        );
+        insert into source_events values(7,'fixture','A','chat','m1','1','P1','C1','other','incoming','A',1,2,'ref:1',null,'ignored');
+        insert into source_events values(19,'fixture','A','chat','m2','1','P1','C1','other','incoming','A',3,4,'ref:2',null,'pending');
+        create table source_inbox(source_id integer references source_events(id), inbox_id integer, primary key(source_id,inbox_id));
+        insert into source_inbox values(7,11),(19,11);
+      `);
+    } finally { old.close(); }
+    for (let i = 0; i < 2; i++) {
+      const db = new Store(file);
+      try {
+        expect(db.get("select version from matter_schema")).toEqual({ version: 2 });
+        expect(db.all("pragma foreign_key_check")).toEqual([]);
+        const fact = { v: 1, source: "fixture", accountKey: "A", kind: "chat", nativeId: "m1", revision: "1",
+          actorKey: "P1", chatKey: "C1", origin: "other", direction: "incoming", recipientKey: "A",
+          occurredAt: 1, receivedAt: 5, ref: "ref:1", text: "收到" } as const;
+        expect(recordFacts(db, [fact, { ...fact, nativeId: "m2", ref: "ref:2", occurredAt: 3 }])).toEqual([7, 19]);
+        expect(db.all(`select s.id,s.analysis from source_events s join source_inbox i on s.id=i.source_id
+          where i.inbox_id=11 order by s.id`)).toEqual([{ id: 7, analysis: "ignored" }, { id: 19, analysis: "pending" }]);
+      } finally { db.close(); }
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -19,6 +19,14 @@ function start() {
   db = new Store(join(dir, "xuanwu.db"));
   return dir;
 }
+function restore(dir: string) {
+  snapshot({ dir, home }, notified.receivedAt);
+  db.close();
+  const restored = Bun.spawnSync([process.execPath, "--no-env-file", "run", join(import.meta.dir, "../backup/restore.ts"), "--dir", dir],
+    { env: { HOME: home, PATH: process.env.PATH } });
+  expect(restored.exitCode).toBe(0);
+  db = new Store(join(dir, "xuanwu.db"));
+}
 afterEach(() => {
   if (home) { db.close(); rmSync(home, { recursive: true, force: true }); home = ""; }
 });
@@ -85,14 +93,7 @@ test("R14 重启、恢复后重复投递，序号、关联、未决和已处理�
     expect(sources).toHaveLength(7);
     expect(JSON.stringify(sources)).not.toContain("收到，晚点给你");
     expect(db.all("select * from grants")).toEqual([]);
-    if (!pass) {
-      snapshot({ dir, home }, notified.receivedAt);
-      db.close();
-      const restored = Bun.spawnSync([process.execPath, "--no-env-file", "run", join(import.meta.dir, "../backup/restore.ts"), "--dir", dir],
-        { env: { HOME: home, PATH: process.env.PATH } });
-      expect(restored.exitCode).toBe(0);
-      db = new Store(join(dir, "xuanwu.db"));
-    }
+    if (!pass) restore(dir);
   }
   db.run("update matter_events set status='processed' where seq=2");
   replay();
@@ -165,3 +166,65 @@ test("不开影子写入，假钉钉照常收信，老批准能派一次活，�
     expect(x.b.core.store.all("select * from matters")).toEqual([]);
   } finally { await x.close(); }
 }, 25000);
+
+for (const conflict of ["坏事件", "游标冲突"]) test(`R14 外层捕获${conflict}并提交，只回滚失败的批次`, () => {
+  start();
+  const next: SourceOffset = { source: request.source, accountKey: request.accountKey, objectKey: "chat",
+    cursor: "p1", coveredThrough: request.occurredAt, gap: null };
+  db.tx(() => {
+    recordFacts(db, [request], { offset: { previous: null, next } });
+    const mail = db.insert("inbox", { who: "other", name: "P1", channel: "假聊天", said_at: 1, received_at: 1, body: "合批" });
+    const facts = [request, response];
+    if (conflict === "坏事件") facts.push({ ...response, nativeId: " " });
+    expect(() => recordFacts(db, facts, {
+      matter, inboxIds: [mail], offset: { previous: conflict === "坏事件" ? next : null, next: { ...next, cursor: "p2" } },
+    })).toThrow();
+    recordFacts(db, [approval]);
+  });
+  expect(db.all("select native_id,analysis from source_events order by id")).toEqual([
+    { native_id: "e1", analysis: "pending" }, { native_id: "g1", analysis: "pending" },
+  ]);
+  expect(db.all("select cursor from source_offsets")).toEqual([{ cursor: "p1" }]);
+  expect(db.all("select * from inbox")).toHaveLength(1);
+  for (const table of ["source_inbox", "matters", "matter_events"]) expect(db.all(`select * from ${table}`)).toEqual([]);
+});
+
+test("同键换原件不能把新引用挂在旧来源上，拒绝后原件仍能归属", () => {
+  start();
+  const ids = recordFacts(db, [request]);
+  expect(() => recordFacts(db, [{ ...request, ref: "fake-dws:other" }], { matter })).toThrow();
+  expect(db.all("select ref,analysis from source_events")).toEqual([{ ref: request.ref, analysis: "pending" }]);
+  expect(db.all("select * from matter_events")).toEqual([]);
+  expect(recordFacts(db, [duplicate], { matter })).toEqual(ids);
+  expect(db.all("select source_id,basis_ref from matter_events")).toEqual([{ source_id: ids[0], basis_ref: request.ref }]);
+});
+
+for (const multiple of [false, true]) test(`R14 来源编号和修订脱敏${multiple ? "后重名" : ""}，恢复重放仍命中各自的原件`, () => {
+  const dir = start();
+  const a = "sk-pretend-only-9237184334567", b = "sk-pretend-only-9237184334568";
+  const facts = [{ ...request, nativeId: a, revision: a }];
+  if (multiple) facts.push({ ...request, nativeId: b, revision: a }, { ...request, nativeId: a, revision: b });
+  const ids = recordFacts(db, facts, { matter });
+  expect(new Set(ids).size).toBe(facts.length);
+  db.run("update matter_events set status='processed' where seq=1");
+  const pending = () => db.all("select seq,source_id,status from matter_events order by seq");
+  const before = pending();
+  restore(dir);
+  const rows = db.all("select native_id,revision from source_events");
+  expect(rows).toEqual(facts.map(() => ({ native_id: "[已隐藏]", revision: "[已隐藏]" })));
+  expect(recordFacts(db, facts, { matter })).toEqual(ids);
+  expect(db.all("select id from source_events")).toHaveLength(facts.length);
+  expect(pending()).toEqual(before);
+  expect(db.get("select last_seq from matters")?.last_seq).toBe(facts.length);
+});
+
+test("引用也含脱敏编号时，恢复后按原引用核对，归属仍使用库内同一份脱敏引用", () => {
+  const dir = start();
+  const fact = { ...request, nativeId: "sk-pretend-only-9237184334567", ref: "fake-dws:sk-pretend-only-9237184334567" };
+  const ids = recordFacts(db, [fact]);
+  restore(dir);
+  expect(() => recordFacts(db, [{ ...fact, ref: "fake-dws:sk-pretend-only-9237184334568" }], { matter })).toThrow();
+  expect(recordFacts(db, [fact], { matter })).toEqual(ids);
+  expect(db.all("select s.ref,e.basis_ref from matter_events e join source_events s on s.id=e.source_id"))
+    .toEqual([{ ref: "fake-dws:[已隐藏]", basis_ref: "fake-dws:[已隐藏]" }]);
+});
