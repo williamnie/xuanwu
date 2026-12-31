@@ -10,6 +10,7 @@ import '../../design/theme.dart';
 import '../../design/fact_value.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../state/s6_subject_state.dart';
 import '../../state/thread_state.dart';
 import 'thread_controls.dart';
 import '../../state/assistant_name.dart';
@@ -365,8 +366,16 @@ class _ThreadDockState extends State<ThreadDock> {
                             ],
                           ),
                         ),
+                      if (cardEvidenceSummary(card) case final summary?) ...[
+                        const SizedBox(height: 6),
+                        FactValue(
+                          label: tr('m.s6.evidence_summary'),
+                          value: summary,
+                          style: xwText(XwText.sub, color: p.tx2),
+                        ),
+                      ],
                       for (final fact in card.facts ?? const <Fact>[])
-                        if (!const {'short_title', 'receipt', 'scope', 'destination', 'due'}.contains(fact.key) &&
+                        if (!const {'short_title', 'receipt', 'scope', 'destination', 'due', 'decision_id', 'decisionId', 'evidence_summary', 'evidenceSummary'}.contains(fact.key) &&
                             !const {'短标题', '回执', '范围', '去向', '截止'}.contains(fact.label))
                           FactValue(label: fact.label, value: fact.value, style: xwText(XwText.sub, color: p.tx2)),
                       if (card.choices case final choices? when !card.isSpoken)

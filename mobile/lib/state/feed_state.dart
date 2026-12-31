@@ -307,6 +307,12 @@ class FeedController extends Notifier<FeedState> {
     }
   }
 
+  /// 跨端 409 冲突后用最新快照替换信息流，清除已被其他设备处理掉的旧卡并补入新版。
+  void reconcileSnapshot(FeedPage page) {
+    final items = [...page.items]..sort(compareFeedItems);
+    state = state.copyWith(items: _latestBriefOnly(items), status: page.status, error: state.error);
+  }
+
   void removeAcknowledgedCard(CardItem item) {
     final existing = state.items.whereType<CardItem>().where((i) => i.id == item.id).firstOrNull;
     if (existing != null && existing.card.kind == item.card.kind && existing.card.id == item.card.id &&

@@ -13,10 +13,12 @@ import '../../design/widgets.dart';
 import '../../state/feed_state.dart';
 import '../../state/matter_state.dart';
 import '../../state/queued_work.dart';
+import '../../state/s6_subject_state.dart';
 import '../../state/thread_state.dart';
 import '../feed/brief_card.dart';
 import '../session/subject_review_sheet.dart';
 import '../feed/session_card.dart' show sessionRelativeTime;
+import 's6_subject_sheets.dart';
 import 'thread_controls.dart';
 import 'thread_dock.dart';
 import '../../state/assistant_name.dart';
@@ -137,7 +139,10 @@ List<_FlowRow> _streamRows(
 ) {
   final rawEntries = <(Object, DateTime)>[];
   for (final item in model.feed.items) {
-    if (model.locallyHidden(item) || (item is CardItem && item.card.isCountdown)) continue;
+    if (model.locallyHidden(item) ||
+        (item is CardItem && (item.card.isCountdown || model.isSupersededDecision(item.card)))) {
+      continue;
+    }
     final at = item.atTime.toLocal();
     if (item is CardItem && item.card.kind == CardKind.decide && !item.card.isAgentSession) {
       final first = firstSeenAt.putIfAbsent(item.card.id, () => at);
@@ -507,6 +512,11 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
   Widget _work(CardItem item) {
     final model = widget.model;
     final card = item.card;
+    final canCorrect = model.feed.status.subjectsVersion != null &&
+        canCorrectSessionCard(card) &&
+        ref.watch(s6SubjectActionsProvider) != null &&
+        model.online &&
+        !model.locked;
     return _WorkRow(
       card: card,
       expanded: widget.expanded.contains(card.id),
@@ -517,6 +527,13 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
           : null,
       onToggle: () => widget.onToggle?.call(card.id),
       onDismiss: model.mayDismiss(item) && model.online && !model.locked ? () => model.dismiss(item) : null,
+      onCorrectSession: canCorrect
+          ? () => showSessionCorrectionSheet(
+                context,
+                card,
+                onCorrected: () => ref.read(feedControllerProvider.notifier).removeAcknowledgedCard(item),
+              )
+          : null,
     );
   }
 
@@ -597,6 +614,7 @@ class _WorkRow extends StatelessWidget {
     required this.expanded, required this.now, required this.onFollowup, this.onDeployment,
     required this.onToggle,
     this.onDismiss,
+    this.onCorrectSession,
   });
   final AppCard card;
   final DateTime now;
@@ -605,6 +623,7 @@ class _WorkRow extends StatelessWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback? onDismiss;
+  final VoidCallback? onCorrectSession;
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
@@ -708,15 +727,18 @@ class _WorkRow extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Row(
+            Wrap(
+              spacing: XwSpace.gap,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 XwLink(
                   run: true,
                   label: tr('m.common.reply'),
                   onTap: () => context.push('$sessionPath?reply=1'),
                 ),
-                const SizedBox(width: XwSpace.gap),
                 ThreadAction(tr('m.features.thread.thread_flow.17'), onDismiss),
+                if (onCorrectSession != null)
+                  ThreadAction(tr('m.s6.session_correct_btn'), onCorrectSession),
               ],
             ),
           ],
@@ -838,7 +860,14 @@ class _WorkRow extends StatelessWidget {
                 for (final mode in [SessionAction.watch, SessionAction.takeover])
                   XwLink(run: true, label: tr('m.subject_review.${mode.name}'),
                     onTap: () => showSubjectReview(context, card.subject.id, initial: mode)),
-              ]),
+                if (onCorrectSession != null)
+                  ThreadAction(tr('m.s6.session_correct_btn'), onCorrectSession),
+              ])
+            else if (onCorrectSession != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ThreadAction(tr('m.s6.session_correct_btn'), onCorrectSession),
+              ),
             if (run != null || card.isAgentSession)
               XwLink(
                 run: true,

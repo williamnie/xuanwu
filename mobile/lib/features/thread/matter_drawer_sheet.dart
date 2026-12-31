@@ -4,21 +4,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../contract/app_contract.dart';
 import '../../data/hub_client.dart';
+import '../../data/s6_subject_repository.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../l10n/l10n.dart';
 import '../../state/matter_state.dart';
 import '../../state/issue_state.dart';
+import '../../state/s6_subject_state.dart';
 import '../../state/thread_state.dart';
 import '../../state/todo_state.dart';
 import '../feed/card_view.dart';
 import '../feed/swipe_card.dart';
+import 's6_subject_sheets.dart';
 import 'thread_controls.dart';
 import 'thread_dock.dart';
 import 'todo_sheet.dart';
 
-enum MatterDrawerTab { waiting, running, waitingOthers, done }
+enum MatterDrawerTab { waiting, checking, running, waitingOthers, done }
 
 /// 0-Tab 单流顶栏点击「待定 N」或清单图标拉起的事项抽屉。
 /// 使用 DraggableScrollableSheet + enableDrag，顶部手柄或内容滑到顶继续下滑均可直接顺滑关闭。
@@ -31,6 +34,10 @@ Future<String?> showMatterDrawerSheet(
   MatterDrawerTab initialTab = MatterDrawerTab.waiting,
 }) {
   ref.read(matterListControllerProvider.notifier).refresh();
+  if (model.feed.status.subjectsVersion != null) {
+    ref.invalidate(unknownActionsProvider);
+    ref.invalidate(sessionCorrectionsProvider);
+  }
   final p = context.xw;
   return showModalBottomSheet<String>(
     context: context,
@@ -106,9 +113,13 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
   Widget build(BuildContext context) {
     final p = context.xw;
     final matterState = ref.watch(matterListControllerProvider);
-    final waitingIssues = widget.model.feed.status.subjectsVersion == null
+    final hasSubjects = widget.model.feed.status.subjectsVersion != null;
+    final waitingIssues = !hasSubjects
         ? 0
         : ref.watch(issueListProvider).value?.issues.where((issue) => issue.status == IssueStatus.needsUser).length ?? 0;
+    final unknownRows = hasSubjects ? (ref.watch(unknownActionsProvider).value ?? const <UnknownActionRow>[]) : const <UnknownActionRow>[];
+    final openUnknownCount = unknownRows.where((row) => row.disposition == UnknownActionDisposition.open).length;
+    final sessionCorrections = hasSubjects ? (ref.watch(sessionCorrectionsProvider).value ?? const <SessionCorrectionRow>[]) : const <SessionCorrectionRow>[];
     return DraggableScrollableSheet(
       controller: _sheetController,
       initialChildSize: 0.86,
@@ -141,9 +152,10 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
 
             final counts = {
               MatterDrawerTab.waiting: widget.model.waiting,
+              MatterDrawerTab.checking: openUnknownCount,
               MatterDrawerTab.running: runningCards.length + openMatters.length,
               MatterDrawerTab.waitingOthers: waitingOthersMatters.length,
-              MatterDrawerTab.done: closedMatters.length + deliveredCards.length,
+              MatterDrawerTab.done: closedMatters.length + deliveredCards.length + sessionCorrections.length,
             };
 
             return Column(
@@ -226,6 +238,10 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
                     children: [
                       _segPill(p, MatterDrawerTab.waiting, tr('m.v04.drawer.seg_waiting'), counts[MatterDrawerTab.waiting]!),
                       const SizedBox(width: 8),
+                      if (unknownRows.isNotEmpty || _tab == MatterDrawerTab.checking) ...[
+                        _segPill(p, MatterDrawerTab.checking, tr('m.s6.unknown_tab'), counts[MatterDrawerTab.checking]!),
+                        const SizedBox(width: 8),
+                      ],
                       _segPill(p, MatterDrawerTab.running, tr('m.v04.drawer.seg_running'), counts[MatterDrawerTab.running]!),
                       const SizedBox(width: 8),
                       if (matterState.supported) ...[
@@ -244,11 +260,13 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
                     scrollController,
                     waitingCards: waitingCards,
                     waitingIssues: waitingIssues,
+                    unknownRows: unknownRows,
                     runningCards: runningCards,
                     openMatters: openMatters,
                     waitingOthersMatters: waitingOthersMatters,
                     closedMatters: closedMatters,
                     deliveredCards: deliveredCards,
+                    sessionCorrections: sessionCorrections,
                   ),
                 ),
               ],
@@ -292,11 +310,13 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
     ScrollController scrollController, {
     required List<AppCard> waitingCards,
     required int waitingIssues,
+    required List<UnknownActionRow> unknownRows,
     required List<AppCard> runningCards,
     required List<AppMatterSummary> openMatters,
     required List<AppMatterSummary> waitingOthersMatters,
     required List<AppMatterSummary> closedMatters,
     required List<AppCard> deliveredCards,
+    required List<SessionCorrectionRow> sessionCorrections,
   }) {
     final p = context.xw;
     Widget empty(String text) => ListView(
@@ -400,6 +420,10 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
       );
     }
 
+    if (_tab == MatterDrawerTab.checking) {
+      return UnknownActionsTabView(scrollController: scrollController, rows: unknownRows);
+    }
+
     if (_tab == MatterDrawerTab.running) {
       if (runningCards.isEmpty && openMatters.isEmpty) {
         return empty(tr('m.v04.drawer.empty_running'));
@@ -436,7 +460,7 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
       );
     }
 
-    if (closedMatters.isEmpty && deliveredCards.isEmpty) {
+    if (closedMatters.isEmpty && deliveredCards.isEmpty && sessionCorrections.isEmpty) {
       return empty(tr('m.v04.drawer.empty_done'));
     }
     return ListView(
@@ -456,6 +480,7 @@ class _MatterDrawerContainerState extends ConsumerState<_MatterDrawerContainer> 
           _MatterSummaryCard(matter: matter),
           const SizedBox(height: XwSpace.gap),
         ],
+        if (sessionCorrections.isNotEmpty) SessionCorrectionsSection(rows: sessionCorrections),
       ],
     );
   }
