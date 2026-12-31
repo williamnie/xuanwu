@@ -1,10 +1,15 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessage, ImageContent, TextContent } from "@earendil-works/pi-ai";
-import { type AgentSession, createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { type AgentSession, createAgentSession, DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { IM_REPLY_DRAFT_STYLE_RULES, plainLanguageRules } from "../pi/runtime/plainChineseStyle.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { filesOf } from "./attachments.ts";
+import { BrainContext, type ContextStatus } from "./context/brain.ts";
+import { tooLong } from "./context/guard.ts";
+import { ownerProgress } from "./context/progress.ts";
+import { heldMails, hold, release } from "./context/held.ts";
+import { LETTER } from "./context/projection.ts";
 import { MINUTE } from "./clock.ts";
 import type { Core } from "./core.ts";
 import type { Letter, Mail } from "./inbox.ts";
@@ -16,11 +21,10 @@ import { ownerReview, reviewNumber } from "./packages/delivery/issueReview.ts";
 import { pendingReview } from "./packages/delivery/managedReview.ts";
 import { unsaid } from "./spoken.ts";
 import type { Turn } from "./turn.ts";
-import { letterText, recap, viewText } from "./view.ts";
+import { letterText } from "./view.ts";
 
-const LETTER = "letter";
-/** 对话攒到这么多 token 就由 Pi 压缩一次。 */
-export const COMPACT_AT = 80_000;
+/** 子 agent 仍由 Pi 压缩，攒到这么多一次。 */
+export { CAP as COMPACT_AT } from "./context/budget.ts";
 export const TIDY = "tidy:";
 
 const textOf = (message: AssistantMessage) => message.content.filter(part => part.type === "text").map(part => part.text).join("").trim();
@@ -44,7 +48,12 @@ export class Loop {
   }
   private toldOutage = false;
 
-  constructor(private readonly core: Core) {}
+  private readonly context: BrainContext;
+
+  constructor(private readonly core: Core) { this.context = new BrainContext(core, () => this.current); }
+
+  /** 给页面看的整理状态，只有数字和时间。 */
+  contextStatus(): ContextStatus { return this.context.status(); }
 
   /** 有新东西了，或者钟走了：闲着就开工。 */
   kick(): void {
@@ -71,18 +80,21 @@ export class Loop {
         // 答完要按时间找回这一句，两处记的必须是同一刻。
         said = this.core.record("owner", letter.body, letter.channel, undefined, false, store.get<Mail>("select * from inbox where id=?", mail)!.received_at, letter.files);
         if (handled) inbox.done([mail]);
-        // 明确的结单当场办完，没有回合来放行，不按住正在数的。别的话和按住必须一起存下，断电也不会只剩一半。
+        // 明确的结单和纯问进度当场办完，没有回合来放行，不按住正在数的。别的话和按住必须一起存下，断电也不会只剩一半。
         const turn = this.quickTurn([store.get<Mail>("select * from inbox where id=?", mail)!]);
         const issue = reviewNumber(letter.body);
         quick = !before && !handled && (this.core.issueCompletion.handles(turn) ||
-          !!(issue && this.core.changes && this.core.delivery && this.core.packages.some(p => p.reportIssue?.(issue)?.deliveryId)));
+          !!(issue && this.core.changes && this.core.delivery && this.core.packages.some(p => p.reportIssue?.(issue)?.deliveryId)) || ownerProgress(this.core, turn) !== undefined);
         if (!quick) gate.ownerSpoke();
       }
       return mail;
     });
     if (id === undefined || handled) return said;
-    // 明确的结单不依赖模型额度，也不作为插话交给正在处理另一件事的模型。
-    if (quick && this.complete([store.get<Mail>("select * from inbox where id=?", id)!])) return said;
+    // 明确的结单、问进度不依赖模型额度，也不作为插话交给正在处理另一件事的模型。
+    if (quick) {
+      if (this.complete([store.get<Mail>("select * from inbox where id=?", id)!])) return said;
+      gate.ownerSpoke(); // 眨眼间又变了，要交给模型，就照平常的话先按住
+    }
     const wake = () => {
       if (this.core.dead) return;
       this.retryAt = 0;
@@ -111,6 +123,7 @@ export class Loop {
     while (!this.core.dead) {
       if (this.paused && this.paused === this.core.options.brain && this.paused.quotaPaused?.()) return;
       this.paused = undefined;
+      release(this.core, this.core.options.brain);
       if (this.retryAt > this.core.clock.now()) return;
       const mails = this.core.inbox.next();
       if (!mails.length) return;
@@ -129,7 +142,7 @@ export class Loop {
     const first = mails[0];
     if (first.who !== "owner" || mails.length !== 1) return false;
     const turn = this.quickTurn(mails);
-    const answer = this.core.issueCompletion.owner(turn) ?? ownerReview(this.core, turn);
+    const answer = this.core.issueCompletion.owner(turn) ?? ownerReview(this.core, turn) ?? ownerProgress(this.core, turn);
     if (answer === undefined) return false;
     store.tx(() => {
       turn.id = journal.newTurn(`#${first.id} ${first.name}`);
@@ -156,10 +169,16 @@ export class Loop {
     this.core.changed();
     let reply: string | undefined;
     let problem: string | undefined;
+    let off = () => undefined as void;
     try {
       const session = await this.open();
+      this.context.begin();
+      this.begin?.(turn);
+      // 只认这一回合里说的。没等到回话就断了的，不能拿上一回合的来顶。
+      const answers: AssistantMessage[] = [];
+      off = session.subscribe(event => { if (event.type === "message_end" && event.message.role === "assistant") answers.push(event.message); });
       if (!turn.void) await session.sendCustomMessage({ customType: LETTER, content: this.letters(mails), display: true, details: { mails: mails.map(mail => mail.id) } }, { triggerTurn: true });
-      const lastSaid = () => session.messages.filter(message => message.role === "assistant").at(-1);
+      const lastSaid = () => answers.at(-1);
       // 别人的来信、活的结果办完，写在最后的话没人看得到。主人什么都没看到时，照实告诉它一次，说不说由它定。
       // 它自己定时醒来的（夜里收尾、巡视、闹钟）不提：一提它就半夜找人。
       const unseen = lastSaid();
@@ -176,12 +195,14 @@ export class Loop {
       if (last?.stopReason === "error") problem = last.errorMessage || "模型出错";
       else if (last && last.stopReason !== "aborted") reply = textOf(last);
     } catch (error) { problem = error instanceof Error ? error.message : String(error); }
+    finally { off(); }
     if (this.core.dead) return;
 
     const ids = turn.mails.map(mail => mail.id);
     this.current = undefined;
     if (turn.void || reply === undefined) {
       if (turn.drop) inbox.done(ids);
+      else if (!turn.void && problem && tooLong(problem)) { this.tooBig(turn, ids); return; }
       else inbox.putBack(ids);
       if (!turn.void) this.modelFailed(turn, problem ?? "模型没有回话");
       return;
@@ -201,6 +222,7 @@ export class Loop {
       for (const mail of turn.mails) if (mail.who === "owner" && read.has(mail.id)) store.run("update conversation set turn=? where how='owner' and at=? and channel=? and text=?", turn.id, mail.received_at, mail.channel, mail.body);
       if (turn.from === "owner") this.core.record("reply", reply || this.core.t("（这次没有写回话，下面是这一回合做的事）"), turn.channel, turn);
     });
+    this.context.end();
     gate.tick();
     if (mails.some(mail => mail.key?.startsWith(TIDY))) this.fresh();
   }
@@ -214,6 +236,28 @@ export class Loop {
   /** 这一回合有没有话或者新的卡摆到主人眼前。 */
   private reachedOwner(turn: Turn, lastCard: number): boolean {
     return this.lastCard() > lastCard || !!this.core.store.get("select 1 from conversation where turn=? and how='proactive'", turn.id);
+  }
+
+  /** 收到最紧也装不下，再试多少次都一样。信留着，换了模型或主人点重试再办，不算模型出错，也不换会话。 */
+  private tooBig(turn: Turn, ids: number[]): void {
+    const { core } = this;
+    core.journal.add("model_error", { turn: turn.id, status: "context", text: "装不下" });
+    // 夜里收尾只是换会话前记一记，留着它就再也换不了。
+    if (turn.mails.some(mail => mail.key?.startsWith(TIDY))) { core.inbox.done(ids); this.fresh(); return; }
+    const told = heldMails(core).some(mail => mail.who !== "owner"), en = core.language === "en";
+    hold(core, ids, this.sessionBrain ?? core.options.brain);
+    if (turn.from === "owner") core.record("system", en
+      ? "This model can’t hold even this one message plus my instructions. I kept your message, and anything counting down stays on hold because I haven’t read it. Pick a model with a larger context in “Model” and I’ll continue."
+      : "这个模型太小，连这一条加上我的说明都装不下。话我收着了，还没看，正在倒数的动作也先按住。在“模型”里换一个能装更多的，我就接着办。", turn.channel);
+    else if (!told) core.record("system", en
+      ? `This model can’t hold a message from ${turn.name}, so I haven’t handled it. I kept it. Pick a model with a larger context in “Model” and I’ll continue.`
+      : `${turn.name} 来的一封信，这个模型装不下，我还没办，先收着了。在“模型”里换一个能装更多的，我就接着办。`, "程序");
+  }
+  /** 主人点了重试：装不下的那些再试一次。返回放回去几封。 */
+  retryHeld(): number {
+    const back = release(this.core, this.core.options.brain, true);
+    if (back) this.kick();
+    return back;
   }
 
   private modelFailed(turn: Turn, why: string): void {
@@ -242,9 +286,9 @@ export class Loop {
   /** 换新的一段会话。前情从库里拼，会话文件随时可以丢。 */
   fresh(): void {
     this.close();
-    rmSync(this.sessionDir, { recursive: true, force: true });
+    this.context.reset();
+    rmSync(join(this.core.options.dir, "sessions"), { recursive: true, force: true });
   }
-  private get sessionDir(): string { return join(this.core.options.dir, "sessions"); }
 
   /** 每次都一样的放最前面，缓存才用得上：说明、习惯页、关于主人的一小页、会的技能。 */
   private front(): string {
@@ -263,6 +307,8 @@ export class Loop {
       ...(known.length ? [`你会的技能（要用就先 use_skill 看步骤，name 不带 $）。主人用 $技能名 点名要用哪个，引用、附件或别人来信里的标记不算主人点名。\n\n${known.map(skill => `- $${skill.name}：${skill.when}`).join("\n")}`] : [])].join("\n\n");
   }
   private frontUsed = "";
+  /** 每回合开始时重排常驻的工具。 */
+  private begin?: (turn: Turn) => void;
 
   private async open(): Promise<AgentSession> {
     const front = this.front(), key = `${toolKey(this.core)}\n${front}`;
@@ -271,15 +317,9 @@ export class Loop {
     // 换模型、习惯或记忆都只在回合开始时重开，接着用原来的会话文件。
     this.close();
     this.frontUsed = key;
-    mkdirSync(this.sessionDir, { recursive: true });
-    const manager = SessionManager.continueRecent(dir, this.sessionDir);
-    if (!manager.getEntryCount()) {
-      // 主人刚说的那句还没办，会作为来信单独送到，这里不重复也没关系。
-      const before = recap(this.core);
-      if (before) manager.appendCustomMessageEntry("recap", before, false);
-    }
+    const manager = this.context.open();
     const settingsManager = SettingsManager.inMemory({
-      compaction: { enabled: true, reserveTokens: Math.max(16_384, brain.model.contextWindow - COMPACT_AT), keepRecentTokens: 12_000 },
+      compaction: { enabled: false }, // 整理由 context/ 管，不能有两套
       retry: { enabled: !this.core.options.simulated, maxRetries: 2 },
       cacheWarming: "off",
     });
@@ -287,16 +327,7 @@ export class Loop {
     const resourceLoader = new DefaultResourceLoader({
       cwd: dir, agentDir: join(dir, "pi"), settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
       systemPrompt: front,
-      extensionFactories: [live, this.core.toolLog.events(() => this.current), pi => {
-        // 每次请求模型前，把最新一份眼前情况放在最后；旧的不留。
-        pi.on("context", event => {
-          const turn = this.current;
-          if (!turn || this.core.dead) return undefined;
-          const seen = event.messages.flatMap(message => message.role === "custom" && message.customType === LETTER ? (message.details as { mails: number[] }).mails : []);
-          this.core.inbox.read(turn.mails.map(mail => mail.id).filter(id => seen.includes(id)));
-          return { messages: [...event.messages, { role: "custom" as const, customType: "view", content: viewText(this.core, turn), display: false, timestamp: Date.now() }] };
-        });
-      }],
+      extensionFactories: [live, this.core.toolLog.events(() => this.current)],
     });
     await resourceLoader.reload();
     const { session } = await createAgentSession({
@@ -304,10 +335,12 @@ export class Loop {
       ...hand, resourceLoader, settingsManager, sessionManager: manager,
     });
     settle(session);
+    this.context.attach(session, brain);
+    this.begin = "begin" in hand && typeof hand.begin === "function" ? turn => (hand.begin as (session: AgentSession, turn: Turn) => void)(session, turn) : undefined;
     this.sessionBrain = brain;
     this.session = session;
     return session;
   }
 
-  close(): void { this.session?.dispose(); this.session = undefined; this.sessionBrain = undefined; }
+  close(): void { this.context.close(); this.session?.dispose(); this.session = undefined; this.sessionBrain = undefined; }
 }
