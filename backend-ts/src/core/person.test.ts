@@ -29,10 +29,14 @@ test("职位、部门、和主人的关系、你记过的、跟他没办完的�
   await known();
   const [mail] = await c.letters(1);
   await c.until(() => core.packages.find(one => one.id === "dingtalk")!.person!({ sender: mail.sender!, named: () => false }).length);
+  const t = await b.turn("other", mail.body, { name: mail.name });
+  t.mails = [mail];
+  core.requester.bindTodo(todo, t);
+  b.end();
   const text = await about(mail);
   expect(text).toContain("来信的人：张三");
-  for (const part of ["后端工程师", "交付组", "跟主人同部门", "张三管支付这一块", `T${todo} 给支付接口加超时`]) expect(text).toContain(part);
-  for (const part of ["李四", "物流"]) expect(text).not.toContain(part);
+  for (const part of ["后端工程师", "交付组", "跟主人同部门", `T${todo} 给支付接口加超时`]) expect(text).toContain(part);
+  for (const part of ["李四", "物流", "张三管支付这一块"]) expect(text).not.toContain(part);
 });
 
 test("通讯录查一次就记着，不是每条消息都查；查不到也不耽误来信", async () => {

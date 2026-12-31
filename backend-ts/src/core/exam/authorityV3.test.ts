@@ -45,3 +45,16 @@ test("R31 有实质缺项即交主脑复核，客套结尾不应强制否决", (
   expect(actionable("hi", "Would you like to work on something?")).toBe(false);
   expect(actionable("导出", "已完成，是否顺便发给客户？")).toBe(false);
 });
+
+test("R53 两份不同交付共用收件人时，第二份普通稿不能作废已有绑定的另一份", async () => {
+  const b = await bench();
+  try {
+    const turn = await b.turn("other", "两份结果");
+    const first = { to: "张三", text: "交付 A" };
+    b.core.gate.request("send_message",first,turn,{ask:"确认 A"});
+    b.core.store.run("update grants set spec=json_set(spec,'$.matterRef','draft-first') where id=1");
+    b.core.gate.request("send_message",{ ...first,text:"交付 B" },turn,{ask:"确认 B"});
+    expect(b.state(1)).toBe("card");
+    expect(b.state(2)).toBe("card");
+  } finally { b.dispose(); }
+});

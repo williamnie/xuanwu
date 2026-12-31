@@ -213,3 +213,14 @@ test("R31 真实分拣入口只把候选交给主脑复看，复看否决不弹�
   await plug().page!.show!("");
   expect(subjectsOf(b.core).counts.waiting).toBe(0);
 });
+
+test("R32 撤销委托隐藏后原跟进保留，后续真实阻塞能再提示", async () => {
+  const x = await setup();
+  await x.refresh();
+  const [{ subjectKey, version }] = x.pending();
+  const saved = x.b.core.snoozes.correctSession(subjectKey, version, "delegate");
+  x.b.core.snoozes.correctSession(subjectKey, saved.version, "undo");
+  expect(x.b.core.store.get("select state from todos where id=?", saved.todoId!)?.state).toBe("open");
+  await x.advance("现在进度如何", "还缺你的邮件地址，必须提供才能发出。");
+  expect(x.pending()).toHaveLength(1);
+});
