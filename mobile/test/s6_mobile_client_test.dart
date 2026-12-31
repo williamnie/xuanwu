@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -73,25 +73,30 @@ AppCard _decisionCard({
   subject: SubjectRef(type: subjectType, id: subjectId),
   headline: headline,
   body: '确认动作内容',
-  facts: [
-    if (decisionId != null) Fact(key: 'decision_id', label: '决定', value: decisionId),
-    if (evidenceSummary != null) Fact(key: 'evidence_summary', label: '依据', value: evidenceSummary),
-  ],
+  decisionId: decisionId,
+  evidenceSummary: evidenceSummary,
   risk: Risk.high,
   primary: const CardAction(label: '同意', decision: Decision.approve),
   secondary: const [CardAction(label: '不做', decision: Decision.reject)],
   updatedAt: updatedAt,
 );
 
+const _session = 'session:1111111111111111111111111111111111111111111111111111111111111111';
+const _notice = 'agent_session:$_session';
+const _key = 'card:$_notice';
+const _version = '2222222222222222222222222222222222222222222222222222222222222222';
+const _priorVersion = '3333333333333333333333333333333333333333333333333333333333333333';
+
 AppCard _askingSessionCard({
-  String id = 'agent_session:codex:s1',
-  String subjectId = 'session:abc',
+  String id = _notice,
+  String subjectId = _session,
   String headline = '要不要顺便跑回归测试？',
   bool approval = false,
 }) => AppCard(
   id: id,
   kind: CardKind.decide,
   tone: CardTone.wait,
+  decisionId: 'D-session',
   label: approval ? '会话授权' : 'codex · 在问你',
   intent: approval ? 'session_approval' : null,
   subject: SubjectRef(type: SubjectType.agentSession, id: subjectId),
@@ -144,8 +149,8 @@ void main() {
           return _jsonRes({
             'rows': [
               {
-                'subjectKey': 'session:abc',
-                'version': 'v2',
+                'subjectKey': _key,
+                'version': _version,
                 'reason': 'delegate',
                 'todoId': 42,
                 'title': '修登录超时',
@@ -209,7 +214,7 @@ void main() {
     expect(posts.last['op'], 'ackUnknown');
     expect(posts.last['reason'], 'handled');
 
-    expect(await actions.correctSession('session:abc', 'v2', SessionCorrectionReason.notMine), isTrue);
+    expect(await actions.correctSession(_key, _version, SessionCorrectionReason.notMine), isTrue);
     expect(posts.last['op'], 'correctSession');
     expect(posts.last['reason'], 'notMine');
 
@@ -221,6 +226,36 @@ void main() {
       canCorrectSessionCard(_askingSessionCard(id: 'card:approval:99')),
       isFalse,
     );
+  });
+
+  test('R21 顶层决定和摘要优先，旧字段仍可读，空值不会把不同审批合为一张', () {
+    final data = _decisionCard(id: 'A1', headline: '审批', updatedAt: '2026-12-31T10:00:00Z').toJson();
+    final legacy = {
+      ...data,
+      'facts': [
+        {'key': 'decision_id', 'label': '决定', 'value': '旧编号'},
+        {'key': 'evidenceSummary', 'label': '依据', 'value': '旧摘要'},
+      ],
+    };
+    final old = AppCard.fromJson(legacy);
+    expect(cardDecisionId(old), '旧编号');
+    expect(cardEvidenceSummary(old), '旧摘要');
+    final current = AppCard.fromJson({...legacy, 'decisionId': ' A1 ', 'evidenceSummary': ' 新摘要 '});
+    expect(cardDecisionId(current), 'A1');
+    expect(cardEvidenceSummary(current), '新摘要');
+    expect(cardDecisionId(AppCard.fromJson({...data, 'decisionId': ' '})), isNull);
+  });
+
+  test('R32 只有绑定到待决定卡的普通会话提醒才显示纠正，完成、失败和旧式已读卡不提供误操作', () {
+    final original = _askingSessionCard().toJson();
+    for (final patch in [
+      {'kind': 'delivered', 'tone': 'done'},
+      {'kind': 'delivered', 'tone': 'problem'},
+      {'intent': 'confirm'},
+      {'id': 'agent_session:codex:older'},
+    ]) {
+      expect(canCorrectSessionCard(AppCard.fromJson({...original, ...patch})), isFalse);
+    }
   });
 
   testWidgets('R21：同 decisionId 去重保留新版、展示依据摘要，409 冲突自动刷新且不出现重试发送', (tester) async {
@@ -337,8 +372,8 @@ void main() {
 
     expect(find.text('给客户群发进度回复'), findsOneWidget);
     expect(find.text('钉钉回执超时，原消息待对账'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '重发'), findsNothing);
-    expect(find.widgetWithText(TextButton, '重新发送'), findsNothing);
+    expect(find.text('重发'), findsNothing);
+    expect(find.text('重新发送'), findsNothing);
     expect(find.textContaining('重试'), findsNothing);
     expect(find.text('收起'), findsOneWidget);
     expect(find.text('我已处理'), findsOneWidget);
@@ -360,15 +395,58 @@ void main() {
     expect(posts.last['reason'], 'open');
   });
 
+  for (final missing in [true, false]) {
+    testWidgets('R32 会话提醒已撤下或版本切换时不以时间补造操作凭据，缺失=$missing', (tester) async {
+      final card = _askingSessionCard();
+      final client = _mockHub((request) async {
+        expect(request.method, 'GET');
+        if (request.url.queryParameters['view'] == 'snoozeOptions') {
+          if (missing) return _jsonRes({}, 404);
+          return _jsonRes({
+            'decision': {'subjectKey': _key, 'version': _version, 'decisionId': 'D-different'},
+          });
+        }
+        return _jsonRes({'rows': []});
+      });
+      addTearDown(client.close);
+      final repo = S6SubjectRepository(client);
+      await pumpThread(
+        tester,
+        DemoFeedRepository(page: FeedPage(
+          items: [CardItem(id: card.id, at: card.updatedAt, card: card)],
+          status: const AppStatus(waiting: 1, running: 0, subjectsVersion: 'v'),
+        )),
+        overrides: [
+          voiceControllerProvider.overrideWith(SilentVoice.new),
+          ownerTodoRepositoryProvider.overrideWithValue(OwnerTodoRepository(client)),
+          s6SubjectActionsProvider.overrideWithValue(
+            S6SubjectActions(repo, ThreadDecisionGuard.forReviews(DemoFeedRepository())),
+          ),
+        ],
+      );
+      await tester.tap(find.text('忽略/处理'));
+      await tester.pumpAndSettle();
+      expect(find.text('忽略会话'), findsNothing);
+      expect(find.textContaining('请看最新的卡片'), findsOneWidget);
+    });
+  }
+
   testWidgets('R32：普通会话卡支持 5 项纠正与已结页撤销；正式审批不出现纠正入口', (tester) async {
     final posts = <Json>[];
     final corrections = <Json>[
       {
-        'subjectKey': 'session:old1',
-        'version': 'v5',
+        'subjectKey': _key,
+        'version': _priorVersion,
         'reason': 'ignore',
         'title': '临时脚本会话',
         'at': 1767175200000,
+      },
+      {
+        'subjectKey': _key,
+        'version': _version,
+        'reason': 'notMine',
+        'title': '同会话另一项',
+        'at': 1767175100000,
       },
     ];
     final client = _mockHub((request) async {
@@ -377,7 +455,7 @@ void main() {
         if (view == 'snoozeOptions') {
           return _jsonRes({
             'zone': 'Asia/Shanghai',
-            'decision': {'subjectKey': 'session:abc', 'version': 'v2'},
+            'decision': {'subjectKey': _key, 'version': _version, 'decisionId': 'D-session'},
             'choices': [],
           });
         }
@@ -387,7 +465,7 @@ void main() {
       final body = jsonDecode(utf8.decode(request.bodyBytes)) as Json;
       posts.add(body);
       if (body['op'] == 'correctSession' && body['reason'] == 'undo') {
-        corrections.removeWhere((row) => row['subjectKey'] == body['subjectKey']);
+        corrections.removeWhere((row) => row['subjectKey'] == body['subjectKey'] && row['version'] == body['version']);
       }
       return _jsonRes({
         'requestId': body['requestId'],
@@ -447,8 +525,8 @@ void main() {
     await tester.tap(find.text('交给小武'));
     await tester.pumpAndSettle();
     expect(posts.single['op'], 'correctSession');
-    expect(posts.single['subjectKey'], 'session:abc');
-    expect(posts.single['version'], 'v2');
+    expect(posts.single['subjectKey'], _key);
+    expect(posts.single['version'], _version);
     expect(posts.single['reason'], 'delegate');
 
     // 打开事项抽屉 → 「已结」查看并撤销。
@@ -459,12 +537,15 @@ void main() {
     expect(find.text('已忽略与已处理的会话'), findsOneWidget);
     expect(find.text('临时脚本会话'), findsOneWidget);
 
-    await tester.tap(find.text('撤销'));
+    expect(find.text('同会话另一项'), findsOneWidget);
+    await tester.tap(find.text('撤销').first);
     await tester.pumpAndSettle();
     expect(posts.last['op'], 'correctSession');
-    expect(posts.last['subjectKey'], 'session:old1');
+    expect(posts.last['subjectKey'], _key);
+    expect(posts.last['version'], _priorVersion);
     expect(posts.last['reason'], 'undo');
     expect(find.text('临时脚本会话'), findsNothing);
+    expect(find.text('同会话另一项'), findsOneWidget);
   });
 
   test('旧中枢缺少视图或返回 404 时，providers 静默降级为空列表不抛错', () async {
