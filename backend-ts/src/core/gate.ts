@@ -1,3 +1,4 @@
+import { recoverGrants } from "./recovery/guards.ts";
 import { chinese, type Translate } from "./words.ts";
 import { confirmedDispatch } from "./confirmedDispatch.ts";
 import { granted } from "./toolLog.ts";
@@ -10,9 +11,7 @@ import type { Inbox } from "./inbox.ts";
 import type { Journal, Receipt } from "./journal.ts";
 import { type Action, type Level, levelOf } from "./package.ts";
 import { answering, blockedByMail, byOwner, Refused, type Turn } from "./turn.ts";
-
 export type ReallyAsked = (input: { said: string; before: string; action: string; at: number }) => Promise<boolean>;
-
 export interface GateDeps {
   store: Store; clock: Clock; inbox: Inbox; journal: Journal;
   actions: Map<string, Action>;
@@ -30,7 +29,6 @@ export interface GateDeps {
   reallyAsked?: ReallyAsked;
   changed(): void;
 }
-
 const CARD_LIFE = 3 * DAY;
 const wait = (level: Level) => level === "send" ? 10_000 : level === "irreversible" ? 5_000 : 0;
 /** 长期授权只管刚说的话。停机、排队耽误了这么久的，先问主人。 */
@@ -465,7 +463,7 @@ export class Gate {
 
   /** 开机时：有开始、没有结果的，都标成不清楚。 */
   recover(): void {
-    for (const row of this.d.store.all<Pending>("select * from grants where state='started'")) this.lost(row.id, "中途断电重启");
+    recoverGrants(this.d, id => this.lost(id, "中途断电重启"));
     // 核对到一半断了，当作没答上来。
     for (const row of this.d.store.all<Pending>("select * from grants where state in ('counting','waiting') and asked is null")) this.toCard(row.id, "没来得及核对那句话");
     // 倒计时期间断过电，主人眼前那个倒数已经没了，重新摆出来再数；最晚开始时间不往后推。
@@ -477,6 +475,8 @@ export class Gate {
     if (row.state !== "unclear") return this.describe(row);
     const result = await this.d.actions.get(row.action)?.check?.(`A${id}`) ?? "unknown";
     this.alive(turn);
+    const current = this.find(id);
+    if (current.state !== "unclear") return this.describe(current);
     if (result === "unknown") return `A${id} 还是查不清：${this.preview(row)}。照实告诉主人，由主人决定`;
     this.settle(id, { ok: result === "done", text: result === "done" ? "事后查到，确实做成了" : "事后查到，没有做成" }, turn);
     turn.did.push(this.t("查清了 A{0}：{1}", id, this.t(result === "done" ? "做成了" : "没做成")));
