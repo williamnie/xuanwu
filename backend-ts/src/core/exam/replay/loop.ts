@@ -13,7 +13,8 @@ import { bench } from "../bench.ts";
 import { fauxBrain } from "../faux.ts";
 import type { Action, Decision, readStream } from "./dingtalk.ts";
 
-export type LoopDecision = Decision & { work?: boolean; second?: Action[] };
+export type LoopAction = Omit<Action,"kind"> & {kind:Action["kind"] | "supplement" | "ignore"; independent?:boolean};
+export type LoopDecision = Omit<Decision,"actions"> & { actions?: LoopAction[]; work?: boolean; second?: LoopAction[]; repair?: LoopAction[] };
 type Options = {
   sorter?: Sorter;
   approveFakeCode?: boolean;
@@ -27,12 +28,12 @@ type Link = ReturnType<typeof plugged>;
 type Hooks = Parameters<Link["listen"]>[0];
 type Step = { name: "update_matter"|"save_todo"|"job_code"|"job_research"|"tell_owner"; args: Parameters<typeof call>[1] };
 type Reply = { ok: boolean; text: string };
-type Work = { i: number; kind:Action["kind"]; turn: number; task?: number; job?:number; card?:number; reused?:boolean };
+type Work = { i: number; kind:LoopAction["kind"]; turn: number; task?: number; job?:number; card?:number; reused?:boolean; repair?:boolean };
 type Follow = {
   i:number; parent?:number; task?:number;
   status:"candidate"|"missing-parent"|"no-task"|"future"|"different-party"|"ambiguous"|"unavailable";
 };
-type Quality = "confirmed-followup"|"blocked"|"internal"|"candidate"|"pending"|"registered"|"reused"|"responded";
+type Quality = "supplemented"|"ignored"|"confirmed-followup"|"blocked"|"internal"|"candidate"|"pending"|"registered"|"reused"|"responded";
 type Reason = Follow["status"]|"unknown-recipient"|"superseded"|"scope-mismatch"|"unlinked"|"refused"|"verified"|"no-action"|"follow-only";
 type Finding = {quality:Quality;reason:Reason};
 
@@ -62,9 +63,9 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
   // 判读文件可能来自另一进程。不允许其中自由填写的身份或正文通过诊断字段回流。
   for (const decision of choices) {
     if (!Number.isSafeInteger(decision.i)) throw Error("判读格式不正确");
-    for (const actions of [decision.actions,decision.second]) {
+    for (const actions of [decision.actions,decision.second,decision.repair]) {
       if (actions!==undefined && (!Array.isArray(actions) || actions.length>24 || actions.some(a=>
-        !a || !["work","check","promise","question","follow","respond"].includes(a.kind) ||
+        !a || !["work","check","promise","question","follow","respond","supplement","ignore"].includes(a.kind) ||
         typeof a.topic!=="string" || [a.parent,a.parentItem,a.segment].some(n=>n!=null && !Number.isSafeInteger(n)))))
         throw Error("判读格式不正确");
     }
@@ -82,7 +83,10 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
   const findings = new Map<Work,Finding>();
   const visited = new Set<number>();
   const follow:Follow[]=[], responded:number[]=[], confirmedFollowup:number[]=[];
+  const supplemented:number[]=[], ignored:number[]=[];
   const work=new Set<number>();
+  const interceptions=new Map<Work,{error:typeof problems[number];fixes:Work[]}>();
+  const attemptedRepair=new Set<number>();
   const fake = await fauxBrain([], "replay-main");
   const back = await fauxBrain([], "replay-compact");
   const sort: Sorter = async (letters,desk,signal) => {
@@ -143,9 +147,32 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     return targets.length===1 ? {...base,status:"candidate",task:targets[0].id}
       : {...base,status:targets.length?"ambiguous":"no-task"};
   }
-  function *perform(turn:Turn, source:Source, a:Action): Generator<Step,void,Reply> {
+  /** 补充只能定位一个已绑定任务的有效责任，原则比只读线索更严。 */
+  function supplementTarget(source:Source,a:LoopAction) {
+    const parent=a.parent;
+    const link=candidate(source,parent);
+    if (!parent || link.status!=="candidate" && link.status!=="ambiguous") return {reason:link.status};
+    const original = rows[parent-1];
+    const entries=db.all<{mid:string; rev:number; oid:string; progress:string}>(`select lower(hex(m.id)) mid,m.rev,o.id oid,o.progress
+      from source_events s join matter_events e on e.source_id=s.id join matters m on m.id=e.matter_id
+      join matter_obligations o on o.matter_id=m.id
+      where s.source='dingtalk' and s.native_id=? and s.kind='chat' and s.unavailable is null
+      and e.status='processed' and m.state='open' order by o.rowid`,original.line.id);
+    if (!entries.length) return {reason:"no-task" as const};
+    if (new Set(entries.map(r=>r.mid)).size!==1 || entries.length>1 && !a.parentItem) return {reason:"ambiguous" as const};
+    const target=entries[(a.parentItem ?? 1)-1];
+    if (!target || !["pending","responded","delivered"].includes(target.progress)) return {reason:"unavailable" as const};
+    const mappings=db.all<{id:number}>(`select distinct t.id from matter_links l join todos t on t.id=cast(l.entity_id as integer)
+      join matter_links direct on direct.matter_id=l.matter_id and direct.entity_type='todo' and direct.role='owner'
+        and direct.entity_id=l.entity_id and direct.to_rev is null and direct.from_rev=l.from_rev
+      where lower(hex(l.matter_id))=? and l.entity_type='obligation_todo' and l.role=? and l.from_rev=?
+        and t.state='open' and l.to_rev is null limit 2`,target.mid,target.oid,target.rev);
+    if (mappings.length!==1) return {reason:mappings.length ? "ambiguous" as const : "no-task" as const};
+    return {target,task:mappings[0].id};
+  }
+  function *perform(turn:Turn, source:Source, a:LoopAction, repair=false): Generator<Step,void,Reply> {
     const { i,sourceId }=source;
-    const progress:Work={i,kind:a.kind,turn:turn.id};
+    const progress:Work={i,kind:a.kind,turn:turn.id,...(repair?{repair:true}:{})};
     actions.push(progress);
     const fail = (stage:string, reason:Reason="unlinked") => {
       problems.push({i,stage,turn:turn.id,reason});
@@ -155,6 +182,39 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
       const link=candidate(source,a.parent);
       follow.push(link);
       findings.set(progress,{quality:link.status==="candidate" ? "candidate" : "pending",reason:link.status});
+      return;
+    }
+    if (a.kind==="supplement" || a.kind==="ignore") {
+      const pending=(reason:Reason)=>{findings.set(progress,{quality:"pending",reason});};
+      const before=()=>["todos","jobs","grants","matter_obligations"].map(n).join("/");
+      const counts=before();
+      if (a.kind==="ignore") {
+        const result=yield {name:"update_matter",args:{operation:"ignore",sourceId,reason:a.topic}};
+        if (counts!==before()) return fail("ignore-side-effect");
+        if (!result.ok) return pending(reasonOf(result.text));
+        if (!db.get("select 1 from source_events where id=? and unavailable is null and analysis='ignored'",sourceId))
+          return pending("unlinked");
+        ignored.push(i);
+        findings.set(progress,{quality:"ignored",reason:"verified"});
+        return;
+      }
+      const selected=supplementTarget(source,a);
+      if (!selected.target) return pending(selected.reason);
+      const {mid,rev,oid}=selected.target;
+      const result=yield {name:"update_matter",args:{operation:"supplement",sourceId,matterId:"matter:v1:"+mid,
+        rev,obligationId:oid,reason:a.topic}};
+      if (counts!==before()) return fail("supplement-side-effect");
+      if (!result.ok) return pending(reasonOf(result.text));
+      const attached=db.get(`select 1 from matter_events e join source_events s on s.id=e.source_id
+        join matters m on m.id=e.matter_id join matter_obligations o on o.matter_id=m.id
+        join matter_links l on l.matter_id=m.id and l.entity_type='supplement' and l.role=o.id
+          and l.to_rev is null and l.from_rev=m.rev and l.entity_id=cast(s.id as text)
+        where e.source_id=? and lower(hex(m.id))=? and e.status='processed' and s.analysis='attached'
+          and s.unavailable is null and m.rev=? and o.id=? and o.progress=?`,sourceId,mid,rev,oid,selected.target.progress);
+      if (!attached) return pending("unlinked");
+      progress.task=selected.task;
+      supplemented.push(i);
+      findings.set(progress,{quality:"supplemented",reason:"verified"});
       return;
     }
     if (a.kind==="respond") {
@@ -171,8 +231,22 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     const part = a.segment ? segments(rows[i-1].line.text)?.[a.segment-1] : undefined;
     if (a.segment && !part && a.segment !== 1) return fail("segment");
     const update = yield {name:"update_matter",args:{operation:"track",sourceId,goal:a.topic,reason:"本轮消息中需要办理",
-      ...(a.environment ? {environment:a.environment} : {}), ...(part ? {segmentId:part.id} : {})}};
-    if (!update.ok) return fail("track",reasonOf(update.text));
+      ...(a.environment ? {environment:a.environment} : {}), ...(part ? {segmentId:part.id} : {}),
+      ...(a.independent===true ? {independent:true} : {})}};
+    if (!update.ok) {
+      const reason=reasonOf(update.text);
+      fail("track",reason);
+      // 只消费这一次真实的拒绝，绝不能因为判读文件提供了候选就提前改变首轮。
+      if (!repair && !attemptedRepair.has(i) && reason==="ambiguous" &&
+          /待核对原任务|答复可能对应多项调查|发布目标还没唯一对应/.test(update.text)) {
+        attemptedRepair.add(i);
+        const error=problems.at(-1)!;
+        const before=actions.length;
+        for (const fix of plan.get(i)?.repair ?? []) yield* perform(turn,source,fix,true);
+        interceptions.set(progress,{error,fixes:actions.slice(before)});
+      }
+      return;
+    }
     const old = latest("todos");
     const saved = yield {name:"save_todo",args:{sourceId,title:a.topic,want:a.topic,next:"do_now",next_step:"核实需求"}};
     if (!saved.ok) return fail("todo",reasonOf(saved.text));
@@ -321,14 +395,31 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     });
     for (const m of db.all("select id from inbox where state in ('sorting','new','taken','oversize')"))
       problems.push({i:sourcesFor(m.id)[0]?.i??0,stage:"unfinished"});
+    const repaired:number[]=[];
+    const intercepts=[...interceptions.values()].map(({error,fixes})=>{
+      // 首次拒绝留在完整审计里。只有新动作的落库、审批与关联检查全部通过，才从未解决清单移走。
+      const fixed=fixes.length>0 && fixes.every(f=>["registered","reused","responded","confirmed-followup","supplemented","ignored","internal"].includes(findings.get(f)?.quality ?? ""));
+      if (fixed) {
+        repaired.push(error.i);
+        const at=problems.indexOf(error);
+        if (at>=0) problems.splice(at,1);
+      }
+      return {...error,fixed};
+    });
     const audit = actions.map(a=>({...a,...(findings.get(a) ?? {quality:"blocked",reason:"unlinked"} as Finding)}));
     function check(i:number, turn?:number) {
-      const choices=audit.filter(a=>a.i===i && (turn===undefined || a.turn===turn));
+      const choices=audit.filter((a,j)=>a.i===i && (turn===undefined || a.turn===turn) &&
+        !(interceptions.has(actions[j]) && repaired.includes(i)));
       const denied=choices.find(a=>a.quality==="blocked");
       if (denied) return {status:"unresolved",reason:denied.reason};
       const registered=choices.find(a=>a.quality==="registered" || a.quality==="internal");
       if (registered) return {status:"registered",reason:registered.reason};
       if (choices.some(a=>a.quality==="reused" || a.quality==="confirmed-followup")) return {status:"reused",reason:"verified"};
+      const clarification=choices.find(a=>a.kind!=="follow" && a.quality==="pending");
+      if (clarification) return {status:"unresolved",reason:clarification.reason};
+      if (choices.some(a=>a.quality==="supplemented")) return {status:"supplemented",reason:"verified"};
+      if (choices.some(a=>a.quality==="ignored")) return {status:"ignored",reason:"verified"};
+      if (choices.some(a=>a.quality==="responded")) return {status:"responded",reason:"verified"};
       return {status:"unresolved",reason:choices.length ? choices.every(a=>a.kind==="follow") ? "follow-only" : "unlinked" : "no-action"};
     }
     const rechecks=turns.flatMap(turn=>turn.retryIds.map(i=>({i,turn:turn.id,...check(i,turn.id)})));
@@ -345,7 +436,7 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
       });
       return {received,stored:received.filter(r=>r.mine!==undefined).length,sources:n("source_events"),
         external,approved,fakeStarted:b.world.jobs.size,turns,actions,batches,problems,taskAudit,repeats,summaries,modelCalls,
-        ...(options.audit ? {audit} : {}),follow,responded,confirmedFollowup,unhandled,rechecks,proactive,
+        ...(options.audit ? {audit} : {}),follow,responded,confirmedFollowup,supplemented,ignored,intercepts,repaired,unhandled,rechecks,proactive,
         silent:turns.filter(t=>!actions.some(a=>a.turn===t.id)).length,
         toolCalls:db.get("select count(*) n from journal where kind='call'")!.n,
         errors:db.get("select count(*) n from journal where kind='model_error'")!.n,
