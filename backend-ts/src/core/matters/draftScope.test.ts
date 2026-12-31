@@ -41,10 +41,12 @@ async function delivered(kind: "code" | "research" = "code") {
 
 for (const [text, legacy] of [
   ["收到，晚点把结果发你。", false],
+  ["收到，已经在排队，稍后告诉你结果。", true],
   ["收到", true],
   ["a".repeat(40), false],
   ["提交号：aaaaaaa", true],
   ["STAGING 已部署，请验收。", false],
+  ["DEV 和 STAGING 都已部署。", true],
   ["已部署到预发环境。", true],
   ["DEV 已部署，版本 bbbbbbb。", false],
 ] as const) test(`R02/R34 已验 DEV 后不把这份草稿当作结果通知：${text}`, async () => {
@@ -61,6 +63,7 @@ for (const [text, legacy] of [
 
 for (const [kind, text] of [
   ["code", "收到，DEV 已部署，正式环境没动。"],
+  ["code", "DEV 已更新到 aaaaaaa，流水线 1290032。"],
   ["research", "STAGING 是预发环境。"],
 ] as const) test(`R17/R34 有效通知批准后只核销一次：${text}`, async () => {
   const { core, progress, draft } = await delivered(kind);
