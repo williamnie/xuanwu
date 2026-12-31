@@ -43,3 +43,21 @@ test("R45 已经拔掉的只读工具，旧回调不能再使用原连接", asyn
     expect(JSON.stringify(got.content)).toContain("不可用");
   } finally { b.dispose(); }
 });
+
+test("R45 少量大参数也要按实际预算收起，仍能发现", async () => {
+  const b = await bench();
+  try {
+    const { buildTools } = await import("../tools.ts");
+    const { toolSize } = await import("../context/budget.ts");
+    const registry = new Map<string, ToolDefinition>();
+    const tools = [...buildTools(b.core), { name: "heavy", description: "小工具", parameters: { type: "object",
+      properties: { value: { type: "string", description: "非常大的参数".repeat(2000) } } } } as unknown as ToolDefinition];
+    const h = handing(() => tools);
+    await h.live({ registerTool(t: ToolDefinition) { registry.set(t.name, t); }, on() {} } as never as ExtensionAPI);
+    let active: string[] = [];
+    h.begin({ setActiveToolsByName(n: string[]) { active = n; } } as AgentSession, await b.turn("owner", "你好"));
+    expect(active).toContain("tool_search");
+    expect(active).not.toContain("heavy");
+    expect(toolSize(active.flatMap(name => registry.get(name) ?? []))).toBeLessThanOrEqual(5000);
+  } finally { b.dispose(); }
+});
