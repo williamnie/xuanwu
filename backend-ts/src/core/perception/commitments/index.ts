@@ -15,6 +15,11 @@ export function createCommitmentStore(db: Store) {
     check_key text primary key, source_id integer not null, attempts integer not null,
     retry_at integer not null, inbox_id integer
   );
+  create table if not exists first_request_checks (
+    source_id integer primary key, inbox_id integer not null, stop_after integer not null,
+    stage text not null check(stage in ('first','retry','closed'))
+  );
+  create index if not exists first_request_mail on first_request_checks(inbox_id,stage);
   create index if not exists commitment_batch on commitment_checks(inbox_id) where inbox_id is not null;
   create index if not exists commitment_open on matter_obligations(matter_id, due_at)
     where progress in ('pending','responded','delivered');
