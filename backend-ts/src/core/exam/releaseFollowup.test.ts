@@ -28,12 +28,12 @@ async function scenario() {
   };
   const track=(sourceId:number,goal="发布正式环境",extra={})=>run("update_matter",{operation:"track",sourceId,goal,reason:"依据本轮原件",...extra});
   const save=(sourceId:number,title="安排上线")=>run("save_todo",{sourceId,title,want:title,next:"do_now",next_step:"请审批"});
-  const code=(id:number)=>run("job_code",{task:"发布",todo:"T"+id});
+  const code=(id:number,task="发布")=>run("job_code",{task,todo:"T"+id});
   const create=async(text:string,n:number,options={})=>{
     const ask=await say(text);
     expect(await track(ask.id,text,options)).toContain("已记录");
     expect(await save(ask.id,text)).toContain("T"+n);
-    expect(await code(n)).not.toContain("没做");
+    expect(await code(n,text)).not.toContain("没做");
     return ask;
   };
   return { core,db,run,say,track,save,code,create };
