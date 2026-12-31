@@ -149,3 +149,34 @@ test("不论请求人是否相同，新的交付或并列要求不能被尾句�
   expect(await x.save(mine.id,"修复接口")).toContain("T2");
   expect(x.progress()).toEqual(["pending","pending"]);
 });
+
+for(const approved of [false,true]) test("本人引用工程问题后应答，保持本次审批和执行状态不变 approved="+approved,async()=>{
+  const x=await setup(true), ask=await x.send("合并后复查导出异常",false);
+  expect(await x.track(ask.id,"核查导出异常",{environment:"dev",project:"web"})).toContain("已记录");
+  expect(await x.save(ask.id,"核查导出异常")).toContain("T1");
+  await x.run("job_code",{task:"修复导出异常",todo:"T1"});
+  if(approved) { expect(x.core.gate.approve(1)).toBe(true); await b.settle(); }
+  const grants=x.db.all("select * from grants"), jobs=x.db.all("select * from jobs");
+  expect(grants).toHaveLength(1);
+  expect(jobs).toHaveLength(Number(approved));
+  const detail=await x.send("这个导出问题还能复现",false,{replyTo:evidence(ask.f)});
+  const mine=await x.send("@同事 我一会看看",true,{replyTo:evidence(detail.f)});
+  expect(await x.track(mine.id,"稍后看导出异常")).toContain("T1");
+  expect(await x.save(mine.id,"核对截图")).toContain("T1");
+  expect(await x.run("job_code",{task:"修改导出",todo:"T1"})).toContain("没做");
+  expect(x.progress()).toEqual(["responded"]);
+  expect(x.db.all("select * from grants")).toEqual(grants);
+  expect(x.db.all("select * from jobs")).toEqual(jobs);
+});
+
+for(const extra of [{environment:"prod"},{project:"app"}]) test("引用原工程任务但目标发生变化 "+JSON.stringify(extra),async()=>{
+  const x=await setup(), ask=await x.send("处理测试上传问题",false);
+  await x.track(ask.id,"处理测试上传问题",{environment:"dev",project:"web"});
+  await x.save(ask.id,"处理测试上传问题");
+  await x.run("job_code",{task:"解决上传",todo:"T1"});
+  const mine=await x.send("我一会看看",true,{replyTo:evidence(ask.f)});
+  expect(await x.track(mine.id,"独立任务",extra)).toContain("已记录");
+  expect(await x.save(mine.id,"独立任务")).toContain("T2");
+  expect(x.progress()).toEqual(["pending","pending"]);
+  expect(x.core.gate.open().map(g=>g.id)).toEqual([1]);
+});
