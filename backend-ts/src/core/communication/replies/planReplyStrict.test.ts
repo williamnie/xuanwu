@@ -16,6 +16,7 @@ import {
   makeDecision,
   makeObligation,
   originalTarget,
+  sample,
   v,
 } from "./testHelpers.ts";
 
@@ -254,5 +255,101 @@ describe("planReply — 二轮复核反例（零关键词推断与逐责任核�
       bRev.conversation.facts = [...bRev.conversation.facts, reversed];
       expect(planReply(bRev.snapshot, bRev.decision, bRev.conversation).status, nextState).toBe("stale");
     }
+  });
+
+  test("单责任同地址交付后未绑定用途的 sent 回执不得推定已通知，必须 reconcile；明确绑定通知用途后才 skip", () => {
+    const b = buildBaseline();
+    const unboundSent: Fact = {
+      v,
+      ...channel,
+      kind: "receipt",
+      nativeId: "rcpt-single-unbound",
+      revision: "1",
+      actorKey: "fake-dws",
+      chatKey: "C1",
+      origin: "program",
+      occurredAt: failedDraftFact.occurredAt + 10_000,
+      receivedAt: failedDraftFact.receivedAt + 10_000,
+      ref: "fake-dws:rcpt-single-unbound",
+      rev: 1,
+      actionRef: "action:send:single-unbound",
+      target: { ...originalTarget },
+      state: "sent",
+    };
+
+    // 1. 单责任下未绑定到本责任或用途的交付后 sent -> 归属不清，必须 reconcile（既不重发也不结单 skip）
+    b.conversation.facts = [...b.conversation.facts, unboundSent];
+    expect(planReply(b.snapshot, b.decision, b.conversation)).toMatchObject({ status: "reconcile" });
+
+    // 2. 若主脑明确归类为非通知用途（proposal=respond），不抵销结果通知 -> 放行 draft
+    const dRespondSent = makeDecision(b.snapshot, b.conversation.request, {
+      changes: [{
+        obligationId: "ob-1",
+        request: b.conversation.request,
+        purpose: "manual_ack_sent",
+        proposal: "respond",
+        evidence: [evidenceOf(unboundSent)],
+      }],
+    });
+    expect(planReply(b.snapshot, dRespondSent, b.conversation).status).toBe("draft");
+
+    // 3. 若明确绑定为本责任的结果通知回执 -> 保留防重 skip
+    const dBoundSent = makeDecision(b.snapshot, b.conversation.request, {
+      obligation: { progress: "notified", evidence: [evidenceOf(deliveryFact), evidenceOf(unboundSent)] },
+      nextKind: "close",
+      evidence: [b.conversation.request, evidenceOf(deliveryFact), evidenceOf(unboundSent)],
+      changes: [{
+        obligationId: "ob-1",
+        request: b.conversation.request,
+        purpose: "result_notification_sent",
+        proposal: "notify",
+        evidence: [evidenceOf(unboundSent)],
+      }],
+    });
+    expect(planReply(b.snapshot, dBoundSent, b.conversation)).toMatchObject({ status: "skip" });
+  });
+
+  test("正文提到提交号不能单独认定结果通知，缺少本责任明确 notify 依据须 clarify", () => {
+    const b = buildBaseline();
+    const mentionsCommitOnly = makeChat({
+      nativeId: "e-mention-commit-only",
+      chatKey: "C2",
+      text: `刚核对了提交 ${sample.m}，等我再确认下现象`,
+    });
+    b.conversation.facts = [...b.conversation.facts, mentionsCommitOnly];
+
+    // 1. 仅在 ob.evidence 引用含提交号的发言，缺少主脑对本责任的明确 proposal=notify 依据 -> 不得 skip，返回 clarify
+    const dNotifiedWithoutChange = makeDecision(b.snapshot, b.conversation.request, {
+      obligation: { progress: "notified", evidence: [evidenceOf(deliveryFact), evidenceOf(mentionsCommitOnly)] },
+      nextKind: "close",
+      evidence: [b.conversation.request, evidenceOf(deliveryFact), evidenceOf(mentionsCommitOnly)],
+    });
+    expect(planReply(b.snapshot, dNotifiedWithoutChange, b.conversation)).toMatchObject({ status: "clarify" });
+
+    // 2. 同样不能借正文含提交号绕过免回校验直接 skip
+    const dWaiveWithoutChange = makeDecision(b.snapshot, b.conversation.request, {
+      obligation: { progress: "waived", evidence: [evidenceOf(mentionsCommitOnly)] },
+      nextKind: "close",
+      evidence: [b.conversation.request, evidenceOf(mentionsCommitOnly)],
+    });
+    expect(planReply(b.snapshot, dWaiveWithoutChange, b.conversation)).toMatchObject({ status: "clarify" });
+
+    // 3. 当决定仍试图发旧草稿时，该未归属的交付后主人发言仍须拦住旧稿（stale）
+    expect(planReply(b.snapshot, b.decision, b.conversation)).toMatchObject({ status: "stale" });
+
+    // 4. 仅当主脑对本责任明确给出 proposal=notify 及用途依据时，才核实通过并返回 skip
+    const dExplicitNotify = makeDecision(b.snapshot, b.conversation.request, {
+      obligation: { progress: "notified", evidence: [evidenceOf(deliveryFact), evidenceOf(mentionsCommitOnly)] },
+      nextKind: "close",
+      evidence: [b.conversation.request, evidenceOf(deliveryFact), evidenceOf(mentionsCommitOnly)],
+      changes: [{
+        obligationId: "ob-1",
+        request: b.conversation.request,
+        purpose: "owner_notified_dev_result",
+        proposal: "notify",
+        evidence: [evidenceOf(mentionsCommitOnly)],
+      }],
+    });
+    expect(planReply(b.snapshot, dExplicitNotify, b.conversation)).toMatchObject({ status: "skip" });
   });
 });
