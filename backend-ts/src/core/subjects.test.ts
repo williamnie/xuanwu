@@ -87,11 +87,13 @@ test("会话停下问主人时，角标和待办页一起出现，稍后处理�
   expect(notice).toMatchObject({ title: heard.title, question: heard.said });
   expect(notice.session).toMatch(/^session:[a-f0-9]{64}$/);
   const decision = core.snoozes.options(notice.key)!.decision;
+  expect(before.dismissible?.[notice.key]).toBe(decision.version);
   core.snoozes.change(notice.key, decision.version, clock.now() + 60_000);
   expect(waitingCount(state())).toBe(0);
   expect(state().subjectNotices).toEqual([]);
   clock.set(clock.now() + 61_000);
   expect(state().subjectNotices).toEqual([notice]);
+  expect(state().dismissible?.[notice.key]).toBe(core.snoozes.options(notice.key)!.decision.version);
   heard.ended = true;
   await remote.page!.show!("");
   expect(waitingCount(state())).toBe(0);
