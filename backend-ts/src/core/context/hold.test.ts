@@ -1,8 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { fauxAssistantMessage as say, type FauxResponseStep } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep } from "@earendil-works/pi-ai";
+import type { FakeClock } from "../clock.ts";
 import type { Mail } from "../inbox.ts";
+import type { Turn } from "../turn.ts";
 import { fauxBrain } from "../exam/faux.ts";
 import { rig, type Rig } from "../exam/sim.ts";
+import { fence } from "./held.ts";
 
 let open: Rig | undefined;
 afterEach(() => { open?.dispose(); open = undefined; });
@@ -144,4 +147,94 @@ test("R44 普通断线不算看过，也不当成装不下", async () => {
   await sim.owner("看看这份");
   expect(letter()).toMatchObject({ state: "new", read_at: null });
   expect(core().inbox.ownerUnread()).toBe(true);
+});
+
+const ask = "给小雨发：六点出发";
+const send = () => say([call("send_message", { to: "小雨", text: "六点出发" })], { stopReason: "toolUse" });
+
+test("R42 R44 消息已经交上去倒数，接着两次装不下：真的按住，重试、换模型、重启都不自己发", async () => {
+  const { sim, core, bigger, add, replies } = await start(send(), over(), over());
+  await sim.owner(ask); // 里面走了一分钟，早过了十秒
+  const grant = () => core().store.get("select state, held from grants")!;
+  expect(sim.effects()).toEqual([]);
+  expect(grant()).toEqual({ state: "counting", held: 1 });
+  expect(core().store.get("select state, read_at from inbox where id=1")).toEqual({ state: "oversize", read_at: null });
+  expect(core().inbox.ownerUnread()).toBe(true);
+  const told = sim.said().at(-1)!;
+  expect(told.how).toBe("system");
+  expect(told.text).toContain("按住");
+  expect(told.text).not.toContain("还没看"); // 看过，办到一半
+  await sim.restart();
+  expect(grant()).toEqual({ state: "counting", held: 1 });
+  add(over(), over());
+  expect(core().loop.retryHeld()).toBe(1);
+  await sim.advance("2027-03-08T20:12");
+  expect([grant(), sim.effects()]).toEqual([{ state: "counting", held: 1 }, []]);
+  bigger();
+  add(say("看完了"));
+  core().options.brain = { ...core().options.brain };
+  core().loop.kick();
+  await core().idle();
+  expect(replies()).toEqual(["看完了"]);
+  expect(grant()).toEqual({ state: "counting", held: 1 });
+  add(say(""));
+  await sim.advance("2027-03-08T20:40");
+  expect([grant().state, sim.effects()]).toEqual(["late", []]);
+});
+
+test("R42 R44 装不下以后按停止：按住的不会放开", async () => {
+  for (const ref of ["all", "T1"]) {
+    const { sim, core } = await start(send(), over(), over());
+    core().store.insert("todos", { title: "别的事", want: "别的事", state: "open", by_owner: 1, by_name: "主人", created_at: 1, updated_at: 1 });
+    await sim.owner(ask);
+    await core().pressStop(ref);
+    await sim.advance("2027-03-08T20:30");
+    expect([ref, sim.effects()]).toEqual([ref, []]);
+    expect(["void", "late"]).toContain(core().store.get("select state from grants")!.state as string);
+    open!.dispose(); open = undefined;
+  }
+});
+
+test("R42 R44 已经发出去的照实说，不说按住了", async () => {
+  const { sim, core } = await start(send(), async () => {
+    core().tick();
+    (core().clock as FakeClock).set(core().clock.now() + 11_000);
+    core().tick();
+    await Promise.all(core().gate.inflight);
+    return over();
+  }, over());
+  await sim.owner(ask);
+  expect(sim.effects()).toHaveLength(1);
+  const { text } = sim.said().filter(row => row.how === "system").at(-1)!;
+  expect(text).toContain("六点出发");
+  expect(text).toContain("收不回");
+});
+
+test("R40 R44 留着没看的那条，后面的回合原文和前情里都没有，只提醒还有一条没看到", async () => {
+  const seen: string[] = [];
+  const look: FauxResponseStep = context => {
+    seen.push(context.messages.filter(m => m.role !== "system").map(m => typeof m.content === "string" ? m.content : JSON.stringify(m.content)).join("\n"));
+    return say("在");
+  };
+  const { sim, core, add } = await start(over(), over());
+  await sim.owner("看看这份");
+  add(look, look, look);
+  await sim.owner("在吗");
+  core().loop.fresh();
+  await sim.owner("还在吗");
+  core().deliver({ who: "other", name: "小雨", sender: "ding:小雨", channel: "钉钉", body: "你好" });
+  await core().idle();
+  for (const text of seen) expect(text).not.toContain("看看这份");
+  for (const text of seen.slice(0, 2)) expect(text).toMatch(/#1.*装不下.*没看到/);
+  expect(seen[2]).not.toContain("装不下"); // 主人还有什么没看，不告诉外人
+});
+
+test("R42 别人的信办到一半装不下：只按住这一回合交上去的，别的照旧", async () => {
+  const { core } = await start(), { store } = core();
+  const add = (turn: number) => store.insert("grants", { kind: "once", action: "send_message", args: "{}", spec: "{}", state: "counting", held: 0, cause: JSON.stringify({ turn }), created_at: 1, updated_at: 1 });
+  const mine = add(7), other = add(8), held = () => [mine, other].map(id => core().gate.row(id).held);
+  fence(core(), { id: 7, from: "other" } as Turn);
+  expect(held()).toEqual([1, 0]);
+  fence(core(), { id: 9, from: "owner" } as Turn);
+  expect(held()).toEqual([1, 1]);
 });

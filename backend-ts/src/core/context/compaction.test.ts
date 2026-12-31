@@ -2,9 +2,10 @@ import { afterEach, expect, test } from "bun:test";
 import { type AssistantMessage, fauxAssistantMessage as say, fauxToolCall as call, type FauxResponseStep, type Message } from "@earendil-works/pi-ai";
 import { fauxBrain } from "../exam/faux.ts";
 import { rig, type Rig } from "../exam/sim.ts";
+import type { Brain } from "../model.ts";
 import { usageFrom } from "../usage.ts";
 import { sizeOf } from "./budget.ts";
-import { materialOf, memoOf, promptOf, timing, wrongWith } from "./compaction.ts";
+import { Compactor, materialOf, memoOf, promptOf, timing, wrongWith } from "./compaction.ts";
 import type { Item } from "./projection.ts";
 import { countText } from "./tokens.ts";
 
@@ -236,4 +237,40 @@ test("R41 整理稿逐条核对", () => {
     ["T3 等 #12，J5 还在跑", [], undefined], ["无", [], undefined], ["T4 好了", [], "bad-ref"], ["#13 好了", [], "bad-ref"],
     ["主人还没批准上线", [], undefined], ["主人同意推送", [], "claims-approval"], ["来信 #12｜主人", [], "pretends"], ["青竹是暗号", ["青竹"], "forgotten"],
   ] as const) expect([body, wrongWith(body, prompt, [...gone])]).toEqual([body, wrong]);
+});
+
+/** 二十件待办，每件的下一步都写得很长。 */
+function longTodos(core: Rig["core"]) {
+  for (let i = 1; i <= 20; i++) core().store.insert("todos", { title: `第 ${i} 件`, want: "办好", state: "open", by_owner: 1, by_name: "主人", next_kind: "do_now", next_text: zh(4_000), created_at: i, updated_at: i });
+}
+
+test("R36 R37 待办写得再长，整理的材料也不超过给它的总量，每样都留了地方", async () => {
+  const x = await start();
+  longTodos(x.core);
+  const old = `上回的结论\n${zh(6_000)}`;
+  const items = Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, message: { role: "custom", customType: "letter", content: [{ type: "text", text: `来信 #${i} ${zh(800)}` }], display: true, details: { mails: [i] }, timestamp: 0 } }) as Item);
+  for (const max of [24_000, 17_000, 8_000, 3_000]) {
+    const prompt = promptOf(x.core(), items, old, max);
+    expect([max, countText(prompt) <= max]).toEqual([max, true]);
+    for (const part of ["T20 第 20 件", ...(max < 10_000 ? ["件没列"] : []), "上回的结论", "来信 #29"]) expect([max, part, prompt.includes(part)]).toEqual([max, part, true]);
+  }
+});
+
+test("R36 R37 窗口只有六万时，整理的请求连同要写的都装得下", async () => {
+  const x = await start(say(good)), W = 60_000;
+  x.brain.model = { ...x.brain.model, contextWindow: W };
+  longTodos(x.core);
+  for (let i = 0; i < 12 && !events("start").length; i++) await x.talk(`第 ${i} 件 ${zh(5_000)}`);
+  await x.settle();
+  expect(x.asked).toHaveLength(1);
+  expect(countText(x.asked[0])).toBeLessThan((W - 16_384) / 2);
+  for (const one of x.sent) expect(one.size).toBeLessThan(W - 16_384);
+});
+
+test("R37 整理的请求自己都装不下，就不发", () => {
+  const notes: unknown[] = [], brain = { model: { provider: "p", id: "m", contextWindow: 30_000, maxTokens: 8_000 }, runtime: { streamSimple: () => { throw new Error("不该发"); } } } as unknown as Brain;
+  const compactor = new Compactor((event, detail) => { notes.push([event, detail.why]); }, () => 0);
+  expect(compactor.start({ session: "s", gen: 1, stamp: "", brain, cut: "c", retired: [], gone: [], clips: {}, forgotten: [], prompt: zh(20_000) })).toBe(false);
+  expect(notes).toEqual([["drop", "too-big"]]);
+  expect(compactor.since).toBeUndefined();
 });

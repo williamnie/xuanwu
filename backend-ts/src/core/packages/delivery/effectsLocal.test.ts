@@ -14,6 +14,8 @@ import { LegacyProjects as Projects } from "../projects/legacyReleaseFixture.ts"
 import { startNode } from "../node/node.ts";
 import { subjectVersion } from "../../subjects.ts";
 import type { Mail } from "../../inbox.ts";
+import { fauxAssistantMessage as say } from "@earendil-works/pi-ai";
+import { fauxBrain } from "../../exam/faux.ts";
 
 let dir = "", lab: Bench | undefined, door: Door | undefined, nodes: Nodes | undefined, projects: Projects | undefined;
 let remoteNode: Awaited<ReturnType<typeof startNode>> | undefined;
@@ -24,13 +26,14 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-for (const [machine, revoke, extend, automatic, deployExisting, escaped, claude] of [
+for (const [machine, revoke, extend, automatic, deployExisting, escaped, claude, unread] of [
   ["本机", false, false, false, false], ["假交付节点", false, false, false, false], ["假交付节点", true, false, false, false],
   ["本机", false, true, false, false], ["本机", false, false, true, false], ["本机", false, true, false, true], ["本机", false, false, false, false, true],
+  ["本机", false, false, true, false, false, false, true],
   ["本机", false, false, false, false, false, true], ["假交付节点", false, false, false, false, false, true], ["假交付节点", true, false, false, false, false, true],
 ] as const) test(
   claude ? `${machine}：Claude 做的也能推，点头以后才动，${revoke ? "撤掉手机就一次也不推" : "只推一次"}` : escaped ? "编辑器提前碰了远端，取证时说明变化并停下交付" : deployExisting ? "只上线已经在目标远端的验收版，独立核实后没有另推一次" :
-    automatic ? "配对设备一次交代当前仓库只推，验收通过后无需再点一次" : extend ? "先本地交付后再要求推送，同一交付另立新版本并重新过关" : revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零"
+    unread ? "主人的原话模型还没读到，不开工也不推，一直按住" : automatic ? "配对设备一次交代当前仓库只推，验收通过后无需再点一次" : extend ? "先本地交付后再要求推送，同一交付另立新版本并重新过关" : revoke ? "节点接回原作者前撤掉批准手机，实际推送仍为零"
     : `${machine}：配对手机点了以后，只有原作者续接推到假远端，核对实际分支后才算好`, async () => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "xw-local-effect-")));
   const repo = join(dir, "repo"), far = join(dir, "bare.git"), hub = join(dir, "hub");
@@ -100,7 +103,9 @@ for (const [machine, revoke, extend, automatic, deployExisting, escaped, claude]
   }, "fixture");
   const there = nodes = new Nodes({ dir: hub, hands, devices, projects: () => pairs, rules: () => ({}), used() {}, changed() {} });
   let opened: Bench;
-  opened = lab = await bench({ packages: there.packages(), review: there, changes: there,
+  // 主人在手机上说的那句，要主脑真读到了才放开自动推送。
+  const main = automatic && !unread ? await fauxBrain([say("好，修好就推")]) : undefined;
+  opened = lab = await bench({ ...(main ? { brain: main.brain } : {}), packages: there.packages(), review: there, changes: there,
     effects: there.effectOptions(id => opened.core.changes?.effectSource(id)) });
   oldApprovals(opened.core);
   door = new Door({ core: opened.core, devices, nodes, port: 0, agents: () => ({ agents: [] }), skew: () => 0, used() {}, seen() {},
@@ -127,12 +132,22 @@ for (const [machine, revoke, extend, automatic, deployExisting, escaped, claude]
   }
   const task = extend ? "修复导出说明；验收：检查导出时间测试" : "修复导出说明；验收：检查导出时间测试；推上去";
   const words = automatic ? `在 ${repo} 修复导出说明，测试通过修好就推 origin/main，不用再问我。` : task;
-  if (automatic) expect((await post("messages", { text: words })).status).toBe(200);
+  if (automatic) {
+    expect((await post("messages", { text: words })).status).toBe(200);
+    await opened.core.idle();
+    expect(opened.core.inbox.ownerUnread()).toBe(!!unread);
+  }
   const turn = await opened.turn("owner", words);
   if (automatic) turn.mails = opened.core.store.all<Mail>("select * from inbox where key like 'app:%' and body=?", words);
   opened.core.gate.request("job_code", { project: repo, machine, task, ...(extend ? {} : { then: "push" }) }, turn);
   opened.end();
   await opened.pass(6);
+  if (unread) {
+    await opened.pass(60);
+    expect(opened.core.gate.row(1)).toMatchObject({ action: "job_code", state: "counting", held: 1 });
+    expect([edits, pushes, git(far, "rev-parse", ref)]).toEqual([0, 0, a]);
+    return;
+  }
   if (escaped) {
     await wait(() => opened.core.changes!.forJob(1)?.phase === "blocked");
     expect(opened.core.changes!.forJob(1)?.reason).toContain("远端分支");
