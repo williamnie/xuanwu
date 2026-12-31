@@ -123,3 +123,23 @@ test("R19 缺页、账号切换和同号旧修订不能推断没人回复或读�
   expect(context(mail)).not.toMatch(/另一个账号|以前的秘密|后来删除/);
   expect(scan(300)).toHaveLength(1);
 });
+
+test("R16 首次主动承诺尚无明确收件人时，仍按约复查，新改期能回到原事项", async () => {
+  const { write, scan, context, due } = await setup();
+  const { fact } = write("first", "明早给你", "owner", { recipientKey: null });
+  const { store } = b.core;
+  recordFacts(store, [fact], { matter: { id: "first", goal: "首份样片" } });
+  const at = b.clock.now() + 60 * MINUTE;
+  store.run("update matters set next_at=?", at);
+  expect(due()).toBe(at);
+  write("later", "改成明晚给你", "owner", { recipientKey: null });
+  const [mail] = scan(15);
+  expect(context(mail)).toContain("首份样片");
+  expect(context(mail)).toContain("matter:v1:");
+  expect(context(mail)).toContain(b.core.todos.zone);
+  store.run("update source_events set analysis='ignored' where native_id='later'");
+  b.core.inbox.done([mail.id]);
+  const [, check] = scan(45);
+  expect(context(check)).toContain("明早给你");
+  expect(store.all("select * from matter_obligations")).toHaveLength(0);
+});
