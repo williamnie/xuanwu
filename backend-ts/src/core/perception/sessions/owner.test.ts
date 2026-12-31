@@ -246,3 +246,20 @@ test("R31 可选建议和真实阻塞在同一条，候选必须交主脑复核�
   expect(inputs).toHaveLength(3);
   expect(x.sent).toEqual([]);
 });
+
+test("R31 同一回复中的实质阻塞不能被顺便提议吞掉；普通礼貌收尾不应覆盖一次独立决定", async () => {
+  const x = await setup();
+  x.rows.splice(0,x.rows.length,...Array.from({ length:20 },(_,i) => ({
+    ...x.row, id: "quiet-"+i, said: i % 2 ? "本次检查已完成。有需要我再补测试？" : "我可以继续做其他改进，你觉得呢？",
+  })));
+  await x.refresh();
+  expect(x.pending()).toHaveLength(0);
+  expect(x.b.core.store.all("select id from todos")).toHaveLength(0);
+  x.rows.push({ ...x.row, said:"导出已卡住，需要你决定选 CSV 还是 Excel。如果你需要我也可以顺便补测试。" });
+  await x.refresh();
+  expect(x.pending()).toHaveLength(1);
+  expect(x.pending()[0].question).toContain("CSV 还是 Excel");
+  expect(x.sent).toHaveLength(0);
+  await x.refresh();
+  expect(x.pending()).toHaveLength(1);
+});

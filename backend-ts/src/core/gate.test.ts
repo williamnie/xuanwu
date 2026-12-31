@@ -312,6 +312,8 @@ test("结果不明的不许换个编号重做；主人要重做也得先在卡�
   await b.pass(11);
   expect(b.state(1)).toBe("unclear");
   await b.reboot(5);
+  // 始终查不到这一次的回执，才能继续验证未知动作不能重发。
+  b.core.actions.get("send_message")!.check = async () => "unknown";
   await b.pass(3600);
   expect(b.world.effects().length).toBe(1);
   turn = await b.turn("self", "看看进展", { followsUp: true });
