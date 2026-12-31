@@ -356,11 +356,12 @@ export function chatPackage(options: Options): Package {
     return waiting ? waiting - 1 : newest(chat);
   }
   /** 看到 mark 那条以后，这个会话里又多了什么要紧的。比编号不比钟：两边的钟会差几秒，翻出来的旧消息也会拿到新编号。 */
-  async function since(chat: Chat, mark: number): Promise<string | undefined> {
+  async function since(chat: Chat, mark: number, managed = false): Promise<string | undefined> {
     const last = get<{ at: number | null }>("select max(at) at from messages where chat=? and id<=?", chat.id, mark)?.at ?? 0;
     const generation = drops;
     if (!await currentLogin(plugin, bound) || !available()) return mismatch;
-    const got = await link.history(targetOf(chat), (last || clock.now()) - MINUTE, clock.now() + MINUTE).catch(() => ({ lines: [] }));
+    const got = await link.history(targetOf(chat), (last || clock.now()) - MINUTE, clock.now() + MINUTE, 100, managed && bound ? { account: bound, signal: AbortSignal.timeout(12_000) } : undefined).catch(() => ({ lines: [], error: "失联", complete: false }));
+    if (managed && (got.error || got.complete === false || got.lines.some(l => l.chat.key !== chat.key))) return "原会话未核实，请先查明发送状态";
     if (!available() || generation !== drops) return mismatch;
     for (const line of got.lines) take(line, "look");
     const news = all<Said>("select * from messages where chat=? and id>? and at>=? and mine<2 order by at, id", chat.id, mark, last);
@@ -405,7 +406,7 @@ export function chatPackage(options: Options): Package {
     },
     show: (key, value, t = chinese) => key === "chat" ? where(value, t) : key === "text" && value === "*" ? t("任何内容") : value,
     mark: ({ chat }) => { const to = find(chat); return to && seenTo(to.id); },
-    moved: async ({ chat }, mark) => { const to = find(chat); return to && since(to, mark); },
+    moved: async ({ chat }, mark, managed) => { const to = find(chat); return to ? since(to, mark, managed) : managed ? mismatch : undefined; },
     answered({ chat }, mark) {
       const to = find(chat);
       const rows = to ? all<Said>("select * from messages where chat=? and id>? and mine=1 order by at, id limit 20", to.id, mark) : [];

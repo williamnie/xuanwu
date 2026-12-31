@@ -25,7 +25,7 @@ export interface Action<A = any> {
   /** 交上来那一刻，对方那边看到哪儿了。跟 moved 配着用。 */
   mark?(args: A): number | undefined;
   /** 真正动手前再看一眼那边。交上来以后又有新情况，就说出是什么，这次先不做，交回去重新看。没变就不返回。 */
-  moved?(args: A, mark: number): Promise<string | undefined>;
+  moved?(args: A, mark: number, managed?: boolean): Promise<string | undefined>;
   /** 看到 mark 那儿以后，主人自己在那边怎么说的。key 认得出是哪一句。用来跟写好没发的比。 */
   answered?(args: A, mark: number): { key: string; at: number; text: string } | undefined;
   /** 这几个参数是命令：长期授权里的 * 不跨过 ; | && 这类连接符。 */
