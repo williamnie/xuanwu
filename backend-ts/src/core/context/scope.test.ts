@@ -237,3 +237,21 @@ test("R46 同一回合执行忘记后，下一次模型调用不能再读系统�
   expect(x.role()).not.toContain("旧住址青竹里");
   expect(x.last()).not.toContain("旧住址青竹里");
 });
+
+test("R46 先用历史工具找过原文，事后撤回时不能从别的回合的工具结果恢复", async () => {
+  const { recordFacts } = await import("../matters/store.ts");
+  const x = await start(), db = x.core().store;
+  await x.other("小雨", "门牌是翠云路乙号");
+  const f = { v: 1, kind: "chat", origin: "other", direction: "incoming", source: "ding", accountKey: "one",
+    actorKey: "小雨", chatKey: "c", nativeId: "private", revision: "1", recipientKey: "one", ref: "msg:1",
+    text: "门牌是翠云路乙号", occurredAt: 1000, receivedAt: 1000 } as const;
+  recordFacts(db, [f], { inboxIds: [1] });
+  await x.owner("查下门牌", say([call("look_history", { query: "门牌" })], { stopReason: "toolUse" }), say("门牌是翠云路乙号"));
+  expect(x.last()).toContain("翠云路乙号");
+  recordFacts(db, [{ ...f, revision: "2", text: "", unavailable: "deleted" }]);
+  await x.owner("说点别的", say("好"));
+  expect(x.last()).not.toContain("翠云路乙号");
+  x.core().loop.fresh();
+  await x.owner("还在吗", say("在"));
+  expect(x.last()).not.toContain("翠云路乙号");
+});

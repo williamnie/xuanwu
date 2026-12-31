@@ -59,13 +59,13 @@ test("别人的话写不进“关于主人”，也教不了技能", async () =>
 });
 
 test("R46 主人删掉的原文不进模型、历史或自动写回，过两天重启也不复活", async () => {
-  let after: any, found = "", rejected = "";
+  let after: any, found = "", rejected = "", retry = "";
   const { sim, core } = await start(
     uses(call("remember", { kind: "owner", text: "以前住在海边" })), say("记住了"),
     context => { after = context; return uses(call("look_history", { query: "海边" })); }, context => {
       found = answer(context);
       return uses(call("remember", { kind: "fact", text: "以前住在海边" }));
-    }, context => { rejected = answer(context); return say("没有"); },
+    }, context => { retry = all(context); rejected = answer(context); return say("没有"); },
     say(""), say(""), say(""), say("在"),
   );
   await sim.owner("我以前住在海边，记一下");
@@ -75,6 +75,7 @@ test("R46 主人删掉的原文不进模型、历史或自动写回，过两天�
   expect(all(after)).not.toContain("以前住在海边");
   expect(found).not.toContain("以前住在海边");
   expect(rejected).toContain("没做");
+  expect(retry).not.toContain("以前住在海边");
   expect(core().memory.list("fact")).toEqual([]);
   await sim.advance("2027-03-11T10:00");
   await sim.owner("在吗");
