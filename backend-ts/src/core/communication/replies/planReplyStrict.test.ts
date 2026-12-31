@@ -71,7 +71,21 @@ describe("planReply — 二轮复核反例（零关键词推断与逐责任核�
       request: segA,
       facts: [...b.conversation.facts, ciB, bToDev],
     };
-    expect(planReply(b.snapshot, dForA, cWithB).status).toBe("draft");
+    // B 到 DEV 不会让 A 误判 stale 或 skip；同目标多责任因草稿无绑定先 clarify，单目标责任则放行 draft
+    const planWithB = planReply(b.snapshot, dForA, cWithB);
+    expect(planWithB.status).toBe("clarify");
+    const dSingleA = makeDecision(b.snapshot, segA, {
+      obligations: [obA],
+      evidence: [segA, evidenceOf(deliveryFact)],
+      changes: [{
+        obligationId: "ob-b",
+        request: segB,
+        purpose: "notify_b_dev",
+        proposal: "notify",
+        evidence: [evidenceOf(bToDev)],
+      }],
+    });
+    expect(planReply(b.snapshot, dSingleA, cWithB).status).toBe("draft");
 
     // 2. 若未归属到任何责任（也无主脑判断），交付后主人发言归属不清 -> 保留未决，不放行旧稿也不猜 skip
     const bUnbound = buildBaseline();
@@ -199,7 +213,7 @@ describe("planReply — 二轮复核反例（零关键词推断与逐责任核�
     expect(unsegPlan.status).not.toBe("skip");
     expect(unsegPlan.status).toBe("clarify");
 
-    // 明确分段（s1=A, s2=B）时，B 的 sent 不抵销 A，A 正常放行 draft
+    // 明确分段（s1=A, s2=B）时，B 的 sent 仍不抵销 A（绝不 skip/reconcile）；同目标多责任下因草稿无绑定先 clarify，单目标责任则放行 draft
     const segA = { ...b.conversation.request, segmentId: "s1" };
     const segB = { ...b.conversation.request, segmentId: "s2" };
     const dSegOnlyBSent = makeDecision(b.snapshot, segA, {
@@ -213,7 +227,19 @@ describe("planReply — 二轮复核反例（零关键词推断与逐责任核�
         evidence: [evidenceOf(rcptB)],
       }],
     });
-    expect(planReply(b.snapshot, dSegOnlyBSent, { ...cOnlyBSent, request: segA }).status).toBe("draft");
+    expect(planReply(b.snapshot, dSegOnlyBSent, { ...cOnlyBSent, request: segA })).toMatchObject({ status: "clarify" });
+    const dSingleASentB = makeDecision(b.snapshot, segA, {
+      obligations: [{ ...obA, request: segA }],
+      evidence: [segA, evidenceOf(deliveryFact)],
+      changes: [{
+        obligationId: "ob-b",
+        request: segB,
+        purpose: "notify_b_dev_sent",
+        proposal: "notify",
+        evidence: [evidenceOf(rcptB)],
+      }],
+    });
+    expect(planReply(b.snapshot, dSingleASentB, { ...cOnlyBSent, request: segA }).status).toBe("draft");
 
     // 当 A 也有明确绑定本责任结果通知用途的交付后 sent 回执时，才返回 skip 防重
     const rcptA = makeSent("rcpt-a", "action:send:a", failedDraftFact.occurredAt + 9_000);

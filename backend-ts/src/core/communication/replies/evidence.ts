@@ -191,6 +191,7 @@ export type ObligationScope = {
   nonNotifyChatSlots: Set<string>;
   otherTargetObligationsCount: number;
   obDeliveries: DeliveryFact[];
+  judgmentExtraDeliveries: DeliveryFact[];
   obCommits: Set<string>;
   otherCommits: Set<string>;
   obResultAt: number | null;
@@ -254,8 +255,14 @@ export function buildObligationScope(
   }
   for (const ch of decision.judgment.changes) {
     if (changes.includes(ch)) continue;
-    // 无 obligationId 且属于同一请求的变更归属不清，不得归入其他责任以免掩盖未知/未绑定回执
-    if (ch.obligationId === undefined && sameEvidence(ch.request, request)) continue;
+    // 无 obligationId 且属于同一消息（严格同请求，或整条无分句请求）的变更归属不清，
+    // 不得归入 otherBoundSlots 以免掩盖对各可能分句生效的 unknown/未绑定回执；
+    // 同时不进入本责任 changes，不放宽正向确权。
+    if (ch.obligationId === undefined
+      && (sameEvidence(ch.request, request)
+        || (ch.request.segmentId === undefined && sameEvidenceBase(ch.request, request)))) {
+      continue;
+    }
     for (const ev of ch.evidence) {
       const slot = factSlotKey(ev);
       if (!obSlots.has(slot)) otherBoundSlots.add(slot);
@@ -278,12 +285,17 @@ export function buildObligationScope(
   };
   if (obligation) addDeliveries(obligation.evidence);
   for (const ch of changes) addDeliveries(ch.evidence);
+  const judgmentExtraDeliveries: DeliveryFact[] = [];
   for (const ev of decision.judgment.evidence) {
     const slot = factSlotKey(ev);
     if (otherBoundSlots.has(slot)) continue;
     const latest = index.latestBySlot.get(slot);
-    if (latest && latest.kind === "delivery" && !latest.unavailable && latest.rev === currentRev && !obDeliveries.includes(latest)) {
+    if (!latest || latest.kind !== "delivery" || latest.unavailable || latest.rev !== currentRev) continue;
+    if (obDeliveries.includes(latest)) continue;
+    if (!obligation) {
       obDeliveries.push(latest);
+    } else if (!judgmentExtraDeliveries.includes(latest)) {
+      judgmentExtraDeliveries.push(latest);
     }
   }
 
@@ -310,7 +322,7 @@ export function buildObligationScope(
 
   return {
     obligation, changes, currentRev, requestAt, obSlots, notifyReceiptSlots, otherBoundSlots, nonNotifyChatSlots,
-    otherTargetObligationsCount, obDeliveries, obCommits, otherCommits, obResultAt,
+    otherTargetObligationsCount, obDeliveries, judgmentExtraDeliveries, obCommits, otherCommits, obResultAt,
   };
 }
 

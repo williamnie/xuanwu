@@ -68,61 +68,73 @@ function collectCitedEvidence(
   return list;
 }
 
+function hasLaterSameDeliverySuccess(candidate: DeliveryFact, boundActive: readonly DeliveryFact[]): boolean {
+  const envUpper = candidate.environment.trim().toUpperCase();
+  return boundActive.some(ok =>
+    ok.state === "succeeded"
+    && ok.rev === candidate.rev
+    && ok.environment.trim().toUpperCase() === envUpper
+    && ok.occurredAt > candidate.occurredAt);
+}
+
 /**
- * 核对本责任交付轨（含同责任显式引用、同 attemptRef 及 judgment.evidence 中未归属别项的交付）：
- * 同责任历史失败（occurredAt 严格早于后续可信成功，无论是否迟到）不推翻后续成功；
- * 仅存在失败/待定或实际更晚发生失败/待定时拦住成功稿，最新状态未知则 reconcile。
+ * 核对本责任交付轨：
+ * 1) 只有可核实同一责任、同一版本与同一环境的后续成功（occurredAt 严格更晚）才可覆盖旧失败；
+ * 2) judgment.evidence 中未归属的交付只做失败/待定/未知拦截，绝不覆盖本责任失败或推迟通知基准。
  */
 function checkScopeDeliveryDowngrade(
   factIndex: FactIndex,
   scope: ObligationScope,
   claimsDelivered: boolean,
 ): "reconcile" | "stale" | null {
-  const track: DeliveryFact[] = [];
+  const boundTrack: DeliveryFact[] = [];
   const seenSlots = new Set<string>();
-  const addTrack = (d: DeliveryFact) => {
+  const addBound = (d: DeliveryFact) => {
     const slot = factSlotKey(d);
     if (seenSlots.has(slot)) return;
     seenSlots.add(slot);
-    track.push(d);
+    boundTrack.push(d);
   };
 
   for (const d of scope.obDeliveries) {
     const latest = factIndex.latestBySlot.get(factSlotKey(d));
     if (!latest || latest.kind !== "delivery" || latest.unavailable) continue;
-    addTrack(latest);
+    addBound(latest);
     if (latest.rev === scope.currentRev) {
       for (const other of factIndex.latestBySlot.values()) {
         if (other.kind !== "delivery" || other.unavailable || other === latest) continue;
         if (other.rev !== scope.currentRev) continue;
         if (other.attemptRef === latest.attemptRef || scope.obSlots.has(factSlotKey(other))) {
-          addTrack(other);
+          addBound(other);
         }
       }
     }
   }
-  if (track.length === 0) return null;
 
-  const currentTrack = track.filter(d => d.rev === scope.currentRev);
-  const active = currentTrack.length > 0 ? currentTrack : track;
-
-  let latestSuccessAt: number | null = null;
-  for (const d of active) {
-    if (d.state === "succeeded" && (latestSuccessAt === null || d.occurredAt > latestSuccessAt)) {
-      latestSuccessAt = d.occurredAt;
-    }
-  }
-
+  const currentBound = boundTrack.filter(d => d.rev === scope.currentRev);
+  const boundActive = currentBound.length > 0 ? currentBound : boundTrack;
   const mustGuardSuccess = claimsDelivered || scope.obligation === null;
   let hasBlockingFailOrPending = false;
-  for (const d of active) {
+
+  for (const d of boundActive) {
     if (d.state === "succeeded") continue;
-    if (latestSuccessAt !== null && d.occurredAt < latestSuccessAt) continue;
+    if (hasLaterSameDeliverySuccess(d, boundActive)) continue;
     if (d.state === "unknown") return "reconcile";
     if (mustGuardSuccess && (d.state === "failed" || d.state === "pending")) {
       hasBlockingFailOrPending = true;
     }
   }
+
+  for (const extra of scope.judgmentExtraDeliveries) {
+    const latest = factIndex.latestBySlot.get(factSlotKey(extra));
+    if (!latest || latest.kind !== "delivery" || latest.unavailable || latest.state === "succeeded") continue;
+    if (hasLaterSameDeliverySuccess(latest, boundActive)) continue;
+    if (latest.state === "unknown") return "reconcile";
+    if (mustGuardSuccess && (latest.state === "failed" || latest.state === "pending")) {
+      hasBlockingFailOrPending = true;
+    }
+  }
+
   return hasBlockingFailOrPending ? "stale" : null;
 }
 
@@ -419,14 +431,12 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "clarify", reason: "缺少主脑拟好的回复正文，不能伪造回复内容" };
   }
 
-  // 同无分段请求存在多条责任时，Conversation.draft 缺少 obligationId，
-  // 无法确认草稿归属（尤其是部分责任已通知时可能误发旧稿），先拦住澄清。
-  if (scopes.length > 1) {
+  // 同事项同收件目标存在多条责任时，B0 Conversation.draft 缺少 obligationId 与分句绑定，
+  // 仅切换 conversation.request（分句）不能证明草稿正文归属，先拦住 clarify，不猜文本。
+  if (scopes.length > 1 || openScopes.some(s => s.otherTargetObligationsCount > 0)) {
     return {
       status: "clarify",
-      reason: openScopes.length < scopes.length
-        ? "同一请求下部分责任已通知完成而另有责任未通知，草稿缺少责任编号，禁止放行旧稿"
-        : "同一无分段请求下存在多条未决责任，草稿缺少责任编号，请先拆分分段或核实归属",
+      reason: "同事项同收件目标存在多条责任，但草稿缺少责任或分段绑定，无法核实草稿归属，禁止放行",
     };
   }
 

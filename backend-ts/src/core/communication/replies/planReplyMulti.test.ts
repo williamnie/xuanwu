@@ -216,10 +216,17 @@ describe("planReply — 四项续修反例（无obligationId未知回执、judgm
     };
     expect(planReply(b.snapshot, dSegB, cSegBBText)).toMatchObject({ status: "clarify" });
 
-    // 单责任明确针对 s2 时，返回 B 正文与 segB
+    // 单责任明确针对 s2（且 noticeA 已归属 s1）时，返回 B 正文与 segB
     const dSingleSegB = makeDecision(b.snapshot, segB, {
       obligations: [obBSeg],
       evidence: [segB, evidenceOf(ciB)],
+      changes: [{
+        obligationId: "ob-a",
+        request: segA,
+        purpose: "notify_a_dev",
+        proposal: "notify",
+        evidence: [evidenceOf(noticeA)],
+      }],
     });
     expect(planReply(b.snapshot, dSingleSegB, cSegBBText)).toMatchObject({
       status: "draft",

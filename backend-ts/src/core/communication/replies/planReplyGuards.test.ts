@@ -240,7 +240,7 @@ describe("planReply — 对方改口、水位版本过期与结构保护", () =>
     expect(planReply(b4.snapshot, b4.decision, b4.conversation)).toMatchObject({ status: "clarify" });
   });
 
-  test("同消息含多段未指定 segmentId 的责任时返回 clarify，明确指定 segmentId 则可拟稿", () => {
+  test("同消息含多段责任时：未指定 segmentId 返回 clarify；同目标多责任因草稿缺绑定也先 clarify；单责任指定 segmentId 则可拟稿", () => {
     const { snapshot, decision, conversation } = buildBaseline();
     const seg1 = { ...conversation.request, segmentId: "s1" };
     const seg2 = { ...conversation.request, segmentId: "s2" };
@@ -251,7 +251,10 @@ describe("planReply — 对方改口、水位版本过期与结构保护", () =>
     expect(planReply(snapshot, decision, conversation)).toMatchObject({ status: "clarify" });
 
     const targeted: Conversation = { ...conversation, request: seg1 };
-    expect(planReply(snapshot, decision, targeted)).toMatchObject({ status: "draft", request: seg1 });
+    expect(planReply(snapshot, decision, targeted)).toMatchObject({ status: "clarify" });
+
+    const singleObDecision = { ...decision, obligations: [ob1] };
+    expect(planReply(snapshot, singleObDecision, targeted)).toMatchObject({ status: "draft", request: seg1 });
   });
 
   test("群聊中明确 replyTo 原请求人消息的跨会话主人通知可使旧稿失效", () => {
