@@ -349,3 +349,24 @@ test("R15 pending 改成 counting 也不能在缺少主人批准的情况下发�
   core.tick(); await b.settle();
   expect(b.world.effects()).toHaveLength(0);
 });
+
+for (const [text, shift, allowed] of [
+  ["DEV 已部署，我已收到结果", -1, false], ["已收到截图", 10, false],
+  ["TEST 已部署，我已确认", 10, false], ["DEV 已确认，正式还没好", 10, false],
+  ["DEV 已确认失败", 10, false], ["DEV bbbbbbb 部署结果已收到", 10, false],
+  ["DEV 已部署，我已收到结果", 10, true], ["不用回复了", 10, true],
+] as const) test("R34 申请人免回核对交付版本、时序和对象 " + shift + text, async () => {
+  const { db, accept, core } = await start();
+  await accept();
+  await draft();
+  const before = core.gate.open().map(r=>r.id);
+  expect(before.length).toBeGreaterThan(0);
+  const at = b.clock.now();
+  b.clock.set(at + 50);
+  const t = await b.turn("other", text);
+  const [sourceId] = recordFacts(db,[fact("receipt",text,{occurredAt:at+shift})],{inboxIds:[t.mails[0].id]});
+  const response = await change({ operation:"waive", sourceId, matterId:db.get("select canonical_id from matter_refs")!.canonical_id });
+  if (!allowed) expect(response).toContain("没做");
+  expect(db.get("select progress from matter_obligations")!.progress).toBe(allowed ? "waived" : "delivered");
+  expect(core.gate.open().map(r=>r.id)).toEqual(allowed ? [] : before);
+});
