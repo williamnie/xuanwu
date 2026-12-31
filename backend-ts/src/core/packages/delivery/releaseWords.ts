@@ -1,5 +1,5 @@
 /** 从原话里分清要上哪、不许上哪。派活的范围和事后核实上线用同一份，免得两边理解不一样。 */
-type Env = "prod" | "stage" | "dev" | "test";
+type Env = "prod" | "stage" | "dev" | "test" | "qa" | "uat";
 interface Ban { envs: Set<Env>; /** “dev 以外的都不许”。 */ except: boolean }
 
 export const NO = "(?:(?<![特分级类识区个性])别|不要|不用|无需|禁止|不允许|不许|暂不|不)(?:自行|自动|直接)?\\s*";
@@ -13,6 +13,10 @@ const GOAL = `(?:${VERB}(?:\\s*(?:到|至|进|to\\s)\\s*|\\s*(?=[a-z]|..(?:环�
 const TARGET = new RegExp(`${GOAL}(?!\\s*(?:分支|的))`, "i");
 /** 顺带提到的：写全的环境名，或“生产也上线”这样放在动词前面的。 */
 const MENTION = new RegExp(`(?:生产|线上|正式|测试|开发|预发)(?:环境|站)|${LATIN}|(?:生产|线上|正式|测试|开发|预发)(?=(?:也|都|再|一起|同时|先)*\\s*(?:${VERB}|上|发))`, "gi");
+/** “上生产”“部署测试”这种省了字的。可能在说别的，不能当成主人说清了目标，只用来看有没有对不上。 */
+const SHORT = new RegExp(`(?:${VERB}|(?<![加补跟赶以])上|发|推|切|同步|更新)(?:了|一下|下)?\\s*(?:到|至|上)?\\s*(${LIST})`, "gi");
+/** 后面还跟着东西的，像“部署测试脚本”，说的是那个东西。 */
+const ENDS = /^(?:$|[\s、和与及并再后了吧时也]|然后)/;
 /** 说了要上，却没说上哪，或者地方认不出来。 */
 const BARE = new RegExp(`${VERB}(?:了|吧|一下|一次|一遍)*\\s*$|${VERB}\\s*(?:到|至|进)`, "i");
 const PAST = /(?:上次|上回|之前|以前|昨天|刚才|已经|失败|报错)/;
@@ -24,7 +28,7 @@ const LOOSE = new RegExp(`(${LIST})\\s*(?:也|都|先|就)*(?:不要|别|不行|
 const CARD = /\n\n项目 [^\n]+ 的名片，只是参考/;
 
 const clauses = (words: string) => words.split(/[，。；！,;!\n]/);
-const envOf = (name: string): Env => /生产|线上|正式|^prod|^live/i.test(name) ? "prod" : /预发|^stag|^pre/i.test(name) ? "stage" : /开发|^dev/i.test(name) ? "dev" : "test";
+const envOf = (name: string): Env => /生产|线上|正式|^prod|^live/i.test(name) ? "prod" : /预发|^stag|^pre/i.test(name) ? "stage" : /开发|^dev/i.test(name) ? "dev" : /^qa/i.test(name) ? "qa" : /^uat/i.test(name) ? "uat" : "test";
 const envsOf = (list: string) => new Set([...list.matchAll(new RegExp(NAME, "gi"))].map(match => envOf(match[0])));
 
 export function releaseWords(words: string) {
@@ -38,10 +42,14 @@ export function releaseWords(words: string) {
       for (const env of envsOf(match[1])) { goals.add(env); if (clear) wanted.add(env); }
       left = left.replace(match[0], " ");
     }
+    for (const match of text.matchAll(SHORT)) {
+      const envs = envsOf(match[1]);
+      if (envs.has("prod") || ENDS.test(text.slice(match.index + match[0].length))) for (const env of envs) goals.add(env);
+    }
     const place = new RegExp(`${VERB}\\s*(?:到|至|进)`, "i").test(left);
     unknown ||= place;
     bare ||= !place && BARE.test(left);
-    if (new RegExp(`${VERB}|上|发`, "i").test(text)) for (const match of text.matchAll(MENTION)) mentioned.add(envOf(match[0]));
+    if (new RegExp(`${VERB}|上|发(?![现生])`, "i").test(text)) for (const match of text.matchAll(MENTION)) mentioned.add(envOf(match[0]));
     return left !== text;
   };
   for (const clause of clauses(words)) {
@@ -72,7 +80,9 @@ export function forbidsDeploy(owner: string, task: string): boolean {
   const bans = both.flatMap(one => one.bans), wanted = new Set(both.flatMap(one => [...one.wanted]));
   // “上 dev 再上线”：后一个多半是正式环境。
   if (bans.length && both.some(one => one.unknown || one.bare && one.goals.size)) return true;
-  if (said.bans.length && (!said.wanted.size || [...given.goals].some(env => !said.wanted.has(env)))) return true;
+  if (said.bans.length && !said.wanted.size) return true;
+  const clear = said.bans.length ? said.wanted : wanted;
+  if (bans.length && both.some(one => [...one.goals].some(env => !clear.has(env)))) return true;
   return given.bans.length > 0 && !wanted.size || bans.length > 0 && hits([...bans, ...both.flatMap(one => one.loose)], both.flatMap(one => [...one.goals, ...one.mentioned]));
 }
 
