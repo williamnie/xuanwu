@@ -175,3 +175,30 @@ test("R18 本人会话增量读取，半行不消费，轮换时不沿用原有�
   rules.block.push(file);
   expect(await refresh()).toEqual([]);
 });
+
+test("R31 真实分拣入口只把候选交给主脑复看，复看否决不弹卡，重启不重新判断", async () => {
+  const { attentionModel } = await import("../../packages/remote/attentionModel.ts");
+  const { fauxBrain } = await import("../../exam/faux.ts");
+  const { fauxAssistantMessage: answer } = await import("@earendil-works/pi-ai");
+  const sorter = await fauxBrain([answer('{"needsOwner":true}')], "session-sort");
+  const main = await fauxBrain([answer('{"needsOwner":false}')], "session-recheck");
+  const b = fixture = await bench({ brain: main.brain }), now = () => b.clock.now(), at = now();
+  const plug = () => {
+    const pack = remotePackage({ dir: join(b.dir, "remote"), now, judge: attentionModel(sorter.brain),
+      sites: () => [{ id: "desk", name: "本人", ask: async q => q.do === "list" ? [{
+        agent: "codex", id: "1", cwd: "/demo", project: "报表", branch: "main", host: "本机", title: "模拟数据",
+        request: "只演示用户能看到的文案", said: "无法导出，请选 CSV 还是 Excel？", promptAt: at + 1, stopAt: at + 2, ended: false,
+      }] : null }] });
+    b.core.plug(pack);
+    return pack;
+  };
+  const pack = plug();
+  b.clock.set(at + 180_000);
+  await pack.page!.show!("");
+  await Bun.sleep(20);
+  expect([sorter.left(), main.left()]).toEqual([0, 0]);
+  expect(subjectsOf(b.core).counts.waiting).toBe(0);
+  await b.reboot();
+  await plug().page!.show!("");
+  expect(subjectsOf(b.core).counts.waiting).toBe(0);
+});
