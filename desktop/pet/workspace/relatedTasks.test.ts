@@ -34,3 +34,14 @@ test("同名任务按编号打开，辅助查询标明用途，不会冒充另�
   expect(rows.find(one => one.path === "focus/J88")?.label).toBe("只读调查");
   expect(rows.find(one => one.path === "focus/J89")?.label).toBe("辅助任务");
 });
+
+test("已关闭或稍后的待处理任务不再绕过忽略记录回到列表", () => {
+  const waitingA = { ...issue, id: 45, ref: "Issue #45", job: null, status: "needs_user" as const, running: false };
+  const waitingB = { ...issue, id: 46, ref: "Issue #46", job: null, status: "needs_user" as const, running: false };
+  const rows = (relatedTasks as (jobs: typeof job[], issues: BoardIssue[], dismissible?: Record<string, string>) => ReturnType<typeof relatedTasks>)(
+    [],
+    [waitingA, waitingB],
+    { "issue:46:question": "v46" },
+  );
+  expect(rows.map(one => one.path)).toEqual(["issues/46"]);
+});

@@ -270,22 +270,31 @@ export function activity(list: HTMLElement, completed: HTMLElement, s: State, go
         ]
       : [],
   );
-  paint(list, [h, s.waiting, s.asks, s.grants, s.jobs.map((j) => j.kind)], () => {
+  paint(list, [h, s.waiting, s.asks, s.grants, s.subjectQuestions, s.subjectNotices, s.jobs.map((j) => j.kind)], () => {
     const group = (label: string, items: HTMLElement[]) => (items.length ? [tag("h3", "group", {}, label), ...items] : []);
+    const questionKeys = new Set((s.subjectQuestions ?? []).map(q => q.subjectKey));
+    const visibleQuestions = h.questions.filter(t => !s.subjectsVersion || questionKeys.has(`todo:${t.ref.slice(1)}:question`));
+    const unclear = s.waiting.filter(a => a.kind === "unclear");
     return [
       ...group(ui("等你决定", "Needs your input"), [
         ...s.asks.map((a) => row(a.text, open(a.ref), note(ui("待确认", "Needs review")))),
         ...s.grants.filter((g) => g.state === "card").map((g) => row(g.text, open(g.ref), note(ui("授权", "Permission")))),
-        ...s.waiting.filter((a) => a.kind !== "started").map((a) => row(a.text, open(a.ref), note(ui("待确认", "Needs review")))),
-        ...h.questions.map((t) => row(t.title, open(t.ref), note(ui("待答复", "Awaiting reply")))),
+        ...s.waiting.filter((a) => a.kind === "card").map((a) => row(a.text, open(a.ref), note(ui("待确认", "Needs review")))),
+        ...visibleQuestions.map((t) => row(t.title, open(t.ref), note(ui("待答复", "Awaiting reply")))),
         ...h.issues.map((t) => row(t.title, () => go("issues/" + t.id), note(t.ref))),
+        ...(s.subjectNotices ?? []).map((n) => row(n.title, () => go(n.session ? "remote/" + encodeURIComponent(n.session) : "home"), note(ui("待确认", "Needs review")))),
+      ]),
+      ...group(ui("正在核对", "Checking"), [
+        ...unclear.map((a) => row(a.text.split("\n", 1)[0] || a.ref, open(a.ref), note(a.ref))),
       ]),
       ...group(ui("玄武在跟进", "Following up"), [
+        ...s.waiting.filter((a) => a.kind === "countdown" || a.kind === "held").map((a) => row(a.text.split("\n", 1)[0] || a.ref, open(a.ref), note(a.kind === "held" ? ui("已按住", "On hold") : ui("倒计时", "Countdown")))),
         ...h.doing.map((j) => {
           const helper = helperLabel(s.jobs.find((job) => job.ref === j.ref)?.kind ?? "");
           const path = j.issue ? "issues/" + j.issue : "focus/" + j.ref;
           return row(j.title, () => go(path), j.issue ? note("Issue #" + j.issue) : helper ? note(helper) : busy());
         }),
+        ...s.waiting.filter((a) => a.kind === "later").map((a) => row(a.text.split("\n", 1)[0] || a.ref, open(a.ref), icon("clock-3", 14))),
         ...[...h.picking, ...h.todos].map((t) =>
           row(
             t.title,

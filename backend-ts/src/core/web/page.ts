@@ -28,6 +28,8 @@ import { dailyPanel } from "./daily.ts";
 import { oldProjectRoute } from "./projectScope.ts";
 import type { State } from "./state.ts";
 import { conversation } from "./conversation.ts";
+import { webChatSummary } from "./chatSummary.ts";
+import { fetchUnknownActions, type UnknownActionRow } from "./unknownActions.ts";
 import { uploads } from "./uploads.ts";
 import { sendKey } from "./sendKey.ts";
 
@@ -40,6 +42,8 @@ let draft = onReload();
 let editingCare = false;
 const reported = new Set<string>();
 let unseen = new Set<string>();
+let unknownRows: UnknownActionRow[] | undefined;
+let unknownKey = "";
 
 const post = async (path: string, body: unknown): Promise<boolean> => !!await ask(path, body);
 async function ask(path: string, body: unknown, report = say): Promise<Record<string, unknown> | undefined> {
@@ -159,14 +163,33 @@ const panels: Record<string, { root: HTMLElement; side: HTMLElement; open(): boo
 };
 const dock = composerDock({ composer, input, drafted: () => !!input.value.trim() || !!files.drafts.length, desk, problem, chat: () => go(conversationPage) });
 const openIssue = (id: number) => go(`issues/${id}`);
+function loadUnknowns(force = false) {
+  if (!state?.subjectsVersion) { unknownRows = undefined; unknownKey = ""; return; }
+  const refs = state.waiting.filter(w => w.kind === "unclear").map(w => w.ref).join(",");
+  const nextKey = `${state.subjectsVersion}:${refs}`;
+  if (!force && unknownKey === nextKey) return;
+  unknownKey = nextKey;
+  const ticket = nextKey;
+  void fetchUnknownActions().then(rows => {
+    if (unknownKey !== ticket) return;
+    unknownRows = rows;
+    render();
+  });
+}
+const answerInComposer = (ref: string) => { if (!input.value.trim()) input.value = t("answerTo", ref); updateSend(); dock.expand(true); };
+const chatSummary = webChatSummary({
+  go, answer: answerInComposer, stop: ref => post("stop", { ref }), post, chatRoot: chat.root, onUnknownChanged: () => loadUnknowns(true),
+});
 const home = homePanel({
-  go, issue: openIssue, stop: ref => post("stop", { ref }),
+  go, issue: openIssue, stop: ref => post("stop", { ref }), cancel: ref => post("cancel", { ref }),
+  onUnknownChanged: () => loadUnknowns(true),
   create: () => newIssue("", projectsView(), createIssue, openIssue),
-  answer: ref => { if (!input.value.trim()) input.value = t("answerTo", ref); updateSend(); dock.expand(true); },
+  answer: answerInComposer,
 });
 function go(to: string): void {
   // 每到一处留一步，浏览器的后退就能用。
   const returning = chat.root.hidden, changed = to !== where;
+  if (changed) chatSummary.close();
   where = to;
   history[changed ? "pushState" : "replaceState"](null, "", location.pathname + location.search + (to ? `#${to}` : ""));
   render();
@@ -326,6 +349,13 @@ function render(): void {
   context.hidden = mode !== "issue";
   input.placeholder = t(mode === "home" ? "workPrompt" : "prompt");
   dock.move(mode, home.slot);
+  if (page === "chat") {
+    if (chatSummary.root.parentNode !== dock.bottom) dock.bottom.insertBefore(chatSummary.root, problem);
+  } else {
+    chatSummary.close();
+    chatSummary.root.hidden = true;
+  }
+  loadUnknowns();
   const category = settingsRoute(where, s);
   settings.show(s, category, draft?.edit, where);
   for (const [id, one] of Object.entries(panels)) {
@@ -333,10 +363,17 @@ function render(): void {
     if (page === id) one.show(pages.find(row => row.id === id)?.view, itemOf(where), old?.filter);
   }
   const heard = s.talk.findLast(line => line.how !== "owner"), said = heard?.text.replace(/\s+/g, " ").slice(0, 300) ?? "";
-  if (page === "home") home.show(s, now());
+  if (page === "home") home.show(s, now(), unknownRows);
   layout();
   chat.show(s);
-  const cards = cardsOn(page, s);
+  const rawCards = cardsOn(page, s);
+  // 对话页底部只保留倒计时和按住的紧急卡，普通待定/未知回执/后台收进一行可折叠摘要。
+  const cards = page === "chat"
+    ? { asks: [], grants: [], waiting: rawCards.waiting.filter(item => item.kind === "countdown" || item.kind === "held"), spoken: [] }
+    : page === "home"
+      ? { asks: rawCards.asks, grants: rawCards.grants, waiting: rawCards.waiting.filter(item => item.kind === "card" || item.kind === "countdown" || item.kind === "held"), spoken: [] }
+      : rawCards;
+  if (page === "chat") chatSummary.show(s, now(), unknownRows);
   if (paint(desk, [cards, cards.spoken && s.subjectQuestions, s.approvers, s.spokeIn], () => deskCards({ ...s, ...cards }, cards.spoken))) chat.resized();
   if (page === "chat") {
     const letters = conversationPage === "letters" && s.letters;
@@ -359,8 +396,8 @@ function render(): void {
   if (draft) { restore(draft); draft = undefined; }
   updateSend();
   dock.say(heard?.how === "system" ? said : said && t("lastReply", said), s.thinking?.from === "owner");
-  const showable = cards.waiting.filter(item => item.kind === "countdown" || item.kind === "card" || item.kind === "later");
-  unseen = new Set([...showable, ...cards.grants].filter(item => !item.seen).map(item => item.ref));
+  const showable = s.waiting.filter(item => item.kind === "countdown" || item.kind === "card" || item.kind === "later");
+  unseen = new Set([...showable, ...s.grants.filter(item => item.state === "card")].filter(item => !item.seen).map(item => item.ref));
   for (const ref of reported) if (!unseen.has(ref)) reported.delete(ref);
   tickClock();
 }
@@ -390,11 +427,15 @@ function reportSeen(): void {
     framePending = false;
     if (!linked || state?.onboarding) return;
     const refs: string[] = [];
-    for (const card of desk.querySelectorAll<HTMLElement>("[data-ref]")) {
-      const ref = card.dataset.ref;
-      if (!ref || !unseen.has(ref) || reported.has(ref) || !canReportCard(card)) continue;
-      refs.push(ref);
-      reported.add(ref);
+    const hosts = chatSummary.isOpen ? [desk, chatSummary.drawer] : [desk];
+    for (const host of hosts) {
+      for (const card of host.querySelectorAll<HTMLElement>("[data-ref]")) {
+        const ref = card.dataset.ref;
+        if (!ref || !unseen.has(ref) || reported.has(ref) || !canReportCard(card)) continue;
+        refs.push(ref);
+        reported.add(ref);
+        if (refs.length === 100) break;
+      }
       if (refs.length === 100) break;
     }
     if (refs.length && !await post("shown", { refs })) for (const ref of refs) reported.delete(ref);
