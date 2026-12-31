@@ -41,7 +41,11 @@ function candidates(core: Core, f: ChatFact, sourceId: number) {
       and o.responsible_key=s.account_key and json_extract(o.beneficiary_key,'$.recipientKey')=s.actor_key
       and not exists(select 1 from source_events x where x.source=s.source and x.account_key=s.account_key
         and x.kind=s.kind and x.native_id=s.native_id and x.id>s.id)
-      and exists(select 1 from jobs j where j.todo=t.id and j.kind='research' and j.state in ('running','deferred'))
+      and (exists(select 1 from jobs j where j.todo=t.id and j.kind in ('research','code','code_look')
+        and j.state in ('running','deferred'))
+        or exists(select 1 from grants g join matter_links u on u.entity_type='turn' and u.entity_id=cast(json_extract(g.cause,'$.turn') as text)
+          where g.todo=t.id and g.action='job_code' and g.kind in ('once','later') and g.state in ('card','counting','waiting')
+            and g.held=0 and u.role='owner' and u.matter_id=m.id and u.from_rev=m.rev and u.to_rev is null))
       and (exists(select 1 from matter_links x where x.matter_id=m.id and x.entity_type='obligation_todo'
         and x.role=o.id and x.entity_id=l.entity_id and x.from_rev=m.rev and x.to_rev is null)
         or (select count(*) from matter_obligations k where k.matter_id=m.id)=1)
