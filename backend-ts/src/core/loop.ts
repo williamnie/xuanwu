@@ -17,7 +17,7 @@ import type { Brain } from "./model.ts";
 import { modelFailure } from "./modelFailure.ts";
 import role from "./role.md" with { type: "text" };
 import { buildTools, handing, toolKey } from "./tools.ts";
-import { ownerReview, reviewNumber } from "./packages/delivery/issueReview.ts";
+import { ownerReview, quickReview } from "./packages/delivery/issueReview.ts";
 import { pendingReview } from "./packages/delivery/managedReview.ts";
 import { unsaid } from "./spoken.ts";
 import type { Turn } from "./turn.ts";
@@ -87,9 +87,7 @@ export class Loop {
         if (handled) { inbox.read([mail]); inbox.done([mail]); }
         // 明确的结单和纯问进度当场办完，没有回合来放行，不按住正在数的。别的话和按住必须一起存下，断电也不会只剩一半。
         const turn = this.quickTurn([store.get<Mail>("select * from inbox where id=?", mail)!]);
-        const issue = reviewNumber(letter.body);
-        quick = !before && !handled && (this.core.issueCompletion.handles(turn) ||
-          !!(issue && this.core.changes && this.core.delivery && this.core.packages.some(p => p.reportIssue?.(issue)?.deliveryId)) || ownerProgress(this.core, turn) !== undefined);
+        quick = !before && !handled && (this.core.issueCompletion.handles(turn) || quickReview(this.core, turn) !== undefined || ownerProgress(this.core, turn) !== undefined);
         if (!quick) gate.ownerSpoke();
       }
       return mail;
@@ -133,6 +131,9 @@ export class Loop {
       if (this.retryAt > this.core.clock.now()) return;
       const mails = this.core.inbox.next();
       if (!mails.length) return;
+      // 重启时跟别的话排在一起的纯进度问题，先单独答掉，它不改任何东西。别的话还是一起交给主脑。
+      const asked = mails.length > 1 && mails[0].who === "owner" ? mails.find(mail => ownerProgress(this.core, this.quickTurn([mail])) !== undefined) : undefined;
+      if (asked && this.complete([asked])) { this.core.changed(); continue; }
       await this.turn(mails.some(mail => this.split.has(mail.id)) ? mails.slice(0, 1) : mails);
       this.core.changed();
     }

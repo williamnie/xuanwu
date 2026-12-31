@@ -1,5 +1,8 @@
 import { Type, type Static } from "typebox";
 import type { Core } from "../../core.ts";
+import { peekIssue } from "../../context/progress.ts";
+import { filesOf } from "../../attachments.ts";
+import type { Mail } from "../../inbox.ts";
 import { Refused, type Turn } from "../../turn.ts";
 import type { ChangeAuthor } from "./changeTypes.ts";
 import { type ChangeRow, type EditReceipt, type Repair, type Request, type Verdict, requestOf } from "./changeRow.ts";
@@ -52,11 +55,20 @@ export function reviewNumber(body: string) {
   return parsed ? Number(parsed[1]) : undefined;
 }
 
-export function ownerReview(core: Core, turn: Turn) {
+/** 整封就这一句。带了附件、是在答别的问题、挂着别的待办的，要求可能写在别处，不能只看这几个字。 */
+const alone = (mail: Mail) => mail.note || mail.todo || filesOf(mail).length ? undefined : reviewNumber(mail.body);
+
+/** 能不能当场去请原评审。只看不写，看板也不顺手同步。 */
+export function quickReview(core: Core, turn: Turn): number | undefined {
   const [mail] = turn.mails;
-  if (turn.from !== "owner" || turn.mails.length !== 1 || mail?.who !== "owner" || !core.delivery || !core.changes) return;
-  const issue = reviewNumber(mail.body);
-  if (!issue || !core.packages.some(pack => pack.reportIssue?.(issue)?.deliveryId)) return;
+  if (turn.from !== "owner" || turn.mails.length !== 1 || mail?.who !== "owner" || !core.delivery || !core.changes) return undefined;
+  const issue = alone(mail);
+  return issue && peekIssue(core, issue)?.deliveryId ? issue : undefined;
+}
+
+export function ownerReview(core: Core, turn: Turn) {
+  const issue = quickReview(core, turn);
+  if (!issue) return;
   try { return recheckIssue(core, turn, { issue }); }
   catch (error) { if (error instanceof Refused) return error.message; throw error; }
 }
@@ -93,7 +105,7 @@ export function recheckIssue(core: Core, turn: Turn, input: Static<typeof Rechec
   if (thread && (previous || request.target.nodeId !== "local")) throw new Refused("已有绑定时不能更换评审会话，外部旧会话也只能在本机核实");
   if (!previous && !thread) throw new Refused("没有可验证的原评审会话，未另开会话");
   if (view.verdict?.audit?.mail === mail.id) return "已处理过这次复核，没有重复投递。";
-  const canRepair = reviewNumber(mail.body) === issue && request.limit === "commit" && !request.shipOnly &&
+  const canRepair = alone(mail) === issue && request.limit === "commit" && !request.shipOnly &&
     (!request.dispatch || request.dispatch === "local") && !request.error;
   const audit = { mail: mail.id, prior: previous?.reviewId, canRepair };
   const { candidate, before } = view;
