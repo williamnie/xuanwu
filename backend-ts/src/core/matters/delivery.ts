@@ -12,6 +12,7 @@ import { evidence, materialsOf, sourceRisk } from "./sources.ts";
 import { advance, hasDraft, progress, settle } from "./lifecycle.ts";
 import { sameEvidenceBase as sameRequest } from "../communication/replies/evidence.ts";
 import { belongs, matchesTarget } from "./binding.ts";
+import { acknowledgement, checkDraftScope } from "./draftScope.ts";
 import { confirmed, reference, sameTarget } from "./decisions/evidence.ts";
 import { MATTER_VERSION, type AnswerBinding, type Conversation, type Obligation, type Basis, type Address, type DeliveryFact, type Fact, type Judgment, type ReplyBinding } from "./contracts.ts";
 
@@ -182,10 +183,9 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
       : delivery?.mode === "result" ? Number(delivery.nativeId.slice(1)) : undefined;
     if (delivery && (!job || item.job && chosen === oid && job !== item.job || businessHeld(core,job)))
       throw new Refused("这次任务与交付不一致，请核对当前版本");
-    const respond = /^(?:收到|我看看|好的?[，,。！! ]|我先|稍等|我会|(?:明早|晚点|稍后).{0,15}(?:给你|发你|回复|答复|交付|处理|回你))/.test(text.trim());
     const binding: ReplyBinding | AnswerBinding = { obligationId: ob.id, request: ob.request, rev,
       ...(delivery ? { purpose: "notify", delivery: evidence(delivery), attemptRef: delivery.attemptRef }
-        : { purpose: respond ? "respond" : "answer" }) };
+        : { purpose: acknowledgement(text) ? "respond" : "answer" }) };
     parts.push({ job, deliveryId, delivery, fingerprint: subjectVersion(ob) });
     bindings.push(binding);
     changes.push({ obligationId: ob.id, request: ob.request, purpose: ob.deliverableKey, proposal: delivery ? "deliver" : "respond",
@@ -193,6 +193,7 @@ export function prepareDraft(core: Core, item: Request, text: string): Plan {
     conversations.push({ original: address, current: address, watermarks, facts, gap: null, request: ob.request,
       draft: { text, target: address, basis, bindings: [binding] } });
   }
+  checkDraftScope(text, parts.flatMap(part => part.delivery ? [part.delivery] : []));
   const round = db.get("select count(*) n from matter_outbox where matter_id=?", matterKey(id))!.n;
   const judgment: Judgment = { choice: "attach", candidates: [matterId], reason: "核对给当事人的回复",
     next: { kind: "reply", reason: "请主人确认这次回复" }, evidence: changes.map(c => c.request), operations: [], changes };
