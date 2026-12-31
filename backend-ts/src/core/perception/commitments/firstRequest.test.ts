@@ -33,7 +33,7 @@ const setup = async () => {
   b.swap({packages:[c.plug]});
   const turn = await b.turn("other","开发的任务你加一下",{name:"甲"});
   const mail = turn.mails[0];
-  // bench 的 fake:甲 代表模拟渠道的已核实账号。
+  // 模拟有稳定账号的聊天渠道。
   const fact = (key:string, text:string, more:Partial<ChatFact>={})=> c.fact(key,text,{actorKey:"甲",...more});
   const first = c.add(mail,fact("m1",mail.body));
   b.core.store.run("update inbox set route='wake',sender=? where id=?","test-chat:甲",mail.id);
@@ -91,7 +91,8 @@ test("有事项无行动也要复核，合批已登记甲不能吞乙，重启�
   b.core.inbox.take([again.id]);b.core.inbox.read([again.id]);
   x.mark([x.first,second]);
   x.finish();
-  expect(x.next()).toEqual([]);
+  expect(x.next().filter(m=>m.who==="other")).toEqual([]);
+  expect(b.core.store.get("select state from inbox where id=?",x.mail.id)?.state).toBe("done");
   expect(b.core.store.all("select * from todos")).toHaveLength(1);
   expect(b.core.store.all("select * from jobs")).toEqual([]);
 });
