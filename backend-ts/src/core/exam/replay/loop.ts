@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { FakeClock } from "../../clock.ts";
 import { chatPackage } from "../../packages/chat.ts";
 import type { plugged } from "../../packages/plugged.ts";
+import { readChat } from "../../matters/sources.ts";
 import { segments } from "../../perception/chat/evidence.ts";
 import type { Sorter, To, Unsorted } from "../../sort.ts";
 import type { Turn } from "../../turn.ts";
@@ -26,6 +27,10 @@ type Hooks = Parameters<Link["listen"]>[0];
 type Step = { name: "update_matter"|"save_todo"|"job_code"|"job_research"|"tell_owner"; args: Parameters<typeof call>[1] };
 type Reply = { ok: boolean; text: string };
 type Work = { i: number; kind:Action["kind"]; turn: number; task?: number; job?:number; card?:number; reused?:boolean };
+type Follow = {
+  i:number; parent?:number; task?:number;
+  status:"candidate"|"missing-parent"|"no-task"|"future"|"different-party"|"ambiguous"|"unavailable";
+};
 type Source = { i:number; sourceId:number; mail:number };
 const account = "simulation:only";
 const rank = {keep:0,report:1,wake:2};
@@ -47,9 +52,11 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     history:deny, send:deny, person:deny, media:deny } as unknown as Link;
   const batches: { mail:number; ids:number[]; to:To; at:number }[] = [];
   const problems: { i:number; stage:string; turn?:number }[] = [];
-  const turns: { id:number; ids:number[]; mails:number[]; at:number; retry:boolean }[] = [];
+  const turns: { id:number; ids:number[]; mails:number[]; at:number; retry:boolean; retryIds:number[] }[] = [];
   const actions: Work[] = [];
   const visited = new Set<number>();
+  const follow:Follow[]=[], responded:number[]=[];
+  const work=new Set<number>();
   const fake = await fauxBrain([], "replay-main");
   const back = await fauxBrain([], "replay-compact");
   const sort: Sorter = async (letters,desk,signal) => {
@@ -68,7 +75,12 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     for (const l of letters) {
       const ids=idsFor(l.id);
       if (!ids.length || !answer.has(l.id)) problems.push({i:ids[0]??0,stage:"sort"});
-      batches.push({mail:l.id,ids,to:answer.get(l.id)?.to ?? "wake",at:clock.now()});
+      const decision=answer.get(l.id);
+      if (decision?.to==="wake") {
+        const asked=(decision as {work?:number[]}).work;
+        for (const s of current.get(l.id)!) if (asked?.includes(s.sourceId)) work.add(s.i);
+      }
+      batches.push({mail:l.id,ids,to:decision?.to ?? "wake",at:clock.now()});
     }
     return answer;
   };
@@ -84,12 +96,33 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
   }
   const n = (table:string) => Number(db.get("select count(*) n from "+table)!.n);
   const latest = (table:string) => Number(db.get("select max(id) id from "+table)!.id ?? 0);
+  // 分拣给出的 parent 是待核线索。仅只读交叉检查，不代替主脑确认、核销或改状态。
+  function candidate({i,sourceId}:Source, parent?:number): Follow {
+    const base={i,parent};
+    if (!parent || !rows[parent-1]) return {...base,status:"missing-parent"};
+    if (parent>=i) return {...base,status:"future"};
+    const earlier=db.get("select * from source_events where source='dingtalk' and kind='chat' and native_id=? order by id desc limit 1",rows[parent-1].line.id);
+    const current=db.get("select * from source_events where id=?",sourceId);
+    if (!earlier || !current || earlier.unavailable || current.unavailable || earlier.occurred_at>current.occurred_at ||
+      readChat(core,earlier).unavailable || readChat(core,current).unavailable) return {...base,status:"unavailable"};
+    const peer=(r:typeof current)=>r.origin==="other" && r.direction==="incoming" ? r.actor_key :
+      r.origin==="owner" && r.direction==="outgoing" ? r.recipient_key : null;
+    if (!peer(current) || peer(current).startsWith("name:") || current.source!==earlier.source ||
+        current.account_key!==earlier.account_key || current.chat_key!==earlier.chat_key || peer(current)!==peer(earlier))
+      return {...base,status:"different-party"};
+    const targets=db.all(`select distinct t.id, m.id mid from matter_events e join matters m on e.matter_id=m.id
+      join matter_links l on l.matter_id=m.id and l.entity_type='todo' and l.role='owner' and l.to_rev is null and l.from_rev=m.rev
+      join todos t on t.id=cast(l.entity_id as integer) and t.state='open'
+      where e.source_id=? and e.status!='superseded' and m.state in ('open','paused') limit 2`,earlier.id);
+    return targets.length===1 ? {...base,status:"candidate",task:targets[0].id}
+      : {...base,status:targets.length?"ambiguous":"no-task"};
+  }
   function *perform(turn:Turn, source:Source, a:Action): Generator<Step,void,Reply> {
     const { i,sourceId }=source;
     const progress:Work={i,kind:a.kind,turn:turn.id};
     actions.push(progress);
     const fail = (stage:string) => { problems.push({i,stage,turn:turn.id}); };
-    if (a.kind==="follow") return;
+    if (a.kind==="follow") { follow.push(candidate(source,a.parent)); return; }
     if (a.kind==="respond") {
       const prior = a.parent && a.parent < i ? rows[a.parent-1] : undefined;
       const list = prior ? db.all<{mid:string; id:string}>(`select lower(hex(o.matter_id)) mid,o.id from matter_obligations o
@@ -98,6 +131,7 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
       if (!ob) return fail("respond-target");
       const result = yield {name:"update_matter",args:{operation:"respond",sourceId,matterId:"matter:v1:"+ob.mid,obligationId:ob.id,reason:a.topic}};
       if (!result.ok || !db.get("select 1 from matter_obligations where lower(hex(matter_id))=? and id=? and progress='responded'",ob.mid,ob.id)) fail("respond");
+      else responded.push(i);
       return;
     }
     const part = a.segment ? segments(rows[i-1].line.text)?.[a.segment-1] : undefined;
@@ -114,7 +148,10 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     progress.task=task;
     if (task<=old) {
       progress.reused=true;
-      if (!/沿用原待办/.test(saved.text)) fail("unexpected-reuse");
+      if (!/沿用原待办/.test(saved.text) || !db.get(`select 1 from matter_links l join matter_obligations o
+        on l.matter_id=o.matter_id and l.role=o.id where l.entity_type='owner_response'
+        and l.entity_id=? and l.to_rev is null and o.progress='responded'`,String(sourceId))) fail("unexpected-reuse");
+      else responded.push(i);
       return;
     }
     if (a.kind!=="work" && a.kind!=="check") return;
@@ -133,11 +170,12 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
 
   function *script(turn:Turn): Generator<Step,void,Reply> {
     const sources = turn.mails.flatMap(m=>sourcesFor(m.id));
-    turns.push({id:turn.id,ids:sources.map(r=>r.i),mails:turn.mails.map(m=>m.id),at:clock.now(),retry:turn.mails.some(m=>visited.has(m.id))});
+    const retryIds=sources.filter(s=>visited.has(s.mail) && db.get("select 1 from first_request_checks where inbox_id=? and source_id=? and stage='retry'",s.mail,s.sourceId)).map(s=>s.i);
+    turns.push({id:turn.id,ids:sources.map(r=>r.i),mails:turn.mails.map(m=>m.id),at:clock.now(),retry:retryIds.length>0,retryIds});
     if (turn.from!=="other" && turn.from!=="feed") return;
     for (const source of sources) {
       const choice=plan.get(source.i);
-      const steps=visited.has(source.mail) ? choice?.second : choice?.actions;
+      const steps=visited.has(source.mail) ? retryIds.includes(source.i) ? choice?.second : undefined : choice?.actions;
       for (const action of steps??[]) yield* perform(turn,source,action);
     }
     for (const mail of turn.mails) visited.add(mail.id);
@@ -231,6 +269,8 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     });
     for (const m of db.all("select id from inbox where state in ('sorting','new','taken','oversize')"))
       problems.push({i:sourcesFor(m.id)[0]?.i??0,stage:"unfinished"});
+    const unhandled=[...work].filter(i=>!actions.some(a=>a.i===i && a.task) && !responded.includes(i));
+    const proactive=db.get("select count(*) n from conversation where how='proactive'")!.n;
     const raw=new Database(join(b.dir,"dingtalk.db"),{readonly:true});
     try {
       const received=rows.map(({i,line})=>{
@@ -239,6 +279,8 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
       });
       return {received,stored:received.filter(r=>r.mine!==undefined).length,sources:n("source_events"),
         external,approved,fakeStarted:b.world.jobs.size,turns,actions,batches,problems,taskAudit,repeats,summaries,modelCalls,
+        follow,responded,unhandled,proactive,
+        silent:turns.filter(t=>!actions.some(a=>a.turn===t.id)).length,
         toolCalls:db.get("select count(*) n from journal where kind='call'")!.n,
         errors:db.get("select count(*) n from journal where kind='model_error'")!.n,
         todos:n("todos"),jobs:n("jobs"),cards:core.gate.open().length,obligations:n("matter_obligations")};
