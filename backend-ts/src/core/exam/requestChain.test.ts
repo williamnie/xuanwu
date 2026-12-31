@@ -4,7 +4,7 @@ import { bench } from "./bench.ts";
 import { viewText } from "../view.ts";
 
 test("R07 原件先到主库，合批逐条关联，追问和暂停不需要等普通消息聚合", async () => {
-  const c = await chatBench({ quiet: 1100 });
+  const c = await chatBench({ quiet: 1100, account: true });
   try {
     const db = c.core.store;
     c.direct({ id: "msg1", text: "部署" });
@@ -32,7 +32,7 @@ test("R07 原件先到主库，合批逐条关联，追问和暂停不需要等�
 });
 
 test("R16 主人主动开口照样保留来源，没有旧来信也不当成给玄武的授权", async () => {
-  const c = await chatBench();
+  const c = await chatBench({ account: true });
   try {
     c.direct({ id: "first", text: "明早我把结果给你", from: ME });
     const fact = await c.until(() => c.core.store.get("select * from source_events where origin='owner'"));

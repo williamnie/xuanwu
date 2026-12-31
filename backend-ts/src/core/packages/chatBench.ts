@@ -10,9 +10,10 @@ export const ME = "od-self", START = new Date("2027-03-08T10:00").getTime();
 export type Said = { id: string; text: string; from?: string; name?: string; chat?: string };
 
 /** 考题用的一套假钉钉：来消息、摆卡、看发了什么。模型一直连不上，只碰程序。 */
-export async function chatBench({ quiet = 120, packages = [] }: { quiet?: number; packages?: Package[] } = {}) {
+export async function chatBench({ quiet = 120, packages = [], account = false }: { quiet?: number; packages?: Package[]; account?: boolean } = {}) {
   const oldPath = process.env.PATH, world = fakeDws(oldPath);
   let n = 0;
+  if (account) world.flag("watch-account");
   const b: Bench = await bench(clock => ({ packages: [chatPackage({ plugin: "dingtalk", name: "钉钉", dir: join(world.dir, "data"), work: join(world.dir, "work"), clock, quiet: [quiet, 1500], backoff: [50], catchUpAfter: 50, settings: { on: true, set: { DWS_SELF_ID: ME } } }), ...packages] }));
   const row = (said: Said, chat: string) => ({ message_id: said.id, conversation_id: said.chat ?? chat, sender: said.name ?? "张三", sender_open_dingtalk_id: said.from ?? "od-zhang", content: said.text, create_time: START + ++n * 1000 });
   const live = (kind: string, line: object) => appendFileSync(world.at(`live-${kind}`), `${JSON.stringify(line)}\n`);
