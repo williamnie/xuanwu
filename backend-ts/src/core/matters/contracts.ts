@@ -39,7 +39,17 @@ export type ChatFact = Observed & {
   segments?: readonly { id: string; text: string }[];
   replyTo?: Evidence;
 };
+export type DeliveryTarget = { environment: string; project?: string; commit?: string; attemptRef?: string };
+export type ReplyBinding = {
+  obligationId: string;
+  request: Evidence;
+  purpose: "notify";
+  rev: number;
+  delivery: Evidence;
+  attemptRef: string;
+};
 export type DeliveryFact = Observed & {
+  project?: string;
   kind: "delivery";
   rev: number;
   attemptRef: string;
@@ -51,7 +61,7 @@ export type DeliveryFact = Observed & {
 export type Fact = ChatFact | DeliveryFact
   | (Observed & { kind: "approval"; grantRef: string; purpose: string })
   | (Observed & { kind: "draft"; rev: number; target: Address; state: "failed" | "rejected" | "prepared" })
-  | (Observed & { kind: "receipt"; rev: number; actionRef: string; target: Address; state: "sent" | "failed" | "unknown" });
+  | (Observed & { kind: "receipt"; rev: number; bindings?: readonly ReplyBinding[]; actionRef: string; target: Address; state: "sent" | "failed" | "unknown" });
 
 // H。身份、方向和可见性来自渠道记录，不能从消息文字或同名联系人推断。
 export type SourceMessage = Omit<ChatFact, "v" | "source" | "accountKey" | "kind" | "nativeId"> & {
@@ -81,6 +91,7 @@ export type Intent = {
   after: string | null;
 };
 export type Obligation = {
+  target?: DeliveryTarget;
   id: string;
   request: Evidence;
   beneficiary: Address;
@@ -145,11 +156,11 @@ export type Conversation = {
   current: Address | null;
   watermarks: readonly Watermark[];
   facts: readonly Fact[]; // 含跨会话本人发言与发送回执
-  draft?: { text: string; target: Address; basis: Basis };
+  draft?: { bindings?: readonly ReplyBinding[]; text: string; target: Address; basis: Basis };
   gap: string | null;
 };
 export type ReplyPlan =
-  | { status: "draft"; target: Address; text: string; basis: Basis; request: Evidence }
+  | { status: "draft"; bindings?: readonly ReplyBinding[]; target: Address; text: string; basis: Basis; request: Evidence }
   | { status: "stale" | "clarify" | "skip" | "reconcile"; reason: string };
 // 版本或水位变化 stale，身份或依据不足 clarify，确实无需回复 skip，结果不明先 reconcile。
 export type PlanReply = (snapshot: MatterSnapshot, decision: Decision, conversation: Conversation) => ReplyPlan;

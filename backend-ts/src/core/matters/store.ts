@@ -23,6 +23,18 @@ const LINK_COLUMNS = `(
   entity_key blob not null, primary key(matter_id, entity_key, role, from_rev)
 )`;
 const canonicalPrefix = "matter:v1:";
+const OBLIGATIONS = `create table if not exists matter_obligations (
+  matter_id blob not null references matters(id), id text not null,
+  request_id integer not null references source_events(id), segment_id text,
+  beneficiary_key text not null, deliverable_key text not null, deliverable text not null,
+  due_at integer, due_words text, responsible_key text not null, progress text not null,
+  conclusion text, evidence_refs text not null default '[]',
+  primary key(matter_id, id)
+);
+create unique index if not exists matter_obligation_scope on matter_obligations(
+    matter_id,request_id,segment_id is null,ifnull(segment_id,''),beneficiary_key,deliverable_key);
+create index if not exists matter_obligation_due on matter_obligations(beneficiary_key, progress, due_at);
+`;
 const SCHEMA = `
 create table if not exists matter_recovery (area text primary key not null);
 create table if not exists source_events ${SOURCE_COLUMNS};
@@ -64,15 +76,7 @@ create index if not exists matter_intent_history on matter_intents(matter_id, re
 create table if not exists matter_links ${LINK_COLUMNS};
 create index if not exists matter_link_reverse on matter_links(entity_key, matter_id);
 create unique index if not exists matter_attempt_owner on matter_links(entity_key) where entity_type='attempt' and role='owner';
-create table if not exists matter_obligations (
-  matter_id blob not null references matters(id), id text not null,
-  request_id integer not null references source_events(id), segment_id text,
-  beneficiary_key text not null, deliverable_key text not null, deliverable text not null,
-  due_at integer, due_words text, responsible_key text not null, progress text not null,
-  conclusion text, evidence_refs text not null default '[]',
-  primary key(matter_id, id), unique(matter_id, request_id, beneficiary_key, deliverable_key)
-);
-create index if not exists matter_obligation_due on matter_obligations(beneficiary_key, progress, due_at);
+${OBLIGATIONS}
 create table if not exists matter_relations (
   id integer primary key, matter_id blob not null references matters(id), related_id blob not null references matters(id),
   relation text not null, basis_ref text not null, created_event integer not null references source_events(id),
@@ -249,7 +253,7 @@ export function createMatterStore(db: Store): void {
   db.tx(() => {
     db.sqlite.run("create table if not exists matter_schema (id integer primary key check(id=1), version integer not null)");
     const version = db.get("select version from matter_schema where id=1")?.version;
-    if (version !== undefined && version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) throw new Error("当前程序不认识这版事项库");
+    if (version !== undefined && version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6) throw new Error("当前程序不认识这版事项库");
     if (version === 1 || version === 2) {
       const exists = (name: string) => db.get("select 1 from sqlite_master where type='table' and name=?", name);
       if (version === 1 && exists("source_events")) migrateSources(db);
@@ -258,13 +262,27 @@ export function createMatterStore(db: Store): void {
     }
     // 早期库可能只有部分表，或已被标记为 v2。所有路径都补齐缺表和索引后才登记版本。
     db.sqlite.run(SCHEMA);
-    if (version !== 5) {
+    if (version !== 5 && version !== 6) {
       if (version !== 4) {
         guardLegacyIdentities(db);
         migrateMatterIds(db);
       }
       migrateScope(db);
-      db.run("insert into matter_schema values(1,5) on conflict(id) do update set version=5");
+    }
+    if (version !== 6) {
+      // 旧 UNIQUE 是表约束，另加索引无法让两项不同分句并存。保留原始行号及历史空分句。
+      if (version !== undefined) db.sqlite.run(`
+        alter table matter_obligations rename to old_matter_obligations;
+        drop index if exists matter_obligation_due;
+        drop index if exists matter_obligation_scope;
+        ${OBLIGATIONS}
+        insert into matter_obligations(rowid,matter_id,id,request_id,segment_id,beneficiary_key,deliverable_key,deliverable,
+          due_at,due_words,responsible_key,progress,conclusion,evidence_refs)
+          select rowid,matter_id,id,request_id,segment_id,beneficiary_key,deliverable_key,deliverable,
+            due_at,due_words,responsible_key,progress,conclusion,evidence_refs from old_matter_obligations;
+        drop table old_matter_obligations;
+      `);
+      db.run("insert into matter_schema values(1,6) on conflict(id) do update set version=6");
     }
   });
 }

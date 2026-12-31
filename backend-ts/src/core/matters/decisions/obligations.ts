@@ -1,3 +1,4 @@
+import { matchesTarget, belongs } from "../binding.ts";
 import type { Address, Evidence, Fact, Judgment, MatterSnapshot, Obligation } from "../contracts.ts";
 import { confirmed, key, type Materials, reference, sameTarget } from "./evidence.ts";
 
@@ -96,9 +97,10 @@ function outstanding(o: Obligation, m: Materials, recheckNotice: boolean) {
 }
 
 function reviewNotices(
-  m: Materials, rev: number, target: Address, requestedAt: number, resultAt: number,
+  m: Materials, rev: number, obligation: Obligation, requestedAt: number, resultAt: number,
   previousNotices: Map<string, Evidence>, proposed: Evidence[], evidence: Map<string, Evidence>,
 ) {
+  const target = obligation.beneficiary;
   const candidates = new Map(previousNotices);
   for (const e of proposed) candidates.set(reference(e), e);
   // 仅沿已明确属于这项责任的回执追踪修订，不按相同收件人接管其他发送。
@@ -133,6 +135,10 @@ function reviewNotices(
       continue;
     }
     if (!isNotice(f, target, rev)) continue;
+    if (f.kind === "receipt" && f.bindings && !f.bindings.some(b => belongs(b, obligation, rev, m.current))) {
+      m.hold(e, "发送回执没有覆盖本项交付");
+      continue;
+    }
     if (f.kind === "receipt") {
       for (const revision of m.receiptRevisions(e)) {
         const original = m.get(revision.evidence);
@@ -201,7 +207,7 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
   }
   const responses = accept([...old.evidence.filter(e => !previousNotices.has(reference(e))), ...proposed("promise", "respond")],
     f => outgoing(f, target));
-  const verified = (f: Fact) => f.kind === "delivery" && f.rev === s.rev && confirmed(f);
+  const verified = (f: Fact) => f.kind === "delivery" && f.rev === s.rev && confirmed(f) && matchesTarget(f, old.target);
   const prior = accept(old.evidence, verified);
   // 中断与补做都保留引用，只有本版且实际运行提交相符的终局才计入交付。
   const attempts = accept(proposed("deliver"), f => f.kind === "delivery" && f.rev === s.rev);
@@ -209,7 +215,7 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
   const resultAt = Math.max(...[...prior, ...deliveries].map(f => f.occurredAt));
   const o: Obligation = { ...old, progress: responses.length ? "responded" : "pending" };
   delete o.conclusion;
-  const { notified, notifications } = reviewNotices(m, s.rev, target, requestedAt, resultAt,
+  const { notified, notifications } = reviewNotices(m, s.rev, old, requestedAt, resultAt,
     previousNotices, proposed("notify"), evidence);
   if (missingReceipt) {
     // 缺页只续存本版缺席事件的待核标记，不把它当作本轮通知证据。
@@ -239,7 +245,7 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
     }
   }
   for (const f of attempts) {
-    if (f.kind === "delivery" && f.state === "succeeded" && !confirmed(f)) {
+    if (f.kind === "delivery" && f.state === "succeeded" && (!confirmed(f) || !matchesTarget(f, old.target))) {
       m.hold(f, "请核对环境实际运行的版本和交付提交");
     }
   }

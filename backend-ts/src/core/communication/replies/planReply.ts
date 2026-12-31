@@ -1,3 +1,4 @@
+import { belongs } from "../../matters/binding.ts";
 import {
   MATTER_VERSION,
   type Basis,
@@ -431,7 +432,17 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "clarify", reason: "缺少主脑拟好的回复正文，不能伪造回复内容" };
   }
 
-  // B0 Conversation.draft 仅有 { text, target, basis }，缺少 obligationId 与分句绑定：
+  // 只核对未完成且已交付的责任。绑定来自程序冻结的发送计划，不接受模型填写的归属。
+  const bindings = conversation.draft.bindings;
+  if (bindings !== undefined) {
+    const valid = bindings.length && new Set(bindings.map(b => b.obligationId)).size === bindings.length &&
+      bindings.every(b => openScopes.some(({ obligation: o }) => o?.progress === "delivered" &&
+        belongs(b, o, snapshot.rev, conversation.facts)));
+    if (!valid) return { status: "clarify", reason: "草稿与待通知的责任、请求分句或交付版本不一致" };
+    return { status: "draft", text: conversation.draft.text, basis: cloneBasis(decision.basis),
+      target: { ...original }, request: { ...request }, bindings: structuredClone(bindings) };
+  }
+  // 旧版草稿没有责任绑定。
   // 只要请求带 segmentId（即便仅余单责任）、或同事项同目标存在多责任/多段变更，均无法证明草稿归属，
   // 统一 clarify 拦稿，不猜正文也不按责任数量确权。
   const hasOtherSnapshotTargetOb = snapshot.obligations.some(ob =>
