@@ -105,3 +105,10 @@ test("已验收卡只允许主人放行，复核中的重复操作不能打断�
   expect(detail().issue).toMatchObject({ status: "done", note: expect.stringContaining("放行") });
   expect(detail().issue.note).not.toContain("没另外验");
 });
+
+test("R27 原作者缺成功回执时不展示技术通过，评审记录仍可查", () => {
+  b.core.store.run("update delivery_attempts set receipt_json=null where job_ref='J120'");
+  const current = detail();
+  expect(current.result).not.toContain("技术验收通过");
+  expect(current.result).toContain(opinion);
+});

@@ -544,3 +544,31 @@ test("升级重启只纠正有原评审回执的历史验收，再说短句仍�
   expect(opened.core.changes!.forJob(1)?.phase).toBe("blocked");
   expect(opened.core.jobs.state(1)?.state).toBe("failed");
 }, 15000);
+
+for (const limited of [true, false]) test(`R23/R50 主人${limited ? "限定" : "优先"}两项，同版评审保留原话，后续发现不能自行扩权`, async () => {
+  const { core, issues, opened, check, starts } = await heldIssue();
+  const note = limited ? "只修这两处，其他先别动" : "继续修这两处";
+  await issues.page!.press({ act: "move", issues: [1], to: "queued", note });
+  await opened.pass(6);
+  const id = Number(issues.reportIssue!(1)!.job!.slice(1));
+  await check(id);
+  await wait(() => { core.tick(); expect(core.changes!.forJob(id)?.verdict?.awaitingReview).toBe(true); });
+  const view = core.changes!.forJob(id)!;
+  const mail = core.store.get<Mail>("select * from inbox where key=?", "change-review:" + view.attemptId + ":" + view.verdict!.reviewId)!;
+  expect(mail.body).toContain(note);
+  const turn = await opened.turn("result", mail.body);
+  turn.mails = [mail];
+  core.changes!.decideReview({ decision: "repair", reason: "新增一处导出错误", cases: [{
+    requirementId: "r1", cause: "负值丢失", input: "-1", expected: "-1 秒", actual: "0 秒",
+    evidence: "export.txt:1", kind: "defect",
+  }] }, turn);
+  if (limited) {
+    expect(core.changes!.forJob(id)?.phase).toBe("blocked");
+    expect(starts).toHaveLength(2);
+  } else {
+    await wait(() => { core.tick(); expect(starts).toHaveLength(3); });
+    expect(starts[2].prompt).toContain("负值丢失");
+    expect(starts[2].prompt).not.toContain("只修这两处");
+  }
+  expect(core.gate.open()).toHaveLength(0);
+}, 15000);
