@@ -228,3 +228,82 @@ test("引用也含脱敏编号时，恢复后按原引用核对，归属仍使�
   expect(db.all("select s.ref,e.basis_ref from matter_events e join source_events s on s.id=e.source_id"))
     .toEqual([{ ref: "fake-dws:[已隐藏]", basis_ref: "fake-dws:[已隐藏]" }]);
 });
+
+const maskedA = "sk-pretend-only-9237184334567", maskedB = "sk-pretend-only-9237184334568";
+const page: SourceOffset = { source: request.source, accountKey: request.accountKey, objectKey: "chat",
+  cursor: maskedA, coveredThrough: request.occurredAt, gap: null };
+const attempt = { type: "attempt", entityId: "fixture:" + maskedA, role: "owner", fromRev: 1 };
+
+test("R14 游标脱敏后可重放、续页，换成另一个脱敏后同名的游标仍拒绝", () => {
+  const dir = start();
+  const first = [{ ...request, nativeId: maskedA }];
+  const options = { matter, offset: { previous: null, next: page } };
+  const ids = recordFacts(db, first, options);
+  restore(dir);
+  expect(db.all("select cursor from source_offsets")).toEqual([{ cursor: "[已隐藏]" }]);
+  expect(recordFacts(db, first, options)).toEqual(ids);
+  const next = { ...page, cursor: "e2", coveredThrough: response.occurredAt };
+  for (const cursor of [maskedB, "[已隐藏]", null]) {
+    expect(() => recordFacts(db, [response], { matter, offset: { previous: { ...page, cursor }, next } })).toThrow();
+  }
+  expect(db.all("select last_seq from matters")).toEqual([{ last_seq: 1 }]);
+  recordFacts(db, [response], { matter, offset: { previous: page, next } });
+  expect(db.all("select cursor from source_offsets")).toEqual([{ cursor: "e2" }]);
+  expect(db.all("select last_seq from matters")).toEqual([{ last_seq: 2 }]);
+  expect(() => recordFacts(db, first, options)).toThrow();
+});
+
+for (const multiple of [false, true]) test(`R14 尝试编号脱敏${multiple ? "后重名" : ""}，关联不重复也不能转给另一件事`, () => {
+  const dir = start();
+  recordFacts(db, [request], { matter });
+  recordFacts(db, [response], { matter: { ...matter, id: "M2" } });
+  const links = multiple ? [attempt, { ...attempt, entityId: "fixture:" + maskedB }] : [attempt];
+  for (const link of links) linkMatter(db, "M1", link);
+  restore(dir);
+  expect(db.all("select entity_id from matter_links")).toEqual(links.map(() => ({ entity_id: "fixture:[已隐藏]" })));
+  for (const link of links) linkMatter(db, "M1", link);
+  expect(db.all("select * from matter_links")).toHaveLength(links.length);
+  for (const link of links) expect(() => linkMatter(db, "M2", link)).toThrow();
+  const shared = { ...attempt, type: "chat", role: "context" };
+  for (const id of ["M1", "M2"]) linkMatter(db, id, shared);
+  expect(db.all("select * from matter_links")).toHaveLength(links.length + 2);
+});
+
+test("v2 已有的游标和关联在升级、备份、恢复后仍可续用，保留行号与结束版本", () => {
+  const dir = start();
+  recordFacts(db, [request], { matter });
+  // 只替换本次空白临时库里的两张表，复原 v2 的明文约束。
+  db.sqlite.run(`drop table source_offsets;
+    create table source_offsets(source text, account_key text, object_key text, cursor text, covered_through integer, gap text,
+      primary key(source,account_key,object_key));
+    drop table matter_links;
+    create table matter_links(matter_id text, entity_type text, entity_id text, role text, from_rev integer, to_rev integer,
+      primary key(matter_id,entity_type,entity_id,role,from_rev));
+    create unique index matter_attempt_owner on matter_links(entity_id) where entity_type='attempt' and role='owner';
+    update matter_schema set version=2;`);
+  db.run("insert into source_offsets(rowid,source,account_key,object_key,cursor,covered_through) values(42,?,?,?,?,?)",
+    page.source, page.accountKey, page.objectKey, page.cursor, page.coveredThrough);
+  db.run("insert into matter_links(rowid,matter_id,entity_type,entity_id,role,from_rev,to_rev) values(37,'M1','attempt',?,'owner',1,2)",
+    attempt.entityId);
+  db.close();
+  db = new Store(join(dir, "xuanwu.db"));
+  expect(db.get("select rowid from source_offsets")?.rowid).toBe(42);
+  expect(db.get("select rowid from matter_links")?.rowid).toBe(37);
+  restore(dir);
+  linkMatter(db, "M1", attempt);
+  expect(db.all("select to_rev from matter_links")).toEqual([{ to_rev: 2 }]);
+  recordFacts(db, [response], { matter, offset: { previous: page, next: { ...page, cursor: "e2" } } });
+  expect(db.all("select cursor from source_offsets")).toEqual([{ cursor: "e2" }]);
+  expect(db.all("pragma foreign_key_check")).toEqual([]);
+});
+
+test("R14 两条来源的对象和缺页说明脱敏后重名，也各自核对原进度", () => {
+  const dir = start();
+  const streams = [maskedA, maskedB].map(objectKey => ({ ...page, objectKey, gap: "缺页 " + objectKey, cursor: null }));
+  for (const next of streams) recordFacts(db, [], { offset: { previous: null, next } });
+  restore(dir);
+  for (const next of streams) recordFacts(db, [], { offset: { previous: null, next } });
+  expect(() => recordFacts(db, [], { offset: { previous: streams[0], next: { ...streams[1], cursor: "p2" } } })).toThrow();
+  recordFacts(db, [], { offset: { previous: streams[1], next: { ...streams[1], cursor: "p2", gap: null } } });
+  expect(db.all("select cursor from source_offsets order by cursor")).toEqual([{ cursor: null }, { cursor: "p2" }]);
+});

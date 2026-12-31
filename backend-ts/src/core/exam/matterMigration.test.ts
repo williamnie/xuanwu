@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { snapshot } from "../backup/snapshot.ts";
 import { Store } from "../db.ts";
-import { recordFacts } from "../matters/store.ts";
+import { linkMatter, recordFacts } from "../matters/store.ts";
 
 const tables = ["source_events", "source_offsets", "source_inbox", "matters", "matter_events",
   "matter_intents", "matter_links", "matter_obligations", "matter_relations"];
@@ -41,7 +41,7 @@ for (const old of [false, true]) test(`S0 ${old ? "旧批准库" : "空库"}和�
         const names = db.all("select name from sqlite_master where type='table'").map(row => row.name);
         expect(names).toEqual(expect.arrayContaining(tables));
         for (const table of tables) db.all(`select rowid from ${table}`);
-        expect(db.get("select version from matter_schema")).toEqual({ version: 2 });
+        expect(db.get("select version from matter_schema")).toEqual({ version: 3 });
         if (!i) db.insert("matters", { id: "M1", goal: "DEV sk-pretend-only-9237184334567", updated_at: 1 });
         expect(db.all("select id,goal,rev,last_seq from matters")).toEqual([
           { id: "M1", goal: i < 2 ? "DEV sk-pretend-only-9237184334567" : "DEV [已隐藏]", rev: 1, last_seq: 0 },
@@ -74,7 +74,6 @@ test("从事项库 v1 补齐去重依据，保留不连续的来源编号、原�
     for (let i = 0; i < 2; i++) {
       const db = new Store(file);
       try {
-        expect(db.get("select version from matter_schema")).toEqual({ version: 2 });
         expect(db.all("pragma foreign_key_check")).toEqual([]);
         const fact = { v: 1, source: "fixture", accountKey: "A", kind: "chat", nativeId: "m1", revision: "1",
           actorKey: "P1", chatKey: "C1", origin: "other", direction: "incoming", recipientKey: "A",
@@ -82,6 +81,22 @@ test("从事项库 v1 补齐去重依据，保留不连续的来源编号、原�
         expect(recordFacts(db, [fact, { ...fact, nativeId: "m2", ref: "ref:2", occurredAt: 3 }])).toEqual([7, 19]);
         expect(db.all(`select s.id,s.analysis from source_events s join source_inbox i on s.id=i.source_id
           where i.inbox_id=11 order by s.id`)).toEqual([{ id: 7, analysis: "ignored" }, { id: 19, analysis: "pending" }]);
+        const next = { source: "fixture", accountKey: "A", objectKey: "chat", cursor: "m3", coveredThrough: 5, gap: null };
+        const ids = recordFacts(db, [{ ...fact, nativeId: "m3", ref: "ref:3", occurredAt: 5 }], {
+          matter: { id: "M1", goal: "检查 DEV" }, offset: { previous: null, next },
+        });
+        expect(ids).toEqual([20]);
+        linkMatter(db, "M1", { type: "attempt", entityId: "fixture:1", role: "owner", fromRev: 1 });
+        expect(db.all("select last_seq from matters")).toEqual([{ last_seq: 1 }]);
+        expect(db.all("select source_id,status from matter_events")).toEqual([{ source_id: 20, status: "pending" }]);
+        expect(db.all("select cursor from source_offsets")).toEqual([{ cursor: "m3" }]);
+        expect(db.all("select entity_id from matter_links")).toEqual([{ entity_id: "fixture:1" }]);
+        expect(db.all("select name from sqlite_master where type='table'").map(r => r.name)).toEqual(expect.arrayContaining(tables));
+        expect(db.all("select name from sqlite_master where type='index'").map(r => r.name)).toEqual(expect.arrayContaining([
+          "source_chat_time", "source_actor_time", "source_pending", "source_inbox_reverse", "matters_due", "matter_event_source",
+          "matter_pending", "matter_intent_history", "matter_link_reverse", "matter_attempt_owner", "matter_obligation_due", "matter_relation_reverse",
+        ]));
+        expect(db.get("select version from matter_schema")).toEqual({ version: 3 });
       } finally { db.close(); }
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
