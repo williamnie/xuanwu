@@ -196,11 +196,25 @@ export async function simulate(rows: Row[], choices: Decision[]) {
     const direct = new Set(batches.flatMap(b=>b.ids));
     const omitted = choices.filter(d=>d.to==="wake" && !direct.has(d.i) && !background.has(d.i)
       && !rows[d.i-1].line.hints.delegated && !rows[d.i-1].line.hints.sender_type).map(d=>d.i);
+    const groups = new Map<string,number>();
+    const taskAudit = actions.filter(a => a.task).map(a => {
+      const linked = db.all<{mid:string; native:string}>(`select distinct lower(hex(m.matter_id)) mid,s.native_id native
+        from matter_links m join matter_events e on e.matter_id=m.matter_id join source_events s on s.id=e.source_id
+        where m.role='owner' and m.entity_type='todo' and m.entity_id=? and m.to_rev is null and s.kind='chat'
+        and e.status!='superseded' order by s.id`,String(a.task));
+      const sources = linked.flatMap(l=>index.get(l.native)?.i ?? []);
+      const unique = new Set(linked.map(row=>row.mid));
+      const mid = linked[0]?.mid;
+      if (mid && !groups.has(mid)) groups.set(mid,groups.size+1);
+      if (!sources.includes(a.i) || unique.size!==1) problems.push({i:a.i,stage:"association"});
+      const responsibilities = mid ? db.get("select count(*) n from matter_obligations where lower(hex(matter_id))=?",mid)?.n : 0;
+      return {i:a.i, task:a.task, group:mid ? groups.get(mid) : undefined, sources, responsibilities:Number(responsibilities)};
+    });
     const raw = new Database(join(b.dir,"dingtalk.db"),{readonly:true});
     try {
       const kept = new Map((raw.query("select source,mine,call from messages").all() as {source:string;mine:number;call:number}[]).map(m=>[m.source,m]));
       const received = rows.map(({i,line})=>({i,mine:kept.get(line.id)?.mine,call:kept.get(line.id)?.call}));
-      return { stored:kept.size, received, external, batches, actions, problems, background:[...background], omitted, todos:n("todos"), jobs:n("jobs"),
+      return { stored:kept.size, received, external, batches, actions, problems, taskAudit, background:[...background], omitted, todos:n("todos"), jobs:n("jobs"),
         cards:core.gate.open().length, sources:n("source_events"), obligations:n("matter_obligations"),
         repeats:after.reduce((sum,v,i)=>sum+Math.abs(v-before[i]),0) };
     } finally {raw.close();}
