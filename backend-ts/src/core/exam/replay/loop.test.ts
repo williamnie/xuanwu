@@ -87,9 +87,10 @@ test("漏办的原件二次仍未处理，如实报告，不冒充已接单",asy
 
 test("独立判读误把应答当新调查时，按主脑实际复用的待办计数",async()=>{
   const rows=sample();
+  rows[1].line.text="分支核对有问题";
   rows[2].line.text="我看看";
   const r=await replayLoop(rows,[
-    {i:1,to:"wake",actions:[{kind:"check",topic:"核对分支"}]},
+    {i:2,to:"wake",actions:[{kind:"check",topic:"核对分支"}]},
     {i:3,to:"wake",actions:[{kind:"promise",topic:"核对实际分支"}]},
   ]);
   expect(r.problems).toEqual([]);
@@ -99,4 +100,30 @@ test("独立判读误把应答当新调查时，按主脑实际复用的待办�
   expect(r.responded).toEqual([3]);
   expect(r.obligations).toBe(1);
   expect(r.repeats).toBe(0);
+});
+
+test("补充只确认有原任务的同一对端，未指明、未来消息、无任务和跨会话单列待核",async()=>{
+  const rows=sample();
+  const r=await replayLoop(rows,[
+    {i:1,to:"wake",actions:[{kind:"check",topic:"排查分支"}]},
+    {i:3,to:"wake",actions:[1,undefined,2,5].map(parent=>({kind:"follow" as const,topic:"补充材料",parent}))},
+    {i:5,to:"wake",actions:[{kind:"follow",topic:"群内别人的补充",parent:1}]},
+  ]);
+  expect(r.problems).toEqual([]);
+  expect(r.todos).toBe(1);
+  expect(r.jobs).toBe(1);
+  expect(r.follow.length).toBe(5);
+  expect(r.follow.map(x=>x.status)).toEqual(["candidate","missing-parent","no-task","future","different-party"]);
+  expect(r.follow[0].task).toBe(1);
+});
+
+test("原件有两项待办，补充没说哪一项时保留歧义",async()=>{
+  const r=await replayLoop(sample(),[
+    {i:1,to:"wake",actions:[{kind:"check",topic:"检查分支"},{kind:"check",topic:"检查接口"}]},
+    {i:3,to:"wake",actions:[{kind:"follow",topic:"再核查下",parent:1}]},
+  ]);
+  expect(r.follow).toEqual([{i:3,parent:1,status:"ambiguous"}]);
+  expect(r.todos).toBe(2);
+  expect(r.jobs).toBe(2);
+  expect(r.problems).toEqual([]);
 });
