@@ -241,6 +241,10 @@ class AppCard {
     required this.risk,
     required this.secondary,
     required this.updatedAt,
+    this.matterId,
+    this.decisionId,
+    this.basisVersion,
+    this.evidenceSummary,
     this.source,
     this.resumeCommand,
     this.body,
@@ -274,6 +278,10 @@ class AppCard {
       label: _str(json, 'label'),
       subject: SubjectRef.fromJson(_map(json['subject_ref'])),
       headline: _str(json, 'headline'),
+      matterId: _optStr(json, 'matterId'),
+      decisionId: _optStr(json, 'decisionId'),
+      basisVersion: _optStr(json, 'basisVersion'),
+      evidenceSummary: _optStr(json, 'evidenceSummary'),
       source: _optStr(json, 'source'),
       resumeCommand: _optStr(json, 'resume_command'),
       body: _optStr(json, 'body'),
@@ -308,6 +316,8 @@ class AppCard {
   final String label;
   final SubjectRef subject;
   final String headline;
+  /// 仅供跨端定位，决定请求仍然提交原卡号和对应版本。
+  final String? matterId, decisionId, basisVersion, evidenceSummary;
   final String? source;
   final String? resumeCommand;
   final String? body;
@@ -387,6 +397,10 @@ class AppCard {
         'label': label,
         'subject_ref': subject.toJson(),
         'headline': headline,
+        'matterId': matterId,
+        'decisionId': decisionId,
+        'basisVersion': basisVersion,
+        'evidenceSummary': evidenceSummary,
         'source': source,
         'resume_command': resumeCommand,
         'body': body,

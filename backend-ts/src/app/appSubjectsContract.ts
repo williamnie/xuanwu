@@ -23,7 +23,15 @@ const result = Type.Object({
   findings: Type.Array(Type.Object({ text: text(500), path: text(2048), line: Type.Integer({ minimum: 1 }), side: Type.Optional(Type.Literal("base")) }, strict), { maxItems: 20 }),
   unchecked: Type.Array(text(500), { maxItems: 13 }),
 }, strict);
+// 仅用于展示、归并与定位。写入仍校验当前决定原有的 version 和受信入口。
+export const appSubjectEvidence = {
+  matterId: Type.Optional(Type.String({ pattern: "^matter:v1:[0-9a-f]{64}$" })),
+  decisionId: Type.Optional(text(512)),
+  basisVersion: Type.Optional(version),
+  evidenceSummary: Type.Optional(text(320)),
+};
 const row = Type.Object({
+  ...appSubjectEvidence,
   subjectKey: Type.String(), version, deliveryId: Type.Optional(Type.String()), rev: Type.Optional(Type.Integer({ minimum: 1 })),
   next: Type.Union([Type.Null(), Type.Literal("agent"), Type.Literal("wait"), Type.Literal("decision"), Type.Literal("owner")]),
   title: text(200), summary: Type.String({ maxLength: 1000 }), updatedAt: time,
@@ -32,6 +40,7 @@ const row = Type.Object({
   queued: Type.Optional(Type.Boolean()),
   watchSummary: Type.Optional(AppWatchSummarySchema),
   pending: Type.Array(Type.Object({
+    ...appSubjectEvidence,
     subjectKey: Type.String(), version, kind: Type.Union([Type.Literal("question"), Type.Literal("approval")]),
     question: text(1000), cardId: Type.Optional(Type.String()), expiresAt: Type.Optional(time), snoozedUntil: Type.Optional(time),
     choices: Type.Optional(Type.Array(Type.Object({ id: text(100), label: text(160) }, strict), { maxItems: 3 })),

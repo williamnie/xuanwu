@@ -107,9 +107,36 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: st
       risk: "low", secondary: [], updated_at: time(row.updatedAt),
     }];
   });
+  const decisions = new Map<string, (typeof subjects.rows)[number]["pending"][number]>();
+  for (const row of subjects.rows) for (const item of row.pending) {
+    const id = item.cardId ?? (item.subjectKey.endsWith(":question") ? `subject-question:T${row.todoId}:${item.version}`
+      : item.subjectKey.endsWith(":pickCommit") ? `watch-pick:T${row.todoId}:${item.version}`
+      : item.subjectKey.endsWith(":prepare") ? `delivery-ready:${row.deliveryId}:${item.version}` : undefined);
+    if (id) decisions.set(id, item);
+  }
+  const work = new Map(subjects.rows.flatMap(row => row.matterId && row.jobRef ? [[row.jobRef, row] as const] : []));
+  const seen = new Set<string>();
+  const cards = [...jobs, ...open, ...plugged, ...reviewed, ...questions, ...followups, ...ready].flatMap((card): AppFeedItem[] => {
+    if (hiddenCards.has(card.id)) return [];
+    const item = card.kind === "decide" ? decisions.get(card.id) : undefined;
+    if (item?.decisionId) {
+      if (seen.has(item.decisionId)) return [];
+      seen.add(item.decisionId);
+      const { matterId, decisionId, basisVersion, evidenceSummary } = item;
+      card = { ...card, matterId, decisionId, basisVersion, evidenceSummary };
+    }
+    if (card.kind !== "decide" && card.subject_ref.type === "work") {
+      const source = work.get(card.subject_ref.id);
+      if (source) {
+        const { matterId, basisVersion, evidenceSummary } = source;
+        card = { ...card, matterId, basisVersion, evidenceSummary };
+      }
+    }
+    return [{ type: "card", id: card.id, card, at: card.updated_at }];
+  });
   return {
     contract: APP_CONTRACT,
-    items: [...talk, ...[...jobs, ...open, ...plugged, ...reviewed, ...questions, ...followups, ...ready].filter(card => !hiddenCards.has(card.id)).map((card): AppFeedItem => ({ type: "card", id: card.id, card, at: card.updated_at }))],
+    items: [...talk, ...cards],
     status: { language: deviceLocale(core.language), waiting: subjects.counts.waiting, running: subjects.counts.running, queued: subjects.counts.queued,
       today: subjects.counts.today, subjects_version: subjects.snapshotVersion, ...(loop.current ? { state_text: t("正在想") } : {}) },
   };

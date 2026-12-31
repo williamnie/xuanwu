@@ -14,7 +14,7 @@ import { AppAgentListSchema } from "./appAgentsContract.ts";
 import { AppTodoListSchema, AppTodoSchema } from "./appTodosContract.ts";
 import { AppAgentSessionListSchema, AppAgentSessionSchema, AppSessionMessageSchema, AppSessionSaySchema } from "./appSessionContract.ts";
 import { AppPresenceSchema, AppPushHealthSchema, AppPushTestSchema, AppPushTokenSchema } from "./appPushContract.ts";
-import { AppAnswerSubjectSchema, AppCheckWatchSchema, AppCloseUnreceivedSchema, AppSubjectRejectedSchema, AppDraftReleaseScopeSchema, AppOwnerTodosSchema, AppPickWatchCommitSchema, AppPrepareEffectReceiptSchema, AppPrepareEffectSchema, AppReplySessionSchema,
+import { appSubjectEvidence, AppAnswerSubjectSchema, AppCheckWatchSchema, AppCloseUnreceivedSchema, AppSubjectRejectedSchema, AppDraftReleaseScopeSchema, AppOwnerTodosSchema, AppPickWatchCommitSchema, AppPrepareEffectReceiptSchema, AppPrepareEffectSchema, AppReplySessionSchema,
   AppSnoozeSubjectSchema, AppSubjectCommitsSchema, AppSubjectDetailSchema, AppSubjectReceiptSchema, AppSubjectReviewSchema, AppSubjectsSchema,
   AppTakeoverSchema, AppTodoChangeSchema, AppWatchNextSchema, AppWatchSummarySchema } from "./appSubjectsContract.ts";
 import { Value } from "@sinclair/typebox/value";
@@ -61,6 +61,7 @@ export const AppCardChoiceSchema = Type.Object({
 }, { additionalProperties: false });
 
 export const AppCardSchema = Type.Object({
+  ...appSubjectEvidence,
   schema: Type.Literal("app.card.v1"),
   /** 稳定 id：同一件事在计划 → 在跑 → 交付的生命周期里不变（ADR 2.2 原地更新）。 */
   id: text,

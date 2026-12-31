@@ -1,5 +1,26 @@
 import 'app_contract.dart';
 
+/// 事项行和行内待决定项共用这些可选字段。旧中枢返回的空值保持为空。
+class SubjectEvidence {
+  const SubjectEvidence({this.matterId, this.decisionId, this.basisVersion, this.evidenceSummary});
+
+  factory SubjectEvidence.fromJson(Json json) => SubjectEvidence(
+    matterId: json['matterId'] as String?,
+    decisionId: json['decisionId'] as String?,
+    basisVersion: json['basisVersion'] as String?,
+    evidenceSummary: json['evidenceSummary'] as String?,
+  );
+
+  final String? matterId, decisionId, basisVersion, evidenceSummary;
+
+  Json toJson() => {
+    if (matterId != null) 'matterId': matterId,
+    if (decisionId != null) 'decisionId': decisionId,
+    if (basisVersion != null) 'basisVersion': basisVersion,
+    if (evidenceSummary != null) 'evidenceSummary': evidenceSummary,
+  };
+}
+
 class SubjectCommit {
   const SubjectCommit(this.sha, this.title, this.at);
 

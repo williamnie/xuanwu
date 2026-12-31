@@ -36,20 +36,35 @@ export function projectSubjects(reviews: Review[], facts: SubjectFact[] = [], pr
   const rows = [...lists.values()].map((list): AppSubjects["rows"][number] => {
     const { basis: _, ...first } = list[0];
     const pending = [...new Map(list.flatMap(one => one.pending).map(one => [one.subjectKey, one])).values()];
+    const links = new Set(list.flatMap(item => item.matterId ?? []));
+    const linked = links.size === 1 ? list.find(item => item.matterId) : undefined;
     const next = precedence.find(next => list.some(one => one.next === next)) ?? null;
     const hasWork = list.filter(one => one.next === "agent");
-    return { ...first, projectId: list.find(one => one.projectId !== undefined)?.projectId, watchSummary: list.find(one => one.watchSummary)?.watchSummary,
+    return { ...first, matterId: linked?.matterId, evidenceSummary: linked?.evidenceSummary,
+      basisVersion: pending.length === 1 ? pending[0].basisVersion : linked?.basisVersion,
+      decisionId: pending.length === 1 ? pending[0].decisionId : undefined, projectId: list.find(one => one.projectId !== undefined)?.projectId, watchSummary: list.find(one => one.watchSummary)?.watchSummary,
       pending, next, version: subjectVersion([first.subjectKey, list.map(one => one.basis), pending]),
       updatedAt: Math.max(...list.map(one => one.updatedAt)), summary: first.summary || list.find(one => one.summary)?.summary || "",
       ...(hasWork.length && hasWork.every(one => one.queued) ? { queued: true } : {}),
     };
   }).sort((a, b) => b.updatedAt - a.updatedAt || a.subjectKey.localeCompare(b.subjectKey));
-  const counts = {
-    waiting: rows.filter(one => one.next === "decision").length,
-    today: rows.filter(one => one.next === "owner").length,
-    running: rows.filter(one => one.next === "agent").length,
-    queued: rows.filter(one => one.next === "agent" && one.queued).length,
-  };
+  // 详情保留每一个可操作的原卡号。只对摘要按事项归并，不能把两个独立的批准合成一个。
+  const groups = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const key = row.matterId ?? row.subjectKey;
+    const group = groups.get(key);
+    if (group) group.push(row); else groups.set(key, [row]);
+  }
+  const counts = { waiting: 0, today: 0, running: 0, queued: 0 };
+  for (const group of groups.values()) {
+    const next = precedence.find(kind => group.some(row => row.next === kind));
+    if (next === "decision") counts.waiting++;
+    if (next === "owner") counts.today++;
+    if (next === "agent") {
+      counts.running++;
+      if (group.every(row => row.next !== "agent" || row.queued)) counts.queued++;
+    }
+  }
   // 详情、各端待决卡和角标都从全量事项读取，只有对外列表在返回时截页。
   const shown = rows.filter(one => project === undefined || (one.projectId ?? null) === project);
   return { rows: shown, counts, snapshotVersion: subjectVersion({ rows, counts }) };

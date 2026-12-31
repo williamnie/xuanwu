@@ -1255,6 +1255,24 @@
               "updated_at"
             ],
             "properties": {
+              "matterId": {
+                "pattern": "^matter:v1:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "decisionId": {
+                "minLength": 1,
+                "maxLength": 512,
+                "type": "string"
+              },
+              "basisVersion": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "evidenceSummary": {
+                "minLength": 1,
+                "maxLength": 320,
+                "type": "string"
+              },
               "schema": {
                 "const": "app.card.v1",
                 "type": "string"
@@ -2500,6 +2518,24 @@
               "pending"
             ],
             "properties": {
+              "matterId": {
+                "pattern": "^matter:v1:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "decisionId": {
+                "minLength": 1,
+                "maxLength": 512,
+                "type": "string"
+              },
+              "basisVersion": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "evidenceSummary": {
+                "minLength": 1,
+                "maxLength": 320,
+                "type": "string"
+              },
               "subjectKey": {
                 "type": "string"
               },
@@ -2726,6 +2762,24 @@
                     "question"
                   ],
                   "properties": {
+                    "matterId": {
+                      "pattern": "^matter:v1:[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "decisionId": {
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "type": "string"
+                    },
+                    "basisVersion": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "evidenceSummary": {
+                      "minLength": 1,
+                      "maxLength": 320,
+                      "type": "string"
+                    },
                     "subjectKey": {
                       "type": "string"
                     },
@@ -2907,6 +2961,24 @@
             "pending"
           ],
           "properties": {
+            "matterId": {
+              "pattern": "^matter:v1:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "decisionId": {
+              "minLength": 1,
+              "maxLength": 512,
+              "type": "string"
+            },
+            "basisVersion": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "evidenceSummary": {
+              "minLength": 1,
+              "maxLength": 320,
+              "type": "string"
+            },
             "subjectKey": {
               "type": "string"
             },
@@ -3133,6 +3205,24 @@
                   "question"
                 ],
                 "properties": {
+                  "matterId": {
+                    "pattern": "^matter:v1:[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "decisionId": {
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  "basisVersion": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "evidenceSummary": {
+                    "minLength": 1,
+                    "maxLength": 320,
+                    "type": "string"
+                  },
                   "subjectKey": {
                     "type": "string"
                   },
@@ -4806,6 +4896,24 @@
                   "updated_at"
                 ],
                 "properties": {
+                  "matterId": {
+                    "pattern": "^matter:v1:[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "decisionId": {
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  "basisVersion": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "evidenceSummary": {
+                    "minLength": 1,
+                    "maxLength": 320,
+                    "type": "string"
+                  },
                   "schema": {
                     "const": "app.card.v1",
                     "type": "string"
@@ -5401,6 +5509,24 @@
         "updated_at"
       ],
       "properties": {
+        "matterId": {
+          "pattern": "^matter:v1:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "decisionId": {
+          "minLength": 1,
+          "maxLength": 512,
+          "type": "string"
+        },
+        "basisVersion": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "evidenceSummary": {
+          "minLength": 1,
+          "maxLength": 320,
+          "type": "string"
+        },
         "schema": {
           "const": "app.card.v1",
           "type": "string"
@@ -6183,6 +6309,24 @@
                 "updated_at"
               ],
               "properties": {
+                "matterId": {
+                  "pattern": "^matter:v1:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "decisionId": {
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "basisVersion": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "evidenceSummary": {
+                  "minLength": 1,
+                  "maxLength": 320,
+                  "type": "string"
+                },
                 "schema": {
                   "const": "app.card.v1",
                   "type": "string"
@@ -7093,6 +7237,24 @@
                       "updated_at"
                     ],
                     "properties": {
+                      "matterId": {
+                        "pattern": "^matter:v1:[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "decisionId": {
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "type": "string"
+                      },
+                      "basisVersion": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "evidenceSummary": {
+                        "minLength": 1,
+                        "maxLength": 320,
+                        "type": "string"
+                      },
                       "schema": {
                         "const": "app.card.v1",
                         "type": "string"
@@ -8008,6 +8170,24 @@
                         "updated_at"
                       ],
                       "properties": {
+                        "matterId": {
+                          "pattern": "^matter:v1:[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        "decisionId": {
+                          "minLength": 1,
+                          "maxLength": 512,
+                          "type": "string"
+                        },
+                        "basisVersion": {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        "evidenceSummary": {
+                          "minLength": 1,
+                          "maxLength": 320,
+                          "type": "string"
+                        },
                         "schema": {
                           "const": "app.card.v1",
                           "type": "string"
