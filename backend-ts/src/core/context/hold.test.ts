@@ -238,3 +238,55 @@ test("R42 别人的信办到一半装不下：只按住这一回合交上去的�
   fence(core(), { id: 9, from: "owner" } as Turn);
   expect(held()).toEqual([1, 1]);
 });
+
+test("R44 取消超长消息：只划掉主人自己装不下的话，别人的、活的结果、排期的和还没看的都不动", async () => {
+  const { core } = await start(), { inbox, store } = core();
+  const park = (who: Mail["who"], state = "oversize") => { const id = inbox.put({ who, name: who, channel: "手机", body: `${who} ${state}` })!; store.run("update inbox set state=? where id=?", state, id); return id; };
+  const mine = [park("owner"), park("owner")];
+  for (const who of ["other", "ai", "self", "result", "feed"] as const) park(who);
+  park("owner", "scheduled"); park("owner", "new");
+  const rest = () => store.all(`select id, state, done_at, read_at from inbox where id not in (${mine.join(",")}) order by id`), before = rest();
+  expect(core().loop.discardHeld()).toBe(2);
+  expect(store.all(`select state, read_at from inbox where id in (${mine.join(",")})`)).toEqual(Array(2).fill({ state: "done", read_at: null }));
+  expect(rest()).toEqual(before);
+  expect(inbox.ownerUnread()).toBe(true); // 还有一句没看的，照样拦着
+  expect(core().loop.discardHeld()).toBe(0);
+});
+
+test("R42 R44 取消超长消息以后，按住的还按着，等多久、重启、换模型都不发；主人再说一声才放行，只发一次", async () => {
+  for (const go of [false, true]) {
+    const { sim, core, bigger, add, left } = await start(send(), over(), over());
+    await sim.owner(ask);
+    // 没来得及按住的，也要在划掉的同时按住。
+    core().store.run("update grants set held=0");
+    expect(core().loop.discardHeld()).toBe(1);
+    expect(core().inbox.ownerUnread()).toBe(false);
+    const grant = () => core().store.get("select state, held from grants")!;
+    expect(grant()).toEqual({ state: "counting", held: 1 });
+    bigger();
+    await sim.restart();
+    await sim.advance("2027-03-08T20:13");
+    expect([grant(), sim.effects(), core().loop.retryHeld()]).toEqual([{ state: "counting", held: 1 }, [], 0]);
+    if (go) {
+      let saw = "";
+      add(context => { saw = JSON.stringify(context.messages.filter(m => m.role !== "system")); return say([call("release_action", { id: "A1" })], { stopReason: "toolUse" }); }, say("好"), say(""));
+      await sim.owner("那条发吧");
+      expect(sim.effects()).toHaveLength(1);
+      expect(saw).not.toContain(ask);
+      expect(saw).not.toContain("你没看到");
+      expect(left()).toBe(0);
+    } else {
+      add(say(""));
+      await sim.advance("2027-03-08T20:40");
+      expect([grant().state, sim.effects()]).toEqual(["late", []]);
+    }
+    open!.dispose(); open = undefined;
+  }
+});
+
+test("R44 没有装不下的话时说取消，什么都不变，也不去按住别的", async () => {
+  const { core } = await start(), { store } = core();
+  const id = store.insert("grants", { kind: "once", action: "send_message", args: "{}", spec: "{}", state: "counting", held: 0, cause: "{}", created_at: 1, updated_at: 1 });
+  expect(core().loop.discardHeld()).toBe(0);
+  expect(core().gate.row(id).held).toBe(0);
+});
