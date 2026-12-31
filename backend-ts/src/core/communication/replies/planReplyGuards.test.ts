@@ -139,11 +139,24 @@ describe("planReply — R15 身份账号核验、撤权与未知回执", () => {
     b2.conversation.facts = [...b2.conversation.facts, unknownRcpt, failedRcpt];
     expect(planReply(b2.snapshot, b2.decision, b2.conversation).status).toBe("draft");
 
-    // 3. 同一回执经新修订对账确认 sent -> skip，不得重复发
+    // 3. 同一回执经新修订对账确认 sent：未绑定用途时仍须 reconcile；绑定本责任结果通知后 skip
     const b3 = buildBaseline();
     const sentRcpt = makeReceipt("2", "sent", failedDraftFact.receivedAt + 2_000);
     b3.conversation.facts = [...b3.conversation.facts, unknownRcpt, sentRcpt];
-    expect(planReply(b3.snapshot, b3.decision, b3.conversation)).toMatchObject({ status: "skip" });
+    expect(planReply(b3.snapshot, b3.decision, b3.conversation)).toMatchObject({ status: "reconcile" });
+    const d3Bound = makeDecision(b3.snapshot, b3.conversation.request, {
+      obligation: { progress: "notified", evidence: [evidenceOf(deliveryFact), evidenceOf(sentRcpt)] },
+      nextKind: "close",
+      evidence: [b3.conversation.request, evidenceOf(deliveryFact), evidenceOf(sentRcpt)],
+      changes: [{
+        obligationId: "ob-1",
+        request: b3.conversation.request,
+        purpose: "reconciled_result_sent",
+        proposal: "notify",
+        evidence: [evidenceOf(sentRcpt)],
+      }],
+    });
+    expect(planReply(b3.snapshot, d3Bound, b3.conversation)).toMatchObject({ status: "skip" });
 
     // 4. 关联交付本身为 unknown -> 先对账 reconcile
     const b4 = buildBaseline();

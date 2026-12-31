@@ -23,7 +23,6 @@ import {
   isVerifiedNotificationForScope,
   isVerifiedWaiverForScope,
   latestReceiptsForTarget,
-  mentionsAnyCommit,
   nonEmpty,
   resolveCitedFacts,
   sameAddress,
@@ -358,7 +357,7 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
       }
     }
     if (hasAmbiguousSentReceipt(receipts, original, scope)) {
-      return { status: "reconcile", reason: "同一会话存在多个责任且有未绑定具体责任的已发回执，请先核实归属" };
+      return { status: "reconcile", reason: "存在交付后未绑定具体责任或用途的已发回执，归属不清，请先对账核实" };
     }
   }
 
@@ -373,16 +372,13 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "skip", reason: "当前阶段尚未到回复时机，暂不拟稿" };
   }
 
-  // 7. 拟稿前最终保护：拦截未归属或命中本交付提交号的交付后主人发言，避免重复通知
+  // 7. 拟稿前最终保护：拦截未归属的交付后主人发言，避免重复通知
   for (const scope of openScopes) {
     const blockingChats = findUnaccountedPostDeliveryOwnerChats(factIndex, original, scope);
     if (blockingChats.length > 0) {
-      const citesCommit = blockingChats.some(c => mentionsAnyCommit(c.text, scope.obCommits));
       return {
         status: "stale",
-        reason: citesCommit
-          ? "主人已明确通知原请求人同一交付结果，旧草稿已失效，请交主脑重新判断"
-          : "交付后主人已向原请求人发言且尚未归属到具体责任或用途，旧草稿不能直接放行，请交主脑重新判断",
+        reason: "交付后主人已向原请求人发言且尚未归属到本责任的明确用途，旧草稿不能直接放行，请交主脑重新判断",
       };
     }
   }

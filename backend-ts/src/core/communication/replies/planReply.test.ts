@@ -79,7 +79,22 @@ describe("planReply — R01 主线与正确对象拟稿", () => {
       state: "sent",
     };
     conversation.facts = [...conversation.facts, sentForCurrent];
-    expect(planReply(snapshot, decision, conversation)).toMatchObject({ status: "skip" });
+    // 未绑定用途的交付后 sent 回执不能直接推定已通知，须先 reconcile
+    expect(planReply(snapshot, decision, conversation)).toMatchObject({ status: "reconcile" });
+    // 明确绑定为本责任结果通知后，防重返回 skip
+    const boundSentDecision = makeDecision(snapshot, conversation.request, {
+      obligation: { progress: "notified", evidence: [evidenceOf(deliveryFact), evidenceOf(sentForCurrent)] },
+      nextKind: "close",
+      evidence: [conversation.request, evidenceOf(deliveryFact), evidenceOf(sentForCurrent)],
+      changes: [{
+        obligationId: "ob-1",
+        request: conversation.request,
+        purpose: "result_notification_sent",
+        proposal: "notify",
+        evidence: [evidenceOf(sentForCurrent)],
+      }],
+    });
+    expect(planReply(snapshot, boundSentDecision, conversation)).toMatchObject({ status: "skip" });
 
     const sentToOther: Fact = { ...sentForCurrent, nativeId: "rcpt-2", target: { ...originalTarget, recipientKey: "P2" } };
     const { snapshot: s2, decision: d2, conversation: c2 } = buildBaseline();
@@ -142,6 +157,13 @@ describe("planReply — R03 跨会话通知、收到与版本时序判断", () =
       nextKind: "close",
       nextReason: "主人已在 C2 明确通知孟浩部署结果",
       evidence: [after.conversation.request, evidenceOf(deliveryFact), notifyEv],
+      changes: [{
+        obligationId: "ob-1",
+        request: after.conversation.request,
+        purpose: "owner_notified_dev_result",
+        proposal: "notify",
+        evidence: [notifyEv],
+      }],
       missing: [],
       canClose: true,
     });

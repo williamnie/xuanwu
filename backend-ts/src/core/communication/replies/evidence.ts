@@ -326,19 +326,17 @@ export function isObligationSentReceipt(receipt: ReceiptFact, original: Address,
   if (scope.obResultAt !== null && receipt.occurredAt < scope.obResultAt) return false;
   if (scope.requestAt !== null && receipt.occurredAt <= scope.requestAt) return false;
   const slot = factSlotKey(receipt);
-  if (scope.obSlots.has(slot)) return true;
-  if (scope.otherBoundSlots.has(slot)) return false;
-  return scope.otherTargetObligationsCount === 0;
+  if (scope.nonNotifyChatSlots.has(slot)) return false;
+  return scope.obSlots.has(slot);
 }
 
 export function hasAmbiguousSentReceipt(receipts: readonly ReceiptFact[], original: Address, scope: ObligationScope): boolean {
-  if (scope.otherTargetObligationsCount === 0) return false;
   return receipts.some(r => {
     if (r.unavailable || r.state !== "sent" || r.rev !== scope.currentRev || !sameAddress(r.target, original)) return false;
     if (scope.obResultAt !== null && r.occurredAt < scope.obResultAt) return false;
     if (scope.requestAt !== null && r.occurredAt <= scope.requestAt) return false;
     const slot = factSlotKey(r);
-    return !scope.obSlots.has(slot) && !scope.otherBoundSlots.has(slot);
+    return !scope.obSlots.has(slot) && !scope.otherBoundSlots.has(slot) && !scope.nonNotifyChatSlots.has(slot);
   });
 }
 
@@ -354,8 +352,8 @@ function isPostDeliveryOwnerChatToRequester(fact: Fact, original: Address, index
 }
 
 /**
- * 核实主脑对本责任的“已通知”判断：不靠自然语言关键词推断，只核对身份、时序、
- * 责任归属、产物提交号一致性，以及主脑明确 notify 变更或本交付提交号绑定。
+ * 核实主脑对本责任的“已通知”判断：不靠自然语言关键词或正文提交号单独推定，
+ * 只核对身份、时序、责任归属、产物提交号无冲突，以及主脑对本责任的明确 notify 依据。
  */
 export function isVerifiedNotificationForScope(index: FactIndex, original: Address, scope: ObligationScope): boolean {
   const notifyChanges = scope.changes.filter(ch => ch.proposal === "notify" && nonEmpty(ch.purpose));
@@ -377,7 +375,7 @@ export function isVerifiedNotificationForScope(index: FactIndex, original: Addre
     const citesObCommit = mentionsAnyCommit(fact.text, scope.obCommits);
     if (mentionsAnyCommit(fact.text, scope.otherCommits) && !citesObCommit) return false;
 
-    return notifyChangeSlots.has(slot) || citesObCommit;
+    return notifyChangeSlots.has(slot);
   });
 }
 
