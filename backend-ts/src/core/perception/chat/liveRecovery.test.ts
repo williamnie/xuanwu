@@ -160,3 +160,24 @@ test("R07 同会话里只有显示名的消息不能借上一次的可信回复�
   expect(action.replyTo!(anonymous, "转发")).toBeUndefined();
   expect(c.sent()).toEqual([]);
 });
+
+test("R07/19 钉钉历史的点名只认平台给的 open ID，代发不冒充主人", async () => {
+  const { mapHistory } = await import("../../../../plugins/dingtalk/map.ts");
+  c = await chatBench({ account: true });
+  c.group({ id: "context", text: "讨论" });
+  await c.until(() => c.core.store.get("select 1 from source_events where native_id='context'"));
+  const messages = [
+    { messageId: "self-at", text: "补一下周报", atOpenDingTalkIds: [ME] },
+    { messageId: "namesake", text: "@小北 同名的请求", atOpenDingTalkIds: ["od-other"] },
+    { messageId: "agent", text: "代发的周报", atOpenDingTalkIds: ["od-zhang"], messageAiSendFlag: "DWS", senderOpenDingTalkId: ME },
+  ].map((m,i) => ({ senderOpenDingTalkId: "od-zhang", conversationId: "cid-group", createTime: START + 3000 + i, ...m }));
+  const lines = mapHistory({ messages }, { chat: { key: "cid-group", type: "group" }, reply_target: null,
+    start: new Date(START).toISOString(), end: new Date(START + 60000).toISOString(), limit: 100 }, [ME]);
+  expect(lines.map(l => l.hints.mentions_self)).toEqual([true,false,false]);
+  writeFileSync(c.world.at("history-cid-group"), JSON.stringify({ messages, complete: true, failedCount: 0, hasMore: false }));
+  c.world.flag("drop"); await Bun.sleep(100); c.world.flag("drop", false);
+  await c.heard("补一下周报");
+  expect(c.mails().some(m => /同名的请求|代发的周报/.test(m.body))).toBe(false);
+  expect(c.core.store.get("select origin,recipient_key from source_events where native_id='agent'"))
+    .toEqual({ origin: "delegated", recipient_key: "od-zhang" });
+});
