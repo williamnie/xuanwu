@@ -20,6 +20,10 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: st
   const time = (at: number) => new Date(at - skew).toISOString();
   const due = (at: number) => `${dayAt(at, core.todos.zone)} ${clockAt(at, core.todos.zone)}`;
   const { store, gate, loop, t } = core;
+  const { work: activity, state } = loop.contextStatus();
+  const stage = state === "rebuilding" ? t("正在重建上下文") : state === "preparing" ? t("正在整理上下文")
+    : activity === "queued" ? t("正在排队") : activity === "tool" ? t("正在调用工具")
+    : activity === "model" || loop.current ? t("正在想") : undefined;
   const { snapshot: subjects, hiddenCards } = subjectProjection(core, asks);
   // 正摆在按钮上面的话，和按钮是一条，这里不再念第二遍。
   const pressed = onButtons(core, hiddenCards);
@@ -138,7 +142,7 @@ export function feedOf(core: Core, skew: number, asks: Ask[] = [], deviceId?: st
     contract: APP_CONTRACT,
     items: [...talk, ...cards],
     status: { language: deviceLocale(core.language), waiting: subjects.counts.waiting, running: subjects.counts.running, queued: subjects.counts.queued,
-      today: subjects.counts.today, subjects_version: subjects.snapshotVersion, ...(loop.current ? { state_text: t("正在想") } : {}) },
+      today: subjects.counts.today, subjects_version: subjects.snapshotVersion, ...(stage ? { state_text: stage } : {}) },
   };
 }
 

@@ -1,3 +1,4 @@
+import { toolSize } from "./context/budget.ts";
 import { bindDraft, prepareDraft } from "./matters/delivery.ts";
 import { assertStopScope, sameRequesterTodo } from "./authority.ts";
 import { checkQuestion, bindQuestion, ownerChoiceKey } from "./ownerDecision.ts";
@@ -57,13 +58,31 @@ export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; li
   // 只调整模型看见的目录。实际调用仍过本轮的来源、权限与版本检查。
   const resident = new Set(["stop", "guide_job", "check_action", "tell_owner", "save_todo", "look_history",
     "decide_code_review", "check_issue_reports", "update_matter", "use_skill"]);
-  const extra = (turn: Turn) => turn.from === "result" || turn.from === "self"
-    ? ["look_code", "record_delivery_check", "schedule_review", "draft_reply"]
-    : turn.from === "other" ? ["ask_owner", "draft_reply", "read_file", "write_file"] : ["recheck_issue_review", "release_action", "read_file", "write_file", "mail", "job_code", "job_research", "set_alarm", "run_command"];
+  const extra = (turn: Turn) => {
+    const owner = turn.from === "owner";
+    const text = turn.mails.map(mail => mail.body).join("\n");
+    const choose = new Set<string>();
+    if (owner && /mcp|接上|断开/i.test(text)) ["mcp_add", "mcp_remove", "mcp_grade"].forEach(name => choose.add(name));
+    if (owner && /权限|授权|允许|禁止|不许/.test(text)) ["draft_grant", "forbid", "resume"].forEach(name => choose.add(name));
+    if (owner && /记|忘|技能/.test(text)) ["remember", "forget", "save_skill"].forEach(name => choose.add(name));
+    if (owner && /来信|客户|告诉我|叫我/.test(text)) ["set_care", "look_letters"].forEach(name => choose.add(name));
+    if (owner && /盯|跟进|监控|每隔/.test(text)) choose.add("watch_followup");
+    const result = turn.from === "result" || turn.from === "self";
+    const names = result ? ["job_research", "look_code", "record_delivery_check", "schedule_review", "draft_reply", "deploy_production", "send_message"]
+      : turn.from === "other" ? ["ask_owner", "draft_reply", "job_research", "job_code", "deploy_production", "read_file", "write_file"]
+      : ["send_message", "deploy_production", "job_code", "job_research", "set_alarm", "read_file", "write_file", "mail", "run_command", "release_action", "recheck_issue_review"];
+    return [...choose, ...names];
+  };
   const catalogue = () => {
     const tools = build();
-    if (tools.filter(t => !t.exposure).length < 50) return tools;
-    return tools.map(t => t.exposure || resident.has(t.name) ? t : { ...t, exposure: "deferred" as const });
+    if (toolSize(tools.filter(t => !t.exposure)) <= 5_000) return tools;
+    // 少量新接上的 MCP 允许同轮试用。多工具服务自己声明的延迟加载仍然有效。
+    let left = 4_850 - toolSize(tools.filter(t => !t.exposure && resident.has(t.name)));
+    return tools.map(t => {
+      if (t.exposure || resident.has(t.name)) return t;
+      if (t.name.startsWith("mcp__") && (left -= toolSize([t])) >= 0) return t;
+      return { ...t, exposure: "deferred" as const };
+    });
   };
   const shown = (active: string[]) => [...new Set([...active.filter(name => !given.has(name) || given.get(name)!.tool.exposure !== "hidden"), ...[...given.values()].filter(one => !one.tool.exposure).map(one => one.tool.name), ...(searching ? ["tool_search"] : [])])];
   return {
@@ -91,7 +110,12 @@ export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; li
       pi.on("turn_end", () => { if (sync()) pi.setActiveTools(shown(pi.getActiveTools())); });
     },
     begin(session, turn) {
-      const selected = extra(turn).filter(name => given.get(name)?.tool.exposure === "deferred");
+      let left = 4_850 - toolSize([...given.values()].filter(v => !v.tool.exposure).map(v => v.tool));
+      const selected = extra(turn).filter(name => {
+        const t = given.get(name)?.tool;
+        if (t?.exposure !== "deferred" || toolSize([t]) > left) return false;
+        left -= toolSize([t]); return true;
+      });
       session.setActiveToolsByName(shown(selected));
     },
     settle: session => session.setActiveToolsByName(shown(session.getActiveToolNames())),
@@ -287,7 +311,8 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       when: Type.Optional(oneOf(["now", "next_report", "later", "skip"], "默认 now。原请求不必回也不用打扰主人，填 just_fyi 和 skip。看板进展可选 later 在 at 再看、skip 不说；next_report 非看板留到早晚汇报，看板只留到下次巡视再判断")),
       at: O("看板 later 时由你定下次复查时间，YYYY-MM-DD HH:mm，不会定时把原话发出去"),
       issues: reportIds,
-      obligationId: O("一次只拟一项，使用原件记录中的责任编号"),
+      obligationId: O("单项回复用原件记录中的责任编号"),
+      obligationIds: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 2, maxItems: 8, uniqueItems: true, description: "合并回复同一请求的多项交付，逐项列出责任编号" })),
     }), (input, turn) => {
       if ((verb === "ask_owner" && input.reply && input.reply !== "choose") ||
           (verb === "draft_reply" && input.reply && input.reply !== "draft") ||
@@ -301,8 +326,8 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       const choosing = args.reply === "choose", ready = args.reply === "draft";
       const board = core.issueReports.applies(turn);
       const question = choosing && (board || args.issues) ? core.issueReports.question(turn, args.issues) : undefined;
-      const request = turn.from === "other" && ready ? core.requester.direct(turn, args.obligationId)
-        : core.requester.one(turn, args.issues, args.obligationId);
+      const request = turn.from === "other" && ready ? core.requester.direct(turn, args.obligationId, args.obligationIds)
+        : core.requester.one(turn, args.issues, args.obligationId, args.obligationIds);
       const draft = ready && request ? core.requester.draft(turn, request, args.reply_text ?? "") : undefined;
       const way = draft ?? (turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : undefined);
       const theirs = !!request || !!way || (turn.from === "result" && !byOwner(turn));
@@ -362,7 +387,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       return result;
     }, false)).map(def => {
       // 兼容旧版 tell_owner，专门入口只发送本操作实际需要的参数。
-      const fields = def.name === "draft_reply" ? ["text", "reply_text", "issues", "obligationId"]
+      const fields = def.name === "draft_reply" ? ["text", "reply_text", "issues", "obligationId", "obligationIds"]
         : def.name === "ask_owner" ? ["text", "choices", "about", "issues"]
         : def.name === "schedule_review" ? ["issues", "at"] : undefined;
       if (!fields) return def;

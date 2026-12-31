@@ -2,6 +2,8 @@
 export type Language = "zh" | "en";
 export const deviceLocale = (language: Language) => language === "en" ? "en-US" : "zh-CN";
 export const phrases = {
+  "正在整理上下文": "Preparing context", "正在重建上下文": "Rebuilding context",
+  "正在排队": "Queued", "正在调用工具": "Using a tool",
   "整理上下文": "Context upkeep",
   "补查间隔": "Check interval", "{0} 分钟": "{0} minutes",
   "这是一条测试通知": "This is a test notification",
