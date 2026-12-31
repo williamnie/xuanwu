@@ -1,0 +1,118 @@
+import type { Core } from "../core.ts";
+import { visibleHistory } from "../knowledge/visibility.ts";
+import { environment } from "../packages/delivery/deploymentRead.ts";
+import { releaseWords } from "../packages/delivery/releaseWords.ts";
+import { subjectVersion } from "../subjects.ts";
+import { Refused, type Turn } from "../turn.ts";
+import type { ChatFact, Obligation } from "./contracts.ts";
+import { key } from "./decisions/evidence.ts";
+import { loadMatter } from "./integration.ts";
+import { readChat } from "./sources.ts";
+import { linkMatter, matterKey, recordFacts } from "./store.ts";
+
+interface Args {
+  matterId?: string; obligationId?: string; rev?: number; reason: string; segmentId?: string;
+}
+
+const liveChat = `select s.*,p.segments,p.reply_to from source_events s left join source_parts p on p.source_id=s.id
+  where s.kind='chat' and s.unavailable is null and not exists(select 1 from source_events n where n.source=s.source
+    and n.account_key=s.account_key and n.kind='chat' and n.native_id=s.native_id and n.id>s.id)`;
+
+/** 只接受原当事人和主人在这个会话里的对话，转述、猜测的群内收件人和自动代发不能继承身份。 */
+function person(f: ChatFact) {
+  if (f.unavailable || !f.text.trim() || !f.actorKey || f.actorKey.startsWith("name:")) return;
+  if (f.origin === "other" && f.direction === "incoming" && f.recipientKey === f.accountKey) return f.actorKey;
+  if (f.origin === "owner" && f.direction === "outgoing" && f.recipientKey && !f.recipientKey.startsWith("name:")) return f.recipientKey;
+}
+
+function current(core: Core, turn: Turn, f: ChatFact, sourceId: number) {
+  const db=core.store;
+  if (turn.void || turn.hand || turn.job || !person(f)) return false;
+  const row=db.get(liveChat+` and s.id=? and s.analysis='pending'
+    and not exists(select 1 from matter_events e where e.source_id=s.id)`,sourceId);
+  if (!row) return false;
+  const actual=readChat(core,row);
+  if (key(f)!==key(actual) || f.text!==actual.text || !person(actual) || f.actorKey!==actual.actorKey ||
+      f.origin!==actual.origin || f.chatKey!==actual.chatKey || f.recipientKey!==actual.recipientKey || f.occurredAt!==actual.occurredAt)
+    return false;
+  return turn.mails.some(mail=>{
+    if (mail.who!==turn.from || !db.get(`select 1 from source_inbox i join inbox m on i.inbox_id=m.id
+      where i.source_id=? and m.id=? and m.state='taken' and m.who=? and m.channel=? and m.body=?
+        and m.sender is ? and m.key is ?`,sourceId,mail.id,mail.who,mail.channel,mail.body,mail.sender??null,mail.key) ||
+        !visibleHistory(core,"inbox",mail.id)) return false;
+    if (mail.who==="self") return mail.channel==="承诺复查" && !!mail.key?.startsWith("commitments:") &&
+      !!db.get("select 1 from commitment_checks where source_id=? and inbox_id=?",sourceId,mail.id);
+    if (mail.who==="feed") return f.origin==="owner";
+    if (mail.who!=="other" || !mail.sender) return false;
+    const who=person(f);
+    const prefix=f.source+":"+subjectVersion([f.source,f.accountKey]);
+    return f.source==="inbox" ? mail.sender===who : mail.sender===f.source+":"+who || mail.sender===prefix+":"+who;
+  });
+}
+
+/** 全文核对，不能选择一句看似无害的分句，把同一原件里后面的暂停或新增要求跳过去。 */
+function noChange(f: ChatFact, ob: Obligation, original: ChatFact) {
+  const text=f.text.split(/\n> 引用 /)[0].normalize("NFKC").trim();
+  if (!text) return false;
+  if (/(?:先别|先不|不要|别再|等一等|等一下|等等|稍等|暂停|暂缓|停下|停一停|取消|撤销|撤回|终止|不用|恢复执行|继续办|继续发|改期|延后|推迟|提前|延期|改到|改为|改用|换成|变更|改成|重做|新增|追加|另一个|另外一|另开|再开发|再安排|再发|也要|一起发|再加|还要|再改|新版本|新分支|换分支|同意|批准|放行|核销|已处理|已解决|处理好了|完成了|验收通过|无需回复|今天|明天|后天|下周|晚点|稍后|待会|一会|\d{1,2}[:点时]\d{0,2}|\b(?:hold|pause|stop|cancel|resume|reschedule|postpone|delay|instead|also|another|approve|tomorrow)\b)/iu.test(text)) return false;
+  if (/(?:请|麻烦|再|帮|顺便|需要|继续|现在|安排|记得).{0,30}(?:开发|适配|修|改|登记|验证|验收|调研|排查|查一下|发|回复|部署|上|加|推|做|处理|设置|申请|建|开通)|(?:部署|上线|发布|发版|合并|回滚|切换|升级|推送|加一下|再试一下|\b(?:deploy|release|rollback|switch|merge|please|could you|can you)\b)/iu.test(text)) return false;
+  const target=ob.target?.environment ?? environment(ob.deliverable) ?? environment(original.text);
+  const words=releaseWords(text);
+  if (words.blanket || words.bans.length || words.loose.length || words.unknown || words.bare ||
+      [...words.mentioned,...words.wanted].some(e=>e!==target)) return false;
+  const commits=text.match(/(?<![a-z0-9])[a-f0-9]{7,64}(?![a-z0-9])/ig) ?? [];
+  return commits.every(sha=>ob.target?.commit?.toLowerCase().startsWith(sha.toLowerCase()));
+}
+
+/** 只把新材料接到已存在的责任，不创建任务、同意、交付证明或新的处理期限。 */
+export function supplement(core:Core, turn:Turn, f:ChatFact, sourceId:number, args:Args):string {
+  const id=args.matterId;
+  if (!id || !args.rev || !args.reason.trim() ||
+      ["goal","environment","project","checkAt","dueWords","waitingForPeer","independent"].some(k=>Object.hasOwn(args,k)))
+    throw new Refused("补充材料要明确原事项和版本，改期或变更请单独处理");
+  const db=core.store, mid=matterKey(id);
+  return db.sqlite.transaction(()=>{
+    const row=db.get("select * from matters where id=? and state='open' and rev=?",mid,args.rev!);
+    if (!row || !current(core,turn,f,sourceId) || args.segmentId && !f.segments?.some(s=>s.id===args.segmentId && s.text.trim()))
+      throw new Refused("请核实当前原件、原事项和版本");
+    const snap=loadMatter(db,id);
+    const choices=snap.obligations.filter(o=>!args.obligationId || o.id===args.obligationId);
+    const ob=choices.length===1 ? choices[0] : undefined;
+    if (!ob || !["pending","responded","delivered"].includes(ob.progress)) throw new Refused("请指定唯一且尚未结束的责任");
+    const target=ob.beneficiary;
+    const request=db.get(liveChat+` and s.id in (select o.request_id from matter_obligations o
+        join matter_events e on e.matter_id=o.matter_id and e.source_id=o.request_id
+        where o.matter_id=? and o.id=? and e.status='processed')`,mid,ob.id);
+    const old=request && readChat(core,request);
+    if (!old || key(old)!==key(ob.request) || target.source!==f.source || target.accountKey!==f.accountKey ||
+        target.chatKey!==f.chatKey || target.recipientKey!==person(f) || person(old)!==target.recipientKey ||
+        old.source!==f.source || old.accountKey!==f.accountKey || old.chatKey!==f.chatKey ||
+        old.occurredAt>f.occurredAt || old.occurredAt===f.occurredAt && request.id>=sourceId)
+      throw new Refused("补充消息与原请求的人、会话或时间对不上");
+    if (f.replyTo && key(f.replyTo)!==key(ob.request)) {
+      const prior=db.get(liveChat+` and s.source=? and s.account_key=? and s.chat_key=? and s.native_id=? and s.revision=?
+        and exists(select 1 from matter_links l where l.matter_id=? and l.entity_type='supplement'
+          and l.entity_id=cast(s.id as text) and l.role=? and l.from_rev=? and l.to_rev is null)`,
+        f.source,f.accountKey,f.chatKey,f.replyTo.nativeId,f.replyTo.revision,mid,ob.id,snap.rev);
+      if (!prior || key(f.replyTo)!==key(readChat(core,prior)) || person(readChat(core,prior))!==person(f))
+        throw new Refused("被引用的消息不属于这项任务，先核对关联");
+    }
+    if (snap.events.some(e=>e.status==="pending") || db.get("select 1 from matter_holds where matter_id=? or source_id=?",mid,sourceId)
+        || !noChange(f,ob,old)) throw new Refused("有新的要求或待核对的变化，不能只登记补充材料");
+    const active=db.get(`select 1 from matter_links l where l.matter_id=? and l.to_rev is null and l.from_rev=?
+      and l.role='owner' and (
+        (l.entity_type='todo' and exists(select 1 from todos t where t.id=cast(l.entity_id as integer) and t.state='open')
+          and (?=1 or exists(select 1 from matter_links a where a.matter_id=l.matter_id and a.entity_type='obligation_todo'
+            and a.entity_id=l.entity_id and a.role=? and a.from_rev=l.from_rev and a.to_rev is null)))
+        or (?=1 and l.entity_type='job' and exists(select 1 from jobs j where j.id=cast(l.entity_id as integer) and j.state in ('running','deferred'))))`,
+      mid,snap.rev,snap.obligations.length,ob.id,snap.obligations.length);
+    if (!active && ob.dueAt===null && !(snap.obligations.length===1 && row.next_at!==null))
+      throw new Refused("原任务没有仍在跟进的安排，先确认下一步");
+    recordFacts(db,[f],{matter:{id,goal:row.goal}});
+    linkMatter(db,id,{type:"supplement",entityId:String(sourceId),role:ob.id,fromRev:snap.rev});
+    db.run("update matter_events set status='processed',segment_id=? where matter_id=? and source_id=?",args.segmentId??null,mid,sourceId);
+    // 默认复查以 updated_at 为基准，补材料不能把它顺延一天。
+    db.run("update matters set updated_at=?,decided_seq=last_seq where id=?",row.updated_at,mid);
+    return "已补充原件 E"+sourceId+" 到 "+snap.matterId+"，保留原任务和复查时间";
+  }).immediate();
+}
