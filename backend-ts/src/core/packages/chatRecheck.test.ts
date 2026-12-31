@@ -134,3 +134,13 @@ test("正在看的时候取消了，就不发", async () => {
   expect(b.state(1)).toBe("void");
   expect(sent()).toEqual([]);
 });
+
+test("R30 有交付绑定的草稿遇到原渠道断线不能假定对方没有新消息", async () => {
+  await card();
+  world.flag("history-fail-od-zhang");
+  const action = b.core.actions.get("dingtalk_send")!;
+  const args = { chat: "单聊1", text: "十点" };
+  const reason = await action.moved!(args, action.mark!(args)!, true);
+  expect(reason).toContain("原会话未核实");
+  expect(sent()).toEqual([]);
+});
