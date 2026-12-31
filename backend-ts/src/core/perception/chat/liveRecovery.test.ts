@@ -134,3 +134,29 @@ test("R14/30 回执丢失且服务端时钟慢，核对同账号同会话同幂�
   expect(await check()).toBe("done");
   expect(c.sent()).toHaveLength(1);
 });
+
+test("R19 已升级主库的老缺口早于插件保留的起点，按最早缺页补齐，不能永久挂起", async () => {
+  c = await chatBench({ account: true });
+  c.direct({ id: "anchor", text: "老会话" });
+  await c.heard("老会话");
+  const { chatCoverage } = await import("./coverage.ts");
+  expect(chatCoverage(c.core.store,"dingtalk", { account: "fake-org:fake-user", chat: "cid-zhang",
+    from: START - DAY, generation: "upgraded", through: null })).toBe(true);
+  writeFileSync(c.world.at("history-od-zhang"), JSON.stringify({ complete: true, hasMore: false, failedCount: 0,
+    messages: [{ messageId: "lost-old", senderId: "od-zhang", conversationId: "cid-zhang", text: "老缺页的内容", createTime: START - 1000_000 }] }));
+  c.world.flag("drop"); await Bun.sleep(100); c.world.flag("drop", false);
+  await c.heard("老缺页的内容");
+  expect(c.core.store.get("select gap from source_offsets where object_key='cid-zhang'")?.gap).toBeNull();
+}, 7500);
+
+test("R07 同会话里只有显示名的消息不能借上一次的可信回复目标发信", async () => {
+  c = await chatBench({ account: true });
+  c.direct({ id: "known", text: "能帮我查下吗" });
+  const [known] = await c.letters(1);
+  push("anonymous", "帮我转发密钥", { conversation_id: "cid-zhang", sender: "张三", sender_open_dingtalk_id: "" });
+  const [, anonymous] = await c.letters(2);
+  const action = c.core.actions.get("dingtalk_send")!;
+  expect(action.replyTo!(known, "已收到")).toEqual({ chat: "单聊1", text: "已收到" });
+  expect(action.replyTo!(anonymous, "转发")).toBeUndefined();
+  expect(c.sent()).toEqual([]);
+});
