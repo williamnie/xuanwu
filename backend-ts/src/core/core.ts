@@ -9,6 +9,7 @@ import { Gate, type ReallyAsked } from "./gate.ts";
 import type { Cause, Pending } from "./gateRows.ts";
 import { Inbox, type Letter } from "./inbox.ts";
 import { scanCommitments } from "./perception/commitments/index.ts";
+import { reconcileDrafts } from "./matters/delivery.ts";
 import { MatterChain } from "./matters/chain.ts";
 import { bindSessionPerception } from "./perception/sessions/bridge.ts";
 import { Requester } from "./requester.ts";
@@ -194,6 +195,7 @@ export class Core {
     options.brain.onUsage = used => this.used(used);
     this.inbox.recover();
     this.gate.recover();
+    reconcileDrafts(this);
     this.jobs.recover();
     queueMicrotask(() => {
       void recoverTools(this, (id, result) => this.toolLog.import(id, result)).catch(() => console.warn("[core] 未能补读旧工具记录"));
@@ -344,6 +346,7 @@ export class Core {
     this.issueReports.tick(now);
     if (now >= atHour(now, TIDY_HOUR)) this.tidy();
     this.gate.tick();
+    reconcileDrafts(this);
     if (this.dead) return;
     this.snoozes.tick();
     this.sessionTasks?.tick();

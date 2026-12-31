@@ -1,3 +1,4 @@
+import { traceDelivery } from "./matters/delivery.ts";
 import type { Core } from "./core.ts";
 import type { Mail } from "./inbox.ts";
 import type { Cause } from "./gateRows.ts";
@@ -142,6 +143,7 @@ export class Requester {
     if (!job) return;
     const found = this.job(Number(job.slice(1)), issue);
     if (!found || this.decided(found)) return;
+    traceDelivery(this.core, found);
     return this.core.inbox.put({ who: "self", channel: "看板", name: "复查看板", key: `issue-report:${issue}:request-closed-${found.key}`,
       body: `Issue #${issue} 已结单。按最新进展判断原请求是否已解决、要不要回复。结单记录：${note}` });
   }

@@ -65,6 +65,9 @@ create table if not exists matter_outbox (
   ref text primary key, matter_id blob not null references matters(id), rev integer not null, seq integer not null,
   purpose text not null, state text not null);
 create index if not exists matter_outbox_state on matter_outbox(matter_id,state);
+create table if not exists matter_sends (
+  grant_id integer primary key references grants(id), ref text not null unique references matter_outbox(ref),
+  fingerprint text not null, plan text not null);
 -- 在视图中编码，避免虚拟生成列影响只读连接的 VACUUM INTO。
 create view if not exists matter_refs as
   select '${canonicalPrefix}' || lower(hex(id)) as canonical_id, goal, rev, state, last_seq, decided_seq, next_ref, next_at, updated_at

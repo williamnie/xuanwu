@@ -1,3 +1,4 @@
+import { bindDraft, prepareDraft } from "./matters/delivery.ts";
 import { checkQuestion, bindQuestion } from "./ownerDecision.ts";
 import { guideJob, GuideSchema, updateMatter, UpdateSchema } from "./matters/update.ts";
 import { correctRelation, knowledgeLines, rememberForTurn, forgetForTurn } from "./knowledge/index.ts";
@@ -57,7 +58,7 @@ export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; li
     "decide_code_review", "check_issue_reports", "update_matter", "use_skill"]);
   const extra = (turn: Turn) => turn.from === "result" || turn.from === "self"
     ? ["look_code", "record_delivery_check", "schedule_review", "draft_reply"]
-    : turn.from === "other" ? ["ask_owner", "draft_reply", "read_file", "write_file"] : ["recheck_issue_review", "release_action", "read_file", "write_file", "mail", "job_code", "run_command"];
+    : turn.from === "other" ? ["ask_owner", "draft_reply", "read_file", "write_file"] : ["recheck_issue_review", "release_action", "read_file", "write_file", "mail", "job_code", "job_research", "set_alarm", "run_command"];
   const catalogue = () => {
     const tools = build();
     if (tools.filter(t => !t.exposure).length < 50) return tools;
@@ -343,8 +344,11 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           core.record("proactive", args.text, "主动", turn, later);
           line = core.t("{0}：{1}", core.t(later ? "放进下次汇报" : "告诉主人"), args.text);
         }
+        const plan = ready && request ? prepareDraft(core, request, args.reply_text!) : undefined;
+        const previous = plan ? store.get("select max(id) id from grants")?.id ?? 0 : 0;
         const card = ready ? gate.request(way!.action, way!.args, turn, request ?
           { todo: request.todo, ask: "请确认回给" + request.origin.name + "的内容", reply: draft?.reply } : {}).replace(UNSAID, SEEN) : "";
+        if (plan) bindDraft(core, plan, turn, way!.action, previous);
         if (request && args.reply && (!report || typeof decision !== "number")) core.requester.decide(turn, request, args.reply);
         return [did(turn, line), card, choosing ? "他点了哪个会另外来信，这件事先到这里" : ""].filter(Boolean).join("\n");
       });
