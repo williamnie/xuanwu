@@ -360,7 +360,6 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   };
   const S = (description: string) => Type.String({ description });
   const O = (description: string) => Type.Optional(S(description));
-
   return {
     id: "issues",
     concludeIssues: list => conclude(book, list),
