@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Problem } from "../backup/archive.ts";
+import { databases, Problem } from "../backup/archive.ts";
 
 const marker = (dir: string) => join(dir, "recovery-hold.json");
 const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
@@ -35,6 +35,7 @@ const durable: Record<string, string> = {
   source_offsets: "stream_key,position_key,gap", matters: "id,state,rev,last_seq,decided_seq",
   deliveries: "delivery_id,rev,version,phase,attempt_id", delivery_effects: "effect_id,version,state",
   issues: "id,rev,status,job,updated_at", issue_handoffs: "key,body",
+  meta: "key,value", sent: "action,chat,at", matter_sources: "native,account,forwarded",
 };
 const stale = () => new Problem("当前目录有备份里没有的新证据、暂停或回执，不能回退覆盖。请保留当前库，在隔离副本核对。");
 
@@ -54,7 +55,7 @@ export function checkVersion(path: string) {
 /** 只比较恢复安全需要的身份和状态。脱敏过的正文不能参与比较，旧库多出来的在途记录也不能复活。 */
 export function protectEvidence(dir: string, stage: string) {
   checkVersion(join(stage, "xuanwu.db"));
-  for (const relative of ["xuanwu.db", "plugins/issues/issues.db"]) {
+  for (const relative of [...databases.keys()].filter(p => p === "xuanwu.db" || p === "plugins/issues/issues.db" || p.startsWith("chats/"))) {
     const path = join(dir, relative), saved = join(stage, relative);
     let at = dir;
     for (const part of relative.split("/")) {
@@ -70,7 +71,12 @@ export function protectEvidence(dir: string, stage: string) {
       db.query("attach database ? as saved").run(saved);
       if (version(db, "main") > version(db, "saved")) throw stale();
       for (const [table, fields] of Object.entries(durable)) {
-        if (!db.query("select 1 from main.sqlite_master where type='table' and name=?").get(table)) continue;
+        const current = db.query("select 1 from main.sqlite_master where type='table' and name=?").get(table);
+        if (!current) {
+          if (db.query("select 1 from saved.sqlite_master where type='table' and name=?").get(table) &&
+              db.query(`select 1 from saved.${table} limit 1`).get()) throw stale();
+          continue;
+        }
         if (!db.query("select 1 from saved.sqlite_master where type='table' and name=?").get(table)) {
           if (db.query(`select 1 from main.${table} limit 1`).get()) throw stale();
           continue;

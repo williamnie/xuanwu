@@ -12,12 +12,13 @@ import { levelOf, type Action } from "../package.ts";
 import type { SourceBatch, Stream } from "../matters/contracts.ts";
 import { receiveChat } from "../matters/integration.ts";
 import { readSourceOffset } from "../matters/store.ts";
+import { upgrade } from "./upgrade.ts";
 import { checkVersion, freeze, generation, lift } from "./barrier.ts";
 
 export { requireNormalStartup } from "./barrier.ts";
 type Scope = { stream: Stream; expires: number };
-type Release = Scope & { mode: "managed" | "outbound"; grant: number; action: string; reviewedThrough: number };
-export type RecoveryPlan = { mode: "freeze" } | { mode: "resume"; epoch: string; expires: number }
+type Release = Scope & { epoch: string; mode: "managed" | "outbound"; grant: number; action: string; reviewedThrough: number };
+export type RecoveryPlan = { mode: "freeze" } | { mode: "resume" | "upgrade"; epoch: string; expires: number }
   | (Scope & { mode: "receive"; pages: SourceBatch[] }) | Release;
 /** 执行器由宿主在能力协商后提供，不能从恢复文件传入命令或自行选择一个旧节点。 */
 export type RecoveryAdapter = { stream: Stream; version: number; action: Action; attemptReceipts: boolean };
@@ -108,7 +109,13 @@ export async function runStage(where: Location, plan: RecoveryPlan, adapter?: Re
       try { return { mode: "frozen", epoch: freeze(dir) }; } finally { lock.close(); }
     }
     const epoch = generation(dir);
-    if (!Number.isSafeInteger(plan.expires) || plan.expires <= Date.now() || checkVersion(path) !== 6) throw refused();
+    if (!Number.isSafeInteger(plan.expires) || plan.expires <= Date.now()) throw refused();
+    const version = checkVersion(path);
+    if (plan.mode === "upgrade") {
+      if (plan.epoch !== epoch || version >= 6) throw refused();
+      return upgrade(dir, version, plan.expires);
+    }
+    if (version !== 6) throw refused();
     const db = new Store(path);
     try {
       if (plan.mode === "resume") {
@@ -117,9 +124,9 @@ export async function runStage(where: Location, plan: RecoveryPlan, adapter?: Re
         lift(dir, epoch);
         return { mode: "ready" };
       }
-      if (![plan.stream.source, plan.stream.accountKey, plan.stream.objectKey].every(v => typeof v === "string" && v.trim())) throw refused();
+      if (!("stream" in plan) || ![plan.stream.source, plan.stream.accountKey, plan.stream.objectKey].every(v => typeof v === "string" && v.trim())) throw refused();
       if (plan.mode === "receive") return receive(db, plan);
-      if (!["managed","outbound"].includes(plan.mode) || !adapter) throw refused();
+      if (!["managed","outbound"].includes(plan.mode) || !adapter || plan.epoch !== epoch) throw refused();
       return await release(db, plan, adapter);
     } finally { db.close(); }
   } finally { guard.close(); }
