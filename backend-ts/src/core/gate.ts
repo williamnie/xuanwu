@@ -1,3 +1,4 @@
+import { allowDraft } from "./matters/sendGuard.ts";
 import { recoverGrants } from "./recovery/guards.ts";
 import { chinese, type Translate } from "./words.ts";
 import { confirmedDispatch } from "./confirmedDispatch.ts";
@@ -39,7 +40,6 @@ interface Slot { receipt?: Receipt; ended: Promise<void>; end(): void }
 const FINAL = ["done", "failed", "unclear", "void", "late", "agreed"];
 /** 点晚了的卡交回去重新看，这么久内再交上来算批过。 */
 const AGREED = 30 * MINUTE;
-
 /** 关口：对外动手只有这一条路。要不要主人点头照表定，动手前最后看一眼主人有没有又说话。 */
 export class Gate {
   readonly inflight = new Set<Promise<void>>();
@@ -52,7 +52,6 @@ export class Gate {
   /** 有人当场在等结果的，不另外来信。 */
   private readonly waiting = new Map<number, Slot>();
   constructor(private readonly d: GateDeps) {}
-
   /** 交上去，能当场做的等到结果再返回。patient 是子 agent：出了卡也等着，主人点了接着做。 */
   async act(name: string, args: Record<string, unknown>, turn: Turn, options: { todo?: number; runAt?: number; condition?: string } = {}, more: { signal?: AbortSignal; patient?: boolean; waiting?(text: string): () => void } = {}): Promise<Receipt> {
     const slot = this.slot();
@@ -341,6 +340,7 @@ export class Gate {
   private advance(row: Pending, looked = false): void {
     const { clock, store } = this.d;
     const action = this.d.actions.get(row.action);
+    if (row.state === "card" && !allowDraft(this.d, row)) return;
     const now = clock.now();
     if (row.latest_at !== null && now >= row.latest_at) {
       const waited = this.waiting.has(row.id);
@@ -376,7 +376,7 @@ export class Gate {
     // 一个短事务：没取消、没叫停、额度够，才记下“开始”并占住额度。
     const claimed = store.tx(() => {
       const fresh = this.row(row.id);
-      if (fresh.state !== "counting" || fresh.held) return false;
+      if (fresh.state !== "counting" || fresh.held || !allowDraft(this.d, fresh)) return false;
       if (fresh.root) {
         const grant = this.row((JSON.parse(fresh.spec) as { grant?: number }).grant ?? 0);
         const over = !grant || grant.root !== fresh.root || grant.action !== fresh.action ? "找不到当时的授权"
@@ -399,15 +399,15 @@ export class Gate {
   }
   /** 替主人说话以前，再看一眼对方那边有没有新话。他当面交代的、先定好时间的不看。返回 true 是去看了，看完自己接着走。 */
   private lookFirst(row: Pending, action: Action, args: Record<string, unknown>): boolean {
-    const { mark } = JSON.parse(row.spec) as { mark?: number }, cause = this.causeOf(row);
+    const { mark, matterRef } = JSON.parse(row.spec) as { mark?: number; matterRef?: string }, cause = this.causeOf(row);
     if (!action.moved || mark === undefined || (cause.byOwner && !cause.approved)) return false;
     if (this.looking.has(row.id)) return true;
     this.looking.add(row.id);
-    const work = action.moved(args, mark).catch(() => undefined).then(why => {
+    const work = action.moved(args, mark, !!matterRef).catch(() => matterRef ? "没有核实到最新会话" : undefined).then(why => {
       this.looking.delete(row.id);
       if (this.d.dead()) return;
       const now = this.row(row.id);
-      if (now.state !== "counting") return;
+      if (now.state !== "counting" || !allowDraft(this.d, now, !!why)) return;
       why ??= changedReply(this.d.store, action, now.spec);
       if (!why) return this.advance(now, true);
       this.d.announce(this.t("先没做，那边有新情况，我重新看一眼：{0}", this.preview(now, this.t)));
@@ -519,7 +519,7 @@ export class Gate {
   /** 主人在卡上点了。只管卡上写明的这一次。 */
   approve(id: number, approvedDevice?: string): boolean {
     const row = this.row(id);
-    if (row?.state !== "card") return false;
+    if (row?.state !== "card" || !allowDraft(this.d, row)) return false;
     const now = this.d.clock.now();
     const action = this.action(row.action);
     if (action.deviceApproval && (!approvedDevice || row.latest_at !== null && now >= row.latest_at)) return false;
