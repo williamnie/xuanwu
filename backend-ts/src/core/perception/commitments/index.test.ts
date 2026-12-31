@@ -143,3 +143,45 @@ test("R16 首次主动承诺尚无明确收件人时，仍按约复查，新改�
   expect(context(check)).toContain("明早给你");
   expect(store.all("select * from matter_obligations")).toHaveLength(0);
 });
+
+test("R16 真实 tick 送达主脑当前上下文，工具按同一约定改期，过时复查不再带原文", async () => {
+  const { buildTools } = await import("../../tools.ts");
+  const { viewText } = await import("../../view.ts");
+  const { dayAt, clockAt } = await import("../../followup/time.ts");
+  const { write, context } = await setup();
+  const { core } = b, db = core.store;
+  const at = (minutes: number) => {
+    const ms = b.clock.now() + minutes * MINUTE;
+    return dayAt(ms, core.todos.zone) + " " + clockAt(ms, core.todos.zone);
+  };
+  const check = async (sourceId: number) => {
+    b.clock.set(b.clock.now() + 12 * MINUTE);
+    core.tick();
+    const mail = db.get<Mail>(`select i.* from inbox i join source_inbox l on l.inbox_id=i.id
+      where i.channel='承诺复查' and l.source_id=? order by i.id desc limit 1`, sourceId)!;
+    expect(mail).toBeDefined();
+    const turn = await b.turn("self", "巡视");
+    turn.mails = [mail];
+    core.inbox.take([mail.id]);
+    return turn;
+  };
+  const tool = buildTools(core).find(t => t.name === "update_matter")!;
+  const call = async (args: object) => tool.execute("check", args as never, undefined, undefined, undefined as never);
+  const original = write("original", "我一小时后把图给你");
+  const first = await check(original.id);
+  expect(viewText(core, first)).toContain("我一小时后把图给你");
+  await call({ sourceId: original.id, operation: "track", goal: "发送确认图", reason: "本人约定", checkAt: at(60) });
+  b.end();
+  const saved = db.get("select * from matter_refs")!;
+  const later = write("changed", "我改成两小时后给你");
+  const next = await check(later.id);
+  expect(viewText(core, next)).toContain(saved.canonical_id);
+  await call({ sourceId: later.id, operation: "reschedule", matterId: saved.canonical_id, reason: "主人改期", checkAt: at(120) });
+  expect(context(next.mails[0])).not.toContain("我改成两小时后给你");
+  expect(db.all("select * from matters")).toHaveLength(1);
+  expect(db.get("select next_at from matters")?.next_at).toBe(b.clock.now() + 120 * MINUTE);
+  expect(db.all("select * from grants")).toHaveLength(0);
+  expect(db.all("select * from todos")).toHaveLength(0);
+  expect(db.all("select * from alarms")).toHaveLength(0);
+  expect(db.all("select * from conversation where how in ('reminder','proactive')")).toHaveLength(0);
+});
