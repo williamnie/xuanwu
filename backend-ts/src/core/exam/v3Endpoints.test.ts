@@ -38,3 +38,24 @@ test("R32 会话纠正走主人收据，断线重交只应用一次，失效入�
     expect((await writeSubject(core, body, lost)).status).toBe(401);
   } finally { lab.dispose(); }
 });
+
+test("R30 手动处理未知动作不伪造成功，另一端旧版本不能覆盖，冷启动仍收起", async () => {
+  const lab = await bench(), owner = { actor: "web", current: () => true };
+  try {
+    const at = lab.clock.now();
+    const id = lab.core.store.insert("grants", { kind: "once", action: "send_message", state: "unclear",
+      args: JSON.stringify({ to: "张三", text: "待核实的正文" }), created_at: at, updated_at: at });
+    const rows = async () => (await (await readSubjects(lab.core, "subjects", new URL("http://local/subjects?view=unknownActions"), owner)).json() as any).rows;
+    const [row] = await rows();
+    expect(row).toMatchObject({ subjectKey: "action:A" + id, disposition: "open" });
+    expect(row.title).not.toContain("待核实的正文");
+    const body = { op: "ackUnknown", subjectKey: row.subjectKey, version: row.version, requestId: "handled-001", reason: "handled" };
+    expect((await writeSubject(lab.core, body, owner)).status).toBe(200);
+    expect((await writeSubject(lab.core, { ...body, requestId: "handled-002", reason: "open" }, owner)).status).toBe(409);
+    await lab.reboot();
+    expect((await rows())[0].disposition).toBe("handled");
+    expect(lab.state(id)).toBe("unclear");
+    lab.core.store.run("update grants set state='done' where id=?", id);
+    expect(await rows()).toEqual([]);
+  } finally { lab.dispose(); }
+});
