@@ -22,6 +22,27 @@
     "state": "applied",
     "result": { "deliveryId": "d-example", "rev": 1 }
   },
+  "detail": {
+    "snapshotVersion": "4444444444444444444444444444444444444444444444444444444444444444",
+    "row": {
+      "subjectKey": "delivery:d-example",
+      "version": "5555555555555555555555555555555555555555555555555555555555555555",
+      "deliveryId": "d-example", "rev": 1, "jobRef": "J7", "next": null, "pending": [],
+      "title": "看完了 · 333333333333", "summary": "示例用了毫秒，正文却写成了秒。", "updatedAt": 1798367800000,
+      "result": {
+        "oid": "3333333333333333333333333333333333333333",
+        "requirements": ["明确导出的时间单位"], "paths": ["docs/export.md"],
+        "text": "示例用了毫秒，正文却写成了秒。", "findings": [], "unchecked": ["没有运行测试"]
+      }
+    }
+  },
+  "card": {
+    "schema": "app.card.v1", "id": "J7", "kind": "delivered", "tone": "done", "label": "看完了",
+    "subject_ref": { "type": "work", "id": "J7" }, "headline": "看完了 · 333333333333",
+    "body": "示例用了毫秒，正文却写成了秒。\n看的是 333333333333\n没验：没有运行测试",
+    "evidence": [], "facts": [{ "key": "review", "label": "版本", "value": "3333333333333333333333333333333333333333" }],
+    "risk": "low", "secondary": [], "updated_at": "2026-12-27T10:36:40.000Z"
+  },
   "takeoverReceipt": {
     "subjectKey": "session:1111111111111111111111111111111111111111111111111111111111111111",
     "requestId": "fixture-takeover-1",
