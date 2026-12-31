@@ -28,9 +28,9 @@ export function assignment(task: string, args: Record<string, unknown>, cause?: 
 export const direct = (request: Request) => request.dispatch === "push" || request.dispatch === "deploy";
 export function reporting(request: Request) {
   if (request.dispatch === "hold") return "只做本地检查，等主人确认才能外发。";
-  if (!direct(request)) return "代码 AI 交活了，等你逐条验收。";
-  return "本次推送或上线已交给原代码 AI。核实结果，不要再派、再推、再上线。"
-    + (request.dispatch === "deploy" ? "本回合请用 run_command 只读查交代单中目标站点的版本接口（curl -fsS，返回 environment 和 version 完整提交号），或用 glab api projects/项目号/jobs/部署作业号 查同一仓库成功的部署记录。核对环境和提交号后再验收。只看到 Git 推送、构建通过或执行者自报，写 unknown。" : "程序还会核对远端分支和提交。");
+  if (!direct(request)) return "逐项验收。若原作者有疑问，能判断的把答案和下一步写进未完成项的 fail 原因，程序会交回原会话。";
+  if (request.dispatch === "push") return "核对推送结果，不重推。程序会复查远端分支和提交。";
+  return "只验收，不重发。本回合用 run_command 单独执行 glab api projects/项目号/jobs/部署作业号 或 curl -fsS 目标版本接口，不拼接命令、不加管道。核对仓库、部署成功状态、环境和完整提交号，证据不足写 unknown。";
 }
 
 type Result = { phase: "blocked" | "delivered"; text: string };

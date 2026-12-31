@@ -62,6 +62,7 @@ type CodexFactoryOptions = {
   appEventSink?: CodexAppEventSink;
   ownershipFile?: string;
   generateTitle?: CodexThreadTitleGenerator;
+  developerInstructions?: string;
 };
 
 export function codexFactory(options: CodexFactoryOptions = {}): ProviderFactory {
@@ -77,7 +78,8 @@ export function codexFactory(options: CodexFactoryOptions = {}): ProviderFactory
     create: (config: RegistryProviderConfig) => {
       const instance = createCodexExecutorProvider(config as ProviderRuntimeConfig, options.appEventSink, {
         ownershipFile: options.ownershipFile,
-        generateTitle: options.generateTitle
+        generateTitle: options.generateTitle,
+        developerInstructions: options.developerInstructions
       }) as ExecutorProvider;
       return Object.assign(instance, { manifest, policyAdapter: codexExecutionPolicyAdapter }) as RegisteredProvider;
     }

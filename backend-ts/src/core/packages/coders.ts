@@ -68,7 +68,8 @@ export async function openCoders(options: { dir: string; settings(): CoderSettin
   await reconcileStaleCodexProcessOwnership(ownershipFile);
   const titles = threadTitles();
   const registry = createProviderRegistry();
-  registry.registerFactory(codexFactory({ ownershipFile, generateTitle: titles.generate }));
+  registry.registerFactory(codexFactory({ ownershipFile, generateTitle: titles.generate,
+    developerInstructions: "专注本次任务，不操作玄武任务状态或停止本轮。需决策时在最终回复中问玄武，不用 request_user_input。" }));
   registry.registerFactory(claudeFactory({ stateDir: dir }));
   registry.registerFactory(antigravityFactory());
   registry.registerFactory(piFactory());

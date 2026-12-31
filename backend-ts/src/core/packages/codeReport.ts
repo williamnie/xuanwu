@@ -1,5 +1,5 @@
 /** 代码 AI 干完活最后那几行：怎么要求它写，写回来怎么认。 */
-export const LAST_LINE = "最后一行单独写“提交：”加提交号，有几个写几个；没提交就写“没提交：”加原因。";
+export const LAST_LINE = "末行写“提交：全部提交号”或“没提交：原因”。";
 
 export interface Reported {
   ids: string[];

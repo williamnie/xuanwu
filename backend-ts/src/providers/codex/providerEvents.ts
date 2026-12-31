@@ -15,7 +15,7 @@ import { payloadText, compactAppEvent } from "./providerOptions.ts";
 export function createCodexExecutorProvider(
   config: ProviderRuntimeConfig,
   appEventSink?: CodexAppEventSink,
-  options: { ownershipFile?: string; generateTitle?: CodexThreadTitleGenerator } = {}
+  options: { ownershipFile?: string; generateTitle?: CodexThreadTitleGenerator; developerInstructions?: string } = {}
 ): CodexExecutorProvider {
   const events = new CodexEventHub();
   const publish = (event: ProviderEvent) => {
@@ -28,7 +28,7 @@ export function createCodexExecutorProvider(
     ownershipFile: options.ownershipFile
   });
   const path = splitCommand(config.command)[0];
-  return new CodexExecutorProvider(new CodexAdapter(transport), DEFAULT_DEVELOPER_INSTRUCTIONS, events, transport, options.generateTitle, effectiveCodexHome(config),
+  return new CodexExecutorProvider(new CodexAdapter(transport), options.developerInstructions ?? DEFAULT_DEVELOPER_INSTRUCTIONS, events, transport, options.generateTitle, effectiveCodexHome(config),
     path ? { path, env: config.env ?? {} } : undefined);
 }
 

@@ -453,7 +453,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       return did(turn, `已登记独立评审 ${handle.deliveryId}，看完会另外来信`);
     }, false),
   ] : [];
-  const changes = core.changes ? [tool("record_delivery_check", "代码活交回来，逐条写验收结论。先用 look_code 看提交里实际改了什么，再对照要求。做到了写 pass；没做到写 fail，没验到写 unknown 并说明原因。仅本地修改能自动补做。推送和上线由原助手执行一次，你要独立核实，查不到结果不要重发。refs 填回信里列的检查编号，没有就空着。只能用这封回信里的编号。",
+  const changes = core.changes ? [tool("record_delivery_check", "用 look_code 查实际改动，逐项验收。通过填 pass，没验到填 unknown 并说明原因。未完成填 fail，本地补做把答复和下一步写进 reason，程序交回原作者。推送和上线独立核实，不重发。refs 只填本次回信中的检查编号，没有就留空。",
     ChangeCheckSchema, (args, turn) => {
       const attempt = turn.from === "result" && turn.mails.find(mail => mail.key === `change:${args.attemptId}`);
       if (!attempt) throw new Refused("这封信没有这次改动的验收依据");
