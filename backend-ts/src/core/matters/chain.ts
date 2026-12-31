@@ -8,8 +8,8 @@ import { normalizeChat } from "../perception/chat/normalizeChat.ts";
 import { commitDecision, loadMatter, propose } from "./integration.ts";
 
 import { evidence, readChat } from "./sources.ts";
-import { matchingQuote } from "./supplement.ts";
-import { visibleHistory, visibleMatter } from "../knowledge/visibility.ts";
+import { matchingQuote, readableRequest } from "./supplement.ts";
+import { visibleHistory } from "../knowledge/visibility.ts";
 import { subjectVersion } from "../subjects.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { holdMatter, holdRequests } from "./holds.ts";
@@ -111,18 +111,20 @@ export class MatterChain {
       if (!saved || saved.who!==turn.from || saved.who!==mail.who || saved.sender!==mail.sender ||
           saved.body!==mail.body || saved.key!==mail.key || saved.channel!==mail.channel ||
           saved.received_at!==mail.received_at || !visibleHistory(this.core,"inbox",mail.id)) continue;
+      const scopes=db.all(`select distinct s.source,s.account_key,s.chat_key from source_inbox i join source_events s on s.id=i.source_id
+        where i.inbox_id=? and s.kind='chat' limit 2`,mail.id);
+      if (scopes.length>1) continue;
       const rows=db.all(`select s.*,p.segments,p.reply_to from source_inbox i join source_events s on s.id=i.source_id
-        left join source_parts p on p.source_id=s.id where i.inbox_id=? and s.kind='chat' order by s.occurred_at,s.id limit 17`,mail.id);
+        left join source_parts p on p.source_id=s.id where i.inbox_id=? and s.kind='chat' order by s.occurred_at desc,s.id desc limit 16`,mail.id);
       // 无平台原件的旧信只按旧 inbox 身份查，决不能回退到同名的钉钉或飞书账号。
       if (!rows.length && !mail.key && mail.who==="other" && mail.sender) {
         this.candidates(related,{source:"inbox",accountKey:"local",chatKey:mail.channel,peer:mail.sender,mail});
         continue;
       }
-      const scopes=new Set(rows.map(r=>JSON.stringify([r.source,r.account_key,r.chat_key])));
-      if (scopes.size!==1 || rows.length>16) continue;
       for (const row of rows) {
         const f=readChat(this.core,row);
         if (f.unavailable || !f.text.trim()) continue;
+        names.push("E"+row.id+(f.segments?.length ? " 分句 "+f.segments.map(p=>p.id).join("、") : ""));
         const peer=f.origin==="owner" && f.direction==="outgoing" ? f.recipientKey
           : f.origin==="other" && f.direction==="incoming" && mail.who==="other" ? f.actorKey : undefined;
         if (mail.who==="other") {
@@ -130,9 +132,10 @@ export class MatterChain {
           if (!peer || !mail.sender || (f.source==="inbox" ? mail.sender!==peer :
               mail.sender!==f.source+":"+peer && mail.sender!==named+":"+peer)) continue;
         }
-        names.push("E"+row.id+(f.segments?.length ? " 分句 "+f.segments.map(p=>p.id).join("、") : ""));
-        if (peer && !peer.startsWith("name:"))
+        if (peer && !peer.startsWith("name:")) {
           this.candidates(related,{source:f.source,accountKey:f.accountKey,chatKey:f.chatKey,peer,mail,f,sourceId:row.id});
+          if (mail.who==="feed" && f.origin==="owner") this.notices(related,f,row.id);
+        }
       }
     }
     if (turn.from==="other" && turn.mails.some(m=>m.sender!==turn.mails[0].sender || m.channel!==turn.mails[0].channel)) return [];
@@ -185,6 +188,29 @@ export class MatterChain {
     });
   }
 
+  /** 只有本人主动发言的独立回合可核对跨会话通知。只给已交付的责任编号，不显示旧会话原话、任务或授权。 */
+  private notices(lines:Set<string>, f:ChatFact, sourceId:number) {
+    if (lines.size>=8 || !f.recipientKey) return;
+    const rows=this.db.all(`select distinct m.id mid,m.rev,o.id oid
+      from matter_obligations o join matters m on m.id=o.matter_id
+      join source_events r on r.id=o.request_id join matter_events e on e.source_id=r.id and e.matter_id=m.id
+      join json_each(o.evidence_refs) ev join source_events d on d.source=json_extract(ev.value,'$.source')
+        and d.account_key=json_extract(ev.value,'$.accountKey') and d.native_id=json_extract(ev.value,'$.nativeId')
+        and d.revision=json_extract(ev.value,'$.revision') and d.kind=json_extract(ev.value,'$.kind')
+      where m.state='open' and o.progress='delivered' and o.responsible_key=? and r.source=? and r.account_key=? and r.chat_key<>?
+        and r.kind='chat' and r.unavailable is null and e.status!='superseded'
+        and json_extract(o.beneficiary_key,'$.recipientKey')=? and json_extract(o.beneficiary_key,'$.accountKey')=r.account_key
+        and json_extract(o.beneficiary_key,'$.source')=r.source and json_extract(o.beneficiary_key,'$.chatKey')=r.chat_key
+        and d.kind='delivery' and d.scope_rev=m.rev and d.unavailable is null and d.occurred_at<? limit 8`,
+      f.accountKey,f.source,f.accountKey,f.chatKey,f.recipientKey,f.occurredAt);
+    for (const row of rows) {
+      if (lines.size>=8) break;
+      if (readableRequest(this.core,row.mid))
+        lines.add("│ "+JSON.stringify({sourceId,matterId:"matter:v1:"+Buffer.from(row.mid).toString("hex"),
+          rev:row.rev,obligationId:row.oid,notice:"仅核对是否已向原当事人通知本次交付，不可补充或派工"}));
+    }
+  }
+
   /** 同账号同会话内只展示原件和当前版本已核实的关联。附带旧引用时不能靠时间猜归属。 */
   private candidates(lines:Set<string>, input:{source:string;accountKey:string;chatKey:string;peer:string;mail:Mail;f?:ChatFact;sourceId?:number}) {
     if (lines.size>=8) return;
@@ -204,7 +230,7 @@ export class MatterChain {
       order by s.occurred_at desc,s.id desc limit 32`, source,accountKey,chatKey,peer,peer,peer,f?.occurredAt??mail.said_at,sourceId??0);
     for (const row of rows) {
       if (lines.size>=8) break;
-      if (!visibleMatter(this.core,row.mid)) continue;
+      if (!readableRequest(this.core,row.mid)) continue;
       const original=readChat(this.core,row);
       if (original.unavailable || !original.text.trim()) continue;
       if (f?.replyTo && sourceId && !matchingQuote(this.core,f,sourceId,row.mid,row.rev,

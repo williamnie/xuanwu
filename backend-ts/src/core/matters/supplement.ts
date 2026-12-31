@@ -19,6 +19,12 @@ const liveChat = `select s.*,p.segments,p.reply_to from source_events s left joi
   where s.kind='chat' and s.unavailable is null and not exists(select 1 from source_events n where n.source=s.source
     and n.account_key=s.account_key and n.kind='chat' and n.native_id=s.native_id and n.id>s.id)`;
 
+/** 主人隐藏过的信，即使原渠道还在，也不能通过旧事项重新回读。 */
+export function readableRequest(core: Core, mid: Buffer) {
+  return visibleMatter(core,mid) && !core.store.get(`select 1 from matter_events e join source_inbox i on i.source_id=e.source_id
+    join hidden_history h on h.kind='inbox' and h.entry=i.inbox_id where e.matter_id=? limit 1`,mid);
+}
+
 /** 只接受原当事人和主人在这个会话里的对话，转述、猜测的群内收件人和自动代发不能继承身份。 */
 function person(f: ChatFact) {
   if (f.unavailable || !f.text.trim() || !f.actorKey || f.actorKey.startsWith("name:")) return;
@@ -111,7 +117,7 @@ export function supplement(core:Core, turn:Turn, f:ChatFact, sourceId:number, ar
   const db=core.store, mid=matterKey(id);
   return db.sqlite.transaction(()=>{
     const row=db.get("select * from matters where id=? and state='open' and rev=?",mid,args.rev!);
-    if (!row || !visibleMatter(core,mid) || !current(core,turn,f,sourceId) || args.segmentId && !f.segments?.some(s=>s.id===args.segmentId && s.text.trim()))
+    if (!row || !readableRequest(core,mid) || !current(core,turn,f,sourceId) || args.segmentId && !f.segments?.some(s=>s.id===args.segmentId && s.text.trim()))
       throw new Refused("请核实当前原件、原事项和版本");
     const snap=loadMatter(db,id);
     const choices=snap.obligations.filter(o=>!args.obligationId || o.id===args.obligationId);
