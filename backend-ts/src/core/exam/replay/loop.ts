@@ -330,14 +330,18 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
 
   const background=new Set<number>(), reviewed=new Set<number>();
   const scheduled:number[]=[], reviewIgnored:number[]=[], reviewProblems:{i:number;reason:string}[]=[];
-  let reviewTurns=0, reviewing=false;
+  let reviewTurns=0;
   // 只有本次模型输入中实际显示的原件才算可见，且必须在当前复查信的原件列表中。
   function *review(turn:Turn, sources:Source[], input:string):Generator<Step,void,Reply> {
     reviewTurns++;
-    const ids=new Set(commitmentContext(core,turn).split("\n").flatMap(line=>{
-      const id=/^\{"sourceId":(\d+),/.exec(line)?.[1];
-      return id && input.includes('{"sourceId":'+id+',') ? [Number(id)] : [];
-    }));
+    const visible=new Set(input.split("\n"));
+    const ids=new Set<number>();
+    for (const line of commitmentContext(core,turn).split("\n")) {
+      if (!line.startsWith('{"sourceId":')) continue;
+      const id=Number(JSON.parse(line).sourceId);
+      if (visible.has(line)) ids.add(id);
+      else reviewProblems.push({i:sources.find(s=>s.sourceId===id)?.i ?? 0,reason:"not-in-model"});
+    }
     const stamp=clock.now()+3600_000,zone=core.todos.zone;
     const checkAt=dayAt(stamp,zone)+" "+clockAt(stamp,zone);
     for(const {i,sourceId} of sources) {
@@ -371,9 +375,15 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     }
   }
 
-  function *script(turn:Turn,input:string): Generator<Step,void,Reply> {
+  function *script(turn:Turn,messages:Parameters<FauxResponseFactory>[0]["messages"]):Generator<Step,void,Reply> {
     const sources = turn.mails.flatMap(m=>sourcesFor(m.id));
-    if (reviewing && turn.from==="self" && turn.mails[0]?.channel==="承诺复查") return yield* review(turn,sources,input);
+    if (turn.from==="self" && turn.mails[0]?.channel==="承诺复查") {
+      // 收件、分拣和模型完成各有自己的时钟。以本次实际发给模型的 view 为准，不读取上一轮或外层的状态。
+      const message=messages[messages.length-1];
+      const shown=message?.role==="user" ? message.content : "";
+      const input=typeof shown==="string" ? shown : shown.map(p=>p.type==="text" ? p.text : "").join("\n");
+      return yield* review(turn,sources,input);
+    }
     const retryIds=sources.filter(s=>visited.has(s.mail) && db.get("select 1 from first_request_checks where inbox_id=? and source_id=? and stage='retry'",s.mail,s.sourceId)).map(s=>s.i);
     turns.push({id:turn.id,ids:sources.map(r=>r.i),mails:turn.mails.map(m=>m.id),at:clock.now(),retry:retryIds.length>0,retryIds});
     if (turn.from!=="other" && turn.from!=="feed") return;
@@ -395,9 +405,7 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     const turn=core.loop.current;
     if (!turn || ++modelCalls>maxCalls) throw Error("回放超过主脑调用上限");
     if (turn.id!==scriptId) {
-      const shown=reviewing ? context.messages.findLast(m=>m.role==="user")?.content : "";
-      const input=typeof shown==="string"?shown:shown?.map(p=>p.type==="text"?p.text:"").join("\n")??"";
-      scriptId=turn.id; underway=script(turn,input);
+      scriptId=turn.id; underway=script(turn,context.messages);
     }
     const result=context.messages.findLast(m=>m.role==="toolResult");
     const text=result?.content.map(c=>c.type==="text"?c.text:"").join("")??"";
@@ -471,7 +479,6 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     const foregroundCalls=modelCalls, foregroundTools=toolTotal(), foregroundSummaries=summaries;
     const foregroundObligations=n("matter_obligations");
     if(options.reviewBackground) {
-      reviewing=true;
       clock.set(clock.now()+601_000);
       for(let pass=0; (nextCommitmentAt(core)??Infinity)<=clock.now(); pass++) {
         if (pass>rows.length+1) { reviewProblems.push({i:0,reason:"batch-limit"}); break; }
@@ -482,7 +489,6 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
           reviewProblems.push({i:0,reason:"unfinished"}); break;
         }
       }
-      reviewing=false;
     }
     const reviewSkipped=options.reviewBackground?choices.filter(c=>c.review && !reviewed.has(c.i)).map(c=>c.i):[];
     const taskAudit=actions.flatMap(a=>{
