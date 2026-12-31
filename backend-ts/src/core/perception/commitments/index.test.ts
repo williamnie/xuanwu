@@ -256,3 +256,17 @@ test("R20 后台查漏碰到同链接反馈，只有待核编号，不带出另�
   expect(context(mail)).not.toContain("同一链接");
   expect(b.core.store.all("select id from grants")).toHaveLength(0);
 });
+
+test("复查原件较长时，每项仍有能读完整的原件号和消息片段，其他插件状态不挤占本批",async()=>{
+  const {write,scan}=await setup();
+  const {fitView}=await import("../../context/brain.ts");
+  const {viewText}=await import("../../view.ts");
+  b.core.plug({id:"irrelevant",actions:[],now:()=>({label:"其它工作的资料",rows:Array(8).fill("工作细节".repeat(1200))})});
+  const ids=Array.from({length:8},(_,i)=>write("msg"+i,"第"+i+"件核对"+"罕见内容拯救筛查".repeat(90)).id);
+  const m=scan(11)[0];
+  const text=fitView(viewText(b.core,{id:1,from:"self",channel:m.channel,name:m.name,mails:[m],followsUp:false,did:[],tools:0,startedAt:b.clock.now()}));
+  const lines=text.split("\n").filter(s=>s.startsWith('{"sourceId":'));
+  expect(lines.length).toBe(ids.length);
+  const data=lines.map(line=>JSON.parse(line));
+  for(const [i,id]of ids.entries())expect(data.find(r=>r.sourceId===id)?.text).toStartWith("第"+i+"件核对");
+});
