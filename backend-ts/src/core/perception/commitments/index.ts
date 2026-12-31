@@ -1,3 +1,4 @@
+import { countText, headOf } from "../../context/tokens.ts";
 import { resumeFirstRequests } from "./firstRequest.ts";
 import type { Core } from "../../core.ts";
 import type { Store } from "../../db.ts";
@@ -180,6 +181,20 @@ const guide = [
   "仅凭到期不能结单、发信或断言对方没回。已有可靠依据才记 respond 或 notify。主人明确要求才能结单。没有需要主人决定的事就安静结束。",
 ].join("\n");
 
+// 每批最多八条。先缩正文，再序列化，不能在整行字符串的中间一刀切断原件引用。
+function reviewLine(row: {sourceId:number; text:string; [key:string]:unknown}) {
+  const full = JSON.stringify(row);
+  if (countText(full) <= 1_300) return full;
+  for (const budget of [550, 240, 96]) {
+    const shorter = JSON.stringify({...row, text: headOf(row.text,budget),
+      partial: "部分内容未展示，不足以判断请回查原件"});
+    if (countText(shorter) <= 1_300) return shorter;
+  }
+  // 极长的责任标识不能删一半后继续用，也不能暗示这是一件新工作。
+  return JSON.stringify({sourceId:row.sourceId, origin:row.origin, at:row.at, text:headOf(row.text,200),
+    partial:"关联材料超长，必须先回查当前原件和原责任，不能直接派活或核销"});
+}
+
 // 正文只在组装当前回合时按账号回查。排队期间被删除、失权、处理完或改期的旧材料不得复活。
 export function commitmentContext(core: Core, turn: Turn): string {
   if (turn.from !== "self" || turn.job || turn.mails.length !== 1 || core.dead || !initialized.has(core.store)) return "";
@@ -198,7 +213,7 @@ export function commitmentContext(core: Core, turn: Turn): string {
       // 健康实时流没有历史游标。补齐时间是上一次断线窗口的终点，不是当前实时流的上限。
       gap = offset?.gap != null;
     } catch { /* 来源恢复中，原件可读也不代表历史已读全。 */ }
-    return [JSON.stringify({
+    return [reviewLine({
       sourceId: row.source_id, audience: core.packages.find(p => p.id === row.source)?.matterAudience?.(row.source,row.account_key,row.native_id), origin: row.origin, channel: row.source, related: related(core, row), conversation: subjectVersion([row.source, row.account_key, row.chat_key]).slice(0, 16),
       actor: subjectVersion([row.source, row.account_key, row.actor_key]).slice(0, 16), at: stamp(row.occurred_at),
       ...(row.matter_id ? { matterId: row.matter_id, obligationId: row.obligation_id,
@@ -207,7 +222,7 @@ export function commitmentContext(core: Core, turn: Turn): string {
         goal: redactSensitiveText(row.goal ?? "").slice(0, 180), progress: row.progress, checkAt: stamp(row.due_at), dueWords: row.due_words && redactSensitiveText(row.due_words).slice(0, 120) } : {}),
       ...(relatedLinks.length ? { clue: "同一链接也出现在 " + relatedLinks.map(id => "E" + id).join("、") + "，影响待核实，不能据此合并、外发或认定原因" } : {}),
       ...(gap ? { coverage: "历史可能缺页，不能判断对方没回" } : {}),
-      text: redactSensitiveText(text).slice(0, 700),
+      text: redactSensitiveText(text).slice(0, 700), ...(text.length>700 ? {partial:"仅展示开头，必要时回查原件"} : {}),
     })];
   });
   return lines.length ? [guide, "时间按 " + zone + " 计算。", ...lines].join("\n") : "本批已过期或无法核实，不要执行或提醒。";

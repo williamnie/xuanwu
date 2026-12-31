@@ -55,6 +55,10 @@ export function viewText(core: Core, turn: Turn): string {
   const lines = ["【眼前情况】程序按记录生成，不是谁说的话", `现在：${stamp(now)}`, `这次是谁：${FROM[turn.from]}「${turn.name}」｜${turn.channel}`,
     turn.from === "owner" ? "你最后写的话：直接发给主人" : "你最后写的话：不会发给任何人，主人看不到；只有 tell_owner 说的他才看得到", ...handLine(core, turn)];
 
+  // 后台核对只给本批通过权限检查的材料。全局工具、其它任务和历史回执可能很长，
+  // 不能让它们挤掉本轮要核实的原件正文。
+  const check = commitmentContext(core, turn);
+  if (check) return [...lines, check].join("\n");
   lines.push(...personLines(core, turn));
   if (turn.from === "other" || turn.from === "ai") {
     // 外部来信只带当前来信人与可信关联。不能从全局待办、备忘和操作流水回灌其他对话。
@@ -95,8 +99,6 @@ export function viewText(core: Core, turn: Turn): string {
   if (core.memory.gone().length) lines.push("主人撤回的旧记忆不要重新记录。");
   for (const { label, rows } of core.packages.flatMap(pack => pack.now?.() ?? [])) lines.push(...list(label, rows));
   lines.push(`主人在哪：${core.options.entrance.presence()}`);
-  const check = commitmentContext(core, turn);
-  if (check) lines.push(check);
   lines.push(...core.chain.context(turn), ...knowledgeLines(core, turn));
   lines.push(...core.issueReports.context(turn), ...core.requester.context(turn));
   return lines.join("\n");
