@@ -1,3 +1,4 @@
+import { environment, releaseEnvironment } from "../../packages/delivery/deploymentRead.ts";
 import {
   MATTER_VERSION,
   type Address,
@@ -443,6 +444,11 @@ export function isVerifiedNotificationForScope(index: FactIndex, original: Addre
     if (scope.nonNotifyChatSlots.has(slot)) return false;
     if (scope.otherBoundSlots.has(slot) && !notifyChangeSlots.has(slot)) return false;
 
+    // 通知写明的目标环境与本次部署冲突时，不能仅凭主脑归属免回。
+    // 沿用交付核验对环境别名、来源分支和禁止项的处理。环境相同本身仍不能证明已通知。
+    const stated = releaseEnvironment(fact.text);
+    if (stated && scope.obDeliveries.some(d => d.rev === scope.currentRev && d.state === "succeeded" &&
+        !d.mode && environment(d.environment) !== stated)) return false;
     const citesObCommit = mentionsAnyCommit(fact.text, scope.obCommits);
     if (mentionsAnyCommit(fact.text, scope.nonSelfCommits) && !citesObCommit) return false;
 
