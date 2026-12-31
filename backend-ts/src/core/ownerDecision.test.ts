@@ -93,3 +93,63 @@ test("R26 没有主题的两个项目分别决定，同一项目换入口、换�
   expect(rows.map(row => row.next_text)).toEqual(["项目 A 的测试环境可以更新吗？", "项目 B 的测试环境可以更新吗？"]);
   expect(core.store.all("select id from conversation where how='proactive'")).toHaveLength(2);
 });
+
+const legacy = { title: "导出格式", want: "选一个格式", next: "ask_owner", next_step: options.text, choices: options.choices };
+
+test("R26 看板回信不能用 save_todo 绕过原卡核实，旧入口不落第二个可操作问题", async () => {
+  const { core } = await prepare();
+  const before = core.store.all("select id,rev,question_rev from todos");
+  const answer = await lab.use("save_todo", legacy);
+  expect(answer).toContain("ask_owner");
+  expect(core.store.all("select id,rev,question_rev from todos")).toEqual(before);
+  await lab.drag([1], "cancelled");
+  expect(subjectsOf(core).rows.flatMap(row => row.pending)).toEqual([]);
+  expect(core.store.all("select id from inbox where key like 'answer/%'")).toHaveLength(0);
+});
+
+test("R26 不带 next 也不能改写看板已绑定的问题或选项，普通进展可以照记", async () => {
+  const { core, answer } = await prepare();
+  const before = core.store.get("select * from todos where id=1");
+  for (const patch of [{ next_step: "是否放行？" }, { choices: ["立刻发布", "先停止"] }, { want: "改为直接发生产" }]) {
+    expect(await lab.use("save_todo", { id: "T1", ...patch })).toContain("没做");
+    expect(core.store.get("select * from todos where id=1")).toEqual(before);
+  }
+  expect(await lab.use("save_todo", { id: "T1", known: "已确认导出范围" })).not.toContain("没做");
+  await lab.drag([1], "cancelled");
+  expect(() => answer()).toThrow();
+  expect(core.store.all("select id from inbox where key like 'answer/%'")).toHaveLength(0);
+});
+
+test("R26 升级前已经改版丢绑定的旧题保持失效，不能沿新题版本给已撤销的任务代答", async () => {
+  const { core, bench } = await prepare();
+  core.store.run("update todos set question_rev=question_rev+1,next_text='是否放行？' where id=1");
+  const raw = core.store.get("select * from todos where id=1")!;
+  const choices = (JSON.parse(raw.question_choices) as string[]).map((label, i) => ({ id: `q${raw.question_rev}-${i+1}`, label }));
+  const { subjectVersion } = await import("./subjects.ts");
+  const version = subjectVersion(["todo:1:question", [1,raw.rev,raw.question_rev,raw.next_text,choices]]);
+  await lab.drag([1], "cancelled");
+  expect(() => bench.core.todos.answer("todo:1:question", version, { choiceId: choices[0].id }, "手机")).toThrow(/变了|失效/);
+  expect(subjectsOf(core).rows.flatMap(row => row.pending)).toEqual([]);
+  expect(core.store.all("select id from inbox where key like 'answer/%'")).toHaveLength(0);
+});
+
+test("R26 同一待办有两个互相独立的决定，后一个不能覆盖前一个", async () => {
+  const { core, turn, answer } = await prepare();
+  turn.todo = 1;
+  expect(await lab.use("ask_owner", { ...options, text: "用哪个时区？", about: "导出时区", choices: ["北京", "伦敦"] })).not.toContain("没做");
+  const current = () => subjectsOf(core).rows.flatMap(row => row.pending).map(d => d.question);
+  expect(current()).toEqual(expect.arrayContaining([options.text, "用哪个时区？"]));
+  answer();
+  expect(current()).toEqual(["用哪个时区？"]);
+});
+
+test("R26 普通待办仍允许 save_todo 创建、改题和作答", async () => {
+  lab = await issueFixture(dirs);
+  await lab.say("owner");
+  const { core } = lab.bench;
+  expect(await lab.use("save_todo", legacy)).not.toContain("没做");
+  expect(await lab.use("save_todo", { id: "T1", next_step: "用哪个时区？", choices: ["北京", "伦敦"] })).not.toContain("没做");
+  const [only] = subjectsOf(core).rows.flatMap(row => row.pending);
+  core.todos.answer(only.subjectKey, only.version, { choiceId: only.choices![0].id }, "网页");
+  expect(core.store.all("select body from inbox where key like 'answer/%'")).toEqual([{ body: "北京" }]);
+});
