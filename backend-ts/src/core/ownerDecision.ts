@@ -79,3 +79,9 @@ export function answerContext(core: Core, row: Question) {
   const ref = saved.issue ? `Issue #${saved.issue.id} 第 ${saved.issue.rev} 版。仅适用于本次问题，不含推送、部署或发信许可。\n` : "";
   return "\n" + ref + "当时的选项（仅供核对）：" + JSON.stringify(options);
 }
+
+/** 有明确主题时允许换措辞。旧调用没有主题，只能按原问题核对，不能靠相同选项合并两项授权。 */
+export function ownerChoiceKey(scope: unknown, text: string, choices: string[], about?: string) {
+  const topic = about?.trim() || { question: text.trim().replace(/\s+/g, " ").replace(/[？?。！!]+$/, "") };
+  return "owner-choice:" + subjectVersion([scope, topic, [...choices].sort()]);
+}
