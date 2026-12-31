@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bench, type Bench } from "../../exam/bench.ts";
 import { openEar, type Heard } from "../../packages/remote/ear.ts";
+import { sessionsPackage } from "../../packages/sessions.ts";
 import { remotePackage } from "../../packages/remote/remote.ts";
 import { subjectsOf } from "../../subjects.ts";
 
@@ -83,6 +84,10 @@ for (const reason of ["handled", "unneeded", "notMine", "delegate"] as const) {
     const todos = x.b.core.store.all("select id,who from todos");
     expect(todos).toEqual(reason === "delegate" ? [{ id: saved.todoId, who: "agent" }] : []);
     expect(x.b.core.store.all("select * from inbox where who='self' and todo is not null")).toHaveLength(todos.length);
+    // 新一轮常常先收到开工 hook，停下后才有这轮提问。
+    Object.assign(x.row, { busy: true, request: "", promptAt: x.now() + 500 });
+    await x.refresh();
+    x.row.busy = false;
     await x.advance("另一件事，帮我发布博客到测试环境", "没有目标区域就无法发布，请选美国还是欧洲？");
     expect(x.pending()).toHaveLength(1);
     expect(x.sent).toEqual([]);
@@ -164,6 +169,12 @@ test("R18 本人会话增量读取，半行不消费，轮换时不沿用原有�
   b.core.plug(pack);
   await refresh();
   expect(history().events).toHaveLength(2);
+  const sessions = sessionsPackage({ home, now, rules: () => rules });
+  // 节点会给工具套一层转发，调用时保留原函数、替换包对象。
+  b.core.plug({ ...sessions });
+  const read = await b.core.actions.get("look_sessions")!.run({ session: id }, "", undefined, b.core.journal.log({}));
+  expect(read.text).toContain("会话索引");
+  expect(read.text).toContain("已答复");
   expect(await Bun.file(join(home, "remote/book.json")).text()).not.toMatch(/修复红色按钮|已经修好了/);
   expect(pack.page!.view()).toMatchObject({ sessionMarks: [[entry.subject_key, at + 100]] });
   renameSync(file, file + ".old");
