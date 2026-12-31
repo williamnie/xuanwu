@@ -10,7 +10,7 @@ import { releaseWords } from "../packages/delivery/releaseWords.ts";
 
 type Candidate = {
   mid: string; rev: number; oid: string; request: number; todo: number; subject: string;
-  environment: string | null; project: string | null;
+  environment: string | null; project: string | null; incomplete?: boolean;
 };
 type Options = { sourceId?: number; independent?: boolean; goal?: string; environment?: string; project?: string;
   matterId?: string; obligationId?: string; waitingForPeer?: boolean; rev?: number; segmentId?: string };
@@ -70,10 +70,18 @@ function candidates(core: Core, f: ChatFact, sourceId: number) {
     const row = db.get(`select s.*,p.reply_to from source_events s left join source_parts p on p.source_id=s.id
       where s.source=? and s.account_key=? and s.native_id=? and s.kind='chat' order by s.id desc limit 1`,
       parent.source,parent.accountKey,parent.nativeId);
-    if (!row || visited.has(row.id) || row.revision!==parent.revision || row.occurred_at>f.occurredAt || row.chat_key!==f.chatKey ||
-        row.origin!=="other" || row.actor_key!==f.recipientKey || row.direction!=="incoming" || row.unavailable) return [];
+    if (!row || visited.has(row.id) || row.revision!==parent.revision || row.occurred_at>f.occurredAt || row.chat_key!==f.chatKey || row.unavailable) return [];
     const earlier = readChat(core,row);
     if (earlier.unavailable || !earlier.text.trim()) return [];
+    if (earlier.origin==="owner" && earlier.actorKey===f.actorKey && earlier.direction==="outgoing") {
+      // 可以沿双方交替的已核实引用追溯。群里未点名的人不能继承主人的前一轮授权和归属。
+      if (!earlier.recipientKey && visited.size) return rows.filter(r=>available(core,r.request)).map(r=>({...r,incomplete:true}));
+      if (earlier.recipientKey!==f.recipientKey) return [];
+      visited.add(row.id);
+      parent=earlier.replyTo;
+      continue;
+    }
+    if (earlier.origin!=="other" || earlier.actorKey!==f.recipientKey || earlier.direction!=="incoming") return [];
     visited.add(row.id);
     const exact = rows.filter(r=>r.request===row.id);
     if (exact.length) return exact;
@@ -129,11 +137,15 @@ export function continueOwner(core: Core,turn: Turn,sourceId: number,f: ChatFact
   matches=matches.filter(r=>(!env || r.environment===env) && (!opts.project || opts.project===r.project)
     && (!opts.matterId || r.mid===matterKey(opts.matterId).toString("hex")) && (!opts.obligationId || r.oid===opts.obligationId));
   if (!matches.length) return;
-  if (matches.length>1) {
+  const uncertain=matches.some(r=>r.incomplete) && !(opts.matterId && opts.obligationId);
+  if (matches.length>1 || uncertain) {
     const specific=bySubject(matches,line+" "+(opts.goal??""));
-    if (specific.length===1) matches=specific;
-    else throw new Refused("答复可能对应多项调查，请核对原件后用 respond 和责任编号。确为新的请求才用 track 和 independent=true。候选 "+
-      JSON.stringify(matches.slice(0,6).map(r=>({source:"E"+r.request,todo:"T"+r.todo,matterId:"matter:v1:"+r.mid,obligationId:r.oid,goal:r.subject}))));
+    if (!uncertain && specific.length===1) matches=specific;
+    else {
+      (turn.unresolvedSources??=new Set()).add(sourceId);
+      throw new Refused("待核对原任务，不能仅凭同人或未点名的引用猜归属。核实后用 respond、matterId 和 obligationId，确为新的请求才用 track 和 independent=true。候选 "+
+        JSON.stringify(matches.slice(0,6).map(r=>({source:"E"+r.request,todo:"T"+r.todo,matterId:"matter:v1:"+r.mid,obligationId:r.oid,goal:r.subject}))));
+    }
   }
   const r=matches[0],id="matter:v1:"+r.mid,db=core.store;
   if (opts.rev && opts.rev!==r.rev) throw new Refused("调查版本已变化，请重新核对");
@@ -155,7 +167,9 @@ export function reusedTodo(core: Core, turn: Turn, source?: number, todo?: numbe
     join todos t on t.id=cast(x.entity_id as integer)
     join matter_links active on active.entity_type='todo' and active.role='owner' and active.matter_id=m.id
       and active.entity_id=x.entity_id and active.from_rev=m.rev and active.to_rev is null
-    where r.entity_type='owner_response' and r.to_rev is null and s.origin='owner' and r.from_rev=m.rev and m.state='open'
+    where r.to_rev is null and r.from_rev=m.rev and (
+      (r.entity_type='owner_response' and s.origin='owner' and m.state='open') or
+      (r.entity_type='request_followup' and s.origin='other' and m.state in ('open','paused')))
       and i.inbox_id in (select value from json_each(?)) and (? is null or s.id=?) and (? is null or t.id=?)`,
     JSON.stringify(turn.mails.map(m=>m.id)),source??null,source??null,todo??null,todo??null);
   if (!rows.length) return;

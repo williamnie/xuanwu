@@ -69,6 +69,7 @@ export class Requester {
   reusedTodo(turn: Turn, source?: number, todo?: number) { return reusedTodo(this.core, turn, source, todo); }
   bindTurn(turn: Turn, todo?: number) {
     if (turn.step?.startsWith("job_")) {
+      if (turn.unresolvedSources?.size && !todo) throw new Refused("先核对原申请，不能重复派工");
       const pending = this.reusedTodo(turn, undefined, todo);
       if (pending) throw new Refused("这条答复已由 T" + pending + " 跟进，不要重复派工");
     }

@@ -11,6 +11,7 @@ import { loadMatter, saveObligations } from "./integration.ts";
 import { linkMatter, matterKey, recordFacts } from "./store.ts";
 import type { ChatFact, Obligation } from "./contracts.ts";
 import { subjectVersion } from "../subjects.ts";
+import { continueRelease } from "./releaseFollowup.ts";
 import { continueOwner } from "./ownerFollowup.ts";
 import { businessPause, businessResume } from "../stop.ts";
 
@@ -140,6 +141,7 @@ function verifyWaiver(core: Core, id: string, rev: number, f: ChatFact, ob: Obli
 
 export function updateMatter(core: Core, turn: Turn, args: Args) {
   const result = core.store.sqlite.transaction(() => apply(core, turn, args)).immediate();
+  if (args.sourceId && ["track","respond","ignore"].includes(args.operation)) turn.unresolvedSources?.delete(args.sourceId);
   if (typeof result === "string") return result;
   if (args.operation === "track" && args.sourceId && (turn.from === "other" || turn.from === "feed")) {
     (turn.trackedSources ??= new Set()).add(args.sourceId);
@@ -161,6 +163,10 @@ function apply(core: Core, turn: Turn, args: Args) {
     return "已核对这条消息，不改变现有事项";
   }
   if (!["owner","other"].includes(f.origin)) throw new Refused("代发、转述不能当成原请求");
+  if (op === "track" && f.origin === "other") {
+    const follow = continueRelease(core,turn,sourceId,f,args);
+    if (follow) return follow;
+  }
   const references = db.all("select lower(hex(matter_id)) id from matter_events where source_id=?", sourceId);
   if (!args.matterId && references.length > 1) throw new Refused("原消息对应多件事，请指明事项");
   const id = args.matterId ?? (references.length ? "matter:v1:" + references[0].id : "source:" + sourceId);
