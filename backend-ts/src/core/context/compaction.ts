@@ -5,7 +5,7 @@ import type { Brain } from "../model.ts";
 import { toolArgs, toolText } from "../toolPrivacy.ts";
 import { usageFrom } from "../usage.ts";
 import { todoLine } from "../view.ts";
-import { SUMMARY_MAX } from "./budget.ts";
+import { limitsOf, SUMMARY_MAX } from "./budget.ts";
 import type { Item } from "./projection.ts";
 import { said } from "./scope.ts";
 import { countText, headOf } from "./tokens.ts";
@@ -65,16 +65,28 @@ function stillOpen(core: Core, memo: string): string {
   return memo.split("\n").filter(line => { const tasks = [...refs(line)].filter(ref => ref.startsWith("T")); return !tasks.length || tasks.some(ref => !closed.has(ref)); }).join("\n");
 }
 
+/** 一件待办最多写这么长，下一步写得再细，整理时也只要个大概。 */
+const TODO_MAX = 200;
+
+/** max 是整份的上限：在办的最多占四分之一，旧稿最多占三成，剩下的都给要退出去的原文。 */
 export function promptOf(core: Core, retired: Item[], old: string | undefined, max: number): string {
-  const open = core.store.all("select * from todos where state='open' and who='agent' order by updated_at desc limit 20").map(row => todoLine(core, row, false));
+  const todos = core.store.all("select * from todos where state='open' and who='agent' order by updated_at desc"), open: string[] = [];
+  let room = Math.floor(max / 4) - 20;
+  for (const row of todos.slice(0, 20)) {
+    const full = todoLine(core, row, false), cut = headOf(full, TODO_MAX), line = cut === full ? full : `${cut}…`;
+    if ((room -= countText(line) + 2) < 0) break;
+    open.push(line);
+  }
+  if (open.length < todos.length) open.push(`还有 ${todos.length - open.length} 件没列`);
   const gone = core.memory.gone().filter(text => text.trim());
   // 忘掉的从材料里拿走。不列“这些别写”的清单，那等于又告诉一遍。
   const clean = (text: string) => text.split("\n").filter(line => !gone.some(one => line.includes(one.trim()))).join("\n");
-  return [
+  const known = [
     `还在办的（程序记的，以这里为准）：\n${clean(open.join("\n")) || "没有"}`,
-    ...(old ? [`上一份整理稿，可能过时：\n${headOf(clean(stillOpen(core, old)), BODY_MAX)}`] : []),
-    `要退出去的旧记录，从旧到新：\n${clean(materialOf(retired, max))}`,
+    ...(old ? [`上一份整理稿，可能过时：\n${headOf(clean(stillOpen(core, old)), Math.min(BODY_MAX, Math.floor(max * 0.3)))}`] : []),
+    "要退出去的旧记录，从旧到新：\n",
   ].join("\n\n");
+  return known + clean(materialOf(retired, max - countText(known) - 20));
 }
 
 /** 有一条不对就整份不要，不去截半句：半句授权、半句否定比没有更糟。 */
@@ -112,6 +124,9 @@ export class Compactor {
     const key = `${snapshot.session}:${snapshot.cut}`;
     if (this.flight || this.ready || this.tried.has(key)) return false;
     this.tried.add(key);
+    // 连同要写的一起放得下才问。说不清能装多少的也不问，还有本机重建兜底。
+    const limits = limitsOf(snapshot.brain.model, OUTPUT_MAX);
+    if (!limits || countText(RULE) + countText(snapshot.prompt) >= limits.H * 0.9) { this.note("drop", { why: "too-big", gen: snapshot.gen }); return false; }
     const flight = { abort: new AbortController(), since: this.now() }, began = performance.now();
     this.flight = flight;
     this.note("start", { gen: snapshot.gen, items: snapshot.retired.length, input: countText(RULE) + countText(snapshot.prompt) });
@@ -143,7 +158,7 @@ export class Compactor {
 
   private async ask({ brain, prompt }: Snapshot, abort: AbortController): Promise<string> {
     const context = normalizeContext({ systemPrompt: RULE, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] as Message[] });
-    const stream = usageFrom.run({ source: "context" }, () => brain.runtime.streamSimple(brain.model, context, { maxTokens: OUTPUT_MAX, maxRetries: 0, reasoning: "low", signal: abort.signal }));
+    const stream = usageFrom.run({ source: "context" }, () => brain.runtime.streamSimple(brain.model, context, { maxTokens: Math.min(OUTPUT_MAX, brain.model.maxTokens), maxRetries: 0, reasoning: "low", signal: abort.signal }));
     const events = stream[Symbol.asyncIterator]() as AsyncIterator<AssistantMessageEvent>, end = performance.now() + timing.total;
     let spoke = false, text = "", size = 0;
     const fail = (why: Why): never => { abort.abort(); throw new Error(why); };
