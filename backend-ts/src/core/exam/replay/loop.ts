@@ -17,6 +17,7 @@ export type LoopDecision = Decision & { work?: boolean; second?: Action[] };
 type Options = {
   sorter?: Sorter;
   approveFakeCode?: boolean;
+  audit?: boolean;
   onBatch?: (ids: number[], mailId: number) => void;
   /** 只用于隔离进程内检查模型输入，回放报告不会包含原文。 */
   onSorting?: (letters: Unsorted[], idsFor: (mail: number) => number[]) => void;
@@ -31,6 +32,20 @@ type Follow = {
   i:number; parent?:number; task?:number;
   status:"candidate"|"missing-parent"|"no-task"|"future"|"different-party"|"ambiguous"|"unavailable";
 };
+type Quality = "blocked"|"internal"|"candidate"|"pending"|"registered"|"reused"|"responded";
+type Reason = Follow["status"]|"unknown-recipient"|"superseded"|"scope-mismatch"|"unlinked"|"refused"|"verified"|"no-action"|"follow-only";
+type Finding = {quality:Quality;reason:Reason};
+
+// 拒绝说明有时包含私聊原文、候选目标和真实编号。只输出固定类别，不保留任何说明片段。
+function reasonOf(text:string): Reason {
+  if (/多项|多件|调查较多|指明|多个|明确待办/.test(text)) return "ambiguous";
+  if (/已变化|失效|已停|改版/.test(text)) return "superseded";
+  if (/当事人|收件人/.test(text)) return "unknown-recipient";
+  if (/匹配|账号|会话|归属|对端/.test(text)) return "different-party";
+  if (/原件|请求|没有这项责任|来源/.test(text)) return "unavailable";
+  if (/范围|版本|目标/.test(text)) return "scope-mismatch";
+  return "refused";
+}
 type Source = { i:number; sourceId:number; mail:number };
 const account = "simulation:only";
 const rank = {keep:0,report:1,wake:2};
@@ -51,9 +66,10 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
   const link = { source:{catch_up:"history"}, listen(h:Hooks) { hooks=h; h.up(account); return ()=>{}; },
     history:deny, send:deny, person:deny, media:deny } as unknown as Link;
   const batches: { mail:number; ids:number[]; to:To; at:number }[] = [];
-  const problems: { i:number; stage:string; turn?:number }[] = [];
+  const problems: { i:number; stage:string; turn?:number; reason?:Reason }[] = [];
   const turns: { id:number; ids:number[]; mails:number[]; at:number; retry:boolean; retryIds:number[] }[] = [];
   const actions: Work[] = [];
+  const findings = new Map<Work,Finding>();
   const visited = new Set<number>();
   const follow:Follow[]=[], responded:number[]=[];
   const work=new Set<number>();
@@ -121,27 +137,35 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
     const { i,sourceId }=source;
     const progress:Work={i,kind:a.kind,turn:turn.id};
     actions.push(progress);
-    const fail = (stage:string) => { problems.push({i,stage,turn:turn.id}); };
-    if (a.kind==="follow") { follow.push(candidate(source,a.parent)); return; }
+    const fail = (stage:string, reason:Reason="unlinked") => {
+      problems.push({i,stage,turn:turn.id,reason});
+      findings.set(progress,{quality:"blocked",reason});
+    };
+    if (a.kind==="follow") {
+      const link=candidate(source,a.parent);
+      follow.push(link);
+      findings.set(progress,{quality:link.status==="candidate" ? "candidate" : "pending",reason:link.status});
+      return;
+    }
     if (a.kind==="respond") {
       const prior = a.parent && a.parent < i ? rows[a.parent-1] : undefined;
       const list = prior ? db.all<{mid:string; id:string}>(`select lower(hex(o.matter_id)) mid,o.id from matter_obligations o
         join source_events s on s.id=o.request_id where s.source='dingtalk' and s.native_id=? and s.unavailable is null order by o.rowid`,prior.line.id) : [];
       const ob = a.parentItem ? list[a.parentItem-1] : list.length===1 ? list[0] : undefined;
-      if (!ob) return fail("respond-target");
+      if (!ob) return fail("respond-target", list.length>1 ? "ambiguous" : "no-task");
       const result = yield {name:"update_matter",args:{operation:"respond",sourceId,matterId:"matter:v1:"+ob.mid,obligationId:ob.id,reason:a.topic}};
-      if (!result.ok || !db.get("select 1 from matter_obligations where lower(hex(matter_id))=? and id=? and progress='responded'",ob.mid,ob.id)) fail("respond");
-      else responded.push(i);
+      if (!result.ok || !db.get("select 1 from matter_obligations where lower(hex(matter_id))=? and id=? and progress='responded'",ob.mid,ob.id)) fail("respond", result.ok ? "unlinked" : reasonOf(result.text));
+      else { responded.push(i); findings.set(progress,{quality:"responded",reason:"verified"}); }
       return;
     }
     const part = a.segment ? segments(rows[i-1].line.text)?.[a.segment-1] : undefined;
     if (a.segment && !part && a.segment !== 1) return fail("segment");
     const update = yield {name:"update_matter",args:{operation:"track",sourceId,goal:a.topic,reason:"本轮消息中需要办理",
       ...(a.environment ? {environment:a.environment} : {}), ...(part ? {segmentId:part.id} : {})}};
-    if (!update.ok) return fail("track");
+    if (!update.ok) return fail("track",reasonOf(update.text));
     const old = latest("todos");
     const saved = yield {name:"save_todo",args:{sourceId,title:a.topic,want:a.topic,next:"do_now",next_step:"核实需求"}};
-    if (!saved.ok) return fail("todo");
+    if (!saved.ok) return fail("todo",reasonOf(saved.text));
     const found = /待办\s*T(\d+)/.exec(saved.text);
     const task = found && Number(found[1]);
     if (!task || !db.get("select 1 from todos where id=?",task)) return fail("todo-id");
@@ -151,12 +175,14 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
       if (!/沿用原待办/.test(saved.text) || !db.get(`select 1 from matter_links l join matter_obligations o
         on l.matter_id=o.matter_id and l.role=o.id where l.entity_type='owner_response'
         and l.entity_id=? and l.to_rev is null and o.progress='responded'`,String(sourceId))) fail("unexpected-reuse");
-      else responded.push(i);
+      else { responded.push(i); findings.set(progress,{quality:"reused",reason:"verified"}); }
       return;
     }
+    const internal=!!db.get("select 1 from source_events where id=? and origin='owner' and recipient_key is null",sourceId);
+    findings.set(progress, internal ? {quality:"internal",reason:"unknown-recipient"} : {quality:"registered",reason:"verified"});
     if (a.kind!=="work" && a.kind!=="check") return;
     const job = yield {name:a.kind==="work"?"job_code":"job_research",args:{task:a.topic,todo:"T"+task}};
-    if (!job.ok) return fail("job");
+    if (!job.ok) return fail("job",reasonOf(job.text));
     if (a.kind==="work") {
       const card = core.gate.open().find(item=>item.action==="job_code" && item.todo===task && item.state==="card");
       if (!card) return fail("approval-card");
@@ -219,12 +245,16 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
           const card=core.gate.row(a.card);
           if (!core.options.simulated || core.changes || card?.action!=="job_code" || card.todo!==a.task ||
               !core.gate.approve(a.card) || core.gate.approve(a.card)) {
-            problems.push({i:a.i,turn:a.turn,stage:"approval"}); continue;
+            problems.push({i:a.i,turn:a.turn,stage:"approval",reason:"refused"});
+            findings.set(a,{quality:"blocked",reason:"refused"}); continue;
           }
           approved++;
           await b.settle();
           const job=db.get("select id from jobs where kind='code' and todo=?",a.task!);
-          if (!job || !b.world.jobs.has("J"+job.id)) problems.push({i:a.i,turn:a.turn,stage:"launch"});
+          if (!job || !b.world.jobs.has("J"+job.id)) {
+            problems.push({i:a.i,turn:a.turn,stage:"launch",reason:"unlinked"});
+            findings.set(a,{quality:"blocked",reason:"unlinked"});
+          }
           else a.job=job.id;
         }
         await core.idle();
@@ -262,14 +292,32 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
         where m.role='owner' and m.entity_type='todo' and m.entity_id=? and m.to_rev is null and s.kind='chat'
         and e.status!='superseded' order by s.id`,String(a.task));
       const sources=rows.flatMap(r=>index.get(r.native)?.i??[]);
-      if (!sources.includes(a.i) || new Set(rows.map(r=>r.mid)).size!==1) problems.push({i:a.i,turn:a.turn,stage:"association"});
+      const mismatch = (stage:string) => {
+        problems.push({i:a.i,turn:a.turn,stage,reason:"unlinked"});
+        findings.set(a,{quality:"blocked",reason:"unlinked"});
+      };
+      if (!sources.includes(a.i) || new Set(rows.map(r=>r.mid)).size!==1) mismatch("association");
       if (a.job && !db.get("select 1 from matter_links where entity_type='job' and entity_id=? and role='owner' and to_rev is null and lower(hex(matter_id))=?",String(a.job),rows[0]?.mid??""))
-        problems.push({i:a.i,turn:a.turn,stage:"job-association"});
+        mismatch("job-association");
       return [{i:a.i,task:a.task,job:a.job,card:a.card,sources}];
     });
     for (const m of db.all("select id from inbox where state in ('sorting','new','taken','oversize')"))
       problems.push({i:sourcesFor(m.id)[0]?.i??0,stage:"unfinished"});
-    const unhandled=[...work].filter(i=>!actions.some(a=>a.i===i && a.task) && !responded.includes(i));
+    const audit = actions.map(a=>({...a,...(findings.get(a) ?? {quality:"blocked",reason:"unlinked"} as Finding)}));
+    function check(i:number, turn?:number) {
+      const choices=audit.filter(a=>a.i===i && (turn===undefined || a.turn===turn));
+      const denied=choices.find(a=>a.quality==="blocked");
+      if (denied) return {status:"unresolved",reason:denied.reason};
+      const registered=choices.find(a=>a.quality==="registered" || a.quality==="internal");
+      if (registered) return {status:"registered",reason:registered.reason};
+      if (choices.some(a=>a.quality==="reused")) return {status:"reused",reason:"verified"};
+      return {status:"unresolved",reason:choices.length ? choices.every(a=>a.kind==="follow") ? "follow-only" : "unlinked" : "no-action"};
+    }
+    const rechecks=turns.flatMap(turn=>turn.retryIds.map(i=>({i,turn:turn.id,...check(i,turn.id)})));
+    const unhandled=[...work].filter(i=>{
+      const retry=rechecks.find(r=>r.i===i);
+      return (retry??check(i)).status==="unresolved";
+    });
     const proactive=db.get("select count(*) n from conversation where how='proactive'")!.n;
     const raw=new Database(join(b.dir,"dingtalk.db"),{readonly:true});
     try {
@@ -279,7 +327,7 @@ export async function replayLoop(rows: Rows, choices: LoopDecision[], options: O
       });
       return {received,stored:received.filter(r=>r.mine!==undefined).length,sources:n("source_events"),
         external,approved,fakeStarted:b.world.jobs.size,turns,actions,batches,problems,taskAudit,repeats,summaries,modelCalls,
-        follow,responded,unhandled,proactive,
+        ...(options.audit ? {audit} : {}),follow,responded,unhandled,rechecks,proactive,
         silent:turns.filter(t=>!actions.some(a=>a.turn===t.id)).length,
         toolCalls:db.get("select count(*) n from journal where kind='call'")!.n,
         errors:db.get("select count(*) n from journal where kind='model_error'")!.n,
