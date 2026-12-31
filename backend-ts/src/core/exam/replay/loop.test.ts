@@ -251,3 +251,46 @@ test("补充不能跨聊天复用或预读未来任务，已经登记的原请�
   expect(r.todos).toBe(1);
   expect(r.jobs).toBe(1);
 });
+
+const ambiguous = ():LoopDecision[]=>[
+  {i:2,to:"wake",actions:[{kind:"check",topic:"核查菜单"},{kind:"check",topic:"核查列表"}]},
+  {i:3,to:"wake",actions:[{kind:"promise",topic:"再看看"}]},
+];
+
+test("只在工具确实报告原任务歧义后采用独立复判，保留最初拒绝证据",async()=>{
+  const rows=sample(), decisions=ambiguous();
+  rows[2].line.text="我看看";
+  decisions[1].repair=[{kind:"respond",topic:"回应第二项",parent:2,parentItem:2}];
+  const r=await replayLoop(rows,decisions,{audit:true});
+  expect(r.problems).toEqual([]);
+  expect(r.intercepts).toEqual([expect.objectContaining({i:3,stage:"track",reason:"ambiguous"})]);
+  expect(r.repaired).toEqual([3]);
+  expect(r.responded).toEqual([3]);
+  expect(r.audit?.slice(-2).map(a=>[a.quality,a.turn])).toEqual([["blocked",r.turns[1].id],["responded",r.turns[1].id]]);
+  expect(r.todos).toBe(2);
+  expect(r.jobs).toBe(2);
+  expect(r.obligations).toBe(2);
+});
+
+test("拒绝后只拿到弱线索，审计仍报告原问题，不重复执行复判",async()=>{
+  const rows=sample(), decisions=ambiguous();
+  rows[2].line.text="我看看";
+  decisions[1].repair=[{kind:"follow",topic:"尚未指明原件"}];
+  const r=await replayLoop(rows,decisions,{audit:true});
+  expect(r.problems).toEqual([expect.objectContaining({i:3,stage:"track",reason:"ambiguous"})]);
+  expect(r.intercepts.length).toBe(1);
+  expect(r.repaired).toEqual([]);
+  expect(r.follow.length).toBe(1);
+  expect(r.todos).toBe(2);
+});
+
+test("没有真实工具拒绝，提前提供的复判也不能让主脑多建任务",async()=>{
+  const r=await replayLoop(sample(),[{i:1,to:"wake",actions:[{kind:"check",topic:"排查"}],
+    repair:[{kind:"work",topic:"非法提前派工",independent:true}]}],{audit:true});
+  expect(r.intercepts).toEqual([]);
+  expect(r.problems).toEqual([]);
+  expect(r.repaired).toEqual([]);
+  expect(r.todos).toBe(1);
+  expect(r.jobs).toBe(1);
+  expect(r.cards).toBe(0);
+});
