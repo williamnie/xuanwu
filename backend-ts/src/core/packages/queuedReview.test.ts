@@ -71,6 +71,19 @@ test("桌面持有写锁，严格只读补验只入队一次，按本轮输入�
   expect(f.steps.filter(one => one.said)).toEqual([{ said: "复核完成。" }]);
 });
 
+test("桌面只报 item_completed 时，排除旧回复、旁边的对话和随后同一句追问的回复", async () => {
+  const f = fixture();
+  const item = (type: string, text: string, phase?: string) => event("item_completed", "new", {
+    thread_id: thread, item: { type, phase, content: [{ type: type === "UserMessage" ? "text" : "Text", text }] },
+  });
+  writeFileSync(f.reply,
+    event("task_started", "other") + f.context("other") + user("other", "另问的问题") + answer("旁边的回复", "other") + event("task_complete", "other") +
+    event("task_started", "new") + f.context("new") + item("UserMessage", prompt) + item("AgentMessage", "本轮的回复", "final_answer") +
+    event("task_complete", "new") + event("task_started", "next") + f.context("next") + user("next") + answer("后续回复", "next") + event("task_complete", "next"));
+  await f.launch().done;
+  expect(f.steps.filter(one => one.said)).toEqual([{ said: "本轮的回复" }]);
+});
+
 test("仅允许严格评审在准确的 thread/resume 写锁错误后入队，不重复投递其他失败", async () => {
   const f = fixture();
   for (const args of [{ review: false }, { mode: "change" as const }, { requireExistingSession: false }])
@@ -82,7 +95,9 @@ test("仅允许严格评审在准确的 thread/resume 写锁错误后入队，�
 
 test("原评审历史不是只读、目录变化、尚未结束、身份错位时都不得发送", async () => {
   const f = fixture();
-  for (const history of [f.prior("workspace-write"), f.prior("read-only", "/elsewhere"), f.prior() + event("task_started", "busy")]) {
+  for (const history of [f.prior("workspace-write"), f.prior("read-only", "/elsewhere"), f.prior() + event("task_started", "busy"),
+    f.prior() + event("thread_settings_applied", "old", { thread_id: thread,
+      thread_settings: { cwd: f.root, approval_policy: "never", sandbox_policy: { type: "workspace-write" } } })]) {
     writeFileSync(f.path, history);
     await expect(f.launch().done).rejects.toThrow();
   }
@@ -94,6 +109,8 @@ test("原评审历史不是只读、目录变化、尚未结束、身份错位�
 test("只入队不等于完成，拒收可写轮、串轮、空回复和只有进度的回执", async () => {
   for (const transcript of [
     (f: ReturnType<typeof fixture>) => f.fresh("workspace-write") + f.complete,
+    (f: ReturnType<typeof fixture>) => f.prior(),
+    (f: ReturnType<typeof fixture>) => event("task_started", "new") + f.context("new") + user("old") + f.complete,
     (f: ReturnType<typeof fixture>) => event("task_started", "new") + user("new") + f.complete,
     (f: ReturnType<typeof fixture>) => f.fresh() + answer("串轮", "other") + event("task_complete", "new"),
     (f: ReturnType<typeof fixture>) => f.fresh() + answer("还没做完", "new", "commentary") + event("task_complete", "new"),
