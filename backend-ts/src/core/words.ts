@@ -43,7 +43,7 @@ export const phrases = {
   "再核对时，觉得那句话不是在要这个": "This may not be what was requested.",
   "需要逐条确认": "Approve each item separately.", "没来得及核对那句话": "Couldn’t verify the request in time.",
   "授权到期了": "Permission expired", "单次超过上限": "Over the per-action limit", "次数用完了": "No uses left", "总额不够了": "Over the total limit",
-  "暂停了": "Paused", "关掉了": "Off", "生效中": "Active", "等主人点": "Awaiting approval", "没点，过期了": "Expired without approval",
+  "暂停了": "Paused", "关掉了": "Off", "生效中": "Active", "等主人点": "Awaiting approval", "没点，过期了": "Expired without approval", "没生效，收起了": "Withdrawn, never active",
   "任何内容": "Any content", "全部": "All", "每天": "per day", "每周": "per week", "每月": "per month",
   "G{0} 禁止：{1}（{2}），{3}": "G{0} Block {1} ({2}), {3}",
   "，单次不超过 {0}、{1}一共不超过 {2}": ", up to {0} each and {2} total {1}",
