@@ -10,6 +10,7 @@ import { Gate, type ReallyAsked } from "./gate.ts";
 import type { Cause, Pending } from "./gateRows.ts";
 import { Inbox, type Letter } from "./inbox.ts";
 import { scanCommitments } from "./perception/commitments/index.ts";
+import { checkUnknown, nextUnknownCheck } from "./unknownActions.ts";
 import { reconcileDrafts } from "./matters/delivery.ts";
 import { MatterChain } from "./matters/chain.ts";
 import { bindSessionPerception } from "./perception/sessions/bridge.ts";
@@ -353,6 +354,7 @@ export class Core {
     this.gate.tick();
     if (this.dead) return;
     reconcileDrafts(this);
+    checkUnknown(this);
     this.snoozes.tick();
     this.sessionTasks?.tick();
     this.takeovers?.tick();
@@ -407,7 +409,7 @@ export class Core {
   nextAt(): number {
     const now = this.clock.now();
     const hours = [TIDY_HOUR, ...PATROL_HOURS].flatMap(hour => [atHour(now, hour), atHour(now, hour, 1)]).filter(at => at > now);
-    return Math.min(...[this.alarms.nextAt(), this.issueReports.nextAt(), this.todos.nextAt(), this.sessionTasks?.nextAt(), this.takeovers?.nextAt(), this.watches.nextAt(), this.snoozes.nextAt(), this.gate.nextAt(), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
+    return Math.min(...[this.alarms.nextAt(), this.issueReports.nextAt(), this.todos.nextAt(), this.sessionTasks?.nextAt(), this.takeovers?.nextAt(), this.watches.nextAt(), this.snoozes.nextAt(), this.gate.nextAt(), nextUnknownCheck(this), this.loop.nextAt(), this.sorting.nextAt(), ...hours].filter((at): at is number => at !== undefined).map(at => Math.max(at, now)));
   }
 
   /** 叫停。turn 空着表示主人自己按的。 */

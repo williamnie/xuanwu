@@ -14,6 +14,7 @@ import { type Action, type Level, levelOf } from "./package.ts";
 import { answering, blockedByMail, byOwner, Refused, type Turn } from "./turn.ts";
 export type ReallyAsked = (input: { said: string; before: string; action: string; at: number }) => Promise<boolean>;
 export interface GateDeps {
+  recoveryAllows?(row: Pending): boolean;
   store: Store; clock: Clock; inbox: Inbox; journal: Journal;
   actions: Map<string, Action>;
   translate?(): Translate;
@@ -338,6 +339,7 @@ export class Gate {
   }
 
   private advance(row: Pending, looked = false): void {
+    if (this.d.recoveryAllows && !this.d.recoveryAllows(row)) return;
     const { clock, store } = this.d;
     const action = this.d.actions.get(row.action);
     if (row.state === "card" && !allowDraft(this.d, row)) return;
