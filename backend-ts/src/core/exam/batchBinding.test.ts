@@ -138,3 +138,20 @@ test("群聊本人承诺未点名，保留待核实原件和内部待办，不�
   expect(x.db.get("select next_at from matters")!.next_at).toBeGreaterThan(x.core.clock.now());
   expect(x.core.gate.open()).toEqual([]);
 });
+
+test("同批逐条认领后两次保存完全同名的待办，幂等键不得跨原件复用", async () => {
+  const x = await batch();
+  await x.track(x.a, "合同");
+  expect(await x.save("核对")).toContain("T1");
+  await x.track(x.z, "图片");
+  expect(await x.save("核对")).toContain("T2");
+  expect(x.linked("todo")).toEqual([{ id: "1", goal: "合同" }, { id: "2", goal: "图片" }]);
+});
+
+test("同一合批包含两条实际归属不同账号的原件，即使登记过也不把待办挂给混合账号", async () => {
+  const x = await batch();
+  const [other] = recordFacts(x.db, [x.fact("different", { accountKey: "other" })], { inboxIds: [x.mail.id] });
+  await x.track(other, "合同");
+  expect(await x.save("另一个账号", other)).toContain("没做");
+  expect(x.db.all("select id from todos")).toEqual([]);
+});
