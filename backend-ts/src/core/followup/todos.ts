@@ -1,3 +1,4 @@
+import { answerContext } from "../ownerDecision.ts";
 import type { Alarm } from "../alarms.ts";
 import type { Core } from "../core.ts";
 import type { SQLQueryBindings } from "bun:sqlite";
@@ -165,7 +166,7 @@ export class Todos {
     const token = mailKey ?? `answer/${old.id}/${old.question_rev}`;
     const result = { subjectKey: `todo:${old.id}`, rev: old.rev };
     const release = core.watches.releases.byTodo(old.id);
-    const accepted = core.ownerSays(text, channel, token, `${ANSWERED} T${old.id} 的这个问题：${old.next_text}`, [], {
+    const accepted = core.ownerSays(text, channel, token, `${ANSWERED} T${old.id} 的这个问题：${old.next_text}${answerContext(core, old)}`, [], {
       todo: old.id, handled: !!release, before: () => {
         if (release) core.watches.releases.answer(old.id, text);
         else {
