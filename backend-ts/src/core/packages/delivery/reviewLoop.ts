@@ -20,6 +20,8 @@ const distinct = (values: string[]) => [...new Set(values)].sort();
 export function assessment(input: Assessment, requirements: { id: string }[]): Assessment {
   const cases = input.cases?.map(item => {
     if (!requirements.some(one => one.id === item.requirementId)) throw new Refused("反例和这一版的验收项对不上");
+    if (item.kind === "pass" && item.actual.trim() !== item.expected.trim())
+      throw new Refused("样例实测与预期不符，不能记录为通过");
     return { ...item, cause: note(item.cause.trim()), input: note(item.input.trim()), expected: note(item.expected.trim()),
       actual: note(item.actual.trim()), evidence: note(item.evidence.trim()) };
   });
@@ -60,6 +62,7 @@ function groups(cases: ReviewCase[]) {
 
 export function priorCases(core: Core, row: ChangeRow) {
   const all = new Map<string, ReviewCase>();
+  for (const one of basisOf(requestOf(row)).held ?? []) all.set(keyOf(one), one);
   for (const round of history(core, row)) for (const c of round.cases ?? []) if (relevant(c)) all.set(keyOf(c), c);
   return [...all.values()];
 }
@@ -85,19 +88,24 @@ export function diagnose(core: Core, row: ChangeRow, reason: string, verdict: Re
   const resolved = distinct(ok.filter(c => old.some(o => keyOf(o) === keyOf(c) && defect(o))).map(keyOf));
   const regression = blocked.some(c => old.some(o => o.kind === "pass" && keyOf(o) === keyOf(c)));
   const progressed = resolved.length || !cases && verdict.items.some(i => i.verdict === "pass" && last?.failures.includes(i.requirementId));
-  const stalled = !last || progressed ? 0 : last.stalled + 1;
+  // 缺逐例证据只记材料不足。允许旧入口补交，不拿两份描述不同的意见断言同一缺陷没修好。
+  const missing = !cases && !progressed && last && !last.cases && prior.length >= 2;
+  const stalled = !last?.cases || !cases || progressed ? 0 : last.stalled + 1;
   const fresh = plan && !prior.some(p => p.plan === plan) && blocked.some(c =>
     old.some(o => keyOf(o) === keyOf(c) && o.evidence !== c.evidence));
   const basis = basisOf(requestOf(row)), now = core.clock.now(), remaining = 12 - prior.length;
-  const known = new Set(old.filter(defect).map(rootOf));
+  const known = new Set(old.filter(defect).map(keyOf));
+  const restriction = basis.additions.find(a => a.act === basis.limited)?.words.split(/[，,。；;\n]/).find(s => /(?:只|仅).*(?:修|改|做|处理)/.test(s));
+  const named = (c: ReviewCase) => c.cause.length > 1 && restriction?.endsWith(c.cause);
   const next = current.some(c => c.kind === "interface") || contradiction([...old, ...current]) ? "integrate"
-    : basis.limited && (!blocked.length || blocked.some(c => !known.has(rootOf(c)))) ? "scope"
-    : remaining <= 0 ? "budget" : (regression || stalled >= 2) && !fresh || cases && !blocked.length ? "diagnose" : undefined;
+    : basis.limited && (!blocked.length || blocked.some(c => !known.has(keyOf(c)) && !named(c))) ? "scope"
+    : remaining <= 0 ? "budget" : missing || (regression || stalled >= 2) && !fresh || cases && !blocked.length ? "diagnose" : undefined;
   const stop = next && {
     integrate: "现有输入无法区分，需要集成者核实共享接口。保留反例，暂停相关补做，不扩大权限",
     scope: "主人限定了本轮范围，新增意见只记在原单，不再派修",
     budget: "已用完这版的补做预算，保留证据，等新授权",
-    diagnose: regression ? "原先通过的相反样例再次失败，暂停返工，先核实回归根因"
+    diagnose: missing ? "已补做两次，缺少逐个反例的复验记录，先核实根因和进展，再决定下一步"
+      : regression ? "原先通过的相反样例再次失败，暂停返工，先核实回归根因"
       : stalled >= 2 ? "连续两次补做没有核实到进展，暂停返工，核实根因后凭新证据和不同方案继续"
       : "没有已核实的范围内缺陷，先核实反例，不派作者",
   }[next];
@@ -110,10 +118,14 @@ export function diagnose(core: Core, row: ChangeRow, reason: string, verdict: Re
 }
 
 /** 结论由主脑整理，已记过的正反样例不能因一轮漏报而被静默抹掉。 */
-export function checkReplay(core: Core, row: ChangeRow, cases?: ReviewCase[]) {
+export function checkReplay(core: Core, row: ChangeRow, cases?: ReviewCase[], items?: Verdict["items"]) {
   const old = priorCases(core, row);
   if (!old.length) return;
-  const seen = new Set(cases?.filter(c => c.kind === "pass" || c.kind === "history").map(keyOf));
+  // 普通验收核实同一候选的成功命令。独立评审由调用方核实同一版本、原评审和完整回执。
+  const evidence = items && core.changes?.forJob(row.job_id)?.evidence;
+  const seen = new Set(cases?.filter(c => c.kind === "pass" && (!items || items.some(item =>
+    item.requirementId === c.requirementId && item.verdict === "pass" &&
+    item.refs?.some(ref => evidence?.some(e => e.id === ref && e.exitCode === 0))))).map(keyOf));
   if (old.some(c => (defect(c) || c.kind === "pass") && !seen.has(keyOf(c))))
-    throw new Refused("还有历史样例未复跑，请核实并记录正反输入的结果");
+    throw new Refused("还有历史样例未复跑或缺本版通过证据，请核实正反输入并引用本轮成功的检查或请独立评审复核");
 }

@@ -4,11 +4,13 @@ import type { Core } from "../../core.ts";
 import type { Cause } from "../../gateRows.ts";
 import { Refused } from "../../turn.ts";
 import { type ChangeRow, type Request, requestOf } from "./changeRow.ts";
+import type { Reviewed } from "./reviewLoop.ts";
+import type { ReviewCase } from "./changeChecks.ts";
 import { parseTask } from "./changeRequest.ts";
 
 type Basis = {
   goal: string; rev: number; additions: { act: string; words: string }[];
-  priority?: string; limited?: string; digest: string;
+  priority?: string; limited?: string; held?: ReviewCase[]; digest: string;
 };
 type Bound = Request & { basis?: Basis };
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -30,11 +32,17 @@ export function bindBasis(core: Core, request: Bound, cause?: Cause) {
   const byHand = cause?.hand && gate?.action === "move_issue" && JSON.parse(gate.args).note;
   const words = cause?.from === "owner" ? String(byHand || cause.words).trim() : "";
   const goal = card ? `Issue #${card.id} ${card.title}\n\n${card.body}` : request.original;
-  if (words && words !== goal && !additions.some(a => a.act === act)) additions.push({ act, words });
+  if (words && (words !== goal || limited.test(words)) && !additions.some(a => a.act === act)) additions.push({ act, words });
   const limits = additions.findLast(one => limited.test(one.words));
   const priority = card?.note?.trim() || undefined;
   const rev = issue?.rev ?? 1;
-  request.basis = { goal, rev, additions, priority, limited: limits?.act, digest: hash([goal, rev, additions, request.limit]) };
+  // 上次评审可以先暂停等主人划范围，尚未派修时没有 repair_json。只认同版原作者交回的上一份决定。
+  const outcome = prior && previous && previous.outcome_json ? JSON.parse(previous.outcome_json) as Reviewed : undefined;
+  const held = limits?.act === act && outcome?.reviewDecision?.action === "hold"
+    ? outcome.assessment?.cases?.filter(c => c.kind === "defect" || c.kind === "regression")
+    : prior?.held;
+  request.basis = { goal, rev, additions, priority, limited: limits?.act, held,
+    digest: hash([goal, rev, additions, request.limit, ...(held ? [held] : [])]) };
   if (card && priority && !request.shipOnly && (!request.dispatch || request.dispatch === "local"))
     request.task = parseTask(goal).task;
 }
@@ -42,7 +50,7 @@ export function bindBasis(core: Core, request: Bound, cause?: Cause) {
 export function basisOf(request: Request) {
   const saved = read(request);
   if (saved) {
-    if (saved.rev !== (request.issue?.rev ?? 1) || saved.digest !== hash([saved.goal, saved.rev, saved.additions, request.limit]))
+    if (saved.rev !== (request.issue?.rev ?? 1) || saved.digest !== hash([saved.goal, saved.rev, saved.additions, request.limit, ...(saved.held ? [saved.held] : [])]))
       throw new Refused("任务档案与当前要求对不上，需核实原卡");
     return saved;
   }
@@ -69,7 +77,7 @@ export function sameBasis(core: Core, request: Request) {
 
 export function authorBrief(request: Request, repair?: string) {
   const basis = basisOf(request);
-  const extra = basis.additions.filter(item => !request.task.includes(item.words) && (!repair || item.act === basis.limited)).map(item => item.words);
+  const extra = basis.additions.filter(item => repair ? item.act === basis.limited : !request.task.includes(item.words)).map(item => item.words);
   const prior = repair ? `继续原任务（修订 ${basis.rev}，档案 ${basis.digest.slice(0, 16)}），保留原限制。本轮优先处理：\n${repair}` : "";
   return [prior || request.task, ...extra, !repair && basis.priority && !extra.includes(basis.priority) && !request.task.includes(basis.priority) && basis.priority]
     .filter(Boolean).join("\n\n");

@@ -202,7 +202,7 @@ export class Changes {
     const request = requestOf(row);
     if (request.dispatch === "deploy" && sawRelease(turn, row.attempt_id, request, view.before, view.candidate?.head)) verdict.live = true;
     if (!failed.length && disposition("accept", facts.cases) === "recheck") throw new Refused("尚有反例未核实，不能直接验收通过");
-    if (!failed.length && !deep) checkReplay(this.core, row, facts.cases);
+    if (!failed.length && !deep) checkReplay(this.core, row, facts.cases, verdict.items);
     if (failed.length && !direct(request)) return this.repair(row, failed.map(one => one.reason).join("\n"), verdict);
     const { core } = this;
     const changed = core.store.tx(() => this.update(row, "verifying") && !!this.judged(row, verdict));
