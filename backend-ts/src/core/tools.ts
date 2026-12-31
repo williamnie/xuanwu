@@ -59,7 +59,7 @@ export interface Helper {
 
 /** 让主人挑一条路：记在这件事的待办上，没有就新建一件。他点了会当成他说的话送回来。 */
 function ask(core: Core, turn: Turn, text: string, choices: string[], about?: string) {
-  const old = turn.todo && core.store.get("select id from todos where id=? and state='open' and who='agent' and session_task is null and watch_mode is null", turn.todo);
+  const old = turn.todo && core.store.get("select id from todos where id=? and state='open' and who='agent' and session_task is null and watch_mode is null and next_kind is not 'ask_owner'", turn.todo);
   const title = about?.trim() || text.slice(0, 30);
   return core.todos.save(old ? old.id : undefined, { ...(old ? {} : { title, want: `主人挑好以后照着办完：${title}` }), next: "ask_owner", next_step: text.trim(), choices }, turn);
 }
@@ -160,7 +160,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (args.state === "stopped" && args.id) assertStopScope(core, [args.id], turn);
       if (id && ["other","ai","feed"].includes(turn.from) && !sameRequesterTodo(core,id,turn))
         throw new Refused("这件待办与当前来信没有核实过的关系");
-      const saved = core.todos.save(id, args, core.requester.forTodo(turn, args.sourceId, id));
+      const saved = core.todos.saveFromTool(id, args, core.requester.forTodo(turn, args.sourceId, id));
       if (id === undefined && saved.who === "agent" && saved.state === "open") core.changes?.chat.newTodo(turn, saved.id);
       const text = did(turn, t => t("{0}待办 T{1} {2}：{3}", t(id ? "更新" : "记下"), saved.id, saved.title,
         saved.state === "open" ? saved.nextStep ?? saved.day ?? saved.title : t(saved.state === "done" ? "办完了" : "停了")));
