@@ -134,3 +134,23 @@ for(const interrupted of [false,true]) test("没有引用时，先等待补验�
   expect(x.db.all("select state from grants")).toEqual([{state:"card"}]);
   expect(x.db.all("select * from jobs")).toHaveLength(0);
 });
+
+for (const wait of ["稍等下，我都忘记昨天那次啦哈哈", "等下 我把前面的给忘了啊", "稍等下，我另外改一个功能"]) {
+  test("停下来核验后再确认，不因口语重复申请，也不自动纳入新增要求 " + wait,async()=>{
+    const x=await scenario();
+    await x.create("验收没问题，帮我发正式",1,{environment:"prod"});
+    await x.say("上一版也看过了吗",true);
+    await x.say("我跑了自动化，还没看",true);
+    await x.say(wait);
+    await x.say("上一版一起看看再发布吧",true);
+    const ok=await x.say("对过了，没问题，上正式吧");
+    const out=await x.track(ok.id);
+    if (wait.includes("另外")) expect(out).toContain("没做");
+    else {
+      expect(out).not.toContain("没做");
+      expect(await x.save(ok.id)).toContain("T1");
+    }
+    expect(x.core.gate.open().map(r=>r.id)).toEqual([1]);
+    expect(x.db.all("select * from jobs")).toHaveLength(0);
+  });
+}
