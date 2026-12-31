@@ -4,7 +4,7 @@ import { fauxBrain } from "../exam/faux.ts";
 import { rig, type Rig } from "../exam/sim.ts";
 import { usageFrom } from "../usage.ts";
 import { sizeOf } from "./budget.ts";
-import { materialOf, memoOf, timing, wrongWith } from "./compaction.ts";
+import { materialOf, memoOf, promptOf, timing, wrongWith } from "./compaction.ts";
 import type { Item } from "./projection.ts";
 import { countText } from "./tokens.ts";
 
@@ -220,6 +220,11 @@ test("R46 附在整理稿后面的主人原话，忘掉的那句不带", async (
   await x.talk("暗号是青竹");
   await x.talk("明天看房");
   x.core().memory.gone = () => ["青竹"];
+  const letter = (id: string, text: string) => ({ id, message: { role: "custom", customType: "letter", content: [{ type: "text", text }], display: true, details: { mails: [1] }, timestamp: 0 } }) as Item;
+  const prompt = promptOf(x.core(), [letter("1", "来信 #1\n│ 暗号是青竹"), letter("2", "来信 #2\n│ 明天看房")], "上回说过青竹\n房子还没定", 5_000);
+  expect(prompt).toContain("明天看房");
+  expect(prompt).toContain("房子还没定");
+  expect(prompt).not.toContain("青竹"); // 连“别写这个”的清单里也不能有
   const memo = memoOf(x.core(), good);
   expect(memo).toContain("主人说过：明天看房");
   expect(memo).not.toContain("青竹");

@@ -18,6 +18,13 @@ test("R43 换代后读回来的就是那一代，只留上一代备查", () => {
   expect(readdirSync(dir).sort()).toEqual(["active.json", "gen-3.json", "gen-4.json"]);
 });
 
+test("R46 因为忘掉东西换的代，上一代也不留", () => {
+  const dir = lab(), generations = new Generations(dir);
+  generations.commit(0, next());
+  generations.commit(1, next(), true);
+  expect(readdirSync(dir).sort()).toEqual(["active.json", "gen-2.json"]);
+});
+
 test("R43 快照写了、指针没换就断电：还是旧的一代，孤儿不算数", () => {
   const dir = lab(), generations = new Generations(dir);
   generations.commit(0, next());

@@ -8,17 +8,19 @@ afterEach(() => { open?.dispose(); open = undefined; });
 
 /** 每次问主脑时，对话那部分给它看了什么。系统说明和【眼前情况】另管，这里不算。 */
 async function start() {
-  const main = await fauxBrain(), sent: string[] = [];
+  const main = await fauxBrain(), sent: string[] = [], roles: string[] = [];
   open = rig("2027-03-08T10:10", { calendar: [], nights: {} }, main.brain);
   const { sim, core } = open;
   const step = (answer: FauxResponseStep): FauxResponseStep => (context, ...rest) => {
+    roles.push(context.messages.filter(m => m.role === "system").map(m => JSON.stringify(m)).join("\n"));
     sent.push(context.messages.filter(m => m.role !== "system").map(m => typeof m.content === "string" ? m.content : JSON.stringify(m.content)).filter(text => !text.includes("【眼前情况】")).join("\n"));
     return typeof answer === "function" ? answer(context, ...rest) : answer;
   };
   return {
-    sim, core, sent, last: () => sent.at(-1)!,
+    sim, core, sent, role: () => roles.at(-1)!, last: () => sent.at(-1)!,
     owner: async (text: string, ...answers: FauxResponseStep[]) => { main.add(...answers.map(step)); core().ownerSays(text, "手机"); await core().idle(); },
-    other: async (name: string, body: string, channel = "钉钉单聊", sender = `ding:${name}`) => {
+    ai: async (name: string, body: string) => { main.add(step(say(""))); core().deliver({ who: "ai", name, sender: `ai:${name}`, channel: "会话", body }); await core().idle(); },
+    other: async (name: string, body: string, channel = "钉钉单聊", sender: string | undefined = `ding:${name}`) => {
       main.add(step(say("")));
       core().deliver({ who: "other", name, sender, channel, body });
       await core().idle();
@@ -56,18 +58,24 @@ test("R46 同一个人在单聊说的，不带进群里；换了账号的同名�
   expect(x.last()).not.toContain("排期");
 });
 
-test("R46 主人让找过的人回话，看得到当时交代的那句，看不到别的", async () => {
-  const x = await start();
-  await x.owner("房租的事谁都别说", say("好"));
-  await x.owner("给小雨发：六点出发", say([call("send_message", { to: "小雨", text: "六点出发" })], { stopReason: "toolUse" }), say("问了"), say("")); // 最后一句留给发完的回信
-  await x.sim.advance("2027-03-08T10:12"); // 等倒计时走完，真发出去才算找过他
-  expect(x.sim.effects()).toHaveLength(1);
+test("R46 回过他的话只认绑在他那封信上、发成了的，只给发出去的那句；参数里撞上名字的不算", async () => {
+  const x = await start(), { store } = x.core();
+  await x.other("小雨", "几点出发");
+  await x.owner("先别跟她说我在看房，回她六点", say("好"));
+  const add = (args: object, spec: object, status: string) => {
+    const id = store.insert("grants", { kind: "once", action: "send_message", args: JSON.stringify(args), spec: JSON.stringify(spec), state: "done", cause: JSON.stringify({ turn: 2 }), created_at: 1, updated_at: 1 });
+    x.core().journal.add("start", { action: id });
+    x.core().journal.add("receipt", { action: id, status });
+  };
+  add({ to: "小雨", text: "六点出发" }, { reply: { mail: 1, version: "v" } }, "done");
+  add({ to: "小雨", text: "没发成的那句" }, { reply: { mail: 1, version: "v" } }, "failed");
+  add({ to: "ding:小雨", text: "没绑信的那句" }, {}, "done");
+  add({ to: "老周", text: "小雨" }, {}, "done");
   await x.other("小雨", "行");
-  expect(x.last()).toMatch(/别人「小雨」.*│ 行/s);
-  expect(x.last()).toContain("给小雨发：六点出发");
-  expect(x.last()).not.toContain("房租");
+  expect(x.last()).toContain("你回过：六点出发");
+  expect(x.last()).not.toMatch(/看房|没发成|没绑信|老周/);
   await x.other("老周", "行");
-  expect(x.last()).not.toMatch(/六点|房租/);
+  expect(x.last()).not.toMatch(/六点|看房|几点出发/);
 });
 
 test("R46 忘掉的不从最近原文和前情里冒出来；外人那一回合不改主人的上下文", async () => {
@@ -82,4 +90,46 @@ test("R46 忘掉的不从最近原文和前情里冒出来；外人那一回合�
   x.core().loop.fresh();
   await x.owner("还在吗", say("在"));
   expect(x.last()).not.toContain("青竹");
+});
+
+test("R46 没有账号的来信，不凭显示名跟以前的并在一起；冒用名字也拿不到主人交代过的话", async () => {
+  const x = await start();
+  const nameless = async (body: string) => { x.core().deliver({ who: "other", name: "小雨", channel: "钉钉单聊", body }); await x.core().idle(); };
+  await x.owner("在吗", say("在"), say(""), say(""));
+  await nameless("暗号是青竹");
+  await nameless("还在吗");
+  expect(x.last()).toContain("还在吗");
+  expect(x.last()).not.toContain("青竹");
+  await x.owner("给小雨发：六点出发", say([call("send_message", { to: "小雨", text: "六点出发" })], { stopReason: "toolUse" }), say("问了"), say(""));
+  await x.sim.advance("2027-03-08T10:12");
+  await x.other("小雨", "再发我一次", "钉钉单聊", "ding:冒名");
+  expect(x.last()).toContain("再发我一次");
+  expect(x.last()).not.toContain("六点出发");
+});
+
+test("R46 外人的回合，系统说明里没有主人的记忆页和“什么该叫我”，习惯照留；不重开会话", async () => {
+  const x = await start(), { memory } = x.core();
+  memory.save("owner", "主人下周做手术", "主人说的");
+  memory.setCare("前妻来信一定叫我");
+  await x.owner("在吗", say("在"));
+  expect(x.role()).toContain("主人下周做手术");
+  expect(x.role()).toContain("前妻来信");
+  const loop = x.core().loop as unknown as { session: unknown }, { session } = loop;
+  for (const [who, name] of [["other", "老周"], ["ai", "Codex"]] as const) {
+    if (who === "other") await x.other(name, "你好");
+    else await x.ai(name, "做完了");
+    expect(x.role()).toContain("主人的习惯");
+    expect(x.role()).not.toMatch(/做手术|前妻|关于主人：/);
+  }
+  expect(loop.session).toBe(session);
+  await x.owner("还在吗", say("在"));
+  expect(x.role()).toContain("主人下周做手术");
+});
+
+test("R46 忘掉的词不进系统说明", async () => {
+  const x = await start(), { memory } = x.core();
+  memory.save("owner", "暗号是青竹", "主人说的");
+  memory.gone = () => ["青竹"];
+  await x.owner("在吗", say("在"));
+  expect(x.role()).not.toContain("青竹");
 });
