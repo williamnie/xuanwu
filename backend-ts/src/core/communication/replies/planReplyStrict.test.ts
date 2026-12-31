@@ -281,6 +281,27 @@ describe("planReply — 二轮复核反例（零关键词推断与逐责任核�
     b.conversation.facts = [...b.conversation.facts, unboundSent];
     expect(planReply(b.snapshot, b.decision, b.conversation)).toMatchObject({ status: "reconcile" });
 
+    // 1b. sent 只挂在普通责任证据 ob.evidence 中（缺少本责任明确 notify 用途）-> 不得 skip，必须 reconcile
+    const dPlainEvidenceSent = makeDecision(b.snapshot, b.conversation.request, {
+      obligation: { progress: "delivered", evidence: [evidenceOf(deliveryFact), evidenceOf(unboundSent)] },
+      evidence: [b.conversation.request, evidenceOf(deliveryFact), evidenceOf(unboundSent)],
+    });
+    expect(planReply(b.snapshot, dPlainEvidenceSent, b.conversation)).toMatchObject({ status: "reconcile" });
+
+    // 1c. sent 只挂在 proposal=deliver 变更中（非通知用途绑定）-> 不得 skip，必须 reconcile
+    const dDeliverSent = makeDecision(b.snapshot, b.conversation.request, {
+      obligation: { progress: "delivered", evidence: [evidenceOf(deliveryFact)] },
+      evidence: [b.conversation.request, evidenceOf(deliveryFact), evidenceOf(unboundSent)],
+      changes: [{
+        obligationId: "ob-1",
+        request: b.conversation.request,
+        purpose: "record_delivery_side_effect",
+        proposal: "deliver",
+        evidence: [evidenceOf(deliveryFact), evidenceOf(unboundSent)],
+      }],
+    });
+    expect(planReply(b.snapshot, dDeliverSent, b.conversation)).toMatchObject({ status: "reconcile" });
+
     // 2. 若主脑明确归类为非通知用途（proposal=respond），不抵销结果通知 -> 放行 draft
     const dRespondSent = makeDecision(b.snapshot, b.conversation.request, {
       changes: [{
