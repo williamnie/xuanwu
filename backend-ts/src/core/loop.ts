@@ -1,3 +1,4 @@
+import { finishFirstRequests, nextFirstMails } from "./perception/commitments/firstRequest.ts";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessage, ImageContent, TextContent } from "@earendil-works/pi-ai";
@@ -129,7 +130,7 @@ export class Loop {
       this.paused = undefined;
       release(this.core, this.core.options.brain);
       if (this.retryAt > this.core.clock.now()) return;
-      const mails = this.core.inbox.next();
+      const mails = nextFirstMails(this.core);
       if (!mails.length) return;
       // 重启时跟别的话排在一起的纯进度问题，先单独答掉，它不改任何东西。别的话还是一起交给主脑。
       const asked = mails.length > 1 && mails[0].who === "owner" ? mails.find(mail => ownerProgress(this.core, this.quickTurn([mail])) !== undefined) : undefined;
@@ -230,6 +231,7 @@ export class Loop {
         store.run("update inbox set state='scheduled',said_at=? where id=? and state='taken'", later, first.id);
       } else inbox.done(ids.filter(id => read.has(id)));
       inbox.putBack(ids.filter(id => !read.has(id))); // 插话插晚了，没来得及看到的，下一回合再办
+      finishFirstRequests(this.core, turn);
       // 这一回合答的是哪几句，记在那几句上。
       for (const mail of turn.mails) if (mail.who === "owner" && read.has(mail.id)) store.run("update conversation set turn=? where how='owner' and at=? and channel=? and text=?", turn.id, mail.received_at, mail.channel, mail.body);
       if (turn.from === "owner") this.core.record("reply", reply || this.core.t("（这次没有写回话，下面是这一回合做的事）"), turn.channel, turn);

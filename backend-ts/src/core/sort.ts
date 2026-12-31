@@ -1,3 +1,5 @@
+import { markFirstRequests } from "./perception/commitments/firstRequest.ts";
+import { visibleHistory } from "./knowledge/visibility.ts";
 import { DAY, hm, stamp } from "./clock.ts";
 import type { Core } from "./core.ts";
 import type { Letter, Mail } from "./inbox.ts";
@@ -7,11 +9,12 @@ import { letterText, todoLine } from "./view.ts";
 /** wake 现在叫醒 agent；report 攒进早晚汇报；keep 只存着。 */
 export type To = "wake" | "report" | "keep";
 /** 一封等着分的信。text 是程序核实过的（谁、从哪来、几点、说明），body 是原文，before 是同一个对话前面几句。 */
-export interface Unsorted { id: number; text: string; body: string; before: string[] }
+export interface Original { id: number; origin: "other" | "owner"; body: string; addressed: boolean }
+export interface Unsorted { id: number; text: string; body: string; before: string[]; originals?: Original[] }
 /** 分的时候看得到的全部东西。care 是主人写的“什么该叫我”。 */
 export interface Desk { now: number; care: string; doing: string[]; cards: string[] }
 /** 怎么分由它定，可以整个换掉。没提到的信算叫醒；分不了就抛错。 */
-export type Sorter = (letters: Unsorted[], desk: Desk, signal: AbortSignal) => Promise<Map<number, { to: To; why: string }>>;
+export type Sorter = (letters: Unsorted[], desk: Desk, signal: AbortSignal) => Promise<Map<number, { to: To; why: string; work?: number[] }>>;
 
 const BATCH = 20;
 const PATIENCE = 60_000;
@@ -47,10 +50,10 @@ export class Sorting {
       const signal = AbortSignal.any([this.off.signal, AbortSignal.timeout(PATIENCE)]);
       try {
         const late = new Promise<never>((_, no) => signal.addEventListener("abort", () => no(signal.reason), { once: true }));
-        const answer = await Promise.race([this.sorter!(mails.map(mail => ({ id: mail.id, text: letterText({ ...mail, body: "" }), body: mail.body, before: this.before(mail) })), this.desk(), signal), late]);
+        const answer = await Promise.race([this.sorter!(mails.map(mail => ({ id: mail.id, text: letterText({ ...mail, body: "" }), body: mail.body, before: this.before(mail), originals: this.originals(mail) })), this.desk(), signal), late]);
         if (this.core.dead) return;
         this.failures = 0;
-        this.core.store.tx(() => { for (const mail of mails) { const got = answer.get(mail.id); this.send(mail, got?.to ?? "wake", got?.why ?? "没分出来，先叫醒"); } });
+        this.core.store.tx(() => { for (const mail of mails) { const got = answer.get(mail.id); this.send(mail, got?.to ?? "wake", got?.why ?? "没分出来，先叫醒", got?.work); } });
       } catch (error) {
         if (this.core.dead) return;
         this.core.journal.add("sort", { status: "error", text: clip(error instanceof Error ? error.message : String(error), 200) });
@@ -62,8 +65,9 @@ export class Sorting {
     }
   }
 
-  private send(mail: Mail, to: To, why: string): void {
+  private send(mail: Mail, to: To, why: string, work?: number[]): void {
     this.core.store.run("update inbox set state=?, route=?, why=? where id=?", to === "wake" ? "new" : "done", to, clip(why, 60), mail.id);
+    if (to === "wake" && work?.length) markFirstRequests(this.core,mail,work);
     this.core.journal.add("sort", { status: to, text: `#${mail.id} ${mail.name}：${clip(why, 60)}` });
   }
   /** 分不了的，合成一封叫醒一次。上一封它还没看，就接在后面。 */
@@ -83,6 +87,24 @@ export class Sorting {
     const { store, gate, clock, memory } = this.core;
     return { now: clock.now(), care: memory.care(), cards: gate.open().map(row => gate.describe(row)),
       doing: store.all("select * from todos where state='open' and who='agent' order by updated_at desc limit 20").map(row => todoLine(this.core, row, false)) };
+  }
+  private originals(mail: Mail): Original[] | undefined {
+    const rows = this.core.store.all(`select s.* from source_events s join source_inbox i on i.source_id=s.id
+      where i.inbox_id=? and s.kind='chat' and s.unavailable is null and s.origin in ('owner','other')
+      order by s.occurred_at,s.id limit 16`,mail.id);
+    if (!rows.length || !visibleHistory(this.core,"inbox",mail.id)) return;
+    const originals: Original[] = [];
+    for (const row of rows) {
+      const packs = this.core.packages.filter(p => p.id === row.source && p.matterText && p.matterAudience);
+      if (packs.length !== 1) continue;
+      try {
+        const body = packs[0].matterText!(row.source,row.account_key,row.native_id);
+        const audience = packs[0].matterAudience!(row.source,row.account_key,row.native_id);
+        if (body) originals.push({id: row.id, origin: row.origin, body,
+          addressed: row.origin === "other" && (audience === "addressed" || audience === "direct")});
+      } catch { /* 无法核实原件时不授予额外的续办依据。 */ }
+    }
+    return originals.length ? originals : undefined;
   }
   private before(mail: Mail): string[] {
     return this.core.store.all<Mail>("select * from inbox where channel=? and who in ('other','feed') and id<? and received_at>? order by id desc limit 5", mail.channel, mail.id, mail.received_at - DAY).reverse().map(row => line(row));

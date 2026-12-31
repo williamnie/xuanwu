@@ -21,7 +21,7 @@ test("同批委托只能选当前的来信原件，明确委托不静默，区�
 test("非原件号、错信号和缺项不能生成工作依据，兼容旧分拣回执",async()=>{
   const f=await fauxBrain([say(JSON.stringify([{id:1,to:"report",work:[32,33,"31"]}])),say(JSON.stringify([{id:1,to:"keep"}]))]);
   const sort=modelSorter(f.brain);
-  for(const want of ["report","keep"]) {
+  for(const want of ["report","keep"] as const) {
     const row=(await sort([letter],desk,new AbortController().signal)).get(1);
     expect(row?.to).toBe(want);
     expect(row?.work?.length ?? 0).toBe(0);

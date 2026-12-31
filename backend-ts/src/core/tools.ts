@@ -160,6 +160,8 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (args.state === "stopped" && args.id) assertStopScope(core, [args.id], turn);
       if (id && ["other","ai","feed"].includes(turn.from) && !sameRequesterTodo(core,id,turn))
         throw new Refused("这件待办与当前来信没有核实过的关系");
+      const existing = core.requester.reusedTodo(turn, args.sourceId, id);
+      if (existing !== undefined) return did(turn, `沿用原待办 T${existing}，已记到原请求，继续跟进`);
       const bound = core.requester.forTodo(turn, args.sourceId, id);
       const fields = bound.todoSource ? { ...args, sourceId: bound.todoSource } : args;
       const saved = core.todos.saveFromTool(id, fields, bound);
