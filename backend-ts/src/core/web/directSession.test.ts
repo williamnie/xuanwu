@@ -15,9 +15,9 @@ import { type Lab, startLab } from "./server.ts";
 let dir = "", lab: Lab | undefined;
 afterEach(async () => { await lab?.stop(); lab = undefined; if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-async function fixture(sorter?: Brain) {
+async function fixture(sorter?: Brain, review?: FauxResponseStep) {
   dir = mkdtempSync(join(tmpdir(), "xw-direct-web-"));
-  const { brain } = await fauxBrain();
+  const { brain } = await fauxBrain(review ? [review] : []);
   brain.online = false;
   const starts: DirectStart[] = [], replies: unknown[] = [];
   const remote: Heard[] = [];
@@ -100,7 +100,12 @@ for (const { text, reply, needsOwner } of [
     return fauxAssistantMessage(JSON.stringify({ needsOwner }));
   };
   const helper = await fauxBrain([judge, judge], "direct-helper");
-  const { web, laptop, post, page, body } = await fixture(helper.brain);
+  const reviews: unknown[] = [];
+  const { web, laptop, post, page, body } = await fixture(helper.brain, context => {
+    const message = context.messages.find(m => m.role === "user");
+    reviews.push(typeof message?.content === "string" ? JSON.parse(message.content) : message);
+    return fauxAssistantMessage(JSON.stringify({ needsOwner }));
+  });
   const ask = laptop.ask;
   laptop.ask = async request => {
     if (request.do === "directAgents") return { agents: [{ id: "claude", models: [{ id: "sonnet" }] }] };
@@ -145,6 +150,7 @@ for (const { text, reply, needsOwner } of [
   for (let i = 0; i < 2; i++) {
     const { sessions, state, view, feed, card } = await snapshot();
     expect(view.sessionMarks).toEqual(pending.view.sessionMarks);
+    expect(reviews).toEqual(needsOwner ? [{ context: expect.any(Object), request: text, reply }] : []);
     expect(view.asking).toBe(waiting);
     expect(sessions).toMatchObject([{ subject_key: subjectKey, asking: needsOwner }]);
     expect(state.subjectCounts.waiting).toBe(waiting);
