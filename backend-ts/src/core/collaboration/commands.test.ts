@@ -219,3 +219,17 @@ test("R07 暂停先于远端开工到达，迟到开工不能启动执行器", a
   expect(receipt.state).toBe("notStarted");
   expect(started).toBe(0);
 });
+
+test("R07/15 旧交付仍可补申请推送时收到暂停，不能从旧卡再申请交付", async () => {
+  const x = shop = await openShop({ legacy: true, ai({ repo }) {
+    repo.edit();
+    return "提交：" + repo.commit("原提交", "export.txt");
+  } });
+  await x.ask();
+  const view = await x.accept();
+  const { core } = x.b;
+  expect(x.changes().extensions.offer(view.deliveryId, "push")).toBeDefined();
+  await businessPause(core, 1, await x.b.turn("owner", "J1 先不要再推送"));
+  expect(x.changes().extensions.offer(view.deliveryId, "push")).toBeUndefined();
+  expect(x.orders).toHaveLength(0);
+});
