@@ -47,11 +47,20 @@ export function handedOver({ start, seen, said, branch }: { start: ChangeFacts; 
   };
 }
 
+/** 本轮开工时已存在的版本仍可评审，不能算作本轮新增。 */
+export function roundCommits(start: ChangeFacts, candidate: Candidate) {
+  const previous = new Set([start.head, ...(start.seen ?? []), ...(start.own ?? [])]);
+  return candidate.commits?.filter(one => !previous.has(one.oid)) ?? [];
+}
+
 /** 收活时只有这几样要停下来问。 */
-export function stopped(limit: ChangeLimit, receipt: EditReceipt, candidate: Candidate): string | undefined {
+export function stopped(limit: ChangeLimit, receipt: EditReceipt, candidate: Candidate, start: ChangeFacts): string | undefined {
   if (!receipt.ok) return receipt.failure?.problem || "原执行者说没做成";
   if (candidate.outbound === "changed") return "远端分支上已经有这次的提交了，可玄武没让推。先停下，看看是谁推的、要不要留";
-  if (limit === "local" && candidate.commits?.length) return `主人说了不要提交，可这段时间多了提交：${titles(candidate.commits)}。先定留不留`;
+  if (limit === "local") {
+    const added = roundCommits(start, candidate);
+    if (added.length) return `主人说了不要提交，可这段时间多了提交：${titles(added)}。先定留不留`;
+  }
 }
 
 const LINE = 300;
@@ -60,9 +69,11 @@ export function factsText(candidate: Candidate, start: ChangeFacts, where: strin
   const { commits, others = [], leftovers = [], already = [], looseTotal = 0 } = candidate;
   if (!commits) return "";
   const here = branchName(candidate.branch), more = commits.reduce((sum, one) => sum + (one.more ?? 0), 0);
+  const added = roundCommits(start, candidate);
   const rest = looseTotal - leftovers.length;
   return [
     `【程序看到的】${where} 的 ${here} 上：`,
+    added.length < commits.length && `下面含前几轮认领的提交，本轮新增 ${added.length} 个`,
     ...(commits.length ? ["提交了：", ...commits.map(one => `  ${short(one.oid)} ${one.subject}`), `动了 ${candidate.paths.length + more} 个文件：${listed(candidate.paths, candidate.paths.length + more, 40)}`] : ["没有这件活的新提交"]),
     candidate.unnamed && commits.length && "它没报提交号，上面是程序按时间列的，可能混着别人的，对一对",
     candidate.unnamed && !commits.length && "它没报提交号，也没说没提交的原因",
@@ -74,7 +85,7 @@ export function factsText(candidate: Candidate, start: ChangeFacts, where: strin
     leftovers.length && `${commits.length ? "还没提交、" : ""}这段时间改过没提交的，说不准是谁改的：${listed(leftovers)}`,
     rest > 0 && `开工以前就没提交的，跟这件活无关：${listed(already, rest)}`,
     candidate.otherRemoteHead && `远端现在是 ${short(candidate.otherRemoteHead)}，和本地开工、交活时的版本都不同`,
-    candidate.outbound === "moved" && "远端这时也变了，是别人推的，跟这件活无关",
+    candidate.outbound === "moved" && "远端分支或推送目标有变化，未确认是本轮推送",
     candidate.outbound === "unknown" && "远端这次没查成",
   ].filter((row): row is string => !!row).map(row => row.length > LINE * 8 ? `${row.slice(0, LINE * 8)}……` : row).join("\n");
 }

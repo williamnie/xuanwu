@@ -1,6 +1,6 @@
 import type { Core } from "../../core.ts";
-import { requestedBranch } from "./agentDispatch.ts";
-import { branchName } from "./handover.ts";
+import { direct, requestedBranch } from "./agentDispatch.ts";
+import { branchName, roundCommits } from "./handover.ts";
 import type { Candidate } from "./changeEvidence.ts";
 import { requestOf, type ChangeRow, type Phase, type Request, type Verdict } from "./changeRow.ts";
 import type { ChangeFacts, Preflight } from "./changeTypes.ts";
@@ -113,6 +113,9 @@ export async function reportFacts(core: Core, job: string, signal?: AbortSignal)
   // 没提交时，候选版本也可能带着开工前的 HEAD。只有明确交付已有版本或原交付绑定了该版本时才沿用。
   if (!candidate?.head || !request.shipOnly && !effect && !candidate.commits?.length)
     return accepted + "。没有核实到本次提交，远端和当前线上版本未核实。";
+  const start = row.baseline_json ? JSON.parse(row.baseline_json) as ChangeFacts : undefined;
+  if (start && !direct(request) && !request.shipOnly && !effect && candidate.outbound !== "changed" && !roundCommits(start, candidate).length)
+    return accepted + "。仅沿用原有版本，没有核实到本次提交，远端和当前线上版本未核实。";
   const parts = [accepted, `交付时记录的版本 ${candidate.head.slice(0, 12)}${candidate.unnamed ? "（按时间推测，归属未核实）" : ""}`];
   if (candidate.missing?.length || candidate.lost || candidate.uncommitted) parts.push("交付时仍有改动未核实或未提交");
   const branch = branchName(effect?.plan.target.ref ?? candidate.branch);

@@ -2,9 +2,9 @@ import type { Core } from "../../core.ts";
 import { Refused } from "../../turn.ts";
 import type { InspectReason } from "../node/deliveryWire.ts";
 import { type Candidate, candidateOf, type ExactFacts, factsKey, originalFacts, sameRepository, unread, viewFacts } from "./changeEvidence.ts";
-import { checkEditedRemote } from "./changeRequest.ts";
+import { checkEditedRemote, checkRemoteCommits } from "./changeRequest.ts";
 import { type ChangeRow, type EditReceipt, exacting, heldBack, type Request } from "./changeRow.ts";
-import type { ChangeFacts, ChangeTransport } from "./changeTypes.ts";
+import type { ChangeFacts, ChangeTarget, ChangeTransport } from "./changeTypes.ts";
 import { branchName, halfDone, handedOver, lacks, startFacts, stopped } from "./handover.ts";
 import { direct } from "./agentDispatch.ts";
 import { already, gone, pushTrouble } from "./shipping.ts";
@@ -60,6 +60,18 @@ export class ChangeLooks {
     return startFacts({ ...seen, commits: [] }, now.head);
   }
 
+  /** 首次派单只记目标。接回历史提交时，另记本轮开工前远端已有的版本。 */
+  async rememberRemote(target: ChangeTarget, before: ChangeFacts, request: Request) {
+    const origin = await this.transport.changeRemote?.(target, before).catch(() => undefined);
+    if (!origin) return;
+    before.remoteKey = origin.key;
+    before.remoteAddress = origin.address;
+    if (before.own?.length && !direct(request)) {
+      const remote = await this.transport.changeRemote?.(target, before, origin.key).catch(() => undefined);
+      if (remote?.key === origin.key && remote.address === origin.address && remote.head !== undefined) before.remoteBefore = remote.head;
+    }
+  }
+
   /** 交活时收下的。那台没连着、没回音就过一会儿再看。 */
   async collect(row: ChangeRow, request: Request, attempt: { baseline_json: string; profile_json: string | null }, receipt: EditReceipt): Promise<Collected> {
     const { transport } = this, { target } = request, first = originalFacts(this.core.store, row);
@@ -68,7 +80,7 @@ export class ChangeLooks {
       const before = first as ExactFacts, after = await this.exact(row, request);
       if (!sameRepository(before, after) || after.hasRemote !== before.hasRemote) throw new Refused("仓库、分支或远端已变化，需要重新核对");
       const exact = candidateOf(before, after, request.takeover?.owns);
-      const candidate = { ...exact, outbound: await checkEditedRemote(transport, target, exact, [], attempt.profile_json) };
+      const candidate = { ...exact, outbound: await checkEditedRemote(transport, target, exact, before, attempt.profile_json) };
       return { candidate, start: before, reason: heldBack({ request, receipt, before, after, candidate }) };
     }
     const start = JSON.parse(attempt.baseline_json) as ChangeFacts, base = start.base === undefined ? first.head : start.base;
@@ -82,17 +94,20 @@ export class ChangeLooks {
       const there = await transport.changeHandover(target, { base, tip: now.head });
       if (there.ok && !lacks(receipt.said, there).length) { seen = there; ({ branch } = now); }
     }
-    const candidate = handedOver({ start, seen, said: receipt.said, branch }), all = seen.commits, from = all.findIndex(one => candidate.commits!.includes(one));
+    const candidate = handedOver({ start, seen, said: receipt.said, branch });
     if (request.shipOnly && request.dispatch && (seen.commits.length || candidate.leftovers?.length))
       return { candidate, start, reason: "只允许交付已有版本，但目录里出现了新改动，需核实实际交付内容" };
-    if (!request.dispatch) candidate.outbound = await checkEditedRemote(transport, target, candidate, from < 0 ? [] : all.slice(from).map(one => one.oid), attempt.profile_json);
-    else if (!direct(request) && start.remoteKey && from >= 0) {
+    if (!request.dispatch) candidate.outbound = await checkEditedRemote(transport, target, candidate, start, attempt.profile_json);
+    else if (!direct(request) && start.remoteKey && candidate.commits?.length) {
       const remote = await transport.changeRemote?.(target, candidate, start.remoteKey).catch(() => undefined);
-      if (!remote) candidate.outbound = "unknown";
-      else if (all.slice(from).some(one => one.oid === remote.head)) candidate.outbound = "changed";
-      else if (remote.head && remote.head !== start.head) candidate.otherRemoteHead = remote.head;
+      if (!remote || remote.key !== start.remoteKey || start.remoteAddress && remote.address !== start.remoteAddress) candidate.outbound = "unknown";
+      else {
+        candidate.outbound = await checkRemoteCommits(transport, target, candidate, start, remote.head, branch === start.branch ? start.remoteBefore : undefined);
+        if (remote.head && remote.head !== start.head && remote.head !== candidate.head && candidate.outbound !== "changed")
+          candidate.otherRemoteHead = remote.head;
+      }
     }
-    return { candidate, start, reason: stopped(request.limit, receipt, candidate) };
+    return { candidate, start, reason: stopped(request.limit, receipt, candidate, start) };
   }
 
   /** 验完再看一眼：提交还在不在，要往外发的远端让不让发。started 是开工时远端在哪。 */
@@ -106,7 +121,7 @@ export class ChangeLooks {
       const seen = await transport.changeHandover(target, { tip: head, branch });
       if (seen.ok && seen.on === false) throw new Refused(gone(candidate, head));
     }
-    if (!ships) return { phase: "delivered", then: "没推" };
+    if (!ships) return { phase: "delivered", then: candidate.outbound === "unknown" ? "远端未核实" : "没推" };
     const held = (why: string): Next => ({ phase: "blocked", then: `没推：${why}` });
     if (!candidate.hasRemote) return held("这个仓库没有远端，没处推");
     if (!commits?.length && !request.shipOnly && (candidate.missing?.length || candidate.leftovers?.length)) return held(candidate.missing?.length ? "先弄清它提交到哪去了" : "没提交就没有可推的");

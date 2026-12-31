@@ -1,6 +1,7 @@
 import { forbidsDeploy, NO } from "./releaseWords.ts";
 import type { Candidate } from "./changeEvidence.ts";
-import type { ChangeLimit, ChangeTarget, ChangeTransport, Preflight } from "./changeTypes.ts";
+import type { ChangeFacts, ChangeLimit, ChangeTarget, ChangeTransport, Preflight } from "./changeTypes.ts";
+import { roundCommits } from "./handover.ts";
 
 const PLACE = "(?:远端|远程|线上|生产|测试|正式|预发|主分支|main|master|origin|dev|staging|github|gitlab)";
 /** 整句只说对外动作的。句子里只是提到推送、部署的不算，那是要改的东西。 */
@@ -25,15 +26,38 @@ export function shipTask(words: string, limit: "push" | "deploy"): string {
 说清了现在这版能不能${what}，测试跑过了，没跑的写明没跑`;
 }
 
-/** 交活时远端是什么样。mine 是这件活第一个提交往后的，已经在远端上就要停下；别人推的只提一句。 */
-export async function checkEditedRemote(transport: ChangeTransport, target: ChangeTarget, after: Candidate, mine: string[], profileJson?: string | null): Promise<Candidate["outbound"]> {
+/** 评审沿用整单的提交，外发只看本轮。拓扑列表中排在某个提交之后，不表示是它的后代。 */
+export async function checkRemoteCommits(transport: ChangeTransport, target: ChangeTarget, after: Candidate, start: ChangeFacts,
+  head?: string | null, before?: string | null): Promise<Candidate["outbound"]> {
+  if (head === undefined) return "unknown";
+  if (head === before) return "unchanged";
+  if (!head) return before ? "moved" : undefined;
+  const added = roundCommits(start, after);
+  if (added.some(one => one.oid === head)) return "changed";
+  // 没有开工远端快照的旧单，只能据本轮新认领的提交判断。旧提交可能早已推过。
+  const ours = new Set((before === undefined ? added : after.commits ?? []).map(one => one.oid));
+  if (!ours.size) return before === undefined ? undefined : "moved";
+  if (before === null && ours.has(head)) return "changed";
+  const base = before === undefined ? start.head : before;
+  if (head === base) return;
+  const range = await transport.changeHandover(target, { base, tip: head }).catch(() => undefined);
+  if (!range?.ok || range.tip !== head || range.repository.root !== after.root || range.repository.gitDir !== after.gitDir ||
+    range.repository.commonDir !== after.commonDir || range.repository.objectFormat !== after.objectFormat) return "unknown";
+  if (range.commits.some(one => ours.has(one.oid))) return "changed";
+  if (range.total > range.commits.length) return "unknown";
+  return before === undefined ? undefined : "moved";
+}
+
+/** 旧派单沿用开工时核准的推送目标；接手和复测仍要检查所有远端变化。 */
+export async function checkEditedRemote(transport: ChangeTransport, target: ChangeTarget, after: Candidate, start: ChangeFacts, profileJson?: string | null): Promise<Candidate["outbound"]> {
   if (!after.hasRemote) return undefined;
   if (!profileJson) return "unknown";
   const before = JSON.parse(profileJson) as Preflight;
   const found = await transport.changePreflight?.(target, after).catch(() => undefined);
   if (!found) return "unknown";
-  if (found.remoteBefore === before.remoteBefore && found.profile.targetKey === before.profile.targetKey) return "unchanged";
-  return found.remoteBefore && mine.includes(found.remoteBefore) ? "changed" : "moved";
+  if (found.profile.targetKey !== before.profile.targetKey || found.profile.ref !== before.profile.ref) return "moved";
+  if (found.remoteBefore === before.remoteBefore) return "unchanged";
+  return after.commits?.length ? checkRemoteCommits(transport, target, after, start, found.remoteBefore, before.remoteBefore) : "moved";
 }
 
 /** 禁的就是这个动作本身。后面还跟着别的东西的，说的是那个东西，不是交付范围。 */
