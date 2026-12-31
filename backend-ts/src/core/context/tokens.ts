@@ -76,3 +76,15 @@ export function headOf(text: string, max: number): string {
   const cut = text.slice(0, low);
   return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
+
+/** 从尾巴留这么多。 */
+export function tailOf(text: string, max: number): string {
+  if (countText(text) <= max) return text;
+  let low = 0, high = text.length;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (countText(text.slice(text.length - middle)) <= max) low = middle; else high = middle - 1;
+  }
+  const cut = low ? text.slice(text.length - low) : "";
+  return /^[\udc00-\udfff]/.test(cut) ? cut.slice(1) : cut;
+}
