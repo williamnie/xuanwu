@@ -57,7 +57,7 @@ export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; li
     "decide_code_review", "check_issue_reports", "update_matter", "use_skill"]);
   const extra = (turn: Turn) => turn.from === "result" || turn.from === "self"
     ? ["look_code", "record_delivery_check", "schedule_review", "draft_reply"]
-    : turn.from === "other" ? ["ask_owner", "draft_reply"] : ["recheck_issue", "release_action"];
+    : turn.from === "other" ? ["ask_owner", "draft_reply", "read_file", "write_file"] : ["recheck_issue_review", "release_action", "read_file", "write_file", "mail", "job_code", "run_command"];
   const catalogue = () => {
     const tools = build();
     if (tools.filter(t => !t.exposure).length < 50) return tools;
@@ -69,8 +69,14 @@ export function handing(build: () => ToolDefinition[]): { noTools: "builtin"; li
     live: pi => {
       const give = (tool: ToolDefinition) => {
         const shape = JSON.stringify([tool.description, tool.parameters, tool.exposure]);
-        if (given.get(tool.name)?.shape === shape) return false;
-        given.set(tool.name, { tool, shape }); pi.registerTool(tool);
+        const previous = given.get(tool.name);
+        given.set(tool.name, { tool, shape });
+        if (previous?.shape === shape) return false;
+        pi.registerTool({ ...tool, execute(...args) {
+          const active = given.get(tool.name);
+          if (!active || active.shape !== shape || active.tool.exposure === "hidden") throw new Refused("工具已变化，请重新查找");
+          return active.tool.execute(...args);
+        } });
         return true;
       };
       const sync = () => {
@@ -344,7 +350,15 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       });
       core.changed();
       return result;
-    }, false)),
+    }, false)).map(def => {
+      // 兼容旧版 tell_owner，专门入口只发送本操作实际需要的参数。
+      const fields = def.name === "draft_reply" ? ["text", "reply_text", "issues"]
+        : def.name === "ask_owner" ? ["text", "choices", "about", "issues"]
+        : def.name === "schedule_review" ? ["issues", "at"] : undefined;
+      if (!fields) return def;
+      const schema = def.parameters as TObject;
+      return { ...def, parameters: Type.Object(Object.fromEntries(fields.map(k => [k, schema.properties[k]])), { additionalProperties: false }) };
+    }),
 
     tool("remember", "记一条以后用得上的事。kind 用 owner 的会一直放在你眼前，只放主人本人的作息、家人、偏好这类；其他用 fact，要用时再搜。主人的偏好只从他本人说的和做的来。跟旧的对不上就用 replace 换掉旧的，别两条都留。", Type.Object({
       kind: oneOf(["owner", "fact"], "owner 关于主人；fact 其他"), text: Type.String({ description: "一句话，看的人不用翻前文也懂。别人说的写明是谁说的", maxLength: 500 }), replace: O("要换掉的旧记忆编号，例如 M3，几条用逗号隔开"),
@@ -403,6 +417,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
   const saw = (action: Action, args: Record<string, unknown>, turn: Turn) => { if (!action.own?.(args)) (turn.outside ??= []).push((action.about?.(args) || action.preview(args)).split("\n")[0].slice(0, 80)); };
   // 包里的动作：看的直接做，其余都交给关口。
   const look = async (action: Action, args: Record<string, unknown>, turn: Turn, signal?: AbortSignal) => {
+    if (core.actions.get(action.name) !== action || action.offered?.() === false) throw new Refused("原来的工具已经不可用，请重新查找");
     gate.obey(action, action.tidy?.(args) ?? args);
     saw(action, args, turn);
     // 不记成“做过的一步”：断了重来时要重新看，才拿得到结果。
@@ -419,6 +434,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       run_at: O("主人说好到某个时间再做才填，到点程序自己做"), condition: O("主人说好等某件事成立再做才填，写清等什么；成立以后你用同样的参数再交一次，不带 condition"),
     });
     const made = tool(action.name, action.description, parameters, (args, turn, signal) => {
+      if (core.actions.get(action.name) !== action || action.offered?.() === false) throw new Refused("原来的工具已经不可用，请重新查找");
       const { todo, run_at, condition, ...rest } = args as Record<string, unknown> & { todo?: string; run_at?: string; condition?: string };
       // 每次轻重不一样的：这一次只是看，就不用过关口。
       if (levelOf(action, rest) === "look") {

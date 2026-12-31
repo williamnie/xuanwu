@@ -21,6 +21,8 @@ import type { AppSubjectCounts, AppSubjectRow, AppSubjects } from "../../app/app
 
 /** 网页看到的全部东西。库里有什么就摆什么，页面自己不记事。 */
 export interface State {
+  contextStatus?: import("../context/brain.ts").ContextStatus;
+  heldInputCount?: number;
   instanceId?: string;
   language?: "zh" | "en";
   followBrowser?: boolean;
@@ -90,8 +92,10 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
   const now = clock.now();
   const turn = loop.current;
   const { snapshot: subjects, hiddenCards, dismissible } = subjectProjection(core, extra.asks);
+  const visibleQuestions = new Set(subjects.rows.flatMap(row => row.pending.map(p => p.subjectKey)));
   const pendingTodos = subjects.rows.flatMap(row => row.todoId && row.pending.length ? [row.todoId] : []);
   return {
+    contextStatus: core.loop.contextStatus(), heldInputCount: store.get("select count(*) n from inbox where state='oversize'")!.n,
     ...extra, asks: extra.asks.map(ask => ({ ...ask, approvalVersion: approvalVersion(core, ask) })), instanceId: core.profileId, language: core.options.language, followBrowser: core.options.followBrowser,
     subjectsVersion: subjects.snapshotVersion, subjectCounts: subjects.counts, subjectResults: subjects.rows.filter(row => row.result).slice(0, 3),
     subjectNotices: subjectNotices(subjects.rows), dismissible,
@@ -112,7 +116,7 @@ export function stateOf(core: Core, { files, ...extra }: Pick<State, "real" | "o
       order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc limit 60
     ) order by case state when 'open' then 0 when 'stopped' then 1 else 2 end, updated_at desc`, JSON.stringify(pendingTodos), now - 7 * DAY)
       .map(row => ({ ref: `T${row.id}`, title: row.title, by: row.by_name, who: row.who, state: row.state, next: row.next_text ?? "", nextAt: row.next_at, known: row.known,
-        waiting: row.next_kind === "wait_for" || row.next_kind === "check_at", sessionTask: !!row.session_task, takeover: !!row.takeover_key, watch: !!row.watch_mode, asking: row.next_kind === "ask_owner", ...(row.next_kind === "ask_owner" && spokenQuestion(core, row.next_text) ? { spoken: true } : {}), at: row.updated_at })),
+        waiting: row.next_kind === "wait_for" || row.next_kind === "check_at", sessionTask: !!row.session_task, takeover: !!row.takeover_key, watch: !!row.watch_mode, asking: row.next_kind === "ask_owner" && visibleQuestions.has(`todo:${row.id}:question`), ...(row.next_kind === "ask_owner" && visibleQuestions.has(`todo:${row.id}:question`) && spokenQuestion(core, row.next_text) ? { spoken: true } : {}), at: row.updated_at })),
     jobs: store.all("select * from jobs where state='running' order by id").map(row => ({ ref: `J${row.id}`, kind: row.kind, task: row.task, progress: progressText(t, row.progress), startedAt: row.started_at })),
     waiting: gate.open().filter(row => !hiddenCards.has(`A${row.id}`)).map(row => {
       const plan = JSON.parse(row.spec) as { runAt?: number; condition?: string };

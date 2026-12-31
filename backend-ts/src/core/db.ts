@@ -21,7 +21,7 @@ create table if not exists inbox (
   todo integer,
   follows_up integer not null default 0,
   key text unique,                -- 平台消息编号，同一封不收两遍
-  state text not null default 'new', -- sorting 等着分拣 | scheduled 到 said_at 再复查看板 | new | taken | done
+  state text not null default 'new', -- sorting 等着分拣 | oversize 暂等换模型 | scheduled 到 said_at 再复查看板 | new | taken | done
   read_at integer,                -- 模型真正看到的时间
   tries integer not null default 0,
   done_at integer,

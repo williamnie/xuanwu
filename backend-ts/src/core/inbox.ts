@@ -68,7 +68,7 @@ export class Inbox {
   recover(): void { this.store.run("update inbox set state='new' where state='taken'"); }
 
   ownerUnread(): boolean { return !!this.store.get("select 1 from inbox where who='owner' and state!='done' and read_at is null"); }
-  unfinished(): number { return this.store.get<{ n: number }>("select count(*) n from inbox where state not in ('done','scheduled')")!.n; }
+  unfinished(): number { return this.store.get<{ n: number }>("select count(*) n from inbox where state not in ('done','scheduled','oversize')")!.n; }
   words(ids: number[]): string { return ids.length ? this.store.all<Mail>(`select body from inbox where id in (${ids.join(",")}) order by id`).map(mail => mail.body).join("\n") : ""; }
   private mark(ids: number[], set: string): void { if (ids.length) this.store.run(`update inbox set ${set} where state!='done' and id in (${ids.join(",")})`); }
 }

@@ -64,9 +64,9 @@ export async function stopAll(core: Core, why: string, turn?: Turn): Promise<str
     for (const row of todos) lines.push(t("T{0} {1} 停了", row.id, row.title));
     core.todos.stop();
     core.watches.discard();
-    store.run("update inbox set state='done', done_at=? where who='self' and state in ('new','scheduled')", clock.now());
+    store.run("update inbox set state='done', done_at=? where who='self' and state in ('new','scheduled','oversize')", clock.now());
     const before = turn?.mails.length ? Math.min(...turn.mails.map(mail => mail.id)) : Number.MAX_SAFE_INTEGER;
-    const unread = store.run("update inbox set state='done', done_at=? where who='owner' and state='new' and id<?", clock.now(), before);
+    const unread = store.run("update inbox set state='done', done_at=? where who='owner' and state in ('new','oversize') and id<?", clock.now(), before);
     if (unread) lines.push(t("你有 {0} 句话我还没看，也不办了", unread));
     journal.add("stop", { text: `全停：${why}` });
   });
