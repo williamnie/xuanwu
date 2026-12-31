@@ -154,7 +154,7 @@ function reviewNotices(
     if (event) notifications.add(pendingReceiptBasis(rev, event.seq));
     m.reconcile(target);
   }
-  return { notified, conclusion: [...notifications].sort().join("\n") };
+  return { notified, notifications };
 }
 
 // 按证据阶段归并，不依赖模型列出变更的顺序。旧结论必须能追到本版验收。
@@ -187,9 +187,13 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
   }
   const bases = new Set(old.progress === "waived" ? [] : old.conclusion?.split("\n"));
   const previousNotices = new Map<string, Evidence>();
+  let missingReceipt = false;
   for (const e of old.evidence) {
     const event = m.event(e);
-    if (!event) continue;
+    if (!event) {
+      if (e.kind === "receipt") missingReceipt = true;
+      continue;
+    }
     if (bases.has(noticeBasis(s.rev, event.seq, e))
       || (e.kind === "receipt" && bases.has(pendingReceiptBasis(s.rev, event.seq)))) {
       previousNotices.set(reference(e), e);
@@ -205,9 +209,19 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
   const resultAt = Math.max(...[...prior, ...deliveries].map(f => f.occurredAt));
   const o: Obligation = { ...old, progress: responses.length ? "responded" : "pending" };
   delete o.conclusion;
-  const { notified, conclusion } = reviewNotices(m, s.rev, target, requestedAt, resultAt,
+  const { notified, notifications } = reviewNotices(m, s.rev, target, requestedAt, resultAt,
     previousNotices, proposed("notify"), evidence);
-  if (conclusion) o.conclusion = conclusion;
+  if (missingReceipt) {
+    // 缺页只续存本版缺席事件的待核标记，不把它当作本轮通知证据。
+    // 事件恢复后仍须按原引用和序号匹配，再由 reviewNotices 核验当前回执。
+    const visible = new Set(m.events.map(event => event.seq));
+    for (const line of bases) {
+      const seq = Number(/(\d+) 条事件$/.exec(line)?.[1]);
+      if (Number.isSafeInteger(seq) && seq > 0 && seq <= s.lastSeq && !visible.has(seq)
+        && line === pendingReceiptBasis(s.rev, seq)) notifications.add(line);
+    }
+  }
+  if (notifications.size) o.conclusion = [...notifications].sort().join("\n");
   if (Number.isFinite(resultAt)) {
     o.progress = "delivered";
     const previousWaiver = prior.length && old.progress === "waived" && old.conclusion ? old.evidence : [];
