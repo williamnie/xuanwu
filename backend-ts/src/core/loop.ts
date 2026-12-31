@@ -133,7 +133,7 @@ export class Loop {
       if (this.retryAt > this.core.clock.now()) return;
       const mails = this.core.inbox.next();
       if (!mails.length) return;
-      await this.turn(mails);
+      await this.turn(mails.some(mail => this.split.has(mail.id)) ? mails.slice(0, 1) : mails);
       this.core.changed();
     }
   }
@@ -165,7 +165,7 @@ export class Loop {
     const { inbox, store, journal, clock, gate } = this.core;
     const first = mails[0];
     inbox.take(mails.map(mail => mail.id));
-    for (const mail of mails) mail.tries++;
+    for (const mail of mails) { mail.tries++; this.split.delete(mail.id); }
     const turn: Turn = {
       id: journal.newTurn(`#${mails.map(mail => mail.id).join(" #")} ${first.name}`), from: first.who, name: first.name, channel: first.channel,
       followsUp: !!first.follows_up, todo: first.todo ?? undefined, mails, startedAt: clock.now(), did: [], tools: 0,
@@ -213,7 +213,7 @@ export class Loop {
     this.current = undefined;
     if (turn.void || reply === undefined) {
       if (turn.drop) inbox.done(ids);
-      else if (!turn.void && problem && tooLong(problem)) { this.tooBig(turn, ids); return; }
+      else if (!turn.void && problem && tooLong(problem)) { if (ids.length > 1) this.oneByOne(ids); else this.tooBig(turn, ids); return; }
       else inbox.putBack(ids);
       if (!turn.void) this.modelFailed(turn, problem ?? "模型没有回话");
       return;
@@ -240,13 +240,26 @@ export class Loop {
 
   /** 文字在前，图跟在后面，按信里列的顺序。 */
   private letters(mails: Mail[]): (TextContent | ImageContent)[] {
-    return [{ type: "text", text: mails.map(mail => letterText(mail, this.doneBefore(mail), mail === mails[0] ? this.core.sorting.skipped(mail) : [])).join("\n\n") }, ...this.core.attachments.images(mails.flatMap(filesOf))];
+    return [{ type: "text", text: mails.map(mail => letterText(mail, this.doneBefore(mail), mail === mails[0] ? this.core.sorting.skipped(mail) : [])).join("\n\n") + this.rest(mails) }, ...this.core.attachments.images(mails.flatMap(filesOf))];
   }
 
   private lastCard(): number { return this.core.store.get<{ id: number | null }>("select max(id) id from grants where state='card'")?.id ?? 0; }
   /** 这一回合有没有话或者新的卡摆到主人眼前。 */
   private reachedOwner(turn: Turn, lastCard: number): boolean {
     return this.lastCard() > lastCard || !!this.core.store.get("select 1 from conversation where turn=? and how='proactive'", turn.id);
+  }
+
+  /** 几封一起放不下：一封一封给，绝不截掉中间哪句。还没给它看的照旧算没看，重启后再拆一次也一样。 */
+  private oneByOne(ids: number[]): void {
+    this.core.store.run(`update inbox set tries=tries-1 where read_at is null and tries>0 and id in (${ids.join(",")})`);
+    this.core.inbox.putBack(ids);
+    for (const id of ids) this.split.add(id);
+  }
+  private readonly split = new Set<number>();
+  /** 同一个对话里还没给它看的那几封，要说一声：里面可能正好是改口。 */
+  private rest(mails: Mail[]): string {
+    const [first] = mails, more = this.split.size ? this.core.inbox.next().filter(mail => this.split.has(mail.id) && mail.who === first.who && mail.name === first.name && mail.channel === first.channel) : [];
+    return more.length ? `\n\n【程序】同一个对话后面还有 ${more.map(mail => `#${mail.id}`).join("、")}，一次放不下，你还没看到，下一回合再给你。里面可能有改口或者叫停，先别做收不回的事。` : "";
   }
 
   /** 收到最紧也装不下，再试多少次都一样。信留着，换了模型或主人点重试再办，不算模型出错，也不换会话。 */
@@ -258,8 +271,8 @@ export class Loop {
     const told = heldMails(core).some(mail => mail.who !== "owner"), en = core.language === "en";
     hold(core, ids, this.sessionBrain ?? core.options.brain);
     if (turn.from === "owner") core.record("system", en
-      ? "This model can’t hold even this one message plus my instructions. I kept your message, and anything counting down stays on hold because I haven’t read it. Pick a model with a larger context in “Model” and I’ll continue."
-      : "这个模型太小，连这一条加上我的说明都装不下。话我收着了，还没看，正在倒数的动作也先按住。在“模型”里换一个能装更多的，我就接着办。", turn.channel);
+      ? "This message is too long for this model to take in at once. Rather than read only part of it, I kept the whole message unread, and anything counting down stays on hold. Send it in shorter pieces, or pick a model with a larger context in “Model”."
+      : "这一条太长，这个模型一次装不下。我没有只看半截，整条先收着，还没看，正在倒数的动作也先按住。可以拆成几条重发，或者在“模型”里换一个能装更多的。", turn.channel);
     else if (!told) core.record("system", en
       ? `This model can’t hold a message from ${turn.name}, so I haven’t handled it. I kept it. Pick a model with a larger context in “Model” and I’ll continue.`
       : `${turn.name} 来的一封信，这个模型装不下，我还没办，先收着了。在“模型”里换一个能装更多的，我就接着办。`, "程序");

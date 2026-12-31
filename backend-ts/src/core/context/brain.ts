@@ -5,13 +5,14 @@ import { type AgentSession, convertToLlm, SessionManager } from "@earendil-works
 import type { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
 import type { Turn } from "../turn.ts";
-import { recap, viewText } from "../view.ts";
+import { viewText } from "../view.ts";
 import { Calibration, inputOf, limitsOf, type Limits, RECENT_MAX, sizeOf, SUMMARY_MAX, verdictOf } from "./budget.ts";
 import { Compactor, memoOf, promptOf } from "./compaction.ts";
 import { type Fitted, guarded, refusedText } from "./guard.ts";
 import { type Generation, Generations, intact } from "./generations.ts";
 import { apply, isLetter, type Item, itemsOf, mailsOf, sizeOfSaid, tighten, type Trim, whole } from "./projection.ts";
-import { countText, headOf, tailOf } from "./tokens.ts";
+import { guest, pastOf, visible } from "./scope.ts";
+import { countText, headOf, recentLines } from "./tokens.ts";
 
 export interface ContextStatus {
   state: "idle" | "preparing" | "rebuilding";
@@ -35,7 +36,7 @@ export function fitView(text: string): string {
 /** 能腾出这么多才值得问一次模型。 */
 const WORTH = 6_000;
 /** 从库里摘的前情，太长就从最近的往前留。 */
-const history = (core: Core) => tailOf(recap(core), SUMMARY_MAX - 200);
+const history = (core: Core, turn?: Turn) => recentLines(pastOf(core, turn), SUMMARY_MAX - 200);
 
 /**
  * 主脑每次看到什么由这里定。原对话一直留在会话文件里，这里只决定从哪一条看起、前面用什么代替。
@@ -53,6 +54,8 @@ export class BrainContext {
   private last?: Step;
   private rebuiltAt?: number;
   private noted = false;
+  /** 这一回合是外人的，看的是另一份，办完就扔。 */
+  private apart = false;
   private readonly compactor: Compactor;
 
   constructor(private readonly core: Core, private readonly turnOf: () => Turn | undefined) {
@@ -122,26 +125,37 @@ export class BrainContext {
     this.rebuiltAt = undefined;
     this.noted = false;
     if (!this.active) return;
-    if (this.active.trim.memo && this.active.stamp !== this.stamp()) {
+    if (this.active.stamp !== this.stamp() && (this.active.trim.memo || this.lostRecap())) {
       this.active = this.put({ ...this.active, trim: { ...this.active.trim, memo: history(this.core) }, stamp: this.stamp() });
     }
     this.adopt();
-    this.now = this.active.trim;
+    // 外人的回合：整理稿和前情里有主人的话、别人的私聊，换成只跟他有关的。只在这一回合用，不存。
+    const turn = this.turnOf(), { trim } = this.active;
+    this.apart = !!guest(turn);
+    this.now = this.apart ? { ...trim, memo: history(this.core, turn) } : trim;
   }
 
   /** 主人有话要主脑想，后台的让开。 */
   ownerSpoke(): void { this.compactor.cancel("owner"); }
 
+  /** 新会话开头那份前情提到了刚忘掉的事，整条不看了，得另摘一份干净的。 */
+  private lostRecap(): boolean {
+    const [first] = this.session ? itemsOf(this.session.sessionManager.buildSessionProjection()) : [];
+    return !!first && !this.active?.trim.cut && !isLetter(first) && this.ownItems()[0]?.id !== first.id;
+  }
+
+  /** 主人看得到的、现在这一代的全部原文。忘掉的不在里面，整理也就整理不进去。 */
+  private ownItems(): Item[] { return visible(this.core, itemsOf(this.session!.sessionManager.buildSessionProjection()), this.active?.trim.cut, undefined); }
+
   /** 后台做好的那份，照的还是现在这一代、现在这些条目，才换上。后来新加的原文接在后面，一句不少。 */
   private adopt(): void {
     const { core, session, active } = this, made = this.compactor.take();
     if (!made || !session || !active) return;
-    const { snapshot, body } = made, items = itemsOf(session.sessionManager.buildSessionProjection());
-    const start = active.trim.cut ? items.findIndex(item => item.id === active.trim.cut) : 0, end = items.findIndex(item => item.id === snapshot.cut);
+    const { snapshot, body } = made, items = this.ownItems(), end = items.findIndex(item => item.id === snapshot.cut);
     const same = snapshot.session === active.session && snapshot.gen === active.gen && snapshot.brain === core.options.brain && snapshot.stamp === this.stamp(true)
-      && end > start && JSON.stringify(items.slice(start, end).map(item => item.id)) === JSON.stringify(snapshot.retired);
+      && end > 0 && JSON.stringify(items.slice(0, end).map(item => item.id)) === JSON.stringify(snapshot.retired);
     if (!same) { this.note("drop", { why: "stale", gen: snapshot.gen }); return; }
-    const memo = memoOf(core, body), saved = items.slice(start, end).reduce((sum, item) => sum + sizeOfSaid(item.message), 0);
+    const memo = memoOf(core, body), saved = items.slice(0, end).reduce((sum, item) => sum + sizeOfSaid(item.message), 0);
     if (countText(memo) > SUMMARY_MAX || countText(memo) >= saved) { this.note("drop", { why: "no-gain", gen: snapshot.gen }); return; }
     this.active = this.put({ ...active, trim: { cut: snapshot.cut, memo, gone: snapshot.gone, clips: snapshot.clips }, stamp: this.stamp() });
     this.note("adopt", { gen: this.active.gen, memo: countText(memo), saved });
@@ -152,13 +166,12 @@ export class BrainContext {
     const { core, session, brain, active, last } = this;
     if (!session || !brain || !active || !last || last.predicted < last.limits.S || brain !== core.options.brain || brain.quotaPaused?.()) return;
     if (core.store.get("select 1 from inbox where who='owner' and state='new'")) return;
-    const items = itemsOf(session.sessionManager.buildSessionProjection()), start = active.trim.cut ? items.findIndex(item => item.id === active.trim.cut) : 0;
-    const turnFrom = items.findLastIndex(isLetter);
-    if (start < 0 || turnFrom <= start) return;
+    const items = this.ownItems(), turnFrom = items.findLastIndex(isLetter);
+    if (turnFrom <= 0) return;
     const next = tighten(items, active.trim, { turnFrom, hard: RECENT_MAX, soft: RECENT_MAX }, () => "");
-    const end = items.findIndex(item => item.id === next.cut), retired = items.slice(start, end);
+    const end = items.findIndex(item => item.id === next.cut), retired = items.slice(0, end);
     // 占地方的不是旧对话，整理了也没用。
-    if (end <= start || retired.reduce((sum, item) => sum + sizeOfSaid(item.message), 0) < WORTH) return;
+    if (end <= 0 || retired.reduce((sum, item) => sum + sizeOfSaid(item.message), 0) < WORTH) return;
     this.compactor.start({ session: active.session, gen: active.gen, stamp: this.stamp(true), brain, cut: next.cut!, retired: retired.map(item => item.id), gone: next.gone, clips: next.clips,
       forgotten: core.memory.gone(), prompt: promptOf(core, retired, active.trim.memo, Math.min(24_000, Math.floor(last.limits.H * 0.4))) });
   }
@@ -166,7 +179,8 @@ export class BrainContext {
   /** 一回合办完、话也存好了。中途收紧过的，从这里起算新的一代。 */
   end(): void {
     this.rebuiltAt = undefined;
-    if (this.active && this.now !== this.active.trim) this.active = this.put({ ...this.active, trim: this.now, stamp: this.stamp() });
+    if (this.active && this.apart) this.now = this.active.trim;
+    else if (this.active && this.now !== this.active.trim) this.active = this.put({ ...this.active, trim: this.now, stamp: this.stamp() });
     this.prepare();
   }
 
@@ -189,7 +203,7 @@ export class BrainContext {
     const H = tighter ? Math.floor(limits.H * 0.6) : limits.H;
     const head = getCurrentSystemMessage([...given]);
     const view = turn ? [{ role: "custom" as const, customType: "view", content: fitView(viewText(core, turn)), display: false, timestamp: Date.now() }] : [];
-    const items = itemsOf(session.sessionManager.buildSessionProjection());
+    const items = visible(core, itemsOf(session.sessionManager.buildSessionProjection()), this.now.cut, turn);
     const make = (trim: Trim) => {
       const shown = apply(items, trim), messages: Message[] = [...(head ? [head] : []), ...convertToLlm([...shown.map(item => item.message), ...view])];
       const size = sizeOf(messages), estimated = size.total;
@@ -200,7 +214,7 @@ export class BrainContext {
       this.rebuiltAt ??= core.clock.now();
       const fixed = make({ gone: [], clips: {}, cut: this.now.cut }).size, others = fixed.system + fixed.tools + sizeOf(convertToLlm(view)).messages;
       const margin = Math.max(made.predicted - made.estimated, this.calibration.margin(key, H)) * (i + 1);
-      this.now = tighten(items, this.now, { turnFrom: this.turnFrom(items, turn), hard: H - 1 - margin - others, soft: Math.floor(H / 2) - margin - others }, () => history(core));
+      this.now = tighten(items, this.now, { turnFrom: this.turnFrom(items, turn), hard: H - 1 - margin - others, soft: Math.floor(H / 2) - margin - others }, () => history(core, turn));
       made = make(this.now);
     }
     if (this.rebuiltAt && !this.noted) { this.noted = true; this.note("rebuild", { predicted: made.predicted, limit: H, tools: made.size.tools, system: made.size.system }); }

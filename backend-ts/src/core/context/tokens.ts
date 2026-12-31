@@ -77,6 +77,15 @@ export function headOf(text: string, max: number): string {
   return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 
+/** 头一行说明这是什么，一直留着；下面的从最近的往前留。 */
+export function recentLines(text: string, max: number): string {
+  if (countText(text) <= max) return text;
+  const at = text.indexOf("\n");
+  if (at < 0) return headOf(text, max);
+  const title = headOf(text.slice(0, at), max), rest = tailOf(text.slice(at + 1), max - countText(title) - 1);
+  return rest ? `${title}\n${rest}` : title;
+}
+
 /** 从尾巴留这么多。 */
 export function tailOf(text: string, max: number): string {
   if (countText(text) <= max) return text;
