@@ -31,7 +31,7 @@ async function executor() {
   const worker = code.workers![0];
   const job = { id: "J1", task: "原任务", args: { project: home }, change: { ...link, limit: "deploy" as const,
     before: { root: home, gitDir: home, commonDir: home, branch: null, head: null, objectFormat: "sha1" as const, hasRemote: false } },
-    progress() {}, finish() {} };
+    log() {}, progress() {}, finish() {} };
   const run = worker.start(job);
   cleanups.push(() => { run.pause!(); rmSync(home, { recursive: true, force: true }); });
   await Bun.sleep(10);
