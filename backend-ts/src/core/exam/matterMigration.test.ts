@@ -41,7 +41,7 @@ for (const old of [false, true]) test(`S0 ${old ? "旧批准库" : "空库"}和�
         const names = db.all("select name from sqlite_master where type='table'").map(row => row.name);
         expect(names).toEqual(expect.arrayContaining(tables));
         for (const table of tables) db.all(`select rowid from ${table}`);
-        expect(db.get("select version from matter_schema")).toEqual({ version: 5 });
+        expect(db.get("select version from matter_schema")).toEqual({ version: 6 });
         if (!i) db.insert("matters", { id: "M1", goal: "DEV sk-pretend-only-9237184334567", updated_at: 1 });
         expect(db.all("select id,goal,rev,last_seq from matters")).toEqual([
           { id: "M1", goal: i < 2 ? "DEV sk-pretend-only-9237184334567" : "DEV [已隐藏]", rev: 1, last_seq: 0 },
@@ -96,7 +96,7 @@ test("从事项库 v1 补齐去重依据，保留不连续的来源编号、原�
           "source_chat_time", "source_actor_time", "source_pending", "source_inbox_reverse", "matters_due", "matter_event_source",
           "matter_pending", "matter_intent_history", "matter_link_reverse", "matter_attempt_owner", "matter_obligation_due", "matter_relation_reverse",
         ]));
-        expect(db.get("select version from matter_schema")).toEqual({ version: 5 });
+        expect(db.get("select version from matter_schema")).toEqual({ version: 6 });
       } finally { db.close(); }
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }

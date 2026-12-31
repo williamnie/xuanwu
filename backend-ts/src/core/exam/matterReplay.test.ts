@@ -499,7 +499,7 @@ for (const sample of scopedSamples()) test(`R14 v4 脱敏恢复：旧 ${sample.k
   db.run("update matter_events set status='processed'");
   db.run("update matters set decided_seq=1");
   restore(dir);
-  expect(db.get("select version from matter_schema")?.version).toBe(5);
+  expect(db.get("select version from matter_schema")?.version).toBe(6);
   expect(db.get("select native_id,ref from source_events")).toEqual({ native_id: "[已隐藏]", ref: "fixture:[已隐藏]" });
   expect(readSourceOffset(db, stream)).toBeNull();
   const mail = db.insert("inbox", { who: "result", name: "fixture", channel: "demo", said_at: 1, received_at: 1, body: "重扫" });
