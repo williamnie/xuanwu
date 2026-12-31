@@ -65,30 +65,67 @@ export class Requester {
   }
 
   /** 过关以后可能隔很久才开工，记下实际交动作时的来源。 */
-  bindTurn(turn: Turn) {
-    const origin = this.incoming(turn) ?? this.one(turn)?.origin;
-    if (origin) this.core.chain.bind(origin, "turn", turn.id);
+  bindTurn(turn: Turn, todo?: number) {
+    const target = this.core.chain.selection(turn, undefined, todo);
+    const origin = target ? (target.personal ? undefined : target.mail) : this.incoming(turn) ?? this.one(turn)?.origin;
+    if (target) {
+      if (!target.personal || turn.from === "feed") this.bindOwner(target, "inbox", target.mail.id);
+      this.bindOwner(target, "turn", turn.id);
+    } else if (origin) this.core.chain.bind(origin, "turn", turn.id);
     else this.bindOwner(this.ownerMatter(turn), "turn", turn.id);
     if (origin && !this.mark("turn:" + turn.id)) this.remember("turn:" + turn.id, String(origin.id), turn.id);
   }
+  forTodo(turn: Turn, sourceId?: number, todo?: number): Turn {
+    if (sourceId === undefined && !todo && turn.trackedSources) {
+      // 先在待办幂等检查前确定原件。同一批同名待办也能分别创建，重复调用仍落在原件上。
+      const pending = this.core.chain.selection(turn, undefined, undefined, true);
+      if (pending?.sources.length === 1) sourceId = pending.sources[0];
+    }
+    if (sourceId === undefined) return turn;
+    if (!Number.isSafeInteger(sourceId) || sourceId < 1 || turn.job || turn.hand || turn.void ||
+      !["other","feed"].includes(turn.from)) throw new Refused("请核对这封来信的原件编号");
+    const selected = this.core.chain.selection(turn, sourceId, todo);
+    if (!selected) throw new Refused("原件和待办对不上，请先核实当前来信与已登记的事项");
+    return { ...turn, todoSource: sourceId };
+  }
   bindTodo(id: number, turn: Turn) {
-    const origin = this.incoming(turn) ?? this.one(turn)?.origin;
-    if (origin) this.core.chain.bind(origin, "todo", id);
+    const target = this.core.chain.selection(turn, turn.todoSource, undefined, true);
+    const origin = target ? (target.personal ? undefined : target.mail) : this.incoming(turn) ?? this.one(turn)?.origin;
+    if (target) {
+      if (!target.personal || turn.from === "feed") this.bindOwner(target, "inbox", target.mail.id);
+      this.bindOwner(target, "todo", id);
+      for (const source of target.sources) turn.trackedSources?.delete(source);
+    } else if (origin) this.core.chain.bind(origin, "todo", id);
     else this.bindOwner(this.ownerMatter(turn), "todo", id);
     if (origin) this.remember("T" + id, String(origin.id), turn.id);
   }
-  bindJob(id: number, from: { turn?: number; requestTurn?: number; priorJob?: string }) {
+  bindJob(id: number, from: { turn?: number; requestTurn?: number; priorJob?: string; todo?: number }) {
     if (!from.turn) return;
     // 主人点名续做、补验时，原任务由交付模块核实会话、版本和目标后传入。
-    const original = this.mark("turn:" + (from.requestTurn ?? from.turn)) ?? (from.priorJob && this.mark(from.priorJob));
-    const mail = this.original(original || undefined);
-    if (mail) this.core.chain.bind(mail, "job", id);
-    else {
-      const related = this.core.store.all<{ mid: string; rev: number }>(`select lower(hex(m.id)) mid,m.rev from matter_links l
-        join matters m on m.id=l.matter_id where l.entity_type='turn' and l.entity_id=? and l.to_rev is null
-        and l.from_rev=m.rev and l.role='owner' and m.state='open'`, String(from.requestTurn ?? from.turn));
-      if (related.length === 1) this.bindOwner(related[0], "job", id);
-    }
+    const turn = from.requestTurn ?? from.turn;
+    const prior = from.priorJob && /^J[1-9]\d*$/.test(from.priorJob) ? from.priorJob : undefined;
+    const original = this.mark("turn:" + turn) ?? (prior && this.mark(prior));
+    const mail = this.original(original);
+    const related = this.core.store.all<{ mid: string; rev: number; matches: number }>(`select distinct lower(hex(m.id)) mid,m.rev,
+      exists(select 1 from matter_links t where t.matter_id=m.id and t.entity_type='todo' and t.entity_id=?
+        and t.role='owner' and t.to_rev is null) matches
+      from matter_links l join matters m on m.id=l.matter_id where l.entity_type=? and l.entity_id=? and l.to_rev is null
+      and l.from_rev=m.rev and l.role='owner' and m.state='open'`, String(from.todo),
+      prior ? "job" : "turn", prior ? prior.slice(1) : String(turn));
+    const matching = from.todo ? related.filter(r => r.matches) : related;
+    if (matching.length === 1) {
+      const target = matching[0];
+      this.bindOwner(target, "job", id);
+      if (mail && from.todo) {
+        const first = this.original(this.mark("T" + from.todo));
+        // 同批里主人自己的承诺没有外部请求人，不借本轮另一件事的收件人。
+        if (!first || first.sender !== mail.sender || first.channel !== mail.channel ||
+            !this.core.chain.sameOrigin(first.id, mail.id)) return;
+        this.remember("J" + id, String(first.id), from.turn);
+        return;
+      }
+    } else if (related.length) return;
+    else if (mail) this.core.chain.bind(mail, "job", id);
     if (original) this.remember("J" + id, original, from.turn);
   }
   accept(job: number) {

@@ -1,6 +1,6 @@
 import type { Core } from "../core.ts";
 import type { Mail } from "../inbox.ts";
-import type { Turn } from "../turn.ts";
+import { Refused, type Turn } from "../turn.ts";
 import type { ChatFact, Evidence, Judgment } from "./contracts.ts";
 import { MATTER_VERSION } from "./contracts.ts";
 import { linkMatter, recordFacts } from "./store.ts";
@@ -59,6 +59,45 @@ export class MatterChain {
     return a.length === 1 && b.length === 1 && a[0].source === b[0].source && a[0].account_key === b[0].account_key
       && a[0].chat_key === b[0].chat_key && a[0].actor_key === b[0].actor_key;
   }
+  /** 不从消息先后或标题猜归属。每次按原件、当前信箱、原账号、有效修订和可读性重核。 */
+  selection(turn: Turn, source?: number, todo?: number, creating = false) {
+    if (turn.job || turn.void || turn.hand || !["other", "feed"].includes(turn.from)) return;
+    const rows = this.db.all(`select distinct s.*,b.inbox_id,lower(hex(m.id)) mid,m.rev,
+        exists(select 1 from matter_links t where t.matter_id=m.id and t.role='owner'
+          and t.entity_type='todo' and t.entity_id=? and t.to_rev is null) matches
+      from source_inbox b join source_events s on b.source_id=s.id
+      join matter_events e on e.source_id=s.id join matters m on m.id=e.matter_id
+      where b.inbox_id in (select value from json_each(?)) and s.kind='chat'
+        and (s.origin='owner' or (s.origin='other' and ?='other'))
+        and e.status!='superseded' and m.state='open'
+        and (exists(select 1 from matter_obligations o where o.matter_id=m.id and o.request_id=s.id)
+          or (s.origin='owner' and s.recipient_key is null and e.status='processed' and m.next_at is not null))`,
+      String(todo), JSON.stringify(turn.mails.map(m => m.id)), turn.from);
+    if (!rows.length) return;
+    let choices = rows.filter(r => (source === undefined || r.id === source) && (todo === undefined || r.matches));
+    if (creating && source === undefined && turn.trackedSources?.size)
+      choices = choices.filter(r => turn.trackedSources!.has(r.id));
+    if (new Set(choices.map(r => r.mid)).size !== 1) {
+      if (!creating && !todo && !turn.step?.startsWith("job_") && source === undefined) return;
+      throw new Refused("请用当前来信的原件编号明确待办，派工请指定对应的 T 编号");
+    }
+    const row = choices[0], mail = turn.mails.find(m => m.id === row.inbox_id)!;
+    const db = this.db, from = db.get<Mail>("select * from inbox where id=?", mail.id);
+    if (!from || from.who !== turn.from || from.who !== mail.who || from.body !== mail.body || from.channel !== mail.channel ||
+      from.sender !== mail.sender || from.key !== mail.key || row.unavailable || readChat(this.core, row).unavailable ||
+      (row.origin === "other" ? !from.sender || row.direction !== "incoming" : row.direction !== "outgoing") ||
+      (row.origin === "owner" && turn.from === "other" && row.recipient_key && !db.get(`select 1 from source_inbox b
+        join source_events s on s.id=b.source_id where b.inbox_id=? and s.kind='chat' and s.origin='other'
+        and s.direction='incoming' and s.unavailable is null and s.actor_key=?`, mail.id, row.recipient_key)) ||
+      db.get(`select 1 from source_events x where x.source=? and x.account_key=? and x.kind='chat' and x.native_id=? and x.id>?`,
+        row.source, row.account_key, row.native_id, row.id) ||
+      db.get(`select 1 from source_inbox b join source_events x on x.id=b.source_id where b.inbox_id=? and x.kind='chat'
+        and (x.source<>? or x.account_key<>? or x.chat_key is not ? or (x.origin=? and x.actor_key<>?))`,
+        mail.id, row.source, row.account_key, row.chat_key, row.origin, row.actor_key))
+      throw new Refused("这条原件与当前来信不符或已失效");
+    return { mid: String(row.mid), rev: Number(row.rev), mail, personal: row.origin === "owner",
+      sources: choices.map(r => r.id as number) };
+  }
   bind(mail: Mail, type: string, entity: number) { this.track(mail, type, entity); }
   context(turn: Turn): string[] {
     if (turn.job || turn.hand || !["other","feed"].includes(turn.from)) return [];
@@ -101,7 +140,14 @@ export class MatterChain {
         }
         return;
       }
-      const id = prior.length ? "matter:v1:" + prior[0].id : "mail:" + mail.id;
+      if (prior.length) {
+        // 已经明确认领某条原件，不再把这一批里的其他原件补写进这个事项。
+        const id = "matter:v1:" + prior[0].id, snap = loadMatter(db, id);
+        for (const [kind, ref] of [["inbox", mail.id], [type, entity]] as const)
+          linkMatter(db, id, { type: kind, entityId: String(ref), role: "owner", fromRev: snap.rev });
+        return;
+      }
+      const id = "mail:" + mail.id;
       const goal = "跟进" + mail.name.slice(0, 48) + "的请求";
       const sources = recordFacts(db, facts, { matter: { id, goal }, inboxIds: [mail.id] });
       const snapshot = loadMatter(db, id);
