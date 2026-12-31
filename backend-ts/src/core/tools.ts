@@ -242,21 +242,29 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       about: O("reply 是 choose 时填：几个字，这是什么事"),
       reply_text: O("reply 是 draft 时必填，别的不填：替主人回他的话，原样发出去，不带说给主人听的"),
       text: O("要说时必填，先说结果和需要他看的事。让他挑时说清各条路的代价和风险，用问句收尾。写好的回话会摆在下面，这里不用再抄一遍。看板延后或略过不写成稿"),
-      when: Type.Optional(oneOf(["now", "next_report", "later", "skip"], "默认 now。看板进展可选 later 在 at 再看、skip 不说；next_report 非看板留到早晚汇报，看板只留到下次巡视再判断")),
+      when: Type.Optional(oneOf(["now", "next_report", "later", "skip"], "默认 now。原请求不必回也不用打扰主人，填 just_fyi 和 skip。看板进展可选 later 在 at 再看、skip 不说；next_report 非看板留到早晚汇报，看板只留到下次巡视再判断")),
       at: O("看板 later 时由你定下次复查时间，YYYY-MM-DD HH:mm，不会定时把原话发出去"),
       issues: reportIds,
     }), (input, turn) => {
       const args = { ...input, text: input.text ?? "" };
       if (turn.from === "owner") throw new Refused("这是主人的回合，把要说的写在最后的回话里就行");
-      const choosing = args.reply === "choose", ready = args.reply === "draft", way = turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : undefined;
-      // 别人提的事，查完有了结果的那一回合也算。
-      const theirs = !!way || (turn.from === "result" && !byOwner(turn));
+      const choosing = args.reply === "choose", ready = args.reply === "draft";
       const board = core.issueReports.applies(turn);
-      const report = board && (!args.reply || args.reply === "just_fyi") && !gate.cardFor(turn);
+      const request = core.requester.one(turn, args.issues);
+      const draft = ready && request ? core.requester.draft(turn, request, args.reply_text ?? "") : undefined;
+      const way = turn.from === "other" ? replyWay(turn, args.reply_text ?? "") : draft;
+      const theirs = !!request || !!way || (turn.from === "result" && !byOwner(turn));
+      const report = board && (!args.reply || args.reply === "just_fyi" || ready && !!request) && !gate.cardFor(turn);
+      if (ready && board && (!report || !request || args.issues && args.issues.length !== 1))
+        throw new Refused("一次只能回一件事，选一张能对上原来信的单。");
+      if (!board && request && args.reply === "just_fyi" && args.when === "skip" && !args.issues && !args.at && !args.reply_text && !args.choices?.length && !gate.cardFor(turn)) {
+        core.requester.decide(turn, request, "无需回话");
+        return did(turn, "不用回对方，这次不打扰主人");
+      }
       if (!report && (args.when === "later" || args.when === "skip" || args.at || args.issues)) throw new Refused("只有看板结果汇报才能选单、延后或略过；要主人操作的现在说");
       if (args.at && args.when !== "later") throw new Refused("指定复查时间要用 when=later");
       if (!args.text.trim() && !(report && args.when && args.when !== "now")) throw new Refused("要写明说给主人的话");
-      if (theirs && !args.reply) throw new Refused("先定接下来怎么走，写上 reply。有几条路就用 choose；回话只有一种合适的说法就用 draft，写进 reply_text");
+      if (theirs && !args.reply && !(report && (args.when === "later" || args.when === "next_report"))) throw new Refused("先定接下来怎么走，写上 reply。有几条路就用 choose；回话只有一种合适的说法就用 draft，写进 reply_text");
       const choices = [...new Set((args.choices ?? []).map(one => one.trim()).filter(Boolean))];
       if (choosing && choices.length < 2) throw new Refused("reply 是 choose，要在 choices 里写两三条路让他点");
       if (!choosing && choices.length) throw new Refused("写了 choices，reply 却不是 choose，主人看不到这几个选项。要让他挑就改成 choose，不是就去掉 choices");
@@ -267,22 +275,26 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (ready && !way) throw new Refused("这一回合不是能直接回的来信。要发给谁，用发消息的工具；这里去掉 reply 再说");
       // 有长期授权的不逼：一交上去就真做了。
       if (args.reply === "wants_action" && (turn.from === "other" || theirs) && !gate.cardFor(turn) && !gate.grantsOf(turn).length) throw new Refused("还没有卡，主人没有东西可点。先把要做的那个动作交上去，会出卡，他点了才做。这段话他还没看到，交完再说一遍：什么事、你查到了什么、什么时候之前");
-      if (report) {
+      if (ready && request && args.when && args.when !== "now") throw new Refused("有草稿就现在给主人确认；想晚些决定就只安排复查。");
+      // 同一事务核实看板、出卡和记下回话决定，任何一步失败都不把半条汇报留给主人。
+      const result = store.tx(() => {
         const decision = args.when === "later" ? future(core, args.at ?? "") : args.when === "next_report" ? core.nextPatrol() : args.when ?? "now";
-        const result = store.tx(() => did(turn, core.issueReports.decide(turn, args.issues, decision, args.text)));
-        core.changed();
-        return result;
-      }
-      // 先交卡：做不成卡的当场退回，主人不会看到一句没有下文的话。
-      const card = ready ? gate.request(way!.action, way!.args, turn).replace(UNSAID, SEEN) : "";
-      // 按钮现在就在他眼前，说明也得现在给。
-      const later = !board && args.when === "next_report" && !ready && !choosing && !gate.cardFor(turn);
-      store.tx(() => {
-        if (choosing) ask(core, turn, args.text, choices, args.about);
-        core.record("proactive", args.text, "主动", turn, later);
+        const later = !board && args.when === "next_report" && !ready && !choosing && !gate.cardFor(turn);
+        if (request && ready) core.requester.bindTurn(turn);
+        let line: string;
+        if (report) line = core.issueReports.decide(turn, ready ? [request!.issue!] : args.issues, decision, args.text);
+        else {
+          if (choosing) ask(core, turn, args.text, choices, args.about);
+          core.record("proactive", args.text, "主动", turn, later);
+          line = core.t("{0}：{1}", core.t(later ? "放进下次汇报" : "告诉主人"), args.text);
+        }
+        const card = ready ? gate.request(way!.action, way!.args, turn, request ?
+          { todo: request.todo, ask: "请确认回给" + request.origin.name + "的内容", reply: draft?.reply } : {}).replace(UNSAID, SEEN) : "";
+        if (request && args.reply && (!report || typeof decision !== "number")) core.requester.decide(turn, request, args.reply);
+        return [did(turn, line), card, choosing ? "他点了哪个会另外来信，这件事先到这里" : ""].filter(Boolean).join("\n");
       });
       core.changed();
-      return [did(turn, t => t("{0}：{1}", t(later ? "放进下次汇报" : "告诉主人"), args.text)), card, choosing ? "他点了哪个会另外来信，这件事先到这里" : ""].filter(Boolean).join("\n");
+      return result;
     }, false),
 
     tool("remember", "记一条以后用得上的事。kind 用 owner 的会一直放在你眼前，只放主人本人的作息、家人、偏好这类；其他用 fact，要用时再搜。主人的偏好只从他本人说的和做的来。跟旧的对不上就用 replace 换掉旧的，别两条都留。", Type.Object({
@@ -346,6 +358,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
     const result = await action.run(args, "", signal, journal.log({ turn: turn.id, job: turn.job }));
     if (action.trace && result.ok && !core.dead) { turn.did.push(action.trace(args, core.t)); journal.add("did", { turn: turn.id, text: action.trace(args) }); }
     if (result.ok && !result.going && !helper) noteReleaseRead(turn, action.name, args.command, result.text);
+    if (result.going && !helper) core.requester.bindTurn(turn);
     return await core.jobs.carryOn(result, { todo: turn.todo, byOwner: byOwner(turn), turn: turn.id, job: turn.job, signal });
   };
   const outside = [...core.actions.values()].filter(action => action.offered?.() !== false && !(helper && (action.mainOnly || action.name.startsWith("job_")))).map((action): ToolDefinition => {
@@ -374,6 +387,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
           if (core.dead || signal?.aborted || turn.void) throw new Refused("已叫停，没派出去");
         }
       } else if (action.waits) saw(action, rest, turn);
+      if (!helper) core.requester.bindTurn(turn);
       return gate.act(action.name, request, turn, { todo: linked, runAt: run_at ? future(core, run_at) : undefined, condition: condition || undefined }, { signal, patient: !!helper, waiting: helper?.waiting });
     }, false);
     return action.deferred ? { ...made, exposure: "deferred" } : made;
@@ -389,8 +403,10 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         const { reviewThread: _thread, ...fields } = request;
         ({ args: request, todo, checkOf } = core.changes.chat.link(turn, fields, todo, "look"));
       }
-      const id = core.jobs.start(worker.name, args.task, { todo, checkOf, byOwner: byOwner(turn), turn: turn.id }, request);
-      const issue = worker.name === "code_look" && core.issueReports.current(turn);
+      core.requester.bindTurn(turn);
+      const prior = checkOf ? core.issueReports.checkedJob(checkOf) : undefined;
+      const id = core.jobs.start(worker.name, args.task, { todo, checkOf, priorJob: prior?.job, byOwner: byOwner(turn), turn: turn.id }, request);
+      const issue = worker.name === "code_look" && (core.issueReports.current(turn) ?? prior?.issue);
       if (issue) journal.add("mark", { text: `issue-review:J${id}`, status: String(issue) });
       return did(turn, t => t("派出去了 J{0}：{1}。做完会另外来信", id, worker.preview?.(given, t) ?? args.task));
     }, false));

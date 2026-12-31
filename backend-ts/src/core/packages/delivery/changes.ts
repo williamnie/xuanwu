@@ -96,7 +96,7 @@ export class Changes {
         return before;
       }
       if (request.source === "chat") this.chat.guard(target, from.todo, request.resume?.jobRef);
-      const id = randomUUID(), attempt = randomUUID(), now = clock.now(), job = core.jobs.reserve("code", original, from);
+      const id = randomUUID(), attempt = randomUUID(), now = clock.now(), job = core.jobs.reserve("code", original, { ...from, priorJob: request.resume?.jobRef });
       store.run("insert into deliveries (delivery_id,source_key,request_json,rev,version,phase,attempt_id,job_id,created_at,updated_at,kind) values (?,?,?,1,1,'preparing',?,?,?,?,'change')",
         id, key, content, attempt, job, now, now);
       store.run("insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,created_at,updated_at) values (?,?,1,?,?,'preparing',?,?)",
@@ -516,7 +516,7 @@ export class Changes {
     if (stop) { this.finalize(row, "blocked", stop); return stop; }
     const result = store.tx(() => {
       if (!this.update(row, "preparing", "验收发现问题，准备让原作者补做")) return undefined;
-      const id = randomUUID(), now = clock.now(), job = this.core.jobs.reserve("code", "补做验收发现的问题", input.from);
+      const id = randomUUID(), now = clock.now(), job = this.core.jobs.reserve("code", "补做验收发现的问题", { ...input.from, priorJob: `J${row.job_id}` });
       const repair: Repair = { author: { jobRef: `J${row.job_id}`, agent: author.agent!, thread: author.thread! }, reason: safe.task };
       store.run("insert into delivery_attempts (attempt_id,delivery_id,rev,node_id,job_ref,state,created_at,updated_at,repair_json) values (?,?,?,?,?,'preparing',?,?,?)",
         id, row.delivery_id, row.rev, input.target.nodeId, `J${job}`, now, now, JSON.stringify(repair));

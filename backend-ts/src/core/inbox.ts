@@ -5,6 +5,7 @@ import type { WatchRecord } from "./followup/watchTypes.ts";
 
 export type Who = "owner" | "other" | "ai" | "self" | "result" | "feed";
 export const issueReview = (mail: Mail) => mail.who === "self" && mail.channel === "看板" && mail.key?.startsWith("issue-report:");
+export const requestReview = (mail: Mail) => !!issueReview(mail) && /^issue-report:\d+:request-/.test(mail.key ?? "");
 export interface Letter {
   who: Who; name: string; channel: string; body: string;
   saidAt?: number; note?: string; todo?: number; followsUp?: boolean; key?: string; files?: Attached[];
@@ -49,7 +50,10 @@ export class Inbox {
     const first = waiting.find(mail => mail.who === "owner") ?? (ownerOnly ? undefined : waiting[0]);
     if (!first) return [];
     // 同时到点的看板复查只叫醒一次，哪些一起说由主脑决定。
-    if (issueReview(first)) return waiting.filter(issueReview);
+    if (issueReview(first)) {
+      // 各有原请求人的单独判断，不能把两个人的回复绑在同一张确认卡上。
+      return requestReview(first) ? [first] : waiting.filter(mail => issueReview(mail) && !requestReview(mail));
+    }
     if (first.who !== "owner" && first.who !== "other" && first.who !== "ai") return [first];
     return waiting.filter(mail => mail.who === first.who && mail.name === first.name && mail.channel === first.channel && mail.sender === first.sender);
   }

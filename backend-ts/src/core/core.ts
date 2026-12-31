@@ -8,6 +8,7 @@ import { Store } from "./db.ts";
 import { Gate, type ReallyAsked } from "./gate.ts";
 import type { Cause, Pending } from "./gateRows.ts";
 import { Inbox, type Letter } from "./inbox.ts";
+import { Requester } from "./requester.ts";
 import { IssueReports } from "./issueReports.ts";
 import { IssueCompletion } from "./issueCompletion.ts";
 import { ToolLog } from "./toolLog.ts";
@@ -81,6 +82,7 @@ export class Core {
   readonly store: Store;
   readonly clock: Clock;
   readonly inbox: Inbox;
+  readonly requester = new Requester(this);
   readonly issueReports = new IssueReports(this);
   readonly issueCompletion = new IssueCompletion(this);
   readonly toolLog = new ToolLog(this);
@@ -202,7 +204,7 @@ export class Core {
     const row = this.gate.row(parseRef(act)?.id ?? 0);
     if (!row || !["started", "done"].includes(row.state)) throw new Error(`派活要凭一个过了关口的动作，${act || "这里"}没有`);
     const cause = JSON.parse(row.cause) as Cause;
-    const from = { todo: row.todo ?? undefined, byOwner: cause.byOwner, turn: cause.turn };
+    const from = { todo: row.todo ?? undefined, byOwner: cause.byOwner, turn: cause.turn, requestTurn: cause.requestTurn };
     if (kind === "code" && this.changes) {
       if (!["job_code", "move_issue"].includes(row.action)) throw new Refused("这次没有可核对的开工单");
       return `J${this.changes.open(task, args, act, from)}`;

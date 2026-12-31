@@ -21,7 +21,7 @@ export interface Request {
   retest?: { source: EffectSource; rev: number; action: number };
   takeover?: { fingerprint: string; actionId: number; session: OriginalSessionGuard; owns?: string[] };
   target: ChangeTarget; args: Record<string, unknown>; issue?: { id: number; rev: number };
-  from: { todo?: number; byOwner: boolean; turn?: number };
+  from: { todo?: number; byOwner: boolean; turn?: number; requestTurn?: number };
 }
 export interface Evidence { id: number; command: string; exitCode: number | null; at: number }
 export interface EditReceipt { ok: boolean; said: string; failure?: JobState["failure"]; agent?: string; thread?: string }

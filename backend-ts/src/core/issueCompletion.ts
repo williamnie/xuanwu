@@ -42,8 +42,10 @@ export class IssueCompletion {
       }
       for (const { issue, note } of list) core.journal.add("mark", { text: `Issue #${issue.id} 结单：${note}` });
       pack.concludeIssues!(list);
+      for (const { issue, note } of list) core.requester.concluded(issue.job, issue.id, note);
     });
     core.changed();
+    queueMicrotask(() => core.loop.kick());
   }
 
   /** 仅主人当轮的明确原话可走这里，模型填写的 note 永远不能代替确认。 */

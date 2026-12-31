@@ -1,4 +1,5 @@
 import type { Row, Store } from "./db.ts";
+import type { Mail } from "./inbox.ts";
 import type { Action } from "./package.ts";
 import { atHour, type Clock, DAY, dayKey, hm, parseTime, stamp } from "./clock.ts";
 import type { Journal } from "./journal.ts";
@@ -13,7 +14,22 @@ export interface Pending extends Row {
 }
 /** 记在动作上的起因：是哪几封信引起的、算不算主人交代的。 */
 export const isDispatch = (name: string) => name === "job_code" || name === "move_issue";
-export interface Cause { /** 旧审批没有这项，不能据此直接发布。 */ dispatch?: "local" | "release"; turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; confirmedBy?: number; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string; deviceId?: string; approvedDevice?: string; /** 放行后的新一轮露面时间戳。 */ releasedAt?: number }
+export interface Cause { /** 旧审批没有这项，不能据此直接发布。 */ dispatch?: "local" | "release"; turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; confirmedBy?: number; requestTurn?: number; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string; deviceId?: string; approvedDevice?: string; /** 放行后的新一轮露面时间戳。 */ releasedAt?: number }
+
+export interface SubmitOptions {
+  todo?: number; runAt?: number; condition?: string;
+  /** 不管表上怎么写都要主人点，写明为什么。 */
+  ask?: string;
+  reply?: { mail: number; version: string };
+}
+
+/** 群里最后一个 @ 主人的不一定是这次的请求人，拉完新消息再对照原请求。 */
+export function changedReply(store: Store, action: Action, spec: string) {
+  const { reply } = JSON.parse(spec) as SubmitOptions;
+  if (!reply) return;
+  const origin = store.get<Mail>("select * from inbox where id=? and who='other'", reply.mail);
+  if (!origin || action.replyContext?.(origin)?.version !== reply.version) return "原请求的对话有变化，请核对后再决定";
+}
 
 /** 既认最先交代的那封信，也认后来放行它的答复。避免同一答复先放行、又重交。 */
 export function sameRequest(row: Pending, turn: number, mails: number[], repeats: boolean) {

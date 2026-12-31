@@ -102,9 +102,11 @@ export class Todos {
       if (old) {
         const revision = old.rev + Number(old.want !== want || old.who !== who || old.state !== state || old.finish_when !== finishWhen);
         this.update(old, fields, revision);
+        if (old.state === "open" && state === "done") core.requester.closed(old.id, revision, turn);
         return this.view(this.row(old.id)!);
       }
       const newId = store.insert("todos", { ...fields, by_owner: byOwner(turn) ? 1 : 0, by_name: turn.name, created_at: now, updated_at: now });
+      if (who === "agent") core.requester.bindTodo(newId, turn);
       intent?.remember(newId);
       const current = this.row(newId)!;
       this.sync(current);
@@ -215,6 +217,7 @@ export class Todos {
         } : { state: "stopped", next_at: null, remind_at: null, report_by: null };
       }
       this.update(old, values, revision);
+      if (values.state === "done") this.core.requester.closed(old.id, revision);
       return this.view(this.row(old.id)!);
     });
   }

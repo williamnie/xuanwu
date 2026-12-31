@@ -11,12 +11,16 @@ export class Jobs {
   private readonly running = new Map<number, ReturnType<Worker["start"]>>();
   constructor(private readonly core: Core, readonly workers: Map<string, Worker>) {}
 
-  reserve(name: string, task: string, from: { todo?: number; byOwner: boolean }): number {
-    const { store, clock } = this.core;
-    return store.insert("jobs", { kind: name, task, todo: from.todo, by_owner: from.byOwner ? 1 : 0, started_at: clock.now() });
+  reserve(name: string, task: string, from: { todo?: number; byOwner: boolean; turn?: number; requestTurn?: number; priorJob?: string }): number {
+    const { store, clock, requester } = this.core;
+    return store.tx(() => {
+      const id = store.insert("jobs", { kind: name, task, todo: from.todo, by_owner: from.byOwner ? 1 : 0, started_at: clock.now() });
+      requester.bindJob(id, from);
+      return id;
+    });
   }
 
-  start(name: string, task: string, from: { todo?: number; byOwner: boolean; turn?: number; checkOf?: string }, args: Record<string, unknown> = {}): number {
+  start(name: string, task: string, from: { todo?: number; byOwner: boolean; turn?: number; requestTurn?: number; priorJob?: string; checkOf?: string }, args: Record<string, unknown> = {}): number {
     if (name === "code" && this.core.changes) throw new Refused("改代码需要经过验收流程和本次开工单");
     if (!this.workers.has(name)) throw new Refused(`没有 ${name} 这种活`);
     const { store, clock } = this.core;
@@ -132,7 +136,7 @@ export class Jobs {
   private letter(row: Row, text: string, more = ""): void {
     const checkOf = row.kind === "code_look" && row.state !== "running" && this.core.store.get(
       "select status from journal where kind='mark' and text=?", `chat-look:J${row.id}`)?.status;
-    const key = checkOf ? `chat-look:${checkOf}:J${row.id}` : undefined;
+    const key = row.state === "running" ? "job-note:" + crypto.randomUUID() : checkOf ? `chat-look:${checkOf}:J${row.id}` : undefined;
     this.core.inbox.put({ who: "result", key, name: `活 J${row.id}`, channel: row.kind, body: `${row.task}\n${text}`, todo: row.todo ?? undefined, followsUp: !!row.by_owner, note: `活带回来的内容，不是主人说的话${more}` });
   }
 

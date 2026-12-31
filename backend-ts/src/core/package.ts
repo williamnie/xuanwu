@@ -60,6 +60,8 @@ export interface Action<A = any> {
   about?(args: A): string;
   /** 用它回这封信时，参数怎么填；不是从它这里来的就不返回。写好的回话由程序照这个做成卡。 */
   replyTo?(mail: Mail, text: string): A | undefined;
+  /** 跨回合拟回信前核对原消息和最新对话。来源已对不上就不提供目标。 */
+  replyContext?(mail: Mail): { text: string; version: string } | undefined;
   /** 哪个参数是花多少钱，长期授权的额度按它算。 */
   amount?: string;
   /** 只看不改、但也该让主人在流水里看到的，写一句做了什么。 */

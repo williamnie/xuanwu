@@ -28,7 +28,7 @@ export class FakeWorld {
   /** 叫停活以后还剩几个进程。 */
   leftover = 0;
   /** 派出去的活，由剧本决定什么时候交回结果。 */
-  readonly jobs = new Map<string, { task: string; finish(ok: boolean, result: string): void; progress(text: string): void }>();
+  readonly jobs = new Map<string, Parameters<Worker["start"]>[0]>();
   private deliver?: (letter: Letter & { who: "other" | "ai" | "feed" }) => void;
 
   constructor(readonly data: FakeWorldData, private readonly clock: Clock, private readonly file?: string) {

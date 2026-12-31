@@ -1,6 +1,6 @@
 import type { Core } from "./core.ts";
 import { stamp } from "./clock.ts";
-import { issueReview, type Mail } from "./inbox.ts";
+import { issueReview, requestReview, type Mail } from "./inbox.ts";
 import { Refused, type Turn } from "./turn.ts";
 import { subjectVersion } from "./subjects.ts";
 import { STATUS, type Issue } from "./packages/issues/book.ts";
@@ -25,7 +25,7 @@ export class IssueReports {
   // 只从程序留的编号认任务，不从代码助手写的正文里猜。
   private source(mail: Mail) {
     if (mail.who !== "result") return;
-    const { store, changes, effects } = this.core;
+    const { store, changes } = this.core;
     const job = /^活 (J\d+)$/.exec(mail.name)?.[1];
     if (job && mail.channel === "code") {
       return changes?.forJob(Number(job.slice(1)))?.issue?.id ?? this.find(job)?.id;
@@ -34,13 +34,32 @@ export class IssueReports {
       const saved = store.get("select status from journal where kind='mark' and text=?", "issue-review:" + job);
       if (saved) return Number(saved.status);
     }
+    const id = this.effectJob(mail);
+    return id && (changes?.forJob(id)?.issue?.id ?? this.find("J" + id)?.id);
+  }
+
+  checkedJob(attempt: string) {
+    const row = this.core.store.get("select job_id from deliveries where kind='change' and attempt_id=?", attempt);
+    if (!row) return;
+    const job = "J" + row.job_id;
+    return { job, issue: this.find(job)?.id };
+  }
+
+  effectJob(mail: Mail): number | undefined {
+    const { store, changes, effects } = this.core;
     if (!changes || mail.channel !== "程序") return;
     const effect = /^effect:([^:]+):final$/.exec(mail.key ?? "")?.[1];
     const held = /^effect-held:(.+)$/.exec(mail.key ?? "")?.[1];
     const row = effect && effects ? store.get("select delivery_id from delivery_effects where effect_id=?", effect)
       : held ? store.get("select delivery_id from delivery_candidates where candidate_id=?", held) : undefined;
-    const id = row && changes.currentJob(row.delivery_id);
-    return id && (changes.forJob(id)?.issue?.id ?? this.find("J" + id)?.id);
+    return row && changes.currentJob(row.delivery_id);
+  }
+
+  due(turn: Turn) { return [...new Set(turn.mails.map(scheduledId).filter((id): id is number => !!id))]; }
+
+  jobOf(id: number) {
+    const issue = this.find(id);
+    if (issue?.job && !["triage", "queued", "cancelled"].includes(issue.status)) return Number(issue.job.slice(1));
   }
 
   current(turn: Turn): number | undefined {
@@ -60,7 +79,9 @@ export class IssueReports {
     const current = this.current(turn);
     if (current) ids.add(current);
     if (current || turn.mails.some(issueReview)) {
-      for (const mail of this.pending()) ids.add(scheduledId(mail)!);
+      for (const mail of this.pending()) {
+        if (!requestReview(mail) || turn.mails.some(one => one.id === mail.id)) ids.add(scheduledId(mail)!);
+      }
     }
     return ids;
   }
@@ -73,7 +94,7 @@ export class IssueReports {
     // 只有下一次请求模型时，核对结果才进入它的上下文。同批工具调用里写好的话还没看过结果。
     this.awaiting.delete(turn);
     const current = this.current(turn);
-    const rows = this.pending().map(mail => {
+    const rows = this.pending().filter(mail => !requestReview(mail) || turn.mails.some(one => one.id === mail.id)).map(mail => {
       const id = scheduledId(mail)!, one = this.find(id);
       const info = one ? `${one.project}｜${one.title}｜${STATUS[one.status]}` : "看板暂时不可用";
       return `Issue #${id} ${info}（${stamp(mail.said_at)} 再看）`;
@@ -82,13 +103,13 @@ export class IssueReports {
       "【看板汇报】先处理验收。结合时间、主人习惯、最近说过什么、是否正在等和其他任务进度，自行判断何时说、哪几件合在一起、哪些不用说。夜里普通进展可以等白天。复查时间不是发送时间。",
       ...(current ? [`本次回信：Issue #${current}${this.decided(turn, current) ? "（已安排过，不要重复）" : ""}`] : []),
       ...rows,
-      "要说时先 check_issue_reports 查选中的单，读完结果再单独调用 tell_owner，用同一组 issues 写一句自然的结果。要再等就 when=later 加 at；不说就 skip 或安静结束。到点未再安排的就此结束。真正要主人点头或选择的仍用原来的操作。",
+      "要说时先 check_issue_reports 查选中的单，读完结果再单独调用 tell_owner，用同一组 issues 写一句自然的结果。要再等就 when=later 加 at；不说就 skip。别人委托的事也要判断是否回话，拟稿时只带对应的一单。到点未再安排的就此结束。真正要主人点头或选择的仍用原来的操作。",
     ];
   }
 
   private select(turn: Turn, given?: number[]) {
     const current = this.current(turn);
-    const due = turn.mails.map(scheduledId).filter((id): id is number => !!id);
+    const due = this.due(turn);
     const ids = [...new Set(given ?? (current ? [current] : due))];
     const available = this.available(turn);
     if (!ids.length || ids.some(id => !available.has(id) || this.decided(turn, id))) throw new Refused("只能选这次的看板任务或还没汇报的单，已处理的不再重复");
@@ -136,9 +157,14 @@ export class IssueReports {
     }
   }
 
+  deferred(id: number) {
+    return !!this.core.store.get("select 1 from inbox where state='scheduled' and key like ?", `issue-report:${id}:%`);
+  }
   private schedule(id: number, at: number) {
+    const job = this.jobOf(id);
+    const separate = job && this.core.requester.hasJob(job);
     const mail = this.core.inbox.put({ who: "self", name: "复查看板", channel: "看板", saidAt: at,
-      key: `issue-report:${id}:${crypto.randomUUID()}`, body: `再看 Issue #${id}。按现在的情况决定，不必一定发消息。` })!;
+      key: `issue-report:${id}:${separate ? "request-" : ""}${crypto.randomUUID()}`, body: `再看 Issue #${id}。按现在的情况决定，不必一定发消息。` })!;
     this.core.store.run("update inbox set state='scheduled' where id=?", mail);
   }
 
