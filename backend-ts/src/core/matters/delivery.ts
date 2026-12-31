@@ -108,6 +108,7 @@ export function bindDraft(core: Core, plan: Plan | undefined, turn: Turn, action
 
 /** 只消费有原始绑定的动作。重启、重复 tick 和迟到回执都只更新原责任，绝不发起发送。 */
 export function reconcileDrafts(core: Core) {
+  if (core.dead) return;
   const db = core.store;
   const rows = db.all(`select g.id,g.action,g.args,g.print,g.created_at,g.updated_at,g.state,s.ref,s.plan,s.fingerprint,o.rev,o.seq,o.state pending
     from matter_outbox o join matter_sends s on s.ref=o.ref join grants g on s.grant_id=g.id

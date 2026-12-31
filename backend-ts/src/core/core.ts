@@ -346,8 +346,8 @@ export class Core {
     this.issueReports.tick(now);
     if (now >= atHour(now, TIDY_HOUR)) this.tidy();
     this.gate.tick();
-    reconcileDrafts(this);
     if (this.dead) return;
+    reconcileDrafts(this);
     this.snoozes.tick();
     this.sessionTasks?.tick();
     this.takeovers?.tick();

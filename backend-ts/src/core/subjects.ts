@@ -73,6 +73,11 @@ export function projectSubjects(reviews: Review[], facts: SubjectFact[] = [], pr
 export function subjectProjection(core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = [], project?: number | null) {
   const { active, later, hiddenCards, dismissible } = core.snoozes.project(collectSubjectFacts(core, asks, subjectVersion));
   for (const row of core.gate.open()) if (unsaid(core, row)) hiddenCards.add(`A${row.id}`);
-  return { snapshot: projectSubjects(core.delivery?.list() ?? [], active, project), later, hiddenCards, dismissible };
+  const snapshot = projectSubjects(core.delivery?.list() ?? [], active, project);
+  // 多端收起、接手、迟到确认均会使旧列表失效。这个刷新版本不参与批准。
+  const unknown = core.store.all(`select g.id,coalesce(d.rev,0) revision from grants g left join unknown_dispositions d
+    on g.id=d.action_id where g.state='unclear' order by g.id`);
+  if (unknown.length) snapshot.snapshotVersion = subjectVersion([snapshot.snapshotVersion, unknown]);
+  return { snapshot, later, hiddenCards, dismissible };
 }
 export const subjectsOf = (core: Core, asks: Array<Pick<Ask, "ref" | "text"> & { at?: number }> = []): AppSubjects => subjectProjection(core, asks).snapshot;
