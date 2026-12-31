@@ -75,7 +75,7 @@ test("R55 仅在影子库回放明确开放的来源，重放同一页不新增�
   const home = fixture(), before = hash(home);
   const stream = { source: "example", accountKey: "me", objectKey: "chat" };
   const page: SourceBatch = { ...stream, v: 1, next: { ...stream, coveredThrough: 2, cursor: "2", gap: null },
-    messages: [{ kind: "chat", nativeId: "a", revision: "1", visibility: "allowed", chatKey: "chat", actorKey: "me",
+    messages: [{ nativeId: "a", revision: "1", visibility: "allowed", chatKey: "chat", actorKey: "me",
       recipientKey: "other", occurredAt: 1, receivedAt: 2, origin: "owner", direction: "outgoing", ref: "e", text: "私密资料" }] };
   expect(inspectRecovery(home, { stream, pages: [page,page] }).newEvents).toBe(1);
   expect(inspectRecovery(home).newEvents).toBe(0);
@@ -150,4 +150,33 @@ test("R54 外部回执先落盘、旧动作状态滞后时不能把已核实结�
   expect(b.state(1)).toBe("done");
   expect(b.world.effects()).toHaveLength(1);
   expect(b.core.store.all("select * from journal where kind='unclear' and action=1")).toHaveLength(0);
+});
+
+test("R54 未核对完的倒数在停机期间已过期，不能续期成一张可批准的卡", async () => {
+  b = await bench();
+  const { core } = b;
+  core.gate.request("send_message", { to: "小林", text: "收到" }, await b.turn("owner", "给小林发：收到"));
+  core.store.run("update grants set asked=null where id=1");
+  const expiry = core.gate.row(1).latest_at;
+  b.end();
+  await b.reboot(3600);
+  expect(b.state(1)).toBe("late");
+  expect(b.core.gate.row(1).latest_at).toBe(expiry);
+  expect(b.core.gate.approve(1)).toBe(false);
+  expect(b.world.effects()).toHaveLength(0);
+});
+
+test("R55 已落在 WAL 的新回执能核实，演练不打开源库或触碰其共享内存", async () => {
+  const home = fixture(), db = new Database(join(home, "xuanwu.db"));
+  try {
+    db.run("pragma journal_mode=wal; pragma wal_autocheckpoint=0");
+    db.run("insert into journal(kind,at,action,text) values('start',3,7,'')");
+    db.run("insert into journal(kind,at,action,status,text) values('receipt',4,7,'done','私密回执')");
+    const before = hash(home);
+    const run = cli("--dir", home);
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout.toString()).not.toContain("私密回执");
+    expect(JSON.parse(run.stdout.toString()).unknownActions).toEqual([6]);
+    expect(hash(home)).toEqual(before);
+  } finally { db.close(); }
 });
