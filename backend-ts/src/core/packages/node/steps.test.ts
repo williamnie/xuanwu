@@ -55,7 +55,7 @@ async function open() {
 test("每次派活各列一条；点开去做它的那台拿；那台没连着、不是这张单的都说清楚", async () => {
   const { pack, detail, steps } = await open();
   expect((pack.page!.view() as Board).issues.map(one => one.job)).toEqual(["J1", "J2"]);
-  expect(detail(2).runs).toEqual([{ job: "J2", at: expect.any(Number) as number, state: "done" }]);
+  expect(detail(2).runs).toEqual([{ job: "J2", role: "author", at: expect.any(Number) as number, state: "done" }]);
   expect((await steps("run?issue=1&job=J1")).steps.map(one => one.text)).toEqual(["在 这台 做的"]);
   expect((await steps("run?issue=2&job=J2")).steps.map(one => one.text)).toEqual(["在 另一台 做的"]);
   await expect(steps("run?issue=1&job=J2")).rejects.toThrow("不是");

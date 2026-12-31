@@ -109,6 +109,7 @@ test("https 只借主人登录用的那一项，改写地址的设置不带", as
   const run = (address: string) => ownerCredentials(address, dir);
   expect(await run("https://code.example.invalid/me/repo.git")).toEqual(["-c", "credential.helper=", "-c", "credential.helper=!fake-login get"]);
   expect(await run("https://other.example.invalid/me/repo.git")).toEqual(["-c", "credential.helper=", "-c", "credential.helper=store"]);
-  rmSync(join(dir, ".gitconfig"));
+  // 显式清空模拟账号继承的 helper，避免删掉配置后又读到系统默认值。
+  writeFileSync(join(dir, ".gitconfig"), "[credential]\n\thelper =\n");
   expect(await run("https://code.example.invalid/me/repo.git")).toEqual(["-c", "credential.helper="]);
 });

@@ -19,7 +19,8 @@ const raw = (args: string[], input?: string) => {
 };
 const git = (...args: string[]) => raw(args).toString().trim();
 const indexSize = () => raw(["ls-files", "--stage", "-z"]).length;
-const deep = ["a", "b", "c", "d"].map(one => one.repeat(200)).join("/");
+// 给 macOS 的临时目录前缀和最长 220 字节的文件名留空间。总字节数仍由 fill 精确补齐。
+const deep = ["a", "b", "c"].map(one => one.repeat(160)).join("/");
 
 /** 用很长的路径凑出刚好这么大的清单，文件都是真的。 */
 function fill(size: number): string[] {
