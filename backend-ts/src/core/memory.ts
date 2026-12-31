@@ -1,6 +1,7 @@
 import type { Clock } from "./clock.ts";
 import { DAY } from "./clock.ts";
 import type { Store } from "./db.ts";
+import { saveBasis, type MemoryBasis } from "./knowledge/provenance.ts";
 import habitsDraft from "./habits.md" with { type: "text" };
 import { Refused } from "./turn.ts";
 
@@ -17,17 +18,31 @@ export class Memory {
   list(kind: "owner" | "fact", limit = 500): Remembered[] {
     return this.store.all("select * from memory where kind=? order by id desc limit ?", kind, limit) as never;
   }
-  save(kind: "owner" | "fact", text: string, source: string, replace: number[] = []): number {
+  save(kind: "owner" | "fact", text: string, source: string, replace: number[] = [], basis?: MemoryBasis): number {
     for (const id of replace) this.row(id);
     if (kind === "owner" && this.list(kind).filter(row => !replace.includes(row.id)).length >= PAGE) throw new Refused(`关于主人的那页满了（${PAGE} 条），先把相近的合成一条，或者记成 fact`);
-    for (const id of replace) this.store.run("delete from memory where id=?", id);
-    return this.store.insert("memory", { kind, text: text.trim(), source, at: this.clock.now() });
+    return this.store.tx(() => {
+      const at = this.clock.now();
+      for (const id of replace) this.store.run("delete from memory where id=?", id);
+      const id = this.store.insert("memory", { kind, text: text.trim(), source, at });
+      if (basis || replace.length) saveBasis(this.store, id, at, basis ?? { category: "inference" }, replace);
+      return id;
+    });
   }
-  edit(ref: string, text: string): void { this.store.run("update memory set text=?, source=?, at=? where id=?", text.trim(), "主人改的", this.clock.now(), this.row(idOf(ref)).id); }
+  edit(ref: string, text: string): void {
+    this.store.tx(() => {
+      const at = this.clock.now(), id = this.row(idOf(ref)).id;
+      this.store.run("update memory set text=?, source=?, at=? where id=?", text.trim(), "主人改的", at, id);
+      saveBasis(this.store, id, at, { category: "preference" });
+    });
+  }
   drop(ref: string, byOwner: boolean): string {
     const row = this.row(idOf(ref));
-    if (byOwner) this.store.run("update memory set kind='gone', at=? where id=?", this.clock.now(), row.id);
-    else this.store.run("delete from memory where id=?", row.id);
+    this.store.tx(() => {
+      if (byOwner) this.store.run("update memory set kind='gone', at=? where id=?", this.clock.now(), row.id);
+      else this.store.run("delete from memory where id=?", row.id);
+      this.store.run("delete from memory_basis where memory_id=?", row.id);
+    });
     return row.text;
   }
   /** 主人刚删掉的。 */

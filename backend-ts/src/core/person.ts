@@ -1,5 +1,6 @@
 import type { Core } from "./core.ts";
 import { fromGmail, type Turn } from "./turn.ts";
+import { trustedMail, visibleMemory } from "./knowledge/provenance.ts";
 import { todoLine } from "./view.ts";
 
 const FACTS = 5, TODOS = 5;
@@ -18,13 +19,14 @@ export function namesOf(name: string): (text: string) => boolean {
 
 /** 来信的是谁：各个插件知道的、记过的、跟他没办完的。只摆事实，怎么用由它判断。 */
 export function personLines(core: Core, turn: Turn): string[] {
-  const mail = turn.from === "other" ? turn.mails.find(one => one.who === "other" && one.sender) : undefined;
+  const mail = turn.from === "other" ? trustedMail(core, turn).find(one => one.who === "other" && one.sender) : undefined;
   // 邮件的发件人名字谁都能写，不拿来对人。
   if (!mail || fromGmail(mail)) return [];
-  const named = namesOf(mail.name);
+  const duplicate = core.store.get("select 1 from inbox where who='other' and name=? and channel=? and sender is not null and sender<>? limit 1", mail.name, mail.channel, mail.sender!);
+  const named = duplicate ? () => false : namesOf(mail.name);
   const rows = [
     ...core.packages.flatMap(pack => pack.person?.({ sender: mail.sender!, named }) ?? []),
-    ...core.memory.list("fact").filter(row => named(row.text)).slice(0, FACTS).map(row => `你记过的 M${row.id}：${clip(row.text, 200)}`),
+    ...core.memory.list("fact").filter(row => named(row.text) && visibleMemory(core.store, row, mail)).slice(0, FACTS).map(row => `按名字找到的线索，身份待核实 M${row.id}：${clip(row.text, 200)}`),
     ...core.store.all("select * from todos where state='open' order by updated_at desc")
       .filter(row => [row.by_name, row.title, row.want, row.known, row.next_text].some(text => typeof text === "string" && named(text)))
       .slice(0, TODOS).map(row => `没办完的 ${clip(todoLine(core, row, false), 200)}`),
