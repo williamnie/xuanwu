@@ -4,7 +4,7 @@ import { fauxBrain } from "../exam/faux.ts";
 import { rig, type Rig } from "../exam/sim.ts";
 import { usageFrom } from "../usage.ts";
 import { sizeOf } from "./budget.ts";
-import { materialOf, timing, wrongWith } from "./compaction.ts";
+import { materialOf, memoOf, timing, wrongWith } from "./compaction.ts";
 import type { Item } from "./projection.ts";
 import { countText } from "./tokens.ts";
 
@@ -213,6 +213,16 @@ test("R41 材料去掉密钥、截短长结果，装不下先丢最早的", () =
   expect(countText(some)).toBeLessThanOrEqual(250);
   expect(some).toContain("read_log");
   expect(some).not.toContain("来信 #1");
+});
+
+test("R46 附在整理稿后面的主人原话，忘掉的那句不带", async () => {
+  const x = await start();
+  await x.talk("暗号是青竹");
+  await x.talk("明天看房");
+  x.core().memory.gone = () => ["青竹"];
+  const memo = memoOf(x.core(), good);
+  expect(memo).toContain("主人说过：明天看房");
+  expect(memo).not.toContain("青竹");
 });
 
 test("R41 整理稿逐条核对", () => {
