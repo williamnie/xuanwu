@@ -53,6 +53,9 @@ beforeEach(async () => {
   book.log(1, "程序", "把验收问题交回原来的会话，J120");
   book.log(1, "主人", "派出去了，J122");
   book.log(1, "程序", "核实了 J122 的文字描述");
+  // 恢复错位的旧历史即使像程序写的一样，也不能转移一条受管派单。
+  book.log(2, "程序", "派出去了，J120");
+  book.log(2, "程序", "派出去了，J121");
 });
 
 afterEach(() => {
@@ -75,6 +78,7 @@ test("评审和补做过程按可信归属读取，拒绝其他卡、跨版本�
   await expect(read("J121")).resolves.toMatchObject({ steps: [{ text: "实际过程" }] });
   await expect(read("J120")).resolves.toBeDefined();
   await expect(read("J121", 2)).rejects.toThrow();
+  await expect(read("J120", 2)).rejects.toThrow();
   await expect(read("J122")).rejects.toThrow();
   expect(calls).toEqual(["J121", "J120"]);
 });
@@ -85,4 +89,19 @@ test("原单改版或重新排队后仅保留历史，不把旧验收贴在新�
   expect(detail().runs.map(r => r.job)).toContain("J121");
   book.set(1, { rev: 1, status: "queued", act: "A2", result: "" });
   expect(detail().result).toBe("");
+});
+
+test("已验收卡只允许主人放行，复核中的重复操作不能打断当前任务", async () => {
+  const stage = (phase: string) => b.core.store.run("update deliveries set phase=? where delivery_id='change-1'", phase);
+  stage("reviewing");
+  expect(detail().issue).toMatchObject({ reviewState: "reviewing" });
+  await expect(issues.page!.press({ act: "move", issues: [1], to: "queued" })).rejects.toThrow();
+  stage("accepted");
+  expect(detail().issue).toMatchObject({ status: "needs_user", reviewState: "accepted" });
+  const action = issues.actions.find(a => a.name === "move_issue")!;
+  expect(await action.run({ issues: [1], to: "done", note: "复核完成" }, "")).toMatchObject({ ok: false });
+  expect(detail().issue.status).toBe("needs_user");
+  await issues.page!.press({ act: "move", issues: [1], to: "done" });
+  expect(detail().issue).toMatchObject({ status: "done", note: expect.stringContaining("放行") });
+  expect(detail().issue.note).not.toContain("没另外验");
 });
