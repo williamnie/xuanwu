@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bench, type Bench } from "../../exam/bench.ts";
+import { reportFacts } from "../delivery/reportFacts.ts";
 import { Book } from "./book.ts";
 import { issuesPackage, type BoardDetail } from "./issues.ts";
 
@@ -121,6 +122,7 @@ for (const job of ["J120", "J121"]) test(`R27 已验收后 ${job} 原回执缺�
   book.set(1, { note: "技术复核通过，待放行" });
   expect(detail().issue.reviewState).toBe("accepted");
   b.core.store.run("update delivery_attempts set receipt_json=null where job_ref=?", job);
+  expect(await reportFacts(b.core, "J120")).not.toContain("通过");
   expect(detail().issue.reviewState).not.toBe("accepted");
   expect(detail().issue.note).not.toContain("通过");
   expect(detail().result).not.toContain("技术验收通过");
