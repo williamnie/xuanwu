@@ -1,4 +1,5 @@
 export { handing } from "./context/catalogue.ts";
+import { assertEngineeringScope } from "./matters/engineeringScope.ts";
 import { bindDraft, prepareDraft } from "./matters/delivery.ts";
 import { assertStopScope, sameRequesterTodo } from "./authority.ts";
 import { checkQuestion, bindQuestion, ownerChoiceKey } from "./ownerDecision.ts";
@@ -410,6 +411,7 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
         return look(action, given, turn, signal);
       }
       let linked = todo ? idOf(todo, "T") : turn.todo, request = rest;
+      if (action.name === "job_code") assertEngineeringScope(core, turn, rest, linked);
       if (action.name === "job_code" && core.changes) {
         const chat = core.changes.chat;
         ({ args: request, todo: linked } = chat.link(turn, rest, linked, run_at || condition ? "later" : "now"));
