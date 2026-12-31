@@ -283,3 +283,97 @@ test("验收信迟到时沿派单记录找到重新开工的那张单，不拿�
   expect(await checked()).toContain("看板：在做");
   expect(talk()).toEqual([]);
 });
+
+function lastStatus() {
+  return lab.bench.core.store.get("select r.status from tool_results r join journal j on j.id=r.call_id where j.status='tell_owner' order by j.id desc limit 1")?.status;
+}
+const notify = (text: string) => lab.use("tell_owner", { reply: "just_fyi", text });
+
+test("R25 一次过期只重核，持续变更或没有权限仍明确失败", async () => {
+  await prepare();
+  await finish(1);
+  await checked();
+  await lab.drag([1], "triage");
+  expect(await notify("上一轮完成")).toContain("已重核");
+  expect(lastStatus()).toBe("skipped");
+  expect(talk()).toHaveLength(0);
+  await lab.use("tell_owner", { issues: [2], reply: "just_fyi", text: "另一张卡" });
+  expect(lastStatus()).toBe("failed");
+  const pack = lab.pack(), original = pack.reportIssue!;
+  let n = 0;
+  pack.reportIssue = ref => {
+    const row = original(ref);
+    return row && { ...row, updated: row.updated + ++n };
+  };
+  expect(await lab.use("check_issue_reports", {})).toContain("没做");
+  expect(n).toBeGreaterThanOrEqual(4);
+  expect(talk()).toHaveLength(0);
+});
+
+test("R25 同版结果刷新时间和重复回信都不重报，实际状态变化仍可更正", async () => {
+  await prepare();
+  const first = await finish(1);
+  await checked();
+  await notify("已完成");
+  const pack = lab.pack(), original = pack.reportIssue!;
+  pack.reportIssue = ref => {
+    const row = original(ref);
+    return row && { ...row, updated: row.updated + 100 };
+  };
+  const turn = await lab.bench.turn("result", "同一版又来了", { name: "活 J1", followsUp: true });
+  turn.channel = turn.mails[0].channel = first.channel;
+  await checked();
+  await notify("换个说法又报了");
+  expect(talk().map(m => m.text)).toEqual(["已完成"]);
+  expect(lastStatus()).toBe("skipped");
+  await lab.drag([1], "triage");
+  await checked();
+  await notify("已改回待定");
+  expect(talk().map(m => m.text)).toEqual(["已完成", "已改回待定"]);
+});
+
+test("R22/R33 活还在做只更新原卡，他人不能代订阅，主人明确订阅后可取消", async () => {
+  await prepare();
+  const b = lab.bench;
+  async function progress(n: number) {
+    const turn = await b.turn("result", "正在补做", { name: "活 J1", followsUp: true });
+    turn.channel = turn.mails[0].channel = "code";
+    await checked();
+    await notify("第" + n + "轮");
+  }
+  await b.turn("other", "Issue #1 每轮都汇报");
+  await progress(1);
+  expect(talk()).toHaveLength(0);
+  await b.turn("owner", "Issue #1 每轮都汇报");
+  await progress(2);
+  expect(talk().map(m => m.text)).toEqual(["第2轮"]);
+  await b.turn("owner", "不再汇报 Issue #1 进度");
+  await progress(3);
+  expect(talk()).toHaveLength(1);
+});
+
+test("R33 同一批次只在全部完成后汇报一次", async () => {
+  await prepare(3);
+  for (const id of [1, 2]) {
+    await finish(id);
+    await checked();
+    await notify("完成了第" + id + "个");
+    expect(talk()).toHaveLength(0);
+  }
+  await finish(3);
+  const report = await checked();
+  for (const id of [1, 2, 3]) expect(report).toContain("Issue #" + id);
+  await notify("同批三件全部完成");
+  expect(talk().map(m => m.text)).toEqual(["同批三件全部完成"]);
+});
+
+test("R26 只有当前原卡可以关联选择，另一卡或旧轮次均不可代答", async () => {
+  await prepare(2);
+  const t = await finish(1), { issueReports } = lab.bench.core;
+  expect(issueReports.question(t, [1])).toMatchObject({ id: 1, rev: 1 });
+  expect(() => issueReports.question(t, [2])).toThrow();
+  expect(() => issueReports.question(t, [1, 2])).toThrow();
+  await lab.drag([1], "triage");
+  await lab.drag([1], "queued");
+  expect(() => issueReports.question(t, [1])).toThrow();
+});
