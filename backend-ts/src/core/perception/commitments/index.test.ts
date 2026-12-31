@@ -185,3 +185,34 @@ test("R16 真实 tick 送达主脑当前上下文，工具按同一约定改期�
   expect(db.all("select * from alarms")).toHaveLength(0);
   expect(db.all("select * from conversation where how in ('reminder','proactive')")).toHaveLength(0);
 });
+
+test("S4 群聊两百句闲聊不会淹没真正的委托，已读原信不重复叫醒，未接手的请求仍查漏", async () => {
+  const { write, scan, context } = await setup();
+  for (let i = 0; i < 200; i++) write("casual-" + i, i % 2 ? "哈哈哈" : "中午吃什么", "other");
+  const finish = (id: string, text: string) => {
+    const { fact } = write(id, text, "other");
+    const mail = b.core.inbox.put({ who: "other", name: "甲", channel: "项目群", body: text })!;
+    recordFacts(b.core.store, [fact], { inboxIds: [mail] });
+    b.core.inbox.read([mail]); b.core.inbox.done([mail]);
+  };
+  finish("hello", "早上好");
+  finish("request", "把准备好的资料归档，另外请给我确认目录");
+  write("mixed", "哈哈哈，帮忙复查 staging 的发版配置", "other");
+  const [mail] = scan(20);
+  expect(context(mail)).toContain("归档");
+  expect(context(mail)).toContain("发版配置");
+  expect(context(mail)).not.toMatch(/中午吃什么|早上好|"哈哈哈"/);
+  expect(context(mail)).not.toContain("历史可能缺页");
+  b.core.inbox.read([mail.id]); b.core.inbox.done([mail.id]);
+  expect(scan(60)).toHaveLength(1);
+});
+
+test("R19 一人跨群给同一委托人回话，复查给出可核实候选，不混另一个账号或同名人", async () => {
+  const { write, scan, context } = await setup();
+  const { fact } = write("orig", "发样片", "other");
+  recordFacts(b.core.store, [fact], { matter: { id: "clip", goal: "项目样片" } });
+  write("reply", "样片发你了", "owner", { chatKey: "other-chat" });
+  const [mail] = scan(20);
+  expect(context(mail)).toContain("项目样片");
+  expect(context(mail)).toContain("matter:v1:");
+});

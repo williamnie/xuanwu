@@ -305,3 +305,32 @@ test("同一条先翻到的历史缺账号，正式收信以核实过的发送�
   await until(() => !!rig.core.store.get("select 1 from inbox where body=?", q.content));
   expect(rig.core.store.get("select name, sender from inbox where body=?", q.content)).toEqual({ name: "小陈", sender: "feishu-user:ou_chen" });
 });
+
+test("R19 已有会话飞书断线，原账号的完整游标跨过断点后才能释放缺页", async () => {
+  messages("direct", said("om_before", "断线前"));
+  b = await bench(clock => ({ packages: [pack(clock)] }));
+  const db = b.core.store;
+  const state = () => db.get("select gap from source_offsets where source='feishu-user' and object_key='oc_chen'");
+  await until(() => !!db.get("select 1 from inbox where body='断线前'"));
+  flag("offline");
+  await until(() => !!state()?.gap);
+  messages("direct", said("om_after", "补采回来"));
+  rmSync(at("offline"));
+  await until(() => !!db.get("select 1 from inbox where body='补采回来'"));
+  expect(state()).toEqual({ gap: null });
+  expect(read("lookups")).toBe("");
+});
+
+test("R03/16 飞书首次本人主动单聊须有真人标记，群提及只认平台 ID", async () => {
+  messages("direct", { ...said("om_first", "明早给你", false, true), chat_partner: { open_id: "ou_chen", sender_type: "user" } });
+  messages("group", { ...said("om_at", "@小陈 已发送报告", true, true), mentions: [{ id: { open_id: "ou_chen" } }] },
+    said("om_name", "@小陈 今天见", true, true));
+  b = await bench(clock => ({ packages: [pack(clock)] }));
+  const db = b.core.store;
+  await until(() => !!db.get("select 1 from source_events where native_id='om_name'"));
+  expect(db.all("select native_id,recipient_key from source_events order by native_id")).toEqual([
+    { native_id: "om_at", recipient_key: "ou_chen" }, { native_id: "om_first", recipient_key: "ou_chen" },
+    { native_id: "om_name", recipient_key: null },
+  ]);
+  await until(() => !!db.get("select 1 from inbox where who='feed' and body like '%明早给你%'"));
+});
