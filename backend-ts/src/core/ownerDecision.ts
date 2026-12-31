@@ -19,12 +19,29 @@ function read(core: Core, todo: number, revision: number): Binding | undefined {
 
 /** 展示只读已绑定的关系。不能用问题文字、同名项目或最近一条会话猜卡号。 */
 export function boundIssue(core: Core, todo: number, questionRev: number) {
-  return read(core, todo, questionRev)?.issue?.id;
+  const saved = read(core, todo, questionRev);
+  return saved?.issue && !outdated(core, saved) ? saved.issue.id : undefined;
+}
+
+function outdated(core: Core, saved: Binding) {
+  if (!saved.issue) return false;
+  try {
+    return currentBasis(core, saved.issue, true) !== saved.basis;
+  } catch (error) {
+    if (error instanceof Refused) return true;
+    throw error;
+  }
+}
+
+export function isStaleQuestion(core: Core, todo: number, questionRev: number) {
+  const saved = read(core, todo, questionRev);
+  return !!saved && outdated(core, saved);
 }
 
 /** 去重按问题和授权差异，生效另查当前卡和实际交付。更新时间不改变问题本身。 */
-function currentBasis(core: Core, issue: Scope) {
-  const card = core.packages.find(pack => pack.reportIssue)?.reportIssue?.(issue.id);
+function currentBasis(core: Core, issue: Scope, peek = false) {
+  const card = peek ? core.packages.find(pack => pack.peekIssue)?.peekIssue?.(issue.id)
+    : core.packages.find(pack => pack.reportIssue)?.reportIssue?.(issue.id);
   if (!card || card.rev !== issue.rev || !card.job || ["cancelled", "triage", "queued"].includes(card.status) ||
       card.nodded !== null && card.nodded !== issue.rev) throw stale();
   const job = Number(card.job.slice(1)), change = core.changes?.forJob(job);
