@@ -153,9 +153,10 @@ test("R19 冷启动时未连上原账号，不读旧信也不丢补查，重连�
   x.mark(); x.finish();
   x.words.clear();
   await b.reboot();
-  const {scanCommitments}=await import("./index.ts");
+  const {scanCommitments,nextCommitmentAt}=await import("./index.ts");
   expect(x.next().some(m=>m.who==="other")).toBe(false);
   expect(b.core.inbox.unfinished()).toBe(0);
+  expect(nextCommitmentAt(b.core)).toBe(b.clock.now()+15_000);
   x.words.set("m1",x.mail.body);
   b.clock.set(b.clock.now()+60_000);
   scanCommitments(b.core);scanCommitments(b.core);
