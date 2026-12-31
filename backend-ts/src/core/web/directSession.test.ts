@@ -18,7 +18,7 @@ afterEach(async () => { await lab?.stop(); lab = undefined; if (dir) rmSync(dir,
 async function fixture(sorter?: Brain, review?: FauxResponseStep) {
   dir = mkdtempSync(join(tmpdir(), "xw-direct-web-"));
   const { brain } = await fauxBrain(review ? [review] : []);
-  brain.online = false;
+  brain.online = !!review;
   const starts: DirectStart[] = [], replies: unknown[] = [];
   const remote: Heard[] = [];
   let dropped = false, result: DirectResult | undefined;
