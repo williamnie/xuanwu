@@ -8,7 +8,7 @@ import { MATTER_VERSION, type SourceOffset } from "../matters/contracts.ts";
 import { linkMatter, recordFacts } from "../matters/store.ts";
 import { chatBench } from "../packages/chatBench.ts";
 import { openShop, TASK } from "../packages/delivery/shopFixture.ts";
-import { mengHao } from "./mengHao.ts";
+import { mengHao, mengHaoAt } from "./mengHao.ts";
 
 const sample = mengHao(), matter = { id: "M1", goal: "把 A 上到 DEV" };
 const [request, duplicate, response, approval, deployed, failed, notified, thanks] = sample.facts;
@@ -43,6 +43,22 @@ test("孟浩 v1 固定时钟、假远端和假 CI，可单独截到拟稿失败�
     ["11:36:17", "11:36:17", "11:37:00", "11:39:00", "11:58:00", "11:58:36", "13:51:00", "13:51:01"]
       .map(time => Date.parse(`2027-03-08T${time}+08:00`)));
   expect(sample.chat.messages.map(m => m.nativeId)).toEqual(["e1", "e1", "e2", "e3", "e4"]);
+});
+
+test("三路在拟稿失败时拿同一版材料，聊天游标、事项序号和回信依据都看不到未来", () => {
+  const before = mengHaoAt(sample, failed.receivedAt);
+  expect(before.chat.messages.map(m => m.nativeId)).toEqual(["e1", "e1", "e2"]);
+  expect(before.chat.next.cursor).toBe("e2");
+  expect(before.snapshot.lastSeq).toBe(5);
+  expect(before.snapshot.events.map(e => e.seq)).toEqual([1, 2, 3, 4, 5]);
+  expect(before.conversation.original).toEqual({ source: "fake-dws", accountKey: "owner-1", chatKey: "C1", recipientKey: "P1" });
+  expect(before.conversation.facts.map(f => f.nativeId)).toEqual(["e1", "e2", "g1", "ci1", "draft1"]);
+  expect(JSON.stringify(before)).not.toContain("A 已部署到 DEV");
+  const after = mengHaoAt(sample, thanks.receivedAt);
+  expect(after.snapshot.lastSeq).toBe(7);
+  expect(after.snapshot.rev).toBe(1);
+  expect(after.conversation.watermarks).not.toEqual(before.conversation.watermarks);
+  expect(after.chat).toEqual(sample.chat);
 });
 
 test("R14 重启、恢复后重复投递，序号、关联、未决和已处理状态都不变，正文不进主库", () => {
@@ -113,6 +129,7 @@ test("坏来源回滚整批，缺页和游标一起保存，重送旧页不能�
   for (const table of ["matters", "source_events", "source_offsets", "matter_events"]) expect(db.all(`select * from ${table}`)).toEqual([]);
   recordFacts(db, [request], { matter, offset });
   recordFacts(db, [duplicate], { matter, offset });
+  expect(() => recordFacts(db, [{ ...duplicate, actorKey: "P2" }], { matter, offset })).toThrow();
   expect(db.all("select cursor,gap from source_offsets")).toEqual([{ cursor: "p1", gap: "缺一页" }]);
   const later = { ...next, cursor: "p2", coveredThrough: response.occurredAt, gap: null };
   recordFacts(db, [response], { matter, offset: { previous: next, next: later } });
