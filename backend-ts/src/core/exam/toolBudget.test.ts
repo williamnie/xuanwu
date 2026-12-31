@@ -61,3 +61,18 @@ test("R45 少量大参数也要按实际预算收起，仍能发现", async () =
     expect(toolSize(active.flatMap(name => registry.get(name) ?? []))).toBeLessThanOrEqual(5000);
   } finally { b.dispose(); }
 });
+
+test("R45 常用工具也可能有很大的参数，不能绕过预算或挤掉文件入口", async () => {
+  const b = await bench();
+  try {
+    const names = ["stop", "check_action", "look_history", "read_file", "write_file", "decide_code_review", "tell_owner"];
+    const h = handing(() => names.map(name => ({ name, label:name, description: name === "decide_code_review" ? "说明".repeat(6000) : "说明",
+      parameters:{type:"object",properties:{}} } as unknown as ToolDefinition)));
+    await h.live({ registerTool() {},on() {} } as unknown as ExtensionAPI);
+    let active: string[] = [];
+    h.begin({ setActiveToolsByName(n: string[]) { active=n; } } as AgentSession, await b.turn("other","写文件"));
+    expect(active).toContain("write_file");
+    expect(active).toContain("tool_search");
+    expect(active).not.toContain("decide_code_review");
+  } finally { b.dispose(); }
+});
