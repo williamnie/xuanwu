@@ -161,3 +161,10 @@ test("重看后只有补充线索或沉默，仍须列为未办",async()=>{
   expect(r.jobs).toBe(0);
   expect(r.cards).toBe(1);
 });
+
+test("拒绝匿名判读中的任意动作和非数字引用，不能把自由文本作为诊断枚举输出",async()=>{
+  for (const bad of [{kind:"冒充动作"},{kind:"follow",parent:"未脱敏文本"}]) {
+    const input=[{i:1,to:"wake",actions:[{...bad,topic:"测试"}]}] as unknown as LoopDecision[];
+    await expect(replayLoop(sample(),input)).rejects.toThrow("判读格式");
+  }
+});
