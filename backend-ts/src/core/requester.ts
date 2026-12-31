@@ -50,6 +50,11 @@ export class Requester {
     const original = this.mark("turn:" + (from.requestTurn ?? from.turn)) ?? (from.priorJob && this.mark(from.priorJob));
     if (original) this.remember("J" + id, original, from.turn);
   }
+  matches(job: number, turn: Turn) {
+    const origin = this.original(this.mark("J" + job));
+    const latest = this.incoming(turn);
+    return !!origin?.sender && !!latest && latest.sender === origin.sender && latest.channel === origin.channel;
+  }
   hasJob(id: number) { return !!this.mark("J" + id); }
   private job(id: number, issue?: number): Request | undefined {
     const origin = this.original(this.mark("J" + id));

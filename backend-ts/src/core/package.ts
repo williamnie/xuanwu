@@ -94,6 +94,8 @@ export interface Package {
   changeEnded?(job: JobState): boolean;
   subjectIssues?(): Array<Pick<import("./packages/issues/book.ts").Issue, "id" | "rev" | "status" | "todo" | "job" | "deliveryId" | "title" | "note" | "updated" | "bind">>;
   /** 按看板编号或派活编号取现状，包括归档的单。 */
+  /** 进度直读不能同步或唤醒调度。 */
+  peekIssue?(id: number): import("./packages/issues/book.ts").Issue | undefined;
   reportIssue?(ref: number | string): import("./packages/issues/book.ts").Issue | undefined;
   concludeIssues?(list: import("./issueCompletion.ts").Conclusion[]): void;
   id: string;

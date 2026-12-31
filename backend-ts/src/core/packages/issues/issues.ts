@@ -364,6 +364,7 @@ export function issuesPackage(o: IssuesOptions): Package & { finished(from: numb
   return {
     id: "issues",
     concludeIssues: list => conclude(book, list),
+    peekIssue: id => book.find(id),
     reportIssue: ref => { sync(); return typeof ref === "number" ? book.find(ref) : book.byJob(ref); },
     subjectIssues: () => { sync(); return book.live().map(one => ({ ...one, bind: projectId(one.bind) })); },
     changeIssueCurrent: (target, retry) => book.isCurrent(target, retry),
