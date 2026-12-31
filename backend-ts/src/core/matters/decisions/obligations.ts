@@ -86,7 +86,7 @@ function outstanding(o: Obligation, m: Materials, recheckNotice: boolean) {
     let action = "请把结果告诉当事人";
     if (latest?.kind === "draft") action = latest.state === "prepared" ? "请确认草稿后再发送" : "请重新拟好草稿";
     if (recheckNotice) action = "请先复核原通知，避免重复发送";
-    if (m.needsReconciliation(o.beneficiary)) action = "发送结果不明，请先对账";
+    if (m.needsReconciliation(o)) action = "发送结果不明，请先对账";
     m.missing.add(`${item}已交付，尚未确认通知。${action}`);
   }
 }
@@ -149,6 +149,10 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
   }
   const requestedAt = request.occurredAt;
   const evidence = new Map(old.evidence.map(e => [reference(e), e]));
+  // 异常组能读到的收件人可能与这项责任不符。只留对账引用，不给它通知用途。
+  for (const change of changes) {
+    for (const e of change.evidence) if (m.blockedReceipt(e)) evidence.set(reference(e), e);
+  }
   function proposed(...kinds: Change["proposal"][]) {
     return changes.filter(c => kinds.includes(c.proposal)).flatMap(c => c.evidence);
   }
@@ -188,7 +192,7 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
     if (notified) {
       o.progress = "notified";
       // 只在同一责任另有有效通知时核销已明确撤回的旧通知。缺原件仍待核实。
-      for (const e of previousNotices.values()) m.reviewWithdrawal(e);
+      for (const e of previousNotices.values()) m.reviewWithdrawal(e, target);
     } else if (accept(previousWaiver, knows).length) {
       o.progress = "waived";
       o.conclusion = old.conclusion;

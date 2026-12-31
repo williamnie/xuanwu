@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { MATTER_VERSION, type Address, type Evidence, type Fact, type Judgment, type MatterSnapshot } from "../contracts.ts";
+import { MATTER_VERSION, type Address, type Evidence, type Fact, type Judgment, type MatterSnapshot, type Obligation } from "../contracts.ts";
 
 export function key(e: Evidence) {
   return JSON.stringify([e.source, e.accountKey, e.kind, e.nativeId, e.revision]);
@@ -22,8 +22,8 @@ export function confirmed(f: Fact) {
 type Event = MatterSnapshot["events"][number];
 type Effect = Extract<Fact, { kind: "delivery" | "receipt" }>;
 type Receipt = Extract<Fact, { kind: "receipt" }>;
-function receiptKey(e: Evidence) {
-  return JSON.stringify([e.source, e.accountKey, e.nativeId]);
+function objectKey(e: Evidence) {
+  return JSON.stringify([e.source, e.accountKey, e.kind, e.nativeId]);
 }
 
 function receiptIdentity(f: Receipt) {
@@ -81,7 +81,10 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
   const unread = new Set<number>();
   const unavailable = new Map<string, Event>();
   const active = new Map<string, Fact>();
-  const receipts = new Map<string, Event[]>();
+  const chats = new Map<string, Event[]>();
+  const receipts = new Map<string, { current: Event[]; previous: Event[] }>();
+  const blockedReceipts = new Set<string>();
+  const linkedReceipts = new Set<string>();
   const reconcile: Address[] = [];
   let unknownTarget = false;
   function hold(e: Evidence, reason: string) {
@@ -105,15 +108,25 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
     const { seq, status, evidence } = event;
     if (seq > through + 1) missing.add(`请补查第 ${through + 1} 条起缺少的事件`);
     through = Math.max(through, seq);
-    if (status === "superseded") continue;
-    if (evidence.kind === "receipt") {
-      const id = receiptKey(evidence);
-      const revisions = receipts.get(id) ?? [];
-      revisions.push(event);
-      receipts.set(id, revisions);
-    }
     const id = key(evidence);
     const f = originals.get(id);
+    if (evidence.kind === "receipt") {
+      const object = objectKey(evidence);
+      const revisions = receipts.get(object) ?? { current: [], previous: [] };
+      if (status !== "superseded") revisions.current.push(event);
+      else if (retained.has(id) && (!f || f.unavailable || (f.kind === "receipt" && f.state === "unknown"))) {
+        // 旧待核引用只参与身份比对，不能当作生效中的回执或发送结果。
+        revisions.previous.push(event);
+      }
+      receipts.set(object, revisions);
+    }
+    if (status === "superseded") continue;
+    if (evidence.kind === "chat") {
+      const object = objectKey(evidence);
+      const revisions = chats.get(object) ?? [];
+      revisions.push(event);
+      chats.set(object, revisions);
+    }
     if (status === "pending" && !seen.has(id)) unread.add(seq);
     if (!f || f.unavailable) {
       if (seen.has(id)) unavailable.set(id, event);
@@ -124,12 +137,14 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
   if (through < s.lastSeq) missing.add(`请补查第 ${through + 1} 条起缺少的事件`);
 
   // 回执的修订号不表示先后。先核对同一原件的身份，再按发送动作判断终局。
-  for (const revisions of receipts.values()) {
+  for (const [object, { current, previous }] of receipts) {
+    const revisions = [...current, ...previous];
     if (!revisions.some(({ evidence: e }) => seen.has(key(e)) || retained.has(key(e)) || active.has(key(e)))) continue;
     const group = revisions.map(({ evidence }) => originals.get(key(evidence)))
       .filter((f): f is Receipt => f?.kind === "receipt" && !f.unavailable);
-    if (group.length !== revisions.length || group.some(f => !f.actionRef.trim() || !f.actorKey.trim() || !f.ref.trim())
+    if (!current.length || group.length !== revisions.length || group.some(f => !f.actionRef.trim() || !f.actorKey.trim() || !f.ref.trim())
       || new Set(group.map(receiptIdentity)).size !== 1) {
+      blockedReceipts.add(object);
       if (!group.length) unknownTarget = true;
       for (const f of group) reconcile.push(f.target);
       for (const { evidence } of revisions) {
@@ -138,7 +153,8 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
       }
       continue;
     }
-    for (const f of group) active.set(key(f), f);
+    for (const { evidence } of previous) linkedReceipts.add(key(evidence));
+    for (const f of group) if (byKey.get(key(f))?.status !== "superseded") active.set(key(f), f);
   }
 
   // 同一次动作的终局优先于迟到的进度。其他动作成功不代表这一笔已对账。
@@ -157,7 +173,10 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
     if (outcomes.size > 1) {
       for (const f of group) {
         hold(f, "同一次执行的结果冲突，请先对账");
-        if (f.kind === "receipt") reconcile.push(f.target);
+        if (f.kind === "receipt") {
+          blockedReceipts.add(objectKey(f));
+          reconcile.push(f.target);
+        }
         active.delete(key(f));
       }
     } else if (!terminal.length) {
@@ -171,29 +190,41 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
 
   return {
     status: "ok" as const, missing, pending, unread, hold, events,
-    reviewWithdrawal(e: Evidence) {
+    reviewWithdrawal(e: Evidence, target: Address) {
       const id = key(e);
       const f = originals.get(id);
-      const event = byKey.get(id);
-      if (!event || f?.kind !== "chat" || (f.unavailable !== "deleted" && f.unavailable !== "revoked")) return;
-      unavailable.delete(id);
-      unread.delete(event.seq);
+      const original = byKey.get(id);
+      if (!original || f?.kind !== "chat" || f.unavailable === "missing" || f.direction !== "outgoing"
+        || f.source !== target.source || f.accountKey !== target.accountKey || f.recipientKey !== target.recipientKey) return;
+      // 删除和失权通常另投新修订。即使原事件已被替代，也要核对原件和撤回的身份。
+      for (const event of chats.get(objectKey(e)) ?? []) {
+        const revision = key(event.evidence);
+        const change = originals.get(revision);
+        if (change?.kind !== "chat" || (change.unavailable !== "deleted" && change.unavailable !== "revoked")
+          || change.actorKey !== f.actorKey || change.origin !== f.origin || change.chatKey !== f.chatKey
+          || change.direction !== f.direction || change.recipientKey !== f.recipientKey) continue;
+        unavailable.delete(id);
+        unavailable.delete(revision);
+        unread.delete(original.seq);
+        unread.delete(event.seq);
+      }
     },
     pendingSeqs() {
       for (const { evidence, seq } of unavailable.values()) hold(evidence, `请重新核实第 ${seq} 条事件的原件`);
       return [...new Set([...pending, ...unread])].sort((a, b) => a - b);
     },
     event: (e: Evidence) => byKey.get(key(e)),
-    receiptRevisions: (e: Evidence) => active.has(key(e)) ? receipts.get(receiptKey(e)) ?? [] : [],
+    receiptRevisions: (e: Evidence) => active.has(key(e)) || linkedReceipts.has(key(e))
+      ? receipts.get(objectKey(e))?.current ?? [] : [],
+    blockedReceipt: (e: Evidence) => blockedReceipts.has(objectKey(e)),
     reconcile: (target: Address) => reconcile.push(target),
-    needsReconciliation: (target: Address) => unknownTarget || reconcile.some(a => sameTarget(a, target)),
+    needsReconciliation: (o: Obligation) => unknownTarget || reconcile.some(a => sameTarget(a, o.beneficiary))
+      || o.evidence.some(e => blockedReceipts.has(objectKey(e))),
     // 新修订可能比旧正文先被读到，修订号不表示顺序。原件失效或版本有歧义时不采信。
     notification(e: Evidence) {
       const f = active.get(key(e));
       if (!f || (e.segmentId !== undefined && (f.kind !== "chat" || !f.segments?.some(s => s.id === e.segmentId)))) return;
-      if (f.kind === "chat" && events.some(({ status, evidence: other }) => status !== "superseded"
-        && other.source === e.source && other.accountKey === e.accountKey && other.kind === e.kind
-        && other.nativeId === e.nativeId && other.revision !== e.revision)) return;
+      if (f.kind === "chat" && chats.get(objectKey(e))?.length !== 1) return;
       return f;
     },
     get: (e: Evidence) => active.get(key(e)),
