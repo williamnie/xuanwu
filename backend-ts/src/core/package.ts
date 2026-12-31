@@ -95,6 +95,7 @@ export interface Package {
   subjectIssues?(): Array<Pick<import("./packages/issues/book.ts").Issue, "id" | "rev" | "status" | "todo" | "job" | "deliveryId" | "title" | "note" | "updated" | "bind">>;
   /** 按看板编号或派活编号取现状，包括归档的单。 */
   /** 进度直读不能同步或唤醒调度。 */
+  matterAudience?(source: string, account: string, nativeId: string): "direct" | "group" | "addressed" | undefined;
   matterText?(source: string, account: string, nativeId: string): string | undefined;
   peekIssue?(id: number): import("./packages/issues/book.ts").Issue | undefined;
   reportIssue?(ref: number | string): import("./packages/issues/book.ts").Issue | undefined;
@@ -177,7 +178,9 @@ export interface Host {
   announce(text: string): void;
   /** 给玄武写封信。同一个 key 只收一次。 */
   tell(text: string, key?: string): void;
+  chatPendingFrom?(account: string): number | undefined;
   chatCoverage?(report: import("./perception/chat/coverage.ts").Coverage): boolean;
+  contractUpdated?(id: number): void;
   chatEvent?(fact: import("./matters/contracts.ts").ChatFact): boolean;
   observe?(records: import("./followup/watchTypes.ts").WatchRecord[]): void;
   sessionStopped?(key: string): void;
