@@ -51,7 +51,7 @@ export const reduceMatter: ReduceMatter = (snapshot, facts, judgment) => {
     for (const e of m.events) if (e.status === "pending") m.pending.add(e.seq);
   }
   obligations.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  const pendingSeqs = [...new Set([...m.pending, ...m.unread])].sort((a, b) => a - b);
+  const pendingSeqs = m.pendingSeqs();
   if (pendingSeqs.length) m.missing.add(`请复查尚未处理的事件（${pendingSeqs.join("、")}）`);
   const missing = [...m.missing];
   return { status: "ok", decision: { basis, judgment, obligations, pendingSeqs, missing, canClose: !missing.length } };

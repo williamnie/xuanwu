@@ -21,6 +21,15 @@ export function confirmed(f: Fact) {
 
 type Event = MatterSnapshot["events"][number];
 type Effect = Extract<Fact, { kind: "delivery" | "receipt" }>;
+type Receipt = Extract<Fact, { kind: "receipt" }>;
+function receiptKey(e: Evidence) {
+  return JSON.stringify([e.source, e.accountKey, e.nativeId]);
+}
+
+function receiptIdentity(f: Receipt) {
+  return JSON.stringify([effectKey(f), f.actorKey, f.origin, f.chatKey, f.ref]);
+}
+
 function effectKey(f: Effect) {
   const scope = [f.source, f.accountKey, f.kind, f.rev];
   if (f.kind === "delivery") return JSON.stringify([...scope, f.attemptRef]);
@@ -70,7 +79,11 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
   const missing = new Set<string>();
   const pending = new Set<number>();
   const unread = new Set<number>();
+  const unavailable = new Map<string, Event>();
   const active = new Map<string, Fact>();
+  const receipts = new Map<string, Event[]>();
+  const reconcile: Address[] = [];
+  let unknownTarget = false;
   function hold(e: Evidence, reason: string) {
     const event = byKey.get(key(e));
     if (event?.status === "pending") pending.add(event.seq);
@@ -93,16 +106,40 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
     if (seq > through + 1) missing.add(`请补查第 ${through + 1} 条起缺少的事件`);
     through = Math.max(through, seq);
     if (status === "superseded") continue;
+    if (evidence.kind === "receipt") {
+      const id = receiptKey(evidence);
+      const revisions = receipts.get(id) ?? [];
+      revisions.push(event);
+      receipts.set(id, revisions);
+    }
     const id = key(evidence);
     const f = originals.get(id);
     if (status === "pending" && !seen.has(id)) unread.add(seq);
     if (!f || f.unavailable) {
-      if (seen.has(id)) hold(evidence, `请重新核实第 ${seq} 条事件的原件`);
+      if (seen.has(id)) unavailable.set(id, event);
       continue;
     }
     if (status === "processed" || seen.has(id) || retained.has(id)) active.set(id, f);
   }
   if (through < s.lastSeq) missing.add(`请补查第 ${through + 1} 条起缺少的事件`);
+
+  // 回执的修订号不表示先后。先核对同一原件的身份，再按发送动作判断终局。
+  for (const revisions of receipts.values()) {
+    if (!revisions.some(({ evidence: e }) => seen.has(key(e)) || retained.has(key(e)) || active.has(key(e)))) continue;
+    const group = revisions.map(({ evidence }) => originals.get(key(evidence)))
+      .filter((f): f is Receipt => f?.kind === "receipt" && !f.unavailable);
+    if (group.length !== revisions.length || group.some(f => !f.actionRef.trim() || !f.actorKey.trim() || !f.ref.trim())
+      || new Set(group.map(receiptIdentity)).size !== 1) {
+      if (!group.length) unknownTarget = true;
+      for (const f of group) reconcile.push(f.target);
+      for (const { evidence } of revisions) {
+        hold(evidence, "发送回执的身份无法核实，请先对账");
+        active.delete(key(evidence));
+      }
+      continue;
+    }
+    for (const f of group) active.set(key(f), f);
+  }
 
   // 同一次动作的终局优先于迟到的进度。其他动作成功不代表这一笔已对账。
   const effects = new Map<string, Effect[]>();
@@ -120,10 +157,12 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
     if (outcomes.size > 1) {
       for (const f of group) {
         hold(f, "同一次执行的结果冲突，请先对账");
+        if (f.kind === "receipt") reconcile.push(f.target);
         active.delete(key(f));
       }
     } else if (!terminal.length) {
       for (const f of group) {
+        if (f.kind === "receipt") reconcile.push(f.target);
         if (f.state === "unknown") hold(f, `请先对账，核实${f.kind === "receipt" ? "发送" : "交付"}结果`);
         else if (f.rev === s.rev) hold(f, "请等待执行结束再核实交付");
       }
@@ -132,12 +171,27 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
 
   return {
     status: "ok" as const, missing, pending, unread, hold, events,
+    reviewWithdrawal(e: Evidence) {
+      const id = key(e);
+      const f = originals.get(id);
+      const event = byKey.get(id);
+      if (!event || f?.kind !== "chat" || (f.unavailable !== "deleted" && f.unavailable !== "revoked")) return;
+      unavailable.delete(id);
+      unread.delete(event.seq);
+    },
+    pendingSeqs() {
+      for (const { evidence, seq } of unavailable.values()) hold(evidence, `请重新核实第 ${seq} 条事件的原件`);
+      return [...new Set([...pending, ...unread])].sort((a, b) => a - b);
+    },
     event: (e: Evidence) => byKey.get(key(e)),
+    receiptRevisions: (e: Evidence) => active.has(key(e)) ? receipts.get(receiptKey(e)) ?? [] : [],
+    reconcile: (target: Address) => reconcile.push(target),
+    needsReconciliation: (target: Address) => unknownTarget || reconcile.some(a => sameTarget(a, target)),
     // 新修订可能比旧正文先被读到，修订号不表示顺序。原件失效或版本有歧义时不采信。
     notification(e: Evidence) {
       const f = active.get(key(e));
       if (!f || (e.segmentId !== undefined && (f.kind !== "chat" || !f.segments?.some(s => s.id === e.segmentId)))) return;
-      if (events.some(({ status, evidence: other }) => status !== "superseded"
+      if (f.kind === "chat" && events.some(({ status, evidence: other }) => status !== "superseded"
         && other.source === e.source && other.accountKey === e.accountKey && other.kind === e.kind
         && other.nativeId === e.nativeId && other.revision !== e.revision)) return;
       return f;
