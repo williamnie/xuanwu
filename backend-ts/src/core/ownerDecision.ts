@@ -18,6 +18,12 @@ function read(core: Core, todo: number, revision: number): Binding | undefined {
   return row && JSON.parse(row.status) as Binding;
 }
 
+/** 兼容旧写端改题后只抬高 question_rev、没有留下新版归属的记录。不能退回普通问题继续答。 */
+export function hasBoardQuestion(core: Core, todo: number): boolean {
+  return !!core.store.get(`select 1 from journal where kind='mark' and text glob ?
+    and json_valid(status) and json_type(status,'$.issue')='object' limit 1`, `owner-question:${todo}:*`);
+}
+
 /** 展示只读已绑定的关系。不能用问题文字、同名项目或最近一条会话猜卡号。 */
 export function boundIssue(core: Core, todo: number, questionRev: number) {
   const saved = read(core, todo, questionRev);
@@ -36,7 +42,7 @@ function outdated(core: Core, saved: Binding) {
 
 export function isStaleQuestion(core: Core, todo: number, questionRev: number) {
   const saved = read(core, todo, questionRev);
-  return !!saved && outdated(core, saved);
+  return saved ? outdated(core, saved) : hasBoardQuestion(core, todo);
 }
 
 /** 去重按问题和授权差异，生效另查当前卡和实际交付。更新时间不改变问题本身。 */
@@ -76,7 +82,10 @@ export function bindQuestion(core: Core, key: string, todo: number, issue?: Scop
 /** 原问题与选择同主人答复一起落库。答案仍走原信箱和 Gate，不能充当新授权。 */
 export function answerContext(core: Core, row: Question) {
   const saved = read(core, row.id, row.question_rev);
-  if (!saved) return "";
+  if (!saved) {
+    if (hasBoardQuestion(core, row.id)) throw stale();
+    return "";
+  }
   if (saved.content !== fingerprint(row) || saved.issue && currentBasis(core, saved.issue) !== saved.basis) throw stale();
   const options = JSON.parse(row.question_choices) as string[];
   const ref = saved.issue ? `Issue #${saved.issue.id} 第 ${saved.issue.rev} 版。仅适用于本次问题，不含推送、部署或发信许可。\n` : "";

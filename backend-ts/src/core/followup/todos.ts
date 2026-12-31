@@ -1,4 +1,4 @@
-import { answerContext } from "../ownerDecision.ts";
+import { answerContext, hasBoardQuestion } from "../ownerDecision.ts";
 import type { Alarm } from "../alarms.ts";
 import type { Core } from "../core.ts";
 import type { SQLQueryBindings } from "bun:sqlite";
@@ -56,6 +56,16 @@ export class Todos {
     return at;
   }
 
+  /** 旧入口只能记看板进展，正式提问要在同一事务里核实原卡、去重并绑定。 */
+  saveFromTool(id: number | undefined, args: ProgressPatch, turn: Turn) {
+    const old = id === undefined ? undefined : this.row(id);
+    const asking = (args.state ?? old?.state ?? "open") === "open" && (args.next ?? old?.next_kind) === "ask_owner";
+    if (asking && (args.next || args.next_step !== undefined || args.choices || args.state) &&
+        (this.core.issueReports.applies(turn) || old && hasBoardQuestion(this.core, old.id)))
+      throw new Refused("看板任务要用 ask_owner 核对原单后提问，不能用待办改写决定");
+    return this.save(id, args, turn);
+  }
+
   save(id: number | undefined, args: ProgressPatch, turn: Turn) {
     const { core } = this, { store, clock } = core, now = clock.now();
     return store.tx(() => {
@@ -102,6 +112,9 @@ export class Todos {
       };
       if (old) {
         const revision = old.rev + Number(old.want !== want || old.who !== who || old.state !== state || old.finish_when !== finishWhen);
+        if (old.state === "open" && old.next_kind === "ask_owner" && state === "open" &&
+            (old.question_rev !== questionRev || old.rev !== revision || old.title !== title) && hasBoardQuestion(core, old.id))
+          throw new Refused("看板问题已绑定原单。请等主人回答，有新的决定用 ask_owner 另问");
         this.update(old, fields, revision);
         if (old.state === "open" && state === "done") core.requester.closed(old.id, revision, turn);
         return this.view(this.row(old.id)!);
