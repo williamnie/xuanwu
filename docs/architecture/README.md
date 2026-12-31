@@ -133,6 +133,10 @@
 - [ADR-XW-0092：IM 上下文预算、增量投影与 PI Session 换代（Accepted v8，Phase 0–3 已部署并完成 live acceptance）](xuanwu/0092-im-context-budget-and-session-rollover.md)
 - [ADR-XW-0095：Supervisor 通知表达层与自然语言边界](xuanwu/0095-notification-presentation-profile.md)
 
+### 待评审方案
+
+- [ADR-XW-0106 · 玄武个人助理整体架构 V3](xuanwu/0106-personal-agent-v3.md) · [分阶段实施](xuanwu/personal-agent-v3/implementation.md) · [孟浩案例与验收](xuanwu/personal-agent-v3/acceptance.md) · [三执行器看板实验](xuanwu/personal-agent-v3/board-experiment.md)。2026-12-31 提案，供评审和估算，未取代上面的生效合同，也不授权启动实验。
+
 ## 3. 历史归档
 
 ADR-XW-0001 的“本地优先、验证优先”产品类别表述已被 [常驻无人值守的 AI 工程控制面定位](xuanwu/0088-always-on-product-positioning.md) supersede。
