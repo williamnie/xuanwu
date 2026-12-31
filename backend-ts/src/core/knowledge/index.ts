@@ -1,3 +1,5 @@
+import { linkCandidates, visibleHistory, visibleMatter } from "./visibility.ts";
+export { visibleHistory } from "./visibility.ts";
 import type { Core } from "../core.ts";
 import type { Mail } from "../inbox.ts";
 import type { Turn } from "../turn.ts";
@@ -55,13 +57,22 @@ function evidence(core: Core, mails: Mail[], query: string) {
 /** 只给候选和核对路径。没有任何批准、派工、通知或确认交付的副作用。 */
 export function knowledgeLines(core: Core, turn: Turn, query?: string, limit = 5): string[] {
   const mails = trustedMail(core, turn);
-  if (!mails.length) return [];
+  if (!mails.length || mails.some(mail => mail.who === "other" && !visibleHistory(core, "inbox", mail.id))) return [];
   const request = (query ?? mails.map(m => m.body).join("\n")).trim();
   if (!request) return [];
   const rows = new Map<string, string>(), owner = mails[0].who === "owner";
+  const pairs = new Set<string>();
   for (const hit of evidence(core, mails, request)) {
     const key = Buffer.from(hit.mid).toString("hex");
-    if (!rows.has(key)) rows.set(key, `E${hit.id} ${owner ? brief(hit.goal) : "同来源原件"}${hit.gap ? "（有记录未读全）" : ""}`);
+    if (rows.size > 6) break;
+    if (rows.has(key) || !visibleMatter(core, hit.mid)) continue;
+    rows.set(key, `E${hit.id} ${owner ? brief(hit.goal) : "同来源原件"}${hit.gap ? "（有记录未读全）" : ""}`);
+    if (owner && pairs.size < 3) for (const peer of linkCandidates(core, hit.id)) {
+      const pair = [peer, hit.id].sort((a,b) => a - b).join(":");
+      if (pairs.size >= 3 || pairs.has(pair)) continue;
+      pairs.add(pair);
+      rows.set("pair" + pair, `E${hit.id} 和 E${peer} 涉及同一链接，可能有关。先核实影响，不能据此认定原因或合并事项。`);
+    }
   }
   const first = mails[0];
   if (query && !owner && first.sender && /^[^:]+:.+/.test(first.sender)) {
@@ -75,13 +86,13 @@ export function knowledgeLines(core: Core, turn: Turn, query?: string, limit = 5
           and cur.unavailable is null and cur.kind='chat' and cur.source=s.source and cur.account_key=s.account_key
           and cur.actor_key=s.actor_key and cur.chat_key=s.chat_key))
       order by i.id desc limit 8`, first.sender, first.channel, Math.min(...ids), request, first.key, first.id);
-    for (const row of past) rows.set("mail" + row.id, `#${row.id} ${brief(row.name)}（${brief(row.channel)}）：${brief(row.body)}`.slice(0, 160));
+    for (const row of past) if (visibleHistory(core, "inbox", row.id)) rows.set("mail" + row.id, `#${row.id} ${brief(row.name)}（${brief(row.channel)}）：${brief(row.body)}`.slice(0, 160));
   }
   if (query && request.length >= 2 && !anchors(request).length) {
     const matches = core.store.all<Remembered & { category: MemoryBasis["category"] | null }>(
       `select m.*,b.category from memory m left join memory_basis b on b.memory_id=m.id
       where m.kind in ('owner','fact') and instr(m.text,?)>0 order by m.at desc,m.id desc limit 40`, request);
-    for (const row of matches) if (visibleMemory(core.store, row, mails[0])) {
+    for (const row of matches) if (visibleMemory(core.store, row, mails[0]) && visibleHistory(core, "memory", row.id)) {
       const label = row.category ? categoryNames[row.category] : "旧记录";
       rows.set("M" + row.id, `M${row.id} ${label} · ${brief(row.text)}`);
     }

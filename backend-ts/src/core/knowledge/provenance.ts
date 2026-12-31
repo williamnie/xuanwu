@@ -63,7 +63,7 @@ export function visibleMemory(db: Store, row: Remembered, mail: Mail) {
   if (basis.removed_at !== null) return false;
   if (basis.inbox_id && (!db.get("select 1 from inbox where id=?", basis.inbox_id) || db.get(`
     select 1 from source_inbox i join source_events s on s.id=i.source_id
-    where i.inbox_id=? and (s.unavailable is not null or exists (
+    where i.inbox_id=? and (s.unavailable is not null or exists (select 1 from knowledge_sources k where k.source_id=s.id and k.conflict=1) or exists (
       select 1 from source_events newer where newer.source=s.source and newer.account_key=s.account_key
         and newer.kind=s.kind and newer.native_id=s.native_id and newer.id>s.id))`, basis.inbox_id))) return false;
   if (mail.who === "owner") return true;

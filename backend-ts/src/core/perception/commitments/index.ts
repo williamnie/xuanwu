@@ -3,6 +3,7 @@ import type { Store } from "../../db.ts";
 import type { Turn } from "../../turn.ts";
 import { DAY, MINUTE } from "../../clock.ts";
 import { dayAt, clockAt } from "../../followup/time.ts";
+import { linkCandidates } from "../../knowledge/visibility.ts";
 import { readSourceOffset } from "../../matters/store.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { redactSensitiveText } from "../../../util/redact.ts";
@@ -175,6 +176,7 @@ export function commitmentContext(core: Core, turn: Turn): string {
   const lines = rows.flatMap(row => {
     const text = read(core, row);
     if (!text) return ["原件无法核实，不能据此判断有没有答复。"];
+    const relatedLinks = text.includes("://") ? linkCandidates(core, row.source_id) : [];
     let gap = true;
     try {
       const offset = readSourceOffset(core.store, { source: row.source, accountKey: row.account_key, objectKey: row.chat_key });
@@ -188,6 +190,7 @@ export function commitmentContext(core: Core, turn: Turn): string {
         deliverable: row.deliverable && redactSensitiveText(row.deliverable).slice(0, 160),
         responsible: row.responsible_key === row.account_key ? "主人" : row.responsible_key ? "对方" : "待核对",
         goal: redactSensitiveText(row.goal ?? "").slice(0, 180), progress: row.progress, checkAt: stamp(row.due_at), dueWords: row.due_words && redactSensitiveText(row.due_words).slice(0, 120) } : {}),
+      ...(relatedLinks.length ? { clue: "同一链接也出现在 " + relatedLinks.map(id => "E" + id).join("、") + "，影响待核实，不能据此合并、外发或认定原因" } : {}),
       ...(gap ? { coverage: "历史可能缺页，不能判断对方没回" } : {}),
       text: redactSensitiveText(text).slice(0, 700),
     })];

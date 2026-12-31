@@ -24,7 +24,7 @@ export function createKnowledgeStore(db: Store) {
 }
 
 // 存等值查找键，不复制原话、邀请地址或凭据。链接内的大小写和参数都属于标识。
-export function anchors(text: string) {
+export function anchors(text: string, links?: Set<string>) {
   const keys = new Map<string, Buffer>();
   const put = (kind: string, input: string) => {
     if (input && input.length <= 2048 && keys.size < 24) keys.set(kind + ":" + input, digest(kind, input));
@@ -35,7 +35,10 @@ export function anchors(text: string) {
     if (/^https?:/i.test(value)) {
       try {
         const url = new URL(value);
-        if (!url.username && !url.password) put("link", url.href);
+        if (!url.username && !url.password) {
+          put("link", url.href);
+          if (links && keys.size <= 24) links.add(digest("link", url.href).toString("hex"));
+        }
       } catch { /* 不把不完整的地址降级为主机名匹配。 */ }
     } else if (/^session:/i.test(value)) put("session", value);
     else if (/^repo:/i.test(value)) put("repository", value.slice(5));
@@ -50,6 +53,14 @@ export const liveSource = `s.unavailable is null and s.analysis='attached' and k
   and not exists(select 1 from source_events x where x.source=s.source and x.account_key=s.account_key
     and x.kind=s.kind and x.native_id=s.native_id and (x.id>s.id or x.unavailable is not null))`;
 
+// 删除、换版或同版内容冲突时同步撤掉派生查找键，保留原件编号和纠正记录供核查。
+function invalidate(db: Store, id: number, at: number) {
+  db.run("update knowledge_sources set conflict=1 where source_id=?", id);
+  db.run("delete from knowledge_keys where source_id=?", id);
+  db.run(`update memory_basis set removed_at=? where removed_at is null
+    and inbox_id in (select inbox_id from source_inbox where source_id=?)`, at, id);
+}
+
 /** 调用方先存原件。重播不补来源权限，恢复前没有交付范围的老记录只留在原表。 */
 export function indexMatterEvidence(db: Store, ids: number[], facts: readonly Fact[]) {
   if (facts.length !== ids.length) throw new Refused("原件和索引数量对不上");
@@ -62,14 +73,19 @@ export function indexMatterEvidence(db: Store, ids: number[], facts: readonly Fa
           row.chat_key !== f.chatKey || row.origin !== f.origin || row.ref !== f.ref ||
           f.kind === "delivery" && (row.scope_rev === null || row.scope_rev !== f.rev) ||
           f.kind === "chat" && (row.direction !== f.direction || row.recipient_key !== f.recipientKey)) return;
+      if (f.kind === "chat") {
+        const revisions = db.all(`select s.id from source_events s where s.source=? and s.account_key=? and s.kind='chat'
+          and s.native_id=? and s.id<>?`, f.source, f.accountKey, f.nativeId, id);
+        if (revisions.some(r => r.id > id)) return; // 旧页重放不重建旧搜索键
+        for (const prior of revisions) invalidate(db, prior.id, f.receivedAt);
+      }
       // 主库把原件挂到事项时只重放引用，不拿空正文替换渠道原始材料。
       if (f.kind === "chat" && !f.text && !f.unavailable) return;
       const fingerprint = f.kind === "chat" ? digest(f.text) :
         digest(f.commit, f.project, f.environment, f.attemptRef, f.servedVersion, f.state);
       const old = db.get("select * from knowledge_sources where source_id=?", id);
       if (old && !fingerprint.equals(old.fingerprint) || row.unavailable || f.unavailable) {
-        db.run("update knowledge_sources set conflict=1 where source_id=?", id);
-        db.run("delete from knowledge_keys where source_id=?", id);
+        invalidate(db, id, f.receivedAt);
         return;
       }
       if (old) return;
@@ -77,7 +93,8 @@ export function indexMatterEvidence(db: Store, ids: number[], facts: readonly Fa
       const add = (kind: string, lookup: Buffer) => db.run("insert or ignore into knowledge_keys values(?,?,?)", id, kind, lookup);
       add("reference", digest("reference", f.ref));
       if (f.kind === "chat") {
-        for (const lookup of anchors(f.text)) add("mention", lookup);
+        const links = new Set<string>();
+        for (const lookup of anchors(f.text, links)) add(links.has(lookup.toString("hex")) ? "link" : "mention", lookup);
         if (f.replyTo && f.replyTo.source === f.source && f.replyTo.accountKey === f.accountKey) {
           const r = f.replyTo;
           const match = db.get(`select ref from source_events where source=? and account_key=? and kind=?
