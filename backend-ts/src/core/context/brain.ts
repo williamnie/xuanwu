@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
-import { getCurrentSystemMessage, type Message, type SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, type Message, type SimpleStreamOptions, type SystemMessage } from "@earendil-works/pi-ai";
 import { type AgentSession, convertToLlm, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Core } from "../core.ts";
 import type { Brain } from "../model.ts";
@@ -54,6 +54,7 @@ export class BrainContext {
   private last?: Step;
   private rebuiltAt?: number;
   private noted = false;
+  private front = { own: "", guest: "" };
   /** 这一回合是外人的，看的是另一份，办完就扔。 */
   private apart = false;
   private readonly compactor: Compactor;
@@ -104,17 +105,19 @@ export class BrainContext {
   }
 
   /** 存不下来也照常干活，只是重启后要从上一代接。 */
-  private put(next: Omit<Generation, "gen">, before = this.active?.gen ?? 0): Generation {
+  private put(next: Omit<Generation, "gen">, before = this.active?.gen ?? 0, alone = false): Generation {
     try {
-      const made = this.generations.commit(before, next);
+      const made = this.generations.commit(before, next, alone);
       if (made) return made;
     } catch { /* 磁盘满、没权限 */ }
     console.warn("[core] 主脑上下文没存成，先用内存里的");
     return { ...next, gen: before + 1 };
   }
 
-  attach(session: AgentSession, brain: Brain): void {
+  /** front 是主人回合和外人回合各用哪份系统说明。 */
+  attach(session: AgentSession, brain: Brain, front: { own: string; guest: string }): void {
     this.session = session;
+    this.front = front;
     this.brain = brain;
     const { agent } = session;
     agent.streamFunction = guarded(agent.streamFunction, (given, options, tighter) => this.fit(given, options, tighter));
@@ -126,7 +129,7 @@ export class BrainContext {
     this.noted = false;
     if (!this.active) return;
     if (this.active.stamp !== this.stamp() && (this.active.trim.memo || this.lostRecap())) {
-      this.active = this.put({ ...this.active, trim: { ...this.active.trim, memo: history(this.core) }, stamp: this.stamp() });
+      this.active = this.put({ ...this.active, trim: { ...this.active.trim, memo: history(this.core) }, stamp: this.stamp() }, this.active.gen, true);
     }
     this.adopt();
     // 外人的回合：整理稿和前情里有主人的话、别人的私聊，换成只跟他有关的。只在这一回合用，不存。
@@ -201,7 +204,7 @@ export class BrainContext {
     if (!limits) throw new Error(refusedText("这个模型的窗口太小，或者没写清能装多少"));
     // 服务商刚说过装不下，说明估少了，往小里压。
     const H = tighter ? Math.floor(limits.H * 0.6) : limits.H;
-    const head = getCurrentSystemMessage([...given]);
+    const head = this.headFor(getCurrentSystemMessage([...given]), turn);
     const view = turn ? [{ role: "custom" as const, customType: "view", content: fitView(viewText(core, turn)), display: false, timestamp: Date.now() }] : [];
     const items = visible(core, itemsOf(session.sessionManager.buildSessionProjection()), this.now.cut, turn);
     const make = (trim: Trim) => {
@@ -230,6 +233,18 @@ export class BrainContext {
       },
       answered: message => { step.actual = inputOf(message.usage); this.calibration.note(key, step.estimated, step.actual); },
     };
+  }
+
+  /** 外人的回合换一份说明，不重开会话。找不到原来那份就不发，不能带着主人的记忆页出去。 */
+  private headFor(head: SystemMessage | undefined, turn: Turn | undefined): SystemMessage | undefined {
+    const { own, guest: other } = this.front;
+    if (!head || !guest(turn) || own === other) return head;
+    let found = false;
+    const swap = (text: string) => { if (!text.includes(own)) return text; found = true; return text.split(own).join(other); };
+    const content = typeof head.content === "string" ? swap(head.content) : head.content.map(part => ({ ...part, text: swap(part.text) }));
+    const sections = head.sections && Object.fromEntries(Object.entries(head.sections).map(([name, text]) => [name, text === null ? text : swap(text)]));
+    if (!found) throw new Error("系统说明对不上，这一回合先不发");
+    return { ...head, content, ...(sections ? { sections } : {}) };
   }
 
   private turnFrom(items: Item[], turn: Turn | undefined): number {

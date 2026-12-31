@@ -42,17 +42,17 @@ export class Generations {
   }
 
   /** 换成下一代。before 对不上说明别处已经换过了，这份作废。 */
-  commit(before: number, next: Omit<Generation, "gen">): Generation | undefined {
+  commit(before: number, next: Omit<Generation, "gen">, alone = false): Generation | undefined {
     if (this.known && (this.read()?.gen ?? before) !== before) return undefined;
     const made: Generation = { ...next, gen: before + 1 }, text = JSON.stringify(made), path = join(this.dir, named(made.gen));
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     save(path, text);
     if (readFileSync(path, "utf8") !== text) return undefined;
     save(join(this.dir, POINTER), JSON.stringify({ gen: made.gen, sum: sumOf(text) }));
-    // 上一代留着好核对，更早的和没用上的清掉。
+    // 上一代留着好核对，更早的和没用上的清掉。因为忘掉东西换的代，上一代里还写着，也不留。
     for (const file of readdirSync(this.dir)) {
       const gen = /^gen-(\d+)\.json(?:\.tmp)?$/.exec(file)?.[1];
-      if (gen && Number(gen) !== made.gen && Number(gen) !== before) rmSync(join(this.dir, file), { force: true });
+      if (gen && Number(gen) !== made.gen && (alone || Number(gen) !== before)) rmSync(join(this.dir, file), { force: true });
     }
     return made;
   }

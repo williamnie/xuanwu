@@ -67,11 +67,10 @@ function stillOpen(core: Core, memo: string): string {
 export function promptOf(core: Core, retired: Item[], old: string | undefined, max: number): string {
   const open = core.store.all("select * from todos where state='open' and who='agent' order by updated_at desc limit 20").map(row => todoLine(core, row, false));
   const gone = core.memory.gone().filter(text => text.trim());
-  // 忘掉的先从材料里拿走，不光靠嘱咐。
+  // 忘掉的从材料里拿走。不列“这些别写”的清单，那等于又告诉一遍。
   const clean = (text: string) => text.split("\n").filter(line => !gone.some(one => line.includes(one.trim()))).join("\n");
   return [
-    `还在办的（程序记的，以这里为准）：\n${open.join("\n") || "没有"}`,
-    ...(gone.length ? [`主人让忘掉的，一个字都不要写：\n${gone.join("\n")}`] : []),
+    `还在办的（程序记的，以这里为准）：\n${clean(open.join("\n")) || "没有"}`,
     ...(old ? [`上一份整理稿，可能过时：\n${headOf(clean(stillOpen(core, old)), BODY_MAX)}`] : []),
     `要退出去的旧记录，从旧到新：\n${clean(materialOf(retired, max))}`,
   ].join("\n\n");

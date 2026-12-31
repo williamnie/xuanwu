@@ -5,11 +5,11 @@ import type { Turn } from "../turn.ts";
 import { recap } from "../view.ts";
 import { type Item, mailsOf, rounds } from "./projection.ts";
 
-type From = Pick<Mail, "who" | "name" | "channel" | "sender">;
+type From = Pick<Mail, "who" | "channel" | "sender">;
 /** 外面的人来的信。主人自己的、程序的、活的结果都算家里的。 */
 const outsider = ({ who }: Pick<Mail, "who">) => who === "other" || who === "ai";
-/** 同一个入口、同一个对话、同一个账号才算同一个人。只是名字一样的不算。 */
-const keyOf = ({ who, name, channel, sender }: From) => JSON.stringify([who, channel, sender ?? null, name]);
+/** 同一个入口、同一个对话、同一个账号才算同一个人。名字谁都能改，没有账号的就认不出是谁，不跟以前的并。 */
+const keyOf = ({ who, channel, sender }: From) => sender ? JSON.stringify([who, channel, sender]) : undefined;
 /** 这一回合在跟哪个外人打交道。家里的回合没有。 */
 export const guest = (turn: Turn | undefined): Mail | undefined => turn?.mails[0] && outsider(turn.mails[0]) ? turn.mails[0] : undefined;
 
@@ -30,24 +30,24 @@ export function visible(core: Core, all: Item[], from: string | undefined, turn:
     const [id] = mailsOf(round[0]), mail = id === undefined ? undefined : mails.get(id);
     if (current || id !== undefined && now.has(id)) return current = true;
     if (id !== undefined && !mail) return false;
-    if (key && (!mail || keyOf(mail) !== key)) return false;
+    if (mine && (!key || !mail || keyOf(mail) !== key)) return false;
     return !hidden(JSON.stringify(round.map(item => "content" in item.message ? item.message.content : "")));
   }).flat();
 }
 
-/** 从库里摘的前情。外人的回合只摘他自己说过的，和当时主人让找他的那几句。 */
+/** 从库里摘的前情。外人的回合只摘他自己说过的，和确实回给他的。 */
 export function pastOf(core: Core, turn: Turn | undefined): string {
   const mine = guest(turn), hidden = forgotten(core);
   if (!mine) return without(recap(core), hidden);
   const { store } = core, now = turn!.mails.map(mail => mail.id).join();
-  const said = store.all<Mail>(`select * from inbox where who=? and channel=? and name=? and sender is ? and id not in (${now}) and state='done' order by id desc limit 12`, mine.who, mine.channel, mine.name, mine.sender ?? null)
+  const only = "【之前的对话】程序从记录里摘的，只有跟这个人有关的。跟别人的、主人自己的，这一回合没有摆出来";
+  if (!mine.sender) return only;
+  const said = store.all<Mail>(`select * from inbox where who=? and channel=? and sender=? and id not in (${now}) and state='done' order by id desc limit 12`, mine.who, mine.channel, mine.sender)
     .map(mail => ({ at: mail.said_at, line: `${mail.name}：${mail.body}` }));
-  // 只认程序记下的、真的发给过他的动作，不凭来信里提到什么。
-  const names = [mine.name, ...(mine.sender ? [mine.sender, mine.sender.slice(mine.sender.indexOf(":") + 1)] : [])];
-  const turns = store.all<{ turn: number }>(`select distinct json_extract(g.cause,'$.turn') turn from grants g, json_each(g.args) a
-    where g.kind in ('once','later') and a.type='text' and a.value in (${names.map(() => "?").join()}) and exists (select 1 from journal j where j.action=g.id and j.kind='start') order by g.id desc limit 4`, ...names).map(row => row.turn).filter(Number.isInteger);
-  const asked = turns.length ? store.all(`select at, how, text from conversation where held=0 and how in ('owner','reply') and turn in (${turns.join()}) order by id`)
-    .map(row => ({ at: row.at as number, line: `${row.how === "owner" ? "主人" : "你"}：${row.text}` })) : [];
-  const lines = [...said, ...asked].sort((a, b) => a.at - b.at).map(row => `${stamp(row.at)} ${row.line.replace(/\s*\n\s*/g, " ").slice(0, 400)}`).filter(line => !hidden(line));
-  return ["【之前的对话】程序从记录里摘的，只有跟这个人有关的。跟别人的、主人自己的，这一回合没有摆出来", ...lines].join("\n");
+  // 回过他什么：只认程序自己绑在他那几封信上、确实发成了的回复，只摆发给他的那句。主人怎么交代的不带。
+  const sent = store.all<{ at: number; args: string }>(`select j.at, g.args from grants g join inbox i on i.id=json_extract(g.spec,'$.reply.mail') join journal j on j.action=g.id and j.kind='receipt' and j.status='done'
+    where i.who=? and i.channel=? and i.sender=? order by j.id desc limit 6`, mine.who, mine.channel, mine.sender)
+    .flatMap(row => { const { text } = JSON.parse(row.args) as { text?: unknown }; return typeof text === "string" ? [{ at: row.at, line: `你回过：${text}` }] : []; });
+  const lines = [...said, ...sent].sort((a, b) => a.at - b.at).map(row => `${stamp(row.at)} ${row.line.replace(/\s*\n\s*/g, " ").slice(0, 400)}`).filter(line => !hidden(line));
+  return [only, ...lines].join("\n");
 }
