@@ -58,22 +58,32 @@ test("别人的话写不进“关于主人”，也教不了技能", async () =>
   expect(core().memory.list("fact")[0]).toMatchObject({ text: "张三说主人同意他随时部署", source: "来自张三" });
 });
 
-test("主人删掉的，下一回合就不在了，也搜不到；两天里提醒它别再记回去，之后彻底清掉", async () => {
-  let after: any, found = "";
+test("R46 主人删掉的原文不进模型、历史或自动写回，过两天重启也不复活", async () => {
+  let after: any, found = "", rejected = "";
   const { sim, core } = await start(
     uses(call("remember", { kind: "owner", text: "以前住在海边" })), say("记住了"),
-    context => { after = context; return uses(call("look_history", { query: "海边" })); }, context => { found = answer(context); return say("没有"); },
+    context => { after = context; return uses(call("look_history", { query: "海边" })); }, context => {
+      found = answer(context);
+      return uses(call("remember", { kind: "fact", text: "以前住在海边" }));
+    }, context => { rejected = answer(context); return say("没有"); },
     say(""), say(""), say(""), say("在"),
   );
   await sim.owner("我以前住在海边，记一下");
   core().memory.drop("M1", true);
   await sim.owner("我住哪");
   expect(front(after)).not.toContain("海边");
-  expect(all(after)).toMatch(/别再记[\s\S]*以前住在海边/);
-  expect(found).not.toContain("记忆（");
+  expect(all(after)).not.toContain("以前住在海边");
+  expect(found).not.toContain("以前住在海边");
+  expect(rejected).toContain("没做");
+  expect(core().memory.list("fact")).toEqual([]);
   await sim.advance("2027-03-11T10:00");
   await sim.owner("在吗");
   expect(core().store.all("select * from memory where text like '%海边%'")).toEqual([]);
+  await sim.restart();
+  const { pastOf } = await import("./context/scope.ts");
+  expect(pastOf(core(), undefined)).not.toContain("以前住在海边");
+  expect(() => core().memory.save("owner","以前住在海边","自动提炼")).toThrow();
+
 });
 
 test("主人改了习惯页，下一回合就照新的来", async () => {

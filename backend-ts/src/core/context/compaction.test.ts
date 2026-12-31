@@ -274,3 +274,24 @@ test("R37 整理的请求自己都装不下，就不发", () => {
   expect(notes).toEqual([["drop", "too-big"]]);
   expect(compactor.since).toBeUndefined();
 });
+
+test("R46 关联聊天原件撤回使已经采用的旧整理稿失效，重启也不能恢复", async () => {
+  const { recordFacts } = await import("../matters/store.ts");
+  const x = await start(say("旧资料中的暗号是青藤"));
+  const fact = { v: 1, kind: "chat", origin: "other", direction: "incoming", source: "fake", accountKey: "one",
+    actorKey: "张三", chatKey: "c", nativeId: "prior", revision: "1", recipientKey: "one", ref: "msg:prior",
+    text: "暗号是青藤", occurredAt: 1000, receivedAt: 1000 } as const;
+  const db = x.core().store;
+  x.add(say(""));
+  x.core().deliver({ who: "other", name: "张三", sender: "fake:张三", channel: "工作群", body: fact.text });
+  await x.core().idle();
+  recordFacts(db, [fact], { inboxIds: [1] });
+  await x.fill();
+  await x.settle();
+  await x.talk("继续核实");
+  expect(x.sent.at(-1)!.text).toContain("旧资料中的暗号是青藤");
+  recordFacts(db, [{ ...fact, revision: "2", unavailable: "deleted", text: "" }]);
+  await x.sim.restart();
+  await x.talk("现在到哪了");
+  expect(x.sent.at(-1)!.text).not.toContain("青藤");
+});

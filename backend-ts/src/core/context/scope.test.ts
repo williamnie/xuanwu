@@ -203,3 +203,37 @@ test("R40 没看过就叫停的话，之后的原文和前情里都没有", asyn
   expect(x.last()).not.toContain("把合同发给老周");
   expect(x.last()).toContain("│ 还在吗");
 });
+
+test("R46 已撤回原件不再进入当前重试、旧模型轮次或重建前情，不影响同人下一条", async () => {
+  const { recordFacts } = await import("../matters/store.ts");
+  const x = await start(), store = x.core().store;
+  await x.other("小雨", "门牌是翠云路乙号");
+  const fact = { v: 1, kind: "chat", origin: "other", direction: "incoming", source: "ding", accountKey: "one",
+    actorKey: "小雨", chatKey: "c", nativeId: "withdraw", revision: "1", recipientKey: "one", ref: "msg:1",
+    text: "门牌是翠云路乙号", occurredAt: 1000, receivedAt: 1000 } as const;
+  recordFacts(store, [fact], { inboxIds: [1] });
+  await x.owner("最近谁找过我", say("我已核对"));
+  expect(x.last()).toContain("翠云路乙号");
+  recordFacts(store, [{ ...fact, text: "", revision: "2", unavailable: "revoked" }]);
+  await x.owner("说说最新进展", say("好"));
+  expect(x.last()).not.toContain("翠云路乙号");
+  x.core().loop.fresh();
+  await x.other("小雨", "改在大堂等");
+  expect(x.last()).not.toContain("翠云路乙号");
+  expect(x.last()).toContain("改在大堂等");
+  const mail = store.get("select * from inbox where id=1")!;
+  const { visible } = await import("./scope.ts");
+  const item = { id: "old", message: { role: "custom", customType: "letter", details: { mails: [1] }, content: mail.body, display: true, timestamp: 1 } } as const;
+  const redacted = visible(x.core(), [item], undefined, { from: "other", mails: [mail] } as never);
+  expect(JSON.stringify(redacted)).not.toContain("翠云路乙号");
+  expect(redacted[0]?.message).toMatchObject({ details: { mails: [1] } });
+});
+
+test("R46 同一回合执行忘记后，下一次模型调用不能再读系统说明和原话", async () => {
+  const x = await start();
+  x.core().memory.save("owner", "旧住址青竹里", "主人说的");
+  await x.owner("请忘掉 M1", say([call("forget", { id: "M1" })], { stopReason: "toolUse" }), say("处理了"));
+  expect(x.core().memory.list("owner")).toEqual([]);
+  expect(x.role()).not.toContain("旧住址青竹里");
+  expect(x.last()).not.toContain("旧住址青竹里");
+});
