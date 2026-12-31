@@ -180,3 +180,36 @@ for(const extra of [{environment:"prod"},{project:"app"}]) test("引用原工程
   expect(x.progress()).toEqual(["pending","pending"]);
   expect(x.core.gate.open().map(g=>g.id)).toEqual([1]);
 });
+
+test("群聊中本人和同一人反复引用，穿过本人的已点名答复回到原工程任务",async()=>{
+  const x=await setup(true);
+  const ask=await x.send("@本人 导出一直显示登录失效",false);
+  await x.track(ask.id,"排查登录失效");await x.save(ask.id,"检查导出");
+  await x.run("job_code",{task:"修复导出失败",todo:"T1"});
+  const own=await x.send("@同事 先留个记录，可能是接口兜底",true,{replyTo:evidence(ask.f)});
+  const next=await x.send("@本人 这是生成失败么",false,{replyTo:evidence(own.f)});
+  const mine=await x.send("@同事 不一定，可能是别的接口报错了，我一会看看哈",true,{replyTo:evidence(next.f)});
+  const result=await x.track(mine.id,"核查生成异常来源");
+  expect(result).not.toContain("没做");expect(await x.save(mine.id,"核查异常来源")).toContain("T1");
+  expect(x.progress()).toEqual(["responded"]);
+  expect(x.core.gate.open().map(g=>g.id)).toEqual([1]);
+});
+
+test("本人没点名的群聊提问不能传递任务归属，保留候选并能明确复核后沿用",async()=>{
+  const x=await setup(true);
+  const ask=await x.send("@本人 导出界面显示顺序不对",false);
+  await x.check(ask.id,"核查导出期间的状态展示",1);
+  const own=await x.send("这里的顺序呢",true,{recipientKey:null});
+  const next=await x.send("@本人 第一步已经是结束",false,{replyTo:evidence(own.f)});
+  const mine=await x.send("@同事 我一会看看哈",true,{replyTo:evidence(next.f)});
+  const msg=await x.track(mine.id,"核查顺序");
+  expect(msg).toContain("待核对原任务");expect(msg).toContain("T1");expect(msg).toContain("E"+ask.id);
+  expect(await x.save(mine.id,"检查")).toContain("没做");
+  expect(await x.run("job_research",{task:"再查"})).toContain("没做");
+  expect(x.progress()).toEqual(["pending"]);
+  const ob=x.db.get("select lower(hex(matter_id)) mid,id from matter_obligations")!;
+  expect(await x.run("update_matter",{sourceId:mine.id,operation:"respond",matterId:"matter:v1:"+ob.mid,obligationId:ob.id,reason:"核实为同一人的原问题"})).toContain("T1");
+  expect(await x.save(mine.id,"复查")).toContain("T1");
+  expect(x.progress()).toEqual(["responded"]);
+  expect(x.db.all("select id from todos")).toHaveLength(1);
+});
