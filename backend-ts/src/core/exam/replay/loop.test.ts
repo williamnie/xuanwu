@@ -193,3 +193,61 @@ for (const approveFakeCode of [false,true]) test("核验途中同一人确认上
   expect(r.repeats).toBe(0);
   expect(r.external).toBe(0);
 });
+
+function sourceAndDetail(){
+  const messages=[message(1,"00:00","请查导出问题"),message(2,"02:00","发生在桌面端"),message(3,"04:00","只是补充一下现象")];
+  return readStream({paging:{complete:true,sourceExhausted:true,total:3},result:{
+    conversationMessagesList:[{openConversationId:"direct",singleChat:true,messages}],
+  }},{complete:true,failedCount:0,items:[]},undefined,owner);
+}
+
+test("明确委托复核后实际归并补充与明确略过，均不另建任务和责任",async()=>{
+  const r=await replayLoop(sourceAndDetail(),[
+    {i:1,to:"wake",actions:[{kind:"check",topic:"导出核查"}]},
+    {i:2,to:"wake",work:true,second:[{kind:"supplement",topic:"补充设备范围",parent:1}]},
+    {i:3,to:"wake",work:true,second:[{kind:"ignore",topic:"无须新任务"}]},
+  ],{audit:true});
+  expect(r.problems).toEqual([]);
+  expect(r.supplemented).toEqual([2]);
+  expect(r.ignored).toEqual([3]);
+  expect(r.audit?.map(a=>a.quality)).toEqual(["registered","supplemented","ignored"]);
+  expect(r.rechecks.map(a=>a.status)).toEqual(["supplemented","ignored"]);
+  expect(r.unhandled).toEqual([]);
+  expect(r.taskAudit[0].sources).toEqual([1,2]);
+  expect(r.external).toBe(0);
+  expect(r.todos).toBe(1);
+  expect(r.jobs).toBe(1);
+  expect(r.obligations).toBe(1);
+  expect(r.cards).toBe(0);
+  expect(r.repeats).toBe(0);
+});
+
+test("多项责任的补充不猜目标，选择已绑定的那项才登记",async()=>{
+  const r=await replayLoop(sourceAndDetail(),[
+    {i:1,to:"wake",actions:[{kind:"check",topic:"核查格式"},{kind:"check",topic:"核查设备"}]},
+    {i:2,to:"wake",work:true,second:[{kind:"supplement",topic:"补充设备",parent:1}]},
+    {i:3,to:"wake",work:true,second:[{kind:"supplement",topic:"设备现象",parent:1,parentItem:2}]},
+  ],{audit:true});
+  expect(r.problems).toEqual([]);
+  expect(r.supplemented).toEqual([3]);
+  expect(r.unhandled).toEqual([2]);
+  expect(r.audit?.find(a=>a.i===2)).toMatchObject({quality:"pending",reason:"ambiguous"});
+  expect(r.audit?.find(a=>a.i===3)).toMatchObject({quality:"supplemented",task:2});
+  expect(r.obligations).toBe(2);
+  expect(r.jobs).toBe(2);
+});
+
+test("补充不能跨聊天复用或预读未来任务，已经登记的原请求不能用忽略动作假装消失",async()=>{
+  const r=await replayLoop(sample(),[
+    {i:1,to:"wake",actions:[{kind:"check",topic:"排查分支"},{kind:"ignore",topic:"非待处理状态"}]},
+    {i:2,to:"wake",work:true,second:[{kind:"supplement",topic:"未来任务",parent:5}]},
+    {i:5,to:"wake",work:true,second:[{kind:"supplement",topic:"其他对端",parent:1}]},
+  ],{audit:true});
+  expect(r.supplemented).toEqual([]);
+  expect(r.ignored).toEqual([]);
+  expect(r.unhandled).toEqual([2,5]);
+  expect(r.audit?.map(a=>a.quality)).toEqual(["registered","pending","pending","pending"]);
+  expect(r.rechecks.map(a=>a.reason)).toEqual(["future","different-party"]);
+  expect(r.todos).toBe(1);
+  expect(r.jobs).toBe(1);
+});
