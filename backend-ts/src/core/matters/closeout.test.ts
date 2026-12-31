@@ -277,3 +277,75 @@ test("R03 主人的旧版本通知、未完成的口头承诺均不能抵销部�
   expect(db.get("select progress from matter_obligations")!.progress).toBe("delivered");
   expect(db.get("select state from matters")!.state).toBe("open");
 });
+
+for (const invalid of [false,true]) test("R53 一份草稿包含两项交付，批准逐项复核、对账只发送一次，变更=" + invalid, async () => {
+  const { db, core, accept, sourceId } = await start("部署 DEV。部署 STAGING");
+  for (const [segmentId,environment] of [["1","DEV"],["2","STAGING"]])
+    await change({ sourceId, segmentId, environment, goal: "部署 "+environment, operation:"track" });
+  await accept(17,"部署 DEV");
+  await accept(18,"部署 STAGING");
+  const ids = db.all("select id from matter_obligations order by rowid").map(o => o.id);
+  await use("draft_reply",{ obligationIds: ids, text: "等确认", reply_text: "DEV 和 STAGING 已部署" });
+  const plan = db.get("select plan from matter_sends")?.plan;
+  expect(plan && JSON.parse(plan).bindings.map((r: {obligationId:string}) => r.obligationId).sort()).toEqual(ids.sort());
+  b.end();
+  if (invalid) db.run("update deliveries set phase='blocked' where job_id=17");
+  expect(core.gate.approve(1)).toBe(!invalid);
+  await b.settle(); core.tick(); core.tick();
+  expect(b.world.effects()).toHaveLength(invalid ? 0 : 1);
+  const progress = invalid ? "delivered" : "notified";
+  expect(db.all("select progress from matter_obligations")).toEqual([{ progress }, { progress }]);
+  expect(db.get("select state from matters")!.state).toBe(invalid ? "open" : "closed");
+});
+
+test("R02 回信只是收到和稍后交付，已发回执不抵销承诺", async () => {
+  const { db, core } = await start("周五能给我图吗");
+  await use("draft_reply",{ text: "收到需求", reply_text: "收到，晚点把样片发你。" });
+  expect(core.gate.approve(1)).toBe(true);
+  await b.settle(); core.tick();
+  expect(db.get("select progress from matter_obligations")!.progress).toBe("responded");
+  expect(db.get("select state from matters")!.state).toBe("open");
+});
+
+test("R03 同提交号本身不是通知，不能结单", async () => {
+  const { db, accept, owner } = await start();
+  await accept();
+  await owner("a".repeat(40));
+  expect(db.get("select progress from matter_obligations")!.progress).toBe("delivered");
+});
+
+test("R53 主人直接委托的调研也有来源、实际结果和版本，但不能向外发", async () => {
+  b = await bench();
+  const { core } = b, db = core.store;
+  const turn = await b.turn("owner", "查样片导出格式");
+  core.requester.bindTurn(turn);
+  const job = core.jobs.reserve("research","格式",{ byOwner:true,turn:turn.id });
+  db.run("update jobs set state='done',result='已确认导出格式',ended_at=? where id=?", b.clock.now(), job);
+  core.requester.accept(job);
+  core.requester.accept(job);
+  expect(db.all("select * from source_events where kind='delivery'")).toHaveLength(1);
+  expect(db.get("select progress from matter_obligations")?.progress).toBe("delivered");
+  expect(core.gate.open()).toHaveLength(0);
+});
+
+test("R07 原消息撤回后仍未开工的旧审批要立即失效", async () => {
+  const { db, core } = await start();
+  const t = core.loop.current!;
+  core.requester.bindTurn(t);
+  db.insert("grants", { action: "job_code", kind: "once", state: "card", cause: JSON.stringify({ from: "other", turn: t.id,
+    mails: [t.mails[0].id] }), args: JSON.stringify({ task: "部署 DEV", then: "deploy" }),
+    created_at: b.clock.now(), updated_at: b.clock.now() });
+  core.chain.receive(fact("req","",{ revision:"2", unavailable:"deleted" }));
+  expect(core.gate.approve(1)).toBe(false);
+  expect(db.get("select operation from matter_intents order by id desc")?.operation).toBe("suggest");
+});
+
+test("R15 pending 改成 counting 也不能在缺少主人批准的情况下发出", async () => {
+  const { db, core, accept } = await start();
+  await accept();
+  await draft();
+  b.end();
+  db.run("update grants set state='counting',asked='yes',due_at=? where id=1", b.clock.now());
+  core.tick(); await b.settle();
+  expect(b.world.effects()).toHaveLength(0);
+});
