@@ -90,15 +90,22 @@ test("原卡续做不把已推历史和中间提交当成这轮擅自推送，�
 
 test("远端已有六笔返工和后续无关提交，再交回原任务只复核，不因历史认领而拦下", async () => {
   const before = { ...facts };
-  await intent(start).rememberRemote(target, before, request);
+  const noCommit = { ...request, limit: "local" } as const;
+  await intent(start).rememberRemote(target, before, noCommit);
   // 完成核对时使用持久化后读回的开工快照，不依赖进程内状态。
   const attempt = { baseline_json: JSON.stringify(before), profile_json: null };
-  const out = await intent(start).collect({ delivery_id: "original", rev: 1 } as ChangeRow, request, attempt,
+  const row = { delivery_id: "original", rev: 1 } as ChangeRow;
+  const out = await intent(start).collect(row, noCommit, attempt,
     { ok: true, said: "没提交：已复核原卡" });
   if ("later" in out) throw new Error(out.later);
   expect(out.reason).toBeUndefined();
   expect(out.candidate.commits?.map(one => one.oid)).toEqual(facts.own!);
   expect(out.candidate.outbound).toBe("unchanged");
+  const added = await intent(start).collect(row, noCommit, attempt, { ok: true, said: "提交：" + fresh });
+  if ("later" in added) throw new Error(added.later);
+  expect(added.reason).toContain("不要提交");
+  expect(added.reason).toContain(fresh.slice(0, 7));
+  expect(added.reason).not.toContain(old.slice(0, 7));
 });
 
 test("本轮认领提交或它的后续已到远端就拦，旧提交本轮才被推也拦", async () => {
