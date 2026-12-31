@@ -36,9 +36,10 @@ function change(proposal: Judgment["changes"][number]["proposal"], f: Fact) {
   return { proposal, purpose: "告知部署结果", request: ref(request), evidence: [ref(f)] };
 }
 
-// 两次调用之间只带回合同中的责任与事件，第二轮默认只读新回执，不重提通知。
+// 每轮只带回合同中的责任与事件。缺页时保留原序号，后续轮次默认只读新回执，不重提通知。
 function decide(
-  older: Receipt, facts: Fact[], changes: Judgment["changes"], previous?: Decision, superseded = false, rev = 1,
+  older: Receipt, facts: Fact[], changes: Judgment["changes"], previous?: Decision,
+  superseded: boolean | "absent" = false, rev = 1,
 ): Decision {
   const input = [...prefix, older, sent];
   const snapshot: MatterSnapshot = {
@@ -50,6 +51,7 @@ function decide(
       status: i === 3 && superseded ? "superseded" : previous && i < 3 ? "processed" : "pending",
     })),
   };
+  if (superseded === "absent") snapshot.events = snapshot.events.filter(e => e.seq !== 4);
   const result = reduceMatter(snapshot, [request, { ...delivery, rev }, { ...draft, rev }, ...facts], {
     choice: "attach", candidates: ["M1"], evidence: (previous ? [sent] : input).map(ref),
     changes: previous ? changes : [change("deliver", delivery), ...changes],
@@ -129,4 +131,59 @@ test("R14 首轮缺原件，恢复时仍缺依据或动作、版本、对象变�
     expectReconcile(decide(unknown, partial, [], first, true));
   }
   expectReconcile(decide(unknown, [unknown, { ...sent, rev: 2 }], [change("notify", sent)], first, true, 2));
+});
+
+test("R14 旧 unknown 事件连续缺页时保持原待核用途与两版关联，仍只对账", () => {
+  const first = decide(unknown, [unknown], [change("notify", unknown)]);
+  expectReconcile(first);
+  expect(first.obligations[0].conclusion).toBeDefined();
+  let previous = first;
+  for (const current of [[sent], [], [sent]]) {
+    previous = decide(unknown, current, [], previous, "absent");
+    expectReconcile(previous);
+    expect(previous.obligations[0].conclusion).toBe(first.obligations[0].conclusion);
+    expect(previous.obligations[0].evidence).toEqual(first.obligations[0].evidence);
+  }
+});
+
+test("R14 三轮恢复及多次缺页后只补可信 sent，沿旧 unknown 核销一次", () => {
+  for (const gaps of [1, 3]) {
+    let previous = decide(unknown, [unknown], [change("notify", unknown)]);
+    for (let i = 0; i < gaps; i++) previous = decide(unknown, [sent], [], previous, "absent");
+    for (const superseded of [false, true]) {
+      const done = decide(unknown, [unknown, sent], [], previous, superseded);
+      expect(done.canClose).toBe(true);
+      expect(done.pendingSeqs).toEqual([]);
+      expect(done.obligations[0].progress).toBe("notified");
+      expect(done.obligations[0].evidence.filter(e => e.kind === "receipt")).toHaveLength(2);
+      expect(decide(unknown, [unknown, sent], [], done, superseded)).toEqual(done);
+    }
+  }
+});
+
+test("R14 缺页恢复后重核回执身份、动作、版本和通知时序，不复用中间轮的 sent", () => {
+  const first = decide(unknown, [unknown], [change("notify", unknown)]);
+  const gap = decide(unknown, [sent], [], first, "absent");
+  for (const patch of [
+    { actionRef: "other" }, { target: other.target }, { actorKey: "another" },
+    { occurredAt: delivery.occurredAt - 1 }, { state: "unknown" as const },
+  ]) {
+    expectReconcile(decide(unknown, [unknown, { ...sent, ...patch }], [], gap, true));
+  }
+  expectReconcile(decide(unknown, [unknown, { ...sent, rev: 2 }], [], gap, true, 2));
+  expectReconcile(decide(other, [other, sent], [], gap, true));
+});
+
+test("R14 暂缺事件不把普通关联或其他版本的待核用途转成当前通知", () => {
+  for (const proposal of ["respond", "notify"] as const) {
+    const rev = proposal === "notify" ? 2 : 1;
+    const first = decide(unknown, [unknown], [change(proposal, unknown)]);
+    const gap = decide(unknown, [{ ...sent, rev }], [], first, "absent", rev);
+    expectReconcile(gap);
+    expect(gap.obligations[0].conclusion).toBeUndefined();
+    const current = { ...unknown, rev };
+    const d = decide(current, [current, { ...sent, rev }], [], gap, true, rev);
+    expect(d.obligations[0].progress).toBe("delivered");
+    expect(d.canClose).toBe(false);
+  }
 });
