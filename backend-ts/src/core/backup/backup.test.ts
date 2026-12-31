@@ -299,3 +299,30 @@ test("时区写坏了就不带，别的设置照样备", () => {
   expect(data.restore().code).toBe(0);
   expect(JSON.parse(read(join(dir, "settings.json")))).toEqual({ language: "zh" });
 });
+
+test("R55 切换账号后各自的来源库和当前绑定随备份走，旧快照不能抹掉另一个账号的回执", () => {
+  const data = setup(), { dir } = data;
+  const settings = { chats: { dingtalk: { on: true, accountKey: "corp/person", set: {} } } };
+  put(join(dir, "settings.json"), JSON.stringify(settings));
+  const channel = (scope: string) => join(dir, "chats", scope.repeat(64), "dingtalk.db");
+  const seed = (scope: string) => {
+    const dbFile = channel(scope);
+    mkdirSync(dirname(dbFile), { recursive: true });
+    const db = new Database(dbFile, { create: true });
+    try {
+      db.run("create table messages(body text); create table meta(key text,value text)");
+      db.query("insert into meta values ('cursor',?)").run(scope);
+    } finally { db.close(); }
+  };
+  seed("a");
+  const path = snapshot(data, day(1));
+  expect(existsSync(join(path, "chats", "a".repeat(64), "dingtalk.db"))).toBe(true);
+  seed("b");
+  expect(data.restore().code).not.toBe(0);
+  expect(check(channel("b"), "select value from meta")).toEqual([["b"]]);
+  snapshot(data, day(2));
+  rmSync(dir, { recursive: true });
+  expect(data.restore().code).toBe(0);
+  expect(JSON.parse(read(join(dir, "settings.json")))).toEqual(settings);
+  for (const scope of ["a", "b"]) expect(check(channel(scope), "select value from meta")).toEqual([[scope]]);
+});
