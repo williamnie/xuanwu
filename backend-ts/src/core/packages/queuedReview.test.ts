@@ -135,3 +135,11 @@ test("桌面补验未确认时叫停，不中断其它客户端、不清理其�
   await caught;
   expect(f.interrupts()).toBe(0);
 });
+
+test("入队成功但命令回执格式改变，只查原轮次，不能丢掉已经收到的意见", async () => {
+  const f = fixture(), cli = join(f.root, "codex");
+  writeFileSync(cli, readFileSync(cli, "utf8").replace("Queued message", "Enqueued"));
+  await f.launch().done;
+  expect(f.calls().match(/--thread/g)).toHaveLength(1);
+  expect(f.steps.filter(one => one.said)).toEqual([{ said: "复核完成。" }]);
+});

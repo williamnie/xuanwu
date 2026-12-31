@@ -413,7 +413,7 @@ test("看板从等你重新排队时续回原作者和原评审，主脑没重�
 
 test("主人只复核历史提交，原评审读回后由主脑决定，原卡不放行、依赖不派、同一封信不重发", async () => {
   const { core, issues, opened, starts, looks, git, cwd } = await heldIssue();
-  await issues.outside!({ act: "create", issues: [{ project: cwd, title: "后续工作", body: "跟进", after: ["Issue #1"] }] }, "本机");
+  await issues.outside!({ act: "create", issues: [{ project: cwd, title: "后续工作", body: "跟进\n## 验收标准\n收到跟进结果", after: ["Issue #1"] }] }, "本机");
   await issues.page!.press({ act: "move", issues: [2], to: "queued" });
   const oid = git("rev-parse", "HEAD");
   const tool = buildTools(core).find(t => t.name === "recheck_issue_review")!;
