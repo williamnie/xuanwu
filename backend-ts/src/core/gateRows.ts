@@ -13,7 +13,15 @@ export interface Pending extends Row {
 }
 /** 记在动作上的起因：是哪几封信引起的、算不算主人交代的。 */
 export const isDispatch = (name: string) => name === "job_code" || name === "move_issue";
-export interface Cause { /** 旧审批没有这项，不能据此直接发布。 */ dispatch?: "local" | "release"; turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string; deviceId?: string; approvedDevice?: string; /** 放行后的新一轮露面时间戳。 */ releasedAt?: number }
+export interface Cause { /** 旧审批没有这项，不能据此直接发布。 */ dispatch?: "local" | "release"; turn: number; from: string; name: string; byOwner: boolean; mails: number[]; words: string; confirmedBy?: number; approved?: boolean; job?: string; /** 主人在哪个页面上亲手做的。 */ hand?: string; deviceId?: string; approvedDevice?: string; /** 放行后的新一轮露面时间戳。 */ releasedAt?: number }
+
+/** 既认最先交代的那封信，也认后来放行它的答复。避免同一答复先放行、又重交。 */
+export function sameRequest(row: Pending, turn: number, mails: number[], repeats: boolean) {
+  if (["void", "late", "failed", "agreed"].includes(row.state)) return false;
+  const cause = JSON.parse(row.cause) as Cause;
+  if (cause.turn === turn) return !repeats || row.state === "card";
+  return mails.some(id => cause.confirmedBy === id || cause.mails.includes(id));
+}
 
 export function describePending(row: Pending, text: string, now: number, confirmEach = false): string {
   const clock = (at: number) => new Date(at).toLocaleTimeString("sv");

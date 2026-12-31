@@ -1,9 +1,10 @@
 import { chinese, type Translate } from "./words.ts";
+import { confirmedDispatch } from "./confirmedDispatch.ts";
 import { granted } from "./toolLog.ts";
 import { ownerAction, ownerNote, permission } from "./ownerActions.ts";
 import { dayKey, MINUTE, DAY, parseTime, stamp, type Clock } from "./clock.ts";
 import type { Store } from "./db.ts";
-import { again, amountOf, banOf, brief, type Cause, describePending, fitsAll, type GrantSpec, isDispatch, overQuota, ownerHasSeen, type Pending, printOf, SEEN, UNSAID, wordsBefore } from "./gateRows.ts";
+import { again, amountOf, banOf, brief, type Cause, describePending, fitsAll, type GrantSpec, isDispatch, overQuota, ownerHasSeen, type Pending, printOf, sameRequest, SEEN, UNSAID, wordsBefore } from "./gateRows.ts";
 import { bindSenders, senderMatches, stillBound, tighter } from "./grantSender.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Journal, Receipt } from "./journal.ts";
@@ -125,10 +126,8 @@ export class Gate {
     const wrong = action.refuse?.(args);
     if (wrong) throw new Refused(wrong);
     const level = levelOf(action, args), repeats = !!action.repeats && (level === "look" || level === "change");
-    const { store, clock } = this.d;
-    const print = printOf(name, args);
-    const mails = turn.mails.map(mail => mail.id);
-    const todo = options.todo ?? turn.todo;
+    const { store, clock } = this.d, print = printOf(name, args);
+    const mails = turn.mails.map(mail => mail.id), todo = options.todo ?? turn.todo;
     if (todo !== undefined) {
       const row = store.get("select state from todos where id=?", todo);
       if (!row) throw new Refused(`没有 T${todo} 这件待办`);
@@ -139,7 +138,7 @@ export class Gate {
     const same = store.all<Pending>("select * from grants where print=? and kind in ('once','later') order by id desc", print);
     // 同一封信引起的同一个动作只有一个：回合断了重来，拿到的是原来那个。
     // 能重复做的，这一回合里再做一遍就是真要再做一遍。
-    const twin = same.find(row => !["void", "late", "failed", "agreed"].includes(row.state) && (this.causeOf(row).turn === turn.id ? !repeats || row.state === "card" : this.causeOf(row).mails.some(id => mails.includes(id))));
+    const twin = same.find(row => sameRequest(row, turn.id, mails, repeats));
     if (twin) return { text: `这一步已经交过了，不会重做。${this.describe(twin)}${twin.note ? `（${twin.note}）` : ""}${twin.state === "card" ? "。卡在他眼前，不用再交" : ""}${repeats && twin.state === "done" ? `\n当时的结果：${this.d.journal.receiptOf(twin.id)}` : ""}` };
     const unclear = repeats ? undefined : same.find(row => row.state === "unclear" || row.state === "started");
     if (unclear && turn.from !== "owner") throw new Refused(`A${unclear.id} 是一模一样的动作，还不知道做成了没有。先用 check_action 查，查不清就问主人`);
@@ -166,22 +165,22 @@ export class Gate {
     // 替主人说的话，他点头的是那几个字，改了字就不算。
     const agreed = action.moved && seenAgain?.print !== print ? undefined : seenAgain;
     const way = action.confirmEach || unclear || options.ask ? "card" : standing || agreed ? "go" : this.byTable(action, args, turn);
-    // 同一件事只留一张卡：主人直接说了，或者内容变了，旧的作废。
-    const about = this.about(action, args);
-    for (const old of [...(card ? [card] : []), ...(seenAgain ? [seenAgain] : []), ...(planned && !later ? [planned] : []), ...store.all<Pending>("select * from grants where kind in ('once','later') and state='card' and action=? and print!=?", name, print)
+    const now = clock.now(), about = this.about(action, args);
+    const held = same.find(row => row.state === "counting" && row.held && row.todo === (todo ?? null));
+    const confirmedBy = way === "countdown" && name === "job_code" && !later && !this.tooOld(turn) ? confirmedDispatch(store, turn, now, args, todo, card ?? held) : undefined;
+    // 同一件事只留一张卡。明确同意后按原参数重交，也收掉已按住的原单。
+    for (const old of [...(card ? [card] : []), ...(confirmedBy && held ? [held] : []), ...(seenAgain ? [seenAgain] : []), ...(planned && !later ? [planned] : []), ...store.all<Pending>("select * from grants where kind in ('once','later') and state='card' and action=? and print!=?", name, print)
       .filter(row => this.about(action, JSON.parse(row.args)) === about && ((todo !== undefined && row.todo === todo) || this.causeOf(row).mails.some(id => mails.includes(id))))]) this.set(old.id, { state: "void", note: "换成新的了" });
 
-    const now = clock.now();
-    const cause: Cause = { ...(isDispatch(name) ? { dispatch: level === "irreversible" ? "release" : "local" } : {}), turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}), ...(turn.hand ? { hand: turn.hand, deviceId: turn.deviceId } : {}) };
+    const cause: Cause = { confirmedBy, ...(isDispatch(name) ? { dispatch: level === "irreversible" ? "release" : "local" } : {}), turn: turn.id, from: turn.from, name: turn.name, byOwner: byOwner(turn) || !!agreed, mails, words: this.d.inbox.words(mails), ...(agreed ? { approved: true } : {}), ...(turn.job ? { job: turn.job } : {}), ...(turn.hand ? { hand: turn.hand, deviceId: turn.deviceId } : {}) };
     const before = repeats ? undefined : store.get<{ at: number }>("select max(j.at) at from journal j join grants g on g.id=j.action where g.print=? and j.kind='receipt' and j.status='done'", print);
     const note = [unclear ? `A${unclear.id} 做过一次，结果不明，再做可能会重复` : before?.at ? `一模一样的动作 ${stamp(before.at)} 做成过一次` : "", standing ? `按长期授权 G${standing.id}` : "", stale ? `${turn.name} ${stamp(saidAt)} 说的，隔太久了，不按长期授权 G${granted!.id} 直接做` : "", options.ask ?? ""].filter(Boolean).join("；");
     // 凭一句话去动手的才核对：主人刚说的，或者有授权的人说的。
     const byWords = way !== "card" && !turn.hand && !!this.d.reallyAsked && (turn.from === "owner" || (!!standing && (turn.from === "other" || turn.from === "ai")));
-    const ready = later ? "waiting" : "counting";
     const id = store.insert("grants", {
-      kind: later ? "later" : "once", action: name, args: JSON.stringify(args), print, state: way === "card" ? "card" : ready, cause: JSON.stringify(cause), todo, root: standing?.root,
+      kind: later ? "later" : "once", action: name, args: JSON.stringify(args), print, state: way === "card" ? "card" : later ? "waiting" : "counting", cause: JSON.stringify(cause), todo, root: standing?.root,
       spec: JSON.stringify({ runAt: options.runAt, condition: options.condition, grant: standing?.id, mark: later ? undefined : action.mark?.(args) }),
-      due_at: later && way !== "card" && options.runAt !== undefined ? Math.max(options.runAt, now + wait(level)) : agreed ? now : null,
+      due_at: later && way !== "card" && options.runAt !== undefined ? Math.max(options.runAt, now + wait(level)) : agreed || cause.confirmedBy ? now : null,
       latest_at: way === "card" ? now + CARD_LIFE : later ? (options.runAt === undefined ? null : options.runAt + window(level)) : now + window(level),
       ...(agreed ? { shown_at: now } : {}),
       held: way !== "card" && !later && !((turn.job || turn.hand) && level === "change") && this.d.inbox.ownerUnread() ? 1 : 0, asked: byWords ? null : "yes", note, created_at: now, updated_at: now,
@@ -356,10 +355,10 @@ export class Gate {
       this.toCard(row.id, "需要逐条确认"); this.set(row.id, { root: null }); return;
     }
     if (!row.shown_at) {
-      // 从摆出来那一刻开始数，没人看见就不数。按长期授权做的、不用倒数的，没人看着也照做。
+      // 只有尚未定下开工时间的动作才从显示时开始倒数。明确同意的派单不等窗口。
       const seen = this.d.show(row);
       const delay = row.root ? 0 : wait(levelOf(action, JSON.parse(row.args)));
-      const starts = row.state === "counting" && row.kind === "once" && (seen || (!delay && row.due_at === null));
+      const starts = row.state === "counting" && row.kind === "once" && row.due_at === null && (seen || !delay);
       if (seen || starts) this.set(row.id, { ...(seen ? { shown_at: now } : {}), ...(starts ? { due_at: now + delay } : {}) });
       row = this.row(row.id);
     }
@@ -492,11 +491,12 @@ export class Gate {
     const row = this.find(id);
     if (turn.from !== "owner") throw new Refused("只有主人说话的回合里才能放行按住的动作");
     if (row.state !== "counting") throw new Refused(this.describe(row));
-    const action = this.action(row.action);
-    const cause = this.causeOf(row), now = this.d.clock.now();
+    const action = this.action(row.action), cause = this.causeOf(row), now = this.d.clock.now();
     if (cause.hand && cause.hand !== "网页" && !cause.deviceId) throw new Refused("旧倒数找不到发起设备，请取消后重新操作");
-    const delay = wait(levelOf(action, JSON.parse(row.args)));
-    const timing = cause.deviceId || (row.kind === "once" && !row.root && delay > 0) ? again(row, now) : { due_at: now + delay };
+    const args = JSON.parse(row.args), delay = wait(levelOf(action, args));
+    const confirmedBy = row.action === "job_code" && row.held && !action.confirmEach && !this.tooOld(turn) && confirmedDispatch(this.d.store, turn, now, args, row.todo ?? undefined, row);
+    const timing: Record<string, string | number | null> = confirmedBy ? { due_at: now, cause: JSON.stringify({ ...cause, confirmedBy }) }
+      : cause.deviceId || (row.kind === "once" && !row.root && delay > 0) ? again(row, now) : { due_at: now + delay };
     this.set(id, { held: this.d.inbox.ownerUnread() ? 1 : 0, ...timing });
     this.advance(this.row(id));
     turn.did.push(this.t("放行 A{0}", id));
