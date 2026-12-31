@@ -101,3 +101,14 @@ test("R55 显式切换账号使用独立存储，同一原生 ID 可重用，旧
   expect(c.core.store.all("select distinct account_key from source_events")).toHaveLength(2);
   expect(c.sent()).toEqual([]);
 }, 10000);
+
+test("R03/53 平台代发不算主人开口，同一条委托保留两个稳定分句", async () => {
+  c = await chatBench({ account: true });
+  push("delegated", "已经代发", { messageAiSendFlag: "DWS", receiver_open_dingtalk_id: "od-zhang" });
+  push("parts", "发官网到 DEV，另外把后台发到 STAGING", { sender_open_dingtalk_id: "od-zhang" });
+  await c.heard("发官网");
+  expect(c.core.store.get("select origin from source_events where native_id='delegated'")?.origin).toBe("delegated");
+  const info = c.core.store.get("select segments from source_parts p join source_events s on s.id=p.source_id where s.native_id='parts'");
+  expect(JSON.parse(info!.segments).map((row: string[]) => row[0])).toEqual(["1", "2"]);
+  expect(c.mails().some(m => m.body.includes("已经代发"))).toBe(false);
+});

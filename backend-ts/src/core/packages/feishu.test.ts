@@ -334,3 +334,27 @@ test("R03/16 飞书首次本人主动单聊须有真人标记，群提及只认�
   ]);
   await until(() => !!db.get("select 1 from inbox where who='feed' and body like '%明早给你%'"));
 });
+
+test("R19 飞书离线两天从旧游标分窗读，搜索缺页不推进也不释放原聊天", async () => {
+  const rig = await ready();
+  rig.core.pull(id);
+  const db = new Database(at(id + ".db"));
+  const cursor = new Date(Date.now() - 2 * 86400_000).toISOString();
+  const saved = () => db.query("select value from meta where key='cursor'").get();
+  try {
+    db.query("update meta set value=? where key='cursor'").run(cursor);
+    const count = read("searches").split("\n").length;
+    writeFileSync(at("direct"), JSON.stringify({ ok: true, data: { messages: [], has_more: true } }));
+    const next = pack(rig.clock);
+    rig.core.plug(next);
+    await until(() => read("searches").split("\n").length > count);
+    const first = read("searches").split("\n")[count];
+    expect(Date.parse(/--start=(\S+)/.exec(first)![1])).toBeLessThanOrEqual(Date.parse(cursor));
+    await until(() => next.now!().rows[0].includes("没连上"));
+    expect(saved()).toEqual({ value: cursor });
+    messages("direct", said("om_new", "补齐后继续"));
+    await until(() => !!rig.core.store.get("select 1 from inbox where body='补齐后继续'"));
+    expect(saved()).not.toEqual({ value: cursor });
+    expect(rig.core.store.all("select id from source_events where native_id='om_new'")).toHaveLength(1);
+  } finally { db.close(); }
+}, 12000);
