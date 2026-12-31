@@ -150,6 +150,9 @@ for (const far of [false, true]) test(`${far ? "远程" : "本地"}只读补验�
   await x.until(() => expect(x.asks).toHaveLength(2));
   expect(x.asks[1]).toMatchObject({ mode: "look", thread: "原来的对话", requireExistingSession: true });
   expect(x.asks[1].prompt).toContain("只查不改");
+  expect(x.asks[1].prompt).toStartWith(check);
+  expect(x.asks[1].prompt.length - check.length).toBeLessThan(45);
+  expect(x.asks[1].prompt).not.toContain("只提交本次改动");
   expect(board()).toHaveLength(1);
 });
 

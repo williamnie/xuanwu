@@ -225,14 +225,18 @@ test("验收以前主人把那个提交退掉了，就不能再说已经弄好",
   expect(over.reason).toContain("不在");
 });
 
-test("玄武派活时说清：先看哪些改动不是你的，只提交自己的，最后报提交号；接着做的那一轮也说", async () => {
+test("先说需求，首轮和补做只附简短的改动边界与交付格式", async () => {
   const x = await open({ ai: usual });
   await x.ask();
   await x.done();
-  for (const word of ["git status", "都不是你的", "只提交你自己改的那几行", "最后一次改完要再跑一遍", "提交：", "没提交：", "不推送"]) expect(x.asks[0].prompt).toContain(word);
+  expect(x.asks[0].prompt).toStartWith(TASK);
+  expect(x.asks[0].prompt.length - TASK.length).toBeLessThan(110);
   x.judge("fail", "没写是秒");
   await x.until(() => expect(x.asks).toHaveLength(2));
-  expect(x.asks[1].prompt).toContain("没提交：");
+  expect(x.asks[1].prompt).toContain("没写是秒");
+  for (const { prompt } of x.asks) {
+    for (const word of ["保留他人改动", "只提交本次改动", "验证", "提交：", "没提交：", "不推送"]) expect(prompt).toContain(word);
+  }
 });
 
 // —— 活派到另一台电脑上 ——

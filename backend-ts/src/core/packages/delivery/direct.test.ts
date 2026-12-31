@@ -16,6 +16,22 @@ const push = ({ repo, prompt, ran }: Round) => {
   return `已推送，DEV 已上线\n提交：${id}`;
 };
 
+for (const [branch, goal] of [["Language-schema", "补上德语收录和站点地图"], ["newblog", "验证四篇博客和 NSFL 排序"]]) {
+  test(`官网 ${branch} 一次交给代码 AI，先给需求，允许自行排障复测`, async () => {
+    const x = await open({ ai: push, far: branch === "newblog" });
+    const task = `把 ${branch} 合入 app-dev，${goal}，测试通过后只部署到 DEV。`;
+    await x.ask(task, { then: "deploy" });
+    await x.done();
+    expect(x.asks).toHaveLength(1);
+    const { prompt, whole } = x.asks[0];
+    expect(prompt).toStartWith(task);
+    expect(prompt).toBe(whole);
+    expect(prompt.length - task.length).toBeLessThan(155);
+    expect(prompt).not.toContain("就停下别上");
+    for (const word of ["排障", "复测", "测试通过", "不重复", "部署", "提交：", "没提交："]) expect(prompt.slice(task.length)).toContain(word);
+  });
+}
+
 for (const far of [false, true]) test((far ? "执行机" : "本机") + "：没填任何上线资料，一次授权后原助手直接推送，玄武查真实远端再结单", async () => {
   const x = await open({ ai: push, far });
   await x.ask("更新首页；推上去", { then: "push" });

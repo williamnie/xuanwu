@@ -101,16 +101,16 @@ test("改代码默认在当前分支提交，交代单明确不提交时新对�
   const lab = await open({ codex: `echo THREAD t-1; say "$(echo "$TASK" | tr '\\n' ' ')"` });
   await lab.act({});
   const first = (await lab.done(1)).result;
-  for (const rule of ["在当前分支提交", "只提交你自己", "已经在那里的改动", "最后一行单独写“提交：”", "不写看板编号", "推送、发布、部署都不做"]) expect(first).toContain(rule);
-  expect(first).not.toContain("没说提交就不提交");
+  expect(first).toContain("加法写反了，改对");
+  for (const rule of ["当前分支", "只提交本次改动", "保留他人改动", "提交：", "没提交：", "不推送", "不部署"]) expect(first).toContain(rule);
   for (const [i, args] of [{ task: "改完别提交" }, { task: "补测试，先不要提交", continue: "J2" }].entries()) {
     await lab.act(args);
     const sent = (await lab.done(i + 2)).result;
     expect(sent).toContain("这次不要提交");
-    expect(sent).not.toContain("在当前分支提交");
+    expect(sent).not.toContain("只提交本次改动");
   }
   await lab.act({ task: "修正“别提交”的提示语。分不开的文件留着不提交，其他照常。", continue: "J3" });
-  expect((await lab.done(4)).result).toContain("在当前分支提交");
+  expect((await lab.done(4)).result).toContain("只提交本次改动");
 });
 
 test("看改了什么，只看它自己报的那个提交；主人同时提交的、没提交的都不混进来", async () => {
@@ -222,18 +222,20 @@ test("代码的事都派出去，推送和上线也是：主人说的留 5 秒�
 test("能不能推送、上线，由过了关口的那一栏定：没选就是不许，交代单里写了也不许；接着做的也按这一次的算", async () => {
   const lab = await open({ codex: `echo THREAD t-1; say "[$(echo "$TASK" | tr '\\n' ' ')]"` });
   await lab.act({ task: "改好顺便上线" });
-  expect((await lab.done(1)).result).toContain("交代单里写了也不做");
+  expect((await lab.done(1)).result).toContain("不推送、不发布、不部署");
   await lab.act({ task: "推上去", then: "push", project: undefined, continue: "J1" });
   await lab.bench.pass(6);
   const push = (await lab.done(2)).result;
   expect(push).toContain("推送");
   expect(push).toContain("不发布、不部署");
-  expect(push).not.toContain("交代单里写了也不做");
+  expect(push).not.toContain("不推送、不发布、不部署");
   await lab.act({ task: "上生产", then: "deploy", project: undefined, continue: "J2" });
   await lab.bench.pass(6);
   expect((await lab.done(3)).result).toContain("主人同意了这一次上线");
   await lab.act({ task: "再改个字", project: undefined, continue: "J3" }, "follow");
-  expect((await lab.done(4)).result).toContain("交代单里写了也不做"); // 上一次准的，不带到这一次
+  const next = (await lab.done(4)).result;
+  expect(next).toContain("不推送、不发布、不部署"); // 上一次准的，不带到这一次
+  expect(next).not.toContain("主人同意了这一次上线");
   for (const none of ["none", undefined]) expect(lab.bench.core.actions.get("job_code")!.tidy!({ task: "a", then: none })).not.toHaveProperty("then"); // 以前的长期授权照样对得上
 });
 

@@ -2,6 +2,21 @@ import { describe, expect, test } from "bun:test";
 import { createProviderRegistry } from "../core/registry.ts";
 import { catalogEntryFromRegistry } from "../core/catalog.ts";
 import { codexFactory, codexManifest } from "./factory.ts";
+import { FakeCodexIssueAdapter } from "./providerTestFixtures.ts";
+
+test("新玄武的短指令只传给自己的 Codex，老执行器沿用原默认指令", async () => {
+  const short = "当前任务由玄武管理。";
+  for (const instructions of [short, undefined]) {
+    const provider = codexFactory({ developerInstructions: instructions }).create({ command: process.execPath }, {});
+    const adapter = new FakeCodexIssueAdapter();
+    Object.assign(provider, { adapter });
+    try {
+      await provider.run({ projectId: "demo", issueId: 1, cwd: "/tmp", prompt: "合并博客" });
+      const call = adapter.calls.find(one => one.method === "thread/start");
+      expect(call?.params).toMatchObject({ developerInstructions: instructions ?? expect.stringContaining("runner issue") });
+    } finally { await provider.stop?.(); }
+  }
+});
 
 describe("P7: Codex manifest 全能力", () => {
   test("manifest 声明 session/interrupt/approval/model_list + native action", () => {

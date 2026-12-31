@@ -14,6 +14,18 @@ async function start(...steps: FauxResponseStep[]) {
 const uses = (...calls: ReturnType<typeof call>[]) => say(calls, { stopReason: "toolUse" });
 const textOf = (context: { messages: readonly any[] }) => context.messages.map(m => typeof m.content === "string" ? m.content : (m.content ?? []).map((p: any) => p.text ?? "").join("")).join("\n");
 
+test("主脑一次交代业务目标和验收标准，代码任务默认等回信", async () => {
+  let prompt = "";
+  const { sim } = await start(context => {
+    const system = context.messages.filter(m => m.role === "system");
+    prompt = [textOf({ messages: system }), ...system.flatMap(m => Object.values(m.sections ?? {}))].join("\n");
+    return say("好的。");
+  });
+  await sim.owner("把 newblog 合入 app-dev，测试通过后发 DEV");
+  const line = prompt.split("\n").find(row => row.includes("job_code")) ?? "";
+  for (const rule of ["验收标准", "一次", "wait_for", "原会话", "只读"]) expect(line).toContain(rule);
+});
+
 test("直接回复和主动汇报都说人话，保留主人的口吻偏好", async () => {
   const prompts: string[] = [];
   const { core, sim, world: outside } = await start(
