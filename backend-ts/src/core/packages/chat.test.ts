@@ -217,7 +217,7 @@ test("不认识的会话、太长的，当场就说做不了，不出卡", async
   expect(b!.core.gate.open()).toEqual([]);
 });
 
-test("没发出去照实说；不知道发没发出去的标成不清楚，不自动再发，事后查得到", async () => {
+test("没发出去照实说；不知道发没发出去的标成不清楚，不自动再发，同毫秒同文本不算回执", async () => {
   await open();
   direct({ id: "d1", text: "几点开会" });
   await letters(1);
@@ -238,7 +238,7 @@ test("没发出去照实说；不知道发没发出去的标成不清楚，不�
   expect(await b!.core.gate.check(2, turn)).toContain("查不清");
   history("od-zhang", [{ id: "h1", text: "十一点", from: ME, name: "小北", at: b!.clock.now() }]);
   turn = await b!.turn("owner", "再查查");
-  expect(await b!.core.gate.check(2, turn)).toContain("做成了");
+  expect(await b!.core.gate.check(2, turn)).toContain("查不清");
 });
 
 test("翻聊天：先去钉钉那边翻，翻不到就用本机记下的，并且说明；能按词搜", async () => {

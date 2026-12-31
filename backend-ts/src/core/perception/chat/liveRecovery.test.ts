@@ -112,3 +112,25 @@ test("R03/53 平台代发不算主人开口，同一条委托保留两个稳定�
   expect(JSON.parse(info!.segments).map((row: string[]) => row[0])).toEqual(["1", "2"]);
   expect(c.mails().some(m => m.body.includes("已经代发"))).toBe(false);
 });
+
+test("R14/30 回执丢失且服务端时钟慢，核对同账号同会话同幂等键的唯一平台消息，落库且不重发", async () => {
+  c = await chatBench({ account: true });
+  await c.card();
+  c.world.flag("send-hang");
+  c.core.gate.approve(1);
+  await c.until(() => c.b.state(1) === "unclear");
+  const check = () => c.core.actions.get("dingtalk_send")!.check!("A1");
+  const key = c.world.lines("sent").find(x => x.startsWith("--idempotency-key="))!.split("=")[1];
+  const page = (idempotencyKey: string) => writeFileSync(c.world.at("history-od-zhang"), JSON.stringify({
+    complete: true, hasMore: false, failedCount: 0,
+    messages: [{ messageId: "server-1", senderOpenDingTalkId: ME, senderId: "staff-only", sender: "本人", createTime: START - 1750,
+      conversationId: "cid-zhang", text: "十点", messageAiSendFlag: "DWS", idempotencyKey }],
+  }));
+  page("other");
+  expect(await check()).toBe("unknown");
+  page(key);
+  expect(await check()).toBe("done");
+  c.world.flag("history-fail-od-zhang");
+  expect(await check()).toBe("done");
+  expect(c.sent()).toHaveLength(1);
+});

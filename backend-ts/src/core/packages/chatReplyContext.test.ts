@@ -129,8 +129,8 @@ test("李四在同群另有请求，张三的回信卡仍要在发送前检查�
   c.b.end();
   c.group({ id: "update", text: "改主意了，先别验收" });
   await c.until(() => context(origin)?.text.includes("先别验收"));
-  expect(c.core.gate.approve(1)).toBe(true);
+  expect(c.core.gate.approve(1)).toBe(false);
   await c.b.settle();
   expect(c.sent()).toEqual([]);
-  expect(c.b.state(1)).toBe("agreed");
+  expect(c.b.state(1)).toBe("void");
 });
