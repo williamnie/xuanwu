@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { databases, Problem } from "../backup/archive.ts";
+import { databaseFiles, Problem } from "../backup/archive.ts";
 
 const marker = (dir: string) => join(dir, "recovery-hold.json");
 const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
@@ -55,7 +55,7 @@ export function checkVersion(path: string) {
 /** 只比较恢复安全需要的身份和状态。脱敏过的正文不能参与比较，旧库多出来的在途记录也不能复活。 */
 export function protectEvidence(dir: string, stage: string) {
   checkVersion(join(stage, "xuanwu.db"));
-  for (const relative of [...databases.keys()].filter(p => p === "xuanwu.db" || p === "plugins/issues/issues.db" || p.startsWith("chats/"))) {
+  for (const relative of [...databaseFiles(dir).keys()].filter(p => p === "xuanwu.db" || p === "plugins/issues/issues.db" || p.startsWith("chats/"))) {
     const path = join(dir, relative), saved = join(stage, relative);
     let at = dir;
     for (const part of relative.split("/")) {

@@ -77,7 +77,7 @@ export function safeSettings(text: string): { text: string; left: string[] } {
     const chat = record(raw.chats)[id];
     if (!object(chat)) return [];
     const set = record(chat.set);
-    return [[id, { on: flag(chat.on), mute: strings(chat.mute), set: Object.fromEntries(Object.entries(known).map(([key, keep]) => [key, keep(set[key])])) }]];
+    return [[id, { on: flag(chat.on), accountKey: words(chat.accountKey), mute: strings(chat.mute), set: Object.fromEntries(Object.entries(known).map(([key, keep]) => [key, keep(set[key])])) }]];
   });
   if (chats.length) clean.chats = Object.fromEntries(chats);
   return { text: JSON.stringify(clean, null, 1), left: pages.left.map(id => `设置里的状态页 ${id}`) };

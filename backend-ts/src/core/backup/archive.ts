@@ -83,7 +83,7 @@ export function manifest(saved: Saved): Manifest {
   const seen = new Set<string>();
   for (const entry of m.files) {
     const path = entry.path;
-    if ((!databases.has(path) && path !== "settings.json" && !/^(skills-kept|uploads)\//.test(path))
+    if ((!databaseFor(path) && path !== "settings.json" && !/^(skills-kept|uploads)\//.test(path))
       || path.split("/").some(part => !part || part === "." || part === ".." || /[\\\0]/.test(part))
       || seen.has(path) || !/^[0-9a-f]{64}$/.test(entry.hash)) throw bad();
     seen.add(path);
@@ -114,8 +114,29 @@ export function contents(saved: Saved): Manifest {
   return m;
 }
 
+/** 切换账号后的来源库按账号摘要分目录。只认内置渠道的固定库名。 */
+export function databaseFor(path: string) {
+  const scoped = /^chats\/[a-f0-9]{64}\/(dingtalk|feishu-user)\.db$/.exec(path);
+  return databases.get(scoped ? "chats/" + scoped[1] + ".db" : path);
+}
+
+export function databaseFiles(dir: string) {
+  const all = new Map(databases), root = join(dir, "chats");
+  if (!info(root)) return all;
+  if (!info(root)?.isDirectory()) throw new Problem("聊天目录不能是链接");
+  for (const item of readdirSync(root, { withFileTypes: true })) {
+    if (!/^[a-f0-9]{64}$/.test(item.name)) continue;
+    if (!item.isDirectory()) throw new Problem("账号目录不能是链接");
+    for (const source of ["dingtalk", "feishu-user"]) {
+      const path = `chats/${item.name}/${source}.db`;
+      if (info(join(dir, path))) all.set(path, databaseFor(path)!);
+    }
+  }
+  return all;
+}
+
 export function verifyDatabase(file: string, path: string) {
-  const { name, tables } = databases.get(path)!;
+  const { name, tables } = databaseFor(path)!;
   const db = new Database(file, { readonly: true });
   try {
     const results = db.query("pragma integrity_check").values();

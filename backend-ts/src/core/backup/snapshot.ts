@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dayKey } from "../clock.ts";
-import { archive, contents, databases, digest, type Entry, hash, info, list, manifest, type Location, type Manifest, Problem, sourceOf, verifyDatabase, why } from "./archive.ts";
+import { archive, contents, databaseFiles, digest, type Entry, hash, info, list, manifest, type Location, type Manifest, Problem, sourceOf, verifyDatabase, why } from "./archive.ts";
 import { hideKeys, safeSettings, secrets, skip } from "./privacy.ts";
 
 const parent = (file: string) => mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -24,7 +24,7 @@ function source(dir: string, path: string) {
 function saveDatabases(dir: string, stage: string, mask: (value: string) => string, files: Entry[]) {
   const scratch = mkdtempSync(join(dir, ".saving-"));
   try {
-    for (const [path, { name }] of databases) {
+    for (const [path, { name }] of databaseFiles(dir)) {
       const input = source(dir, path);
       if (!input) {
         if (path === "xuanwu.db") throw new Problem("找不到玄武的主库");

@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { protectEvidence } from "../recovery/barrier.ts";
 import { Database } from "bun:sqlite";
-import { archive, contents, databases, hash, info, list, type Location, lockHome, manifest, Problem, type Saved, verifyDatabase, why } from "./archive.ts";
+import { archive, contents, databaseFor, hash, info, list, type Location, lockHome, manifest, Problem, type Saved, verifyDatabase, why } from "./archive.ts";
 
 /** 只在旁边的新目录里验。验过的这份直接改名，不再从备份里拷第二遍。 */
 function prepare(saved: Saved, stage: string) {
@@ -16,7 +16,7 @@ function prepare(saved: Saved, stage: string) {
     copyFileSync(join(saved.path, entry.path), file, constants.COPYFILE_EXCL);
     chmodSync(file, entry.executable && entry.path.startsWith("skills-kept/") ? 0o700 : 0o600);
     if (hash(file) !== entry.hash) throw new Problem("备份文件已经变了，请换一天的备份");
-    if (databases.has(entry.path)) verifyDatabase(file, entry.path);
+    if (databaseFor(entry.path)) verifyDatabase(file, entry.path);
     if (entry.path === "settings.json") JSON.parse(readFileSync(file, "utf8"));
   }
 }
