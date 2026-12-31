@@ -11,6 +11,7 @@ export function deepPrompt(task: ReviewTask): string {
   const title = redactSensitiveText(goal.trim().split("\n", 1)[0]).slice(0, 120);
   const question = focus ? redactSensitiveText(focus.trim()) : "";
   const scope = own ? "\n只看本单提交 " + own.join(" ") : "";
+  if (task.localReviewer) return `接着上次，只读复核 Issue #${task.localReviewer.issue} 的提交 ${task.oid}。${question}`;
   if (previousOid === task.oid) return "接着上次只读复核一下。" + question;
   const range = `${previousOid ?? task.base ?? "空树"}..${task.oid}`;
   return (previousOid ? `请只读复核这次的修改（${range}）。${question}`
@@ -28,8 +29,8 @@ export function reserveReview(db: Database, task: ReviewTask) {
   const prior = previous && db.query<{ thread: string | null }, string[]>(
     "select thread from deep_reviews where series=? and attempt=? and repository=? and oid=?"
   ).get(series, previous, identity, previousOid ?? "");
-  const resume = prior ? prior.thread ?? undefined : undefined;
-  if (previous ? !resume || resume === authorThread : previousOid !== undefined)
+  const resume = prior ? prior.thread ?? undefined : task.localReviewer?.thread;
+  if ((!!previous !== !!previousOid) || ((previous || task.localReviewer) && (!resume || resume === authorThread)) || (previous && task.localReviewer))
     throw new Error("无法核实上次的独立评审会话，本次不另开会话");
   if (!db.run("insert or ignore into deep_reviews(series,attempt,previous,repository,oid) values(?,?,?,?,?)",
     [series, link.attemptId, previous ?? "", identity, oid]).changes) throw new Error("这轮独立评审已经有人接着做了");

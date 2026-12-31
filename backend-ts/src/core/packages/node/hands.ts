@@ -126,7 +126,7 @@ export async function openHands(o: HandsOptions) {
     about: (): About => {
       const coders = o.coders();
       return { os: process.platform, home: door.home, work, shell, coders: coders.map(({ id, name, problem, models }) => ({ id, name, problem: problem?.() ?? null, ...(models === false ? { models } : {}) })),
-        sessions: sessions.now!().rows, working: sessions.working(), delivery: { v: 1, inspect: ["local", "candidate"], attemptReceipts: true,
+        sessions: sessions.now!().rows, working: sessions.editing(), delivery: { v: 1, inspect: ["local", "candidate"], attemptReceipts: true,
           readOnly: coders.filter(one => one.looks !== false && !one.problem?.() && one.readOnly?.(work, "review-check") === true).map(one => one.id),
           deepReview: true, plainReview: true, direct: true, resumeLook: true, managedWrite: coders.filter(one => !one.problem?.()).map(one => one.id),
           issueImages: true, remoteFacts: true, commitEvidence: true, createdFileEvidence: true, handover: true,
@@ -136,8 +136,8 @@ export async function openHands(o: HandsOptions) {
       inspectTarget(ask, { home, work, rules: current, now: o.now, log, signal }),
     /** 只看提交，和目录里还有什么没提交。 */
     handover: (ask: unknown, log: Log = () => undefined, current = rules()) => readHandover(ask, { home, work, rules: current, log }),
-    startReview: (ask: ReviewStart, log: Log, current = rules) => startBoundReview(ask,
-      probe => inspectTarget(probe, { home, work, rules: current(), now: o.now, log }), reviews.start, { home, work, rules: current, log }),
+    startReview: (ask: ReviewStart, log: Log, current = rules, local?: import("../delivery/reviewTypes.ts").LocalReviewer) => startBoundReview(ask,
+      probe => inspectTarget(probe, { home, work, rules: current(), now: o.now, log }), reviews.start, { home, work, rules: current, log }, local),
     reviewStatus: reviews.status, stopReview: reviews.stop, closeReviews: reviews.close,
     changes,
     remoteFacts: (input: unknown) => readRemoteFacts(input, effectFactsOptions),

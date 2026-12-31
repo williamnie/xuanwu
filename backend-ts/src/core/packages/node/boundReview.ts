@@ -1,6 +1,7 @@
 import type { ReviewReceipt, ReviewTask } from "../delivery/reviewTypes.ts";
 import type { CandidateFacts, InspectResult } from "./deliveryWire.ts";
 import { isReviewStart, type ReviewStart } from "./deliveryReviewWire.ts";
+import { verifyLocalReview } from "./reviewOrigin.ts";
 import { checkDeepReview, type ReviewAccess } from "./deepReviewTarget.ts";
 
 const messages = {
@@ -11,16 +12,20 @@ const messages = {
 
 /** 在执行机开工前校验仓库和权限。深度评审取精确提交范围，按文件评审仍只读选定材料。 */
 export async function startBoundReview(input: ReviewStart, inspect: (ask: unknown) => Promise<InspectResult>,
-  run: (task: ReviewTask) => ReviewReceipt, access: ReviewAccess): Promise<ReviewReceipt> {
+  run: (task: ReviewTask) => ReviewReceipt, access: ReviewAccess, local?: ReviewTask["localReviewer"]): Promise<ReviewReceipt> {
   const { link, candidateId, cwd, repository, oid, base, requirements, requestedAgent, authorAgent, block, scope } = input;
   const ask = { v: 1, deliveryId: link.deliveryId, rev: link.rev, attemptId: link.attemptId, candidateId, nodeId: link.nodeId, cwd, block, kind: "candidate", paths: scope, allowMissing: true };
   const fail = (reason: string): ReviewReceipt => ({ link, state: "failed", reason });
+  if (local && !input.deep) return fail("只能接回独立只读评审");
   if (!input.plainReview) return fail("请先更新中枢再发起评审");
   if (input.deep) {
     if (!isReviewStart(input)) return fail("深度评审的参数不正确");
     const verified = await checkDeepReview(input, access);
     if ("reason" in verified) return fail(messages[verified.reason]);
-    return run({ link, candidateId, cwd, repository, oid, base, scope, files: [], before: [], requirements, requestedAgent, authorAgent, deep: input.deep, ...verified });
+    const task = { link, candidateId, cwd, repository, oid, base, scope, files: [], before: [], requirements, requestedAgent, authorAgent, deep: input.deep, ...verified };
+    if (local && !await verifyLocalReview(access.home, task, local).catch(() => false))
+      return fail("无法核实指定会话的仓库、只读权限、Issue 或评审版本，没有另开会话");
+    return run(local ? { ...task, localReviewer: local } : task);
   }
   const matches = (facts: CandidateFacts, sha: string, files: ReviewStart["files"]) =>
     facts.oid === sha && facts.root === repository.root && facts.gitDir === repository.gitDir

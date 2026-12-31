@@ -11,7 +11,10 @@ export interface DeepReview {
   focus?: string;
   authorThread?: string;
 }
+/** 仅中枢本机能根据主人本轮明确授权核对旧会话，不能下发到子节点。 */
+export interface LocalReviewer { issue: number; thread: string }
 export interface ReviewInput {
+  localReviewer?: LocalReviewer;
   deep?: DeepReview;
   source: "chat" | "session" | "change" | "followup";
   sourceKey: string;
@@ -34,6 +37,7 @@ export interface ReviewLink {
   jobRef: string;
 }
 export interface ReviewTask {
+  localReviewer?: LocalReviewer;
   /** 仅由节点查本地 Git 填入，不接受网络传值。 */
   deepPaths?: string[];
   deep?: DeepReview;

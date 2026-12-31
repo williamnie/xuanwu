@@ -1,17 +1,19 @@
+import { changeView } from "./changeView.ts";
+import { carryReview, auditDecision } from "./issueReview.ts";
 import { randomUUID } from "node:crypto";
 import type { Core } from "../../core.ts";
 import type { JobState } from "../../package.ts";
 import { Refused, type Turn } from "../../turn.ts";
 import type { Cause } from "../../gateRows.ts";
 import type { ChangeFacts, ChangeObservation, ChangeTarget, ChangeTransport, OriginalSessionGuard, Preflight } from "./changeTypes.ts";
-import { authorOf, bindingOf, type ChangeRow, editKeys, type EditReceipt, type Evidence, letterOf, message, note, type Phase, type Repair, type Request, requestOf, subjectsOf, terminal, type Verdict } from "./changeRow.ts";
+import { authorOf, bindingOf, type ChangeRow, editKeys, type EditReceipt, letterOf, message, note, type Phase, type Repair, type Request, requestOf, subjectsOf, terminal, type Verdict } from "./changeRow.ts";
 import { createDeliveryStore, createChangeStore } from "./store.ts";
 import { advanceReview, originalReview, readDecision, reviewedVerdict } from "./managedReview.ts";
 import { isChangeCheck, MAX_REQUIREMENTS, requirementsOf, reviewNeeded } from "./changeChecks.ts";
 import type { EffectPlan, EffectSource } from "./effectTypes.ts";
 import { subjectVersion } from "../../subjects.ts";
 import { changeSnapshot } from "../../followup/takeovers.ts";
-import { type Candidate, type ExactFacts, originalFacts, sameRepository, unread } from "./changeEvidence.ts";
+import { type ExactFacts, sameRepository, unread } from "./changeEvidence.ts";
 import { ChatChanges } from "./chatChange.ts";
 import { ChangeLooks } from "./changeCapture.ts";
 import { checkedText, evidenceOf, factsText, unverified } from "./handover.ts";
@@ -64,6 +66,7 @@ export class Changes {
     const workerArgs = Object.fromEntries(editKeys.flatMap(key => typeof args[key] === "string" || typeof args[key] === "number" ? [[key, args[key]]] : []));
     const resume = issue ? issueContinuation(this.core, args.resumeIssueJob, issue.id, target, args.agent) : this.chat.resume(args, target, from);
     const request: Request = { source, act, ...scope, target, args: workerArgs, from, issue, resume };
+    if (issue && resume) request.reviewLine = carryReview(this.core, request, resume);
     return this.reserve(key, request).job_id;
   }
   openTakeover(task: string, target: ChangeTarget, actionId: number, todo: number, rev: number, proof: { session: OriginalSessionGuard; fingerprint: string; owns?: string[] }): number {
@@ -171,21 +174,7 @@ export class Changes {
   forJob(id: number) {
     const row = this.job(id);
     if (!row) return undefined;
-    const input = requestOf(row), attempt = this.attempt(row);
-    const saved = row.candidate_id && this.core.store.get<{ snapshot_json: string }>("select snapshot_json from delivery_candidates where candidate_id=?", row.candidate_id);
-    const candidate = saved ? JSON.parse(saved.snapshot_json) as Candidate : undefined;
-    const evidence = this.core.store.all<{ id: number; command: string; exit_code: number | null; observed_at: number }>(
-      "select id,command,exit_code,observed_at from delivery_evidence where attempt_id=? and candidate_id=? order by id", row.attempt_id, row.candidate_id);
-    return {
-      deliveryId: row.delivery_id, rev: row.rev, version: row.version, attemptId: row.attempt_id, phase: row.phase, limit: input.limit, source: input.source,
-      reason: row.reason ?? undefined, candidateId: row.candidate_id,
-      requirements: requirementsOf(input.task), verdict: row.outcome_json ? JSON.parse(row.outcome_json) as Verdict : undefined,
-      issue: input.issue && { ...input.issue, act: input.act }, jobRef: `J${id}`,
-      reconnecting: row.phase === "unknown" && input.target.nodeId !== "local",
-      before: originalFacts(this.core.store, row),
-      candidate,
-      evidence: evidence.map(({ id, command, exit_code, observed_at }): Evidence => ({ id, command, exitCode: exit_code, at: observed_at })),
-    };
+    return changeView(this.core.store, row);
   }
 
   check(input: unknown, fromAttempt: string, turn?: Turn): string {
@@ -201,7 +190,7 @@ export class Changes {
     }
     if (input.items.some(one => one.refs?.some(ref => !view.evidence.some(seen => seen.id === ref)))) throw new Refused("引用的命令编号不是这一轮的，照信里的写");
     if (view.verdict?.awaitingReview) throw new Refused("这版已经验过，请用 decide_code_review 处理评审意见");
-    const deep = (input.review === "deep" && !!view.candidate?.commits?.length) || !!originalReview(this.attempt(row)?.repair_json);
+    const deep = (input.review === "deep" && !!view.candidate?.commits?.length) || !!originalReview(this.attempt(row)?.repair_json) || !!requestOf(row).reviewLine;
     const verdict: Verdict = { ...(deep ? { deep } : {}), items: input.items.map(one => ({ ...one, reason: note(one.reason).slice(0, 500) })) };
     const failed = verdict.items.filter(one => one.verdict === "fail");
     const request = requestOf(row);
@@ -330,6 +319,10 @@ export class Changes {
     const { issue, takeover, from, retest } = request;
     if (retest && (!from.todo || !this.core.watches.repairs.active(from.todo, retest.rev, retest.action, retest.source))) return false;
     if (takeover && (!from.todo || !this.core.takeovers?.isActive(from.todo, takeover.actionId))) return false;
+    if (issue && row.outcome_json && (JSON.parse(row.outcome_json) as Verdict).audit) {
+      if (!this.core.packages.some(pack => pack.reportIssue?.(issue.id)?.status === "needs_user")) return false;
+      retry = true;
+    }
     return !issue || this.core.packages.some(pack => pack.changeIssueCurrent?.({ ...issue, act: request.act, job: `J${row.job_id}`, deliveryId: row.delivery_id }, retry) === true);
   }
 
@@ -346,8 +339,7 @@ export class Changes {
     if (core.dead) return;
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
     let why = "还没核清推送目标和上线方式";
-    const origin = request.dispatch && before.hasRemote && await this.transport.changeRemote?.(target, before).catch(() => undefined);
-    if (origin) { before.remoteKey = origin.key; before.remoteAddress = origin.address; }
+    if (request.dispatch && before.hasRemote) await this.looks.rememberRemote(target, before, request);
     const preflight = !request.dispatch && before.hasRemote ? await this.transport.changePreflight?.(target, before, info => { why = info; }) : undefined;
     if (core.dead) return;
     if (!this.currentIssue(row, request)) return this.end(row, "blocked", "看板的开工单已经变了，没派出去");
@@ -489,6 +481,7 @@ export class Changes {
     const d = readDecision(this.core, input, turn), row = this.row(d.deliveryId), { core } = this;
     if (!row || !this.currentIssue(row, requestOf(row))) throw new Refused("这版已经变了，请重新核对");
     const next = reviewedVerdict(core, row, d, turn);
+    if (next.audit && d.decision !== "recheck") return auditDecision(core, row, next);
     if (d.decision === "hold") {
       this.finalize(row, "blocked", d.reason, next);
       return "已保留改动和评审意见，暂不继续";

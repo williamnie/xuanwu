@@ -41,7 +41,7 @@ export class Reviews {
   }
 
   openReview(input: ReviewInput): { deliveryId: string; rev: number } {
-    const { source, sourceKey, subjectKey, todoId, todoRev, target, expected, oid, base, paths, requirements, requestedAgent, deep } = input;
+    const { source, sourceKey, subjectKey, todoId, todoRev, target, expected, oid, base, paths, requirements, requestedAgent, deep, localReviewer } = input;
     if (!(source === "chat" || source === "session" || source === "change" || source === "followup") || typeof sourceKey !== "string" || !sourceKey || sourceKey.length > 300
       || source === "followup" && (!Number.isSafeInteger(todoId) || !Number.isSafeInteger(todoRev) || todoId! < 1 || todoRev! < 1)
       || !target || typeof target.cwd !== "string" || !target.cwd || target.cwd.length > 2048
@@ -54,10 +54,11 @@ export class Reviews {
     }
     if (deep && (source !== "change" || !expected || requestedAgent !== "codex" || paths.length || !deep.goal.trim()))
       throw new Refused("深度复查需要原任务、仓库和独立的 Codex");
+    if (localReviewer && (!deep || deep.previous || target.nodeId !== "local")) throw new Refused("只允许在本机接回主人指定的旧评审");
     const { core } = this;
     const request = JSON.stringify({
       source, sourceKey, subjectKey, todoId, todoRev, target: { nodeId: target.nodeId, cwd: target.cwd, authorAgent: target.authorAgent }, expected,
-      oid: oid.toLowerCase(), base: base?.toLowerCase(), paths, requirements, requestedAgent, deep,
+      oid: oid.toLowerCase(), base: base?.toLowerCase(), paths, requirements, requestedAgent, deep, localReviewer,
     });
     const key = `${source}:${sourceKey}`;
     const row = core.store.tx(() => {
@@ -174,7 +175,7 @@ export class Reviews {
       this.apply(dispatched, link, await this.transport.startReview({
         link, candidateId: input.sourceKey, cwd: target.cwd, repository: { root, gitDir, commonDir, objectFormat },
         oid, base, scope: [], files: [], before: [], requirements: input.requirements,
-        authorAgent: target.authorAgent, requestedAgent: "codex", deep: input.deep,
+        authorAgent: target.authorAgent, requestedAgent: "codex", deep: input.deep, localReviewer: input.localReviewer,
       }));
       return;
     }

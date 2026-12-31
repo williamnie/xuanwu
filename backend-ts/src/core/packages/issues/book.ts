@@ -121,11 +121,21 @@ export class Book {
     }
   }
 
-  syncDelivery(one: Issue, delivery: { deliveryId: string; version: number; rev: number; phase: string; reason?: string;
+  syncDelivery(one: Issue, delivery: { verdict?: { audit?: unknown }; deliveryId: string; version: number; rev: number; phase: string; reason?: string;
     reconnecting?: boolean; jobRef: string; issue?: { id: number; rev: number; act: string } }): void {
     const { issue } = delivery;
     if (one.deliveryId !== delivery.deliveryId || one.job !== delivery.jobRef || !issue || one.id !== issue.id ||
       one.act !== issue.act || one.rev !== issue.rev) return;
+    if (one.status === "needs_user" && delivery.verdict?.audit) {
+      const { reason } = delivery;
+      if (delivery.phase === "blocked" && reason && one.deliveryVersion < delivery.version) this.tx(() => {
+        const changed = this.db.run(`update issues set note=?,delivery_version=?,updated_at=max(updated_at+1,?)
+          where id=? and rev=? and job=? and delivery_id=? and status='needs_user' and delivery_version<?`,
+          [reason, delivery.version, this.now(), one.id, one.rev, one.job, one.deliveryId, delivery.version]);
+        if (changed.changes) this.log(one.id, "程序", reason);
+      });
+      return;
+    }
     if (one.status === "needs_user" && delivery.rev === 1) {
       // 旧版把失联当成要主人处理。只接回原来那一版原话仍在的单，主人已经改过的不碰。
       if (delivery.reconnecting && one.deliveryVersion === delivery.version && one.note === delivery.reason) {

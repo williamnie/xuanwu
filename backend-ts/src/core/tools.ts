@@ -13,6 +13,7 @@ import { idOf as memoryId } from "./memory.ts";
 import { blockedByMail, byOwner, parseRef, Refused, type Turn } from "./turn.ts";
 import { todoLine } from "./view.ts";
 import { noteReleaseRead } from "./packages/delivery/deploymentRead.ts";
+import { RecheckIssue, recheckIssue } from "./packages/delivery/issueReview.ts";
 import { ReviewDecisionSchema } from "./packages/delivery/managedReview.ts";
 import { ChangeCheckSchema } from "./packages/delivery/changeChecks.ts";
 import { FollowupRuleSchema } from "./followup/watchTypes.ts";
@@ -474,6 +475,8 @@ export function buildTools(core: Core, helper?: Helper): ToolDefinition[] {
       if (!attempt) throw new Refused("这封信没有这次改动的验收依据");
       return did(turn, core.changes!.check(args, args.attemptId, turn));
     }, false),
+    tool("recheck_issue_review", "主人明确给出 Issue #编号、J编号和完整提交号，要求只在原评审会话复核等你中的原卡时使用。首次接回可带原评审 thread。只复核，不派作者，不完成原卡。", RecheckIssue,
+      (args, turn) => did(turn, recheckIssue(core, turn, args))),
     tool("decide_code_review", "处理独立评审。核实证据后选择 accept 接受当前版本、repair 让原作者只改采纳的问题、recheck 交原评审补验或 hold 暂停并说明。不因有意见就自动返工。", ReviewDecisionSchema,
       (args, turn) => did(turn, core.changes!.decideReview(args, turn))),
   ] : [];

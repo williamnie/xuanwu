@@ -56,7 +56,7 @@ export function isReviewStart(value: unknown): value is ReviewStart {
 export const isReviewQuery = (value: unknown): value is Static<typeof query> => Value.Check(query, value);
 const material = ({ path, mode, blob }: ReviewTask["files"][number]) => ({ path, mode, blob });
 export function reviewStart(task: ReviewTask, block: string[]): ReviewStart {
-  const { files, before, deepPaths: _local, ...rest } = task;
+  const { files, before, deepPaths: _local, localReviewer: _private, ...rest } = task;
   return { v: 1, plainReview: true, ...rest, files: files.map(material), before: before.map(material), block };
 }
 export function isReviewReceipt(value: unknown, expected: ReviewLink): value is ReviewReceipt {

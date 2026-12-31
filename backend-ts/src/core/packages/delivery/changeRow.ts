@@ -17,6 +17,8 @@ export interface ChangeRow {
 export interface Request {
   source: "chat" | "issue" | "followup"; act: string; limit: ChangeLimit; original: string; task: string; error?: string;
   /** 旧交付不带此项，仍按当初的授权核对。 */ dispatch?: "local" | "hold" | "push" | "deploy";
+  /** 同一次看板修订重新排队时，从交付回执继承，不从补充文字提取。 */
+  reviewLine?: { reviewId: string; series: string };
   resume?: ChangeAuthor; askBeforeShip?: boolean; /** 代码早就写好了，只要推或者上线。 */ shipOnly?: true;
   retest?: { source: EffectSource; rev: number; action: number };
   takeover?: { fingerprint: string; actionId: number; session: OriginalSessionGuard; owns?: string[] };
@@ -30,6 +32,8 @@ export interface Repair { author: ChangeAuthor; reason: string; previousReview?:
 export interface Verdict {
   deep?: boolean;
   awaitingReview?: boolean;
+  /** 主人单独发起的只读复核。只更新意见，不能改代码或自动放行依赖。 */
+  audit?: { mail: number; prior?: string };
   reviewDecision?: { action: "accept" | "repair" | "recheck" | "hold"; reason: string };
   live?: true; items: ChangeCheck["items"]; reviewId?: string; notes?: string[]; only?: "deploy";
 }

@@ -209,8 +209,8 @@ export class Nodes {
   async startReview(task: ReviewTask): Promise<ReviewReceipt> {
     const { link } = task;
     const current = this.o.rules, args = reviewStart(task, current().block ?? []);
-    if (!isReviewStart(args)) return { link, state: "failed", reason: "评审的版本或范围有误" };
-    if (link.nodeId === "local") return await this.o.hands.startReview(args, () => undefined, current);
+    if (!isReviewStart(args) || (task.localReviewer && link.nodeId !== "local")) return { link, state: "failed", reason: "评审的版本或范围有误" };
+    if (link.nodeId === "local") return await this.o.hands.startReview(args, () => undefined, current, task.localReviewer);
     const capability = this.abouts.get(link.nodeId)?.delivery;
     if (!this.online(link.nodeId) || !this.all().some(one => one.id === link.nodeId)) return { link, state: "failed", reason: "那台电脑没连着" };
     if (capability?.v !== 1 || capability.plainReview !== true || capability.attemptReceipts !== true || !Array.isArray(capability.readOnly) || !capability.readOnly.length) return { link, state: "failed", reason: "这台电脑还不能接独立评审，请核对节点版本和只读能力" };
