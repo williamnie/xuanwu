@@ -69,6 +69,7 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
   ]);
   const missing = new Set<string>();
   const pending = new Set<number>();
+  const unread = new Set<number>();
   const active = new Map<string, Fact>();
   function hold(e: Evidence, reason: string) {
     const event = byKey.get(key(e));
@@ -94,7 +95,7 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
     if (status === "superseded") continue;
     const id = key(evidence);
     const f = originals.get(id);
-    if (status === "pending" && !seen.has(id)) pending.add(seq);
+    if (status === "pending" && !seen.has(id)) unread.add(seq);
     if (!f || f.unavailable) {
       if (seen.has(id)) hold(evidence, `请重新核实第 ${seq} 条事件的原件`);
       continue;
@@ -130,7 +131,17 @@ export function materials(s: MatterSnapshot, facts: readonly Fact[], j: Judgment
   }
 
   return {
-    status: "ok" as const, missing, pending, hold, events,
+    status: "ok" as const, missing, pending, unread, hold, events,
+    event: (e: Evidence) => byKey.get(key(e)),
+    // 新修订可能比旧正文先被读到，修订号不表示顺序。原件失效或版本有歧义时不采信。
+    notification(e: Evidence) {
+      const f = active.get(key(e));
+      if (!f || (e.segmentId !== undefined && (f.kind !== "chat" || !f.segments?.some(s => s.id === e.segmentId)))) return;
+      if (events.some(({ status, evidence: other }) => status !== "superseded"
+        && other.source === e.source && other.accountKey === e.accountKey && other.kind === e.kind
+        && other.nativeId === e.nativeId && other.revision !== e.revision)) return;
+      return f;
+    },
     get: (e: Evidence) => active.get(key(e)),
     current: [...active.values()].filter(f => !("rev" in f) || f.rev === s.rev),
   };

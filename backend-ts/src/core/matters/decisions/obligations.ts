@@ -14,6 +14,18 @@ function addressed(f: Fact, target: Address) {
     && f.source === target.source && f.accountKey === target.accountKey && f.actorKey === target.recipientKey;
 }
 
+// B0 的 evidence 只存原件引用。结论点明本版通知使用的事件，重放时只复核该引用。
+// 不从发言内容、引用顺序或“已通知”状态反推用途，旧结论不明确时等重新判断。
+function noticeBasis(rev: number, seq: number, e: Evidence) {
+  const part = e.segmentId === undefined ? "" : `的分句「${e.segmentId}」`;
+  return `第 ${rev} 版的通知依据是第 ${seq} 条事件${part}`;
+}
+
+function isNotice(f: Fact, target: Address, rev: number) {
+  return outgoing(f, target) || (f.kind === "receipt" && f.rev === rev && f.state === "sent"
+    && !!f.actionRef.trim() && sameTarget(f.target, target));
+}
+
 function create(s: MatterSnapshot, c: Change, request: Fact): Obligation | undefined {
   if (request.kind !== "chat") return;
   const { source, accountKey, chatKey } = request;
@@ -63,7 +75,7 @@ export function groupChanges(s: MatterSnapshot, j: Judgment, m: Materials) {
   return { status: "ok" as const, groups: [...groups.values()] };
 }
 
-function outstanding(o: Obligation, m: Materials) {
+function outstanding(o: Obligation, m: Materials, recheckNotice: boolean) {
   const who = o.beneficiary.recipientKey;
   const item = `${who} 等的「${o.deliverable}」`;
   if (o.progress === "pending" || o.progress === "responded") {
@@ -73,6 +85,7 @@ function outstanding(o: Obligation, m: Materials) {
       .sort((a, b) => b.occurredAt - a.occurredAt)[0];
     let action = "请把结果告诉当事人";
     if (latest?.kind === "draft") action = latest.state === "prepared" ? "请确认草稿后再发送" : "请重新拟好草稿";
+    if (recheckNotice) action = "请先复核原通知，避免重复发送";
     if (latest?.kind === "receipt" && latest.state === "unknown") action = "发送结果不明，请先对账";
     m.missing.add(`${item}已交付，尚未确认通知。${action}`);
   }
@@ -101,7 +114,12 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
     }
     return accepted;
   }
-  const responses = accept([...old.evidence, ...proposed("promise", "respond")], f => outgoing(f, target));
+  const previousNotice = old.progress === "waived" ? undefined : old.evidence.find(e => {
+    const event = m.event(e);
+    return event && old.conclusion === noticeBasis(s.rev, event.seq, e);
+  });
+  const responses = accept([...old.evidence.filter(e => e !== previousNotice), ...proposed("promise", "respond")],
+    f => outgoing(f, target));
   const verified = (f: Fact) => f.kind === "delivery" && f.rev === s.rev && confirmed(f);
   const prior = accept(old.evidence, verified);
   // 中断与补做都保留引用，只有本版且实际运行提交相符的终局才计入交付。
@@ -110,15 +128,29 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
   const resultAt = Math.max(...[...prior, ...deliveries].map(f => f.occurredAt));
   const o: Obligation = { ...old, progress: responses.length ? "responded" : "pending" };
   delete o.conclusion;
+  const candidates = new Map(proposed("notify").map(e => [reference(e), e]));
+  if (previousNotice) candidates.set(reference(previousNotice), previousNotice);
+  let latest: { at: number; basis: string } | undefined;
+  for (const e of candidates.values()) {
+    const f = m.notification(e);
+    const event = m.event(e);
+    if (!event || !f || f.occurredAt < requestedAt || !isNotice(f, target, s.rev)) continue;
+    // 已核过的过早通知也不再是未读。它不抵销责任，仍须有另一条有效通知。
+    if (Number.isFinite(resultAt)) m.unread.delete(event.seq);
+    else m.hold(e, "已有通知记录，请等验收后核对通知和交付的发生时间");
+    if (f.occurredAt < resultAt) continue;
+    evidence.set(reference(e), e);
+    if (!latest || f.occurredAt > latest.at) {
+      latest = { at: f.occurredAt, basis: noticeBasis(s.rev, event.seq, e) };
+    }
+  }
+  if (latest) o.conclusion = latest.basis;
+  else if (previousNotice) o.conclusion = old.conclusion;
   if (Number.isFinite(resultAt)) {
     o.progress = "delivered";
-    const previousNotice = prior.length && old.progress === "notified" ? old.evidence : [];
-    const notices = accept([...previousNotice, ...proposed("notify")], f => f.occurredAt >= resultAt
-      && (outgoing(f, target) || (f.kind === "receipt" && f.rev === s.rev && f.state === "sent"
-        && !!f.actionRef.trim() && sameTarget(f.target, target))));
     const previousWaiver = prior.length && old.progress === "waived" && old.conclusion ? old.evidence : [];
     const knows = (f: Fact) => f.occurredAt >= resultAt && addressed(f, target) && key(f) !== key(old.request);
-    if (notices.length) o.progress = "notified";
+    if (latest) o.progress = "notified";
     else if (accept(previousWaiver, knows).length) {
       o.progress = "waived";
       o.conclusion = old.conclusion;
@@ -145,6 +177,6 @@ export function update({ obligation: old, changes }: Group, s: MatterSnapshot, j
     }
   }
   o.evidence = [...evidence.values()];
-  outstanding(o, m);
+  outstanding(o, m, !!previousNotice || old.progress === "notified");
   return o;
 }
