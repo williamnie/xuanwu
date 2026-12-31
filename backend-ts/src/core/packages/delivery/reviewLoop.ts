@@ -7,7 +7,7 @@ import { basisOf } from "./reviewBasis.ts";
 export type Assessment = Pick<ChangeCheck, "cases" | "plan">;
 type Round = Assessment & {
   oid?: string; reviewId?: string; attemptId: string; reason: string; failures: string[];
-  at: number; stalled: number; remaining: number; resolved: string[]; stop?: string; checkAt?: number;
+  at: number; stalled: number; remaining: number; resolved: string[]; stop?: string; checkAt?: number; next?: "integrate" | "scope" | "budget" | "diagnose";
 };
 export type Reviewed = Verdict & { assessment?: Assessment; diagnosis?: Round };
 export type Followup = Repair & { round?: Round };
@@ -90,17 +90,20 @@ export function diagnose(core: Core, row: ChangeRow, reason: string, verdict: Re
     old.some(o => keyOf(o) === keyOf(c) && o.evidence !== c.evidence));
   const basis = basisOf(requestOf(row)), now = core.clock.now(), remaining = 12 - prior.length;
   const known = new Set(old.filter(defect).map(rootOf));
-  const stop = current.some(c => c.kind === "interface") || contradiction([...old, ...current])
-    ? "现有输入无法区分，需要集成者核实共享接口。保留反例，暂停相关补做，不扩大权限"
-    : basis.limited && (!blocked.length || blocked.some(c => !known.has(rootOf(c))))
-    ? "主人限定了本轮范围，新增意见只记在原单，不再派修"
-    : remaining <= 0 ? "已用完这版的补做预算，保留证据，等新授权"
-    : regression && !fresh ? "原先通过的相反样例再次失败，暂停返工，先核实回归根因"
-    : stalled >= 2 && !fresh ? "连续两次补做没有核实到进展，暂停返工，核实根因后凭新证据和不同方案继续"
-    : cases && !blocked.length ? "没有已核实的范围内缺陷，先核实反例，不派作者" : undefined;
+  const next = current.some(c => c.kind === "interface") || contradiction([...old, ...current]) ? "integrate"
+    : basis.limited && (!blocked.length || blocked.some(c => !known.has(rootOf(c)))) ? "scope"
+    : remaining <= 0 ? "budget" : (regression || stalled >= 2) && !fresh || cases && !blocked.length ? "diagnose" : undefined;
+  const stop = next && {
+    integrate: "现有输入无法区分，需要集成者核实共享接口。保留反例，暂停相关补做，不扩大权限",
+    scope: "主人限定了本轮范围，新增意见只记在原单，不再派修",
+    budget: "已用完这版的补做预算，保留证据，等新授权",
+    diagnose: regression ? "原先通过的相反样例再次失败，暂停返工，先核实回归根因"
+      : stalled >= 2 ? "连续两次补做没有核实到进展，暂停返工，核实根因后凭新证据和不同方案继续"
+      : "没有已核实的范围内缺陷，先核实反例，不派作者",
+  }[next];
   const round: Round = { cases, plan, reason, reviewId, attemptId: row.attempt_id, failures, resolved,
     oid: core.changes?.forJob(row.job_id)?.candidate?.head ?? undefined, at: now, stalled: fresh ? 0 : stalled,
-    remaining: stop ? remaining : remaining - 1, ...(stop && { stop, checkAt: now + 60_000 * 2 ** Math.min(stalled, 6) }) };
+    remaining: stop ? remaining : remaining - 1, stop, next, ...(next === "diagnose" && { checkAt: now + 60_000 * 2 ** Math.min(stalled, 6) }) };
   const replay = new Map([...old, ...current].map(c => [keyOf(c), c]));
   const brief = [reason, plan, groups([...replay.values()])].filter(Boolean).join("\n");
   return { round, brief };

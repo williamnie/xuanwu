@@ -533,6 +533,7 @@ export class Changes {
       if (!this.update(row, phase, text)) return false;
       if (phase === "blocked") core.store.run("update jobs set state='failed', result=? || char(10) || coalesce(result, '') where id=? and state='done'", text, row.job_id);
       if (verdict) this.judged(row, verdict);
+      if (phase === "blocked" && verdict) core.issueReports.diagnosis(row, verdict);
       const input = requestOf(row);
       core.inbox.put({ who: "result", name: `活 J${row.job_id}`, channel: "code", body: text, todo: input.from.todo,
         key: `change-result:${row.attempt_id}`, followsUp: input.from.byOwner });

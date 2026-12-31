@@ -25,6 +25,12 @@ export function granted(turn: Turn, id?: number) {
   else call.bind(id);
 }
 
+/** 看板过期或无需重复提醒时，只有本次 tell_owner 记录为跳过。拒绝和异常仍按原样记录。 */
+export function skippedReport(turn: Turn) {
+  const call = current.getStore();
+  if (call?.turn === turn && !call.finished && call.name === "tell_owner") call.skipped = true;
+}
+
 export class ToolLog {
   private readonly pending = new WeakMap<Turn, Map<string, Call>>();
   constructor(private readonly core: Core) {}
