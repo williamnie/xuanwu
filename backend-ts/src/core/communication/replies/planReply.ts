@@ -195,7 +195,7 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
   const receipts = latestReceiptsForTarget(factIndex, original, snapshot.rev);
   const relevantReceipts = receipts.filter(r => {
     const slot = factSlotKey(r);
-    return scopes.some(s => s.obSlots.has(slot) || !s.otherBoundSlots.has(slot));
+    return scopes.some(s => s.obSlots.has(slot) || !s.otherExplicitReceiptSlots.has(slot));
   });
   if (relevantReceipts.some(r => r.state === "unknown" || (r.rev === snapshot.rev && !!r.unavailable))) {
     return { status: "reconcile", reason: "存在结果未知或缺失的发送回执，请先对账核实，禁止盲目重发" };
@@ -431,12 +431,21 @@ export const planReply: PlanReply = (snapshot: MatterSnapshot, decision: Decisio
     return { status: "clarify", reason: "缺少主脑拟好的回复正文，不能伪造回复内容" };
   }
 
-  // 同事项同收件目标存在多条责任时，B0 Conversation.draft 缺少 obligationId 与分句绑定，
-  // 仅切换 conversation.request（分句）不能证明草稿正文归属，先拦住 clarify，不猜文本。
-  if (scopes.length > 1 || openScopes.some(s => s.otherTargetObligationsCount > 0)) {
+  // B0 Conversation.draft 仅有 { text, target, basis }，缺少 obligationId 与分句绑定：
+  // 只要请求带 segmentId（即便仅余单责任）、或同事项同目标存在多责任/多段变更，均无法证明草稿归属，
+  // 统一 clarify 拦稿，不猜正文也不按责任数量确权。
+  const hasOtherSnapshotTargetOb = snapshot.obligations.some(ob =>
+    sameAddress(ob.beneficiary, original) && !matchedObligations.some(m => m.id === ob.id));
+  const hasOtherSegmentChange = decision.judgment.changes.some(ch =>
+    !reqChanges.includes(ch) && sameEvidenceBase(ch.request, request));
+  if (request.segmentId !== undefined
+    || scopes.length > 1
+    || openScopes.some(s => s.otherTargetObligationsCount > 0)
+    || hasOtherSnapshotTargetOb
+    || hasOtherSegmentChange) {
     return {
       status: "clarify",
-      reason: "同事项同收件目标存在多条责任，但草稿缺少责任或分段绑定，无法核实草稿归属，禁止放行",
+      reason: "当前请求涉及分句或同目标多责任，但草稿缺少分段与责任绑定，无法核实草稿归属，禁止放行",
     };
   }
 

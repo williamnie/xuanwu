@@ -123,22 +123,32 @@ describe("planReply — 复核反例 ①②③④⑤", () => {
       request: segA,
       facts: [...bOtherEnv.conversation.facts, ciTestB, bToTest],
     };
-    // B 到 TEST 不触发 A 过期或已通知（非 stale/skip），同目标多责任下因草稿缺绑定保守 clarify
+    // B 到 TEST 不触发 A 过期或已通知（非 stale/skip），分句草稿缺绑定保守 clarify
     const planForA = planReply(bOtherEnv.snapshot, dForA, cForA);
     expect(planForA.status).toBe("clarify");
-    // 当另一责任归属不同收件目标（如 P2）时，A 的单目标草稿正常放行 draft
-    const dOtherRecipient = makeDecision(bOtherEnv.snapshot, segA, {
-      obligations: [obA, { ...obB, beneficiary: { ...originalTarget, recipientKey: "P2" } }],
-      evidence: [segA, evidenceOf(deliveryFact)],
+    // 当 A 为无分句独立单目标请求、B 归属另一收件人 P2 的独立请求时，A 正常放行 draft
+    const reqB = { ...bOtherEnv.conversation.request, nativeId: "e-b-other-req" };
+    const obAUnseg = makeObligation(bOtherEnv.conversation.request, {
+      id: "ob-1",
+      deliverableKey: "deploy:DEV:A",
+      evidence: [evidenceOf(deliveryFact)],
+    });
+    const dOtherRecipient = makeDecision(bOtherEnv.snapshot, bOtherEnv.conversation.request, {
+      obligations: [obAUnseg, { ...obB, request: reqB, beneficiary: { ...originalTarget, recipientKey: "P2" } }],
+      evidence: [bOtherEnv.conversation.request, evidenceOf(deliveryFact)],
       changes: [{
         obligationId: "ob-2",
-        request: segB,
+        request: reqB,
         purpose: "notify_b_test",
         proposal: "notify",
         evidence: [evidenceOf(bToTest)],
       }],
     });
-    expect(planReply(bOtherEnv.snapshot, dOtherRecipient, cForA).status).toBe("draft");
+    const cUnsegA: Conversation = {
+      ...bOtherEnv.conversation,
+      facts: [...bOtherEnv.conversation.facts, ciTestB, bToTest],
+    };
+    expect(planReply(bOtherEnv.snapshot, dOtherRecipient, cUnsegA).status).toBe("draft");
 
     // 2. 若主脑错误引用归属 ob-2 的“B 已部署到 TEST”宣称 ob-1（A 到 DEV）已通知 -> 必须拦住返回 clarify
     const bogusNotified = makeDecision(bOtherEnv.snapshot, segA, {
@@ -349,13 +359,13 @@ describe("planReply — 复核反例 ①②③④⑤", () => {
       request: s2,
       facts: [...bTwoSegs.conversation.facts, ciS1, s1Notice],
     };
-    // s1 已 notified 不会串染 s2 为 skip/stale；同目标多责任因草稿缺绑定先 clarify，单目标责任正常 draft
+    // s1 已 notified 不会串染 s2 为 skip/stale；B0 草稿缺分句绑定，即便仅余 s2 单责任仍须先 clarify
     expect(planReply(bTwoSegs.snapshot, dForS2, cTwoSegs)).toMatchObject({ status: "clarify" });
     const dSingleS2 = makeDecision(bTwoSegs.snapshot, s2, {
       obligations: [obS2],
       evidence: [s2, evidenceOf(deliveryFact)],
       changes: [{ obligationId: "ob-s1", request: s1, purpose: "notify", proposal: "notify", evidence: [evidenceOf(s1Notice)] }],
     });
-    expect(planReply(bTwoSegs.snapshot, dSingleS2, cTwoSegs)).toMatchObject({ status: "draft", request: s2 });
+    expect(planReply(bTwoSegs.snapshot, dSingleS2, cTwoSegs)).toMatchObject({ status: "clarify" });
   });
 });

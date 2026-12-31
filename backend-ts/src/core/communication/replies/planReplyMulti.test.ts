@@ -216,7 +216,7 @@ describe("planReply — 四项续修反例（无obligationId未知回执、judgm
     };
     expect(planReply(b.snapshot, dSegB, cSegBBText)).toMatchObject({ status: "clarify" });
 
-    // 单责任明确针对 s2（且 noticeA 已归属 s1）时，返回 B 正文与 segB
+    // 即便仅余单责任 s2（且 noticeA 已归属 s1），因 B0 草稿无分句/责任绑定，仍须 clarify（不按数量确权）
     const dSingleSegB = makeDecision(b.snapshot, segB, {
       obligations: [obBSeg],
       evidence: [segB, evidenceOf(ciB)],
@@ -228,11 +228,7 @@ describe("planReply — 四项续修反例（无obligationId未知回执、judgm
         evidence: [evidenceOf(noticeA)],
       }],
     });
-    expect(planReply(b.snapshot, dSingleSegB, cSegBBText)).toMatchObject({
-      status: "draft",
-      request: segB,
-      text: "B 分支已部署到 DEV，麻烦看下。",
-    });
+    expect(planReply(b.snapshot, dSingleSegB, cSegBBText)).toMatchObject({ status: "clarify" });
   });
 
   test("4. 同责任历史失败（含迟到到达）不推翻后续可信成功；实际更晚发生的失败仍拦截旧成功稿", () => {

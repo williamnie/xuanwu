@@ -188,10 +188,12 @@ export type ObligationScope = {
   obSlots: Set<string>;
   notifyReceiptSlots: Set<string>;
   otherBoundSlots: Set<string>;
+  otherExplicitReceiptSlots: Set<string>;
   nonNotifyChatSlots: Set<string>;
   otherTargetObligationsCount: number;
   obDeliveries: DeliveryFact[];
   judgmentExtraDeliveries: DeliveryFact[];
+  hasUnboundDeliveryBaseline: boolean;
   obCommits: Set<string>;
   otherCommits: Set<string>;
   obResultAt: number | null;
@@ -243,29 +245,43 @@ export function buildObligationScope(
     }
   }
 
+  // 同消息整条无责任、无分句的变更（或同请求无 obligationId 变更）归属不清，
+  // 即使被另一分句普通引用也不得归入 otherBoundSlots/otherExplicitReceiptSlots，避免掩盖 unknown/未绑定回执。
+  const wholeMessageUnboundSlots = new Set<string>();
+  for (const ch of decision.judgment.changes) {
+    if (changes.includes(ch)) continue;
+    if (ch.obligationId === undefined
+      && (sameEvidence(ch.request, request)
+        || (ch.request.segmentId === undefined && sameEvidenceBase(ch.request, request)))) {
+      for (const ev of ch.evidence) wholeMessageUnboundSlots.add(factSlotKey(ev));
+    }
+  }
+
   const otherBoundSlots = new Set<string>();
+  const otherExplicitReceiptSlots = new Set<string>();
   let otherTargetObligationsCount = 0;
   for (const otherOb of decision.obligations) {
     if (obligation && otherOb.id === obligation.id) continue;
     if (sameAddress(otherOb.beneficiary, original)) otherTargetObligationsCount++;
     for (const ev of otherOb.evidence) {
       const slot = factSlotKey(ev);
-      if (!obSlots.has(slot)) otherBoundSlots.add(slot);
+      if (!obSlots.has(slot) && !wholeMessageUnboundSlots.has(slot)) otherBoundSlots.add(slot);
     }
   }
   for (const ch of decision.judgment.changes) {
     if (changes.includes(ch)) continue;
-    // 无 obligationId 且属于同一消息（严格同请求，或整条无分句请求）的变更归属不清，
-    // 不得归入 otherBoundSlots 以免掩盖对各可能分句生效的 unknown/未绑定回执；
-    // 同时不进入本责任 changes，不放宽正向确权。
     if (ch.obligationId === undefined
       && (sameEvidence(ch.request, request)
         || (ch.request.segmentId === undefined && sameEvidenceBase(ch.request, request)))) {
       continue;
     }
+    const isExplicitOtherNotify = ch.proposal === "notify" && nonEmpty(ch.purpose);
     for (const ev of ch.evidence) {
       const slot = factSlotKey(ev);
-      if (!obSlots.has(slot)) otherBoundSlots.add(slot);
+      if (!obSlots.has(slot) && !wholeMessageUnboundSlots.has(slot)) {
+        otherBoundSlots.add(slot);
+        if (isExplicitOtherNotify) otherExplicitReceiptSlots.add(slot);
+      }
     }
   }
 
@@ -285,19 +301,19 @@ export function buildObligationScope(
   };
   if (obligation) addDeliveries(obligation.evidence);
   for (const ch of changes) addDeliveries(ch.evidence);
+  // decision.judgment.evidence 中未显式绑定到本责任或本责任变更的交付，
+  // 无论是否存在责任行，一律放入 judgmentExtraDeliveries，绝不混入 obDeliveries 篡改通知基准或覆盖失败。
   const judgmentExtraDeliveries: DeliveryFact[] = [];
   for (const ev of decision.judgment.evidence) {
     const slot = factSlotKey(ev);
     if (otherBoundSlots.has(slot)) continue;
     const latest = index.latestBySlot.get(slot);
     if (!latest || latest.kind !== "delivery" || latest.unavailable || latest.rev !== currentRev) continue;
-    if (obDeliveries.includes(latest)) continue;
-    if (!obligation) {
-      obDeliveries.push(latest);
-    } else if (!judgmentExtraDeliveries.includes(latest)) {
-      judgmentExtraDeliveries.push(latest);
-    }
+    if (obDeliveries.includes(latest) || judgmentExtraDeliveries.includes(latest)) continue;
+    judgmentExtraDeliveries.push(latest);
   }
+
+  const hasUnboundDeliveryBaseline = obDeliveries.length === 0 && judgmentExtraDeliveries.length > 0;
 
   const obDeliverySet = new Set(obDeliveries);
   const obSucceeded = obDeliveries.filter(d => d.rev === currentRev && d.state === "succeeded");
@@ -321,8 +337,9 @@ export function buildObligationScope(
       : requestAt;
 
   return {
-    obligation, changes, currentRev, requestAt, obSlots, notifyReceiptSlots, otherBoundSlots, nonNotifyChatSlots,
-    otherTargetObligationsCount, obDeliveries, judgmentExtraDeliveries, obCommits, otherCommits, obResultAt,
+    obligation, changes, currentRev, requestAt, obSlots, notifyReceiptSlots, otherBoundSlots, otherExplicitReceiptSlots,
+    nonNotifyChatSlots, otherTargetObligationsCount, obDeliveries, judgmentExtraDeliveries, hasUnboundDeliveryBaseline,
+    obCommits, otherCommits, obResultAt,
   };
 }
 
@@ -352,6 +369,7 @@ export function targetsOriginalRequester(fact: ChatFact, original: Address, inde
 }
 
 export function isObligationSentReceipt(receipt: ReceiptFact, original: Address, scope: ObligationScope): boolean {
+  if (scope.hasUnboundDeliveryBaseline) return false;
   if (receipt.unavailable || receipt.state !== "sent" || receipt.rev !== scope.currentRev) return false;
   if (!sameAddress(receipt.target, original)) return false;
   if (scope.obResultAt !== null && receipt.occurredAt < scope.obResultAt) return false;
@@ -387,6 +405,7 @@ function isPostDeliveryOwnerChatToRequester(fact: Fact, original: Address, index
  * 只核对身份、时序、责任归属、产物提交号无冲突，以及主脑对本责任的明确 notify 依据。
  */
 export function isVerifiedNotificationForScope(index: FactIndex, original: Address, scope: ObligationScope): boolean {
+  if (scope.hasUnboundDeliveryBaseline) return false;
   const notifyChanges = scope.changes.filter(ch => ch.proposal === "notify" && nonEmpty(ch.purpose));
   const notifyChangeSlots = new Set<string>();
   for (const ch of notifyChanges) for (const ev of ch.evidence) notifyChangeSlots.add(factSlotKey(ev));
