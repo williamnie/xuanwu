@@ -358,4 +358,149 @@ describe("planReply — 深度边界反例（judgment交付基准、无责任del
     };
     expect(planReply(before.snapshot, dBefore, convBefore).status).toBe("draft");
   });
+
+  test("6. 无责任行 deliver 绑定 A、judgment 另有未绑定 B 时，误引只带 B 提交号的通知不能核销 A；可信 A 通知仍防重", () => {
+    const b = buildBaseline();
+    const mB = "9999999999999999999999999999999999999999";
+    const ciB: DeliveryFact = {
+      ...deliveryFact,
+      nativeId: "ci-b-unbound-commit",
+      attemptRef: "fixture:attempt:b-unbound",
+      environment: "TEST",
+      commit: mB,
+      servedVersion: mB,
+      occurredAt: deliveryFact.occurredAt + 10_000,
+      receivedAt: deliveryFact.receivedAt + 10_000,
+      ref: "fake-ci:ci-b-unbound",
+    };
+    const noticeOnlyBCommit = makeChat({
+      nativeId: "e-only-b-commit",
+      chatKey: "C2",
+      occurredAt: deliveryFact.occurredAt + 60_000,
+      receivedAt: deliveryFact.receivedAt + 60_000,
+      text: `已部署完成，版本是 ${mB}`,
+    });
+
+    // 6a. 误引只带未绑定 B 提交号的通知去核销 A -> 冲突保留未决 clarify，不得 skip 漏回
+    const dWrongBCommit = makeDecision(b.snapshot, b.conversation.request, {
+      obligations: [],
+      nextKind: "close",
+      evidence: [b.conversation.request, evidenceOf(deliveryFact), evidenceOf(ciB), evidenceOf(noticeOnlyBCommit)],
+      changes: [
+        {
+          request: b.conversation.request,
+          purpose: "deliver_a_dev",
+          proposal: "deliver",
+          evidence: [evidenceOf(deliveryFact)],
+        },
+        {
+          request: b.conversation.request,
+          purpose: "notify_a_dev",
+          proposal: "notify",
+          evidence: [evidenceOf(noticeOnlyBCommit)],
+        },
+      ],
+    });
+    const cWithB: Conversation = { ...b.conversation, facts: [...b.conversation.facts, ciB, noticeOnlyBCommit] };
+    expect(planReply(b.snapshot, dWrongBCommit, cWithB)).toMatchObject({ status: "clarify" });
+
+    // 6b. 可信 A 通知（带 A 提交号或不带他项提交号）仍防重返回 skip
+    for (const [id, text] of [
+      ["e-a-commit", `A 已部署到 DEV，版本是 ${sample.m}`],
+      ["e-a-plain", "A 已部署到 DEV，请查看"],
+    ] as const) {
+      const noticeA = makeChat({
+        nativeId: id,
+        chatKey: "C2",
+        occurredAt: deliveryFact.occurredAt + 60_000,
+        receivedAt: deliveryFact.receivedAt + 60_000,
+        text,
+      });
+      const dValidA = makeDecision(b.snapshot, b.conversation.request, {
+        obligations: [],
+        nextKind: "close",
+        evidence: [b.conversation.request, evidenceOf(deliveryFact), evidenceOf(ciB), evidenceOf(noticeA)],
+        changes: [
+          {
+            request: b.conversation.request,
+            purpose: "deliver_a_dev",
+            proposal: "deliver",
+            evidence: [evidenceOf(deliveryFact)],
+          },
+          {
+            request: b.conversation.request,
+            purpose: "notify_a_dev",
+            proposal: "notify",
+            evidence: [evidenceOf(noticeA)],
+          },
+        ],
+      });
+      const cValidA: Conversation = { ...b.conversation, facts: [...b.conversation.facts, ciB, noticeA] };
+      expect(planReply(b.snapshot, dValidA, cValidA).status, id).toBe("skip");
+    }
+  });
+
+  test("7. 当前未绑定交付与旧版共享提交号时，不能据旧版排除当前通知（带或不带提交号均须拦旧稿，且不凭提交号确权）", () => {
+    const after = mengHaoAt(sample, thanksFact.receivedAt);
+    const snapshotRev2 = { ...after.snapshot, rev: 2 };
+    const ciRev2SharedCommit: DeliveryFact = {
+      ...deliveryFact,
+      nativeId: "ci2-shared-commit",
+      rev: 2,
+      attemptRef: "fixture:attempt:rev2-shared",
+      commit: sample.m,
+      servedVersion: sample.m,
+      occurredAt: deliveryFact.occurredAt + 60_000,
+      receivedAt: deliveryFact.receivedAt + 60_000,
+      ref: "fake-ci:ci2-shared",
+    };
+    const dReply = makeDecision(snapshotRev2, after.conversation.request, {
+      obligations: [],
+      nextKind: "reply",
+      evidence: [after.conversation.request, evidenceOf(ciRev2SharedCommit)],
+      changes: [{
+        request: after.conversation.request,
+        purpose: "ack_only",
+        proposal: "respond",
+        evidence: [evidenceOf(ackFact)],
+      }],
+    });
+    const draft = {
+      text: `A 分支已部署到 DEV（版本 ${sample.m.slice(0, 7)}），麻烦看下。`,
+      target: { ...originalTarget },
+      basis: basisOf(snapshotRev2),
+    };
+
+    // 7a. 13:51 e3 带与旧版共享的提交号 sample.m -> 不能据 rev=1 旧版过滤 e3，必须拦旧稿返回 stale
+    const cSharedWithCommit: Conversation = {
+      ...after.conversation,
+      facts: [...after.conversation.facts, ciRev2SharedCommit],
+      draft,
+    };
+    expect(planReply(snapshotRev2, dReply, cSharedWithCommit)).toMatchObject({ status: "stale" });
+
+    // 7b. 13:51 通知不带提交号 -> 同样拦旧稿返回 stale
+    const cSharedNoCommit: Conversation = {
+      ...cSharedWithCommit,
+      facts: cSharedWithCommit.facts.map(f =>
+        f.nativeId === ownerNotifyFact.nativeId && f.kind === "chat"
+          ? { ...f, text: "A 已部署到 DEV，麻烦看下" }
+          : f),
+    };
+    expect(planReply(snapshotRev2, dReply, cSharedNoCommit)).toMatchObject({ status: "stale" });
+
+    // 7c. 仍不凭提交号直接确权 skip（当前交付未绑定 -> clarify）
+    const dTrySkip = makeDecision(snapshotRev2, after.conversation.request, {
+      obligations: [],
+      nextKind: "close",
+      evidence: [after.conversation.request, evidenceOf(ciRev2SharedCommit), evidenceOf(ownerNotifyFact)],
+      changes: [{
+        request: after.conversation.request,
+        purpose: "notify_dev",
+        proposal: "notify",
+        evidence: [evidenceOf(ownerNotifyFact)],
+      }],
+    });
+    expect(planReply(snapshotRev2, dTrySkip, { ...cSharedWithCommit, draft: undefined })).toMatchObject({ status: "clarify" });
+  });
 });
